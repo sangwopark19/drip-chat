@@ -12,8 +12,10 @@
     "db:migrate": "tsx --conditions=react-server scripts/migrate.ts",
     "db:seed": "tsx --conditions=react-server scripts/seed.ts",
     "db:setup": "pnpm db:migrate && pnpm db:seed",
+    "db:art": "tsx --conditions=react-server scripts/apply-art.ts",
     "db:studio": "drizzle-kit studio",
-    "models:sync": "tsx --conditions=react-server scripts/sync-models.ts"
+    "models:sync": "tsx --conditions=react-server scripts/sync-models.ts",
+    "art:generate": "tsx scripts/generate-art.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.68",
@@ -48,6 +50,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^9",
     "eslint-config-next": "16.4.0",
+    "sharp": "0.35.5",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5"

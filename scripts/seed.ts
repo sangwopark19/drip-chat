@@ -1,6 +1,6 @@
 import "./env";
 import { hashPassword } from "better-auth/crypto";
-import { count, eq, inArray, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { closeDb, getDb } from "../src/db";
 import {
@@ -18,22 +18,15 @@ import {
   user,
   type CharacterImage,
 } from "../src/db/schema";
-import { bannerSvg, portraitSvg } from "../src/lib/art";
 import { SIGNUP_BONUS } from "../src/lib/config";
 import { grantPoints } from "../src/lib/points";
-import { storage } from "../src/lib/storage";
+import { bannerImagePath, characterImageList, creatorAvatarPath } from "./art/manifest";
 import { BANNERS, CATEGORIES, CHARACTERS, COUPONS, CREATORS, HOME_SECTIONS, IMAGE_MODELS, MODELS, NOTICES } from "./seed-data";
 
 const db = getDb();
-const encoder = new TextEncoder();
-
-async function putSvg(key: string, svg: string) {
-  const { url } = await storage().put(key, encoder.encode(svg), "image/svg+xml");
-  return url;
-}
 
 /** Better Auth 방식(credential 계정 + 해시 비밀번호)으로 사용자를 만든다. */
-async function ensureUser(opts: { email: string; name: string; password: string; role?: string; bio?: string }) {
+async function ensureUser(opts: { email: string; name: string; password: string; role?: string; bio?: string; image?: string }) {
   const [existing] = await db.select().from(user).where(eq(user.email, opts.email));
   if (existing) return existing.id;
   const id = nanoid(32);
@@ -44,6 +37,7 @@ async function ensureUser(opts: { email: string; name: string; password: string;
     emailVerified: true,
     role: opts.role ?? "user",
     bio: opts.bio ?? "",
+    image: opts.image ?? null,
   });
   await db.insert(account).values({
     id: nanoid(32),
@@ -109,23 +103,26 @@ async function main() {
     creatorIds[c.key] =
       c.key === "official"
         ? adminId
-        : await ensureUser({ email: `creator-${c.key}@drip.local`, name: c.name, password: nanoid(24), bio: c.bio });
+        : await ensureUser({
+            email: `creator-${c.key}@drip.local`,
+            name: c.name,
+            password: nanoid(24),
+            bio: c.bio,
+            image: creatorAvatarPath(c.key),
+          });
   }
   await db.update(user).set({ name: CREATORS[0].name, bio: CREATORS[0].bio }).where(eq(user.id, adminId));
+  await db
+    .update(user)
+    .set({ image: creatorAvatarPath(CREATORS[0].key) })
+    .where(and(eq(user.id, adminId), isNull(user.image)));
 
   // 4) 샘플 캐릭터 (최초 1회)
   const [{ value: existingCharacters }] = await db.select({ value: count() }).from(characters);
   if (existingCharacters === 0) {
     for (const c of CHARACTERS) {
-      const images: CharacterImage[] = [];
-      const emotions = c.art.emotions ?? { 기본: c.art.emoji };
-      for (const [emotion, emoji] of Object.entries(emotions)) {
-        const url = await putSvg(
-          `seed/${c.slug}-${encodeURIComponent(emotion).replaceAll("%", "")}.svg`,
-          portraitSvg({ emoji, colors: c.art.colors, seed: c.slug }),
-        );
-        images.push({ id: nanoid(10), url, emotion });
-      }
+      // 이미지 파일은 `pnpm art:generate`로 만들어 public/seed/ 에 둔다.
+      const images: CharacterImage[] = characterImageList(c.slug).map((img) => ({ id: nanoid(10), ...img }));
       const publishedAt = new Date(Date.now() - c.stats.daysAgo * 24 * 60 * 60 * 1000);
       const [created] = await db
         .insert(characters)
@@ -173,13 +170,12 @@ async function main() {
       if (b.type !== type) continue;
       const target = b.slug ? CHARACTERS.find((c) => c.slug === b.slug) : undefined;
       const characterId = target ? all.find((c) => c.name === target.name)?.id : undefined;
-      const imageUrl = await putSvg(`seed/banner-${i}.svg`, bannerSvg({ colors: b.colors, seed: b.title }));
       await db.insert(banners).values({
         type,
         label: b.label,
         title: b.title,
         subtitle: b.subtitle,
-        imageUrl,
+        imageUrl: bannerImagePath(b.image),
         href: characterId ? `/character/${characterId}` : (b.href ?? "/"),
         tags: b.tags,
         sortOrder: i,

@@ -54,7 +54,6 @@ type SeedCharacter = {
   isOfficial?: boolean;
   /** 드립 온리(단독 공개) */
   isExclusive?: boolean;
-  art: { emoji: string; colors: [string, string]; emotions?: Record<string, string> };
   scenarios: Omit<StartingScenario, "id">[];
   keywordBooks: Omit<KeywordBook, "id">[];
   creatorComment?: string;
@@ -90,11 +89,6 @@ export const CHARACTERS: SeedCharacter[] = [
     category: "romance",
     tags: ["로맨스", "일상", "순애", "카페", "여자"],
     targetGender: "male",
-    art: {
-      emoji: "☕",
-      colors: ["#f6a6b2", "#7a4e3a"],
-      emotions: { 기본: "☕", 웃음: "😊", 당황: "😳", 화남: "😤", 슬픔: "🥲" },
-    },
     scenarios: [
       {
         title: "마감 직전의 카페",
@@ -150,7 +144,6 @@ export const CHARACTERS: SeedCharacter[] = [
     category: "fantasy",
     tags: ["로판", "판타지", "혐관", "남자", "귀족"],
     targetGender: "female",
-    art: { emoji: "🐺", colors: ["#9fb7d9", "#1d2840"] },
     scenarios: [
       {
         title: "감시관의 도착",
@@ -193,7 +186,6 @@ export const CHARACTERS: SeedCharacter[] = [
     category: "comedy",
     tags: ["판타지", "학원물", "코미디", "마법", "룸메이트"],
     targetGender: "all",
-    art: { emoji: "🔮", colors: ["#c7a6ff", "#3b2b6e"] },
     scenarios: [
       {
         title: "새 룸메이트 첫날",
@@ -233,7 +225,6 @@ export const CHARACTERS: SeedCharacter[] = [
     category: "romance",
     tags: ["현대", "로맨스", "경호원", "남자", "서스펜스"],
     targetGender: "female",
-    art: { emoji: "🕶️", colors: ["#8a8f98", "#16181d"] },
     scenarios: [
       {
         title: "병실에서",
@@ -267,7 +258,6 @@ export const CHARACTERS: SeedCharacter[] = [
     tags: ["시뮬레이션", "RPG", "판타지", "던전", "성장"],
     targetGender: "all",
     isOfficial: true,
-    art: { emoji: "🗡️", colors: ["#f2c46d", "#5a2e14"] },
     scenarios: [
       {
         title: "길드 등록",
@@ -310,7 +300,6 @@ export const CHARACTERS: SeedCharacter[] = [
     category: "mystery",
     tags: ["추리", "미스터리", "누아르", "탐정", "사건"],
     targetGender: "all",
-    art: { emoji: "🕵️", colors: ["#6b7fd7", "#0f1222"] },
     scenarios: [
       {
         title: "첫 번째 의뢰",
@@ -343,7 +332,6 @@ export const CHARACTERS: SeedCharacter[] = [
     category: "sf",
     tags: ["SF", "생존", "AI", "스릴러", "우주"],
     targetGender: "all",
-    art: { emoji: "🛰️", colors: ["#58e1d6", "#0a1b2e"] },
     scenarios: [
       {
         title: "동면에서 깨어나다",
@@ -375,7 +363,6 @@ export const CHARACTERS: SeedCharacter[] = [
     category: "healing",
     tags: ["힐링", "일상", "구미호", "위로", "동양풍"],
     targetGender: "all",
-    art: { emoji: "🦊", colors: ["#ffb26b", "#5b2b1f"] },
     scenarios: [
       {
         title: "길 잃은 손님",
@@ -405,7 +392,6 @@ export const CHARACTERS: SeedCharacter[] = [
     category: "horror",
     tags: ["공포", "학원물", "괴담", "동아리", "다인원"],
     targetGender: "all",
-    art: { emoji: "👻", colors: ["#7e8b7a", "#121512"] },
     scenarios: [
       {
         title: "밤 11시의 정문",
@@ -437,7 +423,6 @@ export const CHARACTERS: SeedCharacter[] = [
     category: "school",
     tags: ["학원물", "청춘", "코미디", "학생회", "여자"],
     targetGender: "male",
-    art: { emoji: "🎮", colors: ["#ff8fb1", "#2a1740"] },
     scenarios: [
       {
         title: "들켜 버린 비밀",
@@ -468,7 +453,6 @@ export const CHARACTERS: SeedCharacter[] = [
     category: "action",
     tags: ["판타지", "액션", "용병", "모험", "여자"],
     targetGender: "male",
-    art: { emoji: "🦅", colors: ["#ff6b5a", "#2b0f0c"] },
     scenarios: [
       {
         title: "수상한 의뢰",
@@ -499,7 +483,6 @@ export const CHARACTERS: SeedCharacter[] = [
     category: "comedy",
     tags: ["코미디", "일상", "고양이", "소꿉친구", "남자"],
     targetGender: "female",
-    art: { emoji: "🐈", colors: ["#b8c4cf", "#3a4450"] },
     scenarios: [
       {
         title: "아침 7시의 비명",
@@ -526,7 +509,8 @@ export const BANNERS: {
   href?: string;
   slug?: string;
   tags: string[];
-  colors: [string, string];
+  /** scripts/art/manifest.ts BANNER_ART 키 */
+  image: string;
 }[] = [
   {
     type: "hero",
@@ -535,7 +519,7 @@ export const BANNERS: {
     subtitle: "매일 출석하고 룰렛까지 돌려 드립을 더 받아 가세요",
     href: "/store?tab=rewards",
     tags: ["#출석", "#웰컴"],
-    colors: ["#ff7eb3", "#7a5cff"],
+    image: "welcome",
   },
   {
     type: "hero",
@@ -544,7 +528,7 @@ export const BANNERS: {
     subtitle: "스탯과 인벤토리로 즐기는 RPG 시뮬레이터",
     slug: "arche-dungeon",
     tags: ["#시뮬레이션", "#RPG"],
-    colors: ["#f2c46d", "#5a2e14"],
+    image: "arche",
   },
   {
     type: "hero",
@@ -553,7 +537,7 @@ export const BANNERS: {
     subtitle: "산소 잔량 72시간, 생존 SF 스릴러",
     slug: "station-a17",
     tags: ["#SF", "#생존"],
-    colors: ["#58e1d6", "#0a1b2e"],
+    image: "station",
   },
   {
     type: "hero",
@@ -562,7 +546,7 @@ export const BANNERS: {
     subtitle: "AI 자동 생성으로 소개·설정·첫 상황까지 한 번에",
     href: "/character/new",
     tags: ["#캐릭터제작"],
-    colors: ["#9b8cff", "#1e1b4b"],
+    image: "creator",
   },
   {
     type: "strip",
@@ -571,7 +555,7 @@ export const BANNERS: {
     subtitle: "프롬프트 자동 생성부터 에셋 등록까지 한 번에",
     href: "/ai-image",
     tags: [],
-    colors: ["#38bdf8", "#6d28d9"],
+    image: "ai-image",
   },
   {
     type: "popup",
@@ -580,7 +564,7 @@ export const BANNERS: {
     subtitle: "매일 출석 300드립, 연속 출석 보너스와 룰렛 최대 10,000드립",
     href: "/store?tab=rewards",
     tags: ["#출석", "#룰렛"],
-    colors: ["#f472b6", "#7c3aed"],
+    image: "attendance",
   },
 ];
 

@@ -31,7 +31,7 @@ pnpm install
 pnpm db:setup
 ```
 
-마이그레이션과 시드(카테고리, 텍스트 모델 13종, 이미지 모델 8종, 샘플 캐릭터 12종, 배너·홈 섹션·공지·쿠폰, 관리자 계정)를 적용합니다.
+마이그레이션과 시드(카테고리, 텍스트 모델 13종, 이미지 모델 8종, 샘플 캐릭터 12종, 배너·홈 섹션·공지·쿠폰, 관리자 계정)를 적용합니다. 시드 캐릭터·배너·크리에이터 이미지는 저장소의 `public/seed/`에 들어 있습니다(아래 "시드 이미지").
 
 ```bash
 pnpm dev
@@ -84,6 +84,17 @@ pnpm dev
 | `pnpm db:migrate` | 마이그레이션 적용 (PGlite 또는 `DATABASE_URL`) |
 | `pnpm db:seed` | 시드 데이터 (중복 실행해도 기존 데이터는 유지) |
 | `pnpm models:sync` | Venice 모델 정보 동기화 |
+| `pnpm art:generate` | 시드 이미지를 Venice로 생성해 `public/seed/`에 저장 (없는 것만, `--only`·`--force`·`--dry`) |
+| `pnpm db:art` | 이미 시드된 DB의 캐릭터·배너·크리에이터 이미지를 `public/seed/` 이미지로 교체 (`--dry` 미리보기, `--sql` SQL 출력) |
+
+### 시드 이미지
+
+`scripts/art/manifest.ts`에 캐릭터 표지·감정 이미지, 배너·팝업, 크리에이터 아바타, 앱 화면 이미지(첫 방문 소개·추천 성향 카드) 프롬프트가 있고, `pnpm art:generate`가 Venice로 만들어 `public/seed/`(시드 데이터용)와 `public/images/`(화면용)에 webp로 저장합니다(어떤 모델로 만들었는지는 `scripts/art/generated.json`). 이벤트 배너·팝업·소개 그림은 브랜드 마스코트(welcome 배너)를 편집해 같은 인물로 유지합니다.
+
+- 모델: 기본은 `gpt-image-2`(quality high), 감정 변형·표지 글자는 기본 그림을 `gpt-image-2-edit`로 편집해 같은 인물을 유지합니다. 검열(위반·블러)되면 무검열 모델(`grok-imagine-image-2-0`, 편집은 `grok-imagine-quality-edit`)로 다시 만듭니다. 성인 캐릭터의 선정적 연출(`spicy`)은 `gpt-image-2`가 막으므로 처음부터 무검열 모델을 씁니다.
+- 캐릭터 이미지 순서는 표지(한글 타이틀 로고, 라벨 `표지`) → `기본` → 감정 변형입니다. 대화 중 감정 이미지에는 글자 없는 그림이 나옵니다.
+- 공개 카드라 노출은 의상·포즈 수준까지만 두고, 학생 설정 캐릭터에는 선정적 연출을 넣지 않습니다.
+- 프롬프트를 고친 뒤 `pnpm art:generate --only <slug>`로 그 캐릭터만 다시 만들고, 기존 DB에는 `pnpm db:art`로 반영합니다. 크리에이터·관리자가 직접 바꾼 이미지는 덮어쓰지 않습니다.
 
 ## 운영 전 남은 작업
 
