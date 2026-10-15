@@ -29,6 +29,12 @@ export function parseAssistantText(raw: string): { meta: MessageMeta; body: stri
   return { meta: {}, body: text };
 }
 
+/** 응답 첫 줄에 쓰는 status 태그. 값의 큰따옴표는 태그를 깨뜨리지 않게 작은따옴표로 바꾼다. */
+export function statusTag(meta: MessageMeta) {
+  const attr = (v?: string) => (v ?? "").replaceAll('"', "'").trim();
+  return `<status date="${attr(meta.date)}" location="${attr(meta.location)}" emotion="${attr(meta.emotion)}"/>`;
+}
+
 export type Segment = { kind: "narration" | "dialogue" | "text"; text: string };
 
 /** *지문* 과 "대사" 를 구분해 렌더링용 조각으로 나눈다. */

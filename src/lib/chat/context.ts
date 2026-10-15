@@ -144,7 +144,7 @@ export async function buildChatContext(opts: BuildOptions) {
 
   const turns: PromptTurn[] = windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content }));
   // 기억 범위 안에 대화 시작점이 들어오면 첫 장면도 함께 보낸다.
-  const opening = scenarioOpening(scenario, names);
+  const opening = scenarioOpening(scenario, names, opts.character.images);
   if (opening && !hasOlder && windowed.length === history.length) turns.unshift({ role: "assistant", content: opening });
 
   // 마지막 사용자 메시지의 단축어는 모델에 지시로만 전달한다.
