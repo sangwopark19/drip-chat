@@ -814,7 +814,8 @@ export const IMAGE_MODELS = [
     id: "qwen-image-3",
     name: "Qwen Image 3 (성인)",
     description: "최신 무검열 모델 · 성인 장면 전용",
-    cost: 60,
+    // 답변마다 확인 없이 자동으로 그리므로 원가(약 $0.04 ≈ 58원)를 넘게 둔다. 운영도 100드립.
+    cost: 100,
     sizing: "aspect",
     aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
     allowsAdult: true,
