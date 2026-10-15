@@ -4,7 +4,7 @@ import { generateText } from "ai";
 import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { imageGenerations, imageModels, type CharacterDetails, type ImageModel } from "@/db/schema";
-import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { adultUtilityModelId, isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
 import { editImage, generateImage, VeniceMediaError, type GeneratedImage } from "@/lib/ai/venice-media";
 import { checkBadges } from "@/lib/badges";
 import { POINT_NAME } from "@/lib/config";
@@ -48,6 +48,22 @@ export const IMAGE_MAX_COUNT = 4;
 const DEFAULT_NEGATIVE = "lowres, bad anatomy, extra fingers, watermark, text, signature, blurry, deformed";
 /** 성인 이미지 요청에서 막는 미성년 관련 표현 */
 const MINOR_TERMS = /(초등|중학생|고등학생|미성년|아동|어린이|유아|소녀\s*아이|child|kid|loli|shota|teen|underage|minor|schoolgirl)/i;
+/** 노출이 허용되는 성인 이미지에 항상 붙이는 부정 프롬프트 (미성년으로 보이는 그림 방지) */
+const ADULT_NEGATIVE = "child, loli, shota, underage, teen, childlike body, young-looking face, school uniform";
+/** 성인 장면 모드에서 더하는 부정 프롬프트 (모자이크·가림 처리 없이 그리게 한다) */
+const EXPLICIT_NEGATIVE = "censored, mosaic censoring, bar censor, blurred genitals";
+
+/**
+ * 성인 장면 이미지를 그리면 안 되는 캐릭터인지. 성인 캐릭터로 등록됐어도 나이·설정에 미성년 표현이 있거나
+ * 나이가 만 19세 미만으로 적혀 있으면 노골적 장면을 그리지 않는다 (오탐은 일반 장면 규칙으로 돌아갈 뿐이다).
+ */
+export function looksUnderage(character: { description: string; systemPrompt?: string; details: CharacterDetails }) {
+  const { age = "", job = "", appearance = "" } = character.details;
+  if (MINOR_TERMS.test([age, job, appearance, character.description, character.systemPrompt ?? ""].join("\n"))) return true;
+  const years = age.match(/\d+/)?.[0];
+  return years !== undefined && Number(years) < 19;
+}
+
 export type PublicImageModel = Pick<ImageModel, "id" | "name" | "description" | "cost" | "aspectRatios" | "allowsAdult" | "isDefault">;
 
 export async function listImageModels(opts: { allowAdult: boolean }): Promise<PublicImageModel[]> {
@@ -102,6 +118,8 @@ export type GenerateImagesInput = {
   description?: string;
   /** 참조 편집: 등록된 캐릭터 그림을 넣어 같은 인물로 그린다 (renderWithReference) */
   reference?: { image: Uint8Array; models: string[] };
+  /** 성인 장면 모드 (allowAdult일 때만 의미가 있다): 가림 처리 없이 그리게 한다 */
+  explicit?: boolean;
 };
 
 /** 하루 생성 한도 카운터 키. 생성 기록을 지워도 한도가 돌아오지 않도록 별도 카운터로 센다. */
@@ -155,7 +173,14 @@ export async function generateImages(input: GenerateImagesInput) {
         generateImage({
           model: model.id,
           prompt: fullPrompt,
-          negativePrompt: [DEFAULT_NEGATIVE, input.negativePrompt].filter(Boolean).join(", "),
+          negativePrompt: [
+            DEFAULT_NEGATIVE,
+            adult ? ADULT_NEGATIVE : "",
+            adult && input.explicit ? EXPLICIT_NEGATIVE : "",
+            input.negativePrompt,
+          ]
+            .filter(Boolean)
+            .join(", "),
           sizing: model.sizing === "pixel" ? "pixel" : "aspect",
           aspectRatio,
           safeMode: !adult,
@@ -261,6 +286,20 @@ export async function renderWithReference(
   return { ...(await generate(Math.min(110_000, remaining()))), model: null };
 }
 
+/**
+ * 성인 장면 프롬프트 작성 지시. 노출·성행위를 돌려 쓰지 않되, 모든 인물을 성인으로 그리고 이름·실존 인물은 쓰지 않는다.
+ * 장면 이미지 모델(Qwen Image 등)은 자연어와 태그를 함께 이해하므로 둘을 섞어 쓴다.
+ */
+const EXPLICIT_PROMPT_INSTRUCTIONS = [
+  "You write prompts for an uncensored anime illustration model on an adults-only (19+) platform.",
+  "Output one English prompt (max 90 words) for a single illustration of the moment described in 'image moment' (if missing, the most intense moment of the scene).",
+  "Describe in this order: how many people, the character's look from the facts (hair, eyes, body, outfit), exactly which clothes are on, open or off, pose and position, the sexual act if any, facial expression, camera angle, setting and lighting.",
+  "When the moment is sexual, depict nudity, nipples, genitals, penetration and bodily fluids explicitly and anatomically, uncensored. Do not tone it down or replace it with suggestive wording.",
+  "If the viewer's character takes part, show them as an adult from a first-person POV with their face out of frame.",
+  "Every person is a consenting adult over 20 with a mature adult body; never depict minors, childlike bodies or school uniforms.",
+  "Do not write any names and never depict real people. Output only the prompt.",
+].join(" ");
+
 /** 캐릭터 정보와 장면으로 이미지 생성용 영어 프롬프트를 만든다. */
 export async function suggestImagePrompt(input: {
   name: string;
@@ -271,10 +310,16 @@ export async function suggestImagePrompt(input: {
   photo?: string;
   keywords?: string[];
   gender?: string;
+  /** 성인 장면 모드: 무검열 모델로 노출·성행위까지 그대로 묘사한다 (성인 인증 + 성인 캐릭터에서만) */
+  explicit?: boolean;
+  /** 답변 본문의 이미지 자리(<image scene/>)에 대화 모델이 적은 그 순간의 묘사 */
+  moment?: string;
 }) {
   const facts = [
+    input.moment ? `image moment (depict exactly this): ${input.moment.slice(0, 600)}` : "",
     input.photo ? `photo the character is showing (depict this first): ${input.photo.slice(0, 300)}` : "",
-    `name: ${input.name}`,
+    // 성인 장면에는 이름을 넘기지 않는다. 실존 인물 이름을 붙인 캐릭터가 그 사람처럼 그려지지 않게 한다.
+    input.explicit ? "" : `name: ${input.name}`,
     input.gender || input.details.gender ? `gender: ${input.gender || input.details.gender}` : "",
     input.details.age ? `age: ${input.details.age}` : "",
     input.details.appearance ? `appearance: ${input.details.appearance}` : "",
@@ -286,9 +331,10 @@ export async function suggestImagePrompt(input: {
     .filter(Boolean)
     .join("\n");
   const fallback = [
-    `portrait of ${input.name}`,
+    input.explicit ? "adult" : `portrait of ${input.name}`,
     input.gender || input.details.gender,
     input.details.appearance,
+    input.moment,
     input.photo,
     input.keywords?.join(", "),
     "detailed illustration, soft lighting",
@@ -298,9 +344,10 @@ export async function suggestImagePrompt(input: {
   if (isMockMode()) return fallback;
   try {
     const { text } = await generateText({
-      model: languageModel(utilityModelId()),
-      instructions:
-        "You write prompts for an image generation model. Output one English prompt (max 70 words) describing a single adult character's appearance, outfit, pose, expression and background as an illustration (not a photograph). Never describe minors or real people. No explanations.",
+      model: languageModel(input.explicit ? adultUtilityModelId() : utilityModelId()),
+      instructions: input.explicit
+        ? EXPLICIT_PROMPT_INSTRUCTIONS
+        : "You write prompts for an image generation model. Output one English prompt (max 70 words) describing a single adult character's appearance, outfit, pose, expression and background as an illustration (not a photograph). Never describe minors or real people. No explanations.",
       prompt: facts,
       temperature: 0.7,
       maxOutputTokens: 400,

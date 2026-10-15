@@ -13,7 +13,17 @@ import type { MessageMeta } from "@/db/schema";
 const STATUS_RE = /^\s*<status\b([^>]*?)\/?>[ \t]*\r?\n?/i;
 const ATTR_RE = /(\w+)\s*=\s*"([^"]*)"/g;
 const THINK_RE = /<think>[\s\S]*?(<\/think>|$)/gi;
-export function parseAssistantText(raw: string): { meta: MessageMeta; body: string } {
+/**
+ * 본문 사이 이미지 자리. 성인 장면 모드에서 대화 모델이 그림으로 보여 줄 순간 바로 뒤에 한 줄로 넣는다.
+ *   <image scene="그 순간의 장면 묘사(영어)"/>
+ * 본문에서는 빼고 위치(at)만 남겨, 그 자리에 장면 이미지를 그린다. 여러 개면 첫 번째만 쓴다.
+ */
+const IMAGE_TAG_RE = /[ \t]*<image\b([^>]*?)\/?>(?:[ \t]*<\/image>)?[ \t]*\r?\n?/gi;
+const SCENE_ATTR_RE = /scene\s*=\s*"([^"]*)"/i;
+
+export type InlineImage = { scene: string; at: number };
+
+export function parseAssistantText(raw: string): { meta: MessageMeta; body: string; image?: InlineImage } {
   const text = raw.replace(THINK_RE, "");
   const match = text.match(STATUS_RE);
   if (match) {
@@ -21,12 +31,31 @@ export function parseAssistantText(raw: string): { meta: MessageMeta; body: stri
     for (const [, key, value] of match[1].matchAll(ATTR_RE)) {
       if (key === "date" || key === "location" || key === "emotion" || key === "photo") meta[key] = value.trim();
     }
-    return { meta, body: text.slice(match[0].length).trimStart() };
+    return { meta, ...extractInlineImage(text.slice(match[0].length).trimStart()) };
   }
   // 스트리밍 중 아직 닫히지 않은 status 태그는 본문에 노출하지 않는다.
   const trimmed = text.trimStart();
   if (/^<s(t(a(t(u(s)?)?)?)?)?/i.test(trimmed) && !trimmed.includes(">")) return { meta: {}, body: "" };
-  return { meta: {}, body: text };
+  return { meta: {}, ...extractInlineImage(text) };
+}
+
+function extractInlineImage(text: string): { body: string; image?: InlineImage } {
+  let image: InlineImage | undefined;
+  let body = "";
+  let last = 0;
+  for (const m of text.matchAll(IMAGE_TAG_RE)) {
+    body += text.slice(last, m.index);
+    image ??= { scene: SCENE_ATTR_RE.exec(m[1])?.[1]?.trim() ?? "", at: body.length };
+    last = (m.index ?? 0) + m[0].length;
+  }
+  body += text.slice(last);
+  // 스트리밍 중 아직 닫히지 않은 이미지 태그는 본문에 노출하지 않는다.
+  return { body: body.replace(/<i(m(a(g(e\b[^>]*)?)?)?)?$/i, ""), image };
+}
+
+/** 원문 맨 앞의 status 태그 줄 (답변을 고칠 때 그대로 다시 붙인다) */
+export function statusLineOf(raw: string) {
+  return raw.replace(THINK_RE, "").match(STATUS_RE)?.[0] ?? "";
 }
 
 /** 응답 첫 줄에 쓰는 status 태그. 값의 큰따옴표는 태그를 깨뜨리지 않게 작은따옴표로 바꾼다. */

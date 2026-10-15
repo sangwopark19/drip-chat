@@ -23,6 +23,11 @@ export function utilityModelId() {
   return process.env.VENICE_UTILITY_MODEL ?? "z-ai-glm-5-3-flash";
 }
 
+/** 성인 장면 이미지 프롬프트를 쓰는 무검열 모델. 일반 보조 모델은 노골적 장면을 돌려 쓰거나 거절한다. */
+export function adultUtilityModelId() {
+  return process.env.VENICE_ADULT_UTILITY_MODEL ?? "venice-uncensored-1-2";
+}
+
 /** 세부기억 검색용 임베딩 모델 (모의 모드에서는 쓰지 않는다) */
 export function embeddingModel() {
   return venice.embeddingModel(process.env.VENICE_EMBEDDING_MODEL ?? "text-embedding-multilingual-e5-large-instruct");

@@ -5,7 +5,7 @@ import { messages, type MessageAttachment } from "@/db/schema";
 import { parseAssistantText } from "@/lib/chat-format";
 import { chatBlock } from "@/lib/chat/access";
 import { SCENE_IMAGE_ASPECT } from "@/lib/chat/options";
-import { loadReferenceImage, pickReferenceImage, referenceEditCost, resolveSceneImageModel, sceneEditModels } from "@/lib/chat/scene-image";
+import { loadReferenceImage, pickReferenceImage, referenceEditCost, resolveSceneImage, sceneEditModels } from "@/lib/chat/scene-image";
 import { AUTO_IMAGE_DISCOUNT } from "@/lib/config";
 import { generateImages, ImageGenerationError, suggestImagePrompt } from "@/lib/images";
 import { getCharacter } from "@/lib/queries/characters";
@@ -67,11 +67,12 @@ export async function POST(req: Request) {
   }
 
   const allowAdult = canSeeAdult(current) && character.isAdult;
-  const model = await resolveSceneImageModel(allowAdult);
+  const { model, explicit } = await resolveSceneImage(character, allowAdult);
   if (!model) return errorResponse(503, "지금은 장면 이미지를 만들 수 없어요", "NO_MODEL");
   try {
-    const { meta, body: scene } = parseAssistantText(msg.content);
-    const editModels = await sceneEditModels();
+    const { meta, body: scene, image: inline } = parseAssistantText(msg.content);
+    // 성인 장면은 참조 편집 모델(노출을 검열한다)을 거치지 않고 성인 장면 모델로 바로 그린다.
+    const editModels = explicit ? [] : await sceneEditModels();
     const reference = editModels.length ? pickReferenceImage(character.images, meta.emotion) : null;
     const [prompt, referenceBytes] = await Promise.all([
       suggestImagePrompt({
@@ -81,23 +82,26 @@ export async function POST(req: Request) {
         scene,
         photo: meta.photo,
         gender: character.details.gender,
+        explicit,
+        moment: inline?.scene,
       }),
       reference ? loadReferenceImage(reference.url, new URL(req.url).origin) : null,
     ]);
     // 참조 그림을 실제로 읽었을 때만 참조 편집 가격을 받는다 (못 읽으면 텍스트로 그리고 모델 가격).
-    const editCost = referenceBytes ? await referenceEditCost(character) : null;
+    const editCost = referenceBytes ? await referenceEditCost(character, explicit) : null;
     const result = await generateImages({
       userId: current.id,
       modelId: model.id,
       prompt,
       aspectRatio: SCENE_IMAGE_ASPECT,
       count: 1,
-      // 대화 장면은 실존 인물로 오해할 수 있는 실사 대신 일러스트로 만든다.
-      style: "illustration",
+      // 대화 장면은 실존 인물로 오해할 수 있는 실사 대신 일러스트(성인 장면은 애니메이션)로 만든다.
+      style: explicit ? "anime" : "illustration",
       characterId: character.id,
       roomId: room.id,
       messageId: msg.id,
       allowAdult,
+      explicit,
       bonusOnly: character.nonCommercial,
       cost: editCost ?? undefined,
       discount,

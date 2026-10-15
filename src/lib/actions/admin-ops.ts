@@ -104,6 +104,7 @@ const settingsSchema = z.object({
   chatImageEditModel: z.string().trim().max(100),
   chatImageEditFallback: z.string().trim().max(100),
   chatImageEditCost: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(100_000),
+  chatAdultImageModel: z.string().trim().max(100),
   signupBonusEnabled: z.boolean(),
   imageDailyLimit: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(10_000),
 });
@@ -120,6 +121,7 @@ export async function saveAppSettings(input: z.input<typeof settingsSchema>): Pr
   await setSetting("chatImageEditModel", s.chatImageEditModel);
   await setSetting("chatImageEditFallback", s.chatImageEditFallback);
   await setSetting("chatImageEditCost", s.chatImageEditCost);
+  await setSetting("chatAdultImageModel", s.chatAdultImageModel);
   await setSetting("signupBonusEnabled", s.signupBonusEnabled);
   await setSetting("imageDailyLimit", s.imageDailyLimit);
   refresh();

@@ -19,11 +19,13 @@ export type AppSettingsValues = {
   chatImageEditModel: string;
   chatImageEditFallback: string;
   chatImageEditCost: number;
+  chatAdultImageModel: string;
   signupBonusEnabled: boolean;
   imageDailyLimit: number;
 };
 
 const DEFAULT_IMAGE_MODEL = "__default";
+const ADULT_IMAGE_OFF = "__off";
 
 export function SettingsForm({ initial, imageModels }: { initial: AppSettingsValues; imageModels: { id: string; name: string }[] }) {
   const [values, setValues] = useState({
@@ -50,6 +52,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
   }
 
   const unknownModel = values.chatImageModel && !imageModels.some((m) => m.id === values.chatImageModel);
+  const unknownAdultModel = values.chatAdultImageModel && !imageModels.some((m) => m.id === values.chatAdultImageModel);
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-5">
@@ -124,6 +127,30 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
               value={values.chatImageEditCost}
               onChange={(e) => set("chatImageEditCost", e.target.value)}
             />
+          </Field>
+          <Field id="chat-adult-image-model" label="성인 대화 장면 이미지 모델 (노골적 묘사)">
+            <Select
+              value={values.chatAdultImageModel || ADULT_IMAGE_OFF}
+              onValueChange={(v) => set("chatAdultImageModel", v === ADULT_IMAGE_OFF ? "" : v)}
+            >
+              <SelectTrigger id="chat-adult-image-model" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                <SelectItem value={ADULT_IMAGE_OFF}>끄기 (일반 장면 이미지 규칙)</SelectItem>
+                {imageModels.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+                {unknownAdultModel && (
+                  <SelectItem value={values.chatAdultImageModel}>{values.chatAdultImageModel} (목록에 없음)</SelectItem>
+                )}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              성인 인증 사용자의 성인 캐릭터 대화에서만 써요. 대화 모델이 고른 순간에 이미지를 본문 사이에 자동으로 그려요.
+            </p>
           </Field>
         </div>
       </Group>

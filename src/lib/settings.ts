@@ -26,6 +26,11 @@ export const SETTING_DEFAULTS = {
    * 기본 200: grok 편집 원가 약 $0.072(약 104원) 기준, 자동 생성 할인(30%) 후 140드립도 원가를 넘는다.
    */
   chatImageEditCost: 200,
+  /**
+   * 성인 대화(성인 인증 + 성인 캐릭터) 장면 이미지 모델: 노출·성행위까지 그대로 그리는 무검열 모델.
+   * 대화 모델이 답변 중 이미지 자리(<image scene/>)를 고르면 그 자리에 자동으로 그린다. 비우면 끈다.
+   */
+  chatAdultImageModel: "qwen-image-3",
   /** 신규 가입 보너스 지급 여부 */
   signupBonusEnabled: true,
   /** 사용자당 하루 이미지 생성 한도 */

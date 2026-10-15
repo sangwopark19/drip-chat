@@ -113,6 +113,8 @@ type BuildOptions = {
   direction?: string;
   /** 입력창 이미지 토글: 이번 답변이 장면 이미지로 그려진다 */
   imageRequested?: boolean;
+  /** 성인 장면 모드: 답변 중 이미지 자리(<image scene/>)를 고르게 한다 */
+  inlineImages?: boolean;
 };
 
 /** 시스템 프롬프트와 모델 입력 메시지를 만든다. */
@@ -168,7 +170,8 @@ export async function buildChatContext(opts: BuildOptions) {
     const direction = `이번 답변은 사용자가 원한 방향으로 다시 쓴다: ${opts.direction.trim()}`;
     turnInstruction = turnInstruction ? `${turnInstruction}\n- ${direction}` : direction;
   }
-  if (opts.imageRequested) {
+  // 성인 장면 모드는 답변마다 이미지 자리를 고르므로 사진 지시를 따로 넣지 않는다.
+  if (opts.imageRequested && !opts.inlineImages) {
     const image =
       "이번 답변은 장면 이미지로 함께 그려진다. 캐릭터의 모습·표정·옷차림과 장소가 드러나게 묘사하고, 상태 태그에 photo 속성으로 그림에 담길 장면을 한 문장으로 쓴다.";
     turnInstruction = turnInstruction ? `${turnInstruction}\n- ${image}` : image;
@@ -205,6 +208,7 @@ export async function buildChatContext(opts: BuildOptions) {
     lorebookLimit,
     impersonation: opts.room.impersonation,
     photos: opts.room.imagesEnabled,
+    inlineImages: opts.inlineImages,
   });
 
   // 일부 모델은 첫 메시지가 user여야 하므로 대화 시작 신호를 넣는다.
