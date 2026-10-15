@@ -61,7 +61,7 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 - **세션**: `getCurrentUser()`(요청당 1회 캐시) / `requireUser(path)` / `requireAdmin()`. 포인트 등 최신값은 DB에서 읽는다. 이용 정지는 `isSuspended(user)`로 확인한다.
 - **서버 액션**: `src/lib/actions/*.ts` 또는 라우트 옆 `actions.ts`, 첫 줄 `"use server"`. 입력은 zod로 검증, 반환은 `ActionResult`(`ok()`/`fail()`). 권한은 액션 안에서 다시 확인한다. 화면 갱신은 `refresh()`(`next/cache`). 응답과 무관한 후속 처리(알림·배지·기억 갱신)는 `after()`(`next/server`).
 - **클라이언트 토스트**: `import { toast } from "sonner"`.
-- **이미지**: 업로드는 `POST /api/upload` (FormData `file`) → `{ url }`. 캐릭터 이미지는 `characters.images` JSON 배열이며 0번이 대표 이미지, `hidden`이면 비공개 에셋(대화 중 등장하면 그 방에서 해금). 시드 캐릭터는 0번에 글자가 들어간 표지(라벨 `표지`)를 두고, 감정 이미지는 글자 없는 그림으로 둔다. 시드 이미지는 Storage가 아니라 `public/seed/` 정적 파일이다.
+- **이미지**: 업로드는 `POST /api/upload` (FormData `file`) → `{ url }`. 캐릭터 이미지는 `characters.images` JSON 배열이며 0번이 대표 이미지, `hidden`이면 비공개 에셋(대화 중 등장하면 그 방에서 해금). 시드 캐릭터는 0번에 글자가 들어간 표지(라벨 `표지`)를 두고, 감정 이미지는 글자 없는 그림으로 둔다. `표지` 라벨은 AI 감정 후보(`emotionLabels`)와 감정 이미지(`findEmotionImage`)에서 빠진다. 시드 이미지는 Storage가 아니라 `public/seed/` 정적 파일이다.
 - **ID**: 앱 테이블은 uuid, Better Auth 테이블(user 등)은 text.
 - **노출 조건**: 목록은 `listableWhere(viewer)`(공개·승인·정상·성인 필터·차단 제외), 단건 접근은 `characterAccess(c, viewer)`로 상태(삭제·위반·비공개·심사 중·성인 게이트)를 구분해 안내 화면을 보여 준다. 캐릭터 삭제는 소프트 삭제(`status = "deleted"`).
 - **성인 콘텐츠**: `characters.isAdult` 캐릭터는 `canSeeAdult(user)`(성인 인증 + 사용자가 켬)일 때만 노출. 성인 인증은 본인인증 연동 전까지 사용자가 신청하고 관리자가 승인한다.

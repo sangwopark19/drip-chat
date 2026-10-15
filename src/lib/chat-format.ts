@@ -92,18 +92,22 @@ export function parseShortcut(text: string): { shortcut: Shortcut | null; rest: 
   };
 }
 
+/** 표지 이미지 라벨. 표지에는 제목 글자가 들어가므로 감정 라벨 후보·감정 이미지에서 뺀다. */
+export const COVER_LABEL = "표지";
+
 /**
- * 감정 라벨에 맞는 캐릭터 이미지. 대표 이미지 1장뿐이면 쓰지 않는다.
+ * 감정 라벨에 맞는 캐릭터 이미지. 표지를 뺀 이미지가 1장뿐이면 쓰지 않는다.
  * 정확히 같은 라벨 → 첫 단어가 같은 라벨 순으로 찾는다.
  */
 export function findEmotionImage<T extends { emotion: string }>(images: T[], emotion?: string): T | undefined {
-  if (!emotion || images.length < 2) return undefined;
+  const candidates = images.filter((i) => i.emotion.trim() !== COVER_LABEL);
+  if (!emotion || candidates.length < 2) return undefined;
   const key = emotion.trim().toLowerCase();
   if (!key) return undefined;
   const head = key.split(/[-_ ]/)[0];
   return (
-    images.find((i) => i.emotion.trim().toLowerCase() === key) ??
-    images.find((i) => Boolean(i.emotion.trim()) && i.emotion.trim().toLowerCase() === head)
+    candidates.find((i) => i.emotion.trim().toLowerCase() === key) ??
+    candidates.find((i) => Boolean(i.emotion.trim()) && i.emotion.trim().toLowerCase() === head)
   );
 }
 

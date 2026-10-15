@@ -136,6 +136,8 @@ function buildJobs(): Job[] {
 
 class ContentBlocked extends Error {}
 class FatalError extends Error {}
+/** 크레딧 부족·키 오류로 멈춘 뒤 대기열에 남아 있던 작업 */
+class Skipped extends Error {}
 
 const BASE_URL = (process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1").replace(/\/+$/, "");
 
@@ -222,7 +224,6 @@ function limiter(max: number) {
 }
 
 async function main() {
-  if (!process.env.VENICE_API_KEY) throw new Error(".env.local 에 VENICE_API_KEY 를 설정하세요");
   const args = process.argv.slice(2);
   const onlyIndex = args.indexOf("--only");
   const only = onlyIndex >= 0 ? (args[onlyIndex + 1] ?? "").split(",").filter(Boolean) : [];
@@ -235,6 +236,7 @@ async function main() {
   console.log(`[art] 전체 ${jobs.length}장 중 ${selected.length}장을 만듭니다`);
   for (const j of selected) console.log(`  - ${j.id}${j.from ? ` (편집: ${j.from})` : ""}${j.spicy ? " [무검열]" : ""}`);
   if (dry || !selected.length) return;
+  if (!process.env.VENICE_API_KEY) throw new Error(".env.local 에 VENICE_API_KEY 를 설정하세요");
 
   const log: Record<string, { model: string; at: string }> = existsSync(LOG_FILE) ? JSON.parse(await readFile(LOG_FILE, "utf8")) : {};
   const run = limiter(CONCURRENCY);
@@ -254,7 +256,16 @@ async function main() {
       if (fatal) return;
       const input = job.from ? await sharp(await readFile(fileOf(job.from))).png().toBuffer() : undefined;
       const started = Date.now();
-      const { bytes, model } = await run(() => render(job, input));
+      // 크레딧 부족·키 오류가 나면 대기 중인 작업은 요청하지 않는다. 슬롯을 내주기 전에 기록해 바로 멈추게 한다.
+      const { bytes, model } = await run(async () => {
+        if (fatal) throw new Skipped();
+        try {
+          return await render(job, input);
+        } catch (err) {
+          if (err instanceof FatalError) fatal = err;
+          throw err;
+        }
+      });
       const out = fileOf(job.id);
       await mkdir(path.dirname(out), { recursive: true });
       await sharp(bytes)
@@ -264,6 +275,10 @@ async function main() {
       log[job.id] = { model, at: new Date().toISOString() };
       console.log(`[art] ✓ ${job.id} · ${model} · ${((Date.now() - started) / 1000).toFixed(0)}초`);
     })().catch((err: Error) => {
+      if (err instanceof Skipped) {
+        failures.push(`${job.id}: 중단됨`);
+        return;
+      }
       if (err instanceof FatalError) fatal = err;
       failures.push(`${job.id}: ${err.message}`);
       console.error(`[art] ✗ ${job.id}: ${err.message}`);

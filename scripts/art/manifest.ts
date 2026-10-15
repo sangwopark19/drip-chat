@@ -1,10 +1,12 @@
+import { COVER_LABEL } from "../../src/lib/chat-format";
+
 /**
  * 시드 이미지(캐릭터 표지·감정 이미지, 배너, 크리에이터 아바타) 정의.
  * `pnpm art:generate`가 이 프롬프트로 Venice 이미지를 만들어 public/seed/ 에 저장하고,
  * 시드(`pnpm db:seed`)와 기존 DB 반영(`pnpm db:art`)은 여기서 정한 경로를 쓴다.
  *
  * 캐릭터 이미지 순서: 표지(한글 타이틀 로고 포함) → 기본 → 감정 변형.
- * 표지 라벨을 "표지"로 따로 두어, 대화 중 감정 이미지에는 글자 없는 그림이 나온다.
+ * 표지 라벨(COVER_LABEL "표지")은 AI 감정 후보에서 빠지므로, 대화 중 감정 이미지에는 글자 없는 그림이 나온다.
  * emotions가 없는 캐릭터(시뮬레이터·다인원)는 표지 한 장만 "기본" 라벨로 둔다.
  */
 
@@ -333,7 +335,7 @@ export function characterImageList(slug: string): { url: string; emotion: string
   if (!art) throw new Error(`캐릭터 아트가 없습니다: ${slug}`);
   if (!art.emotions?.length) return [{ url: characterImagePath(slug, "cover"), emotion: "기본" }];
   return [
-    { url: characterImagePath(slug, "cover"), emotion: "표지" },
+    { url: characterImagePath(slug, "cover"), emotion: COVER_LABEL },
     { url: characterImagePath(slug, "default"), emotion: "기본" },
     ...art.emotions.map((e) => ({ url: characterImagePath(slug, e.file), emotion: e.label })),
   ];
