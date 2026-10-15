@@ -19,6 +19,12 @@ export type CurrentUser = {
   adultVerified: boolean;
   showAdult: boolean;
   preferredGender: string;
+  stars: number;
+  creatorGrade: string;
+  representativeBadge: string | null;
+  suspendedUntil: Date | null;
+  lastNoticeReadAt: Date | null;
+  emailVerified: boolean;
 };
 
 /**
@@ -28,7 +34,9 @@ export type CurrentUser = {
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   // 세션·DB 조회는 항상 요청 시점에 실행한다 (Cache Components 프리렌더 제외).
   await connection();
-  const session = await auth.api.getSession({ headers: await headers() });
+  // 서버 컴포넌트에서는 쿠키를 쓸 수 없으므로 세션 연장은 하지 않고 읽기만 한다.
+  // 연장은 브라우저의 SessionKeepAlive가 /api/auth/get-session(Route Handler)으로 한다.
+  const session = await auth.api.getSession({ headers: await headers(), query: { disableRefresh: true } });
   if (!session) return null;
   const [row] = await db.select().from(user).where(eq(user.id, session.user.id));
   if (!row) return null;
@@ -43,6 +51,12 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     adultVerified: row.adultVerified,
     showAdult: row.showAdult,
     preferredGender: row.preferredGender,
+    stars: row.stars,
+    creatorGrade: row.creatorGrade,
+    representativeBadge: row.representativeBadge,
+    suspendedUntil: row.suspendedUntil,
+    lastNoticeReadAt: row.lastNoticeReadAt,
+    emailVerified: row.emailVerified,
   };
 });
 

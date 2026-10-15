@@ -1,0 +1,123 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import { Check, Undo2 } from "lucide-react";
+import { ActionButton } from "@/components/admin/action-button";
+import { formatDateTime, num } from "@/components/admin/format";
+import { AdminHeader, AdminSkeleton, adminHref, EmptyState, FilterChips, Pager, Pill, TableFrame, UserCell } from "@/components/admin/ui";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { PAYOUT_STATUS_LABEL } from "@/lib/actions/admin-options";
+import { processPayout } from "@/lib/actions/admin-ops";
+import { STAR_NAME, STAR_WON } from "@/lib/config";
+import { gradeInfo } from "@/lib/creator";
+import { adminPayouts, parsePage, PAYOUT_STATUSES, pick, type PayoutStatus } from "@/lib/queries/admin";
+import { requireAdmin } from "@/lib/session";
+
+export const metadata: Metadata = { title: "정산 관리" };
+
+export default function AdminPayoutsPage(props: PageProps<"/admin/payouts">) {
+  return (
+    <>
+      <AdminHeader
+        title="정산"
+        description={`크리에이터의 ${STAR_NAME} 정산 신청을 처리해요. 신청 시 ${STAR_NAME}는 이미 차감되어 있고, 반려하면 그대로 돌려줘요.`}
+      />
+      <Suspense fallback={<AdminSkeleton rows={1} />}>
+        <PayoutList searchParams={props.searchParams} />
+      </Suspense>
+    </>
+  );
+}
+
+async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/payouts">["searchParams"] }) {
+  await requireAdmin();
+  const sp = await searchParams;
+  const status = pick(sp.status, PAYOUT_STATUSES, "requested");
+  const page = parsePage(sp.page);
+  const { items, hasNext } = await adminPayouts(status, page);
+  const href = (patch: { status?: PayoutStatus; page?: number }) => {
+    const s = patch.status ?? status;
+    return adminHref("/admin/payouts", { status: s === "requested" ? "" : s, page: patch.page ?? 1 });
+  };
+
+  return (
+    <>
+      <FilterChips items={PAYOUT_STATUSES.map((s) => ({ label: PAYOUT_STATUS_LABEL[s], href: href({ status: s }), active: s === status }))} />
+      {items.length === 0 ? (
+        <EmptyState>{status === "requested" ? "처리할 정산 신청이 없어요." : "해당하는 신청이 없어요."}</EmptyState>
+      ) : (
+        <TableFrame>
+          <Table className="min-w-[820px]">
+            <TableHeader>
+              <TableRow>
+                <TableHead className="px-4">크리에이터</TableHead>
+                <TableHead className="text-right">신청 {STAR_NAME}</TableHead>
+                <TableHead className="text-right">지급액</TableHead>
+                <TableHead>신청 메모</TableHead>
+                <TableHead>{status === "requested" ? "신청일" : "처리일"}</TableHead>
+                <TableHead className="pr-4 text-right">{status === "requested" ? "처리" : "운영 메모"}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {items.map((p) => (
+                <TableRow key={p.id}>
+                  <TableCell className="px-4">
+                    <div className="flex flex-col gap-0.5">
+                      <UserCell id={p.userId} name={p.userName} email={p.userEmail} />
+                      <span className="text-[11px] text-muted-foreground">
+                        {gradeInfo(p.creatorGrade).label} · 현재 잔액 {num(p.balance)} {STAR_NAME}
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right font-semibold tabular-nums">{num(p.stars)}</TableCell>
+                  <TableCell className="text-right tabular-nums">{num(p.stars * STAR_WON)}원</TableCell>
+                  <TableCell className="max-w-56 whitespace-normal text-xs text-muted-foreground">{p.note || "-"}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {formatDateTime(status === "requested" ? p.createdAt : p.processedAt)}
+                  </TableCell>
+                  <TableCell className="pr-4">
+                    {status === "requested" ? (
+                      <div className="flex justify-end gap-1.5">
+                        <ActionButton
+                          action={processPayout.bind(null, p.id, "paid")}
+                          variant="default"
+                          confirm={{
+                            title: "지급 완료 처리",
+                            description: `${p.userName}님에게 ${num(p.stars * STAR_WON)}원을 송금한 뒤에 눌러 주세요. 크리에이터에게 지급 알림이 가요.`,
+                            confirmLabel: "지급 완료",
+                          }}
+                          note={{ label: "운영 메모", placeholder: "송금 일자·참조 번호 등" }}
+                          success="지급 완료로 처리했어요"
+                        >
+                          <Check /> 지급 완료
+                        </ActionButton>
+                        <ActionButton
+                          action={processPayout.bind(null, p.id, "rejected")}
+                          confirm={{
+                            title: "정산 신청 반려",
+                            description: `신청한 ${num(p.stars)} ${STAR_NAME}를 돌려주고 사유를 알려요.`,
+                            confirmLabel: "반려",
+                          }}
+                          note={{ label: "반려 사유", required: true, placeholder: "크리에이터 알림에 보여요" }}
+                          destructive
+                          success={`반려하고 ${STAR_NAME}를 돌려줬어요`}
+                        >
+                          <Undo2 /> 반려
+                        </ActionButton>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-end gap-1">
+                        <Pill tone={p.status === "paid" ? "success" : "danger"}>{PAYOUT_STATUS_LABEL[p.status] ?? p.status}</Pill>
+                        {p.adminNote && <span className="max-w-56 truncate text-xs text-muted-foreground" title={p.adminNote}>{p.adminNote}</span>}
+                      </div>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableFrame>
+      )}
+      <Pager page={page} hasNext={hasNext} href={(p) => href({ page: p })} />
+    </>
+  );
+}

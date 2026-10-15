@@ -64,7 +64,12 @@ export function LoginForm({ next, google }: { next: string; google: boolean }) {
           />
         </div>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="login-password">비밀번호</Label>
+          <div className="flex items-center justify-between">
+            <Label htmlFor="login-password">비밀번호</Label>
+            <Link href="/forgot-password" className="text-xs text-muted-foreground hover:text-foreground hover:underline">
+              비밀번호를 잊으셨나요?
+            </Link>
+          </div>
           <div className="relative">
             <Input
               id="login-password"

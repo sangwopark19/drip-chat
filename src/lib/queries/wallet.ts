@@ -1,0 +1,346 @@
+import "server-only";
+import { and, desc, eq, gt, gte, isNull, lt, ne, sql } from "drizzle-orm";
+import { connection } from "next/server";
+import { customAlphabet } from "nanoid";
+import { db } from "@/db";
+import { autoRecharges, checkIns, orders, pointTransactions, referrals, spins, user, userPasses } from "@/db/schema";
+import { CHECKIN_PLUS_BONUS, CHECKIN_REWARD, CHECKIN_STREAK_BONUSES, REFERRAL_REWARD } from "@/lib/config";
+import { findPassProduct, hasActivePass, PASS_KIND_INFO, type PassKind } from "@/lib/passes";
+import { getWallet, kstDay, shiftDay } from "@/lib/points";
+import { REFERRAL_ENTRY_DAYS } from "@/components/store/referral-cookie";
+
+/*
+ * 상점·리워드 화면 조회. 화면에서 부르는 함수는 시작부에서 connection()을 호출한다.
+ * 출석 보상·연속 일수 계산은 서버 액션과 같은 함수를 쓴다.
+ */
+
+const DAY_MS = 86_400_000;
+
+// ── 지갑 ──────────────────────────────────────────────────────────────
+
+export async function getWalletSummary(userId: string) {
+  await connection();
+  const walletPromise = getWallet(userId);
+  const [row] = await db.select({ points: user.points, stars: user.stars }).from(user).where(eq(user.id, userId));
+  const wallet = await walletPromise;
+  return { ...wallet, total: row?.points ?? 0, stars: row?.stars ?? 0 };
+}
+
+// ── 출석 ──────────────────────────────────────────────────────────────
+
+export type CheckinReward = { base: number; streakBonus: number; plus: number; total: number };
+
+/** 연속 출석 일수(오늘 포함)와 출석 플러스 보유 여부로 보상을 정한다. */
+export function checkinRewardFor(streak: number, plus: boolean): CheckinReward {
+  const streakBonus = CHECKIN_STREAK_BONUSES.reduce((sum, b) => (streak > 0 && streak % b.day === 0 ? sum + b.bonus : sum), 0);
+  const plusBonus = plus ? CHECKIN_PLUS_BONUS : 0;
+  return { base: CHECKIN_REWARD, streakBonus, plus: plusBonus, total: CHECKIN_REWARD + streakBonus + plusBonus };
+}
+
+/** streak일째를 마친 뒤, 다음 연속 보너스까지 남은 날과 그날의 보너스 */
+export function nextStreakBonus(streak: number): { inDays: number; day: number; bonus: number } | null {
+  const candidates = CHECKIN_STREAK_BONUSES.map((b) => {
+    const day = (Math.floor(streak / b.day) + 1) * b.day;
+    return { inDays: day - streak, day };
+  });
+  if (candidates.length === 0) return null;
+  const inDays = Math.min(...candidates.map((c) => c.inDays));
+  const day = streak + inDays;
+  // 같은 날 여러 보너스가 겹치면 합친다 (예: 21일째는 3일·7일 보너스 모두).
+  const bonus = CHECKIN_STREAK_BONUSES.reduce((sum, b) => (day % b.day === 0 ? sum + b.bonus : sum), 0);
+  return { inDays, day, bonus };
+}
+
+/**
+ * 최근 출석일(내림차순)로 연속 일수를 센다.
+ * 오늘 출석했으면 오늘까지, 아니면 어제까지 이어진 일수.
+ */
+export async function loadStreak(userId: string, today = kstDay()) {
+  const rows = await db
+    .select({ day: checkIns.day })
+    .from(checkIns)
+    .where(and(eq(checkIns.userId, userId), gte(checkIns.day, shiftDay(today, -400))))
+    .orderBy(desc(checkIns.day));
+  const days = rows.map((r) => r.day);
+  const checkedToday = days[0] === today;
+  let expected = checkedToday ? today : shiftDay(today, -1);
+  let streak = 0;
+  for (const day of days) {
+    if (day !== expected) break;
+    streak += 1;
+    expected = shiftDay(expected, -1);
+  }
+  return { checkedToday, streak, days };
+}
+
+export async function getCheckinStatus(userId: string) {
+  await connection();
+  const today = kstDay();
+  const [{ checkedToday, streak, days }, plus, [todayRow]] = await Promise.all([
+    loadStreak(userId, today),
+    hasActivePass(userId, "checkin_plus"),
+    db
+      .select({ reward: checkIns.reward, plus: checkIns.plus })
+      .from(checkIns)
+      .where(and(eq(checkIns.userId, userId), eq(checkIns.day, today))),
+  ]);
+  const attended = new Set(days);
+  const board = Array.from({ length: 30 }, (_, i) => {
+    const day = shiftDay(today, i - 29);
+    return { day, attended: attended.has(day), today: day === today };
+  });
+  // 오늘 받을(또는 받은) 보상. 아직 안 했다면 오늘 출석 시 연속 일수는 streak + 1.
+  const todayStreak = checkedToday ? streak : streak + 1;
+  const preview = checkinRewardFor(todayStreak, plus);
+  return {
+    today,
+    checkedToday,
+    streak,
+    todayStreak,
+    plus,
+    preview,
+    receivedToday: todayRow ? todayRow.reward : null,
+    next: nextStreakBonus(todayStreak),
+    board,
+  };
+}
+
+// ── 룰렛 ──────────────────────────────────────────────────────────────
+
+export async function getSpinStatus(userId: string) {
+  await connection();
+  const [row] = await db
+    .select({ reward: spins.reward })
+    .from(spins)
+    .where(and(eq(spins.userId, userId), eq(spins.day, kstDay())));
+  return { spunToday: Boolean(row), reward: row?.reward ?? null };
+}
+
+// ── 친구 초대 ─────────────────────────────────────────────────────────
+
+const referralAlphabet = customAlphabet("ABCDEFGHJKLMNPQRSTUVWXYZ23456789", 8);
+
+/** 내 추천 코드. 없으면 8자리 대문자 코드를 만들어 저장한다(충돌 시 다시 만든다). */
+export async function ensureReferralCode(userId: string) {
+  const [row] = await db.select({ code: user.referralCode }).from(user).where(eq(user.id, userId));
+  if (row?.code) return row.code;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = referralAlphabet();
+    try {
+      const [updated] = await db
+        .update(user)
+        .set({ referralCode: code })
+        .where(and(eq(user.id, userId), isNull(user.referralCode)))
+        .returning({ code: user.referralCode });
+      if (updated?.code) return updated.code;
+      // 동시에 다른 요청이 먼저 만들었다.
+      const [again] = await db.select({ code: user.referralCode }).from(user).where(eq(user.id, userId));
+      if (again?.code) return again.code;
+    } catch {
+      // 고유 제약 충돌: 다른 코드로 다시 시도
+    }
+  }
+  throw new Error("추천 코드를 만들지 못했습니다");
+}
+
+export async function getReferralInfo(userId: string) {
+  await connection();
+  const code = await ensureReferralCode(userId);
+  const [[me], [mine], [stats]] = await Promise.all([
+    db.select({ createdAt: user.createdAt }).from(user).where(eq(user.id, userId)),
+    db
+      .select({ referrerName: user.name, createdAt: referrals.createdAt })
+      .from(referrals)
+      .innerJoin(user, eq(user.id, referrals.referrerId))
+      .where(eq(referrals.refereeId, userId)),
+    db.select({ count: sql<number>`count(*)::int` }).from(referrals).where(eq(referrals.referrerId, userId)),
+  ]);
+  const deadline = new Date((me?.createdAt ?? new Date()).getTime() + REFERRAL_ENTRY_DAYS * DAY_MS);
+  const invited = stats?.count ?? 0;
+  return {
+    code,
+    referredBy: mine ? { name: mine.referrerName, at: mine.createdAt } : null,
+    deadline,
+    canEnter: !mine && deadline > new Date(),
+    invited,
+    earned: invited * REFERRAL_REWARD,
+  };
+}
+
+/** 초대 링크 화면: 코드 주인 */
+export async function findReferrer(code: string) {
+  await connection();
+  const [row] = await db
+    .select({ id: user.id, name: user.name, image: user.image })
+    .from(user)
+    .where(eq(user.referralCode, code.toUpperCase()));
+  return row ?? null;
+}
+
+// ── 이용권 ────────────────────────────────────────────────────────────
+
+export type OwnedPass = {
+  kind: PassKind;
+  label: string;
+  /** 지금 쓰고 있는 이용권 (remainingMs: 조회 시점 기준 남은 시간) */
+  current: { productName: string; startsAt: Date; expiresAt: Date; remainingMs: number } | null;
+  /** 이어서 시작될 이용권 (가장 이른 것) */
+  queued: { productName: string; startsAt: Date; expiresAt: Date }[];
+  /** 같은 종류를 모두 쓰면 끝나는 시각 */
+  endsAt: Date;
+};
+
+export async function getOwnedPasses(userId: string): Promise<OwnedPass[]> {
+  await connection();
+  const now = new Date();
+  const rows = await db
+    .select()
+    .from(userPasses)
+    .where(and(eq(userPasses.userId, userId), gt(userPasses.expiresAt, now), isNull(userPasses.canceledAt)))
+    .orderBy(userPasses.startsAt);
+  const byKind = new Map<PassKind, OwnedPass>();
+  for (const row of rows) {
+    const kind = row.kind as PassKind;
+    if (!(kind in PASS_KIND_INFO)) continue;
+    const entry = byKind.get(kind) ?? { kind, label: PASS_KIND_INFO[kind].label, current: null, queued: [], endsAt: row.expiresAt };
+    const item = { productName: findPassProduct(row.productId)?.name ?? PASS_KIND_INFO[kind].label, startsAt: row.startsAt, expiresAt: row.expiresAt };
+    if (row.startsAt <= now && !entry.current) entry.current = { ...item, remainingMs: row.expiresAt.getTime() - now.getTime() };
+    else entry.queued.push(item);
+    if (row.expiresAt > entry.endsAt) entry.endsAt = row.expiresAt;
+    byKind.set(kind, entry);
+  }
+  return [...byKind.values()];
+}
+
+export type PassState = "active" | "queued" | "expired" | "canceled";
+
+export type PassHistoryItem = {
+  id: string;
+  name: string;
+  kind: string;
+  startsAt: Date;
+  expiresAt: Date;
+  createdAt: Date;
+  /** 결제 금액(원). 운영 지급 등 주문이 없으면 null */
+  price: number | null;
+  method: string | null;
+  state: PassState;
+};
+
+export async function getPassHistory(userId: string, limit = 30): Promise<PassHistoryItem[]> {
+  await connection();
+  const rows = await db
+    .select({
+      id: userPasses.id,
+      productId: userPasses.productId,
+      kind: userPasses.kind,
+      startsAt: userPasses.startsAt,
+      expiresAt: userPasses.expiresAt,
+      canceledAt: userPasses.canceledAt,
+      createdAt: userPasses.createdAt,
+      price: orders.amount,
+      method: orders.method,
+    })
+    .from(userPasses)
+    .leftJoin(orders, eq(orders.id, userPasses.orderId))
+    .where(eq(userPasses.userId, userId))
+    .orderBy(desc(userPasses.createdAt))
+    .limit(limit);
+  const now = new Date();
+  return rows.map((r) => ({
+    id: r.id,
+    name: findPassProduct(r.productId)?.name ?? r.productId,
+    kind: r.kind,
+    startsAt: r.startsAt,
+    expiresAt: r.expiresAt,
+    createdAt: r.createdAt,
+    price: r.price,
+    method: r.method,
+    state: r.canceledAt ? "canceled" : r.expiresAt <= now ? "expired" : r.startsAt > now ? "queued" : "active",
+  }));
+}
+
+// ── 결제 ──────────────────────────────────────────────────────────────
+
+/** 이 시간이 지나도 대기 중인 주문은 결제창을 닫고 떠난 것으로 본다 */
+const PENDING_STALE_MS = 30 * 60_000;
+
+export async function getOrders(userId: string, limit = 30) {
+  await connection();
+  const rows = await db
+    .select({
+      id: orders.id,
+      kind: orders.kind,
+      orderName: orders.orderName,
+      amount: orders.amount,
+      status: orders.status,
+      provider: orders.provider,
+      method: orders.method,
+      auto: orders.auto,
+      failReason: orders.failReason,
+      paidAt: orders.paidAt,
+      createdAt: orders.createdAt,
+    })
+    .from(orders)
+    .where(eq(orders.userId, userId))
+    .orderBy(desc(orders.createdAt))
+    .limit(limit);
+  const now = Date.now();
+  return rows.map((r) => ({ ...r, stale: r.status === "pending" && now - r.createdAt.getTime() > PENDING_STALE_MS }));
+}
+
+export async function getOrder(userId: string, orderId: string) {
+  await connection();
+  const [row] = await db.select().from(orders).where(and(eq(orders.id, orderId), eq(orders.userId, userId)));
+  return row ?? null;
+}
+
+export async function getAutoRecharge(userId: string) {
+  await connection();
+  const [row] = await db.select().from(autoRecharges).where(eq(autoRecharges.userId, userId));
+  return row ?? null;
+}
+
+// ── 드립 내역 ─────────────────────────────────────────────────────────
+
+export const HISTORY_FILTERS = ["all", "earn", "use", "expire"] as const;
+export type HistoryFilter = (typeof HISTORY_FILTERS)[number];
+export const HISTORY_PAGE_SIZE = 30;
+
+export type HistoryCursor = { createdAt: string; id: string };
+
+export async function listPointHistory(
+  userId: string,
+  opts: { filter?: HistoryFilter; cursor?: HistoryCursor | null; limit?: number } = {},
+) {
+  await connection();
+  const limit = opts.limit ?? HISTORY_PAGE_SIZE;
+  const filter = opts.filter ?? "all";
+  const t = pointTransactions;
+  const rows = await db
+    .select({
+      id: t.id,
+      type: t.type,
+      description: t.description,
+      amount: t.amount,
+      bonusAmount: t.bonusAmount,
+      balanceAfter: t.balanceAfter,
+      createdAt: t.createdAt,
+    })
+    .from(t)
+    .where(
+      and(
+        eq(t.userId, userId),
+        filter === "earn" ? gt(t.amount, 0) : undefined,
+        filter === "use" ? and(lt(t.amount, 0), ne(t.type, "expire")) : undefined,
+        filter === "expire" ? eq(t.type, "expire") : undefined,
+        opts.cursor ? sql`(${t.createdAt}, ${t.id}) < (${opts.cursor.createdAt}::timestamptz, ${opts.cursor.id}::uuid)` : undefined,
+      ),
+    )
+    .orderBy(desc(t.createdAt), desc(t.id))
+    .limit(limit + 1);
+  const items = rows.slice(0, limit);
+  const last = items.at(-1);
+  const nextCursor = rows.length > limit && last ? { createdAt: last.createdAt.toISOString(), id: last.id } : null;
+  return { items, nextCursor };
+}

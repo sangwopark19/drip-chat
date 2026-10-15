@@ -4,7 +4,10 @@ import { connection } from "next/server";
 import { db } from "@/db";
 import { aiModels, type AiModel } from "@/db/schema";
 
-export type PublicModel = Pick<AiModel, "id" | "name" | "description" | "tier" | "cost" | "supportsReasoning" | "isDefault">;
+export type PublicModel = Pick<
+  AiModel,
+  "id" | "name" | "description" | "tier" | "cost" | "supportsReasoning" | "isDefault" | "badge" | "listCost"
+>;
 
 export async function listEnabledModels(): Promise<PublicModel[]> {
   await connection();
@@ -17,6 +20,8 @@ export async function listEnabledModels(): Promise<PublicModel[]> {
       cost: aiModels.cost,
       supportsReasoning: aiModels.supportsReasoning,
       isDefault: aiModels.isDefault,
+      badge: aiModels.badge,
+      listCost: aiModels.listCost,
     })
     .from(aiModels)
     .where(eq(aiModels.enabled, true))

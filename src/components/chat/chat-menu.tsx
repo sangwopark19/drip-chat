@@ -3,7 +3,12 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import {
+  BookOpen,
   BookUser,
+  BrainCircuit,
+  Download,
+  Eraser,
+  Images,
   Info,
   MessageSquarePlus,
   MessagesSquare,
@@ -25,6 +30,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -36,52 +42,48 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
-import { deleteChatRoom, startChat, updateRoomSettings } from "@/app/(main)/chat/actions";
-import { MEMORY_LIMITS, OUTPUT_LEVELS, THINKING_LEVELS, type OutputLevel, type ThinkingLevel } from "@/lib/config";
+import { deleteChatRoom, startChat } from "@/app/(main)/chat/actions";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { useChatSettings, type TextSize } from "./settings-store";
+import { AlbumPanel } from "./panels/album-panel";
+import { DetailedMemoryPanel } from "./panels/detailed-memory-panel";
+import { MemoryBookPanel } from "./panels/memory-book-panel";
+import { SettingsPanel } from "./panels/settings-panel";
+import { UserNotesPanel } from "./panels/user-notes-panel";
+import type { ChatCharacter, ImageRating, PersonaOption, RoomState, RoomSummary, UserNoteItem } from "./types";
 
-type Persona = { id: string; name: string; description: string; isDefault: boolean };
-type RoomSummary = { id: string; title: string; lastMessageAt: Date | string; messageCount: number };
-type Panel = "rooms" | "persona" | "note" | "settings" | "rename" | "delete" | null;
+type Panel = "rooms" | "persona" | "note" | "memoryBook" | "memory" | "album" | "settings" | "rename" | "reset" | "delete" | null;
 
-export function ChatMenu({
-  room,
-  characterId,
-  characterName,
-  personas,
-  rooms,
-  supportsReasoning,
-}: {
-  room: { id: string; title: string; userNote: string; personaId: string | null; scenarioIndex: number };
-  characterId: string;
-  characterName: string;
-  personas: Persona[];
+export function ChatMenu(props: {
+  room: RoomState;
+  patchRoom: (patch: Partial<RoomState>, opts?: { local?: boolean }) => void;
+  character: ChatCharacter;
+  personas: PersonaOption[];
   rooms: RoomSummary[];
+  notes: UserNoteItem[];
+  setNotes: (updater: (notes: UserNoteItem[]) => UserNoteItem[]) => void;
   supportsReasoning: boolean;
+  freeModel: boolean;
+  sceneImageCost: number | null;
+  hasMemoryPass: boolean;
+  readOnly: boolean;
+  imageRatings: Record<string, ImageRating>;
+  onImageRated: (generationId: string, rating: ImageRating) => void;
+  onReset: (clearMemory: boolean) => Promise<boolean>;
+  onSaveText: () => void;
 }) {
+  const { room, patchRoom, character, readOnly } = props;
   const [panel, setPanel] = useState<Panel>(null);
   const [pending, startTransition] = useTransition();
   const [title, setTitle] = useState(room.title);
-  const [note, setNote] = useState(room.userNote);
   const [personaId, setPersonaId] = useState(room.personaId ?? "");
-  const settings = useChatSettings();
+  const [clearMemory, setClearMemory] = useState(false);
   const close = () => setPanel(null);
-
-  const save = (input: Parameters<typeof updateRoomSettings>[1], message: string) =>
-    startTransition(async () => {
-      const res = await updateRoomSettings(room.id, input);
-      if (!res.ok) return void toast.error(res.error);
-      toast.success(message);
-      close();
-    });
+  const openPanel = (p: Panel) => () => setPanel(p);
 
   const newRoom = () => {
     const fd = new FormData();
-    fd.set("characterId", characterId);
+    fd.set("characterId", character.id);
     fd.set("scenarioIndex", String(room.scenarioIndex));
     fd.set("newRoom", "1");
     startTransition(() => startChat(fd));
@@ -96,32 +98,48 @@ export function ChatMenu({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuItem onSelect={newRoom} disabled={pending}>
+          <DropdownMenuItem onSelect={newRoom} disabled={pending || readOnly}>
             <MessageSquarePlus /> 새 대화 시작
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setPanel("rooms")}>
-            <MessagesSquare /> 대화방 목록 ({rooms.length})
+          <DropdownMenuItem onSelect={openPanel("rooms")}>
+            <MessagesSquare /> 대화방 목록 ({props.rooms.length})
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onSelect={() => setPanel("persona")}>
+          <DropdownMenuItem onSelect={() => (setPersonaId(room.personaId ?? ""), setPanel("persona"))} disabled={readOnly}>
             <BookUser /> 페르소나
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setPanel("note")}>
+          <DropdownMenuItem onSelect={openPanel("note")} disabled={readOnly}>
             <NotebookPen /> 유저노트
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setPanel("settings")}>
-            <Settings2 /> 채팅 설정
+          <DropdownMenuItem onSelect={openPanel("memoryBook")}>
+            <BookOpen /> 메모리북
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setPanel("rename")}>
+          <DropdownMenuItem onSelect={openPanel("memory")}>
+            <BrainCircuit /> 세부기억 {room.detailedMemory && <span className="ml-auto text-[10px] text-primary">켜짐</span>}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={openPanel("album")}>
+            <Images /> 이미지 앨범
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={openPanel("settings")} disabled={readOnly}>
+            <Settings2 /> 채팅방 설정
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => (setTitle(room.title), setPanel("rename"))}>
             <PencilLine /> 대화방 이름 변경
           </DropdownMenuItem>
+          <DropdownMenuItem onSelect={props.onSaveText}>
+            <Download /> 대화 저장 (텍스트)
+          </DropdownMenuItem>
           <DropdownMenuItem asChild>
-            <Link href={`/character/${characterId}`}>
+            <Link href={`/character/${character.id}`}>
               <Info /> 캐릭터 정보
             </Link>
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={() => setPanel("delete")}>
+          <DropdownMenuItem onSelect={() => (setClearMemory(false), setPanel("reset"))} disabled={readOnly}>
+            <Eraser /> 대화 초기화
+          </DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onSelect={openPanel("delete")}>
             <Trash2 /> 대화방 삭제
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -130,21 +148,18 @@ export function ChatMenu({
       <Dialog open={panel === "rooms"} onOpenChange={(o) => !o && close()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{characterName}와의 대화방</DialogTitle>
-            <DialogDescription>대화방마다 이야기가 따로 이어집니다.</DialogDescription>
+            <DialogTitle>{character.name}와의 대화방</DialogTitle>
+            <DialogDescription>대화방마다 이야기가 따로 이어져요.</DialogDescription>
           </DialogHeader>
           <div className="flex max-h-80 flex-col gap-1 overflow-y-auto">
-            {rooms.map((r, i) => (
+            {props.rooms.map((r, i) => (
               <Link
                 key={r.id}
                 href={`/chat/${r.id}`}
                 onClick={close}
-                className={cn(
-                  "flex items-center justify-between rounded-lg px-3 py-2.5 text-sm hover:bg-accent",
-                  r.id === room.id && "bg-accent",
-                )}
+                className={cn("flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-accent", r.id === room.id && "bg-accent")}
               >
-                <span className="truncate font-medium">{r.title || `대화방 ${rooms.length - i}`}</span>
+                <span className="truncate font-medium">{r.title || `대화방 ${props.rooms.length - i}`}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {r.messageCount}개 · {relativeTime(r.lastMessageAt)}
                 </span>
@@ -152,7 +167,7 @@ export function ChatMenu({
             ))}
           </div>
           <DialogFooter>
-            <Button onClick={newRoom} disabled={pending}>
+            <Button onClick={newRoom} disabled={pending || readOnly}>
               <MessageSquarePlus /> 새 대화 시작
             </Button>
           </DialogFooter>
@@ -163,22 +178,23 @@ export function ChatMenu({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>페르소나</DialogTitle>
-            <DialogDescription>이 대화방에서 캐릭터가 나를 어떤 사람으로 인식할지 고릅니다.</DialogDescription>
+            <DialogDescription>이 대화방에서 캐릭터가 나를 어떤 사람으로 알아볼지 골라요.</DialogDescription>
           </DialogHeader>
           <RadioGroup value={personaId} onValueChange={setPersonaId} className="max-h-72 gap-1 overflow-y-auto">
             <label className="flex cursor-pointer items-start gap-3 rounded-lg p-3 hover:bg-accent">
               <RadioGroupItem value="" className="mt-0.5" />
               <div className="text-sm">
                 <p className="font-medium">기본 설정 사용</p>
-                <p className="text-xs text-muted-foreground">기본 페르소나가 없으면 닉네임을 씁니다.</p>
+                <p className="text-xs text-muted-foreground">기본 페르소나가 없으면 내 기본 프로필(닉네임·상세정보)을 써요.</p>
               </div>
             </label>
-            {personas.map((p) => (
+            {props.personas.map((p) => (
               <label key={p.id} className="flex cursor-pointer items-start gap-3 rounded-lg p-3 hover:bg-accent">
                 <RadioGroupItem value={p.id} className="mt-0.5" />
                 <div className="min-w-0 text-sm">
                   <p className="font-medium">
                     {p.name} {p.isDefault && <span className="text-xs text-primary">기본</span>}
+                    {room.personaId === p.id && <span className="ml-1 text-xs text-muted-foreground">적용 중</span>}
                   </p>
                   <p className="line-clamp-2 text-xs text-muted-foreground">{p.description || "설정 없음"}</p>
                 </div>
@@ -189,101 +205,130 @@ export function ChatMenu({
             <Button variant="ghost" asChild>
               <Link href="/me/personas">페르소나 관리</Link>
             </Button>
-            <Button disabled={pending} onClick={() => save({ personaId: personaId || null }, "페르소나를 바꿨어요")}>
+            <Button
+              disabled={pending}
+              onClick={() => {
+                patchRoom({ personaId: personaId || null });
+                toast.success("페르소나를 바꿨어요");
+                close();
+              }}
+            >
               적용
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={panel === "note"} onOpenChange={(o) => !o && close()}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>유저노트</DialogTitle>
-            <DialogDescription>캐릭터가 매 답변마다 참고할 메모입니다. 세계관 추가 설정, 관계, 기억해야 할 사실을 적어 보세요.</DialogDescription>
-          </DialogHeader>
-          <Textarea
-            value={note}
-            onChange={(e) => setNote(e.target.value.slice(0, 2000))}
-            className="min-h-48"
-            placeholder="예) {{user}}는 사실 왕국의 잃어버린 왕자다. 아직 아무도 모른다."
-          />
-          <p className="text-right text-xs text-muted-foreground">{note.length} / 2000</p>
-          <DialogFooter>
-            <Button disabled={pending} onClick={() => save({ userNote: note }, "유저노트를 저장했어요")}>
-              저장
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <UserNotesPanel
+        open={panel === "note"}
+        onOpenChange={(o) => !o && close()}
+        room={room}
+        patchRoom={patchRoom}
+        characterId={character.id}
+        characterName={character.name}
+        notes={props.notes}
+        setNotes={props.setNotes}
+        readOnly={readOnly}
+      />
 
-      <Dialog open={panel === "settings"} onOpenChange={(o) => !o && close()}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>채팅 설정</DialogTitle>
-            <DialogDescription>이 기기의 모든 대화에 적용됩니다.</DialogDescription>
-          </DialogHeader>
-          <div className="flex flex-col gap-5">
-            <SettingRow label="답변 길이">
-              <Segmented
-                value={String(settings.outputLevel)}
-                options={OUTPUT_LEVELS.map((o) => ({ value: String(o.value), label: o.label }))}
-                onChange={(v) => settings.set({ outputLevel: Number(v) as OutputLevel })}
-              />
-            </SettingRow>
-            <SettingRow label="추론(생각) 수준" hint={supportsReasoning ? "높을수록 느리지만 전개가 치밀해집니다." : "현재 모델은 추론 설정을 지원하지 않아요."}>
-              <Segmented
-                value={settings.thinkingLevel}
-                disabled={!supportsReasoning}
-                options={THINKING_LEVELS.map((o) => ({ value: o.value, label: o.label }))}
-                onChange={(v) => settings.set({ thinkingLevel: v as ThinkingLevel })}
-              />
-            </SettingRow>
-            <SettingRow label="기억 범위" hint="모델에 보낼 최근 메시지 수입니다.">
-              <Segmented
-                value={String(settings.memoryLimit)}
-                options={MEMORY_LIMITS.map((o) => ({ value: String(o.value), label: o.label.split(" ")[0] }))}
-                onChange={(v) => settings.set({ memoryLimit: Number(v) })}
-              />
-            </SettingRow>
-            <SettingRow label="글자 크기">
-              <Segmented
-                value={settings.textSize}
-                options={[
-                  { value: "sm", label: "작게" },
-                  { value: "md", label: "보통" },
-                  { value: "lg", label: "크게" },
-                ]}
-                onChange={(v) => settings.set({ textSize: v as TextSize })}
-              />
-            </SettingRow>
-            <div className="flex items-center justify-between">
-              <Label htmlFor="auto-scroll">답변 중 자동 스크롤</Label>
-              <Switch id="auto-scroll" checked={settings.autoScroll} onCheckedChange={(v) => settings.set({ autoScroll: v })} />
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <MemoryBookPanel
+        open={panel === "memoryBook"}
+        onOpenChange={(o) => !o && close()}
+        roomId={room.id}
+        auto={room.memoryBookAuto}
+        onAutoChange={(v) => patchRoom({ memoryBookAuto: v })}
+        messageCount={room.messageCount}
+        readOnly={readOnly}
+      />
+
+      <DetailedMemoryPanel
+        open={panel === "memory"}
+        onOpenChange={(o) => !o && close()}
+        room={room}
+        patchRoom={patchRoom}
+        hasPass={props.hasMemoryPass}
+        readOnly={readOnly}
+      />
+
+      <AlbumPanel
+        open={panel === "album"}
+        onOpenChange={(o) => !o && close()}
+        roomId={room.id}
+        images={character.images}
+        lockedCount={character.lockedImages}
+        ratings={props.imageRatings}
+        onRated={props.onImageRated}
+      />
+
+      <SettingsPanel
+        open={panel === "settings"}
+        onOpenChange={(o) => !o && close()}
+        room={room}
+        patchRoom={patchRoom}
+        character={character}
+        supportsReasoning={props.supportsReasoning}
+        freeModel={props.freeModel}
+        sceneImageCost={props.sceneImageCost}
+      />
 
       <Dialog open={panel === "rename"} onOpenChange={(o) => !o && close()}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>대화방 이름 변경</DialogTitle>
+            <DialogDescription>대화방 목록에서 구분하기 쉬운 이름을 붙여 보세요.</DialogDescription>
           </DialogHeader>
-          <Input value={title} maxLength={40} onChange={(e) => setTitle(e.target.value)} placeholder={characterName} />
+          <Input value={title} maxLength={40} onChange={(e) => setTitle(e.target.value)} placeholder={character.name} />
           <DialogFooter>
-            <Button disabled={pending} onClick={() => save({ title }, "이름을 바꿨어요")}>
+            <Button
+              onClick={() => {
+                patchRoom({ title: title.trim() });
+                toast.success("이름을 바꿨어요");
+                close();
+              }}
+            >
               저장
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
+      <AlertDialog open={panel === "reset"} onOpenChange={(o) => !o && close()}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>대화를 처음부터 다시 시작할까요?</AlertDialogTitle>
+            <AlertDialogDescription>
+              대화방과 설정은 그대로 두고 주고받은 메시지를 모두 지워요. 지운 메시지는 되돌릴 수 없고, 사용한 드립도 돌려드리지 않아요.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <Label className="flex items-start gap-2.5 rounded-lg bg-muted px-3 py-2.5 font-normal">
+            <Checkbox checked={clearMemory} onCheckedChange={(v) => setClearMemory(v === true)} className="mt-0.5" />
+            <span className="text-sm leading-relaxed">
+              메모리북과 세부기억도 함께 지우기
+              <span className="block text-xs text-muted-foreground">체크하지 않으면 지금까지의 기억을 안고 새로 시작해요.</span>
+            </span>
+          </Label>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={pending}
+              onClick={() =>
+                startTransition(async () => {
+                  if (await props.onReset(clearMemory)) close();
+                })
+              }
+            >
+              초기화
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <AlertDialog open={panel === "delete"} onOpenChange={(o) => !o && close()}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>대화방을 삭제할까요?</AlertDialogTitle>
-            <AlertDialogDescription>대화 내용이 모두 삭제되며 되돌릴 수 없습니다.</AlertDialogDescription>
+            <AlertDialogDescription>대화 내용과 기억이 모두 삭제되며 되돌릴 수 없어요.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>취소</AlertDialogCancel>
@@ -294,48 +339,5 @@ export function ChatMenu({
         </AlertDialogContent>
       </AlertDialog>
     </>
-  );
-}
-
-function SettingRow({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-col gap-2">
-      <div>
-        <p className="text-sm font-medium">{label}</p>
-        {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      {children}
-    </div>
-  );
-}
-
-function Segmented({
-  value,
-  options,
-  onChange,
-  disabled,
-}: {
-  value: string;
-  options: { value: string; label: string }[];
-  onChange: (v: string) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className={cn("grid gap-1 rounded-lg bg-muted p-1", disabled && "opacity-50")} style={{ gridTemplateColumns: `repeat(${options.length}, 1fr)` }}>
-      {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          disabled={disabled}
-          onClick={() => onChange(o.value)}
-          className={cn(
-            "rounded-md px-2 py-1.5 text-xs font-medium text-muted-foreground transition",
-            value === o.value && "bg-background text-foreground shadow",
-          )}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
   );
 }

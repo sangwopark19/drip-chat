@@ -4,10 +4,11 @@ import { useState, type ReactNode } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import type { CharacterDetails } from "@/db/schema";
 import type { CharacterDraft } from "@/lib/validation/character";
 import { ConfirmDialog } from "./confirm-dialog";
 
-export type GenerateKind = "description" | "systemPrompt" | "scenario";
+export type GenerateKind = "description" | "systemPrompt" | "scenario" | "details";
 
 export type GeneratedScenario = {
   title: string;
@@ -18,7 +19,7 @@ export type GeneratedScenario = {
   replySuggestions: string[];
 };
 
-export type GenerateResult = { text?: string; scenario?: GeneratedScenario };
+export type GenerateResult = { text?: string; scenario?: GeneratedScenario; details?: CharacterDetails };
 
 /** 생성에 필요한 정보만 보낸다 (이미지·로어북 제외). */
 function generationContext(draft: CharacterDraft) {
@@ -50,6 +51,8 @@ export function AiGenerateButton({
   scenarioIndex,
   overwrite,
   onResult,
+  successMessage = "AI가 초안을 작성했어요. 내용을 확인하고 다듬어 주세요",
+  disabledReason,
   children,
 }: {
   kind: GenerateKind;
@@ -58,6 +61,9 @@ export function AiGenerateButton({
   /** true면 기존 내용을 덮어쓴다는 확인을 받는다 */
   overwrite: boolean;
   onResult: (result: GenerateResult) => void;
+  successMessage?: string;
+  /** 값이 있으면 생성 대신 이 안내를 띄운다 (필수 정보 부족 등) */
+  disabledReason?: string;
   children: ReactNode;
 }) {
   const [pending, setPending] = useState(false);
@@ -74,7 +80,7 @@ export function AiGenerateButton({
       const data = (await res.json().catch(() => ({}))) as GenerateResult & { error?: string };
       if (!res.ok) throw new Error(data.error ?? "AI 생성에 실패했어요");
       onResult(data);
-      toast.success("AI가 초안을 작성했어요. 내용을 확인하고 다듬어 주세요");
+      toast.success(successMessage);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "AI 생성에 실패했어요");
     } finally {
@@ -89,7 +95,11 @@ export function AiGenerateButton({
         variant="secondary"
         size="sm"
         disabled={pending}
-        onClick={() => (overwrite ? setConfirmOpen(true) : run())}
+        onClick={() => {
+          if (disabledReason) return void toast.info(disabledReason);
+          if (overwrite) setConfirmOpen(true);
+          else void run();
+        }}
         className="text-primary"
       >
         {pending ? <Loader2 className="animate-spin" /> : <Sparkles />}

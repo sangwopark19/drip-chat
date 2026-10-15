@@ -20,7 +20,12 @@ export function languageModel(modelId: string): LanguageModel {
 }
 
 export function utilityModelId() {
-  return process.env.VENICE_UTILITY_MODEL ?? "deepseek-v4-flash";
+  return process.env.VENICE_UTILITY_MODEL ?? "z-ai-glm-5-3-flash";
+}
+
+/** 세부기억 검색용 임베딩 모델 (모의 모드에서는 쓰지 않는다) */
+export function embeddingModel() {
+  return venice.embeddingModel(process.env.VENICE_EMBEDDING_MODEL ?? "text-embedding-multilingual-e5-large-instruct");
 }
 
 /**
@@ -29,13 +34,16 @@ export function utilityModelId() {
  */
 export function veniceOptions(opts: { thinking?: ThinkingLevel; supportsReasoning?: boolean } = {}) {
   const thinkingOff = !opts.thinking || opts.thinking === "none";
+  // 추론 지원 여부를 모르는 보조 작업(요약·추천·프롬프트 생성)은 항상 생각을 끈다.
+  // 끄지 않으면 추론 토큰이 출력 한도를 다 써서 빈 답이 올 수 있다.
+  const canReason = opts.supportsReasoning ?? true;
   return {
     venice: {
       venice_parameters: {
         include_venice_system_prompt: false,
         enable_web_search: "off",
         strip_thinking_response: true,
-        ...(opts.supportsReasoning && thinkingOff ? { disable_thinking: true } : {}),
+        ...(canReason && thinkingOff ? { disable_thinking: true } : {}),
       },
       ...(opts.supportsReasoning && !thinkingOff ? { reasoningEffort: opts.thinking } : {}),
     },

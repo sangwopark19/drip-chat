@@ -1,0 +1,78 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { ConfirmAction } from "@/components/creator/confirm-action";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { requestPayout } from "@/lib/actions/earnings";
+import { PAYOUT_MIN_STARS, STAR_NAME, STAR_WON } from "@/lib/config";
+
+/** 정산 신청: 신청 즉시 스타가 차감되고, 반려되면 운영자가 돌려준다 */
+export function PayoutForm({ stars, eligible, hasPending }: { stars: number; eligible: boolean; hasPending: boolean }) {
+  const [amount, setAmount] = useState("");
+  const [note, setNote] = useState("");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  const value = Number(amount);
+  const valid = Number.isInteger(value) && value >= PAYOUT_MIN_STARS && value <= stars;
+  const blocked = !eligible ? "크리에이터 등급(새싹 이상)을 받으면 정산을 신청할 수 있어요." : hasPending ? "처리 중인 정산 신청이 있어요. 처리가 끝나면 다시 신청할 수 있어요." : stars < PAYOUT_MIN_STARS ? `${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME}부터 정산을 신청할 수 있어요.` : null;
+
+  const submit = () =>
+    startTransition(async () => {
+      const res = await requestPayout({ stars: value, note: note.trim() });
+      setConfirmOpen(false);
+      if (!res.ok) return void toast.error(res.error);
+      setAmount("");
+      setNote("");
+      toast.success("정산 신청을 접수했어요. 운영팀이 확인 후 등록한 이메일로 안내해 드릴게요.");
+    });
+
+  if (blocked) return <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">{blocked}</p>;
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="payout-amount">신청 {STAR_NAME}</Label>
+        <div className="flex gap-2">
+          <Input
+            id="payout-amount"
+            inputMode="numeric"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, "").slice(0, 9))}
+            placeholder={`${PAYOUT_MIN_STARS.toLocaleString()} 이상`}
+            aria-invalid={Boolean(amount) && !valid}
+          />
+          <Button type="button" variant="outline" onClick={() => setAmount(String(stars))}>
+            전액
+          </Button>
+        </div>
+        {amount && !valid && (
+          <p className="text-xs text-destructive">
+            {PAYOUT_MIN_STARS.toLocaleString()} ~ {stars.toLocaleString()} 사이로 입력해 주세요
+          </p>
+        )}
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="payout-note">메모 (선택)</Label>
+        <Input id="payout-note" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder="운영팀에 전할 말이 있으면 적어 주세요" />
+        <p className="text-xs text-muted-foreground">계좌번호 등 금융 정보는 여기에 적지 마세요. 운영팀이 본인 확인 후 따로 안내해요.</p>
+      </div>
+      <Button className="bg-brand self-start text-white" disabled={!valid || pending} onClick={() => setConfirmOpen(true)}>
+        {pending && <Loader2 className="animate-spin" />}
+        정산 신청
+      </Button>
+      <ConfirmAction
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={`${valid ? value.toLocaleString() : "-"}${STAR_NAME} 정산을 신청할까요?`}
+        description={`신청하면 ${STAR_NAME}가 바로 차감되고 예상 지급액은 ${valid ? (value * STAR_WON).toLocaleString() : "-"}원(세금·수수료 공제 전)이에요. 반려되면 차감된 ${STAR_NAME}를 돌려드려요.`}
+        confirmLabel="신청"
+        onConfirm={submit}
+      />
+    </div>
+  );
+}

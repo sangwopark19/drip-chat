@@ -1,20 +1,77 @@
+import { createHash } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
-import { NICKNAME_MAX, SIGNUP_BONUS } from "@/lib/config";
+import { checkBadges } from "@/lib/badges";
+import { APP_NAME, NICKNAME_MAX, REJOIN_BLOCK_DAYS, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
+import { mailEnabled, sendMail } from "@/lib/mail";
 import { grantPoints } from "@/lib/points";
+import { getSetting } from "@/lib/settings";
 
 const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 
+/** 탈퇴 이력 조회용 이메일 해시 (원문은 남기지 않는다) */
+export function emailHash(email: string) {
+  return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+}
+
 export const auth = betterAuth({
-  appName: "Drip Chat",
+  appName: APP_NAME,
   database: drizzleAdapter(db, {
     provider: "pg",
-    schema: { user: schema.user, session: schema.session, account: schema.account, verification: schema.verification },
+    schema: {
+      user: schema.user,
+      session: schema.session,
+      account: schema.account,
+      verification: schema.verification,
+      rateLimit: schema.authRateLimit,
+    },
   }),
-  emailAndPassword: { enabled: true, minPasswordLength: 8, autoSignIn: true },
+  // 로그인·가입 시도 제한을 DB에 저장해 서버리스 인스턴스끼리 공유한다 (기본값: 운영에서만 동작).
+  rateLimit: { storage: "database", modelName: "rateLimit" },
+  hooks: {
+    // 프로필은 검증을 거치는 앱 서버 액션(설정 화면)으로만 바꾼다.
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/update-user") {
+        throw new APIError("FORBIDDEN", { message: "프로필은 설정 화면에서 바꿔 주세요" });
+      }
+    }),
+  },
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: 8,
+    autoSignIn: true,
+    revokeSessionsOnPasswordReset: true,
+    sendResetPassword: async ({ user, url }) => {
+      await sendMail({
+        to: user.email,
+        subject: `[${APP_NAME}] 비밀번호 재설정 안내`,
+        heading: "비밀번호를 다시 설정해 주세요",
+        body: "아래 버튼을 눌러 새 비밀번호를 설정할 수 있어요. 링크는 1시간 동안만 유효해요.",
+        actionLabel: "비밀번호 재설정",
+        actionUrl: url,
+      });
+    },
+  },
+  emailVerification: {
+    // 메일 발송이 설정된 환경에서만 가입 직후 인증 메일을 보낸다.
+    sendOnSignUp: mailEnabled(),
+    autoSignInAfterVerification: true,
+    sendVerificationEmail: async ({ user, url }) => {
+      await sendMail({
+        to: user.email,
+        subject: `[${APP_NAME}] 이메일 인증`,
+        heading: "이메일 주소를 인증해 주세요",
+        body: "아래 버튼을 누르면 이메일 인증이 완료돼요. 링크는 1시간 동안만 유효해요.",
+        actionLabel: "이메일 인증하기",
+        actionUrl: url,
+      });
+    },
+  },
   socialProviders: googleEnabled
     ? {
         google: {
@@ -31,6 +88,22 @@ export const auth = betterAuth({
       adultVerified: { type: "boolean", defaultValue: false, input: false },
       showAdult: { type: "boolean", defaultValue: false, input: false },
       preferredGender: { type: "string", defaultValue: "all", input: false },
+      /** 가입 화면의 선택 동의 */
+      marketingConsent: { type: "boolean", defaultValue: false, input: true },
+      nightConsent: { type: "boolean", defaultValue: false, input: true },
+      // 가입 훅에서 서버가 채운다 (사용자 입력 불가).
+      termsAgreedAt: { type: "date", required: false, input: false },
+      marketingConsentAt: { type: "date", required: false, input: false },
+    },
+    deleteUser: {
+      enabled: true,
+      // 같은 이메일의 즉시 재가입을 막기 위해 해시만 남긴다.
+      beforeDelete: async (user) => {
+        await db
+          .insert(schema.deletedAccounts)
+          .values({ emailHash: emailHash(user.email) })
+          .onConflictDoUpdate({ target: schema.deletedAccounts.emailHash, set: { deletedAt: new Date() } });
+      },
     },
   },
   session: {
@@ -38,16 +111,49 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24,
   },
   databaseHooks: {
+    session: {
+      create: {
+        // 이용 정지 기간에는 새로 로그인할 수 없다 (정지할 때 기존 세션은 관리자 액션이 지운다).
+        before: async (session) => {
+          const [row] = await db
+            .select({ until: schema.user.suspendedUntil, reason: schema.user.suspendReason })
+            .from(schema.user)
+            .where(eq(schema.user.id, session.userId));
+          if (row?.until && row.until > new Date()) {
+            const until = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Seoul" }).format(row.until);
+            throw new APIError("FORBIDDEN", {
+              message: `이용이 정지된 계정이에요 (${until}까지)${row.reason ? ` · 사유: ${row.reason}` : ""}`,
+            });
+          }
+        },
+      },
+    },
     user: {
       create: {
         // 닉네임 길이는 클라이언트와 별개로 서버에서 다시 강제한다.
         before: async (data) => {
           const name = String(data.name ?? "").trim();
           if (!name || name.length > NICKNAME_MAX) return false;
-          return { data: { ...data, name } };
+          const [left] = await db
+            .select({ deletedAt: schema.deletedAccounts.deletedAt })
+            .from(schema.deletedAccounts)
+            .where(eq(schema.deletedAccounts.emailHash, emailHash(String(data.email ?? ""))));
+          if (left && Date.now() - left.deletedAt.getTime() < REJOIN_BLOCK_DAYS * 86_400_000) {
+            throw new APIError("FORBIDDEN", { message: `탈퇴한 이메일은 ${REJOIN_BLOCK_DAYS}일 동안 다시 가입할 수 없어요.` });
+          }
+          const now = new Date();
+          const consent = Boolean((data as { marketingConsent?: unknown }).marketingConsent);
+          // 야간 수신은 마케팅 수신에 동의한 경우에만 받을 수 있다.
+          const night = consent && Boolean((data as { nightConsent?: unknown }).nightConsent);
+          return {
+            data: { ...data, name, marketingConsent: consent, nightConsent: night, termsAgreedAt: now, marketingConsentAt: consent ? now : null },
+          };
         },
         after: async (created) => {
-          await grantPoints(created.id, SIGNUP_BONUS, "signup", "가입 축하 드립");
+          if (await getSetting("signupBonusEnabled")) {
+            await grantPoints(created.id, SIGNUP_BONUS, "signup", "가입 축하 드립", { expiresInDays: SIGNUP_BONUS_DAYS });
+          }
+          await checkBadges(created.id, "signup");
         },
       },
     },

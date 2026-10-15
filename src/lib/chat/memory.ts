@@ -1,0 +1,299 @@
+import "server-only";
+import { and, asc, count, desc, eq, gt, gte, inArray, lte } from "drizzle-orm";
+import { embed, embedMany, generateText } from "ai";
+import { db } from "@/db";
+import { chatRooms, messages, roomMemories, type ChatRoom, type RoomMemory } from "@/db/schema";
+import { embeddingModel, isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import {
+  MEMORY_BOOK_INTERVAL,
+  MEMORY_BOOK_MAX,
+  MEMORY_CHUNK_MAX_CHARS,
+  MEMORY_CHUNK_MESSAGES,
+} from "@/lib/config";
+
+/*
+ * 장기 기억.
+ * - 메모리북: 대화가 MEMORY_BOOK_INTERVAL개 쌓일 때마다 기존 메모리북 + 새 대화를 다시 요약한다.
+ * - 세부기억: MEMORY_CHUNK_MESSAGES개 단위로 대화 구간을 요약한 조각을 만들고,
+ *   답변할 때 최근 대화와 관련도가 높은 조각을 불러온다(임베딩 코사인 유사도, 없으면 키워드 겹침).
+ */
+
+const stripStatus = (t: string) => t.replace(/<status[^>]*>/gi, "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+
+function transcript(rows: { role: string; content: string }[], names: { user: string; char: string }) {
+  return rows.map((r) => `${r.role === "user" ? names.user : names.char}: ${stripStatus(r.content)}`).join("\n\n");
+}
+
+async function summarize(instruction: string, body: string, maxChars: number) {
+  if (isMockMode()) return `(모의 요약) ${body.replace(/\s+/g, " ").slice(0, Math.min(maxChars, 200))}`;
+  const { text } = await generateText({
+    model: languageModel(utilityModelId()),
+    instructions:
+      "너는 롤플레이 대화의 기록 담당자다. 등장인물, 관계 변화, 약속, 중요한 사건과 설정을 사실대로 간결하게 한국어로 정리한다. 추측하거나 새로 지어내지 않는다.",
+    prompt: `${instruction}\n\n${body}`,
+    temperature: 0.3,
+    maxOutputTokens: 1200,
+    providerOptions: veniceOptions(),
+  });
+  return text.trim().slice(0, maxChars);
+}
+
+// ── 메모리북 ────────────────────────────────────────────────────────────
+
+/** 새 메시지가 충분히 쌓였으면 메모리북을 갱신한다. 갱신했으면 true. */
+export async function refreshMemoryBook(room: ChatRoom, names: { user: string; char: string }, force = false) {
+  if (!force && !room.memoryBookAuto) return false;
+  const rows = await db
+    .select({ role: messages.role, content: messages.content, createdAt: messages.createdAt })
+    .from(messages)
+    .where(and(eq(messages.roomId, room.id), room.memoryBookUntil ? gt(messages.createdAt, room.memoryBookUntil) : undefined))
+    .orderBy(asc(messages.createdAt), asc(messages.id))
+    .limit(120);
+  if (!rows.length || (!force && rows.length < MEMORY_BOOK_INTERVAL)) return false;
+
+  const summary = await summarize(
+    [
+      `아래 [기존 메모리북]과 [새 대화]를 합쳐 ${MEMORY_BOOK_MAX}자 이내의 메모리북으로 다시 정리하라.`,
+      "- 항목별로 '- '로 시작하는 짧은 문장을 쓴다.",
+      "- 오래되었지만 이야기 전개에 중요한 사실은 남기고, 사소한 대화는 뺀다.",
+      `[기존 메모리북]\n${room.memoryBook || "(없음)"}`,
+    ].join("\n"),
+    `[새 대화]\n${transcript(rows, names)}`,
+    MEMORY_BOOK_MAX,
+  );
+  if (!summary) return false;
+  await db
+    .update(chatRooms)
+    .set({ memoryBook: summary, memoryBookUntil: rows[rows.length - 1].createdAt })
+    .where(eq(chatRooms.id, room.id));
+  return true;
+}
+
+// ── 세부기억 ────────────────────────────────────────────────────────────
+
+/** 아직 조각으로 만들지 않은 대화를 MEMORY_CHUNK_MESSAGES개씩 요약한다 (한 번에 최대 maxChunks개). */
+export async function buildMemoryChunks(roomId: string, names: { user: string; char: string }, maxChunks = 3) {
+  const [last] = await db
+    .select({ endAt: roomMemories.endAt })
+    .from(roomMemories)
+    .where(eq(roomMemories.roomId, roomId))
+    .orderBy(desc(roomMemories.endAt))
+    .limit(1);
+  const rows = await db
+    .select({ role: messages.role, content: messages.content, createdAt: messages.createdAt })
+    .from(messages)
+    .where(and(eq(messages.roomId, roomId), last ? gt(messages.createdAt, last.endAt) : undefined))
+    .orderBy(asc(messages.createdAt), asc(messages.id))
+    .limit(MEMORY_CHUNK_MESSAGES * maxChunks);
+
+  const windows: (typeof rows)[] = [];
+  for (let i = 0; i + MEMORY_CHUNK_MESSAGES <= rows.length; i += MEMORY_CHUNK_MESSAGES) {
+    windows.push(rows.slice(i, i + MEMORY_CHUNK_MESSAGES));
+  }
+  if (!windows.length) return 0;
+
+  const contents: string[] = [];
+  for (const w of windows) {
+    const content = await summarize(
+      `아래 대화 구간을 ${MEMORY_CHUNK_MAX_CHARS}자 이내로 요약하라. 누가 무엇을 했고 어떤 감정·관계 변화가 있었는지, 장소와 시점을 포함한다.`,
+      transcript(w, names),
+      MEMORY_CHUNK_MAX_CHARS,
+    );
+    // 요약이 비면 이후 구간은 다음 기회에 이어서 만든다 (순서가 끊기지 않도록).
+    if (!content) break;
+    contents.push(content);
+  }
+  if (!contents.length) return 0;
+  const embeddings = await embedTexts(contents);
+  // 동시에 두 번 실행돼도 (roomId, endAt) 유니크 인덱스로 같은 구간이 중복되지 않는다.
+  const inserted = await db
+    .insert(roomMemories)
+    .values(
+      contents.map((content, i) => ({
+        roomId,
+        content,
+        startAt: windows[i][0].createdAt,
+        endAt: windows[i][windows[i].length - 1].createdAt,
+        embedding: embeddings?.[i] ?? null,
+      })),
+    )
+    .onConflictDoNothing()
+    .returning({ id: roomMemories.id });
+  return inserted.length;
+}
+
+async function embedTexts(values: string[]): Promise<number[][] | null> {
+  if (isMockMode() || !values.length) return null;
+  try {
+    const { embeddings } = await embedMany({ model: embeddingModel(), values });
+    return embeddings;
+  } catch (err) {
+    console.error("[memory] embedding failed", err);
+    return null;
+  }
+}
+
+export async function reembedMemory(id: string, content: string) {
+  const vectors = await embedTexts([content]);
+  await db.update(roomMemories).set({ content, embedding: vectors?.[0] ?? null }).where(eq(roomMemories.id, id));
+}
+
+function cosine(a: number[], b: number[]) {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  return na && nb ? dot / Math.sqrt(na * nb) : 0;
+}
+
+function keywordScore(query: string, text: string) {
+  const words = new Set(query.toLowerCase().split(/[\s.,!?'"“”‘’*()~]+/).filter((w) => w.length >= 2));
+  if (!words.size) return 0;
+  const hay = text.toLowerCase();
+  let hits = 0;
+  for (const w of words) if (hay.includes(w)) hits++;
+  return hits / words.size;
+}
+
+/** 기억 조각마다 query와의 관련도 점수를 매긴다 (임베딩 코사인 유사도, 없으면 키워드 겹침). */
+async function scoreMemories(candidates: RoomMemory[], query: string): Promise<{ m: RoomMemory; score: number }[]> {
+  const withVectors = candidates.filter((m) => Array.isArray(m.embedding) && m.embedding.length);
+  let queryVector: number[] | null = null;
+  if (withVectors.length && !isMockMode() && query.trim()) {
+    try {
+      queryVector = (await embed({ model: embeddingModel(), value: query.slice(0, 2000) })).embedding;
+    } catch (err) {
+      console.error("[memory] query embedding failed", err);
+    }
+  }
+  if (queryVector) {
+    const qv = queryVector;
+    return candidates.map((m) => ({
+      m,
+      score: m.embedding?.length ? cosine(qv, m.embedding) : keywordScore(query, m.content) * 0.5,
+    }));
+  }
+  return candidates.map((m) => ({ m, score: keywordScore(query, m.content) }));
+}
+
+/**
+ * 최근 대화(query)와 관련된 기억 조각을 고른다.
+ * before: 이 시각 이후 대화는 이미 문맥에 들어가므로 그 전 구간 조각만 고른다.
+ */
+export async function retrieveMemories(roomId: string, query: string, limit: number, before?: Date) {
+  const all = await db
+    .select()
+    .from(roomMemories)
+    .where(eq(roomMemories.roomId, roomId))
+    .orderBy(asc(roomMemories.endAt));
+  const candidates = before ? all.filter((m) => m.endAt < before) : all;
+  if (!candidates.length || limit <= 0) return [];
+
+  const scored = await scoreMemories(candidates, query);
+  // 점수가 같으면 최근 조각을 우선한다.
+  return scored
+    .map((s, i) => ({ ...s, i }))
+    .sort((a, b) => b.score - a.score || b.i - a.i)
+    .slice(0, limit)
+    .map((s) => s.m)
+    .sort((a, b) => a.endAt.getTime() - b.endAt.getTime());
+}
+
+/**
+ * 전체 기억 목록 (세부기억 패널).
+ * - relevance + query: 검색어와 관련도가 높은 순 (답변할 때 쓰는 것과 같은 방식)
+ * - latest/oldest: 검색어가 있으면 내용에 포함된 조각만, 시간순 정렬
+ */
+export async function searchMemories(roomId: string, opts: { query?: string; sort: "latest" | "oldest" | "relevance"; limit?: number }) {
+  const all = await db
+    .select()
+    .from(roomMemories)
+    .where(eq(roomMemories.roomId, roomId))
+    .orderBy(asc(roomMemories.endAt));
+  const query = opts.query?.trim() ?? "";
+  const limit = opts.limit ?? 200;
+  if (opts.sort === "relevance" && query) {
+    const scored = await scoreMemories(all, query);
+    return scored
+      .sort((a, b) => b.score - a.score || b.m.endAt.getTime() - a.m.endAt.getTime())
+      .slice(0, limit)
+      .map((s) => s.m);
+  }
+  const needle = query.toLowerCase();
+  const filtered = needle ? all.filter((m) => m.content.toLowerCase().includes(needle)) : all;
+  const sorted = opts.sort === "oldest" ? filtered : [...filtered].reverse();
+  return sorted.slice(0, limit);
+}
+
+/** 기억 조각 하나를 해당 구간 메시지로 다시 요약한다. 구간 메시지가 모두 지워졌으면 null */
+export async function resummarizeMemory(roomId: string, id: string, names: { user: string; char: string }) {
+  const [memory] = await db
+    .select()
+    .from(roomMemories)
+    .where(and(eq(roomMemories.id, id), eq(roomMemories.roomId, roomId)));
+  if (!memory) return null;
+  const rows = await db
+    .select({ role: messages.role, content: messages.content, createdAt: messages.createdAt })
+    .from(messages)
+    .where(and(eq(messages.roomId, roomId), gte(messages.createdAt, memory.startAt), lte(messages.createdAt, memory.endAt)))
+    .orderBy(asc(messages.createdAt), asc(messages.id))
+    .limit(MEMORY_CHUNK_MESSAGES * 2);
+  if (!rows.length) return null;
+  const content = await summarize(
+    `아래 대화 구간을 ${MEMORY_CHUNK_MAX_CHARS}자 이내로 요약하라. 누가 무엇을 했고 어떤 감정·관계 변화가 있었는지, 장소와 시점을 포함한다.`,
+    transcript(rows, names),
+    MEMORY_CHUNK_MAX_CHARS,
+  );
+  if (!content) return null;
+  await reembedMemory(id, content);
+  return content;
+}
+
+/** 세부기억을 켠 직후: 지금까지의 대화를 조각으로 만든다 (최대 rounds × 3개). */
+export async function backfillMemoryChunks(roomId: string, names: { user: string; char: string }, rounds = 10) {
+  let total = 0;
+  for (let i = 0; i < rounds; i++) {
+    const made = await buildMemoryChunks(roomId, names, 3);
+    total += made;
+    if (made === 0) break;
+  }
+  return total;
+}
+
+/** 유저노트 "대화 요약으로 작성": 지금까지의 대화를 노트로 쓸 수 있게 정리한다. */
+export async function summarizeForUserNote(roomId: string, names: { user: string; char: string }, maxChars: number) {
+  const rows = await db
+    .select({ role: messages.role, content: messages.content, createdAt: messages.createdAt })
+    .from(messages)
+    .where(eq(messages.roomId, roomId))
+    .orderBy(desc(messages.createdAt), desc(messages.id))
+    .limit(160);
+  if (!rows.length) return "";
+  rows.reverse();
+  return summarize(
+    [
+      `아래 대화를 바탕으로 ${names.char}가 앞으로도 꼭 기억해야 할 내용을 ${maxChars}자 이내의 메모로 정리하라.`,
+      `- ${names.user}와 ${names.char}의 관계, 서로 알게 된 사실, 약속, 현재 상황을 항목별로 '- '로 시작해 쓴다.`,
+      "- 대사를 옮기지 말고 사실만 짧게 쓴다.",
+    ].join("\n"),
+    transcript(rows, names),
+    maxChars,
+  );
+}
+
+export async function memoryCount(roomId: string) {
+  const [row] = await db.select({ value: count() }).from(roomMemories).where(eq(roomMemories.roomId, roomId));
+  return row?.value ?? 0;
+}
+
+export async function getMemoriesByIds(roomId: string, ids: string[]) {
+  if (!ids.length) return [];
+  return db
+    .select()
+    .from(roomMemories)
+    .where(and(eq(roomMemories.roomId, roomId), inArray(roomMemories.id, ids)));
+}

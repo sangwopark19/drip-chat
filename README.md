@@ -1,16 +1,21 @@
 # Drip Chat
 
-나만의 AI 캐릭터를 만들고 몰입감 있는 롤플레이 대화를 나누는 웹 서비스입니다. 베이비챗(babechat.ai)의 기능 구조를 [REA](https://github.com/morluto/rea)로 분석해 같은 범주의 서비스를 새 브랜드·새 콘텐츠로 구현했습니다. 분석 기록은 [docs/babechat-analysis.md](docs/babechat-analysis.md), 구조와 규약은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 있습니다.
+나만의 AI 캐릭터를 만들고 몰입감 있는 롤플레이 대화를 나누는 웹 서비스입니다. 베이비챗(babechat.ai)의 기능 구조를 [REA](https://github.com/morluto/rea)로 분석해 같은 범주의 서비스를 새 브랜드·새 콘텐츠로 구현했습니다. 분석 기록은 [docs/babechat-analysis.md](docs/babechat-analysis.md), 구조와 규약은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 배포·운영은 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)에 있습니다.
+
+운영 주소: https://drip-chat.vercel.app
 
 ## 주요 기능
 
-- **탐색**: 배너, 추천 성향(전체/여성향/남성향)별 홈 섹션, 일간·주간·월간 랭킹, 신작, 공식, 카테고리, 태그, 검색
-- **캐릭터 상세**: 감정 이미지 갤러리, 시작 상황 선택·미리보기, 좋아요, 크리에이터 팔로우, 댓글
-- **채팅**: 스트리밍 응답, 모델 선택(모델별 드립 차감), 재생성 후 답변 후보 넘겨보기, 메시지 수정·되감기·분기, 추천답변, 대신 쓰기, 페르소나, 유저노트, 답변 길이·추론 수준·기억 범위 설정, 상태바(날짜·장소)와 감정 이미지
-- **캐릭터 제작**: 프로필 → 캐릭터 설정 → 에셋(감정 이미지) → 시작 상황 → 로어북 → 등록 설정, AI 자동 생성, 채팅 테스트(10회), 임시 저장
-- **계정**: 이메일 로그인(선택적 Google), 마이페이지, 페르소나 관리, 내 캐릭터, 채팅 목록
-- **드립(포인트)**: 가입 보너스, 출석 체크, 모의 충전, 이용 내역
-- **관리자**: 모델 카탈로그(노출·차감액·기본 모델), Venice 모델 동기화, 성인 인증 처리
+- **탐색**: 운영자가 구성하는 홈 섹션, 개인화 섹션(최근 대화·관심·팔로잉·추천), 히어로·띠·팝업 배너, 실시간·일간·주간·월간·누적 랭킹, 신작 랭킹, 드립 온리(단독 공개작), 공식, 성인 전용(잠금), 카테고리, 대표 태그·다중 태그 필터, 검색(정렬·최근·인기 검색어·크리에이터), 랜덤 캐릭터, 차단한 사용자·캐릭터·태그 제외
+- **캐릭터 프로필**: 프로필/댓글 탭, 감정 이미지 갤러리(비공개 에셋 수 표시), 시작 설정별 이어하기, 좋아요, 공유, 신고, 캐릭터·크리에이터 차단, 후원, 크리에이터의 다른 캐릭터·추천 캐릭터, 이용 불가 상태 안내(삭제·위반·비공개·심사 중·성인 게이트)
+- **채팅**: Venice.ai 스트리밍, 모델 선택(배지·할인·권장·무제한 이용권 표시), 메시지당 예상 차감, 재생성(답변 후보·방향 지정·모델 바꿔서), 단축어 4종, 빈 입력으로 이야기 이어가기, 수정·단일 삭제·되감기·분기(하루 10회)·초기화, 답변 평가, 메시지 신고, 대화 텍스트 저장, 소설 모드, 출력 언어(한·영·일·중), 유저 사칭 모드, 말풍선 색, 답변 길이 4단계·생각 수준·기억 범위, 로어북 적용 개수
+- **기억**: 메모리북(대화 자동 요약, 직접 수정), 세부기억(대화 구간 요약 + 임베딩 검색, 방금 적용된 기억, 메모리+ 이용권), 유저노트 라이브러리(캐릭터별·공용, 4,000자 확장, 대화 요약으로 작성), 페르소나(성별·나이)
+- **이미지·음성**: 대화 장면 이미지(수동·자동 생성), 이미지 앨범과 비공개 에셋 해금, 음성 듣기(Venice TTS, 캐시), AI 이미지 스튜디오(프롬프트 자동 생성·키워드·스타일·비율·장수·모델, 라이브러리·생성 기록, 에셋·대표 이미지로 추가)
+- **캐릭터 제작**: 6단계 에디터, AI 자동 생성(소개·설정·시작 상황·상세 정보), 감정·상황 프리셋, 비공개 에셋, AI 이미지 에셋, 로어북 제목·불러오기·적용 상한, 권장 대화 설정, 캐릭터 음성, 드립 온리(100일 잠금), 비상업(2차 창작) 표시, 태그 제안, 등록 심사(자동 1차 + 관리자), 임시 저장 내역·수정 초안, 불러오기·복사, 채팅 테스트, 캐릭터 통계
+- **재화·상점**: 드립(유료·보너스 묶음, 보너스 유효기간·만료), 충전(토스페이먼츠 결제창 / 모의 결제 / 비활성), 이용권(무제한·출석 플러스·메모리+), 자동 충전(모의 결제 환경), 출석(연속 보너스·출석판), 룰렛, 쿠폰, 친구 초대, 이용 내역·결제 내역
+- **크리에이터**: 크리에이터 프로필(대표 배지·등급·게시글 탭), 게시글(이미지·성인 표시·고정·좋아요·댓글), 후원(유료 드립, 70% 스타 적립), 크리에이터 클럽 6등급, 스타 수익(매일 정산)·스타샵 교환·정산 신청, 활동 배지·대표 배지, 댓글 답글·고정·좋아요·수정
+- **계정·안내**: 이메일 로그인(선택적 Google), 비밀번호 재설정·변경, 이메일 인증, 세분 약관 동의, 회원 탈퇴(7일 재가입 제한), 설정 허브(기본 프로필·콘텐츠·채팅·세이프티·알림·차단·계정), 성인 인증 신청, 알림 센터·알림 설정, 공지사항, 정책 7종, 푸터 사업자 정보, 쿠키 동의, 온보딩
+- **관리자**(`/admin`): 대시보드, 모델·이미지 모델, 사용자(지갑 조정·정지·등급·성인 인증), 캐릭터(심사·운영 조치·플래그), 신고 처리, 공지·배너·홈 섹션·쿠폰·태그, 성인 인증 신청, 정산, 주문, 운영 설정·수동 작업, 답변 평가 통계
 
 ## 시작하기
 
@@ -20,13 +25,13 @@ Node.js 22 이상과 pnpm이 필요합니다.
 pnpm install
 ```
 
-`.env.example`을 `.env.local`로 복사한 뒤 값을 채웁니다. 최소한 `BETTER_AUTH_SECRET`(`openssl rand -base64 32`)과 `SEED_ADMIN_PASSWORD`가 필요합니다.
+`.env.example`을 `.env.local`로 복사한 뒤 값을 채웁니다. 최소한 `BETTER_AUTH_SECRET`(`openssl rand -base64 32`)과 `SEED_ADMIN_PASSWORD`가 필요합니다. 그 밖의 환경 변수는 아래 표를 보세요.
 
 ```bash
 pnpm db:setup
 ```
 
-마이그레이션과 시드(카테고리, 모델 13종, 샘플 캐릭터 12종, 배너, 관리자 계정)를 적용합니다.
+마이그레이션과 시드(카테고리, 텍스트 모델 13종, 이미지 모델 8종, 샘플 캐릭터 12종, 배너·홈 섹션·공지·쿠폰, 관리자 계정)를 적용합니다.
 
 ```bash
 pnpm dev
@@ -34,15 +39,38 @@ pnpm dev
 
 <http://localhost:3000> 에서 확인합니다.
 
-> 로컬 DB(PGlite)는 한 프로세스만 열 수 있습니다. `pnpm db:*` 스크립트는 개발 서버를 멈춘 상태에서 실행하세요.
+> 로컬 DB(PGlite)는 한 프로세스만 열 수 있습니다. `pnpm db:*` 스크립트는 개발 서버를 멈춘 상태에서 실행하세요. 같은 폴더에서 개발 서버를 하나 더 띄워야 하면 `NEXT_DIST_DIR=.next-2 PGLITE_DIR=.data/pglite-2 pnpm dev --port 3100`처럼 빌드 폴더와 DB를 분리합니다.
 
 ### LLM 연결 (Venice.ai)
 
-`.env.local`에 `VENICE_API_KEY`를 넣으면 선택한 모델이 실제로 응답합니다. 키가 없으면 모의(Mock) 모델이 고정 문장을 스트리밍해 화면 흐름만 확인할 수 있습니다.
+`.env.local`에 `VENICE_API_KEY`를 넣으면 선택한 모델이 실제로 응답합니다(키 발급: <https://venice.ai/settings/api>). 키가 없으면 모의(Mock) 모델이 고정 문장을 스트리밍하고, 이미지는 모의 SVG, 음성 듣기는 비활성 안내로 대체됩니다.
 
-- 노출 모델과 메시지당 차감액은 `/admin/models`에서 관리합니다.
+- 노출 모델과 메시지당 차감액은 `/admin/models`, 이미지 모델은 `/admin/image-models`에서 관리합니다.
 - `pnpm models:sync`는 Venice의 컨텍스트 길이·추론 지원 여부를 갱신합니다. `--add-missing`을 붙이면 아직 없는 모델을 비활성 상태로 추가합니다.
-- 추천답변·자동 생성 같은 보조 작업은 `VENICE_UTILITY_MODEL`(기본 `deepseek-v4-flash`)을 씁니다.
+- 추천답변·요약·자동 심사·이미지 프롬프트 같은 보조 작업은 `VENICE_UTILITY_MODEL`(기본 `z-ai-glm-5-3-flash`)을 쓰고, 생각(추론)을 끈 채 호출합니다.
+
+## 환경 변수
+
+| 변수 | 필수 | 설명 |
+| --- | --- | --- |
+| `BETTER_AUTH_SECRET` | ✓ | 세션 서명 키 |
+| `BETTER_AUTH_URL` | 운영 ✓ | 서비스 주소 (인증 콜백·메일 링크) |
+| `DATABASE_URL` | 운영 ✓ | Postgres 연결 문자열. 없으면 로컬 PGlite(`PGLITE_DIR`, 기본 `.data/pglite`) |
+| `DATABASE_POOL_MAX` |  | 인스턴스당 DB 연결 수 (기본 10, 서버리스는 5 권장) |
+| `VENICE_API_KEY` |  | Venice.ai API 키. 없으면 모의 모드 |
+| `VENICE_UTILITY_MODEL`, `VENICE_EMBEDDING_MODEL`, `VENICE_BASE_URL` |  | 보조 모델·임베딩 모델·API 주소 |
+| `STORAGE_DRIVER` |  | `local`(기본) / `supabase` / `s3` |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | supabase | Supabase Storage (공개 버킷, 기본 `uploads`) |
+| `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_URL`, `S3_REGION` | s3 | S3 호환 저장소 |
+| `NEXT_PUBLIC_TOSS_CLIENT_KEY`, `TOSS_SECRET_KEY` |  | 토스페이먼츠 결제창 v2. 둘 다 있으면 실결제 |
+| `ENABLE_MOCK_PAYMENTS` |  | 운영에서 모의 결제를 켤 때만 `true` (개발 환경은 기본 허용) |
+| `RESEND_API_KEY`, `MAIL_FROM` |  | 비밀번호 재설정·이메일 인증 메일. 없으면 서버 로그에 링크 |
+| `CRON_SECRET` | 운영 ✓ | `/api/cron/daily` 호출 인증 (Vercel Cron이 자동으로 붙인다) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |  | Google 로그인 |
+| `NEXT_PUBLIC_COMPANY_NAME`, `_CEO`, `_REG_NO`, `_ADDRESS`, `_EMAIL`, `_ECOMMERCE_NO` |  | 푸터·정책의 사업자 정보 (없으면 "준비 중") |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` |  | 마이페이지 고객센터 메일 |
+| `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | 시드 ✓ | 시드로 만드는 관리자 계정 |
+| `NEXT_DIST_DIR` |  | 빌드 폴더 (기본 `.next`) |
 
 ## 스크립트
 
@@ -57,19 +85,10 @@ pnpm dev
 | `pnpm db:seed` | 시드 데이터 (중복 실행해도 기존 데이터는 유지) |
 | `pnpm models:sync` | Venice 모델 정보 동기화 |
 
-## 운영 환경으로 옮기기
-
-DB 스키마는 처음부터 Postgres 방언으로 작성했으므로 코드 변경 없이 옮길 수 있습니다.
-
-1. **DB**: Supabase 등에서 Postgres를 만들고 `DATABASE_URL`에 연결 문자열을 넣은 뒤 `pnpm db:migrate`를 실행합니다. Supabase는 Transaction pooler(6543) 주소를 권장합니다(prepared statement를 쓰지 않도록 설정되어 있음).
-2. **파일**: `STORAGE_DRIVER=s3`와 `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_URL`을 설정합니다. Supabase Storage, Cloudflare R2, AWS S3 모두 S3 호환 API로 연결됩니다.
-3. **인증**: `BETTER_AUTH_URL`을 실제 도메인으로 바꾸고, Google 로그인을 쓰려면 `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`을 설정합니다.
-4. **결제**: 모의 충전은 운영 환경(`NODE_ENV=production`)에서 기본으로 막힙니다. 테스트 서버에서 열려면 `ENABLE_MOCK_PAYMENTS=true`를 설정합니다. 실결제를 붙일 때는 `src/app/(main)/points/actions.ts`의 `chargeMock`을 결제 승인 콜백으로 교체합니다.
-
 ## 운영 전 남은 작업
 
-- 실제 결제 연동(토스페이먼츠 등)과 환불 정책
-- 성인 인증(본인인증) 연동. 현재는 관리자가 `/admin/models`에서 이메일로 지정합니다.
-- 이메일 인증·비밀번호 재설정 메일 발송
-- 신고 처리용 관리자 화면과 콘텐츠 모더레이션
-- 요청 빈도 제한(rate limit). 무료 모델은 사용자당 하루 100회로 제한되어 있습니다(`FREE_DAILY_LIMIT`).
+- **실결제 계약**: 토스페이먼츠 가맹 계약 후 라이브 키를 넣으면 결제창이 열립니다. 자동 충전·정기 결제(빌링)는 별도 계약이 필요해 모의 결제 환경에서만 동작합니다. 청약철회·환불은 고객센터와 관리자 화면에서 수동 처리합니다.
+- **본인인증**: 성인 인증은 사용자가 신청하고 관리자가 `/admin/adult`에서 승인합니다. NICE·PASS 같은 본인인증 연동은 계약 후 붙입니다.
+- **메일 발송**: `RESEND_API_KEY`와 발신 도메인(SPF·DKIM)을 설정해야 비밀번호 재설정·이메일 인증 메일이 실제로 나갑니다.
+- **법무 검토**: 정책 7종(`/policy/*`)과 푸터 사업자 정보는 초안입니다. 서비스 전에 검토하고 `NEXT_PUBLIC_COMPANY_*`를 채우세요.
+- **콘텐츠 모더레이션 고도화**: 캐릭터 자동 심사는 텍스트만 봅니다. 이미지 분류·출력 필터링은 추가 과제입니다.

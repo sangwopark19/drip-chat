@@ -1,7 +1,27 @@
 "use client";
 
-import { useState } from "react";
-import { ChevronLeft, ChevronRight, Copy, GitBranch, MapPin, MoreHorizontal, Pencil, RefreshCw, Trash2 } from "lucide-react";
+import { memo, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  Copy,
+  Cpu,
+  Flag,
+  GitBranch,
+  ImagePlus,
+  Loader2,
+  MapPin,
+  MoreHorizontal,
+  Pause,
+  Pencil,
+  RefreshCw,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+  Undo2,
+  Volume2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { Button } from "@/components/ui/button";
@@ -13,46 +33,99 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
-import type { CharacterImage } from "@/db/schema";
-import { parseAssistantText } from "@/lib/chat-format";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { CharacterImage, MessageAttachment } from "@/db/schema";
+import { findEmotionImage, parseAssistantText } from "@/lib/chat-format";
 import { cn } from "@/lib/utils";
 import { MessageBody } from "./message-body";
 
-export function findEmotionImage(images: CharacterImage[], emotion?: string) {
-  if (!emotion || images.length < 2) return undefined;
-  const key = emotion.trim().toLowerCase();
-  return (
-    images.find((i) => i.emotion.trim().toLowerCase() === key) ??
-    images.find((i) => i.emotion.trim().toLowerCase() === key.split(/[-_ ]/)[0])
-  );
-}
+export { findEmotionImage };
+
+export type RegenerateMode = "again" | "direction" | "model";
+
+/** 메시지 조작 콜백 (ChatView가 한 번 만들어 모든 메시지에 넘긴다) */
+export type MessageActions = {
+  regenerate: (mode: RegenerateMode) => void;
+  edit: (id: string, text: string) => Promise<void>;
+  deleteFrom: (id: string) => void;
+  deleteOne: (id: string) => void;
+  branch: (id: string) => void;
+  selectVariant: (id: string, index: number) => void;
+  rate: (id: string, rating: "like" | "dislike") => void;
+  report: (id: string) => void;
+  listen: (id: string, text: string) => void;
+  sceneImage: (id: string) => void;
+  openImage: (id: string, attachment: MessageAttachment) => void;
+};
 
 type Props = {
+  id: string;
   role: "user" | "assistant";
   text: string;
   characterName: string;
+  userName: string;
   avatarUrl?: string;
   images: CharacterImage[];
   textSizeClass: string;
+  /** 내 말풍선 색 클래스 (BUBBLE_COLORS) */
+  bubbleClass: string;
+  storyMode: boolean;
   streaming: boolean;
   busy: boolean;
   isLast: boolean;
   variants: string[];
-  onRegenerate: () => void;
-  onEdit: (text: string) => Promise<void>;
-  onDeleteFrom: () => void;
-  onBranch: () => void;
-  onSelectVariant: (index: number) => void;
+  readOnly: boolean;
+  imagesEnabled: boolean;
+  canSceneImage: boolean;
+  attachments: MessageAttachment[];
+  rating?: "like" | "dislike";
+  imageLoading: boolean;
+  audio: "idle" | "loading" | "playing";
+  actions: MessageActions;
 };
 
-export function MessageItem(props: Props) {
-  const { role, text, streaming, busy, isLast, variants } = props;
+function IconAction({
+  label,
+  onClick,
+  disabled,
+  active,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  active?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon"
+          className={cn("size-7 text-muted-foreground", active && "text-primary")}
+          disabled={disabled}
+          onClick={onClick}
+          aria-label={label}
+          aria-pressed={active}
+        >
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function MessageItemInner(props: Props) {
+  const { id, role, text, streaming, busy, isLast, variants, readOnly, actions } = props;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
   const parsed = role === "assistant" ? parseAssistantText(text) : { meta: {}, body: text };
-  const emotionImage = role === "assistant" ? findEmotionImage(props.images, parsed.meta.emotion) : undefined;
+  const emotionImage = role === "assistant" && props.imagesEnabled ? findEmotionImage(props.images, parsed.meta.emotion) : undefined;
   const variantIndex = variants.lastIndexOf(text);
+  const attachment = props.imagesEnabled ? props.attachments[0] : undefined;
 
   const startEdit = () => {
     setDraft(role === "assistant" ? parsed.body : text);
@@ -60,19 +133,60 @@ export function MessageItem(props: Props) {
   };
   const saveEdit = async () => {
     const statusLine = role === "assistant" ? text.slice(0, text.length - parsed.body.length) : "";
-    await props.onEdit(`${statusLine}${draft.trim()}`);
+    await actions.edit(id, `${statusLine}${draft.trim()}`);
     setEditing(false);
   };
+  const copy = () => navigator.clipboard.writeText(parsed.body).then(() => toast.success("복사했어요"));
 
-  const actions = !streaming && (
-    <div className={cn("flex items-center gap-0.5", role === "user" && "justify-end")}>
-      {role === "assistant" && variants.length > 1 && (
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="size-7 text-muted-foreground" disabled={busy && !readOnly} aria-label="메시지 메뉴">
+          <MoreHorizontal className="size-4" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align={role === "user" ? "end" : "start"} className="w-52">
+        <DropdownMenuItem onSelect={copy}>
+          <Copy /> 복사
+        </DropdownMenuItem>
+        {!readOnly && (
+          <>
+            <DropdownMenuItem onSelect={startEdit}>
+              <Pencil /> 수정
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => actions.branch(id)}>
+              <GitBranch /> 여기까지 새 대화방으로 분기
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => actions.deleteOne(id)}>
+              <Trash2 /> 이 메시지만 삭제
+            </DropdownMenuItem>
+            <DropdownMenuItem variant="destructive" onSelect={() => actions.deleteFrom(id)}>
+              <Undo2 /> 여기부터 지우고 되감기
+            </DropdownMenuItem>
+          </>
+        )}
+        {role === "assistant" && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => actions.report(id)}>
+              <Flag /> 신고
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+
+  const assistantActions = !streaming && (
+    <div className="flex flex-wrap items-center gap-0.5">
+      {variants.length > 1 && (
         <div className="mr-1 flex items-center text-xs text-muted-foreground">
           <button
             type="button"
             className="rounded p-1 hover:bg-accent disabled:opacity-30"
-            disabled={busy || variantIndex <= 0}
-            onClick={() => props.onSelectVariant(variantIndex - 1)}
+            disabled={busy || readOnly || variantIndex <= 0}
+            onClick={() => actions.selectVariant(id, variantIndex - 1)}
             aria-label="이전 답변"
           >
             <ChevronLeft className="size-4" />
@@ -83,45 +197,68 @@ export function MessageItem(props: Props) {
           <button
             type="button"
             className="rounded p-1 hover:bg-accent disabled:opacity-30"
-            disabled={busy || variantIndex < 0 || variantIndex >= variants.length - 1}
-            onClick={() => props.onSelectVariant(variantIndex + 1)}
+            disabled={busy || readOnly || variantIndex < 0 || variantIndex >= variants.length - 1}
+            onClick={() => actions.selectVariant(id, variantIndex + 1)}
             aria-label="다음 답변"
           >
             <ChevronRight className="size-4" />
           </button>
         </div>
       )}
-      {role === "assistant" && isLast && (
-        <Button variant="ghost" size="icon" className="size-7" disabled={busy} onClick={props.onRegenerate} aria-label="다시 생성">
-          <RefreshCw className="size-3.5" />
-        </Button>
+      {isLast && !readOnly && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="ghost" size="icon" className="size-7 text-muted-foreground" disabled={busy} aria-label="다시 생성">
+              <RefreshCw className="size-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-52">
+            <DropdownMenuItem onSelect={() => actions.regenerate("again")}>
+              <RefreshCw /> 그냥 다시 생성
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => actions.regenerate("direction")}>
+              <Compass /> 원하는 방향으로 다시 생성
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => actions.regenerate("model")}>
+              <Cpu /> 다른 모델로 다시 생성
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       )}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" className="size-7" disabled={busy} aria-label="메시지 메뉴">
-            <MoreHorizontal className="size-4" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align={role === "user" ? "end" : "start"}>
-          <DropdownMenuItem
-            onSelect={() => {
-              navigator.clipboard.writeText(parsed.body).then(() => toast.success("복사했어요"));
-            }}
+      {!readOnly && (
+        <>
+          <IconAction label="좋아요" active={props.rating === "like"} disabled={busy} onClick={() => actions.rate(id, "like")}>
+            <ThumbsUp className={cn("size-3.5", props.rating === "like" && "fill-current")} />
+          </IconAction>
+          <IconAction label="아쉬워요" active={props.rating === "dislike"} disabled={busy} onClick={() => actions.rate(id, "dislike")}>
+            <ThumbsDown className={cn("size-3.5", props.rating === "dislike" && "fill-current")} />
+          </IconAction>
+          <IconAction
+            label={props.audio === "playing" ? "그만 듣기" : "듣기"}
+            active={props.audio === "playing"}
+            disabled={props.audio === "loading"}
+            onClick={() => actions.listen(id, parsed.body)}
           >
-            <Copy /> 복사
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={startEdit}>
-            <Pencil /> 수정
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={props.onBranch}>
-            <GitBranch /> 여기서 새 대화방으로 분기
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={props.onDeleteFrom}>
-            <Trash2 /> 여기부터 삭제
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            {props.audio === "loading" ? (
+              <Loader2 className="size-3.5 animate-spin" />
+            ) : props.audio === "playing" ? (
+              <Pause className="size-3.5" />
+            ) : (
+              <Volume2 className="size-3.5" />
+            )}
+          </IconAction>
+          {props.imagesEnabled && props.canSceneImage && (
+            <IconAction
+              label={attachment ? "장면 이미지 다시 만들기" : "장면 이미지 만들기"}
+              disabled={props.imageLoading}
+              onClick={() => actions.sceneImage(id)}
+            >
+              <ImagePlus className="size-3.5" />
+            </IconAction>
+          )}
+        </>
+      )}
+      {menu}
     </div>
   );
 
@@ -141,15 +278,72 @@ export function MessageItem(props: Props) {
 
   if (role === "user") {
     return (
-      <div className="group flex flex-col items-end gap-1">
+      <div className={cn("group flex flex-col gap-1", props.storyMode ? "items-stretch" : "items-end")}>
         {editing ? (
           editor
+        ) : props.storyMode ? (
+          <div className="rounded-xl border-l-2 border-primary/50 bg-muted/40 px-4 py-2.5">
+            <p className="mb-1 text-[11px] font-semibold text-primary">{props.userName}</p>
+            <MessageBody text={text} className={props.textSizeClass} />
+          </div>
         ) : (
-          <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-primary/15 px-4 py-2.5 ring-1 ring-primary/25">
+          <div className={cn("max-w-[85%] rounded-2xl rounded-tr-md px-4 py-2.5 ring-1", props.bubbleClass)}>
             <MessageBody text={text} className={props.textSizeClass} />
           </div>
         )}
-        <div className="opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100">{!editing && actions}</div>
+        <div className={cn("flex justify-end opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100", props.storyMode && "justify-start")}>
+          {!editing && !streaming && menu}
+        </div>
+      </div>
+    );
+  }
+
+  const typing = (
+    <span className="inline-flex gap-1 py-1">
+      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.3s]" />
+      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.15s]" />
+      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground" />
+    </span>
+  );
+
+  const metaChip = (parsed.meta.date || parsed.meta.location) && (
+    <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+      <MapPin className="size-3" />
+      {[parsed.meta.date, parsed.meta.location].filter(Boolean).join(" · ")}
+    </span>
+  );
+
+  const sceneImage = (attachment || props.imageLoading) && (
+    <div className="w-56 sm:w-64">
+      {props.imageLoading ? (
+        <div className="flex aspect-[3/4] w-full flex-col items-center justify-center gap-2 rounded-xl bg-muted text-xs text-muted-foreground">
+          <Loader2 className="size-5 animate-spin" />
+          장면을 그리는 중이에요
+        </div>
+      ) : attachment ? (
+        <button type="button" onClick={() => actions.openImage(id, attachment)} className="block w-full overflow-hidden rounded-xl ring-1 ring-border">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={attachment.url} alt="장면 이미지" loading="lazy" className="aspect-[3/4] w-full object-cover" />
+        </button>
+      ) : null}
+    </div>
+  );
+
+  if (props.storyMode) {
+    return (
+      <div className="group flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <AvatarImg src={props.avatarUrl} name={props.characterName} className="size-6" />
+          <span className="text-sm font-semibold">{props.characterName}</span>
+          {metaChip}
+        </div>
+        {emotionImage && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={emotionImage.url} alt={emotionImage.emotion} className="w-44 rounded-xl object-cover sm:w-56" />
+        )}
+        {editing ? editor : parsed.body ? <MessageBody text={parsed.body} className={cn("px-1", props.textSizeClass)} /> : typing}
+        {sceneImage}
+        <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{!editing && assistantActions}</div>
       </div>
     );
   }
@@ -160,12 +354,7 @@ export function MessageItem(props: Props) {
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">{props.characterName}</span>
-          {(parsed.meta.date || parsed.meta.location) && (
-            <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-              <MapPin className="size-3" />
-              {[parsed.meta.date, parsed.meta.location].filter(Boolean).join(" · ")}
-            </span>
-          )}
+          {metaChip}
         </div>
         {emotionImage && (
           // eslint-disable-next-line @next/next/no-img-element
@@ -175,19 +364,14 @@ export function MessageItem(props: Props) {
           editor
         ) : (
           <div className="rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border">
-            {parsed.body ? (
-              <MessageBody text={parsed.body} className={props.textSizeClass} />
-            ) : (
-              <span className="inline-flex gap-1 py-1">
-                <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.3s]" />
-                <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.15s]" />
-                <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground" />
-              </span>
-            )}
+            {parsed.body ? <MessageBody text={parsed.body} className={props.textSizeClass} /> : typing}
           </div>
         )}
-        <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{!editing && actions}</div>
+        {sceneImage}
+        <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{!editing && assistantActions}</div>
       </div>
     </div>
   );
 }
+
+export const MessageItem = memo(MessageItemInner);

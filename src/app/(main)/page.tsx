@@ -1,23 +1,25 @@
-import { Suspense } from "react";
+import { Suspense, type ReactNode } from "react";
+import Link from "next/link";
 import { cookies } from "next/headers";
-import { connection } from "next/server";
-import { asc, eq } from "drizzle-orm";
-import { db } from "@/db";
-import { banners } from "@/db/schema";
+import { Shuffle, ShieldCheck } from "lucide-react";
 import { BannerCarousel } from "@/components/discover/banner-carousel";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
-import { GenderPreferenceDialog, GenderSwitch } from "@/components/discover/gender-preference";
+import { GenderSwitch } from "@/components/discover/gender-preference";
+import { HomeIntro } from "@/components/discover/home-intro";
+import { PopupBanner } from "@/components/discover/popup-banner";
 import { CharacterRow, RowSkeleton } from "@/components/discover/section";
+import { StripBanners } from "@/components/discover/strip-banner";
 import { Skeleton } from "@/components/ui/skeleton";
 import { GENDER_COOKIE } from "@/lib/config";
-import { listCharacters } from "@/lib/queries/characters";
-import { getCurrentUser } from "@/lib/session";
+import type { CharacterCardData } from "@/lib/queries/characters";
+import { getBanners, getHomeSections, personalSections } from "@/lib/queries/home";
+import { canSeeAdult, getCurrentUser } from "@/lib/session";
 
 export default function HomePage() {
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6">
       <Suspense fallback={<Skeleton className="aspect-[2.4/1] w-full rounded-2xl sm:aspect-[3.2/1]" />}>
-        <Banners />
+        <HeroBanners />
       </Suspense>
       <DiscoverTabs />
       <Suspense
@@ -28,49 +30,95 @@ export default function HomePage() {
           </div>
         }
       >
-        <HomeSections />
+        <HomeContent />
       </Suspense>
     </div>
   );
 }
 
-async function Banners() {
-  await connection();
-  const rows = await db.select().from(banners).where(eq(banners.active, true)).orderBy(asc(banners.sortOrder));
+async function HeroBanners() {
+  const rows = await getBanners("hero");
   return <BannerCarousel banners={rows} />;
 }
 
-async function HomeSections() {
+async function HomeContent() {
   const [viewer, cookieStore] = await Promise.all([getCurrentUser(), cookies()]);
   const saved = cookieStore.get(GENDER_COOKIE)?.value;
   const gender = ["all", "female", "male"].includes(saved ?? "") ? saved! : (viewer?.preferredGender ?? "all");
-  const base = { viewer, gender, limit: 15 } as const;
 
-  const [trendingNew, popular, newest, official, female, male, fantasy, romance] = await Promise.all([
-    listCharacters({ ...base, publishedWithinDays: 30, sort: "popular" }),
-    listCharacters({ ...base, sort: "popular" }),
-    listCharacters({ ...base, sort: "new" }),
-    listCharacters({ ...base, officialOnly: true, sort: "popular" }),
-    gender !== "male" ? listCharacters({ viewer, gender: "female", sort: "likes", limit: 15 }) : [],
-    gender !== "female" ? listCharacters({ viewer, gender: "male", sort: "likes", limit: 15 }) : [],
-    listCharacters({ ...base, categoryId: "fantasy", sort: "popular" }),
-    listCharacters({ ...base, categoryId: "romance", sort: "popular" }),
+  const [sections, personal, strips, popups] = await Promise.all([
+    getHomeSections(viewer, gender),
+    viewer ? personalSections(viewer, gender) : Promise.resolve(null),
+    getBanners("strip"),
+    getBanners("popup"),
   ]);
+
+  const rows: ReactNode[] = [];
+  let characterRows = 0;
+  const add = (key: string, title: string, items: CharacterCardData[], extra: { href?: string; description?: string; liked?: boolean } = {}) => {
+    if (!items.length) return;
+    characterRows += 1;
+    rows.push(<CharacterRow key={key} title={title} items={items} {...extra} />);
+  };
+
+  if (personal) {
+    add("recent", "최근 대화한 캐릭터", personal.recent, { href: "/chats" });
+    add("recommend", `${viewer!.name}님을 위한 추천`, personal.recommended, {
+      description: "최근 대화한 캐릭터와 비슷한 분위기의 인기 캐릭터예요",
+    });
+  }
+  for (const s of sections.slice(0, 2)) add(s.id, s.title, s.items, { href: s.href });
+  if (strips.length) rows.push(<StripBanners key="strip" banners={strips} />);
+  if (personal) {
+    add("liked", "내가 찜한 캐릭터", personal.liked, { href: "/likes", liked: true });
+    add("following", "팔로잉 크리에이터 신작", personal.following, { href: "/following" });
+  }
+  for (const s of sections.slice(2)) add(s.id, s.title, s.items, { href: s.href });
 
   return (
     <div className="flex flex-col gap-9 pb-10">
-      <GenderPreferenceDialog initialOpen={!saved} />
-      <div className="-mb-5 flex justify-end">
-        <GenderSwitch value={gender} />
+      <HomeIntro askGender={!saved} />
+      {/* 첫 방문(성향 선택 중)에는 팝업을 띄우지 않는다 */}
+      <PopupBanner banners={popups} enabled={Boolean(saved)} />
+      <div className="-mb-5 flex flex-wrap items-center justify-between gap-2">
+        {canSeeAdult(viewer) ? <span /> : <SafetyBadge />}
+        <div className="ml-auto flex items-center gap-2">
+          {/* 라우트 핸들러로 리다이렉트하므로 전체 페이지 이동을 쓴다 */}
+          <a
+            href="/random"
+            className="flex h-8 items-center gap-1.5 rounded-full bg-muted px-3 text-xs font-medium text-muted-foreground transition hover:text-foreground"
+          >
+            <Shuffle className="size-3.5" />
+            랜덤 캐릭터
+          </a>
+          <GenderSwitch value={gender} />
+        </div>
       </div>
-      <CharacterRow title="지금 뜨는 신작" href="/ranking?type=new" items={trendingNew} />
-      <CharacterRow title="실시간 인기 캐릭터" href="/ranking" items={popular} />
-      <CharacterRow title="드립 공식 캐릭터" href="/official" items={official} />
-      <CharacterRow title="여성향 인기 TOP" href="/ranking?gender=female" items={female} />
-      <CharacterRow title="남성향 인기 TOP" href="/ranking?gender=male" items={male} />
-      <CharacterRow title="판타지 세계로" href="/category/fantasy" items={fantasy} />
-      <CharacterRow title="설레는 로맨스" href="/category/romance" items={romance} />
-      <CharacterRow title="방금 올라온 캐릭터" href="/new" items={newest} />
+      {characterRows ? rows : <HomeEmpty />}
+    </div>
+  );
+}
+
+function SafetyBadge() {
+  return (
+    <Link
+      href="/settings/safety"
+      className="flex h-8 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-400 transition hover:bg-emerald-500/15"
+    >
+      <ShieldCheck className="size-3.5" />
+      세이프티 필터 적용 중
+    </Link>
+  );
+}
+
+function HomeEmpty() {
+  return (
+    <div className="flex flex-col items-center gap-2 py-20 text-center">
+      <p className="font-semibold">아직 보여 드릴 캐릭터가 없어요</p>
+      <p className="text-sm text-muted-foreground">첫 캐릭터의 주인공이 되어 보세요.</p>
+      <Link href="/character/new" className="bg-brand mt-2 rounded-full px-4 py-2 text-sm font-semibold text-white">
+        캐릭터 만들기
+      </Link>
     </div>
   );
 }

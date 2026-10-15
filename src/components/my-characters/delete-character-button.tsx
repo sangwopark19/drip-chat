@@ -40,7 +40,8 @@ export function DeleteCharacterButton({ id, name }: { id: string; name: string }
         <AlertDialogHeader>
           <AlertDialogTitle>캐릭터를 삭제할까요?</AlertDialogTitle>
           <AlertDialogDescription>
-            &apos;{name}&apos; 캐릭터와 이 캐릭터로 나눈 모든 대화, 댓글, 좋아요가 함께 삭제되며 되돌릴 수 없어요.
+            &apos;{name}&apos; 캐릭터가 목록과 검색에서 사라지고 새 대화를 시작할 수 없게 돼요. 이미 대화하던 사용자에게는 삭제된
+            캐릭터라고 안내되며, 되돌릴 수 없어요.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

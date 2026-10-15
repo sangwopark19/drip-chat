@@ -1,0 +1,153 @@
+"use server";
+
+import { and, eq } from "drizzle-orm";
+import { refresh } from "next/cache";
+import { z } from "zod";
+import { db } from "@/db";
+import { adultVerifications, payoutRequests, user } from "@/db/schema";
+import { STAR_NAME, STAR_WON } from "@/lib/config";
+import { grantStars, settleCreatorEarnings } from "@/lib/creator";
+import { notify } from "@/lib/notifications";
+import { expirePointLots, kstDay } from "@/lib/points";
+import { setSetting } from "@/lib/settings";
+import { currentAdmin, firstIssue, NOT_ADMIN } from "./admin-guard";
+import { fail, ok, type ActionResult } from "./result";
+
+const uuid = z.string().uuid();
+const note = z.string().trim().max(300, "메모는 300자 이하로 입력하세요");
+
+// ── 성인 인증 신청 ──────────────────────────────────────────────────────
+
+export async function reviewAdultVerification(id: string, decision: "approved" | "rejected", reason: string): Promise<ActionResult> {
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
+  const parsed = z
+    .object({
+      id: uuid,
+      decision: z.enum(["approved", "rejected"]),
+      reason: decision === "rejected" ? note.min(1, "반려 사유를 입력하세요") : note,
+    })
+    .safeParse({ id, decision, reason });
+  if (!parsed.success) return fail(firstIssue(parsed.error));
+  const approved = parsed.data.decision === "approved";
+
+  const row = await db.transaction(async (tx) => {
+    const [req] = await tx
+      .update(adultVerifications)
+      .set({ status: parsed.data.decision, note: parsed.data.reason, reviewedBy: admin.id, reviewedAt: new Date() })
+      .where(and(eq(adultVerifications.id, parsed.data.id), eq(adultVerifications.status, "pending")))
+      .returning({ userId: adultVerifications.userId });
+    if (req && approved) await tx.update(user).set({ adultVerified: true }).where(eq(user.id, req.userId));
+    return req;
+  });
+  if (!row) return fail("이미 처리된 신청이에요");
+
+  await notify(
+    row.userId,
+    approved
+      ? { type: "system", title: "성인 인증이 완료되었어요", body: "콘텐츠 설정에서 성인 콘텐츠 보기를 켤 수 있어요.", href: "/me" }
+      : { type: "system", title: "성인 인증 신청이 반려되었어요", body: parsed.data.reason, href: "/me" },
+  );
+  refresh();
+  return ok(undefined);
+}
+
+// ── 스타 정산 신청 ──────────────────────────────────────────────────────
+
+/** 지급 완료 또는 반려(신청한 스타를 돌려준다). 결과를 신청자에게 알린다. */
+export async function processPayout(id: string, decision: "paid" | "rejected", adminNote: string): Promise<ActionResult> {
+  if (!(await currentAdmin())) return fail(NOT_ADMIN);
+  const parsed = z
+    .object({
+      id: uuid,
+      decision: z.enum(["paid", "rejected"]),
+      adminNote: decision === "rejected" ? note.min(1, "반려 사유를 입력하세요") : note,
+    })
+    .safeParse({ id, decision, adminNote });
+  if (!parsed.success) return fail(firstIssue(parsed.error));
+
+  const [row] = await db
+    .update(payoutRequests)
+    .set({ status: parsed.data.decision, adminNote: parsed.data.adminNote, processedAt: new Date() })
+    .where(and(eq(payoutRequests.id, parsed.data.id), eq(payoutRequests.status, "requested")))
+    .returning({ userId: payoutRequests.userId, stars: payoutRequests.stars });
+  if (!row) return fail("이미 처리된 신청이에요");
+
+  const amount = `${row.stars.toLocaleString()} ${STAR_NAME}`;
+  if (parsed.data.decision === "rejected") {
+    await grantStars(row.userId, row.stars, "refund", `정산 신청 반려 환급: ${parsed.data.adminNote}`);
+    await notify(row.userId, {
+      type: "system",
+      title: `${amount} 정산 신청이 반려되었어요`,
+      body: `신청한 ${STAR_NAME}는 돌려 드렸어요. 사유: ${parsed.data.adminNote}`,
+      href: "/creator-club",
+    });
+  } else {
+    await notify(row.userId, {
+      type: "system",
+      title: `${amount} 정산금 지급을 마쳤어요`,
+      body: `${(row.stars * STAR_WON).toLocaleString()}원을 등록한 계좌로 보냈어요.${parsed.data.adminNote ? ` ${parsed.data.adminNote}` : ""}`,
+      href: "/creator-club",
+    });
+  }
+  refresh();
+  return ok(undefined);
+}
+
+// ── 운영 설정 ───────────────────────────────────────────────────────────
+
+const settingsSchema = z.object({
+  ttsModel: z.string().trim().min(1, "TTS 모델을 입력하세요").max(100),
+  ttsVoiceFemale: z.string().trim().min(1, "여성 기본 보이스를 입력하세요").max(60),
+  ttsVoiceMale: z.string().trim().min(1, "남성 기본 보이스를 입력하세요").max(60),
+  chatImageModel: z.string().trim().max(100),
+  signupBonusEnabled: z.boolean(),
+  imageDailyLimit: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(10_000),
+});
+
+export async function saveAppSettings(input: z.input<typeof settingsSchema>): Promise<ActionResult> {
+  if (!(await currentAdmin())) return fail(NOT_ADMIN);
+  const parsed = settingsSchema.safeParse(input);
+  if (!parsed.success) return fail(firstIssue(parsed.error));
+  const s = parsed.data;
+  await setSetting("ttsModel", s.ttsModel);
+  await setSetting("ttsVoiceFemale", s.ttsVoiceFemale);
+  await setSetting("ttsVoiceMale", s.ttsVoiceMale);
+  await setSetting("chatImageModel", s.chatImageModel);
+  await setSetting("signupBonusEnabled", s.signupBonusEnabled);
+  await setSetting("imageDailyLimit", s.imageDailyLimit);
+  refresh();
+  return ok(undefined);
+}
+
+// ── 수동 작업 (cron과 같은 작업을 즉시 실행) ────────────────────────────
+
+/** 하루치 크리에이터 수익 정산. 같은 날을 다시 실행해도 이미 정산한 캐릭터는 건너뛴다. */
+export async function runCreatorSettlement(day: string): Promise<ActionResult<{ characters: number; settled: number }>> {
+  if (!(await currentAdmin())) return fail(NOT_ADMIN);
+  const parsed = z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "날짜를 YYYY-MM-DD 형식으로 입력하세요")
+    .refine((d) => !Number.isNaN(new Date(`${d}T00:00:00Z`).getTime()), "올바른 날짜가 아니에요")
+    .refine((d) => d < kstDay(), "오늘 이전 날짜만 정산할 수 있어요")
+    .safeParse(day);
+  if (!parsed.success) return fail(firstIssue(parsed.error));
+  try {
+    const result = await settleCreatorEarnings(parsed.data);
+    refresh();
+    return ok(result);
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : "정산하지 못했어요");
+  }
+}
+
+export async function runExpirePointLots(): Promise<ActionResult<{ users: number }>> {
+  if (!(await currentAdmin())) return fail(NOT_ADMIN);
+  try {
+    const users = await expirePointLots();
+    refresh();
+    return ok({ users });
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : "만료 처리를 하지 못했어요");
+  }
+}

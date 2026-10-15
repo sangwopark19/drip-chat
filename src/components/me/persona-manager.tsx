@@ -17,21 +17,30 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { PERSONA_DESCRIPTION_MAX, PERSONA_NAME_MAX, PERSONAS_MAX } from "./limits";
+import { cn } from "@/lib/utils";
+import {
+  GENDER_OPTIONS,
+  genderLabel,
+  PERSONA_AGE_MAX,
+  PERSONA_DESCRIPTION_MAX,
+  PERSONA_NAME_MAX,
+  PERSONAS_MAX,
+  type GenderValue,
+} from "./limits";
 
-export type PersonaItem = { id: string; name: string; description: string; isDefault: boolean };
+export type PersonaItem = {
+  id: string;
+  name: string;
+  description: string;
+  gender: string;
+  age: string;
+  isDefault: boolean;
+};
 
 export function PersonaManager({ personas }: { personas: PersonaItem[] }) {
   const [editing, setEditing] = useState<PersonaItem | "new" | null>(null);
@@ -121,6 +130,12 @@ function PersonaCard({ persona, onEdit }: { persona: PersonaItem; onEdit: () => 
           </Badge>
         )}
       </div>
+      {(persona.gender || persona.age) && (
+        <div className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
+          {persona.gender && <span className="rounded-md bg-muted px-1.5 py-0.5">{genderLabel(persona.gender)}</span>}
+          {persona.age && <span className="rounded-md bg-muted px-1.5 py-0.5">{persona.age}</span>}
+        </div>
+      )}
       <p className="line-clamp-4 min-h-10 whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
         {persona.description || "설정이 비어 있어요."}
       </p>
@@ -135,7 +150,13 @@ function PersonaCard({ persona, onEdit }: { persona: PersonaItem; onEdit: () => 
         </Button>
         <AlertDialog>
           <AlertDialogTrigger asChild>
-            <Button type="button" variant="ghost" size="sm" disabled={pending} className="text-destructive hover:text-destructive">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={pending}
+              className="text-destructive hover:text-destructive"
+            >
               <Trash2 /> 삭제
             </Button>
           </AlertDialogTrigger>
@@ -171,12 +192,16 @@ function PersonaDialog({
   const existing = persona && persona !== "new" ? persona : null;
   const [name, setName] = useState(existing?.name ?? "");
   const [description, setDescription] = useState(existing?.description ?? "");
+  const [gender, setGender] = useState<GenderValue>(
+    (GENDER_OPTIONS.find((g) => g.value === existing?.gender)?.value ?? "") as GenderValue,
+  );
+  const [age, setAge] = useState(existing?.age ?? "");
   const [isDefault, setIsDefault] = useState(existing ? existing.isDefault : isFirst);
   const [pending, startTransition] = useTransition();
 
   function onSave() {
     startTransition(async () => {
-      const input = { name, description, isDefault };
+      const input = { name, description, gender, age, isDefault };
       const result = existing ? await updatePersona({ id: existing.id, ...input }) : await createPersona(input);
       if (!result.ok) return void toast.error(result.error);
       toast.success(existing ? "페르소나를 수정했어요" : "페르소나를 만들었어요");
@@ -215,6 +240,39 @@ function PersonaDialog({
               autoFocus
             />
           </div>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-[1fr_8rem]">
+            <div className="flex flex-col gap-2">
+              <Label id="persona-gender-label">성별</Label>
+              <div role="radiogroup" aria-labelledby="persona-gender-label" className="grid grid-cols-3 gap-1.5">
+                {GENDER_OPTIONS.map((g) => (
+                  <button
+                    key={g.value || "none"}
+                    type="button"
+                    role="radio"
+                    aria-checked={gender === g.value}
+                    onClick={() => setGender(g.value)}
+                    className={cn(
+                      "h-10 rounded-xl border bg-muted/30 text-sm font-medium transition-colors hover:bg-muted/60",
+                      gender === g.value && "border-primary/60 bg-primary/10 text-primary hover:bg-primary/10",
+                    )}
+                  >
+                    {g.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="persona-age">나이</Label>
+              <Input
+                id="persona-age"
+                value={age}
+                maxLength={PERSONA_AGE_MAX}
+                onChange={(e) => setAge(e.target.value)}
+                placeholder="예: 24살"
+                className="h-10 rounded-xl px-3"
+              />
+            </div>
+          </div>
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <Label htmlFor="persona-description">설정</Label>
@@ -227,7 +285,7 @@ function PersonaDialog({
               value={description}
               maxLength={PERSONA_DESCRIPTION_MAX}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder={"예: 24살 대학원생. 말수는 적지만 관찰력이 좋다.\n고양이를 키우고 비 오는 날을 좋아한다."}
+              placeholder={"예: 대학원생. 말수는 적지만 관찰력이 좋다.\n고양이를 키우고 비 오는 날을 좋아한다."}
               className="max-h-72 min-h-32 rounded-xl px-3"
             />
           </div>

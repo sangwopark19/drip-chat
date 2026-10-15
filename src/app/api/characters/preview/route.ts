@@ -1,16 +1,22 @@
 import { createUIMessageStreamResponse, streamText, toUIMessageStream, type ModelMessage } from "ai";
 import { z } from "zod";
-import { resolveModel } from "@/lib/ai/models";
+import { listEnabledModels, resolveModel } from "@/lib/ai/models";
 import { buildSystemPrompt, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
-import { PREVIEW_CHAT_LIMIT, SCENARIOS_MAX } from "@/lib/config";
+import { LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT, SCENARIOS_MAX, type OutputLevel } from "@/lib/config";
+import { isSuspended } from "@/lib/moderation-options";
+import { rateLimit } from "@/lib/rate-limit";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
 import { checkDraft } from "@/lib/validation/character";
 
 /*
  * 캐릭터 제작 화면의 "채팅 테스트".
  * 저장하지 않은 초안으로 바로 대화해 본다. 대화는 저장하지 않고 포인트도 차감하지 않는다.
+ * 차감이 없으므로 무료 모델로만 응답하고, 사용자당 하루 요청 수를 서버에서 제한한다.
  */
+
+/** 사용자당 하루 채팅 테스트 응답 수 (테스트 한 번 = 최대 PREVIEW_CHAT_LIMIT회) */
+const PREVIEW_DAILY_LIMIT = 100;
 
 const MAX_BODY_BYTES = 512 * 1024;
 const MESSAGE_MAX = 4000;
@@ -34,6 +40,10 @@ const errorResponse = (error: string, status = 400) => Response.json({ error }, 
 export async function POST(req: Request) {
   const current = await getCurrentUser();
   if (!current) return errorResponse("로그인이 필요합니다", 401);
+  if (isSuspended(current)) return errorResponse("이용이 정지된 계정이에요", 403);
+  if (!(await rateLimit(`preview:${current.id}`, PREVIEW_DAILY_LIMIT, 86_400))) {
+    return errorResponse("오늘은 채팅 테스트를 더 할 수 없어요. 내일 다시 시도해 주세요", 429);
+  }
 
   const raw = await req.text();
   if (raw.length > MAX_BODY_BYTES) return errorResponse("요청 내용이 너무 깁니다", 413);
@@ -72,7 +82,11 @@ export async function POST(req: Request) {
 
   let model;
   try {
-    model = await resolveModel(draft.recommendedModel);
+    // 권장 모델이 유료면 같은 조건의 무료 모델로 테스트한다 (차감 없는 경로이므로).
+    const requested = await resolveModel(draft.recommendedModel);
+    const free = requested.cost === 0 ? requested : (await listEnabledModels()).find((m) => m.cost === 0);
+    if (!free) return errorResponse("채팅 테스트에 쓸 무료 모델이 없어요. 관리자에게 문의해 주세요", 503);
+    model = free.id === requested.id ? requested : await resolveModel(free.id);
   } catch (error) {
     console.error("[characters/preview]", error);
     return errorResponse("사용할 수 있는 AI 모델이 없습니다. 관리자에게 문의해 주세요", 503);
@@ -94,7 +108,10 @@ export async function POST(req: Request) {
     scenario,
     persona: { name: userName, description: "" },
     history,
-    outputLevel: 2,
+    // 제작자 권장 설정이 있으면 실제 대화처럼 적용해 본다.
+    outputLevel: (draft.chatSettings.outputLevel ?? 2) as OutputLevel,
+    storyMode: Boolean(draft.chatSettings.storyMode),
+    lorebookLimit: Math.min(LOREBOOK_FREE_ENTRIES, draft.chatSettings.lorebookMax ?? LOREBOOK_FREE_ENTRIES),
     allowAdult: canSeeAdult(current) && draft.isAdult,
   });
 

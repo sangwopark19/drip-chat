@@ -1,14 +1,31 @@
 import { Suspense } from "react";
+import { inArray } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { ChatView } from "@/components/chat/chat-view";
 import { Skeleton } from "@/components/ui/skeleton";
-import { listEnabledModels } from "@/lib/ai/models";
+import { db } from "@/db";
+import { imageGenerations } from "@/db/schema";
 import { fillPlaceholders } from "@/lib/chat-format";
+import { chatBlock } from "@/lib/chat/access";
 import { resolvePersona } from "@/lib/chat/context";
-import { canViewCharacter, getCharacter } from "@/lib/queries/characters";
-import { getRoomForUser, getRoomMessages, listCharacterRooms, listPersonas } from "@/lib/queries/chats";
-import { requireUser } from "@/lib/session";
+import { memoryCount } from "@/lib/chat/memory";
+import { resolveSceneImageModel } from "@/lib/chat/scene-image";
+import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT } from "@/lib/config";
+import { activePasses } from "@/lib/passes";
+import { getWallet } from "@/lib/points";
+import { getCharacter } from "@/lib/queries/characters";
+import {
+  getRoomFeedback,
+  getRoomForUser,
+  getRoomMessages,
+  ROOM_MESSAGES_LIMIT,
+  listCharacterRooms,
+  listChatModels,
+  listPersonas,
+  listUserNotes,
+} from "@/lib/queries/chats";
+import { canSeeAdult, requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "대화" };
 
@@ -26,15 +43,36 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
   const room = await getRoomForUser(roomId, current.id);
   if (!room) notFound();
   const character = await getCharacter(room.characterId);
-  if (!character || !canViewCharacter(character, current)) notFound();
+  if (!character) notFound();
 
-  const [rows, models, personas, rooms, persona] = await Promise.all([
-    getRoomMessages(room.id),
-    listEnabledModels(),
+  // 대화할 수 없는 캐릭터여도 지난 대화는 읽기 전용으로 보여 준다. 성인 게이트는 내용까지 가린다.
+  const block = chatBlock(character, current);
+  const hideContent = block?.code === "adult";
+  const allowAdult = canSeeAdult(current) && character.isAdult;
+
+  const [rows, models, personas, rooms, persona, passes, notes, feedback, sceneModel, memories, wallet] = await Promise.all([
+    hideContent ? Promise.resolve([]) : getRoomMessages(room.id),
+    listChatModels(),
     listPersonas(current.id),
     listCharacterRooms(current.id, character.id),
     resolvePersona(room, current.name),
+    activePasses(current.id),
+    listUserNotes(current.id, character.id),
+    getRoomFeedback(room.id, current.id),
+    resolveSceneImageModel(allowAdult),
+    memoryCount(room.id),
+    character.nonCommercial ? getWallet(current.id) : Promise.resolve(null),
   ]);
+
+  const generationIds = [...new Set(rows.flatMap((m) => m.attachments.map((a) => a.generationId)))].filter((id) =>
+    /^[0-9a-f-]{36}$/i.test(id),
+  );
+  const imageRatings = generationIds.length
+    ? await db
+        .select({ id: imageGenerations.id, rating: imageGenerations.rating, feedback: imageGenerations.feedback })
+        .from(imageGenerations)
+        .where(inArray(imageGenerations.id, generationIds))
+    : [];
 
   const scenario = character.scenarios[room.scenarioIndex] ?? character.scenarios[0] ?? null;
   const names = { user: persona.name, char: character.name };
@@ -43,6 +81,11 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
     models.find((m) => m.isDefault)?.id ??
     models[0]?.id ??
     "";
+  const now = new Date();
+  const lorebookMax = Math.min(character.chatSettings?.lorebookMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
+  const bubble = BUBBLE_COLORS.some((b) => b.value === room.style.bubble) ? room.style.bubble! : BUBBLE_COLORS[0].value;
+  // 잠긴 비공개 에셋은 주소를 내려보내지 않는다.
+  const visibleImages = character.images.filter((i) => !i.hidden || room.unlockedImages.includes(i.id));
 
   return (
     <ChatView
@@ -52,26 +95,80 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         title: room.title,
         userNote: room.userNote,
         personaId: room.personaId,
+        userNoteId: room.userNoteId,
         scenarioIndex: room.scenarioIndex,
+        storyMode: room.storyMode,
+        impersonation: room.impersonation,
+        imagesEnabled: room.imagesEnabled,
+        autoImage: room.autoImage,
+        bubble,
+        lorebookLimit: Math.min(room.lorebookLimit, lorebookMax),
+        lorebookAdjusted: room.lorebookLimit > lorebookMax,
+        memoryBookAuto: room.memoryBookAuto,
+        hasMemoryBook: Boolean(room.memoryBook.trim()),
+        detailedMemory: room.detailedMemory,
+        memoryChunks: room.memoryChunks,
+        messageCount: rows.length || room.messageCount,
+        memoryCount: memories,
+        branchedFrom: room.branchedFrom,
       }}
-      character={{ id: character.id, name: character.name, images: character.images }}
-      scenario={scenario}
-      opening={{
-        situation: scenario ? fillPlaceholders(scenario.situation, names) : "",
-        firstMessage: scenario ? fillPlaceholders(scenario.firstMessage, names) : "",
-        playGuide: scenario?.playGuide ?? "",
+      character={{
+        id: character.id,
+        name: character.name,
+        images: visibleImages,
+        lockedImages: character.images.length - visibleImages.length,
+        isAdult: character.isAdult,
+        nonCommercial: character.nonCommercial,
+        recommendedModel: character.recommendedModel,
+        chatSettings: {
+          outputLevel: character.chatSettings?.outputLevel,
+          thinkingLevel: character.chatSettings?.thinkingLevel,
+          storyMode: character.chatSettings?.storyMode,
+        },
+        lorebookCount: character.keywordBooks.filter((b) => b.content.trim()).length,
+        lorebookMax,
       }}
+      scenario={hideContent ? null : scenario}
+      opening={
+        hideContent
+          ? { situation: "", firstMessage: "", playGuide: "" }
+          : {
+              // 오래된 메시지를 생략해 보여 줄 때는 첫 장면을 맨 위에 붙이지 않는다.
+              situation: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillPlaceholders(scenario.situation, names) : "",
+              firstMessage: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillPlaceholders(scenario.firstMessage, names) : "",
+              playGuide: scenario?.playGuide ?? "",
+            }
+      }
       initialMessages={rows.map((m) => ({
         id: m.id,
         role: m.role === "user" ? "user" : "assistant",
         parts: [{ type: "text", text: m.content }],
       }))}
       initialVariants={Object.fromEntries(rows.filter((m) => m.variants.length > 1).map((m) => [m.id, m.variants]))}
+      initialExtras={Object.fromEntries(
+        rows
+          .filter((m) => m.attachments.length || feedback[m.id])
+          .map((m) => [m.id, { attachments: m.attachments, rating: feedback[m.id] }]),
+      )}
+      imageRatings={Object.fromEntries(imageRatings.map((r) => [r.id, { rating: r.rating, feedback: r.feedback }]))}
       models={models}
       initialModelId={initialModelId}
       personas={personas.map((p) => ({ id: p.id, name: p.name, description: p.description, isDefault: p.isDefault }))}
+      persona={{ name: persona.name, source: persona.source }}
       rooms={rooms}
+      notes={notes.map((n) => ({
+        id: n.id,
+        characterId: n.characterId,
+        title: n.title,
+        content: n.content,
+        extended: n.extended,
+        updatedAt: n.updatedAt.toISOString(),
+      }))}
+      passes={passes.filter((p) => p.startsAt <= now).map((p) => ({ kind: p.kind, expiresAt: p.expiresAt.toISOString() }))}
       points={current.points}
+      bonusPoints={wallet?.bonus ?? null}
+      sceneImageCost={sceneModel?.cost ?? null}
+      block={block}
     />
   );
 }

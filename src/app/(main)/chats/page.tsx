@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { ChatRoomList } from "@/components/chats/chat-room-list";
+import { ChatRoomList, type ChatRoomItem } from "@/components/chats/chat-room-list";
 import { Skeleton } from "@/components/ui/skeleton";
+import { parseAssistantText } from "@/lib/chat-format";
+import { characterAccess } from "@/lib/queries/characters";
 import { listRooms } from "@/lib/queries/chats";
 import { requireUser } from "@/lib/session";
 
@@ -10,7 +12,6 @@ export const metadata: Metadata = { title: "채팅 목록" };
 export default function ChatsPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-3 py-6 sm:px-6 sm:py-8">
-      <h1 className="px-1 text-xl font-bold">채팅 목록</h1>
       <Suspense fallback={<ChatsSkeleton />}>
         <Rooms />
       </Suspense>
@@ -18,24 +19,63 @@ export default function ChatsPage() {
   );
 }
 
+/** 마지막 메시지 한 줄 미리보기: 상태 태그·지문 기호를 걷어낸다. */
+function preview(text: string | null) {
+  if (!text) return "";
+  return parseAssistantText(text).body.replaceAll("*", "").replace(/\s+/g, " ").trim().slice(0, 120);
+}
+
 async function Rooms() {
   const me = await requireUser("/chats");
-  const rooms = await listRooms(me.id);
+  const rows = await listRooms(me.id);
+  const rooms: ChatRoomItem[] = rows.map((r) => {
+    const access = characterAccess(
+      {
+        status: r.characterStatus,
+        visibility: r.characterVisibility,
+        moderation: r.characterModeration,
+        reviewStatus: r.characterReviewStatus,
+        isAdult: r.characterIsAdult,
+        creatorId: r.characterCreatorId,
+      },
+      me,
+    );
+    // 성인작 보기가 꺼져 있으면 성인 캐릭터 대화의 이미지·미리보기를 가린다.
+    const adultHidden = access.startsWith("adult");
+    return {
+      id: r.id,
+      title: r.title,
+      characterName: r.characterName,
+      characterImage: adultHidden ? null : r.characterImage,
+      lastMessageAt: r.lastMessageAt,
+      messageCount: r.messageCount,
+      preview: adultHidden ? "" : preview(r.lastMessage),
+      adultHidden,
+      isAdult: r.characterIsAdult,
+      status: access === "ok" ? "ok" : access === "deleted" ? "deleted" : access === "violated" ? "violated" : adultHidden ? "adult" : "private",
+      personaName: r.personaName,
+      noteLabel: r.noteTitle ?? (r.hasRoomMemo ? "방 전용 메모" : null),
+    };
+  });
   return <ChatRoomList rooms={rooms} />;
 }
 
 function ChatsSkeleton() {
   return (
-    <div className="flex flex-col gap-1">
-      {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="flex items-center gap-3 p-3">
-          <Skeleton className="size-14 shrink-0 rounded-full" />
-          <div className="flex flex-1 flex-col gap-2">
-            <Skeleton className="h-4 w-32" />
-            <Skeleton className="h-3.5 w-3/4" />
+    <div className="flex flex-col gap-3">
+      <Skeleton className="h-7 w-28" />
+      <Skeleton className="h-10 w-full rounded-xl" />
+      <div className="flex flex-col gap-1">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className="flex items-center gap-3 p-3">
+            <Skeleton className="size-14 shrink-0 rounded-full" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-3.5 w-3/4" />
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ImagePlus, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { ImagePlus, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,25 +9,41 @@ import { Textarea } from "@/components/ui/textarea";
 import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX } from "@/lib/config";
 import { newDraftId } from "@/lib/validation/character";
 import { AiGenerateButton } from "./ai-generate-button";
+import { AiImageDialog, type AiImagePick } from "./ai-image-dialog";
 import { Field, Section } from "./field";
-import type { TabProps } from "./types";
+import type { EditorImageConfig, TabProps } from "./types";
 import { IMAGE_ACCEPT, uploadImage } from "./upload";
 
-export function ProfileTab({ draft, update }: TabProps) {
+export function ProfileTab({
+  draft,
+  update,
+  imageConfig,
+  characterId,
+}: TabProps & { imageConfig: EditorImageConfig; characterId?: string }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const main = draft.images[0];
+
+  function setMain(url: string) {
+    update((d) => ({
+      images: d.images.length ? [{ ...d.images[0], url }, ...d.images.slice(1)] : [{ id: newDraftId(), url, emotion: "기본" }],
+    }));
+  }
+
+  function applyAi(picks: AiImagePick[]) {
+    const pick = picks[0];
+    if (!pick) return;
+    setMain(pick.url);
+    toast.success("대표 이미지를 바꿨어요. 저장해야 반영돼요");
+  }
 
   async function handleFile(file: File | undefined) {
     if (!file) return;
     setUploading(true);
     try {
       const url = await uploadImage(file);
-      update((d) => ({
-        images: d.images.length
-          ? [{ ...d.images[0], url }, ...d.images.slice(1)]
-          : [{ id: newDraftId(), url, emotion: "기본" }],
-      }));
+      setMain(url);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "이미지를 올리지 못했어요");
     } finally {
@@ -74,6 +90,16 @@ export function ProfileTab({ draft, update }: TabProps) {
               className="hidden"
               onChange={(e) => void handleFile(e.target.files?.[0])}
             />
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              disabled={uploading}
+              onClick={() => setAiOpen(true)}
+              className="w-fit text-primary"
+            >
+              <Sparkles /> AI로 생성
+            </Button>
             {main && (
               <div className="flex gap-1.5">
                 <Button type="button" variant="outline" size="xs" disabled={uploading} onClick={() => fileRef.current?.click()}>
@@ -139,6 +165,18 @@ export function ProfileTab({ draft, update }: TabProps) {
           </div>
         </div>
       </Section>
+      {aiOpen && (
+        <AiImageDialog
+          open
+          onOpenChange={setAiOpen}
+          mode="main"
+          draft={draft}
+          characterId={characterId}
+          config={imageConfig}
+          remaining={1}
+          onAdd={applyAi}
+        />
+      )}
     </div>
   );
 }

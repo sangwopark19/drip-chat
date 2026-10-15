@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-export const TIER_LABELS: Record<string, string> = { free: "무료", standard: "일반", premium: "프리미엄" };
+export const TIER_LABELS: Record<string, string> = { free: "무료", standard: "스탠다드", premium: "프리미엄" };
 
 const TIER_STYLES: Record<string, string> = {
   free: "bg-emerald-500/15 text-emerald-400",

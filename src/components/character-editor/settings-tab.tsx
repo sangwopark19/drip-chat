@@ -69,7 +69,35 @@ export function SettingsTab({ draft, update }: TabProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <Section title="상세 정보" description="채워 둔 항목은 AI에게 캐릭터 정보로 전달돼요. 필요한 것만 입력해도 괜찮아요.">
+      <Section
+        title="상세 정보"
+        description="채워 둔 항목은 AI에게 캐릭터 정보로 전달돼요. 필요한 것만 입력해도 괜찮아요."
+        action={
+          <AiGenerateButton
+            kind="details"
+            draft={draft}
+            overwrite={false}
+            disabledReason={
+              !draft.name.trim() || (!draft.description.trim() && !draft.systemPrompt.trim())
+                ? "이름과 소개(또는 캐릭터 설정)를 먼저 입력해 주세요"
+                : undefined
+            }
+            successMessage="비어 있는 항목만 AI가 채웠어요. 확인하고 다듬어 주세요"
+            onResult={({ details }) => {
+              if (!details) return;
+              update((d) => {
+                const next = { ...d.details };
+                for (const [key, value] of Object.entries(details) as [keyof CharacterDetails, string | undefined][]) {
+                  if (value && !next[key]?.trim()) next[key] = value.slice(0, DRAFT_LIMITS.detail);
+                }
+                return { details: next };
+              });
+            }}
+          >
+            AI 자동 생성
+          </AiGenerateButton>
+        }
+      >
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{BASIC_DETAILS.map(detailInput)}</div>
         <div className="grid gap-4 sm:grid-cols-2">{PERSONA_DETAILS.map(detailInput)}</div>
       </Section>

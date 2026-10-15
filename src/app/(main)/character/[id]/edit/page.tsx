@@ -3,10 +3,10 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CharacterEditor } from "@/components/character-editor/character-editor";
 import { EditorSkeleton } from "@/components/character-editor/editor-skeleton";
-import { listEnabledModels } from "@/lib/ai/models";
-import { getCharacter, listCategories } from "@/lib/queries/characters";
+import { getCharacter } from "@/lib/queries/characters";
 import { requireUser } from "@/lib/session";
 import { draftFromCharacter, isEditorTab } from "@/lib/validation/character";
+import { exclusiveInfo, loadEditorData, loadSnapshot, pendingRevision } from "../../new/editor-data";
 
 export const metadata: Metadata = { title: "캐릭터 수정" };
 
@@ -22,20 +22,30 @@ async function EditCharacterEditor({ params, searchParams }: PageProps<"/charact
   const { id } = await params;
   const current = await requireUser(`/character/${id}/edit`);
   const character = await getCharacter(id);
-  // 제작자와 관리자만 수정할 수 있다. 다른 사람에게는 존재 여부도 드러내지 않는다.
-  if (!character || (character.creatorId !== current.id && current.role !== "admin")) notFound();
+  // 제작자와 관리자만 수정할 수 있다. 다른 사람에게는 존재 여부도 드러내지 않는다. 삭제한 캐릭터는 고칠 수 없다.
+  if (!character || character.status === "deleted" || (character.creatorId !== current.id && current.role !== "admin")) notFound();
 
-  const [categories, models, query] = await Promise.all([listCategories(), listEnabledModels(), searchParams]);
+  const query = await searchParams;
+  const published = character.status === "published";
+  const [data, snapshot, revision] = await Promise.all([
+    loadEditorData(current),
+    query.draft ? loadSnapshot(current.id, query.draft) : null,
+    published && !query.draft ? pendingRevision(character.id) : null,
+  ]);
+  const live = draftFromCharacter(character);
+
   return (
     <CharacterEditor
       mode="edit"
       characterId={character.id}
       status={character.status}
-      initialDraft={draftFromCharacter(character)}
+      initialDraft={snapshot?.draft ?? live}
+      savedDraft={snapshot ? live : undefined}
       initialTab={isEditorTab(query.tab) ? query.tab : undefined}
-      categories={categories.map(({ id: categoryId, name }) => ({ id: categoryId, name }))}
-      models={models.map(({ id: modelId, name, description, tier, cost }) => ({ id: modelId, name, description, tier, cost }))}
-      viewer={{ name: current.name, adultVerified: current.adultVerified }}
+      review={{ status: character.reviewStatus, note: character.reviewNote }}
+      exclusive={exclusiveInfo(character)}
+      revision={revision}
+      {...data}
     />
   );
 }

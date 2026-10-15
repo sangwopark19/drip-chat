@@ -5,6 +5,8 @@ import { buildChatContext, resolvePersona } from "@/lib/chat/context";
 import { canViewCharacter, getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { isSuspended } from "@/lib/moderation-options";
+import { allowFeature } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
 
@@ -19,6 +21,10 @@ const bodySchema = z.object({
 export async function POST(req: Request) {
   const current = await getCurrentUser();
   if (!current) return Response.json({ error: "로그인이 필요합니다" }, { status: 401 });
+  if (isSuspended(current)) return Response.json({ error: "이용이 정지된 계정이에요" }, { status: 403 });
+  if (!(await allowFeature(current.id, "suggest"))) {
+    return Response.json({ error: "추천을 너무 자주 받고 있어요. 잠시 후 다시 시도해 주세요" }, { status: 429 });
+  }
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "잘못된 요청입니다" }, { status: 400 });
 

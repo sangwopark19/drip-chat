@@ -24,10 +24,13 @@ export function relativeTime(date: Date | string) {
   if (hours < 24) return `${hours}시간 전`;
   const days = Math.floor(hours / 24);
   if (days < 30) return `${days}일 전`;
-  return new Date(date).toLocaleDateString("ko-KR");
+  return new Date(date).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" });
 }
 
 export function formatDate(date: Date | string | null) {
   if (!date) return "-";
-  return new Date(date).toLocaleDateString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit" }).replaceAll(" ", "");
+  // 서버(UTC)와 브라우저에서 같은 날짜가 나오도록 서울 시간대로 고정한다.
+  return new Date(date)
+    .toLocaleDateString("ko-KR", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Seoul" })
+    .replaceAll(" ", "");
 }

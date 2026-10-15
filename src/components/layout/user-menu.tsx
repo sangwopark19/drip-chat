@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogOut, Settings, Shield, Sparkles, UserRound, UsersRound } from "lucide-react";
+import { Bell, Coins, LogOut, Settings, Shield, Sparkles, Star, UserRound, UsersRound } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -36,6 +36,11 @@ export function UserMenu({ user }: { user: { id: string; name: string; email: st
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
+          <Link href={`/creator/${user.id}`}>
+            <Sparkles /> 내 크리에이터 페이지
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
           <Link href="/my/characters">
             <Sparkles /> 내 캐릭터
           </Link>
@@ -45,14 +50,30 @@ export function UserMenu({ user }: { user: { id: string; name: string; email: st
             <UsersRound /> 페르소나 관리
           </Link>
         </DropdownMenuItem>
+        <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
-          <Link href={`/creator/${user.id}`}>
-            <Settings /> 내 크리에이터 페이지
+          <Link href="/store">
+            <Coins /> 드립 충전·리워드
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/me/earnings">
+            <Star /> 크리에이터 수익
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/notifications">
+            <Bell /> 알림
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/settings">
+            <Settings /> 설정
           </Link>
         </DropdownMenuItem>
         {user.role === "admin" && (
           <DropdownMenuItem asChild>
-            <Link href="/admin/models">
+            <Link href="/admin">
               <Shield /> 관리자
             </Link>
           </DropdownMenuItem>

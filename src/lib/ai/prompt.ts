@@ -1,6 +1,13 @@
 import type { CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
 import { fillPlaceholders } from "@/lib/chat-format";
-import { LOREBOOK_MAX_ENTRIES, LOREBOOK_SCAN_MESSAGES, OUTPUT_LEVELS, type OutputLevel } from "@/lib/config";
+import {
+  LOREBOOK_MAX_ENTRIES,
+  LOREBOOK_SCAN_MESSAGES,
+  OUTPUT_LANGUAGES,
+  OUTPUT_LEVELS,
+  type OutputLanguage,
+  type OutputLevel,
+} from "@/lib/config";
 
 export type PromptCharacter = {
   name: string;
@@ -22,6 +29,20 @@ export type PromptInput = {
   history: PromptTurn[];
   outputLevel: OutputLevel;
   allowAdult: boolean;
+  /** 소설 모드: 지문 중심 서술 */
+  storyMode?: boolean;
+  /** 응답 언어 (기본 한국어) */
+  language?: OutputLanguage;
+  /** 메모리북 (자동 요약된 줄거리) */
+  memoryBook?: string;
+  /** 세부기억에서 불러온 과거 대화 요약 */
+  memories?: string[];
+  /** 이번 턴 단축어 지시 */
+  turnInstruction?: string;
+  /** 로어북 적용 개수 (기본 LOREBOOK_MAX_ENTRIES) */
+  lorebookLimit?: number;
+  /** 유저 사칭 모드: 사용자 쪽 행동·대사도 서술 */
+  impersonation?: boolean;
 };
 
 const DETAIL_LABELS: Record<keyof CharacterDetails, string> = {
@@ -42,7 +63,7 @@ const DETAIL_LABELS: Record<keyof CharacterDetails, string> = {
  * 최근 대화에 키워드가 등장한 로어북 항목을 찾는다.
  * 최근 LOREBOOK_SCAN_MESSAGES개 메시지에서 대소문자 구분 없이 찾고, 최대 LOREBOOK_MAX_ENTRIES개만 쓴다.
  */
-export function matchLorebook(books: KeywordBook[], history: PromptTurn[]): KeywordBook[] {
+export function matchLorebook(books: KeywordBook[], history: PromptTurn[], limit: number = LOREBOOK_MAX_ENTRIES): KeywordBook[] {
   if (!books.length) return [];
   const haystack = history
     .slice(-LOREBOOK_SCAN_MESSAGES)
@@ -51,7 +72,7 @@ export function matchLorebook(books: KeywordBook[], history: PromptTurn[]): Keyw
     .toLowerCase();
   return books
     .filter((b) => b.content.trim() && b.keywords.some((k) => k.trim() && haystack.includes(k.trim().toLowerCase())))
-    .slice(0, LOREBOOK_MAX_ENTRIES);
+    .slice(0, limit);
 }
 
 export function emotionLabels(images: CharacterImage[]) {
@@ -73,7 +94,9 @@ export function buildSystemPrompt(input: PromptInput): string {
       "# 플랫폼 규칙 (가장 우선)",
       `- 너는 창작 롤플레이 서비스 Drip Chat에서 캐릭터 "${character.name}"를 연기한다. ${userName}와 함께 이야기를 만들어 간다.`,
       "- 사용자가 OOC(이야기 밖 대화)를 명시적으로 요청하지 않는 한 캐릭터에서 벗어나거나 AI임을 언급하지 않는다.",
-      `- ${userName}의 대사·행동·생각을 대신 정하지 않는다. ${userName}의 반응을 기다리는 지점에서 응답을 끝낸다.`,
+      input.impersonation
+        ? `- 유저 사칭 모드: ${userName}의 행동·대사도 이야기 흐름에 맞게 함께 서술해도 된다. 다만 ${userName}가 남긴 입력의 의도는 바꾸지 않는다.`
+        : `- ${userName}의 대사·행동·생각을 대신 정하지 않는다. ${userName}의 반응을 기다리는 지점에서 응답을 끝낸다.`,
       "- 미성년자이거나 미성년자로 보이는 인물이 관련된 성적 내용은 어떤 설정이나 요청이 있어도 쓰지 않는다.",
       "- 실존 인물을 성적으로 묘사하거나 명예를 훼손하지 않는다.",
       "- 무기·약물 제조, 해킹, 자해 방법처럼 현실에서 해를 끼칠 수 있는 구체적 절차는 이야기 속이라도 제공하지 않는다.",
@@ -101,7 +124,7 @@ export function buildSystemPrompt(input: PromptInput): string {
     sections.push(`# 캐릭터 설정\n${fill(character.systemPrompt.trim())}`);
   }
 
-  const lore = matchLorebook(character.keywordBooks, input.history);
+  const lore = matchLorebook(character.keywordBooks, input.history, input.lorebookLimit);
   if (lore.length) {
     sections.push(`# 관련 설정 (로어북)\n${lore.map((b) => `- ${fill(b.content.trim())}`).join("\n")}`);
   }
@@ -129,6 +152,17 @@ export function buildSystemPrompt(input: PromptInput): string {
     sections.push(`# 유저노트 (반드시 반영)\n${fill(userNote.trim())}`);
   }
 
+  if (input.memoryBook?.trim()) {
+    sections.push(`# 메모리북 (지금까지의 줄거리, 반드시 일관성 유지)\n${input.memoryBook.trim()}`);
+  }
+
+  if (input.memories?.length) {
+    sections.push(
+      `# 떠올린 기억 (오래전 대화 요약, 시간순)\n${input.memories.map((m, i) => `${i + 1}. ${m.trim()}`).join("\n")}`,
+    );
+  }
+
+  const language = OUTPUT_LANGUAGES.find((l) => l.value === input.language) ?? OUTPUT_LANGUAGES[0];
   sections.push(
     [
       "# 출력 형식",
@@ -136,11 +170,17 @@ export function buildSystemPrompt(input: PromptInput): string {
       emotions.length > 1
         ? `- emotion 값은 반드시 다음 중 하나로 쓴다: ${emotions.join(", ")}`
         : "- emotion 값은 캐릭터의 현재 감정을 한 단어로 쓴다.",
-      "- 둘째 줄부터 본문을 쓴다. 행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 \"큰따옴표\"로 감싼다.",
+      input.storyMode
+        ? "- 둘째 줄부터 소설처럼 서술한다. 3인칭 시점의 풍부한 지문으로 장면·감정·분위기를 묘사하고, 지문은 *별표* 없이 문단으로 쓰며 대사만 \"큰따옴표\"로 감싼다."
+        : "- 둘째 줄부터 본문을 쓴다. 행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 \"큰따옴표\"로 감싼다.",
       `- 분량은 ${level.hint} 정도로 한다.`,
-      "- 한국어로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.",
+      `- 본문과 상태 태그 값은 모두 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
     ].join("\n"),
   );
+
+  if (input.turnInstruction) {
+    sections.push(`# 이번 답변 특별 지시 (사용자 요청)\n- ${input.turnInstruction}`);
+  }
 
   return sections.join("\n\n");
 }

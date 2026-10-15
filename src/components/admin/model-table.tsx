@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Brain, Loader2, Save } from "lucide-react";
 import { toast } from "sonner";
 import { updateModel } from "@/app/(main)/admin/actions";
+import { MODEL_BADGE_LABEL, MODEL_BADGES, type ModelBadge } from "@/lib/actions/admin-options";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -19,6 +20,8 @@ export type AdminModel = {
   enabled: boolean;
   isDefault: boolean;
   sortOrder: number;
+  badge: string;
+  listCost: number | null;
   supportsReasoning: boolean;
   contextTokens: number;
   maxOutputTokens: number;
@@ -42,12 +45,14 @@ export function ModelTable({ models }: { models: AdminModel[] }) {
   }
   return (
     <div className="overflow-x-auto rounded-2xl border">
-      <table className="w-full min-w-[960px] text-sm">
+      <table className="w-full min-w-[1120px] text-sm">
         <thead className="bg-muted/50 text-xs text-muted-foreground">
           <tr>
             <th className="px-3 py-2.5 text-left font-medium">모델</th>
             <th className="w-32 px-3 py-2.5 text-left font-medium">등급</th>
             <th className="w-24 px-3 py-2.5 text-left font-medium">차감</th>
+            <th className="w-28 px-3 py-2.5 text-left font-medium">배지</th>
+            <th className="w-24 px-3 py-2.5 text-left font-medium">할인 전</th>
             <th className="w-16 px-3 py-2.5 text-center font-medium">활성</th>
             <th className="w-16 px-3 py-2.5 text-center font-medium">기본</th>
             <th className="w-24 px-3 py-2.5 text-left font-medium">정렬</th>
@@ -72,6 +77,8 @@ function ModelRow({ model }: { model: AdminModel }) {
   const [enabled, setEnabled] = useState(model.enabled);
   const [isDefault, setIsDefault] = useState(model.isDefault);
   const [sortOrder, setSortOrder] = useState(String(model.sortOrder));
+  const [badge, setBadge] = useState<ModelBadge>((MODEL_BADGES as readonly string[]).includes(model.badge) ? (model.badge as ModelBadge) : "");
+  const [listCost, setListCost] = useState(model.listCost === null ? "" : String(model.listCost));
   const [pending, startTransition] = useTransition();
 
   const dirty =
@@ -81,13 +88,17 @@ function ModelRow({ model }: { model: AdminModel }) {
     cost !== String(model.cost) ||
     enabled !== model.enabled ||
     isDefault !== model.isDefault ||
-    sortOrder !== String(model.sortOrder);
+    sortOrder !== String(model.sortOrder) ||
+    badge !== model.badge ||
+    listCost !== (model.listCost === null ? "" : String(model.listCost));
   const costInvalid = !/^\d+$/.test(cost.trim());
+  const listCostInvalid = listCost.trim() !== "" && (!/^\d+$/.test(listCost.trim()) || Number(listCost) <= Number(cost));
   const sortInvalid = !/^-?\d+$/.test(sortOrder.trim());
 
   function onSave() {
     if (costInvalid) return void toast.error("차감 드립은 0 이상의 정수로 입력하세요");
     if (sortInvalid) return void toast.error("정렬 순서는 정수로 입력하세요");
+    if (listCostInvalid) return void toast.error("할인 전 차감은 현재 차감보다 큰 정수로 입력하세요");
     startTransition(async () => {
       const result = await updateModel({
         id: model.id,
@@ -98,6 +109,8 @@ function ModelRow({ model }: { model: AdminModel }) {
         enabled,
         isDefault,
         sortOrder: Number(sortOrder),
+        badge,
+        listCost: listCost.trim() === "" ? null : Number(listCost),
       });
       if (!result.ok) return void toast.error(result.error);
       toast.success(`${name.trim() || model.id} 저장됨`);
@@ -152,6 +165,34 @@ function ModelRow({ model }: { model: AdminModel }) {
           onChange={(e) => setCost(e.target.value)}
           aria-invalid={costInvalid}
           aria-label="메시지당 차감 드립"
+          className="h-7 tabular-nums"
+        />
+      </td>
+      <td className="px-3 py-3">
+        <Select value={badge || "none"} onValueChange={(v) => setBadge(v === "none" ? "" : (v as ModelBadge))}>
+          <SelectTrigger size="sm" className="w-full" aria-label="배지">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent position="popper">
+            {MODEL_BADGES.map((b) => (
+              <SelectItem key={b || "none"} value={b || "none"}>
+                {MODEL_BADGE_LABEL[b]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </td>
+      <td className="px-3 py-3">
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={1}
+          value={listCost}
+          onChange={(e) => setListCost(e.target.value)}
+          placeholder="없음"
+          aria-invalid={listCostInvalid}
+          aria-label="할인 전 차감 드립"
           className="h-7 tabular-nums"
         />
       </td>

@@ -2,10 +2,97 @@
 export const APP_NAME = "Drip Chat";
 /** 홈 추천 성향 쿠키 (all | female | male) */
 export const GENDER_COOKIE = "drip_gender";
+/** 재화 이름. 1드립 ≈ 1원 기준으로 값을 정한다 */
 export const POINT_NAME = "드립";
+/** 크리에이터 수익 단위 */
+export const STAR_NAME = "스타";
 
-export const SIGNUP_BONUS = 300;
-export const CHECKIN_REWARD = 30;
+export const SIGNUP_BONUS = 3000;
+/** 가입 보너스 드립 유효기간(일) */
+export const SIGNUP_BONUS_DAYS = 30;
+export const CHECKIN_REWARD = 300;
+/** 출석·룰렛 등 이벤트성 보너스 드립 유효기간(일) */
+export const EVENT_BONUS_DAYS = 7;
+/** 연속 출석 보너스: 연속 일수가 day의 배수가 되는 날 추가 지급 */
+export const CHECKIN_STREAK_BONUSES = [
+  { day: 3, bonus: 200 },
+  { day: 7, bonus: 700 },
+] as const;
+/** 출석 플러스 패스 보유 시 출석마다 추가 지급 */
+export const CHECKIN_PLUS_BONUS = 1500;
+
+/** 룰렛 보상 (weight는 상대 확률) */
+export const ROULETTE_REWARDS = [
+  { amount: 100, weight: 40 },
+  { amount: 200, weight: 25 },
+  { amount: 300, weight: 15 },
+  { amount: 500, weight: 10 },
+  { amount: 1000, weight: 7 },
+  { amount: 3000, weight: 2.5 },
+  { amount: 10000, weight: 0.5 },
+] as const;
+
+/** 추천인 코드 보상: 추천한 사람·가입한 사람 각각 */
+export const REFERRAL_REWARD = 2000;
+/** 추천한 사람이 30일 동안 보상을 받을 수 있는 최대 초대 수 */
+export const REFERRAL_MONTHLY_CAP = 10;
+export const REFERRAL_BONUS_DAYS = 30;
+
+/** 후원: 고를 수 있는 금액과 크리에이터에게 적립되는 스타 비율 */
+export const DONATION_AMOUNTS = [1000, 3000, 5000, 10000, 50000] as const;
+export const DONATION_MIN = 1000;
+export const DONATION_MAX = 1_000_000;
+/** 후원액 중 크리에이터에게 적립되는 비율 (수수료 30%) */
+export const DONATION_STAR_RATE = 0.7;
+export const DONATION_MESSAGE_MAX = 100;
+
+/** 스타샵: 스타를 드립(만료 없는 보너스)으로 교환 */
+export const STAR_EXCHANGE_PRODUCTS = [
+  { id: "star-1000", stars: 1000, drip: 1000 },
+  { id: "star-5000", stars: 5000, drip: 5250 },
+  { id: "star-10000", stars: 10000, drip: 11000 },
+  { id: "star-50000", stars: 50000, drip: 57500 },
+] as const;
+/** 정산(현금화) 신청 최소 스타. 1스타 = 1원 기준 */
+export const PAYOUT_MIN_STARS = 30_000;
+export const STAR_WON = 1;
+/** 단독 공개 설정 후 해제할 수 없는 기간(일) */
+export const EXCLUSIVE_LOCK_DAYS = 100;
+
+/** 유저노트 길이. 확장하면 메시지마다 USER_NOTE_EXTEND_COST 추가 차감 */
+export const USER_NOTE_MAX = 2000;
+export const USER_NOTE_EXTENDED_MAX = 4000;
+export const USER_NOTE_EXTEND_COST = 5;
+export const USER_NOTES_MAX = 20;
+export const USER_NOTE_TITLE_MAX = 30;
+
+/** 메모리북 최대 길이와 자동 요약 주기(이 개수만큼 새 메시지가 쌓이면 갱신) */
+export const MEMORY_BOOK_MAX = 3000;
+export const MEMORY_BOOK_INTERVAL = 20;
+/** 세부기억: 기억 조각 하나가 요약하는 메시지 수, 불러오는 조각 수 범위 */
+export const MEMORY_CHUNK_MESSAGES = 12;
+export const MEMORY_CHUNKS_BASE = 5;
+export const MEMORY_CHUNKS_MAX = 20;
+/** 기본 조각 수를 넘겨 5개씩 늘릴 때마다 메시지당 추가 차감 */
+export const MEMORY_CHUNKS_STEP_COST = 10;
+export const MEMORY_CHUNK_MAX_CHARS = 600;
+
+/** 음성 듣기: 대사 100자당 차감 드립 (같은 답변을 다시 들으면 무료) */
+export const TTS_COST_PER_100 = 10;
+
+/** 로어북: 무료로 적용되는 개수, 그보다 많이 적용할 때 개당 추가 차감, 최대 적용 개수 */
+export const LOREBOOK_FREE_ENTRIES = 5;
+export const LOREBOOK_EXTRA_COST = 3;
+export const LOREBOOK_MAX_LIMIT = 15;
+
+/** 대화 분기: 하루 최대 횟수 */
+export const BRANCH_DAILY_LIMIT = 10;
+
+/** 장면 이미지(대화 중 생성) 자동 생성 할인율 */
+export const AUTO_IMAGE_DISCOUNT = 0.3;
+
+/** 탈퇴 후 같은 이메일로 재가입할 수 없는 기간(일) */
+export const REJOIN_BLOCK_DAYS = 7;
 /** 무료(cost 0) 모델의 하루 응답 한도. 운영 비용 보호용 */
 export const FREE_DAILY_LIMIT = 100;
 export const CHAT_MESSAGE_MAX = 4000;
@@ -21,9 +108,11 @@ export const KEYWORD_BOOKS_MAX = 50;
 export const PREVIEW_CHAT_LIMIT = 10;
 /** 로어북: 최근 몇 개 메시지에서 키워드를 찾을지, 최대 몇 개를 주입할지 */
 export const LOREBOOK_SCAN_MESSAGES = 5;
-export const LOREBOOK_MAX_ENTRIES = 3;
+export const LOREBOOK_MAX_ENTRIES = 5;
 
 export const UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+/** 사용자당 하루 업로드 총량 (저장소 고갈 방지) */
+export const UPLOAD_DAILY_BYTES = 50 * 1024 * 1024;
 export const UPLOAD_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 
 /**
@@ -38,16 +127,38 @@ export const NICKNAME_MAX = 20;
 
 /** 모의 충전 상품 (실결제 연동 전) */
 export const CHARGE_PRODUCTS = [
-  { id: "drip-100", amount: 100, bonus: 0, price: 1100 },
-  { id: "drip-500", amount: 500, bonus: 25, price: 5500 },
-  { id: "drip-1000", amount: 1000, bonus: 80, price: 11000 },
-  { id: "drip-3000", amount: 3000, bonus: 300, price: 33000 },
+  { id: "drip-1000", amount: 1000, bonus: 0, price: 1000 },
+  { id: "drip-5000", amount: 5000, bonus: 250, price: 5000 },
+  { id: "drip-10000", amount: 10000, bonus: 800, price: 10000 },
+  { id: "drip-30000", amount: 30000, bonus: 3000, price: 30000 },
+  { id: "drip-50000", amount: 50000, bonus: 7500, price: 50000 },
 ] as const;
 
+/** 답변 길이. surcharge는 기본 차감에 더하는 드립 (무료 모델에는 붙지 않는다) */
 export const OUTPUT_LEVELS = [
-  { value: 1, label: "짧게", hint: "1~2문단", maxTokens: 600 },
-  { value: 2, label: "보통", hint: "3~4문단", maxTokens: 1200 },
-  { value: 3, label: "길게", hint: "5문단 이상", maxTokens: 2400 },
+  { value: 1, label: "짧게", hint: "1~2문단", maxTokens: 600, surcharge: 0 },
+  { value: 2, label: "보통", hint: "3~4문단", maxTokens: 1200, surcharge: 0 },
+  { value: 3, label: "길게", hint: "5문단 이상", maxTokens: 2400, surcharge: 10 },
+  { value: 4, label: "아주 길게", hint: "8문단 이상", maxTokens: 4000, surcharge: 20 },
+] as const;
+
+/** 캐릭터 응답 언어 */
+export const OUTPUT_LANGUAGES = [
+  { value: "ko", label: "한국어", prompt: "한국어" },
+  { value: "en", label: "English", prompt: "English" },
+  { value: "ja", label: "日本語", prompt: "日本語" },
+  { value: "zh", label: "中文", prompt: "简体中文" },
+] as const;
+export type OutputLanguage = (typeof OUTPUT_LANGUAGES)[number]["value"];
+
+/** 말풍선 색 (채팅방 스타일) */
+export const BUBBLE_COLORS = [
+  { value: "violet", label: "바이올렛", className: "bg-primary/15 ring-primary/25" },
+  { value: "pink", label: "핑크", className: "bg-pink-500/15 ring-pink-500/30" },
+  { value: "blue", label: "블루", className: "bg-sky-500/15 ring-sky-500/30" },
+  { value: "green", label: "그린", className: "bg-emerald-500/15 ring-emerald-500/30" },
+  { value: "amber", label: "앰버", className: "bg-amber-500/15 ring-amber-500/30" },
+  { value: "gray", label: "그레이", className: "bg-muted ring-border" },
 ] as const;
 
 export const THINKING_LEVELS = [

@@ -1,13 +1,13 @@
 import Link from "next/link";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { getRecentRooms } from "@/lib/queries/chats";
-import { getCurrentUser } from "@/lib/session";
+import { canSeeAdult, getCurrentUser } from "@/lib/session";
 
 /** 사이드바 '최근 대화' (로그인 사용자만) */
 export async function RecentChats() {
   const current = await getCurrentUser();
   if (!current) return null;
-  const rooms = await getRecentRooms(current.id, 12);
+  const rooms = await getRecentRooms(current.id, 12, { allowAdult: canSeeAdult(current) });
   if (!rooms.length) return null;
   return (
     <div className="flex flex-col gap-0.5">

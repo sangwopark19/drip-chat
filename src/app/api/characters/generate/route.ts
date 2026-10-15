@@ -5,6 +5,8 @@ import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/
 import { CHARACTER_DESCRIPTION_MAX, CHARACTER_PROMPT_MAX, SCENARIOS_MAX } from "@/lib/config";
 import { getCurrentUser } from "@/lib/session";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
+import { isSuspended } from "@/lib/moderation-options";
+import { allowFeature } from "@/lib/rate-limit";
 
 /*
  * 캐릭터 제작 화면의 "AI 자동 생성" 버튼.
@@ -16,7 +18,7 @@ const MAX_BODY_BYTES = 64 * 1024;
 const loose = (max: number) => z.string().max(max * 2).catch("");
 
 const requestSchema = z.object({
-  kind: z.enum(["description", "systemPrompt", "scenario"]),
+  kind: z.enum(["description", "systemPrompt", "scenario", "details"]),
   scenarioIndex: z.number().int().min(0).max(SCENARIOS_MAX).optional(),
   draft: z.object({
     name: loose(40),
@@ -70,6 +72,10 @@ const TARGET_LABELS: Record<string, string> = { all: "전체", female: "여성�
 export async function POST(req: Request) {
   const current = await getCurrentUser();
   if (!current) return Response.json({ error: "로그인이 필요합니다" }, { status: 401 });
+  if (isSuspended(current)) return Response.json({ error: "이용이 정지된 계정이에요" }, { status: 403 });
+  if (!(await allowFeature(current.id, "generate"))) {
+    return Response.json({ error: "AI 자동 생성을 너무 자주 쓰고 있어요. 잠시 후 다시 시도해 주세요" }, { status: 429 });
+  }
 
   const raw = await req.text();
   if (raw.length > MAX_BODY_BYTES) return Response.json({ error: "요청 내용이 너무 깁니다" }, { status: 413 });
@@ -83,6 +89,10 @@ export async function POST(req: Request) {
   if (!parsed.success) return Response.json({ error: "잘못된 요청입니다" }, { status: 400 });
   const input = parsed.data;
   const allowAdult = input.draft.isAdult && current.adultVerified;
+
+  if (input.kind === "details" && (!input.draft.name.trim() || (!input.draft.description.trim() && !input.draft.systemPrompt.trim()))) {
+    return Response.json({ error: "이름과 소개(또는 캐릭터 설정)를 먼저 입력해 주세요" }, { status: 400 });
+  }
 
   if (isMockMode()) return Response.json(mockResult(input));
 
@@ -102,6 +112,12 @@ export async function POST(req: Request) {
   } catch (error) {
     console.error("[characters/generate]", error);
     return Response.json({ error: "AI 생성에 실패했어요. 잠시 후 다시 시도해 주세요" }, { status: 502 });
+  }
+
+  if (input.kind === "details") {
+    const details = parseDetails(output);
+    if (!details) return Response.json({ error: "AI 응답을 해석하지 못했어요. 다시 시도해 주세요" }, { status: 502 });
+    return Response.json({ details });
   }
 
   if (input.kind === "scenario") {
@@ -183,6 +199,27 @@ function buildPrompt(input: GenerateRequest, allowAdult: boolean) {
     };
   }
 
+  if (input.kind === "details") {
+    const keys = (Object.keys(DETAIL_LABELS) as (keyof CharacterDetails)[])
+      .map((k) => `"${k}": "${DETAIL_LABELS[k]}"`)
+      .join(", ");
+    return {
+      system: common,
+      prompt: [
+        "다음 캐릭터 정보를 바탕으로 캐릭터의 상세 정보를 채워라.",
+        "반드시 JSON 객체 하나만 출력한다. 코드 블록이나 다른 문장은 쓰지 않는다.",
+        `- 키와 의미: {${keys}}`,
+        `- 값은 한국어로, 항목마다 ${Math.min(60, DRAFT_LIMITS.detail)}자 이내의 짧은 구나 쉼표로 이은 단어로 쓴다.`,
+        "- 나이는 반드시 성인(19세 이상)으로 쓴다. 이미 정해진 값이 있으면 그대로 둔다.",
+        "- 설정에서 알 수 없는 항목은 캐릭터에 어울리게 만들어도 되지만, 정말 정할 수 없으면 빈 문자열로 둔다.",
+        "",
+        "[캐릭터 정보]",
+        context,
+      ].join("\n"),
+      maxOutputTokens: 800,
+    };
+  }
+
   const target = input.scenarioIndex !== undefined ? input.draft.scenarios[input.scenarioIndex] : undefined;
   const others = input.draft.scenarios
     .filter((_, i) => i !== input.scenarioIndex)
@@ -259,10 +296,45 @@ function parseScenario(output: string): GeneratedScenario | null {
   return scenario.firstMessage || scenario.situation ? scenario : null;
 }
 
+function parseDetails(output: string): CharacterDetails | null {
+  const cleaned = stripFences(output.trim());
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  if (start < 0 || end <= start) return null;
+  let json: unknown;
+  try {
+    json = JSON.parse(cleaned.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+  if (!json || typeof json !== "object") return null;
+  const details: CharacterDetails = {};
+  for (const key of Object.keys(DETAIL_LABELS) as (keyof CharacterDetails)[]) {
+    const value = (json as Record<string, unknown>)[key];
+    if (typeof value === "string" && value.trim()) details[key] = value.trim().slice(0, DRAFT_LIMITS.detail);
+  }
+  return Object.keys(details).length ? details : null;
+}
+
 // ── 개발용 모의 응답 ─────────────────────────────────────────────────────
 
 function mockResult(input: GenerateRequest) {
   const name = input.draft.name.trim() || "이 캐릭터";
+  if (input.kind === "details") {
+    const details: CharacterDetails = {
+      gender: "여성",
+      age: "27세",
+      height: "167cm",
+      job: "동네 서점 주인",
+      appearance: "어깨까지 오는 흑발, 헐렁한 니트",
+      personality: "무뚝뚝하지만 세심함",
+      speechStyle: "짧은 반말, 쑥스러우면 말끝을 흐림",
+      likes: "오래된 책 냄새, 비 오는 오후",
+      dislikes: "시끄러운 곳, 거짓말",
+      interests: "필름 카메라, 길고양이",
+    };
+    return { details };
+  }
   if (input.kind === "description") {
     return {
       text: `${name}는 겉으로는 무심해 보이지만 한번 마음을 연 사람에게는 누구보다 다정한 사람입니다. 우연히 시작된 만남이 어느새 매일의 기다림이 되어 갑니다. (모의 생성 결과입니다. VENICE_API_KEY를 설정하면 실제 AI가 작성해요.)`,

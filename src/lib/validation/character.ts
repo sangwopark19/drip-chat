@@ -8,8 +8,12 @@ import {
   CHARACTER_PROMPT_MAX,
   CHARACTER_TAGS_MAX,
   KEYWORD_BOOKS_MAX,
+  LOREBOOK_MAX_LIMIT,
+  OUTPUT_LEVELS,
   SCENARIOS_MAX,
+  THINKING_LEVELS,
 } from "@/lib/config";
+import { isValidVoice } from "@/lib/voices";
 
 /*
  * 캐릭터 제작 화면의 초안 스키마. 클라이언트(저장 전 검사·탭 이동)와
@@ -25,7 +29,7 @@ export const EDITOR_TAB_LABELS: Record<EditorTab, string> = {
   assets: "캐릭터 에셋",
   scenarios: "시작 상황",
   lorebook: "로어북",
-  publish: "등록 설정",
+  publish: "기타 설정 및 등록",
 };
 
 export function isEditorTab(value: unknown): value is EditorTab {
@@ -46,7 +50,10 @@ export const DRAFT_LIMITS = {
   lorebookKeywords: 10,
   lorebookKeyword: 30,
   lorebookContent: 1000,
+  lorebookTitle: 20,
   tag: 20,
+  tagRequestName: 20,
+  tagRequestReason: 200,
   creatorComment: 1000,
   systemPromptMinForPublish: 20,
 } as const;
@@ -101,6 +108,8 @@ const imageSchema = z.object({
     .trim()
     .min(1, "이미지의 감정 라벨을 입력하세요")
     .max(DRAFT_LIMITS.emotion, tooLong("감정 라벨", DRAFT_LIMITS.emotion)),
+  /** 비공개 에셋 (대화 중 등장하면 그 방에서 해금) */
+  hidden: z.boolean().optional(),
 });
 
 const scenarioSchema = z.object({
@@ -119,12 +128,32 @@ const scenarioSchema = z.object({
 
 const keywordBookSchema = z.object({
   id: idSchema,
+  /** 관리용 제목 (AI에는 보내지 않는다) */
+  title: text("항목 제목", DRAFT_LIMITS.lorebookTitle).default(""),
   keywords: z
     .array(text("키워드", DRAFT_LIMITS.lorebookKeyword))
     .max(DRAFT_LIMITS.lorebookKeywords, `키워드는 항목당 ${DRAFT_LIMITS.lorebookKeywords}개까지 등록할 수 있어요`)
     .transform(uniqueNonEmpty),
   content: text("내용", DRAFT_LIMITS.lorebookContent),
 });
+
+const THINKING_VALUES = THINKING_LEVELS.map((t) => t.value) as [string, ...string[]];
+
+/** 제작자 권장 대화 설정. 지정한 값은 사용자가 바꿀 수 없다 */
+const chatSettingsSchema = z
+  .object({
+    outputLevel: z.number().int().min(1).max(OUTPUT_LEVELS.length).optional(),
+    thinkingLevel: z.enum(THINKING_VALUES).optional(),
+    storyMode: z.boolean().optional(),
+    lorebookMax: z.number().int().min(1).max(LOREBOOK_MAX_LIMIT).optional(),
+  })
+  .default({});
+
+const voiceSchema = z
+  .object({ model: z.string().trim().max(64), voice: z.string().trim().max(64) })
+  .refine((v) => isValidVoice(v.model, v.voice), "선택할 수 없는 음성이에요")
+  .nullable()
+  .default(null);
 
 export const characterDraftSchema = z.object({
   name: text("이름", CHARACTER_NAME_MAX),
@@ -146,12 +175,19 @@ export const characterDraftSchema = z.object({
   visibility: z.enum(VISIBILITIES, "공개 범위를 선택하세요"),
   isAdult: z.boolean(),
   recommendedModel: z.string().trim().max(100).nullable(),
+  chatSettings: chatSettingsSchema,
+  voice: voiceSchema,
+  /** 드립 온리 (단독 공개) */
+  isExclusive: z.boolean().default(false),
+  /** 비상업(2차 창작): 보너스 드립·무료 모델로만 대화 */
+  nonCommercial: z.boolean().default(false),
 });
 
 export type CharacterDraft = z.infer<typeof characterDraftSchema>;
 export type DraftScenario = CharacterDraft["scenarios"][number];
 export type DraftImage = CharacterDraft["images"][number];
 export type DraftKeywordBook = CharacterDraft["keywordBooks"][number];
+export type DraftChatSettings = CharacterDraft["chatSettings"];
 
 export type DraftProblem = {
   tab: EditorTab;
@@ -176,6 +212,8 @@ export function tabForPath(path: readonly PropertyKey[]): EditorTab {
       return "scenarios";
     case "keywordBooks":
       return "lorebook";
+    case "chatSettings":
+      return index === "lorebookMax" ? "lorebook" : "publish";
     default:
       return "publish";
   }
@@ -248,7 +286,7 @@ export function emptyScenario(): DraftScenario {
 }
 
 export function emptyKeywordBook(): DraftKeywordBook {
-  return { id: newDraftId(), keywords: [], content: "" };
+  return { id: newDraftId(), title: "", keywords: [], content: "" };
 }
 
 export function emptyDraft(): CharacterDraft {
@@ -267,6 +305,10 @@ export function emptyDraft(): CharacterDraft {
     visibility: "public",
     isAdult: false,
     recommendedModel: null,
+    chatSettings: {},
+    voice: null,
+    isExclusive: false,
+    nonCommercial: false,
   };
 }
 
@@ -285,6 +327,10 @@ type CharacterSource = Pick<
   | "visibility"
   | "isAdult"
   | "recommendedModel"
+  | "chatSettings"
+  | "voice"
+  | "isExclusive"
+  | "nonCommercial"
 > & { tags: string[] };
 
 const pick = <T extends string>(values: readonly T[], value: string, fallback: T): T =>
@@ -297,11 +343,11 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
     description: c.description,
     systemPrompt: c.systemPrompt,
     details: { ...c.details },
-    images: c.images.map((i) => ({ id: i.id, url: i.url, emotion: i.emotion })),
+    images: c.images.map((i) => ({ id: i.id, url: i.url, emotion: i.emotion, ...(i.hidden ? { hidden: true } : {}) })),
     scenarios: c.scenarios.length
       ? c.scenarios.map((s) => ({ ...emptyScenario(), ...s, replySuggestions: [...(s.replySuggestions ?? [])] }))
       : [emptyScenario()],
-    keywordBooks: c.keywordBooks.map((b) => ({ id: b.id, keywords: [...b.keywords], content: b.content })),
+    keywordBooks: c.keywordBooks.map((b) => ({ id: b.id, title: b.title ?? "", keywords: [...b.keywords], content: b.content })),
     creatorComment: c.creatorComment,
     categoryId: c.categoryId,
     tags: [...c.tags],
@@ -309,5 +355,43 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
     visibility: pick(VISIBILITIES, c.visibility, "public"),
     isAdult: c.isAdult,
     recommendedModel: c.recommendedModel,
+    chatSettings: { ...c.chatSettings },
+    voice: c.voice && isValidVoice(c.voice.model, c.voice.voice) ? { ...c.voice } : null,
+    isExclusive: c.isExclusive,
+    nonCommercial: c.nonCommercial,
+  };
+}
+
+/**
+ * 임시 저장 스냅샷·불러온 데이터 등 형식이 오래됐을 수 있는 폼을 초안으로 되살린다.
+ * 검증에 실패하면 알 수 있는 항목만 빈 초안에 덮어쓴다.
+ */
+export function draftFromUnknown(data: unknown): CharacterDraft {
+  const parsed = characterDraftSchema.safeParse(data);
+  if (parsed.success) return withScenario(parsed.data);
+  const base = emptyDraft();
+  if (!data || typeof data !== "object") return base;
+  // 항목별로 검증해 읽을 수 있는 값만 살린다.
+  const source = data as Record<string, unknown>;
+  const recovered: Record<string, unknown> = {};
+  for (const [key, field] of Object.entries(characterDraftSchema.shape)) {
+    if (!(key in source)) continue;
+    const parsedField = (field as z.ZodType).safeParse(source[key]);
+    if (parsedField.success) recovered[key] = parsedField.data;
+  }
+  return withScenario({ ...base, ...(recovered as Partial<CharacterDraft>) });
+}
+
+function withScenario(draft: CharacterDraft): CharacterDraft {
+  return draft.scenarios.length ? draft : { ...draft, scenarios: [emptyScenario()] };
+}
+
+/** 내 다른 캐릭터·스냅샷에서 가져온 내용에 새 항목 ID를 붙인다 (목록 key 충돌 방지). */
+export function withFreshIds(draft: CharacterDraft): CharacterDraft {
+  return {
+    ...draft,
+    images: draft.images.map((i) => ({ ...i, id: newDraftId() })),
+    scenarios: draft.scenarios.map((s) => ({ ...s, id: newDraftId() })),
+    keywordBooks: draft.keywordBooks.map((b) => ({ ...b, id: newDraftId() })),
   };
 }

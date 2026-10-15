@@ -1,0 +1,82 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import { ManualJobs, SettingsForm } from "@/components/admin/settings-form";
+import { AdminHeader, AdminSection, AdminSkeleton, Panel, Pill } from "@/components/admin/ui";
+import { ORDER_PROVIDER_LABEL } from "@/lib/actions/admin-options";
+import { isMockMode } from "@/lib/ai/provider";
+import { mailEnabled } from "@/lib/mail";
+import { paymentProvider } from "@/lib/payments";
+import { kstDay, shiftDay } from "@/lib/points";
+import { adminImageModels } from "@/lib/queries/admin";
+import { requireAdmin } from "@/lib/session";
+import { getAllSettings } from "@/lib/settings";
+
+export const metadata: Metadata = { title: "운영 설정" };
+
+export default function AdminSettingsPage() {
+  return (
+    <>
+      <AdminHeader title="설정" description="운영 중 바꾸는 값과 외부 연동 상태, 예약 작업을 수동으로 실행하는 곳이에요." />
+      <Suspense fallback={<AdminSkeleton rows={3} />}>
+        <Settings />
+      </Suspense>
+    </>
+  );
+}
+
+async function Settings() {
+  await requireAdmin();
+  const [settings, imageModels] = await Promise.all([getAllSettings(), adminImageModels()]);
+  const provider = paymentProvider();
+  const mock = isMockMode();
+  const mail = mailEnabled();
+
+  return (
+    <>
+      <AdminSection title="연동 상태" description="환경 변수로 정해지는 값이에요. 바꾸려면 서버 설정을 고친 뒤 다시 배포하세요.">
+        <Panel className="grid gap-3 sm:grid-cols-3">
+          <Status
+            label="결제"
+            value={provider === "none" ? "꺼짐" : (ORDER_PROVIDER_LABEL[provider] ?? provider)}
+            tone={provider === "toss" ? "success" : provider === "mock" ? "warn" : "danger"}
+            hint={provider === "mock" ? "실제 결제 없이 바로 지급돼요" : provider === "none" ? "충전·패스 구매를 할 수 없어요" : "토스페이먼츠 실결제"}
+          />
+          <Status
+            label="AI 응답"
+            value={mock ? "모의 모드" : "Venice 연결됨"}
+            tone={mock ? "warn" : "success"}
+            hint={mock ? "VENICE_API_KEY가 없어 모의 응답을 써요" : "실제 모델이 응답해요"}
+          />
+          <Status
+            label="메일 발송"
+            value={mail ? "켜짐" : "꺼짐"}
+            tone={mail ? "success" : "warn"}
+            hint={mail ? "Resend로 발송해요" : "RESEND_API_KEY가 없어 서버 로그로만 남겨요"}
+          />
+        </Panel>
+      </AdminSection>
+
+      <AdminSection title="운영 값">
+        <Panel>
+          <SettingsForm initial={settings} imageModels={imageModels.map((m) => ({ id: m.id, name: m.enabled ? m.name : `${m.name} (숨김)` }))} />
+        </Panel>
+      </AdminSection>
+
+      <AdminSection title="수동 작업" description="매일 09:00(한국 시간) 예약 작업과 같은 일을 지금 실행해요.">
+        <ManualJobs yesterday={shiftDay(kstDay(), -1)} />
+      </AdminSection>
+    </>
+  );
+}
+
+function Status({ label, value, tone, hint }: { label: string; value: string; tone: "success" | "warn" | "danger"; hint: string }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <Pill tone={tone} className="w-fit text-xs">
+        {value}
+      </Pill>
+      <span className="text-xs text-muted-foreground">{hint}</span>
+    </div>
+  );
+}

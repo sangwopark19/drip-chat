@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { Loader2, ShieldCheck, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { updateContentSettings } from "@/app/(main)/me/actions";
@@ -12,7 +13,16 @@ import { PREFERRED_GENDERS, type PreferredGender } from "./limits";
 
 type Settings = { preferredGender: PreferredGender; showAdult: boolean };
 
-export function ContentSettings({ initial, adultVerified }: { initial: Settings; adultVerified: boolean }) {
+/** show: 마이페이지는 둘 다, 설정의 콘텐츠 기본 설정은 성향만 보여 준다(성인작 보기는 세이프티 필터에서). */
+export function ContentSettings({
+  initial,
+  adultVerified,
+  show = "all",
+}: {
+  initial: Settings;
+  adultVerified: boolean;
+  show?: "all" | "gender";
+}) {
   const [settings, setSettings] = useState<Settings>(initial);
   const [pending, startTransition] = useTransition();
 
@@ -62,37 +72,42 @@ export function ContentSettings({ initial, adultVerified }: { initial: Settings;
         </RadioGroup>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-4">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <Label htmlFor="show-adult" className="font-semibold">
-              성인 콘텐츠 표시
-              <span className="rounded bg-red-600 px-1 py-px text-[10px] font-bold text-white">19</span>
-            </Label>
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              켜면 성인 인증이 필요한 캐릭터도 목록과 검색에 함께 보여요.
-            </p>
+      {show === "all" && (
+        <div className="flex flex-col gap-3 rounded-xl border bg-muted/30 p-4">
+          <div className="flex items-start justify-between gap-4">
+            <div className="flex min-w-0 flex-col gap-1">
+              <Label htmlFor="show-adult" className="font-semibold">
+                성인 콘텐츠 표시
+                <span className="rounded bg-red-600 px-1 py-px text-[10px] font-bold text-white">19</span>
+              </Label>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                켜면 성인 인증이 필요한 캐릭터도 목록과 검색에 함께 보여요.
+              </p>
+            </div>
+            <Switch
+              id="show-adult"
+              checked={settings.showAdult}
+              disabled={!adultVerified || pending}
+              onCheckedChange={(v) => save({ ...settings, showAdult: v })}
+            />
           </div>
-          <Switch
-            id="show-adult"
-            checked={settings.showAdult}
-            disabled={!adultVerified || pending}
-            onCheckedChange={(v) => save({ ...settings, showAdult: v })}
-          />
+          {adultVerified ? (
+            <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
+              <ShieldCheck className="size-3.5" /> 성인 인증이 완료된 계정이에요.
+            </p>
+          ) : (
+            <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
+              <ShieldAlert className="mt-px size-3.5 shrink-0 text-amber-400" />
+              <span>
+                성인 인증을 마쳐야 켤 수 있어요.{" "}
+                <Link href="/settings/safety" className="font-medium text-primary hover:underline">
+                  성인 인증 신청하기
+                </Link>
+              </span>
+            </p>
+          )}
         </div>
-        {adultVerified ? (
-          <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-            <ShieldCheck className="size-3.5" /> 성인 인증이 완료된 계정이에요.
-          </p>
-        ) : (
-          <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
-            <ShieldAlert className="mt-px size-3.5 shrink-0 text-amber-400" />
-            <span>
-              성인 인증은 본인인증 서비스 연동 후 제공될 예정이에요. 현재는 운영자 승인을 통해서만 인증할 수 있어요.
-            </span>
-          </p>
-        )}
-      </div>
+      )}
     </div>
   );
 }

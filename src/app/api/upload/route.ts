@@ -1,7 +1,10 @@
 import { nanoid } from "nanoid";
-import { UPLOAD_IMAGE_TYPES, UPLOAD_MAX_BYTES } from "@/lib/config";
+import { UPLOAD_DAILY_BYTES, UPLOAD_IMAGE_TYPES, UPLOAD_MAX_BYTES } from "@/lib/config";
 import { getCurrentUser } from "@/lib/session";
 import { storage } from "@/lib/storage";
+import { isSuspended } from "@/lib/moderation-options";
+import { kstDay } from "@/lib/points";
+import { allowFeature, rateLimit, releaseRateLimit } from "@/lib/rate-limit";
 
 const EXT: Record<string, string> = {
   "image/png": "png",
@@ -14,6 +17,10 @@ const EXT: Record<string, string> = {
 export async function POST(req: Request) {
   const current = await getCurrentUser();
   if (!current) return Response.json({ error: "로그인이 필요합니다" }, { status: 401 });
+  if (isSuspended(current)) return Response.json({ error: "이용이 정지된 계정이에요" }, { status: 403 });
+  if (!(await allowFeature(current.id, "upload"))) {
+    return Response.json({ error: "업로드를 너무 자주 하고 있어요. 잠시 후 다시 시도해 주세요" }, { status: 429 });
+  }
 
   const form = await req.formData();
   const file = form.get("file");
@@ -29,9 +36,21 @@ export async function POST(req: Request) {
   if (!matchesSignature(bytes, file.type)) {
     return Response.json({ error: "이미지 파일이 아닙니다" }, { status: 400 });
   }
+  // 하루 총량은 KB 단위로 센다 (바이트로 세면 거절된 시도까지 쌓여 정수 범위를 넘을 수 있다).
+  const quotaKey = `upload-kb:${current.id}:${kstDay()}`;
+  const kb = Math.ceil(file.size / 1024);
+  if (!(await rateLimit(quotaKey, Math.floor(UPLOAD_DAILY_BYTES / 1024), 90_000, kb))) {
+    await releaseRateLimit(quotaKey, kb);
+    return Response.json({ error: "오늘 올릴 수 있는 용량을 다 썼어요. 내일 다시 시도해 주세요" }, { status: 429 });
+  }
   const key = `u/${current.id}/${nanoid(16)}.${EXT[file.type]}`;
-  const { url } = await storage().put(key, bytes, file.type);
-  return Response.json({ url });
+  try {
+    const { url } = await storage().put(key, bytes, file.type);
+    return Response.json({ url });
+  } catch (error) {
+    await releaseRateLimit(quotaKey, kb);
+    throw error;
+  }
 }
 
 /** 확장자·MIME 위조를 막기 위해 매직 바이트를 확인한다. */

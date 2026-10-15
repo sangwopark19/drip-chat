@@ -2,10 +2,17 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
+import { CookieConsent } from "@/components/legal/cookie-consent";
+import { SiteFooter } from "@/components/legal/site-footer";
+import { BottomNav } from "@/components/layout/bottom-nav";
+import { FooterGate } from "@/components/layout/footer-gate";
+import { SessionKeepAlive } from "@/components/layout/session-keep-alive";
 import { HeaderAccount } from "@/components/layout/header-account";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { RecentChats } from "@/components/layout/recent-chats";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
+import { NotificationBell, NotificationBellFallback } from "@/components/notifications/notification-bell";
+import { SuspendedBanner } from "@/components/settings/suspended-banner";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function MainLayout({ children }: LayoutProps<"/">) {
@@ -38,12 +45,24 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
             >
               <Search className="size-5" />
             </Link>
+            <Suspense fallback={<NotificationBellFallback />}>
+              <NotificationBell />
+            </Suspense>
             <Suspense fallback={<Skeleton className="h-8 w-28 rounded-full" />}>
               <HeaderAccount />
             </Suspense>
           </div>
         </header>
+        <Suspense fallback={null}>
+          <SuspendedBanner />
+        </Suspense>
         <main className="flex min-w-0 flex-1 flex-col">{children}</main>
+        <FooterGate>
+          <SiteFooter />
+        </FooterGate>
+        <BottomNav />
+        <CookieConsent className="bottom-[calc(4.25rem+env(safe-area-inset-bottom))] lg:bottom-5" />
+        <SessionKeepAlive />
       </div>
     </div>
   );

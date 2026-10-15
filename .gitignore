@@ -15,6 +15,7 @@
 
 # next.js
 /.next/
+/.next-*/
 /out/
 
 # production
@@ -43,3 +44,6 @@ next-env.d.ts
 
 # local data (PGlite database, uploaded files)
 /.data
+
+# supabase cli link metadata
+/supabase/.temp/

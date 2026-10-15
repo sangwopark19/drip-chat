@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { Eye, Heart, MessageCircle, Pencil, Plus, Sparkles } from "lucide-react";
+import { BarChart3, Crown, Eye, Heart, ImagePlus, MessageCircle, Pencil, Plus, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { compactNumber, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { CopyCharacterButton } from "./copy-character-button";
 import { DeleteCharacterButton } from "./delete-character-button";
 import { MY_CHARACTER_TABS, myCharactersHref, type MyCharacterSort, type MyCharacterTab } from "./options";
 import { SortSelect } from "./sort-select";
@@ -14,9 +15,18 @@ export type MyCharacterItem = {
   status: string;
   visibility: string;
   isAdult: boolean;
+  isExclusive: boolean;
+  reviewStatus: string;
+  /** 공개 중인 캐릭터에 반영 전 수정 초안이 있다 */
+  hasRevision: boolean;
   chatCount: number;
   likeCount: number;
   updatedAt: Date;
+};
+
+const REVIEW: Record<string, { label: string; className: string }> = {
+  pending: { label: "심사 중", className: "bg-amber-500/15 text-amber-400" },
+  rejected: { label: "반려됨", className: "bg-destructive/15 text-destructive" },
 };
 
 const VISIBILITY: Record<string, { label: string; className: string }> = {
@@ -90,6 +100,12 @@ export function MyCharacterList({ items, tab }: { items: MyCharacterItem[]; tab:
       {items.map((c) => {
         const draft = c.status !== "published";
         const visibility = VISIBILITY[c.visibility];
+        const review = !draft ? REVIEW[c.reviewStatus] : undefined;
+        const assetHref = `/ai-image?${new URLSearchParams({
+          from: "character-asset",
+          characterId: c.id,
+          returnTo: `/character/${c.id}/edit?tab=assets`,
+        }).toString()}`;
         const name = c.name.trim() || "이름 없는 캐릭터";
         return (
           <li key={c.id} className="flex gap-4 rounded-2xl border border-border/70 bg-card p-3 sm:p-4">
@@ -118,6 +134,17 @@ export function MyCharacterList({ items, tab }: { items: MyCharacterItem[]; tab:
                     </span>
                   )
                 )}
+                {review && (
+                  <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", review.className)}>{review.label}</span>
+                )}
+                {!draft && c.hasRevision && (
+                  <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-semibold text-sky-400">수정 초안</span>
+                )}
+                {c.isExclusive && (
+                  <span className="flex items-center gap-0.5 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                    <Crown className="size-3" /> 드립 온리
+                  </span>
+                )}
                 {c.isAdult && <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">19</span>}
               </div>
               <Link href={`/character/${c.id}`} className="truncate font-semibold hover:underline" prefetch={false}>
@@ -143,6 +170,19 @@ export function MyCharacterList({ items, tab }: { items: MyCharacterItem[]; tab:
                     <Pencil /> 수정
                   </Link>
                 </Button>
+                {!draft && (
+                  <Button asChild variant="ghost" size="sm">
+                    <Link href={`/my/characters/${c.id}/stats`} prefetch={false}>
+                      <BarChart3 /> 통계
+                    </Link>
+                  </Button>
+                )}
+                <Button asChild variant="ghost" size="sm">
+                  <Link href={assetHref} prefetch={false}>
+                    <ImagePlus /> AI 에셋
+                  </Link>
+                </Button>
+                <CopyCharacterButton id={c.id} />
                 <DeleteCharacterButton id={c.id} name={name} />
               </div>
             </div>

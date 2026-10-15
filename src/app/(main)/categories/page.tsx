@@ -1,10 +1,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { connection } from "next/server";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { categoryStats } from "@/lib/queries/characters";
+import { getCurrentUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "카테고리" };
 
@@ -29,8 +29,7 @@ export default function CategoriesPage() {
 }
 
 async function CategoryGrid() {
-  await connection();
-  const rows = await categoryStats();
+  const rows = await categoryStats(await getCurrentUser());
   return (
     <div className="grid grid-cols-2 gap-3 pb-10 sm:grid-cols-3 lg:grid-cols-5">
       {rows.map((c) => (

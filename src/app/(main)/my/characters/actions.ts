@@ -1,24 +1,104 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { characters } from "@/db/schema";
+import { characterDrafts, characters, characterTags } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { CHARACTER_NAME_MAX } from "@/lib/config";
 import { getCurrentUser } from "@/lib/session";
 
-/** 내 캐릭터 삭제: 제작자 본인만. 대화방·태그·좋아요·댓글은 FK cascade로 함께 지워진다. */
+const uuid = z.uuid();
+
+/**
+ * 내 캐릭터 삭제: 제작자 본인만. 기존 대화방이 "삭제된 캐릭터"를 안내할 수 있도록
+ * 행은 남기고 status만 deleted로 바꾼다(목록·검색·새 대화에서 빠진다).
+ */
 export async function deleteMyCharacter(id: string): Promise<ActionResult> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
-  if (!z.string().uuid().safeParse(id).success) return fail("잘못된 요청입니다");
+  if (!uuid.safeParse(id).success) return fail("잘못된 요청입니다");
 
   const removed = await db
-    .delete(characters)
-    .where(and(eq(characters.id, id), eq(characters.creatorId, current.id)))
+    .update(characters)
+    .set({ status: "deleted", isExclusive: false, exclusiveSince: null })
+    .where(and(eq(characters.id, id), eq(characters.creatorId, current.id), ne(characters.status, "deleted")))
     .returning({ id: characters.id });
   if (removed.length === 0) return fail("캐릭터를 찾을 수 없어요");
+  refresh();
+  return ok(undefined);
+}
+
+/** 내 캐릭터를 임시 저장 상태의 새 캐릭터로 복제한다. */
+export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: string }>> {
+  const current = await getCurrentUser();
+  if (!current) return fail("로그인이 필요합니다");
+  if (!uuid.safeParse(id).success) return fail("잘못된 요청입니다");
+
+  const [src] = await db
+    .select()
+    .from(characters)
+    .where(and(eq(characters.id, id), eq(characters.creatorId, current.id), ne(characters.status, "deleted")));
+  if (!src) return fail("캐릭터를 찾을 수 없어요");
+  // 운영 조치(숨김·위반)를 받은 캐릭터를 복제해 조치를 피하지 못하게 한다.
+  if (src.moderation !== "ok") return fail("운영 정책에 따라 조치된 캐릭터는 복사할 수 없어요");
+
+  const suffix = " (복사)";
+  const base = src.name.trim() || "이름 없는 캐릭터";
+  const name = base.length + suffix.length > CHARACTER_NAME_MAX ? base.slice(0, CHARACTER_NAME_MAX - suffix.length) + suffix : base + suffix;
+
+  const newId = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(characters)
+      .values({
+        creatorId: current.id,
+        name,
+        description: src.description,
+        systemPrompt: src.systemPrompt,
+        details: src.details,
+        images: src.images,
+        scenarios: src.scenarios,
+        keywordBooks: src.keywordBooks,
+        creatorComment: src.creatorComment,
+        categoryId: src.categoryId,
+        status: "draft",
+        visibility: src.visibility,
+        targetGender: src.targetGender,
+        isAdult: src.isAdult && current.adultVerified,
+        nonCommercial: src.nonCommercial,
+        voice: src.voice,
+        chatSettings: src.chatSettings,
+        recommendedModel: src.recommendedModel,
+        // 단독 공개·심사·통계는 새 캐릭터에서 처음부터 시작한다.
+        isExclusive: false,
+        reviewStatus: "approved",
+      })
+      .returning({ id: characters.id });
+    const tagLinks = await tx
+      .select({ tagId: characterTags.tagId, sortOrder: characterTags.sortOrder })
+      .from(characterTags)
+      .where(eq(characterTags.characterId, id));
+    if (tagLinks.length) {
+      await tx.insert(characterTags).values(tagLinks.map((t) => ({ ...t, characterId: row.id })));
+    }
+    return row.id;
+  });
+
+  refresh();
+  return ok({ id: newId });
+}
+
+/** 임시 저장 내역 삭제 (내 캐릭터 화면) */
+export async function deleteMyDraftSnapshot(id: string): Promise<ActionResult> {
+  const current = await getCurrentUser();
+  if (!current) return fail("로그인이 필요합니다");
+  if (!uuid.safeParse(id).success) return fail("잘못된 요청입니다");
+  const removed = await db
+    .delete(characterDrafts)
+    .where(and(eq(characterDrafts.id, id), eq(characterDrafts.userId, current.id)))
+    .returning({ id: characterDrafts.id });
+  if (!removed.length) return fail("임시 저장 내역을 찾을 수 없어요");
   refresh();
   return ok(undefined);
 }

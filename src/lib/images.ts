@@ -1,0 +1,253 @@
+import "server-only";
+import { asc, eq } from "drizzle-orm";
+import { generateText } from "ai";
+import { nanoid } from "nanoid";
+import { db } from "@/db";
+import { imageGenerations, imageModels, type CharacterDetails, type ImageModel } from "@/db/schema";
+import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { generateImage, VeniceMediaError } from "@/lib/ai/venice-media";
+import { checkBadges } from "@/lib/badges";
+import { POINT_NAME } from "@/lib/config";
+import { InsufficientPointsError, kstDay, refundPoints, spendPoints } from "@/lib/points";
+import { releaseRateLimit, rateLimit } from "@/lib/rate-limit";
+import { getSetting } from "@/lib/settings";
+import { storage } from "@/lib/storage";
+
+/*
+ * AI 이미지 생성 공통 로직 (AI 이미지 화면·캐릭터 제작·대화 중 장면 이미지).
+ * 드립을 먼저 차감하고, 실패한 장수만큼 같은 종류로 환불한다.
+ */
+
+export const IMAGE_STYLES = [
+  { id: "", label: "자유", prompt: "" },
+  {
+    id: "illustration",
+    label: "일러스트",
+    prompt: "high quality digital illustration, painterly character art, stylized, not photorealistic",
+  },
+  { id: "romance-fantasy", label: "로맨스 판타지", prompt: "romance fantasy webtoon illustration, elegant costume, soft glowing light" },
+  { id: "fresh", label: "청량", prompt: "bright fresh youthful illustration, clear blue sky tones, crisp lighting" },
+  { id: "anime", label: "애니메이션", prompt: "high quality anime illustration, clean line art, cel shading" },
+  { id: "shoujo", label: "순정만화", prompt: "shoujo manga style, delicate line art, sparkling eyes, pastel palette" },
+  { id: "cartoon", label: "카툰", prompt: "cute cartoon style, bold outlines, flat colors" },
+  { id: "wuxia", label: "무협", prompt: "east asian martial arts wuxia illustration, ink wash accents, flowing robes" },
+  { id: "watercolor", label: "수채화", prompt: "soft watercolor painting, gentle textures, warm palette" },
+  { id: "dark", label: "다크 판타지", prompt: "dark fantasy illustration, dramatic chiaroscuro lighting, moody atmosphere" },
+] as const;
+
+export const IMAGE_ASPECT_LABELS: Record<string, string> = {
+  "1:1": "정사각형 1:1",
+  "3:4": "세로 3:4",
+  "2:3": "세로 2:3",
+  "9:16": "세로 9:16",
+  "16:9": "가로 16:9",
+};
+
+export const IMAGE_MAX_COUNT = 4;
+
+const DEFAULT_NEGATIVE = "lowres, bad anatomy, extra fingers, watermark, text, signature, blurry, deformed";
+/** 성인 이미지 요청에서 막는 미성년 관련 표현 */
+const MINOR_TERMS = /(초등|중학생|고등학생|미성년|아동|어린이|유아|소녀\s*아이|child|kid|loli|shota|teen|underage|minor|schoolgirl)/i;
+
+export type PublicImageModel = Pick<ImageModel, "id" | "name" | "description" | "cost" | "aspectRatios" | "allowsAdult" | "isDefault">;
+
+export async function listImageModels(opts: { allowAdult: boolean }): Promise<PublicImageModel[]> {
+  const rows = await db.select().from(imageModels).where(eq(imageModels.enabled, true)).orderBy(asc(imageModels.sortOrder));
+  return rows
+    .filter((m) => opts.allowAdult || !m.allowsAdult)
+    .map(({ id, name, description, cost, aspectRatios, allowsAdult, isDefault }) => ({
+      id,
+      name,
+      description,
+      cost,
+      aspectRatios,
+      allowsAdult,
+      isDefault,
+    }));
+}
+
+export async function resolveImageModel(id?: string | null) {
+  const rows = await db.select().from(imageModels).where(eq(imageModels.enabled, true)).orderBy(asc(imageModels.sortOrder));
+  return rows.find((m) => m.id === id) ?? rows.find((m) => m.isDefault) ?? rows.find((m) => !m.allowsAdult) ?? null;
+}
+
+export class ImageGenerationError extends Error {
+  constructor(
+    message: string,
+    public readonly status = 400,
+    public readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+export type GenerateImagesInput = {
+  userId: string;
+  modelId?: string | null;
+  prompt: string;
+  negativePrompt?: string;
+  aspectRatio?: string;
+  count?: number;
+  style?: string;
+  characterId?: string | null;
+  roomId?: string | null;
+  messageId?: string | null;
+  /** 성인 인증 + 성인 캐릭터일 때만 true */
+  allowAdult?: boolean;
+  /** 비상업 캐릭터: 보너스 드립만 */
+  bonusOnly?: boolean;
+  /** 장당 가격 할인율 (0~1) */
+  discount?: number;
+  description?: string;
+};
+
+/** 하루 생성 한도 카운터 키. 생성 기록을 지워도 한도가 돌아오지 않도록 별도 카운터로 센다. */
+const imageQuotaKey = (userId: string) => `images:${userId}:${kstDay()}`;
+
+/** 이미지를 만들어 저장하고 기록을 남긴다. 성공한 이미지 목록과 잔액을 돌려준다. */
+export async function generateImages(input: GenerateImagesInput) {
+  const prompt = input.prompt.trim();
+  if (!prompt) throw new ImageGenerationError("프롬프트를 입력하세요");
+  const model = await resolveImageModel(input.modelId);
+  if (!model) throw new ImageGenerationError("사용할 수 있는 이미지 모델이 없어요", 503);
+  const adult = Boolean(input.allowAdult);
+  if (model.allowsAdult && !adult) throw new ImageGenerationError("성인 인증 사용자만 쓸 수 있는 모델이에요", 403);
+  if (adult && MINOR_TERMS.test(prompt)) {
+    throw new ImageGenerationError("미성년자로 보일 수 있는 표현은 성인 이미지에 쓸 수 없어요", 422, "POLICY");
+  }
+  const aspectRatio = model.aspectRatios.includes(input.aspectRatio ?? "") ? input.aspectRatio! : model.aspectRatios[0] ?? "1:1";
+  const total = Math.min(Math.max(Math.trunc(input.count ?? 1), 1), IMAGE_MAX_COUNT);
+
+  const limit = await getSetting("imageDailyLimit");
+  const quotaKey = imageQuotaKey(input.userId);
+  // 확인과 증가가 한 문장이라 동시 요청도 한도를 넘지 못한다. 거절·실패한 몫은 돌려준다.
+  if (!(await rateLimit(quotaKey, limit, 90_000, total))) {
+    await releaseRateLimit(quotaKey, total);
+    throw new ImageGenerationError(`이미지는 하루 ${limit}장까지 만들 수 있어요`, 429, "DAILY_LIMIT");
+  }
+
+  const unit = Math.max(0, Math.round(model.cost * (1 - (input.discount ?? 0))));
+  const style = IMAGE_STYLES.find((s) => s.id === input.style) ?? IMAGE_STYLES[0];
+  const fullPrompt = [style.prompt, prompt].filter(Boolean).join(", ");
+
+  let spent;
+  try {
+    spent = await spendPoints(input.userId, unit * total, "image", input.description ?? `AI 이미지 ${total}장 · ${model.name}`, {
+      bonusOnly: input.bonusOnly,
+    });
+  } catch (err) {
+    await releaseRateLimit(quotaKey, total);
+    if (err instanceof InsufficientPointsError) {
+      throw new ImageGenerationError(`${POINT_NAME}이 부족해요 (필요 ${err.required}, 보유 ${err.balance})`, 402, "INSUFFICIENT_POINTS");
+    }
+    throw err;
+  }
+
+  const batchId = crypto.randomUUID();
+  const results: { id: string; url: string }[] = [];
+  let lastError: unknown = null;
+  for (let i = 0; i < total; i++) {
+    try {
+      const image = await generateImage({
+        model: model.id,
+        prompt: fullPrompt,
+        negativePrompt: [DEFAULT_NEGATIVE, input.negativePrompt].filter(Boolean).join(", "),
+        sizing: model.sizing === "pixel" ? "pixel" : "aspect",
+        aspectRatio,
+        safeMode: !adult,
+      });
+      const ext = image.contentType === "image/svg+xml" ? "svg" : "webp";
+      const { url } = await storage().put(`gen/${input.userId}/${batchId}-${i}-${nanoid(6)}.${ext}`, image.bytes, image.contentType);
+      const [row] = await db
+        .insert(imageGenerations)
+        .values({
+          userId: input.userId,
+          characterId: input.characterId ?? null,
+          roomId: input.roomId ?? null,
+          messageId: input.messageId ?? null,
+          batchId,
+          prompt,
+          negativePrompt: input.negativePrompt ?? "",
+          modelId: model.id,
+          aspectRatio,
+          style: style.id,
+          url,
+          cost: unit,
+          isAdult: adult,
+        })
+        .returning({ id: imageGenerations.id, url: imageGenerations.url });
+      results.push(row);
+    } catch (err) {
+      lastError = err;
+      console.error("[images] generation failed", err);
+      // 정책 위반·크레딧 부족은 나머지 장도 실패할 가능성이 높아 멈춘다.
+      if (err instanceof VeniceMediaError && [402, 422].includes(err.status)) break;
+    }
+  }
+
+  const failed = total - results.length;
+  if (failed > 0) await releaseRateLimit(quotaKey, failed);
+  let balance = spent.balance;
+  if (failed > 0 && unit > 0) {
+    // 실패한 몫은 보너스부터가 아니라 차감 비율대로 돌려준다.
+    const refundPaid = Math.min(spent.paid, Math.round((spent.paid / (unit * total)) * unit * failed));
+    const refundBonus = unit * failed - refundPaid;
+    balance = await refundPoints(input.userId, { paid: refundPaid, bonus: refundBonus }, `이미지 생성 실패 환불 ${failed}장`);
+  }
+  if (!results.length) {
+    const message = lastError instanceof VeniceMediaError ? lastError.message : "이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.";
+    throw new ImageGenerationError(message, 502, "GENERATION_FAILED");
+  }
+  await checkBadges(input.userId, "image");
+  return { images: results, balance, unitCost: unit, failed, model: { id: model.id, name: model.name }, aspectRatio };
+}
+
+/** 캐릭터 정보와 장면으로 이미지 생성용 영어 프롬프트를 만든다. */
+export async function suggestImagePrompt(input: {
+  name: string;
+  description: string;
+  details: CharacterDetails;
+  scene?: string;
+  keywords?: string[];
+  gender?: string;
+}) {
+  const facts = [
+    `name: ${input.name}`,
+    input.gender || input.details.gender ? `gender: ${input.gender || input.details.gender}` : "",
+    input.details.age ? `age: ${input.details.age}` : "",
+    input.details.appearance ? `appearance: ${input.details.appearance}` : "",
+    input.details.job ? `job: ${input.details.job}` : "",
+    input.description ? `about: ${input.description.slice(0, 300)}` : "",
+    input.keywords?.length ? `keywords: ${input.keywords.join(", ")}` : "",
+    input.scene ? `current scene: ${input.scene.slice(0, 800)}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+  const fallback = [
+    `portrait of ${input.name}`,
+    input.gender || input.details.gender,
+    input.details.appearance,
+    input.keywords?.join(", "),
+    "detailed illustration, soft lighting",
+  ]
+    .filter(Boolean)
+    .join(", ");
+  if (isMockMode()) return fallback;
+  try {
+    const { text } = await generateText({
+      model: languageModel(utilityModelId()),
+      instructions:
+        "You write prompts for an image generation model. Output one English prompt (max 70 words) describing a single adult character's appearance, outfit, pose, expression and background as an illustration (not a photograph). Never describe minors or real people. No explanations.",
+      prompt: facts,
+      temperature: 0.7,
+      maxOutputTokens: 400,
+      providerOptions: veniceOptions(),
+    });
+    const prompt = text.replace(/^["'`]+|["'`]+$/g, "").trim().slice(0, 1200);
+    // 모델이 빈 답을 주면 캐릭터 정보로 만든 기본 프롬프트를 쓴다.
+    return prompt || fallback;
+  } catch (err) {
+    console.error("[images] prompt suggestion failed", err);
+    return fallback;
+  }
+}

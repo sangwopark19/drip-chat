@@ -79,10 +79,11 @@ export async function fetchVeniceTextModels(): Promise<VeniceTextModel[]> {
 
 /**
  * 메시지 1회 차감 드립 추천값.
- * 메시지 1회 ≈ 입력 8k + 출력 1k 토큰, 1 USD ≈ 1,400원, 1드립 ≈ 11원으로 계산한다.
+ * 메시지 1회 ≈ 입력 8k + 출력 1k 토큰, 1 USD ≈ 1,400원, 1드립 ≈ 1원, 운영 여유 30%를 더해 5드립 단위로 올린다.
  */
 export function suggestCost(inputUsd: number, outputUsd: number) {
-  return Math.max(0, Math.ceil((((inputUsd * 8000 + outputUsd * 1000) / 1e6) * 1400) / 11));
+  const won = ((inputUsd * 8000 + outputUsd * 1000) / 1e6) * 1400 * 1.3;
+  return won <= 0 ? 0 : Math.ceil(won / 5) * 5;
 }
 
 /**

@@ -1,35 +1,32 @@
 import Link from "next/link";
-import { Pencil, UserPlus } from "lucide-react";
+import { Award, Pencil, UserPlus } from "lucide-react";
+import { GradeBadge, UserBadge } from "@/components/badges/user-badge";
+import { DonateButton } from "@/components/donation/donate-button";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { compactNumber } from "@/lib/format";
+import type { CreatorProfileData } from "@/lib/queries/creator";
+import { CreatorMenu } from "./creator-menu";
 import { FollowButton } from "./follow-button";
+import { ShareButton } from "./share-button";
 
-export type CreatorProfile = {
-  id: string;
-  name: string;
-  image: string | null;
-  bio: string;
-  followers: number;
-  following: number;
-  characters: number;
-  totalChats: number;
+export type CreatorRelation = {
+  isSelf: boolean;
+  loggedIn: boolean;
+  following: boolean;
+  blockedByMe: boolean;
+  blockedMe: boolean;
 };
 
-/** viewer: 로그인 사용자 기준 관계 (null이면 로그아웃) */
-export function CreatorHeader({
-  creator,
-  viewer,
-}: {
-  creator: CreatorProfile;
-  viewer: { isSelf: boolean; following: boolean } | null;
-}) {
+export function CreatorHeader({ creator, relation }: { creator: CreatorProfileData; relation: CreatorRelation }) {
   const stats = [
     { label: "팔로워", value: creator.followers },
     { label: "팔로잉", value: creator.following },
     { label: "캐릭터", value: creator.characters },
     { label: "누적 대화", value: creator.totalChats },
   ];
+  const path = `/creator/${creator.id}`;
+  const restricted = relation.blockedByMe || relation.blockedMe;
 
   return (
     <section className="relative overflow-hidden rounded-3xl border border-border/70 bg-card">
@@ -40,24 +37,44 @@ export function CreatorHeader({
             <AvatarImage src={creator.image ?? undefined} alt="" />
             <AvatarFallback className="bg-brand text-3xl font-bold text-white">{creator.name.slice(0, 1)}</AvatarFallback>
           </Avatar>
-          {viewer?.isSelf ? (
-            <Button asChild variant="outline" className="h-9 rounded-full px-4">
-              <Link href="/me">
-                <Pencil /> 프로필 수정
-              </Link>
-            </Button>
-          ) : viewer ? (
-            <FollowButton creatorId={creator.id} following={viewer.following} />
-          ) : (
-            <Button asChild className="bg-brand h-9 rounded-full px-4 font-semibold text-white">
-              <Link href={`/login?next=${encodeURIComponent(`/creator/${creator.id}`)}`}>
-                <UserPlus /> 팔로우
-              </Link>
-            </Button>
-          )}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <ShareButton path={path} title={`${creator.name} | 크리에이터`} iconOnly />
+            {relation.isSelf ? (
+              <>
+                <Button asChild variant="outline" size="icon-lg" className="rounded-full" aria-label="배지 관리">
+                  <Link href="/badges">
+                    <Award />
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" size="lg" className="rounded-full px-4">
+                  <Link href="/me">
+                    <Pencil /> 프로필 수정
+                  </Link>
+                </Button>
+              </>
+            ) : (
+              <>
+                <CreatorMenu creatorId={creator.id} creatorName={creator.name} loggedIn={relation.loggedIn} blocked={relation.blockedByMe} />
+                {!restricted &&
+                  (relation.loggedIn ? (
+                    <FollowButton creatorId={creator.id} following={relation.following} />
+                  ) : (
+                    <Button asChild className="bg-brand h-9 rounded-full px-4 font-semibold text-white">
+                      <Link href={`/login?next=${encodeURIComponent(path)}`}>
+                        <UserPlus /> 팔로우
+                      </Link>
+                    </Button>
+                  ))}
+              </>
+            )}
+          </div>
         </div>
         <div className="flex flex-col gap-1.5">
-          <h1 className="text-xl font-bold sm:text-2xl">{creator.name}</h1>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <h1 className="truncate text-xl font-bold sm:text-2xl">{creator.name}</h1>
+            <UserBadge badge={creator.badge} showName />
+            <GradeBadge grade={creator.grade} />
+          </div>
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
             {creator.bio || "아직 소개가 없어요."}
           </p>
@@ -70,6 +87,16 @@ export function CreatorHeader({
             </div>
           ))}
         </dl>
+        {!relation.isSelf && !restricted && (
+          <DonateButton
+            target={{ userId: creator.id, name: creator.name }}
+            loggedIn={relation.loggedIn}
+            loginNext={path}
+            className="w-full sm:w-auto sm:self-start"
+          >
+            {creator.name}님 후원하기
+          </DonateButton>
+        )}
       </div>
     </section>
   );

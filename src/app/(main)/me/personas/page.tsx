@@ -24,8 +24,8 @@ export default function PersonasPage() {
         <div className="flex flex-col gap-1">
           <p className="font-medium">페르소나는 캐릭터가 바라보는 &lsquo;나&rsquo;의 모습이에요.</p>
           <p className="text-muted-foreground">
-            대화를 시작할 때 고른 페르소나의 이름과 설정이 캐릭터에게 전달돼요. 같은 캐릭터라도 페르소나에 따라 전혀 다른 이야기가
-            펼쳐질 수 있어요.
+            대화를 시작할 때 고른 페르소나의 이름·성별·나이·설정이 캐릭터에게 전달돼요. 같은 캐릭터라도 페르소나에 따라 전혀 다른
+            이야기가 펼쳐질 수 있어요.
           </p>
         </div>
       </div>
@@ -42,7 +42,14 @@ async function PersonaList() {
   const rows = await listPersonas(me.id);
   return (
     <PersonaManager
-      personas={rows.map((p) => ({ id: p.id, name: p.name, description: p.description, isDefault: p.isDefault }))}
+      personas={rows.map((p) => ({
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        gender: p.gender,
+        age: p.age,
+        isDefault: p.isDefault,
+      }))}
     />
   );
 }

@@ -1,0 +1,329 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { ArrowLeft, LogOut, ShieldCheck } from "lucide-react";
+import { ActionButton } from "@/components/admin/action-button";
+import { formatDateTime, formatDay, num } from "@/components/admin/format";
+import { SuspendButton } from "@/components/admin/suspend-button";
+import { AdminSection, AdminSkeleton, EmptyState, Panel, Pill, TableFrame } from "@/components/admin/ui";
+import { AdultSwitch, FieldRow, GradeSelect, PointAdjustForm, RoleSelect, StarAdjustForm } from "@/components/admin/user-admin-controls";
+import { GradeBadge } from "@/components/badges/user-badge";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { revokeUserSessions, suspendUser, unsuspendUser } from "@/lib/actions/admin-users";
+import { REPORT_STATUS_LABEL } from "@/lib/actions/admin-options";
+import { POINT_NAME, STAR_NAME } from "@/lib/config";
+import { CREATOR_GRADES, gradeInfo } from "@/lib/creator";
+import { isSuspended, REPORT_TARGET_LABEL, reportReasonLabel, type ReportTarget } from "@/lib/moderation";
+import { adminUserDetail } from "@/lib/queries/admin";
+import { requireAdmin } from "@/lib/session";
+
+export const metadata: Metadata = { title: "사용자 상세" };
+
+const POINT_TX_LABEL: Record<string, string> = {
+  signup: "가입 보너스",
+  checkin: "출석",
+  charge: "충전",
+  chat: "대화",
+  refund: "환불",
+  admin: "운영자 조정",
+  generate: "자동 생성",
+  roulette: "룰렛",
+  coupon: "쿠폰",
+  referral: "추천인",
+  donation: "후원",
+  exchange: "스타 교환",
+  expire: "만료",
+  image: "이미지 생성",
+  tts: "음성 듣기",
+  pass: "패스",
+  event: "이벤트",
+};
+
+const STAR_TX_LABEL: Record<string, string> = {
+  chat: "대화 수익",
+  donation: "후원",
+  exchange: "교환",
+  payout: "정산 신청",
+  refund: "환급",
+  admin: "운영자 조정",
+};
+
+export default function AdminUserDetailPage(props: PageProps<"/admin/users/[id]">) {
+  return (
+    <>
+      <Link href="/admin/users" className="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="size-4" /> 사용자 목록
+      </Link>
+      <Suspense fallback={<AdminSkeleton rows={3} />}>
+        <UserDetail params={props.params} />
+      </Suspense>
+    </>
+  );
+}
+
+async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["params"] }) {
+  const admin = await requireAdmin();
+  const { id } = await params;
+  const detail = await adminUserDetail(decodeURIComponent(id));
+  if (!detail) notFound();
+  const { user: u, wallet, stats } = detail;
+  const suspended = isSuspended(u);
+  const isSelf = u.id === admin.id;
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-4">
+        <Avatar className="size-14">
+          {u.image && <AvatarImage src={u.image} alt="" />}
+          <AvatarFallback>{u.name.slice(0, 1)}</AvatarFallback>
+        </Avatar>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <h1 className="text-xl font-bold">{u.name}</h1>
+            {u.role === "admin" && <Pill tone="primary">관리자</Pill>}
+            {suspended ? <Pill tone="danger">이용 정지</Pill> : <Pill tone="success">정상</Pill>}
+            {u.adultVerified && <Pill tone="info">성인 인증</Pill>}
+            <GradeBadge grade={{ id: u.creatorGrade, label: gradeInfo(u.creatorGrade).label }} />
+          </div>
+          <p className="truncate text-sm text-muted-foreground">
+            {u.email} {u.emailVerified ? "· 이메일 인증됨" : "· 이메일 미인증"}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            가입 {formatDateTime(u.createdAt)} · <code className="rounded bg-muted px-1">{u.id}</code>
+          </p>
+        </div>
+        <Link href={`/creator/${u.id}`} className="text-sm text-primary hover:underline">
+          크리에이터 페이지
+        </Link>
+      </div>
+
+      {suspended && (
+        <div className="flex flex-col gap-1 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm">
+          <p className="font-semibold text-rose-300">{formatDateTime(u.suspendedUntil)}까지 이용 정지</p>
+          <p className="text-rose-100/80">사유: {u.suspendReason || "-"}</p>
+        </div>
+      )}
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <Panel className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-base font-semibold">{POINT_NAME} 지갑</h2>
+            <p className="text-2xl font-bold tabular-nums">{num(u.points)}</p>
+            <p className="text-xs text-muted-foreground">
+              유료 {num(wallet.paid)} · 보너스 {num(wallet.bonus)}
+              {wallet.expiringSoon > 0 && ` · 7일 안에 만료 ${num(wallet.expiringSoon)}`}
+              {wallet.nextExpiry && ` · 다음 만료 ${formatDay(wallet.nextExpiry)}`}
+            </p>
+          </div>
+          <PointAdjustForm userId={u.id} />
+        </Panel>
+
+        <Panel className="flex flex-col gap-4">
+          <div className="flex flex-col gap-1">
+            <h2 className="text-base font-semibold">{STAR_NAME}</h2>
+            <p className="text-2xl font-bold tabular-nums">{num(u.stars)}</p>
+            <p className="text-xs text-muted-foreground">크리에이터 수익 잔액이에요.</p>
+          </div>
+          <StarAdjustForm userId={u.id} />
+        </Panel>
+
+        <Panel>
+          <h2 className="mb-1 text-base font-semibold">계정 관리</h2>
+          <div className="flex flex-col divide-y divide-border/60">
+            <FieldRow label="역할" hint={isSelf ? "본인 계정의 역할은 바꿀 수 없어요" : undefined}>
+              <RoleSelect userId={u.id} role={u.role} isSelf={isSelf} />
+            </FieldRow>
+            <FieldRow
+              label="성인 인증"
+              hint={
+                detail.adultRequest
+                  ? `최근 신청: ${detail.adultRequest.birthYear}년생 · ${detail.adultRequest.status === "pending" ? "대기" : detail.adultRequest.status === "approved" ? "승인" : "반려"}`
+                  : "신청 내역 없음"
+              }
+            >
+              <AdultSwitch userId={u.id} verified={u.adultVerified} />
+            </FieldRow>
+            <FieldRow label="크리에이터 등급" hint="공식 등급은 자동 갱신으로 바뀌지 않아요">
+              <GradeSelect userId={u.id} grade={u.creatorGrade} grades={CREATOR_GRADES.map((g) => ({ id: g.id, label: g.label }))} />
+            </FieldRow>
+            <FieldRow label="이용 정지" hint={suspended ? `${formatDateTime(u.suspendedUntil)}까지` : "정지 시 모든 기기에서 로그아웃돼요"}>
+              {suspended ? (
+                <ActionButton
+                  action={unsuspendUser.bind(null, u.id)}
+                  confirm={{ title: "이용 정지를 해제할까요?", description: "해제하면 사용자에게 알림이 가요.", confirmLabel: "해제" }}
+                  success="이용 정지를 해제했어요"
+                >
+                  <ShieldCheck /> 정지 해제
+                </ActionButton>
+              ) : (
+                !isSelf && u.role !== "admin" && <SuspendButton action={suspendUser.bind(null, u.id)} />
+              )}
+            </FieldRow>
+            <FieldRow label="로그인 세션" hint={`사용 중인 세션 ${detail.activeSessions}개`}>
+              <ActionButton
+                action={revokeUserSessions.bind(null, u.id)}
+                confirm={{ title: "모든 기기에서 로그아웃시킬까요?", confirmLabel: "로그아웃" }}
+                success="모든 세션을 끊었어요"
+                disabled={detail.activeSessions === 0}
+              >
+                <LogOut /> 모두 로그아웃
+              </ActionButton>
+            </FieldRow>
+          </div>
+        </Panel>
+
+        <Panel>
+          <h2 className="mb-3 text-base font-semibold">활동 요약</h2>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
+            <Stat label="캐릭터" value={num(detail.characterCount)} />
+            <Stat label="공개 캐릭터" value={num(stats.characters)} />
+            <Stat label="누적 대화" value={num(stats.chats)} />
+            <Stat label="받은 좋아요" value={num(stats.likes)} />
+            <Stat label="팔로워" value={num(stats.followers)} />
+            <Stat label="결제" value={`${num(detail.paidOrders.count)}건 · ${num(detail.paidOrders.amount)}원`} />
+          </dl>
+          <div className="mt-4 flex flex-wrap gap-3 text-sm">
+            <Link href={`/admin/characters?q=${encodeURIComponent(u.email)}`} className="text-primary hover:underline">
+              이 사용자의 캐릭터
+            </Link>
+            <Link href={`/admin/orders?q=${encodeURIComponent(u.email)}`} className="text-primary hover:underline">
+              결제 주문
+            </Link>
+          </div>
+        </Panel>
+      </div>
+
+      <AdminSection title="받은 신고" description="이 사용자 본인과 작성한 캐릭터·댓글·게시글·이미지에 들어온 최근 신고예요.">
+        {detail.reports.length === 0 ? (
+          <EmptyState>받은 신고가 없어요.</EmptyState>
+        ) : (
+          <TableFrame>
+            <Table className="min-w-[640px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="px-4">대상</TableHead>
+                  <TableHead>사유</TableHead>
+                  <TableHead>신고자</TableHead>
+                  <TableHead>상태</TableHead>
+                  <TableHead className="pr-4">접수</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {detail.reports.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="px-4">
+                      <Link
+                        href={`/admin/reports?status=${r.status}&type=${r.targetType}`}
+                        className="hover:underline"
+                      >
+                        {REPORT_TARGET_LABEL[r.targetType as ReportTarget] ?? r.targetType}
+                      </Link>
+                    </TableCell>
+                    <TableCell className="max-w-72 truncate" title={r.detail}>
+                      {reportReasonLabel(r.reason)}
+                      {r.detail && <span className="text-muted-foreground"> · {r.detail}</span>}
+                    </TableCell>
+                    <TableCell>{r.reporterName}</TableCell>
+                    <TableCell>
+                      <Pill tone={r.status === "open" ? "warn" : r.status === "resolved" ? "success" : "default"}>
+                        {REPORT_STATUS_LABEL[r.status] ?? r.status}
+                      </Pill>
+                    </TableCell>
+                    <TableCell className="pr-4 text-muted-foreground">{formatDateTime(r.createdAt)}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        )}
+      </AdminSection>
+
+      <div className="grid gap-4 xl:grid-cols-2">
+        <AdminSection title={`최근 ${POINT_NAME} 내역`}>
+          <TxTable
+            rows={detail.pointTx.map((t) => ({
+              id: t.id,
+              label: POINT_TX_LABEL[t.type] ?? t.type,
+              description: t.description,
+              amount: t.amount,
+              extra: t.bonusAmount !== 0 ? `보너스 ${num(t.bonusAmount)}` : "",
+              balance: t.balanceAfter,
+              createdAt: t.createdAt,
+            }))}
+          />
+        </AdminSection>
+        <AdminSection title={`최근 ${STAR_NAME} 내역`}>
+          <TxTable
+            rows={detail.starTx.map((t) => ({
+              id: t.id,
+              label: STAR_TX_LABEL[t.type] ?? t.type,
+              description: t.description,
+              amount: t.amount,
+              extra: "",
+              balance: t.balanceAfter,
+              createdAt: t.createdAt,
+            }))}
+          />
+        </AdminSection>
+      </div>
+    </>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="font-semibold tabular-nums">{value}</dd>
+    </div>
+  );
+}
+
+function TxTable({
+  rows,
+}: {
+  rows: { id: string; label: string; description: string; amount: number; extra: string; balance: number; createdAt: Date }[];
+}) {
+  if (rows.length === 0) return <EmptyState>내역이 없어요.</EmptyState>;
+  return (
+    <TableFrame>
+      <Table className="min-w-[520px]">
+        <TableHeader>
+          <TableRow>
+            <TableHead className="px-4">내용</TableHead>
+            <TableHead className="text-right">변동</TableHead>
+            <TableHead className="text-right">잔액</TableHead>
+            <TableHead className="pr-4">일시</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((t) => (
+            <TableRow key={t.id}>
+              <TableCell className="max-w-64 px-4">
+                <div className="flex min-w-0 flex-col">
+                  <span className="font-medium">{t.label}</span>
+                  {t.description && (
+                    <span className="truncate text-xs text-muted-foreground" title={t.description}>
+                      {t.description}
+                    </span>
+                  )}
+                </div>
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                <span className={t.amount >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                  {t.amount >= 0 ? "+" : ""}
+                  {num(t.amount)}
+                </span>
+                {t.extra && <span className="block text-[11px] text-muted-foreground">{t.extra}</span>}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">{num(t.balance)}</TableCell>
+              <TableCell className="pr-4 text-muted-foreground">{formatDateTime(t.createdAt)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </TableFrame>
+  );
+}

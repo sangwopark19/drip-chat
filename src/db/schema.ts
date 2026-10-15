@@ -1,4 +1,6 @@
 import {
+  type AnyPgColumn,
+  bigint,
   boolean,
   index,
   integer,
@@ -17,8 +19,8 @@ import {
  */
 
 const timestamps = {
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, precision: 3 })
     .notNull()
     .defaultNow()
     .$onUpdate(() => new Date()),
@@ -41,6 +43,29 @@ export const user = pgTable("user", {
   showAdult: boolean("show_adult").notNull().default(false),
   /** 콘텐츠 추천 성향: all | female | male */
   preferredGender: text("preferred_gender").notNull().default("all"),
+  /** 크리에이터 수익(스타) 잔액 */
+  stars: integer("stars").notNull().default(0),
+  /** 크리에이터 클럽 등급 (lib/creator.ts CREATOR_GRADES) */
+  creatorGrade: text("creator_grade").notNull().default("none"),
+  /** 닉네임 옆에 보여줄 대표 배지 ID */
+  representativeBadge: text("representative_badge"),
+  referralCode: text("referral_code").unique(),
+  marketingConsent: boolean("marketing_consent").notNull().default(false),
+  /** 알림 종류별 수신 여부. 키가 없으면 수신 */
+  notificationPrefs: jsonb("notification_prefs").$type<Record<string, boolean>>().notNull().default({}),
+  /** 이 시각 이후 공지가 있으면 '새 공지'로 표시 */
+  lastNoticeReadAt: timestamp("last_notice_read_at", { withTimezone: true, precision: 3 }),
+  /** 운영 정책 위반 시 이용 정지 기한과 사유 */
+  suspendedUntil: timestamp("suspended_until", { withTimezone: true, precision: 3 }),
+  suspendReason: text("suspend_reason").notNull().default(""),
+  /** 기본 프로필: 생년월일(YYYY-MM-DD), 성별, 캐릭터가 나를 인식할 상세정보 */
+  birthDate: text("birth_date"),
+  gender: text("gender").notNull().default(""),
+  profileDetail: text("profile_detail").notNull().default(""),
+  termsAgreedAt: timestamp("terms_agreed_at", { withTimezone: true, precision: 3 }),
+  marketingConsentAt: timestamp("marketing_consent_at", { withTimezone: true, precision: 3 }),
+  /** 야간(21~08시) 마케팅 수신 */
+  nightConsent: boolean("night_consent").notNull().default(false),
   ...timestamps,
 });
 
@@ -48,7 +73,7 @@ export const session = pgTable(
   "session",
   {
     id: text("id").primaryKey(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }).notNull(),
     token: text("token").notNull().unique(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
@@ -72,8 +97,8 @@ export const account = pgTable(
     accessToken: text("access_token"),
     refreshToken: text("refresh_token"),
     idToken: text("id_token"),
-    accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
-    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+    accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true, precision: 3 }),
+    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true, precision: 3 }),
     scope: text("scope"),
     password: text("password"),
     ...timestamps,
@@ -87,11 +112,19 @@ export const verification = pgTable(
     id: text("id").primaryKey(),
     identifier: text("identifier").notNull(),
     value: text("value").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }).notNull(),
     ...timestamps,
   },
   (t) => [index("verification_identifier_idx").on(t.identifier)],
 );
+
+/** Better Auth 요청 제한 카운터 (서버리스 인스턴스 간 공유) */
+export const authRateLimit = pgTable("auth_rate_limit", {
+  id: text("id").primaryKey(),
+  key: text("key").notNull().unique(),
+  count: integer("count").notNull(),
+  lastRequest: bigint("last_request", { mode: "number" }).notNull(),
+});
 
 // ── 캐릭터 ──────────────────────────────────────────────────────────────
 
@@ -100,6 +133,8 @@ export type CharacterImage = {
   url: string;
   /** 감정 라벨. AI가 응답 상태줄에 이 라벨을 쓰면 해당 이미지를 보여준다 */
   emotion: string;
+  /** 비공개 에셋: 프로필에 보이지 않고, 대화 중 등장하면 그 채팅방에서 해금된다 */
+  hidden?: boolean;
 };
 
 export type CharacterDetails = {
@@ -134,9 +169,23 @@ export type StartingScenario = {
 
 export type KeywordBook = {
   id: string;
+  /** 관리용 제목 (AI에는 전달하지 않는다) */
+  title?: string;
   /** 최근 대화에 이 키워드 중 하나라도 등장하면 content를 프롬프트에 주입한다 */
   keywords: string[];
   content: string;
+};
+
+/** 캐릭터 음성 (Venice TTS 모델·보이스) */
+export type CharacterVoice = { model: string; voice: string };
+
+/** 제작자 권장 채팅 설정. 값이 있으면 사용자가 바꿀 수 없다 */
+export type CharacterChatSettings = {
+  outputLevel?: number;
+  thinkingLevel?: string;
+  storyMode?: boolean;
+  /** 사용자가 늘릴 수 있는 로어북 적용 개수 상한 (최대 LOREBOOK_MAX_LIMIT) */
+  lorebookMax?: number;
 };
 
 export const categories = pgTable("categories", {
@@ -164,7 +213,7 @@ export const characters = pgTable(
     /** 제작자 코멘트 */
     creatorComment: text("creator_comment").notNull().default(""),
     categoryId: text("category_id").references(() => categories.id, { onDelete: "set null" }),
-    /** draft | published */
+    /** draft | published | deleted(소프트 삭제: 기존 대화방에 '삭제된 캐릭터'로 표시) */
     status: text("status").notNull().default("draft"),
     /** public | private | link */
     visibility: text("visibility").notNull().default("public"),
@@ -172,11 +221,25 @@ export const characters = pgTable(
     targetGender: text("target_gender").notNull().default("all"),
     isAdult: boolean("is_adult").notNull().default(false),
     isOfficial: boolean("is_official").notNull().default(false),
+    /** 드립 단독 공개 작품 (크리에이터 수익 적립률 우대) */
+    isExclusive: boolean("is_exclusive").notNull().default(false),
+    /** 2차 창작 등 비상업 작품: 보너스 드립·무료 모델로만 대화할 수 있다 */
+    nonCommercial: boolean("non_commercial").notNull().default(false),
+    /** ok | hidden(운영자 숨김) | violated(정책 위반, 대화 불가) */
+    moderation: text("moderation").notNull().default("ok"),
+    voice: jsonb("voice").$type<CharacterVoice | null>(),
+    /** 단독 공개를 켠 시각 (EXCLUSIVE_LOCK_DAYS 동안 끌 수 없다) */
+    exclusiveSince: timestamp("exclusive_since", { withTimezone: true, precision: 3 }),
+    /** 등록 심사: pending | approved | rejected. 공개 목록에는 approved만 노출 */
+    reviewStatus: text("review_status").notNull().default("approved"),
+    /** 제작자에게 보여 주는 심사 사유 (반려 사유·자동 심사 메모). 운영 기록은 admin_actions */
+    reviewNote: text("review_note").notNull().default(""),
+    chatSettings: jsonb("chat_settings").$type<CharacterChatSettings>().notNull().default({}),
     recommendedModel: text("recommended_model"),
     chatCount: integer("chat_count").notNull().default(0),
     likeCount: integer("like_count").notNull().default(0),
     commentCount: integer("comment_count").notNull().default(0),
-    publishedAt: timestamp("published_at", { withTimezone: true }),
+    publishedAt: timestamp("published_at", { withTimezone: true, precision: 3 }),
     ...timestamps,
   },
   (t) => [
@@ -189,8 +252,29 @@ export const characters = pgTable(
 export const tags = pgTable("tags", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: text("name").notNull().unique(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** 운영자가 고른 대표 태그 (탐색 칩) */
+  isPrimary: boolean("is_primary").notNull().default(false),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
 });
+
+/** 대표 태그 신설 요청 */
+export const tagRequests = pgTable(
+  "tag_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    reason: text("reason").notNull().default(""),
+    /** pending | approved | rejected */
+    status: text("status").notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true, precision: 3 }),
+  },
+  (t) => [index("tag_requests_status_idx").on(t.status, t.createdAt)],
+);
 
 export const characterTags = pgTable(
   "character_tags",
@@ -215,9 +299,9 @@ export const likes = pgTable(
     characterId: uuid("character_id")
       .notNull()
       .references(() => characters.id, { onDelete: "cascade" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.characterId] })],
+  (t) => [primaryKey({ columns: [t.userId, t.characterId] }), index("likes_character_idx").on(t.characterId, t.createdAt)],
 );
 
 export const follows = pgTable(
@@ -229,7 +313,7 @@ export const follows = pgTable(
     followingId: text("following_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.followerId, t.followingId] }), index("follows_following_idx").on(t.followingId)],
 );
@@ -244,10 +328,147 @@ export const comments = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** 답글이면 원 댓글 ID */
+    parentId: uuid("parent_id").references((): AnyPgColumn => comments.id, { onDelete: "cascade" }),
     content: text("content").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** 제작자가 고정한 댓글 */
+    pinned: boolean("pinned").notNull().default(false),
+    likeCount: integer("like_count").notNull().default(0),
+    /** 후원과 함께 남긴 댓글이면 후원 드립 */
+    donationAmount: integer("donation_amount").notNull().default(0),
+    editedAt: timestamp("edited_at", { withTimezone: true, precision: 3 }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("comments_character_idx").on(t.characterId, t.createdAt)],
+  (t) => [index("comments_character_idx").on(t.characterId, t.createdAt), index("comments_parent_idx").on(t.parentId)],
+);
+
+export const commentLikes = pgTable(
+  "comment_likes",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    commentId: uuid("comment_id")
+      .notNull()
+      .references(() => comments.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.commentId] })],
+);
+
+/** 캐릭터·태그 차단 (사용자 차단은 user_blocks) */
+export const contentBlocks = pgTable(
+  "content_blocks",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** character | tag */
+    kind: text("kind").notNull(),
+    /** 캐릭터 ID 또는 태그 이름 */
+    value: text("value").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.kind, t.value] })],
+);
+
+/** 크리에이터 게시글 */
+export const posts = pgTable(
+  "posts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    authorId: text("author_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    images: jsonb("images").$type<string[]>().notNull().default([]),
+    /** 성인 이미지·텍스트 포함 */
+    isAdult: boolean("is_adult").notNull().default(false),
+    pinned: boolean("pinned").notNull().default(false),
+    /** ok | hidden */
+    moderation: text("moderation").notNull().default("ok"),
+    likeCount: integer("like_count").notNull().default(0),
+    commentCount: integer("comment_count").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index("posts_author_idx").on(t.authorId, t.createdAt)],
+);
+
+export const postLikes = pgTable(
+  "post_likes",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.postId] })],
+);
+
+export const postComments = pgTable(
+  "post_comments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    postId: uuid("post_id")
+      .notNull()
+      .references(() => posts.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    likeCount: integer("like_count").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("post_comments_post_idx").on(t.postId, t.createdAt)],
+);
+
+export const postCommentLikes = pgTable(
+  "post_comment_likes",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    commentId: uuid("comment_id")
+      .notNull()
+      .references(() => postComments.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.commentId] })],
+);
+
+/** 캐릭터 임시 저장 내역 (제작 중 스냅샷, 공개 캐릭터의 수정 초안) */
+export const characterDrafts = pgTable(
+  "character_drafts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** 수정 초안이면 원본 캐릭터 */
+    characterId: uuid("character_id").references(() => characters.id, { onDelete: "cascade" }),
+    name: text("name").notNull().default(""),
+    /** 에디터 폼 전체 (lib/validation/character.ts 형식) */
+    data: jsonb("data").$type<Record<string, unknown>>().notNull(),
+    ...timestamps,
+  },
+  (t) => [index("character_drafts_user_idx").on(t.userId, t.updatedAt)],
+);
+
+export const userBlocks = pgTable(
+  "user_blocks",
+  {
+    blockerId: text("blocker_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    blockedId: text("blocked_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.blockerId, t.blockedId] })],
 );
 
 // ── 대화 ────────────────────────────────────────────────────────────────
@@ -261,6 +482,9 @@ export const personas = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
+    /** female | male | '' (비공개) */
+    gender: text("gender").notNull().default(""),
+    age: text("age").notNull().default(""),
     isDefault: boolean("is_default").notNull().default(false),
     ...timestamps,
   },
@@ -281,11 +505,38 @@ export const chatRooms = pgTable(
     /** characters.scenarios 의 인덱스 */
     scenarioIndex: integer("scenario_index").notNull().default(0),
     personaId: uuid("persona_id").references(() => personas.id, { onDelete: "set null" }),
-    /** 유저노트: 매 턴 프롬프트에 포함되는 사용자 메모 */
+    /** 방 전용 메모 (유저노트 라이브러리 이전부터 쓰던 값). userNoteId가 있으면 그쪽이 우선 */
     userNote: text("user_note").notNull().default(""),
+    /** 이 방에 적용한 유저노트 (user_notes) */
+    userNoteId: uuid("user_note_id").references((): AnyPgColumn => userNotes.id, { onDelete: "set null" }),
+    /** 메모리북: 대화를 자동 요약한 장기 기억 (사용자가 고칠 수 있다) */
+    memoryBook: text("memory_book").notNull().default(""),
+    memoryBookAuto: boolean("memory_book_auto").notNull().default(true),
+    /** 메모리북에 반영된 마지막 메시지 시각 */
+    memoryBookUntil: timestamp("memory_book_until", { withTimezone: true, precision: 3 }),
+    /** 세부기억: 과거 대화 요약 조각을 관련도 순으로 불러온다 */
+    detailedMemory: boolean("detailed_memory").notNull().default(false),
+    /** 세부기억으로 한 번에 불러올 조각 수 */
+    memoryChunks: integer("memory_chunks").notNull().default(5),
+    /** 소설 모드: 지문 중심의 서술형 응답 */
+    storyMode: boolean("story_mode").notNull().default(false),
+    /** 채팅방 스타일 (말풍선 색 등) */
+    style: jsonb("style").$type<{ bubble?: string }>().notNull().default({}),
+    /** 유저 사칭 모드: AI가 사용자 쪽 행동·대사도 함께 서술한다 */
+    impersonation: boolean("impersonation").notNull().default(false),
+    /** 채팅 이미지(감정·장면 이미지) 표시 */
+    imagesEnabled: boolean("images_enabled").notNull().default(true),
+    /** 답변마다 장면 이미지 자동 생성 */
+    autoImage: boolean("auto_image").notNull().default(false),
+    /** 로어북 적용 개수 (기본 LOREBOOK_FREE_ENTRIES, 넘으면 추가 차감) */
+    lorebookLimit: integer("lorebook_limit").notNull().default(5),
+    /** 이 방에서 해금된 비공개 에셋 ID */
+    unlockedImages: jsonb("unlocked_images").$type<string[]>().notNull().default([]),
+    /** 분기로 만든 방이면 원본 방 */
+    branchedFrom: uuid("branched_from"),
     modelId: text("model_id"),
     messageCount: integer("message_count").notNull().default(0),
-    lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
+    lastMessageAt: timestamp("last_message_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
     ...timestamps,
   },
   (t) => [
@@ -299,6 +550,8 @@ export type MessageMeta = {
   location?: string;
   emotion?: string;
 };
+
+export type MessageAttachment = { type: "image"; url: string; prompt: string; generationId: string };
 
 export const messages = pgTable(
   "messages",
@@ -314,11 +567,80 @@ export const messages = pgTable(
     /** 재생성으로 만들어진 이전 답변들 (content 포함 전체 후보) */
     variants: jsonb("variants").$type<string[]>().notNull().default([]),
     meta: jsonb("meta").$type<MessageMeta>().notNull().default({}),
+    /** 대화 중 생성한 장면 이미지 등 */
+    attachments: jsonb("attachments").$type<MessageAttachment[]>().notNull().default([]),
+    /** 이 답변을 만들 때 불러온 세부기억 조각 ID */
+    appliedMemoryIds: jsonb("applied_memory_ids").$type<string[]>().notNull().default([]),
+    /** 음성 듣기 캐시: content 해시가 같을 때만 재사용 */
+    audio: jsonb("audio").$type<{ url: string; hash: string } | null>(),
     modelId: text("model_id"),
     cost: integer("cost").notNull().default(0),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** cost 중 유료 드립으로 결제된 몫 (크리에이터 수익 정산 기준) */
+    paidCost: integer("paid_cost").notNull().default(0),
+    /** 사용자가 내용을 직접 고친 시각 (신고 검토 때 원본이 아님을 표시) */
+    editedAt: timestamp("edited_at", { withTimezone: true, precision: 3 }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("messages_room_idx").on(t.roomId, t.createdAt)],
+  (t) => [index("messages_room_idx").on(t.roomId, t.createdAt), index("messages_created_idx").on(t.createdAt)],
+);
+
+/** 세부기억 조각: 오래된 대화 구간의 요약 */
+export const roomMemories = pgTable(
+  "room_memories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => chatRooms.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    /** 요약한 구간의 시작·끝 메시지 시각 */
+    startAt: timestamp("start_at", { withTimezone: true, precision: 3 }).notNull(),
+    endAt: timestamp("end_at", { withTimezone: true, precision: 3 }).notNull(),
+    /** Venice 임베딩 (없으면 키워드 매칭으로 대체) */
+    embedding: jsonb("embedding").$type<number[] | null>(),
+    ...timestamps,
+  },
+  // 같은 구간을 두 번 요약하지 않도록 (응답 후 갱신과 백필이 겹칠 때)
+  (t) => [uniqueIndex("room_memories_segment_idx").on(t.roomId, t.endAt)],
+);
+
+/** 유저노트 라이브러리: 여러 방에서 골라 쓰는 사용자 메모 */
+export const userNotes = pgTable(
+  "user_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** 이 캐릭터 전용 노트 (없으면 모든 캐릭터에서 사용) */
+    characterId: uuid("character_id").references(() => characters.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    content: text("content").notNull(),
+    /** 4,000자 확장 (메시지마다 추가 차감) */
+    extended: boolean("extended").notNull().default(false),
+    ...timestamps,
+  },
+  (t) => [index("user_notes_user_idx").on(t.userId)],
+);
+
+/** 답변 평가 (좋아요/아쉬워요 + 사유). 모델 품질 지표로 쓴다 */
+export const messageFeedback = pgTable(
+  "message_feedback",
+  {
+    messageId: text("message_id")
+      .primaryKey()
+      .references(() => messages.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** like | dislike */
+    rating: text("rating").notNull(),
+    reason: text("reason").notNull().default(""),
+    detail: text("detail").notNull().default(""),
+    modelId: text("model_id"),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("message_feedback_model_idx").on(t.modelId, t.createdAt)],
 );
 
 // ── 모델 카탈로그 · 포인트 ──────────────────────────────────────────────
@@ -337,6 +659,28 @@ export const aiModels = pgTable("ai_models", {
   supportsReasoning: boolean("supports_reasoning").notNull().default(false),
   contextTokens: integer("context_tokens").notNull().default(128000),
   maxOutputTokens: integer("max_output_tokens").notNull().default(4096),
+  /** 모델 선택 화면 표시용: '' | new | hot | best | sale */
+  badge: text("badge").notNull().default(""),
+  /** 할인 전 차감액 (badge=sale일 때 취소선으로 표시) */
+  listCost: integer("list_cost"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  ...timestamps,
+});
+
+/** Venice 이미지 모델 카탈로그 */
+export const imageModels = pgTable("image_models", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  /** 이미지 1장당 차감 드립 */
+  cost: integer("cost").notNull().default(10),
+  enabled: boolean("enabled").notNull().default(true),
+  isDefault: boolean("is_default").notNull().default(false),
+  /** aspect: aspect_ratio, pixel: width/height */
+  sizing: text("sizing").notNull().default("aspect"),
+  aspectRatios: jsonb("aspect_ratios").$type<string[]>().notNull().default(["1:1", "3:4", "9:16"]),
+  /** 성인 인증 사용자의 성인 이미지 생성 허용 */
+  allowsAdult: boolean("allows_adult").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
   ...timestamps,
 });
@@ -350,13 +694,39 @@ export const pointTransactions = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     /** 양수: 적립, 음수: 사용 */
     amount: integer("amount").notNull(),
+    /** amount 중 보너스(이벤트) 드립 몫 */
+    bonusAmount: integer("bonus_amount").notNull().default(0),
     balanceAfter: integer("balance_after").notNull(),
-    /** signup | checkin | charge | chat | refund | admin */
+    /** lib/points.ts PointTxType */
     type: text("type").notNull(),
     description: text("description").notNull().default(""),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** 캐릭터 대화에 쓰거나 돌려받은 드립이면 그 캐릭터 (크리에이터 수익 정산 기준) */
+    characterId: uuid("character_id").references((): AnyPgColumn => characters.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("point_tx_user_idx").on(t.userId, t.createdAt)],
+  (t) => [index("point_tx_user_idx").on(t.userId, t.createdAt), index("point_tx_character_idx").on(t.characterId, t.createdAt)],
+);
+
+/**
+ * 드립 묶음. paid(충전)는 만료가 없고, bonus(출석·이벤트·쿠폰)는 만료될 수 있다.
+ * user.points = 만료되지 않은 묶음의 remaining 합계 (lib/points.ts가 함께 갱신한다).
+ */
+export const pointLots = pgTable(
+  "point_lots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** paid | bonus */
+    kind: text("kind").notNull(),
+    amount: integer("amount").notNull(),
+    remaining: integer("remaining").notNull(),
+    source: text("source").notNull().default(""),
+    expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("point_lots_user_idx").on(t.userId, t.remaining), index("point_lots_expiry_idx").on(t.expiresAt)],
 );
 
 export const checkIns = pgTable(
@@ -367,9 +737,260 @@ export const checkIns = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     /** KST 기준 YYYY-MM-DD */
     day: text("day").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /** 지급한 드립 (연속 출석 보너스 포함) */
+    reward: integer("reward").notNull().default(0),
+    /** 출석 플러스 보너스 지급 여부 */
+    plus: boolean("plus").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
+);
+
+/** 룰렛: KST 하루 1회 */
+export const spins = pgTable(
+  "spins",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    reward: integer("reward").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.day] })],
+);
+
+export const coupons = pgTable("coupons", {
+  /** 대문자 쿠폰 코드 */
+  code: text("code").primaryKey(),
+  title: text("title").notNull(),
+  reward: integer("reward").notNull(),
+  /** 지급한 보너스 드립 유효기간(일). 없으면 만료 없음 */
+  bonusExpiresDays: integer("bonus_expires_days"),
+  maxRedemptions: integer("max_redemptions"),
+  redeemedCount: integer("redeemed_count").notNull().default(0),
+  startsAt: timestamp("starts_at", { withTimezone: true, precision: 3 }),
+  endsAt: timestamp("ends_at", { withTimezone: true, precision: 3 }),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+});
+
+export const couponRedemptions = pgTable(
+  "coupon_redemptions",
+  {
+    code: text("code")
+      .notNull()
+      .references(() => coupons.code, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.code, t.userId] })],
+);
+
+/** 추천인: 가입자(referee)마다 추천인은 한 명 */
+export const referrals = pgTable(
+  "referrals",
+  {
+    refereeId: text("referee_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    referrerId: text("referrer_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("referrals_referrer_idx").on(t.referrerId)],
+);
+
+/** 결제 주문 (충전·패스). provider: mock | toss */
+export const orders = pgTable(
+  "orders",
+  {
+    /** 결제사에 넘기는 주문번호 (ord_xxx) */
+    id: text("id").primaryKey(),
+    /** 탈퇴해도 거래 기록은 법정 보관 기간 동안 남긴다 (사용자 연결만 끊는다) */
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    /** charge | pass */
+    kind: text("kind").notNull(),
+    productId: text("product_id").notNull(),
+    orderName: text("order_name").notNull(),
+    /** 결제 금액(원) */
+    amount: integer("amount").notNull(),
+    /** pending | paid | failed | canceled */
+    status: text("status").notNull().default("pending"),
+    provider: text("provider").notNull(),
+    paymentKey: text("payment_key"),
+    method: text("method"),
+    failReason: text("fail_reason"),
+    /** 자동 충전으로 만들어진 주문 */
+    auto: boolean("auto").notNull().default(false),
+    paidAt: timestamp("paid_at", { withTimezone: true, precision: 3 }),
+    ...timestamps,
+  },
+  (t) => [index("orders_user_idx").on(t.userId, t.createdAt)],
+);
+
+/** 보유 패스 (무제한 이용권·출석 플러스·메모리+) */
+export const userPasses = pgTable(
+  "user_passes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** lib/passes.ts PASS_PRODUCTS의 id */
+    productId: text("product_id").notNull(),
+    /** unlimited | checkin_plus | memory_plus */
+    kind: text("kind").notNull(),
+    orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
+    startsAt: timestamp("starts_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }).notNull(),
+    canceledAt: timestamp("canceled_at", { withTimezone: true, precision: 3 }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("user_passes_user_idx").on(t.userId, t.expiresAt)],
+);
+
+/** 자동 충전 설정: 잔액이 threshold 아래로 내려가면 productId를 충전한다 */
+export const autoRecharges = pgTable("auto_recharges", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  threshold: integer("threshold").notNull().default(50),
+  productId: text("product_id").notNull(),
+  lastChargedAt: timestamp("last_charged_at", { withTimezone: true, precision: 3 }),
+  failCount: integer("fail_count").notNull().default(0),
+  ...timestamps,
+});
+
+// ── 크리에이터 수익 ─────────────────────────────────────────────────────
+
+/** 스타(크리에이터 수익) 거래 내역 */
+export const starTransactions = pgTable(
+  "star_transactions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    amount: integer("amount").notNull(),
+    balanceAfter: integer("balance_after").notNull(),
+    /** chat | donation | exchange | payout | refund | admin */
+    type: text("type").notNull(),
+    characterId: uuid("character_id").references(() => characters.id, { onDelete: "set null" }),
+    description: text("description").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("star_tx_user_idx").on(t.userId, t.createdAt)],
+);
+
+/** 일별·캐릭터별 대화 수익 정산 결과 (cron이 전날분을 집계) */
+export const creatorEarnings = pgTable(
+  "creator_earnings",
+  {
+    /** KST YYYY-MM-DD */
+    day: text("day").notNull(),
+    characterId: uuid("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    creatorId: text("creator_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** 그날 이 캐릭터 대화에 쓰인 유료 드립 */
+    paidSpent: integer("paid_spent").notNull(),
+    /** 사용자 메시지 수 */
+    chats: integer("chats").notNull().default(0),
+    stars: integer("stars").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.characterId] }), index("creator_earnings_creator_idx").on(t.creatorId, t.day)],
+);
+
+/** 후원: 사용자가 드립으로 크리에이터를 응원한다 */
+export const donations = pgTable(
+  "donations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    fromUserId: text("from_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    toUserId: text("to_user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    characterId: uuid("character_id").references(() => characters.id, { onDelete: "set null" }),
+    amount: integer("amount").notNull(),
+    stars: integer("stars").notNull(),
+    message: text("message").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("donations_to_idx").on(t.toUserId, t.createdAt), index("donations_from_idx").on(t.fromUserId, t.createdAt)],
+);
+
+/** 스타 정산(현금화) 신청. 운영자가 확인 후 처리한다 */
+export const payoutRequests = pgTable(
+  "payout_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    stars: integer("stars").notNull(),
+    /** requested | paid | rejected */
+    status: text("status").notNull().default("requested"),
+    note: text("note").notNull().default(""),
+    adminNote: text("admin_note").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    processedAt: timestamp("processed_at", { withTimezone: true, precision: 3 }),
+  },
+  (t) => [index("payout_requests_status_idx").on(t.status, t.createdAt)],
+);
+
+export const userBadges = pgTable(
+  "user_badges",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** lib/badges.ts BADGES의 id */
+    badgeId: text("badge_id").notNull(),
+    earnedAt: timestamp("earned_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.badgeId] })],
+);
+
+// ── 이미지 생성 ─────────────────────────────────────────────────────────
+
+export const imageGenerations = pgTable(
+  "image_generations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    characterId: uuid("character_id").references(() => characters.id, { onDelete: "set null" }),
+    roomId: uuid("room_id").references(() => chatRooms.id, { onDelete: "set null" }),
+    prompt: text("prompt").notNull(),
+    negativePrompt: text("negative_prompt").notNull().default(""),
+    modelId: text("model_id").notNull(),
+    aspectRatio: text("aspect_ratio").notNull().default("1:1"),
+    /** 한 번에 여러 장을 만들 때 같은 묶음 ID */
+    batchId: uuid("batch_id"),
+    /** 대화 중 장면 이미지면 해당 메시지 */
+    messageId: text("message_id"),
+    style: text("style").notNull().default(""),
+    url: text("url").notNull(),
+    cost: integer("cost").notNull().default(0),
+    /** 1~5 별점 */
+    rating: integer("rating"),
+    /** 아쉬워요 사유 코드 */
+    feedback: text("feedback").notNull().default(""),
+    isAdult: boolean("is_adult").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("image_gen_user_idx").on(t.userId, t.createdAt), index("image_gen_batch_idx").on(t.batchId)],
 );
 
 // ── 운영 ────────────────────────────────────────────────────────────────
@@ -382,9 +1003,26 @@ export const banners = pgTable("banners", {
   imageUrl: text("image_url"),
   href: text("href").notNull().default("/"),
   tags: jsonb("tags").$type<string[]>().notNull().default([]),
+  /** hero(홈 상단 캐러셀) | strip(띠 배너) | popup(홈 진입 팝업) */
+  type: text("type").notNull().default("hero"),
+  startsAt: timestamp("starts_at", { withTimezone: true, precision: 3 }),
+  endsAt: timestamp("ends_at", { withTimezone: true, precision: 3 }),
   sortOrder: integer("sort_order").notNull().default(0),
   active: boolean("active").notNull().default(true),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+});
+
+/** 운영자가 구성하는 홈 섹션. kind별 조회 규칙은 lib/queries/home.ts */
+export const homeSections = pgTable("home_sections", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  title: text("title").notNull(),
+  /** trending | popular | new | official | exclusive | female | male | category | tag */
+  kind: text("kind").notNull(),
+  /** category id 또는 tag 이름 */
+  param: text("param").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
+  active: boolean("active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
 });
 
 export const reports = pgTable(
@@ -394,18 +1032,145 @@ export const reports = pgTable(
     reporterId: text("reporter_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    /** character | comment | message */
+    /** lib/moderation.ts REPORT_TARGETS */
     targetType: text("target_type").notNull(),
     targetId: text("target_id").notNull(),
+    /** 신고 유형 코드 (lib/moderation.ts REPORT_REASONS) */
     reason: text("reason").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    detail: text("detail").notNull().default(""),
+    /** open | resolved | dismissed */
+    status: text("status").notNull().default("open"),
+    adminNote: text("admin_note").notNull().default(""),
+    handledBy: text("handled_by").references(() => user.id, { onDelete: "set null" }),
+    handledAt: timestamp("handled_at", { withTimezone: true, precision: 3 }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("reports_unique_idx").on(t.reporterId, t.targetType, t.targetId)],
+  (t) => [
+    uniqueIndex("reports_unique_idx").on(t.reporterId, t.targetType, t.targetId),
+    index("reports_target_idx").on(t.targetType, t.targetId, t.status),
+    index("reports_status_idx").on(t.status, t.createdAt),
+  ],
 );
+
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** lib/notifications.ts NOTIFICATION_TYPES */
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    href: text("href"),
+    imageUrl: text("image_url"),
+    readAt: timestamp("read_at", { withTimezone: true, precision: 3 }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)],
+);
+
+export const notices = pgTable(
+  "notices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** notice | event | update | policy */
+    category: text("category").notNull().default("notice"),
+    title: text("title").notNull(),
+    /** 줄바꿈을 유지하는 일반 텍스트 */
+    body: text("body").notNull(),
+    pinned: boolean("pinned").notNull().default(false),
+    published: boolean("published").notNull().default(true),
+    publishedAt: timestamp("published_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (t) => [index("notices_published_idx").on(t.published, t.publishedAt)],
+);
+
+/** 성인 인증 신청. 본인인증 연동 전까지 운영자가 확인 후 승인한다 */
+export const adultVerifications = pgTable(
+  "adult_verifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    birthYear: integer("birth_year").notNull(),
+    /** pending | approved | rejected */
+    status: text("status").notNull().default("pending"),
+    note: text("note").notNull().default(""),
+    reviewedBy: text("reviewed_by").references(() => user.id, { onDelete: "set null" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true, precision: 3 }),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("adult_verifications_status_idx").on(t.status, t.createdAt)],
+);
+
+/** 고정 창(window) 요청 빈도 제한 */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull().default(0),
+  resetAt: timestamp("reset_at", { withTimezone: true, precision: 3 }).notNull(),
+});
+
+/** 관리자 조치 기록 (내부용, 사용자에게 보이지 않는다) */
+export const adminActions = pgTable(
+  "admin_actions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    adminId: text("admin_id").references(() => user.id, { onDelete: "set null" }),
+    /** character | user | comment | post | image | report ... */
+    targetType: text("target_type").notNull(),
+    targetId: text("target_id").notNull(),
+    action: text("action").notNull(),
+    note: text("note").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("admin_actions_target_idx").on(t.targetType, t.targetId, t.createdAt)],
+);
+
+/** 검색어 로그 (인기 검색어 집계) */
+export const searchLogs = pgTable(
+  "search_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    query: text("query").notNull(),
+    userId: text("user_id"),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("search_logs_created_idx").on(t.createdAt)],
+);
+
+/** 탈퇴 이력: 같은 이메일로 일정 기간 재가입을 막는다 (이메일은 해시로만 보관) */
+export const deletedAccounts = pgTable("deleted_accounts", {
+  emailHash: text("email_hash").primaryKey(),
+  reason: text("reason").notNull().default(""),
+  deletedAt: timestamp("deleted_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+});
+
+/** 운영 중 바꾸는 설정값 (lib/settings.ts) */
+export const appSettings = pgTable("app_settings", {
+  key: text("key").primaryKey(),
+  value: jsonb("value").$type<unknown>().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, precision: 3 })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date()),
+});
 
 export type User = typeof user.$inferSelect;
 export type Character = typeof characters.$inferSelect;
 export type ChatRoom = typeof chatRooms.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type AiModel = typeof aiModels.$inferSelect;
+export type ImageModel = typeof imageModels.$inferSelect;
 export type Persona = typeof personas.$inferSelect;
+export type UserNote = typeof userNotes.$inferSelect;
+export type RoomMemory = typeof roomMemories.$inferSelect;
+export type Order = typeof orders.$inferSelect;
+export type UserPass = typeof userPasses.$inferSelect;
+export type Notice = typeof notices.$inferSelect;
+export type Notification = typeof notifications.$inferSelect;
+export type Post = typeof posts.$inferSelect;
+export type ImageGeneration = typeof imageGenerations.$inferSelect;

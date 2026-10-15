@@ -1,0 +1,171 @@
+"use client";
+
+import { Minus, Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { AUTO_IMAGE_DISCOUNT, BUBBLE_COLORS, LOREBOOK_EXTRA_COST, LOREBOOK_FREE_ENTRIES, POINT_NAME } from "@/lib/config";
+import { cn } from "@/lib/utils";
+import { DeviceSettingsFields, Segmented, SettingRow, SwitchRow } from "../settings-fields";
+import type { ChatCharacter, RoomState } from "../types";
+
+/** 채팅방 설정: 방 단위(서버 저장) + 기기 단위(이 기기의 모든 대화) */
+export function SettingsPanel({
+  open,
+  onOpenChange,
+  room,
+  patchRoom,
+  character,
+  supportsReasoning,
+  freeModel,
+  sceneImageCost,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  room: RoomState;
+  patchRoom: (patch: Partial<RoomState>) => void;
+  character: ChatCharacter;
+  supportsReasoning: boolean;
+  freeModel: boolean;
+  sceneImageCost: number | null;
+}) {
+  const storyFixed = character.chatSettings.storyMode !== undefined;
+  const storyMode = character.chatSettings.storyMode ?? room.storyMode;
+  const autoCost = sceneImageCost === null ? null : Math.round(sceneImageCost * (1 - AUTO_IMAGE_DISCOUNT));
+  const lorebookExtra = Math.max(0, room.lorebookLimit - LOREBOOK_FREE_ENTRIES);
+
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+        <SheetHeader>
+          <SheetTitle>채팅방 설정</SheetTitle>
+          <SheetDescription>위쪽은 이 대화방에만, 아래쪽은 이 기기의 모든 대화에 적용돼요.</SheetDescription>
+        </SheetHeader>
+        <div className="flex flex-col gap-5 px-4 pb-8">
+          <p className="text-xs font-semibold text-muted-foreground">이 대화방</p>
+
+          <SettingRow
+            label="대화 모드"
+            fixed={storyFixed}
+            hint={storyMode ? "소설처럼 지문 중심으로 길게 서술하고, 말풍선 대신 본문으로 보여 줘요." : "말풍선으로 주고받는 대화형이에요."}
+          >
+            <Segmented
+              label="대화 모드"
+              value={storyMode ? "story" : "chat"}
+              disabled={storyFixed}
+              options={[
+                { value: "chat", label: "채팅 모드" },
+                { value: "story", label: "소설 모드" },
+              ]}
+              onChange={(v) => patchRoom({ storyMode: v === "story" })}
+            />
+          </SettingRow>
+
+          <SwitchRow
+            id="impersonation"
+            label="유저 사칭 모드"
+            hint="캐릭터가 내 행동·대사까지 이야기 흐름에 맞게 함께 써요. 내가 보낸 의도는 바꾸지 않아요."
+            checked={room.impersonation}
+            onCheckedChange={(v) => patchRoom({ impersonation: v })}
+          />
+
+          <SwitchRow
+            id="images-enabled"
+            label="채팅 이미지"
+            hint="감정 이미지와 장면 이미지를 대화에 보여 줘요."
+            checked={room.imagesEnabled}
+            onCheckedChange={(v) => patchRoom({ imagesEnabled: v, ...(v ? {} : { autoImage: false }) })}
+          />
+
+          {sceneImageCost !== null && (
+            <SwitchRow
+              id="auto-image"
+              label="장면 이미지 자동 생성"
+              disabled={!room.imagesEnabled}
+              hint={
+                <>
+                  켠 뒤부터 새 답변마다 장면 이미지를 1장씩 만들어요. 장당 {autoCost?.toLocaleString()}
+                  {POINT_NAME}({Math.round(AUTO_IMAGE_DISCOUNT * 100)}% 할인, 정가 {sceneImageCost.toLocaleString()}
+                  {POINT_NAME})이 차감돼요. 다시 만들기·지난 답변은 정가예요.
+                </>
+              }
+              checked={room.autoImage && room.imagesEnabled}
+              onCheckedChange={(v) => patchRoom({ autoImage: v })}
+            />
+          )}
+
+          <SettingRow label="내 말풍선 색">
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="말풍선 색">
+              {BUBBLE_COLORS.map((b) => (
+                <button
+                  key={b.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={room.bubble === b.value}
+                  onClick={() => patchRoom({ bubble: b.value })}
+                  className={cn(
+                    "rounded-full px-3 py-1.5 text-xs ring-1 transition",
+                    b.className,
+                    room.bubble === b.value ? "outline-2 outline-offset-2 outline-primary" : "opacity-80 hover:opacity-100",
+                  )}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </SettingRow>
+
+          {character.lorebookCount > 0 && (
+            <SettingRow
+              label="로어북 최대 적용 개수"
+              hint={
+                <>
+                  대화에 키워드가 나온 설정을 최대 몇 개까지 함께 보낼지 정해요. {LOREBOOK_FREE_ENTRIES}개까지는 무료이고, 넘으면
+                  실제로 적용된 개수만큼 개당 {LOREBOOK_EXTRA_COST}
+                  {POINT_NAME}이 더해져요. (제작자 상한 {character.lorebookMax}개)
+                  {room.lorebookAdjusted && <span className="mt-1 block text-amber-400">제작자 설정이 바뀌어 {room.lorebookLimit}개로 조정했어요.</span>}
+                </>
+              }
+            >
+              <div className="flex items-center gap-3">
+                <Button
+                  size="icon"
+                  variant="secondary"
+                  aria-label="줄이기"
+                  disabled={room.lorebookLimit <= 1}
+                  onClick={() => patchRoom({ lorebookLimit: room.lorebookLimit - 1, lorebookAdjusted: false })}
+                >
+                  <Minus />
+                </Button>
+                <span className="w-16 text-center text-sm font-semibold tabular-nums">{room.lorebookLimit}개</span>
+                <Button
+                  size="icon"
+                  variant="secondary"
+                  aria-label="늘리기"
+                  disabled={room.lorebookLimit >= character.lorebookMax}
+                  onClick={() => patchRoom({ lorebookLimit: room.lorebookLimit + 1, lorebookAdjusted: false })}
+                >
+                  <Plus />
+                </Button>
+                {lorebookExtra > 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    최대 +{(lorebookExtra * LOREBOOK_EXTRA_COST).toLocaleString()}
+                    {POINT_NAME}
+                  </span>
+                )}
+              </div>
+            </SettingRow>
+          )}
+
+          <Separator />
+          <p className="text-xs font-semibold text-muted-foreground">이 기기의 모든 대화</p>
+          <DeviceSettingsFields
+            supportsReasoning={supportsReasoning}
+            freeModel={freeModel}
+            fixed={{ outputLevel: character.chatSettings.outputLevel, thinkingLevel: character.chatSettings.thinkingLevel }}
+          />
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}

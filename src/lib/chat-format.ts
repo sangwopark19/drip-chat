@@ -47,6 +47,73 @@ export function splitSegments(body: string): Segment[] {
   return segments;
 }
 
+/**
+ * 채팅 단축어. 메시지 맨 앞에 쓰면 이번 답변에만 특별 지시를 더한다.
+ * 한 메시지에 하나만 쓸 수 있다.
+ */
+export const SHORTCUTS = [
+  {
+    command: "/반복금지",
+    label: "반복 금지",
+    description: "같은 대사·전개를 되풀이하지 않게 해요",
+    instruction: "직전 답변들과 같은 표현·대사·전개를 반복하지 말고, 새로운 방식으로 이야기를 진행하라.",
+  },
+  {
+    command: "/시간경과",
+    label: "시간 경과",
+    description: "며칠 뒤 시점으로 건너뛰어 이야기를 이어가요",
+    instruction: "이야기 속 시간을 며칠 뒤로 자연스럽게 건너뛰고, 그사이 있었던 일을 짧게 정리한 뒤 새 장면을 시작하라.",
+  },
+  {
+    command: "/새로운사건",
+    label: "새로운 사건",
+    description: "세계관에 맞는 새로운 사건을 일으켜요",
+    instruction: "세계관과 지금까지의 흐름에 어울리는 새로운 사건을 일으켜 이야기에 긴장감을 더하라.",
+  },
+  {
+    command: "/NPC생성",
+    label: "NPC 생성",
+    description: "세계관에 어울리는 조연 3명을 등장시켜요",
+    instruction: "세계관에 어울리는 조연 3명을 만들어 이름·외모·성격을 짧게 소개하고 지금 장면에 등장시켜라.",
+  },
+] as const;
+
+export type Shortcut = (typeof SHORTCUTS)[number];
+
+/** 메시지 앞의 단축어를 찾는다. 단축어가 여러 개면 multiple=true */
+export function parseShortcut(text: string): { shortcut: Shortcut | null; rest: string; multiple: boolean } {
+  const trimmed = text.trimStart();
+  const used = SHORTCUTS.filter((s) => trimmed.includes(s.command));
+  const shortcut = SHORTCUTS.find((s) => trimmed.startsWith(s.command)) ?? null;
+  return {
+    shortcut,
+    rest: shortcut ? trimmed.slice(shortcut.command.length).trim() : text,
+    multiple: used.length > 1,
+  };
+}
+
+/**
+ * 감정 라벨에 맞는 캐릭터 이미지. 대표 이미지 1장뿐이면 쓰지 않는다.
+ * 정확히 같은 라벨 → 첫 단어가 같은 라벨 순으로 찾는다.
+ */
+export function findEmotionImage<T extends { emotion: string }>(images: T[], emotion?: string): T | undefined {
+  if (!emotion || images.length < 2) return undefined;
+  const key = emotion.trim().toLowerCase();
+  if (!key) return undefined;
+  const head = key.split(/[-_ ]/)[0];
+  return (
+    images.find((i) => i.emotion.trim().toLowerCase() === key) ??
+    images.find((i) => Boolean(i.emotion.trim()) && i.emotion.trim().toLowerCase() === head)
+  );
+}
+
+/** 음성 듣기용 텍스트: 큰따옴표 안 대사만 모은다. 대사가 없으면 지문 기호를 뺀 본문 */
+export function extractDialogue(body: string) {
+  const lines = [...body.matchAll(/"([^"\n]+)"|“([^”\n]+)”/g)].map((m) => (m[1] ?? m[2] ?? "").trim()).filter(Boolean);
+  if (lines.length) return lines.join("\n");
+  return body.replaceAll("*", "").replace(/[ \t]+/g, " ").trim();
+}
+
 /** {{user}}, {{char}} 치환 */
 export function fillPlaceholders(text: string, names: { user: string; char: string }) {
   return text.replaceAll(/\{\{\s*user\s*\}\}/gi, names.user).replaceAll(/\{\{\s*char\s*\}\}/gi, names.char);

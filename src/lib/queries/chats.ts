@@ -1,20 +1,27 @@
 import "server-only";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
-import { characters, chatRooms, messages, personas } from "@/db/schema";
+import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, messages, personas, userNotes } from "@/db/schema";
+import { kstDay } from "@/lib/points";
+import { coverImageUrl } from "@/lib/queries/characters";
 
-const characterImage = sql<string | null>`${characters.images}->0->>'url'`;
+/** 비공개 에셋을 건너뛴 첫 공개 이미지 */
+const characterImage = coverImageUrl;
 
-export async function getRecentRooms(userId: string, limit = 20) {
+/** 사이드바 '최근 대화'. 위반·삭제 캐릭터와 볼 수 없는 성인 캐릭터는 이미지·이름을 가린다. */
+export async function getRecentRooms(userId: string, limit = 20, opts: { allowAdult?: boolean } = {}) {
   await connection();
-  return db
+  const rows = await db
     .select({
       id: chatRooms.id,
       title: chatRooms.title,
       characterId: characters.id,
       characterName: characters.name,
       characterImage,
+      status: characters.status,
+      moderation: characters.moderation,
+      isAdult: characters.isAdult,
       lastMessageAt: chatRooms.lastMessageAt,
       messageCount: chatRooms.messageCount,
     })
@@ -23,9 +30,15 @@ export async function getRecentRooms(userId: string, limit = 20) {
     .where(eq(chatRooms.userId, userId))
     .orderBy(desc(chatRooms.lastMessageAt))
     .limit(limit);
+  return rows.map(({ status, moderation, isAdult, ...r }) => {
+    const hidden = status === "deleted" || moderation === "violated" || (isAdult && !opts.allowAdult);
+    return hidden
+      ? { ...r, characterImage: null, characterName: status === "deleted" ? "삭제된 캐릭터" : isAdult ? "성인 캐릭터" : r.characterName }
+      : r;
+  });
 }
 
-/** 채팅 목록: 방마다 마지막 메시지 미리보기 포함 */
+/** 채팅 목록: 방마다 마지막 메시지 미리보기, 적용 페르소나·유저노트, 캐릭터 상태 포함 */
 export async function listRooms(userId: string) {
   await connection();
   const lastMessage = sql<string | null>`(
@@ -40,14 +53,108 @@ export async function listRooms(userId: string) {
       characterId: characters.id,
       characterName: characters.name,
       characterImage,
+      characterStatus: characters.status,
+      characterModeration: characters.moderation,
+      characterVisibility: characters.visibility,
+      characterIsAdult: characters.isAdult,
+      characterCreatorId: characters.creatorId,
+      characterReviewStatus: characters.reviewStatus,
       lastMessageAt: chatRooms.lastMessageAt,
       messageCount: chatRooms.messageCount,
       lastMessage,
+      personaName: personas.name,
+      noteTitle: userNotes.title,
+      hasRoomMemo: sql<boolean>`length(${chatRooms.userNote}) > 0`,
     })
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
+    .leftJoin(personas, eq(personas.id, chatRooms.personaId))
+    .leftJoin(userNotes, eq(userNotes.id, chatRooms.userNoteId))
     .where(eq(chatRooms.userId, userId))
     .orderBy(desc(chatRooms.lastMessageAt));
+}
+
+/** 채팅 화면 모델 목록: 배지·할인 전 가격 포함 */
+export async function listChatModels() {
+  await connection();
+  return db
+    .select({
+      id: aiModels.id,
+      name: aiModels.name,
+      description: aiModels.description,
+      tier: aiModels.tier,
+      cost: aiModels.cost,
+      supportsReasoning: aiModels.supportsReasoning,
+      isDefault: aiModels.isDefault,
+      badge: aiModels.badge,
+      listCost: aiModels.listCost,
+    })
+    .from(aiModels)
+    .where(eq(aiModels.enabled, true))
+    .orderBy(asc(aiModels.sortOrder), asc(aiModels.name));
+}
+
+export type ChatModel = Awaited<ReturnType<typeof listChatModels>>[number];
+
+/** 방의 답변 평가 (메시지 ID → like | dislike) */
+export async function getRoomFeedback(roomId: string, userId: string) {
+  await connection();
+  const rows = await db
+    .select({ messageId: messageFeedback.messageId, rating: messageFeedback.rating, reason: messageFeedback.reason })
+    .from(messageFeedback)
+    .innerJoin(messages, eq(messages.id, messageFeedback.messageId))
+    .where(and(eq(messages.roomId, roomId), eq(messageFeedback.userId, userId)));
+  return Object.fromEntries(rows.map((r) => [r.messageId, r.rating === "like" ? "like" : "dislike"])) as Record<string, "like" | "dislike">;
+}
+
+/** 유저노트 라이브러리: 이 캐릭터 전용 + 공용 노트 */
+export async function listUserNotes(userId: string, characterId: string) {
+  await connection();
+  return db
+    .select()
+    .from(userNotes)
+    .where(and(eq(userNotes.userId, userId), or(eq(userNotes.characterId, characterId), isNull(userNotes.characterId))))
+    .orderBy(desc(userNotes.updatedAt));
+}
+
+/** 이 방의 맞춤(장면) 이미지: 방에서 만든 이미지 + 분기로 복사된 메시지에 붙은 이미지 */
+export async function listRoomImages(roomId: string, userId: string) {
+  await connection();
+  const attached = await db
+    .select({ attachments: messages.attachments })
+    .from(messages)
+    .where(and(eq(messages.roomId, roomId), sql`jsonb_array_length(${messages.attachments}) > 0`));
+  const attachedIds = attached.flatMap((r) => r.attachments.map((a) => a.generationId)).filter((id) => /^[0-9a-f-]{36}$/i.test(id));
+  return db
+    .select({
+      id: imageGenerations.id,
+      url: imageGenerations.url,
+      prompt: imageGenerations.prompt,
+      messageId: imageGenerations.messageId,
+      rating: imageGenerations.rating,
+      feedback: imageGenerations.feedback,
+      createdAt: imageGenerations.createdAt,
+    })
+    .from(imageGenerations)
+    .where(
+      and(
+        eq(imageGenerations.userId, userId),
+        attachedIds.length ? or(eq(imageGenerations.roomId, roomId), inArray(imageGenerations.id, attachedIds)) : eq(imageGenerations.roomId, roomId),
+      ),
+    )
+    .orderBy(desc(imageGenerations.createdAt))
+    .limit(200);
+}
+
+/** 오늘(KST) 분기로 만든 방 수 */
+export async function branchesToday(userId: string) {
+  await connection();
+  const start = new Date(`${kstDay()}T00:00:00+09:00`);
+  const [row] = await db
+    .select({ value: count() })
+    .from(chatRooms)
+    .where(and(eq(chatRooms.userId, userId), isNotNull(chatRooms.branchedFrom), gte(chatRooms.createdAt, start)));
+  return row?.value ?? 0;
 }
 
 export async function getRoomForUser(roomId: string, userId: string) {
@@ -60,9 +167,19 @@ export async function getRoomForUser(roomId: string, userId: string) {
   return room ?? null;
 }
 
-export async function getRoomMessages(roomId: string) {
+/** 채팅 화면에 보여 줄 메시지 수 상한 (긴 방에서 화면·직렬화 비용을 묶는다) */
+export const ROOM_MESSAGES_LIMIT = 400;
+
+/** 최근 ROOM_MESSAGES_LIMIT개 메시지를 시간순으로 */
+export async function getRoomMessages(roomId: string, limit = ROOM_MESSAGES_LIMIT) {
   await connection();
-  return db.select().from(messages).where(eq(messages.roomId, roomId)).orderBy(asc(messages.createdAt), asc(messages.id));
+  const rows = await db
+    .select()
+    .from(messages)
+    .where(eq(messages.roomId, roomId))
+    .orderBy(desc(messages.createdAt), desc(messages.id))
+    .limit(limit);
+  return rows.reverse();
 }
 
 export async function listCharacterRooms(userId: string, characterId: string) {

@@ -15,23 +15,23 @@ export const CATEGORIES = [
 
 /**
  * Venice 텍스트 모델 중 기본으로 노출할 목록.
- * cost는 메시지 1회당 차감 드립(1드립 ≈ 11원). `pnpm models:sync`는 컨텍스트·추론 지원 여부만 갱신하고
+ * cost는 메시지 1회당 차감 드립(1드립 ≈ 1원). `pnpm models:sync`는 컨텍스트·추론 지원 여부만 갱신하고
  * cost·tier는 바꾸지 않는다 (`--add-missing` 으로 추가되는 모델만 가격 기반 추천 cost를 받는다).
  */
 export const MODELS = [
-  { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", tier: "free", cost: 0, isDefault: true, description: "가볍고 빠른 무료 모델" },
-  { id: "z-ai-glm-5-3-flash", name: "GLM 5.3 Flash", tier: "free", cost: 0, description: "긴 대화에 강한 무료 모델" },
-  { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", tier: "standard", cost: 1, description: "빠르고 자연스러운 문장" },
-  { id: "openai-gpt-6-luna", name: "GPT-6 Luna", tier: "standard", cost: 1, description: "가성비 좋은 범용 모델" },
-  { id: "qwen-3-7-plus", name: "Qwen 3.7 Plus", tier: "standard", cost: 1, description: "중국어권 오픈 모델, 긴 컨텍스트" },
-  { id: "gemini-3-8-flash", name: "Gemini 3.8 Flash", tier: "standard", cost: 2, description: "풍부한 묘사와 빠른 응답" },
-  { id: "kimi-k2-6", name: "Kimi K2.6", tier: "standard", cost: 2, description: "창작에 강한 오픈 모델" },
-  { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", tier: "standard", cost: 2, description: "추론과 서사 전개가 탄탄함" },
-  { id: "zai-org-glm-5-2", name: "GLM 5.2", tier: "standard", cost: 2, description: "안정적인 장편 롤플레이" },
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tier: "premium", cost: 4, description: "섬세한 감정선과 문장력" },
-  { id: "gemini-3-1-pro-preview", name: "Gemini 3.1 Pro", tier: "premium", cost: 4, description: "세계관 이해가 깊은 고급 모델" },
-  { id: "openai-gpt-6-sol", name: "GPT-6 Sol", tier: "premium", cost: 4, description: "정교한 지시 이행" },
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", tier: "premium", cost: 8, description: "최상급 몰입감" },
+  { id: "z-ai-glm-5-3-flash", name: "GLM 5.3 Flash", tier: "free", cost: 0, isDefault: true, description: "빠르고 묘사가 풍부한 무료 모델" },
+  { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", tier: "free", cost: 0, description: "짧고 담백한 답변의 무료 모델" },
+  { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", tier: "standard", cost: 10, description: "빠르고 자연스러운 문장" },
+  { id: "openai-gpt-6-luna", name: "GPT-6 Luna", tier: "standard", cost: 10, description: "가성비 좋은 범용 모델" },
+  { id: "qwen-3-7-plus", name: "Qwen 3.7 Plus", tier: "standard", cost: 10, description: "중국어권 오픈 모델, 긴 컨텍스트" },
+  { id: "gemini-3-8-flash", name: "Gemini 3.8 Flash", tier: "standard", cost: 20, description: "풍부한 묘사와 빠른 응답" },
+  { id: "kimi-k2-6", name: "Kimi K2.6", tier: "standard", cost: 20, description: "창작에 강한 오픈 모델" },
+  { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", tier: "standard", cost: 20, description: "추론과 서사 전개가 탄탄함" },
+  { id: "zai-org-glm-5-2", name: "GLM 5.2", tier: "standard", cost: 20, description: "안정적인 장편 롤플레이" },
+  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tier: "premium", cost: 40, description: "섬세한 감정선과 문장력" },
+  { id: "gemini-3-1-pro-preview", name: "Gemini 3.1 Pro", tier: "premium", cost: 40, description: "세계관 이해가 깊은 고급 모델" },
+  { id: "openai-gpt-6-sol", name: "GPT-6 Sol", tier: "premium", cost: 40, description: "정교한 지시 이행" },
+  { id: "claude-opus-5-5", name: "Claude Opus 5.5", tier: "premium", cost: 80, description: "최상급 몰입감" },
 ];
 
 export const CREATORS = [
@@ -52,6 +52,8 @@ type SeedCharacter = {
   tags: string[];
   targetGender: "all" | "female" | "male";
   isOfficial?: boolean;
+  /** 드립 온리(단독 공개) */
+  isExclusive?: boolean;
   art: { emoji: string; colors: [string, string]; emotions?: Record<string, string> };
   scenarios: Omit<StartingScenario, "id">[];
   keywordBooks: Omit<KeywordBook, "id">[];
@@ -124,6 +126,7 @@ export const CHARACTERS: SeedCharacter[] = [
   {
     slug: "kyle-raven",
     creator: "moon",
+    isExclusive: true,
     name: "카일 레이븐",
     description: "반역 누명을 쓰고 몰락한 북부 대공. 눈보라 치는 성에 홀로 남은 그에게, 황실은 감시자로 당신을 보냈다.",
     systemPrompt: [
@@ -287,6 +290,7 @@ export const CHARACTERS: SeedCharacter[] = [
   {
     slug: "midnight-detective",
     creator: "dawn",
+    isExclusive: true,
     name: "탐정 사무소 '자정'",
     description: "밤 12시에만 문을 여는 탐정 사무소. 괴짜 탐정 차은결과 함께 도시의 기묘한 사건을 해결한다.",
     systemPrompt: [
@@ -514,16 +518,27 @@ export const CHARACTERS: SeedCharacter[] = [
   },
 ];
 
-export const BANNERS = [
+export const BANNERS: {
+  type: "hero" | "strip" | "popup";
+  label: string;
+  title: string;
+  subtitle: string;
+  href?: string;
+  slug?: string;
+  tags: string[];
+  colors: [string, string];
+}[] = [
   {
+    type: "hero",
     label: "EVENT",
-    title: "가입하면 300드립 즉시 지급",
-    subtitle: "매일 출석하고 드립을 더 받아 가세요",
-    href: "/points",
+    title: "가입하면 3,000드립 즉시 지급",
+    subtitle: "매일 출석하고 룰렛까지 돌려 드립을 더 받아 가세요",
+    href: "/store?tab=rewards",
     tags: ["#출석", "#웰컴"],
     colors: ["#ff7eb3", "#7a5cff"],
   },
   {
+    type: "hero",
     label: "공식 캐릭터",
     title: "던전 도시 아르케",
     subtitle: "스탯과 인벤토리로 즐기는 RPG 시뮬레이터",
@@ -532,6 +547,7 @@ export const BANNERS = [
     colors: ["#f2c46d", "#5a2e14"],
   },
   {
+    type: "hero",
     label: "신작",
     title: "A-17 관제 AI '에코'",
     subtitle: "산소 잔량 72시간, 생존 SF 스릴러",
@@ -540,6 +556,7 @@ export const BANNERS = [
     colors: ["#58e1d6", "#0a1b2e"],
   },
   {
+    type: "hero",
     label: "크리에이터",
     title: "나만의 캐릭터를 만들어 보세요",
     subtitle: "AI 자동 생성으로 소개·설정·첫 상황까지 한 번에",
@@ -547,4 +564,149 @@ export const BANNERS = [
     tags: ["#캐릭터제작"],
     colors: ["#9b8cff", "#1e1b4b"],
   },
+  {
+    type: "strip",
+    label: "NEW",
+    title: "AI 이미지로 내 캐릭터를 그려 보세요",
+    subtitle: "프롬프트 자동 생성부터 에셋 등록까지 한 번에",
+    href: "/ai-image",
+    tags: [],
+    colors: ["#38bdf8", "#6d28d9"],
+  },
+  {
+    type: "popup",
+    label: "오늘의 보상",
+    title: "출석하고 룰렛까지 돌려 보세요",
+    subtitle: "매일 출석 300드립, 연속 출석 보너스와 룰렛 최대 10,000드립",
+    href: "/store?tab=rewards",
+    tags: ["#출석", "#룰렛"],
+    colors: ["#f472b6", "#7c3aed"],
+  },
 ];
+
+/** Venice 이미지 모델 (cost: 이미지 1장당 드립) */
+export const IMAGE_MODELS = [
+  {
+    id: "z-image-turbo",
+    name: "Z-Image Turbo",
+    description: "빠르고 가벼운 기본 모델",
+    cost: 20,
+    sizing: "pixel",
+    aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
+    isDefault: true,
+  },
+  {
+    id: "wai-Illustrious",
+    name: "애니메이션 (WAI)",
+    description: "애니메이션·웹툰 그림체에 강함",
+    cost: 20,
+    sizing: "pixel",
+    aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
+  },
+  {
+    id: "qwen-image-2-1-turbo",
+    name: "Qwen Image 2.1 Turbo",
+    description: "깔끔한 일러스트와 글자 표현",
+    cost: 30,
+    sizing: "aspect",
+    aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
+  },
+  {
+    id: "grok-imagine-image",
+    name: "Grok Imagine",
+    description: "사실적인 묘사와 풍부한 색감",
+    cost: 50,
+    sizing: "aspect",
+    aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
+  },
+  {
+    id: "flux-2-pro",
+    name: "Flux 2 Pro",
+    description: "정교한 구도와 인물 표현",
+    cost: 50,
+    sizing: "aspect",
+    aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
+  },
+  {
+    id: "seedream-v5-lite",
+    name: "Seedream V5 Lite",
+    description: "고해상도 캐릭터 일러스트",
+    cost: 80,
+    sizing: "aspect",
+    aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
+  },
+  {
+    id: "nano-banana-2",
+    name: "Nano Banana 2",
+    description: "최상급 품질과 지시 이행",
+    cost: 150,
+    sizing: "aspect",
+    aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
+  },
+  {
+    id: "lustify-v8",
+    name: "Lustify v8 (성인)",
+    description: "성인 인증 사용자의 성인 캐릭터 이미지 전용",
+    cost: 20,
+    sizing: "pixel",
+    aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
+    allowsAdult: true,
+  },
+] as const;
+
+/** 홈 섹션 기본 구성 (운영자가 관리자 화면에서 바꿀 수 있다) */
+export const HOME_SECTIONS = [
+  { title: "지금 뜨는 신작", kind: "trending", param: "" },
+  { title: "실시간 인기 캐릭터", kind: "popular", param: "" },
+  { title: "드립 온리", kind: "exclusive", param: "" },
+  { title: "드립 공식 캐릭터", kind: "official", param: "" },
+  { title: "여성향 인기 TOP", kind: "female", param: "" },
+  { title: "남성향 인기 TOP", kind: "male", param: "" },
+  { title: "판타지 세계로", kind: "category", param: "fantasy" },
+  { title: "설레는 로맨스", kind: "category", param: "romance" },
+  { title: "추리·미스터리 한 편", kind: "tag", param: "미스터리" },
+  { title: "방금 올라온 캐릭터", kind: "new", param: "" },
+] as const;
+
+export const NOTICES = [
+  {
+    category: "notice",
+    title: "Drip Chat 정식 서비스를 시작합니다",
+    pinned: true,
+    body: [
+      "안녕하세요, Drip Chat 운영팀입니다.",
+      "",
+      "나만의 캐릭터를 만들고 수많은 캐릭터와 이야기를 나눌 수 있는 Drip Chat이 정식 서비스를 시작했어요.",
+      "",
+      "· 메모리북과 세부기억으로 캐릭터가 지난 이야기를 오래 기억해요.",
+      "· 유저노트와 페르소나로 나만의 설정을 만들어 보세요.",
+      "· AI 이미지와 음성 듣기로 더 생생하게 즐길 수 있어요.",
+      "",
+      "불편한 점은 마이페이지의 고객센터로 알려 주세요. 감사합니다.",
+    ].join("\n"),
+  },
+  {
+    category: "event",
+    title: "매일 출석하고 연속 출석 보너스 받기",
+    pinned: false,
+    body: [
+      "매일 출석 체크를 하면 300드립을 드려요.",
+      "3일 연속 출석마다 200드립, 7일 연속 출석마다 700드립을 더 드립니다.",
+      "출석 플러스 이용권이 있으면 출석할 때마다 1,500드립이 추가로 쌓여요.",
+      "",
+      "출석 보상으로 받은 드립은 받은 날부터 7일 동안 쓸 수 있어요.",
+    ].join("\n"),
+  },
+  {
+    category: "update",
+    title: "크리에이터 클럽과 스타 수익 안내",
+    pinned: false,
+    body: [
+      "다른 사용자가 내 캐릭터와 유료 드립으로 대화하면, 크리에이터 등급에 따라 스타가 적립돼요.",
+      "스타는 스타샵에서 드립으로 바꾸거나 일정 금액 이상이면 정산을 신청할 수 있어요.",
+      "자세한 기준은 크리에이터 클럽 페이지에서 확인해 주세요.",
+    ].join("\n"),
+  },
+] as const;
+
+export const COUPONS = [{ code: "DRIPWELCOME", title: "웰컴 쿠폰", reward: 1000, bonusExpiresDays: 30, maxRedemptions: 100000 }] as const;

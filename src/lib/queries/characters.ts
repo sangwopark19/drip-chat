@@ -1,8 +1,21 @@
 import "server-only";
-import { and, desc, eq, gte, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
-import { categories, characters, characterTags, chatRooms, comments, follows, likes, messages, tags, user } from "@/db/schema";
+import {
+  categories,
+  characters,
+  characterTags,
+  chatRooms,
+  contentBlocks,
+  follows,
+  likes,
+  messages,
+  tags,
+  user,
+  userBlocks,
+  type Character,
+} from "@/db/schema";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
 
 export type CharacterCardData = {
@@ -14,11 +27,16 @@ export type CharacterCardData = {
   likeCount: number;
   isAdult: boolean;
   isOfficial: boolean;
+  /** 드립 온리(단독 공개) 작품 */
+  isExclusive: boolean;
   publishedAt: Date | null;
   creatorId: string;
   creatorName: string;
   tags: string[];
 };
+
+/** 신작 기준: 공개 후 N일 */
+export const NEW_CHARACTER_DAYS = 30;
 
 const tagNames = sql<string[]>`coalesce((
   select array_agg(${tags.name} order by ${characterTags.sortOrder})
@@ -26,90 +44,193 @@ const tagNames = sql<string[]>`coalesce((
   where ${characterTags.characterId} = ${characters.id}
 ), '{}')`;
 
-const cardColumns = {
+/**
+ * 대표 이미지: images 배열에서 비공개(hidden) 에셋을 건너뛴 첫 번째 이미지.
+ * 비공개 에셋은 대화 중에만 해금되므로 목록·카드에 쓰지 않는다.
+ */
+export const coverImageUrl = sql<string | null>`(
+  select img->>'url' from jsonb_array_elements(${characters.images}) with ordinality as cover(img, pos)
+  where (img->>'hidden') is distinct from 'true'
+  order by pos limit 1
+)`;
+
+/** 카드 데이터 select 컬럼 (characters ⨝ user) */
+export const cardColumns = {
   id: characters.id,
   name: characters.name,
   description: characters.description,
-  imageUrl: sql<string | null>`${characters.images}->0->>'url'`,
+  imageUrl: coverImageUrl,
   chatCount: characters.chatCount,
   likeCount: characters.likeCount,
   isAdult: characters.isAdult,
   isOfficial: characters.isOfficial,
+  isExclusive: characters.isExclusive,
   publishedAt: characters.publishedAt,
   creatorId: characters.creatorId,
   creatorName: user.name,
   tags: tagNames,
 };
 
-/** 공개 목록에 노출 가능한 캐릭터 조건 (+ 성인 필터) */
+// ── 노출 조건 ───────────────────────────────────────────────────────────
+
+/** viewer가 차단한 크리에이터·캐릭터·태그가 붙은 캐릭터를 제외한다 */
+export function notBlockedWhere(viewer: CurrentUser | null): SQL[] {
+  if (!viewer) return [];
+  return [
+    sql`not exists (
+      select 1 from ${userBlocks}
+      where ${userBlocks.blockerId} = ${viewer.id} and ${userBlocks.blockedId} = ${characters.creatorId}
+    )`,
+    sql`not exists (
+      select 1 from ${contentBlocks}
+      where ${contentBlocks.userId} = ${viewer.id} and ${contentBlocks.kind} = 'character'
+        and ${contentBlocks.value} = ${characters.id}::text
+    )`,
+    sql`not exists (
+      select 1 from ${characterTags}
+      join ${tags} on ${tags.id} = ${characterTags.tagId}
+      join ${contentBlocks} on ${contentBlocks.value} = ${tags.name}
+      where ${characterTags.characterId} = ${characters.id}
+        and ${contentBlocks.userId} = ${viewer.id} and ${contentBlocks.kind} = 'tag'
+    )`,
+  ];
+}
+
+/**
+ * 공개 목록(홈·랭킹·검색·태그·카테고리)에 노출 가능한 캐릭터 조건.
+ * 공개 + 전체 공개 + 심사 승인 + 운영 조치 없음 + 성인 필터 + viewer 차단 목록 제외.
+ */
 export function listableWhere(viewer: CurrentUser | null): SQL {
-  const conditions = [eq(characters.status, "published"), eq(characters.visibility, "public")];
+  const conditions: SQL[] = [
+    eq(characters.status, "published"),
+    eq(characters.visibility, "public"),
+    eq(characters.reviewStatus, "approved"),
+    eq(characters.moderation, "ok"),
+    ...notBlockedWhere(viewer),
+  ];
   if (!canSeeAdult(viewer)) conditions.push(eq(characters.isAdult, false));
   return and(...conditions)!;
 }
 
+/**
+ * 내가 직접 고른 목록(관심 캐릭터·최근 대화)에 보여 줄 수 있는 조건.
+ * 링크 공개·운영자 숨김 캐릭터도 포함하지만, 삭제·비공개·위반·심사 전·성인 필터는 지킨다.
+ */
+export function accessibleWhere(viewer: CurrentUser | null): SQL {
+  const conditions: SQL[] = [
+    eq(characters.status, "published"),
+    inArray(characters.visibility, ["public", "link"]),
+    eq(characters.reviewStatus, "approved"),
+    ne(characters.moderation, "violated"),
+    ...notBlockedWhere(viewer),
+  ];
+  if (!canSeeAdult(viewer)) conditions.push(eq(characters.isAdult, false));
+  return and(...conditions)!;
+}
+
+function genderWhere(gender?: string): SQL | undefined {
+  if (!gender || gender === "all") return undefined;
+  return or(eq(characters.targetGender, gender), eq(characters.targetGender, "all"));
+}
+
+function escapeLike(value: string) {
+  return value.replaceAll(/[%_\\]/g, (m) => `\\${m}`);
+}
+
+/** 태그 이름이 정확히 일치하는 캐릭터 ID 서브쿼리 */
+function hasTag(name: string) {
+  return inArray(
+    characters.id,
+    db
+      .select({ id: characterTags.characterId })
+      .from(characterTags)
+      .innerJoin(tags, eq(tags.id, characterTags.tagId))
+      .where(eq(tags.name, name)),
+  );
+}
+
+// ── 목록 ────────────────────────────────────────────────────────────────
+
+export type CharacterSort = "popular" | "new" | "likes" | "relevance";
+
 export type ListOptions = {
   viewer: CurrentUser | null;
-  sort?: "popular" | "new" | "likes";
+  sort?: CharacterSort;
   gender?: string;
   tag?: string;
+  /** 모든 태그를 가진 캐릭터만 (AND) */
+  tagsAll?: string[];
   categoryId?: string;
   creatorId?: string;
   officialOnly?: boolean;
+  exclusiveOnly?: boolean;
+  adultOnly?: boolean;
   query?: string;
   /** 최근 N일 안에 공개된 캐릭터만 */
   publishedWithinDays?: number;
+  /** 이 ID들 안에서만 */
+  ids?: string[];
+  excludeIds?: string[];
   limit?: number;
   offset?: number;
 };
 
 export async function listCharacters(opts: ListOptions): Promise<CharacterCardData[]> {
   await connection();
-  const where: SQL[] = [listableWhere(opts.viewer)];
-  if (opts.gender && opts.gender !== "all") {
-    where.push(or(eq(characters.targetGender, opts.gender), eq(characters.targetGender, "all"))!);
-  }
+  const where: (SQL | undefined)[] = [listableWhere(opts.viewer), genderWhere(opts.gender)];
   if (opts.categoryId) where.push(eq(characters.categoryId, opts.categoryId));
   if (opts.creatorId) where.push(eq(characters.creatorId, opts.creatorId));
   if (opts.officialOnly) where.push(eq(characters.isOfficial, true));
+  if (opts.exclusiveOnly) where.push(eq(characters.isExclusive, true));
+  if (opts.adultOnly) where.push(eq(characters.isAdult, true));
   if (opts.publishedWithinDays) {
     where.push(gte(characters.publishedAt, new Date(Date.now() - opts.publishedWithinDays * 86_400_000)));
   }
-  if (opts.tag) {
-    where.push(
-      inArray(
-        characters.id,
-        db
-          .select({ id: characterTags.characterId })
-          .from(characterTags)
-          .innerJoin(tags, eq(tags.id, characterTags.tagId))
-          .where(eq(tags.name, opts.tag)),
-      ),
-    );
-  }
-  if (opts.query?.trim()) {
-    const q = `%${opts.query.trim().replaceAll(/[%_\\]/g, (m) => `\\${m}`)}%`;
+  if (opts.tag) where.push(hasTag(opts.tag));
+  for (const t of opts.tagsAll ?? []) where.push(hasTag(t));
+  if (opts.ids) where.push(opts.ids.length ? inArray(characters.id, opts.ids) : sql`false`);
+  if (opts.excludeIds?.length) where.push(notInArray(characters.id, opts.excludeIds));
+
+  const q = opts.query?.trim();
+  if (q) {
+    const pattern = `%${escapeLike(q)}%`;
     where.push(
       or(
-        ilike(characters.name, q),
-        ilike(characters.description, q),
+        ilike(characters.name, pattern),
+        ilike(characters.description, pattern),
         inArray(
           characters.id,
           db
             .select({ id: characterTags.characterId })
             .from(characterTags)
             .innerJoin(tags, eq(tags.id, characterTags.tagId))
-            .where(ilike(tags.name, q)),
+            .where(ilike(tags.name, pattern)),
         ),
       )!,
     );
   }
-  const order =
-    opts.sort === "new"
-      ? [desc(characters.publishedAt)]
-      : opts.sort === "likes"
-        ? [desc(characters.likeCount), desc(characters.chatCount)]
-        : [desc(characters.chatCount), desc(characters.publishedAt)];
+
+  let order: SQL[];
+  if (opts.sort === "new") order = [desc(characters.publishedAt)];
+  else if (opts.sort === "likes") order = [desc(characters.likeCount), desc(characters.chatCount)];
+  else if (opts.sort === "relevance" && q) {
+    // 정확도: 이름 완전 일치 > 이름 앞부분 일치 > 이름 포함 > 태그 일치 > 소개 포함
+    const prefix = `${escapeLike(q)}%`;
+    const contains = `%${escapeLike(q)}%`;
+    order = [
+      sql`case
+        when lower(${characters.name}) = lower(${q}) then 0
+        when ${characters.name} ilike ${prefix} then 1
+        when ${characters.name} ilike ${contains} then 2
+        when exists (
+          select 1 from ${characterTags} join ${tags} on ${tags.id} = ${characterTags.tagId}
+          where ${characterTags.characterId} = ${characters.id} and lower(${tags.name}) = lower(${q})
+        ) then 3
+        else 4
+      end`,
+      desc(characters.chatCount),
+    ];
+  } else order = [desc(characters.chatCount), desc(characters.publishedAt)];
 
   return db
     .select(cardColumns)
@@ -121,43 +242,179 @@ export async function listCharacters(opts: ListOptions): Promise<CharacterCardDa
     .offset(opts.offset ?? 0);
 }
 
-/**
- * 기간 랭킹: 해당 기간에 오간 사용자 메시지 수로 정렬한다.
- * 기간 내 대화가 없으면 누적 대화 수로 보충한다.
- */
-export async function rankCharacters(opts: {
-  viewer: CurrentUser | null;
-  days: number | null;
-  newOnly?: boolean;
-  gender?: string;
-  limit?: number;
-}): Promise<(CharacterCardData & { periodChats: number })[]> {
+/** 관심(좋아요) 캐릭터: 최근에 찜한 순 */
+export async function listLikedCharacters(viewer: CurrentUser, limit = 60): Promise<CharacterCardData[]> {
   await connection();
-  const where: SQL[] = [listableWhere(opts.viewer)];
-  if (opts.gender && opts.gender !== "all") {
-    where.push(or(eq(characters.targetGender, opts.gender), eq(characters.targetGender, "all"))!);
-  }
-  if (opts.newOnly) where.push(gte(characters.publishedAt, new Date(Date.now() - 30 * 86_400_000)));
-
-  const since = opts.days ? new Date(Date.now() - opts.days * 86_400_000) : null;
-  const periodChats = since
-    ? sql<number>`coalesce((
-        select count(*)::int from ${messages}
-        join ${chatRooms} on ${chatRooms.id} = ${messages.roomId}
-        where ${chatRooms.characterId} = ${characters.id}
-          and ${messages.role} = 'user'
-          and ${messages.createdAt} >= ${since.toISOString()}
-      ), 0)`
-    : sql<number>`${characters.chatCount}`;
-
   return db
-    .select({ ...cardColumns, periodChats })
+    .select(cardColumns)
+    .from(likes)
+    .innerJoin(characters, eq(characters.id, likes.characterId))
+    .innerJoin(user, eq(user.id, characters.creatorId))
+    .where(and(eq(likes.userId, viewer.id), accessibleWhere(viewer)))
+    .orderBy(desc(likes.createdAt))
+    .limit(limit);
+}
+
+/** 팔로잉 크리에이터의 공개작: 최신 공개순 */
+export async function listFollowingCharacters(
+  viewer: CurrentUser,
+  opts: { limit?: number; withinDays?: number } = {},
+): Promise<CharacterCardData[]> {
+  await connection();
+  const where: SQL[] = [
+    listableWhere(viewer),
+    inArray(
+      characters.creatorId,
+      db.select({ id: follows.followingId }).from(follows).where(eq(follows.followerId, viewer.id)),
+    ),
+  ];
+  if (opts.withinDays) where.push(gte(characters.publishedAt, new Date(Date.now() - opts.withinDays * 86_400_000)));
+  return db
+    .select(cardColumns)
     .from(characters)
     .innerJoin(user, eq(user.id, characters.creatorId))
     .where(and(...where))
-    .orderBy(desc(periodChats), desc(characters.chatCount))
+    .orderBy(desc(characters.publishedAt))
+    .limit(opts.limit ?? 60);
+}
+
+/** viewer가 팔로우하는 크리에이터 수 */
+export async function followingCount(viewerId: string) {
+  await connection();
+  const [row] = await db.select({ value: sql<number>`count(*)::int` }).from(follows).where(eq(follows.followerId, viewerId));
+  return row?.value ?? 0;
+}
+
+// ── 랭킹 ────────────────────────────────────────────────────────────────
+
+export type RankingSort = "chats" | "likes" | "new";
+
+/**
+ * 기간 랭킹.
+ * - chats: 기간 안에 사용자가 보낸 메시지 수 (없으면 누적 대화 수로 보충)
+ * - likes: 기간 안에 받은 좋아요 수 (없으면 누적 좋아요 수로 보충)
+ * - new: 최근 공개순
+ * hours가 null이면 누적 값으로 정렬한다.
+ */
+export async function rankCharacters(opts: {
+  viewer: CurrentUser | null;
+  hours: number | null;
+  sort?: RankingSort;
+  newOnly?: boolean;
+  gender?: string;
+  limit?: number;
+}): Promise<(CharacterCardData & { score: number })[]> {
+  await connection();
+  const where: (SQL | undefined)[] = [listableWhere(opts.viewer), genderWhere(opts.gender)];
+  if (opts.newOnly) where.push(gte(characters.publishedAt, new Date(Date.now() - NEW_CHARACTER_DAYS * 86_400_000)));
+
+  const since = opts.hours ? new Date(Date.now() - opts.hours * 3_600_000).toISOString() : null;
+  const sort = opts.sort ?? "chats";
+
+  // 기간 집계는 캐릭터마다 상관 서브쿼리를 돌리지 않고, 한 번 group by 한 결과를 붙인다.
+  const sinceDate = since ? new Date(since) : null;
+  const periodLikes = sinceDate
+    ? db
+        .select({ characterId: likes.characterId, n: sql<number>`count(*)::int`.as("n") })
+        .from(likes)
+        .where(gte(likes.createdAt, sinceDate))
+        .groupBy(likes.characterId)
+        .as("period_likes")
+    : null;
+  const periodChats = sinceDate
+    ? db
+        .select({ characterId: chatRooms.characterId, n: sql<number>`count(*)::int`.as("n") })
+        .from(messages)
+        .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
+        .where(
+          and(
+            eq(messages.role, "user"),
+            gte(messages.createdAt, sinceDate),
+            // 분기로 복사된 지난 메시지(원래 시각 유지)는 새 방이 만들어지기 전 시각이라 빼고 센다.
+            sql`${messages.createdAt} >= ${chatRooms.createdAt}`,
+          ),
+        )
+        .groupBy(chatRooms.characterId)
+        .as("period_chats")
+    : null;
+
+  let score: SQL<number>;
+  let order: SQL[];
+  if (sort === "likes") {
+    score = periodLikes ? sql<number>`coalesce(${periodLikes.n}, 0)` : sql<number>`${characters.likeCount}`;
+    order = [desc(score), desc(characters.likeCount), desc(characters.chatCount)];
+  } else if (sort === "new") {
+    score = sql<number>`${characters.chatCount}`;
+    order = [desc(characters.publishedAt)];
+  } else {
+    score = periodChats ? sql<number>`coalesce(${periodChats.n}, 0)` : sql<number>`${characters.chatCount}`;
+    order = [desc(score), desc(characters.chatCount)];
+  }
+
+  const base = db.select({ ...cardColumns, score }).from(characters).innerJoin(user, eq(user.id, characters.creatorId));
+  const joined =
+    sort === "likes" && periodLikes
+      ? base.leftJoin(periodLikes, eq(periodLikes.characterId, characters.id))
+      : sort === "chats" && periodChats
+        ? base.leftJoin(periodChats, eq(periodChats.characterId, characters.id))
+        : base;
+  return joined
+    .where(and(...where))
+    .orderBy(...order)
     .limit(opts.limit ?? 50);
 }
+
+/** 노출 가능한 캐릭터 중 무작위 1개 */
+export async function randomCharacterId(viewer: CurrentUser | null, gender?: string) {
+  await connection();
+  const [row] = await db
+    .select({ id: characters.id })
+    .from(characters)
+    .where(and(listableWhere(viewer), genderWhere(gender)))
+    .orderBy(sql`random()`)
+    .limit(1);
+  return row?.id ?? null;
+}
+
+// ── 크리에이터 검색 ─────────────────────────────────────────────────────
+
+export type CreatorSearchResult = {
+  id: string;
+  name: string;
+  image: string | null;
+  characterCount: number;
+  followerCount: number;
+};
+
+/** 닉네임으로 크리에이터 검색. 노출 가능한 공개작이 있는 크리에이터만 */
+export async function searchCreators(query: string, viewer: CurrentUser | null, limit = 12): Promise<CreatorSearchResult[]> {
+  await connection();
+  const q = query.trim();
+  if (!q) return [];
+  const prefix = `${escapeLike(q)}%`;
+  const contains = `%${escapeLike(q)}%`;
+  const followerCountSql = sql<number>`(select count(*)::int from ${follows} where ${follows.followingId} = ${user.id})`;
+  return db
+    .select({
+      id: user.id,
+      name: user.name,
+      image: user.image,
+      characterCount: sql<number>`count(${characters.id})::int`,
+      followerCount: followerCountSql,
+    })
+    .from(user)
+    .innerJoin(characters, and(eq(characters.creatorId, user.id), listableWhere(viewer)))
+    .where(ilike(user.name, contains))
+    .groupBy(user.id)
+    .orderBy(
+      sql`case when lower(${user.name}) = lower(${q}) then 0 when ${user.name} ilike ${prefix} then 1 else 2 end`,
+      desc(followerCountSql),
+      desc(sql`sum(${characters.chatCount})`),
+    )
+    .limit(limit);
+}
+
+// ── 상세·접근 권한 ──────────────────────────────────────────────────────
 
 export async function getCharacter(id: string) {
   await connection();
@@ -184,14 +441,52 @@ export async function getCharacter(id: string) {
 
 export type CharacterWithMeta = NonNullable<Awaited<ReturnType<typeof getCharacter>>>;
 
-/** 비공개·성인 캐릭터 접근 권한 */
-export function canViewCharacter(c: CharacterWithMeta, viewer: CurrentUser | null) {
-  const isOwner = viewer?.id === c.creatorId;
-  if (isOwner || viewer?.role === "admin") return true;
-  if (c.status !== "published") return false;
-  if (c.visibility === "private") return false;
-  if (c.isAdult && !canSeeAdult(viewer)) return false;
-  return true;
+/**
+ * 캐릭터 접근 판단 결과.
+ * - ok: 볼 수 있음
+ * - deleted: 삭제됨 (소유자·관리자 포함 누구도 프로필을 볼 수 없다. 기존 대화방 처리는 채팅 화면이 정한다)
+ * - violated: 정책 위반으로 이용 중지 (관리자만 볼 수 있다)
+ * - private: 비공개·임시 저장·심사 반려
+ * - reviewing: 등록 심사 중
+ * - adult_login: 성인 캐릭터, 비로그인
+ * - adult_verify: 성인 캐릭터, 성인 인증 전
+ * - adult_toggle: 성인 캐릭터, 성인작 탐색 꺼짐
+ */
+export type CharacterAccess =
+  | "ok"
+  | "deleted"
+  | "violated"
+  | "private"
+  | "reviewing"
+  | "adult_login"
+  | "adult_verify"
+  | "adult_toggle";
+
+type AccessTarget = Pick<Character, "status" | "visibility" | "moderation" | "reviewStatus" | "isAdult" | "creatorId">;
+
+/**
+ * 캐릭터를 볼 수 있는지와 그 근거. 소유자는 자기 캐릭터의 비공개·심사 상태와 관계없이 볼 수 있고,
+ * 운영자 숨김(hidden)은 목록에서만 빠질 뿐 링크로는 열린다. 차단 여부는 DB 조회가 필요해 여기서 보지 않는다.
+ */
+export function characterAccess(c: AccessTarget, viewer: CurrentUser | null): CharacterAccess {
+  if (c.status === "deleted") return "deleted";
+  if (viewer?.role === "admin") return "ok";
+  if (c.moderation === "violated") return "violated";
+  if (viewer?.id === c.creatorId) return "ok";
+  if (c.status !== "published" || c.visibility === "private") return "private";
+  if (c.reviewStatus === "pending") return "reviewing";
+  if (c.reviewStatus !== "approved") return "private";
+  if (c.isAdult && !canSeeAdult(viewer)) {
+    if (!viewer) return "adult_login";
+    if (!viewer.adultVerified) return "adult_verify";
+    return "adult_toggle";
+  }
+  return "ok";
+}
+
+/** 캐릭터를 볼(대화할) 수 있는지. 근거가 필요하면 characterAccess를 쓴다 */
+export function canViewCharacter(c: AccessTarget, viewer: CurrentUser | null) {
+  return characterAccess(c, viewer) === "ok";
 }
 
 export async function hasLiked(userId: string, characterId: string) {
@@ -203,17 +498,41 @@ export async function hasLiked(userId: string, characterId: string) {
   return Boolean(row);
 }
 
-export async function popularTags(limit = 40) {
+// ── 태그·카테고리 ───────────────────────────────────────────────────────
+
+/** 노출 가능한 캐릭터에 많이 쓰인 태그 (viewer가 차단한 태그는 집계에서 빠진다) */
+export async function popularTags(limit = 40, viewer: CurrentUser | null = null, opts: { adultOnly?: boolean } = {}) {
   await connection();
+  const where: SQL[] = [listableWhere(viewer)];
+  if (opts.adultOnly) where.push(eq(characters.isAdult, true));
   return db
     .select({ name: tags.name, count: sql<number>`count(*)::int` })
     .from(characterTags)
     .innerJoin(tags, eq(tags.id, characterTags.tagId))
     .innerJoin(characters, eq(characters.id, characterTags.characterId))
-    .where(and(eq(characters.status, "published"), eq(characters.visibility, "public"), eq(characters.isAdult, false)))
+    .where(and(...where))
     .groupBy(tags.name)
-    .orderBy(desc(sql`count(*)`))
+    .orderBy(desc(sql`count(*)`), tags.name)
     .limit(limit);
+}
+
+/** 운영자가 고른 대표 태그 (viewer가 차단한 태그 제외) */
+export async function primaryTags(viewer: CurrentUser | null = null) {
+  await connection();
+  const where: SQL[] = [eq(tags.isPrimary, true)];
+  if (viewer) {
+    where.push(
+      sql`not exists (
+        select 1 from ${contentBlocks}
+        where ${contentBlocks.userId} = ${viewer.id} and ${contentBlocks.kind} = 'tag' and ${contentBlocks.value} = ${tags.name}
+      )`,
+    );
+  }
+  return db
+    .select({ name: tags.name })
+    .from(tags)
+    .where(and(...where))
+    .orderBy(tags.sortOrder, tags.name);
 }
 
 export async function listCategories() {
@@ -221,23 +540,22 @@ export async function listCategories() {
   return db.select().from(categories).orderBy(categories.sortOrder);
 }
 
-export async function listComments(characterId: string, limit = 50) {
+export async function categoryStats(viewer: CurrentUser | null = null) {
   await connection();
   return db
     .select({
-      id: comments.id,
-      content: comments.content,
-      createdAt: comments.createdAt,
-      userId: comments.userId,
-      userName: user.name,
-      userImage: user.image,
+      id: categories.id,
+      name: categories.name,
+      count: sql<number>`count(${characters.id})::int`,
+      cover: sql<string | null>`(array_agg(${coverImageUrl} order by ${characters.chatCount} desc) filter (where ${coverImageUrl} is not null))[1]`,
     })
-    .from(comments)
-    .innerJoin(user, eq(user.id, comments.userId))
-    .where(eq(comments.characterId, characterId))
-    .orderBy(desc(comments.createdAt))
-    .limit(limit);
+    .from(categories)
+    .leftJoin(characters, and(eq(characters.categoryId, categories.id), listableWhere(viewer)))
+    .groupBy(categories.id, categories.name, categories.sortOrder)
+    .orderBy(categories.sortOrder);
 }
+
+// ── 프로필 부가 정보 ────────────────────────────────────────────────────
 
 export async function isFollowing(followerId: string, followingId: string) {
   await connection();
@@ -252,27 +570,4 @@ export async function followerCount(userId: string) {
   await connection();
   const [row] = await db.select({ value: sql<number>`count(*)::int` }).from(follows).where(eq(follows.followingId, userId));
   return row?.value ?? 0;
-}
-
-export async function categoryStats() {
-  await connection();
-  return db
-    .select({
-      id: categories.id,
-      name: categories.name,
-      count: sql<number>`count(${characters.id})::int`,
-      cover: sql<string | null>`(array_agg(${characters.images}->0->>'url' order by ${characters.chatCount} desc))[1]`,
-    })
-    .from(categories)
-    .leftJoin(
-      characters,
-      and(
-        eq(characters.categoryId, categories.id),
-        eq(characters.status, "published"),
-        eq(characters.visibility, "public"),
-        eq(characters.isAdult, false),
-      ),
-    )
-    .groupBy(categories.id, categories.name, categories.sortOrder)
-    .orderBy(categories.sortOrder);
 }

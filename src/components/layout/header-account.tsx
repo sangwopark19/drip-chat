@@ -18,7 +18,7 @@ export async function HeaderAccount() {
   return (
     <div className="flex items-center gap-2">
       <Link
-        href="/points"
+        href="/store"
         className="flex h-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-3 text-xs font-semibold text-primary"
         aria-label={`보유 ${POINT_NAME} ${current.points}`}
       >

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Logo } from "@/components/brand/logo";
 
 /** 로그인·가입 전용 레이아웃: 사이드바 없이 가운데 카드만 둔다. */
@@ -15,6 +16,17 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
       <p className="relative mt-8 max-w-sm text-center text-[11px] leading-relaxed text-muted-foreground/70">
         캐릭터의 답변은 AI가 생성한 창작물입니다. 만 14세 이상만 이용할 수 있어요.
       </p>
+      <nav aria-label="정책" className="relative mt-2 flex gap-3 text-[11px] text-muted-foreground/70">
+        <Link href="/policy/terms" className="hover:text-foreground hover:underline">
+          이용약관
+        </Link>
+        <Link href="/policy/privacy" className="font-semibold hover:text-foreground hover:underline">
+          개인정보처리방침
+        </Link>
+        <Link href="/notices" className="hover:text-foreground hover:underline">
+          공지사항
+        </Link>
+      </nav>
     </div>
   );
 }
