@@ -59,6 +59,26 @@
     "model": "gpt-image-2",
     "at": "2026-10-15T04:00:15.818Z"
   },
+  "/seed/characters/bartender-dohyun/cover.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:20:06.557Z"
+  },
+  "/seed/characters/bartender-dohyun/default.webp": {
+    "model": "grok-imagine-image-2-0",
+    "at": "2026-10-15T05:19:58.918Z"
+  },
+  "/seed/characters/bartender-dohyun/jealous.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:20:10.008Z"
+  },
+  "/seed/characters/bartender-dohyun/seductive.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:20:08.861Z"
+  },
+  "/seed/characters/bartender-dohyun/smile.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:20:08.748Z"
+  },
   "/seed/characters/cat-friend/angry.webp": {
     "model": "gpt-image-2-edit",
     "at": "2026-10-15T04:09:12.784Z"
@@ -198,6 +218,46 @@
   "/seed/characters/midnight-detective/surprised.webp": {
     "model": "gpt-image-2-edit",
     "at": "2026-10-15T04:07:00.401Z"
+  },
+  "/seed/characters/neighbor-yuri/cover.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:20:25.055Z"
+  },
+  "/seed/characters/neighbor-yuri/default.webp": {
+    "model": "grok-imagine-image-2-0",
+    "at": "2026-10-15T05:20:17.238Z"
+  },
+  "/seed/characters/neighbor-yuri/laugh.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:20:25.299Z"
+  },
+  "/seed/characters/neighbor-yuri/playful.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:20:23.523Z"
+  },
+  "/seed/characters/neighbor-yuri/shy.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:20:23.698Z"
+  },
+  "/seed/characters/nun-margarita/cover.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:20:02.973Z"
+  },
+  "/seed/characters/nun-margarita/default.webp": {
+    "model": "grok-imagine-image-2-0",
+    "at": "2026-10-15T05:19:53.031Z"
+  },
+  "/seed/characters/nun-margarita/ecstasy.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:20:00.031Z"
+  },
+  "/seed/characters/nun-margarita/seductive.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:19:59.445Z"
+  },
+  "/seed/characters/nun-margarita/shy.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-15T05:20:02.068Z"
   },
   "/seed/characters/station-a17/cover.webp": {
     "model": "gpt-image-2",
