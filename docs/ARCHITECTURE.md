@@ -1,6 +1,6 @@
 # Drip Chat 아키텍처
 
-베이비챗(babechat.ai)과 같은 AI 캐릭터 롤플레이 채팅 서비스. 분석 근거는 [babechat-analysis.md](./babechat-analysis.md), 배포·운영 절차는 [DEPLOYMENT.md](./DEPLOYMENT.md).
+AI 캐릭터 롤플레이 채팅 서비스. 배포·운영 절차는 [DEPLOYMENT.md](./DEPLOYMENT.md).
 
 ## 스택
 
@@ -64,7 +64,7 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 - **ID**: 앱 테이블은 uuid, Better Auth 테이블(user 등)은 text.
 - **노출 조건**: 목록은 `listableWhere(viewer)`(공개·승인·정상·성인 필터·차단 제외), 단건 접근은 `characterAccess(c, viewer)`로 상태(삭제·위반·비공개·심사 중·성인 게이트)를 구분해 안내 화면을 보여 준다. 캐릭터 삭제는 소프트 삭제(`status = "deleted"`).
 - **성인 콘텐츠**: `characters.isAdult` 캐릭터는 `canSeeAdult(user)`(성인 인증 + 사용자가 켬)일 때만 노출. 성인 인증은 본인인증 연동 전까지 사용자가 신청하고 관리자가 승인한다.
-- **카피**: 한국어, 존댓말 UI 문구. 베이비챗의 문구·이미지·브랜드를 그대로 쓰지 않는다.
+- **카피**: 한국어, 존댓말 UI 문구. 다른 서비스의 문구·이미지·브랜드를 가져다 쓰지 않는다.
 
 ## 재화
 

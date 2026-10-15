@@ -1,6 +1,6 @@
 # Drip Chat
 
-나만의 AI 캐릭터를 만들고 몰입감 있는 롤플레이 대화를 나누는 웹 서비스입니다. 베이비챗(babechat.ai)의 기능 구조를 [REA](https://github.com/morluto/rea)로 분석해 같은 범주의 서비스를 새 브랜드·새 콘텐츠로 구현했습니다. 분석 기록은 [docs/babechat-analysis.md](docs/babechat-analysis.md), 구조와 규약은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 배포·운영은 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)에 있습니다.
+나만의 AI 캐릭터를 만들고 몰입감 있는 롤플레이 대화를 나누는 웹 서비스입니다. 구조와 규약은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 배포·운영은 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)에 있습니다.
 
 운영 주소: https://drip-chat.vercel.app
 
