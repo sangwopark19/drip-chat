@@ -1,0 +1,73 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { LogOut, Settings, Shield, Sparkles, UserRound, UsersRound } from "lucide-react";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { authClient } from "@/lib/auth-client";
+
+export function UserMenu({ user }: { user: { id: string; name: string; email: string; image: string | null; role: string } }) {
+  const router = useRouter();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="rounded-full outline-none ring-primary focus-visible:ring-2" aria-label="내 메뉴">
+        <Avatar className="size-8">
+          <AvatarImage src={user.image ?? undefined} alt="" />
+          <AvatarFallback className="bg-brand text-xs font-semibold text-white">{user.name.slice(0, 1)}</AvatarFallback>
+        </Avatar>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        <DropdownMenuLabel className="flex flex-col">
+          <span className="truncate">{user.name}</span>
+          <span className="truncate text-xs font-normal text-muted-foreground">{user.email}</span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href="/me">
+            <UserRound /> 마이페이지
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/my/characters">
+            <Sparkles /> 내 캐릭터
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/me/personas">
+            <UsersRound /> 페르소나 관리
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href={`/creator/${user.id}`}>
+            <Settings /> 내 크리에이터 페이지
+          </Link>
+        </DropdownMenuItem>
+        {user.role === "admin" && (
+          <DropdownMenuItem asChild>
+            <Link href="/admin/models">
+              <Shield /> 관리자
+            </Link>
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          onSelect={async () => {
+            await authClient.signOut();
+            router.push("/");
+            router.refresh();
+          }}
+        >
+          <LogOut /> 로그아웃
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}

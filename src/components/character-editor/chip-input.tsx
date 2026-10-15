@@ -1,0 +1,111 @@
+"use client";
+
+import { useState, type KeyboardEvent } from "react";
+import { X } from "lucide-react";
+import { cn } from "@/lib/utils";
+
+/**
+ * 쉼표나 Enter로 항목을 추가하는 칩 입력. 한글 조합 중 Enter는 무시한다.
+ */
+export function ChipInput({
+  id,
+  value,
+  onChange,
+  max,
+  maxLength,
+  normalize = (raw) => raw.trim().slice(0, maxLength),
+  prefix,
+  placeholder,
+  disabled,
+  className,
+}: {
+  id?: string;
+  value: string[];
+  onChange: (next: string[]) => void;
+  max: number;
+  maxLength: number;
+  normalize?: (raw: string) => string;
+  prefix?: string;
+  placeholder?: string;
+  disabled?: boolean;
+  className?: string;
+}) {
+  const [text, setText] = useState("");
+  const full = value.length >= max;
+
+  function commit(raw: string) {
+    const next = [...value];
+    for (const part of raw.split(/[,，\n]/)) {
+      const item = normalize(part);
+      if (!item || next.includes(item)) continue;
+      if (next.length >= max) break;
+      next.push(item);
+    }
+    if (next.length !== value.length) onChange(next);
+  }
+
+  function handleChange(input: string) {
+    if (/[,，]/.test(input)) {
+      const lastComma = Math.max(input.lastIndexOf(","), input.lastIndexOf("，"));
+      commit(input.slice(0, lastComma));
+      setText(input.slice(lastComma + 1));
+      return;
+    }
+    setText(input);
+  }
+
+  function handleKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (e.nativeEvent.isComposing) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commit(text);
+      setText("");
+    } else if (e.key === "Backspace" && !text && value.length) {
+      onChange(value.slice(0, -1));
+    }
+  }
+
+  return (
+    <div
+      className={cn(
+        "flex min-h-10 w-full flex-wrap items-center gap-1.5 rounded-lg border border-input bg-input/30 px-2 py-1.5 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50",
+        disabled && "pointer-events-none opacity-50",
+        className,
+      )}
+    >
+      {value.map((item) => (
+        <span
+          key={item}
+          className="flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary pl-2.5 pr-1 text-xs font-medium"
+        >
+          <span className="truncate">
+            {prefix}
+            {item}
+          </span>
+          <button
+            type="button"
+            onClick={() => onChange(value.filter((v) => v !== item))}
+            className="flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+            aria-label={`${item} 삭제`}
+          >
+            <X className="size-3" />
+          </button>
+        </span>
+      ))}
+      <input
+        id={id}
+        value={text}
+        onChange={(e) => handleChange(e.target.value)}
+        onKeyDown={handleKeyDown}
+        onBlur={() => {
+          commit(text);
+          setText("");
+        }}
+        disabled={disabled || full}
+        maxLength={maxLength + 2}
+        placeholder={full ? `최대 ${max}개까지 등록할 수 있어요` : placeholder}
+        className="h-7 min-w-28 flex-1 bg-transparent px-1 text-sm outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed"
+      />
+    </div>
+  );
+}
