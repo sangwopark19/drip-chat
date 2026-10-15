@@ -7,7 +7,7 @@ import { chatBlock } from "@/lib/chat/access";
 import { SCENE_IMAGE_ASPECT } from "@/lib/chat/options";
 import { loadReferenceImage, pickReferenceImage, referenceEditCost, resolveSceneImage, sceneEditModels } from "@/lib/chat/scene-image";
 import { AUTO_IMAGE_DISCOUNT } from "@/lib/config";
-import { generateImages, ImageGenerationError, suggestImagePrompt } from "@/lib/images";
+import { generateImages, ImageGenerationError, suggestImagePrompt, tagPromptModel } from "@/lib/images";
 import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
@@ -84,6 +84,8 @@ export async function POST(req: Request) {
         gender: character.details.gender,
         explicit,
         moment: inline?.scene,
+        // 참조 편집 모델은 문장 프롬프트를 받으므로 참조 없이 그릴 때만 태그로 쓴다.
+        tags: !reference && Boolean(tagPromptModel(model.id)),
       }),
       reference ? loadReferenceImage(reference.url, new URL(req.url).origin) : null,
     ]);

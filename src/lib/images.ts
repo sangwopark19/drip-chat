@@ -4,8 +4,8 @@ import { generateText } from "ai";
 import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { imageGenerations, imageModels, type CharacterDetails, type ImageModel } from "@/db/schema";
-import { adultUtilityModelId, isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
-import { editImage, generateImage, VeniceMediaError, type GeneratedImage } from "@/lib/ai/venice-media";
+import { adultTagModelId, adultUtilityModelId, isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { editImage, generateImage, VeniceMediaError, type GeneratedImage, type ImageRequest } from "@/lib/ai/venice-media";
 import { checkBadges } from "@/lib/badges";
 import { POINT_NAME } from "@/lib/config";
 import { InsufficientPointsError, kstDay, refundPoints, spendPoints } from "@/lib/points";
@@ -52,6 +52,25 @@ const MINOR_TERMS = /(초등|중학생|고등학생|미성년|아동|어린이|�
 const ADULT_NEGATIVE = "child, loli, shota, underage, teen, childlike body, young-looking face, school uniform";
 /** 성인 장면 모드에서 더하는 부정 프롬프트 (모자이크·가림 처리 없이 그리게 한다) */
 const EXPLICIT_NEGATIVE = "censored, mosaic censoring, bar censor, blurred genitals";
+
+/**
+ * 태그 프롬프트 모델. Illustrious(SDXL·Danbooru 학습) 계열은 문장보다 쉼표로 나열한 Danbooru 태그와 품질 태그를 따른다.
+ * 실측(2026-10, wai-Illustrious): 자연어 프롬프트로는 인원·눈 색이 틀리고 납작하게 그려지고, 태그·품질 태그·cfg 6·28스텝이면
+ * 성인 애니 그림체가 산다. 목록에 없는 모델은 자연어 프롬프트와 Venice 기본 생성 설정을 쓴다.
+ */
+const TAG_PROMPT_MODELS: Record<string, { quality: string; negative: string; cfgScale: number; steps: number }> = {
+  "wai-Illustrious": {
+    quality: "masterpiece, best quality, amazing quality, very aesthetic, absurdres, newest",
+    negative: "worst quality, low quality, bad quality, bad hands, extra digits, fewer digits, jpeg artifacts",
+    cfgScale: 6,
+    steps: 28,
+  },
+};
+
+/** 태그 프롬프트 모델이면 품질 태그·생성 설정을, 아니면 null을 돌려준다. */
+export function tagPromptModel(id: string) {
+  return Object.hasOwn(TAG_PROMPT_MODELS, id) ? TAG_PROMPT_MODELS[id] : null;
+}
 
 /**
  * 성인 장면 이미지를 그리면 안 되는 캐릭터인지. 성인 캐릭터로 등록됐어도 나이·설정에 미성년 표현이 있거나
@@ -125,6 +144,35 @@ export type GenerateImagesInput = {
 /** 하루 생성 한도 카운터 키. 생성 기록을 지워도 한도가 돌아오지 않도록 별도 카운터로 센다. */
 const imageQuotaKey = (userId: string) => `images:${userId}:${kstDay()}`;
 
+/**
+ * Venice 이미지 생성 요청. 태그 프롬프트 모델이면 품질 태그를 맨 앞에 두고(앞쪽 태그일수록 강하게 반영된다)
+ * 품질 부정 태그와 cfg·스텝을 더한다.
+ */
+export function imageRequest(
+  model: Pick<ImageModel, "id" | "sizing">,
+  input: { prompt: string; style?: string; negativePrompt?: string; aspectRatio: string; adult: boolean; explicit?: boolean },
+): ImageRequest {
+  const tags = tagPromptModel(model.id);
+  return {
+    model: model.id,
+    prompt: [tags?.quality, input.style, input.prompt].filter(Boolean).join(", "),
+    negativePrompt: [
+      DEFAULT_NEGATIVE,
+      tags?.negative,
+      input.adult ? ADULT_NEGATIVE : "",
+      input.adult && input.explicit ? EXPLICIT_NEGATIVE : "",
+      input.negativePrompt,
+    ]
+      .filter(Boolean)
+      .join(", "),
+    sizing: model.sizing === "pixel" ? "pixel" : "aspect",
+    aspectRatio: input.aspectRatio,
+    safeMode: !input.adult,
+    cfgScale: tags?.cfgScale,
+    steps: tags?.steps,
+  };
+}
+
 /** 이미지를 만들어 저장하고 기록을 남긴다. 성공한 이미지 목록과 잔액을 돌려준다. */
 export async function generateImages(input: GenerateImagesInput) {
   const prompt = input.prompt.trim();
@@ -149,7 +197,14 @@ export async function generateImages(input: GenerateImagesInput) {
 
   const unit = Math.max(0, Math.round((input.cost ?? model.cost) * (1 - (input.discount ?? 0))));
   const style = IMAGE_STYLES.find((s) => s.id === input.style) ?? IMAGE_STYLES[0];
-  const fullPrompt = [style.prompt, prompt].filter(Boolean).join(", ");
+  const request = imageRequest(model, {
+    prompt,
+    style: style.prompt,
+    negativePrompt: input.negativePrompt,
+    aspectRatio,
+    adult,
+    explicit: input.explicit,
+  });
 
   let spent;
   try {
@@ -169,23 +224,7 @@ export async function generateImages(input: GenerateImagesInput) {
   let lastError: unknown = null;
   for (let i = 0; i < total; i++) {
     try {
-      const generate = (timeoutMs?: number) =>
-        generateImage({
-          model: model.id,
-          prompt: fullPrompt,
-          negativePrompt: [
-            DEFAULT_NEGATIVE,
-            adult ? ADULT_NEGATIVE : "",
-            adult && input.explicit ? EXPLICIT_NEGATIVE : "",
-            input.negativePrompt,
-          ]
-            .filter(Boolean)
-            .join(", "),
-          sizing: model.sizing === "pixel" ? "pixel" : "aspect",
-          aspectRatio,
-          safeMode: !adult,
-          timeoutMs,
-        });
+      const generate = (timeoutMs?: number) => generateImage({ ...request, timeoutMs });
       const reference = input.reference;
       const image = reference?.models.length
         ? await renderWithReference(
@@ -300,6 +339,46 @@ const EXPLICIT_PROMPT_INSTRUCTIONS = [
   "Do not write any names and never depict real people. Output only the prompt.",
 ].join(" ");
 
+/**
+ * 태그 프롬프트 모델(tagPromptModel)용 공통 규칙. 품질 태그는 imageRequest가 붙인다.
+ * 실측에서 장면에 없는 옷 상태(lifted skirt 등)를 지어내고 아이라이너·스타킹 같은 외모 태그를 빠뜨려 근거 없는 태그를 막고 외모 태그를 빠짐없이 쓰게 한다.
+ */
+const TAG_RULES = [
+  "Output ONLY comma-separated lowercase Danbooru tags (25-45 tags): no sentences, no names, no quality tags.",
+  "Order: people count (1girl, 1boy, solo, ...), every look tag the facts support (hair length, color and style, eye color, makeup, body type, outfit pieces, accessories), clothing state, pose, action, expression, gaze, camera (pov, from below, close-up, cowboy shot, full body), setting, lighting.",
+  "Translate the Korean facts and the moment precisely: keep the moment's exact pose, action, expression intensity, props and setting, and never invent clothing states, poses, acts, expressions or props that are not described.",
+  "One tag per attribute (one hair color, one eye color) and one framing tag (close-up, upper body, cowboy shot or full body); no contradicting tags.",
+  "Every person is an adult over 20 (add mature female or mature male); never use tags for minors, childlike bodies or school uniforms, and never depict real people.",
+].join(" ");
+
+const TAG_PROMPT_INSTRUCTIONS = [
+  "You write prompts for an Illustrious-XL anime illustration model trained on Danbooru tags.",
+  "Write tags for a single illustration of one adult character's appearance, outfit, pose, expression and background (the moment in 'image moment' or the photo first, if given).",
+  TAG_RULES,
+].join(" ");
+
+const EXPLICIT_TAG_INSTRUCTIONS = [
+  "You write prompts for an uncensored Illustrious-XL anime model trained on Danbooru tags, on an adults-only (19+) platform.",
+  "Write tags for a single illustration of the moment described in 'image moment' (if missing, the most intense moment of the scene).",
+  "When the moment is sexual or nude, use the explicit Danbooru tags for nudity, genitals, the sex act and position, and bodily fluids, uncensored. Do not soften it.",
+  "When it is not, keep the clothes exactly as described and add no nudity or sex tags.",
+  "If the viewer's character takes part, add pov and keep them faceless (faceless male or faceless female, head out of frame).",
+  TAG_RULES,
+].join(" ");
+
+/** 태그 수 상한. 모델이 비슷한 태그를 끝없이 늘어놓는 경우가 있어 앞쪽(인원·외모·행위)만 남긴다. */
+const MAX_TAGS = 50;
+
+/** 모델이 쓴 태그를 정리한다: 머리말·줄바꿈·번호·마침표를 걷어 내고 소문자로 바꿔 겹치는 태그를 빼고 상한까지만 남긴다. */
+function normalizeTags(text: string) {
+  const tags = text
+    .replace(/^\s*tags?\s*:\s*/i, "")
+    .split(/[,\n]/)
+    .map((t) => t.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").replace(/[.\s]+$/, "").trim().toLowerCase())
+    .filter(Boolean);
+  return [...new Set(tags)].slice(0, MAX_TAGS).join(", ");
+}
+
 /** 캐릭터 정보와 장면으로 이미지 생성용 영어 프롬프트를 만든다. */
 export async function suggestImagePrompt(input: {
   name: string;
@@ -314,6 +393,8 @@ export async function suggestImagePrompt(input: {
   explicit?: boolean;
   /** 답변 본문의 이미지 자리(<image scene/>)에 대화 모델이 적은 그 순간의 묘사 */
   moment?: string;
+  /** 태그 프롬프트 모델(tagPromptModel)로 그린다: 문장 대신 Danbooru 태그로 쓴다 */
+  tags?: boolean;
 }) {
   const facts = [
     input.moment ? `image moment (depict exactly this): ${input.moment.slice(0, 600)}` : "",
@@ -342,18 +423,24 @@ export async function suggestImagePrompt(input: {
     .filter(Boolean)
     .join(", ");
   if (isMockMode()) return fallback;
+  const instructions = input.tags
+    ? input.explicit
+      ? EXPLICIT_TAG_INSTRUCTIONS
+      : TAG_PROMPT_INSTRUCTIONS
+    : input.explicit
+      ? EXPLICIT_PROMPT_INSTRUCTIONS
+      : "You write prompts for an image generation model. Output one English prompt (max 70 words) describing a single adult character's appearance, outfit, pose, expression and background as an illustration (not a photograph). Never describe minors or real people. No explanations.";
   try {
     const { text } = await generateText({
-      model: languageModel(input.explicit ? adultUtilityModelId() : utilityModelId()),
-      instructions: input.explicit
-        ? EXPLICIT_PROMPT_INSTRUCTIONS
-        : "You write prompts for an image generation model. Output one English prompt (max 70 words) describing a single adult character's appearance, outfit, pose, expression and background as an illustration (not a photograph). Never describe minors or real people. No explanations.",
+      model: languageModel(input.explicit ? (input.tags ? adultTagModelId() : adultUtilityModelId()) : utilityModelId()),
+      instructions,
       prompt: facts,
       temperature: 0.7,
       maxOutputTokens: 400,
       providerOptions: veniceOptions(),
     });
-    const prompt = text.replace(/^["'`]+|["'`]+$/g, "").trim().slice(0, 1200);
+    const cleaned = text.replace(/^["'`]+|["'`]+$/g, "").trim();
+    const prompt = (input.tags ? normalizeTags(cleaned) : cleaned).slice(0, 1200);
     // 모델이 빈 답을 주면 캐릭터 정보로 만든 기본 프롬프트를 쓴다.
     return prompt || fallback;
   } catch (err) {

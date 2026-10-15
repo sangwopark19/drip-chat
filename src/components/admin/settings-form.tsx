@@ -149,7 +149,8 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              성인 인증 사용자의 성인 캐릭터 대화에서만 써요. 대화 모델이 고른 순간에 이미지를 본문 사이에 자동으로 그려요.
+              성인 인증 사용자의 성인 캐릭터 대화에서만 써요. 대화 모델이 고른 순간에 이미지를 본문 사이에 자동으로 그려요. &apos;태그
+              프롬프트&apos; 모델은 문장 대신 Danbooru 태그로 프롬프트를 써요.
             </p>
           </Field>
         </div>

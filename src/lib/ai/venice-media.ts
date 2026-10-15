@@ -51,6 +51,9 @@ export type ImageRequest = {
   /** 성인 인증 사용자의 성인 캐릭터 이미지일 때만 false */
   safeMode: boolean;
   seed?: number;
+  /** 프롬프트 반영 강도와 추론 스텝 (태그 프롬프트 모델만, 없으면 모델 기본값) */
+  cfgScale?: number;
+  steps?: number;
   /** 요청 제한 시간 (기본 110초) */
   timeoutMs?: number;
 };
@@ -83,6 +86,8 @@ export async function generateImage(req: ImageRequest): Promise<GeneratedImage> 
       hide_watermark: true,
       safe_mode: req.safeMode,
       ...(req.seed ? { seed: req.seed } : {}),
+      ...(req.cfgScale ? { cfg_scale: req.cfgScale } : {}),
+      ...(req.steps ? { steps: req.steps } : {}),
     }),
   });
   if (!res.ok) await failure(res, "이미지를 만들지 못했어요");

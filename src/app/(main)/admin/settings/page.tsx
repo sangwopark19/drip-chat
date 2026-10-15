@@ -4,6 +4,7 @@ import { ManualJobs, SettingsForm } from "@/components/admin/settings-form";
 import { AdminHeader, AdminSection, AdminSkeleton, Panel, Pill } from "@/components/admin/ui";
 import { ORDER_PROVIDER_LABEL } from "@/lib/actions/admin-options";
 import { isMockMode } from "@/lib/ai/provider";
+import { tagPromptModel } from "@/lib/images";
 import { mailEnabled } from "@/lib/mail";
 import { paymentProvider } from "@/lib/payments";
 import { kstDay, shiftDay } from "@/lib/points";
@@ -58,7 +59,13 @@ async function Settings() {
 
       <AdminSection title="운영 값">
         <Panel>
-          <SettingsForm initial={settings} imageModels={imageModels.map((m) => ({ id: m.id, name: m.enabled ? m.name : `${m.name} (숨김)` }))} />
+          <SettingsForm
+            initial={settings}
+            imageModels={imageModels.map((m) => ({
+              id: m.id,
+              name: `${m.name}${tagPromptModel(m.id) ? " · 태그 프롬프트" : ""}${m.enabled ? "" : " (숨김)"}`,
+            }))}
+          />
         </Panel>
       </AdminSection>
 

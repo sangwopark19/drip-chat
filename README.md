@@ -47,7 +47,7 @@ pnpm dev
 
 - 노출 모델과 메시지당 차감액은 `/admin/models`, 이미지 모델은 `/admin/image-models`에서 관리합니다.
 - `pnpm models:sync`는 Venice의 컨텍스트 길이·추론 지원 여부를 갱신합니다. `--add-missing`을 붙이면 아직 없는 모델을 비활성 상태로 추가합니다.
-- 추천답변·요약·자동 심사·이미지 프롬프트 같은 보조 작업은 `VENICE_UTILITY_MODEL`(기본 `z-ai-glm-5-3-flash`)을 쓰고, 생각(추론)을 끈 채 호출합니다.
+- 추천답변·요약·자동 심사·이미지 프롬프트 같은 보조 작업은 `VENICE_UTILITY_MODEL`(기본 `z-ai-glm-5-3-flash`)을 쓰고, 생각(추론)을 끈 채 호출합니다. 성인 장면 이미지 프롬프트는 무검열 모델 `VENICE_ADULT_UTILITY_MODEL`(기본 `venice-uncensored-1-2`)이, 태그 프롬프트 이미지 모델(애니메이션 WAI)용 태그는 `VENICE_ADULT_TAG_MODEL`(기본 `gemma-4-uncensored`)이 씁니다.
 
 ## 환경 변수
 
@@ -59,6 +59,7 @@ pnpm dev
 | `DATABASE_POOL_MAX` |  | 인스턴스당 DB 연결 수 (기본 10, 서버리스는 5 권장) |
 | `VENICE_API_KEY` |  | Venice.ai API 키. 없으면 모의 모드 |
 | `VENICE_UTILITY_MODEL`, `VENICE_EMBEDDING_MODEL`, `VENICE_BASE_URL` |  | 보조 모델·임베딩 모델·API 주소 |
+| `VENICE_ADULT_UTILITY_MODEL`, `VENICE_ADULT_TAG_MODEL` |  | 성인 장면 이미지 프롬프트·태그를 쓰는 무검열 모델 |
 | `STORAGE_DRIVER` |  | `local`(기본) / `supabase` / `s3` |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | supabase | Supabase Storage (공개 버킷, 기본 `uploads`) |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_URL`, `S3_REGION` | s3 | S3 호환 저장소 |
