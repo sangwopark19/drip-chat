@@ -7,19 +7,19 @@ import type { MessageMeta } from "@/db/schema";
  *   *노을이 번지는 옥상 난간에 기대어 선다.* "왔네?"
  *
  * 첫 줄의 status 태그는 상단 상태바·감정 이미지에 쓰고 본문에서는 숨긴다.
+ * 캐릭터가 사진을 보여 주는 장면이면 photo="사진 내용" 속성이 붙고, 답변에 '사진 보기' 버튼이 뜬다.
  */
 
 const STATUS_RE = /^\s*<status\b([^>]*?)\/?>[ \t]*\r?\n?/i;
 const ATTR_RE = /(\w+)\s*=\s*"([^"]*)"/g;
 const THINK_RE = /<think>[\s\S]*?(<\/think>|$)/gi;
-
 export function parseAssistantText(raw: string): { meta: MessageMeta; body: string } {
   const text = raw.replace(THINK_RE, "");
   const match = text.match(STATUS_RE);
   if (match) {
     const meta: MessageMeta = {};
     for (const [, key, value] of match[1].matchAll(ATTR_RE)) {
-      if (key === "date" || key === "location" || key === "emotion") meta[key] = value.trim();
+      if (key === "date" || key === "location" || key === "emotion" || key === "photo") meta[key] = value.trim();
     }
     return { meta, body: text.slice(match[0].length).trimStart() };
   }
@@ -32,7 +32,8 @@ export function parseAssistantText(raw: string): { meta: MessageMeta; body: stri
 /** 응답 첫 줄에 쓰는 status 태그. 값의 큰따옴표는 태그를 깨뜨리지 않게 작은따옴표로 바꾼다. */
 export function statusTag(meta: MessageMeta) {
   const attr = (v?: string) => (v ?? "").replaceAll('"', "'").trim();
-  return `<status date="${attr(meta.date)}" location="${attr(meta.location)}" emotion="${attr(meta.emotion)}"/>`;
+  const photo = attr(meta.photo) ? ` photo="${attr(meta.photo)}"` : "";
+  return `<status date="${attr(meta.date)}" location="${attr(meta.location)}" emotion="${attr(meta.emotion)}"${photo}/>`;
 }
 
 export type Segment = { kind: "narration" | "dialogue" | "text"; text: string };
@@ -101,20 +102,34 @@ export function parseShortcut(text: string): { shortcut: Shortcut | null; rest: 
 /** 표지 이미지 라벨. 표지에는 제목 글자가 들어가므로 감정 라벨 후보·감정 이미지에서 뺀다. */
 export const COVER_LABEL = "표지";
 
+/** 마지막 글자의 받침을 뗀다. 화난·화남, 놀란·놀람처럼 활용형만 다른 감정을 같게 본다. */
+function dropFinalConsonant(word: string) {
+  const code = word.charCodeAt(word.length - 1) - 0xac00;
+  if (code < 0 || code > 11171) return word;
+  return word.slice(0, -1) + String.fromCharCode(0xac00 + code - (code % 28));
+}
+
 /**
  * 감정 라벨에 맞는 캐릭터 이미지. 표지를 뺀 이미지가 1장뿐이면 쓰지 않는다.
- * 정확히 같은 라벨 → 첫 단어가 같은 라벨 순으로 찾는다.
+ * 모델이 목록 밖의 표현을 쓰기도 하므로 정확히 같은 라벨 → 첫 단어가 같은 라벨 →
+ * 첫 단어와 받침만 다른 라벨 → 감정 안에 든 가장 긴 라벨 → 감정을 품은 라벨 순으로 찾는다.
+ * 부분 일치는 두 글자 이상만 본다 (평화 → 화 같은 오인 방지).
  */
 export function findEmotionImage<T extends { emotion: string }>(images: T[], emotion?: string): T | undefined {
-  const candidates = images.filter((i) => i.emotion.trim() !== COVER_LABEL);
+  const candidates = images
+    .map((image) => ({ image, label: image.emotion.trim().toLowerCase() }))
+    .filter((c) => c.label && c.label !== COVER_LABEL);
   if (!emotion || candidates.length < 2) return undefined;
   const key = emotion.trim().toLowerCase();
   if (!key) return undefined;
-  const head = key.split(/[-_ ]/)[0];
-  return (
-    candidates.find((i) => i.emotion.trim().toLowerCase() === key) ??
-    candidates.find((i) => Boolean(i.emotion.trim()) && i.emotion.trim().toLowerCase() === head)
-  );
+  const head = key.split(/[-_ ,·/]/)[0];
+  const found =
+    candidates.find((c) => c.label === key) ??
+    candidates.find((c) => c.label === head) ??
+    (head.length >= 2 ? candidates.find((c) => dropFinalConsonant(c.label) === dropFinalConsonant(head)) : undefined) ??
+    candidates.filter((c) => c.label.length >= 2 && key.includes(c.label)).sort((a, b) => b.label.length - a.label.length)[0] ??
+    (key.length >= 2 ? candidates.find((c) => c.label.includes(key)) : undefined);
+  return found?.image;
 }
 
 /** 음성 듣기용 텍스트: 큰따옴표 안 대사만 모은다. 대사가 없으면 지문 기호를 뺀 본문 */

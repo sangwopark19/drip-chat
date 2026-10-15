@@ -45,6 +45,8 @@ const bodySchema = z.object({
   continueStory: z.boolean().optional(),
   /** 재생성 방향 */
   direction: z.string().trim().max(300).optional(),
+  /** 입력창 이미지 토글: 이번 답변을 장면 이미지로 그릴 수 있게 쓰게 한다 (생성은 답변 뒤 클라이언트가 요청) */
+  withImage: z.boolean().optional(),
 });
 
 const errorResponse = (status: number, error: string, code?: string) => Response.json({ error, code }, { status });
@@ -127,6 +129,7 @@ export async function POST(req: Request) {
     memoryChunks,
     continueStory,
     direction: regenerateTarget ? body.direction : undefined,
+    imageRequested: Boolean(body.withImage) && room.imagesEnabled && !regenerateTarget,
   });
 
   const price = messageCost({
@@ -262,7 +265,7 @@ export async function POST(req: Request) {
       const result = streamText({
         model: languageModel(model.id),
         instructions: system,
-        messages: withFormatReminder(turns, character.images),
+        messages: withFormatReminder(turns, character.images, { photos: room.imagesEnabled }),
         temperature: 0.9,
         maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
         providerOptions: veniceOptions({ thinking, supportsReasoning: model.supportsReasoning }),

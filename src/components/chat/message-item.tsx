@@ -2,6 +2,7 @@
 
 import { memo, useState } from "react";
 import {
+  Camera,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -329,6 +330,24 @@ function MessageItemInner(props: Props) {
     </div>
   );
 
+  // 캐릭터가 사진을 보여 주는 답변(status photo)이면 눌러서 장면 이미지를 만드는 카드를 띄운다. 생성·차감은 누른 뒤에만.
+  const photo = parsed.meta.photo;
+  const photoCard = photo && props.imagesEnabled && props.canSceneImage && !readOnly && !streaming && !attachment && !props.imageLoading && (
+    <button
+      type="button"
+      onClick={() => actions.sceneImage(id)}
+      className="flex w-56 items-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-3 py-2.5 text-left transition hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-64"
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
+        <Camera className="size-4" />
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="text-sm font-medium">사진 보기</span>
+        <span className="line-clamp-2 text-xs text-muted-foreground">{photo}</span>
+      </span>
+    </button>
+  );
+
   if (props.storyMode) {
     return (
       <div className="group flex flex-col gap-2">
@@ -343,6 +362,7 @@ function MessageItemInner(props: Props) {
         )}
         {editing ? editor : parsed.body ? <MessageBody text={parsed.body} className={cn("px-1", props.textSizeClass)} /> : typing}
         {sceneImage}
+        {photoCard}
         <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{!editing && assistantActions}</div>
       </div>
     );
@@ -368,6 +388,7 @@ function MessageItemInner(props: Props) {
           </div>
         )}
         {sceneImage}
+        {photoCard}
         <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{!editing && assistantActions}</div>
       </div>
     </div>

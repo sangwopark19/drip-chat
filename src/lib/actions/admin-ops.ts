@@ -101,6 +101,9 @@ const settingsSchema = z.object({
   ttsVoiceFemale: z.string().trim().min(1, "여성 기본 보이스를 입력하세요").max(60),
   ttsVoiceMale: z.string().trim().min(1, "남성 기본 보이스를 입력하세요").max(60),
   chatImageModel: z.string().trim().max(100),
+  chatImageEditModel: z.string().trim().max(100),
+  chatImageEditFallback: z.string().trim().max(100),
+  chatImageEditCost: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(100_000),
   signupBonusEnabled: z.boolean(),
   imageDailyLimit: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(10_000),
 });
@@ -114,6 +117,9 @@ export async function saveAppSettings(input: z.input<typeof settingsSchema>): Pr
   await setSetting("ttsVoiceFemale", s.ttsVoiceFemale);
   await setSetting("ttsVoiceMale", s.ttsVoiceMale);
   await setSetting("chatImageModel", s.chatImageModel);
+  await setSetting("chatImageEditModel", s.chatImageEditModel);
+  await setSetting("chatImageEditFallback", s.chatImageEditFallback);
+  await setSetting("chatImageEditCost", s.chatImageEditCost);
   await setSetting("signupBonusEnabled", s.signupBonusEnabled);
   await setSetting("imageDailyLimit", s.imageDailyLimit);
   refresh();

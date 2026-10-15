@@ -5,7 +5,7 @@ import { messages, type MessageAttachment } from "@/db/schema";
 import { parseAssistantText } from "@/lib/chat-format";
 import { chatBlock } from "@/lib/chat/access";
 import { SCENE_IMAGE_ASPECT } from "@/lib/chat/options";
-import { resolveSceneImageModel } from "@/lib/chat/scene-image";
+import { loadReferenceImage, pickReferenceImage, referenceEditCost, resolveSceneImageModel, sceneEditModels } from "@/lib/chat/scene-image";
 import { AUTO_IMAGE_DISCOUNT } from "@/lib/config";
 import { generateImages, ImageGenerationError, suggestImagePrompt } from "@/lib/images";
 import { getCharacter } from "@/lib/queries/characters";
@@ -13,7 +13,8 @@ import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
 
-export const maxDuration = 120;
+// 참조 편집 → 대체 편집 모델 → 텍스트 생성까지 이어질 수 있어 넉넉히 둔다.
+export const maxDuration = 300;
 
 const bodySchema = z.object({
   roomId: z.string().uuid(),
@@ -26,6 +27,7 @@ const errorResponse = (status: number, error: string, code?: string) => Response
 
 /**
  * 캐릭터 답변 장면 이미지 생성. 메시지당 1장이며, 다시 만들면 대화에서는 교체되고 이전 이미지는 앨범에 남는다.
+ * 캐릭터 등록 그림이 있으면 그 그림을 참조로 편집해 같은 인물로 그린다 (검열되면 대체 편집 모델, 실패하면 텍스트만으로).
  */
 export async function POST(req: Request) {
   const current = await getCurrentUser();
@@ -68,14 +70,22 @@ export async function POST(req: Request) {
   const model = await resolveSceneImageModel(allowAdult);
   if (!model) return errorResponse(503, "지금은 장면 이미지를 만들 수 없어요", "NO_MODEL");
   try {
-    const scene = parseAssistantText(msg.content).body;
-    const prompt = await suggestImagePrompt({
-      name: character.name,
-      description: character.description,
-      details: character.details,
-      scene,
-      gender: character.details.gender,
-    });
+    const { meta, body: scene } = parseAssistantText(msg.content);
+    const editModels = await sceneEditModels();
+    const reference = editModels.length ? pickReferenceImage(character.images, meta.emotion) : null;
+    const [prompt, referenceBytes] = await Promise.all([
+      suggestImagePrompt({
+        name: character.name,
+        description: character.description,
+        details: character.details,
+        scene,
+        photo: meta.photo,
+        gender: character.details.gender,
+      }),
+      reference ? loadReferenceImage(reference.url, new URL(req.url).origin) : null,
+    ]);
+    // 참조 그림을 실제로 읽었을 때만 참조 편집 가격을 받는다 (못 읽으면 텍스트로 그리고 모델 가격).
+    const editCost = referenceBytes ? await referenceEditCost(character) : null;
     const result = await generateImages({
       userId: current.id,
       modelId: model.id,
@@ -89,8 +99,10 @@ export async function POST(req: Request) {
       messageId: msg.id,
       allowAdult,
       bonusOnly: character.nonCommercial,
+      cost: editCost ?? undefined,
       discount,
       description: `장면 이미지${discount ? "(자동)" : ""} · ${character.name}`,
+      reference: referenceBytes ? { image: referenceBytes, models: editModels } : undefined,
     });
     const image = result.images[0];
     const attachment: MessageAttachment = { type: "image", url: image.url, prompt, generationId: image.id };

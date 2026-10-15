@@ -199,12 +199,13 @@ export function BranchDialog({
   );
 }
 
-/** 장면 이미지 생성 확인 (차감액, 다시 보지 않기) */
+/** 장면 이미지 생성 확인 (차감액, 다시 보지 않기). photo: 답변의 '사진 보기'에서 열었을 때 */
 export function SceneImageConfirm({
   open,
   onOpenChange,
   cost,
   replacing,
+  photo = false,
   bonusOnly,
   onConfirm,
 }: {
@@ -212,6 +213,7 @@ export function SceneImageConfirm({
   onOpenChange: (open: boolean) => void;
   cost: number;
   replacing: boolean;
+  photo?: boolean;
   bonusOnly: boolean;
   onConfirm: (skipNext: boolean) => void;
 }) {
@@ -220,9 +222,12 @@ export function SceneImageConfirm({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{replacing ? "장면 이미지를 다시 만들까요?" : "장면 이미지를 만들까요?"}</DialogTitle>
+          <DialogTitle>
+            {replacing ? "장면 이미지를 다시 만들까요?" : photo ? "사진을 볼까요?" : "장면 이미지를 만들까요?"}
+          </DialogTitle>
           <DialogDescription>
-            이 답변의 장면을 이미지로 그려요. 1장에 {cost.toLocaleString()}
+            {photo && !replacing ? "캐릭터가 보여 준 사진을 이미지로 그려요." : "이 답변의 장면을 이미지로 그려요."} 1장에{" "}
+            {cost.toLocaleString()}
             {POINT_NAME}이 차감되고, 만들지 못하면 차감하지 않아요.
             {replacing && " 지금 이미지는 대화에서 바뀌고 앨범에는 남아요."}
           </DialogDescription>

@@ -10,7 +10,7 @@ import { fillPlaceholders } from "@/lib/chat-format";
 import { chatBlock } from "@/lib/chat/access";
 import { resolvePersona } from "@/lib/chat/context";
 import { memoryCount } from "@/lib/chat/memory";
-import { resolveSceneImageModel } from "@/lib/chat/scene-image";
+import { referenceEditCost, resolveSceneImageModel } from "@/lib/chat/scene-image";
 import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT } from "@/lib/config";
 import { activePasses } from "@/lib/passes";
 import { getWallet } from "@/lib/points";
@@ -63,6 +63,8 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
     memoryCount(room.id),
     character.nonCommercial ? getWallet(current.id) : Promise.resolve(null),
   ]);
+  // 캐릭터 그림을 참조로 그리면 참조 편집 가격을 보여 준다 (장면 이미지 라우트의 차감과 같은 규칙).
+  const editCost = sceneModel ? await referenceEditCost(character) : null;
 
   const generationIds = [...new Set(rows.flatMap((m) => m.attachments.map((a) => a.generationId)))].filter((id) =>
     /^[0-9a-f-]{36}$/i.test(id),
@@ -167,7 +169,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       passes={passes.filter((p) => p.startsAt <= now).map((p) => ({ kind: p.kind, expiresAt: p.expiresAt.toISOString() }))}
       points={current.points}
       bonusPoints={wallet?.bonus ?? null}
-      sceneImageCost={sceneModel?.cost ?? null}
+      sceneImageCost={sceneModel ? (editCost ?? sceneModel.cost) : null}
       block={block}
     />
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { ArrowUp, FastForward, Lightbulb, PenLine, Slash, Square } from "lucide-react";
+import { ArrowUp, FastForward, ImagePlus, Lightbulb, PenLine, Slash, Square } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -51,9 +51,12 @@ type Props = {
   helping: "suggest" | "impersonate" | null;
   onHelper: (mode: "suggest" | "impersonate") => void;
   bonusOnly: boolean;
+  /** 이번 답변 장면 이미지 토글. 채팅 이미지가 꺼졌거나 자동 생성 중이면 null */
+  image: { on: boolean; cost: number } | null;
+  onImageChange: (on: boolean) => void;
 };
 
-/** 입력창: 단축어(/) 팔레트, 빈 입력 이어쓰기, 모델·예상 차감 표시 */
+/** 입력창: 단축어(/) 팔레트, 빈 입력 이어쓰기, 이번 답변 이미지 토글, 모델·예상 차감 표시 */
 export function ChatInput(props: Props) {
   const { input, setInput, busy, disabled } = props;
   const [paletteIndex, setPaletteIndex] = useState(0);
@@ -155,6 +158,11 @@ export function ChatInput(props: Props) {
           {current && (
             <div className="flex items-center gap-1.5 px-1 text-[11px] text-primary">
               <Slash className="size-3" /> {current.label} 단축어가 이번 답변에 적용돼요
+            </div>
+          )}
+          {props.image?.on && (
+            <div className="flex items-center gap-1.5 px-1 text-[11px] text-primary">
+              <ImagePlus className="size-3" /> 이번 답변 장면을 이미지로 함께 만들어요 ({costLabel(props.image.cost)})
             </div>
           )}
 
@@ -275,7 +283,28 @@ export function ChatInput(props: Props) {
             >
               <PenLine className="size-3.5" /> {props.helping === "impersonate" ? "쓰는 중…" : "대신 쓰기"}
             </Button>
-            {props.cost && <CostChip cost={props.cost} bonusOnly={props.bonusOnly} />}
+            {props.image && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={cn(
+                      "h-8 shrink-0 rounded-full px-2 text-xs",
+                      props.image.on && "bg-primary/15 text-primary hover:bg-primary/20 hover:text-primary",
+                    )}
+                    disabled={disabled}
+                    aria-pressed={props.image.on}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => props.onImageChange(!props.image?.on)}
+                  >
+                    <ImagePlus className="size-3.5" /> 이미지
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>이번 답변 장면을 이미지로 함께 만들어요 · {costLabel(props.image.cost)}</TooltipContent>
+              </Tooltip>
+            )}
+            {props.cost && <CostChip cost={props.cost} bonusOnly={props.bonusOnly} imageCost={props.image?.on ? props.image.cost : 0} />}
           </div>
           {over && (
             <p className="px-1 text-[11px] text-destructive">
@@ -304,18 +333,19 @@ export function ChatInput(props: Props) {
   );
 }
 
-function CostChip({ cost, bonusOnly }: { cost: CostBreakdown; bonusOnly: boolean }) {
+function CostChip({ cost, bonusOnly, imageCost }: { cost: CostBreakdown; bonusOnly: boolean; imageCost: number }) {
   const rows = [
     { label: cost.coveredByPass ? "기본 (무제한 이용권 적용)" : "기본", value: cost.base },
     { label: "답변 길이", value: cost.surcharge },
     { label: "유저노트 확장", value: cost.note },
     { label: "세부기억 추가", value: cost.memory },
+    { label: "장면 이미지", value: imageCost },
   ].filter((r, i) => i === 0 || r.value > 0);
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <button type="button" className="ml-auto shrink-0 rounded-full px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent">
-          예상 {costLabel(cost.total)}
+          예상 {costLabel(cost.total + imageCost)}
         </button>
       </TooltipTrigger>
       <TooltipContent className="flex max-w-64 flex-col gap-1 text-xs">

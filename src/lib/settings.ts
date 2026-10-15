@@ -13,6 +13,19 @@ export const SETTING_DEFAULTS = {
   ttsVoiceMale: "George",
   /** 대화 중 장면 이미지 생성에 쓰는 이미지 모델 (비어 있으면 기본 이미지 모델) */
   chatImageModel: "",
+  /**
+   * 장면 이미지 참조 편집 모델: 캐릭터 등록 그림을 넣어 같은 인물로 그린다 (Venice /image/edit).
+   * 비우면 참조 없이 장면 이미지 모델로만 그린다. 검열되면 대체 모델로 다시 그린다.
+   * 기본은 grok 단독: 실측(2026-10) 장당 6~9초·약 $0.07. gpt-image-2-edit는 장면 충실도는 낫지만 100초 이상·$0.34라 대화에 맞지 않고,
+   * 일반 방에서 grok이 검열한 장면은 gpt도 대개 막으므로 대체 모델을 두지 않는다.
+   */
+  chatImageEditModel: "grok-imagine-quality-edit",
+  chatImageEditFallback: "",
+  /**
+   * 참조 편집으로 그리는 장면 이미지 1장 정가(드립). 장면 이미지 모델 가격은 AI 이미지 화면과 같이 쓰므로 따로 둔다.
+   * 기본 200: grok 편집 원가 약 $0.072(약 104원) 기준, 자동 생성 할인(30%) 후 140드립도 원가를 넘는다.
+   */
+  chatImageEditCost: 200,
   /** 신규 가입 보너스 지급 여부 */
   signupBonusEnabled: true,
   /** 사용자당 하루 이미지 생성 한도 */

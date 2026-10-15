@@ -5,7 +5,7 @@ import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { imageGenerations, imageModels, type CharacterDetails, type ImageModel } from "@/db/schema";
 import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
-import { generateImage, VeniceMediaError } from "@/lib/ai/venice-media";
+import { editImage, generateImage, VeniceMediaError, type GeneratedImage } from "@/lib/ai/venice-media";
 import { checkBadges } from "@/lib/badges";
 import { POINT_NAME } from "@/lib/config";
 import { InsufficientPointsError, kstDay, refundPoints, spendPoints } from "@/lib/points";
@@ -48,7 +48,6 @@ export const IMAGE_MAX_COUNT = 4;
 const DEFAULT_NEGATIVE = "lowres, bad anatomy, extra fingers, watermark, text, signature, blurry, deformed";
 /** 성인 이미지 요청에서 막는 미성년 관련 표현 */
 const MINOR_TERMS = /(초등|중학생|고등학생|미성년|아동|어린이|유아|소녀\s*아이|child|kid|loli|shota|teen|underage|minor|schoolgirl)/i;
-
 export type PublicImageModel = Pick<ImageModel, "id" | "name" | "description" | "cost" | "aspectRatios" | "allowsAdult" | "isDefault">;
 
 export async function listImageModels(opts: { allowAdult: boolean }): Promise<PublicImageModel[]> {
@@ -96,9 +95,13 @@ export type GenerateImagesInput = {
   allowAdult?: boolean;
   /** 비상업 캐릭터: 보너스 드립만 */
   bonusOnly?: boolean;
+  /** 장당 정가 (기본은 모델 가격). 참조 편집처럼 모델과 다른 원가로 그릴 때 넘긴다 */
+  cost?: number;
   /** 장당 가격 할인율 (0~1) */
   discount?: number;
   description?: string;
+  /** 참조 편집: 등록된 캐릭터 그림을 넣어 같은 인물로 그린다 (renderWithReference) */
+  reference?: { image: Uint8Array; models: string[] };
 };
 
 /** 하루 생성 한도 카운터 키. 생성 기록을 지워도 한도가 돌아오지 않도록 별도 카운터로 센다. */
@@ -126,7 +129,7 @@ export async function generateImages(input: GenerateImagesInput) {
     throw new ImageGenerationError(`이미지는 하루 ${limit}장까지 만들 수 있어요`, 429, "DAILY_LIMIT");
   }
 
-  const unit = Math.max(0, Math.round(model.cost * (1 - (input.discount ?? 0))));
+  const unit = Math.max(0, Math.round((input.cost ?? model.cost) * (1 - (input.discount ?? 0))));
   const style = IMAGE_STYLES.find((s) => s.id === input.style) ?? IMAGE_STYLES[0];
   const fullPrompt = [style.prompt, prompt].filter(Boolean).join(", ");
 
@@ -148,14 +151,25 @@ export async function generateImages(input: GenerateImagesInput) {
   let lastError: unknown = null;
   for (let i = 0; i < total; i++) {
     try {
-      const image = await generateImage({
-        model: model.id,
-        prompt: fullPrompt,
-        negativePrompt: [DEFAULT_NEGATIVE, input.negativePrompt].filter(Boolean).join(", "),
-        sizing: model.sizing === "pixel" ? "pixel" : "aspect",
-        aspectRatio,
-        safeMode: !adult,
-      });
+      const generate = (timeoutMs?: number) =>
+        generateImage({
+          model: model.id,
+          prompt: fullPrompt,
+          negativePrompt: [DEFAULT_NEGATIVE, input.negativePrompt].filter(Boolean).join(", "),
+          sizing: model.sizing === "pixel" ? "pixel" : "aspect",
+          aspectRatio,
+          safeMode: !adult,
+          timeoutMs,
+        });
+      const reference = input.reference;
+      const image = reference?.models.length
+        ? await renderWithReference(
+            reference.models,
+            (editModel, timeoutMs) =>
+              editImage({ model: editModel, prompt: referencePrompt(prompt), image: reference.image, aspectRatio, safeMode: !adult, timeoutMs }),
+            generate,
+          )
+        : { ...(await generate()), model: null };
       const ext = image.contentType === "image/svg+xml" ? "svg" : "webp";
       const { url } = await storage().put(`gen/${input.userId}/${batchId}-${i}-${nanoid(6)}.${ext}`, image.bytes, image.contentType);
       const [row] = await db
@@ -168,7 +182,7 @@ export async function generateImages(input: GenerateImagesInput) {
           batchId,
           prompt,
           negativePrompt: input.negativePrompt ?? "",
-          modelId: model.id,
+          modelId: image.model ?? model.id,
           aspectRatio,
           style: style.id,
           url,
@@ -202,16 +216,64 @@ export async function generateImages(input: GenerateImagesInput) {
   return { images: results, balance, unitCost: unit, failed, model: { id: model.id, name: model.name }, aspectRatio };
 }
 
+/** 참조 편집 프롬프트: 참조 그림의 인물·화풍은 그대로 두고 장면만 바꾸게 한다. */
+export function referencePrompt(scene: string) {
+  return [
+    "Keep the exact same character as the reference image: identical face, hairstyle, hair and eye color, body type and art style. The character is an adult.",
+    `Draw a new illustration of this character: ${scene}`,
+    "Change the pose, expression and background to fit this scene, and keep the outfit unless the scene describes different clothes.",
+    "No text, no letters, no logo, no watermark.",
+  ].join(" ");
+}
+
+/** 참조 편집·폴백 전체에 쓰는 시간. 라우트 maxDuration(300초) 안에서 끝나야 실패 환불까지 마칠 수 있다. */
+const REFERENCE_BUDGET_MS = 240_000;
+
+/**
+ * 참조 편집 모델을 순서대로 시도한다 (model: 그린 편집 모델, 텍스트로 그렸으면 null). 검열(422)이나 오류면 다음 모델로 넘기고,
+ * 모두 검열이면 그 오류를 던지며, 검열이 아닌 실패가 섞여 있으면 참조 없이 텍스트만으로 그린다.
+ * 크레딧 부족(402)은 다른 모델도 실패하므로 바로 던진다.
+ */
+export async function renderWithReference(
+  models: string[],
+  edit: (model: string, timeoutMs: number) => Promise<GeneratedImage>,
+  generate: (timeoutMs: number) => Promise<GeneratedImage>,
+  budgetMs = REFERENCE_BUDGET_MS,
+): Promise<GeneratedImage & { model: string | null }> {
+  const deadline = Date.now() + budgetMs;
+  const remaining = () => deadline - Date.now();
+  let censored: VeniceMediaError | null = null;
+  let otherFailure = false;
+  for (const model of models) {
+    // 남은 시간이 짧으면 편집을 더 시도하지 않고 텍스트 생성 몫을 남긴다.
+    if (remaining() < 60_000) break;
+    try {
+      return { ...(await edit(model, Math.min(150_000, remaining() - 40_000))), model };
+    } catch (err) {
+      if (err instanceof VeniceMediaError && err.status === 402) throw err;
+      if (err instanceof VeniceMediaError && err.status === 422) censored = err;
+      else otherFailure = true;
+      console.error(`[images] ${model} 참조 편집 실패`, err);
+    }
+  }
+  if (censored && !otherFailure) throw censored;
+  if (remaining() < 15_000) throw new VeniceMediaError("이미지를 만들지 못했어요", 504);
+  return { ...(await generate(Math.min(110_000, remaining()))), model: null };
+}
+
 /** 캐릭터 정보와 장면으로 이미지 생성용 영어 프롬프트를 만든다. */
 export async function suggestImagePrompt(input: {
   name: string;
   description: string;
   details: CharacterDetails;
   scene?: string;
+  /** 답변의 status photo 속성: 캐릭터가 보여 주는 사진 내용 (장면보다 우선) */
+  photo?: string;
   keywords?: string[];
   gender?: string;
 }) {
   const facts = [
+    input.photo ? `photo the character is showing (depict this first): ${input.photo.slice(0, 300)}` : "",
     `name: ${input.name}`,
     input.gender || input.details.gender ? `gender: ${input.gender || input.details.gender}` : "",
     input.details.age ? `age: ${input.details.age}` : "",
@@ -227,6 +289,7 @@ export async function suggestImagePrompt(input: {
     `portrait of ${input.name}`,
     input.gender || input.details.gender,
     input.details.appearance,
+    input.photo,
     input.keywords?.join(", "),
     "detailed illustration, soft lighting",
   ]

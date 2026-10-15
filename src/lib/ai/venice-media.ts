@@ -51,6 +51,8 @@ export type ImageRequest = {
   /** 성인 인증 사용자의 성인 캐릭터 이미지일 때만 false */
   safeMode: boolean;
   seed?: number;
+  /** 요청 제한 시간 (기본 110초) */
+  timeoutMs?: number;
 };
 
 export type GeneratedImage = { bytes: Uint8Array; contentType: string; blurred: boolean };
@@ -71,7 +73,7 @@ export async function generateImage(req: ImageRequest): Promise<GeneratedImage> 
   const res = await fetch(`${baseUrl()}/image/generate`, {
     method: "POST",
     headers: authHeaders(),
-    signal: AbortSignal.timeout(110_000),
+    signal: AbortSignal.timeout(req.timeoutMs ?? 110_000),
     body: JSON.stringify({
       model: req.model,
       prompt: req.prompt.slice(0, 1500),
@@ -97,14 +99,67 @@ export async function generateImage(req: ImageRequest): Promise<GeneratedImage> 
   };
 }
 
-function mockImage(req: ImageRequest): GeneratedImage {
+export type EditRequest = {
+  model: string;
+  prompt: string;
+  /** 참조 이미지 (등록된 캐릭터 그림) */
+  image: Uint8Array;
+  aspectRatio: string;
+  safeMode: boolean;
+  /** 요청 제한 시간 (기본 150초) */
+  timeoutMs?: number;
+};
+
+const POLICY_DETAIL = /content|policy|safety|moderat|violat|nsfw/i;
+
+/**
+ * 참조 이미지를 편집해 같은 인물로 새 장면을 그린다 (/image/edit, 응답은 이미지 바이트).
+ * 검열(위반·블러·정책 거부)은 422로 던져 호출한 쪽이 다른 모델로 넘길 수 있게 한다.
+ */
+export async function editImage(req: EditRequest): Promise<GeneratedImage> {
+  if (isMockMode()) return mockImage({ ...req, prompt: `참조 편집 · ${req.model}`, sizing: "aspect" }, "모의 참조 편집");
+  const res = await fetch(`${baseUrl()}/image/edit`, {
+    method: "POST",
+    headers: authHeaders(),
+    signal: AbortSignal.timeout(req.timeoutMs ?? 150_000),
+    body: JSON.stringify({
+      model: req.model,
+      prompt: req.prompt.slice(0, 1500),
+      image: Buffer.from(req.image).toString("base64"),
+      aspect_ratio: req.aspectRatio,
+      resolution: "1K",
+      output_format: "webp",
+      safe_mode: req.safeMode,
+    }),
+  });
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => "")).slice(0, 300);
+    if ([400, 403, 422].includes(res.status) && POLICY_DETAIL.test(detail)) {
+      console.error(`[venice] ${req.model} 편집 거부 HTTP ${res.status} ${detail}`);
+      throw new VeniceMediaError("이용 정책에 맞지 않는 이미지라 만들 수 없어요.", 422);
+    }
+    console.error(`[venice] ${req.model} 편집 실패 HTTP ${res.status} ${detail}`);
+    if (res.status === 402) throw new VeniceMediaError("AI 서버 크레딧이 부족해요. 관리자에게 문의해 주세요.", 402);
+    if (res.status === 429) throw new VeniceMediaError("요청이 많아요. 잠시 후 다시 시도해 주세요.", 429);
+    throw new VeniceMediaError("이미지를 만들지 못했어요", res.status);
+  }
+  if (res.headers.get("x-venice-is-content-violation") === "true" || res.headers.get("x-venice-is-blurred") === "true") {
+    throw new VeniceMediaError("이용 정책에 맞지 않는 이미지라 만들 수 없어요.", 422);
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (!bytes.length) throw new VeniceMediaError("이미지를 만들지 못했어요", 502);
+  const type = res.headers.get("content-type") ?? "";
+  return { bytes, contentType: type.startsWith("image/") ? type : "image/webp", blurred: false };
+}
+
+function mockImage(req: ImageRequest, title = "모의 이미지"): GeneratedImage {
   const [w, h] = PIXEL_SIZES[req.aspectRatio] ?? PIXEL_SIZES["1:1"];
   const hue = [...req.prompt].reduce((a, c) => (a + c.charCodeAt(0)) % 360, 0);
   const label = req.prompt.replace(/[<>&"']/g, "").slice(0, 40);
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},70%,45%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},70%,25%)"/></linearGradient></defs>
 <rect width="100%" height="100%" fill="url(#g)"/>
-<text x="50%" y="46%" fill="#fff" font-size="${Math.round(w / 18)}" font-family="sans-serif" text-anchor="middle">모의 이미지</text>
+<text x="50%" y="46%" fill="#fff" font-size="${Math.round(w / 18)}" font-family="sans-serif" text-anchor="middle">${title}</text>
 <text x="50%" y="56%" fill="#ffffffcc" font-size="${Math.round(w / 32)}" font-family="sans-serif" text-anchor="middle">${label}</text>
 </svg>`;
   return { bytes: new TextEncoder().encode(svg), contentType: "image/svg+xml", blurred: false };

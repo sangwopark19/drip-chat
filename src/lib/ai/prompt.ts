@@ -43,6 +43,8 @@ export type PromptInput = {
   lorebookLimit?: number;
   /** 유저 사칭 모드: 사용자 쪽 행동·대사도 서술 */
   impersonation?: boolean;
+  /** 사진을 보여 주는 장면에 status photo 속성을 쓰게 한다 (채팅 이미지가 켜진 방) */
+  photos?: boolean;
 };
 
 const DETAIL_LABELS: Record<keyof CharacterDetails, string> = {
@@ -168,15 +170,21 @@ export function buildSystemPrompt(input: PromptInput): string {
     [
       "# 출력 형식",
       '- 응답 맨 첫 줄에 상태 태그 하나만 쓴다: <status date="이야기 속 날짜·시간" location="현재 장소" emotion="감정"/>',
+      // 감정 라벨은 캐릭터 이미지와 글자 그대로 맞춰 보므로 출력 언어로 번역하지 않게 한다.
       emotions.length > 1
-        ? `- emotion 값은 반드시 다음 중 하나로 쓴다: ${emotions.join(", ")}`
+        ? `- emotion 값은 출력 언어와 관계없이 다음 목록의 표기 그대로 하나를 골라 쓴다 (번역·변형 금지): ${emotions.join(", ")}`
         : "- emotion 값은 캐릭터의 현재 감정을 한 단어로 쓴다.",
+      input.photos
+        ? `- ${userName}가 사진·셀카·모습을 보여 달라고 하거나 캐릭터가 사진을 찍어 보여 주는 장면이면, 상태 태그에 photo="사진 속 캐릭터의 모습·옷차림·장소를 한 문장으로" 속성을 덧붙인다. 그 밖의 답변에는 photo를 쓰지 않는다.`
+        : "",
       input.storyMode
         ? "- 둘째 줄부터 소설처럼 서술한다. 3인칭 시점의 풍부한 지문으로 장면·감정·분위기를 묘사하고, 지문은 *별표* 없이 문단으로 쓰며 대사만 \"큰따옴표\"로 감싼다."
         : "- 둘째 줄부터 본문을 쓴다. 행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 \"큰따옴표\"로 감싼다.",
       `- 분량은 ${level.hint} 정도로 한다.`,
-      `- 본문과 상태 태그 값은 모두 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
-    ].join("\n"),
+      `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
+    ]
+      .filter(Boolean)
+      .join("\n"),
   );
 
   if (input.turnInstruction) {
@@ -190,14 +198,20 @@ export function buildSystemPrompt(input: PromptInput): string {
  * 마지막 사용자 턴 끝에 출력 형식을 다시 알려 준다 (모델 입력 전용, 저장하지 않는다).
  * 기록에 status 태그 없는 답변이 쌓이면 모델이 시스템 프롬프트보다 그 형식을 따라 하기 때문이다.
  */
-export function withFormatReminder(turns: PromptTurn[], images: CharacterImage[]): PromptTurn[] {
+export function withFormatReminder(
+  turns: PromptTurn[],
+  images: CharacterImage[],
+  options: { photos?: boolean } = {},
+): PromptTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
   if (index < 0) return turns;
   const emotions = emotionLabels(images);
-  const reminder = [
-    '(형식: 답변 첫 줄에 <status date="…" location="…" emotion="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문',
-    emotions.length > 1 ? `, emotion은 ${emotions.join("·")} 중 하나)` : ")",
-  ].join("");
+  const rules = [
+    '답변 첫 줄에 <status date="…" location="…" emotion="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문',
+    emotions.length > 1 ? `emotion은 ${emotions.join("·")} 중 하나를 그대로` : "",
+    options.photos ? '사진을 보여 주는 장면일 때만 태그에 photo="…" 추가' : "",
+  ].filter(Boolean);
+  const reminder = `(형식: ${rules.join(", ")})`;
   return turns.map((t, i) => (i === index ? { ...t, content: `${t.content}\n\n${reminder}` } : t));
 }
 
