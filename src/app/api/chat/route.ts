@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { characters, chatRooms, messages } from "@/db/schema";
 import { resolveModel } from "@/lib/ai/models";
+import { withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { checkBadges } from "@/lib/badges";
 import { findEmotionImage, parseAssistantText, parseShortcut } from "@/lib/chat-format";
@@ -261,7 +262,7 @@ export async function POST(req: Request) {
       const result = streamText({
         model: languageModel(model.id),
         instructions: system,
-        messages: turns,
+        messages: withFormatReminder(turns, character.images),
         temperature: 0.9,
         maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
         providerOptions: veniceOptions({ thinking, supportsReasoning: model.supportsReasoning }),

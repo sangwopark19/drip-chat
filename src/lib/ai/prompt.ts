@@ -1,5 +1,5 @@
 import type { CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
-import { fillPlaceholders } from "@/lib/chat-format";
+import { fillPlaceholders, statusTag } from "@/lib/chat-format";
 import {
   LOREBOOK_MAX_ENTRIES,
   LOREBOOK_SCAN_MESSAGES,
@@ -185,12 +185,37 @@ export function buildSystemPrompt(input: PromptInput): string {
   return sections.join("\n\n");
 }
 
-/** 시나리오의 첫 장면을 대화 기록 첫 메시지로 쓴다. */
-export function scenarioOpening(scenario: StartingScenario | null | undefined, names: { user: string; char: string }) {
+/**
+ * 마지막 사용자 턴 끝에 출력 형식을 다시 알려 준다 (모델 입력 전용, 저장하지 않는다).
+ * 기록에 status 태그 없는 답변이 쌓이면 모델이 시스템 프롬프트보다 그 형식을 따라 하기 때문이다.
+ */
+export function withFormatReminder(turns: PromptTurn[], images: CharacterImage[]): PromptTurn[] {
+  const index = turns.findLastIndex((t) => t.role === "user");
+  if (index < 0) return turns;
+  const emotions = emotionLabels(images);
+  const reminder = [
+    '(형식: 답변 첫 줄에 <status date="…" location="…" emotion="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문',
+    emotions.length > 1 ? `, emotion은 ${emotions.join("·")} 중 하나)` : ")",
+  ].join("");
+  return turns.map((t, i) => (i === index ? { ...t, content: `${t.content}\n\n${reminder}` } : t));
+}
+
+/**
+ * 시나리오의 첫 장면을 대화 기록 첫 메시지로 쓴다.
+ * 모델이 첫 답변의 형식을 따라 하므로, 시작 날짜·장소와 기본 감정으로 만든 status 태그를 맨 앞에 붙인다.
+ */
+export function scenarioOpening(
+  scenario: StartingScenario | null | undefined,
+  names: { user: string; char: string },
+  images: CharacterImage[] = [],
+) {
   if (!scenario) return "";
   const parts = [
     fillPlaceholders(scenario.situation.trim(), names),
     fillPlaceholders(scenario.firstMessage.trim(), names),
   ].filter(Boolean);
-  return parts.join("\n\n");
+  if (!parts.length) return "";
+  const emotions = emotionLabels(images);
+  const emotion = emotions.includes("기본") ? "기본" : (emotions[0] ?? "기본");
+  return `${statusTag({ date: scenario.date, location: scenario.location, emotion })}\n${parts.join("\n\n")}`;
 }
