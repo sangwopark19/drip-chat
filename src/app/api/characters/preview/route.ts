@@ -93,7 +93,7 @@ export async function POST(req: Request) {
   }
 
   const userName = current.name.trim() || "사용자";
-  const opening = scenarioOpening(scenario, { user: userName, char: draft.name });
+  const opening = scenarioOpening(scenario, { user: userName, char: draft.name }, draft.images);
   const history: PromptTurn[] = opening ? [{ role: "assistant", content: opening }, ...turns] : turns;
 
   const system = buildSystemPrompt({
