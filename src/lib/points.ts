@@ -1,0 +1,328 @@
+import { and, asc, eq, gt, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { db, type Database } from "@/db";
+import { pointLots, pointTransactions, user } from "@/db/schema";
+import { EVENT_BONUS_DAYS } from "@/lib/config";
+
+/*
+ * 드립 지갑. 잔액은 묶음(point_lots) 단위로 관리한다.
+ * - paid: 충전한 드립. 만료 없음. 크리에이터 수익 정산 기준.
+ * - bonus: 출석·이벤트·쿠폰 등으로 받은 드립. 만료될 수 있다.
+ * 사용할 때는 보너스(만료가 가까운 것)부터 차감한다. user.points는 합계 캐시다.
+ * 다른 작업과 원자적으로 묶어야 하면 마지막 인자로 트랜잭션(tx)을 넘긴다.
+ */
+
+export type PointTxType =
+  | "signup"
+  | "checkin"
+  | "charge"
+  | "chat"
+  | "refund"
+  | "admin"
+  | "generate"
+  | "roulette"
+  | "coupon"
+  | "referral"
+  | "donation"
+  | "exchange"
+  | "expire"
+  | "image"
+  | "tts"
+  | "pass"
+  | "event";
+
+export type LotKind = "paid" | "bonus";
+
+/** db 또는 db.transaction 콜백의 tx */
+export type Executor = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
+
+export class InsufficientPointsError extends Error {
+  constructor(
+    public readonly required: number,
+    public readonly balance: number,
+  ) {
+    super("포인트가 부족합니다");
+  }
+}
+
+export type GrantOptions = {
+  /** 기본값: charge는 paid, 나머지는 bonus */
+  kind?: LotKind;
+  /** bonus 유효기간(일). null이면 만료 없음. 기본값: 출석·룰렛 등 이벤트 보너스 기간 */
+  expiresInDays?: number | null;
+  /** 캐릭터 대화와 관련된 거래면 그 캐릭터 (정산 기준) */
+  characterId?: string | null;
+};
+
+const DAY_MS = 86_400_000;
+
+function expiry(kind: LotKind, days: number | null | undefined) {
+  if (kind === "paid" || days === null) return null;
+  return new Date(Date.now() + (days ?? EVENT_BONUS_DAYS) * DAY_MS);
+}
+
+/** 드립을 적립하고 거래 내역을 남긴다. 적립 후 잔액을 돌려준다. */
+export async function grantPoints(
+  userId: string,
+  amount: number,
+  type: PointTxType,
+  description = "",
+  opts: GrantOptions = {},
+  executor: Executor = db,
+) {
+  if (amount <= 0) return getBalance(userId);
+  const kind: LotKind = opts.kind ?? (type === "charge" ? "paid" : "bonus");
+  return executor.transaction(async (tx) => {
+    const [row] = await tx
+      .update(user)
+      .set({ points: sql`${user.points} + ${amount}` })
+      .where(eq(user.id, userId))
+      .returning({ points: user.points });
+    if (!row) throw new Error("사용자를 찾을 수 없습니다");
+    await tx.insert(pointLots).values({
+      userId,
+      kind,
+      amount,
+      remaining: amount,
+      source: type,
+      expiresAt: expiry(kind, opts.expiresInDays),
+    });
+    await tx.insert(pointTransactions).values({
+      userId,
+      amount,
+      bonusAmount: kind === "bonus" ? amount : 0,
+      balanceAfter: row.points,
+      type,
+      description,
+      characterId: opts.characterId ?? null,
+    });
+    return row.points;
+  });
+}
+
+export type SpendResult = {
+  balance: number;
+  paid: number;
+  bonus: number;
+  /** 어느 묶음에서 얼마를 썼는지 (환불할 때 같은 묶음·유효기간으로 되돌린다) */
+  lots?: { id: string; kind: LotKind; take: number }[];
+};
+
+const liveLot = (now: Date) => or(isNull(pointLots.expiresAt), gt(pointLots.expiresAt, now));
+
+/**
+ * 한 사용자의 만료된 묶음을 정리하고 user.points에서 뺀다 (사용자 행을 잠근 트랜잭션 안에서 호출).
+ * 실제로 0으로 만든 양만큼만 빼서 동시 차감·환불과 어긋나지 않게 한다.
+ */
+async function expireUserLots(tx: Executor, userId: string, now: Date) {
+  const expired = await tx
+    .select({ id: pointLots.id, remaining: pointLots.remaining })
+    .from(pointLots)
+    .where(
+      and(eq(pointLots.userId, userId), gt(pointLots.remaining, 0), isNotNull(pointLots.expiresAt), lte(pointLots.expiresAt, now)),
+    )
+    .for("update");
+  if (!expired.length) return 0;
+  let amount = 0;
+  for (const lot of expired) {
+    const [done] = await tx
+      .update(pointLots)
+      .set({ remaining: 0 })
+      .where(and(eq(pointLots.id, lot.id), gt(pointLots.remaining, 0)))
+      .returning({ id: pointLots.id });
+    if (done) amount += lot.remaining;
+  }
+  if (amount <= 0) return 0;
+  const [row] = await tx
+    .update(user)
+    .set({ points: sql`greatest(${user.points} - ${amount}, 0)` })
+    .where(eq(user.id, userId))
+    .returning({ points: user.points });
+  if (row) {
+    await tx.insert(pointTransactions).values({
+      userId,
+      amount: -amount,
+      bonusAmount: -amount,
+      balanceAfter: row.points,
+      type: "expire",
+      description: "보너스 드립 유효기간 만료",
+    });
+  }
+  return amount;
+}
+
+/**
+ * 잔액이 충분할 때만 원자적으로 차감한다. 부족하면 InsufficientPointsError (balance는 지금 쓸 수 있는 양).
+ * bonusOnly: 비상업 캐릭터처럼 보너스 드립만 쓸 수 있는 경우.
+ * paidOnly: 후원처럼 충전한(유료) 드립만 쓸 수 있는 경우.
+ */
+export async function spendPoints(
+  userId: string,
+  amount: number,
+  type: PointTxType,
+  description = "",
+  opts: { bonusOnly?: boolean; paidOnly?: boolean; characterId?: string | null } = {},
+): Promise<SpendResult> {
+  if (amount <= 0) return { balance: await getBalance(userId), paid: 0, bonus: 0, lots: [] };
+  const now = new Date();
+  return db.transaction(async (tx) => {
+    // 같은 사용자의 동시 차감을 직렬화한다.
+    const [owner] = await tx.select({ points: user.points }).from(user).where(eq(user.id, userId)).for("update");
+    if (!owner) throw new Error("사용자를 찾을 수 없습니다");
+    // cron 전에 만료된 묶음도 지금 정리해 잔액 캐시를 맞춘다.
+    await expireUserLots(tx, userId, now);
+
+    const lots = await tx
+      .select({ id: pointLots.id, kind: pointLots.kind, remaining: pointLots.remaining })
+      .from(pointLots)
+      .where(
+        and(
+          eq(pointLots.userId, userId),
+          gt(pointLots.remaining, 0),
+          liveLot(now),
+          opts.bonusOnly ? eq(pointLots.kind, "bonus") : opts.paidOnly ? eq(pointLots.kind, "paid") : undefined,
+        ),
+      )
+      // 보너스 → 만료 임박 → 오래된 순
+      .orderBy(sql`case when ${pointLots.kind} = 'bonus' then 0 else 1 end`, sql`${pointLots.expiresAt} asc nulls last`, asc(pointLots.createdAt));
+
+    const available = lots.reduce((s, l) => s + l.remaining, 0);
+    if (available < amount) throw new InsufficientPointsError(amount, available);
+
+    let left = amount;
+    let paid = 0;
+    let bonus = 0;
+    const used: { id: string; kind: LotKind; take: number }[] = [];
+    for (const lot of lots) {
+      if (left === 0) break;
+      const take = Math.min(lot.remaining, left);
+      await tx
+        .update(pointLots)
+        .set({ remaining: sql`${pointLots.remaining} - ${take}` })
+        .where(eq(pointLots.id, lot.id));
+      if (lot.kind === "paid") paid += take;
+      else bonus += take;
+      used.push({ id: lot.id, kind: lot.kind as LotKind, take });
+      left -= take;
+    }
+
+    const [row] = await tx
+      .update(user)
+      .set({ points: sql`${user.points} - ${amount}` })
+      .where(eq(user.id, userId))
+      .returning({ points: user.points });
+    await tx.insert(pointTransactions).values({
+      userId,
+      amount: -amount,
+      bonusAmount: -bonus,
+      balanceAfter: row.points,
+      type,
+      description,
+      characterId: opts.characterId ?? null,
+    });
+    return { balance: row.points, paid, bonus, lots: used };
+  });
+}
+
+/**
+ * 차감했던 몫을 돌려준다. 어느 묶음에서 썼는지 알면 그 묶음에 그대로 되돌려 유효기간이 바뀌지 않게 하고,
+ * 모르면(부분 환불 등) 같은 종류의 새 묶음으로 지급한다.
+ * characterId를 주면 정산에서 그 캐릭터의 사용분이 줄어든다.
+ */
+export async function refundPoints(
+  userId: string,
+  spent: SpendResult | { paid: number; bonus: number },
+  description: string,
+  opts: { characterId?: string | null } = {},
+) {
+  const amount = spent.paid + spent.bonus;
+  if (amount <= 0) return getBalance(userId);
+  const characterId = opts.characterId ?? null;
+  const lots = "lots" in spent ? spent.lots : undefined;
+  if (lots?.length && lots.reduce((s, l) => s + l.take, 0) === amount) {
+    return db.transaction(async (tx) => {
+      await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+      for (const lot of lots) {
+        await tx
+          .update(pointLots)
+          .set({ remaining: sql`${pointLots.remaining} + ${lot.take}` })
+          .where(and(eq(pointLots.id, lot.id), eq(pointLots.userId, userId)));
+      }
+      const [row] = await tx
+        .update(user)
+        .set({ points: sql`${user.points} + ${amount}` })
+        .where(eq(user.id, userId))
+        .returning({ points: user.points });
+      if (!row) throw new Error("사용자를 찾을 수 없습니다");
+      await tx.insert(pointTransactions).values({
+        userId,
+        amount,
+        bonusAmount: spent.bonus,
+        balanceAfter: row.points,
+        type: "refund",
+        description,
+        characterId,
+      });
+      return row.points;
+    });
+  }
+  let balance = 0;
+  if (spent.paid > 0) balance = await grantPoints(userId, spent.paid, "refund", description, { kind: "paid", characterId });
+  if (spent.bonus > 0) balance = await grantPoints(userId, spent.bonus, "refund", description, { kind: "bonus", characterId });
+  return balance;
+}
+
+export async function getBalance(userId: string) {
+  const [row] = await db.select({ points: user.points }).from(user).where(eq(user.id, userId));
+  return row?.points ?? 0;
+}
+
+/** 지갑 구성: 유료·보너스 잔액과 7일 안에 만료될 보너스 */
+export async function getWallet(userId: string) {
+  const now = new Date();
+  const soon = new Date(now.getTime() + 7 * DAY_MS);
+  const [row] = await db
+    .select({
+      paid: sql<number>`coalesce(sum(${pointLots.remaining}) filter (where ${pointLots.kind} = 'paid'), 0)::int`,
+      bonus: sql<number>`coalesce(sum(${pointLots.remaining}) filter (where ${pointLots.kind} = 'bonus'), 0)::int`,
+      expiringSoon: sql<number>`coalesce(sum(${pointLots.remaining}) filter (where ${pointLots.expiresAt} <= ${soon.toISOString()}), 0)::int`,
+      nextExpiry: sql<string | null>`min(${pointLots.expiresAt})`,
+    })
+    .from(pointLots)
+    .where(and(eq(pointLots.userId, userId), gt(pointLots.remaining, 0), liveLot(now)));
+  return {
+    paid: row?.paid ?? 0,
+    bonus: row?.bonus ?? 0,
+    expiringSoon: row?.expiringSoon ?? 0,
+    nextExpiry: row?.nextExpiry ? new Date(row.nextExpiry) : null,
+  };
+}
+
+/** 만료된 보너스 묶음을 정리한다 (cron). 정리한 사용자 수를 돌려준다. */
+export async function expirePointLots(now = new Date()) {
+  const users = await db
+    .selectDistinct({ userId: pointLots.userId })
+    .from(pointLots)
+    .where(and(gt(pointLots.remaining, 0), isNotNull(pointLots.expiresAt), lte(pointLots.expiresAt, now)));
+  let count = 0;
+  for (const { userId } of users) {
+    const amount = await db.transaction(async (tx) => {
+      // 차감과 같은 순서로 사용자 행을 먼저 잠근다.
+      await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+      return expireUserLots(tx, userId, now);
+    });
+    if (amount > 0) count++;
+  }
+  return count;
+}
+
+/** KST 기준 날짜 문자열 */
+export function kstDay(date = new Date()) {
+  return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** KST 기준 하루 전/후 날짜 */
+export function shiftDay(day: string, delta: number) {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}

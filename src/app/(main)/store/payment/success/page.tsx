@@ -1,0 +1,109 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import { won, formatDateTime } from "@/components/store/format";
+import { PaymentResult, PaymentResultSkeleton, ResultRows } from "@/components/store/payment-result";
+import { RefreshOnMount } from "@/components/store/refresh-on-mount";
+import { POINT_NAME } from "@/lib/config";
+import { confirmTossPayment, PaymentError } from "@/lib/payments";
+import { getOrder, getWalletSummary } from "@/lib/queries/wallet";
+import { requireUser } from "@/lib/session";
+
+export const metadata: Metadata = { title: "결제 결과", robots: { index: false } };
+
+export default function PaymentSuccessPage(props: PageProps<"/store/payment/success">) {
+  return (
+    <div className="mx-auto flex w-full max-w-md flex-col px-4 py-8 sm:py-12">
+      <Suspense fallback={<PaymentResultSkeleton />}>
+        <SuccessContent searchParams={props.searchParams} />
+      </Suspense>
+    </div>
+  );
+}
+
+function pick(value: string | string[] | undefined) {
+  return typeof value === "string" ? value : "";
+}
+
+/**
+ * 토스페이먼츠 successUrl. 쿼리(paymentKey, orderId, amount)를 받아 서버에서 주문 금액과 대조한 뒤 승인한다.
+ * 이미 승인된 주문이면 다시 승인하지 않고 결과만 보여 준다(새로고침해도 안전).
+ */
+async function SuccessContent({ searchParams }: { searchParams: PageProps<"/store/payment/success">["searchParams"] }) {
+  const sp = await searchParams;
+  const orderId = pick(sp.orderId);
+  const paymentKey = pick(sp.paymentKey);
+  const amount = Number(pick(sp.amount));
+  const me = await requireUser(`/store/payment/success?${new URLSearchParams({ orderId, paymentKey, amount: pick(sp.amount) })}`);
+
+  const retry = { href: "/store", label: "상점으로" };
+  let order = orderId ? await getOrder(me.id, orderId) : null;
+  if (!order) {
+    return <PaymentResult ok={false} title="주문을 찾을 수 없어요" description="결제 정보가 올바르지 않아요. 다시 시도해 주세요." actions={[retry]} />;
+  }
+
+  let error: string | null = null;
+  if (order.status === "pending") {
+    if (order.provider !== "toss" || !paymentKey || !Number.isSafeInteger(amount)) {
+      error = "결제 정보가 올바르지 않아요.";
+    } else {
+      try {
+        await confirmTossPayment(me.id, { orderId: order.id, paymentKey, amount });
+      } catch (err) {
+        error =
+          err instanceof PaymentError
+            ? err.message
+            : "결제 확인이 늦어지고 있어요. 잠시 뒤 이 화면을 새로고침하거나 이용 내역에서 확인해 주세요.";
+        if (!(err instanceof PaymentError)) console.error("[payment:confirm]", err);
+      }
+      order = (await getOrder(me.id, order.id)) ?? order;
+    }
+  }
+
+  const backTab = order.kind === "pass" ? "/store?tab=pass" : "/store";
+  if (order.status !== "paid") {
+    return (
+      <PaymentResult
+        ok={false}
+        title={order.status === "pending" ? "결제를 확인하지 못했어요" : "결제가 완료되지 않았어요"}
+        description={error ?? order.failReason ?? "결제가 취소됐거나 실패했어요. 결제된 금액이 있다면 자동으로 취소돼요."}
+        actions={[
+          { href: backTab, label: "다시 결제하기", primary: true },
+          { href: "/store?tab=history&view=orders", label: "결제 내역" },
+        ]}
+      >
+        <ResultRows
+          rows={[
+            { label: "상품", value: order.orderName },
+            { label: "금액", value: won(order.amount) },
+          ]}
+        />
+      </PaymentResult>
+    );
+  }
+
+  const wallet = await getWalletSummary(me.id);
+  return (
+    <>
+      <RefreshOnMount />
+      <PaymentResult
+        ok
+        title="결제가 완료됐어요"
+        description={order.kind === "pass" ? "이용권이 바로 적용돼요." : `충전한 ${POINT_NAME}을 바로 쓸 수 있어요.`}
+        actions={[
+          { href: order.kind === "pass" ? "/store?tab=pass" : "/", label: order.kind === "pass" ? "이용권 확인" : "대화하러 가기", primary: true },
+          { href: "/store?tab=history&view=orders", label: "결제 내역" },
+        ]}
+      >
+        <ResultRows
+          rows={[
+            { label: "상품", value: order.orderName },
+            { label: "결제 금액", value: won(order.amount) },
+            { label: "결제 수단", value: order.method ?? "카드" },
+            { label: "결제 일시", value: formatDateTime(order.paidAt ?? order.updatedAt) },
+            { label: `보유 ${POINT_NAME}`, value: `${wallet.total.toLocaleString()}${POINT_NAME}` },
+          ]}
+        />
+      </PaymentResult>
+    </>
+  );
+}

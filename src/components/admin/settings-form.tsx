@@ -1,0 +1,188 @@
+"use client";
+
+import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { CalendarClock, Hourglass, Loader2, Save } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { runCreatorSettlement, runExpirePointLots, saveAppSettings } from "@/lib/actions/admin-ops";
+import { POINT_NAME, STAR_NAME } from "@/lib/config";
+
+export type AppSettingsValues = {
+  ttsModel: string;
+  ttsVoiceFemale: string;
+  ttsVoiceMale: string;
+  chatImageModel: string;
+  signupBonusEnabled: boolean;
+  imageDailyLimit: number;
+};
+
+const DEFAULT_IMAGE_MODEL = "__default";
+
+export function SettingsForm({ initial, imageModels }: { initial: AppSettingsValues; imageModels: { id: string; name: string }[] }) {
+  const [values, setValues] = useState({ ...initial, imageDailyLimit: String(initial.imageDailyLimit) });
+  const [pending, startTransition] = useTransition();
+  const set = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) => setValues((v) => ({ ...v, [key]: value }));
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (!/^\d+$/.test(values.imageDailyLimit.trim())) return void toast.error("하루 이미지 한도는 0 이상의 정수로 입력하세요");
+    startTransition(async () => {
+      const result = await saveAppSettings({ ...values, imageDailyLimit: Number(values.imageDailyLimit) });
+      if (!result.ok) return void toast.error(result.error);
+      toast.success("설정을 저장했어요");
+    });
+  }
+
+  const unknownModel = values.chatImageModel && !imageModels.some((m) => m.id === values.chatImageModel);
+
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-5">
+      <Group title="음성 듣기 (TTS)" description="캐릭터가 보이스를 따로 정하지 않았을 때 쓰는 기본값이에요.">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Field id="tts-model" label="TTS 모델">
+            <Input id="tts-model" value={values.ttsModel} onChange={(e) => set("ttsModel", e.target.value)} maxLength={100} className="font-mono text-xs" />
+          </Field>
+          <Field id="tts-female" label="여성 캐릭터 기본 보이스">
+            <Input id="tts-female" value={values.ttsVoiceFemale} onChange={(e) => set("ttsVoiceFemale", e.target.value)} maxLength={60} />
+          </Field>
+          <Field id="tts-male" label="남성 캐릭터 기본 보이스">
+            <Input id="tts-male" value={values.ttsVoiceMale} onChange={(e) => set("ttsVoiceMale", e.target.value)} maxLength={60} />
+          </Field>
+        </div>
+      </Group>
+
+      <Group title="이미지" description="대화 중 장면 이미지에 쓸 모델과 사용자당 하루 생성 한도예요.">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field id="chat-image-model" label="대화 장면 이미지 모델">
+            <Select value={values.chatImageModel || DEFAULT_IMAGE_MODEL} onValueChange={(v) => set("chatImageModel", v === DEFAULT_IMAGE_MODEL ? "" : v)}>
+              <SelectTrigger id="chat-image-model" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                <SelectItem value={DEFAULT_IMAGE_MODEL}>기본 이미지 모델 사용</SelectItem>
+                {imageModels.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+                {unknownModel && <SelectItem value={values.chatImageModel}>{values.chatImageModel} (목록에 없음)</SelectItem>}
+              </SelectContent>
+            </Select>
+          </Field>
+          <Field id="image-limit" label="하루 이미지 생성 한도 (장)">
+            <Input
+              id="image-limit"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={values.imageDailyLimit}
+              onChange={(e) => set("imageDailyLimit", e.target.value)}
+            />
+          </Field>
+        </div>
+      </Group>
+
+      <Group title="가입">
+        <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+          <span className="flex flex-col">
+            가입 보너스 지급
+            <span className="text-xs text-muted-foreground">끄면 새로 가입한 사용자에게 가입 축하 {POINT_NAME}을 주지 않아요.</span>
+          </span>
+          <Switch checked={values.signupBonusEnabled} onCheckedChange={(v) => set("signupBonusEnabled", v)} />
+        </label>
+      </Group>
+
+      <div className="flex justify-end">
+        <Button type="submit" disabled={pending} className="h-9 rounded-xl px-4">
+          {pending ? <Loader2 className="animate-spin" /> : <Save />}
+          설정 저장
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** cron과 같은 작업을 지금 실행 */
+export function ManualJobs({ yesterday }: { yesterday: string }) {
+  const [day, setDay] = useState(yesterday);
+  const [settling, startSettle] = useTransition();
+  const [expiring, startExpire] = useTransition();
+
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <div className="flex flex-col gap-3 rounded-xl border border-border/70 p-4">
+        <div className="flex flex-col gap-0.5">
+          <p className="text-sm font-semibold">크리에이터 수익 정산</p>
+          <p className="text-xs text-muted-foreground">
+            그날 다른 사용자가 쓴 유료 {POINT_NAME}으로 {STAR_NAME}를 적립해요. 이미 정산한 캐릭터는 건너뛰어요.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Input type="date" value={day} max={yesterday} onChange={(e) => setDay(e.target.value)} className="h-9 rounded-xl" aria-label="정산 날짜" />
+          <Button
+            type="button"
+            disabled={settling || !day}
+            className="h-9 rounded-xl px-3.5"
+            onClick={() =>
+              startSettle(async () => {
+                const result = await runCreatorSettlement(day);
+                if (!result.ok) return void toast.error(result.error);
+                toast.success(`${day} 정산 완료`, { description: `대상 캐릭터 ${result.data.characters}개 · 적립 ${result.data.settled}개` });
+              })
+            }
+          >
+            {settling ? <Loader2 className="animate-spin" /> : <CalendarClock />}
+            정산 실행
+          </Button>
+        </div>
+      </div>
+      <div className="flex flex-col gap-3 rounded-xl border border-border/70 p-4">
+        <div className="flex flex-col gap-0.5">
+          <p className="text-sm font-semibold">보너스 {POINT_NAME} 만료 처리</p>
+          <p className="text-xs text-muted-foreground">유효기간이 지난 보너스 {POINT_NAME}을 잔액에서 빼고 내역을 남겨요.</p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={expiring}
+          className="h-9 w-fit rounded-xl px-3.5"
+          onClick={() =>
+            startExpire(async () => {
+              const result = await runExpirePointLots();
+              if (!result.ok) return void toast.error(result.error);
+              toast.success(result.data.users ? `${result.data.users}명의 만료 ${POINT_NAME}을 정리했어요` : "만료할 보너스가 없어요");
+            })
+          }
+        >
+          {expiring ? <Loader2 className="animate-spin" /> : <Hourglass />}
+          지금 만료 처리
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function Group({ title, description, children }: { title: string; description?: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-col gap-0.5">
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {description && <p className="text-xs text-muted-foreground">{description}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Field({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      {children}
+    </div>
+  );
+}

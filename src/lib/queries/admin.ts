@@ -1,0 +1,1080 @@
+import "server-only";
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { connection } from "next/server";
+import { db } from "@/db";
+import {
+  adminActions,
+  adultVerifications,
+  aiModels,
+  banners,
+  categories,
+  characters,
+  characterTags,
+  chatRooms,
+  comments,
+  couponRedemptions,
+  coupons,
+  homeSections,
+  imageGenerations,
+  imageModels,
+  messageFeedback,
+  messages,
+  notices,
+  orders,
+  payoutRequests,
+  pointTransactions,
+  postComments,
+  posts,
+  reports,
+  session,
+  starTransactions,
+  tagRequests,
+  tags,
+  user,
+} from "@/db/schema";
+import { creatorStats } from "@/lib/creator";
+import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
+import { getWallet, kstDay, shiftDay } from "@/lib/points";
+
+/*
+ * 관리자 콘솔 조회. 모든 함수는 요청 시점에만 실행한다(connection).
+ * 권한 확인은 호출하는 페이지에서 requireAdmin()으로 먼저 한다.
+ */
+
+export const ADMIN_PAGE_SIZE = 30;
+
+export type Paged<T> = { items: T[]; page: number; hasNext: boolean };
+
+function paged<T>(rows: T[], page: number, size = ADMIN_PAGE_SIZE): Paged<T> {
+  return { items: rows.slice(0, size), page, hasNext: rows.length > size };
+}
+
+const offsetOf = (page: number, size = ADMIN_PAGE_SIZE) => (page - 1) * size;
+
+/** ?page= 값 → 1 이상 정수 */
+export function parsePage(raw: unknown) {
+  const n = Number(typeof raw === "string" ? raw : 1);
+  return Number.isInteger(n) && n > 0 ? Math.min(n, 10_000) : 1;
+}
+
+/** 검색 파라미터 하나를 문자열로 (배열이면 첫 값) */
+export function param(raw: string | string[] | undefined, max = 100) {
+  const v = Array.isArray(raw) ? raw[0] : raw;
+  return (v ?? "").trim().slice(0, max);
+}
+
+/** 허용 값 중 하나로 고른다 */
+export function pick<T extends string>(raw: string | string[] | undefined, allowed: readonly T[], fallback: T): T {
+  const v = param(raw);
+  return (allowed as readonly string[]).includes(v) ? (v as T) : fallback;
+}
+
+/** ILIKE 패턴에서 사용자 입력을 그대로 비교하도록 이스케이프 */
+function likePattern(q: string) {
+  return `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUuid = (v: string) => UUID_RE.test(v);
+
+const kstStart = (day: string) => new Date(`${day}T00:00:00+09:00`);
+
+// ── 대시보드 ────────────────────────────────────────────────────────────
+
+/** 오늘(KST)과 최근 7일(오늘 포함) 지표 */
+export async function adminDashboard() {
+  await connection();
+  const today = kstDay();
+  const todayStart = kstStart(today);
+  const weekStart = kstStart(shiftDay(today, -6));
+  const t = todayStart.toISOString();
+
+  const [signups, activity, revenue, drip, images, pending, modelUsage, feedback, modelNames] = await Promise.all([
+    db
+      .select({
+        today: sql<number>`count(*) filter (where ${user.createdAt} >= ${t}::timestamptz)::int`,
+        week: sql<number>`count(*) filter (where ${user.createdAt} >= ${weekStart.toISOString()}::timestamptz)::int`,
+        total: sql<number>`count(*)::int`,
+      })
+      .from(user),
+    db
+      .select({
+        activeToday: sql<number>`count(distinct ${chatRooms.userId}) filter (where ${messages.createdAt} >= ${t}::timestamptz)::int`,
+        activeWeek: sql<number>`count(distinct ${chatRooms.userId})::int`,
+        messagesToday: sql<number>`count(*) filter (where ${messages.createdAt} >= ${t}::timestamptz)::int`,
+        messagesWeek: sql<number>`count(*)::int`,
+      })
+      .from(messages)
+      .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
+      .where(and(eq(messages.role, "user"), gte(messages.createdAt, weekStart))),
+    db
+      .select({
+        today: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.paidAt} >= ${t}::timestamptz and ${orders.provider} <> 'mock'), 0)::bigint`.mapWith(Number),
+        week: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.provider} <> 'mock'), 0)::bigint`.mapWith(Number),
+        weekOrders: sql<number>`count(*) filter (where ${orders.provider} <> 'mock')::int`,
+        mockWeek: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.provider} = 'mock'), 0)::bigint`.mapWith(Number),
+      })
+      .from(orders)
+      .where(and(eq(orders.status, "paid"), gte(orders.paidAt, weekStart))),
+    // 순사용량 = 차감 - 환불 (만료·운영자 조정 제외)
+    db
+      .select({
+        paidToday: sql<number>`coalesce(-sum(${pointTransactions.amount} - ${pointTransactions.bonusAmount}) filter (where ${pointTransactions.createdAt} >= ${t}::timestamptz), 0)::bigint`.mapWith(Number),
+        bonusToday: sql<number>`coalesce(-sum(${pointTransactions.bonusAmount}) filter (where ${pointTransactions.createdAt} >= ${t}::timestamptz), 0)::bigint`.mapWith(Number),
+        paidWeek: sql<number>`coalesce(-sum(${pointTransactions.amount} - ${pointTransactions.bonusAmount}), 0)::bigint`.mapWith(Number),
+        bonusWeek: sql<number>`coalesce(-sum(${pointTransactions.bonusAmount}), 0)::bigint`.mapWith(Number),
+      })
+      .from(pointTransactions)
+      .where(
+        and(
+          gte(pointTransactions.createdAt, weekStart),
+          or(
+            and(lt(pointTransactions.amount, 0), sql`${pointTransactions.type} not in ('expire', 'admin')`),
+            eq(pointTransactions.type, "refund"),
+          ),
+        ),
+      ),
+    db
+      .select({
+        today: sql<number>`count(*) filter (where ${imageGenerations.createdAt} >= ${t}::timestamptz)::int`,
+        week: sql<number>`count(*)::int`,
+      })
+      .from(imageGenerations)
+      .where(gte(imageGenerations.createdAt, weekStart)),
+    adminPendingCounts(),
+    db
+      .select({ modelId: messages.modelId, replies: sql<number>`count(*)::int` })
+      .from(messages)
+      .where(and(eq(messages.role, "assistant"), gte(messages.createdAt, weekStart)))
+      .groupBy(messages.modelId)
+      .orderBy(desc(sql`count(*)`))
+      .limit(20),
+    db
+      .select({
+        modelId: messageFeedback.modelId,
+        likes: sql<number>`count(*) filter (where ${messageFeedback.rating} = 'like')::int`,
+        dislikes: sql<number>`count(*) filter (where ${messageFeedback.rating} = 'dislike')::int`,
+      })
+      .from(messageFeedback)
+      .where(gte(messageFeedback.createdAt, weekStart))
+      .groupBy(messageFeedback.modelId),
+    db.select({ id: aiModels.id, name: aiModels.name }).from(aiModels),
+  ]);
+
+  const names = new Map(modelNames.map((m) => [m.id, m.name]));
+  const fb = new Map(feedback.map((f) => [f.modelId ?? "", f]));
+  const models = modelUsage.map((m) => {
+    const f = fb.get(m.modelId ?? "");
+    return {
+      modelId: m.modelId ?? "",
+      name: m.modelId ? (names.get(m.modelId) ?? m.modelId) : "(모델 기록 없음)",
+      replies: m.replies,
+      likes: f?.likes ?? 0,
+      dislikes: f?.dislikes ?? 0,
+    };
+  });
+
+  return {
+    today,
+    signups: signups[0] ?? { today: 0, week: 0, total: 0 },
+    activity: activity[0] ?? { activeToday: 0, activeWeek: 0, messagesToday: 0, messagesWeek: 0 },
+    revenue: revenue[0] ?? { today: 0, week: 0, weekOrders: 0, mockWeek: 0 },
+    drip: drip[0] ?? { paidToday: 0, bonusToday: 0, paidWeek: 0, bonusWeek: 0 },
+    images: images[0] ?? { today: 0, week: 0 },
+    pending,
+    models,
+  };
+}
+
+/** 처리 대기 건수 (대시보드·내비 배지) */
+export async function adminPendingCounts() {
+  await connection();
+  const [r, c, a, p, tr] = await Promise.all([
+    db
+      .select({
+        reports: sql<number>`count(*)::int`,
+        targets: sql<number>`count(distinct (${reports.targetType}, ${reports.targetId}))::int`,
+      })
+      .from(reports)
+      .where(eq(reports.status, "open")),
+    db
+      .select({ value: count() })
+      .from(characters)
+      .where(and(eq(characters.reviewStatus, "pending"), ne(characters.status, "deleted"))),
+    db.select({ value: count() }).from(adultVerifications).where(eq(adultVerifications.status, "pending")),
+    db
+      .select({ value: count(), stars: sql<number>`coalesce(sum(${payoutRequests.stars}), 0)::bigint`.mapWith(Number) })
+      .from(payoutRequests)
+      .where(eq(payoutRequests.status, "requested")),
+    db.select({ value: count() }).from(tagRequests).where(eq(tagRequests.status, "pending")),
+  ]);
+  return {
+    reports: r[0]?.reports ?? 0,
+    reportTargets: r[0]?.targets ?? 0,
+    reviews: c[0]?.value ?? 0,
+    adult: a[0]?.value ?? 0,
+    payouts: p[0]?.value ?? 0,
+    payoutStars: p[0]?.stars ?? 0,
+    tagRequests: tr[0]?.value ?? 0,
+  };
+}
+
+export type AdminPendingCounts = Awaited<ReturnType<typeof adminPendingCounts>>;
+
+// ── 모델 ────────────────────────────────────────────────────────────────
+
+export async function adminAiModels() {
+  await connection();
+  return db.select().from(aiModels).orderBy(asc(aiModels.sortOrder), asc(aiModels.name));
+}
+
+export async function adminImageModels() {
+  await connection();
+  return db.select().from(imageModels).orderBy(asc(imageModels.sortOrder), asc(imageModels.name));
+}
+
+// ── 사용자 ──────────────────────────────────────────────────────────────
+
+export const USER_FILTERS = ["all", "admin", "suspended", "adult", "creator"] as const;
+export type UserFilter = (typeof USER_FILTERS)[number];
+
+export async function adminUsers(opts: { q: string; filter: UserFilter; page: number }) {
+  await connection();
+  const now = new Date();
+  const conditions: (SQL | undefined)[] = [];
+  if (opts.q) {
+    const p = likePattern(opts.q);
+    conditions.push(or(ilike(user.email, p), ilike(user.name, p), eq(user.id, opts.q)));
+  }
+  if (opts.filter === "admin") conditions.push(eq(user.role, "admin"));
+  if (opts.filter === "suspended") conditions.push(gt(user.suspendedUntil, now));
+  if (opts.filter === "adult") conditions.push(eq(user.adultVerified, true));
+  if (opts.filter === "creator") conditions.push(ne(user.creatorGrade, "none"));
+
+  const rows = await db
+    .select({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      image: user.image,
+      role: user.role,
+      points: user.points,
+      stars: user.stars,
+      creatorGrade: user.creatorGrade,
+      adultVerified: user.adultVerified,
+      suspendedUntil: user.suspendedUntil,
+      createdAt: user.createdAt,
+    })
+    .from(user)
+    .where(and(...conditions))
+    .orderBy(desc(user.createdAt))
+    .limit(ADMIN_PAGE_SIZE + 1)
+    .offset(offsetOf(opts.page));
+  return paged(rows, opts.page);
+}
+
+/** 사용자 상세: 지갑·최근 거래·받은 신고·세션 등 */
+export async function adminUserDetail(id: string) {
+  await connection();
+  const [row] = await db.select().from(user).where(eq(user.id, id));
+  if (!row) return null;
+
+  const receivedReports = or(
+    and(eq(reports.targetType, "user"), eq(reports.targetId, id)),
+    and(
+      eq(reports.targetType, "character"),
+      sql`${reports.targetId} in (select ${characters.id}::text from ${characters} where ${characters.creatorId} = ${id})`,
+    ),
+    and(
+      eq(reports.targetType, "comment"),
+      sql`${reports.targetId} in (select ${comments.id}::text from ${comments} where ${comments.userId} = ${id})`,
+    ),
+    and(eq(reports.targetType, "post"), sql`${reports.targetId} in (select ${posts.id}::text from ${posts} where ${posts.authorId} = ${id})`),
+    and(
+      eq(reports.targetType, "post_comment"),
+      sql`${reports.targetId} in (select ${postComments.id}::text from ${postComments} where ${postComments.userId} = ${id})`,
+    ),
+    and(
+      eq(reports.targetType, "image"),
+      sql`${reports.targetId} in (select ${imageGenerations.id}::text from ${imageGenerations} where ${imageGenerations.userId} = ${id})`,
+    ),
+  );
+
+  const [wallet, pointTx, starTx, stats, sessions, reportRows, adult, orderStats, characterCount] = await Promise.all([
+    getWallet(id),
+    db
+      .select()
+      .from(pointTransactions)
+      .where(eq(pointTransactions.userId, id))
+      .orderBy(desc(pointTransactions.createdAt))
+      .limit(15),
+    db.select().from(starTransactions).where(eq(starTransactions.userId, id)).orderBy(desc(starTransactions.createdAt)).limit(10),
+    creatorStats(id),
+    db
+      .select({ value: count() })
+      .from(session)
+      .where(and(eq(session.userId, id), gt(session.expiresAt, new Date()))),
+    db
+      .select({
+        id: reports.id,
+        targetType: reports.targetType,
+        targetId: reports.targetId,
+        reason: reports.reason,
+        detail: reports.detail,
+        status: reports.status,
+        createdAt: reports.createdAt,
+        reporterName: user.name,
+      })
+      .from(reports)
+      .innerJoin(user, eq(user.id, reports.reporterId))
+      .where(receivedReports)
+      .orderBy(desc(reports.createdAt))
+      .limit(20),
+    db
+      .select()
+      .from(adultVerifications)
+      .where(eq(adultVerifications.userId, id))
+      .orderBy(desc(adultVerifications.createdAt))
+      .limit(1),
+    db
+      .select({ value: count(), amount: sql<number>`coalesce(sum(${orders.amount}), 0)::bigint`.mapWith(Number) })
+      .from(orders)
+      .where(and(eq(orders.userId, id), eq(orders.status, "paid"))),
+    db
+      .select({ value: count() })
+      .from(characters)
+      .where(and(eq(characters.creatorId, id), ne(characters.status, "deleted"))),
+  ]);
+
+  return {
+    user: row,
+    wallet,
+    pointTx,
+    starTx,
+    stats,
+    activeSessions: sessions[0]?.value ?? 0,
+    reports: reportRows,
+    adultRequest: adult[0] ?? null,
+    paidOrders: { count: orderStats[0]?.value ?? 0, amount: orderStats[0]?.amount ?? 0 },
+    characterCount: characterCount[0]?.value ?? 0,
+  };
+}
+
+// ── 캐릭터 ──────────────────────────────────────────────────────────────
+
+export const CHARACTER_FILTERS = ["all", "pending", "rejected", "hidden", "violated", "adult", "official", "exclusive", "deleted"] as const;
+export type CharacterFilter = (typeof CHARACTER_FILTERS)[number];
+export const CHARACTER_SORTS = ["recent", "reports", "chats"] as const;
+export type CharacterSort = (typeof CHARACTER_SORTS)[number];
+
+const openCharacterReports = sql<number>`(select count(*) from ${reports} where ${reports.targetType} = 'character' and ${reports.targetId} = ${characters.id}::text and ${reports.status} = 'open')::int`;
+const totalCharacterReports = sql<number>`(select count(*) from ${reports} where ${reports.targetType} = 'character' and ${reports.targetId} = ${characters.id}::text)::int`;
+
+export async function adminCharacters(opts: { q: string; filter: CharacterFilter; sort: CharacterSort; page: number }) {
+  await connection();
+  const conditions: (SQL | undefined)[] = [];
+  if (opts.filter === "deleted") conditions.push(eq(characters.status, "deleted"));
+  else conditions.push(ne(characters.status, "deleted"));
+  if (opts.filter === "pending") conditions.push(eq(characters.reviewStatus, "pending"));
+  if (opts.filter === "rejected") conditions.push(eq(characters.reviewStatus, "rejected"));
+  if (opts.filter === "hidden") conditions.push(eq(characters.moderation, "hidden"));
+  if (opts.filter === "violated") conditions.push(eq(characters.moderation, "violated"));
+  if (opts.filter === "adult") conditions.push(eq(characters.isAdult, true));
+  if (opts.filter === "official") conditions.push(eq(characters.isOfficial, true));
+  if (opts.filter === "exclusive") conditions.push(eq(characters.isExclusive, true));
+  if (opts.q) {
+    const p = likePattern(opts.q);
+    conditions.push(or(ilike(characters.name, p), ilike(user.name, p), ilike(user.email, p), isUuid(opts.q) ? eq(characters.id, opts.q) : undefined));
+  }
+
+  const order =
+    opts.sort === "reports"
+      ? [desc(openCharacterReports), desc(totalCharacterReports), desc(characters.createdAt)]
+      : opts.sort === "chats"
+        ? [desc(characters.chatCount), desc(characters.createdAt)]
+        : // 심사 대기는 오래된 순으로 처리한다
+          opts.filter === "pending"
+          ? [asc(characters.updatedAt)]
+          : [desc(characters.createdAt)];
+
+  const rows = await db
+    .select({
+      id: characters.id,
+      name: characters.name,
+      description: characters.description,
+      imageUrl: sql<string | null>`${characters.images}->0->>'url'`,
+      creatorId: characters.creatorId,
+      creatorName: user.name,
+      creatorEmail: user.email,
+      status: characters.status,
+      visibility: characters.visibility,
+      isAdult: characters.isAdult,
+      isOfficial: characters.isOfficial,
+      isExclusive: characters.isExclusive,
+      moderation: characters.moderation,
+      reviewStatus: characters.reviewStatus,
+      reviewNote: characters.reviewNote,
+      actionLog: sql<string>`coalesce((
+        select string_agg(line, E'\n' order by at desc) from (
+          select ${adminActions.createdAt} as at,
+            '[' || to_char(${adminActions.createdAt} at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') || ' '
+              || coalesce((select ${user.name} from ${user} where ${user.id} = ${adminActions.adminId}), '알 수 없음') || '] '
+              || ${adminActions.action} || coalesce(': ' || nullif(${adminActions.note}, ''), '') as line
+          from ${adminActions}
+          where ${adminActions.targetType} = 'character' and ${adminActions.targetId} = ${characters.id}::text
+          order by ${adminActions.createdAt} desc limit 20
+        ) recent
+      ), '')`,
+      chatCount: characters.chatCount,
+      likeCount: characters.likeCount,
+      createdAt: characters.createdAt,
+      updatedAt: characters.updatedAt,
+      publishedAt: characters.publishedAt,
+      openReports: openCharacterReports,
+      totalReports: totalCharacterReports,
+    })
+    .from(characters)
+    .innerJoin(user, eq(user.id, characters.creatorId))
+    .where(and(...conditions))
+    .orderBy(...order)
+    .limit(ADMIN_PAGE_SIZE + 1)
+    .offset(offsetOf(opts.page));
+  return paged(rows, opts.page);
+}
+
+export type AdminCharacterRow = Awaited<ReturnType<typeof adminCharacters>>["items"][number];
+
+// ── 신고 ────────────────────────────────────────────────────────────────
+
+export const REPORT_STATUSES = ["open", "resolved", "dismissed"] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+type ContextMessage = { id: string; role: string; content: string; createdAt: Date };
+
+export type ReportTargetPreview =
+  | {
+      kind: "character";
+      id: string;
+      name: string;
+      description: string;
+      imageUrl: string | null;
+      authorId: string;
+      authorName: string;
+      moderation: string;
+      status: string;
+      visibility: string;
+      isAdult: boolean;
+    }
+  | {
+      kind: "comment";
+      content: string;
+      authorId: string;
+      authorName: string;
+      characterId: string;
+      characterName: string;
+      createdAt: Date;
+    }
+  | {
+      kind: "message";
+      id: string;
+      role: string;
+      content: string;
+      roomId: string;
+      ownerId: string;
+      ownerName: string;
+      characterId: string;
+      characterName: string;
+      characterModeration: string;
+      createdAt: Date;
+      editedAt: Date | null;
+      before: ContextMessage[];
+      after: ContextMessage[];
+    }
+  | {
+      kind: "image";
+      url: string;
+      prompt: string;
+      authorId: string;
+      authorName: string;
+      isAdult: boolean;
+      createdAt: Date;
+    }
+  | {
+      kind: "user";
+      id: string;
+      name: string;
+      email: string;
+      image: string | null;
+      role: string;
+      suspendedUntil: Date | null;
+      createdAt: Date;
+    }
+  | {
+      kind: "post";
+      content: string;
+      images: string[];
+      authorId: string;
+      authorName: string;
+      moderation: string;
+      createdAt: Date;
+    }
+  | {
+      kind: "post_comment";
+      content: string;
+      authorId: string;
+      authorName: string;
+      postId: string;
+      postAuthorId: string;
+      createdAt: Date;
+    };
+
+export type ReportGroup = {
+  targetType: ReportTarget;
+  targetId: string;
+  count: number;
+  latestAt: Date;
+  reasons: string[];
+  preview: ReportTargetPreview | null;
+  items: {
+    id: string;
+    targetType: string;
+    targetId: string;
+    reporterId: string;
+    reporterName: string;
+    reason: string;
+    detail: string;
+    status: string;
+    adminNote: string;
+    handledByName: string | null;
+    handledAt: Date | null;
+    createdAt: Date;
+  }[];
+};
+
+/** 같은 대상끼리 묶은 신고 목록. 열린 신고는 건수 많은 순, 처리된 신고는 최근 순 */
+export async function adminReportGroups(opts: { status: ReportStatus; type: ReportTarget | "all"; page: number }): Promise<Paged<ReportGroup>> {
+  await connection();
+  const where = and(eq(reports.status, opts.status), opts.type === "all" ? undefined : eq(reports.targetType, opts.type));
+  const groupRows = await db
+    .select({
+      targetType: reports.targetType,
+      targetId: reports.targetId,
+      count: sql<number>`count(*)::int`,
+      latestAt: sql<string>`max(${reports.createdAt})`,
+      reasons: sql<string[]>`array_agg(distinct ${reports.reason})`,
+    })
+    .from(reports)
+    .where(where)
+    .groupBy(reports.targetType, reports.targetId)
+    .orderBy(...(opts.status === "open" ? [desc(sql`count(*)`), desc(sql`max(${reports.createdAt})`)] : [desc(sql`max(${reports.createdAt})`)]))
+    .limit(ADMIN_PAGE_SIZE + 1)
+    .offset(offsetOf(opts.page));
+  const page = paged(groupRows, opts.page);
+  if (page.items.length === 0) return { ...page, items: [] };
+
+  const handler = sql<string | null>`(select h.name from ${user} h where h.id = ${reports.handledBy})`;
+  const itemRows = await db
+    .select({
+      id: reports.id,
+      targetType: reports.targetType,
+      targetId: reports.targetId,
+      reporterId: reports.reporterId,
+      reporterName: user.name,
+      reason: reports.reason,
+      detail: reports.detail,
+      status: reports.status,
+      adminNote: reports.adminNote,
+      handledByName: handler,
+      handledAt: reports.handledAt,
+      createdAt: reports.createdAt,
+    })
+    .from(reports)
+    .innerJoin(user, eq(user.id, reports.reporterId))
+    .where(and(where, or(...page.items.map((g) => and(eq(reports.targetType, g.targetType), eq(reports.targetId, g.targetId))))))
+    .orderBy(desc(reports.createdAt));
+
+  const previews = await loadReportPreviews(page.items.map((g) => ({ type: g.targetType, id: g.targetId })));
+
+  return {
+    ...page,
+    items: page.items.map((g) => ({
+      targetType: (REPORT_TARGETS as readonly string[]).includes(g.targetType) ? (g.targetType as ReportTarget) : "character",
+      targetId: g.targetId,
+      count: g.count,
+      latestAt: new Date(g.latestAt),
+      reasons: g.reasons ?? [],
+      preview: previews.get(`${g.targetType}:${g.targetId}`) ?? null,
+      items: itemRows.filter((r) => r.targetType === g.targetType && r.targetId === g.targetId),
+    })),
+  };
+}
+
+async function loadReportPreviews(targets: { type: string; id: string }[]) {
+  const ids = (type: ReportTarget, uuidOnly = true) => [
+    ...new Set(targets.filter((t) => t.type === type && (!uuidOnly || isUuid(t.id))).map((t) => t.id)),
+  ];
+  const map = new Map<string, ReportTargetPreview>();
+
+  const characterIds = ids("character");
+  const commentIds = ids("comment");
+  const messageIds = ids("message", false);
+  const imageIds = ids("image");
+  const userIds = ids("user", false);
+  const postIds = ids("post");
+  const postCommentIds = ids("post_comment");
+
+  await Promise.all([
+    characterIds.length &&
+      db
+        .select({
+          id: characters.id,
+          name: characters.name,
+          description: characters.description,
+          imageUrl: sql<string | null>`${characters.images}->0->>'url'`,
+          authorId: characters.creatorId,
+          authorName: user.name,
+          moderation: characters.moderation,
+          status: characters.status,
+          visibility: characters.visibility,
+          isAdult: characters.isAdult,
+        })
+        .from(characters)
+        .innerJoin(user, eq(user.id, characters.creatorId))
+        .where(inArray(characters.id, characterIds))
+        .then((rows) => rows.forEach((r) => map.set(`character:${r.id}`, { kind: "character", ...r }))),
+    commentIds.length &&
+      db
+        .select({
+          id: comments.id,
+          content: comments.content,
+          authorId: comments.userId,
+          authorName: user.name,
+          characterId: comments.characterId,
+          characterName: characters.name,
+          createdAt: comments.createdAt,
+        })
+        .from(comments)
+        .innerJoin(user, eq(user.id, comments.userId))
+        .innerJoin(characters, eq(characters.id, comments.characterId))
+        .where(inArray(comments.id, commentIds))
+        .then((rows) => rows.forEach(({ id, ...r }) => map.set(`comment:${id}`, { kind: "comment", ...r }))),
+    messageIds.length &&
+      db
+        .select({
+          id: messages.id,
+          role: messages.role,
+          content: messages.content,
+          roomId: messages.roomId,
+          ownerId: chatRooms.userId,
+          ownerName: user.name,
+          characterId: characters.id,
+          characterName: characters.name,
+          characterModeration: characters.moderation,
+          createdAt: messages.createdAt,
+          editedAt: messages.editedAt,
+        })
+        .from(messages)
+        .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
+        .innerJoin(characters, eq(characters.id, chatRooms.characterId))
+        .innerJoin(user, eq(user.id, chatRooms.userId))
+        .where(inArray(messages.id, messageIds))
+        .then((rows) =>
+          Promise.all(
+            rows.map(async (m) => {
+              const ctx = { id: messages.id, role: messages.role, content: messages.content, createdAt: messages.createdAt };
+              const [before, after] = await Promise.all([
+                db
+                  .select(ctx)
+                  .from(messages)
+                  .where(and(eq(messages.roomId, m.roomId), lt(messages.createdAt, m.createdAt)))
+                  .orderBy(desc(messages.createdAt))
+                  .limit(2),
+                db
+                  .select(ctx)
+                  .from(messages)
+                  .where(and(eq(messages.roomId, m.roomId), gt(messages.createdAt, m.createdAt)))
+                  .orderBy(asc(messages.createdAt))
+                  .limit(2),
+              ]);
+              map.set(`message:${m.id}`, { kind: "message", ...m, before: before.reverse(), after });
+            }),
+          ),
+        ),
+    imageIds.length &&
+      db
+        .select({
+          id: imageGenerations.id,
+          url: imageGenerations.url,
+          prompt: imageGenerations.prompt,
+          authorId: imageGenerations.userId,
+          authorName: user.name,
+          isAdult: imageGenerations.isAdult,
+          createdAt: imageGenerations.createdAt,
+        })
+        .from(imageGenerations)
+        .innerJoin(user, eq(user.id, imageGenerations.userId))
+        .where(inArray(imageGenerations.id, imageIds))
+        .then((rows) => rows.forEach(({ id, ...r }) => map.set(`image:${id}`, { kind: "image", ...r }))),
+    userIds.length &&
+      db
+        .select({
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          image: user.image,
+          role: user.role,
+          suspendedUntil: user.suspendedUntil,
+          createdAt: user.createdAt,
+        })
+        .from(user)
+        .where(inArray(user.id, userIds))
+        .then((rows) => rows.forEach((r) => map.set(`user:${r.id}`, { kind: "user", ...r }))),
+    postIds.length &&
+      db
+        .select({
+          id: posts.id,
+          content: posts.content,
+          images: posts.images,
+          authorId: posts.authorId,
+          authorName: user.name,
+          moderation: posts.moderation,
+          createdAt: posts.createdAt,
+        })
+        .from(posts)
+        .innerJoin(user, eq(user.id, posts.authorId))
+        .where(inArray(posts.id, postIds))
+        .then((rows) => rows.forEach(({ id, ...r }) => map.set(`post:${id}`, { kind: "post", ...r }))),
+    postCommentIds.length &&
+      db
+        .select({
+          id: postComments.id,
+          content: postComments.content,
+          authorId: postComments.userId,
+          authorName: user.name,
+          postId: postComments.postId,
+          postAuthorId: posts.authorId,
+          createdAt: postComments.createdAt,
+        })
+        .from(postComments)
+        .innerJoin(user, eq(user.id, postComments.userId))
+        .innerJoin(posts, eq(posts.id, postComments.postId))
+        .where(inArray(postComments.id, postCommentIds))
+        .then((rows) => rows.forEach(({ id, ...r }) => map.set(`post_comment:${id}`, { kind: "post_comment", ...r }))),
+  ]);
+  return map;
+}
+
+// ── 공지·배너·홈 섹션 ───────────────────────────────────────────────────
+
+export async function adminNotices(page: number) {
+  await connection();
+  const now = Date.now();
+  const rows = await db
+    .select()
+    .from(notices)
+    .orderBy(desc(notices.pinned), desc(notices.publishedAt))
+    .limit(ADMIN_PAGE_SIZE + 1)
+    .offset(offsetOf(page));
+  const state = (n: (typeof rows)[number]) =>
+    !n.published ? ("hidden" as const) : n.publishedAt.getTime() > now ? ("scheduled" as const) : ("live" as const);
+  return paged(
+    rows.map((n) => ({ ...n, state: state(n) })),
+    page,
+  );
+}
+
+/** 기간·활성 여부로 본 노출 상태: live(노출 중) | off(꺼짐) | ended(종료) | scheduled(예약) */
+export async function adminBanners() {
+  await connection();
+  const now = Date.now();
+  const rows = await db.select().from(banners).orderBy(asc(banners.type), asc(banners.sortOrder), desc(banners.createdAt));
+  return rows.map((b) => ({
+    ...b,
+    state: !b.active
+      ? ("off" as const)
+      : b.endsAt && b.endsAt.getTime() <= now
+        ? ("ended" as const)
+        : b.startsAt && b.startsAt.getTime() > now
+          ? ("scheduled" as const)
+          : ("live" as const),
+  }));
+}
+
+export async function adminHomeSections() {
+  await connection();
+  const [sections, cats] = await Promise.all([
+    db.select().from(homeSections).orderBy(asc(homeSections.sortOrder), asc(homeSections.createdAt)),
+    db.select({ id: categories.id, name: categories.name }).from(categories).orderBy(asc(categories.sortOrder)),
+  ]);
+  return { sections, categories: cats };
+}
+
+// ── 쿠폰 ────────────────────────────────────────────────────────────────
+
+/** 쿠폰 상태: off(비활성) | ended(기간 종료) | soldOut(소진) | scheduled(예정) | live(사용 가능) */
+export async function adminCoupons(page: number) {
+  await connection();
+  const now = Date.now();
+  const [rows, recent] = await Promise.all([
+    db
+      .select()
+      .from(coupons)
+      .orderBy(desc(coupons.createdAt))
+      .limit(ADMIN_PAGE_SIZE + 1)
+      .offset(offsetOf(page)),
+    db
+      .select({
+        code: couponRedemptions.code,
+        userId: couponRedemptions.userId,
+        userName: user.name,
+        userEmail: user.email,
+        createdAt: couponRedemptions.createdAt,
+      })
+      .from(couponRedemptions)
+      .innerJoin(user, eq(user.id, couponRedemptions.userId))
+      .orderBy(desc(couponRedemptions.createdAt))
+      .limit(30),
+  ]);
+  const state = (c: (typeof rows)[number]) =>
+    !c.active
+      ? ("off" as const)
+      : c.endsAt && c.endsAt.getTime() <= now
+        ? ("ended" as const)
+        : c.maxRedemptions !== null && c.redeemedCount >= c.maxRedemptions
+          ? ("soldOut" as const)
+          : c.startsAt && c.startsAt.getTime() > now
+            ? ("scheduled" as const)
+            : ("live" as const);
+  return {
+    ...paged(
+      rows.map((c) => ({ ...c, state: state(c) })),
+      page,
+    ),
+    recent,
+  };
+}
+
+// ── 태그 ────────────────────────────────────────────────────────────────
+
+// 단일 테이블(tags) 쿼리에서 쓰이므로 바깥 행을 테이블명으로 직접 가리킨다.
+const tagUsage = sql<number>`(select count(*) from ${characterTags} ct where ct.tag_id = "tags"."id")::int`;
+
+export async function adminTags(requestStatus: "pending" | "approved" | "rejected") {
+  await connection();
+  const [primary, popular, requests] = await Promise.all([
+    db
+      .select({ id: tags.id, name: tags.name, sortOrder: tags.sortOrder, usage: tagUsage })
+      .from(tags)
+      .where(eq(tags.isPrimary, true))
+      .orderBy(asc(tags.sortOrder), asc(tags.name)),
+    db
+      .select({ id: tags.id, name: tags.name, usage: tagUsage })
+      .from(tags)
+      .where(eq(tags.isPrimary, false))
+      .orderBy(desc(tagUsage), asc(tags.name))
+      .limit(40),
+    db
+      .select({
+        id: tagRequests.id,
+        name: tagRequests.name,
+        reason: tagRequests.reason,
+        status: tagRequests.status,
+        createdAt: tagRequests.createdAt,
+        reviewedAt: tagRequests.reviewedAt,
+        userId: tagRequests.userId,
+        userName: user.name,
+        existing: sql<boolean>`exists(select 1 from ${tags} where lower(${tags.name}) = lower(${tagRequests.name}))`,
+      })
+      .from(tagRequests)
+      .innerJoin(user, eq(user.id, tagRequests.userId))
+      .where(eq(tagRequests.status, requestStatus))
+      .orderBy(requestStatus === "pending" ? asc(tagRequests.createdAt) : desc(tagRequests.reviewedAt))
+      .limit(100),
+  ]);
+  return { primary, popular, requests };
+}
+
+// ── 성인 인증 ───────────────────────────────────────────────────────────
+
+export const REVIEW_STATUSES = ["pending", "approved", "rejected"] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+
+export async function adminAdultRequests(status: ReviewStatus, page: number) {
+  await connection();
+  const reviewer = sql<string | null>`(select u2.name from ${user} u2 where u2.id = ${adultVerifications.reviewedBy})`;
+  const rows = await db
+    .select({
+      id: adultVerifications.id,
+      userId: adultVerifications.userId,
+      userName: user.name,
+      userEmail: user.email,
+      adultVerified: user.adultVerified,
+      birthDate: user.birthDate,
+      birthYear: adultVerifications.birthYear,
+      status: adultVerifications.status,
+      note: adultVerifications.note,
+      reviewerName: reviewer,
+      reviewedAt: adultVerifications.reviewedAt,
+      createdAt: adultVerifications.createdAt,
+    })
+    .from(adultVerifications)
+    .innerJoin(user, eq(user.id, adultVerifications.userId))
+    .where(eq(adultVerifications.status, status))
+    .orderBy(status === "pending" ? asc(adultVerifications.createdAt) : desc(adultVerifications.reviewedAt))
+    .limit(ADMIN_PAGE_SIZE + 1)
+    .offset(offsetOf(page));
+  return paged(rows, page);
+}
+
+// ── 정산 ────────────────────────────────────────────────────────────────
+
+export const PAYOUT_STATUSES = ["requested", "paid", "rejected"] as const;
+export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
+
+export async function adminPayouts(status: PayoutStatus, page: number) {
+  await connection();
+  const rows = await db
+    .select({
+      id: payoutRequests.id,
+      userId: payoutRequests.userId,
+      userName: user.name,
+      userEmail: user.email,
+      balance: user.stars,
+      creatorGrade: user.creatorGrade,
+      stars: payoutRequests.stars,
+      status: payoutRequests.status,
+      note: payoutRequests.note,
+      adminNote: payoutRequests.adminNote,
+      createdAt: payoutRequests.createdAt,
+      processedAt: payoutRequests.processedAt,
+    })
+    .from(payoutRequests)
+    .innerJoin(user, eq(user.id, payoutRequests.userId))
+    .where(eq(payoutRequests.status, status))
+    .orderBy(status === "requested" ? asc(payoutRequests.createdAt) : desc(payoutRequests.processedAt))
+    .limit(ADMIN_PAGE_SIZE + 1)
+    .offset(offsetOf(page));
+  return paged(rows, page);
+}
+
+// ── 주문 ────────────────────────────────────────────────────────────────
+
+export const ORDER_STATUSES = ["all", "pending", "paid", "failed", "canceled"] as const;
+export type OrderStatusFilter = (typeof ORDER_STATUSES)[number];
+export const ORDER_PROVIDERS = ["all", "toss", "mock"] as const;
+export type OrderProviderFilter = (typeof ORDER_PROVIDERS)[number];
+
+export async function adminOrders(opts: { q: string; status: OrderStatusFilter; provider: OrderProviderFilter; page: number }) {
+  await connection();
+  const conditions: (SQL | undefined)[] = [
+    opts.status === "all" ? undefined : eq(orders.status, opts.status),
+    opts.provider === "all" ? undefined : eq(orders.provider, opts.provider),
+  ];
+  if (opts.q) {
+    const p = likePattern(opts.q);
+    conditions.push(or(eq(orders.id, opts.q), eq(orders.userId, opts.q), ilike(user.email, p), ilike(user.name, p)));
+  }
+  const where = and(...conditions);
+  const [rows, totals] = await Promise.all([
+    db
+      .select({
+        id: orders.id,
+        userId: orders.userId,
+        userName: user.name,
+        userEmail: user.email,
+        kind: orders.kind,
+        productId: orders.productId,
+        orderName: orders.orderName,
+        amount: orders.amount,
+        status: orders.status,
+        provider: orders.provider,
+        method: orders.method,
+        failReason: orders.failReason,
+        auto: orders.auto,
+        paidAt: orders.paidAt,
+        createdAt: orders.createdAt,
+      })
+      .from(orders)
+      // 탈퇴한 사용자의 주문(user_id null)도 보관 기록으로 보여 준다.
+      .leftJoin(user, eq(user.id, orders.userId))
+      .where(where)
+      .orderBy(desc(orders.createdAt))
+      .limit(ADMIN_PAGE_SIZE + 1)
+      .offset(offsetOf(opts.page)),
+    db
+      .select({
+        count: sql<number>`count(*)::int`,
+        paidAmount: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.status} = 'paid'), 0)::bigint`.mapWith(Number),
+        paidCount: sql<number>`count(*) filter (where ${orders.status} = 'paid')::int`,
+      })
+      .from(orders)
+      .leftJoin(user, eq(user.id, orders.userId))
+      .where(where),
+  ]);
+  return { ...paged(rows, opts.page), totals: totals[0] ?? { count: 0, paidAmount: 0, paidCount: 0 } };
+}
+
+// ── 답변 평가 ───────────────────────────────────────────────────────────
+
+export const FEEDBACK_PERIODS = ["7", "30", "all"] as const;
+export type FeedbackPeriod = (typeof FEEDBACK_PERIODS)[number];
+
+export async function adminFeedback(opts: { period: FeedbackPeriod; model: string; page: number }) {
+  await connection();
+  const since = opts.period === "all" ? null : kstStart(shiftDay(kstDay(), -(Number(opts.period) - 1)));
+  const inPeriod = since ? gte(messageFeedback.createdAt, since) : undefined;
+  const modelFilter = opts.model ? eq(messageFeedback.modelId, opts.model) : undefined;
+
+  const [byModel, reasons, recent, modelNames] = await Promise.all([
+    db
+      .select({
+        modelId: messageFeedback.modelId,
+        likes: sql<number>`count(*) filter (where ${messageFeedback.rating} = 'like')::int`,
+        dislikes: sql<number>`count(*) filter (where ${messageFeedback.rating} = 'dislike')::int`,
+      })
+      .from(messageFeedback)
+      .where(inPeriod)
+      .groupBy(messageFeedback.modelId)
+      .orderBy(desc(sql`count(*)`)),
+    db
+      .select({ reason: messageFeedback.reason, count: sql<number>`count(*)::int` })
+      .from(messageFeedback)
+      .where(and(inPeriod, modelFilter, eq(messageFeedback.rating, "dislike")))
+      .groupBy(messageFeedback.reason)
+      .orderBy(desc(sql`count(*)`)),
+    db
+      .select({
+        messageId: messageFeedback.messageId,
+        modelId: messageFeedback.modelId,
+        reason: messageFeedback.reason,
+        detail: messageFeedback.detail,
+        createdAt: messageFeedback.createdAt,
+        userId: messageFeedback.userId,
+        userName: user.name,
+        excerpt: sql<string>`left(${messages.content}, 240)`,
+        roomId: messages.roomId,
+        characterId: chatRooms.characterId,
+        characterName: characters.name,
+      })
+      .from(messageFeedback)
+      .innerJoin(messages, eq(messages.id, messageFeedback.messageId))
+      .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
+      .innerJoin(characters, eq(characters.id, chatRooms.characterId))
+      .innerJoin(user, eq(user.id, messageFeedback.userId))
+      .where(and(inPeriod, modelFilter, eq(messageFeedback.rating, "dislike")))
+      .orderBy(desc(messageFeedback.createdAt))
+      .limit(ADMIN_PAGE_SIZE + 1)
+      .offset(offsetOf(opts.page)),
+    db.select({ id: aiModels.id, name: aiModels.name }).from(aiModels),
+  ]);
+  const names = new Map(modelNames.map((m) => [m.id, m.name]));
+  const modelName = (id: string | null) => (id ? (names.get(id) ?? id) : "(모델 기록 없음)");
+  return {
+    byModel: byModel.map((m) => ({ ...m, modelId: m.modelId ?? "", name: modelName(m.modelId) })),
+    reasons,
+    recent: paged(
+      recent.map((r) => ({ ...r, modelName: modelName(r.modelId) })),
+      opts.page,
+    ),
+  };
+}

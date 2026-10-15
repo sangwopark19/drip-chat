@@ -1,0 +1,135 @@
+import "server-only";
+import { isMockMode } from "@/lib/ai/provider";
+
+/*
+ * Venice 이미지 생성·음성 합성 클라이언트.
+ * https://docs.venice.ai/api-reference/endpoint/image/generate
+ * https://docs.venice.ai/api-reference/endpoint/audio/speech
+ * API 키가 없으면(모의 모드) 개발용 대체 결과를 돌려준다.
+ */
+
+function baseUrl() {
+  return (process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1").replace(/\/+$/, "");
+}
+
+function authHeaders() {
+  return { authorization: `Bearer ${process.env.VENICE_API_KEY}`, "content-type": "application/json" };
+}
+
+export class VeniceMediaError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function failure(res: Response, fallback: string): Promise<never> {
+  let detail = "";
+  try {
+    const body = (await res.json()) as { error?: string; details?: unknown };
+    detail = typeof body.error === "string" ? body.error : "";
+  } catch {
+    // 본문이 JSON이 아닐 수 있다.
+  }
+  console.error(`[venice] ${fallback} HTTP ${res.status} ${detail}`);
+  if (res.status === 402) throw new VeniceMediaError("AI 서버 크레딧이 부족해요. 관리자에게 문의해 주세요.", res.status);
+  if (res.status === 429) throw new VeniceMediaError("요청이 많아요. 잠시 후 다시 시도해 주세요.", res.status);
+  throw new VeniceMediaError(fallback, res.status);
+}
+
+// ── 이미지 ──────────────────────────────────────────────────────────────
+
+export type ImageRequest = {
+  model: string;
+  prompt: string;
+  negativePrompt?: string;
+  /** aspect: aspect_ratio 사용, pixel: width/height 사용 */
+  sizing: "aspect" | "pixel";
+  aspectRatio: string;
+  /** 성인 인증 사용자의 성인 캐릭터 이미지일 때만 false */
+  safeMode: boolean;
+  seed?: number;
+};
+
+export type GeneratedImage = { bytes: Uint8Array; contentType: string; blurred: boolean };
+
+const PIXEL_SIZES: Record<string, [number, number]> = {
+  "1:1": [1024, 1024],
+  "3:4": [896, 1184],
+  "2:3": [832, 1248],
+  "9:16": [720, 1280],
+  "4:3": [1184, 896],
+  "3:2": [1248, 832],
+  "16:9": [1280, 720],
+};
+
+export async function generateImage(req: ImageRequest): Promise<GeneratedImage> {
+  if (isMockMode()) return mockImage(req);
+  const [width, height] = PIXEL_SIZES[req.aspectRatio] ?? PIXEL_SIZES["1:1"];
+  const res = await fetch(`${baseUrl()}/image/generate`, {
+    method: "POST",
+    headers: authHeaders(),
+    signal: AbortSignal.timeout(110_000),
+    body: JSON.stringify({
+      model: req.model,
+      prompt: req.prompt.slice(0, 1500),
+      ...(req.negativePrompt ? { negative_prompt: req.negativePrompt.slice(0, 1500) } : {}),
+      ...(req.sizing === "aspect" ? { aspect_ratio: req.aspectRatio } : { width, height }),
+      format: "webp",
+      hide_watermark: true,
+      safe_mode: req.safeMode,
+      ...(req.seed ? { seed: req.seed } : {}),
+    }),
+  });
+  if (!res.ok) await failure(res, "이미지를 만들지 못했어요");
+  if (res.headers.get("x-venice-is-content-violation") === "true") {
+    throw new VeniceMediaError("이용 정책에 맞지 않는 이미지라 만들 수 없어요. 프롬프트를 바꿔 주세요.", 422);
+  }
+  const body = (await res.json()) as { images?: string[] };
+  const b64 = body.images?.[0];
+  if (!b64) throw new VeniceMediaError("이미지를 만들지 못했어요", 502);
+  return {
+    bytes: Uint8Array.from(Buffer.from(b64, "base64")),
+    contentType: "image/webp",
+    blurred: res.headers.get("x-venice-is-blurred") === "true",
+  };
+}
+
+function mockImage(req: ImageRequest): GeneratedImage {
+  const [w, h] = PIXEL_SIZES[req.aspectRatio] ?? PIXEL_SIZES["1:1"];
+  const hue = [...req.prompt].reduce((a, c) => (a + c.charCodeAt(0)) % 360, 0);
+  const label = req.prompt.replace(/[<>&"']/g, "").slice(0, 40);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},70%,45%)"/><stop offset="1" stop-color="hsl(${(hue + 60) % 360},70%,25%)"/></linearGradient></defs>
+<rect width="100%" height="100%" fill="url(#g)"/>
+<text x="50%" y="46%" fill="#fff" font-size="${Math.round(w / 18)}" font-family="sans-serif" text-anchor="middle">모의 이미지</text>
+<text x="50%" y="56%" fill="#ffffffcc" font-size="${Math.round(w / 32)}" font-family="sans-serif" text-anchor="middle">${label}</text>
+</svg>`;
+  return { bytes: new TextEncoder().encode(svg), contentType: "image/svg+xml", blurred: false };
+}
+
+// ── 음성 ────────────────────────────────────────────────────────────────
+
+export type SpeechRequest = { model: string; voice: string; input: string; speed?: number };
+
+export async function synthesizeSpeech(req: SpeechRequest): Promise<{ bytes: Uint8Array; contentType: string }> {
+  if (isMockMode()) {
+    throw new VeniceMediaError("음성 듣기는 VENICE_API_KEY를 설정해야 쓸 수 있어요", 503);
+  }
+  const res = await fetch(`${baseUrl()}/audio/speech`, {
+    method: "POST",
+    headers: authHeaders(),
+    signal: AbortSignal.timeout(60_000),
+    body: JSON.stringify({
+      model: req.model,
+      voice: req.voice,
+      input: req.input.slice(0, 4000),
+      response_format: "mp3",
+      speed: req.speed ?? 1,
+    }),
+  });
+  if (!res.ok) await failure(res, "음성을 만들지 못했어요");
+  return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get("content-type") ?? "audio/mpeg" };
+}

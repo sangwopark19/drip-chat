@@ -1,0 +1,78 @@
+import "server-only";
+import { headers } from "next/headers";
+import { connection } from "next/server";
+import { redirect } from "next/navigation";
+import { cache } from "react";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { user } from "@/db/schema";
+import { auth } from "@/lib/auth";
+
+export type CurrentUser = {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+  role: string;
+  bio: string;
+  points: number;
+  adultVerified: boolean;
+  showAdult: boolean;
+  preferredGender: string;
+  stars: number;
+  creatorGrade: string;
+  representativeBadge: string | null;
+  suspendedUntil: Date | null;
+  lastNoticeReadAt: Date | null;
+  emailVerified: boolean;
+};
+
+/**
+ * 요청마다 한 번만 세션을 읽는다 (Data Access Layer).
+ * 포인트처럼 자주 바뀌는 값은 세션 캐시가 아니라 DB에서 다시 읽는다.
+ */
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  // 세션·DB 조회는 항상 요청 시점에 실행한다 (Cache Components 프리렌더 제외).
+  await connection();
+  // 서버 컴포넌트에서는 쿠키를 쓸 수 없으므로 세션 연장은 하지 않고 읽기만 한다.
+  // 연장은 브라우저의 SessionKeepAlive가 /api/auth/get-session(Route Handler)으로 한다.
+  const session = await auth.api.getSession({ headers: await headers(), query: { disableRefresh: true } });
+  if (!session) return null;
+  const [row] = await db.select().from(user).where(eq(user.id, session.user.id));
+  if (!row) return null;
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    image: row.image,
+    role: row.role,
+    bio: row.bio,
+    points: row.points,
+    adultVerified: row.adultVerified,
+    showAdult: row.showAdult,
+    preferredGender: row.preferredGender,
+    stars: row.stars,
+    creatorGrade: row.creatorGrade,
+    representativeBadge: row.representativeBadge,
+    suspendedUntil: row.suspendedUntil,
+    lastNoticeReadAt: row.lastNoticeReadAt,
+    emailVerified: row.emailVerified,
+  };
+});
+
+export async function requireUser(callbackPath?: string) {
+  const current = await getCurrentUser();
+  if (!current) redirect(callbackPath ? `/login?next=${encodeURIComponent(callbackPath)}` : "/login");
+  return current;
+}
+
+export async function requireAdmin() {
+  const current = await requireUser();
+  if (current.role !== "admin") redirect("/");
+  return current;
+}
+
+/** 성인 콘텐츠 노출 여부: 인증 완료 + 사용자가 직접 켠 경우에만 */
+export function canSeeAdult(current: CurrentUser | null) {
+  return Boolean(current?.adultVerified && current.showAdult);
+}

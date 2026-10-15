@@ -1,0 +1,34 @@
+import "server-only";
+import { inArray } from "drizzle-orm";
+import { db } from "@/db";
+import { imageGenerations } from "@/db/schema";
+import { isOwnUploadUrl } from "@/lib/storage";
+
+/**
+ * 캐릭터·게시글에 넣으려는 이미지 주소를 검증한다.
+ * - 이미 그 콘텐츠에 있던 이미지(existing)는 그대로 허용한다.
+ * - 내가 업로드한 파일(/u/<내 ID>/)은 허용한다.
+ * - AI로 만든 이미지는 내가 만든 것만, 성인 이미지는 성인 콘텐츠에만 허용한다.
+ * - 그 밖의 외부 주소는 거부한다. 문제가 있으면 사용자에게 보여 줄 메시지를 돌려준다.
+ */
+export async function checkImageUrls(
+  userId: string,
+  urls: string[],
+  opts: { adult: boolean; existing?: Iterable<string> },
+): Promise<string | null> {
+  const existing = new Set(opts.existing ?? []);
+  const pending = [...new Set(urls)].filter((u) => !existing.has(u) && !isOwnUploadUrl(u, userId));
+  if (!pending.length) return null;
+  const generated = await db
+    .select({ url: imageGenerations.url, userId: imageGenerations.userId, isAdult: imageGenerations.isAdult })
+    .from(imageGenerations)
+    .where(inArray(imageGenerations.url, pending));
+  const byUrl = new Map(generated.map((g) => [g.url, g]));
+  for (const url of pending) {
+    const g = byUrl.get(url);
+    if (!g) return "직접 업로드했거나 AI로 만든 이미지만 쓸 수 있어요";
+    if (g.userId !== userId) return "다른 사람이 만든 이미지는 쓸 수 없어요";
+    if (g.isAdult && !opts.adult) return "성인 이미지는 성인 콘텐츠에만 넣을 수 있어요";
+  }
+  return null;
+}

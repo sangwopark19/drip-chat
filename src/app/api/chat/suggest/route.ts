@@ -1,0 +1,79 @@
+import { generateText } from "ai";
+import { z } from "zod";
+import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { buildChatContext, resolvePersona } from "@/lib/chat/context";
+import { canViewCharacter, getCharacter } from "@/lib/queries/characters";
+import { getRoomForUser } from "@/lib/queries/chats";
+import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { isSuspended } from "@/lib/moderation-options";
+import { allowFeature } from "@/lib/rate-limit";
+
+export const maxDuration = 60;
+
+const bodySchema = z.object({
+  roomId: z.string().uuid(),
+  /** suggest: 추천답변 3개, impersonate: 사용자 대신 다음 대사 쓰기 */
+  mode: z.enum(["suggest", "impersonate"]),
+  draft: z.string().max(1000).optional(),
+});
+
+/** 추천답변 · 대신 쓰기 (보조 모델 사용, 드립 차감 없음) */
+export async function POST(req: Request) {
+  const current = await getCurrentUser();
+  if (!current) return Response.json({ error: "로그인이 필요합니다" }, { status: 401 });
+  if (isSuspended(current)) return Response.json({ error: "이용이 정지된 계정이에요" }, { status: 403 });
+  if (!(await allowFeature(current.id, "suggest"))) {
+    return Response.json({ error: "추천을 너무 자주 받고 있어요. 잠시 후 다시 시도해 주세요" }, { status: 429 });
+  }
+  const parsed = bodySchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) return Response.json({ error: "잘못된 요청입니다" }, { status: 400 });
+
+  const room = await getRoomForUser(parsed.data.roomId, current.id);
+  if (!room) return Response.json({ error: "대화방을 찾을 수 없습니다" }, { status: 404 });
+  const character = await getCharacter(room.characterId);
+  if (!character || !canViewCharacter(character, current)) return Response.json({ error: "권한이 없습니다" }, { status: 403 });
+
+  if (isMockMode()) {
+    return parsed.data.mode === "suggest"
+      ? Response.json({ suggestions: ["*조용히 고개를 끄덕인다* 계속 얘기해 줘.", "그게 무슨 뜻이야?", "*주변을 둘러본다* 여긴 어디지?"] })
+      : Response.json({ text: "*잠시 망설이다 입을 연다* 저기, 나도 하고 싶은 말이 있어." });
+  }
+
+  const persona = await resolvePersona(room, current.name);
+  const { system, turns } = await buildChatContext({
+    room,
+    character,
+    persona,
+    memoryLimit: 12,
+    outputLevel: 1,
+    allowAdult: canSeeAdult(current) && character.isAdult,
+  });
+  const transcript = turns
+    .map((t) => `${t.role === "user" ? persona.name : character.name}: ${t.content.replace(/<status[^>]*>/g, "").trim()}`)
+    .join("\n\n");
+
+  const instruction =
+    parsed.data.mode === "suggest"
+      ? `위 대화에서 ${persona.name}가 다음에 할 법한 답변 3개를 서로 다른 방향(호응/질문/돌발 행동)으로 만들어라. 각 답변은 60자 이내, 행동은 *별표*로 감싼다. JSON 배열(문자열 3개)만 출력한다.`
+      : `위 대화에서 ${persona.name}의 다음 대사·행동을 ${persona.name}의 입장에서 2~3문장으로 써라. 행동은 *별표*, 대사는 큰따옴표로 감싼다.${parsed.data.draft ? ` 다음 초안을 살려서 다듬어라: ${parsed.data.draft}` : ""} 본문만 출력한다.`;
+
+  try {
+    const { text } = await generateText({
+      model: languageModel(utilityModelId()),
+      instructions: `${system}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${persona.name}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
+      prompt: `${transcript}\n\n${instruction}`,
+      temperature: 1,
+      maxOutputTokens: 400,
+      providerOptions: veniceOptions(),
+    });
+    if (parsed.data.mode === "impersonate") return Response.json({ text: text.trim() });
+    const match = text.match(/\[[\s\S]*\]/);
+    const list = match ? (JSON.parse(match[0]) as unknown[]) : [];
+    const suggestions = list.filter((s): s is string => typeof s === "string" && s.trim().length > 0).slice(0, 3);
+    if (!suggestions.length) throw new Error("empty suggestions");
+    return Response.json({ suggestions });
+  } catch (err) {
+    console.error("[suggest]", err);
+    return Response.json({ error: "추천을 만들지 못했어요" }, { status: 502 });
+  }
+}

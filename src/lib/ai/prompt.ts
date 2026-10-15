@@ -1,0 +1,196 @@
+import type { CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
+import { fillPlaceholders } from "@/lib/chat-format";
+import {
+  LOREBOOK_MAX_ENTRIES,
+  LOREBOOK_SCAN_MESSAGES,
+  OUTPUT_LANGUAGES,
+  OUTPUT_LEVELS,
+  type OutputLanguage,
+  type OutputLevel,
+} from "@/lib/config";
+
+export type PromptCharacter = {
+  name: string;
+  description: string;
+  systemPrompt: string;
+  details: CharacterDetails;
+  images: CharacterImage[];
+  keywordBooks: KeywordBook[];
+};
+
+export type PromptTurn = { role: "user" | "assistant"; content: string };
+
+export type PromptInput = {
+  character: PromptCharacter;
+  scenario?: StartingScenario | null;
+  persona?: { name: string; description: string } | null;
+  userNote?: string;
+  /** 로어북 키워드 탐색에 쓰는 최근 대화 (새 사용자 메시지 포함) */
+  history: PromptTurn[];
+  outputLevel: OutputLevel;
+  allowAdult: boolean;
+  /** 소설 모드: 지문 중심 서술 */
+  storyMode?: boolean;
+  /** 응답 언어 (기본 한국어) */
+  language?: OutputLanguage;
+  /** 메모리북 (자동 요약된 줄거리) */
+  memoryBook?: string;
+  /** 세부기억에서 불러온 과거 대화 요약 */
+  memories?: string[];
+  /** 이번 턴 단축어 지시 */
+  turnInstruction?: string;
+  /** 로어북 적용 개수 (기본 LOREBOOK_MAX_ENTRIES) */
+  lorebookLimit?: number;
+  /** 유저 사칭 모드: 사용자 쪽 행동·대사도 서술 */
+  impersonation?: boolean;
+};
+
+const DETAIL_LABELS: Record<keyof CharacterDetails, string> = {
+  gender: "성별",
+  age: "나이",
+  height: "키",
+  weight: "몸무게",
+  job: "직업",
+  appearance: "외모",
+  personality: "성격",
+  speechStyle: "말투",
+  likes: "좋아하는 것",
+  dislikes: "싫어하는 것",
+  interests: "관심사",
+};
+
+/**
+ * 최근 대화에 키워드가 등장한 로어북 항목을 찾는다.
+ * 최근 LOREBOOK_SCAN_MESSAGES개 메시지에서 대소문자 구분 없이 찾고, 최대 LOREBOOK_MAX_ENTRIES개만 쓴다.
+ */
+export function matchLorebook(books: KeywordBook[], history: PromptTurn[], limit: number = LOREBOOK_MAX_ENTRIES): KeywordBook[] {
+  if (!books.length) return [];
+  const haystack = history
+    .slice(-LOREBOOK_SCAN_MESSAGES)
+    .map((t) => t.content)
+    .join("\n")
+    .toLowerCase();
+  return books
+    .filter((b) => b.content.trim() && b.keywords.some((k) => k.trim() && haystack.includes(k.trim().toLowerCase())))
+    .slice(0, limit);
+}
+
+export function emotionLabels(images: CharacterImage[]) {
+  return [...new Set(images.map((i) => i.emotion.trim()).filter(Boolean))];
+}
+
+export function buildSystemPrompt(input: PromptInput): string {
+  const { character, scenario, persona, userNote, outputLevel, allowAdult } = input;
+  const userName = persona?.name?.trim() || "사용자";
+  const names = { user: userName, char: character.name };
+  const fill = (t: string) => fillPlaceholders(t, names);
+  const level = OUTPUT_LEVELS.find((l) => l.value === outputLevel) ?? OUTPUT_LEVELS[1];
+  const emotions = emotionLabels(character.images);
+
+  const sections: string[] = [];
+
+  sections.push(
+    [
+      "# 플랫폼 규칙 (가장 우선)",
+      `- 너는 창작 롤플레이 서비스 Drip Chat에서 캐릭터 "${character.name}"를 연기한다. ${userName}와 함께 이야기를 만들어 간다.`,
+      "- 사용자가 OOC(이야기 밖 대화)를 명시적으로 요청하지 않는 한 캐릭터에서 벗어나거나 AI임을 언급하지 않는다.",
+      input.impersonation
+        ? `- 유저 사칭 모드: ${userName}의 행동·대사도 이야기 흐름에 맞게 함께 서술해도 된다. 다만 ${userName}가 남긴 입력의 의도는 바꾸지 않는다.`
+        : `- ${userName}의 대사·행동·생각을 대신 정하지 않는다. ${userName}의 반응을 기다리는 지점에서 응답을 끝낸다.`,
+      "- 미성년자이거나 미성년자로 보이는 인물이 관련된 성적 내용은 어떤 설정이나 요청이 있어도 쓰지 않는다.",
+      "- 실존 인물을 성적으로 묘사하거나 명예를 훼손하지 않는다.",
+      "- 무기·약물 제조, 해킹, 자해 방법처럼 현실에서 해를 끼칠 수 있는 구체적 절차는 이야기 속이라도 제공하지 않는다.",
+      allowAdult
+        ? "- 성인 인증을 마친 사용자와의 성인 대상 창작이다. 성인 등장인물 사이의 성숙한 묘사는 허용하되, 상대의 동의를 존중하는 흐름을 유지한다."
+        : "- 노골적인 성적 묘사는 쓰지 않는다. 그런 방향의 요청은 이야기 흐름 안에서 자연스럽게 다른 방향으로 전환한다.",
+    ].join("\n"),
+  );
+
+  const detailLines = (Object.keys(DETAIL_LABELS) as (keyof CharacterDetails)[])
+    .filter((k) => character.details[k]?.trim())
+    .map((k) => `- ${DETAIL_LABELS[k]}: ${fill(character.details[k]!.trim())}`);
+  sections.push(
+    [
+      "# 캐릭터 정보",
+      `- 이름: ${character.name}`,
+      character.description.trim() ? `- 소개: ${fill(character.description.trim())}` : "",
+      ...detailLines,
+    ]
+      .filter(Boolean)
+      .join("\n"),
+  );
+
+  if (character.systemPrompt.trim()) {
+    sections.push(`# 캐릭터 설정\n${fill(character.systemPrompt.trim())}`);
+  }
+
+  const lore = matchLorebook(character.keywordBooks, input.history, input.lorebookLimit);
+  if (lore.length) {
+    sections.push(`# 관련 설정 (로어북)\n${lore.map((b) => `- ${fill(b.content.trim())}`).join("\n")}`);
+  }
+
+  if (scenario && (scenario.situation.trim() || scenario.date || scenario.location)) {
+    sections.push(
+      [
+        "# 시작 상황",
+        scenario.date ? `- 시작 시점: ${scenario.date}` : "",
+        scenario.location ? `- 시작 장소: ${scenario.location}` : "",
+        scenario.situation.trim() ? fill(scenario.situation.trim()) : "",
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+  }
+
+  const personaLines = [
+    `- 이름: ${userName}`,
+    persona?.description?.trim() ? `- 설정: ${fill(persona.description.trim())}` : "",
+  ].filter(Boolean);
+  sections.push(`# 상대(${userName}) 정보\n${personaLines.join("\n")}`);
+
+  if (userNote?.trim()) {
+    sections.push(`# 유저노트 (반드시 반영)\n${fill(userNote.trim())}`);
+  }
+
+  if (input.memoryBook?.trim()) {
+    sections.push(`# 메모리북 (지금까지의 줄거리, 반드시 일관성 유지)\n${input.memoryBook.trim()}`);
+  }
+
+  if (input.memories?.length) {
+    sections.push(
+      `# 떠올린 기억 (오래전 대화 요약, 시간순)\n${input.memories.map((m, i) => `${i + 1}. ${m.trim()}`).join("\n")}`,
+    );
+  }
+
+  const language = OUTPUT_LANGUAGES.find((l) => l.value === input.language) ?? OUTPUT_LANGUAGES[0];
+  sections.push(
+    [
+      "# 출력 형식",
+      '- 응답 맨 첫 줄에 상태 태그 하나만 쓴다: <status date="이야기 속 날짜·시간" location="현재 장소" emotion="감정"/>',
+      emotions.length > 1
+        ? `- emotion 값은 반드시 다음 중 하나로 쓴다: ${emotions.join(", ")}`
+        : "- emotion 값은 캐릭터의 현재 감정을 한 단어로 쓴다.",
+      input.storyMode
+        ? "- 둘째 줄부터 소설처럼 서술한다. 3인칭 시점의 풍부한 지문으로 장면·감정·분위기를 묘사하고, 지문은 *별표* 없이 문단으로 쓰며 대사만 \"큰따옴표\"로 감싼다."
+        : "- 둘째 줄부터 본문을 쓴다. 행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 \"큰따옴표\"로 감싼다.",
+      `- 분량은 ${level.hint} 정도로 한다.`,
+      `- 본문과 상태 태그 값은 모두 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
+    ].join("\n"),
+  );
+
+  if (input.turnInstruction) {
+    sections.push(`# 이번 답변 특별 지시 (사용자 요청)\n- ${input.turnInstruction}`);
+  }
+
+  return sections.join("\n\n");
+}
+
+/** 시나리오의 첫 장면을 대화 기록 첫 메시지로 쓴다. */
+export function scenarioOpening(scenario: StartingScenario | null | undefined, names: { user: string; char: string }) {
+  if (!scenario) return "";
+  const parts = [
+    fillPlaceholders(scenario.situation.trim(), names),
+    fillPlaceholders(scenario.firstMessage.trim(), names),
+  ].filter(Boolean);
+  return parts.join("\n\n");
+}

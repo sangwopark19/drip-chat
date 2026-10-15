@@ -1,0 +1,115 @@
+import type { UIMessage } from "ai";
+import type { CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
+import type { ChatBlock } from "@/lib/chat/access";
+
+/** 채팅 응답 스트림의 data 파트 */
+export type ChatDataParts = {
+  points: { balance: number; cost: number; modelId: string; appliedMemories: number; lorebookApplied: number };
+};
+
+export type ChatUIMessage = UIMessage<never, ChatDataParts>;
+
+/** 화면에서 바로 바꾸는 채팅방 단위 설정 (서버 chat_rooms 컬럼) */
+export type RoomState = {
+  id: string;
+  title: string;
+  userNote: string;
+  personaId: string | null;
+  userNoteId: string | null;
+  scenarioIndex: number;
+  storyMode: boolean;
+  impersonation: boolean;
+  imagesEnabled: boolean;
+  autoImage: boolean;
+  bubble: string;
+  lorebookLimit: number;
+  /** 제작자가 로어북 상한을 줄여 방 설정이 자동 조정됐는지 */
+  lorebookAdjusted: boolean;
+  memoryBookAuto: boolean;
+  hasMemoryBook: boolean;
+  detailedMemory: boolean;
+  memoryChunks: number;
+  messageCount: number;
+  memoryCount: number;
+  branchedFrom: string | null;
+};
+
+export type ChatCharacter = {
+  id: string;
+  name: string;
+  /** 공개 에셋 + 이 방에서 해금된 비공개 에셋 */
+  images: CharacterImage[];
+  /** 아직 해금하지 않은 비공개 에셋 수 */
+  lockedImages: number;
+  isAdult: boolean;
+  nonCommercial: boolean;
+  recommendedModel: string | null;
+  /** 제작자 권장 설정 (값이 있으면 사용자가 바꿀 수 없다) */
+  chatSettings: { outputLevel?: number; thinkingLevel?: string; storyMode?: boolean };
+  lorebookCount: number;
+  lorebookMax: number;
+};
+
+export type MessageExtras = { attachments: MessageAttachment[]; rating?: "like" | "dislike" };
+
+export type ImageRating = { rating: number | null; feedback: string };
+
+export type ChatPass = { kind: string; expiresAt: string };
+
+export type ChatModelInfo = {
+  id: string;
+  name: string;
+  description: string;
+  tier: string;
+  cost: number;
+  supportsReasoning: boolean;
+  isDefault: boolean;
+  badge: string;
+  listCost: number | null;
+};
+
+export type PersonaOption = { id: string; name: string; description: string; isDefault: boolean };
+export type RoomSummary = { id: string; title: string; lastMessageAt: Date | string; messageCount: number; scenarioIndex?: number };
+
+export type UserNoteItem = {
+  id: string;
+  characterId: string | null;
+  title: string;
+  content: string;
+  extended: boolean;
+  updatedAt: string;
+};
+
+export type ChatViewProps = {
+  room: RoomState;
+  character: ChatCharacter;
+  scenario: StartingScenario | null;
+  opening: { situation: string; firstMessage: string; playGuide: string };
+  initialMessages: ChatUIMessage[];
+  initialVariants: Record<string, string[]>;
+  initialExtras: Record<string, MessageExtras>;
+  imageRatings: Record<string, ImageRating>;
+  models: ChatModelInfo[];
+  initialModelId: string;
+  personas: PersonaOption[];
+  /** 이 방에서 캐릭터가 부르는 내 이름과 출처 */
+  persona: { name: string; source: "persona" | "default" | "profile" };
+  rooms: RoomSummary[];
+  notes: UserNoteItem[];
+  passes: ChatPass[];
+  points: number;
+  /** 비상업 캐릭터일 때 보너스 드립 잔액 */
+  bonusPoints: number | null;
+  /** 장면 이미지 1장 정가 (만들 수 없으면 null) */
+  sceneImageCost: number | null;
+  block: ChatBlock | null;
+};
+
+/** 스트림으로 이어 붙은 메시지에서 마지막 단계의 텍스트만 읽는다 (이어쓰기 요청은 직전 답변 뒤에 붙는다). */
+export function textOf(m: { parts: UIMessage["parts"] }) {
+  const start = m.parts.findLastIndex((p) => p.type === "step-start");
+  return m.parts
+    .slice(start + 1)
+    .map((p) => (p.type === "text" ? p.text : ""))
+    .join("");
+}

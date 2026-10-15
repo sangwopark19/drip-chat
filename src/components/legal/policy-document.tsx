@@ -1,0 +1,128 @@
+import Link from "next/link";
+import { cn } from "@/lib/utils";
+import { companyRows } from "./company";
+import { effectiveDateLabel, POLICIES, type Policy, type PolicyBlock } from "./policies";
+
+function sectionHeading(policy: Policy, index: number, title: string) {
+  return policy.numbering === "article" ? `제${index + 1}조 (${title})` : `${index + 1}. ${title}`;
+}
+
+function Block({ block }: { block: PolicyBlock }) {
+  if (typeof block === "string") return <p>{block}</p>;
+  if (Array.isArray(block)) {
+    return (
+      <ul className="flex list-disc flex-col gap-1.5 pl-5 marker:text-muted-foreground">
+        {block.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <div className="-mx-1 overflow-x-auto px-1">
+      <table className="w-full min-w-[32rem] border-collapse overflow-hidden rounded-xl text-left text-[13px]">
+        <thead>
+          <tr className="bg-muted/60">
+            {block.head.map((h) => (
+              <th key={h} scope="col" className="border border-border/70 px-3 py-2 font-semibold">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {block.rows.map((row, r) => (
+            <tr key={r}>
+              {row.map((cell, c) => (
+                <td key={c} className="border border-border/70 px-3 py-2 align-top text-foreground/85">
+                  {cell}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** 정책 문서 본문 (정적 데이터만 쓰므로 프리렌더된다) */
+export function PolicyDocument({ policy }: { policy: Policy }) {
+  return (
+    <article className="flex flex-col gap-6">
+      <header className="flex flex-col gap-2 border-b border-border/70 pb-5">
+        <h1 className="text-2xl font-bold">{policy.title}</h1>
+        <p className="text-sm text-muted-foreground">{policy.summary}</p>
+        <p className="text-xs text-muted-foreground">시행일 {effectiveDateLabel()}</p>
+      </header>
+
+      {policy.intro && <p className="text-[15px] leading-relaxed text-foreground/90">{policy.intro}</p>}
+
+      <nav aria-label="목차" className="rounded-2xl border border-border/70 bg-card p-4">
+        <p className="mb-2 text-xs font-semibold text-muted-foreground">목차</p>
+        <ol className="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
+          {policy.sections.map((s, i) => (
+            <li key={s.title}>
+              <a href={`#s${i + 1}`} className="text-muted-foreground hover:text-foreground hover:underline">
+                {sectionHeading(policy, i, s.title)}
+              </a>
+            </li>
+          ))}
+        </ol>
+      </nav>
+
+      <div className="flex flex-col gap-8">
+        {policy.sections.map((s, i) => (
+          <section key={s.title} id={`s${i + 1}`} className="scroll-mt-20">
+            <h2 className="mb-3 text-base font-semibold">{sectionHeading(policy, i, s.title)}</h2>
+            <div className="flex flex-col gap-3 text-[15px] leading-relaxed text-foreground/85">
+              {s.blocks.map((b, j) => (
+                <Block key={j} block={b} />
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+
+      <section className="flex flex-col gap-3 border-t border-border/70 pt-6">
+        <h2 className="text-base font-semibold">부칙</h2>
+        <p className="text-[15px] leading-relaxed text-foreground/85">
+          이 {policy.numbering === "article" ? "약관" : "정책"}은 {effectiveDateLabel()}부터 시행해요.
+        </p>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl bg-muted/30 p-4 text-xs">
+          {companyRows().map((row) => (
+            <div key={row.field} className="contents">
+              <dt className="text-muted-foreground">{row.label}</dt>
+              <dd className="break-all">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <PolicyNav current={policy.slug} />
+    </article>
+  );
+}
+
+/** 다른 정책으로 이동 */
+export function PolicyNav({ current }: { current?: string }) {
+  return (
+    <nav aria-label="운영 정책" className="flex flex-wrap gap-1.5">
+      {POLICIES.map((p) => (
+        <Link
+          key={p.slug}
+          href={`/policy/${p.slug}`}
+          aria-current={p.slug === current ? "page" : undefined}
+          className={cn(
+            "rounded-full border px-3 py-1.5 text-xs transition-colors",
+            p.slug === current
+              ? "border-primary/50 bg-primary/15 font-semibold text-primary"
+              : "border-border bg-muted/30 text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {p.title}
+        </Link>
+      ))}
+    </nav>
+  );
+}

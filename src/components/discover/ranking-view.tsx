@@ -1,0 +1,113 @@
+import { Info } from "lucide-react";
+import { FilterChips } from "@/components/discover/filter-chips";
+import { CharacterGrid } from "@/components/discover/section";
+import { NEW_CHARACTER_DAYS, rankCharacters, type RankingSort } from "@/lib/queries/characters";
+import { getCurrentUser } from "@/lib/session";
+
+/** 랭킹 기간 → 집계 시간(시간 단위). null은 누적 */
+const PERIOD_HOURS: Record<string, number | null> = {
+  realtime: 3,
+  day: 24,
+  week: 24 * 7,
+  month: 24 * 30,
+  all: null,
+};
+
+const PERIOD_LABEL: Record<string, string> = {
+  realtime: "실시간",
+  day: "일간",
+  week: "주간",
+  month: "월간",
+  all: "누적",
+};
+
+const SORT_OPTIONS = [
+  { value: "chats", label: "대화량순" },
+  { value: "likes", label: "좋아요순" },
+  { value: "new", label: "최신순" },
+];
+
+const GENDER_OPTIONS = [
+  { value: "all", label: "전체" },
+  { value: "female", label: "여성향" },
+  { value: "male", label: "남성향" },
+];
+
+/**
+ * 랭킹 목록 (랭킹·신작 랭킹 공용).
+ * defaultPeriod는 기간 칩의 첫 번째(쿼리 없음) 값이다.
+ */
+export async function RankingView({
+  basePath,
+  params,
+  newOnly,
+  defaultPeriod,
+}: {
+  basePath: string;
+  params: Record<string, string>;
+  newOnly: boolean;
+  defaultPeriod: keyof typeof PERIOD_HOURS;
+}) {
+  const period = params.period && params.period in PERIOD_HOURS ? params.period : defaultPeriod;
+  const sort: RankingSort = params.sort === "likes" || params.sort === "new" ? params.sort : "chats";
+  const viewer = await getCurrentUser();
+  const items = await rankCharacters({
+    viewer,
+    hours: PERIOD_HOURS[period],
+    sort,
+    newOnly,
+    gender: params.gender,
+    limit: 60,
+  });
+
+  const periodOptions = [defaultPeriod, ...Object.keys(PERIOD_HOURS).filter((p) => p !== defaultPeriod)].map((p) => ({
+    value: p,
+    label: PERIOD_LABEL[p],
+  }));
+
+  return (
+    <div className="flex flex-col gap-5 pb-10">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="flex flex-col gap-0.5">
+            <h1 className="text-xl font-bold">{newOnly ? "신작 랭킹" : "캐릭터 랭킹"}</h1>
+            <p className="text-xs text-muted-foreground">
+              {newOnly ? `공개한 지 ${NEW_CHARACTER_DAYS}일이 지나지 않은 캐릭터만 모았어요` : "지금 가장 많이 사랑받는 캐릭터예요"}
+            </p>
+          </div>
+          <RankingCriteria newOnly={newOnly} />
+        </div>
+        <FilterChips basePath={basePath} params={params} name="sort" options={SORT_OPTIONS} />
+        {sort !== "new" && <FilterChips basePath={basePath} params={params} name="period" options={periodOptions} />}
+        <FilterChips basePath={basePath} params={params} name="gender" options={GENDER_OPTIONS} />
+      </div>
+      <CharacterGrid items={items} ranked={sort !== "new"} />
+    </div>
+  );
+}
+
+/** '랭킹 기준' 안내 (JS 없이 열고 닫는 details) */
+function RankingCriteria({ newOnly }: { newOnly: boolean }) {
+  return (
+    <details className="group relative text-xs">
+      <summary className="flex cursor-pointer list-none items-center gap-1 rounded-full border border-border/70 px-2.5 py-1 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        <Info className="size-3.5" />
+        랭킹 기준
+      </summary>
+      <div className="absolute right-0 z-20 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-border/70 bg-popover p-4 leading-relaxed text-muted-foreground shadow-xl">
+        <ul className="flex list-disc flex-col gap-1.5 pl-4">
+          <li>
+            <b className="text-foreground">대화량순</b>은 기간 동안 사용자들이 보낸 메시지 수로 정해요. 실시간은 최근 3시간, 일간은
+            24시간, 주간은 7일, 월간은 30일이에요.
+          </li>
+          <li>
+            <b className="text-foreground">좋아요순</b>은 같은 기간에 새로 받은 좋아요 수로 정해요.
+          </li>
+          <li>기간 안의 기록이 같으면 누적 대화·좋아요가 많은 캐릭터가 앞에 와요.</li>
+          {newOnly && <li>신작은 처음 공개한 날로부터 {NEW_CHARACTER_DAYS}일 동안 신작 랭킹에 올라요.</li>}
+          <li>순위는 접속할 때마다 새로 계산돼요. 비공개·심사 중·운영 조치된 캐릭터는 빠져요.</li>
+        </ul>
+      </div>
+    </details>
+  );
+}

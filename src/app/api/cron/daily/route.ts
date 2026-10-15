@@ -1,0 +1,50 @@
+import { and, eq, lt, sql } from "drizzle-orm";
+import { db } from "@/db";
+import { characters, deletedAccounts, notifications } from "@/db/schema";
+import { REJOIN_BLOCK_DAYS } from "@/lib/config";
+import { refreshCreatorGrade, settleCreatorEarnings } from "@/lib/creator";
+import { expirePointLots, kstDay, shiftDay } from "@/lib/points";
+import { pruneRateLimits } from "@/lib/rate-limit";
+
+export const maxDuration = 300;
+
+/**
+ * 매일 09:00 KST(00:00 UTC) 실행 (vercel.json crons).
+ * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → 오래된 데이터(요청 제한·탈퇴 이력·알림) 정리.
+ * Vercel은 CRON_SECRET이 있으면 Authorization: Bearer <CRON_SECRET>을 붙여 호출한다.
+ */
+export async function GET(req: Request) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) {
+    return Response.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  const yesterday = shiftDay(kstDay(), -1);
+  const expiredUsers = await expirePointLots();
+  const earnings = await settleCreatorEarnings(yesterday);
+
+  const creators = await db
+    .selectDistinct({ id: characters.creatorId })
+    .from(characters)
+    .where(eq(characters.status, "published"));
+  let gradeChecks = 0;
+  for (const c of creators) {
+    await refreshCreatorGrade(c.id);
+    gradeChecks++;
+  }
+
+  await pruneRateLimits();
+  // 재가입 제한 기간이 지난 탈퇴 이력은 지운다.
+  await db.delete(deletedAccounts).where(lt(deletedAccounts.deletedAt, new Date(Date.now() - REJOIN_BLOCK_DAYS * 86_400_000)));
+  // 읽은 알림은 90일, 안 읽은 알림도 180일 지나면 지운다.
+  await db
+    .delete(notifications)
+    .where(
+      and(
+        lt(notifications.createdAt, sql`now() - interval '90 days'`),
+        sql`(${notifications.readAt} is not null or ${notifications.createdAt} < now() - interval '180 days')`,
+      ),
+    );
+
+  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks });
+}

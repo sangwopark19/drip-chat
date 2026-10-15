@@ -1,0 +1,49 @@
+import { RefreshCw } from "lucide-react";
+import type { getOrders } from "@/lib/queries/wallet";
+import { cn } from "@/lib/utils";
+import { formatDateTime, won } from "./format";
+
+type OrderRow = Awaited<ReturnType<typeof getOrders>>[number];
+
+const STATUS: Record<string, { label: string; className: string }> = {
+  paid: { label: "결제 완료", className: "bg-emerald-500/15 text-emerald-400" },
+  pending: { label: "결제 대기", className: "bg-sky-500/15 text-sky-400" },
+  failed: { label: "결제 실패", className: "bg-rose-500/15 text-rose-400" },
+  canceled: { label: "결제 취소", className: "bg-muted text-muted-foreground" },
+};
+
+export function OrderList({ items }: { items: OrderRow[] }) {
+  if (items.length === 0) {
+    return <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">아직 결제 내역이 없어요.</p>;
+  }
+  return (
+    <ul className="divide-y divide-border/70 rounded-2xl border border-border/70">
+      {items.map((o) => {
+        // 결제창을 닫고 떠난 주문은 오래 대기 상태로 남는다.
+        const status = o.stale ? { label: "미완료", className: "bg-muted text-muted-foreground" } : (STATUS[o.status] ?? STATUS.pending);
+        const method = o.provider === "mock" ? "모의 결제" : (o.method ?? "카드");
+        return (
+          <li key={o.id} className="flex items-center gap-3 px-4 py-3">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+                <span className="truncate">{o.orderName}</span>
+                <span className={cn("rounded-full px-1.5 py-px text-[10px] font-semibold", status.className)}>{status.label}</span>
+                {o.auto && (
+                  <span className="flex items-center gap-0.5 rounded-full bg-primary/15 px-1.5 py-px text-[10px] font-semibold text-primary">
+                    <RefreshCw className="size-2.5" />
+                    자동 충전
+                  </span>
+                )}
+              </p>
+              <p className="text-xs tabular-nums text-muted-foreground">
+                {formatDateTime(o.paidAt ?? o.createdAt)} · {o.kind === "pass" ? "이용권" : "충전"} · {method}
+              </p>
+              {o.status === "failed" && o.failReason && <p className="truncate text-[11px] text-rose-400/80">{o.failReason}</p>}
+            </div>
+            <span className="shrink-0 text-sm font-semibold tabular-nums">{won(o.amount)}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

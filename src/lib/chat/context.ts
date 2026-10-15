@@ -1,0 +1,214 @@
+import "server-only";
+import { and, count, desc, eq, gte, isNotNull } from "drizzle-orm";
+import { db } from "@/db";
+import { chatRooms, messages, personas, user, userNotes, type ChatRoom } from "@/db/schema";
+import { buildSystemPrompt, matchLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
+import { parseShortcut } from "@/lib/chat-format";
+import { retrieveMemories } from "@/lib/chat/memory";
+import { LOREBOOK_MAX_LIMIT, type OutputLanguage, type OutputLevel } from "@/lib/config";
+import { kstDay } from "@/lib/points";
+import type { CharacterWithMeta } from "@/lib/queries/characters";
+
+const GENDER_LABEL: Record<string, string> = { female: "여성", male: "남성" };
+
+function ageFromBirth(birthDate: string | null) {
+  if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return "";
+  const [y, m, d] = birthDate.split("-").map(Number);
+  const now = new Date();
+  let age = now.getFullYear() - y;
+  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age--;
+  return age > 0 && age < 130 ? `${age}세` : "";
+}
+
+/** 성별·나이를 설명 앞에 붙여 캐릭터가 함께 인식하게 한다. */
+function describe(p: { description: string; gender?: string; age?: string }) {
+  const facts = [
+    GENDER_LABEL[p.gender ?? ""] ? `성별: ${GENDER_LABEL[p.gender ?? ""]}` : "",
+    p.age?.trim() ? `나이: ${p.age.trim()}` : "",
+  ].filter(Boolean);
+  return [facts.join(", "), p.description.trim()].filter(Boolean).join("\n");
+}
+
+export type ResolvedPersona = {
+  name: string;
+  description: string;
+  /** persona: 방에 고른 페르소나, default: 기본 페르소나, profile: 기본 프로필 */
+  source: "persona" | "default" | "profile";
+};
+
+/** 방에 연결된 페르소나 → 기본 페르소나 → 기본 프로필(닉네임·상세정보) 순으로 사용자 정체성을 정한다. */
+export async function resolvePersona(room: Pick<ChatRoom, "personaId" | "userId">, fallbackName: string): Promise<ResolvedPersona> {
+  if (room.personaId) {
+    const [p] = await db
+      .select()
+      .from(personas)
+      .where(and(eq(personas.id, room.personaId), eq(personas.userId, room.userId)));
+    if (p) return { name: p.name, description: describe(p), source: "persona" };
+  }
+  const [def] = await db
+    .select()
+    .from(personas)
+    .where(and(eq(personas.userId, room.userId), eq(personas.isDefault, true)));
+  if (def) return { name: def.name, description: describe(def), source: "default" };
+  const [profile] = await db
+    .select({ name: user.name, gender: user.gender, birthDate: user.birthDate, profileDetail: user.profileDetail })
+    .from(user)
+    .where(eq(user.id, room.userId));
+  return {
+    name: fallbackName || profile?.name || "나",
+    description: profile ? describe({ description: profile.profileDetail, gender: profile.gender, age: ageFromBirth(profile.birthDate) }) : "",
+    source: "profile",
+  };
+}
+
+/** 방에 적용할 유저노트: 라이브러리에서 고른 노트 → 방 전용 메모 순 */
+export async function resolveUserNote(room: Pick<ChatRoom, "userNoteId" | "userNote" | "userId">) {
+  if (room.userNoteId) {
+    const [note] = await db
+      .select()
+      .from(userNotes)
+      .where(and(eq(userNotes.id, room.userNoteId), eq(userNotes.userId, room.userId)));
+    if (note) return { content: note.content, extended: note.extended, title: note.title };
+  }
+  return { content: room.userNote, extended: false, title: "" };
+}
+
+/** 모델에 보내는 최근 대화의 총 글자 수 상한 (약 2만~3만 토큰) */
+const CONTEXT_CHAR_BUDGET = 60_000;
+
+/** 무료 모델로 오늘(KST) 받은 응답 수 */
+export async function freeRepliesToday(userId: string) {
+  const start = new Date(`${kstDay()}T00:00:00+09:00`);
+  const [row] = await db
+    .select({ value: count() })
+    .from(messages)
+    .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
+    .where(
+      and(
+        eq(chatRooms.userId, userId),
+        eq(messages.role, "assistant"),
+        eq(messages.cost, 0),
+        isNotNull(messages.modelId),
+        gte(messages.createdAt, start),
+      ),
+    );
+  return row?.value ?? 0;
+}
+
+type BuildOptions = {
+  room: ChatRoom;
+  character: CharacterWithMeta;
+  persona: { name: string; description: string };
+  /** 재생성 대상처럼 기록에서 뺄 메시지 */
+  excludeMessageId?: string;
+  memoryLimit: number;
+  outputLevel: OutputLevel;
+  allowAdult: boolean;
+  language?: OutputLanguage;
+  /** 세부기억 조각을 몇 개 불러올지 (0이면 끔) */
+  memoryChunks?: number;
+  /** 사용자 입력 없이 이야기를 이어서 쓰게 한다 */
+  continueStory?: boolean;
+  /** 재생성할 때 사용자가 적은 원하는 방향 */
+  direction?: string;
+};
+
+/** 시스템 프롬프트와 모델 입력 메시지를 만든다. */
+export async function buildChatContext(opts: BuildOptions) {
+  // 기억 범위보다 조금 더(제외할 메시지·대화 시작점 확인용)만 최신순으로 읽는다. 긴 방에서도 요청 비용이 일정하다.
+  const fetchLimit = opts.memoryLimit + 2;
+  const rows = (
+    await db
+      .select({ id: messages.id, role: messages.role, content: messages.content, createdAt: messages.createdAt })
+      .from(messages)
+      .where(eq(messages.roomId, opts.room.id))
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .limit(fetchLimit)
+  ).reverse();
+  /** 읽은 범위보다 오래된 메시지가 더 있는지 */
+  const hasOlder = rows.length === fetchLimit;
+
+  const history = rows.filter((r) => r.id !== opts.excludeMessageId);
+  // 기억 범위(메시지 수)와 함께 총 글자 수에도 상한을 둔다. 메시지당 요금이 고정이라 문맥이 무한정 커지지 않게 한다.
+  let windowed = history.slice(-opts.memoryLimit);
+  let total = 0;
+  for (let i = windowed.length - 1; i >= 0; i--) {
+    total += windowed[i].content.length;
+    if (total > CONTEXT_CHAR_BUDGET) {
+      windowed = windowed.slice(i + 1);
+      break;
+    }
+  }
+  const scenario = opts.character.scenarios[opts.room.scenarioIndex] ?? opts.character.scenarios[0] ?? null;
+  const names = { user: opts.persona.name, char: opts.character.name };
+
+  const turns: PromptTurn[] = windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content }));
+  // 기억 범위 안에 대화 시작점이 들어오면 첫 장면도 함께 보낸다.
+  const opening = scenarioOpening(scenario, names);
+  if (opening && !hasOlder && windowed.length === history.length) turns.unshift({ role: "assistant", content: opening });
+
+  // 마지막 사용자 메시지의 단축어는 모델에 지시로만 전달한다.
+  let turnInstruction: string | undefined;
+  const lastUser = turns.findLastIndex((t) => t.role === "user");
+  if (lastUser >= 0) {
+    const { shortcut, rest } = parseShortcut(turns[lastUser].content);
+    if (shortcut) {
+      turnInstruction = shortcut.instruction;
+      turns[lastUser] = { role: "user", content: rest || `(${shortcut.label})` };
+    }
+  }
+
+  if (opts.continueStory) {
+    turnInstruction = "사용자 입력 없이 지금 장면을 자연스럽게 이어서 전개하라. 직전 답변을 반복하지 않는다.";
+    turns.push({ role: "user", content: "(이야기를 계속 이어가 주세요)" });
+  }
+  if (opts.direction?.trim()) {
+    const direction = `이번 답변은 사용자가 원한 방향으로 다시 쓴다: ${opts.direction.trim()}`;
+    turnInstruction = turnInstruction ? `${turnInstruction}\n- ${direction}` : direction;
+  }
+
+  // 세부기억: 문맥 밖(기억 범위 이전) 대화 요약 중 최근 대화와 관련된 조각
+  let memories: { id: string; content: string }[] = [];
+  const truncated = hasOlder || windowed.length < history.length;
+  if (opts.memoryChunks && opts.memoryChunks > 0 && truncated) {
+    const query = turns
+      .slice(-4)
+      .map((t) => t.content)
+      .join("\n");
+    memories = await retrieveMemories(opts.room.id, query, opts.memoryChunks, windowed[0]?.createdAt);
+  }
+
+  const note = await resolveUserNote(opts.room);
+  const lorebookLimit = Math.min(opts.room.lorebookLimit, opts.character.chatSettings?.lorebookMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
+  const lorebookApplied = matchLorebook(opts.character.keywordBooks, turns, lorebookLimit).length;
+  const system = buildSystemPrompt({
+    character: opts.character,
+    scenario,
+    persona: opts.persona,
+    userNote: note.content,
+    history: turns,
+    outputLevel: opts.outputLevel,
+    allowAdult: opts.allowAdult,
+    // 제작자 권장 대화 모드가 있으면 그 값을 쓴다.
+    storyMode: opts.character.chatSettings?.storyMode ?? opts.room.storyMode,
+    language: opts.language,
+    memoryBook: opts.room.memoryBook,
+    memories: memories.map((m) => m.content),
+    turnInstruction,
+    lorebookLimit,
+    impersonation: opts.room.impersonation,
+  });
+
+  // 일부 모델은 첫 메시지가 user여야 하므로 대화 시작 신호를 넣는다.
+  if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "(대화를 시작합니다)" });
+
+  return {
+    system,
+    turns,
+    names,
+    note,
+    appliedMemoryIds: memories.map((m) => m.id),
+    lorebookApplied,
+    lastUserIndex: history.findLastIndex((r) => r.role === "user"),
+  };
+}

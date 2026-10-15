@@ -1,0 +1,274 @@
+"use client";
+
+import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { Loader2, Minus, Plus } from "lucide-react";
+import { toast } from "sonner";
+import { setAdultVerified } from "@/app/(main)/admin/actions";
+import { adjustUserPoints, adjustUserStars, setCreatorGrade, setUserRole } from "@/lib/actions/admin-users";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { POINT_NAME, STAR_NAME } from "@/lib/config";
+
+const EXPIRY_OPTIONS = [
+  { value: "7", label: "7일" },
+  { value: "30", label: "30일" },
+  { value: "90", label: "90일" },
+  { value: "365", label: "1년" },
+  { value: "none", label: "만료 없음" },
+] as const;
+
+/** 드립 지급·회수 (유료/보너스 선택, 보너스 지급은 유효기간 선택) */
+export function PointAdjustForm({ userId }: { userId: string }) {
+  const [direction, setDirection] = useState<"grant" | "revoke">("grant");
+  const [kind, setKind] = useState<"paid" | "bonus">("bonus");
+  const [amount, setAmount] = useState("");
+  const [expiry, setExpiry] = useState<string>("30");
+  const [reason, setReason] = useState("");
+  const [pending, startTransition] = useTransition();
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const n = Number(amount);
+    if (!Number.isInteger(n) || n <= 0) return void toast.error("수량은 1 이상의 정수로 입력하세요");
+    if (!reason.trim()) return void toast.error("사유를 입력하세요");
+    startTransition(async () => {
+      const result = await adjustUserPoints({
+        userId,
+        direction,
+        kind,
+        amount: n,
+        expiresInDays: expiry === "none" ? null : Number(expiry),
+        reason,
+      });
+      if (!result.ok) return void toast.error(result.error);
+      toast.success(`${n.toLocaleString()} ${POINT_NAME} ${direction === "grant" ? "지급" : "회수"} 완료 · 잔액 ${result.data.balance.toLocaleString()}`);
+      setAmount("");
+      setReason("");
+    });
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+      <div className="flex flex-wrap gap-2">
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          value={direction}
+          onValueChange={(v) => v && setDirection(v as "grant" | "revoke")}
+        >
+          <ToggleGroupItem value="grant" className="px-3">
+            <Plus /> 지급
+          </ToggleGroupItem>
+          <ToggleGroupItem value="revoke" className="px-3">
+            <Minus /> 회수
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <ToggleGroup type="single" variant="outline" size="sm" value={kind} onValueChange={(v) => v && setKind(v as "paid" | "bonus")}>
+          <ToggleGroupItem value="bonus" className="px-3">
+            보너스
+          </ToggleGroupItem>
+          <ToggleGroupItem value="paid" className="px-3">
+            유료
+          </ToggleGroupItem>
+        </ToggleGroup>
+      </div>
+      <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={1}
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder={`수량 (${POINT_NAME})`}
+          aria-label="수량"
+          className="h-9 rounded-xl"
+        />
+        {direction === "grant" && kind === "bonus" && (
+          <Select value={expiry} onValueChange={setExpiry}>
+            <SelectTrigger className="h-9 w-full rounded-xl sm:w-32" aria-label="유효기간">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              {EXPIRY_OPTIONS.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  유효 {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      </div>
+      <div className="flex gap-2">
+        <Input
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={100}
+          placeholder="사유 (거래 내역·알림에 보여요)"
+          aria-label="사유"
+          className="h-9 flex-1 rounded-xl"
+        />
+        <Button type="submit" disabled={pending} variant={direction === "revoke" ? "destructive" : "default"} className="h-9 rounded-xl px-3.5">
+          {pending && <Loader2 className="animate-spin" />}
+          {direction === "grant" ? "지급" : "회수"}
+        </Button>
+      </div>
+      {direction === "grant" && kind === "paid" && (
+        <p className="text-xs text-muted-foreground">유료 {POINT_NAME}은 만료되지 않고 크리에이터 수익 정산 대상이 돼요. 결제 보상 등에만 쓰세요.</p>
+      )}
+    </form>
+  );
+}
+
+export function StarAdjustForm({ userId }: { userId: string }) {
+  const [direction, setDirection] = useState<"grant" | "revoke">("grant");
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [pending, startTransition] = useTransition();
+
+  function onSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const n = Number(amount);
+    if (!Number.isInteger(n) || n <= 0) return void toast.error("수량은 1 이상의 정수로 입력하세요");
+    if (!reason.trim()) return void toast.error("사유를 입력하세요");
+    startTransition(async () => {
+      const result = await adjustUserStars({ userId, direction, amount: n, reason });
+      if (!result.ok) return void toast.error(result.error);
+      toast.success(`${n.toLocaleString()} ${STAR_NAME} ${direction === "grant" ? "지급" : "회수"} 완료`);
+      setAmount("");
+      setReason("");
+    });
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-2">
+      <div className="grid gap-2 sm:grid-cols-[auto_1fr]">
+        <ToggleGroup
+          type="single"
+          variant="outline"
+          size="sm"
+          value={direction}
+          onValueChange={(v) => v && setDirection(v as "grant" | "revoke")}
+        >
+          <ToggleGroupItem value="grant" className="px-3">
+            <Plus /> 지급
+          </ToggleGroupItem>
+          <ToggleGroupItem value="revoke" className="px-3">
+            <Minus /> 회수
+          </ToggleGroupItem>
+        </ToggleGroup>
+        <Input
+          type="number"
+          inputMode="numeric"
+          min={1}
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder={`수량 (${STAR_NAME})`}
+          aria-label="스타 수량"
+          className="h-9 rounded-xl"
+        />
+      </div>
+      <div className="flex gap-2">
+        <Input
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          maxLength={100}
+          placeholder="사유"
+          aria-label="스타 조정 사유"
+          className="h-9 flex-1 rounded-xl"
+        />
+        <Button type="submit" disabled={pending} variant={direction === "revoke" ? "destructive" : "default"} className="h-9 rounded-xl px-3.5">
+          {pending && <Loader2 className="animate-spin" />}
+          {direction === "grant" ? "지급" : "회수"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function RoleSelect({ userId, role, isSelf }: { userId: string; role: string; isSelf: boolean }) {
+  const [pending, startTransition] = useTransition();
+  return (
+    <Select
+      value={role === "admin" ? "admin" : "user"}
+      disabled={pending || isSelf}
+      onValueChange={(v) =>
+        startTransition(async () => {
+          const result = await setUserRole(userId, v as "user" | "admin");
+          if (!result.ok) return void toast.error(result.error);
+          toast.success(v === "admin" ? "관리자 권한을 줬어요" : "일반 사용자로 바꿨어요");
+        })
+      }
+    >
+      <SelectTrigger className="h-9 w-36 rounded-xl" aria-label="역할">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper">
+        <SelectItem value="user">일반 사용자</SelectItem>
+        <SelectItem value="admin">관리자</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+}
+
+export function AdultSwitch({ userId, verified }: { userId: string; verified: boolean }) {
+  const [pending, startTransition] = useTransition();
+  return (
+    <Switch
+      checked={verified}
+      disabled={pending}
+      aria-label="성인 인증"
+      onCheckedChange={(v) =>
+        startTransition(async () => {
+          const result = await setAdultVerified({ userId, verified: v });
+          if (!result.ok) return void toast.error(result.error);
+          toast.success(v ? "성인 인증을 승인했어요" : "성인 인증을 해제했어요");
+        })
+      }
+    />
+  );
+}
+
+export function GradeSelect({ userId, grade, grades }: { userId: string; grade: string; grades: { id: string; label: string }[] }) {
+  const [pending, startTransition] = useTransition();
+  return (
+    <Select
+      value={grade}
+      disabled={pending}
+      onValueChange={(v) =>
+        startTransition(async () => {
+          const result = await setCreatorGrade(userId, v);
+          if (!result.ok) return void toast.error(result.error);
+          toast.success("크리에이터 등급을 바꿨어요");
+        })
+      }
+    >
+      <SelectTrigger className="h-9 w-36 rounded-xl" aria-label="크리에이터 등급">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper">
+        {grades.map((g) => (
+          <SelectItem key={g.id} value={g.id}>
+            {g.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+export function FieldRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-3 py-2.5">
+      <div className="flex min-w-0 flex-col">
+        <Label className="text-sm">{label}</Label>
+        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
