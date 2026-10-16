@@ -119,8 +119,8 @@ function mockReply(userText: string, json: boolean) {
       text: "모의 응답입니다. VENICE_API_KEY를 설정하면 실제 모델이 응답해요.",
     });
   }
-  // 채팅 라우트가 덧붙인 형식 리마인더(withFormatReminder)는 빼고 사용자 입력만 본다.
-  const said = userText.replace(/\n\n\(형식:[\s\S]*$/, "");
+  // 채팅 라우트가 덧붙인 턴 문맥·형식 리마인더(withFormatReminder)는 빼고 사용자 입력만 본다.
+  const said = userText.replace(/\n\n(?:<context>|\(형식:)[\s\S]*$/, "");
   const echo = said.replace(/\s+/g, " ").trim().slice(0, 40);
   const photo = /사진|셀카|selfie|photo/i.test(said) ? ' photo="테스트 공간에서 찍은 셀카"' : "";
   return [

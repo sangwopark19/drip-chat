@@ -1,7 +1,7 @@
 import { createUIMessageStreamResponse, streamText, toUIMessageStream, type ModelMessage } from "ai";
 import { z } from "zod";
 import { listEnabledModels, resolveModel } from "@/lib/ai/models";
-import { buildSystemPrompt, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
+import { buildSystemPrompt, buildTurnContext, scenarioOpening, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT, SCENARIOS_MAX, type OutputLevel } from "@/lib/config";
 import { isSuspended } from "@/lib/moderation-options";
@@ -107,15 +107,23 @@ export async function POST(req: Request) {
     },
     scenario,
     persona: { name: userName, description: "" },
-    history,
     // 제작자 권장 설정이 있으면 실제 대화처럼 적용해 본다.
     outputLevel: (draft.chatSettings.outputLevel ?? 2) as OutputLevel,
     storyMode: Boolean(draft.chatSettings.storyMode),
-    lorebookLimit: Math.min(LOREBOOK_FREE_ENTRIES, draft.chatSettings.lorebookMax ?? LOREBOOK_FREE_ENTRIES),
     allowAdult: canSeeAdult(current) && draft.isAdult,
   });
+  // 본 채팅처럼 로어북은 마지막 사용자 턴에 붙인다.
+  const context = buildTurnContext({
+    keywordBooks: draft.keywordBooks,
+    names: { user: userName, char: draft.name },
+    history,
+    lorebookLimit: Math.min(LOREBOOK_FREE_ENTRIES, draft.chatSettings.lorebookMax ?? LOREBOOK_FREE_ENTRIES),
+  });
 
-  const modelMessages: ModelMessage[] = history.map((t) => ({ role: t.role, content: t.content }));
+  const modelMessages: ModelMessage[] = withFormatReminder(history, draft.images, { context }).map((t) => ({
+    role: t.role,
+    content: t.content,
+  }));
   // 일부 모델은 첫 메시지가 user여야 하므로 본 채팅(lib/chat/context.ts)과 같은 시작 신호를 넣는다.
   if (modelMessages[0]?.role === "assistant") modelMessages.unshift({ role: "user", content: "(대화를 시작합니다)" });
 

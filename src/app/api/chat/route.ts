@@ -121,7 +121,7 @@ export async function POST(req: Request) {
   const allowAdult = canSeeAdult(current) && character.isAdult;
   // 성인 장면 모드면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
   const inlineImages = room.imagesEnabled && allowAdult && (await resolveSceneImage(character, allowAdult)).explicit;
-  const { system, turns, names, appliedMemoryIds, lorebookApplied } = await buildChatContext({
+  const { system, context, turns, names, appliedMemoryIds, lorebookApplied } = await buildChatContext({
     room,
     character,
     persona,
@@ -270,7 +270,7 @@ export async function POST(req: Request) {
       const result = streamText({
         model: languageModel(model.id),
         instructions: system,
-        messages: withFormatReminder(turns, character.images, { photos: room.imagesEnabled, inlineImages }),
+        messages: withFormatReminder(turns, character.images, { photos: room.imagesEnabled, inlineImages, context }),
         temperature: 0.9,
         maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
         providerOptions: veniceOptions({ thinking, supportsReasoning: model.supportsReasoning }),
