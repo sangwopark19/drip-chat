@@ -8,7 +8,7 @@ AI 캐릭터 롤플레이 채팅 서비스. 배포·운영 절차는 [DEPLOYMENT
 | --- | --- | --- |
 | 프레임워크 | Next.js 16 App Router (`cacheComponents`, Turbopack) | 문서: `node_modules/next/dist/docs/` |
 | UI | Tailwind CSS v4 + shadcn/ui(Radix) + lucide-react | 다크 테마 고정, 브랜드 그라디언트 `bg-brand`/`text-brand` |
-| DB | Drizzle ORM, Postgres 방언 | 로컬: PGlite(`.data/pglite`), 운영: `DATABASE_URL`(Supabase Transaction pooler) |
+| DB | Drizzle ORM, Postgres 방언 | 로컬: PGlite(`.data/pglite`), 운영: `DATABASE_URL`(Supabase Transaction pooler, postgres.js). 풀러가 겹쳐 보낸 쿼리 응답을 잃으므로 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`) |
 | 인증 | Better Auth (이메일/비밀번호, 선택적 Google) | 비밀번호 재설정·이메일 인증 메일, 회원 탈퇴(7일 재가입 제한) |
 | LLM | Vercel AI SDK v7 + `@ai-sdk/openai-compatible` → Venice.ai | 키가 없으면 Mock 모델 |
 | 이미지·음성 | Venice `/image/generate`, `/audio/speech` (`lib/ai/venice-media.ts`) | 키가 없으면 모의 이미지(SVG), 음성은 비활성 |
