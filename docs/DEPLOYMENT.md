@@ -7,7 +7,7 @@
 | 운영 주소 | https://drip-chat.vercel.app |
 | Vercel 프로젝트 | `drip-chat` (팀 `sangwopark19icons-1055s-projects`) |
 | Supabase 프로젝트 | `drip-chat` (ref `utgemtckjvoozibmttai`, 서울 `ap-northeast-2`, Micro) |
-| DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement 사용 안 함) |
+| DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement·쿼리 파이프라이닝 사용 안 함, `src/db/index.ts`) |
 | 파일 저장 | Supabase Storage 공개 버킷 `uploads` (`STORAGE_DRIVER=supabase`) |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
 | 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily` |
@@ -37,6 +37,8 @@
    ```bash
    DATABASE_URL="<운영 연결 문자열>" pnpm db:migrate
    ```
+
+   `DATABASE_URL`은 Vercel에 민감 값으로 저장돼 `vercel env pull`로 받을 수 없습니다. 연결 문자열이 없으면 로그인된 Supabase CLI로 같은 일을 할 수 있습니다: 임시 폴더에서 `supabase link --project-ref utgemtckjvoozibmttai --workdir <폴더>` 후 `supabase db query --linked --workdir <폴더> -f <파일>`로 마이그레이션 SQL과 `drizzle.__drizzle_migrations` 기록(`hash` = 마이그레이션 파일 전체의 sha256, `created_at` = `drizzle/meta/_journal.json`의 `when`)을 한 트랜잭션으로 넣습니다. 그러면 이후 `pnpm db:migrate`가 같은 마이그레이션을 다시 적용하지 않습니다(`0003_ai_usage`를 이렇게 적용했습니다).
 
    처음 한 번은 시드도 넣습니다(관리자 계정 비밀번호는 `.env.local`의 `SEED_ADMIN_PASSWORD`). 시드 이미지는 `public/seed/` 정적 파일이라 배포에 함께 올라가고, Storage 업로드가 필요 없습니다.
 
