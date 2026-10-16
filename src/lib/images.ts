@@ -222,9 +222,9 @@ export async function generateImages(input: GenerateImagesInput) {
   const batchId = crypto.randomUUID();
   const results: { id: string; url: string }[] = [];
   let lastError: unknown = null;
-  // 원가 기록: 시도마다 1건. 실패한 시도는 바로, 성공한 시도는 저장까지 마친 뒤 차감액과 함께 남긴다.
+  // 원가 기록: 시도마다 1건. 실패한 시도는 바로, 저장까지 마친 장은 환불을 정한 뒤 차감액과 함께 남긴다.
   const usageScope = { userId: input.userId, roomId: input.roomId, characterId: input.characterId, messageId: input.messageId };
-  const paidPerImage = total > 0 ? spent.paid / total : 0;
+  const succeeded: { kind: "image" | "image_edit"; modelId: string; note: string }[] = [];
   const attempt = <T>(kind: "image" | "image_edit", modelId: string, run: Promise<T>) =>
     run.catch(async (err: unknown) => {
       const billed = err instanceof VeniceMediaError && err.billed;
@@ -270,14 +270,7 @@ export async function generateImages(input: GenerateImagesInput) {
         })
         .returning({ id: imageGenerations.id, url: imageGenerations.url });
       results.push(row);
-      await recordUsage({
-        ...usageScope,
-        ...produced,
-        units: 1,
-        chargedDrips: unit,
-        paidDrips: Math.round(paidPerImage),
-        note: image.blurred ? "blurred" : "",
-      });
+      succeeded.push({ ...produced, note: image.blurred ? "blurred" : "" });
     } catch (err) {
       lastError = err;
       console.error("[images] generation failed", err);
@@ -291,11 +284,18 @@ export async function generateImages(input: GenerateImagesInput) {
   const failed = total - results.length;
   if (failed > 0) await releaseRateLimit(quotaKey, failed);
   let balance = spent.balance;
+  let refundPaid = 0;
   if (failed > 0 && unit > 0) {
     // 실패한 몫은 보너스부터가 아니라 차감 비율대로 돌려준다.
-    const refundPaid = Math.min(spent.paid, Math.round((spent.paid / (unit * total)) * unit * failed));
+    refundPaid = Math.min(spent.paid, Math.round((spent.paid / (unit * total)) * unit * failed));
     const refundBonus = unit * failed - refundPaid;
     balance = await refundPoints(input.userId, { paid: refundPaid, bonus: refundBonus }, `이미지 생성 실패 환불 ${failed}장`);
+  }
+  // 남은 유료 드립을 성공한 장에 정수로 나눠 합계가 실제 유료 차감과 같게 한다.
+  const keptPaid = spent.paid - refundPaid;
+  for (const [i, s] of succeeded.entries()) {
+    const paidDrips = Math.floor((keptPaid * (i + 1)) / succeeded.length) - Math.floor((keptPaid * i) / succeeded.length);
+    await recordUsage({ ...usageScope, ...s, units: 1, chargedDrips: unit, paidDrips });
   }
   if (!results.length) {
     const message = lastError instanceof VeniceMediaError ? lastError.message : "이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.";

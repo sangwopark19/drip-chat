@@ -703,6 +703,8 @@ export type VenicePricing = VeniceTokenRates & {
   inpaint?: VeniceUsd;
   /** 이미지·편집: 해상도별 장당 가격 (1K, 2K, 4K) */
   resolutions?: Record<string, VeniceUsd>;
+  /** 이미지·편집: 해상도·품질별 장당 가격. quality를 보내지 않으면 기본 품질(high)로 청구된다 */
+  quality?: Record<string, Record<string, VeniceUsd>>;
   /** 이미지 편집: 입력 이미지 추가 요금 (included장까지 무료) */
   inputImages?: { included?: number; additional?: VeniceUsd };
 };

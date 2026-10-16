@@ -1104,32 +1104,36 @@ const usageSums = {
 
 export type UsageSums = { [K in keyof typeof usageSums]: number };
 
-/** 기간 안의 Venice 호출 원가와 차감 드립: 전체·용도별·모델별·일별(최근 31일) */
+/**
+ * 기간 안의 Venice 호출 원가와 차감 드립: 전체·용도별·모델별·일별(최근 31일).
+ * 쿼리를 한 번에 하나씩 부른다. 한꺼번에 부르면 postgres.js가 한 연결에 겹쳐 보내고, 운영 Supabase 트랜잭션 풀러에서
+ * 응답을 잃어 페이지가 끝까지 멈췄다(2026-10-16, 같은 함수 인스턴스의 다른 요청까지 시간 초과).
+ */
 export async function adminAiCosts(opts: { period: CostPeriod }) {
   await connection();
   const since = opts.period === "all" ? null : kstStart(shiftDay(kstDay(), -(Number(opts.period) - 1)));
   const inPeriod = since ? gte(aiUsage.createdAt, since) : undefined;
   const day = sql<string>`to_char(${aiUsage.createdAt} at time zone 'Asia/Seoul', 'YYYY-MM-DD')`;
 
-  const [[totals], byKind, byModel, daily, [prices], textNames, imageNames] = await Promise.all([
-    db.select(usageSums).from(aiUsage).where(inPeriod),
-    db
-      .select({ kind: aiUsage.kind, ...usageSums })
-      .from(aiUsage)
-      .where(inPeriod)
-      .groupBy(aiUsage.kind)
-      .orderBy(desc(usageSums.usd)),
-    db
-      .select({ modelId: aiUsage.modelId, kinds: sql<string[]>`array_agg(distinct ${aiUsage.kind})`, ...usageSums })
-      .from(aiUsage)
-      .where(inPeriod)
-      .groupBy(aiUsage.modelId)
-      .orderBy(desc(usageSums.usd)),
-    db.select({ day, ...usageSums }).from(aiUsage).where(inPeriod).groupBy(day).orderBy(desc(day)).limit(31),
-    db.select({ count: sql<number>`count(*)::int`, syncedAt: sql<string | null>`max(${venicePrices.updatedAt})` }).from(venicePrices),
-    db.select({ id: aiModels.id, name: aiModels.name }).from(aiModels),
-    db.select({ id: imageModels.id, name: imageModels.name }).from(imageModels),
-  ]);
+  const [totals] = await db.select(usageSums).from(aiUsage).where(inPeriod);
+  const byKind = await db
+    .select({ kind: aiUsage.kind, ...usageSums })
+    .from(aiUsage)
+    .where(inPeriod)
+    .groupBy(aiUsage.kind)
+    .orderBy(desc(usageSums.usd));
+  const byModel = await db
+    .select({ modelId: aiUsage.modelId, kinds: sql<string[]>`array_agg(distinct ${aiUsage.kind})`, ...usageSums })
+    .from(aiUsage)
+    .where(inPeriod)
+    .groupBy(aiUsage.modelId)
+    .orderBy(desc(usageSums.usd));
+  const daily = await db.select({ day, ...usageSums }).from(aiUsage).where(inPeriod).groupBy(day).orderBy(desc(day)).limit(31);
+  const [prices] = await db
+    .select({ count: sql<number>`count(*)::int`, syncedAt: sql<string | null>`max(${venicePrices.updatedAt})` })
+    .from(venicePrices);
+  const textNames = await db.select({ id: aiModels.id, name: aiModels.name }).from(aiModels);
+  const imageNames = await db.select({ id: imageModels.id, name: imageModels.name }).from(imageModels);
   const names = new Map([...textNames, ...imageNames].map((m) => [m.id, m.name]));
   return {
     totals,

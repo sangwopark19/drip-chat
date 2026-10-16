@@ -19,15 +19,9 @@ function createDb(): DbState {
   const url = process.env.DATABASE_URL;
   if (url) {
     // Supabase 트랜잭션 풀러(6543)는 prepared statement를 지원하지 않는다.
-    // 한 연결에 쿼리를 겹쳐 보내면(pipelining) 풀러가 뒤 쿼리 응답을 잃어 요청이 끝까지 멈출 수 있다.
-    // 실측(2026-10-16): 인자 없는 쿼리 3개를 한꺼번에 부르는 /admin/costs가 매번 멈췄고, 같은 함수 인스턴스의 다른 요청까지 시간 초과됐다.
-    // 연결마다 한 번에 쿼리 하나만 보낸다 (max_pipeline은 postgres.js 런타임 옵션이지만 타입 정의에는 빠져 있다).
-    const options: NonNullable<Parameters<typeof postgres>[1]> & { max_pipeline: number } = {
-      prepare: false,
-      max: Number(process.env.DATABASE_POOL_MAX ?? 10),
-      max_pipeline: 0,
-    };
-    const client = postgres(url, options);
+    // max_pipeline: 0으로 파이프라이닝을 끄면 postgres.js 3.4.9의 트랜잭션이 연결을 예약하지 못해 모두 UNSAFE_TRANSACTION으로 실패한다
+    // (porsager/postgres#1210). 풀러에서 멈추는 쿼리 묶음은 부르는 쪽에서 한 번에 하나씩 보낸다 (lib/queries/admin.ts adminAiCosts).
+    const client = postgres(url, { prepare: false, max: Number(process.env.DATABASE_POOL_MAX ?? 10) });
     return {
       db: drizzlePostgres(client, { schema }) as unknown as Database,
       close: () => client.end(),

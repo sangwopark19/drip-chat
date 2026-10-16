@@ -1,4 +1,4 @@
-import { eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { aiUsage, venicePrices, type VenicePricing } from "@/db/schema";
 
@@ -68,11 +68,11 @@ export function priceUsd(price: PriceRow, amounts: UsageAmounts): number | null 
     }
     case "image":
     case "upscale": {
-      const each = usd(p.resolutions?.[IMAGE_RESOLUTION]) ?? usd(p.generation) ?? firstResolution(p);
+      const each = defaultQuality(p) ?? usd(p.resolutions?.[IMAGE_RESOLUTION]) ?? usd(p.generation) ?? firstResolution(p);
       return each === undefined ? null : each * amounts.units;
     }
     case "inpaint": {
-      const each = usd(p.resolutions?.[IMAGE_RESOLUTION]) ?? usd(p.inpaint) ?? firstResolution(p);
+      const each = defaultQuality(p) ?? usd(p.resolutions?.[IMAGE_RESOLUTION]) ?? usd(p.inpaint) ?? firstResolution(p);
       if (each === undefined) return null;
       // 참조 그림 1장을 넣는다 (included장까지는 기본 가격에 포함).
       const extraImages = Math.max(0, 1 - (p.inputImages?.included ?? 0));
@@ -81,6 +81,11 @@ export function priceUsd(price: PriceRow, amounts: UsageAmounts): number | null 
     default:
       return null;
   }
+}
+
+/** 품질별 가격이 있는 모델은 quality를 보내지 않으면 기본 품질(high)로 청구된다 (Venice 이미지 편집 문서). */
+function defaultQuality(p: VenicePricing) {
+  return usd(p.quality?.[IMAGE_RESOLUTION]?.high);
 }
 
 function firstResolution(p: VenicePricing) {
@@ -139,30 +144,38 @@ export async function syncVenicePrices(): Promise<VenicePriceSyncResult> {
   return { synced: rows.length, filled: await fillMissingUsageCosts() };
 }
 
-/** 단가가 없어 원가를 비워 둔 기록을 지금 단가로 채운다 (단가가 생긴 모델만). */
-export async function fillMissingUsageCosts(limit = 5000) {
-  const rows = await db
-    .select({
-      id: aiUsage.id,
-      modelId: aiUsage.modelId,
-      promptTokens: aiUsage.promptTokens,
-      cachedReadTokens: aiUsage.cachedReadTokens,
-      cacheWriteTokens: aiUsage.cacheWriteTokens,
-      completionTokens: aiUsage.completionTokens,
-      units: aiUsage.units,
-    })
-    .from(aiUsage)
-    .where(isNull(aiUsage.usdCost))
-    .limit(limit);
-  if (!rows.length) return 0;
+/**
+ * 단가가 없어 원가를 비워 둔 기록을 지금 단가로 채운다 (단가가 생긴 모델만).
+ * 단가표에 있는 모델의 행만 고르고 id 순으로 넘겨 가며 읽어, 채울 수 없는 행이 많아도 뒤의 행까지 닿는다.
+ */
+export async function fillMissingUsageCosts(batchSize = 1000) {
   const prices = await loadPrices();
   let filled = 0;
-  for (const row of rows) {
-    const price = prices.get(row.modelId);
-    const cost = price ? priceUsd(price, row) : null;
-    if (cost === null) continue;
-    await db.update(aiUsage).set({ usdCost: cost, costSource: "price" }).where(eq(aiUsage.id, row.id));
-    filled++;
+  let after: string | null = null;
+  for (;;) {
+    const rows = await db
+      .select({
+        id: aiUsage.id,
+        modelId: aiUsage.modelId,
+        promptTokens: aiUsage.promptTokens,
+        cachedReadTokens: aiUsage.cachedReadTokens,
+        cacheWriteTokens: aiUsage.cacheWriteTokens,
+        completionTokens: aiUsage.completionTokens,
+        units: aiUsage.units,
+      })
+      .from(aiUsage)
+      .innerJoin(venicePrices, eq(venicePrices.modelId, aiUsage.modelId))
+      .where(and(isNull(aiUsage.usdCost), after ? gt(aiUsage.id, after) : undefined))
+      .orderBy(asc(aiUsage.id))
+      .limit(batchSize);
+    for (const row of rows) {
+      const price = prices.get(row.modelId);
+      const cost = price ? priceUsd(price, row) : null;
+      if (cost === null) continue;
+      await db.update(aiUsage).set({ usdCost: cost, costSource: "price" }).where(eq(aiUsage.id, row.id));
+      filled++;
+    }
+    if (rows.length < batchSize) return filled;
+    after = rows[rows.length - 1].id;
   }
-  return filled;
 }
