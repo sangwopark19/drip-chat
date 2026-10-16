@@ -7,7 +7,7 @@
 | 운영 주소 | https://drip-chat.vercel.app |
 | Vercel 프로젝트 | `drip-chat` (팀 `sangwopark19icons-1055s-projects`) |
 | Supabase 프로젝트 | `drip-chat` (ref `utgemtckjvoozibmttai`, 서울 `ap-northeast-2`, Micro) |
-| DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement 사용 안 함). 인자 없는 쿼리를 한꺼번에 많이 부르면 풀러에서 응답을 잃어 멈출 수 있어 `/admin/costs`는 쿼리를 차례로 부른다. `max_pipeline: 0`은 모든 트랜잭션을 깨뜨리므로 쓰지 않는다(`src/db/index.ts`) |
+| DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement 사용 안 함). postgres.js가 한 연결에 쿼리를 겹쳐 보내면(pipelining) 풀러가 응답을 잃어 요청이 멈추므로, 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`). `max_pipeline: 0`은 postgres.js 3.4.9에서 모든 트랜잭션을 깨뜨리므로 쓰지 않는다 |
 | 파일 저장 | Supabase Storage 공개 버킷 `uploads` (`STORAGE_DRIVER=supabase`) |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
 | 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily` |

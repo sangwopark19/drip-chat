@@ -51,10 +51,7 @@ async function Costs({ searchParams }: { searchParams: PageProps<"/admin/costs">
   await requireAdmin();
   const sp = await searchParams;
   const period = pick(sp.period, COST_PERIODS, "7");
-  // 운영 풀러에서 겹친 쿼리가 멈춘 적이 있어 차례로 부른다 (adminAiCosts 설명 참고).
-  const usdKrw = await getSetting("usdKrw");
-  const dripRevenue = await getSetting("dripRevenueRatio");
-  const data = await adminAiCosts({ period });
+  const [data, usdKrw, dripRevenue] = await Promise.all([adminAiCosts({ period }), getSetting("usdKrw"), getSetting("dripRevenueRatio")]);
   const { totals, byKind, byModel, daily, prices } = data;
 
   /** 원가(원)·실수령(원)·마진 */

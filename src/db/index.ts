@@ -19,11 +19,9 @@ function createDb(): DbState {
   const url = process.env.DATABASE_URL;
   if (url) {
     // Supabase 트랜잭션 풀러(6543)는 prepared statement를 지원하지 않는다.
-    // max_pipeline: 0으로 파이프라이닝을 끄면 postgres.js 3.4.9의 트랜잭션이 연결을 예약하지 못해 모두 UNSAFE_TRANSACTION으로 실패한다
-    // (porsager/postgres#1210). 풀러에서 멈추는 쿼리 묶음은 부르는 쪽에서 한 번에 하나씩 보낸다 (lib/queries/admin.ts adminAiCosts).
     const client = postgres(url, { prepare: false, max: Number(process.env.DATABASE_POOL_MAX ?? 10) });
     return {
-      db: drizzlePostgres(client, { schema }) as unknown as Database,
+      db: drizzlePostgres(withoutPipelining(client), { schema }) as unknown as Database,
       close: () => client.end(),
       driver: "postgres",
     };
@@ -34,6 +32,35 @@ function createDb(): DbState {
     close: () => client.close(),
     driver: "pglite",
   };
+}
+
+/**
+ * 트랜잭션 밖의 쿼리를 매번 연결 하나를 예약해(sql.reserve) 실행한다. drizzle은 클라이언트의 unsafe()로 쿼리를 보낸다.
+ * postgres.js는 쉬는 연결이 없으면 실행 중인 연결에 쿼리를 겹쳐 보내는데(pipelining), Supabase 트랜잭션 풀러(Supavisor)가
+ * 그 응답을 잃어 요청이 끝까지 멈췄다(2026-10-16 운영: /admin 대시보드·/admin/costs, DB 연결이 active/ClientRead로 멈춤).
+ * max_pipeline: 0은 postgres.js 3.4.9에서 모든 트랜잭션을 UNSAFE_TRANSACTION으로 깨뜨려(porsager/postgres#1210) 쓸 수 없다.
+ * 트랜잭션(begin)은 이미 연결을 예약해 쓰므로 그대로 둔다.
+ */
+export function withoutPipelining(sql: postgres.Sql): postgres.Sql {
+  const run = async (query: string, params: unknown[] | undefined, options: postgres.UnsafeQueryOptions | undefined, values: boolean) => {
+    const reserved = await sql.reserve();
+    try {
+      const pending = reserved.unsafe(query, params as postgres.ParameterOrJSON<never>[] | undefined, options);
+      return await (values ? pending.values() : pending);
+    } finally {
+      reserved.release();
+    }
+  };
+  return new Proxy(sql, {
+    get(target, prop, receiver) {
+      if (prop !== "unsafe") return Reflect.get(target, prop, receiver);
+      return (query: string, params?: unknown[], options?: postgres.UnsafeQueryOptions) => ({
+        values: () => run(query, params, options, true),
+        then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+          run(query, params, options, false).then(resolve, reject),
+      });
+    },
+  });
 }
 
 function state(): DbState {
