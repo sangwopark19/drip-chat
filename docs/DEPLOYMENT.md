@@ -32,7 +32,7 @@
 
 ## 배포 절차
 
-1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0002`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다.
+1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0003`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다.
 
    ```bash
    DATABASE_URL="<운영 연결 문자열>" pnpm db:migrate
@@ -46,7 +46,7 @@
    vercel deploy --prod
    ```
 
-3. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록.
+3. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록. `0003` 이후 첫 배포라면 `/admin/costs`에서 'Venice 단가 동기화'를 한 번 눌러 단가를 받습니다(이후에는 일일 cron이 갱신합니다).
 
 ### 시드 이미지 교체
 

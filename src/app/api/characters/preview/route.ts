@@ -3,6 +3,7 @@ import { z } from "zod";
 import { listEnabledModels, resolveModel } from "@/lib/ai/models";
 import { buildSystemPrompt, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
+import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT, SCENARIOS_MAX, type OutputLevel } from "@/lib/config";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
@@ -119,6 +120,8 @@ export async function POST(req: Request) {
   // 일부 모델은 첫 메시지가 user여야 하므로 본 채팅(lib/chat/context.ts)과 같은 시작 신호를 넣는다.
   if (modelMessages[0]?.role === "assistant") modelMessages.unshift({ role: "user", content: "(대화를 시작합니다)" });
 
+  const usage = { kind: "preview", userId: current.id, modelId: model.id } as const;
+  let streamFailed = false;
   const result = streamText({
     model: languageModel(model.id),
     instructions: system,
@@ -127,6 +130,18 @@ export async function POST(req: Request) {
     maxOutputTokens: 1200,
     temperature: 0.9,
     abortSignal: req.signal,
+    // 스트림 중간 오류면 onError 뒤 사용량 없는 onEnd가 다시 온다. 원가는 한 번만 남긴다.
+    onEnd: async (event) => {
+      if (!streamFailed) await recordUsage({ ...usage, ...textUsage(event) });
+    },
+    onError: async ({ error }) => {
+      streamFailed = true;
+      await recordUsage({ ...usage, ok: false, billed: false, note: failureNote(error) });
+    },
+    // 사용자가 중간에 멈추면 사용량을 받지 못한다 (생성된 만큼은 청구됐을 수 있다).
+    onAbort: async () => {
+      await recordUsage({ ...usage, ok: false, billed: false, note: "aborted" });
+    },
   });
 
   return createUIMessageStreamResponse({

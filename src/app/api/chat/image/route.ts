@@ -86,6 +86,7 @@ export async function POST(req: Request) {
         moment: inline?.scene,
         // 참조 편집 모델은 문장 프롬프트를 받으므로 참조 없이 그릴 때만 태그로 쓴다.
         tags: !reference && Boolean(tagPromptModel(model.id)),
+        usage: { userId: current.id, roomId: room.id, characterId: character.id, messageId: msg.id },
       }),
       reference ? loadReferenceImage(reference.url, new URL(req.url).origin) : null,
     ]);

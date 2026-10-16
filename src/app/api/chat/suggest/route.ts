@@ -1,6 +1,6 @@
-import { generateText } from "ai";
 import { z } from "zod";
 import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { generateTextWithUsage } from "@/lib/ai/usage";
 import { buildChatContext, resolvePersona } from "@/lib/chat/context";
 import { canViewCharacter, getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
@@ -58,14 +58,17 @@ export async function POST(req: Request) {
       : `위 대화에서 ${persona.name}의 다음 대사·행동을 ${persona.name}의 입장에서 2~3문장으로 써라. 행동은 *별표*, 대사는 큰따옴표로 감싼다.${parsed.data.draft ? ` 다음 초안을 살려서 다듬어라: ${parsed.data.draft}` : ""} 본문만 출력한다.`;
 
   try {
-    const { text } = await generateText({
-      model: languageModel(utilityModelId()),
-      instructions: `${system}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${persona.name}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
-      prompt: `${transcript}\n\n${instruction}`,
-      temperature: 1,
-      maxOutputTokens: 400,
-      providerOptions: veniceOptions(),
-    });
+    const { text } = await generateTextWithUsage(
+      {
+        model: languageModel(utilityModelId()),
+        instructions: `${system}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${persona.name}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
+        prompt: `${transcript}\n\n${instruction}`,
+        temperature: 1,
+        maxOutputTokens: 400,
+        providerOptions: veniceOptions(),
+      },
+      { kind: "suggest", userId: current.id, roomId: room.id, characterId: character.id },
+    );
     if (parsed.data.mode === "impersonate") return Response.json({ text: text.trim() });
     const match = text.match(/\[[\s\S]*\]/);
     const list = match ? (JSON.parse(match[0]) as unknown[]) : [];
