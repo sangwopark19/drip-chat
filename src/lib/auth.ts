@@ -23,17 +23,21 @@ export function emailHash(email: string) {
 /**
  * 가입 축하 드립. 메일 인증을 쓰는 환경에서는 다계정 남용을 막기 위해 이메일을 인증한 뒤에 준다
  * (Google 가입처럼 처음부터 인증된 계정은 가입 직후). 계정당 한 번만 준다.
+ * 같은 계정의 인증 요청이 동시에 들어와도 한 번만 주도록, 사용자 행을 잠근 뒤 지급 여부를 다시 확인한다.
  */
 async function grantSignupBonus(userId: string) {
   if (!(await getSetting("signupBonusEnabled"))) return false;
-  const [given] = await db
-    .select({ id: schema.pointTransactions.id })
-    .from(schema.pointTransactions)
-    .where(and(eq(schema.pointTransactions.userId, userId), eq(schema.pointTransactions.type, "signup")))
-    .limit(1);
-  if (given) return false;
-  await grantPoints(userId, SIGNUP_BONUS, "signup", "가입 축하 드립", { expiresInDays: SIGNUP_BONUS_DAYS });
-  return true;
+  return db.transaction(async (tx) => {
+    await tx.select({ id: schema.user.id }).from(schema.user).where(eq(schema.user.id, userId)).for("update");
+    const [given] = await tx
+      .select({ id: schema.pointTransactions.id })
+      .from(schema.pointTransactions)
+      .where(and(eq(schema.pointTransactions.userId, userId), eq(schema.pointTransactions.type, "signup")))
+      .limit(1);
+    if (given) return false;
+    await grantPoints(userId, SIGNUP_BONUS, "signup", "가입 축하 드립", { expiresInDays: SIGNUP_BONUS_DAYS }, tx);
+    return true;
+  });
 }
 
 export const auth = betterAuth({
