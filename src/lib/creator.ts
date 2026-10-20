@@ -40,8 +40,9 @@ export function nextGrade(id: string) {
 const paidPart = sql`(${pointTransactions.amount} - ${pointTransactions.bonusAmount})`;
 
 /**
- * 등급 기준이 되는 유료 대화 수: 다른 사용자가 공개 중인 내 캐릭터와 대화하며 유료 드립을 쓴 횟수.
- * 수익 정산과 같은 거래 원장을 쓴다. 내 대화, 보너스 드립만 쓴 대화, 드립을 쓰지 않은 대화(무료 모델·무제한 이용권)는 빠지고,
+ * 등급 기준이 되는 유료 대화 수: 다른 사용자가 전체 공개 중인 내 캐릭터와 대화하며 유료 드립을 쓴 횟수.
+ * 수익 정산과 같은 거래 원장을 쓴다. 등급의 공개 캐릭터 수와 같이 링크 공개·비공개 캐릭터는 세지 않는다.
+ * 내 대화, 보너스 드립만 쓴 대화, 드립을 쓰지 않은 대화(무료 모델·무제한 이용권)는 빠지고,
  * 응답 실패로 유료 드립을 돌려받은 대화도 뺀다. (characters.chatCount는 이 모두를 세는 단순 대화 수다)
  */
 async function countPaidChats(userId: string) {
@@ -56,6 +57,7 @@ async function countPaidChats(userId: string) {
       and(
         eq(characters.creatorId, userId),
         eq(characters.status, "published"),
+        eq(characters.visibility, "public"),
         inArray(pointTransactions.type, ["chat", "refund"]),
         ne(pointTransactions.userId, userId),
       ),
