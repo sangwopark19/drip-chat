@@ -3,12 +3,13 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { checkBadges } from "@/lib/badges";
-import { APP_NAME, NICKNAME_MAX, REJOIN_BLOCK_DAYS, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
+import { APP_NAME, NICKNAME_MAX, POINT_NAME, REJOIN_BLOCK_DAYS, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { mailEnabled, sendMail } from "@/lib/mail";
+import { notify } from "@/lib/notifications";
 import { grantPoints } from "@/lib/points";
 import { getSetting } from "@/lib/settings";
 
@@ -17,6 +18,22 @@ const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE
 /** 탈퇴 이력 조회용 이메일 해시 (원문은 남기지 않는다) */
 export function emailHash(email: string) {
   return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
+}
+
+/**
+ * 가입 축하 드립. 메일 인증을 쓰는 환경에서는 다계정 남용을 막기 위해 이메일을 인증한 뒤에 준다
+ * (Google 가입처럼 처음부터 인증된 계정은 가입 직후). 계정당 한 번만 준다.
+ */
+async function grantSignupBonus(userId: string) {
+  if (!(await getSetting("signupBonusEnabled"))) return false;
+  const [given] = await db
+    .select({ id: schema.pointTransactions.id })
+    .from(schema.pointTransactions)
+    .where(and(eq(schema.pointTransactions.userId, userId), eq(schema.pointTransactions.type, "signup")))
+    .limit(1);
+  if (given) return false;
+  await grantPoints(userId, SIGNUP_BONUS, "signup", "가입 축하 드립", { expiresInDays: SIGNUP_BONUS_DAYS });
+  return true;
 }
 
 export const auth = betterAuth({
@@ -61,6 +78,16 @@ export const auth = betterAuth({
     // 메일 발송이 설정된 환경에서만 가입 직후 인증 메일을 보낸다.
     sendOnSignUp: mailEnabled(),
     autoSignInAfterVerification: true,
+    afterEmailVerification: async (user) => {
+      if (await grantSignupBonus(user.id)) {
+        await notify(user.id, {
+          type: "reward",
+          title: `가입 축하 ${SIGNUP_BONUS.toLocaleString()}${POINT_NAME}을 드렸어요`,
+          body: `이메일 인증을 마쳤어요. 받은 ${POINT_NAME}은 ${SIGNUP_BONUS_DAYS}일 동안 쓸 수 있어요.`,
+          href: "/store?tab=history",
+        });
+      }
+    },
     sendVerificationEmail: async ({ user, url }) => {
       await sendMail({
         to: user.email,
@@ -150,9 +177,7 @@ export const auth = betterAuth({
           };
         },
         after: async (created) => {
-          if (await getSetting("signupBonusEnabled")) {
-            await grantPoints(created.id, SIGNUP_BONUS, "signup", "가입 축하 드립", { expiresInDays: SIGNUP_BONUS_DAYS });
-          }
+          if (!mailEnabled() || created.emailVerified) await grantSignupBonus(created.id);
           await checkBadges(created.id, "signup");
         },
       },

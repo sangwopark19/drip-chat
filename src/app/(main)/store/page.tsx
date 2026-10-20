@@ -9,6 +9,7 @@ import { TabSkeleton, WalletSkeleton } from "@/components/store/skeletons";
 import { WalletCard } from "@/components/store/wallet-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { POINT_NAME } from "@/lib/config";
+import { mailEnabled } from "@/lib/mail";
 import { requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "상점", description: `${POINT_NAME} 충전, 이용권, 출석·룰렛 리워드` };
@@ -49,18 +50,28 @@ async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
       </Suspense>
       <StoreTabs active={tab} />
       <Suspense key={tab} fallback={<TabSkeleton />}>
-        <TabBody tab={tab} userId={me.id} sp={sp} />
+        <TabBody tab={tab} userId={me.id} needsVerify={mailEnabled() && !me.emailVerified} sp={sp} />
       </Suspense>
     </>
   );
 }
 
-function TabBody({ tab, userId, sp }: { tab: StoreTab; userId: string; sp: Awaited<SearchParams> }) {
+function TabBody({
+  tab,
+  userId,
+  needsVerify,
+  sp,
+}: {
+  tab: StoreTab;
+  userId: string;
+  needsVerify: boolean;
+  sp: Awaited<SearchParams>;
+}) {
   switch (tab) {
     case "pass":
       return <PassTab userId={userId} />;
     case "rewards":
-      return <RewardsTab userId={userId} />;
+      return <RewardsTab userId={userId} needsVerify={needsVerify} />;
     case "history":
       return <HistoryTab userId={userId} view={pick(sp.view)} filter={pick(sp.f)} />;
     default:

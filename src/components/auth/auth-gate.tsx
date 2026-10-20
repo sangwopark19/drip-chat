@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { authProviders } from "@/lib/auth";
+import { mailEnabled } from "@/lib/mail";
 import { getCurrentUser } from "@/lib/session";
 import { LoginForm } from "./login-form";
 import { safeNext } from "./safe-next";
@@ -12,8 +13,9 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup"; searchParams: SearchParams }) {
   const next = safeNext((await searchParams).next);
   if (await getCurrentUser()) redirect(next);
-  const Form = mode === "login" ? LoginForm : SignupForm;
-  return <Form next={next} google={authProviders.google} />;
+  if (mode === "login") return <LoginForm next={next} google={authProviders.google} />;
+  // 메일 인증을 쓰는 환경에서는 이메일 가입의 가입 축하 드립을 인증 후에 준다 (lib/auth.ts).
+  return <SignupForm next={next} google={authProviders.google} bonusAfterVerify={mailEnabled()} />;
 }
 
 export function AuthFormSkeleton() {
