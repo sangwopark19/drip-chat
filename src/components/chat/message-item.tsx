@@ -37,6 +37,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CharacterImage, MessageAttachment } from "@/db/schema";
 import { findEmotionImage, parseAssistantText, statusLineOf } from "@/lib/chat-format";
+import { shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
 import { cn } from "@/lib/utils";
 import { MessageBody } from "./message-body";
 
@@ -67,6 +68,8 @@ type Props = {
   userName: string;
   avatarUrl?: string;
   images: CharacterImage[];
+  /** 답변 본문 이미지 (img:코드·허용된 ![](주소), 멀티 이미지 설정 반영) */
+  bodyImages: BodyImages;
   textSizeClass: string;
   /** 내 말풍선 색 클래스 (BUBBLE_COLORS) */
   bubbleClass: string;
@@ -124,7 +127,10 @@ function MessageItemInner(props: Props) {
   const [draft, setDraft] = useState("");
 
   const parsed = role === "assistant" ? parseAssistantText(text) : { meta: {}, body: text };
-  const emotionImage = role === "assistant" && props.imagesEnabled ? findEmotionImage(props.images, parsed.meta.emotion) : undefined;
+  const emotionMatch = role === "assistant" && props.imagesEnabled ? findEmotionImage(props.images, parsed.meta.emotion) : undefined;
+  // 같은 에셋을 본문에서 보여 주면 말풍선 위 감정 이미지는 생략한다 (한 답변에 같은 그림 두 번 방지).
+  const emotionImage =
+    emotionMatch && !shownAssetIds(parsed.body, props.bodyImages).includes(emotionMatch.id) ? emotionMatch : undefined;
   const variantIndex = variants.lastIndexOf(text);
   const attachment = props.imagesEnabled ? props.attachments[0] : undefined;
 
@@ -332,20 +338,10 @@ function MessageItemInner(props: Props) {
   );
 
   // 성인 장면 모드: 대화 모델이 고른 본문 자리(<image scene/>)에 장면 이미지를 끼워 넣는다.
-  const inlineSplit =
-    parsed.image && sceneImage
-      ? { before: parsed.body.slice(0, parsed.image.at).trimEnd(), after: parsed.body.slice(parsed.image.at).trimStart() }
-      : null;
-  const renderBody = (className: string) =>
-    inlineSplit ? (
-      <div className="flex flex-col gap-3">
-        {inlineSplit.before && <MessageBody text={inlineSplit.before} className={className} />}
-        {sceneImage}
-        {inlineSplit.after && <MessageBody text={inlineSplit.after} className={className} />}
-      </div>
-    ) : (
-      <MessageBody text={parsed.body} className={className} />
-    );
+  const inlineSplit = parsed.image && sceneImage ? { at: parsed.image.at, node: sceneImage } : undefined;
+  const renderBody = (className: string) => (
+    <MessageBody text={parsed.body} className={className} images={props.bodyImages} slot={inlineSplit} />
+  );
 
   // 캐릭터가 사진을 보여 주는 답변(status photo)이면 눌러서 장면 이미지를 만드는 카드를 띄운다. 생성·차감은 누른 뒤에만.
   const photo = parsed.meta.photo;

@@ -26,6 +26,7 @@ import {
   listUserNotes,
 } from "@/lib/queries/chats";
 import { canSeeAdult, requireUser } from "@/lib/session";
+import { publicImagePrefixes } from "@/lib/storage";
 
 export const metadata: Metadata = { title: "대화" };
 
@@ -102,6 +103,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         storyMode: room.storyMode,
         impersonation: room.impersonation,
         imagesEnabled: room.imagesEnabled,
+        multiImage: room.style.multiImage !== false,
         autoImage: room.autoImage,
         bubble,
         lorebookLimit: Math.min(room.lorebookLimit, lorebookMax),
@@ -171,6 +173,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       bonusPoints={wallet?.bonus ?? null}
       sceneImageCost={sceneModel.model ? (editCost ?? sceneModel.model.cost) : null}
       inlineImages={sceneModel.explicit}
+      imagePrefixes={publicImagePrefixes()}
       block={block}
     />
   );

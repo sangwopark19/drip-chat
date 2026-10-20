@@ -1,4 +1,5 @@
 import type { MessageMeta } from "@/db/schema";
+import { plainText } from "@/lib/chat-markdown";
 
 /*
  * 캐릭터 응답 형식 (서버·클라이언트 공용)
@@ -63,24 +64,6 @@ export function statusTag(meta: MessageMeta) {
   const attr = (v?: string) => (v ?? "").replaceAll('"', "'").trim();
   const photo = attr(meta.photo) ? ` photo="${attr(meta.photo)}"` : "";
   return `<status date="${attr(meta.date)}" location="${attr(meta.location)}" emotion="${attr(meta.emotion)}"${photo}/>`;
-}
-
-export type Segment = { kind: "narration" | "dialogue" | "text"; text: string };
-
-/** *지문* 과 "대사" 를 구분해 렌더링용 조각으로 나눈다. */
-export function splitSegments(body: string): Segment[] {
-  const segments: Segment[] = [];
-  const re = /(\*[^*\n]+\*?)|("[^"\n]*"?|“[^”\n]*”?)/g;
-  let last = 0;
-  for (const m of body.matchAll(re)) {
-    const index = m.index ?? 0;
-    if (index > last) segments.push({ kind: "text", text: body.slice(last, index) });
-    if (m[1]) segments.push({ kind: "narration", text: m[1].replace(/^\*|\*$/g, "") });
-    else segments.push({ kind: "dialogue", text: m[2] });
-    last = index + m[0].length;
-  }
-  if (last < body.length) segments.push({ kind: "text", text: body.slice(last) });
-  return segments;
 }
 
 /**
@@ -161,11 +144,11 @@ export function findEmotionImage<T extends { emotion: string }>(images: T[], emo
   return found?.image;
 }
 
-/** 음성 듣기용 텍스트: 큰따옴표 안 대사만 모은다. 대사가 없으면 지문 기호를 뺀 본문 */
+/** 음성 듣기용 텍스트: 큰따옴표 안 대사만 모은다. 대사가 없으면 마크다운 기호·이미지를 뺀 본문 */
 export function extractDialogue(body: string) {
-  const lines = [...body.matchAll(/"([^"\n]+)"|“([^”\n]+)”/g)].map((m) => (m[1] ?? m[2] ?? "").trim()).filter(Boolean);
+  const lines = [...body.matchAll(/"([^"\n]+)"|“([^”\n]+)”/g)].map((m) => (m[1] ?? m[2] ?? "").replaceAll("*", "").trim()).filter(Boolean);
   if (lines.length) return lines.join("\n");
-  return body.replaceAll("*", "").replace(/[ \t]+/g, " ").trim();
+  return plainText(body).replace(/[ \t]+/g, " ").trim();
 }
 
 /** {{user}}, {{char}} 치환 */

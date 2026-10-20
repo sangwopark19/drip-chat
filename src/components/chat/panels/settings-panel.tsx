@@ -77,6 +77,15 @@ export function SettingsPanel({
             onCheckedChange={(v) => patchRoom({ imagesEnabled: v, ...(v ? {} : { autoImage: false }) })}
           />
 
+          <SwitchRow
+            id="multi-image"
+            label="멀티 이미지"
+            disabled={!room.imagesEnabled}
+            hint="답변 본문에 캐릭터 이미지가 여러 장 있으면 모두 보여 줘요. 끄면 답변마다 첫 이미지만 보여요."
+            checked={room.multiImage && room.imagesEnabled}
+            onCheckedChange={(v) => patchRoom({ multiImage: v })}
+          />
+
           {sceneImageCost !== null && (
             <SwitchRow
               id="auto-image"

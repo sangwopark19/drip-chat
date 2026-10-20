@@ -135,6 +135,8 @@ export type CharacterImage = {
   emotion: string;
   /** 비공개 에셋: 프로필에 보이지 않고, 대화 중 등장하면 그 채팅방에서 해금된다 */
   hidden?: boolean;
+  /** 이미지 코드. AI가 답변 본문에 img:코드 를 쓰면 그 자리에 이 이미지를 보여준다 (lib/chat-markdown.ts) */
+  code?: string;
 };
 
 export type CharacterDetails = {
@@ -520,8 +522,8 @@ export const chatRooms = pgTable(
     memoryChunks: integer("memory_chunks").notNull().default(5),
     /** 소설 모드: 지문 중심의 서술형 응답 */
     storyMode: boolean("story_mode").notNull().default(false),
-    /** 채팅방 스타일 (말풍선 색 등) */
-    style: jsonb("style").$type<{ bubble?: string }>().notNull().default({}),
+    /** 채팅방 표시 설정: 말풍선 색, 멀티 이미지(false면 답변 본문 이미지를 첫 장만, 없으면 켬) */
+    style: jsonb("style").$type<{ bubble?: string; multiImage?: boolean }>().notNull().default({}),
     /** 유저 사칭 모드: AI가 사용자 쪽 행동·대사도 함께 서술한다 */
     impersonation: boolean("impersonation").notNull().default(false),
     /** 채팅 이미지(감정·장면 이미지) 표시 */

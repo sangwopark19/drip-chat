@@ -20,6 +20,8 @@ export type RoomState = {
   storyMode: boolean;
   impersonation: boolean;
   imagesEnabled: boolean;
+  /** 멀티 이미지: 끄면 답변 본문 이미지는 첫 장만 보여준다 */
+  multiImage: boolean;
   autoImage: boolean;
   bubble: string;
   lorebookLimit: number;
@@ -104,6 +106,8 @@ export type ChatViewProps = {
   sceneImageCost: number | null;
   /** 성인 장면 모드: 답변 본문의 이미지 자리(<image scene/>)에 장면 이미지를 자동으로 그린다 */
   inlineImages: boolean;
+  /** 답변 본문 ![](주소) 허용 목록 (이 사이트 업로드·저장소 공개 주소 접두어) */
+  imagePrefixes: string[];
   block: ChatBlock | null;
 };
 
