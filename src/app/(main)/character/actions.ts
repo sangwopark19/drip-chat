@@ -23,6 +23,7 @@ import {
   draftFromCharacter,
   draftFromUnknown,
   DRAFT_LIMITS,
+  isAdultLocked,
   normalizeTag,
   type CharacterDraft,
 } from "@/lib/validation/character";
@@ -69,6 +70,7 @@ export async function saveCharacter(
         visibility: string;
         publishedAt: Date | null;
         reviewStatus: string;
+        isAdult: boolean;
         isExclusive: boolean;
         exclusiveSince: Date | null;
         images: CharacterImage[];
@@ -82,6 +84,7 @@ export async function saveCharacter(
         visibility: characters.visibility,
         publishedAt: characters.publishedAt,
         reviewStatus: characters.reviewStatus,
+        isAdult: characters.isAdult,
         isExclusive: characters.isExclusive,
         exclusiveSince: characters.exclusiveSince,
         images: characters.images,
@@ -123,12 +126,16 @@ export async function saveCharacter(
     ? (existing?.isExclusive ? existing.exclusiveSince : null) ?? (willBePublished ? now : null)
     : null;
 
+  // 성인 캐릭터는 성인 인증을 마친 제작자만 등록할 수 있다.
+  // 등록된 성인 캐릭터는 제작자가 끌 수 없어서, 초안 값과 인증 상태에 관계없이 성인으로 둔다.
+  const isAdult = isAdultLocked(existing, current.role) || (draft.isAdult && current.adultVerified);
+
   // 관리자가 아니면 이미지 주소의 출처(내 업로드·내 AI 이미지)와 성인 여부를 확인한다.
   if (current.role !== "admin") {
     const imageError = await checkImageUrls(
       ownerId,
       draft.images.map((i) => i.url),
-      { adult: draft.isAdult, existing: existing?.images.map((i) => i.url) },
+      { adult: isAdult, existing: existing?.images.map((i) => i.url) },
     );
     if (imageError) return fail(imageError);
   }
@@ -157,8 +164,7 @@ export async function saveCharacter(
     categoryId,
     targetGender: draft.targetGender,
     visibility: draft.visibility,
-    // 성인 캐릭터는 성인 인증을 마친 제작자만 등록할 수 있다.
-    isAdult: draft.isAdult && current.adultVerified,
+    isAdult,
     recommendedModel,
     chatSettings: draft.chatSettings,
     voice: draft.voice,

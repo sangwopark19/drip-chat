@@ -36,6 +36,14 @@ export function isEditorTab(value: unknown): value is EditorTab {
   return typeof value === "string" && (EDITOR_TABS as readonly string[]).includes(value);
 }
 
+/**
+ * 등록된 성인 캐릭터는 제작자가 전체 이용가로 되돌릴 수 없다(운영자만 바꿀 수 있다).
+ * 운영자가 성인으로 지정한 캐릭터도 같다. 등록 전 초안은 자유롭게 바꿀 수 있다.
+ */
+export function isAdultLocked(saved: { isAdult: boolean; status: string } | undefined, role: string) {
+  return Boolean(saved?.isAdult && saved.status === "published" && role !== "admin");
+}
+
 /** 화면 입력 제한값 (config.ts에 없는 세부 항목) */
 export const DRAFT_LIMITS = {
   detail: 200,

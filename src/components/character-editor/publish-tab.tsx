@@ -49,6 +49,7 @@ export function PublishTab({
   published,
   exclusive,
   exclusiveBonusRate,
+  adultLocked,
   onDelete,
   deleting,
 }: TabProps & {
@@ -61,6 +62,8 @@ export function PublishTab({
   /** 저장된 드립 온리 정보 (해제 가능일) */
   exclusive: ExclusiveInfo;
   exclusiveBonusRate: number;
+  /** 등록된 성인 캐릭터라 성인 설정을 끌 수 없음 */
+  adultLocked: boolean;
   /** 편집 중인 캐릭터를 삭제한다. 새 캐릭터면 undefined */
   onDelete?: () => void;
   deleting?: boolean;
@@ -297,12 +300,14 @@ export function PublishTab({
             </>
           }
           description={
-            viewer.adultVerified
-              ? "성인 인증을 마치고 성인 콘텐츠 보기를 켠 사용자에게만 노출돼요. 이 경우에도 콘텐츠 정책은 그대로 적용돼요."
-              : "성인 인증을 마친 제작자만 성인 캐릭터를 등록할 수 있어요."
+            adultLocked
+              ? "등록된 성인 캐릭터는 전체 이용가로 되돌릴 수 없어요. 바꿔야 한다면 운영팀에 문의해 주세요."
+              : viewer.adultVerified
+                ? "성인 인증을 마치고 성인 콘텐츠 보기를 켠 사용자에게만 노출돼요. 이 경우에도 콘텐츠 정책은 그대로 적용돼요. 성인 캐릭터로 등록하면 전체 이용가로 되돌릴 수 없어요."
+                : "성인 인증을 마친 제작자만 성인 캐릭터를 등록할 수 있어요."
           }
-          checked={draft.isAdult && viewer.adultVerified}
-          disabled={!viewer.adultVerified}
+          checked={adultLocked || (draft.isAdult && viewer.adultVerified)}
+          disabled={adultLocked || !viewer.adultVerified}
           onChange={(v) => update({ isAdult: v })}
         />
 
