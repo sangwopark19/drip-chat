@@ -29,6 +29,13 @@
       "when": 1792130619338,
       "tag": "0003_ai_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1792457001838,
+      "tag": "0004_chat_generations",
+      "breakpoints": true
     }
   ]
 }

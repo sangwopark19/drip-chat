@@ -1,6 +1,6 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { after } from "next/server";
-import { createUIMessageStream, createUIMessageStreamResponse, streamText, toUIMessageStream } from "ai";
+import { createUIMessageStreamResponse } from "ai";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/db";
@@ -14,13 +14,16 @@ import { findEmotionImage, parseAssistantText, parseShortcut } from "@/lib/chat-
 import { chatBlock } from "@/lib/chat/access";
 import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/context";
 import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
+import { claimGeneration, releaseGeneration } from "@/lib/chat/generation";
+import { GENERATION_ID_PATTERN, type GenerationInfo } from "@/lib/chat/generation-types";
 import { messageCost } from "@/lib/chat/pricing";
+import { runGeneration } from "@/lib/chat/run-generation";
 import { resolveSceneImage } from "@/lib/chat/scene-image";
 import { CHAT_MESSAGE_MAX, FREE_DAILY_LIMIT, OUTPUT_LEVELS, POINT_NAME } from "@/lib/config";
 import { isSuspended } from "@/lib/moderation";
 import { activePasses } from "@/lib/passes";
 import { maybeAutoRecharge } from "@/lib/payments";
-import { InsufficientPointsError, kstDay, refundPoints, spendPoints, type SpendResult } from "@/lib/points";
+import { InsufficientPointsError, kstDay, refundPoints, spendPoints, type Executor, type SpendResult } from "@/lib/points";
 import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
@@ -49,6 +52,8 @@ const bodySchema = z.object({
   direction: z.string().trim().max(300).optional(),
   /** 입력창 이미지 토글: 이번 답변을 장면 이미지로 그릴 수 있게 쓰게 한다 (생성은 답변 뒤 클라이언트가 요청) */
   withImage: z.boolean().optional(),
+  /** 클라이언트가 만든 생성 ID (중단·이어보기에 쓴다). 없으면 서버가 만든다 */
+  generationId: z.string().regex(GENERATION_ID_PATTERN).optional(),
 });
 
 const errorResponse = (status: number, error: string, code?: string) => Response.json({ error, code }, { status });
@@ -111,75 +116,110 @@ export async function POST(req: Request) {
   if (body.message) {
     const exists = await db.select({ id: messages.id }).from(messages).where(eq(messages.id, body.message.id));
     if (exists.length) return errorResponse(409, "이미 전송된 메시지입니다");
+  }
+
+  // 차감 전에 생성 작업을 맡는다. 같은 방에 생성 중인 답변이 있으면(다른 탭·기기) 거절해 중복 차감을 막는다.
+  const assistantId = regenerateTarget?.id ?? `m_${nanoid(18)}`;
+  const generation: GenerationInfo = {
+    id: body.generationId ?? `g-${nanoid(18)}`,
+    kind: regenerateTarget ? "regenerate" : body.message ? "submit" : "continue",
+    messageId: assistantId,
+    withImage: Boolean(body.withImage),
+  };
+  const claim = await claimGeneration({ ...generation, roomId: room.id });
+  if (!claim.ok) {
+    if (claim.reason === "busy") return errorResponse(409, "다른 화면에서 답변을 만들고 있어요. 끝나면 다시 보내 주세요.", "GENERATING");
+    if (claim.reason === "cancelled") return errorResponse(409, "보내기 전에 멈췄어요", "STOPPED");
+    return errorResponse(409, "이미 처리한 요청입니다", "DUPLICATE");
+  }
+
+  if (body.message) {
     await db.insert(messages).values({ id: body.message.id, roomId: room.id, role: "user", content: body.message.text });
   }
-  // 차감 전에 실패하면 방금 저장한 사용자 메시지를 되돌린다.
-  const rollbackUserMessage = async () => {
+  // 차감 전에 실패하면 방금 저장한 사용자 메시지와 생성 기록을 되돌린다.
+  const rollback = async () => {
     if (body.message) await db.delete(messages).where(and(eq(messages.id, body.message.id), eq(messages.roomId, room.id)));
+    await releaseGeneration(generation.id);
   };
 
-  const persona = await resolvePersona(room, current.name);
-  const allowAdult = canSeeAdult(current) && character.isAdult;
-  // 성인 장면 모드면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
-  const inlineImages = room.imagesEnabled && allowAdult && (await resolveSceneImage(character, allowAdult)).explicit;
-  const { system, turns, names, appliedMemoryIds, lorebookApplied } = await buildChatContext({
-    room,
-    character,
-    persona,
-    excludeMessageId: regenerateTarget?.id,
-    memoryLimit: body.memoryLimit,
-    outputLevel: level.value,
-    allowAdult,
-    inlineImages,
-    language: body.language,
-    memoryChunks,
-    continueStory,
-    direction: regenerateTarget ? body.direction : undefined,
-    imageRequested: Boolean(body.withImage) && room.imagesEnabled && !regenerateTarget,
-  });
-
-  const price = messageCost({
-    model,
-    outputLevel: level.value,
-    unlimitedPass: passKinds.includes("unlimited"),
-    noteExtended: note.extended,
-    memoryChunks,
-    lorebookApplied,
-  });
-
-  // 무료 응답 횟수는 메시지 행이 아니라 지울 수 없는 카운터로 센다 (재생성·삭제로 되돌릴 수 없게).
-  if (model.cost === 0 && price.total === 0 && !(await rateLimit(`free:${current.id}:${kstDay()}`, FREE_DAILY_LIMIT, 90_000))) {
-    await rollbackUserMessage();
-    return errorResponse(429, `무료 모델은 하루 ${FREE_DAILY_LIMIT}회까지 쓸 수 있어요. 다른 모델을 골라 주세요.`, "FREE_LIMIT");
-  }
-
-  let spent: SpendResult;
-  try {
-    spent = await spendPoints(current.id, price.total, "chat", `${character.name} · ${model.name}`, {
-      bonusOnly: character.nonCommercial,
-      characterId: character.id,
+  /** 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
+  const prepareReply = async () => {
+    const persona = await resolvePersona(room, current.name);
+    const allowAdult = canSeeAdult(current) && character.isAdult;
+    // 성인 장면 모드면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
+    const inlineImages = room.imagesEnabled && allowAdult && (await resolveSceneImage(character, allowAdult)).explicit;
+    const context = await buildChatContext({
+      room,
+      character,
+      persona,
+      excludeMessageId: regenerateTarget?.id,
+      memoryLimit: body.memoryLimit,
+      outputLevel: level.value,
+      allowAdult,
+      inlineImages,
+      language: body.language,
+      memoryChunks,
+      continueStory,
+      direction: regenerateTarget ? body.direction : undefined,
+      imageRequested: Boolean(body.withImage) && room.imagesEnabled && !regenerateTarget,
     });
-  } catch (err) {
-    await rollbackUserMessage();
-    if (err instanceof InsufficientPointsError) {
-      return errorResponse(
-        402,
-        character.nonCommercial
-          ? `이 캐릭터는 보너스 ${POINT_NAME}이나 무료 모델로만 대화할 수 있어요. (필요 ${err.required}, 보너스 ${err.balance})`
-          : `${POINT_NAME}이 부족해요. (필요 ${err.required}, 보유 ${err.balance})`,
-        character.nonCommercial ? "BONUS_ONLY" : "INSUFFICIENT_POINTS",
-      );
+
+    const price = messageCost({
+      model,
+      outputLevel: level.value,
+      unlimitedPass: passKinds.includes("unlimited"),
+      noteExtended: note.extended,
+      memoryChunks,
+      lorebookApplied: context.lorebookApplied,
+    });
+
+    // 무료 응답 횟수는 메시지 행이 아니라 지울 수 없는 카운터로 센다 (재생성·삭제로 되돌릴 수 없게).
+    if (model.cost === 0 && price.total === 0 && !(await rateLimit(`free:${current.id}:${kstDay()}`, FREE_DAILY_LIMIT, 90_000))) {
+      return errorResponse(429, `무료 모델은 하루 ${FREE_DAILY_LIMIT}회까지 쓸 수 있어요. 다른 모델을 골라 주세요.`, "FREE_LIMIT");
     }
+
+    let spent: SpendResult;
+    try {
+      spent = await spendPoints(current.id, price.total, "chat", `${character.name} · ${model.name}`, {
+        bonusOnly: character.nonCommercial,
+        characterId: character.id,
+      });
+    } catch (err) {
+      if (err instanceof InsufficientPointsError) {
+        return errorResponse(
+          402,
+          character.nonCommercial
+            ? `이 캐릭터는 보너스 ${POINT_NAME}이나 무료 모델로만 대화할 수 있어요. (필요 ${err.required}, 보너스 ${err.balance})`
+            : `${POINT_NAME}이 부족해요. (필요 ${err.required}, 보유 ${err.balance})`,
+          character.nonCommercial ? "BONUS_ONLY" : "INSUFFICIENT_POINTS",
+        );
+      }
+      throw err;
+    }
+    return { ...context, inlineImages, price, spent };
+  };
+
+  let prepared: Awaited<ReturnType<typeof prepareReply>>;
+  try {
+    prepared = await prepareReply();
+  } catch (err) {
+    await rollback().catch((e) => console.error("[chat] rollback failed", e));
     throw err;
   }
+  if (prepared instanceof Response) {
+    await rollback();
+    return prepared;
+  }
+  const { system, turns, names, appliedMemoryIds, lorebookApplied, inlineImages, price, spent } = prepared;
+
   let refunded = false;
   const refund = async () => {
-    if (refunded || price.total === 0) return;
+    if (refunded || price.total === 0) return false;
     refunded = true;
     await refundPoints(current.id, spent, `응답 실패 환불 · ${model.name}`, { characterId: character.id });
+    return true;
   };
 
-  const assistantId = regenerateTarget?.id ?? `m_${nanoid(18)}`;
   const usageTag = {
     kind: regenerateTarget ? "regenerate" : "chat",
     userId: current.id,
@@ -189,23 +229,14 @@ export async function POST(req: Request) {
     modelId: model.id,
   } as const;
 
-  let markDone: (saved: boolean) => void = () => {};
-  const done = new Promise<boolean>((resolve) => (markDone = resolve));
-  // 스트림 중간 오류가 나면 SDK가 onError(환불) 뒤 onEnd를 부분 텍스트로 다시 부른다. 그때는 저장하지 않는다.
-  let streamFailed = false;
-
-  const persist = async (raw: string) => {
-    const text = raw.trim();
-    if (!text) {
-      await refund();
-      return false;
-    }
+  /** 답변 저장 (생성 기록을 끝내는 트랜잭션 안에서) */
+  const persist = async (tx: Executor, text: string) => {
     const { meta } = parseAssistantText(text);
     const charge = { meta, modelId: model.id, cost: price.total, paidCost: spent.paid, appliedMemoryIds };
     if (regenerateTarget) {
       const previous = regenerateTarget.variants.length ? regenerateTarget.variants : [regenerateTarget.content];
       // 이전 답변에 붙은 장면 이미지는 대화에서만 빼고 앨범에는 남긴다.
-      await db
+      await tx
         .update(messages)
         .set({
           content: text,
@@ -219,12 +250,12 @@ export async function POST(req: Request) {
         })
         .where(eq(messages.id, regenerateTarget.id));
     } else {
-      await db.insert(messages).values({ id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge });
+      await tx.insert(messages).values({ id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge });
     }
     // 비공개 에셋의 감정이 답변에 나오면 이 방에서 해금한다.
     const emotionImage = findEmotionImage(character.images, meta.emotion);
     const unlock = emotionImage?.hidden && !room.unlockedImages.includes(emotionImage.id) ? JSON.stringify([emotionImage.id]) : null;
-    await db
+    await tx
       .update(chatRooms)
       .set({
         lastMessageAt: new Date(),
@@ -238,33 +269,25 @@ export async function POST(req: Request) {
       })
       .where(and(eq(chatRooms.id, room.id), eq(chatRooms.userId, current.id)));
     if (body.message) {
-      await db
+      await tx
         .update(characters)
         .set({ chatCount: sql`${characters.chatCount} + 1` })
         .where(eq(characters.id, character.id));
     }
-    return true;
   };
 
-  // 응답이 끝난 뒤: 장기 기억 갱신, 배지 확인, 자동 충전
-  after(async () => {
-    const saved = await done;
-    if (!saved) return;
-    try {
-      const [fresh] = await db.select().from(chatRooms).where(eq(chatRooms.id, room.id));
-      if (fresh) await refreshMemoryBook(fresh, names);
-      if (memoryChunks > 0) await buildMemoryChunks(room.id, names);
-    } catch (err) {
-      console.error("[chat] memory update failed", err);
-    }
-    if (body.message) await checkBadges(current.id, "chat");
-    if (price.total > 0) await maybeAutoRecharge(current.id, spent.balance);
-  });
-
-  const stream = createUIMessageStream({
-    execute: ({ writer }) => {
-      writer.write({ type: "start", messageId: assistantId });
-      writer.write({
+  const { stream, done } = runGeneration({
+    generation,
+    call: {
+      model: languageModel(model.id),
+      instructions: system,
+      messages: withFormatReminder(turns, character.images, { photos: room.imagesEnabled, inlineImages }),
+      temperature: 0.9,
+      maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
+      providerOptions: veniceOptions({ thinking, supportsReasoning: model.supportsReasoning }),
+    },
+    head: [
+      {
         type: "data-points",
         data: {
           balance: spent.balance,
@@ -274,67 +297,35 @@ export async function POST(req: Request) {
           lorebookApplied,
         },
         transient: true,
-      });
+      },
+    ],
+    save: persist,
+    refund,
+  });
 
-      const result = streamText({
-        model: languageModel(model.id),
-        instructions: system,
-        messages: withFormatReminder(turns, character.images, { photos: room.imagesEnabled, inlineImages }),
-        temperature: 0.9,
-        maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
-        providerOptions: veniceOptions({ thinking, supportsReasoning: model.supportsReasoning }),
-        onEnd: async (event) => {
-          // 스트림 오류는 onError가 이미 원가를 남겼다 (이때 onEnd에는 사용량이 없다).
-          if (streamFailed || refunded || (event as { finishReason?: string }).finishReason === "error") {
-            markDone(false);
-            return;
-          }
-          let saved = false;
-          try {
-            saved = await persist(event.text);
-          } catch (err) {
-            console.error("[chat] persist failed", err);
-            // 저장하지 못한 답변은 돌려준다.
-            await refund().catch((e) => console.error("[chat] refund failed", e));
-          }
-          await recordUsage({
-            ...usageTag,
-            ...textUsage(event),
-            chargedDrips: saved ? price.total : 0,
-            paidDrips: saved ? spent.paid : 0,
-            ok: saved,
-            note: saved ? "" : event.text.trim() ? "save_failed" : "empty",
-          });
-          markDone(saved);
-        },
-        onError: async ({ error }) => {
-          console.error("[chat] stream error", error);
-          streamFailed = true;
-          await refund();
-          markDone(false);
-          await recordUsage({ ...usageTag, ok: false, billed: false, note: failureNote(error) });
-        },
-      });
-      // 클라이언트 연결이 끊겨도 끝까지 생성·저장한다.
-      result.consumeStream();
-      writer.merge(
-        toUIMessageStream({
-          stream: result.stream,
-          sendStart: false,
-          onError: () => "응답을 만들지 못했어요. 차감한 드립은 돌려드렸어요. 잠시 후 다시 시도해 주세요.",
-        }),
-      );
-    },
-    onError: (error) => {
-      console.error("[chat]", error);
-      // execute에서 동기 예외가 나도 환불하고 after()가 끝없이 기다리지 않게 한다.
-      if (!streamFailed) {
-        streamFailed = true;
-        void refund().catch((e) => console.error("[chat] refund failed", e));
-        markDone(false);
-      }
-      return "응답을 만들지 못했어요. 잠시 후 다시 시도해 주세요.";
-    },
+  // 응답이 끝난 뒤: 원가 기록, 장기 기억 갱신, 배지 확인, 자동 충전
+  after(async () => {
+    const outcome = await done;
+    // 모델 오류·중단은 사용량을 받지 못한다 (모델 오류는 청구되지 않은 것으로 본다).
+    await recordUsage({
+      ...usageTag,
+      ...(outcome.event ? textUsage(outcome.event) : {}),
+      ...(outcome.error !== undefined ? { billed: false } : {}),
+      chargedDrips: outcome.saved ? price.total : 0,
+      paidDrips: outcome.saved ? spent.paid : 0,
+      ok: outcome.saved,
+      note: outcome.error !== undefined ? failureNote(outcome.error) : outcome.note,
+    });
+    if (!outcome.saved) return;
+    try {
+      const [fresh] = await db.select().from(chatRooms).where(eq(chatRooms.id, room.id));
+      if (fresh) await refreshMemoryBook(fresh, names);
+      if (memoryChunks > 0) await buildMemoryChunks(room.id, names);
+    } catch (err) {
+      console.error("[chat] memory update failed", err);
+    }
+    if (body.message) await checkBadges(current.id, "chat");
+    if (price.total > 0) await maybeAutoRecharge(current.id, spent.balance);
   });
 
   return createUIMessageStreamResponse({ stream });

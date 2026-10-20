@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
@@ -585,6 +586,43 @@ export const messages = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("messages_room_idx").on(t.roomId, t.createdAt), index("messages_created_idx").on(t.createdAt)],
+);
+
+/**
+ * 답변 생성 작업. 생성 중인 본문을 주기적으로 저장해 새로고침·다른 기기에서도 이어 보고(`GET /api/chat/[roomId]/stream`),
+ * 사용자가 누른 중단을 생성 중인 서버에 전한다. 방마다 생성 중인 작업은 하나뿐이다 (같은 방 동시 요청·중복 차감 방지).
+ */
+export const chatGenerations = pgTable(
+  "chat_generations",
+  {
+    /** 클라이언트가 만든 생성 ID (중단·이어보기에 쓴다) */
+    id: text("id").primaryKey(),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => chatRooms.id, { onDelete: "cascade" }),
+    /** 답변 메시지 ID (재생성이면 기존 답변) */
+    messageId: text("message_id").notNull(),
+    /** submit | continue | regenerate */
+    kind: text("kind").notNull(),
+    /** streaming | done | stopped | failed | cancelled(시작 전에 중단) */
+    status: text("status").notNull().default("streaming"),
+    /** 지금까지 만든 본문 (생성 중에는 주기적으로, 끝나면 최종본) */
+    text: text("text").notNull().default(""),
+    /** 사용자가 중단을 눌렀다. 생성 중인 서버가 다음 저장 때 확인하고 멈춘다 */
+    stopRequested: boolean("stop_requested").notNull().default(false),
+    /** 입력창 이미지 토글로 보낸 요청 (답변 뒤 장면 이미지를 만든다) */
+    withImage: boolean("with_image").notNull().default(false),
+    /** 답변 뒤 장면 이미지를 이미 한 화면이 요청했다 (여러 화면이 같이 보고 있어도 한 번만 만든다) */
+    imageClaimed: boolean("image_claimed").notNull().default(false),
+    /** 차감한 드립을 돌려줬다 */
+    refunded: boolean("refunded").notNull().default(false),
+    finishedAt: timestamp("finished_at", { withTimezone: true, precision: 3 }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("chat_generations_streaming_idx").on(t.roomId).where(sql`${t.status} = 'streaming'`),
+    index("chat_generations_room_idx").on(t.roomId, t.createdAt),
+  ],
 );
 
 /** 세부기억 조각: 오래된 대화 구간의 요약 */

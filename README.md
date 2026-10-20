@@ -73,6 +73,7 @@ pnpm dev
 | `NEXT_PUBLIC_SUPPORT_EMAIL` |  | 마이페이지 고객센터 메일 |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | 시드 ✓ | 시드로 만드는 관리자 계정 |
 | `NEXT_DIST_DIR` |  | 빌드 폴더 (기본 `.next`) |
+| `MOCK_CHUNK_DELAY_MS` |  | 개발용: 모의 모델(키 없음)의 조각 간격 ms (기본 25). 생성 도중 새로고침·중단을 손으로 확인할 때 늘린다 |
 
 ## 스크립트
 
@@ -82,6 +83,7 @@ pnpm dev
 | `pnpm build` / `pnpm start` | 프로덕션 빌드 / 실행 |
 | `pnpm typecheck` | 라우트 타입 생성 후 `tsc` |
 | `pnpm lint` | ESLint |
+| `pnpm test` | 단위·통합 테스트 (`node:test` + 메모리 PGlite, `src/**/*.test.ts`) |
 | `pnpm db:generate` | 스키마 변경 후 마이그레이션 SQL 생성 |
 | `pnpm db:migrate` | 마이그레이션 적용 (PGlite 또는 `DATABASE_URL`) |
 | `pnpm db:seed` | 시드 데이터 (중복 실행해도 기존 데이터는 유지) |
