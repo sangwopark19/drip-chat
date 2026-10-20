@@ -35,6 +35,7 @@ import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
 import { parseAssistantText } from "@/lib/chat-format";
 import type { GenerationEnd, GenerationInfo, StopResult } from "@/lib/chat/generation-types";
+import type { RoomSync } from "@/lib/chat/room-event-types";
 import { messageCost } from "@/lib/chat/pricing";
 import { BUBBLE_COLORS, LOREBOOK_FREE_ENTRIES, POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
@@ -44,8 +45,10 @@ import { ChatMenu } from "./chat-menu";
 import { ImageViewer } from "./image-viewer";
 import { MessageBody } from "./message-body";
 import { MessageItem, type MessageActions, type RegenerateMode } from "./message-item";
+import { applyRoomSyncs } from "./room-sync";
 import { TEXT_SIZE_CLASS, useChatSettings } from "./settings-store";
 import { textOf, type ChatUIMessage, type ChatViewProps, type ImageRating, type MessageExtras, type RoomState } from "./types";
+import { useRoomEvents } from "./use-room-events";
 
 type Trigger = GenerationInfo["kind"];
 type ApiError = { error?: string; code?: string };
@@ -164,15 +167,19 @@ export function ChatView(props: ChatViewProps) {
     props.activeGeneration?.kind === "regenerate" ? props.initialMessages.find((m) => m.id === props.activeGeneration?.messageId) : undefined;
   const regenerateBase = useRef<string[]>(resumedTarget ? (props.initialVariants[resumedTarget.id] ?? [textOf(resumedTarget)]) : []);
   const regeneratePrev = useRef<{ id: string; text: string } | null>(resumedTarget ? { id: resumedTarget.id, text: textOf(resumedTarget) } : null);
+  /** 이 화면이 맡은 생성 (보냈거나 이어 받은 것). 방 이벤트로 알게 된 생성 중 이것은 다시 이어 받지 않는다 */
+  const handledGenerations = useRef(new Set<string>(props.activeGeneration ? [props.activeGeneration.id] : []));
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const roomRef = useRef(room);
   const modelRef = useRef(modelId);
   const variantsRef = useRef(variants);
+  const extrasRef = useRef(extras);
   useEffect(() => {
     roomRef.current = room;
     modelRef.current = modelId;
     variantsRef.current = variants;
-  }, [room, modelId, variants]);
+    extrasRef.current = extras;
+  }, [room, modelId, variants, extras]);
 
   const readOnly = block !== null;
   const hideContent = block?.code === "adult";
@@ -288,6 +295,7 @@ export function ChatView(props: ChatViewProps) {
       if (part.type === "data-generation") {
         // 서버가 정한 답변 ID·종류 (이어 받을 때는 여기서 처음 안다)
         generationRef.current = part.data;
+        handledGenerations.current.add(part.data.id);
         lastTrigger.current = part.data.kind;
         setTrigger(part.data.kind);
       }
@@ -372,24 +380,27 @@ export function ChatView(props: ChatViewProps) {
     else setMessages((prev) => prev.filter((m) => m.id !== id));
   };
 
+  /** 재생성 답변을 이어 받기 전에, 끝났을 때 쓸 원래 답변(후보 목록·실패 복구)을 지금 화면 상태로 잡아 둔다. */
+  const captureRegenerateTarget = (target: ChatUIMessage | undefined, list = variantsRef.current) => {
+    regeneratePrev.current = target ? { id: target.id, text: textOf(target) } : null;
+    regenerateBase.current = target ? (list[target.id] ?? [textOf(target)]) : [];
+  };
+
   /**
    * 생성 중인 답변을 이어 받는다 (들어왔을 때·화면이 다시 붙을 때·연결이 끊긴 뒤·다른 화면이 만들고 있을 때).
    * 부르는 곳은 모두 이전 요청이 멈추거나 끝난 뒤이고, 겹친 이어보기는 SDK가 앞의 것을 끊는다.
    * (숨겨졌다 다시 보인 화면의 status는 아직 'streaming'일 수 있어 status로 막지 않는다.)
    * 이어보기는 그 답변을 비우고 처음부터 다시 채우므로, 재생성이면 끝났을 때 쓸 원래 답변이 먼저 잡혀 있어야 한다
-   * (이 화면이 보낸 것은 보낼 때, 들어왔을 때 받은 것은 페이지 값으로, 다른 화면의 것은 여기서).
+   * (이 화면이 보낸 것은 보낼 때, 들어왔을 때 받은 것은 페이지 값으로, 방 이벤트로 안 것은 applySyncs에서, 종류를 모르면 여기서).
    */
   const resumeGeneration = async (info?: GenerationInfo | null) => {
     if (info !== undefined) generationRef.current = info;
-    if (info === null) {
-      // 다른 화면이 만들고 있는 답변: 종류를 아직 모르니 재생성일 때를 대비해 마지막 답변을 잡아 둔다.
-      const target = messagesRef.current.findLast((m) => m.role === "assistant");
-      regeneratePrev.current = target ? { id: target.id, text: textOf(target) } : null;
-      regenerateBase.current = target ? (variantsRef.current[target.id] ?? [textOf(target)]) : [];
-    }
+    // 다른 화면이 만들고 있는 답변: 종류를 아직 모르니 재생성일 때를 대비해 마지막 답변을 잡아 둔다.
+    if (info === null) captureRegenerateTarget(messagesRef.current.findLast((m) => m.role === "assistant"));
     const gen = generationRef.current;
     endRef.current = null;
     if (gen) {
+      handledGenerations.current.add(gen.id);
       lastTrigger.current = gen.kind;
       setTrigger(gen.kind);
     }
@@ -489,6 +500,51 @@ export function ChatView(props: ChatViewProps) {
     messagesRef.current = messages;
   }, [messages]);
 
+  // ── 다른 탭·기기 화면과 맞추기 (방 이벤트) ───────────────────────────
+  // 받거나 보내는 중에는 모아 두었다가 끝난 뒤 반영한다 (스트리밍 중인 답변과 겹치지 않게).
+  const pendingSyncs = useRef<RoomSync[]>([]);
+  const busyRef = useRef(busy);
+  const applySyncs = () => {
+    if (!pendingSyncs.current.length) return;
+    const syncs = pendingSyncs.current;
+    pendingSyncs.current = [];
+    const result = applyRoomSyncs(
+      { messages: messagesRef.current, variants: variantsRef.current, extras: extrasRef.current },
+      syncs,
+      (id) => handledGenerations.current.has(id),
+    );
+    // 묶음은 1초 이상 간격으로 오므로 다음 반영 전에 화면이 다시 그려져 ref도 새 상태가 된다.
+    const { state } = result;
+    if (result.changed.messages) setMessages(state.messages);
+    if (result.changed.variants) setVariants(state.variants);
+    if (result.changed.extras) setExtras(state.extras);
+    if (result.messageCount !== null) {
+      const messageCount = result.messageCount;
+      setRoom((r) => (r.messageCount === messageCount ? r : { ...r, messageCount }));
+    }
+    // 다른 화면이 만들고 있는 답변을 이어 받는다.
+    const info = result.resume;
+    if (info) {
+      if (info.kind === "regenerate") captureRegenerateTarget(state.messages.find((m) => m.id === info.messageId), state.variants);
+      void resumeGeneration(info);
+    }
+  };
+  useEffect(() => {
+    busyRef.current = busy;
+    if (!busy) applySyncs();
+    // busy가 바뀔 때만 실행한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+  useRoomEvents({
+    roomId: props.room.id,
+    seq: props.syncSeq,
+    enabled: !hideContent,
+    onSync: (sync) => {
+      pendingSyncs.current.push(sync);
+      if (!busyRef.current) applySyncs();
+    },
+  });
+
   // 들어왔을 때 생성 중이던 답변이 있으면 이어 받는다 (새로고침·다른 기기).
   // useChat은 화면이 떨어질 때(다른 페이지로 이동해 숨겨질 때, 개발 모드의 StrictMode 재실행) 수신을 멈추므로,
   // 받던 답변이 남아 있으면 다시 붙을 때 이어 받는다. 서버는 그동안에도 계속 만들고 있다.
@@ -568,6 +624,7 @@ export function ChatView(props: ChatViewProps) {
   const beginGeneration = (kind: Trigger, withImage = false, messageId = "") => {
     const id = newGenerationId();
     generationRef.current = { id, kind, messageId, withImage };
+    handledGenerations.current.add(id);
     endRef.current = null;
     resumeTries.current = 0;
     lastTrigger.current = kind;

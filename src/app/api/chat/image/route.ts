@@ -7,6 +7,7 @@ import { chatBlock } from "@/lib/chat/access";
 import { claimReplyImage } from "@/lib/chat/generation";
 import { GENERATION_ID_PATTERN } from "@/lib/chat/generation-types";
 import { SCENE_IMAGE_ASPECT } from "@/lib/chat/options";
+import { recordRoomEvent } from "@/lib/chat/room-events";
 import { loadReferenceImage, pickReferenceImage, referenceEditCost, resolveSceneImage, sceneEditModels } from "@/lib/chat/scene-image";
 import { AUTO_IMAGE_DISCOUNT } from "@/lib/config";
 import { generateImages, ImageGenerationError, suggestImagePrompt, tagPromptModel } from "@/lib/images";
@@ -122,7 +123,10 @@ export async function POST(req: Request) {
     });
     const image = result.images[0];
     const attachment: MessageAttachment = { type: "image", url: image.url, prompt, generationId: image.id };
-    await db.update(messages).set({ attachments: [attachment] }).where(eq(messages.id, msg.id));
+    await db.transaction(async (tx) => {
+      await tx.update(messages).set({ attachments: [attachment] }).where(eq(messages.id, msg.id));
+      await recordRoomEvent(tx, room.id, { type: "message_image", messageId: msg.id });
+    });
     return Response.json({ attachment, balance: result.balance, cost: result.unitCost });
   } catch (err) {
     if (err instanceof ImageGenerationError) {
