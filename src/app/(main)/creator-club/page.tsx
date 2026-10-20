@@ -87,7 +87,7 @@ async function MyGradeCard({ userId }: { userId: string }) {
   const metrics = next
     ? [
         { label: "공개 캐릭터", value: stats.characters, goal: next.characters, unit: "개" },
-        { label: "누적 대화", value: stats.chats, goal: next.chats, unit: "회" },
+        { label: "유료 대화", value: stats.paidChats, goal: next.paidChats, unit: "회" },
         { label: "팔로워", value: stats.followers, goal: next.followers, unit: "명" },
       ]
     : [];
@@ -159,7 +159,7 @@ function GradeTable() {
             <tr className="border-b text-left text-xs text-muted-foreground">
               <th className="py-2 pr-3 font-medium">등급</th>
               <th className="py-2 pr-3 font-medium">공개 캐릭터</th>
-              <th className="py-2 pr-3 font-medium">누적 대화</th>
+              <th className="py-2 pr-3 font-medium">유료 대화</th>
               <th className="py-2 pr-3 font-medium">팔로워</th>
               <th className="py-2 pr-3 font-medium">적립률</th>
               <th className="py-2 font-medium">드립 온리</th>
@@ -178,7 +178,7 @@ function GradeTable() {
                 ) : (
                   <>
                     <td className="py-2.5 pr-3 tabular-nums">{g.characters.toLocaleString()}개</td>
-                    <td className="py-2.5 pr-3 tabular-nums">{compactNumber(g.chats)}회</td>
+                    <td className="py-2.5 pr-3 tabular-nums">{compactNumber(g.paidChats)}회</td>
                     <td className="py-2.5 pr-3 tabular-nums">{compactNumber(g.followers)}명</td>
                   </>
                 )}
@@ -190,6 +190,10 @@ function GradeTable() {
         </table>
       </div>
       <ul className="flex flex-col gap-1 text-xs leading-relaxed text-muted-foreground">
+        <li>
+          · 유료 대화는 다른 사용자가 공개 중인 내 캐릭터와 대화하며 충전 {POINT_NAME}을 쓴 횟수예요. 내가 나눈 대화, 보너스 {POINT_NAME}만
+          쓴 대화, 무료 모델·무제한 이용권처럼 {POINT_NAME}을 쓰지 않은 대화는 세지 않아요.
+        </li>
         <li>· 드립 온리(단독 공개) 작품은 적립률이 {percent(EXCLUSIVE_BONUS_RATE)}p 더해져요.</li>
         <li>· 후원은 등급과 관계없이 수수료 30%를 뺀 금액이 {STAR_NAME}로 적립돼요.</li>
         <li>· 내가 만든 캐릭터와 내가 나눈 대화, 보너스 {POINT_NAME}으로 나눈 대화는 수익에서 빠져요.</li>

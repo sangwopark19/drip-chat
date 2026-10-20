@@ -6,18 +6,18 @@ import { shiftDay, type Executor } from "@/lib/points";
 
 /*
  * 크리에이터 클럽과 수익(스타).
- * - 등급: 공개 캐릭터 수·누적 대화 수·팔로워 수를 모두 넘으면 오른다. 공식 등급은 운영자가 지정한다.
+ * - 등급: 공개 캐릭터 수·유료 대화 수·팔로워 수를 모두 넘으면 오른다. 공식 등급은 운영자가 지정한다.
  * - 수익: 다른 사용자가 내 캐릭터와 대화하며 쓴 유료 드립 × 등급별 적립률을 매일 정산한다.
  */
 
 export const CREATOR_GRADES = [
-  { id: "none", label: "미획득", characters: 0, chats: 0, followers: 0, rate: 0 },
-  { id: "sprout", label: "새싹", characters: 1, chats: 0, followers: 0, rate: 0.05 },
-  { id: "rookie", label: "루키", characters: 3, chats: 1_000, followers: 10, rate: 0.07 },
-  { id: "rising", label: "라이징", characters: 5, chats: 10_000, followers: 100, rate: 0.1 },
-  { id: "star", label: "스타", characters: 10, chats: 100_000, followers: 1_000, rate: 0.12 },
-  { id: "legend", label: "레전드", characters: 20, chats: 1_000_000, followers: 10_000, rate: 0.15 },
-  { id: "official", label: "공식", characters: 0, chats: 0, followers: 0, rate: 0.15 },
+  { id: "none", label: "미획득", characters: 0, paidChats: 0, followers: 0, rate: 0 },
+  { id: "sprout", label: "새싹", characters: 1, paidChats: 0, followers: 0, rate: 0.05 },
+  { id: "rookie", label: "루키", characters: 3, paidChats: 1_000, followers: 10, rate: 0.07 },
+  { id: "rising", label: "라이징", characters: 5, paidChats: 10_000, followers: 100, rate: 0.1 },
+  { id: "star", label: "스타", characters: 10, paidChats: 100_000, followers: 1_000, rate: 0.12 },
+  { id: "legend", label: "레전드", characters: 20, paidChats: 1_000_000, followers: 10_000, rate: 0.15 },
+  { id: "official", label: "공식", characters: 0, paidChats: 0, followers: 0, rate: 0.15 },
 ] as const;
 
 export type CreatorGradeId = (typeof CREATOR_GRADES)[number]["id"];
@@ -36,24 +36,60 @@ export function nextGrade(id: string) {
   return index >= 0 && index < ladder.length - 1 ? ladder[index + 1] : null;
 }
 
-export async function creatorStats(userId: string) {
+/** 거래 한 건의 유료 드립 몫 (차감은 음수, 환불은 양수) */
+const paidPart = sql`(${pointTransactions.amount} - ${pointTransactions.bonusAmount})`;
+
+/**
+ * 등급 기준이 되는 유료 대화 수: 다른 사용자가 공개 중인 내 캐릭터와 대화하며 유료 드립을 쓴 횟수.
+ * 수익 정산과 같은 거래 원장을 쓴다. 내 대화, 보너스 드립만 쓴 대화, 드립을 쓰지 않은 대화(무료 모델·무제한 이용권)는 빠지고,
+ * 응답 실패로 유료 드립을 돌려받은 대화도 뺀다. (characters.chatCount는 이 모두를 세는 단순 대화 수다)
+ */
+async function countPaidChats(userId: string) {
   const [row] = await db
     .select({
-      characters: sql<number>`count(*) filter (where ${characters.status} = 'published' and ${characters.visibility} = 'public')::int`,
-      chats: sql<number>`coalesce(sum(${characters.chatCount}) filter (where ${characters.status} = 'published'), 0)::int`,
-      likes: sql<number>`coalesce(sum(${characters.likeCount}), 0)::int`,
+      value: sql<number>`(count(*) filter (where ${pointTransactions.type} = 'chat' and ${paidPart} < 0)
+        - count(*) filter (where ${pointTransactions.type} = 'refund' and ${paidPart} > 0))::int`,
     })
-    .from(characters)
-    .where(eq(characters.creatorId, userId));
-  const [f] = await db.select({ value: sql<number>`count(*)::int` }).from(follows).where(eq(follows.followingId, userId));
-  return { characters: row?.characters ?? 0, chats: row?.chats ?? 0, likes: row?.likes ?? 0, followers: f?.value ?? 0 };
+    .from(pointTransactions)
+    .innerJoin(characters, eq(characters.id, pointTransactions.characterId))
+    .where(
+      and(
+        eq(characters.creatorId, userId),
+        eq(characters.status, "published"),
+        inArray(pointTransactions.type, ["chat", "refund"]),
+        ne(pointTransactions.userId, userId),
+      ),
+    );
+  return Math.max(0, row?.value ?? 0);
 }
 
-export function computeGrade(stats: { characters: number; chats: number; followers: number }): CreatorGradeId {
+export async function creatorStats(userId: string) {
+  const [[row], [f], paidChats] = await Promise.all([
+    db
+      .select({
+        characters: sql<number>`count(*) filter (where ${characters.status} = 'published' and ${characters.visibility} = 'public')::int`,
+        chats: sql<number>`coalesce(sum(${characters.chatCount}) filter (where ${characters.status} = 'published'), 0)::int`,
+        likes: sql<number>`coalesce(sum(${characters.likeCount}), 0)::int`,
+      })
+      .from(characters)
+      .where(eq(characters.creatorId, userId)),
+    db.select({ value: sql<number>`count(*)::int` }).from(follows).where(eq(follows.followingId, userId)),
+    countPaidChats(userId),
+  ]);
+  return {
+    characters: row?.characters ?? 0,
+    chats: row?.chats ?? 0,
+    paidChats,
+    likes: row?.likes ?? 0,
+    followers: f?.value ?? 0,
+  };
+}
+
+export function computeGrade(stats: { characters: number; paidChats: number; followers: number }): CreatorGradeId {
   let result: CreatorGradeId = "none";
   for (const g of CREATOR_GRADES) {
     if (g.id === "official" || g.id === "none") continue;
-    if (stats.characters >= g.characters && stats.chats >= g.chats && stats.followers >= g.followers) result = g.id;
+    if (stats.characters >= g.characters && stats.paidChats >= g.paidChats && stats.followers >= g.followers) result = g.id;
   }
   return result;
 }
