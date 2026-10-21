@@ -167,6 +167,8 @@ export async function finishGeneration(
   id: string,
   end: { status: "done" | "stopped" | "failed"; text: string; refunded: boolean },
   save?: (tx: Executor) => Promise<void>,
+  /** 끝 이벤트에 함께 실을 사용자 메시지 (시작 이벤트를 남기지 못했어도 다른 화면이 질문을 받는다) */
+  event?: { userMessageId?: string },
 ) {
   return db.transaction(async (tx) => {
     const [row] = await tx
@@ -176,7 +178,13 @@ export async function finishGeneration(
       .returning({ roomId: chatGenerations.roomId, messageId: chatGenerations.messageId });
     if (!row) return false;
     if (save) await save(tx);
-    await recordRoomEvent(tx, row.roomId, { type: "generation_end", generationId: id, messageId: row.messageId, status: end.status });
+    await recordRoomEvent(tx, row.roomId, {
+      type: "generation_end",
+      generationId: id,
+      messageId: row.messageId,
+      status: end.status,
+      ...(event?.userMessageId ? { userMessageId: event.userMessageId } : {}),
+    });
     return true;
   });
 }

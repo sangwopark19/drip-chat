@@ -50,6 +50,9 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
   const block = chatBlock(character, current);
   const hideContent = block?.code === "adult";
   const allowAdult = canSeeAdult(current) && character.isAdult;
+  // 생성 중인 답변을 메시지보다 먼저 확인한다. 그사이 끝나면 메시지에 답변이 들어 있고 이어보기는 최종본을 다시 보내며,
+  // 메시지를 먼저 읽으면 그 뒤에 끝난 답변은 메시지에도 생성 중 목록에도 없게 된다.
+  const generating = hideContent ? null : await activeGeneration(room.id);
 
   const [rows, models, personas, rooms, persona, passes, notes, feedback, sceneModel, memories, wallet] = await Promise.all([
     hideContent ? Promise.resolve([]) : getRoomMessages(room.id),
@@ -66,9 +69,6 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
   ]);
   // 캐릭터 그림을 참조로 그리면 참조 편집 가격을 보여 준다 (장면 이미지 라우트의 차감과 같은 규칙).
   const editCost = sceneModel.model ? await referenceEditCost(character, sceneModel.explicit) : null;
-  // 생성 중인 답변이 있으면 화면이 이어 받는다. 메시지를 읽은 뒤에 확인해야 그사이 끝난 답변을 놓치지 않는다
-  // (끝났으면 이어보기가 최종본을 다시 보낸다).
-  const generating = hideContent ? null : await activeGeneration(room.id);
 
   const generationIds = [...new Set(rows.flatMap((m) => m.attachments.map((a) => a.generationId)))].filter((id) =>
     /^[0-9a-f-]{36}$/i.test(id),

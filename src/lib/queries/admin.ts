@@ -165,7 +165,10 @@ export async function adminDashboard() {
         dislikes: sql<number>`count(*) filter (where ${messageFeedback.rating} = 'dislike')::int`,
       })
       .from(messageFeedback)
-      .where(gte(messageFeedback.createdAt, weekStart))
+      // 답변 수와 같은 기준: 분기 복사본(다시 받아 model_id가 채워진 것 포함)에 단 평가는 뺀다.
+      .innerJoin(messages, eq(messages.id, messageFeedback.messageId))
+      .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
+      .where(and(gte(messageFeedback.createdAt, weekStart), notBranchCopy))
       .groupBy(messageFeedback.modelId),
     db.select({ id: aiModels.id, name: aiModels.name }).from(aiModels),
   ]);

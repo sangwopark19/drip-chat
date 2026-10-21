@@ -299,6 +299,7 @@ export async function POST(req: Request) {
 
   const { stream, done } = runGeneration({
     generation,
+    userMessageId: body.message?.id,
     call: {
       model: languageModel(model.id),
       instructions: system,

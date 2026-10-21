@@ -7,6 +7,7 @@ import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/db";
 import { chatRooms, messageFeedback, messages, personas, roomMemories, userNotes } from "@/db/schema";
+import { bodyImageOptions, shownAssetIds } from "@/lib/chat-markdown";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { MESSAGE_FEEDBACK_REASONS } from "@/lib/chat/options";
 import { deletedEvent, recordRoomEvent } from "@/lib/chat/room-events";
@@ -22,6 +23,7 @@ import { kstDay, type Executor } from "@/lib/points";
 import { characterAccess, getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { getCurrentUser } from "@/lib/session";
+import { publicImagePrefixes } from "@/lib/storage";
 import { isBlockedBy, isSuspended } from "@/lib/moderation";
 
 const uuid = z.string().uuid();
@@ -60,6 +62,12 @@ export async function startChat(formData: FormData) {
     .select({ value: count() })
     .from(chatRooms)
     .where(and(eq(chatRooms.userId, current.id), eq(chatRooms.characterId, character.id)));
+  // 시작 상황 첫 대사에 비공개 에셋 이미지 코드가 있으면 이 방에서 처음부터 해금한다 (답변 본문 코드와 같은 규칙).
+  const opening = character.scenarios[index]?.firstMessage ?? "";
+  const shown = opening
+    ? new Set(shownAssetIds(opening, bodyImageOptions(character.images, publicImagePrefixes(), { imagesEnabled: true, multiImage: true })))
+    : null;
+  const unlockedImages = shown ? character.images.filter((i) => i.hidden && shown.has(i.id)).map((i) => i.id) : [];
   const [room] = await db
     .insert(chatRooms)
     .values({
@@ -68,6 +76,7 @@ export async function startChat(formData: FormData) {
       scenarioIndex: index,
       title: roomCount > 0 ? `${character.name} #${roomCount + 1}` : "",
       modelId: character.recommendedModel,
+      ...(unlockedImages.length ? { unlockedImages } : {}),
     })
     .returning({ id: chatRooms.id });
   redirect(`/chat/${room.id}`);
@@ -138,11 +147,11 @@ export async function updateRoomSettings(roomId: string, input: RoomSettingsInpu
     const max = Math.min(character?.chatSettings?.lorebookMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
     data.lorebookLimit = Math.max(1, Math.min(data.lorebookLimit, max));
   }
-  // 말풍선 색·멀티 이미지는 style JSON 한 칸에 함께 둔다.
-  const style =
-    bubble !== undefined || multiImage !== undefined
-      ? { ...owned.room.style, ...(bubble !== undefined ? { bubble } : {}), ...(multiImage !== undefined ? { multiImage } : {}) }
-      : undefined;
+  // 말풍선 색·멀티 이미지는 style JSON 한 칸에 함께 둔다. 바꾼 키만 DB에서 합쳐, 거의 동시에 온 다른 설정 저장을 덮어쓰지 않는다.
+  const stylePatch = { ...(bubble !== undefined ? { bubble } : {}), ...(multiImage !== undefined ? { multiImage } : {}) };
+  const style = Object.keys(stylePatch).length
+    ? sql`coalesce(${chatRooms.style}, '{}'::jsonb) || ${JSON.stringify(stylePatch)}::jsonb`
+    : undefined;
   if (!Object.keys(data).length && !style) return ok(undefined);
   await db
     .update(chatRooms)

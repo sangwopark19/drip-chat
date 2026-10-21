@@ -6,7 +6,7 @@ import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { characters, chatRoomEvents, chatRooms, messages, user } from "@/db/schema";
+import { characters, chatGenerations, chatRoomEvents, chatRooms, messages, user } from "@/db/schema";
 import { claimGeneration } from "./generation";
 import type { GenerationInfo } from "./generation-types";
 import { DELETE_IDS_MAX, type RoomSync } from "./room-event-types";
@@ -256,6 +256,19 @@ describe("방 이벤트 읽기", () => {
     assert.deepEqual(result.snapshot, { messages: [], generation: null });
   });
 
+  test("방 행을 읽은 뒤에 생긴 번호는 이번 묶음에 넣지 않는다 (함께 보내는 메시지 수와 어긋나지 않게)", async () => {
+    const roomId = await seedRoom();
+    await emitRoomEvent(roomId, { type: "messages_reset" });
+    // 방 번호를 아직 올리지 않은 이벤트 (방 행을 읽은 직후 커밋된 이벤트와 같은 상황)
+    await db.insert(chatRoomEvents).values({ roomId, seq: 2, type: "message_delete", data: { messageIds: ["m_x"] } });
+    const result = await sync(roomId, 0);
+    assert.deepEqual(
+      result.events.map((e) => e.seq),
+      [1],
+    );
+    assert.equal(result.seq, 1);
+  });
+
   test("방이 지워졌으면 gone", async () => {
     const roomId = await seedRoom();
     await db.delete(chatRooms).where(eq(chatRooms.id, roomId));
@@ -287,6 +300,54 @@ describe("답변 생성 이벤트", () => {
       { seq: 1, type: "generation_end", generationId: generation.id, messageId: generation.messageId, status: "done" },
     ]);
     assert.equal(result.messages[generation.messageId]?.content, "안녕하세요");
+  });
+
+  test("끝 이벤트에 함께 저장한 사용자 메시지를 실어, 시작 이벤트를 놓친 화면도 질문을 받는다", async () => {
+    const roomId = await seedRoom();
+    const userMessageId = await addMessage(roomId, "user", "안녕");
+    const generation = newGeneration();
+    assert.deepEqual(await claimGeneration({ ...generation, roomId }), { ok: true });
+    const run = runGeneration({
+      generation,
+      userMessageId,
+      call: { model: mockModel(["반가워"]), instructions: "테스트", messages: [{ role: "user", content: "안녕" }] },
+      save: async (tx, text) => {
+        await tx.insert(messages).values({ id: generation.messageId, roomId, role: "assistant", content: text, variants: [text] });
+      },
+      refund: async () => true,
+      flushMs: 20,
+    });
+    await run.stream.pipeTo(new WritableStream());
+
+    const result = await sync(roomId, 0);
+    assert.deepEqual(result.events, [
+      { seq: 1, type: "generation_end", generationId: generation.id, messageId: generation.messageId, status: "done", userMessageId },
+    ]);
+    assert.equal(result.messages[userMessageId]?.content, "안녕");
+    assert.equal(result.messages[generation.messageId]?.content, "반가워");
+  });
+
+  test("저장이 실패하고 환불도 실패하면 생성 기록에 환불했다고 남기지 않는다", async () => {
+    const roomId = await seedRoom();
+    const generation = newGeneration();
+    assert.deepEqual(await claimGeneration({ ...generation, roomId }), { ok: true });
+    const run = runGeneration({
+      generation,
+      call: { model: mockModel(["안녕"]), instructions: "테스트", messages: [{ role: "user", content: "안녕" }] },
+      save: async () => {
+        throw new Error("저장 실패");
+      },
+      refund: async () => {
+        throw new Error("환불 실패");
+      },
+      flushMs: 20,
+    });
+    await run.stream.pipeTo(new WritableStream());
+    const outcome = await run.done;
+    assert.equal(outcome.status, "failed");
+    assert.equal(outcome.refunded, false);
+    const [row] = await db.select({ status: chatGenerations.status, refunded: chatGenerations.refunded }).from(chatGenerations).where(eq(chatGenerations.id, generation.id));
+    assert.deepEqual(row, { status: "failed", refunded: false });
   });
 
   test("답변 저장이 실패하면 저장 이벤트는 되돌리고 실패로 한 번만 남긴다", async () => {
