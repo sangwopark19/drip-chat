@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, gt, gte, ilike, inArray, isNotNull, lt, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import {
@@ -194,7 +194,8 @@ export const CONVERSATION_MILESTONES = [50, COMPLETION_ANSWERS, 300, 600] as con
 /**
  * 최근 30일(오늘 포함, KST) 대화 길이 분포. 대화방은 이용자 × 캐릭터 단위로, 같은 캐릭터와 연 여러 방(새 대화·분기)을 합친다.
  * - 대화 1회 = AI 답변 행 1개. 다시 받기는 같은 행을 고쳐 쓰므로 1회로 센다.
- * - 분기로 복사한 답변(model_id 없음)은 원래 방에서 이미 셌으므로 뺀다.
+ * - 분기로 복사한 답변은 원래 방에서 이미 셌으므로 뺀다. 복사본은 원래 시각을 유지해 새 방보다 이르다(랭킹 집계와 같은 기준).
+ *   분기 방에서 복사된 답변을 다시 받아 model_id가 채워져도 원래 답변의 다시 받기라 함께 빠진다.
  * - 무료·유료는 답변을 만든 모델의 현재 차감 드립(0이면 무료, 카탈로그에 없으면 유료)으로 나눈다. 둘 다 쓴 대화방은 양쪽에 들어가고, 그 모델로 만든 답변만 센다.
  */
 export async function adminConversationLengths() {
@@ -211,7 +212,13 @@ export async function adminConversationLengths() {
     .from(messages)
     .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
     .leftJoin(aiModels, eq(aiModels.id, messages.modelId))
-    .where(and(eq(messages.role, "assistant"), isNotNull(messages.modelId), gte(messages.createdAt, kstStart(from))))
+    .where(
+      and(
+        eq(messages.role, "assistant"),
+        gte(messages.createdAt, kstStart(from)),
+        sql`${messages.createdAt} >= ${chatRooms.createdAt}`,
+      ),
+    )
     .groupBy(chatRooms.userId, chatRooms.characterId)
     .as("conversations");
 
