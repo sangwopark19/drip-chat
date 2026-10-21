@@ -8,7 +8,7 @@ AI 캐릭터 롤플레이 채팅 서비스. 배포·운영 절차는 [DEPLOYMENT
 | --- | --- | --- |
 | 프레임워크 | Next.js 16 App Router (`cacheComponents`, Turbopack) | 문서: `node_modules/next/dist/docs/` |
 | UI | Tailwind CSS v4 + shadcn/ui(Radix) + lucide-react | 다크 테마 고정, 브랜드 그라디언트 `bg-brand`/`text-brand` |
-| DB | Drizzle ORM, Postgres 방언 | 로컬: PGlite(`.data/pglite`), 운영: `DATABASE_URL`(Supabase Transaction pooler) |
+| DB | Drizzle ORM, Postgres 방언 | 로컬: PGlite(`.data/pglite`), 운영: `DATABASE_URL`(Supabase Transaction pooler, postgres.js). 풀러가 겹쳐 보낸 쿼리 응답을 잃으므로 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`) |
 | 인증 | Better Auth (이메일/비밀번호, 선택적 Google) | 비밀번호 재설정·이메일 인증 메일, 회원 탈퇴(7일 재가입 제한) |
 | LLM | Vercel AI SDK v7 + `@ai-sdk/openai-compatible` → Venice.ai | 키가 없으면 Mock 모델 |
 | 이미지·음성 | Venice `/image/generate`, `/audio/speech` (`lib/ai/venice-media.ts`) | 키가 없으면 모의 이미지(SVG), 음성은 비활성 |
@@ -77,7 +77,17 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 ## 채팅 엔진
 
 - 방(`chat_rooms`) 단위로 메시지(`messages`)를 저장한다. 메시지 ID는 `useChat`과 공유한다.
-- `POST /api/chat` 순서: 권한·정지·요청 제한 확인 → 사용자 메시지 저장 → 문맥 구성(`buildChatContext`) → 차감액 계산(`messageCost`: 모델 + 답변 길이 + 유저노트 확장 + 세부기억 확장 + 실제 적용된 로어북 초과분, 무제한 이용권은 스탠다드 모델 기본 차감 면제) → 차감(실패하면 사용자 메시지 되돌림) → 스트리밍 → 완료 시 저장, 실패 시 같은 종류로 환불 → `after()`에서 메모리북·세부기억 갱신, 배지, 자동 충전.
+- `POST /api/chat` 순서: 권한·정지·요청 제한 확인 → 생성 작업 맡기(`claimGeneration`, 같은 방에 생성 중인 답변이 있으면 `409 GENERATING`) → 사용자 메시지 저장 → 문맥 구성(`buildChatContext`) → 차감액 계산(`messageCost`: 모델 + 답변 길이 + 유저노트 확장 + 세부기억 확장 + 실제 적용된 로어북 초과분, 무제한 이용권은 스탠다드 모델 기본 차감 면제) → 차감(실패하면 사용자 메시지·생성 기록 되돌림) → 스트리밍(`runGeneration`) → 완료 시 저장, 실패 시 같은 종류로 환불 → `after()`에서 원가 기록, 메모리북·세부기억 갱신, 배지, 자동 충전.
+- 생성 작업(`chat_generations`, `lib/chat/generation.ts`·`run-generation.ts`): 답변 생성은 클라이언트 연결과 따로 끝까지 돌고, 생성 중인 본문을 0.7초마다 DB에 저장한다. 화면은 생성마다 ID(`g-…`)를 만들어 요청에 싣는다.
+  - 이어보기: 채팅방 페이지가 생성 중인 작업을 함께 내려주면 화면이 `useChat`의 `resumeStream()`으로 `GET /api/chat/[roomId]/stream?gen=…`에 붙는다(전송 `prepareReconnectToStreamRequest`). 서버는 저장된 본문을 한 번에 보내고 끝날 때까지 0.5초마다 다시 읽어 늘어난 만큼 이어 보낸다(재생 방식이라 화면은 첫 `start`에서 답변을 비우고 다시 채운다). 이미 끝난 생성도 `gen`을 주면 최종본을 보낸다. 새로고침·다른 기기 접속, 앱 안 이동 뒤 돌아오기(`useChat`이 화면이 떨어질 때 수신을 멈춘다), 네트워크 끊김(화면이 보일 때 다시 시도) 모두 같은 길로 이어 받는다. 이어 보는 화면은 저장 주기만큼 끊겨 보인다.
+  - 저장소: Redis(`resumable-stream`) 없이 Postgres만 쓴다. 생성 하나에 초당 1~2번 갱신·조회가 생기고, 이어 보는 화면마다 초당 2번 조회한다. 토큰 단위 이어보기가 필요해지면 GET 엔드포인트만 `resumable-stream`으로 바꾸면 되고 화면 쪽 계약은 같다.
+  - 중복 방지: 방마다 생성 중인 작업은 하나(부분 유니크 인덱스)라 다른 탭·기기에서 동시에 보낸 요청은 차감 전에 거절되고, 화면은 그 답변을 이어 보여 준다. 이어보기는 읽기만 하므로 차감하지 않는다. 답변 뒤 장면 이미지(자동·이미지 토글·본문 이미지 자리)는 생성 ID로 한 화면만 맡아(`claimReplyImage`) 여러 화면이 같은 답변을 보고 있어도 한 번만 만든다.
+  - 중단: 중단 버튼은 `POST /api/chat/[roomId]/stop`으로 `stop_requested`를 남기고, 생성 중인 서버가 다음 저장 때 확인해 모델 호출을 멈춘다(새로고침·탭 닫기는 중단이 아니다). 본문이 나온 뒤 멈추면 받은 부분까지 답변으로 저장하고 차감은 유지, 본문이 나오기 전이면 저장하지 않고 전액 환불, 요청이 서버에 닿기 전이면 시작하지 않는다(`cancelled`, 차감 없음). 응답은 서버에 남은 결과(본문·환불·잔액)라 화면이 그대로 맞춘다. 멈춘 답변은 이미지 토글·본문 이미지를 그리지 않는다.
+  - 끝내기는 '생성 중' 상태에서 한 번만 성공하고 답변 저장과 한 트랜잭션이라 같은 생성을 두 번 저장·환불하지 않는다. 생성 하나는 110초에 스스로 멈춰(라우트 120초) 받은 부분을 저장하고, 서버가 죽어 150초가 지나도 생성 중인 기록은 다음 요청·조회·cron이 실패로 정리한다(이 경우 환불은 되지 않는다). 끝난 기록은 하루 뒤 cron이 지운다.
+- 다른 탭·기기 동기화(`chat_room_events`, `lib/chat/room-events.ts`): 이미 열려 있는 다른 화면이 새로고침 없이 같은 대화를 보게 한다. Redis·Supabase Realtime 없이 Postgres만 쓴다.
+  - 쓰기: 생성 시작(차감 뒤, 사용자 메시지 포함)·생성 끝(답변 저장과 같은 트랜잭션)·메시지 수정·삭제(하나 지우기·되감기)·후보 전환·장면 이미지 붙이기/떼기·채팅 초기화가 그 변경과 같은 트랜잭션에서 `chat_rooms.event_seq`를 올리고 그 번호로 이벤트를 남긴다(`recordRoomEvent`). 방 행을 잠가 번호를 매기므로 같은 방의 이벤트는 번호 순서대로 커밋되고, 받는 쪽이 앞 번호를 건너뛰는 일이 없다. 이벤트는 메시지 ID만 가리키고 내용은 담지 않는다.
+  - 읽기: 화면은 보이는 동안만 `GET /api/chat/[roomId]/events`(SSE, `EventSource`)를 연다(숨겨지고 30초 지나면 닫고, 다시 보이면 마지막 번호부터 다시 연다). 서버는 1초마다 방 행 하나(`event_seq`)만 읽다가 늘면 새 이벤트와 가리키는 메시지의 지금 상태를 보낸다. 연결은 연결 시 한 번만 인증하고 4분 30초 뒤 닫으며, 브라우저가 `Last-Event-ID`로 다시 붙는다. 번호가 이어지지 않으면(하루 지난 이벤트는 cron이 지운다)·초기화·많이 되감기(200개 초과)면 최근 메시지 전체와 생성 중인 답변을 보낸다. 성인 게이트로 내용을 가린 방은 연결하지 않는다.
+  - 화면(`components/chat/room-sync.ts`): 메시지를 이벤트 내용이 아니라 함께 받은 지금 상태로 맞추므로 이 화면이 한 변경은 아무것도 바꾸지 않는다. 이 화면이 보냈거나 이미 이어 받는 생성은 다시 이어 받지 않고, 다른 화면이 시작해 아직 끝나지 않은 생성만 `resumeStream()`으로 이어 받는다(시작과 끝을 함께 받으면 저장된 답변만 붙인다). 받거나 보내는 중에 온 이벤트는 모아 두었다가 끝난 뒤 반영한다.
 - 시스템 프롬프트(`lib/ai/prompt.ts`의 `buildSystemPrompt`): 플랫폼 규칙(유저 사칭 모드 반영) → 캐릭터 정보/설정 → 시작 상황 → 페르소나 → 유저노트(라이브러리에서 고른 노트 또는 방 메모) → 출력 형식(소설 모드·출력 언어) → 메모리북. 턴마다 바뀌는 로어북(최근 5개 메시지 키워드, 방별 적용 개수)·떠올린 기억(세부기억)·단축어·이어쓰기·재생성 방향·이미지 지시는 `buildTurnContext`로 따로 만들어 마지막 사용자 턴 끝에 `<context>…</context>`로 붙인다(`withFormatReminder`, 저장하지 않는다). OpenAI GPT 모델(`openai-gpt-*`, gpt-oss 제외)은 같은 내용을 마지막 사용자 턴 바로 뒤 developer 메시지로 따로 보낸다(`contextPlacement`, `developerTurnContext`).
   - 설정·시작 상황·로어북·페르소나·유저노트의 `{{user}}`·`{{char}}`는 이름으로 바꾸고, 바로 뒤에 붙은 조사(이/가·은/는·을/를·와/과·으로/로·아/야·이다 꼴 등, `(이)가`·`을(를)` 같은 겸용 표기 포함)는 이름 받침에 맞춘다(`fillPlaceholders`). 영문·숫자 이름은 읽는 소리로 어림하고, 읽는 소리를 모르면 겸용 표기를 쓴다. 플랫폼 문구·보조 작업 지시·화면 문구에 이름을 넣을 때도 같은 규칙의 `withJosa`(`lib/josa.ts`)를 쓴다. 모델은 프롬프트의 틀린 조사("민준가")를 답변에서 따라 쓴다(2026-10-21 실측).
 - **프롬프트 캐시**: Venice는 Claude 요청의 시스템 프롬프트와 끝에서 두 번째 사용자 메시지까지를 자동 캐시한다(앞부분이 글자 그대로 같을 때만 읽기, 읽기 5%·쓰기 125%). 그래서 시스템 프롬프트에는 대화 중 바뀌지 않는 설정만 두고, 대화 기록은 블록 단위로 자른다(`lib/chat/context-window.ts`). 실측(2026-10, claude-haiku-5-5, `scripts/cache-probe.ts`): 같은 블록의 일반 턴은 입력의 91~92%가 캐시 읽기였고, 예전처럼 메시지 하나씩 밀면 시스템 프롬프트(23%)만 읽혔다.
@@ -107,6 +117,14 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 
 조회는 `lib/queries/admin.ts`, 액션은 `lib/actions/admin-*.ts`(공용 로직 `admin-core.ts`는 server-only라 클라이언트에서 직접 부를 수 없다). 모든 페이지는 `requireAdmin()`, 모든 액션은 `currentAdmin()`으로 다시 확인한다.
 
+## AI 원가 (`ai_usage`)
+
+- Venice 호출마다 `ai_usage`에 1행을 남긴다(`lib/ai/usage.ts`): 용도(`kind`: chat·regenerate·suggest·memory·embedding·image·image_edit·image_prompt·tts·generate·preview·review), 모델, 입력·캐시 읽기·캐시 쓰기·출력(추론 포함) 토큰, 이미지 장수·TTS 글자 수(`units`), 원가(USD), 이 호출로 차감한 드립(환불했으면 0)과 그중 유료 몫, 성공 여부·사유(`note`). 대상이 지워져도 남도록 외래 키를 두지 않는다. 모의 모드는 기록하지 않는다.
+- 원가: 텍스트는 Venice가 응답(스트림이면 마지막 청크)에 적는 청구액 `cost.usd`를 `providerMetadata.venice.costUsd`로 받아 쓴다(`cost_source = venice`). 이미지·음성·임베딩은 `venice_prices` 단가로 계산한다(`price`, `lib/ai/venice-pricing.ts` `priceUsd`). AI SDK 기본 변환은 캐시 쓰기 토큰을 버리므로 `lib/ai/provider.ts`가 Venice의 `cache_creation_input_tokens`·`cache_read_input_tokens`·`prompt_tokens_details.cached_tokens`를 직접 읽는다. 실측(2026-10)에서 계산식이 Venice 청구액과 일치했다.
+- 실패: HTTP 오류는 청구되지 않은 실패(`unbilled`, 0)로, 200 응답에 검열·블러 표시가 온 이미지는 청구된 실패(`censored`)로 남긴다. 장면 이미지는 참조 편집 → 대체 편집 모델 → 텍스트 생성의 시도마다 1행이고, 차감 드립은 실제로 저장된 시도에만 붙는다. 스트림 중간 오류·사용자 중단은 사용량을 받지 못해 0으로 남는다.
+- 단가는 요청 경로에서 Venice를 부르지 않는다. `pnpm models:sync`·관리자 `/admin/costs`의 '단가 동기화'·일일 cron이 Venice `/models?type=all`의 `pricing`을 `venice_prices`에 저장하고, 단가가 없어 비어 있던 원가를 채운다. 서버는 단가표를 10분간 메모리에 둔다.
+- `/admin/costs`는 기간별(오늘·7일·30일·전체) 원가, 차감 드립, 실수령 추정(차감 드립 × 운영 설정 `dripRevenueRatio`, 기본 0.8원), 마진을 용도별·모델별·일별로 보여 준다. 원 환산은 운영 설정 `usdKrw`(기본 1,400원/USD).
+
 ## 보안 기본값
 
 - 비용이 드는 보조 기능(자동 생성·추천답변·요약·기억 수정·자동 심사·업로드)은 `allowFeature(userId, feature)`로 사용자별 요청 수를 제한한다.
@@ -117,4 +135,4 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 
 ## 정기 작업 (`/api/cron/daily`)
 
-보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신(오르기만 함) → 요청 제한 카운터·재가입 제한이 끝난 탈퇴 이력·오래된 알림 정리. 관리자 설정 화면에서 수동 실행도 할 수 있다.
+보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신(오르기만 함) → 요청 제한 카운터·재가입 제한이 끝난 탈퇴 이력·오래된 알림 정리 → AI 원가용 Venice 단가 갱신(실패해도 다른 작업 결과는 돌려준다). 관리자 설정 화면에서 수동 실행도 할 수 있다.

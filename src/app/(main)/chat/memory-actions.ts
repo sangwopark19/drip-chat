@@ -157,7 +157,7 @@ export async function updateMemory(roomId: string, id: string, content: string):
     .from(roomMemories)
     .where(and(eq(roomMemories.id, id), eq(roomMemories.roomId, roomId)));
   if (!row) return fail("기억을 찾을 수 없습니다");
-  await reembedMemory(id, text);
+  await reembedMemory(roomId, id, text);
   return ok(undefined);
 }
 
