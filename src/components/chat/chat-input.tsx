@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { parseShortcut, SHORTCUTS, type Shortcut } from "@/lib/chat-format";
 import { LOREBOOK_EXTRA_COST, LOREBOOK_FREE_ENTRIES, CHAT_MESSAGE_MAX, POINT_NAME } from "@/lib/config";
+import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import { costLabel, ModelPicker } from "./model-picker";
 import type { ChatModelInfo, ChatPass } from "./types";
@@ -322,7 +323,7 @@ export function ChatInput(props: Props) {
           <AlertDialogHeader>
             <AlertDialogTitle>이야기를 이어서 진행할까요?</AlertDialogTitle>
             <AlertDialogDescription>
-              내 메시지 없이 {props.characterName}가 지금 장면을 이어서 써요. 메시지를 보낼 때와 같은 {POINT_NAME}이 차감돼요.
+              내 메시지 없이 {withJosa(props.characterName, "가")} 지금 장면을 이어서 써요. 메시지를 보낼 때와 같은 {POINT_NAME}이 차감돼요.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

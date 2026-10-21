@@ -26,8 +26,29 @@
     {
       "idx": 3,
       "version": "7",
+      "when": 1792130619338,
+      "tag": "0003_ai_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1792457001838,
+      "tag": "0004_chat_generations",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1792460630001,
+      "tag": "0005_chat_room_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
       "when": 1792557365919,
-      "tag": "0003_room_inline_images",
+      "tag": "0006_room_inline_images",
       "breakpoints": true
     }
   ]

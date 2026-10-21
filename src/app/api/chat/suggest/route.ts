@@ -1,7 +1,8 @@
-import { generateText } from "ai";
 import { z } from "zod";
-import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { isMockMode, utilityModel } from "@/lib/ai/provider";
+import { generateTextWithUsage } from "@/lib/ai/usage";
 import { buildChatContext, resolvePersona } from "@/lib/chat/context";
+import { withJosa } from "@/lib/josa";
 import { canViewCharacter, getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
@@ -54,18 +55,22 @@ export async function POST(req: Request) {
 
   const instruction =
     parsed.data.mode === "suggest"
-      ? `위 대화에서 ${persona.name}가 다음에 할 법한 답변 3개를 서로 다른 방향(호응/질문/돌발 행동)으로 만들어라. 각 답변은 60자 이내, 행동은 *별표*로 감싼다. JSON 배열(문자열 3개)만 출력한다.`
+      ? `위 대화에서 ${withJosa(persona.name, "가")} 다음에 할 법한 답변 3개를 서로 다른 방향(호응/질문/돌발 행동)으로 만들어라. 각 답변은 60자 이내, 행동은 *별표*로 감싼다. JSON 배열(문자열 3개)만 출력한다.`
       : `위 대화에서 ${persona.name}의 다음 대사·행동을 ${persona.name}의 입장에서 2~3문장으로 써라. 행동은 *별표*, 대사는 큰따옴표로 감싼다.${parsed.data.draft ? ` 다음 초안을 살려서 다듬어라: ${parsed.data.draft}` : ""} 본문만 출력한다.`;
 
   try {
-    const { text } = await generateText({
-      model: languageModel(utilityModelId()),
-      instructions: `${system}${context ? `\n\n${context}` : ""}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${persona.name}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
-      prompt: `${transcript}\n\n${instruction}`,
-      temperature: 1,
-      maxOutputTokens: 400,
-      providerOptions: veniceOptions(),
-    });
+    const { model, providerOptions } = utilityModel();
+    const { text } = await generateTextWithUsage(
+      {
+        model,
+        instructions: `${system}${context ? `\n\n${context}` : ""}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${persona.name}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
+        prompt: `${transcript}\n\n${instruction}`,
+        temperature: 1,
+        maxOutputTokens: 400,
+        providerOptions,
+      },
+      { kind: "suggest", userId: current.id, roomId: room.id, characterId: character.id },
+    );
     if (parsed.data.mode === "impersonate") return Response.json({ text: text.trim() });
     const match = text.match(/\[[\s\S]*\]/);
     const list = match ? (JSON.parse(match[0]) as unknown[]) : [];

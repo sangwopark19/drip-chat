@@ -22,6 +22,8 @@ export type AppSettingsValues = {
   chatAdultImageModel: string;
   signupBonusEnabled: boolean;
   imageDailyLimit: number;
+  usdKrw: number;
+  dripRevenueRatio: number;
 };
 
 const DEFAULT_IMAGE_MODEL = "__default";
@@ -32,6 +34,8 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
     ...initial,
     imageDailyLimit: String(initial.imageDailyLimit),
     chatImageEditCost: String(initial.chatImageEditCost),
+    usdKrw: String(initial.usdKrw),
+    dripRevenueRatio: String(initial.dripRevenueRatio),
   });
   const [pending, startTransition] = useTransition();
   const set = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) => setValues((v) => ({ ...v, [key]: value }));
@@ -40,11 +44,19 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
     e.preventDefault();
     if (!/^\d+$/.test(values.imageDailyLimit.trim())) return void toast.error("하루 이미지 한도는 0 이상의 정수로 입력하세요");
     if (!/^\d+$/.test(values.chatImageEditCost.trim())) return void toast.error("참조 편집 장면 이미지 가격은 0 이상의 정수로 입력하세요");
+    const usdKrw = Number(values.usdKrw);
+    const dripRevenueRatio = Number(values.dripRevenueRatio);
+    if (!values.usdKrw.trim() || !(usdKrw > 0)) return void toast.error("환율은 0보다 큰 숫자로 입력하세요");
+    if (!values.dripRevenueRatio.trim() || !(dripRevenueRatio >= 0 && dripRevenueRatio <= 1)) {
+      return void toast.error("1드립 실수령은 0~1 사이 숫자로 입력하세요");
+    }
     startTransition(async () => {
       const result = await saveAppSettings({
         ...values,
         imageDailyLimit: Number(values.imageDailyLimit),
         chatImageEditCost: Number(values.chatImageEditCost),
+        usdKrw,
+        dripRevenueRatio,
       });
       if (!result.ok) return void toast.error(result.error);
       toast.success("설정을 저장했어요");
@@ -153,6 +165,35 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
               꺼짐) 대화 모델이 고른 순간에 이미지를 본문 사이에 자동으로 그려요. &apos;태그 프롬프트&apos; 모델은 문장 대신 Danbooru
               태그로 프롬프트를 써요.
             </p>
+          </Field>
+        </div>
+      </Group>
+
+      <Group title="AI 원가" description={`AI 원가 화면에서 원가를 원으로 바꾸고 차감한 ${POINT_NAME}을 매출로 환산할 때 써요.`}>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field id="usd-krw" label="환율 (원/USD)">
+            <Input
+              id="usd-krw"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              step="any"
+              value={values.usdKrw}
+              onChange={(e) => set("usdKrw", e.target.value)}
+            />
+          </Field>
+          <Field id="drip-revenue" label={`1${POINT_NAME} 실수령 (원)`}>
+            <Input
+              id="drip-revenue"
+              type="number"
+              inputMode="decimal"
+              min={0}
+              max={1}
+              step="any"
+              value={values.dripRevenueRatio}
+              onChange={(e) => set("dripRevenueRatio", e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">보너스 {POINT_NAME}·결제 수수료를 뺀 평균 매출이에요. 1{POINT_NAME} 정가는 1원이에요.</p>
           </Field>
         </div>
       </Group>

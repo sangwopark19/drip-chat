@@ -35,6 +35,10 @@ export const SETTING_DEFAULTS = {
   signupBonusEnabled: true,
   /** 사용자당 하루 이미지 생성 한도 */
   imageDailyLimit: 50,
+  /** AI 원가 화면: 원/USD 환율 */
+  usdKrw: 1400,
+  /** AI 원가 화면: 차감한 1드립이 실제 매출로 남는 원 (보너스 드립·결제 수수료를 뺀 평균) */
+  dripRevenueRatio: 0.8,
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;

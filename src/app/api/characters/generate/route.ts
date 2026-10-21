@@ -1,8 +1,9 @@
-import { generateText } from "ai";
 import { z } from "zod";
 import type { CharacterDetails } from "@/db/schema";
-import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { isMockMode, utilityModel } from "@/lib/ai/provider";
+import { generateTextWithUsage } from "@/lib/ai/usage";
 import { CHARACTER_DESCRIPTION_MAX, CHARACTER_PROMPT_MAX, SCENARIOS_MAX } from "@/lib/config";
+import { withJosa } from "@/lib/josa";
 import { getCurrentUser } from "@/lib/session";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
 import { isSuspended } from "@/lib/moderation-options";
@@ -99,15 +100,19 @@ export async function POST(req: Request) {
   const { system, prompt, maxOutputTokens } = buildPrompt(input, allowAdult);
   let output: string;
   try {
-    const result = await generateText({
-      model: languageModel(utilityModelId()),
-      providerOptions: veniceOptions(),
-      instructions: system,
-      prompt,
-      maxOutputTokens,
-      temperature: 0.8,
-      abortSignal: req.signal,
-    });
+    const { model, providerOptions } = utilityModel();
+    const result = await generateTextWithUsage(
+      {
+        model,
+        providerOptions,
+        instructions: system,
+        prompt,
+        maxOutputTokens,
+        temperature: 0.8,
+        abortSignal: req.signal,
+      },
+      { kind: "generate", userId: current.id },
+    );
     output = stripThinking(result.text);
   } catch (error) {
     console.error("[characters/generate]", error);
@@ -337,7 +342,7 @@ function mockResult(input: GenerateRequest) {
   }
   if (input.kind === "description") {
     return {
-      text: `${name}는 겉으로는 무심해 보이지만 한번 마음을 연 사람에게는 누구보다 다정한 사람입니다. 우연히 시작된 만남이 어느새 매일의 기다림이 되어 갑니다. (모의 생성 결과입니다. VENICE_API_KEY를 설정하면 실제 AI가 작성해요.)`,
+      text: `${withJosa(name, "는")} 겉으로는 무심해 보이지만 한번 마음을 연 사람에게는 누구보다 다정한 사람입니다. 우연히 시작된 만남이 어느새 매일의 기다림이 되어 갑니다. (모의 생성 결과입니다. VENICE_API_KEY를 설정하면 실제 AI가 작성해요.)`,
     };
   }
   if (input.kind === "systemPrompt") {

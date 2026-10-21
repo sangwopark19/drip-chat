@@ -44,6 +44,7 @@ import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { deleteChatRoom, startChat } from "@/app/(main)/chat/actions";
 import { relativeTime } from "@/lib/format";
+import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import { AlbumPanel } from "./panels/album-panel";
 import { DetailedMemoryPanel } from "./panels/detailed-memory-panel";
@@ -149,7 +150,7 @@ export function ChatMenu(props: {
       <Dialog open={panel === "rooms"} onOpenChange={(o) => !o && close()}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{character.name}와의 대화방</DialogTitle>
+            <DialogTitle>{withJosa(character.name, "와")}의 대화방</DialogTitle>
             <DialogDescription>대화방마다 이야기가 따로 이어져요.</DialogDescription>
           </DialogHeader>
           <div className="flex max-h-80 flex-col gap-1 overflow-y-auto">

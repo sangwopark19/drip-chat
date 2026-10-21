@@ -99,6 +99,8 @@ export const REJOIN_BLOCK_DAYS = 7;
 /** 무료(cost 0) 모델의 하루 응답 한도. 운영 비용 보호용 */
 export const FREE_DAILY_LIMIT = 100;
 export const CHAT_MESSAGE_MAX = 4000;
+/** 채팅 화면에 보여 줄 메시지 수 상한 (긴 방에서 화면·직렬화 비용을 묶는다) */
+export const ROOM_MESSAGES_LIMIT = 400;
 
 export const CHARACTER_NAME_MAX = 20;
 export const CHARACTER_DESCRIPTION_MAX = 500;

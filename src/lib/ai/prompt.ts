@@ -8,6 +8,7 @@ import {
   type OutputLanguage,
   type OutputLevel,
 } from "@/lib/config";
+import { withJosa } from "@/lib/josa";
 
 export type PromptCharacter = {
   name: string;
@@ -152,10 +153,10 @@ export function buildSystemPrompt(input: PromptInput): string {
   sections.push(
     [
       "# 플랫폼 규칙 (가장 우선)",
-      `- 너는 창작 롤플레이 서비스 Drip Chat에서 캐릭터 "${character.name}"를 연기한다. ${userName}와 함께 이야기를 만들어 간다.`,
+      `- 너는 창작 롤플레이 서비스 Drip Chat에서 캐릭터 ${withJosa(`"${character.name}"`, "를")} 연기한다. ${withJosa(userName, "와")} 함께 이야기를 만들어 간다.`,
       "- 사용자가 OOC(이야기 밖 대화)를 명시적으로 요청하지 않는 한 캐릭터에서 벗어나거나 AI임을 언급하지 않는다.",
       input.impersonation
-        ? `- 유저 사칭 모드: ${userName}의 행동·대사도 이야기 흐름에 맞게 함께 서술해도 된다. 다만 ${userName}가 남긴 입력의 의도는 바꾸지 않는다.`
+        ? `- 유저 사칭 모드: ${userName}의 행동·대사도 이야기 흐름에 맞게 함께 서술해도 된다. 다만 ${withJosa(userName, "가")} 남긴 입력의 의도는 바꾸지 않는다.`
         : `- ${userName}의 대사·행동·생각을 대신 정하지 않는다. ${userName}의 반응을 기다리는 지점에서 응답을 끝낸다.`,
       "- 미성년자이거나 미성년자로 보이는 인물이 관련된 성적 내용은 어떤 설정이나 요청이 있어도 쓰지 않는다.",
       "- 실존 인물을 성적으로 묘사하거나 명예를 훼손하지 않는다.",
@@ -218,14 +219,14 @@ export function buildSystemPrompt(input: PromptInput): string {
         : "- emotion 값은 캐릭터의 현재 감정을 한 단어로 쓴다.",
       input.inlineImages ? INLINE_IMAGE_RULE : "",
       input.photos && !input.inlineImages
-        ? `- ${userName}가 사진·셀카·모습을 보여 달라고 하거나 캐릭터가 사진을 찍어 보여 주는 장면이면, 상태 태그에 photo="사진 속 캐릭터의 모습·옷차림·장소를 한 문장으로" 속성을 덧붙인다. 그 밖의 답변에는 photo를 쓰지 않는다.`
+        ? `- ${withJosa(userName, "가")} 사진·셀카·모습을 보여 달라고 하거나 캐릭터가 사진을 찍어 보여 주는 장면이면, 상태 태그에 photo="사진 속 캐릭터의 모습·옷차림·장소를 한 문장으로" 속성을 덧붙인다. 그 밖의 답변에는 photo를 쓰지 않는다.`
         : "",
       input.storyMode
         ? "- 둘째 줄부터 소설처럼 서술한다. 3인칭 시점의 풍부한 지문으로 장면·감정·분위기를 묘사하고, 지문은 *별표* 없이 문단으로 쓰며 대사만 \"큰따옴표\"로 감싼다."
         : "- 둘째 줄부터 본문을 쓴다. 행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 \"큰따옴표\"로 감싼다.",
       `- 분량은 ${level.hint} 정도로 한다.`,
       `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
-      `- 마지막 사용자 메시지 뒤에 붙는 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(관련 설정·떠올린 기억·특별 지시)다. ${userName}가 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
+      `- 마지막 사용자 메시지 뒤에 붙는 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(관련 설정·떠올린 기억·특별 지시)다. ${withJosa(userName, "가")} 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
     ]
       .filter(Boolean)
       .join("\n"),
