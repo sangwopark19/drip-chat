@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fillPlaceholders } from "@/lib/chat-format";
-import { withJosa } from "@/lib/josa";
+import { APP_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
+import { fixJosaAfter, withJosa } from "@/lib/josa";
 
 describe("withJosa", () => {
   const sample = (name: string) => ["가", "는", "를", "와", "으로", "랑", "아", "이여"].map((p) => withJosa(name, p)).join(" ");
@@ -78,5 +81,22 @@ describe("fillPlaceholders 조사", () => {
 
   it("대소문자·공백이 섞인 자리표시도 바꾸고, 이름은 글자 그대로 넣는다", () => {
     assert.equal(fill("{{ USER }}는 {{Char}}가 좋다.", "$&준"), "$&준은 서하가 좋다.");
+  });
+});
+
+describe("고정 이름 뒤 조사", () => {
+  // 문구는 고정 이름 뒤 조사를 글자로 적는다. 이름 값을 바꾸면 이 검사가 고칠 곳을 알려 준다 (예: 드립 → "드립를").
+  it("소스의 APP_NAME·POINT_NAME·STAR_NAME 바로 뒤 조사가 지금 값의 받침에 맞다", () => {
+    const values: Record<string, string> = { APP_NAME, POINT_NAME, STAR_NAME };
+    const wrong: string[] = [];
+    for (const file of readdirSync("src", { recursive: true, encoding: "utf8" })) {
+      if (!/\.tsx?$/.test(file)) continue;
+      for (const [index, line] of readFileSync(join("src", file), "utf8").split("\n").entries()) {
+        for (const [, key, quote, rest] of line.matchAll(/\{(APP_NAME|POINT_NAME|STAR_NAME)\}(["'”’]?)(.*)/g)) {
+          if (fixJosaAfter(values[key] + quote, rest) !== rest) wrong.push(`${file}:${index + 1} ${key}${quote}${rest.slice(0, 8)}`);
+        }
+      }
+    }
+    assert.deepEqual(wrong, []);
   });
 });

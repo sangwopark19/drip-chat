@@ -149,7 +149,7 @@ async function CharacterStats({ params }: Pick<PageProps<"/my/characters/[id]/st
       <DailyBarChart title={`일별 ${STAR_NAME} 적립`} unit={STAR_NAME} points={stars} total={sum(stars)} />
       <p className="text-xs leading-relaxed text-muted-foreground">
         대화 수는 사용자가 보낸 메시지 수예요. &lsquo;대화한 사용자&rsquo; 합계는 30일 동안 한 번 이상 대화한 사람 수라 일별 값을 더한
-        것과 다를 수 있어요. {STAR_NAME}은 다음 날 정산되어 오늘 값은 아직 0일 수 있어요.
+        것과 다를 수 있어요. {STAR_NAME}는 다음 날 정산되어 오늘 값은 아직 0일 수 있어요.
       </p>
     </>
   );
