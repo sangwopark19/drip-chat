@@ -8,6 +8,7 @@ import { characters, chatRooms, messages } from "@/db/schema";
 import { resolveModel } from "@/lib/ai/models";
 import { withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
+import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
 import { findEmotionImage, parseAssistantText, parseShortcut } from "@/lib/chat-format";
 import { chatBlock } from "@/lib/chat/access";
@@ -179,6 +180,14 @@ export async function POST(req: Request) {
   };
 
   const assistantId = regenerateTarget?.id ?? `m_${nanoid(18)}`;
+  const usageTag = {
+    kind: regenerateTarget ? "regenerate" : "chat",
+    userId: current.id,
+    roomId: room.id,
+    characterId: character.id,
+    messageId: assistantId,
+    modelId: model.id,
+  } as const;
 
   let markDone: (saved: boolean) => void = () => {};
   const done = new Promise<boolean>((resolve) => (markDone = resolve));
@@ -275,24 +284,35 @@ export async function POST(req: Request) {
         maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
         providerOptions: veniceOptions({ thinking, supportsReasoning: model.supportsReasoning }),
         onEnd: async (event) => {
+          // 스트림 오류는 onError가 이미 원가를 남겼다 (이때 onEnd에는 사용량이 없다).
           if (streamFailed || refunded || (event as { finishReason?: string }).finishReason === "error") {
             markDone(false);
             return;
           }
+          let saved = false;
           try {
-            markDone(await persist(event.text));
+            saved = await persist(event.text);
           } catch (err) {
             console.error("[chat] persist failed", err);
             // 저장하지 못한 답변은 돌려준다.
             await refund().catch((e) => console.error("[chat] refund failed", e));
-            markDone(false);
           }
+          await recordUsage({
+            ...usageTag,
+            ...textUsage(event),
+            chargedDrips: saved ? price.total : 0,
+            paidDrips: saved ? spent.paid : 0,
+            ok: saved,
+            note: saved ? "" : event.text.trim() ? "save_failed" : "empty",
+          });
+          markDone(saved);
         },
         onError: async ({ error }) => {
           console.error("[chat] stream error", error);
           streamFailed = true;
           await refund();
           markDone(false);
+          await recordUsage({ ...usageTag, ok: false, billed: false, note: failureNote(error) });
         },
       });
       // 클라이언트 연결이 끊겨도 끝까지 생성·저장한다.

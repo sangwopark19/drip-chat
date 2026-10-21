@@ -5,6 +5,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -686,6 +687,80 @@ export const imageModels = pgTable("image_models", {
   sortOrder: integer("sort_order").notNull().default(0),
   ...timestamps,
 });
+
+// ── AI 원가 ─────────────────────────────────────────────────────────────
+
+type VeniceUsd = { usd?: number; diem?: number };
+type VeniceTokenRates = { input?: VeniceUsd; cache_input?: VeniceUsd; cache_write?: VeniceUsd; output?: VeniceUsd };
+
+/** Venice /models 의 model_spec.pricing 원본 (텍스트·임베딩은 100만 토큰당, TTS는 100만 자당, 이미지는 장당 USD) */
+export type VenicePricing = VeniceTokenRates & {
+  /** 입력이 context_token_threshold를 넘으면 쓰는 단가 */
+  extended?: VeniceTokenRates & { context_token_threshold?: number };
+  /** 이미지: 해상도 구분 없는 장당 가격 */
+  generation?: VeniceUsd;
+  /** 이미지 편집: 기본 장당 가격 */
+  inpaint?: VeniceUsd;
+  /** 이미지·편집: 해상도별 장당 가격 (1K, 2K, 4K) */
+  resolutions?: Record<string, VeniceUsd>;
+  /** 이미지·편집: 해상도·품질별 장당 가격. quality를 보내지 않으면 기본 품질(high)로 청구된다 */
+  quality?: Record<string, Record<string, VeniceUsd>>;
+  /** 이미지 편집: 입력 이미지 추가 요금 (included장까지 무료) */
+  inputImages?: { included?: number; additional?: VeniceUsd };
+};
+
+/** Venice 모델 단가 (lib/ai/venice-pricing.ts가 동기화한다. 요청 경로에서는 Venice를 부르지 않고 이 표를 쓴다) */
+export const venicePrices = pgTable("venice_prices", {
+  modelId: text("model_id").primaryKey(),
+  /** Venice 모델 유형: text | embedding | image | inpaint | tts | upscale */
+  type: text("type").notNull(),
+  pricing: jsonb("pricing").$type<VenicePricing>().notNull(),
+  ...timestamps,
+});
+
+/**
+ * Venice 호출 1회의 원가 기록 (lib/ai/usage.ts). 드립 차감액과 실제 원가를 맞춰 보는 데 쓴다.
+ * 대상(방·캐릭터·메시지)이 지워져도 원가 기록은 남아야 하므로 외래 키를 두지 않는다.
+ */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id"),
+    roomId: uuid("room_id"),
+    characterId: uuid("character_id"),
+    messageId: text("message_id"),
+    /** lib/ai/usage.ts UsageKind */
+    kind: text("kind").notNull(),
+    modelId: text("model_id").notNull(),
+    /** 입력 토큰 전체 (캐시 읽기·쓰기 토큰 포함) */
+    promptTokens: integer("prompt_tokens").notNull().default(0),
+    cachedReadTokens: integer("cached_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    /** 출력 토큰 (추론 토큰 포함) */
+    completionTokens: integer("completion_tokens").notNull().default(0),
+    /** 이미지 장수, TTS 글자 수 */
+    units: integer("units").notNull().default(0),
+    /** 원가(USD). 단가가 없어 계산하지 못했으면 null (단가 동기화 때 채운다) */
+    usdCost: numeric("usd_cost", { precision: 14, scale: 8, mode: "number" }),
+    /** venice: 응답에 적힌 청구액 | price: 단가로 계산 | unbilled: 청구되지 않은 실패 */
+    costSource: text("cost_source"),
+    /** 이 호출로 사용자에게 차감한 드립 (환불했으면 0) */
+    chargedDrips: integer("charged_drips").notNull().default(0),
+    /** chargedDrips 중 유료 드립 몫 */
+    paidDrips: integer("paid_drips").notNull().default(0),
+    /** Venice가 쓸 수 있는 결과를 돌려줬는지 */
+    ok: boolean("ok").notNull().default(true),
+    /** 실패 사유·특이사항 (censored, blurred, HTTP 상태 등) */
+    note: text("note").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("ai_usage_created_idx").on(t.createdAt),
+    index("ai_usage_model_idx").on(t.modelId, t.createdAt),
+    index("ai_usage_user_idx").on(t.userId, t.createdAt),
+  ],
+);
 
 export const pointTransactions = pgTable(
   "point_transactions",

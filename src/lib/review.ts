@@ -1,10 +1,10 @@
 import "server-only";
 import { and, eq } from "drizzle-orm";
-import { generateText } from "ai";
 import { z } from "zod";
 import { db } from "@/db";
 import { characters, follows, user } from "@/db/schema";
 import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
 import { notify } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
 
@@ -98,18 +98,21 @@ function reviewText(c: ReviewTarget) {
   ].join("\n");
 }
 
-/** 보조 모델로 1차 판정한다. 응답을 해석하지 못하면 null. */
-export async function judgeCharacter(c: ReviewTarget): Promise<ReviewVerdict | null> {
+/** 보조 모델로 1차 판정한다. 응답을 해석하지 못하면 null. usage: 원가를 붙일 제작자·캐릭터 */
+export async function judgeCharacter(c: ReviewTarget, usage: UsageScope = {}): Promise<ReviewVerdict | null> {
   if (isMockMode()) return { pass: true, flags: [], reason: "" };
   try {
-    const { text } = await generateText({
-      model: languageModel(utilityModelId()),
-      instructions: REVIEW_INSTRUCTIONS,
-      prompt: reviewText(c),
-      temperature: 0,
-      maxOutputTokens: 300,
-      providerOptions: veniceOptions(),
-    });
+    const { text } = await generateTextWithUsage(
+      {
+        model: languageModel(utilityModelId()),
+        instructions: REVIEW_INSTRUCTIONS,
+        prompt: reviewText(c),
+        temperature: 0,
+        maxOutputTokens: 300,
+        providerOptions: veniceOptions(),
+      },
+      { kind: "review", ...usage },
+    );
     const cleaned = text.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "");
     const start = cleaned.indexOf("{");
     const end = cleaned.lastIndexOf("}");
@@ -134,7 +137,7 @@ export async function reviewCharacter(characterId: string, opts: { announce?: bo
   if (!c || c.status !== "published" || c.reviewStatus !== "pending") return c?.reviewStatus ?? null;
 
   // 자동 심사도 보조 모델 비용이 드므로 제작자별 하루 한도를 넘으면 운영자 확인으로 넘긴다.
-  const verdict = (await allowFeature(c.creatorId, "review")) ? await judgeCharacter(c) : null;
+  const verdict = (await allowFeature(c.creatorId, "review")) ? await judgeCharacter(c, { userId: c.creatorId, characterId: c.id }) : null;
   if (verdict?.pass) {
     const updated = await db
       .update(characters)

@@ -1,16 +1,77 @@
 import "server-only";
-import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { createOpenAICompatible, type MetadataExtractor, type OpenAICompatibleProviderSettings } from "@ai-sdk/openai-compatible";
 import { simulateReadableStream, type LanguageModel } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import type { ThinkingLevel } from "@/lib/config";
 
 export const isMockMode = () => !process.env.VENICE_API_KEY;
 
+type ConvertUsage = NonNullable<OpenAICompatibleProviderSettings["convertUsage"]>;
+type VeniceUsage = NonNullable<Parameters<ConvertUsage>[0]> & {
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+  prompt_tokens_details?: { cached_tokens?: number | null; cache_creation_input_tokens?: number | null } | null;
+};
+
+/**
+ * Venice 사용량 → AI SDK 사용량. 기본 변환은 캐시 쓰기 토큰을 버리므로 Venice 필드를 직접 읽는다.
+ * 실측(2026-10): Claude 계열은 cache_creation_input_tokens(쓰기)·cache_read_input_tokens(읽기)를, 나머지는
+ * prompt_tokens_details.cached_tokens(읽기)를 주고, prompt_tokens는 캐시 토큰을 포함한다.
+ */
+const convertVeniceUsage: ConvertUsage = (raw) => {
+  const usage = raw as VeniceUsage | null | undefined;
+  const prompt = usage?.prompt_tokens ?? undefined;
+  const completion = usage?.completion_tokens ?? undefined;
+  const cacheRead = usage?.prompt_tokens_details?.cached_tokens ?? usage?.cache_read_input_tokens ?? 0;
+  const cacheWrite = usage?.cache_creation_input_tokens ?? usage?.prompt_tokens_details?.cache_creation_input_tokens ?? 0;
+  const reasoning = usage?.completion_tokens_details?.reasoning_tokens ?? 0;
+  return {
+    inputTokens: {
+      total: prompt,
+      noCache: prompt === undefined ? undefined : Math.max(0, prompt - cacheRead - cacheWrite),
+      cacheRead,
+      cacheWrite,
+    },
+    outputTokens: {
+      total: completion,
+      text: completion === undefined ? undefined : Math.max(0, completion - reasoning),
+      reasoning,
+    },
+    raw: (usage ?? undefined) as ReturnType<ConvertUsage>["raw"],
+  };
+};
+
+/** Venice가 응답(스트림이면 마지막 청크)에 적어 주는 청구액. DIEM으로 낸 몫도 같은 단가라 더한다. */
+function reportedCost(body: unknown) {
+  const cost = (body as { cost?: { usd?: unknown; diem?: unknown } } | null)?.cost;
+  if (!cost || typeof cost.usd !== "number") return undefined;
+  return cost.usd + (typeof cost.diem === "number" ? cost.diem : 0);
+}
+
+/** 청구액을 providerMetadata.venice.costUsd로 넘긴다 (lib/ai/usage.ts가 원가로 쓴다). */
+const veniceCostExtractor: MetadataExtractor = {
+  extractMetadata: async ({ parsedBody }) => {
+    const costUsd = reportedCost(parsedBody);
+    return costUsd === undefined ? undefined : { venice: { costUsd } };
+  },
+  createStreamExtractor: () => {
+    let costUsd: number | undefined;
+    return {
+      processChunk: (chunk) => {
+        costUsd = reportedCost(chunk) ?? costUsd;
+      },
+      buildMetadata: () => (costUsd === undefined ? undefined : { venice: { costUsd } }),
+    };
+  },
+};
+
 const venice = createOpenAICompatible({
   name: "venice",
   apiKey: process.env.VENICE_API_KEY,
   baseURL: process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1",
   includeUsage: true,
+  convertUsage: convertVeniceUsage,
+  metadataExtractor: veniceCostExtractor,
 });
 
 /** Venice 모델 ID로 언어 모델을 만든다. API 키가 없으면 개발용 모의 모델을 돌려준다. */
@@ -36,9 +97,13 @@ export function adultTagModelId() {
   return process.env.VENICE_ADULT_TAG_MODEL ?? "gemma-4-uncensored";
 }
 
+export function embeddingModelId() {
+  return process.env.VENICE_EMBEDDING_MODEL ?? "text-embedding-multilingual-e5-large-instruct";
+}
+
 /** 세부기억 검색용 임베딩 모델 (모의 모드에서는 쓰지 않는다) */
 export function embeddingModel() {
-  return venice.embeddingModel(process.env.VENICE_EMBEDDING_MODEL ?? "text-embedding-multilingual-e5-large-instruct");
+  return venice.embeddingModel(embeddingModelId());
 }
 
 /**

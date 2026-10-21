@@ -1,6 +1,7 @@
 import { and, eq, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, deletedAccounts, notifications } from "@/db/schema";
+import { syncVenicePrices } from "@/lib/ai/venice-pricing";
 import { REJOIN_BLOCK_DAYS } from "@/lib/config";
 import { refreshCreatorGrade, settleCreatorEarnings } from "@/lib/creator";
 import { expirePointLots, kstDay, shiftDay } from "@/lib/points";
@@ -10,7 +11,8 @@ export const maxDuration = 300;
 
 /**
  * 매일 09:00 KST(00:00 UTC) 실행 (vercel.json crons).
- * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → 오래된 데이터(요청 제한·탈퇴 이력·알림) 정리.
+ * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → 오래된 데이터(요청 제한·탈퇴 이력·알림) 정리
+ * → AI 원가 계산용 Venice 단가 갱신.
  * Vercel은 CRON_SECRET이 있으면 Authorization: Bearer <CRON_SECRET>을 붙여 호출한다.
  */
 export async function GET(req: Request) {
@@ -46,5 +48,11 @@ export async function GET(req: Request) {
       ),
     );
 
-  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks });
+  // 단가 갱신이 실패해도 다른 작업 결과는 그대로 돌려준다 (기존 단가로 계속 계산한다).
+  const prices = await syncVenicePrices().catch((err: unknown) => {
+    console.error("[cron] Venice 단가 갱신 실패", err);
+    return null;
+  });
+
+  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, prices });
 }

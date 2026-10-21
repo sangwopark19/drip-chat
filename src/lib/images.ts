@@ -1,10 +1,10 @@
 import "server-only";
 import { asc, eq } from "drizzle-orm";
-import { generateText } from "ai";
 import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { imageGenerations, imageModels, type CharacterDetails, type ImageModel } from "@/db/schema";
 import { adultTagModelId, adultUtilityModelId, isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { failureNote, generateTextWithUsage, recordUsage, type UsageScope } from "@/lib/ai/usage";
 import { editImage, generateImage, VeniceMediaError, type GeneratedImage, type ImageRequest } from "@/lib/ai/venice-media";
 import { checkBadges } from "@/lib/badges";
 import { POINT_NAME } from "@/lib/config";
@@ -222,18 +222,33 @@ export async function generateImages(input: GenerateImagesInput) {
   const batchId = crypto.randomUUID();
   const results: { id: string; url: string }[] = [];
   let lastError: unknown = null;
+  // 원가 기록: 시도마다 1건. 실패한 시도는 바로, 저장까지 마친 장은 환불을 정한 뒤 차감액과 함께 남긴다.
+  const usageScope = { userId: input.userId, roomId: input.roomId, characterId: input.characterId, messageId: input.messageId };
+  const succeeded: { kind: "image" | "image_edit"; modelId: string; note: string }[] = [];
+  const attempt = <T>(kind: "image" | "image_edit", modelId: string, run: Promise<T>) =>
+    run.catch(async (err: unknown) => {
+      const billed = err instanceof VeniceMediaError && err.billed;
+      await recordUsage({ ...usageScope, kind, modelId, units: 1, ok: false, billed, note: failureNote(err) });
+      throw err;
+    });
   for (let i = 0; i < total; i++) {
+    let produced: { kind: "image" | "image_edit"; modelId: string } | null = null;
     try {
-      const generate = (timeoutMs?: number) => generateImage({ ...request, timeoutMs });
+      const generate = (timeoutMs?: number) => attempt("image", model.id, generateImage({ ...request, timeoutMs }));
       const reference = input.reference;
       const image = reference?.models.length
         ? await renderWithReference(
             reference.models,
             (editModel, timeoutMs) =>
-              editImage({ model: editModel, prompt: referencePrompt(prompt), image: reference.image, aspectRatio, safeMode: !adult, timeoutMs }),
+              attempt(
+                "image_edit",
+                editModel,
+                editImage({ model: editModel, prompt: referencePrompt(prompt), image: reference.image, aspectRatio, safeMode: !adult, timeoutMs }),
+              ),
             generate,
           )
         : { ...(await generate()), model: null };
+      produced = image.model ? { kind: "image_edit", modelId: image.model } : { kind: "image", modelId: model.id };
       const ext = image.contentType === "image/svg+xml" ? "svg" : "webp";
       const { url } = await storage().put(`gen/${input.userId}/${batchId}-${i}-${nanoid(6)}.${ext}`, image.bytes, image.contentType);
       const [row] = await db
@@ -255,9 +270,12 @@ export async function generateImages(input: GenerateImagesInput) {
         })
         .returning({ id: imageGenerations.id, url: imageGenerations.url });
       results.push(row);
+      succeeded.push({ ...produced, note: image.blurred ? "blurred" : "" });
     } catch (err) {
       lastError = err;
       console.error("[images] generation failed", err);
+      // Venice는 그렸지만 저장하지 못해 환불한 장
+      if (produced) await recordUsage({ ...usageScope, ...produced, units: 1, ok: false, note: "save_failed" });
       // 정책 위반·크레딧 부족은 나머지 장도 실패할 가능성이 높아 멈춘다.
       if (err instanceof VeniceMediaError && [402, 422].includes(err.status)) break;
     }
@@ -266,11 +284,18 @@ export async function generateImages(input: GenerateImagesInput) {
   const failed = total - results.length;
   if (failed > 0) await releaseRateLimit(quotaKey, failed);
   let balance = spent.balance;
+  let refundPaid = 0;
   if (failed > 0 && unit > 0) {
     // 실패한 몫은 보너스부터가 아니라 차감 비율대로 돌려준다.
-    const refundPaid = Math.min(spent.paid, Math.round((spent.paid / (unit * total)) * unit * failed));
+    refundPaid = Math.min(spent.paid, Math.round((spent.paid / (unit * total)) * unit * failed));
     const refundBonus = unit * failed - refundPaid;
     balance = await refundPoints(input.userId, { paid: refundPaid, bonus: refundBonus }, `이미지 생성 실패 환불 ${failed}장`);
+  }
+  // 남은 유료 드립을 성공한 장에 정수로 나눠 합계가 실제 유료 차감과 같게 한다.
+  const keptPaid = spent.paid - refundPaid;
+  for (const [i, s] of succeeded.entries()) {
+    const paidDrips = Math.floor((keptPaid * (i + 1)) / succeeded.length) - Math.floor((keptPaid * i) / succeeded.length);
+    await recordUsage({ ...usageScope, ...s, units: 1, chargedDrips: unit, paidDrips });
   }
   if (!results.length) {
     const message = lastError instanceof VeniceMediaError ? lastError.message : "이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.";
@@ -395,6 +420,8 @@ export async function suggestImagePrompt(input: {
   moment?: string;
   /** 태그 프롬프트 모델(tagPromptModel)로 그린다: 문장 대신 Danbooru 태그로 쓴다 */
   tags?: boolean;
+  /** 원가를 붙일 사용자·방·캐릭터·메시지 */
+  usage?: UsageScope;
 }) {
   const facts = [
     input.moment ? `image moment (depict exactly this): ${input.moment.slice(0, 600)}` : "",
@@ -431,14 +458,17 @@ export async function suggestImagePrompt(input: {
       ? EXPLICIT_PROMPT_INSTRUCTIONS
       : "You write prompts for an image generation model. Output one English prompt (max 70 words) describing a single adult character's appearance, outfit, pose, expression and background as an illustration (not a photograph). Never describe minors or real people. No explanations.";
   try {
-    const { text } = await generateText({
-      model: languageModel(input.explicit ? (input.tags ? adultTagModelId() : adultUtilityModelId()) : utilityModelId()),
-      instructions,
-      prompt: facts,
-      temperature: 0.7,
-      maxOutputTokens: 400,
-      providerOptions: veniceOptions(),
-    });
+    const { text } = await generateTextWithUsage(
+      {
+        model: languageModel(input.explicit ? (input.tags ? adultTagModelId() : adultUtilityModelId()) : utilityModelId()),
+        instructions,
+        prompt: facts,
+        temperature: 0.7,
+        maxOutputTokens: 400,
+        providerOptions: veniceOptions(),
+      },
+      { kind: "image_prompt", ...input.usage },
+    );
     const cleaned = text.replace(/^["'`]+|["'`]+$/g, "").trim();
     const prompt = (input.tags ? normalizeTags(cleaned) : cleaned).slice(0, 1200);
     // 모델이 빈 답을 주면 캐릭터 정보로 만든 기본 프롬프트를 쓴다.

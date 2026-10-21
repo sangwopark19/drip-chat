@@ -8,7 +8,7 @@ AI 캐릭터 롤플레이 채팅 서비스. 배포·운영 절차는 [DEPLOYMENT
 | --- | --- | --- |
 | 프레임워크 | Next.js 16 App Router (`cacheComponents`, Turbopack) | 문서: `node_modules/next/dist/docs/` |
 | UI | Tailwind CSS v4 + shadcn/ui(Radix) + lucide-react | 다크 테마 고정, 브랜드 그라디언트 `bg-brand`/`text-brand` |
-| DB | Drizzle ORM, Postgres 방언 | 로컬: PGlite(`.data/pglite`), 운영: `DATABASE_URL`(Supabase Transaction pooler) |
+| DB | Drizzle ORM, Postgres 방언 | 로컬: PGlite(`.data/pglite`), 운영: `DATABASE_URL`(Supabase Transaction pooler, postgres.js). 풀러가 겹쳐 보낸 쿼리 응답을 잃으므로 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`) |
 | 인증 | Better Auth (이메일/비밀번호, 선택적 Google) | 비밀번호 재설정·이메일 인증 메일, 회원 탈퇴(7일 재가입 제한) |
 | LLM | Vercel AI SDK v7 + `@ai-sdk/openai-compatible` → Venice.ai | 키가 없으면 Mock 모델 |
 | 이미지·음성 | Venice `/image/generate`, `/audio/speech` (`lib/ai/venice-media.ts`) | 키가 없으면 모의 이미지(SVG), 음성은 비활성 |
@@ -102,6 +102,14 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 
 조회는 `lib/queries/admin.ts`, 액션은 `lib/actions/admin-*.ts`(공용 로직 `admin-core.ts`는 server-only라 클라이언트에서 직접 부를 수 없다). 모든 페이지는 `requireAdmin()`, 모든 액션은 `currentAdmin()`으로 다시 확인한다.
 
+## AI 원가 (`ai_usage`)
+
+- Venice 호출마다 `ai_usage`에 1행을 남긴다(`lib/ai/usage.ts`): 용도(`kind`: chat·regenerate·suggest·memory·embedding·image·image_edit·image_prompt·tts·generate·preview·review), 모델, 입력·캐시 읽기·캐시 쓰기·출력(추론 포함) 토큰, 이미지 장수·TTS 글자 수(`units`), 원가(USD), 이 호출로 차감한 드립(환불했으면 0)과 그중 유료 몫, 성공 여부·사유(`note`). 대상이 지워져도 남도록 외래 키를 두지 않는다. 모의 모드는 기록하지 않는다.
+- 원가: 텍스트는 Venice가 응답(스트림이면 마지막 청크)에 적는 청구액 `cost.usd`를 `providerMetadata.venice.costUsd`로 받아 쓴다(`cost_source = venice`). 이미지·음성·임베딩은 `venice_prices` 단가로 계산한다(`price`, `lib/ai/venice-pricing.ts` `priceUsd`). AI SDK 기본 변환은 캐시 쓰기 토큰을 버리므로 `lib/ai/provider.ts`가 Venice의 `cache_creation_input_tokens`·`cache_read_input_tokens`·`prompt_tokens_details.cached_tokens`를 직접 읽는다. 실측(2026-10)에서 계산식이 Venice 청구액과 일치했다.
+- 실패: HTTP 오류는 청구되지 않은 실패(`unbilled`, 0)로, 200 응답에 검열·블러 표시가 온 이미지는 청구된 실패(`censored`)로 남긴다. 장면 이미지는 참조 편집 → 대체 편집 모델 → 텍스트 생성의 시도마다 1행이고, 차감 드립은 실제로 저장된 시도에만 붙는다. 스트림 중간 오류·사용자 중단은 사용량을 받지 못해 0으로 남는다.
+- 단가는 요청 경로에서 Venice를 부르지 않는다. `pnpm models:sync`·관리자 `/admin/costs`의 '단가 동기화'·일일 cron이 Venice `/models?type=all`의 `pricing`을 `venice_prices`에 저장하고, 단가가 없어 비어 있던 원가를 채운다. 서버는 단가표를 10분간 메모리에 둔다.
+- `/admin/costs`는 기간별(오늘·7일·30일·전체) 원가, 차감 드립, 실수령 추정(차감 드립 × 운영 설정 `dripRevenueRatio`, 기본 0.8원), 마진을 용도별·모델별·일별로 보여 준다. 원 환산은 운영 설정 `usdKrw`(기본 1,400원/USD).
+
 ## 보안 기본값
 
 - 비용이 드는 보조 기능(자동 생성·추천답변·요약·기억 수정·자동 심사·업로드)은 `allowFeature(userId, feature)`로 사용자별 요청 수를 제한한다.
@@ -112,4 +120,4 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 
 ## 정기 작업 (`/api/cron/daily`)
 
-보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신(오르기만 함) → 요청 제한 카운터·재가입 제한이 끝난 탈퇴 이력·오래된 알림 정리. 관리자 설정 화면에서 수동 실행도 할 수 있다.
+보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신(오르기만 함) → 요청 제한 카운터·재가입 제한이 끝난 탈퇴 이력·오래된 알림 정리 → AI 원가용 Venice 단가 갱신(실패해도 다른 작업 결과는 돌려준다). 관리자 설정 화면에서 수동 실행도 할 수 있다.
