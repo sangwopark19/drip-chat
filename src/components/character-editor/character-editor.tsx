@@ -68,6 +68,8 @@ export type CharacterEditorProps = {
   review?: EditorReview;
   exclusive?: ExclusiveInfo;
   exclusiveBonusRate: number;
+  /** 등록된 성인 캐릭터라 제작자가 성인 설정을 끌 수 없음 (isAdultLocked) */
+  adultLocked?: boolean;
   /** 공개 중인 캐릭터에 남아 있는 수정 초안 */
   revision?: EditorRevision | null;
   /** 새로 만들기 진입 시 이어서 만들 수 있는 최근 임시 저장 */
@@ -89,6 +91,7 @@ export function CharacterEditor({
   review: initialReview = { status: "approved", note: "" },
   exclusive: initialExclusive = null,
   exclusiveBonusRate,
+  adultLocked = false,
   revision,
   restore,
 }: CharacterEditorProps) {
@@ -363,6 +366,7 @@ export function CharacterEditor({
               published={published}
               exclusive={exclusive}
               exclusiveBonusRate={exclusiveBonusRate}
+              adultLocked={adultLocked}
               onDelete={mode === "edit" && characterId ? handleDelete : undefined}
               deleting={deleting}
             />

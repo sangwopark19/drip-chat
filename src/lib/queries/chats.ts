@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, or, sql } f
 import { connection } from "next/server";
 import { db } from "@/db";
 import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, messages, personas, userNotes } from "@/db/schema";
+import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import { coverImageUrl } from "@/lib/queries/characters";
 
@@ -166,9 +167,6 @@ export async function getRoomForUser(roomId: string, userId: string) {
     .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, userId)));
   return room ?? null;
 }
-
-/** 채팅 화면에 보여 줄 메시지 수 상한 (긴 방에서 화면·직렬화 비용을 묶는다) */
-export const ROOM_MESSAGES_LIMIT = 400;
 
 /** 최근 ROOM_MESSAGES_LIMIT개 메시지를 시간순으로 */
 export async function getRoomMessages(roomId: string, limit = ROOM_MESSAGES_LIMIT) {

@@ -2,6 +2,7 @@ import "server-only";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { SITE_IMAGE_PREFIXES } from "@/lib/chat-markdown";
 
 /**
  * 파일 저장소 추상화. STORAGE_DRIVER로 고른다.
@@ -100,6 +101,27 @@ export function storage(): StorageDriver {
         ? new SupabaseStorage()
         : new LocalStorage();
   return driver;
+}
+
+/**
+ * 답변 본문 ![](주소) 이미지로 보여 줄 수 있는 주소 접두어: 이 사이트 경로(/files/, /seed/)와 설정된 저장소의 공개 주소.
+ * 외부 호스트는 추적·불법 호스팅 위험이 있어 넣지 않는다.
+ */
+export function publicImagePrefixes(): string[] {
+  const prefixes: string[] = [...SITE_IMAGE_PREFIXES];
+  const absolute = (url: string) => {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === "https:") prefixes.push(parsed.href.endsWith("/") ? parsed.href : `${parsed.href}/`);
+    } catch {
+      // 설정이 없거나 잘못된 주소는 넣지 않는다.
+    }
+  };
+  const s3Base = (process.env.S3_PUBLIC_URL ?? "").replace(/\/$/, "");
+  if (s3Base) absolute(`${s3Base}/`);
+  const supabase = (process.env.SUPABASE_URL ?? "").replace(/\/$/, "");
+  if (supabase) absolute(`${supabase}/storage/v1/object/public/${process.env.SUPABASE_STORAGE_BUCKET ?? "uploads"}/`);
+  return prefixes;
 }
 
 /** 이 사용자가 업로드한 파일 경로인지 (프로필·게시글 이미지 검증용) */

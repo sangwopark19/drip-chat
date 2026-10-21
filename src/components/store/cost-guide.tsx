@@ -1,6 +1,7 @@
 import { Infinity as InfinityIcon } from "lucide-react";
 import { ModelCostTable } from "@/components/points/model-cost-table";
 import type { PublicModel } from "@/lib/ai/models";
+import { autoImageCost } from "@/lib/chat/pricing";
 import {
   AUTO_IMAGE_DISCOUNT,
   LOREBOOK_EXTRA_COST,
@@ -22,8 +23,19 @@ import { StoreSection } from "./section";
 
 type Row = { name: string; hint?: string; cost: string };
 
-/** 차감 안내: 모델별 기본 차감 + 부가 기능 추가 차감 + 무제한 이용권 적용 범위 */
-export function CostGuide({ models, imageModels }: { models: PublicModel[]; imageModels: PublicImageModel[] }) {
+/**
+ * 차감 안내: 모델별 기본 차감 + 부가 기능 추가 차감 + 무제한 이용권 적용 범위.
+ * sceneEditCost: 대화 장면 이미지를 캐릭터 그림 참조 편집으로 그릴 때의 정가 (참조 편집을 끄면 null)
+ */
+export function CostGuide({
+  models,
+  imageModels,
+  sceneEditCost,
+}: {
+  models: PublicModel[];
+  imageModels: PublicImageModel[];
+  sceneEditCost: number | null;
+}) {
   const p = POINT_NAME;
   const chatRows: Row[] = [
     ...OUTPUT_LEVELS.map((l) => ({
@@ -49,6 +61,15 @@ export function CostGuide({ models, imageModels }: { models: PublicModel[]; imag
   ];
   const mediaRows: Row[] = [
     { name: "음성 듣기", hint: "같은 답변을 다시 들으면 무료", cost: `100자당 ${TTS_COST_PER_100}${p}` },
+    ...(sceneEditCost !== null
+      ? [
+          {
+            name: "대화 장면 이미지",
+            hint: `캐릭터 그림을 참고해 그릴 때 · 자동 생성 장당 ${autoImageCost(sceneEditCost).toLocaleString()}${p}`,
+            cost: `장당 ${sceneEditCost.toLocaleString()}${p}`,
+          },
+        ]
+      : []),
     ...imageModels.map((m) => ({ name: `AI 이미지 · ${m.name}`, hint: m.description || undefined, cost: `장당 ${m.cost.toLocaleString()}${p}` })),
   ];
 
@@ -73,7 +94,8 @@ export function CostGuide({ models, imageModels }: { models: PublicModel[]; imag
           <h3 className="text-sm font-semibold">음성·이미지</h3>
           <CostRows rows={mediaRows} />
           <p className="text-xs text-muted-foreground">
-            대화 중 장면 이미지를 자동으로 만들면 {Math.round(AUTO_IMAGE_DISCOUNT * 100)}% 할인된 {p}이 차감돼요.
+            AI 이미지와 대화 장면 이미지는 충전한 {p}으로만 만들 수 있어요(출석·이벤트·충전 보너스 등 보너스 {p} 제외). 대화 장면 이미지를
+            자동으로 만들면 {Math.round(AUTO_IMAGE_DISCOUNT * 100)}% 할인된 {p}이 차감돼요.
           </p>
         </div>
 

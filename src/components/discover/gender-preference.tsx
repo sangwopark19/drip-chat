@@ -2,15 +2,17 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { GENDER_COOKIE } from "@/lib/config";
 import { cn } from "@/lib/utils";
 
+/** 카드 그림은 `pnpm art:generate`로 만든 public/images/preference/ 이미지 */
 const OPTIONS = [
-  { value: "all", label: "전체", emoji: "✨" },
-  { value: "female", label: "여성향", emoji: "🌙" },
-  { value: "male", label: "남성향", emoji: "🔥" },
+  { value: "all", label: "전체", image: "/images/preference/all.webp" },
+  { value: "female", label: "여성향", image: "/images/preference/female.webp" },
+  { value: "male", label: "남성향", image: "/images/preference/male.webp" },
 ];
 
 
@@ -39,13 +41,25 @@ export function GenderPreferenceDialog({ initialOpen }: { initialOpen: boolean }
               key={o.value}
               type="button"
               onClick={() => setValue(o.value)}
+              aria-pressed={value === o.value}
               className={cn(
-                "flex aspect-[4/5] flex-col items-center justify-center gap-2 rounded-xl border-2 border-border bg-muted/40 text-sm font-semibold transition",
-                value === o.value && "border-primary bg-primary/10",
+                "relative flex aspect-[4/5] items-end justify-center overflow-hidden rounded-xl border-2 border-transparent bg-muted/40 pb-3 text-sm font-semibold text-white transition",
+                value === o.value && "border-primary",
               )}
             >
-              <span className="text-3xl">{o.emoji}</span>
-              {o.label}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={o.image} alt="" className="absolute inset-0 size-full object-cover" />
+              <span aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/80 to-transparent" />
+              <span
+                aria-hidden
+                className={cn(
+                  "absolute left-2 top-2 flex size-5 items-center justify-center rounded-md border border-white/60 bg-black/40",
+                  value === o.value && "border-primary bg-primary",
+                )}
+              >
+                {value === o.value && <Check className="size-3.5" />}
+              </span>
+              <span className="relative">{o.label}</span>
             </button>
           ))}
         </div>

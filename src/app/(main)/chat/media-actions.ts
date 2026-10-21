@@ -6,6 +6,7 @@ import { db } from "@/db";
 import { imageGenerations, messages } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { IMAGE_FEEDBACK_REASONS } from "@/lib/chat/options";
+import { recordRoomEvent } from "@/lib/chat/room-events";
 import { getRoomForUser, listRoomImages } from "@/lib/queries/chats";
 import { getCurrentUser } from "@/lib/session";
 
@@ -76,11 +77,15 @@ export async function removeMessageImage(roomId: string, id: string): Promise<Ac
   if (!uuid.safeParse(roomId).success || !messageId.safeParse(id).success) return fail("잘못된 요청입니다");
   const room = await getRoomForUser(roomId, current.id);
   if (!room) return fail("대화방을 찾을 수 없습니다");
-  const updated = await db
-    .update(messages)
-    .set({ attachments: [] })
-    .where(and(eq(messages.id, id), eq(messages.roomId, roomId)))
-    .returning({ id: messages.id });
-  if (!updated.length) return fail("메시지를 찾을 수 없습니다");
+  const updated = await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(messages)
+      .set({ attachments: [] })
+      .where(and(eq(messages.id, id), eq(messages.roomId, roomId)))
+      .returning({ id: messages.id });
+    if (rows.length) await recordRoomEvent(tx, roomId, { type: "message_image", messageId: id });
+    return rows.length > 0;
+  });
+  if (!updated) return fail("메시지를 찾을 수 없습니다");
   return ok(undefined);
 }

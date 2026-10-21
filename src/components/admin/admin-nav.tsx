@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   BadgeCheck,
   Bot,
+  CircleDollarSign,
   Flag,
   Hash,
   Image as ImageIcon,
@@ -28,7 +29,13 @@ export type AdminNavCounts = { reports: number; reviews: number; adult: number; 
 type CountKey = keyof AdminNavCounts;
 
 const GROUPS: { label: string; items: { href: string; label: string; icon: typeof Users; count?: CountKey }[] }[] = [
-  { label: "개요", items: [{ href: "/admin", label: "대시보드", icon: LayoutDashboard }] },
+  {
+    label: "개요",
+    items: [
+      { href: "/admin", label: "대시보드", icon: LayoutDashboard },
+      { href: "/admin/costs", label: "AI 원가", icon: CircleDollarSign },
+    ],
+  },
   {
     label: "사용자",
     items: [

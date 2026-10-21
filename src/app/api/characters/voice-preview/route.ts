@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isMockMode } from "@/lib/ai/provider";
+import { failureNote, recordUsage } from "@/lib/ai/usage";
 import { synthesizeSpeech, VeniceMediaError } from "@/lib/ai/venice-media";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
@@ -33,12 +34,15 @@ export async function POST(req: Request) {
     return error(`미리 듣기는 하루 ${VOICE_PREVIEW_DAILY_LIMIT}번까지 할 수 있어요`, 429, "DAILY_LIMIT");
   }
 
+  const usage = { kind: "preview", userId: current.id, modelId: parsed.data.model, units: VOICE_PREVIEW_TEXT.length } as const;
   try {
     const audio = await synthesizeSpeech({ model: parsed.data.model, voice: parsed.data.voice, input: VOICE_PREVIEW_TEXT });
+    await recordUsage(usage);
     return new Response(new Uint8Array(audio.bytes), {
       headers: { "content-type": audio.contentType, "cache-control": "private, no-store" },
     });
   } catch (err) {
+    await recordUsage({ ...usage, ok: false, billed: false, note: failureNote(err) });
     if (err instanceof VeniceMediaError) return error(err.message, err.status >= 500 ? 502 : err.status);
     console.error("[characters/voice-preview]", err);
     return error("음성을 만들지 못했어요. 잠시 후 다시 시도해 주세요", 502);

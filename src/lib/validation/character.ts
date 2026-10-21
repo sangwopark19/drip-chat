@@ -13,6 +13,7 @@ import {
   SCENARIOS_MAX,
   THINKING_LEVELS,
 } from "@/lib/config";
+import { IMAGE_CODE_MAX, IMAGE_CODE_RE } from "@/lib/chat-markdown";
 import { isValidVoice } from "@/lib/voices";
 
 /*
@@ -34,6 +35,14 @@ export const EDITOR_TAB_LABELS: Record<EditorTab, string> = {
 
 export function isEditorTab(value: unknown): value is EditorTab {
   return typeof value === "string" && (EDITOR_TABS as readonly string[]).includes(value);
+}
+
+/**
+ * 등록된 성인 캐릭터는 제작자가 전체 이용가로 되돌릴 수 없다(운영자만 바꿀 수 있다).
+ * 운영자가 성인으로 지정한 캐릭터도 같다. 등록 전 초안은 자유롭게 바꿀 수 있다.
+ */
+export function isAdultLocked(saved: { isAdult: boolean; status: string } | undefined, role: string) {
+  return Boolean(saved?.isAdult && saved.status === "published" && role !== "admin");
 }
 
 /** 화면 입력 제한값 (config.ts에 없는 세부 항목) */
@@ -110,7 +119,28 @@ const imageSchema = z.object({
     .max(DRAFT_LIMITS.emotion, tooLong("감정 라벨", DRAFT_LIMITS.emotion)),
   /** 비공개 에셋 (대화 중 등장하면 그 방에서 해금) */
   hidden: z.boolean().optional(),
+  /** 이미지 코드 (답변 본문의 img:코드). 빈 값은 저장하지 않는다. */
+  code: z
+    .string()
+    .trim()
+    .max(IMAGE_CODE_MAX, tooLong("이미지 코드", IMAGE_CODE_MAX))
+    .refine((code) => !code || IMAGE_CODE_RE.test(code), "이미지 코드는 글자·숫자·_·- 만 쓸 수 있어요")
+    .optional(),
 });
+
+/** 이미지 코드는 캐릭터 안에서 겹치면 안 된다 (대소문자 무시). */
+const imagesSchema = z
+  .array(imageSchema)
+  .max(CHARACTER_IMAGES_MAX, `이미지는 ${CHARACTER_IMAGES_MAX}장까지 등록할 수 있어요`)
+  .superRefine((images, ctx) => {
+    const seen = new Set<string>();
+    images.forEach((image, index) => {
+      const key = image.code?.toLowerCase();
+      if (!key) return;
+      if (seen.has(key)) ctx.addIssue({ code: "custom", path: [index, "code"], message: `이미지 코드 '${image.code}'가 겹쳐요` });
+      seen.add(key);
+    });
+  });
 
 const scenarioSchema = z.object({
   id: idSchema,
@@ -160,7 +190,7 @@ export const characterDraftSchema = z.object({
   description: text("캐릭터 소개", CHARACTER_DESCRIPTION_MAX),
   systemPrompt: text("캐릭터 설정", CHARACTER_PROMPT_MAX),
   details: detailsSchema,
-  images: z.array(imageSchema).max(CHARACTER_IMAGES_MAX, `이미지는 ${CHARACTER_IMAGES_MAX}장까지 등록할 수 있어요`),
+  images: imagesSchema,
   scenarios: z.array(scenarioSchema).max(SCENARIOS_MAX, `시작 상황은 ${SCENARIOS_MAX}개까지 만들 수 있어요`),
   keywordBooks: z
     .array(keywordBookSchema)
@@ -343,7 +373,13 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
     description: c.description,
     systemPrompt: c.systemPrompt,
     details: { ...c.details },
-    images: c.images.map((i) => ({ id: i.id, url: i.url, emotion: i.emotion, ...(i.hidden ? { hidden: true } : {}) })),
+    images: c.images.map((i) => ({
+      id: i.id,
+      url: i.url,
+      emotion: i.emotion,
+      ...(i.hidden ? { hidden: true } : {}),
+      ...(i.code ? { code: i.code } : {}),
+    })),
     scenarios: c.scenarios.length
       ? c.scenarios.map((s) => ({ ...emptyScenario(), ...s, replySuggestions: [...(s.replySuggestions ?? [])] }))
       : [emptyScenario()],

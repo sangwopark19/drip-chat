@@ -9,6 +9,7 @@ import { characters, comments, donations, user } from "@/db/schema";
 import { checkBadges } from "@/lib/badges";
 import { DONATION_MAX, DONATION_MESSAGE_MAX, DONATION_MIN, DONATION_STAR_RATE, POINT_NAME } from "@/lib/config";
 import { grantStars } from "@/lib/creator";
+import { withJosa } from "@/lib/josa";
 import { isBlockedBetween, isSuspended } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
 import { getWallet, InsufficientPointsError, refundPoints, spendPoints } from "@/lib/points";
@@ -120,7 +121,7 @@ export async function donate(input: z.input<typeof donateSchema>): Promise<Actio
     await notify(toUserId, {
       type: "donation",
       title: `${current.name}님이 ${amount.toLocaleString()}${POINT_NAME}을 후원했어요`,
-      body: message || (character ? `'${character.name}'을(를) 응원해요` : "크리에이터님을 응원해요"),
+      body: message || (character ? `${withJosa(`'${character.name}'`, "을")} 응원해요` : "크리에이터님을 응원해요"),
       href: "/me/donations",
       imageUrl: current.image,
     });

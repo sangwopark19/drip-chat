@@ -7,7 +7,7 @@
 | 운영 주소 | https://drip-chat.vercel.app |
 | Vercel 프로젝트 | `drip-chat` (팀 `sangwopark19icons-1055s-projects`) |
 | Supabase 프로젝트 | `drip-chat` (ref `utgemtckjvoozibmttai`, 서울 `ap-northeast-2`, Micro) |
-| DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement 사용 안 함) |
+| DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement 사용 안 함). postgres.js가 한 연결에 쿼리를 겹쳐 보내면(pipelining) 풀러가 응답을 잃어 요청이 멈추므로, 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`). `max_pipeline: 0`은 postgres.js 3.4.9에서 모든 트랜잭션을 깨뜨리므로 쓰지 않는다 |
 | 파일 저장 | Supabase Storage 공개 버킷 `uploads` (`STORAGE_DRIVER=supabase`) |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
 | 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily` |
@@ -23,6 +23,8 @@
 
 값을 바꾼 뒤에는 다시 배포해야 반영됩니다(`vercel deploy --prod`).
 
+`RESEND_API_KEY`가 없으면 이메일 인증 메일을 보낼 수 없어서, 가입 축하 드립과 출석·룰렛·쿠폰·친구 초대 보상의 이메일 인증 조건이 꺼집니다. 다계정 보상 남용을 막으려면 이 키와 `MAIL_FROM`을 넣으세요. 넣으면 그때부터 이메일로 가입한 계정은 인증을 마친 뒤 가입 축하 드립을 받습니다.
+
 `BETTER_AUTH_URL`은 운영 주소(인증 콜백·메일 링크 기준)입니다. 도메인을 바꾸면 이 값도 바꾸고 다시 배포합니다.
 
 ## 배포 설정 파일
@@ -32,13 +34,15 @@
 
 ## 배포 절차
 
-1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0002`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다.
+1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0006`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다. `0004_chat_generations`는 답변 이어보기·중단용 `chat_generations` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 다만 이 마이그레이션 없이 코드가 먼저 배포되면 모든 대화 전송과 채팅방 화면이 실패하므로 반드시 먼저 적용합니다. `0005_chat_room_events`는 다른 탭·기기 동기화용 `chat_room_events` 테이블을 새로 만들고 `chat_rooms`에 `event_seq` 컬럼(기본값 0, 테이블 재작성 없음)을 더합니다. 이것도 코드보다 먼저 적용하지 않으면 채팅방 화면·메시지 수정·삭제·답변 저장이 실패합니다. `0006_room_inline_images`는 `chat_rooms`에 성인 본문 장면 이미지 설정 `inline_images`를 더합니다(이미 있는 방은 켜짐, 새 방은 꺼짐, 상수 기본값이라 테이블 재작성 없음). 새 코드가 이 컬럼을 읽으므로 코드보다 먼저 적용합니다.
 
    ```bash
    DATABASE_URL="<운영 연결 문자열>" pnpm db:migrate
    ```
 
-   처음 한 번은 시드도 넣습니다(관리자 계정 비밀번호는 `.env.local`의 `SEED_ADMIN_PASSWORD`). `STORAGE_DRIVER=supabase`와 Supabase 값을 함께 지정해야 시드 이미지가 Storage에 올라갑니다.
+   `DATABASE_URL`은 Vercel에 민감 값으로 저장돼 `vercel env pull`로 받을 수 없습니다. 연결 문자열이 없으면 로그인된 Supabase CLI로 같은 일을 할 수 있습니다: 임시 폴더에서 `supabase link --project-ref utgemtckjvoozibmttai --workdir <폴더>` 후 `supabase db query --linked --workdir <폴더> -f <파일>`로 마이그레이션 SQL과 `drizzle.__drizzle_migrations` 기록(`hash` = 마이그레이션 파일 전체의 sha256, `created_at` = `drizzle/meta/_journal.json`의 `when`)을 한 트랜잭션으로 넣습니다. 그러면 이후 `pnpm db:migrate`가 같은 마이그레이션을 다시 적용하지 않습니다(`0003_ai_usage`를 이렇게 적용했습니다).
+
+   처음 한 번은 시드도 넣습니다(관리자 계정 비밀번호는 `.env.local`의 `SEED_ADMIN_PASSWORD`). 시드 이미지는 `public/seed/` 정적 파일이라 배포에 함께 올라가고, Storage 업로드가 필요 없습니다.
 
 2. 배포합니다.
 
@@ -46,11 +50,22 @@
    vercel deploy --prod
    ```
 
-3. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록.
+3. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록. `0003` 이후 첫 배포라면 `/admin/costs`에서 'Venice 단가 동기화'를 한 번 눌러 단가를 받습니다(이후에는 일일 cron이 갱신합니다).
+
+### 시드 이미지 교체
+
+`public/seed/` 이미지를 바꿨다면 먼저 배포해 새 파일을 올린 뒤, 운영 DB의 시드 캐릭터·배너·크리에이터 이미지 주소를 바꿉니다. 미리보기로 바뀔 항목을 확인하고 실행합니다(직접 바꾼 이미지는 건드리지 않습니다).
+
+```bash
+DATABASE_URL="<운영 연결 문자열>" pnpm db:art --dry
+DATABASE_URL="<운영 연결 문자열>" pnpm db:art
+```
+
+연결 문자열이 없으면 `pnpm db:art --sql`이 같은 조건(예전 SVG 자리표시만 남은 행만 바꾸는)의 SQL을 출력하니 Supabase SQL 편집기에서 실행합니다.
 
 ## 운영 메모
 
-- **비용**: 텍스트·이미지·음성은 Venice 크레딧에서 차감됩니다. 무료 모델은 사용자당 하루 100회, 보조 기능은 기능별 시간당 한도가 있습니다. 결제가 꺼진 동안 드립은 가입·출석·룰렛·쿠폰·초대로만 생깁니다.
+- **비용**: 텍스트·이미지·음성은 Venice 크레딧에서 차감됩니다. 무료 모델은 사용자당 하루 100회, 보조 기능은 기능별 시간당 한도가 있습니다. 결제가 꺼진 동안 드립은 가입·출석·룰렛·쿠폰·초대로만 생깁니다. 모두 보너스 드립이라 AI 이미지·대화 장면 이미지는 만들 수 없습니다(이미지는 유료 드립만 차감, 관리자가 사용자 화면에서 유료 드립을 지급한 계정만 가능).
 - **관리자**: 시드 관리자 계정으로 로그인해 `/admin`을 씁니다. 첫 로그인 후 비밀번호를 바꾸세요(설정 → 계정).
 - **정산**: 크리에이터 수익은 매일 09:00(KST) cron이 전날분을 정산합니다. 실패하면 `/admin/settings`에서 날짜를 지정해 수동 실행합니다.
 - **백업**: Supabase 대시보드의 Database → Backups(Pro 플랜 일일 백업)를 사용합니다.
