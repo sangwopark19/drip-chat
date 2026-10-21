@@ -1,5 +1,5 @@
 import type { CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
-import { fillPlaceholders, statusTag } from "@/lib/chat-format";
+import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
 import {
   LOREBOOK_MAX_ENTRIES,
   LOREBOOK_SCAN_MESSAGES,
@@ -75,8 +75,9 @@ export function matchLorebook(books: KeywordBook[], history: PromptTurn[], limit
     .slice(0, limit);
 }
 
+/** AI가 고를 감정 라벨. 표지는 감정이 아니므로 뺀다. */
 export function emotionLabels(images: CharacterImage[]) {
-  return [...new Set(images.map((i) => i.emotion.trim()).filter(Boolean))];
+  return [...new Set(images.map((i) => i.emotion.trim()).filter((e) => e && e !== COVER_LABEL))];
 }
 
 export function buildSystemPrompt(input: PromptInput): string {

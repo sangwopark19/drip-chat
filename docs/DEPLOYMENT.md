@@ -38,7 +38,7 @@
    DATABASE_URL="<운영 연결 문자열>" pnpm db:migrate
    ```
 
-   처음 한 번은 시드도 넣습니다(관리자 계정 비밀번호는 `.env.local`의 `SEED_ADMIN_PASSWORD`). `STORAGE_DRIVER=supabase`와 Supabase 값을 함께 지정해야 시드 이미지가 Storage에 올라갑니다.
+   처음 한 번은 시드도 넣습니다(관리자 계정 비밀번호는 `.env.local`의 `SEED_ADMIN_PASSWORD`). 시드 이미지는 `public/seed/` 정적 파일이라 배포에 함께 올라가고, Storage 업로드가 필요 없습니다.
 
 2. 배포합니다.
 
@@ -47,6 +47,17 @@
    ```
 
 3. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록.
+
+### 시드 이미지 교체
+
+`public/seed/` 이미지를 바꿨다면 먼저 배포해 새 파일을 올린 뒤, 운영 DB의 시드 캐릭터·배너·크리에이터 이미지 주소를 바꿉니다. 미리보기로 바뀔 항목을 확인하고 실행합니다(직접 바꾼 이미지는 건드리지 않습니다).
+
+```bash
+DATABASE_URL="<운영 연결 문자열>" pnpm db:art --dry
+DATABASE_URL="<운영 연결 문자열>" pnpm db:art
+```
+
+연결 문자열이 없으면 `pnpm db:art --sql`이 같은 조건(예전 SVG 자리표시만 남은 행만 바꾸는)의 SQL을 출력하니 Supabase SQL 편집기에서 실행합니다.
 
 ## 운영 메모
 
