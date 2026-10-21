@@ -79,7 +79,8 @@ export async function getCheckinStatus(userId: string) {
     todayStreak,
     plus,
     preview,
-    receivedToday: todayRow ? todayRow.reward : null,
+    // 이미 받은 보상은 지급 기록 그대로 보여 준다(그 뒤 관리자가 연속 보너스 설정을 바꿔도 내역이 어긋나지 않게).
+    receivedToday: todayRow ? { total: todayRow.reward, plus: todayRow.plus } : null,
     next: nextStreakBonus(todayStreak, streakBonuses),
     board,
   };

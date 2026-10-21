@@ -41,15 +41,20 @@ export function CheckinCard({ status }: { status: Status }) {
             <p className="text-xs text-muted-foreground">
               {status.checkedToday ? "오늘 받은 보상" : "오늘 받을 보상"}{" "}
               <b className="font-semibold text-foreground tabular-nums">
-                {(status.receivedToday ?? preview.total).toLocaleString()}
+                {(status.receivedToday?.total ?? preview.total).toLocaleString()}
                 {POINT_NAME}
               </b>
-              <span className="tabular-nums">
-                {" "}
-                = 기본 {preview.base.toLocaleString()}
-                {preview.streakBonus > 0 && ` + 연속 ${preview.streakBonus.toLocaleString()}`}
-                {preview.plus > 0 && ` + 플러스 ${preview.plus.toLocaleString()}`}
-              </span>
+              {/* 받은 보상은 지급 기록만 보여 준다. 내역(기본·연속·플러스)은 지금 설정으로 계산한 받을 보상에만 붙인다. */}
+              {status.receivedToday ? (
+                status.receivedToday.plus && <span> (출석 플러스 포함)</span>
+              ) : (
+                <span className="tabular-nums">
+                  {" "}
+                  = 기본 {preview.base.toLocaleString()}
+                  {preview.streakBonus > 0 && ` + 연속 ${preview.streakBonus.toLocaleString()}`}
+                  {preview.plus > 0 && ` + 플러스 ${preview.plus.toLocaleString()}`}
+                </span>
+              )}
             </p>
           </div>
         </div>

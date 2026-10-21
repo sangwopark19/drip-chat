@@ -18,6 +18,7 @@ export const CATEGORIES = [
  * cost는 메시지 1회당 차감 드립(1드립 ≈ 1원). `pnpm models:sync`는 컨텍스트·추론 지원 여부만 갱신하고
  * cost·tier는 바꾸지 않는다 (`--add-missing` 으로 추가되는 모델만 가격 기반 추천 cost를 받는다).
  * 가격은 출시 조건(2026-10 개선안 + 유료 주력 Gemini 3.8 Flash 60드립)이고, 무료 기본은 DeepSeek V4 Flash다.
+ * 시드는 이미 있는 행을 덮어쓰지 않으므로, 운영 DB에는 scripts/ops/2026-10-21-launch-values.sql로 같은 값을 넣는다.
  * enabled: false는 목록에는 넣되 사용자에게 보이지 않게 만든다(관리자 화면에서 켤 수 있다).
  */
 export const MODELS = [
