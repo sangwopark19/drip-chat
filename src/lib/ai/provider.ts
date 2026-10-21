@@ -3,7 +3,7 @@ import { createOpenAICompatible, type MetadataExtractor, type OpenAICompatiblePr
 import { simulateReadableStream, type LanguageModel } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { developerTurnContext } from "@/lib/ai/prompt";
-import type { ThinkingLevel } from "@/lib/config";
+import { veniceOptions } from "@/lib/ai/venice-options";
 
 export const isMockMode = () => !process.env.VENICE_API_KEY;
 
@@ -86,6 +86,11 @@ export function utilityModelId() {
   return process.env.VENICE_UTILITY_MODEL ?? "z-ai-glm-5-3-flash";
 }
 
+/** 보조 작업(요약·추천 답장·자동 심사·프롬프트 생성)용 모델과 Venice 옵션. 생각을 끄되, 끌 수 없는 모델(GLM 5.3 Flash 등)은 low로 보낸다. */
+export function utilityModel(modelId = utilityModelId()) {
+  return { model: languageModel(modelId), providerOptions: veniceOptions({ model: { id: modelId } }) };
+}
+
 /** 성인 장면 이미지 프롬프트를 쓰는 무검열 모델. 일반 보조 모델은 노골적 장면을 돌려 쓰거나 거절한다. */
 export function adultUtilityModelId() {
   return process.env.VENICE_ADULT_UTILITY_MODEL ?? "venice-uncensored-1-2";
@@ -108,27 +113,7 @@ export function embeddingModel() {
   return venice.embeddingModel(embeddingModelId());
 }
 
-/**
- * Venice 전용 옵션. Venice 기본 시스템 프롬프트를 끄지 않으면 캐릭터 설정과 충돌한다.
- * https://docs.venice.ai/api-reference/endpoint/chat/completions
- */
-export function veniceOptions(opts: { thinking?: ThinkingLevel; supportsReasoning?: boolean } = {}) {
-  const thinkingOff = !opts.thinking || opts.thinking === "none";
-  // 추론 지원 여부를 모르는 보조 작업(요약·추천·프롬프트 생성)은 항상 생각을 끈다.
-  // 끄지 않으면 추론 토큰이 출력 한도를 다 써서 빈 답이 올 수 있다.
-  const canReason = opts.supportsReasoning ?? true;
-  return {
-    venice: {
-      venice_parameters: {
-        include_venice_system_prompt: false,
-        enable_web_search: "off",
-        strip_thinking_response: true,
-        ...(canReason && thinkingOff ? { disable_thinking: true } : {}),
-      },
-      ...(opts.supportsReasoning && !thinkingOff ? { reasoningEffort: opts.thinking } : {}),
-    },
-  };
-}
+export { veniceOptions };
 
 // ── 개발용 모의 모델 ─────────────────────────────────────────────────────
 

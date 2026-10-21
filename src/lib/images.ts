@@ -3,7 +3,7 @@ import { asc, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { imageGenerations, imageModels, type CharacterDetails, type ImageModel } from "@/db/schema";
-import { adultTagModelId, adultUtilityModelId, isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { adultTagModelId, adultUtilityModelId, isMockMode, utilityModel, utilityModelId } from "@/lib/ai/provider";
 import { failureNote, generateTextWithUsage, recordUsage, type UsageScope } from "@/lib/ai/usage";
 import { editImage, generateImage, VeniceMediaError, type GeneratedImage, type ImageRequest } from "@/lib/ai/venice-media";
 import { checkBadges } from "@/lib/badges";
@@ -458,14 +458,15 @@ export async function suggestImagePrompt(input: {
       ? EXPLICIT_PROMPT_INSTRUCTIONS
       : "You write prompts for an image generation model. Output one English prompt (max 70 words) describing a single adult character's appearance, outfit, pose, expression and background as an illustration (not a photograph). Never describe minors or real people. No explanations.";
   try {
+    const { model, providerOptions } = utilityModel(input.explicit ? (input.tags ? adultTagModelId() : adultUtilityModelId()) : utilityModelId());
     const { text } = await generateTextWithUsage(
       {
-        model: languageModel(input.explicit ? (input.tags ? adultTagModelId() : adultUtilityModelId()) : utilityModelId()),
+        model,
         instructions,
         prompt: facts,
         temperature: 0.7,
         maxOutputTokens: 400,
-        providerOptions: veniceOptions(),
+        providerOptions,
       },
       { kind: "image_prompt", ...input.usage },
     );

@@ -297,7 +297,7 @@ export async function POST(req: Request) {
       allowSystemInMessages: true,
       temperature: 0.9,
       maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
-      providerOptions: veniceOptions({ thinking, supportsReasoning: model.supportsReasoning }),
+      providerOptions: veniceOptions({ thinking, model }),
     },
     head: [
       {

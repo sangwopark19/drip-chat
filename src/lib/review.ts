@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { characters, follows, user } from "@/db/schema";
-import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
 import { notify } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
@@ -102,14 +102,15 @@ function reviewText(c: ReviewTarget) {
 export async function judgeCharacter(c: ReviewTarget, usage: UsageScope = {}): Promise<ReviewVerdict | null> {
   if (isMockMode()) return { pass: true, flags: [], reason: "" };
   try {
+    const { model, providerOptions } = utilityModel();
     const { text } = await generateTextWithUsage(
       {
-        model: languageModel(utilityModelId()),
+        model,
         instructions: REVIEW_INSTRUCTIONS,
         prompt: reviewText(c),
         temperature: 0,
         maxOutputTokens: 300,
-        providerOptions: veniceOptions(),
+        providerOptions,
       },
       { kind: "review", ...usage },
     );
