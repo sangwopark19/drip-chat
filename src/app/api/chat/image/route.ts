@@ -5,9 +5,12 @@ import { messages, type MessageAttachment } from "@/db/schema";
 import { parseAssistantText } from "@/lib/chat-format";
 import { plainText } from "@/lib/chat-markdown";
 import { chatBlock } from "@/lib/chat/access";
+import { claimReplyImage } from "@/lib/chat/generation";
+import { GENERATION_ID_PATTERN } from "@/lib/chat/generation-types";
 import { SCENE_IMAGE_ASPECT } from "@/lib/chat/options";
+import { autoImageCost } from "@/lib/chat/pricing";
+import { recordRoomEvent } from "@/lib/chat/room-events";
 import { loadReferenceImage, pickReferenceImage, referenceEditCost, resolveSceneImage, sceneEditModels } from "@/lib/chat/scene-image";
-import { AUTO_IMAGE_DISCOUNT } from "@/lib/config";
 import { generateImages, ImageGenerationError, suggestImagePrompt, tagPromptModel } from "@/lib/images";
 import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
@@ -22,6 +25,9 @@ const bodySchema = z.object({
   messageId: z.string().regex(/^[\w-]{1,64}$/),
   /** 자동 생성 요청 (방의 최신 답변이고 자동 생성이 켜져 있을 때만 할인) */
   auto: z.boolean().optional(),
+  /** 답변이 끝나 화면이 스스로 요청할 때(자동 생성·이미지 토글·본문 이미지 자리) 그 답변의 생성 ID.
+   * 같은 답변을 여러 화면이 보고 있어도 한 번만 만든다. */
+  generationId: z.string().regex(GENERATION_ID_PATTERN).optional(),
 });
 
 const errorResponse = (status: number, error: string, code?: string) => Response.json({ error, code }, { status });
@@ -42,6 +48,8 @@ export async function POST(req: Request) {
   if (!character) return errorResponse(403, "대화할 수 없는 캐릭터입니다", "CHAT_DISABLED");
   const block = chatBlock(character, current);
   if (block) return errorResponse(403, block.message, block.code === "suspended" ? "SUSPENDED" : "CHAT_DISABLED");
+  // 2차 창작은 보너스 드립으로만 이용하고 이미지는 충전 드립으로만 만들므로 장면 이미지를 만들 수 없다.
+  if (character.nonCommercial) return errorResponse(403, "2차 창작 캐릭터는 장면 이미지를 만들 수 없어요", "NON_COMMERCIAL");
   if (!(await rateLimit(`chat-image:${current.id}`, 6, 60))) {
     return errorResponse(429, "이미지 요청이 너무 많아요. 잠시 후 다시 시도해 주세요.", "RATE_LIMIT");
   }
@@ -53,8 +61,8 @@ export async function POST(req: Request) {
   if (!msg || msg.role !== "assistant") return errorResponse(404, "메시지를 찾을 수 없습니다");
 
   // 자동 생성 할인: 방의 최신 답변이고, 자동 생성이 켜져 있고, 아직 이미지가 없을 때만
-  let discount = 0;
-  if (parsed.data.auto) {
+  const auto = Boolean(parsed.data.auto);
+  if (auto) {
     if (!room.autoImage || !room.imagesEnabled) return errorResponse(400, "이미지 자동 생성이 꺼져 있어요", "AUTO_OFF");
     if (msg.attachments.length) return Response.json({ skipped: true });
     const [latest] = await db
@@ -64,12 +72,15 @@ export async function POST(req: Request) {
       .orderBy(desc(messages.createdAt), desc(messages.id))
       .limit(1);
     if (latest?.id !== msg.id) return errorResponse(400, "자동 생성은 가장 최근 답변에만 적용돼요", "NOT_LATEST");
-    discount = AUTO_IMAGE_DISCOUNT;
   }
 
   const allowAdult = canSeeAdult(current) && character.isAdult;
   const { model, explicit } = await resolveSceneImage(character, allowAdult);
   if (!model) return errorResponse(503, "지금은 장면 이미지를 만들 수 없어요", "NO_MODEL");
+  // 다른 화면(탭·기기)이 이미 이 답변의 이미지를 요청했으면 만들지 않는다.
+  if (parsed.data.generationId && !(await claimReplyImage(room.id, parsed.data.generationId, msg.id))) {
+    return Response.json({ skipped: true });
+  }
   try {
     const { meta, body: scene, image: inline } = parseAssistantText(msg.content);
     // 성인 장면은 참조 편집 모델(노출을 검열한다)을 거치지 않고 성인 장면 모델로 바로 그린다.
@@ -88,11 +99,13 @@ export async function POST(req: Request) {
         moment: inline?.scene,
         // 참조 편집 모델은 문장 프롬프트를 받으므로 참조 없이 그릴 때만 태그로 쓴다.
         tags: !reference && Boolean(tagPromptModel(model.id)),
+        usage: { userId: current.id, roomId: room.id, characterId: character.id, messageId: msg.id },
       }),
       reference ? loadReferenceImage(reference.url, new URL(req.url).origin) : null,
     ]);
     // 참조 그림을 실제로 읽었을 때만 참조 편집 가격을 받는다 (못 읽으면 텍스트로 그리고 모델 가격).
     const editCost = referenceBytes ? await referenceEditCost(character, explicit) : null;
+    const price = editCost ?? model.cost;
     const result = await generateImages({
       userId: current.id,
       modelId: model.id,
@@ -106,21 +119,19 @@ export async function POST(req: Request) {
       messageId: msg.id,
       allowAdult,
       explicit,
-      bonusOnly: character.nonCommercial,
-      cost: editCost ?? undefined,
-      discount,
-      description: `장면 이미지${discount ? "(자동)" : ""} · ${character.name}`,
+      cost: auto ? autoImageCost(price) : price,
+      description: `장면 이미지${auto ? "(자동)" : ""} · ${character.name}`,
       reference: referenceBytes ? { image: referenceBytes, models: editModels } : undefined,
     });
     const image = result.images[0];
     const attachment: MessageAttachment = { type: "image", url: image.url, prompt, generationId: image.id };
-    await db.update(messages).set({ attachments: [attachment] }).where(eq(messages.id, msg.id));
+    await db.transaction(async (tx) => {
+      await tx.update(messages).set({ attachments: [attachment] }).where(eq(messages.id, msg.id));
+      await recordRoomEvent(tx, room.id, { type: "message_image", messageId: msg.id });
+    });
     return Response.json({ attachment, balance: result.balance, cost: result.unitCost });
   } catch (err) {
-    if (err instanceof ImageGenerationError) {
-      const code = err.code === "INSUFFICIENT_POINTS" && character.nonCommercial ? "BONUS_ONLY" : err.code;
-      return errorResponse(err.status, err.message, code);
-    }
+    if (err instanceof ImageGenerationError) return errorResponse(err.status, err.message, err.code);
     console.error("[chat-image]", err);
     return errorResponse(502, "이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.", "GENERATION_FAILED");
   }

@@ -1,5 +1,6 @@
 import type { MessageMeta } from "@/db/schema";
 import { plainText } from "@/lib/chat-markdown";
+import { fixJosaAfter } from "@/lib/josa";
 
 /*
  * 캐릭터 응답 형식 (서버·클라이언트 공용)
@@ -151,7 +152,17 @@ export function extractDialogue(body: string) {
   return plainText(body).replace(/[ \t]+/g, " ").trim();
 }
 
-/** {{user}}, {{char}} 치환 */
+/**
+ * {{user}}, {{char}} 치환. 바로 뒤에 붙은 조사는 이름 받침에 맞춘다.
+ *   "{{user}}가 들어선다" → "민준이 들어선다" / "지우가 들어선다", "{{user}}(이)랑" → "민준이랑" / "지우랑"
+ */
 export function fillPlaceholders(text: string, names: { user: string; char: string }) {
-  return text.replaceAll(/\{\{\s*user\s*\}\}/gi, names.user).replaceAll(/\{\{\s*char\s*\}\}/gi, names.char);
+  // split의 홀수 칸은 자리표시 이름(user·char), 짝수 칸은 그 사이 글이다.
+  const parts = text.split(/\{\{\s*(user|char)\s*\}\}/i);
+  let filled = parts[0];
+  for (let i = 1; i < parts.length; i += 2) {
+    const name = parts[i].toLowerCase() === "user" ? names.user : names.char;
+    filled += name + fixJosaAfter(name, parts[i + 1]);
+  }
+  return filled;
 }

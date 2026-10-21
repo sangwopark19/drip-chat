@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { characters, commentLikes, comments, follows, likes, reports, user, userBlocks } from "@/db/schema";
 import { checkBadges } from "@/lib/badges";
+import { withJosa } from "@/lib/josa";
 import { REPORT_REASONS, REPORT_TARGETS, isBlockedBetween, isSuspended, type ReportReason } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
 import { canViewCharacter, coverImageUrl } from "@/lib/queries/characters";
@@ -66,7 +67,7 @@ export async function toggleLike(characterId: string): Promise<ActionResult<{ li
       if (await rateLimit(`notify:like:${current.id}:${characterId}`, 1, 86_400)) {
         await notify(character.creatorId, {
           type: "like",
-          title: `${current.name}님이 '${character.name}'을(를) 좋아해요`,
+          title: `${current.name}님이 ${withJosa(`'${character.name}'`, "을")} 좋아해요`,
           href: `/character/${characterId}`,
           imageUrl: character.image,
         });

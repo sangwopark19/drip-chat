@@ -23,18 +23,22 @@ export const SETTING_DEFAULTS = {
   chatImageEditFallback: "",
   /**
    * 참조 편집으로 그리는 장면 이미지 1장 정가(드립). 장면 이미지 모델 가격은 AI 이미지 화면과 같이 쓰므로 따로 둔다.
-   * 기본 200: grok 편집 원가 약 $0.072(약 104원) 기준, 자동 생성 할인(30%) 후 140드립도 원가를 넘는다.
+   * 기본 230: grok 편집 원가 약 $0.0715(약 101원) 기준 매출총이익률 약 52%, 자동 생성(17% 할인) 190드립은 약 41%.
    */
-  chatImageEditCost: 200,
+  chatImageEditCost: 230,
   /**
-   * 성인 대화(성인 인증 + 성인 캐릭터) 장면 이미지 모델: 노출·성행위까지 그대로 그리는 무검열 모델.
-   * 대화 모델이 답변 중 이미지 자리(<image scene/>)를 고르면 그 자리에 자동으로 그린다. 비우면 끈다.
+   * 성인 대화(성인 인증 + 성인 캐릭터) 장면 이미지 모델: 노출·성행위까지 그대로 그리는 무검열 모델. 비우면 끈다.
+   * 방에서 본문 장면 이미지(chat_rooms.inline_images, 새 방은 꺼짐)를 켜면 대화 모델이 답변 중 이미지 자리(<image scene/>)를 고르고 그 자리에 자동으로 그린다.
    */
   chatAdultImageModel: "qwen-image-3",
   /** 신규 가입 보너스 지급 여부 */
   signupBonusEnabled: true,
   /** 사용자당 하루 이미지 생성 한도 */
   imageDailyLimit: 50,
+  /** AI 원가 화면: 원/USD 환율 */
+  usdKrw: 1400,
+  /** AI 원가 화면: 차감한 1드립이 실제 매출로 남는 원 (보너스 드립·결제 수수료를 뺀 평균) */
+  dripRevenueRatio: 0.8,
 } as const;
 
 export type SettingKey = keyof typeof SETTING_DEFAULTS;

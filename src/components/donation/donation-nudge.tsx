@@ -1,4 +1,5 @@
 import { Gift } from "lucide-react";
+import { withJosa } from "@/lib/josa";
 import { DonateButton } from "./donate-button";
 
 /** 캐릭터 프로필의 후원 유도 카드 */
@@ -17,7 +18,7 @@ export function DonationNudge({
         <Gift className="size-5" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <p className="text-sm font-semibold">{character.name}이(가) 마음에 드셨나요?</p>
+        <p className="text-sm font-semibold">{withJosa(character.name, "가")} 마음에 드셨나요?</p>
         <p className="text-xs leading-relaxed text-muted-foreground">
           {creator.name}님에게 응원을 보내 보세요. 남긴 응원 메시지는 댓글로 함께 보여요.
         </p>

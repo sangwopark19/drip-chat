@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
@@ -5,6 +6,7 @@ import {
   index,
   integer,
   jsonb,
+  numeric,
   pgTable,
   primaryKey,
   text,
@@ -530,6 +532,11 @@ export const chatRooms = pgTable(
     imagesEnabled: boolean("images_enabled").notNull().default(true),
     /** 답변마다 장면 이미지 자동 생성 */
     autoImage: boolean("auto_image").notNull().default(false),
+    /**
+     * 성인 장면 모드의 본문 장면 이미지: 대화 모델이 답변 중 이미지 자리(<image scene/>)를 고르고 확인 없이 그린다.
+     * 새 방은 꺼짐. 테스트 기간에 만든 방은 마이그레이션(0006)에서 켜진 채로 둔다.
+     */
+    inlineImages: boolean("inline_images").notNull().default(false),
     /** 로어북 적용 개수 (기본 LOREBOOK_FREE_ENTRIES, 넘으면 추가 차감) */
     lorebookLimit: integer("lorebook_limit").notNull().default(5),
     /** 이 방에서 해금된 비공개 에셋 ID */
@@ -539,6 +546,8 @@ export const chatRooms = pgTable(
     modelId: text("model_id"),
     messageCount: integer("message_count").notNull().default(0),
     lastMessageAt: timestamp("last_message_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    /** 마지막 방 이벤트 번호 (chat_room_events.seq). 이벤트를 쓸 때 이 행을 잠가 번호 순서대로 커밋되게 한다 */
+    eventSeq: integer("event_seq").notNull().default(0),
     ...timestamps,
   },
   (t) => [
@@ -586,6 +595,64 @@ export const messages = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("messages_room_idx").on(t.roomId, t.createdAt), index("messages_created_idx").on(t.createdAt)],
+);
+
+/**
+ * 답변 생성 작업. 생성 중인 본문을 주기적으로 저장해 새로고침·다른 기기에서도 이어 보고(`GET /api/chat/[roomId]/stream`),
+ * 사용자가 누른 중단을 생성 중인 서버에 전한다. 방마다 생성 중인 작업은 하나뿐이다 (같은 방 동시 요청·중복 차감 방지).
+ */
+export const chatGenerations = pgTable(
+  "chat_generations",
+  {
+    /** 클라이언트가 만든 생성 ID (중단·이어보기에 쓴다) */
+    id: text("id").primaryKey(),
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => chatRooms.id, { onDelete: "cascade" }),
+    /** 답변 메시지 ID (재생성이면 기존 답변) */
+    messageId: text("message_id").notNull(),
+    /** submit | continue | regenerate */
+    kind: text("kind").notNull(),
+    /** streaming | done | stopped | failed | cancelled(시작 전에 중단) */
+    status: text("status").notNull().default("streaming"),
+    /** 지금까지 만든 본문 (생성 중에는 주기적으로, 끝나면 최종본) */
+    text: text("text").notNull().default(""),
+    /** 사용자가 중단을 눌렀다. 생성 중인 서버가 다음 저장 때 확인하고 멈춘다 */
+    stopRequested: boolean("stop_requested").notNull().default(false),
+    /** 입력창 이미지 토글로 보낸 요청 (답변 뒤 장면 이미지를 만든다) */
+    withImage: boolean("with_image").notNull().default(false),
+    /** 답변 뒤 장면 이미지를 이미 한 화면이 요청했다 (여러 화면이 같이 보고 있어도 한 번만 만든다) */
+    imageClaimed: boolean("image_claimed").notNull().default(false),
+    /** 차감한 드립을 돌려줬다 */
+    refunded: boolean("refunded").notNull().default(false),
+    finishedAt: timestamp("finished_at", { withTimezone: true, precision: 3 }),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("chat_generations_streaming_idx").on(t.roomId).where(sql`${t.status} = 'streaming'`),
+    index("chat_generations_room_idx").on(t.roomId, t.createdAt),
+  ],
+);
+
+/**
+ * 방 이벤트 로그. 이미 열려 있는 다른 탭·기기 화면이 `GET /api/chat/[roomId]/events`(SSE)로 받아
+ * 새로고침 없이 맞춘다 (생성 시작·끝, 메시지 수정·삭제, 후보 전환, 장면 이미지). seq는 방마다 1부터 이어진다.
+ * 메시지 내용은 담지 않고 가리키기만 한다 (받는 쪽이 그 메시지의 지금 상태를 읽는다).
+ */
+export const chatRoomEvents = pgTable(
+  "chat_room_events",
+  {
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => chatRooms.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    /** RoomEvent["type"] (lib/chat/room-event-types.ts) */
+    type: text("type").notNull(),
+    /** 종류별 내용 (메시지·생성 ID 등) */
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.roomId, t.seq] })],
 );
 
 /** 세부기억 조각: 오래된 대화 구간의 요약 */
@@ -688,6 +755,80 @@ export const imageModels = pgTable("image_models", {
   sortOrder: integer("sort_order").notNull().default(0),
   ...timestamps,
 });
+
+// ── AI 원가 ─────────────────────────────────────────────────────────────
+
+type VeniceUsd = { usd?: number; diem?: number };
+type VeniceTokenRates = { input?: VeniceUsd; cache_input?: VeniceUsd; cache_write?: VeniceUsd; output?: VeniceUsd };
+
+/** Venice /models 의 model_spec.pricing 원본 (텍스트·임베딩은 100만 토큰당, TTS는 100만 자당, 이미지는 장당 USD) */
+export type VenicePricing = VeniceTokenRates & {
+  /** 입력이 context_token_threshold를 넘으면 쓰는 단가 */
+  extended?: VeniceTokenRates & { context_token_threshold?: number };
+  /** 이미지: 해상도 구분 없는 장당 가격 */
+  generation?: VeniceUsd;
+  /** 이미지 편집: 기본 장당 가격 */
+  inpaint?: VeniceUsd;
+  /** 이미지·편집: 해상도별 장당 가격 (1K, 2K, 4K) */
+  resolutions?: Record<string, VeniceUsd>;
+  /** 이미지·편집: 해상도·품질별 장당 가격. quality를 보내지 않으면 기본 품질(high)로 청구된다 */
+  quality?: Record<string, Record<string, VeniceUsd>>;
+  /** 이미지 편집: 입력 이미지 추가 요금 (included장까지 무료) */
+  inputImages?: { included?: number; additional?: VeniceUsd };
+};
+
+/** Venice 모델 단가 (lib/ai/venice-pricing.ts가 동기화한다. 요청 경로에서는 Venice를 부르지 않고 이 표를 쓴다) */
+export const venicePrices = pgTable("venice_prices", {
+  modelId: text("model_id").primaryKey(),
+  /** Venice 모델 유형: text | embedding | image | inpaint | tts | upscale */
+  type: text("type").notNull(),
+  pricing: jsonb("pricing").$type<VenicePricing>().notNull(),
+  ...timestamps,
+});
+
+/**
+ * Venice 호출 1회의 원가 기록 (lib/ai/usage.ts). 드립 차감액과 실제 원가를 맞춰 보는 데 쓴다.
+ * 대상(방·캐릭터·메시지)이 지워져도 원가 기록은 남아야 하므로 외래 키를 두지 않는다.
+ */
+export const aiUsage = pgTable(
+  "ai_usage",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id"),
+    roomId: uuid("room_id"),
+    characterId: uuid("character_id"),
+    messageId: text("message_id"),
+    /** lib/ai/usage.ts UsageKind */
+    kind: text("kind").notNull(),
+    modelId: text("model_id").notNull(),
+    /** 입력 토큰 전체 (캐시 읽기·쓰기 토큰 포함) */
+    promptTokens: integer("prompt_tokens").notNull().default(0),
+    cachedReadTokens: integer("cached_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    /** 출력 토큰 (추론 토큰 포함) */
+    completionTokens: integer("completion_tokens").notNull().default(0),
+    /** 이미지 장수, TTS 글자 수 */
+    units: integer("units").notNull().default(0),
+    /** 원가(USD). 단가가 없어 계산하지 못했으면 null (단가 동기화 때 채운다) */
+    usdCost: numeric("usd_cost", { precision: 14, scale: 8, mode: "number" }),
+    /** venice: 응답에 적힌 청구액 | price: 단가로 계산 | unbilled: 청구되지 않은 실패 */
+    costSource: text("cost_source"),
+    /** 이 호출로 사용자에게 차감한 드립 (환불했으면 0) */
+    chargedDrips: integer("charged_drips").notNull().default(0),
+    /** chargedDrips 중 유료 드립 몫 */
+    paidDrips: integer("paid_drips").notNull().default(0),
+    /** Venice가 쓸 수 있는 결과를 돌려줬는지 */
+    ok: boolean("ok").notNull().default(true),
+    /** 실패 사유·특이사항 (censored, blurred, HTTP 상태 등) */
+    note: text("note").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("ai_usage_created_idx").on(t.createdAt),
+    index("ai_usage_model_idx").on(t.modelId, t.createdAt),
+    index("ai_usage_user_idx").on(t.userId, t.createdAt),
+  ],
+);
 
 export const pointTransactions = pgTable(
   "point_transactions",

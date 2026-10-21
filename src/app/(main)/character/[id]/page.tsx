@@ -186,7 +186,7 @@ async function CharacterProfile({
             </div>
             {character.nonCommercial && (
               <p className="rounded-xl bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                2차 창작 등 비상업 작품이라 보너스 {POINT_NAME}과 무료 모델로만 대화할 수 있어요.
+                2차 창작 등 비상업 작품이라 보너스 {POINT_NAME}과 무료 모델로만 대화할 수 있고, 대화 중 장면 이미지는 만들 수 없어요.
               </p>
             )}
           </div>

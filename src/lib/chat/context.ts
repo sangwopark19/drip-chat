@@ -1,9 +1,10 @@
 import "server-only";
-import { and, count, desc, eq, gte, isNotNull } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatRooms, messages, personas, user, userNotes, type ChatRoom } from "@/db/schema";
-import { buildSystemPrompt, matchLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
+import { buildSystemPrompt, buildTurnContext, matchLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
 import { parseShortcut } from "@/lib/chat-format";
+import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
 import { LOREBOOK_MAX_LIMIT, type OutputLanguage, type OutputLevel } from "@/lib/config";
 import { kstDay } from "@/lib/points";
@@ -73,9 +74,6 @@ export async function resolveUserNote(room: Pick<ChatRoom, "userNoteId" | "userN
   return { content: room.userNote, extended: false, title: "" };
 }
 
-/** 모델에 보내는 최근 대화의 총 글자 수 상한 (약 2만~3만 토큰) */
-const CONTEXT_CHAR_BUDGET = 60_000;
-
 /** 무료 모델로 오늘(KST) 받은 응답 수 */
 export async function freeRepliesToday(userId: string) {
   const start = new Date(`${kstDay()}T00:00:00+09:00`);
@@ -113,43 +111,47 @@ type BuildOptions = {
   direction?: string;
   /** 입력창 이미지 토글: 이번 답변이 장면 이미지로 그려진다 */
   imageRequested?: boolean;
+  /** 사진을 보여 주는 장면에 status photo 속성을 쓰게 한다 (기본: 방의 채팅 이미지 설정) */
+  photos?: boolean;
   /** 성인 장면 모드: 답변 중 이미지 자리(<image scene/>)를 고르게 한다 */
   inlineImages?: boolean;
 };
 
-/** 시스템 프롬프트와 모델 입력 메시지를 만든다. */
+/**
+ * 시스템 프롬프트와 모델 입력 메시지를 만든다.
+ * system은 대화 중 거의 바뀌지 않는 부분만 담고, 턴마다 바뀌는 로어북·세부기억·특별 지시는 context로 따로 돌려준다.
+ * 채팅 라우트는 context를 마지막 사용자 턴 뒤에 붙인다(withFormatReminder, 위치는 모델별 contextPlacement).
+ * 그래야 시스템 프롬프트와 대화 기록이 캐시에 남는다.
+ */
 export async function buildChatContext(opts: BuildOptions) {
-  // 기억 범위보다 조금 더(제외할 메시지·대화 시작점 확인용)만 최신순으로 읽는다. 긴 방에서도 요청 비용이 일정하다.
-  const fetchLimit = opts.memoryLimit + 2;
+  // 기억 범위보다 조금 더(제외할 메시지 몫)만 최신순으로 읽는다. 긴 방에서도 요청 비용이 일정하다.
   const rows = (
     await db
-      .select({ id: messages.id, role: messages.role, content: messages.content, createdAt: messages.createdAt })
+      .select({
+        id: messages.id,
+        role: messages.role,
+        content: messages.content,
+        createdAt: messages.createdAt,
+        // 방 전체 메시지 수 (창 시작점을 정하는 기준). 같은 쿼리의 독립 서브쿼리라 한 번만 세고, 본 쿼리는 최근 행만 읽는다.
+        roomTotal: sql<number>`(select count(*) from ${messages} where ${messages.roomId} = ${opts.room.id})`.mapWith(Number),
+      })
       .from(messages)
       .where(eq(messages.roomId, opts.room.id))
       .orderBy(desc(messages.createdAt), desc(messages.id))
-      .limit(fetchLimit)
+      .limit(opts.memoryLimit + 2)
   ).reverse();
-  /** 읽은 범위보다 오래된 메시지가 더 있는지 */
-  const hasOlder = rows.length === fetchLimit;
 
   const history = rows.filter((r) => r.id !== opts.excludeMessageId);
-  // 기억 범위(메시지 수)와 함께 총 글자 수에도 상한을 둔다. 메시지당 요금이 고정이라 문맥이 무한정 커지지 않게 한다.
-  let windowed = history.slice(-opts.memoryLimit);
-  let total = 0;
-  for (let i = windowed.length - 1; i >= 0; i--) {
-    total += windowed[i].content.length;
-    if (total > CONTEXT_CHAR_BUDGET) {
-      windowed = windowed.slice(i + 1);
-      break;
-    }
-  }
+  const total = (rows[0]?.roomTotal ?? 0) - (rows.length - history.length);
+  // 창 시작점을 메시지 수 기준 블록 단위로 정해 다음 블록까지 앞부분이 그대로 유지되게 한다 (프롬프트 캐시 재사용).
+  const { start, messages: windowed } = contextWindow(history, total, opts.memoryLimit);
   const scenario = opts.character.scenarios[opts.room.scenarioIndex] ?? opts.character.scenarios[0] ?? null;
   const names = { user: opts.persona.name, char: opts.character.name };
 
   const turns: PromptTurn[] = windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content }));
   // 기억 범위 안에 대화 시작점이 들어오면 첫 장면도 함께 보낸다.
   const opening = scenarioOpening(scenario, names, opts.character.images);
-  if (opening && !hasOlder && windowed.length === history.length) turns.unshift({ role: "assistant", content: opening });
+  if (opening && start === 0) turns.unshift({ role: "assistant", content: opening });
 
   // 마지막 사용자 메시지의 단축어는 모델에 지시로만 전달한다.
   let turnInstruction: string | undefined;
@@ -179,8 +181,7 @@ export async function buildChatContext(opts: BuildOptions) {
 
   // 세부기억: 문맥 밖(기억 범위 이전) 대화 요약 중 최근 대화와 관련된 조각
   let memories: { id: string; content: string }[] = [];
-  const truncated = hasOlder || windowed.length < history.length;
-  if (opts.memoryChunks && opts.memoryChunks > 0 && truncated) {
+  if (opts.memoryChunks && opts.memoryChunks > 0 && start > 0) {
     const query = turns
       .slice(-4)
       .map((t) => t.content)
@@ -196,19 +197,23 @@ export async function buildChatContext(opts: BuildOptions) {
     scenario,
     persona: opts.persona,
     userNote: note.content,
-    history: turns,
     outputLevel: opts.outputLevel,
     allowAdult: opts.allowAdult,
     // 제작자 권장 대화 모드가 있으면 그 값을 쓴다.
     storyMode: opts.character.chatSettings?.storyMode ?? opts.room.storyMode,
     language: opts.language,
     memoryBook: opts.room.memoryBook,
+    impersonation: opts.room.impersonation,
+    photos: opts.photos ?? opts.room.imagesEnabled,
+    inlineImages: opts.inlineImages,
+  });
+  const context = buildTurnContext({
+    keywordBooks: opts.character.keywordBooks,
+    names,
+    history: turns,
+    lorebookLimit,
     memories: memories.map((m) => m.content),
     turnInstruction,
-    lorebookLimit,
-    impersonation: opts.room.impersonation,
-    photos: opts.room.imagesEnabled,
-    inlineImages: opts.inlineImages,
   });
 
   // 일부 모델은 첫 메시지가 user여야 하므로 대화 시작 신호를 넣는다.
@@ -216,6 +221,7 @@ export async function buildChatContext(opts: BuildOptions) {
 
   return {
     system,
+    context,
     turns,
     names,
     note,
