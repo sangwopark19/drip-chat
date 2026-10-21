@@ -1,7 +1,14 @@
 import "./env";
 import { generateText } from "ai";
 import type { StartingScenario } from "../src/db/schema";
-import { buildSystemPrompt, buildTurnContext, scenarioOpening, withFormatReminder, type PromptTurn } from "../src/lib/ai/prompt";
+import {
+  buildSystemPrompt,
+  buildTurnContext,
+  contextPlacement,
+  scenarioOpening,
+  withFormatReminder,
+  type PromptTurn,
+} from "../src/lib/ai/prompt";
 import { isMockMode, languageModel, veniceOptions } from "../src/lib/ai/provider";
 import { contextWindow } from "../src/lib/chat/context-window";
 
@@ -9,7 +16,8 @@ import { contextWindow } from "../src/lib/chat/context-window";
  * 대화 프롬프트가 Venice 프롬프트 캐시를 다시 읽는지 실제 요청으로 확인한다 (DB를 쓰지 않는 합성 대화방).
  *   pnpm tsx --conditions=react-server scripts/cache-probe.ts [모델 ID]   기본 claude-haiku-5-5, 답변 16토큰
  * 블록 경계 턴 → 같은 블록의 다음 두 턴 순서로 보내고, 비교용으로 예전 방식(메시지 하나씩 미는 창)도 두 턴 보낸다.
- * haiku로 한 번 실행(요청 5회)하면 1센트 안팎이 든다.
+ * 턴 문맥은 채팅 라우트처럼 모델별 위치(contextPlacement)에 붙인다.
+ * haiku로 한 번 실행(요청 5회)하면 1센트 안팎, openai-gpt-6-sol은 약 10센트가 든다.
  */
 
 const MODEL = process.argv[2] ?? "claude-haiku-5-5";
@@ -81,7 +89,7 @@ function request(total: number, legacy = false) {
     memories: [`${total}번째 메시지 즈음 떠올린 기억: ${prose(total, 200)}`],
   });
   if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "(대화를 시작합니다)" });
-  return { start, system, messages: withFormatReminder(turns, character.images, { context }) };
+  return { start, system, messages: withFormatReminder(turns, character.images, { context, placement: contextPlacement(MODEL) }) };
 }
 
 type RawUsage = {
@@ -97,6 +105,7 @@ async function send(label: string, total: number, legacy = false) {
     model: languageModel(MODEL),
     instructions: system,
     messages,
+    allowSystemInMessages: true,
     maxOutputTokens: 16,
     temperature: 0,
     providerOptions: veniceOptions(),
@@ -107,14 +116,14 @@ async function send(label: string, total: number, legacy = false) {
   const write = usage.prompt_tokens_details?.cache_creation_input_tokens ?? usage.cache_creation_input_tokens ?? 0;
   const share = (n: number) => `${input ? Math.round((n / input) * 100) : 0}%`;
   console.log(
-    `${label.padEnd(26)} 기록 ${String(total).padStart(3)}개 창 ${start}~${total - 1}  입력 ${input}  읽기 ${read}(${share(read)})  쓰기 ${write}(${share(write)})  새 입력 ${input - read - write}`,
+    `${label.padEnd(26)} 기록 ${String(total).padStart(3)}개 창 ${start}~${total - 1}  입력 ${input}  읽기 ${read}(${share(read)})  쓰기 ${write}(${share(write)})  새 입력 ${input - read - write}  답변 ${JSON.stringify(result.text)}`,
   );
   return usage;
 }
 
 async function main() {
   if (isMockMode()) throw new Error("VENICE_API_KEY가 없어 실제 요청을 보낼 수 없습니다");
-  console.log(`[cache-probe] ${MODEL}, 기억 범위 ${LIMIT}`);
+  console.log(`[cache-probe] ${MODEL}, 기억 범위 ${LIMIT}, 턴 문맥 위치 ${contextPlacement(MODEL)}`);
   // 기록 41개: 창이 처음 넘쳐 블록(20개)만큼 밀린 턴. 43·45개는 같은 블록이라 앞부분이 그대로다.
   await send("블록 경계(새로 씀)", 41);
   const steady = await send("같은 블록 1", 43);

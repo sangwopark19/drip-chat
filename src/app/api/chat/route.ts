@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { characters, chatRooms, messages } from "@/db/schema";
 import { resolveModel } from "@/lib/ai/models";
-import { withFormatReminder } from "@/lib/ai/prompt";
+import { contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { checkBadges } from "@/lib/badges";
 import { findEmotionImage, parseAssistantText, parseShortcut } from "@/lib/chat-format";
@@ -270,7 +270,14 @@ export async function POST(req: Request) {
       const result = streamText({
         model: languageModel(model.id),
         instructions: system,
-        messages: withFormatReminder(turns, character.images, { photos: room.imagesEnabled, inlineImages, context }),
+        messages: withFormatReminder(turns, character.images, {
+          photos: room.imagesEnabled,
+          inlineImages,
+          context,
+          placement: contextPlacement(model.id),
+        }),
+        // 턴 문맥을 따로 보내는 모델은 서버가 만든 system 메시지가 들어간다. 저장된 메시지는 user·assistant로만 들어간다.
+        allowSystemInMessages: true,
         temperature: 0.9,
         maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
         providerOptions: veniceOptions({ thinking, supportsReasoning: model.supportsReasoning }),

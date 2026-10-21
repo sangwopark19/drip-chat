@@ -20,14 +20,47 @@ export type PromptCharacter = {
 
 export type PromptTurn = { role: "user" | "assistant"; content: string };
 
+/** 모델 입력 메시지. system은 턴 문맥을 마지막 사용자 턴 뒤에 따로 보낼 때만 들어간다(withFormatReminder). */
+export type ModelTurn = PromptTurn | { role: "system"; content: string };
+
 /*
  * 프롬프트 캐시를 위한 배치.
  * Venice는 Claude 요청의 시스템 프롬프트와 끝에서 두 번째 사용자 메시지까지를 자동으로 캐시하고, 앞부분이 글자 그대로 같을 때만 읽는다.
  * - 시스템 프롬프트(buildSystemPrompt): 대화 중 거의 바뀌지 않는 설정만 담는다(메모리북만 20개마다 바뀌어 맨 끝에 둔다).
  *   여기가 바뀌면 대화 기록 캐시까지 새로 쓴다.
- * - 턴 문맥(buildTurnContext): 턴마다 바뀌는 로어북·떠올린 기억·특별 지시. 마지막 사용자 턴 끝에 붙여(withFormatReminder)
+ * - 턴 문맥(buildTurnContext): 턴마다 바뀌는 로어북·떠올린 기억·특별 지시. 마지막 사용자 턴 뒤에 붙여(withFormatReminder)
  *   캐시 경계 뒤에 둔다. 다음 턴에는 그 메시지가 문맥 없이 원문으로 기록에 들어간다.
+ *   경계 위치가 공급사마다 달라 붙이는 곳도 모델별로 고른다(contextPlacement).
  */
+
+/**
+ * 턴 문맥·형식 리마인더를 붙이는 곳.
+ * - user: 마지막 사용자 메시지 끝. Claude는 끝에서 두 번째 사용자 메시지까지 캐시되므로 경계 뒤다.
+ * - system: 마지막 사용자 메시지 바로 뒤의 system 메시지. OpenAI(GPT-5.6 이후)는 가장 최근 사용자 메시지 끝까지를 자동 저장하고
+ *   다음 요청에서 앞선 사용자 메시지 끝의 저장본을 찾는다. 문맥을 사용자 메시지에 붙이면 다음 턴에 그 메시지가 문맥 없이 들어가
+ *   시스템 프롬프트만 읽혔다(2026-10 GPT-6 Sol 실측 32~34%). 첫 묶음 뒤의 개발자 메시지는 저장 지점이 아니다.
+ *   Venice는 system 역할을 맨 앞 지시문으로 합치므로 보내기 직전에 developer 역할로 바꾼다(provider.ts).
+ *   https://developers.openai.com/api/docs/guides/prompt-caching
+ */
+export type ContextPlacement = "user" | "system";
+
+/** OpenAI API 모델만 system에 둔다. gpt-oss는 Venice가 직접 돌리는 오픈 모델이라 다른 오픈 모델처럼 user에 둔다. */
+export function contextPlacement(modelId: string): ContextPlacement {
+  return /^openai-gpt-(?!oss)/.test(modelId) ? "system" : "user";
+}
+
+/**
+ * Venice 요청 본문에서 대화 뒤쪽 system 메시지(system 배치의 턴 문맥)를 developer 역할로 바꾼다 (공급자 transformRequestBody).
+ * Venice는 system 메시지를 모두 맨 앞 지시문으로 합쳐, 매 턴 바뀌는 문맥이 시스템 프롬프트 캐시까지 깬다(실측 읽기 0%).
+ * developer 메시지는 제자리에 두어 OpenAI가 마지막 사용자 메시지 끝까지를 저장하고 다음 턴에 읽는다(2026-10-21 실측).
+ */
+export function developerTurnContext(body: Record<string, unknown>) {
+  const { model, messages } = body;
+  if (typeof model !== "string" || contextPlacement(model) !== "system" || !Array.isArray(messages)) return body;
+  const start = messages.findIndex((m) => m.role !== "system");
+  if (start < 0) return body;
+  return { ...body, messages: messages.map((m, i) => (i > start && m.role === "system" ? { ...m, role: "developer" } : m)) };
+}
 
 export type PromptInput = {
   character: PromptCharacter;
@@ -192,7 +225,7 @@ export function buildSystemPrompt(input: PromptInput): string {
         : "- 둘째 줄부터 본문을 쓴다. 행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 \"큰따옴표\"로 감싼다.",
       `- 분량은 ${level.hint} 정도로 한다.`,
       `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
-      `- 마지막 사용자 메시지 끝의 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(관련 설정·떠올린 기억·특별 지시)다. ${userName}가 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
+      `- 마지막 사용자 메시지 뒤에 붙는 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(관련 설정·떠올린 기억·특별 지시)다. ${userName}가 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
     ]
       .filter(Boolean)
       .join("\n"),
@@ -232,15 +265,15 @@ export function buildTurnContext(input: TurnContextInput): string {
 }
 
 /**
- * 마지막 사용자 턴 끝에 턴 문맥과 출력 형식 리마인더를 붙인다 (모델 입력 전용, 저장하지 않는다).
+ * 마지막 사용자 턴 뒤에 턴 문맥과 출력 형식 리마인더를 붙인다 (모델 입력 전용, 저장하지 않는다).
  * 기록에 status 태그 없는 답변이 쌓이면 모델이 시스템 프롬프트보다 그 형식을 따라 하기 때문이다.
- * 마지막 사용자 턴은 캐시 경계 뒤라 여기 붙인 내용은 매 턴 바뀌어도 앞부분 캐시를 깨지 않는다.
+ * 붙이는 곳(placement)은 캐시 경계 뒤라 매 턴 바뀌어도 앞부분 캐시를 깨지 않는다.
  */
 export function withFormatReminder(
   turns: PromptTurn[],
   images: CharacterImage[],
-  options: { photos?: boolean; inlineImages?: boolean; context?: string } = {},
-): PromptTurn[] {
+  options: { photos?: boolean; inlineImages?: boolean; context?: string; placement?: ContextPlacement } = {},
+): ModelTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
   if (index < 0) return turns;
   const emotions = emotionLabels(images);
@@ -253,9 +286,12 @@ export function withFormatReminder(
         ? '사진을 보여 주는 장면일 때만 태그에 photo="…" 추가'
         : "",
   ].filter(Boolean);
-  const reminder = `(형식: ${rules.join(", ")})`;
-  const context = options.context?.trim() ? `\n\n${CONTEXT_OPEN}\n${options.context.trim()}\n${CONTEXT_CLOSE}` : "";
-  return turns.map((t, i) => (i === index ? { ...t, content: `${t.content}${context}\n\n${reminder}` } : t));
+  const context = options.context?.trim() ? `${CONTEXT_OPEN}\n${options.context.trim()}\n${CONTEXT_CLOSE}` : "";
+  const tail = [context, `(형식: ${rules.join(", ")})`].filter(Boolean).join("\n\n");
+  if (options.placement === "system") {
+    return [...turns.slice(0, index + 1), { role: "system", content: tail }, ...turns.slice(index + 1)];
+  }
+  return turns.map((t, i) => (i === index ? { ...t, content: `${t.content}\n\n${tail}` } : t));
 }
 
 /**

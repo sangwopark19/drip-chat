@@ -118,7 +118,8 @@ type BuildOptions = {
 /**
  * 시스템 프롬프트와 모델 입력 메시지를 만든다.
  * system은 대화 중 거의 바뀌지 않는 부분만 담고, 턴마다 바뀌는 로어북·세부기억·특별 지시는 context로 따로 돌려준다.
- * 채팅 라우트는 context를 마지막 사용자 턴에 붙인다(withFormatReminder). 그래야 시스템 프롬프트와 대화 기록이 캐시에 남는다.
+ * 채팅 라우트는 context를 마지막 사용자 턴 뒤에 붙인다(withFormatReminder, 위치는 모델별 contextPlacement).
+ * 그래야 시스템 프롬프트와 대화 기록이 캐시에 남는다.
  */
 export async function buildChatContext(opts: BuildOptions) {
   // 기억 범위보다 조금 더(제외할 메시지 몫)만 최신순으로 읽는다. 긴 방에서도 요청 비용이 일정하다.

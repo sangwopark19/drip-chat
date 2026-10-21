@@ -2,6 +2,7 @@ import "server-only";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { simulateReadableStream, type LanguageModel } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
+import { developerTurnContext } from "@/lib/ai/prompt";
 import type { ThinkingLevel } from "@/lib/config";
 
 export const isMockMode = () => !process.env.VENICE_API_KEY;
@@ -11,6 +12,7 @@ const venice = createOpenAICompatible({
   apiKey: process.env.VENICE_API_KEY,
   baseURL: process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1",
   includeUsage: true,
+  transformRequestBody: developerTurnContext,
 });
 
 /** Venice 모델 ID로 언어 모델을 만든다. API 키가 없으면 개발용 모의 모델을 돌려준다. */
