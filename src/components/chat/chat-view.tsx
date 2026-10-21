@@ -34,6 +34,9 @@ import {
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
 import { parseAssistantText } from "@/lib/chat-format";
+import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
+import type { GenerationEnd, GenerationInfo, StopResult } from "@/lib/chat/generation-types";
+import type { RoomSync } from "@/lib/chat/room-event-types";
 import { messageCost } from "@/lib/chat/pricing";
 import { BUBBLE_COLORS, LOREBOOK_FREE_ENTRIES, POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
@@ -43,10 +46,12 @@ import { ChatMenu } from "./chat-menu";
 import { ImageViewer } from "./image-viewer";
 import { MessageBody } from "./message-body";
 import { MessageItem, type MessageActions, type RegenerateMode } from "./message-item";
+import { applyRoomSyncs } from "./room-sync";
 import { TEXT_SIZE_CLASS, useChatSettings } from "./settings-store";
 import { textOf, type ChatUIMessage, type ChatViewProps, type ImageRating, type MessageExtras, type RoomState } from "./types";
+import { useRoomEvents } from "./use-room-events";
 
-type Trigger = "submit" | "continue" | "regenerate";
+type Trigger = GenerationInfo["kind"];
 type ApiError = { error?: string; code?: string };
 
 type DialogState =
@@ -62,7 +67,9 @@ const ROOM_FIELDS = [
   "storyMode",
   "impersonation",
   "imagesEnabled",
+  "multiImage",
   "autoImage",
+  "inlineImages",
   "bubble",
   "lorebookLimit",
   "memoryBookAuto",
@@ -73,6 +80,14 @@ const ROOM_FIELDS = [
 const EMPTY: never[] = [];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** 생성마다 화면이 만드는 ID (중단·이어보기에 쓴다) */
+const newGenerationId = createIdGenerator({ prefix: "g", size: 18 });
+
+/** 응답을 받다가 연결이 끊긴 것 (새로고침·네트워크·백그라운드). 서버는 계속 만들고 있어 이어 받을 수 있다. */
+function isDisconnect(err: Error) {
+  return err instanceof TypeError && /fetch|network|load failed/i.test(err.message);
+}
 
 /** JSON POST. 답변 저장이 아직 안 끝났을 수 있어 404·NOT_LATEST는 잠깐 뒤 다시 시도한다. */
 async function postJson<T>(url: string, body: unknown, retries = 1): Promise<{ ok: true; data: T } | { ok: false; status: number; data: ApiError }> {
@@ -123,7 +138,8 @@ export function ChatView(props: ChatViewProps) {
   const [extras, setExtras] = useState<Record<string, MessageExtras>>(props.initialExtras);
   const [imageRatings, setImageRatings] = useState(props.imageRatings);
   const [block, setBlock] = useState(props.block);
-  const [pointsDialog, setPointsDialog] = useState<{ bonusOnly: boolean; message: string } | null>(null);
+  /** 잔액 부족 안내. bonus: 2차 창작(보너스 드립만), paid: 이미지(충전 드립만) */
+  const [pointsDialog, setPointsDialog] = useState<{ kind: "points" | "bonus" | "paid"; message: string } | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [viewer, setViewer] = useState<{ messageId: string; attachment: MessageAttachment } | null>(null);
   const [imageLoading, setImageLoading] = useState<string[]>([]);
@@ -140,20 +156,43 @@ export function ChatView(props: ChatViewProps) {
   const lastScrollTop = useRef(0);
   const lastUserScroll = useRef(0);
   const lastTrigger = useRef<Trigger>("submit");
-  /** 이번 답변이 끝나면 장면 이미지를 만들지 (입력창 이미지 토글로 보낸 요청) */
-  const imageAfterReply = useRef(false);
-  const regenerateBase = useRef<string[]>([]);
-  const regeneratePrev = useRef<{ id: string; text: string } | null>(null);
+  /** 이 화면이 받고 있는 생성 (보낸 것 또는 이어 받는 것). 중단·이어보기·답변 뒤 이미지에 쓴다 */
+  const generationRef = useRef<GenerationInfo | null>(props.activeGeneration);
+  /** 서버가 알려 준 생성 결과 (스트림 끝 data-end) */
+  const endRef = useRef<GenerationEnd | null>(null);
+  /** 들어왔을 때 생성 중이던 답변을 이어 받는 중 (이어보기 응답이 오기 전에도 입력을 막는다) */
+  const [resuming, setResuming] = useState(Boolean(props.activeGeneration));
+  /** 화면이 다시 붙으면 이어 받을 답변이 있다 (첫 진입, 또는 받던 중 화면이 떨어짐) */
+  const pendingResume = useRef(Boolean(props.activeGeneration));
+  const resumeToken = useRef(0);
+  const resumeTries = useRef(0);
+  // 들어왔을 때 재생성 중이었다면 끝났을 때 쓸 원래 답변(후보 목록·실패 복구)은 페이지가 그린 값이다.
+  const resumedTarget =
+    props.activeGeneration?.kind === "regenerate" ? props.initialMessages.find((m) => m.id === props.activeGeneration?.messageId) : undefined;
+  const regenerateBase = useRef<string[]>(resumedTarget ? (props.initialVariants[resumedTarget.id] ?? [textOf(resumedTarget)]) : []);
+  const regeneratePrev = useRef<{ id: string; text: string } | null>(resumedTarget ? { id: resumedTarget.id, text: textOf(resumedTarget) } : null);
+  /** 이 화면이 맡은 생성 (보냈거나 이어 받은 것). 방 이벤트로 알게 된 생성 중 이것은 다시 이어 받지 않는다 */
+  const handledGenerations = useRef(new Set<string>(props.activeGeneration ? [props.activeGeneration.id] : []));
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const roomRef = useRef(room);
   const modelRef = useRef(modelId);
+  const variantsRef = useRef(variants);
+  const extrasRef = useRef(extras);
   useEffect(() => {
     roomRef.current = room;
     modelRef.current = modelId;
-  }, [room, modelId]);
+    variantsRef.current = variants;
+    extrasRef.current = extras;
+  }, [room, modelId, variants, extras]);
 
   const readOnly = block !== null;
   const hideContent = block?.code === "adult";
+  // 답변 본문 이미지: 보이는 에셋(잠긴 비공개 에셋 제외)의 코드와 허용된 주소만. 메모된 메시지가 다시 그려지지 않게 묶어 둔다.
+  const { imagesEnabled, multiImage } = room;
+  const bodyImages = useMemo(
+    () => bodyImageOptions(character.images, props.imagePrefixes, { imagesEnabled, multiImage }),
+    [character.images, props.imagePrefixes, imagesEnabled, multiImage],
+  );
 
   // ── 채팅방 설정 (낙관적 반영 → 서버 저장, 실패하면 되돌린다) ──────────
   const patchRoom = useCallback((patch: Partial<RoomState>, opts?: { local?: boolean }) => {
@@ -204,6 +243,12 @@ export function ChatView(props: ChatViewProps) {
     () =>
       new DefaultChatTransport<ChatUIMessage>({
         api: "/api/chat",
+        // 이어보기: 이 화면이 아는 생성(resumeStream body.generationId)이면 끝났어도 결과를 받고,
+        // 모르면 방에서 생성 중인 답변을 받는다.
+        prepareReconnectToStreamRequest: ({ id, body }) => {
+          const gen = typeof body?.generationId === "string" ? `?gen=${encodeURIComponent(body.generationId)}` : "";
+          return { api: `/api/chat/${encodeURIComponent(id)}/stream${gen}` };
+        },
         prepareSendMessagesRequest: ({ messages, trigger, body }) => {
           const last = messages[messages.length - 1];
           const continueStory = Boolean(body?.continueStory);
@@ -236,9 +281,11 @@ export function ChatView(props: ChatViewProps) {
     const message = info?.error ?? fallback;
     switch (info?.code) {
       case "INSUFFICIENT_POINTS":
-        return setPointsDialog({ bonusOnly: false, message });
+        return setPointsDialog({ kind: "points", message });
       case "BONUS_ONLY":
-        return setPointsDialog({ bonusOnly: true, message });
+        return setPointsDialog({ kind: "bonus", message });
+      case "PAID_ONLY":
+        return setPointsDialog({ kind: "paid", message });
       case "SUSPENDED":
         setBlock({ code: "suspended", message });
         return void toast.error(message);
@@ -250,17 +297,30 @@ export function ChatView(props: ChatViewProps) {
     }
   };
 
-  const { messages, sendMessage, regenerate, stop, status, setMessages, clearError } = useChat<ChatUIMessage>({
+  const { messages, sendMessage, regenerate, resumeStream, stop, status, setMessages, clearError } = useChat<ChatUIMessage>({
     id: props.room.id,
     messages: props.initialMessages,
     transport,
     generateId: createIdGenerator({ prefix: "u", size: 18 }),
     onData: (part) => {
       if (part.type === "data-points") setPoints(part.data.balance);
+      if (part.type === "data-generation") {
+        // 서버가 정한 답변 ID·종류 (이어 받을 때는 여기서 처음 안다)
+        generationRef.current = part.data;
+        handledGenerations.current.add(part.data.id);
+        lastTrigger.current = part.data.kind;
+        setTrigger(part.data.kind);
+      }
+      if (part.type === "data-end") endRef.current = part.data;
     },
     onError: (err) => {
+      // 연결만 끊겼다: 서버는 계속 만들고 있으니 onFinish에서 이어 받는다.
+      if (isDisconnect(err) && generationRef.current) return;
       const info = parseError(err);
-      handleApiError(info, "응답을 받지 못했어요. 잠시 후 다시 시도해 주세요.");
+      const busyElsewhere = info?.code === "GENERATING";
+      generationRef.current = null;
+      if (busyElsewhere) toast.message(info.error ?? "다른 화면에서 답변을 만들고 있어요", { description: "만들고 있는 답변을 이어서 보여 드릴게요." });
+      else handleApiError(info, "응답을 받지 못했어요. 잠시 후 다시 시도해 주세요.");
       // 서버가 요청을 거절했다면(사용자 메시지 미저장) 낙관적으로 추가한 메시지를 되돌린다.
       if (info && lastTrigger.current === "submit") {
         setMessages((prev) => {
@@ -272,43 +332,168 @@ export function ChatView(props: ChatViewProps) {
       }
       // 재생성이 거절되면 원래 답변을 되살린다.
       if (lastTrigger.current === "regenerate" && regeneratePrev.current) restorePrevious();
+      // 같은 방에서 다른 화면(탭·기기)이 만들고 있으면 그 답변을 이어 받는다 (요청이 끝난 뒤에).
+      if (busyElsewhere) setTimeout(() => void resumeGeneration(null), 0);
     },
-    onFinish: ({ message, isAbort, isError }) => {
-      const withImage = imageAfterReply.current;
-      imageAfterReply.current = false;
+    onFinish: ({ message, isAbort, isError, isDisconnect: disconnected }) => {
+      if (disconnected && generationRef.current) return scheduleResume();
+      // 사용자가 누른 중단은 stopGeneration이 서버 결과로 마무리한다.
+      if (isAbort) return;
+      const gen = generationRef.current;
+      const end = endRef.current;
+      generationRef.current = null;
+      endRef.current = null;
+      resumeTries.current = 0;
       if (isError || message.role !== "assistant") return;
-      const kind = lastTrigger.current;
-      const text = textOf(message);
-      if (!text.trim()) {
-        if (kind === "regenerate") restorePrevious();
-        else setMessages((prev) => prev.filter((m) => m.id !== message.id));
-        if (!isAbort) toast.error(`빈 응답이 와서 ${POINT_NAME}을 돌려드렸어요.`);
-        return;
-      }
-      // 이어쓰기 응답은 직전 답변 뒤에 이어 붙어 오므로 이번 단계만 남긴다.
-      if (kind === "continue") {
-        setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, parts: [{ type: "text", text }] } : m)));
-      }
-      setVariants((v) => ({ ...v, [message.id]: kind === "regenerate" ? [...regenerateBase.current, text] : [text] }));
-      // 성인 장면 모드: 대화 모델이 본문에 이미지 자리를 넣었으면 그 자리에 바로 그린다 (Venice 채팅처럼 확인 없이).
-      const inlineImage =
-        props.inlineImages && roomRef.current.imagesEnabled && props.sceneImageCost !== null && !isAbort && Boolean(parseAssistantText(text).image);
-      if (kind === "regenerate") {
-        // 이전 답변의 장면 이미지는 대화에서 빠지고 앨범에 남는다.
-        setExtras((e) => (e[message.id] ? { ...e, [message.id]: { ...e[message.id], attachments: [] } } : e));
-        if (inlineImage) void generateScene(message.id, false, true);
-      } else {
-        setRoom((r) => ({ ...r, messageCount: r.messageCount + (kind === "submit" ? 2 : 1) }));
-        const r = roomRef.current;
-        if (r.autoImage && r.imagesEnabled && props.sceneImageCost !== null) void generateScene(message.id, true);
-        // 입력창 이미지 토글: 보낼 때 이미 동의했으므로 확인 없이 정가로 만든다. 사용자가 생성을 멈춘 답변은 그리지 않는다.
-        else if ((withImage || inlineImage) && !isAbort && r.imagesEnabled && props.sceneImageCost !== null) {
-          void generateScene(message.id, false, inlineImage);
-        }
-      }
-      router.refresh();
+      finishReply(message.id, textOf(message), gen, end);
     },
   });
+
+  /** 답변이 끝난 뒤 화면 정리: 후보 목록, 메시지 수, 답변 뒤 장면 이미지. 빈 답변이면 되돌린다. */
+  const finishReply = (id: string, text: string, gen: GenerationInfo | null, end: GenerationEnd | null) => {
+    const kind = gen?.kind ?? lastTrigger.current;
+    const stopped = end?.status === "stopped";
+    if (!text.trim()) {
+      if (kind === "regenerate") restorePrevious();
+      else setMessages((prev) => prev.filter((m) => m.id !== id));
+      if (!stopped) toast.error(`빈 응답이 와서 ${POINT_NAME}을 돌려드렸어요.`);
+      else if (end.refunded) toast.message(`답변이 나오기 전에 멈춰서 ${POINT_NAME}을 돌려드렸어요.`);
+      return;
+    }
+    // 이어쓰기 응답은 직전 답변 뒤에 이어 붙어 오므로 이번 단계만 남긴다.
+    if (kind === "continue") {
+      setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, parts: [{ type: "text", text }] } : m)));
+    }
+    setVariants((v) => ({ ...v, [id]: kind === "regenerate" ? [...regenerateBase.current, text] : [text] }));
+    // 답변 뒤 이미지는 여러 화면이 같이 보고 있어도 한 번만 만든다 (생성 ID로 서버가 확인).
+    const generationId = gen?.id;
+    // 성인 장면 모드: 대화 모델이 본문에 이미지 자리를 넣었으면 그 자리에 바로 그린다 (Venice 채팅처럼 확인 없이).
+    // 성인 장면 모드에서 본문 장면 이미지를 켠 방: 대화 모델이 본문에 이미지 자리를 넣었으면 그 자리에 바로 그린다 (Venice 채팅처럼 확인 없이).
+    const inlineImage =
+      props.explicitScene &&
+      roomRef.current.imagesEnabled &&
+      roomRef.current.inlineImages &&
+      props.sceneImageCost !== null &&
+      !stopped &&
+      Boolean(parseAssistantText(text).image);
+    if (kind === "regenerate") {
+      // 이전 답변의 장면 이미지는 대화에서 빠지고 앨범에 남는다.
+      setExtras((e) => (e[id] ? { ...e, [id]: { ...e[id], attachments: [] } } : e));
+      if (inlineImage) void generateScene(id, false, true, generationId);
+    } else {
+      setRoom((r) => ({ ...r, messageCount: r.messageCount + (kind === "submit" ? 2 : 1) }));
+      const r = roomRef.current;
+      if (r.autoImage && r.imagesEnabled && props.sceneImageCost !== null) void generateScene(id, true, true, generationId);
+      // 입력창 이미지 토글: 보낼 때 이미 동의했으므로 확인 없이 정가로 만든다. 사용자가 생성을 멈춘 답변은 그리지 않는다.
+      else if ((gen?.withImage || inlineImage) && !stopped && r.imagesEnabled && props.sceneImageCost !== null) {
+        void generateScene(id, false, inlineImage, generationId);
+      }
+    }
+    router.refresh();
+  };
+
+  /** 받던 답변을 버리고 원래대로 (재생성이면 이전 답변, 아니면 답변 자리를 지운다) */
+  const discardReply = (id: string, kind: Trigger) => {
+    if (kind === "regenerate") restorePrevious();
+    else setMessages((prev) => prev.filter((m) => m.id !== id));
+  };
+
+  /** 재생성 답변을 이어 받기 전에, 끝났을 때 쓸 원래 답변(후보 목록·실패 복구)을 지금 화면 상태로 잡아 둔다. */
+  const captureRegenerateTarget = (target: ChatUIMessage | undefined, list = variantsRef.current) => {
+    regeneratePrev.current = target ? { id: target.id, text: textOf(target) } : null;
+    regenerateBase.current = target ? (list[target.id] ?? [textOf(target)]) : [];
+  };
+
+  /**
+   * 생성 중인 답변을 이어 받는다 (들어왔을 때·화면이 다시 붙을 때·연결이 끊긴 뒤·다른 화면이 만들고 있을 때).
+   * 부르는 곳은 모두 이전 요청이 멈추거나 끝난 뒤이고, 겹친 이어보기는 SDK가 앞의 것을 끊는다.
+   * (숨겨졌다 다시 보인 화면의 status는 아직 'streaming'일 수 있어 status로 막지 않는다.)
+   * 이어보기는 그 답변을 비우고 처음부터 다시 채우므로, 재생성이면 끝났을 때 쓸 원래 답변이 먼저 잡혀 있어야 한다
+   * (이 화면이 보낸 것은 보낼 때, 들어왔을 때 받은 것은 페이지 값으로, 방 이벤트로 안 것은 applySyncs에서, 종류를 모르면 여기서).
+   */
+  const resumeGeneration = async (info?: GenerationInfo | null) => {
+    if (info !== undefined) generationRef.current = info;
+    // 다른 화면이 만들고 있는 답변: 종류를 아직 모르니 재생성일 때를 대비해 마지막 답변을 잡아 둔다.
+    if (info === null) captureRegenerateTarget(messagesRef.current.findLast((m) => m.role === "assistant"));
+    const gen = generationRef.current;
+    endRef.current = null;
+    if (gen) {
+      handledGenerations.current.add(gen.id);
+      lastTrigger.current = gen.kind;
+      setTrigger(gen.kind);
+    }
+    stickToBottom.current = true;
+    const token = ++resumeToken.current;
+    setResuming(true);
+    try {
+      await resumeStream(gen ? { body: { generationId: gen.id } } : undefined);
+    } finally {
+      if (resumeToken.current === token) setResuming(false);
+    }
+  };
+
+  /** 연결이 끊긴 답변을 다시 받는다. 화면이 보일 때 조금 기다렸다가 시도한다. */
+  const scheduleResume = () => {
+    if (resumeTries.current >= 5) {
+      generationRef.current = null;
+      return void toast.error("연결이 끊겨 답변을 받지 못했어요", { description: "새로고침하면 저장된 답변을 볼 수 있어요." });
+    }
+    const run = () => {
+      resumeTries.current += 1;
+      void resumeGeneration();
+    };
+    if (document.visibilityState === "visible") return void setTimeout(run, 1000 * (resumeTries.current + 1));
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", onVisible);
+      run();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+  };
+
+  /**
+   * 사용자가 누른 중단. 화면의 수신을 멈추고 서버의 생성도 멈춘 뒤, 서버에 남은 결과로 맞춘다.
+   * 본문이 나온 뒤면 받은 부분까지 저장되고, 나오기 전이면 차감한 드립을 돌려받는다.
+   */
+  const stopGeneration = async () => {
+    const gen = generationRef.current;
+    void stop();
+    if (!gen) return;
+    const res = await postJson<StopResult>(`/api/chat/${encodeURIComponent(props.room.id)}/stop`, { generationId: gen.id }, 0);
+    generationRef.current = null;
+    endRef.current = null;
+    if (!res.ok) return void toast.error(res.data.error ?? "멈추지 못했어요. 새로고침해 주세요.");
+    const result = res.data;
+    setPoints(result.balance);
+    const id = result.messageId || gen.messageId;
+    if (result.status === "streaming") {
+      // 아직 멈추는 중이면 끝날 때까지 이어 본다.
+      return void resumeGeneration({ ...gen, messageId: id });
+    }
+    if (result.text) {
+      // 화면에 다 오기 전에 멈췄을 수 있어 서버에 저장된 답변으로 맞춘다.
+      const parts = [{ type: "text" as const, text: result.text }];
+      setMessages((prev) =>
+        prev.some((m) => m.id === id) ? prev.map((m) => (m.id === id ? { ...m, parts } : m)) : [...prev, { id, role: "assistant", parts }],
+      );
+      return finishReply(id, result.text, { ...gen, messageId: id }, { status: result.status === "done" ? "done" : "stopped", refunded: false });
+    }
+    if (result.status === "cancelled") {
+      // 서버에 닿기 전에 멈췄다: 아무것도 저장·차감되지 않았다.
+      if (gen.kind === "submit") {
+        setMessages((prev) => {
+          const last = prev[prev.length - 1];
+          if (last?.role !== "user") return prev;
+          setInput(textOf(last));
+          return prev.slice(0, -1);
+        });
+      } else if (gen.kind === "regenerate") restorePrevious();
+      return;
+    }
+    discardReply(id, gen.kind);
+    if (result.status === "failed") toast.error(`응답을 만들지 못했어요. 차감한 ${POINT_NAME}은 돌려드렸어요.`);
+    else if (result.refunded) toast.message(`답변이 나오기 전에 멈춰서 ${POINT_NAME}을 돌려드렸어요.`);
+  };
 
   const restorePrevious = () => {
     const prev = regeneratePrev.current;
@@ -321,11 +506,77 @@ export function ChatView(props: ChatViewProps) {
     regeneratePrev.current = null;
   };
 
-  const busy = status === "submitted" || status === "streaming";
+  const busy = status === "submitted" || status === "streaming" || resuming;
   const userTurns = messages.filter((m) => m.role === "user").length;
   const selectedModel = props.models.find((m) => m.id === modelId) ?? props.models[0];
   const lastMessage = messages[messages.length - 1];
-  const pendingReply = status === "submitted" && (lastMessage?.role === "user" || trigger === "continue");
+  const waiting = status === "submitted" || (resuming && status !== "streaming");
+  const pendingReply = waiting && (lastMessage?.role === "user" || trigger === "continue");
+
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  // ── 다른 탭·기기 화면과 맞추기 (방 이벤트) ───────────────────────────
+  // 받거나 보내는 중에는 모아 두었다가 끝난 뒤 반영한다 (스트리밍 중인 답변과 겹치지 않게).
+  const pendingSyncs = useRef<RoomSync[]>([]);
+  const busyRef = useRef(busy);
+  const applySyncs = () => {
+    if (!pendingSyncs.current.length) return;
+    const syncs = pendingSyncs.current;
+    pendingSyncs.current = [];
+    const result = applyRoomSyncs(
+      { messages: messagesRef.current, variants: variantsRef.current, extras: extrasRef.current },
+      syncs,
+      (id) => handledGenerations.current.has(id),
+    );
+    // 묶음은 1초 이상 간격으로 오므로 다음 반영 전에 화면이 다시 그려져 ref도 새 상태가 된다.
+    const { state } = result;
+    if (result.changed.messages) setMessages(state.messages);
+    if (result.changed.variants) setVariants(state.variants);
+    if (result.changed.extras) setExtras(state.extras);
+    if (result.messageCount !== null) {
+      const messageCount = result.messageCount;
+      setRoom((r) => (r.messageCount === messageCount ? r : { ...r, messageCount }));
+    }
+    // 다른 화면이 만들고 있는 답변을 이어 받는다.
+    const info = result.resume;
+    if (info) {
+      if (info.kind === "regenerate") captureRegenerateTarget(state.messages.find((m) => m.id === info.messageId), state.variants);
+      void resumeGeneration(info);
+    }
+  };
+  useEffect(() => {
+    busyRef.current = busy;
+    if (!busy) applySyncs();
+    // busy가 바뀔 때만 실행한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [busy]);
+  useRoomEvents({
+    roomId: props.room.id,
+    seq: props.syncSeq,
+    enabled: !hideContent,
+    onSync: (sync) => {
+      pendingSyncs.current.push(sync);
+      if (!busyRef.current) applySyncs();
+    },
+  });
+
+  // 들어왔을 때 생성 중이던 답변이 있으면 이어 받는다 (새로고침·다른 기기).
+  // useChat은 화면이 떨어질 때(다른 페이지로 이동해 숨겨질 때, 개발 모드의 StrictMode 재실행) 수신을 멈추므로,
+  // 받던 답변이 남아 있으면 다시 붙을 때 이어 받는다. 서버는 그동안에도 계속 만들고 있다.
+  useEffect(() => {
+    if (pendingResume.current && generationRef.current) {
+      pendingResume.current = false;
+      void resumeGeneration();
+    }
+    return () => {
+      if (generationRef.current) pendingResume.current = true;
+    };
+    // 붙고 떨어질 때만 실행한다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const latestMeta = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -378,48 +629,56 @@ export function ChatView(props: ChatViewProps) {
   };
 
   // ── 메시지 보내기 · 이어쓰기 ─────────────────────────────────────────
-  // 이미지 토글은 자동 생성이 꺼져 있고 장면 이미지를 만들 수 있을 때만 쓴다 (자동 생성이면 어차피 매 답변 만든다).
-  const canRequestImage = room.imagesEnabled && !room.autoImage && props.sceneImageCost !== null && !readOnly;
+  // 이미지 토글은 자동 생성·본문 장면 이미지가 꺼져 있고 장면 이미지를 만들 수 있을 때만 쓴다 (켜져 있으면 어차피 매 답변 만든다).
+  const canRequestImage =
+    room.imagesEnabled && !room.autoImage && !(props.explicitScene && room.inlineImages) && props.sceneImageCost !== null && !readOnly;
   /** 이번 요청에 이미지 토글을 실어 보내고 토글을 끈다. */
   const takeImageRequest = () => {
     const withImage = imageNext && canRequestImage;
-    imageAfterReply.current = withImage;
     setImageNext(false);
-    return withImage ? { withImage: true } : {};
+    return withImage;
+  };
+
+  /** 새 생성을 시작한다: 화면이 만든 생성 ID를 요청에 실어 중단·이어보기에 쓴다. */
+  const beginGeneration = (kind: Trigger, withImage = false, messageId = "") => {
+    const id = newGenerationId();
+    generationRef.current = { id, kind, messageId, withImage };
+    handledGenerations.current.add(id);
+    endRef.current = null;
+    resumeTries.current = 0;
+    lastTrigger.current = kind;
+    setTrigger(kind);
+    return { generationId: id, ...(withImage ? { withImage: true } : {}) };
   };
 
   const send = (value: string) => {
     if (busy || readOnly) return;
     clearError();
-    lastTrigger.current = "submit";
-    setTrigger("submit");
+    const generation = beginGeneration("submit", takeImageRequest());
     stickToBottom.current = true;
     setInput("");
     setSuggestions([]);
-    void sendMessage({ text: value }, { body: requestBody(takeImageRequest()) });
+    void sendMessage({ text: value }, { body: requestBody(generation) });
   };
 
   const continueStory = () => {
     if (busy || readOnly) return;
     clearError();
-    lastTrigger.current = "continue";
-    setTrigger("continue");
+    const generation = beginGeneration("continue", takeImageRequest());
     stickToBottom.current = true;
     setSuggestions([]);
-    void sendMessage(undefined, { body: requestBody({ continueStory: true, ...takeImageRequest() }) });
+    void sendMessage(undefined, { body: requestBody({ continueStory: true, ...generation }) });
   };
 
   const doRegenerate = (extra: { direction?: string; modelId?: string } = {}) => {
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant" || busy || readOnly) return;
     clearError();
-    lastTrigger.current = "regenerate";
-    imageAfterReply.current = false;
-    setTrigger("regenerate");
+    const generation = beginGeneration("regenerate", false, last.id);
     regenerateBase.current = variants[last.id] ?? [textOf(last)];
     regeneratePrev.current = { id: last.id, text: textOf(last) };
     stickToBottom.current = true;
-    void regenerate({ body: requestBody(extra) });
+    void regenerate({ body: requestBody({ ...extra, ...generation }) });
   };
 
   const onModelChange = (id: string) => {
@@ -447,18 +706,25 @@ export function ChatView(props: ChatViewProps) {
   };
 
   // ── 장면 이미지 ──────────────────────────────────────────────────────
-  /** quiet: 성공 알림 없이 (자동 생성·본문 이미지 자리) */
-  async function generateScene(id: string, auto = false, quiet = auto) {
+  /**
+   * quiet: 성공 알림 없이 (자동 생성·본문 이미지 자리)
+   * generationId: 답변이 끝나 화면이 스스로 요청할 때 그 답변의 생성 ID (여러 화면에서 한 번만 만든다)
+   */
+  async function generateScene(id: string, auto = false, quiet = auto, generationId?: string) {
     setImageLoading((l) => [...l, id]);
     try {
       const res = await postJson<{ attachment?: MessageAttachment; balance?: number; skipped?: boolean }>(
         "/api/chat/image",
-        { roomId: props.room.id, messageId: id, auto },
+        { roomId: props.room.id, messageId: id, auto, generationId },
         auto ? 3 : 1,
       );
       if (!res.ok) {
-        if (auto && ["INSUFFICIENT_POINTS", "BONUS_ONLY"].includes(res.data.code ?? "")) {
-          return void toast.error(`${POINT_NAME}이 부족해 장면 이미지를 자동으로 만들지 못했어요`, { description: res.data.error });
+        // 자동 생성·본문 장면 이미지는 답변마다 시도하므로 잔액 부족은 창 대신 알림으로만 알린다.
+        if (quiet && res.data.code === "PAID_ONLY") {
+          return void toast.error(`충전한 ${POINT_NAME}이 부족해 장면 이미지를 ${auto ? "자동으로 " : ""}만들지 못했어요`, {
+            description: res.data.error,
+            action: { label: "충전하기", onClick: () => router.push("/store") },
+          });
         }
         if (auto && ["AUTO_OFF", "NOT_LATEST"].includes(res.data.code ?? "")) return;
         return handleApiError(res.data, "이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.");
@@ -686,6 +952,7 @@ export function ChatView(props: ChatViewProps) {
           supportsReasoning={Boolean(selectedModel?.supportsReasoning)}
           freeModel={selectedModel?.cost === 0}
           sceneImageCost={props.sceneImageCost}
+          explicitScene={props.explicitScene}
           hasMemoryPass={hasMemoryPass}
           readOnly={readOnly}
           imageRatings={imageRatings}
@@ -734,7 +1001,7 @@ export function ChatView(props: ChatViewProps) {
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                     <span className="text-sm font-semibold">{character.name}</span>
                     <div className={cn(!storyMode && "rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border")}>
-                      <MessageBody text={props.opening.firstMessage} className={textSize} />
+                      <MessageBody text={props.opening.firstMessage} className={textSize} images={bodyImages} />
                     </div>
                   </div>
                 </div>
@@ -753,6 +1020,7 @@ export function ChatView(props: ChatViewProps) {
                     userName={props.persona.name}
                     avatarUrl={avatar}
                     images={character.images}
+                    bodyImages={bodyImages}
                     textSizeClass={textSize}
                     bubbleClass={bubbleClass}
                     storyMode={storyMode}
@@ -780,6 +1048,7 @@ export function ChatView(props: ChatViewProps) {
                   userName={props.persona.name}
                   avatarUrl={avatar}
                   images={character.images}
+                  bodyImages={NO_BODY_IMAGES}
                   textSizeClass={textSize}
                   bubbleClass={bubbleClass}
                   storyMode={storyMode}
@@ -831,7 +1100,7 @@ export function ChatView(props: ChatViewProps) {
           setInput={setInput}
           onSend={send}
           onContinue={continueStory}
-          onStop={() => void stop()}
+          onStop={() => void stopGeneration()}
           chips={chips}
           models={props.models}
           modelId={modelId}
@@ -851,22 +1120,31 @@ export function ChatView(props: ChatViewProps) {
       <AlertDialog open={pointsDialog !== null} onOpenChange={(o) => !o && setPointsDialog(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{pointsDialog?.bonusOnly ? `보너스 ${POINT_NAME}이 부족해요` : `${POINT_NAME}이 부족해요`}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {pointsDialog?.kind === "bonus"
+                ? `보너스 ${POINT_NAME}이 부족해요`
+                : pointsDialog?.kind === "paid"
+                  ? `충전한 ${POINT_NAME}이 부족해요`
+                  : `${POINT_NAME}이 부족해요`}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {pointsDialog?.message}{" "}
-              {pointsDialog?.bonusOnly
+              {/* 이미지(paid)는 서버 안내에 충전 드립만 쓴다는 설명이 들어 있다. */}
+              {pointsDialog?.kind === "bonus"
                 ? `이 캐릭터는 2차 창작 작품이라 출석·이벤트로 받은 보너스 ${POINT_NAME}이나 무료 모델로만 이용할 수 있어요.`
-                : "충전하거나 무료 모델로 바꿔 보세요."}
-              {props.bonusPoints !== null && ` (보유 보너스 ${props.bonusPoints.toLocaleString()}${POINT_NAME})`}
+                : pointsDialog?.kind === "points" && "충전하거나 무료 모델로 바꿔 보세요."}
+              {props.bonusPoints !== null && pointsDialog?.kind === "bonus" && ` (보유 보너스 ${props.bonusPoints.toLocaleString()}${POINT_NAME})`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            {freeModel && (
+            {/* 무료 모델은 대화 차감에만 도움이 된다 (이미지는 충전 드립만 쓴다). */}
+            {freeModel && pointsDialog?.kind !== "paid" ? (
               <AlertDialogCancel onClick={() => onModelChange(freeModel.id)}>무료 모델로 바꾸기</AlertDialogCancel>
+            ) : (
+              <AlertDialogCancel>닫기</AlertDialogCancel>
             )}
-            {!freeModel && <AlertDialogCancel>닫기</AlertDialogCancel>}
             <AlertDialogAction asChild>
-              <Link href="/store">{pointsDialog?.bonusOnly ? "보너스 받으러 가기" : "충전하러 가기"}</Link>
+              <Link href="/store">{pointsDialog?.kind === "bonus" ? "보너스 받으러 가기" : "충전하러 가기"}</Link>
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -959,7 +1237,6 @@ export function ChatView(props: ChatViewProps) {
         cost={sceneCost}
         replacing={Boolean(dialogId && extras[dialogId]?.attachments?.length)}
         photo={Boolean(dialogPhoto)}
-        bonusOnly={character.nonCommercial}
         onConfirm={(skip) => {
           const id = dialogId;
           setDialog(null);

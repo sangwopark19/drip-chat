@@ -1,4 +1,6 @@
 import type { MessageMeta } from "@/db/schema";
+import { plainText } from "@/lib/chat-markdown";
+import { fixJosaAfter } from "@/lib/josa";
 
 /*
  * 캐릭터 응답 형식 (서버·클라이언트 공용)
@@ -63,24 +65,6 @@ export function statusTag(meta: MessageMeta) {
   const attr = (v?: string) => (v ?? "").replaceAll('"', "'").trim();
   const photo = attr(meta.photo) ? ` photo="${attr(meta.photo)}"` : "";
   return `<status date="${attr(meta.date)}" location="${attr(meta.location)}" emotion="${attr(meta.emotion)}"${photo}/>`;
-}
-
-export type Segment = { kind: "narration" | "dialogue" | "text"; text: string };
-
-/** *지문* 과 "대사" 를 구분해 렌더링용 조각으로 나눈다. */
-export function splitSegments(body: string): Segment[] {
-  const segments: Segment[] = [];
-  const re = /(\*[^*\n]+\*?)|("[^"\n]*"?|“[^”\n]*”?)/g;
-  let last = 0;
-  for (const m of body.matchAll(re)) {
-    const index = m.index ?? 0;
-    if (index > last) segments.push({ kind: "text", text: body.slice(last, index) });
-    if (m[1]) segments.push({ kind: "narration", text: m[1].replace(/^\*|\*$/g, "") });
-    else segments.push({ kind: "dialogue", text: m[2] });
-    last = index + m[0].length;
-  }
-  if (last < body.length) segments.push({ kind: "text", text: body.slice(last) });
-  return segments;
 }
 
 /**
@@ -161,14 +145,24 @@ export function findEmotionImage<T extends { emotion: string }>(images: T[], emo
   return found?.image;
 }
 
-/** 음성 듣기용 텍스트: 큰따옴표 안 대사만 모은다. 대사가 없으면 지문 기호를 뺀 본문 */
+/** 음성 듣기용 텍스트: 큰따옴표 안 대사만 모은다. 대사가 없으면 마크다운 기호·이미지를 뺀 본문 */
 export function extractDialogue(body: string) {
-  const lines = [...body.matchAll(/"([^"\n]+)"|“([^”\n]+)”/g)].map((m) => (m[1] ?? m[2] ?? "").trim()).filter(Boolean);
+  const lines = [...body.matchAll(/"([^"\n]+)"|“([^”\n]+)”/g)].map((m) => (m[1] ?? m[2] ?? "").replaceAll("*", "").trim()).filter(Boolean);
   if (lines.length) return lines.join("\n");
-  return body.replaceAll("*", "").replace(/[ \t]+/g, " ").trim();
+  return plainText(body).replace(/[ \t]+/g, " ").trim();
 }
 
-/** {{user}}, {{char}} 치환 */
+/**
+ * {{user}}, {{char}} 치환. 바로 뒤에 붙은 조사는 이름 받침에 맞춘다.
+ *   "{{user}}가 들어선다" → "민준이 들어선다" / "지우가 들어선다", "{{user}}(이)랑" → "민준이랑" / "지우랑"
+ */
 export function fillPlaceholders(text: string, names: { user: string; char: string }) {
-  return text.replaceAll(/\{\{\s*user\s*\}\}/gi, names.user).replaceAll(/\{\{\s*char\s*\}\}/gi, names.char);
+  // split의 홀수 칸은 자리표시 이름(user·char), 짝수 칸은 그 사이 글이다.
+  const parts = text.split(/\{\{\s*(user|char)\s*\}\}/i);
+  let filled = parts[0];
+  for (let i = 1; i < parts.length; i += 2) {
+    const name = parts[i].toLowerCase() === "user" ? names.user : names.char;
+    filled += name + fixJosaAfter(name, parts[i + 1]);
+  }
+  return filled;
 }

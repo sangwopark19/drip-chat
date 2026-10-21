@@ -5,17 +5,22 @@ import { num, percent } from "@/components/admin/format";
 import { AdminHeader, AdminSection, AdminSkeleton, EmptyState, StatCard, TableFrame } from "@/components/admin/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { POINT_NAME, STAR_NAME } from "@/lib/config";
-import { adminDashboard } from "@/lib/queries/admin";
+import { adminConversationLengths, adminDashboard, COMPLETION_ANSWERS, CONVERSATION_MILESTONES } from "@/lib/queries/admin";
 import { requireAdmin } from "@/lib/session";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "관리자 대시보드" };
 
 export default function AdminDashboardPage() {
   return (
     <>
-      <AdminHeader title="대시보드" description="오늘과 최근 7일(오늘 포함, 한국 시간) 운영 지표예요." />
+      <AdminHeader title="대시보드" description="오늘·최근 7일·최근 30일(오늘 포함, 한국 시간) 운영 지표예요." />
       <Suspense fallback={<AdminSkeleton rows={3} />}>
         <Dashboard />
+      </Suspense>
+      {/* 30일 치 답변을 읽는 집계라 따로 스트리밍한다 */}
+      <Suspense fallback={<AdminSkeleton rows={1} />}>
+        <ConversationLengths />
       </Suspense>
     </>
   );
@@ -84,13 +89,13 @@ async function Dashboard() {
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          {POINT_NAME} 사용은 환불을 뺀 순사용량이에요(만료·운영자 조정 제외). 매출은 결제 완료 주문 기준이며 모의 결제는 따로 표시해요.
+          대화한 사용자·보낸 메시지는 분기로 복사된 지난 메시지를 빼고 세요. {POINT_NAME} 사용은 환불을 뺀 순사용량이에요(만료·운영자 조정 제외). 매출은 결제 완료 주문 기준이며 모의 결제는 따로 표시해요.
         </p>
       </AdminSection>
 
       <AdminSection
         title="모델별 사용량 (최근 7일)"
-        description="AI 답변 수와 답변 평가(좋아요/아쉬워요)예요."
+        description="AI 답변 수(분기로 복사된 답변 제외)와 답변 평가(좋아요/아쉬워요)예요."
         action={
           <Link href="/admin/feedback" className="text-sm text-primary hover:underline">
             답변 평가 자세히
@@ -132,5 +137,66 @@ async function Dashboard() {
         )}
       </AdminSection>
     </>
+  );
+}
+
+async function ConversationLengths() {
+  await requireAdmin();
+  const c = await adminConversationLengths();
+  const rows = [
+    { label: "전체", stats: c.all },
+    { label: "무료 모델", stats: c.free },
+    { label: "유료 모델", stats: c.paid },
+  ];
+  const last = CONVERSATION_MILESTONES.length - 1;
+
+  return (
+    <AdminSection
+      title="대화 길이 분포 (최근 30일)"
+      description={`${c.from} ~ ${c.today} · 대화방(이용자 × 캐릭터)별 AI 답변 수와 도달 비율이에요.`}
+    >
+      {c.all.conversations === 0 ? (
+        <EmptyState>최근 30일 동안 AI 답변이 없어요.</EmptyState>
+      ) : (
+        <>
+          <TableFrame>
+            <Table className="min-w-[720px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="px-4">구분</TableHead>
+                  <TableHead className="text-right">대화방 수</TableHead>
+                  <TableHead className="text-right">대화 수 중앙값</TableHead>
+                  {CONVERSATION_MILESTONES.map((m, i) => (
+                    <TableHead key={m} className={cn("text-right", m === COMPLETION_ANSWERS && "text-primary", i === last && "pr-4")}>
+                      {m}회 도달{m === COMPLETION_ANSWERS && " (완주)"}
+                    </TableHead>
+                  ))}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {rows.map(({ label, stats }) => (
+                  <TableRow key={label}>
+                    <TableCell className="px-4 font-medium">{label}</TableCell>
+                    <TableCell className="text-right tabular-nums">{num(stats.conversations)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{stats.median === null ? "-" : `${num(stats.median)}회`}</TableCell>
+                    {CONVERSATION_MILESTONES.map((m, i) => (
+                      <TableCell key={m} className={cn("text-right tabular-nums", i === last && "pr-4")}>
+                        {percent(stats.reached[i], stats.conversations)}
+                        <span className="ml-1 text-xs text-muted-foreground">({num(stats.reached[i])})</span>
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableFrame>
+          <p className="text-xs text-muted-foreground">
+            최근 30일(오늘 포함, 한국 시간)에 만든 AI 답변만 세요. 다시 받은 답변은 1회로 세고, 분기로 복사된 답변은 빼며, 같은 캐릭터와
+            연 여러 방은 한 대화방으로 합쳐요. 무료·유료는 답변을 만든 모델의 현재 차감 {POINT_NAME}으로 나누고(0이면 무료), 둘 다 쓴
+            대화방은 두 줄에 모두 들어가 그 모델 답변만 세요. {COMPLETION_ANSWERS}회는 손익 모델의 완주 기준이에요.
+          </p>
+        </>
+      )}
+    </AdminSection>
   );
 }

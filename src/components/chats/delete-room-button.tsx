@@ -16,6 +16,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { withJosa } from "@/lib/josa";
 
 export function DeleteRoomButton({ roomId, characterName }: { roomId: string; characterName: string }) {
   const [pending, startTransition] = useTransition();
@@ -46,7 +47,7 @@ export function DeleteRoomButton({ roomId, characterName }: { roomId: string; ch
         <AlertDialogHeader>
           <AlertDialogTitle>대화방을 삭제할까요?</AlertDialogTitle>
           <AlertDialogDescription>
-            {characterName}와(과) 나눈 대화가 모두 사라지며 되돌릴 수 없어요.
+            {withJosa(characterName, "와")} 나눈 대화가 모두 사라지며 되돌릴 수 없어요.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

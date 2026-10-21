@@ -4,6 +4,7 @@ import { ImageStudio, type StudioTab } from "@/components/ai-image/studio";
 import { Skeleton } from "@/components/ui/skeleton";
 import { isMockMode } from "@/lib/ai/provider";
 import { IMAGE_ASPECT_LABELS, IMAGE_MAX_COUNT, IMAGE_STYLES, listImageModels } from "@/lib/images";
+import { getWallet } from "@/lib/points";
 import { groupImageBatches, LIBRARY_LIMIT, listMyImageCharacters, listMyImages } from "@/lib/queries/images";
 import { canSeeAdult, requireUser } from "@/lib/session";
 
@@ -33,10 +34,11 @@ async function Studio({ searchParams }: Pick<PageProps<"/ai-image">, "searchPara
   const me = await requireUser("/ai-image");
   const query = await searchParams;
   const allowAdult = canSeeAdult(me);
-  const [models, characters, images] = await Promise.all([
+  const [models, characters, images, wallet] = await Promise.all([
     listImageModels({ allowAdult }),
     listMyImageCharacters(me.id),
     listMyImages(me.id),
+    getWallet(me.id),
   ]);
 
   // ?from=character-asset&characterId=...&returnTo=... : 결과를 바로 그 캐릭터 에셋으로 넣고 돌아간다.
@@ -67,7 +69,7 @@ async function Studio({ searchParams }: Pick<PageProps<"/ai-image">, "searchPara
       images={images}
       batches={groupImageBatches(images)}
       libraryLimit={LIBRARY_LIMIT}
-      balance={me.points}
+      balance={wallet.paid}
       initialTab={target ? "generate" : tab}
       target={target}
     />

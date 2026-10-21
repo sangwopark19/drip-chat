@@ -5,6 +5,7 @@ import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Library, ListChecks, Loader
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { IMAGE_CODE_MAX, IMAGE_CODE_RE } from "@/lib/chat-markdown";
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, newDraftId, type DraftImage } from "@/lib/validation/character";
@@ -30,6 +31,18 @@ export function AssetsTab({
   const remaining = CHARACTER_IMAGES_MAX - draft.images.length;
   const emotions = useMemo(() => [...new Set(draft.images.map((i) => i.emotion.trim()).filter(Boolean))], [draft.images]);
   const hiddenCount = draft.images.filter((i, idx) => idx > 0 && i.hidden).length;
+  // 형식이 틀렸거나 다른 이미지와 겹치는 코드 (저장할 때도 같은 규칙으로 막는다)
+  const badCodes = useMemo(() => {
+    const seen = new Set<string>();
+    const bad = new Set<number>();
+    draft.images.forEach((image, index) => {
+      const code = image.code?.trim().toLowerCase();
+      if (!code) return;
+      if (!IMAGE_CODE_RE.test(code) || seen.has(code)) bad.add(index);
+      seen.add(code);
+    });
+    return bad;
+  }, [draft.images]);
   const publicCount = draft.images.length - hiddenCount;
 
   function append(images: DraftImage[]) {
@@ -117,6 +130,11 @@ export function AssetsTab({
             <EyeOff className="mr-1 inline size-3.5 align-[-2px]" />
             <b className="text-foreground">비공개 에셋</b>은 프로필에 보이지 않고, 대화 중 처음 등장하면 그 채팅방에서 해금돼요. 깜짝
             장면이나 특별한 순간에 써 보세요.
+          </p>
+          <p className="mt-1.5">
+            <b className="text-foreground">이미지 코드</b>를 정하면 AI가 답변 본문에 <code className="font-mono">img:코드</code>를 써서 그
+            자리에 이미지를 넣어요. 공개 에셋의 코드는 AI에게 자동으로 알려 주고, 비공개 에셋은 캐릭터 설정에 &lsquo;고백을 받으면
+            img:코드 출력&rsquo;처럼 직접 적어 주세요.
           </p>
           {emotions.length > 0 && (
             <p className="mt-2 flex flex-wrap items-center gap-1">
@@ -220,6 +238,20 @@ export function AssetsTab({
                     >
                       <ListChecks />
                     </Button>
+                  </div>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 font-mono text-[11px] text-muted-foreground">
+                      img:
+                    </span>
+                    <Input
+                      value={image.code ?? ""}
+                      maxLength={IMAGE_CODE_MAX}
+                      onChange={(e) => patchImage(index, { code: e.target.value.replace(/\s+/g, "") })}
+                      placeholder="코드 (선택)"
+                      aria-label={`이미지 ${index + 1} 이미지 코드`}
+                      aria-invalid={badCodes.has(index) || undefined}
+                      className="h-8 min-w-0 pl-10 font-mono text-xs"
+                    />
                   </div>
                   {index === 0 ? (
                     <p className="px-0.5 text-[11px] leading-snug text-muted-foreground">대표 이미지는 프로필 탭에서 바꿀 수 있어요.</p>

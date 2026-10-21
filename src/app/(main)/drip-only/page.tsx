@@ -28,7 +28,7 @@ export default function DripOnlyPage(props: PageProps<"/drip-only">) {
             크리에이터가 Drip Chat에서만 공개하기로 한 작품이에요. 다른 곳에서는 만날 수 없어요.
           </p>
           <p className="text-xs leading-relaxed text-muted-foreground/80">
-            드립 온리 작품은 크리에이터 등급별 적립률에 {Math.round(EXCLUSIVE_BONUS_RATE * 100)}%p를 더해 {STAR_NAME}으로
+            드립 온리 작품은 크리에이터 등급별 적립률에 {Math.round(EXCLUSIVE_BONUS_RATE * 100)}%p를 더해 {STAR_NAME}로
             정산해 드려요. 한 번 켜면 {EXCLUSIVE_LOCK_DAYS}일 동안 유지돼요.
           </p>
         </div>

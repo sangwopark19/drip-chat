@@ -20,6 +20,8 @@ export class VeniceMediaError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    /** Venice가 결과를 만들고 요금을 매긴 뒤 검열 표시로 막은 경우 (원가 기록용) */
+    public readonly billed = false,
   ) {
     super(message);
   }
@@ -92,7 +94,7 @@ export async function generateImage(req: ImageRequest): Promise<GeneratedImage> 
   });
   if (!res.ok) await failure(res, "이미지를 만들지 못했어요");
   if (res.headers.get("x-venice-is-content-violation") === "true") {
-    throw new VeniceMediaError("이용 정책에 맞지 않는 이미지라 만들 수 없어요. 프롬프트를 바꿔 주세요.", 422);
+    throw new VeniceMediaError("이용 정책에 맞지 않는 이미지라 만들 수 없어요. 프롬프트를 바꿔 주세요.", 422, true);
   }
   const body = (await res.json()) as { images?: string[] };
   const b64 = body.images?.[0];
@@ -149,7 +151,7 @@ export async function editImage(req: EditRequest): Promise<GeneratedImage> {
     throw new VeniceMediaError("이미지를 만들지 못했어요", res.status);
   }
   if (res.headers.get("x-venice-is-content-violation") === "true" || res.headers.get("x-venice-is-blurred") === "true") {
-    throw new VeniceMediaError("이용 정책에 맞지 않는 이미지라 만들 수 없어요.", 422);
+    throw new VeniceMediaError("이용 정책에 맞지 않는 이미지라 만들 수 없어요.", 422, true);
   }
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (!bytes.length) throw new VeniceMediaError("이미지를 만들지 못했어요", 502);

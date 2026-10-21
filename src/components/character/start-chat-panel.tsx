@@ -9,6 +9,7 @@ import { startChat } from "@/app/(main)/chat/actions";
 import type { StartingScenario } from "@/db/schema";
 import { MessageBody } from "@/components/chat/message-body";
 import { fillPlaceholders } from "@/lib/chat-format";
+import { NO_BODY_IMAGES } from "@/lib/chat-markdown";
 
 /** 시작 상황 선택 + 인트로 미리보기 */
 export function ScenarioPreview({
@@ -48,7 +49,7 @@ export function ScenarioPreview({
         {scenario.situation && (
           <p className="whitespace-pre-wrap italic leading-relaxed text-muted-foreground">{fill(scenario.situation)}</p>
         )}
-        {scenario.firstMessage && <MessageBody text={fill(scenario.firstMessage)} className="leading-relaxed" />}
+        {scenario.firstMessage && <MessageBody text={fill(scenario.firstMessage)} images={NO_BODY_IMAGES} className="leading-relaxed" />}
       </div>
       {scenario.playGuide && <p className="text-xs text-muted-foreground">💡 {fill(scenario.playGuide)}</p>}
     </div>

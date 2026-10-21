@@ -6,7 +6,7 @@ export const cookies: Policy = {
   title: "쿠키 정책",
   summary: "로그인 유지와 설정 저장에 쓰는 쿠키·브라우저 저장소와 관리 방법을 알려 드려요.",
   numbering: "number",
-  intro: `${APP_NAME}는 서비스를 제공하는 데 꼭 필요한 범위에서 쿠키와 브라우저 저장소를 써요.`,
+  intro: `${APP_NAME}은 서비스를 제공하는 데 꼭 필요한 범위에서 쿠키와 브라우저 저장소를 써요.`,
   sections: [
     {
       title: "쿠키란",

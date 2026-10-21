@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { parseShortcut, SHORTCUTS, type Shortcut } from "@/lib/chat-format";
 import { LOREBOOK_EXTRA_COST, LOREBOOK_FREE_ENTRIES, CHAT_MESSAGE_MAX, POINT_NAME } from "@/lib/config";
+import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import { costLabel, ModelPicker } from "./model-picker";
 import type { ChatModelInfo, ChatPass } from "./types";
@@ -51,7 +52,7 @@ type Props = {
   helping: "suggest" | "impersonate" | null;
   onHelper: (mode: "suggest" | "impersonate") => void;
   bonusOnly: boolean;
-  /** 이번 답변 장면 이미지 토글. 채팅 이미지가 꺼졌거나 자동 생성 중이면 null */
+  /** 이번 답변 장면 이미지 토글. 채팅 이미지가 꺼졌거나 자동 생성·본문 장면 이미지가 켜져 있으면 null */
   image: { on: boolean; cost: number } | null;
   onImageChange: (on: boolean) => void;
 };
@@ -301,7 +302,9 @@ export function ChatInput(props: Props) {
                     <ImagePlus className="size-3.5" /> 이미지
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>이번 답변 장면을 이미지로 함께 만들어요 · {costLabel(props.image.cost)}</TooltipContent>
+                <TooltipContent>
+                  이번 답변 장면을 이미지로 함께 만들어요 · 충전 {costLabel(props.image.cost)}
+                </TooltipContent>
               </Tooltip>
             )}
             {props.cost && <CostChip cost={props.cost} bonusOnly={props.bonusOnly} imageCost={props.image?.on ? props.image.cost : 0} />}
@@ -320,7 +323,7 @@ export function ChatInput(props: Props) {
           <AlertDialogHeader>
             <AlertDialogTitle>이야기를 이어서 진행할까요?</AlertDialogTitle>
             <AlertDialogDescription>
-              내 메시지 없이 {props.characterName}가 지금 장면을 이어서 써요. 메시지를 보낼 때와 같은 {POINT_NAME}이 차감돼요.
+              내 메시지 없이 {withJosa(props.characterName, "가")} 지금 장면을 이어서 써요. 메시지를 보낼 때와 같은 {POINT_NAME}이 차감돼요.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -363,6 +366,7 @@ function CostChip({ cost, bonusOnly, imageCost }: { cost: CostBreakdown; bonusOn
           </p>
         )}
         {bonusOnly && <p className="opacity-80">이 캐릭터는 보너스 {POINT_NAME}으로만 차감돼요.</p>}
+        {imageCost > 0 && <p className="opacity-80">장면 이미지는 충전한 {POINT_NAME}에서만 차감돼요.</p>}
       </TooltipContent>
     </Tooltip>
   );

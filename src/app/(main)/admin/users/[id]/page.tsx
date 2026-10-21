@@ -180,6 +180,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             <Stat label="캐릭터" value={num(detail.characterCount)} />
             <Stat label="공개 캐릭터" value={num(stats.characters)} />
             <Stat label="누적 대화" value={num(stats.chats)} />
+            <Stat label="유료 대화 (등급 기준)" value={num(stats.paidChats)} />
             <Stat label="받은 좋아요" value={num(stats.likes)} />
             <Stat label="팔로워" value={num(stats.followers)} />
             <Stat label="결제" value={`${num(detail.paidOrders.count)}건 · ${num(detail.paidOrders.amount)}원`} />

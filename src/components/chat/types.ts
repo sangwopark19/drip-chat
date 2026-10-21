@@ -1,11 +1,10 @@
 import type { UIMessage } from "ai";
 import type { CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
 import type { ChatBlock } from "@/lib/chat/access";
+import type { ChatStreamData, GenerationInfo } from "@/lib/chat/generation-types";
 
 /** 채팅 응답 스트림의 data 파트 */
-export type ChatDataParts = {
-  points: { balance: number; cost: number; modelId: string; appliedMemories: number; lorebookApplied: number };
-};
+export type ChatDataParts = ChatStreamData;
 
 export type ChatUIMessage = UIMessage<never, ChatDataParts>;
 
@@ -20,7 +19,11 @@ export type RoomState = {
   storyMode: boolean;
   impersonation: boolean;
   imagesEnabled: boolean;
+  /** 멀티 이미지: 끄면 답변 본문 이미지는 첫 장만 보여준다 */
+  multiImage: boolean;
   autoImage: boolean;
+  /** 성인 장면 모드의 본문 장면 이미지 (답변 중 이미지 자리에 확인 없이 그린다) */
+  inlineImages: boolean;
   bubble: string;
   lorebookLimit: number;
   /** 제작자가 로어북 상한을 줄여 방 설정이 자동 조정됐는지 */
@@ -102,8 +105,14 @@ export type ChatViewProps = {
   bonusPoints: number | null;
   /** 장면 이미지 1장 정가 (만들 수 없으면 null) */
   sceneImageCost: number | null;
-  /** 성인 장면 모드: 답변 본문의 이미지 자리(<image scene/>)에 장면 이미지를 자동으로 그린다 */
-  inlineImages: boolean;
+  /** 성인 장면 모드: 방에서 본문 장면 이미지를 켜면 답변 본문의 이미지 자리(<image scene/>)에 장면 이미지를 자동으로 그린다 */
+  explicitScene: boolean;
+  /** 페이지를 그릴 때 생성 중이던 답변 (들어오면 이어 받는다) */
+  activeGeneration: GenerationInfo | null;
+  /** 페이지를 그릴 때의 마지막 방 이벤트 번호 (그 뒤에 다른 화면에서 생긴 변경을 받는다) */
+  syncSeq: number;
+  /** 답변 본문 ![](주소) 허용 목록 (이 사이트 업로드·저장소 공개 주소 접두어) */
+  imagePrefixes: string[];
   block: ChatBlock | null;
 };
 
