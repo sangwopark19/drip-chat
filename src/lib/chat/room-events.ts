@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatGenerations, chatRoomEvents, chatRooms, messages } from "@/db/schema";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
@@ -70,6 +70,8 @@ function touchedMessageIds(event: RoomEvent): string[] {
     case "generation_start":
       return event.userMessageId ? [event.userMessageId] : [];
     case "generation_end":
+      // 시작 이벤트를 남기지 못했어도 사용자 메시지를 함께 맞춘다 (사용자 메시지 → 답변 순서).
+      return event.userMessageId ? [event.userMessageId, event.messageId] : [event.messageId];
     case "message_edit":
     case "variant_switch":
     case "message_image":
@@ -114,7 +116,8 @@ export async function readRoomSync(roomId: string, after: number): Promise<RoomS
       ? await db
           .select({ seq: chatRoomEvents.seq, type: chatRoomEvents.type, data: chatRoomEvents.data })
           .from(chatRoomEvents)
-          .where(and(eq(chatRoomEvents.roomId, roomId), gt(chatRoomEvents.seq, after)))
+          // 방 행을 읽은 뒤 커밋된 이벤트는 다음 확인 때 보낸다 (함께 보내는 messageCount가 이 번호 기준이라).
+          .where(and(eq(chatRoomEvents.roomId, roomId), gt(chatRoomEvents.seq, after), lte(chatRoomEvents.seq, room.seq)))
           .orderBy(asc(chatRoomEvents.seq))
           .limit(SYNC_BATCH_MAX)
       : [];

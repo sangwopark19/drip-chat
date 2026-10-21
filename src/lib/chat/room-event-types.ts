@@ -15,7 +15,7 @@ import type { GenerationEnd, GenerationInfo } from "./generation-types";
  */
 export type RoomEvent =
   | { seq: number; type: "generation_start"; generation: GenerationInfo; userMessageId?: string }
-  | { seq: number; type: "generation_end"; generationId: string; messageId: string; status: GenerationEnd["status"] }
+  | { seq: number; type: "generation_end"; generationId: string; messageId: string; status: GenerationEnd["status"]; userMessageId?: string }
   | { seq: number; type: "message_edit" | "variant_switch" | "message_image"; messageId: string }
   | { seq: number; type: "message_delete"; messageIds: string[] }
   | { seq: number; type: "messages_reset" };

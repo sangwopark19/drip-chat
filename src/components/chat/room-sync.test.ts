@@ -44,6 +44,22 @@ const texts = (s: SyncState) => s.messages.map((m) => `${m.role}:${textOf(m)}`);
 describe("다른 화면의 생성", () => {
   const before = [msg("u1", "user", "안녕"), msg("a1", "assistant", "반가워")];
 
+  test("시작 이벤트를 놓쳐도 끝 이벤트에 실린 사용자 메시지를 답변 앞에 붙인다", () => {
+    const g = gen("submit", "a2");
+    const result = applyRoomSyncs(
+      state(before),
+      [
+        batch(
+          [{ type: "generation_end", generationId: g.id, messageId: "a2", status: "done", userMessageId: "u2" }],
+          [msg("u2", "user", "다음"), msg("a2", "assistant", "다음 답변")],
+        ),
+      ],
+      none,
+    );
+    assert.equal(result.resume, null);
+    assert.deepEqual(texts(result.state), ["user:안녕", "assistant:반가워", "user:다음", "assistant:다음 답변"]);
+  });
+
   test("다른 화면이 시작한 답변은 사용자 메시지를 붙이고 이어 받는다", () => {
     const g = gen("submit", "a2");
     const result = applyRoomSyncs(state(before), [batch([{ type: "generation_start", generation: g, userMessageId: "u2" }], [msg("u2", "user", "다음")])], none);

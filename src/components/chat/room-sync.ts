@@ -101,6 +101,7 @@ export function applyRoomSyncs(initial: SyncState, syncs: RoomSync[], handled: (
           break;
         case "generation_end":
           if (resume?.id === event.generationId) resume = null;
+          if (event.userMessageId) upsert(event.userMessageId, sync.messages[event.userMessageId]);
           upsert(event.messageId, sync.messages[event.messageId]);
           break;
         case "message_edit":
