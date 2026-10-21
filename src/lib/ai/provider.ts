@@ -82,8 +82,9 @@ export function languageModel(modelId: string): LanguageModel {
   return venice(modelId);
 }
 
+/** 보조 작업 모델. 기본은 무료 기본 모델과 같은 DeepSeek V4 Flash(생각 끄기가 듣고 대화 기록 캐시가 작동, 2026-10 출시 결정) */
 export function utilityModelId() {
-  return process.env.VENICE_UTILITY_MODEL ?? "z-ai-glm-5-3-flash";
+  return process.env.VENICE_UTILITY_MODEL ?? "deepseek-v4-flash";
 }
 
 /** 보조 작업(요약·추천 답장·자동 심사·프롬프트 생성)용 모델과 Venice 옵션. 생각을 끄되, 끌 수 없는 모델(GLM 5.3 Flash 등)은 low로 보낸다. */

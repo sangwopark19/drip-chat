@@ -26,7 +26,7 @@ export function ProviderBanner({ provider }: { provider: PaymentProvider }) {
     <p className="flex items-start gap-2 rounded-xl border border-border/70 bg-muted/40 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
       <Wrench className="mt-px size-3.5 shrink-0" />
       <span>
-        <b className="font-semibold text-foreground">결제 준비 중</b> — 지금은 충전과 이용권 구매를 이용할 수 없어요. 출석 체크와 룰렛으로{" "}
+        <b className="font-semibold text-foreground">결제 준비 중</b> — 지금은 충전과 이용권 구매를 이용할 수 없어요. 리워드 탭의 출석 체크로{" "}
         {POINT_NAME}을 모아 보세요.
       </span>
     </p>

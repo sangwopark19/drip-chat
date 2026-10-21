@@ -18,7 +18,7 @@
 비밀값은 Vercel에만 저장하고 저장소에 넣지 않습니다. `vercel env ls production`으로 목록을 확인할 수 있습니다.
 
 - 비밀: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `VENICE_API_KEY`
-- 일반: `BETTER_AUTH_URL=https://drip-chat.vercel.app`, `DATABASE_POOL_MAX=5`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=z-ai-glm-5-3-flash`
+- 일반: `BETTER_AUTH_URL=https://drip-chat.vercel.app`, `DATABASE_POOL_MAX=5`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다)
 - 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_COMPANY_*`, `NEXT_PUBLIC_SUPPORT_EMAIL`
 
 값을 바꾼 뒤에는 다시 배포해야 반영됩니다(`vercel deploy --prod`).
@@ -50,7 +50,12 @@
    vercel deploy --prod
    ```
 
-3. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록. `0003` 이후 첫 배포라면 `/admin/costs`에서 'Venice 단가 동기화'를 한 번 눌러 단가를 받습니다(이후에는 일일 cron이 갱신합니다).
+3. 운영 값 반영: 시드(`pnpm db:seed`)는 이미 있는 모델·이미지 모델·배너·공지를 덮어쓰지 않습니다. 그래서 운영 중인 DB의 가격·기본 모델·문구는 따로 바꿉니다.
+   - 2026-10-21 출시 조건은 `scripts/ops/2026-10-21-launch-values.sql`을 배포 직후 한 번 실행합니다. 내용은 무료 기본 DeepSeek V4 Flash·GLM 5.3 Flash 끄기, 대화·이미지 출시 가격, 시드 배너·공지의 지급액 문구입니다.
+   - 0006까지 적용된 뒤에만 실행되고, 두 번 실행해도 결과가 같습니다.
+   - 이후 가격 조정은 `/admin/models`·`/admin/image-models`에서 합니다.
+
+4. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록. `0003` 이후 첫 배포라면 `/admin/costs`에서 'Venice 단가 동기화'를 한 번 눌러 단가를 받습니다(이후에는 일일 cron이 갱신합니다).
 
 ### 시드 이미지 교체
 
@@ -65,7 +70,7 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 
 ## 운영 메모
 
-- **비용**: 텍스트·이미지·음성은 Venice 크레딧에서 차감됩니다. 무료 모델은 사용자당 하루 100회, 보조 기능은 기능별 시간당 한도가 있습니다. 결제가 꺼진 동안 드립은 가입·출석·룰렛·쿠폰·초대로만 생깁니다. 모두 보너스 드립이라 AI 이미지·대화 장면 이미지는 만들 수 없습니다(이미지는 유료 드립만 차감, 관리자가 사용자 화면에서 유료 드립을 지급한 계정만 가능).
+- **비용**: 텍스트·이미지·음성은 Venice 크레딧에서 차감됩니다. 무료 모델은 사용자당 하루 30회·최근 대화 20개(`FREE_DAILY_LIMIT`·`FREE_MEMORY_LIMIT`), 보조 기능은 기능별 시간당 한도가 있습니다. 결제가 꺼진 동안 드립은 가입(1,000)·출석(하루 100)·쿠폰·초대로만 생깁니다. 룰렛과 연속 출석 보너스는 `/admin/settings`의 '리워드'에서 켤 때만 지급됩니다(출시 때 꺼짐). 모두 보너스 드립이라 AI 이미지·대화 장면 이미지는 만들 수 없습니다(이미지는 유료 드립만 차감, 관리자가 사용자 화면에서 유료 드립을 지급한 계정만 가능).
 - **관리자**: 시드 관리자 계정으로 로그인해 `/admin`을 씁니다. 첫 로그인 후 비밀번호를 바꾸세요(설정 → 계정).
 - **정산**: 크리에이터 수익은 매일 09:00(KST) cron이 전날분을 정산합니다. 실패하면 `/admin/settings`에서 날짜를 지정해 수동 실행합니다.
 - **백업**: Supabase 대시보드의 Database → Backups(Pro 플랜 일일 백업)를 사용합니다.

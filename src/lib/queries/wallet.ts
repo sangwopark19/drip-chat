@@ -4,9 +4,11 @@ import { connection } from "next/server";
 import { customAlphabet } from "nanoid";
 import { db } from "@/db";
 import { autoRecharges, checkIns, orders, pointTransactions, referrals, spins, user, userPasses } from "@/db/schema";
-import { CHECKIN_PLUS_BONUS, CHECKIN_REWARD, CHECKIN_STREAK_BONUSES, REFERRAL_REWARD } from "@/lib/config";
+import { REFERRAL_REWARD } from "@/lib/config";
 import { findPassProduct, hasActivePass, PASS_KIND_INFO, type PassKind } from "@/lib/passes";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
+import { checkinRewardFor, nextStreakBonus } from "@/lib/rewards-config";
+import { rewardSettings } from "@/lib/settings";
 import { REFERRAL_ENTRY_DAYS } from "@/components/store/referral-cookie";
 
 /*
@@ -27,29 +29,6 @@ export async function getWalletSummary(userId: string) {
 }
 
 // ── 출석 ──────────────────────────────────────────────────────────────
-
-export type CheckinReward = { base: number; streakBonus: number; plus: number; total: number };
-
-/** 연속 출석 일수(오늘 포함)와 출석 플러스 보유 여부로 보상을 정한다. */
-export function checkinRewardFor(streak: number, plus: boolean): CheckinReward {
-  const streakBonus = CHECKIN_STREAK_BONUSES.reduce((sum, b) => (streak > 0 && streak % b.day === 0 ? sum + b.bonus : sum), 0);
-  const plusBonus = plus ? CHECKIN_PLUS_BONUS : 0;
-  return { base: CHECKIN_REWARD, streakBonus, plus: plusBonus, total: CHECKIN_REWARD + streakBonus + plusBonus };
-}
-
-/** streak일째를 마친 뒤, 다음 연속 보너스까지 남은 날과 그날의 보너스 */
-export function nextStreakBonus(streak: number): { inDays: number; day: number; bonus: number } | null {
-  const candidates = CHECKIN_STREAK_BONUSES.map((b) => {
-    const day = (Math.floor(streak / b.day) + 1) * b.day;
-    return { inDays: day - streak, day };
-  });
-  if (candidates.length === 0) return null;
-  const inDays = Math.min(...candidates.map((c) => c.inDays));
-  const day = streak + inDays;
-  // 같은 날 여러 보너스가 겹치면 합친다 (예: 21일째는 3일·7일 보너스 모두).
-  const bonus = CHECKIN_STREAK_BONUSES.reduce((sum, b) => (day % b.day === 0 ? sum + b.bonus : sum), 0);
-  return { inDays, day, bonus };
-}
 
 /**
  * 최근 출석일(내림차순)로 연속 일수를 센다.
@@ -76,13 +55,14 @@ export async function loadStreak(userId: string, today = kstDay()) {
 export async function getCheckinStatus(userId: string) {
   await connection();
   const today = kstDay();
-  const [{ checkedToday, streak, days }, plus, [todayRow]] = await Promise.all([
+  const [{ checkedToday, streak, days }, plus, [todayRow], { streakBonuses }] = await Promise.all([
     loadStreak(userId, today),
     hasActivePass(userId, "checkin_plus"),
     db
       .select({ reward: checkIns.reward, plus: checkIns.plus })
       .from(checkIns)
       .where(and(eq(checkIns.userId, userId), eq(checkIns.day, today))),
+    rewardSettings(),
   ]);
   const attended = new Set(days);
   const board = Array.from({ length: 30 }, (_, i) => {
@@ -91,7 +71,7 @@ export async function getCheckinStatus(userId: string) {
   });
   // 오늘 받을(또는 받은) 보상. 아직 안 했다면 오늘 출석 시 연속 일수는 streak + 1.
   const todayStreak = checkedToday ? streak : streak + 1;
-  const preview = checkinRewardFor(todayStreak, plus);
+  const preview = checkinRewardFor(todayStreak, plus, streakBonuses);
   return {
     today,
     checkedToday,
@@ -99,21 +79,26 @@ export async function getCheckinStatus(userId: string) {
     todayStreak,
     plus,
     preview,
-    receivedToday: todayRow ? todayRow.reward : null,
-    next: nextStreakBonus(todayStreak),
+    // 이미 받은 보상은 지급 기록 그대로 보여 준다(그 뒤 관리자가 연속 보너스 설정을 바꿔도 내역이 어긋나지 않게).
+    receivedToday: todayRow ? { total: todayRow.reward, plus: todayRow.plus } : null,
+    next: nextStreakBonus(todayStreak, streakBonuses),
     board,
   };
 }
 
 // ── 룰렛 ──────────────────────────────────────────────────────────────
 
+/** 오늘 룰렛 결과와 운영 중인 칸(꺼져 있으면 null) */
 export async function getSpinStatus(userId: string) {
   await connection();
-  const [row] = await db
-    .select({ reward: spins.reward })
-    .from(spins)
-    .where(and(eq(spins.userId, userId), eq(spins.day, kstDay())));
-  return { spunToday: Boolean(row), reward: row?.reward ?? null };
+  const [[row], { roulette }] = await Promise.all([
+    db
+      .select({ reward: spins.reward })
+      .from(spins)
+      .where(and(eq(spins.userId, userId), eq(spins.day, kstDay()))),
+    rewardSettings(),
+  ]);
+  return { spunToday: Boolean(row), reward: row?.reward ?? null, slots: roulette };
 }
 
 // ── 친구 초대 ─────────────────────────────────────────────────────────

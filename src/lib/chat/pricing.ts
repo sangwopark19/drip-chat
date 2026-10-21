@@ -1,5 +1,6 @@
 import {
   AUTO_IMAGE_DISCOUNT,
+  FREE_MEMORY_LIMIT,
   LOREBOOK_EXTRA_COST,
   LOREBOOK_FREE_ENTRIES,
   MEMORY_CHUNKS_BASE,
@@ -32,6 +33,11 @@ export function lorebookExtraCost(applied: number) {
 export function memoryExtraCost(chunks: number) {
   if (chunks <= MEMORY_CHUNKS_BASE) return 0;
   return Math.ceil((chunks - MEMORY_CHUNKS_BASE) / 5) * MEMORY_CHUNKS_STEP_COST;
+}
+
+/** 이번 답변에 함께 보낼 최근 대화 수: 무료(cost 0) 모델은 기억 범위를 FREE_MEMORY_LIMIT까지만 쓴다 */
+export function memoryLimitFor(model: { cost: number }, requested: number) {
+  return model.cost === 0 ? Math.min(requested, FREE_MEMORY_LIMIT) : requested;
 }
 
 /** 장면 이미지 자동 생성 가격: 정가에서 자동 생성 할인을 뺀 값 (화면 표시와 차감이 같이 쓴다) */

@@ -9,6 +9,7 @@ import { STAR_NAME, STAR_WON } from "@/lib/config";
 import { grantStars, settleCreatorEarnings } from "@/lib/creator";
 import { notify } from "@/lib/notifications";
 import { expirePointLots, kstDay } from "@/lib/points";
+import { formatRouletteSlots, formatStreakBonuses, parseRouletteSlots, parseStreakBonuses } from "@/lib/rewards-config";
 import { setSetting } from "@/lib/settings";
 import { currentAdmin, firstIssue, NOT_ADMIN } from "./admin-guard";
 import { fail, ok, type ActionResult } from "./result";
@@ -96,6 +97,17 @@ export async function processPayout(id: string, decision: "paid" | "rejected", a
 
 // ── 운영 설정 ───────────────────────────────────────────────────────────
 
+/** 리워드 칸·보너스 글자 (형식은 rewards-config.ts) */
+const rewardText = (max: number, parse: (text: string) => { ok: true } | { ok: false; error: string }) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .superRefine((v, ctx) => {
+      const parsed = parse(v);
+      if (!parsed.ok) ctx.addIssue({ code: "custom", message: parsed.error });
+    });
+
 const settingsSchema = z.object({
   ttsModel: z.string().trim().min(1, "TTS 모델을 입력하세요").max(100),
   ttsVoiceFemale: z.string().trim().min(1, "여성 기본 보이스를 입력하세요").max(60),
@@ -106,6 +118,10 @@ const settingsSchema = z.object({
   chatImageEditCost: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(100_000),
   chatAdultImageModel: z.string().trim().max(100),
   signupBonusEnabled: z.boolean(),
+  rouletteEnabled: z.boolean(),
+  rouletteSlots: rewardText(500, parseRouletteSlots),
+  checkinStreakEnabled: z.boolean(),
+  checkinStreakBonuses: rewardText(200, parseStreakBonuses),
   imageDailyLimit: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(10_000),
   usdKrw: z.number().positive("환율은 0보다 커야 해요").max(100_000),
   dripRevenueRatio: z.number().min(0, "실수령 비율은 0~1 사이로 입력하세요").max(1, "실수령 비율은 0~1 사이로 입력하세요"),
@@ -125,6 +141,13 @@ export async function saveAppSettings(input: z.input<typeof settingsSchema>): Pr
   await setSetting("chatImageEditCost", s.chatImageEditCost);
   await setSetting("chatAdultImageModel", s.chatAdultImageModel);
   await setSetting("signupBonusEnabled", s.signupBonusEnabled);
+  // 리워드 칸·보너스는 읽기 쉬운 같은 형식으로 다시 써서 저장한다.
+  const slots = parseRouletteSlots(s.rouletteSlots);
+  const streak = parseStreakBonuses(s.checkinStreakBonuses);
+  await setSetting("rouletteEnabled", s.rouletteEnabled);
+  if (slots.ok) await setSetting("rouletteSlots", formatRouletteSlots(slots.value));
+  await setSetting("checkinStreakEnabled", s.checkinStreakEnabled);
+  if (streak.ok) await setSetting("checkinStreakBonuses", formatStreakBonuses(streak.value));
   await setSetting("imageDailyLimit", s.imageDailyLimit);
   await setSetting("usdKrw", s.usdKrw);
   await setSetting("dripRevenueRatio", s.dripRevenueRatio);

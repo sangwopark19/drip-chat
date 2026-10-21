@@ -17,7 +17,7 @@ import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/co
 import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
 import { claimGeneration, releaseGeneration } from "@/lib/chat/generation";
 import { GENERATION_ID_PATTERN, type GenerationInfo } from "@/lib/chat/generation-types";
-import { messageCost } from "@/lib/chat/pricing";
+import { memoryLimitFor, messageCost } from "@/lib/chat/pricing";
 import { emitRoomEvent } from "@/lib/chat/room-events";
 import { runGeneration } from "@/lib/chat/run-generation";
 import { resolveSceneImage } from "@/lib/chat/scene-image";
@@ -159,7 +159,7 @@ export async function POST(req: Request) {
       character,
       persona,
       excludeMessageId: regenerateTarget?.id,
-      memoryLimit: body.memoryLimit,
+      memoryLimit: memoryLimitFor(model, body.memoryLimit),
       outputLevel: level.value,
       allowAdult,
       photos: sceneImages,

@@ -9,7 +9,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { runCreatorSettlement, runExpirePointLots, saveAppSettings } from "@/lib/actions/admin-ops";
-import { POINT_NAME, STAR_NAME } from "@/lib/config";
+import { CHECKIN_REWARD, POINT_NAME, STAR_NAME } from "@/lib/config";
+import { parseRouletteSlots, parseStreakBonuses, rouletteSummary } from "@/lib/rewards-config";
 
 export type AppSettingsValues = {
   ttsModel: string;
@@ -21,6 +22,10 @@ export type AppSettingsValues = {
   chatImageEditCost: number;
   chatAdultImageModel: string;
   signupBonusEnabled: boolean;
+  rouletteEnabled: boolean;
+  rouletteSlots: string;
+  checkinStreakEnabled: boolean;
+  checkinStreakBonuses: string;
   imageDailyLimit: number;
   usdKrw: number;
   dripRevenueRatio: number;
@@ -50,6 +55,8 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
     if (!values.dripRevenueRatio.trim() || !(dripRevenueRatio >= 0 && dripRevenueRatio <= 1)) {
       return void toast.error("1드립 실수령은 0~1 사이 숫자로 입력하세요");
     }
+    if (!roulette.ok) return void toast.error(roulette.error);
+    if (!streak.ok) return void toast.error(streak.error);
     startTransition(async () => {
       const result = await saveAppSettings({
         ...values,
@@ -62,6 +69,10 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
       toast.success("설정을 저장했어요");
     });
   }
+
+  const roulette = parseRouletteSlots(values.rouletteSlots);
+  const streak = parseStreakBonuses(values.checkinStreakBonuses);
+  const rouletteInfo = roulette.ok ? rouletteSummary(roulette.value) : null;
 
   const unknownModel = values.chatImageModel && !imageModels.some((m) => m.id === values.chatImageModel);
   const unknownAdultModel = values.chatAdultImageModel && !imageModels.some((m) => m.id === values.chatAdultImageModel);
@@ -206,6 +217,60 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
           </span>
           <Switch checked={values.signupBonusEnabled} onCheckedChange={(v) => set("signupBonusEnabled", v)} />
         </label>
+      </Group>
+
+      <Group
+        title="리워드"
+        description={`출석 기본 보상은 하루 ${CHECKIN_REWARD.toLocaleString()}${POINT_NAME}이에요. 룰렛과 연속 출석 보너스는 켰을 때만 지급하고, 끄면 상점 리워드 탭에서도 숨겨요.`}
+      >
+        <div className="flex flex-col gap-3">
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+            <span className="flex flex-col">
+              오늘의 룰렛
+              <span className="text-xs text-muted-foreground">하루 한 번 아래 칸 중 하나를 뽑아 보너스 {POINT_NAME}을 줘요.</span>
+            </span>
+            <Switch checked={values.rouletteEnabled} onCheckedChange={(v) => set("rouletteEnabled", v)} aria-label="룰렛 운영" />
+          </label>
+          <Field id="roulette-slots" label="룰렛 칸 (금액:확률)">
+            <Input
+              id="roulette-slots"
+              value={values.rouletteSlots}
+              onChange={(e) => set("rouletteSlots", e.target.value)}
+              maxLength={500}
+              aria-invalid={!roulette.ok}
+              className="font-mono text-xs"
+            />
+            <p className={roulette.ok ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
+              {roulette.ok && rouletteInfo
+                ? `칸 ${roulette.value.length}개 · 한 번 평균 약 ${Math.round(rouletteInfo.expected).toLocaleString()}${POINT_NAME} · 최대 ${rouletteInfo.max.toLocaleString()}${POINT_NAME}. 확률은 칸끼리의 비율이에요.`
+                : roulette.ok
+                  ? ""
+                  : roulette.error}
+            </p>
+          </Field>
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+            <span className="flex flex-col">
+              연속 출석 보너스
+              <span className="text-xs text-muted-foreground">연속 출석 일수가 정한 일수의 배수가 되는 날 기본 보상에 더해 줘요.</span>
+            </span>
+            <Switch checked={values.checkinStreakEnabled} onCheckedChange={(v) => set("checkinStreakEnabled", v)} aria-label="연속 출석 보너스 지급" />
+          </label>
+          <Field id="streak-bonuses" label="연속 출석 보너스 (연속 일수:보너스)">
+            <Input
+              id="streak-bonuses"
+              value={values.checkinStreakBonuses}
+              onChange={(e) => set("checkinStreakBonuses", e.target.value)}
+              maxLength={200}
+              aria-invalid={!streak.ok}
+              className="font-mono text-xs"
+            />
+            <p className={streak.ok ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
+              {streak.ok
+                ? streak.value.map((b) => `${b.day}일마다 +${b.bonus.toLocaleString()}`).join(" · ") + ` (같은 날 겹치면 합쳐서 줘요)`
+                : streak.error}
+            </p>
+          </Field>
+        </div>
       </Group>
 
       <div className="flex justify-end">
