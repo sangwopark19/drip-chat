@@ -19,6 +19,8 @@ export type RoomState = {
   storyMode: boolean;
   impersonation: boolean;
   imagesEnabled: boolean;
+  /** 멀티 이미지: 끄면 답변 본문 이미지는 첫 장만 보여준다 */
+  multiImage: boolean;
   autoImage: boolean;
   /** 성인 장면 모드의 본문 장면 이미지 (답변 중 이미지 자리에 확인 없이 그린다) */
   inlineImages: boolean;
@@ -109,6 +111,8 @@ export type ChatViewProps = {
   activeGeneration: GenerationInfo | null;
   /** 페이지를 그릴 때의 마지막 방 이벤트 번호 (그 뒤에 다른 화면에서 생긴 변경을 받는다) */
   syncSeq: number;
+  /** 답변 본문 ![](주소) 허용 목록 (이 사이트 업로드·저장소 공개 주소 접두어) */
+  imagePrefixes: string[];
   block: ChatBlock | null;
 };
 

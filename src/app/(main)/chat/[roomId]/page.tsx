@@ -26,6 +26,7 @@ import {
   listUserNotes,
 } from "@/lib/queries/chats";
 import { canSeeAdult, requireUser } from "@/lib/session";
+import { publicImagePrefixes } from "@/lib/storage";
 
 export const metadata: Metadata = { title: "대화" };
 
@@ -105,6 +106,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         storyMode: room.storyMode,
         impersonation: room.impersonation,
         imagesEnabled: room.imagesEnabled,
+        multiImage: room.style.multiImage !== false,
         autoImage: room.autoImage,
         inlineImages: room.inlineImages,
         bubble,
@@ -175,6 +177,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       bonusPoints={wallet?.bonus ?? null}
       sceneImageCost={sceneModel.model ? (editCost ?? sceneModel.model.cost) : null}
       explicitScene={sceneModel.explicit}
+      imagePrefixes={publicImagePrefixes()}
       activeGeneration={generating ? generationInfo(generating) : null}
       // 방을 메시지보다 먼저 읽었으므로, 그사이 다른 화면에서 생긴 변경도 화면이 이 번호 뒤로 다시 받는다.
       syncSeq={room.eventSeq}

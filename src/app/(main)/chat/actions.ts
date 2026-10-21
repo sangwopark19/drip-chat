@@ -99,6 +99,7 @@ const settingsSchema = z.object({
   storyMode: z.boolean().optional(),
   impersonation: z.boolean().optional(),
   imagesEnabled: z.boolean().optional(),
+  multiImage: z.boolean().optional(),
   autoImage: z.boolean().optional(),
   inlineImages: z.boolean().optional(),
   bubble: z.enum(bubbleValues).optional(),
@@ -115,7 +116,7 @@ export async function updateRoomSettings(roomId: string, input: RoomSettingsInpu
   if ("error" in owned) return fail(owned.error!);
   const parsed = settingsSchema.safeParse(input);
   if (!parsed.success) return fail("설정 값을 다시 확인해 주세요");
-  const { bubble, ...data } = parsed.data;
+  const { bubble, multiImage, ...data } = parsed.data;
   const userId = owned.current.id;
 
   if (data.personaId) {
@@ -137,7 +138,11 @@ export async function updateRoomSettings(roomId: string, input: RoomSettingsInpu
     const max = Math.min(character?.chatSettings?.lorebookMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
     data.lorebookLimit = Math.max(1, Math.min(data.lorebookLimit, max));
   }
-  const style = bubble ? { ...owned.room.style, bubble } : undefined;
+  // 말풍선 색·멀티 이미지는 style JSON 한 칸에 함께 둔다.
+  const style =
+    bubble !== undefined || multiImage !== undefined
+      ? { ...owned.room.style, ...(bubble !== undefined ? { bubble } : {}), ...(multiImage !== undefined ? { multiImage } : {}) }
+      : undefined;
   if (!Object.keys(data).length && !style) return ok(undefined);
   await db
     .update(chatRooms)

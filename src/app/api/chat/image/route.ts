@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { messages, type MessageAttachment } from "@/db/schema";
 import { parseAssistantText } from "@/lib/chat-format";
+import { plainText } from "@/lib/chat-markdown";
 import { chatBlock } from "@/lib/chat/access";
 import { claimReplyImage } from "@/lib/chat/generation";
 import { GENERATION_ID_PATTERN } from "@/lib/chat/generation-types";
@@ -90,7 +91,8 @@ export async function POST(req: Request) {
         name: character.name,
         description: character.description,
         details: character.details,
-        scene,
+        // 본문 이미지 코드·표 기호는 그림 묘사에 필요 없다.
+        scene: plainText(scene),
         photo: meta.photo,
         gender: character.details.gender,
         explicit,

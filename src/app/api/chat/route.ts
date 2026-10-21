@@ -11,6 +11,7 @@ import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
 import { findEmotionImage, parseAssistantText, parseShortcut } from "@/lib/chat-format";
+import { bodyImageOptions, shownAssetIds } from "@/lib/chat-markdown";
 import { chatBlock } from "@/lib/chat/access";
 import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/context";
 import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
@@ -29,6 +30,7 @@ import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { publicImagePrefixes } from "@/lib/storage";
 import { isBlockedBy } from "@/lib/moderation";
 
 export const maxDuration = 120;
@@ -241,7 +243,7 @@ export async function POST(req: Request) {
 
   /** 답변 저장 (생성 기록을 끝내는 트랜잭션 안에서) */
   const persist = async (tx: Executor, text: string) => {
-    const { meta } = parseAssistantText(text);
+    const { meta, body: answer } = parseAssistantText(text);
     const charge = { meta, modelId: model.id, cost: price.total, paidCost: spent.paid, appliedMemoryIds };
     if (regenerateTarget) {
       const previous = regenerateTarget.variants.length ? regenerateTarget.variants : [regenerateTarget.content];
@@ -262,9 +264,17 @@ export async function POST(req: Request) {
     } else {
       await tx.insert(messages).values({ id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge });
     }
-    // 비공개 에셋의 감정이 답변에 나오면 이 방에서 해금한다.
-    const emotionImage = findEmotionImage(character.images, meta.emotion);
-    const unlock = emotionImage?.hidden && !room.unlockedImages.includes(emotionImage.id) ? JSON.stringify([emotionImage.id]) : null;
+    // 비공개 에셋의 감정이 답변에 나오거나 본문 이미지 코드(img:코드)로 등장하면 이 방에서 해금한다.
+    // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
+    const appeared = new Set([
+      findEmotionImage(character.images, meta.emotion)?.id,
+      ...shownAssetIds(
+        answer,
+        bodyImageOptions(character.images, publicImagePrefixes(), { imagesEnabled: true, multiImage: room.style.multiImage !== false }),
+      ),
+    ]);
+    const unlockIds = character.images.filter((i) => i.hidden && appeared.has(i.id) && !room.unlockedImages.includes(i.id)).map((i) => i.id);
+    const unlock = unlockIds.length ? JSON.stringify(unlockIds) : null;
     await tx
       .update(chatRooms)
       .set({
@@ -273,7 +283,8 @@ export async function POST(req: Request) {
         messageCount: sql`(select count(*)::int from ${messages} where ${messages.roomId} = ${room.id})`,
         ...(unlock
           ? {
-              unlockedImages: sql`case when ${chatRooms.unlockedImages} @> ${unlock}::jsonb then ${chatRooms.unlockedImages} else ${chatRooms.unlockedImages} || ${unlock}::jsonb end`,
+              // 동시에 해금된 것과 겹치지 않게 아직 없는 ID만 덧붙인다.
+              unlockedImages: sql`${chatRooms.unlockedImages} || coalesce((select jsonb_agg(v) from jsonb_array_elements(${unlock}::jsonb) as t(v) where not ${chatRooms.unlockedImages} @> jsonb_build_array(v)), '[]'::jsonb)`,
             }
           : {}),
       })

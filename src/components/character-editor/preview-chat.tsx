@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useChat, type Chat } from "@ai-sdk/react";
 import type { UIMessage } from "ai";
 import { Loader2, MapPin, MessageCircle, RotateCcw, SendHorizontal, Smile, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { fillPlaceholders, parseAssistantText, splitSegments } from "@/lib/chat-format";
+import { MessageBody } from "@/components/chat/message-body";
+import { fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
+import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
 import type { CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
@@ -29,26 +31,9 @@ function errorText(error: Error) {
   return error.message && error.message.length < 200 ? error.message : "응답을 받지 못했어요. 잠시 후 다시 시도해 주세요";
 }
 
-function Body({ text, className }: { text: string; className?: string }) {
-  return (
-    <p className={cn("whitespace-pre-wrap text-sm leading-relaxed", className)}>
-      {splitSegments(text).map((seg, i) =>
-        seg.kind === "narration" ? (
-          <em key={i} className="text-muted-foreground">
-            {seg.text}
-          </em>
-        ) : seg.kind === "dialogue" ? (
-          <span key={i} className="font-medium text-foreground">
-            {seg.text}
-          </span>
-        ) : (
-          <span key={i} className="text-foreground/85">
-            {seg.text}
-          </span>
-        ),
-      )}
-    </p>
-  );
+/** 채팅 화면과 같은 본문 렌더 (제작자 미리보기라 비공개 에셋 코드도 보여 준다) */
+function Body({ text, images }: { text: string; images?: BodyImages }) {
+  return <MessageBody text={text} images={images} className="gap-2 text-sm leading-relaxed" />;
 }
 
 function MetaChips({ date, location, emotion }: { date?: string; location?: string; emotion?: string }) {
@@ -114,6 +99,11 @@ export function PreviewChat({
   const canSend = ready && !limitReached && !busy;
   const suggestions = (scenario?.replySuggestions ?? []).map((s) => s.trim()).filter(Boolean);
   const mainImage = draft.images[0]?.url;
+  // 저장소 공개 주소 목록은 서버 설정이라 여기서는 사이트 경로와 에셋 주소만 보여 준다.
+  const bodyImages = useMemo<BodyImages>(
+    () => ({ assets: imageAssets(draft.images), allowedPrefixes: SITE_IMAGE_PREFIXES, max: MULTI_IMAGE_MAX }),
+    [draft.images],
+  );
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -222,7 +212,7 @@ export function PreviewChat({
               <div className="flex min-w-0 flex-col gap-1">
                 <span className="text-xs font-medium text-muted-foreground">{names.char}</span>
                 <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
-                  <Body text={fillPlaceholders(scenario.firstMessage.trim(), names)} />
+                  <Body text={fillPlaceholders(scenario.firstMessage.trim(), names)} images={bodyImages} />
                 </div>
               </div>
             </div>
@@ -245,7 +235,7 @@ export function PreviewChat({
                     <span className="text-xs font-medium text-muted-foreground">{names.char}</span>
                     <MetaChips date={meta.date} location={meta.location} emotion={meta.emotion} />
                     <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
-                      {body ? <Body text={body} /> : <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+                      {body ? <Body text={body} images={bodyImages} /> : <Loader2 className="size-4 animate-spin text-muted-foreground" />}
                     </div>
                   </div>
                 </div>

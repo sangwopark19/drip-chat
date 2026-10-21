@@ -140,6 +140,16 @@ export function emotionLabels(images: CharacterImage[]) {
   return [...new Set(images.map((i) => i.emotion.trim()).filter((e) => e && e !== COVER_LABEL))];
 }
 
+/**
+ * 답변 본문에 img:코드 로 넣을 수 있는 공개 에셋. 비공개 에셋은 알려 주지 않는다
+ * (제작자가 캐릭터 설정에 직접 적은 코드로만 등장하고, 등장하면 그 방에서 해금된다).
+ */
+export function publicImageCodes(images: CharacterImage[]) {
+  return images
+    .filter((i, index) => (index === 0 || !i.hidden) && i.code?.trim())
+    .map((i) => ({ code: i.code!.trim(), label: i.emotion.trim() }));
+}
+
 export function buildSystemPrompt(input: PromptInput): string {
   const { character, scenario, persona, userNote, outputLevel, allowAdult } = input;
   const userName = persona?.name?.trim() || "사용자";
@@ -147,6 +157,7 @@ export function buildSystemPrompt(input: PromptInput): string {
   const fill = (t: string) => fillPlaceholders(t, names);
   const level = OUTPUT_LEVELS.find((l) => l.value === outputLevel) ?? OUTPUT_LEVELS[1];
   const emotions = emotionLabels(character.images);
+  const imageCodes = publicImageCodes(character.images);
 
   const sections: string[] = [];
 
@@ -217,6 +228,11 @@ export function buildSystemPrompt(input: PromptInput): string {
       emotions.length > 1
         ? `- emotion 값은 출력 언어와 관계없이 다음 목록의 표기 그대로 하나를 골라 쓴다 (번역·변형 금지): ${emotions.join(", ")}`
         : "- emotion 값은 캐릭터의 현재 감정을 한 단어로 쓴다.",
+      imageCodes.length
+        ? `- 본문에 캐릭터 이미지를 넣을 수 있다. 이미지를 보여 줄 자리에 한 줄로 img:코드 를 쓴다. 쓸 수 있는 코드(괄호 안은 감정·상황): ${imageCodes
+            .map((c) => (c.label ? `${c.code}(${c.label})` : c.code))
+            .join(", ")}. 캐릭터 설정에서 따로 정하지 않았다면 목록에 없는 코드나 이미지 주소(URL)는 쓰지 않는다.`
+        : "",
       input.inlineImages ? INLINE_IMAGE_RULE : "",
       input.photos && !input.inlineImages
         ? `- ${withJosa(userName, "가")} 사진·셀카·모습을 보여 달라고 하거나 캐릭터가 사진을 찍어 보여 주는 장면이면, 상태 태그에 photo="사진 속 캐릭터의 모습·옷차림·장소를 한 문장으로" 속성을 덧붙인다. 그 밖의 답변에는 photo를 쓰지 않는다.`

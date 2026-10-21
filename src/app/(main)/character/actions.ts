@@ -157,7 +157,13 @@ export async function saveCharacter(
     systemPrompt: draft.systemPrompt,
     details: draft.details,
     // 대표 이미지(0번)는 항상 공개한다.
-    images: draft.images.map((i, index) => (i.hidden && index > 0 ? i : { id: i.id, url: i.url, emotion: i.emotion })),
+    images: draft.images.map((i, index) => ({
+      id: i.id,
+      url: i.url,
+      emotion: i.emotion,
+      ...(i.hidden && index > 0 ? { hidden: true } : {}),
+      ...(i.code ? { code: i.code } : {}),
+    })),
     scenarios: draft.scenarios,
     keywordBooks: draft.keywordBooks.map((b): KeywordBook => (b.title ? b : { id: b.id, keywords: b.keywords, content: b.content })),
     creatorComment: draft.creatorComment,

@@ -34,6 +34,7 @@ import {
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
 import { parseAssistantText } from "@/lib/chat-format";
+import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import type { GenerationEnd, GenerationInfo, StopResult } from "@/lib/chat/generation-types";
 import type { RoomSync } from "@/lib/chat/room-event-types";
 import { messageCost } from "@/lib/chat/pricing";
@@ -66,6 +67,7 @@ const ROOM_FIELDS = [
   "storyMode",
   "impersonation",
   "imagesEnabled",
+  "multiImage",
   "autoImage",
   "inlineImages",
   "bubble",
@@ -185,6 +187,12 @@ export function ChatView(props: ChatViewProps) {
 
   const readOnly = block !== null;
   const hideContent = block?.code === "adult";
+  // 답변 본문 이미지: 보이는 에셋(잠긴 비공개 에셋 제외)의 코드와 허용된 주소만. 메모된 메시지가 다시 그려지지 않게 묶어 둔다.
+  const { imagesEnabled, multiImage } = room;
+  const bodyImages = useMemo(
+    () => bodyImageOptions(character.images, props.imagePrefixes, { imagesEnabled, multiImage }),
+    [character.images, props.imagePrefixes, imagesEnabled, multiImage],
+  );
 
   // ── 채팅방 설정 (낙관적 반영 → 서버 저장, 실패하면 되돌린다) ──────────
   const patchRoom = useCallback((patch: Partial<RoomState>, opts?: { local?: boolean }) => {
@@ -993,7 +1001,7 @@ export function ChatView(props: ChatViewProps) {
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                     <span className="text-sm font-semibold">{character.name}</span>
                     <div className={cn(!storyMode && "rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border")}>
-                      <MessageBody text={props.opening.firstMessage} className={textSize} />
+                      <MessageBody text={props.opening.firstMessage} className={textSize} images={bodyImages} />
                     </div>
                   </div>
                 </div>
@@ -1012,6 +1020,7 @@ export function ChatView(props: ChatViewProps) {
                     userName={props.persona.name}
                     avatarUrl={avatar}
                     images={character.images}
+                    bodyImages={bodyImages}
                     textSizeClass={textSize}
                     bubbleClass={bubbleClass}
                     storyMode={storyMode}
@@ -1039,6 +1048,7 @@ export function ChatView(props: ChatViewProps) {
                   userName={props.persona.name}
                   avatarUrl={avatar}
                   images={character.images}
+                  bodyImages={NO_BODY_IMAGES}
                   textSizeClass={textSize}
                   bubbleClass={bubbleClass}
                   storyMode={storyMode}
