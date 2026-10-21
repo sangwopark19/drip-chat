@@ -9,6 +9,7 @@ import { currentAdmin, NOT_ADMIN } from "@/lib/actions/admin-guard";
 import { MODEL_BADGES } from "@/lib/actions/admin-options";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { syncVeniceModels, type VeniceSyncResult } from "@/lib/ai/venice-catalog";
+import { syncVenicePrices, type VenicePriceSyncResult } from "@/lib/ai/venice-pricing";
 import { notify } from "@/lib/notifications";
 
 // ── 모델 카탈로그 ───────────────────────────────────────────────────────
@@ -62,6 +63,18 @@ export async function syncModels(addMissing: boolean): Promise<ActionResult<Veni
     return ok(result);
   } catch (err) {
     return fail(err instanceof Error ? err.message : "Venice 모델 동기화에 실패했어요");
+  }
+}
+
+/** AI 원가 계산용 Venice 단가를 받아 두고, 단가가 없어 비어 있던 원가 기록을 채운다. */
+export async function syncPrices(): Promise<ActionResult<VenicePriceSyncResult>> {
+  if (!(await currentAdmin())) return fail(NOT_ADMIN);
+  try {
+    const result = await syncVenicePrices();
+    refresh();
+    return ok(result);
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : "Venice 단가 동기화에 실패했어요");
   }
 }
 

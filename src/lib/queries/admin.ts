@@ -6,6 +6,7 @@ import {
   adminActions,
   adultVerifications,
   aiModels,
+  aiUsage,
   banners,
   categories,
   characters,
@@ -31,6 +32,7 @@ import {
   tagRequests,
   tags,
   user,
+  venicePrices,
 } from "@/db/schema";
 import { creatorStats } from "@/lib/creator";
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
@@ -81,7 +83,13 @@ const kstStart = (day: string) => new Date(`${day}T00:00:00+09:00`);
 
 // ── 대시보드 ────────────────────────────────────────────────────────────
 
-/** 오늘(KST)과 최근 7일(오늘 포함) 지표 */
+/**
+ * 분기로 복사된 지난 메시지(원래 시각 유지)는 새 방이 만들어지기 전 시각이라 이 조건으로 뺀다. messages와 chat_rooms를 조인해서 쓴다.
+ * 복사된 답변을 분기 방에서 다시 받아 model_id가 채워져도 원래 시각이 남으므로 함께 빠진다.
+ */
+const notBranchCopy = sql`${messages.createdAt} >= ${chatRooms.createdAt}`;
+
+/** 오늘(KST)과 최근 7일(오늘 포함) 지표. 메시지·답변 수는 분기 복사본을 빼고 센다. */
 export async function adminDashboard() {
   await connection();
   const today = kstDay();
@@ -106,7 +114,7 @@ export async function adminDashboard() {
       })
       .from(messages)
       .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
-      .where(and(eq(messages.role, "user"), gte(messages.createdAt, weekStart))),
+      .where(and(eq(messages.role, "user"), gte(messages.createdAt, weekStart), notBranchCopy)),
     db
       .select({
         today: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.paidAt} >= ${t}::timestamptz and ${orders.provider} <> 'mock'), 0)::bigint`.mapWith(Number),
@@ -145,7 +153,8 @@ export async function adminDashboard() {
     db
       .select({ modelId: messages.modelId, replies: sql<number>`count(*)::int` })
       .from(messages)
-      .where(and(eq(messages.role, "assistant"), gte(messages.createdAt, weekStart)))
+      .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
+      .where(and(eq(messages.role, "assistant"), gte(messages.createdAt, weekStart), notBranchCopy))
       .groupBy(messages.modelId)
       .orderBy(desc(sql`count(*)`))
       .limit(20),
@@ -184,6 +193,63 @@ export async function adminDashboard() {
     pending,
     models,
   };
+}
+
+/** 손익 모델의 완주 기준: 캐릭터 1개와 대화 150회 */
+export const COMPLETION_ANSWERS = 150;
+/** 대화 길이 분포에서 도달 비율을 보는 답변 수 */
+export const CONVERSATION_MILESTONES = [50, COMPLETION_ANSWERS, 300, 600] as const;
+
+/**
+ * 최근 30일(오늘 포함, KST) 대화 길이 분포. 대화방은 이용자 × 캐릭터 단위로, 같은 캐릭터와 연 여러 방(새 대화·분기)을 합친다.
+ * - 대화 1회 = AI 답변 행 1개. 다시 받기는 같은 행을 고쳐 쓰므로 1회로 센다.
+ * - 분기로 복사한 답변은 원래 방에서 이미 셌으므로 뺀다. 복사본은 원래 시각을 유지해 새 방보다 이르다(랭킹 집계와 같은 기준).
+ *   분기 방에서 복사된 답변을 다시 받아 model_id가 채워져도 원래 답변의 다시 받기라 함께 빠진다.
+ * - 무료·유료는 답변을 만든 모델의 현재 차감 드립(0이면 무료, 카탈로그에 없으면 유료)으로 나눈다. 둘 다 쓴 대화방은 양쪽에 들어가고, 그 모델로 만든 답변만 센다.
+ */
+export async function adminConversationLengths() {
+  await connection();
+  const today = kstDay();
+  const from = shiftDay(today, -29);
+
+  // created_at 범위로 messages_created_idx를 타고 30일 치만 읽는다.
+  const conversations = db
+    .select({
+      answers: sql<number>`count(*)`.as("answers"),
+      freeAnswers: sql<number>`count(*) filter (where ${aiModels.cost} = 0)`.as("free_answers"),
+    })
+    .from(messages)
+    .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
+    .leftJoin(aiModels, eq(aiModels.id, messages.modelId))
+    .where(
+      and(
+        eq(messages.role, "assistant"),
+        gte(messages.createdAt, kstStart(from)),
+        sql`${messages.createdAt} >= ${chatRooms.createdAt}`,
+      ),
+    )
+    .groupBy(chatRooms.userId, chatRooms.characterId)
+    .as("conversations");
+
+  // n = 대화방별 답변 수. 0이면 그 구분(무료·유료)에서 뺀다. reached는 CONVERSATION_MILESTONES 순서다.
+  const lengthStats = (n: SQL) => ({
+    conversations: sql<number>`(count(*) filter (where ${n} > 0))::int`,
+    median: sql<number | null>`percentile_cont(0.5) within group (order by ${n}) filter (where ${n} > 0)`,
+    reached: sql<number[]>`array[${sql.join(
+      CONVERSATION_MILESTONES.map((m) => sql`count(*) filter (where ${n} >= ${m})`),
+      sql`, `,
+    )}]::int[]`,
+  });
+
+  const [row] = await db
+    .select({
+      all: lengthStats(sql`${conversations.answers}`),
+      free: lengthStats(sql`${conversations.freeAnswers}`),
+      paid: lengthStats(sql`${conversations.answers} - ${conversations.freeAnswers}`),
+    })
+    .from(conversations);
+
+  return { from, today, ...row };
 }
 
 /** 처리 대기 건수 (대시보드·내비 배지) */
@@ -1076,5 +1142,64 @@ export async function adminFeedback(opts: { period: FeedbackPeriod; model: strin
       recent.map((r) => ({ ...r, modelName: modelName(r.modelId) })),
       opts.page,
     ),
+  };
+}
+
+// ── AI 원가 ─────────────────────────────────────────────────────────────
+
+export const COST_PERIODS = ["1", "7", "30", "all"] as const;
+export type CostPeriod = (typeof COST_PERIODS)[number];
+
+/** ai_usage 합계 (큰 합계도 넘치지 않도록 float8로 받는다) */
+const usageSums = {
+  calls: sql<number>`count(*)::int`,
+  failed: sql<number>`count(*) filter (where not ${aiUsage.ok})::int`,
+  unpriced: sql<number>`count(*) filter (where ${aiUsage.usdCost} is null)::int`,
+  usd: sql<number>`coalesce(sum(${aiUsage.usdCost}), 0)::float8`,
+  failedUsd: sql<number>`coalesce(sum(${aiUsage.usdCost}) filter (where not ${aiUsage.ok}), 0)::float8`,
+  charged: sql<number>`coalesce(sum(${aiUsage.chargedDrips}), 0)::float8`,
+  paid: sql<number>`coalesce(sum(${aiUsage.paidDrips}), 0)::float8`,
+  promptTokens: sql<number>`coalesce(sum(${aiUsage.promptTokens}), 0)::float8`,
+  cachedReadTokens: sql<number>`coalesce(sum(${aiUsage.cachedReadTokens}), 0)::float8`,
+  cacheWriteTokens: sql<number>`coalesce(sum(${aiUsage.cacheWriteTokens}), 0)::float8`,
+  completionTokens: sql<number>`coalesce(sum(${aiUsage.completionTokens}), 0)::float8`,
+  units: sql<number>`coalesce(sum(${aiUsage.units}), 0)::float8`,
+};
+
+export type UsageSums = { [K in keyof typeof usageSums]: number };
+
+/** 기간 안의 Venice 호출 원가와 차감 드립: 전체·용도별·모델별·일별(최근 31일) */
+export async function adminAiCosts(opts: { period: CostPeriod }) {
+  await connection();
+  const since = opts.period === "all" ? null : kstStart(shiftDay(kstDay(), -(Number(opts.period) - 1)));
+  const inPeriod = since ? gte(aiUsage.createdAt, since) : undefined;
+  const day = sql<string>`to_char(${aiUsage.createdAt} at time zone 'Asia/Seoul', 'YYYY-MM-DD')`;
+
+  const [[totals], byKind, byModel, daily, [prices], textNames, imageNames] = await Promise.all([
+    db.select(usageSums).from(aiUsage).where(inPeriod),
+    db
+      .select({ kind: aiUsage.kind, ...usageSums })
+      .from(aiUsage)
+      .where(inPeriod)
+      .groupBy(aiUsage.kind)
+      .orderBy(desc(usageSums.usd)),
+    db
+      .select({ modelId: aiUsage.modelId, kinds: sql<string[]>`array_agg(distinct ${aiUsage.kind})`, ...usageSums })
+      .from(aiUsage)
+      .where(inPeriod)
+      .groupBy(aiUsage.modelId)
+      .orderBy(desc(usageSums.usd)),
+    db.select({ day, ...usageSums }).from(aiUsage).where(inPeriod).groupBy(day).orderBy(desc(day)).limit(31),
+    db.select({ count: sql<number>`count(*)::int`, syncedAt: sql<string | null>`max(${venicePrices.updatedAt})` }).from(venicePrices),
+    db.select({ id: aiModels.id, name: aiModels.name }).from(aiModels),
+    db.select({ id: imageModels.id, name: imageModels.name }).from(imageModels),
+  ]);
+  const names = new Map([...textNames, ...imageNames].map((m) => [m.id, m.name]));
+  return {
+    totals,
+    byKind,
+    byModel: byModel.map((m) => ({ ...m, name: names.get(m.modelId) ?? m.modelId })),
+    daily,
+    prices: { count: prices?.count ?? 0, syncedAt: prices?.syncedAt ? new Date(prices.syncedAt) : null },
   };
 }

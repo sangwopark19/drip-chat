@@ -6,7 +6,7 @@ export const community: Policy = {
   title: "커뮤니티 가이드라인",
   summary: "댓글·게시글·프로필 등 모두가 함께 보는 공간에서 지켜야 할 기준이에요.",
   numbering: "number",
-  intro: `${APP_NAME}는 다양한 이야기를 자유롭게 만들고 나누는 곳이에요. 모두가 안심하고 즐길 수 있도록 아래 기준을 지켜 주세요.`,
+  intro: `${APP_NAME}은 다양한 이야기를 자유롭게 만들고 나누는 곳이에요. 모두가 안심하고 즐길 수 있도록 아래 기준을 지켜 주세요.`,
   sections: [
     {
       title: "적용 범위",
