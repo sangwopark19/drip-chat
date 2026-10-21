@@ -5,6 +5,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { banners, coupons, homeSections, notices } from "@/db/schema";
+import { isSeedImagePath } from "@/lib/seed-images";
 import { normalizeTag } from "@/lib/validation/character";
 import { currentAdmin, firstIssue, NOT_ADMIN } from "./admin-guard";
 import { BANNER_TYPES, HOME_SECTION_KINDS, NOTICE_CATEGORIES } from "./admin-options";
@@ -18,7 +19,8 @@ const imageUrl = z
   .string()
   .trim()
   .max(1000, "이미지 주소가 너무 길어요")
-  .refine((url) => url.startsWith("/files/") || url.startsWith("https://"), "업로드한 이미지만 쓸 수 있어요");
+  // 시드 배너(/seed/banners/)는 정적 파일이라 그대로 다시 저장할 수 있어야 한다.
+  .refine((url) => url.startsWith("/files/") || url.startsWith("https://") || isSeedImagePath(url), "업로드한 이미지만 쓸 수 있어요");
 const href = z
   .string()
   .trim()
