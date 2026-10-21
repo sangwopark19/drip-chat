@@ -659,11 +659,6 @@ export const aiModels = pgTable("ai_models", {
   enabled: boolean("enabled").notNull().default(true),
   isDefault: boolean("is_default").notNull().default(false),
   supportsReasoning: boolean("supports_reasoning").notNull().default(false),
-  /**
-   * Venice가 받는 생각 수준(reasoning_effort) 목록. 'none'이 있어야 생각을 끌 수 있다.
-   * 생각 수준 조절을 지원하지 않는 모델은 빈 배열, 아직 동기화하지 않은 모델은 null이다(`pnpm models:sync`가 채운다).
-   */
-  reasoningEffortOptions: jsonb("reasoning_effort_options").$type<string[]>(),
   contextTokens: integer("context_tokens").notNull().default(128000),
   maxOutputTokens: integer("max_output_tokens").notNull().default(4096),
   /** 모델 선택 화면 표시용: '' | new | hot | best | sale */

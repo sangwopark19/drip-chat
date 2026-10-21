@@ -1,8 +1,7 @@
 import { generateText } from "ai";
 import { z } from "zod";
 import type { CharacterDetails } from "@/db/schema";
-import { utilityModel } from "@/lib/ai/models";
-import { isMockMode } from "@/lib/ai/provider";
+import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { CHARACTER_DESCRIPTION_MAX, CHARACTER_PROMPT_MAX, SCENARIOS_MAX } from "@/lib/config";
 import { getCurrentUser } from "@/lib/session";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
@@ -100,7 +99,7 @@ export async function POST(req: Request) {
   const { system, prompt, maxOutputTokens } = buildPrompt(input, allowAdult);
   let output: string;
   try {
-    const { model, providerOptions } = await utilityModel();
+    const { model, providerOptions } = utilityModel();
     const result = await generateText({
       model,
       providerOptions,

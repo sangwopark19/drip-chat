@@ -15,7 +15,7 @@ export const CATEGORIES = [
 
 /**
  * Venice 텍스트 모델 중 기본으로 노출할 목록.
- * cost는 메시지 1회당 차감 드립(1드립 ≈ 1원). `pnpm models:sync`는 컨텍스트·추론 지원 여부·생각 수준 목록만 갱신하고
+ * cost는 메시지 1회당 차감 드립(1드립 ≈ 1원). `pnpm models:sync`는 컨텍스트·추론 지원 여부만 갱신하고
  * cost·tier는 바꾸지 않는다 (`--add-missing` 으로 추가되는 모델만 가격 기반 추천 cost를 받는다).
  */
 export const MODELS = [

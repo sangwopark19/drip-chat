@@ -1,74 +1,58 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { lowestEffort, veniceOptions, type ReasoningSupport } from "@/lib/ai/venice-options";
-
-// Venice /models capabilities (2026-10-21)
-const GEMINI_FLASH: ReasoningSupport = { supportsReasoning: true, reasoningEffortOptions: [] };
-const GLM_FLASH: ReasoningSupport = { supportsReasoning: true, reasoningEffortOptions: [] };
-const KIMI: ReasoningSupport = { supportsReasoning: true, reasoningEffortOptions: ["none", "low", "medium", "high"] };
-const GEMINI_PRO: ReasoningSupport = { supportsReasoning: true, reasoningEffortOptions: ["low", "medium", "high"] };
-const GPT_PRO: ReasoningSupport = { supportsReasoning: true, reasoningEffortOptions: ["medium", "high", "xhigh"] };
-const UNCENSORED: ReasoningSupport = { supportsReasoning: false, reasoningEffortOptions: [] };
-const NOT_SYNCED: ReasoningSupport = { supportsReasoning: true, reasoningEffortOptions: null };
+import { veniceOptions } from "@/lib/ai/venice-options";
 
 const BASE = { include_venice_system_prompt: false, enable_web_search: "off", strip_thinking_response: true };
+const OFF = { venice: { venice_parameters: { ...BASE, disable_thinking: true } } };
+const LOW = { venice: { venice_parameters: BASE, reasoningEffort: "low" } };
+
+/** ai_models 행처럼 추론 지원 모델 */
+const reasoning = (id: string) => ({ id, supportsReasoning: true });
 
 describe("veniceOptions 생각 끄기", () => {
-  it("생각 수준 목록에 none이 없으면 disable_thinking 대신 low를 보낸다 (Gemini 3.8 Flash·GLM 5.3 Flash)", () => {
-    for (const model of [GEMINI_FLASH, GLM_FLASH]) {
-      assert.deepEqual(veniceOptions({ thinking: "none", model }), { venice: { venice_parameters: BASE, reasoningEffort: "low" } });
+  it("생각 끄기가 듣지 않는 모델은 disable_thinking 대신 low를 보낸다", () => {
+    for (const id of ["gemini-3-8-flash", "gemini-3-6-flash", "z-ai-glm-5-3-flash", "abliteration-abliterated-model-large-v2"]) {
+      assert.deepEqual(veniceOptions({ thinking: "none", model: reasoning(id) }), LOW, id);
     }
   });
 
-  it("none을 지원하면 지금처럼 disable_thinking을 보낸다 (Kimi K2.6·DeepSeek V4 Flash)", () => {
-    assert.deepEqual(veniceOptions({ thinking: "none", model: KIMI }), {
-      venice: { venice_parameters: { ...BASE, disable_thinking: true } },
-    });
-  });
-
-  it("목록이 있으면 그중 가장 낮은 수준을 보낸다", () => {
-    assert.equal(veniceOptions({ thinking: "none", model: GEMINI_PRO }).venice.reasoningEffort, "low");
-    assert.equal(veniceOptions({ thinking: "none", model: GPT_PRO }).venice.reasoningEffort, "medium");
+  it("나머지 추론 모델은 지금처럼 disable_thinking을 보낸다 (Qwen은 low를 보내면 오히려 생각을 켠다)", () => {
+    for (const id of ["qwen-3-7-plus", "qwen-3-8-flash", "kimi-k2-6", "deepseek-v4-flash", "claude-sonnet-5-5", "gemini-3-1-pro-preview"]) {
+      assert.deepEqual(veniceOptions({ thinking: "none", model: reasoning(id) }), OFF, id);
+    }
   });
 
   it("thinking을 주지 않으면 생각 끄기로 본다", () => {
-    assert.deepEqual(veniceOptions({ model: GLM_FLASH }), veniceOptions({ thinking: "none", model: GLM_FLASH }));
+    assert.deepEqual(veniceOptions({ model: reasoning("z-ai-glm-5-3-flash") }), LOW);
+    assert.deepEqual(veniceOptions({ model: reasoning("kimi-k2-6") }), OFF);
   });
 
-  it("동기화 전(목록 null)이거나 모델 정보가 없으면 지금처럼 disable_thinking을 보낸다", () => {
-    const off = { venice: { venice_parameters: { ...BASE, disable_thinking: true } } };
-    assert.deepEqual(veniceOptions({ thinking: "none", model: NOT_SYNCED }), off);
-    // 보조 작업 모델이 ai_models에 없을 때
-    assert.deepEqual(veniceOptions({ model: null }), off);
+  it("보조 작업처럼 추론 지원 여부를 모르면 추론 모델로 보고 같은 규칙을 쓴다", () => {
+    assert.deepEqual(veniceOptions({ model: { id: "z-ai-glm-5-3-flash" } }), LOW);
+    assert.deepEqual(veniceOptions({ model: { id: "venice-uncensored-1-2" } }), OFF);
+    assert.deepEqual(veniceOptions({ model: null }), OFF);
   });
 
   it("추론을 지원하지 않는 모델에는 생각 설정을 보내지 않는다", () => {
-    assert.deepEqual(veniceOptions({ thinking: "none", model: UNCENSORED }), { venice: { venice_parameters: BASE } });
-    assert.deepEqual(veniceOptions({ thinking: "high", model: UNCENSORED }), { venice: { venice_parameters: BASE } });
+    assert.deepEqual(veniceOptions({ thinking: "none", model: { id: "venice-uncensored-1-2", supportsReasoning: false } }), {
+      venice: { venice_parameters: BASE },
+    });
   });
 });
 
 describe("veniceOptions 생각 켜기", () => {
   it("고른 생각 수준을 그대로 보내고 disable_thinking은 보내지 않는다", () => {
-    for (const model of [GEMINI_FLASH, KIMI, NOT_SYNCED]) {
-      assert.deepEqual(veniceOptions({ thinking: "medium", model }), { venice: { venice_parameters: BASE, reasoningEffort: "medium" } });
+    for (const id of ["gemini-3-8-flash", "kimi-k2-6"]) {
+      assert.deepEqual(veniceOptions({ thinking: "medium", model: reasoning(id) }), {
+        venice: { venice_parameters: BASE, reasoningEffort: "medium" },
+      });
     }
   });
 
-  it("모델 정보가 없으면 생각 수준을 보내지 않는다", () => {
+  it("추론 미지원이거나 지원 여부를 모르면 생각 수준을 보내지 않는다", () => {
+    assert.deepEqual(veniceOptions({ thinking: "high", model: { id: "venice-uncensored-1-2", supportsReasoning: false } }), {
+      venice: { venice_parameters: BASE },
+    });
     assert.deepEqual(veniceOptions({ thinking: "high", model: null }), { venice: { venice_parameters: BASE } });
-  });
-});
-
-describe("lowestEffort", () => {
-  it("끌 수 있거나 모르면 undefined", () => {
-    assert.equal(lowestEffort(KIMI), undefined);
-    assert.equal(lowestEffort(NOT_SYNCED), undefined);
-    assert.equal(lowestEffort(UNCENSORED), undefined);
-    assert.equal(lowestEffort(null), undefined);
-  });
-
-  it("목록에 아는 수준이 없으면 low", () => {
-    assert.equal(lowestEffort({ supportsReasoning: true, reasoningEffortOptions: ["turbo"] }), "low");
   });
 });

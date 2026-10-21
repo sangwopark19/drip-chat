@@ -4,8 +4,7 @@ import { generateText } from "ai";
 import { z } from "zod";
 import { db } from "@/db";
 import { characters, follows, user } from "@/db/schema";
-import { utilityModel } from "@/lib/ai/models";
-import { isMockMode } from "@/lib/ai/provider";
+import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { notify } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
 
@@ -103,7 +102,7 @@ function reviewText(c: ReviewTarget) {
 export async function judgeCharacter(c: ReviewTarget): Promise<ReviewVerdict | null> {
   if (isMockMode()) return { pass: true, flags: [], reason: "" };
   try {
-    const { model, providerOptions } = await utilityModel();
+    const { model, providerOptions } = utilityModel();
     const { text } = await generateText({
       model,
       instructions: REVIEW_INSTRUCTIONS,

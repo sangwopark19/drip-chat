@@ -4,7 +4,7 @@ import { syncVeniceModels } from "../src/lib/ai/venice-catalog";
 
 /**
  * Venice 모델 카탈로그로 ai_models를 갱신한다.
- *   pnpm models:sync                 기존 모델의 컨텍스트·출력 한도·추론 지원·생각 수준 목록만 갱신
+ *   pnpm models:sync                 기존 모델의 컨텍스트·출력 한도·추론 지원만 갱신
  *   pnpm models:sync --add-missing   로컬에 없는 모델을 비활성 상태로 추가
  */
 async function main() {

@@ -22,13 +22,6 @@
       "when": 1792032798810,
       "tag": "0002_ops_hardening",
       "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1792546637502,
-      "tag": "0003_model_reasoning_effort_options",
-      "breakpoints": true
     }
   ]
 }

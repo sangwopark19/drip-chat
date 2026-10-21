@@ -32,16 +32,10 @@
 
 ## 배포 절차
 
-1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0003`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다.
+1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0002`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다.
 
    ```bash
    DATABASE_URL="<운영 연결 문자열>" pnpm db:migrate
-   ```
-
-   `0003_model_reasoning_effort_options`는 모델별 Venice 생각 수준 목록 열을 더합니다. 적용한 뒤 모델 정보를 동기화해야 생각을 끌 수 없는 모델(GLM 5.3 Flash·Gemini 3.x Flash 등)에 '생각 끄기' 대신 가장 낮은 생각 수준이 나갑니다. 동기화 전에는 예전처럼 생각 끄기를 보냅니다. 관리자 `/admin/models`의 'Venice 모델 동기화' 버튼으로 해도 됩니다.
-
-   ```bash
-   DATABASE_URL="<운영 연결 문자열>" pnpm models:sync
    ```
 
    처음 한 번은 시드도 넣습니다(관리자 계정 비밀번호는 `.env.local`의 `SEED_ADMIN_PASSWORD`). 시드 이미지는 `public/seed/` 정적 파일이라 배포에 함께 올라가고, Storage 업로드가 필요 없습니다.

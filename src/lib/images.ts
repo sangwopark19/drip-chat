@@ -4,8 +4,7 @@ import { generateText } from "ai";
 import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { imageGenerations, imageModels, type CharacterDetails, type ImageModel } from "@/db/schema";
-import { utilityModel } from "@/lib/ai/models";
-import { adultTagModelId, adultUtilityModelId, isMockMode, utilityModelId } from "@/lib/ai/provider";
+import { adultTagModelId, adultUtilityModelId, isMockMode, utilityModel, utilityModelId } from "@/lib/ai/provider";
 import { editImage, generateImage, VeniceMediaError, type GeneratedImage, type ImageRequest } from "@/lib/ai/venice-media";
 import { checkBadges } from "@/lib/badges";
 import { POINT_NAME } from "@/lib/config";
@@ -432,9 +431,7 @@ export async function suggestImagePrompt(input: {
       ? EXPLICIT_PROMPT_INSTRUCTIONS
       : "You write prompts for an image generation model. Output one English prompt (max 70 words) describing a single adult character's appearance, outfit, pose, expression and background as an illustration (not a photograph). Never describe minors or real people. No explanations.";
   try {
-    const { model, providerOptions } = await utilityModel(
-      input.explicit ? (input.tags ? adultTagModelId() : adultUtilityModelId()) : utilityModelId(),
-    );
+    const { model, providerOptions } = utilityModel(input.explicit ? (input.tags ? adultTagModelId() : adultUtilityModelId()) : utilityModelId());
     const { text } = await generateText({
       model,
       instructions,

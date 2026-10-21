@@ -46,9 +46,9 @@ pnpm dev
 `.env.local`에 `VENICE_API_KEY`를 넣으면 선택한 모델이 실제로 응답합니다(키 발급: <https://venice.ai/settings/api>). 키가 없으면 모의(Mock) 모델이 고정 문장을 스트리밍하고, 이미지는 모의 SVG, 음성 듣기는 비활성 안내로 대체됩니다.
 
 - 노출 모델과 메시지당 차감액은 `/admin/models`, 이미지 모델은 `/admin/image-models`에서 관리합니다.
-- `pnpm models:sync`는 Venice의 컨텍스트 길이·추론 지원 여부·생각 수준 목록을 갱신합니다. `--add-missing`을 붙이면 아직 없는 모델을 비활성 상태로 추가합니다. 키를 넣고 대화하려면 `pnpm db:setup` 뒤에 한 번 실행하세요.
-- '생각 끄기'는 Venice에 `disable_thinking`으로 보냅니다. 생각 수준 목록에 끄기(`none`)가 없는 모델은 생각을 끌 수 없어(Gemini 3.x Flash는 무시해 숨은 추론으로 답변이 잘리고, GLM 5.3 Flash는 400으로 거부) 대신 가장 낮은 수준(목록이 없으면 `low`)을 보냅니다. 동기화 전이라 목록을 모르는 모델은 생각 끄기를 그대로 보냅니다.
-- 추천답변·요약·자동 심사·이미지 프롬프트 같은 보조 작업은 `VENICE_UTILITY_MODEL`(기본 `z-ai-glm-5-3-flash`)을 쓰고, 생각(추론)을 끈 채 호출합니다(위 규칙과 같고, 생각 수준 목록은 `ai_models`의 같은 모델 행에서 읽습니다). 성인 장면 이미지 프롬프트는 무검열 모델 `VENICE_ADULT_UTILITY_MODEL`(기본 `venice-uncensored-1-2`)이, 태그 프롬프트 이미지 모델(애니메이션 WAI)용 태그는 `VENICE_ADULT_TAG_MODEL`(기본 `gemma-4-uncensored`)이 씁니다.
+- `pnpm models:sync`는 Venice의 컨텍스트 길이·추론 지원 여부를 갱신합니다. `--add-missing`을 붙이면 아직 없는 모델을 비활성 상태로 추가합니다.
+- '생각 끄기'(채팅 기본값)는 Venice에 `disable_thinking`으로 보냅니다. 이 값이 듣지 않는 모델(Gemini 3.8·3.6 Flash는 무시해 숨은 추론으로 답변이 잘리고, GLM 5.3 Flash는 400으로 거부)은 대신 `reasoning_effort: low`를 보냅니다(`src/lib/ai/venice-options.ts`의 실측 목록). Venice 모델 정보로는 가릴 수 없어 목록으로 관리합니다. Qwen처럼 생각 끄기가 듣는 모델에 low를 보내면 오히려 생각을 켭니다.
+- 추천답변·요약·자동 심사·이미지 프롬프트 같은 보조 작업은 `VENICE_UTILITY_MODEL`(기본 `z-ai-glm-5-3-flash`)을 쓰고, 생각(추론)을 끈 채 호출합니다(위 규칙과 같아 GLM 5.3 Flash에는 low가 나갑니다). 성인 장면 이미지 프롬프트는 무검열 모델 `VENICE_ADULT_UTILITY_MODEL`(기본 `venice-uncensored-1-2`)이, 태그 프롬프트 이미지 모델(애니메이션 WAI)용 태그는 `VENICE_ADULT_TAG_MODEL`(기본 `gemma-4-uncensored`)이 씁니다.
 
 ## 환경 변수
 

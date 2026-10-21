@@ -3,8 +3,7 @@ import { and, asc, count, desc, eq, gt, gte, inArray, lte } from "drizzle-orm";
 import { embed, embedMany, generateText } from "ai";
 import { db } from "@/db";
 import { chatRooms, messages, roomMemories, type ChatRoom, type RoomMemory } from "@/db/schema";
-import { utilityModel } from "@/lib/ai/models";
-import { embeddingModel, isMockMode } from "@/lib/ai/provider";
+import { embeddingModel, isMockMode, utilityModel } from "@/lib/ai/provider";
 import {
   MEMORY_BOOK_INTERVAL,
   MEMORY_BOOK_MAX,
@@ -27,7 +26,7 @@ function transcript(rows: { role: string; content: string }[], names: { user: st
 
 async function summarize(instruction: string, body: string, maxChars: number) {
   if (isMockMode()) return `(모의 요약) ${body.replace(/\s+/g, " ").slice(0, Math.min(maxChars, 200))}`;
-  const { model, providerOptions } = await utilityModel();
+  const { model, providerOptions } = utilityModel();
   const { text } = await generateText({
     model,
     instructions:

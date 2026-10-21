@@ -4,48 +4,38 @@ import type { ThinkingLevel } from "@/lib/config";
  * Venice 요청 옵션(생각 설정 포함). 테스트에서 불러오도록 server-only 모듈(provider.ts)과 분리한다.
  */
 
-/** 모델의 Venice 생각 정보. ai_models 행을 그대로 넘겨도 된다. */
-export type ReasoningSupport = {
-  supportsReasoning: boolean;
-  /** Venice가 받는 생각 수준(reasoning_effort) 목록. null이면 아직 동기화하지 않은 모델이다. */
-  reasoningEffortOptions: string[] | null;
-};
-
-/** Venice reasoning_effort 값을 낮은 순으로 (none 제외) */
-const EFFORT_ORDER = ["minimal", "low", "medium", "high", "xhigh", "max"];
-
 /**
- * '생각 끄기' 대신 보낼 가장 낮은 생각 수준. 생각을 끌 수 있거나 알 수 없으면 undefined(disable_thinking을 보낸다).
- * Venice 모델 정보의 생각 수준 목록에 'none'이 없으면 생각을 끌 수 없다. 이런 모델은 disable_thinking을
- * 무시하거나(Gemini 3.8 Flash: 숨은 추론이 출력 상한을 다 써서 답변이 잘림) 400으로 거부한다(GLM 5.3 Flash).
- * 실측(2026-10-21)에서 두 모델 모두 low로 보내면 숨은 추론 없이(GLM은 보고된 추론 100토큰 안팎) 답했다.
- * 목록이 있으면 그중 가장 낮은 수준을, 생각 수준 조절을 지원하지 않아 목록이 비어 있으면 low를 보낸다.
+ * Venice가 '생각 끄기'(disable_thinking)를 듣지 않아 대신 생각 수준 low를 보내는 모델. 실측(2026-10-21, 출력 상한 1,200):
+ * - Gemini 3.8·3.6 Flash: 생각 끄기를 무시해 숨은 추론이 답변당 평균 2,235·1,416토큰 나왔다(3.8은 10회 중 9회 잘림). low는 대개 0이었다.
+ * - GLM 5.3 Flash: 생각 끄기를 400으로 거부한다("thinking-only model"). low는 보고된 추론 20토큰 안팎.
+ * - Abliterated Large V2(GLM-5.3 기반): 생각 끄기에도 추론 157토큰, low는 0.
+ * Venice 모델 정보로는 가릴 수 없다. Qwen 3.7 Plus·3.8 Flash도 똑같이 '생각 수준 조절 미지원'(supportsReasoningEffort: false)이지만
+ * 생각 끄기가 듣고, low를 보내면 오히려 생각을 켠다(3.7 Plus는 출력 상한 1,200을 모두 추론에 써서 빈 답변).
  */
-export function lowestEffort(model?: ReasoningSupport | null): string | undefined {
-  const options = model?.reasoningEffortOptions;
-  if (!model?.supportsReasoning || !options || options.includes("none")) return undefined;
-  return EFFORT_ORDER.find((effort) => options.includes(effort)) ?? "low";
-}
+const THINKING_ALWAYS_ON = new Set(["gemini-3-8-flash", "gemini-3-6-flash", "z-ai-glm-5-3-flash", "abliteration-abliterated-model-large-v2"]);
+
+/** 생각 설정에 쓰는 모델 정보. ai_models 행을 그대로 넘겨도 된다. supportsReasoning을 모르면 추론 모델로 본다. */
+export type VeniceModelInfo = { id: string; supportsReasoning?: boolean };
 
 /**
  * Venice 전용 옵션. Venice 기본 시스템 프롬프트를 끄지 않으면 캐릭터 설정과 충돌한다.
  * https://docs.venice.ai/api-reference/endpoint/chat/completions
- * model: 모델의 Venice 생각 정보(ai_models 행). ai_models에 없는 보조 작업 모델처럼 모르면 null을 넘기고, 이때는 추론 모델로 보고 생각을 끈다.
- * 빠뜨리면 생각을 끌 수 없는 모델에도 disable_thinking이 나가므로 필수로 둔다.
+ * model: 요청할 모델. 모르면 null(추론 모델로 보고 생각을 끈다). 생각을 끌 수 없는 모델을 가려야 하므로 필수로 둔다.
  */
-export function veniceOptions(opts: { thinking?: ThinkingLevel; model: ReasoningSupport | null }) {
+export function veniceOptions(opts: { thinking?: ThinkingLevel; model: VeniceModelInfo | null }) {
   const thinkingOff = !opts.thinking || opts.thinking === "none";
   // 추론 지원 여부를 모르는 모델(보조 작업)은 항상 생각을 끈다.
   // 끄지 않으면 추론 토큰이 출력 한도를 다 써서 빈 답이 올 수 있다.
   const canReason = opts.model?.supportsReasoning ?? true;
-  const effort = thinkingOff ? lowestEffort(opts.model) : opts.model?.supportsReasoning ? opts.thinking : undefined;
+  const alwaysOn = canReason && thinkingOff && THINKING_ALWAYS_ON.has(opts.model?.id ?? "");
+  const effort = alwaysOn ? "low" : opts.model?.supportsReasoning && !thinkingOff ? opts.thinking : undefined;
   return {
     venice: {
       venice_parameters: {
         include_venice_system_prompt: false,
         enable_web_search: "off",
         strip_thinking_response: true,
-        ...(canReason && thinkingOff && !effort ? { disable_thinking: true } : {}),
+        ...(canReason && thinkingOff && !alwaysOn ? { disable_thinking: true } : {}),
       },
       ...(effort ? { reasoningEffort: effort } : {}),
     },
