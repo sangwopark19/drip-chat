@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { messages } from "@/db/schema";
 import { isMockMode } from "@/lib/ai/provider";
+import { failureNote, recordUsage } from "@/lib/ai/usage";
 import { synthesizeSpeech, VeniceMediaError } from "@/lib/ai/venice-media";
 import { extractDialogue, parseAssistantText } from "@/lib/chat-format";
 import { chatBlock } from "@/lib/chat/access";
@@ -91,16 +92,22 @@ export async function POST(req: Request) {
     throw err;
   }
 
+  const usage = { kind: "tts", userId: current.id, roomId: room.id, characterId: character.id, messageId: msg.id, modelId: voice.model, units: text.length } as const;
+  let synthesized = false;
   try {
     const audio = await synthesizeSpeech({ model: voice.model, voice: voice.voice, input: text });
+    synthesized = true;
     const { url } = await storage().put(`tts/${room.id}/${msg.id}-${hash}.mp3`, audio.bytes, audio.contentType || "audio/mpeg");
     await db
       .update(messages)
       .set({ audio: { url, hash } })
       .where(eq(messages.id, msg.id));
+    await recordUsage({ ...usage, chargedDrips: cost, paidDrips: spent.paid });
     return Response.json({ url, cost, cached: false, balance: spent.balance });
   } catch (err) {
     console.error("[tts]", err);
+    // 합성까지 됐으면 Venice는 청구했다 (저장 실패).
+    await recordUsage({ ...usage, ok: false, billed: synthesized, note: synthesized ? "save_failed" : failureNote(err) });
     await refundPoints(current.id, spent, `음성 듣기 실패 환불 · ${character.name}`);
     const message = err instanceof VeniceMediaError ? err.message : "음성을 만들지 못했어요. 잠시 후 다시 시도해 주세요.";
     return errorResponse(502, message, "TTS_FAILED");

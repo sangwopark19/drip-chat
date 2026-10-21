@@ -1,6 +1,6 @@
-import { generateText } from "ai";
 import { z } from "zod";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
+import { generateTextWithUsage } from "@/lib/ai/usage";
 import { buildChatContext, resolvePersona } from "@/lib/chat/context";
 import { canViewCharacter, getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
@@ -59,14 +59,17 @@ export async function POST(req: Request) {
 
   try {
     const { model, providerOptions } = utilityModel();
-    const { text } = await generateText({
-      model,
-      instructions: `${system}${context ? `\n\n${context}` : ""}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${persona.name}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
-      prompt: `${transcript}\n\n${instruction}`,
-      temperature: 1,
-      maxOutputTokens: 400,
-      providerOptions,
-    });
+    const { text } = await generateTextWithUsage(
+      {
+        model,
+        instructions: `${system}${context ? `\n\n${context}` : ""}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${persona.name}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
+        prompt: `${transcript}\n\n${instruction}`,
+        temperature: 1,
+        maxOutputTokens: 400,
+        providerOptions,
+      },
+      { kind: "suggest", userId: current.id, roomId: room.id, characterId: character.id },
+    );
     if (parsed.data.mode === "impersonate") return Response.json({ text: text.trim() });
     const match = text.match(/\[[\s\S]*\]/);
     const list = match ? (JSON.parse(match[0]) as unknown[]) : [];

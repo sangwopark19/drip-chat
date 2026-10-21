@@ -15,7 +15,7 @@
 - **재화·상점**: 드립(유료·보너스 묶음, 보너스 유효기간·만료), 충전(토스페이먼츠 결제창 / 모의 결제 / 비활성), 이용권(무제한·출석 플러스·메모리+), 자동 충전(모의 결제 환경), 출석(연속 보너스·출석판), 룰렛, 쿠폰, 친구 초대, 이용 내역·결제 내역
 - **크리에이터**: 크리에이터 프로필(대표 배지·등급·게시글 탭), 게시글(이미지·성인 표시·고정·좋아요·댓글), 후원(유료 드립, 70% 스타 적립), 크리에이터 클럽 6등급, 스타 수익(매일 정산)·스타샵 교환·정산 신청, 활동 배지·대표 배지, 댓글 답글·고정·좋아요·수정
 - **계정·안내**: 이메일 로그인(선택적 Google), 비밀번호 재설정·변경, 이메일 인증, 세분 약관 동의, 회원 탈퇴(7일 재가입 제한), 설정 허브(기본 프로필·콘텐츠·채팅·세이프티·알림·차단·계정), 성인 인증 신청, 알림 센터·알림 설정, 공지사항, 정책 7종, 푸터 사업자 정보, 쿠키 동의, 온보딩
-- **관리자**(`/admin`): 대시보드, 모델·이미지 모델, 사용자(지갑 조정·정지·등급·성인 인증), 캐릭터(심사·운영 조치·플래그), 신고 처리, 공지·배너·홈 섹션·쿠폰·태그, 성인 인증 신청, 정산, 주문, 운영 설정·수동 작업, 답변 평가 통계
+- **관리자**(`/admin`): 대시보드, AI 원가(Venice 호출별 원가·차감 드립·마진), 모델·이미지 모델, 사용자(지갑 조정·정지·등급·성인 인증), 캐릭터(심사·운영 조치·플래그), 신고 처리, 공지·배너·홈 섹션·쿠폰·태그, 성인 인증 신청, 정산, 주문, 운영 설정·수동 작업, 답변 평가 통계
 
 ## 시작하기
 
@@ -46,7 +46,8 @@ pnpm dev
 `.env.local`에 `VENICE_API_KEY`를 넣으면 선택한 모델이 실제로 응답합니다(키 발급: <https://venice.ai/settings/api>). 키가 없으면 모의(Mock) 모델이 고정 문장을 스트리밍하고, 이미지는 모의 SVG, 음성 듣기는 비활성 안내로 대체됩니다.
 
 - 노출 모델과 메시지당 차감액은 `/admin/models`, 이미지 모델은 `/admin/image-models`에서 관리합니다.
-- `pnpm models:sync`는 Venice의 컨텍스트 길이·추론 지원 여부를 갱신합니다. `--add-missing`을 붙이면 아직 없는 모델을 비활성 상태로 추가합니다.
+- `pnpm models:sync`는 Venice의 컨텍스트 길이·추론 지원 여부를 갱신하고, AI 원가 계산용 단가(`venice_prices`)를 받아 둡니다. `--add-missing`을 붙이면 아직 없는 모델을 비활성 상태로 추가합니다.
+- Venice 호출마다 원가가 `ai_usage`에 쌓이고, `/admin/costs`에서 기간·용도·모델별 원가와 차감 드립·마진을 봅니다. 환율과 1드립 실수령은 `/admin/settings`에서 바꿉니다.
 - '생각 끄기'(채팅 기본값)는 Venice에 `disable_thinking`으로 보냅니다. 이 값이 듣지 않는 모델(Gemini 3.8·3.6 Flash는 무시해 숨은 추론으로 답변이 잘리고, GLM 5.3 Flash는 400으로 거부)은 대신 `reasoning_effort: low`를 보냅니다(`src/lib/ai/venice-options.ts`의 실측 목록). Venice 모델 정보로는 가릴 수 없어 목록으로 관리합니다. Qwen처럼 생각 끄기가 듣는 모델에 low를 보내면 오히려 생각을 켭니다.
 - 추천답변·요약·자동 심사·이미지 프롬프트 같은 보조 작업은 `VENICE_UTILITY_MODEL`(기본 `z-ai-glm-5-3-flash`)을 쓰고, 생각(추론)을 끈 채 호출합니다(위 규칙과 같아 GLM 5.3 Flash에는 low가 나갑니다). 성인 장면 이미지 프롬프트는 무검열 모델 `VENICE_ADULT_UTILITY_MODEL`(기본 `venice-uncensored-1-2`)이, 태그 프롬프트 이미지 모델(애니메이션 WAI)용 태그는 `VENICE_ADULT_TAG_MODEL`(기본 `gemma-4-uncensored`)이 씁니다.
 
@@ -73,6 +74,7 @@ pnpm dev
 | `NEXT_PUBLIC_SUPPORT_EMAIL` |  | 마이페이지 고객센터 메일 |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | 시드 ✓ | 시드로 만드는 관리자 계정 |
 | `NEXT_DIST_DIR` |  | 빌드 폴더 (기본 `.next`) |
+| `MOCK_CHUNK_DELAY_MS` |  | 개발용: 모의 모델(키 없음)의 조각 간격 ms (기본 25). 생성 도중 새로고침·중단을 손으로 확인할 때 늘린다 |
 
 ## 스크립트
 
@@ -82,12 +84,12 @@ pnpm dev
 | `pnpm build` / `pnpm start` | 프로덕션 빌드 / 실행 |
 | `pnpm typecheck` | 라우트 타입 생성 후 `tsc` |
 | `pnpm lint` | ESLint |
-| `pnpm test` | 단위 테스트 (`src/**/*.test.ts`, Node 테스트 러너) |
+| `pnpm test` | 단위·통합 테스트 (`node:test` + 메모리 PGlite, `src/**/*.test.ts`) |
 | `pnpm tsx --conditions=react-server scripts/cache-probe.ts [모델]` | 대화 프롬프트의 Venice 캐시 재사용을 실제 요청으로 측정 (기본 `claude-haiku-5-5`, 실행 1회 약 1센트, `openai-gpt-6-sol`은 약 10센트) |
 | `pnpm db:generate` | 스키마 변경 후 마이그레이션 SQL 생성 |
 | `pnpm db:migrate` | 마이그레이션 적용 (PGlite 또는 `DATABASE_URL`) |
 | `pnpm db:seed` | 시드 데이터 (중복 실행해도 기존 데이터는 유지) |
-| `pnpm models:sync` | Venice 모델 정보 동기화 |
+| `pnpm models:sync` | Venice 모델 정보·단가 동기화 |
 | `pnpm art:generate` | 시드 이미지를 Venice로 생성해 `public/seed/`에 저장 (없는 것만, `--only`·`--force`·`--dry`) |
 | `pnpm db:art` | 이미 시드된 DB의 캐릭터·배너·크리에이터 이미지를 `public/seed/` 이미지로 교체 (`--dry` 미리보기, `--sql` SQL 출력) |
 
