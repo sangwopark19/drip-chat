@@ -46,6 +46,7 @@ export function GeneratePanel({
   characters: StudioCharacter[];
   form: StudioForm;
   setForm: (update: (f: StudioForm) => StudioForm) => void;
+  /** 충전 드립 잔액 (이미지는 충전 드립으로만 만든다) */
   balance: number;
   generating: boolean;
   setGenerating: (v: boolean) => void;
@@ -129,7 +130,8 @@ export function GeneratePanel({
     if (!form.prompt.trim() && !form.keywords.length) return void toast.error("프롬프트나 키워드를 입력하세요");
     if (!model) return void toast.error("사용할 수 있는 이미지 모델이 없어요");
     if (total > balance) {
-      toast.error(`${POINT_NAME}이 부족해요 (필요 ${total.toLocaleString()}, 보유 ${balance.toLocaleString()})`, {
+      toast.error(`충전한 ${POINT_NAME}이 부족해요 (필요 ${total.toLocaleString()}, 보유 ${balance.toLocaleString()}${POINT_NAME})`, {
+        description: `보너스 ${POINT_NAME}으로는 이미지를 만들 수 없어요.`,
         action: { label: "충전하기", onClick: () => router.push("/store") },
       });
       return;
@@ -328,7 +330,7 @@ export function GeneratePanel({
             {form.count}장 생성 · <b className="tabular-nums">{total.toLocaleString()}</b> {POINT_NAME} 차감
           </span>
           <span className="text-xs text-muted-foreground">
-            보유 {balance.toLocaleString()} {POINT_NAME}
+            보유 충전 {POINT_NAME} {balance.toLocaleString()} · 보너스 {POINT_NAME}은 쓸 수 없어요
             {total > balance && (
               <>
                 {" · "}

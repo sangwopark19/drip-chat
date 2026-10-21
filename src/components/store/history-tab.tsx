@@ -42,7 +42,7 @@ async function PointsView({ userId, filter }: { userId: string; filter: HistoryF
   return (
     <StoreSection
       title={`${POINT_NAME} 내역`}
-      description={`쓸 때는 유효기간이 가까운 보너스 ${POINT_NAME}부터 차감돼요. 만료된 보너스는 '만료'에서 볼 수 있어요.`}
+      description={`쓸 때는 유효기간이 가까운 보너스 ${POINT_NAME}부터 차감돼요(이미지·후원은 충전 ${POINT_NAME}만). 만료된 보너스는 '만료'에서 볼 수 있어요.`}
     >
       <div className="mb-3 flex flex-wrap gap-1.5">
         {HISTORY_FILTERS.map((value) => (

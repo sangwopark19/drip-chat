@@ -155,8 +155,8 @@ export function AiImageDialog({
         <DialogHeader>
           <DialogTitle>{mode === "main" ? "AI로 대표 이미지 만들기" : "AI로 에셋 만들기"}</DialogTitle>
           <DialogDescription>
-            캐릭터 정보로 프롬프트를 만들고 이미지를 생성해요. 장당 {POINT_NAME}이 차감되고, 만든 이미지는 AI 이미지
-            라이브러리에도 저장돼요.
+            캐릭터 정보로 프롬프트를 만들고 이미지를 생성해요. 장당 충전한 {POINT_NAME}이 차감되고(보너스 {POINT_NAME}은 쓸 수
+            없어요), 만든 이미지는 AI 이미지 라이브러리에도 저장돼요.
           </DialogDescription>
         </DialogHeader>
 

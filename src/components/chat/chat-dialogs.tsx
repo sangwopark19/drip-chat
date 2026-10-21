@@ -206,7 +206,6 @@ export function SceneImageConfirm({
   cost,
   replacing,
   photo = false,
-  bonusOnly,
   onConfirm,
 }: {
   open: boolean;
@@ -214,7 +213,6 @@ export function SceneImageConfirm({
   cost: number;
   replacing: boolean;
   photo?: boolean;
-  bonusOnly: boolean;
   onConfirm: (skipNext: boolean) => void;
 }) {
   const [skip, setSkip] = useState(false);
@@ -233,9 +231,11 @@ export function SceneImageConfirm({
           </DialogDescription>
         </DialogHeader>
         <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
+          <li>
+            · 이미지는 충전한 {POINT_NAME}으로만 만들 수 있어요. 출석·이벤트로 받은 보너스 {POINT_NAME}은 쓰지 않아요.
+          </li>
           <li>· 자동 생성을 켜면 새 답변마다 {Math.round(AUTO_IMAGE_DISCOUNT * 100)}% 할인된 가격으로 만들어요. (채팅방 설정)</li>
           <li>· 만드는 동안에도 대화를 이어갈 수 있어요.</li>
-          {bonusOnly && <li>· 이 캐릭터는 보너스 {POINT_NAME}으로만 만들 수 있어요.</li>}
         </ul>
         <Label className="flex items-center gap-2 font-normal">
           <Checkbox checked={skip} onCheckedChange={(v) => setSkip(v === true)} /> 다시 묻지 않기

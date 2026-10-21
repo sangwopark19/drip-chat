@@ -7,13 +7,15 @@ import { readLocalFile } from "@/lib/storage";
 
 /**
  * 대화방의 장면 이미지 설정. 성인 대화(성인 인증 + 성인 캐릭터)이고 관리자가 성인 장면 모델(chatAdultImageModel)을
- * 켜 두었으면 그 모델로 노골적 장면까지 그리고(explicit), 대화 모델이 답변 중 이미지 자리를 고르게 한다.
+ * 켜 두었으면 그 모델로 노골적 장면까지 그리고(explicit), 방에서 본문 장면 이미지를 켜면 대화 모델이 답변 중 이미지 자리를 고르게 한다.
  * 미성년으로 보이는 캐릭터는 성인 캐릭터로 등록돼 있어도 일반 장면 규칙을 따른다.
+ * 비상업(2차 창작) 캐릭터는 보너스 드립만 쓰고 이미지는 충전 드립만 쓰므로 장면 이미지를 만들지 않는다(model null).
  */
 export async function resolveSceneImage(
-  character: { isAdult: boolean; description: string; systemPrompt: string; details: CharacterDetails },
+  character: { isAdult: boolean; nonCommercial: boolean; description: string; systemPrompt: string; details: CharacterDetails },
   allowAdult: boolean,
 ) {
+  if (character.nonCommercial) return { model: null, explicit: false };
   if (allowAdult && character.isAdult && !looksUnderage(character)) {
     const id = (await getSetting("chatAdultImageModel")).trim();
     const model = id ? await resolveImageModel(id) : null;

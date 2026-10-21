@@ -103,6 +103,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         impersonation: room.impersonation,
         imagesEnabled: room.imagesEnabled,
         autoImage: room.autoImage,
+        inlineImages: room.inlineImages,
         bubble,
         lorebookLimit: Math.min(room.lorebookLimit, lorebookMax),
         lorebookAdjusted: room.lorebookLimit > lorebookMax,
@@ -170,7 +171,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       points={current.points}
       bonusPoints={wallet?.bonus ?? null}
       sceneImageCost={sceneModel.model ? (editCost ?? sceneModel.model.cost) : null}
-      inlineImages={sceneModel.explicit}
+      explicitScene={sceneModel.explicit}
       block={block}
     />
   );

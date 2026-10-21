@@ -4,6 +4,7 @@ import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { autoImageCost } from "@/lib/chat/pricing";
 import { AUTO_IMAGE_DISCOUNT, BUBBLE_COLORS, LOREBOOK_EXTRA_COST, LOREBOOK_FREE_ENTRIES, POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { DeviceSettingsFields, Segmented, SettingRow, SwitchRow } from "../settings-fields";
@@ -19,6 +20,7 @@ export function SettingsPanel({
   supportsReasoning,
   freeModel,
   sceneImageCost,
+  explicitScene,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -28,10 +30,12 @@ export function SettingsPanel({
   supportsReasoning: boolean;
   freeModel: boolean;
   sceneImageCost: number | null;
+  /** 성인 장면 모드 (본문 장면 이미지를 켤 수 있다) */
+  explicitScene: boolean;
 }) {
   const storyFixed = character.chatSettings.storyMode !== undefined;
   const storyMode = character.chatSettings.storyMode ?? room.storyMode;
-  const autoCost = sceneImageCost === null ? null : Math.round(sceneImageCost * (1 - AUTO_IMAGE_DISCOUNT));
+  const autoCost = sceneImageCost === null ? null : autoImageCost(sceneImageCost);
   const lorebookExtra = Math.max(0, room.lorebookLimit - LOREBOOK_FREE_ENTRIES);
 
   return (
@@ -72,10 +76,31 @@ export function SettingsPanel({
           <SwitchRow
             id="images-enabled"
             label="채팅 이미지"
-            hint="감정 이미지와 장면 이미지를 대화에 보여 줘요."
+            hint={
+              character.nonCommercial
+                ? "감정 이미지를 대화에 보여 줘요. 2차 창작 캐릭터라 장면 이미지는 만들 수 없어요."
+                : "감정 이미지와 장면 이미지를 대화에 보여 줘요."
+            }
             checked={room.imagesEnabled}
-            onCheckedChange={(v) => patchRoom({ imagesEnabled: v, ...(v ? {} : { autoImage: false }) })}
+            onCheckedChange={(v) => patchRoom({ imagesEnabled: v, ...(v ? {} : { autoImage: false, inlineImages: false }) })}
           />
+
+          {sceneImageCost !== null && explicitScene && (
+            <SwitchRow
+              id="inline-images"
+              label="본문 장면 이미지"
+              disabled={!room.imagesEnabled}
+              hint={
+                <>
+                  답변마다 캐릭터가 가장 강렬한 순간을 골라 본문 사이에 장면 이미지를 그려요. 확인 없이 장당{" "}
+                  {sceneImageCost.toLocaleString()}
+                  {POINT_NAME}이 충전한 {POINT_NAME}에서 차감돼요.
+                </>
+              }
+              checked={room.inlineImages && room.imagesEnabled}
+              onCheckedChange={(v) => patchRoom({ inlineImages: v })}
+            />
+          )}
 
           {sceneImageCost !== null && (
             <SwitchRow
@@ -86,7 +111,7 @@ export function SettingsPanel({
                 <>
                   켠 뒤부터 새 답변마다 장면 이미지를 1장씩 만들어요. 장당 {autoCost?.toLocaleString()}
                   {POINT_NAME}({Math.round(AUTO_IMAGE_DISCOUNT * 100)}% 할인, 정가 {sceneImageCost.toLocaleString()}
-                  {POINT_NAME})이 차감돼요. 다시 만들기·지난 답변은 정가예요.
+                  {POINT_NAME})이 충전한 {POINT_NAME}에서 차감돼요. 다시 만들기·지난 답변은 정가예요.
                 </>
               }
               checked={room.autoImage && room.imagesEnabled}

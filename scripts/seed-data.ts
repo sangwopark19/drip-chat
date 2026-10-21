@@ -516,7 +516,7 @@ export const CHARACTERS: SeedCharacter[] = [
   },
 
   // ── 성인 전용(19금): 성인 인증 + 성인작 보기를 켠 사용자에게만 보인다 ─────────────
-  // 대화 중 성인 장면 이미지는 관리자 설정 chatAdultImageModel로 본문 사이에 자동으로 그린다.
+  // 대화 중 성인 장면 이미지는 관리자 설정 chatAdultImageModel로 그린다. 방에서 본문 장면 이미지를 켜면 본문 사이에 자동으로 그린다.
   {
     slug: "nun-margarita",
     creator: "dawn",
@@ -741,13 +741,17 @@ export const BANNERS: {
   },
 ];
 
-/** Venice 이미지 모델 (cost: 이미지 1장당 드립) */
+/**
+ * Venice 이미지 모델 (cost: 이미지 1장당 드립, 충전 드립으로만 차감).
+ * 2026-10 가격 인상: 장당 매출총이익률 약 50%(드립 1개 총매출 0.909원, 1달러 1,400원) 기준. 원가는 장당 약 14~140원.
+ * 운영 DB(image_models.cost)는 이 값을 따로 반영해야 한다(시드는 이미 있는 모델을 덮어쓰지 않는다).
+ */
 export const IMAGE_MODELS = [
   {
     id: "z-image-turbo",
     name: "Z-Image Turbo",
     description: "빠르고 가벼운 기본 모델",
-    cost: 20,
+    cost: 35,
     sizing: "pixel",
     aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
     isDefault: true,
@@ -756,7 +760,7 @@ export const IMAGE_MODELS = [
     id: "wai-Illustrious",
     name: "애니메이션 (WAI)",
     description: "애니메이션·웹툰 그림체에 강함",
-    cost: 20,
+    cost: 35,
     sizing: "pixel",
     aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
   },
@@ -764,7 +768,7 @@ export const IMAGE_MODELS = [
     id: "qwen-image-2-1-turbo",
     name: "Qwen Image 2.1 Turbo",
     description: "깔끔한 일러스트와 글자 표현",
-    cost: 30,
+    cost: 65,
     sizing: "aspect",
     aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
   },
@@ -772,7 +776,7 @@ export const IMAGE_MODELS = [
     id: "grok-imagine-image",
     name: "Grok Imagine",
     description: "사실적인 묘사와 풍부한 색감",
-    cost: 50,
+    cost: 95,
     sizing: "aspect",
     aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
   },
@@ -780,7 +784,7 @@ export const IMAGE_MODELS = [
     id: "flux-2-pro",
     name: "Flux 2 Pro",
     description: "정교한 구도와 인물 표현",
-    cost: 50,
+    cost: 95,
     sizing: "aspect",
     aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
   },
@@ -788,7 +792,7 @@ export const IMAGE_MODELS = [
     id: "seedream-v5-lite",
     name: "Seedream V5 Lite",
     description: "고해상도 캐릭터 일러스트",
-    cost: 80,
+    cost: 160,
     sizing: "aspect",
     aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
   },
@@ -796,7 +800,7 @@ export const IMAGE_MODELS = [
     id: "nano-banana-2",
     name: "Nano Banana 2",
     description: "최상급 품질과 지시 이행",
-    cost: 150,
+    cost: 310,
     sizing: "aspect",
     aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
   },
@@ -804,7 +808,7 @@ export const IMAGE_MODELS = [
     id: "lustify-v8",
     name: "Lustify v8 (성인)",
     description: "성인 인증 사용자의 성인 캐릭터 이미지 전용",
-    cost: 20,
+    cost: 35,
     sizing: "pixel",
     aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
     allowsAdult: true,
@@ -814,8 +818,8 @@ export const IMAGE_MODELS = [
     id: "qwen-image-3",
     name: "Qwen Image 3 (성인)",
     description: "최신 무검열 모델 · 성인 장면 전용",
-    // 답변마다 확인 없이 자동으로 그리므로 원가(약 $0.04 ≈ 58원)를 넘게 둔다. 운영도 100드립.
-    cost: 100,
+    // 본문 장면 이미지를 켠 방에서는 답변마다 확인 없이 그린다. 원가 약 $0.04(약 57원), 130드립이면 매출총이익률 약 52%.
+    cost: 130,
     sizing: "aspect",
     aspectRatios: ["1:1", "3:4", "2:3", "9:16", "16:9"],
     allowsAdult: true,

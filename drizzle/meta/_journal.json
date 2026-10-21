@@ -22,6 +22,13 @@
       "when": 1792032798810,
       "tag": "0002_ops_hardening",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1792557365919,
+      "tag": "0003_room_inline_images",
+      "breakpoints": true
     }
   ]
 }

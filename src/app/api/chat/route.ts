@@ -119,8 +119,10 @@ export async function POST(req: Request) {
 
   const persona = await resolvePersona(room, current.name);
   const allowAdult = canSeeAdult(current) && character.isAdult;
-  // 성인 장면 모드면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
-  const inlineImages = room.imagesEnabled && allowAdult && (await resolveSceneImage(character, allowAdult)).explicit;
+  // 장면 이미지를 만들 수 있는 방에서만 사진 장면(photo)·이미지 토글 지시를 넣는다 (2차 창작 캐릭터는 만들 수 없다).
+  const sceneImages = room.imagesEnabled && !character.nonCommercial;
+  // 성인 장면 모드에서 본문 장면 이미지를 켠 방이면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
+  const inlineImages = sceneImages && room.inlineImages && allowAdult && (await resolveSceneImage(character, allowAdult)).explicit;
   const { system, context, turns, names, appliedMemoryIds, lorebookApplied } = await buildChatContext({
     room,
     character,
@@ -129,12 +131,13 @@ export async function POST(req: Request) {
     memoryLimit: body.memoryLimit,
     outputLevel: level.value,
     allowAdult,
+    photos: sceneImages,
     inlineImages,
     language: body.language,
     memoryChunks,
     continueStory,
     direction: regenerateTarget ? body.direction : undefined,
-    imageRequested: Boolean(body.withImage) && room.imagesEnabled && !regenerateTarget,
+    imageRequested: Boolean(body.withImage) && sceneImages && !regenerateTarget,
   });
 
   const price = messageCost({
@@ -271,7 +274,7 @@ export async function POST(req: Request) {
         model: languageModel(model.id),
         instructions: system,
         messages: withFormatReminder(turns, character.images, {
-          photos: room.imagesEnabled,
+          photos: sceneImages,
           inlineImages,
           context,
           placement: contextPlacement(model.id),

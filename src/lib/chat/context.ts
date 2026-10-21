@@ -111,6 +111,8 @@ type BuildOptions = {
   direction?: string;
   /** 입력창 이미지 토글: 이번 답변이 장면 이미지로 그려진다 */
   imageRequested?: boolean;
+  /** 사진을 보여 주는 장면에 status photo 속성을 쓰게 한다 (기본: 방의 채팅 이미지 설정) */
+  photos?: boolean;
   /** 성인 장면 모드: 답변 중 이미지 자리(<image scene/>)를 고르게 한다 */
   inlineImages?: boolean;
 };
@@ -202,7 +204,7 @@ export async function buildChatContext(opts: BuildOptions) {
     language: opts.language,
     memoryBook: opts.room.memoryBook,
     impersonation: opts.room.impersonation,
-    photos: opts.room.imagesEnabled,
+    photos: opts.photos ?? opts.room.imagesEnabled,
     inlineImages: opts.inlineImages,
   });
   const context = buildTurnContext({

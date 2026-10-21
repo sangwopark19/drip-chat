@@ -1,11 +1,13 @@
 import { Gift } from "lucide-react";
 import { DripMark } from "@/components/brand/logo";
 import { listEnabledModels } from "@/lib/ai/models";
+import { sceneEditModels } from "@/lib/chat/scene-image";
 import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
 import { listImageModels } from "@/lib/images";
 import { paymentProvider } from "@/lib/payments";
 import { getAutoRecharge } from "@/lib/queries/wallet";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { getSetting } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { AutoRechargeForm } from "./auto-recharge-form";
 import { CostGuide } from "./cost-guide";
@@ -18,10 +20,12 @@ import { StoreSection } from "./section";
 export async function ChargeTab({ userId }: { userId: string }) {
   const provider = paymentProvider();
   const viewer = await getCurrentUser();
-  const [autoRecharge, models, imageModels] = await Promise.all([
+  const [autoRecharge, models, imageModels, editModels, editCost] = await Promise.all([
     getAutoRecharge(userId),
     listEnabledModels(),
     listImageModels({ allowAdult: canSeeAdult(viewer) }),
+    sceneEditModels(),
+    getSetting("chatImageEditCost"),
   ]);
   const best = CHARGE_PRODUCTS.reduce((a, b) => (b.bonus / b.amount > a.bonus / a.amount ? b : a));
 
@@ -103,7 +107,7 @@ export async function ChargeTab({ userId }: { userId: string }) {
         />
       </StoreSection>
 
-      <CostGuide models={models} imageModels={imageModels} />
+      <CostGuide models={models} imageModels={imageModels} sceneEditCost={editModels.length ? editCost : null} />
     </div>
   );
 }

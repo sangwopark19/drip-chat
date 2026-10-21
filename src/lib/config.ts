@@ -88,8 +88,11 @@ export const LOREBOOK_MAX_LIMIT = 15;
 /** 대화 분기: 하루 최대 횟수 */
 export const BRANCH_DAILY_LIMIT = 10;
 
-/** 장면 이미지(대화 중 생성) 자동 생성 할인율 */
-export const AUTO_IMAGE_DISCOUNT = 0.3;
+/**
+ * 장면 이미지(대화 중 생성) 자동 생성 할인율. 화면에는 반올림해 17%로 보인다.
+ * 0.174: 참조 편집 정가 230드립이 자동 190드립이 되게 맞춘 값(2026-10 가격 인상, 장당 매출총이익률 약 41%).
+ */
+export const AUTO_IMAGE_DISCOUNT = 0.174;
 
 /** 탈퇴 후 같은 이메일로 재가입할 수 없는 기간(일) */
 export const REJOIN_BLOCK_DAYS = 7;

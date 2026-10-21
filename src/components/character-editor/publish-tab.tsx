@@ -333,7 +333,7 @@ export function PublishTab({
         <ToggleRow
           id="character-noncommercial"
           title="비상업 작품 (2차 창작)"
-          description={`팬 창작처럼 상업적으로 쓰기 어려운 캐릭터예요. 사용자는 보너스 ${POINT_NAME}이나 무료 모델로만 대화할 수 있고, ${STAR_NAME}은 적립되지 않아요.`}
+          description={`팬 창작처럼 상업적으로 쓰기 어려운 캐릭터예요. 사용자는 보너스 ${POINT_NAME}이나 무료 모델로만 대화할 수 있고 대화 중 장면 이미지는 만들 수 없으며, ${STAR_NAME}는 적립되지 않아요.`}
           checked={draft.nonCommercial}
           onChange={(v) => update({ nonCommercial: v })}
         />
