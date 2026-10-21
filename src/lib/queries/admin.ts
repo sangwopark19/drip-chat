@@ -83,7 +83,13 @@ const kstStart = (day: string) => new Date(`${day}T00:00:00+09:00`);
 
 // ── 대시보드 ────────────────────────────────────────────────────────────
 
-/** 오늘(KST)과 최근 7일(오늘 포함) 지표 */
+/**
+ * 분기로 복사된 지난 메시지(원래 시각 유지)는 새 방이 만들어지기 전 시각이라 이 조건으로 뺀다. messages와 chat_rooms를 조인해서 쓴다.
+ * 복사된 답변을 분기 방에서 다시 받아 model_id가 채워져도 원래 시각이 남으므로 함께 빠진다.
+ */
+const notBranchCopy = sql`${messages.createdAt} >= ${chatRooms.createdAt}`;
+
+/** 오늘(KST)과 최근 7일(오늘 포함) 지표. 메시지·답변 수는 분기 복사본을 빼고 센다. */
 export async function adminDashboard() {
   await connection();
   const today = kstDay();
@@ -108,7 +114,7 @@ export async function adminDashboard() {
       })
       .from(messages)
       .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
-      .where(and(eq(messages.role, "user"), gte(messages.createdAt, weekStart))),
+      .where(and(eq(messages.role, "user"), gte(messages.createdAt, weekStart), notBranchCopy)),
     db
       .select({
         today: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.paidAt} >= ${t}::timestamptz and ${orders.provider} <> 'mock'), 0)::bigint`.mapWith(Number),
@@ -147,7 +153,8 @@ export async function adminDashboard() {
     db
       .select({ modelId: messages.modelId, replies: sql<number>`count(*)::int` })
       .from(messages)
-      .where(and(eq(messages.role, "assistant"), gte(messages.createdAt, weekStart)))
+      .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
+      .where(and(eq(messages.role, "assistant"), gte(messages.createdAt, weekStart), notBranchCopy))
       .groupBy(messages.modelId)
       .orderBy(desc(sql`count(*)`))
       .limit(20),

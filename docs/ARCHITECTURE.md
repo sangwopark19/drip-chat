@@ -121,7 +121,7 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 
 ## 관리자
 
-조회는 `lib/queries/admin.ts`, 액션은 `lib/actions/admin-*.ts`(공용 로직 `admin-core.ts`는 server-only라 클라이언트에서 직접 부를 수 없다). 모든 페이지는 `requireAdmin()`, 모든 액션은 `currentAdmin()`으로 다시 확인한다.
+조회는 `lib/queries/admin.ts`, 액션은 `lib/actions/admin-*.ts`(공용 로직 `admin-core.ts`는 server-only라 클라이언트에서 직접 부를 수 없다). 모든 페이지는 `requireAdmin()`, 모든 액션은 `currentAdmin()`으로 다시 확인한다. 대시보드처럼 메시지를 기간으로 세는 집계는 분기 복사본을 `messages.createdAt >= chat_rooms.createdAt`으로 뺀다(분기는 원래 시각 그대로 복사하고 과금 정보만 비우므로 복사본은 새 방보다 먼저 만들어진 것으로 남는다. 랭킹 집계도 같은 기준).
 
 ## AI 원가 (`ai_usage`)
 

@@ -89,13 +89,13 @@ async function Dashboard() {
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          {POINT_NAME} 사용은 환불을 뺀 순사용량이에요(만료·운영자 조정 제외). 매출은 결제 완료 주문 기준이며 모의 결제는 따로 표시해요.
+          대화한 사용자·보낸 메시지는 분기로 복사된 지난 메시지를 빼고 세요. {POINT_NAME} 사용은 환불을 뺀 순사용량이에요(만료·운영자 조정 제외). 매출은 결제 완료 주문 기준이며 모의 결제는 따로 표시해요.
         </p>
       </AdminSection>
 
       <AdminSection
         title="모델별 사용량 (최근 7일)"
-        description="AI 답변 수와 답변 평가(좋아요/아쉬워요)예요."
+        description="AI 답변 수(분기로 복사된 답변 제외)와 답변 평가(좋아요/아쉬워요)예요."
         action={
           <Link href="/admin/feedback" className="text-sm text-primary hover:underline">
             답변 평가 자세히
