@@ -7,30 +7,17 @@ export const POINT_NAME = "드립";
 /** 크리에이터 수익 단위 */
 export const STAR_NAME = "스타";
 
-export const SIGNUP_BONUS = 3000;
+/** 가입 축하 드립 (출시 조건 2026-10: 1,000드립) */
+export const SIGNUP_BONUS = 1000;
 /** 가입 보너스 드립 유효기간(일) */
 export const SIGNUP_BONUS_DAYS = 30;
-export const CHECKIN_REWARD = 300;
+/** 출석 기본 보상 (출시 조건 2026-10: 하루 100드립, 7일 뒤 소멸) */
+export const CHECKIN_REWARD = 100;
 /** 출석·룰렛 등 이벤트성 보너스 드립 유효기간(일) */
 export const EVENT_BONUS_DAYS = 7;
-/** 연속 출석 보너스: 연속 일수가 day의 배수가 되는 날 추가 지급 */
-export const CHECKIN_STREAK_BONUSES = [
-  { day: 3, bonus: 200 },
-  { day: 7, bonus: 700 },
-] as const;
 /** 출석 플러스 패스 보유 시 출석마다 추가 지급 */
 export const CHECKIN_PLUS_BONUS = 1500;
-
-/** 룰렛 보상 (weight는 상대 확률) */
-export const ROULETTE_REWARDS = [
-  { amount: 100, weight: 40 },
-  { amount: 200, weight: 25 },
-  { amount: 300, weight: 15 },
-  { amount: 500, weight: 10 },
-  { amount: 1000, weight: 7 },
-  { amount: 3000, weight: 2.5 },
-  { amount: 10000, weight: 0.5 },
-] as const;
+/* 연속 출석 보너스·룰렛 칸은 관리자 운영 설정(리워드)에서 켜고 금액을 정한다(settings.ts, 기본은 꺼짐). */
 
 /** 추천인 코드 보상: 추천한 사람·가입한 사람 각각 */
 export const REFERRAL_REWARD = 2000;
@@ -96,8 +83,10 @@ export const AUTO_IMAGE_DISCOUNT = 0.174;
 
 /** 탈퇴 후 같은 이메일로 재가입할 수 없는 기간(일) */
 export const REJOIN_BLOCK_DAYS = 7;
-/** 무료(cost 0) 모델의 하루 응답 한도. 운영 비용 보호용 */
-export const FREE_DAILY_LIMIT = 100;
+/** 무료(cost 0) 모델의 하루 응답 한도. 운영 비용 보호용 (출시 조건 2026-10: 하루 30회) */
+export const FREE_DAILY_LIMIT = 30;
+/** 무료(cost 0) 모델이 함께 읽는 최근 대화 수 상한. 기억 범위를 더 길게 골라도 이만큼만 보낸다 (출시 조건 2026-10) */
+export const FREE_MEMORY_LIMIT = 20;
 export const CHAT_MESSAGE_MAX = 4000;
 /** 채팅 화면에 보여 줄 메시지 수 상한 (긴 방에서 화면·직렬화 비용을 묶는다) */
 export const ROOM_MESSAGES_LIMIT = 400;

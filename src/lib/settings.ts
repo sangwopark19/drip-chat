@@ -1,6 +1,14 @@
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
+import {
+  DEFAULT_ROULETTE_SLOTS,
+  DEFAULT_STREAK_BONUSES,
+  parseRouletteSlots,
+  parseStreakBonuses,
+  type RouletteSlot,
+  type StreakBonus,
+} from "@/lib/rewards-config";
 
 /*
  * 운영 중 관리자 화면에서 바꾸는 설정. 값이 없으면 기본값을 쓴다.
@@ -33,6 +41,15 @@ export const SETTING_DEFAULTS = {
   chatAdultImageModel: "qwen-image-3",
   /** 신규 가입 보너스 지급 여부 */
   signupBonusEnabled: true,
+  /**
+   * 오늘의 룰렛(하루 1회 보너스 추첨). 출시 조건은 무상 지급을 가입·출석 기본 보상만으로 잡아 기본은 끈다.
+   * 칸은 "금액:상대 확률"을 쉼표로 구분한다(rewards-config.ts).
+   */
+  rouletteEnabled: false,
+  rouletteSlots: DEFAULT_ROULETTE_SLOTS,
+  /** 연속 출석 보너스: 연속 일수가 그 일수의 배수가 되는 날 더 준다("연속 일수:보너스"). 기본은 끈다 */
+  checkinStreakEnabled: false,
+  checkinStreakBonuses: DEFAULT_STREAK_BONUSES,
   /** 사용자당 하루 이미지 생성 한도 */
   imageDailyLimit: 50,
   /** AI 원가 화면: 원/USD 환율 */
@@ -55,6 +72,18 @@ export async function getSetting<K extends SettingKey>(key: K): Promise<SettingV
   return row.value as SettingValue<K>;
 }
 
+/** 여러 설정을 한 번의 조회로 읽는다 */
+export async function getSettings<K extends SettingKey>(keys: readonly K[]): Promise<{ [P in K]: SettingValue<P> }> {
+  const rows = await db.select().from(appSettings).where(inArray(appSettings.key, [...keys]));
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  return Object.fromEntries(
+    keys.map((k) => {
+      const v = map.get(k);
+      return [k, typeof v === typeof SETTING_DEFAULTS[k] ? v : SETTING_DEFAULTS[k]];
+    }),
+  ) as { [P in K]: SettingValue<P> };
+}
+
 export async function getAllSettings() {
   const rows = await db.select().from(appSettings);
   const map = new Map(rows.map((r) => [r.key, r.value]));
@@ -71,4 +100,17 @@ export async function setSetting<K extends SettingKey>(key: K, value: SettingVal
     .insert(appSettings)
     .values({ key, value })
     .onConflictDoUpdate({ target: appSettings.key, set: { value } });
+}
+
+/**
+ * 리워드 운영 값. 꺼져 있거나 저장된 값을 읽을 수 없으면 룰렛은 null(운영 안 함), 연속 출석 보너스는 빈 목록이다.
+ */
+export async function rewardSettings(): Promise<{ roulette: RouletteSlot[] | null; streakBonuses: StreakBonus[] }> {
+  const s = await getSettings(["rouletteEnabled", "rouletteSlots", "checkinStreakEnabled", "checkinStreakBonuses"]);
+  const slots = s.rouletteEnabled ? parseRouletteSlots(s.rouletteSlots) : null;
+  const streak = s.checkinStreakEnabled ? parseStreakBonuses(s.checkinStreakBonuses) : null;
+  return {
+    roulette: slots?.ok ? slots.value : null,
+    streakBonuses: streak?.ok ? streak.value : [],
+  };
 }

@@ -68,6 +68,7 @@ async function main() {
         tier: m.tier,
         cost: m.cost,
         isDefault: Boolean(m.isDefault),
+        enabled: m.enabled ?? true,
         supportsReasoning: true,
         sortOrder: i,
       })),

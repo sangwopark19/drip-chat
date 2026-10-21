@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Check, ChevronDown, Cpu, Infinity as InfinityIcon } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { FREE_DAILY_LIMIT, POINT_NAME } from "@/lib/config";
+import { FREE_DAILY_LIMIT, FREE_MEMORY_LIMIT, POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import type { ChatModelInfo, ChatPass } from "./types";
 
@@ -99,7 +99,11 @@ export function ModelList({ models, value, onChange, recommendedId, passes }: Li
                   </div>
                   {m.description && <p className="line-clamp-2 text-xs text-muted-foreground">{m.description}</p>}
                   {covered && <p className="mt-0.5 text-[11px] text-primary">무제한 이용권 적용 · 기본 차감 없음</p>}
-                  {m.cost === 0 && <p className="mt-0.5 text-[11px] text-emerald-400">하루 {FREE_DAILY_LIMIT}회까지 무료</p>}
+                  {m.cost === 0 && (
+                    <p className="mt-0.5 text-[11px] text-emerald-400">
+                      하루 {FREE_DAILY_LIMIT}회까지 무료 · 최근 대화 {FREE_MEMORY_LIMIT}개까지 기억
+                    </p>
+                  )}
                 </div>
                 <div className="flex shrink-0 flex-col items-end">
                   {m.badge === "sale" && m.listCost && m.listCost > m.cost && (

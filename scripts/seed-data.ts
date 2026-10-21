@@ -17,26 +17,35 @@ export const CATEGORIES = [
  * Venice 텍스트 모델 중 기본으로 노출할 목록.
  * cost는 메시지 1회당 차감 드립(1드립 ≈ 1원). `pnpm models:sync`는 컨텍스트·추론 지원 여부만 갱신하고
  * cost·tier는 바꾸지 않는다 (`--add-missing` 으로 추가되는 모델만 가격 기반 추천 cost를 받는다).
+ * 가격은 출시 조건(2026-10 개선안 + 유료 주력 Gemini 3.8 Flash 60드립)이고, 무료 기본은 DeepSeek V4 Flash다.
+ * enabled: false는 목록에는 넣되 사용자에게 보이지 않게 만든다(관리자 화면에서 켤 수 있다).
  */
 export const MODELS = [
-  { id: "z-ai-glm-5-3-flash", name: "GLM 5.3 Flash", tier: "free", cost: 0, isDefault: true, description: "빠르고 묘사가 풍부한 무료 모델" },
-  { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", tier: "free", cost: 0, description: "짧고 담백한 답변의 무료 모델" },
+  { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", tier: "free", cost: 0, isDefault: true, description: "짧고 담백한 답변의 무료 모델" },
+  {
+    id: "z-ai-glm-5-3-flash",
+    name: "GLM 5.3 Flash",
+    tier: "free",
+    cost: 0,
+    enabled: false,
+    description: "빠르고 묘사가 풍부한 무료 모델",
+  },
   { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", tier: "standard", cost: 10, description: "빠르고 자연스러운 문장" },
   { id: "openai-gpt-6-luna", name: "GPT-6 Luna", tier: "standard", cost: 10, description: "가성비 좋은 범용 모델" },
   { id: "qwen-3-7-plus", name: "Qwen 3.7 Plus", tier: "standard", cost: 10, description: "중국어권 오픈 모델, 긴 컨텍스트" },
-  { id: "gemini-3-8-flash", name: "Gemini 3.8 Flash", tier: "standard", cost: 20, description: "풍부한 묘사와 빠른 응답" },
-  { id: "kimi-k2-6", name: "Kimi K2.6", tier: "standard", cost: 20, description: "창작에 강한 오픈 모델" },
-  { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", tier: "standard", cost: 20, description: "추론과 서사 전개가 탄탄함" },
-  { id: "zai-org-glm-5-2", name: "GLM 5.2", tier: "standard", cost: 20, description: "안정적인 장편 롤플레이" },
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tier: "premium", cost: 40, description: "섬세한 감정선과 문장력" },
-  { id: "gemini-3-1-pro-preview", name: "Gemini 3.1 Pro", tier: "premium", cost: 40, description: "세계관 이해가 깊은 고급 모델" },
-  { id: "openai-gpt-6-sol", name: "GPT-6 Sol", tier: "premium", cost: 40, description: "정교한 지시 이행" },
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", tier: "premium", cost: 80, description: "최상급 몰입감" },
+  { id: "gemini-3-8-flash", name: "Gemini 3.8 Flash", tier: "standard", cost: 60, description: "풍부한 묘사와 빠른 응답" },
+  { id: "kimi-k2-6", name: "Kimi K2.6", tier: "standard", cost: 30, description: "창작에 강한 오픈 모델" },
+  { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", tier: "standard", cost: 50, description: "추론과 서사 전개가 탄탄함" },
+  { id: "zai-org-glm-5-2", name: "GLM 5.2", tier: "standard", cost: 50, description: "안정적인 장편 롤플레이" },
+  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tier: "premium", cost: 120, description: "섬세한 감정선과 문장력" },
+  { id: "gemini-3-1-pro-preview", name: "Gemini 3.1 Pro", tier: "premium", cost: 80, description: "세계관 이해가 깊은 고급 모델" },
+  { id: "openai-gpt-6-sol", name: "GPT-6 Sol", tier: "premium", cost: 70, description: "정교한 지시 이행" },
+  { id: "claude-opus-5-5", name: "Claude Opus 5.5", tier: "premium", cost: 240, description: "최상급 몰입감" },
   {
     id: "abliteration-abliterated-model-large-v2",
     name: "Abliterated Large V2",
     tier: "premium",
-    cost: 60,
+    cost: 100,
     description: "GLM-5.3 기반 최신 무검열 모델 · 성인 롤플레이 추천",
   },
 ];
@@ -688,8 +697,8 @@ export const BANNERS: {
   {
     type: "hero",
     label: "EVENT",
-    title: "가입하면 3,000드립 즉시 지급",
-    subtitle: "매일 출석하고 룰렛까지 돌려 드립을 더 받아 가세요",
+    title: "가입하면 1,000드립 즉시 지급",
+    subtitle: "매일 출석하면 100드립을 더 받아 가세요",
     href: "/store?tab=rewards",
     tags: ["#출석", "#웰컴"],
     image: "welcome",
@@ -733,10 +742,10 @@ export const BANNERS: {
   {
     type: "popup",
     label: "오늘의 보상",
-    title: "출석하고 룰렛까지 돌려 보세요",
-    subtitle: "매일 출석 300드립, 연속 출석 보너스와 룰렛 최대 10,000드립",
+    title: "매일 출석하고 드립 받기",
+    subtitle: "매일 출석하면 100드립, 받은 날부터 7일 동안 쓸 수 있어요",
     href: "/store?tab=rewards",
-    tags: ["#출석", "#룰렛"],
+    tags: ["#출석"],
     image: "attendance",
   },
 ];
@@ -859,11 +868,10 @@ export const NOTICES = [
   },
   {
     category: "event",
-    title: "매일 출석하고 연속 출석 보너스 받기",
+    title: "매일 출석하고 보너스 드립 받기",
     pinned: false,
     body: [
-      "매일 출석 체크를 하면 300드립을 드려요.",
-      "3일 연속 출석마다 200드립, 7일 연속 출석마다 700드립을 더 드립니다.",
+      "매일 출석 체크를 하면 100드립을 드려요.",
       "출석 플러스 이용권이 있으면 출석할 때마다 1,500드립이 추가로 쌓여요.",
       "",
       "출석 보상으로 받은 드립은 받은 날부터 7일 동안 쓸 수 있어요.",

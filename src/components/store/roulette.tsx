@@ -6,15 +6,12 @@ import { ChevronDown, Disc3, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { spinRoulette } from "@/lib/actions/rewards";
-import { POINT_NAME, ROULETTE_REWARDS } from "@/lib/config";
+import { POINT_NAME } from "@/lib/config";
 import { compactNumber } from "@/lib/format";
+import type { RouletteSlot } from "@/lib/rewards-config";
 import { cn } from "@/lib/utils";
 
-const COUNT = ROULETTE_REWARDS.length;
-const SEG = 360 / COUNT;
 const R = 96;
-const JACKPOT = Math.max(...ROULETTE_REWARDS.map((r) => r.amount));
-const TOTAL_WEIGHT = ROULETTE_REWARDS.reduce((s, r) => s + r.weight, 0);
 
 /** 위쪽(12시)에서 시계 방향으로 angle도 떨어진 원 위의 점 */
 function polar(angle: number, radius: number) {
@@ -23,20 +20,24 @@ function polar(angle: number, radius: number) {
 }
 
 /** i번째 칸이 12시 방향 바늘 아래 오도록 하는 회전각 */
-function restAngle(index: number) {
-  return 360 - (index + 0.5) * SEG;
+function restAngle(index: number, seg: number) {
+  return 360 - (index + 0.5) * seg;
 }
 
 type Phase = "idle" | "spinning" | "done";
 
-export function Roulette({ spunToday, todayReward }: { spunToday: boolean; todayReward: number | null }) {
+/** slots: 관리자 설정의 룰렛 칸 (서버 추첨과 같은 순서) */
+export function Roulette({ slots, spunToday, todayReward }: { slots: RouletteSlot[]; spunToday: boolean; todayReward: number | null }) {
+  const seg = 360 / slots.length;
+  const jackpotAmount = Math.max(...slots.map((r) => r.amount));
+  const totalWeight = slots.reduce((s, r) => s + r.weight, 0);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [phase, setPhase] = useState<Phase>(spunToday ? "done" : "idle");
   const [result, setResult] = useState<number | null>(todayReward);
   const [rotation, setRotation] = useState(() => {
-    const index = ROULETTE_REWARDS.findIndex((r) => r.amount === todayReward);
-    return spunToday && index >= 0 ? restAngle(index) : 0;
+    const index = slots.findIndex((r) => r.amount === todayReward);
+    return spunToday && index >= 0 ? restAngle(index, seg) : 0;
   });
   const [duration, setDuration] = useState(4.5);
 
@@ -50,9 +51,9 @@ export function Roulette({ spunToday, todayReward }: { spunToday: boolean; today
       }
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       // 칸 안에서 조금씩 다른 곳에 멈추게 한다.
-      const jitter = (Math.random() - 0.5) * SEG * 0.6;
+      const jitter = (Math.random() - 0.5) * seg * 0.6;
       setDuration(reduced ? 0.6 : 4.5);
-      setRotation((current) => current - (current % 360) + 360 * (reduced ? 1 : 6) + restAngle(res.data.index) + jitter);
+      setRotation((current) => current - (current % 360) + 360 * (reduced ? 1 : 6) + restAngle(res.data.index, seg) + jitter);
       setResult(res.data.amount);
       setPhase("spinning");
     });
@@ -88,14 +89,14 @@ export function Roulette({ spunToday, todayReward }: { spunToday: boolean; today
             }}
             onTransitionEnd={onSpinEnd}
           >
-            {ROULETTE_REWARDS.map((r, i) => {
-              const [x0, y0] = polar(i * SEG, R);
-              const [x1, y1] = polar((i + 1) * SEG, R);
-              const mid = (i + 0.5) * SEG;
+            {slots.map((r, i) => {
+              const [x0, y0] = polar(i * seg, R);
+              const [x1, y1] = polar((i + 1) * seg, R);
+              const mid = (i + 0.5) * seg;
               const [tx, ty] = polar(mid, 64);
-              const jackpot = r.amount === JACKPOT;
+              const jackpot = r.amount === jackpotAmount;
               return (
-                <g key={r.amount}>
+                <g key={i}>
                   <path
                     d={`M100 100 L${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1} Z`}
                     className={cn(
@@ -152,13 +153,13 @@ export function Roulette({ spunToday, todayReward }: { spunToday: boolean; today
           <ChevronDown className="size-3.5 transition-transform group-open:rotate-180" />
         </summary>
         <ul className="grid grid-cols-2 gap-x-4 gap-y-1 border-t border-border/70 px-3 py-2 tabular-nums">
-          {ROULETTE_REWARDS.map((r) => (
-            <li key={r.amount} className="flex justify-between gap-2">
+          {slots.map((r, i) => (
+            <li key={i} className="flex justify-between gap-2">
               <span>
                 {r.amount.toLocaleString()}
                 {POINT_NAME}
               </span>
-              <span className="text-muted-foreground">{((r.weight / TOTAL_WEIGHT) * 100).toFixed(1)}%</span>
+              <span className="text-muted-foreground">{((r.weight / totalWeight) * 100).toFixed(1)}%</span>
             </li>
           ))}
         </ul>

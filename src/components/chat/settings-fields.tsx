@@ -4,6 +4,7 @@ import { Lock } from "lucide-react";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
+  FREE_MEMORY_LIMIT,
   MEMORY_LIMITS,
   OUTPUT_LANGUAGES,
   OUTPUT_LEVELS,
@@ -186,7 +187,14 @@ export function DeviceSettingsFields({
         />
       </SettingRow>
 
-      <SettingRow label="기억 범위" hint="답변할 때 함께 보내는 최근 메시지 수예요. 그보다 오래된 대화는 메모리북·세부기억으로 기억해요.">
+      <SettingRow
+        label="기억 범위"
+        hint={
+          freeModel
+            ? `답변할 때 함께 보내는 최근 메시지 수예요. 무료 모델은 최근 ${FREE_MEMORY_LIMIT}개까지만 보내고, 그보다 오래된 대화는 메모리북·세부기억으로 기억해요.`
+            : "답변할 때 함께 보내는 최근 메시지 수예요. 그보다 오래된 대화는 메모리북·세부기억으로 기억해요."
+        }
+      >
         <Segmented
           label="기억 범위"
           value={String(settings.memoryLimit)}

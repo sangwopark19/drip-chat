@@ -12,7 +12,7 @@ import { POINT_NAME } from "@/lib/config";
 import { mailEnabled } from "@/lib/mail";
 import { requireUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "상점", description: `${POINT_NAME} 충전, 이용권, 출석·룰렛 리워드` };
+export const metadata: Metadata = { title: "상점", description: `${POINT_NAME} 충전, 이용권, 출석 체크 등 리워드` };
 
 export default function StorePage(props: PageProps<"/store">) {
   return (

@@ -10,15 +10,17 @@ import { db } from "@/db";
 import { checkIns, couponRedemptions, coupons, referrals, spins, user } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { checkBadges } from "@/lib/badges";
-import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_MONTHLY_CAP, REFERRAL_REWARD, ROULETTE_REWARDS } from "@/lib/config";
+import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_MONTHLY_CAP, REFERRAL_REWARD } from "@/lib/config";
 import { mailEnabled } from "@/lib/mail";
 import { isSuspended } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
 import { hasActivePass } from "@/lib/passes";
 import { grantPoints, kstDay } from "@/lib/points";
-import { checkinRewardFor, loadStreak } from "@/lib/queries/wallet";
+import { loadStreak } from "@/lib/queries/wallet";
 import { rateLimit } from "@/lib/rate-limit";
+import { checkinRewardFor, type RouletteSlot } from "@/lib/rewards-config";
 import { getCurrentUser } from "@/lib/session";
+import { rewardSettings } from "@/lib/settings";
 import { REFERRAL_COOKIE, REFERRAL_ENTRY_DAYS } from "@/components/store/referral-cookie";
 
 /*
@@ -47,10 +49,15 @@ export async function checkIn(): Promise<
   const { current } = auth;
 
   const today = kstDay();
-  const [{ checkedToday, streak: prev }, plus] = await Promise.all([loadStreak(current.id, today), hasActivePass(current.id, "checkin_plus")]);
+  const [{ checkedToday, streak: prev }, plus, { streakBonuses }] = await Promise.all([
+    loadStreak(current.id, today),
+    hasActivePass(current.id, "checkin_plus"),
+    rewardSettings(),
+  ]);
   if (checkedToday) return fail("오늘은 이미 출석했어요");
   const streak = prev + 1;
-  const reward = checkinRewardFor(streak, plus);
+  // 연속 출석 보너스는 관리자 설정에서 켰을 때만 더한다.
+  const reward = checkinRewardFor(streak, plus, streakBonuses);
 
   // (user_id, day) 기본키로 하루 한 번만 기록된다.
   const inserted = await db
@@ -93,8 +100,8 @@ export async function checkIn(): Promise<
 // ── 룰렛 ──────────────────────────────────────────────────────────────
 
 /** 가중치 추첨. 소수 가중치도 정수로 바꿔 균등 난수로 고른다. */
-function drawRoulette() {
-  const weights = ROULETTE_REWARDS.map((r) => Math.round(r.weight * 100));
+function drawRoulette(slots: readonly RouletteSlot[]) {
+  const weights = slots.map((r) => Math.round(r.weight * 100));
   const total = weights.reduce((s, w) => s + w, 0);
   let pick = randomInt(total);
   for (let i = 0; i < weights.length; i++) {
@@ -107,14 +114,17 @@ function drawRoulette() {
 /**
  * 룰렛 돌리기: KST 하루 1회. 결과(칸 번호)를 돌려주고, 화면은 회전이 끝난 뒤 새로고침한다.
  * (회전 중에 화면이 바뀌지 않도록 여기서는 refresh()를 부르지 않는다)
+ * 칸과 운영 여부는 관리자 설정(rouletteEnabled·rouletteSlots)을 따른다.
  */
 export async function spinRoulette(): Promise<ActionResult<{ index: number; amount: number; balance: number }>> {
   const auth = await rewardUser();
   if (!auth.current) return fail(auth.error);
   const { current } = auth;
 
-  const index = drawRoulette();
-  const amount = ROULETTE_REWARDS[index].amount;
+  const { roulette } = await rewardSettings();
+  if (!roulette) return fail("지금은 룰렛을 운영하지 않아요");
+  const index = drawRoulette(roulette);
+  const amount = roulette[index].amount;
   const day = kstDay();
   const inserted = await db
     .insert(spins)
