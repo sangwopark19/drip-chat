@@ -106,6 +106,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         impersonation: room.impersonation,
         imagesEnabled: room.imagesEnabled,
         autoImage: room.autoImage,
+        inlineImages: room.inlineImages,
         bubble,
         lorebookLimit: Math.min(room.lorebookLimit, lorebookMax),
         lorebookAdjusted: room.lorebookLimit > lorebookMax,
@@ -173,7 +174,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       points={current.points}
       bonusPoints={wallet?.bonus ?? null}
       sceneImageCost={sceneModel.model ? (editCost ?? sceneModel.model.cost) : null}
-      inlineImages={sceneModel.explicit}
+      explicitScene={sceneModel.explicit}
       activeGeneration={generating ? generationInfo(generating) : null}
       // 방을 메시지보다 먼저 읽었으므로, 그사이 다른 화면에서 생긴 변경도 화면이 이 번호 뒤로 다시 받는다.
       syncSeq={room.eventSeq}

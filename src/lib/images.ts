@@ -8,14 +8,14 @@ import { failureNote, generateTextWithUsage, recordUsage, type UsageScope } from
 import { editImage, generateImage, VeniceMediaError, type GeneratedImage, type ImageRequest } from "@/lib/ai/venice-media";
 import { checkBadges } from "@/lib/badges";
 import { POINT_NAME } from "@/lib/config";
-import { InsufficientPointsError, kstDay, refundPoints, spendPoints } from "@/lib/points";
+import { getWallet, InsufficientPointsError, kstDay, refundPoints, spendPoints } from "@/lib/points";
 import { releaseRateLimit, rateLimit } from "@/lib/rate-limit";
 import { getSetting } from "@/lib/settings";
 import { storage } from "@/lib/storage";
 
 /*
  * AI 이미지 생성 공통 로직 (AI 이미지 화면·캐릭터 제작·대화 중 장면 이미지).
- * 드립을 먼저 차감하고, 실패한 장수만큼 같은 종류로 환불한다.
+ * 충전한(유료) 드립만 먼저 차감하고(무료로 지급한 보너스 드립으로는 만들 수 없다), 실패한 장수만큼 충전 드립으로 돌려준다.
  */
 
 export const IMAGE_STYLES = [
@@ -128,12 +128,8 @@ export type GenerateImagesInput = {
   messageId?: string | null;
   /** 성인 인증 + 성인 캐릭터일 때만 true */
   allowAdult?: boolean;
-  /** 비상업 캐릭터: 보너스 드립만 */
-  bonusOnly?: boolean;
-  /** 장당 정가 (기본은 모델 가격). 참조 편집처럼 모델과 다른 원가로 그릴 때 넘긴다 */
+  /** 장당 차감액 (기본은 모델 가격). 참조 편집 정가·자동 생성 할인가처럼 모델 가격과 다를 때 넘긴다 */
   cost?: number;
-  /** 장당 가격 할인율 (0~1) */
-  discount?: number;
   description?: string;
   /** 참조 편집: 등록된 캐릭터 그림을 넣어 같은 인물로 그린다 (renderWithReference) */
   reference?: { image: Uint8Array; models: string[] };
@@ -195,7 +191,7 @@ export async function generateImages(input: GenerateImagesInput) {
     throw new ImageGenerationError(`이미지는 하루 ${limit}장까지 만들 수 있어요`, 429, "DAILY_LIMIT");
   }
 
-  const unit = Math.max(0, Math.round((input.cost ?? model.cost) * (1 - (input.discount ?? 0))));
+  const unit = Math.max(0, Math.round(input.cost ?? model.cost));
   const style = IMAGE_STYLES.find((s) => s.id === input.style) ?? IMAGE_STYLES[0];
   const request = imageRequest(model, {
     prompt,
@@ -209,12 +205,16 @@ export async function generateImages(input: GenerateImagesInput) {
   let spent;
   try {
     spent = await spendPoints(input.userId, unit * total, "image", input.description ?? `AI 이미지 ${total}장 · ${model.name}`, {
-      bonusOnly: input.bonusOnly,
+      paidOnly: true,
     });
   } catch (err) {
     await releaseRateLimit(quotaKey, total);
     if (err instanceof InsufficientPointsError) {
-      throw new ImageGenerationError(`${POINT_NAME}이 부족해요 (필요 ${err.required}, 보유 ${err.balance})`, 402, "INSUFFICIENT_POINTS");
+      throw new ImageGenerationError(
+        `충전한 ${POINT_NAME}이 부족해요 (필요 ${err.required.toLocaleString()}, 보유 ${err.balance.toLocaleString()}${POINT_NAME}). 보너스 ${POINT_NAME}으로는 이미지를 만들 수 없어요`,
+        402,
+        "PAID_ONLY",
+      );
     }
     throw err;
   }
@@ -286,10 +286,10 @@ export async function generateImages(input: GenerateImagesInput) {
   let balance = spent.balance;
   let refundPaid = 0;
   if (failed > 0 && unit > 0) {
-    // 실패한 몫은 보너스부터가 아니라 차감 비율대로 돌려준다.
-    refundPaid = Math.min(spent.paid, Math.round((spent.paid / (unit * total)) * unit * failed));
-    const refundBonus = unit * failed - refundPaid;
-    balance = await refundPoints(input.userId, { paid: refundPaid, bonus: refundBonus }, `이미지 생성 실패 환불 ${failed}장`);
+    // 충전 드립만 썼으므로 실패한 몫은 충전 드립으로 돌려준다. 모두 실패하면 차감한 묶음에 그대로 되돌린다.
+    const refund = failed === total ? spent : { paid: unit * failed, bonus: 0 };
+    refundPaid = refund.paid;
+    balance = await refundPoints(input.userId, refund, `이미지 생성 실패 환불 ${failed}장`);
   }
   // 남은 유료 드립을 성공한 장에 정수로 나눠 합계가 실제 유료 차감과 같게 한다.
   const keptPaid = spent.paid - refundPaid;
@@ -302,7 +302,8 @@ export async function generateImages(input: GenerateImagesInput) {
     throw new ImageGenerationError(message, 502, "GENERATION_FAILED");
   }
   await checkBadges(input.userId, "image");
-  return { images: results, balance, unitCost: unit, failed, model: { id: model.id, name: model.name }, aspectRatio };
+  const { paid: paidBalance } = await getWallet(input.userId);
+  return { images: results, balance, paidBalance, unitCost: unit, failed, model: { id: model.id, name: model.name }, aspectRatio };
 }
 
 /** 참조 편집 프롬프트: 참조 그림의 인물·화풍은 그대로 두고 장면만 바꾸게 한다. */

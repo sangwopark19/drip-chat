@@ -530,6 +530,11 @@ export const chatRooms = pgTable(
     imagesEnabled: boolean("images_enabled").notNull().default(true),
     /** 답변마다 장면 이미지 자동 생성 */
     autoImage: boolean("auto_image").notNull().default(false),
+    /**
+     * 성인 장면 모드의 본문 장면 이미지: 대화 모델이 답변 중 이미지 자리(<image scene/>)를 고르고 확인 없이 그린다.
+     * 새 방은 꺼짐. 테스트 기간에 만든 방은 마이그레이션(0006)에서 켜진 채로 둔다.
+     */
+    inlineImages: boolean("inline_images").notNull().default(false),
     /** 로어북 적용 개수 (기본 LOREBOOK_FREE_ENTRIES, 넘으면 추가 차감) */
     lorebookLimit: integer("lorebook_limit").notNull().default(5),
     /** 이 방에서 해금된 비공개 에셋 ID */

@@ -67,6 +67,7 @@ const ROOM_FIELDS = [
   "impersonation",
   "imagesEnabled",
   "autoImage",
+  "inlineImages",
   "bubble",
   "lorebookLimit",
   "memoryBookAuto",
@@ -135,7 +136,8 @@ export function ChatView(props: ChatViewProps) {
   const [extras, setExtras] = useState<Record<string, MessageExtras>>(props.initialExtras);
   const [imageRatings, setImageRatings] = useState(props.imageRatings);
   const [block, setBlock] = useState(props.block);
-  const [pointsDialog, setPointsDialog] = useState<{ bonusOnly: boolean; message: string } | null>(null);
+  /** 잔액 부족 안내. bonus: 2차 창작(보너스 드립만), paid: 이미지(충전 드립만) */
+  const [pointsDialog, setPointsDialog] = useState<{ kind: "points" | "bonus" | "paid"; message: string } | null>(null);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [viewer, setViewer] = useState<{ messageId: string; attachment: MessageAttachment } | null>(null);
   const [imageLoading, setImageLoading] = useState<string[]>([]);
@@ -271,9 +273,11 @@ export function ChatView(props: ChatViewProps) {
     const message = info?.error ?? fallback;
     switch (info?.code) {
       case "INSUFFICIENT_POINTS":
-        return setPointsDialog({ bonusOnly: false, message });
+        return setPointsDialog({ kind: "points", message });
       case "BONUS_ONLY":
-        return setPointsDialog({ bonusOnly: true, message });
+        return setPointsDialog({ kind: "bonus", message });
+      case "PAID_ONLY":
+        return setPointsDialog({ kind: "paid", message });
       case "SUSPENDED":
         setBlock({ code: "suspended", message });
         return void toast.error(message);
@@ -356,8 +360,14 @@ export function ChatView(props: ChatViewProps) {
     // 답변 뒤 이미지는 여러 화면이 같이 보고 있어도 한 번만 만든다 (생성 ID로 서버가 확인).
     const generationId = gen?.id;
     // 성인 장면 모드: 대화 모델이 본문에 이미지 자리를 넣었으면 그 자리에 바로 그린다 (Venice 채팅처럼 확인 없이).
+    // 성인 장면 모드에서 본문 장면 이미지를 켠 방: 대화 모델이 본문에 이미지 자리를 넣었으면 그 자리에 바로 그린다 (Venice 채팅처럼 확인 없이).
     const inlineImage =
-      props.inlineImages && roomRef.current.imagesEnabled && props.sceneImageCost !== null && !stopped && Boolean(parseAssistantText(text).image);
+      props.explicitScene &&
+      roomRef.current.imagesEnabled &&
+      roomRef.current.inlineImages &&
+      props.sceneImageCost !== null &&
+      !stopped &&
+      Boolean(parseAssistantText(text).image);
     if (kind === "regenerate") {
       // 이전 답변의 장면 이미지는 대화에서 빠지고 앨범에 남는다.
       setExtras((e) => (e[id] ? { ...e, [id]: { ...e[id], attachments: [] } } : e));
@@ -611,8 +621,9 @@ export function ChatView(props: ChatViewProps) {
   };
 
   // ── 메시지 보내기 · 이어쓰기 ─────────────────────────────────────────
-  // 이미지 토글은 자동 생성이 꺼져 있고 장면 이미지를 만들 수 있을 때만 쓴다 (자동 생성이면 어차피 매 답변 만든다).
-  const canRequestImage = room.imagesEnabled && !room.autoImage && props.sceneImageCost !== null && !readOnly;
+  // 이미지 토글은 자동 생성·본문 장면 이미지가 꺼져 있고 장면 이미지를 만들 수 있을 때만 쓴다 (켜져 있으면 어차피 매 답변 만든다).
+  const canRequestImage =
+    room.imagesEnabled && !room.autoImage && !(props.explicitScene && room.inlineImages) && props.sceneImageCost !== null && !readOnly;
   /** 이번 요청에 이미지 토글을 실어 보내고 토글을 끈다. */
   const takeImageRequest = () => {
     const withImage = imageNext && canRequestImage;
@@ -700,8 +711,12 @@ export function ChatView(props: ChatViewProps) {
         auto ? 3 : 1,
       );
       if (!res.ok) {
-        if (auto && ["INSUFFICIENT_POINTS", "BONUS_ONLY"].includes(res.data.code ?? "")) {
-          return void toast.error(`${POINT_NAME}이 부족해 장면 이미지를 자동으로 만들지 못했어요`, { description: res.data.error });
+        // 자동 생성·본문 장면 이미지는 답변마다 시도하므로 잔액 부족은 창 대신 알림으로만 알린다.
+        if (quiet && res.data.code === "PAID_ONLY") {
+          return void toast.error(`충전한 ${POINT_NAME}이 부족해 장면 이미지를 ${auto ? "자동으로 " : ""}만들지 못했어요`, {
+            description: res.data.error,
+            action: { label: "충전하기", onClick: () => router.push("/store") },
+          });
         }
         if (auto && ["AUTO_OFF", "NOT_LATEST"].includes(res.data.code ?? "")) return;
         return handleApiError(res.data, "이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.");
@@ -929,6 +944,7 @@ export function ChatView(props: ChatViewProps) {
           supportsReasoning={Boolean(selectedModel?.supportsReasoning)}
           freeModel={selectedModel?.cost === 0}
           sceneImageCost={props.sceneImageCost}
+          explicitScene={props.explicitScene}
           hasMemoryPass={hasMemoryPass}
           readOnly={readOnly}
           imageRatings={imageRatings}
@@ -1094,22 +1110,31 @@ export function ChatView(props: ChatViewProps) {
       <AlertDialog open={pointsDialog !== null} onOpenChange={(o) => !o && setPointsDialog(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{pointsDialog?.bonusOnly ? `보너스 ${POINT_NAME}이 부족해요` : `${POINT_NAME}이 부족해요`}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {pointsDialog?.kind === "bonus"
+                ? `보너스 ${POINT_NAME}이 부족해요`
+                : pointsDialog?.kind === "paid"
+                  ? `충전한 ${POINT_NAME}이 부족해요`
+                  : `${POINT_NAME}이 부족해요`}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {pointsDialog?.message}{" "}
-              {pointsDialog?.bonusOnly
+              {/* 이미지(paid)는 서버 안내에 충전 드립만 쓴다는 설명이 들어 있다. */}
+              {pointsDialog?.kind === "bonus"
                 ? `이 캐릭터는 2차 창작 작품이라 출석·이벤트로 받은 보너스 ${POINT_NAME}이나 무료 모델로만 이용할 수 있어요.`
-                : "충전하거나 무료 모델로 바꿔 보세요."}
-              {props.bonusPoints !== null && ` (보유 보너스 ${props.bonusPoints.toLocaleString()}${POINT_NAME})`}
+                : pointsDialog?.kind === "points" && "충전하거나 무료 모델로 바꿔 보세요."}
+              {props.bonusPoints !== null && pointsDialog?.kind === "bonus" && ` (보유 보너스 ${props.bonusPoints.toLocaleString()}${POINT_NAME})`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            {freeModel && (
+            {/* 무료 모델은 대화 차감에만 도움이 된다 (이미지는 충전 드립만 쓴다). */}
+            {freeModel && pointsDialog?.kind !== "paid" ? (
               <AlertDialogCancel onClick={() => onModelChange(freeModel.id)}>무료 모델로 바꾸기</AlertDialogCancel>
+            ) : (
+              <AlertDialogCancel>닫기</AlertDialogCancel>
             )}
-            {!freeModel && <AlertDialogCancel>닫기</AlertDialogCancel>}
             <AlertDialogAction asChild>
-              <Link href="/store">{pointsDialog?.bonusOnly ? "보너스 받으러 가기" : "충전하러 가기"}</Link>
+              <Link href="/store">{pointsDialog?.kind === "bonus" ? "보너스 받으러 가기" : "충전하러 가기"}</Link>
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1202,7 +1227,6 @@ export function ChatView(props: ChatViewProps) {
         cost={sceneCost}
         replacing={Boolean(dialogId && extras[dialogId]?.attachments?.length)}
         photo={Boolean(dialogPhoto)}
-        bonusOnly={character.nonCommercial}
         onConfirm={(skip) => {
           const id = dialogId;
           setDialog(null);

@@ -66,6 +66,7 @@ export function ChatMenu(props: {
   supportsReasoning: boolean;
   freeModel: boolean;
   sceneImageCost: number | null;
+  explicitScene: boolean;
   hasMemoryPass: boolean;
   readOnly: boolean;
   imageRatings: Record<string, ImageRating>;
@@ -270,6 +271,7 @@ export function ChatMenu(props: {
         supportsReasoning={props.supportsReasoning}
         freeModel={props.freeModel}
         sceneImageCost={props.sceneImageCost}
+        explicitScene={props.explicitScene}
       />
 
       <Dialog open={panel === "rename"} onOpenChange={(o) => !o && close()}>
