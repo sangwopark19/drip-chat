@@ -151,7 +151,8 @@ function mockModel(modelId: string): LanguageModel {
       return {
         stream: simulateReadableStream({
           initialDelayInMs: 200,
-          chunkDelayInMs: 25,
+          // 이어보기·중단을 손으로 확인할 때 MOCK_CHUNK_DELAY_MS로 늦출 수 있다 (개발용).
+          chunkDelayInMs: Number(process.env.MOCK_CHUNK_DELAY_MS) || 25,
           chunks: [
             { type: "stream-start" as const, warnings: [] },
             { type: "text-start" as const, id: "t0" },
