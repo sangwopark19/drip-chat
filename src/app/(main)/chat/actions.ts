@@ -9,6 +9,7 @@ import { db } from "@/db";
 import { chatRooms, messageFeedback, messages, personas, roomMemories, userNotes } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { MESSAGE_FEEDBACK_REASONS } from "@/lib/chat/options";
+import { deletedEvent, recordRoomEvent } from "@/lib/chat/room-events";
 import {
   BRANCH_DAILY_LIMIT,
   BUBBLE_COLORS,
@@ -17,7 +18,7 @@ import {
   MEMORY_CHUNKS_MAX,
   USER_NOTE_MAX,
 } from "@/lib/config";
-import { kstDay } from "@/lib/points";
+import { kstDay, type Executor } from "@/lib/points";
 import { characterAccess, getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { getCurrentUser } from "@/lib/session";
@@ -81,8 +82,8 @@ async function ownedRoom(roomId: string) {
   return { room, current } as const;
 }
 
-const recount = (roomId: string) =>
-  db
+const recount = (ex: Executor, roomId: string) =>
+  ex
     .update(chatRooms)
     .set({ messageCount: sql`(select count(*)::int from ${messages} where ${messages.roomId} = ${roomId})` })
     .where(eq(chatRooms.id, roomId));
@@ -98,7 +99,9 @@ const settingsSchema = z.object({
   storyMode: z.boolean().optional(),
   impersonation: z.boolean().optional(),
   imagesEnabled: z.boolean().optional(),
+  multiImage: z.boolean().optional(),
   autoImage: z.boolean().optional(),
+  inlineImages: z.boolean().optional(),
   bubble: z.enum(bubbleValues).optional(),
   lorebookLimit: z.number().int().min(1).max(LOREBOOK_MAX_LIMIT).optional(),
   memoryBookAuto: z.boolean().optional(),
@@ -113,7 +116,7 @@ export async function updateRoomSettings(roomId: string, input: RoomSettingsInpu
   if ("error" in owned) return fail(owned.error!);
   const parsed = settingsSchema.safeParse(input);
   if (!parsed.success) return fail("설정 값을 다시 확인해 주세요");
-  const { bubble, ...data } = parsed.data;
+  const { bubble, multiImage, ...data } = parsed.data;
   const userId = owned.current.id;
 
   if (data.personaId) {
@@ -135,7 +138,11 @@ export async function updateRoomSettings(roomId: string, input: RoomSettingsInpu
     const max = Math.min(character?.chatSettings?.lorebookMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
     data.lorebookLimit = Math.max(1, Math.min(data.lorebookLimit, max));
   }
-  const style = bubble ? { ...owned.room.style, bubble } : undefined;
+  // 말풍선 색·멀티 이미지는 style JSON 한 칸에 함께 둔다.
+  const style =
+    bubble !== undefined || multiImage !== undefined
+      ? { ...owned.room.style, ...(bubble !== undefined ? { bubble } : {}), ...(multiImage !== undefined ? { multiImage } : {}) }
+      : undefined;
   if (!Object.keys(data).length && !style) return ok(undefined);
   await db
     .update(chatRooms)
@@ -162,7 +169,10 @@ export async function editMessage(roomId: string, id: string, content: string): 
   const [msg] = await db.select().from(messages).where(and(eq(messages.id, id), eq(messages.roomId, roomId)));
   if (!msg) return fail("메시지를 찾을 수 없습니다");
   const variants = msg.variants.length ? msg.variants.map((v) => (v === msg.content ? text : v)) : [];
-  await db.update(messages).set({ content: text, variants, audio: null, editedAt: new Date() }).where(eq(messages.id, id));
+  await db.transaction(async (tx) => {
+    await tx.update(messages).set({ content: text, variants, audio: null, editedAt: new Date() }).where(eq(messages.id, id));
+    await recordRoomEvent(tx, roomId, { type: "message_edit", messageId: id });
+  });
   return ok(undefined);
 }
 
@@ -171,12 +181,17 @@ export async function deleteMessage(roomId: string, id: string): Promise<ActionR
   const owned = await ownedRoom(roomId);
   if ("error" in owned) return fail(owned.error!);
   if (!messageId.safeParse(id).success) return fail("잘못된 요청입니다");
-  const removed = await db
-    .delete(messages)
-    .where(and(eq(messages.id, id), eq(messages.roomId, roomId)))
-    .returning({ id: messages.id });
-  if (!removed.length) return fail("메시지를 찾을 수 없습니다");
-  await recount(roomId);
+  const removed = await db.transaction(async (tx) => {
+    const rows = await tx
+      .delete(messages)
+      .where(and(eq(messages.id, id), eq(messages.roomId, roomId)))
+      .returning({ id: messages.id });
+    if (!rows.length) return false;
+    await recount(tx, roomId);
+    await recordRoomEvent(tx, roomId, deletedEvent([id]));
+    return true;
+  });
+  if (!removed) return fail("메시지를 찾을 수 없습니다");
   return ok(undefined);
 }
 
@@ -187,9 +202,15 @@ export async function deleteMessagesFrom(roomId: string, id: string): Promise<Ac
   if (!messageId.safeParse(id).success) return fail("잘못된 요청입니다");
   const [msg] = await db.select().from(messages).where(and(eq(messages.id, id), eq(messages.roomId, roomId)));
   if (!msg) return fail("메시지를 찾을 수 없습니다");
-  await db.delete(messages).where(and(eq(messages.roomId, roomId), gte(messages.createdAt, msg.createdAt)));
-  await db.delete(roomMemories).where(and(eq(roomMemories.roomId, roomId), gte(roomMemories.startAt, msg.createdAt)));
-  await recount(roomId);
+  await db.transaction(async (tx) => {
+    const removed = await tx
+      .delete(messages)
+      .where(and(eq(messages.roomId, roomId), gte(messages.createdAt, msg.createdAt)))
+      .returning({ id: messages.id });
+    await tx.delete(roomMemories).where(and(eq(roomMemories.roomId, roomId), gte(roomMemories.startAt, msg.createdAt)));
+    await recount(tx, roomId);
+    await recordRoomEvent(tx, roomId, deletedEvent(removed.map((r) => r.id)));
+  });
   return ok(undefined);
 }
 
@@ -197,12 +218,15 @@ export async function deleteMessagesFrom(roomId: string, id: string): Promise<Ac
 export async function resetChat(roomId: string, clearMemory: boolean): Promise<ActionResult> {
   const owned = await ownedRoom(roomId);
   if ("error" in owned) return fail(owned.error!);
-  await db.delete(messages).where(eq(messages.roomId, roomId));
-  if (clearMemory) await db.delete(roomMemories).where(eq(roomMemories.roomId, roomId));
-  await db
-    .update(chatRooms)
-    .set({ messageCount: 0, ...(clearMemory ? { memoryBook: "", memoryBookUntil: null } : {}) })
-    .where(eq(chatRooms.id, roomId));
+  await db.transaction(async (tx) => {
+    await tx.delete(messages).where(eq(messages.roomId, roomId));
+    if (clearMemory) await tx.delete(roomMemories).where(eq(roomMemories.roomId, roomId));
+    await tx
+      .update(chatRooms)
+      .set({ messageCount: 0, ...(clearMemory ? { memoryBook: "", memoryBookUntil: null } : {}) })
+      .where(eq(chatRooms.id, roomId));
+    await recordRoomEvent(tx, roomId, { type: "messages_reset" });
+  });
   refresh();
   return ok(undefined);
 }
@@ -215,7 +239,10 @@ export async function selectVariant(roomId: string, id: string, index: number): 
   if (!msg || msg.role !== "assistant") return fail("메시지를 찾을 수 없습니다");
   const content = msg.variants[index];
   if (content === undefined) return fail("잘못된 요청입니다");
-  await db.update(messages).set({ content, audio: null }).where(eq(messages.id, id));
+  await db.transaction(async (tx) => {
+    await tx.update(messages).set({ content, audio: null }).where(eq(messages.id, id));
+    await recordRoomEvent(tx, roomId, { type: "variant_switch", messageId: id });
+  });
   return ok({ content });
 }
 
@@ -266,6 +293,7 @@ export async function branchRoom(roomId: string, id: string, title?: string): Pr
         impersonation: source.impersonation,
         imagesEnabled: source.imagesEnabled,
         autoImage: source.autoImage,
+        inlineImages: source.inlineImages,
         lorebookLimit: source.lorebookLimit,
         unlockedImages: source.unlockedImages,
         branchedFrom: source.id,

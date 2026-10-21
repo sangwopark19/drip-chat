@@ -5,7 +5,7 @@ import { CharacterEditor } from "@/components/character-editor/character-editor"
 import { EditorSkeleton } from "@/components/character-editor/editor-skeleton";
 import { getCharacter } from "@/lib/queries/characters";
 import { requireUser } from "@/lib/session";
-import { draftFromCharacter, isEditorTab } from "@/lib/validation/character";
+import { draftFromCharacter, isAdultLocked, isEditorTab } from "@/lib/validation/character";
 import { exclusiveInfo, loadEditorData, loadSnapshot, pendingRevision } from "../../new/editor-data";
 
 export const metadata: Metadata = { title: "캐릭터 수정" };
@@ -44,6 +44,7 @@ async function EditCharacterEditor({ params, searchParams }: PageProps<"/charact
       initialTab={isEditorTab(query.tab) ? query.tab : undefined}
       review={{ status: character.reviewStatus, note: character.reviewNote }}
       exclusive={exclusiveInfo(character)}
+      adultLocked={isAdultLocked(character, current.role)}
       revision={revision}
       {...data}
     />

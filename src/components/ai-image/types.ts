@@ -49,6 +49,8 @@ export type StudioForm = {
 export type GeneratedResult = {
   images: { id: string; url: string }[];
   balance: number;
+  /** 이미지에 쓸 수 있는 충전 드립 잔액 */
+  paidBalance: number;
   unitCost: number;
   failed: number;
   model: { id: string; name: string };

@@ -1,4 +1,5 @@
 import {
+  AUTO_IMAGE_DISCOUNT,
   LOREBOOK_EXTRA_COST,
   LOREBOOK_FREE_ENTRIES,
   MEMORY_CHUNKS_BASE,
@@ -8,7 +9,7 @@ import {
 } from "@/lib/config";
 
 /*
- * 메시지 1회 차감액 계산 (서버·클라이언트 공용, 순수 함수).
+ * 메시지 1회·장면 이미지 자동 생성 차감액 계산 (서버·클라이언트 공용, 순수 함수).
  * 기본(모델) + 답변 길이 추가 + 유저노트 확장 + 세부기억 확장 + 로어북 확장(실제 적용분).
  * 무제한 이용권은 스탠다드 모델의 기본 차감만 없앤다.
  */
@@ -31,6 +32,11 @@ export function lorebookExtraCost(applied: number) {
 export function memoryExtraCost(chunks: number) {
   if (chunks <= MEMORY_CHUNKS_BASE) return 0;
   return Math.ceil((chunks - MEMORY_CHUNKS_BASE) / 5) * MEMORY_CHUNKS_STEP_COST;
+}
+
+/** 장면 이미지 자동 생성 가격: 정가에서 자동 생성 할인을 뺀 값 (화면 표시와 차감이 같이 쓴다) */
+export function autoImageCost(cost: number) {
+  return Math.max(0, Math.round(cost * (1 - AUTO_IMAGE_DISCOUNT)));
 }
 
 export function messageCost(input: PricingInput) {

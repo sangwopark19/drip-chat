@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { ChatRoomList, type ChatRoomItem } from "@/components/chats/chat-room-list";
 import { Skeleton } from "@/components/ui/skeleton";
 import { parseAssistantText } from "@/lib/chat-format";
+import { plainText } from "@/lib/chat-markdown";
 import { characterAccess } from "@/lib/queries/characters";
 import { listRooms } from "@/lib/queries/chats";
 import { requireUser } from "@/lib/session";
@@ -19,10 +20,10 @@ export default function ChatsPage() {
   );
 }
 
-/** 마지막 메시지 한 줄 미리보기: 상태 태그·지문 기호를 걷어낸다. */
+/** 마지막 메시지 한 줄 미리보기: 상태 태그·마크다운 기호·이미지를 걷어낸다. */
 function preview(text: string | null) {
   if (!text) return "";
-  return parseAssistantText(text).body.replaceAll("*", "").replace(/\s+/g, " ").trim().slice(0, 120);
+  return plainText(parseAssistantText(text).body).replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
 async function Rooms() {

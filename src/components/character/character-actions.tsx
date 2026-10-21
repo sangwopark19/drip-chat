@@ -10,6 +10,7 @@ import { ShareButton } from "@/components/creator/share-button";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toggleContentBlock, toggleUserBlock } from "@/lib/actions/blocks";
+import { withJosa } from "@/lib/josa";
 
 /** 캐릭터 프로필 상단: 공유 + 더보기(신고·캐릭터 차단·크리에이터 차단) */
 export function CharacterActions({
@@ -49,7 +50,7 @@ export function CharacterActions({
 
   return (
     <div className="flex shrink-0 items-center gap-1.5">
-      <ShareButton path={path} title={characterName} text={`${characterName}와(과) 대화해 보세요`} iconOnly className="size-8" />
+      <ShareButton path={path} title={characterName} text={`${withJosa(characterName, "와")} 대화해 보세요`} iconOnly className="size-8" />
       {!isOwner && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -74,7 +75,7 @@ export function CharacterActions({
       <ConfirmAction
         open={confirm !== null}
         onOpenChange={(open) => !open && setConfirm(null)}
-        title={confirm === "creator" ? `${creatorName}님을 차단할까요?` : `'${characterName}'을(를) 차단할까요?`}
+        title={confirm === "creator" ? `${creatorName}님을 차단할까요?` : `${withJosa(`'${characterName}'`, "을")} 차단할까요?`}
         description={
           confirm === "creator"
             ? "이 크리에이터의 모든 캐릭터·게시글·댓글이 보이지 않아요. 설정에서 언제든 해제할 수 있어요."
