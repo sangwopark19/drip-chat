@@ -17,6 +17,7 @@ import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
 import { claimGeneration, releaseGeneration } from "@/lib/chat/generation";
 import { GENERATION_ID_PATTERN, type GenerationInfo } from "@/lib/chat/generation-types";
 import { messageCost } from "@/lib/chat/pricing";
+import { emitRoomEvent } from "@/lib/chat/room-events";
 import { runGeneration } from "@/lib/chat/run-generation";
 import { resolveSceneImage } from "@/lib/chat/scene-image";
 import { CHAT_MESSAGE_MAX, FREE_DAILY_LIMIT, OUTPUT_LEVELS, POINT_NAME } from "@/lib/config";
@@ -211,6 +212,11 @@ export async function POST(req: Request) {
     return prepared;
   }
   const { system, turns, names, appliedMemoryIds, lorebookApplied, inlineImages, price, spent } = prepared;
+
+  // 이미 열려 있는 다른 화면(탭·기기)이 이 답변을 이어 받게 알린다. 알리지 못해도 답변은 만든다(새로고침하면 보인다).
+  await emitRoomEvent(room.id, { type: "generation_start", generation, ...(body.message ? { userMessageId: body.message.id } : {}) }).catch(
+    (err) => console.error("[chat] 방 이벤트를 남기지 못했어요", err),
+  );
 
   let refunded = false;
   const refund = async () => {

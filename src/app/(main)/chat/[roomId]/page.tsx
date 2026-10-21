@@ -12,7 +12,7 @@ import { resolvePersona } from "@/lib/chat/context";
 import { activeGeneration, generationInfo } from "@/lib/chat/generation";
 import { memoryCount } from "@/lib/chat/memory";
 import { referenceEditCost, resolveSceneImage } from "@/lib/chat/scene-image";
-import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT } from "@/lib/config";
+import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT, ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { activePasses } from "@/lib/passes";
 import { getWallet } from "@/lib/points";
 import { getCharacter } from "@/lib/queries/characters";
@@ -20,7 +20,6 @@ import {
   getRoomFeedback,
   getRoomForUser,
   getRoomMessages,
-  ROOM_MESSAGES_LIMIT,
   listCharacterRooms,
   listChatModels,
   listPersonas,
@@ -176,6 +175,8 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       sceneImageCost={sceneModel.model ? (editCost ?? sceneModel.model.cost) : null}
       inlineImages={sceneModel.explicit}
       activeGeneration={generating ? generationInfo(generating) : null}
+      // 방을 메시지보다 먼저 읽었으므로, 그사이 다른 화면에서 생긴 변경도 화면이 이 번호 뒤로 다시 받는다.
+      syncSeq={room.eventSeq}
       block={block}
     />
   );

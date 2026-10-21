@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { chatGenerations } from "@/db/schema";
 import type { Executor } from "@/lib/points";
 import type { ChatStreamData, GenerationEnd, GenerationInfo, GenerationKind } from "./generation-types";
+import { recordRoomEvent } from "./room-events";
 
 /*
  * 답변 생성 작업 (chat_generations).
@@ -158,8 +159,8 @@ export function trackGeneration(id: string, opts: { onStopRequested: () => void;
 }
 
 /**
- * 생성을 끝낸다. '생성 중 → 끝 상태' 변경과 답변 저장(save)을 한 트랜잭션으로 묶어
- * 이어보기가 끝남을 보면 답변도 이미 저장돼 있게 하고, 이미 끝난 생성(다른 곳에서 정리됨)은 건드리지 않는다.
+ * 생성을 끝낸다. '생성 중 → 끝 상태' 변경과 답변 저장(save), 방 이벤트(generation_end)를 한 트랜잭션으로 묶어
+ * 이어보기·다른 화면이 끝남을 보면 답변도 이미 저장돼 있게 하고, 이미 끝난 생성(다른 곳에서 정리됨)은 건드리지 않는다.
  * 이 호출이 끝냈으면 true.
  */
 export async function finishGeneration(
@@ -172,9 +173,10 @@ export async function finishGeneration(
       .update(chatGenerations)
       .set({ status: end.status, text: end.text, refunded: end.refunded, finishedAt: new Date() })
       .where(and(eq(chatGenerations.id, id), isStreaming))
-      .returning({ id: chatGenerations.id });
+      .returning({ roomId: chatGenerations.roomId, messageId: chatGenerations.messageId });
     if (!row) return false;
     if (save) await save(tx);
+    await recordRoomEvent(tx, row.roomId, { type: "generation_end", generationId: id, messageId: row.messageId, status: end.status });
     return true;
   });
 }

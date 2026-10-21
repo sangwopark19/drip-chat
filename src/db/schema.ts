@@ -539,6 +539,8 @@ export const chatRooms = pgTable(
     modelId: text("model_id"),
     messageCount: integer("message_count").notNull().default(0),
     lastMessageAt: timestamp("last_message_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    /** 마지막 방 이벤트 번호 (chat_room_events.seq). 이벤트를 쓸 때 이 행을 잠가 번호 순서대로 커밋되게 한다 */
+    eventSeq: integer("event_seq").notNull().default(0),
     ...timestamps,
   },
   (t) => [
@@ -623,6 +625,27 @@ export const chatGenerations = pgTable(
     uniqueIndex("chat_generations_streaming_idx").on(t.roomId).where(sql`${t.status} = 'streaming'`),
     index("chat_generations_room_idx").on(t.roomId, t.createdAt),
   ],
+);
+
+/**
+ * 방 이벤트 로그. 이미 열려 있는 다른 탭·기기 화면이 `GET /api/chat/[roomId]/events`(SSE)로 받아
+ * 새로고침 없이 맞춘다 (생성 시작·끝, 메시지 수정·삭제, 후보 전환, 장면 이미지). seq는 방마다 1부터 이어진다.
+ * 메시지 내용은 담지 않고 가리키기만 한다 (받는 쪽이 그 메시지의 지금 상태를 읽는다).
+ */
+export const chatRoomEvents = pgTable(
+  "chat_room_events",
+  {
+    roomId: uuid("room_id")
+      .notNull()
+      .references(() => chatRooms.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    /** RoomEvent["type"] (lib/chat/room-event-types.ts) */
+    type: text("type").notNull(),
+    /** 종류별 내용 (메시지·생성 ID 등) */
+    data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.roomId, t.seq] })],
 );
 
 /** 세부기억 조각: 오래된 대화 구간의 요약 */

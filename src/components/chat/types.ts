@@ -105,6 +105,8 @@ export type ChatViewProps = {
   inlineImages: boolean;
   /** 페이지를 그릴 때 생성 중이던 답변 (들어오면 이어 받는다) */
   activeGeneration: GenerationInfo | null;
+  /** 페이지를 그릴 때의 마지막 방 이벤트 번호 (그 뒤에 다른 화면에서 생긴 변경을 받는다) */
+  syncSeq: number;
   block: ChatBlock | null;
 };
 
