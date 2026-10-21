@@ -13,6 +13,7 @@ import {
   SCENARIOS_MAX,
   THINKING_LEVELS,
 } from "@/lib/config";
+import { isSeedImagePath } from "@/lib/seed-images";
 import { isValidVoice } from "@/lib/voices";
 
 /*
@@ -64,12 +65,18 @@ export const VISIBILITIES = ["public", "private", "link"] as const;
 const tooLong = (label: string, max: number) => `${label}: 최대 ${max.toLocaleString()}자까지 입력할 수 있어요`;
 const text = (label: string, max: number) => z.string().trim().max(max, tooLong(label, max));
 
-/** 업로드 API가 돌려주는 주소(로컬 /files/ 또는 S3 공개 URL)만 허용한다. */
+/**
+ * 업로드 API가 돌려주는 주소(로컬 /files/ 또는 S3 공개 URL)와 시드 캐릭터의 정적 이미지(/seed/)만 허용한다.
+ * 실제로 쓸 수 있는 이미지인지(소유권)는 서버의 checkImageUrls가 따로 확인한다.
+ */
 const imageUrl = z
   .string()
   .trim()
   .max(1000, "이미지 주소가 너무 깁니다")
-  .refine((url) => url.startsWith("/files/") || url.startsWith("https://"), "허용되지 않는 이미지 주소입니다");
+  .refine(
+    (url) => url.startsWith("/files/") || url.startsWith("https://") || isSeedImagePath(url),
+    "허용되지 않는 이미지 주소입니다",
+  );
 
 const idSchema = z.string().trim().min(1).max(64);
 
