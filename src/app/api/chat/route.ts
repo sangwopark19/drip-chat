@@ -14,6 +14,7 @@ import { chatBlock } from "@/lib/chat/access";
 import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/context";
 import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
 import { messageCost } from "@/lib/chat/pricing";
+import { resolveSceneImage } from "@/lib/chat/scene-image";
 import { CHAT_MESSAGE_MAX, FREE_DAILY_LIMIT, OUTPUT_LEVELS, POINT_NAME } from "@/lib/config";
 import { isSuspended } from "@/lib/moderation";
 import { activePasses } from "@/lib/passes";
@@ -45,6 +46,8 @@ const bodySchema = z.object({
   continueStory: z.boolean().optional(),
   /** 재생성 방향 */
   direction: z.string().trim().max(300).optional(),
+  /** 입력창 이미지 토글: 이번 답변을 장면 이미지로 그릴 수 있게 쓰게 한다 (생성은 답변 뒤 클라이언트가 요청) */
+  withImage: z.boolean().optional(),
 });
 
 const errorResponse = (status: number, error: string, code?: string) => Response.json({ error, code }, { status });
@@ -115,6 +118,9 @@ export async function POST(req: Request) {
   };
 
   const persona = await resolvePersona(room, current.name);
+  const allowAdult = canSeeAdult(current) && character.isAdult;
+  // 성인 장면 모드면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
+  const inlineImages = room.imagesEnabled && allowAdult && (await resolveSceneImage(character, allowAdult)).explicit;
   const { system, turns, names, appliedMemoryIds, lorebookApplied } = await buildChatContext({
     room,
     character,
@@ -122,11 +128,13 @@ export async function POST(req: Request) {
     excludeMessageId: regenerateTarget?.id,
     memoryLimit: body.memoryLimit,
     outputLevel: level.value,
-    allowAdult: canSeeAdult(current) && character.isAdult,
+    allowAdult,
+    inlineImages,
     language: body.language,
     memoryChunks,
     continueStory,
     direction: regenerateTarget ? body.direction : undefined,
+    imageRequested: Boolean(body.withImage) && room.imagesEnabled && !regenerateTarget,
   });
 
   const price = messageCost({
@@ -262,7 +270,7 @@ export async function POST(req: Request) {
       const result = streamText({
         model: languageModel(model.id),
         instructions: system,
-        messages: withFormatReminder(turns, character.images),
+        messages: withFormatReminder(turns, character.images, { photos: room.imagesEnabled, inlineImages }),
         temperature: 0.9,
         maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
         providerOptions: veniceOptions({ thinking, supportsReasoning: model.supportsReasoning }),

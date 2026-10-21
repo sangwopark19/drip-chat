@@ -16,28 +16,43 @@ export type AppSettingsValues = {
   ttsVoiceFemale: string;
   ttsVoiceMale: string;
   chatImageModel: string;
+  chatImageEditModel: string;
+  chatImageEditFallback: string;
+  chatImageEditCost: number;
+  chatAdultImageModel: string;
   signupBonusEnabled: boolean;
   imageDailyLimit: number;
 };
 
 const DEFAULT_IMAGE_MODEL = "__default";
+const ADULT_IMAGE_OFF = "__off";
 
 export function SettingsForm({ initial, imageModels }: { initial: AppSettingsValues; imageModels: { id: string; name: string }[] }) {
-  const [values, setValues] = useState({ ...initial, imageDailyLimit: String(initial.imageDailyLimit) });
+  const [values, setValues] = useState({
+    ...initial,
+    imageDailyLimit: String(initial.imageDailyLimit),
+    chatImageEditCost: String(initial.chatImageEditCost),
+  });
   const [pending, startTransition] = useTransition();
   const set = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) => setValues((v) => ({ ...v, [key]: value }));
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!/^\d+$/.test(values.imageDailyLimit.trim())) return void toast.error("하루 이미지 한도는 0 이상의 정수로 입력하세요");
+    if (!/^\d+$/.test(values.chatImageEditCost.trim())) return void toast.error("참조 편집 장면 이미지 가격은 0 이상의 정수로 입력하세요");
     startTransition(async () => {
-      const result = await saveAppSettings({ ...values, imageDailyLimit: Number(values.imageDailyLimit) });
+      const result = await saveAppSettings({
+        ...values,
+        imageDailyLimit: Number(values.imageDailyLimit),
+        chatImageEditCost: Number(values.chatImageEditCost),
+      });
       if (!result.ok) return void toast.error(result.error);
       toast.success("설정을 저장했어요");
     });
   }
 
   const unknownModel = values.chatImageModel && !imageModels.some((m) => m.id === values.chatImageModel);
+  const unknownAdultModel = values.chatAdultImageModel && !imageModels.some((m) => m.id === values.chatAdultImageModel);
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-5">
@@ -55,7 +70,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
         </div>
       </Group>
 
-      <Group title="이미지" description="대화 중 장면 이미지에 쓸 모델과 사용자당 하루 생성 한도예요.">
+      <Group title="이미지" description="대화 중 장면 이미지에 쓸 모델과 사용자당 하루 생성 한도예요. 캐릭터 그림을 참조로 그릴 때는 참조 편집 가격을, 아니면 장면 이미지 모델 가격을 차감해요.">
         <div className="grid gap-3 sm:grid-cols-2">
           <Field id="chat-image-model" label="대화 장면 이미지 모델">
             <Select value={values.chatImageModel || DEFAULT_IMAGE_MODEL} onValueChange={(v) => set("chatImageModel", v === DEFAULT_IMAGE_MODEL ? "" : v)}>
@@ -82,6 +97,61 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
               value={values.imageDailyLimit}
               onChange={(e) => set("imageDailyLimit", e.target.value)}
             />
+          </Field>
+          <Field id="chat-image-edit" label="참조 편집 모델 (캐릭터 그림 유지)">
+            <Input
+              id="chat-image-edit"
+              value={values.chatImageEditModel}
+              onChange={(e) => set("chatImageEditModel", e.target.value)}
+              maxLength={100}
+              placeholder="비우면 참조 없이 그려요"
+              className="font-mono text-xs"
+            />
+          </Field>
+          <Field id="chat-image-edit-fallback" label="검열될 때 쓸 대체 편집 모델">
+            <Input
+              id="chat-image-edit-fallback"
+              value={values.chatImageEditFallback}
+              onChange={(e) => set("chatImageEditFallback", e.target.value)}
+              maxLength={100}
+              placeholder="비우면 대체 없이 실패 처리"
+              className="font-mono text-xs"
+            />
+          </Field>
+          <Field id="chat-image-edit-cost" label={`참조 편집 장면 이미지 가격 (${POINT_NAME}/장)`}>
+            <Input
+              id="chat-image-edit-cost"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={values.chatImageEditCost}
+              onChange={(e) => set("chatImageEditCost", e.target.value)}
+            />
+          </Field>
+          <Field id="chat-adult-image-model" label="성인 대화 장면 이미지 모델 (노골적 묘사)">
+            <Select
+              value={values.chatAdultImageModel || ADULT_IMAGE_OFF}
+              onValueChange={(v) => set("chatAdultImageModel", v === ADULT_IMAGE_OFF ? "" : v)}
+            >
+              <SelectTrigger id="chat-adult-image-model" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                <SelectItem value={ADULT_IMAGE_OFF}>끄기 (일반 장면 이미지 규칙)</SelectItem>
+                {imageModels.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    {m.name}
+                  </SelectItem>
+                ))}
+                {unknownAdultModel && (
+                  <SelectItem value={values.chatAdultImageModel}>{values.chatAdultImageModel} (목록에 없음)</SelectItem>
+                )}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              성인 인증 사용자의 성인 캐릭터 대화에서만 써요. 대화 모델이 고른 순간에 이미지를 본문 사이에 자동으로 그려요. &apos;태그
+              프롬프트&apos; 모델은 문장 대신 Danbooru 태그로 프롬프트를 써요.
+            </p>
           </Field>
         </div>
       </Group>

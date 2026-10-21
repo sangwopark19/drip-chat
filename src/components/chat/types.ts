@@ -102,6 +102,8 @@ export type ChatViewProps = {
   bonusPoints: number | null;
   /** 장면 이미지 1장 정가 (만들 수 없으면 null) */
   sceneImageCost: number | null;
+  /** 성인 장면 모드: 답변 본문의 이미지 자리(<image scene/>)에 장면 이미지를 자동으로 그린다 */
+  inlineImages: boolean;
   block: ChatBlock | null;
 };
 

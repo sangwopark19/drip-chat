@@ -549,6 +549,8 @@ export type MessageMeta = {
   date?: string;
   location?: string;
   emotion?: string;
+  /** 캐릭터가 사진을 보여 주는 장면일 때 사진 내용 ('사진 보기' 버튼으로 장면 이미지를 만든다) */
+  photo?: string;
 };
 
 export type MessageAttachment = { type: "image"; url: string; prompt: string; generationId: string };

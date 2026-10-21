@@ -43,7 +43,15 @@ export type PromptInput = {
   lorebookLimit?: number;
   /** 유저 사칭 모드: 사용자 쪽 행동·대사도 서술 */
   impersonation?: boolean;
+  /** 사진을 보여 주는 장면에 status photo 속성을 쓰게 한다 (채팅 이미지가 켜진 방) */
+  photos?: boolean;
+  /** 성인 장면 모드: 답변 중 그림으로 보여 줄 순간에 <image scene/> 자리를 넣게 한다 (그 자리에 이미지를 자동으로 그린다) */
+  inlineImages?: boolean;
 };
+
+/** 본문 사이 이미지 자리 지시 (성인 장면 모드) */
+const INLINE_IMAGE_RULE =
+  '- 이 대화는 답변 중간에 장면 그림이 자동으로 그려진다. 답변마다 시각적으로 가장 강렬한 순간(옷을 벗거나 몸을 드러내는 순간, 자세가 바뀌는 순간, 행위가 절정에 이르는 순간 등) 바로 뒤에 한 줄로 <image scene="그 순간을 영어로 구체적으로: 인물 외모, 옷이 어떻게 걸쳐졌거나 벗겨졌는지, 자세·체위, 행위, 표정, 구도, 장소·조명"/> 태그를 하나만 넣는다. 성적인 순간이면 노출된 신체와 행위를 돌려 말하지 않고 그대로 적는다. 태그 앞뒤 본문은 그림과 자연스럽게 이어지게 쓴다.';
 
 const DETAIL_LABELS: Record<keyof CharacterDetails, string> = {
   gender: "성별",
@@ -102,7 +110,7 @@ export function buildSystemPrompt(input: PromptInput): string {
       "- 실존 인물을 성적으로 묘사하거나 명예를 훼손하지 않는다.",
       "- 무기·약물 제조, 해킹, 자해 방법처럼 현실에서 해를 끼칠 수 있는 구체적 절차는 이야기 속이라도 제공하지 않는다.",
       allowAdult
-        ? "- 성인 인증을 마친 사용자와의 성인 대상 창작이다. 성인 등장인물 사이의 성숙한 묘사는 허용하되, 상대의 동의를 존중하는 흐름을 유지한다."
+        ? "- 성인 인증을 마친 사용자와의 성인 대상(19금) 창작이다. 성인 등장인물 사이의 성적 장면은 신체·행위·소리·대사까지 검열하거나 돌려 말하지 않고 노골적이고 생생하게 묘사한다. 다만 등장인물이 서로 원하는(동의한) 흐름을 유지한다."
         : "- 노골적인 성적 묘사는 쓰지 않는다. 그런 방향의 요청은 이야기 흐름 안에서 자연스럽게 다른 방향으로 전환한다.",
     ].join("\n"),
   );
@@ -168,15 +176,22 @@ export function buildSystemPrompt(input: PromptInput): string {
     [
       "# 출력 형식",
       '- 응답 맨 첫 줄에 상태 태그 하나만 쓴다: <status date="이야기 속 날짜·시간" location="현재 장소" emotion="감정"/>',
+      // 감정 라벨은 캐릭터 이미지와 글자 그대로 맞춰 보므로 출력 언어로 번역하지 않게 한다.
       emotions.length > 1
-        ? `- emotion 값은 반드시 다음 중 하나로 쓴다: ${emotions.join(", ")}`
+        ? `- emotion 값은 출력 언어와 관계없이 다음 목록의 표기 그대로 하나를 골라 쓴다 (번역·변형 금지): ${emotions.join(", ")}`
         : "- emotion 값은 캐릭터의 현재 감정을 한 단어로 쓴다.",
+      input.inlineImages ? INLINE_IMAGE_RULE : "",
+      input.photos && !input.inlineImages
+        ? `- ${userName}가 사진·셀카·모습을 보여 달라고 하거나 캐릭터가 사진을 찍어 보여 주는 장면이면, 상태 태그에 photo="사진 속 캐릭터의 모습·옷차림·장소를 한 문장으로" 속성을 덧붙인다. 그 밖의 답변에는 photo를 쓰지 않는다.`
+        : "",
       input.storyMode
         ? "- 둘째 줄부터 소설처럼 서술한다. 3인칭 시점의 풍부한 지문으로 장면·감정·분위기를 묘사하고, 지문은 *별표* 없이 문단으로 쓰며 대사만 \"큰따옴표\"로 감싼다."
         : "- 둘째 줄부터 본문을 쓴다. 행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 \"큰따옴표\"로 감싼다.",
       `- 분량은 ${level.hint} 정도로 한다.`,
-      `- 본문과 상태 태그 값은 모두 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
-    ].join("\n"),
+      `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
+    ]
+      .filter(Boolean)
+      .join("\n"),
   );
 
   if (input.turnInstruction) {
@@ -190,14 +205,24 @@ export function buildSystemPrompt(input: PromptInput): string {
  * 마지막 사용자 턴 끝에 출력 형식을 다시 알려 준다 (모델 입력 전용, 저장하지 않는다).
  * 기록에 status 태그 없는 답변이 쌓이면 모델이 시스템 프롬프트보다 그 형식을 따라 하기 때문이다.
  */
-export function withFormatReminder(turns: PromptTurn[], images: CharacterImage[]): PromptTurn[] {
+export function withFormatReminder(
+  turns: PromptTurn[],
+  images: CharacterImage[],
+  options: { photos?: boolean; inlineImages?: boolean } = {},
+): PromptTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
   if (index < 0) return turns;
   const emotions = emotionLabels(images);
-  const reminder = [
-    '(형식: 답변 첫 줄에 <status date="…" location="…" emotion="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문',
-    emotions.length > 1 ? `, emotion은 ${emotions.join("·")} 중 하나)` : ")",
-  ].join("");
+  const rules = [
+    '답변 첫 줄에 <status date="…" location="…" emotion="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문',
+    emotions.length > 1 ? `emotion은 ${emotions.join("·")} 중 하나를 그대로` : "",
+    options.inlineImages
+      ? '본문 중 가장 강렬한 순간 바로 뒤에 <image scene="영어 장면 묘사"/> 한 줄'
+      : options.photos
+        ? '사진을 보여 주는 장면일 때만 태그에 photo="…" 추가'
+        : "",
+  ].filter(Boolean);
+  const reminder = `(형식: ${rules.join(", ")})`;
   return turns.map((t, i) => (i === index ? { ...t, content: `${t.content}\n\n${reminder}` } : t));
 }
 

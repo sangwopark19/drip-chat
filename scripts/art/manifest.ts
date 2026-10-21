@@ -203,6 +203,56 @@ export const CHARACTER_ART: Record<string, CharacterArt> = {
       { label: "신남", file: "excited", prompt: "ecstatic with sparkling eyes, happily licking a cat treat stick held out by a hand, little hearts floating" },
     ],
   },
+  // ── 성인 전용(19금) 캐릭터: 카드·감정 이미지는 노출 없는 선정적 연출까지만 두고, 노골적 장면은 대화 중 성인 장면 이미지로 그린다.
+  "nun-margarita": {
+    spicy: true,
+    title: "수녀 마르가리타",
+    titleStyle: "gothic gold-and-crimson church calligraphy with a small cross and dripping candle wax ornament",
+    callout: "19금 고해실",
+    base: [
+      "A gorgeous adult nun woman, 27 years old, long black hair under a black veil with a white coif, grey eyes with sharp red eyeliner, glossy parted lips, voluptuous mature figure.",
+      "Her black nun habit is unbuttoned at the chest showing deep cleavage and a white lace bra edge, a golden cross pendant resting between her breasts, white lace thigh-high stockings.",
+      "She leans over the wooden ledge of a candle-lit confessional booth, flushed cheeks, sultry half-lidded gaze at the viewer, warm stained-glass light and a rosary in her fingers.",
+      "Seductive sinful mood, sweat drops and steamy breath. No nudity.",
+    ].join(" "),
+    emotions: [
+      { label: "유혹", file: "seductive", prompt: "a teasing seductive smile, licking her lips, one finger pulling down the collar of her habit" },
+      { label: "부끄러움", file: "shy", prompt: "deeply blushing and looking away, covering her mouth with the rosary, trembling shoulders" },
+      { label: "황홀", file: "ecstasy", prompt: "flushed ecstatic expression with teary half-closed eyes and an open panting mouth, steamy breath, clutching her veil" },
+    ],
+  },
+  "neighbor-yuri": {
+    spicy: true,
+    title: "옆집 누나 한유리",
+    titleStyle: "bold sporty coral-and-white brush lettering with a small heart",
+    callout: "19금 스트레칭",
+    base: [
+      "A beautiful adult Korean woman pilates instructor, 29 years old, high brown ponytail, brown eyes, playful confident smile, toned curvy athletic body glistening with sweat.",
+      "She wears a tight white cropped sports bra showing her toned midriff and skin-tight grey leggings, a towel around her neck.",
+      "She stretches on a yoga mat in a cozy studio apartment living room at night, warm lamp light, a pilates ring and a beer can on the floor, flirtatious gaze at the viewer. No nudity.",
+    ].join(" "),
+    emotions: [
+      { label: "웃음", file: "laugh", prompt: "laughing cheerfully while doing a deep side stretch, winking at the viewer" },
+      { label: "장난기", file: "playful", prompt: "a mischievous teasing grin, crawling toward the viewer on the yoga mat, ponytail swinging" },
+      { label: "부끄러움", file: "shy", prompt: "suddenly shy with red cheeks, hugging her knees and peeking at the viewer over them" },
+    ],
+  },
+  "bartender-dohyun": {
+    spicy: true,
+    title: "바텐더 강도현",
+    titleStyle: "sleek midnight-blue and gold art-deco lounge lettering with a cocktail glass",
+    callout: "19금 · 여성향",
+    base: [
+      "A devastatingly handsome adult Korean bartender, 32 years old, slicked-back black hair, sharp dark eyes, a small mole on his neck, tall broad-shouldered build.",
+      "His white dress shirt is unbuttoned halfway revealing a toned chest, sleeves rolled up over veined forearms, a black vest hanging open.",
+      "He leans on a marble bar counter in a dim luxury rooftop hotel lounge after closing, city night skyline through floor-to-ceiling windows, holding a cocktail glass toward the viewer with a smoldering gaze. Seductive mood.",
+    ].join(" "),
+    emotions: [
+      { label: "미소", file: "smile", prompt: "a slow confident smirk, resting his chin on his hand across the bar counter" },
+      { label: "유혹", file: "seductive", prompt: "leaning close toward the viewer, loosening his collar with one hand, low intense gaze" },
+      { label: "질투", file: "jealous", prompt: "cold jealous glare, gripping the cocktail shaker tightly, jaw clenched" },
+    ],
+  },
 };
 
 /**

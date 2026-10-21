@@ -2,6 +2,7 @@
 
 import { memo, useState } from "react";
 import {
+  Camera,
   ChevronLeft,
   ChevronRight,
   Compass,
@@ -35,7 +36,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CharacterImage, MessageAttachment } from "@/db/schema";
-import { findEmotionImage, parseAssistantText } from "@/lib/chat-format";
+import { findEmotionImage, parseAssistantText, statusLineOf } from "@/lib/chat-format";
 import { cn } from "@/lib/utils";
 import { MessageBody } from "./message-body";
 
@@ -132,7 +133,8 @@ function MessageItemInner(props: Props) {
     setEditing(true);
   };
   const saveEdit = async () => {
-    const statusLine = role === "assistant" ? text.slice(0, text.length - parsed.body.length) : "";
+    // 본문 사이 이미지 자리는 고친 글에서 빠지고, 그 답변의 장면 이미지는 본문 아래에 남는다.
+    const statusLine = role === "assistant" ? statusLineOf(text) : "";
     await actions.edit(id, `${statusLine}${draft.trim()}`);
     setEditing(false);
   };
@@ -329,6 +331,40 @@ function MessageItemInner(props: Props) {
     </div>
   );
 
+  // 성인 장면 모드: 대화 모델이 고른 본문 자리(<image scene/>)에 장면 이미지를 끼워 넣는다.
+  const inlineSplit =
+    parsed.image && sceneImage
+      ? { before: parsed.body.slice(0, parsed.image.at).trimEnd(), after: parsed.body.slice(parsed.image.at).trimStart() }
+      : null;
+  const renderBody = (className: string) =>
+    inlineSplit ? (
+      <div className="flex flex-col gap-3">
+        {inlineSplit.before && <MessageBody text={inlineSplit.before} className={className} />}
+        {sceneImage}
+        {inlineSplit.after && <MessageBody text={inlineSplit.after} className={className} />}
+      </div>
+    ) : (
+      <MessageBody text={parsed.body} className={className} />
+    );
+
+  // 캐릭터가 사진을 보여 주는 답변(status photo)이면 눌러서 장면 이미지를 만드는 카드를 띄운다. 생성·차감은 누른 뒤에만.
+  const photo = parsed.meta.photo;
+  const photoCard = photo && props.imagesEnabled && props.canSceneImage && !readOnly && !streaming && !attachment && !props.imageLoading && (
+    <button
+      type="button"
+      onClick={() => actions.sceneImage(id)}
+      className="flex w-56 items-center gap-3 rounded-xl border border-dashed border-primary/40 bg-primary/5 px-3 py-2.5 text-left transition hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-64"
+    >
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/15 text-primary">
+        <Camera className="size-4" />
+      </span>
+      <span className="flex min-w-0 flex-col">
+        <span className="text-sm font-medium">사진 보기</span>
+        <span className="line-clamp-2 text-xs text-muted-foreground">{photo}</span>
+      </span>
+    </button>
+  );
+
   if (props.storyMode) {
     return (
       <div className="group flex flex-col gap-2">
@@ -341,8 +377,9 @@ function MessageItemInner(props: Props) {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={emotionImage.url} alt={emotionImage.emotion} className="w-44 rounded-xl object-cover sm:w-56" />
         )}
-        {editing ? editor : parsed.body ? <MessageBody text={parsed.body} className={cn("px-1", props.textSizeClass)} /> : typing}
-        {sceneImage}
+        {editing ? editor : parsed.body ? renderBody(cn("px-1", props.textSizeClass)) : typing}
+        {!inlineSplit && sceneImage}
+        {photoCard}
         <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{!editing && assistantActions}</div>
       </div>
     );
@@ -364,10 +401,11 @@ function MessageItemInner(props: Props) {
           editor
         ) : (
           <div className="rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border">
-            {parsed.body ? <MessageBody text={parsed.body} className={props.textSizeClass} /> : typing}
+            {parsed.body ? renderBody(props.textSizeClass) : typing}
           </div>
         )}
-        {sceneImage}
+        {!inlineSplit && sceneImage}
+        {photoCard}
         <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{!editing && assistantActions}</div>
       </div>
     </div>

@@ -130,6 +130,8 @@ export function ChatView(props: ChatViewProps) {
   const [audio, setAudio] = useState<{ id: string; state: "loading" | "playing" } | null>(null);
   const [helping, setHelping] = useState<"suggest" | "impersonate" | null>(null);
   const [trigger, setTrigger] = useState<Trigger>("submit");
+  /** 입력창 이미지 토글 (보내면 꺼진다) */
+  const [imageNext, setImageNext] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -138,6 +140,8 @@ export function ChatView(props: ChatViewProps) {
   const lastScrollTop = useRef(0);
   const lastUserScroll = useRef(0);
   const lastTrigger = useRef<Trigger>("submit");
+  /** 이번 답변이 끝나면 장면 이미지를 만들지 (입력창 이미지 토글로 보낸 요청) */
+  const imageAfterReply = useRef(false);
   const regenerateBase = useRef<string[]>([]);
   const regeneratePrev = useRef<{ id: string; text: string } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -270,6 +274,8 @@ export function ChatView(props: ChatViewProps) {
       if (lastTrigger.current === "regenerate" && regeneratePrev.current) restorePrevious();
     },
     onFinish: ({ message, isAbort, isError }) => {
+      const withImage = imageAfterReply.current;
+      imageAfterReply.current = false;
       if (isError || message.role !== "assistant") return;
       const kind = lastTrigger.current;
       const text = textOf(message);
@@ -284,13 +290,21 @@ export function ChatView(props: ChatViewProps) {
         setMessages((prev) => prev.map((m) => (m.id === message.id ? { ...m, parts: [{ type: "text", text }] } : m)));
       }
       setVariants((v) => ({ ...v, [message.id]: kind === "regenerate" ? [...regenerateBase.current, text] : [text] }));
+      // 성인 장면 모드: 대화 모델이 본문에 이미지 자리를 넣었으면 그 자리에 바로 그린다 (Venice 채팅처럼 확인 없이).
+      const inlineImage =
+        props.inlineImages && roomRef.current.imagesEnabled && props.sceneImageCost !== null && !isAbort && Boolean(parseAssistantText(text).image);
       if (kind === "regenerate") {
         // 이전 답변의 장면 이미지는 대화에서 빠지고 앨범에 남는다.
         setExtras((e) => (e[message.id] ? { ...e, [message.id]: { ...e[message.id], attachments: [] } } : e));
+        if (inlineImage) void generateScene(message.id, false, true);
       } else {
         setRoom((r) => ({ ...r, messageCount: r.messageCount + (kind === "submit" ? 2 : 1) }));
         const r = roomRef.current;
         if (r.autoImage && r.imagesEnabled && props.sceneImageCost !== null) void generateScene(message.id, true);
+        // 입력창 이미지 토글: 보낼 때 이미 동의했으므로 확인 없이 정가로 만든다. 사용자가 생성을 멈춘 답변은 그리지 않는다.
+        else if ((withImage || inlineImage) && !isAbort && r.imagesEnabled && props.sceneImageCost !== null) {
+          void generateScene(message.id, false, inlineImage);
+        }
       }
       router.refresh();
     },
@@ -364,6 +378,16 @@ export function ChatView(props: ChatViewProps) {
   };
 
   // ── 메시지 보내기 · 이어쓰기 ─────────────────────────────────────────
+  // 이미지 토글은 자동 생성이 꺼져 있고 장면 이미지를 만들 수 있을 때만 쓴다 (자동 생성이면 어차피 매 답변 만든다).
+  const canRequestImage = room.imagesEnabled && !room.autoImage && props.sceneImageCost !== null && !readOnly;
+  /** 이번 요청에 이미지 토글을 실어 보내고 토글을 끈다. */
+  const takeImageRequest = () => {
+    const withImage = imageNext && canRequestImage;
+    imageAfterReply.current = withImage;
+    setImageNext(false);
+    return withImage ? { withImage: true } : {};
+  };
+
   const send = (value: string) => {
     if (busy || readOnly) return;
     clearError();
@@ -372,7 +396,7 @@ export function ChatView(props: ChatViewProps) {
     stickToBottom.current = true;
     setInput("");
     setSuggestions([]);
-    void sendMessage({ text: value }, { body: requestBody() });
+    void sendMessage({ text: value }, { body: requestBody(takeImageRequest()) });
   };
 
   const continueStory = () => {
@@ -382,7 +406,7 @@ export function ChatView(props: ChatViewProps) {
     setTrigger("continue");
     stickToBottom.current = true;
     setSuggestions([]);
-    void sendMessage(undefined, { body: requestBody({ continueStory: true }) });
+    void sendMessage(undefined, { body: requestBody({ continueStory: true, ...takeImageRequest() }) });
   };
 
   const doRegenerate = (extra: { direction?: string; modelId?: string } = {}) => {
@@ -390,6 +414,7 @@ export function ChatView(props: ChatViewProps) {
     if (!last || last.role !== "assistant" || busy || readOnly) return;
     clearError();
     lastTrigger.current = "regenerate";
+    imageAfterReply.current = false;
     setTrigger("regenerate");
     regenerateBase.current = variants[last.id] ?? [textOf(last)];
     regeneratePrev.current = { id: last.id, text: textOf(last) };
@@ -422,7 +447,8 @@ export function ChatView(props: ChatViewProps) {
   };
 
   // ── 장면 이미지 ──────────────────────────────────────────────────────
-  async function generateScene(id: string, auto = false) {
+  /** quiet: 성공 알림 없이 (자동 생성·본문 이미지 자리) */
+  async function generateScene(id: string, auto = false, quiet = auto) {
     setImageLoading((l) => [...l, id]);
     try {
       const res = await postJson<{ attachment?: MessageAttachment; balance?: number; skipped?: boolean }>(
@@ -441,7 +467,7 @@ export function ChatView(props: ChatViewProps) {
       const attachment = res.data.attachment;
       setExtras((e) => ({ ...e, [id]: { ...e[id], attachments: [attachment] } }));
       if (typeof res.data.balance === "number") setPoints(res.data.balance);
-      if (!auto) toast.success("장면 이미지를 만들었어요");
+      if (!quiet) toast.success("장면 이미지를 만들었어요");
     } finally {
       setImageLoading((l) => l.filter((x) => x !== id));
     }
@@ -612,6 +638,8 @@ export function ChatView(props: ChatViewProps) {
   const storyMode = character.chatSettings.storyMode ?? room.storyMode;
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
   const dialogId = dialog && "id" in dialog ? dialog.id : "";
+  const dialogMessage = dialog?.kind === "image" ? messages.find((m) => m.id === dialogId) : undefined;
+  const dialogPhoto = dialogMessage ? parseAssistantText(textOf(dialogMessage)).meta.photo : undefined;
   const freeModel = props.models.find((m) => m.cost === 0);
   const sceneCost = props.sceneImageCost ?? 0;
 
@@ -814,6 +842,8 @@ export function ChatView(props: ChatViewProps) {
           helping={helping}
           onHelper={askHelper}
           bonusOnly={character.nonCommercial}
+          image={canRequestImage ? { on: imageNext, cost: props.sceneImageCost ?? 0 } : null}
+          onImageChange={setImageNext}
         />
       )}
 
@@ -928,6 +958,7 @@ export function ChatView(props: ChatViewProps) {
         onOpenChange={(o) => !o && setDialog(null)}
         cost={sceneCost}
         replacing={Boolean(dialogId && extras[dialogId]?.attachments?.length)}
+        photo={Boolean(dialogPhoto)}
         bonusOnly={character.nonCommercial}
         onConfirm={(skip) => {
           const id = dialogId;
