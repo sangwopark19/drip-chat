@@ -71,10 +71,14 @@ const DIGIT_SOUNDS: FinalSound[] = ["other", "rieul", "none", "other", "none", "
 
 /**
  * 낱말의 끝소리. 한글은 마지막 음절로, 숫자는 한자어 읽기로, 영문은 흔한 이름 발음으로 어림한다.
- * 끝의 괄호 덧붙임·따옴표·기호·이모지는 건너뛴다 ("탐정 사무소 '자정'" → 정). 알 수 없으면 undefined
+ * 끝의 괄호 덧붙임·따옴표·기호·이모지는 건너뛴다 ("탐정 사무소 '자정'" → 정, "'서하(학생)'" → 하). 알 수 없으면 undefined
  */
 function finalSound(word: string): FinalSound | undefined {
-  const text = word.replace(/\s*\([^()]*\)\s*$/, "").replace(/[^\p{L}\p{N}]+$/u, "");
+  // 따옴표로 감싼 이름도 괄호 덧붙임을 뺄 수 있게 닫는 괄호 바깥 기호부터 지운다.
+  const text = word
+    .replace(/[^\p{L}\p{N})]+$/u, "")
+    .replace(/\s*\([^()]*\)$/, "")
+    .replace(/[^\p{L}\p{N}]+$/u, "");
   const last = text.at(-1) ?? "";
   const syllable = last.charCodeAt(0) - 0xac00;
   if (syllable >= 0 && syllable <= 11171) {

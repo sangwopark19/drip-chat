@@ -39,6 +39,9 @@ describe("withJosa", () => {
     assert.equal(withJosa('"카일 레이븐"', "를"), '"카일 레이븐"을');
     assert.equal(withJosa("탐정 사무소 '자정'", "는"), "탐정 사무소 '자정'은");
     assert.equal(withJosa("민준(학생)", "와"), "민준(학생)과");
+    assert.equal(withJosa("'서하(학생)'", "을"), "'서하(학생)'를");
+    assert.equal(withJosa('"민준 (Minjun)"', "를"), '"민준 (Minjun)"을');
+    assert.equal(withJosa("민준)", "가"), "민준)이");
     assert.equal(withJosa("서하♡", "이"), "서하♡가");
     assert.equal(withJosa("🐱", "가"), "🐱(이)가");
     assert.equal(withJosa("李", "를"), "李을(를)");
