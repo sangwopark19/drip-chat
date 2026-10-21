@@ -1,11 +1,10 @@
 import type { UIMessage } from "ai";
 import type { CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
 import type { ChatBlock } from "@/lib/chat/access";
+import type { ChatStreamData, GenerationInfo } from "@/lib/chat/generation-types";
 
 /** 채팅 응답 스트림의 data 파트 */
-export type ChatDataParts = {
-  points: { balance: number; cost: number; modelId: string; appliedMemories: number; lorebookApplied: number };
-};
+export type ChatDataParts = ChatStreamData;
 
 export type ChatUIMessage = UIMessage<never, ChatDataParts>;
 
@@ -104,6 +103,10 @@ export type ChatViewProps = {
   sceneImageCost: number | null;
   /** 성인 장면 모드: 답변 본문의 이미지 자리(<image scene/>)에 장면 이미지를 자동으로 그린다 */
   inlineImages: boolean;
+  /** 페이지를 그릴 때 생성 중이던 답변 (들어오면 이어 받는다) */
+  activeGeneration: GenerationInfo | null;
+  /** 페이지를 그릴 때의 마지막 방 이벤트 번호 (그 뒤에 다른 화면에서 생긴 변경을 받는다) */
+  syncSeq: number;
   block: ChatBlock | null;
 };
 

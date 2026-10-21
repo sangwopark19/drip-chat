@@ -107,6 +107,8 @@ const settingsSchema = z.object({
   chatAdultImageModel: z.string().trim().max(100),
   signupBonusEnabled: z.boolean(),
   imageDailyLimit: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(10_000),
+  usdKrw: z.number().positive("환율은 0보다 커야 해요").max(100_000),
+  dripRevenueRatio: z.number().min(0, "실수령 비율은 0~1 사이로 입력하세요").max(1, "실수령 비율은 0~1 사이로 입력하세요"),
 });
 
 export async function saveAppSettings(input: z.input<typeof settingsSchema>): Promise<ActionResult> {
@@ -124,6 +126,8 @@ export async function saveAppSettings(input: z.input<typeof settingsSchema>): Pr
   await setSetting("chatAdultImageModel", s.chatAdultImageModel);
   await setSetting("signupBonusEnabled", s.signupBonusEnabled);
   await setSetting("imageDailyLimit", s.imageDailyLimit);
+  await setSetting("usdKrw", s.usdKrw);
+  await setSetting("dripRevenueRatio", s.dripRevenueRatio);
   refresh();
   return ok(undefined);
 }
