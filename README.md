@@ -84,6 +84,7 @@ pnpm dev
 | `pnpm typecheck` | 라우트 타입 생성 후 `tsc` |
 | `pnpm lint` | ESLint |
 | `pnpm test` | 단위·통합 테스트 (`node:test` + 메모리 PGlite, `src/**/*.test.ts`) |
+| `pnpm tsx --conditions=react-server scripts/cache-probe.ts [모델]` | 대화 프롬프트의 Venice 캐시 재사용을 실제 요청으로 측정 (기본 `claude-haiku-5-5`, 실행 1회 약 1센트, `openai-gpt-6-sol`은 약 10센트) |
 | `pnpm db:generate` | 스키마 변경 후 마이그레이션 SQL 생성 |
 | `pnpm db:migrate` | 마이그레이션 적용 (PGlite 또는 `DATABASE_URL`) |
 | `pnpm db:seed` | 시드 데이터 (중복 실행해도 기존 데이터는 유지) |

@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { characters, chatRooms, messages } from "@/db/schema";
 import { resolveModel } from "@/lib/ai/models";
-import { withFormatReminder } from "@/lib/ai/prompt";
+import { contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
@@ -149,7 +149,7 @@ export async function POST(req: Request) {
     const allowAdult = canSeeAdult(current) && character.isAdult;
     // 성인 장면 모드면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
     const inlineImages = room.imagesEnabled && allowAdult && (await resolveSceneImage(character, allowAdult)).explicit;
-    const context = await buildChatContext({
+    const built = await buildChatContext({
       room,
       character,
       persona,
@@ -171,7 +171,7 @@ export async function POST(req: Request) {
       unlimitedPass: passKinds.includes("unlimited"),
       noteExtended: note.extended,
       memoryChunks,
-      lorebookApplied: context.lorebookApplied,
+      lorebookApplied: built.lorebookApplied,
     });
 
     // 무료 응답 횟수는 메시지 행이 아니라 지울 수 없는 카운터로 센다 (재생성·삭제로 되돌릴 수 없게).
@@ -197,7 +197,7 @@ export async function POST(req: Request) {
       }
       throw err;
     }
-    return { ...context, inlineImages, price, spent };
+    return { ...built, inlineImages, price, spent };
   };
 
   let prepared: Awaited<ReturnType<typeof prepareReply>>;
@@ -211,7 +211,7 @@ export async function POST(req: Request) {
     await rollback();
     return prepared;
   }
-  const { system, turns, names, appliedMemoryIds, lorebookApplied, inlineImages, price, spent } = prepared;
+  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, inlineImages, price, spent } = prepared;
 
   // 이미 열려 있는 다른 화면(탭·기기)이 이 답변을 이어 받게 알린다. 알리지 못해도 답변은 만든다(새로고침하면 보인다).
   await emitRoomEvent(room.id, { type: "generation_start", generation, ...(body.message ? { userMessageId: body.message.id } : {}) }).catch(
@@ -287,7 +287,14 @@ export async function POST(req: Request) {
     call: {
       model: languageModel(model.id),
       instructions: system,
-      messages: withFormatReminder(turns, character.images, { photos: room.imagesEnabled, inlineImages }),
+      messages: withFormatReminder(turns, character.images, {
+        photos: room.imagesEnabled,
+        inlineImages,
+        context,
+        placement: contextPlacement(model.id),
+      }),
+      // 턴 문맥을 따로 보내는 모델은 서버가 만든 system 메시지가 들어간다. 저장된 메시지는 user·assistant로만 들어간다.
+      allowSystemInMessages: true,
       temperature: 0.9,
       maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
       providerOptions: veniceOptions({ thinking, supportsReasoning: model.supportsReasoning }),

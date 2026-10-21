@@ -40,7 +40,7 @@ export async function POST(req: Request) {
   }
 
   const persona = await resolvePersona(room, current.name);
-  const { system, turns } = await buildChatContext({
+  const { system, context, turns } = await buildChatContext({
     room,
     character,
     persona,
@@ -61,7 +61,7 @@ export async function POST(req: Request) {
     const { text } = await generateTextWithUsage(
       {
         model: languageModel(utilityModelId()),
-        instructions: `${system}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${persona.name}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
+        instructions: `${system}${context ? `\n\n${context}` : ""}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${persona.name}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
         prompt: `${transcript}\n\n${instruction}`,
         temperature: 1,
         maxOutputTokens: 400,

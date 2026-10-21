@@ -41,6 +41,8 @@ export function runGeneration(opts: {
     model: LanguageModel;
     instructions: string;
     messages: ModelMessage[];
+    /** 턴 문맥을 따로 보내는 모델(GPT)에 서버가 만든 system 메시지를 넣을 때 */
+    allowSystemInMessages?: boolean;
     temperature?: number;
     maxOutputTokens?: number;
     providerOptions?: StreamTextOptions["providerOptions"];
