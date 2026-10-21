@@ -32,7 +32,14 @@ const METRICS: Record<string, (userId: string) => Promise<number>> = {
       .select({ value: count() })
       .from(messages)
       .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
-      .where(and(eq(chatRooms.userId, userId), eq(messages.role, "user")));
+      .where(
+        and(
+          eq(chatRooms.userId, userId),
+          eq(messages.role, "user"),
+          // 분기로 복사된 지난 메시지(원래 시각 유지)는 새 방이 만들어지기 전 시각이라 빼고 센다.
+          sql`${messages.createdAt} >= ${chatRooms.createdAt}`,
+        ),
+      );
     return r?.value ?? 0;
   },
   publicCharacters: async (userId) => {
