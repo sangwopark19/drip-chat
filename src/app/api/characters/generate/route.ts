@@ -1,7 +1,8 @@
 import { generateText } from "ai";
 import { z } from "zod";
 import type { CharacterDetails } from "@/db/schema";
-import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { utilityModel } from "@/lib/ai/models";
+import { isMockMode } from "@/lib/ai/provider";
 import { CHARACTER_DESCRIPTION_MAX, CHARACTER_PROMPT_MAX, SCENARIOS_MAX } from "@/lib/config";
 import { getCurrentUser } from "@/lib/session";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
@@ -99,9 +100,10 @@ export async function POST(req: Request) {
   const { system, prompt, maxOutputTokens } = buildPrompt(input, allowAdult);
   let output: string;
   try {
+    const { model, providerOptions } = await utilityModel();
     const result = await generateText({
-      model: languageModel(utilityModelId()),
-      providerOptions: veniceOptions(),
+      model,
+      providerOptions,
       instructions: system,
       prompt,
       maxOutputTokens,

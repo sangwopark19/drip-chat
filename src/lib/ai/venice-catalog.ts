@@ -13,6 +13,8 @@ export type VeniceTextModel = {
   contextTokens: number;
   maxOutputTokens: number;
   supportsReasoning: boolean;
+  /** Venice가 받는 생각 수준(reasoning_effort) 목록. 'none'이 있어야 생각을 끌 수 있다. 조절을 지원하지 않으면 빈 배열 */
+  reasoningEffortOptions: string[];
   /** 100만 토큰당 USD */
   inputUsd: number;
   outputUsd: number;
@@ -35,7 +37,7 @@ type RawVeniceModel = {
     name?: string;
     availableContextTokens?: number;
     maxCompletionTokens?: number;
-    capabilities?: { supportsReasoning?: boolean };
+    capabilities?: { supportsReasoning?: boolean; reasoningEffortOptions?: unknown };
     pricing?: { input?: { usd?: number }; output?: { usd?: number } };
     offline?: boolean;
     deprecation?: unknown;
@@ -69,6 +71,7 @@ export async function fetchVeniceTextModels(): Promise<VeniceTextModel[]> {
         contextTokens: positiveInt(spec.availableContextTokens, DEFAULT_CONTEXT_TOKENS),
         maxOutputTokens: positiveInt(spec.maxCompletionTokens, DEFAULT_MAX_OUTPUT_TOKENS),
         supportsReasoning: Boolean(spec.capabilities?.supportsReasoning),
+        reasoningEffortOptions: stringList(spec.capabilities?.reasoningEffortOptions),
         inputUsd: Number(spec.pricing?.input?.usd ?? 0),
         outputUsd: Number(spec.pricing?.output?.usd ?? 0),
         offline: Boolean(spec.offline),
@@ -88,7 +91,7 @@ export function suggestCost(inputUsd: number, outputUsd: number) {
 
 /**
  * 로컬 ai_models를 Venice 카탈로그와 맞춘다.
- * - 기존 행: 컨텍스트·최대 출력·추론 지원(이름이 비어 있으면 이름도)을 갱신한다. 비용·티어·노출 여부는 건드리지 않는다.
+ * - 기존 행: 컨텍스트·최대 출력·추론 지원·생각 수준 목록(이름이 비어 있으면 이름도)을 갱신한다. 비용·티어·노출 여부는 건드리지 않는다.
  * - addMissing: 로컬에 없는 모델을 비활성 상태로 추가한다(오프라인·지원 종료 예정 모델은 제외).
  */
 export async function syncVeniceModels({ addMissing = false }: { addMissing?: boolean } = {}): Promise<VeniceSyncResult> {
@@ -106,6 +109,7 @@ export async function syncVeniceModels({ addMissing = false }: { addMissing?: bo
         contextTokens: m.contextTokens,
         maxOutputTokens: m.maxOutputTokens,
         supportsReasoning: m.supportsReasoning,
+        reasoningEffortOptions: m.reasoningEffortOptions,
         ...(row.name.trim() ? {} : { name: m.name }),
       })
       .where(eq(aiModels.id, row.id));
@@ -128,6 +132,7 @@ export async function syncVeniceModels({ addMissing = false }: { addMissing?: bo
             enabled: false,
             isDefault: false,
             supportsReasoning: m.supportsReasoning,
+            reasoningEffortOptions: m.reasoningEffortOptions,
             contextTokens: m.contextTokens,
             maxOutputTokens: m.maxOutputTokens,
             sortOrder: 1000,
@@ -145,6 +150,10 @@ export async function syncVeniceModels({ addMissing = false }: { addMissing?: bo
     added,
     missing: local.filter((r) => !remoteById.has(r.id)).map((r) => r.id),
   };
+}
+
+function stringList(value: unknown) {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.length > 0) : [];
 }
 
 function positiveInt(value: unknown, fallback: number) {

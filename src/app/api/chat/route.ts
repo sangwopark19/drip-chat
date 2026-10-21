@@ -280,7 +280,7 @@ export async function POST(req: Request) {
         allowSystemInMessages: true,
         temperature: 0.9,
         maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
-        providerOptions: veniceOptions({ thinking, supportsReasoning: model.supportsReasoning }),
+        providerOptions: veniceOptions({ thinking, model }),
         onEnd: async (event) => {
           if (streamFailed || refunded || (event as { finishReason?: string }).finishReason === "error") {
             markDone(false);

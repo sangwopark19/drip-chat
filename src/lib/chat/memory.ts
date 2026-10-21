@@ -3,7 +3,8 @@ import { and, asc, count, desc, eq, gt, gte, inArray, lte } from "drizzle-orm";
 import { embed, embedMany, generateText } from "ai";
 import { db } from "@/db";
 import { chatRooms, messages, roomMemories, type ChatRoom, type RoomMemory } from "@/db/schema";
-import { embeddingModel, isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { utilityModel } from "@/lib/ai/models";
+import { embeddingModel, isMockMode } from "@/lib/ai/provider";
 import {
   MEMORY_BOOK_INTERVAL,
   MEMORY_BOOK_MAX,
@@ -26,14 +27,15 @@ function transcript(rows: { role: string; content: string }[], names: { user: st
 
 async function summarize(instruction: string, body: string, maxChars: number) {
   if (isMockMode()) return `(모의 요약) ${body.replace(/\s+/g, " ").slice(0, Math.min(maxChars, 200))}`;
+  const { model, providerOptions } = await utilityModel();
   const { text } = await generateText({
-    model: languageModel(utilityModelId()),
+    model,
     instructions:
       "너는 롤플레이 대화의 기록 담당자다. 등장인물, 관계 변화, 약속, 중요한 사건과 설정을 사실대로 간결하게 한국어로 정리한다. 추측하거나 새로 지어내지 않는다.",
     prompt: `${instruction}\n\n${body}`,
     temperature: 0.3,
     maxOutputTokens: 1200,
-    providerOptions: veniceOptions(),
+    providerOptions,
   });
   return text.trim().slice(0, maxChars);
 }

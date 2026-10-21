@@ -108,7 +108,7 @@ async function send(label: string, total: number, legacy = false) {
     allowSystemInMessages: true,
     maxOutputTokens: 16,
     temperature: 0,
-    providerOptions: veniceOptions(),
+    providerOptions: veniceOptions({ model: null }),
   });
   const usage = (result.usage.raw ?? {}) as RawUsage;
   const input = usage.prompt_tokens ?? 0;

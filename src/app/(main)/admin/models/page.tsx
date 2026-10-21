@@ -72,7 +72,7 @@ async function AdminModels() {
         </div>
         <ModelTable models={models} />
         <p className="text-xs text-muted-foreground">
-          동기화는 기존 모델의 컨텍스트·최대 출력·추론 지원 여부만 Venice 값으로 갱신해요. 새로 추가된 모델은 비활성 상태이며 Venice 가격으로
+          동기화는 기존 모델의 컨텍스트·최대 출력·추론 지원 여부·생각 수준 목록만 Venice 값으로 갱신해요. 생각 수준 목록에 끄기(none)가 없는 모델은 생각 끄기 대신 가장 낮은 수준으로 요청해요. 새로 추가된 모델은 비활성 상태이며 Venice 가격으로
           계산한 추천 차감값이 들어가요.
         </p>
       </section>

@@ -4,7 +4,8 @@ import { generateText } from "ai";
 import { z } from "zod";
 import { db } from "@/db";
 import { characters, follows, user } from "@/db/schema";
-import { isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { utilityModel } from "@/lib/ai/models";
+import { isMockMode } from "@/lib/ai/provider";
 import { notify } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
 
@@ -102,13 +103,14 @@ function reviewText(c: ReviewTarget) {
 export async function judgeCharacter(c: ReviewTarget): Promise<ReviewVerdict | null> {
   if (isMockMode()) return { pass: true, flags: [], reason: "" };
   try {
+    const { model, providerOptions } = await utilityModel();
     const { text } = await generateText({
-      model: languageModel(utilityModelId()),
+      model,
       instructions: REVIEW_INSTRUCTIONS,
       prompt: reviewText(c),
       temperature: 0,
       maxOutputTokens: 300,
-      providerOptions: veniceOptions(),
+      providerOptions,
     });
     const cleaned = text.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "");
     const start = cleaned.indexOf("{");

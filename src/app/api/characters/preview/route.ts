@@ -140,7 +140,7 @@ export async function POST(req: Request) {
     messages: modelMessages,
     // 요청 본문의 메시지는 user·assistant만 받으므로 system은 서버가 만든 턴 문맥뿐이다.
     allowSystemInMessages: true,
-    providerOptions: veniceOptions({ supportsReasoning: model.supportsReasoning, thinking: "none" }),
+    providerOptions: veniceOptions({ thinking: "none", model }),
     maxOutputTokens: 1200,
     temperature: 0.9,
     abortSignal: req.signal,
