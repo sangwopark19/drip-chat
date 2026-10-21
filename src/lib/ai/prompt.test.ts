@@ -14,6 +14,7 @@ import {
   type PromptTurn,
 } from "@/lib/ai/prompt";
 import { contextWindow } from "@/lib/chat/context-window";
+import { CHARACTERS } from "../../../scripts/seed-data";
 
 const LORE = "도서관 3층 열람실은 밤 10시에 문을 닫는다.";
 
@@ -173,6 +174,63 @@ describe("프롬프트 캐시 배치", () => {
       }
       const step = Math.min(20, limit / 2);
       assert.equal(hits, 150 - (Math.floor((300 - limit) / step) + 1));
+    });
+  }
+});
+
+/** 이름 뒤에 받침과 맞지 않는 조사가 붙은 곳 (이름 끝 따옴표 뒤 조사 포함) */
+function wrongParticles(text: string, name: string) {
+  const bare = name.replace(/['"]+$/, "");
+  const final = (bare.charCodeAt(bare.length - 1) - 0xac00) % 28;
+  const wrong = final === 0 ? "이(?![가-힣])|은|을|과|으로|이랑" : final === 8 ? "가|는|를|와|랑|으로" : "가|는|를|와|랑|로";
+  return text.match(new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}["']?(?:${wrong})`, "g")) ?? [];
+}
+
+describe("이름 뒤 조사", () => {
+  it("플랫폼 규칙의 이름 뒤 조사를 받침에 맞춘다", () => {
+    const system = buildSystemPrompt({
+      character: { ...character, name: "카일 레이븐" },
+      persona: { name: "민준", description: "" },
+      outputLevel: 2,
+      allowAdult: false,
+      impersonation: true,
+      photos: true,
+    });
+    assert.ok(system.includes('캐릭터 "카일 레이븐"을 연기한다. 민준과 함께 이야기를 만들어 간다.'));
+    assert.ok(system.includes("다만 민준이 남긴 입력의 의도는 바꾸지 않는다."));
+    assert.ok(system.includes("- 민준이 사진·셀카·모습을 보여 달라고 하거나"));
+    assert.ok(system.includes("민준이 한 말이 아니므로"));
+  });
+
+  for (const user of ["민준", "지우", "하늘"]) {
+    it(`시드 캐릭터 전체(사용자 이름 ${user}): 시스템 프롬프트·첫 장면·로어북에 받침과 맞지 않는 조사가 없다`, () => {
+      for (const seed of CHARACTERS) {
+        const seedCharacter: PromptCharacter = {
+          name: seed.name,
+          description: seed.description,
+          systemPrompt: seed.systemPrompt,
+          details: seed.details,
+          images: [],
+          keywordBooks: seed.keywordBooks.map((b, i) => ({ ...b, id: `k${i}` })),
+        };
+        const seedNames = { user, char: seed.name };
+        const persona = { name: user, description: "{{user}}는 {{char}}의 오랜 친구다." };
+        const texts = seed.scenarios.flatMap((s, i) => {
+          const seedScenario = { ...s, id: `s${i}` };
+          return [
+            ...[false, true].map((impersonation) =>
+              buildSystemPrompt({ character: seedCharacter, scenario: seedScenario, persona, outputLevel: 2, allowAdult: true, impersonation, photos: true }),
+            ),
+            scenarioOpening(seedScenario, seedNames),
+          ];
+        });
+        const keywords = seed.keywordBooks.flatMap((b) => b.keywords).join(" ");
+        texts.push(
+          buildTurnContext({ keywordBooks: seedCharacter.keywordBooks, names: seedNames, history: [{ role: "user", content: keywords }], lorebookLimit: 100 }),
+        );
+        const text = texts.join("\n");
+        assert.deepEqual([...wrongParticles(text, user), ...wrongParticles(text, seed.name)], [], seed.name);
+      }
     });
   }
 });

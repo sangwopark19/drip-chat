@@ -10,6 +10,7 @@ import {
   MEMORY_CHUNK_MAX_CHARS,
   MEMORY_CHUNK_MESSAGES,
 } from "@/lib/config";
+import { withJosa } from "@/lib/josa";
 
 /*
  * 장기 기억.
@@ -276,8 +277,8 @@ export async function summarizeForUserNote(roomId: string, names: { user: string
   rows.reverse();
   return summarize(
     [
-      `아래 대화를 바탕으로 ${names.char}가 앞으로도 꼭 기억해야 할 내용을 ${maxChars}자 이내의 메모로 정리하라.`,
-      `- ${names.user}와 ${names.char}의 관계, 서로 알게 된 사실, 약속, 현재 상황을 항목별로 '- '로 시작해 쓴다.`,
+      `아래 대화를 바탕으로 ${withJosa(names.char, "가")} 앞으로도 꼭 기억해야 할 내용을 ${maxChars}자 이내의 메모로 정리하라.`,
+      `- ${withJosa(names.user, "와")} ${names.char}의 관계, 서로 알게 된 사실, 약속, 현재 상황을 항목별로 '- '로 시작해 쓴다.`,
       "- 대사를 옮기지 말고 사실만 짧게 쓴다.",
     ].join("\n"),
     transcript(rows, names),
