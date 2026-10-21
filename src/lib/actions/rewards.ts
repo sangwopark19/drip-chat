@@ -24,12 +24,16 @@ import { REFERRAL_COOKIE, REFERRAL_ENTRY_DAYS } from "@/components/store/referra
 /*
  * 리워드: 출석 체크, 룰렛, 쿠폰, 친구 초대.
  * 지급액은 모두 서버 설정값으로 정하고, 하루 1회·1인 1회는 기본키로 막는다.
+ * 메일 인증을 쓸 수 있는 환경에서는 이메일을 인증한 계정만 받을 수 있다 (다계정 남용 방지).
  */
+
+const REWARD_VERIFY_MESSAGE = "이메일 인증을 마친 계정만 보상을 받을 수 있어요. 설정 > 계정에서 인증해 주세요";
 
 async function rewardUser() {
   const current = await getCurrentUser();
   if (!current) return { error: "로그인이 필요합니다" } as const;
   if (isSuspended(current)) return { error: "이용이 제한된 계정은 보상을 받을 수 없어요" } as const;
+  if (mailEnabled() && !current.emailVerified) return { error: REWARD_VERIFY_MESSAGE } as const;
   return { current } as const;
 }
 
@@ -238,8 +242,6 @@ export async function submitReferralCode(rawCode: string): Promise<ActionResult<
   const code = parsed.data;
 
   if (!(await rateLimit(`referral:${current.id}`, 10, 600))) return fail("잠시 후 다시 시도해 주세요");
-  // 메일 인증을 쓸 수 있는 환경에서는 인증한 계정만 참여할 수 있다 (다계정 남용 방지).
-  if (mailEnabled() && !current.emailVerified) return fail("이메일 인증을 마친 뒤 등록할 수 있어요");
 
   const [me] = await db.select({ createdAt: user.createdAt, referralCode: user.referralCode }).from(user).where(eq(user.id, current.id));
   if (!me) return fail("로그인이 필요합니다");
@@ -251,7 +253,10 @@ export async function submitReferralCode(rawCode: string): Promise<ActionResult<
   const [already] = await db.select({ id: referrals.referrerId }).from(referrals).where(eq(referrals.refereeId, current.id));
   if (already) return fail("이미 초대 코드를 등록했어요");
 
-  const [referrer] = await db.select({ id: user.id, name: user.name }).from(user).where(eq(user.referralCode, code));
+  const [referrer] = await db
+    .select({ id: user.id, name: user.name, emailVerified: user.emailVerified })
+    .from(user)
+    .where(eq(user.referralCode, code));
   if (!referrer) return fail("존재하지 않는 초대 코드예요");
   if (referrer.id === current.id) return fail("내 초대 코드는 등록할 수 없어요");
   // 서로의 코드를 주고받는 것은 막는다.
@@ -273,7 +278,10 @@ export async function submitReferralCode(rawCode: string): Promise<ActionResult<
     .select({ value: count() })
     .from(referrals)
     .where(and(eq(referrals.referrerId, referrer.id), gte(referrals.createdAt, new Date(Date.now() - 30 * 86_400_000))));
-  const referrerRewarded = recentReferrals <= REFERRAL_MONTHLY_CAP;
+  const overCap = recentReferrals > REFERRAL_MONTHLY_CAP;
+  // 추천한 사람도 이메일을 인증한 계정이어야 보상을 받는다.
+  const referrerUnverified = mailEnabled() && !referrer.emailVerified;
+  const referrerRewarded = !overCap && !referrerUnverified;
 
   let balance: number;
   try {
@@ -299,7 +307,9 @@ export async function submitReferralCode(rawCode: string): Promise<ActionResult<
         : {
             type: "reward",
             title: "친구가 내 초대 코드를 등록했어요",
-            body: `최근 30일 초대 보상은 ${REFERRAL_MONTHLY_CAP}명까지라 이번에는 보상이 지급되지 않았어요.`,
+            body: referrerUnverified
+              ? "이메일 인증을 마친 계정만 초대 보상을 받을 수 있어 이번에는 보상이 지급되지 않았어요."
+              : `최근 30일 초대 보상은 ${REFERRAL_MONTHLY_CAP}명까지라 이번에는 보상이 지급되지 않았어요.`,
             href: "/store?tab=rewards",
           },
     ),

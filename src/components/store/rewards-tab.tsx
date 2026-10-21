@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { cookies } from "next/headers";
-import { CalendarCheck, Disc3, Ticket, UserPlus } from "lucide-react";
+import { CalendarCheck, Disc3, MailCheck, Ticket, UserPlus } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_REWARD, ROULETTE_REWARDS } from "@/lib/config";
 import { compactNumber } from "@/lib/format";
 import { getCheckinStatus, getReferralInfo, getSpinStatus } from "@/lib/queries/wallet";
@@ -10,7 +12,8 @@ import { REFERRAL_CODE_PATTERN, REFERRAL_COOKIE } from "./referral-cookie";
 import { Roulette } from "./roulette";
 import { StoreSection } from "./section";
 
-export async function RewardsTab({ userId }: { userId: string }) {
+/** needsVerify: 메일 인증을 쓰는 환경에서 아직 이메일을 인증하지 않아 보상을 받을 수 없음 */
+export async function RewardsTab({ userId, needsVerify }: { userId: string; needsVerify: boolean }) {
   const [checkin, spin, referral, cookieStore] = await Promise.all([
     getCheckinStatus(userId),
     getSpinStatus(userId),
@@ -22,6 +25,21 @@ export async function RewardsTab({ userId }: { userId: string }) {
 
   return (
     <div className="flex flex-col gap-5">
+      {needsVerify && (
+        <div role="status" className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5">
+          <MailCheck className="mt-0.5 size-4 shrink-0 text-amber-400" />
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <p className="text-sm font-semibold">이메일 인증을 마치면 보상을 받을 수 있어요</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              출석 체크·룰렛·쿠폰·친구 초대 보상은 이메일을 인증한 계정에만 드려요. 한 사람이 여러 계정으로 보상을 받는 것을 막기
+              위해서예요.
+            </p>
+          </div>
+          <Button asChild size="sm" className="shrink-0 rounded-full">
+            <Link href="/settings/account">인증하기</Link>
+          </Button>
+        </div>
+      )}
       <StoreSection
         title={
           <>
