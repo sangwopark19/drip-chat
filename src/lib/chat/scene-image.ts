@@ -2,6 +2,7 @@ import "server-only";
 import type { CharacterDetails, CharacterImage } from "@/db/schema";
 import { COVER_LABEL, findEmotionImage } from "@/lib/chat-format";
 import { looksUnderage, resolveImageModel } from "@/lib/images";
+import { isSeedImagePath } from "@/lib/seed-images";
 import { getSetting } from "@/lib/settings";
 import { readLocalFile } from "@/lib/storage";
 
@@ -78,8 +79,8 @@ function storageBases() {
 }
 
 /**
- * 참조 그림 바이트를 읽는다. 로컬 업로드(/files/)는 디스크에서, 정적 파일(/seed/ 등)은 이 사이트에서,
- * 저장소 공개 주소는 그대로 받는다. 읽을 수 없으면 null (참조 없이 그린다).
+ * 참조 그림 바이트를 읽는다. 로컬 업로드(/files/)는 디스크에서, 시드 정적 파일(/seed/)은 이 사이트에서,
+ * 저장소 공개 주소는 그대로 받는다. 이 사이트의 다른 경로는 읽지 않는다. 읽을 수 없으면 null (참조 없이 그린다).
  */
 export async function loadReferenceImage(url: string, origin: string): Promise<Uint8Array | null> {
   try {
@@ -87,7 +88,7 @@ export async function loadReferenceImage(url: string, origin: string): Promise<U
       const bytes = await readLocalFile(decodeURIComponent(url.slice("/files/".length)));
       return bytes.length <= MAX_REFERENCE_BYTES ? new Uint8Array(bytes) : null;
     }
-    const sitePath = url.startsWith("/") && !url.startsWith("//");
+    const sitePath = isSeedImagePath(url);
     if (!sitePath && !storageBases().some((b) => url.startsWith(b))) return null;
     const res = await fetch(sitePath ? new URL(url, origin) : url, { signal: AbortSignal.timeout(15_000), redirect: "error" });
     if (!res.ok || !res.headers.get("content-type")?.startsWith("image/")) return null;

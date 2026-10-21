@@ -68,7 +68,7 @@ describe("프롬프트의 이미지 코드 목록", () => {
       { code: "main", label: "기본" },
       { code: "smile", label: "웃음" },
     ]);
-    const prompt = buildSystemPrompt({ character, history: [], outputLevel: 2, allowAdult: false });
+    const prompt = buildSystemPrompt({ character, outputLevel: 2, allowAdult: false });
     assert.match(prompt, /img:코드/);
     assert.match(prompt, /main\(기본\), smile\(웃음\)/);
     assert.doesNotMatch(prompt, /confess/);
@@ -77,7 +77,7 @@ describe("프롬프트의 이미지 코드 목록", () => {
 
   test("코드가 없으면 이미지 코드 안내를 넣지 않는다 (기존 캐릭터는 그대로)", () => {
     const plain = { ...character, images: IMAGES.map((image) => ({ ...image, code: undefined })) };
-    assert.doesNotMatch(buildSystemPrompt({ character: plain, history: [], outputLevel: 2, allowAdult: false }), /img:코드/);
+    assert.doesNotMatch(buildSystemPrompt({ character: plain, outputLevel: 2, allowAdult: false }), /img:코드/);
   });
 });
 
