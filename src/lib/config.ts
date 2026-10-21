@@ -88,14 +88,19 @@ export const LOREBOOK_MAX_LIMIT = 15;
 /** 대화 분기: 하루 최대 횟수 */
 export const BRANCH_DAILY_LIMIT = 10;
 
-/** 장면 이미지(대화 중 생성) 자동 생성 할인율 */
-export const AUTO_IMAGE_DISCOUNT = 0.3;
+/**
+ * 장면 이미지(대화 중 생성) 자동 생성 할인율. 화면에는 반올림해 17%로 보인다.
+ * 0.174: 참조 편집 정가 230드립이 자동 190드립이 되게 맞춘 값(2026-10 가격 인상, 장당 매출총이익률 약 41%).
+ */
+export const AUTO_IMAGE_DISCOUNT = 0.174;
 
 /** 탈퇴 후 같은 이메일로 재가입할 수 없는 기간(일) */
 export const REJOIN_BLOCK_DAYS = 7;
 /** 무료(cost 0) 모델의 하루 응답 한도. 운영 비용 보호용 */
 export const FREE_DAILY_LIMIT = 100;
 export const CHAT_MESSAGE_MAX = 4000;
+/** 채팅 화면에 보여 줄 메시지 수 상한 (긴 방에서 화면·직렬화 비용을 묶는다) */
+export const ROOM_MESSAGES_LIMIT = 400;
 
 export const CHARACTER_NAME_MAX = 20;
 export const CHARACTER_DESCRIPTION_MAX = 500;

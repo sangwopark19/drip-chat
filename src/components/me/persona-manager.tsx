@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import {
   GENDER_OPTIONS,
@@ -105,7 +106,7 @@ function PersonaCard({ persona, onEdit }: { persona: PersonaItem; onEdit: () => 
     startTransition(async () => {
       const result = await setDefaultPersona(persona.id, !persona.isDefault);
       if (!result.ok) return void toast.error(result.error);
-      toast.success(persona.isDefault ? "기본 페르소나를 해제했어요" : `'${persona.name}'을(를) 기본 페르소나로 정했어요`);
+      toast.success(persona.isDefault ? "기본 페르소나를 해제했어요" : `${withJosa(`'${persona.name}'`, "을")} 기본 페르소나로 정했어요`);
     });
   }
 

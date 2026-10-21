@@ -199,20 +199,20 @@ export function BranchDialog({
   );
 }
 
-/** 장면 이미지 생성 확인 (차감액, 다시 보지 않기) */
+/** 장면 이미지 생성 확인 (차감액, 다시 보지 않기). photo: 답변의 '사진 보기'에서 열었을 때 */
 export function SceneImageConfirm({
   open,
   onOpenChange,
   cost,
   replacing,
-  bonusOnly,
+  photo = false,
   onConfirm,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   cost: number;
   replacing: boolean;
-  bonusOnly: boolean;
+  photo?: boolean;
   onConfirm: (skipNext: boolean) => void;
 }) {
   const [skip, setSkip] = useState(false);
@@ -220,17 +220,22 @@ export function SceneImageConfirm({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{replacing ? "장면 이미지를 다시 만들까요?" : "장면 이미지를 만들까요?"}</DialogTitle>
+          <DialogTitle>
+            {replacing ? "장면 이미지를 다시 만들까요?" : photo ? "사진을 볼까요?" : "장면 이미지를 만들까요?"}
+          </DialogTitle>
           <DialogDescription>
-            이 답변의 장면을 이미지로 그려요. 1장에 {cost.toLocaleString()}
+            {photo && !replacing ? "캐릭터가 보여 준 사진을 이미지로 그려요." : "이 답변의 장면을 이미지로 그려요."} 1장에{" "}
+            {cost.toLocaleString()}
             {POINT_NAME}이 차감되고, 만들지 못하면 차감하지 않아요.
             {replacing && " 지금 이미지는 대화에서 바뀌고 앨범에는 남아요."}
           </DialogDescription>
         </DialogHeader>
         <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
+          <li>
+            · 이미지는 충전한 {POINT_NAME}으로만 만들 수 있어요. 출석·이벤트로 받은 보너스 {POINT_NAME}은 쓰지 않아요.
+          </li>
           <li>· 자동 생성을 켜면 새 답변마다 {Math.round(AUTO_IMAGE_DISCOUNT * 100)}% 할인된 가격으로 만들어요. (채팅방 설정)</li>
           <li>· 만드는 동안에도 대화를 이어갈 수 있어요.</li>
-          {bonusOnly && <li>· 이 캐릭터는 보너스 {POINT_NAME}으로만 만들 수 있어요.</li>}
         </ul>
         <Label className="flex items-center gap-2 font-normal">
           <Checkbox checked={skip} onCheckedChange={(v) => setSkip(v === true)} /> 다시 묻지 않기

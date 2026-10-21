@@ -29,6 +29,7 @@ export function ImageStudio({
   images: LibraryImage[];
   batches: ImageBatch[];
   libraryLimit: number;
+  /** 충전 드립 잔액 (이미지는 충전 드립으로만 만든다) */
   balance: number;
   initialTab: StudioTab;
   target: AssetTarget | null;
@@ -60,7 +61,7 @@ export function ImageStudio({
   }
 
   function onGenerated(res: GeneratedResult) {
-    setBalanceOverride({ server: initialBalance, value: res.balance });
+    setBalanceOverride({ server: initialBalance, value: res.paidBalance });
     setResult({
       key: res.images[0]?.id ?? String(Date.now()),
       aspectRatio: res.aspectRatio,
@@ -118,7 +119,7 @@ export function ImageStudio({
           </TabsTrigger>
         </TabsList>
         <span className="shrink-0 rounded-full bg-secondary px-3 py-1 text-xs tabular-nums">
-          보유 {balance.toLocaleString()} {POINT_NAME}
+          충전 {balance.toLocaleString()} {POINT_NAME}
         </span>
       </div>
 

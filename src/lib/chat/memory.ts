@@ -1,15 +1,17 @@
 import "server-only";
 import { and, asc, count, desc, eq, gt, gte, inArray, lte } from "drizzle-orm";
-import { embed, embedMany, generateText } from "ai";
+import { embed, embedMany } from "ai";
 import { db } from "@/db";
 import { chatRooms, messages, roomMemories, type ChatRoom, type RoomMemory } from "@/db/schema";
-import { embeddingModel, isMockMode, languageModel, utilityModelId, veniceOptions } from "@/lib/ai/provider";
+import { embeddingModel, embeddingModelId, isMockMode, utilityModel } from "@/lib/ai/provider";
+import { failureNote, generateTextWithUsage, recordUsage, type UsageScope } from "@/lib/ai/usage";
 import {
   MEMORY_BOOK_INTERVAL,
   MEMORY_BOOK_MAX,
   MEMORY_CHUNK_MAX_CHARS,
   MEMORY_CHUNK_MESSAGES,
 } from "@/lib/config";
+import { withJosa } from "@/lib/josa";
 
 /*
  * 장기 기억.
@@ -24,17 +26,21 @@ function transcript(rows: { role: string; content: string }[], names: { user: st
   return rows.map((r) => `${r.role === "user" ? names.user : names.char}: ${stripStatus(r.content)}`).join("\n\n");
 }
 
-async function summarize(instruction: string, body: string, maxChars: number) {
+async function summarize(instruction: string, body: string, maxChars: number, usage: UsageScope) {
   if (isMockMode()) return `(모의 요약) ${body.replace(/\s+/g, " ").slice(0, Math.min(maxChars, 200))}`;
-  const { text } = await generateText({
-    model: languageModel(utilityModelId()),
-    instructions:
-      "너는 롤플레이 대화의 기록 담당자다. 등장인물, 관계 변화, 약속, 중요한 사건과 설정을 사실대로 간결하게 한국어로 정리한다. 추측하거나 새로 지어내지 않는다.",
-    prompt: `${instruction}\n\n${body}`,
-    temperature: 0.3,
-    maxOutputTokens: 1200,
-    providerOptions: veniceOptions(),
-  });
+  const { model, providerOptions } = utilityModel();
+  const { text } = await generateTextWithUsage(
+    {
+      model,
+      instructions:
+        "너는 롤플레이 대화의 기록 담당자다. 등장인물, 관계 변화, 약속, 중요한 사건과 설정을 사실대로 간결하게 한국어로 정리한다. 추측하거나 새로 지어내지 않는다.",
+      prompt: `${instruction}\n\n${body}`,
+      temperature: 0.3,
+      maxOutputTokens: 1200,
+      providerOptions,
+    },
+    { kind: "memory", ...usage },
+  );
   return text.trim().slice(0, maxChars);
 }
 
@@ -60,6 +66,7 @@ export async function refreshMemoryBook(room: ChatRoom, names: { user: string; c
     ].join("\n"),
     `[새 대화]\n${transcript(rows, names)}`,
     MEMORY_BOOK_MAX,
+    { roomId: room.id, userId: room.userId, characterId: room.characterId },
   );
   if (!summary) return false;
   await db
@@ -98,13 +105,14 @@ export async function buildMemoryChunks(roomId: string, names: { user: string; c
       `아래 대화 구간을 ${MEMORY_CHUNK_MAX_CHARS}자 이내로 요약하라. 누가 무엇을 했고 어떤 감정·관계 변화가 있었는지, 장소와 시점을 포함한다.`,
       transcript(w, names),
       MEMORY_CHUNK_MAX_CHARS,
+      { roomId },
     );
     // 요약이 비면 이후 구간은 다음 기회에 이어서 만든다 (순서가 끊기지 않도록).
     if (!content) break;
     contents.push(content);
   }
   if (!contents.length) return 0;
-  const embeddings = await embedTexts(contents);
+  const embeddings = await embedTexts(contents, roomId);
   // 동시에 두 번 실행돼도 (roomId, endAt) 유니크 인덱스로 같은 구간이 중복되지 않는다.
   const inserted = await db
     .insert(roomMemories)
@@ -122,19 +130,21 @@ export async function buildMemoryChunks(roomId: string, names: { user: string; c
   return inserted.length;
 }
 
-async function embedTexts(values: string[]): Promise<number[][] | null> {
+async function embedTexts(values: string[], roomId: string): Promise<number[][] | null> {
   if (isMockMode() || !values.length) return null;
   try {
-    const { embeddings } = await embedMany({ model: embeddingModel(), values });
+    const { embeddings, usage } = await embedMany({ model: embeddingModel(), values });
+    await recordUsage({ kind: "embedding", roomId, modelId: embeddingModelId(), promptTokens: usage.tokens });
     return embeddings;
   } catch (err) {
     console.error("[memory] embedding failed", err);
+    await recordUsage({ kind: "embedding", roomId, modelId: embeddingModelId(), ok: false, billed: false, note: failureNote(err) });
     return null;
   }
 }
 
-export async function reembedMemory(id: string, content: string) {
-  const vectors = await embedTexts([content]);
+export async function reembedMemory(roomId: string, id: string, content: string) {
+  const vectors = await embedTexts([content], roomId);
   await db.update(roomMemories).set({ content, embedding: vectors?.[0] ?? null }).where(eq(roomMemories.id, id));
 }
 
@@ -160,14 +170,17 @@ function keywordScore(query: string, text: string) {
 }
 
 /** 기억 조각마다 query와의 관련도 점수를 매긴다 (임베딩 코사인 유사도, 없으면 키워드 겹침). */
-async function scoreMemories(candidates: RoomMemory[], query: string): Promise<{ m: RoomMemory; score: number }[]> {
+async function scoreMemories(roomId: string, candidates: RoomMemory[], query: string): Promise<{ m: RoomMemory; score: number }[]> {
   const withVectors = candidates.filter((m) => Array.isArray(m.embedding) && m.embedding.length);
   let queryVector: number[] | null = null;
   if (withVectors.length && !isMockMode() && query.trim()) {
     try {
-      queryVector = (await embed({ model: embeddingModel(), value: query.slice(0, 2000) })).embedding;
+      const result = await embed({ model: embeddingModel(), value: query.slice(0, 2000) });
+      queryVector = result.embedding;
+      await recordUsage({ kind: "embedding", roomId, modelId: embeddingModelId(), promptTokens: result.usage.tokens });
     } catch (err) {
       console.error("[memory] query embedding failed", err);
+      await recordUsage({ kind: "embedding", roomId, modelId: embeddingModelId(), ok: false, billed: false, note: failureNote(err) });
     }
   }
   if (queryVector) {
@@ -193,7 +206,7 @@ export async function retrieveMemories(roomId: string, query: string, limit: num
   const candidates = before ? all.filter((m) => m.endAt < before) : all;
   if (!candidates.length || limit <= 0) return [];
 
-  const scored = await scoreMemories(candidates, query);
+  const scored = await scoreMemories(roomId, candidates, query);
   // 점수가 같으면 최근 조각을 우선한다.
   return scored
     .map((s, i) => ({ ...s, i }))
@@ -217,7 +230,7 @@ export async function searchMemories(roomId: string, opts: { query?: string; sor
   const query = opts.query?.trim() ?? "";
   const limit = opts.limit ?? 200;
   if (opts.sort === "relevance" && query) {
-    const scored = await scoreMemories(all, query);
+    const scored = await scoreMemories(roomId, all, query);
     return scored
       .sort((a, b) => b.score - a.score || b.m.endAt.getTime() - a.m.endAt.getTime())
       .slice(0, limit)
@@ -247,9 +260,10 @@ export async function resummarizeMemory(roomId: string, id: string, names: { use
     `아래 대화 구간을 ${MEMORY_CHUNK_MAX_CHARS}자 이내로 요약하라. 누가 무엇을 했고 어떤 감정·관계 변화가 있었는지, 장소와 시점을 포함한다.`,
     transcript(rows, names),
     MEMORY_CHUNK_MAX_CHARS,
+    { roomId },
   );
   if (!content) return null;
-  await reembedMemory(id, content);
+  await reembedMemory(roomId, id, content);
   return content;
 }
 
@@ -276,12 +290,13 @@ export async function summarizeForUserNote(roomId: string, names: { user: string
   rows.reverse();
   return summarize(
     [
-      `아래 대화를 바탕으로 ${names.char}가 앞으로도 꼭 기억해야 할 내용을 ${maxChars}자 이내의 메모로 정리하라.`,
-      `- ${names.user}와 ${names.char}의 관계, 서로 알게 된 사실, 약속, 현재 상황을 항목별로 '- '로 시작해 쓴다.`,
+      `아래 대화를 바탕으로 ${withJosa(names.char, "가")} 앞으로도 꼭 기억해야 할 내용을 ${maxChars}자 이내의 메모로 정리하라.`,
+      `- ${withJosa(names.user, "와")} ${names.char}의 관계, 서로 알게 된 사실, 약속, 현재 상황을 항목별로 '- '로 시작해 쓴다.`,
       "- 대사를 옮기지 말고 사실만 짧게 쓴다.",
     ].join("\n"),
     transcript(rows, names),
     maxChars,
+    { roomId },
   );
 }
 

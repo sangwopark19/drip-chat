@@ -161,7 +161,8 @@ export function SettingsTab({ draft, update }: TabProps) {
           <p>
             <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground">{"{{char}}"}</code>는 캐릭터 이름으로,{" "}
             <code className="rounded bg-muted px-1 py-0.5 font-mono text-foreground">{"{{user}}"}</code>는 대화하는 사용자의
-            이름(페르소나)으로 바뀌어 AI에게 전달돼요. 시작 상황과 로어북에서도 똑같이 쓸 수 있어요.
+            이름(페르소나)으로 바뀌어 AI에게 전달돼요. 바로 뒤에 붙인 조사(은/는, 이/가, 을/를, 와/과 등)는 이름 받침에 맞게
+            바뀌어요. 시작 상황과 로어북에서도 똑같이 쓸 수 있어요.
           </p>
         </InfoBox>
       </Section>

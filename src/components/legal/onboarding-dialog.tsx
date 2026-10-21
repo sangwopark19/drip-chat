@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BrainCircuit, ChevronLeft, ChevronRight, Compass, UsersRound, WandSparkles, type LucideIcon } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { APP_NAME } from "@/lib/config";
@@ -10,34 +10,31 @@ import { useLocalFlag, writeLocalFlag } from "./local-flag";
 
 export const ONBOARDING_KEY = "drip.onboarding";
 
-const SLIDES: { icon: LucideIcon; eyebrow: string; title: string; body: string; glow: string }[] = [
+/** 소개 그림은 `pnpm art:generate`로 만든 public/images/onboarding/ 이미지 */
+const SLIDES: { image: string; eyebrow: string; title: string; body: string }[] = [
   {
-    icon: WandSparkles,
+    image: "/images/onboarding/create.webp",
     eyebrow: "손쉬운 캐릭터 제작",
     title: "몇 줄이면 나만의 캐릭터가 완성돼요",
     body: "이름과 성격만 적어도 AI가 소개와 설정을 함께 채워 줘요. 어울리는 이미지도 바로 만들 수 있어요.",
-    glow: "from-fuchsia-500/40 to-violet-500/30",
   },
   {
-    icon: Compass,
+    image: "/images/onboarding/worlds.webp",
     eyebrow: "다양한 세계관",
     title: "로맨스부터 판타지, 추리까지",
     body: "크리에이터들이 만든 수많은 세계관 중에서 오늘 들어가 보고 싶은 이야기를 골라 보세요.",
-    glow: "from-sky-500/40 to-indigo-500/30",
   },
   {
-    icon: BrainCircuit,
+    image: "/images/onboarding/memory.webp",
     eyebrow: "오래 기억하는 캐릭터",
     title: "함께한 이야기를 잊지 않아요",
     body: "메모리북과 세부 기억 덕분에 캐릭터가 지난 사건과 약속을 기억하고 자연스럽게 이어 가요.",
-    glow: "from-emerald-500/40 to-teal-500/30",
   },
   {
-    icon: UsersRound,
+    image: "/images/onboarding/persona.webp",
     eyebrow: "멀티 페르소나",
     title: "대화마다 다른 내가 될 수 있어요",
     body: "여러 페르소나를 만들어 두고, 같은 캐릭터와도 매번 다른 모습으로 새로운 이야기를 시작해 보세요.",
-    glow: "from-amber-500/40 to-rose-500/30",
   },
 ];
 
@@ -50,7 +47,6 @@ export function OnboardingDialog({ onDone }: { onDone?: () => void }) {
   const [index, setIndex] = useState(0);
   const open = seen === null;
   const slide = SLIDES[index];
-  const Icon = slide.icon;
   const last = index === SLIDES.length - 1;
 
   function finish() {
@@ -61,15 +57,22 @@ export function OnboardingDialog({ onDone }: { onDone?: () => void }) {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && finish()}>
       <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-md" showCloseButton={false}>
-        <div className="relative flex h-56 items-center justify-center overflow-hidden bg-muted/40">
-          <div aria-hidden className={cn("absolute size-56 rounded-full bg-gradient-to-br blur-3xl", slide.glow)} />
-          <span className="bg-brand relative flex size-20 items-center justify-center rounded-3xl text-white shadow-xl shadow-primary/30">
-            <Icon className="size-10" />
-          </span>
+        <div className="relative h-56 overflow-hidden bg-muted/40">
+          {/* 넘길 때 새 그림을 기다리지 않도록 모든 장을 겹쳐 미리 불러 두고 보이는 장만 바꾼다. */}
+          {SLIDES.map((s, i) => (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={s.image}
+              src={s.image}
+              alt=""
+              className={cn("absolute inset-0 size-full object-cover transition-opacity duration-300", i === index ? "opacity-100" : "opacity-0")}
+            />
+          ))}
+          <div aria-hidden className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-background to-transparent" />
           <button
             type="button"
             onClick={finish}
-            className="absolute right-3 top-3 rounded-full px-3 py-1 text-xs text-muted-foreground hover:bg-background/60 hover:text-foreground"
+            className="absolute right-3 top-3 rounded-full bg-black/45 px-3 py-1 text-xs text-white/90 backdrop-blur hover:bg-black/60 hover:text-white"
           >
             건너뛰기
           </button>

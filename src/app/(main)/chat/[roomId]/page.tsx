@@ -9,9 +9,10 @@ import { imageGenerations } from "@/db/schema";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { chatBlock } from "@/lib/chat/access";
 import { resolvePersona } from "@/lib/chat/context";
+import { activeGeneration, generationInfo } from "@/lib/chat/generation";
 import { memoryCount } from "@/lib/chat/memory";
-import { resolveSceneImageModel } from "@/lib/chat/scene-image";
-import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT } from "@/lib/config";
+import { referenceEditCost, resolveSceneImage } from "@/lib/chat/scene-image";
+import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT, ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { activePasses } from "@/lib/passes";
 import { getWallet } from "@/lib/points";
 import { getCharacter } from "@/lib/queries/characters";
@@ -19,7 +20,6 @@ import {
   getRoomFeedback,
   getRoomForUser,
   getRoomMessages,
-  ROOM_MESSAGES_LIMIT,
   listCharacterRooms,
   listChatModels,
   listPersonas,
@@ -59,10 +59,15 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
     activePasses(current.id),
     listUserNotes(current.id, character.id),
     getRoomFeedback(room.id, current.id),
-    resolveSceneImageModel(allowAdult),
+    resolveSceneImage(character, allowAdult),
     memoryCount(room.id),
     character.nonCommercial ? getWallet(current.id) : Promise.resolve(null),
   ]);
+  // 캐릭터 그림을 참조로 그리면 참조 편집 가격을 보여 준다 (장면 이미지 라우트의 차감과 같은 규칙).
+  const editCost = sceneModel.model ? await referenceEditCost(character, sceneModel.explicit) : null;
+  // 생성 중인 답변이 있으면 화면이 이어 받는다. 메시지를 읽은 뒤에 확인해야 그사이 끝난 답변을 놓치지 않는다
+  // (끝났으면 이어보기가 최종본을 다시 보낸다).
+  const generating = hideContent ? null : await activeGeneration(room.id);
 
   const generationIds = [...new Set(rows.flatMap((m) => m.attachments.map((a) => a.generationId)))].filter((id) =>
     /^[0-9a-f-]{36}$/i.test(id),
@@ -101,6 +106,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         impersonation: room.impersonation,
         imagesEnabled: room.imagesEnabled,
         autoImage: room.autoImage,
+        inlineImages: room.inlineImages,
         bubble,
         lorebookLimit: Math.min(room.lorebookLimit, lorebookMax),
         lorebookAdjusted: room.lorebookLimit > lorebookMax,
@@ -167,7 +173,11 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       passes={passes.filter((p) => p.startsAt <= now).map((p) => ({ kind: p.kind, expiresAt: p.expiresAt.toISOString() }))}
       points={current.points}
       bonusPoints={wallet?.bonus ?? null}
-      sceneImageCost={sceneModel?.cost ?? null}
+      sceneImageCost={sceneModel.model ? (editCost ?? sceneModel.model.cost) : null}
+      explicitScene={sceneModel.explicit}
+      activeGeneration={generating ? generationInfo(generating) : null}
+      // 방을 메시지보다 먼저 읽었으므로, 그사이 다른 화면에서 생긴 변경도 화면이 이 번호 뒤로 다시 받는다.
+      syncSeq={room.eventSeq}
       block={block}
     />
   );

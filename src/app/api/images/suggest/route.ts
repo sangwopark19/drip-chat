@@ -45,6 +45,7 @@ export async function POST(req: Request) {
   const input = parsed.data;
 
   let source = input.character;
+  let characterId: string | null = null;
   if (input.characterId) {
     const [row] = await db
       .select({ name: characters.name, description: characters.description, details: characters.details, status: characters.status })
@@ -52,6 +53,7 @@ export async function POST(req: Request) {
       .where(and(eq(characters.id, input.characterId), eq(characters.creatorId, current.id)));
     if (!row || row.status === "deleted") return error("캐릭터를 찾을 수 없어요", 404);
     source = { name: row.name, description: row.description, details: row.details as Record<string, string> };
+    characterId = input.characterId;
   }
   if (!source?.name.trim() && !source?.description.trim() && !input.keywords.length && !input.scene.trim()) {
     return error("캐릭터를 고르거나 키워드를 먼저 입력해 주세요");
@@ -68,6 +70,7 @@ export async function POST(req: Request) {
       keywords: input.keywords,
       gender: input.gender,
       scene: input.scene || undefined,
+      usage: { userId: current.id, characterId },
     });
     return Response.json({ prompt });
   } catch (err) {

@@ -1,4 +1,5 @@
 import { APP_NAME } from "@/lib/config";
+import { withJosa } from "@/lib/josa";
 import { companyValue } from "../company";
 import type { Policy } from "./types";
 
@@ -7,7 +8,7 @@ export const marketing: Policy = {
   title: "마케팅 정보 수신 동의",
   summary: "이벤트·혜택 정보를 받기 위한 선택 동의 내용이에요. 동의하지 않아도 서비스를 이용할 수 있어요.",
   numbering: "number",
-  intro: `${companyValue("name")}는 ${APP_NAME}의 이벤트와 혜택 소식을 보내기 위해 아래와 같이 개인정보를 이용해요. 이 동의는 선택 사항이에요.`,
+  intro: `${withJosa(companyValue("name"), "는")} ${APP_NAME}의 이벤트와 혜택 소식을 보내기 위해 아래와 같이 개인정보를 이용해요. 이 동의는 선택 사항이에요.`,
   sections: [
     {
       title: "이용 목적",
