@@ -104,8 +104,14 @@ export async function listImageModels(opts: { allowAdult: boolean }): Promise<Pu
     }));
 }
 
-export async function resolveImageModel(id?: string | null) {
-  const rows = await db.select().from(imageModels).where(eq(imageModels.enabled, true)).orderBy(asc(imageModels.sortOrder));
+/**
+ * 켜진 이미지 모델 중 요청한 모델 → 기본 모델 → 성인 전용이 아닌 첫 모델 순으로 고른다.
+ * adultModels가 false면 성인 전용 모델을 후보에서 빼, 기본 모델이 성인 전용이어도 일반 모델로 돌아간다.
+ */
+export async function resolveImageModel(id?: string | null, opts: { adultModels?: boolean } = {}) {
+  const rows = (await db.select().from(imageModels).where(eq(imageModels.enabled, true)).orderBy(asc(imageModels.sortOrder))).filter(
+    (m) => opts.adultModels !== false || !m.allowsAdult,
+  );
   return rows.find((m) => m.id === id) ?? rows.find((m) => m.isDefault) ?? rows.find((m) => !m.allowsAdult) ?? null;
 }
 

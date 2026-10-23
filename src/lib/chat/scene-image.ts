@@ -30,16 +30,14 @@ export async function resolveSceneImage(
 }
 
 /**
- * 대화 중 장면 이미지에 쓸 이미지 모델. 관리자 설정(chatImageModel) → 기본 이미지 모델 순.
- * 성인 전용 모델은 성인 대화(성인 인증 + 성인 캐릭터)이고 성인 콘텐츠 수위가 노골적일 때만 쓴다.
+ * 대화 중 장면 이미지에 쓸 이미지 모델. 관리자 설정(chatImageModel) → 기본 이미지 모델 → 첫 일반 모델 순.
+ * 성인 전용 모델은 성인 대화(성인 인증 + 성인 캐릭터)이고 성인 콘텐츠 수위가 노골적일 때만 쓰고,
+ * 그 밖에는 설정·기본 모델이 성인 전용이어도 켜진 일반 모델로 그린다.
  */
 export async function resolveSceneImageModel(allowAdult: boolean) {
   const configured = (await getSetting("chatImageModel")) || null;
-  const model = await resolveImageModel(configured);
-  if (!model?.allowsAdult) return model;
-  if (allowAdult && (await getAdultContentLevel()) === "explicit") return model;
-  const fallback = await resolveImageModel(null);
-  return fallback && !fallback.allowsAdult ? fallback : null;
+  const adultModels = allowAdult && (await getAdultContentLevel()) === "explicit";
+  return resolveImageModel(configured, { adultModels });
 }
 
 /** 참조 편집 모델 (관리자 설정 순서대로, 앞 모델이 검열되면 다음 모델). 비어 있으면 참조 없이 그린다. */

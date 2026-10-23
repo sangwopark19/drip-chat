@@ -2,6 +2,7 @@ import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { DEFAULT_ADULT_CONTENT_LEVEL, parseAdultContentLevel, type AdultContentLevel } from "@/lib/adult-content";
+import type { Executor } from "@/lib/points";
 import {
   DEFAULT_ROULETTE_SLOTS,
   DEFAULT_STREAK_BONUSES,
@@ -101,8 +102,9 @@ export async function getAllSettings() {
   ) as { [K in SettingKey]: SettingValue<K> };
 }
 
-export async function setSetting<K extends SettingKey>(key: K, value: SettingValue<K>) {
-  await db
+/** executor에 트랜잭션을 넘기면 다른 기록(관리자 조치 기록 등)과 함께 저장된다. */
+export async function setSetting<K extends SettingKey>(key: K, value: SettingValue<K>, executor: Executor = db) {
+  await executor
     .insert(appSettings)
     .values({ key, value })
     .onConflictDoUpdate({ target: appSettings.key, set: { value } });

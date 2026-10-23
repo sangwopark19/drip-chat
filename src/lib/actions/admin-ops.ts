@@ -174,14 +174,18 @@ export async function saveAdultContentLevel(level: AdultContentLevel, reason: st
     refresh();
     return fail(`이미 ${withJosa(ADULT_CONTENT_LEVEL_INFO[after].label, "로")} 운영 중이에요`);
   }
-  await setSetting("adultContentLevel", after);
-  await logAdminAction(
-    admin,
-    "setting",
-    "adultContentLevel",
-    `${ADULT_CONTENT_LEVEL_INFO[before].label} → ${ADULT_CONTENT_LEVEL_INFO[after].label}`,
-    parsed.data.reason,
-  );
+  // 기록을 남기지 못하면 수위도 바꾸지 않는다. 따로 쓰면 다시 시도할 때 '이미 운영 중'이 돼 기록이 영영 빠진다.
+  await db.transaction(async (tx) => {
+    await setSetting("adultContentLevel", after, tx);
+    await logAdminAction(
+      admin,
+      "setting",
+      "adultContentLevel",
+      `${ADULT_CONTENT_LEVEL_INFO[before].label} → ${ADULT_CONTENT_LEVEL_INFO[after].label}`,
+      parsed.data.reason,
+      tx,
+    );
+  });
   refresh();
   return ok(undefined);
 }
