@@ -6,7 +6,7 @@ import { isMockMode } from "@/lib/ai/provider";
 import { IMAGE_ASPECT_LABELS, IMAGE_MAX_COUNT, IMAGE_STYLES, listImageModels } from "@/lib/images";
 import { getWallet } from "@/lib/points";
 import { groupImageBatches, LIBRARY_LIMIT, listMyImageCharacters, listMyImages } from "@/lib/queries/images";
-import { canSeeAdult, requireUser } from "@/lib/session";
+import { adultContentLevelFor, canSeeAdult, requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "AI 이미지", description: "캐릭터 이미지와 에셋을 AI로 만들어 보세요" };
 
@@ -34,11 +34,12 @@ async function Studio({ searchParams }: Pick<PageProps<"/ai-image">, "searchPara
   const me = await requireUser("/ai-image");
   const query = await searchParams;
   const allowAdult = canSeeAdult(me);
-  const [models, characters, images, wallet] = await Promise.all([
+  const [models, characters, images, wallet, adultLevel] = await Promise.all([
     listImageModels({ allowAdult }),
     listMyImageCharacters(me.id),
     listMyImages(me.id),
     getWallet(me.id),
+    adultContentLevelFor(me, true),
   ]);
 
   // ?from=character-asset&characterId=...&returnTo=... : 결과를 바로 그 캐릭터 에셋으로 넣고 돌아간다.
@@ -62,7 +63,8 @@ async function Studio({ searchParams }: Pick<PageProps<"/ai-image">, "searchPara
         styles: IMAGE_STYLES.map(({ id, label }) => ({ id, label })),
         aspectLabels: IMAGE_ASPECT_LABELS,
         maxCount: IMAGE_MAX_COUNT,
-        canAdult: allowAdult,
+        // 성인 이미지(세이프 모드 해제)는 성인 콘텐츠 수위가 노골적일 때만 고를 수 있다.
+        canAdult: adultLevel === "explicit",
         mock: isMockMode(),
       }}
       characters={characters}

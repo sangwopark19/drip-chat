@@ -2,6 +2,7 @@ import "server-only";
 import { and, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatRooms, messages, personas, user, userNotes, type ChatRoom } from "@/db/schema";
+import type { AdultContentLevel } from "@/lib/adult-content";
 import { buildSystemPrompt, buildTurnContext, matchLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
 import { parseShortcut } from "@/lib/chat-format";
 import { contextWindow } from "@/lib/chat/context-window";
@@ -101,7 +102,8 @@ type BuildOptions = {
   excludeMessageId?: string;
   memoryLimit: number;
   outputLevel: OutputLevel;
-  allowAdult: boolean;
+  /** 성인 대화의 수위 (adultContentLevelFor). 성인 대화가 아니면 null */
+  adultLevel: AdultContentLevel | null;
   language?: OutputLanguage;
   /** 세부기억 조각을 몇 개 불러올지 (0이면 끔) */
   memoryChunks?: number;
@@ -198,7 +200,7 @@ export async function buildChatContext(opts: BuildOptions) {
     persona: opts.persona,
     userNote: note.content,
     outputLevel: opts.outputLevel,
-    allowAdult: opts.allowAdult,
+    adultLevel: opts.adultLevel,
     // 제작자 권장 대화 모드가 있으면 그 값을 쓴다.
     storyMode: opts.character.chatSettings?.storyMode ?? opts.room.storyMode,
     language: opts.language,

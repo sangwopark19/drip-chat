@@ -5,13 +5,15 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { adultVerifications, payoutRequests, user } from "@/db/schema";
+import { ADULT_CONTENT_LEVEL_INFO, ADULT_CONTENT_LEVELS, type AdultContentLevel } from "@/lib/adult-content";
 import { STAR_NAME, STAR_WON } from "@/lib/config";
 import { grantStars, settleCreatorEarnings } from "@/lib/creator";
+import { withJosa } from "@/lib/josa";
 import { notify } from "@/lib/notifications";
 import { expirePointLots, kstDay } from "@/lib/points";
 import { formatRouletteSlots, formatStreakBonuses, parseRouletteSlots, parseStreakBonuses } from "@/lib/rewards-config";
-import { setSetting } from "@/lib/settings";
-import { currentAdmin, firstIssue, NOT_ADMIN } from "./admin-guard";
+import { getAdultContentLevel, setSetting } from "@/lib/settings";
+import { currentAdmin, firstIssue, logAdminAction, NOT_ADMIN } from "./admin-guard";
 import { fail, ok, type ActionResult } from "./result";
 
 const uuid = z.string().uuid();
@@ -151,6 +153,39 @@ export async function saveAppSettings(input: z.input<typeof settingsSchema>): Pr
   await setSetting("imageDailyLimit", s.imageDailyLimit);
   await setSetting("usdKrw", s.usdKrw);
   await setSetting("dripRevenueRatio", s.dripRevenueRatio);
+  refresh();
+  return ok(undefined);
+}
+
+// ── 성인 콘텐츠 수위 ────────────────────────────────────────────────────
+
+/**
+ * 성인 콘텐츠 수위를 바꾼다(다음 답변·이미지부터 적용). 결제대행사 심사 등에서 언제 누가 바꿨는지 보일 수 있게
+ * 바꾼 기록을 admin_actions(setting / adultContentLevel)에 사유와 함께 남긴다.
+ */
+export async function saveAdultContentLevel(level: AdultContentLevel, reason: string): Promise<ActionResult> {
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
+  const parsed = z.object({ level: z.enum(ADULT_CONTENT_LEVELS), reason: note }).safeParse({ level, reason });
+  if (!parsed.success) return fail(firstIssue(parsed.error));
+  const before = await getAdultContentLevel();
+  const after = parsed.data.level;
+  if (before === after) {
+    refresh();
+    return fail(`이미 ${withJosa(ADULT_CONTENT_LEVEL_INFO[after].label, "로")} 운영 중이에요`);
+  }
+  // 기록을 남기지 못하면 수위도 바꾸지 않는다. 따로 쓰면 다시 시도할 때 '이미 운영 중'이 돼 기록이 영영 빠진다.
+  await db.transaction(async (tx) => {
+    await setSetting("adultContentLevel", after, tx);
+    await logAdminAction(
+      admin,
+      "setting",
+      "adultContentLevel",
+      `${ADULT_CONTENT_LEVEL_INFO[before].label} → ${ADULT_CONTENT_LEVEL_INFO[after].label}`,
+      parsed.data.reason,
+      tx,
+    );
+  });
   refresh();
   return ok(undefined);
 }

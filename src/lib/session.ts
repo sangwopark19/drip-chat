@@ -6,7 +6,9 @@ import { cache } from "react";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { user } from "@/db/schema";
+import type { AdultContentLevel } from "@/lib/adult-content";
 import { auth } from "@/lib/auth";
+import { getAdultContentLevel } from "@/lib/settings";
 
 export type CurrentUser = {
   id: string;
@@ -75,4 +77,12 @@ export async function requireAdmin() {
 /** 성인 콘텐츠 노출 여부: 인증 완료 + 사용자가 직접 켠 경우에만 */
 export function canSeeAdult(current: CurrentUser | null) {
   return Boolean(current?.adultVerified && current.showAdult);
+}
+
+/**
+ * 성인 대화(성인 콘텐츠를 볼 수 있는 사용자 + 성인 캐릭터)의 수위. 관리자 설정 성인 콘텐츠 수위를 따르고,
+ * 성인 대화가 아니면 null이다(전체 이용가 규칙).
+ */
+export async function adultContentLevelFor(current: CurrentUser | null, adultContent: boolean): Promise<AdultContentLevel | null> {
+  return canSeeAdult(current) && adultContent ? getAdultContentLevel() : null;
 }

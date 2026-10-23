@@ -81,7 +81,7 @@ function request(total: number, legacy = false) {
     : contextWindow(history.slice(-(LIMIT + 2)), total, LIMIT);
   const turns: PromptTurn[] = messages.map((m) => ({ ...m }));
   if (start === 0) turns.unshift({ role: "assistant", content: scenarioOpening(scenario, names, character.images) });
-  const system = buildSystemPrompt({ character, scenario, persona: { name: names.user, description: "" }, outputLevel: 2, allowAdult: false, memoryBook });
+  const system = buildSystemPrompt({ character, scenario, persona: { name: names.user, description: "" }, outputLevel: 2, adultLevel: null, memoryBook });
   const context = buildTurnContext({
     keywordBooks: character.keywordBooks,
     names,

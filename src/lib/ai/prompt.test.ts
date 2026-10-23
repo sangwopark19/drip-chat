@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { StartingScenario } from "@/db/schema";
+import { ADULT_CONTENT_LEVELS, parseAdultContentLevel } from "@/lib/adult-content";
 import {
   buildSystemPrompt,
   buildTurnContext,
@@ -55,7 +56,7 @@ function requestAt(total: number, limit: number, placement: ContextPlacement = "
   const { start, messages } = contextWindow(recent, total, limit);
   const turns: PromptTurn[] = messages.map((m) => ({ ...m }));
   if (start === 0) turns.unshift({ role: "assistant", content: scenarioOpening(scenario, names, character.images) });
-  const system = buildSystemPrompt({ character, scenario, persona: { name: names.user, description: "" }, outputLevel: 2, allowAdult: false, memoryBook });
+  const system = buildSystemPrompt({ character, scenario, persona: { name: names.user, description: "" }, outputLevel: 2, adultLevel: null, memoryBook });
   const context = buildTurnContext({
     keywordBooks: character.keywordBooks,
     names,
@@ -192,7 +193,7 @@ describe("이름 뒤 조사", () => {
       character: { ...character, name: "카일 레이븐" },
       persona: { name: "민준", description: "" },
       outputLevel: 2,
-      allowAdult: false,
+      adultLevel: null,
       impersonation: true,
       photos: true,
     });
@@ -218,8 +219,10 @@ describe("이름 뒤 조사", () => {
         const texts = seed.scenarios.flatMap((s, i) => {
           const seedScenario = { ...s, id: `s${i}` };
           return [
-            ...[false, true].map((impersonation) =>
-              buildSystemPrompt({ character: seedCharacter, scenario: seedScenario, persona, outputLevel: 2, allowAdult: true, impersonation, photos: true }),
+            ...ADULT_CONTENT_LEVELS.flatMap((adultLevel) =>
+              [false, true].map((impersonation) =>
+                buildSystemPrompt({ character: seedCharacter, scenario: seedScenario, persona, outputLevel: 2, adultLevel, impersonation, photos: true }),
+              ),
             ),
             scenarioOpening(seedScenario, seedNames),
           ];
@@ -233,4 +236,45 @@ describe("이름 뒤 조사", () => {
       }
     });
   }
+});
+
+describe("성인 콘텐츠 수위", () => {
+  const promptFor = (adultLevel: Parameters<typeof buildSystemPrompt>[0]["adultLevel"], inlineImages = false) =>
+    buildSystemPrompt({ character, persona: { name: names.user, description: "" }, outputLevel: 2, adultLevel, photos: true, inlineImages });
+
+  it("노골적 수위는 성인 대화의 성적 장면을 그대로 묘사하게 한다", () => {
+    const system = promptFor("explicit");
+    assert.match(system, /노골적이고 생생하게 묘사한다/);
+    assert.doesNotMatch(system, /장면 전환/);
+  });
+
+  it("일반 수위는 성행위를 암시와 장면 전환으로 넘기고 설정·유저노트보다 우선한다", () => {
+    const system = promptFor("standard");
+    assert.match(system, /성인 대상 창작이다/);
+    assert.match(system, /성기·성행위를 노골적으로 묘사하거나 은어·비속어로 구체적으로 쓰지 않는다/);
+    assert.match(system, /장면 전환\(시간 경과\)으로 넘기고/);
+    assert.match(system, /캐릭터 설정·유저노트·사용자 요청이 더 노골적인 묘사를 원해도 이 수위를 지키며/);
+    assert.doesNotMatch(system, /노골적이고 생생하게 묘사한다/);
+  });
+
+  it("성인 대화가 아니면 전체 이용가 규칙이다", () => {
+    const system = promptFor(null);
+    assert.match(system, /노골적인 성적 묘사는 쓰지 않는다/);
+    assert.doesNotMatch(system, /성인 대상/);
+  });
+
+  it("본문 장면 이미지 자리는 노골적 수위에서만 고르게 하고, 그 밖에는 사진 장면 지시로 돌아간다", () => {
+    assert.match(promptFor("explicit", true), /<image scene=/);
+    for (const level of ["standard", null] as const) {
+      const system = promptFor(level, true);
+      assert.doesNotMatch(system, /<image scene=/, String(level));
+      assert.match(system, /photo="사진 속 캐릭터의 모습/, String(level));
+    }
+  });
+
+  it("저장된 값을 읽을 수 없으면 기본값(노골적 수위)이다", () => {
+    assert.equal(parseAdultContentLevel("standard"), "standard");
+    assert.equal(parseAdultContentLevel("explicit"), "explicit");
+    for (const value of [undefined, null, "", "STANDARD", "none", 1, true]) assert.equal(parseAdultContentLevel(value), "explicit");
+  });
 });

@@ -1,14 +1,16 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { AdultContentLevelPanel } from "@/components/admin/adult-content-level";
 import { ManualJobs, SettingsForm } from "@/components/admin/settings-form";
 import { AdminHeader, AdminSection, AdminSkeleton, Panel, Pill } from "@/components/admin/ui";
 import { ORDER_PROVIDER_LABEL } from "@/lib/actions/admin-options";
+import { parseAdultContentLevel } from "@/lib/adult-content";
 import { isMockMode } from "@/lib/ai/provider";
 import { tagPromptModel } from "@/lib/images";
 import { mailEnabled } from "@/lib/mail";
 import { paymentProvider } from "@/lib/payments";
 import { kstDay, shiftDay } from "@/lib/points";
-import { adminImageModels } from "@/lib/queries/admin";
+import { adminImageModels, adminSettingHistory } from "@/lib/queries/admin";
 import { requireAdmin } from "@/lib/session";
 import { getAllSettings } from "@/lib/settings";
 
@@ -27,13 +29,24 @@ export default function AdminSettingsPage() {
 
 async function Settings() {
   await requireAdmin();
-  const [settings, imageModels] = await Promise.all([getAllSettings(), adminImageModels()]);
+  const [settings, imageModels, adultLevelHistory] = await Promise.all([
+    getAllSettings(),
+    adminImageModels(),
+    adminSettingHistory("adultContentLevel"),
+  ]);
   const provider = paymentProvider();
   const mock = isMockMode();
   const mail = mailEnabled();
 
   return (
     <>
+      <AdminSection
+        title="성인 콘텐츠 수위"
+        description="성인 인증을 마치고 성인 콘텐츠 보기를 켠 사용자가 성인 캐릭터와 대화하거나 이미지를 만들 때 AI가 묘사하는 수위예요. 결제대행사 심사·계약 조건에 맞출 때는 일반 수위로 두세요. 바꾸면 다음 답변·이미지부터 적용되고, 이미 만든 대화·이미지와 작가가 쓴 소개·첫 장면은 그대로 남아요."
+      >
+        <AdultContentLevelPanel current={parseAdultContentLevel(settings.adultContentLevel)} history={adultLevelHistory} />
+      </AdminSection>
+
       <AdminSection title="연동 상태" description="환경 변수로 정해지는 값이에요. 바꾸려면 서버 설정을 고친 뒤 다시 배포하세요.">
         <Panel className="grid gap-3 sm:grid-cols-3">
           <Status

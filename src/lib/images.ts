@@ -10,7 +10,7 @@ import { checkBadges } from "@/lib/badges";
 import { POINT_NAME } from "@/lib/config";
 import { getWallet, InsufficientPointsError, kstDay, refundPoints, spendPoints } from "@/lib/points";
 import { releaseRateLimit, rateLimit } from "@/lib/rate-limit";
-import { getSetting } from "@/lib/settings";
+import { getAdultContentLevel, getSetting } from "@/lib/settings";
 import { storage } from "@/lib/storage";
 
 /*
@@ -85,10 +85,14 @@ export function looksUnderage(character: { description: string; systemPrompt?: s
 
 export type PublicImageModel = Pick<ImageModel, "id" | "name" | "description" | "cost" | "aspectRatios" | "allowsAdult" | "isDefault">;
 
+/** 성인 전용 이미지 모델을 보여 주는 목록. 성인 콘텐츠를 볼 수 있는 사용자에게, 성인 콘텐츠 수위가 노골적일 때만 보여 준다. */
 export async function listImageModels(opts: { allowAdult: boolean }): Promise<PublicImageModel[]> {
-  const rows = await db.select().from(imageModels).where(eq(imageModels.enabled, true)).orderBy(asc(imageModels.sortOrder));
+  const [rows, level] = await Promise.all([
+    db.select().from(imageModels).where(eq(imageModels.enabled, true)).orderBy(asc(imageModels.sortOrder)),
+    opts.allowAdult ? getAdultContentLevel() : null,
+  ]);
   return rows
-    .filter((m) => opts.allowAdult || !m.allowsAdult)
+    .filter((m) => level === "explicit" || !m.allowsAdult)
     .map(({ id, name, description, cost, aspectRatios, allowsAdult, isDefault }) => ({
       id,
       name,
@@ -100,8 +104,14 @@ export async function listImageModels(opts: { allowAdult: boolean }): Promise<Pu
     }));
 }
 
-export async function resolveImageModel(id?: string | null) {
-  const rows = await db.select().from(imageModels).where(eq(imageModels.enabled, true)).orderBy(asc(imageModels.sortOrder));
+/**
+ * 켜진 이미지 모델 중 요청한 모델 → 기본 모델 → 성인 전용이 아닌 첫 모델 순으로 고른다.
+ * adultModels가 false면 성인 전용 모델을 후보에서 빼, 기본 모델이 성인 전용이어도 일반 모델로 돌아간다.
+ */
+export async function resolveImageModel(id?: string | null, opts: { adultModels?: boolean } = {}) {
+  const rows = (await db.select().from(imageModels).where(eq(imageModels.enabled, true)).orderBy(asc(imageModels.sortOrder))).filter(
+    (m) => opts.adultModels !== false || !m.allowsAdult,
+  );
   return rows.find((m) => m.id === id) ?? rows.find((m) => m.isDefault) ?? rows.find((m) => !m.allowsAdult) ?? null;
 }
 
@@ -126,14 +136,14 @@ export type GenerateImagesInput = {
   characterId?: string | null;
   roomId?: string | null;
   messageId?: string | null;
-  /** 성인 인증 + 성인 캐릭터일 때만 true */
+  /** 성인 인증 + 성인 캐릭터일 때만 true. 세이프 모드는 성인 콘텐츠 수위가 노골적일 때만 끈다 */
   allowAdult?: boolean;
   /** 장당 차감액 (기본은 모델 가격). 참조 편집 정가·자동 생성 할인가처럼 모델 가격과 다를 때 넘긴다 */
   cost?: number;
   description?: string;
   /** 참조 편집: 등록된 캐릭터 그림을 넣어 같은 인물로 그린다 (renderWithReference) */
   reference?: { image: Uint8Array; models: string[] };
-  /** 성인 장면 모드 (allowAdult일 때만 의미가 있다): 가림 처리 없이 그리게 한다 */
+  /** 성인 장면 모드 (노골적 수위의 성인 이미지일 때만 의미가 있다): 가림 처리 없이 그리게 한다 */
   explicit?: boolean;
 };
 
@@ -143,10 +153,19 @@ const imageQuotaKey = (userId: string) => `images:${userId}:${kstDay()}`;
 /**
  * Venice 이미지 생성 요청. 태그 프롬프트 모델이면 품질 태그를 맨 앞에 두고(앞쪽 태그일수록 강하게 반영된다)
  * 품질 부정 태그와 cfg·스텝을 더한다.
+ * adult는 성인 대화·성인 이미지(미성년 방지 부정 프롬프트), uncensored는 세이프 모드를 끄는 노골적 수위의 성인 이미지다.
  */
 export function imageRequest(
   model: Pick<ImageModel, "id" | "sizing">,
-  input: { prompt: string; style?: string; negativePrompt?: string; aspectRatio: string; adult: boolean; explicit?: boolean },
+  input: {
+    prompt: string;
+    style?: string;
+    negativePrompt?: string;
+    aspectRatio: string;
+    adult: boolean;
+    uncensored: boolean;
+    explicit?: boolean;
+  },
 ): ImageRequest {
   const tags = tagPromptModel(model.id);
   return {
@@ -156,14 +175,14 @@ export function imageRequest(
       DEFAULT_NEGATIVE,
       tags?.negative,
       input.adult ? ADULT_NEGATIVE : "",
-      input.adult && input.explicit ? EXPLICIT_NEGATIVE : "",
+      input.uncensored && input.explicit ? EXPLICIT_NEGATIVE : "",
       input.negativePrompt,
     ]
       .filter(Boolean)
       .join(", "),
     sizing: model.sizing === "pixel" ? "pixel" : "aspect",
     aspectRatio: input.aspectRatio,
-    safeMode: !input.adult,
+    safeMode: !input.uncensored,
     cfgScale: tags?.cfgScale,
     steps: tags?.steps,
   };
@@ -176,7 +195,11 @@ export async function generateImages(input: GenerateImagesInput) {
   const model = await resolveImageModel(input.modelId);
   if (!model) throw new ImageGenerationError("사용할 수 있는 이미지 모델이 없어요", 503);
   const adult = Boolean(input.allowAdult);
-  if (model.allowsAdult && !adult) throw new ImageGenerationError("성인 인증 사용자만 쓸 수 있는 모델이에요", 403);
+  // 세이프 모드는 노골적 수위의 성인 이미지에서만 끈다. 일반 수위면 성인 대화의 이미지도 노출을 가리고 성인 전용 모델을 쓰지 않는다.
+  const uncensored = adult && (await getAdultContentLevel()) === "explicit";
+  if (model.allowsAdult && !uncensored) {
+    throw new ImageGenerationError(adult ? "지금은 성인 전용 이미지 모델을 쓸 수 없어요" : "성인 인증 사용자만 쓸 수 있는 모델이에요", 403);
+  }
   if (adult && MINOR_TERMS.test(prompt)) {
     throw new ImageGenerationError("미성년자로 보일 수 있는 표현은 성인 이미지에 쓸 수 없어요", 422, "POLICY");
   }
@@ -199,6 +222,7 @@ export async function generateImages(input: GenerateImagesInput) {
     negativePrompt: input.negativePrompt,
     aspectRatio,
     adult,
+    uncensored,
     explicit: input.explicit,
   });
 
@@ -243,7 +267,7 @@ export async function generateImages(input: GenerateImagesInput) {
               attempt(
                 "image_edit",
                 editModel,
-                editImage({ model: editModel, prompt: referencePrompt(prompt), image: reference.image, aspectRatio, safeMode: !adult, timeoutMs }),
+                editImage({ model: editModel, prompt: referencePrompt(prompt), image: reference.image, aspectRatio, safeMode: !uncensored, timeoutMs }),
               ),
             generate,
           )
