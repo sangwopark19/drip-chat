@@ -65,6 +65,7 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 - **ID**: 앱 테이블은 uuid, Better Auth 테이블(user 등)은 text.
 - **노출 조건**: 목록은 `listableWhere(viewer)`(공개·승인·정상·성인 필터·차단 제외), 단건 접근은 `characterAccess(c, viewer)`로 상태(삭제·위반·비공개·심사 중·성인 게이트)를 구분해 안내 화면을 보여 준다. 캐릭터 삭제는 소프트 삭제(`status = "deleted"`).
 - **성인 콘텐츠**: `characters.isAdult` 캐릭터는 `canSeeAdult(user)`(성인 인증 + 사용자가 켬)일 때만 노출. 성인 인증은 본인인증 연동 전까지 사용자가 신청하고 관리자가 승인한다.
+- **성인 콘텐츠 수위**: 관리자 설정 `adultContentLevel`(`lib/adult-content.ts`)이 성인 대화(성인 인증 + 성인 캐릭터)와 성인 이미지의 묘사 수위를 정한다. `explicit`(노골적, 기본값)은 성행위까지 그대로 묘사하고 성인 장면 이미지·본문 장면 이미지·성인 전용 이미지 모델·세이프 모드 해제를 쓴다. `standard`(일반, 결제대행사 계약 기준)는 성행위를 암시와 장면 전환으로 넘기고, 모든 이미지를 세이프 모드로 만들며 위 이미지 기능을 끈다. 서버가 요청마다 읽어(`adultContentLevelFor`·`getAdultContentLevel`) 대화·추천답변·미리보기 프롬프트, `resolveSceneImage`, `listImageModels`, `generateImages`에 적용한다. 이미 만든 대화·이미지와 작가가 쓴 글은 바꾸지 않는다.
 - **카피**: 한국어, 존댓말 UI 문구. 다른 서비스의 문구·이미지·브랜드를 가져다 쓰지 않는다.
 
 ## 재화
@@ -122,7 +123,9 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 
 ## 관리자
 
-조회는 `lib/queries/admin.ts`, 액션은 `lib/actions/admin-*.ts`(공용 로직 `admin-core.ts`는 server-only라 클라이언트에서 직접 부를 수 없다). 모든 페이지는 `requireAdmin()`, 모든 액션은 `currentAdmin()`으로 다시 확인한다. 대시보드처럼 메시지를 기간으로 세는 집계는 분기 복사본을 `messages.createdAt >= chat_rooms.createdAt`으로 뺀다(분기는 원래 시각 그대로 복사하고 과금 정보만 비우므로 복사본은 새 방보다 먼저 만들어진 것으로 남는다. 랭킹 집계도 같은 기준).
+조회는 `lib/queries/admin.ts`, 액션은 `lib/actions/admin-*.ts`(공용 로직 `admin-core.ts`는 server-only라 클라이언트에서 직접 부를 수 없다). 모든 페이지는 `requireAdmin()`, 모든 액션은 `currentAdmin()`으로 다시 확인한다.
+
+성인 콘텐츠 수위는 '설정' 화면 맨 위 카드에서 확인 창(사유 선택)을 거쳐 바로 바꾼다(`saveAdultContentLevel`, 아래 '운영 값' 저장과 따로 저장된다). 바꾼 기록은 `admin_actions`(setting / adultContentLevel)에 남고 같은 화면에 최근 5건이 보인다. 대시보드처럼 메시지를 기간으로 세는 집계는 분기 복사본을 `messages.createdAt >= chat_rooms.createdAt`으로 뺀다(분기는 원래 시각 그대로 복사하고 과금 정보만 비우므로 복사본은 새 방보다 먼저 만들어진 것으로 남는다. 랭킹 집계도 같은 기준).
 
 ## AI 원가 (`ai_usage`)
 

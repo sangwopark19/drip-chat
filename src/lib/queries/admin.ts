@@ -37,6 +37,7 @@ import {
 import { creatorStats } from "@/lib/creator";
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
+import type { SettingKey } from "@/lib/settings";
 
 /*
  * 관리자 콘솔 조회. 모든 함수는 요청 시점에만 실행한다(connection).
@@ -993,6 +994,26 @@ export async function adminAdultRequests(status: ReviewStatus, page: number) {
     .limit(ADMIN_PAGE_SIZE + 1)
     .offset(offsetOf(page));
   return paged(rows, page);
+}
+
+// ── 운영 설정 ───────────────────────────────────────────────────────────
+
+/** 운영 설정을 바꾼 관리자 기록(admin_actions setting / 설정 키), 최근순. 지금은 성인 콘텐츠 수위만 남긴다. */
+export async function adminSettingHistory(key: SettingKey, limit = 5) {
+  await connection();
+  return db
+    .select({
+      id: adminActions.id,
+      action: adminActions.action,
+      note: adminActions.note,
+      adminName: user.name,
+      createdAt: adminActions.createdAt,
+    })
+    .from(adminActions)
+    .leftJoin(user, eq(user.id, adminActions.adminId))
+    .where(and(eq(adminActions.targetType, "setting"), eq(adminActions.targetId, key)))
+    .orderBy(desc(adminActions.createdAt))
+    .limit(limit);
 }
 
 // ── 정산 ────────────────────────────────────────────────────────────────

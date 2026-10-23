@@ -29,7 +29,7 @@ import { InsufficientPointsError, kstDay, refundPoints, spendPoints, type Execut
 import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
-import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { publicImagePrefixes } from "@/lib/storage";
 import { isBlockedBy } from "@/lib/moderation";
 
@@ -151,9 +151,11 @@ export async function POST(req: Request) {
   /** 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
   const prepareReply = async () => {
     const persona = await resolvePersona(room, current.name);
-    const allowAdult = canSeeAdult(current) && character.isAdult;
-    // 성인 장면 모드에서 본문 장면 이미지를 켠 방이면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
-    const inlineImages = sceneImages && room.inlineImages && allowAdult && (await resolveSceneImage(character, allowAdult)).explicit;
+    // 성인 대화면 관리자가 정한 성인 콘텐츠 수위(노골적·일반)로 묘사한다.
+    const adultLevel = await adultContentLevelFor(current, character.isAdult);
+    // 노골적 수위의 성인 장면 모드에서 본문 장면 이미지를 켠 방이면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
+    const inlineImages =
+      sceneImages && room.inlineImages && adultLevel === "explicit" && (await resolveSceneImage(character, true)).explicit;
     const built = await buildChatContext({
       room,
       character,
@@ -161,7 +163,7 @@ export async function POST(req: Request) {
       excludeMessageId: regenerateTarget?.id,
       memoryLimit: memoryLimitFor(model, body.memoryLimit),
       outputLevel: level.value,
-      allowAdult,
+      adultLevel,
       photos: sceneImages,
       inlineImages,
       language: body.language,

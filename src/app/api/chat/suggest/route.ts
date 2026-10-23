@@ -5,7 +5,7 @@ import { buildChatContext, resolvePersona } from "@/lib/chat/context";
 import { withJosa } from "@/lib/josa";
 import { canViewCharacter, getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
-import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { isSuspended } from "@/lib/moderation-options";
 import { allowFeature } from "@/lib/rate-limit";
 
@@ -47,7 +47,7 @@ export async function POST(req: Request) {
     persona,
     memoryLimit: 12,
     outputLevel: 1,
-    allowAdult: canSeeAdult(current) && character.isAdult,
+    adultLevel: await adultContentLevelFor(current, character.isAdult),
   });
   const transcript = turns
     .map((t) => `${t.role === "user" ? persona.name : character.name}: ${t.content.replace(/<status[^>]*>/g, "").trim()}`)

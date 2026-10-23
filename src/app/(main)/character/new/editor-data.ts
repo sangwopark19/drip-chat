@@ -11,7 +11,7 @@ import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
 import { EXCLUSIVE_BONUS_RATE } from "@/lib/creator";
 import { IMAGE_ASPECT_LABELS, IMAGE_MAX_COUNT, IMAGE_STYLES, listImageModels } from "@/lib/images";
 import { listCategories } from "@/lib/queries/characters";
-import { canSeeAdult, type CurrentUser } from "@/lib/session";
+import { adultContentLevelFor, canSeeAdult, type CurrentUser } from "@/lib/session";
 import { draftFromUnknown, type CharacterDraft } from "@/lib/validation/character";
 
 /*
@@ -21,18 +21,20 @@ import { draftFromUnknown, type CharacterDraft } from "@/lib/validation/characte
 
 export async function loadEditorData(me: CurrentUser) {
   const allowAdult = canSeeAdult(me);
-  const [categories, models, imageModels, primaryTags] = await Promise.all([
+  const [categories, models, imageModels, primaryTags, adultLevel] = await Promise.all([
     listCategories(),
     listEnabledModels(),
     listImageModels({ allowAdult }),
     db.select({ name: tags.name }).from(tags).where(eq(tags.isPrimary, true)).orderBy(asc(tags.sortOrder), asc(tags.name)),
+    adultContentLevelFor(me, true),
   ]);
   const imageConfig: EditorImageConfig = {
     models: imageModels,
     styles: IMAGE_STYLES.map(({ id, label }) => ({ id, label })),
     aspectLabels: IMAGE_ASPECT_LABELS,
     maxCount: IMAGE_MAX_COUNT,
-    canAdult: allowAdult,
+    // 성인 이미지(세이프 모드 해제)는 성인 콘텐츠 수위가 노골적일 때만 고를 수 있다.
+    canAdult: adultLevel === "explicit",
     mock: isMockMode(),
   };
   return {

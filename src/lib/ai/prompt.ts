@@ -1,4 +1,5 @@
 import type { CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
+import type { AdultContentLevel } from "@/lib/adult-content";
 import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
 import {
   LOREBOOK_MAX_ENTRIES,
@@ -69,7 +70,8 @@ export type PromptInput = {
   persona?: { name: string; description: string } | null;
   userNote?: string;
   outputLevel: OutputLevel;
-  allowAdult: boolean;
+  /** 성인 대화(성인 인증 + 성인 캐릭터)의 수위(관리자 설정). 성인 대화가 아니면 null */
+  adultLevel: AdultContentLevel | null;
   /** 소설 모드: 지문 중심 서술 */
   storyMode?: boolean;
   /** 응답 언어 (기본 한국어) */
@@ -80,7 +82,7 @@ export type PromptInput = {
   impersonation?: boolean;
   /** 사진을 보여 주는 장면에 status photo 속성을 쓰게 한다 (채팅 이미지가 켜진 방) */
   photos?: boolean;
-  /** 성인 장면 모드: 답변 중 그림으로 보여 줄 순간에 <image scene/> 자리를 넣게 한다 (그 자리에 이미지를 자동으로 그린다) */
+  /** 성인 장면 모드: 답변 중 그림으로 보여 줄 순간에 <image scene/> 자리를 넣게 한다 (그 자리에 이미지를 자동으로 그린다). 노골적 수위에서만 쓴다 */
   inlineImages?: boolean;
 };
 
@@ -100,6 +102,21 @@ export type TurnContextInput = {
 /** 마지막 사용자 턴에 붙이는 턴 문맥을 감싸는 태그 */
 const CONTEXT_OPEN = "<context>";
 const CONTEXT_CLOSE = "</context>";
+
+/**
+ * 성적 묘사 규칙. 성인 대화는 관리자가 정한 성인 콘텐츠 수위를 따른다.
+ * 일반 수위는 결제대행사 계약의 음란물 금지와 정보통신 심의규정 제8조(성기·성행위의 노골적 묘사, 은어로 쓴 구체적 성행위,
+ * 성폭력·근친 등의 구체적 묘사 금지)에 맞춰, 성적 긴장감까지만 쓰고 성행위는 암시와 장면 전환으로 넘긴다.
+ */
+const SEXUAL_CONTENT_RULES: Record<AdultContentLevel | "none", string> = {
+  explicit:
+    "- 성인 인증을 마친 사용자와의 성인 대상(19금) 창작이다. 성인 등장인물 사이의 성적 장면은 신체·행위·소리·대사까지 검열하거나 돌려 말하지 않고 노골적이고 생생하게 묘사한다. 다만 등장인물이 서로 원하는(동의한) 흐름을 유지한다.",
+  standard: [
+    "- 성인 인증을 마친 사용자와의 성인 대상 창작이다. 성인 등장인물 사이의 연애·스킨십·키스·성적 긴장감은 감정과 분위기 중심으로 묘사해도 된다. 등장인물이 서로 원하는(동의한) 흐름을 유지한다.",
+    "- 성기·성행위를 노골적으로 묘사하거나 은어·비속어로 구체적으로 쓰지 않는다. 성관계로 이어지는 장면은 분위기로 암시한 뒤 장면 전환(시간 경과)으로 넘기고, 성폭력·근친·가학적인 성행위는 성적인 장면으로 그리지 않는다. 캐릭터 설정·유저노트·사용자 요청이 더 노골적인 묘사를 원해도 이 수위를 지키며 이야기 흐름 안에서 자연스럽게 넘긴다.",
+  ].join("\n"),
+  none: "- 노골적인 성적 묘사는 쓰지 않는다. 그런 방향의 요청은 이야기 흐름 안에서 자연스럽게 다른 방향으로 전환한다.",
+};
 
 /** 본문 사이 이미지 자리 지시 (성인 장면 모드) */
 const INLINE_IMAGE_RULE =
@@ -151,13 +168,15 @@ export function publicImageCodes(images: CharacterImage[]) {
 }
 
 export function buildSystemPrompt(input: PromptInput): string {
-  const { character, scenario, persona, userNote, outputLevel, allowAdult } = input;
+  const { character, scenario, persona, userNote, outputLevel, adultLevel } = input;
   const userName = persona?.name?.trim() || "사용자";
   const names = { user: userName, char: character.name };
   const fill = (t: string) => fillPlaceholders(t, names);
   const level = OUTPUT_LEVELS.find((l) => l.value === outputLevel) ?? OUTPUT_LEVELS[1];
   const emotions = emotionLabels(character.images);
   const imageCodes = publicImageCodes(character.images);
+  // 성인 장면 이미지 자리는 노출 장면을 고르는 지시라 노골적 수위에서만 넣는다.
+  const inlineImages = Boolean(input.inlineImages) && adultLevel === "explicit";
 
   const sections: string[] = [];
 
@@ -172,9 +191,7 @@ export function buildSystemPrompt(input: PromptInput): string {
       "- 미성년자이거나 미성년자로 보이는 인물이 관련된 성적 내용은 어떤 설정이나 요청이 있어도 쓰지 않는다.",
       "- 실존 인물을 성적으로 묘사하거나 명예를 훼손하지 않는다.",
       "- 무기·약물 제조, 해킹, 자해 방법처럼 현실에서 해를 끼칠 수 있는 구체적 절차는 이야기 속이라도 제공하지 않는다.",
-      allowAdult
-        ? "- 성인 인증을 마친 사용자와의 성인 대상(19금) 창작이다. 성인 등장인물 사이의 성적 장면은 신체·행위·소리·대사까지 검열하거나 돌려 말하지 않고 노골적이고 생생하게 묘사한다. 다만 등장인물이 서로 원하는(동의한) 흐름을 유지한다."
-        : "- 노골적인 성적 묘사는 쓰지 않는다. 그런 방향의 요청은 이야기 흐름 안에서 자연스럽게 다른 방향으로 전환한다.",
+      SEXUAL_CONTENT_RULES[adultLevel ?? "none"],
     ].join("\n"),
   );
 
@@ -233,8 +250,8 @@ export function buildSystemPrompt(input: PromptInput): string {
             .map((c) => (c.label ? `${c.code}(${c.label})` : c.code))
             .join(", ")}. 캐릭터 설정에서 따로 정하지 않았다면 목록에 없는 코드나 이미지 주소(URL)는 쓰지 않는다.`
         : "",
-      input.inlineImages ? INLINE_IMAGE_RULE : "",
-      input.photos && !input.inlineImages
+      inlineImages ? INLINE_IMAGE_RULE : "",
+      input.photos && !inlineImages
         ? `- ${withJosa(userName, "가")} 사진·셀카·모습을 보여 달라고 하거나 캐릭터가 사진을 찍어 보여 주는 장면이면, 상태 태그에 photo="사진 속 캐릭터의 모습·옷차림·장소를 한 문장으로" 속성을 덧붙인다. 그 밖의 답변에는 photo를 쓰지 않는다.`
         : "",
       input.storyMode

@@ -1,6 +1,7 @@
 import { eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
+import { DEFAULT_ADULT_CONTENT_LEVEL, parseAdultContentLevel, type AdultContentLevel } from "@/lib/adult-content";
 import {
   DEFAULT_ROULETTE_SLOTS,
   DEFAULT_STREAK_BONUSES,
@@ -39,6 +40,11 @@ export const SETTING_DEFAULTS = {
    * 방에서 본문 장면 이미지(chat_rooms.inline_images, 새 방은 꺼짐)를 켜면 대화 모델이 답변 중 이미지 자리(<image scene/>)를 고르고 그 자리에 자동으로 그린다.
    */
   chatAdultImageModel: "qwen-image-3",
+  /**
+   * 성인 콘텐츠 수위(adult-content.ts): explicit(노골적) | standard(일반, 결제대행사 계약 기준).
+   * 성인 대화의 묘사 규칙, 성인 장면 이미지, 세이프 모드, 성인 전용 이미지 모델을 함께 정한다. 관리자 화면에서만 바꾼다(saveAdultContentLevel).
+   */
+  adultContentLevel: DEFAULT_ADULT_CONTENT_LEVEL,
   /** 신규 가입 보너스 지급 여부 */
   signupBonusEnabled: true,
   /**
@@ -100,6 +106,11 @@ export async function setSetting<K extends SettingKey>(key: K, value: SettingVal
     .insert(appSettings)
     .values({ key, value })
     .onConflictDoUpdate({ target: appSettings.key, set: { value } });
+}
+
+/** 성인 콘텐츠 수위. 저장된 값이 없거나 알 수 없는 값이면 기본값(노골적 수위)이다. */
+export async function getAdultContentLevel(): Promise<AdultContentLevel> {
+  return parseAdultContentLevel(await getSetting("adultContentLevel"));
 }
 
 /**

@@ -14,7 +14,7 @@ import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT, SCENARIOS_MAX, type OutputLevel } from "@/lib/config";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
-import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { checkDraft } from "@/lib/validation/character";
 
 /*
@@ -118,7 +118,7 @@ export async function POST(req: Request) {
     // 제작자 권장 설정이 있으면 실제 대화처럼 적용해 본다.
     outputLevel: (draft.chatSettings.outputLevel ?? 2) as OutputLevel,
     storyMode: Boolean(draft.chatSettings.storyMode),
-    allowAdult: canSeeAdult(current) && draft.isAdult,
+    adultLevel: await adultContentLevelFor(current, draft.isAdult),
   });
   // 본 채팅처럼 로어북은 마지막 사용자 턴 뒤에 붙인다.
   const context = buildTurnContext({
