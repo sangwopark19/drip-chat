@@ -35,6 +35,7 @@ import {
   venicePrices,
 } from "@/db/schema";
 import { creatorStats } from "@/lib/creator";
+import { adultExpiresAtSql, adultValidSql } from "@/lib/identity/sql";
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
 import type { SettingKey } from "@/lib/settings";
@@ -304,9 +305,6 @@ export async function adminImageModels() {
 // ── 사용자 ──────────────────────────────────────────────────────────────
 
 export const USER_FILTERS = ["all", "admin", "suspended", "adult", "creator"] as const;
-
-/** 지금 성인 인증이 유효한지(휴대폰 본인확인 후 1년 안, lib/identity/policy.ts와 같은 기준) */
-const adultValidSql = sql`${user.adultVerifiedAt} > now() - interval '1 year'`;
 export type UserFilter = (typeof USER_FILTERS)[number];
 
 export async function adminUsers(opts: { q: string; filter: UserFilter; page: number }) {
@@ -1011,8 +1009,8 @@ export async function adminIdentityVerifications(filter: IdentityFilter, page: n
     db
       .select({
         valid: sql<number>`(count(*) filter (where ${adultValidSql}))::int`,
-        expiring: sql<number>`(count(*) filter (where ${adultValidSql} and ${user.adultVerifiedAt} <= now() - interval '1 year' + interval '30 days'))::int`,
-        expired: sql<number>`(count(*) filter (where ${user.adultVerifiedAt} <= now() - interval '1 year'))::int`,
+        expiring: sql<number>`(count(*) filter (where ${adultValidSql} and ${adultExpiresAtSql} <= now() + interval '30 days'))::int`,
+        expired: sql<number>`(count(*) filter (where ${adultExpiresAtSql} <= now()))::int`,
         legacy: sql<number>`(count(*) filter (where ${user.adultVerified} and ${user.adultVerifiedAt} is null))::int`,
       })
       .from(user),

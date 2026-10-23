@@ -43,6 +43,13 @@ describe("성인 인증 유효 기간", () => {
 
   it("확인 시각부터 12개월 뒤에 끝난다", () => {
     assert.equal(adultVerificationExpiresAt(verifiedAt).toISOString(), "2027-10-23T03:00:00.000Z");
+    assert.equal(adultVerificationExpiresAt(new Date("2026-01-31T15:00:00.000Z")).toISOString(), "2027-01-31T15:00:00.000Z");
+  });
+
+  it("2월 29일에 인증하면 다음 해 2월 28일에 끝난다(Postgres interval '1 year'와 같음)", () => {
+    const leap = new Date("2024-02-29T03:00:00.000Z");
+    assert.equal(adultVerificationExpiresAt(leap).toISOString(), "2025-02-28T03:00:00.000Z");
+    assert.equal(isAdultVerificationValid(leap, new Date("2025-02-28T03:00:01.000Z")), false);
   });
 
   it("1년 안이면 유효하고 지나면 다시 확인해야 한다", () => {

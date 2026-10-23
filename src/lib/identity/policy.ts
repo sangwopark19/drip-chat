@@ -22,10 +22,17 @@ export const EXPIRY_REMINDER_DAYS = [30, 7] as const;
 
 const DAY_MS = 86_400_000;
 
-/** 성인 인증이 끝나는 시각: 확인 시각 + 12개월 */
+/**
+ * 성인 인증이 끝나는 시각: 확인 시각 + 12개월(UTC). 다음 해에 그날이 없으면 그달 말일로 맞춘다
+ * (2024-02-29 → 2025-02-28). Postgres `(t at time zone 'UTC' + interval '1 year') at time zone 'UTC'`와 같은 값이다(lib/identity/sql.ts).
+ */
 export function adultVerificationExpiresAt(verifiedAt: Date) {
   const expires = new Date(verifiedAt.getTime());
+  const day = expires.getUTCDate();
+  expires.setUTCDate(1);
   expires.setUTCMonth(expires.getUTCMonth() + ADULT_VERIFICATION_MONTHS);
+  const lastDay = new Date(Date.UTC(expires.getUTCFullYear(), expires.getUTCMonth() + 1, 0)).getUTCDate();
+  expires.setUTCDate(Math.min(day, lastDay));
   return expires;
 }
 

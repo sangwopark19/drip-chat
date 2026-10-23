@@ -79,3 +79,61 @@ describe("niceProvider.complete", () => {
     }
   });
 });
+
+describe("niceProvider.start", () => {
+  it("액세스 토큰을 다시 쓰고, 만료가 다가오거나 거절되면 새로 받아 한 번 더 시도한다", async () => {
+    process.env.NICE_CLIENT_ID = "client";
+    process.env.NICE_CLIENT_SECRET = "secret";
+    process.env.NICE_PRODUCT_ID = "product";
+    const tokens = [
+      { value: "tok-1", expiresIn: 3600 },
+      { value: "tok-2", expiresIn: 30 },
+      { value: "tok-3", expiresIn: 3600 },
+    ];
+    const calls: string[] = [];
+    let issued = 0;
+    let rejectNext = false;
+    const original = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).endsWith("/oauth/oauth/token")) {
+        const token = tokens[issued++];
+        calls.push(`token:${token.value}`);
+        return Response.json({ dataHeader: { GW_RSLT_CD: "1200" }, dataBody: { access_token: token.value, expires_in: token.expiresIn } });
+      }
+      const auth = new Headers(init?.headers).get("Authorization") ?? "";
+      calls.push(`crypto:${Buffer.from(auth.replace(/^bearer /, ""), "base64").toString().split(":")[0]}`);
+      if (rejectNext) {
+        rejectNext = false;
+        return Response.json({ dataHeader: { GW_RSLT_CD: "1800", GW_RSLT_MSG: "invalid token" } }, { status: 401 });
+      }
+      return Response.json({
+        dataHeader: { GW_RSLT_CD: "1200" },
+        dataBody: { rsp_cd: "P000", site_code: "SITE", token_version_id: `tv-${calls.length}`, token_val: "token-value" },
+      });
+    }) as typeof fetch;
+    try {
+      const start = () => niceProvider.start({ requestId: "0123456789abcdef0123456789abcd", returnUrl: "https://example.com/api/identity/callback/nice" });
+      const first = await start(); // tok-1 발급
+      assert.equal(first.form.method, "POST");
+      assert.deepEqual(Object.keys(first.form.fields), ["m", "token_version_id", "enc_data", "integrity_value"]);
+      assert.equal(first.providerTxId, first.form.fields.token_version_id);
+      assert.deepEqual(Object.keys(JSON.parse(first.secret ?? "{}")), ["key", "iv", "hmacKey"]);
+      await start(); // tok-1 다시 씀
+      rejectNext = true;
+      await start(); // tok-1이 거절되면 tok-2를 받아 다시 시도
+      await start(); // tok-2는 30초 뒤 만료라 미리 tok-3을 받음
+      assert.deepEqual(calls, [
+        "token:tok-1",
+        "crypto:tok-1",
+        "crypto:tok-1",
+        "crypto:tok-1",
+        "token:tok-2",
+        "crypto:tok-2",
+        "token:tok-3",
+        "crypto:tok-3",
+      ]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});

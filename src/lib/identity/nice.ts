@@ -89,11 +89,13 @@ async function niceFetch(path: string, init: RequestInit) {
   return body.dataBody;
 }
 
-/** 액세스 토큰은 오래 유효하므로 인스턴스 안에서 다시 쓴다 */
-let accessToken: string | null = null;
+/** 만료까지 이만큼 남으면 미리 새 토큰을 받는다 */
+const TOKEN_REFRESH_MARGIN_MS = 60_000;
 
-async function getAccessToken(config: NiceConfig) {
-  if (accessToken) return accessToken;
+/** 액세스 토큰은 오래 유효하므로 인스턴스 안에서 다시 쓴다(만료가 다가오면 새로 받는다) */
+let cachedToken: { value: string; expiresAt: number } | null = null;
+
+async function issueAccessToken(config: NiceConfig) {
   const body = await niceFetch("/digital/niceid/oauth/oauth/token", {
     method: "POST",
     headers: {
@@ -104,34 +106,40 @@ async function getAccessToken(config: NiceConfig) {
   });
   const token = typeof body.access_token === "string" ? body.access_token : "";
   if (!token) throw new IdentityProviderError("provider", "NICE 액세스 토큰을 받지 못했어요");
-  accessToken = token;
+  const expiresIn = Number(body.expires_in);
+  cachedToken = { value: token, expiresAt: expiresIn > 0 ? Date.now() + expiresIn * 1000 : Number.POSITIVE_INFINITY };
   return token;
 }
 
-async function requestCryptoToken(config: NiceConfig, reqDtim: string, reqNo: string) {
-  const token = await getAccessToken(config);
+async function cryptoTokenWith(config: NiceConfig, token: string, reqDtim: string, reqNo: string) {
   const authorization = Buffer.from(`${token}:${Math.floor(Date.now() / 1000)}:${config.clientId}`).toString("base64");
+  const body = await niceFetch("/digital/niceid/api/v1.0/common/crypto/token", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `bearer ${authorization}`,
+      client_id: config.clientId,
+      productID: config.productId,
+    },
+    body: JSON.stringify({ dataHeader: { CNTY_CD: "ko" }, dataBody: { req_dtim: reqDtim, req_no: reqNo, enc_mode: "1" } }),
+  });
+  if (body.rsp_cd !== "P000") throw new IdentityProviderError("provider", `NICE 암호화 토큰 오류 (${String(body.rsp_cd ?? "")})`);
+  const siteCode = String(body.site_code ?? "");
+  const tokenVersionId = String(body.token_version_id ?? "");
+  const tokenVal = String(body.token_val ?? "");
+  if (!siteCode || !tokenVersionId || !tokenVal) throw new IdentityProviderError("provider", "NICE 암호화 토큰 응답에 값이 없어요");
+  return { siteCode, tokenVersionId, tokenVal };
+}
+
+async function requestCryptoToken(config: NiceConfig, reqDtim: string, reqNo: string) {
+  const cached = cachedToken && cachedToken.expiresAt - Date.now() > TOKEN_REFRESH_MARGIN_MS ? cachedToken.value : null;
+  if (!cached) return cryptoTokenWith(config, await issueAccessToken(config), reqDtim, reqNo);
   try {
-    const body = await niceFetch("/digital/niceid/api/v1.0/common/crypto/token", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `bearer ${authorization}`,
-        client_id: config.clientId,
-        productID: config.productId,
-      },
-      body: JSON.stringify({ dataHeader: { CNTY_CD: "ko" }, dataBody: { req_dtim: reqDtim, req_no: reqNo, enc_mode: "1" } }),
-    });
-    if (body.rsp_cd !== "P000") throw new IdentityProviderError("provider", `NICE 암호화 토큰 오류 (${String(body.rsp_cd ?? "")})`);
-    const siteCode = String(body.site_code ?? "");
-    const tokenVersionId = String(body.token_version_id ?? "");
-    const tokenVal = String(body.token_val ?? "");
-    if (!siteCode || !tokenVersionId || !tokenVal) throw new IdentityProviderError("provider", "NICE 암호화 토큰 응답에 값이 없어요");
-    return { siteCode, tokenVersionId, tokenVal };
-  } catch (err) {
-    // 토큰이 폐기됐을 수 있으니 다음 요청에서 새로 받는다.
-    accessToken = null;
-    throw err;
+    return await cryptoTokenWith(config, cached, reqDtim, reqNo);
+  } catch {
+    // 캐시한 토큰이 만료·폐기됐을 수 있으니 새 토큰으로 한 번만 다시 시도한다(이용자 시도를 실패로 끝내지 않게).
+    cachedToken = null;
+    return cryptoTokenWith(config, await issueAccessToken(config), reqDtim, reqNo);
   }
 }
 

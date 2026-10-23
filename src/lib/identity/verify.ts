@@ -17,6 +17,7 @@ import {
   type VerifyResult,
 } from "./policy";
 import { activeIdentityProvider, siteOrigin } from "./providers";
+import { adultExpiresAtSql } from "./sql";
 import { IdentityProviderError, type ProviderForm, type ProviderResult } from "./types";
 
 /** 업체가 결과를 돌려보내는 경로: /api/identity/callback/<업체> */
@@ -184,7 +185,7 @@ export async function remindAdultVerificationExpiry(today = kstDay()) {
     const rows = await db
       .select({ id: user.id })
       .from(user)
-      .where(sql`((${user.adultVerifiedAt} + interval '1 year') at time zone 'Asia/Seoul')::date = ${target}::date`);
+      .where(sql`(${adultExpiresAtSql} at time zone 'Asia/Seoul')::date = ${target}::date`);
     for (const row of rows) {
       await notify(row.id, {
         type: "system",
