@@ -48,7 +48,6 @@ async function Dashboard() {
             href="/admin/characters?filter=pending"
             tone={pending.reviews ? "warn" : "default"}
           />
-          <StatCard label="성인 인증 대기" value={num(pending.adult)} href="/admin/adult" tone={pending.adult ? "warn" : "default"} />
           <StatCard
             label="정산 신청 대기"
             value={num(pending.payouts)}

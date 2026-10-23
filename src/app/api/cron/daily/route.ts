@@ -6,6 +6,7 @@ import { pruneGenerations } from "@/lib/chat/generation";
 import { pruneRoomEvents } from "@/lib/chat/room-events";
 import { REJOIN_BLOCK_DAYS } from "@/lib/config";
 import { refreshCreatorGrade, settleCreatorEarnings } from "@/lib/creator";
+import { pruneIdentityVerifications, remindAdultVerificationExpiry } from "@/lib/identity/verify";
 import { expirePointLots, kstDay, shiftDay } from "@/lib/points";
 import { pruneRateLimits } from "@/lib/rate-limit";
 
@@ -13,7 +14,8 @@ export const maxDuration = 300;
 
 /**
  * 매일 09:00 KST(00:00 UTC) 실행 (vercel.json crons).
- * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트) 정리
+ * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → 성인 인증 만료 알림(30일·7일 전)
+ * → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트·본인확인 요청) 정리
  * → AI 원가 계산용 Venice 단가 갱신.
  * Vercel은 CRON_SECRET이 있으면 Authorization: Bearer <CRON_SECRET>을 붙여 호출한다.
  */
@@ -37,10 +39,14 @@ export async function GET(req: Request) {
     gradeChecks++;
   }
 
+  const adultReminders = await remindAdultVerificationExpiry();
+
   await pruneRateLimits();
   // 끝난 지 하루 지난 답변 생성 기록(이어보기용)과 방 이벤트(다른 화면 동기화용)는 지운다.
   await pruneGenerations();
   await pruneRoomEvents();
+  // 시간이 지난 본인확인 요청의 키를 지우고, 30일 지난 실패·만료 요청은 지운다.
+  await pruneIdentityVerifications();
   // 재가입 제한 기간이 지난 탈퇴 이력은 지운다.
   await db.delete(deletedAccounts).where(lt(deletedAccounts.deletedAt, new Date(Date.now() - REJOIN_BLOCK_DAYS * 86_400_000)));
   // 읽은 알림은 90일, 안 읽은 알림도 180일 지나면 지운다.
@@ -59,5 +65,5 @@ export async function GET(req: Request) {
     return null;
   });
 
-  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, prices });
+  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, adultReminders, prices });
 }

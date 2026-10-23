@@ -7,7 +7,7 @@ import { ActionButton } from "@/components/admin/action-button";
 import { formatDateTime, formatDay, num } from "@/components/admin/format";
 import { SuspendButton } from "@/components/admin/suspend-button";
 import { AdminSection, AdminSkeleton, EmptyState, Panel, Pill, TableFrame } from "@/components/admin/ui";
-import { AdultSwitch, FieldRow, GradeSelect, PointAdjustForm, RoleSelect, StarAdjustForm } from "@/components/admin/user-admin-controls";
+import { AdultRevokeButton, FieldRow, GradeSelect, PointAdjustForm, RoleSelect, StarAdjustForm } from "@/components/admin/user-admin-controls";
 import { GradeBadge } from "@/components/badges/user-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -15,6 +15,7 @@ import { revokeUserSessions, suspendUser, unsuspendUser } from "@/lib/actions/ad
 import { REPORT_STATUS_LABEL } from "@/lib/actions/admin-options";
 import { POINT_NAME, STAR_NAME } from "@/lib/config";
 import { CREATOR_GRADES, gradeInfo } from "@/lib/creator";
+import { adultVerificationExpiresAt, isAdultVerificationValid } from "@/lib/identity/policy";
 import { isSuspended, REPORT_TARGET_LABEL, reportReasonLabel, type ReportTarget } from "@/lib/moderation";
 import { adminUserDetail } from "@/lib/queries/admin";
 import { requireAdmin } from "@/lib/session";
@@ -70,6 +71,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
   if (!detail) notFound();
   const { user: u, wallet, stats } = detail;
   const suspended = isSuspended(u);
+  const adultValid = isAdultVerificationValid(u.adultVerifiedAt);
   const isSelf = u.id === admin.id;
 
   return (
@@ -84,7 +86,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             <h1 className="text-xl font-bold">{u.name}</h1>
             {u.role === "admin" && <Pill tone="primary">관리자</Pill>}
             {suspended ? <Pill tone="danger">이용 정지</Pill> : <Pill tone="success">정상</Pill>}
-            {u.adultVerified && <Pill tone="info">성인 인증</Pill>}
+            {adultValid && <Pill tone="info">성인 인증</Pill>}
             <GradeBadge grade={{ id: u.creatorGrade, label: gradeInfo(u.creatorGrade).label }} />
           </div>
           <p className="truncate text-sm text-muted-foreground">
@@ -138,12 +140,16 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             <FieldRow
               label="성인 인증"
               hint={
-                detail.adultRequest
-                  ? `최근 신청: ${detail.adultRequest.birthYear}년생 · ${detail.adultRequest.status === "pending" ? "대기" : detail.adultRequest.status === "approved" ? "승인" : "반려"}`
-                  : "신청 내역 없음"
+                adultValid && u.adultVerifiedAt
+                  ? `휴대폰 본인확인 ${formatDateTime(u.adultVerifiedAt)} · ${formatDateTime(adultVerificationExpiresAt(u.adultVerifiedAt))}까지`
+                  : u.adultVerifiedAt
+                    ? `만료됨 (${formatDateTime(adultVerificationExpiresAt(u.adultVerifiedAt))})`
+                    : detail.identityRequest
+                      ? `최근 본인확인 요청: ${formatDateTime(detail.identityRequest.createdAt)} · ${detail.identityRequest.status}`
+                      : "본인확인 내역 없음"
               }
             >
-              <AdultSwitch userId={u.id} verified={u.adultVerified} />
+              <AdultRevokeButton userId={u.id} verified={adultValid} />
             </FieldRow>
             <FieldRow label="크리에이터 등급" hint="공식 등급은 자동 갱신으로 바뀌지 않아요">
               <GradeSelect userId={u.id} grade={u.creatorGrade} grades={CREATOR_GRADES.map((g) => ({ id: g.id, label: g.label }))} />

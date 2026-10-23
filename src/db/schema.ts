@@ -40,9 +40,21 @@ export const user = pgTable("user", {
   role: text("role").notNull().default("user"),
   bio: text("bio").notNull().default(""),
   points: integer("points").notNull().default(0),
-  /** 실제 본인인증 연동 전까지는 관리자만 설정할 수 있다 */
+  /**
+   * 휴대폰 본인확인 전환 전 관리자 승인 표시. 법정 확인 수단이 아니라 성인 판정에 쓰지 않는다(adultVerifiedAt 참고).
+   * 전환이 끝나면 지운다.
+   */
   adultVerified: boolean("adult_verified").notNull().default(false),
   showAdult: boolean("show_adult").notNull().default(false),
+  /**
+   * 마지막으로 휴대폰 본인확인으로 만 19세 이상임을 확인한 시각. 확인 후 1년까지만 성인으로 본다
+   * (청소년보호법 시행령 제17조제2항, lib/identity/policy.ts)
+   */
+  adultVerifiedAt: timestamp("adult_verified_at", { withTimezone: true, precision: 3 }),
+  /** 본인확인 중복가입확인정보(DI)를 서버 비밀값으로 해시한 값. 한 사람이 여러 계정을 성인 인증하지 못하게 한다 */
+  identityHash: text("identity_hash").unique(),
+  /** identityHash를 만든 본인확인 업체. DI는 업체(사이트 계약)마다 달라 같은 업체끼리만 대조한다 */
+  identityProvider: text("identity_provider"),
   /** 콘텐츠 추천 성향: all | female | male */
   preferredGender: text("preferred_gender").notNull().default("all"),
   /** 크리에이터 수익(스타) 잔액 */
@@ -1233,7 +1245,43 @@ export const notices = pgTable(
   (t) => [index("notices_published_idx").on(t.published, t.publishedAt)],
 );
 
-/** 성인 인증 신청. 본인인증 연동 전까지 운영자가 확인 후 승인한다 */
+/**
+ * 휴대폰 본인확인 요청과 결과. 업체 결과 원문(이름·생년월일·휴대폰 번호·CI·DI)은 남기지 않는다.
+ * 실패·만료 요청은 cron이 30일 뒤 지운다.
+ */
+export const identityVerifications = pgTable(
+  "identity_verifications",
+  {
+    /** 업체에 넘기는 요청 번호(무작위) */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** 본인확인 업체 (lib/identity/providers.ts) */
+    provider: text("provider").notNull(),
+    /** adult(처음 성인 인증) | reverify(1년 재확인) */
+    purpose: text("purpose").notNull(),
+    /** requested | verified | minor | duplicate | mismatch | failed | expired */
+    status: text("status").notNull().default("requested"),
+    /** 업체 거래 식별값(NICE token_version_id 등). 결과를 받을 때 요청을 찾는다 */
+    providerTxId: text("provider_tx_id"),
+    /** 업체 결과를 복호화할 요청별 키. 끝나면 지운다 */
+    secret: text("secret"),
+    /** 끝난 뒤 돌아갈 화면 */
+    returnTo: text("return_to").notNull().default("/settings/safety"),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true, precision: 3 }),
+  },
+  (t) => [
+    index("identity_verifications_user_idx").on(t.userId, t.createdAt),
+    index("identity_verifications_status_idx").on(t.status, t.createdAt),
+    uniqueIndex("identity_verifications_provider_tx_idx").on(t.provider, t.providerTxId),
+  ],
+);
+
+/**
+ * 성인 인증 신청(휴대폰 본인확인 전환 전 방식). 새 신청은 받지 않고, 전환 뒤 30일이 지나면 표를 지운다.
+ */
 export const adultVerifications = pgTable(
   "adult_verifications",
   {

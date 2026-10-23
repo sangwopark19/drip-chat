@@ -4,7 +4,6 @@ import { connection } from "next/server";
 import { db } from "@/db";
 import {
   adminActions,
-  adultVerifications,
   aiModels,
   aiUsage,
   banners,
@@ -16,6 +15,7 @@ import {
   couponRedemptions,
   coupons,
   homeSections,
+  identityVerifications,
   imageGenerations,
   imageModels,
   messageFeedback,
@@ -259,7 +259,7 @@ export async function adminConversationLengths() {
 /** 처리 대기 건수 (대시보드·내비 배지) */
 export async function adminPendingCounts() {
   await connection();
-  const [r, c, a, p, tr] = await Promise.all([
+  const [r, c, p, tr] = await Promise.all([
     db
       .select({
         reports: sql<number>`count(*)::int`,
@@ -271,7 +271,6 @@ export async function adminPendingCounts() {
       .select({ value: count() })
       .from(characters)
       .where(and(eq(characters.reviewStatus, "pending"), ne(characters.status, "deleted"))),
-    db.select({ value: count() }).from(adultVerifications).where(eq(adultVerifications.status, "pending")),
     db
       .select({ value: count(), stars: sql<number>`coalesce(sum(${payoutRequests.stars}), 0)::bigint`.mapWith(Number) })
       .from(payoutRequests)
@@ -282,7 +281,6 @@ export async function adminPendingCounts() {
     reports: r[0]?.reports ?? 0,
     reportTargets: r[0]?.targets ?? 0,
     reviews: c[0]?.value ?? 0,
-    adult: a[0]?.value ?? 0,
     payouts: p[0]?.value ?? 0,
     payoutStars: p[0]?.stars ?? 0,
     tagRequests: tr[0]?.value ?? 0,
@@ -306,6 +304,9 @@ export async function adminImageModels() {
 // ── 사용자 ──────────────────────────────────────────────────────────────
 
 export const USER_FILTERS = ["all", "admin", "suspended", "adult", "creator"] as const;
+
+/** 지금 성인 인증이 유효한지(휴대폰 본인확인 후 1년 안, lib/identity/policy.ts와 같은 기준) */
+const adultValidSql = sql`${user.adultVerifiedAt} > now() - interval '1 year'`;
 export type UserFilter = (typeof USER_FILTERS)[number];
 
 export async function adminUsers(opts: { q: string; filter: UserFilter; page: number }) {
@@ -318,7 +319,7 @@ export async function adminUsers(opts: { q: string; filter: UserFilter; page: nu
   }
   if (opts.filter === "admin") conditions.push(eq(user.role, "admin"));
   if (opts.filter === "suspended") conditions.push(gt(user.suspendedUntil, now));
-  if (opts.filter === "adult") conditions.push(eq(user.adultVerified, true));
+  if (opts.filter === "adult") conditions.push(adultValidSql);
   if (opts.filter === "creator") conditions.push(ne(user.creatorGrade, "none"));
 
   const rows = await db
@@ -331,7 +332,7 @@ export async function adminUsers(opts: { q: string; filter: UserFilter; page: nu
       points: user.points,
       stars: user.stars,
       creatorGrade: user.creatorGrade,
-      adultVerified: user.adultVerified,
+      adultVerified: sql<boolean>`coalesce(${adultValidSql}, false)`,
       suspendedUntil: user.suspendedUntil,
       createdAt: user.createdAt,
     })
@@ -401,10 +402,15 @@ export async function adminUserDetail(id: string) {
       .orderBy(desc(reports.createdAt))
       .limit(20),
     db
-      .select()
-      .from(adultVerifications)
-      .where(eq(adultVerifications.userId, id))
-      .orderBy(desc(adultVerifications.createdAt))
+      .select({
+        status: identityVerifications.status,
+        purpose: identityVerifications.purpose,
+        provider: identityVerifications.provider,
+        createdAt: identityVerifications.createdAt,
+      })
+      .from(identityVerifications)
+      .where(eq(identityVerifications.userId, id))
+      .orderBy(desc(identityVerifications.createdAt))
       .limit(1),
     db
       .select({ value: count(), amount: sql<number>`coalesce(sum(${orders.amount}), 0)::bigint`.mapWith(Number) })
@@ -424,7 +430,7 @@ export async function adminUserDetail(id: string) {
     stats,
     activeSessions: sessions[0]?.value ?? 0,
     reports: reportRows,
-    adultRequest: adult[0] ?? null,
+    identityRequest: adult[0] ?? null,
     paidOrders: { count: orderStats[0]?.value ?? 0, amount: orderStats[0]?.amount ?? 0 },
     characterCount: characterCount[0]?.value ?? 0,
   };
@@ -969,31 +975,49 @@ export async function adminTags(requestStatus: "pending" | "approved" | "rejecte
 export const REVIEW_STATUSES = ["pending", "approved", "rejected"] as const;
 export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
 
-export async function adminAdultRequests(status: ReviewStatus, page: number) {
+export const IDENTITY_FILTERS = ["all", "verified", "rejected", "failed"] as const;
+export type IdentityFilter = (typeof IDENTITY_FILTERS)[number];
+
+const IDENTITY_FILTER_STATUSES: Record<Exclude<IdentityFilter, "all">, string[]> = {
+  verified: ["verified"],
+  rejected: ["minor", "duplicate", "mismatch"],
+  failed: ["failed", "expired", "requested"],
+};
+
+/** 휴대폰 본인확인 기록(최근순)과 성인 인증 현황 */
+export async function adminIdentityVerifications(filter: IdentityFilter, page: number) {
   await connection();
-  const reviewer = sql<string | null>`(select u2.name from ${user} u2 where u2.id = ${adultVerifications.reviewedBy})`;
-  const rows = await db
-    .select({
-      id: adultVerifications.id,
-      userId: adultVerifications.userId,
-      userName: user.name,
-      userEmail: user.email,
-      adultVerified: user.adultVerified,
-      birthDate: user.birthDate,
-      birthYear: adultVerifications.birthYear,
-      status: adultVerifications.status,
-      note: adultVerifications.note,
-      reviewerName: reviewer,
-      reviewedAt: adultVerifications.reviewedAt,
-      createdAt: adultVerifications.createdAt,
-    })
-    .from(adultVerifications)
-    .innerJoin(user, eq(user.id, adultVerifications.userId))
-    .where(eq(adultVerifications.status, status))
-    .orderBy(status === "pending" ? asc(adultVerifications.createdAt) : desc(adultVerifications.reviewedAt))
-    .limit(ADMIN_PAGE_SIZE + 1)
-    .offset(offsetOf(page));
-  return paged(rows, page);
+  const where = filter === "all" ? undefined : inArray(identityVerifications.status, IDENTITY_FILTER_STATUSES[filter]);
+  const [rows, [summary]] = await Promise.all([
+    db
+      .select({
+        id: identityVerifications.id,
+        userId: identityVerifications.userId,
+        userName: user.name,
+        userEmail: user.email,
+        provider: identityVerifications.provider,
+        purpose: identityVerifications.purpose,
+        status: identityVerifications.status,
+        createdAt: identityVerifications.createdAt,
+        completedAt: identityVerifications.completedAt,
+        adultValid: sql<boolean>`coalesce(${adultValidSql}, false)`,
+      })
+      .from(identityVerifications)
+      .innerJoin(user, eq(user.id, identityVerifications.userId))
+      .where(where)
+      .orderBy(desc(identityVerifications.createdAt))
+      .limit(ADMIN_PAGE_SIZE + 1)
+      .offset(offsetOf(page)),
+    db
+      .select({
+        valid: sql<number>`(count(*) filter (where ${adultValidSql}))::int`,
+        expiring: sql<number>`(count(*) filter (where ${adultValidSql} and ${user.adultVerifiedAt} <= now() - interval '1 year' + interval '30 days'))::int`,
+        expired: sql<number>`(count(*) filter (where ${user.adultVerifiedAt} <= now() - interval '1 year'))::int`,
+        legacy: sql<number>`(count(*) filter (where ${user.adultVerified} and ${user.adultVerifiedAt} is null))::int`,
+      })
+      .from(user),
+  ]);
+  return { ...paged(rows, page), summary };
 }
 
 // ── 운영 설정 ───────────────────────────────────────────────────────────

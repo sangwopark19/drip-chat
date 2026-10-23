@@ -43,7 +43,13 @@ async function SettingsHub() {
   const me = await requireUser("/settings");
   const newNotice = await hasUnreadNotice(me.lastNoticeReadAt);
   const contactEmail = companyEmail();
-  const safetyHint = !me.adultVerified ? "성인 인증 전이에요" : me.showAdult ? "성인작 보기 켜짐" : "성인작 보기 꺼짐";
+  const safetyHint = !me.adultVerified
+    ? me.adultVerifiedAt
+      ? "성인 인증 기간이 끝났어요"
+      : "성인 인증 전이에요"
+    : me.showAdult
+      ? "성인작 보기 켜짐"
+      : "성인작 보기 꺼짐";
 
   return (
     <>

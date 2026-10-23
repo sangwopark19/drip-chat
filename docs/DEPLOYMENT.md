@@ -19,6 +19,7 @@
 
 - 비밀: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `VENICE_API_KEY`
 - 일반: `BETTER_AUTH_URL=https://drip-chat.vercel.app`, `DATABASE_POOL_MAX=5`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다)
+- 성인 인증(NICE 계약 후): `IDENTITY_PROVIDER=nice`, 비밀 `NICE_CLIENT_ID`·`NICE_CLIENT_SECRET`·`NICE_PRODUCT_ID`·`IDENTITY_HASH_SECRET`(`openssl rand -base64 32`, 한 번 정하면 바꾸지 않음). 없으면 이용자 화면의 성인 인증 버튼이 '준비 중'이고 아무도 새로 성인 인증할 수 없습니다. 아래 '성인 인증(휴대폰 본인확인) 켜기' 참고
 - 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_COMPANY_*`, `NEXT_PUBLIC_SUPPORT_EMAIL`
 
 값을 바꾼 뒤에는 다시 배포해야 반영됩니다(`vercel deploy --prod`).
@@ -34,7 +35,7 @@
 
 ## 배포 절차
 
-1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0006`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다. `0004_chat_generations`는 답변 이어보기·중단용 `chat_generations` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 다만 이 마이그레이션 없이 코드가 먼저 배포되면 모든 대화 전송과 채팅방 화면이 실패하므로 반드시 먼저 적용합니다. `0005_chat_room_events`는 다른 탭·기기 동기화용 `chat_room_events` 테이블을 새로 만들고 `chat_rooms`에 `event_seq` 컬럼(기본값 0, 테이블 재작성 없음)을 더합니다. 이것도 코드보다 먼저 적용하지 않으면 채팅방 화면·메시지 수정·삭제·답변 저장이 실패합니다. `0006_room_inline_images`는 `chat_rooms`에 성인 본문 장면 이미지 설정 `inline_images`를 더합니다(이미 있는 방은 켜짐, 새 방은 꺼짐, 상수 기본값이라 테이블 재작성 없음). 새 코드가 이 컬럼을 읽으므로 코드보다 먼저 적용합니다.
+1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0007`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다. `0004_chat_generations`는 답변 이어보기·중단용 `chat_generations` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 다만 이 마이그레이션 없이 코드가 먼저 배포되면 모든 대화 전송과 채팅방 화면이 실패하므로 반드시 먼저 적용합니다. `0005_chat_room_events`는 다른 탭·기기 동기화용 `chat_room_events` 테이블을 새로 만들고 `chat_rooms`에 `event_seq` 컬럼(기본값 0, 테이블 재작성 없음)을 더합니다. 이것도 코드보다 먼저 적용하지 않으면 채팅방 화면·메시지 수정·삭제·답변 저장이 실패합니다. `0006_room_inline_images`는 `chat_rooms`에 성인 본문 장면 이미지 설정 `inline_images`를 더합니다(이미 있는 방은 켜짐, 새 방은 꺼짐, 상수 기본값이라 테이블 재작성 없음). 새 코드가 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0007_identity_verification`은 휴대폰 본인확인 요청 기록 `identity_verifications` 테이블을 만들고 `user`에 `adult_verified_at`·`identity_hash`(고유)·`identity_provider` 빈 컬럼을 더합니다(테이블 재작성 없음). 새 코드가 이 컬럼으로 성인 여부를 계산하므로 코드보다 먼저 적용합니다. 이 배포부터 예전 관리자 승인 계정은 성인으로 보지 않습니다.
 
    ```bash
    DATABASE_URL="<운영 연결 문자열>" pnpm db:migrate
@@ -56,6 +57,18 @@
    - 이후 가격 조정은 `/admin/models`·`/admin/image-models`에서 합니다.
 
 4. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록. `0003` 이후 첫 배포라면 `/admin/costs`에서 'Venice 단가 동기화'를 한 번 눌러 단가를 받습니다(이후에는 일일 cron이 갱신합니다).
+
+### 성인 인증(휴대폰 본인확인) 켜기
+
+성인 인증은 청소년보호법 시행령 제17조 수단인 휴대폰 본인확인(NICE평가정보)으로만 하고, 확인 후 1년이 지나면 다시 확인합니다(설계: `docs/research/reports/드립챗 성인 인증 본인확인 전환 준비.md`, 로컬 파일).
+
+1. NICE 도입 문의 때 서면으로 확인합니다: 성인 AI 캐릭터 채팅 사이트 가입 가능 여부, 통합형 API의 서버 IP 등록 필요 여부(필요하면 Vercel Static IPs, Pro 프로젝트당 월 100달러), 요금·VAT·실패 건 과금, **CI 미수신·DI 수신** 구성, 테스트 키 시점.
+2. 계약 후 NICE API 포털에서 앱을 등록해 클라이언트 ID·시크릿·상품 ID를 받고, 본인확인 결과 수신 주소(returnurl)로 `https://<운영 도메인>/api/identity/callback/nice`를 씁니다(사이트 도메인 등록이 필요하면 함께 등록).
+3. 0007이 적용된 상태에서 위 환경 변수를 넣고 배포합니다.
+4. 테스트 키로 실제 휴대폰 인증을 해 봅니다. 어댑터(`src/lib/identity/nice.ts`)는 공개 구현 사례를 따랐으므로 결과 필드(`resultcode`·`requestno`·`birthdate`·`di`), 콜백 쿼리(`token_version_id`·`enc_data`·`integrity_value`), 표준창 옵션(`authtype: "M"`, `popupyn: "N"`, `methodtype: "get"`)을 공식 개발가이드와 대조하고 다르면 고칩니다. 확인 화면: `/settings/safety` → 결과 표시, `/admin/adult` 본인확인 기록.
+5. 예전 관리자 승인 계정(`/admin/adult`의 '예전 승인(무효)')에게 다시 인증해 달라는 공지·알림을 보냅니다. 예전 출생연도 신청 표(`adult_verifications`)와 `user.adult_verified`는 분쟁 대비로 30일 둔 뒤 별도 마이그레이션으로 지웁니다(처리방침도 그때 확인).
+
+로컬에서는 `IDENTITY_PROVIDER=mock`이면 `/identity/mock` 모의 화면에서 생년월일·DI를 골라 흐름(성인 판정·만 19세 미만 거절·같은 DI 다른 계정 거절·1년 만료)을 확인합니다. 운영 빌드에서는 모의 업체가 꺼집니다.
 
 ### 시드 이미지 교체
 
