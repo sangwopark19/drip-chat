@@ -34,6 +34,8 @@ function describe(p: { description: string; gender?: string; age?: string }) {
 export type ResolvedPersona = {
   name: string;
   description: string;
+  /** male · female · ""(정하지 않음). 정하면 프롬프트가 그 성별로만 부르고 묘사하게 한다 */
+  gender: string;
   /** persona: 방에 고른 페르소나, default: 기본 페르소나, profile: 기본 프로필 */
   source: "persona" | "default" | "profile";
 };
@@ -45,13 +47,13 @@ export async function resolvePersona(room: Pick<ChatRoom, "personaId" | "userId"
       .select()
       .from(personas)
       .where(and(eq(personas.id, room.personaId), eq(personas.userId, room.userId)));
-    if (p) return { name: p.name, description: describe(p), source: "persona" };
+    if (p) return { name: p.name, description: describe(p), gender: p.gender, source: "persona" };
   }
   const [def] = await db
     .select()
     .from(personas)
     .where(and(eq(personas.userId, room.userId), eq(personas.isDefault, true)));
-  if (def) return { name: def.name, description: describe(def), source: "default" };
+  if (def) return { name: def.name, description: describe(def), gender: def.gender, source: "default" };
   const [profile] = await db
     .select({ name: user.name, gender: user.gender, birthDate: user.birthDate, profileDetail: user.profileDetail })
     .from(user)
@@ -59,6 +61,7 @@ export async function resolvePersona(room: Pick<ChatRoom, "personaId" | "userId"
   return {
     name: fallbackName || profile?.name || "나",
     description: profile ? describe({ description: profile.profileDetail, gender: profile.gender, age: ageFromBirth(profile.birthDate) }) : "",
+    gender: profile?.gender ?? "",
     source: "profile",
   };
 }
@@ -97,7 +100,7 @@ export async function freeRepliesToday(userId: string) {
 type BuildOptions = {
   room: ChatRoom;
   character: CharacterWithMeta;
-  persona: { name: string; description: string };
+  persona: { name: string; description: string; gender?: string };
   /** 재생성 대상처럼 기록에서 뺄 메시지 */
   excludeMessageId?: string;
   memoryLimit: number;
@@ -216,6 +219,7 @@ export async function buildChatContext(opts: BuildOptions) {
     lorebookLimit,
     memories: memories.map((m) => m.content),
     turnInstruction,
+    userGender: opts.persona.gender,
   });
 
   // 일부 모델은 첫 메시지가 user여야 하므로 대화 시작 신호를 넣는다.
