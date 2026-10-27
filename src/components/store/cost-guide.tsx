@@ -100,7 +100,8 @@ export function CostGuide({
             답변 길이 추가 차감은 답변이 끝난 뒤 실제 본문 글자 수(상태 태그 제외, 공백 포함)로 받아요. 기본 차감에 본문 {included}자가 들어
             있고, &apos;길게&apos;·&apos;아주 길게&apos;에서 넘친 {LENGTH_UNIT_CHARS}자마다 모델 가격의 {LENGTH_UNIT_RATE * 100}%(최소 1{p})를
             더해요. 출력 상한·제한 시간에 끊긴 답변은 추가 차감이 없고, 본문이 {TRUNCATED_REFUND_CHARS.toLocaleString()}자보다 짧으면 기본
-            차감도 돌려드려요. 무료 모델에는 붙지 않아요.
+            차감도 돌려드려요. 무료 모델에는 붙지 않아요. 답변 분량은 유저노트·캐릭터 설정보다 답변 길이 설정을 따르니, 더 긴 답변은
+            &apos;길게&apos;·&apos;아주 길게&apos;를 골라 주세요.
           </p>
         </div>
 

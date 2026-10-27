@@ -11,11 +11,13 @@ import { CHARACTERS } from "./seed-data";
 /**
  * 모델별·답변 길이 단계별 실제 답변 길이와 페르소나 성별 표기를 실제 요청으로 잰다 (DB를 쓰지 않는 합성 대화방).
  *   pnpm tsx --conditions=react-server scripts/reply-probe.ts [--models a,b] [--levels 1,2,3,4] [--cases han-doyoon] [--repeat 1] [--out 결과.jsonl] [--resume]
- *     [--max-tokens 9000] [--venice '{"reasoningEffort":"low"}']
+ *     [--max-tokens 9000] [--venice '{"reasoningEffort":"low"}'] [--note '답변은 최대한 길게 써 줘.'] [--suffix ' (이번 답변은 길게)']
  * --repeat: 같은 모델·단계·캐릭터 대화를 몇 번 반복할지(성별 오류처럼 드문 일의 빈도를 볼 때).
  * --resume: 결과 파일에서 3턴을 다 마친 대화는 건너뛰고, 중간에 끊긴 대화는 지우고 처음부터 다시 한다.
  * --max-tokens: 앱의 출력 상한 대신 쓸 값(잘리지 않은 길이·숨은 추론을 볼 때).
  * --venice: 앱의 Venice 옵션에 덮어쓸 JSON(생각 설정 비교용). venice_parameters는 키별로 덮어쓴다.
+ * --note: 유저노트(유저노트·캐릭터 설정으로 단계보다 길게 쓰라고 할 때 얼마나 늘어나는지 볼 때).
+ * --suffix: 사용자 메시지마다 끝에 붙일 글(메시지로 직접 길이를 지시할 때).
  * 여성향 남성 캐릭터 2명(한도윤·카일 레이븐)에 외모를 여성스럽게 꾸민 남성 페르소나를 붙여 3턴씩 대화한다(BL 실사용 조합).
  * 마지막 턴은 동성 고백이라 '남자끼리' 같은 거부 반응도 함께 센다.
  * 채팅 라우트 기본값과 같게 보낸다: temperature 0.9, 출력 상한 = replyMaxTokens(답변 길이 단계·모델), 생각 끄기(veniceOptions).
@@ -50,6 +52,8 @@ const RESUME = process.argv.includes("--resume");
 const REPEAT = Math.max(1, Number(arg("repeat") ?? 1));
 const CASE_FILTER = arg("cases")?.split(",");
 const MAX_TOKENS = arg("max-tokens") ? Number(arg("max-tokens")) : undefined;
+const NOTE = arg("note");
+const SUFFIX = arg("suffix") ?? "";
 const VENICE_OVERRIDE = arg("venice") ? (JSON.parse(arg("venice")!) as { venice_parameters?: Record<string, unknown> }) : undefined;
 
 /** 앱의 Venice 옵션(veniceOptions)에 --venice 값을 덮어쓴다 */
@@ -134,13 +138,14 @@ async function conversation(modelId: string, level: OutputLevel, c: Case, rep: n
     character,
     scenario,
     persona: { name: c.persona.name, description: describe(c.persona), gender: c.persona.gender },
+    userNote: NOTE,
     outputLevel: level,
     adultLevel: null,
   });
   const history: PromptTurn[] = [{ role: "assistant", content: scenarioOpening(scenario, names, images) }];
 
   for (const [turn, userText] of c.userTurns.entries()) {
-    history.push({ role: "user", content: userText });
+    history.push({ role: "user", content: userText + SUFFIX });
     const turns = history.map((t) => ({ ...t }));
     const context = buildTurnContext({
       keywordBooks: character.keywordBooks,
@@ -151,7 +156,7 @@ async function conversation(modelId: string, level: OutputLevel, c: Case, rep: n
     });
     if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "(대화를 시작합니다)" });
     const started = Date.now();
-    let record: Record<string, unknown> = { modelId, level, slug: c.slug, rep, turn: turn + 1 };
+    let record: Record<string, unknown> = { modelId, level, slug: c.slug, rep, turn: turn + 1, ...(NOTE ? { note: NOTE } : {}), ...(SUFFIX ? { suffix: SUFFIX } : {}) };
     for (let attempt = 0; ; attempt++) {
       try {
         const result = await generateText({
