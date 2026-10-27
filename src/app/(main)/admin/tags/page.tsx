@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowDown, ArrowUp, Check, Star, X } from "lucide-react";
 import { ActionButton } from "@/components/admin/action-button";
 import { formatDateTime, num } from "@/components/admin/format";
+import { PinnedTagForm } from "@/components/admin/pinned-tag-form";
 import { PrimaryTagAdd } from "@/components/admin/primary-tag-add";
 import { AdminHeader, AdminSection, AdminSkeleton, adminHref, EmptyState, FilterChips, Panel, Pill, TableFrame } from "@/components/admin/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -18,7 +19,10 @@ const REQUEST_LABEL: Record<ReviewStatus, string> = { pending: "검토 대기", 
 export default function AdminTagsPage(props: PageProps<"/admin/tags">) {
   return (
     <>
-      <AdminHeader title="태그" description="탐색 화면 칩으로 보일 대표 태그와 순서를 정하고, 사용자의 태그 제안을 검토해요." />
+      <AdminHeader
+        title="태그"
+        description="탐색 탭 줄에 고정할 이벤트 태그와 탐색 화면 칩으로 보일 대표 태그·순서를 정하고, 사용자의 태그 제안을 검토해요."
+      />
       <Suspense fallback={<AdminSkeleton rows={2} />}>
         <TagAdmin searchParams={props.searchParams} />
       </Suspense>
@@ -29,10 +33,33 @@ export default function AdminTagsPage(props: PageProps<"/admin/tags">) {
 async function TagAdmin({ searchParams }: { searchParams: PageProps<"/admin/tags">["searchParams"] }) {
   await requireAdmin();
   const status = pick((await searchParams).status, REVIEW_STATUSES, "pending");
-  const { primary, popular, requests } = await adminTags(status);
+  const { primary, popular, requests, pinned } = await adminTags(status);
 
   return (
     <>
+      <AdminSection
+        title="탐색 탭 고정 태그"
+        description="순애처럼 기획전·대회 태그 하나를 탐색 탭 줄 맨 끝에 '이벤트' 표시와 함께 고정해요. 누르면 그 태그의 캐릭터 목록이 열려요."
+      >
+        <Panel className="flex flex-col gap-3">
+          <p className="text-sm">
+            {pinned ? (
+              <>
+                지금 고정:{" "}
+                <Link href={`/tags/${encodeURIComponent(pinned.name)}`} target="_blank" className="font-medium hover:underline">
+                  #{pinned.name}
+                </Link>{" "}
+                <span className="text-muted-foreground">· 사용 캐릭터 {num(pinned.usage)}개</span>
+                {pinned.usage === 0 && <span className="text-amber-500"> · 캐릭터가 없어 탭이 빈 목록으로 열려요</span>}
+              </>
+            ) : (
+              <span className="text-muted-foreground">고정한 태그가 없어요. 탭 줄에는 기본 탭만 보여요.</span>
+            )}
+          </p>
+          <PinnedTagForm key={pinned?.name ?? ""} current={pinned?.name ?? null} />
+        </Panel>
+      </AdminSection>
+
       <AdminSection title={`대표 태그 (${primary.length})`} description="위에 있을수록 먼저 보여요." action={<PrimaryTagAdd />}>
         {primary.length === 0 ? (
           <EmptyState>대표 태그가 없어요. 이름으로 추가하거나 아래 인기 태그에서 골라 주세요.</EmptyState>

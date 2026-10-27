@@ -1,0 +1,45 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { activeTabHref, discoverTabs } from "@/lib/discover";
+import { cn } from "@/lib/utils";
+
+/** 지금 경로를 활성으로 표시한 탐색 탭 (DiscoverTabs의 Suspense 안에서만 쓴다) */
+export function ActiveTabList({ pinnedTag }: { pinnedTag: string | null }) {
+  return <TabList pathname={usePathname()} pinnedTag={pinnedTag} />;
+}
+
+export function TabList({ pathname, pinnedTag }: { pathname: string | null; pinnedTag: string | null }) {
+  const tabs = discoverTabs(pinnedTag);
+  const active = pathname === null ? null : activeTabHref(tabs, pathname);
+  return (
+    <nav
+      aria-label="캐릭터 탐색"
+      className="scrollbar-none -mx-4 flex gap-1 overflow-x-auto border-b border-border/60 px-4 sm:-mx-6 sm:px-6"
+    >
+      {tabs.map((t) => {
+        const current = t.href === active;
+        return (
+          <Link
+            key={t.href}
+            href={t.href}
+            aria-current={current ? "page" : undefined}
+            className={cn(
+              "relative flex shrink-0 items-center gap-1 px-3 py-3 text-sm font-medium text-muted-foreground transition hover:text-foreground",
+              current && "text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary",
+            )}
+          >
+            {t.label}
+            {t.adult && (
+              <span className="rounded bg-red-600/90 px-1 text-[9px] font-bold leading-4 text-white" aria-label="성인">
+                19
+              </span>
+            )}
+            {t.event && <span className="rounded bg-primary/15 px-1 text-[9px] font-bold leading-4 text-primary">이벤트</span>}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

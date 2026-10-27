@@ -35,9 +35,10 @@ import {
   venicePrices,
 } from "@/db/schema";
 import { creatorStats } from "@/lib/creator";
+import { pinnedTagOf } from "@/lib/discover";
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
-import type { SettingKey } from "@/lib/settings";
+import { getSetting, type SettingKey } from "@/lib/settings";
 
 /*
  * 관리자 콘솔 조회. 모든 함수는 요청 시점에만 실행한다(connection).
@@ -931,7 +932,8 @@ const tagUsage = sql<number>`(select count(*) from ${characterTags} ct where ct.
 
 export async function adminTags(requestStatus: "pending" | "approved" | "rejected") {
   await connection();
-  const [primary, popular, requests] = await Promise.all([
+  const pinnedName = pinnedTagOf(await getSetting("pinnedTag"));
+  const [primary, popular, requests, pinnedRows] = await Promise.all([
     db
       .select({ id: tags.id, name: tags.name, sortOrder: tags.sortOrder, usage: tagUsage })
       .from(tags)
@@ -960,8 +962,13 @@ export async function adminTags(requestStatus: "pending" | "approved" | "rejecte
       .where(eq(tagRequests.status, requestStatus))
       .orderBy(requestStatus === "pending" ? asc(tagRequests.createdAt) : desc(tagRequests.reviewedAt))
       .limit(100),
+    pinnedName
+      ? db.select({ name: tags.name, usage: tagUsage }).from(tags).where(eq(tags.name, pinnedName))
+      : Promise.resolve([]),
   ]);
-  return { primary, popular, requests };
+  // 고정한 뒤 태그가 지워졌으면 사용 0으로 보여 준다 (탭은 그대로 남아 빈 목록이 된다)
+  const pinned = pinnedName ? (pinnedRows[0] ?? { name: pinnedName, usage: 0 }) : null;
+  return { primary, popular, requests, pinned };
 }
 
 // ── 성인 인증 ───────────────────────────────────────────────────────────

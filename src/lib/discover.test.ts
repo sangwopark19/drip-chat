@@ -1,0 +1,89 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { activeTabHref, discoverTabs, kstDayStart, pickRising, pinnedTagOf } from "@/lib/discover";
+
+describe("오늘(한국 시간) 집계 시작", () => {
+  it("한국 시간 0시로 자른다", () => {
+    // 10-27 09:30 KST → 10-27 0시 KST
+    assert.equal(kstDayStart(new Date("2026-10-27T00:30:00Z")).toISOString(), "2026-10-26T15:00:00.000Z");
+    // 10-27 23:59:59 KST는 아직 10-27
+    assert.equal(kstDayStart(new Date("2026-10-27T14:59:59Z")).toISOString(), "2026-10-26T15:00:00.000Z");
+    // 10-28 0시 KST부터 새 날
+    assert.equal(kstDayStart(new Date("2026-10-27T15:00:00Z")).toISOString(), "2026-10-27T15:00:00.000Z");
+  });
+});
+
+describe("급상승 신작 고르기", () => {
+  const rows = (scores: number[]) => scores.map((score, i) => ({ id: `c${i}`, score }));
+
+  it("최근 하루 대화가 없는 신작은 빼고, 남은 후보를 섞어 정해진 수만 고른다", () => {
+    const picked = pickRising(rows([9, 7, 0, 5, 3, 0, 1]), 3, () => 0);
+    assert.equal(picked.length, 3);
+    for (const c of picked) assert.ok(c.score > 0);
+    // random이 늘 0이면 맨 앞 후보가 맨 뒤로 밀리며 순서가 바뀐다
+    assert.deepEqual(
+      picked.map((c) => c.id),
+      ["c1", "c3", "c4"],
+    );
+  });
+
+  it("후보가 적으면 있는 만큼, 대화가 있는 신작이 없으면 빈 목록(섹션 숨김)", () => {
+    assert.deepEqual(new Set(pickRising(rows([4, 2]), 10).map((c) => c.id)), new Set(["c0", "c1"]));
+    assert.deepEqual(pickRising(rows([0, 0]), 10), []);
+    assert.deepEqual(pickRising([], 10), []);
+  });
+
+  it("받은 목록을 바꾸지 않는다", () => {
+    const input = rows([3, 2, 1]);
+    pickRising(input, 2, () => 0.5);
+    assert.deepEqual(
+      input.map((c) => c.id),
+      ["c0", "c1", "c2"],
+    );
+  });
+});
+
+describe("탐색 탭", () => {
+  it("오늘 신작은 신작 랭킹 바로 뒤에 있다", () => {
+    const hrefs = discoverTabs(null).map((t) => t.href);
+    assert.equal(hrefs[hrefs.indexOf("/new") + 1], "/today");
+  });
+
+  it("고정 태그는 맨 끝에 이벤트 탭으로 붙고, 다른 탭 위치는 그대로다", () => {
+    const base = discoverTabs(null);
+    const pinned = discoverTabs("순애");
+    assert.equal(pinned.length, base.length + 1);
+    assert.deepEqual(pinned.slice(0, -1), base);
+    assert.deepEqual(pinned.at(-1), { href: `/tags/${encodeURIComponent("순애")}`, label: "순애", event: true });
+    assert.equal(base.some((t) => t.event), false);
+  });
+
+  it("설정 값이 비었으면 고정 탭이 없다", () => {
+    assert.equal(pinnedTagOf(""), null);
+    assert.equal(pinnedTagOf("   "), null);
+    assert.equal(pinnedTagOf(undefined), null);
+    assert.equal(pinnedTagOf(" 순애 "), "순애");
+  });
+
+  it("고정 태그 목록에서는 고정 탭만, 다른 태그 목록에서는 태그 탭이 활성이다", () => {
+    const tabs = discoverTabs("순애");
+    const pinnedHref = tabs.at(-1)!.href;
+    assert.equal(activeTabHref(tabs, pinnedHref), pinnedHref);
+    assert.equal(activeTabHref(tabs, "/tags/순애"), pinnedHref);
+    assert.equal(activeTabHref(tabs, `/tags/${encodeURIComponent("혐관")}`), "/tags");
+    assert.equal(activeTabHref(tabs, "/tags"), "/tags");
+    // 고정하지 않았으면 같은 경로도 태그 탭
+    assert.equal(activeTabHref(discoverTabs(null), pinnedHref), "/tags");
+  });
+
+  it("오늘 신작과 신작 랭킹, 카테고리 상세를 구분하고, 탐색 탭이 아닌 경로는 활성이 없다", () => {
+    const tabs = discoverTabs(null);
+    assert.equal(activeTabHref(tabs, "/today"), "/today");
+    assert.equal(activeTabHref(tabs, "/new"), "/new");
+    assert.equal(activeTabHref(tabs, "/"), "/");
+    assert.equal(activeTabHref(tabs, "/category/rofan"), "/categories");
+    assert.equal(activeTabHref(tabs, "/me"), null);
+    // 잘못 인코딩된 경로도 오류 없이 처리한다
+    assert.equal(activeTabHref(tabs, "/tags/%E0"), "/tags");
+  });
+});

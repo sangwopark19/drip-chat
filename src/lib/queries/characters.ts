@@ -17,6 +17,7 @@ import {
   type Character,
 } from "@/db/schema";
 import { pairingsFor } from "@/lib/pairing";
+import { maleLeadWhere } from "@/lib/queries/male-lead";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
 
 export type CharacterCardData = {
@@ -300,25 +301,34 @@ export type RankingSort = "chats" | "likes" | "new";
  * - chats: 기간 안에 사용자가 보낸 메시지 수 (없으면 누적 대화 수로 보충)
  * - likes: 기간 안에 받은 좋아요 수 (없으면 누적 좋아요 수로 보충)
  * - new: 최근 공개순
- * hours가 null이면 누적 값으로 정렬한다.
+ * hours가 null이고 since도 없으면 누적 값으로 정렬한다. 대화량순은 기록이 같으면 누적 대화 수, 최근 공개순이다.
  */
 export async function rankCharacters(opts: {
   viewer: CurrentUser | null;
   hours: number | null;
+  /** hours 대신 이 시각부터 집계한다 (오늘의 남주: 한국 시간 0시부터) */
+  since?: Date;
   sort?: RankingSort;
   newOnly?: boolean;
+  /** 공개한 지 N시간이 지나지 않은 캐릭터만 (급상승 신작·오늘 신작) */
+  publishedWithinHours?: number;
+  /** 남성 캐릭터만 (maleLeadWhere) */
+  maleLead?: boolean;
   pairing?: string;
   limit?: number;
 }): Promise<(CharacterCardData & { score: number })[]> {
   await connection();
   const where: (SQL | undefined)[] = [listableWhere(opts.viewer), pairingWhere(opts.pairing)];
   if (opts.newOnly) where.push(gte(characters.publishedAt, new Date(Date.now() - NEW_CHARACTER_DAYS * 86_400_000)));
+  if (opts.publishedWithinHours) {
+    where.push(gte(characters.publishedAt, new Date(Date.now() - opts.publishedWithinHours * 3_600_000)));
+  }
+  if (opts.maleLead) where.push(maleLeadWhere());
 
-  const since = opts.hours ? new Date(Date.now() - opts.hours * 3_600_000).toISOString() : null;
   const sort = opts.sort ?? "chats";
 
   // 기간 집계는 캐릭터마다 상관 서브쿼리를 돌리지 않고, 한 번 group by 한 결과를 붙인다.
-  const sinceDate = since ? new Date(since) : null;
+  const sinceDate = opts.since ?? (opts.hours ? new Date(Date.now() - opts.hours * 3_600_000) : null);
   const periodLikes = sinceDate
     ? db
         .select({ characterId: likes.characterId, n: sql<number>`count(*)::int`.as("n") })
@@ -354,7 +364,7 @@ export async function rankCharacters(opts: {
     order = [desc(characters.publishedAt)];
   } else {
     score = periodChats ? sql<number>`coalesce(${periodChats.n}, 0)` : sql<number>`${characters.chatCount}`;
-    order = [desc(score), desc(characters.chatCount)];
+    order = [desc(score), desc(characters.chatCount), desc(characters.publishedAt)];
   }
 
   const base = db.select({ ...cardColumns, score }).from(characters).innerJoin(user, eq(user.id, characters.creatorId));
