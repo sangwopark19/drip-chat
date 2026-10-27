@@ -41,6 +41,17 @@ export function parseAssistantText(raw: string): { meta: MessageMeta; body: stri
   return { meta: {}, ...extractInlineImage(text) };
 }
 
+/** 이미지만 있는 줄과 그 줄바꿈 (본문 이미지 코드 img:코드, 마크다운 이미지 ![](주소)) */
+const IMAGE_LINE_RE = /^[ \t]*(?:!\[[^\]\n]*\]\([^)\n]*\)|img:\S+)[ \t]*(?:\r?\n|$)/gim;
+
+/**
+ * 답변 본문 글자 수 (공백 포함). 답변 길이 추가 차감과 차감 내역이 쓰는 값으로, 이용자가 화면에서 셀 수 있는 글만 센다.
+ * 상태 태그·생각·장면 이미지 자리, 이미지만 있는 줄은 뺀다 (길이 지시의 '본문(상태 태그 제외)'과 같은 범위).
+ */
+export function bodyChars(raw: string) {
+  return [...parseAssistantText(raw).body.replace(IMAGE_LINE_RE, "").trim()].length;
+}
+
 function extractInlineImage(text: string): { body: string; image?: InlineImage } {
   let image: InlineImage | undefined;
   let body = "";

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { CharacterImage } from "@/db/schema";
 import { buildSystemPrompt, publicImageCodes } from "@/lib/ai/prompt";
-import { extractDialogue, parseAssistantText } from "@/lib/chat-format";
+import { bodyChars, extractDialogue, parseAssistantText } from "@/lib/chat-format";
 import { collectImages, imageAssets, parseMarkdown, SITE_IMAGE_PREFIXES } from "@/lib/chat-markdown";
 import { checkDraft, emptyDraft } from "@/lib/validation/character";
 
@@ -45,6 +45,14 @@ describe("parseAssistantText + 마크다운", () => {
     assert.deepEqual(parseAssistantText("<think>계획</think><status emotion=\"웃음\"/>\n안녕").body, "안녕");
     assert.equal(parseAssistantText("<stat").body, "");
     assert.equal(parseAssistantText('<status emotion="웃음"/>\n안녕 <ima').body, "안녕 ");
+  });
+
+  test("답변 길이 차감용 본문 글자 수: 상태 태그·생각·이미지 자리·이미지만 있는 줄은 빼고 공백은 센다", () => {
+    // **[INFO]**(10) + 표 두 줄(12·9) + *바람이 분다.* "왔네?"(15) + ---(3)와 줄바꿈 4개 (이미지만 있는 줄은 줄바꿈째 빠진다)
+    assert.equal(bodyChars(raw), 10 + 12 + 9 + 15 + 3 + 4);
+    assert.equal(bodyChars('<think>길게 생각</think><status emotion="웃음"/>\n  안녕 하세요  \n'), 6);
+    assert.equal(bodyChars('<status emotion="웃음"/>\n가나\n![](img:smile)\nIMG:main\n다'), 4);
+    assert.equal(bodyChars(""), 0);
   });
 
   test("음성 듣기: 대사만, 대사가 없으면 기호·이미지를 뺀 본문", () => {

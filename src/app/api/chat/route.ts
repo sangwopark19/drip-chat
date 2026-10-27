@@ -18,15 +18,24 @@ import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/co
 import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
 import { claimGeneration, releaseGeneration } from "@/lib/chat/generation";
 import { GENERATION_ID_PATTERN, type GenerationInfo } from "@/lib/chat/generation-types";
-import { memoryLimitFor, messageCost } from "@/lib/chat/pricing";
+import { affordableOutputLevel, memoryLimitFor, messageCost } from "@/lib/chat/pricing";
+import { settleReplyCharge, type ReplySettlement } from "@/lib/chat/reply-charge";
 import { emitRoomEvent } from "@/lib/chat/room-events";
-import { runGeneration } from "@/lib/chat/run-generation";
+import { runGeneration, type SaveEnd } from "@/lib/chat/run-generation";
 import { resolveSceneImage } from "@/lib/chat/scene-image";
 import { CHAT_MESSAGE_MAX, DEFAULT_OUTPUT_LEVEL, FREE_DAILY_LIMIT, OUTPUT_LEVELS, POINT_NAME } from "@/lib/config";
 import { isSuspended } from "@/lib/moderation";
 import { activePasses } from "@/lib/passes";
 import { maybeAutoRecharge } from "@/lib/payments";
-import { InsufficientPointsError, kstDay, refundPoints, spendPoints, type Executor, type SpendResult } from "@/lib/points";
+import {
+  InsufficientPointsError,
+  kstDay,
+  refundPoints,
+  spendableBalance,
+  spendPoints,
+  type Executor,
+  type SpendResult,
+} from "@/lib/points";
 import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
@@ -89,9 +98,9 @@ export async function POST(req: Request) {
   }
 
   const model = await resolveModel(body.modelId ?? room.modelId ?? character.recommendedModel);
-  // 제작자 권장 설정이 있으면 그 값을 쓴다.
+  // 제작자 권장 설정이 있으면 그 값을 쓴다. 잔액이 모자라면 차감 전에 낮춘다(prepareReply).
   const outputLevel = character.chatSettings?.outputLevel ?? body.outputLevel;
-  const level = OUTPUT_LEVELS.find((l) => l.value === outputLevel) ?? OUTPUT_LEVELS[1];
+  const requestedLevel = OUTPUT_LEVELS.find((l) => l.value === outputLevel) ?? OUTPUT_LEVELS[1];
   const thinking = model.supportsReasoning
     ? ((character.chatSettings?.thinkingLevel as typeof body.thinkingLevel | undefined) ?? body.thinkingLevel)
     : "none";
@@ -150,7 +159,7 @@ export async function POST(req: Request) {
   // 장면 이미지를 만들 수 있는 방에서만 사진 장면(photo)·이미지 토글 지시를 넣는다 (2차 창작 캐릭터는 만들 수 없다).
   const sceneImages = room.imagesEnabled && !character.nonCommercial;
 
-  /** 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
+  /** 답변 길이 확인 → 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
   const prepareReply = async () => {
     const persona = await resolvePersona(room, current.name);
     // 성인 대화면 관리자가 정한 성인 콘텐츠 수위(노골적·일반)로 묘사한다.
@@ -158,6 +167,24 @@ export async function POST(req: Request) {
     // 노골적 수위의 성인 장면 모드에서 본문 장면 이미지를 켠 방이면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
     const inlineImages =
       sceneImages && room.inlineImages && adultLevel === "explicit" && (await resolveSceneImage(character, true)).explicit;
+    const priceFor = (outputLevel: number, lorebookApplied = 0) =>
+      messageCost({
+        model,
+        outputLevel,
+        unlimitedPass: passKinds.includes("unlimited"),
+        noteExtended: note.extended,
+        memoryChunks,
+        lorebookApplied,
+      });
+    // 답변 길이 추가 차감은 답변 뒤에 받는다. 보내기 전 잔액이 '최대'에 못 미치면 받을 수 있는 가장 긴 단계로 낮춰 만든다
+    // (로어북 추가 차감은 문맥을 만든 뒤에야 알아 빼고 본다. 그만큼 모자라면 답변 뒤에 남은 만큼만 받는다).
+    let level = requestedLevel;
+    const estimate = priceFor(level.value);
+    if (estimate.lengthMax > 0) {
+      const budget = (await spendableBalance(current.id, { bonusOnly: character.nonCommercial })) - estimate.total;
+      const affordable = affordableOutputLevel(model.cost, level.value, budget);
+      level = OUTPUT_LEVELS.find((l) => l.value === affordable) ?? level;
+    }
     const built = await buildChatContext({
       room,
       character,
@@ -175,14 +202,7 @@ export async function POST(req: Request) {
       imageRequested: Boolean(body.withImage) && sceneImages && !regenerateTarget,
     });
 
-    const price = messageCost({
-      model,
-      outputLevel: level.value,
-      unlimitedPass: passKinds.includes("unlimited"),
-      noteExtended: note.extended,
-      memoryChunks,
-      lorebookApplied: built.lorebookApplied,
-    });
+    const price = priceFor(level.value, built.lorebookApplied);
 
     // 무료 응답 횟수는 메시지 행이 아니라 지울 수 없는 카운터로 센다 (재생성·삭제로 되돌릴 수 없게).
     if (model.cost === 0 && price.total === 0 && !(await rateLimit(`free:${current.id}:${kstDay()}`, FREE_DAILY_LIMIT, 90_000))) {
@@ -207,7 +227,7 @@ export async function POST(req: Request) {
       }
       throw err;
     }
-    return { ...built, inlineImages, price, spent };
+    return { ...built, inlineImages, level, price, spent };
   };
 
   let prepared: Awaited<ReturnType<typeof prepareReply>>;
@@ -221,7 +241,7 @@ export async function POST(req: Request) {
     await rollback();
     return prepared;
   }
-  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, inlineImages, price, spent } = prepared;
+  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, inlineImages, level, price, spent } = prepared;
 
   // 이미 열려 있는 다른 화면(탭·기기)이 이 답변을 이어 받게 알린다. 알리지 못해도 답변은 만든다(새로고침하면 보인다).
   await emitRoomEvent(room.id, { type: "generation_start", generation, ...(body.message ? { userMessageId: body.message.id } : {}) }).catch(
@@ -245,10 +265,25 @@ export async function POST(req: Request) {
     modelId: model.id,
   } as const;
 
-  /** 답변 저장 (생성 기록을 끝내는 트랜잭션 안에서) */
-  const persist = async (tx: Executor, text: string) => {
+  /** 답변 뒤 차감 정산 결과 (답변을 저장했을 때만 쓴다) */
+  let settled: ReplySettlement | null = null;
+
+  /** 답변 저장과 답변 뒤 차감 정산 (생성 기록을 끝내는 트랜잭션 안에서). 차감 내역을 돌려준다 */
+  const persist = async (tx: Executor, text: string, end: SaveEnd) => {
     const { meta, body: answer } = parseAssistantText(text);
-    const charge = { meta, modelId: model.id, cost: price.total, paidCost: spent.paid, appliedMemoryIds };
+    const reply = await settleReplyCharge(tx, {
+      userId: current.id,
+      characterId: character.id,
+      modelCost: model.cost,
+      outputLevel: level.value,
+      text,
+      truncated: end.truncated,
+      prepaid: { total: price.total, spent },
+      bonusOnly: character.nonCommercial,
+      label: `${character.name} · ${model.name}`,
+    });
+    settled = reply;
+    const charge = { meta, modelId: model.id, cost: reply.cost, paidCost: reply.paid, appliedMemoryIds };
     if (regenerateTarget) {
       const previous = regenerateTarget.variants.length ? regenerateTarget.variants : [regenerateTarget.content];
       // 이전 답변에 붙은 장면 이미지는 대화에서만 빼고 앨범에는 남긴다.
@@ -261,8 +296,8 @@ export async function POST(req: Request) {
           attachments: [],
           ...charge,
           // 재생성 비용도 크리에이터 정산에 들어가도록 누적한다.
-          cost: sql`${messages.cost} + ${price.total}`,
-          paidCost: sql`${messages.paidCost} + ${spent.paid}`,
+          cost: sql`${messages.cost} + ${reply.cost}`,
+          paidCost: sql`${messages.paidCost} + ${reply.paid}`,
         })
         .where(eq(messages.id, regenerateTarget.id));
     } else {
@@ -299,6 +334,7 @@ export async function POST(req: Request) {
         .set({ chatCount: sql`${characters.chatCount} + 1` })
         .where(eq(characters.id, character.id));
     }
+    return reply.receipt;
   };
 
   const { stream, done } = runGeneration({
@@ -326,6 +362,8 @@ export async function POST(req: Request) {
         data: {
           balance: spent.balance,
           cost: price.total,
+          lengthMax: price.lengthMax,
+          outputLevel: level.value,
           modelId: model.id,
           appliedMemories: appliedMemoryIds.length,
           lorebookApplied,
@@ -340,13 +378,15 @@ export async function POST(req: Request) {
   // 응답이 끝난 뒤: 원가 기록, 장기 기억 갱신, 배지 확인, 자동 충전
   after(async () => {
     const outcome = await done;
+    // 저장했으면 답변 뒤 정산(답변 길이 추가 차감·잘린 답변 환불)까지 반영한 차감액이다.
+    const charged = outcome.saved ? settled : null;
     // 모델 오류·중단은 사용량을 받지 못한다 (모델 오류는 청구되지 않은 것으로 본다).
     await recordUsage({
       ...usageTag,
       ...(outcome.event ? textUsage(outcome.event) : {}),
       ...(outcome.error !== undefined ? { billed: false } : {}),
-      chargedDrips: outcome.saved ? price.total : 0,
-      paidDrips: outcome.saved ? spent.paid : 0,
+      chargedDrips: charged?.cost ?? 0,
+      paidDrips: charged?.paid ?? 0,
       ok: outcome.saved,
       note: outcome.error !== undefined ? failureNote(outcome.error) : outcome.note,
     });
@@ -359,7 +399,7 @@ export async function POST(req: Request) {
       console.error("[chat] memory update failed", err);
     }
     if (body.message) await checkBadges(current.id, "chat");
-    if (price.total > 0) await maybeAutoRecharge(current.id, spent.balance);
+    if (charged && charged.cost > 0) await maybeAutoRecharge(current.id, charged.receipt.balance);
   });
 
   return createUIMessageStreamResponse({ stream });

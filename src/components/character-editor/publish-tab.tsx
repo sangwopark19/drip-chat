@@ -8,7 +8,15 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { CHARACTER_TAGS_MAX, EXCLUSIVE_LOCK_DAYS, OUTPUT_LEVELS, POINT_NAME, STAR_NAME, THINKING_LEVELS } from "@/lib/config";
+import {
+  CHARACTER_TAGS_MAX,
+  EXCLUSIVE_LOCK_DAYS,
+  LENGTH_INCLUDED_CHARS,
+  OUTPUT_LEVELS,
+  POINT_NAME,
+  STAR_NAME,
+  THINKING_LEVELS,
+} from "@/lib/config";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, normalizeTag, type CharacterDraft, type DraftChatSettings } from "@/lib/validation/character";
@@ -219,7 +227,7 @@ export function PublishTab({
                     {l.label}
                     <span className="text-xs text-muted-foreground">
                       {l.hint}
-                      {l.surcharge.rate > 0 ? ` · 모델 가격 +${l.surcharge.rate * 100}%` : ""}
+                      {l.billedChars > LENGTH_INCLUDED_CHARS ? ` · ${LENGTH_INCLUDED_CHARS.toLocaleString()}자 넘친 만큼 추가 차감` : ""}
                     </span>
                   </SelectItem>
                 ))}

@@ -4,6 +4,9 @@ import type { PublicModel } from "@/lib/ai/models";
 import { autoImageCost } from "@/lib/chat/pricing";
 import {
   AUTO_IMAGE_DISCOUNT,
+  LENGTH_INCLUDED_CHARS,
+  LENGTH_UNIT_CHARS,
+  LENGTH_UNIT_RATE,
   LOREBOOK_EXTRA_COST,
   LOREBOOK_FREE_ENTRIES,
   LOREBOOK_MAX_LIMIT,
@@ -12,6 +15,7 @@ import {
   MEMORY_CHUNKS_STEP_COST,
   OUTPUT_LEVELS,
   POINT_NAME,
+  TRUNCATED_REFUND_CHARS,
   TTS_COST_PER_100,
   USER_NOTE_EXTEND_COST,
   USER_NOTE_EXTENDED_MAX,
@@ -24,7 +28,7 @@ import { StoreSection } from "./section";
 type Row = { name: string; hint?: string; cost: string };
 
 /**
- * 차감 안내: 모델별 기본 차감 + 부가 기능 추가 차감 + 무제한 이용권 적용 범위.
+ * 차감 안내: 모델별 기본 차감(넘친 본문 100자당 답변 길이 추가 차감) + 부가 기능 추가 차감 + 무제한 이용권 적용 범위.
  * sceneEditCost: 대화 장면 이미지를 캐릭터 그림 참조 편집으로 그릴 때의 정가 (참조 편집을 끄면 null)
  */
 export function CostGuide({
@@ -37,12 +41,17 @@ export function CostGuide({
   sceneEditCost: number | null;
 }) {
   const p = POINT_NAME;
+  const included = LENGTH_INCLUDED_CHARS.toLocaleString();
   const chatRows: Row[] = [
-    ...OUTPUT_LEVELS.map((l) => ({
-      name: `답변 길이 · ${l.label}`,
-      hint: l.hint,
-      cost: l.surcharge.rate > 0 ? `모델 가격의 +${l.surcharge.rate * 100}%(최소 ${l.surcharge.min}${p})` : "추가 없음",
-    })),
+    ...OUTPUT_LEVELS.map((l) =>
+      l.billedChars > LENGTH_INCLUDED_CHARS
+        ? {
+            name: `답변 길이 · ${l.label}`,
+            hint: `${l.hint} · ${included}자 넘은 본문을 ${l.billedChars.toLocaleString()}자까지 셈`,
+            cost: `${LENGTH_UNIT_CHARS}자당 모델 가격의 ${LENGTH_UNIT_RATE * 100}%`,
+          }
+        : { name: `답변 길이 · ${l.label}`, hint: `${l.hint} · 길게 나와도 기본만`, cost: "추가 없음" },
+    ),
     {
       name: "유저노트 확장",
       hint: `${USER_NOTE_MAX.toLocaleString()}자 → ${USER_NOTE_EXTENDED_MAX.toLocaleString()}자`,
@@ -76,18 +85,23 @@ export function CostGuide({
   return (
     <StoreSection
       title="차감 안내"
-      description={`캐릭터가 답변할 때마다 모델별 기본 ${p}에 켜 둔 옵션의 추가 ${p}을 더해 차감해요. 답변 생성에 실패하면 자동으로 돌려드려요.`}
+      description={`캐릭터가 답변할 때마다 모델별 기본 ${p}에 켜 둔 옵션의 추가 ${p}을 더해 차감하고, 긴 답변은 끝난 뒤 실제 글자 수로 더 받아요. 답변 생성에 실패하면 자동으로 돌려드려요.`}
     >
       <div className="flex flex-col gap-5">
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold">모델별 기본 차감</h3>
-          <ModelCostTable models={models} />
+          <ModelCostTable models={models} lengthUnit />
         </div>
 
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold">대화 옵션 추가 차감 (메시지당)</h3>
           <CostRows rows={chatRows} />
-          <p className="text-xs text-muted-foreground">답변 길이 추가 차감은 무료 모델에는 붙지 않아요.</p>
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            답변 길이 추가 차감은 답변이 끝난 뒤 실제 본문 글자 수(상태 태그 제외, 공백 포함)로 받아요. 기본 차감에 본문 {included}자가 들어
+            있고, &apos;길게&apos;·&apos;아주 길게&apos;에서 넘친 {LENGTH_UNIT_CHARS}자마다 모델 가격의 {LENGTH_UNIT_RATE * 100}%(최소 1{p})를
+            더해요. 출력 상한·제한 시간에 끊긴 답변은 추가 차감이 없고, 본문이 {TRUNCATED_REFUND_CHARS.toLocaleString()}자보다 짧으면 기본
+            차감도 돌려드려요. 무료 모델에는 붙지 않아요.
+          </p>
         </div>
 
         <div className="flex flex-col gap-2">

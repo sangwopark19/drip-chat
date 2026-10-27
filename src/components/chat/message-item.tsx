@@ -38,6 +38,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { CharacterImage, MessageAttachment } from "@/db/schema";
 import { findEmotionImage, parseAssistantText, statusLineOf } from "@/lib/chat-format";
 import { shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
+import type { ReplyReceipt } from "@/lib/chat/generation-types";
+import { LENGTH_INCLUDED_CHARS, POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { MessageBody } from "./message-body";
 
@@ -86,7 +88,58 @@ type Props = {
   imageLoading: boolean;
   audio: "idle" | "loading" | "playing";
   actions: MessageActions;
+  /** 이 화면이 방금 받은 답변의 실제 차감 내역 (지금 보이는 답변일 때만) */
+  receipt?: ReplyReceipt;
 };
+
+/** 답변 아래 차감 내역: 본문 글자 수와 이번 답변으로 실제 차감된 드립 */
+function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
+  const charged = receipt.base + receipt.length - receipt.refunded;
+  const over = Math.max(0, receipt.chars - LENGTH_INCLUDED_CHARS);
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span tabIndex={0} className="ml-1 shrink-0 rounded px-1 text-[11px] text-muted-foreground tabular-nums">
+          {receipt.chars.toLocaleString()}자 · {charged.toLocaleString()}
+          {POINT_NAME}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="flex max-w-64 flex-col gap-1 text-xs">
+        <p className="font-semibold">이번 답변 차감</p>
+        <p className="flex justify-between gap-4">
+          <span>본문 (상태 태그 제외, 공백 포함)</span>
+          <span>{receipt.chars.toLocaleString()}자</span>
+        </p>
+        <p className="flex justify-between gap-4">
+          <span>기본</span>
+          <span>
+            {receipt.base.toLocaleString()}
+            {POINT_NAME}
+          </span>
+        </p>
+        {receipt.length > 0 && (
+          <p className="flex justify-between gap-4">
+            <span>답변 길이 ({over.toLocaleString()}자 넘침)</span>
+            <span>
+              +{receipt.length.toLocaleString()}
+              {POINT_NAME}
+            </span>
+          </p>
+        )}
+        {receipt.refunded > 0 && (
+          <p className="flex justify-between gap-4">
+            <span>끊긴 답변 환불</span>
+            <span>
+              −{receipt.refunded.toLocaleString()}
+              {POINT_NAME}
+            </span>
+          </p>
+        )}
+        {receipt.truncated && receipt.refunded === 0 && <p className="opacity-80">중간에 끊긴 답변이라 답변 길이 추가 차감은 받지 않았어요.</p>}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
 
 function IconAction({
   label,
@@ -267,6 +320,7 @@ function MessageItemInner(props: Props) {
         </>
       )}
       {menu}
+      {props.receipt && <ReceiptBadge receipt={props.receipt} />}
     </div>
   );
 

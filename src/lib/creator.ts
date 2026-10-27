@@ -158,8 +158,8 @@ export async function spendStars(userId: string, amount: number, type: StarTxTyp
 // ── 일일 정산 ───────────────────────────────────────────────────────────
 
 /**
- * KST day 하루 동안 다른 사용자가 캐릭터 대화에 쓴 유료 드립(환불 차감)을 거래 원장으로 집계해 스타를 적립한다.
- * 메시지를 지우거나 지난 답변을 재생성해도 실제로 쓴 날짜·금액 기준으로 정산된다.
+ * KST day 하루 동안 다른 사용자가 캐릭터 대화에 쓴 유료 드립(답변 길이 추가 차감 포함, 환불 차감)을 거래 원장으로 집계해 스타를 적립한다.
+ * 메시지를 지우거나 지난 답변을 재생성해도 실제로 쓴 날짜·금액 기준으로 정산된다. 대화 수(chats)는 대화 차감 건만 센다.
  * (day, characterId) 기본키로 같은 날을 두 번 정산하지 않고, 기록과 적립을 한 트랜잭션으로 묶는다.
  */
 export async function settleCreatorEarnings(day: string) {
@@ -183,7 +183,7 @@ export async function settleCreatorEarnings(day: string) {
       and(
         gte(pointTransactions.createdAt, start),
         lt(pointTransactions.createdAt, end),
-        inArray(pointTransactions.type, ["chat", "refund"]),
+        inArray(pointTransactions.type, ["chat", "length", "refund"]),
         ne(pointTransactions.userId, characters.creatorId),
       ),
     )
