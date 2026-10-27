@@ -17,6 +17,7 @@ import {
   Pause,
   Pencil,
   RefreshCw,
+  Slash,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -36,7 +37,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CharacterImage, MessageAttachment } from "@/db/schema";
-import { findEmotionImage, parseAssistantText, statusLineOf } from "@/lib/chat-format";
+import { findEmotionImage, parseAssistantText, parseShortcut, statusLineOf } from "@/lib/chat-format";
 import { shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
 import type { ReplyReceipt } from "@/lib/chat/generation-types";
 import { LENGTH_INCLUDED_CHARS, POINT_NAME } from "@/lib/config";
@@ -339,18 +340,29 @@ function MessageItemInner(props: Props) {
   );
 
   if (role === "user") {
+    // 단축어는 명령 대신 칩으로 보여 준다. 수정 창에는 명령째 원문이 들어가 지우면 다시 생성할 때 지시도 빠진다.
+    const { shortcut, rest } = parseShortcut(text);
+    const userBody = shortcut ? rest : text;
+    const shortcutChip = shortcut && (
+      <span className="inline-flex w-fit items-center gap-1 rounded-full bg-background/70 px-2 py-0.5 text-[11px] font-medium text-primary">
+        <Slash className="size-3" />
+        {shortcut.label}
+      </span>
+    );
     return (
       <div className={cn("group flex flex-col gap-1", props.storyMode ? "items-stretch" : "items-end")}>
         {editing ? (
           editor
         ) : props.storyMode ? (
-          <div className="rounded-xl border-l-2 border-primary/50 bg-muted/40 px-4 py-2.5">
-            <p className="mb-1 text-[11px] font-semibold text-primary">{props.userName}</p>
-            <MessageBody text={text} className={props.textSizeClass} />
+          <div className="flex flex-col gap-1 rounded-xl border-l-2 border-primary/50 bg-muted/40 px-4 py-2.5">
+            <p className="text-[11px] font-semibold text-primary">{props.userName}</p>
+            {shortcutChip}
+            {userBody && <MessageBody text={userBody} className={props.textSizeClass} />}
           </div>
         ) : (
-          <div className={cn("max-w-[85%] rounded-2xl rounded-tr-md px-4 py-2.5 ring-1", props.bubbleClass)}>
-            <MessageBody text={text} className={props.textSizeClass} />
+          <div className={cn("flex max-w-[85%] flex-col gap-1.5 rounded-2xl rounded-tr-md px-4 py-2.5 ring-1", props.bubbleClass)}>
+            {shortcutChip}
+            {userBody && <MessageBody text={userBody} className={props.textSizeClass} />}
           </div>
         )}
         <div className={cn("flex justify-end opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100", props.storyMode && "justify-start")}>

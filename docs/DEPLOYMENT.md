@@ -31,6 +31,16 @@
 
 - `vercel.json`: `framework: "nextjs"`를 명시합니다. CLI로 만든 프로젝트는 프리셋이 `Other`로 잡혀 정적 `public` 폴더만 배포될 수 있습니다.
 - `.vercelignore`: CLI 배포 때 `.env*`(로컬 비밀값·localhost 주소), `.data`(로컬 DB), 빌드 산출물을 올리지 않습니다. `.env.local`이 올라가면 Vercel에 없는 값(예: `BETTER_AUTH_URL=http://localhost:3000`)이 빌드에 섞입니다.
+- 설치: Vercel 빌드는 lockfile을 보고 `pnpm install`을 돌려 devDependencies까지 설치합니다(프로젝트에 `NODE_ENV=production`이 없을 때). 빌드에만 쓰는 Tailwind(`tailwindcss`·`@tailwindcss/turbopack`), `shadcn`(`globals.css`가 불러오는 `shadcn/tailwind.css`), TypeScript가 devDependencies에 있으므로 Vercel 환경 변수에 `NODE_ENV`를 넣거나 설치 명령을 `pnpm install --prod`로 바꾸지 않습니다. 이 패키지들은 서버 추적(nft)에 들어가지 않습니다.
+
+## 의존성 보안 경고 (`pnpm audit`)
+
+2026-10-27 기준 `pnpm audit`·`pnpm audit --prod` 모두 0건입니다. 하위 의존성 경고는 먼저 상위 패키지를 범위 안에서 올려 없애고, 그래도 남는 것만 `package.json`의 `pnpm.overrides`로 막습니다. override는 아래 제거 조건이 되면 지우고 `pnpm install`·`pnpm audit`으로 다시 확인합니다.
+
+| override | 막는 것 | 제거 조건 |
+| --- | --- | --- |
+| `"undici": ">=7.30.1 <8"` | undici 7.30.0 권고 3건. `@ai-sdk/provider-utils`(`^7.29.0`)·`shadcn`·`@shadcn/registry`(`^7.29.1`)·`@dotenvx/dotenvx`(`^7.11.0`)가 아직 7.30.0을 허용합니다 | 네 패키지의 undici 하한이 모두 7.30.1 이상이 될 때 |
+| `"drizzle-kit@0.31>@esbuild-kit/esm-loader": "-"` | drizzle-kit 0.31이 선언만 하고 코드에서 쓰지 않는(지원 종료된) `@esbuild-kit/esm-loader`를 빼서, 그 아래 esbuild 0.18.20 권고([GHSA-67mh-4wv8-2f99](https://github.com/advisories/GHSA-67mh-4wv8-2f99))를 없앱니다. drizzle-kit은 자기 esbuild 0.25로 설정·스키마를 읽습니다 | drizzle-kit을 0.31 밖(1.0 등)으로 올리면 이 override는 더 적용되지 않으니 그때 지웁니다. 0.31 패치가 `@esbuild-kit`을 쓰기 시작하면(`grep -rl esbuild-kit node_modules/drizzle-kit`에 `package.json` 말고 다른 파일이 나오면) 바로 지웁니다. CI 마이그레이션 리허설이 drizzle-kit을 실행하므로 깨지면 거기서 드러납니다 |
 
 ## CI (GitHub Actions)
 
