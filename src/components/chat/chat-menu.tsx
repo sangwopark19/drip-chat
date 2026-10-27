@@ -64,7 +64,8 @@ export function ChatMenu(props: {
   notes: UserNoteItem[];
   setNotes: (updater: (notes: UserNoteItem[]) => UserNoteItem[]) => void;
   supportsReasoning: boolean;
-  freeModel: boolean;
+  /** 지금 고른 모델의 기본 차감 (모르면 undefined) */
+  modelCost: number | undefined;
   sceneImageCost: number | null;
   explicitScene: boolean;
   hasMemoryPass: boolean;
@@ -269,7 +270,7 @@ export function ChatMenu(props: {
         patchRoom={patchRoom}
         character={character}
         supportsReasoning={props.supportsReasoning}
-        freeModel={props.freeModel}
+        modelCost={props.modelCost}
         sceneImageCost={props.sceneImageCost}
         explicitScene={props.explicitScene}
       />

@@ -126,13 +126,34 @@ export const CHARGE_PRODUCTS = [
   { id: "drip-50000", amount: 50000, bonus: 7500, price: 50000 },
 ] as const;
 
-/** 답변 길이. surcharge는 기본 차감에 더하는 드립 (무료 모델에는 붙지 않는다) */
+/**
+ * 답변 길이 추가 차감(답변이 끝난 뒤 실제 본문 글자 수로 받는다, lib/chat/pricing.ts의 lengthCharge, 2026-10-27 결정).
+ * 기본 차감에 본문 LENGTH_INCLUDED_CHARS자가 들어 있고, 추가 차감이 있는 단계에서만 그보다 긴 본문을 다 채운 LENGTH_UNIT_CHARS자마다
+ * 모델 가격 × LENGTH_UNIT_RATE(반올림, 최소 1드립)씩 받는다. 무료 모델에는 붙지 않는다.
+ * 글자 수는 화면에 보이는 본문이라 이용자가 직접 셀 수 있고, 숨은 추론 토큰은 세지 않는다(기본 가격에 들어 있다).
+ */
+export const LENGTH_INCLUDED_CHARS = 1500;
+export const LENGTH_UNIT_CHARS = 100;
+export const LENGTH_UNIT_RATE = 0.05;
+/** 출력 상한·제한 시간에 잘린 답변은 추가 차감을 받지 않고, 본문이 이보다 짧으면 기본 차감까지 돌려준다(커뮤니티 하한 1,000자) */
+export const TRUNCATED_REFUND_CHARS = 1000;
+
+/**
+ * 답변 길이. chars는 본문(상태 태그 제외, 공백 포함) 목표 글자 수로, 프롬프트에 그대로 지시하고 모델별 출력 상한도 이 값으로 정한다
+ * (lib/ai/reply-budget.ts). billedChars는 추가 차감을 셀 본문 글자 수의 상한(목표의 1.2배)으로, 보내기 전에 보여 주는 '최대'를 넘지 않게 한다.
+ * 0이면 추가 차감이 없다('짧게'·'보통'은 모델이 넘쳐 써도 기본만 받는다).
+ */
 export const OUTPUT_LEVELS = [
-  { value: 1, label: "짧게", hint: "1~2문단", maxTokens: 600, surcharge: 0 },
-  { value: 2, label: "보통", hint: "3~4문단", maxTokens: 1200, surcharge: 0 },
-  { value: 3, label: "길게", hint: "5문단 이상", maxTokens: 2400, surcharge: 10 },
-  { value: 4, label: "아주 길게", hint: "8문단 이상", maxTokens: 4000, surcharge: 20 },
+  { value: 1, label: "짧게", chars: 800, hint: "약 800자", billedChars: 0 },
+  { value: 2, label: "보통", chars: 1500, hint: "약 1,500자", billedChars: 0 },
+  { value: 3, label: "길게", chars: 3000, hint: "약 3,000자", billedChars: 3600 },
+  { value: 4, label: "아주 길게", chars: 5000, hint: "약 5,000자", billedChars: 6000 },
 ] as const;
+/**
+ * 기본 답변 길이 '보통'(약 1,500자). 커뮤니티(AI 채팅 여성향 갤러리)는 1,000자 미만을 짧다고 보고 1,500~2,500자에 만족한다(2026-10-27 결정).
+ * 이미 고른 기기는 그 값을 그대로 쓴다.
+ */
+export const DEFAULT_OUTPUT_LEVEL: OutputLevel = 2;
 
 /** 캐릭터 응답 언어 */
 export const OUTPUT_LANGUAGES = [

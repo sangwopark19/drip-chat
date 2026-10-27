@@ -26,6 +26,7 @@ const POINT_TX_LABEL: Record<string, string> = {
   checkin: "출석",
   charge: "충전",
   chat: "대화",
+  length: "답변 길이",
   refund: "환불",
   admin: "운영자 조정",
   generate: "자동 생성",

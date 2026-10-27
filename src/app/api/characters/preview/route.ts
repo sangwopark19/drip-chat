@@ -10,8 +10,9 @@ import {
   type PromptTurn,
 } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
+import { replyMaxTokens } from "@/lib/ai/reply-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
-import { LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT, SCENARIOS_MAX, type OutputLevel } from "@/lib/config";
+import { DEFAULT_OUTPUT_LEVEL, LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT, SCENARIOS_MAX, type OutputLevel } from "@/lib/config";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
@@ -104,6 +105,8 @@ export async function POST(req: Request) {
   const opening = scenarioOpening(scenario, { user: userName, char: draft.name }, draft.images);
   const history: PromptTurn[] = opening ? [{ role: "assistant", content: opening }, ...turns] : turns;
 
+  // 제작자 권장 설정이 있으면 실제 대화처럼 적용해 본다.
+  const outputLevel = (draft.chatSettings.outputLevel ?? DEFAULT_OUTPUT_LEVEL) as OutputLevel;
   const system = buildSystemPrompt({
     character: {
       name: draft.name,
@@ -115,8 +118,7 @@ export async function POST(req: Request) {
     },
     scenario,
     persona: { name: userName, description: "" },
-    // 제작자 권장 설정이 있으면 실제 대화처럼 적용해 본다.
-    outputLevel: (draft.chatSettings.outputLevel ?? 2) as OutputLevel,
+    outputLevel,
     storyMode: Boolean(draft.chatSettings.storyMode),
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
   });
@@ -131,6 +133,7 @@ export async function POST(req: Request) {
   const modelMessages: ModelMessage[] = withFormatReminder(history, draft.images, {
     context,
     placement: contextPlacement(model.id),
+    outputLevel,
   }).map((t) => ({ role: t.role, content: t.content }));
   // 일부 모델은 첫 메시지가 user여야 하므로 본 채팅(lib/chat/context.ts)과 같은 시작 신호를 넣는다.
   if (modelMessages[0]?.role === "assistant") modelMessages.unshift({ role: "user", content: "(대화를 시작합니다)" });
@@ -144,7 +147,7 @@ export async function POST(req: Request) {
     // 요청 본문의 메시지는 user·assistant만 받으므로 system은 서버가 만든 턴 문맥뿐이다.
     allowSystemInMessages: true,
     providerOptions: veniceOptions({ thinking: "none", model }),
-    maxOutputTokens: 1200,
+    maxOutputTokens: replyMaxTokens({ model, outputLevel, thinking: "none" }),
     temperature: 0.9,
     abortSignal: req.signal,
     // 스트림 중간 오류면 onError 뒤 사용량 없는 onEnd가 다시 온다. 원가는 한 번만 남긴다.

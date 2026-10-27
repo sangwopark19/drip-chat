@@ -5,6 +5,9 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
   FREE_MEMORY_LIMIT,
+  LENGTH_INCLUDED_CHARS,
+  LENGTH_UNIT_CHARS,
+  LENGTH_UNIT_RATE,
   MEMORY_LIMITS,
   OUTPUT_LANGUAGES,
   OUTPUT_LEVELS,
@@ -14,6 +17,7 @@ import {
   type OutputLevel,
   type ThinkingLevel,
 } from "@/lib/config";
+import { lengthUnitCost, maxLengthCharge } from "@/lib/chat/pricing";
 import { cn } from "@/lib/utils";
 import { useChatSettings, type TextSize } from "./settings-store";
 
@@ -122,17 +126,26 @@ export function SwitchRow({
 export function DeviceSettingsFields({
   supportsReasoning = true,
   fixed = {},
-  freeModel = false,
+  modelCost,
 }: {
   supportsReasoning?: boolean;
   fixed?: { outputLevel?: number; thinkingLevel?: string };
-  /** 무료 모델이면 답변 길이 추가 차감이 없다 */
-  freeModel?: boolean;
+  /** 지금 고른 모델의 기본 차감. 답변 길이 추가 차감을 드립으로 보여 준다(모르면 비율로, 0이면 무료 모델) */
+  modelCost?: number;
 }) {
   const settings = useChatSettings();
   const outputLevel = fixed.outputLevel ?? settings.outputLevel;
   const thinkingLevel = fixed.thinkingLevel ?? settings.thinkingLevel;
   const level = OUTPUT_LEVELS.find((l) => l.value === outputLevel) ?? OUTPUT_LEVELS[1];
+  const freeModel = modelCost === 0;
+  /** 답변 뒤 실제 본문 길이로 추가 차감을 받는 단계 ('길게'·'아주 길게') */
+  const metered = (l: (typeof OUTPUT_LEVELS)[number]) => l.billedChars > LENGTH_INCLUDED_CHARS;
+  /** 답변 길이 추가 차감 설명: 모델 가격을 알면 드립, 모르면 모델 가격 대비 비율 */
+  const lengthHint = (l: (typeof OUTPUT_LEVELS)[number]) =>
+    `본문이 ${LENGTH_INCLUDED_CHARS.toLocaleString()}자를 넘으면 ${LENGTH_UNIT_CHARS}자마다 ` +
+    (modelCost === undefined
+      ? `모델 가격의 ${LENGTH_UNIT_RATE * 100}%를 답변이 끝난 뒤 실제 글자 수로 받아요(${l.billedChars.toLocaleString()}자까지).`
+      : `${lengthUnitCost(modelCost)}${POINT_NAME}, 최대 ${maxLengthCharge(modelCost, l.value)}${POINT_NAME}을 답변이 끝난 뒤 실제 글자 수로 받아요.`);
 
   return (
     <div className="flex flex-col gap-5">
@@ -151,9 +164,9 @@ export function DeviceSettingsFields({
         hint={
           freeModel
             ? `${level.hint} · 무료 모델은 길이 추가 차감이 없어요.`
-            : level.surcharge > 0
-              ? `${level.hint} · 메시지마다 ${level.surcharge}${POINT_NAME}이 더해져요.`
-              : `${level.hint} · 추가 차감 없음`
+            : metered(level)
+              ? `${level.hint} · ${lengthHint(level)}`
+              : `${level.hint} · 길게 나와도 추가 차감 없음`
         }
       >
         <Segmented
@@ -165,7 +178,11 @@ export function DeviceSettingsFields({
             label: (
               <span className="flex flex-col leading-tight">
                 {o.label}
-                {o.surcharge > 0 && !freeModel && <span className="text-[10px] opacity-70">+{o.surcharge}</span>}
+                {metered(o) && !freeModel && (
+                  <span className="text-[10px] opacity-70">
+                    {modelCost === undefined ? "+초과분" : `최대 +${maxLengthCharge(modelCost, o.value)}`}
+                  </span>
+                )}
               </span>
             ),
           }))}

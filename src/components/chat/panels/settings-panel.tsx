@@ -18,7 +18,7 @@ export function SettingsPanel({
   patchRoom,
   character,
   supportsReasoning,
-  freeModel,
+  modelCost,
   sceneImageCost,
   explicitScene,
 }: {
@@ -28,7 +28,8 @@ export function SettingsPanel({
   patchRoom: (patch: Partial<RoomState>) => void;
   character: ChatCharacter;
   supportsReasoning: boolean;
-  freeModel: boolean;
+  /** 지금 고른 모델의 기본 차감 (모르면 undefined) */
+  modelCost: number | undefined;
   sceneImageCost: number | null;
   /** 성인 장면 모드 (본문 장면 이미지를 켤 수 있다) */
   explicitScene: boolean;
@@ -195,7 +196,7 @@ export function SettingsPanel({
           <p className="text-xs font-semibold text-muted-foreground">이 기기의 모든 대화</p>
           <DeviceSettingsFields
             supportsReasoning={supportsReasoning}
-            freeModel={freeModel}
+            modelCost={modelCost}
             fixed={{ outputLevel: character.chatSettings.outputLevel, thinkingLevel: character.chatSettings.thinkingLevel }}
           />
         </div>

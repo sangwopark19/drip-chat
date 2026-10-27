@@ -1,10 +1,11 @@
 import { Brain } from "lucide-react";
 import type { PublicModel } from "@/lib/ai/models";
+import { lengthUnitCost } from "@/lib/chat/pricing";
 import { POINT_NAME } from "@/lib/config";
 import { TierBadge } from "./tier-badge";
 
-/** 모델별 메시지 1회 차감 안내 */
-export function ModelCostTable({ models }: { models: PublicModel[] }) {
+/** 모델별 메시지 1회 차감 안내. lengthUnit: 답변 길이 추가 차감(넘친 본문 100자당)도 보여 준다 */
+export function ModelCostTable({ models, lengthUnit = false }: { models: PublicModel[]; lengthUnit?: boolean }) {
   if (models.length === 0) {
     return <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">사용 가능한 모델이 아직 없어요.</p>;
   }
@@ -16,6 +17,7 @@ export function ModelCostTable({ models }: { models: PublicModel[] }) {
             <th className="px-4 py-2.5 text-left font-medium">모델</th>
             <th className="hidden px-4 py-2.5 text-left font-medium sm:table-cell">등급</th>
             <th className="px-4 py-2.5 text-right font-medium">메시지당</th>
+            {lengthUnit && <th className="px-4 py-2.5 text-right font-medium">넘친 100자당</th>}
           </tr>
         </thead>
         <tbody className="divide-y">
@@ -45,6 +47,11 @@ export function ModelCostTable({ models }: { models: PublicModel[] }) {
                   </>
                 )}
               </td>
+              {lengthUnit && (
+                <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-muted-foreground">
+                  {m.cost === 0 ? "—" : `+${lengthUnitCost(m.cost).toLocaleString()}${POINT_NAME}`}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

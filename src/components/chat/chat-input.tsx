@@ -16,7 +16,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { parseShortcut, SHORTCUTS, type Shortcut } from "@/lib/chat-format";
-import { LOREBOOK_EXTRA_COST, LOREBOOK_FREE_ENTRIES, CHAT_MESSAGE_MAX, POINT_NAME } from "@/lib/config";
+import {
+  CHAT_MESSAGE_MAX,
+  LENGTH_INCLUDED_CHARS,
+  LENGTH_UNIT_CHARS,
+  LOREBOOK_EXTRA_COST,
+  LOREBOOK_FREE_ENTRIES,
+  POINT_NAME,
+} from "@/lib/config";
 import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import { costLabel, ModelPicker } from "./model-picker";
@@ -24,10 +31,16 @@ import type { ChatModelInfo, ChatPass } from "./types";
 
 export type CostBreakdown = {
   base: number;
-  surcharge: number;
   note: number;
   memory: number;
+  /** 보내기 전에 받는 몫 */
   total: number;
+  /** 답변이 끝난 뒤 실제 본문 길이로 더 받을 수 있는 답변 길이 추가 차감의 최대 (0이면 없음) */
+  lengthMax: number;
+  /** 넘친 본문 100자당 추가 차감 */
+  lengthUnit: number;
+  /** 추가 차감을 세는 본문 글자 수 상한 (지금 답변 길이 단계) */
+  lengthUpTo: number;
   coveredByPass: boolean;
   /** 로어북을 무료 개수보다 많이 적용할 수 있는지 */
   lorebookExtra: boolean;
@@ -336,29 +349,37 @@ export function ChatInput(props: Props) {
   );
 }
 
+/** 보내기 전 예상 차감. 답변 길이 추가 차감이 있는 단계면 답변 뒤에 받을 수 있는 최대까지 더해 '최대'로 보여 준다 */
 function CostChip({ cost, bonusOnly, imageCost }: { cost: CostBreakdown; bonusOnly: boolean; imageCost: number }) {
   const rows = [
-    { label: cost.coveredByPass ? "기본 (무제한 이용권 적용)" : "기본", value: cost.base },
-    { label: "답변 길이", value: cost.surcharge },
-    { label: "유저노트 확장", value: cost.note },
-    { label: "세부기억 추가", value: cost.memory },
-    { label: "장면 이미지", value: imageCost },
-  ].filter((r, i) => i === 0 || r.value > 0);
+    { label: cost.coveredByPass ? "기본 (무제한 이용권 적용)" : "기본", value: costLabel(cost.base), show: true },
+    { label: "유저노트 확장", value: costLabel(cost.note), show: cost.note > 0 },
+    { label: "세부기억 추가", value: costLabel(cost.memory), show: cost.memory > 0 },
+    { label: "장면 이미지", value: costLabel(imageCost), show: imageCost > 0 },
+    { label: "답변 길이 (답변 뒤)", value: `최대 +${costLabel(cost.lengthMax)}`, show: cost.lengthMax > 0 },
+  ].filter((r) => r.show);
+  const atMost = cost.lengthMax > 0;
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <button type="button" className="ml-auto shrink-0 rounded-full px-2 py-1 text-[11px] text-muted-foreground hover:bg-accent">
-          예상 {costLabel(cost.total + imageCost)}
+          {atMost ? "최대" : "예상"} {costLabel(cost.total + imageCost + cost.lengthMax)}
         </button>
       </TooltipTrigger>
       <TooltipContent className="flex max-w-64 flex-col gap-1 text-xs">
-        <p className="font-semibold">메시지 1회 예상 차감</p>
+        <p className="font-semibold">메시지 1회 {atMost ? "최대 " : ""}예상 차감</p>
         {rows.map((r) => (
           <p key={r.label} className="flex justify-between gap-4">
             <span>{r.label}</span>
-            <span>{costLabel(r.value)}</span>
+            <span>{r.value}</span>
           </p>
         ))}
+        {atMost && (
+          <p className="opacity-80">
+            본문이 {LENGTH_INCLUDED_CHARS.toLocaleString()}자를 넘으면 {LENGTH_UNIT_CHARS}자마다 {costLabel(cost.lengthUnit)}을 답변이 끝난 뒤 실제
+            글자 수로 받아요({cost.lengthUpTo.toLocaleString()}자까지).
+          </p>
+        )}
         {cost.lorebookExtra && (
           <p className="opacity-80">
             로어북이 {LOREBOOK_FREE_ENTRIES}개보다 많이 적용되면 실제 적용된 개수만큼 개당 {LOREBOOK_EXTRA_COST}

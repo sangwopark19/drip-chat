@@ -35,10 +35,10 @@ import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
 import { parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
-import type { GenerationEnd, GenerationInfo, StopResult } from "@/lib/chat/generation-types";
+import type { GenerationEnd, GenerationInfo, ReplyReceipt, StopResult } from "@/lib/chat/generation-types";
 import type { RoomSync } from "@/lib/chat/room-event-types";
 import { messageCost } from "@/lib/chat/pricing";
-import { BUBBLE_COLORS, LOREBOOK_FREE_ENTRIES, POINT_NAME } from "@/lib/config";
+import { BUBBLE_COLORS, LOREBOOK_FREE_ENTRIES, OUTPUT_LEVELS, POINT_NAME, TRUNCATED_REFUND_CHARS } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { BranchDialog, DirectionDialog, FeedbackDialog, ModelRegenerateDialog, SceneImageConfirm } from "./chat-dialogs";
 import { ChatInput, type CostBreakdown } from "./chat-input";
@@ -160,6 +160,8 @@ export function ChatView(props: ChatViewProps) {
   const generationRef = useRef<GenerationInfo | null>(props.activeGeneration);
   /** 서버가 알려 준 생성 결과 (스트림 끝 data-end) */
   const endRef = useRef<GenerationEnd | null>(null);
+  /** 이 화면이 받은 마지막 답변의 실제 차감 내역 (그 답변이 보이는 동안 답변 아래에 보여 준다) */
+  const [receipt, setReceipt] = useState<{ messageId: string; text: string; receipt: ReplyReceipt } | null>(null);
   /** 들어왔을 때 생성 중이던 답변을 이어 받는 중 (이어보기 응답이 오기 전에도 입력을 막는다) */
   const [resuming, setResuming] = useState(Boolean(props.activeGeneration));
   /** 화면이 다시 붙으면 이어 받을 답변이 있다 (첫 진입, 또는 받던 중 화면이 떨어짐) */
@@ -303,7 +305,17 @@ export function ChatView(props: ChatViewProps) {
     transport,
     generateId: createIdGenerator({ prefix: "u", size: 18 }),
     onData: (part) => {
-      if (part.type === "data-points") setPoints(part.data.balance);
+      if (part.type === "data-points") {
+        setPoints(part.data.balance);
+        // 잔액이 긴 답변의 '최대' 추가 차감에 못 미치면 서버가 낮은 길이로 만든다.
+        const requested = character.chatSettings.outputLevel ?? useChatSettings.getState().outputLevel;
+        const used = OUTPUT_LEVELS.find((l) => l.value === part.data.outputLevel);
+        if (used && used.value < requested) {
+          toast.message(`${POINT_NAME}이 모자라 이번 답변은 '${used.label}' 길이로 만들어요`, {
+            description: `'길게'·'아주 길게'는 답변 뒤에 받을 수 있는 최대 추가 차감만큼 ${POINT_NAME}이 있어야 해요.`,
+          });
+        }
+      }
       if (part.type === "data-generation") {
         // 서버가 정한 답변 ID·종류 (이어 받을 때는 여기서 처음 안다)
         generationRef.current = part.data;
@@ -359,6 +371,17 @@ export function ChatView(props: ChatViewProps) {
       if (!stopped) toast.error(`빈 응답이 와서 ${POINT_NAME}을 돌려드렸어요.`);
       else if (end.refunded) toast.message(`답변이 나오기 전에 멈춰서 ${POINT_NAME}을 돌려드렸어요.`);
       return;
+    }
+    // 답변 뒤 정산(답변 길이 추가 차감·끊긴 짧은 답변 환불)이 끝난 차감 내역
+    if (end?.receipt) {
+      const r = end.receipt;
+      setPoints(r.balance);
+      setReceipt({ messageId: id, text, receipt: r });
+      if (r.refunded > 0) {
+        toast.message(`답변이 중간에 끊겨 ${r.refunded.toLocaleString()}${POINT_NAME}을 돌려드렸어요`, {
+          description: `본문이 ${TRUNCATED_REFUND_CHARS.toLocaleString()}자보다 짧게 끊긴 답변은 차감하지 않아요. 답변은 그대로 남겨 둘게요.`,
+        });
+      }
     }
     // 이어쓰기 응답은 직전 답변 뒤에 이어 붙어 오므로 이번 단계만 남긴다.
     if (kind === "continue") {
@@ -593,14 +616,19 @@ export function ChatView(props: ChatViewProps) {
   const cost: CostBreakdown | null = useMemo(() => {
     if (!selectedModel) return null;
     const note = notes.find((n) => n.id === room.userNoteId);
+    const outputLevel = character.chatSettings.outputLevel ?? settings.outputLevel;
     const price = messageCost({
       model: selectedModel,
-      outputLevel: character.chatSettings.outputLevel ?? settings.outputLevel,
+      outputLevel,
       unlimitedPass: props.passes.some((p) => p.kind === "unlimited"),
       noteExtended: Boolean(note?.extended),
       memoryChunks: room.detailedMemory && hasMemoryPass ? room.memoryChunks : 0,
     });
-    return { ...price, lorebookExtra: character.lorebookCount > LOREBOOK_FREE_ENTRIES && room.lorebookLimit > LOREBOOK_FREE_ENTRIES };
+    return {
+      ...price,
+      lengthUpTo: OUTPUT_LEVELS.find((l) => l.value === outputLevel)?.billedChars ?? 0,
+      lorebookExtra: character.lorebookCount > LOREBOOK_FREE_ENTRIES && room.lorebookLimit > LOREBOOK_FREE_ENTRIES,
+    };
   }, [selectedModel, notes, room, character, settings.outputLevel, props.passes, hasMemoryPass]);
 
   // ── 스크롤 · 상단 바 자동 숨김(모바일) ─────────────────────────────────
@@ -950,7 +978,7 @@ export function ChatView(props: ChatViewProps) {
           notes={notes}
           setNotes={(updater) => setNotes(updater)}
           supportsReasoning={Boolean(selectedModel?.supportsReasoning)}
-          freeModel={selectedModel?.cost === 0}
+          modelCost={selectedModel?.cost}
           sceneImageCost={props.sceneImageCost}
           explicitScene={props.explicitScene}
           hasMemoryPass={hasMemoryPass}
@@ -1010,12 +1038,13 @@ export function ChatView(props: ChatViewProps) {
               {messages.map((m, i) => {
                 const isLast = i === messages.length - 1;
                 const extra = extras[m.id];
+                const text = textOf(m);
                 return (
                   <MessageItem
                     key={m.id}
                     id={m.id}
                     role={m.role === "user" ? "user" : "assistant"}
-                    text={textOf(m)}
+                    text={text}
                     characterName={character.name}
                     userName={props.persona.name}
                     avatarUrl={avatar}
@@ -1036,6 +1065,7 @@ export function ChatView(props: ChatViewProps) {
                     imageLoading={imageLoading.includes(m.id)}
                     audio={audio?.id === m.id ? audio.state : "idle"}
                     actions={actions}
+                    receipt={receipt?.messageId === m.id && receipt.text === text ? receipt.receipt : undefined}
                   />
                 );
               })}
