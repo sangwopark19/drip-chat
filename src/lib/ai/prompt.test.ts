@@ -278,3 +278,61 @@ describe("성인 콘텐츠 수위", () => {
     for (const value of [undefined, null, "", "STANDARD", "none", 1, true]) assert.equal(parseAdultContentLevel(value), "explicit");
   });
 });
+
+describe("페르소나 성별과 동성 관계", () => {
+  const promptFor = (gender?: string, name = names.user) =>
+    buildSystemPrompt({ character, persona: { name, description: "긴 흑발을 낮게 묶었다", gender }, outputLevel: 2, adultLevel: null });
+  const contextFor = (userGender?: string) => buildTurnContext({ keywordBooks: [], names, history: [{ role: "user", content: "안녕" }], userGender });
+
+  const rulesOf = (system: string) => system.slice(0, system.indexOf("# 캐릭터 정보"));
+
+  it("남성 페르소나는 플랫폼 규칙에서 부를 말을 정하고 여성 호칭·묘사를 막으며, 매 턴 문맥에 짧게 다시 알린다", () => {
+    const system = promptFor("male");
+    const rules = rulesOf(system);
+    assert.match(rules, /- 민준은 남성이다\. 민준을 부를 때는 이름이나 남성에게 맞는 호칭을 쓰고 '그녀'·아가씨·언니·누나처럼 여성을 가리키는 말은 쓰지 않으며/);
+    assert.match(rules, /외모·옷차림·말투가 여성스럽게 설정돼 있어도 성별은 바뀌지 않는다/);
+    assert.equal(system.match(/남성이다/g)?.length, 1, "상대 정보 절에 같은 지시를 다시 넣지 않는다");
+    assert.equal(
+      contextFor("male"),
+      "# 고정 설정\n- 민준은 남성이다. 이름이나 남성에게 맞는 호칭으로 부르고, '그녀'·아가씨·언니·누나 같은 여성 호칭과 여성의 몸 묘사는 쓰지 않는다.",
+    );
+  });
+
+  it("여성 페르소나도 같은 방식으로 고정하고, 이름 받침에 맞춰 조사를 바꾼다", () => {
+    assert.match(rulesOf(promptFor("female", "지우")), /- 지우는 여성이다\. 지우를 부를 때는 이름이나 여성에게 맞는 호칭을 쓰고 남성을 가리키는 말은 쓰지 않으며/);
+    assert.equal(contextFor("female"), "# 고정 설정\n- 민준은 여성이다. 이름이나 여성에게 맞는 호칭으로 부르고, 남성 호칭과 남성의 몸 묘사는 쓰지 않는다.");
+  });
+
+  it("성별을 정하지 않으면 성별 지시와 문맥 알림이 없고 플랫폼 규칙에 빈 줄도 생기지 않는다", () => {
+    for (const gender of [undefined, ""]) {
+      const system = promptFor(gender);
+      assert.doesNotMatch(system, /남성이다|여성이다/);
+      assert.ok(rulesOf(system).trimEnd().split("\n").every(Boolean), "빈 줄 없음");
+      assert.equal(contextFor(gender), "");
+    }
+  });
+
+  it("성별 알림은 마지막 사용자 턴에만 붙고 이전 기록에는 남지 않는다", () => {
+    const turns: PromptTurn[] = [
+      { role: "user", content: "안녕" },
+      { role: "assistant", content: "응" },
+      { role: "user", content: "다시 왔어" },
+    ];
+    const messages = withFormatReminder(turns, character.images, { context: contextFor("male") });
+    assert.ok(messages[2].content.startsWith("다시 왔어\n\n<context>\n# 고정 설정\n- 민준은 남성이다."));
+    assert.deepEqual(messages.slice(0, 2), turns.slice(0, 2));
+  });
+
+  it("동성 관계 기본 지시는 성별·수위와 관계없이 플랫폼 규칙에 들어간다", () => {
+    for (const system of [promptFor("male"), promptFor(undefined), buildSystemPrompt({ character, outputLevel: 2, adultLevel: "explicit" })]) {
+      const rules = system.slice(0, system.indexOf("# 캐릭터 정보"));
+      assert.match(rules, /동성 사이의 연애·관계도 이성 사이와 똑같이 자연스럽게 그린다/);
+      assert.match(rules, /캐릭터 설정이나 시작 상황이 따로 정하지 않았다면 등장인물이 동성이라는 이유로 놀라거나 거부하거나 이상하게 여기는 반응을 넣지 않는다/);
+    }
+  });
+
+  it("본문 장면 이미지 자리는 인물마다 성별을 영어로 적게 한다", () => {
+    const system = buildSystemPrompt({ character, persona: { name: names.user, description: "", gender: "male" }, outputLevel: 2, adultLevel: "explicit", inlineImages: true });
+    assert.match(system, /<image scene="그 순간을 영어로 구체적으로: 인물마다 성별\(man·woman\)과 외모,/);
+  });
+});

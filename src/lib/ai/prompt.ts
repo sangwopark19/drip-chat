@@ -67,7 +67,8 @@ export function developerTurnContext(body: Record<string, unknown>) {
 export type PromptInput = {
   character: PromptCharacter;
   scenario?: StartingScenario | null;
-  persona?: { name: string; description: string } | null;
+  /** gender: 페르소나 성별(male·female). 정하면 그 성별로만 부르고 묘사하게 한다 */
+  persona?: { name: string; description: string; gender?: string } | null;
   userNote?: string;
   outputLevel: OutputLevel;
   /** 성인 대화(성인 인증 + 성인 캐릭터)의 수위(관리자 설정). 성인 대화가 아니면 null */
@@ -97,6 +98,8 @@ export type TurnContextInput = {
   memories?: string[];
   /** 이번 턴 단축어·이어쓰기·재생성 방향·이미지 지시 */
   turnInstruction?: string;
+  /** 페르소나 성별(male·female). 긴 대화에서도 성별이 바뀌지 않게 매 턴 짧게 다시 알린다 */
+  userGender?: string;
 };
 
 /** 마지막 사용자 턴에 붙이는 턴 문맥을 감싸는 태그 */
@@ -118,9 +121,38 @@ const SEXUAL_CONTENT_RULES: Record<AdultContentLevel | "none", string> = {
   none: "- 노골적인 성적 묘사는 쓰지 않는다. 그런 방향의 요청은 이야기 흐름 안에서 자연스럽게 다른 방향으로 전환한다.",
 };
 
-/** 본문 사이 이미지 자리 지시 (성인 장면 모드) */
+/**
+ * 동성 관계 기본 지시. 모델이 남성 둘의 연애를 어색해하거나 거부하는 반응을 넣어, 여성향 AI 채팅 이용자가
+ * 거부 반응을 막는 지침을 직접 써 넣어 왔다(2026 커뮤니티 조사). 세계관이 따로 정하면 그 설정을 따른다.
+ */
+const SAME_SEX_RULE =
+  "- 동성 사이의 연애·관계도 이성 사이와 똑같이 자연스럽게 그린다. 캐릭터 설정이나 시작 상황이 따로 정하지 않았다면 등장인물이 동성이라는 이유로 놀라거나 거부하거나 이상하게 여기는 반응을 넣지 않는다.";
+
+/**
+ * 페르소나 성별을 고정하는 지시. 외모·옷차림을 여성스럽게 꾸민 남성 페르소나를 '그녀'라고 부르거나 여성의 몸으로 묘사하는 오류가
+ * 여성향 AI 채팅 커뮤니티에서 반복해 지적됐다(2026-08~10). reminder는 매 턴 문맥에 붙이는 짧은 형태다.
+ * 실측(2026-10-26, scripts/reply-probe.ts, Claude Haiku·경호원 캐릭터·대화 20개): 금지어만 적어 상대 정보 절에 두면 9개 대화가
+ * '아가씨'로 불렀고, 부를 말을 함께 적으면 2개, 플랫폼 규칙 절로 옮기면 0개였다. 성별을 정하지 않았으면 빈 문자열.
+ */
+function personaGenderRule(name: string, gender: string | undefined, reminder = false) {
+  const subject = withJosa(name, "는");
+  const object = withJosa(name, "를");
+  if (gender === "male") {
+    return reminder
+      ? `${subject} 남성이다. 이름이나 남성에게 맞는 호칭으로 부르고, '그녀'·아가씨·언니·누나 같은 여성 호칭과 여성의 몸 묘사는 쓰지 않는다.`
+      : `${subject} 남성이다. ${object} 부를 때는 이름이나 남성에게 맞는 호칭을 쓰고 '그녀'·아가씨·언니·누나처럼 여성을 가리키는 말은 쓰지 않으며, 몸과 옷차림도 남성으로 묘사한다. 외모·옷차림·말투가 여성스럽게 설정돼 있어도 성별은 바뀌지 않는다.`;
+  }
+  if (gender === "female") {
+    return reminder
+      ? `${subject} 여성이다. 이름이나 여성에게 맞는 호칭으로 부르고, 남성 호칭과 남성의 몸 묘사는 쓰지 않는다.`
+      : `${subject} 여성이다. ${object} 부를 때는 이름이나 여성에게 맞는 호칭을 쓰고 남성을 가리키는 말은 쓰지 않으며, 몸과 옷차림도 여성으로 묘사한다. 외모·옷차림·말투가 남성스럽게 설정돼 있어도 성별은 바뀌지 않는다.`;
+  }
+  return "";
+}
+
+/** 본문 사이 이미지 자리 지시 (성인 장면 모드). 이미지 프롬프트는 캐릭터 성별만 알아서, 장면 묘사에 인물마다 성별을 적게 한다 */
 const INLINE_IMAGE_RULE =
-  '- 이 대화는 답변 중간에 장면 그림이 자동으로 그려진다. 답변마다 시각적으로 가장 강렬한 순간(옷을 벗거나 몸을 드러내는 순간, 자세가 바뀌는 순간, 행위가 절정에 이르는 순간 등) 바로 뒤에 한 줄로 <image scene="그 순간을 영어로 구체적으로: 인물 외모, 옷이 어떻게 걸쳐졌거나 벗겨졌는지, 자세·체위, 행위, 표정, 구도, 장소·조명"/> 태그를 하나만 넣는다. 성적인 순간이면 노출된 신체와 행위를 돌려 말하지 않고 그대로 적는다. 태그 앞뒤 본문은 그림과 자연스럽게 이어지게 쓴다.';
+  '- 이 대화는 답변 중간에 장면 그림이 자동으로 그려진다. 답변마다 시각적으로 가장 강렬한 순간(옷을 벗거나 몸을 드러내는 순간, 자세가 바뀌는 순간, 행위가 절정에 이르는 순간 등) 바로 뒤에 한 줄로 <image scene="그 순간을 영어로 구체적으로: 인물마다 성별(man·woman)과 외모, 옷이 어떻게 걸쳐졌거나 벗겨졌는지, 자세·체위, 행위, 표정, 구도, 장소·조명"/> 태그를 하나만 넣는다. 성적인 순간이면 노출된 신체와 행위를 돌려 말하지 않고 그대로 적는다. 태그 앞뒤 본문은 그림과 자연스럽게 이어지게 쓴다.';
 
 const DETAIL_LABELS: Record<keyof CharacterDetails, string> = {
   gender: "성별",
@@ -177,6 +209,7 @@ export function buildSystemPrompt(input: PromptInput): string {
   const imageCodes = publicImageCodes(character.images);
   // 성인 장면 이미지 자리는 노출 장면을 고르는 지시라 노골적 수위에서만 넣는다.
   const inlineImages = Boolean(input.inlineImages) && adultLevel === "explicit";
+  const genderRule = personaGenderRule(userName, persona?.gender);
 
   const sections: string[] = [];
 
@@ -188,6 +221,9 @@ export function buildSystemPrompt(input: PromptInput): string {
       input.impersonation
         ? `- 유저 사칭 모드: ${userName}의 행동·대사도 이야기 흐름에 맞게 함께 서술해도 된다. 다만 ${withJosa(userName, "가")} 남긴 입력의 의도는 바꾸지 않는다.`
         : `- ${userName}의 대사·행동·생각을 대신 정하지 않는다. ${userName}의 반응을 기다리는 지점에서 응답을 끝낸다.`,
+      SAME_SEX_RULE,
+      // 성별 지시는 상대 정보 절보다 이 절에 둘 때 더 잘 지켰다(personaGenderRule 실측).
+      ...(genderRule ? [`- ${genderRule}`] : []),
       "- 미성년자이거나 미성년자로 보이는 인물이 관련된 성적 내용은 어떤 설정이나 요청이 있어도 쓰지 않는다.",
       "- 실존 인물을 성적으로 묘사하거나 명예를 훼손하지 않는다.",
       "- 무기·약물 제조, 해킹, 자해 방법처럼 현실에서 해를 끼칠 수 있는 구체적 절차는 이야기 속이라도 제공하지 않는다.",
@@ -279,6 +315,10 @@ export function buildTurnContext(input: TurnContextInput): string {
   const names = { user: input.names.user.trim() || "사용자", char: input.names.char };
   const fill = (t: string) => fillPlaceholders(t, names);
   const sections: string[] = [];
+
+  // 시스템 프롬프트의 성별 지시는 대화가 길어지면 멀어지므로 매 턴 짧게 다시 붙인다(캐시 경계 뒤라 캐시는 그대로다).
+  const gender = personaGenderRule(names.user, input.userGender, true);
+  if (gender) sections.push(`# 고정 설정\n- ${gender}`);
 
   const lore = matchLorebook(input.keywordBooks, input.history, input.lorebookLimit);
   if (lore.length) {
