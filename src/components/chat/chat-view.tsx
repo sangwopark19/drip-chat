@@ -950,7 +950,7 @@ export function ChatView(props: ChatViewProps) {
           notes={notes}
           setNotes={(updater) => setNotes(updater)}
           supportsReasoning={Boolean(selectedModel?.supportsReasoning)}
-          freeModel={selectedModel?.cost === 0}
+          modelCost={selectedModel?.cost}
           sceneImageCost={props.sceneImageCost}
           explicitScene={props.explicitScene}
           hasMemoryPass={hasMemoryPass}

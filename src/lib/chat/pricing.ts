@@ -45,12 +45,20 @@ export function autoImageCost(cost: number) {
   return Math.max(0, Math.round(cost * (1 - AUTO_IMAGE_DISCOUNT)));
 }
 
+/**
+ * 답변 길이 추가 차감: 모델 가격(cost) × 단계 비율을 10드립 단위로 반올림하되 단계 최소값보다 적게 받지 않는다.
+ * 무료 모델은 받지 않는다. 무제한 이용권으로 기본 차감이 면제돼도 정가 기준으로 붙는다.
+ */
+export function lengthSurcharge(modelCost: number, outputLevel: number) {
+  const level = OUTPUT_LEVELS.find((l) => l.value === outputLevel);
+  if (!level || modelCost <= 0 || level.surcharge.rate <= 0) return 0;
+  return Math.max(level.surcharge.min, Math.round((modelCost * level.surcharge.rate) / 10) * 10);
+}
+
 export function messageCost(input: PricingInput) {
   const coveredByPass = input.unlimitedPass && input.model.tier === "standard";
   const base = coveredByPass ? 0 : input.model.cost;
-  const level = OUTPUT_LEVELS.find((l) => l.value === input.outputLevel) ?? OUTPUT_LEVELS[1];
-  // 무료 모델은 답변 길이 추가 차감을 받지 않는다.
-  const surcharge = input.model.cost > 0 ? level.surcharge : 0;
+  const surcharge = lengthSurcharge(input.model.cost, input.outputLevel);
   const note = input.noteExtended ? USER_NOTE_EXTEND_COST : 0;
   const memory = memoryExtraCost(input.memoryChunks);
   const lorebook = lorebookExtraCost(input.lorebookApplied ?? 0);

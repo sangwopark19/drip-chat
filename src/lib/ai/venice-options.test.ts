@@ -11,7 +11,7 @@ const reasoning = (id: string) => ({ id, supportsReasoning: true });
 
 describe("veniceOptions 생각 끄기", () => {
   it("생각 끄기가 듣지 않는 모델은 disable_thinking 대신 low를 보낸다", () => {
-    for (const id of ["gemini-3-8-flash", "gemini-3-6-flash", "z-ai-glm-5-3-flash", "abliteration-abliterated-model-large-v2"]) {
+    for (const id of ["gemini-3-8-flash", "gemini-3-6-flash", "z-ai-glm-5-3-flash", "abliteration-abliterated-model-large-v2", "claude-opus-5-5"]) {
       assert.deepEqual(veniceOptions({ thinking: "none", model: reasoning(id) }), LOW, id);
     }
   });

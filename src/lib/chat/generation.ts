@@ -20,10 +20,10 @@ export type GenerationRow = typeof chatGenerations.$inferSelect;
 export type ChatStreamMessage = UIMessage<never, ChatStreamData>;
 export type ChatStreamChunk = UIMessageChunk<never, ChatStreamData>;
 
-/** 생성 하나에 허용하는 시간. 채팅 라우트 maxDuration(120초)보다 먼저 스스로 멈춰 받은 부분을 정리한다. */
-export const GENERATION_TIMEOUT_MS = 110_000;
+/** 생성 하나에 허용하는 시간. 채팅 라우트 maxDuration(300초)보다 먼저 스스로 멈춰 받은 부분을 정리한다. */
+export const GENERATION_TIMEOUT_MS = 280_000;
 /** 시작한 지 이만큼 지나도 생성 중이면 서버가 중간에 죽은 것으로 본다 (maxDuration + 여유) */
-export const STALE_AFTER_MS = 150_000;
+export const STALE_AFTER_MS = 330_000;
 /** 생성 중 본문 저장·중단 확인 주기 */
 export const FLUSH_INTERVAL_MS = 700;
 /** 이어보기가 저장된 본문을 다시 읽는 주기 */
@@ -82,7 +82,7 @@ export async function releaseGeneration(id: string) {
 
 /**
  * 서버가 중간에 죽어(시간 초과·배포 등) 끝나지 못한 생성을 실패로 정리한다. 정리한 개수를 돌려준다.
- * 차감은 생성하던 서버만 알고 있어 여기서는 돌려주지 않는다 (정상 경로는 110초 제한에서 스스로 정리한다).
+ * 차감은 생성하던 서버만 알고 있어 여기서는 돌려주지 않는다 (정상 경로는 280초 제한에서 스스로 정리한다).
  */
 export async function expireStaleGenerations(roomId?: string) {
   const rows = await db

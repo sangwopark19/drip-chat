@@ -70,7 +70,8 @@ export type PromptInput = {
   /** gender: 페르소나 성별(male·female). 정하면 그 성별로만 부르고 묘사하게 한다 */
   persona?: { name: string; description: string; gender?: string } | null;
   userNote?: string;
-  outputLevel: OutputLevel;
+  /** 답변 길이 단계. 없으면(보조 작업) 분량 지시를 넣지 않는다 */
+  outputLevel?: OutputLevel;
   /** 성인 대화(성인 인증 + 성인 캐릭터)의 수위(관리자 설정). 성인 대화가 아니면 null */
   adultLevel: AdultContentLevel | null;
   /** 소설 모드: 지문 중심 서술 */
@@ -150,6 +151,20 @@ function personaGenderRule(name: string, gender: string | undefined, reminder = 
   return "";
 }
 
+/**
+ * 답변 길이 지시. 문단 수로 지시하면 모델이 문단을 짧게 써서 단계를 올려도 길이가 잘 늘지 않았다
+ * ('아주 길게'(8문단 이상)도 Gemini 3.8 Flash 844자, 2026-10-26 scripts/reply-probe.ts 실측). 그래서 글자 수로 지시한다.
+ */
+function lengthRule(chars: number) {
+  return `- 본문(상태 태그 제외)은 공백 포함 ${lengthRange(chars)}로 쓴다. 대사만 짧게 주고받지 말고 행동·표정·감각·주변 묘사와 캐릭터의 속마음을 장면마다 충분히 풀어 써서 이 분량을 채운다.`;
+}
+
+/** 목표 글자 수의 ±10% 범위를 50자 단위로 (예: 1,350~1,650자) */
+function lengthRange(chars: number) {
+  const [low, high] = [chars * 0.9, chars * 1.1].map((n) => (Math.round(n / 50) * 50).toLocaleString("ko-KR"));
+  return `${low}~${high}자`;
+}
+
 /** 본문 사이 이미지 자리 지시 (성인 장면 모드). 이미지 프롬프트는 캐릭터 성별만 알아서, 장면 묘사에 인물마다 성별을 적게 한다 */
 const INLINE_IMAGE_RULE =
   '- 이 대화는 답변 중간에 장면 그림이 자동으로 그려진다. 답변마다 시각적으로 가장 강렬한 순간(옷을 벗거나 몸을 드러내는 순간, 자세가 바뀌는 순간, 행위가 절정에 이르는 순간 등) 바로 뒤에 한 줄로 <image scene="그 순간을 영어로 구체적으로: 인물마다 성별(man·woman)과 외모, 옷이 어떻게 걸쳐졌거나 벗겨졌는지, 자세·체위, 행위, 표정, 구도, 장소·조명"/> 태그를 하나만 넣는다. 성적인 순간이면 노출된 신체와 행위를 돌려 말하지 않고 그대로 적는다. 태그 앞뒤 본문은 그림과 자연스럽게 이어지게 쓴다.';
@@ -204,7 +219,7 @@ export function buildSystemPrompt(input: PromptInput): string {
   const userName = persona?.name?.trim() || "사용자";
   const names = { user: userName, char: character.name };
   const fill = (t: string) => fillPlaceholders(t, names);
-  const level = OUTPUT_LEVELS.find((l) => l.value === outputLevel) ?? OUTPUT_LEVELS[1];
+  const level = OUTPUT_LEVELS.find((l) => l.value === outputLevel);
   const emotions = emotionLabels(character.images);
   const imageCodes = publicImageCodes(character.images);
   // 성인 장면 이미지 자리는 노출 장면을 고르는 지시라 노골적 수위에서만 넣는다.
@@ -293,7 +308,7 @@ export function buildSystemPrompt(input: PromptInput): string {
       input.storyMode
         ? "- 둘째 줄부터 소설처럼 서술한다. 3인칭 시점의 풍부한 지문으로 장면·감정·분위기를 묘사하고, 지문은 *별표* 없이 문단으로 쓰며 대사만 \"큰따옴표\"로 감싼다."
         : "- 둘째 줄부터 본문을 쓴다. 행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 \"큰따옴표\"로 감싼다.",
-      `- 분량은 ${level.hint} 정도로 한다.`,
+      level ? lengthRule(level.chars) : "",
       `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
       `- 마지막 사용자 메시지 뒤에 붙는 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(관련 설정·떠올린 기억·특별 지시)다. ${withJosa(userName, "가")} 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
     ]
@@ -346,11 +361,12 @@ export function buildTurnContext(input: TurnContextInput): string {
 export function withFormatReminder(
   turns: PromptTurn[],
   images: CharacterImage[],
-  options: { photos?: boolean; inlineImages?: boolean; context?: string; placement?: ContextPlacement } = {},
+  options: { photos?: boolean; inlineImages?: boolean; context?: string; placement?: ContextPlacement; outputLevel?: OutputLevel } = {},
 ): ModelTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
   if (index < 0) return turns;
   const emotions = emotionLabels(images);
+  const length = OUTPUT_LEVELS.find((l) => l.value === options.outputLevel);
   const rules = [
     '답변 첫 줄에 <status date="…" location="…" emotion="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문',
     emotions.length > 1 ? `emotion은 ${emotions.join("·")} 중 하나를 그대로` : "",
@@ -359,6 +375,7 @@ export function withFormatReminder(
       : options.photos
         ? '사진을 보여 주는 장면일 때만 태그에 photo="…" 추가'
         : "",
+    length ? `본문은 공백 포함 ${lengthRange(length.chars)}` : "",
   ].filter(Boolean);
   const context = options.context?.trim() ? `${CONTEXT_OPEN}\n${options.context.trim()}\n${CONTEXT_CLOSE}` : "";
   const tail = [context, `(형식: ${rules.join(", ")})`].filter(Boolean).join("\n\n");

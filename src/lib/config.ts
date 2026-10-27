@@ -128,13 +128,22 @@ export const CHARGE_PRODUCTS = [
   { id: "drip-50000", amount: 50000, bonus: 7500, price: 50000 },
 ] as const;
 
-/** 답변 길이. surcharge는 기본 차감에 더하는 드립 (무료 모델에는 붙지 않는다) */
+/**
+ * 답변 길이. chars는 본문(상태 태그 제외, 공백 포함) 목표 글자 수로, 프롬프트에 그대로 지시하고 모델별 출력 상한도 이 값으로 정한다
+ * (lib/ai/reply-budget.ts). surcharge는 기본 차감에 더하는 몫으로, 모델 가격의 rate만큼을 10드립 단위로 반올림하되 min보다 적게
+ * 받지 않는다(lib/chat/pricing.ts의 lengthSurcharge, 무료 모델에는 붙지 않는다). 긴 답변은 원가가 모델 단가에 비례해 늘어서다(2026-10-26 결정).
+ */
 export const OUTPUT_LEVELS = [
-  { value: 1, label: "짧게", hint: "1~2문단", maxTokens: 600, surcharge: 0 },
-  { value: 2, label: "보통", hint: "3~4문단", maxTokens: 1200, surcharge: 0 },
-  { value: 3, label: "길게", hint: "5문단 이상", maxTokens: 2400, surcharge: 10 },
-  { value: 4, label: "아주 길게", hint: "8문단 이상", maxTokens: 4000, surcharge: 20 },
+  { value: 1, label: "짧게", chars: 800, hint: "약 800자", surcharge: { rate: 0, min: 0 } },
+  { value: 2, label: "보통", chars: 1500, hint: "약 1,500자", surcharge: { rate: 0, min: 0 } },
+  { value: 3, label: "길게", chars: 3000, hint: "약 3,000자", surcharge: { rate: 0.25, min: 10 } },
+  { value: 4, label: "아주 길게", chars: 5000, hint: "약 5,000자", surcharge: { rate: 0.5, min: 20 } },
 ] as const;
+/**
+ * 기본 답변 길이 '보통'(약 1,500자). 커뮤니티(AI 채팅 여성향 갤러리)는 1,000자 미만을 짧다고 보고 1,500~2,500자에 만족한다(2026-10-27 결정).
+ * 이미 고른 기기는 그 값을 그대로 쓴다.
+ */
+export const DEFAULT_OUTPUT_LEVEL: OutputLevel = 2;
 
 /** 캐릭터 응답 언어 */
 export const OUTPUT_LANGUAGES = [
