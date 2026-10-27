@@ -18,6 +18,8 @@ export const CATEGORIES = [
  * cost는 메시지 1회당 차감 드립(1드립 ≈ 1원). `pnpm models:sync`는 컨텍스트·추론 지원 여부만 갱신하고
  * cost·tier는 바꾸지 않는다 (`--add-missing` 으로 추가되는 모델만 가격 기반 추천 cost를 받는다).
  * 가격은 출시 조건(2026-10 개선안 + 유료 주력 Gemini 3.8 Flash 60드립)이고, 무료 기본은 DeepSeek V4 Flash다.
+ * 2026-10-27 답변 길이를 글자 수로 바꾸며 기본 '보통'(약 1,500자)의 긴 대화 이익률이 40% 이상이 되게 Kimi(30→40)·Qwen(10→15)을 올렸고,
+ * Gemini 3.1 Pro는 지울 수 없는 추론 때문에 250드립이 돼야 해서 껐다(운영 DB는 scripts/ops/2026-10-27-reply-length-prices.sql).
  * 시드는 이미 있는 행을 덮어쓰지 않으므로, 운영 DB에는 scripts/ops/2026-10-21-launch-values.sql로 같은 값을 넣는다.
  * enabled: false는 목록에는 넣되 사용자에게 보이지 않게 만든다(관리자 화면에서 켤 수 있다).
  */
@@ -33,13 +35,20 @@ export const MODELS = [
   },
   { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", tier: "standard", cost: 10, description: "빠르고 자연스러운 문장" },
   { id: "openai-gpt-6-luna", name: "GPT-6 Luna", tier: "standard", cost: 10, description: "가성비 좋은 범용 모델" },
-  { id: "qwen-3-7-plus", name: "Qwen 3.7 Plus", tier: "standard", cost: 10, description: "중국어권 오픈 모델, 긴 컨텍스트" },
+  { id: "qwen-3-7-plus", name: "Qwen 3.7 Plus", tier: "standard", cost: 15, description: "중국어권 오픈 모델, 긴 컨텍스트" },
   { id: "gemini-3-8-flash", name: "Gemini 3.8 Flash", tier: "standard", cost: 60, description: "풍부한 묘사와 빠른 응답" },
-  { id: "kimi-k2-6", name: "Kimi K2.6", tier: "standard", cost: 30, description: "창작에 강한 오픈 모델" },
+  { id: "kimi-k2-6", name: "Kimi K2.6", tier: "standard", cost: 40, description: "창작에 강한 오픈 모델" },
   { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", tier: "standard", cost: 50, description: "추론과 서사 전개가 탄탄함" },
   { id: "zai-org-glm-5-2", name: "GLM 5.2", tier: "standard", cost: 50, description: "안정적인 장편 롤플레이" },
   { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tier: "premium", cost: 120, description: "섬세한 감정선과 문장력" },
-  { id: "gemini-3-1-pro-preview", name: "Gemini 3.1 Pro", tier: "premium", cost: 80, description: "세계관 이해가 깊은 고급 모델" },
+  {
+    id: "gemini-3-1-pro-preview",
+    name: "Gemini 3.1 Pro",
+    tier: "premium",
+    cost: 80,
+    enabled: false,
+    description: "세계관 이해가 깊은 고급 모델",
+  },
   { id: "openai-gpt-6-sol", name: "GPT-6 Sol", tier: "premium", cost: 70, description: "정교한 지시 이행" },
   { id: "claude-opus-5-5", name: "Claude Opus 5.5", tier: "premium", cost: 240, description: "최상급 몰입감" },
   {
