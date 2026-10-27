@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { db } from "@/db";
 import { banners, characters, characterTags, chatRooms, homeSections, user } from "@/db/schema";
+import { HOME_PICK_SIZE, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
 import {
   accessibleWhere,
   cardColumns,
@@ -13,6 +14,7 @@ import {
   listLikedCharacters,
   NEW_CHARACTER_DAYS,
   pairingWhere,
+  rankCharacters,
   type CharacterCardData,
 } from "@/lib/queries/characters";
 import type { CurrentUser } from "@/lib/session";
@@ -28,16 +30,22 @@ export type HomeSectionKind =
   | "bl"
   | "hl"
   | "category"
-  | "tag";
+  | "tag"
+  | "rising"
+  | "male_today";
 
 export type HomeSection = {
   id: string;
   title: string;
   kind: string;
   href?: string;
+  /** 제목 아래 한 줄 안내 */
+  description?: string;
   items: CharacterCardData[];
   /** 카드에 좋아요 토글을 띄울지 (관심 캐릭터 섹션) */
   liked?: boolean;
+  /** 카드에 순위 숫자를 붙일지 (TOP 10 섹션) */
+  ranked?: boolean;
 };
 
 type SectionRow = typeof homeSections.$inferSelect;
@@ -45,8 +53,8 @@ type SectionRow = typeof homeSections.$inferSelect;
 /** 섹션 kind별 조회 규칙. 알 수 없는 kind나 파라미터가 빠진 섹션은 null */
 function loadSection(row: SectionRow, viewer: CurrentUser | null, pairing: string): Promise<HomeSection | null> | null {
   const base = { viewer, pairing, limit: SECTION_LIMIT } as const;
-  const make = (href: string, items: Promise<CharacterCardData[]>) =>
-    items.then((list) => ({ id: row.id, title: row.title, kind: row.kind, href, items: list }));
+  const make = (href: string, items: Promise<CharacterCardData[]>, extra: Pick<HomeSection, "description" | "ranked"> = {}) =>
+    items.then((list) => ({ id: row.id, title: row.title, kind: row.kind, href, items: list, ...extra }));
 
   switch (row.kind as HomeSectionKind) {
     case "trending":
@@ -70,6 +78,22 @@ function loadSection(row: SectionRow, viewer: CurrentUser | null, pairing: strin
     case "tag":
       if (!row.param) return null;
       return make(`/tags/${encodeURIComponent(row.param)}`, listCharacters({ ...base, tag: row.param, sort: "popular" }));
+    case "rising":
+      // 공개 96시간 안의 신작 중 최근 하루 대화량 상위를 섞어 고른다. 대화가 있는 신작이 없으면 섹션을 숨긴다.
+      return make(
+        "/new?period=day",
+        rankCharacters({ viewer, pairing, hours: 24, publishedWithinHours: RISING_PUBLISHED_HOURS, limit: RISING_POOL_SIZE }).then((rows) =>
+          pickRising(rows),
+        ),
+        { description: `공개 ${RISING_PUBLISHED_HOURS / 24}일 안의 신작 중 최근 하루 대화가 몰린 캐릭터예요` },
+      );
+    case "male_today":
+      // 한국 시간 오늘 0시부터의 대화량순. 오늘 대화가 같으면(자정 직후 등) 누적 대화 수로 채운다.
+      return make(
+        "/ranking?period=day",
+        rankCharacters({ viewer, pairing, hours: null, since: kstDayStart(), maleLead: true, limit: HOME_PICK_SIZE }),
+        { description: "오늘 0시부터 대화가 가장 많은 남자 캐릭터예요", ranked: true },
+      );
     default:
       return null;
   }

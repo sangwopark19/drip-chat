@@ -1,0 +1,93 @@
+/*
+ * 탐색 화면(홈 섹션·탐색 탭) 공용 규칙. 서버·클라이언트 공용 (DB 접근 없음).
+ */
+
+/** 급상승 신작: 공개한 지 이 시간이 지나지 않은 작품 */
+export const RISING_PUBLISHED_HOURS = 96;
+/** 급상승 신작 후보: 최근 하루 대화량 상위 이만큼에서 섞어 고른다 */
+export const RISING_POOL_SIZE = 30;
+/** 오늘 신작 탭: 공개한 지 이 시간이 지나지 않은 작품 */
+export const TODAY_NEW_HOURS = 24;
+/** 급상승 신작·오늘의 남주 섹션 카드 수 */
+export const HOME_PICK_SIZE = 10;
+
+const KST_OFFSET_MS = 9 * 3_600_000;
+const DAY_MS = 86_400_000;
+
+/** 한국 시간 오늘 0시 (오늘의 남주 집계 시작) */
+export function kstDayStart(now = new Date()) {
+  const kst = now.getTime() + KST_OFFSET_MS;
+  return new Date(kst - (kst % DAY_MS) - KST_OFFSET_MS);
+}
+
+/**
+ * 급상승 신작: 대화량순 후보 중 최근 하루 대화가 있는 작품만 남겨 섞은 뒤 size개.
+ * 대화가 없는 신작은 '방금 올라온 캐릭터' 같은 섹션에 맡기고, 후보가 없으면 빈 배열(섹션을 숨긴다).
+ */
+export function pickRising<T extends { score: number }>(ranked: T[], size = HOME_PICK_SIZE, random = Math.random): T[] {
+  const pool = ranked.filter((c) => c.score > 0);
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, size);
+}
+
+// ── 탐색 탭 ─────────────────────────────────────────────────────────────
+
+export type DiscoverTab = {
+  href: string;
+  label: string;
+  /** 이 경로(앞부분 일치)에서도 활성으로 표시한다 */
+  match?: string[];
+  adult?: boolean;
+  /** 운영자가 고정한 이벤트 태그 탭 */
+  event?: boolean;
+};
+
+const BASE_TABS: DiscoverTab[] = [
+  { href: "/", label: "홈" },
+  { href: "/bl", label: "BL" },
+  { href: "/hl", label: "HL" },
+  { href: "/ranking", label: "랭킹" },
+  { href: "/new", label: "신작 랭킹" },
+  { href: "/today", label: "오늘 신작" },
+  { href: "/drip-only", label: "드립 온리" },
+  { href: "/official", label: "공식" },
+  { href: "/categories", label: "카테고리", match: ["/category/"] },
+  { href: "/tags", label: "태그" },
+  { href: "/adult", label: "짜릿한", adult: true },
+];
+
+/** 사이트 설정 pinnedTag 값 → 고정 태그 이름. 비어 있으면 고정 탭이 없다 */
+export function pinnedTagOf(value: string | null | undefined) {
+  return value?.trim() || null;
+}
+
+/** 탐색 탭 줄. 고정 태그가 있으면 맨 끝에 붙인다 (설정을 읽기 전 화면과 다른 탭 위치가 같도록) */
+export function discoverTabs(pinnedTag: string | null): DiscoverTab[] {
+  if (!pinnedTag) return BASE_TABS;
+  return [...BASE_TABS, { href: `/tags/${encodeURIComponent(pinnedTag)}`, label: pinnedTag, event: true }];
+}
+
+function decodePath(path: string) {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+function tabMatches(tab: DiscoverTab, path: string) {
+  const href = decodePath(tab.href);
+  if (href === "/") return path === "/";
+  if (path === href || path.startsWith(`${href}/`)) return true;
+  return tab.match?.some((m) => path.startsWith(m)) ?? false;
+}
+
+/** 지금 경로에서 활성으로 표시할 탭. 고정 태그 탭이 '태그' 탭보다 앞선다 */
+export function activeTabHref(tabs: DiscoverTab[], pathname: string): string | null {
+  const path = decodePath(pathname);
+  const tab = tabs.find((t) => t.event && tabMatches(t, path)) ?? tabs.find((t) => !t.event && tabMatches(t, path));
+  return tab?.href ?? null;
+}

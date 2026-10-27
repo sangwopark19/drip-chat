@@ -32,6 +32,16 @@
 
 - `vercel.json`: `framework: "nextjs"`를 명시합니다. CLI로 만든 프로젝트는 프리셋이 `Other`로 잡혀 정적 `public` 폴더만 배포될 수 있습니다.
 - `.vercelignore`: CLI 배포 때 `.env*`(로컬 비밀값·localhost 주소), `.data`(로컬 DB), 빌드 산출물을 올리지 않습니다. `.env.local`이 올라가면 Vercel에 없는 값(예: `BETTER_AUTH_URL=http://localhost:3000`)이 빌드에 섞입니다.
+- 설치: Vercel 빌드는 lockfile을 보고 `pnpm install`을 돌려 devDependencies까지 설치합니다(프로젝트에 `NODE_ENV=production`이 없을 때). 빌드에만 쓰는 Tailwind(`tailwindcss`·`@tailwindcss/turbopack`), `shadcn`(`globals.css`가 불러오는 `shadcn/tailwind.css`), TypeScript가 devDependencies에 있으므로 Vercel 환경 변수에 `NODE_ENV`를 넣거나 설치 명령을 `pnpm install --prod`로 바꾸지 않습니다. 이 패키지들은 서버 추적(nft)에 들어가지 않습니다.
+
+## 의존성 보안 경고 (`pnpm audit`)
+
+2026-10-27 기준 `pnpm audit`·`pnpm audit --prod` 모두 0건입니다. 하위 의존성 경고는 먼저 상위 패키지를 범위 안에서 올려 없애고, 그래도 남는 것만 `package.json`의 `pnpm.overrides`로 막습니다. override는 아래 제거 조건이 되면 지우고 `pnpm install`·`pnpm audit`으로 다시 확인합니다.
+
+| override | 막는 것 | 제거 조건 |
+| --- | --- | --- |
+| `"undici": ">=7.30.1 <8"` | undici 7.30.0 권고 3건. `@ai-sdk/provider-utils`(`^7.29.0`)·`shadcn`·`@shadcn/registry`(`^7.29.1`)·`@dotenvx/dotenvx`(`^7.11.0`)가 아직 7.30.0을 허용합니다 | 네 패키지의 undici 하한이 모두 7.30.1 이상이 될 때 |
+| `"drizzle-kit@0.31>@esbuild-kit/esm-loader": "-"` | drizzle-kit 0.31이 선언만 하고 코드에서 쓰지 않는(지원 종료된) `@esbuild-kit/esm-loader`를 빼서, 그 아래 esbuild 0.18.20 권고([GHSA-67mh-4wv8-2f99](https://github.com/advisories/GHSA-67mh-4wv8-2f99))를 없앱니다. drizzle-kit은 자기 esbuild 0.25로 설정·스키마를 읽습니다 | drizzle-kit을 0.31 밖(1.0 등)으로 올리면 이 override는 더 적용되지 않으니 그때 지웁니다. 0.31 패치가 `@esbuild-kit`을 쓰기 시작하면(`grep -rl esbuild-kit node_modules/drizzle-kit`에 `package.json` 말고 다른 파일이 나오면) 바로 지웁니다. CI 마이그레이션 리허설이 drizzle-kit을 실행하므로 깨지면 거기서 드러납니다 |
 
 ## CI (GitHub Actions)
 
@@ -77,6 +87,7 @@
    - 0006까지 적용된 뒤에만 실행되고, 두 번 실행해도 결과가 같습니다.
    - 2026-10-26 BL·HL 여성향 전환은 배포 직후 `scripts/ops/2026-10-26-bl-hl-content.sql`을 한 번 실행합니다(시드를 고쳤다면 `pnpm tsx scripts/pivot-content.ts > scripts/ops/2026-10-26-bl-hl-content.sql`로 다시 만든다). 카테고리 이름·순서, 홈 섹션 전체(관리자가 만든 섹션도 바뀜), 크리에이터 소개, 남성향 시드 캐릭터 10개 목록 숨김(기존 대화는 유지), 새 시드 캐릭터 13개 추가(대화·좋아요 0에서 시작)와 남긴 시드 캐릭터의 관계 장르·카테고리·해시태그, 시드 배너 문구·숨긴 캐릭터 배너 끄기, 대표 태그, 전환 공지 고정을 한 트랜잭션으로 바꿉니다. 0007 이후에만 실행되고 두 번 실행해도 결과가 같습니다. 새 그림 파일이 먼저 올라가 있어야 하므로 배포 뒤에 실행합니다.
    - 2026-10-27 답변 길이 재설계(기본 '보통' 약 1,500자) 뒤 대화 모델 가격은 `scripts/ops/2026-10-27-reply-length-prices.sql`을 배포 직후 한 번 실행합니다(Kimi 40·Qwen 15드립, Gemini 3.1 Pro 끄기). `/admin/models`에서 같은 값으로 바꿔도 됩니다.
+   - 2026-10-27 홈 탐색 섹션(급상승 신작·오늘의 남주 TOP 10)은 그 코드 배포 뒤 `scripts/ops/2026-10-27-home-discovery-sections.sql`을 한 번 실행합니다. 두 섹션을 지금 홈 섹션들 앞(맨 위 두 줄)에 넣고 다른 섹션은 그대로 둡니다. 같은 kind가 이미 있으면 넣지 않아 두 번 실행해도 결과가 같습니다. `/admin/home-sections`에서 직접 추가해도 됩니다. 탐색 탭 고정 태그는 SQL 없이 `/admin/tags`에서 고릅니다. 시드(`HOME_SECTIONS`)는 바꾸지 않았으므로 새 DB에도 이 SQL을 실행합니다.
    - 이후 가격 조정은 `/admin/models`·`/admin/image-models`에서 합니다.
 
 4. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록. `0003` 이후 첫 배포라면 `/admin/costs`에서 'Venice 단가 동기화'를 한 번 눌러 단가를 받습니다(이후에는 일일 cron이 갱신합니다).

@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { chatRooms, messages, roomMemories, type ChatRoom, type RoomMemory } from "@/db/schema";
 import { embeddingModel, embeddingModelId, isMockMode, utilityModel } from "@/lib/ai/provider";
 import { failureNote, generateTextWithUsage, recordUsage, type UsageScope } from "@/lib/ai/usage";
+import { withoutShortcut } from "@/lib/chat-format";
 import {
   MEMORY_BOOK_INTERVAL,
   MEMORY_BOOK_MAX,
@@ -23,7 +24,9 @@ import { withJosa } from "@/lib/josa";
 const stripStatus = (t: string) => t.replace(/<status[^>]*>/gi, "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
 
 function transcript(rows: { role: string; content: string }[], names: { user: string; char: string }) {
-  return rows.map((r) => `${r.role === "user" ? names.user : names.char}: ${stripStatus(r.content)}`).join("\n\n");
+  return rows
+    .map((r) => (r.role === "user" ? `${names.user}: ${withoutShortcut(r.content).trim()}` : `${names.char}: ${stripStatus(r.content)}`))
+    .join("\n\n");
 }
 
 async function summarize(instruction: string, body: string, maxChars: number, usage: UsageScope) {

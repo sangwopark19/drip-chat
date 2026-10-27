@@ -11,6 +11,7 @@ export function CharacterRow({
   items,
   liked,
   description,
+  ranked,
 }: {
   title: string;
   href?: string;
@@ -18,6 +19,8 @@ export function CharacterRow({
   /** 모든 카드에 좋아요 토글을 이 초기값으로 띄운다 */
   liked?: boolean;
   description?: string;
+  /** 카드에 순위 숫자를 붙인다 */
+  ranked?: boolean;
 }) {
   if (!items.length) return null;
   return (
@@ -34,8 +37,14 @@ export function CharacterRow({
         )}
       </div>
       <HScroll>
-        {items.map((c) => (
-          <CharacterCard key={c.id} c={c} liked={liked} className="w-[42%] shrink-0 snap-start sm:w-[30%] md:w-[23%] lg:w-[18.5%]" />
+        {items.map((c, i) => (
+          <CharacterCard
+            key={c.id}
+            c={c}
+            rank={ranked ? i + 1 : undefined}
+            liked={liked}
+            className="w-[42%] shrink-0 snap-start sm:w-[30%] md:w-[23%] lg:w-[18.5%]"
+          />
         ))}
       </HScroll>
     </section>

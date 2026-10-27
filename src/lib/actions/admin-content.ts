@@ -9,6 +9,7 @@ import { characters, chatRooms, messages, tagRequests, tags } from "@/db/schema"
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
 import { announceCharacter } from "@/lib/review";
+import { setSetting } from "@/lib/settings";
 import { normalizeTag } from "@/lib/validation/character";
 import {
   closeReports,
@@ -297,6 +298,19 @@ export async function setTagPrimary(tagId: string, isPrimary: boolean): Promise<
     .where(eq(tags.id, tagId))
     .returning({ id: tags.id });
   if (!row) return fail("태그를 찾을 수 없어요");
+  refresh();
+  return ok(undefined);
+}
+
+/** 탐색 탭 줄 맨 끝에 고정할 이벤트 태그. 이미 있는 태그만 고를 수 있고, 빈 값이면 고정 탭을 없앤다. */
+export async function savePinnedTag(rawName: string): Promise<ActionResult> {
+  if (!(await currentAdmin())) return fail(NOT_ADMIN);
+  const name = normalizeTag(String(rawName ?? ""));
+  if (name) {
+    const [row] = await db.select({ id: tags.id }).from(tags).where(eq(tags.name, name));
+    if (!row) return fail(`#${name} 태그가 없어요. 캐릭터에 쓰인 태그 이름을 입력하세요`);
+  }
+  await setSetting("pinnedTag", name);
   refresh();
   return ok(undefined);
 }
