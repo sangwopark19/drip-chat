@@ -65,6 +65,10 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 - **ID**: 앱 테이블은 uuid, Better Auth 테이블(user 등)은 text.
 - **노출 조건**: 목록은 `listableWhere(viewer)`(공개·승인·정상·성인 필터·차단 제외), 단건 접근은 `characterAccess(c, viewer)`로 상태(삭제·위반·비공개·심사 중·성인 게이트)를 구분해 안내 화면을 보여 준다. 캐릭터 삭제는 소프트 삭제(`status = "deleted"`).
 - **관계 장르(BL·HL)**: 2026-10 BL·HL 여성향 전문으로 바꾸며 타깃 성별(`target_gender`·`user.preferred_gender`, 배포 전 코드 호환을 위해 컬럼만 남김) 대신 `characters.pairing`(hl·bl·both·none, 초안은 '')으로 분류한다(`lib/pairing.ts`, 마이그레이션 0007이 기존 행을 해시태그 BL·HL → 여성향은 HL → 나머지 커플링 없음 순으로 채운다). 홈·랭킹·랜덤·추천의 필터는 전체·BL·HL이고 BL·HL 모두(`both`)는 양쪽에 보인다(`pairingWhere`). 고른 값은 쿠키 `drip_pairing`이 계정 설정 `user.preferred_pairing`보다 앞서고, 설정에서 바꾸면 쿠키도 함께 바꾼다. 탐색 탭 BL·HL(`/bl`·`/hl`)은 그 관계 장르로 고정한 랭킹이다. 등록하려면 관계 장르를 골라야 한다. 대화를 시작할 때 BL은 남성, HL은 여성 페르소나를 고른다(`pickPersonaForPairing`: 기본 페르소나·프로필이 맞으면 그대로, 아니면 맞는 성별 페르소나 중 기본·최근 수정 순). 맞는 페르소나가 없으면 상세 화면이 페르소나 만들기를 안내한다.
+- **탐색(홈 섹션·탐색 탭)**: 홈 섹션은 운영자가 `home_sections`(kind·param·순서)로 구성하고 조회 규칙은 `lib/queries/home.ts`의 kind별 switch에 있다(빈 섹션은 숨김). 모든 목록이 `listableWhere`(숨김·심사·성인 게이트·차단)와 관계 장르 필터를 그대로 쓴다. 2026-10 투킷 벤치마크로 더한 것(`lib/discover.ts`):
+  - 급상승 신작(`rising`): 공개 96시간 안의 작품을 최근 24시간 사용자 메시지 수로 줄 세워 상위 30개 중 대화가 있는 것만 섞어 10개. 대화가 있는 신작이 없으면 섹션을 숨긴다(대화 없는 새 작품은 '방금 올라온 캐릭터'가 맡는다).
+  - 오늘의 남주 TOP 10(`male_today`): 한국 시간 오늘 0시부터의 사용자 메시지 수, 같으면 누적 대화 수 순으로 남성 캐릭터 10개에 순위를 붙인다. 남성 판정(`maleLeadWhere`, `lib/queries/male-lead.ts`)은 성별 칸(`details.gender`)에 '여'·female이면 제외, '남'·male이면 포함, 칸이 비면 관계 장르 BL·HL·BL·HL 모두를 남성으로 본다. 자정 직후처럼 오늘 대화가 없어도 누적 순으로 채워져 남성 캐릭터가 있으면 비지 않는다.
+  - 탐색 탭: 홈·BL·HL·랭킹(모든 작품, 기간별)·신작 랭킹(공개 30일 안, 기간별)·오늘 신작(`/today`, 공개 24시간 안의 작품을 같은 24시간 대화량순, 없으면 신작 랭킹으로 안내)·드립 온리·공식·카테고리·태그·짜릿한 뒤 맨 끝에 고정 태그 탭. 고정 태그는 사이트 설정 `pinnedTag`(관리자 '태그' 화면, 이미 있는 태그만)이고 `/tags/<태그>`로 열리며 그 경로에서는 '태그' 탭 대신 고정 탭이 활성이다. 탭 줄(`DiscoverTabs`)은 설정을 요청 때 읽어 Suspense 안에서 붙이므로, 앞쪽 탭이 밀리지 않게 맨 끝에 둔다.
 - **성인 콘텐츠**: `characters.isAdult` 캐릭터는 `canSeeAdult(user)`(성인 인증 + 사용자가 켬)일 때만 노출. 성인 인증은 본인인증 연동 전까지 사용자가 신청하고 관리자가 승인한다.
 - **성인 콘텐츠 수위**: 관리자 설정 `adultContentLevel`(`lib/adult-content.ts`)이 성인 대화(성인 인증 + 성인 캐릭터)와 성인 이미지의 묘사 수위를 정한다. `explicit`(노골적, 기본값)은 성행위까지 그대로 묘사하고 성인 장면 이미지·본문 장면 이미지·성인 전용 이미지 모델·세이프 모드 해제를 쓴다. `standard`(일반, 결제대행사 계약 기준)는 성행위를 암시와 장면 전환으로 넘기고, 모든 이미지를 세이프 모드로 만들며 위 이미지 기능을 끈다. 서버가 요청마다 읽어(`adultContentLevelFor`·`getAdultContentLevel`) 대화·추천답변·미리보기 프롬프트, `resolveSceneImage`, `listImageModels`, `generateImages`에 적용한다. 이미 만든 대화·이미지와 작가가 쓴 글은 바꾸지 않는다.
 - **카피**: 한국어, 존댓말 UI 문구. 다른 서비스의 문구·이미지·브랜드를 가져다 쓰지 않는다.
@@ -138,6 +142,8 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 ## 관리자
 
 조회는 `lib/queries/admin.ts`, 액션은 `lib/actions/admin-*.ts`(공용 로직 `admin-core.ts`는 server-only라 클라이언트에서 직접 부를 수 없다). 모든 페이지는 `requireAdmin()`, 모든 액션은 `currentAdmin()`으로 다시 확인한다.
+
+'홈 섹션' 화면은 목록 기준을 고르면 그 기준의 규칙을 보여 준다(`HOME_SECTION_KIND_HINT`). '태그' 화면 맨 위에서 탐색 탭 고정 태그를 고정·해제한다(`savePinnedTag`, 없는 태그는 거절, 사용 캐릭터가 0이면 경고).
 
 성인 콘텐츠 수위는 '설정' 화면 맨 위 카드에서 확인 창(사유 선택)을 거쳐 바로 바꾼다(`saveAdultContentLevel`, 아래 '운영 값' 저장과 따로 저장된다). 바꾼 기록은 `admin_actions`(setting / adultContentLevel)에 남고 같은 화면에 최근 5건이 보인다. 대시보드처럼 메시지를 기간으로 세는 집계는 분기 복사본을 `messages.createdAt >= chat_rooms.createdAt`으로 뺀다(분기는 원래 시각 그대로 복사하고 과금 정보만 비우므로 복사본은 새 방보다 먼저 만들어진 것으로 남는다. 랭킹 집계도 같은 기준).
 

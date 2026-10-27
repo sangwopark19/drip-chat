@@ -57,6 +57,8 @@ export const SETTING_DEFAULTS = {
   /** 연속 출석 보너스: 연속 일수가 그 일수의 배수가 되는 날 더 준다("연속 일수:보너스"). 기본은 끈다 */
   checkinStreakEnabled: false,
   checkinStreakBonuses: DEFAULT_STREAK_BONUSES,
+  /** 탐색 탭 줄 맨 끝에 고정할 이벤트 태그 이름 (예: 순애). 비우면 고정 탭이 없다. 관리자 '태그' 화면에서 바꾼다(savePinnedTag) */
+  pinnedTag: "",
   /** 사용자당 하루 이미지 생성 한도 */
   imageDailyLimit: 50,
   /** AI 원가 화면: 원/USD 환율 */
