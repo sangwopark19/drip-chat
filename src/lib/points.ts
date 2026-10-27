@@ -16,6 +16,8 @@ export type PointTxType =
   | "checkin"
   | "charge"
   | "chat"
+  /** 답변 길이 추가 차감 (답변이 끝난 뒤 실제 본문 글자 수로). 작가 정산에는 들어가고 대화 수로는 세지 않는다 */
+  | "length"
   | "refund"
   | "admin"
   | "generate"
@@ -154,17 +156,19 @@ async function expireUserLots(tx: Executor, userId: string, now: Date) {
  * 잔액이 충분할 때만 원자적으로 차감한다. 부족하면 InsufficientPointsError (balance는 지금 쓸 수 있는 양).
  * bonusOnly: 비상업 캐릭터처럼 보너스 드립만 쓸 수 있는 경우.
  * paidOnly: 후원처럼 충전한(유료) 드립만 쓸 수 있는 경우.
+ * upTo: 모자라면 오류 대신 쓸 수 있는 만큼만 차감한다 (답변 뒤 추가 차감처럼 이미 준 것의 값을 받을 때).
  */
 export async function spendPoints(
   userId: string,
   amount: number,
   type: PointTxType,
   description = "",
-  opts: { bonusOnly?: boolean; paidOnly?: boolean; characterId?: string | null } = {},
+  opts: { bonusOnly?: boolean; paidOnly?: boolean; characterId?: string | null; upTo?: boolean } = {},
+  executor: Executor = db,
 ): Promise<SpendResult> {
-  if (amount <= 0) return { balance: await getBalance(userId), paid: 0, bonus: 0, lots: [] };
+  if (amount <= 0) return { balance: await getBalance(userId, executor), paid: 0, bonus: 0, lots: [] };
   const now = new Date();
-  return db.transaction(async (tx) => {
+  return executor.transaction(async (tx) => {
     // 같은 사용자의 동시 차감을 직렬화한다.
     const [owner] = await tx.select({ points: user.points }).from(user).where(eq(user.id, userId)).for("update");
     if (!owner) throw new Error("사용자를 찾을 수 없습니다");
@@ -186,9 +190,11 @@ export async function spendPoints(
       .orderBy(sql`case when ${pointLots.kind} = 'bonus' then 0 else 1 end`, sql`${pointLots.expiresAt} asc nulls last`, asc(pointLots.createdAt));
 
     const available = lots.reduce((s, l) => s + l.remaining, 0);
-    if (available < amount) throw new InsufficientPointsError(amount, available);
+    if (available < amount && !opts.upTo) throw new InsufficientPointsError(amount, available);
+    const take = Math.min(amount, available);
+    if (take <= 0) return { balance: await getBalance(userId, tx), paid: 0, bonus: 0, lots: [] };
 
-    let left = amount;
+    let left = take;
     let paid = 0;
     let bonus = 0;
     const used: { id: string; kind: LotKind; take: number }[] = [];
@@ -207,12 +213,12 @@ export async function spendPoints(
 
     const [row] = await tx
       .update(user)
-      .set({ points: sql`${user.points} - ${amount}` })
+      .set({ points: sql`${user.points} - ${take}` })
       .where(eq(user.id, userId))
       .returning({ points: user.points });
     await tx.insert(pointTransactions).values({
       userId,
-      amount: -amount,
+      amount: -take,
       bonusAmount: -bonus,
       balanceAfter: row.points,
       type,
@@ -233,13 +239,14 @@ export async function refundPoints(
   spent: SpendResult | { paid: number; bonus: number },
   description: string,
   opts: { characterId?: string | null } = {},
+  executor: Executor = db,
 ) {
   const amount = spent.paid + spent.bonus;
-  if (amount <= 0) return getBalance(userId);
+  if (amount <= 0) return getBalance(userId, executor);
   const characterId = opts.characterId ?? null;
   const lots = "lots" in spent ? spent.lots : undefined;
   if (lots?.length && lots.reduce((s, l) => s + l.take, 0) === amount) {
-    return db.transaction(async (tx) => {
+    return executor.transaction(async (tx) => {
       await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
       for (const lot of lots) {
         await tx
@@ -266,14 +273,31 @@ export async function refundPoints(
     });
   }
   let balance = 0;
-  if (spent.paid > 0) balance = await grantPoints(userId, spent.paid, "refund", description, { kind: "paid", characterId });
-  if (spent.bonus > 0) balance = await grantPoints(userId, spent.bonus, "refund", description, { kind: "bonus", characterId });
+  if (spent.paid > 0) balance = await grantPoints(userId, spent.paid, "refund", description, { kind: "paid", characterId }, executor);
+  if (spent.bonus > 0) balance = await grantPoints(userId, spent.bonus, "refund", description, { kind: "bonus", characterId }, executor);
   return balance;
 }
 
-export async function getBalance(userId: string) {
-  const [row] = await db.select({ points: user.points }).from(user).where(eq(user.id, userId));
+export async function getBalance(userId: string, executor: Executor = db) {
+  const [row] = await executor.select({ points: user.points }).from(user).where(eq(user.id, userId));
   return row?.points ?? 0;
+}
+
+/** 지금 쓸 수 있는 드립 (만료되지 않은 묶음 합계). bonusOnly는 spendPoints와 같다 */
+export async function spendableBalance(userId: string, opts: { bonusOnly?: boolean } = {}) {
+  const now = new Date();
+  const [row] = await db
+    .select({ value: sql<number>`coalesce(sum(${pointLots.remaining}), 0)::int` })
+    .from(pointLots)
+    .where(
+      and(
+        eq(pointLots.userId, userId),
+        gt(pointLots.remaining, 0),
+        liveLot(now),
+        opts.bonusOnly ? eq(pointLots.kind, "bonus") : undefined,
+      ),
+    );
+  return row?.value ?? 0;
 }
 
 /** 지갑 구성: 유료·보너스 잔액과 7일 안에 만료될 보너스 */

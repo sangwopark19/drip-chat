@@ -9,7 +9,7 @@ import {
   type ChatStreamChunk,
   type ChatStreamMessage,
 } from "./generation";
-import type { GenerationInfo } from "./generation-types";
+import type { GenerationInfo, ReplyReceipt } from "./generation-types";
 
 type StreamTextOptions = Parameters<typeof streamText>[0];
 type EndEvent = Parameters<NonNullable<StreamTextOptions["onEnd"]>>[0];
@@ -25,13 +25,22 @@ export type GenerationOutcome = {
   /** 정상 종료 이벤트 (사용량·원가 기록용) */
   event?: EndEvent;
   error?: unknown;
+  /** 저장하며 정산한 차감 내역 (save가 돌려준 값) */
+  receipt?: ReplyReceipt;
+};
+
+/** 저장할 답변이 어떻게 끝났는지 (차감 정산용) */
+export type SaveEnd = {
+  status: "done" | "stopped";
+  /** 출력 상한(finishReason length)이나 제한 시간에 잘렸다. 사용자가 멈춘 것은 잘림이 아니다 */
+  truncated: boolean;
 };
 
 /**
  * 답변 하나를 생성한다. 클라이언트 연결과 따로 끝까지 돌고(연결이 끊겨도 저장), 본문을 주기적으로 저장해 이어보기를 돕는다.
  * - 끝나면 답변을 저장(save)하고 생성 기록을 '끝남'으로 바꾼다. 빈 답변·오류는 저장하지 않고 돌려준다(refund).
  * - 사용자가 중단을 누르거나 제한 시간이 지나면 모델 호출을 멈춘다. 본문이 나왔으면 받은 부분까지 저장하고 차감은 유지,
- *   본문이 나오기 전이면 돌려준다.
+ *   본문이 나오기 전이면 돌려준다. 저장(save)은 어떻게 끝났는지(잘림 여부)를 받아 답변 뒤 차감을 정산하고 그 내역을 돌려준다.
  * - 결과는 정확히 한 번 정리된다 (오류 뒤 onEnd가 다시 불려도 두 번 저장·환불하지 않는다).
  * 스트림은 data-generation → start → head → 본문 → data-end → finish 순서다. 실패면 data-end·finish 대신 error를 보낸다.
  */
@@ -51,7 +60,7 @@ export function runGeneration(opts: {
   userMessageId?: string;
   /** start 뒤에 먼저 보낼 data 파트 (잔액 등) */
   head?: ChatStreamChunk[];
-  save: (tx: Executor, text: string) => Promise<void>;
+  save: (tx: Executor, text: string, end: SaveEnd) => Promise<ReplyReceipt | void>;
   /** 차감한 몫을 돌려준다. 실제로 돌려줬으면 true */
   refund: () => Promise<boolean>;
   timeoutMs?: number;
@@ -96,8 +105,14 @@ export function runGeneration(opts: {
         return { ...extra, status: final, text: "", saved: false, refunded, note: stoppedNote ?? (status === "failed" ? "error" : "empty") };
       }
       try {
-        if (await finishGeneration(generation.id, { status, text, refunded: false }, (tx) => opts.save(tx, text), endEvent)) {
-          return { ...extra, status, text, saved: true, refunded: false, note: stoppedNote ?? "" };
+        const end: SaveEnd = { status, truncated: stoppedNote === "timeout" || extra.event?.finishReason === "length" };
+        const settled: Pick<GenerationOutcome, "receipt"> = {};
+        const save = async (tx: Executor) => {
+          const receipt = await opts.save(tx, text, end);
+          if (receipt) settled.receipt = receipt;
+        };
+        if (await finishGeneration(generation.id, { status, text, refunded: false }, save, endEvent)) {
+          return { ...extra, ...settled, status, text, saved: true, refunded: false, note: stoppedNote ?? "" };
         }
         // 이미 다른 곳에서 끝난 것으로 정리됐다 (서버가 죽은 것으로 판단됨). 저장하지 못했으니 돌려준다.
         console.error("[chat] 이미 정리된 생성이라 답변을 저장하지 않았어요", generation.id);
@@ -162,7 +177,11 @@ export function runGeneration(opts: {
         if (outcome.error === undefined) writer.write({ type: "error", errorText: FAILED_MESSAGE });
         return;
       }
-      writer.write({ type: "data-end", data: { status: outcome.status, refunded: outcome.refunded }, transient: true });
+      writer.write({
+        type: "data-end",
+        data: { status: outcome.status, refunded: outcome.refunded, ...(outcome.receipt ? { receipt: outcome.receipt } : {}) },
+        transient: true,
+      });
       writer.write({ type: "finish" });
     },
     onError: (error) => {

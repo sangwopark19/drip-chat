@@ -502,8 +502,11 @@ export function shownAssetIds(body: string, images: BodyImages): string[] {
   return [...new Set(collectImages(parseMarkdown(body, { images })).flatMap((i) => (i.assetId ? [i.assetId] : [])))];
 }
 
-/** 미리보기·음성·이미지 프롬프트용 글자: 마크다운 기호와 이미지를 걷어낸다. */
-export function plainText(body: string): string {
+/**
+ * 미리보기·음성·이미지 프롬프트·답변 길이 차감용 글자: 화면과 같은 규칙으로 읽어 마크다운 기호와 이미지·링크 주소를 걷어낸다.
+ * images를 주면 코드 뒤에 붙은 글자(img:웃음그녀가)를 화면처럼 아는 코드만큼만 이미지로 본다.
+ */
+export function plainText(body: string, images: BodyImages = NO_BODY_IMAGES): string {
   const inline = (nodes: readonly MdInline[]): string =>
     nodes.map((n) => (n.type === "text" || n.type === "code" ? n.text : n.type === "image" ? "" : inline(n.children))).join("");
   const block = (b: MdBlock): string => {
@@ -521,7 +524,7 @@ export function plainText(body: string): string {
         return "";
     }
   };
-  return parseMarkdown(body, { images: NO_BODY_IMAGES })
+  return parseMarkdown(body, { images })
     .map((b) => block(b).replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim())
     .filter(Boolean)
     .join("\n\n");
