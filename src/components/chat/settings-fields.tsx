@@ -14,6 +14,7 @@ import {
   type OutputLevel,
   type ThinkingLevel,
 } from "@/lib/config";
+import { lengthSurcharge } from "@/lib/chat/pricing";
 import { cn } from "@/lib/utils";
 import { useChatSettings, type TextSize } from "./settings-store";
 
@@ -122,17 +123,21 @@ export function SwitchRow({
 export function DeviceSettingsFields({
   supportsReasoning = true,
   fixed = {},
-  freeModel = false,
+  modelCost,
 }: {
   supportsReasoning?: boolean;
   fixed?: { outputLevel?: number; thinkingLevel?: string };
-  /** 무료 모델이면 답변 길이 추가 차감이 없다 */
-  freeModel?: boolean;
+  /** 지금 고른 모델의 기본 차감. 답변 길이 추가 차감을 드립으로 보여 준다(모르면 비율로, 0이면 무료 모델) */
+  modelCost?: number;
 }) {
   const settings = useChatSettings();
   const outputLevel = fixed.outputLevel ?? settings.outputLevel;
   const thinkingLevel = fixed.thinkingLevel ?? settings.thinkingLevel;
   const level = OUTPUT_LEVELS.find((l) => l.value === outputLevel) ?? OUTPUT_LEVELS[1];
+  const freeModel = modelCost === 0;
+  /** 답변 길이 추가 차감 표시: 모델 가격을 알면 드립, 모르면 모델 가격 대비 비율 */
+  const surcharge = (l: (typeof OUTPUT_LEVELS)[number]) =>
+    modelCost === undefined ? `${l.surcharge.rate * 100}%` : `${lengthSurcharge(modelCost, l.value)}`;
 
   return (
     <div className="flex flex-col gap-5">
@@ -151,8 +156,10 @@ export function DeviceSettingsFields({
         hint={
           freeModel
             ? `${level.hint} · 무료 모델은 길이 추가 차감이 없어요.`
-            : level.surcharge > 0
-              ? `${level.hint} · 메시지마다 ${level.surcharge}${POINT_NAME}이 더해져요.`
+            : level.surcharge.rate > 0
+              ? modelCost === undefined
+                ? `${level.hint} · 모델 가격의 ${surcharge(level)}(최소 ${level.surcharge.min}${POINT_NAME})가 더해져요.`
+                : `${level.hint} · 메시지마다 ${surcharge(level)}${POINT_NAME}이 더해져요.`
               : `${level.hint} · 추가 차감 없음`
         }
       >
@@ -165,7 +172,7 @@ export function DeviceSettingsFields({
             label: (
               <span className="flex flex-col leading-tight">
                 {o.label}
-                {o.surcharge > 0 && !freeModel && <span className="text-[10px] opacity-70">+{o.surcharge}</span>}
+                {o.surcharge.rate > 0 && !freeModel && <span className="text-[10px] opacity-70">+{surcharge(o)}</span>}
               </span>
             ),
           }))}

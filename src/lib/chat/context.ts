@@ -104,7 +104,8 @@ type BuildOptions = {
   /** 재생성 대상처럼 기록에서 뺄 메시지 */
   excludeMessageId?: string;
   memoryLimit: number;
-  outputLevel: OutputLevel;
+  /** 답변 길이 단계. 보조 작업(추천 답장)은 넘기지 않아 분량 지시를 넣지 않는다 */
+  outputLevel?: OutputLevel;
   /** 성인 대화의 수위 (adultContentLevelFor). 성인 대화가 아니면 null */
   adultLevel: AdultContentLevel | null;
   language?: OutputLanguage;

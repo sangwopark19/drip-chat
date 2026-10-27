@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { OutputLanguage, OutputLevel, ThinkingLevel } from "@/lib/config";
+import { DEFAULT_OUTPUT_LEVEL, type OutputLanguage, type OutputLevel, type ThinkingLevel } from "@/lib/config";
 
 export type TextSize = "sm" | "md" | "lg";
 
@@ -25,7 +25,7 @@ type ChatSettings = DeviceChatSettings & {
 };
 
 export const DEFAULT_CHAT_SETTINGS: DeviceChatSettings = {
-  outputLevel: 2,
+  outputLevel: DEFAULT_OUTPUT_LEVEL,
   thinkingLevel: "none",
   memoryLimit: 40,
   textSize: "md",

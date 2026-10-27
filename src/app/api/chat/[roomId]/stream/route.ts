@@ -5,8 +5,8 @@ import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
 
-// 생성(최대 약 110초)이 끝날 때까지 열려 있을 수 있다.
-export const maxDuration = 150;
+// 생성(최대 약 280초)이 끝날 때까지 열려 있을 수 있다.
+export const maxDuration = 300;
 
 /**
  * 생성 중인 답변 이어보기 (useChat resumeStream → DefaultChatTransport prepareReconnectToStreamRequest).

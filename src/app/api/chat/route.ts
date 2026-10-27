@@ -8,6 +8,7 @@ import { characters, chatRooms, messages } from "@/db/schema";
 import { resolveModel } from "@/lib/ai/models";
 import { contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
+import { replyMaxTokens } from "@/lib/ai/reply-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
 import { findEmotionImage, parseAssistantText, parseShortcut } from "@/lib/chat-format";
@@ -21,7 +22,7 @@ import { memoryLimitFor, messageCost } from "@/lib/chat/pricing";
 import { emitRoomEvent } from "@/lib/chat/room-events";
 import { runGeneration } from "@/lib/chat/run-generation";
 import { resolveSceneImage } from "@/lib/chat/scene-image";
-import { CHAT_MESSAGE_MAX, FREE_DAILY_LIMIT, OUTPUT_LEVELS, POINT_NAME } from "@/lib/config";
+import { CHAT_MESSAGE_MAX, DEFAULT_OUTPUT_LEVEL, FREE_DAILY_LIMIT, OUTPUT_LEVELS, POINT_NAME } from "@/lib/config";
 import { isSuspended } from "@/lib/moderation";
 import { activePasses } from "@/lib/passes";
 import { maybeAutoRecharge } from "@/lib/payments";
@@ -33,7 +34,8 @@ import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { publicImagePrefixes } from "@/lib/storage";
 import { isBlockedBy } from "@/lib/moderation";
 
-export const maxDuration = 120;
+// 느린 모델의 긴 답변(Kimi K2.6 '보통' 약 2,000자에 80~115초, 2026-10-26 실측)도 끝까지 받도록 플랫폼 상한까지 둔다.
+export const maxDuration = 300;
 
 const bodySchema = z.object({
   roomId: z.string().uuid(),
@@ -45,7 +47,7 @@ const bodySchema = z.object({
     })
     .optional(),
   modelId: z.string().max(100).nullish(),
-  outputLevel: z.coerce.number().int().min(1).max(4).default(2),
+  outputLevel: z.coerce.number().int().min(1).max(4).default(DEFAULT_OUTPUT_LEVEL),
   thinkingLevel: z.enum(["none", "low", "medium", "high"]).default("none"),
   memoryLimit: z.coerce.number().int().min(10).max(200).default(40),
   language: z.enum(["ko", "en", "ja", "zh"]).default("ko"),
@@ -310,11 +312,12 @@ export async function POST(req: Request) {
         inlineImages,
         context,
         placement: contextPlacement(model.id),
+        outputLevel: level.value,
       }),
       // 턴 문맥을 따로 보내는 모델은 서버가 만든 system 메시지가 들어간다. 저장된 메시지는 user·assistant로만 들어간다.
       allowSystemInMessages: true,
       temperature: 0.9,
-      maxOutputTokens: level.maxTokens + (thinking === "none" ? 0 : 2000),
+      maxOutputTokens: replyMaxTokens({ model, outputLevel: level.value, thinking }),
       providerOptions: veniceOptions({ thinking, model }),
     },
     head: [

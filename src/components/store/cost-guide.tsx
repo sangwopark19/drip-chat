@@ -41,7 +41,7 @@ export function CostGuide({
     ...OUTPUT_LEVELS.map((l) => ({
       name: `답변 길이 · ${l.label}`,
       hint: l.hint,
-      cost: l.surcharge > 0 ? `+${l.surcharge}${p}` : "추가 없음",
+      cost: l.surcharge.rate > 0 ? `모델 가격의 +${l.surcharge.rate * 100}%(최소 ${l.surcharge.min}${p})` : "추가 없음",
     })),
     {
       name: "유저노트 확장",

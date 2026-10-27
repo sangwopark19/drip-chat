@@ -219,7 +219,7 @@ export function PublishTab({
                     {l.label}
                     <span className="text-xs text-muted-foreground">
                       {l.hint}
-                      {l.surcharge ? ` · +${l.surcharge} ${POINT_NAME}` : ""}
+                      {l.surcharge.rate > 0 ? ` · 모델 가격 +${l.surcharge.rate * 100}%` : ""}
                     </span>
                   </SelectItem>
                 ))}
