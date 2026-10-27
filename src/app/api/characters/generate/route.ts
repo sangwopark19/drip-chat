@@ -27,7 +27,7 @@ const requestSchema = z.object({
     systemPrompt: loose(CHARACTER_PROMPT_MAX),
     details: z.record(z.string(), z.string().max(DRAFT_LIMITS.detail * 2)).catch({}),
     tags: z.array(z.string().max(40)).max(20).catch([]),
-    targetGender: z.string().max(10).catch("all"),
+    pairing: z.string().max(10).catch(""),
     isAdult: z.boolean().catch(false),
     scenarios: z
       .array(
@@ -68,7 +68,13 @@ const DETAIL_LABELS: Record<keyof CharacterDetails, string> = {
   interests: "관심사",
 };
 
-const TARGET_LABELS: Record<string, string> = { all: "전체", female: "여성향", male: "남성향" };
+/** 관계 장르별로 {{user}}의 성별과 관계를 어떻게 잡을지 (lib/pairing.ts) */
+const PAIRING_GUIDES: Record<string, string> = {
+  hl: "HL(남녀 커플링). 설정이 따로 정하지 않았으면 {{char}}는 남성, {{user}}는 여성이다.",
+  bl: "BL(남남 커플링). {{char}}와 {{user}} 모두 남성이다. {{user}}를 여성으로 부르거나 묘사하지 않는다.",
+  both: "BL·HL 모두. {{user}}의 성별을 정하지 않는다. 성별이 드러나는 호칭('그녀'·아가씨·형 등) 없이 쓴다.",
+  none: "커플링 없음. 연애 관계를 전제로 하지 않는다.",
+};
 
 export async function POST(req: Request) {
   const current = await getCurrentUser();
@@ -149,7 +155,7 @@ function characterContext(draft: GenerateRequest["draft"]) {
   return [
     `- 이름: ${draft.name.trim() || "(미정)"}`,
     draft.tags.length ? `- 해시태그: ${draft.tags.map((t) => `#${t}`).join(" ")}` : "",
-    `- 타깃: ${TARGET_LABELS[draft.targetGender] ?? "전체"}`,
+    `- 관계 장르: ${PAIRING_GUIDES[draft.pairing] ?? "아직 정하지 않음"}`,
     draft.description.trim() ? `- 현재 소개: ${draft.description.trim()}` : "",
     ...detailLines,
     draft.systemPrompt.trim() ? `\n[현재 캐릭터 설정]\n${draft.systemPrompt.trim().slice(0, 3000)}` : "",
@@ -160,7 +166,8 @@ function characterContext(draft: GenerateRequest["draft"]) {
 
 function buildPrompt(input: GenerateRequest, allowAdult: boolean) {
   const common = [
-    "너는 AI 캐릭터 롤플레이 서비스의 캐릭터 제작을 돕는 한국어 작가다.",
+    "너는 BL·HL 여성향 AI 캐릭터 롤플레이 서비스의 캐릭터 제작을 돕는 한국어 작가다.",
+    "- 이용자는 대부분 여성향 독자다. 매력적인 남성 캐릭터와의 관계성·감정선을 중심에 두고, 관계 장르를 따른다.",
     "- 미성년자이거나 미성년자로 보이는 인물을 성적으로 묘사하지 않는다.",
     "- 실존 인물이나 다른 작품의 캐릭터를 그대로 베끼지 않는다.",
     allowAdult

@@ -20,7 +20,8 @@ export type CurrentUser = {
   points: number;
   adultVerified: boolean;
   showAdult: boolean;
-  preferredGender: string;
+  /** 추천 관계 장르 all | bl | hl */
+  preferredPairing: string;
   stars: number;
   creatorGrade: string;
   representativeBadge: string | null;
@@ -52,7 +53,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     points: row.points,
     adultVerified: row.adultVerified,
     showAdult: row.showAdult,
-    preferredGender: row.preferredGender,
+    preferredPairing: row.preferredPairing,
     stars: row.stars,
     creatorGrade: row.creatorGrade,
     representativeBadge: row.representativeBadge,

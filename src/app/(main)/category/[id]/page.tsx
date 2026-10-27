@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { FilterChips, pickParams } from "@/components/discover/filter-chips";
 import { CharacterGrid, GridSkeleton } from "@/components/discover/section";
+import { PAIRING_FILTER_OPTIONS } from "@/lib/pairing";
 import { listCategories, listCharacters } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
 
@@ -19,11 +20,11 @@ export default function CategoryPage(props: PageProps<"/category/[id]">) {
 
 async function CategoryList(props: Pick<PageProps<"/category/[id]">, "params" | "searchParams">) {
   const { id } = await props.params;
-  const params = pickParams(await props.searchParams, ["sort"]);
+  const params = pickParams(await props.searchParams, ["sort", "pairing"]);
   const category = (await listCategories()).find((c) => c.id === id);
   if (!category) notFound();
   const sort = params.sort === "new" ? "new" : params.sort === "likes" ? "likes" : "popular";
-  const items = await listCharacters({ viewer: await getCurrentUser(), categoryId: id, sort, limit: 60 });
+  const items = await listCharacters({ viewer: await getCurrentUser(), categoryId: id, sort, pairing: params.pairing, limit: 60 });
   return (
     <div className="flex flex-col gap-4 pb-10">
       <h1 className="text-xl font-bold">{category.name}</h1>
@@ -37,6 +38,7 @@ async function CategoryList(props: Pick<PageProps<"/category/[id]">, "params" | 
           { value: "new", label: "최신순" },
         ]}
       />
+      <FilterChips basePath={`/category/${id}`} params={params} name="pairing" options={PAIRING_FILTER_OPTIONS} />
       <CharacterGrid items={items} />
     </div>
   );

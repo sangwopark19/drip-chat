@@ -20,6 +20,7 @@ import {
 } from "@/components/me/limits";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { checkBadges } from "@/lib/badges";
+import { PAIRING_FILTERS } from "@/lib/pairing";
 import { kstDay } from "@/lib/points";
 import { getCurrentUser } from "@/lib/session";
 import { isOwnUploadUrl } from "@/lib/storage";
@@ -93,7 +94,7 @@ export async function updateBasicInfo(input: z.input<typeof basicInfoSchema>): P
 // ── 콘텐츠 설정 ─────────────────────────────────────────────────────────
 
 const settingsSchema = z.object({
-  preferredGender: z.enum(["all", "female", "male"]),
+  preferredPairing: z.enum(PAIRING_FILTERS),
   showAdult: z.boolean(),
 });
 

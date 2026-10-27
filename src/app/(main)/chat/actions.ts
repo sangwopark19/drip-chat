@@ -10,6 +10,7 @@ import { chatRooms, messageFeedback, messages, personas, roomMemories, userNotes
 import { bodyImageOptions, shownAssetIds } from "@/lib/chat-markdown";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { MESSAGE_FEEDBACK_REASONS } from "@/lib/chat/options";
+import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
 import { deletedEvent, recordRoomEvent } from "@/lib/chat/room-events";
 import {
   BRANCH_DAILY_LIMIT,
@@ -68,6 +69,8 @@ export async function startChat(formData: FormData) {
     ? new Set(shownAssetIds(opening, bodyImageOptions(character.images, publicImagePrefixes(), { imagesEnabled: true, multiImage: true })))
     : null;
   const unlockedImages = shown ? character.images.filter((i) => i.hidden && shown.has(i.id)).map((i) => i.id) : [];
+  // BL은 남성, HL은 여성 페르소나로 시작한다 (맞는 페르소나가 없으면 기본 페르소나·프로필을 따른다).
+  const { personaId } = await pickPersonaForPairing(current.id, character.pairing);
   const [room] = await db
     .insert(chatRooms)
     .values({
@@ -76,6 +79,7 @@ export async function startChat(formData: FormData) {
       scenarioIndex: index,
       title: roomCount > 0 ? `${character.name} #${roomCount + 1}` : "",
       modelId: character.recommendedModel,
+      personaId,
       ...(unlockedImages.length ? { unlockedImages } : {}),
     })
     .returning({ id: chatRooms.id });

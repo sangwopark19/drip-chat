@@ -118,7 +118,7 @@ export const auth = betterAuth({
       points: { type: "number", defaultValue: 0, input: false },
       adultVerified: { type: "boolean", defaultValue: false, input: false },
       showAdult: { type: "boolean", defaultValue: false, input: false },
-      preferredGender: { type: "string", defaultValue: "all", input: false },
+      preferredPairing: { type: "string", defaultValue: "all", input: false },
       /** 가입 화면의 선택 동의 */
       marketingConsent: { type: "boolean", defaultValue: false, input: true },
       nightConsent: { type: "boolean", defaultValue: false, input: true },

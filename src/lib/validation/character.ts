@@ -14,6 +14,7 @@ import {
   THINKING_LEVELS,
 } from "@/lib/config";
 import { IMAGE_CODE_MAX, IMAGE_CODE_RE } from "@/lib/chat-markdown";
+import { isPairing, PAIRINGS } from "@/lib/pairing";
 import { isSeedImagePath } from "@/lib/seed-images";
 import { isValidVoice } from "@/lib/voices";
 
@@ -68,8 +69,9 @@ export const DRAFT_LIMITS = {
   systemPromptMinForPublish: 20,
 } as const;
 
-export const TARGET_GENDERS = ["all", "female", "male"] as const;
 export const VISIBILITIES = ["public", "private", "link"] as const;
+/** 초안의 관계 장르. ''는 아직 고르지 않은 상태 */
+const DRAFT_PAIRINGS = ["", ...PAIRINGS] as const;
 
 const tooLong = (label: string, max: number) => `${label}: 최대 ${max.toLocaleString()}자까지 입력할 수 있어요`;
 const text = (label: string, max: number) => z.string().trim().max(max, tooLong(label, max));
@@ -208,7 +210,8 @@ export const characterDraftSchema = z.object({
     .array(z.string().max(100))
     .max(CHARACTER_TAGS_MAX, `해시태그는 ${CHARACTER_TAGS_MAX}개까지 등록할 수 있어요`)
     .transform((tags) => uniqueNonEmpty(tags.map(normalizeTag))),
-  targetGender: z.enum(TARGET_GENDERS, "타깃을 선택하세요"),
+  /** 관계 장르. ''는 아직 고르지 않은 초안(등록할 때 골라야 한다) */
+  pairing: z.enum(DRAFT_PAIRINGS, "관계 장르를 선택하세요"),
   visibility: z.enum(VISIBILITIES, "공개 범위를 선택하세요"),
   isAdult: z.boolean(),
   recommendedModel: z.string().trim().max(100).nullable(),
@@ -286,6 +289,7 @@ export function publishRequirements(draft: CharacterDraft): DraftProblem[] {
   if (!draft.scenarios.some((s) => s.firstMessage.trim())) {
     problems.push({ tab: "scenarios", index: 0, message: "시작 상황에 첫 대사를 하나 이상 입력하세요" });
   }
+  if (!draft.pairing) problems.push({ tab: "publish", message: "관계 장르(HL·BL)를 선택하세요" });
   return problems;
 }
 
@@ -338,7 +342,7 @@ export function emptyDraft(): CharacterDraft {
     creatorComment: "",
     categoryId: null,
     tags: [],
-    targetGender: "all",
+    pairing: "",
     visibility: "public",
     isAdult: false,
     recommendedModel: null,
@@ -360,7 +364,7 @@ type CharacterSource = Pick<
   | "keywordBooks"
   | "creatorComment"
   | "categoryId"
-  | "targetGender"
+  | "pairing"
   | "visibility"
   | "isAdult"
   | "recommendedModel"
@@ -394,7 +398,7 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
     creatorComment: c.creatorComment,
     categoryId: c.categoryId,
     tags: [...c.tags],
-    targetGender: pick(TARGET_GENDERS, c.targetGender, "all"),
+    pairing: isPairing(c.pairing) ? c.pairing : "",
     visibility: pick(VISIBILITIES, c.visibility, "public"),
     isAdult: c.isAdult,
     recommendedModel: c.recommendedModel,

@@ -1,31 +1,31 @@
 {
   "/images/onboarding/create.webp": {
-    "model": "gpt-image-2-edit",
-    "at": "2026-10-15T04:11:45.631Z"
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:36:33.220Z"
   },
   "/images/onboarding/memory.webp": {
-    "model": "gpt-image-2-edit",
-    "at": "2026-10-15T04:12:08.467Z"
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:36:40.302Z"
   },
   "/images/onboarding/persona.webp": {
-    "model": "gpt-image-2-edit",
-    "at": "2026-10-15T04:13:06.155Z"
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:36:32.468Z"
   },
   "/images/onboarding/worlds.webp": {
-    "model": "gpt-image-2-edit",
-    "at": "2026-10-15T04:11:53.252Z"
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:36:35.826Z"
   },
   "/images/preference/all.webp": {
-    "model": "gpt-image-2",
-    "at": "2026-10-15T04:12:19.453Z"
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:36:16.932Z"
   },
-  "/images/preference/female.webp": {
-    "model": "grok-imagine-quality-edit",
-    "at": "2026-10-15T04:12:01.854Z"
+  "/images/preference/bl.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:32:17.680Z"
   },
-  "/images/preference/male.webp": {
-    "model": "grok-imagine-quality-edit",
-    "at": "2026-10-15T04:11:54.688Z"
+  "/images/preference/hl.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:32:17.681Z"
   },
   "/seed/banners/ai-image.webp": {
     "model": "gpt-image-2",
@@ -36,20 +36,28 @@
     "at": "2026-10-15T04:01:29.646Z"
   },
   "/seed/banners/attendance.webp": {
-    "model": "gpt-image-2-edit",
-    "at": "2026-10-15T04:12:10.216Z"
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:36:46.526Z"
   },
   "/seed/banners/creator.webp": {
-    "model": "gpt-image-2-edit",
-    "at": "2026-10-15T04:11:36.383Z"
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:36:33.215Z"
+  },
+  "/seed/banners/featured-bl.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:04.191Z"
+  },
+  "/seed/banners/featured-hl.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:32:40.818Z"
   },
   "/seed/banners/station.webp": {
     "model": "gpt-image-2",
     "at": "2026-10-15T04:02:12.132Z"
   },
   "/seed/banners/welcome.webp": {
-    "model": "gpt-image-2",
-    "at": "2026-10-15T04:01:21.580Z"
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:36:07.792Z"
   },
   "/seed/characters/abandoned-school-club/cover.webp": {
     "model": "gpt-image-2",
@@ -99,6 +107,66 @@
     "model": "gpt-image-2-edit",
     "at": "2026-10-15T04:08:44.306Z"
   },
+  "/seed/characters/childhood-friend/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:39.354Z"
+  },
+  "/seed/characters/childhood-friend/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:31:48.638Z"
+  },
+  "/seed/characters/childhood-friend/laugh.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:53.155Z"
+  },
+  "/seed/characters/childhood-friend/sad.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:38.229Z"
+  },
+  "/seed/characters/childhood-friend/shy.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:38.498Z"
+  },
+  "/seed/characters/contract-husband/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:07.720Z"
+  },
+  "/seed/characters/contract-husband/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:31:48.073Z"
+  },
+  "/seed/characters/contract-husband/flustered.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:33.404Z"
+  },
+  "/seed/characters/contract-husband/sad.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:30.186Z"
+  },
+  "/seed/characters/contract-husband/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:28.788Z"
+  },
+  "/seed/characters/director-baek/angry.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:32:42.733Z"
+  },
+  "/seed/characters/director-baek/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:32:38.845Z"
+  },
+  "/seed/characters/director-baek/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:29:59.822Z"
+  },
+  "/seed/characters/director-baek/flustered.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:32:39.739Z"
+  },
+  "/seed/characters/director-baek/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:32:40.391Z"
+  },
   "/seed/characters/fox-teahouse/cover.webp": {
     "model": "grok-imagine-quality-edit",
     "at": "2026-10-15T04:05:35.647Z"
@@ -119,6 +187,26 @@
     "model": "grok-imagine-quality-edit",
     "at": "2026-10-15T04:05:46.690Z"
   },
+  "/seed/characters/gym-trainer/cover.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-26T09:35:32.595Z"
+  },
+  "/seed/characters/gym-trainer/default.webp": {
+    "model": "grok-imagine-image-2-0",
+    "at": "2026-10-26T09:33:13.927Z"
+  },
+  "/seed/characters/gym-trainer/gentle.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-26T09:35:35.030Z"
+  },
+  "/seed/characters/gym-trainer/seductive.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-26T09:35:33.577Z"
+  },
+  "/seed/characters/gym-trainer/smile.webp": {
+    "model": "grok-imagine-quality-edit",
+    "at": "2026-10-26T09:35:34.552Z"
+  },
   "/seed/characters/han-doyoon/angry.webp": {
     "model": "grok-imagine-quality-edit",
     "at": "2026-10-15T04:05:16.408Z"
@@ -138,6 +226,26 @@
   "/seed/characters/han-doyoon/smile.webp": {
     "model": "grok-imagine-quality-edit",
     "at": "2026-10-15T04:05:27.211Z"
+  },
+  "/seed/characters/idol-leader/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:04.621Z"
+  },
+  "/seed/characters/idol-leader/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:31:47.925Z"
+  },
+  "/seed/characters/idol-leader/laugh.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:05.349Z"
+  },
+  "/seed/characters/idol-leader/serious.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:07.489Z"
+  },
+  "/seed/characters/idol-leader/tired.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:09.698Z"
   },
   "/seed/characters/irene-mercenary/angry.webp": {
     "model": "grok-imagine-quality-edit",
@@ -259,6 +367,50 @@
     "model": "grok-imagine-quality-edit",
     "at": "2026-10-15T05:20:02.068Z"
   },
+  "/seed/characters/otaku-neighbor/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:59.281Z"
+  },
+  "/seed/characters/otaku-neighbor/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:32:12.306Z"
+  },
+  "/seed/characters/otaku-neighbor/excited.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:35:00.381Z"
+  },
+  "/seed/characters/otaku-neighbor/flustered.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:35:02.172Z"
+  },
+  "/seed/characters/otaku-neighbor/shy.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:35:01.070Z"
+  },
+  "/seed/characters/sentinel-five/cover.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:47:54.223Z"
+  },
+  "/seed/characters/star-lecturer/annoyed.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:35:26.766Z"
+  },
+  "/seed/characters/star-lecturer/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:35:17.160Z"
+  },
+  "/seed/characters/star-lecturer/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:32:14.415Z"
+  },
+  "/seed/characters/star-lecturer/flustered.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:35:14.069Z"
+  },
+  "/seed/characters/star-lecturer/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:35:24.966Z"
+  },
   "/seed/characters/station-a17/cover.webp": {
     "model": "gpt-image-2",
     "at": "2026-10-15T04:00:13.319Z"
@@ -282,6 +434,106 @@
   "/seed/characters/student-council/smile.webp": {
     "model": "gpt-image-2-edit",
     "at": "2026-10-15T04:08:26.457Z"
+  },
+  "/seed/characters/survival-sergeant/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:35:43.659Z"
+  },
+  "/seed/characters/survival-sergeant/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:32:16.673Z"
+  },
+  "/seed/characters/survival-sergeant/serious.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:35:39.267Z"
+  },
+  "/seed/characters/survival-sergeant/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:35:28.485Z"
+  },
+  "/seed/characters/survival-sergeant/tired.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:35:27.833Z"
+  },
+  "/seed/characters/tokyo-roommate/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:48.262Z"
+  },
+  "/seed/characters/tokyo-roommate/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:31:53.926Z"
+  },
+  "/seed/characters/tokyo-roommate/flustered.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:48.757Z"
+  },
+  "/seed/characters/tokyo-roommate/shy.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:34.829Z"
+  },
+  "/seed/characters/tokyo-roommate/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:31.074Z"
+  },
+  "/seed/characters/villain-duke/angry.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:07.629Z"
+  },
+  "/seed/characters/villain-duke/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:33:56.707Z"
+  },
+  "/seed/characters/villain-duke/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:31:48.641Z"
+  },
+  "/seed/characters/villain-duke/possessive.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:04.963Z"
+  },
+  "/seed/characters/villain-duke/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:00.259Z"
+  },
+  "/seed/characters/vr-knight/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:22.506Z"
+  },
+  "/seed/characters/vr-knight/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:31:51.511Z"
+  },
+  "/seed/characters/vr-knight/possessive.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:22.096Z"
+  },
+  "/seed/characters/vr-knight/sad.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:31.777Z"
+  },
+  "/seed/characters/vr-knight/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:34:35.574Z"
+  },
+  "/seed/characters/wolf-detective/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:48:19.737Z"
+  },
+  "/seed/characters/wolf-detective/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-10-26T09:47:51.892Z"
+  },
+  "/seed/characters/wolf-detective/flustered.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:48:18.508Z"
+  },
+  "/seed/characters/wolf-detective/serious.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:48:17.740Z"
+  },
+  "/seed/characters/wolf-detective/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-10-26T09:48:15.990Z"
   },
   "/seed/characters/yoon-seoha/angry.webp": {
     "model": "grok-imagine-quality-edit",

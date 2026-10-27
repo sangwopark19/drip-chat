@@ -16,6 +16,7 @@ import {
   userBlocks,
   type Character,
 } from "@/db/schema";
+import { pairingsFor } from "@/lib/pairing";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
 
 export type CharacterCardData = {
@@ -29,6 +30,8 @@ export type CharacterCardData = {
   isOfficial: boolean;
   /** 드립 온리(단독 공개) 작품 */
   isExclusive: boolean;
+  /** 관계 장르 (lib/pairing.ts) */
+  pairing: string;
   publishedAt: Date | null;
   creatorId: string;
   creatorName: string;
@@ -65,6 +68,7 @@ export const cardColumns = {
   isAdult: characters.isAdult,
   isOfficial: characters.isOfficial,
   isExclusive: characters.isExclusive,
+  pairing: characters.pairing,
   publishedAt: characters.publishedAt,
   creatorId: characters.creatorId,
   creatorName: user.name,
@@ -128,9 +132,10 @@ export function accessibleWhere(viewer: CurrentUser | null): SQL {
   return and(...conditions)!;
 }
 
-function genderWhere(gender?: string): SQL | undefined {
-  if (!gender || gender === "all") return undefined;
-  return or(eq(characters.targetGender, gender), eq(characters.targetGender, "all"));
+/** 관계 장르 필터(bl·hl). BL·HL 모두 즐기는 캐릭터는 양쪽에 보인다 */
+export function pairingWhere(filter?: string): SQL | undefined {
+  const values = pairingsFor(filter);
+  return values ? inArray(characters.pairing, values) : undefined;
 }
 
 function escapeLike(value: string) {
@@ -156,7 +161,8 @@ export type CharacterSort = "popular" | "new" | "likes" | "relevance";
 export type ListOptions = {
   viewer: CurrentUser | null;
   sort?: CharacterSort;
-  gender?: string;
+  /** 관계 장르 필터 all | bl | hl */
+  pairing?: string;
   tag?: string;
   /** 모든 태그를 가진 캐릭터만 (AND) */
   tagsAll?: string[];
@@ -177,7 +183,7 @@ export type ListOptions = {
 
 export async function listCharacters(opts: ListOptions): Promise<CharacterCardData[]> {
   await connection();
-  const where: (SQL | undefined)[] = [listableWhere(opts.viewer), genderWhere(opts.gender)];
+  const where: (SQL | undefined)[] = [listableWhere(opts.viewer), pairingWhere(opts.pairing)];
   if (opts.categoryId) where.push(eq(characters.categoryId, opts.categoryId));
   if (opts.creatorId) where.push(eq(characters.creatorId, opts.creatorId));
   if (opts.officialOnly) where.push(eq(characters.isOfficial, true));
@@ -301,11 +307,11 @@ export async function rankCharacters(opts: {
   hours: number | null;
   sort?: RankingSort;
   newOnly?: boolean;
-  gender?: string;
+  pairing?: string;
   limit?: number;
 }): Promise<(CharacterCardData & { score: number })[]> {
   await connection();
-  const where: (SQL | undefined)[] = [listableWhere(opts.viewer), genderWhere(opts.gender)];
+  const where: (SQL | undefined)[] = [listableWhere(opts.viewer), pairingWhere(opts.pairing)];
   if (opts.newOnly) where.push(gte(characters.publishedAt, new Date(Date.now() - NEW_CHARACTER_DAYS * 86_400_000)));
 
   const since = opts.hours ? new Date(Date.now() - opts.hours * 3_600_000).toISOString() : null;
@@ -365,12 +371,12 @@ export async function rankCharacters(opts: {
 }
 
 /** 노출 가능한 캐릭터 중 무작위 1개 */
-export async function randomCharacterId(viewer: CurrentUser | null, gender?: string) {
+export async function randomCharacterId(viewer: CurrentUser | null, pairing?: string) {
   await connection();
   const [row] = await db
     .select({ id: characters.id })
     .from(characters)
-    .where(and(listableWhere(viewer), genderWhere(gender)))
+    .where(and(listableWhere(viewer), pairingWhere(pairing)))
     .orderBy(sql`random()`)
     .limit(1);
   return row?.id ?? null;

@@ -1,6 +1,7 @@
 import { Info } from "lucide-react";
 import { FilterChips } from "@/components/discover/filter-chips";
 import { CharacterGrid } from "@/components/discover/section";
+import { PAIRING_FILTER_OPTIONS, type PairingFilter } from "@/lib/pairing";
 import { NEW_CHARACTER_DAYS, rankCharacters, type RankingSort } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
 
@@ -27,26 +28,25 @@ const SORT_OPTIONS = [
   { value: "new", label: "최신순" },
 ];
 
-const GENDER_OPTIONS = [
-  { value: "all", label: "전체" },
-  { value: "female", label: "여성향" },
-  { value: "male", label: "남성향" },
-];
-
 /**
- * 랭킹 목록 (랭킹·신작 랭킹 공용).
+ * 랭킹 목록 (랭킹·신작 랭킹·BL·HL 탭 공용).
  * defaultPeriod는 기간 칩의 첫 번째(쿼리 없음) 값이다.
+ * pairing을 넘기면(BL·HL 탭) 그 관계 장르로 고정하고 관계 장르 칩을 숨긴다. heading은 기본 제목·설명을 바꾼다.
  */
 export async function RankingView({
   basePath,
   params,
   newOnly,
   defaultPeriod,
+  pairing,
+  heading,
 }: {
   basePath: string;
   params: Record<string, string>;
   newOnly: boolean;
   defaultPeriod: keyof typeof PERIOD_HOURS;
+  pairing?: PairingFilter;
+  heading?: { title: string; description: string };
 }) {
   const period = params.period && params.period in PERIOD_HOURS ? params.period : defaultPeriod;
   const sort: RankingSort = params.sort === "likes" || params.sort === "new" ? params.sort : "chats";
@@ -56,7 +56,7 @@ export async function RankingView({
     hours: PERIOD_HOURS[period],
     sort,
     newOnly,
-    gender: params.gender,
+    pairing: pairing ?? params.pairing,
     limit: 60,
   });
 
@@ -70,16 +70,17 @@ export async function RankingView({
       <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="flex flex-col gap-0.5">
-            <h1 className="text-xl font-bold">{newOnly ? "신작 랭킹" : "캐릭터 랭킹"}</h1>
+            <h1 className="text-xl font-bold">{heading?.title ?? (newOnly ? "신작 랭킹" : "캐릭터 랭킹")}</h1>
             <p className="text-xs text-muted-foreground">
-              {newOnly ? `공개한 지 ${NEW_CHARACTER_DAYS}일이 지나지 않은 캐릭터만 모았어요` : "지금 가장 많이 사랑받는 캐릭터예요"}
+              {heading?.description ??
+                (newOnly ? `공개한 지 ${NEW_CHARACTER_DAYS}일이 지나지 않은 캐릭터만 모았어요` : "지금 가장 많이 사랑받는 캐릭터예요")}
             </p>
           </div>
           <RankingCriteria newOnly={newOnly} />
         </div>
         <FilterChips basePath={basePath} params={params} name="sort" options={SORT_OPTIONS} />
         {sort !== "new" && <FilterChips basePath={basePath} params={params} name="period" options={periodOptions} />}
-        <FilterChips basePath={basePath} params={params} name="gender" options={GENDER_OPTIONS} />
+        {!pairing && <FilterChips basePath={basePath} params={params} name="pairing" options={PAIRING_FILTER_OPTIONS} />}
       </div>
       <CharacterGrid items={items} ranked={sort !== "new"} />
     </div>
