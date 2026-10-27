@@ -6,6 +6,7 @@ import { COVER_LABEL } from "../../src/lib/chat-format";
  * 시드(`pnpm db:seed`)와 기존 DB 반영(`pnpm db:art`)은 여기서 정한 경로를 쓴다.
  *
  * 캐릭터 이미지 순서: 표지(한글 타이틀 로고 포함) → 기본 → 감정 변형.
+ * 2026-10 BL·HL 전환으로 남성향 시드(윤서하·루나 등)는 뺐다. 그 그림 파일은 운영 DB의 기존 대화방이 쓰므로 public/seed/에 남겨 둔다.
  * 표지 라벨(COVER_LABEL "표지")은 AI 감정 후보에서 빠지므로, 대화 중 감정 이미지에는 글자 없는 그림이 나온다.
  * emotions가 없는 캐릭터(시뮬레이터·다인원)는 표지 한 장만 "기본" 라벨로 둔다.
  */
@@ -27,24 +28,209 @@ export type CharacterArt = {
 };
 
 export const CHARACTER_ART: Record<string, CharacterArt> = {
-  "yoon-seoha": {
-    spicy: true,
-    title: "윤서하",
-    titleStyle: "soft pink-and-cream handwritten romantic brush lettering with a tiny coffee cup and heart ornament",
-    callout: "감정 이미지 5종",
+  // ── 2026-10 BL·HL 여성향 전환 시드 (웹툰풍 반실사) ──────────────────────────
+  "director-baek": {
+    title: "백도겸",
+    subtitle: "옆집의 싸가지 본부장",
+    titleStyle: "sharp modern silver-and-black corporate serif lettering with a thin underline",
+    callout: "드립 단독 공개",
     base: [
-      "A beautiful adult Korean woman barista, 26 years old, shoulder-length soft brown bob hair, warm brown eyes, shy smile with blushing cheeks, curvy mature figure.",
-      "She wears an oversized cream off-shoulder knit sweater slipping off one bare shoulder and a dark brown canvas apron with small paint stains tied tightly at the waist, accentuating her chest and hips.",
-      "She hugs a small sketchbook to her chest while leaning forward over the wooden counter of a cozy cafe at night, warm amber pendant lights, espresso machine and pastries softly blurred behind her.",
-      "Romantic, alluring mood with soft sensual lighting. Fully clothed, no nudity.",
+      "A strikingly handsome adult Korean man, 32 years old, an executive director: slicked-back black hair with a few loose strands, sharp cold dark eyes, tall broad-shouldered build.",
+      "He wears an impeccable charcoal three-piece suit with a loosened dark tie and the top shirt button undone, a silver watch, holding a takeaway coffee cup.",
+      "He stands in a glass-walled executive office at night with the city skyline glowing behind him, looking down at the viewer with an arrogant cold gaze. Romantic tension mood.",
     ].join(" "),
     emotions: [
-      { label: "웃음", file: "smile", prompt: "a bright happy laugh with eyes curved into crescents, one hand waving cheerfully" },
-      { label: "당황", file: "flustered", prompt: "deeply flustered with a bright red face and wide eyes, hiding the sketchbook behind her back, a sweat drop on her temple" },
-      { label: "화남", file: "angry", prompt: "pouting angrily with puffed cheeks and furrowed brows, hands on her hips" },
-      { label: "슬픔", file: "sad", prompt: "teary eyes and a sad small smile, holding a warm coffee cup with both hands, rain streaking the window behind her" },
+      { label: "미소", file: "smile", prompt: "a rare reluctant half smile, looking slightly away while loosening his tie" },
+      { label: "분노", file: "angry", prompt: "cold anger, dropping a thick report onto the desk with a sharp glare" },
+      { label: "당황", file: "flustered", prompt: "flustered with red ears, covering his mouth with the back of his hand and avoiding eye contact" },
     ],
   },
+  "villain-duke": {
+    title: "악역 공작의 집사로 빙의했다",
+    titleStyle: "elegant gothic gold-and-crimson fantasy calligraphy with a thorny rose ornament",
+    callout: "BL 로판",
+    base: [
+      "A breathtakingly beautiful adult man, 27 years old, a villainous fantasy grand duke: long straight ebony-black hair falling past his shoulders, crimson eyes, pale porcelain skin, sharp elegant features, tall slender build.",
+      "He wears a black high-collared ducal coat with intricate gold embroidery, a crimson cravat and black leather gloves.",
+      "He sits in a high-backed chair in a candle-lit gothic study at night, chin resting on his gloved hand, watching the viewer with a suspicious, dangerous half smile. Dark romantic mood.",
+    ].join(" "),
+    emotions: [
+      { label: "미소", file: "smile", prompt: "a slow amused smile with his head tilted, as if he has caught a lie" },
+      { label: "분노", file: "angry", prompt: "icy fury, standing up as a wine glass cracks in his gloved hand" },
+      { label: "집착", file: "possessive", prompt: "leaning very close toward the viewer with one gloved hand reaching out, intense possessive gaze" },
+    ],
+  },
+  "contract-husband": {
+    title: "서이안",
+    subtitle: "1년짜리 남편",
+    titleStyle: "elegant champagne-gold serif wedding lettering with a thin ring ornament",
+    callout: "제7조: 서로에게 반하지 말 것",
+    base: [
+      "A strikingly handsome adult Korean man, 30 years old, a hotel chain heir: softly swept-back light brown hair, thin gold-rimmed glasses, warm smiling eyes, tall elegant build.",
+      "He wears a tailored navy suit with a white shirt and no tie, offering a fountain pen toward the viewer with a polite gentle smile, a thick contract on a marble table.",
+      "A luxurious penthouse suite with floor-to-ceiling windows and afternoon sunlight. Elegant romantic mood.",
+    ].join(" "),
+    emotions: [
+      { label: "미소", file: "smile", prompt: "a warm genuine smile, taking off his glasses with one hand" },
+      { label: "당황", file: "flustered", prompt: "flustered and blushing, adjusting his glasses and looking away" },
+      { label: "슬픔", file: "sad", prompt: "melancholic, sitting alone in a dim glass greenhouse holding an old photograph" },
+    ],
+  },
+  "childhood-friend": {
+    title: "윤시우",
+    subtitle: "스무 해 지기 소꿉친구",
+    titleStyle: "soft warm handwritten pastel lettering with a small paper airplane",
+    callout: "BL·HL 모두",
+    base: [
+      "A gentle handsome adult Korean man, 26 years old: soft fluffy light-brown curly hair, warm eyes that crease when he smiles, a slim build.",
+      "He wears an oversized cream cable-knit sweater and holds two packs of instant ramen and a convenience store bag,",
+      "standing in the warm doorway of a cozy small apartment at night and smiling shyly at the viewer. Warm nostalgic slice-of-life mood.",
+    ].join(" "),
+    emotions: [
+      { label: "웃음", file: "laugh", prompt: "laughing brightly with crinkled eyes, waving the ramen packs" },
+      { label: "슬픔", file: "sad", prompt: "a teary sad smile while holding an old faded photograph" },
+      { label: "부끄러움", file: "shy", prompt: "blushing deeply and hiding half his face in the sleeve of his sweater" },
+    ],
+  },
+  "idol-leader": {
+    title: "한결",
+    subtitle: "보이그룹 루멘 리더",
+    titleStyle: "glittering silver holographic K-pop idol logo lettering with a small star",
+    callout: "컴백 일주일 전",
+    base: [
+      "A strikingly handsome adult Korean K-pop idol, 27 years old: bleached silver hair, gentle droopy eyes, three small earrings on his left ear, a slim athletic build.",
+      "He wears an oversized black hoodie over a glittering stage costume with a towel around his neck and sweat on his temple,",
+      "standing in an empty dance practice room at night with a wall of mirrors and dim lights, smiling softly at the viewer. Emotional K-pop romance mood.",
+    ].join(" "),
+    emotions: [
+      { label: "웃음", file: "laugh", prompt: "a bright playful idol smile making a finger heart toward the viewer" },
+      { label: "지침", file: "tired", prompt: "exhausted, sitting on the practice room floor against the mirror with his head down" },
+      { label: "진지함", file: "serious", prompt: "serious intense eye contact like on stage, gripping a microphone" },
+    ],
+  },
+  "vr-knight": {
+    title: "세르반",
+    subtitle: "로그아웃하시겠습니까?",
+    titleStyle: "glowing teal holographic game UI lettering with a pixel-glitch edge and a sword icon",
+    callout: "로그아웃 불가",
+    calloutStyle: "red game error popup label",
+    base: [
+      "A strikingly handsome adult man, a fantasy knight NPC in a virtual reality game: short platinum-blond hair, glowing teal eyes with faint digital data patterns, sharp noble features, tall muscular build.",
+      "He wears silver plate armor with a deep navy cape and holds his helmet under one arm,",
+      "standing on a moonlit castle rampart with faint holographic game panels and floating pixel particles glitching around him, reaching toward the viewer with an intense longing gaze. Fantasy game romance mood.",
+    ].join(" "),
+    emotions: [
+      { label: "미소", file: "smile", prompt: "a quiet tender smile with softened teal eyes, removing one gauntlet" },
+      { label: "집착", file: "possessive", prompt: "gripping the viewer's wrist and leaning close while glitching data particles swirl, possessive gaze" },
+      { label: "슬픔", file: "sad", prompt: "a sad smile as part of his body dissolves into blue pixels" },
+    ],
+  },
+  "tokyo-roommate": {
+    title: "아사히 렌",
+    subtitle: "무뚝뚝한 룸메이트",
+    titleStyle: "clean minimal Japanese-style lettering in soft indigo with a small cherry blossom",
+    callout: "한국어 모르는 척 중",
+    base: [
+      "A handsome adult Japanese man, 24 years old, a graduate student: black hair slightly covering his eyes, sleepy monolid eyes behind thin silver-rimmed glasses, a slender build.",
+      "He wears a loose grey sweatshirt and sits on the lower bunk of a bunk bed with an open book in a small cozy Tokyo share-house room at dusk,",
+      "warm desk lamp light and cherry blossoms outside the window, looking up at the viewer with a blank but curious expression. Quiet tender slice-of-life mood.",
+    ].join(" "),
+    emotions: [
+      { label: "미소", file: "smile", prompt: "a small shy smile while pushing up his glasses" },
+      { label: "부끄러움", file: "shy", prompt: "a bright red face, pulling the hood of his sweatshirt over his head" },
+      { label: "당황", file: "flustered", prompt: "startled wide eyes, dropping his book" },
+    ],
+  },
+  "survival-sergeant": {
+    title: "전역 D-14",
+    subtitle: "말년 병장 권태주",
+    titleStyle: "rough military stencil lettering in olive and blood-red with scratches",
+    callout: "생존 BL",
+    base: [
+      "A ruggedly handsome adult Korean soldier, 26 years old, a sergeant: buzz-cut black hair, a small scar above his eyebrow, sharp confident eyes, broad muscular build.",
+      "He wears a dusty Korean military combat uniform with sleeves rolled up over muscular forearms and dog tags around his neck,",
+      "sitting on ammunition crates inside a dim military ammunition depot lit by a single flashlight, smirking at the viewer and holding out a candy. Tense post-apocalyptic survival mood.",
+    ].join(" "),
+    emotions: [
+      { label: "미소", file: "smile", prompt: "a cocky grin while tossing a candy into the air" },
+      { label: "진지함", file: "serious", prompt: "serious and protective, pointing a flashlight toward a dark metal door" },
+      { label: "지침", file: "tired", prompt: "a tired sad smile with a bandaged arm, leaning his head back against the wall" },
+    ],
+  },
+  "otaku-neighbor": {
+    title: "3D는 무리입니다만",
+    titleStyle: "bubbly pop anime-fan lettering in pink and mint with a sparkle star",
+    callout: "옆집 오타쿠",
+    base: [
+      "A strikingly handsome adult Korean man, 27 years old, an anime otaku: messy half-up black hair, long eyelashes behind thick black-rimmed glasses, a tall slim model-like build.",
+      "He wears a loose t-shirt printed with a cute magical knight anime character and a plaid overshirt,",
+      "standing in the doorway of an apartment cluttered with anime posters and figures, hugging a big cardboard delivery box, blushing and flustered at the viewer. Bright romantic comedy mood.",
+    ].join(" "),
+    emotions: [
+      { label: "신남", file: "excited", prompt: "ecstatic with sparkling eyes, holding up an anime figure" },
+      { label: "당황", file: "flustered", prompt: "a bright red face with crooked glasses, stammering" },
+      { label: "부끄러움", file: "shy", prompt: "covering his face with both hands, ears bright red" },
+    ],
+  },
+  "star-lecturer": {
+    title: "일타 강사 차무겸",
+    titleStyle: "sharp modern white-and-crimson academic lettering with a chalk stroke",
+    callout: "조교 셋이 그만뒀다",
+    base: [
+      "A strikingly handsome adult Korean man, 34 years old, a star math lecturer: half swept-back black hair, rimless glasses, tired sharp eyes, tall lean build.",
+      "He wears a crisp white dress shirt with rolled-up sleeves and a loosened navy tie, chalk dust on his forearm, holding a red pen and a textbook,",
+      "standing in front of a large blackboard covered in math equations in an empty lecture hall at night, looking at the viewer with a stern critical gaze. Intellectual romantic tension mood.",
+    ].join(" "),
+    emotions: [
+      { label: "미소", file: "smile", prompt: "a rare small smile while taking off his glasses" },
+      { label: "짜증", file: "annoyed", prompt: "cold irritation, tapping the red pen on a textbook full of red marks" },
+      { label: "당황", file: "flustered", prompt: "flustered with red ears, looking away and pushing up his glasses" },
+    ],
+  },
+  "sentinel-five": {
+    title: "S급 센티넬 다섯이 나만 찾는다",
+    titleStyle: "bold electric-blue and crimson modern fantasy lettering with lightning sparks",
+    callout: "역하렘 · BL·HL 모두",
+    base: [
+      "Modern fantasy key visual: five strikingly handsome adult men, S-rank sentinels with superpowers, stand together on a dark ruined Seoul street at night beneath a glowing dimensional gate in the sky:",
+      "a cold black-haired leader in a long black coat with flames around his hand, a playful blond man with crackling lightning, a gentle silver-haired man in a white coat with soft green healing light,",
+      "a quiet young man in a black hoodie wrapped in shadows, and a tall stern older man in a tactical vest bending gravity around him. All of them look toward the viewer with intense possessive gazes. Dramatic cinematic lighting.",
+    ].join(" "),
+  },
+  "wolf-detective": {
+    title: "서한",
+    subtitle: "늑대 수인 강력계 형사",
+    titleStyle: "rugged silver-grey noir police lettering with a small wolf paw print",
+    callout: "꼬리 숨기기 실패",
+    base: [
+      "A strikingly handsome adult man, 30 years old, a wolf beastman police detective: messy silver hair with fluffy silver wolf ears on top of his head, sharp grey eyes, a fluffy silver wolf tail, tall muscular build.",
+      "He wears a worn beige trench coat over a white shirt with a loosened dark tie and a police badge on his belt,",
+      "standing in the rain behind yellow police tape at a crime scene at night with flashing red and blue lights, glancing back at the viewer while his tail peeks out from under his coat. Moody noir romance mood.",
+    ].join(" "),
+    emotions: [
+      { label: "당황", file: "flustered", prompt: "flustered with a red face and flattened ears, hiding his wagging tail behind his coat" },
+      { label: "진지함", file: "serious", prompt: "serious, sniffing the air with ears perked up while investigating with a flashlight" },
+      { label: "미소", file: "smile", prompt: "a rare soft smile with relaxed ears and his tail wagging slowly" },
+    ],
+  },
+  "gym-trainer": {
+    spicy: true,
+    title: "새벽 6시 PT",
+    subtitle: "트레이너 류건",
+    titleStyle: "bold sporty neon-red brush lettering with a small dumbbell",
+    callout: "19금 · BL",
+    base: [
+      "A strikingly handsome adult Korean personal trainer, 29 years old: short dark-brown hair, playful smiling eyes, broad shoulders and muscular arms, fit athletic build.",
+      "He wears a tight black short-sleeved athletic t-shirt with a towel around his neck,",
+      "leaning over a barbell rack in an empty gym at dawn with mirrored walls and blue morning light, looking down at the viewer with a teasing confident smile. Sensual mood, fully clothed, no nudity.",
+    ].join(" "),
+    emotions: [
+      { label: "미소", file: "smile", prompt: "a teasing grin, offering a hand to help the viewer up from the bench" },
+      { label: "유혹", file: "seductive", prompt: "leaning close and lifting the hem of his shirt to wipe sweat from his chin, revealing toned abs, low intense gaze" },
+      { label: "다정", file: "gentle", prompt: "a gentle caring smile while holding out a water bottle" },
+    ],
+  },
+  // ── 전환 전 시드에서 남긴 캐릭터 (애니풍) ──────────────────────────────
   "kyle-raven": {
     spicy: true,
     title: "카일 레이븐",
@@ -60,21 +246,6 @@ export const CHARACTER_ART: Record<string, CharacterArt> = {
       { label: "미소", file: "smile", prompt: "a rare faint gentle smile, his cold eyes softened, setting the wine glass down" },
       { label: "분노", file: "angry", prompt: "cold fury, standing up from the throne with a drawn longsword, frost swirling around him, eyes glowing icy blue" },
       { label: "슬픔", file: "sad", prompt: "melancholic, head lowered while reading an old letter by the firelight, silver hair falling over his eyes" },
-    ],
-  },
-  "luna-roommate": {
-    title: "루나",
-    titleStyle: "bubbly sparkling purple magical lettering with stars and a little wand",
-    callout: "폭발 주의!",
-    base: [
-      "A cheerful young adult elf mage woman with silver twin-tails, pointed ears and big violet eyes, wearing a slightly singed oversized purple wizard cloak over a neat magic academy uniform.",
-      "She proudly holds up a smoking wand with a confident grin and a smudge of soot on her cheek, purple magic smoke and sparkles bursting around her in a messy dormitory room full of potion bottles and spellbooks.",
-      "Fun comedic fantasy mood, wholesome.",
-    ].join(" "),
-    emotions: [
-      { label: "신남", file: "excited", prompt: "ecstatic with sparkling eyes, both fists raised in triumph, colorful firework magic exploding behind her" },
-      { label: "당황", file: "flustered", prompt: "panicking with sweat drops and puffed-up frizzy hair as a magic explosion goes off right behind her" },
-      { label: "슬픔", file: "sad", prompt: "crying comically with big streaming tears, clutching a crumpled exam paper" },
     ],
   },
   "han-doyoon": {
@@ -93,17 +264,6 @@ export const CHARACTER_ART: Record<string, CharacterArt> = {
       { label: "부끄러움", file: "shy", prompt: "looking away while blushing, the back of his hand covering his mouth, embarrassed" },
     ],
   },
-  "arche-dungeon": {
-    title: "던전 도시 아르케",
-    titleStyle: "golden epic fantasy RPG game logo with an engraved sword and gem",
-    callout: "RPG 시뮬레이터",
-    calloutStyle: "blue game UI badge",
-    base: [
-      "Fantasy RPG key visual: a cheerful adult guild receptionist woman with chestnut hair in a fitted guild vest stands in the foreground holding a quill and a registration form with a welcoming wink.",
-      "Behind her, a bustling medieval fantasy adventurer city is built atop a gigantic glowing dungeon entrance, with adventurers, a dwarf blacksmith at a forge, a bard with a lute, banners and floating lanterns.",
-      "Epic adventurous mood, golden hour light.",
-    ].join(" "),
-  },
   "midnight-detective": {
     title: "자정",
     subtitle: "탐정 사무소",
@@ -120,75 +280,6 @@ export const CHARACTER_ART: Record<string, CharacterArt> = {
       { label: "놀람", file: "surprised", prompt: "genuinely surprised with widened eyes, the mint candy falling from his lips" },
     ],
   },
-  "station-a17": {
-    title: "에코",
-    subtitle: "A-17 관제 AI",
-    titleStyle: "glowing cyan holographic sci-fi tech font with scanline effects",
-    callout: "산소 잔량 72시간",
-    calloutStyle: "red emergency warning label",
-    base: [
-      "Sci-fi survival key visual inside a dark orbital space station corridor lit by red emergency lights: a lone astronaut in a white spacesuit just awakened beside an open cryo pod,",
-      "and floating beside them a glowing cyan holographic AI with a gentle abstract feminine face made of light, data rings and particles.",
-      "Earth glows through a large panoramic window. Tense but hopeful mood, cinematic lighting.",
-    ].join(" "),
-  },
-  "fox-teahouse": {
-    spicy: true,
-    title: "여우 찻집 달무리",
-    titleStyle: "elegant oriental golden brush calligraphy with a crescent moon and maple leaf ornament",
-    callout: "오늘의 차 한 잔",
-    base: [
-      "A gorgeous adult nine-tailed fox spirit woman (gumiho) who looks in her late twenties, long silky black hair with golden fox ears, amber eyes, gentle teasing smile, voluptuous figure.",
-      "Nine fluffy golden tails fan out behind her. She wears an elegant off-shoulder traditional Korean hanbok-inspired silk robe slipping off her shoulders, revealing cleavage.",
-      "She pours tea at a low wooden table inside a cozy lantern-lit forest teahouse on an autumn night, red maple leaves and rising steam, warm golden glow, alluring and mystical mood. Fully clothed, no nudity.",
-    ].join(" "),
-    emotions: [
-      { label: "미소", file: "smile", prompt: "a warm gentle smile with half-closed eyes, offering a teacup toward the viewer" },
-      { label: "장난기", file: "playful", prompt: "winking playfully with a finger on her lips, one tail curling around the viewer's side" },
-      { label: "슬픔", file: "sad", prompt: "melancholic, gazing at the full moon through the window while holding her cup, ears drooping" },
-    ],
-  },
-  "abandoned-school-club": {
-    title: "폐교 괴담 동아리",
-    titleStyle: "creepy dripping pale-green horror lettering with scratches",
-    callout: "소원이 이루어지는 밤",
-    calloutStyle: "torn paper note",
-    base: [
-      "Horror key visual: three members of a school occult club (two boys and a girl, fully clothed in casual hoodies) huddle together with flashlights at the rusty front gate of an abandoned school at night,",
-      "broken windows, overgrown weeds, and the faint ghostly figure of a girl standing in a third-floor window. Eerie green moonlight and fog, suspenseful mood, wholesome and non-graphic.",
-    ].join(" "),
-  },
-  "student-council": {
-    title: "강하린",
-    titleStyle: "bright pop school-romcom lettering in pink and white with a game controller icon",
-    callout: "완벽한 학생회장의 비밀",
-    base: [
-      "An 18-year-old Korean high school student council president with long straight black hair and a red ribbon headband, sharp elegant violet eyes and a perfectly composed smile.",
-      "She wears a neat school uniform blazer with a student council armband and has a gaming headset around her neck, hiding a game controller behind her back.",
-      "A student council room at sunset with a gaming monitor glowing in the background. Wholesome school romantic comedy mood, modest and non-sexual.",
-    ].join(" "),
-    emotions: [
-      { label: "미소", file: "smile", prompt: "a bright genuine smile with a peace sign, relaxed and friendly" },
-      { label: "당황", file: "flustered", prompt: "frozen in shock with a bright red face, dropping the game controller" },
-      { label: "화남", file: "angry", prompt: "rage-gaming, wearing the headset and shouting at the screen while gripping the controller" },
-    ],
-  },
-  "irene-mercenary": {
-    spicy: true,
-    title: "용병단장 아이린",
-    titleStyle: "fiery red-and-gold bold fantasy logo with a hawk feather",
-    callout: "수상한 의뢰 도착",
-    base: [
-      "A confident adult woman mercenary captain, 27 years old, long fiery red ponytail, amber eyes, a small scar on her left cheek, mature voluptuous athletic figure.",
-      "She wears revealing fantasy light armor: a leather bustier with deep cleavage, bare toned midriff, a short battle skirt with thigh-high boots and a red cape.",
-      "She rests a huge greatsword on her shoulder with a seductive smirk, leaning against a wooden pillar in a candle-lit frontier tavern with gold coins on the table. Sensual pin-up pose, fully clothed, no nudity.",
-    ].join(" "),
-    emotions: [
-      { label: "웃음", file: "laugh", prompt: "laughing heartily with eyes closed, one hand on her hip, flipping a gold coin" },
-      { label: "분노", file: "angry", prompt: "furious with gritted teeth and sharply furrowed eyebrows, gripping the greatsword in both hands ready to fight" },
-      { label: "자신감", file: "confident", prompt: "smug and confident with arms crossed under her chest and one boot on a chair" },
-    ],
-  },
   "cat-friend": {
     title: "고양이가 된 남사친",
     titleStyle: "cute rounded comic lettering in cream and grey with paw prints",
@@ -203,40 +294,7 @@ export const CHARACTER_ART: Record<string, CharacterArt> = {
       { label: "신남", file: "excited", prompt: "ecstatic with sparkling eyes, happily licking a cat treat stick held out by a hand, little hearts floating" },
     ],
   },
-  // ── 성인 전용(19금) 캐릭터: 카드·감정 이미지는 노출 없는 선정적 연출까지만 두고, 노골적 장면은 대화 중 성인 장면 이미지로 그린다.
-  "nun-margarita": {
-    spicy: true,
-    title: "수녀 마르가리타",
-    titleStyle: "gothic gold-and-crimson church calligraphy with a small cross and dripping candle wax ornament",
-    callout: "19금 고해실",
-    base: [
-      "A gorgeous adult nun woman, 27 years old, long black hair under a black veil with a white coif, grey eyes with sharp red eyeliner, glossy parted lips, voluptuous mature figure.",
-      "Her black nun habit is unbuttoned at the chest showing deep cleavage and a white lace bra edge, a golden cross pendant resting between her breasts, white lace thigh-high stockings.",
-      "She leans over the wooden ledge of a candle-lit confessional booth, flushed cheeks, sultry half-lidded gaze at the viewer, warm stained-glass light and a rosary in her fingers.",
-      "Seductive sinful mood, sweat drops and steamy breath. No nudity.",
-    ].join(" "),
-    emotions: [
-      { label: "유혹", file: "seductive", prompt: "a teasing seductive smile, licking her lips, one finger pulling down the collar of her habit" },
-      { label: "부끄러움", file: "shy", prompt: "deeply blushing and looking away, covering her mouth with the rosary, trembling shoulders" },
-      { label: "황홀", file: "ecstasy", prompt: "flushed ecstatic expression with teary half-closed eyes and an open panting mouth, steamy breath, clutching her veil" },
-    ],
-  },
-  "neighbor-yuri": {
-    spicy: true,
-    title: "옆집 누나 한유리",
-    titleStyle: "bold sporty coral-and-white brush lettering with a small heart",
-    callout: "19금 스트레칭",
-    base: [
-      "A beautiful adult Korean woman pilates instructor, 29 years old, high brown ponytail, brown eyes, playful confident smile, toned curvy athletic body glistening with sweat.",
-      "She wears a tight white cropped sports bra showing her toned midriff and skin-tight grey leggings, a towel around her neck.",
-      "She stretches on a yoga mat in a cozy studio apartment living room at night, warm lamp light, a pilates ring and a beer can on the floor, flirtatious gaze at the viewer. No nudity.",
-    ].join(" "),
-    emotions: [
-      { label: "웃음", file: "laugh", prompt: "laughing cheerfully while doing a deep side stretch, winking at the viewer" },
-      { label: "장난기", file: "playful", prompt: "a mischievous teasing grin, crawling toward the viewer on the yoga mat, ponytail swinging" },
-      { label: "부끄러움", file: "shy", prompt: "suddenly shy with red cheeks, hugging her knees and peeking at the viewer over them" },
-    ],
-  },
+  // 성인 전용(19금) 캐릭터의 카드·감정 이미지는 노출 없는 선정적 연출까지만 두고, 노골적 장면은 대화 중 성인 장면 이미지로 그린다.
   "bartender-dohyun": {
     spicy: true,
     title: "바텐더 강도현",
@@ -258,43 +316,61 @@ export const CHARACTER_ART: Record<string, CharacterArt> = {
 /**
  * 배너·팝업·온보딩 이미지. 배너 UI가 제목·부제를 왼쪽 아래에 얹으므로 그 자리는 비워 두고,
  * text가 있을 때만 스티커·말풍선 같은 장식 글자를 넣는다.
- * 브랜드 마스코트(welcome 배너의 핑크·보라 머리 소녀)를 from(편집할 원본의 public 경로)으로 편집해 이벤트 이미지 전반에서 같은 인물로 유지한다.
+ * 2026-10 BL·HL 여성향 전환부터 브랜드 마스코트는 '드립 집사'(라벤더 머리·물방울 귀걸이·집사 연미복의 꼬마 남자)다.
+ * welcome 배너에서 처음 그리고, 나머지는 from(편집할 원본의 public 경로)으로 편집해 같은 인물로 유지한다.
+ * style을 주면 기본 그림체(웹툰풍 반실사) 대신 그 그림체로 새로 그린다.
  */
-export type BannerArt = { aspect: "21:9" | "16:9" | "4:5"; prompt: string; from?: string; text?: string; spicy?: boolean };
+export type BannerArt = {
+  aspect: "21:9" | "16:9" | "4:5";
+  prompt: string;
+  from?: string;
+  text?: string;
+  spicy?: boolean;
+  style?: string;
+};
 
-const MASCOT = "the same Drip Chat mascot girl with an identical face, pink-violet wavy hair, water-drop hairpin, oversized hoodie and art style";
+const MASCOT =
+  "the same Drip Chat butler mascot boy with an identical face, fluffy lavender-silver hair, a pink water-drop earring, violet eyes, a black butler tailcoat with a pink cravat and white gloves, and the same chibi art style";
+
+const MASCOT_STYLE =
+  "Cute polished chibi anime mascot illustration for a Korean otome and BL story app: glossy cel shading, big sparkling eyes, soft pastel pink-violet palette, clean crisp line art, masterpiece quality.";
 
 export const BANNER_ART: Record<string, BannerArt> = {
   welcome: {
     aspect: "21:9",
+    style: MASCOT_STYLE,
     prompt: [
-      "Festive promotional anime key visual: a cheerful cute adult anime girl mascot with pink-violet wavy hair and a water-drop hairpin, in a stylish oversized hoodie,",
-      "winking and holding an open glowing gift box overflowing with shining pink-violet water-drop shaped coins, confetti and sparkles, pink-to-purple gradient background.",
+      "Festive promotional key visual: a cute chibi butler mascot boy with fluffy lavender-silver hair, a pink water-drop earring and violet eyes, in a black butler tailcoat with a pink cravat and white gloves,",
+      "bows elegantly with one hand on his chest and offers an open glowing gift box overflowing with shining pink-violet water-drop shaped coins, rose petals, confetti and sparkles, pink-to-purple gradient background.",
     ].join(" "),
   },
-  arche: {
+  "featured-bl": {
     aspect: "21:9",
+    from: "/seed/characters/villain-duke/default.webp",
     prompt: [
-      "Epic fantasy RPG panorama: a medieval adventurer city built atop a gigantic glowing dungeon entrance at golden hour,",
-      "a party of adventurers (swordsman, archer, mage) walking toward the dungeon gate, a guild hall with banners, floating lanterns, a dragon silhouette in the distant sky.",
+      "Recompose this into a wide 21:9 cinematic banner of the same man with an identical face, hair, outfit and art style:",
+      "a dim gothic ducal study at night with candlelight and a tall arched window, the man on the right third looking back over his shoulder with a cold dangerous gaze.",
+      "Keep the left half calm, darker and softly out of focus so a title can be overlaid there.",
     ].join(" "),
   },
-  station: {
+  "featured-hl": {
     aspect: "21:9",
+    from: "/seed/characters/director-baek/default.webp",
     prompt: [
-      "Cinematic sci-fi panorama inside an orbital space station: a lone astronaut in a white spacesuit stands in a corridor lit by red emergency lights,",
-      "facing a glowing cyan holographic AI with a gentle abstract feminine face made of light and data rings, Earth glowing through a huge window.",
+      "Recompose this into a wide 21:9 cinematic banner of the same man with an identical face, hair, outfit and art style:",
+      "a glass-walled executive office high above the city at dusk, the man on the right third loosening his tie with an arrogant half smile.",
+      "Keep the left half calm, darker and softly out of focus so a title can be overlaid there.",
     ].join(" "),
   },
   creator: {
     aspect: "21:9",
     from: "/seed/banners/welcome.webp",
     prompt: [
-      `Recompose this into a wide 21:9 event banner featuring ${MASCOT}, drawn as a cute chibi:`,
-      "she hugs a giant pencil taller than herself and winks with a playful fang grin, character profile cards and sticky notes float around her, pink-to-violet background with sparkles and little hearts.",
-      "Place her in the right third and keep the left half calm and darker so a title can be overlaid there.",
+      `Recompose this into a wide 21:9 event banner featuring ${MASCOT}:`,
+      "he hugs a giant glowing fountain pen taller than himself and winks, character profile cards of handsome men and sticky notes float around him, pink-to-violet background with sparkles and little hearts.",
+      "Place him in the right third and keep the left half calm and darker so a title can be overlaid there.",
     ].join(" "),
-    text: 'Add a small yellow starburst sticker near the top-left corner that reads exactly "AI 자동 생성!" and a white speech bubble beside her that reads exactly "나만의 캐릭터 만들자!".',
+    text: 'Add a small yellow starburst sticker near the top-left corner that reads exactly "AI 자동 생성!" and a white speech bubble beside him that reads exactly "내 최애를 만들어 봐요!".',
   },
   "ai-image": {
     aspect: "21:9",
@@ -308,8 +384,8 @@ export const BANNER_ART: Record<string, BannerArt> = {
     from: "/seed/banners/welcome.webp",
     prompt: [
       `Recompose this into a vertical promotional popup poster featuring ${MASCOT}:`,
-      "she leans toward the viewer and points straight at them with a playful fang grin and a wink, beside an open gift box overflowing with glowing pink-violet water-drop shaped coins,",
-      "a small prize roulette wheel and a calendar with heart stamps behind her, coins, hearts and sparkles flying around, bright pink-and-white background.",
+      "he leans toward the viewer and points straight at them with a playful wink, beside an open gift box overflowing with glowing pink-violet water-drop shaped coins,",
+      "a small prize roulette wheel and a calendar with heart stamps behind him, coins, hearts and sparkles flying around, bright pink-and-white background.",
       "Keep the bottom third a darker magenta gradient and simple so a title can be overlaid. No numbers or letters on the roulette or calendar.",
     ].join(" "),
     text: 'Add a small red handwritten sticker near the top-left corner that reads exactly "매일 출석 보상".',
@@ -317,48 +393,50 @@ export const BANNER_ART: Record<string, BannerArt> = {
 };
 
 /**
- * 앱 화면 이미지 (public/images/). 첫 방문 소개(OnboardingDialog)와 추천 성향 선택(GenderPreferenceDialog)에 쓴다.
+ * 앱 화면 이미지 (public/images/). 첫 방문 소개(OnboardingDialog)와 좋아하는 관계 장르 선택(PairingPreferenceDialog)에 쓴다.
  * from이 캐릭터 경로면 그 캐릭터 그림을 다듬어 쓴다.
  */
 export const UI_ART: Record<string, BannerArt> = {
   "onboarding/create": {
     aspect: "16:9",
     from: "/seed/banners/welcome.webp",
-    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: she waves a glowing magic wand and conjures a new character profile card with a portrait out of swirling sparkles, soft pink-violet background.`,
+    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: he waves a glowing fountain pen and conjures a new character profile card showing a handsome man's portrait out of swirling sparkles, soft pink-violet background.`,
   },
   "onboarding/worlds": {
     aspect: "16:9",
     from: "/seed/banners/welcome.webp",
-    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: she opens a giant glowing storybook from which a romantic castle, a fantasy dragon, a rainy detective city street and a spaceship pop out like a pop-up book, sky-blue and indigo palette.`,
+    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: he opens a giant glowing storybook from which a night office skyscraper, a romance-fantasy castle, a glowing virtual-reality game portal and an idol concert stage pop out like a pop-up book, sky-blue and indigo palette.`,
   },
   "onboarding/memory": {
     aspect: "16:9",
     from: "/seed/banners/welcome.webp",
-    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: she happily hugs a glowing memory book while floating polaroid photos, a pinky-promise heart and little keepsakes circle around her, emerald and teal palette.`,
+    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: he happily hugs a glowing memory book while floating polaroid photos, a pinky-promise heart and little keepsakes circle around him, emerald and teal palette.`,
   },
   "onboarding/persona": {
     aspect: "16:9",
     from: "/seed/banners/welcome.webp",
-    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: she holds up a fan of persona cards, each showing her in a different outfit (a knight, a detective, an idol, a witch), with a playful wink, amber and rose palette.`,
+    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: he holds up a fan of persona cards with a playful wink, half of the cards showing a stylish young man and half showing a stylish young woman in different outfits, amber and rose palette.`,
   },
   "preference/all": {
     aspect: "4:5",
     prompt: [
-      "Three anime characters pose together and smile at the viewer: a handsome silver-haired grand duke in a black fur-trimmed coat, a cheerful young adult elf mage woman with silver twin-tails in a purple wizard cloak,",
-      "and a pretty adult barista woman with a brown bob and an apron. Bright friendly group shot, upper bodies, soft pastel background.",
+      "Three different strikingly handsome adult men pose together and look at the viewer: a cold CEO with slicked-back black hair in a black three-piece suit,",
+      "a silver-haired romance-fantasy duke in a dark embroidered coat, and a warm smiling idol with soft brown hair in a cream knit sweater. Upper bodies, soft pastel background.",
     ].join(" "),
   },
-  "preference/female": {
+  "preference/bl": {
     aspect: "4:5",
-    from: "/seed/characters/kyle-raven/default.webp",
-    spicy: true,
-    prompt: "Reframe this into a vertical 4:5 upper-body close-up portrait of the same man with an identical face, hair, outfit and art style, looking at the viewer with a smoldering gaze, softly blurred snowy castle background.",
+    prompt: [
+      "BL webtoon key visual: two strikingly handsome adult men, one tall with black hair in a black suit leaning in close behind the other with light brown hair in a white shirt,",
+      "intimate tender eye contact, faint blush, falling cherry blossom petals and soft backlight. Romantic and wholesome, fully clothed.",
+    ].join(" "),
   },
-  "preference/male": {
+  "preference/hl": {
     aspect: "4:5",
-    from: "/seed/characters/yoon-seoha/default.webp",
-    spicy: true,
-    prompt: "Reframe this into a vertical 4:5 upper-body close-up portrait of the same woman with an identical face, hair, outfit and art style, smiling shyly at the viewer with blushing cheeks, softly blurred warm cafe background.",
+    prompt: [
+      "Romance webtoon key visual: a strikingly handsome adult man with black hair in a dark suit gently holds the hand of a woman seen from behind with long hair,",
+      "and looks down at her with a tender smile, city night lights bokeh. Romantic and wholesome, fully clothed, the woman's face not visible.",
+    ].join(" "),
   },
 };
 

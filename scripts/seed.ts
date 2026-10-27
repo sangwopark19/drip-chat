@@ -21,7 +21,7 @@ import {
 import { SIGNUP_BONUS } from "../src/lib/config";
 import { grantPoints } from "../src/lib/points";
 import { bannerImagePath, characterImageList, creatorAvatarPath } from "./art/manifest";
-import { BANNERS, CATEGORIES, CHARACTERS, COUPONS, CREATORS, HOME_SECTIONS, IMAGE_MODELS, MODELS, NOTICES } from "./seed-data";
+import { BANNERS, CATEGORIES, CHARACTERS, COUPONS, CREATORS, HOME_SECTIONS, IMAGE_MODELS, MODELS, NOTICES, PRIMARY_TAGS } from "./seed-data";
 
 const db = getDb();
 
@@ -51,11 +51,11 @@ async function ensureUser(opts: { email: string; name: string; password: string;
 }
 
 async function main() {
-  // 1) 카테고리
+  // 1) 카테고리 (관리자 화면에서 바꾸지 않으므로 이름·순서는 시드를 따른다)
   await db
     .insert(categories)
     .values(CATEGORIES.map((c, i) => ({ ...c, sortOrder: i })))
-    .onConflictDoNothing();
+    .onConflictDoUpdate({ target: categories.id, set: { name: sql`excluded.name`, sortOrder: sql`excluded.sort_order` } });
 
   // 2) 모델 카탈로그 (운영 중 관리자가 바꾼 값은 덮어쓰지 않는다)
   await db
@@ -138,7 +138,7 @@ async function main() {
         categoryId: c.category,
         status: "published",
         visibility: "public",
-        targetGender: c.targetGender,
+        pairing: c.pairing,
         isOfficial: Boolean(c.isOfficial),
         isExclusive: Boolean(c.isExclusive),
         exclusiveSince: c.isExclusive ? publishedAt : null,
@@ -160,22 +160,13 @@ async function main() {
     console.log(`[seed] 캐릭터 ${c.name}${c.isAdult ? " (19금)" : ""}`);
   };
 
-  const [{ value: existingCharacters }] = await db.select({ value: count() }).from(characters);
-  if (existingCharacters === 0) {
-    for (const c of CHARACTERS.filter((c) => !c.isAdult)) await insertCharacter(c);
-  } else {
-    console.log(`[seed] 캐릭터 ${existingCharacters}개가 이미 있어 건너뜀`);
-  }
-
-  // 4-1) 성인 전용 캐릭터: 이전 시드로 만든 DB에도 같은 이름이 없으면 넣는다 (지운 뒤 다시 넣지 않으려면 이름을 바꿔 두면 된다).
-  const adultSeeds = CHARACTERS.filter((c) => c.isAdult);
-  if (adultSeeds.length) {
-    const found = await db
-      .select({ name: characters.name })
-      .from(characters)
-      .where(inArray(characters.name, adultSeeds.map((c) => c.name)));
-    for (const c of adultSeeds) if (!found.some((f) => f.name === c.name)) await insertCharacter(c);
-  }
+  // 같은 이름의 캐릭터가 없을 때만 넣는다. 이전 시드로 만든 DB에도 새 시드 캐릭터가 추가된다
+  // (지운 뒤 다시 넣지 않으려면 이름을 바꿔 두면 된다. 운영 DB는 scripts/pivot-content.ts의 SQL로 바꾼다).
+  const found = await db
+    .select({ name: characters.name })
+    .from(characters)
+    .where(inArray(characters.name, CHARACTERS.map((c) => c.name)));
+  for (const c of CHARACTERS) if (!found.some((f) => f.name === c.name)) await insertCharacter(c);
 
   // 5) 배너: 종류(hero/strip/popup)별로 하나도 없을 때만 넣는다.
   const all = await db.select({ id: characters.id, name: characters.name }).from(characters);
@@ -228,17 +219,11 @@ async function main() {
     .values(COUPONS.map((c) => ({ ...c })))
     .onConflictDoNothing();
 
-  // 7) 대표 태그: 가장 많이 쓰인 태그 12개
+  // 7) 대표 태그 (운영자가 아직 고르지 않았을 때만)
   const [{ value: primaryCount }] = await db.select({ value: count() }).from(tags).where(eq(tags.isPrimary, true));
   if (primaryCount === 0) {
-    const top = await db
-      .select({ id: tags.id })
-      .from(tags)
-      .innerJoin(characterTags, eq(characterTags.tagId, tags.id))
-      .groupBy(tags.id)
-      .orderBy(sql`count(*) desc`)
-      .limit(12);
-    for (const [i, t] of top.entries()) await db.update(tags).set({ isPrimary: true, sortOrder: i }).where(eq(tags.id, t.id));
+    await db.insert(tags).values(PRIMARY_TAGS.map((name) => ({ name }))).onConflictDoNothing();
+    for (const [i, name] of PRIMARY_TAGS.entries()) await db.update(tags).set({ isPrimary: true, sortOrder: i }).where(eq(tags.name, name));
   }
 
   console.log(`[seed] 완료. 관리자 계정: ${adminEmail} (비밀번호는 .env.local 의 SEED_ADMIN_PASSWORD)`);
