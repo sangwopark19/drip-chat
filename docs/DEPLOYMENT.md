@@ -32,7 +32,28 @@
 - `vercel.json`: `framework: "nextjs"`를 명시합니다. CLI로 만든 프로젝트는 프리셋이 `Other`로 잡혀 정적 `public` 폴더만 배포될 수 있습니다.
 - `.vercelignore`: CLI 배포 때 `.env*`(로컬 비밀값·localhost 주소), `.data`(로컬 DB), 빌드 산출물을 올리지 않습니다. `.env.local`이 올라가면 Vercel에 없는 값(예: `BETTER_AUTH_URL=http://localhost:3000`)이 빌드에 섞입니다.
 
+## CI (GitHub Actions)
+
+`.github/workflows/ci.yml`이 PR과 `main` 푸시마다 두 작업을 돌립니다. 운영 배포와 운영 DB 마이그레이션은 하지 않으므로 아래 배포 절차는 그대로입니다.
+
+- **린트·타입·테스트·빌드**: `pnpm install --frozen-lockfile` 후 `pnpm lint`·`pnpm typecheck`·`pnpm test`·`pnpm build`. Node.js 24(Vercel 프로젝트와 같음), pnpm은 `package.json`의 `packageManager` 버전입니다. 빌드는 DB 없이 돌고, Better Auth 비밀값은 CI 전용 자리값입니다.
+- **마이그레이션 리허설 (Postgres 17)**: 운영 Supabase와 같은 메이저 버전의 빈 DB에서 확인합니다.
+  - `src/db/schema.ts`와 `drizzle/`이 맞는지(`drizzle-kit generate`가 "No schema changes"여야 함). 스키마만 바꾸고 `pnpm db:generate`를 빠뜨리면 실패합니다. 컬럼 이름 변경처럼 drizzle-kit이 물어봐야 하는 변경도 여기서 실패하니 로컬에서 생성해 커밋합니다.
+  - `drizzle-kit check`로 스냅숏 충돌 확인. 두 브랜치가 같은 번호(예: `0007`)를 따로 만들면 실패하니, 나중에 병합하는 쪽이 번호를 다시 만듭니다.
+  - `pnpm db:migrate`로 `0000`부터 적용하고, 한 번 더 실행해 바뀌는 것이 없는지와 적용 기록 수가 `drizzle/meta/_journal.json` 항목 수와 같은지 확인합니다.
+
+### main 브랜치 보호
+
+저장소 설정의 `main` 브랜치 보호(비공개 저장소라 GitHub Pro 필요)가 위 두 검사를 필수로 겁니다.
+
+- 두 검사가 GitHub Actions에서 통과해야 병합할 수 있습니다. 같은 이름이라도 다른 앱이 보낸 결과는 인정하지 않습니다.
+- PR이 최신 `main`을 포함해야 병합됩니다(엄격 모드). 다른 PR이 먼저 병합돼 뒤처지면(`BEHIND`) `main`을 받아 다시 푸시하고 CI를 다시 통과시킵니다. 같은 번호 마이그레이션 충돌은 이때 `drizzle-kit check`로 드러납니다.
+- 강제 푸시와 브랜치 삭제는 관리자를 포함해 모두 막혀 있습니다.
+- 관리자(저장소 소유자)만 검사를 건너뛰고 병합하거나 `main`에 직접 푸시할 수 있습니다(`enforce_admins` 꺼짐). 긴급할 때만 쓰고, 에이전트는 `gh pr merge --admin`을 쓰지 않습니다.
+
 ## 배포 절차
+
+0. 배포할 커밋의 CI가 통과했는지 확인합니다(PR 화면 또는 `gh run list --branch main`).
 
 1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0006`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다. `0004_chat_generations`는 답변 이어보기·중단용 `chat_generations` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 다만 이 마이그레이션 없이 코드가 먼저 배포되면 모든 대화 전송과 채팅방 화면이 실패하므로 반드시 먼저 적용합니다. `0005_chat_room_events`는 다른 탭·기기 동기화용 `chat_room_events` 테이블을 새로 만들고 `chat_rooms`에 `event_seq` 컬럼(기본값 0, 테이블 재작성 없음)을 더합니다. 이것도 코드보다 먼저 적용하지 않으면 채팅방 화면·메시지 수정·삭제·답변 저장이 실패합니다. `0006_room_inline_images`는 `chat_rooms`에 성인 본문 장면 이미지 설정 `inline_images`를 더합니다(이미 있는 방은 켜짐, 새 방은 꺼짐, 상수 기본값이라 테이블 재작성 없음). 새 코드가 이 컬럼을 읽으므로 코드보다 먼저 적용합니다.
 
