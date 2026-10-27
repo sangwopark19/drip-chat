@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type { StartingScenario } from "@/db/schema";
 import { ADULT_CONTENT_LEVELS, parseAdultContentLevel } from "@/lib/adult-content";
 import {
+  applyShortcut,
   buildSystemPrompt,
   buildTurnContext,
   contextPlacement,
@@ -14,6 +15,7 @@ import {
   type PromptCharacter,
   type PromptTurn,
 } from "@/lib/ai/prompt";
+import { SHORTCUTS } from "@/lib/chat-format";
 import { contextWindow } from "@/lib/chat/context-window";
 import { CHARACTERS } from "../../../scripts/seed-data";
 
@@ -177,6 +179,70 @@ describe("프롬프트 캐시 배치", () => {
       assert.equal(hits, 150 - (Math.floor((300 - limit) / step) + 1));
     });
   }
+});
+
+describe("채팅 단축어", () => {
+  const PRIORITY = "캐릭터 설정·시작 상황·로어북과 어긋나는 부분은 설정을 따른다.";
+  const before: PromptTurn[] = [
+    { role: "user", content: "안녕" },
+    { role: "assistant", content: '<status date="3월 2일" location="카페" emotion="기본"/>\n"왔어?"' },
+  ];
+  /** buildChatContext와 같은 순서로 단축어를 처리해 모델 입력을 만든다 */
+  const ask = (history: PromptTurn[], placement: ContextPlacement = "user", who = names) => {
+    const { turns, instruction } = applyShortcut(history);
+    const context = buildTurnContext({ keywordBooks: [], names: who, history: turns, turnInstruction: instruction });
+    return { turns, instruction, messages: withFormatReminder(turns, character.images, { context, placement }) };
+  };
+
+  it("마지막 사용자 메시지의 단축어는 명령을 빼고 이번 답변 특별 지시로 붙인다", () => {
+    const { messages } = ask([...before, { role: "user", content: "/시간경과 *창밖을 본다*" }]);
+    const last = messages.at(-1)!;
+    assert.equal(last.role, "user");
+    assert.match(last.content, /^\*창밖을 본다\*\n\n<context>\n# 이번 답변 특별 지시 \(사용자 요청\)\n- 이야기 속 시간을 며칠 뒤로 건너뛴다\./);
+    assert.ok(last.content.includes(`그사이 있었던 일을 서하 쪽 변화와 주변 상황 위주로`));
+    assert.ok(last.content.includes(`date·location도 바뀐 시점과 장소로 쓴다. ${PRIORITY}\n</context>`));
+    assert.ok(!last.content.includes("/시간경과"));
+  });
+
+  it("단축어만 보내면 그 이름을 사용자 메시지로 보낸다", () => {
+    const { messages } = ask([...before, { role: "user", content: "/NPC생성" }]);
+    assert.match(messages.at(-1)!.content, /^\(NPC 생성\)\n\n<context>\n# 이번 답변 특별 지시 \(사용자 요청\)\n- 세계관에 어울리는 새 조연 3명/);
+  });
+
+  it("4종 모두 이름과 조사를 채우고 작품 설정 우선을 함께 지시한다", () => {
+    for (const shortcut of SHORTCUTS) {
+      for (const who of [names, { user: "하준", char: "카일" }]) {
+        const { instruction, messages } = ask([...before, { role: "user", content: shortcut.command }], "user", who);
+        assert.ok(instruction?.startsWith(shortcut.instruction) && instruction.endsWith(PRIORITY), shortcut.label);
+        const last = messages.at(-1)!.content;
+        assert.ok(!last.includes("{{") && last.includes(who.char), shortcut.label);
+        assert.deepEqual([...wrongParticles(last, who.char), ...wrongParticles(last, who.user)], [], shortcut.label);
+      }
+    }
+  });
+
+  it("GPT(system 배치)는 사용자 메시지에 명령을 뺀 글만 두고 지시는 바로 뒤 문맥 메시지로 보낸다", () => {
+    const { messages } = ask([...before, { role: "user", content: "/반복금지 또 그 얘기야?" }], "system");
+    const [last, tail] = messages.slice(-2);
+    assert.deepEqual(last, { role: "user", content: "또 그 얘기야?" });
+    assert.equal(tail.role, "system");
+    assert.ok(tail.content.includes("- 최근 답변들에 나온 표현·대사·행동 묘사와 장면 전개를 되풀이하지 않는다. 서하는 민준의 반응만 기다리지 말고"));
+  });
+
+  it("이미 답변이 달린 단축어는 다시 지시하지 않고 기록에서 명령만 뺀다 (이어쓰기·추천 답장)", () => {
+    const { turns, instruction, messages } = ask([...before, { role: "user", content: "/새로운사건 문을 연다" }, before[1]]);
+    assert.equal(instruction, undefined);
+    assert.equal(turns[2].content, "문을 연다");
+    assert.ok(!messages.some((m) => m.content.includes("특별 지시")));
+  });
+
+  it("단축어를 쓴 다음 턴에도 앞부분이 글자 그대로 같다 (system 배치 자동 저장 지점)", () => {
+    const sent: PromptTurn[] = [...before, { role: "user", content: "/새로운사건" }];
+    const a = ask(sent, "system");
+    const b = ask([...sent, { role: "assistant", content: '<status date="3월 3일" location="카페" emotion="놀람"/>\n문이 열린다.' }, { role: "user", content: "누구야?" }], "system");
+    const prefix = implicitPrefix(a.messages);
+    assert.deepEqual(b.messages.slice(0, prefix.length), prefix);
+  });
 });
 
 /** 이름 뒤에 받침과 맞지 않는 조사가 붙은 곳 (이름 끝 따옴표 뒤 조사 포함) */

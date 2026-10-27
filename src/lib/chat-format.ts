@@ -77,48 +77,67 @@ export function statusTag(meta: MessageMeta) {
 }
 
 /**
- * 채팅 단축어. 메시지 맨 앞에 쓰면 이번 답변에만 특별 지시를 더한다.
- * 한 메시지에 하나만 쓸 수 있다.
+ * 채팅 단축어. 입력창에 "/"를 치면 목록이 뜨고, 메시지 맨 앞에 붙여 보내면 그 답변에만 특별 지시를 더한다.
+ * 한 메시지에 하나만 쓸 수 있다. 명령은 메시지 본문에 그대로 저장해(스키마 변경 없음) 다시 생성해도 같은 지시가 들어간다.
+ * instruction의 {{char}}·{{user}}는 턴 문맥을 만들 때 이름으로 바꾼다(applyShortcut·buildTurnContext).
  */
 export const SHORTCUTS = [
   {
     command: "/반복금지",
     label: "반복 금지",
-    description: "같은 대사·전개를 되풀이하지 않게 해요",
-    instruction: "직전 답변들과 같은 표현·대사·전개를 반복하지 말고, 새로운 방식으로 이야기를 진행하라.",
+    description: "맴도는 말과 장면을 끊고, 캐릭터가 먼저 움직여요",
+    instruction:
+      "최근 답변들에 나온 표현·대사·행동 묘사와 장면 전개를 되풀이하지 않는다. {{char}}는 {{user}}의 반응만 기다리지 말고 먼저 말을 걸거나 행동하거나 결정을 내려, 이야기를 한 걸음 앞으로 옮긴다.",
   },
   {
     command: "/시간경과",
     label: "시간 경과",
-    description: "며칠 뒤 시점으로 건너뛰어 이야기를 이어가요",
-    instruction: "이야기 속 시간을 며칠 뒤로 자연스럽게 건너뛰고, 그사이 있었던 일을 짧게 정리한 뒤 새 장면을 시작하라.",
+    description: "며칠을 건너뛰고, 그동안의 일을 짧게 정리해요",
+    instruction:
+      "이야기 속 시간을 며칠 뒤로 건너뛴다. 본문 첫머리에 그사이 있었던 일을 {{char}} 쪽 변화와 주변 상황 위주로 두세 문장 정리한 뒤, 바뀐 날짜와 장소에서 새 장면을 연다. 상태 태그의 date·location도 바뀐 시점과 장소로 쓴다.",
   },
   {
     command: "/새로운사건",
     label: "새로운 사건",
-    description: "세계관에 맞는 새로운 사건을 일으켜요",
-    instruction: "세계관과 지금까지의 흐름에 어울리는 새로운 사건을 일으켜 이야기에 긴장감을 더하라.",
+    description: "둘 사이를 흔드는 뜻밖의 일이 벌어져요",
+    instruction:
+      "세계관과 지금까지의 흐름에 어울리는 새로운 사건을 지금 장면에서 일으킨다. 뜻밖의 방문·소식·사고·오해처럼 {{char}}와 {{user}}의 관계나 처지를 흔드는 일로 고르고, {{char}}가 그 일에 반응하는 모습까지 쓴다.",
   },
   {
     command: "/NPC생성",
     label: "NPC 생성",
-    description: "세계관에 어울리는 조연 3명을 등장시켜요",
-    instruction: "세계관에 어울리는 조연 3명을 만들어 이름·외모·성격을 짧게 소개하고 지금 장면에 등장시켜라.",
+    description: "이야기에 끼어들 새 인물 셋을 들여요",
+    instruction:
+      "세계관에 어울리는 새 조연 3명을 만들어 지금 장면에 등장시킨다. 세 사람은 이름·외모·성격과 {{char}} 또는 {{user}}와의 관계가 서로 겹치지 않게 하고, 목록이 아니라 본문 속 등장과 대사로 한 명씩 소개한다. 본문에 'NPC'·'조연' 같은 말은 쓰지 않고, 이야기의 중심은 {{char}}와 {{user}}에 둔다.",
   },
 ] as const;
 
 export type Shortcut = (typeof SHORTCUTS)[number];
 
-/** 메시지 앞의 단축어를 찾는다. 단축어가 여러 개면 multiple=true */
+/**
+ * 단축어 명령 패턴. 라벨의 띄어쓰기는 있어도 없어도 되고(/시간 경과 = /시간경과) 대소문자는 가리지 않는다(/npc생성).
+ * 명령 뒤에는 공백이나 끝이 와야 한다(/시간경과했다는 단축어가 아니다).
+ */
+const SHORTCUT_PATTERNS = SHORTCUTS.map((shortcut) => {
+  const name = `/${shortcut.label.split(" ").join("\\s*")}(?=\\s|$)`;
+  return { shortcut, head: new RegExp(`^${name}`, "i"), anywhere: new RegExp(`(?:^|\\s)${name}`, "i") };
+});
+
+/** 메시지 앞의 단축어를 찾는다. 메시지 안에 단축어가 여러 개면 multiple=true */
 export function parseShortcut(text: string): { shortcut: Shortcut | null; rest: string; multiple: boolean } {
   const trimmed = text.trimStart();
-  const used = SHORTCUTS.filter((s) => trimmed.includes(s.command));
-  const shortcut = SHORTCUTS.find((s) => trimmed.startsWith(s.command)) ?? null;
-  return {
-    shortcut,
-    rest: shortcut ? trimmed.slice(shortcut.command.length).trim() : text,
-    multiple: used.length > 1,
-  };
+  const multiple = SHORTCUT_PATTERNS.filter((p) => p.anywhere.test(trimmed)).length > 1;
+  for (const { shortcut, head } of SHORTCUT_PATTERNS) {
+    const match = trimmed.match(head);
+    if (match) return { shortcut, rest: trimmed.slice(match[0].length).trim(), multiple };
+  }
+  return { shortcut: null, rest: text, multiple };
+}
+
+/** 모델·요약·미리보기에 쓰는 사용자 메시지: 단축어 명령을 빼고, 단축어만 보냈으면 "(시간 경과)"처럼 이름만 남긴다 */
+export function withoutShortcut(text: string) {
+  const { shortcut, rest } = parseShortcut(text);
+  return shortcut ? rest || `(${shortcut.label})` : text;
 }
 
 /** 표지 이미지 라벨. 표지에는 제목 글자가 들어가므로 감정 라벨 후보·감정 이미지에서 뺀다. */

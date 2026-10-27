@@ -1,6 +1,6 @@
 import type { CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
-import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
+import { COVER_LABEL, fillPlaceholders, parseShortcut, statusTag, withoutShortcut } from "@/lib/chat-format";
 import {
   LOREBOOK_MAX_ENTRIES,
   LOREBOOK_SCAN_MESSAGES,
@@ -347,10 +347,28 @@ export function buildTurnContext(input: TurnContextInput): string {
   }
 
   if (input.turnInstruction) {
-    sections.push(`# 이번 답변 특별 지시 (사용자 요청)\n- ${input.turnInstruction}`);
+    sections.push(`# 이번 답변 특별 지시 (사용자 요청)\n- ${fill(input.turnInstruction)}`);
   }
 
   return sections.join("\n\n");
+}
+
+/** 단축어 지시가 작품 설정과 어긋날 때는 설정이 먼저다 (단축어는 방향을 안내하는 요청이다) */
+const SHORTCUT_PRIORITY = "캐릭터 설정·시작 상황·로어북과 어긋나는 부분은 설정을 따른다.";
+
+/**
+ * 모델에 보낼 대화에서 단축어 명령을 빼고(withoutShortcut), 이번 답변에 줄 단축어 지시를 돌려준다.
+ * 지난 사용자 메시지도 같은 모양으로 바꿔야 다음 턴에 앞부분이 글자 그대로 같아 캐시를 읽는다.
+ * 지시는 마지막 턴이 단축어를 쓴 사용자 메시지(방금 보냈거나 그 답변을 다시 생성)일 때만 준다.
+ * 이미 답변이 달린 단축어(이어쓰기·추천 답장)는 지시하지 않는다.
+ */
+export function applyShortcut(turns: PromptTurn[]): { turns: PromptTurn[]; instruction?: string } {
+  const last = turns.at(-1);
+  const shortcut = last?.role === "user" ? parseShortcut(last.content).shortcut : null;
+  return {
+    turns: turns.map((t) => (t.role === "user" ? { ...t, content: withoutShortcut(t.content) } : t)),
+    instruction: shortcut ? `${shortcut.instruction} ${SHORTCUT_PRIORITY}` : undefined,
+  };
 }
 
 /**
