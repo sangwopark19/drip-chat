@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { CharacterImage } from "@/db/schema";
 import { buildSystemPrompt, publicImageCodes } from "@/lib/ai/prompt";
-import { bodyChars, extractDialogue, parseAssistantText } from "@/lib/chat-format";
+import { bodyChars, extractDialogue, parseAssistantText, parseShortcut, SHORTCUTS, withoutShortcut } from "@/lib/chat-format";
 import { collectImages, imageAssets, parseMarkdown, SITE_IMAGE_PREFIXES } from "@/lib/chat-markdown";
 import { checkDraft, emptyDraft } from "@/lib/validation/character";
 
@@ -132,5 +132,59 @@ describe("캐릭터 초안의 이미지 코드 검증", () => {
       { publish: false },
     );
     assert.equal(ok.ok, true);
+  });
+});
+
+describe("채팅 단축어 읽기", () => {
+  test("명령은 라벨에서 띄어쓰기를 뺀 모양이다 (입력창이 넣는 모양)", () => {
+    assert.deepEqual(
+      SHORTCUTS.map((s) => [s.command, s.label]),
+      [
+        ["/반복금지", "반복 금지"],
+        ["/시간경과", "시간 경과"],
+        ["/새로운사건", "새로운 사건"],
+        ["/NPC생성", "NPC 생성"],
+      ],
+    );
+    for (const s of SHORTCUTS) assert.equal(parseShortcut(`${s.command} `).shortcut, s);
+  });
+
+  test("메시지 맨 앞의 단축어와 나머지 글을 나눈다", () => {
+    assert.deepEqual(parseShortcut("  /시간경과  비가 그친 뒤\n*우산을 접는다*"), {
+      shortcut: SHORTCUTS[1],
+      rest: "비가 그친 뒤\n*우산을 접는다*",
+      multiple: false,
+    });
+    assert.equal(parseShortcut("/반복금지\n또?").rest, "또?");
+  });
+
+  test("라벨처럼 띄어 쓰거나 대소문자를 바꿔도 같은 단축어다", () => {
+    assert.equal(parseShortcut("/시간 경과").shortcut?.label, "시간 경과");
+    assert.equal(parseShortcut("/새로운 사건 누가 왔다").rest, "누가 왔다");
+    assert.equal(parseShortcut("/npc생성").shortcut?.label, "NPC 생성");
+    assert.equal(parseShortcut("/Npc 생성").shortcut?.label, "NPC 생성");
+  });
+
+  test("명령 뒤에 글자가 붙거나 맨 앞이 아니면 단축어가 아니다", () => {
+    for (const text of ["/시간경과했다", "/반복금지어", "안녕 /시간경과", "/시간", "/"]) {
+      const parsed = parseShortcut(text);
+      assert.equal(parsed.shortcut, null, text);
+      assert.equal(parsed.rest, text, text);
+    }
+  });
+
+  test("한 메시지에 단축어가 둘 이상이면 multiple", () => {
+    assert.equal(parseShortcut("/시간경과 /반복금지").multiple, true);
+    assert.equal(parseShortcut("/시간경과 그리고\n/NPC 생성").multiple, true);
+    assert.equal(parseShortcut("안녕 /시간경과 /반복금지").multiple, true);
+    assert.equal(parseShortcut("/시간경과 /시간경과").multiple, false);
+    assert.equal(parseShortcut("/시간경과 반복금지").multiple, false);
+  });
+
+  test("모델·요약·미리보기용 글은 명령을 빼고, 단축어만 보냈으면 이름을 괄호로 남긴다", () => {
+    assert.equal(withoutShortcut("/새로운사건"), "(새로운 사건)");
+    assert.equal(withoutShortcut("/새로운사건   "), "(새로운 사건)");
+    assert.equal(withoutShortcut("/새로운사건 문 두드리는 소리"), "문 두드리는 소리");
+    assert.equal(withoutShortcut("평범한 메시지"), "평범한 메시지");
   });
 });

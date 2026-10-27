@@ -3,8 +3,7 @@ import { and, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatRooms, messages, personas, user, userNotes, type ChatRoom } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
-import { buildSystemPrompt, buildTurnContext, matchLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
-import { parseShortcut } from "@/lib/chat-format";
+import { applyShortcut, buildSystemPrompt, buildTurnContext, matchLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
 import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
 import { LOREBOOK_MAX_LIMIT, type OutputLanguage, type OutputLevel } from "@/lib/config";
@@ -154,21 +153,13 @@ export async function buildChatContext(opts: BuildOptions) {
   const scenario = opts.character.scenarios[opts.room.scenarioIndex] ?? opts.character.scenarios[0] ?? null;
   const names = { user: opts.persona.name, char: opts.character.name };
 
-  const turns: PromptTurn[] = windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content }));
+  // 단축어는 명령을 빼고 마지막 사용자 메시지 것만 이번 답변 지시로 전달한다.
+  const shortcut = applyShortcut(windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content })));
+  const turns: PromptTurn[] = shortcut.turns;
+  let turnInstruction = shortcut.instruction;
   // 기억 범위 안에 대화 시작점이 들어오면 첫 장면도 함께 보낸다.
   const opening = scenarioOpening(scenario, names, opts.character.images);
   if (opening && start === 0) turns.unshift({ role: "assistant", content: opening });
-
-  // 마지막 사용자 메시지의 단축어는 모델에 지시로만 전달한다.
-  let turnInstruction: string | undefined;
-  const lastUser = turns.findLastIndex((t) => t.role === "user");
-  if (lastUser >= 0) {
-    const { shortcut, rest } = parseShortcut(turns[lastUser].content);
-    if (shortcut) {
-      turnInstruction = shortcut.instruction;
-      turns[lastUser] = { role: "user", content: rest || `(${shortcut.label})` };
-    }
-  }
 
   if (opts.continueStory) {
     turnInstruction = "사용자 입력 없이 지금 장면을 자연스럽게 이어서 전개하라. 직전 답변을 반복하지 않는다.";
