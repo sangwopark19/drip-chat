@@ -47,12 +47,27 @@ describe("parseAssistantText + 마크다운", () => {
     assert.equal(parseAssistantText('<status emotion="웃음"/>\n안녕 <ima').body, "안녕 ");
   });
 
-  test("답변 길이 차감용 본문 글자 수: 상태 태그·생각·이미지 자리·이미지만 있는 줄은 빼고 공백은 센다", () => {
-    // **[INFO]**(10) + 표 두 줄(12·9) + *바람이 분다.* "왔네?"(15) + ---(3)와 줄바꿈 4개 (이미지만 있는 줄은 줄바꿈째 빠진다)
-    assert.equal(bodyChars(raw), 10 + 12 + 9 + 15 + 3 + 4);
+  test("답변 길이 차감용 본문 글자 수: 화면에 그려지는 글자만 센다 (상태 태그·생각·이미지·마크다운 기호 제외, 공백 포함)", () => {
+    // 화면 글자: [INFO] · 표 머리 '호감도 80' · 바람이 분다. "왔네?" (이미지·구분선은 글자가 아니다), 문단 사이 줄바꿈 2개씩
+    assert.equal(bodyChars(raw), 6 + 2 + 6 + 2 + 13);
     assert.equal(bodyChars('<think>길게 생각</think><status emotion="웃음"/>\n  안녕 하세요  \n'), 6);
     assert.equal(bodyChars('<status emotion="웃음"/>\n가나\n![](img:smile)\nIMG:main\n다'), 4);
+    assert.equal(bodyChars('*웃는다* "안녕"'), 8);
     assert.equal(bodyChars(""), 0);
+  });
+
+  test("줄 중간의 이미지·링크 주소도 세지 않는다 (화면이 그리지 않는 글자로 추가 차감·잘림 환불 기준을 넘기지 않게)", () => {
+    const prose = "가".repeat(1500);
+    assert.equal(bodyChars(`${prose}![장면](https://example.com/${"a".repeat(120)}.png)`), 1500);
+    assert.equal(bodyChars(`${prose} img:smile`), 1500);
+    assert.equal(bodyChars(`${prose}[보기](https://example.com/${"b".repeat(80)})`), 1502);
+  });
+
+  test("본문 이미지 설정을 주면 코드 뒤에 붙은 글자를 화면처럼 나눠 센다", () => {
+    const images = { assets: imageAssets(IMAGES), allowedPrefixes: SITE_IMAGE_PREFIXES, max: 10 };
+    assert.equal(bodyChars("img:smile그녀가 웃는다", images), 7);
+    // 모르는 코드면 붙은 글자까지 이미지 자리로 보고 숨긴다(화면과 같다).
+    assert.equal(bodyChars("img:smile그녀가 웃는다"), 3);
   });
 
   test("음성 듣기: 대사만, 대사가 없으면 기호·이미지를 뺀 본문", () => {

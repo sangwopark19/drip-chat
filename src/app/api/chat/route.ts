@@ -271,12 +271,18 @@ export async function POST(req: Request) {
   /** 답변 저장과 답변 뒤 차감 정산 (생성 기록을 끝내는 트랜잭션 안에서). 차감 내역을 돌려준다 */
   const persist = async (tx: Executor, text: string, end: SaveEnd) => {
     const { meta, body: answer } = parseAssistantText(text);
+    // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
+    const bodyImages = bodyImageOptions(character.images, publicImagePrefixes(), {
+      imagesEnabled: true,
+      multiImage: room.style.multiImage !== false,
+    });
     const reply = await settleReplyCharge(tx, {
       userId: current.id,
       characterId: character.id,
       modelCost: model.cost,
       outputLevel: level.value,
       text,
+      images: bodyImages,
       truncated: end.truncated,
       prepaid: { total: price.total, spent },
       bonusOnly: character.nonCommercial,
@@ -304,14 +310,7 @@ export async function POST(req: Request) {
       await tx.insert(messages).values({ id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge });
     }
     // 비공개 에셋의 감정이 답변에 나오거나 본문 이미지 코드(img:코드)로 등장하면 이 방에서 해금한다.
-    // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
-    const appeared = new Set([
-      findEmotionImage(character.images, meta.emotion)?.id,
-      ...shownAssetIds(
-        answer,
-        bodyImageOptions(character.images, publicImagePrefixes(), { imagesEnabled: true, multiImage: room.style.multiImage !== false }),
-      ),
-    ]);
+    const appeared = new Set([findEmotionImage(character.images, meta.emotion)?.id, ...shownAssetIds(answer, bodyImages)]);
     const unlockIds = character.images.filter((i) => i.hidden && appeared.has(i.id) && !room.unlockedImages.includes(i.id)).map((i) => i.id);
     const unlock = unlockIds.length ? JSON.stringify(unlockIds) : null;
     await tx

@@ -1,5 +1,6 @@
 import "server-only";
 import { bodyChars } from "@/lib/chat-format";
+import type { BodyImages } from "@/lib/chat-markdown";
 import { TRUNCATED_REFUND_CHARS } from "@/lib/config";
 import { getBalance, refundPoints, spendPoints, type Executor, type SpendResult } from "@/lib/points";
 import type { ReplyReceipt } from "./generation-types";
@@ -30,6 +31,8 @@ export async function settleReplyCharge(
     modelCost: number;
     outputLevel: number;
     text: string;
+    /** 화면이 쓰는 본문 이미지 설정 (글자 수를 화면과 같게 센다) */
+    images?: BodyImages;
     truncated: boolean;
     /** 보내기 전에 받은 몫 */
     prepaid: { total: number; spent: SpendResult };
@@ -39,7 +42,7 @@ export async function settleReplyCharge(
     label: string;
   },
 ): Promise<ReplySettlement> {
-  const chars = bodyChars(input.text);
+  const chars = bodyChars(input.text, input.images);
   const { prepaid } = input;
   const receipt: ReplyReceipt = { chars, base: prepaid.total, length: 0, truncated: input.truncated, refunded: 0, balance: 0 };
 

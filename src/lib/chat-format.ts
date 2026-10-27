@@ -1,5 +1,5 @@
 import type { MessageMeta } from "@/db/schema";
-import { plainText } from "@/lib/chat-markdown";
+import { plainText, type BodyImages } from "@/lib/chat-markdown";
 import { fixJosaAfter } from "@/lib/josa";
 
 /*
@@ -41,15 +41,13 @@ export function parseAssistantText(raw: string): { meta: MessageMeta; body: stri
   return { meta: {}, ...extractInlineImage(text) };
 }
 
-/** 이미지만 있는 줄과 그 줄바꿈 (본문 이미지 코드 img:코드, 마크다운 이미지 ![](주소)) */
-const IMAGE_LINE_RE = /^[ \t]*(?:!\[[^\]\n]*\]\([^)\n]*\)|img:\S+)[ \t]*(?:\r?\n|$)/gim;
-
 /**
  * 답변 본문 글자 수 (공백 포함). 답변 길이 추가 차감과 차감 내역이 쓰는 값으로, 이용자가 화면에서 셀 수 있는 글만 센다.
- * 상태 태그·생각·장면 이미지 자리, 이미지만 있는 줄은 뺀다 (길이 지시의 '본문(상태 태그 제외)'과 같은 범위).
+ * 상태 태그·생각·장면 이미지 자리를 빼고, 본문은 화면과 같은 규칙(plainText)으로 읽어 줄 어디에 있든 이미지(img:코드·![](주소))와
+ * 마크다운 기호·링크 주소는 세지 않는다. images는 화면이 쓰는 본문 이미지 설정이다.
  */
-export function bodyChars(raw: string) {
-  return [...parseAssistantText(raw).body.replace(IMAGE_LINE_RE, "").trim()].length;
+export function bodyChars(raw: string, images?: BodyImages) {
+  return [...plainText(parseAssistantText(raw).body, images)].length;
 }
 
 function extractInlineImage(text: string): { body: string; image?: InlineImage } {
