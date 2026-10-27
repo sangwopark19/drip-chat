@@ -21,10 +21,24 @@ export const BANNER_TYPE_LABEL: Record<BannerType, string> = {
   popup: "진입 팝업",
 };
 
-export const HOME_SECTION_KINDS = ["trending", "popular", "new", "official", "exclusive", "bl", "hl", "category", "tag"] as const;
+export const HOME_SECTION_KINDS = [
+  "trending",
+  "rising",
+  "male_today",
+  "popular",
+  "new",
+  "official",
+  "exclusive",
+  "bl",
+  "hl",
+  "category",
+  "tag",
+] as const;
 export type HomeSectionKind = (typeof HOME_SECTION_KINDS)[number];
 export const HOME_SECTION_KIND_LABEL: Record<HomeSectionKind, string> = {
   trending: "지금 뜨는",
+  rising: "급상승 신작",
+  male_today: "오늘의 남주 TOP 10",
   popular: "인기",
   new: "신작",
   official: "공식",
@@ -33,6 +47,20 @@ export const HOME_SECTION_KIND_LABEL: Record<HomeSectionKind, string> = {
   hl: "HL 인기",
   category: "카테고리",
   tag: "태그",
+};
+/** 편집 창에서 기준 아래에 보이는 목록 규칙 (lib/queries/home.ts) */
+export const HOME_SECTION_KIND_HINT: Record<HomeSectionKind, string> = {
+  trending: "공개 30일 안의 신작을 누적 대화순으로 보여 줘요.",
+  rising: "공개 96시간 안의 신작 중 최근 하루 대화량 상위 30개를 섞어 10개를 보여 줘요. 대화가 있는 신작이 없으면 섹션이 숨겨져요.",
+  male_today: "한국 시간 오늘 0시부터의 대화량순으로 남자 캐릭터 10개에 순위를 붙여요. 오늘 대화가 같으면 누적 대화순이에요.",
+  popular: "모든 캐릭터를 누적 대화순으로 보여 줘요.",
+  new: "가장 최근에 공개된 순서로 보여 줘요.",
+  official: "공식 캐릭터를 누적 대화순으로 보여 줘요.",
+  exclusive: "드립 온리 작품을 누적 대화순으로 보여 줘요.",
+  bl: "BL·BL·HL 모두 작품을 좋아요순으로 보여 줘요. HL을 고른 사용자에게는 숨겨요.",
+  hl: "HL·BL·HL 모두 작품을 좋아요순으로 보여 줘요. BL을 고른 사용자에게는 숨겨요.",
+  category: "고른 카테고리를 누적 대화순으로 보여 줘요.",
+  tag: "고른 태그가 붙은 캐릭터를 누적 대화순으로 보여 줘요.",
 };
 
 export const MODEL_BADGES = ["", "new", "hot", "best", "sale"] as const;

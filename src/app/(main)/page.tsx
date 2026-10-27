@@ -55,7 +55,12 @@ async function HomeContent() {
 
   const rows: ReactNode[] = [];
   let characterRows = 0;
-  const add = (key: string, title: string, items: CharacterCardData[], extra: { href?: string; description?: string; liked?: boolean } = {}) => {
+  const add = (
+    key: string,
+    title: string,
+    items: CharacterCardData[],
+    extra: { href?: string; description?: string; liked?: boolean; ranked?: boolean } = {},
+  ) => {
     if (!items.length) return;
     characterRows += 1;
     rows.push(<CharacterRow key={key} title={title} items={items} {...extra} />);
@@ -67,13 +72,14 @@ async function HomeContent() {
       description: "최근 대화한 캐릭터와 비슷한 분위기의 인기 캐릭터예요",
     });
   }
-  for (const s of sections.slice(0, 2)) add(s.id, s.title, s.items, { href: s.href });
+  const sectionRow = (s: (typeof sections)[number]) => add(s.id, s.title, s.items, { href: s.href, description: s.description, ranked: s.ranked });
+  for (const s of sections.slice(0, 2)) sectionRow(s);
   if (strips.length) rows.push(<StripBanners key="strip" banners={strips} />);
   if (personal) {
     add("liked", "내가 찜한 캐릭터", personal.liked, { href: "/likes", liked: true });
     add("following", "팔로잉 크리에이터 신작", personal.following, { href: "/following" });
   }
-  for (const s of sections.slice(2)) add(s.id, s.title, s.items, { href: s.href });
+  for (const s of sections.slice(2)) sectionRow(s);
 
   return (
     <div className="flex flex-col gap-9 pb-10">

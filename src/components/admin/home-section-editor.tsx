@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { HOME_SECTION_KIND_LABEL, HOME_SECTION_KINDS, type HomeSectionKind } from "@/lib/actions/admin-options";
+import { HOME_SECTION_KIND_HINT, HOME_SECTION_KIND_LABEL, HOME_SECTION_KINDS, type HomeSectionKind } from "@/lib/actions/admin-options";
 import { saveHomeSection } from "@/lib/actions/admin-site";
 
 export type HomeSectionDraft = { id?: string; title: string; kind: string; param: string; active: boolean };
@@ -90,6 +90,9 @@ export function HomeSectionEditor({
                 ))}
               </SelectContent>
             </Select>
+            {kind in HOME_SECTION_KIND_HINT && (
+              <p className="text-xs leading-relaxed text-muted-foreground">{HOME_SECTION_KIND_HINT[kind as HomeSectionKind]}</p>
+            )}
           </div>
           {kind === "category" && (
             <div className="flex flex-col gap-1.5">
