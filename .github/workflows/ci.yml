@@ -1,0 +1,104 @@
+# PR과 main 푸시마다 코드 검사와 DB 마이그레이션 리허설을 돌린다.
+# 운영 배포(vercel deploy --prod)와 운영 DB 마이그레이션은 여기서 하지 않는다 (docs/DEPLOYMENT.md).
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  # PR은 새 커밋이 오면 이전 실행을 멈추고, main은 커밋마다 끝까지 돌린다.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  check:
+    name: 린트·타입·테스트·빌드
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # 빌드 로그의 Better Auth 기본 비밀값·주소 경고를 없애는 CI 전용 자리값. 어느 환경의 실제 비밀값도 아니다.
+      # 빌드는 DB에 연결하지 않으므로 DATABASE_URL은 두지 않는다 (테스트는 메모리 PGlite를 쓴다).
+      BETTER_AUTH_SECRET: ci-placeholder-secret-not-used-in-any-environment
+      BETTER_AUTH_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v7
+      # 버전을 적지 않으면 package.json의 packageManager(pnpm 10.28.1)를 쓴다.
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24 # Vercel 프로젝트의 Node.js 24.x와 맞춘다
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  migrations:
+    name: 마이그레이션 리허설 (Postgres 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17 # 운영 Supabase와 같은 메이저 버전
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: drip_ci
+        ports:
+          - 5432:5432
+        # 이미지 초기화 중의 임시 서버는 TCP를 열지 않으므로, TCP로 확인해야 실제 서버가 뜬 뒤에 시작한다.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/drip_ci
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: 스키마와 마이그레이션 파일 일치 확인
+        run: |
+          # 스키마를 바꾸고 pnpm db:generate를 빠뜨리면 새 마이그레이션 파일이 생긴다.
+          # 컬럼 이름 변경처럼 drizzle-kit이 물어봐야 하는 변경은 CI에서 오류를 내고도 0으로 끝나므로 출력 문구로 판정한다.
+          out=$(pnpm exec drizzle-kit generate 2>&1 < /dev/null) || true
+          echo "$out"
+          if ! grep -q "No schema changes" <<<"$out" || [ -n "$(git status --porcelain drizzle)" ]; then
+            git status --porcelain drizzle
+            echo "::error::src/db/schema.ts와 drizzle/ 마이그레이션이 맞지 않습니다. 로컬에서 pnpm db:generate로 마이그레이션을 만들어 커밋하세요."
+            exit 1
+          fi
+
+      # 두 브랜치가 같은 번호(예: 0007)의 마이그레이션을 따로 만들면 스냅숏 부모가 겹친다.
+      - name: 마이그레이션 스냅숏 충돌 확인
+        run: pnpm exec drizzle-kit check
+
+      - name: 빈 DB에 0000부터 적용
+        run: pnpm db:migrate
+
+      - name: 다시 적용해도 바뀌는 것이 없는지 확인
+        run: |
+          pnpm db:migrate
+          applied=$(psql "$DATABASE_URL" -tAc 'select count(*) from drizzle.__drizzle_migrations')
+          expected=$(jq '.entries | length' drizzle/meta/_journal.json)
+          echo "적용 기록 ${applied}건 / 저널 ${expected}건"
+          if [ "$applied" != "$expected" ]; then
+            echo "::error::적용 기록 수(${applied})가 drizzle/meta/_journal.json 항목 수(${expected})와 다릅니다."
+            exit 1
+          fi

@@ -96,6 +96,8 @@ pnpm dev
 | `pnpm art:generate` | 시드 이미지를 Venice로 생성해 `public/seed/`에 저장 (없는 것만, `--only`·`--force`·`--dry`) |
 | `pnpm db:art` | 이미 시드된 DB의 캐릭터·배너·크리에이터 이미지를 `public/seed/` 이미지로 교체 (`--dry` 미리보기, `--sql` SQL 출력) |
 
+PR과 `main` 푸시마다 GitHub Actions CI가 `lint`·`typecheck`·`test`·`build`와 Postgres 17 마이그레이션 리허설을 돌립니다([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#ci-github-actions)).
+
 ### 시드 이미지
 
 `scripts/art/manifest.ts`에 캐릭터 표지·감정 이미지, 배너·팝업, 크리에이터 아바타, 앱 화면 이미지(첫 방문 소개·추천 성향 카드) 프롬프트가 있고, `pnpm art:generate`가 Venice로 만들어 `public/seed/`(시드 데이터용)와 `public/images/`(화면용)에 webp로 저장합니다(어떤 모델로 만들었는지는 `scripts/art/generated.json`). 이벤트 배너·팝업·소개 그림은 브랜드 마스코트(welcome 배너)를 편집해 같은 인물로 유지합니다.
