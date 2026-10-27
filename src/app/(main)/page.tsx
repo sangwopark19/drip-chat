@@ -4,13 +4,13 @@ import { cookies } from "next/headers";
 import { Shuffle, ShieldCheck } from "lucide-react";
 import { BannerCarousel } from "@/components/discover/banner-carousel";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
-import { GenderSwitch } from "@/components/discover/gender-preference";
 import { HomeIntro } from "@/components/discover/home-intro";
+import { PairingSwitch } from "@/components/discover/pairing-preference";
 import { PopupBanner } from "@/components/discover/popup-banner";
 import { CharacterRow, RowSkeleton } from "@/components/discover/section";
 import { StripBanners } from "@/components/discover/strip-banner";
 import { Skeleton } from "@/components/ui/skeleton";
-import { GENDER_COOKIE } from "@/lib/config";
+import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import { getBanners, getHomeSections, personalSections } from "@/lib/queries/home";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
@@ -43,12 +43,12 @@ async function HeroBanners() {
 
 async function HomeContent() {
   const [viewer, cookieStore] = await Promise.all([getCurrentUser(), cookies()]);
-  const saved = cookieStore.get(GENDER_COOKIE)?.value;
-  const gender = ["all", "female", "male"].includes(saved ?? "") ? saved! : (viewer?.preferredGender ?? "all");
+  const saved = cookieStore.get(PAIRING_COOKIE)?.value;
+  const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
 
   const [sections, personal, strips, popups] = await Promise.all([
-    getHomeSections(viewer, gender),
-    viewer ? personalSections(viewer, gender) : Promise.resolve(null),
+    getHomeSections(viewer, pairing),
+    viewer ? personalSections(viewer, pairing) : Promise.resolve(null),
     getBanners("strip"),
     getBanners("popup"),
   ]);
@@ -77,8 +77,8 @@ async function HomeContent() {
 
   return (
     <div className="flex flex-col gap-9 pb-10">
-      <HomeIntro askGender={!saved} />
-      {/* 첫 방문(성향 선택 중)에는 팝업을 띄우지 않는다 */}
+      <HomeIntro askPairing={!saved} />
+      {/* 첫 방문(관계 장르 선택 중)에는 팝업을 띄우지 않는다 */}
       <PopupBanner banners={popups} enabled={Boolean(saved)} />
       <div className="-mb-5 flex flex-wrap items-center justify-between gap-2">
         {canSeeAdult(viewer) ? <span /> : <SafetyBadge />}
@@ -91,7 +91,7 @@ async function HomeContent() {
             <Shuffle className="size-3.5" />
             랜덤 캐릭터
           </a>
-          <GenderSwitch value={gender} />
+          <PairingSwitch value={pairing} />
         </div>
       </div>
       {characterRows ? rows : <HomeEmpty />}

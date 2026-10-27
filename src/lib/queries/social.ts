@@ -228,10 +228,13 @@ export async function recommendedCharacters(opts: {
   creatorId: string;
   categoryId: string | null;
   tags: string[];
+  /** 관계 장르. BL·HL 캐릭터면 같은 관계 장르(양쪽 모두 포함)에서만 추천한다 */
+  pairing?: string;
   limit?: number;
 }): Promise<CharacterCardData[]> {
   const limit = opts.limit ?? 12;
-  const base = { viewer: opts.viewer, sort: "popular" as const, excludeIds: [opts.characterId], limit: limit * 2 };
+  const pairing = opts.pairing === "bl" || opts.pairing === "hl" ? opts.pairing : undefined;
+  const base = { viewer: opts.viewer, sort: "popular" as const, excludeIds: [opts.characterId], pairing, limit: limit * 2 };
   const sources = await Promise.all([
     opts.categoryId ? listCharacters({ ...base, categoryId: opts.categoryId }) : Promise.resolve([]),
     ...opts.tags.slice(0, 2).map((tag) => listCharacters({ ...base, tag })),

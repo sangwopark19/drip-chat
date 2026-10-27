@@ -13,34 +13,34 @@ export const ONBOARDING_KEY = "drip.onboarding";
 /** 소개 그림은 `pnpm art:generate`로 만든 public/images/onboarding/ 이미지 */
 const SLIDES: { image: string; eyebrow: string; title: string; body: string }[] = [
   {
-    image: "/images/onboarding/create.webp",
-    eyebrow: "손쉬운 캐릭터 제작",
-    title: "몇 줄이면 나만의 캐릭터가 완성돼요",
-    body: "이름과 성격만 적어도 AI가 소개와 설정을 함께 채워 줘요. 어울리는 이미지도 바로 만들 수 있어요.",
+    image: "/images/onboarding/worlds.webp",
+    eyebrow: "BL·HL 전문",
+    title: "BL도 HL도, 취향대로",
+    body: "오피스 혐관부터 로판 빙의, 집착과 순애까지. 제작자들이 만든 여성향 이야기 속에서 오늘의 최애를 골라 보세요.",
   },
   {
-    image: "/images/onboarding/worlds.webp",
-    eyebrow: "다양한 세계관",
-    title: "로맨스부터 판타지, 추리까지",
-    body: "크리에이터들이 만든 수많은 세계관 중에서 오늘 들어가 보고 싶은 이야기를 골라 보세요.",
+    image: "/images/onboarding/persona.webp",
+    eyebrow: "멀티 페르소나",
+    title: "BL에선 남자로, HL에선 여자로",
+    body: "페르소나를 만들어 두면 BL 캐릭터와는 남성으로, HL 캐릭터와는 여성으로 대화를 시작해요. 이름과 설정도 대화마다 바꿀 수 있어요.",
   },
   {
     image: "/images/onboarding/memory.webp",
     eyebrow: "오래 기억하는 캐릭터",
     title: "함께한 이야기를 잊지 않아요",
-    body: "메모리북과 세부 기억 덕분에 캐릭터가 지난 사건과 약속을 기억하고 자연스럽게 이어 가요.",
+    body: "메모리북과 세부 기억 덕분에 캐릭터가 지난 사건과 약속을 기억하고, 관계가 조금씩 깊어져요.",
   },
   {
-    image: "/images/onboarding/persona.webp",
-    eyebrow: "멀티 페르소나",
-    title: "대화마다 다른 내가 될 수 있어요",
-    body: "여러 페르소나를 만들어 두고, 같은 캐릭터와도 매번 다른 모습으로 새로운 이야기를 시작해 보세요.",
+    image: "/images/onboarding/create.webp",
+    eyebrow: "손쉬운 캐릭터 제작",
+    title: "몇 줄이면 내 최애가 완성돼요",
+    body: "이름과 성격만 적어도 AI가 소개와 설정, 첫 장면까지 채워 줘요. 어울리는 이미지도 바로 만들 수 있어요.",
   },
 ];
 
 /**
  * 첫 방문 서비스 소개(4장). 한 번 닫으면 브라우저에 기억해 다시 열지 않는다.
- * onDone: 닫힌 뒤(건너뛰기·시작하기) 다음 안내(추천 성향 선택 등)를 이어서 열 때 쓴다.
+ * onDone: 닫힌 뒤(건너뛰기·시작하기) 다음 안내(관계 장르 선택 등)를 이어서 열 때 쓴다.
  */
 export function OnboardingDialog({ onDone }: { onDone?: () => void }) {
   const seen = useLocalFlag(ONBOARDING_KEY);

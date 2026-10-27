@@ -168,7 +168,7 @@ export async function saveCharacter(
     keywordBooks: draft.keywordBooks.map((b): KeywordBook => (b.title ? b : { id: b.id, keywords: b.keywords, content: b.content })),
     creatorComment: draft.creatorComment,
     categoryId,
-    targetGender: draft.targetGender,
+    pairing: draft.pairing,
     visibility: draft.visibility,
     isAdult,
     recommendedModel,

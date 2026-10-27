@@ -23,7 +23,8 @@ import {
  *   pnpm art:generate --force         전부 다시 만든다
  *   pnpm art:generate --dry           만들 목록만 보여 준다
  *
- * 모델: 기본은 gpt-image-2(quality high)·gpt-image-2-edit. 검열(위반·블러)되면 무검열 모델(grok)로 다시 만든다.
+ * 모델: 기본은 GPT Image 2.5 Flare(gpt-image-2-5-flare, quality high)와 그 편집 모델(2026-10 사용자 지정, 장당 $0.07·편집 $0.08로
+ * gpt-image-2의 $0.26·$0.34보다 싸다). 검열(위반·블러)되면 무검열 모델(grok)로 다시 만든다.
  * 성인 캐릭터의 선정적 연출(spicy)은 gpt-image-2가 막으므로 처음부터 무검열 모델을 쓴다.
  * 감정 변형과 표지는 기본 그림을 편집해 같은 인물로 유지한다.
  */
@@ -32,8 +33,12 @@ const PUBLIC_DIR = path.resolve("public");
 const LOG_FILE = path.resolve("scripts/art/generated.json");
 const CONCURRENCY = 6;
 
+/**
+ * 2026-10 BL·HL 여성향 전환부터 한국 로맨스·BL 웹툰 표지 그림체로 만든다(레퍼런스: 여성향 캐릭터 채팅 사이트의 반실사 웹툰 표지).
+ * 그 전에 만든 시드(카일 레이븐·한도윤·강도현 등)는 애니 가챠 그림체 그대로 두었다.
+ */
 const STYLE =
-  "Polished Japanese anime gacha-game key visual illustration in the style of a top Korean web novel cover: vibrant saturated colors, glossy cel shading, highly detailed sparkling eyes, dramatic rim lighting, rich detailed background, clean crisp line art, masterpiece quality.";
+  "Polished Korean romance webtoon (manhwa) cover illustration in a refined semi-realistic style: strikingly handsome sharp-featured adults, elegant long proportions, clean confident line art, soft painterly cel shading with subtle watercolor texture, cinematic rim lighting, rich detailed background, high-end digital illustration, masterpiece quality.";
 const NO_TEXT = "No text, no letters, no logo, no watermark, no signature.";
 const NEGATIVE = "nude, nipples, genitals, explicit, lowres, bad anatomy, extra fingers, deformed hands, watermark, signature";
 
@@ -43,9 +48,9 @@ type Profile = {
 };
 
 const STANDARD: Profile = {
-  generate: { model: "gpt-image-2", resolution: "1K", quality: "high", aspects: ["1:1", "3:2", "16:9", "21:9", "9:16", "2:3", "3:4", "4:5"] },
+  generate: { model: "gpt-image-2-5-flare", resolution: "1K", quality: "high", aspects: ["1:1", "3:2", "16:9", "21:9", "9:16", "2:3", "3:4", "4:5"] },
   // 편집 API는 quality를 받지 않는다 (기본 high).
-  edit: { model: "gpt-image-2-edit", resolution: "1K", aspects: ["1:1", "3:2", "16:9", "21:9", "9:16", "2:3", "3:4", "4:5"] },
+  edit: { model: "gpt-image-2-5-flare-edit", resolution: "1K", aspects: ["1:1", "3:2", "16:9", "21:9", "9:16", "2:3", "3:4", "4:5"] },
 };
 const UNCENSORED: Profile = {
   generate: { model: "grok-imagine-image-2-0", resolution: "1K", quality: "medium", aspects: ["1:1", "16:9", "9:16", "3:4", "3:2", "2:3"] },
@@ -120,7 +125,7 @@ function buildJobs(): Job[] {
     jobs.push({
       id,
       from: b.from,
-      prompt: b.from ? `${b.prompt} ${text}` : `${STYLE} ${b.prompt} ${layout} ${text}`,
+      prompt: b.from ? `${b.prompt} ${text}` : `${b.style ?? STYLE} ${b.prompt} ${layout} ${text}`,
       aspect: b.aspect,
       spicy: Boolean(b.spicy),
       size,

@@ -21,7 +21,7 @@ export const BANNER_TYPE_LABEL: Record<BannerType, string> = {
   popup: "진입 팝업",
 };
 
-export const HOME_SECTION_KINDS = ["trending", "popular", "new", "official", "exclusive", "female", "male", "category", "tag"] as const;
+export const HOME_SECTION_KINDS = ["trending", "popular", "new", "official", "exclusive", "bl", "hl", "category", "tag"] as const;
 export type HomeSectionKind = (typeof HOME_SECTION_KINDS)[number];
 export const HOME_SECTION_KIND_LABEL: Record<HomeSectionKind, string> = {
   trending: "지금 뜨는",
@@ -29,8 +29,8 @@ export const HOME_SECTION_KIND_LABEL: Record<HomeSectionKind, string> = {
   new: "신작",
   official: "공식",
   exclusive: "드립 온리",
-  female: "여성향",
-  male: "남성향",
+  bl: "BL 인기",
+  hl: "HL 인기",
   category: "카테고리",
   tag: "태그",
 };

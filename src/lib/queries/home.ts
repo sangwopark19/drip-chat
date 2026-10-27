@@ -12,6 +12,7 @@ import {
   listFollowingCharacters,
   listLikedCharacters,
   NEW_CHARACTER_DAYS,
+  pairingWhere,
   type CharacterCardData,
 } from "@/lib/queries/characters";
 import type { CurrentUser } from "@/lib/session";
@@ -24,8 +25,8 @@ export type HomeSectionKind =
   | "new"
   | "official"
   | "exclusive"
-  | "female"
-  | "male"
+  | "bl"
+  | "hl"
   | "category"
   | "tag";
 
@@ -42,8 +43,8 @@ export type HomeSection = {
 type SectionRow = typeof homeSections.$inferSelect;
 
 /** 섹션 kind별 조회 규칙. 알 수 없는 kind나 파라미터가 빠진 섹션은 null */
-function loadSection(row: SectionRow, viewer: CurrentUser | null, gender: string): Promise<HomeSection | null> | null {
-  const base = { viewer, gender, limit: SECTION_LIMIT } as const;
+function loadSection(row: SectionRow, viewer: CurrentUser | null, pairing: string): Promise<HomeSection | null> | null {
+  const base = { viewer, pairing, limit: SECTION_LIMIT } as const;
   const make = (href: string, items: Promise<CharacterCardData[]>) =>
     items.then((list) => ({ id: row.id, title: row.title, kind: row.kind, href, items: list }));
 
@@ -58,13 +59,11 @@ function loadSection(row: SectionRow, viewer: CurrentUser | null, gender: string
       return make("/official", listCharacters({ ...base, officialOnly: true, sort: "popular" }));
     case "exclusive":
       return make("/drip-only", listCharacters({ ...base, exclusiveOnly: true, sort: "popular" }));
-    case "female":
-      // 남성향을 고른 사용자에게는 여성향 TOP을 숨긴다 (반대도 같음)
-      if (gender === "male") return null;
-      return make("/ranking?gender=female", listCharacters({ viewer, gender: "female", sort: "likes", limit: SECTION_LIMIT }));
-    case "male":
-      if (gender === "female") return null;
-      return make("/ranking?gender=male", listCharacters({ viewer, gender: "male", sort: "likes", limit: SECTION_LIMIT }));
+    case "bl":
+    case "hl":
+      // HL을 고른 사용자에게는 BL 인기 섹션을 숨긴다 (반대도 같음)
+      if (pairing !== "all" && pairing !== row.kind) return null;
+      return make(`/${row.kind}`, listCharacters({ viewer, pairing: row.kind, sort: "likes", limit: SECTION_LIMIT }));
     case "category":
       if (!row.param) return null;
       return make(`/category/${encodeURIComponent(row.param)}`, listCharacters({ ...base, categoryId: row.param, sort: "popular" }));
@@ -77,14 +76,14 @@ function loadSection(row: SectionRow, viewer: CurrentUser | null, gender: string
 }
 
 /** 운영자가 구성한 홈 섹션 (빈 섹션 제외) */
-export async function getHomeSections(viewer: CurrentUser | null, gender: string): Promise<HomeSection[]> {
+export async function getHomeSections(viewer: CurrentUser | null, pairing: string): Promise<HomeSection[]> {
   await connection();
   const rows = await db
     .select()
     .from(homeSections)
     .where(eq(homeSections.active, true))
     .orderBy(asc(homeSections.sortOrder), asc(homeSections.createdAt));
-  const loaded = await Promise.all(rows.map((r) => loadSection(r, viewer, gender)));
+  const loaded = await Promise.all(rows.map((r) => loadSection(r, viewer, pairing)));
   return loaded.filter((s): s is HomeSection => Boolean(s && s.items.length));
 }
 
@@ -108,7 +107,7 @@ export async function recentChatCharacters(viewer: CurrentUser, limit = SECTION_
  * 당신을 위한 추천: 최근 대화한 캐릭터들의 태그·카테고리와 많이 겹치는 인기 캐릭터.
  * 이미 대화한 캐릭터는 뺀다. 대화 기록이 없으면 빈 배열.
  */
-export async function recommendForUser(viewer: CurrentUser, gender: string, limit = SECTION_LIMIT): Promise<CharacterCardData[]> {
+export async function recommendForUser(viewer: CurrentUser, pairing: string, limit = SECTION_LIMIT): Promise<CharacterCardData[]> {
   await connection();
   const recent = await db
     .select({ id: chatRooms.characterId })
@@ -156,7 +155,7 @@ export async function recommendForUser(viewer: CurrentUser, gender: string, limi
     ne(characters.creatorId, viewer.id),
     sql`${score} > 0`,
   ];
-  if (gender !== "all") where.push(or(eq(characters.targetGender, gender), eq(characters.targetGender, "all")));
+  where.push(pairingWhere(pairing));
 
   const rows = await db
     .select({ id: characters.id })
@@ -173,10 +172,10 @@ export async function recommendForUser(viewer: CurrentUser, gender: string, limi
   return cards.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 }
 
-export async function personalSections(viewer: CurrentUser, gender: string) {
+export async function personalSections(viewer: CurrentUser, pairing: string) {
   const [recent, recommended, liked, following] = await Promise.all([
     recentChatCharacters(viewer),
-    recommendForUser(viewer, gender),
+    recommendForUser(viewer, pairing),
     listLikedCharacters(viewer, SECTION_LIMIT),
     listFollowingCharacters(viewer, { limit: SECTION_LIMIT, withinDays: 60 }),
   ]);

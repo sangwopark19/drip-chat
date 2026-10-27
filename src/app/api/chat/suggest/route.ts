@@ -46,7 +46,6 @@ export async function POST(req: Request) {
     character,
     persona,
     memoryLimit: 12,
-    outputLevel: 1,
     adultLevel: await adultContentLevelFor(current, character.isAdult),
   });
   const transcript = turns

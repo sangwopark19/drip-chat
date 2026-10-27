@@ -19,6 +19,6 @@ export default function NewPage(props: PageProps<"/new">) {
 }
 
 async function NewRanking({ searchParams }: { searchParams: PageProps<"/new">["searchParams"] }) {
-  const params = pickParams(await searchParams, ["period", "sort", "gender"]);
+  const params = pickParams(await searchParams, ["period", "sort", "pairing"]);
   return <RankingView basePath="/new" params={params} newOnly defaultPeriod="week" />;
 }

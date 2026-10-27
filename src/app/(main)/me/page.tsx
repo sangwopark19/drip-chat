@@ -71,7 +71,7 @@ async function MeContent() {
   const preferences: QuickLink[] = [
     { href: "/settings/profile", label: "기본 프로필", hint: "닉네임·이미지·소개·상세정보", icon: PencilLine },
     { href: "/me/personas", label: "페르소나 관리", hint: "대화 속 나의 모습", icon: BookUser },
-    { href: "/settings/content", label: "콘텐츠 기본 설정", hint: "추천 성향", icon: SlidersHorizontal },
+    { href: "/settings/content", label: "콘텐츠 기본 설정", hint: "좋아하는 관계 장르", icon: SlidersHorizontal },
     { href: "/settings/chat", label: "채팅방 기본 설정", hint: "답변 길이·언어·글자 크기", icon: MessageSquareMore },
     { href: "/settings/safety", label: "세이프티 필터", hint: me.adultVerified ? "성인 인증 완료" : "성인 인증·성인작 탐색", icon: ShieldCheck },
     { href: "/settings/notifications", label: "알림 설정", icon: Bell },

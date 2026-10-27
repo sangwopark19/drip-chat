@@ -27,6 +27,9 @@ export default function PersonasPage() {
             대화를 시작할 때 고른 페르소나의 이름·성별·나이·설정이 캐릭터에게 전달돼요. 같은 캐릭터라도 페르소나에 따라 전혀 다른
             이야기가 펼쳐질 수 있어요.
           </p>
+          <p className="text-muted-foreground">
+            BL용 남성 페르소나와 HL용 여성 페르소나를 하나씩 만들어 두면, BL 캐릭터는 남성으로·HL 캐릭터는 여성으로 대화를 시작해요.
+          </p>
         </div>
       </div>
 

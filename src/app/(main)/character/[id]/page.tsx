@@ -21,7 +21,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { POINT_NAME } from "@/lib/config";
+import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
 import { compactNumber, formatDate } from "@/lib/format";
+import { pairingBadges } from "@/lib/pairing";
 import { characterAccess, getCharacter, hasLiked, isFollowing, type CharacterCardData } from "@/lib/queries/characters";
 import { listCharacterRooms } from "@/lib/queries/chats";
 import {
@@ -32,6 +34,7 @@ import {
   userBadgeInfo,
 } from "@/lib/queries/social";
 import { getCurrentUser } from "@/lib/session";
+import { cn } from "@/lib/utils";
 
 export async function generateMetadata(props: PageProps<"/character/[id]">) {
   const { id } = await props.params;
@@ -81,7 +84,7 @@ async function CharacterProfile({
   const hiddenCount = character.images.length - visibleImages.length;
   const blockedByCreator = Boolean(blocks?.blockedByCreator);
 
-  const [liked, following, rooms, creatorInfo, comments, others, recommended] = await Promise.all([
+  const [liked, following, rooms, creatorInfo, comments, others, recommended, personaPick] = await Promise.all([
     viewer ? hasLiked(viewer.id, character.id) : false,
     viewer && !isOwner ? isFollowing(viewer.id, character.creatorId) : false,
     viewer ? listCharacterRooms(viewer.id, character.id) : [],
@@ -97,8 +100,10 @@ async function CharacterProfile({
           creatorId: character.creatorId,
           categoryId: character.category?.id ?? null,
           tags: character.tags,
+          pairing: character.pairing,
         })
       : Promise.resolve([]),
+    viewer && tab === "profile" ? pickPersonaForPairing(viewer.id, character.pairing) : null,
   ]);
 
   const ownerNotice =
@@ -203,8 +208,20 @@ async function CharacterProfile({
             <>
               <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-foreground/90">{character.description}</p>
 
-              {character.tags.length > 0 && (
+              {(pairingBadges(character.pairing).length > 0 || character.tags.length > 0) && (
                 <div className="flex flex-wrap gap-1.5">
+                  {pairingBadges(character.pairing).map((b) => (
+                    <Link
+                      key={b}
+                      href={b === "BL" ? "/bl" : "/hl"}
+                      className={cn(
+                        "rounded-full px-3 py-1 text-xs font-bold",
+                        b === "BL" ? "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25" : "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25",
+                      )}
+                    >
+                      {b}
+                    </Link>
+                  ))}
                   {character.tags.map((t) => (
                     <Link
                       key={t}
@@ -225,6 +242,7 @@ async function CharacterProfile({
                   scenarios={character.scenarios}
                   hasRooms={rooms.length > 0}
                   names={{ user: viewer?.name ?? "당신", char: character.name }}
+                  personaHint={personaPick && !personaPick.matched ? personaPick.wanted : null}
                   likeButton={
                     <LikeButton
                       characterId={character.id}

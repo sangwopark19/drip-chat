@@ -39,7 +39,7 @@ export function ImageStudio({
     characterId: target?.characterId ?? null,
     prompt: "",
     keywords: [],
-    gender: "female",
+    gender: "male",
     style: "",
     aspectRatio: "3:4",
     count: 1,

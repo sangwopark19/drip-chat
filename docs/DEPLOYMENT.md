@@ -43,11 +43,20 @@
   - `drizzle-kit check`로 스냅숏 충돌 확인. 두 브랜치가 같은 번호(예: `0007`)를 따로 만들면 실패하니, 나중에 병합하는 쪽이 번호를 다시 만듭니다.
   - `pnpm db:migrate`로 `0000`부터 적용하고, 한 번 더 실행해 바뀌는 것이 없는지와 적용 기록 수가 `drizzle/meta/_journal.json` 항목 수와 같은지 확인합니다.
 
+### main 브랜치 보호
+
+저장소 설정의 `main` 브랜치 보호(비공개 저장소라 GitHub Pro 필요)가 위 두 검사를 필수로 겁니다.
+
+- 두 검사가 GitHub Actions에서 통과해야 병합할 수 있습니다. 같은 이름이라도 다른 앱이 보낸 결과는 인정하지 않습니다.
+- PR이 최신 `main`을 포함해야 병합됩니다(엄격 모드). 다른 PR이 먼저 병합돼 뒤처지면(`BEHIND`) `main`을 받아 다시 푸시하고 CI를 다시 통과시킵니다. 같은 번호 마이그레이션 충돌은 이때 `drizzle-kit check`로 드러납니다.
+- 강제 푸시와 브랜치 삭제는 관리자를 포함해 모두 막혀 있습니다.
+- 관리자(저장소 소유자)만 검사를 건너뛰고 병합하거나 `main`에 직접 푸시할 수 있습니다(`enforce_admins` 꺼짐). 긴급할 때만 쓰고, 에이전트는 `gh pr merge --admin`을 쓰지 않습니다.
+
 ## 배포 절차
 
 0. 배포할 커밋의 CI가 통과했는지 확인합니다(PR 화면 또는 `gh run list --branch main`).
 
-1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0007`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다. `0004_chat_generations`는 답변 이어보기·중단용 `chat_generations` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 다만 이 마이그레이션 없이 코드가 먼저 배포되면 모든 대화 전송과 채팅방 화면이 실패하므로 반드시 먼저 적용합니다. `0005_chat_room_events`는 다른 탭·기기 동기화용 `chat_room_events` 테이블을 새로 만들고 `chat_rooms`에 `event_seq` 컬럼(기본값 0, 테이블 재작성 없음)을 더합니다. 이것도 코드보다 먼저 적용하지 않으면 채팅방 화면·메시지 수정·삭제·답변 저장이 실패합니다. `0006_room_inline_images`는 `chat_rooms`에 성인 본문 장면 이미지 설정 `inline_images`를 더합니다(이미 있는 방은 켜짐, 새 방은 꺼짐, 상수 기본값이라 테이블 재작성 없음). 새 코드가 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0007_identity_verification`은 휴대폰 본인확인 요청 기록 `identity_verifications` 테이블을 만들고 `user`에 `adult_verified_at`·`identity_hash`(고유)·`identity_provider` 빈 컬럼을 더합니다(테이블 재작성 없음). 새 코드가 이 컬럼으로 성인 여부를 계산하므로 코드보다 먼저 적용합니다. 이 배포부터 예전 관리자 승인 계정은 성인으로 보지 않습니다.
+1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0008`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다. `0004_chat_generations`는 답변 이어보기·중단용 `chat_generations` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 다만 이 마이그레이션 없이 코드가 먼저 배포되면 모든 대화 전송과 채팅방 화면이 실패하므로 반드시 먼저 적용합니다. `0005_chat_room_events`는 다른 탭·기기 동기화용 `chat_room_events` 테이블을 새로 만들고 `chat_rooms`에 `event_seq` 컬럼(기본값 0, 테이블 재작성 없음)을 더합니다. 이것도 코드보다 먼저 적용하지 않으면 채팅방 화면·메시지 수정·삭제·답변 저장이 실패합니다. `0006_room_inline_images`는 `chat_rooms`에 성인 본문 장면 이미지 설정 `inline_images`를 더합니다(이미 있는 방은 켜짐, 새 방은 꺼짐, 상수 기본값이라 테이블 재작성 없음). 새 코드가 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0007_bl_hl_pairing`은 `characters.pairing`(관계 장르)과 `user.preferred_pairing`을 더하고 기존 캐릭터의 관계 장르를 채웁니다(해시태그 BL·HL → 여성향은 HL → 나머지 커플링 없음). 예전 `target_gender`·`preferred_gender`는 남기므로 배포 전 코드도 그대로 돌아가고, 새 코드는 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0008_identity_verification`은 휴대폰 본인확인 요청 기록 `identity_verifications` 테이블을 만들고 `user`에 `adult_verified_at`·`identity_hash`(고유)·`identity_provider` 빈 컬럼을 더합니다(테이블 재작성 없음). 새 코드가 이 컬럼으로 성인 여부를 계산하므로 코드보다 먼저 적용합니다. 이 배포부터 예전 관리자 승인 계정은 성인으로 보지 않습니다.
 
    ```bash
    DATABASE_URL="<운영 연결 문자열>" pnpm db:migrate
@@ -66,6 +75,8 @@
 3. 운영 값 반영: 시드(`pnpm db:seed`)는 이미 있는 모델·이미지 모델·배너·공지를 덮어쓰지 않습니다. 그래서 운영 중인 DB의 가격·기본 모델·문구는 따로 바꿉니다.
    - 2026-10-21 출시 조건은 `scripts/ops/2026-10-21-launch-values.sql`을 배포 직후 한 번 실행합니다. 내용은 무료 기본 DeepSeek V4 Flash·GLM 5.3 Flash 끄기, 대화·이미지 출시 가격, 시드 배너·공지의 지급액 문구입니다.
    - 0006까지 적용된 뒤에만 실행되고, 두 번 실행해도 결과가 같습니다.
+   - 2026-10-26 BL·HL 여성향 전환은 배포 직후 `scripts/ops/2026-10-26-bl-hl-content.sql`을 한 번 실행합니다(시드를 고쳤다면 `pnpm tsx scripts/pivot-content.ts > scripts/ops/2026-10-26-bl-hl-content.sql`로 다시 만든다). 카테고리 이름·순서, 홈 섹션 전체(관리자가 만든 섹션도 바뀜), 크리에이터 소개, 남성향 시드 캐릭터 10개 목록 숨김(기존 대화는 유지), 새 시드 캐릭터 13개 추가(대화·좋아요 0에서 시작)와 남긴 시드 캐릭터의 관계 장르·카테고리·해시태그, 시드 배너 문구·숨긴 캐릭터 배너 끄기, 대표 태그, 전환 공지 고정을 한 트랜잭션으로 바꿉니다. 0007 이후에만 실행되고 두 번 실행해도 결과가 같습니다. 새 그림 파일이 먼저 올라가 있어야 하므로 배포 뒤에 실행합니다.
+   - 2026-10-27 답변 길이 재설계(기본 '보통' 약 1,500자) 뒤 대화 모델 가격은 `scripts/ops/2026-10-27-reply-length-prices.sql`을 배포 직후 한 번 실행합니다(Kimi 40·Qwen 15드립, Gemini 3.1 Pro 끄기). `/admin/models`에서 같은 값으로 바꿔도 됩니다.
    - 이후 가격 조정은 `/admin/models`·`/admin/image-models`에서 합니다.
 
 4. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록. `0003` 이후 첫 배포라면 `/admin/costs`에서 'Venice 단가 동기화'를 한 번 눌러 단가를 받습니다(이후에는 일일 cron이 갱신합니다).
@@ -76,7 +87,7 @@
 
 1. NICE 도입 문의 때 서면으로 확인합니다: 성인 AI 캐릭터 채팅 사이트 가입 가능 여부, 통합형 API의 서버 IP 등록 필요 여부(필요하면 Vercel Static IPs, Pro 프로젝트당 월 100달러), 요금·VAT·실패 건 과금, **CI 미수신·DI 수신** 구성, 테스트 키 시점.
 2. 계약 후 NICE API 포털에서 앱을 등록해 클라이언트 ID·시크릿·상품 ID를 받고, 본인확인 결과 수신 주소(returnurl)로 `https://<운영 도메인>/api/identity/callback/nice`를 씁니다(사이트 도메인 등록이 필요하면 함께 등록).
-3. 0007이 적용된 상태에서 위 환경 변수를 넣고 배포합니다.
+3. 0008이 적용된 상태에서 위 환경 변수를 넣고 배포합니다.
 4. 테스트 키로 실제 휴대폰 인증을 해 봅니다. 어댑터(`src/lib/identity/nice.ts`)는 공개 구현 사례를 따랐으므로 결과 필드(`resultcode`·`requestno`·`birthdate`·`di`), 콜백 쿼리(`token_version_id`·`enc_data`·`integrity_value`), 표준창 옵션(`authtype: "M"`, `popupyn: "N"`, `methodtype: "get"`)을 공식 개발가이드와 대조하고 다르면 고칩니다. 확인 화면: `/settings/safety` → 결과 표시, `/admin/adult` 본인확인 기록.
 5. 예전 관리자 승인 계정(`/admin/adult`의 '예전 승인(무효)')에게 다시 인증해 달라는 공지·알림을 보냅니다. 예전 출생연도 신청 표(`adult_verifications`)와 `user.adult_verified`는 분쟁 대비로 30일 둔 뒤 별도 마이그레이션으로 지웁니다(처리방침도 그때 확인).
 

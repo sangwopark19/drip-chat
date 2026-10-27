@@ -8,14 +8,6 @@ export const PERSONA_NAME_MAX = 20;
 export const PERSONA_DESCRIPTION_MAX = 1000;
 export const PERSONAS_MAX = 10;
 
-export const PREFERRED_GENDERS = [
-  { value: "all", label: "전체", hint: "모든 캐릭터를 고르게 추천해요" },
-  { value: "female", label: "여성향", hint: "여성 이용자 취향의 캐릭터를 먼저 보여 드려요" },
-  { value: "male", label: "남성향", hint: "남성 이용자 취향의 캐릭터를 먼저 보여 드려요" },
-] as const;
-
-export type PreferredGender = (typeof PREFERRED_GENDERS)[number]["value"];
-
 /** 기본 프로필 상세정보(캐릭터가 나를 인식하는 설명) */
 export const PROFILE_DETAIL_MAX = 500;
 /** 가입·생년월일 입력 최소 나이(만) */

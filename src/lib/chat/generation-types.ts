@@ -18,8 +18,27 @@ export type GenerationInfo = {
   withImage: boolean;
 };
 
-/** 생성이 끝난 결과 (스트림 마지막 data 파트) */
-export type GenerationEnd = { status: Exclude<GenerationStatus, "streaming">; refunded: boolean };
+/**
+ * 답변 하나의 실제 차감 내역. 답변이 끝난 뒤 본문 글자 수로 답변 길이 추가 차감을 받거나, 잘린 짧은 답변이면 기본 차감을 돌려준다
+ * (lib/chat/reply-charge.ts). 화면이 답변 아래·입력창 차감 안내에 보여 준다.
+ */
+export type ReplyReceipt = {
+  /** 본문 글자 수 (상태 태그 제외, 공백 포함) */
+  chars: number;
+  /** 보내기 전에 받은 몫 (모델 기본·유저노트·세부기억·로어북) */
+  base: number;
+  /** 답변 길이 추가 차감 */
+  length: number;
+  /** 출력 상한·제한 시간에 잘린 답변 */
+  truncated: boolean;
+  /** 잘린 짧은 답변이라 돌려준 드립 (기본 차감) */
+  refunded: number;
+  /** 정산 뒤 잔액 */
+  balance: number;
+};
+
+/** 생성이 끝난 결과 (스트림 마지막 data 파트). 답변을 저장했으면 차감 내역(receipt)이 붙는다 */
+export type GenerationEnd = { status: Exclude<GenerationStatus, "streaming">; refunded: boolean; receipt?: ReplyReceipt };
 
 /** 중단 요청 결과 */
 export type StopResult = {
@@ -33,7 +52,19 @@ export type StopResult = {
 
 /** 대화 응답 스트림의 data 파트 (서버 → useChat) */
 export type ChatStreamData = {
-  points: { balance: number; cost: number; modelId: string; appliedMemories: number; lorebookApplied: number };
+  /**
+   * 보내기 전 차감 결과. cost는 보내기 전에 받은 몫, lengthMax는 답변 뒤 더 받을 수 있는 답변 길이 추가 차감의 최대.
+   * outputLevel은 실제로 쓴 답변 길이 (잔액이 '최대'에 못 미치면 요청보다 낮다)
+   */
+  points: {
+    balance: number;
+    cost: number;
+    lengthMax: number;
+    outputLevel: number;
+    modelId: string;
+    appliedMemories: number;
+    lorebookApplied: number;
+  };
   generation: GenerationInfo;
   end: GenerationEnd;
 };

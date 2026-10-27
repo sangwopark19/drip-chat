@@ -17,8 +17,8 @@ import {
   waitForGeneration,
   type ChatStreamChunk,
 } from "./generation";
-import type { GenerationInfo } from "./generation-types";
-import { runGeneration } from "./run-generation";
+import type { GenerationInfo, ReplyReceipt } from "./generation-types";
+import { runGeneration, type SaveEnd } from "./run-generation";
 
 /*
  * 답변 생성 작업 테스트: 메모리 PGlite에 실제 마이그레이션을 적용하고 AI SDK 모의 모델로 스트리밍한다.
@@ -42,8 +42,12 @@ const usage = {
   outputTokens: { total: 10, text: 10, reasoning: 0 },
 };
 
-/** 조각을 차례로 흘리는 모의 모델. error면 본문 중간에 오류를 낸다. */
-function mockModel(pieces: string[], opts: { chunkDelayMs?: number; initialDelayMs?: number; error?: boolean } = {}) {
+/** 조각을 차례로 흘리는 모의 모델. error면 본문 중간에 오류를 낸다. finishReason length는 출력 상한에 걸려 끝난 답변이다. */
+function mockModel(
+  pieces: string[],
+  opts: { chunkDelayMs?: number; initialDelayMs?: number; error?: boolean; finishReason?: "stop" | "length" } = {},
+) {
+  const finishReason = opts.finishReason ?? "stop";
   return new MockLanguageModelV4({
     doStream: async () => ({
       stream: simulateReadableStream({
@@ -55,7 +59,7 @@ function mockModel(pieces: string[], opts: { chunkDelayMs?: number; initialDelay
           ...pieces.map((delta) => ({ type: "text-delta" as const, id: "t", delta })),
           ...(opts.error ? [{ type: "error" as const, error: new Error("boom") }] : []),
           { type: "text-end" as const, id: "t" },
-          { type: "finish" as const, finishReason: { unified: "stop" as const, raw: "stop" }, usage },
+          { type: "finish" as const, finishReason: { unified: finishReason, raw: finishReason }, usage },
         ],
       }),
     }),
@@ -77,24 +81,28 @@ function newGeneration(kind: GenerationInfo["kind"] = "submit"): GenerationInfo 
   return { id: `g-${nanoid(12)}`, kind, messageId: `m_${nanoid(10)}`, withImage: false };
 }
 
-/** 생성을 맡고 실행한다. 저장은 실제처럼 트랜잭션 안에서 답변 메시지를 넣는다. */
+/** 생성을 맡고 실행한다. 저장은 실제처럼 트랜잭션 안에서 답변 메시지를 넣는다. 저장이 받은 끝 정보(잘림 여부)도 남긴다. */
 async function start(
   roomId: string,
   model: MockLanguageModelV4,
-  opts: { refund?: () => Promise<boolean>; save?: (tx: Executor, text: string) => Promise<void>; timeoutMs?: number } = {},
+  opts: {
+    refund?: () => Promise<boolean>;
+    save?: (tx: Executor, text: string, end: SaveEnd) => Promise<ReplyReceipt | void>;
+    timeoutMs?: number;
+  } = {},
 ) {
   const generation = newGeneration();
   assert.deepEqual(await claimGeneration({ ...generation, roomId }), { ok: true });
-  const calls = { saved: [] as string[], refunds: 0 };
+  const calls = { saved: [] as string[], ends: [] as SaveEnd[], refunds: 0 };
   const run = runGeneration({
     generation,
     call: { model, instructions: "테스트", messages: [{ role: "user", content: "안녕" }] },
-    save:
-      opts.save ??
-      (async (tx, text) => {
-        calls.saved.push(text);
-        await tx.insert(messages).values({ id: generation.messageId, roomId, role: "assistant", content: text });
-      }),
+    save: async (tx, text, end) => {
+      calls.ends.push(end);
+      if (opts.save) return opts.save(tx, text, end);
+      calls.saved.push(text);
+      await tx.insert(messages).values({ id: generation.messageId, roomId, role: "assistant", content: text });
+    },
     refund: async () => {
       calls.refunds++;
       return opts.refund ? opts.refund() : true;
@@ -152,11 +160,28 @@ describe("답변 생성", () => {
     );
     assert.deepEqual(chunks.at(-2), { type: "data-end", data: { status: "done", refunded: false }, transient: true });
     assert.deepEqual(run.calls.saved, [joined(5)]);
+    assert.deepEqual(run.calls.ends, [{ status: "done", truncated: false }]);
     assert.equal(run.calls.refunds, 0);
     const row = await getGeneration(roomId, run.generation.id);
     assert.equal(row?.status, "done");
     assert.equal(row?.text, joined(5));
     assert.equal((await savedMessage(run.generation.messageId))?.content, joined(5));
+  });
+
+  test("출력 상한에 걸려 끝나면 잘린 답변으로 저장하고, 저장이 정산한 차감 내역을 data-end에 싣는다", async () => {
+    const { roomId } = await seedRoom();
+    const receipt: ReplyReceipt = { chars: 700, base: 60, length: 0, truncated: true, refunded: 60, balance: 940 };
+    const run = await start(roomId, mockModel(pieces(5), { finishReason: "length" }), {
+      save: async (tx, text) => {
+        await tx.insert(messages).values({ id: `m_${nanoid(10)}`, roomId, role: "assistant", content: text });
+        return receipt;
+      },
+    });
+    const chunks = await readAll(run.stream);
+    const outcome = await run.done;
+    assert.deepEqual(run.calls.ends, [{ status: "done", truncated: true }]);
+    assert.deepEqual(outcome.receipt, receipt);
+    assert.deepEqual(chunks.at(-2), { type: "data-end", data: { status: "done", refunded: false, receipt }, transient: true });
   });
 
   test("빈 답변은 저장하지 않고 돌려준다", async () => {
@@ -351,6 +376,8 @@ describe("중단", () => {
     const partial = run.calls.saved[0];
     assert.ok(partial.length > 0 && partial.length < joined(200).length, "모델 호출을 중간에 멈췄다");
     assert.ok(joined(200).startsWith(partial));
+    // 사용자가 멈춘 것은 잘림이 아니다 (받은 글자까지 센다).
+    assert.deepEqual(run.calls.ends, [{ status: "stopped", truncated: false }]);
     assert.equal(row?.text, partial);
     assert.equal((await savedMessage(run.generation.messageId))?.content, partial);
   });
@@ -407,6 +434,7 @@ describe("중단", () => {
     assert.equal(outcome.status, "stopped");
     assert.equal(outcome.note, "timeout");
     assert.equal(outcome.saved, true);
+    assert.deepEqual(run.calls.ends, [{ status: "stopped", truncated: true }]);
     assert.equal(run.calls.refunds, 0);
   });
 });
