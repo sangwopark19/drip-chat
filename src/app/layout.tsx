@@ -4,8 +4,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "Drip Chat - 한계 없는 AI 캐릭터 채팅", template: "%s | Drip Chat" },
-  description: "나만의 AI 캐릭터를 만들고, 수많은 캐릭터와 몰입감 있는 이야기를 나눠 보세요.",
+  title: { default: "Drip Chat - BL·HL 여성향 AI 캐릭터 채팅", template: "%s | Drip Chat" },
+  description: "다정공부터 집착남까지, BL·HL 캐릭터와 나만의 이야기를 이어 가는 여성향 AI 캐릭터 채팅이에요.",
 };
 
 export const viewport: Viewport = {

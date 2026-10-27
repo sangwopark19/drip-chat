@@ -29,7 +29,7 @@ function generationContext(draft: CharacterDraft) {
     systemPrompt: draft.systemPrompt,
     details: draft.details,
     tags: draft.tags,
-    targetGender: draft.targetGender,
+    pairing: draft.pairing,
     isAdult: draft.isAdult,
     scenarios: draft.scenarios.map(({ title, situation, firstMessage, date, location }) => ({
       title,

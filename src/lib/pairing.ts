@@ -1,0 +1,74 @@
+/*
+ * 관계 장르(커플링). 2026-10 BL·HL 여성향 전문으로 바꾸며 타깃 성별(전체·여성향·남성향) 대신 쓴다.
+ * 서버·클라이언트 공용 (DB 접근 없음).
+ */
+
+/**
+ * 캐릭터 관계 장르.
+ * - hl: 남녀 커플링, bl: 남남 커플링
+ * - both: 대화하는 사람이 자기 성별로 즐기는 캐릭터(BL·HL 모두)
+ * - none: 커플링이 없는 이야기(일상·시뮬레이션 등)
+ * 빈 문자열은 아직 고르지 않은 초안이다(등록할 때 골라야 한다).
+ */
+export const PAIRINGS = ["hl", "bl", "both", "none"] as const;
+export type Pairing = (typeof PAIRINGS)[number];
+
+export const PAIRING_OPTIONS: { value: Pairing; label: string; description: string }[] = [
+  { value: "hl", label: "HL", description: "남녀 커플링. 대화하는 사람은 여성으로 그려져요." },
+  { value: "bl", label: "BL", description: "남남 커플링. 대화하는 사람은 남성으로 그려져요." },
+  { value: "both", label: "BL·HL 모두", description: "대화하는 사람이 고른 페르소나 성별을 따라가요." },
+  { value: "none", label: "커플링 없음", description: "일상·시뮬레이션처럼 연애가 중심이 아닌 이야기예요." },
+];
+
+/** 홈 추천·랭킹·랜덤에서 고르는 필터. all은 거르지 않는다 */
+export const PAIRING_FILTERS = ["all", "bl", "hl"] as const;
+export type PairingFilter = (typeof PAIRING_FILTERS)[number];
+
+export const PAIRING_FILTER_OPTIONS: { value: PairingFilter; label: string; hint: string }[] = [
+  { value: "all", label: "전체", hint: "BL과 HL 캐릭터를 고르게 추천해요" },
+  { value: "bl", label: "BL", hint: "남자와 남자의 이야기를 먼저 보여 드려요" },
+  { value: "hl", label: "HL", hint: "남자와 여자의 이야기를 먼저 보여 드려요" },
+];
+
+/** 홈 추천 관계 장르 쿠키 (all | bl | hl). 계정 설정보다 앞선다 */
+export const PAIRING_COOKIE = "drip_pairing";
+
+/** 브라우저에서만 부른다 (홈 선택·설정 저장이 같은 값을 쓰도록) */
+export function writePairingCookie(value: PairingFilter) {
+  document.cookie = `${PAIRING_COOKIE}=${value}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+}
+
+export function isPairing(value: string): value is Pairing {
+  return (PAIRINGS as readonly string[]).includes(value);
+}
+
+export function pairingFilterOf(value: string | null | undefined): PairingFilter {
+  return (PAIRING_FILTERS as readonly string[]).includes(value ?? "") ? (value as PairingFilter) : "all";
+}
+
+/** 홈·랜덤의 추천 관계 장르: 쿠키에 고른 값이 있으면 그것, 없으면 계정 설정 */
+export function resolvePairingFilter(cookieValue: string | undefined, preferred: string | undefined): PairingFilter {
+  return (PAIRING_FILTERS as readonly string[]).includes(cookieValue ?? "") ? (cookieValue as PairingFilter) : pairingFilterOf(preferred);
+}
+
+/** 이 필터에 보일 캐릭터 관계 장르. all이면 거르지 않는다(null) */
+export function pairingsFor(filter: string | undefined): Pairing[] | null {
+  if (filter === "bl") return ["bl", "both"];
+  if (filter === "hl") return ["hl", "both"];
+  return null;
+}
+
+/** 카드·상세에 붙일 짧은 표시. 커플링이 없거나 고르지 않았으면 빈 배열 */
+export function pairingBadges(pairing: string): ("BL" | "HL")[] {
+  if (pairing === "bl") return ["BL"];
+  if (pairing === "hl") return ["HL"];
+  if (pairing === "both") return ["BL", "HL"];
+  return [];
+}
+
+/** 대화를 시작할 때 고를 페르소나 성별. BL은 남성, HL은 여성, 나머지는 정하지 않는다 */
+export function personaGenderFor(pairing: string): "male" | "female" | null {
+  if (pairing === "bl") return "male";
+  if (pairing === "hl") return "female";
+  return null;
+}

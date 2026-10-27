@@ -5,25 +5,21 @@ import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { GENDER_COOKIE } from "@/lib/config";
+import { PAIRING_FILTER_OPTIONS, writePairingCookie, type PairingFilter } from "@/lib/pairing";
 import { cn } from "@/lib/utils";
 
 /** 카드 그림은 `pnpm art:generate`로 만든 public/images/preference/ 이미지 */
-const OPTIONS = [
-  { value: "all", label: "전체", image: "/images/preference/all.webp" },
-  { value: "female", label: "여성향", image: "/images/preference/female.webp" },
-  { value: "male", label: "남성향", image: "/images/preference/male.webp" },
-];
+const CAPTIONS: Record<PairingFilter, string> = { all: "BL도 HL도 좋아요", bl: "남자 × 남자", hl: "남자 × 여자" };
+const OPTIONS = PAIRING_FILTER_OPTIONS.map((o) => ({ ...o, caption: CAPTIONS[o.value], image: `/images/preference/${o.value}.webp` }));
 
-
-/** 첫 방문 시 추천 성향을 묻는다. 선택은 쿠키에 저장해 홈 섹션 구성에 쓴다. */
-export function GenderPreferenceDialog({ initialOpen }: { initialOpen: boolean }) {
+/** 첫 방문 시 좋아하는 관계 장르(BL·HL)를 묻는다. 선택은 쿠키에 저장해 홈 섹션 구성에 쓴다. */
+export function PairingPreferenceDialog({ initialOpen }: { initialOpen: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(initialOpen);
-  const [value, setValue] = useState("all");
+  const [value, setValue] = useState<PairingFilter>("all");
 
-  const save = (v: string) => {
-    document.cookie = `${GENDER_COOKIE}=${v}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+  const save = (v: PairingFilter) => {
+    writePairingCookie(v);
     setOpen(false);
     router.refresh();
   };
@@ -32,7 +28,7 @@ export function GenderPreferenceDialog({ initialOpen }: { initialOpen: boolean }
     <Dialog open={open} onOpenChange={(o) => (!o ? save("all") : setOpen(o))}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>어떤 캐릭터를 추천해 드릴까요?</DialogTitle>
+          <DialogTitle>어떤 이야기를 좋아하세요?</DialogTitle>
           <DialogDescription>홈 추천에 반영돼요. 나중에 홈 상단에서 바꿀 수 있어요.</DialogDescription>
         </DialogHeader>
         <div className="grid grid-cols-3 gap-2">
@@ -43,13 +39,13 @@ export function GenderPreferenceDialog({ initialOpen }: { initialOpen: boolean }
               onClick={() => setValue(o.value)}
               aria-pressed={value === o.value}
               className={cn(
-                "relative flex aspect-[4/5] items-end justify-center overflow-hidden rounded-xl border-2 border-transparent bg-muted/40 pb-3 text-sm font-semibold text-white transition",
+                "relative flex aspect-[4/5] flex-col items-center justify-end overflow-hidden rounded-xl border-2 border-transparent bg-muted/40 px-1.5 pb-3 text-white transition",
                 value === o.value && "border-primary",
               )}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={o.image} alt="" className="absolute inset-0 size-full object-cover" />
-              <span aria-hidden className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-black/80 to-transparent" />
+              <span aria-hidden className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/85 to-transparent" />
               <span
                 aria-hidden
                 className={cn(
@@ -59,7 +55,8 @@ export function GenderPreferenceDialog({ initialOpen }: { initialOpen: boolean }
               >
                 {value === o.value && <Check className="size-3.5" />}
               </span>
-              <span className="relative">{o.label}</span>
+              <span className="relative text-sm font-bold">{o.label}</span>
+              <span className="relative mt-0.5 text-center text-[11px] leading-tight text-white/80">{o.caption}</span>
             </button>
           ))}
         </div>
@@ -71,16 +68,17 @@ export function GenderPreferenceDialog({ initialOpen }: { initialOpen: boolean }
   );
 }
 
-export function GenderSwitch({ value }: { value: string }) {
+export function PairingSwitch({ value }: { value: PairingFilter }) {
   const router = useRouter();
   return (
-    <div className="flex gap-1 rounded-full bg-muted p-1 text-xs">
+    <div className="flex gap-1 rounded-full bg-muted p-1 text-xs" role="group" aria-label="추천 관계 장르">
       {OPTIONS.map((o) => (
         <button
           key={o.value}
           type="button"
+          aria-pressed={value === o.value}
           onClick={() => {
-            document.cookie = `${GENDER_COOKIE}=${o.value}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+            writePairingCookie(o.value);
             router.refresh();
           }}
           className={cn("rounded-full px-3 py-1 font-medium text-muted-foreground", value === o.value && "bg-background text-foreground shadow")}

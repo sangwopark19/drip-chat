@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { CHARACTER_TAGS_MAX, EXCLUSIVE_LOCK_DAYS, OUTPUT_LEVELS, POINT_NAME, STAR_NAME, THINKING_LEVELS } from "@/lib/config";
 import { formatDate } from "@/lib/format";
+import { PAIRING_OPTIONS } from "@/lib/pairing";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, normalizeTag, type CharacterDraft, type DraftChatSettings } from "@/lib/validation/character";
 import { ChipInput } from "./chip-input";
@@ -20,12 +21,6 @@ import type { EditorCategory, EditorModel, EditorReview, EditorViewer, TabProps 
 import { VoicePicker } from "./voice-picker";
 
 const NONE = "__none";
-
-const TARGETS: { value: CharacterDraft["targetGender"]; label: string }[] = [
-  { value: "all", label: "전체" },
-  { value: "female", label: "여성향" },
-  { value: "male", label: "남성향" },
-];
 
 const VISIBILITY_OPTIONS: { value: CharacterDraft["visibility"]; label: string; description: string }[] = [
   { value: "public", label: "공개", description: "누구나 목록과 검색에서 찾아 대화할 수 있어요. 등록 심사를 거쳐요." },
@@ -100,6 +95,28 @@ export function PublishTab({
       {published && review.status !== "approved" && <ReviewNotice review={review} />}
 
       <Section title="분류" description="사용자가 캐릭터를 찾을 때 쓰는 정보예요.">
+        <Field
+          label="관계 장르"
+          hint="홈·랭킹의 BL·HL 탭과 추천에 쓰여요. 대화를 시작할 때 BL은 남성, HL은 여성 페르소나를 먼저 골라 줘요."
+        >
+          <RadioGroup
+            value={draft.pairing}
+            onValueChange={(v) => update({ pairing: v as CharacterDraft["pairing"] })}
+            className="grid-cols-1 sm:grid-cols-2"
+            aria-label="관계 장르"
+          >
+            {PAIRING_OPTIONS.map((p) => (
+              <Label key={p.value} htmlFor={`pairing-${p.value}`} className={optionCard}>
+                <RadioGroupItem id={`pairing-${p.value}`} value={p.value} className="mt-0.5" />
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-semibold">{p.label}</span>
+                  <span className="text-xs leading-relaxed text-muted-foreground">{p.description}</span>
+                </span>
+              </Label>
+            ))}
+          </RadioGroup>
+        </Field>
+
         <Field label="카테고리" htmlFor="character-category">
           <Select value={draft.categoryId ?? NONE} onValueChange={(v) => update({ categoryId: v === NONE ? null : v })}>
             <SelectTrigger id="character-category" className="w-full data-[size=default]:h-10">
@@ -161,21 +178,6 @@ export function PublishTab({
             prefix="#"
             placeholder="직접 입력 (예: 집착, 계약연애)"
           />
-        </Field>
-
-        <Field label="타깃">
-          <RadioGroup
-            value={draft.targetGender}
-            onValueChange={(v) => update({ targetGender: v as CharacterDraft["targetGender"] })}
-            className="grid-cols-3"
-          >
-            {TARGETS.map((t) => (
-              <Label key={t.value} htmlFor={`target-${t.value}`} className={`${optionCard} items-center`}>
-                <RadioGroupItem id={`target-${t.value}`} value={t.value} />
-                {t.label}
-              </Label>
-            ))}
-          </RadioGroup>
         </Field>
       </Section>
 

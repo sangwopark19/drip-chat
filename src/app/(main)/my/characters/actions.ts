@@ -64,7 +64,7 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
         categoryId: src.categoryId,
         status: "draft",
         visibility: src.visibility,
-        targetGender: src.targetGender,
+        pairing: src.pairing,
         isAdult: src.isAdult && current.adultVerified,
         nonCommercial: src.nonCommercial,
         voice: src.voice,

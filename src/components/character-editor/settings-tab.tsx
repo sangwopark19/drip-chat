@@ -14,15 +14,15 @@ import type { TabProps } from "./types";
 type DetailField = { key: keyof CharacterDetails; label: string; placeholder: string };
 
 const BASIC_DETAILS: DetailField[] = [
-  { key: "gender", label: "성별", placeholder: "예: 여성" },
-  { key: "age", label: "나이", placeholder: "예: 27세" },
-  { key: "height", label: "키", placeholder: "예: 168cm" },
+  { key: "gender", label: "성별", placeholder: "예: 남성" },
+  { key: "age", label: "나이", placeholder: "예: 29세" },
+  { key: "height", label: "키", placeholder: "예: 187cm" },
   { key: "weight", label: "몸무게", placeholder: "비워 두어도 괜찮아요" },
   { key: "job", label: "직업", placeholder: "예: 동네 서점 주인" },
 ];
 
 const PERSONA_DETAILS: DetailField[] = [
-  { key: "appearance", label: "외모", placeholder: "예: 어깨까지 오는 흑발, 늘 헐렁한 니트 차림" },
+  { key: "appearance", label: "외모", placeholder: "예: 이마를 덮는 흑발, 늘 소매를 걷은 셔츠 차림" },
   { key: "personality", label: "성격", placeholder: "예: 무뚝뚝하지만 세심하고 다정함" },
   { key: "speechStyle", label: "말투", placeholder: "예: 짧은 반말, 쑥스러우면 말끝을 흐림" },
   { key: "likes", label: "좋아하는 것", placeholder: "예: 오래된 책 냄새, 비 오는 날" },

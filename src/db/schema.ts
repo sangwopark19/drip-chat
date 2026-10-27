@@ -43,8 +43,10 @@ export const user = pgTable("user", {
   /** 실제 본인인증 연동 전까지는 관리자만 설정할 수 있다 */
   adultVerified: boolean("adult_verified").notNull().default(false),
   showAdult: boolean("show_adult").notNull().default(false),
-  /** 콘텐츠 추천 성향: all | female | male */
+  /** @deprecated 2026-10 BL·HL 전환 전 추천 성향(all | female | male). preferredPairing을 쓴다 */
   preferredGender: text("preferred_gender").notNull().default("all"),
+  /** 추천 관계 장르: all | bl | hl (lib/pairing.ts) */
+  preferredPairing: text("preferred_pairing").notNull().default("all"),
   /** 크리에이터 수익(스타) 잔액 */
   stars: integer("stars").notNull().default(0),
   /** 크리에이터 클럽 등급 (lib/creator.ts CREATOR_GRADES) */
@@ -221,8 +223,10 @@ export const characters = pgTable(
     status: text("status").notNull().default("draft"),
     /** public | private | link */
     visibility: text("visibility").notNull().default("public"),
-    /** all | female | male */
+    /** @deprecated 2026-10 BL·HL 전환 전 타깃 성별(all | female | male). pairing을 쓴다 */
     targetGender: text("target_gender").notNull().default("all"),
+    /** 관계 장르: hl | bl | both | none, ''는 아직 고르지 않은 초안 (lib/pairing.ts) */
+    pairing: text("pairing").notNull().default(""),
     isAdult: boolean("is_adult").notNull().default(false),
     isOfficial: boolean("is_official").notNull().default(false),
     /** 드립 단독 공개 작품 (크리에이터 수익 적립률 우대) */
@@ -1161,7 +1165,7 @@ export const banners = pgTable("banners", {
 export const homeSections = pgTable("home_sections", {
   id: uuid("id").primaryKey().defaultRandom(),
   title: text("title").notNull(),
-  /** trending | popular | new | official | exclusive | female | male | category | tag */
+  /** trending | popular | new | official | exclusive | bl | hl | category | tag */
   kind: text("kind").notNull(),
   /** category id 또는 tag 이름 */
   param: text("param").notNull().default(""),

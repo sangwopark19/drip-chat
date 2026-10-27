@@ -19,7 +19,7 @@ export default function RankingPage(props: PageProps<"/ranking">) {
 }
 
 async function Ranking({ searchParams }: { searchParams: PageProps<"/ranking">["searchParams"] }) {
-  const params = pickParams(await searchParams, ["period", "sort", "gender", "type"]);
+  const params = pickParams(await searchParams, ["period", "sort", "pairing", "type"]);
   // 예전 링크(/ranking?type=new)는 신작 랭킹으로 보여 준다.
   const newOnly = params.type === "new";
   return <RankingView basePath="/ranking" params={params} newOnly={newOnly} defaultPeriod="realtime" />;

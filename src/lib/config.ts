@@ -1,7 +1,5 @@
 /** 서비스 운영 값. 운영 중 바꿀 일이 잦아지면 DB 설정 테이블로 옮긴다. */
 export const APP_NAME = "Drip Chat";
-/** 홈 추천 성향 쿠키 (all | female | male) */
-export const GENDER_COOKIE = "drip_gender";
 /** 재화 이름. 1드립 ≈ 1원 기준으로 값을 정한다 */
 export const POINT_NAME = "드립";
 /** 크리에이터 수익 단위 */

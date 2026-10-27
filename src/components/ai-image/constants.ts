@@ -25,9 +25,10 @@ export function feedbackLabel(value: string) {
   return IMAGE_FEEDBACK_REASONS.find((r) => r.value === value)?.label ?? value;
 }
 
+/** 여성향(BL·HL) 서비스라 남성을 먼저 둔다 */
 export const IMAGE_GENDERS = [
-  { value: "female", label: "여성" },
   { value: "male", label: "남성" },
+  { value: "female", label: "여성" },
 ] as const;
 
 export type ImageGender = (typeof IMAGE_GENDERS)[number]["value"];

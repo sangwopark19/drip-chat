@@ -8,6 +8,8 @@ import { cn } from "@/lib/utils";
 /** 탐색 탭. match에 든 경로(앞부분 일치)에서도 활성으로 표시한다 */
 const TABS: { href: string; label: string; match?: string[]; adult?: boolean }[] = [
   { href: "/", label: "홈" },
+  { href: "/bl", label: "BL" },
+  { href: "/hl", label: "HL" },
   { href: "/ranking", label: "랭킹" },
   { href: "/new", label: "신작 랭킹" },
   { href: "/drip-only", label: "드립 온리" },

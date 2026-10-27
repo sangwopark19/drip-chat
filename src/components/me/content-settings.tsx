@@ -8,12 +8,12 @@ import { updateContentSettings } from "@/app/(main)/me/actions";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
+import { PAIRING_FILTER_OPTIONS, writePairingCookie, type PairingFilter } from "@/lib/pairing";
 import { cn } from "@/lib/utils";
-import { PREFERRED_GENDERS, type PreferredGender } from "./limits";
 
-type Settings = { preferredGender: PreferredGender; showAdult: boolean };
+type Settings = { preferredPairing: PairingFilter; showAdult: boolean };
 
-/** show: 마이페이지는 둘 다, 설정의 콘텐츠 기본 설정은 성향만 보여 준다(성인작 보기는 세이프티 필터에서). */
+/** show: 마이페이지는 둘 다, 설정의 콘텐츠 기본 설정은 관계 장르만 보여 준다(성인작 보기는 세이프티 필터에서). */
 export function ContentSettings({
   initial,
   adultVerified,
@@ -21,7 +21,7 @@ export function ContentSettings({
 }: {
   initial: Settings;
   adultVerified: boolean;
-  show?: "all" | "gender";
+  show?: "all" | "pairing";
 }) {
   const [settings, setSettings] = useState<Settings>(initial);
   const [pending, startTransition] = useTransition();
@@ -36,6 +36,8 @@ export function ContentSettings({
         toast.error(result.error);
         return;
       }
+      // 홈은 이 브라우저에 고른 값(쿠키)을 먼저 따르므로 함께 맞춘다.
+      writePairingCookie(next.preferredPairing);
       toast.success("설정을 저장했어요");
     });
   }
@@ -44,26 +46,26 @@ export function ContentSettings({
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
-          <p className="text-sm font-medium">추천 성향</p>
+          <p className="text-sm font-medium">좋아하는 관계 장르</p>
           {pending && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
         </div>
         <RadioGroup
-          value={settings.preferredGender}
-          onValueChange={(v) => save({ ...settings, preferredGender: v as PreferredGender })}
+          value={settings.preferredPairing}
+          onValueChange={(v) => save({ ...settings, preferredPairing: v as PairingFilter })}
           className="grid grid-cols-1 gap-2 sm:grid-cols-3"
-          aria-label="추천 성향"
+          aria-label="좋아하는 관계 장르"
         >
-          {PREFERRED_GENDERS.map((g) => (
+          {PAIRING_FILTER_OPTIONS.map((g) => (
             <Label
               key={g.value}
-              htmlFor={`gender-${g.value}`}
+              htmlFor={`pairing-${g.value}`}
               className={cn(
                 "flex cursor-pointer flex-col items-start gap-1.5 rounded-xl border bg-muted/30 p-3.5 transition-colors hover:bg-muted/60",
-                settings.preferredGender === g.value && "border-primary/60 bg-primary/10 hover:bg-primary/10",
+                settings.preferredPairing === g.value && "border-primary/60 bg-primary/10 hover:bg-primary/10",
               )}
             >
               <span className="flex items-center gap-2 font-semibold">
-                <RadioGroupItem id={`gender-${g.value}`} value={g.value} disabled={pending} />
+                <RadioGroupItem id={`pairing-${g.value}`} value={g.value} disabled={pending} />
                 {g.label}
               </span>
               <span className="text-xs font-normal leading-relaxed text-muted-foreground">{g.hint}</span>

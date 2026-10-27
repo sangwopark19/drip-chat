@@ -3,6 +3,7 @@ import { MessageCircle } from "lucide-react";
 import { CardLikeToggle } from "@/components/discover/card-like-toggle";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import { compactNumber, isNew } from "@/lib/format";
+import { pairingBadges } from "@/lib/pairing";
 import { cn } from "@/lib/utils";
 
 /**
@@ -21,6 +22,7 @@ export function CharacterCard({
   className?: string;
 }) {
   const fresh = isNew(c.publishedAt);
+  const badges = pairingBadges(c.pairing);
   return (
     <div className={cn("group relative flex min-w-0 flex-col", className)}>
       <Link href={`/character/${c.id}`} className="flex min-w-0 flex-col gap-2" prefetch={false}>
@@ -63,14 +65,34 @@ export function CharacterCard({
             <span className="truncate">{c.name}</span>
           </p>
           <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{c.description}</p>
-          {c.tags.length > 0 && (
-            <p className="truncate text-[11px] text-muted-foreground/80">{c.tags.slice(0, 4).map((t) => `#${t}`).join(" ")}</p>
+          {(badges.length > 0 || c.tags.length > 0) && (
+            <p className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground/80">
+              {badges.map((b) => (
+                <PairingBadge key={b} label={b} />
+              ))}
+              <span className="truncate">{c.tags.slice(0, 4).map((t) => `#${t}`).join(" ")}</span>
+            </p>
           )}
           <p className="truncate text-[11px] text-muted-foreground/70">{c.creatorName}</p>
         </div>
       </Link>
       {liked !== undefined && <CardLikeToggle characterId={c.id} initialLiked={liked} className="absolute right-1.5 top-1.5" />}
     </div>
+  );
+}
+
+/** 관계 장르 표시 (BL 하늘색·HL 분홍) */
+export function PairingBadge({ label, className }: { label: "BL" | "HL"; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "flex h-4 shrink-0 items-center rounded px-1 text-[10px] font-bold leading-none",
+        label === "BL" ? "bg-sky-500/15 text-sky-300" : "bg-rose-500/15 text-rose-300",
+        className,
+      )}
+    >
+      {label}
+    </span>
   );
 }
 
