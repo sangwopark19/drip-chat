@@ -1,9 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { Check, Flag, Loader2, Sparkles, Wand2 } from "lucide-react";
 import { toast } from "sonner";
+import { myImageWallet } from "@/app/(main)/ai-image/actions";
 import { cssAspect, ImageApiError, requestImages, requestPromptSuggestion } from "@/components/ai-image/api";
 import { IMAGE_PROMPT_MAX } from "@/components/ai-image/constants";
 import {
@@ -17,6 +18,7 @@ import {
   StylePicker,
   usableModels,
 } from "@/components/ai-image/options";
+import { PaidOnlyNotice } from "@/components/ai-image/paid-only-notice";
 import type { StudioConfig } from "@/components/ai-image/types";
 import { ReportDialog } from "@/components/common/report-dialog";
 import { Button } from "@/components/ui/button";
@@ -59,7 +61,6 @@ export function AiImageDialog({
   remaining: number;
   onAdd: (picks: AiImagePick[]) => void;
 }) {
-  const router = useRouter();
   const allowAdult = config.canAdult && draft.isAdult;
   const [emotion, setEmotion] = useState(mode === "main" ? "기본" : "");
   const [prompt, setPrompt] = useState("");
@@ -76,20 +77,38 @@ export function AiImageDialog({
   const [confirmSuggest, setConfirmSuggest] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [reportId, setReportId] = useState<string | null>(null);
+  /** 이미지는 충전 드립으로만 만든다. 충전 화면은 새 탭으로 열리므로 돌아오면(창 포커스) 다시 읽는다. */
+  const [wallet, setWallet] = useState<{ paid: number; bonus: number } | null>(null);
 
   const models = useMemo(() => usableModels(config.models, adult && allowAdult), [config.models, adult, allowAdult]);
   const model = pickModel(models, modelId);
   const aspectRatio = pickAspect(model, aspect);
   const total = (model?.cost ?? 0) * count;
+  const short = wallet !== null && total > wallet.paid;
   const used = useMemo(() => [...new Set(draft.images.map((i) => i.emotion.trim()).filter(Boolean))], [draft.images]);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () =>
+      void myImageWallet().then((res) => {
+        if (alive && res.ok) setWallet(res.data);
+      });
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", load);
+    };
+  }, []);
 
   async function suggest() {
     setSuggesting(true);
     try {
       const text = await requestPromptSuggestion({
         character: { name: draft.name, description: draft.description, details: draft.details },
-        gender: draft.details.gender,
-        scene: emotion && mode === "asset" ? `expression or situation: ${emotion}` : "character profile portrait",
+        // 성별을 아직 안 적었으면 여성향 남자 주인공으로 본다 (비워 두면 모델이 여성으로 추측하기도 했다).
+        gender: draft.details.gender || (draft.pairing === "none" ? "" : "남성"),
+        scene: emotion && mode === "asset" ? `표정·상황: ${emotion}` : "캐릭터 프로필 대표 이미지",
       });
       setPrompt(text.slice(0, IMAGE_PROMPT_MAX));
     } catch (err) {
@@ -102,6 +121,7 @@ export function AiImageDialog({
   async function generate() {
     if (!prompt.trim()) return void toast.error("프롬프트를 입력하거나 자동 생성해 주세요");
     if (!model) return void toast.error("사용할 수 있는 이미지 모델이 없어요");
+    if (short) return void toast.error(`충전한 ${POINT_NAME}이 부족해요. 보너스 ${POINT_NAME}으로는 이미지를 만들 수 없어요`);
     setGenerating(true);
     try {
       const res = await requestImages({
@@ -117,11 +137,14 @@ export function AiImageDialog({
       });
       setResults(res.images);
       setResultAspect(res.aspectRatio);
+      setWallet((w) => (w ? { ...w, paid: res.paidBalance } : w));
       setSelected(new Set(mode === "main" ? res.images.slice(0, 1).map((i) => i.id) : res.images.map((i) => i.id)));
       if (res.failed) toast.info(`${res.failed}장은 만들지 못해 ${POINT_NAME}을 돌려드렸어요`);
     } catch (err) {
       if (err instanceof ImageApiError && err.status === 402) {
-        toast.error(err.message, { action: { label: "충전하기", onClick: () => router.push("/store") } });
+        // 저장하지 않은 제작 내용을 잃지 않도록 충전 화면은 새 탭으로 연다.
+        toast.error(err.message, { action: { label: "충전하기", onClick: () => window.open("/store", "_blank") } });
+        void myImageWallet().then((r) => r.ok && setWallet(r.data));
       } else {
         toast.error(err instanceof Error ? err.message : "이미지를 만들지 못했어요");
       }
@@ -155,8 +178,8 @@ export function AiImageDialog({
         <DialogHeader>
           <DialogTitle>{mode === "main" ? "AI로 대표 이미지 만들기" : "AI로 에셋 만들기"}</DialogTitle>
           <DialogDescription>
-            캐릭터 정보로 프롬프트를 만들고 이미지를 생성해요. 장당 충전한 {POINT_NAME}이 차감되고(보너스 {POINT_NAME}은 쓸 수
-            없어요), 만든 이미지는 AI 이미지 라이브러리에도 저장돼요.
+            캐릭터 정보로 프롬프트를 만들고 이미지를 생성해요. 장당 충전한 {POINT_NAME}이 차감되고, 만든 이미지는 AI 이미지
+            라이브러리에도 저장돼요.
           </DialogDescription>
         </DialogHeader>
 
@@ -224,15 +247,32 @@ export function AiImageDialog({
             </div>
           )}
 
-          <Button
-            type="button"
-            onClick={() => void generate()}
-            disabled={generating || !model}
-            className="bg-brand h-10 font-semibold text-white hover:brightness-110"
-          >
-            {generating ? <Loader2 className="animate-spin" /> : <Sparkles />}
-            {generating ? "만드는 중… 창을 닫지 말아 주세요" : `${count}장 만들기 · ${total.toLocaleString()} ${POINT_NAME}`}
-          </Button>
+          {short && <PaidOnlyNotice paid={wallet.paid} bonus={wallet.bonus} required={total} newTab />}
+          <div className="flex flex-col gap-1.5">
+            <Button
+              type="button"
+              onClick={() => void generate()}
+              disabled={generating || !model || short}
+              className="bg-brand h-10 font-semibold text-white hover:brightness-110"
+            >
+              {generating ? <Loader2 className="animate-spin" /> : <Sparkles />}
+              {generating ? "만드는 중… 창을 닫지 말아 주세요" : `${count}장 만들기 · ${total.toLocaleString()} ${POINT_NAME}`}
+            </Button>
+            {wallet && (
+              <p className="text-center text-xs text-muted-foreground">
+                보유 충전 {POINT_NAME} <span className="tabular-nums">{wallet.paid.toLocaleString()}</span> · 보너스 {POINT_NAME}은
+                이미지에 쓸 수 없어요
+                {!short && (
+                  <>
+                    {" · "}
+                    <Link href="/store" target="_blank" className="text-primary underline-offset-2 hover:underline">
+                      충전하기
+                    </Link>
+                  </>
+                )}
+              </p>
+            )}
+          </div>
 
           {results.length > 0 && (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

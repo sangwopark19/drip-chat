@@ -23,10 +23,10 @@ export type PurchaseItem = {
 };
 
 /** 결제창으로 이동하는 동안 버튼을 돌게 두는 시간. 이동이 막히면 이 뒤에 다시 누를 수 있다 */
-const REDIRECT_WAIT_MS = 15_000;
+export const REDIRECT_WAIT_MS = 15_000;
 
-/** 휴대폰·태블릿이면 퍼스트페이 모바일 결제창을 쓴다 */
-function prefersMobileCheckout() {
+/** 휴대폰·태블릿이면 퍼스트페이 모바일 결제창(카드 등록 창)을 쓴다 */
+export function prefersMobileCheckout() {
   return window.matchMedia("(max-width: 767px), (pointer: coarse)").matches;
 }
 
