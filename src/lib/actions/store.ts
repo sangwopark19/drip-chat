@@ -7,7 +7,8 @@ import { z } from "zod";
 import { db } from "@/db";
 import { autoRecharges } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
-import { FirstPayError, requestFirstPayWindow } from "@/lib/firstpay";
+import { getActiveBillingCard, removeBillingCards, startBillingCardRegistration } from "@/lib/billing-cards";
+import { FirstPayError, requestFirstPayWindow, type FirstPayWindow } from "@/lib/firstpay";
 import { isSuspended } from "@/lib/moderation";
 import { findPassProduct } from "@/lib/passes";
 import {
@@ -129,13 +130,13 @@ export async function abandonTossCheckout(input: { orderId: string; code?: strin
 
 export type FirstPayCheckout = { orderId: string; pcUrl: string; mobileUrl: string };
 
-/** 결제창이 인증 결과를 보낼 주소. 서버 액션은 Next가 Origin과 Host가 같은지 확인하므로 요청 Origin을 쓴다 */
-async function firstPayReturnUrl() {
+/** 결제창·카드 등록 창이 결과를 보낼 주소. 서버 액션은 Next가 Origin과 Host가 같은지 확인하므로 요청 Origin을 쓴다 */
+async function firstPayReturnUrl(path = "/api/payments/firstpay/return") {
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host");
   const origin = h.get("origin") ?? (host ? `${h.get("x-forwarded-proto") ?? "https"}://${host}` : process.env.BETTER_AUTH_URL);
   if (!origin) throw new PaymentError("결제 주소를 만들지 못했어요");
-  return new URL("/api/payments/firstpay/return", origin).toString();
+  return new URL(path, origin).toString();
 }
 
 /**
@@ -179,18 +180,62 @@ const autoRechargeSchema = z.object({
   productId: z.string().refine((id) => Boolean(findChargeProduct(id)), "충전 상품을 다시 골라 주세요"),
 });
 
+/** 자동 충전을 쓸 수 있는 결제사: 퍼스트페이(등록 카드 정기결제)와 모의 결제 */
+function autoRechargeProvider(user: { email: string; role: string }) {
+  const provider = paymentProviderFor(user);
+  return provider === "firstpay" || provider === "mock" ? provider : null;
+}
+
 export async function saveAutoRecharge(input: { enabled: boolean; threshold: number; productId: string }): Promise<ActionResult> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
-  if (paymentProvider() !== "mock") return fail("자동 충전은 카드 자동결제 연동 후 이용할 수 있어요");
+  const provider = autoRechargeProvider(current);
+  if (!provider) return fail("지금은 자동 충전을 이용할 수 없어요");
   const parsed = autoRechargeSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "설정을 확인해 주세요");
+  if (parsed.data.enabled && provider === "firstpay" && !(await getActiveBillingCard(current.id))) {
+    return fail("자동 충전에 쓸 카드를 먼저 등록해 주세요");
+  }
 
   const values = { ...parsed.data, ...(parsed.data.enabled ? { failCount: 0 } : {}) };
   await db
     .insert(autoRecharges)
     .values({ userId: current.id, ...values })
     .onConflictDoUpdate({ target: autoRecharges.userId, set: values });
+  refresh();
+  return ok(undefined);
+}
+
+/**
+ * 자동 충전 카드 등록(퍼스트페이 정기결제 빌키): 자동결제 동의를 확인하고 카드 등록 창 URL을 돌려준다. 브라우저가 그 주소로 이동하고,
+ * 등록이 끝나면 창이 /api/payments/firstpay/billing/return 으로 빌키를 보낸다.
+ */
+export async function registerBillingCard(input: { agreed: boolean }): Promise<ActionResult<FirstPayWindow>> {
+  if (input.agreed !== true) return fail("자동결제(정기결제) 이용에 동의해 주세요");
+  const auth = await buyer();
+  if (!auth.current) return fail(auth.error);
+  if (paymentProviderFor(auth.current) !== "firstpay") return fail("지금은 카드를 등록할 수 없어요");
+  try {
+    const returnUrl = await firstPayReturnUrl("/api/payments/firstpay/billing/return");
+    return ok(await startBillingCardRegistration(auth.current, returnUrl));
+  } catch (err) {
+    if (err instanceof PaymentError || err instanceof FirstPayError) return fail(err.message);
+    console.error("[store:billing-card]", err);
+    return fail("카드 등록 창을 열지 못했어요. 잠시 후 다시 시도해 주세요");
+  }
+}
+
+/** 자동 충전 카드 삭제: 바로 결제에 쓰지 않게 하고(자동 충전도 끈다) 결제사에서 빌키를 지운다 */
+export async function deleteBillingCard(): Promise<ActionResult> {
+  const current = await getCurrentUser();
+  if (!current) return fail("로그인이 필요합니다");
+  if (!(await rateLimit(`billing-card:${current.id}`, 10, 600))) return fail("요청이 너무 잦아요. 잠시 후 다시 시도해 주세요");
+  try {
+    await removeBillingCards(current.id);
+  } catch (err) {
+    console.error("[store:billing-card-delete]", err);
+    return fail("카드를 삭제하지 못했어요. 잠시 후 다시 시도해 주세요");
+  }
   refresh();
   return ok(undefined);
 }

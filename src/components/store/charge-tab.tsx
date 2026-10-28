@@ -5,7 +5,7 @@ import { sceneEditModels } from "@/lib/chat/scene-image";
 import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
 import { listImageModels } from "@/lib/images";
 import { firstPayTestMode, paymentProviderFor } from "@/lib/payments";
-import { getAutoRecharge } from "@/lib/queries/wallet";
+import { getAutoRecharge, getBillingCardSummary } from "@/lib/queries/wallet";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
 import { getSetting } from "@/lib/settings";
 import { cn } from "@/lib/utils";
@@ -20,8 +20,9 @@ import { StoreSection } from "./section";
 export async function ChargeTab({ userId }: { userId: string }) {
   const viewer = await getCurrentUser();
   const provider = paymentProviderFor(viewer);
-  const [autoRecharge, models, imageModels, editModels, editCost] = await Promise.all([
+  const [autoRecharge, card, models, imageModels, editModels, editCost] = await Promise.all([
     getAutoRecharge(userId),
+    provider === "firstpay" ? getBillingCardSummary(userId) : null,
     listEnabledModels(),
     listImageModels({ allowAdult: canSeeAdult(viewer) }),
     sceneEditModels(),
@@ -88,11 +89,15 @@ export async function ChargeTab({ userId }: { userId: string }) {
       </StoreSection>
 
       <StoreSection
+        id="auto-recharge"
         title="자동 충전"
         description={`잔액이 기준보다 적어지면 고른 상품을 자동으로 충전해요. 대화 중에 ${POINT_NAME}이 떨어져 흐름이 끊기지 않아요.`}
       >
         <AutoRechargeForm
+          // 카드 삭제(자동 충전도 꺼짐)·등록처럼 서버 값이 바뀌면 입력 상태를 서버 값으로 다시 시작한다.
+          key={[card?.registeredAt.getTime() ?? "none", autoRecharge?.enabled, autoRecharge?.threshold, autoRecharge?.productId].join(":")}
           provider={provider}
+          card={card}
           initial={
             autoRecharge
               ? {

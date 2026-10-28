@@ -7,6 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { checkBadges } from "@/lib/badges";
+import { removeBillingCards } from "@/lib/billing-cards";
 import { APP_NAME, NICKNAME_MAX, POINT_NAME, REJOIN_BLOCK_DAYS, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { mailEnabled, sendMail } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
@@ -134,6 +135,8 @@ export const auth = betterAuth({
           .insert(schema.deletedAccounts)
           .values({ emailHash: emailHash(user.email) })
           .onConflictDoUpdate({ target: schema.deletedAccounts.emailHash, set: { deletedAt: new Date() } });
+        // 자동 충전 카드는 결제사에서 빌키를 지운다. 실패해도 탈퇴는 막지 않고, 매일 정기 작업이 다시 지운다.
+        await removeBillingCards(user.id).catch((err: unknown) => console.error("[deleteUser] 자동 충전 카드 삭제", err));
       },
     },
   },
