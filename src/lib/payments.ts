@@ -1,17 +1,27 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { autoRecharges, orders, type Order } from "@/db/schema";
+import { getActiveBillingCard } from "@/lib/billing-cards";
 import { CHARGE_PRODUCTS, MOCK_PAYMENTS_ENABLED, POINT_NAME } from "@/lib/config";
-import { approveFirstPay, cancelFirstPay, firstPayConfig } from "@/lib/firstpay";
+import {
+  approveFirstPay,
+  approveFirstPayBilling,
+  cancelFirstPay,
+  cancelFirstPayBilling,
+  firstPayConfig,
+  type FirstPayApproval,
+} from "@/lib/firstpay";
 import { notify } from "@/lib/notifications";
 import { findPassProduct, grantPass } from "@/lib/passes";
 import { grantPoints } from "@/lib/points";
+import { AUTO_RECHARGE_INTERVAL_MS, AUTO_RECHARGE_MAX_FAILS } from "@/components/store/auto-recharge-options";
 
 /*
  * 결제 주문. 결제사는 환경 변수로 고른다.
  * - firstpay: FIRSTPAY_MX_ID + FIRSTPAY_PASS_KEY 가 있으면 한국결제네트웍스(KPN) 퍼스트페이 결제창 (lib/firstpay.ts)
+ *   자동 충전은 등록한 카드의 정기결제 빌키로 승인한다(lib/billing-cards.ts).
  *   FIRSTPAY_ENV=product가 아니면 개발계(가상 승인)라, 운영 빌드에서는 관리자와 FIRSTPAY_TEST_EMAILS 계정만 결제할 수 있다.
  * - toss: NEXT_PUBLIC_TOSS_CLIENT_KEY + TOSS_SECRET_KEY 가 있으면 토스페이먼츠 결제창(v2)
  *   https://docs.tosspayments.com/guides/v2/payment-window/integration
@@ -208,6 +218,12 @@ export type FirstPayReturn = {
 
 export type FirstPayResult = { ok: true; orderId: string } | { ok: false; orderId: string | null; code: string; message: string };
 
+/** 대기 중인 퍼스트페이 주문을 실패로 두고 그 결과를 돌려준다 */
+async function failFirstPayOrder(orderId: string, code: string, message: string): Promise<FirstPayResult> {
+  await failPendingOrder(orderId, `${code}: ${message}`);
+  return { ok: false, orderId, code, message };
+}
+
 /**
  * 퍼스트페이 returnUrl 처리. 결제창에서 오는 교차 사이트 POST라 로그인 쿠키가 없어 주문번호로 주문을 찾고,
  * 가맹점·금액을 주문과 대조한 뒤 승인한다. 같은 결과가 두 번 와도 한 요청만 승인하도록 fdTid로 주문을 먼저 잡는다.
@@ -215,20 +231,17 @@ export type FirstPayResult = { ok: true; orderId: string } | { ok: false; orderI
  */
 export async function completeFirstPayReturn(input: FirstPayReturn): Promise<FirstPayResult> {
   const [order] = input.mxIssueNo ? await db.select().from(orders).where(eq(orders.id, input.mxIssueNo)) : [];
-  if (!order || !FIRSTPAY_ORDER_PROVIDERS.has(order.provider)) {
+  // 자동 충전 주문은 결제창을 거치지 않는다(빌키 승인).
+  if (!order || !FIRSTPAY_ORDER_PROVIDERS.has(order.provider) || order.auto) {
     return { ok: false, orderId: null, code: "ORDER_NOT_FOUND", message: "주문을 찾을 수 없어요" };
   }
-  const fail = async (code: string, message: string) => {
-    await failPendingOrder(order.id, `${code}: ${message}`);
-    return { ok: false as const, orderId: order.id, code, message };
-  };
   if (order.status === "paid") return { ok: true, orderId: order.id };
   if (order.status !== "pending") {
     return { ok: false, orderId: order.id, code: "ORDER_CLOSED", message: order.failReason ?? "이미 끝난 주문이에요" };
   }
-  if (input.code !== "0000") return fail(input.code || "AUTH_FAILED", input.message || "결제 인증을 마치지 못했어요");
-  if (input.mxId !== firstPayConfig()?.mxId || !input.fdTid) return fail("INVALID_RESULT", "결제 정보가 올바르지 않아요");
-  if (Number(input.amount) !== order.amount) return fail("AMOUNT_MISMATCH", "결제 금액이 주문과 달라요");
+  if (input.code !== "0000") return failFirstPayOrder(order.id, input.code || "AUTH_FAILED", input.message || "결제 인증을 마치지 못했어요");
+  if (input.mxId !== firstPayConfig()?.mxId || !input.fdTid) return failFirstPayOrder(order.id, "INVALID_RESULT", "결제 정보가 올바르지 않아요");
+  if (Number(input.amount) !== order.amount) return failFirstPayOrder(order.id, "AMOUNT_MISMATCH", "결제 금액이 주문과 달라요");
 
   // 이 요청이 승인을 맡는다: 아직 아무도 잡지 않은 대기 주문에 인증 거래번호를 적는다.
   const [claimed] = await db
@@ -249,15 +262,23 @@ export async function completeFirstPayReturn(input: FirstPayReturn): Promise<Fir
     console.error("[firstpay:approve]", err);
     return null;
   });
+  return settleFirstPayApproval(order, approval);
+}
+
+/**
+ * 승인 결과를 주문에 반영한다(결제창·정기결제 공통). 승인 결과를 모르거나, 승인 금액·주문번호가 다르거나, 승인 뒤 지급에 실패하면
+ * 취소해(netCancel) 돈만 빠져나가고 상품이 없는 일을 막는다. approval이 null이면 응답을 받지 못한 것이다.
+ */
+async function settleFirstPayApproval(order: Order, approval: FirstPayApproval | null): Promise<FirstPayResult> {
   if (!approval || approval.status === "unknown") {
-    // 승인됐는지 알 수 없다(응답 없음·거래 결과 누락): 승인됐을 수 있으니 망취소한다.
+    // 승인됐는지 알 수 없다(응답 없음·거래 결과 누락): 승인됐을 수 있으니 취소한다.
     await netCancel(order, undefined, approval ? `승인 결과 불명(${approval.code})` : "승인 응답 없음");
-    return fail("APPROVAL_UNKNOWN", "결제 승인 결과를 받지 못해 결제를 취소했어요. 다시 시도해 주세요");
+    return failFirstPayOrder(order.id, "APPROVAL_UNKNOWN", "결제 승인 결과를 받지 못해 결제를 취소했어요. 다시 시도해 주세요");
   }
-  if (approval.status === "declined") return fail(approval.code, approval.message);
+  if (approval.status === "declined") return failFirstPayOrder(order.id, approval.code, approval.message);
   if (approval.mxIssueNo !== order.id || approval.amount !== order.amount) {
     await netCancel(order, approval.tid, "승인 금액·주문번호 불일치");
-    return fail("AMOUNT_MISMATCH", "승인 금액이 주문과 달라 결제를 취소했어요");
+    return failFirstPayOrder(order.id, "AMOUNT_MISMATCH", "승인 금액이 주문과 달라 결제를 취소했어요");
   }
 
   try {
@@ -269,19 +290,20 @@ export async function completeFirstPayReturn(input: FirstPayReturn): Promise<Fir
   const [after] = await db.select({ status: orders.status }).from(orders).where(eq(orders.id, order.id));
   if (after?.status === "paid") return { ok: true, orderId: order.id };
   await netCancel(order, approval.tid, "상품 지급 실패");
-  return fail("FULFILL_FAILED", "상품을 지급하지 못해 결제를 취소했어요. 잠시 후 다시 시도해 주세요");
+  return failFirstPayOrder(order.id, "FULFILL_FAILED", "상품을 지급하지 못해 결제를 취소했어요. 잠시 후 다시 시도해 주세요");
 }
 
 /**
- * 승인을 맡은 요청이 끝나지 못하고 멈춘 주문(대기 + 인증 거래번호 선점 + FIRSTPAY_STALE_CLAIM_MS 경과)을 정리한다.
- * 승인됐는지 알 수 없으니 망취소한 뒤 실패로 둔다. 같은 결과의 재전송·결과 화면·매일 정기 작업에서 부른다. 정리했으면 true.
+ * 승인을 맡은 요청이 끝나지 못하고 멈춘 주문(대기 + 승인 중 + FIRSTPAY_STALE_CLAIM_MS 경과)을 정리한다.
+ * 결제창 주문은 인증 거래번호로 선점한 뒤부터, 자동 충전(정기결제) 주문은 만든 순간부터 승인 중이다.
+ * 승인됐는지 알 수 없으니 취소한 뒤 실패로 둔다. 같은 결과의 재전송·결과 화면·매일 정기 작업에서 부른다. 정리했으면 true.
  */
 export async function recoverStaleFirstPayOrder(order: Order, now = Date.now()) {
-  if (order.status !== "pending" || !FIRSTPAY_ORDER_PROVIDERS.has(order.provider) || !order.paymentKey) return false;
+  if (order.status !== "pending" || !FIRSTPAY_ORDER_PROVIDERS.has(order.provider) || !(order.paymentKey || order.auto)) return false;
   if (now - order.updatedAt.getTime() < FIRSTPAY_STALE_CLAIM_MS) return false;
   await netCancel(order, undefined, "승인 처리 중단");
-  // 망취소에 실패했으면 netCancel이 '확인 필요' 사유로 이미 실패 처리했다.
-  await failPendingOrder(order.id, "승인 처리 중단: 망취소로 결제를 취소함");
+  // 취소에 실패했으면 netCancel이 '확인 필요' 사유로 이미 실패 처리했다.
+  await failPendingOrder(order.id, `승인 처리 중단: ${order.auto ? "승인 취소" : "망취소"}로 결제를 취소함`);
   return true;
 }
 
@@ -294,7 +316,7 @@ export async function recoverStaleFirstPayOrders() {
       and(
         eq(orders.status, "pending"),
         inArray(orders.provider, [...FIRSTPAY_ORDER_PROVIDERS]),
-        isNotNull(orders.paymentKey),
+        or(isNotNull(orders.paymentKey), eq(orders.auto, true)),
         lt(orders.updatedAt, new Date(Date.now() - FIRSTPAY_STALE_CLAIM_MS)),
       ),
     )
@@ -304,14 +326,22 @@ export async function recoverStaleFirstPayOrders() {
   return recovered;
 }
 
-/** 망취소. 실패하면 결제사 관리 화면에서 직접 취소해야 하므로 그 사실을 주문 실패 사유에 남긴다 */
+/**
+ * 결제 취소: 결제창 주문은 망취소, 자동 충전(정기결제) 주문은 승인 취소(bill/cancel, 승인이 없었으면 P502 원거래없음).
+ * 실패하면 결제사 관리 화면에서 직접 취소해야 하므로 그 사실을 주문 실패 사유에 남긴다.
+ */
 async function netCancel(order: Order, tid: string | undefined, reason: string) {
-  const result = await cancelFirstPay({ orderId: order.id, createdAt: order.createdAt, amount: order.amount, tid, net: true, reason }).catch(
-    (err: unknown) => ({ ok: false, code: "NO_RESPONSE", message: err instanceof Error ? err.message : String(err) }),
-  );
+  const cancel = order.auto
+    ? cancelFirstPayBilling({ orderId: order.id, createdAt: order.createdAt, amount: order.amount })
+    : cancelFirstPay({ orderId: order.id, createdAt: order.createdAt, amount: order.amount, tid, net: true, reason });
+  const result = await cancel.catch((err: unknown) => ({
+    ok: false,
+    code: "NO_RESPONSE",
+    message: err instanceof Error ? err.message : String(err),
+  }));
   if (result.ok) return;
   console.error("[firstpay:net-cancel]", order.id, result.code, result.message);
-  await failPendingOrder(order.id, `${reason}: 망취소 실패(${result.code}), 결제사 관리 화면에서 취소 확인 필요`);
+  await failPendingOrder(order.id, `${reason}: ${order.auto ? "승인 취소" : "망취소"} 실패(${result.code}), 결제사 관리 화면에서 취소 확인 필요`);
 }
 
 /** 모의 결제: 주문을 만들자마자 지급한다. */
@@ -321,25 +351,82 @@ export async function payMock(userId: string, kind: OrderKind, productId: string
   return (await fulfillOrder(order.id, { method: "모의 결제" })) ?? order;
 }
 
+type AutoRechargeUser = { id: string; name: string; email: string; role: string };
+
 /**
  * 자동 충전: 잔액이 기준 아래로 내려가면 설정한 상품을 충전한다.
- * 카드 자동결제(퍼스트페이 정기결제 빌키·토스페이먼츠 빌링)는 별도 신청·카드사 심사가 필요해, 현재는 모의 결제 환경에서만 동작한다.
+ * - 퍼스트페이: 등록한 카드의 정기결제 빌키로 승인한다(고객 인증 없음). 운영 빌드의 개발계는 관리자·테스트 계정만(paymentProviderFor).
+ * - 모의 결제: 결제 없이 바로 지급한다.
+ * 동시에 끝난 답변들이 함께 결제하지 않도록, 마지막 시도 시각을 조건부로 먼저 적은 요청 하나만 결제한다.
+ * 실패하면 알림으로 알리고, AUTO_RECHARGE_MAX_FAILS번 연속 실패하면 끈다.
  */
-export async function maybeAutoRecharge(userId: string, balance: number) {
-  if (paymentProvider() !== "mock") return;
-  const [setting] = await db.select().from(autoRecharges).where(eq(autoRecharges.userId, userId));
-  if (!setting?.enabled || balance >= setting.threshold) return;
-  // 연속 실행 방지: 1분 안에 다시 충전하지 않는다.
-  if (setting.lastChargedAt && Date.now() - setting.lastChargedAt.getTime() < 60_000) return;
-  await db.update(autoRecharges).set({ lastChargedAt: new Date() }).where(eq(autoRecharges.userId, userId));
+export async function maybeAutoRecharge(user: AutoRechargeUser, balance: number) {
+  const provider = paymentProviderFor(user);
+  if (provider !== "firstpay" && provider !== "mock") return;
+  const card = provider === "firstpay" ? await getActiveBillingCard(user.id) : null;
+  if (provider === "firstpay" && !card) return;
+  const [setting] = await db
+    .update(autoRecharges)
+    .set({ lastChargedAt: new Date() })
+    .where(
+      and(
+        eq(autoRecharges.userId, user.id),
+        eq(autoRecharges.enabled, true),
+        gt(autoRecharges.threshold, balance),
+        or(isNull(autoRecharges.lastChargedAt), lt(autoRecharges.lastChargedAt, new Date(Date.now() - AUTO_RECHARGE_INTERVAL_MS))),
+      ),
+    )
+    .returning();
+  if (!setting) return;
+
+  let result: FirstPayResult;
   try {
-    await payMock(userId, "charge", setting.productId, { auto: true });
-    await db.update(autoRecharges).set({ failCount: 0 }).where(eq(autoRecharges.userId, userId));
+    result = card
+      ? await payWithBillingCard(user, card.billKey, setting.productId)
+      : { ok: true, orderId: (await payMock(user.id, "charge", setting.productId, { auto: true })).id };
   } catch (err) {
     console.error("[auto-recharge]", err);
-    await db
-      .update(autoRecharges)
-      .set({ failCount: setting.failCount + 1, enabled: setting.failCount + 1 < 3 })
-      .where(eq(autoRecharges.userId, userId));
+    result = {
+      ok: false,
+      orderId: null,
+      code: "SERVER_ERROR",
+      message: err instanceof PaymentError ? err.message : "결제를 처리하지 못했어요",
+    };
   }
+  if (result.ok) {
+    await db.update(autoRecharges).set({ failCount: 0 }).where(eq(autoRecharges.userId, user.id));
+    return;
+  }
+  const failCount = setting.failCount + 1;
+  const stillOn = failCount < AUTO_RECHARGE_MAX_FAILS;
+  await db.update(autoRecharges).set({ failCount, enabled: stillOn }).where(eq(autoRecharges.userId, user.id));
+  await notify(user.id, {
+    type: "system",
+    title: stillOn ? "자동 충전 결제에 실패했어요" : "자동 충전을 껐어요",
+    body: stillOn
+      ? `${result.message} (${result.code})`
+      : `${AUTO_RECHARGE_MAX_FAILS}번 연속 결제에 실패해 자동 충전을 껐어요. 카드를 확인한 뒤 다시 켜 주세요. 마지막 실패: ${result.message} (${result.code})`,
+    href: "/store#auto-recharge",
+  });
+}
+
+/**
+ * 자동 충전 결제: 등록한 카드의 빌키로 승인한다. 결제창이 없으니 주문을 만든 순간부터 승인 중으로 보아,
+ * 함수가 승인 도중 멈추면 매일 정기 작업이 승인 취소로 정리한다(recoverStaleFirstPayOrder).
+ */
+async function payWithBillingCard(user: AutoRechargeUser, billKey: string, productId: string): Promise<FirstPayResult> {
+  const order = await createOrder(user.id, "charge", productId, { auto: true });
+  const approval = await approveFirstPayBilling({
+    orderId: order.id,
+    createdAt: order.createdAt,
+    amount: order.amount,
+    billKey,
+    orderName: order.orderName,
+    custName: user.name,
+    email: user.email,
+  }).catch((err: unknown) => {
+    console.error("[firstpay:bill-approve]", err);
+    return null;
+  });
+  return settleFirstPayApproval(order, approval);
 }

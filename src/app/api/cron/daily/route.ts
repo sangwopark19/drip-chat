@@ -4,6 +4,7 @@ import { characters, deletedAccounts, notifications } from "@/db/schema";
 import { syncVenicePrices } from "@/lib/ai/venice-pricing";
 import { pruneGenerations } from "@/lib/chat/generation";
 import { pruneRoomEvents } from "@/lib/chat/room-events";
+import { purgeRemovedBillingCards } from "@/lib/billing-cards";
 import { REJOIN_BLOCK_DAYS } from "@/lib/config";
 import { refreshCreatorGrade, settleCreatorEarnings } from "@/lib/creator";
 import { pruneIdentityVerifications, remindAdultVerificationExpiry } from "@/lib/identity/verify";
@@ -17,7 +18,7 @@ export const maxDuration = 300;
  * 매일 09:00 KST(00:00 UTC) 실행 (vercel.json crons).
  * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → 성인 인증 만료 알림(30일·7일 전)
  * → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트·본인확인 요청) 정리
- * → 승인 도중 멈춘 퍼스트페이 주문 망취소 → AI 원가 계산용 Venice 단가 갱신.
+ * → 승인 도중 멈춘 퍼스트페이 주문 취소 → 삭제·교체·탈퇴한 자동 충전 카드의 빌키 삭제 → AI 원가 계산용 Venice 단가 갱신.
  * Vercel은 CRON_SECRET이 있으면 Authorization: Bearer <CRON_SECRET>을 붙여 호출한다.
  */
 export async function GET(req: Request) {
@@ -60,9 +61,14 @@ export async function GET(req: Request) {
       ),
     );
 
-  // 결제창 승인 도중 함수가 멈춰 대기로 남은 주문은 망취소하고 실패로 정리한다 (결제사 응답 실패가 다른 작업을 막지 않게).
+  // 결제창·자동 충전 승인 도중 함수가 멈춰 대기로 남은 주문은 취소하고 실패로 정리한다 (결제사 응답 실패가 다른 작업을 막지 않게).
   const firstPayRecovered = await recoverStaleFirstPayOrders().catch((err: unknown) => {
     console.error("[cron] 퍼스트페이 멈춘 주문 정리 실패", err);
+    return null;
+  });
+  // 결제사 삭제가 실패해 남은 자동 충전 카드(삭제·교체·탈퇴)의 빌키를 다시 지운다.
+  const billingCardsPurged = await purgeRemovedBillingCards().catch((err: unknown) => {
+    console.error("[cron] 자동 충전 카드 정리 실패", err);
     return null;
   });
 
@@ -72,5 +78,5 @@ export async function GET(req: Request) {
     return null;
   });
 
-  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, adultReminders, firstPayRecovered, prices });
+  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, adultReminders, firstPayRecovered, billingCardsPurged, prices });
 }

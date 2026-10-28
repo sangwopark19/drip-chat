@@ -965,7 +965,7 @@ export const referrals = pgTable(
   (t) => [index("referrals_referrer_idx").on(t.referrerId)],
 );
 
-/** 결제 주문 (충전·패스). provider: mock | toss */
+/** 결제 주문 (충전·패스). provider: firstpay | firstpay_test | toss | mock */
 export const orders = pgTable(
   "orders",
   {
@@ -1012,6 +1012,42 @@ export const userPasses = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("user_passes_user_idx").on(t.userId, t.expiresAt)],
+);
+
+/**
+ * 자동 충전 카드(정기결제 빌키). 카드번호는 결제사만 갖고, 여기에는 결제사가 발급한 빌키와 화면 표시용 정보만 둔다.
+ * 등록 시도마다 새 회원번호(custNo)로 pending 행을 만들고, 결제사가 돌려준 결과(returnUrl)를 그 번호로 찾아 active로 바꾼다.
+ * 삭제·교체·탈퇴한 카드는 removed로 두었다가 결제사에서 빌키를 지운 뒤 행을 지운다(lib/billing-cards.ts purgeRemovedBillingCards).
+ */
+export const billingCards = pgTable(
+  "billing_cards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** 탈퇴하면 연결만 끊는다. 결제사에서 빌키를 지울 때까지 행이 남는다 */
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    /** firstpay */
+    provider: text("provider").notNull(),
+    /** 빌키를 발급한 가맹점 ID. 지금 설정과 다르면(개발계 → 운영계 전환) 쓰지 않는다 */
+    mxId: text("mx_id").notNull(),
+    /** 결제사에 넘긴 회원번호 (등록 시도마다 새로 만든다) */
+    custNo: text("cust_no").notNull().unique(),
+    /** pending | active | removed */
+    status: text("status").notNull().default("pending"),
+    billKey: text("bill_key"),
+    /** 카드사 이름 (현대카드 등) */
+    issuer: text("issuer"),
+    /** 가린 카드번호 (앞자리만 보인다) */
+    cardNo: text("card_no"),
+    checkCard: boolean("check_card").notNull().default(false),
+    /** 자동결제(정기결제) 동의 일시: 등록 창으로 보내기 전에 받는다 */
+    agreedAt: timestamp("agreed_at", { withTimezone: true, precision: 3 }).notNull(),
+    registeredAt: timestamp("registered_at", { withTimezone: true, precision: 3 }),
+    ...timestamps,
+  },
+  (t) => [
+    index("billing_cards_user_idx").on(t.userId),
+    uniqueIndex("billing_cards_active_idx").on(t.userId).where(sql`${t.status} = 'active'`),
+  ],
 );
 
 /** 자동 충전 설정: 잔액이 threshold 아래로 내려가면 productId를 충전한다 */
@@ -1366,6 +1402,7 @@ export type Persona = typeof personas.$inferSelect;
 export type UserNote = typeof userNotes.$inferSelect;
 export type RoomMemory = typeof roomMemories.$inferSelect;
 export type Order = typeof orders.$inferSelect;
+export type BillingCard = typeof billingCards.$inferSelect;
 export type UserPass = typeof userPasses.$inferSelect;
 export type Notice = typeof notices.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;

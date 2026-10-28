@@ -10,17 +10,36 @@ import { Switch } from "@/components/ui/switch";
 import { saveAutoRecharge } from "@/lib/actions/store";
 import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
 import type { PaymentProvider } from "@/lib/payments";
+import type { BillingCardSummary } from "@/lib/queries/wallet";
 import { cn } from "@/lib/utils";
-import { AUTO_RECHARGE_THRESHOLDS } from "./auto-recharge-options";
+import { AUTO_RECHARGE_MAX_FAILS, AUTO_RECHARGE_THRESHOLDS } from "./auto-recharge-options";
+import { BillingCardPanel } from "./billing-card-panel";
 import { formatDateTime, won } from "./format";
 
 type Setting = { enabled: boolean; threshold: number; productId: string; failCount: number; lastChargedAt: Date | null };
 
 const DEFAULT_PRODUCT = CHARGE_PRODUCTS[1].id;
 
-/** 자동 충전 설정. 카드 자동결제(빌링) 계약 전이라 모의 결제 환경에서만 저장할 수 있다. */
-export function AutoRechargeForm({ provider, initial }: { provider: PaymentProvider; initial: Setting | null }) {
-  const available = provider === "mock";
+/** 자동 충전을 쓸 수 없을 때 안내 */
+const UNAVAILABLE: Partial<Record<PaymentProvider, string>> = {
+  toss: "토스페이먼츠 결제에서는 아직 자동 충전을 쓸 수 없어요.",
+  none: "결제 준비 중이라 자동 충전도 지금은 쓸 수 없어요.",
+};
+
+/**
+ * 자동 충전 설정. 퍼스트페이에서는 등록한 카드(정기결제 빌키)로 결제하므로 카드가 있어야 켤 수 있고,
+ * 모의 결제 환경에서는 카드 없이 바로 지급한다.
+ */
+export function AutoRechargeForm({
+  provider,
+  initial,
+  card,
+}: {
+  provider: PaymentProvider;
+  initial: Setting | null;
+  card: BillingCardSummary | null;
+}) {
+  const available = provider === "mock" || (provider === "firstpay" && card !== null);
   const [enabled, setEnabled] = useState(initial?.enabled ?? false);
   const [threshold, setThreshold] = useState<number>(
     initial && (AUTO_RECHARGE_THRESHOLDS as readonly number[]).includes(initial.threshold) ? initial.threshold : AUTO_RECHARGE_THRESHOLDS[1],
@@ -43,12 +62,17 @@ export function AutoRechargeForm({ provider, initial }: { provider: PaymentProvi
 
   return (
     <div className="flex flex-col gap-4">
-      {!available && (
+      {UNAVAILABLE[provider] && (
         <p className="flex items-start gap-2 rounded-xl border border-border/70 bg-muted/40 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
           <Lock className="mt-px size-3.5 shrink-0" />
-          <span>
-            자동 충전은 카드 자동결제(빌링) 계약이 끝나면 열려요. 지금은 테스트 환경(모의 결제)에서만 설정할 수 있어요.
-          </span>
+          <span>{UNAVAILABLE[provider]}</span>
+        </p>
+      )}
+      {provider === "firstpay" && <BillingCardPanel card={card} />}
+      {provider === "firstpay" && !card && initial?.enabled && (
+        <p className="flex items-start gap-2 rounded-xl border border-rose-400/30 bg-rose-400/10 px-3.5 py-2.5 text-xs leading-relaxed text-rose-200">
+          <AlertTriangle className="mt-px size-3.5 shrink-0" />
+          <span>등록된 카드가 없어 자동 충전이 멈춰 있어요. 카드를 다시 등록해 주세요.</span>
         </p>
       )}
       {available && initial && initial.failCount > 0 && (
@@ -56,20 +80,20 @@ export function AutoRechargeForm({ provider, initial }: { provider: PaymentProvi
           <AlertTriangle className="mt-px size-3.5 shrink-0" />
           <span>
             최근 자동 충전이 {initial.failCount}번 실패했어요.
-            {!initial.enabled && " 3번 연속 실패해 자동 충전을 껐어요. 다시 켜면 처음부터 시도해요."}
+            {!initial.enabled && ` ${AUTO_RECHARGE_MAX_FAILS}번 연속 실패해 자동 충전을 껐어요. 카드를 확인하고 다시 켜면 처음부터 시도해요.`}
           </span>
         </p>
       )}
 
       <fieldset disabled={!available || pending} className="flex flex-col gap-4 disabled:opacity-60">
         <div className="flex items-center justify-between gap-3">
-          <Label htmlFor="auto-recharge" className="flex flex-col items-start gap-0.5">
+          <Label htmlFor="auto-recharge-switch" className="flex flex-col items-start gap-0.5">
             <span className="text-sm font-medium">자동 충전 사용</span>
             <span className="text-xs font-normal text-muted-foreground">
               {initial?.lastChargedAt ? `마지막 자동 충전 ${formatDateTime(initial.lastChargedAt)}` : "아직 자동 충전한 적이 없어요"}
             </span>
           </Label>
-          <Switch id="auto-recharge" checked={enabled} onCheckedChange={setEnabled} disabled={!available || pending} />
+          <Switch id="auto-recharge-switch" checked={enabled} onCheckedChange={setEnabled} disabled={!available || pending} />
         </div>
 
         <div className="flex flex-col gap-2">
@@ -115,7 +139,7 @@ export function AutoRechargeForm({ provider, initial }: { provider: PaymentProvi
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-muted-foreground">
             {enabled
-              ? `잔액이 ${threshold.toLocaleString()}${POINT_NAME} 아래로 내려가면 ${won(product.price)}이 결제돼요.`
+              ? `잔액이 ${threshold.toLocaleString()}${POINT_NAME} 아래로 내려가면 ${card ? `등록한 카드(${card.issuer})로 ` : ""}${won(product.price)}이 결제돼요.`
               : "꺼 두면 자동으로 결제되지 않아요."}
           </p>
           <Button type="button" onClick={onSave} disabled={!available || pending || !dirty} className="h-9 rounded-xl px-4 font-semibold">
