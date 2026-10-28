@@ -9,7 +9,8 @@ import { DRAFT_LIMITS } from "@/lib/validation/character";
 
 /*
  * 이미지 프롬프트 자동 생성.
- * characterId(내 캐릭터) 또는 저장 전 초안 정보(character)로 영어 프롬프트를 만든다.
+ * characterId(내 캐릭터) 또는 저장 전 초안 정보(character)로 사용자가 읽고 다듬을 한국어 프롬프트를 만든다.
+ * 그릴 때 generateImages가 이미지 모델용 영어로 옮긴다.
  */
 
 const loose = (max: number) => z.string().max(max * 2).catch("");
@@ -64,12 +65,13 @@ export async function POST(req: Request) {
 
   try {
     const prompt = await suggestImagePrompt({
-      name: source?.name.trim() || "original character",
+      name: source?.name.trim() || "오리지널 캐릭터",
       description: source?.description ?? "",
       details: source?.details ?? {},
       keywords: input.keywords,
       gender: input.gender,
       scene: input.scene || undefined,
+      korean: true,
       usage: { userId: current.id, characterId },
     });
     return Response.json({ prompt });
