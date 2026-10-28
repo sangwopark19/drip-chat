@@ -11,7 +11,7 @@
 | 파일 저장 | Supabase Storage 공개 버킷 `uploads` (`STORAGE_DRIVER=supabase`) |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
 | 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily` |
-| 결제 | KPN 퍼스트페이 개발계(카드사 심사용, 2026-10-28~): `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_ENV` 없음 → 관리자와 `FIRSTPAY_TEST_EMAILS` 계정만 KPN 결제창(가상 승인, 실제 청구 없음), 나머지는 "결제 준비 중". 실 MID 발급 후 운영계로 바꾼다 |
+| 결제 | KPN 퍼스트페이 개발계(카드사 심사용, 2026-10-28~): `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_ENV` 없음 → 관리자와 `FIRSTPAY_TEST_EMAILS` 계정만 KPN 결제창·자동 충전 카드 등록(정기결제 빌키)과 자동 충전(가상 승인, 실제 청구 없음), 나머지는 "결제 준비 중". 실 MID 발급 후 운영계로 바꾼다(개발계에서 등록한 카드는 가맹점 ID가 달라 쓰지 않으므로 다시 등록) |
 
 ## Vercel 환경 변수 (Production)
 
@@ -66,7 +66,7 @@
 
 0. 배포할 커밋의 CI가 통과했는지 확인합니다(PR 화면 또는 `gh run list --branch main`).
 
-1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0007`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다. `0004_chat_generations`는 답변 이어보기·중단용 `chat_generations` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 다만 이 마이그레이션 없이 코드가 먼저 배포되면 모든 대화 전송과 채팅방 화면이 실패하므로 반드시 먼저 적용합니다. `0005_chat_room_events`는 다른 탭·기기 동기화용 `chat_room_events` 테이블을 새로 만들고 `chat_rooms`에 `event_seq` 컬럼(기본값 0, 테이블 재작성 없음)을 더합니다. 이것도 코드보다 먼저 적용하지 않으면 채팅방 화면·메시지 수정·삭제·답변 저장이 실패합니다. `0006_room_inline_images`는 `chat_rooms`에 성인 본문 장면 이미지 설정 `inline_images`를 더합니다(이미 있는 방은 켜짐, 새 방은 꺼짐, 상수 기본값이라 테이블 재작성 없음). 새 코드가 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0007_bl_hl_pairing`은 `characters.pairing`(관계 장르)과 `user.preferred_pairing`을 더하고 기존 캐릭터의 관계 장르를 채웁니다(해시태그 BL·HL → 여성향은 HL → 나머지 커플링 없음). 예전 `target_gender`·`preferred_gender`는 남기므로 배포 전 코드도 그대로 돌아가고, 새 코드는 이 컬럼을 읽으므로 코드보다 먼저 적용합니다.
+1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0008`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다. `0004_chat_generations`는 답변 이어보기·중단용 `chat_generations` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 다만 이 마이그레이션 없이 코드가 먼저 배포되면 모든 대화 전송과 채팅방 화면이 실패하므로 반드시 먼저 적용합니다. `0005_chat_room_events`는 다른 탭·기기 동기화용 `chat_room_events` 테이블을 새로 만들고 `chat_rooms`에 `event_seq` 컬럼(기본값 0, 테이블 재작성 없음)을 더합니다. 이것도 코드보다 먼저 적용하지 않으면 채팅방 화면·메시지 수정·삭제·답변 저장이 실패합니다. `0006_room_inline_images`는 `chat_rooms`에 성인 본문 장면 이미지 설정 `inline_images`를 더합니다(이미 있는 방은 켜짐, 새 방은 꺼짐, 상수 기본값이라 테이블 재작성 없음). 새 코드가 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0007_bl_hl_pairing`은 `characters.pairing`(관계 장르)과 `user.preferred_pairing`을 더하고 기존 캐릭터의 관계 장르를 채웁니다(해시태그 BL·HL → 여성향은 HL → 나머지 커플링 없음). 예전 `target_gender`·`preferred_gender`는 남기므로 배포 전 코드도 그대로 돌아가고, 새 코드는 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0008_billing_cards`는 자동 충전 카드(정기결제 빌키) `billing_cards` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 새 코드는 상점 충전 탭·카드 등록 결과·자동 충전·탈퇴 처리에서 이 테이블을 쓰므로 코드보다 먼저 적용합니다.
 
    ```bash
    DATABASE_URL="<운영 연결 문자열>" pnpm db:migrate

@@ -14,7 +14,7 @@ AI 캐릭터 롤플레이 채팅 서비스. 배포·운영 절차는 [DEPLOYMENT
 | 이미지·음성 | Venice `/image/generate`, `/audio/speech` (`lib/ai/venice-media.ts`) | 키가 없으면 모의 이미지(SVG), 음성은 비활성 |
 | 임베딩 | Venice `text-embedding-multilingual-e5-large-instruct` | 세부기억 검색. 없으면 키워드 겹침 |
 | 파일 | `lib/storage` (local / supabase / s3) | 업로드: `POST /api/upload` |
-| 결제 | KPN 퍼스트페이 결제창(API 방식) / 토스페이먼츠 결제창 v2 / 모의 결제 / 비활성 (`lib/payments.ts`, `lib/firstpay.ts`) | 키·환경 변수로 결정. 퍼스트페이 returnUrl은 `POST /api/payments/firstpay/return`, 결과 화면은 `/store/payment/success|fail` |
+| 결제 | KPN 퍼스트페이 결제창(API 방식)·정기결제 빌키(자동 충전) / 토스페이먼츠 결제창 v2 / 모의 결제 / 비활성 (`lib/payments.ts`, `lib/firstpay.ts`, `lib/billing-cards.ts`) | 키·환경 변수로 결정. 퍼스트페이 returnUrl은 `POST /api/payments/firstpay/return`(결과 화면 `/store/payment/success|fail`), 카드 등록 창 returnUrl은 `POST /api/payments/firstpay/billing/return`(결과 화면 `/store/card`) |
 | 메일 | Resend HTTP API (`lib/mail.ts`) | 키가 없으면 서버 로그에 링크 |
 | 정기 작업 | Vercel Cron `GET /api/cron/daily` (매일 09:00 KST) | `CRON_SECRET` 필요 |
 
@@ -40,7 +40,8 @@ src/
     points.ts          드립 지갑 (paid/bonus 묶음)
     passes.ts          이용권
     payments.ts        주문·결제·자동 충전
-    firstpay.ts        KPN 퍼스트페이 결제창 URL·승인·망취소 API
+    firstpay.ts        KPN 퍼스트페이 결제창 URL·승인·망취소, 정기결제(빌키) 등록 창·승인·취소·삭제 API
+    billing-cards.ts   자동 충전 카드(빌키) 등록 결과 처리·교체·삭제
     notifications.ts   알림
     badges.ts          업적 배지
     creator.ts         크리에이터 등급·스타·일일 정산
@@ -83,6 +84,8 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 - **이용권**(`user_passes`): 무제한 이용권(스탠다드 모델 기본 차감 면제), 출석 플러스(출석 보너스 추가), 메모리+(세부기억). 같은 종류를 다시 사면 만료 시각부터 이어 붙인다.
 - **주문**(`orders`): 금액은 서버 상품 정의로만 정한다. 토스페이먼츠는 successUrl의 금액을 주문과 대조한 뒤 승인 API를 호출한다. 지급(`fulfillOrder`)은 pending → paid 전환에 성공한 요청만 수행해 중복 지급을 막는다.
 - **퍼스트페이(KPN)**: 서버 액션이 주문을 만들고 결제창 URL(`payments_url`, PC·모바일)을 받아 브라우저를 보낸다. 신용카드만 열고 간편결제는 끈다(별도 계약, 개발계에서도 일부 실출금). 인증이 끝나면 결제창이 `POST /api/payments/firstpay/return`으로 폼을 보내는데, 교차 사이트 POST라 로그인 쿠키가 없으므로 주문번호(`mxIssueNo` = 주문 ID)로 주문을 찾고 가맹점·금액을 대조한 뒤, 인증 거래번호로 주문을 먼저 잡아 한 요청만 승인(`approvalUrl`, 결제창 서버 주소만 허용)하게 한다. 승인 결과를 모르거나(응답 없음·거래 결과 `replyCode` 누락) 승인 뒤 지급에 실패하면 망취소(`netCancelFlag=Y`)하고, 결과 화면으로 303 이동한다. 승인을 맡은 요청이 5분 넘게 끝나지 않은 주문(함수 시간 초과·중단)은 같은 결과의 재전송·결과 화면·일일 cron에서 망취소 뒤 실패로 정리한다(`recoverStaleFirstPayOrder`). 주문일시(`mxIssueDate`)는 주문 생성 시각(KST)에서 만들어 취소 때 같은 값을 쓴다. `FIRSTPAY_ENV`가 `product`가 아니면 개발계(가상 승인)라 주문 결제사를 `firstpay_test`로 적어 매출에서 빼고, 운영 빌드에서는 관리자와 `FIRSTPAY_TEST_EMAILS` 계정만 결제할 수 있다(`paymentProviderFor`).
+- **자동 충전 카드(퍼스트페이 정기결제 빌키, `billing_cards`)**: 상점 자동 충전 영역에서 자동결제 동의를 받은 뒤 등록 시도마다 새 회원번호(`custNo`, 회원번호당 카드 1장)로 `pending` 행을 만들고 카드 등록 창 URL(`payments_bill_url`, KPN 결과 화면은 건너뜀)로 보낸다. 고객이 KPN 약관 동의·휴대폰 본인인증·카드 정보 입력을 마치면 창이 `POST /api/payments/firstpay/billing/return`으로 빌키를 보내는데, 로그인 쿠키가 없으므로 회원번호로 행을 찾고 `hashData`(SHA256(custNo+billKey+passKey))를 검증한 뒤 `active`로 바꾼다(사용자당 `active` 1장, 쓰던 카드는 `removed`). 취소하면 `code=9000`만 온다. 빌키는 서버에만 두고 화면에는 카드사·가린 카드번호만 보낸다. 카드를 삭제·교체하거나 탈퇴하면 `removed`로 바꿔 바로 결제에 쓰지 않고(삭제는 자동 충전도 끔) 결제사에서 빌키를 지운 뒤(`bill/delete`, 이미 없으면 P759) 행을 지우며, 실패하면 일일 cron이 다시 지운다(`purgeRemovedBillingCards`). 확인된 빌키인데 맞는 등록 시도가 없으면(다른 창에서 등록을 다시 시작함 등) `removed` 정리 행을 먼저 남기고 지운다(`discardBillKey`). 지금 가맹점 ID(`mx_id`)로 발급한 카드만 쓴다(개발계 → 운영계로 바꾸면 다시 등록).
+- **자동 충전 결제**(`maybeAutoRecharge`, 채팅 답변 정산 뒤 `after()`): 잔액이 기준 아래면 `auto_recharges.last_charged_at`을 조건부로 먼저 적은 요청 하나만(1분 간격) 결제한다. 퍼스트페이는 자동 충전 주문(`auto`)을 만들고 빌키로 승인(`bill/approval`, 고객 인증 없음)한다. 승인 결과 처리는 결제창과 같고(`settleFirstPayApproval`), 결과를 모르거나 지급에 실패하면 승인 취소(`bill/cancel`, 원거래가 없으면 P502)한다. 결제창이 없어 주문을 만든 순간부터 승인 중으로 보므로 5분 넘게 대기인 자동 충전 주문은 일일 cron이 승인 취소로 정리한다. 실패는 알림으로 알리고 3번 연속 실패하면 자동 충전을 끈다. 모의 결제 환경은 카드 없이 바로 지급한다.
 - **스타**(크리에이터 수익, 1스타 ≈ 1원): 다른 사용자가 내 캐릭터 대화에 쓴 **유료 드립**(`messages.paidCost`) × 등급별 적립률(+드립 온리 가산)을 매일 전날분으로 정산한다(`creator_earnings` 기본키로 중복 방지). 후원은 70%가 스타로 적립된다. 스타는 드립으로 교환하거나 정산 신청할 수 있다.
 - **크리에이터 등급**: 공개 캐릭터 수·유료 대화 수·팔로워 수로 정한다. 유료 대화 수는 정산과 같은 거래 원장에서 다른 사용자가 전체 공개(`visibility = "public"`) 중인 내 캐릭터에 유료 드립을 쓴 `chat` 거래 수에서 유료 몫을 돌려받은 `refund` 거래 수를 뺀 값이다(`countPaidChats`). 링크 공개·비공개 캐릭터, 본인 대화, 보너스 드립만 쓴 대화, 무료 모델·무제한 이용권 대화는 세지 않는다. `characters.chatCount`는 화면 표시용 단순 대화 수라 등급에 쓰지 않는다.
 
@@ -172,4 +175,4 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 
 ## 정기 작업 (`/api/cron/daily`)
 
-보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신(오르기만 함) → 요청 제한 카운터·재가입 제한이 끝난 탈퇴 이력·오래된 알림 정리 → 승인 도중 멈춘 퍼스트페이 주문 망취소(`recoverStaleFirstPayOrders`) → AI 원가용 Venice 단가 갱신(결제사·단가 갱신이 실패해도 다른 작업 결과는 돌려준다). 관리자 설정 화면에서 수동 실행도 할 수 있다.
+보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신(오르기만 함) → 요청 제한 카운터·재가입 제한이 끝난 탈퇴 이력·오래된 알림 정리 → 승인 도중 멈춘 퍼스트페이 주문 취소(`recoverStaleFirstPayOrders`, 결제창은 망취소·자동 충전은 승인 취소) → 삭제·교체·탈퇴한 자동 충전 카드 빌키 삭제 재시도(`purgeRemovedBillingCards`) → AI 원가용 Venice 단가 갱신(결제사·단가 갱신이 실패해도 다른 작업 결과는 돌려준다). 관리자 설정 화면에서 수동 실행도 할 수 있다.
