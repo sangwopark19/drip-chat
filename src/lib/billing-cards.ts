@@ -80,7 +80,7 @@ export type BillingCardResult = { ok: true } | { ok: false; code: string; messag
 
 /**
  * 카드 등록 결과 처리. 결제사가 보낸 결과인지 hashData로 확인하고, 회원번호로 찾은 등록 시도를 쓰는 카드로 바꾼다.
- * 같은 결과가 두 번 와도 한 번만 바꾼다. 확인된 빌키인데 맞는 등록 시도가 없으면(다른 창에서 다시 등록함 등) 결제사에서 지운다.
+ * 같은 결과가 두 번 와도 한 번만 바꾼다. 확인된 빌키인데 맞는 등록 시도가 없으면(다른 창에서 다시 등록함 등) 버린다(discardBillKey).
  */
 export async function completeBillingCardReturn(input: BillingCardReturn): Promise<BillingCardResult> {
   if (input.code !== "0000") {
@@ -91,7 +91,7 @@ export async function completeBillingCardReturn(input: BillingCardReturn): Promi
     return { ok: false, code: "INVALID_RESULT", message: "카드 등록 정보가 올바르지 않아요. 다시 등록해 주세요" };
   }
   const notFound = async () => {
-    await deleteBillKey(input.billKey, "등록 시도 없음");
+    await discardBillKey(input);
     return { ok: false as const, code: "REGISTRATION_NOT_FOUND", message: "카드 등록 요청을 찾을 수 없어요. 다시 등록해 주세요" };
   };
 
@@ -176,6 +176,26 @@ export async function purgeRemovedBillingCards(filter: { userId?: string } = {})
     purged++;
   }
   return purged;
+}
+
+/**
+ * 맞는 등록 시도가 없는 빌키를 버린다. 결제사 삭제가 실패해도 다시 지울 수 있게 정리 행(removed)을 먼저 남기고,
+ * 지우는 데 성공하면 행도 지운다. 남은 행은 매일 정기 작업이 다시 지운다(purgeRemovedBillingCards).
+ */
+async function discardBillKey(input: { mxId: string; custNo: string; billKey: string }) {
+  // 원래 등록 시도 행이 남아 있을 수 있어 회원번호에 표시를 붙여 겹치지 않게 한다. 동의 일시 칸에는 기록 시각을 넣는다.
+  const [row] = await db
+    .insert(billingCards)
+    .values({
+      provider: PROVIDER,
+      mxId: input.mxId,
+      custNo: `${input.custNo}:${nanoid(8)}`,
+      status: "removed",
+      billKey: input.billKey,
+      agreedAt: new Date(),
+    })
+    .returning({ id: billingCards.id });
+  if (await deleteBillKey(input.billKey, row.id)) await db.delete(billingCards).where(eq(billingCards.id, row.id));
 }
 
 /** 결제사에서 빌키를 지운다. 이미 없는 빌키도 지운 것으로 본다 */

@@ -257,6 +257,25 @@ describe("카드 등록 결과", () => {
     const result = await completeBillingCardReturn(input);
     assert.equal(!result.ok && result.code, "REGISTRATION_NOT_FOUND");
     assert.deepEqual(calls.map((c) => [c.url, c.body.billKey]), [[`${DEV}/bill/delete`, input.billKey]]);
+    assert.equal((await db.select().from(billingCards).where(eq(billingCards.billKey, input.billKey))).length, 0);
+  });
+
+  test("등록 시도가 없는 빌키를 결제사에서 못 지우면 정리 행을 남겨 정기 작업이 다시 지운다", async () => {
+    // 다른 창에서 등록을 다시 시작해 처음 등록 시도 행이 지워진 뒤, 처음 창의 결과가 늦게 온 경우
+    const u = await newUser();
+    const first = await pendingCard(u.id);
+    await db.delete(billingCards).where(eq(billingCards.custNo, first));
+    const input = registered(first);
+    mockFirstPay(() => new Error("timeout"));
+    const result = await completeBillingCardReturn(input);
+    assert.equal(!result.ok && result.code, "REGISTRATION_NOT_FOUND");
+    const [kept] = await db.select().from(billingCards).where(eq(billingCards.billKey, input.billKey));
+    assert.equal(kept?.status, "removed");
+
+    const calls = mockFirstPay(() => replied("0000"));
+    assert.ok((await purgeRemovedBillingCards()) >= 1);
+    assert.ok(calls.some((c) => c.url === `${DEV}/bill/delete` && c.body.billKey === input.billKey));
+    assert.equal((await db.select().from(billingCards).where(eq(billingCards.billKey, input.billKey))).length, 0);
   });
 });
 
