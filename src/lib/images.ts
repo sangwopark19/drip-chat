@@ -546,6 +546,9 @@ const TRANSLATE_INSTRUCTIONS = [
   "Output only the English prompt (max 120 words).",
 ].join(" ");
 
+/** 번역 시간 제한. 참조 편집 예산(240초)을 더해도 함수 시간(300초) 안에 들게 둔다. */
+const TRANSLATE_TIMEOUT_MS = 20_000;
+
 const TRANSLATE_TAG_INSTRUCTIONS = [
   "You convert a Korean prompt into tags for an Illustrious-XL anime illustration model trained on Danbooru tags.",
   TAG_RULES,
@@ -555,6 +558,7 @@ const TRANSLATE_TAG_INSTRUCTIONS = [
  * 사용자가 쓴 프롬프트에 한글이 있으면 이미지 모델이 알아듣는 영어(태그 프롬프트 모델이면 Danbooru 태그)로 옮긴다. 옮기지 못하면 그대로 쓴다.
  * 실측(2026-10-28, 같은 장면·시드): Z-Image Turbo는 한국어 프롬프트에서 머리·눈 색과 배경을 놓쳤고 WAI는 알아보지 못했다(Qwen Image만 알아들었다).
  * 노골적 수위의 성인 이미지는 일반 보조 모델이 돌려 쓰거나 거절하므로 무검열 모델로 옮긴다.
+ * 드립을 차감한 뒤 부르므로 번역이 멈춰도 이미지 생성·환불까지 함수 시간(300초) 안에 끝나게 짧게 끊고 원문으로 그린다(`TRANSLATE_TIMEOUT_MS`).
  */
 export async function imageModelPrompt(prompt: string, opts: { tags: boolean; uncensored: boolean; usage?: UsageScope }) {
   if (!HANGUL.test(prompt) || isMockMode()) return prompt;
@@ -569,6 +573,7 @@ export async function imageModelPrompt(prompt: string, opts: { tags: boolean; un
         temperature: 0.2,
         maxOutputTokens: 400,
         providerOptions,
+        abortSignal: AbortSignal.timeout(TRANSLATE_TIMEOUT_MS),
       },
       { kind: "image_prompt", ...opts.usage },
     );
