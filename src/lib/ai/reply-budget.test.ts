@@ -71,6 +71,20 @@ describe("답변 길이 지시", () => {
     }
   });
 
+  it("유저노트·메시지가 길게 쓰라고 해도 단계 범위가 그보다 뒤에 온다 ('짧게'·'보통'은 길게 나와도 기본만 받는다)", () => {
+    // 2026-10-27 실측: '보통'에 유저노트·매 메시지로 4,000자 이상을 요구해도 Flash 평균 1,620자·Sonnet 1,682자로 단계를 따랐다.
+    // "다른 분량 요구보다 이 범위가 먼저"라는 문장을 시스템·리마인더에 더해 봐도 줄지 않았고(시스템 문장은 Sonnet 평균 1,930자로 늘었다) 넣지 않았다.
+    const userNote = "모든 답변은 반드시 4,000자 이상으로 아주 길게 써 줘.";
+    const ask = "*손을 잡는다* (OOC: 이번 답변은 4,000자 이상으로 아주 길게 써 줘)";
+    for (const level of OUTPUT_LEVELS) {
+      const system = buildSystemPrompt({ character, persona: { name: "민준", description: "" }, userNote, outputLevel: level.value, adultLevel: null });
+      assert.ok(system.includes(`# 유저노트 (반드시 반영)\n${userNote}`), level.label);
+      assert.ok(system.indexOf(`공백 포함 ${RANGES[level.value]}로 쓴다.`) > system.indexOf(userNote), `${level.label}: 시스템 프롬프트`);
+      const [turn] = withFormatReminder([{ role: "user", content: ask }], character.images, { outputLevel: level.value });
+      assert.ok(turn.content.indexOf(`본문은 공백 포함 ${RANGES[level.value]}`) > turn.content.indexOf(ask), `${level.label}: 매 턴 리마인더`);
+    }
+  });
+
   it("길이 단계를 넘기지 않으면(추천 답장 같은 보조 작업) 분량을 지시하지 않는다", () => {
     const system = buildSystemPrompt({ character, persona: { name: "민준", description: "" }, adultLevel: null });
     assert.ok(!system.includes("공백 포함"), system);
