@@ -4,7 +4,7 @@ import { listEnabledModels } from "@/lib/ai/models";
 import { sceneEditModels } from "@/lib/chat/scene-image";
 import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
 import { listImageModels } from "@/lib/images";
-import { paymentProvider } from "@/lib/payments";
+import { firstPayTestMode, paymentProviderFor } from "@/lib/payments";
 import { getAutoRecharge } from "@/lib/queries/wallet";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
 import { getSetting } from "@/lib/settings";
@@ -18,8 +18,8 @@ import { PurchaseButton } from "./purchase-dialog";
 import { StoreSection } from "./section";
 
 export async function ChargeTab({ userId }: { userId: string }) {
-  const provider = paymentProvider();
   const viewer = await getCurrentUser();
+  const provider = paymentProviderFor(viewer);
   const [autoRecharge, models, imageModels, editModels, editCost] = await Promise.all([
     getAutoRecharge(userId),
     listEnabledModels(),
@@ -31,7 +31,7 @@ export async function ChargeTab({ userId }: { userId: string }) {
 
   return (
     <div className="flex flex-col gap-5">
-      <ProviderBanner provider={provider} />
+      <ProviderBanner provider={provider} test={firstPayTestMode()} />
 
       <StoreSection title={`${POINT_NAME} 충전`} description={`1${POINT_NAME}은 약 1원이에요. 충전한 ${POINT_NAME}과 충전 보너스는 유효기간이 없어요.`}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">

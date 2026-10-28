@@ -1,0 +1,51 @@
+import { completeFirstPayReturn, type FirstPayResult } from "@/lib/payments";
+
+/*
+ * 퍼스트페이 결제창 returnUrl. 인증이 끝나면 결제창이 이 주소로 결과를 폼 POST한다(application/x-www-form-urlencoded).
+ * 교차 사이트 POST라 로그인 쿠키가 오지 않으므로 주문번호로 처리하고, 결과 화면(GET)으로 303 이동시켜 거기서 로그인 세션으로 보여 준다.
+ */
+
+// 승인(최대 30초)과 망취소(최대 30초)가 이어질 수 있다.
+export const maxDuration = 90;
+
+const FIELDS = ["mxId", "mxIssueNo", "amount", "code", "message", "fdTid", "approvalUrl"] as const;
+
+function resultUrl(req: Request, result: FirstPayResult) {
+  // 다른 요청이 승인 중이면 실패로 보내지 않고 결과 화면에서 확인 중으로 보여 준다.
+  const success = result.ok || result.code === "PROCESSING";
+  const url = new URL(success ? "/store/payment/success" : "/store/payment/fail", req.url);
+  if (result.orderId) url.searchParams.set("orderId", result.orderId);
+  if (!success) {
+    url.searchParams.set("code", result.code.slice(0, 64));
+    url.searchParams.set("message", result.message.slice(0, 200));
+  }
+  return url;
+}
+
+export async function POST(req: Request) {
+  const form = await req.formData().catch(() => null);
+  const field = (key: (typeof FIELDS)[number]) => {
+    const value = form?.get(key);
+    return typeof value === "string" ? value.trim().slice(0, 1024) : "";
+  };
+  const input = Object.fromEntries(FIELDS.map((key) => [key, field(key)])) as Record<(typeof FIELDS)[number], string>;
+
+  let result: FirstPayResult;
+  try {
+    result = await completeFirstPayReturn(input);
+  } catch (err) {
+    console.error("[firstpay:return]", err);
+    result = {
+      ok: false,
+      orderId: input.mxIssueNo || null,
+      code: "SERVER_ERROR",
+      message: "결제 결과를 처리하지 못했어요. 결제 내역을 확인하고, 금액이 빠져나갔다면 고객센터로 알려 주세요",
+    };
+  }
+  return Response.redirect(resultUrl(req, result), 303);
+}
+
+/** 주소를 직접 열면 상점으로 보낸다 */
+export function GET(req: Request) {
+  return Response.redirect(new URL("/store", req.url), 303);
+}

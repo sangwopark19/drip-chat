@@ -99,7 +99,12 @@ const FEEDBACK_REASON_LABEL: Record<string, string> = {
 export const feedbackReasonLabel = (code: string) => FEEDBACK_REASON_LABEL[code] ?? code;
 
 export const ORDER_STATUS_LABEL: Record<string, string> = { pending: "결제 대기", paid: "결제 완료", failed: "실패", canceled: "취소" };
-export const ORDER_PROVIDER_LABEL: Record<string, string> = { toss: "토스페이먼츠", mock: "모의 결제" };
+export const ORDER_PROVIDER_LABEL: Record<string, string> = {
+  firstpay: "KPN 퍼스트페이",
+  firstpay_test: "KPN 퍼스트페이(테스트)",
+  toss: "토스페이먼츠",
+  mock: "모의 결제",
+};
 export const ORDER_KIND_LABEL: Record<string, string> = { charge: "충전", pass: "패스" };
 
 export const PAYOUT_STATUS_LABEL: Record<string, string> = { requested: "신청", paid: "지급 완료", rejected: "반려" };

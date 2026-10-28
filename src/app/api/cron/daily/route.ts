@@ -7,6 +7,7 @@ import { pruneRoomEvents } from "@/lib/chat/room-events";
 import { REJOIN_BLOCK_DAYS } from "@/lib/config";
 import { refreshCreatorGrade, settleCreatorEarnings } from "@/lib/creator";
 import { expirePointLots, kstDay, shiftDay } from "@/lib/points";
+import { recoverStaleFirstPayOrders } from "@/lib/payments";
 import { pruneRateLimits } from "@/lib/rate-limit";
 
 export const maxDuration = 300;
@@ -14,7 +15,7 @@ export const maxDuration = 300;
 /**
  * 매일 09:00 KST(00:00 UTC) 실행 (vercel.json crons).
  * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트) 정리
- * → AI 원가 계산용 Venice 단가 갱신.
+ * → 승인 도중 멈춘 퍼스트페이 주문 망취소 → AI 원가 계산용 Venice 단가 갱신.
  * Vercel은 CRON_SECRET이 있으면 Authorization: Bearer <CRON_SECRET>을 붙여 호출한다.
  */
 export async function GET(req: Request) {
@@ -53,11 +54,17 @@ export async function GET(req: Request) {
       ),
     );
 
+  // 결제창 승인 도중 함수가 멈춰 대기로 남은 주문은 망취소하고 실패로 정리한다 (결제사 응답 실패가 다른 작업을 막지 않게).
+  const firstPayRecovered = await recoverStaleFirstPayOrders().catch((err: unknown) => {
+    console.error("[cron] 퍼스트페이 멈춘 주문 정리 실패", err);
+    return null;
+  });
+
   // 단가 갱신이 실패해도 다른 작업 결과는 그대로 돌려준다 (기존 단가로 계속 계산한다).
   const prices = await syncVenicePrices().catch((err: unknown) => {
     console.error("[cron] Venice 단가 갱신 실패", err);
     return null;
   });
 
-  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, prices });
+  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, firstPayRecovered, prices });
 }
