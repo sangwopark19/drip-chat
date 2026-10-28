@@ -25,7 +25,9 @@ function pick(value: string | string[] | undefined) {
 }
 
 /**
- * 토스페이먼츠 successUrl. 쿼리(paymentKey, orderId, amount)를 받아 서버에서 주문 금액과 대조한 뒤 승인한다.
+ * 결제 결과 화면.
+ * - 토스페이먼츠 successUrl: 쿼리(paymentKey, orderId, amount)를 받아 서버에서 주문 금액과 대조한 뒤 승인한다.
+ * - 퍼스트페이: returnUrl(/api/payments/firstpay/return)에서 승인까지 끝낸 뒤 orderId만 붙여 이리로 보낸다.
  * 이미 승인된 주문이면 다시 승인하지 않고 결과만 보여 준다(새로고침해도 안전).
  */
 async function SuccessContent({ searchParams }: { searchParams: PageProps<"/store/payment/success">["searchParams"] }) {
@@ -42,8 +44,10 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
   }
 
   let error: string | null = null;
-  if (order.status === "pending") {
-    if (order.provider !== "toss" || !paymentKey || !Number.isSafeInteger(amount)) {
+  if (order.status === "pending" && order.provider !== "toss") {
+    error = "결제를 확인하는 중이에요. 잠시 뒤 이 화면을 새로고침하거나 결제 내역에서 확인해 주세요.";
+  } else if (order.status === "pending") {
+    if (!paymentKey || !Number.isSafeInteger(amount)) {
       error = "결제 정보가 올바르지 않아요.";
     } else {
       try {

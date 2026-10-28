@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { abandonTossCheckout, purchaseMock, startTossCheckout } from "@/lib/actions/store";
+import { abandonTossCheckout, purchaseMock, startFirstPayCheckout, startTossCheckout } from "@/lib/actions/store";
 import type { PaymentProvider } from "@/lib/payments";
 import { cn } from "@/lib/utils";
 import { won } from "./format";
@@ -22,8 +22,24 @@ export type PurchaseItem = {
   details?: string[];
 };
 
+/** 결제창으로 이동하는 동안 버튼을 돌게 두는 시간. 이동이 막히면 이 뒤에 다시 누를 수 있다 */
+const REDIRECT_WAIT_MS = 15_000;
+
+/** 휴대폰·태블릿이면 퍼스트페이 모바일 결제창을 쓴다 */
+function prefersMobileCheckout() {
+  return window.matchMedia("(max-width: 767px), (pointer: coarse)").matches;
+}
+
+const DESCRIPTION: Record<PaymentProvider, string> = {
+  firstpay: "한국결제네트웍스(KPN) 결제창에서 신용카드로 결제해요.",
+  toss: "토스페이먼츠 결제창에서 카드로 결제해요.",
+  mock: "테스트 환경이에요. 실제 결제 없이 바로 지급돼요.",
+  none: "지금은 결제할 수 없어요.",
+};
+
 /**
  * 구매 버튼 + 확인 다이얼로그.
+ * - firstpay: 서버에서 주문과 결제창 URL을 만든 뒤 그 주소로 이동한다 (승인은 returnUrl에서 서버가 처리)
  * - toss: 서버에서 주문을 만든 뒤 토스페이먼츠 결제창을 연다 (승인은 successUrl에서 서버가 처리)
  * - mock: 결제 없이 바로 지급한다 (테스트 환경)
  * - none: 버튼을 비활성화한다
@@ -58,6 +74,17 @@ export function PurchaseButton({
         toast.success(`${result.data.orderName} 결제가 완료됐어요`, { description: "모의 결제라 실제로 청구되지 않아요." });
         setOpen(false);
         setAgreed(false);
+        return;
+      }
+
+      if (provider === "firstpay") {
+        const checkout = await startFirstPayCheckout({ kind: item.kind, productId: item.productId });
+        if (!checkout.ok) return void toast.error(checkout.error);
+        setOpen(false);
+        setAgreed(false);
+        // 결제가 끝나면 결제창이 결과 화면으로 돌려보낸다.
+        window.location.assign(prefersMobileCheckout() ? checkout.data.mobileUrl : checkout.data.pcUrl);
+        await new Promise((resolve) => setTimeout(resolve, REDIRECT_WAIT_MS));
         return;
       }
 
@@ -98,9 +125,7 @@ export function PurchaseButton({
               {mock ? <FlaskConical className="size-4 text-amber-300" /> : <CreditCard className="size-4 text-primary" />}
               {mock ? "모의 결제" : "결제하기"}
             </DialogTitle>
-            <DialogDescription>
-              {mock ? "테스트 환경이에요. 실제 결제 없이 바로 지급돼요." : "토스페이먼츠 결제창에서 카드로 결제해요."}
-            </DialogDescription>
+            <DialogDescription>{DESCRIPTION[provider]}</DialogDescription>
           </DialogHeader>
 
           <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-muted/30 p-3.5">

@@ -1,8 +1,9 @@
 import { CalendarPlus, Clock, Infinity as InfinityIcon, Sparkles, Ticket, type LucideIcon } from "lucide-react";
 import { CHECKIN_PLUS_BONUS, MEMORY_CHUNKS_BASE, POINT_NAME } from "@/lib/config";
 import { PASS_KIND_INFO, PASS_PRODUCTS, type PassKind } from "@/lib/passes";
-import { paymentProvider } from "@/lib/payments";
+import { firstPayTestMode, paymentProviderFor } from "@/lib/payments";
 import { getOwnedPasses, getPassHistory, type OwnedPass } from "@/lib/queries/wallet";
+import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { formatDateTime, formatDuration, won } from "./format";
 import { PassHistoryList } from "./pass-history";
@@ -20,14 +21,14 @@ const KIND_PERK: Record<PassKind, string> = {
 };
 
 export async function PassTab({ userId }: { userId: string }) {
-  const provider = paymentProvider();
-  const [owned, history] = await Promise.all([getOwnedPasses(userId), getPassHistory(userId, 20)]);
+  const [owned, history, viewer] = await Promise.all([getOwnedPasses(userId), getPassHistory(userId, 20), getCurrentUser()]);
+  const provider = paymentProviderFor(viewer);
   const ownedByKind = new Map(owned.map((o) => [o.kind, o]));
   const kinds = Object.keys(PASS_KIND_INFO) as PassKind[];
 
   return (
     <div className="flex flex-col gap-5">
-      <ProviderBanner provider={provider} />
+      <ProviderBanner provider={provider} test={firstPayTestMode()} />
 
       <StoreSection title="보유 이용권">
         {owned.length === 0 ? (

@@ -37,6 +37,7 @@ import {
 import { creatorStats } from "@/lib/creator";
 import { pinnedTagOf } from "@/lib/discover";
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
+import { TEST_ORDER_PROVIDERS } from "@/lib/payments";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
 import { getSetting, type SettingKey } from "@/lib/settings";
 
@@ -98,6 +99,7 @@ export async function adminDashboard() {
   const todayStart = kstStart(today);
   const weekStart = kstStart(shiftDay(today, -6));
   const t = todayStart.toISOString();
+  const testOrder = inArray(orders.provider, [...TEST_ORDER_PROVIDERS]);
 
   const [signups, activity, revenue, drip, images, pending, modelUsage, feedback, modelNames] = await Promise.all([
     db
@@ -119,10 +121,11 @@ export async function adminDashboard() {
       .where(and(eq(messages.role, "user"), gte(messages.createdAt, weekStart), notBranchCopy)),
     db
       .select({
-        today: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.paidAt} >= ${t}::timestamptz and ${orders.provider} <> 'mock'), 0)::bigint`.mapWith(Number),
-        week: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.provider} <> 'mock'), 0)::bigint`.mapWith(Number),
-        weekOrders: sql<number>`count(*) filter (where ${orders.provider} <> 'mock')::int`,
-        mockWeek: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.provider} = 'mock'), 0)::bigint`.mapWith(Number),
+        // 모의 결제·퍼스트페이 개발계(가상 승인)는 매출에서 빼고 따로 보여 준다
+        today: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.paidAt} >= ${t}::timestamptz and not ${testOrder}), 0)::bigint`.mapWith(Number),
+        week: sql<number>`coalesce(sum(${orders.amount}) filter (where not ${testOrder}), 0)::bigint`.mapWith(Number),
+        weekOrders: sql<number>`count(*) filter (where not ${testOrder})::int`,
+        mockWeek: sql<number>`coalesce(sum(${orders.amount}) filter (where ${testOrder}), 0)::bigint`.mapWith(Number),
       })
       .from(orders)
       .where(and(eq(orders.status, "paid"), gte(orders.paidAt, weekStart))),
@@ -1058,7 +1061,7 @@ export async function adminPayouts(status: PayoutStatus, page: number) {
 
 export const ORDER_STATUSES = ["all", "pending", "paid", "failed", "canceled"] as const;
 export type OrderStatusFilter = (typeof ORDER_STATUSES)[number];
-export const ORDER_PROVIDERS = ["all", "toss", "mock"] as const;
+export const ORDER_PROVIDERS = ["all", "firstpay", "firstpay_test", "toss", "mock"] as const;
 export type OrderProviderFilter = (typeof ORDER_PROVIDERS)[number];
 
 export async function adminOrders(opts: { q: string; status: OrderStatusFilter; provider: OrderProviderFilter; page: number }) {

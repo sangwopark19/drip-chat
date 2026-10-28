@@ -74,7 +74,7 @@ async function Dashboard() {
           <StatCard
             label="오늘 매출"
             value={`${num(d.revenue.today)}원`}
-            sub={`7일 ${num(d.revenue.week)}원 · ${num(d.revenue.weekOrders)}건${d.revenue.mockWeek ? ` (모의 ${num(d.revenue.mockWeek)}원 별도)` : ""}`}
+            sub={`7일 ${num(d.revenue.week)}원 · ${num(d.revenue.weekOrders)}건${d.revenue.mockWeek ? ` (모의·테스트 ${num(d.revenue.mockWeek)}원 별도)` : ""}`}
             href="/admin/orders?status=paid"
           />
           <StatCard

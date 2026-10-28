@@ -19,7 +19,8 @@
 
 - 비밀: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `VENICE_API_KEY`
 - 일반: `BETTER_AUTH_URL=https://drip-chat.vercel.app`, `DATABASE_POOL_MAX=5`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다)
-- 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_COMPANY_*`, `NEXT_PUBLIC_SUPPORT_EMAIL`
+- 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `FIRSTPAY_MX_ID`·`FIRSTPAY_PASS_KEY`·`FIRSTPAY_ENV`·`FIRSTPAY_TEST_EMAILS`(KPN 퍼스트페이 결제), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_COMPANY_*`(`_PHONE` 포함), `NEXT_PUBLIC_SUPPORT_EMAIL`
+- KPN 심사 기간(실 MID 발급 전)에는 개발계 테스트 값(`FIRSTPAY_MX_ID=testcorp`, 개발자센터 공개 passKey, `FIRSTPAY_ENV` 비움)과 `FIRSTPAY_TEST_EMAILS`(심사용 TEST 계정)를 넣으면 그 계정과 관리자만 KPN 결제창을 볼 수 있고 실제로 청구되지 않습니다. 실 MID를 받으면 값을 바꾸고 `FIRSTPAY_ENV=product`로 둡니다. 카드사 심사는 사이트 하단 사업자 정보(상호·대표자·사업자등록번호·주소·유선 대표전화)도 확인하므로 `NEXT_PUBLIC_COMPANY_*`를 함께 채웁니다(빌드 때 들어가므로 다시 배포).
 
 값을 바꾼 뒤에는 다시 배포해야 반영됩니다(`vercel deploy --prod`).
 

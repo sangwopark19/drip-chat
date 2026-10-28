@@ -14,7 +14,7 @@ AI 캐릭터 롤플레이 채팅 서비스. 배포·운영 절차는 [DEPLOYMENT
 | 이미지·음성 | Venice `/image/generate`, `/audio/speech` (`lib/ai/venice-media.ts`) | 키가 없으면 모의 이미지(SVG), 음성은 비활성 |
 | 임베딩 | Venice `text-embedding-multilingual-e5-large-instruct` | 세부기억 검색. 없으면 키워드 겹침 |
 | 파일 | `lib/storage` (local / supabase / s3) | 업로드: `POST /api/upload` |
-| 결제 | 토스페이먼츠 결제창 v2 / 모의 결제 / 비활성 (`lib/payments.ts`) | 키·환경 변수로 결정. successUrl·failUrl은 `/store/payment/success|fail` |
+| 결제 | KPN 퍼스트페이 결제창(API 방식) / 토스페이먼츠 결제창 v2 / 모의 결제 / 비활성 (`lib/payments.ts`, `lib/firstpay.ts`) | 키·환경 변수로 결정. 퍼스트페이 returnUrl은 `POST /api/payments/firstpay/return`, 결과 화면은 `/store/payment/success|fail` |
 | 메일 | Resend HTTP API (`lib/mail.ts`) | 키가 없으면 서버 로그에 링크 |
 | 정기 작업 | Vercel Cron `GET /api/cron/daily` (매일 09:00 KST) | `CRON_SECRET` 필요 |
 
@@ -40,6 +40,7 @@ src/
     points.ts          드립 지갑 (paid/bonus 묶음)
     passes.ts          이용권
     payments.ts        주문·결제·자동 충전
+    firstpay.ts        KPN 퍼스트페이 결제창 URL·승인·망취소 API
     notifications.ts   알림
     badges.ts          업적 배지
     creator.ts         크리에이터 등급·스타·일일 정산
@@ -81,6 +82,7 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 - **이미지 가격**: 이미지 모델 가격(`image_models.cost`)과 참조 편집 장면 이미지 정가(`chatImageEditCost`)는 장당 매출총이익률 약 50%(유료 드립 1개 총매출 0.909원, 1달러 1,400원) 기준이다(2026-10 인상: 제작 35~310드립, 참조 편집 230드립, 성인 장면 `qwen-image-3` 130드립). 자동 생성 할인은 17%(`AUTO_IMAGE_DISCOUNT` 0.174, `autoImageCost`로 230 → 190드립)이고, 화면 표시와 차감이 같은 함수를 쓴다. 시드는 이미 있는 모델을 덮어쓰지 않으므로 운영 가격은 DB에서 따로 바꾼다.
 - **이용권**(`user_passes`): 무제한 이용권(스탠다드 모델 기본 차감 면제), 출석 플러스(출석 보너스 추가), 메모리+(세부기억). 같은 종류를 다시 사면 만료 시각부터 이어 붙인다.
 - **주문**(`orders`): 금액은 서버 상품 정의로만 정한다. 토스페이먼츠는 successUrl의 금액을 주문과 대조한 뒤 승인 API를 호출한다. 지급(`fulfillOrder`)은 pending → paid 전환에 성공한 요청만 수행해 중복 지급을 막는다.
+- **퍼스트페이(KPN)**: 서버 액션이 주문을 만들고 결제창 URL(`payments_url`, PC·모바일)을 받아 브라우저를 보낸다. 신용카드만 열고 간편결제는 끈다(별도 계약, 개발계에서도 일부 실출금). 인증이 끝나면 결제창이 `POST /api/payments/firstpay/return`으로 폼을 보내는데, 교차 사이트 POST라 로그인 쿠키가 없으므로 주문번호(`mxIssueNo` = 주문 ID)로 주문을 찾고 가맹점·금액을 대조한 뒤, 인증 거래번호로 주문을 먼저 잡아 한 요청만 승인(`approvalUrl`, 결제창 서버 주소만 허용)하게 한다. 승인 응답을 못 받았거나 승인 뒤 지급에 실패하면 망취소(`netCancelFlag=Y`)하고, 결과 화면으로 303 이동한다. 주문일시(`mxIssueDate`)는 주문 생성 시각(KST)에서 만들어 취소 때 같은 값을 쓴다. `FIRSTPAY_ENV`가 `product`가 아니면 개발계(가상 승인)라 주문 결제사를 `firstpay_test`로 적어 매출에서 빼고, 운영 빌드에서는 관리자와 `FIRSTPAY_TEST_EMAILS` 계정만 결제할 수 있다(`paymentProviderFor`).
 - **스타**(크리에이터 수익, 1스타 ≈ 1원): 다른 사용자가 내 캐릭터 대화에 쓴 **유료 드립**(`messages.paidCost`) × 등급별 적립률(+드립 온리 가산)을 매일 전날분으로 정산한다(`creator_earnings` 기본키로 중복 방지). 후원은 70%가 스타로 적립된다. 스타는 드립으로 교환하거나 정산 신청할 수 있다.
 - **크리에이터 등급**: 공개 캐릭터 수·유료 대화 수·팔로워 수로 정한다. 유료 대화 수는 정산과 같은 거래 원장에서 다른 사용자가 전체 공개(`visibility = "public"`) 중인 내 캐릭터에 유료 드립을 쓴 `chat` 거래 수에서 유료 몫을 돌려받은 `refund` 거래 수를 뺀 값이다(`countPaidChats`). 링크 공개·비공개 캐릭터, 본인 대화, 보너스 드립만 쓴 대화, 무료 모델·무제한 이용권 대화는 세지 않는다. `characters.chatCount`는 화면 표시용 단순 대화 수라 등급에 쓰지 않는다.
 

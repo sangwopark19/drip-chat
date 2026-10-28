@@ -4,7 +4,7 @@ import { formatDateTime, num } from "@/components/admin/format";
 import { AdminHeader, AdminSkeleton, adminHref, EmptyState, FilterChips, Pager, Pill, SearchBox, TableFrame, UserCell } from "@/components/admin/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ORDER_KIND_LABEL, ORDER_PROVIDER_LABEL, ORDER_STATUS_LABEL } from "@/lib/actions/admin-options";
-import { paymentProvider } from "@/lib/payments";
+import { firstPayTestMode, paymentProvider } from "@/lib/payments";
 import {
   adminOrders,
   ORDER_PROVIDERS,
@@ -40,6 +40,8 @@ async function OrderList({ searchParams }: { searchParams: PageProps<"/admin/ord
   const provider = pick(sp.provider, ORDER_PROVIDERS, "all");
   const page = parsePage(sp.page);
   const { items, hasNext, totals } = await adminOrders({ q, status, provider, page });
+  const active = paymentProvider();
+  const current = active === "firstpay" && firstPayTestMode() ? "firstpay_test" : active;
 
   const href = (patch: { status?: OrderStatusFilter; provider?: OrderProviderFilter; page?: number }) => {
     const s = patch.status ?? status;
@@ -65,7 +67,7 @@ async function OrderList({ searchParams }: { searchParams: PageProps<"/admin/ord
         <p className="text-sm text-muted-foreground">
           조건에 맞는 주문 {num(totals.count)}건 · 결제 완료 {num(totals.paidCount)}건 {num(totals.paidAmount)}원 · 현재 결제사{" "}
           <span className="font-medium text-foreground">
-            {paymentProvider() === "none" ? "없음(결제 꺼짐)" : (ORDER_PROVIDER_LABEL[paymentProvider()] ?? paymentProvider())}
+            {current === "none" ? "없음(결제 꺼짐)" : (ORDER_PROVIDER_LABEL[current] ?? current)}
           </span>
         </p>
       </div>

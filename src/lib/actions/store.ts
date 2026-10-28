@@ -2,13 +2,24 @@
 
 import { createHash } from "node:crypto";
 import { refresh } from "next/cache";
+import { headers } from "next/headers";
 import { z } from "zod";
 import { db } from "@/db";
 import { autoRecharges } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { FirstPayError, requestFirstPayWindow } from "@/lib/firstpay";
 import { isSuspended } from "@/lib/moderation";
 import { findPassProduct } from "@/lib/passes";
-import { createOrder, failOrder, findChargeProduct, paymentProvider, PaymentError, payMock, type OrderKind } from "@/lib/payments";
+import {
+  createOrder,
+  failOrder,
+  findChargeProduct,
+  paymentProvider,
+  paymentProviderFor,
+  PaymentError,
+  payMock,
+  type OrderKind,
+} from "@/lib/payments";
 import { getBalance } from "@/lib/points";
 import { HISTORY_FILTERS, listPointHistory } from "@/lib/queries/wallet";
 import { rateLimit } from "@/lib/rate-limit";
@@ -114,6 +125,50 @@ export async function abandonTossCheckout(input: { orderId: string; code?: strin
   const reason = [input.code, input.message].filter(Boolean).join(": ").slice(0, 300) || "결제 취소";
   await failOrder(orderId.data, current.id, reason);
   return ok(undefined);
+}
+
+export type FirstPayCheckout = { orderId: string; pcUrl: string; mobileUrl: string };
+
+/** 결제창이 인증 결과를 보낼 주소. 서버 액션은 Next가 Origin과 Host가 같은지 확인하므로 요청 Origin을 쓴다 */
+async function firstPayReturnUrl() {
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host");
+  const origin = h.get("origin") ?? (host ? `${h.get("x-forwarded-proto") ?? "https"}://${host}` : process.env.BETTER_AUTH_URL);
+  if (!origin) throw new PaymentError("결제 주소를 만들지 못했어요");
+  return new URL("/api/payments/firstpay/return", origin).toString();
+}
+
+/**
+ * 퍼스트페이(KPN): 주문을 먼저 저장하고 결제창 URL을 받아 돌려준다. 브라우저가 그 주소로 이동하고,
+ * 인증이 끝나면 결제창이 /api/payments/firstpay/return 으로 결과를 보내 서버가 승인한다.
+ */
+export async function startFirstPayCheckout(input: { kind: OrderKind; productId: string }): Promise<ActionResult<FirstPayCheckout>> {
+  const parsed = productSchema.safeParse(input);
+  if (!parsed.success || !productExists(parsed.data.kind, parsed.data.productId)) return fail("존재하지 않는 상품입니다");
+  const auth = await buyer();
+  if (!auth.current) return fail(auth.error);
+  if (paymentProviderFor(auth.current) !== "firstpay") return fail("지금은 카드 결제를 이용할 수 없어요");
+
+  let orderId: string | null = null;
+  try {
+    const order = await createOrder(auth.current.id, parsed.data.kind, parsed.data.productId);
+    orderId = order.id;
+    const urls = await requestFirstPayWindow({
+      orderId: order.id,
+      createdAt: order.createdAt,
+      orderName: order.orderName,
+      amount: order.amount,
+      returnUrl: await firstPayReturnUrl(),
+      custName: auth.current.name,
+      email: auth.current.email,
+    });
+    return ok({ orderId: order.id, ...urls });
+  } catch (err) {
+    if (orderId) await failOrder(orderId, auth.current.id, err instanceof Error ? err.message : "결제창 호출 실패");
+    if (err instanceof PaymentError || err instanceof FirstPayError) return fail(err.message);
+    console.error("[store:firstpay]", err);
+    return fail("결제창을 열지 못했어요. 잠시 후 다시 시도해 주세요");
+  }
 }
 
 // ── 자동 충전 ─────────────────────────────────────────────────────────
