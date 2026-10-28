@@ -1,5 +1,5 @@
 # PR과 main 푸시마다 코드 검사와 DB 마이그레이션 리허설을 돌린다.
-# 운영 배포(vercel deploy --prod)와 운영 DB 마이그레이션은 여기서 하지 않는다 (docs/DEPLOYMENT.md).
+# 운영 DB 마이그레이션과 운영 승격은 여기서 하지 않는다. 손으로 실행하는 deploy.yml(운영 반영)이 맡는다 (docs/DEPLOYMENT.md).
 name: CI
 
 on:

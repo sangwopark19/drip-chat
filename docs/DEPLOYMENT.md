@@ -22,7 +22,7 @@
 - 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `FIRSTPAY_ENV=product`(실 MID·passKey로 바꿀 때), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_COMPANY_PHONE`(유선 대표전화, 카드사 심사 필수)·`_EMAIL`·`_ECOMMERCE_NO`, `NEXT_PUBLIC_SUPPORT_EMAIL`
 - KPN 심사 기간(실 MID 발급 전)에는 개발계 테스트 값(`FIRSTPAY_MX_ID=testcorp`, 개발자센터 공개 passKey, `FIRSTPAY_ENV` 비움)과 `FIRSTPAY_TEST_EMAILS`(심사용 TEST 계정)를 넣으면 그 계정과 관리자만 KPN 결제창을 볼 수 있고 실제로 청구되지 않습니다. 실 MID를 받으면 값을 바꾸고 `FIRSTPAY_ENV=product`로 둡니다. 카드사 심사는 사이트 하단 사업자 정보(상호·대표자·사업자등록번호·주소·유선 대표전화)도 확인하므로 `NEXT_PUBLIC_COMPANY_*`를 함께 채웁니다(빌드 때 들어가므로 다시 배포).
 
-값을 바꾼 뒤에는 다시 배포해야 반영됩니다(`vercel deploy --prod`).
+값을 바꾼 뒤에는 다시 배포해야 반영됩니다([배포 절차](#배포-절차)의 '환경 변수를 바꾼 뒤').
 
 `RESEND_API_KEY`가 없으면 이메일 인증 메일을 보낼 수 없어서, 가입 축하 드립과 출석·룰렛·쿠폰·친구 초대 보상의 이메일 인증 조건이 꺼집니다. 다계정 보상 남용을 막으려면 이 키와 `MAIL_FROM`을 넣으세요. 넣으면 그때부터 이메일로 가입한 계정은 인증을 마친 뒤 가입 축하 드립을 받습니다.
 
@@ -30,7 +30,7 @@
 
 ## 배포 설정 파일
 
-- `vercel.json`: `framework: "nextjs"`를 명시합니다. CLI로 만든 프로젝트는 프리셋이 `Other`로 잡혀 정적 `public` 폴더만 배포될 수 있습니다.
+- `vercel.json`: `framework: "nextjs"`를 명시합니다. CLI로 만든 프로젝트는 프리셋이 `Other`로 잡혀 정적 `public` 폴더만 배포될 수 있습니다. `git.deploymentEnabled`는 Git 연동 배포를 `main`에서만 만듭니다(`**`는 `ps/feat/...`처럼 `/`가 든 브랜치까지 막고, 여러 규칙이 맞으면 하나라도 `true`인 쪽이 이깁니다). CLI 배포에는 영향이 없습니다.
 - `.vercelignore`: CLI 배포 때 `.env*`(로컬 비밀값·localhost 주소), `.data`(로컬 DB), 빌드 산출물을 올리지 않습니다. `.env.local`이 올라가면 Vercel에 없는 값(예: `BETTER_AUTH_URL=http://localhost:3000`)이 빌드에 섞입니다.
 - 설치: Vercel 빌드는 lockfile을 보고 `pnpm install`을 돌려 devDependencies까지 설치합니다(프로젝트에 `NODE_ENV=production`이 없을 때). 빌드에만 쓰는 Tailwind(`tailwindcss`·`@tailwindcss/turbopack`), `shadcn`(`globals.css`가 불러오는 `shadcn/tailwind.css`), TypeScript가 devDependencies에 있으므로 Vercel 환경 변수에 `NODE_ENV`를 넣거나 설치 명령을 `pnpm install --prod`로 바꾸지 않습니다. 이 패키지들은 서버 추적(nft)에 들어가지 않습니다.
 
@@ -45,7 +45,7 @@
 
 ## CI (GitHub Actions)
 
-`.github/workflows/ci.yml`이 PR과 `main` 푸시마다 두 작업을 돌립니다. 운영 배포와 운영 DB 마이그레이션은 하지 않으므로 아래 배포 절차는 그대로입니다.
+`.github/workflows/ci.yml`이 PR과 `main` 푸시마다 두 작업을 돌립니다. 운영 DB 마이그레이션과 승격은 하지 않습니다. 그 일은 손으로 실행하는 `운영 반영` 워크플로가 맡습니다(아래 배포 절차).
 
 - **린트·타입·테스트·빌드**: `pnpm install --frozen-lockfile` 후 `pnpm lint`·`pnpm typecheck`·`pnpm test`·`pnpm build`. Node.js 24(Vercel 프로젝트와 같음), pnpm은 `package.json`의 `packageManager` 버전입니다. 빌드는 DB 없이 돌고, Better Auth 비밀값은 CI 전용 자리값입니다.
 - **마이그레이션 리허설 (Postgres 17)**: 운영 Supabase와 같은 메이저 버전의 빈 DB에서 확인합니다.
@@ -64,6 +64,40 @@
 
 ## 배포 절차
 
+운영 반영은 GitHub Actions의 `운영 반영` 워크플로(`.github/workflows/deploy.yml`)로 합니다. Vercel Git 연동이 `main` 커밋마다 운영 빌드를 만들어 **대기(Staged)** 상태로 둡니다(운영 도메인 자동 연결 끔). 사용자가 이 워크플로를 실행해야 운영 DB 마이그레이션과 승격(promote)이 이뤄지므로, 워크플로 실행이 곧 운영 반영 승인입니다. 아래 [운영 반영 설정](#운영-반영-설정-한-번)을 마치기 전이나 워크플로를 쓸 수 없을 때는 [CLI 배포](#cli-배포-긴급용)로 배포합니다.
+
+### 운영 반영 워크플로 (기본)
+
+1. PR을 `main`에 병합합니다(필수 검사 통과). Vercel이 그 커밋으로 운영 빌드를 만들어 대기시키고, 운영 주소는 아직 이전 배포를 가리킵니다.
+2. GitHub → Actions → **운영 반영** → Run workflow(브랜치 `main`)를 누릅니다. 터미널에서는 `gh workflow run deploy.yml --ref main`입니다. `-f dry_run=true`는 확인만 하고, `-f sha=<main 커밋>`은 그 커밋을 반영합니다. 에이전트는 사용자가 운영 반영을 요청했을 때만 실행합니다.
+3. 워크플로가 아래를 차례로 합니다. 한 단계라도 실패하면 거기서 멈추고, 승격 전이면 운영은 그대로입니다.
+   - 커밋이 `main`에 있는지 확인합니다.
+   - 그 커밋의 필수 검사 두 개가 통과했는지 확인합니다(진행 중이면 최대 15분 기다림).
+   - Vercel Git 연동이 그 커밋으로 만든 운영 빌드(`source=git`)가 준비됐는지 확인합니다(최대 15분). CLI 배포는 작업 폴더를 그대로 올려 커밋과 내용이 다를 수 있으므로 고르지 않습니다.
+   - 대기 중인 마이그레이션을 `pnpm db:migrate --dry`로 확인하고 적용합니다. 코드보다 먼저 적용하는 규칙([CLI 배포](#cli-배포-긴급용) 1단계)은 그대로입니다.
+   - `vercel promote`로 승격합니다. 대기 중인 운영 빌드를 승격할 때는 다시 빌드하지 않습니다.
+   - `drip-chat.vercel.app`이 새 배포를 가리키는지, `/`·`/login`·`/signup`·`/today`·`/api/auth/get-session`이 200인지 확인합니다.
+   - 실행 요약에 커밋, 새 배포, 반영 전 운영 배포, 적용한 마이그레이션, 되돌리기 명령을 남깁니다.
+4. 운영 값 SQL이 있으면 실행하고([CLI 배포](#cli-배포-긴급용) 3단계), 화면을 확인합니다(4단계).
+
+- **되돌리기**: 실행 요약의 `vercel rollback <반영 전 배포> --scope sangwopark19icons-1055s-projects`를 실행하거나, Vercel 대시보드의 Instant Rollback을 씁니다. 코드만 돌아가고 마이그레이션은 돌아가지 않습니다. 그래서 마이그레이션은 이전 코드도 그대로 돌아가게 만듭니다(컬럼은 먼저 더하고, 지우는 것은 다음 배포에서).
+- **환경 변수를 바꾼 뒤**: Git에 새 커밋이 없으므로 Vercel 대시보드에서 지금 운영 배포를 Redeploy합니다. 새 배포가 대기 상태로 끝나면 Promote합니다.
+
+### 운영 반영 설정 (한 번)
+
+| 위치 | 설정 | 이유 |
+| --- | --- | --- |
+| GitHub 저장소 → Settings → Environments | `production` 환경, Deployment branches는 `main`만 | 다른 브랜치·PR에서 돈 워크플로는 아래 비밀값을 읽지 못합니다 |
+| `production` 환경 비밀값 `VERCEL_TOKEN` | 이 팀 범위의 Vercel 토큰(만료일 지정) | 운영 빌드 조회와 승격 |
+| `production` 환경 비밀값 `DATABASE_URL` | 운영 DB의 Supavisor **세션 모드**(포트 5432) 연결 문자열 | GitHub 러너는 IPv4만 쓰는데 직접 연결 호스트는 IPv6라 풀러로 붙습니다. 마이그레이션은 세션 모드로 돌립니다 |
+| Vercel → Settings → Environments → Production → Branch Tracking | Auto-assign Custom Production Domains 끔 | `main` 병합 빌드가 운영 주소에 붙지 않고 대기합니다 |
+| Vercel → Settings → Git | 저장소 `sangwopark19/drip-chat` 연결, 운영 브랜치 `main` | 커밋 그대로 Vercel이 빌드합니다 |
+| `vercel.json` `git.deploymentEnabled` | `main`만 Git 배포 | 다른 브랜치는 미리보기 배포를 만들지 않습니다. Preview 환경 변수가 없어 미리보기는 동작하지 않습니다 |
+
+- 승인자 지정(required reviewers)은 비공개 저장소에서는 GitHub Pro로 쓸 수 없습니다(공개 저장소 전용). 그래서 워크플로를 실행할 수 있는 사람, 곧 저장소 쓰기 권한이 있는 소유자만이 승인 장치입니다.
+
+### CLI 배포 (긴급용)
+
 0. 배포할 커밋의 CI가 통과했는지 확인합니다(PR 화면 또는 `gh run list --branch main`).
 
 1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0007`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다. `0004_chat_generations`는 답변 이어보기·중단용 `chat_generations` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 다만 이 마이그레이션 없이 코드가 먼저 배포되면 모든 대화 전송과 채팅방 화면이 실패하므로 반드시 먼저 적용합니다. `0005_chat_room_events`는 다른 탭·기기 동기화용 `chat_room_events` 테이블을 새로 만들고 `chat_rooms`에 `event_seq` 컬럼(기본값 0, 테이블 재작성 없음)을 더합니다. 이것도 코드보다 먼저 적용하지 않으면 채팅방 화면·메시지 수정·삭제·답변 저장이 실패합니다. `0006_room_inline_images`는 `chat_rooms`에 성인 본문 장면 이미지 설정 `inline_images`를 더합니다(이미 있는 방은 켜짐, 새 방은 꺼짐, 상수 기본값이라 테이블 재작성 없음). 새 코드가 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0007_bl_hl_pairing`은 `characters.pairing`(관계 장르)과 `user.preferred_pairing`을 더하고 기존 캐릭터의 관계 장르를 채웁니다(해시태그 BL·HL → 여성향은 HL → 나머지 커플링 없음). 예전 `target_gender`·`preferred_gender`는 남기므로 배포 전 코드도 그대로 돌아가고, 새 코드는 이 컬럼을 읽으므로 코드보다 먼저 적용합니다.
@@ -76,10 +110,11 @@
 
    처음 한 번은 시드도 넣습니다(관리자 계정 비밀번호는 `.env.local`의 `SEED_ADMIN_PASSWORD`). 시드 이미지는 `public/seed/` 정적 파일이라 배포에 함께 올라가고, Storage 업로드가 필요 없습니다.
 
-2. 배포합니다.
+2. 배포할 커밋만 체크아웃한 깨끗한 작업 폴더에서 배포합니다. 운영 도메인 자동 연결을 끈 뒤에는 새 배포가 운영 주소에 붙었는지 확인하고, 붙지 않았으면 승격합니다.
 
    ```bash
    vercel deploy --prod
+   vercel promote <배포 주소>
    ```
 
 3. 운영 값 반영: 시드(`pnpm db:seed`)는 이미 있는 모델·이미지 모델·배너·공지를 덮어쓰지 않습니다. 그래서 운영 중인 DB의 가격·기본 모델·문구는 따로 바꿉니다.
