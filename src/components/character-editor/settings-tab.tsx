@@ -4,18 +4,25 @@ import { useRef } from "react";
 import type { CharacterDetails } from "@/db/schema";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
-import { CHARACTER_PROMPT_MAX } from "@/lib/config";
-import { DRAFT_LIMITS } from "@/lib/validation/character";
+import { CHARACTER_NAME_MAX, CHARACTER_PROMPT_MAX } from "@/lib/config";
+import { PAIRING_OPTIONS } from "@/lib/pairing";
+import { DRAFT_LIMITS, hasAnyDetail, type CharacterDraft } from "@/lib/validation/character";
 import { AiGenerateButton } from "./ai-generate-button";
-import { Field, InfoBox, Section } from "./field";
+import { Field, InfoBox, optionCard, Section } from "./field";
 import type { TabProps } from "./types";
 
 type DetailField = { key: keyof CharacterDetails; label: string; placeholder: string };
 
-const BASIC_DETAILS: DetailField[] = [
+/** 기본 정보에서 함께 받는 핵심 사실 (AI 생성·이미지 프롬프트의 기준) */
+const CORE_DETAILS: DetailField[] = [
   { key: "gender", label: "성별", placeholder: "예: 남성" },
   { key: "age", label: "나이", placeholder: "예: 29세" },
+];
+
+const BASIC_DETAILS: DetailField[] = [
   { key: "height", label: "키", placeholder: "예: 187cm" },
   { key: "weight", label: "몸무게", placeholder: "비워 두어도 괜찮아요" },
   { key: "job", label: "직업", placeholder: "예: 동네 서점 주인" },
@@ -70,6 +77,45 @@ export function SettingsTab({ draft, update }: TabProps) {
   return (
     <div className="flex flex-col gap-4">
       <Section
+        title="기본 정보"
+        description="여기서 정한 이름·관계 장르·성별·나이를 기준으로 AI 자동 생성과 대표 이미지 프롬프트를 만들어요."
+      >
+        <Field label="이름" htmlFor="character-name" required count={draft.name.length} max={CHARACTER_NAME_MAX}>
+          <Input
+            id="character-name"
+            value={draft.name}
+            maxLength={CHARACTER_NAME_MAX}
+            onChange={(e) => update({ name: e.target.value })}
+            placeholder="캐릭터 이름을 입력하세요"
+            className="h-10"
+          />
+        </Field>
+        <Field
+          label="관계 장르"
+          required
+          hint="홈·랭킹의 BL·HL 탭과 추천에 쓰여요. 대화를 시작할 때 BL은 남성, HL은 여성 페르소나를 먼저 골라 줘요."
+        >
+          <RadioGroup
+            value={draft.pairing}
+            onValueChange={(v) => update({ pairing: v as CharacterDraft["pairing"] })}
+            className="grid-cols-1 sm:grid-cols-2"
+            aria-label="관계 장르"
+          >
+            {PAIRING_OPTIONS.map((p) => (
+              <Label key={p.value} htmlFor={`pairing-${p.value}`} className={optionCard}>
+                <RadioGroupItem id={`pairing-${p.value}`} value={p.value} className="mt-0.5" />
+                <span className="flex flex-col gap-0.5">
+                  <span className="font-semibold">{p.label}</span>
+                  <span className="text-xs leading-relaxed text-muted-foreground">{p.description}</span>
+                </span>
+              </Label>
+            ))}
+          </RadioGroup>
+        </Field>
+        <div className="grid gap-4 sm:grid-cols-2">{CORE_DETAILS.map(detailInput)}</div>
+      </Section>
+
+      <Section
         title="상세 정보"
         description="채워 둔 항목은 AI에게 캐릭터 정보로 전달돼요. 필요한 것만 입력해도 괜찮아요."
         action={
@@ -78,8 +124,8 @@ export function SettingsTab({ draft, update }: TabProps) {
             draft={draft}
             overwrite={false}
             disabledReason={
-              !draft.name.trim() || (!draft.description.trim() && !draft.systemPrompt.trim())
-                ? "이름과 소개(또는 캐릭터 설정)를 먼저 입력해 주세요"
+              !draft.name.trim() || (!hasAnyDetail(draft.details) && !draft.description.trim() && !draft.systemPrompt.trim())
+                ? "이름과 성별·나이 같은 정보를 하나 이상 먼저 입력해 주세요"
                 : undefined
             }
             successMessage="비어 있는 항목만 AI가 채웠어요. 확인하고 다듬어 주세요"

@@ -16,7 +16,7 @@ import { DEFAULT_OUTPUT_LEVEL, LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT, SCENAR
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
-import { checkDraft } from "@/lib/validation/character";
+import { canPreview, checkDraft } from "@/lib/validation/character";
 
 /*
  * 캐릭터 제작 화면의 "채팅 테스트".
@@ -84,10 +84,9 @@ export async function POST(req: Request) {
   const checked = checkDraft(parsed.data.draft, { publish: false });
   if (!checked.ok) return errorResponse(checked.message);
   const draft = checked.data;
+  // 첫 대사가 없으면 시작 장면 없이 사용자의 첫 메시지로 시작한다.
   const scenario = draft.scenarios[scenarioIndex] ?? draft.scenarios[0] ?? null;
-  if (!draft.name.trim() || !scenario?.firstMessage.trim()) {
-    return errorResponse("이름과 시작 상황의 첫 대사를 입력하면 테스트할 수 있어요");
-  }
+  if (!canPreview(draft)) return errorResponse("이름과 캐릭터 설정을 입력하면 테스트할 수 있어요");
 
   let model;
   try {

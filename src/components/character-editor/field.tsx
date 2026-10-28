@@ -75,6 +75,10 @@ export function Section({
   );
 }
 
+/** 라디오 선택지를 카드로 그릴 때 쓰는 Label 클래스 */
+export const optionCard =
+  "flex cursor-pointer items-start gap-2.5 rounded-xl border border-border px-3.5 py-3 font-normal transition-colors hover:bg-accent/50 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/10";
+
 export function InfoBox({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <div

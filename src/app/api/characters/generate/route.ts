@@ -6,7 +6,7 @@ import { generateTextWithUsage } from "@/lib/ai/usage";
 import { CHARACTER_DESCRIPTION_MAX, CHARACTER_PROMPT_MAX, SCENARIOS_MAX } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
 import { getCurrentUser } from "@/lib/session";
-import { DRAFT_LIMITS } from "@/lib/validation/character";
+import { DRAFT_LIMITS, hasAnyDetail } from "@/lib/validation/character";
 import { isSuspended } from "@/lib/moderation-options";
 import { allowFeature } from "@/lib/rate-limit";
 
@@ -76,8 +76,10 @@ export async function POST(req: Request) {
   const input = parsed.data;
   const allowAdult = input.draft.isAdult && current.adultVerified;
 
-  if (input.kind === "details" && (!input.draft.name.trim() || (!input.draft.description.trim() && !input.draft.systemPrompt.trim()))) {
-    return Response.json({ error: "이름과 소개(또는 캐릭터 설정)를 먼저 입력해 주세요" }, { status: 400 });
+  // 제작 화면은 기본 정보(이름·성별·나이)를 먼저 받으므로, 소개·설정이 없어도 상세 정보가 하나 있으면 채운다.
+  const seeded = input.draft.description.trim() || input.draft.systemPrompt.trim() || hasAnyDetail(input.draft.details);
+  if (input.kind === "details" && (!input.draft.name.trim() || !seeded)) {
+    return Response.json({ error: "이름과 성별·나이 같은 정보를 하나 이상 먼저 입력해 주세요" }, { status: 400 });
   }
 
   if (isMockMode()) return Response.json(mockResult(input));

@@ -23,14 +23,19 @@ import { isValidVoice } from "@/lib/voices";
  * 서버 액션(최종 검증)이 같은 규칙을 쓴다.
  */
 
-export const EDITOR_TABS = ["profile", "settings", "assets", "scenarios", "lorebook", "publish"] as const;
+/**
+ * 제작 단계 순서. AI 자동 생성·이미지 프롬프트가 캐릭터 설정을 읽으므로 설정을 먼저 받고,
+ * 공개용 프로필(대표 이미지·소개)은 그 뒤에 둔다. 필수 단계(설정·프로필·시작 상황)를 선택 단계보다 앞에 둔다.
+ * 2026-10-28 테스터 피드백: 프로필을 먼저 쓰고 나서 같은 정보를 설정에 다시 적어야 했다.
+ */
+export const EDITOR_TABS = ["settings", "profile", "scenarios", "assets", "lorebook", "publish"] as const;
 export type EditorTab = (typeof EDITOR_TABS)[number];
 
 export const EDITOR_TAB_LABELS: Record<EditorTab, string> = {
-  profile: "프로필",
   settings: "캐릭터 설정",
-  assets: "캐릭터 에셋",
+  profile: "프로필",
   scenarios: "시작 상황",
+  assets: "캐릭터 에셋",
   lorebook: "로어북",
   publish: "기타 설정 및 등록",
 };
@@ -240,11 +245,12 @@ export type DraftProblem = {
 export function tabForPath(path: readonly PropertyKey[]): EditorTab {
   const [head, index] = path;
   switch (head) {
-    case "name":
     case "description":
       return "profile";
     case "images":
       return index === 0 ? "profile" : "assets";
+    case "name":
+    case "pairing":
     case "systemPrompt":
     case "details":
       return "settings";
@@ -274,22 +280,35 @@ function problemFromIssue(issue: z.ZodError["issues"][number]): DraftProblem {
   return { tab: tabForPath(issue.path), message: issue.message };
 }
 
-/** 등록(공개) 전에 꼭 채워야 하는 항목 */
+/** 상세 정보(성별·나이·외모…)를 하나라도 채웠는지 */
+export function hasAnyDetail(details: Partial<Record<string, string>>) {
+  return Object.values(details).some((v) => Boolean(v?.trim()));
+}
+
+/**
+ * 채팅 테스트를 시작할 수 있는지. 이름과 캐릭터 설정(또는 상세 정보)만 있으면 된다.
+ * 시작 상황의 첫 대사가 없으면 사용자가 먼저 말을 걸어 시작한다.
+ */
+export function canPreview(draft: Pick<CharacterDraft, "name" | "systemPrompt" | "details">) {
+  return Boolean(draft.name.trim() && (draft.systemPrompt.trim() || hasAnyDetail(draft.details)));
+}
+
+/** 등록(공개) 전에 꼭 채워야 하는 항목. 첫 항목으로 이동하므로 탭 순서대로 둔다. */
 export function publishRequirements(draft: CharacterDraft): DraftProblem[] {
   const problems: DraftProblem[] = [];
-  if (!draft.name.trim()) problems.push({ tab: "profile", message: "캐릭터 이름을 입력하세요" });
-  if (!draft.description.trim()) problems.push({ tab: "profile", message: "캐릭터 소개를 입력하세요" });
-  if (draft.images.length === 0) problems.push({ tab: "profile", message: "대표 이미지를 등록하세요" });
+  if (!draft.name.trim()) problems.push({ tab: "settings", message: "캐릭터 이름을 입력하세요" });
+  if (!draft.pairing) problems.push({ tab: "settings", message: "관계 장르(HL·BL)를 선택하세요" });
   if (draft.systemPrompt.trim().length < DRAFT_LIMITS.systemPromptMinForPublish) {
     problems.push({
       tab: "settings",
       message: `캐릭터 설정을 ${DRAFT_LIMITS.systemPromptMinForPublish}자 이상 입력하세요`,
     });
   }
+  if (draft.images.length === 0) problems.push({ tab: "profile", message: "대표 이미지를 등록하세요" });
+  if (!draft.description.trim()) problems.push({ tab: "profile", message: "캐릭터 소개를 입력하세요" });
   if (!draft.scenarios.some((s) => s.firstMessage.trim())) {
     problems.push({ tab: "scenarios", index: 0, message: "시작 상황에 첫 대사를 하나 이상 입력하세요" });
   }
-  if (!draft.pairing) problems.push({ tab: "publish", message: "관계 장르(HL·BL)를 선택하세요" });
   return problems;
 }
 
@@ -300,7 +319,7 @@ export function checkDraft(input: unknown, opts: { publish: boolean }): DraftChe
   const parsed = characterDraftSchema.safeParse(input);
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
-    return issue ? { ok: false, ...problemFromIssue(issue) } : { ok: false, tab: "profile", message: "입력값을 확인하세요" };
+    return issue ? { ok: false, ...problemFromIssue(issue) } : { ok: false, tab: EDITOR_TABS[0], message: "입력값을 확인하세요" };
   }
   if (opts.publish) {
     const [problem] = publishRequirements(parsed.data);
