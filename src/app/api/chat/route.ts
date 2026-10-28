@@ -398,7 +398,7 @@ export async function POST(req: Request) {
       console.error("[chat] memory update failed", err);
     }
     if (body.message) await checkBadges(current.id, "chat");
-    if (charged && charged.cost > 0) await maybeAutoRecharge(current.id, charged.receipt.balance);
+    if (charged && charged.cost > 0) await maybeAutoRecharge(current, charged.receipt.balance);
   });
 
   return createUIMessageStreamResponse({ stream });
