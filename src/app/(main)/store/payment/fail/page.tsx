@@ -18,10 +18,16 @@ export default function PaymentFailPage(props: PageProps<"/store/payment/fail">)
   );
 }
 
+const CANCELED = { title: "결제를 취소했어요", description: "결제창을 닫아 결제가 진행되지 않았어요. 금액은 청구되지 않아요." };
+
 /** 자주 나오는 결제창 오류 코드는 우리 문구로 안내한다. 나머지는 결제사 메시지를 보여 준다. */
 const KNOWN_CODES: Record<string, { title: string; description: string }> = {
-  PAY_PROCESS_CANCELED: { title: "결제를 취소했어요", description: "결제창을 닫아 결제가 진행되지 않았어요. 금액은 청구되지 않아요." },
-  USER_CANCEL: { title: "결제를 취소했어요", description: "결제창을 닫아 결제가 진행되지 않았어요. 금액은 청구되지 않아요." },
+  PAY_PROCESS_CANCELED: CANCELED,
+  USER_CANCEL: CANCELED,
+  // 퍼스트페이: 고객 취소 / 카드사 인증 취소 / 결제창 30분 초과
+  "9000": CANCELED,
+  "9121": { title: "카드 인증을 취소했어요", description: "카드사 인증을 마치지 않아 결제가 진행되지 않았어요. 금액은 청구되지 않아요." },
+  "9013": { title: "결제 시간이 지났어요", description: "결제창을 연 뒤 30분이 지나 결제가 취소됐어요. 다시 결제해 주세요." },
   PAY_PROCESS_ABORTED: { title: "결제가 중단됐어요", description: "결제 진행 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요." },
   REJECT_CARD_COMPANY: {
     title: "카드사에서 결제를 거절했어요",
@@ -33,7 +39,7 @@ function pick(value: string | string[] | undefined) {
   return typeof value === "string" ? value : "";
 }
 
-/** 토스페이먼츠 failUrl: code·message·orderId(취소 시 없을 수 있음) */
+/** 토스페이먼츠 failUrl, 퍼스트페이 returnUrl 처리 결과: code·message·orderId(취소 시 없을 수 있음) */
 async function FailContent({ searchParams }: { searchParams: PageProps<"/store/payment/fail">["searchParams"] }) {
   const sp = await searchParams;
   const code = pick(sp.code).slice(0, 64);
@@ -42,7 +48,10 @@ async function FailContent({ searchParams }: { searchParams: PageProps<"/store/p
   const me = await requireUser("/store");
 
   const order = orderId ? await getOrder(me.id, orderId) : null;
-  if (order?.status === "pending") await failOrder(order.id, me.id, [code, message].filter(Boolean).join(": ") || "결제 실패");
+  // 퍼스트페이 주문은 returnUrl에서 이미 정리했고, 대기 중이면 승인이 진행 중일 수 있어 여기서 바꾸지 않는다.
+  if (order?.status === "pending" && order.provider === "toss") {
+    await failOrder(order.id, me.id, [code, message].filter(Boolean).join(": ") || "결제 실패");
+  }
 
   const known = KNOWN_CODES[code];
   const backTab = order?.kind === "pass" ? "/store?tab=pass" : "/store";

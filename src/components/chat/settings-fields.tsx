@@ -166,7 +166,7 @@ export function DeviceSettingsFields({
             ? `${level.hint} · 무료 모델은 길이 추가 차감이 없어요.`
             : metered(level)
               ? `${level.hint} · ${lengthHint(level)}`
-              : `${level.hint} · 길게 나와도 추가 차감 없음`
+              : `${level.hint} · 길게 나와도 추가 차감 없음. 분량은 유저노트·캐릭터 설정보다 이 설정을 따라요.`
         }
       >
         <Segmented

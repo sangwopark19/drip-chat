@@ -141,7 +141,8 @@ export const TRUNCATED_REFUND_CHARS = 1000;
 /**
  * 답변 길이. chars는 본문(상태 태그 제외, 공백 포함) 목표 글자 수로, 프롬프트에 그대로 지시하고 모델별 출력 상한도 이 값으로 정한다
  * (lib/ai/reply-budget.ts). billedChars는 추가 차감을 셀 본문 글자 수의 상한(목표의 1.2배)으로, 보내기 전에 보여 주는 '최대'를 넘지 않게 한다.
- * 0이면 추가 차감이 없다('짧게'·'보통'은 모델이 넘쳐 써도 기본만 받는다).
+ * 0이면 추가 차감이 없다('짧게'·'보통'은 모델이 넘쳐 써도 기본만 받는다). 유저노트·메시지로 길게 쓰라고 해도 매 턴 리마인더의
+ * 범위를 따라 '보통'이 늘지 않았다(2026-10-27 실측, docs/ARCHITECTURE.md의 답변 길이 추가 차감).
  */
 export const OUTPUT_LEVELS = [
   { value: 1, label: "짧게", chars: 800, hint: "약 800자", billedChars: 0 },

@@ -10,6 +10,7 @@ const RAW = {
   ceo: process.env.NEXT_PUBLIC_COMPANY_CEO,
   regNo: process.env.NEXT_PUBLIC_COMPANY_REG_NO,
   address: process.env.NEXT_PUBLIC_COMPANY_ADDRESS,
+  phone: process.env.NEXT_PUBLIC_COMPANY_PHONE,
   email: process.env.NEXT_PUBLIC_COMPANY_EMAIL,
   ecommerceNo: process.env.NEXT_PUBLIC_COMPANY_ECOMMERCE_NO,
 } as const;
@@ -22,6 +23,7 @@ export const COMPANY_LABELS: Record<CompanyField, string> = {
   regNo: "사업자등록번호",
   ecommerceNo: "통신판매업 신고번호",
   address: "주소",
+  phone: "대표전화",
   email: "이메일",
 };
 
@@ -40,8 +42,11 @@ export function companyEmail() {
   return RAW.email?.trim() || null;
 }
 
-/** 푸터·정책 페이지에 보여 줄 사업자 정보 순서 */
+/**
+ * 푸터·정책 페이지에 보여 줄 사업자 정보 순서. 카드사 심사는 사업자등록증과 같은 상호·대표자·사업자등록번호·주소와
+ * 유선 대표전화를 사이트 하단에 모두 요구한다(미기재 시 반송).
+ */
 export function companyRows(): { field: CompanyField; label: string; value: string }[] {
-  const order: CompanyField[] = ["name", "ceo", "regNo", "ecommerceNo", "address", "email"];
+  const order: CompanyField[] = ["name", "ceo", "regNo", "ecommerceNo", "address", "phone", "email"];
   return order.map((field) => ({ field, label: COMPANY_LABELS[field], value: companyValue(field) }));
 }

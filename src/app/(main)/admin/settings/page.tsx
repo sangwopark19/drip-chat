@@ -8,13 +8,21 @@ import { parseAdultContentLevel } from "@/lib/adult-content";
 import { isMockMode } from "@/lib/ai/provider";
 import { tagPromptModel } from "@/lib/images";
 import { mailEnabled } from "@/lib/mail";
-import { paymentProvider } from "@/lib/payments";
+import { firstPayTestMode, paymentProvider } from "@/lib/payments";
 import { kstDay, shiftDay } from "@/lib/points";
 import { adminImageModels, adminSettingHistory } from "@/lib/queries/admin";
 import { requireAdmin } from "@/lib/session";
 import { getAllSettings } from "@/lib/settings";
 
 export const metadata: Metadata = { title: "운영 설정" };
+
+const PAYMENT_HINT: Record<string, string> = {
+  firstpay: "KPN 퍼스트페이 운영계 실결제",
+  firstpay_test: "KPN 개발계라 가상 승인이에요. 운영에서는 관리자와 FIRSTPAY_TEST_EMAILS 계정만 결제해요",
+  toss: "토스페이먼츠 실결제",
+  mock: "실제 결제 없이 바로 지급돼요",
+  none: "충전·패스 구매를 할 수 없어요",
+};
 
 export default function AdminSettingsPage() {
   return (
@@ -35,6 +43,7 @@ async function Settings() {
     adminSettingHistory("adultContentLevel"),
   ]);
   const provider = paymentProvider();
+  const firstPayTest = provider === "firstpay" && firstPayTestMode();
   const mock = isMockMode();
   const mail = mailEnabled();
 
@@ -51,9 +60,9 @@ async function Settings() {
         <Panel className="grid gap-3 sm:grid-cols-3">
           <Status
             label="결제"
-            value={provider === "none" ? "꺼짐" : (ORDER_PROVIDER_LABEL[provider] ?? provider)}
-            tone={provider === "toss" ? "success" : provider === "mock" ? "warn" : "danger"}
-            hint={provider === "mock" ? "실제 결제 없이 바로 지급돼요" : provider === "none" ? "충전·패스 구매를 할 수 없어요" : "토스페이먼츠 실결제"}
+            value={provider === "none" ? "꺼짐" : (ORDER_PROVIDER_LABEL[firstPayTest ? "firstpay_test" : provider] ?? provider)}
+            tone={provider === "none" ? "danger" : provider === "mock" || firstPayTest ? "warn" : "success"}
+            hint={PAYMENT_HINT[firstPayTest ? "firstpay_test" : provider]}
           />
           <Status
             label="AI 응답"

@@ -214,7 +214,7 @@ export function PublishTab({
           </Select>
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="답변 길이" htmlFor="character-output">
+          <Field label="답변 길이" htmlFor="character-output" hint="답변 분량은 캐릭터 설정에 쓴 분량 지시보다 이 값(지정 안 하면 사용자 선택)을 따라요.">
             <Select
               value={draft.chatSettings.outputLevel ? String(draft.chatSettings.outputLevel) : NONE}
               onValueChange={(v) => patchChat({ outputLevel: v === NONE ? undefined : Number(v) })}
