@@ -8,7 +8,7 @@ import { closeDb, db, getDb } from "@/db";
 import { orders, user } from "@/db/schema";
 import { getBalance } from "@/lib/points";
 import { firstPayIssueDate, requestFirstPayWindow } from "./firstpay";
-import { completeFirstPayReturn, paymentProvider, paymentProviderFor, type FirstPayReturn } from "./payments";
+import { completeFirstPayReturn, paymentProvider, paymentProviderFor, recoverStaleFirstPayOrders, type FirstPayReturn } from "./payments";
 
 /*
  * 퍼스트페이 결제창 연동 테스트: 메모리 PGlite에 실제 마이그레이션을 적용하고, 결제사 API는 fetch를 바꿔 흉내 낸다.
@@ -49,8 +49,8 @@ function mockFirstPay(handler: (call: Call) => unknown) {
   return calls;
 }
 
-/** 대기 중인 퍼스트페이(개발계) 주문 */
-async function pendingOrder(opts: { productId?: string; amount?: number } = {}) {
+/** 대기 중인 퍼스트페이(개발계) 주문. claimedMinutesAgo를 주면 그만큼 전에 승인을 맡은 요청이 선점한 주문 */
+async function pendingOrder(opts: { productId?: string; amount?: number; claimedMinutesAgo?: number } = {}) {
   const userId = `u_${nanoid(10)}`;
   await db.insert(user).values({ id: userId, name: "테스터", email: `${userId}@test.local` });
   const [order] = await db
@@ -63,6 +63,9 @@ async function pendingOrder(opts: { productId?: string; amount?: number } = {}) 
       orderName: "드립 5,000 (+250)",
       amount: opts.amount ?? 5000,
       provider: "firstpay_test",
+      ...(opts.claimedMinutesAgo === undefined
+        ? {}
+        : { paymentKey: `FD${nanoid(8)}`, updatedAt: new Date(Date.now() - opts.claimedMinutesAgo * 60_000) }),
     })
     .returning();
   return order;
@@ -226,6 +229,56 @@ describe("completeFirstPayReturn", () => {
     const row = await orderRow(order.id);
     assert.equal(row.status, "failed");
     assert.match(row.failReason ?? "", /망취소 실패\(P501\)/);
+  });
+
+  test("통신은 됐는데 거래 결과가 없으면 승인 여부를 모르니 망취소한다", async () => {
+    for (const reply of [{ code: "200", data: null }, { code: "200", data: { replyMessage: "처리 중" } }]) {
+      const order = await pendingOrder();
+      const calls = mockFirstPay((call) => (call.url.endsWith("/cancel") ? { code: "200", data: { replyCode: "0000" } } : reply));
+      const result = await completeFirstPayReturn(returned(order));
+      assert.equal(!result.ok && result.code, "APPROVAL_UNKNOWN");
+      assert.equal(calls.find((c) => c.url.endsWith("/cancel"))?.body.netCancelFlag, "Y");
+      assert.equal((await orderRow(order.id)).status, "failed");
+    }
+  });
+
+  test("결제창 서버가 요청을 거절한 응답(4xx)은 승인되지 않은 것이라 망취소하지 않는다", async () => {
+    const order = await pendingOrder();
+    const calls = mockFirstPay(() => ({ code: "400", message: "잘못된요청입니다.", data: null }));
+    const result = await completeFirstPayReturn(returned(order));
+    assert.deepEqual(result, { ok: false, orderId: order.id, code: "400", message: "잘못된요청입니다." });
+    assert.equal(calls.length, 1);
+    assert.equal((await orderRow(order.id)).status, "failed");
+  });
+
+  test("다른 요청이 승인 중이면 기다리게 하고, 멈춘 지 오래면 망취소로 정리한다", async () => {
+    const busy = await pendingOrder({ claimedMinutesAgo: 0 });
+    let calls = mockFirstPay(() => assert.fail("진행 중인 주문에 요청하면 안 된다"));
+    const waiting = await completeFirstPayReturn(returned(busy));
+    assert.equal(!waiting.ok && waiting.code, "PROCESSING");
+    assert.equal((await orderRow(busy.id)).status, "pending");
+    assert.equal(calls.length, 0);
+
+    const stuck = await pendingOrder({ claimedMinutesAgo: 10 });
+    calls = mockFirstPay(() => ({ code: "200", data: { replyCode: "0000" } }));
+    const recovered = await completeFirstPayReturn(returned(stuck));
+    assert.equal(!recovered.ok && recovered.code, "APPROVAL_INTERRUPTED");
+    assert.deepEqual(calls.map((c) => [c.url, c.body.netCancelFlag]), [[`${DEV}/cancel`, "Y"]]);
+    const row = await orderRow(stuck.id);
+    assert.equal(row.status, "failed");
+    assert.match(row.failReason ?? "", /승인 처리 중단/);
+  });
+
+  test("매일 정기 작업은 멈춘 주문만 망취소로 정리한다", async () => {
+    const stuck = [await pendingOrder({ claimedMinutesAgo: 30 }), await pendingOrder({ claimedMinutesAgo: 60 * 24 })];
+    const fresh = await pendingOrder({ claimedMinutesAgo: 1 });
+    const unclaimed = await pendingOrder();
+    const calls = mockFirstPay(() => ({ code: "200", data: { replyCode: "0000" } }));
+    assert.equal(await recoverStaleFirstPayOrders(), 2);
+    assert.deepEqual(calls.map((c) => c.body.mxIssueNo).sort(), stuck.map((o) => o.id).sort());
+    for (const o of stuck) assert.equal((await orderRow(o.id)).status, "failed");
+    assert.equal((await orderRow(fresh.id)).status, "pending");
+    assert.equal((await orderRow(unclaimed.id)).status, "pending");
   });
 
   test("없는 주문번호는 처리하지 않는다", async () => {

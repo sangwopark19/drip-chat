@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { autoRecharges, orders, type Order } from "@/db/schema";
@@ -64,6 +64,12 @@ function orderProviderValue(provider: Exclude<PaymentProvider, "none">) {
 }
 
 const FIRSTPAY_ORDER_PROVIDERS = new Set(["firstpay", "firstpay_test"]);
+
+/**
+ * 승인을 맡은 요청(인증 거래번호로 주문을 선점)이 이 시간 안에 끝나지 않으면 함수 시간 초과·중단으로 멈춘 것으로 본다.
+ * returnUrl 라우트의 maxDuration(90초)보다 넉넉하게 잡는다.
+ */
+const FIRSTPAY_STALE_CLAIM_MS = 5 * 60_000;
 
 export function findChargeProduct(id: string) {
   return CHARGE_PRODUCTS.find((p) => p.id === id);
@@ -231,8 +237,11 @@ export async function completeFirstPayReturn(input: FirstPayReturn): Promise<Fir
     .where(and(eq(orders.id, order.id), eq(orders.status, "pending"), isNull(orders.paymentKey)))
     .returning({ id: orders.id });
   if (!claimed) {
-    const [current] = await db.select({ status: orders.status }).from(orders).where(eq(orders.id, order.id));
+    const [current] = await db.select().from(orders).where(eq(orders.id, order.id));
     if (current?.status === "paid") return { ok: true, orderId: order.id };
+    if (current && (await recoverStaleFirstPayOrder(current))) {
+      return { ok: false, orderId: order.id, code: "APPROVAL_INTERRUPTED", message: "결제 처리가 중단돼 결제를 취소했어요. 다시 시도해 주세요" };
+    }
     return { ok: false, orderId: order.id, code: "PROCESSING", message: "결제를 확인하는 중이에요. 잠시 뒤 결제 내역에서 확인해 주세요" };
   }
 
@@ -240,12 +249,12 @@ export async function completeFirstPayReturn(input: FirstPayReturn): Promise<Fir
     console.error("[firstpay:approve]", err);
     return null;
   });
-  if (!approval || (!approval.ok && approval.code === "NO_RESPONSE")) {
-    // 승인됐는지 알 수 없다: 승인됐을 수 있으니 망취소한다.
-    await netCancel(order, undefined, "승인 응답 없음");
-    return fail("APPROVAL_UNKNOWN", "결제 승인 응답을 받지 못해 결제를 취소했어요. 다시 시도해 주세요");
+  if (!approval || approval.status === "unknown") {
+    // 승인됐는지 알 수 없다(응답 없음·거래 결과 누락): 승인됐을 수 있으니 망취소한다.
+    await netCancel(order, undefined, approval ? `승인 결과 불명(${approval.code})` : "승인 응답 없음");
+    return fail("APPROVAL_UNKNOWN", "결제 승인 결과를 받지 못해 결제를 취소했어요. 다시 시도해 주세요");
   }
-  if (!approval.ok) return fail(approval.code, approval.message);
+  if (approval.status === "declined") return fail(approval.code, approval.message);
   if (approval.mxIssueNo !== order.id || approval.amount !== order.amount) {
     await netCancel(order, approval.tid, "승인 금액·주문번호 불일치");
     return fail("AMOUNT_MISMATCH", "승인 금액이 주문과 달라 결제를 취소했어요");
@@ -261,6 +270,38 @@ export async function completeFirstPayReturn(input: FirstPayReturn): Promise<Fir
   if (after?.status === "paid") return { ok: true, orderId: order.id };
   await netCancel(order, approval.tid, "상품 지급 실패");
   return fail("FULFILL_FAILED", "상품을 지급하지 못해 결제를 취소했어요. 잠시 후 다시 시도해 주세요");
+}
+
+/**
+ * 승인을 맡은 요청이 끝나지 못하고 멈춘 주문(대기 + 인증 거래번호 선점 + FIRSTPAY_STALE_CLAIM_MS 경과)을 정리한다.
+ * 승인됐는지 알 수 없으니 망취소한 뒤 실패로 둔다. 같은 결과의 재전송·결과 화면·매일 정기 작업에서 부른다. 정리했으면 true.
+ */
+export async function recoverStaleFirstPayOrder(order: Order, now = Date.now()) {
+  if (order.status !== "pending" || !FIRSTPAY_ORDER_PROVIDERS.has(order.provider) || !order.paymentKey) return false;
+  if (now - order.updatedAt.getTime() < FIRSTPAY_STALE_CLAIM_MS) return false;
+  await netCancel(order, undefined, "승인 처리 중단");
+  // 망취소에 실패했으면 netCancel이 '확인 필요' 사유로 이미 실패 처리했다.
+  await failPendingOrder(order.id, "승인 처리 중단: 망취소로 결제를 취소함");
+  return true;
+}
+
+/** 매일 정기 작업: 승인 도중 멈춘 퍼스트페이 주문을 모두 정리하고 정리한 수를 돌려준다 */
+export async function recoverStaleFirstPayOrders() {
+  const stuck = await db
+    .select()
+    .from(orders)
+    .where(
+      and(
+        eq(orders.status, "pending"),
+        inArray(orders.provider, [...FIRSTPAY_ORDER_PROVIDERS]),
+        isNotNull(orders.paymentKey),
+        lt(orders.updatedAt, new Date(Date.now() - FIRSTPAY_STALE_CLAIM_MS)),
+      ),
+    )
+    .limit(100);
+  let recovered = 0;
+  for (const order of stuck) if (await recoverStaleFirstPayOrder(order)) recovered++;
+  return recovered;
 }
 
 /** 망취소. 실패하면 결제사 관리 화면에서 직접 취소해야 하므로 그 사실을 주문 실패 사유에 남긴다 */

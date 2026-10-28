@@ -112,9 +112,14 @@ export async function requestFirstPayWindow(input: {
   return { pcUrl, mobileUrl };
 }
 
+/**
+ * 승인 결과. declined는 승인되지 않은 것이 확실한 경우(카드사 거절, 결제창 서버가 요청을 거절한 응답)이고,
+ * unknown은 응답이 없거나 통신은 됐는데 거래 결과(replyCode)가 빠져 승인됐는지 알 수 없는 경우다 — 망취소해야 한다.
+ */
 export type FirstPayApproval =
-  | { ok: true; tid: string; mxIssueNo: string; amount: number; method: string }
-  | { ok: false; code: string; message: string };
+  | { status: "approved"; tid: string; mxIssueNo: string; amount: number; method: string }
+  | { status: "declined"; code: string; message: string }
+  | { status: "unknown"; code: string; message: string };
 
 /** 승인 요청. approvalUrl은 returnUrl로 받은 값이고 결제창 서버 주소여야 한다 */
 export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: string; fdTid: string }): Promise<FirstPayApproval> {
@@ -122,7 +127,7 @@ export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: s
   const approvalUrl: string = input.approvalUrl;
   if (!isFirstPayUrl(approvalUrl, cfg)) {
     console.error("[firstpay] 결제창 서버가 아닌 승인 주소를 거부했어요", input.approvalUrl.slice(0, 120));
-    return { ok: false, code: "INVALID_APPROVAL_URL", message: "승인 주소가 올바르지 않아요" };
+    return { status: "declined", code: "INVALID_APPROVAL_URL", message: "승인 주소가 올바르지 않아요" };
   }
   const body = await post(
     input.approvalUrl,
@@ -130,16 +135,21 @@ export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: s
     30_000,
   );
   const data = body?.data ?? null;
-  if (!transportOk(body) || !data) return { ok: false, code: text(body?.code) || "NO_RESPONSE", message: text(body?.message) || "승인 응답을 받지 못했어요" };
-  if (data.replyCode !== "0000") {
-    return { ok: false, code: text(data.replyCode) || "APPROVAL_FAILED", message: text(data.replyMessage) || "카드 승인이 거절됐어요" };
+  const replyCode = text(data?.replyCode);
+  if (!replyCode) {
+    // 4xx·업무 오류 코드처럼 결제창 서버가 요청 자체를 거절했으면 승인되지 않았다. 응답이 없거나, 5xx거나,
+    // 통신 성공인데 결과만 빠졌으면 승인 여부를 모른다.
+    const code = text(body?.code);
+    const rejected = body !== null && !transportOk(body) && !code.startsWith("5");
+    return { status: rejected ? "declined" : "unknown", code: code || "NO_RESPONSE", message: text(body?.message) || "승인 결과를 받지 못했어요" };
   }
-  const issuer = text(data.issName).trim();
+  if (replyCode !== "0000") return { status: "declined", code: replyCode, message: text(data?.replyMessage) || "카드 승인이 거절됐어요" };
+  const issuer = text(data?.issName).trim();
   return {
-    ok: true,
-    tid: text(data.tid),
-    mxIssueNo: text(data.mxIssueNo),
-    amount: Number(data.amount),
+    status: "approved",
+    tid: text(data?.tid),
+    mxIssueNo: text(data?.mxIssueNo),
+    amount: Number(data?.amount),
     method: issuer ? `신용카드 (${issuer})` : "신용카드",
   };
 }
