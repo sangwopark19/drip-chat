@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { customAlphabet } from "nanoid";
 import { db } from "@/db";
 import { autoRecharges, checkIns, orders, pointTransactions, referrals, spins, user, userPasses } from "@/db/schema";
+import { getActiveBillingCard } from "@/lib/billing-cards";
 import { REFERRAL_REWARD } from "@/lib/config";
 import { findPassProduct, hasActivePass, PASS_KIND_INFO, type PassKind } from "@/lib/passes";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
@@ -284,6 +285,16 @@ export async function getAutoRecharge(userId: string) {
   await connection();
   const [row] = await db.select().from(autoRecharges).where(eq(autoRecharges.userId, userId));
   return row ?? null;
+}
+
+export type BillingCardSummary = { issuer: string; cardNo: string; checkCard: boolean; registeredAt: Date };
+
+/** 자동 충전 카드 표시 정보. 빌키는 화면으로 보내지 않는다 */
+export async function getBillingCardSummary(userId: string): Promise<BillingCardSummary | null> {
+  await connection();
+  const card = await getActiveBillingCard(userId);
+  if (!card) return null;
+  return { issuer: card.issuer ?? "카드", cardNo: card.cardNo ?? "", checkCard: card.checkCard, registeredAt: card.registeredAt ?? card.updatedAt };
 }
 
 // ── 드립 내역 ─────────────────────────────────────────────────────────

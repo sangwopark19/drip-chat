@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 
 /*
  * 한국결제네트웍스(KPN) 퍼스트페이 결제창 연동 (API 방식 단건 결제, 신용카드).
@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
  * 1. 서버가 결제창 URL을 받아(payments_url) 브라우저를 그 주소로 보낸다.
  * 2. 카드사 인증이 끝나면 결제창이 returnUrl로 결과를 폼 POST한다(code 0000이면 fdTid·approvalUrl 포함).
  * 3. 서버가 approvalUrl로 승인을 요청하고, data.replyCode가 0000이어야 결제가 끝난다(인증 후 24시간 안).
+ * 정기결제(빌키, 자동 충전)는 아래 "정기결제" 부분: 카드 등록 창에서 받은 빌키로 인증 없이 승인한다.
  * FIRSTPAY_MX_ID·FIRSTPAY_PASS_KEY가 있으면 켜진다. FIRSTPAY_ENV=product일 때만 운영계(실결제)이고,
  * 그 외에는 개발계(가상 승인, 실제 출금 없음)다. passKey는 서버에서만 쓴다.
  */
@@ -121,19 +122,8 @@ export type FirstPayApproval =
   | { status: "declined"; code: string; message: string }
   | { status: "unknown"; code: string; message: string };
 
-/** 승인 요청. approvalUrl은 returnUrl로 받은 값이고 결제창 서버 주소여야 한다 */
-export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: string; fdTid: string }): Promise<FirstPayApproval> {
-  const cfg = config();
-  const approvalUrl: string = input.approvalUrl;
-  if (!isFirstPayUrl(approvalUrl, cfg)) {
-    console.error("[firstpay] 결제창 서버가 아닌 승인 주소를 거부했어요", input.approvalUrl.slice(0, 120));
-    return { status: "declined", code: "INVALID_APPROVAL_URL", message: "승인 주소가 올바르지 않아요" };
-  }
-  const body = await post(
-    input.approvalUrl,
-    { mxId: cfg.mxId, mxIssueNo: input.mxIssueNo, fdTid: input.fdTid, callHash: sha256(cfg.mxId + input.mxIssueNo + cfg.passKey) },
-    30_000,
-  );
+/** 승인 응답 해석 (결제창 승인·정기결제 승인 공통) */
+function approvalResult(body: FirstPayResponse | null): FirstPayApproval {
   const data = body?.data ?? null;
   const replyCode = text(data?.replyCode);
   if (!replyCode) {
@@ -152,6 +142,22 @@ export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: s
     amount: Number(data?.amount),
     method: issuer ? `신용카드 (${issuer})` : "신용카드",
   };
+}
+
+/** 승인 요청. approvalUrl은 returnUrl로 받은 값이고 결제창 서버 주소여야 한다 */
+export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: string; fdTid: string }): Promise<FirstPayApproval> {
+  const cfg = config();
+  const approvalUrl: string = input.approvalUrl;
+  if (!isFirstPayUrl(approvalUrl, cfg)) {
+    console.error("[firstpay] 결제창 서버가 아닌 승인 주소를 거부했어요", input.approvalUrl.slice(0, 120));
+    return { status: "declined", code: "INVALID_APPROVAL_URL", message: "승인 주소가 올바르지 않아요" };
+  }
+  const body = await post(
+    input.approvalUrl,
+    { mxId: cfg.mxId, mxIssueNo: input.mxIssueNo, fdTid: input.fdTid, callHash: sha256(cfg.mxId + input.mxIssueNo + cfg.passKey) },
+    30_000,
+  );
+  return approvalResult(body);
 }
 
 /**
@@ -182,10 +188,154 @@ export async function cancelFirstPay(input: {
     },
     30_000,
   );
+  return replyResult(body);
+}
+
+/** 거래 결과(data.replyCode)로 끝나는 요청(취소·빌키 삭제)의 결과: 0000이어야 성공 */
+function replyResult(body: FirstPayResponse | null) {
   const replyCode = text(body?.data?.replyCode);
   return {
     ok: transportOk(body) && replyCode === "0000",
     code: replyCode || text(body?.code) || "NO_RESPONSE",
     message: text(body?.data?.replyMessage) || text(body?.message),
   };
+}
+
+// ── 정기결제(빌키) ────────────────────────────────────────────────────────
+// https://developers.firstpay.co.kr/ko/integration/checkout/subscription/billing-key-api
+// 1. 서버가 카드 등록 창 URL을 받아(payments_bill_url) 브라우저를 보낸다. 회원번호(custNo)당 카드 1장이다.
+// 2. 고객이 약관 동의·휴대폰 본인인증·카드 정보 입력을 마치면 창이 returnUrl로 빌키를 폼 POST한다(hashData로 검증).
+//    고객이 취소하면 code 9000과 message만 온다(회원번호 없음).
+// 3. 결제할 때 빌키로 승인(bill/approval)한다. 고객 인증 없이 바로 승인된다. 취소는 bill/cancel, 카드 삭제는 bill/delete.
+// 해시는 개발계에서 확인했다(2026-10-28): 등록 mxId+custNo+passKey, 승인·취소 mxId+mxIssueNo+amount+passKey
+// (오류 가이드 표의 mxIssueDate 포함 표기는 틀림), 삭제 mxId+billKey+passKey. 틀리면 HTTP 400·code 9010이다.
+
+/** 카드 등록 창 URL 발급. KPN 결과 화면은 건너뛴다(resultView false): 고객이 결과 화면에서 창을 닫아도 빌키를 받게 */
+export async function requestFirstPayBillingWindow(input: { custNo: string; custName?: string; returnUrl: string }): Promise<FirstPayWindow> {
+  const cfg = config();
+  const body = await post(
+    `${cfg.baseUrl}/payments_bill_url`,
+    {
+      mxId: cfg.mxId,
+      custNo: input.custNo,
+      custName: input.custName?.slice(0, 64) || undefined,
+      returnUrl: input.returnUrl,
+      callHash: sha256(cfg.mxId + input.custNo + cfg.passKey),
+      lang: "ko",
+      resultView: false,
+    },
+    15_000,
+  );
+  const pcUrl = body?.data?.forwardUrl;
+  const mobileUrl = body?.data?.forwardMUrl;
+  if (!transportOk(body) || !isFirstPayUrl(pcUrl, cfg) || !isFirstPayUrl(mobileUrl, cfg)) {
+    throw new FirstPayError(body?.message ? `카드 등록 창을 열지 못했어요 (${body.code}: ${body.message})` : "카드 등록 창을 열지 못했어요");
+  }
+  return { pcUrl, mobileUrl };
+}
+
+/** 카드 등록 결과(returnUrl 폼)가 결제사가 보낸 것인지: hashData = SHA256(custNo + billKey + passKey) */
+export function verifyFirstPayBillingResult(input: { custNo: string; billKey: string; hashData: string }) {
+  const expected = Buffer.from(sha256(input.custNo + input.billKey + config().passKey));
+  const received = Buffer.from(input.hashData.trim().toLowerCase());
+  return expected.length === received.length && timingSafeEqual(expected, received);
+}
+
+/** 정기결제 승인: 등록한 빌키로 바로 승인한다. 주문일시는 취소 때 같은 값을 보내야 해서 주문 생성 시각으로 만든다 */
+export async function approveFirstPayBilling(input: {
+  orderId: string;
+  createdAt: Date;
+  amount: number;
+  billKey: string;
+  orderName: string;
+  custName?: string;
+  email?: string;
+}): Promise<FirstPayApproval> {
+  const cfg = config();
+  const body = await post(
+    `${cfg.baseUrl}/bill/approval`,
+    {
+      mxId: cfg.mxId,
+      mxIssueNo: input.orderId,
+      mxIssueDate: firstPayIssueDate(input.createdAt),
+      amount: input.amount,
+      billKey: input.billKey,
+      orderName: input.orderName.slice(0, 256),
+      custName: input.custName?.slice(0, 64) || undefined,
+      // 정기결제 승인은 이메일을 32자까지 받는다.
+      email: input.email && input.email.length <= 32 ? input.email : undefined,
+      callHash: sha256(cfg.mxId + input.orderId + input.amount + cfg.passKey),
+    },
+    30_000,
+  );
+  return approvalResult(body);
+}
+
+/** 정기결제 승인 취소. 승인된 거래가 없으면 P502(원거래없음)가 온다 */
+export async function cancelFirstPayBilling(input: { orderId: string; createdAt: Date; amount: number }) {
+  const cfg = config();
+  const body = await post(
+    `${cfg.baseUrl}/bill/cancel`,
+    {
+      mxId: cfg.mxId,
+      mxIssueNo: input.orderId,
+      mxIssueDate: firstPayIssueDate(input.createdAt),
+      amount: input.amount,
+      callHash: sha256(cfg.mxId + input.orderId + input.amount + cfg.passKey),
+    },
+    30_000,
+  );
+  return replyResult(body);
+}
+
+/** 빌키 삭제(카드 삭제·교체·탈퇴). 이미 없는 빌키면 P759(미등록 BILL KEY)가 온다 */
+export async function deleteFirstPayBillKey(billKey: string) {
+  const cfg = config();
+  const body = await post(`${cfg.baseUrl}/bill/delete`, { mxId: cfg.mxId, billKey, callHash: sha256(cfg.mxId + billKey + cfg.passKey) }, 15_000);
+  return replyResult(body);
+}
+
+/** 이미 지워진 빌키 응답 코드 */
+export const FIRSTPAY_UNKNOWN_BILL_KEY = "P759";
+
+/** 발급사 코드(issCd) → 카드사 이름 (개발자센터 코드 모음) */
+const ISSUERS: Record<string, string> = {
+  "01": "비씨카드",
+  "02": "신한카드",
+  "03": "삼성카드",
+  "04": "현대카드",
+  "05": "롯데카드",
+  "06": "JCB카드",
+  "07": "KB국민카드",
+  "08": "외환카드",
+  "09": "해외카드",
+  "10": "우리카드",
+  "11": "수협카드",
+  "12": "농협카드",
+  "13": "씨티카드",
+  "14": "우리카드",
+  "15": "씨티카드",
+  "17": "신협카드",
+  "18": "은련카드",
+  "19": "롯데카드",
+  "22": "제주카드",
+  "23": "광주카드",
+  "24": "전북카드",
+  "25": "조흥카드",
+  "26": "주택카드",
+  "27": "하나카드",
+  "30": "씨티카드",
+};
+
+export const firstPayIssuerName = (issCd: string) => ISSUERS[issCd.trim()] ?? "카드";
+
+/**
+ * 화면에 보일 카드번호. 결제사가 준 가린 카드번호(viewCardNo)가 실제로 가려져 있을 때만 그대로 쓰고,
+ * 아니면 카드번호 앞 4자리(cardNo)로 만든다. 가리지 않은 카드번호는 저장하지 않는다.
+ */
+export function firstPayMaskedCardNo(input: { viewCardNo: string; cardNo: string }) {
+  const view = input.viewCardNo.trim();
+  if (view.length <= 19 && view.includes("*") && view.replace(/\D/g, "").length <= 10) return view;
+  const prefix = input.cardNo.replace(/\D/g, "").slice(0, 4);
+  return prefix ? `${prefix}-****-****-****` : "";
 }
