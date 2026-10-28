@@ -214,10 +214,18 @@ export async function generateImages(input: GenerateImagesInput) {
     throw new ImageGenerationError(`이미지는 하루 ${limit}장까지 만들 수 있어요`, 429, "DAILY_LIMIT");
   }
 
+  const usageScope = { userId: input.userId, roomId: input.roomId, characterId: input.characterId, messageId: input.messageId };
+  // 기록·라이브러리에는 사용자가 쓴 프롬프트를 남기고, 이미지 모델에는 한글을 옮긴 프롬프트를 넣는다.
+  const modelPrompt = await imageModelPrompt(prompt, { tags: Boolean(tagPromptModel(model.id)), uncensored, usage: usageScope });
+  if (adult && modelPrompt !== prompt && MINOR_TERMS.test(modelPrompt)) {
+    await releaseRateLimit(quotaKey, total);
+    throw new ImageGenerationError("미성년자로 보일 수 있는 표현은 성인 이미지에 쓸 수 없어요", 422, "POLICY");
+  }
+
   const unit = Math.max(0, Math.round(input.cost ?? model.cost));
   const style = IMAGE_STYLES.find((s) => s.id === input.style) ?? IMAGE_STYLES[0];
   const request = imageRequest(model, {
-    prompt,
+    prompt: modelPrompt,
     style: style.prompt,
     negativePrompt: input.negativePrompt,
     aspectRatio,
@@ -247,7 +255,6 @@ export async function generateImages(input: GenerateImagesInput) {
   const results: { id: string; url: string }[] = [];
   let lastError: unknown = null;
   // 원가 기록: 시도마다 1건. 실패한 시도는 바로, 저장까지 마친 장은 환불을 정한 뒤 차감액과 함께 남긴다.
-  const usageScope = { userId: input.userId, roomId: input.roomId, characterId: input.characterId, messageId: input.messageId };
   const succeeded: { kind: "image" | "image_edit"; modelId: string; note: string }[] = [];
   const attempt = <T>(kind: "image" | "image_edit", modelId: string, run: Promise<T>) =>
     run.catch(async (err: unknown) => {
@@ -267,7 +274,7 @@ export async function generateImages(input: GenerateImagesInput) {
               attempt(
                 "image_edit",
                 editModel,
-                editImage({ model: editModel, prompt: referencePrompt(prompt), image: reference.image, aspectRatio, safeMode: !uncensored, timeoutMs }),
+                editImage({ model: editModel, prompt: referencePrompt(modelPrompt), image: reference.image, aspectRatio, safeMode: !uncensored, timeoutMs }),
               ),
             generate,
           )
@@ -429,7 +436,22 @@ function normalizeTags(text: string) {
   return [...new Set(tags)].slice(0, MAX_TAGS).join(", ");
 }
 
-/** 캐릭터 정보와 장면으로 이미지 생성용 영어 프롬프트를 만든다. */
+/** 제작 화면(AI 이미지·캐릭터 대표 이미지)에서 사용자가 읽고 다듬을 한국어 프롬프트 작성 지시 */
+const KOREAN_PROMPT_INSTRUCTIONS = [
+  "너는 이미지 생성 모델에 넣을 프롬프트를 쓴다.",
+  "성인 캐릭터 한 명의 외모(머리·눈·체형), 옷차림, 자세, 표정, 배경, 조명을 사진이 아닌 일러스트로 묘사하는 한국어 프롬프트 한 단락(250자 이내)을 쓴다.",
+  // 성별을 빼먹으면 영어·태그로 옮길 때 성별을 추측해 다르게 그린다 (실측: 남성 캐릭터를 1girl로 옮김).
+  "맨 앞에 인원과 성별을 밝힌다(예: '성인 남성 한 명,').",
+  "주어진 정보가 영어여도 한국어로 쓰고 영어 단어를 섞지 않는다. 이름은 쓰지 않는다.",
+  "미성년자나 실존 인물은 묘사하지 않는다. 설명이나 따옴표 없이 프롬프트만 출력한다.",
+].join(" ");
+
+const KOREAN_GENDER: Record<string, string> = { female: "여성", male: "남성" };
+
+/**
+ * 캐릭터 정보와 장면으로 이미지 생성용 프롬프트를 만든다.
+ * 대화 장면 이미지는 이미지 모델에 바로 넣으므로 영어(또는 태그)로, 제작 화면은 사용자가 읽고 고치므로 한국어(korean)로 쓴다.
+ */
 export async function suggestImagePrompt(input: {
   name: string;
   description: string;
@@ -445,6 +467,8 @@ export async function suggestImagePrompt(input: {
   moment?: string;
   /** 태그 프롬프트 모델(tagPromptModel)로 그린다: 문장 대신 Danbooru 태그로 쓴다 */
   tags?: boolean;
+  /** 제작 화면에 보여 줄 한국어로 쓴다 (그릴 때 imageModelPrompt가 영어로 옮긴다). explicit·tags와 함께 쓰지 않는다 */
+  korean?: boolean;
   /** 원가를 붙일 사용자·방·캐릭터·메시지 */
   usage?: UsageScope;
 }) {
@@ -463,17 +487,22 @@ export async function suggestImagePrompt(input: {
   ]
     .filter(Boolean)
     .join("\n");
-  const fallback = [
-    input.explicit ? "adult" : `portrait of ${input.name}`,
-    input.gender || input.details.gender,
-    input.details.appearance,
-    input.moment,
-    input.photo,
-    input.keywords?.join(", "),
-    "detailed illustration, soft lighting",
-  ]
-    .filter(Boolean)
-    .join(", ");
+  const gender = input.gender || input.details.gender;
+  const fallback = input.korean
+    ? [`${input.name} 일러스트`, gender && (KOREAN_GENDER[gender] ?? gender), input.details.appearance, input.keywords?.join(", "), "섬세한 일러스트, 부드러운 조명"]
+        .filter(Boolean)
+        .join(", ")
+    : [
+        input.explicit ? "adult" : `portrait of ${input.name}`,
+        gender,
+        input.details.appearance,
+        input.moment,
+        input.photo,
+        input.keywords?.join(", "),
+        "detailed illustration, soft lighting",
+      ]
+        .filter(Boolean)
+        .join(", ");
   if (isMockMode()) return fallback;
   const instructions = input.tags
     ? input.explicit
@@ -481,7 +510,9 @@ export async function suggestImagePrompt(input: {
       : TAG_PROMPT_INSTRUCTIONS
     : input.explicit
       ? EXPLICIT_PROMPT_INSTRUCTIONS
-      : "You write prompts for an image generation model. Output one English prompt (max 70 words) describing a single adult character's appearance, outfit, pose, expression and background as an illustration (not a photograph). Never describe minors or real people. No explanations.";
+      : input.korean
+        ? KOREAN_PROMPT_INSTRUCTIONS
+        : "You write prompts for an image generation model. Output one English prompt (max 70 words) describing a single adult character's appearance, outfit, pose, expression and background as an illustration (not a photograph). Never describe minors or real people. No explanations.";
   try {
     const { model, providerOptions } = utilityModel(input.explicit ? (input.tags ? adultTagModelId() : adultUtilityModelId()) : utilityModelId());
     const { text } = await generateTextWithUsage(
@@ -502,5 +533,48 @@ export async function suggestImagePrompt(input: {
   } catch (err) {
     console.error("[images] prompt suggestion failed", err);
     return fallback;
+  }
+}
+
+const HANGUL = /[ㄱ-ㆎ가-힣]/;
+
+const TRANSLATE_INSTRUCTIONS = [
+  "You translate a Korean prompt into one English prompt for an image generation model.",
+  "Keep every visual detail (people count, gender, hair, eyes, body, outfit, pose, expression, background, lighting, art style) and any English words already in it, and add nothing that is not described.",
+  "Replace personal names with a short visual description instead of writing them.",
+  "Output only the English prompt (max 120 words).",
+].join(" ");
+
+const TRANSLATE_TAG_INSTRUCTIONS = [
+  "You convert a Korean prompt into tags for an Illustrious-XL anime illustration model trained on Danbooru tags.",
+  TAG_RULES,
+].join(" ");
+
+/**
+ * 사용자가 쓴 프롬프트에 한글이 있으면 이미지 모델이 알아듣는 영어(태그 프롬프트 모델이면 Danbooru 태그)로 옮긴다. 옮기지 못하면 그대로 쓴다.
+ * 실측(2026-10-28, 같은 장면·시드): Z-Image Turbo는 한국어 프롬프트에서 머리·눈 색과 배경을 놓쳤고 WAI는 알아보지 못했다(Qwen Image만 알아들었다).
+ * 노골적 수위의 성인 이미지는 일반 보조 모델이 돌려 쓰거나 거절하므로 무검열 모델로 옮긴다.
+ */
+export async function imageModelPrompt(prompt: string, opts: { tags: boolean; uncensored: boolean; usage?: UsageScope }) {
+  if (!HANGUL.test(prompt) || isMockMode()) return prompt;
+  try {
+    const modelId = opts.uncensored ? (opts.tags ? adultTagModelId() : adultUtilityModelId()) : utilityModelId();
+    const { model, providerOptions } = utilityModel(modelId);
+    const { text } = await generateTextWithUsage(
+      {
+        model,
+        instructions: opts.tags ? TRANSLATE_TAG_INSTRUCTIONS : TRANSLATE_INSTRUCTIONS,
+        prompt,
+        temperature: 0.2,
+        maxOutputTokens: 400,
+        providerOptions,
+      },
+      { kind: "image_prompt", ...opts.usage },
+    );
+    const cleaned = text.replace(/^["'`]+|["'`]+$/g, "").trim();
+    return (opts.tags ? normalizeTags(cleaned) : cleaned).slice(0, 1200) || prompt;
+  } catch (err) {
+    console.error("[images] prompt translation failed", err);
+    return prompt;
   }
 }

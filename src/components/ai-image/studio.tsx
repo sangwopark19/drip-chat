@@ -21,6 +21,7 @@ export function ImageStudio({
   batches,
   libraryLimit,
   balance: initialBalance,
+  bonusBalance,
   initialTab,
   target,
 }: {
@@ -31,6 +32,8 @@ export function ImageStudio({
   libraryLimit: number;
   /** 충전 드립 잔액 (이미지는 충전 드립으로만 만든다) */
   balance: number;
+  /** 이미지에 쓸 수 없는 보너스 드립 (충전 드립이 모자랄 때 안내에 보여 준다) */
+  bonusBalance: number;
   initialTab: StudioTab;
   target: AssetTarget | null;
 }) {
@@ -137,6 +140,7 @@ export function ImageStudio({
             form={form}
             setForm={setForm}
             balance={balance}
+            bonusBalance={bonusBalance}
             generating={generating}
             setGenerating={setGenerating}
             onGenerated={onGenerated}
