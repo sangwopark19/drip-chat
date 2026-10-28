@@ -214,26 +214,7 @@ export async function generateImages(input: GenerateImagesInput) {
     throw new ImageGenerationError(`이미지는 하루 ${limit}장까지 만들 수 있어요`, 429, "DAILY_LIMIT");
   }
 
-  const usageScope = { userId: input.userId, roomId: input.roomId, characterId: input.characterId, messageId: input.messageId };
-  // 기록·라이브러리에는 사용자가 쓴 프롬프트를 남기고, 이미지 모델에는 한글을 옮긴 프롬프트를 넣는다.
-  const modelPrompt = await imageModelPrompt(prompt, { tags: Boolean(tagPromptModel(model.id)), uncensored, usage: usageScope });
-  if (adult && modelPrompt !== prompt && MINOR_TERMS.test(modelPrompt)) {
-    await releaseRateLimit(quotaKey, total);
-    throw new ImageGenerationError("미성년자로 보일 수 있는 표현은 성인 이미지에 쓸 수 없어요", 422, "POLICY");
-  }
-
   const unit = Math.max(0, Math.round(input.cost ?? model.cost));
-  const style = IMAGE_STYLES.find((s) => s.id === input.style) ?? IMAGE_STYLES[0];
-  const request = imageRequest(model, {
-    prompt: modelPrompt,
-    style: style.prompt,
-    negativePrompt: input.negativePrompt,
-    aspectRatio,
-    adult,
-    uncensored,
-    explicit: input.explicit,
-  });
-
   let spent;
   try {
     spent = await spendPoints(input.userId, unit * total, "image", input.description ?? `AI 이미지 ${total}장 · ${model.name}`, {
@@ -250,6 +231,26 @@ export async function generateImages(input: GenerateImagesInput) {
     }
     throw err;
   }
+
+  const usageScope = { userId: input.userId, roomId: input.roomId, characterId: input.characterId, messageId: input.messageId };
+  // 기록·라이브러리에는 사용자가 쓴 프롬프트를 남기고, 이미지 모델에는 한글을 옮긴 프롬프트를 넣는다.
+  // 번역도 원가가 들어 결제가 끝난 요청만 옮기고, 옮긴 뒤 거절한 요청은 하루 한도를 돌려주지 않는다(반복 번역 비용 방지).
+  const modelPrompt = await imageModelPrompt(prompt, { tags: Boolean(tagPromptModel(model.id)), uncensored, usage: usageScope });
+  if (adult && modelPrompt !== prompt && MINOR_TERMS.test(modelPrompt)) {
+    if (spent.paid + spent.bonus > 0) await refundPoints(input.userId, spent, "이미지 생성 거절 환불");
+    throw new ImageGenerationError("미성년자로 보일 수 있는 표현은 성인 이미지에 쓸 수 없어요", 422, "POLICY");
+  }
+
+  const style = IMAGE_STYLES.find((s) => s.id === input.style) ?? IMAGE_STYLES[0];
+  const request = imageRequest(model, {
+    prompt: modelPrompt,
+    style: style.prompt,
+    negativePrompt: input.negativePrompt,
+    aspectRatio,
+    adult,
+    uncensored,
+    explicit: input.explicit,
+  });
 
   const batchId = crypto.randomUUID();
   const results: { id: string; url: string }[] = [];
