@@ -12,10 +12,14 @@ import { cn } from "@/lib/utils";
 
 const STYLE_ALL = "__all";
 
-/** "AI 라이브러리에서 가져오기": 내가 만든 이미지를 여러 장 골라 에셋으로 넣는다 */
+/**
+ * "AI 라이브러리에서 가져오기": 내가 만든 이미지를 여러 장 골라 에셋으로 넣는다.
+ * mode="main"이면 한 장만 골라 대표 이미지로 정한다.
+ */
 export function AiLibraryDialog({
   open,
   onOpenChange,
+  mode = "asset",
   remaining,
   allowAdult,
   existingUrls,
@@ -24,9 +28,11 @@ export function AiLibraryDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  mode?: "asset" | "main";
   remaining: number;
   /** 성인 캐릭터면 성인 이미지도 고를 수 있다 */
   allowAdult: boolean;
+  /** 고를 수 없는 이미지 (에셋: 이미 넣은 이미지, 대표: 지금 대표 이미지) */
   existingUrls: string[];
   styles: { id: string; label: string }[];
   onAdd: (urls: string[]) => void;
@@ -51,6 +57,7 @@ export function AiLibraryDialog({
     };
   }, [open, images]);
 
+  const isMain = mode === "main";
   const existing = useMemo(() => new Set(existingUrls), [existingUrls]);
   const usedStyles = useMemo(() => {
     const ids = new Set((images ?? []).map((i) => i.style));
@@ -63,9 +70,12 @@ export function AiLibraryDialog({
 
   function toggle(img: LibraryImage) {
     if (img.isAdult && !allowAdult) return void toast.info("성인 이미지는 성인 캐릭터에만 넣을 수 있어요");
-    if (existing.has(img.url)) return void toast.info("이미 에셋에 들어 있는 이미지예요");
+    if (existing.has(img.url)) {
+      return void toast.info(isMain ? "지금 대표 이미지예요" : "이미 에셋에 들어 있는 이미지예요");
+    }
     setSelected((prev) => {
       if (prev.includes(img.url)) return prev.filter((u) => u !== img.url);
+      if (isMain) return [img.url];
       if (prev.length >= remaining) {
         toast.info(`에셋은 ${remaining}장 더 넣을 수 있어요`);
         return prev;
@@ -87,8 +97,12 @@ export function AiLibraryDialog({
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>AI 라이브러리에서 가져오기</DialogTitle>
-          <DialogDescription>AI 이미지에서 만든 이미지를 골라 에셋으로 넣어요. 남은 자리 {remaining}장.</DialogDescription>
+          <DialogTitle>{isMain ? "AI 라이브러리에서 대표 이미지 고르기" : "AI 라이브러리에서 가져오기"}</DialogTitle>
+          <DialogDescription>
+            {isMain
+              ? "AI 이미지에서 만든 이미지 한 장을 대표 이미지로 정해요."
+              : `AI 이미지에서 만든 이미지를 골라 에셋으로 넣어요. 남은 자리 ${remaining}장.`}
+          </DialogDescription>
         </DialogHeader>
         {images === null ? (
           <div className="flex justify-center py-16">
@@ -176,7 +190,7 @@ export function AiLibraryDialog({
               close(false);
             }}
           >
-            {selected.length}장 가져오기
+            {isMain ? "대표 이미지로 정하기" : `${selected.length}장 가져오기`}
           </Button>
         </DialogFooter>
       </DialogContent>
