@@ -1,5 +1,5 @@
 # PR과 main 푸시마다 코드 검사와 DB 마이그레이션 리허설을 돌린다.
-# 운영 배포(vercel deploy --prod)와 운영 DB 마이그레이션은 여기서 하지 않는다 (docs/DEPLOYMENT.md).
+# 운영 DB 마이그레이션과 운영 승격은 여기서 하지 않는다. 손으로 실행하는 deploy.yml(운영 반영)이 맡는다 (docs/DEPLOYMENT.md).
 name: CI
 
 on:
@@ -102,3 +102,13 @@ jobs:
             echo "::error::적용 기록 수(${applied})가 drizzle/meta/_journal.json 항목 수(${expected})와 다릅니다."
             exit 1
           fi
+
+      # Supabase는 public 테이블을 Data API(anon·authenticated)에 노출하므로 RLS가 꺼진 테이블이 하나도 없어야 한다.
+      - name: public 테이블 RLS 확인
+        run: |
+          off=$(psql "$DATABASE_URL" -tAc "select string_agg(tablename, ', ') from pg_tables where schemaname = 'public' and not rowsecurity")
+          if [ -n "$off" ]; then
+            echo "::error::RLS가 꺼진 테이블: ${off}. src/db/schema.ts의 pgTable(...)에 .enableRLS()를 붙이고 pnpm db:generate로 마이그레이션을 만드세요."
+            exit 1
+          fi
+          echo "public 테이블 $(psql "$DATABASE_URL" -tAc "select count(*) from pg_tables where schemaname = 'public'")개 모두 RLS 켜짐"

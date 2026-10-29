@@ -11,7 +11,7 @@ import { MessageBody } from "@/components/chat/message-body";
 import { fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
-import type { CharacterDraft } from "@/lib/validation/character";
+import { canPreview, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 
 const INPUT_MAX = 1000;
@@ -75,6 +75,7 @@ export function PreviewChat({
   scenarioIndex,
   onScenarioChange,
   userName,
+  onOpenSettings,
   onClose,
   className,
 }: {
@@ -83,6 +84,8 @@ export function PreviewChat({
   scenarioIndex: number;
   onScenarioChange: (index: number) => void;
   userName: string;
+  /** 테스트에 필요한 항목이 빠졌을 때 캐릭터 설정 단계로 이동 */
+  onOpenSettings?: () => void;
   onClose?: () => void;
   className?: string;
 }) {
@@ -92,7 +95,9 @@ export function PreviewChat({
 
   const scenario = draft.scenarios[scenarioIndex] ?? draft.scenarios[0];
   const names = { user: userName.trim() || "사용자", char: draft.name.trim() || "캐릭터" };
-  const ready = Boolean(draft.name.trim() && scenario?.firstMessage.trim());
+  const ready = canPreview(draft);
+  const situation = scenario?.situation.trim() ?? "";
+  const firstMessage = scenario?.firstMessage.trim() ?? "";
   const userTurns = messages.filter((m) => m.role === "user").length;
   const limitReached = userTurns >= PREVIEW_CHAT_LIMIT;
   const busy = status === "submitted" || status === "streaming";
@@ -134,7 +139,7 @@ export function PreviewChat({
   }
 
   const placeholder = !ready
-    ? "이름과 첫 대사를 먼저 입력하세요"
+    ? "이름과 캐릭터 설정을 먼저 입력하세요"
     : limitReached
       ? "테스트 횟수를 모두 사용했어요. 초기화해 주세요"
       : "메시지를 입력하세요";
@@ -187,35 +192,48 @@ export function PreviewChat({
 
       <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 py-4">
         {!ready ? (
-          <div className="m-auto flex max-w-64 flex-col items-center gap-2 text-center text-sm text-muted-foreground">
+          <div className="m-auto flex max-w-64 flex-col items-center gap-3 text-center text-sm text-muted-foreground">
             <MessageCircle className="size-8 text-muted-foreground/60" />
             <p>
-              캐릭터 <b className="text-foreground">이름</b>과 시작 상황의 <b className="text-foreground">첫 대사</b>를 입력하면
-              저장하지 않고도 바로 대화해 볼 수 있어요.
+              캐릭터 <b className="text-foreground">이름</b>과 <b className="text-foreground">캐릭터 설정</b>(또는 상세 정보)을
+              입력하면 저장하지 않고도 바로 대화해 볼 수 있어요.
             </p>
+            {onOpenSettings && (
+              <Button type="button" variant="outline" size="sm" onClick={onOpenSettings}>
+                캐릭터 설정 채우기
+              </Button>
+            )}
           </div>
         ) : (
           <>
-            {scenario.playGuide.trim() && (
+            {scenario?.playGuide.trim() && (
               <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
                 {scenario.playGuide.trim()}
               </p>
             )}
-            <MetaChips date={scenario.date.trim()} location={scenario.location.trim()} />
-            {scenario.situation.trim() && (
+            <MetaChips date={scenario?.date.trim()} location={scenario?.location.trim()} />
+            {situation && (
               <p className="whitespace-pre-wrap text-sm italic leading-relaxed text-muted-foreground">
-                {fillPlaceholders(scenario.situation.trim(), names)}
+                {fillPlaceholders(situation, names)}
               </p>
             )}
-            <div className="flex gap-2">
-              <Avatar url={mainImage} />
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="text-xs font-medium text-muted-foreground">{names.char}</span>
-                <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
-                  <Body text={fillPlaceholders(scenario.firstMessage.trim(), names)} images={bodyImages} />
+            {firstMessage ? (
+              <div className="flex gap-2">
+                <Avatar url={mainImage} />
+                <div className="flex min-w-0 flex-col gap-1">
+                  <span className="text-xs font-medium text-muted-foreground">{names.char}</span>
+                  <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
+                    <Body text={fillPlaceholders(firstMessage, names)} images={bodyImages} />
+                  </div>
                 </div>
               </div>
-            </div>
+            ) : (
+              messages.length === 0 && (
+                <p className="rounded-lg bg-muted/60 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                  시작 상황의 첫 대사가 아직 없어서 먼저 말을 걸어 시작해요. 첫 대사를 쓰면 그 장면부터 테스트할 수 있어요.
+                </p>
+              )
+            )}
 
             {messages.map((m) => {
               const text = messageText(m);

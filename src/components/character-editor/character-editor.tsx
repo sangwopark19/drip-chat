@@ -82,7 +82,7 @@ export function CharacterEditor({
   status: initialStatus = "draft",
   initialDraft,
   savedDraft,
-  initialTab = "profile",
+  initialTab = EDITOR_TABS[0],
   categories,
   models,
   viewer,
@@ -259,6 +259,10 @@ export function CharacterEditor({
       scenarioIndex={previewIndex}
       onScenarioChange={setPreviewScenario}
       userName={viewer.name}
+      onOpenSettings={() => {
+        onClose?.();
+        changeTab(EDITOR_TABS[0]);
+      }}
       onClose={onClose}
       className={onClose ? "h-full rounded-b-none" : "h-full"}
     />
@@ -382,21 +386,28 @@ export function CharacterEditor({
           <p className="hidden text-xs text-muted-foreground sm:block">
             {tabIndex + 1} / {EDITOR_TABS.length} · {EDITOR_TAB_LABELS[tab]}
           </p>
+          {/* 마지막 단계 전에는 '다음'을 주 버튼으로 둔다. 등록하기를 다음 단계로 오해해 누르면
+              빠진 항목이 있는 단계로 끌려가서 헷갈렸다(2026-10-28 테스터 피드백). */}
           <div className="ml-auto flex gap-2">
-            {nextTab && (
-              <Button type="button" variant="outline" onClick={() => changeTab(nextTab)} className="h-10 px-4">
-                다음 <ChevronRight />
-              </Button>
-            )}
             <Button
               type="button"
+              variant={nextTab ? "outline" : "default"}
               onClick={requestPublish}
               disabled={saving !== null}
-              className="bg-brand h-10 px-5 font-semibold text-white hover:brightness-110"
+              className={cn("h-10 px-4", !nextTab && "bg-brand px-5 font-semibold text-white hover:brightness-110")}
             >
               {saving === "publish" && <Loader2 className="animate-spin" />}
               {published ? "수정 및 등록" : "등록하기"}
             </Button>
+            {nextTab && (
+              <Button
+                type="button"
+                onClick={() => changeTab(nextTab)}
+                className="bg-brand h-10 px-5 font-semibold text-white hover:brightness-110"
+              >
+                다음 <ChevronRight />
+              </Button>
+            )}
           </div>
         </div>
       </div>

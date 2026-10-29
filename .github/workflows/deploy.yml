@@ -1,0 +1,254 @@
+# 운영 반영. main에 병합하면 Vercel Git 연동이 운영 빌드를 만들어 대기시킨다(운영 도메인 자동 연결 끔).
+# 이 워크플로를 손으로 실행하는 것이 운영 반영 승인이다:
+# 커밋 확인 → CI 통과 확인 → 대기 중인 Vercel 운영 빌드 찾기 → 운영 DB 마이그레이션 → 승격(promote) → 운영 주소 확인.
+# 설정과 되돌리는 법은 docs/DEPLOYMENT.md "운영 반영".
+name: 운영 반영
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 반영할 main 커밋 (비우면 main 최신)
+        required: false
+        default: ""
+      dry_run:
+        description: 확인만 하기 (마이그레이션·승격 안 함)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  checks: read
+
+# 운영 반영은 한 번에 하나씩 하고, 실행 중인 반영은 끊지 않는다.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  VERCEL_TEAM_ID: team_00zP8uS9QBPJ8nqIWMLZNRG4 # sangwopark19icons-1055s-projects
+  VERCEL_SCOPE: sangwopark19icons-1055s-projects
+  VERCEL_PROJECT_ID: prj_JyfFtj6BV2IbNdhLDV6PcqV7iLuQ # drip-chat
+  PRODUCTION_DOMAIN: drip-chat.vercel.app
+
+jobs:
+  release:
+    name: 운영 반영
+    # production 환경의 배포 브랜치 규칙(main만)과 같은 조건이다. 다른 브랜치에서 실행하면 비밀값에 닿기 전에 건너뛴다.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment:
+      name: production
+      url: https://drip-chat.vercel.app
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 반영할 커밋 확인
+        id: target
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          ref="${INPUT_SHA:-$GITHUB_SHA}"
+          if ! sha=$(git rev-parse --verify --quiet "${ref}^{commit}"); then
+            echo "::error::커밋 '${ref}'을(를) 찾을 수 없습니다."
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$sha" origin/main; then
+            echo "::error::${sha}는 main에 없는 커밋입니다. main에 병합된 커밋만 운영에 반영합니다."
+            exit 1
+          fi
+          # 마이그레이션 파일도 반영할 커밋 기준으로 읽는다.
+          git checkout --quiet --detach "$sha"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "반영할 커밋: $(git log -1 --format='%h %s')"
+
+      - name: CI 통과 확인
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          # main 브랜치 보호의 필수 검사 두 개. GitHub Actions(앱 15368)가 보낸 결과만 인정한다.
+          required='["린트·타입·테스트·빌드","마이그레이션 리허설 (Postgres 17)"]'
+          for attempt in $(seq 1 60); do
+            gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?per_page=100" > "$RUNNER_TEMP/checks.json"
+            state=$(jq -r --argjson required "$required" '
+              [.check_runs[] | select(.app.id == 15368)] as $runs
+              | [$required[] as $name | ($runs | map(select(.name == $name)) | first) // {name: $name, status: "missing"}]
+              | if any(.[]; .status == "completed" and .conclusion != "success") then "failure"
+                elif all(.[]; .status == "completed") then "success"
+                else "pending" end' "$RUNNER_TEMP/checks.json")
+            case "$state" in
+              success)
+                echo "CI 두 작업 통과"
+                exit 0
+                ;;
+              failure)
+                jq -r '.check_runs[] | select(.app.id == 15368) | "\(.name): \(.conclusion)"' "$RUNNER_TEMP/checks.json"
+                echo "::error::이 커밋의 CI가 실패했습니다. 고친 커밋을 main에 병합한 뒤 다시 실행하세요."
+                exit 1
+                ;;
+            esac
+            echo "CI 대기 중 (${attempt}/60)"
+            sleep 15
+          done
+          echo "::error::15분 안에 CI가 끝나지 않았습니다."
+          exit 1
+
+      - name: 대기 중인 Vercel 운영 빌드 찾기
+        id: deployment
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+        run: |
+          for attempt in $(seq 1 60); do
+            curl -fsS --retry 3 -H "Authorization: Bearer ${VERCEL_TOKEN}" \
+              "https://api.vercel.com/v7/deployments?projectId=${VERCEL_PROJECT_ID}&teamId=${VERCEL_TEAM_ID}&target=production&sha=${SHA}&limit=20" \
+              > "$RUNNER_TEMP/deployments.json"
+            # Git 연동이 그 커밋으로 만든 빌드만 고른다. CLI 배포는 작업 폴더를 그대로 올려 커밋과 내용이 다를 수 있다.
+            deployment=$(jq -c --arg sha "$SHA" '
+              [.deployments[] | select(.source == "git" and .meta.githubCommitSha == $sha)]
+              | sort_by(.created) | last // empty' "$RUNNER_TEMP/deployments.json")
+            if [ -n "$deployment" ]; then
+              state=$(jq -r '.readyState' <<<"$deployment")
+              case "$state" in
+                READY)
+                  {
+                    echo "id=$(jq -r .uid <<<"$deployment")"
+                    echo "url=$(jq -r .url <<<"$deployment")"
+                  } >> "$GITHUB_OUTPUT"
+                  echo "운영 빌드: $(jq -r '"\(.url) (\(.readySubstate // "-"))"' <<<"$deployment")"
+                  exit 0
+                  ;;
+                ERROR | CANCELED)
+                  echo "::error::Vercel 빌드가 ${state}입니다: https://$(jq -r .url <<<"$deployment")"
+                  exit 1
+                  ;;
+              esac
+              echo "Vercel 빌드 ${state} (${attempt}/60)"
+            else
+              echo "Vercel 빌드를 기다리는 중 (${attempt}/60)"
+            fi
+            sleep 15
+          done
+          echo "::error::15분 안에 이 커밋의 Vercel 운영 빌드가 준비되지 않았습니다. Vercel Git 연동과 운영 브랜치(main)를 확인하세요."
+          exit 1
+
+      - name: 지금 운영 중인 배포 기록
+        id: current
+        run: |
+          curl -fsS --retry 3 -H "Authorization: Bearer ${VERCEL_TOKEN}" \
+            "https://api.vercel.com/v4/aliases/${PRODUCTION_DOMAIN}?teamId=${VERCEL_TEAM_ID}" > "$RUNNER_TEMP/alias.json"
+          {
+            echo "id=$(jq -r .deploymentId "$RUNNER_TEMP/alias.json")"
+            echo "url=$(jq -r .deployment.url "$RUNNER_TEMP/alias.json")"
+          } >> "$GITHUB_OUTPUT"
+          echo "지금 운영: $(jq -r .deployment.url "$RUNNER_TEMP/alias.json")"
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: 대기 중인 운영 DB 마이그레이션 확인
+        id: pending
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          # DATABASE_URL이 비면 앱은 로컬 PGlite를 쓴다. 그대로 두면 운영 DB를 건너뛴 채 승격하므로 여기서 멈춘다.
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::production 환경 비밀값 DATABASE_URL이 없습니다. 운영 DB를 확인할 수 없어 멈춥니다."
+            exit 1
+          fi
+          out=$(pnpm --silent db:migrate --dry)
+          echo "$out"
+          if ! grep -qx '\[migrate\] driver=postgres' <<<"$out"; then
+            echo "::error::운영 Postgres에 연결하지 않았습니다. DATABASE_URL을 확인하세요."
+            exit 1
+          fi
+          count=$(sed -n 's/^\[migrate\] pending=//p' <<<"$out")
+          tags=$(sed -n 's/^\[migrate\] - //p' <<<"$out" | paste -sd ' ' -)
+          if [ -z "$count" ]; then
+            echo "::error::대기 중인 마이그레이션 수를 읽지 못했습니다."
+            exit 1
+          fi
+          {
+            echo "count=$count"
+            echo "tags=$tags"
+          } >> "$GITHUB_OUTPUT"
+
+      # 코드보다 먼저 적용한다. 마이그레이션은 이전 코드도 그대로 돌아가게 만든다(docs/DEPLOYMENT.md CLI 배포 1단계).
+      - name: 운영 DB 마이그레이션 적용
+        if: ${{ !inputs.dry_run && steps.pending.outputs.count != '0' }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: pnpm db:migrate
+
+      - name: 운영으로 승격
+        if: ${{ !inputs.dry_run && steps.deployment.outputs.id != steps.current.outputs.id }}
+        env:
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+        run: npx --yes vercel@54.14.2 promote "$DEPLOYMENT_ID" --yes --timeout 5m --token "$VERCEL_TOKEN" --scope "$VERCEL_SCOPE"
+
+      - name: 운영 주소 확인
+        if: ${{ !inputs.dry_run }}
+        env:
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+        run: |
+          now=""
+          for _ in $(seq 1 24); do
+            now=$(curl -fsS --retry 3 -H "Authorization: Bearer ${VERCEL_TOKEN}" \
+              "https://api.vercel.com/v4/aliases/${PRODUCTION_DOMAIN}?teamId=${VERCEL_TEAM_ID}" | jq -r .deploymentId)
+            [ "$now" = "$DEPLOYMENT_ID" ] && break
+            sleep 5
+          done
+          if [ "$now" != "$DEPLOYMENT_ID" ]; then
+            echo "::error::${PRODUCTION_DOMAIN}이 아직 새 배포를 가리키지 않습니다 (지금 ${now})."
+            exit 1
+          fi
+          failed=0
+          for path in / /login /signup /today /api/auth/get-session; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "https://${PRODUCTION_DOMAIN}${path}")
+            echo "${path} ${code}"
+            [ "$code" = 200 ] || failed=1
+          done
+          if [ "$failed" = 1 ]; then
+            echo "::error::200이 아닌 화면이 있습니다. 요약의 되돌리기 명령을 확인하세요."
+            exit 1
+          fi
+
+      - name: 결과 요약
+        if: always()
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          NEW_URL: ${{ steps.deployment.outputs.url }}
+          PREV_URL: ${{ steps.current.outputs.url }}
+          PENDING_COUNT: ${{ steps.pending.outputs.count }}
+          PENDING_TAGS: ${{ steps.pending.outputs.tags }}
+          JOB_STATUS: ${{ job.status }}
+        run: |
+          {
+            echo "## 운영 반영 $([ "$DRY_RUN" = true ] && echo '(확인만)')"
+            echo
+            echo "| 항목 | 값 |"
+            echo "| --- | --- |"
+            echo "| 결과 | ${JOB_STATUS} |"
+            echo "| 커밋 | \`${SHA:-?}\` |"
+            echo "| 새 배포 | ${NEW_URL:-?} |"
+            echo "| 반영 전 운영 | ${PREV_URL:-?} |"
+            echo "| 대기 중이던 마이그레이션 | ${PENDING_COUNT:-?}건 ${PENDING_TAGS} |"
+            if [ -n "$PREV_URL" ] && [ "$DRY_RUN" != true ]; then
+              echo
+              echo "되돌리기 (코드만, 마이그레이션은 되돌리지 않음):"
+              echo
+              echo "\`\`\`bash"
+              echo "vercel rollback ${PREV_URL} --scope ${VERCEL_SCOPE}"
+              echo "\`\`\`"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

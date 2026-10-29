@@ -9,6 +9,7 @@ import { characters, imageGenerations, type CharacterImage } from "@/db/schema";
 import { IMAGE_DELETE_MAX, IMAGE_FEEDBACK_CODES } from "@/components/ai-image/constants";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
+import { getWallet } from "@/lib/points";
 import { listMyImages, type LibraryImage } from "@/lib/queries/images";
 import { getCurrentUser } from "@/lib/session";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
@@ -121,4 +122,12 @@ export async function listMyLibraryImages(): Promise<ActionResult<LibraryImage[]
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
   return ok(await listMyImages(current.id, 200));
+}
+
+/** 캐릭터 제작 화면의 AI 이미지 창: 이미지에 쓸 수 있는 충전 드립과 쓸 수 없는 보너스 드립 */
+export async function myImageWallet(): Promise<ActionResult<{ paid: number; bonus: number }>> {
+  const current = await getCurrentUser();
+  if (!current) return fail("로그인이 필요합니다");
+  const { paid, bonus } = await getWallet(current.id);
+  return ok({ paid, bonus });
 }

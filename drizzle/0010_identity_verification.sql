@@ -11,6 +11,7 @@ CREATE TABLE "identity_verifications" (
 	"completed_at" timestamp (3) with time zone
 );
 --> statement-breakpoint
+ALTER TABLE "identity_verifications" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
 ALTER TABLE "user" ADD COLUMN "adult_verified_at" timestamp (3) with time zone;--> statement-breakpoint
 ALTER TABLE "user" ADD COLUMN "identity_hash" text;--> statement-breakpoint
 ALTER TABLE "user" ADD COLUMN "identity_provider" text;--> statement-breakpoint
