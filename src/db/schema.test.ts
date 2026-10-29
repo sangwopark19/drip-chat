@@ -10,8 +10,8 @@ import * as schema from "./schema";
  */
 
 test("모든 테이블이 RLS를 켠다", () => {
-  const tables = Object.values(schema).filter((value): value is PgTable => is(value, PgTable));
+  const tables = Object.values(schema).flatMap((value) => (is(value, PgTable) ? [getTableConfig(value)] : []));
   assert.ok(tables.length > 0);
-  const missing = tables.map(getTableConfig).filter((config) => !config.enableRLS).map((config) => config.name);
+  const missing = tables.filter((config) => !config.enableRLS).map((config) => config.name);
   assert.deepEqual(missing, [], `pgTable(...).enableRLS()가 빠진 테이블: ${missing.join(", ")}`);
 });
