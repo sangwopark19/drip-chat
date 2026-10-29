@@ -4,10 +4,9 @@ import { useRef, useState } from "react";
 import { ImagePlus, Loader2, RefreshCw, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX } from "@/lib/config";
-import { newDraftId } from "@/lib/validation/character";
+import { CHARACTER_DESCRIPTION_MAX } from "@/lib/config";
+import { hasAnyDetail, newDraftId } from "@/lib/validation/character";
 import { AiGenerateButton } from "./ai-generate-button";
 import { AiImageDialog, type AiImagePick } from "./ai-image-dialog";
 import { Field, Section } from "./field";
@@ -54,7 +53,10 @@ export function ProfileTab({
 
   return (
     <div className="flex flex-col gap-4">
-      <Section title="기본 정보" description="목록과 프로필에 보이는 캐릭터의 첫인상이에요.">
+      <Section
+        title="프로필"
+        description="목록과 프로필에 보이는 캐릭터의 첫인상이에요. AI로 만들면 앞에서 쓴 캐릭터 설정을 바탕으로 이미지 프롬프트와 소개를 써 줘요."
+      >
         <div className="grid gap-5 sm:grid-cols-[180px_minmax(0,1fr)]">
           <div className="flex flex-col gap-2">
             <span className="flex items-center gap-1 text-sm font-medium">
@@ -123,16 +125,6 @@ export function ProfileTab({
           </div>
 
           <div className="flex min-w-0 flex-col gap-5">
-            <Field label="이름" htmlFor="character-name" required count={draft.name.length} max={CHARACTER_NAME_MAX}>
-              <Input
-                id="character-name"
-                value={draft.name}
-                maxLength={CHARACTER_NAME_MAX}
-                onChange={(e) => update({ name: e.target.value })}
-                placeholder="캐릭터 이름을 입력하세요"
-                className="h-10"
-              />
-            </Field>
             <Field
               label="캐릭터 소개"
               htmlFor="character-description"
@@ -145,6 +137,11 @@ export function ProfileTab({
                   kind="description"
                   draft={draft}
                   overwrite={Boolean(draft.description.trim())}
+                  disabledReason={
+                    !draft.name.trim() || (!draft.systemPrompt.trim() && !hasAnyDetail(draft.details))
+                      ? "1단계 캐릭터 설정을 먼저 채우면 그 내용으로 소개를 써 드려요"
+                      : undefined
+                  }
                   onResult={({ text }) => {
                     if (text) update({ description: text.slice(0, CHARACTER_DESCRIPTION_MAX) });
                   }}

@@ -18,12 +18,11 @@ import {
   THINKING_LEVELS,
 } from "@/lib/config";
 import { formatDate } from "@/lib/format";
-import { PAIRING_OPTIONS } from "@/lib/pairing";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, normalizeTag, type CharacterDraft, type DraftChatSettings } from "@/lib/validation/character";
 import { ChipInput } from "./chip-input";
 import { ConfirmDialog } from "./confirm-dialog";
-import { Field, InfoBox, Section } from "./field";
+import { Field, InfoBox, optionCard, Section } from "./field";
 import { TagRequestDialog } from "./tag-request-dialog";
 import type { EditorCategory, EditorModel, EditorReview, EditorViewer, TabProps } from "./types";
 import { VoicePicker } from "./voice-picker";
@@ -35,9 +34,6 @@ const VISIBILITY_OPTIONS: { value: CharacterDraft["visibility"]; label: string; 
   { value: "link", label: "링크 공개", description: "목록·검색에는 보이지 않고, 링크를 아는 사람만 대화할 수 있어요. 등록 심사를 거쳐요." },
   { value: "private", label: "비공개", description: "나만 볼 수 있어요." },
 ];
-
-const optionCard =
-  "flex cursor-pointer items-start gap-2.5 rounded-xl border border-border px-3.5 py-3 font-normal transition-colors hover:bg-accent/50 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-primary/10";
 
 export type ExclusiveInfo = { since: string; unlockAt: string; locked: boolean } | null;
 
@@ -102,29 +98,7 @@ export function PublishTab({
     <div className="flex flex-col gap-4">
       {published && review.status !== "approved" && <ReviewNotice review={review} />}
 
-      <Section title="분류" description="사용자가 캐릭터를 찾을 때 쓰는 정보예요.">
-        <Field
-          label="관계 장르"
-          hint="홈·랭킹의 BL·HL 탭과 추천에 쓰여요. 대화를 시작할 때 BL은 남성, HL은 여성 페르소나를 먼저 골라 줘요."
-        >
-          <RadioGroup
-            value={draft.pairing}
-            onValueChange={(v) => update({ pairing: v as CharacterDraft["pairing"] })}
-            className="grid-cols-1 sm:grid-cols-2"
-            aria-label="관계 장르"
-          >
-            {PAIRING_OPTIONS.map((p) => (
-              <Label key={p.value} htmlFor={`pairing-${p.value}`} className={optionCard}>
-                <RadioGroupItem id={`pairing-${p.value}`} value={p.value} className="mt-0.5" />
-                <span className="flex flex-col gap-0.5">
-                  <span className="font-semibold">{p.label}</span>
-                  <span className="text-xs leading-relaxed text-muted-foreground">{p.description}</span>
-                </span>
-              </Label>
-            ))}
-          </RadioGroup>
-        </Field>
-
+      <Section title="분류" description="사용자가 캐릭터를 찾을 때 쓰는 정보예요. 관계 장르는 1단계 캐릭터 설정에서 골라요.">
         <Field label="카테고리" htmlFor="character-category">
           <Select value={draft.categoryId ?? NONE} onValueChange={(v) => update({ categoryId: v === NONE ? null : v })}>
             <SelectTrigger id="character-category" className="w-full data-[size=default]:h-10">
