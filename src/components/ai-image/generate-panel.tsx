@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, RefreshCw, Sparkles, Wand2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -27,6 +26,7 @@ import {
   StylePicker,
   usableModels,
 } from "./options";
+import { PaidOnlyNotice } from "./paid-only-notice";
 import type { GeneratedResult, StudioCharacter, StudioConfig, StudioForm } from "./types";
 
 const NONE = "__none";
@@ -38,6 +38,7 @@ export function GeneratePanel({
   form,
   setForm,
   balance,
+  bonusBalance,
   generating,
   setGenerating,
   onGenerated,
@@ -48,6 +49,7 @@ export function GeneratePanel({
   setForm: (update: (f: StudioForm) => StudioForm) => void;
   /** 충전 드립 잔액 (이미지는 충전 드립으로만 만든다) */
   balance: number;
+  bonusBalance: number;
   generating: boolean;
   setGenerating: (v: boolean) => void;
   onGenerated: (result: GeneratedResult) => void;
@@ -324,6 +326,7 @@ export function GeneratePanel({
         </div>
       )}
 
+      {total > balance && <PaidOnlyNotice paid={balance} bonus={bonusBalance} required={total} />}
       <div className="flex flex-col gap-3 border-t border-border/60 pt-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-0.5 text-sm">
           <span>
@@ -331,14 +334,6 @@ export function GeneratePanel({
           </span>
           <span className="text-xs text-muted-foreground">
             보유 충전 {POINT_NAME} {balance.toLocaleString()} · 보너스 {POINT_NAME}은 쓸 수 없어요
-            {total > balance && (
-              <>
-                {" · "}
-                <Link href="/store" className="text-primary underline-offset-2 hover:underline">
-                  충전하러 가기
-                </Link>
-              </>
-            )}
           </span>
         </div>
         <Button
