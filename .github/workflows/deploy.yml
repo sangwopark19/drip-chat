@@ -160,8 +160,17 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
+          # DATABASE_URL이 비면 앱은 로컬 PGlite를 쓴다. 그대로 두면 운영 DB를 건너뛴 채 승격하므로 여기서 멈춘다.
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::production 환경 비밀값 DATABASE_URL이 없습니다. 운영 DB를 확인할 수 없어 멈춥니다."
+            exit 1
+          fi
           out=$(pnpm --silent db:migrate --dry)
           echo "$out"
+          if ! grep -qx '\[migrate\] driver=postgres' <<<"$out"; then
+            echo "::error::운영 Postgres에 연결하지 않았습니다. DATABASE_URL을 확인하세요."
+            exit 1
+          fi
           count=$(sed -n 's/^\[migrate\] pending=//p' <<<"$out")
           tags=$(sed -n 's/^\[migrate\] - //p' <<<"$out" | paste -sd ' ' -)
           if [ -z "$count" ]; then
