@@ -9,6 +9,7 @@
 | Supabase 프로젝트 | `drip-chat` (ref `utgemtckjvoozibmttai`, 서울 `ap-northeast-2`, Micro) |
 | DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement 사용 안 함). postgres.js가 한 연결에 쿼리를 겹쳐 보내면(pipelining) 풀러가 응답을 잃어 요청이 멈추므로, 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`). `max_pipeline: 0`은 postgres.js 3.4.9에서 모든 트랜잭션을 깨뜨리므로 쓰지 않는다 |
 | 파일 저장 | Supabase Storage 공개 버킷 `uploads` (`STORAGE_DRIVER=supabase`) |
+| Data API 차단 | 앱은 Supabase Data API(REST·GraphQL)를 쓰지 않고 `postgres` 역할(RLS 우회)로만 접속한다. 그래서 public 테이블 전부에 RLS를 켜고 정책은 두지 않으며, `anon`·`authenticated`·`service_role`의 테이블 권한과 새 객체 자동 권한도 지웠다(`0009_supabase_rls`, 2026-10-29 Supabase 보안 경고 `rls_disabled_in_public`·`sensitive_columns_exposed` 대응). 새 테이블에도 `pgTable(...).enableRLS()`를 붙인다(`src/db/schema.test.ts`와 CI 리허설이 확인). 확인: `supabase db advisors --linked --type security` |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
 | 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily` |
 | 결제 | KPN 퍼스트페이 개발계(카드사 심사용, 2026-10-28~): `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_ENV` 없음 → 관리자와 `FIRSTPAY_TEST_EMAILS` 계정만 KPN 결제창·자동 충전 카드 등록(정기결제 빌키)과 자동 충전(가상 승인, 실제 청구 없음), 나머지는 "결제 준비 중". 실 MID 발급 후 운영계로 바꾼다(개발계에서 등록한 카드는 가맹점 ID가 달라 쓰지 않으므로 다시 등록) |
@@ -74,14 +75,14 @@
    - 커밋이 `main`에 있는지 확인합니다.
    - 그 커밋의 필수 검사 두 개가 통과했는지 확인합니다(진행 중이면 최대 15분 기다림).
    - Vercel Git 연동이 그 커밋으로 만든 운영 빌드(`source=git`)가 준비됐는지 확인합니다(최대 15분). CLI 배포는 작업 폴더를 그대로 올려 커밋과 내용이 다를 수 있으므로 고르지 않습니다.
-   - 대기 중인 마이그레이션을 `pnpm db:migrate --dry`로 확인하고 적용합니다. 코드보다 먼저 적용하는 규칙([CLI 배포](#cli-배포-긴급용) 1단계)은 그대로입니다.
+   - 대기 중인 마이그레이션을 `pnpm db:migrate --dry`로 확인하고 적용합니다. 코드보다 먼저 적용하는 규칙([CLI 배포](#cli-배포-긴급용) 1단계)은 그대로입니다. 앱은 `DATABASE_URL`이 없으면 로컬 PGlite를 쓰므로, 비밀값이 비었거나 운영 Postgres에 연결하지 않으면 여기서 멈춥니다(운영 DB를 건너뛴 채 승격하지 않음).
    - `vercel promote`로 승격합니다. 대기 중인 운영 빌드를 승격할 때는 다시 빌드하지 않습니다.
    - `drip-chat.vercel.app`이 새 배포를 가리키는지, `/`·`/login`·`/signup`·`/today`·`/api/auth/get-session`이 200인지 확인합니다.
    - 실행 요약에 커밋, 새 배포, 반영 전 운영 배포, 적용한 마이그레이션, 되돌리기 명령을 남깁니다.
 4. 운영 값 SQL이 있으면 실행하고([CLI 배포](#cli-배포-긴급용) 3단계), 화면을 확인합니다(4단계).
 
-- **되돌리기**: 실행 요약의 `vercel rollback <반영 전 배포> --scope sangwopark19icons-1055s-projects`를 실행하거나, Vercel 대시보드의 Instant Rollback을 씁니다. 코드만 돌아가고 마이그레이션은 돌아가지 않습니다. 그래서 마이그레이션은 이전 코드도 그대로 돌아가게 만듭니다(컬럼은 먼저 더하고, 지우는 것은 다음 배포에서).
-- **환경 변수를 바꾼 뒤**: Git에 새 커밋이 없으므로 Vercel 대시보드에서 지금 운영 배포를 Redeploy합니다. 새 배포가 대기 상태로 끝나면 Promote합니다.
+- **되돌리기**: 실행 요약의 `vercel rollback <반영 전 배포> --scope sangwopark19icons-1055s-projects`를 실행하거나, Vercel 대시보드의 Instant Rollback을 씁니다. 코드만 돌아가고 마이그레이션은 돌아가지 않습니다. 그래서 마이그레이션은 이전 코드도 그대로 돌아가게 만듭니다(컬럼은 먼저 더하고, 지우는 것은 다음 배포에서). 배포는 만들어질 때의 환경 변수를 계속 쓰므로, 환경 변수를 바꾸기 전에 만든 배포로 되돌리면 예전 값으로 돕니다(DB 비밀번호를 바꾼 뒤라면 DB 연결이 끊김). 그때는 되돌릴 커밋의 배포를 지금 값으로 다시 빌드해 승격합니다(아래 '환경 변수를 바꾼 뒤').
+- **환경 변수를 바꾼 뒤**: Git에 새 커밋이 없으므로 Vercel 대시보드에서 지금 운영 배포를 Redeploy합니다. 새 배포가 대기 상태로 끝나면 Promote합니다. CLI로는 `vercel redeploy <지금 운영 배포> --target production` 뒤 `vercel promote <새 배포> --scope sangwopark19icons-1055s-projects`입니다.
 
 ### 운영 반영 설정 (한 번)
 
@@ -100,7 +101,7 @@
 
 0. 배포할 커밋의 CI가 통과했는지 확인합니다(PR 화면 또는 `gh run list --branch main`).
 
-1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0008`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다. `0004_chat_generations`는 답변 이어보기·중단용 `chat_generations` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 다만 이 마이그레이션 없이 코드가 먼저 배포되면 모든 대화 전송과 채팅방 화면이 실패하므로 반드시 먼저 적용합니다. `0005_chat_room_events`는 다른 탭·기기 동기화용 `chat_room_events` 테이블을 새로 만들고 `chat_rooms`에 `event_seq` 컬럼(기본값 0, 테이블 재작성 없음)을 더합니다. 이것도 코드보다 먼저 적용하지 않으면 채팅방 화면·메시지 수정·삭제·답변 저장이 실패합니다. `0006_room_inline_images`는 `chat_rooms`에 성인 본문 장면 이미지 설정 `inline_images`를 더합니다(이미 있는 방은 켜짐, 새 방은 꺼짐, 상수 기본값이라 테이블 재작성 없음). 새 코드가 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0007_bl_hl_pairing`은 `characters.pairing`(관계 장르)과 `user.preferred_pairing`을 더하고 기존 캐릭터의 관계 장르를 채웁니다(해시태그 BL·HL → 여성향은 HL → 나머지 커플링 없음). 예전 `target_gender`·`preferred_gender`는 남기므로 배포 전 코드도 그대로 돌아가고, 새 코드는 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0008_billing_cards`는 자동 충전 카드(정기결제 빌키) `billing_cards` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 새 코드는 상점 충전 탭·카드 등록 결과·자동 충전·탈퇴 처리에서 이 테이블을 쓰므로 코드보다 먼저 적용합니다.
+1. 스키마가 바뀌었다면 운영 DB에 마이그레이션(`drizzle/0000`~`0009`)을 먼저 적용합니다. 로컬에서 `DATABASE_URL`만 운영 값으로 지정해 실행합니다. `0002_ops_hardening`은 모든 시각 컬럼을 밀리초 정밀도(`timestamp(3)`)로 바꿔 JS `Date`와 비교가 어긋나지 않게 합니다. `0003_ai_usage`는 AI 원가 기록(`ai_usage`)과 Venice 단가(`venice_prices`) 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 이 마이그레이션보다 코드가 먼저 배포되면 원가 기록만 실패(로그)하고 요청은 그대로 처리됩니다. `0004_chat_generations`는 답변 이어보기·중단용 `chat_generations` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 다만 이 마이그레이션 없이 코드가 먼저 배포되면 모든 대화 전송과 채팅방 화면이 실패하므로 반드시 먼저 적용합니다. `0005_chat_room_events`는 다른 탭·기기 동기화용 `chat_room_events` 테이블을 새로 만들고 `chat_rooms`에 `event_seq` 컬럼(기본값 0, 테이블 재작성 없음)을 더합니다. 이것도 코드보다 먼저 적용하지 않으면 채팅방 화면·메시지 수정·삭제·답변 저장이 실패합니다. `0006_room_inline_images`는 `chat_rooms`에 성인 본문 장면 이미지 설정 `inline_images`를 더합니다(이미 있는 방은 켜짐, 새 방은 꺼짐, 상수 기본값이라 테이블 재작성 없음). 새 코드가 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0007_bl_hl_pairing`은 `characters.pairing`(관계 장르)과 `user.preferred_pairing`을 더하고 기존 캐릭터의 관계 장르를 채웁니다(해시태그 BL·HL → 여성향은 HL → 나머지 커플링 없음). 예전 `target_gender`·`preferred_gender`는 남기므로 배포 전 코드도 그대로 돌아가고, 새 코드는 이 컬럼을 읽으므로 코드보다 먼저 적용합니다. `0008_billing_cards`는 자동 충전 카드(정기결제 빌키) `billing_cards` 테이블을 새로 만들 뿐 기존 테이블은 바꾸지 않습니다. 새 코드는 상점 충전 탭·카드 등록 결과·자동 충전·탈퇴 처리에서 이 테이블을 쓰므로 코드보다 먼저 적용합니다. `0009_supabase_rls`는 모든 public 테이블의 RLS를 켜고(정책 없음) Supabase Data API 역할(`anon`·`authenticated`·`service_role`)의 권한과 새 객체 자동 권한을 지웁니다. 앱은 RLS를 우회하는 `postgres` 역할로 접속하므로 코드와 순서는 상관없고, 권한 회수는 세 역할이 있는 Supabase에서만 실행됩니다.
 
    ```bash
    DATABASE_URL="<운영 연결 문자열>" pnpm db:migrate
