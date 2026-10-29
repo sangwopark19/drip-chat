@@ -90,13 +90,13 @@ pnpm dev
 | `pnpm test` | 단위·통합 테스트 (`node:test` + 메모리 PGlite, `src/**/*.test.ts`) |
 | `pnpm tsx --conditions=react-server scripts/cache-probe.ts [모델]` | 대화 프롬프트의 Venice 캐시 재사용을 실제 요청으로 측정 (기본 `claude-haiku-5-5`, 실행 1회 약 1센트, `openai-gpt-6-sol`은 약 10센트) |
 | `pnpm db:generate` | 스키마 변경 후 마이그레이션 SQL 생성 |
-| `pnpm db:migrate` | 마이그레이션 적용 (PGlite 또는 `DATABASE_URL`) |
+| `pnpm db:migrate` | 마이그레이션 적용 (PGlite 또는 `DATABASE_URL`, `--dry`는 대기 중인 마이그레이션만 출력) |
 | `pnpm db:seed` | 시드 데이터 (중복 실행해도 기존 데이터는 유지) |
 | `pnpm models:sync` | Venice 모델 정보·단가 동기화 |
 | `pnpm art:generate` | 시드 이미지를 Venice로 생성해 `public/seed/`에 저장 (없는 것만, `--only`·`--force`·`--dry`) |
 | `pnpm db:art` | 이미 시드된 DB의 캐릭터·배너·크리에이터 이미지를 `public/seed/` 이미지로 교체 (`--dry` 미리보기, `--sql` SQL 출력) |
 
-PR과 `main` 푸시마다 GitHub Actions CI가 `lint`·`typecheck`·`test`·`build`와 Postgres 17 마이그레이션 리허설을 돌립니다([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#ci-github-actions)).
+PR과 `main` 푸시마다 GitHub Actions CI가 `lint`·`typecheck`·`test`·`build`와 Postgres 17 마이그레이션 리허설을 돌립니다([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#ci-github-actions)). 운영 반영은 손으로 실행하는 `운영 반영` 워크플로가 운영 DB 마이그레이션과 승격을 맡습니다([배포 절차](docs/DEPLOYMENT.md#배포-절차)).
 
 ### 시드 이미지
 
