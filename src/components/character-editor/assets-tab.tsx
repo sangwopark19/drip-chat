@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Eye, EyeOff, ImagePlus, Library, ListChecks, Loader2, Sparkles, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Crown, Eye, EyeOff, ImagePlus, Library, ListChecks, Loader2, Sparkles, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { AiImageDialog, type AiImagePick } from "./ai-image-dialog";
 import { AiLibraryDialog } from "./ai-library-dialog";
 import { EmotionDrawer } from "./emotion-drawer";
 import { InfoBox, Section } from "./field";
+import { promoteToMain } from "./main-image";
 import type { EditorImageConfig, TabProps } from "./types";
 import { IMAGE_ACCEPT, emotionFromFileName, uploadImage } from "./upload";
 
@@ -97,6 +98,11 @@ export function AssetsTab({
       [images[index], images[target]] = [images[target], images[index]];
       return { images };
     });
+  }
+
+  function makeMain(index: number) {
+    update((d) => ({ images: promoteToMain(d.images, index) }));
+    toast.success(`${index}번 에셋을 대표 이미지로 바꿨어요. 저장해야 반영돼요`);
   }
 
   function remove(index: number) {
@@ -254,7 +260,9 @@ export function AssetsTab({
                     />
                   </div>
                   {index === 0 ? (
-                    <p className="px-0.5 text-[11px] leading-snug text-muted-foreground">대표 이미지는 프로필 탭에서 바꿀 수 있어요.</p>
+                    <p className="px-0.5 text-[11px] leading-snug text-muted-foreground">
+                      다른 에셋의 &lsquo;대표로&rsquo;를 누르거나 프로필 탭에서 바꿀 수 있어요.
+                    </p>
                   ) : (
                     <div className="flex items-center justify-between">
                       <div className="flex gap-0.5">
@@ -279,6 +287,16 @@ export function AssetsTab({
                           <ArrowDown />
                         </Button>
                       </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => makeMain(index)}
+                        title={`${index}번 에셋을 대표 이미지로 바꾸기`}
+                        className="px-1.5 text-muted-foreground"
+                      >
+                        <Crown /> 대표로
+                      </Button>
                       <Button
                         type="button"
                         variant="ghost"
