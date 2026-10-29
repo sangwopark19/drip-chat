@@ -18,6 +18,10 @@ import {
 /*
  * Postgres 방언으로만 작성한다. 로컬에서는 PGlite, 운영에서는 Supabase 등
  * 표준 Postgres에 같은 스키마·마이그레이션을 그대로 적용할 수 있다.
+ *
+ * 모든 테이블에 .enableRLS()를 붙이고 정책은 두지 않는다. 앱은 RLS를 우회하는 소유자 역할(postgres)로만 접속하고,
+ * Supabase Data API(anon·authenticated 역할의 REST·GraphQL)에는 어떤 행도 보이지 않아야 한다.
+ * 새 테이블에도 붙인다(schema.test.ts와 CI 마이그레이션 리허설이 확인한다).
  */
 
 const timestamps = {
@@ -71,7 +75,7 @@ export const user = pgTable("user", {
   /** 야간(21~08시) 마케팅 수신 */
   nightConsent: boolean("night_consent").notNull().default(false),
   ...timestamps,
-});
+}).enableRLS();
 
 export const session = pgTable(
   "session",
@@ -87,7 +91,7 @@ export const session = pgTable(
     ...timestamps,
   },
   (t) => [index("session_user_idx").on(t.userId)],
-);
+).enableRLS();
 
 export const account = pgTable(
   "account",
@@ -108,7 +112,7 @@ export const account = pgTable(
     ...timestamps,
   },
   (t) => [index("account_user_idx").on(t.userId)],
-);
+).enableRLS();
 
 export const verification = pgTable(
   "verification",
@@ -120,7 +124,7 @@ export const verification = pgTable(
     ...timestamps,
   },
   (t) => [index("verification_identifier_idx").on(t.identifier)],
-);
+).enableRLS();
 
 /** Better Auth 요청 제한 카운터 (서버리스 인스턴스 간 공유) */
 export const authRateLimit = pgTable("auth_rate_limit", {
@@ -128,7 +132,7 @@ export const authRateLimit = pgTable("auth_rate_limit", {
   key: text("key").notNull().unique(),
   count: integer("count").notNull(),
   lastRequest: bigint("last_request", { mode: "number" }).notNull(),
-});
+}).enableRLS();
 
 // ── 캐릭터 ──────────────────────────────────────────────────────────────
 
@@ -198,7 +202,7 @@ export const categories = pgTable("categories", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   sortOrder: integer("sort_order").notNull().default(0),
-});
+}).enableRLS();
 
 export const characters = pgTable(
   "characters",
@@ -255,7 +259,7 @@ export const characters = pgTable(
     index("characters_listing_idx").on(t.status, t.visibility, t.chatCount),
     index("characters_published_idx").on(t.publishedAt),
   ],
-);
+).enableRLS();
 
 export const tags = pgTable("tags", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -264,7 +268,7 @@ export const tags = pgTable("tags", {
   isPrimary: boolean("is_primary").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
-});
+}).enableRLS();
 
 /** 대표 태그 신설 요청 */
 export const tagRequests = pgTable(
@@ -282,7 +286,7 @@ export const tagRequests = pgTable(
     reviewedAt: timestamp("reviewed_at", { withTimezone: true, precision: 3 }),
   },
   (t) => [index("tag_requests_status_idx").on(t.status, t.createdAt)],
-);
+).enableRLS();
 
 export const characterTags = pgTable(
   "character_tags",
@@ -296,7 +300,7 @@ export const characterTags = pgTable(
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.characterId, t.tagId] }), index("character_tags_tag_idx").on(t.tagId)],
-);
+).enableRLS();
 
 export const likes = pgTable(
   "likes",
@@ -310,7 +314,7 @@ export const likes = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.characterId] }), index("likes_character_idx").on(t.characterId, t.createdAt)],
-);
+).enableRLS();
 
 export const follows = pgTable(
   "follows",
@@ -324,7 +328,7 @@ export const follows = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.followerId, t.followingId] }), index("follows_following_idx").on(t.followingId)],
-);
+).enableRLS();
 
 export const comments = pgTable(
   "comments",
@@ -348,7 +352,7 @@ export const comments = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("comments_character_idx").on(t.characterId, t.createdAt), index("comments_parent_idx").on(t.parentId)],
-);
+).enableRLS();
 
 export const commentLikes = pgTable(
   "comment_likes",
@@ -362,7 +366,7 @@ export const commentLikes = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.commentId] })],
-);
+).enableRLS();
 
 /** 캐릭터·태그 차단 (사용자 차단은 user_blocks) */
 export const contentBlocks = pgTable(
@@ -378,7 +382,7 @@ export const contentBlocks = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.kind, t.value] })],
-);
+).enableRLS();
 
 /** 크리에이터 게시글 */
 export const posts = pgTable(
@@ -400,7 +404,7 @@ export const posts = pgTable(
     ...timestamps,
   },
   (t) => [index("posts_author_idx").on(t.authorId, t.createdAt)],
-);
+).enableRLS();
 
 export const postLikes = pgTable(
   "post_likes",
@@ -414,7 +418,7 @@ export const postLikes = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.postId] })],
-);
+).enableRLS();
 
 export const postComments = pgTable(
   "post_comments",
@@ -431,7 +435,7 @@ export const postComments = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("post_comments_post_idx").on(t.postId, t.createdAt)],
-);
+).enableRLS();
 
 export const postCommentLikes = pgTable(
   "post_comment_likes",
@@ -445,7 +449,7 @@ export const postCommentLikes = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.commentId] })],
-);
+).enableRLS();
 
 /** 캐릭터 임시 저장 내역 (제작 중 스냅샷, 공개 캐릭터의 수정 초안) */
 export const characterDrafts = pgTable(
@@ -463,7 +467,7 @@ export const characterDrafts = pgTable(
     ...timestamps,
   },
   (t) => [index("character_drafts_user_idx").on(t.userId, t.updatedAt)],
-);
+).enableRLS();
 
 export const userBlocks = pgTable(
   "user_blocks",
@@ -477,7 +481,7 @@ export const userBlocks = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.blockerId, t.blockedId] })],
-);
+).enableRLS();
 
 // ── 대화 ────────────────────────────────────────────────────────────────
 
@@ -497,7 +501,7 @@ export const personas = pgTable(
     ...timestamps,
   },
   (t) => [index("personas_user_idx").on(t.userId)],
-);
+).enableRLS();
 
 export const chatRooms = pgTable(
   "chat_rooms",
@@ -558,7 +562,7 @@ export const chatRooms = pgTable(
     index("chat_rooms_user_idx").on(t.userId, t.lastMessageAt),
     index("chat_rooms_character_idx").on(t.characterId),
   ],
-);
+).enableRLS();
 
 export type MessageMeta = {
   date?: string;
@@ -599,7 +603,7 @@ export const messages = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("messages_room_idx").on(t.roomId, t.createdAt), index("messages_created_idx").on(t.createdAt)],
-);
+).enableRLS();
 
 /**
  * 답변 생성 작업. 생성 중인 본문을 주기적으로 저장해 새로고침·다른 기기에서도 이어 보고(`GET /api/chat/[roomId]/stream`),
@@ -636,7 +640,7 @@ export const chatGenerations = pgTable(
     uniqueIndex("chat_generations_streaming_idx").on(t.roomId).where(sql`${t.status} = 'streaming'`),
     index("chat_generations_room_idx").on(t.roomId, t.createdAt),
   ],
-);
+).enableRLS();
 
 /**
  * 방 이벤트 로그. 이미 열려 있는 다른 탭·기기 화면이 `GET /api/chat/[roomId]/events`(SSE)로 받아
@@ -657,7 +661,7 @@ export const chatRoomEvents = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.roomId, t.seq] })],
-);
+).enableRLS();
 
 /** 세부기억 조각: 오래된 대화 구간의 요약 */
 export const roomMemories = pgTable(
@@ -677,7 +681,7 @@ export const roomMemories = pgTable(
   },
   // 같은 구간을 두 번 요약하지 않도록 (응답 후 갱신과 백필이 겹칠 때)
   (t) => [uniqueIndex("room_memories_segment_idx").on(t.roomId, t.endAt)],
-);
+).enableRLS();
 
 /** 유저노트 라이브러리: 여러 방에서 골라 쓰는 사용자 메모 */
 export const userNotes = pgTable(
@@ -696,7 +700,7 @@ export const userNotes = pgTable(
     ...timestamps,
   },
   (t) => [index("user_notes_user_idx").on(t.userId)],
-);
+).enableRLS();
 
 /** 답변 평가 (좋아요/아쉬워요 + 사유). 모델 품질 지표로 쓴다 */
 export const messageFeedback = pgTable(
@@ -716,7 +720,7 @@ export const messageFeedback = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("message_feedback_model_idx").on(t.modelId, t.createdAt)],
-);
+).enableRLS();
 
 // ── 모델 카탈로그 · 포인트 ──────────────────────────────────────────────
 
@@ -740,7 +744,7 @@ export const aiModels = pgTable("ai_models", {
   listCost: integer("list_cost"),
   sortOrder: integer("sort_order").notNull().default(0),
   ...timestamps,
-});
+}).enableRLS();
 
 /** Venice 이미지 모델 카탈로그 */
 export const imageModels = pgTable("image_models", {
@@ -758,7 +762,7 @@ export const imageModels = pgTable("image_models", {
   allowsAdult: boolean("allows_adult").notNull().default(false),
   sortOrder: integer("sort_order").notNull().default(0),
   ...timestamps,
-});
+}).enableRLS();
 
 // ── AI 원가 ─────────────────────────────────────────────────────────────
 
@@ -788,7 +792,7 @@ export const venicePrices = pgTable("venice_prices", {
   type: text("type").notNull(),
   pricing: jsonb("pricing").$type<VenicePricing>().notNull(),
   ...timestamps,
-});
+}).enableRLS();
 
 /**
  * Venice 호출 1회의 원가 기록 (lib/ai/usage.ts). 드립 차감액과 실제 원가를 맞춰 보는 데 쓴다.
@@ -832,7 +836,7 @@ export const aiUsage = pgTable(
     index("ai_usage_model_idx").on(t.modelId, t.createdAt),
     index("ai_usage_user_idx").on(t.userId, t.createdAt),
   ],
-);
+).enableRLS();
 
 export const pointTransactions = pgTable(
   "point_transactions",
@@ -854,7 +858,7 @@ export const pointTransactions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("point_tx_user_idx").on(t.userId, t.createdAt), index("point_tx_character_idx").on(t.characterId, t.createdAt)],
-);
+).enableRLS();
 
 /**
  * 드립 묶음. paid(충전)는 만료가 없고, bonus(출석·이벤트·쿠폰)는 만료될 수 있다.
@@ -876,7 +880,7 @@ export const pointLots = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("point_lots_user_idx").on(t.userId, t.remaining), index("point_lots_expiry_idx").on(t.expiresAt)],
-);
+).enableRLS();
 
 export const checkIns = pgTable(
   "check_ins",
@@ -893,7 +897,7 @@ export const checkIns = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
-);
+).enableRLS();
 
 /** 룰렛: KST 하루 1회 */
 export const spins = pgTable(
@@ -907,7 +911,7 @@ export const spins = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
-);
+).enableRLS();
 
 export const coupons = pgTable("coupons", {
   /** 대문자 쿠폰 코드 */
@@ -922,7 +926,7 @@ export const coupons = pgTable("coupons", {
   endsAt: timestamp("ends_at", { withTimezone: true, precision: 3 }),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
-});
+}).enableRLS();
 
 export const couponRedemptions = pgTable(
   "coupon_redemptions",
@@ -936,7 +940,7 @@ export const couponRedemptions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.code, t.userId] })],
-);
+).enableRLS();
 
 /** 추천인: 가입자(referee)마다 추천인은 한 명 */
 export const referrals = pgTable(
@@ -951,7 +955,7 @@ export const referrals = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("referrals_referrer_idx").on(t.referrerId)],
-);
+).enableRLS();
 
 /** 결제 주문 (충전·패스). provider: firstpay | firstpay_test | toss | mock */
 export const orders = pgTable(
@@ -979,7 +983,7 @@ export const orders = pgTable(
     ...timestamps,
   },
   (t) => [index("orders_user_idx").on(t.userId, t.createdAt)],
-);
+).enableRLS();
 
 /** 보유 패스 (무제한 이용권·출석 플러스·메모리+) */
 export const userPasses = pgTable(
@@ -1000,7 +1004,7 @@ export const userPasses = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("user_passes_user_idx").on(t.userId, t.expiresAt)],
-);
+).enableRLS();
 
 /**
  * 자동 충전 카드(정기결제 빌키). 카드번호는 결제사만 갖고, 여기에는 결제사가 발급한 빌키와 화면 표시용 정보만 둔다.
@@ -1036,7 +1040,7 @@ export const billingCards = pgTable(
     index("billing_cards_user_idx").on(t.userId),
     uniqueIndex("billing_cards_active_idx").on(t.userId).where(sql`${t.status} = 'active'`),
   ],
-);
+).enableRLS();
 
 /** 자동 충전 설정: 잔액이 threshold 아래로 내려가면 productId를 충전한다 */
 export const autoRecharges = pgTable("auto_recharges", {
@@ -1049,7 +1053,7 @@ export const autoRecharges = pgTable("auto_recharges", {
   lastChargedAt: timestamp("last_charged_at", { withTimezone: true, precision: 3 }),
   failCount: integer("fail_count").notNull().default(0),
   ...timestamps,
-});
+}).enableRLS();
 
 // ── 크리에이터 수익 ─────────────────────────────────────────────────────
 
@@ -1070,7 +1074,7 @@ export const starTransactions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("star_tx_user_idx").on(t.userId, t.createdAt)],
-);
+).enableRLS();
 
 /** 일별·캐릭터별 대화 수익 정산 결과 (cron이 전날분을 집계) */
 export const creatorEarnings = pgTable(
@@ -1092,7 +1096,7 @@ export const creatorEarnings = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.day, t.characterId] }), index("creator_earnings_creator_idx").on(t.creatorId, t.day)],
-);
+).enableRLS();
 
 /** 후원: 사용자가 드립으로 크리에이터를 응원한다 */
 export const donations = pgTable(
@@ -1112,7 +1116,7 @@ export const donations = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("donations_to_idx").on(t.toUserId, t.createdAt), index("donations_from_idx").on(t.fromUserId, t.createdAt)],
-);
+).enableRLS();
 
 /** 스타 정산(현금화) 신청. 운영자가 확인 후 처리한다 */
 export const payoutRequests = pgTable(
@@ -1131,7 +1135,7 @@ export const payoutRequests = pgTable(
     processedAt: timestamp("processed_at", { withTimezone: true, precision: 3 }),
   },
   (t) => [index("payout_requests_status_idx").on(t.status, t.createdAt)],
-);
+).enableRLS();
 
 export const userBadges = pgTable(
   "user_badges",
@@ -1144,7 +1148,7 @@ export const userBadges = pgTable(
     earnedAt: timestamp("earned_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.badgeId] })],
-);
+).enableRLS();
 
 // ── 이미지 생성 ─────────────────────────────────────────────────────────
 
@@ -1176,7 +1180,7 @@ export const imageGenerations = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("image_gen_user_idx").on(t.userId, t.createdAt), index("image_gen_batch_idx").on(t.batchId)],
-);
+).enableRLS();
 
 // ── 운영 ────────────────────────────────────────────────────────────────
 
@@ -1195,7 +1199,7 @@ export const banners = pgTable("banners", {
   sortOrder: integer("sort_order").notNull().default(0),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
-});
+}).enableRLS();
 
 /** 운영자가 구성하는 홈 섹션. kind별 조회 규칙은 lib/queries/home.ts */
 export const homeSections = pgTable("home_sections", {
@@ -1208,7 +1212,7 @@ export const homeSections = pgTable("home_sections", {
   sortOrder: integer("sort_order").notNull().default(0),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
-});
+}).enableRLS();
 
 export const reports = pgTable(
   "reports",
@@ -1235,7 +1239,7 @@ export const reports = pgTable(
     index("reports_target_idx").on(t.targetType, t.targetId, t.status),
     index("reports_status_idx").on(t.status, t.createdAt),
   ],
-);
+).enableRLS();
 
 export const notifications = pgTable(
   "notifications",
@@ -1254,7 +1258,7 @@ export const notifications = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("notifications_user_idx").on(t.userId, t.createdAt)],
-);
+).enableRLS();
 
 export const notices = pgTable(
   "notices",
@@ -1271,7 +1275,7 @@ export const notices = pgTable(
     ...timestamps,
   },
   (t) => [index("notices_published_idx").on(t.published, t.publishedAt)],
-);
+).enableRLS();
 
 /** 성인 인증 신청. 본인인증 연동 전까지 운영자가 확인 후 승인한다 */
 export const adultVerifications = pgTable(
@@ -1290,14 +1294,14 @@ export const adultVerifications = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("adult_verifications_status_idx").on(t.status, t.createdAt)],
-);
+).enableRLS();
 
 /** 고정 창(window) 요청 빈도 제한 */
 export const rateLimits = pgTable("rate_limits", {
   key: text("key").primaryKey(),
   count: integer("count").notNull().default(0),
   resetAt: timestamp("reset_at", { withTimezone: true, precision: 3 }).notNull(),
-});
+}).enableRLS();
 
 /** 관리자 조치 기록 (내부용, 사용자에게 보이지 않는다) */
 export const adminActions = pgTable(
@@ -1313,7 +1317,7 @@ export const adminActions = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("admin_actions_target_idx").on(t.targetType, t.targetId, t.createdAt)],
-);
+).enableRLS();
 
 /** 검색어 로그 (인기 검색어 집계) */
 export const searchLogs = pgTable(
@@ -1325,14 +1329,14 @@ export const searchLogs = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("search_logs_created_idx").on(t.createdAt)],
-);
+).enableRLS();
 
 /** 탈퇴 이력: 같은 이메일로 일정 기간 재가입을 막는다 (이메일은 해시로만 보관) */
 export const deletedAccounts = pgTable("deleted_accounts", {
   emailHash: text("email_hash").primaryKey(),
   reason: text("reason").notNull().default(""),
   deletedAt: timestamp("deleted_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
-});
+}).enableRLS();
 
 /** 운영 중 바꾸는 설정값 (lib/settings.ts) */
 export const appSettings = pgTable("app_settings", {
@@ -1342,7 +1346,7 @@ export const appSettings = pgTable("app_settings", {
     .notNull()
     .defaultNow()
     .$onUpdate(() => new Date()),
-});
+}).enableRLS();
 
 export type User = typeof user.$inferSelect;
 export type Character = typeof characters.$inferSelect;
