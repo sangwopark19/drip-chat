@@ -13,10 +13,11 @@ describe("답변 출력 상한", () => {
     assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => outputTokenLimit("claude-opus-5-5", m)), [1500, 1875, 2250, 3000, 4500, 6000]);
   });
 
-  it("출력 상한 = 본문 상한 + 상태 태그 100 + 추론 여유분이고, 배수가 오를수록 커진다", () => {
-    assert.equal(replyMaxTokens({ model: { id: "gemini-3-8-flash" }, multiplier: 1, thinking: "none" }), 1400);
-    assert.equal(replyMaxTokens({ model: { id: "kimi-k2-6" }, multiplier: 2, thinking: "medium" }), 3000 + 100 + 2000);
-    assert.equal(replyMaxTokens({ model: { id: "gemini-3-8-flash" }, multiplier: 1, thinking: "high" }), 1300 + 100 + 4000);
+  it("출력 상한 = 본문 상한 × 1.25(넘침 여유) + 상태 태그 100 + 추론 여유분이고, 배수가 오를수록 커진다", () => {
+    assert.equal(replyMaxTokens({ model: { id: "gemini-3-8-flash" }, multiplier: 1, thinking: "none" }), 1625 + 100);
+    assert.equal(replyMaxTokens({ model: { id: "zai-org-glm-5-2" }, multiplier: 2, thinking: "medium" }), 3750 + 100 + 2000);
+    assert.equal(replyMaxTokens({ model: { id: "deepseek-v4-pro" }, multiplier: 1, thinking: "high" }), 1875 + 100 + 6000);
+    assert.equal(replyMaxTokens({ model: { id: "claude-sonnet-5-5" }, multiplier: 1.25, thinking: "none" }), Math.ceil(1875 * 1.25) + 100);
     for (const id of MODELS) {
       const caps = OUTPUT_MULTIPLIERS.map((multiplier) => replyMaxTokens({ model: { id }, multiplier, thinking: "none" }));
       assert.deepEqual([...caps].sort((a, b) => a - b), caps, id);
@@ -28,7 +29,7 @@ describe("답변 출력 상한", () => {
     for (const multiplier of OUTPUT_MULTIPLIERS) {
       const opus = replyMaxTokens({ model: { id: "claude-opus-5-5" }, multiplier, thinking: "none" });
       const sonnet = replyMaxTokens({ model: { id: "claude-sonnet-5-5" }, multiplier, thinking: "none" });
-      assert.equal(opus - sonnet, 1000, `Opus ${multiplier}`);
+      assert.equal(opus - sonnet, 2500, `Opus ${multiplier}`);
       const pro = replyMaxTokens({ model: { id: "gemini-3-1-pro-preview" }, multiplier, thinking: "none" });
       const flash = replyMaxTokens({ model: { id: "gemini-3-8-flash" }, multiplier, thinking: "none" });
       assert.equal(pro - flash, 8000, `Gemini Pro ${multiplier}`);
@@ -43,7 +44,7 @@ describe("답변 출력 상한", () => {
 
 describe("목표 본문 글자 수", () => {
   it("본문 상한의 85%를 모델 계열의 글자당 토큰으로 바꿔 50자 단위로 지시한다", () => {
-    assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => replyTargetChars("gemini-3-8-flash", m)), [1850, 2300, 2750, 3700, 5550, 7350]);
+    assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => replyTargetChars("gemini-3-8-flash", m)), [1700, 2150, 2550, 3400, 5100, 6800]);
     assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => replyTargetChars("claude-opus-5-5", m)), [1150, 1450, 1750, 2300, 3500, 4650]);
   });
 

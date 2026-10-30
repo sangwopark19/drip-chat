@@ -15,6 +15,7 @@ import {
 /*
  * 출력량·생각 과금의 모델별 값 (투킷 모델표 방식, 2026-10-30). 서버·클라이언트 공용 순수 함수.
  * 투킷은 Gemini 계열 기본 출력 1,300토큰, Claude·GPT 1,500토큰이고 Claude·GPT는 생각을 지원하지 않는다고 안내한다.
+ * 드립챗은 실측에서 생각 수준대로 생각하지 않은 Gemini 3.8 Flash·Qwen 3.7 Plus·Kimi K2.6도 생각 미지원으로 둔다(THINKING_UNCONTROLLED).
  */
 
 type ModelLike = { id: string; cost: number; supportsReasoning?: boolean };
@@ -34,9 +35,23 @@ export function outputTokenPrice(cost: number) {
   return cost > 0 ? Math.max(1, Math.round(cost * OUTPUT_TOKEN_RATE)) : 0;
 }
 
-/** 생각(추론) 수준을 고를 수 있는 모델. Claude·GPT는 투킷처럼 지원하지 않는 것으로 본다 */
+/**
+ * 추론 모델이지만 생각 수준(reasoning_effort)대로 생각하지 않아 보통·깊음을 고를 수 없는 모델. 2026-10-30 출력량 2x 실측(scripts/reply-probe.ts --thinking):
+ * - Gemini 3.8 Flash: 보통(medium)은 16회 모두 숨은 추론이 없어 빠름과 같았고, 깊음(high)은 추론을 reasoning_tokens 없이 출력 토큰에 섞어
+ *   보내며 16회 중 8회가 출력 상한의 2배(13,396토큰)까지 생각하다 잘렸다(본문 약 750자). 추론이 보고되지 않아 생각 추가 차감도 셀 수 없다.
+ * - Qwen 3.7 Plus: 보통 14회·깊음 4회 모두 출력 상한(5,100·7,100토큰)을 추론에 다 써서 잘렸다(17회는 빈 답변).
+ * - Kimi K2.6: 보통은 추론이 1,051~5,570토큰으로 들쭉날쭉해 7회 중 4회가 출력 상한(5,850)에 걸렸고(4회 빈 답변), 깊음은 2회 모두
+ *   9,200토큰 넘게 생각하다 빈 답변으로 잘렸다. 초당 약 30토큰이라 여유분을 늘리면 채팅 제한 시간(280초)에 걸린다.
+ * Gemini 3.8 Flash·Qwen 3.7 Plus는 Venice 모델 정보도 생각 수준 조절 미지원(supportsReasoningEffort: false)이다.
+ */
+const THINKING_UNCONTROLLED = new Set(["gemini-3-8-flash", "qwen-3-7-plus", "kimi-k2-6"]);
+
+/** 생각을 고를 수 없는 모델 안내 (투킷 문구 'Claude / GPT 모델은 …'에 생각 수준을 듣지 않는 모델을 더했다) */
+export const THINKING_UNSUPPORTED_NOTE = "Claude / GPT · Gemini 3.8 Flash · Qwen 3.7 Plus · Kimi K2.6 모델은 생각을 지원하지 않아, 조절해도 적용되지 않아요";
+
+/** 생각(추론) 수준을 고를 수 있는 모델. Claude·GPT는 투킷처럼 지원하지 않는 것으로 보고, 생각 수준대로 생각하지 않는 모델도 뺀다 */
 export function thinkingSupported(model: Pick<ModelLike, "id" | "supportsReasoning">) {
-  return Boolean(model.supportsReasoning) && !/^(claude-|openai-gpt-)/.test(model.id);
+  return Boolean(model.supportsReasoning) && !/^(claude-|openai-gpt-)/.test(model.id) && !THINKING_UNCONTROLLED.has(model.id);
 }
 
 /** 기본(THINKING_BASE_TOKENS)을 넘은 추론 100토큰당 차감 */

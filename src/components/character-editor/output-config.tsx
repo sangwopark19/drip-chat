@@ -11,6 +11,7 @@ import {
   OUTPUT_TOKEN_UNIT,
   outputTokenLimit,
   outputTokenPrice,
+  THINKING_UNSUPPORTED_NOTE,
   thinkingSupported,
   thinkingTokenPrice,
 } from "@/lib/model-output";
@@ -34,7 +35,6 @@ const TOKEN_TOOLTIP = `토큰은 AI가 내용을 이해하고 답변을 만들 �
 
 기본 출력량(1x)을 넘긴 만큼은 대화할 때 ${POINT_NAME}이 추가로 차감돼요.`;
 const THINKING_TOOLTIP = "생각을 높이면, AI가 답변을 만들기 전에 더 깊이 고민해요";
-const THINKING_UNSUPPORTED = "Claude / GPT 모델은 생각을 지원하지 않아, 조절해도 적용되지 않아요";
 
 const thinkingLabel = (value: string) => THINKING_EFFORTS.find((t) => t.value === value)?.label ?? value;
 const priceLabel = (price: number) =>
@@ -111,7 +111,7 @@ export function OutputConfig({
               label="출력량"
             />
           </Field>
-          <Field label={<BetaLabel />} info={THINKING_TOOLTIP} description={THINKING_UNSUPPORTED}>
+          <Field label={<BetaLabel />} info={THINKING_TOOLTIP} description={THINKING_UNSUPPORTED_NOTE}>
             <StepSlider
               options={THINKING_OPTIONS}
               value={config.thinkingLevel}

@@ -212,3 +212,5 @@ AI 이미지 화면(`/ai-image?from=character-profile`)은 제작 화면 밖 전
 | Gemini 3.0 Flash | 31 | 1,300 | 2 | 200/1 |
 
 초과 100토큰당 가격은 정가의 약 6%(Argon은 출시 할인으로 3%), 생각은 약 3%다.
+
+투킷은 Gemini 3.8 Flash의 생각을 받지만, 드립챗은 Venice를 거쳐 보내면 생각 수준이 듣지 않아(2026-10-30 실측: 보통은 추론 없음, 깊음은 16회 중 8회가 추론 폭주로 잘림·추론 토큰 미보고) Qwen 3.7 Plus·Kimi K2.6과 함께 생각 미지원으로 둔다(`lib/model-output.ts`의 `THINKING_UNCONTROLLED`, 안내 문구 `THINKING_UNSUPPORTED_NOTE`).

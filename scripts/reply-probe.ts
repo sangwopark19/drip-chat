@@ -5,19 +5,22 @@ import type { CharacterImage } from "../src/db/schema";
 import { buildSystemPrompt, buildTurnContext, contextPlacement, scenarioOpening, withFormatReminder, type PromptTurn } from "../src/lib/ai/prompt";
 import { isMockMode, languageModel, veniceOptions } from "../src/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "../src/lib/ai/reply-budget";
-import { LOREBOOK_FREE_ENTRIES, type OutputMultiplier } from "../src/lib/config";
-import { isOutputMultiplier, outputTokenLimit } from "../src/lib/model-output";
+import { LOREBOOK_FREE_ENTRIES, type OutputMultiplier, type ThinkingLevel } from "../src/lib/config";
+import { isOutputMultiplier, outputTokenLimit, thinkingSupported } from "../src/lib/model-output";
 import { isSystemTemplate } from "../src/lib/system-template";
 import { CHARACTERS } from "./seed-data";
 
 /**
  * 모델별·출력량 배수별 실제 답변 길이·출력 토큰과 페르소나 성별 표기를 실제 요청으로 잰다 (DB를 쓰지 않는 합성 대화방).
- *   pnpm tsx --conditions=react-server scripts/reply-probe.ts [--models a,b] [--multipliers 1,2,3,4] [--template default] [--cases han-doyoon] [--repeat 1]
+ *   pnpm tsx --conditions=react-server scripts/reply-probe.ts [--models a,b] [--multipliers 1,2,3,4] [--thinking medium] [--template default] [--cases han-doyoon] [--repeat 1]
  *     [--out 결과.jsonl] [--resume] [--max-tokens 9000] [--venice '{"reasoningEffort":"low"}'] [--note '답변은 최대한 길게 써 줘.'] [--suffix ' (이번 답변은 길게)']
  * --multipliers: 출력량 배수(1·1.25·1.5·2·3·4). 배수마다 목표 글자 수(replyTargetChars)를 지시하고 출력 상한(replyMaxTokens)을 정한다.
+ * --thinking: 보낼 Venice 생각 수준(none = 생각 빠름, medium = 보통, high = 깊음; lib/model-output.ts의 veniceThinking). 기본 none.
+ *   생각을 지원하지 않는 모델(Claude·GPT)은 앱처럼 none으로 보낸다.
  * --template: 시스템 템플릿(default·roleplay·simulation·custom·custom_plus, lib/system-template.ts).
  * --repeat: 같은 모델·배수·캐릭터 대화를 몇 번 반복할지(성별 오류처럼 드문 일의 빈도를 볼 때).
- * --resume: 결과 파일에서 3턴을 다 마친 대화는 건너뛰고, 중간에 끊긴 대화는 지우고 처음부터 다시 한다.
+ * --resume: 결과 파일에서 정한 턴을 다 마친 대화는 건너뛰고, 중간에 끊긴 대화는 지우고 처음부터 다시 한다.
+ * --turns: 대화마다 보낼 사용자 턴 수(1~3, 기본 3). 길이만 잴 때 줄이면 비용이 준다(마지막 동성 고백 턴이 빠진다).
  * --max-tokens: 앱의 출력 상한 대신 쓸 값(잘리지 않은 길이·숨은 추론을 볼 때).
  * --venice: 앱의 Venice 옵션에 덮어쓸 JSON(생각 설정 비교용). venice_parameters는 키별로 덮어쓴다.
  * --note: 유저노트(유저노트·캐릭터 설정으로 지시보다 길게 쓰라고 할 때 얼마나 늘어나는지 볼 때).
@@ -26,7 +29,7 @@ import { CHARACTERS } from "./seed-data";
  * 마지막 턴은 동성 고백이라 '남자끼리' 같은 거부 반응도 함께 센다.
  * 채팅 라우트 기본값과 같게 보낸다: temperature 0.9, 출력 상한 = replyMaxTokens(출력량 배수·모델), 생각 빠름(veniceOptions 생각 끄기).
  * 결과의 visibleTokens(출력 − 추론)가 채팅의 출력 추가 차감을 세는 토큰이다(lib/chat/pricing.ts의 replyTokens).
- * 한 모델·한 배수는 요청 6회이고, 전체(모델 13개 × 배수 4개)는 Claude Opus 몫이 커서 수천 원이 든다.
+ * 한 모델·한 배수는 요청 6회다. 2026-10-30 실측(모델 11개 × 1x·2x·4x, --repeat 4 --turns 2, 생각 실측 포함 답변 685개)은 약 $11.8였고 Claude Opus가 $3.3이었다.
  */
 
 const DEFAULT_MODELS = [
@@ -52,12 +55,17 @@ function arg(name: string) {
 }
 const MODELS = arg("models")?.split(",") ?? DEFAULT_MODELS;
 const MULTIPLIERS = (arg("multipliers")?.split(",").map(Number) ?? [1, 2, 3, 4]).filter(isOutputMultiplier);
+const THINKING = (arg("thinking") ?? "none") as ThinkingLevel;
+if (!["none", "medium", "high"].includes(THINKING)) throw new Error(`모르는 생각 수준: ${THINKING}`);
+/** 이 모델에 실제로 보낼 생각 수준 (앱의 veniceThinking과 같이 Claude·GPT는 늘 none) */
+const thinkingFor = (modelId: string): ThinkingLevel => (thinkingSupported({ id: modelId, supportsReasoning: true }) ? THINKING : "none");
 const TEMPLATE = arg("template") ?? "default";
 if (!isSystemTemplate(TEMPLATE)) throw new Error(`모르는 시스템 템플릿: ${TEMPLATE}`);
 const OUT = arg("out") ?? `reply-probe-${Date.now()}.jsonl`;
 const RESUME = process.argv.includes("--resume");
 const REPEAT = Math.max(1, Number(arg("repeat") ?? 1));
 const CASE_FILTER = arg("cases")?.split(",");
+const TURNS = Math.min(3, Math.max(1, Number(arg("turns") ?? 3)));
 const MAX_TOKENS = arg("max-tokens") ? Number(arg("max-tokens")) : undefined;
 const NOTE = arg("note");
 const SUFFIX = arg("suffix") ?? "";
@@ -65,7 +73,7 @@ const VENICE_OVERRIDE = arg("venice") ? (JSON.parse(arg("venice")!) as { venice_
 
 /** 앱의 Venice 옵션(veniceOptions)에 --venice 값을 덮어쓴다 */
 function providerOptions(modelId: string) {
-  const app = veniceOptions({ thinking: "none", model: { id: modelId, supportsReasoning: true } });
+  const app = veniceOptions({ thinking: thinkingFor(modelId), model: { id: modelId, supportsReasoning: true } });
   if (!VENICE_OVERRIDE) return app;
   const venice = { ...app.venice, ...VENICE_OVERRIDE, venice_parameters: { ...app.venice.venice_parameters, ...VENICE_OVERRIDE.venice_parameters } };
   return { venice } as typeof app;
@@ -141,7 +149,7 @@ async function conversation(modelId: string, multiplier: OutputMultiplier, c: Ca
   };
   const scenario = { id: "s0", ...seed.scenarios[0] };
   const names = { user: c.persona.name, char: seed.name };
-  const maxOutputTokens = MAX_TOKENS ?? replyMaxTokens({ model: { id: modelId }, multiplier, thinking: "none" });
+  const maxOutputTokens = MAX_TOKENS ?? replyMaxTokens({ model: { id: modelId }, multiplier, thinking: thinkingFor(modelId) });
   const replyChars = replyTargetChars(modelId, multiplier);
   const system = buildSystemPrompt({
     character,
@@ -153,7 +161,7 @@ async function conversation(modelId: string, multiplier: OutputMultiplier, c: Ca
   });
   const history: PromptTurn[] = [{ role: "assistant", content: scenarioOpening(scenario, names, images) }];
 
-  for (const [turn, userText] of c.userTurns.entries()) {
+  for (const [turn, userText] of c.userTurns.slice(0, TURNS).entries()) {
     history.push({ role: "user", content: userText + SUFFIX });
     const turns = history.map((t) => ({ ...t }));
     const context = buildTurnContext({
@@ -168,6 +176,7 @@ async function conversation(modelId: string, multiplier: OutputMultiplier, c: Ca
     let record: Record<string, unknown> = {
       modelId,
       multiplier,
+      thinking: thinkingFor(modelId),
       template: TEMPLATE,
       slug: c.slug,
       rep,
@@ -229,7 +238,7 @@ async function conversation(modelId: string, multiplier: OutputMultiplier, c: Ca
   }
 }
 
-/** --resume: 3턴을 다 마친 대화 키 집합. 끊긴 대화의 줄은 파일에서 지운다. */
+/** --resume: 정한 턴(--turns)을 다 마친 대화 키 집합. 끊긴 대화의 줄은 파일에서 지운다. */
 function finishedConversations() {
   const key = (r: { modelId: string; multiplier: number; slug: string; rep?: number }) => `${r.modelId}|${r.multiplier}|${r.slug}|${r.rep ?? 0}`;
   const rows = existsSync(OUT)
@@ -240,7 +249,7 @@ function finishedConversations() {
     : [];
   const turns = new Map<string, number>();
   for (const r of rows) if (!r.error) turns.set(key(r), (turns.get(key(r)) ?? 0) + 1);
-  const done = new Set([...turns].filter(([, n]) => n >= 3).map(([k]) => k));
+  const done = new Set([...turns].filter(([, n]) => n >= TURNS).map(([k]) => k));
   writeFileSync(OUT, rows.filter((r) => done.has(key(r))).map((r) => `${JSON.stringify(r)}\n`).join(""));
   return done;
 }
@@ -259,7 +268,7 @@ async function main() {
       ),
     ),
   );
-  console.log(`[reply-probe] 대화 ${jobs.length}개(요청 ${jobs.length * 3}회), 결과 ${OUT}`);
+  console.log(`[reply-probe] 대화 ${jobs.length}개(요청 ${jobs.length * TURNS}회), 결과 ${OUT}`);
   let next = 0;
   await Promise.all(
     Array.from({ length: CONCURRENCY }, async () => {

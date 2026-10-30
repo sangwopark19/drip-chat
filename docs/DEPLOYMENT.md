@@ -125,6 +125,7 @@
    - 2026-10-27 답변 길이 재설계(기본 '보통' 약 1,500자) 뒤 대화 모델 가격은 `scripts/ops/2026-10-27-reply-length-prices.sql`을 배포 직후 한 번 실행합니다(Kimi 40·Qwen 15드립, Gemini 3.1 Pro 끄기). `/admin/models`에서 같은 값으로 바꿔도 됩니다.
    - 2026-10-27 홈 탐색 섹션(급상승 신작·오늘의 남주 TOP 10)은 그 코드 배포 뒤 `scripts/ops/2026-10-27-home-discovery-sections.sql`을 한 번 실행합니다. 두 섹션을 지금 홈 섹션들 앞(맨 위 두 줄)에 넣고 다른 섹션은 그대로 둡니다. 같은 kind가 이미 있으면 넣지 않아 두 번 실행해도 결과가 같습니다. `/admin/home-sections`에서 직접 추가해도 됩니다. 탐색 탭 고정 태그는 SQL 없이 `/admin/tags`에서 고릅니다. 시드(`HOME_SECTIONS`)는 바꾸지 않았으므로 새 DB에도 이 SQL을 실행합니다.
    - 2026-10-30 투킷식 제작 화면은 카테고리를 투킷 12종(시뮬레이션·로맨스·판타지/SF·드라마·무협/사극·GL·BL·공포/추리·액션·코믹/일상·스포츠/학원·기타)으로 바꿉니다. 그 코드 배포(마이그레이션 0010 포함) 뒤 `scripts/ops/2026-10-30-tookit-categories.sql`을 한 번 실행합니다. 새 카테고리를 넣고 이전 14종을 쓰던 캐릭터·홈 카테고리 섹션·`/category/…` 배너 링크를 새 id로 옮긴 뒤 이전 카테고리를 지웁니다(매핑은 `src/lib/category-renames.ts`의 `CATEGORY_RENAMES`, 시드가 만든 '로판 속으로 빙의'·'야근보다 짜릿한 오피스' 섹션은 제목도 바꿈). 두 번 실행해도 결과가 같고, 파일 머리 주석에 실행 전·후 확인 쿼리가 있습니다. 이전 `/category/rofan` 같은 주소는 새 카테고리로 리디렉트합니다. 개발 DB는 `pnpm db:seed`가 같은 이전을 합니다.
+   - 같은 배포 뒤 `scripts/ops/2026-10-30-model-max-output.sql`도 한 번 실행합니다. 운영 DB는 Venice 동기화를 한 적이 없어 모든 대화 모델의 `ai_models.max_output_tokens`가 스키마 기본값 4096이었고, 채팅 출력 상한이 이 값을 넘지 않아 출력량 3x·4x와 생각 보통·깊음이 4096에서 잘립니다. 4096인 행만 Venice 모델 정보의 최대 출력(32,768~131,072)으로 바꾸며, `/admin/models`의 Venice 동기화와 같은 값입니다. 두 번 실행해도 결과가 같습니다.
    - 이후 가격 조정은 `/admin/models`·`/admin/image-models`에서 합니다.
 
 4. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록. `0003` 이후 첫 배포라면 `/admin/costs`에서 'Venice 단가 동기화'를 한 번 눌러 단가를 받습니다(이후에는 일일 cron이 갱신합니다).

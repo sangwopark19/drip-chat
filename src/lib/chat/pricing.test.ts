@@ -41,8 +41,9 @@ describe("memoryLimitFor", () => {
   });
 });
 
-/** 2026-10-30 기준 주력 모델 (Gemini 3.8 Flash 60드립·생각 지원, Claude Opus 5.5 240드립·생각 미지원) */
+/** 2026-10-30 기준 운영 모델 (Gemini 3.8 Flash 60드립·Claude Opus 5.5 240드립은 생각 미지원, DeepSeek V4 Pro 50드립은 생각 지원) */
 const flash = { id: "gemini-3-8-flash", cost: 60, supportsReasoning: true };
+const pro = { id: "deepseek-v4-pro", cost: 50, supportsReasoning: true };
 const opus = { id: "claude-opus-5-5", cost: 240, supportsReasoning: true };
 const free = { id: "deepseek-v4-flash", cost: 0, supportsReasoning: true };
 
@@ -53,13 +54,16 @@ const flashOutput = (outputTokens: number, multiplier = 2, truncated = false) =>
 describe("출력·생각 단가 (투킷 모델표 비율)", () => {
   it("넘친 출력 100토큰당 정가의 6%, 생각 100토큰당 3%를 반올림하고 1드립보다 적게 받지 않는다", () => {
     assert.deepEqual([outputTokenPrice(60), outputTokenPrice(240), outputTokenPrice(10)], [4, 14, 1]);
-    assert.deepEqual([thinkingTokenPrice(flash), thinkingTokenPrice({ ...flash, cost: 10 })], [2, 1]);
+    assert.deepEqual([outputTokenPrice(50), thinkingTokenPrice(pro), thinkingTokenPrice({ ...pro, cost: 10 })], [3, 2, 1]);
   });
 
-  it("Claude·GPT와 추론을 지원하지 않는 모델은 생각 단가가 0이고, 무료 모델은 둘 다 0이다", () => {
+  it("Claude·GPT, 생각 수준대로 생각하지 않는 모델(Gemini 3.8 Flash·Qwen 3.7 Plus·Kimi K2.6), 추론 미지원 모델은 생각 단가가 0이고, 무료 모델은 둘 다 0이다", () => {
     assert.equal(thinkingTokenPrice(opus), 0);
     assert.equal(thinkingTokenPrice({ id: "openai-gpt-6-sol", cost: 200, supportsReasoning: true }), 0);
-    assert.equal(thinkingTokenPrice({ ...flash, supportsReasoning: false }), 0);
+    const uncontrolled = [flash, { id: "qwen-3-7-plus", cost: 15, supportsReasoning: true }, { id: "kimi-k2-6", cost: 40, supportsReasoning: true }];
+    assert.deepEqual(uncontrolled.map(thinkingTokenPrice), [0, 0, 0]);
+    assert.equal(thinkingTokenPrice({ id: "zai-org-glm-5-2", cost: 50, supportsReasoning: true }), 2);
+    assert.equal(thinkingTokenPrice({ ...pro, supportsReasoning: false }), 0);
     assert.deepEqual([outputTokenPrice(0), thinkingTokenPrice(free)], [0, 0]);
   });
 });
@@ -99,7 +103,7 @@ describe("답변 뒤 출력 추가 차감", () => {
 });
 
 describe("답변 뒤 생각 추가 차감", () => {
-  const think = (thinking: "low" | "mid" | "high", reasoningTokens: number, model: typeof flash = flash) =>
+  const think = (thinking: "low" | "mid" | "high", reasoningTokens: number, model: typeof pro = pro) =>
     replyExtraCharge({ model, multiplier: 1, thinking, outputTokens: 1000, reasoningTokens });
 
   it("보통·깊음에서 200토큰을 넘은 추론 100토큰 구간마다 받는다", () => {
@@ -112,15 +116,16 @@ describe("답변 뒤 생각 추가 차감", () => {
     assert.deepEqual([think("low", 3000).drips, think("low", 3000).reasoningTokens], [0, 0]);
   });
 
-  it("생각을 지원하지 않는 모델(Claude·GPT·추론 미지원)은 단계와 관계없이 받지 않는다", () => {
+  it("생각을 지원하지 않는 모델(Claude·GPT·Gemini 3.8 Flash·추론 미지원)은 단계와 관계없이 받지 않는다", () => {
     assert.equal(think("high", 3000, opus).drips, 0);
-    assert.equal(think("high", 3000, { ...flash, supportsReasoning: false }).drips, 0);
+    assert.equal(think("high", 3000, flash).drips, 0);
+    assert.equal(think("high", 3000, { ...pro, supportsReasoning: false }).drips, 0);
   });
 
-  it("추론 여유분(보통 2,000·깊음 4,000토큰)까지만 센다", () => {
+  it("추론 여유분(보통 2,000·깊음 6,000토큰)까지만 센다", () => {
     assert.deepEqual([think("mid", 99999).reasoningTokens, think("mid", 99999).thinking], [2000, 36]);
-    assert.deepEqual([think("high", 99999).reasoningTokens, think("high", 99999).thinking], [4000, 76]);
-    assert.equal(think("high", 99999).thinking, replyExtraMax(flash, 1, "high").thinking);
+    assert.deepEqual([think("high", 99999).reasoningTokens, think("high", 99999).thinking], [6000, 116]);
+    assert.equal(think("high", 99999).thinking, replyExtraMax(pro, 1, "high").thinking);
   });
 });
 
@@ -143,16 +148,17 @@ describe("토큰 수", () => {
   });
 
   it("사용량이 없으면(사용자가 멈춤) 본문 글자 수 × 글자당 토큰으로 올림해 추정하고 추론은 0이다", () => {
-    assert.deepEqual(replyTokens("gemini-3-8-flash", 3001), { outputTokens: 1801, reasoningTokens: 0, estimated: true });
+    assert.deepEqual(replyTokens("gemini-3-8-flash", 3001), { outputTokens: 1951, reasoningTokens: 0, estimated: true });
     assert.deepEqual(replyTokens("claude-opus-5-5", 1000), { outputTokens: 1100, reasoningTokens: 0, estimated: true });
   });
 });
 
 describe("보내기 전 '최대'와 잔액에 맞춘 출력량", () => {
-  it("1x·2x·4x의 최대 출력 추가 차감 (Flash 60·Opus 240)", () => {
+  it("1x·2x·4x의 최대 출력 추가 차감 (Flash 60·Opus 240)과 생각 최대 (DeepSeek V4 Pro 50)", () => {
     assert.deepEqual([1, 2, 4].map((m) => replyExtraMax(flash, m, "low").output), [0, 52, 156]);
     assert.deepEqual([1, 2, 4].map((m) => replyExtraMax(opus, m, "high").total), [0, 210, 630]);
-    assert.deepEqual([replyExtraMax(flash, 1, "mid").thinking, replyExtraMax(flash, 1, "high").thinking], [36, 76]);
+    assert.deepEqual([replyExtraMax(flash, 2, "high").total, replyExtraMax(flash, 2, "low").total], [52, 52]);
+    assert.deepEqual([replyExtraMax(pro, 1, "mid").thinking, replyExtraMax(pro, 1, "high").thinking], [36, 116]);
   });
 
   it("잔액이 '최대'에 못 미치면 받을 수 있는 가장 큰 배수로 낮춘다", () => {
@@ -167,13 +173,15 @@ describe("보내기 전 '최대'와 잔액에 맞춘 출력량", () => {
   });
 
   it("1x로도 생각 '최대'를 낼 수 없으면 생각 단계를 낮춘다", () => {
-    const pick = (budget: number) => affordableOutput(flash, { multiplier: 2, thinking: "high" }, budget);
-    assert.deepEqual(pick(128), { multiplier: 2, thinking: "high" });
-    assert.deepEqual(pick(127), { multiplier: 1.5, thinking: "high" });
-    assert.deepEqual(pick(76), { multiplier: 1, thinking: "high" });
-    assert.deepEqual(pick(75), { multiplier: 1.5, thinking: "mid" });
+    // DeepSeek V4 Pro(50드립): 출력 최대 1.25x 12·1.5x 24·2x 45, 생각 최대 보통 36·깊음 116
+    const pick = (budget: number) => affordableOutput(pro, { multiplier: 2, thinking: "high" }, budget);
+    assert.deepEqual(pick(161), { multiplier: 2, thinking: "high" });
+    assert.deepEqual(pick(160), { multiplier: 1.5, thinking: "high" });
+    assert.deepEqual(pick(116), { multiplier: 1, thinking: "high" });
+    assert.deepEqual(pick(115), { multiplier: 2, thinking: "mid" });
+    assert.deepEqual(pick(80), { multiplier: 1.5, thinking: "mid" });
     assert.deepEqual(pick(35), { multiplier: 1.5, thinking: "low" });
-    assert.deepEqual(pick(27), { multiplier: 1.25, thinking: "low" });
+    assert.deepEqual(pick(23), { multiplier: 1.25, thinking: "low" });
   });
 
   it("추가 차감이 없는 모델은 낮추지 않는다", () => {
@@ -182,11 +190,13 @@ describe("보내기 전 '최대'와 잔액에 맞춘 출력량", () => {
   });
 
   it("보내기 전에는 기본 몫만 받고, 출력·생각은 '최대'로 따로 알려 준다", () => {
-    const price = messageCost({ model: { ...flash, tier: "standard" }, multiplier: 2, thinking: "mid", unlimitedPass: false, noteExtended: true, memoryChunks: 0 });
+    const price = messageCost({ model: { ...pro, tier: "standard" }, multiplier: 2, thinking: "mid", unlimitedPass: false, noteExtended: true, memoryChunks: 0 });
     assert.deepEqual(
       [price.base, price.note, price.total, price.outputMax, price.thinkingMax, price.extraMax, price.outputUnit, price.thinkingUnit],
-      [60, 5, 65, 52, 36, 88, 4, 2],
+      [50, 5, 55, 45, 36, 81, 3, 2],
     );
+    const gemini = messageCost({ model: { ...flash, tier: "standard" }, multiplier: 2, thinking: "mid", unlimitedPass: false, noteExtended: false, memoryChunks: 0 });
+    assert.deepEqual([gemini.extraMax, gemini.thinkingMax, gemini.thinkingUnit], [52, 0, 0]);
     const claude = messageCost({ model: { ...opus, tier: "premium" }, multiplier: 2, thinking: "high", unlimitedPass: false, noteExtended: false, memoryChunks: 0 });
     assert.deepEqual([claude.extraMax, claude.thinkingUnit], [210, 0]);
   });

@@ -36,8 +36,10 @@ async function seed(drips: { paid?: number; bonus?: number }) {
 /** 본문 n자 답변 (상태 태그 포함) */
 const reply = (n: number) => `<status date="밤" location="옥상" emotion="웃음"/>\n${"가".repeat(n)}`;
 
-/** 2026-10-30 기준 주력 모델 (Gemini 3.8 Flash 60드립·생각 지원, 출력 100토큰당 4·생각 100토큰당 2) */
+/** 2026-10-30 기준 주력 모델 (Gemini 3.8 Flash 60드립·생각 미지원, 출력 100토큰당 4) */
 const FLASH = { id: "gemini-3-8-flash", cost: 60, supportsReasoning: true };
+/** 생각을 지원하는 모델 (DeepSeek V4 Pro 50드립, 출력 100토큰당 3·생각 100토큰당 2) */
+const PRO = { id: "deepseek-v4-pro", cost: 50, supportsReasoning: true };
 
 /** 보내기 전 기본 차감을 받고, 답변 저장 트랜잭션처럼 tx 안에서 정산한다. usage가 없으면 본문 글자 수로 추정한다 */
 async function settle(
@@ -122,14 +124,16 @@ describe("답변 뒤 차감 정산", () => {
 
   test("생각 보통·깊음은 200토큰을 넘은 추론 100토큰 구간마다 받고, 빠름·미지원 모델은 받지 않는다", async () => {
     const who = await seed({ paid: 1000 });
-    const mid = await settle(who, { base: 60, multiplier: 2, thinking: "mid", chars: 2500, usage: used(1500, 700) });
-    assert.deepEqual([mid.receipt.output, mid.receipt.reasoningTokens, mid.receipt.thinking, mid.cost], [8, 700, 10, 78]);
+    const mid = await settle(who, { base: 50, model: PRO, multiplier: 2, thinking: "mid", chars: 2500, usage: used(1700, 700) });
+    assert.deepEqual([mid.receipt.output, mid.receipt.reasoningTokens, mid.receipt.thinking, mid.cost], [6, 700, 10, 66]);
     const fast = await settle(who, { base: 60, multiplier: 1, thinking: "low", chars: 1500, usage: used(900, 700) });
     assert.deepEqual([fast.receipt.reasoningTokens, fast.receipt.thinking, fast.cost], [0, 0, 60]);
     const opus = { id: "claude-opus-5-5", cost: 240, supportsReasoning: true };
     const claude = await settle(who, { base: 240, model: opus, multiplier: 1, thinking: "high", chars: 1000, usage: used(1100, 600) });
     assert.deepEqual([claude.receipt.baseTokens, claude.receipt.thinking, claude.cost], [1500, 0, 240]);
-    assert.deepEqual((await ledger(who.userId)).at(1)?.description, "캐릭터 · 모델 · 출력 1,500토큰 · 생각 700토큰");
+    const gemini = await settle(who, { base: 60, multiplier: 2, thinking: "high", chars: 2500, usage: used(1500, 700) });
+    assert.deepEqual([gemini.receipt.output, gemini.receipt.reasoningTokens, gemini.receipt.thinking, gemini.cost], [8, 0, 0, 68]);
+    assert.deepEqual((await ledger(who.userId)).at(1)?.description, "캐릭터 · 모델 · 출력 1,700토큰 · 생각 700토큰");
   });
 
   test("잘린 답변은 추가 차감이 없고, 본문이 1,000자 미만이면 기본 차감도 같은 묶음으로 돌려준다", async () => {
@@ -151,8 +155,8 @@ describe("답변 뒤 차감 정산", () => {
   test("사용자가 멈춘 답변(사용량 없음, 잘림 아님)은 본문 글자 수 × 글자당 토큰으로 추정해 센다", async () => {
     const who = await seed({ paid: 1000 });
     const { receipt } = await settle(who, { base: 60, multiplier: 2, thinking: "high", chars: 3000 });
-    // Gemini 글자당 0.6토큰: 1,800토큰 → 넘친 500토큰 = 5구간 × 4. 추론은 0으로 본다.
-    assert.deepEqual([receipt.outputTokens, receipt.reasoningTokens, receipt.estimated, receipt.output, receipt.thinking], [1800, 0, true, 20, 0]);
+    // Gemini 글자당 0.65토큰: 1,950토큰 → 넘친 650토큰 = 7구간 × 4. 추론은 0으로 본다.
+    assert.deepEqual([receipt.outputTokens, receipt.reasoningTokens, receipt.estimated, receipt.output, receipt.thinking], [1950, 0, true, 28, 0]);
   });
 
   test("그사이 잔액이 줄었으면 남은 만큼만 받고(출력 몫부터), 오류 없이 답변을 저장한다", async () => {
@@ -161,8 +165,8 @@ describe("답변 뒤 차감 정산", () => {
     assert.deepEqual([receipt.output, receipt.thinking, receipt.balance, cost], [40, 0, 0, 100]);
 
     const other = await seed({ paid: 120 });
-    const both = await settle(other, { base: 60, multiplier: 2, thinking: "high", chars: 4400, usage: used(2600, 9000) });
-    assert.deepEqual([both.receipt.output, both.receipt.thinking, both.receipt.reasoningTokens, both.cost], [52, 8, 4000, 120]);
+    const both = await settle(other, { base: 50, model: PRO, multiplier: 2, thinking: "high", chars: 4400, usage: used(3000, 9000) });
+    assert.deepEqual([both.receipt.output, both.receipt.thinking, both.receipt.reasoningTokens, both.cost], [45, 25, 6000, 120]);
   });
 
   test("보너스 드립만 쓸 수 있는 캐릭터는 추가 차감도 보너스에서만 받는다", async () => {

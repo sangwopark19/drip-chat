@@ -27,6 +27,7 @@ import {
   outputBaseTokens,
   outputTokenLimit,
   outputTokenPrice,
+  THINKING_UNSUPPORTED_NOTE,
   thinkingSupported,
   thinkingTokenPrice,
 } from "@/lib/model-output";
@@ -169,7 +170,7 @@ export function DeviceSettingsFields({
         ? "무료 모델은 빠름으로 고정돼요."
         : model
           ? `보통·깊음은 생각 ${THINKING_BASE_TOKENS} 토큰을 넘친 ${unitLabel} ${thinkingTokenPrice(model)}${POINT_NAME}을 답변이 끝난 뒤 받아요${max?.thinking ? ` (최대 +${max.thinking.toLocaleString()}${POINT_NAME})` : ""}. 베타라 생각 양은 모델마다 달라요.`
-          : `Claude / GPT 모델은 생각을 지원하지 않아, 조절해도 적용되지 않아요. 보통·깊음은 생각 ${THINKING_BASE_TOKENS} 토큰을 넘친 ${unitLabel} 모델 가격의 ${Math.round(THINKING_TOKEN_RATE * 100)}%를 받아요.`;
+          : `${THINKING_UNSUPPORTED_NOTE}. 보통·깊음은 생각 ${THINKING_BASE_TOKENS} 토큰을 넘친 ${unitLabel} 모델 가격의 ${Math.round(THINKING_TOKEN_RATE * 100)}%를 받아요.`;
 
   return (
     <div className="flex flex-col gap-5">
