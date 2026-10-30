@@ -1,5 +1,5 @@
 import type { StudioConfig } from "@/components/ai-image/types";
-import type { CharacterDraft } from "@/lib/validation/character";
+import type { CharacterDraft, DraftField, DraftProblem } from "@/lib/validation/character";
 
 export type EditorCategory = { id: string; name: string };
 
@@ -9,6 +9,10 @@ export type EditorModel = {
   description: string;
   tier: string;
   cost: number;
+  /** 생각(추론) 수준을 지원하는지 (ai_models.supports_reasoning) */
+  supportsReasoning: boolean;
+  /** 관리자가 정한 기본 모델 (권장 모델 「(기본)」 표시·초기값) */
+  isDefault?: boolean;
 };
 
 export type EditorViewer = { name: string; adultVerified: boolean };
@@ -18,7 +22,17 @@ export type DraftUpdate = Partial<CharacterDraft> | ((draft: CharacterDraft) => 
 export type TabProps = {
   draft: CharacterDraft;
   update: (update: DraftUpdate) => void;
+  /**
+   * 마지막 등록 시도에서 나온 필수 항목 문제(투킷처럼 해당 입력칸을 빨간 테두리로 표시). 등록을 누르기 전에는 빈 배열.
+   * 입력하면 그 칸의 문제는 화면이 지운다(hasProblem은 현재 초안으로 다시 계산한다).
+   */
+  problems: DraftProblem[];
 };
+
+/** 이 탭의 문제 중 field(·index)에 해당하는 것이 있는지 */
+export function hasProblem(problems: DraftProblem[], field: DraftField, index?: number) {
+  return problems.some((p) => p.field === field && (index === undefined || p.index === index));
+}
 
 /** AI 이미지 생성에 필요한 정보 (모델·스타일·비율) */
 export type EditorImageConfig = StudioConfig;

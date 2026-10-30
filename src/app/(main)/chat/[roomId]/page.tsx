@@ -129,10 +129,11 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         nonCommercial: character.nonCommercial,
         recommendedModel: character.recommendedModel,
         chatSettings: {
+          modelConfig: character.chatSettings?.modelConfig,
           outputLevel: character.chatSettings?.outputLevel,
           thinkingLevel: character.chatSettings?.thinkingLevel,
-          storyMode: character.chatSettings?.storyMode,
         },
+        systemTemplate: character.systemTemplate,
         lorebookCount: character.keywordBooks.filter((b) => b.content.trim()).length,
         lorebookMax,
       }}

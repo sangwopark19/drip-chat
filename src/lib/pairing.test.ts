@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { pairingBadges, pairingFilterOf, pairingsFor, personaGenderFor, resolvePairingFilter } from "@/lib/pairing";
+import { pairingBadges, pairingFilterOf, pairingFromTaxonomy, pairingsFor, personaGenderFor, resolvePairingFilter } from "@/lib/pairing";
+
+describe("카테고리·해시태그로 관계 장르 계산", () => {
+  it("BL 카테고리나 #BL 태그는 BL, #HL 태그는 HL, 둘 다면 BL·HL 모두다", () => {
+    assert.equal(pairingFromTaxonomy("bl", []), "bl");
+    assert.equal(pairingFromTaxonomy("romance", ["BL"]), "bl");
+    assert.equal(pairingFromTaxonomy("romance", ["hl", "순애"]), "hl");
+    assert.equal(pairingFromTaxonomy("bl", ["HL"]), "both");
+    assert.equal(pairingFromTaxonomy(null, ["Bl", "Hl"]), "both");
+  });
+
+  it("BL·HL 표시가 없으면 커플링 없음이고, 태그 일부만 같은 것은 보지 않는다", () => {
+    assert.equal(pairingFromTaxonomy("gl", []), "none");
+    assert.equal(pairingFromTaxonomy(null, []), "none");
+    assert.equal(pairingFromTaxonomy("romance", ["BL물", "HL로맨스"]), "none");
+  });
+});
 
 describe("관계 장르 필터", () => {
   it("BL·HL 필터는 BL·HL 모두 캐릭터를 함께 보여 주고, 전체는 거르지 않는다", () => {

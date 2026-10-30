@@ -17,6 +17,7 @@ export function ChipInput({
   prefix,
   placeholder,
   disabled,
+  invalid,
   className,
 }: {
   id?: string;
@@ -28,6 +29,8 @@ export function ChipInput({
   prefix?: string;
   placeholder?: string;
   disabled?: boolean;
+  /** 등록 검사에서 빠진 필수 항목 (빨간 테두리) */
+  invalid?: boolean;
   className?: string;
 }) {
   const [text, setText] = useState("");
@@ -70,6 +73,7 @@ export function ChipInput({
       className={cn(
         "flex min-h-10 w-full flex-wrap items-center gap-1.5 rounded-lg border border-input bg-input/30 px-2 py-1.5 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50",
         disabled && "pointer-events-none opacity-50",
+        invalid && "border-destructive ring-3 ring-destructive/20 dark:border-destructive/50 dark:ring-destructive/40",
         className,
       )}
     >
@@ -95,6 +99,7 @@ export function ChipInput({
       <input
         id={id}
         value={text}
+        aria-invalid={invalid || undefined}
         onChange={(e) => handleChange(e.target.value)}
         onKeyDown={handleKeyDown}
         onBlur={() => {

@@ -25,6 +25,7 @@ const character: PromptCharacter = {
   name: "서하",
   description: "{{user}}의 오랜 친구",
   systemPrompt: "{{char}}는 조용하지만 다정하다.",
+  systemTemplate: "default",
   details: { personality: "차분함" },
   images: [
     { id: "1", url: "/a.webp", emotion: "기본" },
@@ -58,7 +59,7 @@ function requestAt(total: number, limit: number, placement: ContextPlacement = "
   const { start, messages } = contextWindow(recent, total, limit);
   const turns: PromptTurn[] = messages.map((m) => ({ ...m }));
   if (start === 0) turns.unshift({ role: "assistant", content: scenarioOpening(scenario, names, character.images) });
-  const system = buildSystemPrompt({ character, scenario, persona: { name: names.user, description: "" }, outputLevel: 2, adultLevel: null, memoryBook });
+  const system = buildSystemPrompt({ character, scenario, persona: { name: names.user, description: "" }, replyChars: 1850, adultLevel: null, memoryBook });
   const context = buildTurnContext({
     keywordBooks: character.keywordBooks,
     names,
@@ -258,7 +259,7 @@ describe("이름 뒤 조사", () => {
     const system = buildSystemPrompt({
       character: { ...character, name: "카일 레이븐" },
       persona: { name: "민준", description: "" },
-      outputLevel: 2,
+      replyChars: 1850,
       adultLevel: null,
       impersonation: true,
       photos: true,
@@ -276,6 +277,7 @@ describe("이름 뒤 조사", () => {
           name: seed.name,
           description: seed.description,
           systemPrompt: seed.systemPrompt,
+          systemTemplate: "default",
           details: seed.details,
           images: [],
           keywordBooks: seed.keywordBooks.map((b, i) => ({ ...b, id: `k${i}` })),
@@ -287,7 +289,7 @@ describe("이름 뒤 조사", () => {
           return [
             ...ADULT_CONTENT_LEVELS.flatMap((adultLevel) =>
               [false, true].map((impersonation) =>
-                buildSystemPrompt({ character: seedCharacter, scenario: seedScenario, persona, outputLevel: 2, adultLevel, impersonation, photos: true }),
+                buildSystemPrompt({ character: seedCharacter, scenario: seedScenario, persona, replyChars: 1850, adultLevel, impersonation, photos: true }),
               ),
             ),
             scenarioOpening(seedScenario, seedNames),
@@ -306,7 +308,7 @@ describe("이름 뒤 조사", () => {
 
 describe("성인 콘텐츠 수위", () => {
   const promptFor = (adultLevel: Parameters<typeof buildSystemPrompt>[0]["adultLevel"], inlineImages = false) =>
-    buildSystemPrompt({ character, persona: { name: names.user, description: "" }, outputLevel: 2, adultLevel, photos: true, inlineImages });
+    buildSystemPrompt({ character, persona: { name: names.user, description: "" }, replyChars: 1850, adultLevel, photos: true, inlineImages });
 
   it("노골적 수위는 성인 대화의 성적 장면을 그대로 묘사하게 한다", () => {
     const system = promptFor("explicit");
@@ -347,7 +349,7 @@ describe("성인 콘텐츠 수위", () => {
 
 describe("페르소나 성별과 동성 관계", () => {
   const promptFor = (gender?: string, name = names.user) =>
-    buildSystemPrompt({ character, persona: { name, description: "긴 흑발을 낮게 묶었다", gender }, outputLevel: 2, adultLevel: null });
+    buildSystemPrompt({ character, persona: { name, description: "긴 흑발을 낮게 묶었다", gender }, replyChars: 1850, adultLevel: null });
   const contextFor = (userGender?: string) => buildTurnContext({ keywordBooks: [], names, history: [{ role: "user", content: "안녕" }], userGender });
 
   const rulesOf = (system: string) => system.slice(0, system.indexOf("# 캐릭터 정보"));
@@ -390,7 +392,7 @@ describe("페르소나 성별과 동성 관계", () => {
   });
 
   it("동성 관계 기본 지시는 성별·수위와 관계없이 플랫폼 규칙에 들어간다", () => {
-    for (const system of [promptFor("male"), promptFor(undefined), buildSystemPrompt({ character, outputLevel: 2, adultLevel: "explicit" })]) {
+    for (const system of [promptFor("male"), promptFor(undefined), buildSystemPrompt({ character, replyChars: 1850, adultLevel: "explicit" })]) {
       const rules = system.slice(0, system.indexOf("# 캐릭터 정보"));
       assert.match(rules, /동성 사이의 연애·관계도 이성 사이와 똑같이 자연스럽게 그린다/);
       assert.match(rules, /캐릭터 설정이나 시작 상황이 따로 정하지 않았다면 등장인물이 동성이라는 이유로 놀라거나 거부하거나 이상하게 여기는 반응을 넣지 않는다/);
@@ -398,7 +400,124 @@ describe("페르소나 성별과 동성 관계", () => {
   });
 
   it("본문 장면 이미지 자리는 인물마다 성별을 영어로 적게 한다", () => {
-    const system = buildSystemPrompt({ character, persona: { name: names.user, description: "", gender: "male" }, outputLevel: 2, adultLevel: "explicit", inlineImages: true });
+    const system = buildSystemPrompt({ character, persona: { name: names.user, description: "", gender: "male" }, replyChars: 1850, adultLevel: "explicit", inlineImages: true });
     assert.match(system, /<image scene="그 순간을 영어로 구체적으로: 인물마다 성별\(man·woman\)과 외모,/);
+  });
+});
+
+describe("시스템 템플릿", () => {
+  const persona = { name: names.user, description: "", gender: "male" };
+  const coded: PromptCharacter = {
+    ...character,
+    images: [
+      { id: "1", url: "/a.webp", emotion: "기본", code: "main" },
+      { id: "2", url: "/b.webp", emotion: "미소", code: "smile" },
+    ],
+  };
+  const promptFor = (systemTemplate: string, extra: Partial<Parameters<typeof buildSystemPrompt>[0]> = {}) =>
+    buildSystemPrompt({
+      character: { ...coded, systemTemplate, systemPrompt: "{{char}}는 조용하지만 다정하다. 대사는 『』로 감싼다." },
+      persona,
+      userNote: "존댓말을 쓴다.",
+      replyChars: 1850,
+      adultLevel: "standard",
+      photos: true,
+      ...extra,
+    });
+  const STYLE = '행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 "큰따옴표"로 감싼다.';
+
+  it("기본 템플릿은 캐릭터 정보와 '# 캐릭터 상세 설정'으로 보낸다", () => {
+    const system = promptFor("default");
+    assert.ok(system.includes("# 캐릭터 정보\n- 이름: 서하"));
+    assert.ok(system.includes("# 캐릭터 상세 설정\n서하는 조용하지만 다정하다."));
+    assert.doesNotMatch(system, /# 캐릭터 설정\n|# 제작자 프롬프트/);
+    assert.ok(system.includes('캐릭터 "서하"를 연기한다.'));
+    assert.ok(system.includes(STYLE));
+    assert.doesNotMatch(system, /1:1 대화 롤플레이|서술자/);
+  });
+
+  it("모르는 템플릿 값은 기본 템플릿으로 본다", () => {
+    assert.equal(promptFor("unknown"), promptFor("default"));
+  });
+
+  it("1:1 롤플레잉은 대사 중심 지시를 더하고, 소설 모드를 켜면 그 문체를 따른다", () => {
+    const system = promptFor("roleplay");
+    assert.ok(system.includes("- 1:1 대화 롤플레이다. 서하로서 민준과 실제로 마주 보고 대화하듯 대사를 중심으로 쓰고"));
+    assert.ok(system.includes("대사 중심을 지키되 한두 마디로 끝내지 말고"));
+    assert.ok(system.includes(STYLE));
+    const story = promptFor("roleplay", { storyMode: true });
+    assert.doesNotMatch(story, /1:1 대화 롤플레이/);
+    assert.match(story, /소설처럼 서술한다/);
+  });
+
+  it("시뮬레이션은 서술자로서 여러 등장인물의 대사·행동을 함께 서술하게 한다", () => {
+    const system = promptFor("simulation");
+    assert.ok(system.includes('Drip Chat에서 "서하" 이야기를 진행하는 서술자다. 민준과 함께 이야기를 만들어 간다.'));
+    assert.ok(system.includes("서술자 역할에서 벗어나거나 AI임을 언급하지 않는다"));
+    assert.match(system, /여러 등장인물이 나오는 이야기다\. 서술자로서 캐릭터 상세 설정의 세계관과 등장인물을 활용해 장면을 진행하고/);
+    assert.ok(system.includes("# 캐릭터 상세 설정"));
+  });
+
+  for (const template of ["custom", "custom_plus"]) {
+    it(`${template}: 플랫폼 규칙·상대 정보·유저노트·상태 태그·분량·문맥 안내는 두고, 문체 지시와 캐릭터 정보 대신 제작자 프롬프트를 그대로 넣는다`, () => {
+      const system = promptFor(template);
+      assert.ok(system.includes("# 제작자 프롬프트\n서하는 조용하지만 다정하다. 대사는 『』로 감싼다."));
+      assert.doesNotMatch(system, /# 캐릭터 정보|# 캐릭터 상세 설정|차분함/);
+      assert.ok(!system.includes(STYLE), "기본 문체 지시 없음");
+      assert.ok(system.includes("아래 제작자 프롬프트에 따라"));
+      for (const kept of [
+        "# 플랫폼 규칙 (가장 우선)",
+        "동성 사이의 연애·관계도",
+        "- 민준은 남성이다.",
+        "미성년자이거나 미성년자로 보이는 인물",
+        "성기·성행위를 노골적으로 묘사하거나",
+        "# 상대(민준) 정보",
+        "# 유저노트 (반드시 반영)\n존댓말을 쓴다.",
+        "<status date=",
+        "공백 포함 1,650~2,050자로 쓴다.",
+        "<context>…</context>",
+        'photo="사진 속 캐릭터의 모습',
+      ]) {
+        assert.ok(system.includes(kept), kept);
+      }
+      // 사용자가 고른 소설 모드는 커스텀 템플릿에도 따른다.
+      assert.match(promptFor(template, { storyMode: true }), /소설처럼 서술한다/);
+    });
+  }
+
+  it("커스텀은 캐릭터 이미지 코드·감정 라벨을 알리고, 프롬프트 확장(custom_plus)은 알리지 않는다", () => {
+    const custom = promptFor("custom");
+    assert.match(custom, /img:코드/);
+    assert.match(custom, /emotion 값은 출력 언어와 관계없이 다음 목록의 표기 그대로 하나를 골라 쓴다 \(번역·변형 금지\): 기본, 미소/);
+    const plus = promptFor("custom_plus");
+    assert.doesNotMatch(plus, /img:코드|main\(기본\)/);
+    assert.ok(plus.includes("- emotion 값은 캐릭터의 현재 감정을 한 단어로 쓴다."));
+  });
+});
+
+describe("상세 정보", () => {
+  const promptWith = (details: PromptCharacter["details"]) =>
+    buildSystemPrompt({ character: { ...character, details }, persona: { name: names.user, description: "" }, adultLevel: null });
+
+  it("새 상세 정보(캐릭터 정보·키·몸무게·칩·날짜·장소)는 AI에 보내지 않는다", () => {
+    const system = promptWith({
+      info: "왕실 근위대 출신",
+      height: "185cm",
+      weight: "75kg",
+      jobs: ["경호원"],
+      interestTags: ["검술"],
+      likeTags: ["홍차"],
+      dislikeTags: ["거짓말"],
+      date: "3월 2일",
+      location: "궁전",
+    });
+    for (const text of ["왕실 근위대", "185cm", "75kg", "경호원", "검술", "홍차", "거짓말", "궁전"]) assert.ok(!system.includes(text), text);
+    assert.ok(system.includes("# 캐릭터 정보\n- 이름: 서하\n- 소개: 민준의 오랜 친구\n\n"));
+  });
+
+  it("다시 저장하지 않은 캐릭터의 이전 문자열 항목만 지금처럼 보내고, 배열이면 무시한다", () => {
+    const system = promptWith({ gender: "남성", age: "27", personality: "차분함", likes: ["홍차"] as unknown as string, height: "185cm" });
+    assert.ok(system.includes("- 성별: 남성\n- 나이: 27\n- 성격: 차분함"));
+    assert.doesNotMatch(system, /좋아하는 것|홍차|키:|185cm/);
   });
 });

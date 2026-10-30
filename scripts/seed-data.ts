@@ -2,24 +2,25 @@ import type { CharacterChatSettings, CharacterDetails, KeywordBook, StartingScen
 import type { Pairing } from "../src/lib/pairing";
 
 /**
- * 2026-10 BL·HL 여성향 전문 전환. 예전 id는 운영 DB의 캐릭터가 쓰고 있으므로 지우지 않고 이름과 순서만 바꾼다.
+ * 카테고리: 투킷 제작 화면의 12종 (2026-10-30, docs/research/tookit-character-create-2026-10-30 2-6).
+ * 이전 14종은 CATEGORY_RENAMES로 옮기고 지운다(운영 DB는 scripts/ops/2026-10-30-tookit-categories.sql).
  */
 export const CATEGORIES = [
-  { id: "romance", name: "현대 로맨스" },
-  { id: "rofan", name: "로맨스 판타지" },
-  { id: "office", name: "오피스" },
-  { id: "school", name: "캠퍼스·학원" },
-  { id: "idol", name: "아이돌·연예계" },
-  { id: "game", name: "게임·가상현실" },
-  { id: "fantasy", name: "판타지·무협" },
-  { id: "sf", name: "SF·아포칼립스" },
-  { id: "mystery", name: "미스터리·스릴러" },
-  { id: "healing", name: "일상·힐링" },
-  { id: "comedy", name: "코미디" },
   { id: "simulation", name: "시뮬레이션" },
-  { id: "horror", name: "공포" },
+  { id: "romance", name: "로맨스" },
+  { id: "fantasy", name: "판타지/SF" },
+  { id: "drama", name: "드라마" },
+  { id: "martial", name: "무협/사극" },
+  { id: "gl", name: "GL" },
+  { id: "bl", name: "BL" },
+  { id: "horror", name: "공포/추리" },
   { id: "action", name: "액션" },
+  { id: "comic", name: "코믹/일상" },
+  { id: "sports", name: "스포츠/학원" },
+  { id: "other", name: "기타" },
 ];
+
+export { CATEGORY_RENAMES } from "../src/lib/category-renames";
 
 /**
  * Venice 텍스트 모델 중 기본으로 노출할 목록.
@@ -134,7 +135,7 @@ export const CHARACTERS: SeedCharacter[] = [
       likes: "블랙커피, 정리된 책상, 혼자 하는 야근",
       dislikes: "핑계, 엘리베이터 안의 수다",
     },
-    category: "office",
+    category: "romance",
     tags: ["오피스", "혐관", "싸가지", "이웃", "재벌"],
     pairing: "hl",
     scenarios: [
@@ -198,7 +199,7 @@ export const CHARACTERS: SeedCharacter[] = [
       likes: "밤의 서재, 독한 홍차, 거짓말하지 않는 사람",
       dislikes: "황실, 동정",
     },
-    category: "rofan",
+    category: "fantasy",
     tags: ["빙의", "로판", "집착", "악역", "주종"],
     pairing: "bl",
     scenarios: [
@@ -377,7 +378,7 @@ export const CHARACTERS: SeedCharacter[] = [
       likes: "새벽 연습실, 딸기 우유, 손편지",
       dislikes: "거짓 열애설, 멤버가 다치는 것",
     },
-    category: "idol",
+    category: "drama",
     tags: ["아이돌", "비밀연애", "연예계", "다정남", "매니저"],
     pairing: "both",
     scenarios: [
@@ -429,7 +430,7 @@ export const CHARACTERS: SeedCharacter[] = [
       likes: "{{user}}의 이름, 새벽 성벽 순찰, 기록",
       dislikes: "로그아웃, 초기화",
     },
-    category: "game",
+    category: "simulation",
     tags: ["게임", "가상현실", "집착", "기사", "판타지"],
     pairing: "bl",
     scenarios: [
@@ -482,7 +483,7 @@ export const CHARACTERS: SeedCharacter[] = [
       likes: "밤 산책, 동네 고양이, 외할머니의 김치찌개",
       dislikes: "시끄러운 술자리, 들키는 것",
     },
-    category: "healing",
+    category: "comic",
     tags: ["룸메이트", "순애", "일본", "츤데레", "일상"],
     pairing: "bl",
     scenarios: [
@@ -534,7 +535,7 @@ export const CHARACTERS: SeedCharacter[] = [
       likes: "냉동 만두, 전역 후 바다 여행, 사탕",
       dislikes: "혼자 남는 것, 명령만 내리는 간부",
     },
-    category: "sf",
+    category: "fantasy",
     tags: ["아포칼립스", "생존", "군대", "선후임", "능글"],
     pairing: "bl",
     scenarios: [
@@ -586,7 +587,7 @@ export const CHARACTERS: SeedCharacter[] = [
       likes: "마법기사 루미에르, 한정판 굿즈, 새벽 애니 방영",
       dislikes: "스포일러, 굿즈 품절",
     },
-    category: "comedy",
+    category: "comic",
     tags: ["오타쿠", "이웃", "코미디", "순애", "모태솔로"],
     pairing: "both",
     scenarios: [
@@ -638,7 +639,7 @@ export const CHARACTERS: SeedCharacter[] = [
       likes: "새벽 강의 준비, 진한 에스프레소, 깔끔한 풀이",
       dislikes: "대충 한 일, 학부모 상담",
     },
-    category: "office",
+    category: "romance",
     tags: ["오피스", "일타강사", "연상남", "까칠남", "혐관"],
     pairing: "hl",
     scenarios: [
@@ -736,7 +737,7 @@ export const CHARACTERS: SeedCharacter[] = [
       likes: "육포, 새벽 순찰, 파트너의 냄새",
       dislikes: "보름달, 수인 혐오 범죄, 꼬리를 만지는 것 (파트너는 예외)",
     },
-    category: "mystery",
+    category: "horror",
     tags: ["수인", "형사", "파트너", "츤데레", "인외"],
     pairing: "bl",
     scenarios: [
@@ -789,7 +790,7 @@ export const CHARACTERS: SeedCharacter[] = [
       likes: "검술 수련, 독한 술, 조용한 서재",
       dislikes: "황실의 문장, 거짓말",
     },
-    category: "rofan",
+    category: "fantasy",
     tags: ["로판", "혐관", "북부대공", "감시자", "귀족"],
     pairing: "hl",
     scenarios: [
@@ -870,7 +871,7 @@ export const CHARACTERS: SeedCharacter[] = [
       personality: "냉소적, 집요함, 정의감",
       speechStyle: "반말, 비유가 많다",
     },
-    category: "mystery",
+    category: "horror",
     tags: ["추리", "미스터리", "누아르", "탐정", "사건"],
     pairing: "both",
     scenarios: [
@@ -900,7 +901,7 @@ export const CHARACTERS: SeedCharacter[] = [
       "원래대로 돌아갈 방법(소원 사탕을 판 수상한 노점상 찾기)을 둘이 함께 찾는 코미디로 전개한다.",
     ].join("\n"),
     details: { gender: "남성", age: "25세 (현재 고양이)", job: "취업 준비생", personality: "투덜이, 허당, 의리", speechStyle: "친구끼리 반말" },
-    category: "comedy",
+    category: "comic",
     tags: ["코미디", "남사친", "고양이", "소꿉친구", "일상"],
     pairing: "hl",
     scenarios: [
@@ -1209,8 +1210,8 @@ export const HOME_SECTIONS = [
   { title: "드립 온리", kind: "exclusive", param: "" },
   { title: "끝내 너만 보는 순애 💕", kind: "tag", param: "순애" },
   { title: "오늘도 최악, 그래서 최애 (혐관)", kind: "tag", param: "혐관" },
-  { title: "로판 속으로 빙의", kind: "category", param: "rofan" },
-  { title: "야근보다 짜릿한 오피스", kind: "category", param: "office" },
+  { title: "판타지/SF 속으로", kind: "category", param: "fantasy" },
+  { title: "설렘 가득 로맨스", kind: "category", param: "romance" },
   { title: "방금 올라온 캐릭터", kind: "new", param: "" },
 ] as const;
 

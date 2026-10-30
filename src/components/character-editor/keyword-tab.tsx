@@ -1,0 +1,461 @@
+"use client";
+
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { ChevronDown, Download, GripVertical, Minus, Plus, X } from "lucide-react";
+import { toast } from "sonner";
+import type { KeywordBook } from "@/db/schema";
+import { Button } from "@/components/ui/button";
+import { KEYWORD_BOOKS_MAX, LOREBOOK_MAX_LIMIT } from "@/lib/config";
+import { cn } from "@/lib/utils";
+import { DRAFT_LIMITS, emptyKeywordBook, newDraftId, type DraftKeywordBook } from "@/lib/validation/character";
+import { ConfirmDialog } from "./confirm-dialog";
+import { BoxedTextarea, boxedInputClass, CharCount, Field, InputBox } from "./field";
+import { ValueSlider } from "./form-parts";
+import { LorebookLoadDialog } from "./lorebook-load-dialog";
+import { hasProblem, type TabProps } from "./types";
+
+/*
+ * 5. 로어북 (투킷 제작 화면 2-5). 항목은 제목·내용(필수)·키워드(필수, 1~5개)이고 최대 15개.
+ * 위에 있는 항목부터 적용되므로 끌어서 순서를 바꾼다(손잡이는 포인터 이벤트라 마우스·터치 모두 된다).
+ */
+
+const LIMIT_MIN = DRAFT_LIMITS.lorebookLimitMin;
+const COUNT_TOOLTIP = `· 최대 ${KEYWORD_BOOKS_MAX}개까지 만들 수 있어요.
+· 이용자에게는 상단 ${LIMIT_MIN}개의 로어북이 기본으로 적용돼요. ${LIMIT_MIN + 1}개 이상은 이용자가 직접 확장해야 적용돼요.
+· 중요한 로어북을 목록 상단에 배치해 주세요.`;
+
+export function KeywordTab({ draft, update, problems, characterId }: TabProps & { characterId?: string }) {
+  const books = draft.keywordBooks;
+  const full = books.length >= KEYWORD_BOOKS_MAX;
+  const lorebookMax = Math.min(LOREBOOK_MAX_LIMIT, Math.max(LIMIT_MIN, draft.chatSettings.lorebookMax ?? LIMIT_MIN));
+  const [loadOpen, setLoadOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  function patchBook(id: string, patch: Partial<DraftKeywordBook>) {
+    update((d) => ({ keywordBooks: d.keywordBooks.map((b) => (b.id === id ? { ...b, ...patch } : b)) }));
+  }
+
+  function addBook() {
+    if (full) return;
+    update((d) =>
+      d.keywordBooks.length >= KEYWORD_BOOKS_MAX ? {} : { keywordBooks: [...d.keywordBooks, emptyKeywordBook(d.keywordBooks.length + 1)] },
+    );
+    // 새 항목이 화면 밖에 생기면 그 자리로 내려 준다.
+    requestAnimationFrame(() => listRef.current?.lastElementChild?.scrollIntoView({ behavior: "smooth", block: "center" }));
+  }
+
+  function removeBook(id: string) {
+    update((d) => ({ keywordBooks: d.keywordBooks.filter((b) => b.id !== id) }));
+    toast.success("로어북이 삭제되었습니다.");
+  }
+
+  function importBooks(items: KeywordBook[]) {
+    update((d) => {
+      const room = Math.max(KEYWORD_BOOKS_MAX - d.keywordBooks.length, 0);
+      const copies = items.slice(0, room).map((b, k) => ({
+        id: newDraftId(),
+        title: b.title?.trim().slice(0, DRAFT_LIMITS.lorebookTitle) || `로어북 ${d.keywordBooks.length + k + 1}`,
+        keywords: [...new Set(b.keywords.map((w) => w.trim().slice(0, DRAFT_LIMITS.lorebookKeyword)).filter(Boolean))].slice(
+          0,
+          DRAFT_LIMITS.lorebookKeywords,
+        ),
+        content: b.content.slice(0, DRAFT_LIMITS.lorebookContent),
+      }));
+      return { keywordBooks: [...d.keywordBooks, ...copies] };
+    });
+  }
+
+  function setLorebookMax(value: number) {
+    const next = Math.min(LOREBOOK_MAX_LIMIT, Math.max(LIMIT_MIN, value));
+    update((d) => ({ chatSettings: { ...d.chatSettings, lorebookMax: next } }));
+  }
+
+  function moveTo(id: string, to: number) {
+    update((d) => {
+      const from = d.keywordBooks.findIndex((b) => b.id === id);
+      if (from < 0 || to < 0 || to >= d.keywordBooks.length || from === to) return {};
+      const list = [...d.keywordBooks];
+      const [item] = list.splice(from, 1);
+      list.splice(to, 0, item);
+      return { keywordBooks: list };
+    });
+  }
+
+  // ── 끌어서 순서 바꾸기 ──
+  function startDrag(e: PointerEvent<HTMLButtonElement>, id: string) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDragId(id);
+  }
+
+  function dragMove(e: PointerEvent<HTMLButtonElement>) {
+    if (!dragId || !listRef.current) return;
+    // 끄는 항목을 뺀 나머지 중 가운데선이 포인터보다 위인 개수가 들어갈 자리다.
+    const others = Array.from(listRef.current.querySelectorAll<HTMLElement>("[data-book-id]")).filter(
+      (el) => el.dataset.bookId !== dragId,
+    );
+    const to = others.filter((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.top + rect.height / 2 < e.clientY;
+    }).length;
+    // 자리가 바뀔 때만 초안을 고친다 (포인터가 움직일 때마다 초안을 새로 만들지 않게).
+    if (to !== books.findIndex((b) => b.id === dragId)) moveTo(dragId, to);
+    // 화면 끝에 가까우면 조금씩 스크롤한다.
+    if (e.clientY < 96) window.scrollBy(0, -14);
+    else if (e.clientY > window.innerHeight - 96) window.scrollBy(0, 14);
+  }
+
+  function endDrag(e: PointerEvent<HTMLButtonElement>) {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    setDragId(null);
+  }
+
+  function handleKeys(e: KeyboardEvent<HTMLButtonElement>, index: number, id: string) {
+    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+      e.preventDefault();
+      moveTo(id, index + (e.key === "ArrowUp" ? -1 : 1));
+    }
+  }
+
+  function confirmTitle() {
+    if (!editing) return;
+    const title = editing.value.trim();
+    if (!title) return void toast.error("로어북 제목을 입력해 주세요.");
+    patchBook(editing.id, { title: title.slice(0, DRAFT_LIMITS.lorebookTitle) });
+    setEditing(null);
+  }
+
+  function toggleCollapsed(id: string) {
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[15px] font-semibold">로어북</h2>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {books.length}/{KEYWORD_BOOKS_MAX}
+          </span>
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          세계관 또는 추가 내용을 기록해 두면 캐릭터나 이용자가 특정 키워드를 언급 시, 자동으로 관련 내용을 제공해요
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <Button type="button" variant="outline" onClick={() => setLoadOpen(true)} disabled={full} className="h-12 text-sm">
+          <Download /> 불러오기
+        </Button>
+        <Button type="button" variant="outline" onClick={addBook} disabled={full} className="h-12 text-sm">
+          <Plus /> 추가
+        </Button>
+      </div>
+
+      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card/60 p-4">
+        <Field
+          label="로어북 적용 개수"
+          info={COUNT_TOOLTIP}
+          description="확장할 로어북 개수를 선택해주세요"
+          action={<span className="text-sm font-semibold tabular-nums text-primary">{lorebookMax}개</span>}
+        >
+          <div className="flex items-center gap-2.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              onClick={() => setLorebookMax(lorebookMax - 1)}
+              disabled={lorebookMax <= LIMIT_MIN}
+              aria-label="적용 개수 줄이기"
+            >
+              <Minus />
+            </Button>
+            <span className="shrink-0 text-xs text-muted-foreground">{LIMIT_MIN}(기본)</span>
+            <ValueSlider
+              min={LIMIT_MIN}
+              max={LOREBOOK_MAX_LIMIT}
+              value={lorebookMax}
+              onChange={setLorebookMax}
+              label="로어북 적용 개수"
+              valueText={`${lorebookMax}개`}
+            />
+            <span className="shrink-0 text-xs text-muted-foreground">{LOREBOOK_MAX_LIMIT}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              onClick={() => setLorebookMax(lorebookMax + 1)}
+              disabled={lorebookMax >= LOREBOOK_MAX_LIMIT}
+              aria-label="적용 개수 늘리기"
+            >
+              <Plus />
+            </Button>
+          </div>
+        </Field>
+      </div>
+
+      {books.length > 0 && (
+        <div ref={listRef} className="flex flex-col gap-3">
+          {books.map((book, i) => {
+            const titleInvalid = hasProblem(problems, "lorebookTitle", i);
+            const contentInvalid = hasProblem(problems, "lorebookContent", i);
+            const keywordInvalid = hasProblem(problems, "lorebookKeywords", i);
+            const invalid = titleInvalid || contentInvalid || keywordInvalid;
+            // 필수 항목이 비어 있으면 접어 둔 항목도 펼쳐 보여 준다.
+            const open = !collapsed.has(book.id) || contentInvalid || keywordInvalid;
+            const isEditing = editing?.id === book.id;
+            const dragging = dragId === book.id;
+            return (
+              <div
+                key={book.id}
+                data-book-id={book.id}
+                className={cn(
+                  "flex flex-col rounded-2xl border bg-card/60 transition-shadow",
+                  invalid ? "border-destructive/70" : "border-border",
+                  dragging && "relative z-10 border-primary shadow-lg ring-2 ring-primary/40",
+                )}
+              >
+                <div className="flex items-center gap-1.5 px-2 py-2.5 pr-3">
+                  <button
+                    type="button"
+                    onPointerDown={(e) => startDrag(e, book.id)}
+                    onPointerMove={dragMove}
+                    onPointerUp={endDrag}
+                    onPointerCancel={endDrag}
+                    onKeyDown={(e) => handleKeys(e, i, book.id)}
+                    aria-label={`${book.title.trim() || `로어북 ${i + 1}`} 순서 바꾸기 (끌거나 위·아래 화살표)`}
+                    className={cn(
+                      "flex size-8 shrink-0 touch-none items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground",
+                      dragging ? "cursor-grabbing" : "cursor-grab",
+                    )}
+                  >
+                    <GripVertical className="size-4" />
+                  </button>
+
+                  {isEditing ? (
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <div className="flex h-9 min-w-0 flex-1 items-center rounded-lg border border-input transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
+                        <input
+                          autoFocus
+                          value={editing.value}
+                          maxLength={DRAFT_LIMITS.lorebookTitle}
+                          onChange={(e) => setEditing({ id: book.id, value: e.target.value })}
+                          onKeyDown={(e) => {
+                            if (e.nativeEvent.isComposing) return;
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              confirmTitle();
+                            } else if (e.key === "Escape") {
+                              e.preventDefault();
+                              setEditing(null);
+                            }
+                          }}
+                          aria-label="로어북 제목"
+                          className={boxedInputClass("h-full pt-0")}
+                        />
+                        <CharCount count={editing.value.length} max={DRAFT_LIMITS.lorebookTitle} className="pr-2.5" />
+                      </div>
+                      <Button type="button" size="sm" onClick={confirmTitle}>
+                        확인
+                      </Button>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                        취소
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <span className="flex min-w-0 flex-1 flex-col">
+                        <span className={cn("truncate text-sm font-semibold", !book.title.trim() && "text-muted-foreground")}>
+                          {book.title.trim() || "제목 없음"}
+                        </span>
+                        {titleInvalid && <span className="text-xs text-destructive">로어북 제목을 입력해 주세요.</span>}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setEditing({ id: book.id, value: book.title })}
+                        className="text-muted-foreground"
+                      >
+                        수정
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setDeleteId(book.id)}
+                        className="text-muted-foreground hover:text-destructive"
+                      >
+                        삭제
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => toggleCollapsed(book.id)}
+                        aria-expanded={open}
+                        aria-label={open ? "접기" : "펼치기"}
+                      >
+                        <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
+                      </Button>
+                    </>
+                  )}
+                </div>
+
+                {open && (
+                  <div className="flex flex-col gap-5 border-t border-border px-4 pb-4 pt-4">
+                    <Field
+                      label="내용"
+                      htmlFor={`lore-content-${book.id}`}
+                      required
+                      description="캐릭터가 불러올 추가 내용을 입력해 주세요"
+                    >
+                      <InputBox count={book.content.length} max={DRAFT_LIMITS.lorebookContent} invalid={contentInvalid}>
+                        <BoxedTextarea
+                          id={`lore-content-${book.id}`}
+                          value={book.content}
+                          maxLength={DRAFT_LIMITS.lorebookContent}
+                          onChange={(e) => patchBook(book.id, { content: e.target.value })}
+                          placeholder="라비는 휘핑 잔뜩 얹힌 초코라떼를 좋아한다. 밤새 코딩할 때 즐겨먹고는 한다."
+                          aria-invalid={contentInvalid || undefined}
+                          className="max-h-72"
+                        />
+                      </InputBox>
+                    </Field>
+                    <Field
+                      label="키워드"
+                      htmlFor={`lore-keyword-${book.id}`}
+                      required
+                      description={`내용을 불러올 키워드를 최대 ${DRAFT_LIMITS.lorebookKeywords}개까지 입력할 수 있어요\n단어 입력 후 엔터를 눌러주세요`}
+                    >
+                      <KeywordInput
+                        id={`lore-keyword-${book.id}`}
+                        value={book.keywords}
+                        onChange={(keywords) => patchBook(book.id, { keywords })}
+                        invalid={keywordInvalid}
+                      />
+                    </Field>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={deleteId !== null}
+        onOpenChange={(v) => !v && setDeleteId(null)}
+        title="로어북 삭제"
+        description={
+          <>
+            로어북을 삭제하시겠습니까?
+            <br />
+            삭제된 로어북은 복구할 수 없습니다.
+          </>
+        }
+        confirmLabel="삭제"
+        destructive
+        onConfirm={() => deleteId && removeBook(deleteId)}
+      />
+      <LorebookLoadDialog
+        open={loadOpen}
+        onOpenChange={setLoadOpen}
+        excludeId={characterId}
+        remaining={KEYWORD_BOOKS_MAX - books.length}
+        onImport={importBooks}
+      />
+    </div>
+  );
+}
+
+/** 키워드 입력: 엔터(또는 추가)로 칩을 하나씩 더한다. 최대 5개, 키워드당 20자 */
+function KeywordInput({
+  id,
+  value,
+  onChange,
+  invalid,
+}: {
+  id: string;
+  value: string[];
+  onChange: (next: string[]) => void;
+  invalid: boolean;
+}) {
+  const [text, setText] = useState("");
+  const full = value.length >= DRAFT_LIMITS.lorebookKeywords;
+
+  function commit() {
+    const item = text.trim().slice(0, DRAFT_LIMITS.lorebookKeyword);
+    if (!item) return;
+    if (value.includes(item)) {
+      toast.info("이미 추가한 키워드예요");
+      setText("");
+      return;
+    }
+    if (full) return void toast.error(`키워드는 최대 ${DRAFT_LIMITS.lorebookKeywords}개까지만 추가할 수 있습니다.`);
+    onChange([...value, item]);
+    setText("");
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <InputBox
+        count={text.length}
+        max={DRAFT_LIMITS.lorebookKeyword}
+        invalid={invalid}
+        footer={
+          <Button type="button" variant="secondary" size="xs" onClick={commit} disabled={full || !text.trim()}>
+            추가
+          </Button>
+        }
+      >
+        <input
+          id={id}
+          value={text}
+          maxLength={DRAFT_LIMITS.lorebookKeyword}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              commit();
+            }
+          }}
+          disabled={full}
+          placeholder={full ? `키워드는 최대 ${DRAFT_LIMITS.lorebookKeywords}개까지 입력할 수 있어요` : "키워드를 입력해 주세요"}
+          aria-invalid={invalid || undefined}
+          className={boxedInputClass()}
+        />
+      </InputBox>
+      {value.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {value.map((keyword) => (
+            <span key={keyword} className="flex h-7 max-w-full items-center gap-1 rounded-full bg-secondary pl-2.5 pr-1 text-xs font-medium">
+              <span className="truncate">{keyword}</span>
+              <button
+                type="button"
+                onClick={() => onChange(value.filter((k) => k !== keyword))}
+                aria-label={`${keyword} 삭제`}
+                className="flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <X className="size-3" />
+              </button>
+            </span>
+          ))}
+          <span className="ml-auto self-center text-xs tabular-nums text-muted-foreground">
+            {value.length}/{DRAFT_LIMITS.lorebookKeywords}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,53 +1,139 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { buildGeneratePrompt, type GenerateDraft, type GenerateKind } from "@/lib/ai/character-generate";
-
-const KINDS: GenerateKind[] = ["description", "systemPrompt", "scenario", "details"];
+import {
+  buildGeneratePrompt,
+  GENERATE_KINDS,
+  generateBlocker,
+  type GenerateDraft,
+  type GenerateKind,
+} from "@/lib/ai/character-generate";
 
 const draft = (over: Partial<GenerateDraft> = {}): GenerateDraft => ({
   name: "한서린",
   description: "",
+  systemTemplate: "default",
   systemPrompt: "{{char}}는 28세 여성이다. 대기업 법무팀 변호사.",
   details: {},
   tags: [],
-  pairing: "",
+  category: "",
+  pairing: "none",
   isAdult: false,
   scenarios: [],
   ...over,
 });
 
+const build = (kind: GenerateKind, over: Partial<GenerateDraft> = {}, scenarioIndex?: number) =>
+  buildGeneratePrompt({ kind, draft: draft(over), scenarioIndex }, false);
+
 const pairingLine = (prompt: string) => prompt.split("\n").find((line) => line.startsWith("- 관계 장르:")) ?? "";
 
 describe("캐릭터 자동 생성 프롬프트의 성별", () => {
   it("모든 생성 종류에서 제작자가 정한 성별을 따르고, 남성 캐릭터를 전제하지 않는다", () => {
-    for (const kind of KINDS) {
-      const { system } = buildGeneratePrompt({ kind, draft: draft() }, false);
-      assert.match(system, /\{\{char\}\}의 성별은 제작자가 적은 성별·소개·캐릭터 설정을 그대로 따른다/, kind);
+    for (const kind of GENERATE_KINDS) {
+      const { system } = build(kind);
+      assert.match(system, /\{\{char\}\}의 성별은 제작자가 적은 소개·상세 프롬프트·상세 정보를 그대로 따른다/, kind);
       assert.match(system, /관계 장르나 서비스 성향과 어긋나 보여도 성별을 바꾸거나 작성을 거절하지 않는다/, kind);
       assert.ok(!system.includes("남성 캐릭터"), kind);
     }
   });
 
-  it("BL·HL의 성별은 정보에 성별이 적혀 있지 않을 때만 쓰는 기본값이다", () => {
-    const bl = pairingLine(buildGeneratePrompt({ kind: "details", draft: draft({ pairing: "bl" }) }, false).prompt);
+  it("BL·HL의 성별은 정보에 성별이 적혀 있지 않을 때만 쓰는 기본값이고, 커플링이 없으면 관계 장르를 적지 않는다", () => {
+    const bl = pairingLine(build("details", { pairing: "bl" }).prompt);
     assert.match(bl, /^- 관계 장르: BL\(남남 커플링\)\. \{\{char\}\}의 성별은 정보에 적힌 대로 따르고, 적혀 있지 않으면 \{\{char\}\}와 \{\{user\}\} 모두 남성이다\./);
-    const hl = pairingLine(buildGeneratePrompt({ kind: "details", draft: draft({ pairing: "hl" }) }, false).prompt);
-    assert.match(hl, /^- 관계 장르: HL\(남녀 커플링\)\. \{\{char\}\}와 \{\{user\}\}는 서로 다른 성별이다\. \{\{char\}\}의 성별은 정보에 적힌 대로 따르고, 적혀 있지 않으면/);
-    assert.equal(pairingLine(buildGeneratePrompt({ kind: "details", draft: draft() }, false).prompt), "- 관계 장르: 아직 정하지 않음");
+    const hl = pairingLine(build("details", { pairing: "hl" }).prompt);
+    assert.match(hl, /^- 관계 장르: HL\(남녀 커플링\)\. \{\{char\}\}와 \{\{user\}\}는 서로 다른 성별이다\./);
+    assert.equal(pairingLine(build("details").prompt), "");
   });
 
-  it("상세 정보의 성별 칸은 소개·설정에 드러난 성별로 채운다", () => {
-    const { prompt } = buildGeneratePrompt({ kind: "details", draft: draft({ pairing: "bl" }) }, false);
-    assert.match(prompt, /성별\(gender\)은 소개·캐릭터 설정에 드러난 \{\{char\}\}의 성별을 그대로 쓴다/);
+  it("상세 프롬프트를 다듬을 때 정해진 성별·나이·직업을 바꾸지 않는다", () => {
+    assert.match(build("systemPrompt", { pairing: "bl" }).prompt, /정해진 성별·나이·직업 같은 기본 사실은 바꾸지 않는다/);
+  });
+});
+
+describe("프로필 자동 생성", () => {
+  it("이름과 소개를 JSON으로 새로 쓰고, 상세 프롬프트가 있으면 그 캐릭터를 바탕으로 한다", () => {
+    const { prompt } = build("profile", { description: "예전 소개" });
+    assert.match(prompt, /캐릭터의 이름과 소개를 새로 써라\. 상세 프롬프트에 이름이 정해져 있으면 그 이름을 쓴다/);
+    assert.match(prompt, /\{"name": "캐릭터 이름\(20자 이내/);
+    assert.ok(prompt.includes("[캐릭터 상세 프롬프트]\n{{char}}는 28세 여성이다."));
+    // 지금 쓴 소개는 고쳐 쓰지 않고 새로 쓴다
+    assert.ok(!prompt.includes("예전 소개"));
   });
 
-  it("캐릭터 설정을 다듬을 때 설정이 정한 성별을 바꾸지 않는다", () => {
-    const { prompt } = buildGeneratePrompt({ kind: "systemPrompt", draft: draft({ pairing: "bl" }) }, false);
-    assert.match(prompt, /설정이 정한 \{\{char\}\}의 성별·나이·직업 같은 기본 사실은 바꾸지 않는다/);
+  it("상세 프롬프트·상세 정보가 비었으면 입력한 이름을 버리고 독창적인 캐릭터를 지어낸다", () => {
+    const { prompt } = build("profile", { systemPrompt: "", category: "판타지/SF", tags: ["기사"] });
+    assert.match(prompt, /^독창적인 캐릭터를 새로 지어내 이름과 소개를 써라/);
+    assert.ok(!prompt.includes("한서린"));
+    assert.ok(prompt.includes("- 카테고리: 판타지/SF"));
+    assert.ok(prompt.includes("- 해시태그: #기사"));
   });
 
-  it("제작자가 적은 성별 칸은 캐릭터 정보에 그대로 들어간다", () => {
-    const { prompt } = buildGeneratePrompt({ kind: "scenario", draft: draft({ pairing: "bl", details: { gender: "여성" } }) }, false);
-    assert.ok(prompt.includes("\n- 성별: 여성\n"));
+  it("비어 있어도 막지 않는다", () => {
+    assert.equal(generateBlocker({ kind: "profile", draft: draft({ name: "", systemPrompt: "" }) }), null);
+  });
+});
+
+describe("상세 프롬프트 자동 생성", () => {
+  it("기본·1:1 롤플레잉은 마크다운 캐릭터 시트를 2,500~3,500자로 쓴다", () => {
+    for (const systemTemplate of ["default", "roleplay"] as const) {
+      const { prompt, maxOutputTokens } = build("systemPrompt", { systemTemplate });
+      for (const heading of ["# 캐릭터 시트:", "## 기본 정보", "## 성격", "## 배경", "## 현재 상황", "## 주요 갈등", "## 목표"]) {
+        assert.ok(prompt.includes(heading), `${systemTemplate} ${heading}`);
+      }
+      assert.match(prompt, /공백 포함 2,500~3,500자로 쓴다 \(최대 5,000자\)/);
+      assert.ok(maxOutputTokens >= 4000);
+    }
+    assert.match(build("systemPrompt", { systemTemplate: "roleplay" }).prompt, /1:1 대화 롤플레이용이다/);
+  });
+
+  it("시뮬레이션은 이름·세계·이야기·등장인물 구성으로 쓴다", () => {
+    const { prompt } = build("systemPrompt", { systemTemplate: "simulation" });
+    assert.ok(prompt.includes("## 이름\n## 세계\n## 이야기\n## 등장인물"));
+    assert.ok(!prompt.includes("# 캐릭터 시트"));
+  });
+
+  it("커스텀 템플릿은 자동 생성하지 않고, 이름·소개가 모두 비었으면 먼저 입력하게 한다", () => {
+    assert.equal(generateBlocker({ kind: "systemPrompt", draft: draft({ systemTemplate: "custom" }) }), "커스텀 템플릿은 자동 생성을 지원하지 않아요");
+    assert.equal(generateBlocker({ kind: "systemPrompt", draft: draft({ systemTemplate: "custom_plus" }) }), "커스텀 템플릿은 자동 생성을 지원하지 않아요");
+    assert.ok(generateBlocker({ kind: "systemPrompt", draft: draft({ name: " ", description: "" }) }));
+    assert.equal(generateBlocker({ kind: "systemPrompt", draft: draft({ name: "", description: "카페 사장" }) }), null);
+  });
+});
+
+describe("상세 정보 자동 생성", () => {
+  it("새 상세 정보 키로 JSON을 받고, 칩은 이모지를 앞에 붙인 짧은 단어로 쓴다", () => {
+    const { prompt } = build("details");
+    for (const key of ["info", "height", "weight", "jobs", "interestTags", "likeTags", "dislikeTags", "date", "location"]) {
+      assert.ok(prompt.includes(`"${key}":`), key);
+    }
+    assert.match(prompt, /항목마다 이모지 1개 \+ 공백 \+ 짧은 단어\(20자 이내\)/);
+    assert.ok(!prompt.includes('"gender"'));
+  });
+
+  it("지금 상세 정보는 캐릭터 정보에 그대로 넣는다", () => {
+    const { prompt } = build("scenario", { details: { jobs: ["⚖️ 변호사"], date: "3월 2일", info: "법무팀 에이스" } });
+    assert.ok(prompt.includes("\n- 캐릭터 정보: 법무팀 에이스\n"));
+    assert.ok(prompt.includes("\n- 날짜: 3월 2일\n"));
+    assert.ok(prompt.includes("\n- 직업: ⚖️ 변호사\n"));
+  });
+
+  it("소개나 상세 프롬프트가 없으면 먼저 입력하게 한다", () => {
+    assert.ok(generateBlocker({ kind: "details", draft: draft({ systemPrompt: "" }) }));
+    assert.ok(generateBlocker({ kind: "scenario", draft: draft({ systemPrompt: "" }) }));
+    assert.equal(generateBlocker({ kind: "details", draft: draft() }), null);
+  });
+});
+
+describe("시작 상황 자동 생성", () => {
+  it("고른 시작 설정의 이름·첫 상황을 힌트로 쓰고 다른 시작 설정과 겹치지 않게 한다", () => {
+    const scenarios = [
+      { title: "기본 설정", situation: "회사 엘리베이터에서 마주친다.", firstMessage: "" },
+      { title: "야근", situation: "", firstMessage: "" },
+    ];
+    const { prompt } = build("scenario", { scenarios }, 1);
+    assert.match(prompt, /\{"situation": "첫 상황 지문", "firstMessage": "\{\{char\}\}의 첫 대사"\}/);
+    assert.ok(prompt.includes("- 시작 설정 이름(힌트): 야근"));
+    assert.ok(prompt.includes("· 기본 설정: 회사 엘리베이터에서 마주친다."));
+    assert.match(prompt, /500자 이내로 쓴다/);
   });
 });

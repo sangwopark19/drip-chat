@@ -8,11 +8,12 @@ import { db } from "@/db";
 import { characters, imageGenerations, type CharacterImage } from "@/db/schema";
 import { IMAGE_DELETE_MAX, IMAGE_FEEDBACK_CODES } from "@/components/ai-image/constants";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { COVER_LABEL } from "@/lib/chat-format";
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { getWallet } from "@/lib/points";
 import { listMyImages, type LibraryImage } from "@/lib/queries/images";
 import { getCurrentUser } from "@/lib/session";
-import { DRAFT_LIMITS } from "@/lib/validation/character";
+import { DRAFT_LIMITS, withImageCodes } from "@/lib/validation/character";
 
 const uuid = z.uuid();
 
@@ -101,7 +102,16 @@ export async function addImagesToCharacter(input: z.input<typeof addSchema>): Pr
     return fail(`에셋은 ${CHARACTER_IMAGES_MAX}장까지 등록할 수 있어요 (현재 ${character.images.length}장)`);
   }
 
-  const images = asMain ? [toAdd[0], ...character.images, ...toAdd.slice(1)] : [...character.images, ...toAdd];
+  // 대표 이미지(0번)의 감정은 표지로 두고, 대표에서 내려간 이미지는 기본 감정으로 쓴다. 새 이미지에는 이미지 코드를 붙인다.
+  const images = withImageCodes(
+    asMain
+      ? [
+          { ...toAdd[0], emotion: COVER_LABEL },
+          ...character.images.map((i, index) => (index === 0 && i.emotion === COVER_LABEL ? { ...i, emotion: "기본" } : i)),
+          ...toAdd.slice(1),
+        ]
+      : [...character.images, ...toAdd],
+  );
   await db
     .update(characters)
     .set({ images })

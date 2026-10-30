@@ -135,7 +135,7 @@ export function UserNotesPanel({
             </SheetTitle>
             <SheetDescription>
               캐릭터가 매 답변마다 반드시 참고할 메모예요. 세계관 추가 설정, 관계, 기억해야 할 사실을 적어 보세요. 답변 분량은 노트가 아니라
-              채팅 설정의 답변 길이를 따라요.
+              채팅 설정의 출력량을 따라요.
             </SheetDescription>
           </SheetHeader>
 

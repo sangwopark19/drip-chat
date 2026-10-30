@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "채팅방 기본 설정" };
 
 export default function ChatSettingsPage() {
   return (
-    <SettingsPage title="채팅방 기본 설정" description="답변 길이·출력 언어·글자 크기 같은 대화 기본값을 정해요. 이 기기에 저장돼요.">
+    <SettingsPage title="채팅방 기본 설정" description="출력량·생각·출력 언어·글자 크기 같은 대화 기본값을 정해요. 이 기기에 저장돼요.">
       <DeviceSettingsCard />
     </SettingsPage>
   );

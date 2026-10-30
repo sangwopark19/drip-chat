@@ -6,9 +6,10 @@ import type { AdultContentLevel } from "@/lib/adult-content";
 import { applyShortcut, buildSystemPrompt, buildTurnContext, matchLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
 import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
-import { LOREBOOK_MAX_LIMIT, type OutputLanguage, type OutputLevel } from "@/lib/config";
+import { LOREBOOK_MAX_LIMIT, type OutputLanguage } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
+import { templateShowsImages } from "@/lib/system-template";
 
 const GENDER_LABEL: Record<string, string> = { female: "여성", male: "남성" };
 
@@ -103,8 +104,8 @@ type BuildOptions = {
   /** 재생성 대상처럼 기록에서 뺄 메시지 */
   excludeMessageId?: string;
   memoryLimit: number;
-  /** 답변 길이 단계. 보조 작업(추천 답장)은 넘기지 않아 분량 지시를 넣지 않는다 */
-  outputLevel?: OutputLevel;
+  /** 목표 본문 글자 수 (replyTargetChars). 보조 작업(추천 답장)은 넘기지 않아 분량 지시를 넣지 않는다 */
+  replyChars?: number;
   /** 성인 대화의 수위 (adultContentLevelFor). 성인 대화가 아니면 null */
   adultLevel: AdultContentLevel | null;
   language?: OutputLanguage;
@@ -158,7 +159,8 @@ export async function buildChatContext(opts: BuildOptions) {
   const turns: PromptTurn[] = shortcut.turns;
   let turnInstruction = shortcut.instruction;
   // 기억 범위 안에 대화 시작점이 들어오면 첫 장면도 함께 보낸다.
-  const opening = scenarioOpening(scenario, names, opts.character.images);
+  // 프롬프트 확장(custom_plus)은 캐릭터 이미지를 쓰지 않아 첫 장면 감정도 이미지 라벨에서 고르지 않는다.
+  const opening = scenarioOpening(scenario, names, templateShowsImages(opts.character.systemTemplate) ? opts.character.images : []);
   if (opening && start === 0) turns.unshift({ role: "assistant", content: opening });
 
   if (opts.continueStory) {
@@ -194,10 +196,10 @@ export async function buildChatContext(opts: BuildOptions) {
     scenario,
     persona: opts.persona,
     userNote: note.content,
-    outputLevel: opts.outputLevel,
+    replyChars: opts.replyChars,
     adultLevel: opts.adultLevel,
-    // 제작자 권장 대화 모드가 있으면 그 값을 쓴다.
-    storyMode: opts.character.chatSettings?.storyMode ?? opts.room.storyMode,
+    // 소설 모드는 방에서 사용자가 고른 값이다 (2026-10-30부터 이전 제작자 고정 값 chatSettings.storyMode는 쓰지 않는다).
+    storyMode: opts.room.storyMode,
     language: opts.language,
     memoryBook: opts.room.memoryBook,
     impersonation: opts.room.impersonation,

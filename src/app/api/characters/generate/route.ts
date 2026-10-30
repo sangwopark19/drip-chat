@@ -1,34 +1,64 @@
+import { eq } from "drizzle-orm";
 import { z } from "zod";
-import type { CharacterDetails } from "@/db/schema";
-import { buildGeneratePrompt, DETAIL_LABELS } from "@/lib/ai/character-generate";
+import { db } from "@/db";
+import { categories } from "@/db/schema";
+import {
+  buildGeneratePrompt,
+  DETAIL_TAG_LABELS,
+  DETAIL_TEXT_LABELS,
+  GENERATE_KINDS,
+  generateBlocker,
+  type GenerateDetails,
+  type GenerateInput,
+} from "@/lib/ai/character-generate";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage } from "@/lib/ai/usage";
-import { CHARACTER_DESCRIPTION_MAX, CHARACTER_PROMPT_MAX, SCENARIOS_MAX } from "@/lib/config";
+import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX, CUSTOM_PLUS_PROMPT_MAX, SCENARIOS_MAX } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
-import { getCurrentUser } from "@/lib/session";
-import { DRAFT_LIMITS, hasAnyDetail } from "@/lib/validation/character";
 import { isSuspended } from "@/lib/moderation-options";
+import { pairingFromTaxonomy } from "@/lib/pairing";
 import { allowFeature } from "@/lib/rate-limit";
+import { getCurrentUser } from "@/lib/session";
+import { DEFAULT_SYSTEM_TEMPLATE, isSystemTemplate, promptMaxFor } from "@/lib/system-template";
+import { DRAFT_LIMITS } from "@/lib/validation/character";
 
 /*
- * 캐릭터 제작 화면의 "AI 자동 생성" 버튼.
- * 포인트는 차감하지 않으므로 입력·출력 크기를 작게 제한한다.
+ * 캐릭터 제작 화면의 "AI 자동 생성" 버튼 (투킷처럼 무료).
+ * 요청 { kind, draft, scenarioIndex? } → 응답
+ *   profile: { name, description } (이름·소개를 새로 씀) / systemPrompt: { systemPrompt } (템플릿별, 커스텀은 400)
+ *   details: { details } (새 상세 정보 형식) / scenario: { situation, firstMessage } (draft.scenarios[scenarioIndex])
+ * 포인트는 차감하지 않으므로 입력·출력 크기를 제한하고 사용자별 요청 수를 막는다(allowFeature "generate").
  */
 
-const MAX_BODY_BYTES = 64 * 1024;
+/** 제작 화면은 초안 전체를 보낸다 (이미지·로어북 포함) */
+const MAX_BODY_CHARS = 256 * 1024;
 
 const loose = (max: number) => z.string().max(max * 2).catch("");
+const looseTags = (max: number) => z.array(z.string().max(max * 2)).max(40).catch([]);
 
 const requestSchema = z.object({
-  kind: z.enum(["description", "systemPrompt", "scenario", "details"]),
-  scenarioIndex: z.number().int().min(0).max(SCENARIOS_MAX).optional(),
+  kind: z.enum(GENERATE_KINDS),
+  scenarioIndex: z.number().int().min(0).max(SCENARIOS_MAX - 1).optional(),
   draft: z.object({
-    name: loose(40),
+    name: loose(CHARACTER_NAME_MAX),
     description: loose(CHARACTER_DESCRIPTION_MAX),
-    systemPrompt: loose(CHARACTER_PROMPT_MAX),
-    details: z.record(z.string(), z.string().max(DRAFT_LIMITS.detail * 2)).catch({}),
+    systemTemplate: z.string().catch(DEFAULT_SYSTEM_TEMPLATE),
+    systemPrompt: loose(CUSTOM_PLUS_PROMPT_MAX),
+    details: z
+      .object({
+        info: loose(DRAFT_LIMITS.detailInfo).optional(),
+        height: loose(DRAFT_LIMITS.detailShort).optional(),
+        weight: loose(DRAFT_LIMITS.detailShort).optional(),
+        jobs: looseTags(DRAFT_LIMITS.detailTag).optional(),
+        interestTags: looseTags(DRAFT_LIMITS.detailTag).optional(),
+        likeTags: looseTags(DRAFT_LIMITS.detailTag).optional(),
+        dislikeTags: looseTags(DRAFT_LIMITS.detailTag).optional(),
+        date: loose(DRAFT_LIMITS.detailShort).optional(),
+        location: loose(DRAFT_LIMITS.detailShort).optional(),
+      })
+      .catch({}),
+    categoryId: z.string().max(64).nullable().catch(null),
     tags: z.array(z.string().max(40)).max(20).catch([]),
-    pairing: z.string().max(10).catch(""),
     isAdult: z.boolean().catch(false),
     scenarios: z
       .array(
@@ -36,8 +66,6 @@ const requestSchema = z.object({
           title: loose(DRAFT_LIMITS.scenarioTitle),
           situation: loose(DRAFT_LIMITS.situation),
           firstMessage: loose(DRAFT_LIMITS.firstMessage),
-          date: loose(DRAFT_LIMITS.scenarioMeta),
-          location: loose(DRAFT_LIMITS.scenarioMeta),
         }),
       )
       .max(SCENARIOS_MAX)
@@ -45,45 +73,47 @@ const requestSchema = z.object({
   }),
 });
 
-type GenerateRequest = z.infer<typeof requestSchema>;
-type GeneratedScenario = {
-  title: string;
-  situation: string;
-  firstMessage: string;
-  date: string;
-  location: string;
-  replySuggestions: string[];
-};
+const errorResponse = (error: string, status = 400) => Response.json({ error }, { status });
 
 export async function POST(req: Request) {
   const current = await getCurrentUser();
-  if (!current) return Response.json({ error: "로그인이 필요합니다" }, { status: 401 });
-  if (isSuspended(current)) return Response.json({ error: "이용이 정지된 계정이에요" }, { status: 403 });
-  if (!(await allowFeature(current.id, "generate"))) {
-    return Response.json({ error: "AI 자동 생성을 너무 자주 쓰고 있어요. 잠시 후 다시 시도해 주세요" }, { status: 429 });
-  }
+  if (!current) return errorResponse("로그인이 필요합니다", 401);
+  if (isSuspended(current)) return errorResponse("이용이 정지된 계정이에요", 403);
 
   const raw = await req.text();
-  if (raw.length > MAX_BODY_BYTES) return Response.json({ error: "요청 내용이 너무 깁니다" }, { status: 413 });
+  if (raw.length > MAX_BODY_CHARS) return errorResponse("요청 내용이 너무 깁니다", 413);
   let json: unknown;
   try {
     json = JSON.parse(raw);
   } catch {
-    return Response.json({ error: "잘못된 요청입니다" }, { status: 400 });
+    return errorResponse("잘못된 요청입니다");
   }
   const parsed = requestSchema.safeParse(json);
-  if (!parsed.success) return Response.json({ error: "잘못된 요청입니다" }, { status: 400 });
-  const input = parsed.data;
-  const allowAdult = input.draft.isAdult && current.adultVerified;
+  if (!parsed.success) return errorResponse("잘못된 요청입니다");
+  const { kind, scenarioIndex, draft: raws } = parsed.data;
 
-  // 제작 화면은 기본 정보(이름·성별·나이)를 먼저 받으므로, 소개·설정이 없어도 상세 정보가 하나 있으면 채운다.
-  const seeded = input.draft.description.trim() || input.draft.systemPrompt.trim() || hasAnyDetail(input.draft.details);
-  if (input.kind === "details" && (!input.draft.name.trim() || !seeded)) {
-    return Response.json({ error: "이름과 성별·나이 같은 정보를 하나 이상 먼저 입력해 주세요" }, { status: 400 });
+  const [category] = raws.categoryId
+    ? await db.select({ name: categories.name }).from(categories).where(eq(categories.id, raws.categoryId))
+    : [];
+  const input: GenerateInput = {
+    kind,
+    scenarioIndex,
+    draft: {
+      ...raws,
+      systemTemplate: isSystemTemplate(raws.systemTemplate) ? raws.systemTemplate : DEFAULT_SYSTEM_TEMPLATE,
+      category: category?.name ?? "",
+      pairing: pairingFromTaxonomy(raws.categoryId, raws.tags),
+    },
+  };
+  const blocker = generateBlocker(input);
+  if (blocker) return errorResponse(blocker);
+  if (!(await allowFeature(current.id, "generate"))) {
+    return errorResponse("AI 자동 생성을 너무 자주 쓰고 있어요. 잠시 후 다시 시도해 주세요", 429);
   }
 
   if (isMockMode()) return Response.json(mockResult(input));
 
+  const allowAdult = input.draft.isAdult && current.adultVerified;
   const { system, prompt, maxOutputTokens } = buildGeneratePrompt(input, allowAdult);
   let output: string;
   try {
@@ -103,27 +133,26 @@ export async function POST(req: Request) {
     output = stripThinking(result.text);
   } catch (error) {
     console.error("[characters/generate]", error);
-    return Response.json({ error: "AI 생성에 실패했어요. 잠시 후 다시 시도해 주세요" }, { status: 502 });
+    return errorResponse("AI 생성에 실패했어요. 잠시 후 다시 시도해 주세요", 502);
   }
 
-  if (input.kind === "details") {
-    const details = parseDetails(output);
-    if (!details) return Response.json({ error: "AI 응답을 해석하지 못했어요. 다시 시도해 주세요" }, { status: 502 });
-    return Response.json({ details });
+  const unreadable = () => errorResponse("AI 응답을 해석하지 못했어요. 다시 시도해 주세요", 502);
+  if (kind === "systemPrompt") {
+    const systemPrompt = stripFences(output).trim().slice(0, promptMaxFor(input.draft.systemTemplate));
+    return systemPrompt ? Response.json({ systemPrompt }) : unreadable();
   }
-
-  if (input.kind === "scenario") {
-    const scenario = parseScenario(output);
-    if (!scenario) {
-      return Response.json({ error: "AI 응답을 해석하지 못했어요. 다시 시도해 주세요" }, { status: 502 });
-    }
-    return Response.json({ scenario });
+  const object = parseObject(output);
+  if (!object) return unreadable();
+  if (kind === "profile") {
+    const profile = parseProfile(object);
+    return profile ? Response.json(profile) : unreadable();
   }
-
-  const max = input.kind === "description" ? CHARACTER_DESCRIPTION_MAX : CHARACTER_PROMPT_MAX;
-  const text = stripFences(output).trim().slice(0, max);
-  if (!text) return Response.json({ error: "AI가 내용을 만들지 못했어요. 다시 시도해 주세요" }, { status: 502 });
-  return Response.json({ text });
+  if (kind === "details") {
+    const details = parseDetails(object);
+    return details ? Response.json({ details }) : unreadable();
+  }
+  const scenario = parseScenario(object);
+  return scenario ? Response.json(scenario) : unreadable();
 }
 
 // ── 응답 정리 ────────────────────────────────────────────────────────────
@@ -136,120 +165,117 @@ function stripFences(text: string) {
   return text.replace(/^\s*```[a-zA-Z]*\s*\n?/, "").replace(/\n?```\s*$/, "");
 }
 
-const generatedScenarioSchema = z.object({
-  title: z.string().catch(""),
-  situation: z.string().catch(""),
-  firstMessage: z.string().catch(""),
-  date: z.string().catch(""),
-  location: z.string().catch(""),
-  replySuggestions: z.array(z.string()).catch([]),
-});
-
-function parseScenario(output: string): GeneratedScenario | null {
+/** 응답에서 JSON 객체 하나를 꺼낸다 */
+function parseObject(output: string): Record<string, unknown> | null {
   const cleaned = stripFences(output.trim());
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
   if (start < 0 || end <= start) return null;
-  let json: unknown;
   try {
-    json = JSON.parse(cleaned.slice(start, end + 1));
+    const json: unknown = JSON.parse(cleaned.slice(start, end + 1));
+    return json && typeof json === "object" && !Array.isArray(json) ? (json as Record<string, unknown>) : null;
   } catch {
     return null;
   }
-  const parsed = generatedScenarioSchema.safeParse(json);
-  if (!parsed.success) return null;
-  const s = parsed.data;
-  const scenario: GeneratedScenario = {
-    title: s.title.trim().slice(0, DRAFT_LIMITS.scenarioTitle),
-    situation: s.situation.trim().slice(0, DRAFT_LIMITS.situation),
-    firstMessage: s.firstMessage.trim().slice(0, DRAFT_LIMITS.firstMessage),
-    date: s.date.trim().slice(0, DRAFT_LIMITS.scenarioMeta),
-    location: s.location.trim().slice(0, DRAFT_LIMITS.scenarioMeta),
-    replySuggestions: s.replySuggestions
-      .map((r) => r.trim().slice(0, DRAFT_LIMITS.replySuggestion))
-      .filter(Boolean)
-      .slice(0, DRAFT_LIMITS.replySuggestions),
-  };
-  return scenario.firstMessage || scenario.situation ? scenario : null;
 }
 
-function parseDetails(output: string): CharacterDetails | null {
-  const cleaned = stripFences(output.trim());
-  const start = cleaned.indexOf("{");
-  const end = cleaned.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  let json: unknown;
-  try {
-    json = JSON.parse(cleaned.slice(start, end + 1));
-  } catch {
-    return null;
+const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
+
+function parseProfile(json: Record<string, unknown>) {
+  const name = text(json.name, CHARACTER_NAME_MAX);
+  const description = text(json.description, CHARACTER_DESCRIPTION_MAX);
+  return name && description ? { name, description } : null;
+}
+
+function parseDetails(json: Record<string, unknown>): GenerateDetails | null {
+  const details: GenerateDetails = {};
+  for (const key of Object.keys(DETAIL_TEXT_LABELS) as (keyof typeof DETAIL_TEXT_LABELS)[]) {
+    const value = text(json[key], key === "info" ? DRAFT_LIMITS.detailInfo : DRAFT_LIMITS.detailShort);
+    if (value) details[key] = value;
   }
-  if (!json || typeof json !== "object") return null;
-  const details: CharacterDetails = {};
-  for (const key of Object.keys(DETAIL_LABELS) as (keyof CharacterDetails)[]) {
-    const value = (json as Record<string, unknown>)[key];
-    if (typeof value === "string" && value.trim()) details[key] = value.trim().slice(0, DRAFT_LIMITS.detail);
+  for (const key of Object.keys(DETAIL_TAG_LABELS) as (keyof typeof DETAIL_TAG_LABELS)[]) {
+    const raw = json[key];
+    const list = (Array.isArray(raw) ? raw : typeof raw === "string" ? raw.split(/[,，]/) : [])
+      .map((v) => text(v, DRAFT_LIMITS.detailTag))
+      .filter(Boolean);
+    const unique = [...new Set(list)].slice(0, DRAFT_LIMITS.detailTags);
+    if (unique.length) details[key] = unique;
   }
   return Object.keys(details).length ? details : null;
 }
 
+function parseScenario(json: Record<string, unknown>) {
+  const situation = text(json.situation, DRAFT_LIMITS.situation);
+  const firstMessage = text(json.firstMessage, DRAFT_LIMITS.firstMessage);
+  return situation && firstMessage ? { situation, firstMessage } : null;
+}
+
 // ── 개발용 모의 응답 ─────────────────────────────────────────────────────
 
-function mockResult(input: GenerateRequest) {
-  const name = input.draft.name.trim() || "이 캐릭터";
+const MOCK_NOTE = "(모의 생성 결과입니다. VENICE_API_KEY를 설정하면 실제 AI가 작성해요.)";
+
+function mockResult(input: GenerateInput) {
+  const name = input.draft.name.trim() || "서윤재";
+  if (input.kind === "profile") {
+    return {
+      name: "골목 서점 주인 서윤재",
+      description: `무심한 얼굴로 책장을 정리하지만 단골의 취향은 하나도 잊지 않는 서점 주인. 소나기를 피해 들어온 {{user}}에게 말없이 수건을 건넨 날부터, 그의 하루에는 기다리는 시간이 생겼다. ${MOCK_NOTE}`,
+    };
+  }
   if (input.kind === "details") {
-    const details: CharacterDetails = {
-      gender: "여성",
-      age: "27세",
-      height: "167cm",
-      job: "동네 서점 주인",
-      appearance: "어깨까지 오는 흑발, 헐렁한 니트",
-      personality: "무뚝뚝하지만 세심함",
-      speechStyle: "짧은 반말, 쑥스러우면 말끝을 흐림",
-      likes: "오래된 책 냄새, 비 오는 오후",
-      dislikes: "시끄러운 곳, 거짓말",
-      interests: "필름 카메라, 길고양이",
+    const details: GenerateDetails = {
+      info: `바닷가 마을 골목 끝에서 오래된 서점을 지키는 ${name}. 말수는 적지만 손님이 고른 책으로 그날의 기분을 알아챈다.`,
+      height: "184cm",
+      weight: "보통",
+      jobs: ["📚 서점 주인"],
+      interestTags: ["📷 필름 카메라", "🐈 길고양이"],
+      likeTags: ["☕ 블랙커피", "🌧️ 비 오는 오후"],
+      dislikeTags: ["📢 시끄러운 곳", "🤥 거짓말"],
+      date: "6월 12일 오후 5시",
+      location: "골목 끝 서점",
     };
     return { details };
   }
-  if (input.kind === "description") {
-    return {
-      text: `${withJosa(name, "는")} 겉으로는 무심해 보이지만 한번 마음을 연 사람에게는 누구보다 다정한 사람입니다. 우연히 시작된 만남이 어느새 매일의 기다림이 되어 갑니다. (모의 생성 결과입니다. VENICE_API_KEY를 설정하면 실제 AI가 작성해요.)`,
-    };
-  }
   if (input.kind === "systemPrompt") {
-    return {
-      text: [
-        "[배경]",
-        "{{char}}는 바닷가 작은 마을에서 오래된 서점을 운영한다. 손님이 드문 오후에는 창가에 앉아 책을 읽으며 시간을 보낸다.",
-        "",
-        "[성격]",
-        "말수가 적고 조용하지만 관찰력이 뛰어나다. 상대의 작은 변화도 놓치지 않으며, 진심이 담긴 말에는 쉽게 흔들린다.",
-        "",
-        "[말투]",
-        "짧고 담백한 반말을 쓴다. 쑥스러울 때는 말끝을 흐린다.",
-        '- "왔어? …오늘은 좀 늦었네."',
-        '- "이 책, 네가 좋아할 것 같아서 따로 빼 뒀어."',
-        "",
-        "[{{user}}와의 관계]",
-        "{{user}}는 몇 주 전부터 서점에 들르기 시작한 단골이다. {{char}}는 아직 그 사실을 티 내지 않지만 {{user}}가 오는 시간을 기다린다.",
-        "",
-        "[행동 원칙]",
-        "- 먼저 다가가기보다 {{user}}의 말에 귀 기울이고, 행동으로 마음을 보여 준다.",
-        "- 이야기의 분위기를 차분하고 따뜻하게 유지한다.",
-        "",
-        "(모의 생성 결과입니다. VENICE_API_KEY를 설정하면 실제 AI가 작성해요.)",
-      ].join("\n"),
-    };
+    const lines =
+      input.draft.systemTemplate === "simulation"
+        ? [
+            "## 이름",
+            name,
+            "",
+            "## 세계",
+            "비가 자주 내리는 바닷가 소도시. 골목마다 오래된 가게가 남아 있고, 마을 사람들은 서로의 사정을 조금씩 알고 지낸다.",
+            "",
+            "## 이야기",
+            `소나기를 피해 골목 끝 서점에 들어온 {{user}}는 ${withJosa(name, "와")} 마주친다. 서점이 곧 문을 닫는다는 소문이 돌고, {{user}}는 서점을 지키는 일에 휘말린다.`,
+            "",
+            "## 등장인물",
+            `- ${name} (31세·남성·서점 주인): 무뚝뚝하지만 세심하다. {{user}}를 처음 본 날부터 신경 쓴다.`,
+            "- 한별 (27세·여성·옆 카페 사장): 수다스럽고 눈치가 빠르다. 두 사람 사이를 몰래 응원한다.",
+          ]
+        : [
+            `# 캐릭터 시트: ${name}`,
+            "## 기본 정보",
+            `- 이름: ${name}`,
+            "- 나이: 31세",
+            "- 성별: 남성",
+            "- 직업: 골목 서점 주인",
+            "- 외모: 흐트러진 흑발, 헐렁한 니트, 책장을 넘기는 긴 손가락",
+            "## 성격",
+            '말수가 적고 무뚝뚝하지만 관찰력이 뛰어나다. 쑥스러우면 말끝을 흐린다. 예: "…왔어? 오늘은 좀 늦었네."',
+            "## 배경",
+            "할아버지에게 물려받은 서점을 혼자 지키고 있다. 도시의 출판사를 그만두고 돌아온 이유는 아무에게도 말하지 않았다.",
+            "## 현재 상황",
+            "{{user}}는 몇 주 전부터 서점에 들르는 단골이다. 그는 아직 티 내지 않지만 {{user}}가 오는 시간을 기다린다.",
+            "## 주요 갈등",
+            "재개발로 서점이 문을 닫을지도 모른다. 떠나야 할지 남아야 할지 정하지 못했다.",
+            "## 목표",
+            "서점을 지키고, {{user}}에게 솔직해지는 것.",
+          ];
+    return { systemPrompt: [...lines, "", MOCK_NOTE].join("\n") };
   }
-  const scenario: GeneratedScenario = {
-    title: "비 오는 날의 서점",
-    situation:
-      "갑자기 쏟아진 소나기를 피해 {{user}}는 골목 끝의 작은 서점으로 뛰어든다. 젖은 우산을 접는 사이, 계산대 너머의 {{char}}가 읽던 책을 덮고 고개를 든다.",
+  return {
+    situation: `갑자기 쏟아진 소나기를 피해 {{user}}는 골목 끝의 작은 서점으로 뛰어든다. 젖은 우산을 접는 사이, 계산대 너머의 ${withJosa(name, "가")} 읽던 책을 덮고 고개를 든다. ${MOCK_NOTE}`,
     firstMessage: '*수건 한 장을 말없이 내밀며 창밖을 흘끗 본다.* "…한동안 그칠 것 같지 않은데. 차라도 한 잔 할래?"',
-    date: "6월 12일 오후 5시",
-    location: "골목 끝 서점",
-    replySuggestions: ["고마워요. 차 한 잔 부탁해도 될까요?", "*수건을 받아 들며* 여기 서점이 있는 줄 몰랐어요.", "비 그칠 때까지만 있을게요."],
   };
-  return { scenario };
 }

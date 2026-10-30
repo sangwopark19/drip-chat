@@ -6,7 +6,8 @@ import { BANNERS, CATEGORIES, CHARACTERS, CREATORS, HOME_SECTIONS, PIVOT_NOTICE,
  * 이미 시드된 DB(운영)를 BL·HL 여성향 시드 구성으로 바꾸는 SQL을 출력한다. DB에 연결하지 않는다.
  *   pnpm tsx scripts/pivot-content.ts > scripts/ops/2026-10-26-bl-hl-content.sql
  * 마이그레이션 0007(관계 장르 컬럼)을 먼저 적용한 DB에서 한 트랜잭션으로 실행한다. 다시 실행해도 같은 결과가 되게 쓴다.
- * - 카테고리 이름·순서를 시드대로 맞춘다 (없앤 카테고리는 없다).
+ * - 카테고리 이름·순서를 시드대로 맞춘다 (없앤 카테고리는 없다). 2026-10-30 시드가 투킷 12종으로 바뀌어, 다시 만들면 새 카테고리를 넣고
+ *   시드 캐릭터를 새 id로 옮긴다. 이전 카테고리를 옮기고 지우는 일은 scripts/ops/2026-10-30-tookit-categories.sql이 한다.
  * - 홈 섹션을 시드 구성으로 바꾼다 (관리자가 만든 섹션도 지운다).
  * - 남성향 시드 캐릭터는 목록에서만 숨긴다(moderation hidden). 기존 대화방은 그대로 이어진다.
  * - 새 시드 캐릭터는 같은 이름이 없을 때만 넣고, 남긴 캐릭터까지 관계 장르·카테고리·해시태그를 시드대로 맞춘다.

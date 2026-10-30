@@ -147,11 +147,28 @@ export type CharacterImage = {
   code?: string;
 };
 
+/**
+ * 캐릭터 상세 정보 (투킷 제작 화면, 2026-10-30). 프로필에 보이는 정보로, AI 답변에는 쓰지 않는다.
+ * 칩 목록은 이전 문자열 항목(job·likes·dislikes·interests)과 키를 나눠, 이전 코드로 되돌려도 깨지지 않게 했다.
+ */
 export type CharacterDetails = {
-  gender?: string;
-  age?: string;
+  /** 캐릭터 정보 (300자) */
+  info?: string;
   height?: string;
   weight?: string;
+  jobs?: string[];
+  interestTags?: string[];
+  likeTags?: string[];
+  dislikeTags?: string[];
+  /** 첫 대화 날짜·장소. 저장할 때 시작 상황마다 같은 값을 넣어 채팅 상태줄이 쓴다 */
+  date?: string;
+  location?: string;
+  /**
+   * @deprecated 2026-10-30 개편 전 항목(AI 프롬프트의 캐릭터 정보로 보냈다). 새 편집 화면은 이 값들을 상세 프롬프트 앞으로 옮기고
+   * 저장하면 지운다. 아직 다시 저장하지 않은 캐릭터는 프롬프트가 계속 읽는다.
+   */
+  gender?: string;
+  age?: string;
   job?: string;
   appearance?: string;
   personality?: string;
@@ -163,12 +180,13 @@ export type CharacterDetails = {
 
 export type StartingScenario = {
   id: string;
+  /** 시작 설정 이름 */
   title: string;
   /** 첫 상황 (지문) */
   situation: string;
   /** 캐릭터의 첫 대사 */
   firstMessage: string;
-  /** 시작 날짜/시간 표시 */
+  /** 시작 날짜/시간 표시 (2026-10-30부터 캐릭터 상세 정보의 날짜를 저장할 때 넣는다) */
   date: string;
   location: string;
   /** 사용자에게 보여주는 플레이 가이드 */
@@ -189,13 +207,28 @@ export type KeywordBook = {
 /** 캐릭터 음성 (Venice TTS 모델·보이스) */
 export type CharacterVoice = { model: string; voice: string };
 
-/** 제작자 권장 채팅 설정. 값이 있으면 사용자가 바꿀 수 없다 */
+/** 모델별 권장 출력량 (outputLevel은 OUTPUT_MULTIPLIERS 배수, thinkingLevel은 ThinkingEffort) */
+export type ModelOutputSetting = { model: string; outputLevel: number; thinkingLevel: string };
+
+/** 권장 최대 출력량 (투킷식, 2026-10-30). bulk는 모든 모델에 같은 값, individual은 models에 있는 모델만 따로 */
+export type CharacterModelConfig = {
+  mode: "bulk" | "individual";
+  outputLevel: number;
+  thinkingLevel: string;
+  models: ModelOutputSetting[];
+};
+
+/** 제작자 권장 채팅 설정. modelConfig는 이 캐릭터 대화의 기본값이고, 사용자가 채팅 설정에서 바꿀 수 있다 */
 export type CharacterChatSettings = {
-  outputLevel?: number;
-  thinkingLevel?: string;
-  storyMode?: boolean;
-  /** 사용자가 늘릴 수 있는 로어북 적용 개수 상한 (최대 LOREBOOK_MAX_LIMIT) */
+  modelConfig?: CharacterModelConfig;
+  /** 로어북 적용 개수: 사용자가 늘릴 수 있는 상한 (5~LOREBOOK_MAX_LIMIT) */
   lorebookMax?: number;
+  /** @deprecated 2026-10-30 전 답변 길이 단계(1~4). 새 코드는 modelConfig를 쓰고, 이전 코드로 되돌릴 때만 읽힌다 */
+  outputLevel?: number;
+  /** @deprecated 2026-10-30 전 생각 수준(none·low·medium·high) */
+  thinkingLevel?: string;
+  /** @deprecated 2026-10-30 전 소설 모드 고정 (제작 화면에서 뺐다) */
+  storyMode?: boolean;
 };
 
 export const categories = pgTable("categories", {
@@ -214,8 +247,10 @@ export const characters = pgTable(
     name: text("name").notNull().default(""),
     /** 캐릭터 소개 (목록·프로필에 노출) */
     description: text("description").notNull().default(""),
-    /** 캐릭터 설정 (시스템 프롬프트 본문) */
+    /** 캐릭터 상세 프롬프트 (시스템 프롬프트 본문) */
     systemPrompt: text("system_prompt").notNull().default(""),
+    /** 시스템 템플릿: default | roleplay | simulation | custom | custom_plus (lib/system-template.ts) */
+    systemTemplate: text("system_template").notNull().default("default"),
     details: jsonb("details").$type<CharacterDetails>().notNull().default({}),
     images: jsonb("images").$type<CharacterImage[]>().notNull().default([]),
     scenarios: jsonb("scenarios").$type<StartingScenario[]>().notNull().default([]),
@@ -467,6 +502,26 @@ export const characterDrafts = pgTable(
     ...timestamps,
   },
   (t) => [index("character_drafts_user_idx").on(t.userId, t.updatedAt)],
+).enableRLS();
+
+/**
+ * 공개 중인 캐릭터를 수정 등록할 때 남기는 업데이트 기록 (투킷 '업데이트 버전 확인', 2026-10-30).
+ * fields는 바뀐 항목 키(lib/validation/character.ts의 UPDATE_FIELD_LABELS), comment는 크리에이터 코멘트.
+ */
+export const characterUpdates = pgTable(
+  "character_updates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    characterId: uuid("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    fields: jsonb("fields").$type<string[]>().notNull().default([]),
+    comment: text("comment").notNull().default(""),
+    /** 팔로워에게 알림을 보냈는지 */
+    notified: boolean("notified").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("character_updates_character_idx").on(t.characterId, t.createdAt)],
 ).enableRLS();
 
 export const userBlocks = pgTable(

@@ -1,44 +1,46 @@
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import type { Character } from "@/db/schema";
+import type { Character, CharacterDetails } from "@/db/schema";
 import {
   CHARACTER_DESCRIPTION_MAX,
   CHARACTER_IMAGES_MAX,
   CHARACTER_NAME_MAX,
-  CHARACTER_PROMPT_MAX,
   CHARACTER_TAGS_MAX,
+  DEFAULT_OUTPUT_MULTIPLIER,
+  DEFAULT_THINKING_EFFORT,
   KEYWORD_BOOKS_MAX,
+  LOREBOOK_FREE_ENTRIES,
   LOREBOOK_MAX_LIMIT,
-  OUTPUT_LEVELS,
+  OUTPUT_MULTIPLIERS,
   SCENARIOS_MAX,
-  THINKING_LEVELS,
+  THINKING_EFFORTS,
 } from "@/lib/config";
+import { COVER_LABEL } from "@/lib/chat-format";
 import { IMAGE_CODE_MAX, IMAGE_CODE_RE } from "@/lib/chat-markdown";
-import { isPairing, PAIRINGS } from "@/lib/pairing";
 import { isSeedImagePath } from "@/lib/seed-images";
-import { isValidVoice } from "@/lib/voices";
+import { legacyMultiplier, legacyThinkingEffort } from "@/lib/model-output";
+import { DEFAULT_SYSTEM_TEMPLATE, isSystemTemplate, promptMaxFor, SYSTEM_TEMPLATES } from "@/lib/system-template";
 
 /*
- * 캐릭터 제작 화면의 초안 스키마. 클라이언트(저장 전 검사·탭 이동)와
- * 서버 액션(최종 검증)이 같은 규칙을 쓴다.
+ * 캐릭터 제작 화면의 초안 스키마. 클라이언트(저장 전 검사·탭 이동)와 서버 액션(최종 검증)이 같은 규칙을 쓴다.
+ * 탭·항목·한도·필수 항목은 투킷 제작 화면을 그대로 옮겼다(2026-10-30 사용자 결정,
+ * docs/tookit-character-editor.md).
  */
 
-/**
- * 제작 단계 순서. AI 자동 생성·이미지 프롬프트가 캐릭터 설정을 읽으므로 설정을 먼저 받고,
- * 공개용 프로필(대표 이미지·소개)은 그 뒤에 둔다. 필수 단계(설정·프로필·시작 상황)를 선택 단계보다 앞에 둔다.
- * 2026-10-28 테스터 피드백: 프로필을 먼저 쓰고 나서 같은 정보를 설정에 다시 적어야 했다.
- */
-export const EDITOR_TABS = ["settings", "profile", "scenarios", "assets", "lorebook", "publish"] as const;
+/** 제작 단계 순서 (투킷과 같은 URL 값) */
+export const EDITOR_TABS = ["profile", "details", "asset", "start", "keyword", "other"] as const;
 export type EditorTab = (typeof EDITOR_TABS)[number];
 
 export const EDITOR_TAB_LABELS: Record<EditorTab, string> = {
-  settings: "캐릭터 설정",
   profile: "프로필",
-  scenarios: "시작 상황",
-  assets: "캐릭터 에셋",
-  lorebook: "로어북",
-  publish: "기타 설정 및 등록",
+  details: "캐릭터 설정",
+  asset: "캐릭터 에셋",
+  start: "시작 상황",
+  keyword: "로어북",
+  other: "기타 설정 및 등록",
 };
+/** 수정 화면의 마지막 탭 이름 */
+export const EDIT_LAST_TAB_LABEL = "수정 및 등록";
 
 export function isEditorTab(value: unknown): value is EditorTab {
   return typeof value === "string" && (EDITOR_TABS as readonly string[]).includes(value);
@@ -52,31 +54,37 @@ export function isAdultLocked(saved: { isAdult: boolean; status: string } | unde
   return Boolean(saved?.isAdult && saved.status === "published" && role !== "admin");
 }
 
-/** 화면 입력 제한값 (config.ts에 없는 세부 항목) */
+/** 화면 입력 제한값 (config.ts에 없는 세부 항목). 투킷 화면 값 */
 export const DRAFT_LIMITS = {
-  detail: 200,
+  detailInfo: 300,
+  detailShort: 50,
+  detailTag: 20,
+  detailTags: 10,
   emotion: 20,
-  scenarioTitle: 40,
-  situation: 2000,
-  firstMessage: 2000,
-  scenarioMeta: 50,
-  playGuide: 1000,
+  /** 시작 설정 이름: 입력칸은 10자, 저장 검증은 15자 (투킷과 같다) */
+  scenarioTitleInput: 10,
+  scenarioTitle: 15,
+  situation: 1000,
+  firstMessage: 500,
+  playGuide: 500,
   replySuggestion: 200,
   replySuggestions: 3,
-  lorebookKeywords: 10,
-  lorebookKeyword: 30,
-  lorebookContent: 1000,
+  lorebookKeywords: 5,
+  lorebookKeyword: 20,
+  lorebookContent: 500,
   lorebookTitle: 20,
+  lorebookLimitMin: LOREBOOK_FREE_ENTRIES,
   tag: 20,
   tagRequestName: 20,
   tagRequestReason: 200,
-  creatorComment: 1000,
-  systemPromptMinForPublish: 20,
+  updateComment: 500,
+  /** 이미지 코드 자동 생성 길이 (투킷 예: kg0mm) */
+  imageCode: 5,
 } as const;
 
 export const VISIBILITIES = ["public", "private", "link"] as const;
-/** 초안의 관계 장르. ''는 아직 고르지 않은 상태 */
-const DRAFT_PAIRINGS = ["", ...PAIRINGS] as const;
+/** 초안의 공개 여부. ''는 아직 고르지 않은 상태(등록할 때 골라야 한다) */
+const DRAFT_VISIBILITIES = ["", ...VISIBILITIES] as const;
 
 const tooLong = (label: string, max: number) => `${label}: 최대 ${max.toLocaleString()}자까지 입력할 수 있어요`;
 const text = (label: string, max: number) => z.string().trim().max(max, tooLong(label, max));
@@ -109,31 +117,35 @@ function uniqueNonEmpty(values: string[]) {
   return [...new Set(values.filter(Boolean))];
 }
 
+const detailTags = (label: string) =>
+  z
+    .array(text(label, DRAFT_LIMITS.detailTag))
+    .max(DRAFT_LIMITS.detailTags, `${label}은(는) ${DRAFT_LIMITS.detailTags}개까지 입력할 수 있어요`)
+    .transform(uniqueNonEmpty)
+    .optional();
+
+/** 상세 정보: AI 답변에 쓰지 않는 프로필 정보 (이전 항목은 draftFromCharacter가 상세 프롬프트로 옮긴다) */
 const detailsSchema = z.object({
-  gender: text("성별", DRAFT_LIMITS.detail).optional(),
-  age: text("나이", DRAFT_LIMITS.detail).optional(),
-  height: text("키", DRAFT_LIMITS.detail).optional(),
-  weight: text("몸무게", DRAFT_LIMITS.detail).optional(),
-  job: text("직업", DRAFT_LIMITS.detail).optional(),
-  appearance: text("외모", DRAFT_LIMITS.detail).optional(),
-  personality: text("성격", DRAFT_LIMITS.detail).optional(),
-  speechStyle: text("말투", DRAFT_LIMITS.detail).optional(),
-  likes: text("좋아하는 것", DRAFT_LIMITS.detail).optional(),
-  dislikes: text("싫어하는 것", DRAFT_LIMITS.detail).optional(),
-  interests: text("관심사", DRAFT_LIMITS.detail).optional(),
+  info: text("캐릭터 정보", DRAFT_LIMITS.detailInfo).optional(),
+  height: text("키", DRAFT_LIMITS.detailShort).optional(),
+  weight: text("몸무게", DRAFT_LIMITS.detailShort).optional(),
+  jobs: detailTags("직업"),
+  interestTags: detailTags("관심사"),
+  likeTags: detailTags("좋아하는 것"),
+  dislikeTags: detailTags("싫어하는 것"),
+  date: text("날짜", DRAFT_LIMITS.detailShort).optional(),
+  location: text("장소", DRAFT_LIMITS.detailShort).optional(),
 });
+export type DraftDetails = z.infer<typeof detailsSchema>;
 
 const imageSchema = z.object({
   id: idSchema,
   url: imageUrl,
-  emotion: z
-    .string()
-    .trim()
-    .min(1, "이미지의 감정 라벨을 입력하세요")
-    .max(DRAFT_LIMITS.emotion, tooLong("감정 라벨", DRAFT_LIMITS.emotion)),
+  /** 감정/상황. 비어 있어도 임시 저장은 되고, 등록할 때 에셋(대표 이미지 제외)마다 필요하다(publishRequirements) */
+  emotion: z.string().trim().max(DRAFT_LIMITS.emotion, tooLong("감정/상황", DRAFT_LIMITS.emotion)),
   /** 비공개 에셋 (대화 중 등장하면 그 방에서 해금) */
   hidden: z.boolean().optional(),
-  /** 이미지 코드 (답변 본문의 img:코드). 빈 값은 저장하지 않는다. */
+  /** 이미지 코드 (답변 본문의 img:코드). 제작 화면이 자동으로 붙인다 */
   code: z
     .string()
     .trim()
@@ -145,7 +157,7 @@ const imageSchema = z.object({
 /** 이미지 코드는 캐릭터 안에서 겹치면 안 된다 (대소문자 무시). */
 const imagesSchema = z
   .array(imageSchema)
-  .max(CHARACTER_IMAGES_MAX, `이미지는 ${CHARACTER_IMAGES_MAX}장까지 등록할 수 있어요`)
+  .max(CHARACTER_IMAGES_MAX, `에셋은 ${CHARACTER_IMAGES_MAX}장까지 등록할 수 있어요`)
   .superRefine((images, ctx) => {
     const seen = new Set<string>();
     images.forEach((image, index) => {
@@ -158,75 +170,101 @@ const imagesSchema = z
 
 const scenarioSchema = z.object({
   id: idSchema,
-  title: text("제목", DRAFT_LIMITS.scenarioTitle),
-  situation: text("첫 상황", DRAFT_LIMITS.situation),
-  firstMessage: text("첫 대사", DRAFT_LIMITS.firstMessage),
-  date: text("날짜", DRAFT_LIMITS.scenarioMeta),
-  location: text("장소", DRAFT_LIMITS.scenarioMeta),
-  playGuide: text("플레이 가이드", DRAFT_LIMITS.playGuide),
+  title: text("시작 설정 이름", DRAFT_LIMITS.scenarioTitle),
+  situation: z.string().trim().max(DRAFT_LIMITS.situation, "첫 상황은 1,000자를 초과할 수 없습니다."),
+  firstMessage: z.string().trim().max(DRAFT_LIMITS.firstMessage, "첫 대사는 500자를 초과할 수 없습니다."),
+  playGuide: z.string().trim().max(DRAFT_LIMITS.playGuide, "플레이 가이드는 500자를 초과할 수 없습니다."),
   replySuggestions: z
-    .array(text("추천 답변", DRAFT_LIMITS.replySuggestion))
-    .max(DRAFT_LIMITS.replySuggestions, `추천 답변은 ${DRAFT_LIMITS.replySuggestions}개까지 등록할 수 있어요`)
-    .transform(uniqueNonEmpty),
+    .array(z.string().trim().max(DRAFT_LIMITS.replySuggestion, "추천 답변은 200자를 초과할 수 없습니다."))
+    .max(DRAFT_LIMITS.replySuggestions, "추천 답변은 최대 3개까지 추가할 수 있습니다."),
 });
 
 const keywordBookSchema = z.object({
   id: idSchema,
-  /** 관리용 제목 (AI에는 보내지 않는다) */
-  title: text("항목 제목", DRAFT_LIMITS.lorebookTitle).default(""),
+  title: z.string().trim().max(DRAFT_LIMITS.lorebookTitle, "로어북 제목은 최대 20자까지만 입력할 수 있습니다.").default(""),
   keywords: z
     .array(text("키워드", DRAFT_LIMITS.lorebookKeyword))
-    .max(DRAFT_LIMITS.lorebookKeywords, `키워드는 항목당 ${DRAFT_LIMITS.lorebookKeywords}개까지 등록할 수 있어요`)
+    .max(DRAFT_LIMITS.lorebookKeywords, "키워드는 최대 5개까지만 추가할 수 있습니다.")
     .transform(uniqueNonEmpty),
-  content: text("내용", DRAFT_LIMITS.lorebookContent),
+  content: z.string().trim().max(DRAFT_LIMITS.lorebookContent, "로어북 내용은 최대 500자까지만 입력할 수 있습니다."),
 });
 
-const THINKING_VALUES = THINKING_LEVELS.map((t) => t.value) as [string, ...string[]];
+const MULTIPLIER_VALUES = OUTPUT_MULTIPLIERS as readonly number[];
+const multiplierSchema = z.number().refine((v) => MULTIPLIER_VALUES.includes(v), "출력량을 다시 골라 주세요");
+const THINKING_VALUES = THINKING_EFFORTS.map((t) => t.value) as [string, ...string[]];
 
-/** 제작자 권장 대화 설정. 지정한 값은 사용자가 바꿀 수 없다 */
+/** 권장 최대 출력량 (일괄/개별) */
+export const modelConfigSchema = z.object({
+  mode: z.enum(["bulk", "individual"]),
+  outputLevel: multiplierSchema,
+  thinkingLevel: z.enum(THINKING_VALUES),
+  models: z
+    .array(z.object({ model: z.string().trim().min(1).max(100), outputLevel: multiplierSchema, thinkingLevel: z.enum(THINKING_VALUES) }))
+    .max(50),
+});
+export type DraftModelConfig = z.infer<typeof modelConfigSchema>;
+
+export const DEFAULT_MODEL_CONFIG: DraftModelConfig = {
+  mode: "bulk",
+  outputLevel: DEFAULT_OUTPUT_MULTIPLIER,
+  thinkingLevel: DEFAULT_THINKING_EFFORT,
+  models: [],
+};
+
+/**
+ * 저장된 권장 출력량. 2026-10-30 전 캐릭터·스냅샷은 modelConfig 없이 답변 길이 단계(outputLevel 1~4)·생각 수준만 있으므로
+ * 채팅이 쓰는 것과 같은 변환(lib/model-output.ts의 legacyMultiplier·legacyThinkingEffort)으로 옮긴다. 둘 다 없으면 undefined.
+ */
+export function modelConfigFrom(settings: { modelConfig?: unknown; outputLevel?: unknown; thinkingLevel?: unknown } | null | undefined) {
+  const parsed = modelConfigSchema.safeParse(settings?.modelConfig);
+  if (parsed.success) return parsed.data;
+  const outputLevel = legacyMultiplier(settings?.outputLevel);
+  const thinkingLevel = legacyThinkingEffort(settings?.thinkingLevel);
+  if (outputLevel === null && thinkingLevel === null) return undefined;
+  return {
+    ...DEFAULT_MODEL_CONFIG,
+    outputLevel: outputLevel ?? DEFAULT_MODEL_CONFIG.outputLevel,
+    thinkingLevel: thinkingLevel ?? DEFAULT_MODEL_CONFIG.thinkingLevel,
+  };
+}
+
 const chatSettingsSchema = z
   .object({
-    outputLevel: z.number().int().min(1).max(OUTPUT_LEVELS.length).optional(),
-    thinkingLevel: z.enum(THINKING_VALUES).optional(),
-    storyMode: z.boolean().optional(),
-    lorebookMax: z.number().int().min(1).max(LOREBOOK_MAX_LIMIT).optional(),
+    modelConfig: modelConfigSchema.optional(),
+    /** 로어북 적용 개수 (5~15, 투킷 기본 5) */
+    lorebookMax: z.number().int().min(DRAFT_LIMITS.lorebookLimitMin).max(LOREBOOK_MAX_LIMIT).optional(),
   })
   .default({});
 
-const voiceSchema = z
-  .object({ model: z.string().trim().max(64), voice: z.string().trim().max(64) })
-  .refine((v) => isValidVoice(v.model, v.voice), "선택할 수 없는 음성이에요")
-  .nullable()
-  .default(null);
-
-export const characterDraftSchema = z.object({
-  name: text("이름", CHARACTER_NAME_MAX),
-  description: text("캐릭터 소개", CHARACTER_DESCRIPTION_MAX),
-  systemPrompt: text("캐릭터 설정", CHARACTER_PROMPT_MAX),
-  details: detailsSchema,
-  images: imagesSchema,
-  scenarios: z.array(scenarioSchema).max(SCENARIOS_MAX, `시작 상황은 ${SCENARIOS_MAX}개까지 만들 수 있어요`),
-  keywordBooks: z
-    .array(keywordBookSchema)
-    .max(KEYWORD_BOOKS_MAX, `로어북은 ${KEYWORD_BOOKS_MAX}개까지 만들 수 있어요`),
-  creatorComment: text("제작자 코멘트", DRAFT_LIMITS.creatorComment),
-  categoryId: z.string().trim().max(64).nullable(),
-  tags: z
-    .array(z.string().max(100))
-    .max(CHARACTER_TAGS_MAX, `해시태그는 ${CHARACTER_TAGS_MAX}개까지 등록할 수 있어요`)
-    .transform((tags) => uniqueNonEmpty(tags.map(normalizeTag))),
-  /** 관계 장르. ''는 아직 고르지 않은 초안(등록할 때 골라야 한다) */
-  pairing: z.enum(DRAFT_PAIRINGS, "관계 장르를 선택하세요"),
-  visibility: z.enum(VISIBILITIES, "공개 범위를 선택하세요"),
-  isAdult: z.boolean(),
-  recommendedModel: z.string().trim().max(100).nullable(),
-  chatSettings: chatSettingsSchema,
-  voice: voiceSchema,
-  /** 드립 온리 (단독 공개) */
-  isExclusive: z.boolean().default(false),
-  /** 비상업(2차 창작): 보너스 드립·무료 모델로만 대화 */
-  nonCommercial: z.boolean().default(false),
-});
+export const characterDraftSchema = z
+  .object({
+    name: z.string().trim().max(CHARACTER_NAME_MAX, "이름은 20자를 초과할 수 없습니다."),
+    description: z.string().trim().max(CHARACTER_DESCRIPTION_MAX, "설명이 너무 깁니다."),
+    systemTemplate: z.enum(SYSTEM_TEMPLATES).default(DEFAULT_SYSTEM_TEMPLATE),
+    /** 캐릭터 상세 프롬프트 (템플릿별 한도는 아래 superRefine) */
+    systemPrompt: z.string().trim(),
+    details: detailsSchema,
+    images: imagesSchema,
+    scenarios: z.array(scenarioSchema).max(SCENARIOS_MAX, "시작 설정은 최대 2개까지 추가할 수 있습니다."),
+    keywordBooks: z.array(keywordBookSchema).max(KEYWORD_BOOKS_MAX, `로어북은 최대 ${KEYWORD_BOOKS_MAX}개까지 만들 수 있어요`),
+    categoryId: z.string().trim().max(64).nullable(),
+    tags: z
+      .array(z.string().max(100))
+      .max(CHARACTER_TAGS_MAX, "해시태그는 최대 10개까지만 추가할 수 있습니다.")
+      .transform((tags) => uniqueNonEmpty(tags.map(normalizeTag))),
+    visibility: z.enum(DRAFT_VISIBILITIES, "공개 범위를 선택해 주세요."),
+    isAdult: z.boolean(),
+    recommendedModel: z.string().trim().max(100).nullable(),
+    chatSettings: chatSettingsSchema,
+    /** 드립 온리 (단독 공개) */
+    isExclusive: z.boolean().default(false),
+  })
+  .superRefine((draft, ctx) => {
+    const max = promptMaxFor(draft.systemTemplate);
+    if (draft.systemPrompt.length > max) {
+      ctx.addIssue({ code: "custom", path: ["systemPrompt"], message: "캐릭터 상세 설정 최대 길이를 초과했어요" });
+    }
+  });
 
 export type CharacterDraft = z.infer<typeof characterDraftSchema>;
 export type DraftScenario = CharacterDraft["scenarios"][number];
@@ -234,141 +272,217 @@ export type DraftImage = CharacterDraft["images"][number];
 export type DraftKeywordBook = CharacterDraft["keywordBooks"][number];
 export type DraftChatSettings = CharacterDraft["chatSettings"];
 
+/** 등록 검사에서 입력칸을 빨갛게 표시할 위치 */
+export type DraftField =
+  | "image"
+  | "name"
+  | "description"
+  | "systemPrompt"
+  | "emotion"
+  | "scenarioTitle"
+  | "situation"
+  | "firstMessage"
+  | "lorebookTitle"
+  | "lorebookKeywords"
+  | "lorebookContent"
+  | "visibility"
+  | "category"
+  | "tags"
+  | "recommendedModel";
+
 export type DraftProblem = {
   tab: EditorTab;
   message: string;
   /** 시작 상황·로어북·이미지처럼 목록 항목에서 난 문제의 위치 */
   index?: number;
+  field?: DraftField;
 };
 
 /** zod 이슈 경로로 해당 입력이 있는 탭을 찾는다. */
 export function tabForPath(path: readonly PropertyKey[]): EditorTab {
   const [head, index] = path;
   switch (head) {
+    case "name":
     case "description":
       return "profile";
     case "images":
-      return index === 0 ? "profile" : "assets";
-    case "name":
-    case "pairing":
+      return index === 0 ? "profile" : "asset";
+    case "systemTemplate":
     case "systemPrompt":
     case "details":
-      return "settings";
+      return "details";
     case "scenarios":
-      return "scenarios";
+      return "start";
     case "keywordBooks":
-      return "lorebook";
+      return "keyword";
     case "chatSettings":
-      return index === "lorebookMax" ? "lorebook" : "publish";
+      return index === "lorebookMax" ? "keyword" : "other";
     default:
-      return "publish";
+      return "other";
   }
 }
-
-const LIST_LABELS: Partial<Record<PropertyKey, string>> = {
-  scenarios: "시작 상황",
-  keywordBooks: "로어북",
-  images: "이미지",
-};
 
 function problemFromIssue(issue: z.ZodError["issues"][number]): DraftProblem {
   const [head, index] = issue.path;
-  const listLabel = LIST_LABELS[head as PropertyKey];
-  if (listLabel && typeof index === "number") {
-    return { tab: tabForPath(issue.path), index, message: `${listLabel} ${index + 1}: ${issue.message}` };
-  }
-  return { tab: tabForPath(issue.path), message: issue.message };
+  const problem: DraftProblem = { tab: tabForPath(issue.path), message: issue.message };
+  if ((head === "scenarios" || head === "keywordBooks" || head === "images") && typeof index === "number") problem.index = index;
+  return problem;
 }
 
-/** 상세 정보(성별·나이·외모…)를 하나라도 채웠는지 */
-export function hasAnyDetail(details: Partial<Record<string, string>>) {
-  return Object.values(details).some((v) => Boolean(v?.trim()));
+const isBlank = (value: string | undefined) => !value?.trim();
+
+/** 시작 설정에 쓴 내용이 하나도 없는지 (빈 추가 설정은 저장할 때 버린다) */
+export function isEmptyScenario(s: DraftScenario) {
+  return isBlank(s.title) && isBlank(s.situation) && isBlank(s.firstMessage) && isBlank(s.playGuide) && s.replySuggestions.every(isBlank);
+}
+
+/** 내용과 키워드가 모두 빈 로어북 (저장할 때 버린다) */
+export function isEmptyKeywordBook(b: DraftKeywordBook) {
+  return isBlank(b.content) && b.keywords.length === 0;
 }
 
 /**
- * 채팅 테스트를 시작할 수 있는지. 이름과 캐릭터 설정(또는 상세 정보)만 있으면 된다.
- * 시작 상황의 첫 대사가 없으면 사용자가 먼저 말을 걸어 시작한다.
+ * 저장 전 정리 (투킷과 같다): 빈 추가 시작 설정·빈 로어북·빈 추천 답변을 버린다. 기본 시작 설정(첫 항목)은 남긴다.
  */
-export function canPreview(draft: Pick<CharacterDraft, "name" | "systemPrompt" | "details">) {
-  return Boolean(draft.name.trim() && (draft.systemPrompt.trim() || hasAnyDetail(draft.details)));
+export function pruneDraft(draft: CharacterDraft): CharacterDraft {
+  const scenarios = draft.scenarios
+    .filter((s, i) => i === 0 || !isEmptyScenario(s))
+    .map((s) => ({ ...s, replySuggestions: s.replySuggestions.filter((r) => !isBlank(r)) }));
+  return { ...draft, scenarios, keywordBooks: draft.keywordBooks.filter((b) => !isEmptyKeywordBook(b)) };
 }
 
-/** 등록(공개) 전에 꼭 채워야 하는 항목. 첫 항목으로 이동하므로 탭 순서대로 둔다. */
-export function publishRequirements(draft: CharacterDraft): DraftProblem[] {
+/** 시작 설정 하나의 필수 항목 (이름·첫 상황·첫 대사) */
+function scenarioProblems(s: DraftScenario, index: number): DraftProblem[] {
   const problems: DraftProblem[] = [];
-  if (!draft.name.trim()) problems.push({ tab: "settings", message: "캐릭터 이름을 입력하세요" });
-  if (!draft.pairing) problems.push({ tab: "settings", message: "관계 장르(HL·BL)를 선택하세요" });
-  if (draft.systemPrompt.trim().length < DRAFT_LIMITS.systemPromptMinForPublish) {
-    problems.push({
-      tab: "settings",
-      message: `캐릭터 설정을 ${DRAFT_LIMITS.systemPromptMinForPublish}자 이상 입력하세요`,
-    });
-  }
-  if (draft.images.length === 0) problems.push({ tab: "profile", message: "대표 이미지를 등록하세요" });
-  if (!draft.description.trim()) problems.push({ tab: "profile", message: "캐릭터 소개를 입력하세요" });
-  if (!draft.scenarios.some((s) => s.firstMessage.trim())) {
-    problems.push({ tab: "scenarios", index: 0, message: "시작 상황에 첫 대사를 하나 이상 입력하세요" });
-  }
+  if (isBlank(s.title)) problems.push({ tab: "start", index, field: "scenarioTitle", message: "시작 설정 이름을 입력해 주세요." });
+  if (isBlank(s.situation)) problems.push({ tab: "start", index, field: "situation", message: "첫 상황을 입력해 주세요." });
+  if (isBlank(s.firstMessage)) problems.push({ tab: "start", index, field: "firstMessage", message: "첫 대사를 입력해 주세요." });
   return problems;
 }
 
-export type DraftCheck = { ok: true; data: CharacterDraft } | ({ ok: false } & DraftProblem);
+/**
+ * 채팅 테스트를 시작할 수 있는지 (투킷: 필수 정보를 모두 채워야 대화를 시작할 수 있다).
+ * 프로필(대표 이미지·이름·소개)·상세 프롬프트·고른 시작 설정이 모두 있어야 한다. 기타 설정(공개 여부·카테고리 등)은 보지 않는다.
+ */
+export function canPreview(
+  draft: Pick<CharacterDraft, "name" | "description" | "systemPrompt" | "images" | "scenarios">,
+  scenarioIndex = 0,
+) {
+  const scenario = draft.scenarios[scenarioIndex] ?? draft.scenarios[0];
+  return Boolean(
+    draft.images[0] &&
+      !isBlank(draft.name) &&
+      !isBlank(draft.description) &&
+      !isBlank(draft.systemPrompt) &&
+      scenario &&
+      scenarioProblems(scenario, scenarioIndex).length === 0,
+  );
+}
 
-/** 스키마 검증 + (등록 시) 필수 항목 확인. 첫 번째 문제만 돌려준다. */
+/** 등록(공개) 전에 꼭 채워야 하는 항목 (투킷 필수 항목). 탭 순서대로 모두 돌려준다 */
+export function publishRequirements(draft: CharacterDraft): DraftProblem[] {
+  const problems: DraftProblem[] = [];
+  if (!draft.images[0]) problems.push({ tab: "profile", field: "image", message: "기본 이미지를 반드시 등록해주세요." });
+  if (isBlank(draft.name)) problems.push({ tab: "profile", field: "name", message: "캐릭터 이름을 입력해 주세요." });
+  if (isBlank(draft.description)) problems.push({ tab: "profile", field: "description", message: "설명을 입력해 주세요." });
+  if (isBlank(draft.systemPrompt)) problems.push({ tab: "details", field: "systemPrompt", message: "캐릭터 상세 정보를 입력해 주세요." });
+  draft.images.forEach((image, index) => {
+    if (index > 0 && isBlank(image.emotion)) problems.push({ tab: "asset", index, field: "emotion", message: "감정/상황을 선택해주세요." });
+  });
+  draft.scenarios.forEach((s, index) => problems.push(...scenarioProblems(s, index)));
+  draft.keywordBooks.forEach((b, index) => {
+    if (isBlank(b.title)) problems.push({ tab: "keyword", index, field: "lorebookTitle", message: "로어북 제목을 입력해 주세요." });
+    if (isBlank(b.content)) problems.push({ tab: "keyword", index, field: "lorebookContent", message: "로어북 내용을 입력해 주세요." });
+    if (b.keywords.length === 0) {
+      problems.push({ tab: "keyword", index, field: "lorebookKeywords", message: "키워드는 최소 1개 이상이어야 합니다." });
+    }
+  });
+  if (!draft.visibility) problems.push({ tab: "other", field: "visibility", message: "공개 범위를 선택해 주세요." });
+  if (!draft.categoryId) problems.push({ tab: "other", field: "category", message: "카테고리를 선택해 주세요." });
+  if (draft.tags.length === 0) problems.push({ tab: "other", field: "tags", message: "해시태그는 최소 1개 이상이어야 합니다." });
+  if (!draft.recommendedModel) problems.push({ tab: "other", field: "recommendedModel", message: "권장 모델을 선택해주세요" });
+  return problems;
+}
+
+/** 필수 항목이 빠진 탭 이름 목록 → 「프로필, 시작 상황 탭의 필수 항목을 입력해 주세요」 */
+export function requiredTabsMessage(problems: DraftProblem[]) {
+  const tabs = EDITOR_TABS.filter((t) => problems.some((p) => p.tab === t)).map((t) => EDITOR_TAB_LABELS[t]);
+  return tabs.length ? `${tabs.join(", ")} 탭의 필수 항목을 입력해 주세요` : "각 탭의 필수 항목을 입력해 주세요";
+}
+
+export type DraftCheck = { ok: true; data: CharacterDraft } | ({ ok: false; problems: DraftProblem[] } & DraftProblem);
+
+/** 스키마 검증 + 정리 + (등록 시) 필수 항목 확인. 첫 문제를 앞에 두고 등록 문제는 모두 돌려준다. */
 export function checkDraft(input: unknown, opts: { publish: boolean }): DraftCheck {
   const parsed = characterDraftSchema.safeParse(input);
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    return issue ? { ok: false, ...problemFromIssue(issue) } : { ok: false, tab: EDITOR_TABS[0], message: "입력값을 확인하세요" };
+    const problems = parsed.error.issues.map(problemFromIssue);
+    const first = problems[0] ?? { tab: EDITOR_TABS[0], message: "입력값을 확인하세요" };
+    return { ok: false, ...first, problems: problems.length ? problems : [first] };
   }
+  const data = pruneDraft(parsed.data);
   if (opts.publish) {
-    const [problem] = publishRequirements(parsed.data);
-    if (problem) return { ok: false, ...problem };
+    const problems = publishRequirements(data);
+    if (problems.length) return { ok: false, ...problems[0], message: requiredTabsMessage(problems), problems };
   }
-  return { ok: true, data: parsed.data };
+  return { ok: true, data };
 }
 
 export function newDraftId() {
   return nanoid(12);
 }
 
-export function emptyScenario(): DraftScenario {
-  return {
-    id: newDraftId(),
-    title: "",
-    situation: "",
-    firstMessage: "",
-    date: "",
-    location: "",
-    playGuide: "",
-    replySuggestions: [],
-  };
+const CODE_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
+
+/** 이미지 코드(Slug) 자동 생성: 소문자·숫자 5자, 이미 쓴 코드와 겹치지 않게 */
+export function newImageCode(taken: Iterable<string> = []) {
+  const used = new Set([...taken].map((c) => c.toLowerCase()));
+  for (;;) {
+    let code = "";
+    for (let i = 0; i < DRAFT_LIMITS.imageCode; i++) code += CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)];
+    if (!used.has(code)) return code;
+  }
 }
 
-export function emptyKeywordBook(): DraftKeywordBook {
-  return { id: newDraftId(), title: "", keywords: [], content: "" };
+/** 코드가 없는 이미지에 코드를 붙인다 (대표 이미지 포함) */
+export function withImageCodes<T extends { code?: string }>(images: T[]): T[] {
+  const taken = images.map((i) => i.code ?? "").filter(Boolean);
+  return images.map((image) => {
+    if (image.code) return image;
+    const code = newImageCode(taken);
+    taken.push(code);
+    return { ...image, code };
+  });
+}
+
+export function emptyScenario(title = ""): DraftScenario {
+  return { id: newDraftId(), title, situation: "", firstMessage: "", playGuide: "", replySuggestions: ["", "", ""] };
+}
+
+/** 기본 시작 설정의 기본 이름 */
+export const DEFAULT_SCENARIO_TITLE = "기본 설정";
+
+export function emptyKeywordBook(index: number): DraftKeywordBook {
+  return { id: newDraftId(), title: `로어북 ${index}`, keywords: [], content: "" };
 }
 
 export function emptyDraft(): CharacterDraft {
   return {
     name: "",
     description: "",
+    systemTemplate: DEFAULT_SYSTEM_TEMPLATE,
     systemPrompt: "",
     details: {},
     images: [],
-    scenarios: [emptyScenario()],
+    scenarios: [emptyScenario(DEFAULT_SCENARIO_TITLE)],
     keywordBooks: [],
-    creatorComment: "",
     categoryId: null,
     tags: [],
-    pairing: "",
-    visibility: "public",
+    visibility: "",
     isAdult: false,
     recommendedModel: null,
-    chatSettings: {},
-    voice: null,
+    chatSettings: { modelConfig: DEFAULT_MODEL_CONFIG, lorebookMax: DRAFT_LIMITS.lorebookLimitMin },
     isExclusive: false,
-    nonCommercial: false,
   };
 }
 
@@ -376,80 +490,228 @@ type CharacterSource = Pick<
   Character,
   | "name"
   | "description"
+  | "systemTemplate"
   | "systemPrompt"
   | "details"
   | "images"
   | "scenarios"
   | "keywordBooks"
-  | "creatorComment"
   | "categoryId"
-  | "pairing"
   | "visibility"
   | "isAdult"
   | "recommendedModel"
   | "chatSettings"
-  | "voice"
   | "isExclusive"
-  | "nonCommercial"
-> & { tags: string[] };
+> & { tags: string[]; pairing?: string };
+
+/**
+ * 2026-10-30 전에 관계 장르를 직접 고른 캐릭터는 저장할 때 카테고리·해시태그로 다시 계산되므로(lib/pairing.ts pairingFromTaxonomy),
+ * 그 관계 장르를 나타내는 #BL·#HL 태그가 없으면 편집 초안에 붙여 둔다. 그래야 다시 저장해도 홈 BL·HL 탭에서 빠지지 않는다.
+ */
+function withPairingTags(tags: string[], pairing: string | undefined, categoryId: string | null) {
+  const has = (tag: string) => tags.some((t) => t.trim().toLowerCase() === tag.toLowerCase());
+  const needed = [
+    ...((pairing === "bl" || pairing === "both") && categoryId !== "bl" && !has("BL") ? ["BL"] : []),
+    ...((pairing === "hl" || pairing === "both") && !has("HL") ? ["HL"] : []),
+  ];
+  // 태그가 이미 10개면 앞에 붙인 관계 장르 태그로 11개가 되고, 저장 검사(최대 10개)가 제작자에게 하나를 지우게 한다.
+  // 관계 장르 태그를 조용히 잘라 내면 다시 저장할 때 관계 장르가 '커플링 없음'으로 바뀐다.
+  return [...needed, ...tags];
+}
 
 const pick = <T extends string>(values: readonly T[], value: string, fallback: T): T =>
   (values as readonly string[]).includes(value) ? (value as T) : fallback;
 
-/** DB 캐릭터를 편집용 초안으로 바꾼다. 시작 상황이 없으면 빈 항목 하나를 둔다. */
+/** 이전 상세 정보 중 AI 프롬프트로 보내던 항목 (새 화면에서는 상세 프롬프트 앞으로 옮긴다) */
+const LEGACY_DETAIL_LABELS: [keyof CharacterDetails, string][] = [
+  ["gender", "성별"],
+  ["age", "나이"],
+  ["job", "직업"],
+  ["appearance", "외모"],
+  ["personality", "성격"],
+  ["speechStyle", "말투"],
+  ["likes", "좋아하는 것"],
+  ["dislikes", "싫어하는 것"],
+  ["interests", "관심사"],
+];
+
+const legacyText = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+const splitTags = (value: unknown) =>
+  legacyText(value)
+    .split(/[,，、/]/)
+    .map((t) => t.trim().slice(0, DRAFT_LIMITS.detailTag))
+    .filter(Boolean)
+    .slice(0, DRAFT_LIMITS.detailTags);
+const tagList = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
+
+/**
+ * 이전 형식의 상세 정보(AI에 보내던 성별·나이·외모·성격·말투 등)를 상세 프롬프트 맨 앞 줄로 옮기고, 직업·관심사 등은 칩으로도 살린다.
+ * 다시 저장하면 이전 항목은 사라지지만 AI가 읽던 내용은 상세 프롬프트에 남는다.
+ */
+export function migrateLegacyDetails(details: CharacterDetails, systemPrompt: string, scenarioDate = "", scenarioLocation = "") {
+  const lines = LEGACY_DETAIL_LABELS.flatMap(([key, label]) => {
+    const value = legacyText(details[key]);
+    return value ? [`${label}: ${value}`] : [];
+  });
+  const prompt = lines.length ? [lines.join("\n"), systemPrompt.trim()].filter(Boolean).join("\n\n") : systemPrompt;
+  const next: DraftDetails = {
+    info: legacyText(details.info) || undefined,
+    height: legacyText(details.height) || undefined,
+    weight: legacyText(details.weight) || undefined,
+    jobs: tagList(details.jobs).length ? tagList(details.jobs) : splitTags(details.job),
+    interestTags: tagList(details.interestTags).length ? tagList(details.interestTags) : splitTags(details.interests),
+    likeTags: tagList(details.likeTags).length ? tagList(details.likeTags) : splitTags(details.likes),
+    dislikeTags: tagList(details.dislikeTags).length ? tagList(details.dislikeTags) : splitTags(details.dislikes),
+    date: legacyText(details.date) || scenarioDate || undefined,
+    location: legacyText(details.location) || scenarioLocation || undefined,
+  };
+  return { details: next, systemPrompt: prompt };
+}
+
+/** DB 캐릭터를 편집용 초안으로 바꾼다. 시작 설정이 없으면 기본 설정 하나를 둔다. */
 export function draftFromCharacter(c: CharacterSource): CharacterDraft {
+  const first = c.scenarios[0];
+  const migrated = migrateLegacyDetails(c.details, c.systemPrompt, first?.date ?? "", first?.location ?? "");
+  const lorebookMax = c.chatSettings.lorebookMax;
   return {
     name: c.name,
     description: c.description,
-    systemPrompt: c.systemPrompt,
-    details: { ...c.details },
-    images: c.images.map((i) => ({
-      id: i.id,
-      url: i.url,
-      emotion: i.emotion,
-      ...(i.hidden ? { hidden: true } : {}),
-      ...(i.code ? { code: i.code } : {}),
-    })),
+    systemTemplate: isSystemTemplate(c.systemTemplate) ? c.systemTemplate : DEFAULT_SYSTEM_TEMPLATE,
+    systemPrompt: migrated.systemPrompt,
+    details: migrated.details,
+    images: withImageCodes(
+      c.images.map((i, index) => ({
+        id: i.id,
+        url: i.url,
+        emotion: index === 0 ? i.emotion || COVER_LABEL : i.emotion,
+        ...(i.hidden ? { hidden: true } : {}),
+        ...(i.code ? { code: i.code } : {}),
+      })),
+    ),
     scenarios: c.scenarios.length
-      ? c.scenarios.map((s) => ({ ...emptyScenario(), ...s, replySuggestions: [...(s.replySuggestions ?? [])] }))
-      : [emptyScenario()],
-    keywordBooks: c.keywordBooks.map((b) => ({ id: b.id, title: b.title ?? "", keywords: [...b.keywords], content: b.content })),
-    creatorComment: c.creatorComment,
+      ? c.scenarios.map((s, i) => ({
+          id: s.id,
+          title: s.title || (i === 0 ? DEFAULT_SCENARIO_TITLE : `추가 설정 ${i}`),
+          situation: s.situation,
+          firstMessage: s.firstMessage,
+          playGuide: s.playGuide ?? "",
+          replySuggestions: [0, 1, 2].map((n) => s.replySuggestions?.[n] ?? ""),
+        }))
+      : [emptyScenario(DEFAULT_SCENARIO_TITLE)],
+    keywordBooks: c.keywordBooks.map((b, i) => ({
+      id: b.id,
+      title: b.title?.trim() || `로어북 ${i + 1}`,
+      keywords: [...b.keywords],
+      content: b.content,
+    })),
     categoryId: c.categoryId,
-    tags: [...c.tags],
-    pairing: isPairing(c.pairing) ? c.pairing : "",
+    tags: withPairingTags([...c.tags], c.pairing, c.categoryId),
     visibility: pick(VISIBILITIES, c.visibility, "public"),
     isAdult: c.isAdult,
     recommendedModel: c.recommendedModel,
-    chatSettings: { ...c.chatSettings },
-    voice: c.voice && isValidVoice(c.voice.model, c.voice.voice) ? { ...c.voice } : null,
+    chatSettings: {
+      modelConfig: modelConfigFrom(c.chatSettings) ?? DEFAULT_MODEL_CONFIG,
+      // 이전 캐릭터는 지정하지 않으면 15개까지 늘릴 수 있었다.
+      lorebookMax: Math.min(LOREBOOK_MAX_LIMIT, Math.max(DRAFT_LIMITS.lorebookLimitMin, lorebookMax ?? LOREBOOK_MAX_LIMIT)),
+    },
     isExclusive: c.isExclusive,
-    nonCommercial: c.nonCommercial,
   };
 }
 
 /**
  * 임시 저장 스냅샷·불러온 데이터 등 형식이 오래됐을 수 있는 폼을 초안으로 되살린다.
- * 검증에 실패하면 알 수 있는 항목만 빈 초안에 덮어쓴다.
+ * 검증에 실패하면 알 수 있는 항목만 빈 초안에 덮어쓴다. 이전 형식 스냅샷(상세 정보 문자열·시작 상황 날짜)은 새 형식으로 옮긴다.
  */
+/**
+ * 스냅샷 복구용 2026-10-30 전 한도(시작 상황 5개·제목 40·첫 상황·첫 대사 2,000·플레이 가이드 1,000, 로어북 50개·키워드 10개×30·내용 1,000,
+ * 상세 정보 200자). 새 한도를 넘는 예전 값 하나 때문에 시작 상황·로어북 전체를 잃지 않게 이 범위면 그대로 살린다.
+ */
+const legacyString = (max: number) => z.string().trim().max(max);
+const LEGACY_RECOVERY: Record<string, z.ZodType> = {
+  details: z.object({
+    info: legacyString(DRAFT_LIMITS.detailInfo).optional(),
+    height: legacyString(200).optional(),
+    weight: legacyString(200).optional(),
+    jobs: z.array(legacyString(200)).max(DRAFT_LIMITS.detailTags).optional(),
+    interestTags: z.array(legacyString(200)).max(DRAFT_LIMITS.detailTags).optional(),
+    likeTags: z.array(legacyString(200)).max(DRAFT_LIMITS.detailTags).optional(),
+    dislikeTags: z.array(legacyString(200)).max(DRAFT_LIMITS.detailTags).optional(),
+    date: legacyString(200).optional(),
+    location: legacyString(200).optional(),
+  }),
+  scenarios: z
+    .array(
+      z.object({
+        id: idSchema,
+        title: legacyString(40),
+        situation: legacyString(2000),
+        firstMessage: legacyString(2000),
+        playGuide: legacyString(1000),
+        replySuggestions: z.array(legacyString(DRAFT_LIMITS.replySuggestion)).max(DRAFT_LIMITS.replySuggestions),
+      }),
+    )
+    .max(5),
+  keywordBooks: z
+    .array(
+      z.object({
+        id: idSchema,
+        title: legacyString(DRAFT_LIMITS.lorebookTitle).default(""),
+        keywords: z.array(legacyString(30)).max(10),
+        content: legacyString(1000),
+      }),
+    )
+    .max(50),
+};
+
 export function draftFromUnknown(data: unknown): CharacterDraft {
-  const parsed = characterDraftSchema.safeParse(data);
-  if (parsed.success) return withScenario(parsed.data);
   const base = emptyDraft();
   if (!data || typeof data !== "object") return base;
+  const source = { ...(data as Record<string, unknown>) };
+  // 이전 형식: details에 문자열 항목, scenarios에 date·location, chatSettings.outputLevel
+  const rawDetails = (source.details && typeof source.details === "object" ? source.details : {}) as CharacterDetails;
+  const rawScenarios = Array.isArray(source.scenarios) ? (source.scenarios as Record<string, unknown>[]) : [];
+  const migrated = migrateLegacyDetails(
+    rawDetails,
+    typeof source.systemPrompt === "string" ? source.systemPrompt : "",
+    legacyText(rawScenarios[0]?.date),
+    legacyText(rawScenarios[0]?.location),
+  );
+  source.details = migrated.details;
+  source.systemPrompt = migrated.systemPrompt;
+  if (rawScenarios.length) {
+    source.scenarios = rawScenarios.map((s) => ({
+      id: typeof s.id === "string" ? s.id : newDraftId(),
+      title: legacyText(s.title),
+      situation: legacyText(s.situation),
+      firstMessage: legacyText(s.firstMessage),
+      playGuide: legacyText(s.playGuide),
+      replySuggestions: [0, 1, 2].map((n) => legacyText((s.replySuggestions as unknown[] | undefined)?.[n])),
+    }));
+  }
+  if (source.chatSettings && typeof source.chatSettings === "object") {
+    const settings = source.chatSettings as Record<string, unknown>;
+    source.chatSettings = { modelConfig: modelConfigFrom(settings), lorebookMax: settings.lorebookMax };
+  }
+
+  const parsed = characterDraftSchema.safeParse(source);
+  if (parsed.success) return withScenario(parsed.data);
   // 항목별로 검증해 읽을 수 있는 값만 살린다.
-  const source = data as Record<string, unknown>;
   const recovered: Record<string, unknown> = {};
-  for (const [key, field] of Object.entries(characterDraftSchema.shape)) {
+  for (const [key, field] of Object.entries(characterDraftSchema.shape as Record<string, z.ZodType>)) {
     if (!(key in source)) continue;
-    const parsedField = (field as z.ZodType).safeParse(source[key]);
+    const parsedField = field.safeParse(source[key]);
     if (parsedField.success) recovered[key] = parsedField.data;
+    else {
+      // 투킷 한도로 줄기 전에 저장한 값은 버리지 않고 남겨 둔다(편집 화면이 한도 초과를 보여 주고 등록·저장 검사가 줄이게 한다).
+      const legacy = LEGACY_RECOVERY[key]?.safeParse(source[key]);
+      if (legacy?.success) recovered[key] = legacy.data;
+    }
   }
   return withScenario({ ...base, ...(recovered as Partial<CharacterDraft>) });
 }
 
 function withScenario(draft: CharacterDraft): CharacterDraft {
-  return draft.scenarios.length ? draft : { ...draft, scenarios: [emptyScenario()] };
+  return draft.scenarios.length ? draft : { ...draft, scenarios: [emptyScenario(DEFAULT_SCENARIO_TITLE)] };
 }
 
 /** 내 다른 캐릭터·스냅샷에서 가져온 내용에 새 항목 ID를 붙인다 (목록 key 충돌 방지). */
@@ -460,4 +722,65 @@ export function withFreshIds(draft: CharacterDraft): CharacterDraft {
     scenarios: draft.scenarios.map((s) => ({ ...s, id: newDraftId() })),
     keywordBooks: draft.keywordBooks.map((b) => ({ ...b, id: newDraftId() })),
   };
+}
+
+/*
+ * 수정 등록의 '업데이트 버전 확인' (투킷). 공개 중인 캐릭터와 비교해 바뀐 항목을 보여 주고 기록한다.
+ */
+export const UPDATE_FIELD_LABELS = {
+  name: "캐릭터 이름",
+  description: "캐릭터 소개",
+  image: "대표 이미지",
+  systemPrompt: "캐릭터 상세 프롬프트",
+  details: "상세 정보",
+  emotionImages: "캐릭터 에셋",
+  initialTitle: "시작 설정 이름",
+  initialAction: "첫 상황",
+  initialMessage: "첫 대사",
+  playGuide: "플레이 가이드",
+  replySuggestions: "추천 답변",
+  startingScenarios: "추가 시작 설정",
+  keywordBooks: "로어북",
+  creatorKeywordBookLimit: "로어북 적용 개수",
+  systemTemplate: "시스템 템플릿",
+  exclusive: "드립 온리",
+  visibility: "캐릭터 공개 여부",
+  isAdult: "이용 대상 설정",
+  category: "카테고리",
+  tags: "해시태그",
+  recommendedModel: "권장 모델",
+  modelConfig: "권장 최대 출력량",
+} as const;
+export type UpdateField = keyof typeof UPDATE_FIELD_LABELS;
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** 두 초안 사이에 바뀐 항목 (UPDATE_FIELD_LABELS 순서) */
+export function changedFields(before: CharacterDraft, after: CharacterDraft): UpdateField[] {
+  const [b0, a0] = [before.scenarios[0], after.scenarios[0]];
+  const checks: Record<UpdateField, boolean> = {
+    name: before.name !== after.name,
+    description: before.description !== after.description,
+    image: before.images[0]?.url !== after.images[0]?.url,
+    systemPrompt: before.systemPrompt !== after.systemPrompt,
+    details: !same(before.details, after.details),
+    emotionImages: !same(before.images.slice(1), after.images.slice(1)),
+    initialTitle: b0?.title !== a0?.title,
+    initialAction: b0?.situation !== a0?.situation,
+    initialMessage: b0?.firstMessage !== a0?.firstMessage,
+    playGuide: b0?.playGuide !== a0?.playGuide,
+    replySuggestions: !same(b0?.replySuggestions.filter(Boolean), a0?.replySuggestions.filter(Boolean)),
+    startingScenarios: !same(before.scenarios.slice(1), after.scenarios.slice(1)),
+    keywordBooks: !same(before.keywordBooks, after.keywordBooks),
+    creatorKeywordBookLimit: before.chatSettings.lorebookMax !== after.chatSettings.lorebookMax,
+    systemTemplate: before.systemTemplate !== after.systemTemplate,
+    exclusive: before.isExclusive !== after.isExclusive,
+    visibility: before.visibility !== after.visibility,
+    isAdult: before.isAdult !== after.isAdult,
+    category: before.categoryId !== after.categoryId,
+    tags: !same(before.tags, after.tags),
+    recommendedModel: before.recommendedModel !== after.recommendedModel,
+    modelConfig: !same(before.chatSettings.modelConfig, after.chatSettings.modelConfig),
+  };
+  return (Object.keys(UPDATE_FIELD_LABELS) as UpdateField[]).filter((k) => checks[k]);
 }

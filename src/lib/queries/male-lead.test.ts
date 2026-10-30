@@ -31,6 +31,9 @@ const CASES: [string, string | undefined, string, boolean][] = [
   ["무성 HL", "무성", "hl", false],
   // 단어 일부(human의 man)는 남성으로 보지 않는다
   ["영문 human", "human", "hl", false],
+  // 다시 저장해 성별 칸이 상세 프롬프트 첫 줄로 옮겨진 캐릭터 (이름 앞 '프롬프트:'로 구분)
+  ["프롬프트:여성 BL·HL 모두", undefined, "both", false],
+  ["프롬프트:남성 커플링 없음", undefined, "none", true],
 ];
 
 before(async () => {
@@ -43,6 +46,7 @@ before(async () => {
       name,
       pairing,
       details: gender === undefined ? {} : { gender },
+      systemPrompt: name.startsWith("프롬프트:") ? `성별: ${name.slice(5).split(" ")[0]}\n나이: 27세\n\n# 캐릭터 시트` : "",
     })),
   );
 });

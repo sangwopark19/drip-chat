@@ -28,14 +28,30 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
-import type { CharacterDraft } from "@/lib/validation/character";
+import type { CharacterDraft, DraftDetails } from "@/lib/validation/character";
 import { ConfirmDialog } from "./confirm-dialog";
 import { EmotionDrawer } from "./emotion-drawer";
 import { EMOTION_PRESETS } from "./emotion-presets";
+import { MAIN_IMAGE_EMOTION } from "./main-image";
 
-const QUICK_EMOTIONS: readonly string[] = EMOTION_PRESETS.slice(1, 9);
+const QUICK_EMOTIONS: readonly string[] = EMOTION_PRESETS.slice(0, 8);
 
 export type AiImagePick = { url: string; emotion: string; hidden?: boolean };
+
+/** 이미지 프롬프트 자동 생성에 보낼 캐릭터 정보 (상세 정보 칩은 쉼표로 잇고, 외모가 적힌 상세 프롬프트 앞부분을 함께 보낸다) */
+function suggestDetails(details: DraftDetails, systemPrompt: string): Record<string, string> {
+  const joined = (list?: string[]) => (list ?? []).join(", ");
+  const entries: [string, string][] = [
+    ["info", details.info ?? ""],
+    ["height", details.height ?? ""],
+    ["weight", details.weight ?? ""],
+    ["job", joined(details.jobs)],
+    ["interests", joined(details.interestTags)],
+    ["likes", joined(details.likeTags)],
+    ["prompt", systemPrompt.trim().slice(0, 300)],
+  ];
+  return Object.fromEntries(entries.filter(([, v]) => v.trim()));
+}
 
 /**
  * 캐릭터 제작 화면 안에서 AI 이미지를 만들어 바로 에셋(또는 대표 이미지)으로 넣는다.
@@ -49,6 +65,8 @@ export function AiImageDialog({
   characterId,
   config,
   remaining,
+  title,
+  initialEmotion = "",
   onAdd,
 }: {
   open: boolean;
@@ -59,10 +77,14 @@ export function AiImageDialog({
   config: StudioConfig;
   /** 더 넣을 수 있는 에셋 수 */
   remaining: number;
+  /** 창 제목 (에셋 교체 등) */
+  title?: string;
+  /** 에셋 모드에서 처음 골라 둘 감정·상황 */
+  initialEmotion?: string;
   onAdd: (picks: AiImagePick[]) => void;
 }) {
   const allowAdult = config.canAdult && draft.isAdult;
-  const [emotion, setEmotion] = useState(mode === "main" ? "기본" : "");
+  const [emotion, setEmotion] = useState(mode === "main" ? MAIN_IMAGE_EMOTION : initialEmotion);
   const [prompt, setPrompt] = useState("");
   const [style, setStyle] = useState("");
   const [aspect, setAspect] = useState("3:4");
@@ -105,9 +127,8 @@ export function AiImageDialog({
     setSuggesting(true);
     try {
       const text = await requestPromptSuggestion({
-        character: { name: draft.name, description: draft.description, details: draft.details },
-        // 성별을 아직 안 적었으면 여성향 남자 주인공으로 본다 (비워 두면 모델이 여성으로 추측하기도 했다).
-        gender: draft.details.gender || (draft.pairing === "none" ? "" : "남성"),
+        character: { name: draft.name, description: draft.description, details: suggestDetails(draft.details, draft.systemPrompt) },
+        gender: "",
         scene: emotion && mode === "asset" ? `표정·상황: ${emotion}` : "캐릭터 프로필 대표 이미지",
       });
       setPrompt(text.slice(0, IMAGE_PROMPT_MAX));
@@ -165,7 +186,7 @@ export function AiImageDialog({
   }
 
   function add() {
-    const label = (mode === "main" ? "기본" : emotion.trim()) || "기본";
+    const label = mode === "main" ? MAIN_IMAGE_EMOTION : emotion.trim();
     const picks = results.filter((r) => selected.has(r.id)).map((r) => ({ url: r.url, emotion: label }));
     if (!picks.length) return void toast.error("넣을 이미지를 고르세요");
     onAdd(picks);
@@ -176,7 +197,7 @@ export function AiImageDialog({
     <Dialog open={open} onOpenChange={(v) => !generating && onOpenChange(v)}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{mode === "main" ? "AI로 대표 이미지 만들기" : "AI로 에셋 만들기"}</DialogTitle>
+          <DialogTitle>{title ?? (mode === "main" ? "AI로 대표 이미지 만들기" : "AI로 에셋 만들기")}</DialogTitle>
           <DialogDescription>
             캐릭터 정보로 프롬프트를 만들고 이미지를 생성해요. 장당 충전한 {POINT_NAME}이 차감되고, 만든 이미지는 AI 이미지
             라이브러리에도 저장돼요.

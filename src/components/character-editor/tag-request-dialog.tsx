@@ -6,14 +6,12 @@ import { toast } from "sonner";
 import { requestTag } from "@/app/(main)/character/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
+import { BoxedTextarea, boxedInputClass, Field, InfoTip, InputBox } from "./field";
 
-/** 제안할 수 없는 태그 기준 (자체 작성) */
+/** 제안할 수 없는 해시태그 기준 (자체 작성) */
 const NOT_ALLOWED = [
-  "이미 같은 뜻의 대표 태그가 있는 경우",
+  "이미 같은 뜻의 대표 해시태그가 있는 경우",
   "선정적이거나 성적인 표현",
   "혐오·차별을 담은 표현",
   "특정 인물·집단을 공격하는 표현",
@@ -25,17 +23,29 @@ const NOT_ALLOWED = [
   "그 밖에 운영 정책에 어긋나는 표현",
 ];
 
-export function TagRequestDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const [name, setName] = useState("");
+/**
+ * 해시태그 제안 (투킷 「의견 보내기」). 해시태그 등록 창에서 연다.
+ * initialName은 열 때 한 번만 읽으므로, 다른 값으로 다시 열려면 key를 바꿔 새로 그린다.
+ */
+export function TagRequestDialog({
+  open,
+  onOpenChange,
+  initialName = "",
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  initialName?: string;
+}) {
+  const [name, setName] = useState(initialName.slice(0, DRAFT_LIMITS.tagRequestName));
   const [reason, setReason] = useState("");
   const [pending, startTransition] = useTransition();
 
   function submit() {
-    if (!name.trim()) return void toast.error("제안할 태그 이름을 입력하세요");
+    if (!name.trim()) return void toast.error("해시태그를 입력해주세요");
     startTransition(async () => {
       const res = await requestTag({ name, reason });
       if (!res.ok) return void toast.error(res.error);
-      toast.success("태그 제안을 보냈어요. 검토 후 반영할게요");
+      toast.success("소중한 의견 감사합니다!");
       setName("");
       setReason("");
       onOpenChange(false);
@@ -44,50 +54,50 @@ export function TagRequestDialog({ open, onOpenChange }: { open: boolean; onOpen
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>원하는 해시태그 제안하기</DialogTitle>
-          <DialogDescription>대표 태그 목록에 있었으면 하는 태그를 알려 주세요. 운영자가 검토한 뒤 반영해요.</DialogDescription>
+          <DialogTitle>의견 보내기</DialogTitle>
+          <DialogDescription className="sr-only">원하는 해시태그를 제안해 주세요</DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="tag-request-name">태그 이름</Label>
-            <Input
-              id="tag-request-name"
-              value={name}
-              maxLength={DRAFT_LIMITS.tagRequestName}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="예: 오피스물"
-              className="h-10"
-            />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="tag-request-reason">의견 (선택)</Label>
-            <Textarea
-              id="tag-request-reason"
-              value={reason}
-              maxLength={DRAFT_LIMITS.tagRequestReason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="어떤 캐릭터에 쓰고 싶은지 알려 주시면 검토에 도움이 돼요."
-              className="min-h-20"
-            />
-          </div>
-          <div className="rounded-xl bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
-            <p className="mb-1.5 font-medium text-foreground">이런 태그는 받을 수 없어요</p>
-            <ul className="list-disc space-y-0.5 pl-4">
-              {NOT_ALLOWED.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </div>
+        <div className="flex flex-col gap-1">
+          <p className="flex items-center gap-1 text-sm font-semibold">
+            원하는 해시태그를 제안해주세요
+            <InfoTip label="제안할 수 없는 해시태그 보기">
+              <span className="mb-1 block font-semibold">이런 해시태그는 제안할 수 없어요</span>
+              {NOT_ALLOWED.map((item, i) => `${i + 1}. ${item}`).join("\n")}
+            </InfoTip>
+          </p>
+          <p className="text-xs text-muted-foreground">해당 내용은 검토후 최대한 반영할게요</p>
+        </div>
+        <div className="flex flex-col gap-5">
+          <Field label="추가 해시태그" htmlFor="tag-request-name" required>
+            <InputBox count={name.length} max={DRAFT_LIMITS.tagRequestName}>
+              <input
+                id="tag-request-name"
+                value={name}
+                maxLength={DRAFT_LIMITS.tagRequestName}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="제안하고 싶은 해시태그를 입력해주세요"
+                className={boxedInputClass()}
+              />
+            </InputBox>
+          </Field>
+          <Field label="내용" htmlFor="tag-request-reason">
+            <InputBox count={reason.length} max={DRAFT_LIMITS.tagRequestReason}>
+              <BoxedTextarea
+                id="tag-request-reason"
+                value={reason}
+                maxLength={DRAFT_LIMITS.tagRequestReason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="해시태그와 관련된 기타 의견이나 아이디어를 남겨주세요"
+              />
+            </InputBox>
+          </Field>
         </div>
         <DialogFooter>
-          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
-            취소
-          </Button>
-          <Button type="button" onClick={submit} disabled={pending}>
+          <Button type="button" onClick={submit} disabled={pending} className="w-full sm:w-auto">
             {pending && <Loader2 className="animate-spin" />}
-            제안하기
+            완료
           </Button>
         </DialogFooter>
       </DialogContent>

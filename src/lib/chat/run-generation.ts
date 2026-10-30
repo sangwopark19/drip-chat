@@ -34,13 +34,25 @@ export type SaveEnd = {
   status: "done" | "stopped";
   /** 출력 상한(finishReason length)이나 제한 시간에 잘렸다. 사용자가 멈춘 것은 잘림이 아니다 */
   truncated: boolean;
+  /**
+   * 모델이 알려 준 출력 사용량 (정상 종료일 때만 있다). outputTokens는 추론을 포함한 전체 출력, reasoningTokens는 그중 추론이다.
+   * 멈추거나 제한 시간에 끊긴 답변은 사용량을 받지 못해 없다 (정산이 본문 글자 수로 추정한다).
+   */
+  usage?: { outputTokens: number; reasoningTokens: number };
 };
+
+/** 정상 종료 이벤트의 출력 사용량. 공급사가 출력 토큰을 알려 주지 않았으면 없다 */
+function outputUsage(event: EndEvent | undefined): SaveEnd["usage"] {
+  const usage = event?.totalUsage;
+  if (typeof usage?.outputTokens !== "number") return undefined;
+  return { outputTokens: usage.outputTokens, reasoningTokens: usage.outputTokenDetails?.reasoningTokens ?? 0 };
+}
 
 /**
  * 답변 하나를 생성한다. 클라이언트 연결과 따로 끝까지 돌고(연결이 끊겨도 저장), 본문을 주기적으로 저장해 이어보기를 돕는다.
  * - 끝나면 답변을 저장(save)하고 생성 기록을 '끝남'으로 바꾼다. 빈 답변·오류는 저장하지 않고 돌려준다(refund).
  * - 사용자가 중단을 누르거나 제한 시간이 지나면 모델 호출을 멈춘다. 본문이 나왔으면 받은 부분까지 저장하고 차감은 유지,
- *   본문이 나오기 전이면 돌려준다. 저장(save)은 어떻게 끝났는지(잘림 여부)를 받아 답변 뒤 차감을 정산하고 그 내역을 돌려준다.
+ *   본문이 나오기 전이면 돌려준다. 저장(save)은 어떻게 끝났는지(잘림 여부·모델 출력 사용량)를 받아 답변 뒤 차감을 정산하고 그 내역을 돌려준다.
  * - 결과는 정확히 한 번 정리된다 (오류 뒤 onEnd가 다시 불려도 두 번 저장·환불하지 않는다).
  * 스트림은 data-generation → start → head → 본문 → data-end → finish 순서다. 실패면 data-end·finish 대신 error를 보낸다.
  */
@@ -105,7 +117,12 @@ export function runGeneration(opts: {
         return { ...extra, status: final, text: "", saved: false, refunded, note: stoppedNote ?? (status === "failed" ? "error" : "empty") };
       }
       try {
-        const end: SaveEnd = { status, truncated: stoppedNote === "timeout" || extra.event?.finishReason === "length" };
+        const usage = outputUsage(extra.event);
+        const end: SaveEnd = {
+          status,
+          truncated: stoppedNote === "timeout" || extra.event?.finishReason === "length",
+          ...(usage ? { usage } : {}),
+        };
         const settled: Pick<GenerationOutcome, "receipt"> = {};
         const save = async (tx: Executor) => {
           const receipt = await opts.save(tx, text, end);
