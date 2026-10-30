@@ -1,6 +1,6 @@
 import "./env";
 import { hashPassword } from "better-auth/crypto";
-import { and, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { closeDb, getDb } from "../src/db";
 import {
@@ -21,7 +21,19 @@ import {
 import { SIGNUP_BONUS } from "../src/lib/config";
 import { grantPoints } from "../src/lib/points";
 import { bannerImagePath, characterImageList, creatorAvatarPath } from "./art/manifest";
-import { BANNERS, CATEGORIES, CHARACTERS, COUPONS, CREATORS, HOME_SECTIONS, IMAGE_MODELS, MODELS, NOTICES, PRIMARY_TAGS } from "./seed-data";
+import {
+  BANNERS,
+  CATEGORIES,
+  CATEGORY_RENAMES,
+  CHARACTERS,
+  COUPONS,
+  CREATORS,
+  HOME_SECTIONS,
+  IMAGE_MODELS,
+  MODELS,
+  NOTICES,
+  PRIMARY_TAGS,
+} from "./seed-data";
 
 const db = getDb();
 
@@ -56,6 +68,17 @@ async function main() {
     .insert(categories)
     .values(CATEGORIES.map((c, i) => ({ ...c, sortOrder: i })))
     .onConflictDoUpdate({ target: categories.id, set: { name: sql`excluded.name`, sortOrder: sql`excluded.sort_order` } });
+  // 이전 시드의 카테고리(2026-10-30 전 14종)는 새 카테고리로 옮기고 지운다 (운영 DB는 scripts/ops/2026-10-30-tookit-categories.sql).
+  const categoryIds = CATEGORIES.map((c) => c.id);
+  for (const [from, to] of Object.entries(CATEGORY_RENAMES)) {
+    if (from === to) continue;
+    await db.update(characters).set({ categoryId: to }).where(eq(characters.categoryId, from));
+    await db
+      .update(homeSections)
+      .set({ param: to })
+      .where(and(eq(homeSections.kind, "category"), eq(homeSections.param, from)));
+  }
+  await db.delete(categories).where(notInArray(categories.id, categoryIds));
 
   // 2) 모델 카탈로그 (운영 중 관리자가 바꾼 값은 덮어쓰지 않는다)
   await db
