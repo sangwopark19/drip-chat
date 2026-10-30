@@ -6,7 +6,17 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
-import { aiModels, categories, characterDrafts, characters, characterTags, tagRequests, tags, type CharacterImage, type KeywordBook } from "@/db/schema";
+import {
+  aiModels,
+  categories,
+  characterDrafts,
+  characters,
+  characterTags,
+  characterUpdates,
+  tagRequests,
+  tags,
+  type KeywordBook,
+} from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { checkBadges } from "@/lib/badges";
 import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
@@ -15,18 +25,24 @@ import { safeNext } from "@/components/auth/safe-next";
 import { formatDate } from "@/lib/format";
 import { checkImageUrls } from "@/lib/media-ownership";
 import { isSuspended } from "@/lib/moderation";
+import { pairingFromTaxonomy } from "@/lib/pairing";
 import { rateLimit } from "@/lib/rate-limit";
-import { reviewCharacter } from "@/lib/review";
+import { announceUpdate, reviewCharacter } from "@/lib/review";
 import { getCurrentUser } from "@/lib/session";
 import {
+  changedFields,
   checkDraft,
   draftFromCharacter,
   draftFromUnknown,
   DRAFT_LIMITS,
   isAdultLocked,
   normalizeTag,
+  withImageCodes,
   type CharacterDraft,
+  type DraftProblem,
 } from "@/lib/validation/character";
+import { contentVersion } from "./new/editor-data";
+import { comparableDraft, storedChatSettings, storedDetails, storedImages, storedKeywordBooks, storedScenarios } from "./stored-draft";
 
 const uuid = z.uuid();
 
@@ -37,60 +53,69 @@ const DRAFT_HISTORY_DAYS = 365;
 const REVISION_KEY = "_revision";
 const REVISION_SQL = sql.raw(`'${REVISION_KEY}'`);
 
+const CONFLICT_MESSAGE = "다른 곳에서 먼저 수정됐어요\n새로고침 후 다시 시도해 주세요";
+
 export type SaveResult = {
   id: string;
   /** saved: 캐릭터에 반영 / revision: 공개 캐릭터의 수정 초안으로만 저장 / published: 등록·수정 등록 */
   mode: "saved" | "revision" | "published";
   reviewStatus: string;
   exclusiveSince: string | null;
+  /** 저장 뒤 내용 버전(ISO). 다음 수정 등록의 baseUpdatedAt으로 다시 보낸다 (editor-data.ts의 contentVersion) */
+  updatedAt: string;
 };
+
+/** 저장 실패. problems는 초안 검사(checkDraft)에서 나온 문제 전체 (입력칸 빨간 테두리용) */
+export type SaveFailure = { ok: false; error: string; problems?: DraftProblem[] };
+
+const BAD_REQUEST = "잘못된 요청입니다";
+
+const saveOptionsSchema = z.object({
+  publish: z.boolean().catch(false),
+  id: z.uuid(BAD_REQUEST).optional(),
+  /** 공개 중인 캐릭터의 수정 등록: 크리에이터 코멘트와 팔로워 알림 여부 (투킷 '업데이트 버전 확인') */
+  update: z
+    .object(
+      {
+        comment: z
+          .string(BAD_REQUEST)
+          .trim()
+          .max(DRAFT_LIMITS.updateComment, `크리에이터 코멘트는 ${DRAFT_LIMITS.updateComment.toLocaleString()}자까지 쓸 수 있어요`),
+        notify: z.boolean(BAD_REQUEST),
+      },
+      BAD_REQUEST,
+    )
+    .optional(),
+  /** 편집을 시작할 때의 내용 버전 (다른 곳에서 먼저 수정했는지 확인) */
+  baseUpdatedAt: z.iso.datetime({ offset: true, message: BAD_REQUEST }).optional(),
+});
+
+class SaveConflict extends Error {}
 
 /**
  * 캐릭터 저장.
- * - publish=true: 필수 항목을 확인하고 공개 상태로 바꾼다(공개 중이면 수정 내용을 반영한다).
- *   공개·링크 공개면 등록 심사(pending)를 거친다.
+ * - publish=true: 필수 항목을 확인하고 공개 상태로 바꾼다. 공개·링크 공개면 등록 심사(pending)를 거친다.
+ *   이미 공개 중이면 수정 등록이다: 다른 곳에서 먼저 수정했거나(baseUpdatedAt) 바뀐 항목이 없으면 막고,
+ *   바뀐 항목·크리에이터 코멘트를 character_updates에 남기고, 알림을 고르면 심사 승인 뒤 팔로워에게 알린다.
  * - publish=false: 아직 등록 전이면 캐릭터에 저장하고, 공개 중인 캐릭터면 수정 초안으로만 남긴다.
  * 임시 저장할 때마다 임시 저장 내역(character_drafts)에 스냅샷을 남긴다.
+ * 제작 화면에서 뺀 음성·비상업·제작자 코멘트·타깃 성별 컬럼은 건드리지 않고, 관계 장르는 카테고리·해시태그로 계산한다.
  */
 export async function saveCharacter(
   input: unknown,
-  opts: { publish: boolean; id?: string },
-): Promise<ActionResult<SaveResult>> {
+  rawOpts: { publish: boolean; id?: string; update?: { comment: string; notify: boolean }; baseUpdatedAt?: string },
+): Promise<{ ok: true; data: SaveResult } | SaveFailure> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
   if (isSuspended(current)) return fail("이용이 제한된 계정이에요");
-  const publish = opts?.publish === true;
-  const targetId = opts?.id;
-  if (targetId !== undefined && !uuid.safeParse(targetId).success) return fail("잘못된 요청입니다");
+  const parsedOpts = saveOptionsSchema.safeParse(rawOpts ?? {});
+  if (!parsedOpts.success) return fail(parsedOpts.error.issues[0]?.message ?? BAD_REQUEST);
+  const opts = parsedOpts.data;
+  const publish = opts.publish;
+  const targetId = opts.id;
 
-  let existing:
-    | {
-        creatorId: string;
-        status: string;
-        visibility: string;
-        publishedAt: Date | null;
-        reviewStatus: string;
-        isAdult: boolean;
-        isExclusive: boolean;
-        exclusiveSince: Date | null;
-        images: CharacterImage[];
-      }
-    | undefined;
+  const [existing] = targetId ? await db.select().from(characters).where(eq(characters.id, targetId)) : [];
   if (targetId) {
-    [existing] = await db
-      .select({
-        creatorId: characters.creatorId,
-        status: characters.status,
-        visibility: characters.visibility,
-        publishedAt: characters.publishedAt,
-        reviewStatus: characters.reviewStatus,
-        isAdult: characters.isAdult,
-        isExclusive: characters.isExclusive,
-        exclusiveSince: characters.exclusiveSince,
-        images: characters.images,
-      })
-      .from(characters)
-      .where(eq(characters.id, targetId));
     if (!existing || existing.status === "deleted") return fail("캐릭터를 찾을 수 없습니다");
     if (existing.creatorId !== current.id && current.role !== "admin") return fail("수정 권한이 없습니다");
   }
@@ -100,7 +125,7 @@ export async function saveCharacter(
   // 공개 중인 캐릭터의 임시 저장은 실제 캐릭터를 바꾸지 않고 수정 초안으로만 남긴다.
   if (wasPublished && !publish && targetId && existing) {
     const checked = checkDraft(input, { publish: false });
-    if (!checked.ok) return fail(checked.message);
+    if (!checked.ok) return { ok: false, error: checked.message, problems: checked.problems };
     await saveSnapshot(ownerId, targetId, checked.data, { revision: true });
     refresh();
     return ok({
@@ -108,12 +133,13 @@ export async function saveCharacter(
       mode: "revision",
       reviewStatus: existing.reviewStatus,
       exclusiveSince: existing.exclusiveSince?.toISOString() ?? null,
+      updatedAt: (await contentVersion(existing)).toISOString(),
     });
   }
 
   const checked = checkDraft(input, { publish });
-  if (!checked.ok) return fail(checked.message);
-  const draft = checked.data;
+  if (!checked.ok) return { ok: false, error: checked.message, problems: checked.problems };
+  const draft: CharacterDraft = { ...checked.data, images: withImageCodes(checked.data.images) };
   const willBePublished = publish || wasPublished;
 
   // 드립 온리는 설정 후 EXCLUSIVE_LOCK_DAYS 동안 끌 수 없다.
@@ -144,100 +170,155 @@ export async function saveCharacter(
     validModelId(draft.recommendedModel),
     validCategoryId(draft.categoryId),
   ]);
+  // 공개 여부를 아직 고르지 않은 초안('')은 지금 값을 둔다 (새 캐릭터는 컬럼 기본값).
+  const visibility = draft.visibility || existing?.visibility || null;
+
+  // 공개 중인 캐릭터의 수정 등록: 바뀐 항목을 확인한다.
+  const isUpdate = Boolean(wasPublished && publish && existing);
+  let fields: string[] = [];
+  if (isUpdate && existing) {
+    const tagRows = await db
+      .select({ name: tags.name })
+      .from(characterTags)
+      .innerJoin(tags, eq(tags.id, characterTags.tagId))
+      .where(eq(characterTags.characterId, existing.id))
+      .orderBy(characterTags.sortOrder);
+    // 코드 없이 저장된 이미지는 초안이 붙인 코드와 같게 맞춰 비교한다 (코드는 새로 붙일 때마다 달라진다).
+    const codeById = new Map(draft.images.map((i) => [i.id, i.code]));
+    const before = draftFromCharacter({
+      ...existing,
+      images: existing.images.map((i) => (i.code || !codeById.get(i.id) ? i : { ...i, code: codeById.get(i.id) })),
+      tags: tagRows.map((t) => t.name),
+    });
+    const afterDraft: CharacterDraft = {
+      ...draft,
+      visibility: (visibility ?? before.visibility) as CharacterDraft["visibility"],
+      isAdult,
+      categoryId,
+      recommendedModel,
+    };
+    fields = changedFields(comparableDraft(before), comparableDraft(afterDraft));
+    if (!fields.length) return fail("변경된 내용이 없어요");
+  }
 
   // 공개·링크 공개로 등록(또는 다시 등록)하면 최신 내용으로 심사한다.
-  const needsReview = publish && draft.visibility !== "private";
+  const needsReview = publish && visibility !== "private";
   const reviewStatus = needsReview ? "pending" : (existing?.reviewStatus ?? "approved");
-  // 처음 전체 공개되는 순간에만 팔로워에게 알린다.
-  const becamePublic = publish && draft.visibility === "public" && !(wasPublished && existing?.visibility === "public");
+  // 처음 전체 공개되는 순간에만 팔로워에게 새 캐릭터를 알린다. 이미 전체 공개 중인 캐릭터의 수정 등록은 업데이트 알림을 고를 수 있다.
+  const becamePublic = publish && visibility === "public" && !(wasPublished && existing?.visibility === "public");
+  const notifyUpdate = isUpdate && Boolean(opts.update?.notify) && visibility === "public" && !becamePublic;
 
   const values = {
     name: draft.name,
     description: draft.description,
+    systemTemplate: draft.systemTemplate,
     systemPrompt: draft.systemPrompt,
-    details: draft.details,
-    // 대표 이미지(0번)는 항상 공개한다.
-    images: draft.images.map((i, index) => ({
-      id: i.id,
-      url: i.url,
-      emotion: i.emotion,
-      ...(i.hidden && index > 0 ? { hidden: true } : {}),
-      ...(i.code ? { code: i.code } : {}),
-    })),
-    scenarios: draft.scenarios,
-    keywordBooks: draft.keywordBooks.map((b): KeywordBook => (b.title ? b : { id: b.id, keywords: b.keywords, content: b.content })),
-    creatorComment: draft.creatorComment,
+    details: storedDetails(draft.details),
+    images: storedImages(draft.images),
+    scenarios: storedScenarios(draft.scenarios, draft.details),
+    keywordBooks: storedKeywordBooks(draft.keywordBooks),
     categoryId,
-    pairing: draft.pairing,
-    visibility: draft.visibility,
+    pairing: pairingFromTaxonomy(categoryId, draft.tags),
+    ...(visibility ? { visibility } : {}),
     isAdult,
     recommendedModel,
-    chatSettings: draft.chatSettings,
-    voice: draft.voice,
+    chatSettings: storedChatSettings(draft.chatSettings),
     isExclusive: draft.isExclusive,
     exclusiveSince,
-    nonCommercial: draft.nonCommercial,
     reviewStatus,
     ...(needsReview ? { reviewNote: "" } : {}),
   };
 
-  const id = await db.transaction(async (tx) => {
-    let characterId: string;
-    if (targetId && existing) {
-      await tx
-        .update(characters)
-        .set({
-          ...values,
-          status: publish ? "published" : existing.status,
-          publishedAt: publish ? (existing.publishedAt ?? now) : existing.publishedAt,
-        })
-        .where(eq(characters.id, targetId));
-      characterId = targetId;
-    } else {
-      const [row] = await tx
-        .insert(characters)
-        .values({
-          ...values,
-          creatorId: current.id,
-          status: publish ? "published" : "draft",
-          publishedAt: publish ? now : null,
-        })
-        .returning({ id: characters.id });
-      characterId = row.id;
-    }
+  let saved: { id: string; version: Date; updateId: string | null };
+  try {
+    saved = await db.transaction(async (tx) => {
+      let characterId: string;
+      let version: Date;
+      let updateId: string | null = null;
+      if (targetId && existing) {
+        if (isUpdate) {
+          // 같은 캐릭터의 수정 등록을 한 줄로 세우고, 편집을 시작한 뒤 다른 곳에서 먼저 수정 등록했는지 본다.
+          const [locked] = await tx
+            .select({ id: characters.id, status: characters.status, publishedAt: characters.publishedAt, updatedAt: characters.updatedAt })
+            .from(characters)
+            .where(eq(characters.id, targetId))
+            .for("update");
+          const latest = await contentVersion(locked, tx);
+          if (opts.baseUpdatedAt && new Date(opts.baseUpdatedAt).getTime() !== latest.getTime()) throw new SaveConflict();
+        }
+        const [row] = await tx
+          .update(characters)
+          .set({
+            ...values,
+            status: publish ? "published" : existing.status,
+            publishedAt: publish ? (existing.publishedAt ?? now) : existing.publishedAt,
+          })
+          .where(eq(characters.id, targetId))
+          .returning({ id: characters.id, status: characters.status, publishedAt: characters.publishedAt, updatedAt: characters.updatedAt });
+        characterId = row.id;
+        if (isUpdate) {
+          const [update] = await tx
+            .insert(characterUpdates)
+            .values({ characterId, fields, comment: opts.update?.comment ?? "", createdAt: now })
+            .returning({ id: characterUpdates.id, createdAt: characterUpdates.createdAt });
+          updateId = update.id;
+          version = update.createdAt;
+        } else {
+          version = await contentVersion(row, tx);
+        }
+      } else {
+        const [row] = await tx
+          .insert(characters)
+          .values({
+            ...values,
+            creatorId: current.id,
+            status: publish ? "published" : "draft",
+            publishedAt: publish ? now : null,
+          })
+          .returning({ id: characters.id, status: characters.status, publishedAt: characters.publishedAt, updatedAt: characters.updatedAt });
+        characterId = row.id;
+        version = await contentVersion(row, tx);
+      }
 
-    // 태그는 이름 기준으로 공유하고, 캐릭터와의 연결은 매번 새로 만든다.
-    await tx.delete(characterTags).where(eq(characterTags.characterId, characterId));
-    if (draft.tags.length) {
-      await tx
-        .insert(tags)
-        .values(draft.tags.map((name) => ({ name })))
-        .onConflictDoNothing();
-      const rows = await tx.select({ id: tags.id, name: tags.name }).from(tags).where(inArray(tags.name, draft.tags));
-      const idByName = new Map(rows.map((r) => [r.name, r.id]));
-      const links = draft.tags.flatMap((name, sortOrder) => {
-        const tagId = idByName.get(name);
-        return tagId ? [{ characterId, tagId, sortOrder }] : [];
-      });
-      if (links.length) await tx.insert(characterTags).values(links);
-    }
+      // 태그는 이름 기준으로 공유하고, 캐릭터와의 연결은 매번 새로 만든다.
+      await tx.delete(characterTags).where(eq(characterTags.characterId, characterId));
+      if (draft.tags.length) {
+        await tx
+          .insert(tags)
+          .values(draft.tags.map((name) => ({ name })))
+          .onConflictDoNothing();
+        const rows = await tx.select({ id: tags.id, name: tags.name }).from(tags).where(inArray(tags.name, draft.tags));
+        const idByName = new Map(rows.map((r) => [r.name, r.id]));
+        const links = draft.tags.flatMap((name, sortOrder) => {
+          const tagId = idByName.get(name);
+          return tagId ? [{ characterId, tagId, sortOrder }] : [];
+        });
+        if (links.length) await tx.insert(characterTags).values(links);
+      }
 
-    // 수정 등록을 마치면 남아 있던 수정 초안은 반영된 것으로 본다.
-    if (publish) {
-      await tx
-        .update(characterDrafts)
-        .set({ data: sql`${characterDrafts.data} - ${REVISION_SQL}`, updatedAt: sql`${characterDrafts.updatedAt}` })
-        .where(and(eq(characterDrafts.characterId, characterId), sql`${characterDrafts.data} ? ${REVISION_SQL}`));
-    }
-    return characterId;
-  });
+      // 수정 등록을 마치면 남아 있던 수정 초안은 반영된 것으로 본다.
+      if (publish) {
+        await tx
+          .update(characterDrafts)
+          .set({ data: sql`${characterDrafts.data} - ${REVISION_SQL}`, updatedAt: sql`${characterDrafts.updatedAt}` })
+          .where(and(eq(characterDrafts.characterId, characterId), sql`${characterDrafts.data} ? ${REVISION_SQL}`));
+      }
+      return { id: characterId, version, updateId };
+    });
+  } catch (error) {
+    if (error instanceof SaveConflict) return fail(CONFLICT_MESSAGE);
+    throw error;
+  }
+  const { id, updateId } = saved;
 
   if (!publish) await saveSnapshot(ownerId, id, draft, { revision: false });
 
   if (publish) {
     after(async () => {
       try {
-        if (needsReview) await reviewCharacter(id, { announce: becamePublic });
+        const status = needsReview ? await reviewCharacter(id, { announce: becamePublic }) : reviewStatus;
+        // 업데이트 알림은 심사를 통과한 전체 공개 캐릭터만 보낸다(운영자 확인으로 넘어가면 보내지 않는다).
+        if (notifyUpdate && updateId && status === "approved") await announceUpdate(updateId);
         await checkBadges(ownerId, "character");
         await refreshCreatorGrade(ownerId);
       } catch (error) {
@@ -252,6 +333,7 @@ export async function saveCharacter(
     mode: publish ? "published" : "saved",
     reviewStatus,
     exclusiveSince: exclusiveSince?.toISOString() ?? null,
+    updatedAt: saved.version.toISOString(),
   });
 }
 
@@ -286,6 +368,8 @@ export type DraftSnapshotItem = {
   characterStatus: string | null;
   revision: boolean;
   updatedAt: string;
+  /** 대표 이미지 주소 (스냅샷의 첫 이미지, 없으면 캐릭터의 첫 이미지) */
+  imageUrl?: string;
 };
 
 /** 내 임시 저장 내역 (최근 순) */
@@ -301,13 +385,20 @@ export async function listDraftSnapshots(): Promise<ActionResult<DraftSnapshotIt
       characterStatus: characters.status,
       revision: sql<boolean>`coalesce((${characterDrafts.data}->>${REVISION_SQL})::boolean, false)`,
       updatedAt: characterDrafts.updatedAt,
+      imageUrl: sql<string | null>`coalesce(${characterDrafts.data}->'images'->0->>'url', ${characters.images}->0->>'url')`,
     })
     .from(characterDrafts)
     .leftJoin(characters, eq(characters.id, characterDrafts.characterId))
     .where(eq(characterDrafts.userId, current.id))
     .orderBy(desc(characterDrafts.updatedAt))
     .limit(DRAFT_HISTORY_MAX);
-  return ok(rows.map((r) => ({ ...r, updatedAt: r.updatedAt.toISOString() })));
+  return ok(
+    rows.map(({ imageUrl, ...r }) => ({
+      ...r,
+      updatedAt: r.updatedAt.toISOString(),
+      ...(typeof imageUrl === "string" && imageUrl ? { imageUrl } : {}),
+    })),
+  );
 }
 
 /** 임시 저장 스냅샷 하나를 편집용 초안으로 */

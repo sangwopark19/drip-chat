@@ -1,7 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { characters } from "@/db/schema";
+import { characters, type CharacterDetails } from "@/db/schema";
 import { suggestImagePrompt } from "@/lib/images";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
@@ -21,7 +21,10 @@ const requestSchema = z.object({
     .object({
       name: loose(40),
       description: loose(500),
-      details: z.record(z.string(), z.string().max(DRAFT_LIMITS.detail * 2)).catch({}),
+      // 새 상세 정보(칩 목록)와 이전 형식(문자열)을 모두 받는다.
+      details: z
+        .record(z.string(), z.union([z.string().max(DRAFT_LIMITS.detailInfo * 2), z.array(z.string().max(DRAFT_LIMITS.detailTag * 2)).max(20)]))
+        .catch({}),
     })
     .optional(),
   keywords: z.array(z.string().max(60)).max(30).catch([]),
@@ -53,7 +56,7 @@ export async function POST(req: Request) {
       .from(characters)
       .where(and(eq(characters.id, input.characterId), eq(characters.creatorId, current.id)));
     if (!row || row.status === "deleted") return error("캐릭터를 찾을 수 없어요", 404);
-    source = { name: row.name, description: row.description, details: row.details as Record<string, string> };
+    source = { name: row.name, description: row.description, details: row.details };
     characterId = input.characterId;
   }
   if (!source?.name.trim() && !source?.description.trim() && !input.keywords.length && !input.scene.trim()) {
@@ -67,7 +70,7 @@ export async function POST(req: Request) {
     const prompt = await suggestImagePrompt({
       name: source?.name.trim() || "오리지널 캐릭터",
       description: source?.description ?? "",
-      details: source?.details ?? {},
+      details: promptDetails(source?.details ?? {}),
       keywords: input.keywords,
       gender: input.gender,
       scene: input.scene || undefined,
@@ -79,4 +82,10 @@ export async function POST(req: Request) {
     console.error("[images/suggest]", err);
     return error("프롬프트를 만들지 못했어요. 잠시 후 다시 시도해 주세요", 502);
   }
+}
+
+/** 이미지 프롬프트는 이전 상세 정보 칸(성별·나이·외모·직업)을 읽는다. 2026-10-30 새 상세 정보의 직업 칩을 직업 칸으로 넘긴다 */
+function promptDetails(details: CharacterDetails): CharacterDetails {
+  const jobs = Array.isArray(details.jobs) ? details.jobs.join(", ") : "";
+  return !details.job && jobs ? { ...details, job: jobs } : details;
 }

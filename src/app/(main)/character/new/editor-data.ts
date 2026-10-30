@@ -1,10 +1,10 @@
 import "server-only";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, max, sql } from "drizzle-orm";
 import type { EditorRestore, EditorRevision } from "@/components/character-editor/character-editor";
-import type { ExclusiveInfo } from "@/components/character-editor/publish-tab";
+import type { ExclusiveInfo } from "@/components/character-editor/other-tab";
 import type { EditorImageConfig } from "@/components/character-editor/types";
-import { db } from "@/db";
-import { characterDrafts, characters, tags } from "@/db/schema";
+import { db, type Database } from "@/db";
+import { characterDrafts, characters, characterUpdates, tags } from "@/db/schema";
 import { isMockMode } from "@/lib/ai/provider";
 import { listEnabledModels } from "@/lib/ai/models";
 import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
@@ -12,7 +12,7 @@ import { EXCLUSIVE_BONUS_RATE } from "@/lib/creator";
 import { IMAGE_ASPECT_LABELS, IMAGE_MAX_COUNT, IMAGE_STYLES, listImageModels } from "@/lib/images";
 import { listCategories } from "@/lib/queries/characters";
 import { adultContentLevelFor, canSeeAdult, type CurrentUser } from "@/lib/session";
-import { draftFromUnknown, type CharacterDraft } from "@/lib/validation/character";
+import { draftFromUnknown, isEditorTab, type CharacterDraft, type EditorTab } from "@/lib/validation/character";
 
 /*
  * 캐릭터 제작·수정 화면이 공통으로 쓰는 서버 데이터.
@@ -39,7 +39,15 @@ export async function loadEditorData(me: CurrentUser) {
   };
   return {
     categories: categories.map(({ id, name }) => ({ id, name })),
-    models: models.map(({ id, name, description, tier, cost }) => ({ id, name, description, tier, cost })),
+    models: models.map(({ id, name, description, tier, cost, supportsReasoning, isDefault }) => ({
+      id,
+      name,
+      description,
+      tier,
+      cost,
+      supportsReasoning,
+      isDefault,
+    })),
     imageConfig,
     primaryTags: primaryTags.map((t) => t.name),
     exclusiveBonusRate: EXCLUSIVE_BONUS_RATE,
@@ -88,3 +96,36 @@ export function exclusiveInfo(c: { isExclusive: boolean; exclusiveSince: Date | 
 }
 
 export type EditorInitial = { draft: CharacterDraft; saved?: CharacterDraft };
+
+/** 2026-10-30 투킷식 탭으로 바꾸기 전의 ?tab= 값 (예전 링크·AI 이미지 화면의 returnTo) */
+const LEGACY_TABS: Record<string, EditorTab> = {
+  settings: "profile",
+  scenarios: "start",
+  assets: "asset",
+  lorebook: "keyword",
+  publish: "other",
+};
+
+/** ?tab= 값을 제작 화면 탭으로. 이전 탭 이름은 새 탭으로 옮기고, 모르는 값은 프로필로 연다 */
+export function editorTabFrom(value: unknown): EditorTab | undefined {
+  if (value === undefined) return undefined;
+  if (isEditorTab(value)) return value;
+  return (typeof value === "string" && LEGACY_TABS[value]) || "profile";
+}
+
+/**
+ * 수정 등록의 동시 수정 확인에 쓰는 내용 버전 (편집 화면 updatedAt → saveCharacter의 baseUpdatedAt).
+ * characters.updated_at은 대화·좋아요·댓글 수만 바뀌어도 함께 바뀌어(drizzle $onUpdate), 공개 중인 캐릭터는
+ * 마지막 수정 등록 시각(character_updates)을, 아직 없으면 처음 공개한 시각을 쓴다. 등록 전 캐릭터는 updated_at.
+ */
+export async function contentVersion(
+  c: { id: string; status: string; publishedAt: Date | null; updatedAt: Date },
+  executor: Pick<Database, "select"> = db,
+): Promise<Date> {
+  if (c.status !== "published") return c.updatedAt;
+  const [row] = await executor
+    .select({ at: max(characterUpdates.createdAt) })
+    .from(characterUpdates)
+    .where(eq(characterUpdates.characterId, c.id));
+  return row?.at ?? c.publishedAt ?? c.updatedAt;
+}

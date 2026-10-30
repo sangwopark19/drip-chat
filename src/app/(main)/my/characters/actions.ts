@@ -55,6 +55,7 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
         creatorId: current.id,
         name,
         description: src.description,
+        systemTemplate: src.systemTemplate,
         systemPrompt: src.systemPrompt,
         details: src.details,
         images: src.images,

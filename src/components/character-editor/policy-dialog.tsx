@@ -1,18 +1,10 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
+import Link from "next/link";
 import { ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 const STORAGE_KEY = "drip.creatorPolicyAccepted";
 
@@ -48,18 +40,18 @@ function accept() {
   for (const listener of listeners) listener();
 }
 
-const POLICY_ITEMS = [
-  "미성년자이거나 미성년자로 보이는 인물을 성적으로 묘사하는 캐릭터는 만들 수 없어요.",
-  "실존 인물을 사칭하거나, 다른 사람의 저작물·초상·상표 등 권리를 침해하는 캐릭터는 만들 수 없어요.",
-  "불법 행위를 돕거나 조장하는 내용, 특정 대상에 대한 혐오·차별 표현은 허용되지 않아요.",
-  "정책을 위반한 캐릭터는 사전 안내 없이 비공개 처리되거나 삭제될 수 있고, 반복되면 이용이 제한될 수 있어요.",
+const BULLETS = [
+  "과도한 선정성, 지나치게 공격적이거나 편향적인 표현",
+  "저작권, 초상권 등 타인의 권리를 침해하는 행위",
+  "딥페이크, 허위 정보, 미성년자 성적 대상화 등 비윤리적이거나 불법적인 행위",
 ];
 
-/** 처음 캐릭터를 만들 때 한 번 보여 주는 콘텐츠 정책 안내 */
-export function PolicyDialog({ onLeave }: { onLeave: () => void }) {
+const linkClass = "font-semibold text-primary underline-offset-2 hover:underline";
+
+/** 처음 캐릭터를 만들 때 한 번 보여 주는 정책 안내 (투킷 info_drawer). 버튼 하나로 동의한다 */
+export function PolicyDialog() {
   // 서버 렌더링에서는 동의한 것으로 보고, 브라우저에서 실제 값을 읽는다.
   const accepted = useSyncExternalStore(subscribe, readAccepted, () => true);
-  const [checked, setChecked] = useState(false);
 
   return (
     <Dialog open={!accepted}>
@@ -67,35 +59,37 @@ export function PolicyDialog({ onLeave }: { onLeave: () => void }) {
         showCloseButton={false}
         onEscapeKeyDown={(e) => e.preventDefault()}
         onInteractOutside={(e) => e.preventDefault()}
-        className="sm:max-w-md"
+        className="gap-4 sm:max-w-md"
       >
         <DialogHeader>
           <div className="flex size-10 items-center justify-center rounded-full bg-primary/15 text-primary">
             <ShieldCheck className="size-5" />
           </div>
-          <DialogTitle className="text-lg">캐릭터를 만들기 전에 확인해 주세요</DialogTitle>
-          <DialogDescription>
-            모두가 안심하고 즐길 수 있도록 Drip Chat의 콘텐츠 정책을 지켜 주세요.
+          <DialogTitle className="text-lg">캐릭터 제작 시 반드시 유의해주세요!</DialogTitle>
+          <DialogDescription className="leading-relaxed">
+            <Link href="/policy" target="_blank" className={linkClass}>
+              드립챗 운영 정책
+            </Link>
+            을 지켜주세요!
+            <br />
+            안전하고 즐거운 대화 환경을 위해 드립챗 운영진은 실시간으로 모니터링하며, 운영 정책 위반 시 캐릭터 삭제 및 계정 차단 조치를
+            취할 수 있습니다.
           </DialogDescription>
         </DialogHeader>
-        <ul className="flex flex-col gap-2.5 text-sm leading-relaxed">
-          {POLICY_ITEMS.map((item) => (
-            <li key={item} className="flex gap-2">
-              <span className="mt-2 size-1.5 shrink-0 rounded-full bg-primary" />
-              <span className="text-foreground/90">{item}</span>
-            </li>
+        <ul className="flex flex-col gap-1.5 rounded-xl bg-muted/60 px-4 py-3 text-sm leading-relaxed">
+          {BULLETS.map((item) => (
+            <li key={item}>- {item}</li>
           ))}
         </ul>
-        <Label htmlFor="creator-policy" className="mt-1 cursor-pointer gap-2.5 rounded-lg bg-muted/60 px-3 py-3 font-normal">
-          <Checkbox id="creator-policy" checked={checked} onCheckedChange={(v) => setChecked(v === true)} />
-          위 내용을 확인했고, 정책을 지켜 캐릭터를 만들게요.
-        </Label>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          <Link href="/policy/character-creation" target="_blank" className={linkClass}>
+            캐릭터 제작 정책
+          </Link>
+          을 포함한 운영정책을 반복적으로 위반할 경우, 제재 조치가 강화될 수 있습니다.
+        </p>
         <DialogFooter>
-          <Button variant="ghost" onClick={onLeave}>
-            나가기
-          </Button>
-          <Button disabled={!checked} onClick={accept} className="bg-brand text-white">
-            동의하고 시작하기
+          <Button onClick={accept} className="bg-brand h-11 w-full font-semibold text-white hover:brightness-110">
+            동의하고 캐릭터 제작
           </Button>
         </DialogFooter>
       </DialogContent>

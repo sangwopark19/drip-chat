@@ -1,66 +1,80 @@
 "use client";
 
-import { Textarea } from "@/components/ui/textarea";
-import { CHARACTER_DESCRIPTION_MAX } from "@/lib/config";
-import { hasAnyDetail } from "@/lib/validation/character";
+import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX } from "@/lib/config";
 import { AiGenerateButton } from "./ai-generate-button";
-import { Field, Section } from "./field";
+import { BoxedTextarea, boxedInputClass, InfoTip, InputBox, RequiredMark } from "./field";
 import { MainImageField } from "./main-image-field";
-import type { EditorImageConfig, TabProps } from "./types";
+import { hasProblem, type EditorImageConfig, type TabProps } from "./types";
 
+/** 1. 프로필: 대표 이미지 + 이름·캐릭터 소개 카드 (투킷과 같다) */
 export function ProfileTab({
   draft,
   update,
+  problems,
   imageConfig,
   characterId,
 }: TabProps & { imageConfig: EditorImageConfig; characterId?: string }) {
   return (
-    <div className="flex flex-col gap-4">
-      <Section
-        title="프로필"
-        description="목록과 프로필에 보이는 캐릭터의 첫인상이에요. AI로 만들면 앞에서 쓴 캐릭터 설정을 바탕으로 이미지 프롬프트와 소개를 써 줘요."
-      >
-        <div className="grid gap-5 sm:grid-cols-[180px_minmax(0,1fr)]">
-          <MainImageField draft={draft} update={update} imageConfig={imageConfig} characterId={characterId} />
+    <div className="flex flex-col gap-6">
+      <MainImageField draft={draft} update={update} problems={problems} imageConfig={imageConfig} characterId={characterId} />
 
-          <div className="flex min-w-0 flex-col gap-5">
-            <Field
-              label="캐릭터 소개"
-              htmlFor="character-description"
-              required
-              count={draft.description.length}
-              max={CHARACTER_DESCRIPTION_MAX}
-              hint="어떤 캐릭터인지, 대화하면 어떤 이야기가 펼쳐지는지 알려 주세요."
-              action={
-                <AiGenerateButton
-                  kind="description"
-                  draft={draft}
-                  overwrite={Boolean(draft.description.trim())}
-                  disabledReason={
-                    !draft.name.trim() || (!draft.systemPrompt.trim() && !hasAnyDetail(draft.details))
-                      ? "1단계 캐릭터 설정을 먼저 채우면 그 내용으로 소개를 써 드려요"
-                      : undefined
-                  }
-                  onResult={({ text }) => {
-                    if (text) update({ description: text.slice(0, CHARACTER_DESCRIPTION_MAX) });
-                  }}
-                >
-                  AI 자동 생성
-                </AiGenerateButton>
-              }
-            >
-              <Textarea
-                id="character-description"
-                value={draft.description}
-                maxLength={CHARACTER_DESCRIPTION_MAX}
-                onChange={(e) => update({ description: e.target.value })}
-                placeholder="예: 비 오는 날마다 같은 정류장에서 마주치는 이웃. 오늘은 우산이 하나뿐이다."
-                className="min-h-36"
-              />
-            </Field>
+      <div className="flex flex-col gap-5 rounded-2xl border border-border bg-card/60 p-4">
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1">
+            <label htmlFor="character-name" className="flex items-center gap-1 text-[15px] font-semibold">
+              이름
+              <RequiredMark />
+            </label>
+            <p className="text-xs text-muted-foreground">특수문자, 이모지를 포함할 수 있어요</p>
           </div>
+          <InputBox count={draft.name.length} max={CHARACTER_NAME_MAX} invalid={hasProblem(problems, "name")}>
+            <input
+              id="character-name"
+              value={draft.name}
+              maxLength={CHARACTER_NAME_MAX}
+              onChange={(e) => update({ name: e.target.value })}
+              placeholder="캐릭터의 이름을 입력해 주세요"
+              aria-invalid={hasProblem(problems, "name") || undefined}
+              className={boxedInputClass()}
+            />
+          </InputBox>
         </div>
-      </Section>
+
+        <div className="flex flex-col gap-2">
+          <span className="flex items-center gap-1">
+            <label htmlFor="character-description" className="flex items-center gap-1 text-[15px] font-semibold">
+              캐릭터 소개
+              <RequiredMark />
+            </label>
+            <InfoTip>{"내용에 {{char}}를 쓰면 캐릭터의 이름으로 {{user}}를 쓰면 유저의 이름으로 대체됩니다."}</InfoTip>
+          </span>
+          <InputBox count={draft.description.length} max={CHARACTER_DESCRIPTION_MAX} invalid={hasProblem(problems, "description")}>
+            <BoxedTextarea
+              id="character-description"
+              value={draft.description}
+              maxLength={CHARACTER_DESCRIPTION_MAX}
+              onChange={(e) => update({ description: e.target.value })}
+              placeholder="캐릭터에 대한 소개를 간단하게 입력해 주세요"
+              aria-invalid={hasProblem(problems, "description") || undefined}
+              className="min-h-32"
+            />
+          </InputBox>
+        </div>
+
+        <div className="flex justify-end">
+          <AiGenerateButton
+            kind="profile"
+            draft={draft}
+            successMessage="이름과 소개를 자동 생성했어요"
+            onResult={({ name, description }) => {
+              update({
+                ...(name ? { name: name.slice(0, CHARACTER_NAME_MAX) } : {}),
+                ...(description ? { description: description.slice(0, CHARACTER_DESCRIPTION_MAX) } : {}),
+              });
+            }}
+          />
+        </div>
+      </div>
     </div>
   );
 }

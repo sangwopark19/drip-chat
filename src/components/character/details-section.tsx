@@ -5,23 +5,51 @@ import { ChevronDown } from "lucide-react";
 import type { CharacterDetails } from "@/db/schema";
 import { cn } from "@/lib/utils";
 
-const LABELS: [keyof CharacterDetails, string][] = [
-  ["gender", "성별"],
-  ["age", "나이"],
-  ["height", "키"],
-  ["weight", "몸무게"],
-  ["job", "직업"],
-  ["appearance", "외모"],
-  ["personality", "성격"],
-  ["speechStyle", "말투"],
-  ["likes", "좋아하는 것"],
-  ["dislikes", "싫어하는 것"],
-  ["interests", "관심사"],
-];
+/*
+ * 캐릭터 상세 정보 (프로필). 2026-10-30 투킷식 상세 정보(캐릭터 정보·키·몸무게·칩 4종·날짜·장소)를 보여 주고,
+ * 아직 다시 저장하지 않은 캐릭터의 이전 항목(성별·나이·외모·성격·말투 등 한 줄 글)도 그대로 보여 준다.
+ */
+
+type Row = { key: string; label: string; text?: string; chips?: string[] };
+
+const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+const chips = (value: unknown) => (Array.isArray(value) ? value.map(text).filter(Boolean) : []);
+
+/** 칩 목록이 있으면 칩으로, 없으면 이전 형식의 한 줄 글로 */
+function chipRow(key: string, label: string, list: unknown, legacy: unknown): Row | null {
+  const values = chips(list);
+  if (values.length) return { key, label, chips: values };
+  const line = text(legacy);
+  return line ? { key, label, text: line } : null;
+}
+
+function detailRows(d: CharacterDetails): Row[] {
+  const textRow = (key: keyof CharacterDetails, label: string): Row | null => {
+    const value = text(d[key]);
+    return value ? { key, label, text: value } : null;
+  };
+  return [
+    textRow("info", "캐릭터 정보"),
+    // 이전 형식 (다시 저장하면 상세 프롬프트로 옮겨진다)
+    textRow("gender", "성별"),
+    textRow("age", "나이"),
+    textRow("height", "키"),
+    textRow("weight", "몸무게"),
+    chipRow("jobs", "직업", d.jobs, d.job),
+    textRow("appearance", "외모"),
+    textRow("personality", "성격"),
+    textRow("speechStyle", "말투"),
+    chipRow("interestTags", "관심사", d.interestTags, d.interests),
+    chipRow("likeTags", "좋아하는 것", d.likeTags, d.likes),
+    chipRow("dislikeTags", "싫어하는 것", d.dislikeTags, d.dislikes),
+    textRow("date", "날짜"),
+    textRow("location", "장소"),
+  ].filter((row): row is Row => Boolean(row));
+}
 
 export function DetailsSection({ details, creatorComment }: { details: CharacterDetails; creatorComment: string }) {
   const [open, setOpen] = useState(false);
-  const rows = LABELS.filter(([k]) => details[k]?.trim());
+  const rows = detailRows(details);
   if (!rows.length && !creatorComment) return null;
   return (
     <div className="flex flex-col">
@@ -37,10 +65,20 @@ export function DetailsSection({ details, creatorComment }: { details: Character
         <div className="mt-3 flex flex-col gap-4 rounded-xl bg-muted/40 p-4">
           {rows.length > 0 && (
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-              {rows.map(([k, label]) => (
-                <div key={k} className="contents">
-                  <dt className="text-muted-foreground">{label}</dt>
-                  <dd className="whitespace-pre-wrap">{details[k]}</dd>
+              {rows.map((row) => (
+                <div key={row.key} className="contents">
+                  <dt className="text-muted-foreground">{row.label}</dt>
+                  {row.chips ? (
+                    <dd className="flex min-w-0 flex-wrap gap-1.5">
+                      {row.chips.map((chip) => (
+                        <span key={chip} className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-foreground/90">
+                          {chip}
+                        </span>
+                      ))}
+                    </dd>
+                  ) : (
+                    <dd className="min-w-0 whitespace-pre-wrap break-words">{row.text}</dd>
+                  )}
                 </div>
               ))}
             </dl>

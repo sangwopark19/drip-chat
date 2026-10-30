@@ -1,8 +1,9 @@
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { FilterChips, pickParams } from "@/components/discover/filter-chips";
 import { CharacterGrid, GridSkeleton } from "@/components/discover/section";
+import { CATEGORY_RENAMES } from "@/lib/category-renames";
 import { PAIRING_FILTER_OPTIONS } from "@/lib/pairing";
 import { listCategories, listCharacters } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
@@ -22,7 +23,12 @@ async function CategoryList(props: Pick<PageProps<"/category/[id]">, "params" | 
   const { id } = await props.params;
   const params = pickParams(await props.searchParams, ["sort", "pairing"]);
   const category = (await listCategories()).find((c) => c.id === id);
-  if (!category) notFound();
+  if (!category) {
+    // 2026-10-30 전 카테고리 주소(/category/rofan 등)는 옮겨 간 카테고리로 보낸다.
+    const renamed = CATEGORY_RENAMES[id];
+    if (renamed && renamed !== id) redirect(`/category/${renamed}`);
+    notFound();
+  }
   const sort = params.sort === "new" ? "new" : params.sort === "likes" ? "likes" : "popular";
   const items = await listCharacters({ viewer: await getCurrentUser(), categoryId: id, sort, pairing: params.pairing, limit: 60 });
   return (

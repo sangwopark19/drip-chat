@@ -1,56 +1,58 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { ArrowLeft, ChevronRight, FileClock, FolderInput, Loader2, MessageCircle, MoreHorizontal, Save } from "lucide-react";
+import { AlertCircle, ArrowLeft, EllipsisVertical, FileClock, FolderInput, Loader2, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
-import { deleteCharacter, discardRevision, saveCharacter } from "@/app/(main)/character/actions";
+import { discardRevision, saveCharacter } from "@/app/(main)/character/actions";
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
-import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
+  changedFields,
   checkDraft,
+  EDIT_LAST_TAB_LABEL,
   EDITOR_TAB_LABELS,
   EDITOR_TABS,
+  isEditorTab,
+  isEmptyKeywordBook,
+  isEmptyScenario,
   publishRequirements,
   withFreshIds,
   type CharacterDraft,
   type DraftProblem,
   type EditorTab,
 } from "@/lib/validation/character";
-import { AssetsTab } from "./assets-tab";
+import { AssetTab } from "./asset-tab";
 import { ConfirmDialog } from "./confirm-dialog";
-import { DraftHistorySheet } from "./draft-history-sheet";
-import { LorebookTab } from "./lorebook-tab";
+import { DetailsTab } from "./details-tab";
+import { DraftHistoryDialog } from "./draft-history-dialog";
+import { KeywordTab } from "./keyword-tab";
+import { LeaveDialog } from "./leave-dialog";
 import { LoadCharacterDialog } from "./my-character-dialogs";
+import { OtherTab, type ExclusiveInfo } from "./other-tab";
 import { PolicyDialog } from "./policy-dialog";
 import { PreviewChat } from "./preview-chat";
 import { ProfileTab } from "./profile-tab";
-import { PublishTab, type ExclusiveInfo } from "./publish-tab";
-import { ScenariosTab } from "./scenarios-tab";
-import { SettingsTab } from "./settings-tab";
+import { RegisterReviewDialog } from "./register-review-dialog";
+import { RestoreDialog, RevisionDialog } from "./restore-dialogs";
+import { StartTab } from "./start-tab";
 import type { DraftUpdate, EditorCategory, EditorImageConfig, EditorModel, EditorReview, EditorViewer } from "./types";
+import { UpdateVersionDialog, type UpdateNote } from "./update-version-dialog";
 
 export type EditorRevision = { draftId: string; updatedAt: string; draft: CharacterDraft };
 export type EditorRestore = { href: string; name: string; updatedAt: string };
 
 export type CharacterEditorProps = {
+  /**
+   * 들어온 주소 (/character/new · /character/[id]/edit). 제목·마지막 탭 이름·나가기 문구는 공개 여부로 정한다:
+   * 임시 저장한 새 캐릭터는 수정 주소로 열려도 투킷처럼 아직 「캐릭터 제작」이다.
+   */
   mode: "new" | "edit";
   /** 편집 중인 캐릭터 ID (새 캐릭터는 첫 저장 전까지 없음) */
   characterId?: string;
@@ -60,6 +62,8 @@ export type CharacterEditorProps = {
   /** initialDraft가 저장된 내용과 다르면(임시 저장 내역에서 불러옴 등) 저장된 내용 */
   savedDraft?: CharacterDraft;
   initialTab?: EditorTab;
+  /** 동시 수정 확인용 내용 버전 (saveCharacter의 baseUpdatedAt) */
+  updatedAt?: string;
   categories: EditorCategory[];
   models: EditorModel[];
   viewer: EditorViewer;
@@ -76,13 +80,73 @@ export type CharacterEditorProps = {
   restore?: EditorRestore | null;
 };
 
+/** 탭마다 입력 내용을 문자열로 묶는다. 저장 실패로 남겨 둔 문제는 그 탭 내용이 바뀌면 지운다 */
+function tabSlice(d: CharacterDraft, tab: EditorTab) {
+  switch (tab) {
+    case "profile":
+      return JSON.stringify([d.name, d.description, d.images[0]?.url]);
+    case "details":
+      return JSON.stringify([d.systemTemplate, d.systemPrompt, d.details]);
+    case "asset":
+      return JSON.stringify(d.images);
+    case "start":
+      return JSON.stringify(d.scenarios);
+    case "keyword":
+      return JSON.stringify([d.keywordBooks, d.chatSettings.lorebookMax]);
+    case "other":
+      return JSON.stringify([d.categoryId, d.tags, d.visibility, d.isAdult, d.recommendedModel, d.chatSettings.modelConfig, d.isExclusive]);
+  }
+}
+
+function tabSlices(d: CharacterDraft) {
+  return Object.fromEntries(EDITOR_TABS.map((t) => [t, tabSlice(d, t)])) as Record<EditorTab, string>;
+}
+
+/** 감정을 고르지 않은 에셋처럼 스키마에서 난 문제에도 입력칸 표시 위치를 붙인다 */
+function withField(problems: DraftProblem[], d: CharacterDraft): DraftProblem[] {
+  return problems.map((p) =>
+    !p.field && p.tab === "asset" && p.index !== undefined && !d.images[p.index]?.emotion.trim() ? { ...p, field: "emotion" } : p,
+  );
+}
+
+/**
+ * 「완료」를 한 번 누른 뒤 보여 줄 문제: 지금 초안의 스키마 문제 + 필수 항목.
+ * 저장할 때 버리는 빈 추가 시작 설정·빈 로어북은 빼고, 목록 번호는 화면 순서 그대로 둔다.
+ */
+function liveProblems(d: CharacterDraft): DraftProblem[] {
+  const parsed = checkDraft(d, { publish: false });
+  const schema = parsed.ok ? [] : parsed.problems;
+  const required = publishRequirements(d).filter((p) => {
+    if (p.index === undefined) return true;
+    if (p.tab === "start") return p.index === 0 || !d.scenarios[p.index] || !isEmptyScenario(d.scenarios[p.index]);
+    if (p.tab === "keyword") return !d.keywordBooks[p.index] || !isEmptyKeywordBook(d.keywordBooks[p.index]);
+    return true;
+  });
+  return withField([...schema, ...required], d);
+}
+
+/** 서버가 돌려준 problems (형식이 맞는 것만) */
+function problemsOf(value: unknown): DraftProblem[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (p): p is DraftProblem =>
+      Boolean(p) && typeof p === "object" && isEditorTab((p as DraftProblem).tab) && typeof (p as DraftProblem).message === "string",
+  );
+}
+
+/** 비교용: 검증·정리한 초안 (저장되는 모양과 같게) */
+function normalized(d: CharacterDraft) {
+  const checked = checkDraft(d, { publish: false });
+  return checked.ok ? checked.data : d;
+}
+
 export function CharacterEditor({
-  mode,
   characterId: initialId,
   status: initialStatus = "draft",
   initialDraft,
   savedDraft,
   initialTab = EDITOR_TABS[0],
+  updatedAt,
   categories,
   models,
   viewer,
@@ -103,28 +167,54 @@ export function CharacterEditor({
   const [review, setReview] = useState(initialReview);
   const [exclusive, setExclusive] = useState<ExclusiveInfo>(initialExclusive);
   const [hasRevision, setHasRevision] = useState(Boolean(revision));
+  const [baseUpdatedAt, setBaseUpdatedAt] = useState(updatedAt);
+  /** 공개 중인 내용 (수정 등록의 바뀐 항목 비교 기준) */
+  const [baseline, setBaseline] = useState(() => savedDraft ?? initialDraft);
   const [saving, setSaving] = useState<"draft" | "publish" | null>(null);
   // 같은 프레임의 연속 클릭으로 캐릭터가 두 번 만들어지지 않게 막는다.
   const savingRef = useRef(false);
   const [savedJson, setSavedJson] = useState(() => JSON.stringify(savedDraft ?? initialDraft));
-  const [scenarioTab, setScenarioTab] = useState(0);
-  const [previewScenario, setPreviewScenario] = useState(0);
+  const [scenarioIndex, setScenarioIndex] = useState(0);
+  /** 「완료」를 한 번 눌렀는지 (그 뒤로는 필수 항목을 입력하는 대로 다시 계산해 표시한다) */
+  const [attempted, setAttempted] = useState(false);
+  /** 임시 저장 검사·서버가 돌려준 문제. 해당 탭 내용이 바뀌면 사라진다 */
+  const [pinned, setPinned] = useState<{ problems: DraftProblem[]; slices: Record<EditorTab, string> } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [loadOpen, setLoadOpen] = useState(false);
+  const [registerOpen, setRegisterOpen] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
   const [confirmRepublish, setConfirmRepublish] = useState(false);
   const [revisionPrompt, setRevisionPrompt] = useState(Boolean(revision));
   const [restorePrompt, setRestorePrompt] = useState(Boolean(restore));
-  const [deleting, startDeleting] = useTransition();
 
   const draftJson = useMemo(() => JSON.stringify(draft), [draft]);
   const dirty = draftJson !== savedJson;
   const published = status === "published";
-  const previewIndex = Math.min(previewScenario, Math.max(draft.scenarios.length - 1, 0));
-  const missingTabs = useMemo(() => new Set(publishRequirements(draft).map((p) => p.tab)), [draft]);
+  const previewIndex = Math.min(scenarioIndex, Math.max(draft.scenarios.length - 1, 0));
   const tabIndex = EDITOR_TABS.indexOf(tab);
   const nextTab = EDITOR_TABS[tabIndex + 1];
+
+  const problems = useMemo(() => {
+    const list = attempted ? liveProblems(draft) : [];
+    if (pinned) list.push(...pinned.problems.filter((p) => tabSlice(draft, p.tab) === pinned.slices[p.tab]));
+    const seen = new Set<string>();
+    return list.filter((p) => {
+      const key = `${p.tab}|${p.field ?? ""}|${p.index ?? ""}|${p.message}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [attempted, pinned, draft]);
+  const problemTabs = useMemo(() => new Set(problems.map((p) => p.tab)), [problems]);
+  const tabProblems = (t: EditorTab) => problems.filter((p) => p.tab === t);
+  // 입력칸으로 가리킬 수 없는 문제(길이 초과·코드 중복 등)는 탭 위에 글로 보여 준다.
+  const looseMessages = [...new Set(problems.filter((p) => p.tab === tab && !p.field).map((p) => p.message))];
+  const changes = useMemo(
+    () => (updateOpen ? changedFields(normalized(baseline), normalized(draft)) : []),
+    [updateOpen, baseline, draft],
+  );
 
   const update = useCallback((u: DraftUpdate) => {
     setDraft((d) => ({ ...d, ...(typeof u === "function" ? u(d) : u) }));
@@ -160,66 +250,120 @@ export function CharacterEditor({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
-  function showProblem(problem: DraftProblem) {
-    changeTab(problem.tab);
-    if (problem.tab === "scenarios" && problem.index !== undefined) setScenarioTab(problem.index);
-    toast.error(problem.message);
+  /** 문제가 있는 첫 탭(탭 순서)으로 가고, 시작 상황이면 그 설정을 고른다 */
+  function goToFirstProblem(list: DraftProblem[]) {
+    const first = EDITOR_TABS.find((t) => list.some((p) => p.tab === t));
+    if (!first) return;
+    changeTab(first);
+    const problem = list.find((p) => p.tab === first);
+    if (first === "start" && problem?.index !== undefined) setScenarioIndex(problem.index);
   }
 
-  function requestPublish() {
-    // 심사 중인 캐릭터를 다시 등록하면 처음부터 다시 심사한다.
-    if (published && review.status === "pending" && draft.visibility !== "private") setConfirmRepublish(true);
-    else void save(true);
+  function pinProblems(list: DraftProblem[]) {
+    setPinned({ problems: withField(list, draft), slices: tabSlices(draft) });
   }
 
-  async function save(publish: boolean) {
-    if (savingRef.current) return;
+  async function save(publish: boolean, opts: { update?: UpdateNote; leaving?: boolean } = {}): Promise<boolean> {
+    if (savingRef.current) return false;
     const checked = checkDraft(draft, { publish });
     if (!checked.ok) {
-      showProblem(checked);
-      return;
+      toast.error(checked.message);
+      if (publish) {
+        setAttempted(true);
+        goToFirstProblem(liveProblems(draft));
+      } else {
+        pinProblems(checked.problems);
+        goToFirstProblem(checked.problems);
+      }
+      return false;
     }
     savingRef.current = true;
     setSaving(publish ? "publish" : "draft");
+    const sent = draft;
+    const sentJson = draftJson;
     try {
-      const res = await saveCharacter(draft, { publish, id: characterId });
+      const res = await saveCharacter(sent, {
+        publish,
+        id: characterId,
+        ...(opts.update ? { update: opts.update } : {}),
+        ...(baseUpdatedAt ? { baseUpdatedAt } : {}),
+      });
       if (!res.ok) {
-        toast.error(res.error);
-        return;
+        const serverProblems = problemsOf(res.problems);
+        toast.error(res.error || (publish ? "캐릭터를 등록하지 못했어요" : "임시 저장에 실패했어요. 잠시 후 다시 시도해 주세요"));
+        if (serverProblems.length) {
+          pinProblems(serverProblems);
+          goToFirstProblem(serverProblems);
+        }
+        return false;
       }
-      const { id, mode: saved, reviewStatus, exclusiveSince } = res.data;
+      const { id, mode: savedMode, reviewStatus, exclusiveSince, updatedAt: nextVersion } = res.data;
+      setBaseUpdatedAt(nextVersion);
       setCharacterId(id);
-      setSavedJson(draftJson);
-      if (saved === "revision") {
+      setSavedJson(sentJson);
+      setPinned(null);
+      if (savedMode === "revision") {
         setHasRevision(true);
-        toast.success("수정 초안으로 저장했어요. '수정 및 등록'을 눌러야 공개 중인 캐릭터에 반영돼요");
-        return;
+        toast.success("임시 저장이 완료됐어요", { description: "공개 중인 캐릭터에는 「수정 및 등록」에서 「완료」를 눌러야 반영돼요" });
+        return true;
       }
       if (!exclusiveSince) setExclusive(null);
       else if (exclusive?.since !== exclusiveSince) {
         const unlockAt = new Date(new Date(exclusiveSince).getTime() + EXCLUSIVE_LOCK_DAYS * 86_400_000).toISOString();
         setExclusive({ since: exclusiveSince, unlockAt, locked: true });
       }
-      if (saved === "published") {
+      if (savedMode === "published") {
         setHasRevision(false);
         setReview({ status: reviewStatus, note: "" });
         setStatus("published");
-        if (reviewStatus === "pending") {
-          toast.success(published ? "수정 내용을 등록했어요. 심사가 끝나면 다시 공개돼요" : "캐릭터를 등록했어요! 심사가 끝나면 공개되고 알려 드릴게요");
+        setBaseline(sent);
+        setAttempted(false);
+        if (published) {
+          toast.success(reviewStatus === "pending" ? "캐릭터 수정이 완료됐어요. 심사가 끝나면 다시 공개돼요" : "캐릭터 수정이 완료됐어요");
         } else {
-          toast.success(published ? "수정 내용을 등록했어요" : "캐릭터를 등록했어요!");
+          toast.success(
+            reviewStatus === "pending" ? "캐릭터를 등록했어요! 심사가 끝나면 공개되고 알려 드릴게요" : "성공적으로 캐릭터가 제작되었습니다.",
+          );
         }
-        router.push(`/character/${id}`);
+        if (!opts.leaving) router.push(`/character/${id}`);
       } else {
-        toast.success("임시 저장했어요");
-        if (!characterId) router.replace(`/character/${id}/edit?tab=${tab}`);
+        toast.success("임시 저장이 완료됐어요");
+        if (!characterId && !opts.leaving) router.replace(`/character/${id}/edit?tab=${tab}`);
       }
+      return true;
     } catch {
-      toast.error("저장하지 못했어요. 잠시 후 다시 시도해 주세요");
+      toast.error(publish ? "캐릭터를 등록하지 못했어요. 잠시 후 다시 시도해 주세요" : "임시 저장에 실패했어요. 잠시 후 다시 시도해 주세요");
+      return false;
     } finally {
       savingRef.current = false;
       setSaving(null);
     }
+  }
+
+  /** 하단 「완료」: 필수 항목 검사 → (처음 공개 등록이면 심사 안내 / 공개 중이면 업데이트 버전 확인) → 등록 */
+  function complete() {
+    if (saving) return;
+    const checked = checkDraft(draft, { publish: true });
+    if (!checked.ok) {
+      setAttempted(true);
+      toast.error(checked.message);
+      const live = liveProblems(draft);
+      goToFirstProblem(live.length ? live : checked.problems);
+      return;
+    }
+    if (published) {
+      // 심사 중인 캐릭터를 다시 등록하면 처음부터 다시 심사한다.
+      if (review.status === "pending" && draft.visibility !== "private") setConfirmRepublish(true);
+      else setUpdateOpen(true);
+      return;
+    }
+    if (draft.visibility === "public" || draft.visibility === "link") setRegisterOpen(true);
+    else void save(true);
+  }
+
+  async function submitUpdate(note: UpdateNote) {
+    await save(true, { update: note });
+    setUpdateOpen(false);
   }
 
   function leave() {
@@ -227,13 +371,11 @@ export function CharacterEditor({
     else router.push("/");
   }
 
-  // 삭제에 성공하면 서버 액션이 redirect하고, 그 예외는 transition을 통해 Next 라우터가 처리한다.
-  function handleDelete() {
-    if (!characterId) return;
-    startDeleting(async () => {
-      const res = await deleteCharacter(characterId, { redirectTo: "/my/characters" });
-      if (!res.ok) toast.error(res.error);
-    });
+  async function saveAndLeave() {
+    const saved = await save(false, { leaving: true });
+    // 실패하면 창을 닫아 문제가 있는 탭을 바로 고칠 수 있게 한다.
+    setLeaveOpen(false);
+    if (saved) leave();
   }
 
   function continueRevision() {
@@ -252,16 +394,22 @@ export function CharacterEditor({
     });
   }
 
+  /** 채팅 테스트에 필요한 항목이 빠졌을 때 그 탭으로 */
+  function openPreviewRequirement() {
+    const profileMissing = !draft.images[0] || !draft.name.trim() || !draft.description.trim();
+    changeTab(profileMissing ? "profile" : !draft.systemPrompt.trim() ? "details" : "start");
+  }
+
   const preview = (onClose?: () => void) => (
     <PreviewChat
       chat={chat}
       draft={draft}
       scenarioIndex={previewIndex}
-      onScenarioChange={setPreviewScenario}
+      onScenarioChange={setScenarioIndex}
       userName={viewer.name}
       onOpenSettings={() => {
         onClose?.();
-        changeTab(EDITOR_TABS[0]);
+        openPreviewRequirement();
       }}
       onClose={onClose}
       className={onClose ? "h-full rounded-b-none" : "h-full"}
@@ -277,15 +425,16 @@ export function CharacterEditor({
           ? { label: "반려됨", className: "bg-destructive/15 text-destructive" }
           : { label: "등록됨", className: "bg-primary/15 text-primary" }
       : { label: "임시 저장", className: "bg-secondary text-muted-foreground" };
+  const tabLabel = (t: EditorTab) => (t === "other" && published ? EDIT_LAST_TAB_LABEL : EDITOR_TAB_LABELS[t]);
 
   return (
     <Tabs value={tab} onValueChange={(v) => changeTab(v as EditorTab)} className="flex flex-1 flex-col gap-0">
-      <div className="sticky top-[var(--header-height)] z-20 border-b border-border/60 bg-background/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-2 px-3 sm:px-5">
+      <div className="sticky top-[var(--header-height)] z-30 border-b border-border/60 bg-background/90 backdrop-blur-md">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-1.5 px-2 sm:px-5">
           <Button type="button" variant="ghost" size="icon" onClick={() => (dirty ? setLeaveOpen(true) : leave())} aria-label="뒤로 가기">
             <ArrowLeft className="size-5" />
           </Button>
-          <h1 className="truncate text-base font-semibold">{mode === "new" ? "캐릭터 제작" : "캐릭터 수정"}</h1>
+          <h1 className="truncate text-base font-semibold">{published ? "캐릭터 수정" : "캐릭터 제작"}</h1>
           {statusBadge && (
             <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium", statusBadge.className)}>
               {statusBadge.label}
@@ -296,120 +445,132 @@ export function CharacterEditor({
               수정 초안
             </span>
           )}
-          {dirty && <span className="hidden text-xs text-muted-foreground lg:inline">저장하지 않은 변경 사항이 있어요</span>}
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex items-center gap-1">
             <Button type="button" variant="outline" size="sm" onClick={() => setPreviewOpen(true)} className="lg:hidden">
               <MessageCircle /> <span className="hidden sm:inline">채팅 테스트</span>
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button type="button" variant="ghost" size="icon-sm" aria-label="더 보기">
-                  <MoreHorizontal />
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="더보기">
+                  <EllipsisVertical />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>
-                  <FileClock /> 임시 저장 내역
-                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setLoadOpen(true)}>
                   <FolderInput /> 캐릭터 불러오기
                 </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>
+                  <FileClock /> 임시 저장 내역
+                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button type="button" variant="secondary" size="sm" onClick={() => void save(false)} disabled={saving !== null}>
-              {saving === "draft" ? <Loader2 className="animate-spin" /> : <Save />}
+            <Button type="button" variant="outline" size="sm" onClick={() => void save(false)} disabled={saving !== null}>
+              {saving === "draft" && <Loader2 className="animate-spin" />}
               임시 저장
             </Button>
           </div>
         </div>
-        <div className="mx-auto w-full max-w-6xl overflow-x-auto px-3 scrollbar-none sm:px-5">
-          <TabsList variant="line" className="h-10 w-max gap-3 group-data-horizontal/tabs:h-10">
-            {EDITOR_TABS.map((t, i) => (
-              <TabsTrigger key={t} value={t} className="flex-none px-1 text-[13px] group-data-horizontal/tabs:after:bottom-0 sm:text-sm">
-                <span className="tabular-nums text-muted-foreground/70">{i + 1}</span>
-                {EDITOR_TAB_LABELS[t]}
-                {missingTabs.has(t) && <span className="size-1.5 rounded-full bg-primary" aria-label="등록에 필요한 항목이 남아 있어요" />}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </div>
       </div>
 
-      <div className="mx-auto grid w-full max-w-6xl flex-1 items-start gap-6 px-3 pb-8 pt-5 sm:px-5 lg:grid-cols-[minmax(0,1fr)_380px]">
-        <div className="min-w-0">
-          {published && hasRevision && (
-            <p className="mb-4 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-sky-200">
-              공개 중인 캐릭터라 임시 저장은 수정 초안으로만 남아요. 다른 사람에게 보이는 내용은 &lsquo;수정 및 등록&rsquo;을 눌러야
-              바뀌어요.
-            </p>
-          )}
-          <TabsContent value="profile">
-            <ProfileTab draft={draft} update={update} imageConfig={imageConfig} characterId={characterId} />
-          </TabsContent>
-          <TabsContent value="settings">
-            <SettingsTab draft={draft} update={update} />
-          </TabsContent>
-          <TabsContent value="assets">
-            <AssetsTab draft={draft} update={update} imageConfig={imageConfig} characterId={characterId} />
-          </TabsContent>
-          <TabsContent value="scenarios">
-            <ScenariosTab draft={draft} update={update} selected={scenarioTab} onSelect={setScenarioTab} />
-          </TabsContent>
-          <TabsContent value="lorebook">
-            <LorebookTab draft={draft} update={update} characterId={characterId} />
-          </TabsContent>
-          <TabsContent value="publish">
-            <PublishTab
-              draft={draft}
-              update={update}
-              categories={categories}
-              models={models}
-              viewer={viewer}
-              primaryTags={primaryTags}
-              review={review}
-              published={published}
-              exclusive={exclusive}
-              exclusiveBonusRate={exclusiveBonusRate}
-              adultLocked={adultLocked}
-              onDelete={mode === "edit" && characterId ? handleDelete : undefined}
-              deleting={deleting}
-            />
-          </TabsContent>
-        </div>
-        <aside className="sticky top-[calc(var(--header-height)+7.5rem)] hidden h-[calc(100dvh-var(--header-height)-13.5rem)] min-h-[26rem] lg:block">
-          {preview()}
-        </aside>
-      </div>
+      <div className="mx-auto grid w-full max-w-6xl flex-1 items-start lg:grid-cols-[440px_minmax(0,1fr)] lg:gap-6 lg:px-5">
+        <div className="mx-auto flex min-h-[calc(100dvh-var(--header-height)-3.5rem)] w-full max-w-xl min-w-0 flex-col lg:max-w-none lg:border-x lg:border-border/60">
+          <div className="sticky top-[calc(var(--header-height)+3.5rem)] z-20 border-b border-border/60 bg-background/95 backdrop-blur-md">
+            <div className="overflow-x-auto px-3 scrollbar-none">
+              <TabsList variant="line" className="h-11 w-max gap-2.5 group-data-horizontal/tabs:h-11 sm:gap-4 lg:gap-2.5">
+                {EDITOR_TABS.map((t) => (
+                  <TabsTrigger key={t} value={t} className="flex-none px-0.5 text-[13px] group-data-horizontal/tabs:after:bottom-0 sm:text-sm lg:text-[13px]">
+                    {tabLabel(t)}
+                    {problemTabs.has(t) && <span className="size-1.5 rounded-full bg-destructive" aria-label="필수 항목을 확인해 주세요" />}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </div>
+          </div>
 
-      <div className="sticky bottom-0 z-20 border-t border-border/60 bg-background/90 pb-[env(safe-area-inset-bottom)] backdrop-blur-md">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-3 sm:px-5">
-          <p className="hidden text-xs text-muted-foreground sm:block">
-            {tabIndex + 1} / {EDITOR_TABS.length} · {EDITOR_TAB_LABELS[tab]}
-          </p>
-          {/* 마지막 단계 전에는 '다음'을 주 버튼으로 둔다. 등록하기를 다음 단계로 오해해 누르면
-              빠진 항목이 있는 단계로 끌려가서 헷갈렸다(2026-10-28 테스터 피드백). */}
-          <div className="ml-auto flex gap-2">
-            <Button
-              type="button"
-              variant={nextTab ? "outline" : "default"}
-              onClick={requestPublish}
-              disabled={saving !== null}
-              className={cn("h-10 px-4", !nextTab && "bg-brand px-5 font-semibold text-white hover:brightness-110")}
-            >
-              {saving === "publish" && <Loader2 className="animate-spin" />}
-              {published ? "수정 및 등록" : "등록하기"}
-            </Button>
-            {nextTab && (
+          <div className="flex-1 px-4 pb-8 pt-5">
+            {published && hasRevision && (
+              <p className="mb-4 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-sky-200">
+                공개 중인 캐릭터라 임시 저장은 수정 초안으로만 남아요. 다른 사람에게 보이는 내용은 「{EDIT_LAST_TAB_LABEL}」에서
+                「완료」를 눌러야 바뀌어요.
+              </p>
+            )}
+            {looseMessages.length > 0 && (
+              <ul className="mb-4 flex flex-col gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs leading-relaxed text-destructive">
+                {looseMessages.map((m) => (
+                  <li key={m} className="flex gap-1.5">
+                    <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+                    {m}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <TabsContent value="profile">
+              <ProfileTab
+                draft={draft}
+                update={update}
+                problems={tabProblems("profile")}
+                imageConfig={imageConfig}
+                characterId={characterId}
+              />
+            </TabsContent>
+            <TabsContent value="details">
+              <DetailsTab draft={draft} update={update} problems={tabProblems("details")} />
+            </TabsContent>
+            <TabsContent value="asset">
+              <AssetTab draft={draft} update={update} problems={tabProblems("asset")} imageConfig={imageConfig} characterId={characterId} />
+            </TabsContent>
+            <TabsContent value="start">
+              <StartTab
+                draft={draft}
+                update={update}
+                problems={tabProblems("start")}
+                active={previewIndex}
+                onActiveChange={setScenarioIndex}
+              />
+            </TabsContent>
+            <TabsContent value="keyword">
+              <KeywordTab draft={draft} update={update} problems={tabProblems("keyword")} characterId={characterId} />
+            </TabsContent>
+            <TabsContent value="other">
+              <OtherTab
+                draft={draft}
+                update={update}
+                problems={tabProblems("other")}
+                categories={categories}
+                models={models}
+                primaryTags={primaryTags}
+                viewer={viewer}
+                adultLocked={adultLocked}
+                exclusive={exclusive}
+                exclusiveBonusRate={exclusiveBonusRate}
+                review={review}
+                status={status}
+              />
+            </TabsContent>
+          </div>
+
+          <div className="sticky bottom-0 z-20 border-t border-border/60 bg-background/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 backdrop-blur-md">
+            {nextTab ? (
+              <Button type="button" onClick={() => changeTab(nextTab)} className="bg-brand h-12 w-full text-base font-semibold text-white hover:brightness-110">
+                다음
+              </Button>
+            ) : (
               <Button
                 type="button"
-                onClick={() => changeTab(nextTab)}
-                className="bg-brand h-10 px-5 font-semibold text-white hover:brightness-110"
+                onClick={complete}
+                disabled={saving !== null}
+                className="bg-brand h-12 w-full text-base font-semibold text-white hover:brightness-110"
               >
-                다음 <ChevronRight />
+                {saving === "publish" && <Loader2 className="animate-spin" />}
+                완료
               </Button>
             )}
           </div>
         </div>
+
+        <aside className="sticky top-[calc(var(--header-height)+4.5rem)] mt-4 hidden h-[calc(100dvh-var(--header-height)-6rem)] min-h-[26rem] lg:block">
+          {preview()}
+        </aside>
       </div>
 
       <Sheet open={previewOpen} onOpenChange={setPreviewOpen}>
@@ -424,66 +585,75 @@ export function CharacterEditor({
         </SheetContent>
       </Sheet>
 
-      <DraftHistorySheet open={historyOpen} onOpenChange={setHistoryOpen} characterId={characterId} onLoad={setDraft} />
+      <DraftHistoryDialog
+        open={historyOpen}
+        onOpenChange={setHistoryOpen}
+        characterId={characterId}
+        dirty={dirty}
+        onLoad={(loaded) => {
+          setDraft(loaded);
+          setPinned(null);
+        }}
+      />
       <LoadCharacterDialog
         open={loadOpen}
         onOpenChange={setLoadOpen}
         excludeId={characterId}
         // 드립 온리 잠금은 지금 캐릭터의 설정을 그대로 둔다.
-        onLoad={(loaded) => setDraft((d) => ({ ...withFreshIds(loaded), isExclusive: d.isExclusive }))}
+        onLoad={(loaded) => {
+          setDraft((d) => ({ ...withFreshIds(loaded), isExclusive: d.isExclusive }));
+          setPinned(null);
+        }}
       />
 
-      <ConfirmDialog
+      <LeaveDialog
         open={leaveOpen}
         onOpenChange={setLeaveOpen}
-        title="저장하지 않고 나갈까요?"
-        description="저장하지 않은 변경 사항은 사라져요. 나중에 이어서 만들려면 먼저 임시 저장해 주세요."
-        confirmLabel="나가기"
-        destructive
-        onConfirm={leave}
+        mode={published ? "edit" : "new"}
+        saving={saving === "draft"}
+        onSaveAndLeave={() => void saveAndLeave()}
+        onLeave={() => {
+          setLeaveOpen(false);
+          leave();
+        }}
       />
+      <RegisterReviewDialog open={registerOpen} onOpenChange={setRegisterOpen} onConfirm={() => void save(true)} />
       <ConfirmDialog
         open={confirmRepublish}
         onOpenChange={setConfirmRepublish}
         title="심사 중인 캐릭터를 다시 등록할까요?"
         description="수정한 내용으로 처음부터 다시 심사해요. 심사가 끝날 때까지 다른 사람에게는 보이지 않아요."
         confirmLabel="다시 등록"
-        onConfirm={() => void save(true)}
+        onConfirm={() => setUpdateOpen(true)}
+      />
+      <UpdateVersionDialog
+        open={updateOpen}
+        onOpenChange={setUpdateOpen}
+        changes={changes}
+        saving={saving === "publish"}
+        onComplete={(note) => void submitUpdate(note)}
       />
 
-      <AlertDialog open={revisionPrompt} onOpenChange={setRevisionPrompt}>
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>수정하던 초안이 있어요</AlertDialogTitle>
-            <AlertDialogDescription>
-              {revision ? `${relativeTime(revision.updatedAt)} 저장한 수정 초안을 이어서 고칠까요?` : ""} 처음부터 고치면 공개 중인 내용을
-              불러와요.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel onClick={discardRevisionDraft}>처음부터 수정</AlertDialogCancel>
-            <AlertDialogAction onClick={continueRevision}>이어서 수정</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {revision && (
+        <RevisionDialog
+          open={revisionPrompt}
+          onOpenChange={setRevisionPrompt}
+          updatedAt={revision.updatedAt}
+          onContinue={continueRevision}
+          onDiscard={discardRevisionDraft}
+        />
+      )}
+      {restore && (
+        <RestoreDialog
+          open={restorePrompt}
+          onOpenChange={setRestorePrompt}
+          name={restore.name}
+          updatedAt={restore.updatedAt}
+          onLoad={() => router.push(restore.href)}
+        />
+      )}
 
-      <AlertDialog open={restorePrompt} onOpenChange={setRestorePrompt}>
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>임시 저장한 캐릭터가 있어요</AlertDialogTitle>
-            <AlertDialogDescription>
-              {restore ? `'${restore.name.trim() || "이름 없는 캐릭터"}' (${relativeTime(restore.updatedAt)} 저장)` : ""}을 이어서
-              만들까요?
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>새로 만들기</AlertDialogCancel>
-            <AlertDialogAction onClick={() => restore && router.push(restore.href)}>이어서 만들기</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <PolicyDialog onLeave={leave} />
+      <PolicyDialog />
     </Tabs>
   );
 }

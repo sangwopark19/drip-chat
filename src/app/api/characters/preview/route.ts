@@ -1,47 +1,34 @@
 import { createUIMessageStreamResponse, streamText, toUIMessageStream, type ModelMessage } from "ai";
 import { z } from "zod";
 import { listEnabledModels, resolveModel } from "@/lib/ai/models";
-import {
-  buildSystemPrompt,
-  buildTurnContext,
-  contextPlacement,
-  scenarioOpening,
-  withFormatReminder,
-  type PromptTurn,
-} from "@/lib/ai/prompt";
+import { buildSystemPrompt, buildTurnContext, contextPlacement, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
-import { replyMaxTokens } from "@/lib/ai/reply-budget";
+import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
-import { DEFAULT_OUTPUT_LEVEL, LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT, SCENARIOS_MAX, type OutputLevel } from "@/lib/config";
+import { DEFAULT_OUTPUT_MULTIPLIER, LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT } from "@/lib/config";
+import { characterOutputFor } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { canPreview, checkDraft } from "@/lib/validation/character";
+import { previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
 
 /*
  * 캐릭터 제작 화면의 "채팅 테스트".
  * 저장하지 않은 초안으로 바로 대화해 본다. 대화는 저장하지 않고 포인트도 차감하지 않는다.
- * 차감이 없으므로 무료 모델로만 응답하고, 사용자당 하루 요청 수를 서버에서 제한한다.
+ * 차감이 없으므로 무료 모델로 생각 없이 응답하고, 사용자당 하루 요청 수를 서버에서 제한한다.
+ * 투킷처럼 필수 정보(대표 이미지·이름·소개·상세 프롬프트·고른 시작 설정)를 모두 채워야 대화할 수 있다(canPreview).
  */
 
 /** 사용자당 하루 채팅 테스트 응답 수 (테스트 한 번 = 최대 PREVIEW_CHAT_LIMIT회) */
 const PREVIEW_DAILY_LIMIT = 100;
 
 const MAX_BODY_BYTES = 512 * 1024;
-const MESSAGE_MAX = 4000;
 
 const requestSchema = z.object({
-  messages: z
-    .array(
-      z.object({
-        role: z.enum(["user", "assistant"]),
-        parts: z.array(z.looseObject({ type: z.string(), text: z.string().optional() })).max(50),
-      }),
-    )
-    .min(1)
-    .max(PREVIEW_CHAT_LIMIT * 2 + 2),
+  messages: previewMessagesSchema.min(1),
   draft: z.unknown(),
-  scenarioIndex: z.number().int().min(0).max(SCENARIOS_MAX).catch(0),
+  scenarioIndex: previewScenarioIndexSchema,
 });
 
 const errorResponse = (error: string, status = 400) => Response.json({ error }, { status });
@@ -64,16 +51,9 @@ export async function POST(req: Request) {
   }
   const parsed = requestSchema.safeParse(json);
   if (!parsed.success) return errorResponse("잘못된 요청입니다");
-  const { messages, scenarioIndex } = parsed.data;
+  const { scenarioIndex } = parsed.data;
 
-  const turns: PromptTurn[] = messages.map((m) => ({
-    role: m.role,
-    content: m.parts
-      .filter((p) => p.type === "text" && typeof p.text === "string")
-      .map((p) => p.text)
-      .join("")
-      .slice(0, MESSAGE_MAX),
-  }));
+  const turns = previewTurns(parsed.data.messages);
   const userTurns = turns.filter((t) => t.role === "user").length;
   if (userTurns > PREVIEW_CHAT_LIMIT) {
     return errorResponse(`채팅 테스트는 ${PREVIEW_CHAT_LIMIT}번까지 할 수 있어요. 초기화한 뒤 다시 시도해 주세요`);
@@ -84,9 +64,7 @@ export async function POST(req: Request) {
   const checked = checkDraft(parsed.data.draft, { publish: false });
   if (!checked.ok) return errorResponse(checked.message);
   const draft = checked.data;
-  // 첫 대사가 없으면 시작 장면 없이 사용자의 첫 메시지로 시작한다.
-  const scenario = draft.scenarios[scenarioIndex] ?? draft.scenarios[0] ?? null;
-  if (!canPreview(draft)) return errorResponse("이름과 캐릭터 설정을 입력하면 테스트할 수 있어요");
+  if (!canPreview(draft, scenarioIndex)) return errorResponse("필수 사항을 모두 입력해주세요.");
 
   let model;
   try {
@@ -101,38 +79,32 @@ export async function POST(req: Request) {
   }
 
   const userName = current.name.trim() || "사용자";
-  const opening = scenarioOpening(scenario, { user: userName, char: draft.name }, draft.images);
+  const names = { user: userName, char: draft.name };
+  const { scenario, images, character, opening } = previewSetup(draft, scenarioIndex, names);
   const history: PromptTurn[] = opening ? [{ role: "assistant", content: opening }, ...turns] : turns;
 
-  // 제작자 권장 설정이 있으면 실제 대화처럼 적용해 본다.
-  const outputLevel = (draft.chatSettings.outputLevel ?? DEFAULT_OUTPUT_LEVEL) as OutputLevel;
+  // 제작자 권장 출력량이 있으면 실제 대화처럼 적용해 본다 (테스트 모델 기준, 생각은 끈다).
+  const multiplier = characterOutputFor(draft.chatSettings.modelConfig, model.id)?.outputLevel ?? DEFAULT_OUTPUT_MULTIPLIER;
+  const replyChars = replyTargetChars(model.id, multiplier);
   const system = buildSystemPrompt({
-    character: {
-      name: draft.name,
-      description: draft.description,
-      systemPrompt: draft.systemPrompt,
-      details: draft.details,
-      images: draft.images,
-      keywordBooks: draft.keywordBooks,
-    },
+    character,
     scenario,
     persona: { name: userName, description: "" },
-    outputLevel,
-    storyMode: Boolean(draft.chatSettings.storyMode),
+    replyChars,
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
   });
   // 본 채팅처럼 로어북은 마지막 사용자 턴 뒤에 붙인다.
   const context = buildTurnContext({
     keywordBooks: draft.keywordBooks,
-    names: { user: userName, char: draft.name },
+    names,
     history,
     lorebookLimit: Math.min(LOREBOOK_FREE_ENTRIES, draft.chatSettings.lorebookMax ?? LOREBOOK_FREE_ENTRIES),
   });
 
-  const modelMessages: ModelMessage[] = withFormatReminder(history, draft.images, {
+  const modelMessages: ModelMessage[] = withFormatReminder(history, images, {
     context,
     placement: contextPlacement(model.id),
-    outputLevel,
+    replyChars,
   }).map((t) => ({ role: t.role, content: t.content }));
   // 일부 모델은 첫 메시지가 user여야 하므로 본 채팅(lib/chat/context.ts)과 같은 시작 신호를 넣는다.
   if (modelMessages[0]?.role === "assistant") modelMessages.unshift({ role: "user", content: "(대화를 시작합니다)" });
@@ -146,7 +118,7 @@ export async function POST(req: Request) {
     // 요청 본문의 메시지는 user·assistant만 받으므로 system은 서버가 만든 턴 문맥뿐이다.
     allowSystemInMessages: true,
     providerOptions: veniceOptions({ thinking: "none", model }),
-    maxOutputTokens: replyMaxTokens({ model, outputLevel, thinking: "none" }),
+    maxOutputTokens: replyMaxTokens({ model, multiplier, thinking: "none" }),
     temperature: 0.9,
     abortSignal: req.signal,
     // 스트림 중간 오류면 onError 뒤 사용량 없는 onEnd가 다시 온다. 원가는 한 번만 남긴다.

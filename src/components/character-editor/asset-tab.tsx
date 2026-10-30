@@ -1,0 +1,485 @@
+"use client";
+
+import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import {
+  ArrowLeftRight,
+  ChevronDown,
+  Copy,
+  Crown,
+  GripVertical,
+  ImageIcon,
+  Loader2,
+  Lock,
+  LockOpen,
+  Plus,
+  Sparkles,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { CHARACTER_IMAGES_MAX } from "@/lib/config";
+import { cn } from "@/lib/utils";
+import type { DraftImage } from "@/lib/validation/character";
+import { AiImageDialog, type AiImagePick } from "./ai-image-dialog";
+import { AiLibraryDialog } from "./ai-library-dialog";
+import { UploadSourceDialog } from "./asset-upload-dialog";
+import { EmotionDrawer } from "./emotion-drawer";
+import { InfoTip, RequiredMark } from "./field";
+import { appendImages, moveImage, promoteToMain, replaceImageUrl } from "./main-image";
+import { hasProblem, type EditorImageConfig, type TabProps } from "./types";
+import { IMAGE_ACCEPT, uploadImage } from "./upload";
+
+/** 「업로드」·「AI 생성」을 새 에셋 추가로 쓸지, 한 장 교체로 쓸지 */
+type Target = { kind: "add" } | { kind: "replace"; index: number };
+type Dialog = "source" | "library" | "ai";
+
+/** 3. 캐릭터 에셋: 상황별 에셋 (투킷과 같다). 대표 이미지(0번)는 맨 앞에 고정한다 */
+export function AssetTab({
+  draft,
+  update,
+  problems,
+  imageConfig,
+  characterId,
+}: TabProps & { imageConfig: EditorImageConfig; characterId?: string }) {
+  const addFileRef = useRef<HTMLInputElement>(null);
+  const replaceFileRef = useRef<HTMLInputElement>(null);
+  const [target, setTarget] = useState<Target>({ kind: "add" });
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [replacing, setReplacing] = useState<number | null>(null);
+  const [emotionIndex, setEmotionIndex] = useState<number | null>(null);
+  const [showCodes, setShowCodes] = useState(false);
+  const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
+
+  const images = draft.images;
+  const hasMain = images.length > 0;
+  const remaining = CHARACTER_IMAGES_MAX - images.length;
+  const hiddenCount = images.filter((image, index) => index > 0 && image.hidden).length;
+  const usedEmotions = useMemo(() => [...new Set(images.slice(1).map((i) => i.emotion.trim()).filter(Boolean))], [images]);
+  const busy = progress !== null || replacing !== null;
+
+  function openAdd(next: Dialog) {
+    if (!hasMain) return void toast.info("프로필 탭에서 대표 이미지를 먼저 등록해 주세요");
+    if (remaining <= 0) return void toast.info(`에셋은 ${CHARACTER_IMAGES_MAX}장까지 등록할 수 있어요`);
+    setTarget({ kind: "add" });
+    setDialog(next);
+  }
+
+  function openReplace(index: number, next: Dialog) {
+    setTarget({ kind: "replace", index });
+    setDialog(next);
+  }
+
+  /** 새 에셋을 뒤에 붙인다. 연속 업로드에서도 최신 목록에 붙도록 함수형 업데이트를 쓴다. 넣을 수 있는 개수를 돌려준다 */
+  function append(added: Omit<DraftImage, "id">[]) {
+    update((d) => {
+      const result = appendImages(d.images, added);
+      return result.added ? { images: result.images } : {};
+    });
+    return appendImages(images, added).added;
+  }
+
+  function replace(index: number, url: string) {
+    const existing = images.findIndex((i) => i.url === url);
+    if (existing >= 0 && existing !== index) return void toast.info("이미 에셋에 들어 있는 이미지예요");
+    update((d) => ({ images: replaceImageUrl(d.images, index, url) }));
+  }
+
+  async function handleAddFiles(fileList: FileList | null) {
+    const files = Array.from(fileList ?? []);
+    if (addFileRef.current) addFileRef.current.value = "";
+    if (!files.length) return;
+    const batch = files.slice(0, Math.max(remaining, 0));
+    if (files.length > batch.length) toast.info(`에셋은 ${CHARACTER_IMAGES_MAX}장까지 등록할 수 있어 ${batch.length}장만 올려요`);
+    if (!batch.length) return;
+    setProgress({ done: 0, total: batch.length });
+    for (const [i, file] of batch.entries()) {
+      try {
+        append([{ url: await uploadImage(file), emotion: "" }]);
+      } catch (error) {
+        toast.error(`${file.name}: ${error instanceof Error ? error.message : "이미지를 올리지 못했어요"}`);
+      }
+      setProgress({ done: i + 1, total: batch.length });
+    }
+    setProgress(null);
+  }
+
+  async function handleReplaceFile(file: File | undefined) {
+    if (replaceFileRef.current) replaceFileRef.current.value = "";
+    if (!file || target.kind !== "replace") return;
+    const index = target.index;
+    setReplacing(index);
+    try {
+      replace(index, await uploadImage(file));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "이미지를 올리지 못했어요");
+    } finally {
+      setReplacing(null);
+    }
+  }
+
+  function addFromAi(picks: AiImagePick[]) {
+    if (target.kind === "replace") {
+      if (picks[0]) replace(target.index, picks[0].url);
+      return;
+    }
+    const added = append(picks.map((p) => ({ url: p.url, emotion: p.emotion, ...(p.hidden ? { hidden: true } : {}) })));
+    if (added) toast.success(`에셋 ${added}장을 추가했어요`);
+  }
+
+  function addFromLibrary(urls: string[]) {
+    if (target.kind === "replace") {
+      if (urls[0]) replace(target.index, urls[0]);
+      return;
+    }
+    append(urls.map((url) => ({ url, emotion: "" })));
+  }
+
+  function patchImage(index: number, patch: Partial<DraftImage>) {
+    update((d) => ({ images: d.images.map((img, i) => (i === index ? { ...img, ...patch } : img)) }));
+  }
+
+  function remove(index: number) {
+    const removed = images[index];
+    if (index < 1 || !removed) return;
+    update((d) => ({ images: d.images.filter((_, i) => i !== index) }));
+    toast("에셋을 삭제했어요", {
+      action: {
+        label: "되돌리기",
+        onClick: () =>
+          update((d) =>
+            d.images.some((i) => i.id === removed.id)
+              ? {}
+              : { images: [...d.images.slice(0, index), removed, ...d.images.slice(index)].slice(0, CHARACTER_IMAGES_MAX) },
+          ),
+      },
+    });
+  }
+
+  function makeMain(index: number) {
+    update((d) => ({ images: promoteToMain(d.images, index) }));
+    toast.success("대표 이미지로 설정됐어요");
+  }
+
+  async function copyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(`img:${code}`);
+      toast.success("이미지 코드가 복사되었습니다");
+    } catch {
+      toast.error("복사하지 못했어요");
+    }
+  }
+
+  // 끌어서 순서 바꾸기: 손잡이에서 포인터를 잡고(마우스·터치 공통) 놓은 카드 자리로 옮긴다.
+  function onHandlePointerDown(e: PointerEvent<HTMLButtonElement>, index: number) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setDrag({ from: index, over: index });
+  }
+
+  function onHandlePointerMove(e: PointerEvent<HTMLButtonElement>) {
+    if (!drag) return;
+    if (e.clientY < 80) window.scrollBy(0, -16);
+    else if (e.clientY > window.innerHeight - 80) window.scrollBy(0, 16);
+    const card = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-asset-index]");
+    const over = card ? Number(card.dataset.assetIndex) : drag.over;
+    if (over >= 1 && over !== drag.over) setDrag({ ...drag, over });
+  }
+
+  function onHandlePointerUp() {
+    if (drag && drag.from !== drag.over) update((d) => ({ images: moveImage(d.images, drag.from, drag.over) }));
+    setDrag(null);
+  }
+
+  function onHandleKey(e: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const delta = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : 0;
+    if (!delta) return;
+    e.preventDefault();
+    update((d) => ({ images: moveImage(d.images, index, index + delta) }));
+  }
+
+  const replaceIndex = target.kind === "replace" ? target.index : null;
+  const emotionImage = emotionIndex !== null ? images[emotionIndex] : undefined;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-1">
+        <span className="flex items-center gap-1 text-[15px] font-semibold">
+          상황별 에셋
+          <RequiredMark />
+        </span>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          상황에 어울리는 감정 이미지를 등록해 주세요
+          <br />
+          용량은 5MB 이하를 권장하며, 부적절한 이미지는 제한될 수 있어요
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={() => openAdd("source")} className="h-12 text-sm">
+          {progress ? <Loader2 className="animate-spin" /> : <Plus />}
+          {progress ? `업로드 중 ${progress.done}/${progress.total}` : "업로드"}
+        </Button>
+        <Button type="button" variant="secondary" disabled={busy} onClick={() => openAdd("ai")} className="h-12 text-sm text-primary">
+          <Sparkles /> AI 생성
+        </Button>
+      </div>
+
+      <div className="flex items-center justify-between gap-2">
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-muted-foreground">
+          <span>
+            <b className="font-semibold text-foreground">{images.length}장</b> / {CHARACTER_IMAGES_MAX}장
+          </span>
+          <span className="text-border">|</span>
+          <span className="flex items-center gap-0.5">
+            <LockOpen className="size-3" /> 공개 {images.length - hiddenCount}장
+          </span>
+          <span className="text-border">|</span>
+          <span className="flex items-center gap-0.5">
+            <Lock className="size-3" /> 비공개 {hiddenCount}장
+          </span>
+        </p>
+        <span className="flex shrink-0 items-center gap-1">
+          <InfoTip label="이미지 코드 설명">
+            <b className="text-foreground">이미지 코드(Slug)란?</b>
+            {
+              "\n캐릭터 이미지에 자동으로 붙는 고유 코드로 이미지를 정확히 불러오는 데 사용됩니다\n- 캐릭터 제작 시 자동 생성되며, 이미지와 1:1로 연결됩니다\n- 멀티 이미지 기능이 켜진 채팅방에서 자동 적용됩니다\n- 프롬프트나 답변에 img:코드를 쓰면 그 자리에 이미지가 보여요"
+            }
+          </InfoTip>
+          <Label htmlFor="asset-codes" className="text-xs font-medium">
+            이미지 코드
+          </Label>
+          <Switch id="asset-codes" size="sm" checked={showCodes} onCheckedChange={setShowCodes} />
+        </span>
+      </div>
+
+      {!hasMain ? (
+        <EmptyState description="프로필 탭에서 대표 이미지를 먼저 등록하면 에셋을 추가할 수 있어요" />
+      ) : images.length === 1 ? (
+        <EmptyState description={"에셋을 등록하고, 감정/상황을 선택하면\nAI가 자동으로 에셋을 띄워드려요"} />
+      ) : (
+        <ul className="grid grid-cols-2 gap-2.5">
+          {images.map((image, index) => {
+            const isMain = index === 0;
+            const blank = !isMain && !image.emotion.trim();
+            const invalid = !isMain && hasProblem(problems, "emotion", index);
+            return (
+              <li
+                key={image.id}
+                data-asset-index={index}
+                className={cn(
+                  "flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card/60 p-1.5 transition",
+                  drag?.from === index && "opacity-50",
+                  drag && drag.over === index && drag.from !== index && "ring-2 ring-primary",
+                  invalid ? "border-destructive" : blank ? "border-primary/70" : "border-border",
+                )}
+              >
+                <div className="relative aspect-square overflow-hidden rounded-lg bg-muted">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={image.url}
+                    alt={image.emotion || `에셋 ${index}`}
+                    loading="lazy"
+                    draggable={false}
+                    className={cn("size-full select-none object-cover", image.hidden && !isMain && "opacity-70")}
+                  />
+                  {replacing === index && (
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-white">
+                      <Loader2 className="size-6 animate-spin" />
+                    </span>
+                  )}
+
+                  {isMain ? (
+                    <span className="absolute left-1.5 top-1.5 rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
+                      대표
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => onHandlePointerDown(e, index)}
+                      onPointerMove={onHandlePointerMove}
+                      onPointerUp={onHandlePointerUp}
+                      onPointerCancel={() => setDrag(null)}
+                      onKeyDown={(e) => onHandleKey(e, index)}
+                      aria-label={`${index}번 에셋 순서 바꾸기 (끌거나 방향키)`}
+                      className="absolute left-1.5 top-1.5 flex size-7 cursor-grab touch-none items-center justify-center rounded-md bg-black/55 text-white active:cursor-grabbing"
+                    >
+                      <GripVertical className="size-4" />
+                    </button>
+                  )}
+
+                  {!isMain && (
+                    <button
+                      type="button"
+                      onClick={() => remove(index)}
+                      aria-label={`${index}번 에셋 삭제`}
+                      className="absolute right-1.5 top-1.5 flex size-7 items-center justify-center rounded-md bg-destructive text-white hover:brightness-110"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  )}
+
+                  {showCodes && image.code && (
+                    <button
+                      type="button"
+                      onClick={() => void copyCode(image.code ?? "")}
+                      aria-label={`이미지 코드 ${image.code} 복사`}
+                      className="absolute bottom-1.5 left-1.5 flex h-6 max-w-[calc(100%-4.5rem)] items-center gap-1 rounded-md bg-black/65 px-1.5 font-mono text-[11px] text-white"
+                    >
+                      <span className="truncate">{image.code}</span>
+                      <Copy className="size-3 shrink-0" />
+                    </button>
+                  )}
+
+                  <span className="absolute bottom-1.5 right-1.5 flex gap-1">
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          aria-label={`${isMain ? "대표 이미지" : `${index}번 에셋`} 교체`}
+                          className="flex size-7 items-center justify-center rounded-md bg-black/55 text-white disabled:opacity-50"
+                        >
+                          <ArrowLeftRight className="size-3.5" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-44">
+                        <DropdownMenuItem onSelect={() => openReplace(index, "source")}>
+                          <Upload /> 업로드
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => openReplace(index, "ai")}>
+                          <Sparkles /> AI 생성
+                        </DropdownMenuItem>
+                        {!isMain && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onSelect={() => makeMain(index)}>
+                              <Crown /> 대표 이미지로 설정
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                    {!isMain && (
+                      <button
+                        type="button"
+                        onClick={() => patchImage(index, { hidden: !image.hidden })}
+                        aria-pressed={Boolean(image.hidden)}
+                        aria-label={image.hidden ? "비공개 에셋 (눌러서 공개)" : "공개 에셋 (눌러서 비공개)"}
+                        className={cn(
+                          "flex size-7 items-center justify-center rounded-md text-white",
+                          image.hidden ? "bg-primary" : "bg-black/55",
+                        )}
+                      >
+                        {image.hidden ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5" />}
+                      </button>
+                    )}
+                  </span>
+                </div>
+
+                {isMain ? (
+                  <p className="flex h-9 items-center justify-center text-xs text-muted-foreground">대표 이미지</p>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setEmotionIndex(index)}
+                    className={cn(
+                      "flex h-9 items-center justify-between gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-accent/50",
+                      invalid ? "border-destructive text-destructive" : blank ? "border-primary/70 text-muted-foreground" : "border-input",
+                    )}
+                  >
+                    <span className="truncate">{image.emotion.trim() || "감정/상황 선택"}</span>
+                    <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                  </button>
+                )}
+                {(blank || invalid) && <p className="px-0.5 text-[11px] text-destructive">감정/상황을 선택해주세요.</p>}
+              </li>
+            );
+          })}
+
+          {remaining > 0 && (
+            <li className="flex aspect-square flex-col items-stretch justify-center gap-2 rounded-xl border border-dashed border-input bg-muted/30 p-3">
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => openAdd("source")} className="h-9">
+                <Plus /> 업로드
+              </Button>
+              <Button type="button" variant="secondary" size="sm" disabled={busy} onClick={() => openAdd("ai")} className="h-9 text-primary">
+                <Sparkles /> AI 생성
+              </Button>
+            </li>
+          )}
+        </ul>
+      )}
+
+      <input
+        ref={addFileRef}
+        type="file"
+        accept={IMAGE_ACCEPT}
+        multiple
+        className="hidden"
+        onChange={(e) => void handleAddFiles(e.target.files)}
+      />
+      <input ref={replaceFileRef} type="file" accept={IMAGE_ACCEPT} className="hidden" onChange={(e) => void handleReplaceFile(e.target.files?.[0])} />
+
+      <UploadSourceDialog
+        open={dialog === "source"}
+        onOpenChange={(open) => !open && setDialog((d) => (d === "source" ? null : d))}
+        title={replaceIndex === null ? "에셋 업로드" : "에셋 교체"}
+        onDevice={() => (replaceIndex === null ? addFileRef : replaceFileRef).current?.click()}
+        onLibrary={() => setDialog("library")}
+      />
+      <AiLibraryDialog
+        open={dialog === "library"}
+        onOpenChange={(open) => !open && setDialog(null)}
+        mode={replaceIndex === null ? "asset" : "replace"}
+        remaining={replaceIndex === null ? remaining : 1}
+        allowAdult={draft.isAdult}
+        existingUrls={images.map((i) => i.url)}
+        styles={imageConfig.styles}
+        onAdd={addFromLibrary}
+        onGenerate={() => setDialog("ai")}
+      />
+      {dialog === "ai" && (
+        <AiImageDialog
+          open
+          onOpenChange={(open) => !open && setDialog(null)}
+          mode={replaceIndex === 0 ? "main" : "asset"}
+          title={replaceIndex === null ? undefined : replaceIndex === 0 ? "AI로 대표 이미지 교체" : "AI로 에셋 교체"}
+          initialEmotion={replaceIndex === null ? "" : (images[replaceIndex]?.emotion ?? "")}
+          draft={draft}
+          characterId={characterId}
+          config={imageConfig}
+          remaining={replaceIndex === null ? remaining : 1}
+          onAdd={addFromAi}
+        />
+      )}
+      <EmotionDrawer
+        open={emotionImage !== undefined}
+        onOpenChange={(open) => !open && setEmotionIndex(null)}
+        value={emotionImage?.emotion ?? ""}
+        used={usedEmotions}
+        onSelect={(label) => emotionIndex !== null && patchImage(emotionIndex, { emotion: label })}
+      />
+    </div>
+  );
+}
+
+function EmptyState({ description }: { description: string }) {
+  return (
+    <div className="flex flex-col items-center gap-2 rounded-xl bg-muted/40 px-4 py-10 text-center">
+      <ImageIcon className="size-8 text-muted-foreground" />
+      <p className="text-sm font-semibold">아직 추가된 에셋이 없어요</p>
+      <p className="whitespace-pre-line text-xs leading-relaxed text-muted-foreground">{description}</p>
+    </div>
+  );
+}
