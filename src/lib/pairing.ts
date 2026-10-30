@@ -42,6 +42,23 @@ export function isPairing(value: string): value is Pairing {
   return (PAIRINGS as readonly string[]).includes(value);
 }
 
+/** BL 카테고리 id (투킷 카테고리 12종, scripts/seed-data.ts) */
+export const BL_CATEGORY_ID = "bl";
+
+/**
+ * 제작 화면에서 관계 장르를 고르지 않게 되며(2026-10-30 투킷 제작 화면 이전) 저장할 때 카테고리·해시태그로 계산한다.
+ * BL 카테고리이거나 #BL 태그가 있으면 BL, #HL 태그가 있으면 HL, 둘 다면 BL·HL 모두, 아니면 커플링 없음. 태그는 대소문자를 가리지 않는다.
+ */
+export function pairingFromTaxonomy(categoryId: string | null | undefined, tags: readonly string[]): Pairing {
+  const names = new Set(tags.map((t) => t.trim().toLowerCase()));
+  const bl = categoryId === BL_CATEGORY_ID || names.has("bl");
+  const hl = names.has("hl");
+  if (bl && hl) return "both";
+  if (bl) return "bl";
+  if (hl) return "hl";
+  return "none";
+}
+
 export function pairingFilterOf(value: string | null | undefined): PairingFilter {
   return (PAIRING_FILTERS as readonly string[]).includes(value ?? "") ? (value as PairingFilter) : "all";
 }

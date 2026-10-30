@@ -1,20 +1,17 @@
 import type { CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { COVER_LABEL, fillPlaceholders, parseShortcut, statusTag, withoutShortcut } from "@/lib/chat-format";
-import {
-  LOREBOOK_MAX_ENTRIES,
-  LOREBOOK_SCAN_MESSAGES,
-  OUTPUT_LANGUAGES,
-  OUTPUT_LEVELS,
-  type OutputLanguage,
-  type OutputLevel,
-} from "@/lib/config";
+import { LOREBOOK_MAX_ENTRIES, LOREBOOK_SCAN_MESSAGES, OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
+import { DEFAULT_SYSTEM_TEMPLATE, isCustomTemplate, isSystemTemplate, templateShowsImages, type SystemTemplate } from "@/lib/system-template";
 
 export type PromptCharacter = {
   name: string;
   description: string;
+  /** 캐릭터 상세 프롬프트 (커스텀 템플릿이면 제작자 프롬프트) */
   systemPrompt: string;
+  /** 시스템 템플릿 (lib/system-template.ts). 모르는 값이면 기본 템플릿으로 본다 */
+  systemTemplate: string;
   details: CharacterDetails;
   images: CharacterImage[];
   keywordBooks: KeywordBook[];
@@ -70,8 +67,8 @@ export type PromptInput = {
   /** gender: 페르소나 성별(male·female). 정하면 그 성별로만 부르고 묘사하게 한다 */
   persona?: { name: string; description: string; gender?: string } | null;
   userNote?: string;
-  /** 답변 길이 단계. 없으면(보조 작업) 분량 지시를 넣지 않는다 */
-  outputLevel?: OutputLevel;
+  /** 목표 본문 글자 수 (lib/ai/reply-budget.ts의 replyTargetChars). 없으면(보조 작업) 분량 지시를 넣지 않는다 */
+  replyChars?: number;
   /** 성인 대화(성인 인증 + 성인 캐릭터)의 수위(관리자 설정). 성인 대화가 아니면 null */
   adultLevel: AdultContentLevel | null;
   /** 소설 모드: 지문 중심 서술 */
@@ -152,11 +149,15 @@ function personaGenderRule(name: string, gender: string | undefined, reminder = 
 }
 
 /**
- * 답변 길이 지시. 문단 수로 지시하면 모델이 문단을 짧게 써서 단계를 올려도 길이가 잘 늘지 않았다
- * ('아주 길게'(8문단 이상)도 Gemini 3.8 Flash 844자, 2026-10-26 scripts/reply-probe.ts 실측). 그래서 글자 수로 지시한다.
+ * 답변 분량 지시. 문단 수로 지시하면 모델이 문단을 짧게 써서 단계를 올려도 길이가 잘 늘지 않았다
+ * ('아주 길게'(8문단 이상)도 Gemini 3.8 Flash 844자, 2026-10-26 scripts/reply-probe.ts 실측). 그래서 출력량 배수의 목표 글자 수로 지시한다.
  */
-function lengthRule(chars: number) {
-  return `- 본문(상태 태그 제외)은 공백 포함 ${lengthRange(chars)}로 쓴다. 대사만 짧게 주고받지 말고 행동·표정·감각·주변 묘사와 캐릭터의 속마음을 장면마다 충분히 풀어 써서 이 분량을 채운다.`;
+function lengthRule(chars: number, template: SystemTemplate) {
+  const fill =
+    template === "roleplay"
+      ? "대사 중심을 지키되 한두 마디로 끝내지 말고, 캐릭터의 말과 짧은 반응·속마음을 이어 가며 이 분량을 채운다."
+      : "대사만 짧게 주고받지 말고 행동·표정·감각·주변 묘사와 캐릭터의 속마음을 장면마다 충분히 풀어 써서 이 분량을 채운다.";
+  return `- 본문(상태 태그 제외)은 공백 포함 ${lengthRange(chars)}로 쓴다. ${fill}`;
 }
 
 /** 목표 글자 수의 ±10% 범위를 50자 단위로 (예: 1,350~1,650자) */
@@ -169,11 +170,13 @@ function lengthRange(chars: number) {
 const INLINE_IMAGE_RULE =
   '- 이 대화는 답변 중간에 장면 그림이 자동으로 그려진다. 답변마다 시각적으로 가장 강렬한 순간(옷을 벗거나 몸을 드러내는 순간, 자세가 바뀌는 순간, 행위가 절정에 이르는 순간 등) 바로 뒤에 한 줄로 <image scene="그 순간을 영어로 구체적으로: 인물마다 성별(man·woman)과 외모, 옷이 어떻게 걸쳐졌거나 벗겨졌는지, 자세·체위, 행위, 표정, 구도, 장소·조명"/> 태그를 하나만 넣는다. 성적인 순간이면 노출된 신체와 행위를 돌려 말하지 않고 그대로 적는다. 태그 앞뒤 본문은 그림과 자연스럽게 이어지게 쓴다.';
 
-const DETAIL_LABELS: Record<keyof CharacterDetails, string> = {
+/**
+ * 2026-10-30 전 상세 정보 항목. 아직 다시 저장하지 않은 캐릭터에 문자열로 남아 있으면 지금처럼 '# 캐릭터 정보'로 보낸다.
+ * 새 상세 정보(캐릭터 정보·키·몸무게·칩·날짜·장소)는 투킷처럼 프로필에만 보이고 AI 답변에는 쓰지 않는다.
+ */
+const LEGACY_DETAIL_LABELS = {
   gender: "성별",
   age: "나이",
-  height: "키",
-  weight: "몸무게",
   job: "직업",
   appearance: "외모",
   personality: "성격",
@@ -181,7 +184,25 @@ const DETAIL_LABELS: Record<keyof CharacterDetails, string> = {
   likes: "좋아하는 것",
   dislikes: "싫어하는 것",
   interests: "관심사",
-};
+} as const satisfies Partial<Record<keyof CharacterDetails, string>>;
+
+/** 이전 상세 정보 중 문자열로 남은 항목만 (칩 목록처럼 배열이면 보내지 않는다) */
+function legacyDetailLines(details: CharacterDetails, fill: (t: string) => string) {
+  return (Object.keys(LEGACY_DETAIL_LABELS) as (keyof typeof LEGACY_DETAIL_LABELS)[]).flatMap((key) => {
+    const value: unknown = details[key];
+    return typeof value === "string" && value.trim() ? [`- ${LEGACY_DETAIL_LABELS[key]}: ${fill(value.trim())}`] : [];
+  });
+}
+
+/** 시스템 템플릿별 역할 (플랫폼 규칙 첫 줄) */
+function roleLine(template: SystemTemplate, characterName: string, userName: string) {
+  const together = `${withJosa(userName, "와")} 함께 이야기를 만들어 간다.`;
+  if (template === "simulation") return `- 너는 창작 롤플레이 서비스 Drip Chat에서 "${characterName}" 이야기를 진행하는 서술자다. ${together}`;
+  if (isCustomTemplate(template)) {
+    return `- 너는 창작 롤플레이 서비스 Drip Chat에서 아래 제작자 프롬프트에 따라 "${characterName}" 이야기를 진행한다. ${together}`;
+  }
+  return `- 너는 창작 롤플레이 서비스 Drip Chat에서 캐릭터 ${withJosa(`"${characterName}"`, "를")} 연기한다. ${together}`;
+}
 
 /**
  * 최근 대화에 키워드가 등장한 로어북 항목을 찾는다.
@@ -215,13 +236,16 @@ export function publicImageCodes(images: CharacterImage[]) {
 }
 
 export function buildSystemPrompt(input: PromptInput): string {
-  const { character, scenario, persona, userNote, outputLevel, adultLevel } = input;
+  const { character, scenario, persona, userNote, replyChars, adultLevel } = input;
+  const template = isSystemTemplate(character.systemTemplate) ? character.systemTemplate : DEFAULT_SYSTEM_TEMPLATE;
+  const custom = isCustomTemplate(template);
   const userName = persona?.name?.trim() || "사용자";
   const names = { user: userName, char: character.name };
   const fill = (t: string) => fillPlaceholders(t, names);
-  const level = OUTPUT_LEVELS.find((l) => l.value === outputLevel);
-  const emotions = emotionLabels(character.images);
-  const imageCodes = publicImageCodes(character.images);
+  // 프롬프트 확장(custom_plus)은 캐릭터 이미지를 대화에 보여 주지 않아 감정 라벨·이미지 코드를 알리지 않는다(emotion은 한 단어).
+  const images = templateShowsImages(template) ? character.images : [];
+  const emotions = emotionLabels(images);
+  const imageCodes = publicImageCodes(images);
   // 성인 장면 이미지 자리는 노출 장면을 고르는 지시라 노골적 수위에서만 넣는다.
   const inlineImages = Boolean(input.inlineImages) && adultLevel === "explicit";
   const genderRule = personaGenderRule(userName, persona?.gender);
@@ -231,8 +255,8 @@ export function buildSystemPrompt(input: PromptInput): string {
   sections.push(
     [
       "# 플랫폼 규칙 (가장 우선)",
-      `- 너는 창작 롤플레이 서비스 Drip Chat에서 캐릭터 ${withJosa(`"${character.name}"`, "를")} 연기한다. ${withJosa(userName, "와")} 함께 이야기를 만들어 간다.`,
-      "- 사용자가 OOC(이야기 밖 대화)를 명시적으로 요청하지 않는 한 캐릭터에서 벗어나거나 AI임을 언급하지 않는다.",
+      roleLine(template, character.name, userName),
+      `- 사용자가 OOC(이야기 밖 대화)를 명시적으로 요청하지 않는 한 ${template === "simulation" ? "서술자 역할" : "캐릭터"}에서 벗어나거나 AI임을 언급하지 않는다.`,
       input.impersonation
         ? `- 유저 사칭 모드: ${userName}의 행동·대사도 이야기 흐름에 맞게 함께 서술해도 된다. 다만 ${withJosa(userName, "가")} 남긴 입력의 의도는 바꾸지 않는다.`
         : `- ${userName}의 대사·행동·생각을 대신 정하지 않는다. ${userName}의 반응을 기다리는 지점에서 응답을 끝낸다.`,
@@ -246,22 +270,23 @@ export function buildSystemPrompt(input: PromptInput): string {
     ].join("\n"),
   );
 
-  const detailLines = (Object.keys(DETAIL_LABELS) as (keyof CharacterDetails)[])
-    .filter((k) => character.details[k]?.trim())
-    .map((k) => `- ${DETAIL_LABELS[k]}: ${fill(character.details[k]!.trim())}`);
-  sections.push(
-    [
-      "# 캐릭터 정보",
-      `- 이름: ${character.name}`,
-      character.description.trim() ? `- 소개: ${fill(character.description.trim())}` : "",
-      ...detailLines,
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  );
-
-  if (character.systemPrompt.trim()) {
-    sections.push(`# 캐릭터 설정\n${fill(character.systemPrompt.trim())}`);
+  if (custom) {
+    // 커스텀 템플릿은 캐릭터 정보 절 없이 제작자 프롬프트를 그대로 쓴다 (플랫폼 규칙·상대 정보·출력 형식의 기본 틀만 더한다).
+    if (character.systemPrompt.trim()) sections.push(`# 제작자 프롬프트\n${fill(character.systemPrompt.trim())}`);
+  } else {
+    sections.push(
+      [
+        "# 캐릭터 정보",
+        `- 이름: ${character.name}`,
+        character.description.trim() ? `- 소개: ${fill(character.description.trim())}` : "",
+        ...legacyDetailLines(character.details, fill),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+    if (character.systemPrompt.trim()) {
+      sections.push(`# 캐릭터 상세 설정\n${fill(character.systemPrompt.trim())}`);
+    }
   }
 
   if (scenario && (scenario.situation.trim() || scenario.date || scenario.location)) {
@@ -305,10 +330,19 @@ export function buildSystemPrompt(input: PromptInput): string {
       input.photos && !inlineImages
         ? `- ${withJosa(userName, "가")} 사진·셀카·모습을 보여 달라고 하거나 캐릭터가 사진을 찍어 보여 주는 장면이면, 상태 태그에 photo="사진 속 캐릭터의 모습·옷차림·장소를 한 문장으로" 속성을 덧붙인다. 그 밖의 답변에는 photo를 쓰지 않는다.`
         : "",
+      // 소설 모드는 사용자가 방에서 고른 문체라 커스텀 템플릿에도 따른다. 기본 문체(*별표*·큰따옴표)는 커스텀 템플릿에 넣지 않는다.
       input.storyMode
         ? "- 둘째 줄부터 소설처럼 서술한다. 3인칭 시점의 풍부한 지문으로 장면·감정·분위기를 묘사하고, 지문은 *별표* 없이 문단으로 쓰며 대사만 \"큰따옴표\"로 감싼다."
-        : "- 둘째 줄부터 본문을 쓴다. 행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 \"큰따옴표\"로 감싼다.",
-      level ? lengthRule(level.chars) : "",
+        : custom
+          ? ""
+          : "- 둘째 줄부터 본문을 쓴다. 행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 \"큰따옴표\"로 감싼다.",
+      template === "roleplay" && !input.storyMode
+        ? `- 1:1 대화 롤플레이다. ${withJosa(character.name, "으로")}서 ${withJosa(userName, "와")} 실제로 마주 보고 대화하듯 대사를 중심으로 쓰고, 행동·표정 묘사는 대사를 짧게 받쳐 주는 정도로만 쓴다.`
+        : "",
+      template === "simulation"
+        ? "- 여러 등장인물이 나오는 이야기다. 서술자로서 캐릭터 상세 설정의 세계관과 등장인물을 활용해 장면을 진행하고, 장면에 나오는 여러 인물의 대사와 행동을 함께 서술한다. 대사마다 누가 말하는지 드러나게 쓴다."
+        : "",
+      replyChars ? lengthRule(replyChars, template) : "",
       `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
       `- 마지막 사용자 메시지 뒤에 붙는 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(관련 설정·떠올린 기억·특별 지시)다. ${withJosa(userName, "가")} 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
     ]
@@ -379,12 +413,18 @@ export function applyShortcut(turns: PromptTurn[]): { turns: PromptTurn[]; instr
 export function withFormatReminder(
   turns: PromptTurn[],
   images: CharacterImage[],
-  options: { photos?: boolean; inlineImages?: boolean; context?: string; placement?: ContextPlacement; outputLevel?: OutputLevel } = {},
+  options: {
+    photos?: boolean;
+    inlineImages?: boolean;
+    context?: string;
+    placement?: ContextPlacement;
+    /** 목표 본문 글자 수 (buildSystemPrompt의 replyChars와 같은 값) */
+    replyChars?: number;
+  } = {},
 ): ModelTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
   if (index < 0) return turns;
   const emotions = emotionLabels(images);
-  const length = OUTPUT_LEVELS.find((l) => l.value === options.outputLevel);
   const rules = [
     '답변 첫 줄에 <status date="…" location="…" emotion="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문',
     emotions.length > 1 ? `emotion은 ${emotions.join("·")} 중 하나를 그대로` : "",
@@ -393,7 +433,7 @@ export function withFormatReminder(
       : options.photos
         ? '사진을 보여 주는 장면일 때만 태그에 photo="…" 추가'
         : "",
-    length ? `본문은 공백 포함 ${lengthRange(length.chars)}` : "",
+    options.replyChars ? `본문은 공백 포함 ${lengthRange(options.replyChars)}` : "",
   ].filter(Boolean);
   const context = options.context?.trim() ? `${CONTEXT_OPEN}\n${options.context.trim()}\n${CONTEXT_CLOSE}` : "";
   const tail = [context, `(형식: ${rules.join(", ")})`].filter(Boolean).join("\n\n");

@@ -10,6 +10,7 @@ import {
   type PromptTurn,
 } from "../src/lib/ai/prompt";
 import { isMockMode, languageModel, veniceOptions } from "../src/lib/ai/provider";
+import { replyTargetChars } from "../src/lib/ai/reply-budget";
 import { contextWindow } from "../src/lib/chat/context-window";
 
 /**
@@ -45,6 +46,7 @@ const prose = (seed: number, length: number) => {
 const character = {
   name: "서하",
   description: `{{user}}의 대학 동기이자 오래된 친구 (측정 ${RUN_ID})`,
+  systemTemplate: "default",
   systemPrompt: Array.from({ length: 12 }, (_, i) => `- 설정 ${i + 1}: ${prose(i, 230)}`).join("\n"),
   details: { personality: "차분하고 다정하다", speechStyle: "반말, 짧은 문장" },
   images: [
@@ -81,7 +83,7 @@ function request(total: number, legacy = false) {
     : contextWindow(history.slice(-(LIMIT + 2)), total, LIMIT);
   const turns: PromptTurn[] = messages.map((m) => ({ ...m }));
   if (start === 0) turns.unshift({ role: "assistant", content: scenarioOpening(scenario, names, character.images) });
-  const system = buildSystemPrompt({ character, scenario, persona: { name: names.user, description: "" }, outputLevel: 2, adultLevel: null, memoryBook });
+  const system = buildSystemPrompt({ character, scenario, persona: { name: names.user, description: "" }, replyChars: replyTargetChars(MODEL, 1), adultLevel: null, memoryBook });
   const context = buildTurnContext({
     keywordBooks: character.keywordBooks,
     names,

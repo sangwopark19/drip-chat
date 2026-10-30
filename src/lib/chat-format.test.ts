@@ -81,6 +81,7 @@ describe("프롬프트의 이미지 코드 목록", () => {
     name: "윤서하",
     description: "",
     systemPrompt: "",
+    systemTemplate: "default",
     details: {},
     images: IMAGES,
     keywordBooks: [],
@@ -91,7 +92,7 @@ describe("프롬프트의 이미지 코드 목록", () => {
       { code: "main", label: "기본" },
       { code: "smile", label: "웃음" },
     ]);
-    const prompt = buildSystemPrompt({ character, outputLevel: 2, adultLevel: null });
+    const prompt = buildSystemPrompt({ character, replyChars: 1850, adultLevel: null });
     assert.match(prompt, /img:코드/);
     assert.match(prompt, /main\(기본\), smile\(웃음\)/);
     assert.doesNotMatch(prompt, /confess/);
@@ -100,7 +101,7 @@ describe("프롬프트의 이미지 코드 목록", () => {
 
   test("코드가 없으면 이미지 코드 안내를 넣지 않는다 (기존 캐릭터는 그대로)", () => {
     const plain = { ...character, images: IMAGES.map((image) => ({ ...image, code: undefined })) };
-    assert.doesNotMatch(buildSystemPrompt({ character: plain, outputLevel: 2, adultLevel: null }), /img:코드/);
+    assert.doesNotMatch(buildSystemPrompt({ character: plain, replyChars: 1850, adultLevel: null }), /img:코드/);
   });
 });
 
@@ -116,7 +117,7 @@ describe("캐릭터 초안의 이미지 코드 검증", () => {
       { publish: false },
     );
     assert.equal(bad.ok, false);
-    if (!bad.ok) assert.deepEqual([bad.tab, bad.index], ["assets", 1]);
+    if (!bad.ok) assert.deepEqual([bad.tab, bad.index], ["asset", 1]);
 
     const space = checkDraft(draftWith([{ id: "a", url: "/files/u/1/a.png", emotion: "기본", code: "웃 음" }]), { publish: false });
     assert.equal(space.ok, false);

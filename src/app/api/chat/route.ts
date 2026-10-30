@@ -8,22 +8,23 @@ import { characters, chatRooms, messages } from "@/db/schema";
 import { resolveModel } from "@/lib/ai/models";
 import { contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
-import { replyMaxTokens } from "@/lib/ai/reply-budget";
+import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
 import { findEmotionImage, parseAssistantText, parseShortcut } from "@/lib/chat-format";
-import { bodyImageOptions, shownAssetIds } from "@/lib/chat-markdown";
+import { bodyImageOptions, NO_BODY_IMAGES, shownAssetIds } from "@/lib/chat-markdown";
 import { chatBlock } from "@/lib/chat/access";
 import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/context";
 import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
 import { claimGeneration, releaseGeneration } from "@/lib/chat/generation";
 import { GENERATION_ID_PATTERN, type GenerationInfo } from "@/lib/chat/generation-types";
-import { affordableOutputLevel, memoryLimitFor, messageCost } from "@/lib/chat/pricing";
+import { affordableOutput, memoryLimitFor, messageCost } from "@/lib/chat/pricing";
 import { settleReplyCharge, type ReplySettlement } from "@/lib/chat/reply-charge";
 import { emitRoomEvent } from "@/lib/chat/room-events";
 import { runGeneration, type SaveEnd } from "@/lib/chat/run-generation";
 import { resolveSceneImage } from "@/lib/chat/scene-image";
-import { CHAT_MESSAGE_MAX, DEFAULT_OUTPUT_LEVEL, FREE_DAILY_LIMIT, OUTPUT_LEVELS, POINT_NAME } from "@/lib/config";
+import { CHAT_MESSAGE_MAX, FREE_DAILY_LIMIT, POINT_NAME, type OutputMultiplier, type ThinkingEffort } from "@/lib/config";
+import { chatOutputSettings, isOutputMultiplier, isThinkingEffort, veniceThinking } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation";
 import { activePasses } from "@/lib/passes";
 import { maybeAutoRecharge } from "@/lib/payments";
@@ -41,6 +42,7 @@ import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { publicImagePrefixes } from "@/lib/storage";
+import { templateShowsImages } from "@/lib/system-template";
 import { isBlockedBy } from "@/lib/moderation";
 
 // 느린 모델의 긴 답변(Kimi K2.6 '보통' 약 2,000자에 80~115초, 2026-10-26 실측)도 끝까지 받도록 플랫폼 상한까지 둔다.
@@ -56,8 +58,9 @@ const bodySchema = z.object({
     })
     .optional(),
   modelId: z.string().max(100).nullish(),
-  outputLevel: z.coerce.number().int().min(1).max(4).default(DEFAULT_OUTPUT_LEVEL),
-  thinkingLevel: z.enum(["none", "low", "medium", "high"]).default("none"),
+  /** 채팅 설정에서 고른 출력량 배수·생각 단계. 없으면 캐릭터 권장 최대 출력량(제작자 기본값)을 따른다 */
+  outputMultiplier: z.custom<OutputMultiplier>(isOutputMultiplier).optional(),
+  thinkingEffort: z.custom<ThinkingEffort>(isThinkingEffort).optional(),
   memoryLimit: z.coerce.number().int().min(10).max(200).default(40),
   language: z.enum(["ko", "en", "ja", "zh"]).default("ko"),
   /** 빈 입력으로 이야기 이어 쓰기 */
@@ -98,12 +101,15 @@ export async function POST(req: Request) {
   }
 
   const model = await resolveModel(body.modelId ?? room.modelId ?? character.recommendedModel);
-  // 제작자 권장 설정이 있으면 그 값을 쓴다. 잔액이 모자라면 차감 전에 낮춘다(prepareReply).
-  const outputLevel = character.chatSettings?.outputLevel ?? body.outputLevel;
-  const requestedLevel = OUTPUT_LEVELS.find((l) => l.value === outputLevel) ?? OUTPUT_LEVELS[1];
-  const thinking = model.supportsReasoning
-    ? ((character.chatSettings?.thinkingLevel as typeof body.thinkingLevel | undefined) ?? body.thinkingLevel)
-    : "none";
+  // 출력량·생각: 사용자가 채팅 설정에서 고른 값 → 캐릭터 권장 최대 출력량(제작자 기본값) 순이고 무료 모델은 1x·빠름이다.
+  // 잔액이 '최대' 추가 차감에 못 미치면 차감 전에 낮춘다(prepareReply).
+  const requestedOutput = chatOutputSettings({
+    model,
+    settings: character.chatSettings,
+    requested: { multiplier: body.outputMultiplier, thinking: body.thinkingEffort },
+  });
+  // 프롬프트 확장(custom_plus) 캐릭터는 캐릭터 이미지(감정 이미지·본문 이미지 코드)를 대화에 쓰지 않는다.
+  const showImages = templateShowsImages(character.systemTemplate);
 
   const [passes, note] = await Promise.all([activePasses(current.id), resolveUserNote(room)]);
   const passKinds = passes.filter((p) => p.startsAt <= new Date()).map((p) => p.kind);
@@ -159,7 +165,7 @@ export async function POST(req: Request) {
   // 장면 이미지를 만들 수 있는 방에서만 사진 장면(photo)·이미지 토글 지시를 넣는다 (2차 창작 캐릭터는 만들 수 없다).
   const sceneImages = room.imagesEnabled && !character.nonCommercial;
 
-  /** 답변 길이 확인 → 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
+  /** 출력량 확인 → 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
   const prepareReply = async () => {
     const persona = await resolvePersona(room, current.name);
     // 성인 대화면 관리자가 정한 성인 콘텐츠 수위(노골적·일반)로 묘사한다.
@@ -167,31 +173,32 @@ export async function POST(req: Request) {
     // 노골적 수위의 성인 장면 모드에서 본문 장면 이미지를 켠 방이면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
     const inlineImages =
       sceneImages && room.inlineImages && adultLevel === "explicit" && (await resolveSceneImage(character, true)).explicit;
-    const priceFor = (outputLevel: number, lorebookApplied = 0) =>
+    const priceFor = (chosen: typeof requestedOutput, lorebookApplied = 0) =>
       messageCost({
         model,
-        outputLevel,
+        multiplier: chosen.multiplier,
+        thinking: chosen.thinking,
         unlimitedPass: passKinds.includes("unlimited"),
         noteExtended: note.extended,
         memoryChunks,
         lorebookApplied,
       });
-    // 답변 길이 추가 차감은 답변 뒤에 받는다. 보내기 전 잔액이 '최대'에 못 미치면 받을 수 있는 가장 긴 단계로 낮춰 만든다
+    // 출력·생각 추가 차감은 답변 뒤에 받는다. 보내기 전 잔액이 '최대'에 못 미치면 받을 수 있는 가장 큰 배수(그래도 모자라면 낮은 생각 단계)로 낮춰 만든다
     // (로어북 추가 차감은 문맥을 만든 뒤에야 알아 빼고 본다. 그만큼 모자라면 답변 뒤에 남은 만큼만 받는다).
-    let level = requestedLevel;
-    const estimate = priceFor(level.value);
-    if (estimate.lengthMax > 0) {
+    let output = requestedOutput;
+    const estimate = priceFor(output);
+    if (estimate.extraMax > 0) {
       const budget = (await spendableBalance(current.id, { bonusOnly: character.nonCommercial })) - estimate.total;
-      const affordable = affordableOutputLevel(model.cost, level.value, budget);
-      level = OUTPUT_LEVELS.find((l) => l.value === affordable) ?? level;
+      output = affordableOutput(model, output, budget);
     }
+    const replyChars = replyTargetChars(model.id, output.multiplier);
     const built = await buildChatContext({
       room,
       character,
       persona,
       excludeMessageId: regenerateTarget?.id,
       memoryLimit: memoryLimitFor(model, body.memoryLimit),
-      outputLevel: level.value,
+      replyChars,
       adultLevel,
       photos: sceneImages,
       inlineImages,
@@ -202,7 +209,7 @@ export async function POST(req: Request) {
       imageRequested: Boolean(body.withImage) && sceneImages && !regenerateTarget,
     });
 
-    const price = priceFor(level.value, built.lorebookApplied);
+    const price = priceFor(output, built.lorebookApplied);
 
     // 무료 응답 횟수는 메시지 행이 아니라 지울 수 없는 카운터로 센다 (재생성·삭제로 되돌릴 수 없게).
     if (model.cost === 0 && price.total === 0 && !(await rateLimit(`free:${current.id}:${kstDay()}`, FREE_DAILY_LIMIT, 90_000))) {
@@ -227,7 +234,7 @@ export async function POST(req: Request) {
       }
       throw err;
     }
-    return { ...built, inlineImages, level, price, spent };
+    return { ...built, inlineImages, output, replyChars, price, spent };
   };
 
   let prepared: Awaited<ReturnType<typeof prepareReply>>;
@@ -241,7 +248,9 @@ export async function POST(req: Request) {
     await rollback();
     return prepared;
   }
-  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, inlineImages, level, price, spent } = prepared;
+  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, inlineImages, output, replyChars, price, spent } = prepared;
+  // 생각 단계를 Venice 생각 수준으로 (생각을 지원하지 않는 모델은 끈다).
+  const thinking = veniceThinking(output.thinking, model);
 
   // 이미 열려 있는 다른 화면(탭·기기)이 이 답변을 이어 받게 알린다. 알리지 못해도 답변은 만든다(새로고침하면 보인다).
   await emitRoomEvent(room.id, { type: "generation_start", generation, ...(body.message ? { userMessageId: body.message.id } : {}) }).catch(
@@ -272,15 +281,17 @@ export async function POST(req: Request) {
   const persist = async (tx: Executor, text: string, end: SaveEnd) => {
     const { meta, body: answer } = parseAssistantText(text);
     // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
-    const bodyImages = bodyImageOptions(character.images, publicImagePrefixes(), {
-      imagesEnabled: true,
-      multiImage: room.style.multiImage !== false,
-    });
+    // 프롬프트 확장 캐릭터는 본문 이미지 코드를 바꾸지 않아 글자로 센다.
+    const bodyImages = showImages
+      ? bodyImageOptions(character.images, publicImagePrefixes(), { imagesEnabled: true, multiImage: room.style.multiImage !== false })
+      : NO_BODY_IMAGES;
     const reply = await settleReplyCharge(tx, {
       userId: current.id,
       characterId: character.id,
-      modelCost: model.cost,
-      outputLevel: level.value,
+      model,
+      multiplier: output.multiplier,
+      thinking: output.thinking,
+      usage: end.usage,
       text,
       images: bodyImages,
       truncated: end.truncated,
@@ -310,7 +321,7 @@ export async function POST(req: Request) {
       await tx.insert(messages).values({ id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge });
     }
     // 비공개 에셋의 감정이 답변에 나오거나 본문 이미지 코드(img:코드)로 등장하면 이 방에서 해금한다.
-    const appeared = new Set([findEmotionImage(character.images, meta.emotion)?.id, ...shownAssetIds(answer, bodyImages)]);
+    const appeared = new Set([showImages ? findEmotionImage(character.images, meta.emotion)?.id : undefined, ...shownAssetIds(answer, bodyImages)]);
     const unlockIds = character.images.filter((i) => i.hidden && appeared.has(i.id) && !room.unlockedImages.includes(i.id)).map((i) => i.id);
     const unlock = unlockIds.length ? JSON.stringify(unlockIds) : null;
     await tx
@@ -342,17 +353,17 @@ export async function POST(req: Request) {
     call: {
       model: languageModel(model.id),
       instructions: system,
-      messages: withFormatReminder(turns, character.images, {
+      messages: withFormatReminder(turns, showImages ? character.images : [], {
         photos: sceneImages,
         inlineImages,
         context,
         placement: contextPlacement(model.id),
-        outputLevel: level.value,
+        replyChars,
       }),
       // 턴 문맥을 따로 보내는 모델은 서버가 만든 system 메시지가 들어간다. 저장된 메시지는 user·assistant로만 들어간다.
       allowSystemInMessages: true,
       temperature: 0.9,
-      maxOutputTokens: replyMaxTokens({ model, outputLevel: level.value, thinking }),
+      maxOutputTokens: replyMaxTokens({ model, multiplier: output.multiplier, thinking }),
       providerOptions: veniceOptions({ thinking, model }),
     },
     head: [
@@ -361,8 +372,9 @@ export async function POST(req: Request) {
         data: {
           balance: spent.balance,
           cost: price.total,
-          lengthMax: price.lengthMax,
-          outputLevel: level.value,
+          extraMax: price.extraMax,
+          outputMultiplier: output.multiplier,
+          thinkingEffort: output.thinking,
           modelId: model.id,
           appliedMemories: appliedMemoryIds.length,
           lorebookApplied,
@@ -377,7 +389,7 @@ export async function POST(req: Request) {
   // 응답이 끝난 뒤: 원가 기록, 장기 기억 갱신, 배지 확인, 자동 충전
   after(async () => {
     const outcome = await done;
-    // 저장했으면 답변 뒤 정산(답변 길이 추가 차감·잘린 답변 환불)까지 반영한 차감액이다.
+    // 저장했으면 답변 뒤 정산(출력·생각 추가 차감·잘린 답변 환불)까지 반영한 차감액이다.
     const charged = outcome.saved ? settled : null;
     // 모델 오류·중단은 사용량을 받지 못한다 (모델 오류는 청구되지 않은 것으로 본다).
     await recordUsage({

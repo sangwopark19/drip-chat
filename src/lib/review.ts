@@ -2,10 +2,10 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { characters, follows, user } from "@/db/schema";
+import { characterUpdates, characters, follows, user, type CharacterDetails } from "@/db/schema";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
-import { notify } from "@/lib/notifications";
+import { notify, type NotifyInput } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
 
 /*
@@ -59,7 +59,7 @@ type ReviewTarget = {
   name: string;
   description: string;
   systemPrompt: string;
-  details: Record<string, string | undefined>;
+  details: CharacterDetails;
   scenarios: { title: string; situation: string; firstMessage: string }[];
   keywordBooks: { content: string }[];
   creatorComment: string;
@@ -67,8 +67,10 @@ type ReviewTarget = {
 };
 
 function reviewText(c: ReviewTarget) {
+  // 새 상세 정보의 칩 목록(직업·관심사 등)은 쉼표로 잇는다. 이전 형식(문자열)도 그대로 읽는다.
   const details = Object.entries(c.details)
-    .filter(([, v]) => v?.trim())
+    .map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : typeof v === "string" ? v : ""] as const)
+    .filter(([, v]) => v.trim())
     .map(([k, v]) => `${k}: ${v}`)
     .join("\n");
   const scenarios = c.scenarios
@@ -190,20 +192,63 @@ export async function announceCharacter(characterId: string) {
   if (!c || c.status !== "published" || c.visibility !== "public" || c.reviewStatus !== "approved" || c.moderation !== "ok") {
     return 0;
   }
-  const followers = await db
-    .select({ id: follows.followerId })
-    .from(follows)
-    .where(eq(follows.followingId, c.creatorId))
-    .limit(5000);
-  const input = {
-    type: "creator" as const,
+  return notifyFollowers(c.creatorId, {
+    type: "creator",
     title: `${c.creatorName}님이 새 캐릭터를 공개했어요`,
     body: c.name,
     href: `/character/${c.id}`,
     imageUrl: c.images.find((i) => !i.hidden)?.url ?? null,
-  };
+  });
+}
+
+/** 크리에이터의 팔로워에게 같은 알림을 보낸다 (최대 5,000명, 25명씩). 보낸 수를 돌려준다 */
+async function notifyFollowers(creatorId: string, input: NotifyInput) {
+  const followers = await db.select({ id: follows.followerId }).from(follows).where(eq(follows.followingId, creatorId)).limit(5000);
   for (let i = 0; i < followers.length; i += 25) {
     await Promise.all(followers.slice(i, i + 25).map((f) => notify(f.id, input)));
   }
   return followers.length;
+}
+
+/**
+ * 수정 등록의 업데이트 소식(character_updates 한 줄)을 팔로워에게 알린다 (투킷 '업데이트 내용을 팔로워들에게 알림으로 보낼게요').
+ * 전체 공개·승인된 캐릭터만 보내고, 보낸 줄은 notified로 표시해 다시 보내지 않는다.
+ */
+export async function announceUpdate(updateId: string) {
+  const [u] = await db
+    .select({
+      id: characterUpdates.id,
+      comment: characterUpdates.comment,
+      notified: characterUpdates.notified,
+      characterId: characters.id,
+      name: characters.name,
+      creatorId: characters.creatorId,
+      status: characters.status,
+      visibility: characters.visibility,
+      reviewStatus: characters.reviewStatus,
+      moderation: characters.moderation,
+      images: characters.images,
+      creatorName: user.name,
+    })
+    .from(characterUpdates)
+    .innerJoin(characters, eq(characters.id, characterUpdates.characterId))
+    .innerJoin(user, eq(user.id, characters.creatorId))
+    .where(eq(characterUpdates.id, updateId));
+  if (!u || u.notified || u.status !== "published" || u.visibility !== "public" || u.reviewStatus !== "approved" || u.moderation !== "ok") {
+    return 0;
+  }
+  // 두 번 보내지 않도록 먼저 표시한다.
+  const claimed = await db
+    .update(characterUpdates)
+    .set({ notified: true })
+    .where(and(eq(characterUpdates.id, updateId), eq(characterUpdates.notified, false)))
+    .returning({ id: characterUpdates.id });
+  if (!claimed.length) return 0;
+  return notifyFollowers(u.creatorId, {
+    type: "creator",
+    title: `${u.creatorName}님이 '${u.name}' 캐릭터를 업데이트했어요`,
+    body: u.comment || "새로운 내용이 반영됐어요. 지금 확인해 보세요.",
+    href: `/character/${u.characterId}`,
+    imageUrl: u.images.find((i) => !i.hidden)?.url ?? null,
+  });
 }

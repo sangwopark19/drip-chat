@@ -6,9 +6,11 @@ import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { autoImageCost } from "@/lib/chat/pricing";
 import { AUTO_IMAGE_DISCOUNT, BUBBLE_COLORS, LOREBOOK_EXTRA_COST, LOREBOOK_FREE_ENTRIES, POINT_NAME } from "@/lib/config";
+import { characterOutputDefaults } from "@/lib/model-output";
+import { templateShowsImages } from "@/lib/system-template";
 import { cn } from "@/lib/utils";
 import { DeviceSettingsFields, Segmented, SettingRow, SwitchRow } from "../settings-fields";
-import type { ChatCharacter, RoomState } from "../types";
+import type { ChatCharacter, ChatModelInfo, RoomState } from "../types";
 
 /** 채팅방 설정: 방 단위(서버 저장) + 기기 단위(이 기기의 모든 대화) */
 export function SettingsPanel({
@@ -17,8 +19,7 @@ export function SettingsPanel({
   room,
   patchRoom,
   character,
-  supportsReasoning,
-  modelCost,
+  model,
   sceneImageCost,
   explicitScene,
 }: {
@@ -27,15 +28,15 @@ export function SettingsPanel({
   room: RoomState;
   patchRoom: (patch: Partial<RoomState>) => void;
   character: ChatCharacter;
-  supportsReasoning: boolean;
-  /** 지금 고른 모델의 기본 차감 (모르면 undefined) */
-  modelCost: number | undefined;
+  /** 지금 고른 모델 (모르면 undefined) */
+  model: ChatModelInfo | undefined;
   sceneImageCost: number | null;
   /** 성인 장면 모드 (본문 장면 이미지를 켤 수 있다) */
   explicitScene: boolean;
 }) {
-  const storyFixed = character.chatSettings.storyMode !== undefined;
-  const storyMode = character.chatSettings.storyMode ?? room.storyMode;
+  const storyMode = room.storyMode;
+  // 프롬프트 확장(custom_plus) 캐릭터는 캐릭터 이미지(감정 이미지·본문 이미지)를 대화에 쓰지 않는다.
+  const showImages = templateShowsImages(character.systemTemplate);
   const autoCost = sceneImageCost === null ? null : autoImageCost(sceneImageCost);
   const lorebookExtra = Math.max(0, room.lorebookLimit - LOREBOOK_FREE_ENTRIES);
 
@@ -51,13 +52,11 @@ export function SettingsPanel({
 
           <SettingRow
             label="대화 모드"
-            fixed={storyFixed}
             hint={storyMode ? "소설처럼 지문 중심으로 길게 서술하고, 말풍선 대신 본문으로 보여 줘요." : "말풍선으로 주고받는 대화형이에요."}
           >
             <Segmented
               label="대화 모드"
               value={storyMode ? "story" : "chat"}
-              disabled={storyFixed}
               options={[
                 { value: "chat", label: "채팅 모드" },
                 { value: "story", label: "소설 모드" },
@@ -78,22 +77,26 @@ export function SettingsPanel({
             id="images-enabled"
             label="채팅 이미지"
             hint={
-              character.nonCommercial
-                ? "감정 이미지를 대화에 보여 줘요. 2차 창작 캐릭터라 장면 이미지는 만들 수 없어요."
-                : "감정 이미지와 장면 이미지를 대화에 보여 줘요."
+              !showImages
+                ? "장면 이미지를 대화에 보여 줘요. 이 캐릭터는 캐릭터 이미지(감정 이미지)를 대화에 쓰지 않아요."
+                : character.nonCommercial
+                  ? "감정 이미지를 대화에 보여 줘요. 2차 창작 캐릭터라 장면 이미지는 만들 수 없어요."
+                  : "감정 이미지와 장면 이미지를 대화에 보여 줘요."
             }
             checked={room.imagesEnabled}
             onCheckedChange={(v) => patchRoom({ imagesEnabled: v, ...(v ? {} : { autoImage: false, inlineImages: false }) })}
           />
 
-          <SwitchRow
-            id="multi-image"
-            label="멀티 이미지"
-            disabled={!room.imagesEnabled}
-            hint="답변 본문에 캐릭터 이미지가 여러 장 있으면 모두 보여 줘요. 끄면 답변마다 첫 이미지만 보여요."
-            checked={room.multiImage && room.imagesEnabled}
-            onCheckedChange={(v) => patchRoom({ multiImage: v })}
-          />
+          {showImages && (
+            <SwitchRow
+              id="multi-image"
+              label="멀티 이미지"
+              disabled={!room.imagesEnabled}
+              hint="답변 본문에 캐릭터 이미지가 여러 장 있으면 모두 보여 줘요. 끄면 답변마다 첫 이미지만 보여요."
+              checked={room.multiImage && room.imagesEnabled}
+              onCheckedChange={(v) => patchRoom({ multiImage: v })}
+            />
+          )}
 
           {sceneImageCost !== null && explicitScene && (
             <SwitchRow
@@ -195,9 +198,8 @@ export function SettingsPanel({
           <Separator />
           <p className="text-xs font-semibold text-muted-foreground">이 기기의 모든 대화</p>
           <DeviceSettingsFields
-            supportsReasoning={supportsReasoning}
-            modelCost={modelCost}
-            fixed={{ outputLevel: character.chatSettings.outputLevel, thinkingLevel: character.chatSettings.thinkingLevel }}
+            model={model}
+            recommended={model ? characterOutputDefaults(character.chatSettings, model.id) : undefined}
           />
         </div>
       </SheetContent>

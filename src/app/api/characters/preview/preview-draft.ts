@@ -1,0 +1,55 @@
+import { z } from "zod";
+import { storedScenarios } from "@/app/(main)/character/stored-draft";
+import { scenarioOpening, type PromptCharacter, type PromptTurn } from "@/lib/ai/prompt";
+import { PREVIEW_CHAT_LIMIT, SCENARIOS_MAX } from "@/lib/config";
+import { templateShowsImages } from "@/lib/system-template";
+import type { CharacterDraft } from "@/lib/validation/character";
+
+/*
+ * 채팅 테스트(route.ts)와 추천 답변(suggestions/route.ts)이 같이 쓰는 요청·초안 해석.
+ */
+
+const MESSAGE_MAX = 4000;
+
+/** 화면의 useChat 메시지 (user·assistant만 받는다) */
+export const previewMessagesSchema = z
+  .array(
+    z.object({
+      role: z.enum(["user", "assistant"]),
+      parts: z.array(z.looseObject({ type: z.string(), text: z.string().optional() })).max(50),
+    }),
+  )
+  .max(PREVIEW_CHAT_LIMIT * 2 + 2);
+
+export const previewScenarioIndexSchema = z.number().int().min(0).max(SCENARIOS_MAX - 1).catch(0);
+
+export function previewTurns(messages: z.infer<typeof previewMessagesSchema>): PromptTurn[] {
+  return messages.map((m) => ({
+    role: m.role,
+    content: m.parts
+      .filter((p) => p.type === "text" && typeof p.text === "string")
+      .map((p) => p.text)
+      .join("")
+      .slice(0, MESSAGE_MAX),
+  }));
+}
+
+/**
+ * 초안을 대화용 캐릭터·시작 장면으로 바꾼다. 날짜·장소는 상세 정보에서 골라 저장할 때처럼 시작 상황에 넣는다(첫 장면의 상태줄).
+ * 프롬프트 확장(커스텀 템플릿 +1,000자)은 캐릭터 이미지를 대화에 보여 주지 않는다.
+ */
+export function previewSetup(draft: CharacterDraft, scenarioIndex: number, names: { user: string; char: string }) {
+  const scenarios = storedScenarios(draft.scenarios, draft.details);
+  const scenario = scenarios[scenarioIndex] ?? scenarios[0] ?? null;
+  const images = templateShowsImages(draft.systemTemplate) ? draft.images : [];
+  const character: PromptCharacter = {
+    name: draft.name,
+    description: draft.description,
+    systemTemplate: draft.systemTemplate,
+    systemPrompt: draft.systemPrompt,
+    details: draft.details,
+    images: draft.images,
+    keywordBooks: draft.keywordBooks,
+  };
+  return { scenario, images, character, opening: scenarioOpening(scenario, names, images) };
+}

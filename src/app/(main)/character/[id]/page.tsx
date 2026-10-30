@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -13,6 +14,7 @@ import { FollowButton } from "@/components/character/follow-button";
 import { LikeButton } from "@/components/character/like-button";
 import { ProfileGallery } from "@/components/character/profile-gallery";
 import { CharacterStartSection } from "@/components/character/start-chat-panel";
+import { UpdateHistory, type CharacterUpdateItem } from "@/components/character/update-history";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { HScroll } from "@/components/common/h-scroll";
 import { LinkTabs } from "@/components/creator/link-tabs";
@@ -20,6 +22,8 @@ import { DonationNudge } from "@/components/donation/donation-nudge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { db } from "@/db";
+import { characterUpdates } from "@/db/schema";
 import { POINT_NAME } from "@/lib/config";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
 import { compactNumber, formatDate } from "@/lib/format";
@@ -84,7 +88,7 @@ async function CharacterProfile({
   const hiddenCount = character.images.length - visibleImages.length;
   const blockedByCreator = Boolean(blocks?.blockedByCreator);
 
-  const [liked, following, rooms, creatorInfo, comments, others, recommended, personaPick] = await Promise.all([
+  const [liked, following, rooms, creatorInfo, comments, others, recommended, personaPick, updates] = await Promise.all([
     viewer ? hasLiked(viewer.id, character.id) : false,
     viewer && !isOwner ? isFollowing(viewer.id, character.creatorId) : false,
     viewer ? listCharacterRooms(viewer.id, character.id) : [],
@@ -104,6 +108,7 @@ async function CharacterProfile({
         })
       : Promise.resolve([]),
     viewer && tab === "profile" ? pickPersonaForPairing(viewer.id, character.pairing) : null,
+    tab === "profile" ? recentUpdates(character.id) : Promise.resolve([]),
   ]);
 
   const ownerNotice =
@@ -275,9 +280,11 @@ async function CharacterProfile({
                 </div>
                 <div>
                   <dt className="text-muted-foreground">최근 업데이트</dt>
-                  <dd className="mt-1 font-medium">{formatDate(character.updatedAt)}</dd>
+                  <dd className="mt-1 font-medium">{formatDate(updates[0]?.createdAt ?? character.updatedAt)}</dd>
                 </div>
               </dl>
+
+              <UpdateHistory updates={updates} />
             </>
           ) : (
             <Comments
@@ -300,6 +307,16 @@ async function CharacterProfile({
       )}
     </div>
   );
+}
+
+/** 최근 수정 등록 기록 (투킷 '업데이트 버전 확인'의 크리에이터 코멘트) */
+async function recentUpdates(characterId: string): Promise<CharacterUpdateItem[]> {
+  return db
+    .select({ id: characterUpdates.id, fields: characterUpdates.fields, comment: characterUpdates.comment, createdAt: characterUpdates.createdAt })
+    .from(characterUpdates)
+    .where(eq(characterUpdates.characterId, characterId))
+    .orderBy(desc(characterUpdates.createdAt))
+    .limit(5);
 }
 
 function CharacterRow({ title, href, items }: { title: string; href?: string; items: CharacterCardData[] }) {

@@ -38,7 +38,9 @@ import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import type { GenerationEnd, GenerationInfo, ReplyReceipt, StopResult } from "@/lib/chat/generation-types";
 import type { RoomSync } from "@/lib/chat/room-event-types";
 import { messageCost } from "@/lib/chat/pricing";
-import { BUBBLE_COLORS, LOREBOOK_FREE_ENTRIES, OUTPUT_LEVELS, POINT_NAME, TRUNCATED_REFUND_CHARS } from "@/lib/config";
+import { BUBBLE_COLORS, LOREBOOK_FREE_ENTRIES, POINT_NAME, THINKING_EFFORTS, TRUNCATED_REFUND_CHARS } from "@/lib/config";
+import { chatOutputSettings, multiplierLabel, outputBaseTokens, outputTokenLimit } from "@/lib/model-output";
+import { templateShowsImages } from "@/lib/system-template";
 import { cn } from "@/lib/utils";
 import { BranchDialog, DirectionDialog, FeedbackDialog, ModelRegenerateDialog, SceneImageConfirm } from "./chat-dialogs";
 import { ChatInput, type CostBreakdown } from "./chat-input";
@@ -190,10 +192,12 @@ export function ChatView(props: ChatViewProps) {
   const readOnly = block !== null;
   const hideContent = block?.code === "adult";
   // 답변 본문 이미지: 보이는 에셋(잠긴 비공개 에셋 제외)의 코드와 허용된 주소만. 메모된 메시지가 다시 그려지지 않게 묶어 둔다.
+  // 프롬프트 확장(custom_plus) 캐릭터는 캐릭터 이미지(감정 이미지·본문 이미지 코드)를 대화에 보여 주지 않는다.
+  const showImages = templateShowsImages(character.systemTemplate);
   const { imagesEnabled, multiImage } = room;
   const bodyImages = useMemo(
-    () => bodyImageOptions(character.images, props.imagePrefixes, { imagesEnabled, multiImage }),
-    [character.images, props.imagePrefixes, imagesEnabled, multiImage],
+    () => (showImages ? bodyImageOptions(character.images, props.imagePrefixes, { imagesEnabled, multiImage }) : NO_BODY_IMAGES),
+    [showImages, character.images, props.imagePrefixes, imagesEnabled, multiImage],
   );
 
   // ── 채팅방 설정 (낙관적 반영 → 서버 저장, 실패하면 되돌린다) ──────────
@@ -271,8 +275,9 @@ export function ChatView(props: ChatViewProps) {
     const s = useChatSettings.getState();
     return {
       modelId: modelRef.current,
-      outputLevel: s.outputLevel,
-      thinkingLevel: s.thinkingLevel,
+      // 고르지 않았으면 보내지 않아 서버가 캐릭터 권장 최대 출력량을 쓴다.
+      outputMultiplier: s.outputMultiplier,
+      thinkingEffort: s.thinkingEffort,
       memoryLimit: s.memoryLimit,
       language: s.language,
       ...extra,
@@ -307,13 +312,21 @@ export function ChatView(props: ChatViewProps) {
     onData: (part) => {
       if (part.type === "data-points") {
         setPoints(part.data.balance);
-        // 잔액이 긴 답변의 '최대' 추가 차감에 못 미치면 서버가 낮은 길이로 만든다.
-        const requested = character.chatSettings.outputLevel ?? useChatSettings.getState().outputLevel;
-        const used = OUTPUT_LEVELS.find((l) => l.value === part.data.outputLevel);
-        if (used && used.value < requested) {
-          toast.message(`${POINT_NAME}이 모자라 이번 답변은 '${used.label}' 길이로 만들어요`, {
-            description: `'길게'·'아주 길게'는 답변 뒤에 받을 수 있는 최대 추가 차감만큼 ${POINT_NAME}이 있어야 해요.`,
-          });
+        // 잔액이 '최대' 추가 차감에 못 미치면 서버가 낮은 출력량·생각으로 만든다.
+        const used = part.data;
+        const model = props.models.find((m) => m.id === used.modelId);
+        const s = useChatSettings.getState();
+        const requested = model
+          ? chatOutputSettings({ model, settings: character.chatSettings, requested: { multiplier: s.outputMultiplier, thinking: s.thinkingEffort } })
+          : null;
+        const rank = (effort: string) => THINKING_EFFORTS.findIndex((t) => t.value === effort);
+        const lowerThinking = requested !== null && rank(used.thinkingEffort) < rank(requested.thinking);
+        if (requested && (used.outputMultiplier < requested.multiplier || lowerThinking)) {
+          const thinkingLabel = THINKING_EFFORTS.find((t) => t.value === used.thinkingEffort)?.label;
+          toast.message(
+            `${POINT_NAME}이 모자라 이번 답변은 출력량 ${multiplierLabel(used.outputMultiplier)}${lowerThinking ? `·생각 ${thinkingLabel}` : ""}로 만들어요`,
+            { description: `출력량·생각을 올리면 답변 뒤에 받을 수 있는 최대 추가 차감만큼 ${POINT_NAME}이 있어야 해요.` },
+          );
         }
       }
       if (part.type === "data-generation") {
@@ -372,7 +385,7 @@ export function ChatView(props: ChatViewProps) {
       else if (end.refunded) toast.message(`답변이 나오기 전에 멈춰서 ${POINT_NAME}을 돌려드렸어요.`);
       return;
     }
-    // 답변 뒤 정산(답변 길이 추가 차감·끊긴 짧은 답변 환불)이 끝난 차감 내역
+    // 답변 뒤 정산(출력·생각 추가 차감·끊긴 짧은 답변 환불)이 끝난 차감 내역
     if (end?.receipt) {
       const r = end.receipt;
       setPoints(r.balance);
@@ -616,20 +629,26 @@ export function ChatView(props: ChatViewProps) {
   const cost: CostBreakdown | null = useMemo(() => {
     if (!selectedModel) return null;
     const note = notes.find((n) => n.id === room.userNoteId);
-    const outputLevel = character.chatSettings.outputLevel ?? settings.outputLevel;
+    const output = chatOutputSettings({
+      model: selectedModel,
+      settings: character.chatSettings,
+      requested: { multiplier: settings.outputMultiplier, thinking: settings.thinkingEffort },
+    });
     const price = messageCost({
       model: selectedModel,
-      outputLevel,
+      multiplier: output.multiplier,
+      thinking: output.thinking,
       unlimitedPass: props.passes.some((p) => p.kind === "unlimited"),
       noteExtended: Boolean(note?.extended),
       memoryChunks: room.detailedMemory && hasMemoryPass ? room.memoryChunks : 0,
     });
     return {
       ...price,
-      lengthUpTo: OUTPUT_LEVELS.find((l) => l.value === outputLevel)?.billedChars ?? 0,
+      baseTokens: outputBaseTokens(selectedModel.id),
+      outputTokens: outputTokenLimit(selectedModel.id, output.multiplier),
       lorebookExtra: character.lorebookCount > LOREBOOK_FREE_ENTRIES && room.lorebookLimit > LOREBOOK_FREE_ENTRIES,
     };
-  }, [selectedModel, notes, room, character, settings.outputLevel, props.passes, hasMemoryPass]);
+  }, [selectedModel, notes, room, character, settings.outputMultiplier, settings.thinkingEffort, props.passes, hasMemoryPass]);
 
   // ── 스크롤 · 상단 바 자동 숨김(모바일) ─────────────────────────────────
   useEffect(() => {
@@ -929,7 +948,7 @@ export function ChatView(props: ChatViewProps) {
   const avatar = character.images[0]?.url;
   const textSize = TEXT_SIZE_CLASS[settings.textSize];
   const bubbleClass = (BUBBLE_COLORS.find((b) => b.value === room.bubble) ?? BUBBLE_COLORS[0]).className;
-  const storyMode = character.chatSettings.storyMode ?? room.storyMode;
+  const storyMode = room.storyMode;
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
   const dialogId = dialog && "id" in dialog ? dialog.id : "";
   const dialogMessage = dialog?.kind === "image" ? messages.find((m) => m.id === dialogId) : undefined;
@@ -977,8 +996,7 @@ export function ChatView(props: ChatViewProps) {
           rooms={props.rooms}
           notes={notes}
           setNotes={(updater) => setNotes(updater)}
-          supportsReasoning={Boolean(selectedModel?.supportsReasoning)}
-          modelCost={selectedModel?.cost}
+          model={selectedModel}
           sceneImageCost={props.sceneImageCost}
           explicitScene={props.explicitScene}
           hasMemoryPass={hasMemoryPass}
@@ -1048,7 +1066,7 @@ export function ChatView(props: ChatViewProps) {
                     characterName={character.name}
                     userName={props.persona.name}
                     avatarUrl={avatar}
-                    images={character.images}
+                    images={showImages ? character.images : EMPTY}
                     bodyImages={bodyImages}
                     textSizeClass={textSize}
                     bubbleClass={bubbleClass}

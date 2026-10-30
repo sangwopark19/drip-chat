@@ -1,5 +1,5 @@
 import type { UIMessage } from "ai";
-import type { CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
+import type { CharacterChatSettings, CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
 import type { ChatBlock } from "@/lib/chat/access";
 import type { ChatStreamData, GenerationInfo } from "@/lib/chat/generation-types";
 
@@ -47,8 +47,13 @@ export type ChatCharacter = {
   isAdult: boolean;
   nonCommercial: boolean;
   recommendedModel: string | null;
-  /** 제작자 권장 설정 (값이 있으면 사용자가 바꿀 수 없다) */
-  chatSettings: { outputLevel?: number; thinkingLevel?: string; storyMode?: boolean };
+  /**
+   * 제작자 권장 출력량·생각 (lib/model-output.ts의 characterOutputDefaults). 대화의 기본값이고 사용자가 채팅 설정에서 바꿀 수 있다.
+   * outputLevel·thinkingLevel은 2026-10-30 전 캐릭터의 이전 값이다.
+   */
+  chatSettings: Pick<CharacterChatSettings, "modelConfig" | "outputLevel" | "thinkingLevel">;
+  /** 시스템 템플릿. 프롬프트 확장(custom_plus)은 감정 이미지·본문 이미지 코드를 대화에 보여 주지 않는다 */
+  systemTemplate: string;
   lorebookCount: number;
   lorebookMax: number;
 };

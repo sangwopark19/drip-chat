@@ -18,7 +18,10 @@ export function DeviceSettingsCard() {
 
   return (
     <div className="flex flex-col gap-5">
-      <SettingsCard title="대화 기본값" description="이 기기의 모든 대화에 적용돼요. 제작자가 권장 설정을 정해 둔 캐릭터는 그 값이 먼저 적용돼요.">
+      <SettingsCard
+        title="대화 기본값"
+        description="이 기기의 모든 대화에 적용돼요. 출력량·생각을 고르지 않으면 캐릭터마다 제작자 권장값을 따라요."
+      >
         <DeviceSettingsFields />
       </SettingsCard>
 

@@ -5,8 +5,8 @@ import { CharacterEditor } from "@/components/character-editor/character-editor"
 import { EditorSkeleton } from "@/components/character-editor/editor-skeleton";
 import { getCharacter } from "@/lib/queries/characters";
 import { requireUser } from "@/lib/session";
-import { draftFromCharacter, isAdultLocked, isEditorTab } from "@/lib/validation/character";
-import { exclusiveInfo, loadEditorData, loadSnapshot, pendingRevision } from "../../new/editor-data";
+import { draftFromCharacter, isAdultLocked } from "@/lib/validation/character";
+import { contentVersion, editorTabFrom, exclusiveInfo, loadEditorData, loadSnapshot, pendingRevision } from "../../new/editor-data";
 
 export const metadata: Metadata = { title: "캐릭터 수정" };
 
@@ -27,10 +27,11 @@ async function EditCharacterEditor({ params, searchParams }: PageProps<"/charact
 
   const query = await searchParams;
   const published = character.status === "published";
-  const [data, snapshot, revision] = await Promise.all([
+  const [data, snapshot, revision, version] = await Promise.all([
     loadEditorData(current),
     query.draft ? loadSnapshot(current.id, query.draft) : null,
     published && !query.draft ? pendingRevision(character.id) : null,
+    contentVersion(character),
   ]);
   const live = draftFromCharacter(character);
 
@@ -41,7 +42,8 @@ async function EditCharacterEditor({ params, searchParams }: PageProps<"/charact
       status={character.status}
       initialDraft={snapshot?.draft ?? live}
       savedDraft={snapshot ? live : undefined}
-      initialTab={isEditorTab(query.tab) ? query.tab : undefined}
+      initialTab={editorTabFrom(query.tab)}
+      updatedAt={version.toISOString()}
       review={{ status: character.reviewStatus, note: character.reviewNote }}
       exclusive={exclusiveInfo(character)}
       adultLocked={isAdultLocked(character, current.role)}

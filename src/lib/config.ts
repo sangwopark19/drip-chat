@@ -89,13 +89,24 @@ export const CHAT_MESSAGE_MAX = 4000;
 /** 채팅 화면에 보여 줄 메시지 수 상한 (긴 방에서 화면·직렬화 비용을 묶는다) */
 export const ROOM_MESSAGES_LIMIT = 400;
 
+/*
+ * 캐릭터 제작 한도는 투킷 제작 화면과 같게 맞췄다(2026-10-30, docs/tookit-character-editor.md).
+ * 상세 프롬프트 한도는 시스템 템플릿마다 다르다(lib/system-template.ts).
+ */
 export const CHARACTER_NAME_MAX = 20;
 export const CHARACTER_DESCRIPTION_MAX = 500;
-export const CHARACTER_PROMPT_MAX = 8000;
+/** 캐릭터 상세 프롬프트 (기본·1:1 롤플레잉·시뮬레이션 템플릿) */
+export const CHARACTER_PROMPT_MAX = 5000;
+/** 커스텀 템플릿 프롬프트. 프롬프트 확장(custom_plus)을 켜면 1,000자 더 쓴다 */
+export const CUSTOM_PROMPT_MAX = 6000;
+export const CUSTOM_PLUS_PROMPT_MAX = 7000;
+/** 해시태그: 최소 1개, 최대 10개 */
 export const CHARACTER_TAGS_MAX = 10;
-export const CHARACTER_IMAGES_MAX = 30;
-export const SCENARIOS_MAX = 5;
-export const KEYWORD_BOOKS_MAX = 50;
+/** 대표 이미지를 포함한 캐릭터 이미지(에셋) 수 */
+export const CHARACTER_IMAGES_MAX = 100;
+/** 시작 설정: 기본 1개 + 추가 2개 */
+export const SCENARIOS_MAX = 3;
+export const KEYWORD_BOOKS_MAX = 15;
 /** 제작 화면 채팅 테스트 횟수 */
 export const PREVIEW_CHAT_LIMIT = 10;
 /** 로어북: 최근 몇 개 메시지에서 키워드를 찾을지, 최대 몇 개를 주입할지 */
@@ -127,34 +138,46 @@ export const CHARGE_PRODUCTS = [
 ] as const;
 
 /**
- * 답변 길이 추가 차감(답변이 끝난 뒤 실제 본문 글자 수로 받는다, lib/chat/pricing.ts의 lengthCharge, 2026-10-27 결정).
- * 기본 차감에 본문 LENGTH_INCLUDED_CHARS자가 들어 있고, 추가 차감이 있는 단계에서만 그보다 긴 본문을 다 채운 LENGTH_UNIT_CHARS자마다
- * 모델 가격 × LENGTH_UNIT_RATE(반올림, 최소 1드립)씩 받는다. 무료 모델에는 붙지 않는다.
- * 글자 수는 화면에 보이는 본문이라 이용자가 직접 셀 수 있고, 숨은 추론 토큰은 세지 않는다(기본 가격에 들어 있다).
+ * @deprecated 2026-10-27~10-29의 글자 기준 답변 길이 추가 차감. 채팅은 2026-10-30부터 토큰 기준(아래 출력량·생각)으로 받는다.
+ * 상점 비용 안내(components/store/cost-guide.tsx)가 아직 이 값과 OUTPUT_LEVELS로 안내문을 만들어, 그쪽을 옮기면 함께 지운다.
  */
 export const LENGTH_INCLUDED_CHARS = 1500;
+/** @deprecated LENGTH_INCLUDED_CHARS 참고 */
 export const LENGTH_UNIT_CHARS = 100;
+/** @deprecated LENGTH_INCLUDED_CHARS 참고 */
 export const LENGTH_UNIT_RATE = 0.05;
 /** 출력 상한·제한 시간에 잘린 답변은 추가 차감을 받지 않고, 본문이 이보다 짧으면 기본 차감까지 돌려준다(커뮤니티 하한 1,000자) */
 export const TRUNCATED_REFUND_CHARS = 1000;
 
-/**
- * 답변 길이. chars는 본문(상태 태그 제외, 공백 포함) 목표 글자 수로, 프롬프트에 그대로 지시하고 모델별 출력 상한도 이 값으로 정한다
- * (lib/ai/reply-budget.ts). billedChars는 추가 차감을 셀 본문 글자 수의 상한(목표의 1.2배)으로, 보내기 전에 보여 주는 '최대'를 넘지 않게 한다.
- * 0이면 추가 차감이 없다('짧게'·'보통'은 모델이 넘쳐 써도 기본만 받는다). 유저노트·메시지로 길게 쓰라고 해도 매 턴 리마인더의
- * 범위를 따라 '보통'이 늘지 않았다(2026-10-27 실측, docs/ARCHITECTURE.md의 답변 길이 추가 차감).
- */
+/** @deprecated 2026-10-29까지의 답변 길이 4단계. LENGTH_INCLUDED_CHARS 참고 (이전 캐릭터 설정 값은 lib/model-output.ts의 legacyMultiplier로 옮긴다) */
 export const OUTPUT_LEVELS = [
   { value: 1, label: "짧게", chars: 800, hint: "약 800자", billedChars: 0 },
   { value: 2, label: "보통", chars: 1500, hint: "약 1,500자", billedChars: 0 },
   { value: 3, label: "길게", chars: 3000, hint: "약 3,000자", billedChars: 3600 },
   { value: 4, label: "아주 길게", chars: 5000, hint: "약 5,000자", billedChars: 6000 },
 ] as const;
-/**
- * 기본 답변 길이 '보통'(약 1,500자). 커뮤니티(AI 채팅 여성향 갤러리)는 1,000자 미만을 짧다고 보고 1,500~2,500자에 만족한다(2026-10-27 결정).
- * 이미 고른 기기는 그 값을 그대로 쓴다.
+
+/*
+ * 출력량·생각 (투킷식, 2026-10-30 사용자 결정). 답변 길이 단계(OUTPUT_LEVELS)를 대신한다.
+ * - 출력량 배수: 모델 기본 출력 토큰(lib/model-output.ts의 outputBaseTokens) × 배수가 답변 출력 상한이다.
+ *   기본 출력 토큰은 기본 차감에 들어 있고, 넘친 출력 토큰을 OUTPUT_TOKEN_UNIT개마다 모델 가격 × OUTPUT_TOKEN_RATE씩 받는다.
+ * - 생각: 빠름·보통·깊음. 생각을 지원하는 모델에서 THINKING_BASE_TOKENS를 넘은 추론 토큰을 100개마다 모델 가격 × THINKING_TOKEN_RATE씩 받는다.
+ * 비율은 투킷 모델표(초과 100토큰당 정가의 약 6%, 생각 약 3%)를 따랐다(docs/tookit-character-editor.md 9장).
  */
-export const DEFAULT_OUTPUT_LEVEL: OutputLevel = 2;
+export const OUTPUT_MULTIPLIERS = [1, 1.25, 1.5, 2, 3, 4] as const;
+export type OutputMultiplier = (typeof OUTPUT_MULTIPLIERS)[number];
+export const DEFAULT_OUTPUT_MULTIPLIER: OutputMultiplier = 1;
+export const OUTPUT_TOKEN_UNIT = 100;
+export const OUTPUT_TOKEN_RATE = 0.06;
+export const THINKING_BASE_TOKENS = 200;
+export const THINKING_TOKEN_RATE = 0.03;
+export const THINKING_EFFORTS = [
+  { value: "low", label: "빠름" },
+  { value: "mid", label: "보통" },
+  { value: "high", label: "깊음" },
+] as const;
+export type ThinkingEffort = (typeof THINKING_EFFORTS)[number]["value"];
+export const DEFAULT_THINKING_EFFORT: ThinkingEffort = "low";
 
 /** 캐릭터 응답 언어 */
 export const OUTPUT_LANGUAGES = [
@@ -175,18 +198,11 @@ export const BUBBLE_COLORS = [
   { value: "gray", label: "그레이", className: "bg-muted ring-border" },
 ] as const;
 
-export const THINKING_LEVELS = [
-  { value: "none", label: "끄기" },
-  { value: "low", label: "낮음" },
-  { value: "medium", label: "보통" },
-  { value: "high", label: "높음" },
-] as const;
-
 export const MEMORY_LIMITS = [
   { value: 20, label: "짧게 (최근 20개)" },
   { value: 40, label: "보통 (최근 40개)" },
   { value: 80, label: "길게 (최근 80개)" },
 ] as const;
 
-export type OutputLevel = (typeof OUTPUT_LEVELS)[number]["value"];
-export type ThinkingLevel = (typeof THINKING_LEVELS)[number]["value"];
+/** Venice에 보내는 생각 수준 (lib/ai/venice-options.ts). 화면의 생각 단계(ThinkingEffort)는 lib/model-output.ts의 veniceThinking으로 바꾼다 */
+export type ThinkingLevel = "none" | "low" | "medium" | "high";
