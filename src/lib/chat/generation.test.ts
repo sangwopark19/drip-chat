@@ -45,7 +45,7 @@ const usage = {
 /** 조각을 차례로 흘리는 모의 모델. error면 본문 중간에 오류를 낸다. finishReason length는 출력 상한에 걸려 끝난 답변이다. */
 function mockModel(
   pieces: string[],
-  opts: { chunkDelayMs?: number; initialDelayMs?: number; error?: boolean; finishReason?: "stop" | "length" } = {},
+  opts: { chunkDelayMs?: number; initialDelayMs?: number; error?: boolean; finishReason?: "stop" | "length"; usage?: typeof usage } = {},
 ) {
   const finishReason = opts.finishReason ?? "stop";
   return new MockLanguageModelV4({
@@ -59,7 +59,7 @@ function mockModel(
           ...pieces.map((delta) => ({ type: "text-delta" as const, id: "t", delta })),
           ...(opts.error ? [{ type: "error" as const, error: new Error("boom") }] : []),
           { type: "text-end" as const, id: "t" },
-          { type: "finish" as const, finishReason: { unified: finishReason, raw: finishReason }, usage },
+          { type: "finish" as const, finishReason: { unified: finishReason, raw: finishReason }, usage: opts.usage ?? usage },
         ],
       }),
     }),
@@ -160,7 +160,8 @@ describe("답변 생성", () => {
     );
     assert.deepEqual(chunks.at(-2), { type: "data-end", data: { status: "done", refunded: false }, transient: true });
     assert.deepEqual(run.calls.saved, [joined(5)]);
-    assert.deepEqual(run.calls.ends, [{ status: "done", truncated: false }]);
+    // 정상 종료는 모델 출력 사용량을 정산에 넘긴다 (본문 + 추론).
+    assert.deepEqual(run.calls.ends, [{ status: "done", truncated: false, usage: { outputTokens: 10, reasoningTokens: 0 } }]);
     assert.equal(run.calls.refunds, 0);
     const row = await getGeneration(roomId, run.generation.id);
     assert.equal(row?.status, "done");
@@ -170,7 +171,19 @@ describe("답변 생성", () => {
 
   test("출력 상한에 걸려 끝나면 잘린 답변으로 저장하고, 저장이 정산한 차감 내역을 data-end에 싣는다", async () => {
     const { roomId } = await seedRoom();
-    const receipt: ReplyReceipt = { chars: 700, base: 60, length: 0, truncated: true, refunded: 60, balance: 940 };
+    const receipt: ReplyReceipt = {
+      chars: 700,
+      outputTokens: 10,
+      baseTokens: 1300,
+      reasoningTokens: 0,
+      estimated: false,
+      base: 60,
+      output: 0,
+      thinking: 0,
+      truncated: true,
+      refunded: 60,
+      balance: 940,
+    };
     const run = await start(roomId, mockModel(pieces(5), { finishReason: "length" }), {
       save: async (tx, text) => {
         await tx.insert(messages).values({ id: `m_${nanoid(10)}`, roomId, role: "assistant", content: text });
@@ -179,9 +192,18 @@ describe("답변 생성", () => {
     });
     const chunks = await readAll(run.stream);
     const outcome = await run.done;
-    assert.deepEqual(run.calls.ends, [{ status: "done", truncated: true }]);
+    assert.deepEqual(run.calls.ends, [{ status: "done", truncated: true, usage: { outputTokens: 10, reasoningTokens: 0 } }]);
     assert.deepEqual(outcome.receipt, receipt);
     assert.deepEqual(chunks.at(-2), { type: "data-end", data: { status: "done", refunded: false, receipt }, transient: true });
+  });
+
+  test("추론 토큰이 있으면 전체 출력과 그중 추론을 함께 넘긴다 (생각 추가 차감용)", async () => {
+    const { roomId } = await seedRoom();
+    const thinking = { ...usage, outputTokens: { total: 40, text: 10, reasoning: 30 } };
+    const run = await start(roomId, mockModel(pieces(3), { usage: thinking }));
+    await readAll(run.stream);
+    await run.done;
+    assert.deepEqual(run.calls.ends, [{ status: "done", truncated: false, usage: { outputTokens: 40, reasoningTokens: 30 } }]);
   });
 
   test("빈 답변은 저장하지 않고 돌려준다", async () => {

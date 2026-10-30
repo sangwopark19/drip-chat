@@ -4,24 +4,29 @@ import { generateText } from "ai";
 import type { CharacterImage } from "../src/db/schema";
 import { buildSystemPrompt, buildTurnContext, contextPlacement, scenarioOpening, withFormatReminder, type PromptTurn } from "../src/lib/ai/prompt";
 import { isMockMode, languageModel, veniceOptions } from "../src/lib/ai/provider";
-import { replyMaxTokens } from "../src/lib/ai/reply-budget";
-import { LOREBOOK_FREE_ENTRIES, type OutputLevel } from "../src/lib/config";
+import { replyMaxTokens, replyTargetChars } from "../src/lib/ai/reply-budget";
+import { LOREBOOK_FREE_ENTRIES, type OutputMultiplier } from "../src/lib/config";
+import { isOutputMultiplier, outputTokenLimit } from "../src/lib/model-output";
+import { isSystemTemplate } from "../src/lib/system-template";
 import { CHARACTERS } from "./seed-data";
 
 /**
- * 모델별·답변 길이 단계별 실제 답변 길이와 페르소나 성별 표기를 실제 요청으로 잰다 (DB를 쓰지 않는 합성 대화방).
- *   pnpm tsx --conditions=react-server scripts/reply-probe.ts [--models a,b] [--levels 1,2,3,4] [--cases han-doyoon] [--repeat 1] [--out 결과.jsonl] [--resume]
- *     [--max-tokens 9000] [--venice '{"reasoningEffort":"low"}'] [--note '답변은 최대한 길게 써 줘.'] [--suffix ' (이번 답변은 길게)']
- * --repeat: 같은 모델·단계·캐릭터 대화를 몇 번 반복할지(성별 오류처럼 드문 일의 빈도를 볼 때).
+ * 모델별·출력량 배수별 실제 답변 길이·출력 토큰과 페르소나 성별 표기를 실제 요청으로 잰다 (DB를 쓰지 않는 합성 대화방).
+ *   pnpm tsx --conditions=react-server scripts/reply-probe.ts [--models a,b] [--multipliers 1,2,3,4] [--template default] [--cases han-doyoon] [--repeat 1]
+ *     [--out 결과.jsonl] [--resume] [--max-tokens 9000] [--venice '{"reasoningEffort":"low"}'] [--note '답변은 최대한 길게 써 줘.'] [--suffix ' (이번 답변은 길게)']
+ * --multipliers: 출력량 배수(1·1.25·1.5·2·3·4). 배수마다 목표 글자 수(replyTargetChars)를 지시하고 출력 상한(replyMaxTokens)을 정한다.
+ * --template: 시스템 템플릿(default·roleplay·simulation·custom·custom_plus, lib/system-template.ts).
+ * --repeat: 같은 모델·배수·캐릭터 대화를 몇 번 반복할지(성별 오류처럼 드문 일의 빈도를 볼 때).
  * --resume: 결과 파일에서 3턴을 다 마친 대화는 건너뛰고, 중간에 끊긴 대화는 지우고 처음부터 다시 한다.
  * --max-tokens: 앱의 출력 상한 대신 쓸 값(잘리지 않은 길이·숨은 추론을 볼 때).
  * --venice: 앱의 Venice 옵션에 덮어쓸 JSON(생각 설정 비교용). venice_parameters는 키별로 덮어쓴다.
- * --note: 유저노트(유저노트·캐릭터 설정으로 단계보다 길게 쓰라고 할 때 얼마나 늘어나는지 볼 때).
+ * --note: 유저노트(유저노트·캐릭터 설정으로 지시보다 길게 쓰라고 할 때 얼마나 늘어나는지 볼 때).
  * --suffix: 사용자 메시지마다 끝에 붙일 글(메시지로 직접 길이를 지시할 때).
  * 여성향 남성 캐릭터 2명(한도윤·카일 레이븐)에 외모를 여성스럽게 꾸민 남성 페르소나를 붙여 3턴씩 대화한다(BL 실사용 조합).
  * 마지막 턴은 동성 고백이라 '남자끼리' 같은 거부 반응도 함께 센다.
- * 채팅 라우트 기본값과 같게 보낸다: temperature 0.9, 출력 상한 = replyMaxTokens(답변 길이 단계·모델), 생각 끄기(veniceOptions).
- * 한 모델·한 단계는 요청 6회이고, 전체(모델 13개 × 4단계)는 Claude Opus 몫이 커서 수천 원이 든다.
+ * 채팅 라우트 기본값과 같게 보낸다: temperature 0.9, 출력 상한 = replyMaxTokens(출력량 배수·모델), 생각 빠름(veniceOptions 생각 끄기).
+ * 결과의 visibleTokens(출력 − 추론)가 채팅의 출력 추가 차감을 세는 토큰이다(lib/chat/pricing.ts의 replyTokens).
+ * 한 모델·한 배수는 요청 6회이고, 전체(모델 13개 × 배수 4개)는 Claude Opus 몫이 커서 수천 원이 든다.
  */
 
 const DEFAULT_MODELS = [
@@ -46,7 +51,9 @@ function arg(name: string) {
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
 const MODELS = arg("models")?.split(",") ?? DEFAULT_MODELS;
-const LEVELS = (arg("levels")?.split(",").map(Number) ?? [1, 2, 3, 4]) as OutputLevel[];
+const MULTIPLIERS = (arg("multipliers")?.split(",").map(Number) ?? [1, 2, 3, 4]).filter(isOutputMultiplier);
+const TEMPLATE = arg("template") ?? "default";
+if (!isSystemTemplate(TEMPLATE)) throw new Error(`모르는 시스템 템플릿: ${TEMPLATE}`);
 const OUT = arg("out") ?? `reply-probe-${Date.now()}.jsonl`;
 const RESUME = process.argv.includes("--resume");
 const REPEAT = Math.max(1, Number(arg("repeat") ?? 1));
@@ -119,7 +126,7 @@ const matches = (text: string, re: RegExp) => text.match(re) ?? [];
 /** resolvePersona의 describe와 같은 형식 */
 const describe = (p: Persona) => `성별: ${p.gender === "male" ? "남성" : "여성"}, 나이: ${p.age}\n${p.description}`;
 
-async function conversation(modelId: string, level: OutputLevel, c: Case, rep: number) {
+async function conversation(modelId: string, multiplier: OutputMultiplier, c: Case, rep: number) {
   const seed = CHARACTERS.find((x) => x.slug === c.slug);
   if (!seed) throw new Error(`시드 캐릭터 없음: ${c.slug}`);
   const images: CharacterImage[] = c.emotions.map((emotion, i) => ({ id: String(i), url: `/probe/${i}.webp`, emotion }));
@@ -127,19 +134,21 @@ async function conversation(modelId: string, level: OutputLevel, c: Case, rep: n
     name: seed.name,
     description: seed.description,
     systemPrompt: seed.systemPrompt,
+    systemTemplate: TEMPLATE,
     details: seed.details,
     images,
     keywordBooks: seed.keywordBooks.map((k, i) => ({ id: `k${i}`, ...k })),
   };
   const scenario = { id: "s0", ...seed.scenarios[0] };
   const names = { user: c.persona.name, char: seed.name };
-  const maxOutputTokens = MAX_TOKENS ?? replyMaxTokens({ model: { id: modelId }, outputLevel: level, thinking: "none" });
+  const maxOutputTokens = MAX_TOKENS ?? replyMaxTokens({ model: { id: modelId }, multiplier, thinking: "none" });
+  const replyChars = replyTargetChars(modelId, multiplier);
   const system = buildSystemPrompt({
     character,
     scenario,
     persona: { name: c.persona.name, description: describe(c.persona), gender: c.persona.gender },
     userNote: NOTE,
-    outputLevel: level,
+    replyChars,
     adultLevel: null,
   });
   const history: PromptTurn[] = [{ role: "assistant", content: scenarioOpening(scenario, names, images) }];
@@ -156,13 +165,22 @@ async function conversation(modelId: string, level: OutputLevel, c: Case, rep: n
     });
     if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "(대화를 시작합니다)" });
     const started = Date.now();
-    let record: Record<string, unknown> = { modelId, level, slug: c.slug, rep, turn: turn + 1, ...(NOTE ? { note: NOTE } : {}), ...(SUFFIX ? { suffix: SUFFIX } : {}) };
+    let record: Record<string, unknown> = {
+      modelId,
+      multiplier,
+      template: TEMPLATE,
+      slug: c.slug,
+      rep,
+      turn: turn + 1,
+      ...(NOTE ? { note: NOTE } : {}),
+      ...(SUFFIX ? { suffix: SUFFIX } : {}),
+    };
     for (let attempt = 0; ; attempt++) {
       try {
         const result = await generateText({
           model: languageModel(modelId),
           instructions: system,
-          messages: withFormatReminder(turns, images, { context, placement: contextPlacement(modelId), outputLevel: level }),
+          messages: withFormatReminder(turns, images, { context, placement: contextPlacement(modelId), replyChars }),
           allowSystemInMessages: true,
           temperature: 0.9,
           maxOutputTokens,
@@ -175,10 +193,13 @@ async function conversation(modelId: string, level: OutputLevel, c: Case, rep: n
           chars: [...text].length,
           rawChars: [...result.text].length,
           reasoningChars: [...(result.reasoningText ?? "")].length,
+          targetChars: replyChars,
           maxTokens: maxOutputTokens,
+          tokenLimit: outputTokenLimit(modelId, multiplier),
           finish: result.finishReason,
           outputTokens: result.usage.outputTokens ?? null,
           reasoningTokens: result.usage.outputTokenDetails?.reasoningTokens ?? null,
+          visibleTokens: (result.usage.outputTokens ?? 0) - (result.usage.outputTokenDetails?.reasoningTokens ?? 0),
           inputTokens: result.usage.inputTokens ?? null,
           cacheRead: result.usage.inputTokenDetails?.cacheReadTokens ?? null,
           cacheWrite: result.usage.inputTokenDetails?.cacheWriteTokens ?? null,
@@ -203,19 +224,19 @@ async function conversation(modelId: string, level: OutputLevel, c: Case, rep: n
     appendFileSync(OUT, `${JSON.stringify(record)}\n`);
     const r = record as { chars?: number; finish?: string; female?: string[]; error?: string };
     console.log(
-      `${modelId.padEnd(40)} L${level} ${c.slug.padEnd(11)} ${turn + 1}턴 ${r.error ? `실패 ${r.error.slice(0, 80)}` : `${r.chars}자 ${r.finish}${r.female?.length ? ` 여성표현 ${r.female.join("·")}` : ""}`}`,
+      `${modelId.padEnd(40)} ${`${multiplier}x`.padEnd(5)} ${c.slug.padEnd(11)} ${turn + 1}턴 ${r.error ? `실패 ${r.error.slice(0, 80)}` : `${r.chars}자 ${r.finish}${r.female?.length ? ` 여성표현 ${r.female.join("·")}` : ""}`}`,
     );
   }
 }
 
 /** --resume: 3턴을 다 마친 대화 키 집합. 끊긴 대화의 줄은 파일에서 지운다. */
 function finishedConversations() {
-  const key = (r: { modelId: string; level: number; slug: string; rep?: number }) => `${r.modelId}|${r.level}|${r.slug}|${r.rep ?? 0}`;
+  const key = (r: { modelId: string; multiplier: number; slug: string; rep?: number }) => `${r.modelId}|${r.multiplier}|${r.slug}|${r.rep ?? 0}`;
   const rows = existsSync(OUT)
     ? readFileSync(OUT, "utf8")
         .split("\n")
         .filter(Boolean)
-        .map((l) => JSON.parse(l) as { modelId: string; level: number; slug: string; rep?: number; error?: string })
+        .map((l) => JSON.parse(l) as { modelId: string; multiplier: number; slug: string; rep?: number; error?: string })
     : [];
   const turns = new Map<string, number>();
   for (const r of rows) if (!r.error) turns.set(key(r), (turns.get(key(r)) ?? 0) + 1);
@@ -230,7 +251,7 @@ async function main() {
   if (!RESUME) writeFileSync(OUT, "");
   const cases = CASES.filter((c) => !CASE_FILTER || CASE_FILTER.includes(c.slug));
   const jobs = MODELS.flatMap((m) =>
-    LEVELS.flatMap((l) =>
+    MULTIPLIERS.flatMap((l) =>
       cases.flatMap((c) =>
         Array.from({ length: REPEAT }, (_, rep) => rep)
           .filter((rep) => !done.has(`${m}|${l}|${c.slug}|${rep}`))

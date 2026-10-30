@@ -40,7 +40,7 @@ import type { CharacterImage, MessageAttachment } from "@/db/schema";
 import { findEmotionImage, parseAssistantText, parseShortcut, statusLineOf } from "@/lib/chat-format";
 import { shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
 import type { ReplyReceipt } from "@/lib/chat/generation-types";
-import { LENGTH_INCLUDED_CHARS, POINT_NAME } from "@/lib/config";
+import { POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { MessageBody } from "./message-body";
 
@@ -93,10 +93,21 @@ type Props = {
   receipt?: ReplyReceipt;
 };
 
-/** 답변 아래 차감 내역: 본문 글자 수와 이번 답변으로 실제 차감된 드립 */
+/** 답변 아래 차감 내역: 본문 글자 수·토큰 수와 이번 답변으로 실제 차감된 드립 */
 function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
-  const charged = receipt.base + receipt.length - receipt.refunded;
-  const over = Math.max(0, receipt.chars - LENGTH_INCLUDED_CHARS);
+  const charged = receipt.base + receipt.output + receipt.thinking - receipt.refunded;
+  const over = Math.max(0, receipt.outputTokens - receipt.baseTokens);
+  const rows: { label: string; value: string }[] = [
+    { label: "본문 (상태 태그 제외, 공백 포함)", value: `${receipt.chars.toLocaleString()}자` },
+    { label: `출력${receipt.estimated ? " (추정)" : ""}`, value: `${receipt.outputTokens.toLocaleString()} 토큰` },
+    ...(receipt.reasoningTokens > 0 ? [{ label: "생각", value: `${receipt.reasoningTokens.toLocaleString()} 토큰` }] : []),
+    { label: "기본", value: `${receipt.base.toLocaleString()}${POINT_NAME}` },
+    ...(receipt.output > 0
+      ? [{ label: `출력량 (기본 ${receipt.baseTokens.toLocaleString()} 토큰보다 ${over.toLocaleString()} 많음)`, value: `+${receipt.output.toLocaleString()}${POINT_NAME}` }]
+      : []),
+    ...(receipt.thinking > 0 ? [{ label: "생각", value: `+${receipt.thinking.toLocaleString()}${POINT_NAME}` }] : []),
+    ...(receipt.refunded > 0 ? [{ label: "끊긴 답변 환불", value: `−${receipt.refunded.toLocaleString()}${POINT_NAME}` }] : []),
+  ];
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -105,38 +116,16 @@ function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
           {POINT_NAME}
         </span>
       </TooltipTrigger>
-      <TooltipContent className="flex max-w-64 flex-col gap-1 text-xs">
+      <TooltipContent className="flex max-w-72 flex-col gap-1 text-xs">
         <p className="font-semibold">이번 답변 차감</p>
-        <p className="flex justify-between gap-4">
-          <span>본문 (상태 태그 제외, 공백 포함)</span>
-          <span>{receipt.chars.toLocaleString()}자</span>
-        </p>
-        <p className="flex justify-between gap-4">
-          <span>기본</span>
-          <span>
-            {receipt.base.toLocaleString()}
-            {POINT_NAME}
-          </span>
-        </p>
-        {receipt.length > 0 && (
-          <p className="flex justify-between gap-4">
-            <span>답변 길이 ({over.toLocaleString()}자 넘침)</span>
-            <span>
-              +{receipt.length.toLocaleString()}
-              {POINT_NAME}
-            </span>
+        {rows.map((r, i) => (
+          <p key={i} className="flex justify-between gap-4">
+            <span>{r.label}</span>
+            <span className="shrink-0 tabular-nums">{r.value}</span>
           </p>
-        )}
-        {receipt.refunded > 0 && (
-          <p className="flex justify-between gap-4">
-            <span>끊긴 답변 환불</span>
-            <span>
-              −{receipt.refunded.toLocaleString()}
-              {POINT_NAME}
-            </span>
-          </p>
-        )}
-        {receipt.truncated && receipt.refunded === 0 && <p className="opacity-80">중간에 끊긴 답변이라 답변 길이 추가 차감은 받지 않았어요.</p>}
+        ))}
+        {receipt.truncated && receipt.refunded === 0 && <p className="opacity-80">중간에 끊긴 답변이라 출력·생각 추가 차감은 받지 않았어요.</p>}
+        {receipt.estimated && !receipt.truncated && <p className="opacity-80">멈춘 답변은 모델 사용량을 받지 못해 출력 토큰을 본문 글자 수로 추정했어요.</p>}
       </TooltipContent>
     </Tooltip>
   );

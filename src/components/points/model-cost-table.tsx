@@ -1,10 +1,10 @@
 import { Brain } from "lucide-react";
 import type { PublicModel } from "@/lib/ai/models";
-import { lengthUnitCost } from "@/lib/chat/pricing";
 import { POINT_NAME } from "@/lib/config";
+import { outputBaseTokens, outputTokenPrice, thinkingTokenPrice } from "@/lib/model-output";
 import { TierBadge } from "./tier-badge";
 
-/** 모델별 메시지 1회 차감 안내. lengthUnit: 답변 길이 추가 차감(넘친 본문 100자당)도 보여 준다 */
+/** 모델별 메시지 1회 차감 안내. lengthUnit: 출력량 추가 차감(기본 출력 토큰을 넘은 100토큰당, 생각 지원 모델은 생각 100토큰당)도 보여 준다 */
 export function ModelCostTable({ models, lengthUnit = false }: { models: PublicModel[]; lengthUnit?: boolean }) {
   if (models.length === 0) {
     return <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">사용 가능한 모델이 아직 없어요.</p>;
@@ -17,7 +17,7 @@ export function ModelCostTable({ models, lengthUnit = false }: { models: PublicM
             <th className="px-4 py-2.5 text-left font-medium">모델</th>
             <th className="hidden px-4 py-2.5 text-left font-medium sm:table-cell">등급</th>
             <th className="px-4 py-2.5 text-right font-medium">메시지당</th>
-            {lengthUnit && <th className="px-4 py-2.5 text-right font-medium">넘친 100자당</th>}
+            {lengthUnit && <th className="px-4 py-2.5 text-right font-medium">넘친 100토큰당</th>}
           </tr>
         </thead>
         <tbody className="divide-y">
@@ -49,7 +49,15 @@ export function ModelCostTable({ models, lengthUnit = false }: { models: PublicM
               </td>
               {lengthUnit && (
                 <td className="whitespace-nowrap px-4 py-3 text-right tabular-nums text-muted-foreground">
-                  {m.cost === 0 ? "—" : `+${lengthUnitCost(m.cost).toLocaleString()}${POINT_NAME}`}
+                  {m.cost === 0 ? (
+                    "—"
+                  ) : (
+                    <div className="flex flex-col items-end gap-0.5">
+                      <span>{`+${outputTokenPrice(m.cost).toLocaleString()}${POINT_NAME}`}</span>
+                      <span className="text-[11px]">{`기본 ${outputBaseTokens(m.id).toLocaleString()}토큰`}</span>
+                      {thinkingTokenPrice(m) > 0 && <span className="text-[11px]">{`생각 +${thinkingTokenPrice(m)}${POINT_NAME}`}</span>}
+                    </div>
+                  )}
                 </td>
               )}
             </tr>

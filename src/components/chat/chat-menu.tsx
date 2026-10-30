@@ -51,7 +51,7 @@ import { DetailedMemoryPanel } from "./panels/detailed-memory-panel";
 import { MemoryBookPanel } from "./panels/memory-book-panel";
 import { SettingsPanel } from "./panels/settings-panel";
 import { UserNotesPanel } from "./panels/user-notes-panel";
-import type { ChatCharacter, ImageRating, PersonaOption, RoomState, RoomSummary, UserNoteItem } from "./types";
+import type { ChatCharacter, ChatModelInfo, ImageRating, PersonaOption, RoomState, RoomSummary, UserNoteItem } from "./types";
 
 type Panel = "rooms" | "persona" | "note" | "memoryBook" | "memory" | "album" | "settings" | "rename" | "reset" | "delete" | null;
 
@@ -63,9 +63,8 @@ export function ChatMenu(props: {
   rooms: RoomSummary[];
   notes: UserNoteItem[];
   setNotes: (updater: (notes: UserNoteItem[]) => UserNoteItem[]) => void;
-  supportsReasoning: boolean;
-  /** 지금 고른 모델의 기본 차감 (모르면 undefined) */
-  modelCost: number | undefined;
+  /** 지금 고른 모델 (모르면 undefined) */
+  model: ChatModelInfo | undefined;
   sceneImageCost: number | null;
   explicitScene: boolean;
   hasMemoryPass: boolean;
@@ -269,8 +268,7 @@ export function ChatMenu(props: {
         room={room}
         patchRoom={patchRoom}
         character={character}
-        supportsReasoning={props.supportsReasoning}
-        modelCost={props.modelCost}
+        model={props.model}
         sceneImageCost={props.sceneImageCost}
         explicitScene={props.explicitScene}
       />

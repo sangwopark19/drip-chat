@@ -2,13 +2,15 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { DEFAULT_OUTPUT_LEVEL, type OutputLanguage, type OutputLevel, type ThinkingLevel } from "@/lib/config";
+import type { OutputLanguage, OutputMultiplier, ThinkingEffort } from "@/lib/config";
 
 export type TextSize = "sm" | "md" | "lg";
 
 export type DeviceChatSettings = {
-  outputLevel: OutputLevel;
-  thinkingLevel: ThinkingLevel;
+  /** 출력량 배수. 고르지 않았으면(undefined) 캐릭터 권장 최대 출력량을 따른다 */
+  outputMultiplier?: OutputMultiplier;
+  /** 생각 단계. 고르지 않았으면(undefined) 캐릭터 권장값을 따른다 */
+  thinkingEffort?: ThinkingEffort;
   memoryLimit: number;
   textSize: TextSize;
   autoScroll: boolean;
@@ -25,8 +27,8 @@ type ChatSettings = DeviceChatSettings & {
 };
 
 export const DEFAULT_CHAT_SETTINGS: DeviceChatSettings = {
-  outputLevel: DEFAULT_OUTPUT_LEVEL,
-  thinkingLevel: "none",
+  outputMultiplier: undefined,
+  thinkingEffort: undefined,
   memoryLimit: 40,
   textSize: "md",
   autoScroll: true,
@@ -44,7 +46,21 @@ export const useChatSettings = create<ChatSettings>()(
       reset: () => set({ ...DEFAULT_CHAT_SETTINGS, recommendedSeen: [] }),
     }),
     // SSR과 첫 렌더를 기본값으로 맞추고, 마운트 후 rehydrate() 한다.
-    { name: "drip-chat-settings", skipHydration: true },
+    // version 1(2026-10-30): 답변 길이 단계(outputLevel)·생각 수준(thinkingLevel)을 출력량 배수·생각 단계로 바꾸며 이전 값은 버린다
+    // (캐릭터 권장값을 따르는 기본 상태로 돌아간다).
+    {
+      name: "drip-chat-settings",
+      skipHydration: true,
+      version: 1,
+      migrate: (persisted, version) => {
+        const state = { ...(persisted as Record<string, unknown>) };
+        if (version < 1) {
+          delete state.outputLevel;
+          delete state.thinkingLevel;
+        }
+        return state as unknown as ChatSettings;
+      },
+    },
   ),
 );
 
