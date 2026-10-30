@@ -4,6 +4,7 @@ import {
   canPreview,
   changedFields,
   checkDraft,
+  draftFromCharacter,
   draftFromUnknown,
   DRAFT_LIMITS,
   EDITOR_TABS,
@@ -312,9 +313,30 @@ describe("이전 형식 스냅샷 되살리기 (draftFromUnknown)", () => {
       replySuggestions: ["안녕", "", ""],
     });
     assert.equal(draft.chatSettings.lorebookMax, 8);
-    assert.equal(draft.chatSettings.modelConfig, undefined);
+    // 이전 답변 길이 '길게'(3)·생각 보통은 채팅과 같은 변환으로 2x·보통이 된다.
+    assert.deepEqual(draft.chatSettings.modelConfig, { mode: "bulk", outputLevel: 2, thinkingLevel: "mid", models: [] });
     assert.ok(!("outputLevel" in draft.chatSettings));
     for (const key of ["pairing", "creatorComment", "nonCommercial", "voice"]) assert.ok(!(key in draft), key);
+  });
+
+  it("새 한도를 넘는 예전 시작 상황·로어북·상세 정보는 버리지 않고 남긴다 (등록·저장 검사가 줄이게 한다)", () => {
+    const longMessage = "가".repeat(600);
+    const draft = draftFromUnknown({
+      name: "홍사장",
+      scenarios: [
+        { id: "s1", title: "첫 만남", situation: "카페", firstMessage: longMessage, playGuide: "", replySuggestions: [] },
+        { id: "s2", title: "두 번째", situation: "밤", firstMessage: "안녕", playGuide: "", replySuggestions: [] },
+      ],
+      keywordBooks: [{ id: "k1", title: "카페", keywords: ["a", "b", "c", "d", "e", "f"], content: "나".repeat(800) }],
+      details: { height: "키".repeat(80) },
+    });
+    assert.equal(draft.name, "홍사장");
+    assert.deepEqual(draft.scenarios.map((s) => [s.id, s.firstMessage.length]), [["s1", 600], ["s2", 2]]);
+    assert.equal(draft.keywordBooks[0].keywords.length, 6);
+    assert.equal(draft.keywordBooks[0].content.length, 800);
+    assert.equal(draft.details.height?.length, 80);
+    const checked = checkDraft(draft, { publish: false });
+    assert.equal(checked.ok, false);
   });
 
   it("검증에 실패하면 읽을 수 있는 항목만 살리고, 시작 설정이 없으면 기본 설정을 둔다", () => {
@@ -359,5 +381,41 @@ describe("수정 등록의 바뀐 항목 (changedFields)", () => {
       images: [...before.images, { id: "i1", url: "/files/b.png", emotion: "기쁨", code: "joy01" }],
     });
     assert.deepEqual(changedFields(before, after), ["name", "emotionImages", "initialAction", "creatorKeywordBookLimit", "tags"]);
+  });
+});
+
+describe("기존 캐릭터를 편집 초안으로 (draftFromCharacter)", () => {
+  const saved = {
+    name: "윤재",
+    description: "소개",
+    systemTemplate: "default",
+    systemPrompt: "설정",
+    details: {},
+    images: [],
+    scenarios: [],
+    keywordBooks: [],
+    categoryId: "romance",
+    visibility: "public",
+    isAdult: false,
+    recommendedModel: null,
+    chatSettings: {},
+    isExclusive: false,
+  };
+
+  it("예전 관계 장르 태그는 태그가 이미 10개여도 잘라 내지 않는다 (저장 검사가 하나를 지우게 한다)", () => {
+    const tags = Array.from({ length: 10 }, (_, i) => `태그${i}`);
+    const hl = draftFromCharacter({ ...saved, tags, pairing: "hl" });
+    assert.deepEqual(hl.tags.slice(0, 1), ["HL"]);
+    assert.equal(hl.tags.length, 11);
+    const both = draftFromCharacter({ ...saved, tags: tags.slice(0, 9), pairing: "both" });
+    assert.deepEqual(both.tags.slice(0, 2), ["BL", "HL"]);
+    assert.equal(checkDraft(hl, { publish: false }).ok, false);
+  });
+
+  it("예전 답변 길이·생각 설정을 권장 출력량으로 옮긴다 (없으면 기본값)", () => {
+    const old = draftFromCharacter({ ...saved, tags: [], chatSettings: { outputLevel: 4, thinkingLevel: "none" } });
+    assert.deepEqual(old.chatSettings.modelConfig, { mode: "bulk", outputLevel: 3, thinkingLevel: "low", models: [] });
+    const plain = draftFromCharacter({ ...saved, tags: [] });
+    assert.deepEqual(plain.chatSettings.modelConfig, { mode: "bulk", outputLevel: 1, thinkingLevel: "low", models: [] });
   });
 });

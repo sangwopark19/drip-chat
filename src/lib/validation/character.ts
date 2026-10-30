@@ -18,6 +18,7 @@ import {
 import { COVER_LABEL } from "@/lib/chat-format";
 import { IMAGE_CODE_MAX, IMAGE_CODE_RE } from "@/lib/chat-markdown";
 import { isSeedImagePath } from "@/lib/seed-images";
+import { legacyMultiplier, legacyThinkingEffort } from "@/lib/model-output";
 import { DEFAULT_SYSTEM_TEMPLATE, isSystemTemplate, promptMaxFor, SYSTEM_TEMPLATES } from "@/lib/system-template";
 
 /*
@@ -209,6 +210,23 @@ export const DEFAULT_MODEL_CONFIG: DraftModelConfig = {
   thinkingLevel: DEFAULT_THINKING_EFFORT,
   models: [],
 };
+
+/**
+ * 저장된 권장 출력량. 2026-10-30 전 캐릭터·스냅샷은 modelConfig 없이 답변 길이 단계(outputLevel 1~4)·생각 수준만 있으므로
+ * 채팅이 쓰는 것과 같은 변환(lib/model-output.ts의 legacyMultiplier·legacyThinkingEffort)으로 옮긴다. 둘 다 없으면 undefined.
+ */
+export function modelConfigFrom(settings: { modelConfig?: unknown; outputLevel?: unknown; thinkingLevel?: unknown } | null | undefined) {
+  const parsed = modelConfigSchema.safeParse(settings?.modelConfig);
+  if (parsed.success) return parsed.data;
+  const outputLevel = legacyMultiplier(settings?.outputLevel);
+  const thinkingLevel = legacyThinkingEffort(settings?.thinkingLevel);
+  if (outputLevel === null && thinkingLevel === null) return undefined;
+  return {
+    ...DEFAULT_MODEL_CONFIG,
+    outputLevel: outputLevel ?? DEFAULT_MODEL_CONFIG.outputLevel,
+    thinkingLevel: thinkingLevel ?? DEFAULT_MODEL_CONFIG.thinkingLevel,
+  };
+}
 
 const chatSettingsSchema = z
   .object({
@@ -496,7 +514,9 @@ function withPairingTags(tags: string[], pairing: string | undefined, categoryId
     ...((pairing === "bl" || pairing === "both") && categoryId !== "bl" && !has("BL") ? ["BL"] : []),
     ...((pairing === "hl" || pairing === "both") && !has("HL") ? ["HL"] : []),
   ];
-  return [...tags, ...needed].slice(0, Math.max(CHARACTER_TAGS_MAX, tags.length));
+  // 태그가 이미 10개면 앞에 붙인 관계 장르 태그로 11개가 되고, 저장 검사(최대 10개)가 제작자에게 하나를 지우게 한다.
+  // 관계 장르 태그를 조용히 잘라 내면 다시 저장할 때 관계 장르가 '커플링 없음'으로 바뀐다.
+  return [...needed, ...tags];
 }
 
 const pick = <T extends string>(values: readonly T[], value: string, fallback: T): T =>
@@ -590,7 +610,7 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
     isAdult: c.isAdult,
     recommendedModel: c.recommendedModel,
     chatSettings: {
-      modelConfig: c.chatSettings.modelConfig ?? DEFAULT_MODEL_CONFIG,
+      modelConfig: modelConfigFrom(c.chatSettings) ?? DEFAULT_MODEL_CONFIG,
       // 이전 캐릭터는 지정하지 않으면 15개까지 늘릴 수 있었다.
       lorebookMax: Math.min(LOREBOOK_MAX_LIMIT, Math.max(DRAFT_LIMITS.lorebookLimitMin, lorebookMax ?? LOREBOOK_MAX_LIMIT)),
     },
@@ -602,6 +622,47 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
  * 임시 저장 스냅샷·불러온 데이터 등 형식이 오래됐을 수 있는 폼을 초안으로 되살린다.
  * 검증에 실패하면 알 수 있는 항목만 빈 초안에 덮어쓴다. 이전 형식 스냅샷(상세 정보 문자열·시작 상황 날짜)은 새 형식으로 옮긴다.
  */
+/**
+ * 스냅샷 복구용 2026-10-30 전 한도(시작 상황 5개·제목 40·첫 상황·첫 대사 2,000·플레이 가이드 1,000, 로어북 50개·키워드 10개×30·내용 1,000,
+ * 상세 정보 200자). 새 한도를 넘는 예전 값 하나 때문에 시작 상황·로어북 전체를 잃지 않게 이 범위면 그대로 살린다.
+ */
+const legacyString = (max: number) => z.string().trim().max(max);
+const LEGACY_RECOVERY: Record<string, z.ZodType> = {
+  details: z.object({
+    info: legacyString(DRAFT_LIMITS.detailInfo).optional(),
+    height: legacyString(200).optional(),
+    weight: legacyString(200).optional(),
+    jobs: z.array(legacyString(200)).max(DRAFT_LIMITS.detailTags).optional(),
+    interestTags: z.array(legacyString(200)).max(DRAFT_LIMITS.detailTags).optional(),
+    likeTags: z.array(legacyString(200)).max(DRAFT_LIMITS.detailTags).optional(),
+    dislikeTags: z.array(legacyString(200)).max(DRAFT_LIMITS.detailTags).optional(),
+    date: legacyString(200).optional(),
+    location: legacyString(200).optional(),
+  }),
+  scenarios: z
+    .array(
+      z.object({
+        id: idSchema,
+        title: legacyString(40),
+        situation: legacyString(2000),
+        firstMessage: legacyString(2000),
+        playGuide: legacyString(1000),
+        replySuggestions: z.array(legacyString(DRAFT_LIMITS.replySuggestion)).max(DRAFT_LIMITS.replySuggestions),
+      }),
+    )
+    .max(5),
+  keywordBooks: z
+    .array(
+      z.object({
+        id: idSchema,
+        title: legacyString(DRAFT_LIMITS.lorebookTitle).default(""),
+        keywords: z.array(legacyString(30)).max(10),
+        content: legacyString(1000),
+      }),
+    )
+    .max(50),
+};
+
 export function draftFromUnknown(data: unknown): CharacterDraft {
   const base = emptyDraft();
   if (!data || typeof data !== "object") return base;
@@ -628,8 +689,8 @@ export function draftFromUnknown(data: unknown): CharacterDraft {
     }));
   }
   if (source.chatSettings && typeof source.chatSettings === "object") {
-    const { modelConfig, lorebookMax } = source.chatSettings as Record<string, unknown>;
-    source.chatSettings = { modelConfig, lorebookMax };
+    const settings = source.chatSettings as Record<string, unknown>;
+    source.chatSettings = { modelConfig: modelConfigFrom(settings), lorebookMax: settings.lorebookMax };
   }
 
   const parsed = characterDraftSchema.safeParse(source);
@@ -640,6 +701,11 @@ export function draftFromUnknown(data: unknown): CharacterDraft {
     if (!(key in source)) continue;
     const parsedField = field.safeParse(source[key]);
     if (parsedField.success) recovered[key] = parsedField.data;
+    else {
+      // 투킷 한도로 줄기 전에 저장한 값은 버리지 않고 남겨 둔다(편집 화면이 한도 초과를 보여 주고 등록·저장 검사가 줄이게 한다).
+      const legacy = LEGACY_RECOVERY[key]?.safeParse(source[key]);
+      if (legacy?.success) recovered[key] = legacy.data;
+    }
   }
   return withScenario({ ...base, ...(recovered as Partial<CharacterDraft>) });
 }
