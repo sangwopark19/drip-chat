@@ -63,7 +63,7 @@ async function MeContent() {
     { href: "/likes", label: "관심 캐릭터", hint: "좋아요한 캐릭터 모아 보기", icon: Heart },
     { href: "/following", label: "팔로잉 크리에이터 캐릭터", hint: "팔로우한 작가의 새 캐릭터", icon: UserPlus },
     { href: "/my/characters", label: "캐릭터 관리", hint: "만든 캐릭터·임시 저장·통계", icon: Sparkles },
-    { href: "/ai-image", label: "AI 이미지", hint: "프로·일반 생성", icon: ImagePlus },
+    { href: "/ai-image", label: "AI 이미지", hint: "그림체 고르고 장면 적어 만들기", icon: ImagePlus },
     { href: "/me/donations", label: "나의 후원", hint: "보낸 후원·받은 후원", icon: Gift },
     { href: "/me/earnings", label: "나의 수익", hint: `보유 ${me.stars.toLocaleString()}${STAR_NAME}`, icon: Star },
     { href: "/creator-club", label: "크리에이터 클럽", hint: `현재 등급 ${grade.label}`, icon: Crown },
