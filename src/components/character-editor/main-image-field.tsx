@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2, Sparkles, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { DripMark } from "@/components/brand/logo";
+import { AreunMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AiImageOverlay } from "./ai-image-overlay";
@@ -75,7 +75,7 @@ export function MainImageField({
             // eslint-disable-next-line @next/next/no-img-element
             <img src={main.url} alt="대표 이미지" className="size-full object-cover" />
           ) : (
-            <DripMark className="size-10 opacity-40 grayscale" />
+            <AreunMark className="size-10 opacity-40 grayscale" />
           )}
           {uploading && (
             <span className="absolute inset-0 flex items-center justify-center bg-black/60 text-white">

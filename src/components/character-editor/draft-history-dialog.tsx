@@ -4,7 +4,7 @@ import { useEffect, useState, useTransition } from "react";
 import { Check, FileClock, Loader2, Megaphone } from "lucide-react";
 import { toast } from "sonner";
 import { deleteDraftSnapshot, getDraftSnapshot, listDraftSnapshots, type DraftSnapshotItem } from "@/app/(main)/character/actions";
-import { DripMark } from "@/components/brand/logo";
+import { AreunMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -191,7 +191,7 @@ export function DraftHistoryDialog({
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={thumb} alt="" className="size-full object-cover" />
                         ) : (
-                          <DripMark className="size-6 opacity-40 grayscale" />
+                          <AreunMark className="size-6 opacity-40 grayscale" />
                         )}
                       </span>
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
