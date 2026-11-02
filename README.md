@@ -76,8 +76,8 @@ pnpm dev
 | `RESEND_API_KEY`, `MAIL_FROM` |  | 비밀번호 재설정·이메일 인증 메일. 없으면 서버 로그에 링크 |
 | `CRON_SECRET` | 운영 ✓ | `/api/cron/daily` 호출 인증 (Vercel Cron이 자동으로 붙인다) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |  | Google 로그인 |
-| `NEXT_PUBLIC_COMPANY_NAME`, `_CEO`, `_REG_NO`, `_ADDRESS`, `_PHONE`, `_EMAIL`, `_ECOMMERCE_NO` |  | 푸터·정책의 사업자 정보 (없으면 "준비 중"). 카드사 심사는 상호·대표자·사업자등록번호·주소·유선 대표전화를 사업자등록증과 같게 요구한다 |
-| `NEXT_PUBLIC_SUPPORT_EMAIL` |  | 마이페이지 고객센터 메일 |
+| `NEXT_PUBLIC_COMPANY_NAME`, `_CEO`, `_REG_NO`, `_ADDRESS`, `_PHONE`, `_EMAIL`, `_ECOMMERCE_NO` |  | 푸터·정책의 사업자 정보 (없으면 "준비 중", `_ECOMMERCE_NO`만 칸을 숨김). 카드사 심사는 상호·대표자·사업자등록번호·주소·유선 대표전화를 사업자등록증과 같게 요구한다. 호스팅서비스 제공자(Vercel Inc.)는 `src/components/legal/company.ts` 상수이고, 사업자등록번호 옆에 공정위 사업자정보 공개페이지 링크가 붙는다 |
+| `NEXT_PUBLIC_SUPPORT_EMAIL` |  | 마이페이지 고객센터 메일 (없으면 `NEXT_PUBLIC_COMPANY_EMAIL`) |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | 시드 ✓ | 시드로 만드는 관리자 계정 |
 | `NEXT_DIST_DIR` |  | 빌드 폴더 (기본 `.next`) |
 | `MOCK_CHUNK_DELAY_MS` |  | 개발용: 모의 모델(키 없음)의 조각 간격 ms (기본 25). 생성 도중 새로고침·중단을 손으로 확인할 때 늘린다 |
@@ -115,5 +115,5 @@ PR과 `main` 푸시마다 GitHub Actions CI가 `lint`·`typecheck`·`test`·`bui
 - **실결제 계약**: 한국결제네트웍스(KPN) 퍼스트페이와 계약 중입니다(카드사 서브몰 심사 후 실 MID 발급). 발급받은 `FIRSTPAY_MX_ID`·`FIRSTPAY_PASS_KEY`와 `FIRSTPAY_ENV=product`를 넣으면 실결제가 열리고, 그 전에는 개발계로 관리자·`FIRSTPAY_TEST_EMAILS` 계정만 결제를 시험할 수 있습니다. 자동 충전은 KPN 정기결제(빌키)로 연동돼 있어 카드사 심사에서 정기결제도 함께 신청합니다(개발계에서는 같은 계정 제한으로 카드 등록·자동 결제를 시험). 청약철회·환불은 고객센터와 결제사 관리 화면에서 처리합니다.
 - **본인인증**: 성인 인증은 휴대폰 본인확인(NICE평가정보)으로만 하고 1년마다 다시 확인합니다. NICE 계약 후 앱 키를 받아 `IDENTITY_PROVIDER=nice`와 키를 넣어야 켜집니다. NICE 어댑터(`src/lib/identity/nice.ts`)는 공개 구현 사례를 따랐으므로 계약 후 테스트 키로 결과 필드·콜백 파라미터를 확인합니다. 로컬에서는 `IDENTITY_PROVIDER=mock`으로 흐름을 확인합니다.
 - **메일 발송**: `RESEND_API_KEY`와 발신 도메인(SPF·DKIM)을 설정해야 비밀번호 재설정·이메일 인증 메일이 실제로 나갑니다.
-- **법무 검토**: 정책 7종(`/policy/*`)과 푸터 사업자 정보는 초안입니다. 서비스 전에 검토하고 `NEXT_PUBLIC_COMPANY_*`(유선 대표전화 `_PHONE` 포함)를 채우세요.
+- **법무 검토**: 정책 7종(`/policy/*`)과 푸터 사업자 정보는 초안입니다. 서비스 전에 검토하세요. 운영 사업자 정보는 통신판매업 신고번호(`_ECOMMERCE_NO`)만 비어 있습니다(신고 뒤 넣고 다시 배포).
 - **콘텐츠 모더레이션 고도화**: 캐릭터 자동 심사는 텍스트만 봅니다. 이미지 분류·출력 필터링은 추가 과제입니다.

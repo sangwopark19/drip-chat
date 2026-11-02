@@ -4,7 +4,7 @@
 
 | 구성 요소 | 값 |
 | --- | --- |
-| 운영 주소 | https://drip-chat.vercel.app |
+| 운영 주소 | https://areun.ai (서비스 이름 아른, `www`는 308로 이동). 같은 운영 배포가 https://drip-chat.vercel.app 에도 붙어 있다 |
 | Vercel 프로젝트 | `drip-chat` (팀 `sangwopark19icons-1055s-projects`) |
 | Supabase 프로젝트 | `drip-chat` (ref `utgemtckjvoozibmttai`, 서울 `ap-northeast-2`, Micro) |
 | DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement 사용 안 함). postgres.js가 한 연결에 쿼리를 겹쳐 보내면(pipelining) 풀러가 응답을 잃어 요청이 멈추므로, 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`). `max_pipeline: 0`은 postgres.js 3.4.9에서 모든 트랜잭션을 깨뜨리므로 쓰지 않는다 |
@@ -19,10 +19,10 @@
 비밀값은 Vercel에만 저장하고 저장소에 넣지 않습니다. `vercel env ls production`으로 목록을 확인할 수 있습니다.
 
 - 비밀: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `VENICE_API_KEY`, `FIRSTPAY_PASS_KEY`(지금은 개발자센터 공개 테스트 값)
-- 일반: `BETTER_AUTH_URL=https://drip-chat.vercel.app`, `DATABASE_POOL_MAX=5`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다), `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_TEST_EMAILS`(KPN에 준 심사용 TEST 계정), `NEXT_PUBLIC_COMPANY_NAME`·`_CEO`·`_REG_NO`·`_ADDRESS`(사업자등록증 기준)
+- 일반: `BETTER_AUTH_URL=https://areun.ai`, `BETTER_AUTH_TRUSTED_ORIGINS`(인증을 받을 다른 운영 주소), `DATABASE_POOL_MAX=5`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다), `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_TEST_EMAILS`(KPN에 준 심사용 TEST 계정), `NEXT_PUBLIC_COMPANY_NAME`·`_CEO`·`_REG_NO`·`_ADDRESS`(사업자등록증 기준)·`_PHONE`(대표전화)·`_EMAIL`(`support@areun.ai`, 마이페이지 고객센터·정책 문의처로도 쓴다)
 - 성인 인증(NICE 계약 후): `IDENTITY_PROVIDER=nice`, 비밀 `NICE_CLIENT_ID`·`NICE_CLIENT_SECRET`·`NICE_PRODUCT_ID`·`IDENTITY_HASH_SECRET`(`openssl rand -base64 32`, 한 번 정하면 바꾸지 않음). 없으면 이용자 화면의 성인 인증 버튼이 '준비 중'이고 아무도 새로 성인 인증할 수 없습니다. 아래 '성인 인증(휴대폰 본인확인) 켜기' 참고
-- 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `FIRSTPAY_ENV=product`(실 MID·passKey로 바꿀 때), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_COMPANY_PHONE`(유선 대표전화, 카드사 심사 필수)·`_EMAIL`·`_ECOMMERCE_NO`, `NEXT_PUBLIC_SUPPORT_EMAIL`
-- KPN 심사 기간(실 MID 발급 전)에는 개발계 테스트 값(`FIRSTPAY_MX_ID=testcorp`, 개발자센터 공개 passKey, `FIRSTPAY_ENV` 비움)과 `FIRSTPAY_TEST_EMAILS`(심사용 TEST 계정)를 넣으면 그 계정과 관리자만 KPN 결제창을 볼 수 있고 실제로 청구되지 않습니다. 실 MID를 받으면 값을 바꾸고 `FIRSTPAY_ENV=product`로 둡니다. 카드사 심사는 사이트 하단 사업자 정보(상호·대표자·사업자등록번호·주소·유선 대표전화)도 확인하므로 `NEXT_PUBLIC_COMPANY_*`를 함께 채웁니다(빌드 때 들어가므로 다시 배포).
+- 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `FIRSTPAY_ENV=product`(실 MID·passKey로 바꿀 때), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_COMPANY_ECOMMERCE_NO`(통신판매업 신고 뒤. 없으면 하단·정책에서 그 칸을 숨긴다), `NEXT_PUBLIC_SUPPORT_EMAIL`(고객센터만 다른 주소로 둘 때)
+- KPN 심사 기간(실 MID 발급 전)에는 개발계 테스트 값(`FIRSTPAY_MX_ID=testcorp`, 개발자센터 공개 passKey, `FIRSTPAY_ENV` 비움)과 `FIRSTPAY_TEST_EMAILS`(심사용 TEST 계정)를 넣으면 그 계정과 관리자만 KPN 결제창을 볼 수 있고 실제로 청구되지 않습니다. 실 MID를 받으면 값을 바꾸고 `FIRSTPAY_ENV=product`로 둡니다. 카드사 심사는 사이트 하단 사업자 정보(상호·대표자·사업자등록번호·주소·유선 대표전화)도 확인하므로 `NEXT_PUBLIC_COMPANY_*`를 함께 채웁니다(빌드 때 들어가므로 다시 배포). 하단에는 전자상거래법이 요구하는 호스팅서비스 제공자 상호(시행령 제11조의4, `company.ts` 상수 `Vercel Inc.`)와 공정위 사업자정보 공개페이지 링크(시행규칙 제7조 제2항)도 함께 나옵니다.
 
 값을 바꾼 뒤에는 다시 배포해야 반영됩니다([배포 절차](#배포-절차)의 '환경 변수를 바꾼 뒤').
 
@@ -136,7 +136,7 @@
 성인 인증은 청소년보호법 시행령 제17조 수단인 휴대폰 본인확인(NICE평가정보)으로만 하고, 확인 후 1년이 지나면 다시 확인합니다(설계: `docs/research/reports/드립챗 성인 인증 본인확인 전환 준비.md`, 로컬 파일).
 
 1. NICE 도입 문의 때 서면으로 확인합니다: 성인 AI 캐릭터 채팅 사이트 가입 가능 여부, 통합형 API의 서버 IP 등록 필요 여부(필요하면 Vercel Static IPs, Pro 프로젝트당 월 100달러), 요금·VAT·실패 건 과금, **CI 미수신·DI 수신** 구성, 테스트 키 시점.
-2. 계약 후 NICE API 포털에서 앱을 등록해 클라이언트 ID·시크릿·상품 ID를 받고, 본인확인 결과 수신 주소(returnurl)로 `https://<운영 도메인>/api/identity/callback/nice`를 씁니다(사이트 도메인 등록이 필요하면 함께 등록).
+2. 계약 후 NICE API 포털에서 앱을 등록해 클라이언트 ID·시크릿·상품 ID를 받고, 본인확인 결과 수신 주소(returnurl)로 `https://areun.ai/api/identity/callback/nice`를 씁니다(앱이 `BETTER_AUTH_URL`로 만든다. 사이트 도메인 등록이 필요하면 함께 등록). 로그인 쿠키는 도메인마다 따로라 `drip-chat.vercel.app`에서 시작한 본인확인은 결과가 `areun.ai`로 돌아와 로그인부터 다시 하게 되고, 그 인증(유료 1건)은 반영되지 않습니다. 켜기 전에 예전 주소를 `areun.ai`로 넘기거나 본인확인을 `areun.ai`에서만 시작하게 합니다.
 3. 위 환경 변수를 Vercel Production에 먼저 넣은 뒤, 이 기능이 병합된 `main` 커밋을 [운영 반영 워크플로](#운영-반영-워크플로-기본)로 반영합니다. 워크플로가 승격 전에 0011을 적용합니다. 배포는 만들어질 때의 환경 변수를 쓰므로, 이미 만들어진 배포 뒤에 값을 넣었다면 '환경 변수를 바꾼 뒤' 절차로 다시 배포합니다.
 4. 테스트 키로 실제 휴대폰 인증을 해 봅니다. 어댑터(`src/lib/identity/nice.ts`)는 공개 구현 사례를 따랐으므로 결과 필드(`resultcode`·`requestno`·`birthdate`·`di`), 콜백 쿼리(`token_version_id`·`enc_data`·`integrity_value`), 표준창 옵션(`authtype: "M"`, `popupyn: "N"`, `methodtype: "get"`)을 공식 개발가이드와 대조하고 다르면 고칩니다. 확인 화면: `/settings/safety` → 결과 표시, `/admin/adult` 본인확인 기록.
 5. 예전 관리자 승인 계정(`/admin/adult`의 '예전 승인(무효)')에게 다시 인증해 달라는 공지·알림을 보냅니다. 예전 출생연도 신청 표(`adult_verifications`)와 `user.adult_verified`는 분쟁 대비로 30일 둔 뒤 별도 마이그레이션으로 지웁니다(처리방침도 그때 확인).
