@@ -130,7 +130,7 @@ export function AssetTab({
 
   function addFromAi(url: string) {
     if (target.kind === "replace") return replace(target.index, url);
-    if (append([{ url, emotion: "" }])) toast.success("캐릭터 에셋에 업로드 완료됐어요");
+    if (append([{ url, emotion: "" }])) toast.success("에셋에 넣었어요. 감정을 골라 주세요");
   }
 
   function addFromLibrary(urls: string[]) {

@@ -10,7 +10,7 @@ import { editImage, generateImage, PIXEL_SIZES, VeniceMediaError, type Generated
 import { checkBadges } from "@/lib/badges";
 import { POINT_NAME } from "@/lib/config";
 import { IMAGE_MAX_COUNT, imageStylePrompt, normalizeImageStyle } from "@/lib/image-styles";
-import { getWallet, InsufficientPointsError, kstDay, refundPoints, spendPoints } from "@/lib/points";
+import { getWallet, InsufficientPointsError, kstDay, partialSpend, refundPoints, spendPoints } from "@/lib/points";
 import { releaseRateLimit, rateLimit } from "@/lib/rate-limit";
 import { getAdultContentLevel, getSetting } from "@/lib/settings";
 import { storage } from "@/lib/storage";
@@ -392,8 +392,8 @@ export async function generateImages(input: GenerateImagesInput) {
   let balance = spent.balance;
   let refundPaid = 0;
   if (failed > 0 && unit > 0) {
-    // 충전 드립만 썼으므로 실패한 몫은 충전 드립으로 돌려준다. 모두 실패하면 차감한 묶음에 그대로 되돌린다.
-    const refund = failed === total ? spent : { paid: unit * failed, bonus: 0 };
+    // 실패한 몫은 차감한 묶음에 되돌린다(충전·개발용 드립의 종류가 바뀌지 않게, 나중에 쓴 묶음부터).
+    const refund = failed === total ? spent : partialSpend(spent, unit * failed);
     refundPaid = refund.paid;
     balance = await refundPoints(input.userId, refund, `이미지 생성 실패 환불 ${failed}장`);
   }
@@ -408,7 +408,7 @@ export async function generateImages(input: GenerateImagesInput) {
     throw new ImageGenerationError(message, 502, "GENERATION_FAILED");
   }
   await checkBadges(input.userId, "image");
-  const { paid: paidBalance } = await getWallet(input.userId);
+  const { imageUsable: paidBalance } = await getWallet(input.userId);
   return { batchId, images: results, balance, paidBalance, unitCost: unit, failed, model: { id: model.id, name: model.name }, aspectRatio };
 }
 

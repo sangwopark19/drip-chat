@@ -3,14 +3,18 @@ import { describe, it } from "node:test";
 import { CHECKIN_REWARD } from "@/lib/config";
 import {
   checkinRewardFor,
+  DEFAULT_ATTENDANCE_BONUSES,
   DEFAULT_ROULETTE_SLOTS,
-  DEFAULT_STREAK_BONUSES,
+  DEFAULT_STEP_UP_RATES,
+  formatAttendanceBonuses,
   formatRouletteSlots,
-  formatStreakBonuses,
-  nextStreakBonus,
+  formatStepUpRates,
+  nextAttendanceBonus,
+  parseAttendanceBonuses,
   parseRouletteSlots,
-  parseStreakBonuses,
+  parseStepUpRates,
   rouletteSummary,
+  stepUpRateFor,
 } from "@/lib/rewards-config";
 
 describe("룰렛 칸 형식", () => {
@@ -18,16 +22,16 @@ describe("룰렛 칸 형식", () => {
     const parsed = parseRouletteSlots(DEFAULT_ROULETTE_SLOTS);
     assert.ok(parsed.ok);
     assert.equal(parsed.value.length, 7);
-    assert.deepEqual(parsed.value[6], { amount: 10000, weight: 0.5 });
+    assert.deepEqual(parsed.value[6], { amount: 1000, weight: 0.5 });
     assert.equal(formatRouletteSlots(parsed.value), DEFAULT_ROULETTE_SLOTS);
   });
 
-  it("기본값의 한 번 평균은 약 380드립, 최대 10,000드립이다", () => {
+  it("기본값의 한 번 평균은 100드립(정책안 v2.8 '기대값 100 안팎'), 최대 1,000드립이다", () => {
     const parsed = parseRouletteSlots(DEFAULT_ROULETTE_SLOTS);
     assert.ok(parsed.ok);
     const { expected, max } = rouletteSummary(parsed.value);
-    assert.equal(Math.round(expected), 380);
-    assert.equal(max, 10000);
+    assert.equal(Math.round(expected), 100);
+    assert.equal(max, 1000);
   });
 
   it("줄바꿈·공백을 허용하고 형식이 틀리면 거절한다", () => {
@@ -40,40 +44,57 @@ describe("룰렛 칸 형식", () => {
   });
 });
 
-describe("연속 출석 보너스 형식", () => {
+describe("누적 출석 보너스 형식", () => {
   it("기본값을 읽고 일수 순으로 정리한다", () => {
-    const parsed = parseStreakBonuses("7:700, 3:200");
+    const parsed = parseAttendanceBonuses("28:700, 7:300, 14:500");
     assert.ok(parsed.ok);
-    assert.deepEqual(parsed.value, [
-      { day: 3, bonus: 200 },
-      { day: 7, bonus: 700 },
-    ]);
-    assert.equal(formatStreakBonuses(parsed.value), DEFAULT_STREAK_BONUSES);
+    assert.deepEqual(
+      parsed.value.map((b) => b.day),
+      [7, 14, 28],
+    );
+    assert.equal(formatAttendanceBonuses(parsed.value), DEFAULT_ATTENDANCE_BONUSES);
   });
 
-  it("1일·중복 일수·0 보너스를 거절한다", () => {
-    for (const bad of ["", "1:100", "3:200, 3:300", "3:0", "3:-1", "400:10"]) {
-      assert.equal(parseStreakBonuses(bad).ok, false, bad);
+  it("1일·29일 이상(없는 달이 있음)·중복 일수·0 보너스를 거절한다", () => {
+    for (const bad of ["", "1:100", "29:100", "7:200, 7:300", "7:0", "7:-1"]) {
+      assert.equal(parseAttendanceBonuses(bad).ok, false, bad);
+    }
+  });
+});
+
+describe("충전 스텝업 형식", () => {
+  it("기본값을 읽고, 이달 n번째 충전에 가장 가까운 아래 단계 비율을 쓴다", () => {
+    const parsed = parseStepUpRates(DEFAULT_STEP_UP_RATES);
+    assert.ok(parsed.ok);
+    assert.equal(formatStepUpRates(parsed.value), DEFAULT_STEP_UP_RATES);
+    assert.deepEqual([1, 2, 3, 4, 9].map((n) => stepUpRateFor(n, parsed.value)), [0, 2, 3, 5, 5]);
+  });
+
+  it("첫 충전 단계·25% 초과·소수 둘째 자리를 거절한다", () => {
+    for (const bad of ["", "1:2", "2:26", "2:1.25", "2:0", "2:3, 2:4"]) {
+      assert.equal(parseStepUpRates(bad).ok, false, bad);
     }
   });
 });
 
 describe("출석 보상", () => {
   const bonuses = [
-    { day: 3, bonus: 200 },
-    { day: 7, bonus: 700 },
+    { day: 7, bonus: 300 },
+    { day: 14, bonus: 500 },
+    { day: 28, bonus: 700 },
   ];
 
-  it("연속 출석 보너스가 꺼져 있으면(빈 목록) 기본 보상만 준다", () => {
-    assert.deepEqual(checkinRewardFor(21, false, []), { base: CHECKIN_REWARD, streakBonus: 0, plus: 0, total: CHECKIN_REWARD });
-    assert.equal(nextStreakBonus(2, []), null);
+  it("누적 출석 보너스가 꺼져 있으면(빈 목록) 기본 보상만 준다", () => {
+    assert.deepEqual(checkinRewardFor(7, false, []), { base: CHECKIN_REWARD, attendanceBonus: 0, plus: 0, total: CHECKIN_REWARD });
+    assert.equal(nextAttendanceBonus(2, []), null);
   });
 
-  it("켜져 있으면 배수가 되는 날 더하고, 겹치는 날은 합친다", () => {
-    assert.equal(checkinRewardFor(3, false, bonuses).streakBonus, 200);
-    assert.equal(checkinRewardFor(21, false, bonuses).streakBonus, 900);
-    assert.equal(checkinRewardFor(4, false, bonuses).streakBonus, 0);
-    assert.deepEqual(nextStreakBonus(5, bonuses), { inDays: 1, day: 6, bonus: 200 });
-    assert.deepEqual(nextStreakBonus(20, bonuses), { inDays: 1, day: 21, bonus: 900 });
+  it("켜져 있으면 이달 누적 일수가 정한 날과 같을 때만 더한다(배수가 아니다)", () => {
+    assert.equal(checkinRewardFor(7, false, bonuses).attendanceBonus, 300);
+    assert.equal(checkinRewardFor(21, false, bonuses).attendanceBonus, 0);
+    assert.equal(checkinRewardFor(28, false, bonuses).attendanceBonus, 700);
+    assert.deepEqual(nextAttendanceBonus(5, bonuses), { inDays: 2, day: 7, bonus: 300 });
+    assert.deepEqual(nextAttendanceBonus(14, bonuses), { inDays: 14, day: 28, bonus: 700 });
+    assert.equal(nextAttendanceBonus(28, bonuses), null);
   });
 });

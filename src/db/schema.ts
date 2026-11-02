@@ -1009,7 +1009,10 @@ export const couponRedemptions = pgTable(
   (t) => [primaryKey({ columns: [t.code, t.userId] })],
 ).enableRLS();
 
-/** 추천인: 가입자(referee)마다 추천인은 한 명 */
+/**
+ * 추천인: 가입자(referee)마다 추천인은 한 명.
+ * 보상은 코드를 등록할 때가 아니라 가입자의 첫 실결제 때 양쪽에 준다(2026-11 정책안 v2.8, lib/referrals.ts). rewardedAt이 있으면 지급을 마쳤다.
+ */
 export const referrals = pgTable(
   "referrals",
   {
@@ -1020,6 +1023,8 @@ export const referrals = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    /** 가입자가 첫 실결제를 해 보상을 준 시각. 2026-11 전 등록분은 그때 바로 받았으므로 created_at으로 채운다(마이그레이션) */
+    rewardedAt: timestamp("rewarded_at", { withTimezone: true, precision: 3 }),
   },
   (t) => [index("referrals_referrer_idx").on(t.referrerId)],
 ).enableRLS();
@@ -1046,6 +1051,8 @@ export const orders = pgTable(
     failReason: text("fail_reason"),
     /** 자동 충전으로 만들어진 주문 */
     auto: boolean("auto").notNull().default(false),
+    /** 이 주문에 붙여 준 충전 보너스 드립(상품 보너스 + 충전 스텝업). 결제 1건 보너스 합산 상한(25%) 계산에 쓴다 */
+    bonusAmount: integer("bonus_amount").notNull().default(0),
     paidAt: timestamp("paid_at", { withTimezone: true, precision: 3 }),
     ...timestamps,
   },

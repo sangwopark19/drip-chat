@@ -227,7 +227,7 @@ export async function POST(req: Request) {
         return errorResponse(
           402,
           character.nonCommercial
-            ? `이 캐릭터는 보너스 ${POINT_NAME}이나 무료 모델로만 대화할 수 있어요. (필요 ${err.required}, 보너스 ${err.balance})`
+            ? `이 캐릭터는 보너스 ${POINT_NAME}으로만 대화할 수 있어요. (필요 ${err.required}, 보너스 ${err.balance})`
             : `${POINT_NAME}이 부족해요. (필요 ${err.required}, 보유 ${err.balance})`,
           character.nonCommercial ? "BONUS_ONLY" : "INSUFFICIENT_POINTS",
         );

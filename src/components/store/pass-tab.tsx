@@ -44,7 +44,7 @@ export async function PassTab({ userId }: { userId: string }) {
 
       {kinds.map((kind) => {
         const Icon = KIND_ICON[kind];
-        const products = PASS_PRODUCTS.filter((p) => p.kind === kind);
+        const products = PASS_PRODUCTS.filter((p) => p.kind === kind && p.onSale);
         if (products.length === 0) return null;
         const mine = ownedByKind.get(kind);
         return (

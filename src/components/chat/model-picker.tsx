@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import { Check, ChevronDown, Cpu, Infinity as InfinityIcon } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { FREE_DAILY_LIMIT, FREE_MEMORY_LIMIT, POINT_NAME } from "@/lib/config";
@@ -124,11 +123,6 @@ export function ModelList({ models, value, onChange, recommendedId, passes }: Li
           })}
         </div>
       ))}
-      {!pass && models.some((m) => m.tier === "standard") && (
-        <Link href="/store?tab=pass" className="mt-1 rounded-lg px-2 py-2 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground">
-          무제한 이용권이 있으면 스탠다드 모델을 기본 차감 없이 쓸 수 있어요 →
-        </Link>
-      )}
     </div>
   );
 }

@@ -89,13 +89,15 @@ export async function RewardsTab({ userId, needsVerify }: { userId: string; need
             친구 초대
           </>
         }
-        description={`친구가 내 초대 코드를 등록하면 나와 친구 모두 ${REFERRAL_REWARD.toLocaleString()}${POINT_NAME}을 받아요. (유효기간 ${REFERRAL_BONUS_DAYS}일)`}
+        description={`친구가 내 초대 코드를 등록하고 첫 결제를 하면 나와 친구 모두 ${REFERRAL_REWARD.toLocaleString()}${POINT_NAME}을 받아요. (유효기간 ${REFERRAL_BONUS_DAYS}일)`}
       >
         <ReferralCard
           code={referral.code}
           invited={referral.invited}
+          waiting={referral.waiting}
           earned={referral.earned}
           referredBy={referral.referredBy?.name ?? null}
+          referredRewarded={referral.referredBy?.rewarded ?? false}
           canEnter={referral.canEnter}
           deadline={referral.deadline}
           pendingCode={pendingCode}

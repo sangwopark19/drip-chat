@@ -17,8 +17,11 @@ export const EVENT_BONUS_DAYS = 7;
 export const CHECKIN_PLUS_BONUS = 1500;
 /* 연속 출석 보너스·룰렛 칸은 관리자 운영 설정(리워드)에서 켜고 금액을 정한다(settings.ts, 기본은 꺼짐). */
 
-/** 추천인 코드 보상: 추천한 사람·가입한 사람 각각 */
-export const REFERRAL_REWARD = 2000;
+/** 개발용 드립(작가 지원) 안내: 운영자 지급 화면에 쓴다 */
+export const DEV_POINTS_NOTE = `개발용 ${POINT_NAME}은 대화·AI 이미지에 쓸 수 있고, 후원·정산·크리에이터 수익에는 들어가지 않아요. 클로즈베타 작가 지원용이에요.`;
+
+/** 친구 초대 보상: 친구가 첫 실결제를 하면 추천한 사람·가입한 사람 각각 (2026-11 정책안 v2.8: 양쪽 합 2,000, lib/referrals.ts) */
+export const REFERRAL_REWARD = 1000;
 /** 추천한 사람이 30일 동안 보상을 받을 수 있는 최대 초대 수 */
 export const REFERRAL_MONTHLY_CAP = 10;
 export const REFERRAL_BONUS_DAYS = 30;
@@ -128,14 +131,19 @@ export const MOCK_PAYMENTS_ENABLED =
 
 export const NICKNAME_MAX = 20;
 
-/** 모의 충전 상품 (실결제 연동 전) */
+/**
+ * 충전 상품. 보너스는 2026-11 정책안 v2.8의 결제 연동 혜택 중 '충전 보너스·스텝업 1.5%'(결제액 대비 AI 원가) 안에 들게
+ * 5·6·8·10%로 줄였다(이전 5·8·10·15%는 상품 비중 가정으로 원가 약 1.7%). 결제 1건 보너스 합산은 BONUS_TOTAL_CAP 이하다.
+ */
 export const CHARGE_PRODUCTS = [
   { id: "drip-1000", amount: 1000, bonus: 0, price: 1000 },
   { id: "drip-5000", amount: 5000, bonus: 250, price: 5000 },
-  { id: "drip-10000", amount: 10000, bonus: 800, price: 10000 },
-  { id: "drip-30000", amount: 30000, bonus: 3000, price: 30000 },
-  { id: "drip-50000", amount: 50000, bonus: 7500, price: 50000 },
+  { id: "drip-10000", amount: 10000, bonus: 600, price: 10000 },
+  { id: "drip-30000", amount: 30000, bonus: 2400, price: 30000 },
+  { id: "drip-50000", amount: 50000, bonus: 5000, price: 50000 },
 ] as const;
+/** 결제 1건에 붙는 보너스 액면 합산 상한(상품 보너스 + 충전 스텝업 + 페이백 위크, 결제 금액 대비). 정책안 v2.8 원칙 */
+export const BONUS_TOTAL_CAP = 0.25;
 
 /**
  * @deprecated 2026-10-27~10-29의 글자 기준 답변 길이 추가 차감. 채팅은 2026-10-30부터 토큰 기준(아래 출력량·생각)으로 받는다.

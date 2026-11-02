@@ -8,7 +8,7 @@ import { getWallet } from "@/lib/points";
 import { listMyImageCharacters, listMyImages, workspaceBatches } from "@/lib/queries/images";
 import { adultContentLevelFor, requireUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "AI 이미지 생성", description: "캐릭터 이미지와 에셋을 AI로 만들어 보세요" };
+export const metadata: Metadata = { title: "AI 이미지 만들기", description: "그림체를 고르고 장면을 적어 캐릭터 그림을 만들어 보세요" };
 
 export default function AiImagePage({ searchParams }: PageProps<"/ai-image">) {
   return (
@@ -58,7 +58,7 @@ async function Workspace({ searchParams }: Pick<PageProps<"/ai-image">, "searchP
       }}
       characters={characters}
       initialBatches={workspaceBatches(images)}
-      initialWallet={{ paid: wallet.paid, bonus: wallet.bonus }}
+      initialWallet={{ paid: wallet.imageUsable, bonus: wallet.bonus }}
       target={target}
     />
   );

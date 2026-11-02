@@ -39,7 +39,7 @@ export function MainImageField({
 
   function applyAi(url: string) {
     pickMain(url);
-    toast.success("대표 이미지로 설정됐어요");
+    toast.success("대표 이미지로 넣었어요");
   }
 
   async function handleFile(file: File | undefined) {
