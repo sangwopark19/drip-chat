@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { DEFAULT_ADULT_CONTENT_LEVEL, parseAdultContentLevel, type AdultContentLevel } from "@/lib/adult-content";
@@ -137,6 +137,22 @@ export async function setSetting<K extends SettingKey>(key: K, value: SettingVal
     .insert(appSettings)
     .values({ key, value })
     .onConflictDoUpdate({ target: appSettings.key, set: { value } });
+}
+
+/** 월 단위 작업이 이 달 처음 실행되면 처리할 수 있는 날(KST 1~3일). 1일 실행이 실패하면 3일까지 다음 일일 cron이 다시 맡는다 */
+export const MONTHLY_RUN_DAYS = 3;
+
+/**
+ * 월 단위 작업(파운딩 유지 판정 등)을 이 달 처음 한 번만 맡는다. 맡았으면 true.
+ * 작업과 같은 트랜잭션(executor)에서 부르면, 작업이 실패해 되돌아갈 때 '이 달 처리함' 표시도 함께 되돌아가 다시 시도할 수 있다.
+ */
+export async function claimMonthlyRun(key: "foundingCheckedMonth", month: string, executor: Executor = db) {
+  const rows = await executor
+    .insert(appSettings)
+    .values({ key, value: month })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value: month }, setWhere: sql`${appSettings.value} <> ${JSON.stringify(month)}::jsonb` })
+    .returning({ key: appSettings.key });
+  return rows.length > 0;
 }
 
 /** 성인 콘텐츠 수위. 저장된 값이 없거나 알 수 없는 값이면 기본값(노골적 수위)이다. */
