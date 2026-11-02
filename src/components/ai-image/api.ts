@@ -1,5 +1,5 @@
-import type { ImageGender } from "./constants";
-import type { GeneratedResult } from "./types";
+import type { ImageGender } from "@/lib/image-styles";
+import type { GeneratedResult, ImageTier } from "./types";
 
 /** POST /api/images/* 오류 (status·code로 충전 유도 등을 구분한다) */
 export class ImageApiError extends Error {
@@ -13,14 +13,15 @@ export class ImageApiError extends Error {
 }
 
 export type GenerateBody = {
+  tier: ImageTier;
   prompt: string;
   keywords: string[];
   gender: ImageGender | "";
   style: string;
   aspectRatio: string;
   count: number;
-  modelId: string | null;
   characterId?: string | null;
+  referenceUrl?: string | null;
   adult: boolean;
 };
 
@@ -59,11 +60,19 @@ export function cssAspect(ratio: string) {
   return w > 0 && h > 0 ? `${w} / ${h}` : "1 / 1";
 }
 
-/** 저장한 프롬프트 앞에 붙은 성별 표현을 떼어 낸다 ("같은 설정으로 다시") */
+/** 저장한 프롬프트 앞에 붙은 성별 표현을 떼어 낸다 (생성 기록을 다시 불러올 때) */
 export function splitGenderPrefix(prompt: string): { gender: ImageGender | null; prompt: string } {
   const match = /^adult (woman|man),\s*/i.exec(prompt);
   if (!match) return { gender: null, prompt };
   return { gender: match[1].toLowerCase() === "woman" ? "female" : "male", prompt: prompt.slice(match[0].length) };
+}
+
+/** 일반 생성 기록의 프롬프트(키워드를 쉼표로 이은 것)를 키워드로 되돌린다 */
+export function splitKeywords(prompt: string) {
+  return prompt
+    .split(",")
+    .map((k) => k.trim())
+    .filter(Boolean);
 }
 
 export function downloadName(id: string, url: string) {

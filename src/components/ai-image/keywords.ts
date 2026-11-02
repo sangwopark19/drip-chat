@@ -1,5 +1,6 @@
 /*
- * 이미지 프롬프트 추천 키워드 (자체 작성). 화면에는 한국어를, 이미지 모델에는 영어 표현을 보낸다.
+ * 일반 생성 추천 키워드 (자체 작성). 고른 한국어 키워드를 그대로 보내고, 그릴 때 서버가 이미지 모델용 영어로 옮긴다.
+ * 영어 표현(value)은 옮김 결과를 맞춰 볼 때 참고로 남겨 둔다.
  */
 
 export type ImageKeyword = { label: string; value: string };
@@ -117,13 +118,19 @@ export const KEYWORD_GROUPS: KeywordGroup[] = [
 ];
 
 /** 그룹에서 n개를 무작위로 뽑는다 ("새로 받기") */
-export function sampleKeywords(group: KeywordGroup, n: number, seed = Math.random()) {
-  const items = [...group.items];
+/** 추천 키워드 맨 앞에 늘 두는 키워드 (투킷 일반 생성과 같다) */
+const BASE_KEYWORDS = ["남자", "여자"];
+
+/** 일반 생성 추천 키워드: 기본 키워드 뒤에 모든 묶음에서 섞어 고른다 (seed가 같으면 같은 결과, 이미 고른 키워드는 뺀다). */
+export function recommendKeywords(n: number, seed: number, exclude: string[]) {
+  const items = [...BASE_KEYWORDS, ...KEYWORD_GROUPS.flatMap((g) => g.items.map((i) => i.label))].filter((k) => !exclude.includes(k));
+  const base = items.filter((k) => BASE_KEYWORDS.includes(k));
+  const rest = items.filter((k) => !BASE_KEYWORDS.includes(k));
   let s = Math.floor(seed * 2 ** 31) || 1;
-  for (let i = items.length - 1; i > 0; i--) {
+  for (let i = rest.length - 1; i > 0; i--) {
     s = (s * 48271) % 2147483647;
     const j = s % (i + 1);
-    [items[i], items[j]] = [items[j], items[i]];
+    [rest[i], rest[j]] = [rest[j], rest[i]];
   }
-  return items.slice(0, n);
+  return [...base, ...rest].slice(0, n);
 }

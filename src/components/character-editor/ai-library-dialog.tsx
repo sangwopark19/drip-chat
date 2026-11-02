@@ -8,15 +8,18 @@ import { listMyLibraryImages } from "@/app/(main)/ai-image/actions";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { IMAGE_STYLES, normalizeImageStyle } from "@/lib/image-styles";
 import type { LibraryImage } from "@/lib/queries/images";
 import { cn } from "@/lib/utils";
 
 const STYLE_ALL = "__all";
+const STYLE_CHIPS = [{ id: STYLE_ALL, label: "전체" }, ...IMAGE_STYLES.map(({ id, label }) => ({ id, label }))];
 type Sort = "latest" | "oldest";
 
 /**
  * 투킷 「AI 라이브러리」: 내가 AI로 만든 이미지를 골라 에셋으로 넣는다.
  * mode="main"이면 한 장만 골라 대표 이미지로 정하고, "replace"면 한 장만 골라 에셋 그림을 바꾼다.
+ * "reference"는 AI 이미지 생성 화면의 레퍼런스 이미지 한 장을 고른다.
  */
 export function AiLibraryDialog({
   open,
@@ -25,19 +28,17 @@ export function AiLibraryDialog({
   remaining,
   allowAdult,
   existingUrls,
-  styles,
   onAdd,
   onGenerate,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  mode?: "asset" | "main" | "replace";
+  mode?: "asset" | "main" | "replace" | "reference";
   remaining: number;
   /** 성인 캐릭터면 성인 이미지도 고를 수 있다 */
   allowAdult: boolean;
   /** 고를 수 없는 이미지 (에셋: 이미 넣은 이미지, 대표: 지금 대표 이미지) */
   existingUrls: string[];
-  styles: { id: string; label: string }[];
   onAdd: (urls: string[]) => void;
   /** 비었을 때 「AI 이미지 생성하기」: 주면 제작 화면의 AI 생성 창을 연다 (없으면 AI 이미지 화면을 새 탭으로) */
   onGenerate?: () => void;
@@ -65,9 +66,8 @@ export function AiLibraryDialog({
   const isMain = mode === "main";
   const single = mode !== "asset";
   const existing = useMemo(() => new Set(existingUrls), [existingUrls]);
-  const styleChips = useMemo(() => [{ id: STYLE_ALL, label: "전체" }, ...styles.filter((s) => s.id)], [styles]);
   const visible = useMemo(() => {
-    const list = (images ?? []).filter((i) => style === STYLE_ALL || i.style === style);
+    const list = (images ?? []).filter((i) => style === STYLE_ALL || normalizeImageStyle(i.style) === style);
     // 서버는 최신순으로 준다.
     return sort === "oldest" ? [...list].reverse() : list;
   }, [images, style, sort]);
@@ -103,7 +103,11 @@ export function AiLibraryDialog({
         <DialogHeader>
           <DialogTitle>AI 라이브러리</DialogTitle>
           <DialogDescription className="sr-only">
-            {isMain ? "AI로 만든 이미지 한 장을 대표 이미지로 정해요." : "AI로 만든 이미지를 골라 에셋으로 넣어요."}
+            {isMain
+              ? "AI로 만든 이미지 한 장을 대표 이미지로 정해요."
+              : mode === "reference"
+                ? "AI로 만든 이미지 한 장을 레퍼런스 이미지로 골라요."
+                : "AI로 만든 이미지를 골라 에셋으로 넣어요."}
           </DialogDescription>
         </DialogHeader>
         {images === null ? (
@@ -154,7 +158,7 @@ export function AiLibraryDialog({
               </Select>
             </div>
             <div className="scrollbar-none -mx-1 flex gap-1.5 overflow-x-auto px-1">
-              {styleChips.map((s) => (
+              {STYLE_CHIPS.map((s) => (
                 <button
                   key={s.id}
                   type="button"
@@ -196,6 +200,9 @@ export function AiLibraryDialog({
                           <img src={img.url} alt="" loading="lazy" className="size-full object-cover" />
                           {img.isAdult && (
                             <span className="absolute left-1 top-1 rounded bg-red-600 px-1 text-[10px] font-bold text-white">19</span>
+                          )}
+                          {img.pro && (
+                            <span className="absolute bottom-0 right-0 rounded-tl-md bg-black/50 px-1.5 py-0.5 text-[10px] text-white">PRO</span>
                           )}
                           <span
                             className={cn(
