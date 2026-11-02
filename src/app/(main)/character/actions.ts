@@ -147,7 +147,7 @@ export async function saveCharacter(
   const now = new Date();
   if (existing?.isExclusive && existing.exclusiveSince && !draft.isExclusive) {
     const unlockAt = new Date(existing.exclusiveSince.getTime() + EXCLUSIVE_LOCK_DAYS * 86_400_000);
-    if (unlockAt > now) return fail(`드립 온리는 ${formatDate(unlockAt)}부터 해제할 수 있어요`);
+    if (unlockAt > now) return fail(`아른 온리는 ${formatDate(unlockAt)}부터 해제할 수 있어요`);
   }
   const exclusiveSince = draft.isExclusive
     ? (existing?.isExclusive ? existing.exclusiveSince : null) ?? (willBePublished ? now : null)

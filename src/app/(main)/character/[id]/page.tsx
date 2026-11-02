@@ -142,7 +142,7 @@ async function CharacterProfile({
             <div className="flex flex-wrap items-center gap-1.5">
               {character.isOfficial && <Badge className="bg-brand text-white">공식</Badge>}
               {character.isAdult && <Badge variant="destructive">19</Badge>}
-              {character.isExclusive && <Badge className="bg-amber-500/20 text-amber-300">드립 온리</Badge>}
+              {character.isExclusive && <Badge className="bg-amber-500/20 text-amber-300">아른 온리</Badge>}
               {character.nonCommercial && <Badge variant="secondary">2차 창작</Badge>}
               {character.category && (
                 <Badge variant="secondary" asChild>

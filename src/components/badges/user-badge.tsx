@@ -56,7 +56,7 @@ export function GradeBadge({ grade, className }: { grade: GradeView | null | und
         className,
       )}
     >
-      {grade.id === "official" ? "공식 크리에이터" : `${grade.label} 크리에이터`}
+      {`${grade.label} 크리에이터`}
     </span>
   );
 }

@@ -64,7 +64,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
     const dripRevenueRatio = Number(values.dripRevenueRatio);
     if (!values.usdKrw.trim() || !(usdKrw > 0)) return void toast.error("환율은 0보다 큰 숫자로 입력하세요");
     if (!values.dripRevenueRatio.trim() || !(dripRevenueRatio >= 0 && dripRevenueRatio <= 1)) {
-      return void toast.error("1드립 실수령은 0~1 사이 숫자로 입력하세요");
+      return void toast.error("1크라운 실수령은 0~1 사이 숫자로 입력하세요");
     }
     if (!/^\d+$/.test(values.foundingCap.trim())) return void toast.error("파운딩 정원은 0 이상의 정수로 입력하세요");
     if (!roulette.ok) return void toast.error(roulette.error);
@@ -249,7 +249,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
           <Field id="grant-until" label="첫 공개 지원금 대상 공개일 (끝)">
             <Input id="grant-until" type="date" value={values.firstPublishGrantUntil} onChange={(e) => set("firstPublishGrantUntil", e.target.value)} />
             <p className="text-xs text-muted-foreground">
-              이 기간에 처음 전체 공개한 작품이 14일 안에 유료 대화 300회·고유 이용자 10명을 넘으면 드립 온리 5만·일반 2만 {STAR_NAME}를 줘요(1인
+              이 기간에 처음 전체 공개한 작품이 14일 안에 유료 대화 300회·고유 이용자 10명을 넘으면 아른 온리 5만·일반 2만 {STAR_NAME}을 줘요(1인
               3작품, 분기 상한 2,000만). 둘 중 하나라도 비우면 주지 않아요.
             </p>
           </Field>
@@ -399,7 +399,7 @@ export function ManualJobs({ yesterday }: { yesterday: string }) {
         <div className="flex flex-col gap-0.5">
           <p className="text-sm font-semibold">크리에이터 수익 정산</p>
           <p className="text-xs text-muted-foreground">
-            그날 다른 사용자가 쓴 유료 {POINT_NAME}으로 {STAR_NAME}를 적립해요. 이미 정산한 캐릭터는 건너뛰어요.
+            그날 다른 사용자가 쓴 유료 {POINT_NAME}으로 {STAR_NAME}을 적립해요. 이미 정산한 캐릭터는 건너뛰어요.
           </p>
         </div>
         <div className="flex gap-2">

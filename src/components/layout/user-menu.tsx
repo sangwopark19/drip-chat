@@ -53,7 +53,7 @@ export function UserMenu({ user }: { user: { id: string; name: string; email: st
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link href="/store">
-            <Coins /> 드립 충전·리워드
+            <Coins /> 크라운 충전·리워드
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>

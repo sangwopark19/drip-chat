@@ -142,7 +142,7 @@ export function MyCharacterList({ items, tab }: { items: MyCharacterItem[]; tab:
                 )}
                 {c.isExclusive && (
                   <span className="flex items-center gap-0.5 rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
-                    <Crown className="size-3" /> 드립 온리
+                    <Crown className="size-3" /> 아른 온리
                   </span>
                 )}
                 {c.isAdult && <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] font-bold text-white">19</span>}

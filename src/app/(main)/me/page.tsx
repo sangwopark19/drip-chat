@@ -112,7 +112,7 @@ async function MeContent() {
             {me.stars.toLocaleString()}
             <span className="ml-1 text-sm font-medium text-muted-foreground">{STAR_NAME}</span>
           </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">스타샵 교환·정산 신청</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">플로린샵 교환·정산 신청</p>
         </Link>
         {/* 결제 등급은 본인에게만 보인다 (정책안 v2.8 원칙) */}
         <Link href="/me/club" className="col-span-2 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] p-4 hover:border-amber-400/60">
@@ -137,7 +137,7 @@ async function MeContent() {
       </Section>
 
       <div className="flex items-center justify-between px-1">
-        <span className="text-xs text-muted-foreground">Drip Chat v{process.env.NEXT_PUBLIC_APP_VERSION ?? "1.0.0"}</span>
+        <span className="text-xs text-muted-foreground">아른 v{process.env.NEXT_PUBLIC_APP_VERSION ?? "1.0.0"}</span>
         <LogoutButton />
       </div>
     </>

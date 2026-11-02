@@ -52,7 +52,7 @@ const BASE_TABS: DiscoverTab[] = [
   { href: "/ranking", label: "랭킹" },
   { href: "/new", label: "신작 랭킹" },
   { href: "/today", label: "오늘 신작" },
-  { href: "/drip-only", label: "드립 온리" },
+  { href: "/drip-only", label: "아른 온리" },
   { href: "/official", label: "공식" },
   { href: "/categories", label: "카테고리", match: ["/category/"] },
   { href: "/tags", label: "태그" },

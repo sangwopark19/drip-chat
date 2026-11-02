@@ -146,7 +146,7 @@ async function give(c: { id: string; creatorId: string; name: string }, kind: st
   if (done) {
     await notify(c.creatorId, {
       type: "reward",
-      title: `${description} ${stars.toLocaleString()}${STAR_NAME}가 적립됐어요`,
+      title: `${description} ${stars.toLocaleString()}${STAR_NAME}이 적립됐어요`,
       body: kind === "first" ? "공개 14일 안에 많은 사람이 대화했어요." : "공개 60일 성과 기준을 넘었어요.",
       href: "/me/earnings",
     });

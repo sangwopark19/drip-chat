@@ -258,11 +258,11 @@ export function CharacterAdminActions({ character: c }: { character: CharacterAd
                 }
               />
               <FlagItem
-                label={c.isExclusive ? "드립 온리 해제" : "드립 온리로 지정"}
+                label={c.isExclusive ? "아른 온리 해제" : "아른 온리로 지정"}
                 onSelect={() =>
                   ask({
-                    title: c.isExclusive ? "드립 온리 해제" : "드립 온리로 지정",
-                    description: "드립 온리 작품은 크리에이터 수익 배분율이 +12%p(공개 후 30일은 +17%p) 우대돼요.",
+                    title: c.isExclusive ? "아른 온리 해제" : "아른 온리로 지정",
+                    description: "아른 온리 작품은 크리에이터 수익 배분율이 +12%p(공개 후 30일은 +17%p) 우대돼요.",
                     confirmLabel: "변경",
                     note: optionalNote,
                     run: (n) => updateCharacterFlags(c.id, { isExclusive: !c.isExclusive }, n),

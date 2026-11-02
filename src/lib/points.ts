@@ -151,7 +151,7 @@ async function expireUserLots(tx: Executor, userId: string, now: Date) {
       bonusAmount: -amount,
       balanceAfter: row.points,
       type: "expire",
-      description: "보너스 드립 유효기간 만료",
+      description: "보너스 크라운 유효기간 만료",
     });
   }
   return amount;

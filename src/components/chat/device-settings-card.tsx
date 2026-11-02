@@ -30,7 +30,7 @@ export function DeviceSettingsCard() {
           <SwitchRow
             id="image-confirm"
             label="장면 이미지 만들기 전에 확인"
-            hint="끄면 이미지 버튼을 누르는 즉시 만들고 드립이 차감돼요."
+            hint="끄면 이미지 버튼을 누르는 즉시 만들고 크라운이 차감돼요."
             checked={!settings.skipImageConfirm}
             onCheckedChange={(v) => settings.set({ skipImageConfirm: !v })}
           />

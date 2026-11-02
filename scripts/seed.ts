@@ -58,7 +58,7 @@ async function ensureUser(opts: { email: string; name: string; password: string;
     userId: id,
     password: await hashPassword(opts.password),
   });
-  await grantPoints(id, SIGNUP_BONUS, "signup", "가입 축하 드립", { expiresInDays: null });
+  await grantPoints(id, SIGNUP_BONUS, "signup", "가입 축하 크라운", { expiresInDays: null });
   return id;
 }
 
@@ -122,7 +122,7 @@ async function main() {
   const adminEmail = process.env.SEED_ADMIN_EMAIL ?? "admin@drip.local";
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;
   if (!adminPassword) throw new Error(".env.local 에 SEED_ADMIN_PASSWORD 를 설정하세요");
-  const adminId = await ensureUser({ email: adminEmail, name: "드립 관리자", password: adminPassword, role: "admin" });
+  const adminId = await ensureUser({ email: adminEmail, name: "아른 관리자", password: adminPassword, role: "admin" });
 
   const creatorIds: Record<string, string> = {};
   for (const c of CREATORS) {

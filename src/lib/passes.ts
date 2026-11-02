@@ -29,9 +29,9 @@ export type PassProduct = (typeof PASS_PRODUCTS)[number];
 export const PASS_KIND_INFO: Record<PassKind, { label: string; description: string }> = {
   unlimited: {
     label: "무제한 이용권",
-    description: "스탠다드 등급 모델을 기간 동안 드립 차감 없이 쓸 수 있어요. 프리미엄 모델과 추가 옵션(답변 길이 등)은 따로 차감돼요.",
+    description: "스탠다드 등급 모델을 기간 동안 크라운 차감 없이 쓸 수 있어요. 프리미엄 모델과 추가 옵션(답변 길이 등)은 따로 차감돼요.",
   },
-  checkin_plus: { label: "출석 플러스", description: "출석 체크할 때마다 보너스 드립을 더 드려요." },
+  checkin_plus: { label: "출석 플러스", description: "출석 체크할 때마다 보너스 크라운을 더 드려요." },
   memory_plus: { label: "메모리+", description: "세부기억을 켜서 오래된 대화까지 기억하게 할 수 있어요." },
 };
 

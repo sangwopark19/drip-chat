@@ -36,7 +36,7 @@ async function grantSignupBonus(userId: string) {
       .where(and(eq(schema.pointTransactions.userId, userId), eq(schema.pointTransactions.type, "signup")))
       .limit(1);
     if (given) return false;
-    await grantPoints(userId, SIGNUP_BONUS, "signup", "가입 축하 드립", { expiresInDays: SIGNUP_BONUS_DAYS }, tx);
+    await grantPoints(userId, SIGNUP_BONUS, "signup", "가입 축하 크라운", { expiresInDays: SIGNUP_BONUS_DAYS }, tx);
     return true;
   });
 }

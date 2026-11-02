@@ -82,7 +82,7 @@ export async function updateCharacterFlags(id: string, patch: z.input<typeof fla
   if (p.isAdult !== undefined) changes.push(p.isAdult ? "성인 지정" : "성인 해제");
   if (p.visibility) changes.push(VISIBILITY_LABEL[p.visibility]);
   if (p.isOfficial !== undefined) changes.push(p.isOfficial ? "공식 지정" : "공식 해제");
-  if (p.isExclusive !== undefined) changes.push(p.isExclusive ? "드립 온리 지정" : "드립 온리 해제");
+  if (p.isExclusive !== undefined) changes.push(p.isExclusive ? "아른 온리 지정" : "아른 온리 해제");
   const summary = changes.join(", ");
 
   await db

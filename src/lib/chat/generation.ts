@@ -29,7 +29,7 @@ export const FLUSH_INTERVAL_MS = 700;
 /** 이어보기가 저장된 본문을 다시 읽는 주기 */
 export const REPLAY_POLL_MS = 500;
 
-export const FAILED_MESSAGE = "응답을 만들지 못했어요. 차감한 드립은 돌려드렸어요. 잠시 후 다시 시도해 주세요.";
+export const FAILED_MESSAGE = "응답을 만들지 못했어요. 차감한 크라운은 돌려드렸어요. 잠시 후 다시 시도해 주세요.";
 
 const isStreaming = eq(chatGenerations.status, "streaming");
 const staleSql = sql`${chatGenerations.createdAt} < now() - (${STALE_AFTER_MS}::int * interval '1 millisecond')`;

@@ -17,7 +17,7 @@ const EXCLUDED = [
   "타인의 권리를 침해하는 저작권 문제가 있는 경우",
   "타인에게 불쾌감, 혐오감, 모욕감을 유발하는 내용이 있을 경우",
   "범죄 또는 기타 불법적인 행위에 악용될 가능성이 있을 경우",
-  "그 밖에 드립챗 운영 정책을 위반한 경우",
+  "그 밖에 아른 운영 정책을 위반한 경우",
 ];
 
 /** 처음 공개·링크 공개로 등록할 때 보여 주는 「캐릭터 등록 심사」 안내 (투킷 register_drawer). 「확인했어요」를 누르면 등록한다 */
@@ -58,7 +58,7 @@ export function RegisterReviewDialog({
           <h3 className="text-sm font-semibold">심사 기준</h3>
           <p className="text-xs leading-relaxed text-muted-foreground">
             <Link href="/policy" target="_blank" className="font-medium text-primary underline-offset-2 hover:underline">
-              드립챗 운영 정책
+              아른 운영 정책
             </Link>
             을 꼭 준수해주세요.
             <br />

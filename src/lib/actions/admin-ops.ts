@@ -89,7 +89,7 @@ export async function processPayout(id: string, decision: "paid" | "rejected", a
     await notify(row.userId, {
       type: "system",
       title: `${amount} 정산 신청이 반려되었어요`,
-      body: `신청한 ${STAR_NAME}는 돌려 드렸어요. 사유: ${parsed.data.adminNote}`,
+      body: `신청한 ${STAR_NAME}은 돌려 드렸어요. 사유: ${parsed.data.adminNote}`,
       href: "/creator-club",
     });
   } else {

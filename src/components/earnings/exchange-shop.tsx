@@ -54,7 +54,7 @@ export function ExchangeShop({ stars }: { stars: number }) {
       <ConfirmAction
         open={target !== null}
         onOpenChange={(open) => !open && setTarget(null)}
-        title={target ? `${target.stars.toLocaleString()}${STAR_NAME}를 교환할까요?` : ""}
+        title={target ? `${target.stars.toLocaleString()}${STAR_NAME}을 교환할까요?` : ""}
         description={
           target
             ? `${target.drip.toLocaleString()} 보너스 ${POINT_NAME}이 바로 들어와요. 교환한 ${POINT_NAME}은 만료되지 않지만 후원에는 쓸 수 없고, 교환은 되돌릴 수 없어요.`

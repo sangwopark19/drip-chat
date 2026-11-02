@@ -1177,7 +1177,7 @@ export function ChatView(props: ChatViewProps) {
             </AlertDialogTitle>
             <AlertDialogDescription>
               {pointsDialog?.message}{" "}
-              {/* 이미지(paid)는 서버 안내에 충전 드립만 쓴다는 설명이 들어 있다. */}
+              {/* 이미지(paid)는 서버 안내에 충전 크라운만 쓴다는 설명이 들어 있다. */}
               {pointsDialog?.kind === "bonus"
                 ? `이 캐릭터는 2차 창작 작품이라 출석·이벤트로 받은 보너스 ${POINT_NAME}${freeModel ? "이나 무료 모델" : ""}로만 이용할 수 있어요.`
                 : pointsDialog?.kind === "points" && (freeModel ? "충전하거나 무료 모델로 바꿔 보세요." : "충전하고 이어서 대화해 보세요.")}
@@ -1185,7 +1185,7 @@ export function ChatView(props: ChatViewProps) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            {/* 무료 모델은 대화 차감에만 도움이 된다 (이미지는 충전 드립만 쓴다). */}
+            {/* 무료 모델은 대화 차감에만 도움이 된다 (이미지는 충전 크라운만 쓴다). */}
             {freeModel && pointsDialog?.kind !== "paid" ? (
               <AlertDialogCancel onClick={() => onModelChange(freeModel.id)}>무료 모델로 바꾸기</AlertDialogCancel>
             ) : (

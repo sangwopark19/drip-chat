@@ -61,7 +61,7 @@ async function ClubContent({ searchParams }: { searchParams: PageProps<"/creator
         tabs={[
           { value: "club", label: "크리에이터 클럽", href: "/creator-club" },
           { value: "official", label: "오리지널 크리에이터", href: "/creator-club?tab=official" },
-          { value: "exclusive", label: "드립 온리", href: "/creator-club?tab=exclusive" },
+          { value: "exclusive", label: "아른 온리", href: "/creator-club?tab=exclusive" },
         ]}
       />
       {tab === "club" ? <ClubTab viewerId={viewer?.id ?? null} /> : tab === "official" ? <OfficialTab /> : <ExclusiveTab />}
@@ -202,10 +202,10 @@ async function FanLinkCard({ userId }: { userId: string }) {
         <p className="flex items-center gap-2 font-semibold">
           <Link2 className="size-4 text-primary" /> 팬 유입 링크
         </p>
-        <ShareButton path={`/invite/${code}`} title="Drip Chat 초대" text="내 캐릭터를 만나러 와 주세요" />
+        <ShareButton path={`/invite/${code}`} title="아른 초대" text="내 캐릭터를 만나러 와 주세요" />
       </div>
       <p className="text-sm text-muted-foreground">
-        이 링크로 가입한 팬이 결제하면 첫 결제부터 {FAN_REWARD_MONTHS}개월 동안 결제액의 {Math.round(FAN_REWARD_RATE * 100)}%를 {STAR_NAME}로
+        이 링크로 가입한 팬이 결제하면 첫 결제부터 {FAN_REWARD_MONTHS}개월 동안 결제액의 {Math.round(FAN_REWARD_RATE * 100)}%를 {STAR_NAME}으로
         드려요(크리에이터 등급이 있을 때). 친구 초대 보상도 함께 받아요.
       </p>
       <p className="text-xs text-muted-foreground tabular-nums">
@@ -286,7 +286,7 @@ function GradeTable() {
               <th className="py-2 pr-3 font-medium">유료 대화</th>
               <th className="py-2 pr-3 font-medium">팔로워</th>
               <th className="py-2 pr-3 font-medium">배분율</th>
-              <th className="py-2 pr-3 font-medium">드립 온리</th>
+              <th className="py-2 pr-3 font-medium">아른 온리</th>
               <th className="py-2 font-medium">파운딩</th>
             </tr>
           </thead>
@@ -321,12 +321,12 @@ function GradeTable() {
           쓴 대화, 무제한 이용권처럼 {POINT_NAME}을 쓰지 않은 대화는 세지 않아요.
         </li>
         <li>
-          · 드립 온리(단독 공개) 작품은 배분율이 {percent(EXCLUSIVE_BONUS_RATE)}p 더해지고, 공개 후 {EXCLUSIVE_NEW_DAYS}일 동안은{" "}
+          · 아른 온리(단독 공개) 작품은 배분율이 {percent(EXCLUSIVE_BONUS_RATE)}p 더해지고, 공개 후 {EXCLUSIVE_NEW_DAYS}일 동안은{" "}
           {percent(EXCLUSIVE_NEW_BONUS_RATE)}p를 더 받아요. 다른 플랫폼에 공지하라고 요구하지 않아요.
         </li>
-        <li>· 파운딩 크리에이터는 활동 중인 동안 배분율이 {percent(FOUNDING_BONUS_RATE)}p 더해져요(표의 파운딩 열은 드립 온리 기준).</li>
+        <li>· 파운딩 크리에이터는 활동 중인 동안 배분율이 {percent(FOUNDING_BONUS_RATE)}p 더해져요(표의 파운딩 열은 아른 온리 기준).</li>
         <li>
-          · 후원은 후원액의 {percent(DONATION_STAR_RATE)}(베스트 등급 이상 {percent(DONATION_STAR_RATE_HIGH)})가 {STAR_NAME}로 적립돼요.
+          · 후원은 후원액의 {percent(DONATION_STAR_RATE)}(베스트 등급 이상 {percent(DONATION_STAR_RATE_HIGH)})가 {STAR_NAME}으로 적립돼요.
         </li>
         <li>· 내가 만든 캐릭터와 내가 나눈 대화, 보너스·개발용 {POINT_NAME}으로 나눈 대화, 이미지에 쓴 {POINT_NAME}은 수익에서 빠져요.</li>
       </ul>
@@ -345,7 +345,7 @@ async function OfficialTab() {
     <div className="flex flex-col gap-4">
       <p className="flex items-start gap-2 text-sm text-muted-foreground">
         <BadgeCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-        Drip Chat과 함께하는 오리지널 크리에이터예요. 정산 우대와 전담 지원을 받으며 꾸준히 작품을 선보여요.
+        아른과 함께하는 오리지널 크리에이터예요. 정산 우대와 전담 지원을 받으며 꾸준히 작품을 선보여요.
       </p>
       <ul className="flex flex-col gap-3">
         {creators.map((c) => (
@@ -385,16 +385,16 @@ async function ExclusiveTab() {
     <div className="flex flex-col gap-4">
       <section className="flex flex-col gap-1.5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4">
         <p className="flex items-center gap-2 text-sm font-semibold">
-          <Sparkles className="size-4 text-amber-300" /> 드립 온리란?
+          <Sparkles className="size-4 text-amber-300" /> 아른 온리란?
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Drip Chat에서만 만날 수 있는 단독 공개 작품이에요. 제작자는 배분율을 {percent(EXCLUSIVE_BONUS_RATE)}p(공개 후 {EXCLUSIVE_NEW_DAYS}일은{" "}
+          아른에서만 만날 수 있는 단독 공개 작품이에요. 제작자는 배분율을 {percent(EXCLUSIVE_BONUS_RATE)}p(공개 후 {EXCLUSIVE_NEW_DAYS}일은{" "}
           {percent(EXCLUSIVE_BONUS_RATE + EXCLUSIVE_NEW_BONUS_RATE)}p) 더 받고, 단독 공개를 켠 뒤{" "}
           {EXCLUSIVE_LOCK_DAYS}일 동안은 해제할 수 없어요. 캐릭터 편집의 공개 설정에서 켤 수 있어요.
         </p>
       </section>
       {list.length === 0 ? (
-        <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">아직 드립 온리 작품이 없어요.</p>
+        <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">아직 아른 온리 작품이 없어요.</p>
       ) : (
         <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
           {list.map((c) => (

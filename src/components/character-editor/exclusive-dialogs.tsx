@@ -38,16 +38,16 @@ export function ExclusiveNoticeDialog({
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
-          <AlertDialogTitle>드립 온리 설정 안내</AlertDialogTitle>
+          <AlertDialogTitle>아른 온리 설정 안내</AlertDialogTitle>
           <AlertDialogDescription asChild>
             <ul className="flex flex-col gap-2.5 text-left text-sm leading-relaxed">
               <li>
-                • 드립 온리를 적용하면 기존보다 더 많은 {STAR_NAME}를 적립할 수 있습니다.
+                • 아른 온리를 적용하면 기존보다 더 많은 {STAR_NAME}을 적립할 수 있습니다.
                 <br />
                 (크리에이터 등급 배분율에 <b className="font-semibold text-primary">+{percent}%p</b>, 공개 후 30일 동안은 +5%p가 더 더해집니다)
               </li>
               <li>
-                • 드립 온리 설정 시 최초 {EXCLUSIVE_LOCK_DAYS}일간 OFF가 불가하며,
+                • 아른 온리 설정 시 최초 {EXCLUSIVE_LOCK_DAYS}일간 OFF가 불가하며,
                 <br />
                 {EXCLUSIVE_LOCK_DAYS}일 이후부터 해제 가능합니다.
               </li>
@@ -59,7 +59,7 @@ export function ExclusiveNoticeDialog({
                   rel="noopener"
                   className="font-medium text-primary underline underline-offset-2"
                 >
-                  드립 온리 안내
+                  아른 온리 안내
                 </Link>
                 를 확인해주세요.
               </li>
@@ -89,7 +89,7 @@ export function ExclusiveReleaseDialog({
     <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
-          <AlertDialogTitle>드립 온리 해제 안내</AlertDialogTitle>
+          <AlertDialogTitle>아른 온리 해제 안내</AlertDialogTitle>
           <AlertDialogDescription>
             설정 후 {EXCLUSIVE_LOCK_DAYS}일이 지나야 OFF가 가능합니다
             <br />

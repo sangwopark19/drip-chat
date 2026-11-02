@@ -103,7 +103,7 @@ function ModelRow({ model }: { model: AdminModel }) {
   const sortInvalid = !/^-?\d+$/.test(sortOrder.trim());
 
   function onSave() {
-    if (costInvalid) return void toast.error("차감 드립은 0 이상의 정수로 입력하세요");
+    if (costInvalid) return void toast.error("차감 크라운은 0 이상의 정수로 입력하세요");
     if (sortInvalid) return void toast.error("정렬 순서는 정수로 입력하세요");
     if (listCostInvalid) return void toast.error("할인 전 차감은 현재 차감보다 큰 정수로 입력하세요");
     if (earlyTier && !earlyUntil) return void toast.error("선공개 끝나는 날을 정하세요");
@@ -174,7 +174,7 @@ function ModelRow({ model }: { model: AdminModel }) {
           value={cost}
           onChange={(e) => setCost(e.target.value)}
           aria-invalid={costInvalid}
-          aria-label="메시지당 차감 드립"
+          aria-label="메시지당 차감 크라운"
           className="h-7 tabular-nums"
         />
       </td>
@@ -218,7 +218,7 @@ function ModelRow({ model }: { model: AdminModel }) {
           onChange={(e) => setListCost(e.target.value)}
           placeholder="없음"
           aria-invalid={listCostInvalid}
-          aria-label="할인 전 차감 드립"
+          aria-label="할인 전 차감 크라운"
           className="h-7 tabular-nums"
         />
       </td>
