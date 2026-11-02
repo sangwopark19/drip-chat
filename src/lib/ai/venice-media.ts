@@ -56,13 +56,15 @@ export type ImageRequest = {
   /** 프롬프트 반영 강도와 추론 스텝 (태그 프롬프트 모델만, 없으면 모델 기본값) */
   cfgScale?: number;
   steps?: number;
+  /** 품질별 가격이 있는 모델의 품질 (low·medium·high, 보내지 않으면 Venice 기본 high로 그리고 청구한다) */
+  quality?: string;
   /** 요청 제한 시간 (기본 110초) */
   timeoutMs?: number;
 };
 
 export type GeneratedImage = { bytes: Uint8Array; contentType: string; blurred: boolean };
 
-const PIXEL_SIZES: Record<string, [number, number]> = {
+export const PIXEL_SIZES: Record<string, [number, number]> = {
   "1:1": [1024, 1024],
   "3:4": [896, 1184],
   "2:3": [832, 1248],
@@ -90,6 +92,7 @@ export async function generateImage(req: ImageRequest): Promise<GeneratedImage> 
       ...(req.seed ? { seed: req.seed } : {}),
       ...(req.cfgScale ? { cfg_scale: req.cfgScale } : {}),
       ...(req.steps ? { steps: req.steps } : {}),
+      ...(req.quality ? { quality: req.quality } : {}),
     }),
   });
   if (!res.ok) await failure(res, "이미지를 만들지 못했어요");

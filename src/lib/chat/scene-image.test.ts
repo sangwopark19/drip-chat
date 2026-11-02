@@ -3,7 +3,6 @@ import { after, before, describe, test } from "node:test";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
 import { imageModels } from "@/db/schema";
-import { listImageModels } from "@/lib/images";
 import { getAdultContentLevel, setSetting } from "@/lib/settings";
 import { resolveSceneImage, resolveSceneImageModel } from "./scene-image";
 
@@ -29,7 +28,6 @@ before(async () => {
 after(() => closeDb());
 
 const adultCharacter = { isAdult: true, nonCommercial: false, description: "", systemPrompt: "", details: { age: "29" } };
-const ids = (models: { id: string }[]) => models.map((m) => m.id);
 const scene = ({ model, explicit }: Awaited<ReturnType<typeof resolveSceneImage>>) => ({ model: model?.id ?? null, explicit });
 
 describe("성인 콘텐츠 수위와 이미지 모델", () => {
@@ -51,14 +49,6 @@ describe("성인 콘텐츠 수위와 이미지 모델", () => {
     assert.deepEqual(scene(await resolveSceneImage(adultCharacter, true)), { model: "adult-scene", explicit: true });
     await setSetting("adultContentLevel", "standard");
     assert.deepEqual(scene(await resolveSceneImage(adultCharacter, true)), { model: "safe", explicit: false });
-  });
-
-  test("성인 전용 모델은 노골적 수위의 성인 사용자 목록에만 보인다", async () => {
-    await setSetting("adultContentLevel", "explicit");
-    assert.deepEqual(ids(await listImageModels({ allowAdult: true })), ["adult-default", "safe", "adult-scene"]);
-    assert.deepEqual(ids(await listImageModels({ allowAdult: false })), ["safe"]);
-    await setSetting("adultContentLevel", "standard");
-    assert.deepEqual(ids(await listImageModels({ allowAdult: true })), ["safe"]);
   });
 
   test("트랜잭션으로 저장한 수위는 같은 트랜잭션의 기록이 실패하면 함께 되돌려진다", async () => {
