@@ -1,13 +1,15 @@
 import "server-only";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
+import sharp from "sharp";
 import { db } from "@/db";
 import { imageGenerations, imageModels, type CharacterDetails, type ImageModel } from "@/db/schema";
 import { adultTagModelId, adultUtilityModelId, isMockMode, utilityModel, utilityModelId } from "@/lib/ai/provider";
 import { failureNote, generateTextWithUsage, recordUsage, type UsageScope } from "@/lib/ai/usage";
-import { editImage, generateImage, VeniceMediaError, type GeneratedImage, type ImageRequest } from "@/lib/ai/venice-media";
+import { editImage, generateImage, PIXEL_SIZES, VeniceMediaError, type GeneratedImage, type ImageRequest } from "@/lib/ai/venice-media";
 import { checkBadges } from "@/lib/badges";
 import { POINT_NAME } from "@/lib/config";
+import { IMAGE_MAX_COUNT, imageStylePrompt, normalizeImageStyle } from "@/lib/image-styles";
 import { getWallet, InsufficientPointsError, kstDay, refundPoints, spendPoints } from "@/lib/points";
 import { releaseRateLimit, rateLimit } from "@/lib/rate-limit";
 import { getAdultContentLevel, getSetting } from "@/lib/settings";
@@ -18,32 +20,109 @@ import { storage } from "@/lib/storage";
  * 충전한(유료) 드립만 먼저 차감하고(무료로 지급한 보너스 드립으로는 만들 수 없다), 실패한 장수만큼 충전 드립으로 돌려준다.
  */
 
-export const IMAGE_STYLES = [
-  { id: "", label: "자유", prompt: "" },
-  {
-    id: "illustration",
-    label: "일러스트",
-    prompt: "high quality digital illustration, painterly character art, stylized, not photorealistic",
-  },
-  { id: "romance-fantasy", label: "로맨스 판타지", prompt: "romance fantasy webtoon illustration, elegant costume, soft glowing light" },
-  { id: "fresh", label: "청량", prompt: "bright fresh youthful illustration, clear blue sky tones, crisp lighting" },
-  { id: "anime", label: "애니메이션", prompt: "high quality anime illustration, clean line art, cel shading" },
-  { id: "shoujo", label: "순정만화", prompt: "shoujo manga style, delicate line art, sparkling eyes, pastel palette" },
-  { id: "cartoon", label: "카툰", prompt: "cute cartoon style, bold outlines, flat colors" },
-  { id: "wuxia", label: "무협", prompt: "east asian martial arts wuxia illustration, ink wash accents, flowing robes" },
-  { id: "watercolor", label: "수채화", prompt: "soft watercolor painting, gentle textures, warm palette" },
-  { id: "dark", label: "다크 판타지", prompt: "dark fantasy illustration, dramatic chiaroscuro lighting, moody atmosphere" },
-] as const;
+export { IMAGE_MAX_COUNT };
 
 export const IMAGE_ASPECT_LABELS: Record<string, string> = {
   "1:1": "정사각형 1:1",
+  "4:3": "가로 4:3",
   "3:4": "세로 3:4",
   "2:3": "세로 2:3",
   "9:16": "세로 9:16",
   "16:9": "가로 16:9",
 };
 
-export const IMAGE_MAX_COUNT = 4;
+/** Venice가 그 비율을 그리지 못하는 모델에서 대신 그린 뒤 가운데를 잘라 낼 비율 (GPT Image 2.5는 4:3이 없다) */
+const CROP_SOURCE: Record<string, string> = { "4:3": "3:2" };
+
+/**
+ * AI 이미지 화면의 생성 방식 (2026-11 투킷식, 사용자 결정).
+ * 프로: 프롬프트·스타일로 GPT Image 2.5 Flare medium(장당 $0.04 약 56원, 실측 1장 15~21초)으로 그리고 장당 130드립 고정.
+ * 레퍼런스 이미지는 같은 계열 편집 모델로 그린다. 편집 API는 quality를 받지 않아 high($0.08 약 112원, 실측 25초)로 청구되지만
+ * 인물·그림체 유지가 가장 좋아 같은 가격으로 둔다(사용자 결정, 레퍼런스 장은 이익이 거의 없다). 모델·가격은 관리자 이미지 모델 목록과 따로 둔다.
+ * 일반: 키워드만으로 켜진 일반 모델 중 가장 싼 모델로 1장 그리고 그 모델 가격만큼 차감한다.
+ */
+export const PRO_IMAGE = {
+  model: {
+    id: "gpt-image-2-5-flare",
+    name: "GPT Image 2.5",
+    sizing: "aspect",
+    aspectRatios: ["1:1", "3:2", "16:9", "9:16", "2:3", "3:4", "4:5"],
+    allowsAdult: false,
+  },
+  editModel: "gpt-image-2-5-flare-edit",
+  quality: "medium",
+  cost: 130,
+} as const;
+
+export type ImageTier = "pro" | "normal";
+
+/** 생성 기록에서 프로 생성으로 그린 장인지 (레퍼런스 편집 포함) */
+export function isProImageModel(modelId: string) {
+  return modelId === PRO_IMAGE.model.id || modelId === PRO_IMAGE.editModel;
+}
+
+export type ImageModelSpec = Pick<ImageModel, "id" | "name" | "cost" | "aspectRatios" | "allowsAdult"> & { sizing: string };
+
+/**
+ * 생성 방식별 모델과 장당 차감액. 성인 이미지(노골적 수위에서 성인 인증 사용자가 켠 경우)는 켜진 성인 전용 모델로 그린다.
+ * 그릴 모델이 없으면 null.
+ */
+export async function resolveTierModel(
+  tier: ImageTier,
+  adult = false,
+): Promise<{ model: ImageModelSpec; cost: number; quality?: string } | null> {
+  if (adult) {
+    const [model] = await db
+      .select()
+      .from(imageModels)
+      .where(and(eq(imageModels.enabled, true), eq(imageModels.allowsAdult, true)))
+      .orderBy(asc(imageModels.sortOrder));
+    return model ? { model, cost: tier === "pro" ? PRO_IMAGE.cost : model.cost } : null;
+  }
+  if (tier === "pro") {
+    const model = { ...PRO_IMAGE.model, aspectRatios: [...PRO_IMAGE.model.aspectRatios], cost: PRO_IMAGE.cost };
+    return { model, cost: PRO_IMAGE.cost, quality: PRO_IMAGE.quality };
+  }
+  const [model] = await db
+    .select()
+    .from(imageModels)
+    .where(and(eq(imageModels.enabled, true), eq(imageModels.allowsAdult, false)))
+    .orderBy(asc(imageModels.cost), asc(imageModels.sortOrder));
+  return model ? { model, cost: model.cost } : null;
+}
+
+/** 상점 차감 안내·AI 이미지 화면에 보여 줄 생성 방식별 장당 가격 (일반 생성 모델이 없으면 null) */
+export async function imageTierPrices() {
+  const normal = await resolveTierModel("normal");
+  return { pro: PRO_IMAGE.cost, normal: normal?.cost ?? null };
+}
+
+/**
+ * 모델이 그 비율을 그리는 방법: 그대로 그리거나(crop: null), 비슷한 비율로 그려 가운데를 자른다. 그릴 수 없으면 null.
+ * 픽셀 크기로 그리는 모델은 Venice가 받는 크기표의 모든 비율을 그린다.
+ */
+export function drawAspect(model: { sizing: string; aspectRatios: string[] }, ratio: string): { request: string; crop: string | null } | null {
+  if (model.sizing === "pixel") return Object.hasOwn(PIXEL_SIZES, ratio) ? { request: ratio, crop: null } : null;
+  if (model.aspectRatios.includes(ratio)) return { request: ratio, crop: null };
+  const source = CROP_SOURCE[ratio];
+  return source && model.aspectRatios.includes(source) ? { request: source, crop: ratio } : null;
+}
+
+/** 그린 이미지의 가운데를 잘라 비율을 맞춘다 (모의 SVG는 그대로 둔다). */
+async function cropToAspect(image: GeneratedImage, ratio: string): Promise<GeneratedImage> {
+  if (image.contentType === "image/svg+xml") return image;
+  const [w, h] = ratio.split(":").map(Number);
+  const source = sharp(image.bytes);
+  const { width = 0, height = 0 } = await source.metadata();
+  if (!width || !height || !w || !h) return image;
+  const cropWidth = Math.min(width, Math.round((height * w) / h));
+  const cropHeight = Math.min(height, Math.round((width * h) / w));
+  const bytes = await source
+    .extract({ left: Math.floor((width - cropWidth) / 2), top: Math.floor((height - cropHeight) / 2), width: cropWidth, height: cropHeight })
+    .webp({ quality: 90 })
+    .toBuffer();
+  return { ...image, bytes: new Uint8Array(bytes), contentType: "image/webp" };
+}
 
 const DEFAULT_NEGATIVE = "lowres, bad anatomy, extra fingers, watermark, text, signature, blurry, deformed";
 /** 성인 이미지 요청에서 막는 미성년 관련 표현 */
@@ -83,27 +162,6 @@ export function looksUnderage(character: { description: string; systemPrompt?: s
   return years !== undefined && Number(years) < 19;
 }
 
-export type PublicImageModel = Pick<ImageModel, "id" | "name" | "description" | "cost" | "aspectRatios" | "allowsAdult" | "isDefault">;
-
-/** 성인 전용 이미지 모델을 보여 주는 목록. 성인 콘텐츠를 볼 수 있는 사용자에게, 성인 콘텐츠 수위가 노골적일 때만 보여 준다. */
-export async function listImageModels(opts: { allowAdult: boolean }): Promise<PublicImageModel[]> {
-  const [rows, level] = await Promise.all([
-    db.select().from(imageModels).where(eq(imageModels.enabled, true)).orderBy(asc(imageModels.sortOrder)),
-    opts.allowAdult ? getAdultContentLevel() : null,
-  ]);
-  return rows
-    .filter((m) => level === "explicit" || !m.allowsAdult)
-    .map(({ id, name, description, cost, aspectRatios, allowsAdult, isDefault }) => ({
-      id,
-      name,
-      description,
-      cost,
-      aspectRatios,
-      allowsAdult,
-      isDefault,
-    }));
-}
-
 /**
  * 켜진 이미지 모델 중 요청한 모델 → 기본 모델 → 성인 전용이 아닌 첫 모델 순으로 고른다.
  * adultModels가 false면 성인 전용 모델을 후보에서 빼, 기본 모델이 성인 전용이어도 일반 모델로 돌아간다.
@@ -128,6 +186,10 @@ export class ImageGenerationError extends Error {
 export type GenerateImagesInput = {
   userId: string;
   modelId?: string | null;
+  /** 모델을 직접 정한다 (AI 이미지 화면의 생성 방식, resolveTierModel). 없으면 modelId로 관리자 이미지 모델에서 고른다 */
+  model?: ImageModelSpec;
+  /** 품질별 가격이 있는 생성 모델의 품질. 편집 API는 quality를 받지 않아(실측 2026-11-02 GPT Image 2.5 편집 400) 참조 편집은 기본(high)으로 그린다 */
+  quality?: string;
   prompt: string;
   negativePrompt?: string;
   aspectRatio?: string;
@@ -192,7 +254,7 @@ export function imageRequest(
 export async function generateImages(input: GenerateImagesInput) {
   const prompt = input.prompt.trim();
   if (!prompt) throw new ImageGenerationError("프롬프트를 입력하세요");
-  const model = await resolveImageModel(input.modelId);
+  const model = input.model ?? (await resolveImageModel(input.modelId));
   if (!model) throw new ImageGenerationError("사용할 수 있는 이미지 모델이 없어요", 503);
   const adult = Boolean(input.allowAdult);
   // 세이프 모드는 노골적 수위의 성인 이미지에서만 끈다. 일반 수위면 성인 대화의 이미지도 노출을 가리고 성인 전용 모델을 쓰지 않는다.
@@ -203,7 +265,9 @@ export async function generateImages(input: GenerateImagesInput) {
   if (adult && MINOR_TERMS.test(prompt)) {
     throw new ImageGenerationError("미성년자로 보일 수 있는 표현은 성인 이미지에 쓸 수 없어요", 422, "POLICY");
   }
-  const aspectRatio = model.aspectRatios.includes(input.aspectRatio ?? "") ? input.aspectRatio! : model.aspectRatios[0] ?? "1:1";
+  // 모델이 그 비율을 못 그리면 비슷한 비율로 그려 자르고(4:3), 그것도 안 되면 모델의 첫 비율로 그린다.
+  const aspect = drawAspect(model, input.aspectRatio ?? "") ?? drawAspect(model, model.aspectRatios[0] ?? "1:1") ?? { request: "1:1", crop: null };
+  const aspectRatio = aspect.crop ?? aspect.request;
   const total = Math.min(Math.max(Math.trunc(input.count ?? 1), 1), IMAGE_MAX_COUNT);
 
   const limit = await getSetting("imageDailyLimit");
@@ -241,12 +305,12 @@ export async function generateImages(input: GenerateImagesInput) {
     throw new ImageGenerationError("미성년자로 보일 수 있는 표현은 성인 이미지에 쓸 수 없어요", 422, "POLICY");
   }
 
-  const style = IMAGE_STYLES.find((s) => s.id === input.style) ?? IMAGE_STYLES[0];
+  const style = normalizeImageStyle(input.style ?? "") ?? "";
   const request = imageRequest(model, {
     prompt: modelPrompt,
-    style: style.prompt,
+    style: imageStylePrompt(style),
     negativePrompt: input.negativePrompt,
-    aspectRatio,
+    aspectRatio: aspect.request,
     adult,
     uncensored,
     explicit: input.explicit,
@@ -257,30 +321,40 @@ export async function generateImages(input: GenerateImagesInput) {
   let lastError: unknown = null;
   // 원가 기록: 시도마다 1건. 실패한 시도는 바로, 저장까지 마친 장은 환불을 정한 뒤 차감액과 함께 남긴다.
   const succeeded: { kind: "image" | "image_edit"; modelId: string; note: string }[] = [];
+  // 원가는 보낸 품질로 계산한다. 참조 편집에는 품질을 보내지 않는다.
+  const qualityOf = (kind: "image" | "image_edit") => (kind === "image" ? input.quality : undefined);
   const attempt = <T>(kind: "image" | "image_edit", modelId: string, run: Promise<T>) =>
     run.catch(async (err: unknown) => {
       const billed = err instanceof VeniceMediaError && err.billed;
-      await recordUsage({ ...usageScope, kind, modelId, units: 1, ok: false, billed, note: failureNote(err) });
+      await recordUsage({ ...usageScope, kind, modelId, quality: qualityOf(kind), units: 1, ok: false, billed, note: failureNote(err) });
       throw err;
     });
   for (let i = 0; i < total; i++) {
     let produced: { kind: "image" | "image_edit"; modelId: string } | null = null;
     try {
-      const generate = (timeoutMs?: number) => attempt("image", model.id, generateImage({ ...request, timeoutMs }));
+      const generate = (timeoutMs?: number) => attempt("image", model.id, generateImage({ ...request, quality: input.quality, timeoutMs }));
       const reference = input.reference;
-      const image = reference?.models.length
+      const drawn = reference?.models.length
         ? await renderWithReference(
             reference.models,
             (editModel, timeoutMs) =>
               attempt(
                 "image_edit",
                 editModel,
-                editImage({ model: editModel, prompt: referencePrompt(modelPrompt), image: reference.image, aspectRatio, safeMode: !uncensored, timeoutMs }),
+                editImage({
+                  model: editModel,
+                  prompt: referencePrompt(modelPrompt),
+                  image: reference.image,
+                  aspectRatio: aspect.request,
+                  safeMode: !uncensored,
+                  timeoutMs,
+                }),
               ),
             generate,
           )
         : { ...(await generate()), model: null };
-      produced = image.model ? { kind: "image_edit", modelId: image.model } : { kind: "image", modelId: model.id };
+      produced = drawn.model ? { kind: "image_edit", modelId: drawn.model } : { kind: "image", modelId: model.id };
+      const image = aspect.crop ? { ...(await cropToAspect(drawn, aspect.crop)), model: drawn.model } : drawn;
       const ext = image.contentType === "image/svg+xml" ? "svg" : "webp";
       const { url } = await storage().put(`gen/${input.userId}/${batchId}-${i}-${nanoid(6)}.${ext}`, image.bytes, image.contentType);
       const [row] = await db
@@ -295,7 +369,7 @@ export async function generateImages(input: GenerateImagesInput) {
           negativePrompt: input.negativePrompt ?? "",
           modelId: image.model ?? model.id,
           aspectRatio,
-          style: style.id,
+          style,
           url,
           cost: unit,
           isAdult: adult,
@@ -307,7 +381,7 @@ export async function generateImages(input: GenerateImagesInput) {
       lastError = err;
       console.error("[images] generation failed", err);
       // Venice는 그렸지만 저장하지 못해 환불한 장
-      if (produced) await recordUsage({ ...usageScope, ...produced, units: 1, ok: false, note: "save_failed" });
+      if (produced) await recordUsage({ ...usageScope, ...produced, quality: qualityOf(produced.kind), units: 1, ok: false, note: "save_failed" });
       // 정책 위반·크레딧 부족은 나머지 장도 실패할 가능성이 높아 멈춘다.
       if (err instanceof VeniceMediaError && [402, 422].includes(err.status)) break;
     }
@@ -327,7 +401,7 @@ export async function generateImages(input: GenerateImagesInput) {
   const keptPaid = spent.paid - refundPaid;
   for (const [i, s] of succeeded.entries()) {
     const paidDrips = Math.floor((keptPaid * (i + 1)) / succeeded.length) - Math.floor((keptPaid * i) / succeeded.length);
-    await recordUsage({ ...usageScope, ...s, units: 1, chargedDrips: unit, paidDrips });
+    await recordUsage({ ...usageScope, ...s, quality: qualityOf(s.kind), units: 1, chargedDrips: unit, paidDrips });
   }
   if (!results.length) {
     const message = lastError instanceof VeniceMediaError ? lastError.message : "이미지를 만들지 못했어요. 잠시 후 다시 시도해 주세요.";
@@ -335,7 +409,7 @@ export async function generateImages(input: GenerateImagesInput) {
   }
   await checkBadges(input.userId, "image");
   const { paid: paidBalance } = await getWallet(input.userId);
-  return { images: results, balance, paidBalance, unitCost: unit, failed, model: { id: model.id, name: model.name }, aspectRatio };
+  return { batchId, images: results, balance, paidBalance, unitCost: unit, failed, model: { id: model.id, name: model.name }, aspectRatio };
 }
 
 /** 참조 편집 프롬프트: 참조 그림의 인물·화풍은 그대로 두고 장면만 바꾸게 한다. */

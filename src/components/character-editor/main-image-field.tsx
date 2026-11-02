@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { DripMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { AiImageDialog, type AiImagePick } from "./ai-image-dialog";
+import { AiImageOverlay } from "./ai-image-overlay";
 import { AiLibraryDialog } from "./ai-library-dialog";
 import { UploadSourceDialog } from "./asset-upload-dialog";
 import { RequiredMark } from "./field";
@@ -37,10 +37,8 @@ export function MainImageField({
     if (fromAssets) toast.success("에셋을 대표 이미지로 올리고 원래 대표 이미지는 에셋으로 옮겼어요");
   }
 
-  function applyAi(picks: AiImagePick[]) {
-    const pick = picks[0];
-    if (!pick) return;
-    pickMain(pick.url);
+  function applyAi(url: string) {
+    pickMain(url);
     toast.success("대표 이미지로 설정됐어요");
   }
 
@@ -129,20 +127,17 @@ export function MainImageField({
         remaining={1}
         allowAdult={draft.isAdult}
         existingUrls={main ? [main.url] : []}
-        styles={imageConfig.styles}
         onAdd={(urls) => urls[0] && pickMain(urls[0])}
         onGenerate={() => setDialog("ai")}
       />
       {dialog === "ai" && (
-        <AiImageDialog
-          open
-          onOpenChange={(open) => !open && setDialog(null)}
+        <AiImageOverlay
           mode="main"
           draft={draft}
           characterId={characterId}
           config={imageConfig}
-          remaining={1}
-          onAdd={applyAi}
+          onPick={applyAi}
+          onClose={() => setDialog(null)}
         />
       )}
     </div>
