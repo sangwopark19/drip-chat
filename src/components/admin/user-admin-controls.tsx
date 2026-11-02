@@ -4,7 +4,7 @@ import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { Loader2, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { setAdultVerified } from "@/app/(main)/admin/actions";
-import { adjustUserPoints, adjustUserStars, setCreatorGrade, setUserRole } from "@/lib/actions/admin-users";
+import { adjustUserPoints, adjustUserStars, setCreatorGrade, setFoundingStatus, setUserRole } from "@/lib/actions/admin-users";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -262,6 +262,57 @@ export function GradeSelect({ userId, grade, grades }: { userId: string; grade: 
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+const FOUNDING_OPTIONS = [
+  { value: "none", label: "아님" },
+  { value: "active", label: "활동 중" },
+  { value: "resting", label: "휴식 중" },
+  { value: "revoked", label: "박탈" },
+] as const;
+
+/** 파운딩 크리에이터 상태·기수 (lib/actions/admin-users.ts setFoundingStatus). 박탈은 사유를 받는다 */
+export function FoundingSelect({ userId, status, cohort }: { userId: string; status: string; cohort: number | null }) {
+  const [pending, startTransition] = useTransition();
+  const [cohortText, setCohortText] = useState(cohort ? String(cohort) : "");
+  const save = (next: string) =>
+    startTransition(async () => {
+      const value = next === "none" ? "" : next;
+      const reason = value === "revoked" ? (window.prompt("박탈 사유 (중대 위반 제재)") ?? "").trim() : "";
+      if (value === "revoked" && !reason) return;
+      const n = Number(cohortText);
+      const result = await setFoundingStatus({
+        targetId: userId,
+        status: value as "" | "active" | "resting" | "revoked",
+        cohort: Number.isInteger(n) && n > 0 ? n : null,
+        reason,
+      });
+      if (!result.ok) return void toast.error(result.error);
+      toast.success("파운딩 상태를 바꿨어요");
+    });
+  return (
+    <div className="flex items-center gap-2">
+      <Input
+        value={cohortText}
+        onChange={(e) => setCohortText(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))}
+        placeholder="기수"
+        aria-label="파운딩 기수"
+        className="h-9 w-16 rounded-xl"
+      />
+      <Select value={status || "none"} disabled={pending} onValueChange={save}>
+        <SelectTrigger className="h-9 w-28 rounded-xl" aria-label="파운딩 상태">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper">
+          {FOUNDING_OPTIONS.map((o) => (
+            <SelectItem key={o.value} value={o.value}>
+              {o.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 

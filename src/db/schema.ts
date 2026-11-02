@@ -55,6 +55,16 @@ export const user = pgTable("user", {
   stars: integer("stars").notNull().default(0),
   /** 크리에이터 클럽 등급 (lib/creator.ts CREATOR_GRADES) */
   creatorGrade: text("creator_grade").notNull().default("none"),
+  /**
+   * 파운딩 크리에이터(정책안 v2.8 3.6, lib/founding.ts): '' 아님 | active | resting(3개월 연속 활동 없음, 다시 활동하면 다음 달 1일 복구)
+   * | revoked(중대 위반 제재). active일 때만 배분율 +3%p·최소 정산액 면제
+   */
+  foundingStatus: text("founding_status").notNull().default(""),
+  foundingSince: timestamp("founding_since", { withTimezone: true, precision: 3 }),
+  /** 파운딩 기수 (1 = 클로즈베타 1기). 없으면 출시 뒤 선착순 */
+  foundingCohort: integer("founding_cohort"),
+  /** 매월 1일 판정에서 연속으로 활동 조건을 채우지 못한 개월 수 */
+  foundingMissMonths: integer("founding_miss_months").notNull().default(0),
   /** 닉네임 옆에 보여줄 대표 배지 ID */
   representativeBadge: text("representative_badge"),
   referralCode: text("referral_code").unique(),
@@ -268,7 +278,7 @@ export const characters = pgTable(
     pairing: text("pairing").notNull().default(""),
     isAdult: boolean("is_adult").notNull().default(false),
     isOfficial: boolean("is_official").notNull().default(false),
-    /** 드립 단독 공개 작품 (크리에이터 수익 적립률 우대) */
+    /** 드립 단독 공개 작품 (크리에이터 수익 배분율 +12%p, 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
     isExclusive: boolean("is_exclusive").notNull().default(false),
     /** 2차 창작 등 비상업 작품: 보너스 드립·무료 모델로만 대화할 수 있다 */
     nonCommercial: boolean("non_commercial").notNull().default(false),
@@ -287,6 +297,8 @@ export const characters = pgTable(
     likeCount: integer("like_count").notNull().default(0),
     commentCount: integer("comment_count").notNull().default(0),
     publishedAt: timestamp("published_at", { withTimezone: true, precision: 3 }),
+    /** 신작 런칭 부스트(정책안 v2.8 3.4): 이 시각까지 홈 '신작 부스트' 섹션에 노출한다. 운영자가 주간 선정으로 켠다 */
+    boostUntil: timestamp("boost_until", { withTimezone: true, precision: 3 }),
     ...timestamps,
   },
   (t) => [
@@ -1013,6 +1025,8 @@ export const referrals = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
     /** 가입자가 첫 실결제를 해 보상을 준 시각. 2026-11 전 등록분은 그때 바로 받았으므로 created_at으로 채운다(마이그레이션) */
     rewardedAt: timestamp("rewarded_at", { withTimezone: true, precision: 3 }),
+    /** 팬 유입 보상(정책안 v2.8 3.4) 기간 끝. 추천인이 크리에이터면 첫 실결제 때 6개월 뒤로 정하고, 그때까지 결제액의 5%를 플로린으로 준다 */
+    fanUntil: timestamp("fan_until", { withTimezone: true, precision: 3 }),
   },
   (t) => [index("referrals_referrer_idx").on(t.referrerId)],
 ).enableRLS();
@@ -1152,12 +1166,36 @@ export const creatorEarnings = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     /** 그날 이 캐릭터 대화에 쓰인 유료 드립 */
     paidSpent: integer("paid_spent").notNull(),
+    /** 정산에서 뺀 보너스·개발용 드립 사용분 (정산 명세서의 제외분, 본인 대화는 따로 세지 않는다) */
+    bonusSpent: integer("bonus_spent").notNull().default(0),
+    /** 적용한 배분율(만분율, 1505 = 15.05%). 2026-11 전 기록은 0 */
+    rateBp: integer("rate_bp").notNull().default(0),
     /** 사용자 메시지 수 */
     chats: integer("chats").notNull().default(0),
     stars: integer("stars").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.day, t.characterId] }), index("creator_earnings_creator_idx").on(t.creatorId, t.day)],
+).enableRLS();
+
+/**
+ * 첫 공개 지원금(정책안 v2.8 크리에이터 혜택 5.1·5.2, lib/creator-grants.ts) 지급 기록. 캐릭터마다 종류별로 한 번만 준다.
+ * kind: first(공개 14일 안 조건 달성) | perf_1(60일 유료 사용 50만) | perf_2(150만). stars는 그 단계에 실제로 준 스타.
+ */
+export const creatorGrants = pgTable(
+  "creator_grants",
+  {
+    characterId: uuid("character_id")
+      .notNull()
+      .references(() => characters.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    creatorId: text("creator_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    stars: integer("stars").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.characterId, t.kind] }), index("creator_grants_created_idx").on(t.createdAt)],
 ).enableRLS();
 
 /** 후원: 사용자가 드립으로 크리에이터를 응원한다 */
@@ -1189,6 +1227,10 @@ export const payoutRequests = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     stars: integer("stars").notNull(),
+    /** 사업소득 원천징수(소득세 3% + 지방소득세 0.3%, 소액부징수 반영, lib/payouts.ts). 2026-11 전 신청은 0 */
+    withholding: integer("withholding").notNull().default(0),
+    /** 실지급액(stars - withholding). 2026-11 전 신청은 0 */
+    net: integer("net").notNull().default(0),
     /** requested | paid | rejected */
     status: text("status").notNull().default("requested"),
     note: text("note").notNull().default(""),

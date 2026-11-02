@@ -9,6 +9,8 @@ import { characters, chatRooms, messages, tagRequests, tags } from "@/db/schema"
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
 import { announceCharacter } from "@/lib/review";
+import { BOOST_DAYS } from "@/lib/creator-rates";
+import { maybeEnrollFounding } from "@/lib/founding";
 import { setSetting } from "@/lib/settings";
 import { normalizeTag } from "@/lib/validation/character";
 import {
@@ -103,6 +105,33 @@ export async function updateCharacterFlags(id: string, patch: z.input<typeof fla
   return ok(undefined);
 }
 
+/** 신작 런칭 부스트(정책안 v2.8 3.4)를 켜거나 끈다. 켜면 BOOST_DAYS일 뒤 끝나고 제작자에게 알린다. */
+export async function setCharacterBoost(id: string, on: boolean, reason: string): Promise<ActionResult> {
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
+  if (!uuid.safeParse(id).success) return fail("잘못된 요청입니다");
+  const why = note.safeParse(reason);
+  if (!why.success) return fail(why.error.issues[0]?.message ?? "잘못된 사유입니다");
+  const until = on ? new Date(Date.now() + BOOST_DAYS * 86_400_000) : null;
+  const [row] = await db
+    .update(characters)
+    .set({ boostUntil: until })
+    .where(eq(characters.id, id))
+    .returning({ id: characters.id, name: characters.name, creatorId: characters.creatorId });
+  if (!row) return fail("캐릭터를 찾을 수 없어요");
+  await logAdminAction(admin, "character", id, on ? `신작 부스트 ${BOOST_DAYS}일` : "신작 부스트 끔", why.data);
+  if (on) {
+    await notify(row.creatorId, {
+      type: "reward",
+      title: `'${row.name}' 캐릭터가 신작 부스트에 선정됐어요`,
+      body: `${BOOST_DAYS}일 동안 홈 추천 영역에 보여요.`,
+      href: `/character/${row.id}`,
+    });
+  }
+  refresh();
+  return ok(undefined);
+}
+
 /** 등록 심사 승인·반려. 결과를 제작자에게 알린다. */
 export async function reviewCharacter(id: string, decision: "approved" | "rejected", reason: string): Promise<ActionResult> {
   const admin = await currentAdmin();
@@ -112,7 +141,7 @@ export async function reviewCharacter(id: string, decision: "approved" | "reject
     .safeParse({ id, decision, reason });
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "잘못된 요청입니다");
   const [row] = await db
-    .select({ id: characters.id, name: characters.name, creatorId: characters.creatorId })
+    .select({ id: characters.id, name: characters.name, creatorId: characters.creatorId, visibility: characters.visibility })
     .from(characters)
     .where(eq(characters.id, parsed.data.id));
   if (!row) return fail("캐릭터를 찾을 수 없어요");
@@ -128,8 +157,13 @@ export async function reviewCharacter(id: string, decision: "approved" | "reject
     })
     .where(eq(characters.id, row.id));
   await logAdminAction(admin, "character", row.id, `심사 ${approved ? "승인" : "반려"}`, why);
-  // 수동 승인도 자동 승인과 같이 팔로워에게 새 캐릭터를 알린다.
-  if (approved) after(() => announceCharacter(row.id));
+  // 수동 승인도 자동 승인과 같이 팔로워에게 새 캐릭터를 알리고, 파운딩 선착순 모집 기간이면 작가를 받는다(전체 공개만, lib/founding.ts).
+  if (approved) {
+    after(async () => {
+      await announceCharacter(row.id);
+      if (row.visibility === "public") await maybeEnrollFounding(row.creatorId);
+    });
+  }
   await notify(row.creatorId, {
     type: "system",
     title: approved ? `'${row.name}' 캐릭터 심사가 승인되었어요` : `'${row.name}' 캐릭터 심사가 반려되었어요`,

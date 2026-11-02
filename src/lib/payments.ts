@@ -16,7 +16,7 @@ import {
 import { notify } from "@/lib/notifications";
 import { findPassProduct, grantPass } from "@/lib/passes";
 import { grantPoints, kstDay, type Executor } from "@/lib/points";
-import { rewardReferralOnPayment } from "@/lib/referrals";
+import { rewardFanOnPayment, rewardReferralOnPayment } from "@/lib/referrals";
 import { stepUpRateFor, type StepUpRate } from "@/lib/rewards-config";
 import { rewardSettings } from "@/lib/settings";
 import { AUTO_RECHARGE_INTERVAL_MS, AUTO_RECHARGE_MAX_FAILS } from "@/components/store/auto-recharge-options";
@@ -172,6 +172,7 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
   if (countsAsRealPayment(order.provider)) {
     // 초대 보상은 결제 지급과 따로 처리한다(실패해도 결제는 끝났고, 다음 결제 때 다시 시도한다).
     await rewardReferralOnPayment(order.userId).catch((err) => console.error("[referral:payment]", order.id, err));
+    await rewardFanOnPayment(order.userId, order).catch((err) => console.error("[fan:payment]", order.id, err));
   }
   await notify(order.userId, {
     type: "system",

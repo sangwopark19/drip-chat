@@ -54,7 +54,7 @@ export function PolicyDocument({ policy }: { policy: Policy }) {
       <header className="flex flex-col gap-2 border-b border-border/70 pb-5">
         <h1 className="text-2xl font-bold">{policy.title}</h1>
         <p className="text-sm text-muted-foreground">{policy.summary}</p>
-        <p className="text-xs text-muted-foreground">시행일 {effectiveDateLabel()}</p>
+        <p className="text-xs text-muted-foreground">시행일 {effectiveDateLabel(policy.effectiveDate)}</p>
       </header>
 
       {policy.intro && <p className="text-[15px] leading-relaxed text-foreground/90">{policy.intro}</p>}
@@ -88,7 +88,7 @@ export function PolicyDocument({ policy }: { policy: Policy }) {
       <section className="flex flex-col gap-3 border-t border-border/70 pt-6">
         <h2 className="text-base font-semibold">부칙</h2>
         <p className="text-[15px] leading-relaxed text-foreground/85">
-          이 {policy.numbering === "article" ? "약관" : "정책"}은 {effectiveDateLabel()}부터 시행해요.
+          이 {policy.numbering === "article" ? "약관" : "정책"}은 {effectiveDateLabel(policy.effectiveDate)}부터 시행해요.
         </p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl bg-muted/30 p-4 text-xs">
           {companyRows().map((row) => (

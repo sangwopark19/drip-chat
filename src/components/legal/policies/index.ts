@@ -1,6 +1,7 @@
 import { characterCreation } from "./character-creation";
 import { community } from "./community";
 import { cookies } from "./cookies";
+import { creator } from "./creator";
 import { marketing } from "./marketing";
 import { privacy } from "./privacy";
 import { terms } from "./terms";
@@ -11,7 +12,7 @@ export { effectiveDateLabel, POLICY_EFFECTIVE_DATE } from "./types";
 export type { Policy, PolicyBlock, PolicySection, PolicyTable } from "./types";
 
 /** /policy/[slug] 순서 그대로 목록·푸터에 쓴다 */
-export const POLICIES: Policy[] = [terms, privacy, cookies, community, characterCreation, youth, marketing];
+export const POLICIES: Policy[] = [terms, privacy, cookies, community, characterCreation, creator, youth, marketing];
 
 export const POLICY_SLUGS = POLICIES.map((p) => p.slug);
 

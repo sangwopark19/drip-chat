@@ -7,8 +7,8 @@ import { z } from "zod";
 import { db } from "@/db";
 import { characters, comments, donations, user } from "@/db/schema";
 import { checkBadges } from "@/lib/badges";
-import { DONATION_MAX, DONATION_MESSAGE_MAX, DONATION_MIN, DONATION_STAR_RATE, POINT_NAME } from "@/lib/config";
-import { grantStars } from "@/lib/creator";
+import { DONATION_MAX, DONATION_MESSAGE_MAX, DONATION_MIN, POINT_NAME } from "@/lib/config";
+import { donationRate, grantStars } from "@/lib/creator";
 import { withJosa } from "@/lib/josa";
 import { isBlockedBetween, isSuspended } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
@@ -53,7 +53,7 @@ export async function donate(input: z.input<typeof donateSchema>): Promise<Actio
   const { toUserId, characterId, amount, message } = parsed.data;
   if (toUserId === current.id) return fail("자기 자신에게는 후원할 수 없어요");
 
-  const [target] = await db.select({ id: user.id, name: user.name }).from(user).where(eq(user.id, toUserId));
+  const [target] = await db.select({ id: user.id, name: user.name, grade: user.creatorGrade }).from(user).where(eq(user.id, toUserId));
   if (!target) return fail("탈퇴했거나 찾을 수 없는 크리에이터예요");
 
   let character: { id: string; name: string } | null = null;
@@ -80,7 +80,7 @@ export async function donate(input: z.input<typeof donateSchema>): Promise<Actio
     throw err;
   }
 
-  const stars = Math.floor(amount * DONATION_STAR_RATE);
+  const stars = Math.floor(amount * donationRate(target.grade));
   try {
     await db.transaction(async (tx) => {
       await tx.insert(donations).values({

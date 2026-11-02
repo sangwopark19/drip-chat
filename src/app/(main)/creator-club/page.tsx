@@ -1,19 +1,32 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BadgeCheck, Clock, Crown, Sparkles } from "lucide-react";
+import { BadgeCheck, Clock, Crown, Gem, Link2, Sparkles } from "lucide-react";
 import { GradeBadge, UserBadge } from "@/components/badges/user-badge";
 import { CharacterCard, CharacterCardSkeleton } from "@/components/character/character-card";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { LinkTabs } from "@/components/creator/link-tabs";
+import { ShareButton } from "@/components/creator/share-button";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { EXCLUSIVE_LOCK_DAYS, POINT_NAME, STAR_NAME } from "@/lib/config";
-import { CREATOR_GRADES, EXCLUSIVE_BONUS_RATE, creatorStats, gradeInfo, nextGrade, refreshCreatorGrade } from "@/lib/creator";
+import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, EXCLUSIVE_LOCK_DAYS, FAN_REWARD_MONTHS, FAN_REWARD_RATE, POINT_NAME, STAR_NAME } from "@/lib/config";
+import {
+  CREATOR_GRADES,
+  EXCLUSIVE_BONUS_RATE,
+  EXCLUSIVE_NEW_BONUS_RATE,
+  EXCLUSIVE_NEW_DAYS,
+  FOUNDING_BONUS_RATE,
+  creatorStats,
+  gradeInfo,
+  nextGrade,
+  refreshCreatorGrade,
+} from "@/lib/creator";
+import { FOUNDING_ACTIVITY_DAYS, FOUNDING_LABEL, FOUNDING_REST_AFTER } from "@/lib/founding";
 import { compactNumber } from "@/lib/format";
 import { listCharacters } from "@/lib/queries/characters";
-import { listOfficialCreators } from "@/lib/queries/creator";
+import { getFanStats, getFoundingInfo, IP_TRACK_GOALS, listIpTrackProgress, listOfficialCreators } from "@/lib/queries/creator";
+import { ensureReferralCode } from "@/lib/queries/wallet";
 import { gradeView } from "@/lib/queries/social";
 import { getCurrentUser } from "@/lib/session";
 
@@ -29,7 +42,7 @@ export default function CreatorClubPage({ searchParams }: PageProps<"/creator-cl
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-bold">크리에이터 클럽</h1>
-        <p className="text-sm text-muted-foreground">캐릭터를 만들고 사랑받을수록 등급이 오르고, 대화 수익 적립률도 함께 올라가요.</p>
+        <p className="text-sm text-muted-foreground">캐릭터를 만들고 사랑받을수록 등급이 오르고, 대화 수익 배분율도 함께 올라가요.</p>
       </div>
       <Suspense fallback={<ClubSkeleton />}>
         <ClubContent searchParams={searchParams} />
@@ -47,7 +60,7 @@ async function ClubContent({ searchParams }: { searchParams: PageProps<"/creator
         active={tab}
         tabs={[
           { value: "club", label: "크리에이터 클럽", href: "/creator-club" },
-          { value: "official", label: "공식 크리에이터", href: "/creator-club?tab=official" },
+          { value: "official", label: "오리지널 크리에이터", href: "/creator-club?tab=official" },
           { value: "exclusive", label: "드립 온리", href: "/creator-club?tab=exclusive" },
         ]}
       />
@@ -60,7 +73,12 @@ function ClubTab({ viewerId }: { viewerId: string | null }) {
   return (
     <div className="flex flex-col gap-5">
       {viewerId ? (
-        <MyGradeCard userId={viewerId} />
+        <>
+          <MyGradeCard userId={viewerId} />
+          <FoundingCard userId={viewerId} />
+          <FanLinkCard userId={viewerId} />
+          <IpTrackCard userId={viewerId} />
+        </>
       ) : (
         <section className="flex flex-col items-start gap-3 rounded-2xl border border-border/70 bg-card p-5">
           <p className="font-semibold">로그인하고 내 크리에이터 등급을 확인해 보세요</p>
@@ -73,7 +91,7 @@ function ClubTab({ viewerId }: { viewerId: string | null }) {
       <p className="flex items-start gap-2 rounded-xl bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
         <Clock className="mt-0.5 size-3.5 shrink-0" />
         등급은 매일 오전 9시(한국 시간)에 전날까지의 기록으로 갱신되고, 이 화면을 열 때도 다시 확인해요. 한 번 오른 등급은 내려가지 않아요.
-        공식 크리에이터는 운영팀이 따로 선정해요.
+        오리지널 크리에이터는 운영팀이 따로 선정해요. 배분율을 낮추는 변경은 60일 전에 알리고 6개월 동안 미뤄 적용해요.
       </p>
     </div>
   );
@@ -104,7 +122,7 @@ async function MyGradeCard({ userId }: { userId: string }) {
               {info.id === "none" ? "아직 등급이 없어요" : info.label}
             </p>
             <p className="text-xs text-white/80">
-              {info.id === "none" ? "캐릭터를 하나 공개하면 새싹 등급이 돼요." : `대화 수익 적립률 ${percent(info.rate)}`}
+              {info.id === "none" ? `캐릭터를 하나 공개하면 ${CREATOR_GRADES[1].label} 등급이 돼요.` : `대화 수익 배분율 ${percent(info.rate)}`}
             </p>
           </div>
           <Button asChild variant="secondary" className="rounded-full bg-white/15 px-4 text-white hover:bg-white/25">
@@ -135,10 +153,115 @@ async function MyGradeCard({ userId }: { userId: string }) {
           </div>
         ) : (
           <p className="rounded-2xl bg-black/15 p-4 text-sm">
-            {info.id === "official" ? "공식 크리에이터로 활동 중이에요." : "최고 등급에 도달했어요. 멋진 활동 고마워요!"}
+            {info.id === "official" ? "오리지널 크리에이터로 활동 중이에요." : "최고 등급에 도달했어요. 멋진 활동 고마워요!"}
           </p>
         )}
       </div>
+    </section>
+  );
+}
+
+/** 파운딩 크리에이터 상태와 유지 조건 (lib/founding.ts). 파운딩이 아니면 그리지 않는다 */
+async function FoundingCard({ userId }: { userId: string }) {
+  const info = await getFoundingInfo(userId);
+  if (!info) return null;
+  const active = info.status === "active";
+  return (
+    <section className="flex flex-col gap-2 rounded-2xl border border-sky-500/30 bg-sky-500/[0.06] p-5">
+      <p className="flex items-center gap-2 font-semibold">
+        <Gem className="size-4 text-sky-300" />
+        파운딩 크리에이터{info.cohort ? ` ${info.cohort}기` : ""} · {FOUNDING_LABEL[info.status]}
+      </p>
+      {info.status === "revoked" ? (
+        <p className="text-sm text-muted-foreground">운영 정책 위반으로 파운딩 혜택이 끝났어요.</p>
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground">
+            {active
+              ? `배분율 ${percent(FOUNDING_BONUS_RATE)}p 가산, 최소 정산액 면제, 파운딩 배지를 서비스 운영 기간 동안 받아요.`
+              : "혜택이 잠시 멈춰 있어요. 공개 캐릭터를 업데이트하거나 신작을 공개하면 다음 달 1일에 자동으로 다시 시작해요."}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            유지 조건: 매월 1일, 최근 {FOUNDING_ACTIVITY_DAYS}일 안에 전체 공개 캐릭터 수정 등록 또는 신작 공개 1회 이상 ·{" "}
+            {info.activeRecently
+              ? "지금 조건을 채우고 있어요"
+              : `지금은 조건을 채우지 못했어요(연속 ${info.missMonths}개월, ${FOUNDING_REST_AFTER}개월이면 휴식 중)`}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** 팬 유입 링크: 내 초대 링크로 가입한 사람이 결제하면 첫 결제부터 6개월 동안 결제액의 5%를 스타로 받는다 (lib/referrals.ts) */
+async function FanLinkCard({ userId }: { userId: string }) {
+  const [code, stats] = await Promise.all([ensureReferralCode(userId), getFanStats(userId)]);
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="flex items-center gap-2 font-semibold">
+          <Link2 className="size-4 text-primary" /> 팬 유입 링크
+        </p>
+        <ShareButton path={`/invite/${code}`} title="Drip Chat 초대" text="내 캐릭터를 만나러 와 주세요" />
+      </div>
+      <p className="text-sm text-muted-foreground">
+        이 링크로 가입한 팬이 결제하면 첫 결제부터 {FAN_REWARD_MONTHS}개월 동안 결제액의 {Math.round(FAN_REWARD_RATE * 100)}%를 {STAR_NAME}로
+        드려요(크리에이터 등급이 있을 때). 친구 초대 보상도 함께 받아요.
+      </p>
+      <p className="text-xs text-muted-foreground tabular-nums">
+        가입 {stats.joined.toLocaleString()}명 · 보상 기간 중 {stats.active.toLocaleString()}명 · 이번 달 팬 유입 {stats.monthStars.toLocaleString()}
+        {STAR_NAME}
+      </p>
+    </section>
+  );
+}
+
+/** ICONS IP 사업화 트랙 진행도: 이번 달 기준, 3개월 연속 모두 채우면 분기 선정 대상 (정책안 v2.8 3.3) */
+async function IpTrackCard({ userId }: { userId: string }) {
+  const items = await listIpTrackProgress(userId);
+  if (!items.length) return null;
+  const goals = [
+    { key: "likes", label: "누적 좋아요", goal: IP_TRACK_GOALS.likes, unit: "" },
+    { key: "monthPaidSpent", label: `이번 달 유료 ${POINT_NAME}`, goal: IP_TRACK_GOALS.paidSpent, unit: "" },
+    { key: "monthChatUsers", label: "이번 달 대화한 사람", goal: IP_TRACK_GOALS.chatUsers, unit: "명" },
+  ] as const;
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-5">
+      <div className="flex flex-col gap-1">
+        <p className="flex items-center gap-2 font-semibold">
+          <Sparkles className="size-4 text-amber-300" /> IP 사업화 트랙 진행도
+        </p>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          세 조건을 3개월 연속 모두 채우고 최근 6개월 제재가 없는 창작 캐릭터(2차 창작·실존 인물 제외)는 분기마다 굿즈 사업화를 검토해요. 저작권은
+          작가에게 있어요.
+        </p>
+      </div>
+      <ul className="flex flex-col divide-y">
+        {items.slice(0, 10).map((c) => (
+          <li key={c.id} className="flex flex-col gap-2 py-3">
+            <Link href={`/character/${c.id}`} className="truncate text-sm font-medium hover:underline">
+              {c.name}
+            </Link>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {goals.map((g) => {
+                const value = c[g.key];
+                return (
+                  <div key={g.key} className="flex flex-col gap-1">
+                    <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
+                      <span>{g.label}</span>
+                      <span>
+                        {compactNumber(value)} / {compactNumber(g.goal)}
+                        {g.unit}
+                      </span>
+                    </div>
+                    <Progress value={Math.min(100, (value / g.goal) * 100)} className="h-1.5" aria-label={`${g.label} 진행률`} />
+                  </div>
+                );
+              })}
+            </div>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -150,7 +273,8 @@ function GradeTable() {
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-semibold">등급별 조건과 혜택</h2>
         <p className="text-sm text-muted-foreground">
-          세 가지 조건을 모두 채우면 다음 등급으로 올라가요. 적립률은 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 {POINT_NAME}에 적용돼요.
+          세 가지 조건을 모두 채우면 다음 등급으로 올라가요. 배분율은 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 {POINT_NAME}에 적용되고,
+          수익은 1{STAR_NAME} = 1원으로 현금 정산해요.
         </p>
       </div>
       <div className="-mx-5 overflow-x-auto px-5 sm:mx-0 sm:px-0">
@@ -161,8 +285,9 @@ function GradeTable() {
               <th className="py-2 pr-3 font-medium">공개 캐릭터</th>
               <th className="py-2 pr-3 font-medium">유료 대화</th>
               <th className="py-2 pr-3 font-medium">팔로워</th>
-              <th className="py-2 pr-3 font-medium">적립률</th>
-              <th className="py-2 font-medium">드립 온리</th>
+              <th className="py-2 pr-3 font-medium">배분율</th>
+              <th className="py-2 pr-3 font-medium">드립 온리</th>
+              <th className="py-2 font-medium">파운딩</th>
             </tr>
           </thead>
           <tbody>
@@ -173,7 +298,7 @@ function GradeTable() {
                 </td>
                 {g.id === "official" ? (
                   <td colSpan={3} className="py-2.5 pr-3 text-xs text-muted-foreground">
-                    운영팀 선정 (파트너십)
+                    운영팀 지정
                   </td>
                 ) : (
                   <>
@@ -183,7 +308,8 @@ function GradeTable() {
                   </>
                 )}
                 <td className="py-2.5 pr-3 font-semibold tabular-nums">{percent(g.rate)}</td>
-                <td className="py-2.5 tabular-nums text-amber-300">{percent(g.rate + EXCLUSIVE_BONUS_RATE)}</td>
+                <td className="py-2.5 pr-3 tabular-nums text-amber-300">{percent(g.rate + EXCLUSIVE_BONUS_RATE)}</td>
+                <td className="py-2.5 tabular-nums text-sky-300">{percent(g.rate + EXCLUSIVE_BONUS_RATE + FOUNDING_BONUS_RATE)}</td>
               </tr>
             ))}
           </tbody>
@@ -192,11 +318,17 @@ function GradeTable() {
       <ul className="flex flex-col gap-1 text-xs leading-relaxed text-muted-foreground">
         <li>
           · 유료 대화는 다른 사용자가 전체 공개 중인 내 캐릭터와 대화하며 충전 {POINT_NAME}을 쓴 횟수예요. 내가 나눈 대화, 보너스 {POINT_NAME}만
-          쓴 대화, 무료 모델·무제한 이용권처럼 {POINT_NAME}을 쓰지 않은 대화는 세지 않아요.
+          쓴 대화, 무제한 이용권처럼 {POINT_NAME}을 쓰지 않은 대화는 세지 않아요.
         </li>
-        <li>· 드립 온리(단독 공개) 작품은 적립률이 {percent(EXCLUSIVE_BONUS_RATE)}p 더해져요.</li>
-        <li>· 후원은 등급과 관계없이 수수료 30%를 뺀 금액이 {STAR_NAME}로 적립돼요.</li>
-        <li>· 내가 만든 캐릭터와 내가 나눈 대화, 보너스 {POINT_NAME}으로 나눈 대화는 수익에서 빠져요.</li>
+        <li>
+          · 드립 온리(단독 공개) 작품은 배분율이 {percent(EXCLUSIVE_BONUS_RATE)}p 더해지고, 공개 후 {EXCLUSIVE_NEW_DAYS}일 동안은{" "}
+          {percent(EXCLUSIVE_NEW_BONUS_RATE)}p를 더 받아요. 다른 플랫폼에 공지하라고 요구하지 않아요.
+        </li>
+        <li>· 파운딩 크리에이터는 활동 중인 동안 배분율이 {percent(FOUNDING_BONUS_RATE)}p 더해져요(표의 파운딩 열은 드립 온리 기준).</li>
+        <li>
+          · 후원은 후원액의 {percent(DONATION_STAR_RATE)}(베스트 등급 이상 {percent(DONATION_STAR_RATE_HIGH)})가 {STAR_NAME}로 적립돼요.
+        </li>
+        <li>· 내가 만든 캐릭터와 내가 나눈 대화, 보너스·개발용 {POINT_NAME}으로 나눈 대화, 이미지에 쓴 {POINT_NAME}은 수익에서 빠져요.</li>
       </ul>
     </section>
   );
@@ -206,14 +338,14 @@ async function OfficialTab() {
   const viewer = await getCurrentUser();
   const creators = await listOfficialCreators(viewer);
   if (!creators.length) {
-    return <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">아직 공식 크리에이터가 없어요.</p>;
+    return <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">아직 오리지널 크리에이터가 없어요.</p>;
   }
   const official = gradeView("official");
   return (
     <div className="flex flex-col gap-4">
       <p className="flex items-start gap-2 text-sm text-muted-foreground">
         <BadgeCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-        Drip Chat과 함께하는 공식 크리에이터예요. 정산 우대와 전담 지원을 받으며 꾸준히 작품을 선보여요.
+        Drip Chat과 함께하는 오리지널 크리에이터예요. 정산 우대와 전담 지원을 받으며 꾸준히 작품을 선보여요.
       </p>
       <ul className="flex flex-col gap-3">
         {creators.map((c) => (
@@ -256,7 +388,8 @@ async function ExclusiveTab() {
           <Sparkles className="size-4 text-amber-300" /> 드립 온리란?
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          Drip Chat에서만 만날 수 있는 단독 공개 작품이에요. 제작자는 적립률을 {percent(EXCLUSIVE_BONUS_RATE)}p 더 받고, 단독 공개를 켠 뒤{" "}
+          Drip Chat에서만 만날 수 있는 단독 공개 작품이에요. 제작자는 배분율을 {percent(EXCLUSIVE_BONUS_RATE)}p(공개 후 {EXCLUSIVE_NEW_DAYS}일은{" "}
+          {percent(EXCLUSIVE_BONUS_RATE + EXCLUSIVE_NEW_BONUS_RATE)}p) 더 받고, 단독 공개를 켠 뒤{" "}
           {EXCLUSIVE_LOCK_DAYS}일 동안은 해제할 수 없어요. 캐릭터 편집의 공개 설정에서 켤 수 있어요.
         </p>
       </section>

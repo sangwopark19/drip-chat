@@ -1,4 +1,4 @@
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { DEFAULT_ADULT_CONTENT_LEVEL, parseAdultContentLevel, type AdultContentLevel } from "@/lib/adult-content";
@@ -70,6 +70,20 @@ export const SETTING_DEFAULTS = {
    */
   chargeStepUpEnabled: false,
   chargeStepUpRates: DEFAULT_STEP_UP_RATES,
+  /**
+   * 파운딩 크리에이터 선착순 모집 마감일(YYYY-MM-DD, KST). 이날까지 캐릭터를 처음 전체 공개한 작가를 foundingCap명까지 받는다(lib/founding.ts).
+   * 비우면 자동 모집을 하지 않는다(클로즈베타 1기는 운영자가 일괄 지급 화면에서 지정). 정책안 v2.8: 정식 출시 후 90일, 300명(가정).
+   */
+  foundingEnrollUntil: "",
+  foundingCap: 300,
+  /** 파운딩 유지 판정을 마친 달(YYYY-MM). 일일 cron이 매월 1일 한 번만 판정하게 한다 */
+  foundingCheckedMonth: "",
+  /**
+   * 첫 공개 지원금 대상 공개 기간(YYYY-MM-DD, KST, lib/creator-grants.ts). 둘 다 있어야 지급한다(정책안: 출시 후 90일).
+   * 비우면 지급하지 않는다.
+   */
+  firstPublishGrantFrom: "",
+  firstPublishGrantUntil: "",
   /** 탐색 탭 줄 맨 끝에 고정할 이벤트 태그 이름 (예: 순애). 비우면 고정 탭이 없다. 관리자 '태그' 화면에서 바꾼다(savePinnedTag) */
   pinnedTag: "",
   /** 사용자당 하루 이미지 생성 한도 */
@@ -123,6 +137,22 @@ export async function setSetting<K extends SettingKey>(key: K, value: SettingVal
     .insert(appSettings)
     .values({ key, value })
     .onConflictDoUpdate({ target: appSettings.key, set: { value } });
+}
+
+/** 월 단위 작업이 이 달 처음 실행되면 처리할 수 있는 날(KST 1~3일). 1일 실행이 실패하면 3일까지 다음 일일 cron이 다시 맡는다 */
+export const MONTHLY_RUN_DAYS = 3;
+
+/**
+ * 월 단위 작업(파운딩 유지 판정 등)을 이 달 처음 한 번만 맡는다. 맡았으면 true.
+ * 작업과 같은 트랜잭션(executor)에서 부르면, 작업이 실패해 되돌아갈 때 '이 달 처리함' 표시도 함께 되돌아가 다시 시도할 수 있다.
+ */
+export async function claimMonthlyRun(key: "foundingCheckedMonth", month: string, executor: Executor = db) {
+  const rows = await executor
+    .insert(appSettings)
+    .values({ key, value: month })
+    .onConflictDoUpdate({ target: appSettings.key, set: { value: month }, setWhere: sql`${appSettings.value} <> ${JSON.stringify(month)}::jsonb` })
+    .returning({ key: appSettings.key });
+  return rows.length > 0;
 }
 
 /** 성인 콘텐츠 수위. 저장된 값이 없거나 알 수 없는 값이면 기본값(노골적 수위)이다. */
