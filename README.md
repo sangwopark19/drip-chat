@@ -1,6 +1,6 @@
 # Drip Chat
 
-나만의 AI 캐릭터를 만들고 몰입감 있는 롤플레이 대화를 나누는 웹 서비스입니다. 구조와 규약은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 배포·운영은 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)에 있습니다.
+나만의 AI 캐릭터를 만들고 몰입감 있는 롤플레이 대화를 나누는 웹 서비스입니다. 구조와 규약은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 배포·운영은 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), 앞으로 바꿀 혜택·크리에이터 정책안과 지금 코드의 차이는 [docs/benefit-creator-policy.md](docs/benefit-creator-policy.md)에 있습니다.
 
 운영 주소: https://drip-chat.vercel.app
 
