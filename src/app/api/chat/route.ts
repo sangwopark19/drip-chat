@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { characters, chatRooms, messages } from "@/db/schema";
 import { resolveModel } from "@/lib/ai/models";
+import { canUseEarlyModel, touchActivity } from "@/lib/club";
 import { contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
@@ -100,7 +101,9 @@ export async function POST(req: Request) {
     return errorResponse(400, "단축어는 한 메시지에 하나만 쓸 수 있어요");
   }
 
-  const model = await resolveModel(body.modelId ?? room.modelId ?? character.recommendedModel);
+  const requestedModel = await resolveModel(body.modelId ?? room.modelId ?? character.recommendedModel);
+  // 아른 클럽 선공개 기간인 모델은 그 등급 이상만 쓴다. 아니면 기본 모델로 답한다.
+  const model = canUseEarlyModel(requestedModel, current.clubTier) ? requestedModel : await resolveModel(null);
   // 출력량·생각: 사용자가 채팅 설정에서 고른 값 → 캐릭터 권장 최대 출력량(제작자 기본값) 순이고 무료 모델은 1x·빠름이다.
   // 잔액이 '최대' 추가 차감에 못 미치면 차감 전에 낮춘다(prepareReply).
   const requestedOutput = chatOutputSettings({
@@ -388,6 +391,7 @@ export async function POST(req: Request) {
 
   // 응답이 끝난 뒤: 원가 기록, 장기 기억 갱신, 배지 확인, 자동 충전
   after(async () => {
+    await touchActivity(current.id).catch((err) => console.error("[chat:activity]", err));
     const outcome = await done;
     // 저장했으면 답변 뒤 정산(출력·생각 추가 차감·잘린 답변 환불)까지 반영한 차감액이다.
     const charged = outcome.saved ? settled : null;

@@ -92,6 +92,13 @@
       "when": 1793590097379,
       "tag": "0012_creator_benefits",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1793590808544,
+      "tag": "0013_areun_club",
+      "breakpoints": true
     }
   ]
 }

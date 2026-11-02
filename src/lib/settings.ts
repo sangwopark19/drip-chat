@@ -84,6 +84,15 @@ export const SETTING_DEFAULTS = {
    */
   firstPublishGrantFrom: "",
   firstPublishGrantUntil: "",
+  /** 아른 클럽 월간 심사·페이백을 마친 달(YYYY-MM, lib/club.ts) */
+  clubCheckedMonth: "",
+  /** 페이백 위크(정책안 v2.8 E2) 기간(YYYY-MM-DD, KST). 이 기간 결제분은 자작 이상 페이백 2배. 비우면 없음 */
+  paybackWeekStart: "",
+  paybackWeekEnd: "",
+  /** 웰컴백(E6): 14일 이상 미접속 뒤 돌아오면 3일 출석 보상 2배, 마케팅 수신 동의자에게 복귀 알림 메일 1회. 기본은 끈다 */
+  welcomeBackEnabled: false,
+  /** 기념일 카드(E8): 가입 N주년, 캐릭터와 대화 100일·365일 알림 */
+  anniversaryEnabled: true,
   /** 탐색 탭 줄 맨 끝에 고정할 이벤트 태그 이름 (예: 순애). 비우면 고정 탭이 없다. 관리자 '태그' 화면에서 바꾼다(savePinnedTag) */
   pinnedTag: "",
   /** 사용자당 하루 이미지 생성 한도 */

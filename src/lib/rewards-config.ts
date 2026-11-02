@@ -120,13 +120,30 @@ export function rouletteSummary(slots: readonly RouletteSlot[]) {
 
 // ── 출석 보상 계산 (서버 지급·화면 미리보기 공용) ─────────────────────
 
-export type CheckinReward = { base: number; attendanceBonus: number; plus: number; total: number };
+export type CheckinReward = { base: number; attendanceBonus: number; plus: number; club: number; welcome: number; total: number };
 
-/** 이달 누적 출석 일수(오늘 포함)·출석 플러스 보유 여부·운영 중인 누적 출석 보너스(꺼져 있으면 빈 목록)로 보상을 정한다. */
-export function checkinRewardFor(monthDays: number, plus: boolean, bonuses: readonly AttendanceBonus[]): CheckinReward {
+/**
+ * 이달 누적 출석 일수(오늘 포함)·출석 플러스 보유 여부·운영 중인 누적 출석 보너스(꺼져 있으면 빈 목록)로 보상을 정한다.
+ * extra.club: 아른 클럽 출석 가산(lib/club-tiers.ts), extra.welcomeMultiplier: 웰컴백 기간 기본 보상 배수(E6).
+ */
+export function checkinRewardFor(
+  monthDays: number,
+  plus: boolean,
+  bonuses: readonly AttendanceBonus[],
+  extra: { club?: number; welcomeMultiplier?: number } = {},
+): CheckinReward {
   const attendanceBonus = bonuses.reduce((sum, b) => (monthDays === b.day ? sum + b.bonus : sum), 0);
   const plusBonus = plus ? CHECKIN_PLUS_BONUS : 0;
-  return { base: CHECKIN_REWARD, attendanceBonus, plus: plusBonus, total: CHECKIN_REWARD + attendanceBonus + plusBonus };
+  const club = extra.club ?? 0;
+  const welcome = CHECKIN_REWARD * ((extra.welcomeMultiplier ?? 1) - 1);
+  return {
+    base: CHECKIN_REWARD,
+    attendanceBonus,
+    plus: plusBonus,
+    club,
+    welcome,
+    total: CHECKIN_REWARD + attendanceBonus + plusBonus + club + welcome,
+  };
 }
 
 /** 이달 monthDays일째를 마친 뒤, 다음 누적 보너스까지 남은 출석 일수와 그날의 보너스. 남은 보너스가 없으면 null */

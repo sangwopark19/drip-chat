@@ -18,6 +18,7 @@ import {
   user,
 } from "@/db/schema";
 import type { BadgeView, GradeView } from "@/components/badges/user-badge";
+import { atLeast } from "@/lib/club-tiers";
 import { activeCreatorIds, type FoundingStatus } from "@/lib/founding";
 import { blockedUserIds } from "@/lib/moderation";
 import { kstDay, shiftDay } from "@/lib/points";
@@ -36,6 +37,8 @@ export type CreatorProfileData = {
   bio: string;
   badge: BadgeView | null;
   grade: GradeView | null;
+  /** 아른 클럽 남작 이상이 동의했을 때만 보이는 '서포터' 배지 (결제 등급 자체는 보이지 않는다) */
+  supporter: boolean;
   followers: number;
   following: number;
   characters: number;
@@ -53,6 +56,8 @@ export async function getCreatorProfile(id: string, viewer: CurrentUser | null) 
       bio: user.bio,
       creatorGrade: user.creatorGrade,
       representativeBadge: user.representativeBadge,
+      clubTier: user.clubTier,
+      supporterBadge: user.supporterBadge,
     })
     .from(user)
     .where(eq(user.id, id));
@@ -89,6 +94,7 @@ export async function getCreatorProfile(id: string, viewer: CurrentUser | null) 
     bio: creator.bio,
     badge: badgeView(creator.representativeBadge),
     grade: gradeView(creator.creatorGrade),
+    supporter: creator.supporterBadge && atLeast(creator.clubTier, "baron"),
     followers: followers?.value ?? 0,
     following: following?.value ?? 0,
     characters: stats?.characters ?? 0,

@@ -210,14 +210,16 @@ export const OUTPUT_LANGUAGES = [
 ] as const;
 export type OutputLanguage = (typeof OUTPUT_LANGUAGES)[number]["value"];
 
-/** 말풍선 색 (채팅방 스타일) */
+/** 말풍선 색 (채팅방 스타일). club: 아른 클럽 남작 이상 전용 말풍선 테마 (정책안 v2.8 2.5) */
 export const BUBBLE_COLORS = [
-  { value: "violet", label: "바이올렛", className: "bg-primary/15 ring-primary/25" },
-  { value: "pink", label: "핑크", className: "bg-pink-500/15 ring-pink-500/30" },
-  { value: "blue", label: "블루", className: "bg-sky-500/15 ring-sky-500/30" },
-  { value: "green", label: "그린", className: "bg-emerald-500/15 ring-emerald-500/30" },
-  { value: "amber", label: "앰버", className: "bg-amber-500/15 ring-amber-500/30" },
-  { value: "gray", label: "그레이", className: "bg-muted ring-border" },
+  { value: "violet", label: "바이올렛", className: "bg-primary/15 ring-primary/25", club: false },
+  { value: "pink", label: "핑크", className: "bg-pink-500/15 ring-pink-500/30", club: false },
+  { value: "blue", label: "블루", className: "bg-sky-500/15 ring-sky-500/30", club: false },
+  { value: "green", label: "그린", className: "bg-emerald-500/15 ring-emerald-500/30", club: false },
+  { value: "amber", label: "앰버", className: "bg-amber-500/15 ring-amber-500/30", club: false },
+  { value: "gray", label: "그레이", className: "bg-muted ring-border", club: false },
+  { value: "gold", label: "골드 · 클럽", className: "bg-gradient-to-br from-amber-300/25 to-yellow-600/20 ring-amber-400/50", club: true },
+  { value: "rose", label: "로즈 · 클럽", className: "bg-gradient-to-br from-rose-300/25 to-fuchsia-500/20 ring-rose-400/50", club: true },
 ] as const;
 
 export const MEMORY_LIMITS = [

@@ -32,6 +32,10 @@ export type AppSettingsValues = {
   foundingCap: number;
   firstPublishGrantFrom: string;
   firstPublishGrantUntil: string;
+  paybackWeekStart: string;
+  paybackWeekEnd: string;
+  welcomeBackEnabled: boolean;
+  anniversaryEnabled: boolean;
   imageDailyLimit: number;
   usdKrw: number;
   dripRevenueRatio: number;
@@ -250,6 +254,36 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
             </p>
           </Field>
         </div>
+      </Group>
+
+      <Group title="아른 클럽 이벤트">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field id="payback-week-start" label="페이백 위크 시작 (KST)">
+            <Input id="payback-week-start" type="date" value={values.paybackWeekStart} onChange={(e) => set("paybackWeekStart", e.target.value)} />
+          </Field>
+          <Field id="payback-week-end" label="페이백 위크 끝 (KST)">
+            <Input id="payback-week-end" type="date" value={values.paybackWeekEnd} onChange={(e) => set("paybackWeekEnd", e.target.value)} />
+            <p className="text-xs text-muted-foreground">
+              이 기간 결제분은 자작 이상 페이백이 2배예요(다음 달 1일 지급, 결제 1건 보너스 합산 {Math.round(BONUS_TOTAL_CAP * 100)}% 이하). 비우면 없어요.
+            </p>
+          </Field>
+        </div>
+        <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+          <span className="flex flex-col">
+            웰컴백
+            <span className="text-xs text-muted-foreground">
+              14일 넘게 쉬다 돌아오면 3일 동안 출석 보상 2배, 마케팅 수신 동의자에게는 복귀 알림 메일을 한 번 보내요.
+            </span>
+          </span>
+          <Switch checked={values.welcomeBackEnabled} onCheckedChange={(v) => set("welcomeBackEnabled", v)} aria-label="웰컴백" />
+        </label>
+        <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+          <span className="flex flex-col">
+            기념일 카드
+            <span className="text-xs text-muted-foreground">가입 1주년, 캐릭터와 대화한 지 100일·365일에 알림을 보내요.</span>
+          </span>
+          <Switch checked={values.anniversaryEnabled} onCheckedChange={(v) => set("anniversaryEnabled", v)} aria-label="기념일 카드" />
+        </label>
       </Group>
 
       <Group title="가입">

@@ -27,6 +27,13 @@ const modelSchema = z
     badge: z.enum(MODEL_BADGES),
     /** 할인 전 차감액. sale 배지일 때 취소선으로 보여 준다 */
     listCost: z.number().int("할인 전 차감은 정수여야 합니다").min(0).max(100_000).nullable(),
+    /** 아른 클럽 선공개 최소 등급과 끝나는 날(YYYY-MM-DD, 그날 KST 24시까지) */
+    earlyTier: z.enum(["", "earl", "marquis"]).default(""),
+    earlyUntil: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .default(null),
   })
   .refine((v) => v.listCost === null || v.listCost > v.cost, "할인 전 차감은 현재 차감보다 커야 해요");
 
@@ -34,7 +41,11 @@ export async function updateModel(input: z.input<typeof modelSchema>): Promise<A
   if (!(await currentAdmin())) return fail(NOT_ADMIN);
   const parsed = modelSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "잘못된 입력입니다");
-  const { id, ...values } = parsed.data;
+  const { id, earlyUntil, ...rest } = parsed.data;
+  const values = {
+    ...rest,
+    earlyUntil: rest.earlyTier && earlyUntil ? new Date(new Date(`${earlyUntil}T00:00:00+09:00`).getTime() + 86_400_000) : null,
+  };
 
   const [existing] = await db.select({ isDefault: aiModels.isDefault }).from(aiModels).where(eq(aiModels.id, id));
   if (!existing) return fail("모델을 찾을 수 없어요");

@@ -10,6 +10,7 @@ import { chatRooms, messageFeedback, messages, personas, roomMemories, userNotes
 import { bodyImageOptions, shownAssetIds } from "@/lib/chat-markdown";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { MESSAGE_FEEDBACK_REASONS } from "@/lib/chat/options";
+import { atLeast } from "@/lib/club-tiers";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
 import { deletedEvent, recordRoomEvent } from "@/lib/chat/room-events";
 import {
@@ -131,6 +132,9 @@ export async function updateRoomSettings(roomId: string, input: RoomSettingsInpu
   if (!parsed.success) return fail("설정 값을 다시 확인해 주세요");
   const { bubble, multiImage, ...data } = parsed.data;
   const userId = owned.current.id;
+  if (bubble && BUBBLE_COLORS.find((b) => b.value === bubble)?.club && !atLeast(owned.current.clubTier, "baron")) {
+    return fail("아른 클럽 남작 등급부터 쓸 수 있는 말풍선이에요");
+  }
 
   if (data.personaId) {
     const [p] = await db

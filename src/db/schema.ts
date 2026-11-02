@@ -65,6 +65,20 @@ export const user = pgTable("user", {
   foundingCohort: integer("founding_cohort"),
   /** 매월 1일 판정에서 연속으로 활동 조건을 채우지 못한 개월 수 */
   foundingMissMonths: integer("founding_miss_months").notNull().default(0),
+  /** 아른 클럽 등급(lib/club-tiers.ts CLUB_TIERS). 최근 90일 실결제로 오르고, 월 1회 심사에서 1개월 유예 뒤 한 단계씩 내려간다 */
+  clubTier: text("club_tier").notNull().default("knight"),
+  /** 역대 최고 등급 (본인 프로필의 평생 배지, 승급 축하 보상 기준) */
+  clubBestTier: text("club_best_tier").notNull().default("knight"),
+  /** 지난 월간 심사에서 등급 기준에 못 미쳐 유예 중인지 (다음 심사에서도 못 미치면 한 단계 내려간다) */
+  clubGrace: boolean("club_grace").notNull().default(false),
+  /** 다른 이용자에게 '서포터' 배지를 보일지 (남작 이상, 본인 동의) */
+  supporterBadge: boolean("supporter_badge").notNull().default(false),
+  /** 마지막으로 대화·출석한 시각 (웰컴백 판정, 1시간 단위로 갱신) */
+  lastActiveAt: timestamp("last_active_at", { withTimezone: true, precision: 3 }),
+  /** 웰컴백(14일 이상 미접속 뒤 복귀) 혜택이 끝나는 시각 */
+  welcomeBackUntil: timestamp("welcome_back_until", { withTimezone: true, precision: 3 }),
+  /** 이번 미접속 기간에 복귀 알림을 보낸 시각 (한 번만 보낸다) */
+  welcomeBackNotifiedAt: timestamp("welcome_back_notified_at", { withTimezone: true, precision: 3 }),
   /** 닉네임 옆에 보여줄 대표 배지 ID */
   representativeBadge: text("representative_badge"),
   referralCode: text("referral_code").unique(),
@@ -809,6 +823,12 @@ export const aiModels = pgTable("ai_models", {
   badge: text("badge").notNull().default(""),
   /** 할인 전 차감액 (badge=sale일 때 취소선으로 표시) */
   listCost: integer("list_cost"),
+  /**
+   * 아른 클럽 선공개(정책안 v2.8): earlyUntil 전까지는 이 등급 이상만 목록에서 보고 쓴다(백작 = 신규 모델 선체험, 후작 = 독점 선공개).
+   * 비어 있으면 모두에게 공개된 모델이다.
+   */
+  earlyTier: text("early_tier").notNull().default(""),
+  earlyUntil: timestamp("early_until", { withTimezone: true, precision: 3 }),
   sortOrder: integer("sort_order").notNull().default(0),
   ...timestamps,
 }).enableRLS();
@@ -1196,6 +1216,23 @@ export const creatorGrants = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.characterId, t.kind] }), index("creator_grants_created_idx").on(t.createdAt)],
+).enableRLS();
+
+/**
+ * 아른 클럽·이벤트 보상 지급 기록(lib/club.ts). key마다 한 번만 준다:
+ * promotion:<등급>(승급 축하) · payback:<YYYY-MM>(월간 페이백, 지난달 결제분) · birthday:<YYYY> · welcome:<YYYY-MM-DD>(웰컴백 시작일).
+ */
+export const clubRewards = pgTable(
+  "club_rewards",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    amount: integer("amount").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.key] })],
 ).enableRLS();
 
 /** 후원: 사용자가 드립으로 크리에이터를 응원한다 */
