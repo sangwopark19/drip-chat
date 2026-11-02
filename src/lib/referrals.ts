@@ -26,11 +26,13 @@ export async function rewardReferralOnPayment(refereeId: string) {
       .where(and(eq(referrals.refereeId, refereeId), isNull(referrals.rewardedAt)))
       .returning({ referrerId: referrals.referrerId });
     if (!claimed) return null;
-    const [referee] = await tx.select({ name: user.name }).from(user).where(eq(user.id, refereeId));
+    // 같은 추천인의 동시 지급을 줄 세운다: 추천인 행을 먼저 잠근 뒤 30일 한도를 센다(잠그지 않으면 두 결제가 같은 수를 세어 한도를 넘는다).
     const [referrer] = await tx
       .select({ id: user.id, name: user.name, emailVerified: user.emailVerified })
       .from(user)
-      .where(eq(user.id, claimed.referrerId));
+      .where(eq(user.id, claimed.referrerId))
+      .for("update");
+    const [referee] = await tx.select({ name: user.name }).from(user).where(eq(user.id, refereeId));
     const [{ value: recent }] = await tx
       .select({ value: count() })
       .from(referrals)
