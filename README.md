@@ -76,7 +76,7 @@ pnpm dev
 | `RESEND_API_KEY`, `MAIL_FROM` |  | 비밀번호 재설정·이메일 인증 메일. 없으면 서버 로그에 링크 |
 | `CRON_SECRET` | 운영 ✓ | `/api/cron/daily` 호출 인증 (Vercel Cron이 자동으로 붙인다) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |  | Google 로그인 |
-| `NEXT_PUBLIC_COMPANY_NAME`, `_CEO`, `_REG_NO`, `_ADDRESS`, `_PHONE`, `_EMAIL`, `_ECOMMERCE_NO` |  | 푸터·정책의 사업자 정보 (없으면 "준비 중", `_ECOMMERCE_NO`만 칸을 숨김). 카드사 심사는 상호·대표자·사업자등록번호·주소·유선 대표전화를 사업자등록증과 같게 요구한다. 호스팅서비스 제공자(Vercel Inc.)는 `src/components/legal/company.ts` 상수이고, 사업자등록번호 옆에 공정위 사업자정보 공개페이지 링크가 붙는다 |
+| `NEXT_PUBLIC_COMPANY_NAME`, `_CEO`, `_REG_NO`, `_ADDRESS`, `_PHONE`, `_EMAIL`, `_ECOMMERCE_NO` |  | 푸터·정책의 사업자 정보 (없으면 "준비 중", `_ECOMMERCE_NO`만 칸을 숨김). 카드사 심사는 상호·대표자·사업자등록번호·주소·유선 대표전화를 사업자등록증과 같게 요구한다. 호스팅서비스 제공자(Vercel Inc.)는 `src/components/legal/company.ts` 상수다. 공정위 사업자정보 공개페이지 링크(시행규칙 제7조 제2항)는 대표자 개인 정보가 보여 2026-11-02 뺐다 |
 | `NEXT_PUBLIC_SUPPORT_EMAIL` |  | 마이페이지 고객센터 메일 (없으면 `NEXT_PUBLIC_COMPANY_EMAIL`) |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | 시드 ✓ | 시드로 만드는 관리자 계정 |
 | `NEXT_DIST_DIR` |  | 빌드 폴더 (기본 `.next`) |

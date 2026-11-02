@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { APP_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
-import { companyInfoUrl, companyRows } from "./company";
-import { CompanyInfoLink } from "./company-info-link";
+import { companyRows } from "./company";
 
 const LINKS = [
   { href: "/policy/terms", label: "이용약관" },
@@ -38,10 +37,7 @@ export function SiteFooter({ className }: { className?: string }) {
           {companyRows().map((row) => (
             <div key={row.field} className="flex gap-1">
               <dt className="text-muted-foreground/70">{row.label}</dt>
-              <dd className="break-all">
-                {row.value}
-                {row.field === "regNo" && <CompanyInfoLink url={companyInfoUrl()} />}
-              </dd>
+              <dd className="break-all">{row.value}</dd>
             </div>
           ))}
         </dl>

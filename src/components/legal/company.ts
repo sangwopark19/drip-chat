@@ -58,12 +58,3 @@ export function companyRows(): { field: CompanyField; label: string; value: stri
     .filter((field) => hasCompanyValue(field) || !HIDDEN_WHEN_EMPTY.includes(field))
     .map((field) => ({ field, label: COMPANY_LABELS[field], value: companyValue(field) }));
 }
-
-/**
- * 공정거래위원회 사업자정보 공개페이지 (전자상거래법 시행규칙 제7조 제2항: 초기 화면에 연결).
- * 사업자등록번호가 10자리가 아니면 null
- */
-export function companyInfoUrl() {
-  const digits = RAW.regNo?.replace(/\D/g, "") ?? "";
-  return digits.length === 10 ? `https://www.ftc.go.kr/bizCommPop.do?wrkr_no=${digits}` : null;
-}
