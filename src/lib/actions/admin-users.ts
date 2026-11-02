@@ -1,6 +1,6 @@
 "use server";
 
-import { eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -81,6 +81,8 @@ const bulkSchema = z.object({
   amount: z.number().int("정수로 입력하세요").min(1, "1 이상 입력하세요").max(1_000_000, "1명에게 한 번에 100만까지 줄 수 있어요"),
   expiresInDays: z.number().int().min(1).max(3650).nullable(),
   reason,
+  /** 받은 사람을 이 기수의 파운딩 크리에이터로 지정한다(클로즈베타 1기 = 1). 박탈된 사람은 건너뛴다 */
+  foundingCohort: z.number().int().min(1).max(99).nullable().default(null),
 });
 
 /**
@@ -94,7 +96,7 @@ export async function grantPointsBulk(
   if (!admin) return fail(NOT_ADMIN);
   const parsed = bulkSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
-  const { kind, amount, expiresInDays, reason: why } = parsed.data;
+  const { kind, amount, expiresInDays, reason: why, foundingCohort } = parsed.data;
   const { items, emails, ids } = parseRecipients(parsed.data.recipients);
   if (items.length > BULK_GRANT_MAX) return fail(`한 번에 ${BULK_GRANT_MAX.toLocaleString()}명까지 지급할 수 있어요`);
 
@@ -120,12 +122,18 @@ export async function grantPointsBulk(
     }
   }
   const granted = targets.length - failed.length;
+  if (foundingCohort) {
+    await db
+      .update(user)
+      .set({ foundingStatus: "active", foundingCohort, foundingSince: new Date(), foundingMissMonths: 0 })
+      .where(and(inArray(user.id, targets), ne(user.foundingStatus, "revoked")));
+  }
   await logAdminAction(
     admin,
     "user",
     "bulk",
     "bulk_grant",
-    `${label} ${amount.toLocaleString()} × ${granted}명${expiresInDays && kind !== "paid" ? ` · ${expiresInDays}일` : ""} · ${why}${notFound.length ? ` · 못 찾음 ${notFound.length}` : ""}${failed.length ? ` · 실패 ${failed.length}` : ""}`,
+    `${label} ${amount.toLocaleString()} × ${granted}명${expiresInDays && kind !== "paid" ? ` · ${expiresInDays}일` : ""}${foundingCohort ? ` · 파운딩 ${foundingCohort}기 지정` : ""} · ${why}${notFound.length ? ` · 못 찾음 ${notFound.length}` : ""}${failed.length ? ` · 실패 ${failed.length}` : ""}`,
   );
   refresh();
   return ok({ granted, notFound, failed });
@@ -236,4 +244,46 @@ export async function revokeUserSessions(targetId: string): Promise<ActionResult
   const removed = await db.delete(session).where(eq(session.userId, targetId)).returning({ id: session.id });
   refresh();
   return ok({ count: removed.length });
+}
+
+// ── 파운딩 크리에이터 ────────────────────────────────────────────────────
+
+const foundingSchema = z.object({
+  targetId: userId,
+  status: z.enum(["", "active", "resting", "revoked"]),
+  cohort: z.number().int().min(1).max(99).nullable(),
+  reason: z.string().trim().max(100).default(""),
+});
+
+/** 파운딩 상태를 바꾼다(지정·휴식·영구 박탈·해제, lib/founding.ts). 박탈은 중대 위반 제재 때만 쓴다 */
+export async function setFoundingStatus(input: z.input<typeof foundingSchema>): Promise<ActionResult> {
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
+  const parsed = foundingSchema.safeParse(input);
+  if (!parsed.success) return fail(firstIssue(parsed.error));
+  const { targetId, status, cohort, reason: why } = parsed.data;
+  if (status === "revoked" && !why) return fail("박탈 사유를 입력하세요");
+  const [before] = await db.select({ status: user.foundingStatus }).from(user).where(eq(user.id, targetId));
+  if (!before) return fail("사용자를 찾을 수 없어요");
+  await db
+    .update(user)
+    .set({
+      foundingStatus: status,
+      foundingCohort: status ? cohort : null,
+      foundingMissMonths: 0,
+      ...(status === "active" && !before.status ? { foundingSince: new Date() } : {}),
+      ...(!status ? { foundingSince: null } : {}),
+    })
+    .where(eq(user.id, targetId));
+  await logAdminAction(admin, "user", targetId, "founding", `${before.status || "아님"} → ${status || "아님"}${cohort ? ` · ${cohort}기` : ""}${why ? ` · ${why}` : ""}`);
+  if (status === "active" && before.status !== "active") {
+    await notify(targetId, {
+      type: "reward",
+      title: cohort ? `파운딩 크리에이터 ${cohort}기로 지정되었어요` : "파운딩 크리에이터로 지정되었어요",
+      body: "배분율 +3%p, 최소 정산액 면제, 파운딩 배지를 서비스 운영 기간 동안 드려요.",
+      href: "/creator-club",
+    });
+  }
+  refresh();
+  return ok(undefined);
 }

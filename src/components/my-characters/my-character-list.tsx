@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BarChart3, Crown, Eye, Heart, ImagePlus, MessageCircle, Pencil, Plus, Sparkles } from "lucide-react";
+import { BarChart3, Crown, Download, Eye, Heart, ImagePlus, MessageCircle, Pencil, Plus, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { compactNumber, formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -183,6 +183,12 @@ export function MyCharacterList({ items, tab }: { items: MyCharacterItem[]; tab:
                   </Link>
                 </Button>
                 <CopyCharacterButton id={c.id} />
+                {/* 데이터 이동권: 설정·프롬프트·시작 상황·로어북을 파일로 내려받는다 (크리에이터 운영 정책 4절) */}
+                <Button asChild variant="ghost" size="sm">
+                  <a href={`/api/characters/${c.id}/export`} download>
+                    <Download /> 내보내기
+                  </a>
+                </Button>
                 <DeleteCharacterButton id={c.id} name={name} />
               </div>
             </div>

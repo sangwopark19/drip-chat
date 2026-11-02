@@ -22,6 +22,12 @@ export const DEV_POINTS_NOTE = `개발용 ${POINT_NAME}은 대화·AI 이미지�
 
 /** 친구 초대 보상: 친구가 첫 실결제를 하면 추천한 사람·가입한 사람 각각 (2026-11 정책안 v2.8: 양쪽 합 2,000, lib/referrals.ts) */
 export const REFERRAL_REWARD = 1000;
+/**
+ * 팬 유입 보상(정책안 v2.8 3.4): 내 초대 코드(크리에이터 링크)로 가입한 친구가 결제하면, 추천인이 크리에이터(등급 있음)일 때
+ * 첫 실결제부터 FAN_REWARD_MONTHS개월 동안 결제액의 FAN_REWARD_RATE를 스타로 준다(lib/referrals.ts).
+ */
+export const FAN_REWARD_RATE = 0.05;
+export const FAN_REWARD_MONTHS = 6;
 /** 추천한 사람이 30일 동안 보상을 받을 수 있는 최대 초대 수 */
 export const REFERRAL_MONTHLY_CAP = 10;
 export const REFERRAL_BONUS_DAYS = 30;
@@ -30,8 +36,14 @@ export const REFERRAL_BONUS_DAYS = 30;
 export const DONATION_AMOUNTS = [1000, 3000, 5000, 10000, 50000] as const;
 export const DONATION_MIN = 1000;
 export const DONATION_MAX = 1_000_000;
-/** 후원액 중 크리에이터에게 적립되는 비율 (수수료 30%) */
-export const DONATION_STAR_RATE = 0.7;
+/**
+ * 후원액 중 크리에이터에게 적립되는 비율. 2026-11 정책안 v2.8: 기본 80%, 베스트 등급 이상 85%
+ * (87%를 넘으면 부가세·결제 수수료로 손해). 등급별 적용은 lib/creator.ts donationRate.
+ */
+export const DONATION_STAR_RATE = 0.8;
+export const DONATION_STAR_RATE_HIGH = 0.85;
+/** 후원 85%를 받는 크리에이터 등급 ID (베스트·파트너·오리지널, lib/creator.ts CREATOR_GRADES) */
+export const DONATION_HIGH_GRADES: readonly string[] = ["star", "legend", "official"];
 export const DONATION_MESSAGE_MAX = 100;
 
 /** 스타샵: 스타를 드립(만료 없는 보너스)으로 교환 */
@@ -41,8 +53,10 @@ export const STAR_EXCHANGE_PRODUCTS = [
   { id: "star-10000", stars: 10000, drip: 11000 },
   { id: "star-50000", stars: 50000, drip: 57500 },
 ] as const;
-/** 정산(현금화) 신청 최소 스타. 1스타 = 1원 기준 */
-export const PAYOUT_MIN_STARS = 30_000;
+/** 정산(현금화) 신청 최소 스타. 1스타 = 1원 기준 (2026-11 정책안 v2.8: 3만 → 1만, 활동 중인 파운딩 크리에이터는 면제) */
+export const PAYOUT_MIN_STARS = 10_000;
+/** 정산 지급일: 매월 10일·25일(월 2회). 그 전날까지 신청한 몫을 지급한다 */
+export const PAYOUT_DAYS = [10, 25] as const;
 export const STAR_WON = 1;
 /** 단독 공개 설정 후 해제할 수 없는 기간(일) */
 export const EXCLUSIVE_LOCK_DAYS = 100;

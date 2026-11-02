@@ -17,8 +17,10 @@ import {
   restoreCharacter,
   reviewCharacter,
   softDeleteCharacter,
+  setCharacterBoost,
   updateCharacterFlags,
 } from "@/lib/actions/admin-content";
+import { BOOST_DAYS } from "@/lib/creator-rates";
 import type { ActionResult } from "@/lib/actions/result";
 import { ReasonDialog, type NoteOptions } from "./action-button";
 
@@ -30,6 +32,8 @@ export type CharacterAdminState = {
   isAdult: boolean;
   isOfficial: boolean;
   isExclusive: boolean;
+  /** 신작 런칭 부스트 기간인지 */
+  boosted: boolean;
   moderation: string;
   reviewStatus: string;
 };
@@ -258,10 +262,23 @@ export function CharacterAdminActions({ character: c }: { character: CharacterAd
                 onSelect={() =>
                   ask({
                     title: c.isExclusive ? "드립 온리 해제" : "드립 온리로 지정",
-                    description: "드립 온리 작품은 크리에이터 수익 적립률이 우대돼요.",
+                    description: "드립 온리 작품은 크리에이터 수익 배분율이 +12%p(공개 후 30일은 +17%p) 우대돼요.",
                     confirmLabel: "변경",
                     note: optionalNote,
                     run: (n) => updateCharacterFlags(c.id, { isExclusive: !c.isExclusive }, n),
+                    success: "변경했어요",
+                  })
+                }
+              />
+              <FlagItem
+                label={c.boosted ? "신작 부스트 끄기" : `신작 부스트 ${BOOST_DAYS}일 켜기`}
+                onSelect={() =>
+                  ask({
+                    title: c.boosted ? "신작 부스트 끄기" : `신작 부스트 ${BOOST_DAYS}일 켜기`,
+                    description: "켜면 홈 '신작 부스트' 섹션에 14일 동안 보여요(주간 선정, 크리에이터 운영 정책).",
+                    confirmLabel: "변경",
+                    note: optionalNote,
+                    run: (n) => setCharacterBoost(c.id, !c.boosted, n),
                     success: "변경했어요",
                   })
                 }

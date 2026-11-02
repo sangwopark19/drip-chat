@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { Loader2, Send } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -36,6 +37,8 @@ export function BulkGrantForm() {
   const [amount, setAmount] = useState("30000");
   const [expiry, setExpiry] = useState<string>("60");
   const [reason, setReason] = useState("");
+  const [founding, setFounding] = useState(false);
+  const [cohort, setCohort] = useState("1");
   const [result, setResult] = useState<{ granted: number; notFound: string[]; failed: string[] } | null>(null);
   const [pending, startTransition] = useTransition();
   const count = useMemo(() => parseRecipients(recipients).items.length, [recipients]);
@@ -47,9 +50,18 @@ export function BulkGrantForm() {
     if (!count) return void toast.error("받을 사람을 입력하세요");
     if (count > BULK_GRANT_MAX) return void toast.error(`한 번에 ${BULK_GRANT_MAX.toLocaleString()}명까지 지급할 수 있어요`);
     if (!reason.trim()) return void toast.error("사유를 입력하세요");
+    const cohortNumber = founding ? Number(cohort) : null;
+    if (founding && !(Number.isInteger(cohortNumber) && cohortNumber! > 0)) return void toast.error("파운딩 기수는 1 이상의 정수로 입력하세요");
     if (!window.confirm(`${count.toLocaleString()}명에게 ${n.toLocaleString()} ${POINT_NAME}씩 지급할까요?`)) return;
     startTransition(async () => {
-      const res = await grantPointsBulk({ recipients, kind, amount: n, expiresInDays: expiry === "none" ? null : Number(expiry), reason });
+      const res = await grantPointsBulk({
+        recipients,
+        kind,
+        amount: n,
+        expiresInDays: expiry === "none" ? null : Number(expiry),
+        reason,
+        foundingCohort: cohortNumber,
+      });
       if (!res.ok) return void toast.error(res.error);
       setResult(res.data);
       toast.success(`${res.data.granted.toLocaleString()}명에게 지급했어요`);
@@ -106,6 +118,21 @@ export function BulkGrantForm() {
         )}
       </div>
       <p className="text-xs text-muted-foreground">{KIND_NOTE[kind]}</p>
+      <label className="flex flex-wrap items-center gap-2 text-sm">
+        <Checkbox checked={founding} onCheckedChange={(v) => setFounding(v === true)} />
+        받은 사람을 파운딩 크리에이터로 지정
+        {founding && (
+          <>
+            <Input
+              value={cohort}
+              onChange={(e) => setCohort(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))}
+              aria-label="파운딩 기수"
+              className="h-8 w-14 rounded-lg"
+            />
+            기 <span className="text-xs text-muted-foreground">(배분율 +3%p · 최소 정산액 면제, 박탈된 사람은 건너뛰어요)</span>
+          </>
+        )}
+      </label>
       <div className="flex gap-2">
         <Input
           value={reason}

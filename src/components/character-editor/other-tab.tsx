@@ -115,7 +115,7 @@ export function OtherTab({
         }
         htmlFor="character-exclusive"
         required
-        info={`드립 온리 캐릭터는 전용 배지가 표시되며,\n크리에이터에게 더 높은 비율로 ${STAR_NAME}가 정산됩니다 (적립률 +${bonusPercent}%p)`}
+        info={`드립 온리 캐릭터는 전용 배지가 표시되며,\n크리에이터에게 더 높은 비율로 ${STAR_NAME}가 정산됩니다 (배분율 +${bonusPercent}%p, 공개 후 30일은 +5%p 더)`}
         description="캐릭터를 드립챗에서만 독점으로 공개하도록 설정합니다"
         action={<Switch id="character-exclusive" checked={draft.isExclusive} onCheckedChange={changeExclusive} />}
       >

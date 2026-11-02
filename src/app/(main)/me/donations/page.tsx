@@ -4,7 +4,7 @@ import Link from "next/link";
 import { LinkTabs } from "@/components/creator/link-tabs";
 import { DonationList } from "@/components/donation/donation-list";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DONATION_STAR_RATE, POINT_NAME, STAR_NAME } from "@/lib/config";
+import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { listReceivedDonations, listSentDonations } from "@/lib/queries/creator";
 import { requireUser } from "@/lib/session";
 
@@ -64,7 +64,7 @@ async function Received({ userId }: { userId: string }) {
         ]}
       />
       <p className="text-xs leading-relaxed text-muted-foreground">
-        후원받은 {POINT_NAME}에서 수수료 {Math.round((1 - DONATION_STAR_RATE) * 100)}%를 뺀 만큼 {STAR_NAME}로 적립돼요.{" "}
+        후원받은 {POINT_NAME}의 {Math.round(DONATION_STAR_RATE * 100)}%(베스트 등급 이상 {Math.round(DONATION_STAR_RATE_HIGH * 100)}%)가 {STAR_NAME}로 적립돼요.{" "}
         <Link href="/me/earnings" className="font-medium text-primary">
           수익 관리
         </Link>

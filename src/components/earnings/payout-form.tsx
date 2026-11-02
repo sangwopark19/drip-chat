@@ -8,18 +8,38 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { requestPayout } from "@/lib/actions/earnings";
-import { PAYOUT_MIN_STARS, STAR_NAME, STAR_WON } from "@/lib/config";
+import { STAR_NAME } from "@/lib/config";
+import { payoutWithholding } from "@/lib/payouts";
 
-/** 정산 신청: 신청 즉시 스타가 차감되고, 반려되면 운영자가 돌려준다 */
-export function PayoutForm({ stars, eligible, hasPending }: { stars: number; eligible: boolean; hasPending: boolean }) {
+/** 정산 신청: 신청 즉시 스타가 차감되고, 반려되면 운영자가 돌려준다. minimum은 최소 신청액(파운딩 면제), payDay는 지급 예정일 */
+export function PayoutForm({
+  stars,
+  eligible,
+  hasPending,
+  minimum,
+  payDay,
+}: {
+  stars: number;
+  eligible: boolean;
+  hasPending: boolean;
+  minimum: number;
+  payDay: string;
+}) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const value = Number(amount);
-  const valid = Number.isInteger(value) && value >= PAYOUT_MIN_STARS && value <= stars;
-  const blocked = !eligible ? "크리에이터 등급(새싹 이상)을 받으면 정산을 신청할 수 있어요." : hasPending ? "처리 중인 정산 신청이 있어요. 처리가 끝나면 다시 신청할 수 있어요." : stars < PAYOUT_MIN_STARS ? `${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME}부터 정산을 신청할 수 있어요.` : null;
+  const valid = Number.isInteger(value) && value >= minimum && value <= stars;
+  const tax = valid ? payoutWithholding(value) : null;
+  const blocked = !eligible
+    ? "크리에이터 등급(루키 이상)을 받으면 정산을 신청할 수 있어요."
+    : hasPending
+      ? "처리 중인 정산 신청이 있어요. 처리가 끝나면 다시 신청할 수 있어요."
+      : stars < minimum
+        ? `${minimum.toLocaleString()}${STAR_NAME}부터 정산을 신청할 수 있어요.`
+        : null;
 
   const submit = () =>
     startTransition(async () => {
@@ -43,7 +63,7 @@ export function PayoutForm({ stars, eligible, hasPending }: { stars: number; eli
             inputMode="numeric"
             value={amount}
             onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, "").slice(0, 9))}
-            placeholder={`${PAYOUT_MIN_STARS.toLocaleString()} 이상`}
+            placeholder={`${minimum.toLocaleString()} 이상`}
             aria-invalid={Boolean(amount) && !valid}
           />
           <Button type="button" variant="outline" onClick={() => setAmount(String(stars))}>
@@ -52,7 +72,12 @@ export function PayoutForm({ stars, eligible, hasPending }: { stars: number; eli
         </div>
         {amount && !valid && (
           <p className="text-xs text-destructive">
-            {PAYOUT_MIN_STARS.toLocaleString()} ~ {stars.toLocaleString()} 사이로 입력해 주세요
+            {minimum.toLocaleString()} ~ {stars.toLocaleString()} 사이로 입력해 주세요
+          </p>
+        )}
+        {tax && (
+          <p className="text-xs text-muted-foreground tabular-nums">
+            원천징수 {tax.total.toLocaleString()}원(사업소득 3.3%{tax.total === 0 ? ", 소액이라 면제" : ""}) · 실지급 {tax.net.toLocaleString()}원 · 지급 예정일 {payDay}
           </p>
         )}
       </div>
@@ -69,7 +94,7 @@ export function PayoutForm({ stars, eligible, hasPending }: { stars: number; eli
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title={`${valid ? value.toLocaleString() : "-"}${STAR_NAME} 정산을 신청할까요?`}
-        description={`신청하면 ${STAR_NAME}가 바로 차감되고 예상 지급액은 ${valid ? (value * STAR_WON).toLocaleString() : "-"}원(세금·수수료 공제 전)이에요. 반려되면 차감된 ${STAR_NAME}를 돌려드려요.`}
+        description={`신청하면 ${STAR_NAME}가 바로 차감되고 ${payDay}에 원천징수(3.3%)를 뺀 ${tax ? tax.net.toLocaleString() : "-"}원을 지급해요. 반려되면 차감된 ${STAR_NAME}를 돌려드려요.`}
         confirmLabel="신청"
         onConfirm={submit}
       />

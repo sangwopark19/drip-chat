@@ -1,40 +1,30 @@
 import { and, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, creatorEarnings, follows, pointTransactions, starTransactions, user } from "@/db/schema";
+import { CREATOR_GRADES, creatorRate, gradeInfo, type CreatorGradeId } from "@/lib/creator-rates";
 import { notify } from "@/lib/notifications";
 import { shiftDay, type Executor } from "@/lib/points";
 
 /*
  * 크리에이터 클럽과 수익(스타).
- * - 등급: 공개 캐릭터 수·유료 대화 수·팔로워 수를 모두 넘으면 오른다. 공식 등급은 운영자가 지정한다.
- * - 수익: 다른 사용자가 내 캐릭터와 대화하며 쓴 유료 드립 × 등급별 적립률을 매일 정산한다.
+ * - 등급: 공개 캐릭터 수·유료 대화 수·팔로워 수를 모두 넘으면 오른다. 공식(오리지널) 등급은 운영자가 지정한다.
+ * - 수익: 다른 사용자가 내 캐릭터와 대화하며 쓴 유료 드립 × 배분율(등급 + 단독 공개·신작·파운딩 가산)을 매일 정산한다.
+ *
+ * 등급표·배분율 계산은 lib/creator-rates.ts에 있다(화면·정책 문서에서도 쓴다).
  */
 
-export const CREATOR_GRADES = [
-  { id: "none", label: "미획득", characters: 0, paidChats: 0, followers: 0, rate: 0 },
-  { id: "sprout", label: "새싹", characters: 1, paidChats: 0, followers: 0, rate: 0.05 },
-  { id: "rookie", label: "루키", characters: 3, paidChats: 1_000, followers: 10, rate: 0.07 },
-  { id: "rising", label: "라이징", characters: 5, paidChats: 10_000, followers: 100, rate: 0.1 },
-  { id: "star", label: "스타", characters: 10, paidChats: 100_000, followers: 1_000, rate: 0.12 },
-  { id: "legend", label: "레전드", characters: 20, paidChats: 1_000_000, followers: 10_000, rate: 0.15 },
-  { id: "official", label: "공식", characters: 0, paidChats: 0, followers: 0, rate: 0.15 },
-] as const;
-
-export type CreatorGradeId = (typeof CREATOR_GRADES)[number]["id"];
-
-/** 드립 단독 작품 추가 적립률 */
-export const EXCLUSIVE_BONUS_RATE = 0.03;
-
-export function gradeInfo(id: string) {
-  return CREATOR_GRADES.find((g) => g.id === id) ?? CREATOR_GRADES[0];
-}
-
-/** 자동 승급 대상 등급 (공식 제외) 중 다음 등급 */
-export function nextGrade(id: string) {
-  const ladder = CREATOR_GRADES.filter((g) => g.id !== "official");
-  const index = ladder.findIndex((g) => g.id === id);
-  return index >= 0 && index < ladder.length - 1 ? ladder[index + 1] : null;
-}
+export {
+  CREATOR_GRADES,
+  creatorRate,
+  donationRate,
+  EXCLUSIVE_BONUS_RATE,
+  EXCLUSIVE_NEW_BONUS_RATE,
+  EXCLUSIVE_NEW_DAYS,
+  FOUNDING_BONUS_RATE,
+  gradeInfo,
+  nextGrade,
+  type CreatorGradeId,
+} from "@/lib/creator-rates";
 
 /** 거래 한 건의 유료 드립 몫 (차감은 음수, 환불은 양수) */
 const paidPart = sql`(${pointTransactions.amount} - ${pointTransactions.bonusAmount})`;
@@ -116,7 +106,8 @@ export async function refreshCreatorGrade(userId: string) {
 
 // ── 스타 지갑 ───────────────────────────────────────────────────────────
 
-export type StarTxType = "chat" | "donation" | "exchange" | "payout" | "refund" | "admin";
+/** fan: 팬 유입 보상(내 초대 코드로 가입한 친구의 결제액 5%, lib/referrals.ts) */
+export type StarTxType = "chat" | "donation" | "exchange" | "payout" | "refund" | "admin" | "fan";
 
 export class InsufficientStarsError extends Error {}
 
@@ -171,9 +162,12 @@ export async function settleCreatorEarnings(day: string) {
       creatorId: characters.creatorId,
       name: characters.name,
       isExclusive: characters.isExclusive,
+      publishedAt: characters.publishedAt,
       grade: user.creatorGrade,
-      // 차감은 amount<0, 환불은 amount>0. 유료 몫 = 전체 - 보너스 몫
+      founding: user.foundingStatus,
+      // 차감은 amount<0, 환불은 amount>0. 유료 몫 = 전체 - 보너스 몫(보너스·개발용)
       paidSpent: sql<number>`coalesce(sum(-(${pointTransactions.amount} - ${pointTransactions.bonusAmount})), 0)::int`,
+      bonusSpent: sql<number>`coalesce(sum(-${pointTransactions.bonusAmount}), 0)::int`,
       chats: sql<number>`count(*) filter (where ${pointTransactions.type} = 'chat')::int`,
     })
     .from(pointTransactions)
@@ -187,18 +181,27 @@ export async function settleCreatorEarnings(day: string) {
         ne(pointTransactions.userId, characters.creatorId),
       ),
     )
-    .groupBy(characters.id, characters.creatorId, characters.name, characters.isExclusive, user.creatorGrade);
+    .groupBy(characters.id, characters.creatorId, characters.name, characters.isExclusive, characters.publishedAt, user.creatorGrade, user.foundingStatus);
 
   let settled = 0;
   for (const r of rows) {
     const paidSpent = Math.max(0, r.paidSpent);
     if (paidSpent <= 0 && r.chats === 0) continue;
-    const rate = gradeInfo(r.grade).rate + (r.isExclusive ? EXCLUSIVE_BONUS_RATE : 0);
+    const rate = creatorRate({ grade: r.grade, isExclusive: r.isExclusive, publishedAt: r.publishedAt, founding: r.founding === "active", day });
     const stars = Math.floor(paidSpent * rate);
     const credited = await db.transaction(async (tx) => {
       const inserted = await tx
         .insert(creatorEarnings)
-        .values({ day, characterId: r.characterId, creatorId: r.creatorId, paidSpent, chats: r.chats, stars })
+        .values({
+          day,
+          characterId: r.characterId,
+          creatorId: r.creatorId,
+          paidSpent,
+          bonusSpent: Math.max(0, r.bonusSpent),
+          rateBp: Math.round(rate * 10_000),
+          chats: r.chats,
+          stars,
+        })
         .onConflictDoNothing()
         .returning({ day: creatorEarnings.day });
       if (!inserted.length || stars <= 0) return false;

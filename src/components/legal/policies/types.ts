@@ -13,6 +13,8 @@ export type Policy = {
   /** 첫머리 안내 문단 */
   intro?: string;
   sections: PolicySection[];
+  /** 이 문서만 따로 정한 시행일(YYYY-MM-DD). 없으면 POLICY_EFFECTIVE_DATE */
+  effectiveDate?: string;
 };
 
 /** 모든 정책의 시행일 */
