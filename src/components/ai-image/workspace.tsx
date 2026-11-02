@@ -289,8 +289,9 @@ export function AiImageWorkspace({
     setSelectedId(b.batchId);
     setSheet(null);
     const { gender, prompt } = splitGenderPrefix(b.prompt);
-    // 프로 생성 기록(또는 성별 표현이 붙은 예전 기록)은 프로 탭에, 키워드만으로 만든 기록은 일반 탭에 불러온다.
-    if (b.pro || gender) {
+    // 프로 생성 기록(또는 성별 표현이 붙은 예전 기록·성인 이미지 기록)은 프로 탭에, 키워드만으로 만든 기록은 일반 탭에 불러온다.
+    // 성인 이미지 여부도 그 기록대로 되돌려 다시 만들 때 같은 모델·세이프 모드로 그린다.
+    if (b.pro || gender || b.isAdult) {
       setTab("pro");
       setPro((p) => ({
         ...p,
@@ -300,6 +301,7 @@ export function AiImageWorkspace({
         aspectRatio: IMAGE_RATIOS.includes(b.aspectRatio as ImageRatio) ? (b.aspectRatio as ImageRatio) : p.aspectRatio,
         count: Math.min(Math.max(b.count, 1), IMAGE_MAX_COUNT),
         reference: null,
+        adult: canAdult && b.isAdult,
       }));
       setResult("pro", { kind: "result", images: b.images });
     } else {

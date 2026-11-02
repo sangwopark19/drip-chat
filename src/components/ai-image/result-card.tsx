@@ -80,7 +80,8 @@ export function ResultCard({
   }
 
   return (
-    <section className="flex w-full flex-col gap-3 rounded-lg border border-border bg-secondary p-3">
+    // 카드 폭이 좁으면(휴대폰·기록 열을 펼친 좁은 데스크톱) 1열로 둔다. 2열이면 이미지가 좁아 아래 도구 막대가 잘린다.
+    <section className="@container flex w-full flex-col gap-3 rounded-lg border border-border bg-secondary p-3">
       <div className="flex w-full items-center gap-1">
         <Sparkles className="size-5 text-primary" />
         <p className="flex-1 text-sm">AI로 생성된 이미지</p>
@@ -88,7 +89,7 @@ export function ResultCard({
 
       {state.kind === "generating" && (
         <>
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2">
             {Array.from({ length: state.count }, (_, i) => (
               <div
                 key={i}
@@ -117,7 +118,7 @@ export function ResultCard({
       )}
 
       {images.length > 0 && (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2">
           {images.map((image, index) => {
             const liked = image.rating === IMAGE_LIKE_RATING;
             const disliked = image.rating === IMAGE_DISLIKE_RATING;
