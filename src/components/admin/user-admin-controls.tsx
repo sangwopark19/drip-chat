@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { POINT_NAME, STAR_NAME } from "@/lib/config";
+import { DEV_POINTS_NOTE, POINT_NAME, STAR_NAME } from "@/lib/config";
 
 const EXPIRY_OPTIONS = [
   { value: "7", label: "7일" },
@@ -21,10 +21,10 @@ const EXPIRY_OPTIONS = [
   { value: "none", label: "만료 없음" },
 ] as const;
 
-/** 드립 지급·회수 (유료/보너스 선택, 보너스 지급은 유효기간 선택) */
+/** 드립 지급·회수 (유료/보너스/개발용 선택, 보너스·개발용 지급은 유효기간 선택) */
 export function PointAdjustForm({ userId }: { userId: string }) {
   const [direction, setDirection] = useState<"grant" | "revoke">("grant");
-  const [kind, setKind] = useState<"paid" | "bonus">("bonus");
+  const [kind, setKind] = useState<"paid" | "bonus" | "dev">("bonus");
   const [amount, setAmount] = useState("");
   const [expiry, setExpiry] = useState<string>("30");
   const [reason, setReason] = useState("");
@@ -68,9 +68,12 @@ export function PointAdjustForm({ userId }: { userId: string }) {
             <Minus /> 회수
           </ToggleGroupItem>
         </ToggleGroup>
-        <ToggleGroup type="single" variant="outline" size="sm" value={kind} onValueChange={(v) => v && setKind(v as "paid" | "bonus")}>
+        <ToggleGroup type="single" variant="outline" size="sm" value={kind} onValueChange={(v) => v && setKind(v as "paid" | "bonus" | "dev")}>
           <ToggleGroupItem value="bonus" className="px-3">
             보너스
+          </ToggleGroupItem>
+          <ToggleGroupItem value="dev" className="px-3">
+            개발용
           </ToggleGroupItem>
           <ToggleGroupItem value="paid" className="px-3">
             유료
@@ -88,7 +91,7 @@ export function PointAdjustForm({ userId }: { userId: string }) {
           aria-label="수량"
           className="h-9 rounded-xl"
         />
-        {direction === "grant" && kind === "bonus" && (
+        {direction === "grant" && kind !== "paid" && (
           <Select value={expiry} onValueChange={setExpiry}>
             <SelectTrigger className="h-9 w-full rounded-xl sm:w-32" aria-label="유효기간">
               <SelectValue />
@@ -120,6 +123,7 @@ export function PointAdjustForm({ userId }: { userId: string }) {
       {direction === "grant" && kind === "paid" && (
         <p className="text-xs text-muted-foreground">유료 {POINT_NAME}은 만료되지 않고 크리에이터 수익 정산 대상이 돼요. 결제 보상 등에만 쓰세요.</p>
       )}
+      {direction === "grant" && kind === "dev" && <p className="text-xs text-muted-foreground">{DEV_POINTS_NOTE}</p>}
     </form>
   );
 }

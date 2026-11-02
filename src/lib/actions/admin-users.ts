@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { eq, inArray, or, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -8,9 +8,10 @@ import { session, user } from "@/db/schema";
 import { CREATOR_GRADES, gradeInfo, grantStars, InsufficientStarsError, spendStars } from "@/lib/creator";
 import { POINT_NAME, STAR_NAME } from "@/lib/config";
 import { notify } from "@/lib/notifications";
-import { grantPoints, InsufficientPointsError, spendPoints } from "@/lib/points";
+import { BULK_GRANT_MAX, parseRecipients } from "@/lib/bulk-recipients";
+import { grantPoints, InsufficientPointsError, LOT_KIND_LABEL, spendPoints } from "@/lib/points";
 import { suspendAccount } from "./admin-core";
-import { currentAdmin, firstIssue, NOT_ADMIN } from "./admin-guard";
+import { currentAdmin, firstIssue, logAdminAction, NOT_ADMIN } from "./admin-guard";
 import { fail, ok, type ActionResult } from "./result";
 
 const userId = z.string().trim().min(1).max(100);
@@ -26,9 +27,9 @@ async function userExists(id: string) {
 const pointSchema = z.object({
   userId,
   direction: z.enum(["grant", "revoke"]),
-  kind: z.enum(["paid", "bonus"]),
+  kind: z.enum(["paid", "bonus", "dev"]),
   amount: z.number().int("정수로 입력하세요").min(1, "1 이상 입력하세요").max(10_000_000, "한 번에 1,000만까지 처리할 수 있어요"),
-  /** 보너스 지급 유효기간(일). null이면 만료 없음 */
+  /** 보너스·개발용 지급 유효기간(일). null이면 만료 없음 */
   expiresInDays: z.number().int().min(1).max(3650).nullable(),
   reason,
 });
@@ -40,18 +41,17 @@ export async function adjustUserPoints(input: z.input<typeof pointSchema>): Prom
   const { direction, kind, amount, expiresInDays, reason: why } = parsed.data;
   if (!(await userExists(parsed.data.userId))) return fail("사용자를 찾을 수 없어요");
 
-  const kindLabel = kind === "paid" ? "유료" : "보너스";
+  const kindLabel = LOT_KIND_LABEL[kind];
   let balance: number;
   try {
     if (direction === "grant") {
       balance = await grantPoints(parsed.data.userId, amount, "admin", `운영자 지급(${kindLabel}): ${why}`, {
         kind,
-        expiresInDays: kind === "bonus" ? expiresInDays : null,
+        expiresInDays: kind === "paid" ? null : expiresInDays,
       });
     } else {
       const spent = await spendPoints(parsed.data.userId, amount, "admin", `운영자 회수(${kindLabel}): ${why}`, {
-        paidOnly: kind === "paid",
-        bonusOnly: kind === "bonus",
+        onlyKind: kind,
       });
       balance = spent.balance;
     }
@@ -70,6 +70,65 @@ export async function adjustUserPoints(input: z.input<typeof pointSchema>): Prom
   );
   refresh();
   return ok({ balance });
+}
+
+// ── 일괄 지급 ─────────────────────────────────────────────────────────────
+
+const bulkSchema = z.object({
+  /** 이메일 또는 사용자 ID. 줄바꿈·쉼표·공백으로 구분 */
+  recipients: z.string().trim().min(1, "받을 사람을 입력하세요").max(100_000),
+  kind: z.enum(["paid", "bonus", "dev"]),
+  amount: z.number().int("정수로 입력하세요").min(1, "1 이상 입력하세요").max(1_000_000, "1명에게 한 번에 100만까지 줄 수 있어요"),
+  expiresInDays: z.number().int().min(1).max(3650).nullable(),
+  reason,
+});
+
+/**
+ * 같은 금액·종류·유효기간을 여러 사용자에게 한 번에 지급한다(클로즈베타 개발용 드립·테스터 체험 드립).
+ * 찾지 못한 이메일·ID는 건너뛰고 돌려준다. 지급은 사람마다 따로 처리해 한 명이 실패해도 나머지는 받는다.
+ */
+export async function grantPointsBulk(
+  input: z.input<typeof bulkSchema>,
+): Promise<ActionResult<{ granted: number; notFound: string[]; failed: string[] }>> {
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
+  const parsed = bulkSchema.safeParse(input);
+  if (!parsed.success) return fail(firstIssue(parsed.error));
+  const { kind, amount, expiresInDays, reason: why } = parsed.data;
+  const { items, emails, ids } = parseRecipients(parsed.data.recipients);
+  if (items.length > BULK_GRANT_MAX) return fail(`한 번에 ${BULK_GRANT_MAX.toLocaleString()}명까지 지급할 수 있어요`);
+
+  const found = await db
+    .select({ id: user.id, email: user.email })
+    .from(user)
+    .where(or(emails.length ? inArray(sql`lower(${user.email})`, emails) : undefined, ids.length ? inArray(user.id, ids) : undefined));
+  const byEmail = new Map(found.map((u) => [u.email.toLowerCase(), u.id]));
+  const byId = new Set(found.map((u) => u.id));
+  const notFound = [...emails.filter((e) => !byEmail.has(e)), ...ids.filter((i) => !byId.has(i))];
+  const targets = [...new Set([...emails.map((e) => byEmail.get(e)), ...ids.filter((i) => byId.has(i))].filter((v): v is string => Boolean(v)))];
+  if (!targets.length) return fail("받을 사람을 찾지 못했어요. 이메일·ID를 확인해 주세요");
+
+  const label = LOT_KIND_LABEL[kind];
+  const failed: string[] = [];
+  for (const id of targets) {
+    try {
+      await grantPoints(id, amount, "admin", `운영자 지급(${label}): ${why}`, { kind, expiresInDays: kind === "paid" ? null : expiresInDays });
+      await notify(id, { type: "reward", title: `${amount.toLocaleString()} ${POINT_NAME}이 지급되었어요`, body: why, href: "/points" });
+    } catch (err) {
+      console.error("[admin:bulk-grant]", id, err);
+      failed.push(id);
+    }
+  }
+  const granted = targets.length - failed.length;
+  await logAdminAction(
+    admin,
+    "user",
+    "bulk",
+    "bulk_grant",
+    `${label} ${amount.toLocaleString()} × ${granted}명${expiresInDays && kind !== "paid" ? ` · ${expiresInDays}일` : ""} · ${why}${notFound.length ? ` · 못 찾음 ${notFound.length}` : ""}${failed.length ? ` · 실패 ${failed.length}` : ""}`,
+  );
+  refresh();
+  return ok({ granted, notFound, failed });
 }
 
 // ── 스타 ────────────────────────────────────────────────────────────────

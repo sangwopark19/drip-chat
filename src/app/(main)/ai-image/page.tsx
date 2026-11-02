@@ -58,7 +58,7 @@ async function Workspace({ searchParams }: Pick<PageProps<"/ai-image">, "searchP
       }}
       characters={characters}
       initialBatches={workspaceBatches(images)}
-      initialWallet={{ paid: wallet.paid, bonus: wallet.bonus }}
+      initialWallet={{ paid: wallet.imageUsable, bonus: wallet.bonus }}
       target={target}
     />
   );

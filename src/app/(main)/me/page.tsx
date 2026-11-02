@@ -123,6 +123,7 @@ async function MeContent() {
           <p className="mt-1 text-2xl font-extrabold tabular-nums">{me.points.toLocaleString()}</p>
           <p className="mt-1 text-[11px] text-white/75">
             충전 {wallet.paid.toLocaleString()} · 보너스 {wallet.bonus.toLocaleString()}
+            {wallet.dev > 0 && ` · 개발용 ${wallet.dev.toLocaleString()}`}
             {wallet.expiringSoon > 0 && ` · 7일 내 소멸 ${wallet.expiringSoon.toLocaleString()}`}
           </p>
         </Link>

@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { db, type Database } from "@/db";
 import { pointLots, pointTransactions, user } from "@/db/schema";
 import { EVENT_BONUS_DAYS } from "@/lib/config";
@@ -7,7 +7,9 @@ import { EVENT_BONUS_DAYS } from "@/lib/config";
  * 드립 지갑. 잔액은 묶음(point_lots) 단위로 관리한다.
  * - paid: 충전한 드립. 만료 없음. 크리에이터 수익 정산 기준.
  * - bonus: 출석·이벤트·쿠폰 등으로 받은 드립. 만료될 수 있다.
- * 사용할 때는 보너스(만료가 가까운 것)부터 차감한다. user.points는 합계 캐시다.
+ * - dev: 운영자가 작가에게 주는 개발용 드립(2026-11 클로즈베타 1기 3만). 보너스처럼 정산·등급에서 빠지고 후원에 못 쓰지만,
+ *   제작에 필요한 AI 이미지에는 쓸 수 있다. 거래 내역에는 보너스 몫(bonusAmount)으로 남는다.
+ * 사용할 때는 보너스(만료가 가까운 것) → 개발용 → 충전 순으로 차감한다. user.points는 합계 캐시다.
  * 다른 작업과 원자적으로 묶어야 하면 마지막 인자로 트랜잭션(tx)을 넘긴다.
  */
 
@@ -32,7 +34,10 @@ export type PointTxType =
   | "pass"
   | "event";
 
-export type LotKind = "paid" | "bonus";
+export type LotKind = "paid" | "bonus" | "dev";
+
+/** 운영 화면·거래 설명에 쓰는 묶음 종류 이름 */
+export const LOT_KIND_LABEL: Record<LotKind, string> = { paid: "유료", bonus: "보너스", dev: "개발용" };
 
 /** db 또는 db.transaction 콜백의 tx */
 export type Executor = Database | Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -91,7 +96,7 @@ export async function grantPoints(
     await tx.insert(pointTransactions).values({
       userId,
       amount,
-      bonusAmount: kind === "bonus" ? amount : 0,
+      bonusAmount: kind === "paid" ? 0 : amount,
       balanceAfter: row.points,
       type,
       description,
@@ -152,10 +157,21 @@ async function expireUserLots(tx: Executor, userId: string, now: Date) {
   return amount;
 }
 
+/** spendPoints·spendableBalance가 쓸 수 있는 묶음 종류 */
+function lotFilter(opts: { bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: boolean; onlyKind?: LotKind }) {
+  if (opts.onlyKind) return eq(pointLots.kind, opts.onlyKind);
+  if (opts.cashOnly) return eq(pointLots.kind, "paid");
+  if (opts.bonusOnly) return inArray(pointLots.kind, ["bonus", "dev"]);
+  if (opts.paidOnly) return inArray(pointLots.kind, ["paid", "dev"]);
+  return undefined;
+}
+
 /**
  * 잔액이 충분할 때만 원자적으로 차감한다. 부족하면 InsufficientPointsError (balance는 지금 쓸 수 있는 양).
- * bonusOnly: 비상업 캐릭터처럼 보너스 드립만 쓸 수 있는 경우.
- * paidOnly: 후원처럼 충전한(유료) 드립만 쓸 수 있는 경우.
+ * bonusOnly: 비상업 캐릭터처럼 보너스 드립만 쓸 수 있는 경우(개발용 드립 포함).
+ * paidOnly: AI 이미지처럼 충전한(유료) 드립만 쓸 수 있는 경우(개발용 드립 포함).
+ * cashOnly: 후원처럼 충전한 드립만 쓸 수 있는 경우(개발용 드립도 안 됨).
+ * onlyKind: 운영자 회수처럼 한 종류의 묶음에서만 뺄 때.
  * upTo: 모자라면 오류 대신 쓸 수 있는 만큼만 차감한다 (답변 뒤 추가 차감처럼 이미 준 것의 값을 받을 때).
  */
 export async function spendPoints(
@@ -163,7 +179,7 @@ export async function spendPoints(
   amount: number,
   type: PointTxType,
   description = "",
-  opts: { bonusOnly?: boolean; paidOnly?: boolean; characterId?: string | null; upTo?: boolean } = {},
+  opts: { bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: boolean; onlyKind?: LotKind; characterId?: string | null; upTo?: boolean } = {},
   executor: Executor = db,
 ): Promise<SpendResult> {
   if (amount <= 0) return { balance: await getBalance(userId, executor), paid: 0, bonus: 0, lots: [] };
@@ -183,11 +199,15 @@ export async function spendPoints(
           eq(pointLots.userId, userId),
           gt(pointLots.remaining, 0),
           liveLot(now),
-          opts.bonusOnly ? eq(pointLots.kind, "bonus") : opts.paidOnly ? eq(pointLots.kind, "paid") : undefined,
+          lotFilter(opts),
         ),
       )
-      // 보너스 → 만료 임박 → 오래된 순
-      .orderBy(sql`case when ${pointLots.kind} = 'bonus' then 0 else 1 end`, sql`${pointLots.expiresAt} asc nulls last`, asc(pointLots.createdAt));
+      // 보너스 → 개발용 → 충전, 같은 종류는 만료 임박 → 오래된 순
+      .orderBy(
+        sql`case ${pointLots.kind} when 'bonus' then 0 when 'dev' then 1 else 2 end`,
+        sql`${pointLots.expiresAt} asc nulls last`,
+        asc(pointLots.createdAt),
+      );
 
     const available = lots.reduce((s, l) => s + l.remaining, 0);
     if (available < amount && !opts.upTo) throw new InsufficientPointsError(amount, available);
@@ -227,6 +247,30 @@ export async function spendPoints(
     });
     return { balance: row.points, paid, bonus, lots: used };
   });
+}
+
+/**
+ * 차감한 묶음 중 나중에 쓴 것부터 amount만큼 고른다(부분 환불용). 차감은 보너스 → 개발용 → 충전 순이므로 충전 드립부터 돌아간다.
+ * 묶음 정보가 없으면 충전 몫부터 나눈다.
+ */
+export function partialSpend(spent: SpendResult, amount: number): SpendResult {
+  let left = Math.min(amount, spent.paid + spent.bonus);
+  if (!spent.lots?.length) {
+    const paid = Math.min(spent.paid, left);
+    return { balance: spent.balance, paid, bonus: left - paid };
+  }
+  const lots: NonNullable<SpendResult["lots"]> = [];
+  let paid = 0;
+  let bonus = 0;
+  for (const lot of [...spent.lots].reverse()) {
+    if (left === 0) break;
+    const take = Math.min(lot.take, left);
+    lots.push({ ...lot, take });
+    if (lot.kind === "paid") paid += take;
+    else bonus += take;
+    left -= take;
+  }
+  return { balance: spent.balance, paid, bonus, lots };
 }
 
 /**
@@ -294,13 +338,13 @@ export async function spendableBalance(userId: string, opts: { bonusOnly?: boole
         eq(pointLots.userId, userId),
         gt(pointLots.remaining, 0),
         liveLot(now),
-        opts.bonusOnly ? eq(pointLots.kind, "bonus") : undefined,
+        lotFilter(opts),
       ),
     );
   return row?.value ?? 0;
 }
 
-/** 지갑 구성: 유료·보너스 잔액과 7일 안에 만료될 보너스 */
+/** 지갑 구성: 유료·보너스·개발용 잔액과 7일 안에 만료될 드립. imageUsable은 AI 이미지에 쓸 수 있는 양(충전 + 개발용) */
 export async function getWallet(userId: string) {
   const now = new Date();
   const soon = new Date(now.getTime() + 7 * DAY_MS);
@@ -308,14 +352,19 @@ export async function getWallet(userId: string) {
     .select({
       paid: sql<number>`coalesce(sum(${pointLots.remaining}) filter (where ${pointLots.kind} = 'paid'), 0)::int`,
       bonus: sql<number>`coalesce(sum(${pointLots.remaining}) filter (where ${pointLots.kind} = 'bonus'), 0)::int`,
+      dev: sql<number>`coalesce(sum(${pointLots.remaining}) filter (where ${pointLots.kind} = 'dev'), 0)::int`,
       expiringSoon: sql<number>`coalesce(sum(${pointLots.remaining}) filter (where ${pointLots.expiresAt} <= ${soon.toISOString()}), 0)::int`,
       nextExpiry: sql<string | null>`min(${pointLots.expiresAt})`,
     })
     .from(pointLots)
     .where(and(eq(pointLots.userId, userId), gt(pointLots.remaining, 0), liveLot(now)));
+  const paid = row?.paid ?? 0;
+  const dev = row?.dev ?? 0;
   return {
-    paid: row?.paid ?? 0,
+    paid,
     bonus: row?.bonus ?? 0,
+    dev,
+    imageUsable: paid + dev,
     expiringSoon: row?.expiringSoon ?? 0,
     nextExpiry: row?.nextExpiry ? new Date(row.nextExpiry) : null,
   };

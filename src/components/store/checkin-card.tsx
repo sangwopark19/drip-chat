@@ -1,7 +1,6 @@
 "use client";
 
 import { useTransition } from "react";
-import Link from "next/link";
 import { CalendarCheck, Check, Flame, Gift, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,7 +11,7 @@ import { cn } from "@/lib/utils";
 
 type Status = Awaited<ReturnType<typeof getCheckinStatus>>;
 
-/** 출석 체크: 연속 일수, 오늘 보상, 다음 보너스, 최근 30일 출석판 */
+/** 출석 체크: 연속 일수, 오늘 보상, 다음 누적 출석 보너스, 최근 30일 출석판 */
 export function CheckinCard({ status }: { status: Status }) {
   const [pending, startTransition] = useTransition();
   const { preview } = status;
@@ -21,7 +20,7 @@ export function CheckinCard({ status }: { status: Status }) {
     startTransition(async () => {
       const result = await checkIn();
       if (!result.ok) return void toast.error(result.error);
-      const extra = result.data.streakBonus > 0 ? ` (연속 ${result.data.streak}일 보너스 포함)` : "";
+      const extra = result.data.attendanceBonus > 0 ? ` (이달 ${result.data.monthDays}일째 보너스 포함)` : "";
       toast.success(`출석 완료! ${result.data.reward.toLocaleString()}${POINT_NAME}을 받았어요${extra}`);
     });
   }
@@ -51,7 +50,7 @@ export function CheckinCard({ status }: { status: Status }) {
                 <span className="tabular-nums">
                   {" "}
                   = 기본 {preview.base.toLocaleString()}
-                  {preview.streakBonus > 0 && ` + 연속 ${preview.streakBonus.toLocaleString()}`}
+                  {preview.attendanceBonus > 0 && ` + 누적 ${preview.attendanceBonus.toLocaleString()}`}
                   {preview.plus > 0 && ` + 플러스 ${preview.plus.toLocaleString()}`}
                 </span>
               )}
@@ -76,7 +75,7 @@ export function CheckinCard({ status }: { status: Status }) {
           <Gift className="size-3.5 shrink-0 text-primary" />
           <span>
             {status.checkedToday ? "" : "오늘 출석 후 "}
-            {status.next.inDays}일 더 출석하면 연속 {status.next.day}일 보너스{" "}
+            이달 {status.next.inDays}일 더 출석하면 누적 {status.next.day}일 보너스{" "}
             <b className="font-semibold text-primary">+{status.next.bonus.toLocaleString()}</b>
             {POINT_NAME}을 더 드려요.
           </span>
@@ -113,16 +112,13 @@ export function CheckinCard({ status }: { status: Status }) {
       </div>
 
       <ul className="flex flex-col gap-1 text-xs leading-relaxed text-muted-foreground">
-        <li>· 하루라도 빠지면 연속 일수가 1일부터 다시 시작해요.</li>
+        <li>· 하루라도 빠지면 연속 일수가 1일부터 다시 시작해요.{status.next && " 누적 출석 보너스는 빠진 날과 상관없이 이달 출석한 날을 세고, 매달 1일에 다시 세요."}</li>
         <li>· 출석 보상은 보너스 {POINT_NAME}으로, 받은 날부터 {EVENT_BONUS_DAYS}일 동안 쓸 수 있어요.</li>
-        {!status.plus && (
+        {status.plus && (
           <li className="flex flex-wrap items-center gap-1">
             <Sparkles className="size-3 text-primary" />
-            출석 플러스 이용권이 있으면 출석할 때마다 {CHECKIN_PLUS_BONUS.toLocaleString()}
-            {POINT_NAME}을 더 받아요.
-            <Link href="/store?tab=pass" className="font-medium text-primary hover:underline">
-              이용권 보기
-            </Link>
+            출석 플러스 이용권으로 출석할 때마다 {CHECKIN_PLUS_BONUS.toLocaleString()}
+            {POINT_NAME}을 더 받고 있어요.
           </li>
         )}
       </ul>

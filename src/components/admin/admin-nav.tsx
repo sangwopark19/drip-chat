@@ -8,6 +8,7 @@ import {
   Bot,
   CircleDollarSign,
   Flag,
+  Gift,
   Hash,
   Image as ImageIcon,
   LayoutDashboard,
@@ -61,6 +62,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: typeo
       { href: "/admin/banners", label: "배너", icon: PanelsTopLeft },
       { href: "/admin/home-sections", label: "홈 섹션", icon: LayoutList },
       { href: "/admin/coupons", label: "쿠폰", icon: Ticket },
+      { href: "/admin/grants", label: "일괄 지급", icon: Gift },
     ],
   },
   {

@@ -1237,3 +1237,15 @@ export async function adminAiCosts(opts: { period: CostPeriod }) {
     prices: { count: prices?.count ?? 0, syncedAt: prices?.syncedAt ? new Date(prices.syncedAt) : null },
   };
 }
+
+/** 최근 일괄 지급 기록 (lib/actions/admin-users.ts grantPointsBulk가 남긴 admin_actions) */
+export async function adminBulkGrants() {
+  await connection();
+  return db
+    .select({ id: adminActions.id, note: adminActions.note, createdAt: adminActions.createdAt, adminName: user.name })
+    .from(adminActions)
+    .leftJoin(user, eq(user.id, adminActions.adminId))
+    .where(and(eq(adminActions.targetType, "user"), eq(adminActions.action, "bulk_grant")))
+    .orderBy(desc(adminActions.createdAt))
+    .limit(20);
+}

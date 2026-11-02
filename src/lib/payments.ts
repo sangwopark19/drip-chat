@@ -1,10 +1,10 @@
 import "server-only";
-import { and, eq, gt, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, count, eq, gt, gte, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { autoRecharges, orders, type Order } from "@/db/schema";
 import { getActiveBillingCard } from "@/lib/billing-cards";
-import { CHARGE_PRODUCTS, MOCK_PAYMENTS_ENABLED, POINT_NAME } from "@/lib/config";
+import { BONUS_TOTAL_CAP, CHARGE_PRODUCTS, MOCK_PAYMENTS_ENABLED, POINT_NAME } from "@/lib/config";
 import {
   approveFirstPay,
   approveFirstPayBilling,
@@ -15,7 +15,10 @@ import {
 } from "@/lib/firstpay";
 import { notify } from "@/lib/notifications";
 import { findPassProduct, grantPass } from "@/lib/passes";
-import { grantPoints } from "@/lib/points";
+import { grantPoints, kstDay, type Executor } from "@/lib/points";
+import { rewardReferralOnPayment } from "@/lib/referrals";
+import { stepUpRateFor, type StepUpRate } from "@/lib/rewards-config";
+import { rewardSettings } from "@/lib/settings";
 import { AUTO_RECHARGE_INTERVAL_MS, AUTO_RECHARGE_MAX_FAILS } from "@/components/store/auto-recharge-options";
 
 /*
@@ -34,6 +37,15 @@ export type OrderKind = "charge" | "pass";
 
 /** 매출로 세지 않는 주문의 결제사 값: 모의 결제, 퍼스트페이 개발계(가상 승인) */
 export const TEST_ORDER_PROVIDERS = ["mock", "firstpay_test"] as const;
+
+/**
+ * 실결제로 보는 주문인지(친구 초대 보상·아른 클럽 실결제액의 기준). 퍼스트페이 개발계는 청구되지 않아 빼고,
+ * 모의 결제는 개발 환경에서만 로컬 확인용으로 실결제처럼 센다(운영의 모의 결제는 관리자 확인용).
+ */
+export function countsAsRealPayment(provider: string) {
+  if (provider === "mock") return process.env.NODE_ENV !== "production";
+  return !(TEST_ORDER_PROVIDERS as readonly string[]).includes(provider);
+}
 
 export function paymentProvider(): PaymentProvider {
   if (firstPayConfig()) return "firstpay";
@@ -93,7 +105,7 @@ function describe(kind: OrderKind, productId: string) {
     return { name, price: p.price };
   }
   const p = findPassProduct(productId);
-  return p ? { name: p.name, price: p.price } : null;
+  return p?.onSale ? { name: p.name, price: p.price } : null;
 }
 
 export class PaymentError extends Error {}
@@ -124,6 +136,8 @@ export async function createOrder(userId: string, kind: OrderKind, productId: st
  * 상태 전환(pending → paid)과 지급을 한 트랜잭션으로 묶어, 지급이 실패하면 주문도 pending으로 남아 다시 처리할 수 있다.
  */
 export async function fulfillOrder(orderId: string, payment: { paymentKey?: string; method?: string } = {}) {
+  // 운영 설정은 트랜잭션 밖에서 읽는다(트랜잭션 안에서 다른 연결을 쓰면 연결이 하나인 PGlite에서 멈춘다).
+  const { stepUpRates } = await rewardSettings();
   const order = await db.transaction(async (tx) => {
     const [claimed] = await tx
       .update(orders)
@@ -139,22 +153,26 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
       const product = findChargeProduct(claimed.productId);
       if (!product) throw new PaymentError("상품 정보를 찾을 수 없습니다");
       await grantPoints(userId, product.amount, "charge", `${claimed.orderName} 충전`, { kind: "paid" }, tx);
+      const bonusOpts = { kind: "bonus" as const, expiresInDays: null };
       if (product.bonus > 0) {
-        await grantPoints(
-          userId,
-          product.bonus,
-          "charge",
-          `충전 보너스 ${product.bonus.toLocaleString()}${POINT_NAME}`,
-          { kind: "bonus", expiresInDays: null },
-          tx,
-        );
+        await grantPoints(userId, product.bonus, "charge", `충전 보너스 ${product.bonus.toLocaleString()}${POINT_NAME}`, bonusOpts, tx);
       }
+      const stepUp = await chargeStepUp(tx, userId, claimed, product.bonus, stepUpRates);
+      if (stepUp.bonus > 0) {
+        await grantPoints(userId, stepUp.bonus, "charge", `충전 스텝업 (이달 ${stepUp.nth}번째 충전, +${stepUp.rate}%)`, bonusOpts, tx);
+      }
+      const bonusAmount = product.bonus + stepUp.bonus;
+      if (bonusAmount > 0) await tx.update(orders).set({ bonusAmount }).where(eq(orders.id, claimed.id));
     } else {
       await grantPass(userId, claimed.productId, claimed.id, tx);
     }
     return claimed;
   });
   if (!order?.userId) return order;
+  if (countsAsRealPayment(order.provider)) {
+    // 초대 보상은 결제 지급과 따로 처리한다(실패해도 결제는 끝났고, 다음 결제 때 다시 시도한다).
+    await rewardReferralOnPayment(order.userId).catch((err) => console.error("[referral:payment]", order.id, err));
+  }
   await notify(order.userId, {
     type: "system",
     title: order.auto ? "자동 충전이 완료됐어요" : "결제가 완료됐어요",
@@ -162,6 +180,23 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
     href: order.kind === "pass" ? "/store?tab=pass" : "/store?tab=history&view=orders",
   });
   return order;
+}
+
+/**
+ * 충전 스텝업(정책안 v2.8 E3): 이달(KST) 몇 번째 충전인지 세어 관리자 설정 비율만큼 보너스를 더한다(꺼져 있으면 0).
+ * 상품 보너스와 합쳐 결제 금액의 BONUS_TOTAL_CAP을 넘지 않게 자른다. 같은 트랜잭션에서 세므로 이 주문은 이미 paid다.
+ */
+async function chargeStepUp(tx: Executor, userId: string, order: Order, productBonus: number, stepUpRates: readonly StepUpRate[]) {
+  if (!stepUpRates.length) return { bonus: 0, nth: 0, rate: 0 };
+  const monthStart = new Date(`${kstDay().slice(0, 7)}-01T00:00:00+09:00`);
+  const [row] = await tx
+    .select({ value: count() })
+    .from(orders)
+    .where(and(eq(orders.userId, userId), eq(orders.kind, "charge"), eq(orders.status, "paid"), gte(orders.paidAt, monthStart)));
+  const nth = row?.value ?? 1;
+  const rate = stepUpRateFor(nth, stepUpRates);
+  const cap = Math.max(0, Math.floor(order.amount * BONUS_TOTAL_CAP) - productBonus);
+  return { bonus: Math.min(Math.floor((order.amount * rate) / 100), cap), nth, rate };
 }
 
 export async function failOrder(orderId: string, userId: string, reason: string) {

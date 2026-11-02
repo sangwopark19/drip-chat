@@ -72,7 +72,7 @@ export async function donate(input: z.input<typeof donateSchema>): Promise<Actio
   const label = character ? `'${character.name}' 후원` : `${target.name}님 후원`;
   let spent;
   try {
-    spent = await spendPoints(current.id, amount, "donation", label, { paidOnly: true });
+    spent = await spendPoints(current.id, amount, "donation", label, { cashOnly: true });
   } catch (err) {
     if (err instanceof InsufficientPointsError) {
       return fail(`충전한 ${POINT_NAME}이 부족해요 (보유 ${err.balance.toLocaleString()}${POINT_NAME}). 보너스 ${POINT_NAME}으로는 후원할 수 없어요`);

@@ -1,0 +1,49 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import { BulkGrantForm } from "@/components/admin/bulk-grant-form";
+import { formatDateTime } from "@/components/admin/format";
+import { AdminHeader, AdminSection, AdminSkeleton, EmptyState } from "@/components/admin/ui";
+import { POINT_NAME } from "@/lib/config";
+import { adminBulkGrants } from "@/lib/queries/admin";
+import { requireAdmin } from "@/lib/session";
+
+export const metadata: Metadata = { title: "일괄 지급" };
+
+export default function AdminGrantsPage() {
+  return (
+    <>
+      <AdminHeader
+        title="일괄 지급"
+        description={`여러 사용자에게 같은 ${POINT_NAME}을 한 번에 지급해요. 클로즈베타 작가의 개발용 ${POINT_NAME}·테스터 체험 ${POINT_NAME}에 써요.`}
+      />
+      <AdminSection>
+        <BulkGrantForm />
+      </AdminSection>
+      <Suspense fallback={<AdminSkeleton rows={2} />}>
+        <RecentGrants />
+      </Suspense>
+    </>
+  );
+}
+
+async function RecentGrants() {
+  await requireAdmin();
+  const rows = await adminBulkGrants();
+  return (
+    <AdminSection title="최근 일괄 지급">
+      {rows.length === 0 ? (
+        <EmptyState>아직 일괄 지급한 기록이 없어요.</EmptyState>
+      ) : (
+        <ul className="flex flex-col divide-y rounded-2xl border border-border/70 bg-card text-sm">
+          {rows.map((r) => (
+            <li key={r.id} className="flex flex-col gap-0.5 px-4 py-2.5 sm:flex-row sm:items-center sm:gap-3">
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatDateTime(r.createdAt)}</span>
+              <span className="min-w-0 flex-1 break-words">{r.note}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{r.adminName ?? "알 수 없음"}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </AdminSection>
+  );
+}
