@@ -404,14 +404,16 @@ export function AiImageWorkspace({
             ["frame", "3 구도·장수", true],
           ] as const
         ).map(([key, label, done]) => (
-          <a
+          // 링크(#…)로 옮기면 방문 기록이 쌓여 뒤로 가기가 단계 사이를 오가므로 기록 없이 스크롤만 한다.
+          <button
             key={key}
-            href={`#${STEP_IDS[key]}`}
-            className={cn("flex flex-1 flex-col gap-1.5 text-xs", done ? "font-semibold text-primary" : "text-muted-foreground")}
+            type="button"
+            onClick={() => document.getElementById(STEP_IDS[key])?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            className={cn("flex flex-1 flex-col gap-1.5 text-left text-xs", done ? "font-semibold text-primary" : "text-muted-foreground")}
           >
             <span className={cn("h-1 rounded-full", done ? "bg-primary" : "bg-secondary")} />
             {label}
-          </a>
+          </button>
         ))}
       </nav>
 
