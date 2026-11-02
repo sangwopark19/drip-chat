@@ -10,6 +10,7 @@ const LINKS = [
   { href: "/policy/cookies", label: "쿠키 정책" },
   { href: "/policy/community", label: "커뮤니티 가이드라인" },
   { href: "/policy/character-creation", label: "캐릭터 제작 정책" },
+  { href: "/policy/creator", label: "크리에이터 운영 정책" },
   { href: "/policy/youth", label: "청소년 보호 정책" },
   { href: "/policy/marketing", label: "마케팅 정보 수신 동의" },
   { href: "/notices", label: "공지사항" },
