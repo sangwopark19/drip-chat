@@ -3,6 +3,7 @@ import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { characters, imageGenerations, imageModels } from "@/db/schema";
+import { isProImageModel } from "@/lib/images";
 
 /** AI 이미지 라이브러리 한 장 (클라이언트로 넘기는 형태) */
 export type LibraryImage = {
@@ -23,12 +24,19 @@ export type LibraryImage = {
   batchId: string;
   /** 대화 중 장면 이미지면 true */
   fromChat: boolean;
+  /** 프로 생성(GPT Image 2.5)으로 그린 장 */
+  pro: boolean;
   createdAt: string;
 };
+
+/** 생성 기록의 한 장 (좋아요·싫어요 상태와 성인 여부를 같이 넘긴다) */
+export type BatchImage = { id: string; url: string; rating: number | null; feedback: string; isAdult: boolean };
 
 /** 생성 기록: 한 번의 요청(batchId) 단위 묶음 */
 export type ImageBatch = {
   batchId: string;
+  /** 프로 생성(GPT Image 2.5)으로 그린 기록 */
+  pro: boolean;
   prompt: string;
   modelId: string;
   modelName: string;
@@ -41,7 +49,7 @@ export type ImageBatch = {
   count: number;
   totalCost: number;
   createdAt: string;
-  images: { id: string; url: string }[];
+  images: BatchImage[];
 };
 
 export const LIBRARY_LIMIT = 300;
@@ -80,6 +88,7 @@ export async function listMyImages(userId: string, limit = LIBRARY_LIMIT): Promi
     modelName: r.modelName ?? r.modelId,
     batchId: r.batchId ?? r.id,
     fromChat: Boolean(roomId),
+    pro: isProImageModel(r.modelId),
     createdAt: r.createdAt.toISOString(),
   }));
 }
@@ -92,12 +101,13 @@ export function groupImageBatches(images: LibraryImage[]): ImageBatch[] {
     if (batch) {
       batch.count += 1;
       batch.totalCost += img.cost;
-      batch.images.push({ id: img.id, url: img.url });
+      batch.images.push(batchImage(img));
       if (img.createdAt < batch.createdAt) batch.createdAt = img.createdAt;
       continue;
     }
     map.set(img.batchId, {
       batchId: img.batchId,
+      pro: img.pro,
       prompt: img.prompt,
       modelId: img.modelId,
       modelName: img.modelName,
@@ -110,10 +120,20 @@ export function groupImageBatches(images: LibraryImage[]): ImageBatch[] {
       count: 1,
       totalCost: img.cost,
       createdAt: img.createdAt,
-      images: [{ id: img.id, url: img.url }],
+      images: [batchImage(img)],
     });
   }
-  return [...map.values()];
+  // 목록이 최근 순이라 묶음 안의 장은 늦게 만든 장부터 들어온다. 만든 순서로 돌린다.
+  return [...map.values()].map((b) => ({ ...b, images: b.images.reverse() }));
+}
+
+/** AI 이미지 생성 화면의 생성 기록: 대화 중 장면 이미지는 빼고 요청 단위로 묶는다 */
+export function workspaceBatches(images: LibraryImage[]): ImageBatch[] {
+  return groupImageBatches(images.filter((img) => !img.fromChat));
+}
+
+function batchImage(img: LibraryImage): BatchImage {
+  return { id: img.id, url: img.url, rating: img.rating, feedback: img.feedback, isAdult: img.isAdult };
 }
 
 export type ImageCharacterOption = {
