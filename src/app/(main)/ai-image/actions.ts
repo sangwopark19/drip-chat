@@ -11,7 +11,7 @@ import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { COVER_LABEL } from "@/lib/chat-format";
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { getWallet } from "@/lib/points";
-import { listMyImages, type LibraryImage } from "@/lib/queries/images";
+import { LIBRARY_LIMIT, listMyImages, workspaceBatches, type ImageBatch, type LibraryImage } from "@/lib/queries/images";
 import { getCurrentUser } from "@/lib/session";
 import { DRAFT_LIMITS, withImageCodes } from "@/lib/validation/character";
 
@@ -141,3 +141,12 @@ export async function myImageWallet(): Promise<ActionResult<{ paid: number; bonu
   const { imageUsable, bonus } = await getWallet(current.id);
   return ok({ paid: imageUsable, bonus });
 }
+
+/** AI 이미지 생성 화면(제작 화면에서 연 경우)의 생성 기록과 이미지에 쓸 수 있는 충전 드립 */
+export async function loadImageWorkspace(): Promise<ActionResult<{ batches: ImageBatch[]; paid: number; bonus: number }>> {
+  const current = await getCurrentUser();
+  if (!current) return fail("로그인이 필요합니다");
+  const [images, wallet] = await Promise.all([listMyImages(current.id, LIBRARY_LIMIT), getWallet(current.id)]);
+  return ok({ batches: workspaceBatches(images), paid: wallet.imageUsable, bonus: wallet.bonus });
+}
+

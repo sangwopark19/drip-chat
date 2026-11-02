@@ -1,4 +1,4 @@
-import type { StudioConfig } from "@/components/ai-image/types";
+import type { WorkspaceConfig } from "@/components/ai-image/types";
 import type { CharacterDraft, DraftField, DraftProblem } from "@/lib/validation/character";
 
 export type EditorCategory = { id: string; name: string };
@@ -34,8 +34,8 @@ export function hasProblem(problems: DraftProblem[], field: DraftField, index?: 
   return problems.some((p) => p.field === field && (index === undefined || p.index === index));
 }
 
-/** AI 이미지 생성에 필요한 정보 (모델·스타일·비율) */
-export type EditorImageConfig = StudioConfig;
+/** AI 이미지 생성 화면 설정 (생성 방식별 가격·성인 이미지·모의 모드) */
+export type EditorImageConfig = WorkspaceConfig;
 
 /** 등록 심사 상태 */
 export type EditorReview = { status: string; note: string };

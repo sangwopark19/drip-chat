@@ -22,7 +22,6 @@ import {
   USER_NOTE_EXTENDED_MAX,
   USER_NOTE_MAX,
 } from "@/lib/config";
-import type { PublicImageModel } from "@/lib/images";
 import { PASS_KIND_INFO } from "@/lib/passes";
 import { StoreSection } from "./section";
 
@@ -31,14 +30,15 @@ type Row = { name: string; hint?: string; cost: string };
 /**
  * 차감 안내: 모델별 기본 차감(기본 출력 토큰을 넘은 100토큰당 출력량 추가 차감) + 부가 기능 추가 차감 + 무제한 이용권 적용 범위.
  * sceneEditCost: 대화 장면 이미지를 캐릭터 그림 참조 편집으로 그릴 때의 정가 (참조 편집을 끄면 null)
+ * imagePrices: AI 이미지 생성 방식별 장당 가격 (일반 생성 모델이 없으면 normal은 null)
  */
 export function CostGuide({
   models,
-  imageModels,
+  imagePrices,
   sceneEditCost,
 }: {
   models: PublicModel[];
-  imageModels: PublicImageModel[];
+  imagePrices: { pro: number; normal: number | null };
   sceneEditCost: number | null;
 }) {
   const p = POINT_NAME;
@@ -81,7 +81,10 @@ export function CostGuide({
           },
         ]
       : []),
-    ...imageModels.map((m) => ({ name: `AI 이미지 · ${m.name}`, hint: m.description || undefined, cost: `장당 ${m.cost.toLocaleString()}${p}` })),
+    { name: "AI 이미지 · 프로 생성", hint: "프롬프트·스타일·레퍼런스 이미지로 생성", cost: `장당 ${imagePrices.pro.toLocaleString()}${p}` },
+    ...(imagePrices.normal !== null
+      ? [{ name: "AI 이미지 · 일반 생성", hint: "키워드로 생성", cost: `장당 ${imagePrices.normal.toLocaleString()}${p}` }]
+      : []),
   ];
 
   return (

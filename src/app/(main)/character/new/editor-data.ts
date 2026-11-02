@@ -9,9 +9,9 @@ import { isMockMode } from "@/lib/ai/provider";
 import { listEnabledModels } from "@/lib/ai/models";
 import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
 import { EXCLUSIVE_BONUS_RATE } from "@/lib/creator";
-import { IMAGE_ASPECT_LABELS, IMAGE_MAX_COUNT, IMAGE_STYLES, listImageModels } from "@/lib/images";
+import { imageTierPrices } from "@/lib/images";
 import { listCategories } from "@/lib/queries/characters";
-import { adultContentLevelFor, canSeeAdult, type CurrentUser } from "@/lib/session";
+import { adultContentLevelFor, type CurrentUser } from "@/lib/session";
 import { draftFromUnknown, isEditorTab, type CharacterDraft, type EditorTab } from "@/lib/validation/character";
 
 /*
@@ -20,19 +20,16 @@ import { draftFromUnknown, isEditorTab, type CharacterDraft, type EditorTab } fr
  */
 
 export async function loadEditorData(me: CurrentUser) {
-  const allowAdult = canSeeAdult(me);
-  const [categories, models, imageModels, primaryTags, adultLevel] = await Promise.all([
+  const [categories, models, imagePrices, primaryTags, adultLevel] = await Promise.all([
     listCategories(),
     listEnabledModels(),
-    listImageModels({ allowAdult }),
+    imageTierPrices(),
     db.select({ name: tags.name }).from(tags).where(eq(tags.isPrimary, true)).orderBy(asc(tags.sortOrder), asc(tags.name)),
     adultContentLevelFor(me, true),
   ]);
   const imageConfig: EditorImageConfig = {
-    models: imageModels,
-    styles: IMAGE_STYLES.map(({ id, label }) => ({ id, label })),
-    aspectLabels: IMAGE_ASPECT_LABELS,
-    maxCount: IMAGE_MAX_COUNT,
+    proCost: imagePrices.pro,
+    normalCost: imagePrices.normal,
     // 성인 이미지(세이프 모드 해제)는 성인 콘텐츠 수위가 노골적일 때만 고를 수 있다.
     canAdult: adultLevel === "explicit",
     mock: isMockMode(),

@@ -16,7 +16,8 @@
     "db:art": "tsx --conditions=react-server scripts/apply-art.ts",
     "db:studio": "drizzle-kit studio",
     "models:sync": "tsx --conditions=react-server scripts/sync-models.ts",
-    "art:generate": "tsx scripts/generate-art.ts"
+    "art:generate": "tsx scripts/generate-art.ts",
+    "art:styles": "tsx scripts/generate-style-previews.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.68",
