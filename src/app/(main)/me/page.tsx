@@ -27,6 +27,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { AvatarImg } from "@/components/common/avatar-img";
+import { companyEmail } from "@/components/legal/company";
 import { LogoutButton } from "@/components/me/logout-button";
 import { QuickLinks, type QuickLink } from "@/components/me/quick-links";
 import { Section } from "@/components/me/section";
@@ -56,7 +57,7 @@ async function MeContent() {
   const wallet = await getWallet(me.id);
   const badge = findBadge(me.representativeBadge);
   const grade = gradeInfo(me.creatorGrade);
-  const support = process.env.NEXT_PUBLIC_SUPPORT_EMAIL;
+  const support = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || companyEmail();
 
   const activity: QuickLink[] = [
     { href: "/likes", label: "관심 캐릭터", hint: "좋아요한 캐릭터 모아 보기", icon: Heart },
