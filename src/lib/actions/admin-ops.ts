@@ -137,6 +137,10 @@ const settingsSchema = z.object({
   foundingCap: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(100_000),
   firstPublishGrantFrom: z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "지원금 시작일은 날짜로 입력하세요")]),
   firstPublishGrantUntil: z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "지원금 끝 날짜는 날짜로 입력하세요")]),
+  paybackWeekStart: z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "페이백 위크 시작일은 날짜로 입력하세요")]),
+  paybackWeekEnd: z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "페이백 위크 끝 날짜는 날짜로 입력하세요")]),
+  welcomeBackEnabled: z.boolean(),
+  anniversaryEnabled: z.boolean(),
   imageDailyLimit: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(10_000),
   usdKrw: z.number().positive("환율은 0보다 커야 해요").max(100_000),
   dripRevenueRatio: z.number().min(0, "실수령 비율은 0~1 사이로 입력하세요").max(1, "실수령 비율은 0~1 사이로 입력하세요"),
@@ -170,6 +174,10 @@ export async function saveAppSettings(input: z.input<typeof settingsSchema>): Pr
   await setSetting("foundingCap", s.foundingCap);
   await setSetting("firstPublishGrantFrom", s.firstPublishGrantFrom);
   await setSetting("firstPublishGrantUntil", s.firstPublishGrantUntil);
+  await setSetting("paybackWeekStart", s.paybackWeekStart);
+  await setSetting("paybackWeekEnd", s.paybackWeekEnd);
+  await setSetting("welcomeBackEnabled", s.welcomeBackEnabled);
+  await setSetting("anniversaryEnabled", s.anniversaryEnabled);
   await setSetting("imageDailyLimit", s.imageDailyLimit);
   await setSetting("usdKrw", s.usdKrw);
   await setSetting("dripRevenueRatio", s.dripRevenueRatio);

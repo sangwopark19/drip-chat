@@ -74,6 +74,9 @@ export function CreatorHeader({ creator, relation }: { creator: CreatorProfileDa
             <h1 className="truncate text-xl font-bold sm:text-2xl">{creator.name}</h1>
             <UserBadge badge={creator.badge} showName />
             <GradeBadge grade={creator.grade} />
+            {creator.supporter && (
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-400 ring-1 ring-amber-500/30">서포터</span>
+            )}
           </div>
           <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
             {creator.bio || "아직 소개가 없어요."}

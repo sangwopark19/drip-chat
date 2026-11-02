@@ -9,6 +9,8 @@ import { CREATOR_GRADES, gradeInfo, grantStars, InsufficientStarsError, spendSta
 import { POINT_NAME, STAR_NAME } from "@/lib/config";
 import { notify } from "@/lib/notifications";
 import { BULK_GRANT_MAX, parseRecipients } from "@/lib/bulk-recipients";
+import { grantPromotionRewards } from "@/lib/club";
+import { CLUB_TIERS, tierIndex, tierInfo, type ClubTierId } from "@/lib/club-tiers";
 import { grantPoints, InsufficientPointsError, LOT_KIND_LABEL, spendPoints } from "@/lib/points";
 import { suspendAccount } from "./admin-core";
 import { currentAdmin, firstIssue, logAdminAction, NOT_ADMIN } from "./admin-guard";
@@ -282,6 +284,35 @@ export async function setFoundingStatus(input: z.input<typeof foundingSchema>): 
       title: cohort ? `파운딩 크리에이터 ${cohort}기로 지정되었어요` : "파운딩 크리에이터로 지정되었어요",
       body: "배분율 +3%p, 최소 정산액 면제, 파운딩 배지를 서비스 운영 기간 동안 드려요.",
       href: "/creator-club",
+    });
+  }
+  refresh();
+  return ok(undefined);
+}
+
+// ── 아른 클럽 ───────────────────────────────────────────────────────────
+
+/** 아른 클럽 등급을 운영자가 정한다(대공 초청, 오류 바로잡기, lib/club-tiers.ts). 역대 최고 등급도 함께 올린다 */
+export async function setClubTier(targetId: string, tier: string, reason: string): Promise<ActionResult> {
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
+  const parsed = z
+    .object({ targetId: userId, tier: z.enum(CLUB_TIERS.map((t) => t.id) as [ClubTierId, ...ClubTierId[]]), reason: z.string().trim().max(100) })
+    .safeParse({ targetId, tier, reason });
+  if (!parsed.success) return fail("잘못된 등급입니다");
+  const [before] = await db.select({ tier: user.clubTier, best: user.clubBestTier }).from(user).where(eq(user.id, parsed.data.targetId));
+  if (!before) return fail("사용자를 찾을 수 없어요");
+  const best = tierIndex(parsed.data.tier) > tierIndex(before.best) ? parsed.data.tier : before.best;
+  // 처음 닿은 등급의 승급 축하를 먼저 준다(대공은 초청으로만 오르므로 이 경로가 유일하다). 한 번만 주므로 다시 지정해도 겹치지 않는다.
+  await grantPromotionRewards(parsed.data.targetId, before.best, parsed.data.tier);
+  await db.update(user).set({ clubTier: parsed.data.tier, clubBestTier: best, clubGrace: false }).where(eq(user.id, parsed.data.targetId));
+  await logAdminAction(admin, "user", parsed.data.targetId, "club_tier", `${before.tier} → ${parsed.data.tier}${parsed.data.reason ? ` · ${parsed.data.reason}` : ""}`);
+  if (tierIndex(parsed.data.tier) > tierIndex(before.tier)) {
+    await notify(parsed.data.targetId, {
+      type: "reward",
+      title: parsed.data.tier === "archduke" ? "아른 클럽 대공으로 초청되었어요" : `아른 클럽 ${tierInfo(parsed.data.tier).label} 등급이 되었어요`,
+      body: "마이페이지에서 등급 혜택을 확인해 보세요.",
+      href: "/me/club",
     });
   }
   refresh();

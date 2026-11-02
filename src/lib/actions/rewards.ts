@@ -10,6 +10,7 @@ import { db } from "@/db";
 import { checkIns, couponRedemptions, coupons, referrals, spins, user } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { checkBadges } from "@/lib/badges";
+import { clubCheckinBonus, touchActivity, welcomeBackMultiplier } from "@/lib/club";
 import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_REWARD } from "@/lib/config";
 import { mailEnabled } from "@/lib/mail";
 import { isSuspended } from "@/lib/moderation";
@@ -49,16 +50,22 @@ export async function checkIn(): Promise<
   const { current } = auth;
 
   const today = kstDay();
-  const [{ checkedToday, streak: prev, days }, plus, { attendanceBonuses }] = await Promise.all([
+  // 오래 쉬다 돌아왔으면 이 출석부터 웰컴백 혜택을 받도록 활동을 먼저 기록한다.
+  await touchActivity(current.id);
+  const [{ checkedToday, streak: prev, days }, plus, { attendanceBonuses }, [me]] = await Promise.all([
     loadStreak(current.id, today),
     hasActivePass(current.id, "checkin_plus"),
     rewardSettings(),
+    db.select({ tier: user.clubTier, welcomeBackUntil: user.welcomeBackUntil }).from(user).where(eq(user.id, current.id)),
   ]);
   if (checkedToday) return fail("오늘은 이미 출석했어요");
   const streak = prev + 1;
   const monthDays = monthAttendance(days, today) + 1;
   // 누적 출석 보너스는 관리자 설정에서 켰을 때만 더한다.
-  const reward = checkinRewardFor(monthDays, plus, attendanceBonuses);
+  const reward = checkinRewardFor(monthDays, plus, attendanceBonuses, {
+    club: clubCheckinBonus(me?.tier ?? "knight"),
+    welcomeMultiplier: welcomeBackMultiplier(me?.welcomeBackUntil ?? null),
+  });
 
   // (user_id, day) 기본키로 하루 한 번만 기록된다.
   const inserted = await db
@@ -71,8 +78,9 @@ export async function checkIn(): Promise<
   const opts = { kind: "bonus" as const, expiresInDays: EVENT_BONUS_DAYS };
   let balance: number;
   try {
-    const label = reward.attendanceBonus > 0 ? `출석 체크 (이달 ${monthDays}일째 누적 보너스 포함)` : `출석 체크 (${streak}일 연속)`;
-    balance = await grantPoints(current.id, reward.base + reward.attendanceBonus, "checkin", label, opts);
+    const parts = [reward.attendanceBonus > 0 && `이달 ${monthDays}일째 누적 보너스`, reward.club > 0 && "아른 클럽 가산", reward.welcome > 0 && "웰컴백 2배"].filter(Boolean);
+    const label = parts.length ? `출석 체크 (${parts.join("·")} 포함)` : `출석 체크 (${streak}일 연속)`;
+    balance = await grantPoints(current.id, reward.total - reward.plus, "checkin", label, opts);
   } catch (err) {
     // 기본 보상을 못 줬으면 출석 기록을 지워 다시 시도할 수 있게 한다.
     console.error("[checkin]", err);
@@ -88,14 +96,14 @@ export async function checkIn(): Promise<
       console.error("[checkin:plus]", err);
       await db
         .update(checkIns)
-        .set({ reward: reward.base + reward.attendanceBonus, plus: false })
+        .set({ reward: reward.total - reward.plus, plus: false })
         .where(and(eq(checkIns.userId, current.id), eq(checkIns.day, today)));
     }
   }
 
   after(() => checkBadges(current.id, "checkin"));
   refresh();
-  return ok({ balance, reward: reward.base + reward.attendanceBonus + plusBonus, streak, monthDays, attendanceBonus: reward.attendanceBonus, plusBonus });
+  return ok({ balance, reward: reward.total - reward.plus + plusBonus, streak, monthDays, attendanceBonus: reward.attendanceBonus, plusBonus });
 }
 
 // ── 룰렛 ──────────────────────────────────────────────────────────────

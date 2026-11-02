@@ -4,7 +4,8 @@ import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { Loader2, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { setAdultVerified } from "@/app/(main)/admin/actions";
-import { adjustUserPoints, adjustUserStars, setCreatorGrade, setFoundingStatus, setUserRole } from "@/lib/actions/admin-users";
+import { adjustUserPoints, adjustUserStars, setClubTier, setCreatorGrade, setFoundingStatus, setUserRole } from "@/lib/actions/admin-users";
+import { CLUB_TIERS } from "@/lib/club-tiers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -313,6 +314,36 @@ export function FoundingSelect({ userId, status, cohort }: { userId: string; sta
         </SelectContent>
       </Select>
     </div>
+  );
+}
+
+/** 아른 클럽 등급 지정 (대공 초청·바로잡기) */
+export function ClubTierSelect({ userId, tier }: { userId: string; tier: string }) {
+  const [pending, startTransition] = useTransition();
+  return (
+    <Select
+      value={tier}
+      disabled={pending}
+      onValueChange={(v) =>
+        startTransition(async () => {
+          const reason = (window.prompt("등급을 바꾸는 사유 (예: 대공 초청)") ?? "").trim();
+          const result = await setClubTier(userId, v, reason);
+          if (!result.ok) return void toast.error(result.error);
+          toast.success("아른 클럽 등급을 바꿨어요");
+        })
+      }
+    >
+      <SelectTrigger className="h-9 w-28 rounded-xl" aria-label="아른 클럽 등급">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper">
+        {CLUB_TIERS.map((t) => (
+          <SelectItem key={t.id} value={t.id}>
+            {t.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 

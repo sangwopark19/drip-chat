@@ -5,6 +5,7 @@ import { customAlphabet } from "nanoid";
 import { db } from "@/db";
 import { autoRecharges, checkIns, orders, pointTransactions, referrals, spins, user, userPasses } from "@/db/schema";
 import { getActiveBillingCard } from "@/lib/billing-cards";
+import { clubCheckinBonus, welcomeBackMultiplier } from "@/lib/club";
 import { findPassProduct, hasActivePass, PASS_KIND_INFO, type PassKind } from "@/lib/passes";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
 import { checkinRewardFor, nextAttendanceBonus } from "@/lib/rewards-config";
@@ -61,7 +62,7 @@ export function monthAttendance(days: readonly string[], today: string) {
 export async function getCheckinStatus(userId: string) {
   await connection();
   const today = kstDay();
-  const [{ checkedToday, streak, days }, plus, [todayRow], { attendanceBonuses }] = await Promise.all([
+  const [{ checkedToday, streak, days }, plus, [todayRow], { attendanceBonuses }, [me]] = await Promise.all([
     loadStreak(userId, today),
     hasActivePass(userId, "checkin_plus"),
     db
@@ -69,6 +70,7 @@ export async function getCheckinStatus(userId: string) {
       .from(checkIns)
       .where(and(eq(checkIns.userId, userId), eq(checkIns.day, today))),
     rewardSettings(),
+    db.select({ tier: user.clubTier, welcomeBackUntil: user.welcomeBackUntil }).from(user).where(eq(user.id, userId)),
   ]);
   const attended = new Set(days);
   const board = Array.from({ length: 30 }, (_, i) => {
@@ -78,7 +80,10 @@ export async function getCheckinStatus(userId: string) {
   // 오늘 받을(또는 받은) 보상. 아직 안 했다면 오늘 출석하면 이달 누적 일수가 하나 는다.
   const monthDays = monthAttendance(days, today);
   const todayMonthDays = checkedToday ? monthDays : monthDays + 1;
-  const preview = checkinRewardFor(todayMonthDays, plus, attendanceBonuses);
+  const preview = checkinRewardFor(todayMonthDays, plus, attendanceBonuses, {
+    club: clubCheckinBonus(me?.tier ?? "knight"),
+    welcomeMultiplier: welcomeBackMultiplier(me?.welcomeBackUntil ?? null),
+  });
   return {
     today,
     checkedToday,

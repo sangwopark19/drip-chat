@@ -4,6 +4,7 @@ import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { autoRecharges, orders, type Order } from "@/db/schema";
 import { getActiveBillingCard } from "@/lib/billing-cards";
+import { refreshClubTier } from "@/lib/club";
 import { BONUS_TOTAL_CAP, CHARGE_PRODUCTS, MOCK_PAYMENTS_ENABLED, POINT_NAME } from "@/lib/config";
 import {
   approveFirstPay,
@@ -173,6 +174,8 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
     // 초대 보상은 결제 지급과 따로 처리한다(실패해도 결제는 끝났고, 다음 결제 때 다시 시도한다).
     await rewardReferralOnPayment(order.userId).catch((err) => console.error("[referral:payment]", order.id, err));
     await rewardFanOnPayment(order.userId, order).catch((err) => console.error("[fan:payment]", order.id, err));
+    // 아른 클럽 등급은 결제하면 바로 오른다(lib/club.ts).
+    await refreshClubTier(order.userId).catch((err) => console.error("[club:payment]", order.id, err));
   }
   await notify(order.userId, {
     type: "system",

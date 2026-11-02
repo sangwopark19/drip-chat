@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, or, sql } f
 import { connection } from "next/server";
 import { db } from "@/db";
 import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, messages, personas, userNotes } from "@/db/schema";
+import { canUseEarlyModel } from "@/lib/club";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import { coverImageUrl } from "@/lib/queries/characters";
@@ -76,7 +77,8 @@ export async function listRooms(userId: string) {
 }
 
 /** 채팅 화면 모델 목록: 배지·할인 전 가격 포함 */
-export async function listChatModels() {
+/** 대화방 모델 목록. 아른 클럽 선공개 기간인 모델은 그 등급 이상에게만 보인다(lib/club.ts canUseEarlyModel) */
+export async function listChatModels(clubTier = "knight") {
   await connection();
   return db
     .select({
@@ -89,10 +91,13 @@ export async function listChatModels() {
       isDefault: aiModels.isDefault,
       badge: aiModels.badge,
       listCost: aiModels.listCost,
+      earlyTier: aiModels.earlyTier,
+      earlyUntil: aiModels.earlyUntil,
     })
     .from(aiModels)
     .where(eq(aiModels.enabled, true))
-    .orderBy(asc(aiModels.sortOrder), asc(aiModels.name));
+    .orderBy(asc(aiModels.sortOrder), asc(aiModels.name))
+    .then((rows) => rows.filter((m) => canUseEarlyModel(m, clubTier)));
 }
 
 export type ChatModel = Awaited<ReturnType<typeof listChatModels>>[number];
