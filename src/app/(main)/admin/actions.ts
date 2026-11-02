@@ -20,7 +20,7 @@ const modelSchema = z
     name: z.string().trim().min(1, "모델 이름을 입력하세요").max(80, "모델 이름은 80자 이하로 입력하세요"),
     description: z.string().trim().max(200, "설명은 200자 이하로 입력하세요"),
     tier: z.enum(["free", "standard", "premium"]),
-    cost: z.number().int("차감 드립은 정수여야 합니다").min(0, "차감 드립은 0 이상이어야 합니다").max(100_000),
+    cost: z.number().int("차감 크라운은 정수여야 합니다").min(0, "차감 크라운은 0 이상이어야 합니다").max(100_000),
     enabled: z.boolean(),
     isDefault: z.boolean(),
     sortOrder: z.number().int("정렬 순서는 정수여야 합니다").min(-100_000).max(100_000),

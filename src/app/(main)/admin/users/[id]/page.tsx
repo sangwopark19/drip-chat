@@ -34,7 +34,7 @@ const POINT_TX_LABEL: Record<string, string> = {
   coupon: "쿠폰",
   referral: "추천인",
   donation: "후원",
-  exchange: "스타 교환",
+  exchange: "플로린 교환",
   expire: "만료",
   image: "이미지 생성",
   tts: "음성 듣기",

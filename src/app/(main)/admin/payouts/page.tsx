@@ -19,7 +19,7 @@ export default function AdminPayoutsPage(props: PageProps<"/admin/payouts">) {
     <>
       <AdminHeader
         title="정산"
-        description={`크리에이터의 ${STAR_NAME} 정산 신청을 처리해요. 신청 시 ${STAR_NAME}는 이미 차감되어 있고, 반려하면 그대로 돌려줘요.`}
+        description={`크리에이터의 ${STAR_NAME} 정산 신청을 처리해요. 신청 시 ${STAR_NAME}은 이미 차감되어 있고, 반려하면 그대로 돌려줘요.`}
       />
       <Suspense fallback={<AdminSkeleton rows={1} />}>
         <PayoutList searchParams={props.searchParams} />
@@ -98,12 +98,12 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
                           action={processPayout.bind(null, p.id, "rejected")}
                           confirm={{
                             title: "정산 신청 반려",
-                            description: `신청한 ${num(p.stars)} ${STAR_NAME}를 돌려주고 사유를 알려요.`,
+                            description: `신청한 ${num(p.stars)} ${STAR_NAME}을 돌려주고 사유를 알려요.`,
                             confirmLabel: "반려",
                           }}
                           note={{ label: "반려 사유", required: true, placeholder: "크리에이터 알림에 보여요" }}
                           destructive
-                          success={`반려하고 ${STAR_NAME}를 돌려줬어요`}
+                          success={`반려하고 ${STAR_NAME}을 돌려줬어요`}
                         >
                           <Undo2 /> 반려
                         </ActionButton>

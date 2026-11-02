@@ -1,9 +1,9 @@
 /** 서비스 운영 값. 운영 중 바꿀 일이 잦아지면 DB 설정 테이블로 옮긴다. */
-export const APP_NAME = "Drip Chat";
-/** 재화 이름. 1드립 ≈ 1원 기준으로 값을 정한다 */
-export const POINT_NAME = "드립";
-/** 크리에이터 수익 단위 */
-export const STAR_NAME = "스타";
+export const APP_NAME = "아른";
+/** 재화 이름. 1크라운 = 결제 1원 기준으로 값을 정한다 (2026-11 정책안 v2.8에서 '드립' → '크라운', 코드·DB의 point·drip 이름은 그대로) */
+export const POINT_NAME = "크라운";
+/** 크리에이터 수익 단위 (1플로린 = 1원, 2026-11 '스타' → '플로린', 코드·DB의 star 이름은 그대로) */
+export const STAR_NAME = "플로린";
 
 /** 가입 축하 드립 (출시 조건 2026-10: 1,000드립) */
 export const SIGNUP_BONUS = 1000;

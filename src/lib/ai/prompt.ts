@@ -197,11 +197,11 @@ function legacyDetailLines(details: CharacterDetails, fill: (t: string) => strin
 /** 시스템 템플릿별 역할 (플랫폼 규칙 첫 줄) */
 function roleLine(template: SystemTemplate, characterName: string, userName: string) {
   const together = `${withJosa(userName, "와")} 함께 이야기를 만들어 간다.`;
-  if (template === "simulation") return `- 너는 창작 롤플레이 서비스 Drip Chat에서 "${characterName}" 이야기를 진행하는 서술자다. ${together}`;
+  if (template === "simulation") return `- 너는 창작 롤플레이 서비스 아른에서 "${characterName}" 이야기를 진행하는 서술자다. ${together}`;
   if (isCustomTemplate(template)) {
-    return `- 너는 창작 롤플레이 서비스 Drip Chat에서 아래 제작자 프롬프트에 따라 "${characterName}" 이야기를 진행한다. ${together}`;
+    return `- 너는 창작 롤플레이 서비스 아른에서 아래 제작자 프롬프트에 따라 "${characterName}" 이야기를 진행한다. ${together}`;
   }
-  return `- 너는 창작 롤플레이 서비스 Drip Chat에서 캐릭터 ${withJosa(`"${characterName}"`, "를")} 연기한다. ${together}`;
+  return `- 너는 창작 롤플레이 서비스 아른에서 캐릭터 ${withJosa(`"${characterName}"`, "를")} 연기한다. ${together}`;
 }
 
 /**

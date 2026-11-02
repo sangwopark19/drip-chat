@@ -19,10 +19,10 @@ export const NAV_ITEMS = [
   { href: "/", label: "홈", icon: Compass },
   { href: "/chats", label: "채팅 목록", icon: MessageCircle },
   { href: "/ranking", label: "랭킹", icon: Trophy },
-  { href: "/drip-only", label: "드립 온리", icon: Gem },
+  { href: "/drip-only", label: "아른 온리", icon: Gem },
   { href: "/ai-image", label: "AI 이미지", icon: ImagePlus },
   { href: "/my/characters", label: "내 캐릭터", icon: Sparkles },
-  { href: "/store", label: "드립 충전", icon: Coins },
+  { href: "/store", label: "크라운 충전", icon: Coins },
   { href: "/me", label: "마이", icon: UserRound },
 ] as const;
 

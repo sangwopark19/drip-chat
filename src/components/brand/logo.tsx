@@ -1,5 +1,6 @@
 import { useId } from "react";
 import Link from "next/link";
+import { APP_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
 
 export function DripMark({ className }: { className?: string }) {
@@ -21,11 +22,10 @@ export function DripMark({ className }: { className?: string }) {
 
 export function Logo({ className }: { className?: string }) {
   return (
-    <Link href="/" className={cn("flex items-center gap-1.5 font-bold tracking-tight", className)} aria-label="Drip Chat 홈">
+    <Link href="/" className={cn("flex items-center gap-1.5 font-bold tracking-tight", className)} aria-label={`${APP_NAME} 홈`}>
       <DripMark className="size-6" />
-      <span className="text-[17px]">
-        Drip <span className="text-brand">Chat</span>
-      </span>
+      {/* 2026-11 서비스 이름 '아른'. 물방울 표시(DripMark)는 새 로고가 나올 때까지 그대로 쓴다 */}
+      <span className="text-brand text-[17px]">{APP_NAME}</span>
     </Link>
   );
 }

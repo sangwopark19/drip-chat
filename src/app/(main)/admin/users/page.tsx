@@ -60,8 +60,8 @@ async function UsersList({ searchParams }: { searchParams: PageProps<"/admin/use
               <TableRow>
                 <TableHead className="px-4">사용자</TableHead>
                 <TableHead>가입일</TableHead>
-                <TableHead className="text-right">드립</TableHead>
-                <TableHead className="text-right">스타</TableHead>
+                <TableHead className="text-right">크라운</TableHead>
+                <TableHead className="text-right">플로린</TableHead>
                 <TableHead>크리에이터</TableHead>
                 <TableHead>역할</TableHead>
                 <TableHead className="pr-4">상태</TableHead>

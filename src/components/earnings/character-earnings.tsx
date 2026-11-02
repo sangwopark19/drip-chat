@@ -59,7 +59,7 @@ export function CharacterEarnings({ items }: { items: CharacterEarning[] }) {
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
                 <span className="truncate">{c.name}</span>
-                {c.isExclusive && <span className="shrink-0 rounded bg-amber-500/20 px-1 text-[10px] font-semibold text-amber-300">드립 온리</span>}
+                {c.isExclusive && <span className="shrink-0 rounded bg-amber-500/20 px-1 text-[10px] font-semibold text-amber-300">아른 온리</span>}
               </p>
               <p className="text-xs text-muted-foreground tabular-nums">대화 {c.chats.toLocaleString()}회 · 최근 {c.lastDay}</p>
             </div>

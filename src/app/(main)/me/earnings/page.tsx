@@ -82,7 +82,7 @@ async function EarningsContent() {
         description={
           <span className="flex flex-col gap-1">
             <span>
-              · 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 {POINT_NAME}에 배분율(등급 + 단독 공개·신작·파운딩 가산)을 곱해 {STAR_NAME}로
+              · 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 {POINT_NAME}에 배분율(등급 + 단독 공개·신작·파운딩 가산)을 곱해 {STAR_NAME}으로
               적립해요. 보너스·개발용 {POINT_NAME}으로 한 대화와 내가 만든 캐릭터와 나눈 대화는 빠져요.
             </span>
             <span>· 매일 오전 9시(한국 시간)에 전날 대화분을 정산해요.</span>
@@ -90,7 +90,7 @@ async function EarningsContent() {
               · 후원은 후원액의 {Math.round(DONATION_STAR_RATE * 100)}%(베스트 등급 이상 {Math.round(DONATION_STAR_RATE_HIGH * 100)}%)가 바로 적립돼요.
             </span>
             <span>
-              · 내 초대 코드로 가입한 친구가 결제하면 첫 결제부터 6개월 동안 결제액의 5%를 팬 유입 {STAR_NAME}로 드려요.
+              · 내 초대 코드로 가입한 친구가 결제하면 첫 결제부터 6개월 동안 결제액의 5%를 팬 유입 {STAR_NAME}으로 드려요.
             </span>
           </span>
         }
@@ -108,13 +108,13 @@ async function EarningsContent() {
         <CharacterEarnings items={characters} />
       </Section>
 
-      <Section title="스타샵" description={`${STAR_NAME}를 만료 없는 보너스 ${POINT_NAME}으로 바꿔 대화에 쓸 수 있어요. 큰 상품일수록 더 많이 받아요.`}>
+      <Section title="플로린샵" description={`${STAR_NAME}을 만료 없는 보너스 ${POINT_NAME}으로 바꿔 대화에 쓸 수 있어요. 큰 상품일수록 더 많이 받아요.`}>
         <ExchangeShop stars={summary.stars} />
       </Section>
 
       <Section
         title="정산 신청"
-        description={`${minimum.toLocaleString()}${STAR_NAME}부터 현금 정산을 신청할 수 있어요${summary.founding === "active" ? "(파운딩 크리에이터는 최소 정산액이 없어요)" : ""}. 매월 ${payDays}에 그 전날까지 신청한 몫을 사업소득 원천징수(3.3%)를 빼고 지급해요. 신청하면 ${STAR_NAME}가 바로 차감되고, 반려되면 운영자가 돌려드려요.`}
+        description={`${minimum.toLocaleString()}${STAR_NAME}부터 현금 정산을 신청할 수 있어요${summary.founding === "active" ? "(파운딩 크리에이터는 최소 정산액이 없어요)" : ""}. 매월 ${payDays}에 그 전날까지 신청한 몫을 사업소득 원천징수(3.3%)를 빼고 지급해요. 신청하면 ${STAR_NAME}이 바로 차감되고, 반려되면 운영자가 돌려드려요.`}
       >
         <div className="flex flex-col gap-5">
           <PayoutForm

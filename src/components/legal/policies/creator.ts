@@ -31,7 +31,7 @@ export const creator: Policy = {
     {
       title: "대화 수익 배분",
       blocks: [
-        `다른 이용자가 내 캐릭터와 대화하며 쓴 충전 ${POINT_NAME}에 아래 배분율을 곱해 ${STAR_NAME}로 적립해요. 1${STAR_NAME}는 1원으로 정산해요. 매일 오전 9시(한국 시간)에 전날 대화분을 정산해요.`,
+        `다른 이용자가 내 캐릭터와 대화하며 쓴 충전 ${POINT_NAME}에 아래 배분율을 곱해 ${STAR_NAME}으로 적립해요. 1${STAR_NAME}은 1원으로 정산해요. 매일 오전 9시(한국 시간)에 전날 대화분을 정산해요.`,
         {
           head: ["등급", "일반", `단독 공개(+${pp(EXCLUSIVE_BONUS_RATE)})`, `파운딩(+${pp(FOUNDING_BONUS_RATE)})`],
           rows: CREATOR_GRADES.filter((g) => g.id !== "none").map((g) => [g.label, pct(g.rate), pct(g.rate + EXCLUSIVE_BONUS_RATE), pct(g.rate + EXCLUSIVE_BONUS_RATE + FOUNDING_BONUS_RATE)]),
@@ -48,8 +48,8 @@ export const creator: Policy = {
       title: "후원과 팬 유입 보상",
       blocks: [
         [
-          `후원은 후원액의 ${pct(DONATION_STAR_RATE)}(베스트 등급 이상 ${pct(DONATION_STAR_RATE_HIGH)})를 바로 ${STAR_NAME}로 적립해요. 후원은 충전 ${POINT_NAME}으로만 할 수 있어요.`,
-          `내 초대 링크로 가입한 이용자가 결제하면, 첫 결제부터 ${FAN_REWARD_MONTHS}개월 동안 그 이용자 결제액의 ${pct(FAN_REWARD_RATE)}를 ${STAR_NAME}로 적립해요(크리에이터 등급이 있을 때, 결제한 이용자만).`,
+          `후원은 후원액의 ${pct(DONATION_STAR_RATE)}(베스트 등급 이상 ${pct(DONATION_STAR_RATE_HIGH)})를 바로 ${STAR_NAME}으로 적립해요. 후원은 충전 ${POINT_NAME}으로만 할 수 있어요.`,
+          `내 초대 링크로 가입한 이용자가 결제하면, 첫 결제부터 ${FAN_REWARD_MONTHS}개월 동안 그 이용자 결제액의 ${pct(FAN_REWARD_RATE)}를 ${STAR_NAME}으로 적립해요(크리에이터 등급이 있을 때, 결제한 이용자만).`,
         ],
       ],
     },

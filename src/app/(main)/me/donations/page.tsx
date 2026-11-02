@@ -64,7 +64,7 @@ async function Received({ userId }: { userId: string }) {
         ]}
       />
       <p className="text-xs leading-relaxed text-muted-foreground">
-        후원받은 {POINT_NAME}의 {Math.round(DONATION_STAR_RATE * 100)}%(베스트 등급 이상 {Math.round(DONATION_STAR_RATE_HIGH * 100)}%)가 {STAR_NAME}로 적립돼요.{" "}
+        후원받은 {POINT_NAME}의 {Math.round(DONATION_STAR_RATE * 100)}%(베스트 등급 이상 {Math.round(DONATION_STAR_RATE_HIGH * 100)}%)가 {STAR_NAME}으로 적립돼요.{" "}
         <Link href="/me/earnings" className="font-medium text-primary">
           수익 관리
         </Link>

@@ -68,11 +68,11 @@ export function PolicyDialog() {
           <DialogTitle className="text-lg">캐릭터 제작 시 반드시 유의해주세요!</DialogTitle>
           <DialogDescription className="leading-relaxed">
             <Link href="/policy" target="_blank" className={linkClass}>
-              드립챗 운영 정책
+              아른 운영 정책
             </Link>
             을 지켜주세요!
             <br />
-            안전하고 즐거운 대화 환경을 위해 드립챗 운영진은 실시간으로 모니터링하며, 운영 정책 위반 시 캐릭터 삭제 및 계정 차단 조치를
+            안전하고 즐거운 대화 환경을 위해 아른 운영진은 실시간으로 모니터링하며, 운영 정책 위반 시 캐릭터 삭제 및 계정 차단 조치를
             취할 수 있습니다.
           </DialogDescription>
         </DialogHeader>

@@ -452,7 +452,7 @@ describe("시스템 템플릿", () => {
 
   it("시뮬레이션은 서술자로서 여러 등장인물의 대사·행동을 함께 서술하게 한다", () => {
     const system = promptFor("simulation");
-    assert.ok(system.includes('Drip Chat에서 "서하" 이야기를 진행하는 서술자다. 민준과 함께 이야기를 만들어 간다.'));
+    assert.ok(system.includes('아른에서 "서하" 이야기를 진행하는 서술자다. 민준과 함께 이야기를 만들어 간다.'));
     assert.ok(system.includes("서술자 역할에서 벗어나거나 AI임을 언급하지 않는다"));
     assert.match(system, /여러 등장인물이 나오는 이야기다\. 서술자로서 캐릭터 상세 설정의 세계관과 등장인물을 활용해 장면을 진행하고/);
     assert.ok(system.includes("# 캐릭터 상세 설정"));

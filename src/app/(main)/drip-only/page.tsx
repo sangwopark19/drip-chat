@@ -10,7 +10,7 @@ import { EXCLUSIVE_BONUS_RATE, EXCLUSIVE_NEW_BONUS_RATE } from "@/lib/creator";
 import { listCharacters, type CharacterSort } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "드립 온리" };
+export const metadata: Metadata = { title: "아른 온리" };
 
 const SORTS: Record<string, CharacterSort> = { popular: "popular", likes: "likes", new: "new" };
 
@@ -23,13 +23,13 @@ export default function DripOnlyPage(props: PageProps<"/drip-only">) {
           <Gem className="size-6" />
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h1 className="text-lg font-bold">드립 온리</h1>
+          <h1 className="text-lg font-bold">아른 온리</h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            크리에이터가 Drip Chat에서만 공개하기로 한 작품이에요. 다른 곳에서는 만날 수 없어요.
+            크리에이터가 아른에서만 공개하기로 한 작품이에요. 다른 곳에서는 만날 수 없어요.
           </p>
           <p className="text-xs leading-relaxed text-muted-foreground/80">
-            드립 온리 작품은 크리에이터 등급별 배분율에 {Math.round(EXCLUSIVE_BONUS_RATE * 100)}%p(공개 후 30일은{" "}
-            {Math.round((EXCLUSIVE_BONUS_RATE + EXCLUSIVE_NEW_BONUS_RATE) * 100)}%p)를 더해 {STAR_NAME}로 정산해 드려요. 한 번 켜면{" "}
+            아른 온리 작품은 크리에이터 등급별 배분율에 {Math.round(EXCLUSIVE_BONUS_RATE * 100)}%p(공개 후 30일은{" "}
+            {Math.round((EXCLUSIVE_BONUS_RATE + EXCLUSIVE_NEW_BONUS_RATE) * 100)}%p)를 더해 {STAR_NAME}으로 정산해 드려요. 한 번 켜면{" "}
             {EXCLUSIVE_LOCK_DAYS}일 동안 유지돼요.
           </p>
         </div>
@@ -65,7 +65,7 @@ async function DripOnlyList({ searchParams }: { searchParams: PageProps<"/drip-o
       />
       <CharacterGrid
         items={items}
-        empty={<p className="py-20 text-center text-sm text-muted-foreground">아직 드립 온리 작품이 없어요. 곧 만나 보실 수 있어요.</p>}
+        empty={<p className="py-20 text-center text-sm text-muted-foreground">아직 아른 온리 작품이 없어요. 곧 만나 보실 수 있어요.</p>}
       />
     </div>
   );
