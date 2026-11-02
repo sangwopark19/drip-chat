@@ -31,7 +31,7 @@ export const creator: Policy = {
     {
       title: "대화 수익 배분",
       blocks: [
-        `다른 이용자가 내 캐릭터와 대화하며 쓴 충전 ${POINT_NAME}에 아래 배분율을 곱해 ${STAR_NAME}로 적립해요. 1${STAR_NAME}는 1원으로 정산해요. 매일 오전 9시(한국 시간)에 전날 대화분을 정산해요.`,
+        `다른 이용자가 내 캐릭터와 대화하며 쓴 충전 ${POINT_NAME}에 아래 배분율을 곱해 ${STAR_NAME}으로 적립해요. 1${STAR_NAME}은 1원으로 정산해요. 매일 오전 9시(한국 시간)에 전날 대화분을 정산해요.`,
         {
           head: ["등급", "일반", `단독 공개(+${pp(EXCLUSIVE_BONUS_RATE)})`, `파운딩(+${pp(FOUNDING_BONUS_RATE)})`],
           rows: CREATOR_GRADES.filter((g) => g.id !== "none").map((g) => [g.label, pct(g.rate), pct(g.rate + EXCLUSIVE_BONUS_RATE), pct(g.rate + EXCLUSIVE_BONUS_RATE + FOUNDING_BONUS_RATE)]),
@@ -48,8 +48,8 @@ export const creator: Policy = {
       title: "후원과 팬 유입 보상",
       blocks: [
         [
-          `후원은 후원액의 ${pct(DONATION_STAR_RATE)}(베스트 등급 이상 ${pct(DONATION_STAR_RATE_HIGH)})를 바로 ${STAR_NAME}로 적립해요. 후원은 충전 ${POINT_NAME}으로만 할 수 있어요.`,
-          `내 초대 링크로 가입한 이용자가 결제하면, 첫 결제부터 ${FAN_REWARD_MONTHS}개월 동안 그 이용자 결제액의 ${pct(FAN_REWARD_RATE)}를 ${STAR_NAME}로 적립해요(크리에이터 등급이 있을 때, 결제한 이용자만).`,
+          `후원은 후원액의 ${pct(DONATION_STAR_RATE)}(베스트 등급 이상 ${pct(DONATION_STAR_RATE_HIGH)})를 바로 ${STAR_NAME}으로 적립해요. 후원은 충전 ${POINT_NAME}으로만 할 수 있어요.`,
+          `내 초대 링크로 가입한 이용자가 결제하면, 첫 결제부터 ${FAN_REWARD_MONTHS}개월 동안 그 이용자 결제액의 ${pct(FAN_REWARD_RATE)}를 ${STAR_NAME}으로 적립해요(크리에이터 등급이 있을 때, 결제한 이용자만).`,
         ],
       ],
     },
@@ -81,7 +81,7 @@ export const creator: Policy = {
       blocks: [
         [
           "클로즈베타 참여 작가와, 정식 출시 뒤 정한 기간 안에 캐릭터를 처음 공개한 작가 중 선착순으로 정해요.",
-          `혜택: 배분율 ${pp(FOUNDING_BONUS_RATE)}, 파운딩 배지, 최소 정산액 면제, 신규 모델·기능 선체험, 작가 자문단 우선 초청. 서비스 운영 기간 동안 유지해요.`,
+          `혜택: 배분율 +${pp(FOUNDING_BONUS_RATE)}, 파운딩 배지, 최소 정산액 면제, 신규 모델·기능 선체험, 작가 자문단 우선 초청. 서비스 운영 기간 동안 유지해요.`,
           "유지 조건: 매월 1일, 최근 90일 안에 공개 캐릭터를 수정 등록하거나 신작을 공개한 기록이 1번 이상 있어야 해요. 같은 날 여러 번 저장하면 1번으로 보고, 글자 몇 개만 바꾸는 반복 저장은 인정하지 않을 수 있어요.",
           "3개월 연속 조건을 채우지 못하면 '휴식 중'으로 혜택이 멈추고, 다시 채운 다음 달 1일에 자동으로 돌아와요. 횟수 제한은 없고, 못 채운 첫째·둘째 달에 알림을 드려요.",
           "미성년자 성적 콘텐츠·도용·어뷰징·다계정 적립 같은 중대 위반으로 제재를 받을 때만 영구 박탈해요.",

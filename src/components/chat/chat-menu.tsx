@@ -299,7 +299,7 @@ export function ChatMenu(props: {
           <AlertDialogHeader>
             <AlertDialogTitle>대화를 처음부터 다시 시작할까요?</AlertDialogTitle>
             <AlertDialogDescription>
-              대화방과 설정은 그대로 두고 주고받은 메시지를 모두 지워요. 지운 메시지는 되돌릴 수 없고, 사용한 드립도 돌려드리지 않아요.
+              대화방과 설정은 그대로 두고 주고받은 메시지를 모두 지워요. 지운 메시지는 되돌릴 수 없고, 사용한 크라운도 돌려드리지 않아요.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <Label className="flex items-start gap-2.5 rounded-lg bg-muted px-3 py-2.5 font-normal">

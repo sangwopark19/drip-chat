@@ -73,7 +73,7 @@ const ADULT_MODEL = "gemini-3-8-flash";
 const ADULT_CHAT_SETTINGS: CharacterChatSettings = { thinkingLevel: "low" };
 
 export const CREATORS = [
-  { key: "official", name: "드립 오피셜", bio: "Drip Chat 공식 BL·HL 캐릭터를 만듭니다." },
+  { key: "official", name: "아른 오피셜", bio: "아른 공식 BL·HL 캐릭터를 만듭니다." },
   { key: "dawn", name: "새벽작가", bio: "새벽 감성 HL 로맨스와 혐관·집착 서사를 씁니다." },
   { key: "moon", name: "달토끼", bio: "로판·게임 판타지 덕후. 빙의물과 집착 BL을 좋아해요." },
   { key: "soda", name: "레몬소다", bio: "달달하고 웃긴 일상물 전문. BL도 HL도 다 좋아요." },
@@ -1062,8 +1062,8 @@ export const BANNERS: {
   {
     type: "hero",
     label: "EVENT",
-    title: "가입하면 1,000드립 즉시 지급",
-    subtitle: "매일 출석하면 100드립을 더 받아 가세요",
+    title: "가입하면 1,000크라운 즉시 지급",
+    subtitle: "매일 출석하면 100크라운을 더 받아 가세요",
     href: "/store?tab=rewards",
     tags: ["#출석", "#웰컴"],
     image: "welcome",
@@ -1079,7 +1079,7 @@ export const BANNERS: {
   },
   {
     type: "hero",
-    label: "드립 온리",
+    label: "아른 온리",
     title: "싸가지 본부장이 옆집에 산다",
     subtitle: "회사에선 최악의 상사, 집 앞에선 자꾸 마주치는 이웃",
     slug: "director-baek",
@@ -1107,8 +1107,8 @@ export const BANNERS: {
   {
     type: "popup",
     label: "오늘의 보상",
-    title: "매일 출석하고 드립 받기",
-    subtitle: "매일 출석하면 100드립, 받은 날부터 7일 동안 쓸 수 있어요",
+    title: "매일 출석하고 크라운 받기",
+    subtitle: "매일 출석하면 100크라운, 받은 날부터 7일 동안 쓸 수 있어요",
     href: "/store?tab=rewards",
     tags: ["#출석"],
     image: "attendance",
@@ -1206,7 +1206,7 @@ export const HOME_SECTIONS = [
   { title: "실시간 인기 캐릭터", kind: "popular", param: "" },
   { title: "BL 인기 TOP", kind: "bl", param: "" },
   { title: "HL 인기 TOP", kind: "hl", param: "" },
-  { title: "드립 온리", kind: "exclusive", param: "" },
+  { title: "아른 온리", kind: "exclusive", param: "" },
   { title: "끝내 너만 보는 순애 💕", kind: "tag", param: "순애" },
   { title: "오늘도 최악, 그래서 최애 (혐관)", kind: "tag", param: "혐관" },
   { title: "판타지/SF 속으로", kind: "category", param: "fantasy" },
@@ -1217,12 +1217,12 @@ export const HOME_SECTIONS = [
 /** 운영 DB에 올리는 BL·HL 전환 공지 (scripts/pivot-content.ts) */
 export const PIVOT_NOTICE = {
   category: "notice",
-  title: "Drip Chat이 BL·HL 여성향 캐릭터 채팅으로 새로워졌어요",
+  title: "아른이 BL·HL 여성향 캐릭터 채팅으로 새로워졌어요",
   pinned: true,
   body: [
-    "안녕하세요, Drip Chat 운영팀입니다.",
+    "안녕하세요, 아른 운영팀입니다.",
     "",
-    "Drip Chat이 BL·HL 여성향 캐릭터 채팅으로 새롭게 단장했어요.",
+    "아른이 BL·HL 여성향 캐릭터 채팅으로 새롭게 단장했어요.",
     "",
     "· 홈 상단의 전체·BL·HL 버튼과 BL·HL 탭으로 좋아하는 이야기만 골라 볼 수 있어요.",
     "· 캐릭터마다 관계 장르(HL·BL·BL·HL 모두)가 표시돼요.",
@@ -1236,12 +1236,12 @@ export const PIVOT_NOTICE = {
 export const NOTICES = [
   {
     category: "notice",
-    title: "Drip Chat에 오신 걸 환영해요",
+    title: "아른에 오신 걸 환영해요",
     pinned: true,
     body: [
-      "안녕하세요, Drip Chat 운영팀입니다.",
+      "안녕하세요, 아른 운영팀입니다.",
       "",
-      "Drip Chat은 BL·HL 캐릭터와 나만의 이야기를 이어 가는 여성향 AI 캐릭터 채팅이에요.",
+      "아른은 BL·HL 캐릭터와 나만의 이야기를 이어 가는 여성향 AI 캐릭터 채팅이에요.",
       "",
       "· 홈 상단의 전체·BL·HL 버튼과 BL·HL 탭으로 좋아하는 이야기를 골라 보세요.",
       "· 페르소나를 만들어 두면 BL 캐릭터와는 남성으로, HL 캐릭터와는 여성으로 대화를 시작해요.",
@@ -1252,13 +1252,13 @@ export const NOTICES = [
   },
   {
     category: "event",
-    title: "매일 출석하고 보너스 드립 받기",
+    title: "매일 출석하고 보너스 크라운 받기",
     pinned: false,
     body: [
-      "매일 출석 체크를 하면 100드립을 드려요.",
-      "출석 플러스 이용권이 있으면 출석할 때마다 1,500드립이 추가로 쌓여요.",
+      "매일 출석 체크를 하면 100크라운을 드려요.",
+      "출석 플러스 이용권이 있으면 출석할 때마다 1,500크라운이 추가로 쌓여요.",
       "",
-      "출석 보상으로 받은 드립은 받은 날부터 7일 동안 쓸 수 있어요.",
+      "출석 보상으로 받은 크라운은 받은 날부터 7일 동안 쓸 수 있어요.",
     ].join("\n"),
   },
   {
@@ -1266,8 +1266,8 @@ export const NOTICES = [
     title: "크리에이터 클럽과 스타 수익 안내",
     pinned: false,
     body: [
-      "다른 사용자가 내 캐릭터와 유료 드립으로 대화하면, 크리에이터 등급에 따라 스타가 적립돼요.",
-      "스타는 스타샵에서 드립으로 바꾸거나 일정 금액 이상이면 정산을 신청할 수 있어요.",
+      "다른 사용자가 내 캐릭터와 유료 크라운으로 대화하면, 크리에이터 등급에 따라 플로린이 적립돼요.",
+      "플로린은 플로린샵에서 크라운으로 바꾸거나 일정 금액 이상이면 정산을 신청할 수 있어요.",
       "자세한 기준은 크리에이터 클럽 페이지에서 확인해 주세요.",
     ].join("\n"),
   },

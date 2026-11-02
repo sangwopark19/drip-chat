@@ -98,7 +98,7 @@ export async function rewardFanOnPayment(refereeId: string, order: { id: string;
   await grantStars(row.referrerId, stars, "fan", `${row.refereeName}님 결제 팬 유입 보상 (${order.id.slice(-6)})`);
   await notify(row.referrerId, {
     type: "reward",
-    title: `팬 유입 보상 ${stars.toLocaleString()}${STAR_NAME}가 적립됐어요`,
+    title: `팬 유입 보상 ${stars.toLocaleString()}${STAR_NAME}이 적립됐어요`,
     body: `내 링크로 가입한 ${row.refereeName}님이 결제했어요.`,
     href: "/me/earnings",
   });

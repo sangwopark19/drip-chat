@@ -14,7 +14,7 @@ export type StarHistoryItem = {
 const TYPES: Record<string, { label: string; icon: LucideIcon }> = {
   chat: { label: "대화 수익", icon: MessageCircle },
   donation: { label: "후원", icon: Gift },
-  exchange: { label: "스타샵 교환", icon: ShoppingBag },
+  exchange: { label: "플로린샵 교환", icon: ShoppingBag },
   payout: { label: "정산 신청", icon: Wallet },
   refund: { label: "환급", icon: RotateCcw },
   admin: { label: "운영 조정", icon: Shield },

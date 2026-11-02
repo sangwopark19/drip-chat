@@ -94,7 +94,7 @@ export function PayoutForm({
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title={`${valid ? value.toLocaleString() : "-"}${STAR_NAME} 정산을 신청할까요?`}
-        description={`신청하면 ${STAR_NAME}가 바로 차감되고 ${payDay}에 원천징수(3.3%)를 뺀 ${tax ? tax.net.toLocaleString() : "-"}원을 지급해요. 반려되면 차감된 ${STAR_NAME}를 돌려드려요.`}
+        description={`신청하면 ${STAR_NAME}이 바로 차감되고 ${payDay}에 원천징수(3.3%)를 뺀 ${tax ? tax.net.toLocaleString() : "-"}원을 지급해요. 반려되면 차감된 ${STAR_NAME}을 돌려드려요.`}
         confirmLabel="신청"
         onConfirm={submit}
       />

@@ -26,9 +26,9 @@ export async function exchangeStars(productId: string): Promise<ActionResult<{ s
 
   let stars: number;
   try {
-    stars = await spendStars(current.id, product.stars, "exchange", `스타샵 ${product.drip.toLocaleString()}${POINT_NAME} 교환`);
+    stars = await spendStars(current.id, product.stars, "exchange", `플로린샵 ${product.drip.toLocaleString()}${POINT_NAME} 교환`);
   } catch (err) {
-    if (err instanceof InsufficientStarsError) return fail(`${STAR_NAME}가 부족해요`);
+    if (err instanceof InsufficientStarsError) return fail(`${STAR_NAME}이 부족해요`);
     throw err;
   }
   try {
@@ -40,13 +40,13 @@ export async function exchangeStars(productId: string): Promise<ActionResult<{ s
     return ok({ stars, points });
   } catch (err) {
     console.error("[exchangeStars]", err);
-    await grantStars(current.id, product.stars, "refund", "스타샵 교환 실패 환급");
-    return fail(`교환하지 못했어요. 차감된 ${STAR_NAME}는 돌려드렸어요`);
+    await grantStars(current.id, product.stars, "refund", "플로린샵 교환 실패 환급");
+    return fail(`교환하지 못했어요. 차감된 ${STAR_NAME}은 돌려드렸어요`);
   }
 }
 
 const payoutSchema = z.object({
-  stars: z.number().int(`${STAR_NAME}는 정수로 입력해 주세요`).min(1, `${STAR_NAME}를 입력해 주세요`),
+  stars: z.number().int(`${STAR_NAME}은 정수로 입력해 주세요`).min(1, `${STAR_NAME}을 입력해 주세요`),
   note: z.string().trim().max(200, "메모는 200자까지 쓸 수 있어요").default(""),
 });
 
@@ -84,7 +84,7 @@ export async function requestPayout(input: z.input<typeof payoutSchema>): Promis
   try {
     stars = await spendStars(current.id, parsed.data.stars, "payout", `정산 신청 ${parsed.data.stars.toLocaleString()}${STAR_NAME}`);
   } catch (err) {
-    if (err instanceof InsufficientStarsError) return fail(`${STAR_NAME}가 부족해요`);
+    if (err instanceof InsufficientStarsError) return fail(`${STAR_NAME}이 부족해요`);
     throw err;
   }
   try {
@@ -93,7 +93,7 @@ export async function requestPayout(input: z.input<typeof payoutSchema>): Promis
   } catch (err) {
     console.error("[requestPayout]", err);
     await grantStars(current.id, parsed.data.stars, "refund", "정산 신청 실패 환급");
-    return fail(`신청하지 못했어요. 차감된 ${STAR_NAME}는 돌려드렸어요`);
+    return fail(`신청하지 못했어요. 차감된 ${STAR_NAME}은 돌려드렸어요`);
   }
   refresh();
   return ok({ stars });

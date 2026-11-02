@@ -31,7 +31,7 @@ const FILTER_LABEL: Record<CharacterFilter, string> = {
   violated: "정책 위반",
   adult: "성인",
   official: "공식",
-  exclusive: "드립 온리",
+  exclusive: "아른 온리",
   deleted: "삭제됨",
 };
 
@@ -166,7 +166,7 @@ function CharacterRow({ c }: { c: AdminCharacterRow }) {
           {c.moderation !== "ok" && <Pill tone="danger">{MODERATION_LABEL[c.moderation] ?? c.moderation}</Pill>}
           {c.isAdult && <Pill tone="info">성인</Pill>}
           {c.isOfficial && <Pill tone="primary">공식</Pill>}
-          {c.isExclusive && <Pill tone="primary">드립 온리</Pill>}
+          {c.isExclusive && <Pill tone="primary">아른 온리</Pill>}
         </div>
       </TableCell>
       <TableCell className="py-3 text-right tabular-nums">

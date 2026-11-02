@@ -125,7 +125,7 @@ function ImageModelRow({ model, ratios }: { model: AdminImageModel; ratios: { va
           value={cost}
           onChange={(e) => setCost(e.target.value)}
           aria-invalid={costInvalid}
-          aria-label="장당 차감 드립"
+          aria-label="장당 차감 크라운"
           className="h-7 tabular-nums"
         />
       </TableCell>

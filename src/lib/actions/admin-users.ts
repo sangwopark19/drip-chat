@@ -160,12 +160,12 @@ export async function adjustUserStars(input: z.input<typeof starSchema>): Promis
     if (direction === "grant") await grantStars(parsed.data.userId, amount, "admin", `운영자 지급: ${why}`);
     else await spendStars(parsed.data.userId, amount, "admin", `운영자 회수: ${why}`);
   } catch (err) {
-    if (err instanceof InsufficientStarsError) return fail(`회수할 ${STAR_NAME}가 부족해요`);
+    if (err instanceof InsufficientStarsError) return fail(`회수할 ${STAR_NAME}이 부족해요`);
     return fail(err instanceof Error ? err.message : "처리하지 못했어요");
   }
   await notify(parsed.data.userId, {
     type: direction === "grant" ? "reward" : "system",
-    title: `${amount.toLocaleString()} ${STAR_NAME}가 ${direction === "grant" ? "지급" : "회수"}되었어요`,
+    title: `${amount.toLocaleString()} ${STAR_NAME}이 ${direction === "grant" ? "지급" : "회수"}되었어요`,
     body: why,
     href: "/creator-club",
   });

@@ -99,7 +99,7 @@ export function SignupForm({
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1.5 text-center">
-        <h1 className="text-xl font-bold">Drip Chat 시작하기</h1>
+        <h1 className="text-xl font-bold">아른 시작하기</h1>
         <p className="text-sm text-muted-foreground">
           지금 가입하면{" "}
           <span className="font-semibold text-primary">

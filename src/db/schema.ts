@@ -1358,7 +1358,7 @@ export const banners = pgTable("banners", {
 export const homeSections = pgTable("home_sections", {
   id: uuid("id").primaryKey().defaultRandom(),
   title: text("title").notNull(),
-  /** trending | rising | male_today | popular | new | official | exclusive | bl | hl | category | tag (lib/queries/home.ts) */
+  /** trending | rising | male_today | popular | new | official | exclusive | boost | bl | hl | category | tag (lib/queries/home.ts) */
   kind: text("kind").notNull(),
   /** category id 또는 tag 이름 */
   param: text("param").notNull().default(""),

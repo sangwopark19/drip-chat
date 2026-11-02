@@ -743,7 +743,7 @@ export const UPDATE_FIELD_LABELS = {
   keywordBooks: "로어북",
   creatorKeywordBookLimit: "로어북 적용 개수",
   systemTemplate: "시스템 템플릿",
-  exclusive: "드립 온리",
+  exclusive: "아른 온리",
   visibility: "캐릭터 공개 여부",
   isAdult: "이용 대상 설정",
   category: "카테고리",

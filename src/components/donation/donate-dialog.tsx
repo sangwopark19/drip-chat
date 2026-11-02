@@ -156,7 +156,7 @@ export function DonateDialog({
           <li>
             · 크리에이터에게는 후원액의 {Math.round(DONATION_STAR_RATE * 100)}%(베스트 등급 이상 {Math.round(DONATION_STAR_RATE_HIGH * 100)}%)인{" "}
             {valid ? `${Math.floor(value * DONATION_STAR_RATE).toLocaleString()}~${Math.floor(value * DONATION_STAR_RATE_HIGH).toLocaleString()}` : "-"}
-            {STAR_NAME}가 적립돼요.
+            {STAR_NAME}이 적립돼요.
           </li>
           <li>· 후원한 {POINT_NAME}은 환불되지 않아요.</li>
         </ul>

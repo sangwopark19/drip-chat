@@ -107,7 +107,7 @@ export async function donate(input: z.input<typeof donateSchema>): Promise<Actio
   } catch (err) {
     console.error("[donate]", err);
     await refundPoints(current.id, spent, "후원 처리 실패 환불");
-    return fail("후원을 처리하지 못했어요. 차감된 드립은 돌려드렸어요");
+    return fail("후원을 처리하지 못했어요. 차감된 크라운은 돌려드렸어요");
   }
 
   try {

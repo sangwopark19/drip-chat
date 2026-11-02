@@ -172,7 +172,7 @@ export function StarAdjustForm({ userId }: { userId: string }) {
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
           placeholder={`수량 (${STAR_NAME})`}
-          aria-label="스타 수량"
+          aria-label="플로린 수량"
           className="h-9 rounded-xl"
         />
       </div>
@@ -182,7 +182,7 @@ export function StarAdjustForm({ userId }: { userId: string }) {
           onChange={(e) => setReason(e.target.value)}
           maxLength={100}
           placeholder="사유"
-          aria-label="스타 조정 사유"
+          aria-label="플로린 조정 사유"
           className="h-9 flex-1 rounded-xl"
         />
         <Button type="submit" disabled={pending} variant={direction === "revoke" ? "destructive" : "default"} className="h-9 rounded-xl px-3.5">

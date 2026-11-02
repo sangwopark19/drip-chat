@@ -8,7 +8,7 @@ export type BadgeTrigger = "signup" | "chat" | "character" | "follow" | "checkin
 export type Badge = { id: string; name: string; description: string; emoji: string; trigger: BadgeTrigger };
 
 export const BADGES: Badge[] = [
-  { id: "welcome", name: "첫 걸음", description: "Drip Chat에 가입했어요", emoji: "🌱", trigger: "signup" },
+  { id: "welcome", name: "첫 걸음", description: "아른에 가입했어요", emoji: "🌱", trigger: "signup" },
   { id: "first_chat", name: "첫 대화", description: "캐릭터에게 처음 말을 걸었어요", emoji: "💬", trigger: "chat" },
   { id: "chat_100", name: "수다쟁이", description: "메시지를 100번 보냈어요", emoji: "🗨️", trigger: "chat" },
   { id: "chat_1000", name: "이야기꾼", description: "메시지를 1,000번 보냈어요", emoji: "📚", trigger: "chat" },
@@ -20,7 +20,7 @@ export const BADGES: Badge[] = [
   { id: "streak_7", name: "개근상", description: "7일 연속 출석했어요", emoji: "📅", trigger: "checkin" },
   { id: "streak_30", name: "한 달 개근", description: "30일 연속 출석했어요", emoji: "🏅", trigger: "checkin" },
   { id: "first_donation", name: "응원단", description: "크리에이터를 처음 후원했어요", emoji: "🎁", trigger: "donation" },
-  { id: "patron", name: "후원 천사", description: "누적 1,000드립을 후원했어요", emoji: "👼", trigger: "donation" },
+  { id: "patron", name: "후원 천사", description: "누적 1,000크라운을 후원했어요", emoji: "👼", trigger: "donation" },
   { id: "loved_100", name: "사랑받는 캐릭터", description: "내 캐릭터들이 좋아요 100개를 받았어요", emoji: "💖", trigger: "like" },
   { id: "first_image", name: "AI 화가", description: "처음으로 AI 이미지를 만들었어요", emoji: "🎨", trigger: "image" },
   { id: "persona_3", name: "멀티 페르소나", description: "페르소나를 3개 만들었어요", emoji: "🎭", trigger: "persona" },

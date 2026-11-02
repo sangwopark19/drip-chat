@@ -140,7 +140,7 @@ export async function spendStars(userId: string, amount: number, type: StarTxTyp
       .set({ stars: sql`${user.stars} - ${amount}` })
       .where(and(eq(user.id, userId), gte(user.stars, amount)))
       .returning({ stars: user.stars });
-    if (!row) throw new InsufficientStarsError("스타가 부족해요");
+    if (!row) throw new InsufficientStarsError("플로린이 부족해요");
     await tx.insert(starTransactions).values({ userId, amount: -amount, balanceAfter: row.stars, type, description });
     return row.stars;
   });
