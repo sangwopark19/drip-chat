@@ -10,7 +10,7 @@ import { getSettings } from "@/lib/settings";
 
 /*
  * 첫 공개 지원금(정책안 v2.8 회의 질문 8-3·8-4, 크리에이터 혜택 5.1·5.2). 운영 설정 기간(firstPublishGrantFrom~Until)에 처음 공개한 전체 공개 캐릭터만.
- * - 첫 공개: 공개 후 14일 안에 다른 이용자의 유료 대화 300회·고유 이용자 10명 → 단독 공개 5만, 일반 2만 스타. 크리에이터 1명당 3작품까지.
+ * - 첫 공개: 공개 후 14일 안에 다른 이용자의 유료 대화 300회(환불된 대화 제외)·고유 이용자 10명 → 단독 공개 5만, 일반 2만 스타. 크리에이터 1명당 3작품까지.
  * - 성과: 공개 후 60일 안 유료 드립 사용 50만 → 5만, 150만 → 15만(앞 단계에 준 몫을 뺀 나머지). 첫 공개 지원금을 받은 작품만.
  * - 분기(KST) 지급 합계가 상한(2,000만 스타)을 넘으면 그 분기는 더 주지 않는다(조기 마감).
  * 일일 cron이 하루 한 번 부른다. (character_id, kind) 기본키로 같은 지급을 두 번 하지 않는다.
@@ -56,7 +56,8 @@ export async function settleCreatorGrants(now = new Date()) {
         ne(characters.moderation, "violated"),
         gte(characters.publishedAt, from),
         lt(characters.publishedAt, new Date(until)),
-        gte(characters.publishedAt, new Date(now.getTime() - PERFORMANCE_DAYS * DAY_MS)),
+        // 60일째 cron(09시)이 공개 시각보다 이르면 그날 늦게 넘은 성과를 놓치므로 하루 더 처리한다(사용량은 공개 후 60일까지만 센다).
+        gte(characters.publishedAt, new Date(now.getTime() - (PERFORMANCE_DAYS + 1) * DAY_MS)),
       ),
     );
   if (!candidates.length) return { granted: 0, capped: false };
@@ -88,13 +89,22 @@ export async function settleCreatorGrants(now = new Date()) {
         .from(creatorGrants)
         .where(and(eq(creatorGrants.creatorId, c.creatorId), eq(creatorGrants.kind, "first")));
       if (perCreator >= FIRST_PUBLISH_RULE.perCreator) continue;
-      const [row] = await db
+      // 이용자마다 유료 대화 수에서 유료 몫을 돌려받은 대화(실패·잘린 답변 환불)를 뺀다(lib/creator.ts countPaidChats와 같은 기준).
+      const perUser = db
         .select({
-          chats: sql<number>`(count(*) filter (where ${pointTransactions.type} = 'chat' and ${paidPart} < 0))::int`,
-          users: sql<number>`(count(distinct ${pointTransactions.userId}) filter (where ${pointTransactions.type} = 'chat'))::int`,
+          net: sql<number>`(count(*) filter (where ${pointTransactions.type} = 'chat' and ${paidPart} < 0)
+            - count(*) filter (where ${pointTransactions.type} = 'refund' and ${paidPart} > 0))::int`.as("net"),
         })
         .from(pointTransactions)
-        .where(usage(FIRST_PUBLISH_RULE.days));
+        .where(and(usage(FIRST_PUBLISH_RULE.days), inArray(pointTransactions.type, ["chat", "refund"])))
+        .groupBy(pointTransactions.userId)
+        .as("per_user");
+      const [row] = await db
+        .select({
+          chats: sql<number>`coalesce(sum(greatest(${perUser.net}, 0)), 0)::int`,
+          users: sql<number>`(count(*) filter (where ${perUser.net} > 0))::int`,
+        })
+        .from(perUser);
       if ((row?.chats ?? 0) < FIRST_PUBLISH_RULE.paidChats || (row?.users ?? 0) < FIRST_PUBLISH_RULE.users) continue;
       const stars = Math.min(c.isExclusive ? FIRST_PUBLISH_GRANT.exclusive : FIRST_PUBLISH_GRANT.general, budget);
       if (await give(c, "first", stars, `'${c.name}' 첫 공개 지원금`)) {

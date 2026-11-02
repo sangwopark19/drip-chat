@@ -83,7 +83,7 @@ describe("파운딩 크리에이터", () => {
     const busyChar = await newCharacter(busy, { publishedAt: new Date(firstDay.getTime() - 200 * DAY) });
     await db.insert(characterUpdates).values({ characterId: busyChar, fields: ["systemPrompt"], createdAt: new Date(firstDay.getTime() - 10 * DAY) });
 
-    assert.equal(await checkFoundingMonthly(new Date(firstDay.getTime() + DAY)), null, "1일이 아니면 판정하지 않는다");
+    assert.equal(await checkFoundingMonthly(new Date(firstDay.getTime() + 4 * DAY)), null, "1~3일이 아니면 판정하지 않는다");
     assert.ok(await checkFoundingMonthly(firstDay));
     assert.equal(await checkFoundingMonthly(firstDay), null, "같은 달은 한 번만 판정한다");
     const rows = await db.select({ id: user.id, status: user.foundingStatus, miss: user.foundingMissMonths }).from(user);
@@ -158,5 +158,51 @@ describe("첫 공개 지원금", () => {
       [["first", 50_000]],
     );
     await setSetting("firstPublishGrantFrom", "");
+  });
+});
+
+describe("Codex 리뷰 반영", () => {
+  test("첫 공개 지원금 조건은 환불된 대화를 빼고 센다", async () => {
+    const creator = await newUser({ creatorGrade: "sprout" });
+    const characterId = await newCharacter(creator, { publishedAt: new Date(Date.now() - 3 * DAY) });
+    const fans = await Promise.all(Array.from({ length: 10 }, () => newUser()));
+    const at = new Date(Date.now() - 2 * DAY);
+    const tx = (userId: string, type: string, amount: number) => ({ userId, amount, bonusAmount: 0, balanceAfter: 0, type, characterId, createdAt: at });
+    // 300회 차감했지만 그중 20회는 실패로 돌려받았다 → 280회
+    await db.insert(pointTransactions).values([
+      ...Array.from({ length: 300 }, (_, i) => tx(fans[i % 10], "chat", -60)),
+      ...Array.from({ length: 20 }, (_, i) => tx(fans[i % 10], "refund", 60)),
+    ]);
+    const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+    await setSetting("firstPublishGrantFrom", "2000-01-01");
+    await setSetting("firstPublishGrantUntil", today);
+    await settleCreatorGrants();
+    assert.equal((await db.select().from(creatorGrants).where(eq(creatorGrants.characterId, characterId))).length, 0);
+    await setSetting("firstPublishGrantFrom", "");
+  });
+
+  test("월간 판정이 중간에 실패하면 '이 달 판정함' 표시도 되돌아가 다시 판정한다", async () => {
+    await setSetting("foundingCheckedMonth", "");
+    const firstDay = new Date(`${new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 7)}-01T03:00:00+09:00`);
+    const id = await newUser({ creatorGrade: "sprout", foundingStatus: "active", foundingMissMonths: 0 });
+    await newCharacter(id, { publishedAt: new Date(firstDay.getTime() - 200 * DAY) });
+    // 트랜잭션 안에서 실패를 흉내 낸다(db는 실제 연결을 가리키는 Proxy라 실제 객체의 transaction을 바꾼다)
+    const real = getDb() as unknown as { transaction: (fn: (tx: unknown) => Promise<unknown>) => Promise<unknown> };
+    const original = real.transaction;
+    real.transaction = (fn) =>
+      original.call(real, async (tx: unknown) => {
+        await fn(tx);
+        throw new Error("boom");
+      });
+    try {
+      await assert.rejects(checkFoundingMonthly(firstDay));
+    } finally {
+      real.transaction = original;
+    }
+    const [after] = await db.select({ miss: user.foundingMissMonths }).from(user).where(eq(user.id, id));
+    assert.equal(after.miss, 0, "실패한 판정은 개월 수를 세지 않는다");
+    assert.ok(await checkFoundingMonthly(new Date(firstDay.getTime() + DAY)), "다음 날(2일)에 다시 판정한다");
+    const [done] = await db.select({ miss: user.foundingMissMonths }).from(user).where(eq(user.id, id));
+    assert.equal(done.miss, 1);
   });
 });
