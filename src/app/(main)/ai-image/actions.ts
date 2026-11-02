@@ -134,10 +134,10 @@ export async function listMyLibraryImages(): Promise<ActionResult<LibraryImage[]
   return ok(await listMyImages(current.id, 200));
 }
 
-/** 캐릭터 제작 화면의 AI 이미지 창: 이미지에 쓸 수 있는 충전 드립과 쓸 수 없는 보너스 드립 */
+/** 캐릭터 제작 화면의 AI 이미지 창: 이미지에 쓸 수 있는 드립(충전 + 개발용)과 쓸 수 없는 보너스 드립 */
 export async function myImageWallet(): Promise<ActionResult<{ paid: number; bonus: number }>> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
-  const { paid, bonus } = await getWallet(current.id);
-  return ok({ paid, bonus });
+  const { imageUsable, bonus } = await getWallet(current.id);
+  return ok({ paid: imageUsable, bonus });
 }

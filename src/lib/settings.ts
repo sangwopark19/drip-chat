@@ -4,12 +4,15 @@ import { appSettings } from "@/db/schema";
 import { DEFAULT_ADULT_CONTENT_LEVEL, parseAdultContentLevel, type AdultContentLevel } from "@/lib/adult-content";
 import type { Executor } from "@/lib/points";
 import {
+  DEFAULT_ATTENDANCE_BONUSES,
   DEFAULT_ROULETTE_SLOTS,
-  DEFAULT_STREAK_BONUSES,
+  DEFAULT_STEP_UP_RATES,
+  parseAttendanceBonuses,
   parseRouletteSlots,
-  parseStreakBonuses,
+  parseStepUpRates,
+  type AttendanceBonus,
   type RouletteSlot,
-  type StreakBonus,
+  type StepUpRate,
 } from "@/lib/rewards-config";
 
 /*
@@ -55,9 +58,18 @@ export const SETTING_DEFAULTS = {
    */
   rouletteEnabled: false,
   rouletteSlots: DEFAULT_ROULETTE_SLOTS,
-  /** 연속 출석 보너스: 연속 일수가 그 일수의 배수가 되는 날 더 준다("연속 일수:보너스"). 기본은 끈다 */
-  checkinStreakEnabled: false,
-  checkinStreakBonuses: DEFAULT_STREAK_BONUSES,
+  /**
+   * 누적 출석 보너스: 이달(KST) 출석한 날이 그 일수째가 되는 날 더 준다("누적 일수:보너스"). 2026-11 정책안 v2.8에서 연속 출석 보너스를
+   * 대신한다(옛 연속 보너스 총량의 약 1/3). 출시 때는 끈다.
+   */
+  checkinAttendanceEnabled: false,
+  checkinAttendanceBonuses: DEFAULT_ATTENDANCE_BONUSES,
+  /**
+   * 충전 스텝업(정책안 v2.8 E3): 이달(KST) n번째 충전부터 결제 금액의 %를 보너스로 더 준다("n번째:%").
+   * 상품 보너스와 합쳐 결제 금액의 BONUS_TOTAL_CAP(25%)을 넘지 않는다. 기본은 끈다.
+   */
+  chargeStepUpEnabled: false,
+  chargeStepUpRates: DEFAULT_STEP_UP_RATES,
   /** 탐색 탭 줄 맨 끝에 고정할 이벤트 태그 이름 (예: 순애). 비우면 고정 탭이 없다. 관리자 '태그' 화면에서 바꾼다(savePinnedTag) */
   pinnedTag: "",
   /** 사용자당 하루 이미지 생성 한도 */
@@ -119,14 +131,23 @@ export async function getAdultContentLevel(): Promise<AdultContentLevel> {
 }
 
 /**
- * 리워드 운영 값. 꺼져 있거나 저장된 값을 읽을 수 없으면 룰렛은 null(운영 안 함), 연속 출석 보너스는 빈 목록이다.
+ * 리워드 운영 값. 꺼져 있거나 저장된 값을 읽을 수 없으면 룰렛은 null(운영 안 함), 누적 출석 보너스·충전 스텝업은 빈 목록이다.
  */
-export async function rewardSettings(): Promise<{ roulette: RouletteSlot[] | null; streakBonuses: StreakBonus[] }> {
-  const s = await getSettings(["rouletteEnabled", "rouletteSlots", "checkinStreakEnabled", "checkinStreakBonuses"]);
+export async function rewardSettings(): Promise<{ roulette: RouletteSlot[] | null; attendanceBonuses: AttendanceBonus[]; stepUpRates: StepUpRate[] }> {
+  const s = await getSettings([
+    "rouletteEnabled",
+    "rouletteSlots",
+    "checkinAttendanceEnabled",
+    "checkinAttendanceBonuses",
+    "chargeStepUpEnabled",
+    "chargeStepUpRates",
+  ]);
   const slots = s.rouletteEnabled ? parseRouletteSlots(s.rouletteSlots) : null;
-  const streak = s.checkinStreakEnabled ? parseStreakBonuses(s.checkinStreakBonuses) : null;
+  const attendance = s.checkinAttendanceEnabled ? parseAttendanceBonuses(s.checkinAttendanceBonuses) : null;
+  const stepUp = s.chargeStepUpEnabled ? parseStepUpRates(s.chargeStepUpRates) : null;
   return {
     roulette: slots?.ok ? slots.value : null,
-    streakBonuses: streak?.ok ? streak.value : [],
+    attendanceBonuses: attendance?.ok ? attendance.value : [],
+    stepUpRates: stepUp?.ok ? stepUp.value : [],
   };
 }

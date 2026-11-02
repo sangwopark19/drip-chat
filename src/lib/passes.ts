@@ -12,13 +12,17 @@ import { userPasses } from "@/db/schema";
 
 export type PassKind = "unlimited" | "checkin_plus" | "memory_plus";
 
+/**
+ * onSale: 새로 살 수 있는지. 2026-11 정책안 v2.8에서 무제한 이용권(무료 채팅을 없애 Flash까지 무제한이 됨)과
+ * 출석 플러스(매일 출석하면 AI 원가가 판매가보다 큼)는 신규 판매를 멈춘다. 이미 산 이용권은 만료일까지 그대로 쓴다.
+ */
 export const PASS_PRODUCTS = [
-  { id: "unlimited-1d", kind: "unlimited", name: "무제한 이용권 1일", days: 1, price: 1900, highlight: false },
-  { id: "unlimited-7d", kind: "unlimited", name: "무제한 이용권 7일", days: 7, price: 9900, highlight: true },
-  { id: "unlimited-30d", kind: "unlimited", name: "무제한 이용권 30일", days: 30, price: 29000, highlight: false },
-  { id: "checkin-plus-30", kind: "checkin_plus", name: "출석 플러스 30일", days: 30, price: 2900, highlight: true },
-  { id: "memory-plus-30", kind: "memory_plus", name: "메모리+ 30일", days: 30, price: 4900, highlight: false },
-] as const satisfies readonly { id: string; kind: PassKind; name: string; days: number; price: number; highlight: boolean }[];
+  { id: "unlimited-1d", kind: "unlimited", name: "무제한 이용권 1일", days: 1, price: 1900, highlight: false, onSale: false },
+  { id: "unlimited-7d", kind: "unlimited", name: "무제한 이용권 7일", days: 7, price: 9900, highlight: true, onSale: false },
+  { id: "unlimited-30d", kind: "unlimited", name: "무제한 이용권 30일", days: 30, price: 29000, highlight: false, onSale: false },
+  { id: "checkin-plus-30", kind: "checkin_plus", name: "출석 플러스 30일", days: 30, price: 2900, highlight: true, onSale: false },
+  { id: "memory-plus-30", kind: "memory_plus", name: "메모리+ 30일", days: 30, price: 4900, highlight: false, onSale: true },
+] as const satisfies readonly { id: string; kind: PassKind; name: string; days: number; price: number; highlight: boolean; onSale: boolean }[];
 
 export type PassProduct = (typeof PASS_PRODUCTS)[number];
 

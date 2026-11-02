@@ -1,0 +1,74 @@
+import "server-only";
+import { and, count, eq, gte, isNull, ne } from "drizzle-orm";
+import { db } from "@/db";
+import { referrals, user } from "@/db/schema";
+import { POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_MONTHLY_CAP, REFERRAL_REWARD } from "@/lib/config";
+import { mailEnabled } from "@/lib/mail";
+import { notify } from "@/lib/notifications";
+import { grantPoints } from "@/lib/points";
+
+/*
+ * 친구 초대 보상(2026-11 정책안 v2.8 E11): 초대 코드를 등록할 때가 아니라, 등록한 친구가 첫 실결제를 하면 양쪽에 준다.
+ * 다계정 남용을 막으려고 추천한 사람은 최근 30일 REFERRAL_MONTHLY_CAP명까지만 받고, 메일 인증을 쓰는 환경에서는 인증 계정만 받는다.
+ */
+
+const DAY_MS = 86_400_000;
+
+/**
+ * 결제 지급(lib/payments.ts fulfillOrder) 뒤 부른다. 아직 보상하지 않은 초대가 있으면 보상 시각을 먼저 잡아 한 번만 준다.
+ * 지급과 시각 기록을 한 트랜잭션으로 묶어, 지급이 실패하면 다음 결제 때 다시 시도한다.
+ */
+export async function rewardReferralOnPayment(refereeId: string) {
+  const result = await db.transaction(async (tx) => {
+    const [claimed] = await tx
+      .update(referrals)
+      .set({ rewardedAt: new Date() })
+      .where(and(eq(referrals.refereeId, refereeId), isNull(referrals.rewardedAt)))
+      .returning({ referrerId: referrals.referrerId });
+    if (!claimed) return null;
+    const [referee] = await tx.select({ name: user.name }).from(user).where(eq(user.id, refereeId));
+    const [referrer] = await tx
+      .select({ id: user.id, name: user.name, emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.id, claimed.referrerId));
+    const [{ value: recent }] = await tx
+      .select({ value: count() })
+      .from(referrals)
+      .where(
+        and(
+          eq(referrals.referrerId, claimed.referrerId),
+          ne(referrals.refereeId, refereeId),
+          gte(referrals.rewardedAt, new Date(Date.now() - 30 * DAY_MS)),
+        ),
+      );
+    const referrerUnverified = Boolean(referrer) && mailEnabled() && !referrer!.emailVerified;
+    const overCap = recent >= REFERRAL_MONTHLY_CAP;
+    const referrerRewarded = Boolean(referrer) && !referrerUnverified && !overCap;
+    const opts = { kind: "bonus" as const, expiresInDays: REFERRAL_BONUS_DAYS };
+    await grantPoints(refereeId, REFERRAL_REWARD, "referral", `${referrer?.name ?? "친구"}님의 초대로 첫 결제`, opts, tx);
+    if (referrerRewarded) await grantPoints(referrer!.id, REFERRAL_REWARD, "referral", `${referee?.name ?? "친구"}님 초대 성공`, opts, tx);
+    return { referrer, refereeName: referee?.name ?? "친구", referrerRewarded, referrerUnverified };
+  });
+  if (!result) return;
+  const reward = `${REFERRAL_REWARD.toLocaleString()}${POINT_NAME}`;
+  await notify(refereeId, {
+    type: "reward",
+    title: `친구 초대 보상 ${reward}을 받았어요`,
+    body: `${result.referrer?.name ?? "친구"}님의 초대로 첫 결제를 해 보너스를 드려요.`,
+    href: "/store?tab=rewards",
+  });
+  if (!result.referrer) return;
+  await notify(
+    result.referrer.id,
+    result.referrerRewarded
+      ? { type: "reward", title: `친구 초대 보상 ${reward}을 받았어요`, body: `${result.refereeName}님이 첫 결제를 했어요.`, href: "/store?tab=rewards" }
+      : {
+          type: "reward",
+          title: "초대한 친구가 첫 결제를 했어요",
+          body: result.referrerUnverified
+            ? "이메일 인증을 마친 계정만 초대 보상을 받을 수 있어 이번에는 보상이 지급되지 않았어요."
+            : `최근 30일 초대 보상은 ${REFERRAL_MONTHLY_CAP}명까지라 이번에는 보상이 지급되지 않았어요.`,
+          href: "/store?tab=rewards",
+        },
+  );
+}

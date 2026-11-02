@@ -78,6 +78,13 @@
       "when": 1793324781524,
       "tag": "0010_tookit_editor",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1793587936369,
+      "tag": "0011_rewards_referral_payment",
+      "breakpoints": true
     }
   ]
 }

@@ -71,7 +71,7 @@ async function Studio({ searchParams }: Pick<PageProps<"/ai-image">, "searchPara
       images={images}
       batches={groupImageBatches(images)}
       libraryLimit={LIBRARY_LIMIT}
-      balance={wallet.paid}
+      balance={wallet.imageUsable}
       bonusBalance={wallet.bonus}
       initialTab={target ? "generate" : tab}
       target={target}

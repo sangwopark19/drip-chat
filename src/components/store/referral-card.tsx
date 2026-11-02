@@ -22,16 +22,21 @@ async function copy(text: string, done: string) {
 export function ReferralCard({
   code,
   invited,
+  waiting,
   earned,
   referredBy,
+  referredRewarded,
   canEnter,
   deadline,
   pendingCode,
 }: {
   code: string;
   invited: number;
+  waiting: number;
   earned: number;
   referredBy: string | null;
+  /** 친구에게 받은 코드로 첫 결제 보상을 이미 받았는지 */
+  referredRewarded: boolean;
   canEnter: boolean;
   deadline: Date;
   pendingCode: string;
@@ -49,7 +54,7 @@ export function ReferralCard({
       if (!result.ok) return void setError(result.error);
       setError(null);
       toast.success(`${result.data.referrerName}님의 초대 코드를 등록했어요`, {
-        description: `${result.data.reward.toLocaleString()}${POINT_NAME}을 받았어요.`,
+        description: `첫 결제를 하면 나와 친구 모두 ${result.data.reward.toLocaleString()}${POINT_NAME}을 받아요.`,
       });
     });
   }
@@ -81,6 +86,7 @@ export function ReferralCard({
           지금까지 친구 <b className="font-semibold text-foreground tabular-nums">{invited.toLocaleString()}</b>명을 초대해{" "}
           <b className="font-semibold text-foreground tabular-nums">{earned.toLocaleString()}</b>
           {POINT_NAME}을 받았어요.
+          {waiting > 0 && ` (첫 결제 기다리는 친구 ${waiting.toLocaleString()}명)`}
         </p>
       </div>
 
@@ -89,7 +95,7 @@ export function ReferralCard({
         {referredBy ? (
           <p className="flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/5 px-3.5 py-2.5 text-sm">
             <Check className="size-4 text-primary" />
-            {referredBy}님의 초대 코드를 등록했어요.
+            {referredBy}님의 초대 코드를 등록했어요.{!referredRewarded && " 첫 결제를 하면 둘 다 보상을 받아요."}
           </p>
         ) : canEnter ? (
           <form onSubmit={onSubmit} className="flex flex-col gap-2">

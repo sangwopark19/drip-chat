@@ -1,14 +1,13 @@
 import "server-only";
-import { and, desc, eq, gt, gte, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNull, like, lt, ne, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { customAlphabet } from "nanoid";
 import { db } from "@/db";
 import { autoRecharges, checkIns, orders, pointTransactions, referrals, spins, user, userPasses } from "@/db/schema";
 import { getActiveBillingCard } from "@/lib/billing-cards";
-import { REFERRAL_REWARD } from "@/lib/config";
 import { findPassProduct, hasActivePass, PASS_KIND_INFO, type PassKind } from "@/lib/passes";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
-import { checkinRewardFor, nextStreakBonus } from "@/lib/rewards-config";
+import { checkinRewardFor, nextAttendanceBonus } from "@/lib/rewards-config";
 import { rewardSettings } from "@/lib/settings";
 import { REFERRAL_ENTRY_DAYS } from "@/components/store/referral-cookie";
 
@@ -53,10 +52,16 @@ export async function loadStreak(userId: string, today = kstDay()) {
   return { checkedToday, streak, days };
 }
 
+/** 출석한 날(YYYY-MM-DD) 중 today와 같은 달(KST)의 날 수 */
+export function monthAttendance(days: readonly string[], today: string) {
+  const month = today.slice(0, 7);
+  return days.filter((d) => d.startsWith(month) && d <= today).length;
+}
+
 export async function getCheckinStatus(userId: string) {
   await connection();
   const today = kstDay();
-  const [{ checkedToday, streak, days }, plus, [todayRow], { streakBonuses }] = await Promise.all([
+  const [{ checkedToday, streak, days }, plus, [todayRow], { attendanceBonuses }] = await Promise.all([
     loadStreak(userId, today),
     hasActivePass(userId, "checkin_plus"),
     db
@@ -70,19 +75,21 @@ export async function getCheckinStatus(userId: string) {
     const day = shiftDay(today, i - 29);
     return { day, attended: attended.has(day), today: day === today };
   });
-  // 오늘 받을(또는 받은) 보상. 아직 안 했다면 오늘 출석 시 연속 일수는 streak + 1.
-  const todayStreak = checkedToday ? streak : streak + 1;
-  const preview = checkinRewardFor(todayStreak, plus, streakBonuses);
+  // 오늘 받을(또는 받은) 보상. 아직 안 했다면 오늘 출석하면 이달 누적 일수가 하나 는다.
+  const monthDays = monthAttendance(days, today);
+  const todayMonthDays = checkedToday ? monthDays : monthDays + 1;
+  const preview = checkinRewardFor(todayMonthDays, plus, attendanceBonuses);
   return {
     today,
     checkedToday,
     streak,
-    todayStreak,
+    monthDays,
+    todayMonthDays,
     plus,
     preview,
-    // 이미 받은 보상은 지급 기록 그대로 보여 준다(그 뒤 관리자가 연속 보너스 설정을 바꿔도 내역이 어긋나지 않게).
+    // 이미 받은 보상은 지급 기록 그대로 보여 준다(그 뒤 관리자가 누적 보너스 설정을 바꿔도 내역이 어긋나지 않게).
     receivedToday: todayRow ? { total: todayRow.reward, plus: todayRow.plus } : null,
-    next: nextStreakBonus(todayStreak, streakBonuses),
+    next: nextAttendanceBonus(todayMonthDays, attendanceBonuses),
     board,
   };
 }
@@ -135,21 +142,33 @@ export async function getReferralInfo(userId: string) {
   const [[me], [mine], [stats]] = await Promise.all([
     db.select({ createdAt: user.createdAt }).from(user).where(eq(user.id, userId)),
     db
-      .select({ referrerName: user.name, createdAt: referrals.createdAt })
+      .select({ referrerName: user.name, createdAt: referrals.createdAt, rewardedAt: referrals.rewardedAt })
       .from(referrals)
       .innerJoin(user, eq(user.id, referrals.referrerId))
       .where(eq(referrals.refereeId, userId)),
-    db.select({ count: sql<number>`count(*)::int` }).from(referrals).where(eq(referrals.referrerId, userId)),
+    db
+      .select({
+        count: sql<number>`count(*)::int`,
+        waiting: sql<number>`(count(*) filter (where ${referrals.rewardedAt} is null))::int`,
+      })
+      .from(referrals)
+      .where(eq(referrals.referrerId, userId)),
   ]);
+  // 받은 보상은 거래 원장에서 센다(2026-11 전 2,000씩·지금 1,000씩, 30일 한도로 못 받은 초대도 있다). 추천한 쪽 설명은 '…님 초대 성공'이다.
+  const [earned] = await db
+    .select({ value: sql<number>`coalesce(sum(${pointTransactions.amount}), 0)::int` })
+    .from(pointTransactions)
+    .where(and(eq(pointTransactions.userId, userId), eq(pointTransactions.type, "referral"), like(pointTransactions.description, "%초대 성공")));
   const deadline = new Date((me?.createdAt ?? new Date()).getTime() + REFERRAL_ENTRY_DAYS * DAY_MS);
-  const invited = stats?.count ?? 0;
   return {
     code,
-    referredBy: mine ? { name: mine.referrerName, at: mine.createdAt } : null,
+    referredBy: mine ? { name: mine.referrerName, at: mine.createdAt, rewarded: Boolean(mine.rewardedAt) } : null,
     deadline,
     canEnter: !mine && deadline > new Date(),
-    invited,
-    earned: invited * REFERRAL_REWARD,
+    invited: stats?.count ?? 0,
+    /** 코드를 등록했지만 아직 첫 결제를 하지 않은 친구 */
+    waiting: stats?.waiting ?? 0,
+    earned: earned?.value ?? 0,
   };
 }
 

@@ -11,7 +11,14 @@ import { grantStars, settleCreatorEarnings } from "@/lib/creator";
 import { withJosa } from "@/lib/josa";
 import { notify } from "@/lib/notifications";
 import { expirePointLots, kstDay } from "@/lib/points";
-import { formatRouletteSlots, formatStreakBonuses, parseRouletteSlots, parseStreakBonuses } from "@/lib/rewards-config";
+import {
+  formatAttendanceBonuses,
+  formatRouletteSlots,
+  formatStepUpRates,
+  parseAttendanceBonuses,
+  parseRouletteSlots,
+  parseStepUpRates,
+} from "@/lib/rewards-config";
 import { getAdultContentLevel, setSetting } from "@/lib/settings";
 import { currentAdmin, firstIssue, logAdminAction, NOT_ADMIN } from "./admin-guard";
 import { fail, ok, type ActionResult } from "./result";
@@ -122,8 +129,10 @@ const settingsSchema = z.object({
   signupBonusEnabled: z.boolean(),
   rouletteEnabled: z.boolean(),
   rouletteSlots: rewardText(500, parseRouletteSlots),
-  checkinStreakEnabled: z.boolean(),
-  checkinStreakBonuses: rewardText(200, parseStreakBonuses),
+  checkinAttendanceEnabled: z.boolean(),
+  checkinAttendanceBonuses: rewardText(200, parseAttendanceBonuses),
+  chargeStepUpEnabled: z.boolean(),
+  chargeStepUpRates: rewardText(200, parseStepUpRates),
   imageDailyLimit: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(10_000),
   usdKrw: z.number().positive("환율은 0보다 커야 해요").max(100_000),
   dripRevenueRatio: z.number().min(0, "실수령 비율은 0~1 사이로 입력하세요").max(1, "실수령 비율은 0~1 사이로 입력하세요"),
@@ -145,11 +154,14 @@ export async function saveAppSettings(input: z.input<typeof settingsSchema>): Pr
   await setSetting("signupBonusEnabled", s.signupBonusEnabled);
   // 리워드 칸·보너스는 읽기 쉬운 같은 형식으로 다시 써서 저장한다.
   const slots = parseRouletteSlots(s.rouletteSlots);
-  const streak = parseStreakBonuses(s.checkinStreakBonuses);
+  const attendance = parseAttendanceBonuses(s.checkinAttendanceBonuses);
+  const stepUp = parseStepUpRates(s.chargeStepUpRates);
   await setSetting("rouletteEnabled", s.rouletteEnabled);
   if (slots.ok) await setSetting("rouletteSlots", formatRouletteSlots(slots.value));
-  await setSetting("checkinStreakEnabled", s.checkinStreakEnabled);
-  if (streak.ok) await setSetting("checkinStreakBonuses", formatStreakBonuses(streak.value));
+  await setSetting("checkinAttendanceEnabled", s.checkinAttendanceEnabled);
+  if (attendance.ok) await setSetting("checkinAttendanceBonuses", formatAttendanceBonuses(attendance.value));
+  await setSetting("chargeStepUpEnabled", s.chargeStepUpEnabled);
+  if (stepUp.ok) await setSetting("chargeStepUpRates", formatStepUpRates(stepUp.value));
   await setSetting("imageDailyLimit", s.imageDailyLimit);
   await setSetting("usdKrw", s.usdKrw);
   await setSetting("dripRevenueRatio", s.dripRevenueRatio);

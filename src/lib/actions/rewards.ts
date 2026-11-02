@@ -1,7 +1,7 @@
 "use server";
 
 import { randomInt } from "node:crypto";
-import { and, count, eq, gt, gte, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { refresh } from "next/cache";
 import { after } from "next/server";
@@ -10,13 +10,13 @@ import { db } from "@/db";
 import { checkIns, couponRedemptions, coupons, referrals, spins, user } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { checkBadges } from "@/lib/badges";
-import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_MONTHLY_CAP, REFERRAL_REWARD } from "@/lib/config";
+import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_REWARD } from "@/lib/config";
 import { mailEnabled } from "@/lib/mail";
 import { isSuspended } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
 import { hasActivePass } from "@/lib/passes";
 import { grantPoints, kstDay } from "@/lib/points";
-import { loadStreak } from "@/lib/queries/wallet";
+import { loadStreak, monthAttendance } from "@/lib/queries/wallet";
 import { rateLimit } from "@/lib/rate-limit";
 import { checkinRewardFor, type RouletteSlot } from "@/lib/rewards-config";
 import { getCurrentUser } from "@/lib/session";
@@ -42,22 +42,23 @@ async function rewardUser() {
 // ── 출석 체크 ─────────────────────────────────────────────────────────
 
 export async function checkIn(): Promise<
-  ActionResult<{ balance: number; reward: number; streak: number; streakBonus: number; plusBonus: number }>
+  ActionResult<{ balance: number; reward: number; streak: number; monthDays: number; attendanceBonus: number; plusBonus: number }>
 > {
   const auth = await rewardUser();
   if (!auth.current) return fail(auth.error);
   const { current } = auth;
 
   const today = kstDay();
-  const [{ checkedToday, streak: prev }, plus, { streakBonuses }] = await Promise.all([
+  const [{ checkedToday, streak: prev, days }, plus, { attendanceBonuses }] = await Promise.all([
     loadStreak(current.id, today),
     hasActivePass(current.id, "checkin_plus"),
     rewardSettings(),
   ]);
   if (checkedToday) return fail("오늘은 이미 출석했어요");
   const streak = prev + 1;
-  // 연속 출석 보너스는 관리자 설정에서 켰을 때만 더한다.
-  const reward = checkinRewardFor(streak, plus, streakBonuses);
+  const monthDays = monthAttendance(days, today) + 1;
+  // 누적 출석 보너스는 관리자 설정에서 켰을 때만 더한다.
+  const reward = checkinRewardFor(monthDays, plus, attendanceBonuses);
 
   // (user_id, day) 기본키로 하루 한 번만 기록된다.
   const inserted = await db
@@ -70,8 +71,8 @@ export async function checkIn(): Promise<
   const opts = { kind: "bonus" as const, expiresInDays: EVENT_BONUS_DAYS };
   let balance: number;
   try {
-    const label = reward.streakBonus > 0 ? `출석 체크 (${streak}일 연속 보너스 포함)` : `출석 체크 (${streak}일째)`;
-    balance = await grantPoints(current.id, reward.base + reward.streakBonus, "checkin", label, opts);
+    const label = reward.attendanceBonus > 0 ? `출석 체크 (이달 ${monthDays}일째 누적 보너스 포함)` : `출석 체크 (${streak}일 연속)`;
+    balance = await grantPoints(current.id, reward.base + reward.attendanceBonus, "checkin", label, opts);
   } catch (err) {
     // 기본 보상을 못 줬으면 출석 기록을 지워 다시 시도할 수 있게 한다.
     console.error("[checkin]", err);
@@ -87,14 +88,14 @@ export async function checkIn(): Promise<
       console.error("[checkin:plus]", err);
       await db
         .update(checkIns)
-        .set({ reward: reward.base + reward.streakBonus, plus: false })
+        .set({ reward: reward.base + reward.attendanceBonus, plus: false })
         .where(and(eq(checkIns.userId, current.id), eq(checkIns.day, today)));
     }
   }
 
   after(() => checkBadges(current.id, "checkin"));
   refresh();
-  return ok({ balance, reward: reward.base + reward.streakBonus + plusBonus, streak, streakBonus: reward.streakBonus, plusBonus });
+  return ok({ balance, reward: reward.base + reward.attendanceBonus + plusBonus, streak, monthDays, attendanceBonus: reward.attendanceBonus, plusBonus });
 }
 
 // ── 룰렛 ──────────────────────────────────────────────────────────────
@@ -242,7 +243,7 @@ const referralSchema = z
   .transform((v) => v.toUpperCase().replace(/\s+/g, ""))
   .pipe(z.string().regex(/^[A-Z0-9]{4,16}$/, "초대 코드를 확인해 주세요"));
 
-export async function submitReferralCode(rawCode: string): Promise<ActionResult<{ referrerName: string; reward: number; balance: number }>> {
+export async function submitReferralCode(rawCode: string): Promise<ActionResult<{ referrerName: string; reward: number }>> {
   const auth = await rewardUser();
   if (!auth.current) return fail(auth.error);
   const { current } = auth;
@@ -263,10 +264,7 @@ export async function submitReferralCode(rawCode: string): Promise<ActionResult<
   const [already] = await db.select({ id: referrals.referrerId }).from(referrals).where(eq(referrals.refereeId, current.id));
   if (already) return fail("이미 초대 코드를 등록했어요");
 
-  const [referrer] = await db
-    .select({ id: user.id, name: user.name, emailVerified: user.emailVerified })
-    .from(user)
-    .where(eq(user.referralCode, code));
+  const [referrer] = await db.select({ id: user.id, name: user.name }).from(user).where(eq(user.referralCode, code));
   if (!referrer) return fail("존재하지 않는 초대 코드예요");
   if (referrer.id === current.id) return fail("내 초대 코드는 등록할 수 없어요");
   // 서로의 코드를 주고받는 것은 막는다.
@@ -283,47 +281,16 @@ export async function submitReferralCode(rawCode: string): Promise<ActionResult<
     .returning({ id: referrals.refereeId });
   if (inserted.length === 0) return fail("이미 초대 코드를 등록했어요");
 
-  // 다계정 남용을 막기 위해 추천한 사람의 보상은 최근 30일 REFERRAL_MONTHLY_CAP명까지만 준다.
-  const [{ value: recentReferrals }] = await db
-    .select({ value: count() })
-    .from(referrals)
-    .where(and(eq(referrals.referrerId, referrer.id), gte(referrals.createdAt, new Date(Date.now() - 30 * 86_400_000))));
-  const overCap = recentReferrals > REFERRAL_MONTHLY_CAP;
-  // 추천한 사람도 이메일을 인증한 계정이어야 보상을 받는다.
-  const referrerUnverified = mailEnabled() && !referrer.emailVerified;
-  const referrerRewarded = !overCap && !referrerUnverified;
-
-  let balance: number;
-  try {
-    const opts = { kind: "bonus" as const, expiresInDays: REFERRAL_BONUS_DAYS };
-    balance = await grantPoints(current.id, REFERRAL_REWARD, "referral", `${referrer.name}님의 초대로 가입`, opts);
-    if (referrerRewarded) await grantPoints(referrer.id, REFERRAL_REWARD, "referral", `${current.name}님 초대 성공`, opts);
-  } catch (err) {
-    console.error("[referral]", err);
-    return fail("보상을 지급하는 중 문제가 생겼어요. 고객센터로 문의해 주세요");
-  }
-
+  // 보상은 등록한 친구가 첫 실결제를 할 때 양쪽에 준다(lib/referrals.ts rewardReferralOnPayment, 30일 한도·인증 확인도 그때 한다).
   (await cookies()).delete(REFERRAL_COOKIE);
   after(() =>
-    notify(
-      referrer.id,
-      referrerRewarded
-        ? {
-            type: "reward",
-            title: `친구 초대 보상 ${REFERRAL_REWARD.toLocaleString()}${POINT_NAME}을 받았어요`,
-            body: `${current.name}님이 내 초대 코드를 등록했어요.`,
-            href: "/store?tab=rewards",
-          }
-        : {
-            type: "reward",
-            title: "친구가 내 초대 코드를 등록했어요",
-            body: referrerUnverified
-              ? "이메일 인증을 마친 계정만 초대 보상을 받을 수 있어 이번에는 보상이 지급되지 않았어요."
-              : `최근 30일 초대 보상은 ${REFERRAL_MONTHLY_CAP}명까지라 이번에는 보상이 지급되지 않았어요.`,
-            href: "/store?tab=rewards",
-          },
-    ),
+    notify(referrer.id, {
+      type: "reward",
+      title: "친구가 내 초대 코드를 등록했어요",
+      body: `${current.name}님이 첫 결제를 하면 나와 친구 모두 ${REFERRAL_REWARD.toLocaleString()}${POINT_NAME}을 받아요.`,
+      href: "/store?tab=rewards",
+    }),
   );
   refresh();
-  return ok({ referrerName: referrer.name, reward: REFERRAL_REWARD, balance });
+  return ok({ referrerName: referrer.name, reward: REFERRAL_REWARD });
 }

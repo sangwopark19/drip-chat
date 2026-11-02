@@ -175,7 +175,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       }))}
       passes={passes.filter((p) => p.startsAt <= now).map((p) => ({ kind: p.kind, expiresAt: p.expiresAt.toISOString() }))}
       points={current.points}
-      bonusPoints={wallet?.bonus ?? null}
+      bonusPoints={wallet ? wallet.bonus + wallet.dev : null}
       sceneImageCost={sceneModel.model ? (editCost ?? sceneModel.model.cost) : null}
       explicitScene={sceneModel.explicit}
       imagePrefixes={publicImagePrefixes()}
