@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import { companyInfoUrl, companyRows } from "./company";
-import { CompanyInfoLink } from "./company-info-link";
+import { companyRows } from "./company";
 import { effectiveDateLabel, POLICIES, type Policy, type PolicyBlock } from "./policies";
 
 function sectionHeading(policy: Policy, index: number, title: string) {
@@ -94,10 +93,7 @@ export function PolicyDocument({ policy }: { policy: Policy }) {
           {companyRows().map((row) => (
             <div key={row.field} className="contents">
               <dt className="text-muted-foreground">{row.label}</dt>
-              <dd className="break-all">
-                {row.value}
-                {row.field === "regNo" && <CompanyInfoLink url={companyInfoUrl()} />}
-              </dd>
+              <dd className="break-all">{row.value}</dd>
             </div>
           ))}
         </dl>
