@@ -30,7 +30,7 @@ import { Switch } from "@/components/ui/switch";
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import type { DraftImage } from "@/lib/validation/character";
-import { AiImageDialog, type AiImagePick } from "./ai-image-dialog";
+import { AiImageOverlay } from "./ai-image-overlay";
 import { AiLibraryDialog } from "./ai-library-dialog";
 import { UploadSourceDialog } from "./asset-upload-dialog";
 import { EmotionDrawer } from "./emotion-drawer";
@@ -128,13 +128,9 @@ export function AssetTab({
     }
   }
 
-  function addFromAi(picks: AiImagePick[]) {
-    if (target.kind === "replace") {
-      if (picks[0]) replace(target.index, picks[0].url);
-      return;
-    }
-    const added = append(picks.map((p) => ({ url: p.url, emotion: p.emotion, ...(p.hidden ? { hidden: true } : {}) })));
-    if (added) toast.success(`에셋 ${added}장을 추가했어요`);
+  function addFromAi(url: string) {
+    if (target.kind === "replace") return replace(target.index, url);
+    if (append([{ url, emotion: "" }])) toast.success("캐릭터 에셋에 업로드 완료됐어요");
   }
 
   function addFromLibrary(urls: string[]) {
@@ -445,22 +441,18 @@ export function AssetTab({
         remaining={replaceIndex === null ? remaining : 1}
         allowAdult={draft.isAdult}
         existingUrls={images.map((i) => i.url)}
-        styles={imageConfig.styles}
         onAdd={addFromLibrary}
         onGenerate={() => setDialog("ai")}
       />
       {dialog === "ai" && (
-        <AiImageDialog
-          open
-          onOpenChange={(open) => !open && setDialog(null)}
+        <AiImageOverlay
           mode={replaceIndex === 0 ? "main" : "asset"}
-          title={replaceIndex === null ? undefined : replaceIndex === 0 ? "AI로 대표 이미지 교체" : "AI로 에셋 교체"}
-          initialEmotion={replaceIndex === null ? "" : (images[replaceIndex]?.emotion ?? "")}
+          emotion={replaceIndex === null ? undefined : images[replaceIndex]?.emotion}
           draft={draft}
           characterId={characterId}
           config={imageConfig}
-          remaining={replaceIndex === null ? remaining : 1}
-          onAdd={addFromAi}
+          onPick={addFromAi}
+          onClose={() => setDialog(null)}
         />
       )}
       <EmotionDrawer

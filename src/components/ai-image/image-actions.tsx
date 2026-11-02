@@ -1,11 +1,10 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Download, Flag, ImagePlus, Loader2, Star, UserRoundCheck } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { addImagesToCharacter, rateImage } from "@/app/(main)/ai-image/actions";
+import { addImagesToCharacter } from "@/app/(main)/ai-image/actions";
 import { EMOTION_PRESETS, SITUATION_PRESETS } from "@/components/character-editor/emotion-presets";
-import { ReportDialog } from "@/components/common/report-dialog";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,10 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
-import { downloadName } from "./api";
-import { IMAGE_FEEDBACK_REASONS, type ImageFeedbackCode } from "./constants";
-import { ChipButton } from "./options";
-import type { ResultImage, StudioCharacter } from "./types";
+import type { WorkspaceCharacter } from "./types";
 
 const QUICK_LABELS = [...EMOTION_PRESETS.slice(0, 16), ...SITUATION_PRESETS.slice(0, 4)];
 
@@ -38,7 +34,7 @@ export function AddToCharacterDialog({
   imageIds: string[];
   /** 고른 이미지 중 성인 이미지가 있는지 */
   isAdult: boolean;
-  characters: StudioCharacter[];
+  characters: WorkspaceCharacter[];
   mode: "asset" | "main";
   defaultCharacterId?: string | null;
   onDone?: (characterId: string) => void;
@@ -121,9 +117,20 @@ export function AddToCharacterDialog({
                   />
                   <div className="flex flex-wrap gap-1">
                     {QUICK_LABELS.map((label) => (
-                      <ChipButton key={label} active={emotion === label} onClick={() => setEmotion(label)} className="h-7 px-2.5">
+                      <button
+                        key={label}
+                        type="button"
+                        onClick={() => setEmotion(label)}
+                        aria-pressed={emotion === label}
+                        className={cn(
+                          "h-7 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                          emotion === label
+                            ? "border-primary bg-primary/15 text-foreground"
+                            : "border-border text-muted-foreground hover:border-primary/50 hover:text-foreground",
+                        )}
+                      >
                         {label}
-                      </ChipButton>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -149,138 +156,5 @@ export function AddToCharacterDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-/** 별점과 아쉬워요 사유 */
-export function ImageRating({ image, onSaved }: { image: ResultImage; onSaved?: (rating: number | null, feedback: string) => void }) {
-  const [rating, setRating] = useState<number | null>(image.rating);
-  const [feedback, setFeedback] = useState(image.feedback.startsWith("other:") ? "other" : image.feedback);
-  const [detail, setDetail] = useState(image.feedback.startsWith("other:") ? image.feedback.slice(6) : "");
-  const [pending, startTransition] = useTransition();
-
-  function save(nextRating: number | null, nextFeedback?: ImageFeedbackCode | null) {
-    startTransition(async () => {
-      const res = await rateImage({
-        id: image.id,
-        rating: nextRating,
-        ...(nextFeedback !== undefined ? { feedback: nextFeedback, detail: nextFeedback === "other" ? detail : undefined } : {}),
-      });
-      if (!res.ok) return void toast.error(res.error);
-      onSaved?.(nextRating, nextFeedback ?? feedback);
-      if (nextFeedback !== undefined) toast.success("의견을 보냈어요. 더 좋은 이미지를 만드는 데 쓸게요");
-    });
-  }
-
-  return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
-        <span className="text-xs text-muted-foreground">이미지는 어땠나요?</span>
-        <div className="flex" role="radiogroup" aria-label="별점">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button
-              key={n}
-              type="button"
-              role="radio"
-              aria-checked={rating === n}
-              aria-label={`${n}점`}
-              disabled={pending}
-              onClick={() => {
-                const next = rating === n ? null : n;
-                setRating(next);
-                save(next);
-              }}
-              className="p-0.5"
-            >
-              <Star className={cn("size-5", rating && n <= rating ? "fill-amber-400 text-amber-400" : "text-muted-foreground/50")} />
-            </button>
-          ))}
-        </div>
-        {pending && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
-      </div>
-      {rating !== null && rating <= 3 && (
-        <div className="flex flex-col gap-2 rounded-xl bg-muted/40 p-2.5">
-          <span className="text-xs text-muted-foreground">어떤 점이 아쉬웠나요?</span>
-          <div className="flex flex-wrap gap-1">
-            {IMAGE_FEEDBACK_REASONS.map((r) => (
-              <ChipButton
-                key={r.value}
-                active={feedback === r.value}
-                disabled={pending}
-                onClick={() => {
-                  setFeedback(r.value);
-                  if (r.value !== "other") save(rating, r.value);
-                }}
-                className="h-7 px-2.5"
-              >
-                {r.label}
-              </ChipButton>
-            ))}
-          </div>
-          {feedback === "other" && (
-            <div className="flex gap-1.5">
-              <Input
-                value={detail}
-                maxLength={200}
-                onChange={(e) => setDetail(e.target.value)}
-                placeholder="아쉬운 점을 알려 주세요"
-                className="h-8 text-xs"
-              />
-              <Button type="button" size="sm" variant="secondary" disabled={pending} onClick={() => save(rating, "other")}>
-                보내기
-              </Button>
-            </div>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** 다운로드·에셋 추가·대표 이미지·신고 버튼 묶음 */
-export function ImageActionBar({
-  image,
-  characters,
-  defaultCharacterId,
-  onAdded,
-}: {
-  image: ResultImage;
-  characters: StudioCharacter[];
-  defaultCharacterId?: string | null;
-  onAdded?: (characterId: string) => void;
-}) {
-  const [dialog, setDialog] = useState<"asset" | "main" | null>(null);
-  const [reportOpen, setReportOpen] = useState(false);
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      <Button asChild variant="outline" size="sm">
-        <a href={image.url} download={downloadName(image.id, image.url)} target="_blank" rel="noopener">
-          <Download /> 저장
-        </a>
-      </Button>
-      <Button type="button" variant="outline" size="sm" onClick={() => setDialog("asset")}>
-        <ImagePlus /> 에셋에 추가
-      </Button>
-      <Button type="button" variant="outline" size="sm" onClick={() => setDialog("main")}>
-        <UserRoundCheck /> 대표 이미지로
-      </Button>
-      <Button type="button" variant="ghost" size="sm" onClick={() => setReportOpen(true)} className="text-muted-foreground">
-        <Flag /> 신고
-      </Button>
-      {dialog && (
-        <AddToCharacterDialog
-          key={`${dialog}-${image.id}`}
-          open
-          onOpenChange={(open) => !open && setDialog(null)}
-          imageIds={[image.id]}
-          isAdult={image.isAdult}
-          characters={characters}
-          mode={dialog}
-          defaultCharacterId={defaultCharacterId}
-          onDone={onAdded}
-        />
-      )}
-      <ReportDialog targetType="image" targetId={image.id} open={reportOpen} onOpenChange={setReportOpen} />
-    </div>
   );
 }
