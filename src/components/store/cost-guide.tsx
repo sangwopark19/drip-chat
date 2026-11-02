@@ -102,8 +102,8 @@ export function CostGuide({
             출력량 추가 차감은 답변이 끝난 뒤 실제 출력 토큰 수로 받아요. 기본 차감에 모델 기본 출력 토큰(1x, 모델표의 &apos;기본&apos;)이
             들어 있고, 출력량을 높여 넘친 {OUTPUT_TOKEN_UNIT}토큰마다 모델 가격의 {Math.round(OUTPUT_TOKEN_RATE * 100)}%(최소 1{p})를 더해요. 생각을
             &apos;보통&apos;·&apos;깊음&apos;으로 높이면 {THINKING_BASE_TOKENS}토큰을 넘은 추론 {OUTPUT_TOKEN_UNIT}토큰마다 모델 가격의{" "}
-            {Math.round(THINKING_TOKEN_RATE * 100)}%를 더해요(Claude·GPT·Gemini 3.8 Flash·Qwen 3.7 Plus·Kimi K2.6은 생각 미지원). 출력 상한·제한 시간에 끊긴 답변은 추가 차감이 없고,
-            본문이 {TRUNCATED_REFUND_CHARS.toLocaleString()}자보다 짧으면 기본 차감도 돌려드려요. 무료 모델에는 붙지 않아요.
+            {Math.round(THINKING_TOKEN_RATE * 100)}%를 더해요(Claude·GPT·Gemini 3.8 Flash·Gemini 4 Argon은 생각 미지원). 출력 상한·제한 시간에 끊긴 답변은 추가 차감이 없고,
+            본문이 {TRUNCATED_REFUND_CHARS.toLocaleString()}자보다 짧으면 기본 차감도 돌려드려요.
           </p>
         </div>
 

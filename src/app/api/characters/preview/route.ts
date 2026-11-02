@@ -1,6 +1,6 @@
 import { createUIMessageStreamResponse, streamText, toUIMessageStream, type ModelMessage } from "ai";
 import { z } from "zod";
-import { listEnabledModels, resolveModel } from "@/lib/ai/models";
+import { findUtilityChatModel } from "@/lib/ai/models";
 import { buildSystemPrompt, buildTurnContext, contextPlacement, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
@@ -16,7 +16,7 @@ import { previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previe
 /*
  * 캐릭터 제작 화면의 "채팅 테스트".
  * 저장하지 않은 초안으로 바로 대화해 본다. 대화는 저장하지 않고 포인트도 차감하지 않는다.
- * 차감이 없으므로 무료 모델로 생각 없이 응답하고, 사용자당 하루 요청 수를 서버에서 제한한다.
+ * 차감이 없으므로 내부 보조 모델(lib/ai/models.ts findUtilityChatModel)로 생각 없이 응답하고, 사용자당 하루 요청 수를 서버에서 제한한다.
  * 투킷처럼 필수 정보(대표 이미지·이름·소개·상세 프롬프트·고른 시작 설정)를 모두 채워야 대화할 수 있다(canPreview).
  */
 
@@ -68,11 +68,9 @@ export async function POST(req: Request) {
 
   let model;
   try {
-    // 권장 모델이 유료면 같은 조건의 무료 모델로 테스트한다 (차감 없는 경로이므로).
-    const requested = await resolveModel(draft.recommendedModel);
-    const free = requested.cost === 0 ? requested : (await listEnabledModels()).find((m) => m.cost === 0);
-    if (!free) return errorResponse("채팅 테스트에 쓸 무료 모델이 없어요. 관리자에게 문의해 주세요", 503);
-    model = free.id === requested.id ? requested : await resolveModel(free.id);
+    // 차감 없는 경로라 권장 모델과 상관없이 내부 보조 모델로 테스트한다 (무료 채팅 모델은 2026-11에 없앴다).
+    model = await findUtilityChatModel();
+    if (!model) return errorResponse("채팅 테스트에 쓸 모델이 없어요. 관리자에게 문의해 주세요", 503);
   } catch (error) {
     console.error("[characters/preview]", error);
     return errorResponse("사용할 수 있는 AI 모델이 없습니다. 관리자에게 문의해 주세요", 503);
