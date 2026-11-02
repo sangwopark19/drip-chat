@@ -1,8 +1,9 @@
 import "server-only";
-import { and, count, eq, gte, isNull, ne } from "drizzle-orm";
+import { and, count, eq, gt, gte, isNull, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { referrals, user } from "@/db/schema";
-import { POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_MONTHLY_CAP, REFERRAL_REWARD } from "@/lib/config";
+import { FAN_REWARD_MONTHS, FAN_REWARD_RATE, POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_MONTHLY_CAP, REFERRAL_REWARD, STAR_NAME } from "@/lib/config";
+import { grantStars } from "@/lib/creator";
 import { mailEnabled } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
 import { grantPoints } from "@/lib/points";
@@ -28,11 +29,17 @@ export async function rewardReferralOnPayment(refereeId: string) {
     if (!claimed) return null;
     // 같은 추천인의 동시 지급을 줄 세운다: 추천인 행을 먼저 잠근 뒤 30일 한도를 센다(잠그지 않으면 두 결제가 같은 수를 세어 한도를 넘는다).
     const [referrer] = await tx
-      .select({ id: user.id, name: user.name, emailVerified: user.emailVerified })
+      .select({ id: user.id, name: user.name, emailVerified: user.emailVerified, grade: user.creatorGrade })
       .from(user)
       .where(eq(user.id, claimed.referrerId))
       .for("update");
     const [referee] = await tx.select({ name: user.name }).from(user).where(eq(user.id, refereeId));
+    // 추천인이 크리에이터면 이 첫 결제부터 팬 유입 보상 기간을 연다(rewardFanOnPayment).
+    if (referrer && referrer.grade !== "none") {
+      const until = new Date();
+      until.setMonth(until.getMonth() + FAN_REWARD_MONTHS);
+      await tx.update(referrals).set({ fanUntil: until }).where(eq(referrals.refereeId, refereeId));
+    }
     const [{ value: recent }] = await tx
       .select({ value: count() })
       .from(referrals)
@@ -73,4 +80,27 @@ export async function rewardReferralOnPayment(refereeId: string) {
           href: "/store?tab=rewards",
         },
   );
+}
+
+/**
+ * 팬 유입 보상: 결제한 사람을 초대한 크리에이터에게, 보상 기간(referrals.fan_until) 안이면 결제액의 5%를 스타로 준다.
+ * 결제 지급 뒤 실결제마다 한 번 부른다(rewardReferralOnPayment 다음, 첫 결제도 포함). 받은 스타는 정산 명세의 '팬 유입'으로 보인다.
+ */
+export async function rewardFanOnPayment(refereeId: string, order: { id: string; amount: number }) {
+  const [row] = await db
+    .select({ referrerId: referrals.referrerId, refereeName: user.name })
+    .from(referrals)
+    .innerJoin(user, eq(user.id, referrals.refereeId))
+    .where(and(eq(referrals.refereeId, refereeId), gt(referrals.fanUntil, new Date())));
+  if (!row) return 0;
+  const stars = Math.floor(order.amount * FAN_REWARD_RATE);
+  if (stars <= 0) return 0;
+  await grantStars(row.referrerId, stars, "fan", `${row.refereeName}님 결제 팬 유입 보상 (${order.id.slice(-6)})`);
+  await notify(row.referrerId, {
+    type: "reward",
+    title: `팬 유입 보상 ${stars.toLocaleString()}${STAR_NAME}가 적립됐어요`,
+    body: `내 링크로 가입한 ${row.refereeName}님이 결제했어요.`,
+    href: "/me/earnings",
+  });
+  return stars;
 }

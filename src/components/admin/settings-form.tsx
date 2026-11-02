@@ -28,6 +28,14 @@ export type AppSettingsValues = {
   checkinAttendanceBonuses: string;
   chargeStepUpEnabled: boolean;
   chargeStepUpRates: string;
+  foundingEnrollUntil: string;
+  foundingCap: number;
+  firstPublishGrantFrom: string;
+  firstPublishGrantUntil: string;
+  paybackWeekStart: string;
+  paybackWeekEnd: string;
+  welcomeBackEnabled: boolean;
+  anniversaryEnabled: boolean;
   imageDailyLimit: number;
   usdKrw: number;
   dripRevenueRatio: number;
@@ -43,6 +51,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
     chatImageEditCost: String(initial.chatImageEditCost),
     usdKrw: String(initial.usdKrw),
     dripRevenueRatio: String(initial.dripRevenueRatio),
+    foundingCap: String(initial.foundingCap),
   });
   const [pending, startTransition] = useTransition();
   const set = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) => setValues((v) => ({ ...v, [key]: value }));
@@ -57,6 +66,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
     if (!values.dripRevenueRatio.trim() || !(dripRevenueRatio >= 0 && dripRevenueRatio <= 1)) {
       return void toast.error("1드립 실수령은 0~1 사이 숫자로 입력하세요");
     }
+    if (!/^\d+$/.test(values.foundingCap.trim())) return void toast.error("파운딩 정원은 0 이상의 정수로 입력하세요");
     if (!roulette.ok) return void toast.error(roulette.error);
     if (!attendance.ok) return void toast.error(attendance.error);
     if (!stepUp.ok) return void toast.error(stepUp.error);
@@ -67,6 +77,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
         chatImageEditCost: Number(values.chatImageEditCost),
         usdKrw,
         dripRevenueRatio,
+        foundingCap: Number(values.foundingCap),
       });
       if (!result.ok) return void toast.error(result.error);
       toast.success("설정을 저장했어요");
@@ -211,6 +222,68 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
             <p className="text-xs text-muted-foreground">보너스 {POINT_NAME}·결제 수수료를 뺀 평균 매출이에요. 1{POINT_NAME} 정가는 1원이에요.</p>
           </Field>
         </div>
+      </Group>
+
+      <Group title="파운딩 크리에이터">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field id="founding-until" label="선착순 모집 마감일 (KST)">
+            <Input id="founding-until" type="date" value={values.foundingEnrollUntil} onChange={(e) => set("foundingEnrollUntil", e.target.value)} />
+            <p className="text-xs text-muted-foreground">
+              이날까지 캐릭터를 처음 전체 공개한 작가를 파운딩으로 받아요. 비우면 자동으로 받지 않아요(정책안: 정식 출시 후 90일).
+            </p>
+          </Field>
+          <Field id="founding-cap" label="파운딩 정원 (명)">
+            <Input
+              id="founding-cap"
+              type="number"
+              inputMode="numeric"
+              min={0}
+              value={values.foundingCap}
+              onChange={(e) => set("foundingCap", e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">1기·박탈을 포함한 파운딩 수가 정원이 되면 더 받지 않아요.</p>
+          </Field>
+          <Field id="grant-from" label="첫 공개 지원금 대상 공개일 (시작)">
+            <Input id="grant-from" type="date" value={values.firstPublishGrantFrom} onChange={(e) => set("firstPublishGrantFrom", e.target.value)} />
+          </Field>
+          <Field id="grant-until" label="첫 공개 지원금 대상 공개일 (끝)">
+            <Input id="grant-until" type="date" value={values.firstPublishGrantUntil} onChange={(e) => set("firstPublishGrantUntil", e.target.value)} />
+            <p className="text-xs text-muted-foreground">
+              이 기간에 처음 전체 공개한 작품이 14일 안에 유료 대화 300회·고유 이용자 10명을 넘으면 드립 온리 5만·일반 2만 {STAR_NAME}를 줘요(1인
+              3작품, 분기 상한 2,000만). 둘 중 하나라도 비우면 주지 않아요.
+            </p>
+          </Field>
+        </div>
+      </Group>
+
+      <Group title="아른 클럽 이벤트">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field id="payback-week-start" label="페이백 위크 시작 (KST)">
+            <Input id="payback-week-start" type="date" value={values.paybackWeekStart} onChange={(e) => set("paybackWeekStart", e.target.value)} />
+          </Field>
+          <Field id="payback-week-end" label="페이백 위크 끝 (KST)">
+            <Input id="payback-week-end" type="date" value={values.paybackWeekEnd} onChange={(e) => set("paybackWeekEnd", e.target.value)} />
+            <p className="text-xs text-muted-foreground">
+              이 기간 결제분은 자작 이상 페이백이 2배예요(다음 달 1일 지급, 결제 1건 보너스 합산 {Math.round(BONUS_TOTAL_CAP * 100)}% 이하). 비우면 없어요.
+            </p>
+          </Field>
+        </div>
+        <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+          <span className="flex flex-col">
+            웰컴백
+            <span className="text-xs text-muted-foreground">
+              14일 넘게 쉬다 돌아오면 3일 동안 출석 보상 2배, 마케팅 수신 동의자에게는 복귀 알림 메일을 한 번 보내요.
+            </span>
+          </span>
+          <Switch checked={values.welcomeBackEnabled} onCheckedChange={(v) => set("welcomeBackEnabled", v)} aria-label="웰컴백" />
+        </label>
+        <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+          <span className="flex flex-col">
+            기념일 카드
+            <span className="text-xs text-muted-foreground">가입 1주년, 캐릭터와 대화한 지 100일·365일에 알림을 보내요.</span>
+          </span>
+          <Switch checked={values.anniversaryEnabled} onCheckedChange={(v) => set("anniversaryEnabled", v)} aria-label="기념일 카드" />
+        </label>
       </Group>
 
       <Group title="가입">

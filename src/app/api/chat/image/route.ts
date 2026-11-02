@@ -9,6 +9,7 @@ import { claimReplyImage } from "@/lib/chat/generation";
 import { GENERATION_ID_PATTERN } from "@/lib/chat/generation-types";
 import { SCENE_IMAGE_ASPECT } from "@/lib/chat/options";
 import { autoImageCost } from "@/lib/chat/pricing";
+import { claimFreeSceneImage } from "@/lib/club";
 import { recordRoomEvent } from "@/lib/chat/room-events";
 import { loadReferenceImage, pickReferenceImage, referenceEditCost, resolveSceneImage, sceneEditModels } from "@/lib/chat/scene-image";
 import { generateImages, ImageGenerationError, suggestImagePrompt, tagPromptModel } from "@/lib/images";
@@ -106,6 +107,8 @@ export async function POST(req: Request) {
     // 참조 그림을 실제로 읽었을 때만 참조 편집 가격을 받는다 (못 읽으면 텍스트로 그리고 모델 가격).
     const editCost = referenceBytes ? await referenceEditCost(character, explicit) : null;
     const price = editCost ?? model.cost;
+    // 아른 클럽 자작 이상은 매달 정한 장수만큼 장면 이미지를 무료로 받는다(lib/club.ts). 만들지 못하면 그 장수를 돌려준다.
+    const free = await claimFreeSceneImage(current.id, current.clubTier);
     const result = await generateImages({
       userId: current.id,
       modelId: model.id,
@@ -119,9 +122,12 @@ export async function POST(req: Request) {
       messageId: msg.id,
       allowAdult,
       explicit,
-      cost: auto ? autoImageCost(price) : price,
-      description: `장면 이미지${auto ? "(자동)" : ""} · ${character.name}`,
+      cost: free ? 0 : auto ? autoImageCost(price) : price,
+      description: `장면 이미지${auto ? "(자동)" : ""}${free ? "(아른 클럽 무료)" : ""} · ${character.name}`,
       reference: referenceBytes ? { image: referenceBytes, models: editModels } : undefined,
+    }).catch(async (err: unknown) => {
+      await free?.release();
+      throw err;
     });
     const image = result.images[0];
     const attachment: MessageAttachment = { type: "image", url: image.url, prompt, generationId: image.id };

@@ -7,7 +7,16 @@ import { ActionButton } from "@/components/admin/action-button";
 import { formatDateTime, formatDay, num } from "@/components/admin/format";
 import { SuspendButton } from "@/components/admin/suspend-button";
 import { AdminSection, AdminSkeleton, EmptyState, Panel, Pill, TableFrame } from "@/components/admin/ui";
-import { AdultRevokeButton, FieldRow, GradeSelect, PointAdjustForm, RoleSelect, StarAdjustForm } from "@/components/admin/user-admin-controls";
+import {
+  AdultRevokeButton,
+  ClubTierSelect,
+  FieldRow,
+  FoundingSelect,
+  GradeSelect,
+  PointAdjustForm,
+  RoleSelect,
+  StarAdjustForm,
+} from "@/components/admin/user-admin-controls";
 import { GradeBadge } from "@/components/badges/user-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -152,8 +161,17 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             >
               <AdultRevokeButton userId={u.id} verified={adultValid} />
             </FieldRow>
-            <FieldRow label="크리에이터 등급" hint="공식 등급은 자동 갱신으로 바뀌지 않아요">
+            <FieldRow label="크리에이터 등급" hint="오리지널 등급은 자동 갱신으로 바뀌지 않아요">
               <GradeSelect userId={u.id} grade={u.creatorGrade} grades={CREATOR_GRADES.map((g) => ({ id: g.id, label: g.label }))} />
+            </FieldRow>
+            <FieldRow label="아른 클럽" hint={u.clubGrace ? "유예 중 (다음 심사에서 못 미치면 한 단계 내려가요)" : "최근 90일 실결제 기준 · 대공은 초청"}>
+              <ClubTierSelect userId={u.id} tier={u.clubTier} />
+            </FieldRow>
+            <FieldRow
+              label="파운딩 크리에이터"
+              hint={u.foundingStatus === "active" || u.foundingStatus === "resting" ? `활동 조건 미충족 ${u.foundingMissMonths}개월째` : "배분율 +3%p · 최소 정산액 면제"}
+            >
+              <FoundingSelect userId={u.id} status={u.foundingStatus} cohort={u.foundingCohort} />
             </FieldRow>
             <FieldRow label="이용 정지" hint={suspended ? `${formatDateTime(u.suspendedUntil)}까지` : "정지 시 모든 기기에서 로그아웃돼요"}>
               {suspended ? (

@@ -51,6 +51,8 @@ export function CheckinCard({ status }: { status: Status }) {
                   {" "}
                   = 기본 {preview.base.toLocaleString()}
                   {preview.attendanceBonus > 0 && ` + 누적 ${preview.attendanceBonus.toLocaleString()}`}
+                  {preview.club > 0 && ` + 아른 클럽 ${preview.club.toLocaleString()}`}
+                  {preview.welcome > 0 && ` + 웰컴백 ${preview.welcome.toLocaleString()}`}
                   {preview.plus > 0 && ` + 플러스 ${preview.plus.toLocaleString()}`}
                 </span>
               )}

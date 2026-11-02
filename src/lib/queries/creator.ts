@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, countDistinct, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, count, countDistinct, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import {
@@ -8,14 +8,18 @@ import {
   donations,
   follows,
   payoutRequests,
+  pointTransactions,
   postCommentLikes,
   postComments,
   postLikes,
   posts,
+  referrals,
   starTransactions,
   user,
 } from "@/db/schema";
 import type { BadgeView, GradeView } from "@/components/badges/user-badge";
+import { atLeast } from "@/lib/club-tiers";
+import { activeCreatorIds, type FoundingStatus } from "@/lib/founding";
 import { blockedUserIds } from "@/lib/moderation";
 import { kstDay, shiftDay } from "@/lib/points";
 import { coverImageUrl, listCharacters } from "@/lib/queries/characters";
@@ -33,6 +37,8 @@ export type CreatorProfileData = {
   bio: string;
   badge: BadgeView | null;
   grade: GradeView | null;
+  /** 아른 클럽 남작 이상이 동의했을 때만 보이는 '서포터' 배지 (결제 등급 자체는 보이지 않는다) */
+  supporter: boolean;
   followers: number;
   following: number;
   characters: number;
@@ -50,6 +56,8 @@ export async function getCreatorProfile(id: string, viewer: CurrentUser | null) 
       bio: user.bio,
       creatorGrade: user.creatorGrade,
       representativeBadge: user.representativeBadge,
+      clubTier: user.clubTier,
+      supporterBadge: user.supporterBadge,
     })
     .from(user)
     .where(eq(user.id, id));
@@ -86,6 +94,7 @@ export async function getCreatorProfile(id: string, viewer: CurrentUser | null) 
     bio: creator.bio,
     badge: badgeView(creator.representativeBadge),
     grade: gradeView(creator.creatorGrade),
+    supporter: creator.supporterBadge && atLeast(creator.clubTier, "baron"),
     followers: followers?.value ?? 0,
     following: following?.value ?? 0,
     characters: stats?.characters ?? 0,
@@ -300,7 +309,7 @@ export async function getEarningsSummary(userId: string) {
   const monthStart = `${today.slice(0, 7)}-01`;
 
   const [[bal], [chat], [don]] = await Promise.all([
-    db.select({ stars: user.stars, grade: user.creatorGrade }).from(user).where(eq(user.id, userId)),
+    db.select({ stars: user.stars, grade: user.creatorGrade, founding: user.foundingStatus }).from(user).where(eq(user.id, userId)),
     db
       .select({
         yesterday: sql<number>`coalesce(sum(${creatorEarnings.stars}) filter (where ${creatorEarnings.day} = ${yesterday}), 0)::int`,
@@ -321,6 +330,7 @@ export async function getEarningsSummary(userId: string) {
   return {
     stars: bal?.stars ?? 0,
     grade: bal?.grade ?? "none",
+    founding: bal?.founding ?? "",
     yesterday: (chat?.yesterday ?? 0) + (don?.yesterday ?? 0),
     month: (chat?.month ?? 0) + (don?.month ?? 0),
     total: (chat?.total ?? 0) + (don?.total ?? 0),
@@ -360,6 +370,64 @@ export async function listCharacterEarnings(userId: string): Promise<CharacterEa
     .limit(100);
 }
 
+/**
+ * 월별 정산 명세(정책안 v2.8 3.2): 대화 수익의 기준 유료 드립·제외분(보너스·개발용 드립)·평균 배분율과 후원·팬 유입·운영자 지급 플로린.
+ * 대화 수익은 일일 정산 기록(creator_earnings), 나머지는 스타 원장(star_transactions)에서 센다.
+ */
+export async function listMonthlyStatements(userId: string, months = 6) {
+  await connection();
+  const today = kstDay();
+  const firstMonth = shiftMonth(today.slice(0, 7), -(months - 1));
+  const [chat, other] = await Promise.all([
+    db
+      .select({
+        month: sql<string>`left(${creatorEarnings.day}, 7)`,
+        paidSpent: sql<number>`coalesce(sum(${creatorEarnings.paidSpent}), 0)::int`,
+        bonusSpent: sql<number>`coalesce(sum(${creatorEarnings.bonusSpent}), 0)::int`,
+        stars: sql<number>`coalesce(sum(${creatorEarnings.stars}), 0)::int`,
+      })
+      .from(creatorEarnings)
+      .where(and(eq(creatorEarnings.creatorId, userId), sql`${creatorEarnings.day} >= ${`${firstMonth}-01`}`))
+      .groupBy(sql`left(${creatorEarnings.day}, 7)`),
+    db
+      .select({
+        month: sql<string>`to_char(${starTransactions.createdAt} at time zone 'Asia/Seoul', 'YYYY-MM')`,
+        donation: sql<number>`coalesce(sum(${starTransactions.amount}) filter (where ${starTransactions.type} = 'donation'), 0)::int`,
+        fan: sql<number>`coalesce(sum(${starTransactions.amount}) filter (where ${starTransactions.type} = 'fan'), 0)::int`,
+        admin: sql<number>`coalesce(sum(${starTransactions.amount}) filter (where ${starTransactions.type} = 'admin' and ${starTransactions.amount} > 0), 0)::int`,
+      })
+      .from(starTransactions)
+      .where(and(eq(starTransactions.userId, userId), sql`${starTransactions.createdAt} >= ${kstStart(`${firstMonth}-01`).toISOString()}`))
+      .groupBy(sql`to_char(${starTransactions.createdAt} at time zone 'Asia/Seoul', 'YYYY-MM')`),
+  ]);
+  const chatBy = new Map(chat.map((r) => [r.month, r]));
+  const otherBy = new Map(other.map((r) => [r.month, r]));
+  return Array.from({ length: months }, (_, i) => shiftMonth(today.slice(0, 7), -i))
+    .map((month) => {
+      const c = chatBy.get(month);
+      const o = otherBy.get(month);
+      return {
+        month,
+        paidSpent: c?.paidSpent ?? 0,
+        bonusSpent: c?.bonusSpent ?? 0,
+        chatStars: c?.stars ?? 0,
+        /** 평균 배분율 (대화 수익 ÷ 기준 유료 드립) */
+        rate: c && c.paidSpent > 0 ? c.stars / c.paidSpent : 0,
+        donationStars: o?.donation ?? 0,
+        fanStars: o?.fan ?? 0,
+        adminStars: o?.admin ?? 0,
+      };
+    })
+    .filter((m) => m.paidSpent + m.bonusSpent + m.chatStars + m.donationStars + m.fanStars + m.adminStars > 0);
+}
+
+/** YYYY-MM에서 delta개월 이동 */
+function shiftMonth(month: string, delta: number) {
+  const d = new Date(`${month}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + delta);
+  return d.toISOString().slice(0, 7);
+}
+
 export async function listStarHistory(userId: string, limit = 50) {
   await connection();
   return db
@@ -383,6 +451,8 @@ export async function listPayoutRequests(userId: string, limit = 20) {
     .select({
       id: payoutRequests.id,
       stars: payoutRequests.stars,
+      withholding: payoutRequests.withholding,
+      net: payoutRequests.net,
       status: payoutRequests.status,
       note: payoutRequests.note,
       adminNote: payoutRequests.adminNote,
@@ -514,4 +584,86 @@ function toDonationItem(r: {
     counterpart: r.counterpart,
     character: r.characterId ? { id: r.characterId, name: r.characterName ?? "" } : null,
   };
+}
+
+// ── 크리에이터 클럽: 파운딩·팬 유입·IP 트랙 (정책안 v2.8) ───────────────────
+
+/** 파운딩 상태와 최근 90일 활동 여부 (lib/founding.ts) */
+export async function getFoundingInfo(userId: string) {
+  await connection();
+  const [row] = await db
+    .select({
+      status: user.foundingStatus,
+      cohort: user.foundingCohort,
+      since: user.foundingSince,
+      missMonths: user.foundingMissMonths,
+    })
+    .from(user)
+    .where(eq(user.id, userId));
+  if (!row?.status) return null;
+  const active = await activeCreatorIds([userId]);
+  return { ...row, status: row.status as FoundingStatus, activeRecently: active.has(userId) };
+}
+
+/** 팬 유입: 내 초대 코드로 가입한 사람 수, 지금 보상 기간인 사람 수, 이번 달 팬 유입 스타 */
+export async function getFanStats(userId: string) {
+  await connection();
+  const monthStart = kstStart(`${kstDay().slice(0, 7)}-01`);
+  const [[ref], [fan]] = await Promise.all([
+    db
+      .select({
+        joined: sql<number>`count(*)::int`,
+        active: sql<number>`(count(*) filter (where ${referrals.fanUntil} > now()))::int`,
+      })
+      .from(referrals)
+      .where(eq(referrals.referrerId, userId)),
+    db
+      .select({ month: sql<number>`coalesce(sum(${starTransactions.amount}), 0)::int` })
+      .from(starTransactions)
+      .where(and(eq(starTransactions.userId, userId), eq(starTransactions.type, "fan"), gte(starTransactions.createdAt, monthStart))),
+  ]);
+  return { joined: ref?.joined ?? 0, active: ref?.active ?? 0, monthStars: fan?.month ?? 0 };
+}
+
+/** ICONS IP 사업화 트랙 진입 조건(정책안 v2.8 3.3): 3개월 연속 모두 채워야 한다 */
+export const IP_TRACK_GOALS = { likes: 5_000, paidSpent: 500_000, chatUsers: 500 } as const;
+
+/**
+ * 전체 공개 캐릭터별 IP 트랙 진행도: 누적 좋아요, 이번 달(KST) 유료 드립 사용, 이번 달 대화한 고유 이용자(본인 제외).
+ * 정책안의 좋아요는 본인인증 계정 기준이지만 본인인증 연동 전이라 모든 좋아요를 센다.
+ */
+export async function listIpTrackProgress(userId: string) {
+  await connection();
+  const today = kstDay();
+  const monthStart = `${today.slice(0, 7)}-01`;
+  const mine = await db
+    .select({ id: characters.id, name: characters.name, likes: characters.likeCount, imageUrl: coverImageUrl })
+    .from(characters)
+    .where(and(eq(characters.creatorId, userId), eq(characters.status, "published"), eq(characters.visibility, "public")))
+    .orderBy(desc(characters.likeCount))
+    .limit(30);
+  if (!mine.length) return [];
+  const ids = mine.map((c) => c.id);
+  const [spent, users] = await Promise.all([
+    db
+      .select({ characterId: creatorEarnings.characterId, value: sql<number>`coalesce(sum(${creatorEarnings.paidSpent}), 0)::int` })
+      .from(creatorEarnings)
+      .where(and(inArray(creatorEarnings.characterId, ids), gte(creatorEarnings.day, monthStart)))
+      .groupBy(creatorEarnings.characterId),
+    db
+      .select({ characterId: pointTransactions.characterId, value: countDistinct(pointTransactions.userId) })
+      .from(pointTransactions)
+      .where(
+        and(
+          inArray(pointTransactions.characterId, ids),
+          eq(pointTransactions.type, "chat"),
+          ne(pointTransactions.userId, userId),
+          gte(pointTransactions.createdAt, kstStart(monthStart)),
+        ),
+      )
+      .groupBy(pointTransactions.characterId),
+  ]);
+  const spentBy = new Map(spent.map((r) => [r.characterId, r.value]));
+  const usersBy = new Map(users.map((r) => [r.characterId, r.value]));
+  return mine.map((c) => ({ ...c, monthPaidSpent: spentBy.get(c.id) ?? 0, monthChatUsers: usersBy.get(c.id) ?? 0 }));
 }

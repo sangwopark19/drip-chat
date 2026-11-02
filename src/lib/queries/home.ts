@@ -27,6 +27,7 @@ export type HomeSectionKind =
   | "new"
   | "official"
   | "exclusive"
+  | "boost"
   | "bl"
   | "hl"
   | "category"
@@ -67,6 +68,11 @@ function loadSection(row: SectionRow, viewer: CurrentUser | null, pairing: strin
       return make("/official", listCharacters({ ...base, officialOnly: true, sort: "popular" }));
     case "exclusive":
       return make("/drip-only", listCharacters({ ...base, exclusiveOnly: true, sort: "popular" }));
+    case "boost":
+      // 신작 런칭 부스트(정책안 v2.8 3.4): 운영자가 주간 선정으로 14일 켠 캐릭터
+      return make("/new?sort=new", listCharacters({ ...base, boostedOnly: true, sort: "new" }), {
+        description: "운영팀이 고른 이번 주 신작이에요",
+      });
     case "bl":
     case "hl":
       // HL을 고른 사용자에게는 BL 인기 섹션을 숨긴다 (반대도 같음)

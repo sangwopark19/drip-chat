@@ -85,7 +85,7 @@ describe("출석 보상", () => {
   ];
 
   it("누적 출석 보너스가 꺼져 있으면(빈 목록) 기본 보상만 준다", () => {
-    assert.deepEqual(checkinRewardFor(7, false, []), { base: CHECKIN_REWARD, attendanceBonus: 0, plus: 0, total: CHECKIN_REWARD });
+    assert.deepEqual(checkinRewardFor(7, false, []), { base: CHECKIN_REWARD, attendanceBonus: 0, plus: 0, club: 0, welcome: 0, total: CHECKIN_REWARD });
     assert.equal(nextAttendanceBonus(2, []), null);
   });
 
@@ -96,5 +96,10 @@ describe("출석 보상", () => {
     assert.deepEqual(nextAttendanceBonus(5, bonuses), { inDays: 2, day: 7, bonus: 300 });
     assert.deepEqual(nextAttendanceBonus(14, bonuses), { inDays: 14, day: 28, bonus: 700 });
     assert.equal(nextAttendanceBonus(28, bonuses), null);
+  });
+
+  it("아른 클럽 출석 가산과 웰컴백(기본 보상 2배)을 더한다", () => {
+    const r = checkinRewardFor(3, false, [], { club: 50, welcomeMultiplier: 2 });
+    assert.deepEqual([r.club, r.welcome, r.total], [50, CHECKIN_REWARD, CHECKIN_REWARD * 2 + 50]);
   });
 });

@@ -21,6 +21,7 @@ import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { checkBadges } from "@/lib/badges";
 import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
 import { refreshCreatorGrade } from "@/lib/creator";
+import { maybeEnrollFounding } from "@/lib/founding";
 import { safeNext } from "@/components/auth/safe-next";
 import { formatDate } from "@/lib/format";
 import { checkImageUrls } from "@/lib/media-ownership";
@@ -321,6 +322,8 @@ export async function saveCharacter(
         if (notifyUpdate && updateId && status === "approved") await announceUpdate(updateId);
         await checkBadges(ownerId, "character");
         await refreshCreatorGrade(ownerId);
+        // 파운딩 선착순 모집 기간이면 처음 전체 공개한 작가를 받는다(lib/founding.ts, 기간·정원은 운영 설정).
+        if (becamePublic && status === "approved") await maybeEnrollFounding(ownerId);
       } catch (error) {
         console.error("[character] after publish", error);
       }

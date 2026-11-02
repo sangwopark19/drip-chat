@@ -56,7 +56,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
 
   const [rows, models, personas, rooms, persona, passes, notes, feedback, sceneModel, memories, wallet] = await Promise.all([
     hideContent ? Promise.resolve([]) : getRoomMessages(room.id),
-    listChatModels(),
+    listChatModels(current.clubTier),
     listPersonas(current.id),
     listCharacterRooms(current.id, character.id),
     resolvePersona(room, current.name),

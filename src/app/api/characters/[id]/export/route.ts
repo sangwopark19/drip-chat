@@ -1,0 +1,63 @@
+import { asc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { characters, characterTags, tags } from "@/db/schema";
+import { APP_NAME } from "@/lib/config";
+import { getCurrentUser } from "@/lib/session";
+
+/*
+ * 데이터 이동권(정책안 v2.8 3.2): 크리에이터가 내 캐릭터의 설정·프롬프트·시작 상황·로어북·이미지 주소를 JSON 파일로 내려받는다.
+ * 본인 캐릭터만(지운 캐릭터 제외) 받는다. 형식은 format/version으로 구분해 나중에 가져오기에 쓴다.
+ */
+
+const EXPORT_FORMAT = "areun-character";
+const EXPORT_VERSION = 1;
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function GET(_req: Request, ctx: RouteContext<"/api/characters/[id]/export">) {
+  const current = await getCurrentUser();
+  if (!current) return Response.json({ error: "로그인이 필요합니다" }, { status: 401 });
+  const { id } = await ctx.params;
+  if (!uuid.test(id)) return Response.json({ error: "캐릭터를 찾을 수 없어요" }, { status: 404 });
+  const [c] = await db.select().from(characters).where(eq(characters.id, id));
+  if (!c || c.creatorId !== current.id || c.status === "deleted") return Response.json({ error: "캐릭터를 찾을 수 없어요" }, { status: 404 });
+  const tagRows = await db
+    .select({ name: tags.name })
+    .from(characterTags)
+    .innerJoin(tags, eq(tags.id, characterTags.tagId))
+    .where(eq(characterTags.characterId, c.id))
+    .orderBy(asc(characterTags.sortOrder));
+
+  const body = {
+    format: EXPORT_FORMAT,
+    version: EXPORT_VERSION,
+    service: APP_NAME,
+    exportedAt: new Date().toISOString(),
+    character: {
+      name: c.name,
+      description: c.description,
+      systemTemplate: c.systemTemplate,
+      systemPrompt: c.systemPrompt,
+      details: c.details,
+      scenarios: c.scenarios,
+      keywordBooks: c.keywordBooks,
+      images: c.images,
+      creatorComment: c.creatorComment,
+      categoryId: c.categoryId,
+      pairing: c.pairing,
+      tags: tagRows.map((t) => t.name),
+      isAdult: c.isAdult,
+      nonCommercial: c.nonCommercial,
+      recommendedModel: c.recommendedModel,
+      chatSettings: c.chatSettings,
+    },
+  };
+  const filename = `${(c.name || "character").replace(/[\\/:*?"<>|]/g, "_").slice(0, 40)}.json`;
+  return new Response(JSON.stringify(body, null, 2), {
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "content-disposition": `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      "cache-control": "no-store",
+    },
+  });
+}

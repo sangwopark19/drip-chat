@@ -30,6 +30,8 @@ export type CurrentUser = {
   preferredPairing: string;
   stars: number;
   creatorGrade: string;
+  /** 아른 클럽 등급 (lib/club-tiers.ts) */
+  clubTier: string;
   representativeBadge: string | null;
   suspendedUntil: Date | null;
   lastNoticeReadAt: Date | null;
@@ -65,6 +67,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     preferredPairing: row.preferredPairing,
     stars: row.stars,
     creatorGrade: row.creatorGrade,
+    clubTier: row.clubTier,
     representativeBadge: row.representativeBadge,
     suspendedUntil: row.suspendedUntil,
     lastNoticeReadAt: row.lastNoticeReadAt,

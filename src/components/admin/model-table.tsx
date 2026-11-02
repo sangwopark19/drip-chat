@@ -22,6 +22,9 @@ export type AdminModel = {
   sortOrder: number;
   badge: string;
   listCost: number | null;
+  /** 아른 클럽 선공개 최소 등급('' | earl | marquis)과 끝나는 날(YYYY-MM-DD, KST) */
+  earlyTier: string;
+  earlyUntil: string;
   supportsReasoning: boolean;
   contextTokens: number;
   maxOutputTokens: number;
@@ -79,6 +82,8 @@ function ModelRow({ model }: { model: AdminModel }) {
   const [sortOrder, setSortOrder] = useState(String(model.sortOrder));
   const [badge, setBadge] = useState<ModelBadge>((MODEL_BADGES as readonly string[]).includes(model.badge) ? (model.badge as ModelBadge) : "");
   const [listCost, setListCost] = useState(model.listCost === null ? "" : String(model.listCost));
+  const [earlyTier, setEarlyTier] = useState(model.earlyTier);
+  const [earlyUntil, setEarlyUntil] = useState(model.earlyUntil);
   const [pending, startTransition] = useTransition();
 
   const dirty =
@@ -90,7 +95,9 @@ function ModelRow({ model }: { model: AdminModel }) {
     isDefault !== model.isDefault ||
     sortOrder !== String(model.sortOrder) ||
     badge !== model.badge ||
-    listCost !== (model.listCost === null ? "" : String(model.listCost));
+    listCost !== (model.listCost === null ? "" : String(model.listCost)) ||
+    earlyTier !== model.earlyTier ||
+    earlyUntil !== model.earlyUntil;
   const costInvalid = !/^\d+$/.test(cost.trim());
   const listCostInvalid = listCost.trim() !== "" && (!/^\d+$/.test(listCost.trim()) || Number(listCost) <= Number(cost));
   const sortInvalid = !/^-?\d+$/.test(sortOrder.trim());
@@ -99,6 +106,7 @@ function ModelRow({ model }: { model: AdminModel }) {
     if (costInvalid) return void toast.error("차감 드립은 0 이상의 정수로 입력하세요");
     if (sortInvalid) return void toast.error("정렬 순서는 정수로 입력하세요");
     if (listCostInvalid) return void toast.error("할인 전 차감은 현재 차감보다 큰 정수로 입력하세요");
+    if (earlyTier && !earlyUntil) return void toast.error("선공개 끝나는 날을 정하세요");
     startTransition(async () => {
       const result = await updateModel({
         id: model.id,
@@ -111,6 +119,8 @@ function ModelRow({ model }: { model: AdminModel }) {
         sortOrder: Number(sortOrder),
         badge,
         listCost: listCost.trim() === "" ? null : Number(listCost),
+        earlyTier: earlyTier as "" | "earl" | "marquis",
+        earlyUntil: earlyTier ? earlyUntil : null,
       });
       if (!result.ok) return void toast.error(result.error);
       toast.success(`${name.trim() || model.id} 저장됨`);
@@ -169,18 +179,34 @@ function ModelRow({ model }: { model: AdminModel }) {
         />
       </td>
       <td className="px-3 py-3">
-        <Select value={badge || "none"} onValueChange={(v) => setBadge(v === "none" ? "" : (v as ModelBadge))}>
-          <SelectTrigger size="sm" className="w-full" aria-label="배지">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent position="popper">
-            {MODEL_BADGES.map((b) => (
-              <SelectItem key={b || "none"} value={b || "none"}>
-                {MODEL_BADGE_LABEL[b]}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <div className="flex flex-col gap-1.5">
+          <Select value={badge || "none"} onValueChange={(v) => setBadge(v === "none" ? "" : (v as ModelBadge))}>
+            <SelectTrigger size="sm" className="w-full" aria-label="배지">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              {MODEL_BADGES.map((b) => (
+                <SelectItem key={b || "none"} value={b || "none"}>
+                  {MODEL_BADGE_LABEL[b]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {/* 아른 클럽 선공개: 끝나는 날까지 이 등급 이상만 목록에서 보고 쓴다 */}
+          <Select value={earlyTier || "none"} onValueChange={(v) => setEarlyTier(v === "none" ? "" : v)}>
+            <SelectTrigger size="sm" className="w-full" aria-label="아른 클럽 선공개">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              <SelectItem value="none">선공개 없음</SelectItem>
+              <SelectItem value="earl">백작 선체험</SelectItem>
+              <SelectItem value="marquis">후작 독점</SelectItem>
+            </SelectContent>
+          </Select>
+          {earlyTier && (
+            <Input type="date" value={earlyUntil} onChange={(e) => setEarlyUntil(e.target.value)} aria-label="선공개 끝나는 날" className="h-7" />
+          )}
+        </div>
       </td>
       <td className="px-3 py-3">
         <Input

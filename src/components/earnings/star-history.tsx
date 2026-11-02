@@ -1,4 +1,4 @@
-import { Gift, MessageCircle, RotateCcw, Shield, ShoppingBag, Wallet, type LucideIcon } from "lucide-react";
+import { Gift, MessageCircle, RotateCcw, Shield, ShoppingBag, UserPlus, Wallet, type LucideIcon } from "lucide-react";
 import { STAR_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
 
@@ -18,6 +18,7 @@ const TYPES: Record<string, { label: string; icon: LucideIcon }> = {
   payout: { label: "정산 신청", icon: Wallet },
   refund: { label: "환급", icon: RotateCcw },
   admin: { label: "운영 조정", icon: Shield },
+  fan: { label: "팬 유입", icon: UserPlus },
 };
 
 const dateFormat = new Intl.DateTimeFormat("ko-KR", {
@@ -83,7 +84,7 @@ const PAYOUT_STATUS: Record<string, { label: string; className: string }> = {
 export function PayoutHistory({
   items,
 }: {
-  items: { id: string; stars: number; status: string; adminNote: string; createdAt: Date; processedAt: Date | null }[];
+  items: { id: string; stars: number; withholding: number; net: number; status: string; adminNote: string; createdAt: Date; processedAt: Date | null }[];
 }) {
   if (!items.length) return <p className="text-sm text-muted-foreground">아직 정산 신청 내역이 없어요.</p>;
   return (
@@ -97,6 +98,12 @@ export function PayoutHistory({
                 {p.stars.toLocaleString()}
                 {STAR_NAME}
               </p>
+              {/* 2026-11 전 신청은 원천징수를 따로 남기지 않았다(net 0). */}
+              {p.net > 0 && (
+                <p className="text-xs tabular-nums text-muted-foreground">
+                  원천징수 {p.withholding.toLocaleString()}원 · 실지급 {p.net.toLocaleString()}원
+                </p>
+              )}
               <p className="text-xs tabular-nums text-muted-foreground">
                 신청 {dateFormat.format(p.createdAt)}
                 {p.processedAt && ` · 처리 ${dateFormat.format(p.processedAt)}`}

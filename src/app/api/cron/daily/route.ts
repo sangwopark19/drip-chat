@@ -7,6 +7,10 @@ import { pruneRoomEvents } from "@/lib/chat/room-events";
 import { purgeRemovedBillingCards } from "@/lib/billing-cards";
 import { REJOIN_BLOCK_DAYS } from "@/lib/config";
 import { refreshCreatorGrade, settleCreatorEarnings } from "@/lib/creator";
+import { checkClubMonthly, grantBirthdayRewards, sendAnniversaryCards, sendWelcomeBackMails } from "@/lib/club";
+import { settleCreatorGrants } from "@/lib/creator-grants";
+import { getSettings } from "@/lib/settings";
+import { checkFoundingMonthly } from "@/lib/founding";
 import { pruneIdentityVerifications, remindAdultVerificationExpiry } from "@/lib/identity/verify";
 import { expirePointLots, kstDay, shiftDay } from "@/lib/points";
 import { recoverStaleFirstPayOrders } from "@/lib/payments";
@@ -16,7 +20,7 @@ export const maxDuration = 300;
 
 /**
  * 매일 09:00 KST(00:00 UTC) 실행 (vercel.json crons).
- * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → 성인 인증 만료 알림(30일·7일 전)
+ * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → 성인 인증 만료 알림(30일·7일 전) → (매월 1일) 파운딩 크리에이터 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(월간 심사·페이백·생일·웰컴백·기념일)
  * → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트·본인확인 요청) 정리
  * → 승인 도중 멈춘 퍼스트페이 주문 취소 → 삭제·교체·탈퇴한 자동 충전 카드의 빌키 삭제 → AI 원가 계산용 Venice 단가 갱신.
  * Vercel은 CRON_SECRET이 있으면 Authorization: Bearer <CRON_SECRET>을 붙여 호출한다.
@@ -42,6 +46,31 @@ export async function GET(req: Request) {
   }
 
   const adultReminders = await remindAdultVerificationExpiry();
+
+  // 매월 1일에만 판정한다(같은 달은 한 번만, lib/founding.ts).
+  const founding = await checkFoundingMonthly().catch((err: unknown) => {
+    console.error("[cron] 파운딩 유지 판정 실패", err);
+    return null;
+  });
+
+  // 첫 공개·성과 지원금(운영 설정 기간이 있을 때만, 분기 상한 안에서)
+  const creatorGrantsResult = await settleCreatorGrants().catch((err: unknown) => {
+    console.error("[cron] 첫 공개 지원금 처리 실패", err);
+    return null;
+  });
+
+  // 아른 클럽: (매월 1일) 등급 심사·월간 페이백, 생일 선물, 웰컴백 메일, 기념일 카드 (lib/club.ts)
+  const club = await (async () => {
+    const monthly = await checkClubMonthly();
+    const birthdays = await grantBirthdayRewards();
+    const welcomeMails = await sendWelcomeBackMails();
+    const { anniversaryEnabled } = await getSettings(["anniversaryEnabled"]);
+    const anniversaries = anniversaryEnabled ? await sendAnniversaryCards() : null;
+    return { monthly, birthdays, welcomeMails, anniversaries };
+  })().catch((err: unknown) => {
+    console.error("[cron] 아른 클럽 처리 실패", err);
+    return null;
+  });
 
   await pruneRateLimits();
   // 끝난 지 하루 지난 답변 생성 기록(이어보기용)과 방 이벤트(다른 화면 동기화용)는 지운다.
@@ -78,5 +107,5 @@ export async function GET(req: Request) {
     return null;
   });
 
-  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, adultReminders, firstPayRecovered, billingCardsPurged, prices });
+  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, adultReminders, founding, creatorGrants: creatorGrantsResult, club, firstPayRecovered, billingCardsPurged, prices });
 }

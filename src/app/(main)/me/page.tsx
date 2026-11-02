@@ -1,31 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
-import {
-  Award,
-  Ban,
-  Bell,
-  BookUser,
-  Coins,
-  Crown,
-  FileText,
-  Gift,
-  Heart,
-  ImagePlus,
-  LifeBuoy,
-  Megaphone,
-  MessageSquareMore,
-  PencilLine,
-  Settings2,
-  Shield,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
-  Star,
-  UserCog,
-  UserPlus,
-  UserRound,
-} from "lucide-react";
+import { Award, Ban, Bell, BookUser, Coins, Crown, FileText, Gift, Heart, ImagePlus, LifeBuoy, Megaphone, MessageSquareMore, PencilLine, Settings2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, UserCog, UserPlus, UserRound } from "lucide-react";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { companyEmail } from "@/components/legal/company";
 import { LogoutButton } from "@/components/me/logout-button";
@@ -36,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { findBadge } from "@/lib/badges";
 import { POINT_NAME, STAR_NAME } from "@/lib/config";
 import { gradeInfo } from "@/lib/creator";
+import { tierInfo } from "@/lib/club-tiers";
 import { getWallet } from "@/lib/points";
 import { requireUser } from "@/lib/session";
 
@@ -136,6 +113,16 @@ async function MeContent() {
             <span className="ml-1 text-sm font-medium text-muted-foreground">{STAR_NAME}</span>
           </p>
           <p className="mt-1 text-[11px] text-muted-foreground">스타샵 교환·정산 신청</p>
+        </Link>
+        {/* 결제 등급은 본인에게만 보인다 (정책안 v2.8 원칙) */}
+        <Link href="/me/club" className="col-span-2 flex items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] p-4 hover:border-amber-400/60">
+          <span className="flex flex-col gap-0.5">
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Crown className="size-3.5 text-amber-400" /> 아른 클럽
+            </span>
+            <span className="text-lg font-bold">{tierInfo(me.clubTier).label}</span>
+          </span>
+          <span className="text-xs text-muted-foreground">페이백·출석 가산·등급 혜택 보기</span>
         </Link>
       </section>
 

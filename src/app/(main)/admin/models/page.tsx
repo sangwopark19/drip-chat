@@ -36,6 +36,9 @@ async function AdminModels() {
     sortOrder: m.sortOrder,
     badge: m.badge,
     listCost: m.listCost,
+    earlyTier: m.earlyTier,
+    // 끝나는 시각(다음 날 0시 KST)을 그 전날 날짜로 보여 준다
+    earlyUntil: m.earlyUntil ? new Date(m.earlyUntil.getTime() + 9 * 3_600_000 - 86_400_000).toISOString().slice(0, 10) : "",
     supportsReasoning: m.supportsReasoning,
     contextTokens: m.contextTokens,
     maxOutputTokens: m.maxOutputTokens,

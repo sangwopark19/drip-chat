@@ -51,7 +51,7 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
               <TableRow>
                 <TableHead className="px-4">크리에이터</TableHead>
                 <TableHead className="text-right">신청 {STAR_NAME}</TableHead>
-                <TableHead className="text-right">지급액</TableHead>
+                <TableHead className="text-right">실지급액 (원천징수)</TableHead>
                 <TableHead>신청 메모</TableHead>
                 <TableHead>{status === "requested" ? "신청일" : "처리일"}</TableHead>
                 <TableHead className="pr-4 text-right">{status === "requested" ? "처리" : "운영 메모"}</TableHead>
@@ -69,7 +69,11 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
                     </div>
                   </TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{num(p.stars)}</TableCell>
-                  <TableCell className="text-right tabular-nums">{num(p.stars * STAR_WON)}원</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {/* 2026-11 전 신청은 원천징수를 남기지 않았다(net 0) */}
+                    {num(p.net > 0 ? p.net : p.stars * STAR_WON)}원
+                    {p.withholding > 0 && <span className="block text-xs text-muted-foreground">원천징수 {num(p.withholding)}원</span>}
+                  </TableCell>
                   <TableCell className="max-w-56 whitespace-normal text-xs text-muted-foreground">{p.note || "-"}</TableCell>
                   <TableCell className="text-muted-foreground">
                     {formatDateTime(status === "requested" ? p.createdAt : p.processedAt)}
@@ -82,7 +86,7 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
                           variant="default"
                           confirm={{
                             title: "지급 완료 처리",
-                            description: `${p.userName}님에게 ${num(p.stars * STAR_WON)}원을 송금한 뒤에 눌러 주세요. 크리에이터에게 지급 알림이 가요.`,
+                            description: `${p.userName}님에게 ${num(p.net > 0 ? p.net : p.stars * STAR_WON)}원(원천징수 ${num(p.withholding)}원 뺀 금액)을 송금한 뒤에 눌러 주세요. 크리에이터에게 지급 알림이 가요.`,
                             confirmLabel: "지급 완료",
                           }}
                           note={{ label: "운영 메모", placeholder: "송금 일자·참조 번호 등" }}

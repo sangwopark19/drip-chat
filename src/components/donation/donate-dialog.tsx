@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { donate, donationWallet } from "@/lib/actions/donations";
-import { DONATION_AMOUNTS, DONATION_MAX, DONATION_MESSAGE_MAX, DONATION_MIN, DONATION_STAR_RATE, POINT_NAME, STAR_NAME } from "@/lib/config";
+import { DONATION_AMOUNTS, DONATION_MAX, DONATION_MESSAGE_MAX, DONATION_MIN, DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
 
 export type DonateTarget = {
@@ -49,7 +49,6 @@ export function DonateDialog({
   const value = custom ? Number(custom) : amount;
   const valid = Number.isInteger(value) && value >= DONATION_MIN && value <= DONATION_MAX;
   const enough = paid === null || value <= paid;
-  const fee = Math.round((1 - DONATION_STAR_RATE) * 100);
 
   const pick = (v: number) => {
     setAmount(v);
@@ -155,7 +154,8 @@ export function DonateDialog({
         <ul className="flex flex-col gap-1 rounded-xl border border-dashed p-3 text-xs leading-relaxed text-muted-foreground">
           <li>· 충전한 {POINT_NAME}으로만 후원할 수 있어요. 보너스 {POINT_NAME}은 쓸 수 없어요.</li>
           <li>
-            · 크리에이터에게는 수수료 {fee}%를 뺀 {valid ? Math.floor(value * DONATION_STAR_RATE).toLocaleString() : "-"}
+            · 크리에이터에게는 후원액의 {Math.round(DONATION_STAR_RATE * 100)}%(베스트 등급 이상 {Math.round(DONATION_STAR_RATE_HIGH * 100)}%)인{" "}
+            {valid ? `${Math.floor(value * DONATION_STAR_RATE).toLocaleString()}~${Math.floor(value * DONATION_STAR_RATE_HIGH).toLocaleString()}` : "-"}
             {STAR_NAME}가 적립돼요.
           </li>
           <li>· 후원한 {POINT_NAME}은 환불되지 않아요.</li>

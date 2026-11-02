@@ -196,6 +196,7 @@ function CharacterRow({ c }: { c: AdminCharacterRow }) {
             isAdult: c.isAdult,
             isOfficial: c.isOfficial,
             isExclusive: c.isExclusive,
+            boosted: Boolean(c.boostUntil && c.boostUntil > new Date()),
             moderation: c.moderation,
             reviewStatus: c.reviewStatus,
           }}

@@ -1,0 +1,64 @@
+import { DONATION_HIGH_GRADES, DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH } from "@/lib/config";
+
+/*
+ * 크리에이터 등급·배분율 (DB를 쓰지 않아 화면·정책 문서에서도 import할 수 있다). 정산·등급 갱신은 lib/creator.ts.
+ *
+ * 2026-11 정책안 v2.8(ADR-0003): 등급 이름이 한 칸씩 위로 옮겨 가고(새싹 → 루키 …) 배분율을 올렸다. 저장된 등급 ID(user.creator_grade)는
+ * 그대로 두고 이름·배분율만 바꾼다(ID를 바꾸면 마이그레이션 뒤 이전 코드가 등급을 못 읽어 0%로 정산한다).
+ */
+
+export const CREATOR_GRADES = [
+  { id: "none", label: "미획득", characters: 0, paidChats: 0, followers: 0, rate: 0 },
+  { id: "sprout", label: "루키", characters: 1, paidChats: 0, followers: 0, rate: 0.1 },
+  { id: "rookie", label: "라이징", characters: 3, paidChats: 1_000, followers: 10, rate: 0.12 },
+  { id: "rising", label: "스타", characters: 5, paidChats: 10_000, followers: 100, rate: 0.15 },
+  { id: "star", label: "베스트", characters: 10, paidChats: 100_000, followers: 1_000, rate: 0.18 },
+  { id: "legend", label: "파트너", characters: 20, paidChats: 1_000_000, followers: 10_000, rate: 0.22 },
+  { id: "official", label: "오리지널", characters: 0, paidChats: 0, followers: 0, rate: 0.22 },
+] as const;
+
+export type CreatorGradeId = (typeof CREATOR_GRADES)[number]["id"];
+
+/** 신작 런칭 부스트 기간(일): 운영자가 주간 선정으로 켜면 홈 '신작 부스트' 섹션에 보인다 */
+export const BOOST_DAYS = 14;
+
+/** 단독 공개(아른 온리) 작품 가산 배분율 */
+export const EXCLUSIVE_BONUS_RATE = 0.12;
+/** 단독 공개 작품의 공개 후 EXCLUSIVE_NEW_DAYS일 동안 더하는 신작 가산 */
+export const EXCLUSIVE_NEW_BONUS_RATE = 0.05;
+export const EXCLUSIVE_NEW_DAYS = 30;
+/** 파운딩 크리에이터(활동 중) 가산 배분율 (lib/founding.ts) */
+export const FOUNDING_BONUS_RATE = 0.03;
+/** 후원 배분율: 베스트(star) 등급 이상 85%, 그 밖 80% (lib/config.ts) */
+export function donationRate(grade: string) {
+  return DONATION_HIGH_GRADES.includes(grade) ? DONATION_STAR_RATE_HIGH : DONATION_STAR_RATE;
+}
+
+/**
+ * 하루 정산에 적용하는 배분율: 등급 + 단독 공개 +12%p(공개 후 30일은 +5%p 더) + 파운딩(활동 중) +3%p.
+ * day는 정산하는 KST 날짜, publishedAt은 처음 공개한 시각이다.
+ */
+export function creatorRate(input: { grade: string; isExclusive: boolean; publishedAt: Date | null; founding: boolean; day: string }) {
+  let rate = gradeInfo(input.grade).rate;
+  if (input.grade === "none") return 0;
+  if (input.isExclusive) {
+    rate += EXCLUSIVE_BONUS_RATE;
+    // 정산하는 날(KST)이 끝나는 시각 기준으로 공개 후 날수를 센다.
+    const end = new Date(`${input.day}T00:00:00+09:00`).getTime() + 86_400_000;
+    if (input.publishedAt && end - input.publishedAt.getTime() <= EXCLUSIVE_NEW_DAYS * 86_400_000) rate += EXCLUSIVE_NEW_BONUS_RATE;
+  }
+  if (input.founding) rate += FOUNDING_BONUS_RATE;
+  return Math.round(rate * 10_000) / 10_000;
+}
+
+export function gradeInfo(id: string) {
+  return CREATOR_GRADES.find((g) => g.id === id) ?? CREATOR_GRADES[0];
+}
+
+/** 자동 승급 대상 등급 (공식 제외) 중 다음 등급 */
+export function nextGrade(id: string) {
+  const ladder = CREATOR_GRADES.filter((g) => g.id !== "official");
+  const index = ladder.findIndex((g) => g.id === id);
+  return index >= 0 && index < ladder.length - 1 ? ladder[index + 1] : null;
+}
+

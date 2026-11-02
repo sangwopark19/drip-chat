@@ -89,8 +89,22 @@
     {
       "idx": 12,
       "version": "7",
-      "when": 1793599974588,
-      "tag": "0012_identity_verification",
+      "when": 1793590097379,
+      "tag": "0012_creator_benefits",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1793590808544,
+      "tag": "0013_areun_club",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1793600497483,
+      "tag": "0014_identity_verification",
       "breakpoints": true
     }
   ]
