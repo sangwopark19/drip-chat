@@ -9,6 +9,7 @@ import { CREATOR_GRADES, gradeInfo, grantStars, InsufficientStarsError, spendSta
 import { POINT_NAME, STAR_NAME } from "@/lib/config";
 import { notify } from "@/lib/notifications";
 import { BULK_GRANT_MAX, parseRecipients } from "@/lib/bulk-recipients";
+import { grantPromotionRewards } from "@/lib/club";
 import { CLUB_TIERS, tierIndex, tierInfo, type ClubTierId } from "@/lib/club-tiers";
 import { grantPoints, InsufficientPointsError, LOT_KIND_LABEL, spendPoints } from "@/lib/points";
 import { suspendAccount } from "./admin-core";
@@ -302,6 +303,8 @@ export async function setClubTier(targetId: string, tier: string, reason: string
   const [before] = await db.select({ tier: user.clubTier, best: user.clubBestTier }).from(user).where(eq(user.id, parsed.data.targetId));
   if (!before) return fail("사용자를 찾을 수 없어요");
   const best = tierIndex(parsed.data.tier) > tierIndex(before.best) ? parsed.data.tier : before.best;
+  // 처음 닿은 등급의 승급 축하를 먼저 준다(대공은 초청으로만 오르므로 이 경로가 유일하다). 한 번만 주므로 다시 지정해도 겹치지 않는다.
+  await grantPromotionRewards(parsed.data.targetId, before.best, parsed.data.tier);
   await db.update(user).set({ clubTier: parsed.data.tier, clubBestTier: best, clubGrace: false }).where(eq(user.id, parsed.data.targetId));
   await logAdminAction(admin, "user", parsed.data.targetId, "club_tier", `${before.tier} → ${parsed.data.tier}${parsed.data.reason ? ` · ${parsed.data.reason}` : ""}`);
   if (tierIndex(parsed.data.tier) > tierIndex(before.tier)) {

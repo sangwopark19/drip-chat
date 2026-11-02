@@ -127,3 +127,22 @@ describe("충전 스텝업", () => {
     assert.deepEqual([await bonusOf(first), await bonusOf(second), await bonusOf(third)], [5000, 6000, 12500]);
   });
 });
+
+describe("친구 초대: 추천인 30일 한도", () => {
+  test("한도에 하나 남은 추천인의 친구 둘이 동시에 첫 결제해도 추천인은 한 번만 받는다", async () => {
+    const referrer = await newUser();
+    // 최근 30일에 보상을 마친 초대 9건(한도 10)
+    for (let i = 0; i < 9; i++) {
+      const done = await newUser();
+      await db.insert(referrals).values({ refereeId: done, referrerId: referrer, rewardedAt: new Date() });
+    }
+    const [a, b] = [await newUser(), await newUser()];
+    await db.insert(referrals).values([
+      { refereeId: a, referrerId: referrer },
+      { refereeId: b, referrerId: referrer },
+    ]);
+    await Promise.all([fulfillOrder(await pendingCharge(a, "drip-1000", 1000)), fulfillOrder(await pendingCharge(b, "drip-1000", 1000))]);
+    assert.equal(await referralGrants(referrer), 1);
+    assert.deepEqual([await referralGrants(a), await referralGrants(b)], [1, 1], "친구는 둘 다 받는다");
+  });
+});

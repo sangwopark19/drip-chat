@@ -101,9 +101,10 @@ export async function POST(req: Request) {
     return errorResponse(400, "단축어는 한 메시지에 하나만 쓸 수 있어요");
   }
 
-  const requestedModel = await resolveModel(body.modelId ?? room.modelId ?? character.recommendedModel);
-  // 아른 클럽 선공개 기간인 모델은 그 등급 이상만 쓴다. 아니면 기본 모델로 답한다.
-  const model = canUseEarlyModel(requestedModel, current.clubTier) ? requestedModel : await resolveModel(null);
+  // 아른 클럽 선공개 기간인 모델은 그 등급 이상만 쓴다. 아니면 쓸 수 있는 기본(또는 다음 순서) 모델로 답한다.
+  const model = await resolveModel(body.modelId ?? room.modelId ?? character.recommendedModel, {
+    allow: (m) => canUseEarlyModel(m, current.clubTier),
+  });
   // 출력량·생각: 사용자가 채팅 설정에서 고른 값 → 캐릭터 권장 최대 출력량(제작자 기본값) 순이고 무료 모델은 1x·빠름이다.
   // 잔액이 '최대' 추가 차감에 못 미치면 차감 전에 낮춘다(prepareReply).
   const requestedOutput = chatOutputSettings({

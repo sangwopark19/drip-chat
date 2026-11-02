@@ -20,7 +20,7 @@ import { sendMail } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
 import { grantPoints, kstDay, shiftDay } from "@/lib/points";
 import { rateLimit, releaseRateLimit } from "@/lib/rate-limit";
-import { getSettings, setSetting } from "@/lib/settings";
+import { claimMonthlyRun, getSettings, MONTHLY_RUN_DAYS } from "@/lib/settings";
 
 /*
  * 아른 클럽(정책안 v2.8 2.4~2.7) 지급·심사. 등급표는 lib/club-tiers.ts.
@@ -59,6 +59,13 @@ async function giveOnce(userId: string, key: string, amount: number, description
   });
 }
 
+/** fromBest(역대 최고) 위로 toTier까지 처음 닿은 등급마다 승급 축하를 한 번씩 준다(결제 승급·운영자 지정 공용) */
+export async function grantPromotionRewards(userId: string, fromBest: string, toTier: string) {
+  for (const t of CLUB_TIERS.slice(tierIndex(fromBest) + 1, tierIndex(toTier) + 1)) {
+    if (t.promotion > 0) await giveOnce(userId, `promotion:${t.id}`, t.promotion, `아른 클럽 ${t.label} 승급 축하`);
+  }
+}
+
 /**
  * 결제 뒤 등급을 다시 본다. 오르기만 하고(내림은 월간 심사), 처음 닿은 등급마다 승급 축하 보상을 한 번 준다.
  * 초청제인 대공은 결제로 오르지 않고, 대공이면 그대로 둔다.
@@ -74,9 +81,7 @@ export async function refreshClubTier(userId: string, now = new Date()) {
   }
   const best = tierIndex(computed) > tierIndex(me.best) ? computed : me.best;
   await db.update(user).set({ clubTier: computed, clubBestTier: best, clubGrace: false }).where(eq(user.id, userId));
-  for (const t of CLUB_TIERS.slice(tierIndex(me.best) + 1, tierIndex(computed) + 1)) {
-    if (t.promotion > 0) await giveOnce(userId, `promotion:${t.id}`, t.promotion, `아른 클럽 ${t.label} 승급 축하`);
-  }
+  await grantPromotionRewards(userId, me.best, computed);
   const info = tierInfo(computed);
   await notify(userId, {
     type: "reward",
@@ -88,45 +93,60 @@ export async function refreshClubTier(userId: string, now = new Date()) {
 }
 
 /**
- * 매월 1일 심사·페이백. 일일 cron이 부르고, 같은 달을 두 번 하지 않도록 운영 설정(clubCheckedMonth)에 남긴다.
- * 1) 심사: 기준 미달이면 유예, 이미 유예 중이면 한 단계 내린다. 2) 지난달 실결제분 월간 페이백(심사 뒤 등급 기준).
+ * 매월 1일 심사·페이백. 일일 cron이 부르고, 1일 실행이 실패하면 3일까지 다시 맡는다(MONTHLY_RUN_DAYS).
+ * 1) 심사: 기준 미달이면 유예, 이미 유예 중이면 한 단계 내린다. '이 달 심사함' 표시(clubCheckedMonth)와 등급 변경을 한 트랜잭션으로 묶어
+ *    중간에 실패하면 모두 되돌아가 다시 심사한다(유예·하향을 두 번 하지 않는다). 알림은 커밋 뒤 보낸다.
+ * 2) 지난달 실결제분 월간 페이백(심사 뒤 등급 기준). 사람마다 club_rewards key로 한 번만 주므로 1~3일 실행마다 빠진 사람만 채운다.
  */
 export async function checkClubMonthly(now = new Date()) {
   const today = kstDay(now);
-  if (!today.endsWith("-01")) return null;
+  if (Number(today.slice(8)) > MONTHLY_RUN_DAYS) return null;
   const month = today.slice(0, 7);
   const { clubCheckedMonth } = await getSettings(["clubCheckedMonth"]);
-  if (clubCheckedMonth === month) return null;
-  await setSetting("clubCheckedMonth", month);
-
-  const members = await db
-    .select({ id: user.id, tier: user.clubTier, grace: user.clubGrace })
-    .from(user)
-    .where(and(ne(user.clubTier, "knight"), ne(user.clubTier, INVITE_ONLY_TIER)));
-  const since = new Date(now.getTime() - CLUB_WINDOW_DAYS * DAY_MS);
-  let lowered = 0;
-  for (const m of members) {
-    const computed = tierForAmount(await paidAmountSince(m.id, since));
-    if (tierIndex(computed) >= tierIndex(m.tier)) {
-      if (m.grace) await db.update(user).set({ clubGrace: false }).where(eq(user.id, m.id));
-      continue;
+  let review: { checked: number; lowered: number } | null = null;
+  if (clubCheckedMonth !== month) {
+    const members = await db
+      .select({ id: user.id, tier: user.clubTier, grace: user.clubGrace })
+      .from(user)
+      .where(and(ne(user.clubTier, "knight"), ne(user.clubTier, INVITE_ONLY_TIER)));
+    const since = new Date(now.getTime() - CLUB_WINDOW_DAYS * DAY_MS);
+    const computed = new Map<string, ClubTierId>();
+    for (const m of members) computed.set(m.id, tierForAmount(await paidAmountSince(m.id, since)));
+    const graced: { id: string; tier: string }[] = [];
+    let lowered = 0;
+    const claimed = await db.transaction(async (tx) => {
+      if (!(await claimMonthlyRun("clubCheckedMonth", month, tx))) return false;
+      for (const m of members) {
+        const c = computed.get(m.id) ?? "knight";
+        if (tierIndex(c) >= tierIndex(m.tier)) {
+          if (m.grace) await tx.update(user).set({ clubGrace: false }).where(eq(user.id, m.id));
+          continue;
+        }
+        if (!m.grace) {
+          await tx.update(user).set({ clubGrace: true }).where(eq(user.id, m.id));
+          graced.push(m);
+          continue;
+        }
+        const down = CLUB_TIERS[tierIndex(m.tier) - 1].id;
+        await tx.update(user).set({ clubTier: down, clubGrace: tierIndex(c) < tierIndex(down) }).where(eq(user.id, m.id));
+        lowered++;
+      }
+      return true;
+    });
+    if (claimed) {
+      review = { checked: members.length, lowered };
+      for (const m of graced) {
+        await notify(m.id, {
+          type: "system",
+          title: `아른 클럽 ${tierInfo(m.tier).label} 등급 유지 기준에 못 미쳤어요`,
+          body: `최근 ${CLUB_WINDOW_DAYS}일 결제가 기준보다 적어 한 달 동안 등급을 그대로 두고, 다음 달 심사에서도 못 미치면 한 단계 내려가요.`,
+          href: "/me/club",
+        }).catch((err) => console.error("[club:notify]", m.id, err));
+      }
     }
-    if (!m.grace) {
-      await db.update(user).set({ clubGrace: true }).where(eq(user.id, m.id));
-      await notify(m.id, {
-        type: "system",
-        title: `아른 클럽 ${tierInfo(m.tier).label} 등급 유지 기준에 못 미쳤어요`,
-        body: `최근 ${CLUB_WINDOW_DAYS}일 결제가 기준보다 적어 한 달 동안 등급을 그대로 두고, 다음 달 심사에서도 못 미치면 한 단계 내려가요.`,
-        href: "/me/club",
-      });
-      continue;
-    }
-    const down = CLUB_TIERS[tierIndex(m.tier) - 1].id;
-    await db.update(user).set({ clubTier: down, clubGrace: tierIndex(computed) < tierIndex(down) }).where(eq(user.id, m.id));
-    lowered++;
   }
-  const paid = await settleMonthlyPayback(shiftMonth(month, -1));
-  return { checked: members.length, lowered, paybacks: paid };
+  const paybacks = await settleMonthlyPayback(shiftMonth(month, -1));
+  return { review, paybacks };
 }
 
 /** 지난달(YYYY-MM) 실결제분 월간 페이백. 페이백 위크 기간 결제는 자작 이상 2배(결제 1건 보너스 합산 25% 이하) */
@@ -148,8 +168,9 @@ async function settleMonthlyPayback(month: string) {
     let payback = r.amount * info.payback;
     const inWeek = weekFrom !== null && weekTo !== null && r.paidAt.getTime() >= weekFrom && r.paidAt.getTime() < weekTo;
     if (inWeek && atLeast(r.tier, PAYBACK_WEEK_MIN_TIER)) {
+      // 페이백 위크로 늘어나는 몫은 상품 보너스·스텝업·기본 페이백과 합쳐 결제 금액의 25%를 넘지 않게 자른다.
       const extra = r.amount * info.payback * (PAYBACK_WEEK_MULTIPLIER - 1);
-      payback += Math.min(extra, Math.max(0, Math.floor(r.amount * BONUS_TOTAL_CAP) - r.bonus));
+      payback += Math.min(extra, Math.max(0, Math.floor(r.amount * BONUS_TOTAL_CAP) - r.bonus - payback));
     }
     const cur = byUser.get(r.userId) ?? { tier: r.tier, total: 0 };
     cur.total += payback;
