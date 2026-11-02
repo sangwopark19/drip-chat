@@ -5,9 +5,9 @@ export type ImageTier = "pro" | "normal";
 
 /** AI 이미지 생성 화면 설정 (서버에서 넘겨받는다) */
 export type WorkspaceConfig = {
-  /** 프로 생성 장당 드립 */
+  /** 문장으로(프로) 장당 드립 */
   proCost: number;
-  /** 일반 생성 장당 드립 (켜진 일반 모델이 없으면 null: 일반 생성을 막는다) */
+  /** 키워드로(일반) 장당 드립 (켜진 일반 모델이 없으면 null: 키워드 방식을 숨긴다) */
   normalCost: number | null;
   /** 성인 이미지를 켤 수 있는 사용자 (노골적 수위 + 성인 인증) */
   canAdult: boolean;
@@ -24,14 +24,18 @@ export type WorkspaceCharacter = {
   status: string;
 };
 
-export type ProForm = {
+/** AI 이미지 만들기 입력. 그림체·인물·구도·장수는 두 방식(문장으로·키워드로)이 같이 쓴다 */
+export type ImageForm = {
+  mode: ImageTier;
   prompt: string;
+  keywords: string[];
   gender: ImageGender;
   style: ImageStyleId;
   aspectRatio: ImageRatio;
   count: number;
-  /** 레퍼런스 이미지 주소 */
+  /** 참고 그림 주소 (문장으로만) */
   reference: string | null;
+  /** 성인 그림 (문장으로만) */
   adult: boolean;
 };
 

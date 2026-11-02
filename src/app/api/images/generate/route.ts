@@ -10,8 +10,8 @@ import { isSuspended } from "@/lib/moderation";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
 
 /*
- * AI 이미지 생성 (AI 이미지 화면·캐릭터 제작 화면, 투킷식 프로·일반 생성).
- * 프로: 프롬프트·성별·스타일·비율·장수(+레퍼런스 이미지)로 그리고 장당 130드립. 일반: 키워드만으로 1장, 가장 싼 일반 모델 가격.
+ * AI 이미지 생성 (AI 이미지 화면·캐릭터 제작 화면). 그림체·인물 성별·구도·장수는 두 방식이 같이 쓴다.
+ * 문장으로(pro): 장면 설명(+참고 그림)으로 그리고 장당 130드립. 키워드로(normal): 키워드로 가장 싼 일반 모델을 쓰고 그 모델 가격.
  * 차감·저장·기록·실패분 환불은 lib/images.ts generateImages가 처리한다.
  * 이미지 한 장에 최대 110초가 걸릴 수 있어 실행 시간을 넉넉히 둔다.
  */
@@ -55,9 +55,9 @@ export async function POST(req: Request) {
   const pro = input.tier === "pro";
   const keywords = input.keywords.filter(Boolean);
 
-  // 프로는 프롬프트, 일반은 키워드가 있어야 한다. 기록에는 성별 표현을 앞에 붙인 프롬프트(일반은 키워드를 이은 것)를 남긴다.
-  if (pro ? !input.prompt || !input.gender : !keywords.length) return error("필수 항목을 모두 입력해 주세요");
-  const prompt = (pro ? [GENDER_TERMS[input.gender], input.prompt] : keywords).filter(Boolean).join(", ").slice(0, IMAGE_PROMPT_MAX);
+  // 문장 방식은 장면 설명, 키워드 방식은 키워드가 있어야 한다. 기록에는 성별 표현을 앞에 붙인 프롬프트(키워드는 쉼표로 이은 것)를 남긴다.
+  if (pro ? !input.prompt : !keywords.length) return error(pro ? "장면을 적어 주세요" : "키워드를 하나 이상 골라 주세요");
+  const prompt = [GENDER_TERMS[input.gender], ...(pro ? [input.prompt] : keywords)].filter(Boolean).join(", ").slice(0, IMAGE_PROMPT_MAX);
 
   // 캐릭터를 고르면 내 캐릭터인지 확인한다 (다른 사람 캐릭터로는 기록하지 않는다).
   let characterId: string | null = null;
@@ -88,13 +88,13 @@ export async function POST(req: Request) {
       cost: tier.cost,
       quality: tier.quality,
       prompt,
-      aspectRatio: pro ? input.aspectRatio : "1:1",
-      count: pro ? input.count : 1,
-      style: pro ? input.style : "",
+      aspectRatio: input.aspectRatio,
+      count: input.count,
+      style: input.style,
       characterId,
       allowAdult: adult,
       reference,
-      description: `AI 이미지 ${pro ? "프로" : "일반"} 생성 ${pro ? input.count : 1}장`,
+      description: `AI 이미지 ${pro ? "문장" : "키워드"} 생성 ${input.count}장`,
     });
     return Response.json({ ...result, prompt });
   } catch (err) {
