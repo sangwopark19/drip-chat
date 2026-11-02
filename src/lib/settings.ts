@@ -39,8 +39,9 @@ export const SETTING_DEFAULTS = {
   /**
    * 성인 대화(성인 인증 + 성인 캐릭터) 장면 이미지 모델: 노출·성행위까지 그대로 그리는 무검열 모델. 비우면 끈다.
    * 방에서 본문 장면 이미지(chat_rooms.inline_images, 새 방은 꺼짐)를 켜면 대화 모델이 답변 중 이미지 자리(<image scene/>)를 고르고 그 자리에 자동으로 그린다.
+   * 2026-11-02 정책안 v2.8에서 성인 본문 이미지(qwen-image-3)를 쓰지 않기로 해 기본은 비운다(관리자 설정에서 다시 고를 수 있다).
    */
-  chatAdultImageModel: "qwen-image-3",
+  chatAdultImageModel: "",
   /**
    * 성인 콘텐츠 수위(adult-content.ts): explicit(노골적) | standard(일반, 결제대행사 계약 기준).
    * 성인 대화의 묘사 규칙, 성인 장면 이미지, 세이프 모드, 성인 전용 이미지 모델을 함께 정한다. 관리자 화면에서만 바꾼다(saveAdultContentLevel).

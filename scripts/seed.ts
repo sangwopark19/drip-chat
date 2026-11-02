@@ -93,6 +93,8 @@ async function main() {
         isDefault: Boolean(m.isDefault),
         enabled: m.enabled ?? true,
         supportsReasoning: true,
+        badge: m.badge ?? "",
+        listCost: m.listCost ?? null,
         sortOrder: i,
       })),
     )

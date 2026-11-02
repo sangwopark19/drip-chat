@@ -1,6 +1,6 @@
 # Drip Chat
 
-나만의 AI 캐릭터를 만들고 몰입감 있는 롤플레이 대화를 나누는 웹 서비스입니다. 구조와 규약은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 배포·운영은 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)에 있습니다.
+나만의 AI 캐릭터를 만들고 몰입감 있는 롤플레이 대화를 나누는 웹 서비스입니다. 구조와 규약은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), 배포·운영은 [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), 앞으로 바꿀 혜택·크리에이터 정책안과 지금 코드의 차이는 [docs/benefit-creator-policy.md](docs/benefit-creator-policy.md)에 있습니다.
 
 운영 주소: https://drip-chat.vercel.app
 
@@ -49,7 +49,7 @@ pnpm dev
 - `pnpm models:sync`는 Venice의 컨텍스트 길이·추론 지원 여부를 갱신하고, AI 원가 계산용 단가(`venice_prices`)를 받아 둡니다. `--add-missing`을 붙이면 아직 없는 모델을 비활성 상태로 추가합니다.
 - Venice 호출마다 원가가 `ai_usage`에 쌓이고, `/admin/costs`에서 기간·용도·모델별 원가와 차감 드립·마진을 봅니다. 환율과 1드립 실수령은 `/admin/settings`에서 바꿉니다.
 - '생각 끄기'(채팅 기본값)는 Venice에 `disable_thinking`으로 보냅니다. 이 값이 듣지 않는 모델(Gemini 3.8·3.6 Flash는 무시해 숨은 추론으로 답변이 잘리고, GLM 5.3 Flash는 400으로 거부)은 대신 `reasoning_effort: low`를 보냅니다(`src/lib/ai/venice-options.ts`의 실측 목록). Venice 모델 정보로는 가릴 수 없어 목록으로 관리합니다. Qwen처럼 생각 끄기가 듣는 모델에 low를 보내면 오히려 생각을 켭니다.
-- 추천답변·요약·자동 심사·이미지 프롬프트 같은 보조 작업은 `VENICE_UTILITY_MODEL`(기본 `deepseek-v4-flash`, 무료 기본 모델과 같음)을 쓰고, 생각(추론)을 끈 채 호출합니다(위 규칙을 따라 GLM 5.3 Flash 같은 목록 모델로 바꾸면 low가 나갑니다). 성인 장면 이미지 프롬프트는 무검열 모델 `VENICE_ADULT_UTILITY_MODEL`(기본 `venice-uncensored-1-2`)이, 태그 프롬프트 이미지 모델(애니메이션 WAI)용 태그는 `VENICE_ADULT_TAG_MODEL`(기본 `gemma-4-uncensored`)이 씁니다.
+- 추천답변·요약·자동 심사·이미지 프롬프트 같은 보조 작업은 `VENICE_UTILITY_MODEL`(기본 `deepseek-v4-flash`. 2026-11부터 사용자 모델 목록에서는 꺼 두고 내부용으로만 씀)을 쓰고, 생각(추론)을 끈 채 호출합니다(위 규칙을 따라 GLM 5.3 Flash 같은 목록 모델로 바꾸면 low가 나갑니다). 성인 장면 이미지 프롬프트는 무검열 모델 `VENICE_ADULT_UTILITY_MODEL`(기본 `venice-uncensored-1-2`)이, 태그 프롬프트 이미지 모델(애니메이션 WAI)용 태그는 `VENICE_ADULT_TAG_MODEL`(기본 `gemma-4-uncensored`)이 씁니다.
 
 ## 환경 변수
 
