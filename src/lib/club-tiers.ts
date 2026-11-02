@@ -23,6 +23,8 @@ export type ClubTier = (typeof CLUB_TIERS)[number];
 
 /** 최근 며칠의 실결제액으로 등급을 정하는지 */
 export const CLUB_WINDOW_DAYS = 90;
+/** 클럽 보상(보너스 드립) 유효기간(일). 이용약관에도 같은 값을 보여 준다 */
+export const CLUB_BONUS_DAYS = 30;
 /** 초청제라 결제액으로 오르지 않는 등급 */
 export const INVITE_ONLY_TIER: ClubTierId = "archduke";
 /** 페이백 위크(E2) 동안 페이백 배수와 대상 최소 등급 */
