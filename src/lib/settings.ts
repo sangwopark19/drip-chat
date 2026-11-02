@@ -155,7 +155,7 @@ export const MONTHLY_RUN_DAYS = 3;
  * 월 단위 작업(파운딩 유지 판정 등)을 이 달 처음 한 번만 맡는다. 맡았으면 true.
  * 작업과 같은 트랜잭션(executor)에서 부르면, 작업이 실패해 되돌아갈 때 '이 달 처리함' 표시도 함께 되돌아가 다시 시도할 수 있다.
  */
-export async function claimMonthlyRun(key: "foundingCheckedMonth", month: string, executor: Executor = db) {
+export async function claimMonthlyRun(key: "foundingCheckedMonth" | "clubCheckedMonth", month: string, executor: Executor = db) {
   const rows = await executor
     .insert(appSettings)
     .values({ key, value: month })

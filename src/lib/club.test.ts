@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { clubRewards, orders, pointTransactions, user } from "@/db/schema";
-import { canUseEarlyModel, checkClubMonthly, claimFreeSceneImage, grantBirthdayRewards, refreshClubTier, touchActivity } from "@/lib/club";
+import { aiModels, clubRewards, orders, pointTransactions, user } from "@/db/schema";
+import { pickModel } from "@/lib/ai/models";
+import { canUseEarlyModel, checkClubMonthly, claimFreeSceneImage, grantBirthdayRewards, grantPromotionRewards, refreshClubTier, touchActivity } from "@/lib/club";
 import { nextTier, tierForAmount } from "@/lib/club-tiers";
 import { kstDay } from "@/lib/points";
 import { setSetting } from "@/lib/settings";
@@ -97,7 +98,9 @@ describe("승급·심사·페이백", () => {
     assert.deepEqual([m.tier, m.grace, l.tier], ["viscount", false, "viscount"]);
     // 페이백: 10만×2% = 2,000 + 위크 추가 2,000(상한 25%−20% = 5,000 안) + 5만×2% = 1,000
     assert.deepEqual(await rewards(member), [[`payback:${lastMonth}`, 5_000]]);
-    assert.equal(await checkClubMonthly(firstDay), null, "같은 달은 한 번만");
+    const again = await checkClubMonthly(firstDay);
+    assert.deepEqual(again, { review: null, paybacks: 0 }, "같은 달 심사는 한 번만, 페이백은 이미 준 사람을 건너뛴다");
+    assert.equal(await checkClubMonthly(new Date(firstDay.getTime() + 4 * DAY)), null, "4일부터는 하지 않는다");
     await setSetting("paybackWeekStart", "");
     await setSetting("paybackWeekEnd", "");
   });
@@ -143,5 +146,73 @@ describe("생일·무료 이미지·선공개·웰컴백", () => {
     await setSetting("welcomeBackEnabled", false);
     const tx = await db.select().from(pointTransactions).where(and(eq(pointTransactions.userId, id)));
     assert.equal(tx.length, 0, "혜택은 출석할 때 받는다");
+  });
+});
+
+describe("Codex 리뷰 반영", () => {
+  const lastMonthOf = () => {
+    const d = new Date(`${kstDay().slice(0, 7)}-01T00:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() - 1);
+    return d.toISOString().slice(0, 7);
+  };
+
+  test("페이백 위크로 늘어나는 몫은 기본 페이백까지 합쳐 25%를 넘지 않는다", async () => {
+    const lastMonth = lastMonthOf();
+    const weekDay = `${lastMonth}-12`;
+    const id = await newUser({ clubTier: "viscount", clubBestTier: "viscount" });
+    // 10만 원·상품 보너스 2.4만(24%): 기본 페이백 2%(2,000)만으로 상한을 넘으므로 위크 추가분은 0
+    await paid(id, 100_000, new Date(`${weekDay}T12:00:00+09:00`), "mock", 24_000);
+    await setSetting("paybackWeekStart", weekDay);
+    await setSetting("paybackWeekEnd", weekDay);
+    await setSetting("clubCheckedMonth", "");
+    await checkClubMonthly(new Date(`${kstDay().slice(0, 7)}-02T03:00:00+09:00`));
+    assert.deepEqual(await rewards(id), [[`payback:${lastMonth}`, 2_000]]);
+    await setSetting("paybackWeekStart", "");
+    await setSetting("paybackWeekEnd", "");
+  });
+
+  test("운영자가 대공으로 초청하면 처음 닿은 등급들의 승급 축하를 한 번씩 준다", async () => {
+    const id = await newUser({ clubTier: "duke", clubBestTier: "duke" });
+    await grantPromotionRewards(id, "duke", "archduke");
+    await grantPromotionRewards(id, "duke", "archduke");
+    assert.deepEqual(await rewards(id), [["promotion:archduke", 300_000]]);
+  });
+
+  test("선공개 모델을 못 쓰는 등급은 요청 모델도 기본 모델 대체도 선공개를 건너뛴다", async () => {
+    await db.update(aiModels).set({ isDefault: false });
+    await db.insert(aiModels).values([
+      { id: "t-early", name: "선공개", cost: 10, isDefault: true, sortOrder: -2, earlyTier: "duke", earlyUntil: new Date(Date.now() + 30 * DAY) },
+      { id: "t-open", name: "공개", cost: 10, sortOrder: -1 },
+    ]);
+    const enabled = await db.select().from(aiModels).where(and(eq(aiModels.enabled, true), inArray(aiModels.id, ["t-early", "t-open"]))).orderBy(aiModels.sortOrder);
+    const allow = (tier: string) => (m: typeof aiModels.$inferSelect) => canUseEarlyModel(m, tier);
+    assert.equal(pickModel(enabled, "t-early", allow("baron"))?.id, "t-open", "요청한 선공개 모델 대신 공개 모델");
+    assert.equal(pickModel(enabled, null, allow("baron"))?.id, "t-open", "기본 모델이 선공개여도 공개 모델로");
+    assert.equal(pickModel(enabled, "t-early", allow("duke"))?.id, "t-early");
+    await db.delete(aiModels).where(inArray(aiModels.id, ["t-early", "t-open"]));
+  });
+
+  test("월간 심사가 중간에 실패하면 '이 달 심사함' 표시도 되돌아가 다음 날 다시 심사한다", async () => {
+    await setSetting("clubCheckedMonth", "");
+    const firstDay = new Date(`${kstDay().slice(0, 7)}-01T03:00:00+09:00`);
+    const id = await newUser({ clubTier: "earl", clubBestTier: "earl" });
+    const real = getDb() as unknown as { transaction: (fn: (tx: unknown) => Promise<unknown>) => Promise<unknown> };
+    const original = real.transaction;
+    real.transaction = (fn) =>
+      original.call(real, async (tx: unknown) => {
+        await fn(tx);
+        throw new Error("boom");
+      });
+    try {
+      await assert.rejects(checkClubMonthly(firstDay));
+    } finally {
+      real.transaction = original;
+    }
+    const [mid] = await db.select({ grace: user.clubGrace }).from(user).where(eq(user.id, id));
+    assert.equal(mid.grace, false, "실패한 심사는 유예를 남기지 않는다");
+    const result = await checkClubMonthly(new Date(firstDay.getTime() + DAY));
+    assert.ok(result?.review, "2일에 다시 심사한다");
+    const [done] = await db.select({ grace: user.clubGrace }).from(user).where(eq(user.id, id));
+    assert.equal(done.grace, true);
   });
 });

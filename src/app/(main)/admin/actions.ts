@@ -50,6 +50,7 @@ export async function updateModel(input: z.input<typeof modelSchema>): Promise<A
   const [existing] = await db.select({ isDefault: aiModels.isDefault }).from(aiModels).where(eq(aiModels.id, id));
   if (!existing) return fail("모델을 찾을 수 없어요");
   if (values.isDefault && !values.enabled) return fail("기본 모델은 활성화되어 있어야 해요");
+  if (values.isDefault && values.earlyTier) return fail("기본 모델은 아른 클럽 선공개로 둘 수 없어요");
   if (existing.isDefault && !values.isDefault) return fail("기본 모델은 하나 있어야 해요. 다른 모델을 기본으로 지정하세요");
 
   await db.transaction(async (tx) => {
