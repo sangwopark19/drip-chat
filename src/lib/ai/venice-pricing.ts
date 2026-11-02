@@ -38,8 +38,8 @@ function veniceBaseUrl() {
 
 const usd = (rate: { usd?: number } | undefined) => (typeof rate?.usd === "number" && Number.isFinite(rate.usd) ? rate.usd : undefined);
 
-/** 단가표로 원가(USD)를 계산한다. 모델 유형에 필요한 단가가 없으면 null. */
-export function priceUsd(price: PriceRow, amounts: UsageAmounts): number | null {
+/** 단가표로 원가(USD)를 계산한다. 모델 유형에 필요한 단가가 없으면 null. quality는 이미지 요청에 보낸 품질(없으면 high). */
+export function priceUsd(price: PriceRow, amounts: UsageAmounts, quality?: string): number | null {
   const p = price.pricing;
   switch (price.type) {
     case "text": {
@@ -68,11 +68,11 @@ export function priceUsd(price: PriceRow, amounts: UsageAmounts): number | null 
     }
     case "image":
     case "upscale": {
-      const each = defaultQuality(p) ?? usd(p.resolutions?.[IMAGE_RESOLUTION]) ?? usd(p.generation) ?? firstResolution(p);
+      const each = qualityPrice(p, quality) ?? usd(p.resolutions?.[IMAGE_RESOLUTION]) ?? usd(p.generation) ?? firstResolution(p);
       return each === undefined ? null : each * amounts.units;
     }
     case "inpaint": {
-      const each = defaultQuality(p) ?? usd(p.resolutions?.[IMAGE_RESOLUTION]) ?? usd(p.inpaint) ?? firstResolution(p);
+      const each = qualityPrice(p, quality) ?? usd(p.resolutions?.[IMAGE_RESOLUTION]) ?? usd(p.inpaint) ?? firstResolution(p);
       if (each === undefined) return null;
       // 참조 그림 1장을 넣는다 (included장까지는 기본 가격에 포함).
       const extraImages = Math.max(0, 1 - (p.inputImages?.included ?? 0));
@@ -83,9 +83,9 @@ export function priceUsd(price: PriceRow, amounts: UsageAmounts): number | null 
   }
 }
 
-/** 품질별 가격이 있는 모델은 quality를 보내지 않으면 기본 품질(high)로 청구된다 (Venice 이미지 편집 문서). */
-function defaultQuality(p: VenicePricing) {
-  return usd(p.quality?.[IMAGE_RESOLUTION]?.high);
+/** 품질별 가격이 있는 모델은 보낸 quality로, 보내지 않으면 기본 품질(high)로 청구된다 (Venice 이미지 편집 문서). */
+function qualityPrice(p: VenicePricing, quality = "high") {
+  return usd(p.quality?.[IMAGE_RESOLUTION]?.[quality]);
 }
 
 function firstResolution(p: VenicePricing) {

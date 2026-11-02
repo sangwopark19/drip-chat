@@ -3,10 +3,10 @@ import { DripMark } from "@/components/brand/logo";
 import { listEnabledModels } from "@/lib/ai/models";
 import { sceneEditModels } from "@/lib/chat/scene-image";
 import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
-import { listImageModels } from "@/lib/images";
+import { imageTierPrices } from "@/lib/images";
 import { firstPayTestMode, paymentProviderFor } from "@/lib/payments";
 import { getAutoRecharge, getBillingCardSummary } from "@/lib/queries/wallet";
-import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { getCurrentUser } from "@/lib/session";
 import { getSetting } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { AutoRechargeForm } from "./auto-recharge-form";
@@ -20,11 +20,11 @@ import { StoreSection } from "./section";
 export async function ChargeTab({ userId }: { userId: string }) {
   const viewer = await getCurrentUser();
   const provider = paymentProviderFor(viewer);
-  const [autoRecharge, card, models, imageModels, editModels, editCost] = await Promise.all([
+  const [autoRecharge, card, models, imagePrices, editModels, editCost] = await Promise.all([
     getAutoRecharge(userId),
     provider === "firstpay" ? getBillingCardSummary(userId) : null,
     listEnabledModels(),
-    listImageModels({ allowAdult: canSeeAdult(viewer) }),
+    imageTierPrices(),
     sceneEditModels(),
     getSetting("chatImageEditCost"),
   ]);
@@ -112,7 +112,7 @@ export async function ChargeTab({ userId }: { userId: string }) {
         />
       </StoreSection>
 
-      <CostGuide models={models} imageModels={imageModels} sceneEditCost={editModels.length ? editCost : null} />
+      <CostGuide models={models} imagePrices={imagePrices} sceneEditCost={editModels.length ? editCost : null} />
     </div>
   );
 }

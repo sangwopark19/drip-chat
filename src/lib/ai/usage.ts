@@ -60,6 +60,8 @@ export type UsageRecord = UsageTag & {
   completionTokens?: number;
   /** 이미지 장수, TTS 글자 수 */
   units?: number;
+  /** 이미지 요청에 보낸 품질 (품질별 가격이 있는 모델의 원가 계산용) */
+  quality?: string;
   /** Venice가 응답에 적은 청구액 (있으면 단가 계산보다 우선) */
   reportedUsd?: number | null;
   /** false: Venice가 청구하지 않은 실패 (원가 0) */
@@ -119,7 +121,7 @@ async function usageCost(entry: UsageRecord, amounts: Parameters<typeof priceUsd
   }
   if (entry.billed === false) return { usdCost: 0, costSource: "unbilled" };
   const price = (await loadPrices()).get(entry.modelId);
-  const usd = price ? priceUsd(price, amounts) : null;
+  const usd = price ? priceUsd(price, amounts, entry.quality) : null;
   return usd === null ? { usdCost: null, costSource: null } : { usdCost: usd, costSource: "price" };
 }
 
