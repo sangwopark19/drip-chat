@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
-import { and, eq, lt, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, ne, sql } from "drizzle-orm";
 import { safeNext } from "@/components/auth/safe-next";
 import { db } from "@/db";
 import { identityVerifications, user } from "@/db/schema";
@@ -177,7 +177,7 @@ function isUniqueViolation(err: unknown) {
   return codeOf(err) === "23505" || codeOf((err as { cause?: unknown } | null)?.cause) === "23505";
 }
 
-/** 만료 30일·7일 전 알림 (매일 cron). 보낸 수를 돌려준다 */
+/** 만료 30일·7일 전 알림 (매일 cron, 탈퇴 대기 중인 계정은 빼고). 보낸 수를 돌려준다 */
 export async function remindAdultVerificationExpiry(today = kstDay()) {
   let sent = 0;
   for (const days of EXPIRY_REMINDER_DAYS) {
@@ -185,7 +185,7 @@ export async function remindAdultVerificationExpiry(today = kstDay()) {
     const rows = await db
       .select({ id: user.id })
       .from(user)
-      .where(sql`(${adultExpiresAtSql} at time zone 'Asia/Seoul')::date = ${target}::date`);
+      .where(and(isNull(user.deletionRequestedAt), sql`(${adultExpiresAtSql} at time zone 'Asia/Seoul')::date = ${target}::date`));
     for (const row of rows) {
       await notify(row.id, {
         type: "system",
