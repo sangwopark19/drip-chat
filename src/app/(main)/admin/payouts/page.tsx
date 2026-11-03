@@ -61,12 +61,16 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
               {items.map((p) => (
                 <TableRow key={p.id}>
                   <TableCell className="px-4">
-                    <div className="flex flex-col gap-0.5">
-                      <UserCell id={p.userId} name={p.userName} email={p.userEmail} />
-                      <span className="text-[11px] text-muted-foreground">
-                        {gradeInfo(p.creatorGrade).label} · 현재 잔액 {num(p.balance)} {STAR_NAME}
-                      </span>
-                    </div>
+                    {p.userId && p.userName ? (
+                      <div className="flex flex-col gap-0.5">
+                        <UserCell id={p.userId} name={p.userName} email={p.userEmail} />
+                        <span className="text-[11px] text-muted-foreground">
+                          {gradeInfo(p.creatorGrade ?? "").label} · 현재 잔액 {num(p.balance ?? 0)} {STAR_NAME}
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground">탈퇴한 회원</span>
+                    )}
                   </TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{num(p.stars)}</TableCell>
                   <TableCell className="text-right tabular-nums">
@@ -86,7 +90,7 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
                           variant="default"
                           confirm={{
                             title: "지급 완료 처리",
-                            description: `${p.userName}님에게 ${num(p.net > 0 ? p.net : p.stars * STAR_WON)}원(원천징수 ${num(p.withholding)}원 뺀 금액)을 송금한 뒤에 눌러 주세요. 크리에이터에게 지급 알림이 가요.`,
+                            description: `${p.userName ?? "탈퇴한 회원"}님에게 ${num(p.net > 0 ? p.net : p.stars * STAR_WON)}원(원천징수 ${num(p.withholding)}원 뺀 금액)을 송금한 뒤에 눌러 주세요. 크리에이터에게 지급 알림이 가요.`,
                             confirmLabel: "지급 완료",
                           }}
                           note={{ label: "운영 메모", placeholder: "송금 일자·참조 번호 등" }}

@@ -10,6 +10,7 @@ import type { AdultContentLevel } from "@/lib/adult-content";
 import { auth } from "@/lib/auth";
 import { adultVerificationExpiresAt, isAdultVerificationValid } from "@/lib/identity/policy";
 import { getAdultContentLevel } from "@/lib/settings";
+import { withdrawalDeadline } from "@/lib/withdrawal";
 
 export type CurrentUser = {
   id: string;
@@ -38,11 +39,8 @@ export type CurrentUser = {
   emailVerified: boolean;
 };
 
-/**
- * 요청마다 한 번만 세션을 읽는다 (Data Access Layer).
- * 포인트처럼 자주 바뀌는 값은 세션 캐시가 아니라 DB에서 다시 읽는다.
- */
-export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+/** 요청마다 한 번만 세션과 회원 행을 읽는다 */
+const getSessionRow = cache(async () => {
   // 세션·DB 조회는 항상 요청 시점에 실행한다 (Cache Components 프리렌더 제외).
   await connection();
   // 서버 컴포넌트에서는 쿠키를 쓸 수 없으므로 세션 연장은 하지 않고 읽기만 한다.
@@ -50,7 +48,17 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const session = await auth.api.getSession({ headers: await headers(), query: { disableRefresh: true } });
   if (!session) return null;
   const [row] = await db.select().from(user).where(eq(user.id, session.user.id));
-  if (!row) return null;
+  return row ?? null;
+});
+
+/**
+ * 요청마다 한 번만 세션을 읽는다 (Data Access Layer).
+ * 포인트처럼 자주 바뀌는 값은 세션 캐시가 아니라 DB에서 다시 읽는다.
+ * 탈퇴 대기 중인 계정은 로그인하지 않은 것으로 본다(대기 화면은 getPendingWithdrawal).
+ */
+export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  const row = await getSessionRow();
+  if (!row || row.deletionRequestedAt) return null;
   return {
     id: row.id,
     name: row.name,
@@ -73,6 +81,13 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     lastNoticeReadAt: row.lastNoticeReadAt,
     emailVerified: row.emailVerified,
   };
+});
+
+/** 탈퇴 대기 중인 계정으로 로그인했으면 그 계정 (대기 화면·캐릭터 내려받기 전용) */
+export const getPendingWithdrawal = cache(async () => {
+  const row = await getSessionRow();
+  if (!row?.deletionRequestedAt) return null;
+  return { id: row.id, name: row.name, email: row.email, requestedAt: row.deletionRequestedAt, deadline: withdrawalDeadline(row.deletionRequestedAt) };
 });
 
 export async function requireUser(callbackPath?: string) {

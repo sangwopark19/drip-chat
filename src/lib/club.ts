@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, isNotNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { chatRooms, characters, clubRewards, orders, rateLimits, user } from "@/db/schema";
 import { APP_NAME, BONUS_TOTAL_CAP, POINT_NAME } from "@/lib/config";
@@ -212,6 +212,7 @@ export async function grantBirthdayRewards(now = new Date()) {
       and(
         ne(user.clubTier, "knight"),
         isNotNull(user.birthDate),
+        isNull(user.deletionRequestedAt),
         or(...days.map((d) => sql`right(${user.birthDate}, 5) = ${d}`)),
       ),
     );
@@ -295,6 +296,7 @@ export async function sendWelcomeBackMails(now = new Date(), limit = 500) {
       and(
         eq(user.marketingConsent, true),
         lt(user.lastActiveAt, cutoff),
+        isNull(user.deletionRequestedAt),
         or(sql`${user.welcomeBackNotifiedAt} is null`, sql`${user.welcomeBackNotifiedAt} < ${user.lastActiveAt}`),
       ),
     )
@@ -339,7 +341,7 @@ export async function sendAnniversaryCards(now = new Date()) {
     const joined = await db
       .select({ id: user.id })
       .from(user)
-      .where(and(gte(user.createdAt, dayStart(day)), lt(user.createdAt, dayStart(shiftDay(day, 1)))));
+      .where(and(gte(user.createdAt, dayStart(day)), lt(user.createdAt, dayStart(shiftDay(day, 1))), isNull(user.deletionRequestedAt)));
     for (const u of joined) {
       sent++;
       await notify(u.id, { type: "reward", title: `가입한 지 ${years}년이 됐어요`, body: `${APP_NAME}에서 늘 함께해 줘서 고마워요.`, href: "/me" });
@@ -352,7 +354,15 @@ export async function sendAnniversaryCards(now = new Date()) {
       .select({ userId: chatRooms.userId, characterId: chatRooms.characterId, name: characters.name })
       .from(chatRooms)
       .innerJoin(characters, eq(characters.id, chatRooms.characterId))
-      .where(and(gte(chatRooms.createdAt, dayStart(day)), lt(chatRooms.createdAt, dayStart(shiftDay(day, 1))), gte(chatRooms.lastMessageAt, recent)));
+      // 제작자가 지웠거나 탈퇴를 신청한 캐릭터는 이어서 대화할 수 없으니 기념일도 챙기지 않는다.
+      .where(
+        and(
+          gte(chatRooms.createdAt, dayStart(day)),
+          lt(chatRooms.createdAt, dayStart(shiftDay(day, 1))),
+          gte(chatRooms.lastMessageAt, recent),
+          eq(characters.status, "published"),
+        ),
+      );
     const seen = new Set<string>();
     for (const r of rooms) {
       const key = `${r.userId}:${r.characterId}`;

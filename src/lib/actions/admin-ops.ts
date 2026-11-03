@@ -47,6 +47,11 @@ export async function processPayout(id: string, decision: "paid" | "rejected", a
     .returning({ userId: payoutRequests.userId, stars: payoutRequests.stars });
   if (!row) return fail("이미 처리된 신청이에요");
 
+  // 탈퇴로 계정이 지워진 신청은 돌려줄 곳·알릴 곳이 없어 상태만 바꾼다.
+  if (!row.userId) {
+    refresh();
+    return ok(undefined);
+  }
   const amount = `${row.stars.toLocaleString()} ${STAR_NAME}`;
   if (parsed.data.decision === "rejected") {
     await grantStars(row.userId, row.stars, "refund", `정산 신청 반려 환급: ${parsed.data.adminNote}`);

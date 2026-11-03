@@ -103,8 +103,15 @@
     {
       "idx": 14,
       "version": "7",
-      "when": 1793600497483,
-      "tag": "0014_identity_verification",
+      "when": 1793671814351,
+      "tag": "0014_withdrawal_grace",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1793682701160,
+      "tag": "0015_identity_verification",
       "breakpoints": true
     }
   ]

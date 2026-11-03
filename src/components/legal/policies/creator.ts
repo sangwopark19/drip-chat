@@ -9,6 +9,7 @@ import {
   PAYOUT_MIN_STARS,
   POINT_NAME,
   STAR_NAME,
+  WITHDRAWAL_GRACE_DAYS,
 } from "@/lib/config";
 import { CREATOR_GRADES, EXCLUSIVE_BONUS_RATE, EXCLUSIVE_NEW_BONUS_RATE, EXCLUSIVE_NEW_DAYS, FOUNDING_BONUS_RATE } from "@/lib/creator-rates";
 import type { Policy } from "./types";
@@ -70,7 +71,8 @@ export const creator: Policy = {
       blocks: [
         [
           "크리에이터에게 불리한 변경은 시행 60일 전에 알려요. 배분율을 낮출 때는 알린 뒤 6개월 동안 지금 배분율을 그대로 적용해요.",
-          "데이터 이동권: 내 캐릭터의 설정·프롬프트·시작 상황·로어북을 언제든 파일로 내려받을 수 있어요(캐릭터 관리 화면). 제재로 이용이 정지된 뒤에도 30일 동안 요청하면 내 캐릭터 데이터를 보내 드려요. 탈퇴하면 캐릭터가 바로 삭제되니 탈퇴 전에 내려받아 주세요.",
+          `데이터 이동권: 내 캐릭터의 설정·프롬프트·시작 상황·로어북을 언제든 파일로 내려받을 수 있어요(캐릭터 관리 화면). 제재로 이용이 정지된 뒤에도 30일 동안 요청하면 내 캐릭터 데이터를 보내 드려요. 탈퇴를 신청한 뒤에도 ${WITHDRAWAL_GRACE_DAYS}일 탈퇴 대기 동안 다시 로그인하면 대기 화면에서 내려받을 수 있어요.`,
+          `탈퇴 대기 중에는 캐릭터가 비공개로 바뀌어 새 수익이 생기지 않고, 계정이 삭제되면 남은 ${STAR_NAME}도 사라져요. 정산은 탈퇴를 신청하기 전에 해 주세요. 계정이 삭제되면 캐릭터 설정도 지우고, 다른 이용자의 대화방에는 지난 대화와 캐릭터 이름만 남겨요.`,
           "캐릭터의 저작권은 크리에이터에게 있어요. 회사는 서비스 안에서 노출·홍보하는 범위에서만 써요.",
           "ICONS IP 사업화 트랙으로 굿즈를 만들 때도 저작권은 크리에이터가 갖고, 회사와 제휴사는 기간을 정한 상품화 이용권만 받아요. 조건과 로열티는 별도 계약으로 정해요.",
         ],

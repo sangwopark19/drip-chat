@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, countDistinct, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, count, countDistinct, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import {
@@ -19,6 +19,7 @@ import {
 } from "@/db/schema";
 import type { BadgeView, GradeView } from "@/components/badges/user-badge";
 import { atLeast } from "@/lib/club-tiers";
+import { WITHDRAWN_CREATOR_ID } from "@/lib/config";
 import { activeCreatorIds, type FoundingStatus } from "@/lib/founding";
 import { blockedUserIds } from "@/lib/moderation";
 import { kstDay, shiftDay } from "@/lib/points";
@@ -60,7 +61,8 @@ export async function getCreatorProfile(id: string, viewer: CurrentUser | null) 
       supporterBadge: user.supporterBadge,
     })
     .from(user)
-    .where(eq(user.id, id));
+    // 탈퇴 대기 중인 계정과 탈퇴한 크리에이터 시스템 계정은 프로필을 보여 주지 않는다.
+    .where(and(eq(user.id, id), isNull(user.deletionRequestedAt), ne(user.id, WITHDRAWN_CREATOR_ID)));
   if (!creator) return null;
 
   const isSelf = viewer?.id === id;

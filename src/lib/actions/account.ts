@@ -6,16 +6,17 @@ import { headers } from "next/headers";
 import { APIError } from "better-auth/api";
 import { z } from "zod";
 import { db } from "@/db";
-import { account, deletedAccounts, user } from "@/db/schema";
+import { account, user } from "@/db/schema";
 import { authErrorMessage } from "@/components/auth/auth-error";
 import { PASSWORD_MAX } from "@/components/me/limits";
 import { WITHDRAWAL_CONFIRM_TEXT, WITHDRAWAL_DETAIL_MAX, WITHDRAWAL_REASONS } from "@/components/settings/withdrawal-reasons";
-import { auth, emailHash } from "@/lib/auth";
+import { auth } from "@/lib/auth";
 import { APP_NAME } from "@/lib/config";
 import { NOTIFICATION_TYPES, notify, type NotificationType } from "@/lib/notifications";
 import { kstDay } from "@/lib/points";
 import { rateLimit } from "@/lib/rate-limit";
-import { getCurrentUser } from "@/lib/session";
+import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
+import { requestWithdrawal, restoreWithdrawal } from "@/lib/withdrawal";
 import { fail, ok, type ActionResult } from "./result";
 
 // ── 알림 설정 ───────────────────────────────────────────────────────────
@@ -108,11 +109,13 @@ async function hasPassword(userId: string) {
   return Boolean(row);
 }
 
+/** 비밀번호 없이 탈퇴할 때 세션이 이만큼 안에 로그인한 것이어야 한다 (Better Auth freshAge 기본값과 같다) */
+const FRESH_SESSION_MS = 24 * 60 * 60 * 1000;
+
 /**
- * Better Auth deleteUser로 탈퇴한다.
+ * 탈퇴를 신청한다. 바로 지우지 않고 WITHDRAWAL_GRACE_DAYS 동안 탈퇴 대기로 두며(lib/withdrawal.ts), 모든 기기에서 로그아웃된다.
  * - 비밀번호가 있는 계정: 비밀번호를 확인한다.
- * - 소셜 가입 계정: 확인 문구를 입력받고, Better Auth가 세션 신선도(로그인 후 24시간 이내)를 확인한다.
- * 탈퇴 이력(이메일 해시)은 auth.ts beforeDelete가 남기고, 여기서는 사유만 덧붙인다.
+ * - 소셜 가입 계정: 확인 문구를 입력받고, 로그인한 지 24시간이 지나지 않은 세션인지 확인한다.
  */
 export async function deleteAccount(input: z.input<typeof deleteSchema>): Promise<ActionResult> {
   const current = await getCurrentUser();
@@ -129,7 +132,14 @@ export async function deleteAccount(input: z.input<typeof deleteSchema>): Promis
   }
 
   try {
-    await auth.api.deleteUser({ body: withPassword ? { password } : {}, headers: await headers() });
+    if (withPassword) {
+      await auth.api.verifyPassword({ body: { password: password ?? "" }, headers: await headers() });
+    } else {
+      const session = await auth.api.getSession({ headers: await headers(), query: { disableRefresh: true } });
+      if (!session || Date.now() - new Date(session.session.createdAt).getTime() >= FRESH_SESSION_MS) {
+        return fail(authErrorMessage({ code: "SESSION_EXPIRED" }));
+      }
+    }
   } catch (err) {
     if (err instanceof APIError) {
       const body = (err.body ?? {}) as { code?: string; message?: string };
@@ -140,10 +150,19 @@ export async function deleteAccount(input: z.input<typeof deleteSchema>): Promis
   }
 
   const label = WITHDRAWAL_REASONS.find((r) => r.value === reason)?.label ?? reason;
-  await db
-    .update(deletedAccounts)
-    .set({ reason: detail ? `${label}: ${detail}` : label })
-    .where(eq(deletedAccounts.emailHash, emailHash(current.email)))
-    .catch((err) => console.error("[deleteAccount] reason", err));
+  try {
+    await requestWithdrawal(current.id, detail ? `${label}: ${detail}` : label);
+  } catch (err) {
+    console.error("[deleteAccount]", err);
+    return fail("탈퇴를 처리하지 못했어요. 잠시 후 다시 시도해 주세요");
+  }
+  return ok(undefined);
+}
+
+/** 탈퇴 대기 화면에서 탈퇴를 철회한다 */
+export async function cancelWithdrawal(): Promise<ActionResult> {
+  const pending = await getPendingWithdrawal();
+  if (!pending) return fail("탈퇴 대기 중인 계정이 아니에요");
+  if (!(await restoreWithdrawal(pending.id))) return fail("탈퇴를 철회하지 못했어요. 잠시 후 다시 시도해 주세요");
   return ok(undefined);
 }
