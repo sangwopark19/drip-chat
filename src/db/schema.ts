@@ -690,7 +690,14 @@ export const messages = pgTable(
     editedAt: timestamp("edited_at", { withTimezone: true, precision: 3 }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("messages_room_idx").on(t.roomId, t.createdAt), index("messages_created_idx").on(t.createdAt)],
+  (t) => [
+    index("messages_room_idx").on(t.roomId, t.createdAt),
+    index("messages_created_idx").on(t.createdAt),
+    // 저장소 정리가 음성 파일을 아직 쓰는 메시지를 찾는다(분기한 방은 원래 방의 음성 주소를 복사한다, lib/storage-cleanup.ts).
+    index("messages_audio_url_idx")
+      .on(sql`(${t.audio}->>'url')`)
+      .where(sql`${t.audio} is not null`),
+  ],
 ).enableRLS();
 
 /**

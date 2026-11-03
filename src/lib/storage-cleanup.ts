@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, inArray, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { db } from "@/db";
 import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, storageDeletions, user } from "@/db/schema";
 import type { Executor } from "@/lib/points";
@@ -9,7 +9,7 @@ import { storage, storageKeyOf } from "@/lib/storage";
  * 저장소 파일 정리. 행을 지우거나 이미지를 바꾸는 쪽은 놓은 파일을 대기열(storage_deletions)에 쌓기만 하고,
  * 매일 정기 작업(purgeStorageDeletions)이 저장소에서 지운다. 저장소 요청을 트랜잭션 밖으로 빼고, 실패하면 다음 날 다시 지우려고
  * 이렇게 한다(자동 충전 카드의 purgeRemovedBillingCards와 같은 방식).
- * - 파일 하나: 같은 파일을 여러 행이 함께 쓸 수 있다(캐릭터 복제, 임시 저장 내역, AI 이미지 앨범과 캐릭터 에셋, 분기한 대화방의 장면 이미지).
+ * - 파일 하나: 같은 파일을 여러 행이 함께 쓸 수 있다(캐릭터 복제, 임시 저장 내역, AI 이미지 앨범과 캐릭터 에셋, 분기한 대화방의 장면 이미지·음성).
  *   지울 때 usedKeys가 보는 곳 중 하나라도 그 주소를 쓰면 대기열에서만 빼고 파일은 둔다. 그 행이 주소를 놓을 때 다시 쌓인다.
  * - 폴더(/로 끝남): 탈퇴 계정의 업로드·AI 이미지 폴더, 지운 대화방의 음성 폴더. 폴더 안 파일을 모두 읽어 같은 기준으로 지운다.
  * 시드 이미지(/seed/)·외부 주소는 저장소 파일이 아니라 쌓지 않는다(storageKeyOf). 알림 썸네일(notifications.image_url)과
@@ -20,8 +20,6 @@ import { storage, storageKeyOf } from "@/lib/storage";
 const PURGE_ROWS = 200;
 /** 쓰는 곳을 한 번에 확인하는 파일 수 */
 const CHECK_BATCH = 100;
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const chunks = <T>(items: T[], size: number) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 
@@ -58,7 +56,10 @@ export async function queueStorageFolders(tx: Executor, folders: string[]) {
   await queueKeys(tx, folders.map((f) => (f.endsWith("/") ? f : `${f}/`)));
 }
 
-/** 지우려는 내 대화방의 장면 이미지와 음성 폴더를 쌓는다. 방을 지우기 전에 부른다(지우지 못해도 방이 쓰는 파일은 정기 작업이 남긴다) */
+/**
+ * 지우려는 내 대화방의 장면 이미지·음성과 음성 폴더를 쌓는다. 방을 지우기 전에 부른다(지우지 못해도 방이 쓰는 파일은 정기 작업이 남긴다).
+ * 분기한 방은 원래 방의 장면 이미지·음성 주소를 그대로 복사하므로, 다른 방 폴더에 있는 파일도 주소로 쌓는다.
+ */
 export async function queueRoomFiles(tx: Executor, userId: string, roomIds: string[]) {
   if (!roomIds.length) return;
   const rooms = await tx
@@ -67,11 +68,11 @@ export async function queueRoomFiles(tx: Executor, userId: string, roomIds: stri
     .where(and(eq(chatRooms.userId, userId), inArray(chatRooms.id, roomIds)));
   if (!rooms.length) return;
   const ids = rooms.map((r) => r.id);
-  const attached = await tx
-    .select({ attachments: messages.attachments })
+  const media = await tx
+    .select({ attachments: messages.attachments, audio: messages.audio })
     .from(messages)
-    .where(and(inArray(messages.roomId, ids), sql`${messages.attachments} <> '[]'::jsonb`));
-  await queueStorageDeletion(tx, attached.flatMap((m) => m.attachments.map((a) => a.url)));
+    .where(and(inArray(messages.roomId, ids), or(sql`${messages.attachments} <> '[]'::jsonb`, isNotNull(messages.audio))));
+  await queueStorageDeletion(tx, media.flatMap((m) => [...m.attachments.map((a) => a.url), m.audio?.url]));
   await queueStorageFolders(tx, ids.map(roomStorageFolder));
 }
 
@@ -83,13 +84,16 @@ async function queueKeys(tx: Executor, keys: string[]) {
     .onConflictDoNothing();
 }
 
+/** 메시지 음성 주소 (부분 인덱스 messages_audio_url_idx와 같은 식) */
+const MESSAGE_AUDIO_URL = sql<string>`${messages.audio}->>'url'`;
+
 /** jsonb 배열 열이 items 중 하나라도 담고 있는지 */
 const containsAny = (column: SQLWrapper, items: unknown[]): SQL | undefined =>
   or(...items.map((item) => sql`${column} @> ${JSON.stringify([item])}::jsonb`));
 
 /**
  * 아직 쓰는 곳이 있는 파일 키: 프로필 이미지, 캐릭터 이미지(삭제한 캐릭터 포함), 게시글 이미지, AI 이미지 앨범, 임시 저장 내역, 배너,
- * 그 사용자 대화방의 장면 이미지(gen/<사용자>/), 그 대화방 메시지의 음성(tts/<방>/).
+ * 그 사용자 대화방의 장면 이미지(gen/<사용자>/), 메시지 음성(tts/<방>/).
  */
 export async function usedKeys(keys: string[]): Promise<Set<string>> {
   const driver = storage();
@@ -140,15 +144,14 @@ export async function usedKeys(keys: string[]): Promise<Set<string>> {
     for (const r of attached) for (const a of r.attachments) mark(a.url);
   }
 
-  // 음성 파일은 tts/<방>/<메시지>-<해시>.mp3로 저장하고, 같은 내용을 다시 들을 때 그 방 메시지의 audio로 다시 쓴다.
-  const ttsKeys = keys.filter((k) => k.startsWith("tts/"));
-  const rooms = [...new Set(ttsKeys.map((k) => k.split("/")[1]))].filter((id) => UUID.test(id));
-  if (rooms.length) {
-    const audioUrl = sql<string>`${messages.audio}->>'url'`;
+  // 음성 파일은 tts/<방>/<메시지>-<해시>.mp3로 저장하고, 같은 내용을 다시 들을 때 메시지 audio의 주소를 다시 쓴다.
+  // 분기한 방은 원래 방의 음성 주소를 그대로 복사하므로 키의 방만 보지 않고 모든 메시지를 본다(messages_audio_url_idx).
+  const ttsUrls = keys.filter((k) => k.startsWith("tts/")).map((k) => driver.url(k));
+  if (ttsUrls.length) {
     const voiced = await db
-      .select({ url: audioUrl })
+      .select({ url: MESSAGE_AUDIO_URL })
       .from(messages)
-      .where(and(inArray(messages.roomId, rooms), inArray(audioUrl, ttsKeys.map((k) => driver.url(k)))));
+      .where(and(isNotNull(messages.audio), inArray(MESSAGE_AUDIO_URL, ttsUrls)));
     for (const r of voiced) mark(r.url);
   }
   return used;

@@ -161,7 +161,7 @@ describe("정기 작업 파일 삭제", () => {
     assert.deepEqual(await queued(), [], "남긴 파일도 대기열에서 뺀다(쓰는 행이 주소를 놓을 때 다시 쌓인다)");
   });
 
-  test("장면 이미지·음성은 그 사용자 대화방이 쓰는 동안 남기고, 방을 지우면 지운다", async () => {
+  test("장면 이미지·음성은 그 사용자 대화방(분기한 방 포함)이 쓰는 동안 남기고, 방을 지우면 지운다", async () => {
     const me = await makeUser();
     const other = await makeUser();
     const character = await makeCharacter(other);
@@ -193,9 +193,20 @@ describe("정기 작업 파일 삭제", () => {
     await queueRoomFiles(db, other, [room]);
     assert.deepEqual(await queued(), []);
 
+    // 분기한 방은 원래 방의 장면 이미지·음성 주소를 그대로 복사한다(branchRoom). 원래 방을 지워도 분기한 방이 쓰면 남긴다.
+    const [branch] = await db.insert(chatRooms).values({ userId: me, characterId: character, branchedFrom: room }).returning({ id: chatRooms.id });
+    const [original] = await db.select().from(messages).where(eq(messages.id, "m1"));
+    await db.insert(messages).values({ ...original, id: "m1-branch", roomId: branch.id });
     await queueRoomFiles(db, me, [room]);
     await db.delete(chatRooms).where(eq(chatRooms.id, room));
-    assert.deepEqual(await queued(), [`gen/${me}/scene.webp`, `tts/${room}/`]);
+    assert.deepEqual(await queued(), [`gen/${me}/scene.webp`, `tts/${room}/`, `tts/${room}/m1-hash.mp3`]);
+    assert.deepEqual(await purgeStorageDeletions(), { removed: 0, kept: 3, failed: 0 });
+    assert.deepEqual([...bucket].sort(), [`gen/${me}/scene.webp`, `tts/${room}/m1-hash.mp3`]);
+
+    // 분기한 방까지 지우면 다른 방 폴더에 있던 음성도 주소로 쌓여 지워진다.
+    await queueRoomFiles(db, me, [branch.id]);
+    await db.delete(chatRooms).where(eq(chatRooms.id, branch.id));
+    assert.deepEqual(await queued(), [`gen/${me}/scene.webp`, `tts/${branch.id}/`, `tts/${room}/m1-hash.mp3`]);
     assert.deepEqual(await purgeStorageDeletions(), { removed: 2, kept: 0, failed: 0 });
     assert.equal(bucket.size, 0);
   });

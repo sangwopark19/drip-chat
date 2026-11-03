@@ -1,5 +1,5 @@
 {
-  "id": "62cd3ed3-f2bc-4c92-8a57-1b48973e1352",
+  "id": "5848a2cf-c55a-49e8-99e5-ecd803b48656",
   "prevId": "fa550486-1047-457e-a501-79f189d67613",
   "version": "7",
   "dialect": "postgresql",
@@ -3951,6 +3951,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "messages_audio_url_idx": {
+          "name": "messages_audio_url_idx",
+          "columns": [
+            {
+              "expression": "(\"audio\"->>'url')",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"messages\".\"audio\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
