@@ -17,10 +17,10 @@ export type Policy = {
   effectiveDate?: string;
 };
 
-/** 모든 정책의 시행일 */
-export const POLICY_EFFECTIVE_DATE = "2026-10-15";
+/** 모든 정책의 시행일 (2026-11 정책안 v2.8·아른 이름 변경에 맞춰 8종을 함께 개정) */
+export const POLICY_EFFECTIVE_DATE = "2026-11-03";
 
-/** "2026년 10월 15일" (시간대와 무관하게 문자열에서 바로 만든다) */
+/** "2026년 11월 3일" (시간대와 무관하게 문자열에서 바로 만든다) */
 export function effectiveDateLabel(date = POLICY_EFFECTIVE_DATE) {
   const [y, m, d] = date.split("-").map(Number);
   return `${y}년 ${m}월 ${d}일`;

@@ -5,7 +5,7 @@ import { findPolicy, POLICY_SLUGS } from "@/components/legal/policies";
 import { PolicyDocument } from "@/components/legal/policy-document";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/** 정책 7종은 정적 문서라 빌드 때 모두 미리 만든다. */
+/** 정책 문서는 정적 문서라 빌드 때 모두 미리 만든다. */
 export function generateStaticParams() {
   return POLICY_SLUGS.map((slug) => ({ slug }));
 }

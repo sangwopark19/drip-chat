@@ -5,6 +5,7 @@ import { chatRooms, characters, clubRewards, orders, rateLimits, user } from "@/
 import { APP_NAME, BONUS_TOTAL_CAP, POINT_NAME } from "@/lib/config";
 import {
   atLeast,
+  CLUB_BONUS_DAYS,
   CLUB_TIERS,
   CLUB_WINDOW_DAYS,
   INVITE_ONLY_TIER,
@@ -31,8 +32,6 @@ import { claimMonthlyRun, getSettings, MONTHLY_RUN_DAYS } from "@/lib/settings";
  */
 
 const DAY_MS = 86_400_000;
-/** 보상 보너스 드립 유효기간(일) */
-const CLUB_BONUS_DAYS = 30;
 
 /** 실결제 주문 조건 (lib/payments.ts countsAsRealPayment와 같은 기준) */
 export function realPaidOrder(): SQL {

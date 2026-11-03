@@ -25,7 +25,6 @@ export const creator: Policy = {
   title: "크리에이터 운영 정책",
   summary: `캐릭터를 만든 크리에이터가 받는 수익(${STAR_NAME})의 배분율·정산·후원과 회사가 크리에이터에게 하는 약속이에요.`,
   numbering: "number",
-  effectiveDate: "2026-11-20",
   intro: `${APP_NAME}의 캐릭터는 크리에이터가 만들어요. 이 정책은 크리에이터 수익의 계산 방법과 정산, 그리고 회사가 크리에이터에게 지키는 약속을 정해요. 여기 적은 약속은 크리에이터 계약서에도 같은 문장으로 들어가요.`,
   sections: [
     {
@@ -33,13 +32,13 @@ export const creator: Policy = {
       blocks: [
         `다른 이용자가 내 캐릭터와 대화하며 쓴 충전 ${POINT_NAME}에 아래 배분율을 곱해 ${STAR_NAME}으로 적립해요. 1${STAR_NAME}은 1원으로 정산해요. 매일 오전 9시(한국 시간)에 전날 대화분을 정산해요.`,
         {
-          head: ["등급", "일반", `단독 공개(+${pp(EXCLUSIVE_BONUS_RATE)})`, `파운딩(+${pp(FOUNDING_BONUS_RATE)})`],
+          head: ["등급", "일반", `아른 온리(+${pp(EXCLUSIVE_BONUS_RATE)})`, `아른 온리 + 파운딩(+${pp(FOUNDING_BONUS_RATE)})`],
           rows: CREATOR_GRADES.filter((g) => g.id !== "none").map((g) => [g.label, pct(g.rate), pct(g.rate + EXCLUSIVE_BONUS_RATE), pct(g.rate + EXCLUSIVE_BONUS_RATE + FOUNDING_BONUS_RATE)]),
         },
         [
-          `단독 공개(${APP_NAME}에서만 공개) 작품은 ${pp(EXCLUSIVE_BONUS_RATE)}를 더하고, 공개 후 ${EXCLUSIVE_NEW_DAYS}일 동안은 ${pp(EXCLUSIVE_NEW_BONUS_RATE)}를 더 더해요. 단독 공개는 켠 뒤 ${EXCLUSIVE_LOCK_DAYS}일 동안 끌 수 없어요. 다른 플랫폼에 공지하라고 요구하지 않아요.`,
-          `파운딩 크리에이터는 활동 중인 동안 ${pp(FOUNDING_BONUS_RATE)}를 더해요(5절).`,
-          `내가 만든 캐릭터와 나눈 대화, 여러 계정을 이용한 대화, 보너스·개발용 ${POINT_NAME}만 쓴 대화는 배분하지 않아요. AI 이미지에 쓴 ${POINT_NAME}도 배분 대상이 아니에요.`,
+          `아른 온리(${APP_NAME}에서만 공개하는 단독 공개) 작품은 ${pp(EXCLUSIVE_BONUS_RATE)}를 더하고, 공개 후 ${EXCLUSIVE_NEW_DAYS}일 동안은 ${pp(EXCLUSIVE_NEW_BONUS_RATE)}를 더 더해요. 아른 온리는 켠 뒤 ${EXCLUSIVE_LOCK_DAYS}일 동안 해제할 수 없어요. 다른 플랫폼에 공지하라고 요구하지 않아요.`,
+          `파운딩 크리에이터는 활동 중인 동안 ${pp(FOUNDING_BONUS_RATE)}를 더해요(5절). 일반 작품에도 더해요.`,
+          `내가 만든 캐릭터와 나눈 대화, 여러 계정을 이용한 대화는 배분하지 않고, 대화에 쓴 보너스·개발용 ${POINT_NAME}도 배분 기준에서 빼요. AI 이미지에 쓴 ${POINT_NAME}도 배분 대상이 아니에요.`,
           "등급은 공개 캐릭터 수·유료 대화 수·팔로워 수로 정하고, 오른 등급은 내려가지 않아요. 오리지널 등급은 운영팀이 지정해요.",
         ],
       ],
@@ -50,6 +49,7 @@ export const creator: Policy = {
         [
           `후원은 후원액의 ${pct(DONATION_STAR_RATE)}(베스트 등급 이상 ${pct(DONATION_STAR_RATE_HIGH)})를 바로 ${STAR_NAME}으로 적립해요. 후원은 충전 ${POINT_NAME}으로만 할 수 있어요.`,
           `내 초대 링크로 가입한 이용자가 결제하면, 첫 결제부터 ${FAN_REWARD_MONTHS}개월 동안 그 이용자 결제액의 ${pct(FAN_REWARD_RATE)}를 ${STAR_NAME}으로 적립해요(크리에이터 등급이 있을 때, 결제한 이용자만).`,
+          `첫 공개 지원금·성과 지원금과 신작 런칭 부스트(홈 노출)는 회사가 기간과 조건을 정해 공지사항으로 알려요. 지원금은 ${STAR_NAME}으로 지급하고, 환불된 대화는 실적에서 빼요.`,
         ],
       ],
     },
@@ -70,7 +70,7 @@ export const creator: Policy = {
       blocks: [
         [
           "크리에이터에게 불리한 변경은 시행 60일 전에 알려요. 배분율을 낮출 때는 알린 뒤 6개월 동안 지금 배분율을 그대로 적용해요.",
-          "데이터 이동권: 내 캐릭터의 설정·프롬프트·시작 상황·로어북을 언제든 파일로 내려받을 수 있어요(캐릭터 관리 화면). 제재나 탈퇴 뒤에도 30일 동안 요청하면 내 캐릭터 데이터를 보내 드려요.",
+          "데이터 이동권: 내 캐릭터의 설정·프롬프트·시작 상황·로어북을 언제든 파일로 내려받을 수 있어요(캐릭터 관리 화면). 제재로 이용이 정지된 뒤에도 30일 동안 요청하면 내 캐릭터 데이터를 보내 드려요. 탈퇴하면 캐릭터가 바로 삭제되니 탈퇴 전에 내려받아 주세요.",
           "캐릭터의 저작권은 크리에이터에게 있어요. 회사는 서비스 안에서 노출·홍보하는 범위에서만 써요.",
           "ICONS IP 사업화 트랙으로 굿즈를 만들 때도 저작권은 크리에이터가 갖고, 회사와 제휴사는 기간을 정한 상품화 이용권만 받아요. 조건과 로열티는 별도 계약으로 정해요.",
         ],
