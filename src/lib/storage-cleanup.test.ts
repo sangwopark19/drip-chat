@@ -206,7 +206,7 @@ describe("정기 작업 파일 삭제", () => {
     // 분기한 방까지 지우면 다른 방 폴더에 있던 음성도 주소로 쌓여 지워진다.
     await queueRoomFiles(db, me, [branch.id]);
     await db.delete(chatRooms).where(eq(chatRooms.id, branch.id));
-    assert.deepEqual(await queued(), [`gen/${me}/scene.webp`, `tts/${branch.id}/`, `tts/${room}/m1-hash.mp3`]);
+    assert.deepEqual(await queued(), [`gen/${me}/scene.webp`, `tts/${branch.id}/`, `tts/${room}/m1-hash.mp3`].sort());
     assert.deepEqual(await purgeStorageDeletions(), { removed: 2, kept: 0, failed: 0 });
     assert.equal(bucket.size, 0);
   });
