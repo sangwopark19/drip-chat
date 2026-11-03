@@ -14,6 +14,7 @@ import { checkFoundingMonthly } from "@/lib/founding";
 import { expirePointLots, kstDay, shiftDay } from "@/lib/points";
 import { recoverStaleFirstPayOrders } from "@/lib/payments";
 import { pruneRateLimits } from "@/lib/rate-limit";
+import { purgeStorageDeletions } from "@/lib/storage-cleanup";
 import { purgeWithdrawnAccounts } from "@/lib/withdrawal";
 
 export const maxDuration = 300;
@@ -21,7 +22,8 @@ export const maxDuration = 300;
 /**
  * 매일 09:00 KST(00:00 UTC) 실행 (vercel.json crons).
  * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → (매월 1일) 파운딩 크리에이터 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(월간 심사·페이백·생일·웰컴백·기념일) → 탈퇴 대기가 끝난 계정 삭제 → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트) 정리
- * → 승인 도중 멈춘 퍼스트페이 주문 취소 → 삭제·교체·탈퇴한 자동 충전 카드의 빌키 삭제 → AI 원가 계산용 Venice 단가 갱신.
+ * → 승인 도중 멈춘 퍼스트페이 주문 취소 → 삭제·교체·탈퇴한 자동 충전 카드의 빌키 삭제 → 지운 행·바꾼 이미지가 놓은 저장소 파일 삭제
+ * → AI 원가 계산용 Venice 단가 갱신.
  * Vercel은 CRON_SECRET이 있으면 Authorization: Bearer <CRON_SECRET>을 붙여 호출한다.
  */
 export async function GET(req: Request) {
@@ -101,6 +103,11 @@ export async function GET(req: Request) {
     console.error("[cron] 자동 충전 카드 정리 실패", err);
     return null;
   });
+  // 탈퇴 계정·지운 대화방·삭제하거나 바꾼 이미지의 저장소 파일을 지운다. 아직 다른 곳이 쓰는 파일은 남기고, 실패하면 다음 날 다시 지운다 (lib/storage-cleanup.ts).
+  const storageFiles = await purgeStorageDeletions().catch((err: unknown) => {
+    console.error("[cron] 저장소 파일 정리 실패", err);
+    return null;
+  });
 
   // 단가 갱신이 실패해도 다른 작업 결과는 그대로 돌려준다 (기존 단가로 계속 계산한다).
   const prices = await syncVenicePrices().catch((err: unknown) => {
@@ -108,5 +115,5 @@ export async function GET(req: Request) {
     return null;
   });
 
-  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, founding, creatorGrants: creatorGrantsResult, club, withdrawals, firstPayRecovered, billingCardsPurged, prices });
+  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, founding, creatorGrants: creatorGrantsResult, club, withdrawals, firstPayRecovered, billingCardsPurged, storageFiles, prices });
 }

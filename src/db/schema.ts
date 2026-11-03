@@ -1484,6 +1484,18 @@ export const deletedAccounts = pgTable("deleted_accounts", {
   deletedAt: timestamp("deleted_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
 }).enableRLS();
 
+/**
+ * 지울 저장소 파일 대기열 (lib/storage-cleanup.ts). 행을 지우거나 이미지를 바꿀 때 놓은 파일을 쌓고, 매일 정기 작업이
+ * 아직 쓰는 곳이 없는 파일만 지운다. key는 파일 하나(gen/<사용자>/<파일>)거나 /로 끝나는 폴더(탈퇴 계정·지운 대화방의 파일 전부)다.
+ * 저장소 요청이 실패한 행은 남겨 다음 날 다시 지운다.
+ */
+export const storageDeletions = pgTable("storage_deletions", {
+  key: text("key").primaryKey(),
+  /** 실패한 횟수 */
+  attempts: integer("attempts").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+}).enableRLS();
+
 /** 운영 중 바꾸는 설정값 (lib/settings.ts) */
 export const appSettings = pgTable("app_settings", {
   key: text("key").primaryKey(),

@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { characters, comments, imageGenerations, postComments, posts, reports, session, user } from "@/db/schema";
 import { REPORT_TARGET_LABEL, type ReportTarget } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
+import { queueStorageDeletion } from "@/lib/storage-cleanup";
 import { DAY_MS, firstIssue, logAdminAction } from "./admin-guard";
 import { MODERATION_LABEL } from "./admin-options";
 import { fail, ok, type ActionResult } from "./result";
@@ -164,8 +165,9 @@ export async function setPostModerationCore(postId: string, moderation: "ok" | "
 }
 
 export async function deletePostCore(postId: string): Promise<ActionResult<{ authorId: string }>> {
-  const [row] = await db.delete(posts).where(eq(posts.id, postId)).returning({ authorId: posts.authorId });
+  const [row] = await db.delete(posts).where(eq(posts.id, postId)).returning({ authorId: posts.authorId, images: posts.images });
   if (!row) return fail("게시글을 찾을 수 없어요");
+  await queueStorageDeletion(db, row.images);
   return ok({ authorId: row.authorId });
 }
 
@@ -173,8 +175,9 @@ export async function deleteImageCore(imageId: string): Promise<ActionResult<{ a
   const [row] = await db
     .delete(imageGenerations)
     .where(eq(imageGenerations.id, imageId))
-    .returning({ userId: imageGenerations.userId });
+    .returning({ userId: imageGenerations.userId, url: imageGenerations.url });
   if (!row) return fail("이미지를 찾을 수 없어요");
+  await queueStorageDeletion(db, [row.url]);
   return ok({ authorId: row.userId });
 }
 
