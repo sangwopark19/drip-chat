@@ -465,7 +465,7 @@ export type CharacterWithMeta = NonNullable<Awaited<ReturnType<typeof getCharact
  * - ok: 볼 수 있음
  * - deleted: 삭제됨 (소유자·관리자 포함 누구도 프로필을 볼 수 없다. 기존 대화방 처리는 채팅 화면이 정한다)
  * - violated: 정책 위반으로 이용 중지 (관리자만 볼 수 있다)
- * - private: 비공개·임시 저장·심사 반려
+ * - private: 비공개·임시 저장·심사 반려·제작자 탈퇴 대기(withdrawn)
  * - reviewing: 등록 심사 중
  * - adult_login: 성인 캐릭터, 비로그인
  * - adult_verify: 성인 캐릭터, 성인 인증 전

@@ -24,7 +24,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
 import { deleteAccount } from "@/lib/actions/account";
 import { authClient } from "@/lib/auth-client";
-import { POINT_NAME, REJOIN_BLOCK_DAYS, STAR_NAME } from "@/lib/config";
+import { POINT_NAME, REJOIN_BLOCK_DAYS, STAR_NAME, WITHDRAWAL_GRACE_DAYS } from "@/lib/config";
 import { WITHDRAWAL_CONFIRM_TEXT, WITHDRAWAL_DETAIL_MAX, WITHDRAWAL_REASONS, type WithdrawalReason } from "./withdrawal-reasons";
 
 const RELOGIN_MESSAGE = authErrorMessage({ code: "SESSION_EXPIRED" });
@@ -64,8 +64,10 @@ export function DeleteAccount({
         if (result.error === RELOGIN_MESSAGE) setNeedRelogin(true);
         return void toast.error(result.error);
       }
-      toast.success("탈퇴가 완료됐어요. 그동안 이용해 주셔서 고마워요.");
+      toast.success(`탈퇴를 신청했어요. ${WITHDRAWAL_GRACE_DAYS}일 안에 다시 로그인하면 철회할 수 있어요.`);
       setOpen(false);
+      // 서버가 모든 세션을 지웠다. 브라우저에 남은 세션 쿠키도 지운다.
+      await authClient.signOut().catch(() => undefined);
       router.push("/");
       router.refresh();
     });
@@ -78,14 +80,18 @@ export function DeleteAccount({
   }
 
   const losses = [
-    `보유한 ${POINT_NAME} ${points.toLocaleString()}개(유료·보너스 포함)${stars > 0 ? `와 ${STAR_NAME} ${stars.toLocaleString()}개` : ""}가 모두 사라지고 되돌릴 수 없어요. 환불·정산이 필요하면 탈퇴 전에 먼저 신청해 주세요.`,
-    `내가 만든 캐릭터${characterCount > 0 ? ` ${characterCount}개` : ""}와 대화 기록, 댓글, 페르소나가 모두 삭제돼요.`,
-    `같은 이메일로 ${REJOIN_BLOCK_DAYS}일 동안 다시 가입할 수 없어요.`,
+    `신청하면 바로 모든 기기에서 로그아웃되고, 공개 중인 캐릭터는 비공개로 바뀌며, 자동 충전 카드는 삭제돼요.`,
+    `${WITHDRAWAL_GRACE_DAYS}일 뒤 계정이 삭제되면 보유한 ${POINT_NAME} ${points.toLocaleString()}개(유료·보너스 포함)${stars > 0 ? `와 ${STAR_NAME} ${stars.toLocaleString()}개` : ""}가 모두 사라지고 되돌릴 수 없어요. 환불·정산이 필요하면 탈퇴 전에 먼저 신청해 주세요.`,
+    `그때 내가 만든 캐릭터${characterCount > 0 ? ` ${characterCount}개` : ""}와 대화 기록, 댓글, 페르소나도 삭제돼요. 다른 이용자의 대화방에는 지난 대화만 남아요.`,
+    `${WITHDRAWAL_GRACE_DAYS}일 안에 다시 로그인하면 탈퇴를 철회하거나 캐릭터를 파일로 내려받을 수 있어요.`,
+    `계정이 삭제된 뒤 같은 이메일로 ${REJOIN_BLOCK_DAYS}일 동안 다시 가입할 수 없어요.`,
   ];
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm leading-relaxed text-muted-foreground">탈퇴하면 계정과 활동 기록이 삭제되고 복구할 수 없어요.</p>
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        탈퇴를 신청하면 {WITHDRAWAL_GRACE_DAYS}일 뒤 계정과 활동 기록이 삭제되고 복구할 수 없어요. 그 전에 다시 로그인하면 철회할 수 있어요.
+      </p>
       <Dialog
         open={open}
         onOpenChange={(o) => {
@@ -197,7 +203,7 @@ export function DeleteAccount({
               className="bg-destructive text-white hover:bg-destructive/90"
             >
               {pending && <Loader2 className="size-4 animate-spin" />}
-              탈퇴하기
+              탈퇴 신청
             </Button>
           </DialogFooter>
         </DialogContent>

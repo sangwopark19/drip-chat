@@ -79,7 +79,7 @@ export const MODEL_BADGE_LABEL: Record<ModelBadge, string> = {
 export const MODERATION_LABEL: Record<string, string> = { ok: "정상", hidden: "숨김", violated: "정책 위반" };
 export const VISIBILITY_LABEL: Record<string, string> = { public: "전체 공개", private: "비공개", link: "링크 공개" };
 export const REVIEW_LABEL: Record<string, string> = { pending: "심사 대기", approved: "승인", rejected: "반려" };
-export const CHARACTER_STATUS_LABEL: Record<string, string> = { draft: "임시 저장", published: "공개됨", deleted: "삭제됨" };
+export const CHARACTER_STATUS_LABEL: Record<string, string> = { draft: "임시 저장", published: "공개됨", withdrawn: "제작자 탈퇴 대기", deleted: "삭제됨" };
 
 /** 이용 정지 기간(일). 36500은 영구 정지로 표시한다 */
 export const SUSPEND_DAYS = [1, 3, 7, 30, 90, 365, 36_500] as const;

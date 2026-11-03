@@ -98,6 +98,10 @@ export const AUTO_IMAGE_DISCOUNT = 0.174;
 
 /** 탈퇴 후 같은 이메일로 재가입할 수 없는 기간(일) */
 export const REJOIN_BLOCK_DAYS = 7;
+/** 탈퇴 신청 뒤 계정을 지우기 전까지 기다리는 기간(일). 이 동안 다시 로그인해 철회하거나 캐릭터를 내려받을 수 있다 (lib/withdrawal.ts) */
+export const WITHDRAWAL_GRACE_DAYS = 30;
+/** 탈퇴한 크리에이터의 캐릭터를 다른 이용자의 대화방에 남길 때 넘겨받는 시스템 계정 id (로그인 수단이 없다) */
+export const WITHDRAWN_CREATOR_ID = "withdrawn-creator";
 /** 무료(cost 0) 모델의 하루 응답 한도. 운영 비용 보호용 (출시 조건 2026-10: 하루 30회) */
 export const FREE_DAILY_LIMIT = 30;
 /** 무료(cost 0) 모델이 함께 읽는 최근 대화 수 상한. 기억 범위를 더 길게 골라도 이만큼만 보낸다 (출시 조건 2026-10) */

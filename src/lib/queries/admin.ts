@@ -34,6 +34,7 @@ import {
   user,
   venicePrices,
 } from "@/db/schema";
+import { WITHDRAWN_CREATOR_ID } from "@/lib/config";
 import { creatorStats } from "@/lib/creator";
 import { pinnedTagOf } from "@/lib/discover";
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
@@ -315,7 +316,8 @@ export type UserFilter = (typeof USER_FILTERS)[number];
 export async function adminUsers(opts: { q: string; filter: UserFilter; page: number }) {
   await connection();
   const now = new Date();
-  const conditions: (SQL | undefined)[] = [];
+  // 탈퇴한 크리에이터 시스템 계정(로그인 수단 없음)은 목록에서 뺀다.
+  const conditions: (SQL | undefined)[] = [ne(user.id, WITHDRAWN_CREATOR_ID)];
   if (opts.q) {
     const p = likePattern(opts.q);
     conditions.push(or(ilike(user.email, p), ilike(user.name, p), eq(user.id, opts.q)));
@@ -337,6 +339,7 @@ export async function adminUsers(opts: { q: string; filter: UserFilter; page: nu
       creatorGrade: user.creatorGrade,
       adultVerified: user.adultVerified,
       suspendedUntil: user.suspendedUntil,
+      deletionRequestedAt: user.deletionRequestedAt,
       createdAt: user.createdAt,
     })
     .from(user)
@@ -1052,7 +1055,8 @@ export async function adminPayouts(status: PayoutStatus, page: number) {
       processedAt: payoutRequests.processedAt,
     })
     .from(payoutRequests)
-    .innerJoin(user, eq(user.id, payoutRequests.userId))
+    // 탈퇴로 회원 연결이 끊긴 신청(userId null)도 지급·원천징수 기록으로 보여 준다.
+    .leftJoin(user, eq(user.id, payoutRequests.userId))
     .where(eq(payoutRequests.status, status))
     .orderBy(status === "requested" ? asc(payoutRequests.createdAt) : desc(payoutRequests.processedAt))
     .limit(ADMIN_PAGE_SIZE + 1)

@@ -1,4 +1,5 @@
 import "server-only";
+import { WITHDRAWN_CREATOR_ID } from "@/lib/config";
 import { isSuspended } from "@/lib/moderation";
 import { characterAccess, type CharacterWithMeta } from "@/lib/queries/characters";
 import type { CurrentUser } from "@/lib/session";
@@ -19,7 +20,13 @@ export function chatBlock(character: CharacterWithMeta, current: CurrentUser): C
     case "ok":
       return null;
     case "deleted":
-      return { code: "deleted", message: "제작자가 삭제한 캐릭터예요. 지난 대화는 볼 수 있지만 더 이어갈 수는 없어요." };
+      return {
+        code: "deleted",
+        message:
+          character.creatorId === WITHDRAWN_CREATOR_ID
+            ? "제작자가 탈퇴해 삭제된 캐릭터예요. 지난 대화는 볼 수 있지만 더 이어갈 수는 없어요."
+            : "제작자가 삭제한 캐릭터예요. 지난 대화는 볼 수 있지만 더 이어갈 수는 없어요.",
+      };
     case "violated":
       return { code: "violated", message: "운영 정책 위반으로 대화가 중단된 캐릭터예요. 지난 대화만 볼 수 있어요." };
     case "reviewing":
@@ -30,6 +37,9 @@ export function chatBlock(character: CharacterWithMeta, current: CurrentUser): C
     case "adult_toggle":
       return { code: "adult", message: "성인 콘텐츠 보기가 꺼져 있어 이 대화를 열 수 없어요. 설정의 세이프티 메뉴에서 켤 수 있어요." };
     default:
+      if (character.status === "withdrawn") {
+        return { code: "private", message: "제작자가 탈퇴를 신청해 지금은 대화할 수 없는 캐릭터예요. 지난 대화는 볼 수 있어요." };
+      }
       return { code: "private", message: "비공개로 바뀐 캐릭터예요. 지난 대화는 볼 수 있지만 더 이어갈 수는 없어요." };
   }
 }
