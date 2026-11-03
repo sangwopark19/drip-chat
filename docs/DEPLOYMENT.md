@@ -156,6 +156,25 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 
 연결 문자열이 없으면 `pnpm db:art --sql`이 같은 조건(예전 SVG 자리표시만 남은 행만 바꾸는)의 SQL을 출력하니 Supabase SQL 편집기에서 실행합니다.
 
+## 메일 (areun.ai)
+
+`areun.ai`로 오는 메일은 Google Workspace Gmail이 받습니다(2026-11-03부터, 조직 루덴스기술, 관리자 `admin@areun.ai`, 유료 결제 2026-11-16 시작). DNS는 Cloudflare에서 관리합니다(`cf dns records list -z areun.ai`).
+
+| 용도 | 형식 | 이름 | 값 |
+| --- | --- | --- | --- |
+| 받는 메일 | MX | `@` | `smtp.google.com` (우선순위 1) |
+| 보내는 서버 허용(SPF) | TXT | `@` | `v=spf1 include:_spf.google.com ~all` |
+| 서명(DKIM) | TXT | `google._domainkey` | 관리 콘솔 → 앱 → Google Workspace → Gmail → 이메일 인증의 2048비트 키. Cloudflare에는 255자씩 따옴표로 나눠 넣는다 |
+| 정책(DMARC) | TXT | `_dmarc` | `v=DMARC1; p=none; rua=mailto:admin@areun.ai` (막지 않고 보고서만 받는다) |
+| Workspace 도메인 소유 확인 | TXT | `@` | `google-site-verification=…` (지우면 도메인 인증이 풀린다) |
+
+- `support@areun.ai`(사이트 하단·정책 문의처, `NEXT_PUBLIC_COMPANY_EMAIL`)는 `admin@areun.ai`의 별칭이라 같은 받은편지함으로 들어옵니다. 주소를 더 만들 때는 사용자를 늘리지 말고 관리 콘솔 → 디렉터리 → 사용자 → 「보조 이메일 추가」로 별칭을 붙입니다(사용자당 30개, 추가 비용 없음). support@ 주소로 답장하려면 Gmail 설정 → 계정 → 「다른 주소에서 메일 보내기」에 추가합니다.
+- SPF 레코드는 `@`에 하나만 둡니다. 앱 메일(Resend `MAIL_FROM`)을 `areun.ai`로 보낼 때 Resend는 `send` 하위 도메인에 MX·SPF를, `resend._domainkey`에 DKIM을 두므로 위 레코드는 그대로 둡니다.
+- 2026-11-02~03에는 Cloudflare Email Routing(support@ → 개인 Gmail 전달)을 썼고 지금은 꺼져 있습니다. 다시 켜면 MX·SPF를 Cloudflare 값으로 바꿔 Gmail 수신이 끊깁니다.
+- 메일 레코드를 바꿀 때는 새 레코드를 먼저 넣고 옛 레코드는 나중에 지웁니다. MX가 잠시라도 비면 보낸 서버는 재시도하지만, `areun.ai` SOA의 부재 응답 캐시가 1800초라 Google 확인이 최대 30분 늦어질 수 있습니다.
+- Workspace 설정 화면의 「Cloudflare에 로그인」(자동 DNS 설정)은 브라우저에 Google 계정이 여럿 로그인돼 있으면 돌아오는 주소(`www.google.com/a/autodns/registrar`)에서 401로 끝납니다. 「다른 인증 옵션」 → 도메인 호스트 「기타」를 고르면 나오는 레코드를 직접 넣고 「확인」을 누릅니다.
+- 확인: `dig +short MX areun.ai`, `dig +short TXT areun.ai`, `dig +short TXT google._domainkey.areun.ai`, `dig +short TXT _dmarc.areun.ai`
+
 ## 운영 메모
 
 - **비용**: 텍스트·이미지·음성은 Venice 크레딧에서 차감됩니다. 무료 모델은 사용자당 하루 30회·최근 대화 20개(`FREE_DAILY_LIMIT`·`FREE_MEMORY_LIMIT`), 보조 기능은 기능별 시간당 한도가 있습니다. 결제가 꺼진 동안 드립은 가입(1,000)·출석(하루 100)·쿠폰·초대로만 생깁니다. 룰렛과 연속 출석 보너스는 `/admin/settings`의 '리워드'에서 켤 때만 지급됩니다(출시 때 꺼짐). 모두 보너스 드립이라 AI 이미지·대화 장면 이미지는 만들 수 없습니다(이미지는 유료 드립만 차감, 관리자가 사용자 화면에서 유료 드립을 지급한 계정만 가능).
