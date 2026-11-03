@@ -90,6 +90,10 @@ export const user = pgTable("user", {
   /** 운영 정책 위반 시 이용 정지 기한과 사유 */
   suspendedUntil: timestamp("suspended_until", { withTimezone: true, precision: 3 }),
   suspendReason: text("suspend_reason").notNull().default(""),
+  /** 탈퇴 신청 시각. 값이 있으면 탈퇴 대기(로그인해도 대기 화면만), WITHDRAWAL_GRACE_DAYS 뒤 정기 작업이 지운다 (lib/withdrawal.ts) */
+  deletionRequestedAt: timestamp("deletion_requested_at", { withTimezone: true, precision: 3 }),
+  /** 탈퇴 사유. 계정을 지울 때 탈퇴 이력(deleted_accounts)으로 옮긴다 */
+  deletionReason: text("deletion_reason").notNull().default(""),
   /** 기본 프로필: 생년월일(YYYY-MM-DD), 성별, 캐릭터가 나를 인식할 상세정보 */
   birthDate: text("birth_date"),
   gender: text("gender").notNull().default(""),
@@ -282,7 +286,10 @@ export const characters = pgTable(
     /** 제작자 코멘트 */
     creatorComment: text("creator_comment").notNull().default(""),
     categoryId: text("category_id").references(() => categories.id, { onDelete: "set null" }),
-    /** draft | published | deleted(소프트 삭제: 기존 대화방에 '삭제된 캐릭터'로 표시) */
+    /**
+     * draft | published | withdrawn(제작자 탈퇴 대기: 목록·새 대화에서 빠지고, 철회하면 published로 돌아간다)
+     * | deleted(소프트 삭제: 기존 대화방에 '삭제된 캐릭터'로 표시)
+     */
     status: text("status").notNull().default("draft"),
     /** public | private | link */
     visibility: text("visibility").notNull().default("public"),
@@ -1181,9 +1188,8 @@ export const creatorEarnings = pgTable(
     characterId: uuid("character_id")
       .notNull()
       .references(() => characters.id, { onDelete: "cascade" }),
-    creatorId: text("creator_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    /** 탈퇴로 계정이 지워지면 null (정산 기록은 국세기본법에 따라 5년 남긴다) */
+    creatorId: text("creator_id").references(() => user.id, { onDelete: "set null" }),
     /** 그날 이 캐릭터 대화에 쓰인 유료 드립 */
     paidSpent: integer("paid_spent").notNull(),
     /** 정산에서 뺀 보너스·개발용 드립 사용분 (정산 명세서의 제외분, 본인 대화는 따로 세지 않는다) */
@@ -1260,9 +1266,8 @@ export const payoutRequests = pgTable(
   "payout_requests",
   {
     id: uuid("id").primaryKey().defaultRandom(),
-    userId: text("user_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    /** 탈퇴로 계정이 지워지면 null (지급·원천징수 기록은 국세기본법에 따라 5년 남긴다) */
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
     stars: integer("stars").notNull(),
     /** 사업소득 원천징수(소득세 3% + 지방소득세 0.3%, 소액부징수 반영, lib/payouts.ts). 2026-11 전 신청은 0 */
     withholding: integer("withholding").notNull().default(0),

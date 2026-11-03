@@ -96,6 +96,7 @@ async function UsersList({ searchParams }: { searchParams: PageProps<"/admin/use
                   <TableCell className="pr-4">
                     <div className="flex flex-wrap gap-1">
                       {isSuspended(u) ? <Pill tone="danger">정지 · {formatDay(u.suspendedUntil)}까지</Pill> : <Pill tone="success">정상</Pill>}
+                      {u.deletionRequestedAt && <Pill tone="danger">탈퇴 대기 · {formatDay(u.deletionRequestedAt)} 신청</Pill>}
                       {u.adultVerified && <Pill tone="info">성인</Pill>}
                     </div>
                   </TableCell>

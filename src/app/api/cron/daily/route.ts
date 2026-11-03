@@ -14,12 +14,13 @@ import { checkFoundingMonthly } from "@/lib/founding";
 import { expirePointLots, kstDay, shiftDay } from "@/lib/points";
 import { recoverStaleFirstPayOrders } from "@/lib/payments";
 import { pruneRateLimits } from "@/lib/rate-limit";
+import { purgeWithdrawnAccounts } from "@/lib/withdrawal";
 
 export const maxDuration = 300;
 
 /**
  * 매일 09:00 KST(00:00 UTC) 실행 (vercel.json crons).
- * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → (매월 1일) 파운딩 크리에이터 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(월간 심사·페이백·생일·웰컴백·기념일) → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트) 정리
+ * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → (매월 1일) 파운딩 크리에이터 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(월간 심사·페이백·생일·웰컴백·기념일) → 탈퇴 대기가 끝난 계정 삭제 → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트) 정리
  * → 승인 도중 멈춘 퍼스트페이 주문 취소 → 삭제·교체·탈퇴한 자동 충전 카드의 빌키 삭제 → AI 원가 계산용 Venice 단가 갱신.
  * Vercel은 CRON_SECRET이 있으면 Authorization: Bearer <CRON_SECRET>을 붙여 호출한다.
  */
@@ -68,6 +69,12 @@ export async function GET(req: Request) {
     return null;
   });
 
+  // 탈퇴 대기(30일)가 끝난 계정을 지운다. 다른 이용자의 대화방이 걸린 캐릭터는 설정을 비워 남긴다 (lib/withdrawal.ts).
+  const withdrawals = await purgeWithdrawnAccounts().catch((err: unknown) => {
+    console.error("[cron] 탈퇴 계정 삭제 실패", err);
+    return null;
+  });
+
   await pruneRateLimits();
   // 끝난 지 하루 지난 답변 생성 기록(이어보기용)과 방 이벤트(다른 화면 동기화용)는 지운다.
   await pruneGenerations();
@@ -101,5 +108,5 @@ export async function GET(req: Request) {
     return null;
   });
 
-  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, founding, creatorGrants: creatorGrantsResult, club, firstPayRecovered, billingCardsPurged, prices });
+  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, founding, creatorGrants: creatorGrantsResult, club, withdrawals, firstPayRecovered, billingCardsPurged, prices });
 }

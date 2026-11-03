@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -7,19 +6,14 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { checkBadges } from "@/lib/badges";
-import { removeBillingCards } from "@/lib/billing-cards";
 import { APP_NAME, NICKNAME_MAX, POINT_NAME, REJOIN_BLOCK_DAYS, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
+import { emailHash } from "@/lib/email-hash";
 import { mailEnabled, sendMail } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
 import { grantPoints } from "@/lib/points";
 import { getSetting } from "@/lib/settings";
 
 const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
-
-/** 탈퇴 이력 조회용 이메일 해시 (원문은 남기지 않는다) */
-export function emailHash(email: string) {
-  return createHash("sha256").update(email.trim().toLowerCase()).digest("hex");
-}
 
 /**
  * 가입 축하 드립. 메일 인증을 쓰는 환경에서는 다계정 남용을 막기 위해 이메일을 인증한 뒤에 준다
@@ -127,18 +121,9 @@ export const auth = betterAuth({
       termsAgreedAt: { type: "date", required: false, input: false },
       marketingConsentAt: { type: "date", required: false, input: false },
     },
-    deleteUser: {
-      enabled: true,
-      // 같은 이메일의 즉시 재가입을 막기 위해 해시만 남긴다.
-      beforeDelete: async (user) => {
-        await db
-          .insert(schema.deletedAccounts)
-          .values({ emailHash: emailHash(user.email) })
-          .onConflictDoUpdate({ target: schema.deletedAccounts.emailHash, set: { deletedAt: new Date() } });
-        // 자동 충전 카드는 결제사에서 빌키를 지운다. 실패해도 탈퇴는 막지 않고, 매일 정기 작업이 다시 지운다.
-        await removeBillingCards(user.id).catch((err: unknown) => console.error("[deleteUser] 자동 충전 카드 삭제", err));
-      },
-    },
+    // 탈퇴는 30일 대기를 거치는 앱 서버 액션(lib/actions/account.ts → lib/withdrawal.ts)으로만 한다.
+    // Better Auth의 즉시 삭제(/delete-user)를 열면 대기·캐릭터 보존을 건너뛰므로 켜지 않는다.
+    deleteUser: { enabled: false },
   },
   session: {
     expiresIn: 60 * 60 * 24 * 30,

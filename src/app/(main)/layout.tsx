@@ -13,6 +13,7 @@ import { RecentChats } from "@/components/layout/recent-chats";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { NotificationBell, NotificationBellFallback } from "@/components/notifications/notification-bell";
 import { SuspendedBanner } from "@/components/settings/suspended-banner";
+import { WithdrawalGate } from "@/components/settings/withdrawal-gate";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function MainLayout({ children }: LayoutProps<"/">) {
@@ -55,6 +56,7 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
         </header>
         <Suspense fallback={null}>
           <SuspendedBanner />
+          <WithdrawalGate />
         </Suspense>
         <main className="flex min-w-0 flex-1 flex-col">{children}</main>
         <FooterGate>

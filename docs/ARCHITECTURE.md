@@ -9,7 +9,7 @@ AI 캐릭터 롤플레이 채팅 서비스. 배포·운영 절차는 [DEPLOYMENT
 | 프레임워크 | Next.js 16 App Router (`cacheComponents`, Turbopack) | 문서: `node_modules/next/dist/docs/` |
 | UI | Tailwind CSS v4 + shadcn/ui(Radix) + lucide-react | 다크 테마 고정, 브랜드 그라디언트 `bg-brand`/`text-brand` |
 | DB | Drizzle ORM, Postgres 방언 | 로컬: PGlite(`.data/pglite`), 운영: `DATABASE_URL`(Supabase Transaction pooler, postgres.js). 풀러가 겹쳐 보낸 쿼리 응답을 잃으므로 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`) |
-| 인증 | Better Auth (이메일/비밀번호, 선택적 Google) | 비밀번호 재설정·이메일 인증 메일, 회원 탈퇴(7일 재가입 제한) |
+| 인증 | Better Auth (이메일/비밀번호, 선택적 Google) | 비밀번호 재설정·이메일 인증 메일, 회원 탈퇴(30일 탈퇴 대기·철회, 7일 재가입 제한) |
 | LLM | Vercel AI SDK v7 + `@ai-sdk/openai-compatible` → Venice.ai | 키가 없으면 Mock 모델 |
 | 이미지·음성 | Venice `/image/generate`, `/audio/speech` (`lib/ai/venice-media.ts`) | 키가 없으면 모의 이미지(SVG), 음성은 비활성 |
 | 임베딩 | Venice `text-embedding-multilingual-e5-large-instruct` | 세부기억 검색. 없으면 키워드 겹침 |
@@ -240,4 +240,4 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 
 ## 정기 작업 (`/api/cron/daily`)
 
-보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신(오르기만 함) → (매월 1일) 파운딩 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(매월 1일 심사·페이백, 생일, 웰컴백 메일, 기념일) → 요청 제한 카운터·재가입 제한이 끝난 탈퇴 이력·오래된 알림 정리 → 승인 도중 멈춘 퍼스트페이 주문 취소(`recoverStaleFirstPayOrders`, 결제창은 망취소·자동 충전은 승인 취소) → 삭제·교체·탈퇴한 자동 충전 카드 빌키 삭제 재시도(`purgeRemovedBillingCards`) → AI 원가용 Venice 단가 갱신(결제사·단가 갱신이 실패해도 다른 작업 결과는 돌려준다). 관리자 설정 화면에서 수동 실행도 할 수 있다.
+보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신(오르기만 함) → (매월 1일) 파운딩 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(매월 1일 심사·페이백, 생일, 웰컴백 메일, 기념일) → 탈퇴 대기(30일)가 끝난 계정 삭제(`purgeWithdrawnAccounts`, 다른 이용자의 대화방·정산 기록이 걸린 캐릭터는 설정을 비워 시스템 계정 `withdrawn-creator`에 넘겨 남기고, 정산 신청·수익 기록은 회원 연결만 끊어 남김) → 요청 제한 카운터·재가입 제한이 끝난 탈퇴 이력·오래된 알림 정리 → 승인 도중 멈춘 퍼스트페이 주문 취소(`recoverStaleFirstPayOrders`, 결제창은 망취소·자동 충전은 승인 취소) → 삭제·교체·탈퇴한 자동 충전 카드 빌키 삭제 재시도(`purgeRemovedBillingCards`) → AI 원가용 Venice 단가 갱신(결제사·단가 갱신이 실패해도 다른 작업 결과는 돌려준다). 관리자 설정 화면에서 수동 실행도 할 수 있다.
