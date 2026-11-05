@@ -20,7 +20,7 @@ import {
   setCharacterBoost,
   updateCharacterFlags,
 } from "@/lib/actions/admin-content";
-import { BOOST_DAYS } from "@/lib/creator-rates";
+import { BOOST_DAYS, EXCLUSIVE_BONUS_RATE, EXCLUSIVE_NEW_BONUS_RATE, EXCLUSIVE_NEW_DAYS } from "@/lib/creator-rates";
 import type { ActionResult } from "@/lib/actions/result";
 import { ReasonDialog, type NoteOptions } from "./action-button";
 
@@ -262,7 +262,7 @@ export function CharacterAdminActions({ character: c }: { character: CharacterAd
                 onSelect={() =>
                   ask({
                     title: c.isExclusive ? "아른 온리 해제" : "아른 온리로 지정",
-                    description: "아른 온리 작품은 크리에이터 수익 배분율이 +12%p(공개 후 30일은 +17%p) 우대돼요.",
+                    description: `아른 온리 작품은 크리에이터 수익 배분율이 +${Math.round(EXCLUSIVE_BONUS_RATE * 100)}%p(공개 후 ${EXCLUSIVE_NEW_DAYS}일은 +${Math.round((EXCLUSIVE_BONUS_RATE + EXCLUSIVE_NEW_BONUS_RATE) * 100)}%p) 우대돼요.`,
                     confirmLabel: "변경",
                     note: optionalNote,
                     run: (n) => updateCharacterFlags(c.id, { isExclusive: !c.isExclusive }, n),

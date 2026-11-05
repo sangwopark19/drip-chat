@@ -45,10 +45,10 @@ async function newCharacter(creatorId: string, patch: Partial<typeof characters.
 describe("배분율 (creatorRate)", () => {
   const day = "2026-12-01";
   const old = new Date("2026-10-01T00:00:00+09:00");
-  test("등급 배분율에 단독 공개 +12%p, 공개 30일 안 신작 +5%p, 파운딩 +3%p를 더한다", () => {
+  test("등급 배분율에 단독 공개 +6%p, 공개 30일 안 신작 +5%p, 파운딩 +3%p를 더한다", () => {
     assert.equal(creatorRate({ grade: "sprout", isExclusive: false, publishedAt: old, founding: false, day }), 0.1);
-    assert.equal(creatorRate({ grade: "legend", isExclusive: true, publishedAt: old, founding: false, day }), 0.34);
-    assert.equal(creatorRate({ grade: "legend", isExclusive: true, publishedAt: new Date("2026-11-15T00:00:00+09:00"), founding: true, day }), 0.42);
+    assert.equal(creatorRate({ grade: "legend", isExclusive: true, publishedAt: old, founding: false, day }), 0.24);
+    assert.equal(creatorRate({ grade: "legend", isExclusive: true, publishedAt: new Date("2026-11-15T00:00:00+09:00"), founding: true, day }), 0.32);
     assert.equal(creatorRate({ grade: "none", isExclusive: true, publishedAt: old, founding: true, day }), 0);
   });
 
@@ -68,8 +68,8 @@ describe("일일 정산", () => {
     const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
     await settleCreatorEarnings(today);
     const [row] = await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, characterId));
-    // 스타 15% + 단독 12%p + 파운딩 3%p = 30%
-    assert.deepEqual([row.paidSpent, row.bonusSpent, row.rateBp, row.stars], [1000, 200, 3000, 300]);
+    // 스타 14% + 단독 6%p + 파운딩 3%p = 23%
+    assert.deepEqual([row.paidSpent, row.bonusSpent, row.rateBp, row.stars], [1000, 200, 2300, 230]);
   });
 });
 

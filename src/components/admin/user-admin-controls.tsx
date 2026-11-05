@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { DEV_POINTS_NOTE, POINT_NAME, STAR_NAME } from "@/lib/config";
+import { DEV_POINTS_NOTE, FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 
 const EXPIRY_OPTIONS = [
   { value: "7", label: "7일" },
@@ -290,7 +290,7 @@ export function FoundingSelect({ userId, status, cohort }: { userId: string; sta
         reason,
       });
       if (!result.ok) return void toast.error(result.error);
-      toast.success("파운딩 상태를 바꿨어요");
+      toast.success(`${FOUNDING_NAME} 상태를 바꿨어요`);
     });
   return (
     <div className="flex items-center gap-2">
@@ -298,11 +298,11 @@ export function FoundingSelect({ userId, status, cohort }: { userId: string; sta
         value={cohortText}
         onChange={(e) => setCohortText(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))}
         placeholder="기수"
-        aria-label="파운딩 기수"
+        aria-label={`${FOUNDING_NAME} 기수`}
         className="h-9 w-16 rounded-xl"
       />
       <Select value={status || "none"} disabled={pending} onValueChange={save}>
-        <SelectTrigger className="h-9 w-28 rounded-xl" aria-label="파운딩 상태">
+        <SelectTrigger className="h-9 w-28 rounded-xl" aria-label={`${FOUNDING_NAME} 상태`}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent position="popper">

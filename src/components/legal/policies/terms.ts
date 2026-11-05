@@ -1,12 +1,15 @@
 import {
   APP_NAME,
   EVENT_BONUS_DAYS,
+  FOUNDING_NAME,
   PAYOUT_MIN_STARS,
   POINT_NAME,
   REFERRAL_BONUS_DAYS,
   REJOIN_BLOCK_DAYS,
   SIGNUP_BONUS_DAYS,
+  STAR_EXCHANGE_POINT_DAYS,
   STAR_NAME,
+  STAR_WON,
   WITHDRAWAL_GRACE_DAYS,
 } from "@/lib/config";
 import { CLUB_BONUS_DAYS, CLUB_WINDOW_DAYS } from "@/lib/club-tiers";
@@ -20,6 +23,8 @@ export const terms: Policy = {
   title: "서비스 이용약관",
   summary: `${APP_NAME} 이용 조건, 유료 재화(${POINT_NAME}) 결제·환불, 아른 클럽 등 회원 혜택, 이용 제한 기준을 정한 약관이에요.`,
   numbering: "article",
+  // 2026-11-05 플로린 현금 정산 환산(1플로린 = 0.8원, 크라운 교환 1:1)과 교환 크라운 유효기간을 바꿔 이 약관만 시행일을 옮긴다
+  effectiveDate: "2026-11-05",
   sections: [
     {
       title: "목적",
@@ -35,7 +40,7 @@ export const terms: Policy = {
           `"캐릭터"는 회원 또는 회사가 이름·설정·이미지 등을 입력해 만든, AI가 연기하는 대화 상대를 말해요.`,
           `"크리에이터"는 캐릭터를 만들어 다른 회원에게 공개한 회원을 말해요.`,
           `"${POINT_NAME}"은 서비스 안에서 대화, 이미지 생성 등 유료 기능을 이용할 때 쓰는 재화예요. 회원이 결제해 충전한 "유료 ${POINT_NAME}", 회사가 가입·출석·이벤트·충전 보너스·아른 클럽 혜택 등으로 무상 지급한 "보너스 ${POINT_NAME}", 회사가 클로즈베타 크리에이터 등에게 캐릭터 제작 지원용으로 지급한 "개발용 ${POINT_NAME}"으로 나뉘어요.`,
-          `"${STAR_NAME}"은 크리에이터가 자신의 캐릭터 이용·후원·팬 유입 등으로 적립받는 활동 보상이에요. 1${STAR_NAME}은 정산할 때 1원으로 계산해요.`,
+          `"${STAR_NAME}"은 크리에이터가 자신의 캐릭터 이용·후원·팬 유입 등으로 적립받는 활동 보상이에요. ${POINT_NAME}으로 교환할 때는 1${STAR_NAME}을 1${POINT_NAME}으로, 현금으로 정산할 때는 ${STAR_WON}원으로 계산해요.`,
           `"이용권"은 정해진 기간 동안 특정 혜택을 제공하는 유료 상품을 말해요.`,
           `"아른 클럽"은 최근 ${CLUB_WINDOW_DAYS}일 동안의 결제 금액에 따라 회원에게 등급과 혜택을 주는 회원 혜택 제도예요.`,
           `"아른 온리"는 크리에이터가 ${APP_NAME}에서만 공개하기로 정한 단독 공개 캐릭터를 말해요.`,
@@ -103,7 +108,7 @@ export const terms: Policy = {
         `회원이 자동 충전 카드를 등록하고 자동 충전을 켜 두면, ${POINT_NAME} 잔액이 회원이 정한 기준보다 적어질 때마다 회원이 고른 충전 상품 금액이 등록한 카드로 결제되고 그 상품의 ${POINT_NAME}이 지급돼요(자동결제). 결제 조건과 금액은 자동 충전 설정 화면에 표시하고, 카드를 등록할 때 자동결제 동의를 따로 받아요.`,
         `회원은 언제든 자동 충전 설정 화면에서 자동 충전을 끄거나 카드를 삭제해 자동결제를 해지할 수 있고, 해지한 뒤에는 결제되지 않아요. 자동 충전 결제가 3번 연속 실패하면 회사는 자동 충전을 끄고 알림으로 알려요. 자동 충전으로 결제한 유료 ${POINT_NAME}의 청약철회와 환불은 일반 결제와 같아요.`,
         `유료 ${POINT_NAME}은 별도의 유효기간이 없어요. 다만 마지막 이용일부터 5년이 지나면 상법상 소멸시효가 완성되어 사라질 수 있어요.`,
-        `보너스 ${POINT_NAME}은 회사가 무상으로 지급한 재화로, 지급할 때 안내한 유효기간이 지나면 자동으로 사라져요. 예를 들어 가입 축하 ${POINT_NAME}은 지급일부터 ${SIGNUP_BONUS_DAYS}일, 출석·룰렛 등 이벤트 ${POINT_NAME}은 ${EVENT_BONUS_DAYS}일, 친구 초대 보상은 ${REFERRAL_BONUS_DAYS}일, 아른 클럽 혜택은 ${CLUB_BONUS_DAYS}일 동안 쓸 수 있어요. 충전 보너스와 ${STAR_NAME} 교환으로 받은 ${POINT_NAME}은 유효기간이 없어요. 유효기간이 따로 안내된 경우에는 그 기간을 따라요.`,
+        `보너스 ${POINT_NAME}은 회사가 무상으로 지급한 재화로, 지급할 때 안내한 유효기간이 지나면 자동으로 사라져요. 예를 들어 가입 축하 ${POINT_NAME}은 지급일부터 ${SIGNUP_BONUS_DAYS}일, 출석·룰렛 등 이벤트 ${POINT_NAME}은 ${EVENT_BONUS_DAYS}일, 친구 초대 보상은 ${REFERRAL_BONUS_DAYS}일, 아른 클럽 혜택은 ${CLUB_BONUS_DAYS}일, ${STAR_NAME} 교환으로 받은 ${POINT_NAME}은 ${STAR_EXCHANGE_POINT_DAYS}일 동안 쓸 수 있어요. 충전 보너스로 받은 ${POINT_NAME}은 유효기간이 없어요. 유효기간이 따로 안내된 경우에는 그 기간을 따라요.`,
         `개발용 ${POINT_NAME}은 대화와 AI 이미지 생성에 쓸 수 있지만 후원, ${STAR_NAME} 교환·정산에는 쓸 수 없어요. 개발용 ${POINT_NAME}으로 나눈 대화는 크리에이터 수익에 들어가지 않아요.`,
         `${POINT_NAME}을 쓸 때는 보너스 ${POINT_NAME}(유효기간이 가까운 것부터), 개발용 ${POINT_NAME}, 유료 ${POINT_NAME} 순서로 써요.`,
         `AI 이미지 생성(대화 중 장면 이미지 포함)에는 유료 ${POINT_NAME}과 개발용 ${POINT_NAME}만, 후원에는 유료 ${POINT_NAME}만 쓸 수 있어요. 보너스 ${POINT_NAME}은 두 곳 모두 쓸 수 없어요. 아른 클럽 등급 혜택인 무료 장면 이미지는 화면에 안내한 장수만큼 ${POINT_NAME} 없이 만들 수 있어요.`,
@@ -146,8 +151,8 @@ export const terms: Policy = {
     {
       title: `크리에이터와 ${STAR_NAME}`,
       blocks: [
-        `크리에이터는 회사가 정한 기준에 따라 캐릭터 이용, 후원, 팬 유입 등으로 ${STAR_NAME}을 적립받을 수 있어요. 배분율(아른 온리·파운딩 가산 포함)·정산·크리에이터에게 하는 약속은 크리에이터 운영 정책에 정하고, 등급별 혜택은 크리에이터 클럽 화면에 게시해요.`,
-        `${STAR_NAME}은 현금이 아니에요. 회사가 정한 방법에 따라 ${POINT_NAME}으로 교환하거나, ${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME} 이상일 때(파운딩 크리에이터는 금액과 관계없이) 정산을 신청할 수 있어요. 정산 때 사업소득 원천징수(3.3%) 등 관련 법령에 따른 세금을 빼고 지급해요.`,
+        `크리에이터는 회사가 정한 기준에 따라 캐릭터 이용, 후원, 팬 유입 등으로 ${STAR_NAME}을 적립받을 수 있어요. 배분율(아른 온리·${FOUNDING_NAME} 가산 포함)·정산·크리에이터에게 하는 약속은 크리에이터 운영 정책에 정하고, 등급별 혜택은 크리에이터 클럽 화면에 게시해요.`,
+        `${STAR_NAME}은 현금이 아니에요. 회사가 정한 방법에 따라 ${POINT_NAME}으로 1:1 교환하거나(교환한 ${POINT_NAME}은 보너스 ${POINT_NAME}이에요), ${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME} 이상일 때(${FOUNDING_NAME}는 금액과 관계없이) 1${STAR_NAME}당 ${STAR_WON}원으로 정산을 신청할 수 있어요. 정산 때 사업소득 원천징수(3.3%) 등 관련 법령에 따른 세금을 빼고 지급해요.`,
         `부정한 이용(자기 캐릭터 반복 이용, 다계정 후원 등)으로 적립된 ${STAR_NAME}은 회수하고 정산을 거절할 수 있어요.`,
       ],
     },

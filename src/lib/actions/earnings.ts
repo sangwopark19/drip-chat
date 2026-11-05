@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { payoutRequests, user } from "@/db/schema";
-import { POINT_NAME, STAR_EXCHANGE_PRODUCTS, STAR_NAME } from "@/lib/config";
+import { POINT_NAME, STAR_EXCHANGE_POINT_DAYS, STAR_EXCHANGE_PRODUCTS, STAR_NAME } from "@/lib/config";
 import { grantStars, InsufficientStarsError, spendStars } from "@/lib/creator";
 import { grantPoints } from "@/lib/points";
 import { rateLimit } from "@/lib/rate-limit";
@@ -15,7 +15,7 @@ import { isSuspended } from "@/lib/moderation-options";
 import { paymentProvider } from "@/lib/payments";
 import { payoutMinimum, payoutWithholding } from "@/lib/payouts";
 
-/** 스타샵: 스타를 만료 없는 보너스 드립으로 교환한다 */
+/** 플로린샵: 플로린을 보너스 크라운으로 1:1 교환한다(유효기간 STAR_EXCHANGE_POINT_DAYS일) */
 export async function exchangeStars(productId: string): Promise<ActionResult<{ stars: number; points: number }>> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
@@ -34,7 +34,7 @@ export async function exchangeStars(productId: string): Promise<ActionResult<{ s
   try {
     const points = await grantPoints(current.id, product.drip, "exchange", `${STAR_NAME} ${product.stars.toLocaleString()} 교환`, {
       kind: "bonus",
-      expiresInDays: null,
+      expiresInDays: STAR_EXCHANGE_POINT_DAYS,
     });
     refresh();
     return ok({ stars, points });

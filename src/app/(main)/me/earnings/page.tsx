@@ -8,7 +8,7 @@ import { PayoutForm } from "@/components/earnings/payout-form";
 import { PayoutHistory, StarHistory } from "@/components/earnings/star-history";
 import { Section } from "@/components/me/section";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, PAYOUT_DAYS, POINT_NAME, STAR_NAME, STAR_WON } from "@/lib/config";
+import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, FOUNDING_NAME, PAYOUT_DAYS, POINT_NAME, STAR_EXCHANGE_POINT_DAYS, STAR_NAME, STAR_WON } from "@/lib/config";
 import { gradeInfo } from "@/lib/creator";
 import { nextPayoutDay, payoutMinimum } from "@/lib/payouts";
 import { getEarningsSummary, listCharacterEarnings, listMonthlyStatements, listPayoutRequests, listStarHistory } from "@/lib/queries/creator";
@@ -59,7 +59,7 @@ async function EarningsContent() {
                 {summary.stars.toLocaleString()}
               </p>
               <p className="text-xs text-white/80">
-                1{STAR_NAME} = {STAR_WON}원 · {grade.id === "none" ? "크리에이터 등급 없음" : `${grade.label} 등급 · 배분율 ${Math.round(grade.rate * 1000) / 10}%`}
+                현금 1{STAR_NAME} = {STAR_WON}원 · {POINT_NAME} 교환 1:1 · {grade.id === "none" ? "크리에이터 등급 없음" : `${grade.label} 등급 · 배분율 ${Math.round(grade.rate * 1000) / 10}%`}
               </p>
             </div>
             <Link href="/creator-club" className="rounded-full bg-white/15 px-4 py-2 text-sm font-medium hover:bg-white/25">
@@ -82,7 +82,7 @@ async function EarningsContent() {
         description={
           <span className="flex flex-col gap-1">
             <span>
-              · 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 {POINT_NAME}에 배분율(등급 + 단독 공개·신작·파운딩 가산)을 곱해 {STAR_NAME}으로
+              · 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 {POINT_NAME}에 배분율(등급 + 단독 공개·신작·{FOUNDING_NAME} 가산)을 곱해 {STAR_NAME}으로
               적립해요. 보너스·개발용 {POINT_NAME}으로 한 대화와 내가 만든 캐릭터와 나눈 대화는 빠져요.
             </span>
             <span>· 매일 오전 9시(한국 시간)에 전날 대화분을 정산해요.</span>
@@ -108,13 +108,16 @@ async function EarningsContent() {
         <CharacterEarnings items={characters} />
       </Section>
 
-      <Section title="플로린샵" description={`${STAR_NAME}을 만료 없는 보너스 ${POINT_NAME}으로 바꿔 대화에 쓸 수 있어요. 큰 상품일수록 더 많이 받아요.`}>
+      <Section
+        title="플로린샵"
+        description={`${STAR_NAME}을 보너스 ${POINT_NAME}으로 1:1 바꿔 대화에 쓸 수 있어요. 바꾼 ${POINT_NAME}은 ${STAR_EXCHANGE_POINT_DAYS}일 안에 써야 해요.`}
+      >
         <ExchangeShop stars={summary.stars} />
       </Section>
 
       <Section
         title="정산 신청"
-        description={`${minimum.toLocaleString()}${STAR_NAME}부터 현금 정산을 신청할 수 있어요${summary.founding === "active" ? "(파운딩 크리에이터는 최소 정산액이 없어요)" : ""}. 매월 ${payDays}에 그 전날까지 신청한 몫을 사업소득 원천징수(3.3%)를 빼고 지급해요. 신청하면 ${STAR_NAME}이 바로 차감되고, 반려되면 운영자가 돌려드려요.`}
+        description={`${minimum.toLocaleString()}${STAR_NAME}부터 현금 정산을 신청할 수 있어요${summary.founding === "active" ? `(${FOUNDING_NAME}는 최소 정산액이 없어요)` : ""}. 매월 ${payDays}에 그 전날까지 신청한 몫을 사업소득 원천징수(3.3%)를 빼고 지급해요. 신청하면 ${STAR_NAME}이 바로 차감되고, 반려되면 운영자가 돌려드려요.`}
       >
         <div className="flex flex-col gap-5">
           <PayoutForm

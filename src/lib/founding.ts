@@ -1,6 +1,7 @@
 import "server-only";
 import { and, count, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { FOUNDING_NAME } from "@/lib/config";
 import { characters, characterUpdates, user } from "@/db/schema";
 import { notify } from "@/lib/notifications";
 import { kstDay } from "@/lib/points";
@@ -72,7 +73,7 @@ export async function checkFoundingMonthly(now = new Date()) {
             userId: m.id,
             notice: {
               type: "reward",
-              title: "파운딩 크리에이터 혜택이 다시 시작됐어요",
+              title: `${FOUNDING_NAME} 혜택이 다시 시작됐어요`,
               body: "최근 활동이 확인돼 배분율 가산과 최소 정산액 면제가 이번 달부터 다시 적용돼요.",
               href: "/creator-club",
             },
@@ -92,7 +93,7 @@ export async function checkFoundingMonthly(now = new Date()) {
           userId: m.id,
           notice: {
             type: "system",
-            title: "파운딩 크리에이터가 휴식 중으로 바뀌었어요",
+            title: `${FOUNDING_NAME}가 휴식 중으로 바뀌었어요`,
             body: `${FOUNDING_REST_AFTER}개월 연속 최근 ${FOUNDING_ACTIVITY_DAYS}일 안에 공개 캐릭터 업데이트·신작이 없었어요. 다시 업데이트하면 다음 달 1일에 자동으로 돌아와요.`,
             href: "/creator-club",
           },
@@ -102,7 +103,7 @@ export async function checkFoundingMonthly(now = new Date()) {
           userId: m.id,
           notice: {
             type: "system",
-            title: `파운딩 활동 조건을 ${miss}개월째 채우지 못했어요`,
+            title: `${FOUNDING_NAME} 활동 조건을 ${miss}개월째 채우지 못했어요`,
             body: `최근 ${FOUNDING_ACTIVITY_DAYS}일 안에 공개 캐릭터를 업데이트하거나 신작을 공개해 주세요. ${FOUNDING_REST_AFTER}개월 연속이면 혜택이 잠시 멈춰요.`,
             href: "/creator-club",
           },
@@ -133,8 +134,8 @@ export async function maybeEnrollFounding(userId: string, now = new Date()) {
   if (!row) return false;
   await notify(userId, {
     type: "reward",
-    title: "파운딩 크리에이터가 되었어요",
-    body: "배분율 +3%p, 최소 정산액 면제, 파운딩 배지를 서비스 운영 기간 동안 드려요. 크리에이터 클럽에서 유지 조건을 확인해 보세요.",
+    title: `${FOUNDING_NAME}가 되었어요`,
+    body: `배분율 +3%p, 최소 정산액 면제, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 드려요. 크리에이터 클럽에서 유지 조건을 확인해 보세요.`,
     href: "/creator-club",
   });
   return true;

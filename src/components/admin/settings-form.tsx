@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { runCreatorSettlement, runExpirePointLots, saveAppSettings } from "@/lib/actions/admin-ops";
-import { BONUS_TOTAL_CAP, CHECKIN_REWARD, POINT_NAME, STAR_NAME } from "@/lib/config";
+import { BONUS_TOTAL_CAP, CHECKIN_REWARD, FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { parseAttendanceBonuses, parseRouletteSlots, parseStepUpRates, rouletteSummary } from "@/lib/rewards-config";
 
 export type AppSettingsValues = {
@@ -66,7 +66,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
     if (!values.dripRevenueRatio.trim() || !(dripRevenueRatio >= 0 && dripRevenueRatio <= 1)) {
       return void toast.error("1크라운 실수령은 0~1 사이 숫자로 입력하세요");
     }
-    if (!/^\d+$/.test(values.foundingCap.trim())) return void toast.error("파운딩 정원은 0 이상의 정수로 입력하세요");
+    if (!/^\d+$/.test(values.foundingCap.trim())) return void toast.error(`${FOUNDING_NAME} 정원은 0 이상의 정수로 입력하세요`);
     if (!roulette.ok) return void toast.error(roulette.error);
     if (!attendance.ok) return void toast.error(attendance.error);
     if (!stepUp.ok) return void toast.error(stepUp.error);
@@ -224,15 +224,15 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
         </div>
       </Group>
 
-      <Group title="파운딩 크리에이터">
+      <Group title={FOUNDING_NAME}>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field id="founding-until" label="선착순 모집 마감일 (KST)">
             <Input id="founding-until" type="date" value={values.foundingEnrollUntil} onChange={(e) => set("foundingEnrollUntil", e.target.value)} />
             <p className="text-xs text-muted-foreground">
-              이날까지 캐릭터를 처음 전체 공개한 작가를 파운딩으로 받아요. 비우면 자동으로 받지 않아요(정책안: 정식 출시 후 90일).
+              이날까지 캐릭터를 처음 전체 공개한 작가를 {FOUNDING_NAME}로 받아요. 비우면 자동으로 받지 않아요(정책안: 정식 출시 후 90일).
             </p>
           </Field>
-          <Field id="founding-cap" label="파운딩 정원 (명)">
+          <Field id="founding-cap" label={`${FOUNDING_NAME} 정원 (명)`}>
             <Input
               id="founding-cap"
               type="number"
@@ -241,7 +241,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
               value={values.foundingCap}
               onChange={(e) => set("foundingCap", e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">1기·박탈을 포함한 파운딩 수가 정원이 되면 더 받지 않아요.</p>
+            <p className="text-xs text-muted-foreground">1기·박탈을 포함한 {FOUNDING_NAME} 수가 정원이 되면 더 받지 않아요.</p>
           </Field>
           <Field id="grant-from" label="첫 공개 지원금 대상 공개일 (시작)">
             <Input id="grant-from" type="date" value={values.firstPublishGrantFrom} onChange={(e) => set("firstPublishGrantFrom", e.target.value)} />
