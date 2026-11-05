@@ -133,7 +133,7 @@ export function accessibleWhere(viewer: CurrentUser | null): SQL {
   return and(...conditions)!;
 }
 
-/** 관계 장르 필터(bl·hl). BL·HL 모두 즐기는 캐릭터는 양쪽에 보인다 */
+/** 관계 장르 필터(bl·hl·gl). BL·HL 모두 즐기는 캐릭터는 BL·HL 양쪽에 보인다 */
 export function pairingWhere(filter?: string): SQL | undefined {
   const values = pairingsFor(filter);
   return values ? inArray(characters.pairing, values) : undefined;

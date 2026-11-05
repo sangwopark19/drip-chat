@@ -6,7 +6,7 @@ import { connection } from "next/server";
 import { Heart, Info, MessageCircle, MessageSquareText, Pencil } from "lucide-react";
 import { GradeBadge, UserBadge } from "@/components/badges/user-badge";
 import { CharacterActions } from "@/components/character/character-actions";
-import { CharacterCard } from "@/components/character/character-card";
+import { CharacterCard, PAIRING_BADGE_TONE } from "@/components/character/character-card";
 import { CharacterUnavailable, type UnavailableReason } from "@/components/character/character-unavailable";
 import { Comments } from "@/components/character/comments";
 import { DetailsSection } from "@/components/character/details-section";
@@ -27,7 +27,7 @@ import { characterUpdates } from "@/db/schema";
 import { POINT_NAME } from "@/lib/config";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
 import { compactNumber, formatDate } from "@/lib/format";
-import { pairingBadges } from "@/lib/pairing";
+import { PAIRING_BADGE_HREF, pairingBadges } from "@/lib/pairing";
 import { characterAccess, getCharacter, hasLiked, isFollowing, type CharacterCardData } from "@/lib/queries/characters";
 import { listCharacterRooms } from "@/lib/queries/chats";
 import {
@@ -218,11 +218,8 @@ async function CharacterProfile({
                   {pairingBadges(character.pairing).map((b) => (
                     <Link
                       key={b}
-                      href={b === "BL" ? "/bl" : "/hl"}
-                      className={cn(
-                        "rounded-full px-3 py-1 text-xs font-bold",
-                        b === "BL" ? "bg-sky-500/15 text-sky-300 hover:bg-sky-500/25" : "bg-rose-500/15 text-rose-300 hover:bg-rose-500/25",
-                      )}
+                      href={PAIRING_BADGE_HREF[b]}
+                      className={cn("rounded-full px-3 py-1 text-xs font-bold hover:brightness-125", PAIRING_BADGE_TONE[b])}
                     >
                       {b}
                     </Link>

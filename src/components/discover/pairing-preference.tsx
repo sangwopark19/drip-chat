@@ -9,10 +9,10 @@ import { PAIRING_FILTER_OPTIONS, writePairingCookie, type PairingFilter } from "
 import { cn } from "@/lib/utils";
 
 /** 카드 그림은 `pnpm art:generate`로 만든 public/images/preference/ 이미지 */
-const CAPTIONS: Record<PairingFilter, string> = { all: "BL도 HL도 좋아요", bl: "남자 × 남자", hl: "남자 × 여자" };
+const CAPTIONS: Record<PairingFilter, string> = { all: "다 좋아요", bl: "남자 × 남자", hl: "남자 × 여자", gl: "여자 × 여자" };
 const OPTIONS = PAIRING_FILTER_OPTIONS.map((o) => ({ ...o, caption: CAPTIONS[o.value], image: `/images/preference/${o.value}.webp` }));
 
-/** 첫 방문 시 좋아하는 관계 장르(BL·HL)를 묻는다. 선택은 쿠키에 저장해 홈 섹션 구성에 쓴다. */
+/** 첫 방문 시 좋아하는 관계 장르(BL·HL·GL)를 묻는다. 선택은 쿠키에 저장해 홈 섹션 구성에 쓴다. */
 export function PairingPreferenceDialog({ initialOpen }: { initialOpen: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(initialOpen);
@@ -31,7 +31,7 @@ export function PairingPreferenceDialog({ initialOpen }: { initialOpen: boolean 
           <DialogTitle>어떤 이야기를 좋아하세요?</DialogTitle>
           <DialogDescription>홈 추천에 반영돼요. 나중에 홈 상단에서 바꿀 수 있어요.</DialogDescription>
         </DialogHeader>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {OPTIONS.map((o) => (
             <button
               key={o.value}

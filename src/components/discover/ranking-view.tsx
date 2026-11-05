@@ -29,9 +29,9 @@ const SORT_OPTIONS = [
 ];
 
 /**
- * 랭킹 목록 (랭킹·신작 랭킹·BL·HL 탭 공용).
+ * 랭킹 목록 (랭킹·신작 랭킹·BL·HL·GL 탭 공용).
  * defaultPeriod는 기간 칩의 첫 번째(쿼리 없음) 값이다.
- * pairing을 넘기면(BL·HL 탭) 그 관계 장르로 고정하고 관계 장르 칩을 숨긴다. heading은 기본 제목·설명을 바꾼다.
+ * pairing을 넘기면(BL·HL·GL 탭) 그 관계 장르로 고정하고 관계 장르 칩을 숨긴다. heading은 기본 제목·설명을 바꾼다.
  */
 export async function RankingView({
   basePath,

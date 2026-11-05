@@ -412,6 +412,12 @@ describe("기존 캐릭터를 편집 초안으로 (draftFromCharacter)", () => {
     assert.equal(checkDraft(hl, { publish: false }).ok, false);
   });
 
+  it("GL 캐릭터는 #GL을 붙이고, GL 카테고리면 카테고리만으로 GL이라 붙이지 않는다", () => {
+    assert.deepEqual(draftFromCharacter({ ...saved, tags: ["순애"], pairing: "gl" }).tags, ["GL", "순애"]);
+    assert.deepEqual(draftFromCharacter({ ...saved, categoryId: "gl", tags: ["순애"], pairing: "gl" }).tags, ["순애"]);
+    assert.deepEqual(draftFromCharacter({ ...saved, tags: ["gl"], pairing: "gl" }).tags, ["gl"]);
+  });
+
   it("예전 답변 길이·생각 설정을 권장 출력량으로 옮긴다 (없으면 기본값)", () => {
     const old = draftFromCharacter({ ...saved, tags: [], chatSettings: { outputLevel: 4, thinkingLevel: "none" } });
     assert.deepEqual(old.chatSettings.modelConfig, { mode: "bulk", outputLevel: 3, thinkingLevel: "low", models: [] });

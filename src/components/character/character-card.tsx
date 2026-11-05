@@ -3,7 +3,7 @@ import { MessageCircle } from "lucide-react";
 import { CardLikeToggle } from "@/components/discover/card-like-toggle";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import { compactNumber, isNew } from "@/lib/format";
-import { pairingBadges } from "@/lib/pairing";
+import { pairingBadges, type PairingBadgeLabel } from "@/lib/pairing";
 import { cn } from "@/lib/utils";
 
 /**
@@ -81,16 +81,17 @@ export function CharacterCard({
   );
 }
 
-/** 관계 장르 표시 (BL 하늘색·HL 분홍) */
-export function PairingBadge({ label, className }: { label: "BL" | "HL"; className?: string }) {
+/** 관계 장르 색 (BL 하늘색·HL 분홍·GL 보라). 상세 화면의 표시 링크도 같은 색을 쓴다 */
+export const PAIRING_BADGE_TONE: Record<PairingBadgeLabel, string> = {
+  BL: "bg-sky-500/15 text-sky-300",
+  HL: "bg-rose-500/15 text-rose-300",
+  GL: "bg-violet-500/15 text-violet-300",
+};
+
+/** 관계 장르 표시 */
+export function PairingBadge({ label, className }: { label: PairingBadgeLabel; className?: string }) {
   return (
-    <span
-      className={cn(
-        "flex h-4 shrink-0 items-center rounded px-1 text-[10px] font-bold leading-none",
-        label === "BL" ? "bg-sky-500/15 text-sky-300" : "bg-rose-500/15 text-rose-300",
-        className,
-      )}
-    >
+    <span className={cn("flex h-4 shrink-0 items-center rounded px-1 text-[10px] font-bold leading-none", PAIRING_BADGE_TONE[label], className)}>
       {label}
     </span>
   );

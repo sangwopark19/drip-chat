@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { pairingBadges, pairingFilterOf, pairingFromTaxonomy, pairingsFor, personaGenderFor, resolvePairingFilter } from "@/lib/pairing";
+import { PAIRING_BADGE_HREF, pairingBadges, pairingFilterOf, pairingFromTaxonomy, pairingsFor, personaGenderFor, resolvePairingFilter } from "@/lib/pairing";
 
 describe("카테고리·해시태그로 관계 장르 계산", () => {
   it("BL 카테고리나 #BL 태그는 BL, #HL 태그는 HL, 둘 다면 BL·HL 모두다", () => {
@@ -11,10 +11,22 @@ describe("카테고리·해시태그로 관계 장르 계산", () => {
     assert.equal(pairingFromTaxonomy(null, ["Bl", "Hl"]), "both");
   });
 
-  it("BL·HL 표시가 없으면 커플링 없음이고, 태그 일부만 같은 것은 보지 않는다", () => {
-    assert.equal(pairingFromTaxonomy("gl", []), "none");
+  it("BL·HL 표시 없이 GL 카테고리나 #GL 태그만 있으면 GL이다", () => {
+    assert.equal(pairingFromTaxonomy("gl", []), "gl");
+    assert.equal(pairingFromTaxonomy("romance", ["Gl", "순애"]), "gl");
+    assert.equal(pairingFromTaxonomy(null, ["GL"]), "gl");
+  });
+
+  it("GL 표시가 BL·HL 표시와 함께 있으면 BL·HL 규칙을 따른다", () => {
+    // 다른 플랫폼에서 #GL을 'GL로도 즐길 수 있다'는 겸용 표지로 #HL과 함께 다는 경우
+    assert.equal(pairingFromTaxonomy("romance", ["GL", "HL"]), "hl");
+    assert.equal(pairingFromTaxonomy("gl", ["BL"]), "bl");
+    assert.equal(pairingFromTaxonomy("bl", ["GL", "HL"]), "both");
+  });
+
+  it("표시가 없으면 커플링 없음이고, 태그 일부만 같은 것은 보지 않는다", () => {
     assert.equal(pairingFromTaxonomy(null, []), "none");
-    assert.equal(pairingFromTaxonomy("romance", ["BL물", "HL로맨스"]), "none");
+    assert.equal(pairingFromTaxonomy("romance", ["BL물", "HL로맨스", "GL물", "백합"]), "none");
   });
 });
 
@@ -28,14 +40,20 @@ describe("관계 장르 필터", () => {
     assert.equal(pairingsFor("female"), null);
   });
 
+  it("GL 필터는 GL 캐릭터만 보여 준다 (BL·HL 모두 캐릭터는 남성 캐릭터라 넣지 않는다)", () => {
+    assert.deepEqual(pairingsFor("gl"), ["gl"]);
+  });
+
   it("알 수 없는 값은 전체로 읽는다", () => {
     assert.equal(pairingFilterOf("bl"), "bl");
+    assert.equal(pairingFilterOf("gl"), "gl");
     assert.equal(pairingFilterOf("male"), "all");
     assert.equal(pairingFilterOf(null), "all");
   });
 
   it("쿠키에 고른 값이 계정 설정보다 앞서고, 쿠키가 없거나 예전 값이면 계정 설정을 따른다", () => {
     assert.equal(resolvePairingFilter("hl", "bl"), "hl");
+    assert.equal(resolvePairingFilter("gl", "all"), "gl");
     assert.equal(resolvePairingFilter(undefined, "bl"), "bl");
     assert.equal(resolvePairingFilter("female", "bl"), "bl");
     assert.equal(resolvePairingFilter(undefined, undefined), "all");
@@ -46,13 +64,16 @@ describe("관계 장르 표시와 페르소나", () => {
   it("BL·HL 모두는 두 표시를 붙이고, 커플링 없음·미선택은 표시하지 않는다", () => {
     assert.deepEqual(pairingBadges("both"), ["BL", "HL"]);
     assert.deepEqual(pairingBadges("bl"), ["BL"]);
+    assert.deepEqual(pairingBadges("gl"), ["GL"]);
+    assert.equal(PAIRING_BADGE_HREF.GL, "/gl");
     assert.deepEqual(pairingBadges("none"), []);
     assert.deepEqual(pairingBadges(""), []);
   });
 
-  it("BL은 남성, HL은 여성 페르소나로 시작하고, 나머지는 정하지 않는다", () => {
+  it("BL은 남성, HL·GL은 여성 페르소나로 시작하고, 나머지는 정하지 않는다", () => {
     assert.equal(personaGenderFor("bl"), "male");
     assert.equal(personaGenderFor("hl"), "female");
+    assert.equal(personaGenderFor("gl"), "female");
     assert.equal(personaGenderFor("both"), null);
     assert.equal(personaGenderFor("none"), null);
   });

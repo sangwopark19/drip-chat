@@ -30,6 +30,7 @@ export type HomeSectionKind =
   | "boost"
   | "bl"
   | "hl"
+  | "gl"
   | "category"
   | "tag"
   | "rising"
@@ -75,7 +76,8 @@ function loadSection(row: SectionRow, viewer: CurrentUser | null, pairing: strin
       });
     case "bl":
     case "hl":
-      // HL을 고른 사용자에게는 BL 인기 섹션을 숨긴다 (반대도 같음)
+    case "gl":
+      // 다른 관계 장르를 고른 사용자에게는 숨긴다 (HL·GL을 고른 사용자에게는 BL 인기 섹션을 숨기는 식)
       if (pairing !== "all" && pairing !== row.kind) return null;
       return make(`/${row.kind}`, listCharacters({ viewer, pairing: row.kind, sort: "likes", limit: SECTION_LIMIT }));
     case "category":

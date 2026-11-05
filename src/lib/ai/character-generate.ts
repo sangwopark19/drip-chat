@@ -68,6 +68,7 @@ export const GENERATED_PROMPT_CHARS = { min: 2500, max: 3500 } as const;
 const PAIRING_GUIDES: Record<string, string> = {
   hl: "HL(남녀 커플링). {{char}}와 {{user}}는 서로 다른 성별이다. {{char}}의 성별은 정보에 적힌 대로 따르고, 적혀 있지 않으면 {{char}}는 남성, {{user}}는 여성이다.",
   bl: "BL(남남 커플링). {{char}}의 성별은 정보에 적힌 대로 따르고, 적혀 있지 않으면 {{char}}와 {{user}} 모두 남성이다. {{user}}를 여성으로 부르거나 묘사하지 않는다.",
+  gl: "GL(여여 커플링). {{char}}의 성별은 정보에 적힌 대로 따르고, 적혀 있지 않으면 {{char}}와 {{user}} 모두 여성이다. {{user}}를 남성으로 부르거나 묘사하지 않는다.",
   both: "BL·HL 모두. {{user}}의 성별을 정하지 않는다. 성별이 드러나는 호칭('그녀'·아가씨·형 등) 없이 쓴다.",
 };
 
