@@ -4,6 +4,8 @@ export const APP_NAME = "아른";
 export const POINT_NAME = "크라운";
 /** 크리에이터 수익 단위 (현금 정산 1플로린 = 0.8원·크라운 교환 1:1(STAR_WON), 2026-11 '스타' → '플로린', 코드·DB의 star 이름은 그대로) */
 export const STAR_NAME = "플로린";
+/** 파운딩 크리에이터(클로즈베타 작가 + 출시 뒤 선착순)의 화면 이름 (2026-11-05 '파운딩' → '베타 크리에이터', 코드·DB의 founding 이름은 그대로) */
+export const FOUNDING_NAME = "베타 크리에이터";
 
 /** 가입 축하 드립 (출시 조건 2026-10: 1,000드립) */
 export const SIGNUP_BONUS = 1000;

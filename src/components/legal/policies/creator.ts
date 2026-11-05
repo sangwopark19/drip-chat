@@ -5,6 +5,7 @@ import {
   EXCLUSIVE_LOCK_DAYS,
   FAN_REWARD_MONTHS,
   FAN_REWARD_RATE,
+  FOUNDING_NAME,
   PAYOUT_DAYS,
   PAYOUT_MIN_STARS,
   POINT_NAME,
@@ -38,12 +39,24 @@ export const creator: Policy = {
       blocks: [
         `다른 이용자가 내 캐릭터와 대화하며 쓴 충전 ${POINT_NAME}에 아래 배분율을 곱해 ${STAR_NAME}으로 적립해요. 매일 오전 9시(한국 시간)에 전날 대화분을 정산해요. 적립한 ${STAR_NAME}은 ${POINT_NAME}으로 1:1 교환하거나, 1${STAR_NAME}당 ${STAR_WON}원으로 현금 정산할 수 있어요(3절). 예를 들어 다른 이용자가 내 캐릭터와 충전 ${POINT_NAME} 10,000개를 쓰면 루키 배분율 ${pct(CREATOR_GRADES[1].rate)}로 ${(10_000 * CREATOR_GRADES[1].rate).toLocaleString()}${STAR_NAME}이 쌓이고, 이는 ${(10_000 * CREATOR_GRADES[1].rate).toLocaleString()}${POINT_NAME} 또는 현금 ${starsToWon(10_000 * CREATOR_GRADES[1].rate).toLocaleString()}원이에요.`,
         {
-          head: ["등급", "일반", `아른 온리(+${pp(EXCLUSIVE_BONUS_RATE)})`, `아른 온리 + 파운딩(+${pp(FOUNDING_BONUS_RATE)})`],
-          rows: CREATOR_GRADES.filter((g) => g.id !== "none").map((g) => [g.label, pct(g.rate), pct(g.rate + EXCLUSIVE_BONUS_RATE), pct(g.rate + EXCLUSIVE_BONUS_RATE + FOUNDING_BONUS_RATE)]),
+          head: [
+            "등급",
+            "일반 작품",
+            `일반 + ${FOUNDING_NAME}(+${pp(FOUNDING_BONUS_RATE)})`,
+            `아른 온리(+${pp(EXCLUSIVE_BONUS_RATE)})`,
+            `아른 온리 + ${FOUNDING_NAME}`,
+          ],
+          rows: CREATOR_GRADES.filter((g) => g.id !== "none").map((g) => [
+            g.label,
+            pct(g.rate),
+            pct(g.rate + FOUNDING_BONUS_RATE),
+            pct(g.rate + EXCLUSIVE_BONUS_RATE),
+            pct(g.rate + EXCLUSIVE_BONUS_RATE + FOUNDING_BONUS_RATE),
+          ]),
         },
         [
           `아른 온리(${APP_NAME}에서만 공개하는 단독 공개) 작품은 ${pp(EXCLUSIVE_BONUS_RATE)}를 더하고, 공개 후 ${EXCLUSIVE_NEW_DAYS}일 동안은 ${pp(EXCLUSIVE_NEW_BONUS_RATE)}를 더 더해요. 아른 온리는 켠 뒤 ${EXCLUSIVE_LOCK_DAYS}일 동안 해제할 수 없어요. 다른 플랫폼에 공지하라고 요구하지 않아요.`,
-          `파운딩 크리에이터는 활동 중인 동안 ${pp(FOUNDING_BONUS_RATE)}를 더해요(5절). 일반 작품에도 더해요.`,
+          `${FOUNDING_NAME}는 활동 중인 동안 일반 작품과 아른 온리 작품 모두 ${pp(FOUNDING_BONUS_RATE)}를 더해요(5절).`,
           `내가 만든 캐릭터와 나눈 대화, 여러 계정을 이용한 대화는 배분하지 않고, 대화에 쓴 보너스·개발용 ${POINT_NAME}도 배분 기준에서 빼요. AI 이미지에 쓴 ${POINT_NAME}도 배분 대상이 아니에요.`,
           "등급은 공개 캐릭터 수·유료 대화 수·팔로워 수로 정하고, 오른 등급은 내려가지 않아요. 오리지널 등급은 운영팀이 지정해요.",
         ],
@@ -63,7 +76,7 @@ export const creator: Policy = {
       title: "정산",
       blocks: [
         [
-          `${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME}(${starsToWon(PAYOUT_MIN_STARS).toLocaleString()}원)부터 현금 정산을 신청할 수 있어요. 파운딩 크리에이터는 최소 정산액이 없어요.`,
+          `${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME}(${starsToWon(PAYOUT_MIN_STARS).toLocaleString()}원)부터 현금 정산을 신청할 수 있어요. ${FOUNDING_NAME}는 최소 정산액이 없어요.`,
           `현금 정산은 1${STAR_NAME}당 ${STAR_WON}원으로 계산하고 원 단위 아래는 버려요. 출금 수수료는 없어요.`,
           `${POINT_NAME}으로 바꾸면 1${STAR_NAME}당 1${POINT_NAME}이에요. 교환한 ${POINT_NAME}은 보너스 ${POINT_NAME}이라 ${STAR_EXCHANGE_POINT_DAYS}일 안에 써야 하고, 후원과 크리에이터 수익 배분 기준에는 쓰이지 않아요.`,
           `매월 ${PAYOUT_DAYS.map((d) => `${d}일`).join("·")}(월 2회)에 그 전날까지 신청한 몫을 지급해요. 지급일이 휴일이면 다음 영업일에 지급해요.`,
@@ -87,11 +100,11 @@ export const creator: Policy = {
       ],
     },
     {
-      title: "파운딩 크리에이터",
+      title: FOUNDING_NAME,
       blocks: [
         [
           "클로즈베타 참여 작가와, 정식 출시 뒤 정한 기간 안에 캐릭터를 처음 공개한 작가 중 선착순으로 정해요.",
-          `혜택: 배분율 +${pp(FOUNDING_BONUS_RATE)}, 파운딩 배지, 최소 정산액 면제, 신규 모델·기능 선체험, 작가 자문단 우선 초청. 서비스 운영 기간 동안 유지해요.`,
+          `혜택: 일반·아른 온리 작품 모두 배분율 +${pp(FOUNDING_BONUS_RATE)}, ${FOUNDING_NAME} 배지, 최소 정산액 면제, 신규 모델·기능 선체험, 작가 자문단 우선 초청. 서비스 운영 기간 동안 유지해요.`,
           "유지 조건: 매월 1일, 최근 90일 안에 공개 캐릭터를 수정 등록하거나 신작을 공개한 기록이 1번 이상 있어야 해요. 같은 날 여러 번 저장하면 1번으로 보고, 글자 몇 개만 바꾸는 반복 저장은 인정하지 않을 수 있어요.",
           "3개월 연속 조건을 채우지 못하면 '휴식 중'으로 혜택이 멈추고, 다시 채운 다음 달 1일에 자동으로 돌아와요. 횟수 제한은 없고, 못 채운 첫째·둘째 달에 알림을 드려요.",
           "미성년자 성적 콘텐츠·도용·어뷰징·다계정 적립 같은 중대 위반으로 제재를 받을 때만 영구 박탈해요.",

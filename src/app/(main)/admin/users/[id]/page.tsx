@@ -13,7 +13,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { revokeUserSessions, suspendUser, unsuspendUser } from "@/lib/actions/admin-users";
 import { REPORT_STATUS_LABEL } from "@/lib/actions/admin-options";
-import { POINT_NAME, STAR_NAME } from "@/lib/config";
+import { FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { CREATOR_GRADES, gradeInfo } from "@/lib/creator";
 import { isSuspended, REPORT_TARGET_LABEL, reportReasonLabel, type ReportTarget } from "@/lib/moderation";
 import { adminUserDetail } from "@/lib/queries/admin";
@@ -153,7 +153,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
               <ClubTierSelect userId={u.id} tier={u.clubTier} />
             </FieldRow>
             <FieldRow
-              label="파운딩 크리에이터"
+              label={FOUNDING_NAME}
               hint={u.foundingStatus === "active" || u.foundingStatus === "resting" ? `활동 조건 미충족 ${u.foundingMissMonths}개월째` : "배분율 +3%p · 최소 정산액 면제"}
             >
               <FoundingSelect userId={u.id} status={u.foundingStatus} cohort={u.foundingCohort} />
