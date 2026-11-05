@@ -8,7 +8,7 @@ import { PayoutForm } from "@/components/earnings/payout-form";
 import { PayoutHistory, StarHistory } from "@/components/earnings/star-history";
 import { Section } from "@/components/me/section";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, PAYOUT_DAYS, POINT_NAME, STAR_NAME, STAR_WON } from "@/lib/config";
+import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, PAYOUT_DAYS, POINT_NAME, STAR_EXCHANGE_POINT_DAYS, STAR_NAME, STAR_WON } from "@/lib/config";
 import { gradeInfo } from "@/lib/creator";
 import { nextPayoutDay, payoutMinimum } from "@/lib/payouts";
 import { getEarningsSummary, listCharacterEarnings, listMonthlyStatements, listPayoutRequests, listStarHistory } from "@/lib/queries/creator";
@@ -59,7 +59,7 @@ async function EarningsContent() {
                 {summary.stars.toLocaleString()}
               </p>
               <p className="text-xs text-white/80">
-                1{STAR_NAME} = {STAR_WON}원 · {grade.id === "none" ? "크리에이터 등급 없음" : `${grade.label} 등급 · 배분율 ${Math.round(grade.rate * 1000) / 10}%`}
+                현금 1{STAR_NAME} = {STAR_WON}원 · {POINT_NAME} 교환 1:1 · {grade.id === "none" ? "크리에이터 등급 없음" : `${grade.label} 등급 · 배분율 ${Math.round(grade.rate * 1000) / 10}%`}
               </p>
             </div>
             <Link href="/creator-club" className="rounded-full bg-white/15 px-4 py-2 text-sm font-medium hover:bg-white/25">
@@ -108,7 +108,10 @@ async function EarningsContent() {
         <CharacterEarnings items={characters} />
       </Section>
 
-      <Section title="플로린샵" description={`${STAR_NAME}을 만료 없는 보너스 ${POINT_NAME}으로 바꿔 대화에 쓸 수 있어요. 큰 상품일수록 더 많이 받아요.`}>
+      <Section
+        title="플로린샵"
+        description={`${STAR_NAME}을 보너스 ${POINT_NAME}으로 1:1 바꿔 대화에 쓸 수 있어요. 바꾼 ${POINT_NAME}은 ${STAR_EXCHANGE_POINT_DAYS}일 안에 써야 해요.`}
+      >
         <ExchangeShop stars={summary.stars} />
       </Section>
 

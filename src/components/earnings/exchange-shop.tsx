@@ -6,11 +6,12 @@ import { toast } from "sonner";
 import { ConfirmAction } from "@/components/creator/confirm-action";
 import { Button } from "@/components/ui/button";
 import { exchangeStars } from "@/lib/actions/earnings";
-import { POINT_NAME, STAR_EXCHANGE_PRODUCTS, STAR_NAME } from "@/lib/config";
+import { POINT_NAME, STAR_EXCHANGE_POINT_DAYS, STAR_EXCHANGE_PRODUCTS, STAR_NAME } from "@/lib/config";
 
 type Product = (typeof STAR_EXCHANGE_PRODUCTS)[number];
+const validity = STAR_EXCHANGE_POINT_DAYS % 365 === 0 ? `${STAR_EXCHANGE_POINT_DAYS / 365}년` : `${STAR_EXCHANGE_POINT_DAYS}일`;
 
-/** 스타샵: 스타 → 만료 없는 보너스 드립 */
+/** 플로린샵: 플로린 → 보너스 크라운 1:1(유효기간 STAR_EXCHANGE_POINT_DAYS일) */
 export function ExchangeShop({ stars }: { stars: number }) {
   const [target, setTarget] = useState<Product | null>(null);
   const [pending, startTransition] = useTransition();
@@ -57,7 +58,7 @@ export function ExchangeShop({ stars }: { stars: number }) {
         title={target ? `${target.stars.toLocaleString()}${STAR_NAME}을 교환할까요?` : ""}
         description={
           target
-            ? `${target.drip.toLocaleString()} 보너스 ${POINT_NAME}이 바로 들어와요. 교환한 ${POINT_NAME}은 만료되지 않지만 후원에는 쓸 수 없고, 교환은 되돌릴 수 없어요.`
+            ? `${target.drip.toLocaleString()} 보너스 ${POINT_NAME}이 바로 들어와요. 교환한 ${POINT_NAME}은 ${validity} 안에 써야 하고 후원에는 쓸 수 없으며, 교환은 되돌릴 수 없어요.`
             : undefined
         }
         confirmLabel="교환"

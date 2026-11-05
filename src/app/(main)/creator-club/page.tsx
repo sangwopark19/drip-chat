@@ -10,7 +10,16 @@ import { ShareButton } from "@/components/creator/share-button";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, EXCLUSIVE_LOCK_DAYS, FAN_REWARD_MONTHS, FAN_REWARD_RATE, POINT_NAME, STAR_NAME } from "@/lib/config";
+import {
+  DONATION_STAR_RATE,
+  DONATION_STAR_RATE_HIGH,
+  EXCLUSIVE_LOCK_DAYS,
+  FAN_REWARD_MONTHS,
+  FAN_REWARD_RATE,
+  POINT_NAME,
+  STAR_NAME,
+  STAR_WON,
+} from "@/lib/config";
 import {
   CREATOR_GRADES,
   EXCLUSIVE_BONUS_RATE,
@@ -273,8 +282,8 @@ function GradeTable() {
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-semibold">등급별 조건과 혜택</h2>
         <p className="text-sm text-muted-foreground">
-          세 가지 조건을 모두 채우면 다음 등급으로 올라가요. 배분율은 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 {POINT_NAME}에 적용되고,
-          수익은 1{STAR_NAME} = 1원으로 현금 정산해요.
+          세 가지 조건을 모두 채우면 다음 등급으로 올라가요. 배분율은 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 {POINT_NAME}에 적용돼요.
+          적립한 {STAR_NAME}은 {POINT_NAME}으로 1:1 교환하거나, 1{STAR_NAME} = {STAR_WON}원으로 현금 정산할 수 있어요.
         </p>
       </div>
       <div className="-mx-5 overflow-x-auto px-5 sm:mx-0 sm:px-0">

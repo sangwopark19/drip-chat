@@ -8,10 +8,13 @@ import {
   PAYOUT_DAYS,
   PAYOUT_MIN_STARS,
   POINT_NAME,
+  STAR_EXCHANGE_POINT_DAYS,
   STAR_NAME,
+  STAR_WON,
   WITHDRAWAL_GRACE_DAYS,
 } from "@/lib/config";
 import { CREATOR_GRADES, EXCLUSIVE_BONUS_RATE, EXCLUSIVE_NEW_BONUS_RATE, EXCLUSIVE_NEW_DAYS, FOUNDING_BONUS_RATE } from "@/lib/creator-rates";
+import { starsToWon } from "@/lib/payouts";
 import type { Policy } from "./types";
 
 const pct = (rate: number) => `${Math.round(rate * 1000) / 10}%`;
@@ -26,12 +29,14 @@ export const creator: Policy = {
   title: "크리에이터 운영 정책",
   summary: `캐릭터를 만든 크리에이터가 받는 수익(${STAR_NAME})의 배분율·정산·후원과 회사가 크리에이터에게 하는 약속이에요.`,
   numbering: "number",
+  // 2026-11-05 등급 배분율·팔로워 기준·아른 온리 가산·현금 정산 환산(0.8원)을 바꿔 이 정책만 시행일을 옮긴다(외부 크리에이터 적립 전)
+  effectiveDate: "2026-11-05",
   intro: `${APP_NAME}의 캐릭터는 크리에이터가 만들어요. 이 정책은 크리에이터 수익의 계산 방법과 정산, 그리고 회사가 크리에이터에게 지키는 약속을 정해요. 여기 적은 약속은 크리에이터 계약서에도 같은 문장으로 들어가요.`,
   sections: [
     {
       title: "대화 수익 배분",
       blocks: [
-        `다른 이용자가 내 캐릭터와 대화하며 쓴 충전 ${POINT_NAME}에 아래 배분율을 곱해 ${STAR_NAME}으로 적립해요. 1${STAR_NAME}은 1원으로 정산해요. 매일 오전 9시(한국 시간)에 전날 대화분을 정산해요.`,
+        `다른 이용자가 내 캐릭터와 대화하며 쓴 충전 ${POINT_NAME}에 아래 배분율을 곱해 ${STAR_NAME}으로 적립해요. 매일 오전 9시(한국 시간)에 전날 대화분을 정산해요. 적립한 ${STAR_NAME}은 ${POINT_NAME}으로 1:1 교환하거나, 1${STAR_NAME}당 ${STAR_WON}원으로 현금 정산할 수 있어요(3절). 예를 들어 다른 이용자가 내 캐릭터와 충전 ${POINT_NAME} 10,000개를 쓰면 루키 배분율 ${pct(CREATOR_GRADES[1].rate)}로 ${(10_000 * CREATOR_GRADES[1].rate).toLocaleString()}${STAR_NAME}이 쌓이고, 이는 ${(10_000 * CREATOR_GRADES[1].rate).toLocaleString()}${POINT_NAME} 또는 현금 ${starsToWon(10_000 * CREATOR_GRADES[1].rate).toLocaleString()}원이에요.`,
         {
           head: ["등급", "일반", `아른 온리(+${pp(EXCLUSIVE_BONUS_RATE)})`, `아른 온리 + 파운딩(+${pp(FOUNDING_BONUS_RATE)})`],
           rows: CREATOR_GRADES.filter((g) => g.id !== "none").map((g) => [g.label, pct(g.rate), pct(g.rate + EXCLUSIVE_BONUS_RATE), pct(g.rate + EXCLUSIVE_BONUS_RATE + FOUNDING_BONUS_RATE)]),
@@ -58,7 +63,9 @@ export const creator: Policy = {
       title: "정산",
       blocks: [
         [
-          `${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME}부터 현금 정산을 신청할 수 있어요. 파운딩 크리에이터는 최소 정산액이 없어요.`,
+          `${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME}(${starsToWon(PAYOUT_MIN_STARS).toLocaleString()}원)부터 현금 정산을 신청할 수 있어요. 파운딩 크리에이터는 최소 정산액이 없어요.`,
+          `현금 정산은 1${STAR_NAME}당 ${STAR_WON}원으로 계산하고 원 단위 아래는 버려요. 출금 수수료는 없어요.`,
+          `${POINT_NAME}으로 바꾸면 1${STAR_NAME}당 1${POINT_NAME}이에요. 교환한 ${POINT_NAME}은 보너스 ${POINT_NAME}이라 ${STAR_EXCHANGE_POINT_DAYS}일 안에 써야 하고, 후원과 크리에이터 수익 배분 기준에는 쓰이지 않아요.`,
           `매월 ${PAYOUT_DAYS.map((d) => `${d}일`).join("·")}(월 2회)에 그 전날까지 신청한 몫을 지급해요. 지급일이 휴일이면 다음 영업일에 지급해요.`,
           "사업소득으로 3.3%(소득세 3%, 지방소득세 0.3%)를 원천징수하고 지급해요. 소득세가 1,000원 미만이면 떼지 않아요.",
           `정산마다 기준이 된 충전 ${POINT_NAME}, 정산에서 뺀 몫, 적용한 배분율, 원천징수액을 명세로 보여 드려요(수익 관리 화면). 정산 한도는 없어요.`,

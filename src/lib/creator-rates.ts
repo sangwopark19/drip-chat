@@ -5,16 +5,19 @@ import { DONATION_HIGH_GRADES, DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH } fro
  *
  * 2026-11 정책안 v2.8(ADR-0003): 등급 이름이 한 칸씩 위로 옮겨 가고(새싹 → 루키 …) 배분율을 올렸다. 저장된 등급 ID(user.creator_grade)는
  * 그대로 두고 이름·배분율만 바꾼다(ID를 바꾸면 마이그레이션 뒤 이전 코드가 등급을 못 읽어 0%로 정산한다).
+ *
+ * 2026-11-05 다른 신생 등급제에 맞춰 조율했다(docs/benefit-creator-policy.md 5장): 루키 10%는 그대로,
+ * 그 위는 +2%p 간격(10·12·14·16·18%, 위아래 1.8배), 팔로워 기준은 베스트 1,000 → 300·파트너 10,000 → 1,000, 아른 온리 +12 → +6%p.
  */
 
 export const CREATOR_GRADES = [
   { id: "none", label: "미획득", characters: 0, paidChats: 0, followers: 0, rate: 0 },
   { id: "sprout", label: "루키", characters: 1, paidChats: 0, followers: 0, rate: 0.1 },
   { id: "rookie", label: "라이징", characters: 3, paidChats: 1_000, followers: 10, rate: 0.12 },
-  { id: "rising", label: "스타", characters: 5, paidChats: 10_000, followers: 100, rate: 0.15 },
-  { id: "star", label: "베스트", characters: 10, paidChats: 100_000, followers: 1_000, rate: 0.18 },
-  { id: "legend", label: "파트너", characters: 20, paidChats: 1_000_000, followers: 10_000, rate: 0.22 },
-  { id: "official", label: "오리지널", characters: 0, paidChats: 0, followers: 0, rate: 0.22 },
+  { id: "rising", label: "스타", characters: 5, paidChats: 10_000, followers: 100, rate: 0.14 },
+  { id: "star", label: "베스트", characters: 10, paidChats: 100_000, followers: 300, rate: 0.16 },
+  { id: "legend", label: "파트너", characters: 20, paidChats: 1_000_000, followers: 1_000, rate: 0.18 },
+  { id: "official", label: "오리지널", characters: 0, paidChats: 0, followers: 0, rate: 0.18 },
 ] as const;
 
 export type CreatorGradeId = (typeof CREATOR_GRADES)[number]["id"];
@@ -23,7 +26,7 @@ export type CreatorGradeId = (typeof CREATOR_GRADES)[number]["id"];
 export const BOOST_DAYS = 14;
 
 /** 단독 공개(아른 온리) 작품 가산 배분율 */
-export const EXCLUSIVE_BONUS_RATE = 0.12;
+export const EXCLUSIVE_BONUS_RATE = 0.06;
 /** 단독 공개 작품의 공개 후 EXCLUSIVE_NEW_DAYS일 동안 더하는 신작 가산 */
 export const EXCLUSIVE_NEW_BONUS_RATE = 0.05;
 export const EXCLUSIVE_NEW_DAYS = 30;
@@ -35,7 +38,7 @@ export function donationRate(grade: string) {
 }
 
 /**
- * 하루 정산에 적용하는 배분율: 등급 + 단독 공개 +12%p(공개 후 30일은 +5%p 더) + 파운딩(활동 중) +3%p.
+ * 하루 정산에 적용하는 배분율: 등급 + 단독 공개 +6%p(공개 후 30일은 +5%p 더) + 파운딩(활동 중) +3%p.
  * day는 정산하는 KST 날짜, publishedAt은 처음 공개한 시각이다.
  */
 export function creatorRate(input: { grade: string; isExclusive: boolean; publishedAt: Date | null; founding: boolean; day: string }) {
