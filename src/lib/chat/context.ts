@@ -6,6 +6,7 @@ import type { AdultContentLevel } from "@/lib/adult-content";
 import { applyShortcut, buildSystemPrompt, buildTurnContext, matchLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
 import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
+import { CONTINUE_STORY_TURN, memoryQuery } from "@/lib/chat/memory-text";
 import { LOREBOOK_MAX_LIMIT, type OutputLanguage } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
@@ -165,7 +166,7 @@ export async function buildChatContext(opts: BuildOptions) {
 
   if (opts.continueStory) {
     turnInstruction = "사용자 입력 없이 지금 장면을 자연스럽게 이어서 전개하라. 직전 답변을 반복하지 않는다.";
-    turns.push({ role: "user", content: "(이야기를 계속 이어가 주세요)" });
+    turns.push({ role: "user", content: CONTINUE_STORY_TURN });
   }
   if (opts.direction?.trim()) {
     const direction = `이번 답변은 사용자가 원한 방향으로 다시 쓴다: ${opts.direction.trim()}`;
@@ -178,14 +179,11 @@ export async function buildChatContext(opts: BuildOptions) {
     turnInstruction = turnInstruction ? `${turnInstruction}\n- ${image}` : image;
   }
 
-  // 세부기억: 문맥 밖(기억 범위 이전) 대화 요약 중 최근 대화와 관련된 조각
+  // 세부기억: 문맥 밖(기억 범위 이전) 대화 요약 중 마지막 사용자 메시지와 관련된 조각.
+  // 최근 메시지를 이어 붙이면 긴 캐릭터 답변이 질문을 덮어 질문과 상관없는 조각이 온다(memory-text.ts 실측 메모).
   let memories: { id: string; content: string }[] = [];
   if (opts.memoryChunks && opts.memoryChunks > 0 && start > 0) {
-    const query = turns
-      .slice(-4)
-      .map((t) => t.content)
-      .join("\n");
-    memories = await retrieveMemories(opts.room.id, query, opts.memoryChunks, windowed[0]?.createdAt);
+    memories = await retrieveMemories(opts.room.id, memoryQuery(turns), opts.memoryChunks, windowed[0]?.createdAt);
   }
 
   const note = await resolveUserNote(opts.room);

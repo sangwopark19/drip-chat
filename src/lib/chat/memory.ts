@@ -13,12 +13,22 @@ import {
   MEMORY_CHUNK_MESSAGES,
 } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
+import {
+  MEMORY_SUMMARY_INSTRUCTIONS,
+  clipToChars,
+  dropUnfinishedLine,
+  fitMemoryBook,
+  memoryBookInstruction,
+  summaryMaxTokens,
+  summaryTargetChars,
+} from "@/lib/chat/memory-text";
 
 /*
  * 장기 기억.
- * - 메모리북: 대화가 MEMORY_BOOK_INTERVAL개 쌓일 때마다 기존 메모리북 + 새 대화를 다시 요약한다.
+ * - 메모리북: 대화가 MEMORY_BOOK_INTERVAL개 쌓일 때마다 기존 메모리북 + 새 대화를 '고정 사실'과 '줄거리'로 다시 요약한다.
  * - 세부기억: MEMORY_CHUNK_MESSAGES개 단위로 대화 구간을 요약한 조각을 만들고,
- *   답변할 때 최근 대화와 관련도가 높은 조각을 불러온다(임베딩 코사인 유사도, 없으면 키워드 겹침).
+ *   답변할 때 마지막 사용자 메시지와 관련도가 높은 조각을 불러온다(임베딩 코사인 유사도, 없으면 키워드 겹침, 검색어는 memoryQuery).
+ * 지시문·글자 수 맞추기는 memory-text.ts에 있다.
  */
 
 const stripStatus = (t: string) => t.replace(/<status[^>]*>/gi, "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
@@ -29,22 +39,38 @@ function transcript(rows: { role: string; content: string }[], names: { user: st
     .join("\n\n");
 }
 
-async function summarize(instruction: string, body: string, maxChars: number, usage: UsageScope) {
+/**
+ * 보조 모델로 maxChars자 이내 요약을 만든다.
+ * 출력 토큰 상한은 글자 수에 맞춘다(예전 1,200토큰 고정은 한국어 약 1,600자에서 끊겼다).
+ * 상한에 걸려 끊겼으면 미완성 줄을 뺀다. 모델은 글자 수 지시를 넘기기 쉬워 fit으로 맞춘다
+ * (기본은 줄 끝에서 자르기, 메모리북은 오래된 줄거리부터 빼기).
+ */
+async function summarize(
+  instruction: string,
+  body: string,
+  maxChars: number,
+  usage: UsageScope,
+  fit: (text: string, maxChars: number) => string = clipToChars,
+) {
   if (isMockMode()) return `(모의 요약) ${body.replace(/\s+/g, " ").slice(0, Math.min(maxChars, 200))}`;
   const { model, providerOptions } = utilityModel();
-  const { text } = await generateTextWithUsage(
+  const result = await generateTextWithUsage(
     {
       model,
-      instructions:
-        "너는 롤플레이 대화의 기록 담당자다. 등장인물, 관계 변화, 약속, 중요한 사건과 설정을 사실대로 간결하게 한국어로 정리한다. 추측하거나 새로 지어내지 않는다.",
+      instructions: MEMORY_SUMMARY_INSTRUCTIONS,
       prompt: `${instruction}\n\n${body}`,
       temperature: 0.3,
-      maxOutputTokens: 1200,
+      maxOutputTokens: summaryMaxTokens(maxChars),
       providerOptions,
     },
     { kind: "memory", ...usage },
   );
-  return text.trim().slice(0, maxChars);
+  let text = result.text.trim();
+  if (result.finishReason === "length") {
+    console.warn("[memory] summary hit the output limit", { maxChars, chars: text.length });
+    text = dropUnfinishedLine(text);
+  }
+  return fit(text, maxChars);
 }
 
 // ── 메모리북 ────────────────────────────────────────────────────────────
@@ -61,15 +87,11 @@ export async function refreshMemoryBook(room: ChatRoom, names: { user: string; c
   if (!rows.length || (!force && rows.length < MEMORY_BOOK_INTERVAL)) return false;
 
   const summary = await summarize(
-    [
-      `아래 [기존 메모리북]과 [새 대화]를 합쳐 ${MEMORY_BOOK_MAX}자 이내의 메모리북으로 다시 정리하라.`,
-      "- 항목별로 '- '로 시작하는 짧은 문장을 쓴다.",
-      "- 오래되었지만 이야기 전개에 중요한 사실은 남기고, 사소한 대화는 뺀다.",
-      `[기존 메모리북]\n${room.memoryBook || "(없음)"}`,
-    ].join("\n"),
+    memoryBookInstruction(room.memoryBook, MEMORY_BOOK_MAX),
     `[새 대화]\n${transcript(rows, names)}`,
     MEMORY_BOOK_MAX,
     { roomId: room.id, userId: room.userId, characterId: room.characterId },
+    fitMemoryBook,
   );
   if (!summary) return false;
   await db
@@ -293,9 +315,9 @@ export async function summarizeForUserNote(roomId: string, names: { user: string
   rows.reverse();
   return summarize(
     [
-      `아래 대화를 바탕으로 ${withJosa(names.char, "가")} 앞으로도 꼭 기억해야 할 내용을 ${maxChars}자 이내의 메모로 정리하라.`,
+      `아래 대화를 바탕으로 ${withJosa(names.char, "가")} 앞으로도 꼭 기억해야 할 내용을 ${summaryTargetChars(maxChars).toLocaleString()}자 안팎(최대 ${maxChars.toLocaleString()}자)의 메모로 정리하라.`,
       `- ${withJosa(names.user, "와")} ${names.char}의 관계, 서로 알게 된 사실, 약속, 현재 상황을 항목별로 '- '로 시작해 쓴다.`,
-      "- 대사를 옮기지 말고 사실만 짧게 쓴다.",
+      "- 대사를 옮기지 말고 사실만 짧게 쓴다. 모든 문장에 주어를 쓴다(누가 누구에게 무엇을).",
     ].join("\n"),
     transcript(rows, names),
     maxChars,
