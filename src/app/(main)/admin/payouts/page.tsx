@@ -7,7 +7,7 @@ import { AdminHeader, AdminSkeleton, adminHref, EmptyState, FilterChips, Pager, 
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PAYOUT_STATUS_LABEL } from "@/lib/actions/admin-options";
 import { processPayout } from "@/lib/actions/admin-ops";
-import { STAR_NAME, STAR_WON } from "@/lib/config";
+import { STAR_NAME } from "@/lib/config";
 import { gradeInfo } from "@/lib/creator";
 import { adminPayouts, parsePage, PAYOUT_STATUSES, pick, type PayoutStatus } from "@/lib/queries/admin";
 import { requireAdmin } from "@/lib/session";
@@ -74,8 +74,8 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
                   </TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{num(p.stars)}</TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {/* 2026-11 전 신청은 원천징수를 남기지 않았다(net 0) */}
-                    {num(p.net > 0 ? p.net : p.stars * STAR_WON)}원
+                    {/* 2026-11 전 신청은 원천징수를 남기지 않았다(net 0, 그때는 1플로린 = 1원) */}
+                    {num(p.net > 0 ? p.net : p.stars)}원
                     {p.withholding > 0 && <span className="block text-xs text-muted-foreground">원천징수 {num(p.withholding)}원</span>}
                   </TableCell>
                   <TableCell className="max-w-56 whitespace-normal text-xs text-muted-foreground">{p.note || "-"}</TableCell>
@@ -90,7 +90,7 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
                           variant="default"
                           confirm={{
                             title: "지급 완료 처리",
-                            description: `${p.userName ?? "탈퇴한 회원"}님에게 ${num(p.net > 0 ? p.net : p.stars * STAR_WON)}원(원천징수 ${num(p.withholding)}원 뺀 금액)을 송금한 뒤에 눌러 주세요. 크리에이터에게 지급 알림이 가요.`,
+                            description: `${p.userName ?? "탈퇴한 회원"}님에게 ${num(p.net > 0 ? p.net : p.stars)}원(원천징수 ${num(p.withholding)}원 뺀 금액)을 송금한 뒤에 눌러 주세요. 크리에이터에게 지급 알림이 가요.`,
                             confirmLabel: "지급 완료",
                           }}
                           note={{ label: "운영 메모", placeholder: "송금 일자·참조 번호 등" }}

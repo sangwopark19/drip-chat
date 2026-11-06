@@ -6,7 +6,8 @@ import { z } from "zod";
 import { db } from "@/db";
 import { session, user } from "@/db/schema";
 import { CREATOR_GRADES, gradeInfo, grantStars, InsufficientStarsError, spendStars } from "@/lib/creator";
-import { POINT_NAME, STAR_NAME } from "@/lib/config";
+import { FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
+import { FOUNDING_BONUS_RATE } from "@/lib/creator-rates";
 import { notify } from "@/lib/notifications";
 import { BULK_GRANT_MAX, parseRecipients } from "@/lib/bulk-recipients";
 import { grantPromotionRewards } from "@/lib/club";
@@ -135,7 +136,7 @@ export async function grantPointsBulk(
     "user",
     "bulk",
     "bulk_grant",
-    `${label} ${amount.toLocaleString()} × ${granted}명${expiresInDays && kind !== "paid" ? ` · ${expiresInDays}일` : ""}${foundingCohort ? ` · 파운딩 ${foundingCohort}기 지정` : ""} · ${why}${notFound.length ? ` · 못 찾음 ${notFound.length}` : ""}${failed.length ? ` · 실패 ${failed.length}` : ""}`,
+    `${label} ${amount.toLocaleString()} × ${granted}명${expiresInDays && kind !== "paid" ? ` · ${expiresInDays}일` : ""}${foundingCohort ? ` · ${FOUNDING_NAME} ${foundingCohort}기 지정` : ""} · ${why}${notFound.length ? ` · 못 찾음 ${notFound.length}` : ""}${failed.length ? ` · 실패 ${failed.length}` : ""}`,
   );
   refresh();
   return ok({ granted, notFound, failed });
@@ -281,8 +282,8 @@ export async function setFoundingStatus(input: z.input<typeof foundingSchema>): 
   if (status === "active" && before.status !== "active") {
     await notify(targetId, {
       type: "reward",
-      title: cohort ? `파운딩 크리에이터 ${cohort}기로 지정되었어요` : "파운딩 크리에이터로 지정되었어요",
-      body: "배분율 +3%p, 최소 정산액 면제, 파운딩 배지를 서비스 운영 기간 동안 드려요.",
+      title: cohort ? `${FOUNDING_NAME} ${cohort}기로 지정되었어요` : `${FOUNDING_NAME}로 지정되었어요`,
+      body: `배분율 +${Math.round(FOUNDING_BONUS_RATE * 100)}%p, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 드려요.`,
       href: "/creator-club",
     });
   }

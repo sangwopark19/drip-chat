@@ -57,7 +57,7 @@ export const user = pgTable("user", {
   creatorGrade: text("creator_grade").notNull().default("none"),
   /**
    * 파운딩 크리에이터(정책안 v2.8 3.6, lib/founding.ts): '' 아님 | active | resting(3개월 연속 활동 없음, 다시 활동하면 다음 달 1일 복구)
-   * | revoked(중대 위반 제재). active일 때만 배분율 +3%p·최소 정산액 면제
+   * | revoked(중대 위반 제재). active일 때만 배분율 +3%p(2026-11-06 최소 정산액 면제는 없앰)
    */
   foundingStatus: text("founding_status").notNull().default(""),
   foundingSince: timestamp("founding_since", { withTimezone: true, precision: 3 }),
@@ -299,7 +299,7 @@ export const characters = pgTable(
     pairing: text("pairing").notNull().default(""),
     isAdult: boolean("is_adult").notNull().default(false),
     isOfficial: boolean("is_official").notNull().default(false),
-    /** 드립 단독 공개 작품 (크리에이터 수익 배분율 +12%p, 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
+    /** 드립 단독 공개 작품 (크리에이터 수익 배분율 +6%p, 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
     isExclusive: boolean("is_exclusive").notNull().default(false),
     /** 2차 창작 등 비상업 작품: 보너스 드립·무료 모델로만 대화할 수 있다 */
     nonCommercial: boolean("non_commercial").notNull().default(false),
@@ -1271,7 +1271,7 @@ export const payoutRequests = pgTable(
     stars: integer("stars").notNull(),
     /** 사업소득 원천징수(소득세 3% + 지방소득세 0.3%, 소액부징수 반영, lib/payouts.ts). 2026-11 전 신청은 0 */
     withholding: integer("withholding").notNull().default(0),
-    /** 실지급액(stars - withholding). 2026-11 전 신청은 0 */
+    /** 실지급액(원 환산액 - withholding, 원 환산액 = 플로린 × STAR_WON: 2026-11-05 0.8원, 2026-11-06부터 1원). 2026-11 전 신청은 0(그때는 1플로린 = 1원) */
     net: integer("net").notNull().default(0),
     /** requested | paid | rejected */
     status: text("status").notNull().default("requested"),
