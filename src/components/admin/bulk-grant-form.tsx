@@ -129,7 +129,7 @@ export function BulkGrantForm() {
               aria-label={`${FOUNDING_NAME} 기수`}
               className="h-8 w-14 rounded-lg"
             />
-            기 <span className="text-xs text-muted-foreground">(배분율 +3%p · 최소 정산액 면제, 박탈된 사람은 건너뛰어요)</span>
+            기 <span className="text-xs text-muted-foreground">(배분율 +3%p, 박탈된 사람은 건너뛰어요)</span>
           </>
         )}
       </label>

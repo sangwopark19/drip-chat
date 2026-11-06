@@ -57,7 +57,7 @@ export const user = pgTable("user", {
   creatorGrade: text("creator_grade").notNull().default("none"),
   /**
    * 파운딩 크리에이터(정책안 v2.8 3.6, lib/founding.ts): '' 아님 | active | resting(3개월 연속 활동 없음, 다시 활동하면 다음 달 1일 복구)
-   * | revoked(중대 위반 제재). active일 때만 배분율 +3%p·최소 정산액 면제
+   * | revoked(중대 위반 제재). active일 때만 배분율 +3%p(2026-11-06 최소 정산액 면제는 없앰)
    */
   foundingStatus: text("founding_status").notNull().default(""),
   foundingSince: timestamp("founding_since", { withTimezone: true, precision: 3 }),

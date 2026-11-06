@@ -11,7 +11,7 @@ import { requestPayout } from "@/lib/actions/earnings";
 import { STAR_NAME, STAR_WON } from "@/lib/config";
 import { payoutWithholding } from "@/lib/payouts";
 
-/** 정산 신청: 신청 즉시 스타가 차감되고, 반려되면 운영자가 돌려준다. minimum은 최소 신청액(파운딩 면제), payDay는 지급 예정일 */
+/** 정산 신청: 신청 즉시 스타가 차감되고, 반려되면 운영자가 돌려준다. minimum은 최소 신청액(PAYOUT_MIN_STARS), payDay는 지급 예정일 */
 export function PayoutForm({
   stars,
   eligible,

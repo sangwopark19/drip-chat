@@ -189,7 +189,7 @@ async function FoundingCard({ userId }: { userId: string }) {
         <>
           <p className="text-sm text-muted-foreground">
             {active
-              ? `일반·아른 온리 작품 모두 배분율 ${percent(FOUNDING_BONUS_RATE)}p 가산, 최소 정산액 면제, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 받아요.`
+              ? `일반·아른 온리 작품 모두 배분율 ${percent(FOUNDING_BONUS_RATE)}p 가산, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 받아요.`
               : "혜택이 잠시 멈춰 있어요. 공개 캐릭터를 업데이트하거나 신작을 공개하면 다음 달 1일에 자동으로 다시 시작해요."}
           </p>
           <p className="text-xs text-muted-foreground">

@@ -1,4 +1,4 @@
-import { PAYOUT_DAYS, PAYOUT_MIN_STARS, STAR_WON } from "@/lib/config";
+import { PAYOUT_DAYS, STAR_WON } from "@/lib/config";
 
 /*
  * 크리에이터 정산(현금화) 계산. 1플로린 = STAR_WON원(2026-11-05부터 0.8원, 크라운 교환은 1:1).
@@ -25,11 +25,6 @@ export function payoutWithholding(stars: number) {
   if (incomeTax < 1000) return { gross, incomeTax: 0, localTax: 0, total: 0, net: gross };
   const localTax = floor10(incomeTax * LOCAL_TAX_RATE);
   return { gross, incomeTax, localTax, total: incomeTax + localTax, net: gross - incomeTax - localTax };
-}
-
-/** 정산 신청 최소액. 활동 중인 파운딩 크리에이터는 면제(1플로린부터) */
-export function payoutMinimum(foundingActive: boolean) {
-  return foundingActive ? 1 : PAYOUT_MIN_STARS;
 }
 
 /** now(KST 기준)에 신청하면 지급되는 날 (YYYY-MM-DD). 지급일 당일 신청은 다음 지급일로 넘어간다 */

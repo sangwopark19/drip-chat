@@ -60,7 +60,7 @@ export const STAR_EXCHANGE_PRODUCTS = [
 ] as const;
 /** 플로린샵에서 교환한 보너스 크라운의 유효기간(일) */
 export const STAR_EXCHANGE_POINT_DAYS = 365;
-/** 정산(현금화) 신청 최소 플로린 (2026-11 정책안 v2.8: 3만 → 1만, 활동 중인 파운딩 크리에이터는 면제) */
+/** 정산(현금화) 신청 최소 플로린 (2026-11 정책안 v2.8: 3만 → 1만. 2026-11-06 베타 크리에이터 면제를 없애 모두 같은 기준) */
 export const PAYOUT_MIN_STARS = 10_000;
 /** 정산 지급일: 매월 10일·25일(월 2회). 그 전날까지 신청한 몫을 지급한다 */
 export const PAYOUT_DAYS = [10, 25] as const;
