@@ -1271,7 +1271,7 @@ export const payoutRequests = pgTable(
     stars: integer("stars").notNull(),
     /** 사업소득 원천징수(소득세 3% + 지방소득세 0.3%, 소액부징수 반영, lib/payouts.ts). 2026-11 전 신청은 0 */
     withholding: integer("withholding").notNull().default(0),
-    /** 실지급액(원 환산액 - withholding, 원 환산액 = 플로린 × STAR_WON). 2026-11 전 신청은 0(그때는 1플로린 = 1원) */
+    /** 실지급액(원 환산액 - withholding, 원 환산액 = 플로린 × STAR_WON: 2026-11-05 0.8원, 2026-11-06부터 1원). 2026-11 전 신청은 0(그때는 1플로린 = 1원) */
     net: integer("net").notNull().default(0),
     /** requested | paid | rejected */
     status: text("status").notNull().default("requested"),
