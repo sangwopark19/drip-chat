@@ -23,8 +23,8 @@ export const terms: Policy = {
   title: "서비스 이용약관",
   summary: `${APP_NAME} 이용 조건, 유료 재화(${POINT_NAME}) 결제·환불, 아른 클럽 등 회원 혜택, 이용 제한 기준을 정한 약관이에요.`,
   numbering: "article",
-  // 2026-11-05 플로린 현금 정산 환산(1플로린 = 0.8원, 크라운 교환 1:1)과 교환 크라운 유효기간을 바꿔 이 약관만 시행일을 옮긴다
-  effectiveDate: "2026-11-05",
+  // 2026-11-05 플로린 현금 정산 환산(1플로린 = 0.8원, 크라운 교환 1:1)과 교환 크라운 유효기간, 2026-11-06 베타 크리에이터 최소 정산액 면제 삭제로 이 약관만 시행일을 옮긴다
+  effectiveDate: "2026-11-06",
   sections: [
     {
       title: "목적",
@@ -152,7 +152,7 @@ export const terms: Policy = {
       title: `크리에이터와 ${STAR_NAME}`,
       blocks: [
         `크리에이터는 회사가 정한 기준에 따라 캐릭터 이용, 후원, 팬 유입 등으로 ${STAR_NAME}을 적립받을 수 있어요. 배분율(아른 온리·${FOUNDING_NAME} 가산 포함)·정산·크리에이터에게 하는 약속은 크리에이터 운영 정책에 정하고, 등급별 혜택은 크리에이터 클럽 화면에 게시해요.`,
-        `${STAR_NAME}은 현금이 아니에요. 회사가 정한 방법에 따라 ${POINT_NAME}으로 1:1 교환하거나(교환한 ${POINT_NAME}은 보너스 ${POINT_NAME}이에요), ${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME} 이상일 때(${FOUNDING_NAME}는 금액과 관계없이) 1${STAR_NAME}당 ${STAR_WON}원으로 정산을 신청할 수 있어요. 정산 때 사업소득 원천징수(3.3%) 등 관련 법령에 따른 세금을 빼고 지급해요.`,
+        `${STAR_NAME}은 현금이 아니에요. 회사가 정한 방법에 따라 ${POINT_NAME}으로 1:1 교환하거나(교환한 ${POINT_NAME}은 보너스 ${POINT_NAME}이에요), ${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME} 이상일 때 1${STAR_NAME}당 ${STAR_WON}원으로 정산을 신청할 수 있어요. 정산 때 사업소득 원천징수(3.3%) 등 관련 법령에 따른 세금을 빼고 지급해요.`,
         `부정한 이용(자기 캐릭터 반복 이용, 다계정 후원 등)으로 적립된 ${STAR_NAME}은 회수하고 정산을 거절할 수 있어요.`,
       ],
     },

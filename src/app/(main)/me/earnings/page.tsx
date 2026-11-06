@@ -8,9 +8,9 @@ import { PayoutForm } from "@/components/earnings/payout-form";
 import { PayoutHistory, StarHistory } from "@/components/earnings/star-history";
 import { Section } from "@/components/me/section";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, FOUNDING_NAME, PAYOUT_DAYS, POINT_NAME, STAR_EXCHANGE_POINT_DAYS, STAR_NAME, STAR_WON } from "@/lib/config";
+import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, FOUNDING_NAME, PAYOUT_DAYS, PAYOUT_MIN_STARS, POINT_NAME, STAR_EXCHANGE_POINT_DAYS, STAR_NAME, STAR_WON } from "@/lib/config";
 import { gradeInfo } from "@/lib/creator";
-import { nextPayoutDay, payoutMinimum } from "@/lib/payouts";
+import { nextPayoutDay } from "@/lib/payouts";
 import { getEarningsSummary, listCharacterEarnings, listMonthlyStatements, listPayoutRequests, listStarHistory } from "@/lib/queries/creator";
 import { requireUser } from "@/lib/session";
 
@@ -36,7 +36,7 @@ async function EarningsContent() {
     listPayoutRequests(me.id),
     listMonthlyStatements(me.id),
   ]);
-  const minimum = payoutMinimum(summary.founding === "active");
+  const minimum = PAYOUT_MIN_STARS;
   const payDays = PAYOUT_DAYS.map((d) => `${d}일`).join("·");
   const grade = gradeInfo(summary.grade);
   const hasPending = payouts.some((p) => p.status === "requested");
@@ -117,7 +117,7 @@ async function EarningsContent() {
 
       <Section
         title="정산 신청"
-        description={`${minimum.toLocaleString()}${STAR_NAME}부터 현금 정산을 신청할 수 있어요${summary.founding === "active" ? `(${FOUNDING_NAME}는 최소 정산액이 없어요)` : ""}. 매월 ${payDays}에 그 전날까지 신청한 몫을 사업소득 원천징수(3.3%)를 빼고 지급해요. 신청하면 ${STAR_NAME}이 바로 차감되고, 반려되면 운영자가 돌려드려요.`}
+        description={`${minimum.toLocaleString()}${STAR_NAME}부터 현금 정산을 신청할 수 있어요. 매월 ${payDays}에 그 전날까지 신청한 몫을 사업소득 원천징수(3.3%)를 빼고 지급해요. 신청하면 ${STAR_NAME}이 바로 차감되고, 반려되면 운영자가 돌려드려요.`}
       >
         <div className="flex flex-col gap-5">
           <PayoutForm

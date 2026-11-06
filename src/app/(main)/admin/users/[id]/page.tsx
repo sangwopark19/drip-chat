@@ -154,7 +154,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             </FieldRow>
             <FieldRow
               label={FOUNDING_NAME}
-              hint={u.foundingStatus === "active" || u.foundingStatus === "resting" ? `활동 조건 미충족 ${u.foundingMissMonths}개월째` : "배분율 +3%p · 최소 정산액 면제"}
+              hint={u.foundingStatus === "active" || u.foundingStatus === "resting" ? `활동 조건 미충족 ${u.foundingMissMonths}개월째` : "일반·아른 온리 작품 배분율 +3%p"}
             >
               <FoundingSelect userId={u.id} status={u.foundingStatus} cohort={u.foundingCohort} />
             </FieldRow>

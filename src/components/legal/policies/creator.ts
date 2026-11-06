@@ -30,8 +30,8 @@ export const creator: Policy = {
   title: "크리에이터 운영 정책",
   summary: `캐릭터를 만든 크리에이터가 받는 수익(${STAR_NAME})의 배분율·정산·후원과 회사가 크리에이터에게 하는 약속이에요.`,
   numbering: "number",
-  // 2026-11-05 등급 배분율·팔로워 기준·아른 온리 가산·현금 정산 환산(0.8원)을 바꿔 이 정책만 시행일을 옮긴다(외부 크리에이터 적립 전)
-  effectiveDate: "2026-11-05",
+  // 2026-11-05 등급 배분율·팔로워 기준·아른 온리 가산·현금 정산 환산(0.8원), 2026-11-06 베타 크리에이터 최소 정산액 면제 삭제로 이 정책만 시행일을 옮긴다(외부 크리에이터 적립 전)
+  effectiveDate: "2026-11-06",
   intro: `${APP_NAME}의 캐릭터는 크리에이터가 만들어요. 이 정책은 크리에이터 수익의 계산 방법과 정산, 그리고 회사가 크리에이터에게 지키는 약속을 정해요. 여기 적은 약속은 크리에이터 계약서에도 같은 문장으로 들어가요.`,
   sections: [
     {
@@ -76,7 +76,7 @@ export const creator: Policy = {
       title: "정산",
       blocks: [
         [
-          `${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME}(${starsToWon(PAYOUT_MIN_STARS).toLocaleString()}원)부터 현금 정산을 신청할 수 있어요. ${FOUNDING_NAME}는 최소 정산액이 없어요.`,
+          `${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME}(${starsToWon(PAYOUT_MIN_STARS).toLocaleString()}원)부터 현금 정산을 신청할 수 있어요.`,
           `현금 정산은 1${STAR_NAME}당 ${STAR_WON}원으로 계산하고 원 단위 아래는 버려요. 출금 수수료는 없어요.`,
           `${POINT_NAME}으로 바꾸면 1${STAR_NAME}당 1${POINT_NAME}이에요. 교환한 ${POINT_NAME}은 보너스 ${POINT_NAME}이라 ${STAR_EXCHANGE_POINT_DAYS}일 안에 써야 하고, 후원과 크리에이터 수익 배분 기준에는 쓰이지 않아요.`,
           `매월 ${PAYOUT_DAYS.map((d) => `${d}일`).join("·")}(월 2회)에 그 전날까지 신청한 몫을 지급해요. 지급일이 휴일이면 다음 영업일에 지급해요.`,
@@ -104,7 +104,7 @@ export const creator: Policy = {
       blocks: [
         [
           "클로즈베타 참여 작가와, 정식 출시 뒤 정한 기간 안에 캐릭터를 처음 공개한 작가 중 선착순으로 정해요.",
-          `혜택: 일반·아른 온리 작품 모두 배분율 +${pp(FOUNDING_BONUS_RATE)}, ${FOUNDING_NAME} 배지, 최소 정산액 면제, 신규 모델·기능 선체험, 작가 자문단 우선 초청. 서비스 운영 기간 동안 유지해요.`,
+          `혜택: 일반·아른 온리 작품 모두 배분율 +${pp(FOUNDING_BONUS_RATE)}, ${FOUNDING_NAME} 배지, 신규 모델·기능 선체험, 작가 자문단 우선 초청. 서비스 운영 기간 동안 유지해요.`,
           "유지 조건: 매월 1일, 최근 90일 안에 공개 캐릭터를 수정 등록하거나 신작을 공개한 기록이 1번 이상 있어야 해요. 같은 날 여러 번 저장하면 1번으로 보고, 글자 몇 개만 바꾸는 반복 저장은 인정하지 않을 수 있어요.",
           "3개월 연속 조건을 채우지 못하면 '휴식 중'으로 혜택이 멈추고, 다시 채운 다음 달 1일에 자동으로 돌아와요. 횟수 제한은 없고, 못 채운 첫째·둘째 달에 알림을 드려요.",
           "미성년자 성적 콘텐츠·도용·어뷰징·다계정 적립 같은 중대 위반으로 제재를 받을 때만 영구 박탈해요.",

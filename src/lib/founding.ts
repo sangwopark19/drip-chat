@@ -9,7 +9,7 @@ import { claimMonthlyRun, getSettings, MONTHLY_RUN_DAYS } from "@/lib/settings";
 
 /*
  * 파운딩 크리에이터(정책안 v2.8 3.6). 클로즈베타 1기(운영자 지정) + 출시 뒤 정한 날까지 캐릭터를 처음 전체 공개한 작가 선착순(운영 설정).
- * - 혜택: 배분율 +3%p(lib/creator.ts FOUNDING_BONUS_RATE), 최소 정산액 면제(lib/payouts.ts), 파운딩 배지.
+ * - 혜택: 배분율 +3%p(lib/creator.ts FOUNDING_BONUS_RATE), 파운딩 배지. 최소 정산액은 다른 크리에이터와 같다(2026-11-06 면제 없앰).
  * - 유지: 매월 1일(KST, 실패하면 3일까지 다시) 최근 90일 안에 전체 공개 캐릭터를 수정 등록(character_updates)하거나 새로 공개했으면 유지한다.
  *   같은 날 여러 번 수정해도 한 번이지만, 판정은 '90일 안 1회 이상'이라 횟수는 세지 않는다.
  * - 3개월 연속 못 채우면 휴식 중(resting)으로 혜택을 멈추고, 다시 채운 다음 달 1일에 자동으로 되살린다(횟수 제한 없음).
@@ -74,7 +74,7 @@ export async function checkFoundingMonthly(now = new Date()) {
             notice: {
               type: "reward",
               title: `${FOUNDING_NAME} 혜택이 다시 시작됐어요`,
-              body: "최근 활동이 확인돼 배분율 가산과 최소 정산액 면제가 이번 달부터 다시 적용돼요.",
+              body: "최근 활동이 확인돼 배분율 가산이 이번 달부터 다시 적용돼요.",
               href: "/creator-club",
             },
           });
@@ -135,7 +135,7 @@ export async function maybeEnrollFounding(userId: string, now = new Date()) {
   await notify(userId, {
     type: "reward",
     title: `${FOUNDING_NAME}가 되었어요`,
-    body: `배분율 +3%p, 최소 정산액 면제, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 드려요. 크리에이터 클럽에서 유지 조건을 확인해 보세요.`,
+    body: `배분율 +3%p, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 드려요. 크리에이터 클럽에서 유지 조건을 확인해 보세요.`,
     href: "/creator-club",
   });
   return true;

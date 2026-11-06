@@ -283,7 +283,7 @@ export async function setFoundingStatus(input: z.input<typeof foundingSchema>): 
     await notify(targetId, {
       type: "reward",
       title: cohort ? `${FOUNDING_NAME} ${cohort}기로 지정되었어요` : `${FOUNDING_NAME}로 지정되었어요`,
-      body: `배분율 +${Math.round(FOUNDING_BONUS_RATE * 100)}%p, 최소 정산액 면제, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 드려요.`,
+      body: `배분율 +${Math.round(FOUNDING_BONUS_RATE * 100)}%p, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 드려요.`,
       href: "/creator-club",
     });
   }

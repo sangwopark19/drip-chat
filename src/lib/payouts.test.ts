@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { nextPayoutDay, payoutMinimum, payoutWithholding, starsToWon } from "@/lib/payouts";
+import { nextPayoutDay, payoutWithholding, starsToWon } from "@/lib/payouts";
 
 describe("크리에이터 정산 계산 (lib/payouts.ts)", () => {
   it("1플로린 = 0.8원으로 바꾸고 원 미만은 버린다(소수 곱셈 오차 없이)", () => {
@@ -13,10 +13,6 @@ describe("크리에이터 정산 계산 (lib/payouts.ts)", () => {
     // 원 환산 33,333원(41,667플로린)까지는 소득세가 1,000원 미만이라 떼지 않는다
     assert.equal(payoutWithholding(41_667).total, 0);
     assert.equal(payoutWithholding(41_668).total, 1100);
-  });
-
-  it("활동 중인 파운딩 크리에이터는 최소 정산액이 없다", () => {
-    assert.deepEqual([payoutMinimum(false), payoutMinimum(true)], [10_000, 1]);
   });
 
   it("지급일은 매월 10일·25일이고 지급일 당일 신청은 다음 지급일이다 (KST)", () => {
