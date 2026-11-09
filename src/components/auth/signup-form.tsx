@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NICKNAME_MAX, PASSWORD_MAX, PASSWORD_MIN } from "@/components/me/limits";
+import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
 import { POINT_NAME, SIGNUP_BONUS } from "@/lib/config";
 import { cn } from "@/lib/utils";
@@ -87,6 +88,7 @@ export function SignupForm({
       setPending(false);
       return;
     }
+    trackEvent("sign_up", { method: "email" });
     toast.success(
       bonusAfterVerify
         ? `가입을 환영해요! 메일로 보낸 인증 링크를 누르면 ${SIGNUP_BONUS.toLocaleString()}${POINT_NAME}을 드려요.`
