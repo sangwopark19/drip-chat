@@ -18,6 +18,7 @@ import { CREATOR_GRADES, gradeInfo } from "@/lib/creator";
 import { isSuspended, REPORT_TARGET_LABEL, reportReasonLabel, type ReportTarget } from "@/lib/moderation";
 import { adminUserDetail } from "@/lib/queries/admin";
 import { realPaymentsOpen } from "@/lib/payments";
+import { analyticsUserSummary } from "@/lib/queries/analytics";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "사용자 상세" };
@@ -71,6 +72,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
   const detail = await adminUserDetail(decodeURIComponent(id));
   if (!detail) notFound();
   const { user: u, wallet, stats } = detail;
+  const visits = await analyticsUserSummary(u.id);
   const suspended = isSuspended(u);
   const isSelf = u.id === admin.id;
 
@@ -203,6 +205,12 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             </Link>
             <Link href={`/admin/orders?q=${encodeURIComponent(u.email)}`} className="text-primary hover:underline">
               결제 주문
+            </Link>
+            <Link href={`/admin/analytics/visitors?user=${encodeURIComponent(u.id)}`} className="text-primary hover:underline">
+              방문 기록
+              <span className="ml-1 text-xs text-muted-foreground">
+                {visits.sessions ? `세션 ${num(visits.sessions)} · 마지막 ${formatDateTime(visits.lastSeen)}` : "없음(쿠키 미동의 또는 로그인 방문 없음)"}
+              </span>
             </Link>
           </div>
         </Panel>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
 import { authErrorMessage } from "./auth-error";
 
@@ -12,6 +13,8 @@ export function GoogleButton({ next, label = "Google로 계속하기" }: { next:
 
   async function onClick() {
     setPending(true);
+    // Google 화면으로 떠나기 전에 보낸다(가입·로그인 구분은 돌아온 뒤 회원 가입 시각으로 본다).
+    trackEvent("google_start");
     const { error } = await authClient.signIn.social({ provider: "google", callbackURL: next });
     // 성공하면 Google 로그인 화면으로 이동하므로 실패한 경우만 처리한다.
     if (error) {

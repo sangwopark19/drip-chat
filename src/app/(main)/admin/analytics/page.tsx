@@ -1,0 +1,246 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { AnalyticsTabs, DailyColumns, deviceLabel, duration, krRegionLabel, PERIOD_LABEL, ShareTable } from "@/components/admin/analytics/parts";
+import { num, percent } from "@/components/admin/format";
+import { AdminHeader, AdminSection, AdminSkeleton, adminHref, EmptyState, FilterChips, StatCard, TableFrame } from "@/components/admin/ui";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { pick } from "@/lib/queries/admin";
+import { ANALYTICS_PERIODS, analyticsOverview } from "@/lib/queries/analytics";
+import { requireAdmin } from "@/lib/session";
+
+export const metadata: Metadata = { title: "방문 분석" };
+
+/** 이름 있는 이벤트 → 화면에 보이는 이름 (lib/analytics/track.ts, data-track) */
+const EVENT_LABEL: Record<string, string> = {
+  sign_up: "이메일 가입 완료",
+  login: "이메일 로그인",
+  google_start: "Google 로그인·가입 시작",
+};
+
+export default function AdminAnalyticsPage(props: PageProps<"/admin/analytics">) {
+  return (
+    <>
+      <AdminHeader
+        title="방문 분석"
+        description="방문자가 어디서 와서 어떤 화면을 보고 무엇을 눌렀는지 우리 서버에 직접 모아 보여 줘요. 한국 시간, 오늘 포함 기준이에요."
+      />
+      <AnalyticsTabs active="/admin/analytics" />
+      <Suspense fallback={<AdminSkeleton rows={4} />}>
+        <Overview searchParams={props.searchParams} />
+      </Suspense>
+    </>
+  );
+}
+
+async function Overview({ searchParams }: { searchParams: PageProps<"/admin/analytics">["searchParams"] }) {
+  await requireAdmin();
+  const sp = await searchParams;
+  const period = pick(sp.period, ANALYTICS_PERIODS, "7");
+  const d = await analyticsOverview(period);
+  const t = d.totals;
+  const f = d.funnel;
+
+  const funnel = [
+    { label: "방문자", value: f.visitors, note: "쿠키 '모두 허용' 방문자" },
+    { label: "가입", value: f.signups, note: "이 기간에 가입하고 방문 기록과 이어진 회원" },
+    { label: "첫 대화", value: f.chatted, note: "그중 메시지를 1개 이상 보낸 회원" },
+    { label: "결제", value: f.paid, note: "그중 결제를 완료한 회원(모의·테스트 결제 제외)" },
+  ];
+
+  return (
+    <>
+      <FilterChips
+        items={ANALYTICS_PERIODS.map((p) => ({ label: PERIOD_LABEL[p], href: adminHref("/admin/analytics", { period: p === "7" ? null : p }), active: p === period }))}
+      />
+
+      <AdminSection title="요약" description={`${d.from} ~ ${d.today}`}>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+          <StatCard label="지금 접속 (5분)" value={num(t.active)} sub="최근 5분 안에 기록이 있는 세션" />
+          <StatCard label="페이지 조회" value={num(t.pageviews)} sub={`동의 방문 ${percent(t.consentPageviews, t.pageviews)}`} />
+          <StatCard label="방문자 (동의)" value={num(t.visitors)} sub={`두 번 이상 온 ${num(t.returning)}명 · 회원 ${num(t.members)}명`} href="/admin/analytics/visitors" />
+          <StatCard label="세션" value={num(t.sessions)} sub={`동의 ${num(t.consentSessions)}개`} />
+          <StatCard label="이탈률 (동의 세션)" value={percent(t.bounces, t.consentSessions)} sub="한 페이지만 보고 나간 세션" />
+          <StatCard label="페이지당 체류 시간" value={duration(t.medianMs)} sub={`중앙값 · 평균 ${duration(t.avgMs)}`} />
+          <StatCard label="평균 스크롤 깊이" value={t.avgScroll == null ? "-" : `${Math.round(t.avgScroll)}%`} sub="페이지에서 가장 깊이 내려간 위치" />
+          <StatCard label="클릭 (동의)" value={num(t.clicks)} href={adminHref("/admin/analytics/heatmap", { period })} sub="히트맵에서 위치 보기" />
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          쿠키 배너에서 &lsquo;모두 허용&rsquo;을 고른 방문만 방문자를 구분하고 클릭·이벤트·로그인 연결을 남겨요. 고르지 않았거나 &lsquo;필수만
+          허용&rsquo;을 고른 방문은 브라우저에 아무것도 저장하지 않고 페이지 조회·체류 시간·기기·유입만 세요(탭마다 세션 1개). 관리자 화면과 봇은
+          세지 않아요.
+        </p>
+      </AdminSection>
+
+      <AdminSection title="일별 추이">
+        <div className="grid gap-3 lg:grid-cols-2">
+          <DailyColumns title="페이지 조회" unit="회" data={d.daily.map((x) => ({ day: x.day, value: x.pageviews }))} />
+          <DailyColumns title="방문자 (동의)" unit="명" data={d.daily.map((x) => ({ day: x.day, value: x.visitors }))} />
+        </div>
+      </AdminSection>
+
+      <AdminSection title="전환 퍼널" description="동의한 방문자가 가입·대화·결제까지 얼마나 이어졌는지예요.">
+        <div className="flex flex-col gap-2 rounded-2xl border border-border/70 bg-card p-4">
+          {funnel.map((step, i) => (
+            <div key={step.label} className="grid grid-cols-[4.5rem_1fr_auto] items-center gap-3 sm:grid-cols-[6rem_1fr_9rem]">
+              <span className="text-sm font-medium">{step.label}</span>
+              <div className="h-6 overflow-hidden rounded-r-[4px] bg-muted/40">
+                <div
+                  className="h-full rounded-r-[4px] bg-primary/85"
+                  style={{ width: `${funnel[0].value ? (step.value / funnel[0].value) * 100 : 0}%`, minWidth: step.value ? 2 : 0 }}
+                  title={step.note}
+                />
+              </div>
+              <span className="text-right text-sm tabular-nums">
+                {num(step.value)}
+                <span className="ml-1.5 text-xs text-muted-foreground">{i === 0 ? "" : `이전 단계의 ${percent(step.value, funnel[i - 1].value)}`}</span>
+              </span>
+            </div>
+          ))}
+          <p className="pt-1 text-xs leading-relaxed text-muted-foreground">
+            {funnel.map((s) => `${s.label}: ${s.note}`).join(" · ")}. 이 기간 전체 가입은 {num(f.allSignups)}명이고, 그중 {num(f.signups)}명(
+            {percent(f.signups, f.allSignups)})이 방문 기록과 이어졌어요(동의하지 않았거나 가입 뒤 로그인 상태로 다시 방문하지 않으면 이어지지 않아요).
+          </p>
+        </div>
+      </AdminSection>
+
+      <AdminSection title="유입 경로">
+        <div className="grid gap-5 xl:grid-cols-2">
+          <ShareTable
+            title="참조 사이트"
+            columns={{ value: "세션", extra: ["방문자"] }}
+            rows={d.referrers.map((r) => ({ key: r.host || "-", label: r.host || "직접 방문·알 수 없음", value: r.sessions, extra: [num(r.visitors)] }))}
+          />
+          <ShareTable
+            title="첫 페이지(랜딩)"
+            columns={{ value: "세션", extra: ["이탈률"] }}
+            rows={d.landings.map((r) => ({
+              key: r.path,
+              label: <code className="text-xs">{r.path}</code>,
+              value: r.sessions,
+              extra: [percent(r.bounces, r.consentSessions)],
+            }))}
+          />
+        </div>
+        <div className="flex flex-col gap-2">
+          <h3 className="text-sm font-semibold">캠페인 (UTM)</h3>
+          {d.campaigns.length === 0 ? (
+            <EmptyState>
+              UTM이 붙은 방문이 없어요. 홍보 링크에 ?utm_source=x&amp;utm_medium=social&amp;utm_campaign=beta 처럼 붙이면 여기서 나눠 볼 수 있어요.
+            </EmptyState>
+          ) : (
+            <TableFrame>
+              <Table className="min-w-[640px]">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="px-4">source</TableHead>
+                    <TableHead>medium</TableHead>
+                    <TableHead>campaign</TableHead>
+                    <TableHead className="text-right">세션</TableHead>
+                    <TableHead className="text-right">방문자</TableHead>
+                    <TableHead className="pr-4 text-right">이 기간 가입</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {d.campaigns.map((c) => (
+                    <TableRow key={`${c.source}|${c.medium}|${c.campaign}`}>
+                      <TableCell className="px-4">{c.source || "-"}</TableCell>
+                      <TableCell>{c.medium || "-"}</TableCell>
+                      <TableCell>{c.campaign || "-"}</TableCell>
+                      <TableCell className="text-right tabular-nums">{num(c.sessions)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{num(c.visitors)}</TableCell>
+                      <TableCell className="pr-4 text-right tabular-nums">{num(c.signups)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableFrame>
+          )}
+        </div>
+      </AdminSection>
+
+      <AdminSection title="많이 본 페이지">
+        {d.topPages.length === 0 ? (
+          <EmptyState>이 기간에 페이지 조회가 없어요.</EmptyState>
+        ) : (
+          <TableFrame>
+            <Table className="min-w-[640px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="px-4">경로</TableHead>
+                  <TableHead className="text-right">조회</TableHead>
+                  <TableHead className="text-right">세션</TableHead>
+                  <TableHead className="text-right">평균 체류</TableHead>
+                  <TableHead className="text-right">평균 스크롤</TableHead>
+                  <TableHead className="pr-4 text-right">히트맵</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {d.topPages.map((p) => (
+                  <TableRow key={p.path}>
+                    <TableCell className="max-w-80 truncate px-4">
+                      <code className="text-xs">{p.path}</code>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{num(p.views)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{num(p.sessions)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{duration(p.avgMs)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{p.avgScroll == null ? "-" : `${Math.round(p.avgScroll)}%`}</TableCell>
+                    <TableCell className="pr-4 text-right">
+                      <Link href={adminHref("/admin/analytics/heatmap", { period, path: p.path })} className="text-xs text-primary hover:underline">
+                        보기
+                      </Link>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        )}
+      </AdminSection>
+
+      <AdminSection title="기기·환경·지역" description="세션 기준이에요. 지역은 접속 IP로 추정한 시·도예요(국외는 국가 코드).">
+        <div className="grid gap-5 xl:grid-cols-2">
+          <ShareTable
+            title="기기"
+            columns={{ value: "세션", extra: ["방문자"] }}
+            rows={d.devices.map((r) => ({ key: r.label, label: deviceLabel(r.label), value: r.sessions, extra: [num(r.visitors)] }))}
+          />
+          <ShareTable
+            title="브라우저"
+            columns={{ value: "세션", extra: ["방문자"] }}
+            rows={d.browsers.map((r) => ({ key: r.label || "-", label: r.label || "알 수 없음", value: r.sessions, extra: [num(r.visitors)] }))}
+          />
+          <ShareTable
+            title="운영체제"
+            columns={{ value: "세션", extra: ["방문자"] }}
+            rows={d.systems.map((r) => ({ key: r.label || "-", label: r.label || "알 수 없음", value: r.sessions, extra: [num(r.visitors)] }))}
+          />
+          <ShareTable
+            title="지역"
+            columns={{ value: "세션", extra: ["방문자"] }}
+            rows={d.regions.map((r) => ({ key: r.label || "-", label: r.label ? krRegionLabel(r.label) : "알 수 없음(로컬)", value: r.sessions, extra: [num(r.visitors)] }))}
+          />
+        </div>
+      </AdminSection>
+
+      <AdminSection title="이벤트" description="가입·로그인 등 이름을 붙여 남긴 행동이에요(동의 방문만). 버튼에 data-track=&quot;이름&quot;을 붙이면 여기에 더해져요.">
+        <ShareTable
+          title="이름 있는 이벤트"
+          columns={{ value: "횟수", extra: ["세션"] }}
+          empty="이 기간에 남은 이벤트가 없어요."
+          rows={d.events.map((e) => ({
+            key: e.name,
+            label: (
+              <span className="flex flex-col">
+                <span>{EVENT_LABEL[e.name] ?? e.name}</span>
+                {EVENT_LABEL[e.name] && <code className="text-[11px] text-muted-foreground">{e.name}</code>}
+              </span>
+            ),
+            value: e.count,
+            extra: [num(e.sessions)],
+          }))}
+        />
+      </AdminSection>
+    </>
+  );
+}
