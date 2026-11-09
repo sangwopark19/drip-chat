@@ -38,8 +38,17 @@ export function donationRate(grade: string) {
 }
 
 /**
- * 하루 정산에 적용하는 배분율: 등급 + 단독 공개 +6%p(공개 후 30일은 +5%p 더) + 파운딩(활동 중) +3%p.
- * day는 정산하는 KST 날짜, publishedAt은 처음 공개한 시각이다.
+ * 작품의 공개 시각(characters.published_at). 처음 전체 공개될 때 한 번만 찍고 이후에는 바꾸지 않는다.
+ * 비공개·링크 공개로 등록해 둔 동안은 비워 두어, 신작 가산·첫 공개 지원금·신작 목록을 실제 전체 공개일부터 센다.
+ * 비공개로 돌렸다 다시 열어도 처음 시각을 유지해, 공개 범위를 바꿔 신작 기간을 늘릴 수 없다.
+ */
+export function firstPublicAt(current: Date | null, fullyPublic: boolean, now: Date) {
+  return current ?? (fullyPublic ? now : null);
+}
+
+/**
+ * 하루 정산에 적용하는 배분율: 등급 + 단독 공개 +6%p(전체 공개 후 30일은 +5%p 더) + 파운딩(활동 중) +3%p.
+ * day는 정산하는 KST 날짜, publishedAt은 처음 전체 공개한 시각(firstPublicAt)이다.
  */
 export function creatorRate(input: { grade: string; isExclusive: boolean; publishedAt: Date | null; founding: boolean; day: string }) {
   let rate = gradeInfo(input.grade).rate;
