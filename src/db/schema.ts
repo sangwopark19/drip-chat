@@ -299,7 +299,7 @@ export const characters = pgTable(
     pairing: text("pairing").notNull().default(""),
     isAdult: boolean("is_adult").notNull().default(false),
     isOfficial: boolean("is_official").notNull().default(false),
-    /** 드립 단독 공개 작품 (크리에이터 수익 배분율 +6%p, 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
+    /** 드립 단독 공개 작품 (크리에이터 수익 배분율 +6%p, 전체 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
     isExclusive: boolean("is_exclusive").notNull().default(false),
     /** 2차 창작 등 비상업 작품: 보너스 드립·무료 모델로만 대화할 수 있다 */
     nonCommercial: boolean("non_commercial").notNull().default(false),
@@ -317,6 +317,7 @@ export const characters = pgTable(
     chatCount: integer("chat_count").notNull().default(0),
     likeCount: integer("like_count").notNull().default(0),
     commentCount: integer("comment_count").notNull().default(0),
+    /** 처음 전체 공개한 시각. 비공개·링크 공개로 등록해 둔 동안은 비어 있다 (lib/creator-rates.ts firstPublicAt) */
     publishedAt: timestamp("published_at", { withTimezone: true, precision: 3 }),
     /** 신작 런칭 부스트(정책안 v2.8 3.4): 이 시각까지 홈 '신작 부스트' 섹션에 노출한다. 운영자가 주간 선정으로 켠다 */
     boostUntil: timestamp("boost_until", { withTimezone: true, precision: 3 }),
