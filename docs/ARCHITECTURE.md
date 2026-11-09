@@ -222,6 +222,17 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 
 성인 콘텐츠 수위는 '설정' 화면 맨 위 카드에서 확인 창(사유 선택)을 거쳐 바로 바꾼다(`saveAdultContentLevel`, 아래 '운영 값' 저장과 따로 저장된다). 바꾼 기록은 `admin_actions`(setting / adultContentLevel)에 남고 같은 화면에 최근 5건이 보인다. 대시보드처럼 메시지를 기간으로 세는 집계는 분기 복사본을 `messages.createdAt >= chat_rooms.createdAt`으로 뺀다(분기는 원래 시각 그대로 복사하고 과금 정보만 비우므로 복사본은 새 방보다 먼저 만들어진 것으로 남는다. 랭킹 집계도 같은 기준).
 
+## 방문 분석 (`analytics_sessions`·`analytics_events`)
+
+외부 분석·광고 도구 없이 우리 DB에 모은다(2026-11-06). 관리자 '방문 분석'(`/admin/analytics`: 개요·방문자·클릭 히트맵)에서 본다.
+
+- 수집기: `src/instrumentation-client.ts`가 하이드레이션 전에 `lib/analytics/tracker.ts`를 켠다. 앱 라우터 이동은 `history.pushState/replaceState`를 감싸 주소가 바뀔 때마다 페이지 조회로 센다. 5초마다(또는 40개) `POST /api/collect`로 묶어 보내고, 탭이 숨겨지거나 닫힐 때는 `sendBeacon`으로 보낸다. 관리자 화면(`/admin`)·API 경로와 iframe 안(히트맵 미리보기)은 보내지 않는다.
+- 동의: 쿠키 동의(`drip.cookieConsent`, 문구 버전 `COOKIE_CONSENT_VERSION` = 2)가 '모두 허용'이면 브라우저 저장소에 방문자 ID(`drip.analytics.visitor`)와 30분 세션(`drip.analytics.session`)을 두고 페이지 조회·체류 시간·스크롤 깊이·클릭(좌표·CSS 경로·버튼/링크 이름·이동 주소)·이름 있는 이벤트를 보낸다. 그 밖에는 아무것도 저장하지 않고 탭 메모리 ID로 페이지 조회·체류 시간만 보낸다. 같은 탭에서 동의하면 그 임시 세션을 이어 쓰고(서버가 방문자 ID를 채움), 철회하면 저장한 ID를 지운다. 버전 1에서 '모두 허용'을 고른 사람은 배너가 다시 뜬다. 쿠키 정책 페이지 아래 `CookieSettings`에서 언제든 바꾼다.
+- 클릭은 사람이 마우스·터치로 누른 것만(`isTrusted`, `detail > 0`) 남긴다. 입력창·편집 영역·`data-track-mask` 안의 글자는 읽지 않는다. `data-track="이름"`을 붙인 요소를 누르면 이름 있는 이벤트로도 센다. 코드에서는 `trackEvent(name, props)`(`lib/analytics/track.ts`, 지금은 `sign_up`·`login`·`google_start`)를 부른다.
+- 서버(`lib/analytics/collect.ts`): 같은 출처만 받고, 봇(Next `isBot` + 추가 패턴)·관리자 경로를 버리고, IP당 분당 600묶음으로 제한한다. 항목을 하나씩 검사해 잘못된 항목만 버린다. 동의한 묶음은 로그인 세션을 읽어 `user_id`를 잇는다(회원 삭제 시 cascade). 쿼리는 화면 구분 값(`q`·`tab`·`page` 등)만 남기고, 이전 페이지 주소는 외부 사이트만 쿼리 없이 남긴다. 기기·브라우저는 Next `userAgent` 파서에 국내 인앱 브라우저(카카오톡·인스타그램·X·네이버) 이름을 더하고, 지역은 Vercel 위치 헤더(`x-vercel-ip-country`·`-country-region`·`-city`)를 쓴다.
+- 보관: 일일 cron이 이벤트 180일, 세션 1년(마지막 방문 기준)이 지나면 지운다(`lib/analytics/retention.ts`, 기간은 `retention-days.ts`를 개인정보처리방침·쿠키 정책도 읽는다).
+- 히트맵: 고른 페이지를 `?__heatmap=1`로 iframe에 띄운다(`next.config.ts`가 이 쿼리일 때만 같은 출처 프레임 허용). 클릭마다 남긴 CSS 경로로 지금 화면의 같은 요소를 찾아 그 안의 같은 위치에 찍고, 못 찾으면 문서 좌표를 화면 너비 비율로 보정한다. 미리보기 안의 대화상자·쿠키 배너·알림은 숨긴다.
+
 ## AI 원가 (`ai_usage`)
 
 - Venice 호출마다 `ai_usage`에 1행을 남긴다(`lib/ai/usage.ts`): 용도(`kind`: chat·regenerate·suggest·memory·embedding·image·image_edit·image_prompt·tts·generate·preview·review), 모델, 입력·캐시 읽기·캐시 쓰기·출력(추론 포함) 토큰, 이미지 장수·TTS 글자 수(`units`), 원가(USD), 이 호출로 차감한 드립(환불했으면 0)과 그중 유료 몫, 성공 여부·사유(`note`). 대상이 지워져도 남도록 외래 키를 두지 않는다. 모의 모드는 기록하지 않는다.
@@ -236,8 +247,8 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 - 지우면 되돌아가면 안 되는 하루 한도(무료 모델 응답, AI 이미지 장수, 업로드 총량 50MB)는 생성 기록이 아니라 `rate_limits` 카운터에 `rateLimit(key, limit, window, amount)`로 더해 센다. 확인과 증가가 한 문장이라 동시 요청도 한도를 넘지 못하고, 거절·실패한 몫은 `releaseRateLimit`으로 돌려준다.
 - Better Auth 요청 제한은 DB(`auth_rate_limit`)에 저장하고, 검증을 우회하는 `/api/auth/update-user`는 막는다(프로필은 설정 화면의 서버 액션으로만 바꾼다).
 - 로그인 후 이동 경로는 `safeNext`(같은 origin, 제어 문자 거부)로만 허용한다.
-- `next.config.ts`에서 `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff` 등 보안 헤더를 붙인다.
+- `next.config.ts`에서 `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff` 등 보안 헤더를 붙인다. 관리자 히트맵 미리보기 쿼리(`?__heatmap`)가 있을 때만 같은 출처 프레임(`SAMEORIGIN`, `frame-ancestors 'self'`)을 허용한다.
 
 ## 정기 작업 (`/api/cron/daily`)
 
-보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신(오르기만 함) → (매월 1일) 파운딩 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(매월 1일 심사·페이백, 생일, 웰컴백 메일, 기념일) → 탈퇴 대기(30일)가 끝난 계정 삭제(`purgeWithdrawnAccounts`, 다른 이용자의 대화방·정산 기록이 걸린 캐릭터는 설정을 비워 시스템 계정 `withdrawn-creator`에 넘겨 남기고, 정산 신청·수익 기록은 회원 연결만 끊어 남김) → 요청 제한 카운터·재가입 제한이 끝난 탈퇴 이력·오래된 알림 정리 → 승인 도중 멈춘 퍼스트페이 주문 취소(`recoverStaleFirstPayOrders`, 결제창은 망취소·자동 충전은 승인 취소) → 삭제·교체·탈퇴한 자동 충전 카드 빌키 삭제 재시도(`purgeRemovedBillingCards`) → AI 원가용 Venice 단가 갱신(결제사·단가 갱신이 실패해도 다른 작업 결과는 돌려준다). 관리자 설정 화면에서 수동 실행도 할 수 있다.
+보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신(오르기만 함) → (매월 1일) 파운딩 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(매월 1일 심사·페이백, 생일, 웰컴백 메일, 기념일) → 탈퇴 대기(30일)가 끝난 계정 삭제(`purgeWithdrawnAccounts`, 다른 이용자의 대화방·정산 기록이 걸린 캐릭터는 설정을 비워 시스템 계정 `withdrawn-creator`에 넘겨 남기고, 정산 신청·수익 기록은 회원 연결만 끊어 남김) → 요청 제한 카운터·재가입 제한이 끝난 탈퇴 이력·오래된 알림 정리 → 보관 기간이 지난 방문 분석(이벤트 180일·세션 1년) 정리 → 승인 도중 멈춘 퍼스트페이 주문 취소(`recoverStaleFirstPayOrders`, 결제창은 망취소·자동 충전은 승인 취소) → 삭제·교체·탈퇴한 자동 충전 카드 빌키 삭제 재시도(`purgeRemovedBillingCards`) → AI 원가용 Venice 단가 갱신(결제사·단가 갱신이 실패해도 다른 작업 결과는 돌려준다). 관리자 설정 화면에서 수동 실행도 할 수 있다.

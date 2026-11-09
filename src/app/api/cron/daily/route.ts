@@ -12,6 +12,7 @@ import { settleCreatorGrants } from "@/lib/creator-grants";
 import { getSettings } from "@/lib/settings";
 import { checkFoundingMonthly } from "@/lib/founding";
 import { expirePointLots, kstDay, shiftDay } from "@/lib/points";
+import { pruneAnalytics } from "@/lib/analytics/retention";
 import { recoverStaleFirstPayOrders } from "@/lib/payments";
 import { pruneRateLimits } from "@/lib/rate-limit";
 import { purgeWithdrawnAccounts } from "@/lib/withdrawal";
@@ -20,7 +21,7 @@ export const maxDuration = 300;
 
 /**
  * 매일 09:00 KST(00:00 UTC) 실행 (vercel.json crons).
- * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → (매월 1일) 파운딩 크리에이터 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(월간 심사·페이백·생일·웰컴백·기념일) → 탈퇴 대기가 끝난 계정 삭제 → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트) 정리
+ * 보너스 드립 만료 → 전날 크리에이터 수익 정산 → 크리에이터 등급 갱신 → (매월 1일) 파운딩 크리에이터 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(월간 심사·페이백·생일·웰컴백·기념일) → 탈퇴 대기가 끝난 계정 삭제 → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트·방문 분석) 정리
  * → 승인 도중 멈춘 퍼스트페이 주문 취소 → 삭제·교체·탈퇴한 자동 충전 카드의 빌키 삭제 → AI 원가 계산용 Venice 단가 갱신.
  * Vercel은 CRON_SECRET이 있으면 Authorization: Bearer <CRON_SECRET>을 붙여 호출한다.
  */
@@ -91,6 +92,12 @@ export async function GET(req: Request) {
       ),
     );
 
+  // 방문 분석은 이벤트 180일, 세션 1년이 지나면 지운다 (lib/analytics/retention.ts).
+  const analytics = await pruneAnalytics().catch((err: unknown) => {
+    console.error("[cron] 방문 분석 정리 실패", err);
+    return null;
+  });
+
   // 결제창·자동 충전 승인 도중 함수가 멈춰 대기로 남은 주문은 취소하고 실패로 정리한다 (결제사 응답 실패가 다른 작업을 막지 않게).
   const firstPayRecovered = await recoverStaleFirstPayOrders().catch((err: unknown) => {
     console.error("[cron] 퍼스트페이 멈춘 주문 정리 실패", err);
@@ -108,5 +115,5 @@ export async function GET(req: Request) {
     return null;
   });
 
-  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, founding, creatorGrants: creatorGrantsResult, club, withdrawals, firstPayRecovered, billingCardsPurged, prices });
+  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, founding, creatorGrants: creatorGrantsResult, club, withdrawals, analytics, firstPayRecovered, billingCardsPurged, prices });
 }

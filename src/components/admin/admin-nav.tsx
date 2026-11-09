@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import {
   BadgeCheck,
   Bot,
+  ChartColumn,
   CircleDollarSign,
   Flag,
   Gift,
@@ -34,6 +35,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: typeo
     label: "개요",
     items: [
       { href: "/admin", label: "대시보드", icon: LayoutDashboard },
+      { href: "/admin/analytics", label: "방문 분석", icon: ChartColumn },
       { href: "/admin/costs", label: "AI 원가", icon: CircleDollarSign },
     ],
   },

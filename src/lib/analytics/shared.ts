@@ -1,0 +1,90 @@
+/*
+ * 방문 분석의 브라우저·서버 공용 값과 순수 함수. (브라우저 번들에도 들어가므로 무거운 의존성을 넣지 않는다)
+ */
+
+/** 쿠키 동의 저장 키 (components/legal/cookie-consent.tsx) */
+export const COOKIE_CONSENT_KEY = "drip.cookieConsent";
+
+/**
+ * 쿠키 동의 문구 버전. 방문 분석을 도입하며(2026-11) 2로 올렸다.
+ * 이전 버전에서 '모두 허용'을 고른 사람은 분석 내용을 알리기 전이었으므로 배너를 다시 보여 주고 다시 고르게 한다.
+ */
+export const COOKIE_CONSENT_VERSION = 2;
+
+/** 같은 탭에서 동의를 바꿨을 때 수집기에 알리는 이벤트 이름 */
+export const CONSENT_CHANGE_EVENT = "drip:cookie-consent";
+
+export type CookieConsentChoice = "essential" | "all";
+
+/** 저장된 동의 값 → 지금 유효한 선택. 옛 버전의 '모두 허용'은 아직 고르지 않은 것으로 본다. */
+export function parseCookieConsent(raw: string | null): CookieConsentChoice | null {
+  if (!raw) return null;
+  try {
+    const { choice, v } = JSON.parse(raw) as { choice?: unknown; v?: unknown };
+    if (choice === "essential") return "essential";
+    if (choice === "all" && typeof v === "number" && v >= COOKIE_CONSENT_VERSION) return "all";
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** 방문자 ID(동의한 경우만), 세션 저장 키 (브라우저 저장소) */
+export const VISITOR_KEY = "drip.analytics.visitor";
+export const SESSION_KEY = "drip.analytics.session";
+
+/** 이 시간 동안 아무 일이 없으면 다음 방문은 새 세션으로 센다 */
+export const SESSION_IDLE_MS = 30 * 60 * 1000;
+
+/** 수집 주소 */
+export const COLLECT_PATH = "/api/collect";
+
+/** 한 번에 보내는 최대 항목 수 */
+export const MAX_BATCH = 40;
+
+/** 히트맵 미리보기 iframe 주소에 붙이는 쿼리. 이 쿼리가 있으면 같은 사이트 안에서만 프레임을 허용한다(next.config.ts). */
+export const HEATMAP_PREVIEW_PARAM = "__heatmap";
+
+/** 수집하지 않는 경로 (관리자 화면, API) */
+export function isUntrackedPath(path: string) {
+  return path === "/admin" || path.startsWith("/admin/") || path.startsWith("/api/");
+}
+
+/**
+ * 남길 쿼리. 검색어·탭·필터처럼 화면을 구분하는 값만 남기고, 토큰·이메일·주문번호처럼
+ * 개인을 알아보거나 권한이 담길 수 있는 값은 버린다.
+ */
+const KEPT_QUERY_KEYS = new Set(["q", "tab", "sort", "filter", "type", "category", "pairing", "tag", "period", "status", "page"]);
+
+export function sanitizeSearch(search: string) {
+  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  const kept = new URLSearchParams();
+  for (const [key, value] of params) {
+    if (KEPT_QUERY_KEYS.has(key) && value) kept.append(key, value.slice(0, 80));
+  }
+  const out = kept.toString();
+  return out ? `?${out}`.slice(0, 300) : "";
+}
+
+/** 경로만 남긴다 (/character/abc → 그대로, 길이 제한) */
+export function sanitizePath(path: string) {
+  const clean = path.split(/[?#]/)[0] || "/";
+  return clean.startsWith("/") ? clean.slice(0, 300) : `/${clean.slice(0, 299)}`;
+}
+
+/** 외부 이전 페이지 주소에서 쿼리·해시를 떼고 호스트를 뽑는다. 같은 사이트거나 읽을 수 없으면 빈 값. */
+export function sanitizeReferrer(referrer: string, ownHost: string) {
+  if (!referrer) return { referrer: "", host: "" };
+  try {
+    const url = new URL(referrer);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return { referrer: "", host: "" };
+    const host = url.hostname.replace(/^www\./, "").toLowerCase();
+    if (!host || host === ownHost.replace(/^www\./, "").toLowerCase()) return { referrer: "", host: "" };
+    return { referrer: `${url.protocol}//${url.host}${url.pathname}`.slice(0, 500), host: host.slice(0, 200) };
+  } catch {
+    return { referrer: "", host: "" };
+  }
+}
+
+export const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"] as const;
+export type UtmKey = (typeof UTM_KEYS)[number];
