@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clickLabel, COOKIE_CONSENT_VERSION, isConversationPath, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
+import { clickLabel, COOKIE_CONSENT_VERSION, isConversationPath, isSamePress, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
 
 test("쿠키 동의: 옛 버전 '모두 허용'은 다시 묻고, '필수만 허용'은 그대로 둔다", () => {
   assert.equal(parseCookieConsent(null), null);
@@ -55,4 +55,13 @@ test("클릭 이름: 대화 화면에서는 화면 글자를 읽지 않고 aria-
   assert.equal(clickLabel("/store", null, () => "  드립  충전\n하기 "), "드립 충전 하기");
   assert.equal(clickLabel("/store", "메뉴", () => "무시"), "메뉴");
   assert.equal(clickLabel("/store", null, () => "가".repeat(100)).length, 60);
+});
+
+test("클릭은 거의 같은 자리에서 3초 안에 뗀 앞선 누름과 한 번의 누름으로 본다", () => {
+  const down = { x: 100, y: 200, at: 1000 };
+  assert.equal(isSamePress(down, { x: 100, y: 200, at: 1200 }), true);
+  assert.equal(isSamePress(down, { x: 108, y: 195, at: 4000 }), true);
+  assert.equal(isSamePress(down, { x: 140, y: 200, at: 1200 }), false);
+  assert.equal(isSamePress(down, { x: 100, y: 240, at: 1200 }), false);
+  assert.equal(isSamePress(down, { x: 100, y: 200, at: 4001 }), false);
 });
