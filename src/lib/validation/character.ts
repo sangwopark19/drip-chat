@@ -506,13 +506,15 @@ type CharacterSource = Pick<
 
 /**
  * 2026-10-30 전에 관계 장르를 직접 고른 캐릭터는 저장할 때 카테고리·해시태그로 다시 계산되므로(lib/pairing.ts pairingFromTaxonomy),
- * 그 관계 장르를 나타내는 #BL·#HL 태그가 없으면 편집 초안에 붙여 둔다. 그래야 다시 저장해도 홈 BL·HL 탭에서 빠지지 않는다.
+ * 그 관계 장르를 나타내는 #BL·#HL·#GL 태그가 없으면 편집 초안에 붙여 둔다. 그래야 다시 저장해도 홈 BL·HL·GL 탭에서 빠지지 않는다.
+ * (GL 카테고리 캐릭터는 카테고리만으로 GL이 되므로 #GL을 붙이지 않는다.)
  */
 function withPairingTags(tags: string[], pairing: string | undefined, categoryId: string | null) {
   const has = (tag: string) => tags.some((t) => t.trim().toLowerCase() === tag.toLowerCase());
   const needed = [
     ...((pairing === "bl" || pairing === "both") && categoryId !== "bl" && !has("BL") ? ["BL"] : []),
     ...((pairing === "hl" || pairing === "both") && !has("HL") ? ["HL"] : []),
+    ...(pairing === "gl" && categoryId !== "gl" && !has("GL") ? ["GL"] : []),
   ];
   // 태그가 이미 10개면 앞에 붙인 관계 장르 태그로 11개가 되고, 저장 검사(최대 10개)가 제작자에게 하나를 지우게 한다.
   // 관계 장르 태그를 조용히 잘라 내면 다시 저장할 때 관계 장르가 '커플링 없음'으로 바뀐다.

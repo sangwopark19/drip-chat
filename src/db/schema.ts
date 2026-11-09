@@ -49,7 +49,7 @@ export const user = pgTable("user", {
   showAdult: boolean("show_adult").notNull().default(false),
   /** @deprecated 2026-10 BL·HL 전환 전 추천 성향(all | female | male). preferredPairing을 쓴다 */
   preferredGender: text("preferred_gender").notNull().default("all"),
-  /** 추천 관계 장르: all | bl | hl (lib/pairing.ts) */
+  /** 추천 관계 장르: all | bl | hl | gl (lib/pairing.ts) */
   preferredPairing: text("preferred_pairing").notNull().default("all"),
   /** 크리에이터 수익(스타) 잔액 */
   stars: integer("stars").notNull().default(0),
@@ -295,7 +295,7 @@ export const characters = pgTable(
     visibility: text("visibility").notNull().default("public"),
     /** @deprecated 2026-10 BL·HL 전환 전 타깃 성별(all | female | male). pairing을 쓴다 */
     targetGender: text("target_gender").notNull().default("all"),
-    /** 관계 장르: hl | bl | both | none, ''는 아직 고르지 않은 초안 (lib/pairing.ts) */
+    /** 관계 장르: hl | bl | gl | both | none, ''는 아직 고르지 않은 초안 (lib/pairing.ts) */
     pairing: text("pairing").notNull().default(""),
     isAdult: boolean("is_adult").notNull().default(false),
     isOfficial: boolean("is_official").notNull().default(false),

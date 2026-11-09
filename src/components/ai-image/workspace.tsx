@@ -20,6 +20,7 @@ import {
   IMAGE_RATIOS,
   IMAGE_STYLES,
   normalizeImageStyle,
+  type ImageGender,
   type ImageRatio,
 } from "@/lib/image-styles";
 import type { BatchImage, ImageBatch } from "@/lib/queries/images";
@@ -52,6 +53,8 @@ export type WorkspaceTarget =
       characterId?: string;
       /** 성인 캐릭터면 성인 그림도 넣을 수 있다 */
       allowAdult: boolean;
+      /** 처음 고를 인물 성별 (GL 캐릭터는 여성). 없으면 남성 */
+      defaultGender?: ImageGender;
       onPick: (url: string) => void;
     }
   | { kind: "character"; characterId: string; characterName: string; returnTo: string };
@@ -76,11 +79,11 @@ function hide(key: string) {
   }
 }
 
-const initialForm = (): ImageForm => ({
+const initialForm = (gender: ImageGender = "male"): ImageForm => ({
   mode: "pro",
   prompt: "",
   keywords: [],
-  gender: "male",
+  gender,
   style: DEFAULT_IMAGE_STYLE,
   aspectRatio: "3:4",
   count: 1,
@@ -115,7 +118,7 @@ export function AiImageWorkspace({
   const router = useRouter();
   const inEditor = target?.kind === "editor";
   const canAdult = config.canAdult && (target?.kind !== "editor" || target.allowAdult);
-  const [form, setForm] = useState<ImageForm>(initialForm);
+  const [form, setForm] = useState<ImageForm>(() => initialForm(target?.kind === "editor" ? target.defaultGender : undefined));
   const [batches, setBatches] = useState<ImageBatch[] | null>(initialBatches);
   const [wallet, setWallet] = useState<Wallet | null>(initialWallet);
   const [selectedId, setSelectedId] = useState<string | null>(null);

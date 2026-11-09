@@ -37,11 +37,13 @@ describe("캐릭터 자동 생성 프롬프트의 성별", () => {
     }
   });
 
-  it("BL·HL의 성별은 정보에 성별이 적혀 있지 않을 때만 쓰는 기본값이고, 커플링이 없으면 관계 장르를 적지 않는다", () => {
+  it("BL·HL·GL의 성별은 정보에 성별이 적혀 있지 않을 때만 쓰는 기본값이고, 커플링이 없으면 관계 장르를 적지 않는다", () => {
     const bl = pairingLine(build("details", { pairing: "bl" }).prompt);
     assert.match(bl, /^- 관계 장르: BL\(남남 커플링\)\. \{\{char\}\}의 성별은 정보에 적힌 대로 따르고, 적혀 있지 않으면 \{\{char\}\}와 \{\{user\}\} 모두 남성이다\./);
     const hl = pairingLine(build("details", { pairing: "hl" }).prompt);
     assert.match(hl, /^- 관계 장르: HL\(남녀 커플링\)\. \{\{char\}\}와 \{\{user\}\}는 서로 다른 성별이다\./);
+    const gl = pairingLine(build("details", { pairing: "gl" }).prompt);
+    assert.match(gl, /^- 관계 장르: GL\(여여 커플링\)\. \{\{char\}\}의 성별은 정보에 적힌 대로 따르고, 적혀 있지 않으면 \{\{char\}\}와 \{\{user\}\} 모두 여성이다\./);
     assert.equal(pairingLine(build("details").prompt), "");
   });
 
