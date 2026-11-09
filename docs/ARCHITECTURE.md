@@ -228,10 +228,10 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 
 - 수집기: `src/instrumentation-client.ts`가 하이드레이션 전에 `lib/analytics/tracker.ts`를 켠다. 앱 라우터 이동은 `history.pushState/replaceState`를 감싸 주소가 바뀔 때마다 페이지 조회로 센다. 5초마다(또는 40개) `POST /api/collect`로 묶어 보내고, 탭이 숨겨지거나 닫힐 때는 `sendBeacon`으로 보낸다. 관리자 화면(`/admin`)·API 경로와 iframe 안(히트맵 미리보기)은 보내지 않는다.
 - 동의: 쿠키 동의(`drip.cookieConsent`, 문구 버전 `COOKIE_CONSENT_VERSION` = 2)가 '모두 허용'이면 브라우저 저장소에 방문자 ID(`drip.analytics.visitor`)와 30분 세션(`drip.analytics.session`)을 두고 페이지 조회·체류 시간·스크롤 깊이·클릭(좌표·CSS 경로·버튼/링크 이름·이동 주소)·이름 있는 이벤트를 보낸다. 그 밖에는 아무것도 저장하지 않고 탭 메모리 ID로 페이지 조회·체류 시간만 보낸다. 같은 탭에서 동의하면 그 임시 세션을 이어 쓰고(서버가 방문자 ID를 채움), 철회하면 저장한 ID를 지운다. 버전 1에서 '모두 허용'을 고른 사람은 배너가 다시 뜬다. 쿠키 정책 페이지 아래 `CookieSettings`에서 언제든 바꾼다.
-- 클릭은 사람이 마우스·터치로 누른 것만(`isTrusted`, `detail > 0`) 남긴다. 입력창·편집 영역·`data-track-mask` 안의 글자는 읽지 않는다. `data-track="이름"`을 붙인 요소를 누르면 이름 있는 이벤트로도 센다. 코드에서는 `trackEvent(name, props)`(`lib/analytics/track.ts`, 지금은 `sign_up`·`login`·`google_start`)를 부른다.
+- 클릭은 사람이 마우스·터치로 누른 것만(`isTrusted`, `detail > 0`) 남긴다. 입력창·편집 영역·`data-track-mask` 안의 글자는 읽지 않고, 대화 화면(`/chat`, `/chats`)에서는 대화에서 나온 글자가 섞이지 않게 코드에 고정된 `aria-label`만 쓴다(`clickLabel`). `data-track="이름"`을 붙인 요소를 누르면 이름 있는 이벤트로도 센다. 코드에서는 `trackEvent(name, props)`(`lib/analytics/track.ts`, 지금은 `sign_up`·`login`·`google_start`)를 부른다.
 - 서버(`lib/analytics/collect.ts`): 같은 출처만 받고, 봇(Next `isBot` + 추가 패턴)·관리자 경로를 버리고, IP당 분당 600묶음으로 제한한다. 항목을 하나씩 검사해 잘못된 항목만 버린다. 동의한 묶음은 로그인 세션을 읽어 `user_id`를 잇는다(회원 삭제 시 cascade). 쿼리는 화면 구분 값(`q`·`tab`·`page` 등)만 남기고, 이전 페이지 주소는 외부 사이트만 쿼리 없이 남긴다. 기기·브라우저는 Next `userAgent` 파서에 국내 인앱 브라우저(카카오톡·인스타그램·X·네이버) 이름을 더하고, 지역은 Vercel 위치 헤더(`x-vercel-ip-country`·`-country-region`·`-city`)를 쓴다.
 - 보관: 일일 cron이 이벤트 180일, 세션 1년(마지막 방문 기준)이 지나면 지운다(`lib/analytics/retention.ts`, 기간은 `retention-days.ts`를 개인정보처리방침·쿠키 정책도 읽는다).
-- 히트맵: 고른 페이지를 `?__heatmap=1`로 iframe에 띄운다(`next.config.ts`가 이 쿼리일 때만 같은 출처 프레임 허용). 클릭마다 남긴 CSS 경로로 지금 화면의 같은 요소를 찾아 그 안의 같은 위치에 찍고, 못 찾으면 문서 좌표를 화면 너비 비율로 보정한다. 미리보기 안의 대화상자·쿠키 배너·알림은 숨긴다.
+- 히트맵: 고른 페이지를 `?__heatmap=1`로 iframe에 띄운다(`next.config.ts`가 이 쿼리일 때만 같은 출처 프레임 허용). 클릭마다 남긴 CSS 경로로 지금 화면의 같은 요소를 찾아 그 안의 같은 위치에 찍고, 못 찾으면 문서 좌표를 화면 너비 비율로 보정한다. 미리보기 안의 대화상자·쿠키 배너·알림은 숨긴다. 조회당 클릭은 페이지 조회에 함께 남긴 화면 너비로 같은 기기 구간끼리 계산한다.
 
 ## AI 원가 (`ai_usage`)
 

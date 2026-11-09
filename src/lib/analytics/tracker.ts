@@ -1,4 +1,5 @@
 import {
+  clickLabel,
   COLLECT_PATH,
   CONSENT_CHANGE_EVENT,
   COOKIE_CONSENT_KEY,
@@ -16,7 +17,7 @@ import {
  *
  * - 쿠키 동의 '모두 허용': 방문자 ID(브라우저 저장소)로 방문을 이어 보고, 페이지 조회·체류 시간·스크롤 깊이·클릭 위치·이름 있는 이벤트를 보낸다.
  * - 그 밖(필수만 허용, 아직 고르지 않음): 탭 메모리에만 있는 임시 ID로 페이지 조회·체류 시간만 보낸다. 브라우저에 아무것도 저장하지 않는다.
- * - 입력창 값, 대화 내용, 비밀번호는 읽지 않는다. 클릭 대상 글자는 버튼·링크의 이름만 짧게 남긴다.
+ * - 입력창 값, 대화 내용, 비밀번호는 읽지 않는다. 클릭 대상 글자는 버튼·링크의 이름만 짧게 남기고, 대화 화면에서는 고정된 aria-label만 쓴다.
  * - 관리자 화면·iframe(히트맵 미리보기) 안에서는 아무것도 보내지 않는다.
  */
 
@@ -125,6 +126,11 @@ function landingMeta(): Record<string, unknown> {
   };
 }
 
+/** 첫 화면을 그리기 전이나 일부 인앱 브라우저에서는 innerWidth가 0으로 나온다. */
+function viewportWidth() {
+  return window.innerWidth || document.documentElement.clientWidth || window.screen?.width || 0;
+}
+
 function scrollPercent() {
   const doc = document.documentElement;
   const height = Math.max(doc.scrollHeight, document.body?.scrollHeight ?? 0);
@@ -158,19 +164,18 @@ function cssPath(el: Element): string {
 const INTERACTIVE = "a,button,[role=button],[role=tab],[role=menuitem],[role=link],[role=switch],[role=checkbox],summary,label,select";
 
 /** 버튼·링크의 이름. 입력창·편집 영역 글자는 읽지 않는다. */
-function labelOf(el: Element | null) {
+function labelOf(el: Element | null, path: string) {
   if (!el || el.closest("input,textarea,[contenteditable=true],[contenteditable=''],[data-track-mask]")) return "";
-  const aria = el.getAttribute("aria-label");
-  let label = aria || (el as HTMLElement).innerText || el.textContent || "";
-  // 아이콘만 있는 체크박스·스위치는 연결된 <label for> 글자를 쓴다.
-  if (!label.trim() && el.id) {
+  return clickLabel(path, el.getAttribute("aria-label"), () => {
+    const text = (el as HTMLElement).innerText || el.textContent || "";
+    if (text.trim() || !el.id) return text;
+    // 아이콘만 있는 체크박스·스위치는 연결된 <label for> 글자를 쓴다.
     try {
-      label = (document.querySelector(`label[for="${CSS.escape(el.id)}"]`) as HTMLElement | null)?.innerText ?? "";
+      return (document.querySelector(`label[for="${CSS.escape(el.id)}"]`) as HTMLElement | null)?.innerText ?? "";
     } catch {
-      label = "";
+      return "";
     }
-  }
-  return label.replace(/\s+/g, " ").trim().slice(0, 60);
+  });
 }
 
 function hrefOf(el: Element | null) {
@@ -252,11 +257,13 @@ export function startTracker() {
   const registerPage = (path: string, search: string, url: string) => {
     const id = randomId();
     state.page = { id, url, path, visibleSince: document.visibilityState === "visible" ? Date.now() : null, activeMs: 0, maxScroll: 0 };
-    const item: Item = { k: "pv", i: id, p: path, q: search, t: "", ts: Date.now() };
+    const item: Item = { k: "pv", i: id, p: path, q: search, t: "", ts: Date.now(), vw: viewportWidth() };
     enqueue(item);
-    // 제목은 메타데이터가 스트리밍된 뒤에 정해지므로 조금 기다렸다 읽는다(보내기 전이면 묶음에 반영된다).
+    // 제목은 메타데이터가 스트리밍된 뒤에 정해지고 화면 너비도 첫 화면 뒤에야 확실하므로 조금 기다렸다 읽는다(보내기 전이면 묶음에 반영된다).
     setTimeout(() => {
-      if (state.page?.id === id) item.t = document.title.slice(0, 200);
+      if (state.page?.id !== id) return;
+      item.t = document.title.slice(0, 200);
+      item.vw = viewportWidth();
     }, 1500);
   };
 
@@ -351,13 +358,13 @@ export function startTracker() {
         ts: Date.now(),
         x: Math.round(event.pageX),
         y: Math.round(event.pageY),
-        vw: window.innerWidth,
+        vw: viewportWidth(),
         dh: Math.max(doc.scrollHeight, document.body?.scrollHeight ?? 0),
         sel: cssPath(target),
         ox: rect.width ? (event.clientX - rect.left) / rect.width : 0,
         oy: rect.height ? (event.clientY - rect.top) / rect.height : 0,
         tag: (interactive ?? target).tagName.toLowerCase(),
-        tx: labelOf(interactive),
+        tx: labelOf(interactive, state.page.path),
         hr: hrefOf(interactive),
       });
       // data-track="이름"이 붙은 요소는 이름 있는 이벤트로도 센다.

@@ -21,7 +21,7 @@ const text = (max: number) => z.string().max(max * 4).transform((v) => v.slice(0
 const int = (min: number, max: number) => z.number().finite().transform((v) => Math.min(max, Math.max(min, Math.round(v))));
 const ratio = z.number().finite().transform((v) => Math.min(1, Math.max(0, Math.round(v * 1000) / 1000)));
 
-const pageview = z.object({ k: z.literal("pv"), i: id, p: text(300), q: text(300).default(""), t: text(200).default(""), ts: z.number() });
+const pageview = z.object({ k: z.literal("pv"), i: id, p: text(300), q: text(300).default(""), t: text(200).default(""), ts: z.number(), vw: int(0, 10_000).optional() });
 const leave = z.object({ k: z.literal("end"), i: id, d: int(0, 6 * 3600 * 1000), sd: int(0, 100) });
 const click = z.object({
   k: z.literal("click"),
@@ -190,7 +190,7 @@ export async function collect(req: Request, raw: string): Promise<CollectResult>
   const rows: (typeof analyticsEvents.$inferInsert)[] = [];
   for (const e of items) {
     if (e.k === "pv") {
-      rows.push({ id: e.i, sessionId: batch.s, type: "pageview", path: sanitizePath(e.p), search: sanitizeSearch(e.q), title: e.t, createdAt: eventTime(e.ts, now) });
+      rows.push({ id: e.i, sessionId: batch.s, type: "pageview", path: sanitizePath(e.p), search: sanitizeSearch(e.q), title: e.t, props: e.vw ? { vw: e.vw } : {}, createdAt: eventTime(e.ts, now) });
     } else if (e.k === "click") {
       const { x, y, vw, dh, sel, ox, oy, tag, tx, hr } = e;
       rows.push({

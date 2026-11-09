@@ -370,7 +370,7 @@ export async function analyticsHeatmap(opts: { period: AnalyticsPeriod; path: st
     rows<{ total: number; pageviews: number }>(sql`
       select (select count(*) from analytics_events where ${where})::int as "total",
         (select count(*) from analytics_events e join analytics_sessions ss on ss.id = e.session_id
-          where e.type = 'pageview' and e.created_at >= ${s} and e.path = ${path} and ss.consent) ::int as "pageviews"
+          where e.type = 'pageview' and e.created_at >= ${s} and e.path = ${path} and ss.consent and ${width} between ${min} and ${max})::int as "pageviews"
     `),
   ]);
   return { from, today, pages, path, points, targets, total: count?.total ?? 0, pageviews: count?.pageviews ?? 0 };

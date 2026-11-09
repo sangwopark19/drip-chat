@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { COOKIE_CONSENT_VERSION, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
+import { clickLabel, COOKIE_CONSENT_VERSION, isConversationPath, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
 
 test("쿠키 동의: 옛 버전 '모두 허용'은 다시 묻고, '필수만 허용'은 그대로 둔다", () => {
   assert.equal(parseCookieConsent(null), null);
@@ -38,4 +38,21 @@ test("관리자 화면과 API는 수집하지 않는다", () => {
   assert.equal(isUntrackedPath("/api/collect"), true);
   assert.equal(isUntrackedPath("/administrator"), false);
   assert.equal(isUntrackedPath("/"), false);
+});
+
+test("대화 화면 경로를 가린다", () => {
+  for (const path of ["/chat", "/chat/abc", "/chats", "/chats/hidden"]) assert.equal(isConversationPath(path), true, path);
+  for (const path of ["/", "/character/abc", "/chatting", "/settings/chat"]) assert.equal(isConversationPath(path), false, path);
+});
+
+test("클릭 이름: 대화 화면에서는 화면 글자를 읽지 않고 aria-label만 쓴다", () => {
+  const leak = () => {
+    throw new Error("대화 화면의 글자를 읽었다");
+  };
+  assert.equal(clickLabel("/chat/abc", null, leak), "");
+  assert.equal(clickLabel("/chats", null, leak), "");
+  assert.equal(clickLabel("/chat/abc", "다시 생성", leak), "다시 생성");
+  assert.equal(clickLabel("/store", null, () => "  드립  충전\n하기 "), "드립 충전 하기");
+  assert.equal(clickLabel("/store", "메뉴", () => "무시"), "메뉴");
+  assert.equal(clickLabel("/store", null, () => "가".repeat(100)).length, 60);
 });

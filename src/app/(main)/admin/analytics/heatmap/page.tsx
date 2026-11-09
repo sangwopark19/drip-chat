@@ -76,7 +76,7 @@ async function Heatmap({ searchParams }: { searchParams: PageProps<"/admin/analy
           <div className="flex min-w-0 flex-col gap-5">
             <AdminSection
               title={<code className="text-base">{data.path}</code>}
-              description={`클릭 ${num(data.total)}회 · 동의 방문의 페이지 조회 ${num(data.pageviews)}회 · 조회당 ${data.pageviews ? (data.total / data.pageviews).toFixed(1) : "-"}회${data.total > data.points.length ? ` · 최근 ${num(data.points.length)}개만 그려요` : ""}`}
+              description={`클릭 ${num(data.total)}회 · 같은 기기 구간 동의 방문의 페이지 조회 ${num(data.pageviews)}회 · 조회당 ${data.pageviews ? (data.total / data.pageviews).toFixed(1) : "-"}회${data.total > data.points.length ? ` · 최근 ${num(data.points.length)}개만 그려요` : ""}`}
             >
               <HeatmapViewer key={`${data.path}-${device}`} path={data.path} device={device} points={data.points} />
               <p className="text-xs leading-relaxed text-muted-foreground">

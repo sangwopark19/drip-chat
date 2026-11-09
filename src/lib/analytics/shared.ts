@@ -50,6 +50,20 @@ export function isUntrackedPath(path: string) {
   return path === "/admin" || path.startsWith("/admin/") || path.startsWith("/api/");
 }
 
+/** 대화 내용이 화면에 나오는 경로 (대화방, 마지막 메시지를 미리 보여 주는 대화 목록) */
+export function isConversationPath(path: string) {
+  return path === "/chat" || path.startsWith("/chat/") || path === "/chats" || path.startsWith("/chats/");
+}
+
+/**
+ * 클릭 대상의 이름. 대화 화면의 버튼·링크 글자에는 대화에서 나온 문장(사진 카드 설명, 목록의 마지막 메시지)이 섞이므로
+ * 화면 글자는 아예 읽지 않고 코드에 고정된 aria-label만 쓴다.
+ */
+export function clickLabel(path: string, aria: string | null, readText: () => string) {
+  const label = aria || (isConversationPath(path) ? "" : readText());
+  return label.replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
 /**
  * 남길 쿼리. 검색어·탭·필터처럼 화면을 구분하는 값만 남기고, 토큰·이메일·주문번호처럼
  * 개인을 알아보거나 권한이 담길 수 있는 값은 버린다.
