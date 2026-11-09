@@ -31,7 +31,7 @@ const KIND_NOTE: Record<Kind, string> = {
 };
 
 /** 여러 사용자에게 같은 드립을 한 번에 지급한다 (lib/actions/admin-users.ts grantPointsBulk) */
-export function BulkGrantForm() {
+export function BulkGrantForm({ paidGrantOpen }: { paidGrantOpen: boolean }) {
   const [recipients, setRecipients] = useState("");
   const [kind, setKind] = useState<Kind>("dev");
   const [amount, setAmount] = useState("30000");
@@ -89,9 +89,11 @@ export function BulkGrantForm() {
           <ToggleGroupItem value="bonus" className="px-3">
             보너스
           </ToggleGroupItem>
-          <ToggleGroupItem value="paid" className="px-3">
-            유료
-          </ToggleGroupItem>
+          {paidGrantOpen && (
+            <ToggleGroupItem value="paid" className="px-3">
+              유료
+            </ToggleGroupItem>
+          )}
         </ToggleGroup>
         <Input
           type="number"
