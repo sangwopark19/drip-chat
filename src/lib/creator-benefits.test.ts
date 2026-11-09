@@ -104,6 +104,24 @@ describe("파운딩 크리에이터", () => {
   });
 });
 
+describe("테스트 결제와 작가 수익", () => {
+  test("퍼스트페이 개발계로 충전한 크라운으로 대화해도 작가 수익이 생기지 않는다", async () => {
+    const creator = await newUser({ creatorGrade: "rising" });
+    const characterId = await newCharacter(creator);
+    const fan = await newUser();
+    const id = `ord_${nanoid(24)}`;
+    await db.insert(orders).values({ id, userId: fan, kind: "charge", productId: "drip-1000", orderName: "충전", amount: 1000, provider: "firstpay_test" });
+    await fulfillOrder(id);
+    await spendPoints(fan, 500, "chat", "대화", { characterId });
+    const day = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+    await settleCreatorEarnings(day);
+    const [earned] = await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, characterId));
+    assert.equal(earned.paidSpent, 0);
+    assert.equal(earned.bonusSpent, 500);
+    assert.equal(earned.stars, 0);
+  });
+});
+
 describe("팬 유입 보상", () => {
   test("크리에이터 링크로 가입한 사람이 실결제하면 첫 결제부터 결제액의 5%를 스타로 준다", async () => {
     const creator = await newUser({ creatorGrade: "sprout" });

@@ -12,6 +12,7 @@ import { notify } from "@/lib/notifications";
 import { BULK_GRANT_MAX, parseRecipients } from "@/lib/bulk-recipients";
 import { grantPromotionRewards } from "@/lib/club";
 import { CLUB_TIERS, tierIndex, tierInfo, type ClubTierId } from "@/lib/club-tiers";
+import { realPaymentsOpen } from "@/lib/payments";
 import { grantPoints, InsufficientPointsError, LOT_KIND_LABEL, spendPoints } from "@/lib/points";
 import { suspendAccount } from "./admin-core";
 import { currentAdmin, firstIssue, logAdminAction, NOT_ADMIN } from "./admin-guard";
@@ -26,6 +27,9 @@ async function userExists(id: string) {
 }
 
 // ── 드립 ────────────────────────────────────────────────────────────────
+
+/** 유료 크라운은 작가 수익·현금 정산으로 이어지므로, 실제 청구가 없는 동안에는 운영자도 지급하지 못하게 한다(회수는 가능) */
+const PAID_GRANT_CLOSED = `실결제가 열리기 전에는 유료 ${POINT_NAME}을 지급할 수 없어요. 개발용이나 보너스로 지급하세요`;
 
 const pointSchema = z.object({
   userId,
@@ -42,6 +46,7 @@ export async function adjustUserPoints(input: z.input<typeof pointSchema>): Prom
   const parsed = pointSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const { direction, kind, amount, expiresInDays, reason: why } = parsed.data;
+  if (direction === "grant" && kind === "paid" && !realPaymentsOpen()) return fail(PAID_GRANT_CLOSED);
   if (!(await userExists(parsed.data.userId))) return fail("사용자를 찾을 수 없어요");
 
   const kindLabel = LOT_KIND_LABEL[kind];
@@ -100,6 +105,7 @@ export async function grantPointsBulk(
   const parsed = bulkSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const { kind, amount, expiresInDays, reason: why, foundingCohort } = parsed.data;
+  if (kind === "paid" && !realPaymentsOpen()) return fail(PAID_GRANT_CLOSED);
   const { items, emails, ids } = parseRecipients(parsed.data.recipients);
   if (items.length > BULK_GRANT_MAX) return fail(`한 번에 ${BULK_GRANT_MAX.toLocaleString()}명까지 지급할 수 있어요`);
 

@@ -4,6 +4,7 @@ import { BulkGrantForm } from "@/components/admin/bulk-grant-form";
 import { formatDateTime } from "@/components/admin/format";
 import { AdminHeader, AdminSection, AdminSkeleton, EmptyState } from "@/components/admin/ui";
 import { POINT_NAME } from "@/lib/config";
+import { realPaymentsOpen } from "@/lib/payments";
 import { adminBulkGrants } from "@/lib/queries/admin";
 import { requireAdmin } from "@/lib/session";
 
@@ -17,7 +18,7 @@ export default function AdminGrantsPage() {
         description={`여러 사용자에게 같은 ${POINT_NAME}을 한 번에 지급해요. 클로즈베타 작가의 개발용 ${POINT_NAME}·테스터 체험 ${POINT_NAME}에 써요.`}
       />
       <AdminSection>
-        <BulkGrantForm />
+        <BulkGrantForm paidGrantOpen={realPaymentsOpen()} />
       </AdminSection>
       <Suspense fallback={<AdminSkeleton rows={2} />}>
         <RecentGrants />

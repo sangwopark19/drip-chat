@@ -12,7 +12,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
 import { fail, ok, type ActionResult } from "./result";
 import { isSuspended } from "@/lib/moderation-options";
-import { paymentProvider } from "@/lib/payments";
+import { paymentProvider, realPaymentsOpen } from "@/lib/payments";
 import { payoutWithholding } from "@/lib/payouts";
 
 /** 플로린샵: 플로린을 보너스 크라운으로 1:1 교환한다(유효기간 STAR_EXCHANGE_POINT_DAYS일) */
@@ -59,8 +59,8 @@ export async function requestPayout(input: z.input<typeof payoutSchema>): Promis
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
   if (isSuspended(current)) return fail("이용이 정지된 계정은 정산을 신청할 수 없어요");
-  // 모의 결제로 받은 드립이 후원을 거쳐 현금 정산으로 이어지지 않게 한다.
-  if (paymentProvider() === "mock") return fail("모의 결제 환경에서는 정산을 신청할 수 없어요");
+  // 청구되지 않은 결제로 받은 드립이 후원·대화 수익을 거쳐 현금 정산으로 이어지지 않게 한다.
+  if (paymentProvider() === "mock" || !realPaymentsOpen()) return fail("실결제가 열리기 전에는 정산을 신청할 수 없어요");
   const parsed = payoutSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "잘못된 입력입니다");
 
