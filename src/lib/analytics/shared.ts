@@ -50,6 +50,11 @@ export function isUntrackedPath(path: string) {
   return path === "/admin" || path.startsWith("/admin/") || path.startsWith("/api/");
 }
 
+/** click이 바로 앞 pointerdown과 같은 누름인지 (거의 같은 자리에서 3초 안에 뗐는지) */
+export function isSamePress(down: { x: number; y: number; at: number }, click: { x: number; y: number; at: number }) {
+  return Math.abs(down.x - click.x) <= 10 && Math.abs(down.y - click.y) <= 10 && click.at - down.at <= 3000;
+}
+
 /** 대화 내용이 화면에 나오는 경로 (대화방, 마지막 메시지를 미리 보여 주는 대화 목록) */
 export function isConversationPath(path: string) {
   return path === "/chat" || path.startsWith("/chat/") || path === "/chats" || path.startsWith("/chats/");

@@ -3,6 +3,7 @@ import {
   COLLECT_PATH,
   CONSENT_CHANGE_EVENT,
   COOKIE_CONSENT_KEY,
+  isSamePress,
   isUntrackedPath,
   MAX_BATCH,
   parseCookieConsent,
@@ -336,6 +337,16 @@ export function startTracker() {
     { passive: true },
   );
 
+  // 드롭다운 메뉴는 pointerdown에서 열리며 body의 pointer-events를 끈다. 그러면 이어지는 click의 대상이 html로 잡혀 어떤 버튼인지 알 수 없으므로 누른 순간의 요소를 기억해 둔다.
+  let press: { element: Element; x: number; y: number; at: number } | null = null;
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.isTrusted && event.target instanceof Element) press = { element: event.target, x: event.clientX, y: event.clientY, at: Date.now() };
+    },
+    { capture: true, passive: true },
+  );
+
   document.addEventListener(
     "click",
     (event) => {
@@ -344,9 +355,13 @@ export function startTracker() {
       if (!event.isTrusted || !(event instanceof MouseEvent) || event.detail === 0 || !Number.isFinite(event.pageX)) return;
       rotateIfIdle();
       if (!state.page) return;
+      const pressed =
+        event.target === document.documentElement && press?.element.isConnected && isSamePress(press, { x: event.clientX, y: event.clientY, at: Date.now() })
+          ? press.element
+          : event.target;
       // SVG 아이콘 안쪽을 눌렀으면 아이콘을 감싼 요소를 기준으로 삼는다.
-      const svg = event.target.closest("svg");
-      const target = svg?.parentElement ?? event.target;
+      const svg = pressed.closest("svg");
+      const target = svg?.parentElement ?? pressed;
       const interactive = target.closest(INTERACTIVE);
       const rect = target.getBoundingClientRect();
       const doc = document.documentElement;
