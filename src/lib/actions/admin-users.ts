@@ -42,7 +42,8 @@ const pointSchema = z.object({
 });
 
 export async function adjustUserPoints(input: z.input<typeof pointSchema>): Promise<ActionResult<{ balance: number }>> {
-  if (!(await currentAdmin())) return fail(NOT_ADMIN);
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
   const parsed = pointSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const { direction, kind, amount, expiresInDays, reason: why } = parsed.data;
@@ -50,24 +51,39 @@ export async function adjustUserPoints(input: z.input<typeof pointSchema>): Prom
   if (!(await userExists(parsed.data.userId))) return fail("사용자를 찾을 수 없어요");
 
   const kindLabel = LOT_KIND_LABEL[kind];
+  const days = direction === "grant" && kind !== "paid" && expiresInDays ? ` · ${expiresInDays}일` : "";
   let balance: number;
   try {
-    if (direction === "grant") {
-      balance = await grantPoints(parsed.data.userId, amount, "admin", `운영자 지급(${kindLabel}): ${why}`, {
-        kind,
-        expiresInDays: kind === "paid" ? null : expiresInDays,
-      });
-    } else {
-      const spent = await spendPoints(parsed.data.userId, amount, "admin", `운영자 회수(${kindLabel}): ${why}`, {
-        onlyKind: kind,
-      });
-      balance = spent.balance;
-    }
+    // 기록을 남기지 못하면 지급·회수도 하지 않는다. 누가 했는지는 이 기록에만 남는다(거래 내역은 사용자에게 보인다).
+    balance = await db.transaction(async (tx) => {
+      const after =
+        direction === "grant"
+          ? await grantPoints(
+              parsed.data.userId,
+              amount,
+              "admin",
+              `운영자 지급(${kindLabel}): ${why}`,
+              { kind, expiresInDays: kind === "paid" ? null : expiresInDays },
+              tx,
+            )
+          : (await spendPoints(parsed.data.userId, amount, "admin", `운영자 회수(${kindLabel}): ${why}`, { onlyKind: kind }, tx)).balance;
+      await logAdminAction(
+        admin,
+        "user",
+        parsed.data.userId,
+        direction === "grant" ? "point_grant" : "point_revoke",
+        `${kindLabel} ${amount.toLocaleString()}${days} · ${why}`,
+        tx,
+      );
+      return after;
+    });
   } catch (err) {
     if (err instanceof InsufficientPointsError) {
       return fail(`회수할 ${kindLabel} ${POINT_NAME}이 부족해요 (보유 ${err.balance.toLocaleString()})`);
     }
-    return fail(err instanceof Error ? err.message : "처리하지 못했어요");
+    // DB 오류 메시지에는 쿼리 원문이 들어 있어 화면에 그대로 보여 주지 않는다.
+    console.error("[admin:points]", err);
+    return fail("처리하지 못했어요");
   }
 
   await notify(
@@ -158,17 +174,29 @@ const starSchema = z.object({
 });
 
 export async function adjustUserStars(input: z.input<typeof starSchema>): Promise<ActionResult> {
-  if (!(await currentAdmin())) return fail(NOT_ADMIN);
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
   const parsed = starSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const { direction, amount, reason: why } = parsed.data;
   if (!(await userExists(parsed.data.userId))) return fail("사용자를 찾을 수 없어요");
   try {
-    if (direction === "grant") await grantStars(parsed.data.userId, amount, "admin", `운영자 지급: ${why}`);
-    else await spendStars(parsed.data.userId, amount, "admin", `운영자 회수: ${why}`);
+    await db.transaction(async (tx) => {
+      if (direction === "grant") await grantStars(parsed.data.userId, amount, "admin", `운영자 지급: ${why}`, null, tx);
+      else await spendStars(parsed.data.userId, amount, "admin", `운영자 회수: ${why}`, tx);
+      await logAdminAction(
+        admin,
+        "user",
+        parsed.data.userId,
+        direction === "grant" ? "star_grant" : "star_revoke",
+        `${amount.toLocaleString()} · ${why}`,
+        tx,
+      );
+    });
   } catch (err) {
     if (err instanceof InsufficientStarsError) return fail(`회수할 ${STAR_NAME}이 부족해요`);
-    return fail(err instanceof Error ? err.message : "처리하지 못했어요");
+    console.error("[admin:stars]", err);
+    return fail("처리하지 못했어요");
   }
   await notify(parsed.data.userId, {
     type: direction === "grant" ? "reward" : "system",
