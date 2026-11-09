@@ -21,6 +21,7 @@ import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { checkBadges } from "@/lib/badges";
 import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
 import { refreshCreatorGrade } from "@/lib/creator";
+import { firstPublicAt } from "@/lib/creator-rates";
 import { maybeEnrollFounding } from "@/lib/founding";
 import { safeNext } from "@/components/auth/safe-next";
 import { formatDate } from "@/lib/format";
@@ -208,6 +209,7 @@ export async function saveCharacter(
   // 처음 전체 공개되는 순간에만 팔로워에게 새 캐릭터를 알린다. 이미 전체 공개 중인 캐릭터의 수정 등록은 업데이트 알림을 고를 수 있다.
   const becamePublic = publish && visibility === "public" && !(wasPublished && existing?.visibility === "public");
   const notifyUpdate = isUpdate && Boolean(opts.update?.notify) && visibility === "public" && !becamePublic;
+  const publishedAt = firstPublicAt(existing?.publishedAt ?? null, publish && visibility === "public", now);
 
   const values = {
     name: draft.name,
@@ -240,7 +242,7 @@ export async function saveCharacter(
         if (isUpdate) {
           // 같은 캐릭터의 수정 등록을 한 줄로 세우고, 편집을 시작한 뒤 다른 곳에서 먼저 수정 등록했는지 본다.
           const [locked] = await tx
-            .select({ id: characters.id, status: characters.status, publishedAt: characters.publishedAt, updatedAt: characters.updatedAt })
+            .select({ id: characters.id, status: characters.status, publishedAt: characters.publishedAt, createdAt: characters.createdAt, updatedAt: characters.updatedAt })
             .from(characters)
             .where(eq(characters.id, targetId))
             .for("update");
@@ -252,10 +254,10 @@ export async function saveCharacter(
           .set({
             ...values,
             status: publish ? "published" : existing.status,
-            publishedAt: publish ? (existing.publishedAt ?? now) : existing.publishedAt,
+            publishedAt,
           })
           .where(eq(characters.id, targetId))
-          .returning({ id: characters.id, status: characters.status, publishedAt: characters.publishedAt, updatedAt: characters.updatedAt });
+          .returning({ id: characters.id, status: characters.status, publishedAt: characters.publishedAt, createdAt: characters.createdAt, updatedAt: characters.updatedAt });
         characterId = row.id;
         if (isUpdate) {
           const [update] = await tx
@@ -274,9 +276,9 @@ export async function saveCharacter(
             ...values,
             creatorId: current.id,
             status: publish ? "published" : "draft",
-            publishedAt: publish ? now : null,
+            publishedAt,
           })
-          .returning({ id: characters.id, status: characters.status, publishedAt: characters.publishedAt, updatedAt: characters.updatedAt });
+          .returning({ id: characters.id, status: characters.status, publishedAt: characters.publishedAt, createdAt: characters.createdAt, updatedAt: characters.updatedAt });
         characterId = row.id;
         version = await contentVersion(row, tx);
       }

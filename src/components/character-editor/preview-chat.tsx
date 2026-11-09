@@ -228,7 +228,7 @@ export function PreviewChat({
       : "메시지 보내기";
 
   return (
-    <div className={cn("flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card", className)}>
+    <div data-track-mask className={cn("flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card", className)}>
       <div className="flex items-start gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="flex items-center gap-1.5 text-sm font-semibold">

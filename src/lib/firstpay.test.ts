@@ -8,7 +8,7 @@ import { closeDb, db, getDb } from "@/db";
 import { orders, user } from "@/db/schema";
 import { getBalance } from "@/lib/points";
 import { firstPayIssueDate, requestFirstPayWindow } from "./firstpay";
-import { completeFirstPayReturn, paymentProvider, paymentProviderFor, recoverStaleFirstPayOrders, type FirstPayReturn } from "./payments";
+import { completeFirstPayReturn, paymentProvider, paymentProviderFor, realPaymentsOpen, recoverStaleFirstPayOrders, type FirstPayReturn } from "./payments";
 
 /*
  * 퍼스트페이 결제창 연동 테스트: 메모리 PGlite에 실제 마이그레이션을 적용하고, 결제사 API는 fetch를 바꿔 흉내 낸다.
@@ -103,6 +103,15 @@ describe("결제사 선택", () => {
   test("키가 있으면 퍼스트페이, 개발 빌드에서는 누구나 쓴다", () => {
     assert.equal(paymentProvider(), "firstpay");
     assert.equal(paymentProviderFor(null), "firstpay");
+  });
+
+  test("개발계는 실결제가 아니고, FIRSTPAY_ENV=product일 때만 실결제가 열린다", (t) => {
+    t.after(() => {
+      delete process.env.FIRSTPAY_ENV;
+    });
+    assert.equal(realPaymentsOpen(), false);
+    process.env.FIRSTPAY_ENV = "product";
+    assert.equal(realPaymentsOpen(), true);
   });
 });
 

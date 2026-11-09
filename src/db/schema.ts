@@ -299,7 +299,7 @@ export const characters = pgTable(
     pairing: text("pairing").notNull().default(""),
     isAdult: boolean("is_adult").notNull().default(false),
     isOfficial: boolean("is_official").notNull().default(false),
-    /** 드립 단독 공개 작품 (크리에이터 수익 배분율 +6%p, 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
+    /** 드립 단독 공개 작품 (크리에이터 수익 배분율 +6%p, 전체 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
     isExclusive: boolean("is_exclusive").notNull().default(false),
     /** 2차 창작 등 비상업 작품: 보너스 드립·무료 모델로만 대화할 수 있다 */
     nonCommercial: boolean("non_commercial").notNull().default(false),
@@ -317,6 +317,7 @@ export const characters = pgTable(
     chatCount: integer("chat_count").notNull().default(0),
     likeCount: integer("like_count").notNull().default(0),
     commentCount: integer("comment_count").notNull().default(0),
+    /** 처음 전체 공개한 시각. 비공개·링크 공개로 등록해 둔 동안은 비어 있다 (lib/creator-rates.ts firstPublicAt) */
     publishedAt: timestamp("published_at", { withTimezone: true, precision: 3 }),
     /** 신작 런칭 부스트(정책안 v2.8 3.4): 이 시각까지 홈 '신작 부스트' 섹션에 노출한다. 운영자가 주간 선정으로 켠다 */
     boostUntil: timestamp("boost_until", { withTimezone: true, precision: 3 }),
@@ -1493,6 +1494,91 @@ export const appSettings = pgTable("app_settings", {
     .defaultNow()
     .$onUpdate(() => new Date()),
 }).enableRLS();
+
+// ── 방문 분석 (lib/analytics) ───────────────────────────────────────────
+
+/**
+ * 방문 세션. 쿠키 동의에서 '모두 허용'을 고른 방문자는 브라우저에 저장한 방문자 ID로 방문을 이어 보고(consent=true),
+ * 동의하지 않은 방문은 탭을 닫으면 사라지는 임시 ID로 페이지 조회만 센다(consent=false, visitorId 없음, 클릭·이벤트 없음).
+ * userId는 동의한 방문자가 로그인했을 때만 채운다. 1년이 지나면 지운다(cron, lib/analytics/retention.ts).
+ */
+export const analyticsSessions = pgTable(
+  "analytics_sessions",
+  {
+    /** 브라우저가 만든 무작위 ID (lib/analytics/tracker.ts) */
+    id: text("id").primaryKey(),
+    visitorId: text("visitor_id"),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+    consent: boolean("consent").notNull().default(false),
+    startedAt: timestamp("started_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    /** 첫 페이지 경로 (쿼리 제외) */
+    landingPath: text("landing_path").notNull().default(""),
+    /** 바깥 사이트에서 들어왔을 때의 이전 페이지 주소(쿼리 제외)와 호스트 */
+    referrer: text("referrer").notNull().default(""),
+    referrerHost: text("referrer_host").notNull().default(""),
+    utmSource: text("utm_source").notNull().default(""),
+    utmMedium: text("utm_medium").notNull().default(""),
+    utmCampaign: text("utm_campaign").notNull().default(""),
+    utmTerm: text("utm_term").notNull().default(""),
+    utmContent: text("utm_content").notNull().default(""),
+    /** mobile | tablet | desktop */
+    device: text("device").notNull().default("desktop"),
+    /** 브라우저 이름 (인앱 브라우저는 '카카오톡 인앱' 등, lib/analytics/user-agent.ts) */
+    browser: text("browser").notNull().default(""),
+    os: text("os").notNull().default(""),
+    screenWidth: integer("screen_width"),
+    screenHeight: integer("screen_height"),
+    language: text("language").notNull().default(""),
+    timezone: text("timezone").notNull().default(""),
+    /** Vercel이 붙이는 접속 위치 헤더 (ISO 국가 코드, 시도, 시) */
+    country: text("country").notNull().default(""),
+    region: text("region").notNull().default(""),
+    city: text("city").notNull().default(""),
+    pageviews: integer("pageviews").notNull().default(0),
+    /** 클릭·이벤트 수 */
+    events: integer("events").notNull().default(0),
+  },
+  (t) => [
+    index("analytics_sessions_started_idx").on(t.startedAt),
+    index("analytics_sessions_visitor_idx").on(t.visitorId, t.startedAt),
+    index("analytics_sessions_user_idx").on(t.userId),
+  ],
+).enableRLS();
+
+/**
+ * 방문 중 일어난 일. pageview(페이지 조회, 나갈 때 체류 시간·스크롤 깊이를 채운다) | click(클릭 위치·대상) | event(가입·결제 등 이름 있는 행동).
+ * 입력값·대화 내용은 담지 않는다. 180일이 지나면 지운다(cron).
+ */
+export const analyticsEvents = pgTable(
+  "analytics_events",
+  {
+    /** 브라우저가 만든 무작위 ID (페이지를 나갈 때 같은 ID로 체류 시간을 고친다) */
+    id: text("id").primaryKey(),
+    sessionId: text("session_id")
+      .notNull()
+      .references(() => analyticsSessions.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    /** event의 이름 (sign_up, purchase …) */
+    name: text("name").notNull().default(""),
+    path: text("path").notNull(),
+    /** 허용한 쿼리만 남긴 검색 문자열 (?tab=charge 등, lib/analytics/sanitize.ts) */
+    search: text("search").notNull().default(""),
+    title: text("title").notNull().default(""),
+    /** pageview: 화면을 실제로 보고 있던 시간 */
+    durationMs: integer("duration_ms"),
+    /** pageview: 가장 깊이 내려간 위치(0~100%) */
+    scrollDepth: integer("scroll_depth"),
+    /** click: 좌표·대상, event: 속성 (lib/analytics/types.ts) */
+    props: jsonb("props").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("analytics_events_session_idx").on(t.sessionId, t.createdAt),
+    index("analytics_events_created_idx").on(t.createdAt),
+    index("analytics_events_path_idx").on(t.type, t.path, t.createdAt),
+  ],
+).enableRLS();
 
 export type User = typeof user.$inferSelect;
 export type Character = typeof characters.$inferSelect;

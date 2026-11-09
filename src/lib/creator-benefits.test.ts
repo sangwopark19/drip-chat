@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { characters, characterUpdates, creatorEarnings, creatorGrants, orders, pointTransactions, referrals, starTransactions, user } from "@/db/schema";
 import { creatorRate, donationRate, settleCreatorEarnings } from "@/lib/creator";
+import { firstPublicAt } from "@/lib/creator-rates";
 import { settleCreatorGrants } from "@/lib/creator-grants";
 import { checkFoundingMonthly, maybeEnrollFounding } from "@/lib/founding";
 import { grantPoints, spendPoints } from "@/lib/points";
@@ -41,6 +42,30 @@ async function newCharacter(creatorId: string, patch: Partial<typeof characters.
     .returning({ id: characters.id });
   return row.id;
 }
+
+describe("공개 시각 (firstPublicAt)", () => {
+  const registered = new Date("2026-11-10T10:00:00+09:00");
+  const opened = new Date("2026-12-04T10:00:00+09:00");
+
+  test("비공개·링크 공개로 등록해 둔 동안은 비어 있고, 처음 전체 공개할 때 찍힌다", () => {
+    assert.equal(firstPublicAt(null, false, registered), null);
+    assert.equal(firstPublicAt(null, true, opened), opened);
+  });
+
+  test("한번 찍히면 비공개로 돌렸다 다시 열어도 바뀌지 않는다", () => {
+    assert.equal(firstPublicAt(registered, false, opened), registered);
+    assert.equal(firstPublicAt(registered, true, opened), registered);
+  });
+
+  test("링크 공개로 먼저 등록한 온리 작품의 신작 가산은 전체 공개한 날부터 30일이다", () => {
+    const rate = (publishedAt: Date | null, day: string) => creatorRate({ grade: "legend", isExclusive: true, publishedAt, founding: false, day });
+    assert.equal(rate(firstPublicAt(null, false, registered), "2026-11-20"), 0.24);
+    const publishedAt = firstPublicAt(null, true, opened);
+    assert.equal(rate(publishedAt, "2026-12-04"), 0.29);
+    assert.equal(rate(publishedAt, "2027-01-02"), 0.29);
+    assert.equal(rate(publishedAt, "2027-01-03"), 0.24);
+  });
+});
 
 describe("배분율 (creatorRate)", () => {
   const day = "2026-12-01";
@@ -101,6 +126,24 @@ describe("파운딩 크리에이터", () => {
     assert.equal(await maybeEnrollFounding(writer), true);
     assert.equal(await maybeEnrollFounding(writer), false, "이미 파운딩이면 다시 받지 않는다");
     await setSetting("foundingEnrollUntil", "");
+  });
+});
+
+describe("테스트 결제와 작가 수익", () => {
+  test("퍼스트페이 개발계로 충전한 크라운으로 대화해도 작가 수익이 생기지 않는다", async () => {
+    const creator = await newUser({ creatorGrade: "rising" });
+    const characterId = await newCharacter(creator);
+    const fan = await newUser();
+    const id = `ord_${nanoid(24)}`;
+    await db.insert(orders).values({ id, userId: fan, kind: "charge", productId: "drip-1000", orderName: "충전", amount: 1000, provider: "firstpay_test" });
+    await fulfillOrder(id);
+    await spendPoints(fan, 500, "chat", "대화", { characterId });
+    const day = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+    await settleCreatorEarnings(day);
+    const [earned] = await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, characterId));
+    assert.equal(earned.paidSpent, 0);
+    assert.equal(earned.bonusSpent, 500);
+    assert.equal(earned.stars, 0);
   });
 });
 

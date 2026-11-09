@@ -23,9 +23,12 @@ const EXPIRY_OPTIONS = [
 ] as const;
 
 /** 드립 지급·회수 (유료/보너스/개발용 선택, 보너스·개발용 지급은 유효기간 선택) */
-export function PointAdjustForm({ userId }: { userId: string }) {
+export function PointAdjustForm({ userId, paidGrantOpen }: { userId: string; paidGrantOpen: boolean }) {
   const [direction, setDirection] = useState<"grant" | "revoke">("grant");
-  const [kind, setKind] = useState<"paid" | "bonus" | "dev">("bonus");
+  const [pickedKind, setKind] = useState<"paid" | "bonus" | "dev">("bonus");
+  // 실제 청구가 없는 동안에는 유료 지급을 막는다(회수는 가능). 회수에서 유료를 고른 채 지급으로 돌아오면 보너스로 본다.
+  const paidHidden = direction === "grant" && !paidGrantOpen;
+  const kind = paidHidden && pickedKind === "paid" ? "bonus" : pickedKind;
   const [amount, setAmount] = useState("");
   const [expiry, setExpiry] = useState<string>("30");
   const [reason, setReason] = useState("");
@@ -76,9 +79,11 @@ export function PointAdjustForm({ userId }: { userId: string }) {
           <ToggleGroupItem value="dev" className="px-3">
             개발용
           </ToggleGroupItem>
-          <ToggleGroupItem value="paid" className="px-3">
-            유료
-          </ToggleGroupItem>
+          {!paidHidden && (
+            <ToggleGroupItem value="paid" className="px-3">
+              유료
+            </ToggleGroupItem>
+          )}
         </ToggleGroup>
       </div>
       <div className="grid gap-2 sm:grid-cols-[1fr_auto]">

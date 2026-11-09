@@ -112,11 +112,12 @@ export function editorTabFrom(value: unknown): EditorTab | undefined {
 
 /**
  * 수정 등록의 동시 수정 확인에 쓰는 내용 버전 (편집 화면 updatedAt → saveCharacter의 baseUpdatedAt).
- * characters.updated_at은 대화·좋아요·댓글 수만 바뀌어도 함께 바뀌어(drizzle $onUpdate), 공개 중인 캐릭터는
- * 마지막 수정 등록 시각(character_updates)을, 아직 없으면 처음 공개한 시각을 쓴다. 등록 전 캐릭터는 updated_at.
+ * characters.updated_at은 대화·좋아요·댓글 수만 바뀌어도 함께 바뀌어(drizzle $onUpdate), 등록된 캐릭터는
+ * 마지막 수정 등록 시각(character_updates)을, 아직 없으면 처음 전체 공개한 시각을, 전체 공개 전이면 만든 시각을 쓴다.
+ * 등록 전 캐릭터는 updated_at.
  */
 export async function contentVersion(
-  c: { id: string; status: string; publishedAt: Date | null; updatedAt: Date },
+  c: { id: string; status: string; publishedAt: Date | null; createdAt: Date; updatedAt: Date },
   executor: Pick<Database, "select"> = db,
 ): Promise<Date> {
   if (c.status !== "published") return c.updatedAt;
@@ -124,5 +125,5 @@ export async function contentVersion(
     .select({ at: max(characterUpdates.createdAt) })
     .from(characterUpdates)
     .where(eq(characterUpdates.characterId, c.id));
-  return row?.at ?? c.publishedAt ?? c.updatedAt;
+  return row?.at ?? c.publishedAt ?? c.createdAt;
 }

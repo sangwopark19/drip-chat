@@ -12,7 +12,7 @@
 | Data API 차단 | 앱은 Supabase Data API(REST·GraphQL)를 쓰지 않고 `postgres` 역할(RLS 우회)로만 접속한다. 그래서 public 테이블 전부에 RLS를 켜고 정책은 두지 않으며, `anon`·`authenticated`·`service_role`의 테이블 권한과 새 객체 자동 권한도 지웠다(`0009_supabase_rls`, 2026-10-29 Supabase 보안 경고 `rls_disabled_in_public`·`sensitive_columns_exposed` 대응). 새 테이블에도 `pgTable(...).enableRLS()`를 붙인다(`src/db/schema.test.ts`와 CI 리허설이 확인). 확인: `supabase db advisors --linked --type security` |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
 | 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily` |
-| 결제 | KPN 퍼스트페이 개발계(카드사 심사용, 2026-10-28~): `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_ENV` 없음 → 관리자와 `FIRSTPAY_TEST_EMAILS` 계정만 KPN 결제창·자동 충전 카드 등록(정기결제 빌키)과 자동 충전(가상 승인, 실제 청구 없음), 나머지는 "결제 준비 중". 실 MID 발급 후 운영계로 바꾼다(개발계에서 등록한 카드는 가맹점 ID가 달라 쓰지 않으므로 다시 등록) |
+| 결제 | KPN 퍼스트페이 개발계(카드사 심사용, 2026-10-28~): `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_ENV` 없음 → 관리자와 `FIRSTPAY_TEST_EMAILS` 계정만 KPN 결제창·자동 충전 카드 등록(정기결제 빌키)과 자동 충전(가상 승인, 실제 청구 없음), 나머지는 "결제 준비 중". 개발계 충전 크라운은 개발용으로 들어가 후원·작가 수익·정산에 쓰이지 않고, 운영자의 유료 크라운 지급과 작가 현금 정산 신청도 막힌다. 실 MID 발급 후 운영계로 바꾼다(개발계에서 등록한 카드는 가맹점 ID가 달라 쓰지 않으므로 다시 등록) |
 
 ## Vercel 환경 변수 (Production)
 
