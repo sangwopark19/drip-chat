@@ -2,6 +2,7 @@
 
 import { createPortal } from "react-dom";
 import { AiImageWorkspace } from "@/components/ai-image/workspace";
+import { pairingFromTaxonomy } from "@/lib/pairing";
 import type { CharacterDraft, DraftDetails } from "@/lib/validation/character";
 import type { EditorImageConfig } from "./types";
 
@@ -54,6 +55,8 @@ export function AiImageOverlay({
         emotion,
         characterId,
         allowAdult: draft.isAdult,
+        // GL 캐릭터는 여성 인물로 시작한다 (BL·HL 캐릭터는 남성)
+        defaultGender: pairingFromTaxonomy(draft.categoryId, draft.tags) === "gl" ? "female" : undefined,
         onPick,
       }}
       onClose={onClose}

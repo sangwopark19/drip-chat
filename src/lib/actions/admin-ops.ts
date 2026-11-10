@@ -6,7 +6,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { adultVerifications, payoutRequests, user } from "@/db/schema";
 import { ADULT_CONTENT_LEVEL_INFO, ADULT_CONTENT_LEVELS, type AdultContentLevel } from "@/lib/adult-content";
-import { STAR_NAME, STAR_WON } from "@/lib/config";
+import { STAR_NAME } from "@/lib/config";
 import { grantStars, settleCreatorEarnings } from "@/lib/creator";
 import { withJosa } from "@/lib/josa";
 import { notify } from "@/lib/notifications";
@@ -80,7 +80,7 @@ export async function processPayout(id: string, decision: "paid" | "rejected", a
     .update(payoutRequests)
     .set({ status: parsed.data.decision, adminNote: parsed.data.adminNote, processedAt: new Date() })
     .where(and(eq(payoutRequests.id, parsed.data.id), eq(payoutRequests.status, "requested")))
-    .returning({ userId: payoutRequests.userId, stars: payoutRequests.stars });
+    .returning({ userId: payoutRequests.userId, stars: payoutRequests.stars, net: payoutRequests.net });
   if (!row) return fail("이미 처리된 신청이에요");
 
   // 탈퇴로 계정이 지워진 신청은 돌려줄 곳·알릴 곳이 없어 상태만 바꾼다.
@@ -101,7 +101,8 @@ export async function processPayout(id: string, decision: "paid" | "rejected", a
     await notify(row.userId, {
       type: "system",
       title: `${amount} 정산금 지급을 마쳤어요`,
-      body: `${(row.stars * STAR_WON).toLocaleString()}원을 등록한 계좌로 보냈어요.${parsed.data.adminNote ? ` ${parsed.data.adminNote}` : ""}`,
+      // 신청 때 계산한 실지급액(원천징수 뺀 금액). 2026-11 전 신청은 net이 0이고 그때는 1플로린 = 1원이었다.
+      body: `${(row.net > 0 ? row.net : row.stars).toLocaleString()}원을 등록한 계좌로 보냈어요.${parsed.data.adminNote ? ` ${parsed.data.adminNote}` : ""}`,
       href: "/creator-club",
     });
   }

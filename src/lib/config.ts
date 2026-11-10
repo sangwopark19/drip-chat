@@ -2,8 +2,10 @@
 export const APP_NAME = "아른";
 /** 재화 이름. 1크라운 = 결제 1원 기준으로 값을 정한다 (2026-11 정책안 v2.8에서 '드립' → '크라운', 코드·DB의 point·drip 이름은 그대로) */
 export const POINT_NAME = "크라운";
-/** 크리에이터 수익 단위 (1플로린 = 1원, 2026-11 '스타' → '플로린', 코드·DB의 star 이름은 그대로) */
+/** 크리에이터 수익 단위 (현금 정산 1플로린 = 1원(STAR_WON)·크라운 교환 1:1, 2026-11 '스타' → '플로린', 코드·DB의 star 이름은 그대로) */
 export const STAR_NAME = "플로린";
+/** 파운딩 크리에이터(클로즈베타 작가 + 출시 뒤 선착순)의 화면 이름 (2026-11-05 '파운딩' → '베타 크리에이터', 코드·DB의 founding 이름은 그대로) */
+export const FOUNDING_NAME = "베타 크리에이터";
 
 /** 가입 축하 드립 (출시 조건 2026-10: 1,000드립) */
 export const SIGNUP_BONUS = 1000;
@@ -46,17 +48,27 @@ export const DONATION_STAR_RATE_HIGH = 0.85;
 export const DONATION_HIGH_GRADES: readonly string[] = ["star", "legend", "official"];
 export const DONATION_MESSAGE_MAX = 100;
 
-/** 스타샵: 스타를 드립(만료 없는 보너스)으로 교환 */
+/**
+ * 플로린샵: 플로린을 보너스 크라운으로 1:1 교환한다(교환 보너스 없음, 유효기간 STAR_EXCHANGE_POINT_DAYS일).
+ * - 2026-11-05 교환 보너스(5~15%)를 없애고 유효기간을 둔 근거는 '크라운 지급 비용(AI 원가~구매 대체분)이 현금 0.8원보다 커질 수 있다'였다.
+ *   2026-11-06 현금 정산을 1원으로 올린 뒤에는 구매 대체분이어도 1크라운 순수익 약 0.87원(부가세·결제 수수료 뺀 값)이라 현금보다 작아 이 근거는 없다.
+ * - 그래도 그대로 두는 근거(2026-11-06): 1플로린 = 현금 1원 = 1크라운(결제 1원)으로 액면이 같아 보너스를 얹을 까닭이 없고, 보너스 15%면
+ *   크라운 비용이 현금과 같아진다(0.87원 × 1.15 ≈ 1원). 유효기간은 다른 보너스 크라운처럼 쓰지 않은 잔액이 무기한 쌓이지 않게 하고,
+ *   AI 원가가 오르면(2027-01 Gemini Flash 단가 2배) 쌓인 크라운의 비용도 오르기 때문이다. 운영 정책·모집 글에 '교환 크라운 1년'으로 공개했다.
+ */
 export const STAR_EXCHANGE_PRODUCTS = [
   { id: "star-1000", stars: 1000, drip: 1000 },
-  { id: "star-5000", stars: 5000, drip: 5250 },
-  { id: "star-10000", stars: 10000, drip: 11000 },
-  { id: "star-50000", stars: 50000, drip: 57500 },
+  { id: "star-5000", stars: 5000, drip: 5000 },
+  { id: "star-10000", stars: 10000, drip: 10000 },
+  { id: "star-50000", stars: 50000, drip: 50000 },
 ] as const;
-/** 정산(현금화) 신청 최소 스타. 1스타 = 1원 기준 (2026-11 정책안 v2.8: 3만 → 1만, 활동 중인 파운딩 크리에이터는 면제) */
+/** 플로린샵에서 교환한 보너스 크라운의 유효기간(일) */
+export const STAR_EXCHANGE_POINT_DAYS = 365;
+/** 정산(현금화) 신청 최소 플로린 (2026-11 정책안 v2.8: 3만 → 1만. 2026-11-06 베타 크리에이터 면제를 없애 모두 같은 기준) */
 export const PAYOUT_MIN_STARS = 10_000;
 /** 정산 지급일: 매월 10일·25일(월 2회). 그 전날까지 신청한 몫을 지급한다 */
 export const PAYOUT_DAYS = [10, 25] as const;
+/** 현금 정산 환산: 1플로린 = 1원 (2026-11-05 0.8원 → 2026-11-06 1원, 크라운 교환은 1:1). 원 금액은 lib/payouts.ts starsToWon으로 계산한다 */
 export const STAR_WON = 1;
 /** 단독 공개 설정 후 해제할 수 없는 기간(일) */
 export const EXCLUSIVE_LOCK_DAYS = 100;

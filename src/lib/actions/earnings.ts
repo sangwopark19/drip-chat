@@ -5,17 +5,17 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { payoutRequests, user } from "@/db/schema";
-import { POINT_NAME, STAR_EXCHANGE_PRODUCTS, STAR_NAME } from "@/lib/config";
+import { PAYOUT_MIN_STARS, POINT_NAME, STAR_EXCHANGE_POINT_DAYS, STAR_EXCHANGE_PRODUCTS, STAR_NAME } from "@/lib/config";
 import { grantStars, InsufficientStarsError, spendStars } from "@/lib/creator";
 import { grantPoints } from "@/lib/points";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
 import { fail, ok, type ActionResult } from "./result";
 import { isSuspended } from "@/lib/moderation-options";
-import { paymentProvider } from "@/lib/payments";
-import { payoutMinimum, payoutWithholding } from "@/lib/payouts";
+import { paymentProvider, realPaymentsOpen } from "@/lib/payments";
+import { payoutWithholding } from "@/lib/payouts";
 
-/** 스타샵: 스타를 만료 없는 보너스 드립으로 교환한다 */
+/** 플로린샵: 플로린을 보너스 크라운으로 1:1 교환한다(유효기간 STAR_EXCHANGE_POINT_DAYS일) */
 export async function exchangeStars(productId: string): Promise<ActionResult<{ stars: number; points: number }>> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
@@ -34,7 +34,7 @@ export async function exchangeStars(productId: string): Promise<ActionResult<{ s
   try {
     const points = await grantPoints(current.id, product.drip, "exchange", `${STAR_NAME} ${product.stars.toLocaleString()} 교환`, {
       kind: "bonus",
-      expiresInDays: null,
+      expiresInDays: STAR_EXCHANGE_POINT_DAYS,
     });
     refresh();
     return ok({ stars, points });
@@ -53,24 +53,23 @@ const payoutSchema = z.object({
 /**
  * 정산(현금화) 신청. 신청하면 스타가 바로 차감되고, 운영자가 반려하면 다시 돌려준다.
  * 크리에이터 등급이 있어야 하고, 처리 중인 신청이 있으면 새로 신청할 수 없다.
- * 최소 PAYOUT_MIN_STARS(활동 중인 파운딩 크리에이터는 면제), 원천징수·실지급액을 신청 때 계산해 남긴다(lib/payouts.ts).
+ * 최소 PAYOUT_MIN_STARS(베타 크리에이터도 같음), 원천징수·실지급액을 신청 때 계산해 남긴다(lib/payouts.ts).
  */
 export async function requestPayout(input: z.input<typeof payoutSchema>): Promise<ActionResult<{ stars: number }>> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
   if (isSuspended(current)) return fail("이용이 정지된 계정은 정산을 신청할 수 없어요");
-  // 모의 결제로 받은 드립이 후원을 거쳐 현금 정산으로 이어지지 않게 한다.
-  if (paymentProvider() === "mock") return fail("모의 결제 환경에서는 정산을 신청할 수 없어요");
+  // 청구되지 않은 결제로 받은 드립이 후원·대화 수익을 거쳐 현금 정산으로 이어지지 않게 한다.
+  if (paymentProvider() === "mock" || !realPaymentsOpen()) return fail("실결제가 열리기 전에는 정산을 신청할 수 없어요");
   const parsed = payoutSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "잘못된 입력입니다");
 
   const [me] = await db
-    .select({ grade: user.creatorGrade, stars: user.stars, founding: user.foundingStatus })
+    .select({ grade: user.creatorGrade, stars: user.stars })
     .from(user)
     .where(eq(user.id, current.id));
   if (!me || me.grade === "none") return fail("크리에이터 등급을 받은 뒤 정산을 신청할 수 있어요");
-  const minimum = payoutMinimum(me.founding === "active");
-  if (parsed.data.stars < minimum) return fail(`${minimum.toLocaleString()}${STAR_NAME}부터 정산을 신청할 수 있어요`);
+  if (parsed.data.stars < PAYOUT_MIN_STARS) return fail(`${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME}부터 정산을 신청할 수 있어요`);
   if (me.stars < parsed.data.stars) return fail(`보유 ${STAR_NAME}보다 많이 신청할 수 없어요`);
   const [pending] = await db
     .select({ id: payoutRequests.id })

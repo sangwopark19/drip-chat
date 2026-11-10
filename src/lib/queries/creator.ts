@@ -627,8 +627,11 @@ export async function getFanStats(userId: string) {
   return { joined: ref?.joined ?? 0, active: ref?.active ?? 0, monthStars: fan?.month ?? 0 };
 }
 
-/** ICONS IP 사업화 트랙 진입 조건(정책안 v2.8 3.3): 3개월 연속 모두 채워야 한다 */
-export const IP_TRACK_GOALS = { likes: 5_000, paidSpent: 500_000, chatUsers: 500 } as const;
+/**
+ * ICONS IP 사업화 트랙 진입 조건(정책안 v2.8 3.3): 3개월 연속 모두 채워야 한다.
+ * 2026-11-06 클로즈베타 크리에이터 모집 자료 값으로 올렸다(좋아요 5,000 → 10,000, 월 유료 크라운 50만 → 1,000만, 대화 이용자 500명은 그대로).
+ */
+export const IP_TRACK_GOALS = { likes: 10_000, paidSpent: 10_000_000, chatUsers: 500 } as const;
 
 /**
  * 전체 공개 캐릭터별 IP 트랙 진행도: 누적 좋아요, 이번 달(KST) 유료 드립 사용, 이번 달 대화한 고유 이용자(본인 제외).

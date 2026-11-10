@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { DEV_POINTS_NOTE, POINT_NAME, STAR_NAME } from "@/lib/config";
+import { DEV_POINTS_NOTE, FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 
 const EXPIRY_OPTIONS = [
   { value: "7", label: "7일" },
@@ -23,9 +23,12 @@ const EXPIRY_OPTIONS = [
 ] as const;
 
 /** 드립 지급·회수 (유료/보너스/개발용 선택, 보너스·개발용 지급은 유효기간 선택) */
-export function PointAdjustForm({ userId }: { userId: string }) {
+export function PointAdjustForm({ userId, paidGrantOpen }: { userId: string; paidGrantOpen: boolean }) {
   const [direction, setDirection] = useState<"grant" | "revoke">("grant");
-  const [kind, setKind] = useState<"paid" | "bonus" | "dev">("bonus");
+  const [pickedKind, setKind] = useState<"paid" | "bonus" | "dev">("bonus");
+  // 실제 청구가 없는 동안에는 유료 지급을 막는다(회수는 가능). 회수에서 유료를 고른 채 지급으로 돌아오면 보너스로 본다.
+  const paidHidden = direction === "grant" && !paidGrantOpen;
+  const kind = paidHidden && pickedKind === "paid" ? "bonus" : pickedKind;
   const [amount, setAmount] = useState("");
   const [expiry, setExpiry] = useState<string>("30");
   const [reason, setReason] = useState("");
@@ -76,9 +79,11 @@ export function PointAdjustForm({ userId }: { userId: string }) {
           <ToggleGroupItem value="dev" className="px-3">
             개발용
           </ToggleGroupItem>
-          <ToggleGroupItem value="paid" className="px-3">
-            유료
-          </ToggleGroupItem>
+          {!paidHidden && (
+            <ToggleGroupItem value="paid" className="px-3">
+              유료
+            </ToggleGroupItem>
+          )}
         </ToggleGroup>
       </div>
       <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
@@ -290,7 +295,7 @@ export function FoundingSelect({ userId, status, cohort }: { userId: string; sta
         reason,
       });
       if (!result.ok) return void toast.error(result.error);
-      toast.success("파운딩 상태를 바꿨어요");
+      toast.success(`${FOUNDING_NAME} 상태를 바꿨어요`);
     });
   return (
     <div className="flex items-center gap-2">
@@ -298,11 +303,11 @@ export function FoundingSelect({ userId, status, cohort }: { userId: string; sta
         value={cohortText}
         onChange={(e) => setCohortText(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))}
         placeholder="기수"
-        aria-label="파운딩 기수"
+        aria-label={`${FOUNDING_NAME} 기수`}
         className="h-9 w-16 rounded-xl"
       />
       <Select value={status || "none"} disabled={pending} onValueChange={save}>
-        <SelectTrigger className="h-9 w-28 rounded-xl" aria-label="파운딩 상태">
+        <SelectTrigger className="h-9 w-28 rounded-xl" aria-label={`${FOUNDING_NAME} 상태`}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent position="popper">

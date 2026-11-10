@@ -105,6 +105,42 @@ describe("친구 초대: 첫 실결제 때 양쪽 지급", () => {
   });
 });
 
+describe("청구되지 않은 테스트 결제의 충전 크라운", () => {
+  const chargeLots = (userId: string) =>
+    db.select().from(pointLots).where(and(eq(pointLots.userId, userId), eq(pointLots.source, "charge"), eq(pointLots.amount, 1000)));
+
+  test("퍼스트페이 개발계 충전은 개발용(만료 없음)으로 들어가 대화에는 쓰고 후원에는 못 쓴다", async () => {
+    const id = await newUser();
+    await fulfillOrder(await pendingCharge(id, "drip-1000", 1000, "firstpay_test"));
+    const [lot] = await chargeLots(id);
+    assert.equal(lot.kind, "dev");
+    assert.equal(lot.expiresAt, null);
+    const [tx] = await db.select().from(pointTransactions).where(and(eq(pointTransactions.userId, id), eq(pointTransactions.type, "charge")));
+    assert.equal(tx.bonusAmount, 1000);
+    await assert.rejects(spendPoints(id, 100, "donation", "후원", { cashOnly: true }), InsufficientPointsError);
+    assert.equal((await spendPoints(id, 100, "chat", "대화")).paid, 0);
+  });
+
+  test("운영 빌드의 모의 결제 충전도 개발용으로 들어간다", async (t) => {
+    const env = process.env as Record<string, string | undefined>;
+    const before = env.NODE_ENV;
+    env.NODE_ENV = "production";
+    t.after(() => {
+      env.NODE_ENV = before;
+    });
+    const id = await newUser();
+    await fulfillOrder(await pendingCharge(id, "drip-1000", 1000, "mock"));
+    assert.equal((await chargeLots(id))[0].kind, "dev");
+  });
+
+  test("실결제 충전은 그대로 유료로 들어간다", async () => {
+    const id = await newUser();
+    await fulfillOrder(await pendingCharge(id, "drip-1000", 1000, "firstpay"));
+    assert.equal((await chargeLots(id))[0].kind, "paid");
+    assert.equal((await spendPoints(id, 100, "donation", "후원", { cashOnly: true })).paid, 100);
+  });
+});
+
 describe("충전 스텝업", () => {
   beforeEach(async () => {
     await setSetting("chargeStepUpEnabled", true);

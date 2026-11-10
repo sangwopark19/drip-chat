@@ -6,11 +6,13 @@ import { z } from "zod";
 import { db } from "@/db";
 import { session, user } from "@/db/schema";
 import { CREATOR_GRADES, gradeInfo, grantStars, InsufficientStarsError, spendStars } from "@/lib/creator";
-import { POINT_NAME, STAR_NAME } from "@/lib/config";
+import { FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
+import { FOUNDING_BONUS_RATE } from "@/lib/creator-rates";
 import { notify } from "@/lib/notifications";
 import { BULK_GRANT_MAX, parseRecipients } from "@/lib/bulk-recipients";
 import { grantPromotionRewards } from "@/lib/club";
 import { CLUB_TIERS, tierIndex, tierInfo, type ClubTierId } from "@/lib/club-tiers";
+import { realPaymentsOpen } from "@/lib/payments";
 import { grantPoints, InsufficientPointsError, LOT_KIND_LABEL, spendPoints } from "@/lib/points";
 import { suspendAccount } from "./admin-core";
 import { currentAdmin, firstIssue, logAdminAction, NOT_ADMIN } from "./admin-guard";
@@ -25,6 +27,9 @@ async function userExists(id: string) {
 }
 
 // ── 드립 ────────────────────────────────────────────────────────────────
+
+/** 유료 크라운은 작가 수익·현금 정산으로 이어지므로, 실제 청구가 없는 동안에는 운영자도 지급하지 못하게 한다(회수는 가능) */
+const PAID_GRANT_CLOSED = `실결제가 열리기 전에는 유료 ${POINT_NAME}을 지급할 수 없어요. 개발용이나 보너스로 지급하세요`;
 
 const pointSchema = z.object({
   userId,
@@ -41,6 +46,7 @@ export async function adjustUserPoints(input: z.input<typeof pointSchema>): Prom
   const parsed = pointSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const { direction, kind, amount, expiresInDays, reason: why } = parsed.data;
+  if (direction === "grant" && kind === "paid" && !realPaymentsOpen()) return fail(PAID_GRANT_CLOSED);
   if (!(await userExists(parsed.data.userId))) return fail("사용자를 찾을 수 없어요");
 
   const kindLabel = LOT_KIND_LABEL[kind];
@@ -99,6 +105,7 @@ export async function grantPointsBulk(
   const parsed = bulkSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const { kind, amount, expiresInDays, reason: why, foundingCohort } = parsed.data;
+  if (kind === "paid" && !realPaymentsOpen()) return fail(PAID_GRANT_CLOSED);
   const { items, emails, ids } = parseRecipients(parsed.data.recipients);
   if (items.length > BULK_GRANT_MAX) return fail(`한 번에 ${BULK_GRANT_MAX.toLocaleString()}명까지 지급할 수 있어요`);
 
@@ -135,7 +142,7 @@ export async function grantPointsBulk(
     "user",
     "bulk",
     "bulk_grant",
-    `${label} ${amount.toLocaleString()} × ${granted}명${expiresInDays && kind !== "paid" ? ` · ${expiresInDays}일` : ""}${foundingCohort ? ` · 파운딩 ${foundingCohort}기 지정` : ""} · ${why}${notFound.length ? ` · 못 찾음 ${notFound.length}` : ""}${failed.length ? ` · 실패 ${failed.length}` : ""}`,
+    `${label} ${amount.toLocaleString()} × ${granted}명${expiresInDays && kind !== "paid" ? ` · ${expiresInDays}일` : ""}${foundingCohort ? ` · ${FOUNDING_NAME} ${foundingCohort}기 지정` : ""} · ${why}${notFound.length ? ` · 못 찾음 ${notFound.length}` : ""}${failed.length ? ` · 실패 ${failed.length}` : ""}`,
   );
   refresh();
   return ok({ granted, notFound, failed });
@@ -281,8 +288,8 @@ export async function setFoundingStatus(input: z.input<typeof foundingSchema>): 
   if (status === "active" && before.status !== "active") {
     await notify(targetId, {
       type: "reward",
-      title: cohort ? `파운딩 크리에이터 ${cohort}기로 지정되었어요` : "파운딩 크리에이터로 지정되었어요",
-      body: "배분율 +3%p, 최소 정산액 면제, 파운딩 배지를 서비스 운영 기간 동안 드려요.",
+      title: cohort ? `${FOUNDING_NAME} ${cohort}기로 지정되었어요` : `${FOUNDING_NAME}로 지정되었어요`,
+      body: `배분율 +${Math.round(FOUNDING_BONUS_RATE * 100)}%p, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 드려요.`,
       href: "/creator-club",
     });
   }

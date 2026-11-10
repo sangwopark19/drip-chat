@@ -13,10 +13,12 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { revokeUserSessions, suspendUser, unsuspendUser } from "@/lib/actions/admin-users";
 import { REPORT_STATUS_LABEL } from "@/lib/actions/admin-options";
-import { POINT_NAME, STAR_NAME } from "@/lib/config";
+import { FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { CREATOR_GRADES, gradeInfo } from "@/lib/creator";
 import { isSuspended, REPORT_TARGET_LABEL, reportReasonLabel, type ReportTarget } from "@/lib/moderation";
 import { adminUserDetail } from "@/lib/queries/admin";
+import { realPaymentsOpen } from "@/lib/payments";
+import { analyticsUserSummary } from "@/lib/queries/analytics";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "사용자 상세" };
@@ -70,6 +72,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
   const detail = await adminUserDetail(decodeURIComponent(id));
   if (!detail) notFound();
   const { user: u, wallet, stats } = detail;
+  const visits = await analyticsUserSummary(u.id);
   const suspended = isSuspended(u);
   const isSelf = u.id === admin.id;
 
@@ -114,11 +117,12 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             <p className="text-2xl font-bold tabular-nums">{num(u.points)}</p>
             <p className="text-xs text-muted-foreground">
               유료 {num(wallet.paid)} · 보너스 {num(wallet.bonus)}
+              {wallet.dev > 0 && ` · 개발용 ${num(wallet.dev)}`}
               {wallet.expiringSoon > 0 && ` · 7일 안에 만료 ${num(wallet.expiringSoon)}`}
               {wallet.nextExpiry && ` · 다음 만료 ${formatDay(wallet.nextExpiry)}`}
             </p>
           </div>
-          <PointAdjustForm userId={u.id} />
+          <PointAdjustForm userId={u.id} paidGrantOpen={realPaymentsOpen()} />
         </Panel>
 
         <Panel className="flex flex-col gap-4">
@@ -153,8 +157,8 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
               <ClubTierSelect userId={u.id} tier={u.clubTier} />
             </FieldRow>
             <FieldRow
-              label="파운딩 크리에이터"
-              hint={u.foundingStatus === "active" || u.foundingStatus === "resting" ? `활동 조건 미충족 ${u.foundingMissMonths}개월째` : "배분율 +3%p · 최소 정산액 면제"}
+              label={FOUNDING_NAME}
+              hint={u.foundingStatus === "active" || u.foundingStatus === "resting" ? `활동 조건 미충족 ${u.foundingMissMonths}개월째` : "일반·아른 온리 작품 배분율 +3%p"}
             >
               <FoundingSelect userId={u.id} status={u.foundingStatus} cohort={u.foundingCohort} />
             </FieldRow>
@@ -201,6 +205,12 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             </Link>
             <Link href={`/admin/orders?q=${encodeURIComponent(u.email)}`} className="text-primary hover:underline">
               결제 주문
+            </Link>
+            <Link href={`/admin/analytics/visitors?user=${encodeURIComponent(u.id)}`} className="text-primary hover:underline">
+              방문 기록
+              <span className="ml-1 text-xs text-muted-foreground">
+                {visits.sessions ? `세션 ${num(visits.sessions)} · 마지막 ${formatDateTime(visits.lastSeen)}` : "없음(쿠키 미동의 또는 로그인 방문 없음)"}
+              </span>
             </Link>
           </div>
         </Panel>

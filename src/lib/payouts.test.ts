@@ -1,17 +1,21 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { nextPayoutDay, payoutMinimum, payoutWithholding } from "@/lib/payouts";
+import { STAR_WON } from "@/lib/config";
+import { nextPayoutDay, payoutWithholding, starsToWon } from "@/lib/payouts";
 
 describe("크리에이터 정산 계산 (lib/payouts.ts)", () => {
-  it("사업소득 3.3%를 10원 단위로 떼고, 소득세 1,000원 미만이면 떼지 않는다", () => {
-    assert.deepEqual(payoutWithholding(100_000), { incomeTax: 3000, localTax: 300, total: 3300, net: 96_700 });
-    assert.deepEqual(payoutWithholding(123_456), { incomeTax: 3700, localTax: 370, total: 4070, net: 119_386 });
-    assert.equal(payoutWithholding(33_333).total, 0);
-    assert.equal(payoutWithholding(33_334).total, 1100);
+  it("1플로린 = 1원으로 바꾼다", () => {
+    assert.equal(STAR_WON, 1);
+    assert.deepEqual([1, 3, 5, 15, 10_000, 123_456].map(starsToWon), [1, 3, 5, 15, 10_000, 123_456]);
   });
 
-  it("활동 중인 파운딩 크리에이터는 최소 정산액이 없다", () => {
-    assert.deepEqual([payoutMinimum(false), payoutMinimum(true)], [10_000, 1]);
+  it("원 환산액에 사업소득 3.3%를 10원 단위로 떼고, 소득세 1,000원 미만이면 떼지 않는다", () => {
+    assert.deepEqual(payoutWithholding(10_000), { gross: 10_000, incomeTax: 0, localTax: 0, total: 0, net: 10_000 });
+    assert.deepEqual(payoutWithholding(100_000), { gross: 100_000, incomeTax: 3000, localTax: 300, total: 3300, net: 96_700 });
+    assert.deepEqual(payoutWithholding(123_456), { gross: 123_456, incomeTax: 3700, localTax: 370, total: 4070, net: 119_386 });
+    // 원 환산 33,333원(33,333플로린)까지는 소득세가 1,000원 미만이라 떼지 않는다
+    assert.equal(payoutWithholding(33_333).total, 0);
+    assert.equal(payoutWithholding(33_334).total, 1100);
   });
 
   it("지급일은 매월 10일·25일이고 지급일 당일 신청은 다음 지급일이다 (KST)", () => {

@@ -438,6 +438,16 @@ export const UI_ART: Record<string, BannerArt> = {
       "and looks down at her with a tender smile, city night lights bokeh. Romantic and wholesome, fully clothed, the woman's face not visible.",
     ].join(" "),
   },
+  // 2026-11 GL 추가. 기본 STYLE은 'handsome' 남성 묘사라 여성 둘에 맞춘 그림체를 따로 준다.
+  "preference/gl": {
+    aspect: "4:5",
+    style:
+      "Polished Korean romance webtoon (manhwa) cover illustration in a refined semi-realistic style: two strikingly beautiful adult women with elegant long proportions, clean confident line art, soft painterly cel shading with subtle watercolor texture, cinematic rim lighting, rich detailed background, high-end digital illustration, masterpiece quality.",
+    prompt: [
+      "GL webtoon key visual: two adult women in their twenties, one with a sleek black bob in a camel trench coat and the other with long wavy chestnut hair in a cream knit cardigan,",
+      "stand close under a shared umbrella on a rainy evening street, foreheads almost touching, tender eye contact and a faint blush, warm streetlight bokeh. Romantic and wholesome, fully clothed.",
+    ].join(" "),
+  },
 };
 
 export const uiImagePath = (key: string) => `/images/${key}.webp`;

@@ -9,7 +9,7 @@ import { characters, chatRooms, messages, tagRequests, tags } from "@/db/schema"
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
 import { announceCharacter } from "@/lib/review";
-import { BOOST_DAYS } from "@/lib/creator-rates";
+import { BOOST_DAYS, firstPublicAt } from "@/lib/creator-rates";
 import { maybeEnrollFounding } from "@/lib/founding";
 import { setSetting } from "@/lib/settings";
 import { normalizeTag } from "@/lib/validation/character";
@@ -72,6 +72,8 @@ export async function updateCharacterFlags(id: string, patch: z.input<typeof fla
       name: characters.name,
       creatorId: characters.creatorId,
       isExclusive: characters.isExclusive,
+      status: characters.status,
+      publishedAt: characters.publishedAt,
     })
     .from(characters)
     .where(eq(characters.id, id));
@@ -92,6 +94,7 @@ export async function updateCharacterFlags(id: string, patch: z.input<typeof fla
       ...(p.isExclusive === undefined || p.isExclusive === row.isExclusive
         ? {}
         : { exclusiveSince: p.isExclusive ? new Date() : null }),
+      publishedAt: firstPublicAt(row.publishedAt, row.status === "published" && p.visibility === "public", new Date()),
     })
     .where(eq(characters.id, id));
   await logAdminAction(admin, "character", id, summary, why.data);
@@ -184,7 +187,7 @@ export async function softDeleteCharacter(id: string, reason: string): Promise<A
   return result;
 }
 
-/** 삭제한 캐릭터를 되살린다. 공개한 적이 있으면 공개, 아니면 임시 저장 상태로 */
+/** 삭제한 캐릭터를 되살린다. 전체 공개한 적이 있으면 공개, 아니면 임시 저장 상태로 (비공개·링크 공개로만 등록했던 작품은 제작자가 다시 등록한다) */
 export async function restoreCharacter(id: string, reason: string): Promise<ActionResult> {
   const admin = await currentAdmin();
   if (!admin) return fail(NOT_ADMIN);
