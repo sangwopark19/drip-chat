@@ -27,6 +27,9 @@ const CASES: [string, string | undefined, string, boolean][] = [
   ["공백 BL·HL 모두", "   ", "both", true],
   ["칸 없음 HL", undefined, "hl", true],
   ["빈칸 커플링 없음", "", "none", false],
+  // GL은 상대역이 여자라 성별 칸이 비어도 남주로 보지 않는다
+  ["빈칸 GL", "", "gl", false],
+  ["칸 없음 GL", undefined, "gl", false],
   ["빈칸 초안", "", "", false],
   ["무성 HL", "무성", "hl", false],
   // 단어 일부(human의 man)는 남성으로 보지 않는다

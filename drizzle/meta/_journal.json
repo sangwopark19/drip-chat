@@ -110,8 +110,15 @@
     {
       "idx": 15,
       "version": "7",
-      "when": 1793682701160,
-      "tag": "0015_identity_verification",
+      "when": 1793954183156,
+      "tag": "0015_visitor_analytics",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1794300146593,
+      "tag": "0016_identity_verification",
       "breakpoints": true
     }
   ]

@@ -10,7 +10,17 @@ import { ShareButton } from "@/components/creator/share-button";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
-import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, EXCLUSIVE_LOCK_DAYS, FAN_REWARD_MONTHS, FAN_REWARD_RATE, POINT_NAME, STAR_NAME } from "@/lib/config";
+import {
+  DONATION_STAR_RATE,
+  DONATION_STAR_RATE_HIGH,
+  EXCLUSIVE_LOCK_DAYS,
+  FAN_REWARD_MONTHS,
+  FAN_REWARD_RATE,
+  FOUNDING_NAME,
+  POINT_NAME,
+  STAR_NAME,
+  STAR_WON,
+} from "@/lib/config";
 import {
   CREATOR_GRADES,
   EXCLUSIVE_BONUS_RATE,
@@ -161,7 +171,7 @@ async function MyGradeCard({ userId }: { userId: string }) {
   );
 }
 
-/** 파운딩 크리에이터 상태와 유지 조건 (lib/founding.ts). 파운딩이 아니면 그리지 않는다 */
+/** 베타 크리에이터(코드 이름 founding) 상태와 유지 조건 (lib/founding.ts). 대상이 아니면 그리지 않는다 */
 async function FoundingCard({ userId }: { userId: string }) {
   const info = await getFoundingInfo(userId);
   if (!info) return null;
@@ -170,15 +180,16 @@ async function FoundingCard({ userId }: { userId: string }) {
     <section className="flex flex-col gap-2 rounded-2xl border border-sky-500/30 bg-sky-500/[0.06] p-5">
       <p className="flex items-center gap-2 font-semibold">
         <Gem className="size-4 text-sky-300" />
-        파운딩 크리에이터{info.cohort ? ` ${info.cohort}기` : ""} · {FOUNDING_LABEL[info.status]}
+        {FOUNDING_NAME}
+        {info.cohort ? ` ${info.cohort}기` : ""} · {FOUNDING_LABEL[info.status]}
       </p>
       {info.status === "revoked" ? (
-        <p className="text-sm text-muted-foreground">운영 정책 위반으로 파운딩 혜택이 끝났어요.</p>
+        <p className="text-sm text-muted-foreground">운영 정책 위반으로 {FOUNDING_NAME} 혜택이 끝났어요.</p>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
             {active
-              ? `배분율 ${percent(FOUNDING_BONUS_RATE)}p 가산, 최소 정산액 면제, 파운딩 배지를 서비스 운영 기간 동안 받아요.`
+              ? `일반·아른 온리 작품 모두 배분율 ${percent(FOUNDING_BONUS_RATE)}p 가산, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 받아요.`
               : "혜택이 잠시 멈춰 있어요. 공개 캐릭터를 업데이트하거나 신작을 공개하면 다음 달 1일에 자동으로 다시 시작해요."}
           </p>
           <p className="text-xs text-muted-foreground">
@@ -273,21 +284,38 @@ function GradeTable() {
       <div className="flex flex-col gap-1">
         <h2 className="text-base font-semibold">등급별 조건과 혜택</h2>
         <p className="text-sm text-muted-foreground">
-          세 가지 조건을 모두 채우면 다음 등급으로 올라가요. 배분율은 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 {POINT_NAME}에 적용되고,
-          수익은 1{STAR_NAME} = 1원으로 현금 정산해요.
+          세 가지 조건을 모두 채우면 다음 등급으로 올라가요. 배분율은 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 {POINT_NAME}에 적용돼요.
+          적립한 {STAR_NAME}은 {POINT_NAME}으로 1:1 교환하거나, 1{STAR_NAME} = {STAR_WON}원으로 현금 정산할 수 있어요.
         </p>
       </div>
       <div className="-mx-5 overflow-x-auto px-5 sm:mx-0 sm:px-0">
-        <table className="w-full min-w-[34rem] text-sm">
+        <table className="w-full min-w-[42rem] text-sm">
           <thead>
-            <tr className="border-b text-left text-xs text-muted-foreground">
-              <th className="py-2 pr-3 font-medium">등급</th>
-              <th className="py-2 pr-3 font-medium">공개 캐릭터</th>
-              <th className="py-2 pr-3 font-medium">유료 대화</th>
-              <th className="py-2 pr-3 font-medium">팔로워</th>
-              <th className="py-2 pr-3 font-medium">배분율</th>
-              <th className="py-2 pr-3 font-medium">아른 온리</th>
-              <th className="py-2 font-medium">파운딩</th>
+            <tr className="text-left text-xs text-muted-foreground">
+              <th rowSpan={2} className="border-b py-2 pr-3 align-bottom font-medium">
+                등급
+              </th>
+              <th rowSpan={2} className="border-b py-2 pr-3 align-bottom font-medium">
+                공개 캐릭터
+              </th>
+              <th rowSpan={2} className="border-b py-2 pr-3 align-bottom font-medium">
+                유료 대화
+              </th>
+              <th rowSpan={2} className="border-b py-2 pr-3 align-bottom font-medium">
+                팔로워
+              </th>
+              <th colSpan={2} className="pt-2 pr-3 font-medium">
+                일반 작품
+              </th>
+              <th colSpan={2} className="pt-2 font-medium text-amber-300/80">
+                아른 온리 작품
+              </th>
+            </tr>
+            <tr className="border-b text-left text-[11px] text-muted-foreground">
+              <th className="pb-2 pr-3 font-normal">기본</th>
+              <th className="pb-2 pr-3 font-normal text-sky-300/80">{FOUNDING_NAME}</th>
+              <th className="pb-2 pr-3 font-normal">기본</th>
+              <th className="pb-2 font-normal text-sky-300/80">{FOUNDING_NAME}</th>
             </tr>
           </thead>
           <tbody>
@@ -308,6 +336,7 @@ function GradeTable() {
                   </>
                 )}
                 <td className="py-2.5 pr-3 font-semibold tabular-nums">{percent(g.rate)}</td>
+                <td className="py-2.5 pr-3 tabular-nums text-sky-300">{percent(g.rate + FOUNDING_BONUS_RATE)}</td>
                 <td className="py-2.5 pr-3 tabular-nums text-amber-300">{percent(g.rate + EXCLUSIVE_BONUS_RATE)}</td>
                 <td className="py-2.5 tabular-nums text-sky-300">{percent(g.rate + EXCLUSIVE_BONUS_RATE + FOUNDING_BONUS_RATE)}</td>
               </tr>
@@ -324,7 +353,10 @@ function GradeTable() {
           · 아른 온리(단독 공개) 작품은 배분율이 {percent(EXCLUSIVE_BONUS_RATE)}p 더해지고, 공개 후 {EXCLUSIVE_NEW_DAYS}일 동안은{" "}
           {percent(EXCLUSIVE_NEW_BONUS_RATE)}p를 더 받아요. 다른 플랫폼에 공지하라고 요구하지 않아요.
         </li>
-        <li>· 파운딩 크리에이터는 활동 중인 동안 배분율이 {percent(FOUNDING_BONUS_RATE)}p 더해져요(표의 파운딩 열은 아른 온리 기준).</li>
+        <li>
+          · {FOUNDING_NAME}(클로즈베타 참여 작가와 출시 초기 선착순 작가)는 활동 중인 동안 일반·아른 온리 작품 모두 배분율이{" "}
+          {percent(FOUNDING_BONUS_RATE)}p 더해져요.
+        </li>
         <li>
           · 후원은 후원액의 {percent(DONATION_STAR_RATE)}(베스트 등급 이상 {percent(DONATION_STAR_RATE_HIGH)})가 {STAR_NAME}으로 적립돼요.
         </li>

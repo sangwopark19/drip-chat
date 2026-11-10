@@ -1,0 +1,443 @@
+import {
+  clickLabel,
+  COLLECT_PATH,
+  CONSENT_CHANGE_EVENT,
+  COOKIE_CONSENT_KEY,
+  isSamePress,
+  isUntrackedPath,
+  MAX_BATCH,
+  parseCookieConsent,
+  SESSION_IDLE_MS,
+  SESSION_KEY,
+  UTM_KEYS,
+  VISITOR_KEY,
+} from "./shared";
+
+/*
+ * 브라우저 방문 분석 수집기. instrumentation-client.ts가 하이드레이션 전에 한 번 켠다.
+ *
+ * - 쿠키 동의 '모두 허용': 방문자 ID(브라우저 저장소)로 방문을 이어 보고, 페이지 조회·체류 시간·스크롤 깊이·클릭 위치·이름 있는 이벤트를 보낸다.
+ * - 그 밖(필수만 허용, 아직 고르지 않음): 탭 메모리에만 있는 임시 ID로 페이지 조회·체류 시간만 보낸다. 브라우저에 아무것도 저장하지 않는다.
+ * - 입력창 값, 대화 내용, 비밀번호는 읽지 않는다. 클릭 대상 글자는 버튼·링크의 이름만 짧게 남기고, 대화 화면에서는 고정된 aria-label만 쓴다.
+ * - 관리자 화면·iframe(히트맵 미리보기) 안에서는 아무것도 보내지 않는다.
+ */
+
+type Item = Record<string, unknown> & { k: string };
+
+type State = {
+  consent: boolean;
+  visitorId: string | null;
+  sessionId: string;
+  queue: Item[];
+  timer: ReturnType<typeof setTimeout> | null;
+  /** 지금 보고 있는 페이지 */
+  page: { id: string; url: string; path: string; visibleSince: number | null; activeMs: number; maxScroll: number } | null;
+  /** 세션 첫 묶음에 함께 보낼 유입 정보 */
+  meta: Record<string, unknown>;
+  lastActivity: number;
+};
+
+declare global {
+  interface Window {
+    __dripAnalytics?: { track: (name: string, props?: Record<string, string | number | boolean>) => void };
+    __dripAnalyticsQueue?: [string, Record<string, string | number | boolean> | undefined][];
+  }
+}
+
+const FLUSH_DELAY_MS = 5000;
+
+function randomId() {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"[b & 63]).join("");
+}
+
+function storageGet(key: string) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function storageSet(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // 저장소를 못 쓰면 이번 탭 동안만 메모리로 이어 간다.
+  }
+}
+
+function storageRemove(key: string) {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // 무시
+  }
+}
+
+const hasConsent = () => parseCookieConsent(storageGet(COOKIE_CONSENT_KEY)) === "all";
+
+/** 동의한 방문자의 세션: 30분 넘게 쉬면 새로 연다. */
+function persistentSession(): string {
+  const now = Date.now();
+  try {
+    const saved = JSON.parse(storageGet(SESSION_KEY) ?? "null") as { id?: string; last?: number } | null;
+    if (saved?.id && typeof saved.last === "number" && now - saved.last < SESSION_IDLE_MS) {
+      storageSet(SESSION_KEY, JSON.stringify({ id: saved.id, last: now }));
+      return saved.id;
+    }
+  } catch {
+    // 새로 만든다
+  }
+  const id = randomId();
+  storageSet(SESSION_KEY, JSON.stringify({ id, last: now }));
+  return id;
+}
+
+function touchSession(state: State) {
+  if (state.consent) storageSet(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now() }));
+}
+
+function currentUrl() {
+  return { path: location.pathname, search: location.search, url: location.pathname + location.search };
+}
+
+function landingMeta(): Record<string, unknown> {
+  const params = new URLSearchParams(location.search);
+  const utm: Record<string, string> = {};
+  for (const key of UTM_KEYS) {
+    const v = params.get(key);
+    if (v) utm[key] = v.slice(0, 200);
+  }
+  let tz = "";
+  try {
+    tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+  } catch {
+    // 무시
+  }
+  return {
+    l: location.pathname,
+    r: document.referrer,
+    u: utm,
+    sw: window.screen?.width,
+    sh: window.screen?.height,
+    lang: navigator.language ?? "",
+    tz,
+  };
+}
+
+/** 첫 화면을 그리기 전이나 일부 인앱 브라우저에서는 innerWidth가 0으로 나온다. */
+function viewportWidth() {
+  return window.innerWidth || document.documentElement.clientWidth || window.screen?.width || 0;
+}
+
+function scrollPercent() {
+  const doc = document.documentElement;
+  const height = Math.max(doc.scrollHeight, document.body?.scrollHeight ?? 0);
+  if (height <= 0) return 100;
+  return Math.min(100, Math.round(((window.scrollY + window.innerHeight) / height) * 100));
+}
+
+/** 클릭한 요소의 안정적인 CSS 경로 (body부터 nth-of-type). React가 만든 id(:r1:, radix-)는 쓰지 않는다. */
+function cssPath(el: Element): string {
+  const parts: string[] = [];
+  let node: Element | null = el;
+  while (node && node !== document.body && node !== document.documentElement && parts.length < 40) {
+    const tag = node.tagName.toLowerCase();
+    const id = node.getAttribute("id");
+    if (id && /^[A-Za-z][\w-]*$/.test(id) && !id.startsWith("radix-")) {
+      parts.unshift(`${tag}#${id}`);
+      break;
+    }
+    let index = 1;
+    let sibling = node.previousElementSibling;
+    while (sibling) {
+      if (sibling.tagName === node.tagName) index++;
+      sibling = sibling.previousElementSibling;
+    }
+    parts.unshift(`${tag}:nth-of-type(${index})`);
+    node = node.parentElement;
+  }
+  return parts.join(">").slice(0, 800);
+}
+
+const INTERACTIVE = "a,button,[role=button],[role=tab],[role=menuitem],[role=link],[role=switch],[role=checkbox],summary,label,select";
+
+/** 버튼·링크의 이름. 입력창·편집 영역 글자는 읽지 않는다. */
+function labelOf(el: Element | null, path: string) {
+  if (!el || el.closest("input,textarea,[contenteditable=true],[contenteditable=''],[data-track-mask]")) return "";
+  return clickLabel(path, el.getAttribute("aria-label"), () => {
+    const text = (el as HTMLElement).innerText || el.textContent || "";
+    if (text.trim() || !el.id) return text;
+    // 아이콘만 있는 체크박스·스위치는 연결된 <label for> 글자를 쓴다.
+    try {
+      return (document.querySelector(`label[for="${CSS.escape(el.id)}"]`) as HTMLElement | null)?.innerText ?? "";
+    } catch {
+      return "";
+    }
+  });
+}
+
+function hrefOf(el: Element | null) {
+  const a = el?.closest("a[href]");
+  if (!a) return "";
+  try {
+    const url = new URL((a as HTMLAnchorElement).href);
+    return url.origin === location.origin ? url.pathname : `${url.host}${url.pathname}`;
+  } catch {
+    return "";
+  }
+}
+
+export function startTracker() {
+  if (typeof window === "undefined" || window.__dripAnalytics) return;
+  // 히트맵 미리보기 등 iframe 안에서는 수집하지 않는다.
+  if (window.self !== window.top) return;
+
+  const consent = hasConsent();
+  const state: State = {
+    consent,
+    visitorId: null,
+    sessionId: "",
+    queue: [],
+    timer: null,
+    page: null,
+    meta: landingMeta(),
+    lastActivity: Date.now(),
+  };
+  applyConsent(state, consent, true);
+
+  const send = (useBeacon: boolean) => {
+    if (state.timer) {
+      clearTimeout(state.timer);
+      state.timer = null;
+    }
+    while (state.queue.length) {
+      const items = state.queue.splice(0, MAX_BATCH);
+      const body = JSON.stringify({ s: state.sessionId, v: state.visitorId ?? undefined, c: state.consent ? 1 : 0, m: state.meta, e: items });
+      let sent = false;
+      if (useBeacon && navigator.sendBeacon) {
+        try {
+          sent = navigator.sendBeacon(COLLECT_PATH, new Blob([body], { type: "text/plain" }));
+        } catch {
+          sent = false;
+        }
+      }
+      if (!sent) {
+        fetch(COLLECT_PATH, { method: "POST", body, keepalive: true, credentials: "same-origin", headers: { "content-type": "text/plain" } }).catch(
+          () => {},
+        );
+      }
+    }
+  };
+
+  const enqueue = (item: Item) => {
+    state.queue.push(item);
+    state.lastActivity = Date.now();
+    touchSession(state);
+    if (state.queue.length >= MAX_BATCH) send(false);
+    else if (!state.timer) state.timer = setTimeout(() => send(false), FLUSH_DELAY_MS);
+  };
+
+  const pauseClock = () => {
+    const page = state.page;
+    if (page?.visibleSince != null) {
+      page.activeMs += Date.now() - page.visibleSince;
+      page.visibleSince = null;
+    }
+  };
+
+  const reportLeave = () => {
+    const page = state.page;
+    if (!page) return;
+    pauseClock();
+    enqueue({ k: "end", i: page.id, d: page.activeMs, sd: Math.max(page.maxScroll, scrollPercent()) });
+  };
+
+  const registerPage = (path: string, search: string, url: string) => {
+    const id = randomId();
+    state.page = { id, url, path, visibleSince: document.visibilityState === "visible" ? Date.now() : null, activeMs: 0, maxScroll: 0 };
+    const item: Item = { k: "pv", i: id, p: path, q: search, t: "", ts: Date.now(), vw: viewportWidth() };
+    enqueue(item);
+    // 제목은 메타데이터가 스트리밍된 뒤에 정해지고 화면 너비도 첫 화면 뒤에야 확실하므로 조금 기다렸다 읽는다(보내기 전이면 묶음에 반영된다).
+    setTimeout(() => {
+      if (state.page?.id !== id) return;
+      item.t = document.title.slice(0, 200);
+      item.vw = viewportWidth();
+    }, 1500);
+  };
+
+  const startPage = () => {
+    if (Date.now() - state.lastActivity >= SESSION_IDLE_MS) return rotateIfIdle();
+    const { path, search, url } = currentUrl();
+    if (state.page?.url === url) return;
+    if (state.page) reportLeave();
+    if (isUntrackedPath(path)) {
+      state.page = null;
+      return;
+    }
+    registerPage(path, search, url);
+  };
+
+  /** 30분 넘게 쉬다 돌아오면 새 세션으로 보고 지금 페이지를 다시 센다. */
+  const rotateIfIdle = () => {
+    if (Date.now() - state.lastActivity < SESSION_IDLE_MS) return;
+    reportLeave();
+    send(false);
+    state.sessionId = randomId();
+    if (state.consent) storageSet(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now() }));
+    state.meta = { ...landingMeta(), l: location.pathname, r: "", u: {} };
+    const { path, search, url } = currentUrl();
+    state.page = null;
+    if (!isUntrackedPath(path)) registerPage(path, search, url);
+  };
+
+  const track = (name: string, props?: Record<string, string | number | boolean>) => {
+    if (!state.consent || !/^[a-z][a-z0-9_]{1,39}$/.test(name)) return;
+    enqueue({ k: "ev", i: randomId(), p: state.page?.path ?? location.pathname, ts: Date.now(), n: name, pr: props ?? {} });
+  };
+  window.__dripAnalytics = { track };
+
+  // 앱 라우터 이동은 history.pushState/replaceState로 주소를 바꾼다.
+  for (const method of ["pushState", "replaceState"] as const) {
+    const original = history[method];
+    history[method] = function (this: History, ...args: Parameters<History["pushState"]>) {
+      const result = original.apply(this, args);
+      queueMicrotask(startPage);
+      return result;
+    };
+  }
+  window.addEventListener("popstate", () => queueMicrotask(startPage));
+
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      reportLeave();
+      send(true);
+    } else {
+      rotateIfIdle();
+      if (state.page && state.page.visibleSince == null) state.page.visibleSince = Date.now();
+    }
+  });
+  window.addEventListener("pagehide", () => {
+    reportLeave();
+    send(true);
+  });
+
+  let scrollFrame = 0;
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (scrollFrame) return;
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        if (state.page) state.page.maxScroll = Math.max(state.page.maxScroll, scrollPercent());
+      });
+    },
+    { passive: true },
+  );
+
+  // 드롭다운 메뉴는 pointerdown에서 열리며 body의 pointer-events를 끈다. 그러면 이어지는 click의 대상이 html로 잡혀 어떤 버튼인지 알 수 없으므로 누른 순간의 요소를 기억해 둔다.
+  let press: { element: Element; x: number; y: number; at: number } | null = null;
+  document.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (event.isTrusted && event.target instanceof Element) press = { element: event.target, x: event.clientX, y: event.clientY, at: Date.now() };
+    },
+    { capture: true, passive: true },
+  );
+
+  document.addEventListener(
+    "click",
+    (event) => {
+      if (!state.consent || !(event.target instanceof Element)) return;
+      // 사람이 마우스·터치로 누른 클릭만 센다. 라이브러리가 내부에서 보내는 click·el.click()·키보드 실행(detail 0)은 위치가 없어 뺀다.
+      if (!event.isTrusted || !(event instanceof MouseEvent) || event.detail === 0 || !Number.isFinite(event.pageX)) return;
+      rotateIfIdle();
+      if (!state.page) return;
+      const pressed =
+        event.target === document.documentElement && press?.element.isConnected && isSamePress(press, { x: event.clientX, y: event.clientY, at: Date.now() })
+          ? press.element
+          : event.target;
+      // SVG 아이콘 안쪽을 눌렀으면 아이콘을 감싼 요소를 기준으로 삼는다.
+      const svg = pressed.closest("svg");
+      const target = svg?.parentElement ?? pressed;
+      const interactive = target.closest(INTERACTIVE);
+      const rect = target.getBoundingClientRect();
+      const doc = document.documentElement;
+      enqueue({
+        k: "click",
+        i: randomId(),
+        p: state.page.path,
+        q: location.search,
+        ts: Date.now(),
+        x: Math.round(event.pageX),
+        y: Math.round(event.pageY),
+        vw: viewportWidth(),
+        dh: Math.max(doc.scrollHeight, document.body?.scrollHeight ?? 0),
+        sel: cssPath(target),
+        ox: rect.width ? (event.clientX - rect.left) / rect.width : 0,
+        oy: rect.height ? (event.clientY - rect.top) / rect.height : 0,
+        tag: (interactive ?? target).tagName.toLowerCase(),
+        tx: labelOf(interactive, state.page.path),
+        hr: hrefOf(interactive),
+      });
+      // data-track="이름"이 붙은 요소는 이름 있는 이벤트로도 센다.
+      const tracked = target.closest("[data-track]")?.getAttribute("data-track");
+      if (tracked) track(tracked);
+    },
+    { capture: true, passive: true },
+  );
+
+  // 동의를 바꾸면(같은 탭: 배너·쿠키 정책 페이지, 다른 탭: storage 이벤트) 바로 반영한다.
+  const onConsentChange = () => {
+    const next = hasConsent();
+    if (next === state.consent) return;
+    if (next) {
+      // 동의하면 지금 탭의 임시 세션을 그대로 이어 쓴다(이미 센 페이지 조회도 그대로 둔다).
+      send(false);
+      applyConsent(state, true, false);
+      return;
+    }
+    // 철회하면 저장한 ID를 지우고 새 임시 세션에서 지금 페이지를 다시 센다.
+    reportLeave();
+    send(false);
+    applyConsent(state, false, false);
+    const { path, search, url } = currentUrl();
+    state.page = null;
+    if (!isUntrackedPath(path)) registerPage(path, search, url);
+  };
+  window.addEventListener(CONSENT_CHANGE_EVENT, onConsentChange);
+  window.addEventListener("storage", (e) => {
+    if (e.key === COOKIE_CONSENT_KEY) onConsentChange();
+  });
+
+  startPage();
+
+  // 수집기를 켜기 전에 쌓인 이벤트
+  for (const [name, props] of window.__dripAnalyticsQueue?.splice(0) ?? []) track(name, props);
+}
+
+/**
+ * 동의 상태를 세션 ID·방문자 ID에 반영한다.
+ * 동의하면 지금 탭의 임시 세션 ID를 저장해 그대로 이어 쓰고(서버가 방문자 ID를 채운다), 철회하면 저장한 ID를 지우고 새 임시 ID로 바꾼다.
+ */
+function applyConsent(state: State, consent: boolean, initial: boolean) {
+  state.consent = consent;
+  if (consent) {
+    let visitor = storageGet(VISITOR_KEY);
+    if (!visitor || !/^[A-Za-z0-9_-]{8,40}$/.test(visitor)) {
+      visitor = randomId();
+      storageSet(VISITOR_KEY, visitor);
+    }
+    state.visitorId = visitor;
+    if (initial) state.sessionId = persistentSession();
+    else storageSet(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now() }));
+  } else {
+    storageRemove(VISITOR_KEY);
+    storageRemove(SESSION_KEY);
+    state.visitorId = null;
+    state.sessionId = randomId();
+    if (!initial) state.meta = { ...state.meta, l: location.pathname, r: "", u: {} };
+  }
+}

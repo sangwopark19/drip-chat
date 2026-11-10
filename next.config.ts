@@ -20,6 +20,15 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
       },
+      {
+        // 관리자 히트맵이 같은 사이트 페이지를 iframe으로 띄울 때만 같은 출처 프레임을 허용한다(lib/analytics/shared.ts HEATMAP_PREVIEW_PARAM).
+        source: "/:path*",
+        has: [{ type: "query", key: "__heatmap" }],
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+        ],
+      },
     ];
   },
   turbopack: {

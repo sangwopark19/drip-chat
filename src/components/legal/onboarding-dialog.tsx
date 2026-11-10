@@ -21,8 +21,8 @@ const SLIDES: { image: string; eyebrow: string; title: string; body: string }[] 
   {
     image: "/images/onboarding/persona.webp",
     eyebrow: "멀티 페르소나",
-    title: "BL에선 남자로, HL에선 여자로",
-    body: "페르소나를 만들어 두면 BL 캐릭터와는 남성으로, HL 캐릭터와는 여성으로 대화를 시작해요. 이름과 설정도 대화마다 바꿀 수 있어요.",
+    title: "BL에선 남자로, HL·GL에선 여자로",
+    body: "페르소나를 만들어 두면 BL 캐릭터와는 남성으로, HL·GL 캐릭터와는 여성으로 대화를 시작해요. 이름과 설정도 대화마다 바꿀 수 있어요.",
   },
   {
     image: "/images/onboarding/memory.webp",

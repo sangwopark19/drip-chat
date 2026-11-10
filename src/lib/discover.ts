@@ -49,6 +49,7 @@ const BASE_TABS: DiscoverTab[] = [
   { href: "/", label: "홈" },
   { href: "/bl", label: "BL" },
   { href: "/hl", label: "HL" },
+  { href: "/gl", label: "GL" },
   { href: "/ranking", label: "랭킹" },
   { href: "/new", label: "신작 랭킹" },
   { href: "/today", label: "오늘 신작" },

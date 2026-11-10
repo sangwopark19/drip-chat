@@ -32,6 +32,7 @@ export const HOME_SECTION_KINDS = [
   "boost",
   "bl",
   "hl",
+  "gl",
   "category",
   "tag",
 ] as const;
@@ -47,6 +48,7 @@ export const HOME_SECTION_KIND_LABEL: Record<HomeSectionKind, string> = {
   boost: "신작 부스트",
   bl: "BL 인기",
   hl: "HL 인기",
+  gl: "GL 인기",
   category: "카테고리",
   tag: "태그",
 };
@@ -60,8 +62,9 @@ export const HOME_SECTION_KIND_HINT: Record<HomeSectionKind, string> = {
   official: "공식 캐릭터를 누적 대화순으로 보여 줘요.",
   exclusive: "아른 온리 작품을 누적 대화순으로 보여 줘요.",
   boost: "운영자가 신작 런칭 부스트(14일)를 켠 캐릭터를 최근 공개순으로 보여 줘요. 캐릭터 관리 화면에서 켜요.",
-  bl: "BL·BL·HL 모두 작품을 좋아요순으로 보여 줘요. HL을 고른 사용자에게는 숨겨요.",
-  hl: "HL·BL·HL 모두 작품을 좋아요순으로 보여 줘요. BL을 고른 사용자에게는 숨겨요.",
+  bl: "BL·BL·HL 모두 작품을 좋아요순으로 보여 줘요. 전체나 BL을 고른 사용자에게만 보여요.",
+  hl: "HL·BL·HL 모두 작품을 좋아요순으로 보여 줘요. 전체나 HL을 고른 사용자에게만 보여요.",
+  gl: "GL 작품을 좋아요순으로 보여 줘요. 전체나 GL을 고른 사용자에게만 보여요.",
   category: "고른 카테고리를 누적 대화순으로 보여 줘요.",
   tag: "고른 태그가 붙은 캐릭터를 누적 대화순으로 보여 줘요.",
 };

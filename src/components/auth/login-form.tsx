@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
 import { authErrorMessage } from "./auth-error";
 import { AuthDivider, GoogleButton } from "./google-button";
@@ -30,6 +31,7 @@ export function LoginForm({ next, google }: { next: string; google: boolean }) {
       setPending(false);
       return;
     }
+    trackEvent("login", { method: "email" });
     router.push(next);
     router.refresh();
   }

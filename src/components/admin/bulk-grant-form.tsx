@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { grantPointsBulk } from "@/lib/actions/admin-users";
 import { BULK_GRANT_MAX, parseRecipients } from "@/lib/bulk-recipients";
-import { DEV_POINTS_NOTE, POINT_NAME } from "@/lib/config";
+import { DEV_POINTS_NOTE, FOUNDING_NAME, POINT_NAME } from "@/lib/config";
 
 type Kind = "dev" | "bonus" | "paid";
 
@@ -31,7 +31,7 @@ const KIND_NOTE: Record<Kind, string> = {
 };
 
 /** 여러 사용자에게 같은 드립을 한 번에 지급한다 (lib/actions/admin-users.ts grantPointsBulk) */
-export function BulkGrantForm() {
+export function BulkGrantForm({ paidGrantOpen }: { paidGrantOpen: boolean }) {
   const [recipients, setRecipients] = useState("");
   const [kind, setKind] = useState<Kind>("dev");
   const [amount, setAmount] = useState("30000");
@@ -51,7 +51,7 @@ export function BulkGrantForm() {
     if (count > BULK_GRANT_MAX) return void toast.error(`한 번에 ${BULK_GRANT_MAX.toLocaleString()}명까지 지급할 수 있어요`);
     if (!reason.trim()) return void toast.error("사유를 입력하세요");
     const cohortNumber = founding ? Number(cohort) : null;
-    if (founding && !(Number.isInteger(cohortNumber) && cohortNumber! > 0)) return void toast.error("파운딩 기수는 1 이상의 정수로 입력하세요");
+    if (founding && !(Number.isInteger(cohortNumber) && cohortNumber! > 0)) return void toast.error(`${FOUNDING_NAME} 기수는 1 이상의 정수로 입력하세요`);
     if (!window.confirm(`${count.toLocaleString()}명에게 ${n.toLocaleString()} ${POINT_NAME}씩 지급할까요?`)) return;
     startTransition(async () => {
       const res = await grantPointsBulk({
@@ -89,9 +89,11 @@ export function BulkGrantForm() {
           <ToggleGroupItem value="bonus" className="px-3">
             보너스
           </ToggleGroupItem>
-          <ToggleGroupItem value="paid" className="px-3">
-            유료
-          </ToggleGroupItem>
+          {paidGrantOpen && (
+            <ToggleGroupItem value="paid" className="px-3">
+              유료
+            </ToggleGroupItem>
+          )}
         </ToggleGroup>
         <Input
           type="number"
@@ -120,16 +122,16 @@ export function BulkGrantForm() {
       <p className="text-xs text-muted-foreground">{KIND_NOTE[kind]}</p>
       <label className="flex flex-wrap items-center gap-2 text-sm">
         <Checkbox checked={founding} onCheckedChange={(v) => setFounding(v === true)} />
-        받은 사람을 파운딩 크리에이터로 지정
+        받은 사람을 {FOUNDING_NAME}로 지정
         {founding && (
           <>
             <Input
               value={cohort}
               onChange={(e) => setCohort(e.target.value.replace(/[^0-9]/g, "").slice(0, 2))}
-              aria-label="파운딩 기수"
+              aria-label={`${FOUNDING_NAME} 기수`}
               className="h-8 w-14 rounded-lg"
             />
-            기 <span className="text-xs text-muted-foreground">(배분율 +3%p · 최소 정산액 면제, 박탈된 사람은 건너뛰어요)</span>
+            기 <span className="text-xs text-muted-foreground">(배분율 +3%p, 박탈된 사람은 건너뛰어요)</span>
           </>
         )}
       </label>
