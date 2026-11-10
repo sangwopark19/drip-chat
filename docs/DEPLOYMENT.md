@@ -141,7 +141,7 @@
 
 1. NICE 도입 문의 때 서면으로 확인합니다: 성인 AI 캐릭터 채팅 사이트 가입 가능 여부, 통합형 API의 서버 IP 등록 필요 여부(필요하면 Vercel Static IPs, Pro 프로젝트당 월 100달러), 요금·VAT·실패 건 과금, **CI 미수신·DI 수신** 구성, 테스트 키 시점.
 2. 계약 후 NICE API 포털에서 앱을 등록해 클라이언트 ID·시크릿·상품 ID를 받고, 본인확인 결과 수신 주소(returnurl)로 `https://areun.ai/api/identity/callback/nice`를 씁니다(앱이 `BETTER_AUTH_URL`로 만든다. 사이트 도메인 등록이 필요하면 함께 등록). 로그인 쿠키는 도메인마다 따로라 `drip-chat.vercel.app`에서 시작한 본인확인은 결과가 `areun.ai`로 돌아와 로그인부터 다시 하게 되고, 그 인증(유료 1건)은 반영되지 않습니다. 켜기 전에 예전 주소를 `areun.ai`로 넘기거나 본인확인을 `areun.ai`에서만 시작하게 합니다.
-3. 위 환경 변수를 Vercel Production에 먼저 넣은 뒤, 이 기능이 병합된 `main` 커밋을 [운영 반영 워크플로](#운영-반영-워크플로-기본)로 반영합니다. 워크플로가 승격 전에 0016을 적용합니다. 배포는 만들어질 때의 환경 변수를 쓰므로, 이미 만들어진 배포 뒤에 값을 넣었다면 '환경 변수를 바꾼 뒤' 절차로 다시 배포합니다.
+3. 이 기능으로 개인정보처리방침과 청소년 보호 정책의 내용이 바뀌므로, 병합 전에 `src/components/legal/policies/privacy.ts`와 `youth.ts`의 `effectiveDate`를 반영일로 맞춥니다(`youth.ts`는 지금 공통 시행일을 쓰므로 필드를 더합니다). 위 환경 변수를 Vercel Production에 먼저 넣은 뒤, 이 기능이 병합된 `main` 커밋을 [운영 반영 워크플로](#운영-반영-워크플로-기본)로 반영합니다. 워크플로가 승격 전에 0016을 적용합니다. 배포는 만들어질 때의 환경 변수를 쓰므로, 이미 만들어진 배포 뒤에 값을 넣었다면 '환경 변수를 바꾼 뒤' 절차로 다시 배포합니다.
 4. 테스트 키로 실제 휴대폰 인증을 해 봅니다. 어댑터(`src/lib/identity/nice.ts`)는 공개 구현 사례를 따랐으므로 결과 필드(`resultcode`·`requestno`·`birthdate`·`di`), 콜백 쿼리(`token_version_id`·`enc_data`·`integrity_value`), 표준창 옵션(`authtype: "M"`, `popupyn: "N"`, `methodtype: "get"`)을 공식 개발가이드와 대조하고 다르면 고칩니다. 확인 화면: `/settings/safety` → 결과 표시, `/admin/adult` 본인확인 기록.
 5. 예전 관리자 승인 계정(`/admin/adult`의 '예전 승인(무효)')에게 다시 인증해 달라는 공지·알림을 보냅니다. 예전 출생연도 신청 표(`adult_verifications`)와 `user.adult_verified`는 분쟁 대비로 30일 둔 뒤 별도 마이그레이션으로 지웁니다(처리방침도 그때 확인).
 
