@@ -152,15 +152,23 @@ export async function revokeAdultVerification(input: z.input<typeof revokeSchema
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "잘못된 입력입니다");
   const target = "email" in parsed.data ? eq(sql`lower(${user.email})`, parsed.data.email) : eq(user.id, parsed.data.userId);
 
-  const row = await db.transaction(async (tx) => {
-    const [updated] = await tx
-      .update(user)
-      .set({ adultVerifiedAt: null, showAdult: false })
-      .where(target)
-      .returning({ id: user.id, name: user.name, email: user.email });
-    if (updated) await logAdminAction(admin, "user", updated.id, "adult/revoke", parsed.data.note ?? "", tx);
-    return updated;
-  });
+  // 기록을 남기지 못하면 해제도 하지 않는다. 누가 해제했는지는 이 기록에만 남는다.
+  let row: { id: string; name: string; email: string } | null;
+  try {
+    row = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(user)
+        .set({ adultVerifiedAt: null, showAdult: false })
+        .where(target)
+        .returning({ id: user.id, name: user.name, email: user.email });
+      if (!updated) return null;
+      await logAdminAction(admin, "user", updated.id, "adult_unverified", parsed.data.note ?? "", tx);
+      return updated;
+    });
+  } catch (err) {
+    console.error("[admin:adult]", err);
+    return fail("처리하지 못했어요");
+  }
   if (!row) return fail("해당 사용자를 찾을 수 없어요");
 
   await notify(row.id, {
