@@ -7,7 +7,7 @@ export const MOCK_IDENTITY_PATH = "/identity/mock";
 
 /**
  * 로컬 개발용 모의 본인확인. 운영(NODE_ENV=production)에서는 쓸 수 없다(providers.ts).
- * 모의 화면에서 고른 생년월일·DI를 그대로 결과로 받으므로 흐름·판정·저장 확인에만 쓴다.
+ * 모의 화면에서 고른 생년월일·DI를 결과 주소의 쿼리로 그대로 받으므로 흐름·판정·저장 확인에만 쓴다.
  */
 export const mockProvider: IdentityProvider = {
   id: "mock",
@@ -21,14 +21,11 @@ export const mockProvider: IdentityProvider = {
     };
   },
 
-  callbackTxId: (params) => params.get("request"),
-
   async complete({ params }) {
     if (params.get("result") !== "ok") throw new IdentityProviderError("cancelled", "본인확인을 취소했어요");
-    const requestId = params.get("request")?.trim() ?? "";
     const birthDate = normalizeBirthDate(params.get("birthdate"));
     const di = params.get("di")?.trim() ?? "";
-    if (!requestId || !birthDate || !di) throw new IdentityProviderError("invalid", "모의 본인확인 값이 올바르지 않아요");
-    return { requestId, birthDate, di };
+    if (!birthDate || !di) throw new IdentityProviderError("invalid", "모의 본인확인 값이 올바르지 않아요");
+    return { birthDate, di };
   },
 };

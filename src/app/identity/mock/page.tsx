@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 
 export const metadata: Metadata = { title: "모의 본인확인", robots: { index: false, follow: false } };
 
-/** 모의 결과를 받는 콜백 경로. 다른 곳으로는 돌려보내지 않는다 */
+/** 모의 결과를 받는 콜백 경로(뒤에 요청 번호). 다른 곳으로는 돌려보내지 않는다 */
 const MOCK_CALLBACK_PATH = "/api/identity/callback/mock";
 
 /**
@@ -29,9 +29,10 @@ async function MockIdentity({ searchParams }: { searchParams: PageProps<"/identi
   const sp = await searchParams;
   const request = typeof sp.request === "string" ? sp.request : "";
   const returnUrl = typeof sp.return_url === "string" ? sp.return_url : "";
+  const callbackPath = `${MOCK_CALLBACK_PATH}/${request}`;
   let sameSiteCallback = false;
   try {
-    sameSiteCallback = new URL(returnUrl).pathname === MOCK_CALLBACK_PATH;
+    sameSiteCallback = new URL(returnUrl).pathname === callbackPath;
   } catch {
     sameSiteCallback = false;
   }
@@ -46,8 +47,7 @@ async function MockIdentity({ searchParams }: { searchParams: PageProps<"/identi
           실제 본인확인 대신 생년월일과 DI(중복가입확인정보)를 골라 결과를 돌려보내요. 같은 DI는 같은 사람으로 봐요.
         </p>
       </div>
-      <form action={MOCK_CALLBACK_PATH} method="get" className="flex flex-col gap-4">
-        <input type="hidden" name="request" value={request} />
+      <form action={callbackPath} method="get" className="flex flex-col gap-4">
         <input type="hidden" name="result" value="ok" />
         <div className="flex flex-col gap-2">
           <Label htmlFor="mock-birthdate">생년월일</Label>
@@ -61,8 +61,7 @@ async function MockIdentity({ searchParams }: { searchParams: PageProps<"/identi
           인증 완료
         </Button>
       </form>
-      <form action={MOCK_CALLBACK_PATH} method="get">
-        <input type="hidden" name="request" value={request} />
+      <form action={callbackPath} method="get">
         <input type="hidden" name="result" value="cancel" />
         <Button type="submit" variant="outline" className="h-10 w-full rounded-xl">
           취소

@@ -24,13 +24,14 @@ import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "성인 인증 관리" };
 
-const FILTER_LABEL: Record<IdentityFilter, string> = { all: "전체", verified: "인증", rejected: "거절", failed: "실패·만료" };
+const FILTER_LABEL: Record<IdentityFilter, string> = { all: "전체", verified: "인증", rejected: "거절", failed: "실패·취소·만료" };
 
 const STATUS: Record<string, { label: string; tone: PillTone }> = {
   verified: { label: "인증", tone: "success" },
   minor: { label: "미성년", tone: "danger" },
   duplicate: { label: "다른 계정에서 인증", tone: "warn" },
   mismatch: { label: "명의 다름", tone: "warn" },
+  cancelled: { label: "취소", tone: "default" },
   failed: { label: "실패", tone: "default" },
   expired: { label: "시간 초과", tone: "default" },
   requested: { label: "진행 중", tone: "info" },

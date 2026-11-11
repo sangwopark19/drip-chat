@@ -1459,11 +1459,11 @@ export const identityVerifications = pgTable(
     provider: text("provider").notNull(),
     /** adult(처음 성인 인증) | reverify(1년 재확인) */
     purpose: text("purpose").notNull(),
-    /** requested | verified | minor | duplicate | mismatch | failed | expired */
+    /** requested | verified | minor | duplicate | mismatch | cancelled | failed | expired */
     status: text("status").notNull().default("requested"),
-    /** 업체 거래 식별값(NICE token_version_id 등). 결과를 받을 때 요청을 찾는다 */
+    /** 업체 거래 식별값(NICE transaction_id 등). 기록·문의용(결과 주소의 요청 번호로 요청을 찾는다) */
     providerTxId: text("provider_tx_id"),
-    /** 업체 결과를 복호화할 요청별 키. 끝나면 지운다 */
+    /** 업체 결과를 조회·복호화할 요청별 값(NICE: transaction_id·접근 토큰·ticket·iterators). 끝나면 지운다 */
     secret: text("secret"),
     /** 끝난 뒤 돌아갈 화면 */
     returnTo: text("return_to").notNull().default("/settings/safety"),

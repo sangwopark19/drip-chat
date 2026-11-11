@@ -993,7 +993,7 @@ export type IdentityFilter = (typeof IDENTITY_FILTERS)[number];
 const IDENTITY_FILTER_STATUSES: Record<Exclude<IdentityFilter, "all">, string[]> = {
   verified: ["verified"],
   rejected: ["minor", "duplicate", "mismatch"],
-  failed: ["failed", "expired", "requested"],
+  failed: ["failed", "cancelled", "expired", "requested"],
 };
 
 /** 휴대폰 본인확인 기록(최근순)과 성인 인증 현황 */

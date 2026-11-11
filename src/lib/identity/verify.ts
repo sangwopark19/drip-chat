@@ -20,15 +20,16 @@ import { activeIdentityProvider, siteOrigin } from "./providers";
 import { adultExpiresAtSql } from "./sql";
 import { IdentityProviderError, type ProviderForm, type ProviderResult } from "./types";
 
-/** 업체가 결과를 돌려보내는 경로: /api/identity/callback/<업체> */
+/** 업체가 결과를 돌려보내는 경로: /api/identity/callback/<업체>/<요청 번호> */
 export const IDENTITY_CALLBACK_PATH = "/api/identity/callback";
 export const IDENTITY_DEFAULT_RETURN = "/settings/safety";
 
 /** 실패·만료 요청을 남겨 두는 기간 */
 const FAILED_REQUEST_KEEP_DAYS = 30;
 
-/** 업체에 넘길 요청 번호: 소문자 16진수 30자(NICE req_no는 30자 이내) */
+/** 업체에 넘길 요청 번호: 소문자 16진수 30자(NICE request_no는 20~50바이트) */
 const newRequestId = () => randomBytes(15).toString("hex");
+const REQUEST_ID = /^[0-9a-f]{30}$/;
 
 export type StartResult = { ok: true; form: ProviderForm } | { ok: false; error: string };
 
@@ -50,7 +51,9 @@ export async function startIdentityVerification(current: { id: string; adultVeri
     returnTo: back === "/" ? IDENTITY_DEFAULT_RETURN : back,
   });
   try {
-    const started = await provider.start({ requestId: id, returnUrl: `${await siteOrigin()}${IDENTITY_CALLBACK_PATH}/${provider.id}` });
+    // 결과 주소에 요청 번호를 넣는다: 업체는 결과 쿼리(web_transaction_id 등)만 붙여 돌려보낸다.
+    const returnUrl = `${await siteOrigin()}${IDENTITY_CALLBACK_PATH}/${provider.id}/${id}`;
+    const started = await provider.start({ requestId: id, returnUrl });
     await db
       .update(identityVerifications)
       .set({ providerTxId: started.providerTxId, secret: started.secret })
@@ -66,23 +69,26 @@ export async function startIdentityVerification(current: { id: string; adultVeri
 export type CompleteResult = { result: VerifyResult | "login"; returnTo: string };
 
 /**
- * 업체 결과 콜백을 처리한다. 결과는 브라우저가 아니라 업체 응답(복호화·무결성 검사)으로만 믿고,
+ * 업체 결과 콜백을 처리한다. 결과는 브라우저가 아니라 업체 응답(서버 간 조회·무결성 검사)으로만 믿고,
  * 요청을 만든 계정의 로그인 상태에서만 반영한다. 같은 요청은 한 번만 처리한다.
  */
-export async function completeIdentityVerification(providerId: string, params: URLSearchParams, sessionUserId: string | null): Promise<CompleteResult> {
+export async function completeIdentityVerification(
+  providerId: string,
+  requestId: string,
+  params: URLSearchParams,
+  sessionUserId: string | null,
+): Promise<CompleteResult> {
   const provider = activeIdentityProvider();
-  if (!provider || provider.id !== providerId) return { result: "failed", returnTo: IDENTITY_DEFAULT_RETURN };
-  const txId = provider.callbackTxId(params);
-  if (!txId) return { result: "failed", returnTo: IDENTITY_DEFAULT_RETURN };
+  if (!provider || provider.id !== providerId || !REQUEST_ID.test(requestId)) return { result: "failed", returnTo: IDENTITY_DEFAULT_RETURN };
 
   const [request] = await db
     .select()
     .from(identityVerifications)
-    .where(and(eq(identityVerifications.provider, provider.id), eq(identityVerifications.providerTxId, txId)))
+    .where(and(eq(identityVerifications.id, requestId), eq(identityVerifications.provider, provider.id)))
     .limit(1);
   if (!request) return { result: "failed", returnTo: IDENTITY_DEFAULT_RETURN };
   if (request.status !== "requested") return { result: "failed", returnTo: request.returnTo };
-  // 로그인이 풀렸으면 반영하지 않고 로그인부터 하게 한다(요청은 10분 뒤 만료된다).
+  // 로그인이 풀렸으면 아직 반영하지 않는다. 콜백 라우트가 로그인 뒤 이 주소로 다시 오게 한다(요청은 10분 동안 유효).
   if (!sessionUserId) return { result: "login", returnTo: request.returnTo };
   if (sessionUserId !== request.userId) return { result: "failed", returnTo: IDENTITY_DEFAULT_RETURN };
 
@@ -99,14 +105,13 @@ export async function completeIdentityVerification(providerId: string, params: U
 
   let outcome: ProviderResult;
   try {
-    outcome = await provider.complete({ params, secret: request.secret });
+    outcome = await provider.complete({ requestId: request.id, params, secret: request.secret });
   } catch (err) {
-    if (!(err instanceof IdentityProviderError) || err.code !== "cancelled") console.error("[identity] 본인확인 결과 처리 실패", err);
-    await finish("failed");
-    return { result: "failed", returnTo: request.returnTo };
-  }
-  if (outcome.requestId !== request.id) {
-    console.error("[identity] 본인확인 요청 번호가 다름", { expected: request.id });
+    if (err instanceof IdentityProviderError && err.code === "cancelled") {
+      await finish("cancelled");
+      return { result: "cancelled", returnTo: request.returnTo };
+    }
+    console.error("[identity] 본인확인 결과 처리 실패", err);
     await finish("failed");
     return { result: "failed", returnTo: request.returnTo };
   }

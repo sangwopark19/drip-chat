@@ -20,7 +20,7 @@
 
 - 비밀: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `VENICE_API_KEY`, `FIRSTPAY_PASS_KEY`(지금은 개발자센터 공개 테스트 값)
 - 일반: `BETTER_AUTH_URL=https://areun.ai`, `BETTER_AUTH_TRUSTED_ORIGINS`(인증을 받을 다른 운영 주소), `DATABASE_POOL_MAX=5`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다), `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_TEST_EMAILS`(KPN에 준 심사용 TEST 계정), `NEXT_PUBLIC_COMPANY_NAME`·`_CEO`·`_REG_NO`·`_ADDRESS`(사업자등록증 기준)·`_PHONE`(대표전화)·`_EMAIL`(`support@areun.ai`, 마이페이지 고객센터·정책 문의처로도 쓴다)·`_ECOMMERCE_NO`(통신판매업 신고번호 `2026-서울마포-2775`. 없으면 하단·정책에서 그 칸을 숨긴다)
-- 성인 인증(NICE 계약 후): `IDENTITY_PROVIDER=nice`, 비밀 `NICE_CLIENT_ID`·`NICE_CLIENT_SECRET`·`NICE_PRODUCT_ID`·`IDENTITY_HASH_SECRET`(`openssl rand -base64 32`, 한 번 정하면 바꾸지 않음). 없으면 이용자 화면의 성인 인증 버튼이 '준비 중'이고 아무도 새로 성인 인증할 수 없습니다. 아래 '성인 인증(휴대폰 본인확인) 켜기' 참고
+- 성인 인증: `IDENTITY_PROVIDER=nice`, 비밀 `NICE_CLIENT_ID`·`NICE_CLIENT_SECRET`·`IDENTITY_HASH_SECRET`(`openssl rand -base64 32`, 한 번 정하면 바꾸지 않음), 고정 IP 중계를 쓰면 `NICE_API_URL`. 없으면 이용자 화면의 성인 인증 버튼이 '준비 중'이고 아무도 새로 성인 인증할 수 없습니다. 운영 서버의 나가는 IP를 NICE에 등록하기 전에는 켜지 않습니다. 아래 '성인 인증(휴대폰 본인확인) 켜기' 참고
 - 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `FIRSTPAY_ENV=product`(실 MID·passKey로 바꿀 때), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_SUPPORT_EMAIL`(고객센터만 다른 주소로 둘 때)
 - KPN 심사 기간(실 MID 발급 전)에는 개발계 테스트 값(`FIRSTPAY_MX_ID=testcorp`, 개발자센터 공개 passKey, `FIRSTPAY_ENV` 비움)과 `FIRSTPAY_TEST_EMAILS`(심사용 TEST 계정)를 넣으면 그 계정과 관리자만 KPN 결제창을 볼 수 있고 실제로 청구되지 않습니다. 실 MID를 받으면 값을 바꾸고 `FIRSTPAY_ENV=product`로 둡니다. 카드사 심사는 사이트 하단 사업자 정보(상호·대표자·사업자등록번호·주소·유선 대표전화)도 확인하므로 `NEXT_PUBLIC_COMPANY_*`를 함께 채웁니다(빌드 때 들어가므로 다시 배포). 하단에는 전자상거래법이 요구하는 호스팅서비스 제공자 상호(시행령 제11조의4, `company.ts` 상수 `Vercel Inc.`)도 함께 나옵니다. 공정위 사업자정보 공개페이지 링크(시행규칙 제7조 제2항)는 대표자 개인 정보가 보여 2026-11-02에 뺐습니다.
 
@@ -139,13 +139,23 @@
 
 성인 인증은 청소년보호법 시행령 제17조 수단인 휴대폰 본인확인(NICE평가정보)으로만 하고, 확인 후 1년이 지나면 다시 확인합니다(설계: `docs/research/reports/드립챗 성인 인증 본인확인 전환 준비.md`, 로컬 파일).
 
-1. NICE 도입 문의 때 서면으로 확인합니다: 성인 AI 캐릭터 채팅 사이트 가입 가능 여부, 통합형 API의 서버 IP 등록 필요 여부(필요하면 Vercel Static IPs, Pro 프로젝트당 월 100달러), 요금·VAT·실패 건 과금, **CI 미수신·DI 수신** 구성, 테스트 키 시점.
-2. 계약 후 NICE API 포털에서 앱을 등록해 클라이언트 ID·시크릿·상품 ID를 받고, 본인확인 결과 수신 주소(returnurl)로 `https://areun.ai/api/identity/callback/nice`를 씁니다(앱이 `BETTER_AUTH_URL`로 만든다. 사이트 도메인 등록이 필요하면 함께 등록). 로그인 쿠키는 도메인마다 따로라 `drip-chat.vercel.app`에서 시작한 본인확인은 결과가 `areun.ai`로 돌아와 로그인부터 다시 하게 되고, 그 인증(유료 1건)은 반영되지 않습니다. 켜기 전에 예전 주소를 `areun.ai`로 넘기거나 본인확인을 `areun.ai`에서만 시작하게 합니다.
-3. 이 기능으로 개인정보처리방침과 청소년 보호 정책의 내용이 바뀌므로, 병합 전에 `src/components/legal/policies/privacy.ts`와 `youth.ts`의 `effectiveDate`를 반영일로 맞춥니다(`youth.ts`는 지금 공통 시행일을 쓰므로 필드를 더합니다). 위 환경 변수를 Vercel Production에 먼저 넣은 뒤, 이 기능이 병합된 `main` 커밋을 [운영 반영 워크플로](#운영-반영-워크플로-기본)로 반영합니다. 워크플로가 승격 전에 0017을 적용합니다. 배포는 만들어질 때의 환경 변수를 쓰므로, 이미 만들어진 배포 뒤에 값을 넣었다면 '환경 변수를 바꾼 뒤' 절차로 다시 배포합니다.
-4. 테스트 키로 실제 휴대폰 인증을 해 봅니다. 어댑터(`src/lib/identity/nice.ts`)는 공개 구현 사례를 따랐으므로 결과 필드(`resultcode`·`requestno`·`birthdate`·`di`), 콜백 쿼리(`token_version_id`·`enc_data`·`integrity_value`), 표준창 옵션(`authtype: "M"`, `popupyn: "N"`, `methodtype: "get"`)을 공식 개발가이드와 대조하고 다르면 고칩니다. 확인 화면: `/settings/safety` → 결과 표시, `/admin/adult` 본인확인 기록.
+- **계약**: 루덴스기술(문의번호 103417), NICE아이디 본인확인 표준창 휴대폰(CL703), 서비스 시작일 2026-11-06부터 과금(1년, 기본제공건수 소진·만료 때 NICE 관리 담당자가 연장 안내). 키(Client ID·Client Secret)는 2026-11-10 '본인확인 서비스 표준창 개발 안내' 메일로 받았고 비밀값이라 저장소·문서에 옮기지 않습니다. 개발 문의는 NICE 기술지원(02-2122-4873, niceid_support@nice.co.kr, 메일 제목에 서비스 종류 필수, 응답 코드와 Client ID를 함께).
+- **API**: NICE 통합인증 API v1.0(가이드 <https://auth-guide.niceid.co.kr/>). 서버가 `https://auth.niceid.co.kr/ido/intc/v1.0/auth/`의 `token`(24시간 유효, 인스턴스마다 다시 씀)·`url`·`result`를 부르고, 브라우저는 받은 표준창 주소(`nice.checkplus.co.kr`)로 갔다가 요청마다 다른 결과 주소 `https://areun.ai/api/identity/callback/nice/<요청 번호>?web_transaction_id=…`로 돌아옵니다. 결과 항목은 NICE 관리 시스템 설정을 따르며 2026-11-11 실측은 이름·생년월일·성별·내외국인·DI·통신사·휴대폰 번호이고 CI는 없습니다. 생년월일·DI만 쓰고 나머지는 저장하지 않습니다. 항목을 줄이거나 바꾸려면 NICE 관리 담당자에게 요청합니다.
+- **허용 IP**: 세 API 모두 NICE 포털에 등록한 서버 IP에서만 받습니다(아니면 응답 코드 1007). 등록은 계약 메일의 'NICE아이디 허용 IP설정' 링크(`b2b.niceid.co.kr`, 등록된 휴대폰 인증번호로 로그인) → '이용기관 서버 IP 주소 등록'에서 하고, 칸은 4개이며 더 필요하면 NICE 담당자에게 요청합니다. 가이드는 호스트 IP 또는 /24 대역 등록을 받고, AWS·Cloudflare 업체 IP는 별도 문의하라고 합니다. 2026-11-11 등록: 1번 칸 개발 맥 `121.131.107.39`(그 회선의 공인 IP가 바뀌면 다시 등록).
+- **운영 IP**: Vercel 함수는 나가는 IP가 고정되지 않으므로(Vercel은 IP 대역도 공개하지 않음) 둘 중 하나를 정한 뒤 켭니다.
+  - Vercel Static IPs: Pro 이상, 프로젝트당 월 $100 + Private Data Transfer(icn1 $0.197/GB). 리전마다 다른 고객과 함께 쓰는 IP 2개가 나오고, 켜면 이 프로젝트 함수의 모든 나가는 트래픽(DB·Venice·저장소 포함, Preview 포함)이 그 IP로 나가 전송량이 과금됩니다. 프로젝트 Settings → Networking → Advanced Networking → Static IPs → Configure Regions에서 icn1을 고르고(목록에 있는지 확인) IP 2개를 NICE에 등록한 뒤 재배포합니다. AWS 주소라 NICE에 먼저 문의합니다.
+  - 고정 IP 중계: 고정 공인 IP가 있는 작은 서버(AWS·Cloudflare가 아닌 국내 클라우드면 NICE 별도 문의가 없다)에 가이드의 'Proxy 서버 이용하는 기관에 대한 안내'대로 nginx가 `/ido`를 `https://auth.niceid.co.kr`로 넘기게 하고 `NICE_API_URL=https://<중계 주소>`를 넣습니다. NICE 호출만 지나가 전송량 부담이 없지만, 서버 관리(보안 업데이트·인증서·장애)를 직접 하고 `/ido/intc/v1.0/auth/` 밖의 경로는 막습니다.
+- **로그인 쿠키와 도메인**: 결과 주소는 `BETTER_AUTH_URL`(areun.ai) 기준입니다. `drip-chat.vercel.app`처럼 다른 주소에서 시작하면 돌아올 때 로그인이 없어 로그인 화면이 뜨고, 같은 계정으로 로그인하면 같은 결과 주소로 돌아와 반영됩니다(요청 10분 안).
+
+켜는 순서:
+
+1. 운영 IP 방법을 정하고, 그 IP를 NICE 포털에 등록합니다(Static IPs면 NICE 문의 회신 뒤).
+2. Vercel Production에 `IDENTITY_PROVIDER=nice`와 비밀값 `NICE_CLIENT_ID`·`NICE_CLIENT_SECRET`·`IDENTITY_HASH_SECRET`(중계를 쓰면 `NICE_API_URL`도)을 사용자가 직접 넣습니다. 비밀값은 클립보드로 넣습니다: `pbpaste | vercel env add NICE_CLIENT_SECRET production --force --sensitive --yes`(나머지도 이름만 바꿔 같은 방법, `IDENTITY_PROVIDER`는 `printf nice | vercel env add IDENTITY_PROVIDER production --force --yes`).
+3. 이 기능으로 개인정보처리방침과 청소년 보호 정책이 바뀌므로, 병합 전에 `src/components/legal/policies/privacy.ts`와 `youth.ts`의 `effectiveDate`를 반영일로 맞춥니다(`youth.ts`는 지금 공통 시행일을 쓰므로 필드를 더합니다). 클로즈베타 외부 이용자가 있으므로 공지 여부도 이때 정합니다. 그다음 이 기능이 병합된 `main` 커밋을 [운영 반영 워크플로](#운영-반영-워크플로-기본)로 반영합니다. 워크플로가 승격 전에 0017을 적용합니다. 배포는 만들어질 때의 환경 변수를 쓰므로, 이미 만들어진 배포 뒤에 값을 넣었다면 '환경 변수를 바꾼 뒤' 절차로 다시 배포합니다.
+4. 운영에서 실제 휴대폰으로 한 번 인증합니다(1건 과금). `/settings/safety` → 결과 표시, `/admin/adult` 본인확인 기록, `vercel logs --deployment <dpl id> --level error`에 `[identity]` 오류(특히 1007)가 없는지 봅니다.
 5. 예전 관리자 승인 계정(`/admin/adult`의 '예전 승인(무효)')에게 다시 인증해 달라는 공지·알림을 보냅니다. 예전 출생연도 신청 표(`adult_verifications`)와 `user.adult_verified`는 분쟁 대비로 30일 둔 뒤 별도 마이그레이션으로 지웁니다(처리방침도 그때 확인).
 
-로컬에서는 `IDENTITY_PROVIDER=mock`이면 `/identity/mock` 모의 화면에서 생년월일·DI를 골라 흐름(성인 판정·만 19세 미만 거절·같은 DI 다른 계정 거절·1년 만료)을 확인합니다. 운영 빌드에서는 모의 업체가 꺼집니다.
+로컬에서 실제 NICE로 확인하려면 그 맥의 공인 IP(`curl -4 https://api.ipify.org`)를 위 포털에 등록하고, 스크래치 env 파일(저장소 밖)에 `IDENTITY_PROVIDER=nice`와 키를 넣어 개발 서버를 띄웁니다. 결과 주소가 `http://localhost:<포트>`여도 됩니다(2026-11-11 확인). 인증 1건마다 과금되니 성공 확인은 최소로 하고, 닫기(취소)는 과금 없이 확인합니다. 키 없이 흐름만 볼 때는 `IDENTITY_PROVIDER=mock`이면 `/identity/mock` 모의 화면에서 생년월일·DI를 골라 흐름(성인 판정·만 19세 미만 거절·같은 DI 다른 계정 거절·1년 만료)을 확인합니다. 운영 빌드에서는 모의 업체가 꺼집니다.
 
 ### 시드 이미지 교체
 

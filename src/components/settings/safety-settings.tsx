@@ -50,8 +50,15 @@ export function AdultToggle({ initial, adultVerified }: { initial: boolean; adul
   );
 }
 
-/** 업체 본인확인 창으로 폼을 보낸다(같은 창에서 이동) */
+/** 업체 본인확인 창으로 간다(같은 창에서 이동). GET은 주소로 이동하고 POST는 폼을 보낸다 */
 function submitProviderForm(form: ProviderForm) {
+  if (form.method === "GET") {
+    // GET 폼은 action의 기존 쿼리를 지우므로 주소에 직접 붙여 이동한다.
+    const url = new URL(form.action, window.location.href);
+    for (const [name, value] of Object.entries(form.fields)) url.searchParams.set(name, value);
+    window.location.assign(url.toString());
+    return;
+  }
   const el = document.createElement("form");
   el.method = form.method.toLowerCase();
   el.action = form.action;

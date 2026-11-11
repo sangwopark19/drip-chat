@@ -6,7 +6,7 @@ import type { IdentityProvider } from "./types";
 
 /**
  * 지금 쓰는 본인확인 업체. `IDENTITY_PROVIDER`가 없거나 설정이 모자라면 null이고, 화면은 '준비 중'으로 막는다.
- * - nice: NICE평가정보 휴대폰본인확인(NICE_CLIENT_ID·NICE_CLIENT_SECRET·NICE_PRODUCT_ID 필요)
+ * - nice: NICE평가정보 본인확인 표준창(휴대폰, NICE_CLIENT_ID·NICE_CLIENT_SECRET 필요. 서버 IP를 NICE에 등록해야 한다)
  * - mock: 로컬 개발용 모의 본인확인(운영 빌드에서는 꺼진다)
  */
 export function activeIdentityProvider(): IdentityProvider | null {

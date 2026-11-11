@@ -86,7 +86,7 @@ export function decideVerificationOutcome(input: {
 }
 
 /** 결과 화면에 쓰는 상태 값(콜백이 ?verify=로 넘긴다) */
-export const VERIFY_RESULTS = ["verified", "minor", "duplicate", "mismatch", "failed", "expired"] as const;
+export const VERIFY_RESULTS = ["verified", "minor", "duplicate", "mismatch", "cancelled", "failed", "expired"] as const;
 export type VerifyResult = (typeof VERIFY_RESULTS)[number];
 
 export const VERIFY_RESULT_MESSAGES: Record<VerifyResult, { title: string; body: string; tone: "success" | "error" }> = {
@@ -102,6 +102,7 @@ export const VERIFY_RESULT_MESSAGES: Record<VerifyResult, { title: string; body:
     body: "이 계정은 처음 성인 인증한 본인 명의로만 다시 인증할 수 있어요.",
     tone: "error",
   },
+  cancelled: { title: "본인확인을 취소했어요", body: "성인 인증을 하려면 휴대폰 본인확인을 처음부터 다시 해 주세요.", tone: "error" },
   failed: { title: "본인확인을 마치지 못했어요", body: "본인확인 창에서 끝까지 진행했는지 확인한 뒤 다시 시도해 주세요.", tone: "error" },
   expired: { title: "본인확인 시간이 지났어요", body: "10분 안에 끝내야 해요. 처음부터 다시 시도해 주세요.", tone: "error" },
 };

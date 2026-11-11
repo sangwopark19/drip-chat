@@ -32,6 +32,8 @@ export function LoginForm({ next, google }: { next: string; google: boolean }) {
       return;
     }
     trackEvent("login", { method: "email" });
+    // 본인확인 결과 주소(/api/…)처럼 화면이 아닌 곳은 전체 이동으로 연다.
+    if (next.startsWith("/api/")) return void window.location.assign(next);
     router.push(next);
     router.refresh();
   }
