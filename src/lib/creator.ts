@@ -133,8 +133,8 @@ export async function grantStars(
   });
 }
 
-export async function spendStars(userId: string, amount: number, type: StarTxType, description: string) {
-  return db.transaction(async (tx) => {
+export async function spendStars(userId: string, amount: number, type: StarTxType, description: string, executor: Executor = db) {
+  return executor.transaction(async (tx) => {
     const [row] = await tx
       .update(user)
       .set({ stars: sql`${user.stars} - ${amount}` })

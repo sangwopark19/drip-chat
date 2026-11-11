@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { adultVerifications, aiModels, imageModels, user } from "@/db/schema";
-import { currentAdmin, NOT_ADMIN } from "@/lib/actions/admin-guard";
+import { currentAdmin, logAdminAction, NOT_ADMIN } from "@/lib/actions/admin-guard";
 import { MODEL_BADGES } from "@/lib/actions/admin-options";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { syncVeniceModels, type VeniceSyncResult } from "@/lib/ai/venice-catalog";
@@ -152,20 +152,32 @@ export async function setAdultVerified(
   const { verified } = parsed.data;
   const target = "email" in parsed.data ? eq(sql`lower(${user.email})`, parsed.data.email) : eq(user.id, parsed.data.userId);
 
-  const [row] = await db
-    .update(user)
-    // 인증을 해제하면 성인 콘텐츠 표시 설정도 함께 끈다.
-    .set(verified ? { adultVerified: true } : { adultVerified: false, showAdult: false })
-    .where(target)
-    .returning({ id: user.id, name: user.name, email: user.email, adultVerified: user.adultVerified });
+  // 기록을 남기지 못하면 인증도 바꾸지 않는다. 신청 없이 켜면 누가 켰는지가 이 기록에만 남는다.
+  let row: { id: string; name: string; email: string; adultVerified: boolean } | null;
+  try {
+    row = await db.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(user)
+        // 인증을 해제하면 성인 콘텐츠 표시 설정도 함께 끈다.
+        .set(verified ? { adultVerified: true } : { adultVerified: false, showAdult: false })
+        .where(target)
+        .returning({ id: user.id, name: user.name, email: user.email, adultVerified: user.adultVerified });
+      if (!updated) return null;
+      if (verified) {
+        await tx
+          .update(adultVerifications)
+          .set({ status: "approved", note: "운영자 직접 승인", reviewedBy: admin.id, reviewedAt: new Date() })
+          .where(and(eq(adultVerifications.userId, updated.id), eq(adultVerifications.status, "pending")));
+      }
+      await logAdminAction(admin, "user", updated.id, verified ? "adult_verified" : "adult_unverified", "", tx);
+      return updated;
+    });
+  } catch (err) {
+    console.error("[admin:adult]", err);
+    return fail("처리하지 못했어요");
+  }
   if (!row) return fail("해당 사용자를 찾을 수 없어요");
 
-  if (verified) {
-    await db
-      .update(adultVerifications)
-      .set({ status: "approved", note: "운영자 직접 승인", reviewedBy: admin.id, reviewedAt: new Date() })
-      .where(and(eq(adultVerifications.userId, row.id), eq(adultVerifications.status, "pending")));
-  }
   await notify(row.id, {
     type: "system",
     title: verified ? "성인 인증이 완료되었어요" : "성인 인증이 해제되었어요",
