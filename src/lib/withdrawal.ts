@@ -15,6 +15,7 @@ import {
 import { removeBillingCards } from "@/lib/billing-cards";
 import { WITHDRAWAL_GRACE_DAYS, WITHDRAWN_CREATOR_ID } from "@/lib/config";
 import { emailHash } from "@/lib/email-hash";
+import { queueStorageFolders, roomStorageFolder, userStorageFolders } from "@/lib/storage-cleanup";
 
 /*
  * 회원 탈퇴(정책안: 30일 탈퇴 대기). 탈퇴를 신청하면 바로 지우지 않고 WITHDRAWAL_GRACE_DAYS 동안 기다린다.
@@ -23,6 +24,7 @@ import { emailHash } from "@/lib/email-hash";
  * - 기간이 지나면 매일 정기 작업이 계정을 지운다. 다른 이용자의 대화방이나 정산 기록이 걸린 캐릭터는 설정을 비운
  *   '삭제된 캐릭터'로 남겨 시스템 계정(WITHDRAWN_CREATOR_ID)에 넘기고, 나머지는 계정과 함께 지워진다.
  *   정산 신청·수익 기록은 국세기본법 보존 기간 동안 회원 연결만 끊고 남는다(외래 키 set null).
+ *   계정이 올린 파일(업로드·AI 이미지)과 계정 대화방의 음성 파일은 지울 대기열에 쌓아 정기 작업이 저장소에서 지운다(lib/storage-cleanup.ts).
  */
 
 const DAY_MS = 86_400_000;
@@ -105,6 +107,7 @@ const TOMBSTONE = {
 /**
  * 대기가 끝난 계정 하나를 지운다. 그사이 철회했거나 이미 지웠으면 false.
  * 캐릭터 중 다른 이용자의 대화방이나 정산 기록이 걸린 것만 비워서 남기고, 나머지는 계정과 함께 cascade로 지워진다.
+ * 저장소 파일은 같은 트랜잭션에서 폴더째 지울 대기열에 쌓는다(남긴 캐릭터는 이미지 주소를 비워 쓰는 곳이 없다).
  */
 export async function purgeWithdrawnAccount(userId: string, now = new Date()) {
   await removeBillingCards(userId).catch((err: unknown) => console.error("[withdrawal] 자동 충전 카드 삭제", err));
@@ -136,6 +139,10 @@ export async function purgeWithdrawnAccount(userId: string, now = new Date()) {
       await tx.delete(characterUpdates).where(inArray(characterUpdates.characterId, ids));
       await tx.update(characters).set(TOMBSTONE).where(inArray(characters.id, ids));
     }
+
+    // 계정과 함께 지워지는 대화방은 모두 이 계정의 방이다(다른 이용자의 방이 걸린 캐릭터는 위에서 남겼다).
+    const rooms = await tx.select({ id: chatRooms.id }).from(chatRooms).where(eq(chatRooms.userId, userId));
+    await queueStorageFolders(tx, [...userStorageFolders(userId), ...rooms.map((r) => roomStorageFolder(r.id))]);
 
     // 같은 이메일의 즉시 재가입을 막기 위해 해시와 사유만 남긴다 (REJOIN_BLOCK_DAYS 뒤 정기 작업이 지운다).
     await tx

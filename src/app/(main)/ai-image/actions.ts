@@ -13,6 +13,7 @@ import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { getWallet } from "@/lib/points";
 import { LIBRARY_LIMIT, listMyImages, workspaceBatches, type ImageBatch, type LibraryImage } from "@/lib/queries/images";
 import { getCurrentUser } from "@/lib/session";
+import { queueStorageDeletion } from "@/lib/storage-cleanup";
 import { DRAFT_LIMITS, withImageCodes } from "@/lib/validation/character";
 
 const uuid = z.uuid();
@@ -42,7 +43,7 @@ export async function rateImage(input: z.input<typeof rateSchema>): Promise<Acti
   return ok(undefined);
 }
 
-/** 라이브러리에서 이미지 삭제 (차감된 드립은 돌려주지 않는다) */
+/** 라이브러리에서 이미지 삭제 (차감된 드립은 돌려주지 않는다). 캐릭터·대화방이 쓰지 않는 파일은 정기 작업이 저장소에서 지운다 */
 export async function deleteImages(ids: string[]): Promise<ActionResult<{ deleted: number }>> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
@@ -51,7 +52,8 @@ export async function deleteImages(ids: string[]): Promise<ActionResult<{ delete
   const removed = await db
     .delete(imageGenerations)
     .where(and(eq(imageGenerations.userId, current.id), inArray(imageGenerations.id, parsed.data)))
-    .returning({ id: imageGenerations.id });
+    .returning({ url: imageGenerations.url });
+  await queueStorageDeletion(db, removed.map((r) => r.url));
   refresh();
   return ok({ deleted: removed.length });
 }

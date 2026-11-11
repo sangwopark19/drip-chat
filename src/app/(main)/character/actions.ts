@@ -31,6 +31,7 @@ import { pairingFromTaxonomy } from "@/lib/pairing";
 import { rateLimit } from "@/lib/rate-limit";
 import { announceUpdate, reviewCharacter } from "@/lib/review";
 import { getCurrentUser } from "@/lib/session";
+import { draftImageUrls, droppedUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
 import {
   changedFields,
   checkDraft,
@@ -54,6 +55,8 @@ const DRAFT_HISTORY_DAYS = 365;
 /** 공개 중인 캐릭터의 수정 초안 표시 (character_drafts.data 안의 메타 키) */
 const REVISION_KEY = "_revision";
 const REVISION_SQL = sql.raw(`'${REVISION_KEY}'`);
+/** 임시 저장 내역(에디터 폼)의 이미지 목록 */
+const DRAFT_IMAGES = sql<unknown>`${characterDrafts.data}->'images'`;
 
 const CONFLICT_MESSAGE = "다른 곳에서 먼저 수정됐어요\n새로고침 후 다시 시도해 주세요";
 
@@ -259,6 +262,8 @@ export async function saveCharacter(
           .where(eq(characters.id, targetId))
           .returning({ id: characters.id, status: characters.status, publishedAt: characters.publishedAt, createdAt: characters.createdAt, updatedAt: characters.updatedAt });
         characterId = row.id;
+        // 바꾸거나 뺀 이미지는 정기 작업이 저장소에서 지운다(임시 저장 내역·다른 캐릭터·앨범이 아직 쓰면 남긴다).
+        await queueStorageDeletion(tx, droppedUrls(existing.images.map((i) => i.url), values.images.map((i) => i.url)));
         if (isUpdate) {
           const [update] = await tx
             .insert(characterUpdates)
@@ -348,21 +353,24 @@ async function saveSnapshot(userId: string, characterId: string | null, draft: C
   if (opts.revision) data[REVISION_KEY] = true;
   await db.insert(characterDrafts).values({ userId, characterId, name: draft.name.slice(0, 40), data });
   const cutoff = new Date(Date.now() - DRAFT_HISTORY_DAYS * 86_400_000);
-  await db.delete(characterDrafts).where(and(eq(characterDrafts.userId, userId), lt(characterDrafts.updatedAt, cutoff)));
+  const expired = await db
+    .delete(characterDrafts)
+    .where(and(eq(characterDrafts.userId, userId), lt(characterDrafts.updatedAt, cutoff)))
+    .returning({ images: DRAFT_IMAGES });
   const overflow = await db
     .select({ id: characterDrafts.id })
     .from(characterDrafts)
     .where(eq(characterDrafts.userId, userId))
     .orderBy(desc(characterDrafts.updatedAt))
     .offset(DRAFT_HISTORY_MAX);
-  if (overflow.length) {
-    await db.delete(characterDrafts).where(
-      inArray(
-        characterDrafts.id,
-        overflow.map((r) => r.id),
-      ),
-    );
-  }
+  const trimmed = overflow.length
+    ? await db
+        .delete(characterDrafts)
+        .where(inArray(characterDrafts.id, overflow.map((r) => r.id)))
+        .returning({ images: DRAFT_IMAGES })
+    : [];
+  // 지운 내역에만 있던 이미지(편집 중 올렸다 뺀 그림 등)는 정기 작업이 저장소에서 지운다.
+  await queueStorageDeletion(db, [...expired, ...trimmed].flatMap((r) => draftImageUrls(r.images)));
 }
 
 export type DraftSnapshotItem = {
@@ -426,8 +434,9 @@ export async function deleteDraftSnapshot(id: string): Promise<ActionResult> {
   const removed = await db
     .delete(characterDrafts)
     .where(and(eq(characterDrafts.id, id), eq(characterDrafts.userId, current.id)))
-    .returning({ id: characterDrafts.id });
+    .returning({ images: DRAFT_IMAGES });
   if (!removed.length) return fail("임시 저장 내역을 찾을 수 없어요");
+  await queueStorageDeletion(db, draftImageUrls(removed[0].images));
   refresh();
   return ok(undefined);
 }
