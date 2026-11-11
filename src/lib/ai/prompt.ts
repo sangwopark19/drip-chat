@@ -1,5 +1,6 @@
 import type { CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
+import { characterReplyLimits } from "@/lib/ai/reply-limits";
 import { COVER_LABEL, fillPlaceholders, parseShortcut, statusTag, withoutShortcut } from "@/lib/chat-format";
 import { LOREBOOK_MAX_ENTRIES, LOREBOOK_SCAN_MESSAGES, OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
@@ -152,12 +153,24 @@ function personaGenderRule(name: string, gender: string | undefined, reminder = 
  * 답변 분량 지시. 문단 수로 지시하면 모델이 문단을 짧게 써서 단계를 올려도 길이가 잘 늘지 않았다
  * ('아주 길게'(8문단 이상)도 Gemini 3.8 Flash 844자, 2026-10-26 scripts/reply-probe.ts 실측). 그래서 출력량 배수의 목표 글자 수로 지시한다.
  */
-function lengthRule(chars: number, template: SystemTemplate) {
+function lengthRule(chars: number, template: SystemTemplate, characterPrompt: string) {
+  const limit = lengthLimit(chars, characterPrompt);
+  if (limit) {
+    return `- 본문(상태 태그·이미지 코드 제외)은 공백 포함 ${limit}로 쓴다. 이것은 상한이며 최소 분량이나 채워야 할 목표가 아니다. 필요한 반응만 짧고 완결되게 쓰고, 상한을 채우려고 행동·속마음·대사를 덧붙이지 않는다.`;
+  }
   const fill =
     template === "roleplay"
       ? "대사 중심을 지키되 한두 마디로 끝내지 말고, 캐릭터의 말과 짧은 반응·속마음을 이어 가며 이 분량을 채운다."
       : "대사만 짧게 주고받지 말고 행동·표정·감각·주변 묘사와 캐릭터의 속마음을 장면마다 충분히 풀어 써서 이 분량을 채운다.";
   return `- 본문(상태 태그 제외)은 공백 포함 ${lengthRange(chars)}로 쓴다. ${fill}`;
+}
+
+/** 작품의 더 짧은 상한은 시스템 프롬프트와 매 턴 리마인더에서 똑같이 적용한다. */
+function lengthLimit(chars: number, characterPrompt: string) {
+  const limits = characterReplyLimits(characterPrompt, chars);
+  if (!limits) return undefined;
+  const sentences = limits.maxSentences ? `·총 ${limits.maxSentences}문장 이내` : "";
+  return `${limits.maxChars.toLocaleString("ko-KR")}자 이내${sentences}`;
 }
 
 /** 목표 글자 수의 ±10% 범위를 50자 단위로 (예: 1,350~1,650자) */
@@ -342,7 +355,7 @@ export function buildSystemPrompt(input: PromptInput): string {
       template === "simulation"
         ? "- 여러 등장인물이 나오는 이야기다. 서술자로서 캐릭터 상세 설정의 세계관과 등장인물을 활용해 장면을 진행하고, 장면에 나오는 여러 인물의 대사와 행동을 함께 서술한다. 대사마다 누가 말하는지 드러나게 쓴다."
         : "",
-      replyChars ? lengthRule(replyChars, template) : "",
+      replyChars ? lengthRule(replyChars, template, character.systemPrompt) : "",
       `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
       `- 마지막 사용자 메시지 뒤에 붙는 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(관련 설정·떠올린 기억·특별 지시)다. ${withJosa(userName, "가")} 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
     ]
@@ -420,11 +433,14 @@ export function withFormatReminder(
     placement?: ContextPlacement;
     /** 목표 본문 글자 수 (buildSystemPrompt의 replyChars와 같은 값) */
     replyChars?: number;
+    /** 작품의 더 짧은 응답 상한을 시스템 프롬프트와 일치시킨다. */
+    characterPrompt?: string;
   } = {},
 ): ModelTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
   if (index < 0) return turns;
   const emotions = emotionLabels(images);
+  const limit = options.replyChars ? lengthLimit(options.replyChars, options.characterPrompt ?? "") : undefined;
   const rules = [
     '답변 첫 줄에 <status date="…" location="…" emotion="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문',
     emotions.length > 1 ? `emotion은 ${emotions.join("·")} 중 하나를 그대로` : "",
@@ -433,7 +449,9 @@ export function withFormatReminder(
       : options.photos
         ? '사진을 보여 주는 장면일 때만 태그에 photo="…" 추가'
         : "",
-    options.replyChars ? `본문은 공백 포함 ${lengthRange(options.replyChars)}` : "",
+    options.replyChars
+      ? `본문은 공백 포함 ${limit ?? lengthRange(options.replyChars)}${limit ? " (상한이며 최소 분량이 아님)" : ""}`
+      : "",
   ].filter(Boolean);
   const context = options.context?.trim() ? `${CONTEXT_OPEN}\n${options.context.trim()}\n${CONTEXT_CLOSE}` : "";
   const tail = [context, `(형식: ${rules.join(", ")})`].filter(Boolean).join("\n\n");

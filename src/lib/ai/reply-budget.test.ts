@@ -116,3 +116,38 @@ describe("답변 분량 지시", () => {
     }
   });
 });
+
+describe("작품의 짧은 본문 상한", () => {
+  const characterPrompt = "이미지 한 줄 다음 본문은 합계 320자 이내·총 3문장 이내·짧은 문단 1~2개다.";
+
+  it("시스템 프롬프트에서 작품 상한과 충돌하는 최소 분량·채우기 지시를 제거한다", () => {
+    for (const storyMode of [false, true]) {
+      const system = buildSystemPrompt({
+        character: { ...character, systemPrompt: characterPrompt },
+        replyChars: replyTargetChars("gemini-3-8-flash", 1),
+        adultLevel: null,
+        storyMode,
+      });
+      assert.match(system, /본문.*320자 이내.*3문장 이내/);
+      assert.doesNotMatch(system, /1,550~1,850자|이 분량을 채운다/);
+    }
+  });
+
+  for (const placement of ["user", "system"] as const) {
+    it(`${placement} 리마인더도 같은 작품 상한을 적용하며 원래 입력을 보존한다`, () => {
+      const ask = "붙잡거나 질문하지 말고 짧게 인사해 줘.";
+      const turns = [{ role: "user", content: ask }] as const;
+      const result = withFormatReminder([...turns], character.images, {
+        replyChars: 1700,
+        characterPrompt,
+        placement,
+      });
+      const reminder = result.at(-1)!.content;
+      assert.match(reminder, /320자 이내.*3문장 이내/);
+      assert.doesNotMatch(reminder, /1,550~1,850자/);
+      assert.equal(turns[0].content, ask);
+      if (placement === "system") assert.equal(result[0].content, ask);
+      else assert.ok(result[0].content.startsWith(ask + "\n\n"));
+    });
+  }
+});
