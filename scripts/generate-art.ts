@@ -86,7 +86,7 @@ function buildJobs(): Job[] {
   const jobs: Job[] = [];
   for (const [slug, art] of Object.entries(CHARACTER_ART)) {
     const spicy = Boolean(art.spicy);
-    const scene = `${STYLE} ${art.base} Vertical 3:4 composition with the face in the upper third.`;
+    const scene = `${art.style ?? STYLE} ${art.base} Vertical 3:4 composition with the face in the upper third.`;
     if (!art.emotions?.length) {
       jobs.push({ id: characterImagePath(slug, "cover"), prompt: `${scene} This is a vertical web novel cover thumbnail. ${coverPrompt(art)}`, aspect: "3:4", spicy, size: PORTRAIT });
       continue;
