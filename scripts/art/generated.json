@@ -24,8 +24,8 @@
     "at": "2026-10-26T09:32:17.680Z"
   },
   "/images/preference/gl.webp": {
-    "model": "gpt-image-2-5-flare",
-    "at": "2026-11-05T08:41:43.073Z"
+    "model": "grok-imagine-image-2-0",
+    "at": "2026-11-11T05:47:19.044Z"
   },
   "/images/preference/hl.webp": {
     "model": "gpt-image-2-5-flare",
@@ -51,6 +51,10 @@
     "model": "gpt-image-2-5-flare-edit",
     "at": "2026-10-26T09:34:04.191Z"
   },
+  "/seed/banners/featured-gl.webp": {
+    "model": "grok-imagine-image-2-0",
+    "at": "2026-11-11T05:47:09.577Z"
+  },
   "/seed/banners/featured-hl.webp": {
     "model": "gpt-image-2-5-flare-edit",
     "at": "2026-10-26T09:32:40.818Z"
@@ -70,6 +74,46 @@
   "/seed/characters/arche-dungeon/cover.webp": {
     "model": "gpt-image-2",
     "at": "2026-10-15T04:00:15.818Z"
+  },
+  "/seed/characters/band-guitarist/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:45:00.501Z"
+  },
+  "/seed/characters/band-guitarist/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-11-11T05:44:28.954Z"
+  },
+  "/seed/characters/band-guitarist/flustered.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:44:58.842Z"
+  },
+  "/seed/characters/band-guitarist/singing.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:44:58.727Z"
+  },
+  "/seed/characters/band-guitarist/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:44:52.291Z"
+  },
+  "/seed/characters/bar-owner/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:46:02.886Z"
+  },
+  "/seed/characters/bar-owner/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-11-11T05:45:35.029Z"
+  },
+  "/seed/characters/bar-owner/flustered.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:46:04.426Z"
+  },
+  "/seed/characters/bar-owner/sad.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:46:33.859Z"
+  },
+  "/seed/characters/bar-owner/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:46:02.933Z"
   },
   "/seed/characters/bartender-dohyun/cover.webp": {
     "model": "grok-imagine-quality-edit",
@@ -171,6 +215,26 @@
     "model": "gpt-image-2-5-flare-edit",
     "at": "2026-10-26T09:32:40.391Z"
   },
+  "/seed/characters/firefighter-housemate/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:48:05.915Z"
+  },
+  "/seed/characters/firefighter-housemate/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-11-11T05:45:38.891Z"
+  },
+  "/seed/characters/firefighter-housemate/sad.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:48:13.618Z"
+  },
+  "/seed/characters/firefighter-housemate/sleepy.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:48:03.506Z"
+  },
+  "/seed/characters/firefighter-housemate/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:48:05.372Z"
+  },
   "/seed/characters/fox-teahouse/cover.webp": {
     "model": "grok-imagine-quality-edit",
     "at": "2026-10-15T04:05:35.647Z"
@@ -230,6 +294,26 @@
   "/seed/characters/han-doyoon/smile.webp": {
     "model": "grok-imagine-quality-edit",
     "at": "2026-10-15T04:05:27.211Z"
+  },
+  "/seed/characters/harbor-boss/angry.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:47:29.327Z"
+  },
+  "/seed/characters/harbor-boss/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:47:07.703Z"
+  },
+  "/seed/characters/harbor-boss/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-11-11T05:45:36.720Z"
+  },
+  "/seed/characters/harbor-boss/sad.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:47:36.057Z"
+  },
+  "/seed/characters/harbor-boss/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:47:38.361Z"
   },
   "/seed/characters/idol-leader/cover.webp": {
     "model": "gpt-image-2-5-flare-edit",
@@ -351,6 +435,26 @@
     "model": "grok-imagine-quality-edit",
     "at": "2026-10-15T05:20:23.698Z"
   },
+  "/seed/characters/northern-duchess/angry.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:47:00.557Z"
+  },
+  "/seed/characters/northern-duchess/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:46:30.768Z"
+  },
+  "/seed/characters/northern-duchess/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-11-11T05:45:35.613Z"
+  },
+  "/seed/characters/northern-duchess/flustered.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:46:36.029Z"
+  },
+  "/seed/characters/northern-duchess/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:46:59.531Z"
+  },
   "/seed/characters/nun-margarita/cover.webp": {
     "model": "grok-imagine-quality-edit",
     "at": "2026-10-15T05:20:02.973Z"
@@ -390,6 +494,66 @@
   "/seed/characters/otaku-neighbor/shy.webp": {
     "model": "gpt-image-2-5-flare-edit",
     "at": "2026-10-26T09:35:01.070Z"
+  },
+  "/seed/characters/returned-architect/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:50:23.619Z"
+  },
+  "/seed/characters/returned-architect/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-11-11T05:49:49.667Z"
+  },
+  "/seed/characters/returned-architect/flustered.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:50:17.249Z"
+  },
+  "/seed/characters/returned-architect/sad.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:50:18.068Z"
+  },
+  "/seed/characters/returned-architect/smile.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:50:15.389Z"
+  },
+  "/seed/characters/rival-team-lead/angry.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:43:13.277Z"
+  },
+  "/seed/characters/rival-team-lead/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:43:15.795Z"
+  },
+  "/seed/characters/rival-team-lead/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-11-11T05:42:46.427Z"
+  },
+  "/seed/characters/rival-team-lead/flustered.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:43:10.865Z"
+  },
+  "/seed/characters/rival-team-lead/smirk.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:43:11.824Z"
+  },
+  "/seed/characters/secret-actress/cover.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:47:45.413Z"
+  },
+  "/seed/characters/secret-actress/default.webp": {
+    "model": "gpt-image-2-5-flare",
+    "at": "2026-11-11T05:45:37.509Z"
+  },
+  "/seed/characters/secret-actress/elegant.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:47:38.240Z"
+  },
+  "/seed/characters/secret-actress/laugh.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:47:58.127Z"
+  },
+  "/seed/characters/secret-actress/sad.webp": {
+    "model": "gpt-image-2-5-flare-edit",
+    "at": "2026-11-11T05:48:02.641Z"
   },
   "/seed/characters/sentinel-five/cover.webp": {
     "model": "gpt-image-2-5-flare",
