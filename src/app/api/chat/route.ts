@@ -363,6 +363,7 @@ export async function POST(req: Request) {
         context,
         placement: contextPlacement(model.id),
         replyChars,
+        characterPrompt: character.systemPrompt,
       }),
       // 턴 문맥을 따로 보내는 모델은 서버가 만든 system 메시지가 들어간다. 저장된 메시지는 user·assistant로만 들어간다.
       allowSystemInMessages: true,
