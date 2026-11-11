@@ -92,3 +92,30 @@ export function activeTabHref(tabs: DiscoverTab[], pathname: string): string | n
   const tab = tabs.find((t) => t.event && tabMatches(t, path)) ?? tabs.find((t) => !t.event && tabMatches(t, path));
   return tab?.href ?? null;
 }
+
+// ── 태그 여러 개 고르기 (/tags) ─────────────────────────────────────────
+
+/** 한 번에 고를 수 있는 태그 수 */
+export const MAX_SELECTED_TAGS = 5;
+
+/** ?selected=a,b 값 → 고른 태그 목록 (빈 값·30자 넘는 값·중복 제외, 최대 MAX_SELECTED_TAGS개) */
+export function parseSelectedTags(raw: unknown) {
+  const value = typeof raw === "string" ? raw : "";
+  const list = value
+    .split(",")
+    .map((t) => t.trim())
+    .filter((t) => t && t.length <= 30);
+  return [...new Set(list)].slice(0, MAX_SELECTED_TAGS);
+}
+
+/**
+ * 태그 조합 주소. 칩마다 다른 조합으로 이어져 주소가 사실상 끝없이 늘어나므로
+ * robots.txt(app/robots.ts)가 `/tags?`를 막고, 조합 링크에는 rel="nofollow"를 단다.
+ */
+export function tagsHref(selected: string[], sort?: string) {
+  const qs = new URLSearchParams();
+  if (selected.length) qs.set("selected", selected.join(","));
+  if (sort && sort !== "popular" && selected.length) qs.set("sort", sort);
+  const s = qs.toString();
+  return s ? `/tags?${s}` : "/tags";
+}

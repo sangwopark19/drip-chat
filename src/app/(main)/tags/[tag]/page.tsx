@@ -4,6 +4,7 @@ import { Layers } from "lucide-react";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { FilterChips, pickParams } from "@/components/discover/filter-chips";
 import { CharacterGrid, GridSkeleton } from "@/components/discover/section";
+import { tagsHref } from "@/lib/discover";
 import { PAIRING_FILTER_OPTIONS } from "@/lib/pairing";
 import { listCharacters, type CharacterSort } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
@@ -36,7 +37,8 @@ async function TagList(props: Pick<PageProps<"/tags/[tag]">, "params" | "searchP
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-xl font-bold">#{tag}</h1>
         <Link
-          href={`/tags?selected=${encodeURIComponent(tag)}`}
+          href={tagsHref([tag])}
+          rel="nofollow"
           className="flex items-center gap-1 rounded-full border border-border/70 px-3 py-1 text-xs text-muted-foreground hover:text-foreground"
         >
           <Layers className="size-3.5" />

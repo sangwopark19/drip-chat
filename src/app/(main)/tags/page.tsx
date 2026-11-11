@@ -6,14 +6,12 @@ import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { FilterChips } from "@/components/discover/filter-chips";
 import { CharacterGrid, GridSkeleton } from "@/components/discover/section";
 import { Skeleton } from "@/components/ui/skeleton";
+import { MAX_SELECTED_TAGS, parseSelectedTags, tagsHref } from "@/lib/discover";
 import { listCharacters, popularTags, primaryTags, type CharacterSort } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "태그" };
-
-/** 한 번에 고를 수 있는 태그 수 */
-const MAX_SELECTED = 5;
 
 const SORTS: Record<string, CharacterSort> = { popular: "popular", likes: "likes", new: "new" };
 const SORT_OPTIONS = [
@@ -41,26 +39,9 @@ export default function TagsPage(props: PageProps<"/tags">) {
   );
 }
 
-function parseSelected(raw: unknown) {
-  const value = typeof raw === "string" ? raw : "";
-  const list = value
-    .split(",")
-    .map((t) => t.trim())
-    .filter((t) => t && t.length <= 30);
-  return [...new Set(list)].slice(0, MAX_SELECTED);
-}
-
-function tagsHref(selected: string[], sort?: string) {
-  const qs = new URLSearchParams();
-  if (selected.length) qs.set("selected", selected.join(","));
-  if (sort && sort !== "popular" && selected.length) qs.set("sort", sort);
-  const s = qs.toString();
-  return s ? `/tags?${s}` : "/tags";
-}
-
 async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">["searchParams"] }) {
   const sp = await searchParams;
-  const selected = parseSelected(sp.selected);
+  const selected = parseSelectedTags(sp.selected);
   const sortKey = typeof sp.sort === "string" && sp.sort in SORTS ? sp.sort : "popular";
   const viewer = await getCurrentUser();
 
@@ -71,7 +52,7 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
   ]);
 
   const toggle = (name: string) => {
-    const next = selected.includes(name) ? selected.filter((t) => t !== name) : [...selected, name].slice(-MAX_SELECTED);
+    const next = selected.includes(name) ? selected.filter((t) => t !== name) : [...selected, name].slice(-MAX_SELECTED_TAGS);
     return tagsHref(next, sortKey);
   };
   const counts = new Map(popular.map((t) => [t.name, t.count]));
@@ -81,7 +62,7 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
     <div className="flex flex-col gap-6 pb-10">
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-bold">태그로 찾기</h1>
-        <p className="text-sm text-muted-foreground">태그를 여러 개 고르면 모두 가진 캐릭터만 보여 드려요. (최대 {MAX_SELECTED}개)</p>
+        <p className="text-sm text-muted-foreground">태그를 여러 개 고르면 모두 가진 캐릭터만 보여 드려요. (최대 {MAX_SELECTED_TAGS}개)</p>
       </div>
 
       {primary.length > 0 && (
@@ -103,6 +84,7 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
               <Link
                 key={t}
                 href={toggle(t)}
+                rel="nofollow"
                 className="flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-sm font-medium text-primary"
                 aria-label={`${t} 선택 해제`}
               >
@@ -121,6 +103,7 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
               params={{ selected: selected.join(","), ...(sortKey !== "popular" ? { sort: sortKey } : {}) }}
               name="sort"
               options={SORT_OPTIONS}
+              rel="nofollow"
             />
           </div>
           <CharacterGrid
@@ -150,6 +133,7 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
   );
 }
 
+/** 태그 켜고 끄기 칩. 누르면 다른 조합 주소로 가므로 크롤러가 따라가지 않게 nofollow를 단다 (lib/discover.ts tagsHref). */
 function TagChip({
   name,
   href,
@@ -166,6 +150,7 @@ function TagChip({
   return (
     <Link
       href={href}
+      rel="nofollow"
       scroll={false}
       aria-pressed={active}
       className={cn(

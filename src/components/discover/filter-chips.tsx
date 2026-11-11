@@ -7,11 +7,14 @@ export function FilterChips({
   params,
   name,
   options,
+  rel,
 }: {
   basePath: string;
   params: Record<string, string>;
   name: string;
   options: { value: string; label: string }[];
+  /** 크롤러가 따라가지 않을 조합 주소면 "nofollow" */
+  rel?: string;
 }) {
   const current = params[name] ?? options[0].value;
   return (
@@ -24,6 +27,7 @@ export function FilterChips({
           <Link
             key={o.value}
             href={qs ? `${basePath}?${qs}` : basePath}
+            rel={rel}
             className={cn(
               "rounded-full border border-border px-3 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground",
               current === o.value && "border-primary bg-primary/10 text-primary",
