@@ -14,6 +14,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { canSeeAdult, getCurrentUser, type CurrentUser } from "@/lib/session";
 import { fail, ok, type ActionResult } from "./result";
 import { checkImageUrls } from "@/lib/media-ownership";
+import { droppedUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
 
 const uuid = z.string().uuid();
 
@@ -114,6 +115,8 @@ export async function updatePost(input: z.input<typeof updateSchema>): Promise<A
   });
   if (editImageError) return fail(editImageError);
   await db.update(posts).set(parsed.data.data).where(eq(posts.id, parsed.data.postId));
+  // 뺀 이미지는 정기 작업이 저장소에서 지운다(다른 곳이 쓰면 남긴다).
+  await queueStorageDeletion(db, droppedUrls(prevPost?.images ?? [], parsed.data.data.images));
   refresh();
   return ok(undefined);
 }
@@ -125,7 +128,8 @@ export async function deletePost(postId: string): Promise<ActionResult> {
   const [post] = await db.select({ authorId: posts.authorId }).from(posts).where(eq(posts.id, postId));
   if (!post) return fail("게시글을 찾을 수 없어요");
   if (post.authorId !== current.id && current.role !== "admin") return fail("권한이 없습니다");
-  await db.delete(posts).where(eq(posts.id, postId));
+  const [removed] = await db.delete(posts).where(eq(posts.id, postId)).returning({ images: posts.images });
+  await queueStorageDeletion(db, removed?.images ?? []);
   refresh();
   return ok(undefined);
 }

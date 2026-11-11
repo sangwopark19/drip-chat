@@ -113,6 +113,13 @@
       "when": 1793954183156,
       "tag": "0015_visitor_analytics",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1794300120995,
+      "tag": "0016_storage_deletions",
+      "breakpoints": true
     }
   ]
 }

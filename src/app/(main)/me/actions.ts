@@ -24,6 +24,7 @@ import { PAIRING_FILTERS } from "@/lib/pairing";
 import { kstDay } from "@/lib/points";
 import { getCurrentUser } from "@/lib/session";
 import { isOwnUploadUrl } from "@/lib/storage";
+import { queueStorageDeletion } from "@/lib/storage-cleanup";
 
 const firstIssue = (error: z.ZodError) => error.issues[0]?.message ?? "잘못된 입력입니다";
 
@@ -57,6 +58,8 @@ export async function updateProfile(input: z.input<typeof profileSchema>): Promi
   if (Object.keys(patch).length === 0) return ok(undefined);
 
   await db.update(user).set(patch).where(eq(user.id, current.id));
+  // 바꾸거나 지운 프로필 이미지는 정기 작업이 저장소에서 지운다.
+  if (image !== undefined && current.image && current.image !== image) await queueStorageDeletion(db, [current.image]);
   refresh();
   return ok(undefined);
 }

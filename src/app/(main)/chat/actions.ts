@@ -26,6 +26,7 @@ import { characterAccess, getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { getCurrentUser } from "@/lib/session";
 import { publicImagePrefixes } from "@/lib/storage";
+import { queueRoomFiles } from "@/lib/storage-cleanup";
 import { isBlockedBy, isSuspended } from "@/lib/moderation";
 
 const uuid = z.string().uuid();
@@ -173,6 +174,8 @@ export async function updateRoomSettings(roomId: string, input: RoomSettingsInpu
 export async function deleteChatRoom(roomId: string) {
   const owned = await ownedRoom(roomId);
   if ("error" in owned) return fail(owned.error!);
+  // 장면 이미지·음성 파일은 정기 작업이 저장소에서 지운다(앨범이나 분기한 방이 쓰면 남긴다).
+  await queueRoomFiles(db, owned.current.id, [roomId]);
   await db.delete(chatRooms).where(eq(chatRooms.id, roomId));
   redirect(`/character/${owned.room.characterId}`);
 }
