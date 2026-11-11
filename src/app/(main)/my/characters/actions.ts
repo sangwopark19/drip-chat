@@ -1,6 +1,6 @@
 "use server";
 
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -8,12 +8,13 @@ import { characterDrafts, characters, characterTags } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { CHARACTER_NAME_MAX } from "@/lib/config";
 import { getCurrentUser } from "@/lib/session";
+import { draftImageUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
 
 const uuid = z.uuid();
 
 /**
- * 내 캐릭터 삭제: 제작자 본인만. 기존 대화방이 "삭제된 캐릭터"를 안내할 수 있도록
- * 행은 남기고 status만 deleted로 바꾼다(목록·검색·새 대화에서 빠진다).
+ * 내 캐릭터 삭제: 제작자 본인만. 기존 대화방이 "삭제된 캐릭터"를 안내하고 운영자가 되살릴 수 있도록
+ * 행은 남기고 status만 deleted로 바꾼다(목록·검색·새 대화에서 빠진다). 이미지 파일도 행과 함께 남는다.
  */
 export async function deleteMyCharacter(id: string): Promise<ActionResult> {
   const current = await getCurrentUser();
@@ -98,8 +99,10 @@ export async function deleteMyDraftSnapshot(id: string): Promise<ActionResult> {
   const removed = await db
     .delete(characterDrafts)
     .where(and(eq(characterDrafts.id, id), eq(characterDrafts.userId, current.id)))
-    .returning({ id: characterDrafts.id });
+    .returning({ images: sql<unknown>`${characterDrafts.data}->'images'` });
   if (!removed.length) return fail("임시 저장 내역을 찾을 수 없어요");
+  // 이 내역에만 있던 이미지는 정기 작업이 저장소에서 지운다.
+  await queueStorageDeletion(db, draftImageUrls(removed[0].images));
   refresh();
   return ok(undefined);
 }
