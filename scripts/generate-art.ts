@@ -111,6 +111,20 @@ function buildJobs(): Job[] {
         size: PORTRAIT,
       });
     }
+    for (const a of art.assets ?? []) {
+      jobs.push(
+        a.mode === "edit"
+          ? {
+              id: characterImagePath(slug, a.file),
+              from: base,
+              prompt: `The same character with an identical face and the same art style. ${a.prompt}. ${NO_TEXT}`,
+              aspect: "3:4",
+              spicy,
+              size: PORTRAIT,
+            }
+          : { id: characterImagePath(slug, a.file), prompt: `${art.style ?? STYLE} ${a.prompt} ${NO_TEXT}`, aspect: "3:4", spicy, size: PORTRAIT },
+      );
+    }
   }
   const scenes: [string, BannerArt, [number, number]][] = [
     ...Object.entries(BANNER_ART).map(([key, b]): [string, BannerArt, [number, number]] => [bannerImagePath(key), b, b.aspect === "4:5" ? [800, 1000] : [1600, 686]]),

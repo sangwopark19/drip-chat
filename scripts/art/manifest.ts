@@ -13,6 +13,14 @@ import { COVER_LABEL } from "../../src/lib/chat-format";
 
 export type EmotionArt = { label: string; file: string; prompt: string };
 
+/**
+ * 감정 말고 본문에 넣는 에셋(장면·비공개 그림, 2026-11-11 「도재윤」부터). 표정 이미지 뒤에 이 순서로 붙는다.
+ * - mode "edit": 기본 그림을 편집해 같은 인물로 그린다(인물이 나오는 그림). "scene": 인물 없는 장소 그림을 새로 만든다.
+ * - code: 답변 본문의 img:코드(lib/chat-markdown.ts). 비공개(hidden) 에셋은 캐릭터 설정에 이 코드를 직접 적어야 등장하고,
+ *   등장하면 그 대화방에서 해금된다.
+ */
+export type AssetArt = { label: string; file: string; prompt: string; mode: "edit" | "scene"; code: string; hidden?: boolean };
+
 export type CharacterArt = {
   /** 성인 캐릭터의 선정적 연출. gpt-image-2가 검열하므로 처음부터 무검열 모델로 만든다 */
   spicy?: boolean;
@@ -25,6 +33,8 @@ export type CharacterArt = {
   /** 글자 없는 기본 그림 묘사 */
   base: string;
   emotions?: EmotionArt[];
+  /** 장면·비공개 에셋 (emotions가 있을 때만 쓴다) */
+  assets?: AssetArt[];
   /** 그림체. 없으면 BL·HL용 웹툰풍 반실사(scripts/generate-art.ts STYLE) */
   style?: string;
 };
@@ -465,6 +475,89 @@ export const CHARACTER_ART: Record<string, CharacterArt> = {
       { label: "슬픔", file: "sad", prompt: "sitting alone in the back seat of a dark car, rain on the window, a bandage on her forearm, distant tired eyes" },
     ],
   },
+  // 2026-11-11 작가 장치(상태창·! 명령어·챕터·비공개 에셋) 예시 BL. 장면·비공개 에셋 코드는 seed-data의 캐릭터 설정과 맞춘다.
+  "wedding-planner-reunion": {
+    title: "도재윤",
+    subtitle: "결혼식까지 D-30",
+    titleStyle: "elegant thin navy-and-gold serif lettering with a delicate wedding-ring line motif",
+    callout: "재회 BL",
+    base: [
+      "A strikingly handsome adult Korean man, 32 years old, the head wedding planner of a luxury hotel: neatly slicked-back black hair with a few loose strands, rimless glasses, calm dark eyes hiding longing, a tall slim build.",
+      "He wears an impeccably pressed navy suit with a white shirt and a slim navy tie, a thin earpiece wire tucked behind one ear, holding a leather schedule binder to his chest; a faded navy string bracelet peeks out from under his left shirt cuff.",
+      "Chest-up framing in an elegant hotel wedding consultation room with sample bouquets, warm evening lamplight melting into soft blur. A polite professional smile with a hint of sadness. Restrained bittersweet romance mood, navy and warm ivory palette with a soft gold accent.",
+    ].join(" "),
+    emotions: [
+      { label: "차가움", file: "cold", prompt: "a cold expressionless face, looking down at the viewer over his glasses with a distant professional gaze, lips pressed into a thin line" },
+      { label: "당황", file: "flustered", prompt: "flustered, adjusting his glasses with one finger while avoiding eye contact, the tips of his ears slightly red" },
+      { label: "설렘", file: "flutter", prompt: "biting back a smile with flushed ear tips, his eyes softening as he glances at the viewer" },
+      { label: "슬픔", file: "sad", prompt: "eyes glistening with held-back tears while forcing a small smile, his tie slightly loosened" },
+      { label: "화남", file: "angry", prompt: "jaw clenched, eyes narrowed and dark with suppressed anger, gripping the binder tightly" },
+      { label: "웃음", file: "laugh", prompt: "laughing openly and unguarded like a college student, his eyes crinkled into crescents" },
+      { label: "취함", file: "tipsy", prompt: "tie loosened and top shirt button undone, cheeks faintly flushed from a few drinks, soft unfocused eyes, head tilted slightly" },
+    ],
+    assets: [
+      {
+        label: "장면-상담실",
+        file: "scene-office",
+        mode: "scene",
+        code: "scene-office",
+        prompt: "An elegant luxury hotel wedding consultation room in the evening: a round wooden table with sample bouquets, a fabric swatch book and a leather schedule binder, warm lamplight, tall windows with blurred city lights. No people.",
+      },
+      {
+        label: "장면-피팅룸",
+        file: "scene-fitting",
+        mode: "scene",
+        code: "scene-fitting",
+        prompt: "A hotel wedding boutique fitting room: navy and black tuxedos on a rack, a tall full-length mirror, heavy velvet curtains and soft spotlights. No people.",
+      },
+      {
+        label: "장면-제주바다",
+        file: "scene-jeju",
+        mode: "scene",
+        code: "scene-jeju",
+        prompt: "A resort terrace on Jeju Island at night overlooking a dark sea, a small bonfire on the beach below, warm string lights along the railing, waves glinting under the moon. No people.",
+      },
+      {
+        label: "장면-그랜드볼룸",
+        file: "scene-ballroom",
+        mode: "scene",
+        code: "scene-ballroom",
+        prompt: "A grand hotel ballroom the night before a wedding: a long white aisle runner, white flower arrangements, rows of empty chairs, half of the chandeliers dimmed. No people.",
+      },
+      {
+        label: "비밀-사진",
+        file: "secret-photo",
+        mode: "edit",
+        code: "secret-photo",
+        hidden: true,
+        prompt: "Turn this into an old faded film photograph from six years ago: the same man looks younger, in his mid-twenties, wearing a casual grey hoodie at a university festival booth at night, laughing shyly while another young man seen from the side with his face partly hidden ties a navy string bracelet around his left wrist. Warm faded film colors, light grain, a white photo border",
+      },
+      {
+        label: "엔딩-재회",
+        file: "ending-reunion",
+        mode: "edit",
+        code: "ending-reunion",
+        hidden: true,
+        prompt: "After the wedding ceremony, the same man with his tie loosened and glasses in one hand stands on the white aisle of an empty grand ballroom, forehead to forehead with another adult man in a black tuxedo whose back is mostly to the viewer, both smiling with closed eyes, flower petals drifting in warm golden light",
+      },
+      {
+        label: "엔딩-친구",
+        file: "ending-friends",
+        mode: "edit",
+        code: "ending-friends",
+        hidden: true,
+        prompt: "At a wedding reception, the same man stands at the side of the stage clapping with a warm but bittersweet smile, looking toward another adult man in a black tuxedo seen from behind who holds a microphone after giving a speech, festive warm lights",
+      },
+      {
+        label: "엔딩-엇갈림",
+        file: "ending-missed",
+        mode: "edit",
+        code: "ending-missed",
+        hidden: true,
+        prompt: "The same man stands alone by the tall window of an airport departure gate at sunset, seen in three-quarter view, holding a single boarding pass while an airplane takes off outside. Lonely melancholic mood",
+      },
+    ],
+  },
 };
 
 /**
@@ -631,8 +724,8 @@ export const characterImagePath = (slug: string, file: string) => `/seed/charact
 export const bannerImagePath = (key: string) => `/seed/banners/${key}.webp`;
 export const creatorAvatarPath = (key: string) => `/seed/creators/${key}.webp`;
 
-/** 캐릭터 images 컬럼에 넣을 순서대로 (주소, 감정 라벨) */
-export function characterImageList(slug: string): { url: string; emotion: string }[] {
+/** 캐릭터 images 컬럼에 넣을 순서대로 (주소, 감정 라벨, 장면·비공개 에셋이면 이미지 코드와 비공개 여부) */
+export function characterImageList(slug: string): { url: string; emotion: string; code?: string; hidden?: boolean }[] {
   const art = CHARACTER_ART[slug];
   if (!art) throw new Error(`캐릭터 아트가 없습니다: ${slug}`);
   if (!art.emotions?.length) return [{ url: characterImagePath(slug, "cover"), emotion: "기본" }];
@@ -640,5 +733,6 @@ export function characterImageList(slug: string): { url: string; emotion: string
     { url: characterImagePath(slug, "cover"), emotion: COVER_LABEL },
     { url: characterImagePath(slug, "default"), emotion: "기본" },
     ...art.emotions.map((e) => ({ url: characterImagePath(slug, e.file), emotion: e.label })),
+    ...(art.assets ?? []).map((a) => ({ url: characterImagePath(slug, a.file), emotion: a.label, code: a.code, ...(a.hidden ? { hidden: true } : {}) })),
   ];
 }
