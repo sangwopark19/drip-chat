@@ -100,6 +100,33 @@ describe("fitMemoryBook", () => {
     assert.ok(fitted.length <= 30);
     assert.ok(fitted.startsWith("## 고정 사실\n- 유건은 복숭아"));
   });
+
+  it("고정 사실이 길어도 합의한 순서와 보류 조건을 온전히 남긴다", () => {
+    const agreements = [
+      "## 합의와 제약",
+      "- 두 사람은 장비 목록을 먼저 확인한 뒤 상자에 번호를 붙이기로 했다(진행 중).",
+      "- 유건은 데모를 재생·삭제하지 않고 보류하기로 했다.",
+    ].join("\n");
+    const crowded = [
+      "## 고정 사실",
+      ...Array.from({ length: 12 }, (_, i) => `- 한결이 자주 가는 장소 ${i}는 동네 카페다.`),
+      agreements,
+      "## 줄거리",
+      "- 한결은 케이블을 묶고 상자 테이프를 내려놓았다.",
+    ].join("\n");
+    const fitted = fitMemoryBook(crowded, agreements.length + 45);
+    assert.ok(fitted.length <= agreements.length + 45);
+    assert.ok(fitted.includes(agreements));
+    assert.doesNotMatch(fitted, /테이프를 내려놓았다/);
+  });
+
+  it("줄거리 없이 요약이 넘쳐도 명시된 변경 순서와 완료 상태를 잘라내지 않는다", () => {
+    const agreement = "## 합의와 제약\n- 유건은 순서를 장비 점검 → 목록 확인으로 바꿨고 두 단계는 완료됐다.";
+    const crowded = `## 고정 사실\n${"- 한결이 자주 가는 곳은 도서관이다.\n".repeat(20)}\n${agreement}`;
+    const fitted = fitMemoryBook(crowded, agreement.length + 40);
+    assert.ok(fitted.length <= agreement.length + 40);
+    assert.ok(fitted.includes(agreement));
+  });
 });
 
 describe("memoryBookInstruction", () => {
