@@ -47,6 +47,7 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
   const hasPassword = accounts.some((a) => a.providerId === "credential" && a.password);
   const providers = [...new Set(accounts.map((a) => PROVIDER_LABEL[a.providerId] ?? a.providerId))];
   const devMailNotice = process.env.NODE_ENV !== "production" && !mailEnabled();
+  const canSetPasswordByEmail = mailEnabled() || devMailNotice;
 
   return (
     <>
@@ -86,9 +87,11 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
         </SettingsCard>
       )}
 
-      <SettingsCard title={hasPassword ? "비밀번호 변경" : "비밀번호 만들기"}>
-        {hasPassword ? <ChangePasswordForm /> : <SetPasswordByEmail email={me.email} devMailNotice={devMailNotice} />}
-      </SettingsCard>
+      {(hasPassword || canSetPasswordByEmail) && (
+        <SettingsCard title={hasPassword ? "비밀번호 변경" : "비밀번호 만들기"}>
+          {hasPassword ? <ChangePasswordForm /> : <SetPasswordByEmail email={me.email} devMailNotice={devMailNotice} />}
+        </SettingsCard>
+      )}
 
       <SettingsCard title="로그인 기기">
         <SignOutEverywhere />
