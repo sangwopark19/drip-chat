@@ -29,6 +29,8 @@
 
 `BETTER_AUTH_URL`은 운영 주소(인증 콜백·메일 링크 기준)입니다. 도메인을 바꾸면 이 값도 바꾸고 다시 배포합니다.
 
+Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_LOGIN.md)의 공식계정·콜백·동의 권한 조건을 먼저 확인한다. 제공자별 필수 환경 변수가 모두 있을 때만 버튼을 표시한다. Google은 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, 카카오는 `KAKAO_CLIENT_ID`·`KAKAO_CLIENT_SECRET`, Apple은 `APPLE_CLIENT_ID`·`APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY`를 사용한다. secret·private key는 사용자가 Production 민감 값으로 직접 넣는다. Supabase Auth 설정·DB 마이그레이션은 필요하지 않다.
+
 ## 배포 설정 파일
 
 - `vercel.json`: `framework: "nextjs"`를 명시합니다. CLI로 만든 프로젝트는 프리셋이 `Other`로 잡혀 정적 `public` 폴더만 배포될 수 있습니다. `git.deploymentEnabled`는 Git 연동 배포를 `main`에서만 만듭니다(`**`는 `ps/feat/...`처럼 `/`가 든 브랜치까지 막고, 여러 규칙이 맞으면 하나라도 `true`인 쪽이 이깁니다). CLI 배포에는 영향이 없습니다.

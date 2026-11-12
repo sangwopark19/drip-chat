@@ -11,10 +11,11 @@ import { Label } from "@/components/ui/label";
 import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
 import { authErrorMessage } from "./auth-error";
-import { AuthDivider, GoogleButton } from "./google-button";
+import type { SocialProviderAvailability } from "@/lib/social-auth-shared";
+import { SocialAuth } from "./social-auth";
 import { withNext } from "./safe-next";
 
-export function LoginForm({ next, google }: { next: string; google: boolean }) {
+export function LoginForm({ next, providers, authOrigin }: { next: string; providers: SocialProviderAvailability; authOrigin?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -43,12 +44,7 @@ export function LoginForm({ next, google }: { next: string; google: boolean }) {
         <p className="text-sm text-muted-foreground">로그인하고 이어서 대화를 나눠 보세요.</p>
       </div>
 
-      {google && (
-        <>
-          <GoogleButton next={next} />
-          <AuthDivider />
-        </>
-      )}
+      <SocialAuth mode="login" next={next} providers={providers} authOrigin={authOrigin} />
 
       <form onSubmit={onSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">
