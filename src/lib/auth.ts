@@ -1,6 +1,6 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, addOAuthServerContext, createAuthMiddleware, getOAuthState } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -12,8 +12,8 @@ import { mailEnabled, sendMail } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
 import { grantPoints } from "@/lib/points";
 import { getSetting } from "@/lib/settings";
-
-const googleEnabled = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+import { authProviders, socialProviders } from "@/lib/social-auth";
+import { parseSignupConsents } from "@/lib/social-auth-shared";
 
 /**
  * 가입 축하 드립. 메일 인증을 쓰는 환경에서는 다계정 남용을 막기 위해 이메일을 인증한 뒤에 준다
@@ -49,11 +49,22 @@ export const auth = betterAuth({
   }),
   // 로그인·가입 시도 제한을 DB에 저장해 서버리스 인스턴스끼리 공유한다 (기본값: 운영에서만 동작).
   rateLimit: { storage: "database", modelName: "rateLimit" },
+  // Apple은 cross-site form_post로 돌아온다. 앱의 기존 trusted origins는 환경 변수에서 계속 읽는다.
+  trustedOrigins: authProviders.apple ? ["https://appleid.apple.com"] : [],
+  onAPIError: { errorURL: "/login" },
   hooks: {
     // 프로필은 검증을 거치는 앱 서버 액션(설정 화면)으로만 바꾼다.
     before: createAuthMiddleware(async (ctx) => {
       if (ctx.path === "/update-user") {
         throw new APIError("FORBIDDEN", { message: "프로필은 설정 화면에서 바꿔 주세요" });
+      }
+      if (ctx.path === "/sign-in/social" && ctx.body?.requestSignUp === true) {
+        const consents = parseSignupConsents(ctx.body.additionalData?.consents);
+        if (!consents) {
+          throw new APIError("BAD_REQUEST", { code: "SOCIAL_CONSENT_REQUIRED", message: "필수 항목에 모두 동의해야 가입할 수 있어요." });
+        }
+        // 서버가 검증한 동의만 OAuth state에 묶는다. callback의 쿼리·쿠키로 동의를 덮어쓸 수 없다.
+        await addOAuthServerContext({ signupConsents: consents });
       }
     }),
   },
@@ -98,15 +109,19 @@ export const auth = betterAuth({
       });
     },
   },
-  socialProviders: googleEnabled
-    ? {
-        google: {
-          clientId: process.env.GOOGLE_CLIENT_ID!,
-          clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
-        },
-      }
-    : {},
+  socialProviders,
+  account: {
+    accountLinking: { enabled: true, requireLocalEmailVerified: true, allowDifferentEmails: false },
+  },
   user: {
+    validateUserInfo: async ({ source }) => {
+      if (source.method === "oauth" && source.action === "create-user") {
+        const state = await getOAuthState();
+        if (!parseSignupConsents(state?.serverContext?.signupConsents)) {
+          return { error: "SOCIAL_CONSENT_REQUIRED", errorDescription: "필수 항목에 모두 동의해야 가입할 수 있어요." };
+        }
+      }
+    },
     additionalFields: {
       role: { type: "string", defaultValue: "user", input: false },
       bio: { type: "string", defaultValue: "", input: false },
@@ -141,6 +156,7 @@ export const auth = betterAuth({
           if (row?.until && row.until > new Date()) {
             const until = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Seoul" }).format(row.until);
             throw new APIError("FORBIDDEN", {
+              code: "ACCOUNT_SUSPENDED",
               message: `이용이 정지된 계정이에요 (${until}까지)${row.reason ? ` · 사유: ${row.reason}` : ""}`,
             });
           }
@@ -158,12 +174,13 @@ export const auth = betterAuth({
             .from(schema.deletedAccounts)
             .where(eq(schema.deletedAccounts.emailHash, emailHash(String(data.email ?? ""))));
           if (left && Date.now() - left.deletedAt.getTime() < REJOIN_BLOCK_DAYS * 86_400_000) {
-            throw new APIError("FORBIDDEN", { message: `탈퇴한 이메일은 ${REJOIN_BLOCK_DAYS}일 동안 다시 가입할 수 없어요.` });
+            throw new APIError("FORBIDDEN", { code: "REJOIN_BLOCKED", message: `탈퇴한 이메일은 ${REJOIN_BLOCK_DAYS}일 동안 다시 가입할 수 없어요.` });
           }
           const now = new Date();
-          const consent = Boolean((data as { marketingConsent?: unknown }).marketingConsent);
+          const socialConsent = parseSignupConsents((await getOAuthState())?.serverContext?.signupConsents);
+          const consent = socialConsent ? socialConsent.marketing : data.marketingConsent === true;
           // 야간 수신은 마케팅 수신에 동의한 경우에만 받을 수 있다.
-          const night = consent && Boolean((data as { nightConsent?: unknown }).nightConsent);
+          const night = consent && (socialConsent ? socialConsent.night : data.nightConsent === true);
           return {
             data: { ...data, name, marketingConsent: consent, nightConsent: night, termsAgreedAt: now, marketingConsentAt: consent ? now : null },
           };
@@ -178,4 +195,4 @@ export const auth = betterAuth({
   plugins: [nextCookies()],
 });
 
-export const authProviders = { google: googleEnabled };
+export { authProviders };

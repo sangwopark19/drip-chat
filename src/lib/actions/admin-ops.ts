@@ -5,7 +5,12 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { payoutRequests } from "@/db/schema";
-import { ADULT_CONTENT_LEVEL_INFO, ADULT_CONTENT_LEVELS, type AdultContentLevel } from "@/lib/adult-content";
+import {
+  ADULT_CONTENT_LEVEL_INFO,
+  ADULT_CONTENT_LEVELS,
+  ADULT_CONTENT_VISIBILITY_INFO,
+  type AdultContentLevel,
+} from "@/lib/adult-content";
 import { STAR_NAME } from "@/lib/config";
 import { grantStars, settleCreatorEarnings } from "@/lib/creator";
 import { withJosa } from "@/lib/josa";
@@ -19,7 +24,7 @@ import {
   parseRouletteSlots,
   parseStepUpRates,
 } from "@/lib/rewards-config";
-import { getAdultContentLevel, setSetting } from "@/lib/settings";
+import { getAdultContentLevel, getSetting, setSetting } from "@/lib/settings";
 import { currentAdmin, firstIssue, logAdminAction, NOT_ADMIN } from "./admin-guard";
 import { fail, ok, type ActionResult } from "./result";
 
@@ -183,6 +188,33 @@ export async function saveAdultContentLevel(level: AdultContentLevel, reason: st
       parsed.data.reason,
       tx,
     );
+  });
+  refresh();
+  return ok(undefined);
+}
+
+// ── 성인 콘텐츠 노출 ────────────────────────────────────────────────────
+
+/**
+ * 성인 콘텐츠 노출을 켜고 끈다(다음 요청부터 모든 화면에 적용). 카드사·결제대행사 심사에서 언제 누가 숨겼는지 보일 수 있게
+ * 바꾼 기록을 admin_actions(setting / adultContentVisible)에 사유와 함께 남긴다.
+ */
+export async function saveAdultContentVisible(visible: boolean, reason: string): Promise<ActionResult> {
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
+  const parsed = z.object({ visible: z.boolean(), reason: note }).safeParse({ visible, reason });
+  if (!parsed.success) return fail(firstIssue(parsed.error));
+  const label = (v: boolean) => ADULT_CONTENT_VISIBILITY_INFO[v ? "on" : "off"].label;
+  const before = await getSetting("adultContentVisible");
+  const after = parsed.data.visible;
+  if (before === after) {
+    refresh();
+    return fail(`이미 ${label(after)} 상태예요`);
+  }
+  // 기록을 남기지 못하면 설정도 바꾸지 않는다(성인 콘텐츠 수위와 같은 이유).
+  await db.transaction(async (tx) => {
+    await setSetting("adultContentVisible", after, tx);
+    await logAdminAction(admin, "setting", "adultContentVisible", `${label(before)} → ${label(after)}`, parsed.data.reason, tx);
   });
   refresh();
   return ok(undefined);

@@ -51,7 +51,10 @@ async function MeContent() {
     { href: "/me/personas", label: "페르소나 관리", hint: "대화 속 나의 모습", icon: BookUser },
     { href: "/settings/content", label: "콘텐츠 기본 설정", hint: "좋아하는 관계 장르", icon: SlidersHorizontal },
     { href: "/settings/chat", label: "채팅방 기본 설정", hint: "답변 길이·언어·글자 크기", icon: MessageSquareMore },
-    { href: "/settings/safety", label: "세이프티 필터", hint: me.adultVerified ? "성인 인증 완료" : "성인 인증·성인작 탐색", icon: ShieldCheck },
+    // 세이프티 필터는 성인 인증·성인작 보기 메뉴라 사이트가 성인 콘텐츠를 숨기는 중에는 뺀다
+    ...(me.adultContentVisible
+      ? [{ href: "/settings/safety", label: "세이프티 필터", hint: me.adultVerified ? "성인 인증 완료" : "성인 인증·성인작 탐색", icon: ShieldCheck }]
+      : []),
     { href: "/settings/notifications", label: "알림 설정", icon: Bell },
     { href: "/settings/blocks", label: "차단 목록", icon: Ban },
     { href: "/settings/account", label: "계정 관리", hint: "비밀번호·로그아웃·탈퇴", icon: UserCog },

@@ -15,7 +15,8 @@ export type EditorModel = {
   isDefault?: boolean;
 };
 
-export type EditorViewer = { name: string; adultVerified: boolean };
+/** adultOpen: 사이트가 성인 콘텐츠를 노출 중인지 (꺼져 있으면 성인 캐릭터로 새로 지정할 수 없고 이용 대상 설정을 숨긴다) */
+export type EditorViewer = { name: string; adultVerified: boolean; adultOpen: boolean };
 
 export type DraftUpdate = Partial<CharacterDraft> | ((draft: CharacterDraft) => Partial<CharacterDraft>);
 

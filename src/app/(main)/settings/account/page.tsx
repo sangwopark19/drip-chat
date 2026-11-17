@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { count, eq } from "drizzle-orm";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { authErrorMessage } from "@/components/auth/auth-error";
+import { SocialAuth } from "@/components/auth/social-auth";
 import {
   ChangePasswordForm,
   EmailVerification,
@@ -15,10 +16,11 @@ import { db } from "@/db";
 import { account, characters } from "@/db/schema";
 import { mailEnabled } from "@/lib/mail";
 import { requireUser } from "@/lib/session";
+import { authProviders } from "@/lib/social-auth";
 
 export const metadata: Metadata = { title: "계정" };
 
-const PROVIDER_LABEL: Record<string, string> = { credential: "이메일·비밀번호", google: "Google" };
+const PROVIDER_LABEL: Record<string, string> = { credential: "이메일·비밀번호", google: "Google", kakao: "카카오", apple: "Apple" };
 
 export default function AccountSettingsPage({ searchParams }: PageProps<"/settings/account">) {
   return (
@@ -36,6 +38,7 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
   const pick = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
   const verifyError = pick(sp.error);
   const verifyDone = pick(sp.verify) === "done";
+  const linked = pick(sp.linked) === "done";
 
   const [accounts, [{ value: characterCount }]] = await Promise.all([
     db.select({ providerId: account.providerId, password: account.password }).from(account).where(eq(account.userId, me.id)),
@@ -44,14 +47,16 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
   const hasPassword = accounts.some((a) => a.providerId === "credential" && a.password);
   const providers = [...new Set(accounts.map((a) => PROVIDER_LABEL[a.providerId] ?? a.providerId))];
   const devMailNotice = process.env.NODE_ENV !== "production" && !mailEnabled();
+  const canSetPasswordByEmail = mailEnabled() || devMailNotice;
 
   return (
     <>
       {verifyError ? (
-        <Banner tone="warn">이메일 인증에 실패했어요. {authErrorMessage({ code: verifyError })}</Banner>
+        <Banner tone="warn">{authErrorMessage({ code: verifyError })}</Banner>
       ) : (
         verifyDone && me.emailVerified && <Banner tone="ok">이메일 인증이 완료됐어요.</Banner>
       )}
+      {!verifyError && linked && <Banner tone="ok">간편 로그인을 연결했어요. 다음부터 연결한 계정으로 로그인할 수 있어요.</Banner>}
 
       <SettingsCard title="로그인 정보">
         <div className="flex flex-col gap-4">
@@ -64,9 +69,29 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
         </div>
       </SettingsCard>
 
-      <SettingsCard title={hasPassword ? "비밀번호 변경" : "비밀번호 만들기"}>
-        {hasPassword ? <ChangePasswordForm /> : <SetPasswordByEmail email={me.email} devMailNotice={devMailNotice} />}
-      </SettingsCard>
+      {Object.values(authProviders).some(Boolean) && (
+        <SettingsCard title="간편 로그인 연결">
+          <div className="flex flex-col gap-3">
+            <p className="text-sm text-muted-foreground">
+              현재 계정과 같은 이메일을 사용하는 계정을 연결해 주세요.
+              {authProviders.apple && " Apple은 이메일 공유를 선택해 주세요."}
+            </p>
+            <SocialAuth
+              mode="link"
+              next="/settings/account"
+              providers={authProviders}
+              connected={accounts.map((a) => a.providerId)}
+              authOrigin={process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : undefined}
+            />
+          </div>
+        </SettingsCard>
+      )}
+
+      {(hasPassword || canSetPasswordByEmail) && (
+        <SettingsCard title={hasPassword ? "비밀번호 변경" : "비밀번호 만들기"}>
+          {hasPassword ? <ChangePasswordForm /> : <SetPasswordByEmail email={me.email} devMailNotice={devMailNotice} />}
+        </SettingsCard>
+      )}
 
       <SettingsCard title="로그인 기기">
         <SignOutEverywhere />

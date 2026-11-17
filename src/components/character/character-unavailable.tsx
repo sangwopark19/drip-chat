@@ -11,6 +11,7 @@ export type UnavailableReason =
   | "adult_login"
   | "adult_verify"
   | "adult_toggle"
+  | "adult_closed"
   | "blocked_character"
   | "blocked_creator";
 
@@ -42,6 +43,8 @@ const COPY: Record<UnavailableReason, { icon: LucideIcon; title: string; body: s
     title: "성인 콘텐츠 보기가 꺼져 있어요",
     body: "세이프티 설정에서 성인 콘텐츠 보기를 켜면 이 캐릭터를 볼 수 있어요.",
   },
+  // 사이트가 성인 콘텐츠를 숨기는 중: 성인·인증을 언급하지 않는다
+  adult_closed: { icon: LockKeyhole, title: "지금은 볼 수 없는 캐릭터예요", body: "운영 정책에 따라 지금은 공개하지 않는 캐릭터예요." },
   blocked_character: { icon: Ban, title: "차단한 캐릭터예요", body: "차단을 해제하면 프로필을 다시 볼 수 있어요." },
   blocked_creator: { icon: Ban, title: "차단한 크리에이터의 캐릭터예요", body: "크리에이터 차단을 해제하면 다시 볼 수 있어요." },
 };
@@ -58,7 +61,7 @@ export function CharacterUnavailable({
 }) {
   const { icon: Icon, title, body } = COPY[reason];
   const next = encodeURIComponent(`/character/${characterId}`);
-  const adult = reason.startsWith("adult_");
+  const adult = reason === "adult_login" || reason === "adult_verify" || reason === "adult_toggle";
   return (
     <div className="mx-auto flex min-h-[60dvh] w-full max-w-md flex-col items-center justify-center gap-4 px-6 py-16 text-center">
       <div className="relative flex size-20 items-center justify-center rounded-3xl bg-muted">

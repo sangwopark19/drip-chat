@@ -86,7 +86,7 @@ function buildJobs(): Job[] {
   const jobs: Job[] = [];
   for (const [slug, art] of Object.entries(CHARACTER_ART)) {
     const spicy = Boolean(art.spicy);
-    const scene = `${STYLE} ${art.base} Vertical 3:4 composition with the face in the upper third.`;
+    const scene = `${art.style ?? STYLE} ${art.base} Vertical 3:4 composition with the face in the upper third.`;
     if (!art.emotions?.length) {
       jobs.push({ id: characterImagePath(slug, "cover"), prompt: `${scene} This is a vertical web novel cover thumbnail. ${coverPrompt(art)}`, aspect: "3:4", spicy, size: PORTRAIT });
       continue;
@@ -110,6 +110,20 @@ function buildJobs(): Job[] {
         spicy,
         size: PORTRAIT,
       });
+    }
+    for (const a of art.assets ?? []) {
+      jobs.push(
+        a.mode === "edit"
+          ? {
+              id: characterImagePath(slug, a.file),
+              from: base,
+              prompt: `The same character with an identical face and the same art style. ${a.prompt}. ${NO_TEXT}`,
+              aspect: "3:4",
+              spicy,
+              size: PORTRAIT,
+            }
+          : { id: characterImagePath(slug, a.file), prompt: `${art.style ?? STYLE} ${a.prompt} ${NO_TEXT}`, aspect: "3:4", spicy, size: PORTRAIT },
+      );
     }
   }
   const scenes: [string, BannerArt, [number, number]][] = [

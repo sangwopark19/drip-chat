@@ -25,7 +25,7 @@ import {
 
 /*
  * 장기 기억.
- * - 메모리북: 대화가 MEMORY_BOOK_INTERVAL개 쌓일 때마다 기존 메모리북 + 새 대화를 '고정 사실'과 '줄거리'로 다시 요약한다.
+ * - 메모리북: 대화가 MEMORY_BOOK_INTERVAL개 쌓일 때마다 합의·제약, 고정 사실, 줄거리로 다시 요약한다.
  * - 세부기억: MEMORY_CHUNK_MESSAGES개 단위로 대화 구간을 요약한 조각을 만들고,
  *   답변할 때 마지막 사용자 메시지와 관련도가 높은 조각을 불러온다(임베딩 코사인 유사도, 없으면 키워드 겹침, 검색어는 memoryQuery).
  * 지시문·글자 수 맞추기는 memory-text.ts에 있다.
@@ -88,7 +88,7 @@ export async function refreshMemoryBook(room: ChatRoom, names: { user: string; c
 
   const summary = await summarize(
     memoryBookInstruction(room.memoryBook, MEMORY_BOOK_MAX),
-    `[새 대화]\n${transcript(rows, names)}`,
+    `[발화자 구분]\n사용자: ${names.user}\n캐릭터: ${names.char}\n\n[새 대화]\n${transcript(rows, names)}`,
     MEMORY_BOOK_MAX,
     { roomId: room.id, userId: room.userId, characterId: room.characterId },
     fitMemoryBook,

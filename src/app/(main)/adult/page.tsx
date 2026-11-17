@@ -1,16 +1,24 @@
 import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import type { Metadata } from "next";
 import { Lock, ShieldAlert, ToggleRight, UserRound } from "lucide-react";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { pickParams } from "@/components/discover/filter-chips";
 import { CharacterGrid, GridSkeleton } from "@/components/discover/section";
 import { Button } from "@/components/ui/button";
+import { HIDDEN_ADULT_PAGE_TITLE } from "@/lib/adult-content";
 import { listCharacters, popularTags, type CharacterSort } from "@/lib/queries/characters";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { isAdultContentVisible } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "짜릿한" };
+export async function generateMetadata(): Promise<Metadata> {
+  await connection();
+  // 성인 콘텐츠를 숨기는 중에는 브라우저 제목에도 성인 탭 이름을 남기지 않는다.
+  return { title: (await isAdultContentVisible()) ? "짜릿한" : HIDDEN_ADULT_PAGE_TITLE };
+}
 
 const SORTS: Record<string, CharacterSort> = { popular: "popular", likes: "likes", new: "new" };
 const SORT_OPTIONS = [
@@ -31,7 +39,9 @@ export default function AdultPage(props: PageProps<"/adult">) {
 }
 
 async function AdultContent({ searchParams }: { searchParams: PageProps<"/adult">["searchParams"] }) {
-  const viewer = await getCurrentUser();
+  const [viewer, visible] = await Promise.all([getCurrentUser(), isAdultContentVisible()]);
+  // 사이트가 성인 콘텐츠를 숨기는 중에는 성인 탭 화면 자체가 없는 것으로 보인다(로그인·인증 안내도 하지 않는다).
+  if (!visible) notFound();
 
   if (!viewer) {
     return (

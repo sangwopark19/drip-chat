@@ -38,6 +38,7 @@ import {
   userBadgeInfo,
 } from "@/lib/queries/social";
 import { getCurrentUser } from "@/lib/session";
+import { isAdultContentVisible } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
 export async function generateMetadata(props: PageProps<"/character/[id]">) {
@@ -67,10 +68,10 @@ async function CharacterProfile({
   searchParams: PageProps<"/character/[id]">["searchParams"];
 }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  const [character, viewer] = await Promise.all([getCharacter(id), getCurrentUser()]);
+  const [character, viewer, adultVisible] = await Promise.all([getCharacter(id), getCurrentUser(), isAdultContentVisible()]);
   if (!character) notFound();
 
-  const access = characterAccess(character, viewer);
+  const access = characterAccess(character, viewer, adultVisible);
   if (access !== "ok") return <CharacterUnavailable reason={access} characterId={character.id} creatorId={character.creatorId} />;
 
   const isOwner = viewer?.id === character.creatorId;

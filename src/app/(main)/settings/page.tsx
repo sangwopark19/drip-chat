@@ -79,7 +79,8 @@ async function SettingsHub() {
           hint="먼저 추천받을 관계 장르(BL·HL·GL)"
         />
         <SettingsLink href="/settings/chat" icon={MessageSquareText} label="채팅방 기본 설정" hint="이 기기의 대화 기본값" />
-        <SettingsLink href="/settings/safety" icon={ShieldCheck} label="세이프티 필터" hint={safetyHint} />
+        {/* 성인 인증·성인작 보기 메뉴: 사이트가 성인 콘텐츠를 숨기는 중에는 보이지 않는다 */}
+        {me.adultContentVisible && <SettingsLink href="/settings/safety" icon={ShieldCheck} label="세이프티 필터" hint={safetyHint} />}
       </SettingsGroup>
 
       <SettingsGroup title="알림·개인정보">

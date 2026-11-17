@@ -57,18 +57,24 @@ const BASE_TABS: DiscoverTab[] = [
   { href: "/official", label: "공식" },
   { href: "/categories", label: "카테고리", match: ["/category/"] },
   { href: "/tags", label: "태그" },
-  { href: "/adult", label: "짜릿한", adult: true },
 ];
+
+/** 성인 탭. 사이트가 성인 콘텐츠를 노출할 때만 기본 탭 뒤에 붙는다(관리자 설정 adultContentVisible) */
+const ADULT_TAB: DiscoverTab = { href: "/adult", label: "짜릿한", adult: true };
 
 /** 사이트 설정 pinnedTag 값 → 고정 태그 이름. 비어 있으면 고정 탭이 없다 */
 export function pinnedTagOf(value: string | null | undefined) {
   return value?.trim() || null;
 }
 
-/** 탐색 탭 줄. 고정 태그가 있으면 맨 끝에 붙인다 (설정을 읽기 전 화면과 다른 탭 위치가 같도록) */
-export function discoverTabs(pinnedTag: string | null): DiscoverTab[] {
-  if (!pinnedTag) return BASE_TABS;
-  return [...BASE_TABS, { href: `/tags/${encodeURIComponent(pinnedTag)}`, label: pinnedTag, event: true }];
+/**
+ * 탐색 탭 줄. 성인 탭(adult)과 고정 태그는 기본 탭 뒤에 붙인다 (설정을 읽기 전 화면과 다른 탭 위치가 같도록).
+ * 설정을 읽기 전에는 성인 탭을 그리지 않는다: 성인 콘텐츠를 숨기는 중에 첫 화면(HTML)에도 성인 탭이 나오지 않게 한다.
+ */
+export function discoverTabs(pinnedTag: string | null, opts: { adult?: boolean } = {}): DiscoverTab[] {
+  const tabs = opts.adult ? [...BASE_TABS, ADULT_TAB] : BASE_TABS;
+  if (!pinnedTag) return tabs;
+  return [...tabs, { href: `/tags/${encodeURIComponent(pinnedTag)}`, label: pinnedTag, event: true }];
 }
 
 function decodePath(path: string) {

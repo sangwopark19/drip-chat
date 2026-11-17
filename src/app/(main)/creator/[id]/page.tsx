@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { listCharacters } from "@/lib/queries/characters";
 import { countCreatorPosts, getCreatorProfile, listCreatorPosts } from "@/lib/queries/creator";
 import { getCurrentUser } from "@/lib/session";
+import { isAdultContentVisible } from "@/lib/settings";
 
 export const metadata: Metadata = { title: "크리에이터" };
 
@@ -53,8 +54,9 @@ async function Creator({
     );
   }
 
+  const adultVisible = await isAdultContentVisible();
   const [postCount, characters, posts] = await Promise.all([
-    countCreatorPosts(id),
+    countCreatorPosts(id, { excludeAdult: !relation.isSelf && !adultVisible }),
     tab === "characters" ? listCharacters({ viewer, creatorId: id, sort: "popular", limit: 60 }) : Promise.resolve([]),
     tab === "posts" && !relation.blockedMe ? listCreatorPosts(id, viewer) : Promise.resolve([]),
   ]);
@@ -85,7 +87,7 @@ async function Creator({
           <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">이 사용자의 게시글을 볼 수 없어요.</p>
         ) : (
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
-            {relation.isSelf && viewer && <PostComposer adultVerified={viewer.adultVerified} />}
+            {relation.isSelf && viewer && <PostComposer adultVerified={viewer.adultVerified} adultOption={adultVisible} />}
             {posts.length === 0 ? (
               <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">
                 {relation.isSelf ? "첫 게시글로 팔로워에게 인사를 건네 보세요." : "아직 올린 게시글이 없어요."}
@@ -96,7 +98,11 @@ async function Creator({
                   key={p.id}
                   post={p}
                   author={{ id: profile.id, name: profile.name, image: profile.image, badge: profile.badge }}
-                  viewer={viewer ? { id: viewer.id, isAdmin: viewer.role === "admin", adultVerified: viewer.adultVerified } : null}
+                  viewer={
+                    viewer
+                      ? { id: viewer.id, isAdmin: viewer.role === "admin", adultVerified: viewer.adultVerified, adultOption: adultVisible }
+                      : null
+                  }
                 />
               ))
             )}

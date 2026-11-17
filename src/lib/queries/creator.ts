@@ -26,6 +26,7 @@ import { kstDay, shiftDay } from "@/lib/points";
 import { coverImageUrl, listCharacters } from "@/lib/queries/characters";
 import { badgeView, gradeView, userBlockState } from "@/lib/queries/social";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
+import { isAdultContentVisible } from "@/lib/settings";
 
 const kstStart = (day: string) => new Date(`${day}T00:00:00+09:00`);
 
@@ -134,10 +135,12 @@ export type PostView = {
 
 export async function listCreatorPosts(authorId: string, viewer: CurrentUser | null, limit = 50): Promise<PostView[]> {
   await connection();
+  // 사이트가 성인 콘텐츠를 숨기는 중이면 작성자가 아닌 사람에게는 성인 게시글을 '성인 게시글' 안내 없이 아예 빼고 보여 준다.
+  const excludeAdult = viewer?.id !== authorId && !(await isAdultContentVisible());
   const rows = await db
     .select()
     .from(posts)
-    .where(eq(posts.authorId, authorId))
+    .where(and(eq(posts.authorId, authorId), excludeAdult ? eq(posts.isAdult, false) : undefined))
     .orderBy(desc(posts.pinned), desc(posts.createdAt))
     .limit(limit);
   if (!rows.length) return [];
@@ -181,9 +184,13 @@ export async function listCreatorPosts(authorId: string, viewer: CurrentUser | n
   });
 }
 
-export async function countCreatorPosts(authorId: string) {
+/** excludeAdult: 성인 게시글을 빼고 센다 (사이트가 성인 콘텐츠를 숨기는 중, 작성자가 아닌 사람이 볼 때) */
+export async function countCreatorPosts(authorId: string, opts: { excludeAdult?: boolean } = {}) {
   await connection();
-  const [row] = await db.select({ value: count() }).from(posts).where(eq(posts.authorId, authorId));
+  const [row] = await db
+    .select({ value: count() })
+    .from(posts)
+    .where(and(eq(posts.authorId, authorId), opts.excludeAdult ? eq(posts.isAdult, false) : undefined));
   return row?.value ?? 0;
 }
 
