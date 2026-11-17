@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { eq, inArray, sql } from "drizzle-orm";
+import { connection } from "next/server";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { DEFAULT_ADULT_CONTENT_LEVEL, parseAdultContentLevel, type AdultContentLevel } from "@/lib/adult-content";
@@ -171,8 +172,14 @@ export async function claimMonthlyRun(key: "foundingCheckedMonth" | "clubChecked
   return rows.length > 0;
 }
 
-/** 성인 콘텐츠 노출 여부. 화면 곳곳(탐색 탭·세션·목록)이 같은 요청에서 여러 번 읽으므로 요청마다 한 번만 조회한다. */
-export const isAdultContentVisible = cache(async (): Promise<boolean> => getSetting("adultContentVisible"));
+/**
+ * 성인 콘텐츠 노출 여부. 화면 곳곳(탐색 탭·세션·목록)이 같은 요청에서 여러 번 읽으므로 요청마다 한 번만 조회한다.
+ * 다른 요청 시점 값(세션·쿠키)과 나란히 부르는 곳이 많아, 빌드 때 미리 렌더링하면서 DB를 읽지 않도록 먼저 요청 시점을 기다린다.
+ */
+export const isAdultContentVisible = cache(async (): Promise<boolean> => {
+  await connection();
+  return getSetting("adultContentVisible");
+});
 
 /** 성인 콘텐츠 수위. 저장된 값이 없거나 알 수 없는 값이면 기본값(노골적 수위)이다. */
 export async function getAdultContentLevel(): Promise<AdultContentLevel> {
