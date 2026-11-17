@@ -36,6 +36,7 @@ export function PostCard({ post, author, viewer }: { post: PostView; author: Pos
     return (
       <PostComposer
         adultVerified={Boolean(viewer?.adultVerified)}
+        adultOption={Boolean(viewer?.adultOption)}
         editing={{ id: post.id, draft: { content: post.content, images: post.images, isAdult: post.isAdult } }}
         onDone={() => setEditing(false)}
       />

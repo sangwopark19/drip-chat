@@ -7,7 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
 import { fillPlaceholders } from "@/lib/chat-format";
-import { chatBlock } from "@/lib/chat/access";
+import { chatBlock, hidesChatContent } from "@/lib/chat/access";
 import { resolvePersona } from "@/lib/chat/context";
 import { activeGeneration, generationInfo } from "@/lib/chat/generation";
 import { memoryCount } from "@/lib/chat/memory";
@@ -48,7 +48,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
 
   // 대화할 수 없는 캐릭터여도 지난 대화는 읽기 전용으로 보여 준다. 성인 게이트는 내용까지 가린다.
   const block = chatBlock(character, current);
-  const hideContent = block?.code === "adult";
+  const hideContent = hidesChatContent(block);
   const allowAdult = canSeeAdult(current) && character.isAdult;
   // 생성 중인 답변을 메시지보다 먼저 확인한다. 그사이 끝나면 메시지에 답변이 들어 있고 이어보기는 최종본을 다시 보내며,
   // 메시지를 먼저 읽으면 그 뒤에 끝난 답변은 메시지에도 생성 중 목록에도 없게 된다.
@@ -90,8 +90,8 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
   const now = new Date();
   const lorebookMax = Math.min(character.chatSettings?.lorebookMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
   const bubble = BUBBLE_COLORS.some((b) => b.value === room.style.bubble) ? room.style.bubble! : BUBBLE_COLORS[0].value;
-  // 잠긴 비공개 에셋은 주소를 내려보내지 않는다.
-  const visibleImages = character.images.filter((i) => !i.hidden || room.unlockedImages.includes(i.id));
+  // 잠긴 비공개 에셋은 주소를 내려보내지 않는다. 내용을 가리는 성인 게이트·성인 콘텐츠 숨김이면 캐릭터 그림도 보내지 않는다.
+  const visibleImages = hideContent ? [] : character.images.filter((i) => !i.hidden || room.unlockedImages.includes(i.id));
 
   return (
     <ChatView
@@ -124,8 +124,9 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         id: character.id,
         name: character.name,
         images: visibleImages,
-        lockedImages: character.images.length - visibleImages.length,
-        isAdult: character.isAdult,
+        lockedImages: hideContent ? 0 : character.images.length - visibleImages.length,
+        // 성인 콘텐츠를 숨기는 중이면 머리글의 19 표시도 뺀다
+        isAdult: character.isAdult && block?.code !== "closed",
         nonCommercial: character.nonCommercial,
         recommendedModel: character.recommendedModel,
         chatSettings: {

@@ -58,6 +58,17 @@ describe("탐색 탭", () => {
     assert.equal(base.some((t) => t.event), false);
   });
 
+  it("성인 탭은 성인 콘텐츠를 노출할 때만 기본 탭 뒤, 고정 태그 앞에 붙는다", () => {
+    const hidden = discoverTabs("순애");
+    const shown = discoverTabs("순애", { adult: true });
+    assert.equal(hidden.some((t) => t.adult || t.href === "/adult"), false);
+    assert.equal(discoverTabs(null).some((t) => t.href === "/adult"), false);
+    assert.equal(shown.length, hidden.length + 1);
+    assert.deepEqual(shown.at(-2), { href: "/adult", label: "짜릿한", adult: true });
+    assert.deepEqual(shown.at(-1), hidden.at(-1));
+    assert.deepEqual(shown.slice(0, -2), hidden.slice(0, -1));
+  });
+
   it("설정 값이 비었으면 고정 탭이 없다", () => {
     assert.equal(pinnedTagOf(""), null);
     assert.equal(pinnedTagOf("   "), null);

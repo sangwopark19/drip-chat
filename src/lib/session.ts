@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { user } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { auth } from "@/lib/auth";
-import { getAdultContentLevel } from "@/lib/settings";
+import { getAdultContentLevel, isAdultContentVisible } from "@/lib/settings";
 import { withdrawalDeadline } from "@/lib/withdrawal";
 
 export type CurrentUser = {
@@ -21,6 +21,11 @@ export type CurrentUser = {
   points: number;
   adultVerified: boolean;
   showAdult: boolean;
+  /**
+   * 사이트 설정 '성인 콘텐츠 노출'(관리자). 사용자 값이 아니라 요청 시점의 사이트 값이다. false면 성인 인증·성인작 보기와
+   * 관계없이 성인 콘텐츠를 볼 수 없고(canSeeAdult) 성인 관련 메뉴·등록을 숨긴다.
+   */
+  adultContentVisible: boolean;
   /** 추천 관계 장르 all | bl | hl */
   preferredPairing: string;
   stars: number;
@@ -51,7 +56,7 @@ const getSessionRow = cache(async () => {
  * 탈퇴 대기 중인 계정은 로그인하지 않은 것으로 본다(대기 화면은 getPendingWithdrawal).
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  const row = await getSessionRow();
+  const [row, adultContentVisible] = await Promise.all([getSessionRow(), isAdultContentVisible()]);
   if (!row || row.deletionRequestedAt) return null;
   return {
     id: row.id,
@@ -63,6 +68,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     points: row.points,
     adultVerified: row.adultVerified,
     showAdult: row.showAdult,
+    adultContentVisible,
     preferredPairing: row.preferredPairing,
     stars: row.stars,
     creatorGrade: row.creatorGrade,
@@ -93,9 +99,14 @@ export async function requireAdmin() {
   return current;
 }
 
-/** 성인 콘텐츠 노출 여부: 인증 완료 + 사용자가 직접 켠 경우에만 */
+/** 성인 콘텐츠 노출 여부: 사이트가 성인 콘텐츠를 노출 중 + 인증 완료 + 사용자가 직접 켠 경우에만 */
 export function canSeeAdult(current: CurrentUser | null) {
-  return Boolean(current?.adultVerified && current.showAdult);
+  return Boolean(current?.adultContentVisible && current.adultVerified && current.showAdult);
+}
+
+/** 성인 캐릭터·게시글을 새로 등록할 수 있는지: 성인 인증 계정 + 사이트가 성인 콘텐츠를 노출 중 */
+export function canPublishAdult(current: CurrentUser) {
+  return current.adultVerified && current.adultContentVisible;
 }
 
 /**

@@ -18,7 +18,7 @@ import { withJosa } from "@/lib/josa";
 import { isSuspended } from "@/lib/moderation-options";
 import { pairingFromTaxonomy } from "@/lib/pairing";
 import { allowFeature } from "@/lib/rate-limit";
-import { getCurrentUser } from "@/lib/session";
+import { canPublishAdult, getCurrentUser } from "@/lib/session";
 import { DEFAULT_SYSTEM_TEMPLATE, isSystemTemplate, promptMaxFor } from "@/lib/system-template";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
 
@@ -113,7 +113,7 @@ export async function POST(req: Request) {
 
   if (isMockMode()) return Response.json(mockResult(input));
 
-  const allowAdult = input.draft.isAdult && current.adultVerified;
+  const allowAdult = input.draft.isAdult && canPublishAdult(current);
   const { system, prompt, maxOutputTokens } = buildGeneratePrompt(input, allowAdult);
   let output: string;
   try {

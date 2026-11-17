@@ -159,7 +159,16 @@ export async function saveCharacter(
 
   // 성인 캐릭터는 성인 인증을 마친 제작자만 등록할 수 있다.
   // 등록된 성인 캐릭터는 제작자가 끌 수 없어서, 초안 값과 인증 상태에 관계없이 성인으로 둔다.
-  const isAdult = isAdultLocked(existing, current.role) || (draft.isAdult && current.adultVerified);
+  // 사이트가 성인 콘텐츠를 숨기는 동안에는 저장된 이용 대상을 그대로 둔다. 새로 성인으로 지정하면 숨김 중 성인 등록이 되고,
+  // 성인을 전체 이용가로 바꾸면 숨긴 내용이 전체 공개되므로, 조용히 바꿔 저장하지 않고 거절한다.
+  const adultHidden = !current.adultContentVisible;
+  const savedAdult = Boolean(existing?.isAdult);
+  const adultLocked = isAdultLocked(existing, current.role);
+  if (adultHidden && draft.isAdult && current.adultVerified && !savedAdult) {
+    return fail("지금은 성인 이용자 전용 캐릭터를 새로 등록할 수 없어요. 이용 대상을 전체 이용자로 바꿔 주세요");
+  }
+  if (adultHidden && !draft.isAdult && savedAdult && !adultLocked) return fail("지금은 이용 대상을 바꿀 수 없어요");
+  const isAdult = adultLocked || (adultHidden ? savedAdult : draft.isAdult && current.adultVerified);
 
   // 관리자가 아니면 이미지 주소의 출처(내 업로드·내 AI 이미지)와 성인 여부를 확인한다.
   if (current.role !== "admin") {

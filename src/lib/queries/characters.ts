@@ -470,6 +470,7 @@ export type CharacterWithMeta = NonNullable<Awaited<ReturnType<typeof getCharact
  * - adult_login: 성인 캐릭터, 비로그인
  * - adult_verify: 성인 캐릭터, 성인 인증 전
  * - adult_toggle: 성인 캐릭터, 성인작 탐색 꺼짐
+ * - adult_closed: 성인 캐릭터, 사이트가 성인 콘텐츠를 숨기는 중 (성인 인증·로그인 안내 없이 볼 수 없다고만 알린다)
  */
 export type CharacterAccess =
   | "ok"
@@ -479,15 +480,21 @@ export type CharacterAccess =
   | "reviewing"
   | "adult_login"
   | "adult_verify"
-  | "adult_toggle";
+  | "adult_toggle"
+  | "adult_closed";
 
 type AccessTarget = Pick<Character, "status" | "visibility" | "moderation" | "reviewStatus" | "isAdult" | "creatorId">;
 
 /**
  * 캐릭터를 볼 수 있는지와 그 근거. 소유자는 자기 캐릭터의 비공개·심사 상태와 관계없이 볼 수 있고,
  * 운영자 숨김(hidden)은 목록에서만 빠질 뿐 링크로는 열린다. 차단 여부는 DB 조회가 필요해 여기서 보지 않는다.
+ * adultVisible은 사이트 설정 '성인 콘텐츠 노출'이다. 로그인했으면 viewer 값을 쓰고, 비로그인으로 이유를 보여 줄 때만 넘긴다.
  */
-export function characterAccess(c: AccessTarget, viewer: CurrentUser | null): CharacterAccess {
+export function characterAccess(
+  c: AccessTarget,
+  viewer: CurrentUser | null,
+  adultVisible = viewer?.adultContentVisible ?? true,
+): CharacterAccess {
   if (c.status === "deleted") return "deleted";
   if (viewer?.role === "admin") return "ok";
   if (c.moderation === "violated") return "violated";
@@ -496,6 +503,7 @@ export function characterAccess(c: AccessTarget, viewer: CurrentUser | null): Ch
   if (c.reviewStatus === "pending") return "reviewing";
   if (c.reviewStatus !== "approved") return "private";
   if (c.isAdult && !canSeeAdult(viewer)) {
+    if (!adultVisible) return "adult_closed";
     if (!viewer) return "adult_login";
     if (!viewer.adultVerified) return "adult_verify";
     return "adult_toggle";

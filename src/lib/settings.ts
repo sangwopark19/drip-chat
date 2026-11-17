@@ -1,4 +1,6 @@
+import { cache } from "react";
 import { eq, inArray, sql } from "drizzle-orm";
+import { connection } from "next/server";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { DEFAULT_ADULT_CONTENT_LEVEL, parseAdultContentLevel, type AdultContentLevel } from "@/lib/adult-content";
@@ -50,6 +52,12 @@ export const SETTING_DEFAULTS = {
    * 성인 대화의 묘사 규칙, 성인 장면 이미지, 세이프 모드, 성인 전용 이미지 모델을 함께 정한다. 관리자 화면에서만 바꾼다(saveAdultContentLevel).
    */
   adultContentLevel: DEFAULT_ADULT_CONTENT_LEVEL,
+  /**
+   * 성인 콘텐츠 노출(adult-content.ts). 끄면 성인 인증·성인작 보기와 관계없이 모든 이용자에게 성인 캐릭터·게시글과
+   * '짜릿한 19' 탭·세이프티 필터 메뉴를 숨기고 새 성인 캐릭터·게시글 등록을 막는다(카드사 심사 대응). 데이터는 지우지 않아 다시 켜면 그대로 돌아온다.
+   * 관리자 화면에서만 바꾼다(saveAdultContentVisible).
+   */
+  adultContentVisible: true,
   /** 신규 가입 보너스 지급 여부 */
   signupBonusEnabled: true,
   /**
@@ -163,6 +171,15 @@ export async function claimMonthlyRun(key: "foundingCheckedMonth" | "clubChecked
     .returning({ key: appSettings.key });
   return rows.length > 0;
 }
+
+/**
+ * 성인 콘텐츠 노출 여부. 화면 곳곳(탐색 탭·세션·목록)이 같은 요청에서 여러 번 읽으므로 요청마다 한 번만 조회한다.
+ * 다른 요청 시점 값(세션·쿠키)과 나란히 부르는 곳이 많아, 빌드 때 미리 렌더링하면서 DB를 읽지 않도록 먼저 요청 시점을 기다린다.
+ */
+export const isAdultContentVisible = cache(async (): Promise<boolean> => {
+  await connection();
+  return getSetting("adultContentVisible");
+});
 
 /** 성인 콘텐츠 수위. 저장된 값이 없거나 알 수 없는 값이면 기본값(노골적 수위)이다. */
 export async function getAdultContentLevel(): Promise<AdultContentLevel> {

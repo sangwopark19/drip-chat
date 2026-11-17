@@ -11,8 +11,11 @@ import { coverImageUrl } from "@/lib/queries/characters";
 /** 비공개 에셋을 건너뛴 첫 공개 이미지 */
 const characterImage = coverImageUrl;
 
-/** 사이드바 '최근 대화'. 위반·삭제 캐릭터와 볼 수 없는 성인 캐릭터는 이미지·이름을 가린다. */
-export async function getRecentRooms(userId: string, limit = 20, opts: { allowAdult?: boolean } = {}) {
+/**
+ * 사이드바 '최근 대화'. 위반·삭제 캐릭터와 볼 수 없는 성인 캐릭터는 이미지·이름을 가린다.
+ * excludeAdult(사이트가 성인 콘텐츠를 숨기는 중)면 성인 캐릭터 대화는 '성인 캐릭터'로도 보이지 않게 아예 뺀다.
+ */
+export async function getRecentRooms(userId: string, limit = 20, opts: { allowAdult?: boolean; excludeAdult?: boolean } = {}) {
   await connection();
   const rows = await db
     .select({
@@ -29,7 +32,7 @@ export async function getRecentRooms(userId: string, limit = 20, opts: { allowAd
     })
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
-    .where(eq(chatRooms.userId, userId))
+    .where(and(eq(chatRooms.userId, userId), opts.excludeAdult ? eq(characters.isAdult, false) : undefined))
     .orderBy(desc(chatRooms.lastMessageAt))
     .limit(limit);
   return rows.map(({ status, moderation, isAdult, ...r }) => {

@@ -48,7 +48,7 @@ export async function loadEditorData(me: CurrentUser) {
     imageConfig,
     primaryTags: primaryTags.map((t) => t.name),
     exclusiveBonusRate: EXCLUSIVE_BONUS_RATE,
-    viewer: { name: me.name, adultVerified: me.adultVerified },
+    viewer: { name: me.name, adultVerified: me.adultVerified, adultOpen: me.adultContentVisible },
   };
 }
 
