@@ -20,7 +20,8 @@ const EMPTY: PostDraft = { content: "", images: [], isAdult: false };
 /**
  * 게시글 작성·수정. editing이 있으면 수정 모드이며 onDone으로 닫는다.
  * 성인 콘텐츠 표시는 성인 인증을 마친 계정만 켤 수 있다.
- * adultOption이 false(사이트가 성인 콘텐츠를 숨기는 중)면 성인 콘텐츠 표시와 안내를 숨긴다. 이미 성인 게시글이면 수정할 때 그대로 보여 준다.
+ * adultOption이 false(사이트가 성인 콘텐츠를 숨기는 중)면 성인 콘텐츠 표시와 안내를 숨긴다. 이미 성인 게시글이면 수정할 때 켜진 채 잠가 보여 준다
+ * (끄면 숨긴 게시글이 전체 공개되고 다시 켤 수 없으므로 서버도 바꾸지 못하게 막는다).
  */
 export function PostComposer({
   adultVerified,
@@ -145,7 +146,7 @@ export function PostComposer({
                 <Label className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
                   <Switch
                     checked={draft.isAdult}
-                    disabled={!adultVerified || (!adultOption && !draft.isAdult)}
+                    disabled={!adultVerified || !adultOption}
                     onCheckedChange={(v) => setDraft((d) => ({ ...d, isAdult: v }))}
                     aria-label="성인 콘텐츠 포함"
                   />

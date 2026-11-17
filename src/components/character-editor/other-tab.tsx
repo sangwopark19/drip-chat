@@ -164,7 +164,9 @@ export function OtherTab({
           </div>
           {adultLocked ? (
             <p className="text-xs leading-relaxed text-muted-foreground">
-              등록된 성인 캐릭터는 전체 이용가로 되돌릴 수 없어요. 바꿔야 한다면 운영팀에 문의해 주세요.
+              {viewer.adultOpen
+                ? "등록된 성인 캐릭터는 전체 이용가로 되돌릴 수 없어요. 바꿔야 한다면 운영팀에 문의해 주세요."
+                : "지금은 이용 대상을 바꿀 수 없어요."}
             </p>
           ) : (
             !viewer.adultVerified && (

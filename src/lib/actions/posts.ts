@@ -112,8 +112,10 @@ export async function updatePost(input: z.input<typeof updateSchema>): Promise<A
   if (post.authorId !== current.id) return fail("내가 쓴 게시글만 수정할 수 있어요");
   if (parsed.data.data.isAdult && !current.adultVerified) return fail("성인 인증을 마친 계정만 성인 게시글을 올릴 수 있어요");
   const [prevPost] = await db.select({ images: posts.images, isAdult: posts.isAdult }).from(posts).where(eq(posts.id, parsed.data.postId));
-  // 사이트가 성인 콘텐츠를 숨기는 중에는 새로 성인 게시글로 바꿀 수 없다(이미 성인 게시글이면 그대로 둔다).
-  if (parsed.data.data.isAdult && !prevPost?.isAdult && !canPublishAdult(current)) return fail("지금은 성인 게시글을 올릴 수 없어요");
+  // 사이트가 성인 콘텐츠를 숨기는 동안에는 성인 표시를 바꾸지 않는다(새로 켜면 숨김 중 성인 등록, 끄면 숨긴 게시글이 전체 공개).
+  if (!current.adultContentVisible && parsed.data.data.isAdult !== Boolean(prevPost?.isAdult)) {
+    return fail("지금은 성인 콘텐츠 표시를 바꿀 수 없어요");
+  }
   const editImageError = await checkImageUrls(current.id, parsed.data.data.images, {
     adult: parsed.data.data.isAdult,
     existing: prevPost?.images,
