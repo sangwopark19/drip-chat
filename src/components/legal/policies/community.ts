@@ -71,4 +71,12 @@ export const community: Policy = {
       ],
     },
   ],
+  adultHidden: {
+    sections: {
+      "성인 콘텐츠": {
+        title: "선정적인 콘텐츠",
+        blocks: ["노골적인 성적 표현이나 선정적인 이미지는 캐릭터, 게시글, 댓글에 올릴 수 없어요."],
+      },
+    },
+  },
 };
