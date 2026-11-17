@@ -43,17 +43,19 @@ async function Rooms() {
       me,
     );
     // 성인작 보기가 꺼져 있으면 성인 캐릭터 대화의 이미지·미리보기를 가린다.
-    const adultHidden = access.startsWith("adult");
+    // 사이트가 성인 콘텐츠를 숨기는 중(adult_closed)이면 19·성인 표시 없이 '대화 불가'로만 보인다.
+    const closed = access === "adult_closed";
+    const adultHidden = access.startsWith("adult") && !closed;
     return {
       id: r.id,
       title: r.title,
       characterName: r.characterName,
-      characterImage: adultHidden ? null : r.characterImage,
+      characterImage: adultHidden || closed ? null : r.characterImage,
       lastMessageAt: r.lastMessageAt,
       messageCount: r.messageCount,
-      preview: adultHidden ? "" : preview(r.lastMessage),
+      preview: adultHidden || closed ? "" : preview(r.lastMessage),
       adultHidden,
-      isAdult: r.characterIsAdult,
+      isAdult: r.characterIsAdult && !closed,
       status: access === "ok" ? "ok" : access === "deleted" ? "deleted" : access === "violated" ? "violated" : adultHidden ? "adult" : "private",
       personaName: r.personaName,
       noteLabel: r.noteTitle ?? (r.hasRoomMemo ? "방 전용 메모" : null),

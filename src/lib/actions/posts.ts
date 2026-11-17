@@ -11,7 +11,7 @@ import { isBlockedBetween, isSuspended } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
 import { listPostComments, type PostCommentSort, type PostCommentView } from "@/lib/queries/creator";
 import { rateLimit } from "@/lib/rate-limit";
-import { canSeeAdult, getCurrentUser, type CurrentUser } from "@/lib/session";
+import { canPublishAdult, canSeeAdult, getCurrentUser, type CurrentUser } from "@/lib/session";
 import { fail, ok, type ActionResult } from "./result";
 import { checkImageUrls } from "@/lib/media-ownership";
 import { droppedUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
@@ -41,7 +41,9 @@ async function visiblePost(postId: string, viewer: CurrentUser): Promise<Visible
   if (!post) return { post: null, error: "게시글을 찾을 수 없어요" };
   if (post.authorId !== viewer.id) {
     if (post.moderation === "hidden") return { post: null, error: "운영 정책에 따라 표시되지 않는 게시글이에요" };
-    if (post.isAdult && !canSeeAdult(viewer)) return { post: null, error: "성인 인증 후 볼 수 있는 게시글이에요" };
+    if (post.isAdult && !canSeeAdult(viewer)) {
+      return { post: null, error: viewer.adultContentVisible ? "성인 인증 후 볼 수 있는 게시글이에요" : "볼 수 없는 게시글이에요" };
+    }
     if (await isBlockedBetween(viewer.id, post.authorId)) return { post: null, error: "볼 수 없는 게시글이에요" };
   }
   return { post, error: null };
@@ -54,6 +56,7 @@ export async function createPost(input: z.input<typeof postSchema>): Promise<Act
   const parsed = postSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "잘못된 입력입니다");
   if (parsed.data.isAdult && !current.adultVerified) return fail("성인 인증을 마친 계정만 성인 게시글을 올릴 수 있어요");
+  if (parsed.data.isAdult && !canPublishAdult(current)) return fail("지금은 성인 게시글을 올릴 수 없어요");
   const imageError = await checkImageUrls(current.id, parsed.data.images, { adult: parsed.data.isAdult });
   if (imageError) return fail(imageError);
   if (!(await rateLimit(`post:${current.id}`, 5, 600))) return fail("게시글을 너무 자주 올리고 있어요. 잠시 후 다시 시도해 주세요");
@@ -108,7 +111,9 @@ export async function updatePost(input: z.input<typeof updateSchema>): Promise<A
   if (!post) return fail("게시글을 찾을 수 없어요");
   if (post.authorId !== current.id) return fail("내가 쓴 게시글만 수정할 수 있어요");
   if (parsed.data.data.isAdult && !current.adultVerified) return fail("성인 인증을 마친 계정만 성인 게시글을 올릴 수 있어요");
-  const [prevPost] = await db.select({ images: posts.images }).from(posts).where(eq(posts.id, parsed.data.postId));
+  const [prevPost] = await db.select({ images: posts.images, isAdult: posts.isAdult }).from(posts).where(eq(posts.id, parsed.data.postId));
+  // 사이트가 성인 콘텐츠를 숨기는 중에는 새로 성인 게시글로 바꿀 수 없다(이미 성인 게시글이면 그대로 둔다).
+  if (parsed.data.data.isAdult && !prevPost?.isAdult && !canPublishAdult(current)) return fail("지금은 성인 게시글을 올릴 수 없어요");
   const editImageError = await checkImageUrls(current.id, parsed.data.data.images, {
     adult: parsed.data.data.isAdult,
     existing: prevPost?.images,

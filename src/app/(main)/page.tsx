@@ -14,6 +14,7 @@ import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import { getBanners, getHomeSections, personalSections } from "@/lib/queries/home";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { isAdultContentVisible } from "@/lib/settings";
 
 export default function HomePage() {
   return (
@@ -42,7 +43,7 @@ async function HeroBanners() {
 }
 
 async function HomeContent() {
-  const [viewer, cookieStore] = await Promise.all([getCurrentUser(), cookies()]);
+  const [viewer, cookieStore, adultVisible] = await Promise.all([getCurrentUser(), cookies(), isAdultContentVisible()]);
   const saved = cookieStore.get(PAIRING_COOKIE)?.value;
   const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
 
@@ -87,7 +88,8 @@ async function HomeContent() {
       {/* 첫 방문(관계 장르 선택 중)에는 팝업을 띄우지 않는다 */}
       <PopupBanner banners={popups} enabled={Boolean(saved)} />
       <div className="-mb-5 flex flex-wrap items-center justify-between gap-2">
-        {canSeeAdult(viewer) ? <span /> : <SafetyBadge />}
+        {/* 세이프티 배지는 성인 콘텐츠가 걸러지고 있음을 알리므로, 사이트가 성인 콘텐츠를 숨기는 중에는 보이지 않는다 */}
+        {!adultVisible || canSeeAdult(viewer) ? <span /> : <SafetyBadge />}
         <div className="ml-auto flex items-center gap-2">
           {/* 라우트 핸들러로 리다이렉트하므로 전체 페이지 이동을 쓴다 */}
           <a

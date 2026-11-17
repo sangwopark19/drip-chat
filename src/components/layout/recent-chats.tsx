@@ -7,7 +7,7 @@ import { canSeeAdult, getCurrentUser } from "@/lib/session";
 export async function RecentChats() {
   const current = await getCurrentUser();
   if (!current) return null;
-  const rooms = await getRecentRooms(current.id, 12, { allowAdult: canSeeAdult(current) });
+  const rooms = await getRecentRooms(current.id, 12, { allowAdult: canSeeAdult(current), excludeAdult: !current.adultContentVisible });
   if (!rooms.length) return null;
   return (
     <div className="flex flex-col gap-0.5">

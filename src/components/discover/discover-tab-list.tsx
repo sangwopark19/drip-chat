@@ -6,12 +6,12 @@ import { activeTabHref, discoverTabs } from "@/lib/discover";
 import { cn } from "@/lib/utils";
 
 /** 지금 경로를 활성으로 표시한 탐색 탭 (DiscoverTabs의 Suspense 안에서만 쓴다) */
-export function ActiveTabList({ pinnedTag }: { pinnedTag: string | null }) {
-  return <TabList pathname={usePathname()} pinnedTag={pinnedTag} />;
+export function ActiveTabList({ pinnedTag, adult }: { pinnedTag: string | null; adult: boolean }) {
+  return <TabList pathname={usePathname()} pinnedTag={pinnedTag} adult={adult} />;
 }
 
-export function TabList({ pathname, pinnedTag }: { pathname: string | null; pinnedTag: string | null }) {
-  const tabs = discoverTabs(pinnedTag);
+export function TabList({ pathname, pinnedTag, adult = false }: { pathname: string | null; pinnedTag: string | null; adult?: boolean }) {
+  const tabs = discoverTabs(pinnedTag, { adult });
   const active = pathname === null ? null : activeTabHref(tabs, pathname);
   return (
     <nav

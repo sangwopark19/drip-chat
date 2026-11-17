@@ -17,7 +17,8 @@ import type { PostCommentSort, PostCommentView } from "@/lib/queries/creator";
 import { cn } from "@/lib/utils";
 import { POST_COMMENT_MAX } from "./limits";
 
-export type PostViewer = { id: string; isAdmin: boolean; adultVerified: boolean } | null;
+/** adultOption: 게시글 작성·수정에서 '성인 콘텐츠 포함'을 보여 줄지 (사이트가 성인 콘텐츠를 숨기는 중이면 false) */
+export type PostViewer = { id: string; isAdmin: boolean; adultVerified: boolean; adultOption: boolean } | null;
 
 export function PostComments({
   postId,

@@ -159,7 +159,10 @@ export async function saveCharacter(
 
   // 성인 캐릭터는 성인 인증을 마친 제작자만 등록할 수 있다.
   // 등록된 성인 캐릭터는 제작자가 끌 수 없어서, 초안 값과 인증 상태에 관계없이 성인으로 둔다.
-  const isAdult = isAdultLocked(existing, current.role) || (draft.isAdult && current.adultVerified);
+  // 사이트가 성인 콘텐츠를 숨기는 중에는 새로 성인으로 지정할 수 없다. 이미 성인인 캐릭터는 성인으로 남겨 숨김이 풀리지 않게 한다.
+  const isAdult =
+    isAdultLocked(existing, current.role) ||
+    (draft.isAdult && current.adultVerified && (current.adultContentVisible || Boolean(existing?.isAdult)));
 
   // 관리자가 아니면 이미지 주소의 출처(내 업로드·내 AI 이미지)와 성인 여부를 확인한다.
   if (current.role !== "admin") {
