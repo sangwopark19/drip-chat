@@ -14,12 +14,12 @@ import { nextPayoutDay } from "@/lib/payouts";
 import { getEarningsSummary, listCharacterEarnings, listMonthlyStatements, listPayoutRequests, listStarHistory } from "@/lib/queries/creator";
 import { requireUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "크리에이터 수익" };
+export const metadata: Metadata = { title: "제작자 수익" };
 
 export default function EarningsPage() {
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="text-xl font-bold">크리에이터 수익</h1>
+      <h1 className="text-xl font-bold">제작자 수익</h1>
       <Suspense fallback={<EarningsSkeleton />}>
         <EarningsContent />
       </Suspense>
@@ -59,11 +59,11 @@ async function EarningsContent() {
                 {summary.stars.toLocaleString()}
               </p>
               <p className="text-xs text-white/80">
-                현금 1{STAR_NAME} = {STAR_WON}원 · {POINT_NAME} 교환 1:1 · {grade.id === "none" ? "크리에이터 등급 없음" : `${grade.label} 등급 · 배분율 ${Math.round(grade.rate * 1000) / 10}%`}
+                현금 1{STAR_NAME} = {STAR_WON}원 · {POINT_NAME} 교환 1:1 · {grade.id === "none" ? "제작자 등급 없음" : `${grade.label} 등급 · 배분율 ${Math.round(grade.rate * 1000) / 10}%`}
               </p>
             </div>
             <Link href="/creator-club" className="rounded-full bg-white/15 px-4 py-2 text-sm font-medium hover:bg-white/25">
-              크리에이터 클럽
+              제작자 클럽
             </Link>
           </div>
           <dl className="grid grid-cols-3 divide-x divide-white/20 rounded-2xl bg-black/15 py-3">

@@ -79,7 +79,7 @@ export const SETTING_DEFAULTS = {
   chargeStepUpEnabled: false,
   chargeStepUpRates: DEFAULT_STEP_UP_RATES,
   /**
-   * 파운딩 크리에이터 선착순 모집 마감일(YYYY-MM-DD, KST). 이날까지 캐릭터를 처음 전체 공개한 작가를 foundingCap명까지 받는다(lib/founding.ts).
+   * 파운딩 제작자 선착순 모집 마감일(YYYY-MM-DD, KST). 이날까지 캐릭터를 처음 전체 공개한 제작자를 foundingCap명까지 받는다(lib/founding.ts).
    * 비우면 자동 모집을 하지 않는다(클로즈베타 1기는 운영자가 일괄 지급 화면에서 지정). 정책안 v2.8: 정식 출시 후 90일, 300명(가정).
    */
   foundingEnrollUntil: "",

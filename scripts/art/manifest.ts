@@ -1,7 +1,7 @@
 import { COVER_LABEL } from "../../src/lib/chat-format";
 
 /**
- * 시드 이미지(캐릭터 표지·감정 이미지, 배너, 크리에이터 아바타) 정의.
+ * 시드 이미지(캐릭터 표지·감정 이미지, 배너, 제작자 아바타) 정의.
  * `pnpm art:generate`가 이 프롬프트로 Venice 이미지를 만들어 public/seed/ 에 저장하고,
  * 시드(`pnpm db:seed`)와 기존 DB 반영(`pnpm db:art`)은 여기서 정한 경로를 쓴다.
  *
@@ -475,7 +475,7 @@ export const CHARACTER_ART: Record<string, CharacterArt> = {
       { label: "슬픔", file: "sad", prompt: "sitting alone in the back seat of a dark car, rain on the window, a bandage on her forearm, distant tired eyes" },
     ],
   },
-  // 2026-11-11 작가 장치(상태창·! 명령어·챕터·비공개 에셋) 예시 BL. 장면·비공개 에셋 코드는 seed-data의 캐릭터 설정과 맞춘다.
+  // 2026-11-11 제작자 장치(상태창·! 명령어·챕터·비공개 에셋) 예시 BL. 장면·비공개 에셋 코드는 seed-data의 캐릭터 설정과 맞춘다.
   "wedding-planner-reunion": {
     title: "도재윤",
     subtitle: "결혼식까지 D-30",
@@ -709,7 +709,7 @@ export const UI_ART: Record<string, BannerArt> = {
 
 export const uiImagePath = (key: string) => `/images/${key}.webp`;
 
-/** 크리에이터 아바타 (seed CREATORS의 key) */
+/** 제작자 아바타 (seed CREATORS의 key) */
 export const CREATOR_ART: Record<string, string> = {
   official:
     "App icon style mascot avatar: a glossy pink-to-violet water drop character with a tiny speech-bubble tail and a cute smiling face, sparkles, centered on a dark navy background, polished anime style.",

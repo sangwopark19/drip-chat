@@ -160,7 +160,7 @@ export async function reviewCharacter(id: string, decision: "approved" | "reject
     })
     .where(eq(characters.id, row.id));
   await logAdminAction(admin, "character", row.id, `심사 ${approved ? "승인" : "반려"}`, why);
-  // 수동 승인도 자동 승인과 같이 팔로워에게 새 캐릭터를 알리고, 파운딩 선착순 모집 기간이면 작가를 받는다(전체 공개만, lib/founding.ts).
+  // 수동 승인도 자동 승인과 같이 팔로워에게 새 캐릭터를 알리고, 파운딩 선착순 모집 기간이면 제작자를 받는다(전체 공개만, lib/founding.ts).
   if (approved) {
     after(async () => {
       await announceCharacter(row.id);

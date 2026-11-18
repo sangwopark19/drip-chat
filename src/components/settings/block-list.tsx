@@ -63,9 +63,9 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
   return (
     <div className="flex flex-col gap-5">
       <Group
-        title="크리에이터"
+        title="제작자"
         count={visibleUsers.length}
-        empty="차단한 크리에이터가 없어요. 크리에이터 페이지 메뉴에서 차단할 수 있어요."
+        empty="차단한 제작자가 없어요. 제작자 페이지 메뉴에서 차단할 수 있어요."
       >
         {visibleUsers.map((u) => (
           <Row

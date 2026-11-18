@@ -40,7 +40,7 @@ import { ensureReferralCode } from "@/lib/queries/wallet";
 import { gradeView } from "@/lib/queries/social";
 import { getCurrentUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "크리에이터 클럽" };
+export const metadata: Metadata = { title: "제작자 클럽" };
 
 const TABS = ["club", "official", "exclusive"] as const;
 type Tab = (typeof TABS)[number];
@@ -51,7 +51,7 @@ export default function CreatorClubPage({ searchParams }: PageProps<"/creator-cl
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold">크리에이터 클럽</h1>
+        <h1 className="text-xl font-bold">제작자 클럽</h1>
         <p className="text-sm text-muted-foreground">캐릭터를 만들고 사랑받을수록 등급이 오르고, 대화 수익 배분율도 함께 올라가요.</p>
       </div>
       <Suspense fallback={<ClubSkeleton />}>
@@ -69,8 +69,8 @@ async function ClubContent({ searchParams }: { searchParams: PageProps<"/creator
       <LinkTabs
         active={tab}
         tabs={[
-          { value: "club", label: "크리에이터 클럽", href: "/creator-club" },
-          { value: "official", label: "오리지널 크리에이터", href: "/creator-club?tab=official" },
+          { value: "club", label: "제작자 클럽", href: "/creator-club" },
+          { value: "official", label: "오리지널 제작자", href: "/creator-club?tab=official" },
           { value: "exclusive", label: "아른 온리", href: "/creator-club?tab=exclusive" },
         ]}
       />
@@ -91,7 +91,7 @@ function ClubTab({ viewerId }: { viewerId: string | null }) {
         </>
       ) : (
         <section className="flex flex-col items-start gap-3 rounded-2xl border border-border/70 bg-card p-5">
-          <p className="font-semibold">로그인하고 내 크리에이터 등급을 확인해 보세요</p>
+          <p className="font-semibold">로그인하고 내 제작자 등급을 확인해 보세요</p>
           <Button asChild className="bg-brand rounded-full px-5 text-white">
             <Link href="/login?next=/creator-club">로그인</Link>
           </Button>
@@ -101,7 +101,7 @@ function ClubTab({ viewerId }: { viewerId: string | null }) {
       <p className="flex items-start gap-2 rounded-xl bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
         <Clock className="mt-0.5 size-3.5 shrink-0" />
         등급은 매일 오전 9시(한국 시간)에 전날까지의 기록으로 갱신되고, 이 화면을 열 때도 다시 확인해요. 한 번 오른 등급은 내려가지 않아요.
-        오리지널 크리에이터는 운영팀이 따로 선정해요. 배분율을 낮추는 변경은 60일 전에 알리고 6개월 동안 미뤄 적용해요.
+        오리지널 제작자는 운영팀이 따로 선정해요. 배분율을 낮추는 변경은 60일 전에 알리고 6개월 동안 미뤄 적용해요.
       </p>
     </div>
   );
@@ -163,7 +163,7 @@ async function MyGradeCard({ userId }: { userId: string }) {
           </div>
         ) : (
           <p className="rounded-2xl bg-black/15 p-4 text-sm">
-            {info.id === "official" ? "오리지널 크리에이터로 활동 중이에요." : "최고 등급에 도달했어요. 멋진 활동 고마워요!"}
+            {info.id === "official" ? "오리지널 제작자로 활동 중이에요." : "최고 등급에 도달했어요. 멋진 활동 고마워요!"}
           </p>
         )}
       </div>
@@ -171,7 +171,7 @@ async function MyGradeCard({ userId }: { userId: string }) {
   );
 }
 
-/** 베타 크리에이터(코드 이름 founding) 상태와 유지 조건 (lib/founding.ts). 대상이 아니면 그리지 않는다 */
+/** 베타 제작자(코드 이름 founding) 상태와 유지 조건 (lib/founding.ts). 대상이 아니면 그리지 않는다 */
 async function FoundingCard({ userId }: { userId: string }) {
   const info = await getFoundingInfo(userId);
   if (!info) return null;
@@ -217,7 +217,7 @@ async function FanLinkCard({ userId }: { userId: string }) {
       </div>
       <p className="text-sm text-muted-foreground">
         이 링크로 가입한 팬이 결제하면 첫 결제부터 {FAN_REWARD_MONTHS}개월 동안 결제액의 {Math.round(FAN_REWARD_RATE * 100)}%를 {STAR_NAME}으로
-        드려요(크리에이터 등급이 있을 때). 친구 초대 보상도 함께 받아요.
+        드려요(제작자 등급이 있을 때). 친구 초대 보상도 함께 받아요.
       </p>
       <p className="text-xs text-muted-foreground tabular-nums">
         가입 {stats.joined.toLocaleString()}명 · 보상 기간 중 {stats.active.toLocaleString()}명 · 이번 달 팬 유입 {stats.monthStars.toLocaleString()}
@@ -244,7 +244,7 @@ async function IpTrackCard({ userId }: { userId: string }) {
         </p>
         <p className="text-xs leading-relaxed text-muted-foreground">
           세 조건을 3개월 연속 모두 채우고 최근 6개월 제재가 없는 창작 캐릭터(2차 창작·실존 인물 제외)는 분기마다 굿즈 사업화를 검토해요. 저작권은
-          작가에게 있어요.
+          제작자에게 있어요.
         </p>
       </div>
       <ul className="flex flex-col divide-y">
@@ -354,7 +354,7 @@ function GradeTable() {
           {percent(EXCLUSIVE_NEW_BONUS_RATE)}p를 더 받아요. 다른 플랫폼에 공지하라고 요구하지 않아요.
         </li>
         <li>
-          · {FOUNDING_NAME}(클로즈베타 참여 작가와 출시 초기 선착순 작가)는 활동 중인 동안 일반·아른 온리 작품 모두 배분율이{" "}
+          · {FOUNDING_NAME}(클로즈베타 참여 제작자와 출시 초기 선착순 제작자)는 활동 중인 동안 일반·아른 온리 작품 모두 배분율이{" "}
           {percent(FOUNDING_BONUS_RATE)}p 더해져요.
         </li>
         <li>
@@ -370,14 +370,14 @@ async function OfficialTab() {
   const viewer = await getCurrentUser();
   const creators = await listOfficialCreators(viewer);
   if (!creators.length) {
-    return <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">아직 오리지널 크리에이터가 없어요.</p>;
+    return <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">아직 오리지널 제작자가 없어요.</p>;
   }
   const official = gradeView("official");
   return (
     <div className="flex flex-col gap-4">
       <p className="flex items-start gap-2 text-sm text-muted-foreground">
         <BadgeCheck className="mt-0.5 size-4 shrink-0 text-primary" />
-        아른과 함께하는 오리지널 크리에이터예요. 정산 우대와 전담 지원을 받으며 꾸준히 작품을 선보여요.
+        아른과 함께하는 오리지널 제작자예요. 정산 우대와 전담 지원을 받으며 꾸준히 작품을 선보여요.
       </p>
       <ul className="flex flex-col gap-3">
         {creators.map((c) => (

@@ -99,7 +99,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
           </p>
         </div>
         <Link href={`/creator/${u.id}`} className="text-sm text-primary hover:underline">
-          크리에이터 페이지
+          제작자 페이지
         </Link>
       </div>
 
@@ -129,7 +129,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
           <div className="flex flex-col gap-1">
             <h2 className="text-base font-semibold">{STAR_NAME}</h2>
             <p className="text-2xl font-bold tabular-nums">{num(u.stars)}</p>
-            <p className="text-xs text-muted-foreground">크리에이터 수익 잔액이에요.</p>
+            <p className="text-xs text-muted-foreground">제작자 수익 잔액이에요.</p>
           </div>
           <StarAdjustForm userId={u.id} />
         </Panel>
@@ -150,7 +150,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             >
               <AdultSwitch userId={u.id} verified={u.adultVerified} />
             </FieldRow>
-            <FieldRow label="크리에이터 등급" hint="오리지널 등급은 자동 갱신으로 바뀌지 않아요">
+            <FieldRow label="제작자 등급" hint="오리지널 등급은 자동 갱신으로 바뀌지 않아요">
               <GradeSelect userId={u.id} grade={u.creatorGrade} grades={CREATOR_GRADES.map((g) => ({ id: g.id, label: g.label }))} />
             </FieldRow>
             <FieldRow label="아른 클럽" hint={u.clubGrace ? "유예 중 (다음 심사에서 못 미치면 한 단계 내려가요)" : "최근 90일 실결제 기준 · 대공은 초청"}>

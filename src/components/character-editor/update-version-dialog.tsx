@@ -12,7 +12,7 @@ import { BoxedTextarea, InputBox } from "./field";
 export type UpdateNote = { comment: string; notify: boolean };
 
 /**
- * 공개 중인 캐릭터의 수정 등록 「업데이트 버전 확인」 (투킷 versioning): 바뀐 항목·크리에이터 코멘트·팔로워 알림.
+ * 공개 중인 캐릭터의 수정 등록 「업데이트 버전 확인」 (투킷 versioning): 바뀐 항목·제작자 코멘트·팔로워 알림.
  * 열릴 때마다 입력을 새로 시작한다.
  */
 export function UpdateVersionDialog({
@@ -34,7 +34,7 @@ export function UpdateVersionDialog({
       <DialogContent className="max-h-[90dvh] gap-4 overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="text-lg">업데이트 버전 확인</DialogTitle>
-          <DialogDescription className="sr-only">바뀐 항목을 확인하고 크리에이터 코멘트를 남겨 주세요.</DialogDescription>
+          <DialogDescription className="sr-only">바뀐 항목을 확인하고 제작자 코멘트를 남겨 주세요.</DialogDescription>
         </DialogHeader>
         {open && <UpdateForm changes={changes} saving={saving} onClose={() => onOpenChange(false)} onComplete={onComplete} />}
       </DialogContent>
@@ -76,7 +76,7 @@ function UpdateForm({
 
       <section className="flex flex-col gap-2">
         <Label htmlFor="update-comment" className="text-sm font-semibold">
-          크리에이터 코멘트
+          제작자 코멘트
         </Label>
         <InputBox count={comment.length} max={DRAFT_LIMITS.updateComment}>
           <BoxedTextarea

@@ -34,7 +34,7 @@ export function PayoutForm({
   const valid = Number.isInteger(value) && value >= minimum && value <= stars;
   const tax = valid ? payoutWithholding(value) : null;
   const blocked = !eligible
-    ? "크리에이터 등급(루키 이상)을 받으면 정산을 신청할 수 있어요."
+    ? "제작자 등급(루키 이상)을 받으면 정산을 신청할 수 있어요."
     : hasPending
       ? "처리 중인 정산 신청이 있어요. 처리가 끝나면 다시 신청할 수 있어요."
       : stars < minimum

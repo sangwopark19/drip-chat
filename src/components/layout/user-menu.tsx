@@ -37,7 +37,7 @@ export function UserMenu({ user }: { user: { id: string; name: string; email: st
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link href={`/creator/${user.id}`}>
-            <Sparkles /> 내 크리에이터 페이지
+            <Sparkles /> 내 제작자 페이지
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
@@ -58,7 +58,7 @@ export function UserMenu({ user }: { user: { id: string; name: string; email: st
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
           <Link href="/me/earnings">
-            <Star /> 크리에이터 수익
+            <Star /> 제작자 수익
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>

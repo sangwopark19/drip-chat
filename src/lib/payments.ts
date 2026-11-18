@@ -88,7 +88,7 @@ function orderProviderValue(provider: Exclude<PaymentProvider, "none">) {
 
 /**
  * 실제로 청구되는 결제가 열려 있는지(countsAsRealPayment와 같은 기준). 퍼스트페이 개발계나 운영의 모의 결제만 있는 동안에는 false라,
- * 운영자의 유료 크라운 지급과 작가의 현금 정산 신청을 막는다.
+ * 운영자의 유료 크라운 지급과 제작자의 현금 정산 신청을 막는다.
  */
 export function realPaymentsOpen() {
   const provider = paymentProvider();
@@ -162,7 +162,7 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
     if (claimed.kind === "charge") {
       const product = findChargeProduct(claimed.productId);
       if (!product) throw new PaymentError("상품 정보를 찾을 수 없습니다");
-      // 청구되지 않은 테스트 결제(퍼스트페이 개발계·운영 모의 결제)는 개발용으로 넣어 후원·작가 수익·정산에 들어가지 않게 한다.
+      // 청구되지 않은 테스트 결제(퍼스트페이 개발계·운영 모의 결제)는 개발용으로 넣어 후원·제작자 수익·정산에 들어가지 않게 한다.
       if (countsAsRealPayment(claimed.provider)) {
         await grantPoints(userId, product.amount, "charge", `${claimed.orderName} 충전`, { kind: "paid" }, tx);
       } else {

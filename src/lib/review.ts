@@ -201,7 +201,7 @@ export async function announceCharacter(characterId: string) {
   });
 }
 
-/** 크리에이터의 팔로워에게 같은 알림을 보낸다 (최대 5,000명, 25명씩). 보낸 수를 돌려준다 */
+/** 제작자의 팔로워에게 같은 알림을 보낸다 (최대 5,000명, 25명씩). 보낸 수를 돌려준다 */
 async function notifyFollowers(creatorId: string, input: NotifyInput) {
   const followers = await db.select({ id: follows.followerId }).from(follows).where(eq(follows.followingId, creatorId)).limit(5000);
   for (let i = 0; i < followers.length; i += 25) {

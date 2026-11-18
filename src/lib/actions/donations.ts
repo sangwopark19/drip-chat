@@ -41,7 +41,7 @@ const donateSchema = z.object({
 });
 
 /**
- * 후원: 충전한(유료) 드립만 쓴다. 크리에이터에게는 수수료를 뗀 스타가 적립된다.
+ * 후원: 충전한(유료) 드립만 쓴다. 제작자에게는 수수료를 뗀 스타가 적립된다.
  * 캐릭터에서 후원하면 응원 메시지가 그 캐릭터의 댓글로 남는다. 후원은 환불되지 않는다.
  */
 export async function donate(input: z.input<typeof donateSchema>): Promise<ActionResult<{ balance: number; paid: number }>> {
@@ -54,7 +54,7 @@ export async function donate(input: z.input<typeof donateSchema>): Promise<Actio
   if (toUserId === current.id) return fail("자기 자신에게는 후원할 수 없어요");
 
   const [target] = await db.select({ id: user.id, name: user.name, grade: user.creatorGrade }).from(user).where(eq(user.id, toUserId));
-  if (!target) return fail("탈퇴했거나 찾을 수 없는 크리에이터예요");
+  if (!target) return fail("탈퇴했거나 찾을 수 없는 제작자예요");
 
   let character: { id: string; name: string } | null = null;
   if (characterId) {
@@ -66,7 +66,7 @@ export async function donate(input: z.input<typeof donateSchema>): Promise<Actio
     if (row.moderation === "violated") return fail("운영 정책에 따라 후원할 수 없는 캐릭터예요");
     character = { id: row.id, name: row.name };
   }
-  if (await isBlockedBetween(current.id, toUserId)) return fail("차단 관계인 크리에이터에게는 후원할 수 없어요");
+  if (await isBlockedBetween(current.id, toUserId)) return fail("차단 관계인 제작자에게는 후원할 수 없어요");
   if (!(await rateLimit(`donation:${current.id}`, 1, 10))) return fail("후원은 10초에 한 번만 할 수 있어요. 잠시 후 다시 시도해 주세요");
 
   const label = character ? `'${character.name}' 후원` : `${target.name}님 후원`;
@@ -121,7 +121,7 @@ export async function donate(input: z.input<typeof donateSchema>): Promise<Actio
     await notify(toUserId, {
       type: "donation",
       title: `${current.name}님이 ${amount.toLocaleString()}${POINT_NAME}을 후원했어요`,
-      body: message || (character ? `${withJosa(`'${character.name}'`, "을")} 응원해요` : "크리에이터님을 응원해요"),
+      body: message || (character ? `${withJosa(`'${character.name}'`, "을")} 응원해요` : "제작자님을 응원해요"),
       href: "/me/donations",
       imageUrl: current.image,
     });

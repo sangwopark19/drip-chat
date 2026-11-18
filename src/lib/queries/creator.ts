@@ -30,7 +30,7 @@ import { isAdultContentVisible } from "@/lib/settings";
 
 const kstStart = (day: string) => new Date(`${day}T00:00:00+09:00`);
 
-// ── 크리에이터 프로필 ──────────────────────────────────────────────────
+// ── 제작자 프로필 ──────────────────────────────────────────────────
 
 export type CreatorProfileData = {
   id: string;
@@ -62,7 +62,7 @@ export async function getCreatorProfile(id: string, viewer: CurrentUser | null) 
       supporterBadge: user.supporterBadge,
     })
     .from(user)
-    // 탈퇴 대기 중인 계정과 탈퇴한 크리에이터 시스템 계정은 프로필을 보여 주지 않는다.
+    // 탈퇴 대기 중인 계정과 탈퇴한 제작자 시스템 계정은 프로필을 보여 주지 않는다.
     .where(and(eq(user.id, id), isNull(user.deletionRequestedAt), ne(user.id, WITHDRAWN_CREATOR_ID)));
   if (!creator) return null;
 
@@ -275,7 +275,7 @@ export async function listPostComments(opts: {
   });
 }
 
-// ── 크리에이터 클럽 ────────────────────────────────────────────────────
+// ── 제작자 클럽 ────────────────────────────────────────────────────
 
 export async function listOfficialCreators(viewer: CurrentUser | null, limit = 30) {
   await connection();
@@ -595,7 +595,7 @@ function toDonationItem(r: {
   };
 }
 
-// ── 크리에이터 클럽: 파운딩·팬 유입·IP 트랙 (정책안 v2.8) ───────────────────
+// ── 제작자 클럽: 파운딩·팬 유입·IP 트랙 (정책안 v2.8) ───────────────────
 
 /** 파운딩 상태와 최근 90일 활동 여부 (lib/founding.ts) */
 export async function getFoundingInfo(userId: string) {
@@ -636,7 +636,7 @@ export async function getFanStats(userId: string) {
 
 /**
  * ICONS IP 사업화 트랙 진입 조건(정책안 v2.8 3.3): 3개월 연속 모두 채워야 한다.
- * 2026-11-06 클로즈베타 크리에이터 모집 자료 값으로 올렸다(좋아요 5,000 → 10,000, 월 유료 크라운 50만 → 1,000만, 대화 이용자 500명은 그대로).
+ * 2026-11-06 클로즈베타 제작자 모집 자료 값으로 올렸다(좋아요 5,000 → 10,000, 월 유료 크라운 50만 → 1,000만, 대화 이용자 500명은 그대로).
  */
 export const IP_TRACK_GOALS = { likes: 10_000, paidSpent: 10_000_000, chatUsers: 500 } as const;
 
