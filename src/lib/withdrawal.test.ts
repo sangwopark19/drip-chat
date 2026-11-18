@@ -100,7 +100,7 @@ describe("대기 기간 뒤 삭제", () => {
 
   test("다른 이용자의 대화방·정산 기록이 걸린 캐릭터는 설정을 비워 남기고, 나머지는 함께 지운다", async () => {
     const t0 = new Date("2026-11-04T00:00:00Z");
-    const creator = await makeUser("크리에이터");
+    const creator = await makeUser("제작자");
     const fan = await makeUser("팬");
     const shared = await makeCharacter(creator.id);
     const alone = await makeCharacter(creator.id);
@@ -131,7 +131,7 @@ describe("대기 기간 뒤 삭제", () => {
     assert.deepEqual(
       rooms.map((r) => r.id),
       [fanRoom],
-      "팬의 대화방은 남고 크리에이터 본인의 대화방은 지워진다",
+      "팬의 대화방은 남고 제작자 본인의 대화방은 지워진다",
     );
     assert.ok(!rooms.some((r) => r.id === ownRoom));
 

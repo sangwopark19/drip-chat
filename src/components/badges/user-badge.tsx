@@ -45,7 +45,7 @@ const GRADE_STYLE: Record<string, string> = {
   official: "bg-brand text-white",
 };
 
-/** 크리에이터 등급 배지. 미획득(none)이면 그리지 않는다 */
+/** 제작자 등급 배지. 미획득(none)이면 그리지 않는다 */
 export function GradeBadge({ grade, className }: { grade: GradeView | null | undefined; className?: string }) {
   if (!grade || grade.id === "none") return null;
   return (
@@ -56,7 +56,7 @@ export function GradeBadge({ grade, className }: { grade: GradeView | null | und
         className,
       )}
     >
-      {`${grade.label} 크리에이터`}
+      {`${grade.label} 제작자`}
     </span>
   );
 }

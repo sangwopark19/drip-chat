@@ -40,7 +40,7 @@ async function pendingCharge(userId: string, productId: string, amount: number, 
 const referralGrants = async (userId: string) =>
   (await db.select().from(pointTransactions).where(and(eq(pointTransactions.userId, userId), eq(pointTransactions.type, "referral")))).length;
 
-describe("개발용 드립 (작가 지원)", () => {
+describe("개발용 드립 (제작자 지원)", () => {
   test("대화·이미지(paidOnly)에는 쓰이고 후원(cashOnly)에는 쓰이지 않으며, 거래 원장에는 보너스 몫으로 남는다", async () => {
     const id = await newUser();
     await grantPoints(id, 300, "admin", "개발용", { kind: "dev", expiresInDays: 60 });

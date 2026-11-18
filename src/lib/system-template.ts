@@ -17,7 +17,7 @@ export const SYSTEM_TEMPLATE_OPTIONS = [
   { value: "default", label: "기본 템플릿", description: "다양한 상황에 맞는 맞춤형 응답을 AI가 제공해요" },
   { value: "roleplay", label: "1:1 롤플레잉", description: "실제 사람과 대화하는 것처럼 자연스러운 소통을 즐겨보세요" },
   { value: "simulation", label: "시뮬레이션", description: "다양한 캐릭터가 등장하는 흥미진진한 이야기를 AI가 펼쳐요" },
-  { value: "custom", label: "커스텀 템플릿", description: "크리에이터의 의도대로 AI를 조정할 수 있는 커스텀 설정이에요" },
+  { value: "custom", label: "커스텀 템플릿", description: "제작자의 의도대로 AI를 조정할 수 있는 커스텀 설정이에요" },
 ] as const satisfies readonly { value: SystemTemplate; label: string; description: string }[];
 
 export function isSystemTemplate(value: unknown): value is SystemTemplate {

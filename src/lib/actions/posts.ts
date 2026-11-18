@@ -141,7 +141,7 @@ export async function deletePost(postId: string): Promise<ActionResult> {
   return ok(undefined);
 }
 
-/** 게시글 고정/해제. 크리에이터마다 하나만 고정된다. */
+/** 게시글 고정/해제. 제작자마다 하나만 고정된다. */
 export async function togglePostPin(postId: string): Promise<ActionResult<{ pinned: boolean }>> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");

@@ -183,7 +183,7 @@ export function MyCharacterList({ items, tab }: { items: MyCharacterItem[]; tab:
                   </Link>
                 </Button>
                 <CopyCharacterButton id={c.id} />
-                {/* 데이터 이동권: 설정·프롬프트·시작 상황·로어북을 파일로 내려받는다 (크리에이터 운영 정책 4절) */}
+                {/* 데이터 이동권: 설정·프롬프트·시작 상황·로어북을 파일로 내려받는다 (제작자 운영 정책 4절) */}
                 <Button asChild variant="ghost" size="sm">
                   <a href={`/api/characters/${c.id}/export`} download>
                     <Download /> 내보내기

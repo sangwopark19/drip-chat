@@ -207,7 +207,7 @@ export async function userBlockState(viewerId: string, targetId: string) {
 
 // ── 관련 캐릭터 ────────────────────────────────────────────────────────
 
-/** 같은 크리에이터의 다른 공개 캐릭터 */
+/** 같은 제작자의 다른 공개 캐릭터 */
 export async function creatorOtherCharacters(opts: { viewer: CurrentUser | null; creatorId: string; excludeId: string; limit?: number }) {
   return listCharacters({
     viewer: opts.viewer,
@@ -219,8 +219,8 @@ export async function creatorOtherCharacters(opts: { viewer: CurrentUser | null;
 }
 
 /**
- * 추천 캐릭터: 같은 카테고리·태그의 인기 캐릭터. 이 캐릭터와 같은 크리에이터의 작품은
- * '크리에이터의 다른 캐릭터'에 따로 보여 주므로 뺀다. 모자라면 전체 인기작으로 채운다.
+ * 추천 캐릭터: 같은 카테고리·태그의 인기 캐릭터. 이 캐릭터와 같은 제작자의 작품은
+ * '제작자의 다른 캐릭터'에 따로 보여 주므로 뺀다. 모자라면 전체 인기작으로 채운다.
  */
 export async function recommendedCharacters(opts: {
   viewer: CurrentUser | null;
@@ -265,7 +265,7 @@ export async function listUserBadges(userId: string) {
   return new Map(rows.map((r) => [r.badgeId, r.earnedAt]));
 }
 
-/** 닉네임 옆에 붙일 대표 배지·크리에이터 등급 */
+/** 닉네임 옆에 붙일 대표 배지·제작자 등급 */
 export async function userBadgeInfo(userId: string) {
   await connection();
   const [row] = await db

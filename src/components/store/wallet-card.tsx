@@ -23,7 +23,7 @@ export async function WalletCard({ userId }: { userId: string }) {
 
         <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <WalletStat label={`충전 ${POINT_NAME}`} value={wallet.paid} />
-          {/* 개발용 크라운(작가 지원)은 보너스처럼 대화에 먼저 쓰여 함께 보여 준다. */}
+          {/* 개발용 크라운(제작자 지원)은 보너스처럼 대화에 먼저 쓰여 함께 보여 준다. */}
           <WalletStat label={wallet.dev > 0 ? `보너스·개발용 ${POINT_NAME}` : `보너스 ${POINT_NAME}`} value={wallet.bonus + wallet.dev} />
           <div className="col-span-2 flex flex-col justify-center gap-0.5 rounded-2xl bg-black/15 px-3.5 py-2.5">
             <dt className="flex items-center gap-1 text-[11px] font-medium text-white/75">
@@ -56,7 +56,7 @@ export async function WalletCard({ userId }: { userId: string }) {
             <span className="font-bold tabular-nums">{wallet.stars.toLocaleString()}</span>
           </span>
           <span className="flex items-center gap-0.5 text-xs text-white/80">
-            크리에이터 수익 <ChevronRight className="size-3.5" />
+            제작자 수익 <ChevronRight className="size-3.5" />
           </span>
         </Link>
       </div>

@@ -78,7 +78,7 @@ async function HomeContent() {
   if (strips.length) rows.push(<StripBanners key="strip" banners={strips} />);
   if (personal) {
     add("liked", "내가 찜한 캐릭터", personal.liked, { href: "/likes", liked: true });
-    add("following", "팔로잉 크리에이터 신작", personal.following, { href: "/following" });
+    add("following", "팔로잉 제작자 신작", personal.following, { href: "/following" });
   }
   for (const s of sections.slice(2)) sectionRow(s);
 

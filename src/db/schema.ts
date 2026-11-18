@@ -51,12 +51,12 @@ export const user = pgTable("user", {
   preferredGender: text("preferred_gender").notNull().default("all"),
   /** 추천 관계 장르: all | bl | hl | gl (lib/pairing.ts) */
   preferredPairing: text("preferred_pairing").notNull().default("all"),
-  /** 크리에이터 수익(스타) 잔액 */
+  /** 제작자 수익(스타) 잔액 */
   stars: integer("stars").notNull().default(0),
-  /** 크리에이터 클럽 등급 (lib/creator.ts CREATOR_GRADES) */
+  /** 제작자 클럽 등급 (lib/creator.ts CREATOR_GRADES) */
   creatorGrade: text("creator_grade").notNull().default("none"),
   /**
-   * 파운딩 크리에이터(정책안 v2.8 3.6, lib/founding.ts): '' 아님 | active | resting(3개월 연속 활동 없음, 다시 활동하면 다음 달 1일 복구)
+   * 파운딩 제작자(정책안 v2.8 3.6, lib/founding.ts): '' 아님 | active | resting(3개월 연속 활동 없음, 다시 활동하면 다음 달 1일 복구)
    * | revoked(중대 위반 제재). active일 때만 배분율 +3%p(2026-11-06 최소 정산액 면제는 없앰)
    */
   foundingStatus: text("founding_status").notNull().default(""),
@@ -299,7 +299,7 @@ export const characters = pgTable(
     pairing: text("pairing").notNull().default(""),
     isAdult: boolean("is_adult").notNull().default(false),
     isOfficial: boolean("is_official").notNull().default(false),
-    /** 드립 단독 공개 작품 (크리에이터 수익 배분율 +6%p, 전체 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
+    /** 드립 단독 공개 작품 (제작자 수익 배분율 +6%p, 전체 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
     isExclusive: boolean("is_exclusive").notNull().default(false),
     /** 2차 창작 등 비상업 작품: 보너스 드립·무료 모델로만 대화할 수 있다 */
     nonCommercial: boolean("non_commercial").notNull().default(false),
@@ -453,7 +453,7 @@ export const contentBlocks = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.kind, t.value] })],
 ).enableRLS();
 
-/** 크리에이터 게시글 */
+/** 제작자 게시글 */
 export const posts = pgTable(
   "posts",
   {
@@ -540,7 +540,7 @@ export const characterDrafts = pgTable(
 
 /**
  * 공개 중인 캐릭터를 수정 등록할 때 남기는 업데이트 기록 (투킷 '업데이트 버전 확인', 2026-10-30).
- * fields는 바뀐 항목 키(lib/validation/character.ts의 UPDATE_FIELD_LABELS), comment는 크리에이터 코멘트.
+ * fields는 바뀐 항목 키(lib/validation/character.ts의 UPDATE_FIELD_LABELS), comment는 제작자 코멘트.
  */
 export const characterUpdates = pgTable(
   "character_updates",
@@ -685,7 +685,7 @@ export const messages = pgTable(
     audio: jsonb("audio").$type<{ url: string; hash: string } | null>(),
     modelId: text("model_id"),
     cost: integer("cost").notNull().default(0),
-    /** cost 중 유료 드립으로 결제된 몫 (크리에이터 수익 정산 기준) */
+    /** cost 중 유료 드립으로 결제된 몫 (제작자 수익 정산 기준) */
     paidCost: integer("paid_cost").notNull().default(0),
     /** 사용자가 내용을 직접 고친 시각 (신고 검토 때 원본이 아님을 표시) */
     editedAt: timestamp("edited_at", { withTimezone: true, precision: 3 }),
@@ -955,7 +955,7 @@ export const pointTransactions = pgTable(
     /** lib/points.ts PointTxType */
     type: text("type").notNull(),
     description: text("description").notNull().default(""),
-    /** 캐릭터 대화에 쓰거나 돌려받은 드립이면 그 캐릭터 (크리에이터 수익 정산 기준) */
+    /** 캐릭터 대화에 쓰거나 돌려받은 드립이면 그 캐릭터 (제작자 수익 정산 기준) */
     characterId: uuid("character_id").references((): AnyPgColumn => characters.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
@@ -1060,7 +1060,7 @@ export const referrals = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
     /** 가입자가 첫 실결제를 해 보상을 준 시각. 2026-11 전 등록분은 그때 바로 받았으므로 created_at으로 채운다(마이그레이션) */
     rewardedAt: timestamp("rewarded_at", { withTimezone: true, precision: 3 }),
-    /** 팬 유입 보상(정책안 v2.8 3.4) 기간 끝. 추천인이 크리에이터면 첫 실결제 때 6개월 뒤로 정하고, 그때까지 결제액의 5%를 플로린으로 준다 */
+    /** 팬 유입 보상(정책안 v2.8 3.4) 기간 끝. 추천인이 제작자면 첫 실결제 때 6개월 뒤로 정하고, 그때까지 결제액의 5%를 플로린으로 준다 */
     fanUntil: timestamp("fan_until", { withTimezone: true, precision: 3 }),
   },
   (t) => [index("referrals_referrer_idx").on(t.referrerId)],
@@ -1166,9 +1166,9 @@ export const autoRecharges = pgTable("auto_recharges", {
   ...timestamps,
 }).enableRLS();
 
-// ── 크리에이터 수익 ─────────────────────────────────────────────────────
+// ── 제작자 수익 ─────────────────────────────────────────────────────
 
-/** 스타(크리에이터 수익) 거래 내역 */
+/** 스타(제작자 수익) 거래 내역 */
 export const starTransactions = pgTable(
   "star_transactions",
   {
@@ -1213,7 +1213,7 @@ export const creatorEarnings = pgTable(
 ).enableRLS();
 
 /**
- * 첫 공개 지원금(정책안 v2.8 크리에이터 혜택 5.1·5.2, lib/creator-grants.ts) 지급 기록. 캐릭터마다 종류별로 한 번만 준다.
+ * 첫 공개 지원금(정책안 v2.8 제작자 혜택 5.1·5.2, lib/creator-grants.ts) 지급 기록. 캐릭터마다 종류별로 한 번만 준다.
  * kind: first(공개 14일 안 조건 달성) | perf_1(60일 유료 사용 50만) | perf_2(150만). stars는 그 단계에 실제로 준 스타.
  */
 export const creatorGrants = pgTable(
@@ -1249,7 +1249,7 @@ export const clubRewards = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.key] })],
 ).enableRLS();
 
-/** 후원: 사용자가 드립으로 크리에이터를 응원한다 */
+/** 후원: 사용자가 드립으로 제작자를 응원한다 */
 export const donations = pgTable(
   "donations",
   {

@@ -7,12 +7,12 @@ import { CHARACTER_ART, bannerImagePath, characterImageList, creatorAvatarPath }
 import { BANNERS, CREATORS } from "./seed-data";
 
 /**
- * 이미 시드된 DB의 캐릭터·배너·크리에이터 이미지를 public/seed/ 의 생성 이미지로 바꾼다.
+ * 이미 시드된 DB의 캐릭터·배너·제작자 이미지를 public/seed/ 의 생성 이미지로 바꾼다.
  *   pnpm db:art          반영
  *   pnpm db:art --dry    바꿀 목록만 보여 준다
  *   pnpm db:art --sql    DB에 연결하지 않고 같은 조건의 SQL만 출력한다 (Supabase SQL 편집기 등에서 실행)
  * 예전 시드의 SVG 자리표시(…/seed/<slug>-<감정>.svg, …/seed/banner-<순번>.svg)나 이전에 반영한 시드 이미지일 때만 바꾸고,
- * 크리에이터·관리자가 직접 바꾼 이미지는 건드리지 않는다. 시드 항목은 제목이 아니라 자리표시 파일명으로 찾는다.
+ * 제작자·관리자가 직접 바꾼 이미지는 건드리지 않는다. 시드 항목은 제목이 아니라 자리표시 파일명으로 찾는다.
  * 운영 DB는 DATABASE_URL로 지정한다.
  */
 
@@ -101,7 +101,7 @@ async function main() {
     changed++;
   }
 
-  // 3) 크리에이터 아바타 (이미지가 없을 때만). 공식 계정은 관리자 계정을 쓰므로 이름으로 찾는다.
+  // 3) 제작자 아바타 (이미지가 없을 때만). 공식 계정은 관리자 계정을 쓰므로 이름으로 찾는다.
   for (const c of CREATORS) {
     const where =
       c.key === "official" ? and(eq(user.name, c.name), eq(user.role, "admin")) : eq(user.email, `creator-${c.key}@drip.local`);
@@ -109,7 +109,7 @@ async function main() {
     for (const u of found) {
       if (u.image) continue;
       if (!dry) await db.update(user).set({ image: creatorAvatarPath(c.key) }).where(eq(user.id, u.id));
-      console.log(`[art] 크리에이터 ${c.name} 아바타`);
+      console.log(`[art] 제작자 ${c.name} 아바타`);
       changed++;
     }
   }

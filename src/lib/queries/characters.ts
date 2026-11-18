@@ -78,7 +78,7 @@ export const cardColumns = {
 
 // ── 노출 조건 ───────────────────────────────────────────────────────────
 
-/** viewer가 차단한 크리에이터·캐릭터·태그가 붙은 캐릭터를 제외한다 */
+/** viewer가 차단한 제작자·캐릭터·태그가 붙은 캐릭터를 제외한다 */
 export function notBlockedWhere(viewer: CurrentUser | null): SQL[] {
   if (!viewer) return [];
   return [
@@ -265,7 +265,7 @@ export async function listLikedCharacters(viewer: CurrentUser, limit = 60): Prom
     .limit(limit);
 }
 
-/** 팔로잉 크리에이터의 공개작: 최신 공개순 */
+/** 팔로잉 제작자의 공개작: 최신 공개순 */
 export async function listFollowingCharacters(
   viewer: CurrentUser,
   opts: { limit?: number; withinDays?: number } = {},
@@ -288,7 +288,7 @@ export async function listFollowingCharacters(
     .limit(opts.limit ?? 60);
 }
 
-/** viewer가 팔로우하는 크리에이터 수 */
+/** viewer가 팔로우하는 제작자 수 */
 export async function followingCount(viewerId: string) {
   await connection();
   const [row] = await db.select({ value: sql<number>`count(*)::int` }).from(follows).where(eq(follows.followerId, viewerId));
@@ -395,7 +395,7 @@ export async function randomCharacterId(viewer: CurrentUser | null, pairing?: st
   return row?.id ?? null;
 }
 
-// ── 크리에이터 검색 ─────────────────────────────────────────────────────
+// ── 제작자 검색 ─────────────────────────────────────────────────────
 
 export type CreatorSearchResult = {
   id: string;
@@ -405,7 +405,7 @@ export type CreatorSearchResult = {
   followerCount: number;
 };
 
-/** 닉네임으로 크리에이터 검색. 노출 가능한 공개작이 있는 크리에이터만 */
+/** 닉네임으로 제작자 검색. 노출 가능한 공개작이 있는 제작자만 */
 export async function searchCreators(query: string, viewer: CurrentUser | null, limit = 12): Promise<CreatorSearchResult[]> {
   await connection();
   const q = query.trim();

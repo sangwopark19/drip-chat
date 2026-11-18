@@ -19,7 +19,7 @@ export default function AdminPayoutsPage(props: PageProps<"/admin/payouts">) {
     <>
       <AdminHeader
         title="정산"
-        description={`크리에이터의 ${STAR_NAME} 정산 신청을 처리해요. 신청 시 ${STAR_NAME}은 이미 차감되어 있고, 반려하면 그대로 돌려줘요.`}
+        description={`제작자의 ${STAR_NAME} 정산 신청을 처리해요. 신청 시 ${STAR_NAME}은 이미 차감되어 있고, 반려하면 그대로 돌려줘요.`}
       />
       <Suspense fallback={<AdminSkeleton rows={1} />}>
         <PayoutList searchParams={props.searchParams} />
@@ -49,7 +49,7 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
           <Table className="min-w-[820px]">
             <TableHeader>
               <TableRow>
-                <TableHead className="px-4">크리에이터</TableHead>
+                <TableHead className="px-4">제작자</TableHead>
                 <TableHead className="text-right">신청 {STAR_NAME}</TableHead>
                 <TableHead className="text-right">실지급액 (원천징수)</TableHead>
                 <TableHead>신청 메모</TableHead>
@@ -90,7 +90,7 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
                           variant="default"
                           confirm={{
                             title: "지급 완료 처리",
-                            description: `${p.userName ?? "탈퇴한 회원"}님에게 ${num(p.net > 0 ? p.net : p.stars)}원(원천징수 ${num(p.withholding)}원 뺀 금액)을 송금한 뒤에 눌러 주세요. 크리에이터에게 지급 알림이 가요.`,
+                            description: `${p.userName ?? "탈퇴한 회원"}님에게 ${num(p.net > 0 ? p.net : p.stars)}원(원천징수 ${num(p.withholding)}원 뺀 금액)을 송금한 뒤에 눌러 주세요. 제작자에게 지급 알림이 가요.`,
                             confirmLabel: "지급 완료",
                           }}
                           note={{ label: "운영 메모", placeholder: "송금 일자·참조 번호 등" }}
@@ -105,7 +105,7 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
                             description: `신청한 ${num(p.stars)} ${STAR_NAME}을 돌려주고 사유를 알려요.`,
                             confirmLabel: "반려",
                           }}
-                          note={{ label: "반려 사유", required: true, placeholder: "크리에이터 알림에 보여요" }}
+                          note={{ label: "반려 사유", required: true, placeholder: "제작자 알림에 보여요" }}
                           destructive
                           success={`반려하고 ${STAR_NAME}을 돌려줬어요`}
                         >

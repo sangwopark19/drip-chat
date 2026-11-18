@@ -82,7 +82,7 @@ async function Sent({ userId }: { userId: string }) {
         items={[
           { label: "후원 횟수", value: totals.count.toLocaleString() },
           { label: `후원한 ${POINT_NAME}`, value: totals.amount.toLocaleString() },
-          { label: "응원한 크리에이터", value: totals.creators.toLocaleString() },
+          { label: "응원한 제작자", value: totals.creators.toLocaleString() },
           { label: "응원한 캐릭터", value: totals.characters.toLocaleString() },
         ]}
       />

@@ -75,11 +75,11 @@ export async function restoreWithdrawal(userId: string) {
   });
 }
 
-/** 탈퇴한 크리에이터의 캐릭터를 넘겨받는 시스템 계정 (로그인 수단이 없다) */
+/** 탈퇴한 제작자의 캐릭터를 넘겨받는 시스템 계정 (로그인 수단이 없다) */
 async function ensureWithdrawnCreator(tx: Pick<typeof db, "insert">) {
   await tx
     .insert(user)
-    .values({ id: WITHDRAWN_CREATOR_ID, name: "탈퇴한 크리에이터", email: "withdrawn-creator@system.invalid", role: "system" })
+    .values({ id: WITHDRAWN_CREATOR_ID, name: "탈퇴한 제작자", email: "withdrawn-creator@system.invalid", role: "system" })
     .onConflictDoNothing();
 }
 
