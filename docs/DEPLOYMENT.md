@@ -12,7 +12,7 @@
 | Data API 차단 | 앱은 Supabase Data API(REST·GraphQL)를 쓰지 않고 `postgres` 역할(RLS 우회)로만 접속한다. 그래서 public 테이블 전부에 RLS를 켜고 정책은 두지 않으며, `anon`·`authenticated`·`service_role`의 테이블 권한과 새 객체 자동 권한도 지웠다(`0009_supabase_rls`, 2026-10-29 Supabase 보안 경고 `rls_disabled_in_public`·`sensitive_columns_exposed` 대응). 새 테이블에도 `pgTable(...).enableRLS()`를 붙인다(`src/db/schema.test.ts`와 CI 리허설이 확인). 확인: `supabase db advisors --linked --type security` |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
 | 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily` |
-| 결제 | KPN 퍼스트페이 개발계(카드사 심사용, 2026-10-28~): `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_ENV` 없음 → 관리자와 `FIRSTPAY_TEST_EMAILS` 계정만 KPN 결제창·자동 충전 카드 등록(정기결제 빌키)과 자동 충전(가상 승인, 실제 청구 없음), 나머지는 "결제 준비 중". 개발계 충전 크라운은 개발용으로 들어가 후원·작가 수익·정산에 쓰이지 않고, 운영자의 유료 크라운 지급과 작가 현금 정산 신청도 막힌다. 실 MID 발급 후 운영계로 바꾼다(개발계에서 등록한 카드는 가맹점 ID가 달라 쓰지 않으므로 다시 등록) |
+| 결제 | KPN 퍼스트페이 개발계(카드사 심사용, 2026-10-28~): `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_ENV` 없음 → 관리자와 `FIRSTPAY_TEST_EMAILS` 계정만 KPN 결제창·자동 충전 카드 등록(정기결제 빌키)과 자동 충전(가상 승인, 실제 청구 없음), 나머지는 "결제 준비 중". 개발계 충전 크라운은 개발용으로 들어가 후원·제작자 수익·정산에 쓰이지 않고, 운영자의 유료 크라운 지급과 제작자 현금 정산 신청도 막힌다. 실 MID 발급 후 운영계로 바꾼다(개발계에서 등록한 카드는 가맹점 ID가 달라 쓰지 않으므로 다시 등록) |
 
 ## Vercel 환경 변수 (Production)
 
@@ -124,7 +124,7 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
 3. 운영 값 반영: 시드(`pnpm db:seed`)는 이미 있는 모델·이미지 모델·배너·공지를 덮어쓰지 않습니다. 그래서 운영 중인 DB의 가격·기본 모델·문구는 따로 바꿉니다.
    - 2026-10-21 출시 조건은 `scripts/ops/2026-10-21-launch-values.sql`을 배포 직후 한 번 실행합니다. 내용은 무료 기본 DeepSeek V4 Flash·GLM 5.3 Flash 끄기, 대화·이미지 출시 가격, 시드 배너·공지의 지급액 문구입니다.
    - 0006까지 적용된 뒤에만 실행되고, 두 번 실행해도 결과가 같습니다.
-   - 2026-10-26 BL·HL 여성향 전환은 배포 직후 `scripts/ops/2026-10-26-bl-hl-content.sql`을 한 번 실행합니다(시드를 고쳤다면 `pnpm tsx scripts/pivot-content.ts > scripts/ops/2026-10-26-bl-hl-content.sql`로 다시 만든다). 카테고리 이름·순서, 홈 섹션 전체(관리자가 만든 섹션도 바뀜), 크리에이터 소개, 남성향 시드 캐릭터 10개 목록 숨김(기존 대화는 유지), 새 시드 캐릭터 13개 추가(대화·좋아요 0에서 시작)와 남긴 시드 캐릭터의 관계 장르·카테고리·해시태그, 시드 배너 문구·숨긴 캐릭터 배너 끄기, 대표 태그, 전환 공지 고정을 한 트랜잭션으로 바꿉니다. 0007 이후에만 실행되고 두 번 실행해도 결과가 같습니다. 새 그림 파일이 먼저 올라가 있어야 하므로 배포 뒤에 실행합니다.
+   - 2026-10-26 BL·HL 여성향 전환은 배포 직후 `scripts/ops/2026-10-26-bl-hl-content.sql`을 한 번 실행합니다(시드를 고쳤다면 `pnpm tsx scripts/pivot-content.ts > scripts/ops/2026-10-26-bl-hl-content.sql`로 다시 만든다). 카테고리 이름·순서, 홈 섹션 전체(관리자가 만든 섹션도 바뀜), 제작자 소개, 남성향 시드 캐릭터 10개 목록 숨김(기존 대화는 유지), 새 시드 캐릭터 13개 추가(대화·좋아요 0에서 시작)와 남긴 시드 캐릭터의 관계 장르·카테고리·해시태그, 시드 배너 문구·숨긴 캐릭터 배너 끄기, 대표 태그, 전환 공지 고정을 한 트랜잭션으로 바꿉니다. 0007 이후에만 실행되고 두 번 실행해도 결과가 같습니다. 새 그림 파일이 먼저 올라가 있어야 하므로 배포 뒤에 실행합니다.
    - 2026-10-27 답변 길이 재설계(기본 '보통' 약 1,500자) 뒤 대화 모델 가격은 `scripts/ops/2026-10-27-reply-length-prices.sql`을 배포 직후 한 번 실행합니다(Kimi 40·Qwen 15드립, Gemini 3.1 Pro 끄기). `/admin/models`에서 같은 값으로 바꿔도 됩니다.
    - 2026-10-27 홈 탐색 섹션(급상승 신작·오늘의 남주 TOP 10)은 그 코드 배포 뒤 `scripts/ops/2026-10-27-home-discovery-sections.sql`을 한 번 실행합니다. 두 섹션을 지금 홈 섹션들 앞(맨 위 두 줄)에 넣고 다른 섹션은 그대로 둡니다. 같은 kind가 이미 있으면 넣지 않아 두 번 실행해도 결과가 같습니다. `/admin/home-sections`에서 직접 추가해도 됩니다. 탐색 탭 고정 태그는 SQL 없이 `/admin/tags`에서 고릅니다. 시드(`HOME_SECTIONS`)는 바꾸지 않았으므로 새 DB에도 이 SQL을 실행합니다.
    - 2026-10-30 투킷식 제작 화면은 카테고리를 투킷 12종(시뮬레이션·로맨스·판타지/SF·드라마·무협/사극·GL·BL·공포/추리·액션·코믹/일상·스포츠/학원·기타)으로 바꿉니다. 그 코드 배포(마이그레이션 0010 포함) 뒤 `scripts/ops/2026-10-30-tookit-categories.sql`을 한 번 실행합니다. 새 카테고리를 넣고 이전 14종을 쓰던 캐릭터·홈 카테고리 섹션·`/category/…` 배너 링크를 새 id로 옮긴 뒤 이전 카테고리를 지웁니다(매핑은 `src/lib/category-renames.ts`의 `CATEGORY_RENAMES`, 시드가 만든 '로판 속으로 빙의'·'야근보다 짜릿한 오피스' 섹션은 제목도 바꿈). 두 번 실행해도 결과가 같고, 파일 머리 주석에 실행 전·후 확인 쿼리가 있습니다. 이전 `/category/rofan` 같은 주소는 새 카테고리로 리디렉트합니다. 개발 DB는 `pnpm db:seed`가 같은 이전을 합니다.
@@ -132,7 +132,8 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
    - 2026-11-02 정책안 v2.8(`docs/benefit-creator-policy.md`, 마이그레이션 0011~0013) 배포 뒤 `scripts/ops/2026-11-02-major-models.sql` → `scripts/ops/2026-11-02-areun-names.sql`을 한 번씩 실행합니다. 앞의 것은 Gemini 4 Argon(120, 정가 240 할인 표시)·GPT-6.1 Terra(35)를 넣고 기본 모델을 Gemini 3.8 Flash로 바꾼 뒤 메이저 7개 밖의 대화 모델을 끕니다(무료 DeepSeek V4 Flash 행은 내부 보조 모델이라 지우지 않음). 성인 전용 장면 이미지 모델 설정도 비웁니다. 뒤의 것은 운영자가 넣은 홈 섹션 제목·배너·쿠폰 글자의 Drip Chat·드립 온리·드립을 아른·아른 온리·크라운으로 바꿉니다(지난 공지·거래 내역은 그대로). 둘 다 두 번 실행해도 결과가 같습니다(2026-11-02 운영 실행 완료).
    - 2026-11-05 GL 관계 장르 코드 배포 뒤 `scripts/ops/2026-11-05-gl-pairing.sql`을 한 번 실행합니다. GL 지원 전에 '커플링 없음'(`none`)으로 저장된 캐릭터 중 BL 카테고리·#BL·#HL 없이 GL 카테고리나 #GL이 있는 것만 `gl`로 바꿉니다(`pairingFromTaxonomy`와 같은 규칙). 이전 코드는 `gl`을 '커플링 없음'처럼 다뤄 코드만 되돌려도 화면이 실행 전과 같고, 두 번 실행해도 결과가 같습니다. 홈 'GL 인기' 섹션은 SQL 없이 `/admin/home-sections`에서 종류 'GL 인기'로 추가합니다.
    - 2026-11-11 GL 오픈(그랩잇 걸룰즈 팬미팅 광고)은 그 코드 배포(GL 그림 파일 포함) 뒤 `scripts/ops/2026-11-11-gl-seed-characters.sql` → `scripts/ops/2026-11-11-gl-home-landing.sql`을 한 번씩 실행합니다. 앞의 것은 아른 오피셜 계정에 일반 수위 여성향 GL 8작을 전체 공개로 넣고 대화·좋아요 수는 0에서 시작합니다(시드를 고쳤다면 `pnpm -s tsx scripts/gl-seed-content.ts > scripts/ops/2026-11-11-gl-seed-characters.sql`로 다시 만든다). 같은 이름의 공식 캐릭터가 있으면 건너뜁니다. 뒤의 것은 홈 'GL · 여자와 여자의 이야기' 섹션(종류 GL 인기)을 맨 위에, GL 오픈 배너를 상단 캐러셀 첫 장에 넣습니다. GL 섹션은 추천 관계 장르가 전체·GL인 방문자에게만 보입니다. 광고가 끝나면 `/admin/home-sections`·`/admin/banners`에서 순서를 내리거나 끕니다. 둘 다 두 번 실행해도 결과가 같습니다.
-   - 2026-11-11 작가 장치(상태창·`!` 명령어·챕터 건너뛰기·비공개 에셋) 예시 BL 「도재윤」은 그 코드 배포(그림 17장 포함) 뒤 `scripts/ops/2026-11-11-doh-jaeyun-seed-character.sql`을 한 번 실행합니다. 아른 오피셜 계정에 전체 이용가·전체 공개로 넣고, 장면·비공개 에셋의 이미지 코드와 권장 모델(Gemini 3.8 Flash)까지 넣습니다. 대화·좋아요 수는 0에서 시작합니다. 시드를 고쳤다면 `pnpm -s tsx scripts/seed-character-content.ts wedding-planner-reunion > scripts/ops/2026-11-11-doh-jaeyun-seed-character.sql`로 다시 만듭니다. 같은 이름의 공식 캐릭터가 있으면 건너뛰어 두 번 실행해도 결과가 같습니다. 설정 설명은 `docs/character-samples/doh-jaeyun-wedding-planner.md`에 있습니다.
+   - 2026-11-11 제작자 장치(상태창·`!` 명령어·챕터 건너뛰기·비공개 에셋) 예시 BL 「도재윤」은 그 코드 배포(그림 17장 포함) 뒤 `scripts/ops/2026-11-11-doh-jaeyun-seed-character.sql`을 한 번 실행합니다. 아른 오피셜 계정에 전체 이용가·전체 공개로 넣고, 장면·비공개 에셋의 이미지 코드와 권장 모델(Gemini 3.8 Flash)까지 넣습니다. 대화·좋아요 수는 0에서 시작합니다. 시드를 고쳤다면 `pnpm -s tsx scripts/seed-character-content.ts wedding-planner-reunion > scripts/ops/2026-11-11-doh-jaeyun-seed-character.sql`로 다시 만듭니다. 같은 이름의 공식 캐릭터가 있으면 건너뛰어 두 번 실행해도 결과가 같습니다. 설정 설명은 `docs/character-samples/doh-jaeyun-wedding-planner.md`에 있습니다.
+   - 2026-11-18 호칭 통일('크리에이터'·'작가' → '제작자')은 그 코드 배포 뒤 `scripts/ops/2026-11-18-maker-term.sql`을 한 번 실행합니다. 운영 DB에 들어 있는 공지 제목·본문, 홈 섹션 제목, 배너 글, 탈퇴 계정 이름('탈퇴한 크리에이터'), 공식 캐릭터 「도재윤」 프롬프트·로어북의 '작가 명령' 문구만 바꾸고, 이용자가 쓴 글·닉네임과 이미 보낸 알림은 그대로 둡니다. 실행 전·후 확인 쿼리는 파일 머리에 있습니다.
    - 2026-11-06 현금 정산 1플로린 0.8원 → 1원(`STAR_WON`) 코드 배포 뒤 `scripts/ops/2026-11-06-payout-1won.sql`을 한 번 실행합니다. 0.8원 코드로 신청해 아직 지급하지 않은 정산 신청(`status = 'requested'`, 2026-11-05 0시 KST 이후 신청)의 원천징수·실지급액을 1원 기준으로 다시 계산합니다. 파일 머리 주석의 확인 쿼리 결과를 실행 전에 남겨 두고, 바뀔 행이 없으면 아무것도 바꾸지 않습니다. 두 번 실행해도 결과가 같습니다(2026-11-06 운영 실행 완료, 운영 `payout_requests`가 0건이라 바뀐 행 없음).
    - 2026-12-01 Google Gemini 4 Argon 단가 인상(2배)을 Venice 가격으로 확인한 뒤 `scripts/ops/2026-12-01-argon-price.sql`로 Argon을 240크라운으로 올리고 할인 표시를 뗍니다.
    - 이후 가격 조정은 `/admin/models`·`/admin/image-models`에서 합니다.
@@ -163,7 +164,7 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
 
 ### 시드 이미지 교체
 
-`public/seed/` 이미지를 바꿨다면 먼저 배포해 새 파일을 올린 뒤, 운영 DB의 시드 캐릭터·배너·크리에이터 이미지 주소를 바꿉니다. 미리보기로 바뀔 항목을 확인하고 실행합니다(직접 바꾼 이미지는 건드리지 않습니다).
+`public/seed/` 이미지를 바꿨다면 먼저 배포해 새 파일을 올린 뒤, 운영 DB의 시드 캐릭터·배너·제작자 이미지 주소를 바꿉니다. 미리보기로 바뀔 항목을 확인하고 실행합니다(직접 바꾼 이미지는 건드리지 않습니다).
 
 ```bash
 DATABASE_URL="<운영 연결 문자열>" pnpm db:art --dry
@@ -195,6 +196,6 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 
 - **비용**: 텍스트·이미지·음성은 Venice 크레딧에서 차감됩니다. 무료 모델은 사용자당 하루 30회·최근 대화 20개(`FREE_DAILY_LIMIT`·`FREE_MEMORY_LIMIT`), 보조 기능은 기능별 시간당 한도가 있습니다. 결제가 꺼진 동안 드립은 가입(1,000)·출석(하루 100)·쿠폰·초대로만 생깁니다. 룰렛과 연속 출석 보너스는 `/admin/settings`의 '리워드'에서 켤 때만 지급됩니다(출시 때 꺼짐). 모두 보너스 드립이라 AI 이미지·대화 장면 이미지는 만들 수 없습니다(이미지는 유료 드립만 차감, 관리자가 사용자 화면에서 유료 드립을 지급한 계정만 가능).
 - **관리자**: 시드 관리자 계정으로 로그인해 `/admin`을 씁니다. 첫 로그인 후 비밀번호를 바꾸세요(설정 → 계정).
-- **정산**: 크리에이터 수익은 매일 09:00(KST) cron이 전날분을 정산합니다. 실패하면 `/admin/settings`에서 날짜를 지정해 수동 실행합니다.
+- **정산**: 제작자 수익은 매일 09:00(KST) cron이 전날분을 정산합니다. 실패하면 `/admin/settings`에서 날짜를 지정해 수동 실행합니다.
 - **백업**: Supabase 대시보드의 Database → Backups(Pro 플랜 일일 백업)를 사용합니다.
 - **키 교체**: Venice 키를 바꾸면 `vercel env rm VENICE_API_KEY production` 후 새 값을 추가하고 다시 배포합니다.

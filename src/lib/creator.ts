@@ -6,7 +6,7 @@ import { notify } from "@/lib/notifications";
 import { shiftDay, type Executor } from "@/lib/points";
 
 /*
- * 크리에이터 클럽과 수익(스타).
+ * 제작자 클럽과 수익(스타).
  * - 등급: 공개 캐릭터 수·유료 대화 수·팔로워 수를 모두 넘으면 오른다. 공식(오리지널) 등급은 운영자가 지정한다.
  * - 수익: 다른 사용자가 내 캐릭터와 대화하며 쓴 유료 드립 × 배분율(등급 + 단독 공개·신작·파운딩 가산)을 매일 정산한다.
  *
@@ -97,8 +97,8 @@ export async function refreshCreatorGrade(userId: string) {
   await db.update(user).set({ creatorGrade: computed }).where(eq(user.id, userId));
   await notify(userId, {
     type: "reward",
-    title: `${gradeInfo(computed).label} 크리에이터가 되었어요`,
-    body: "크리에이터 클럽에서 새 등급 혜택을 확인해 보세요.",
+    title: `${gradeInfo(computed).label} 제작자가 되었어요`,
+    body: "제작자 클럽에서 새 등급 혜택을 확인해 보세요.",
     href: "/creator-club",
   });
   return computed;

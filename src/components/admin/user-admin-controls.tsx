@@ -126,7 +126,7 @@ export function PointAdjustForm({ userId, paidGrantOpen }: { userId: string; pai
         </Button>
       </div>
       {direction === "grant" && kind === "paid" && (
-        <p className="text-xs text-muted-foreground">유료 {POINT_NAME}은 만료되지 않고 크리에이터 수익 정산 대상이 돼요. 결제 보상 등에만 쓰세요.</p>
+        <p className="text-xs text-muted-foreground">유료 {POINT_NAME}은 만료되지 않고 제작자 수익 정산 대상이 돼요. 결제 보상 등에만 쓰세요.</p>
       )}
       {direction === "grant" && kind === "dev" && <p className="text-xs text-muted-foreground">{DEV_POINTS_NOTE}</p>}
     </form>
@@ -259,11 +259,11 @@ export function GradeSelect({ userId, grade, grades }: { userId: string; grade: 
         startTransition(async () => {
           const result = await setCreatorGrade(userId, v);
           if (!result.ok) return void toast.error(result.error);
-          toast.success("크리에이터 등급을 바꿨어요");
+          toast.success("제작자 등급을 바꿨어요");
         })
       }
     >
-      <SelectTrigger className="h-9 w-36 rounded-xl" aria-label="크리에이터 등급">
+      <SelectTrigger className="h-9 w-36 rounded-xl" aria-label="제작자 등급">
         <SelectValue />
       </SelectTrigger>
       <SelectContent position="popper">
@@ -284,7 +284,7 @@ const FOUNDING_OPTIONS = [
   { value: "revoked", label: "박탈" },
 ] as const;
 
-/** 파운딩 크리에이터 상태·기수 (lib/actions/admin-users.ts setFoundingStatus). 박탈은 사유를 받는다 */
+/** 파운딩 제작자 상태·기수 (lib/actions/admin-users.ts setFoundingStatus). 박탈은 사유를 받는다 */
 export function FoundingSelect({ userId, status, cohort }: { userId: string; status: string; cohort: number | null }) {
   const [pending, startTransition] = useTransition();
   const [cohortText, setCohortText] = useState(cohort ? String(cohort) : "");

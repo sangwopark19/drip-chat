@@ -16,10 +16,10 @@ import { formatDate } from "@/lib/format";
 
 /*
  * 드립 온리 켜기·끄기 안내 (투킷 T ONLY notice_drawer·release_drawer를 드립챗 기준으로).
- * 투킷은 타이틀별 최대 20% 적립이지만 드립챗은 크리에이터 등급 적립률에 exclusiveBonusRate를 더한다.
+ * 투킷은 타이틀별 최대 20% 적립이지만 드립챗은 제작자 등급 적립률에 exclusiveBonusRate를 더한다.
  */
 
-/** 드립 온리 안내 페이지 (크리에이터 클럽의 드립 온리 탭) */
+/** 드립 온리 안내 페이지 (제작자 클럽의 드립 온리 탭) */
 export const EXCLUSIVE_GUIDE_HREF = "/creator-club?tab=exclusive";
 
 export function ExclusiveNoticeDialog({
@@ -44,7 +44,7 @@ export function ExclusiveNoticeDialog({
               <li>
                 • 아른 온리를 적용하면 기존보다 더 많은 {STAR_NAME}을 적립할 수 있습니다.
                 <br />
-                (크리에이터 등급 배분율에 <b className="font-semibold text-primary">+{percent}%p</b>, 전체 공개 후 30일 동안은 +5%p가 더 더해집니다)
+                (제작자 등급 배분율에 <b className="font-semibold text-primary">+{percent}%p</b>, 전체 공개 후 30일 동안은 +5%p가 더 더해집니다)
               </li>
               <li>
                 • 아른 온리 설정 시 최초 {EXCLUSIVE_LOCK_DAYS}일간 OFF가 불가하며,

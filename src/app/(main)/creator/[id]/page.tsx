@@ -14,7 +14,7 @@ import { countCreatorPosts, getCreatorProfile, listCreatorPosts } from "@/lib/qu
 import { getCurrentUser } from "@/lib/session";
 import { isAdultContentVisible } from "@/lib/settings";
 
-export const metadata: Metadata = { title: "크리에이터" };
+export const metadata: Metadata = { title: "제작자" };
 
 export default function CreatorPage({ params, searchParams }: PageProps<"/creator/[id]">) {
   return (

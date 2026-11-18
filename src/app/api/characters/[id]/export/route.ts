@@ -5,7 +5,7 @@ import { APP_NAME } from "@/lib/config";
 import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
 
 /*
- * 데이터 이동권(정책안 v2.8 3.2): 크리에이터가 내 캐릭터의 설정·프롬프트·시작 상황·로어북·이미지 주소를 JSON 파일로 내려받는다.
+ * 데이터 이동권(정책안 v2.8 3.2): 제작자가 내 캐릭터의 설정·프롬프트·시작 상황·로어북·이미지 주소를 JSON 파일로 내려받는다.
  * 본인 캐릭터만(지운 캐릭터 제외) 받는다. 탈퇴 대기 중에도 대기 화면에서 받을 수 있다. 형식은 format/version으로 구분해 나중에 가져오기에 쓴다.
  */
 

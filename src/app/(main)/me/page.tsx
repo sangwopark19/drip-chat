@@ -38,12 +38,12 @@ async function MeContent() {
 
   const activity: QuickLink[] = [
     { href: "/likes", label: "관심 캐릭터", hint: "좋아요한 캐릭터 모아 보기", icon: Heart },
-    { href: "/following", label: "팔로잉 크리에이터 캐릭터", hint: "팔로우한 작가의 새 캐릭터", icon: UserPlus },
+    { href: "/following", label: "팔로잉 제작자 캐릭터", hint: "팔로우한 제작자의 새 캐릭터", icon: UserPlus },
     { href: "/my/characters", label: "캐릭터 관리", hint: "만든 캐릭터·임시 저장·통계", icon: Sparkles },
     { href: "/ai-image", label: "AI 이미지", hint: "그림체 고르고 장면 적어 만들기", icon: ImagePlus },
     { href: "/me/donations", label: "나의 후원", hint: "보낸 후원·받은 후원", icon: Gift },
     { href: "/me/earnings", label: "나의 수익", hint: `보유 ${me.stars.toLocaleString()}${STAR_NAME}`, icon: Star },
-    { href: "/creator-club", label: "크리에이터 클럽", hint: `현재 등급 ${grade.label}`, icon: Crown },
+    { href: "/creator-club", label: "제작자 클럽", hint: `현재 등급 ${grade.label}`, icon: Crown },
     { href: "/badges", label: "활동 배지", hint: badge ? `대표 배지 ${badge.emoji} ${badge.name}` : "대표 배지를 골라 보세요", icon: Award },
   ];
   const preferences: QuickLink[] = [
@@ -80,7 +80,7 @@ async function MeContent() {
                 {badge.emoji}
               </span>
             )}
-            {me.creatorGrade !== "none" && <Badge variant="secondary">{grade.label} 크리에이터</Badge>}
+            {me.creatorGrade !== "none" && <Badge variant="secondary">{grade.label} 제작자</Badge>}
           </div>
           <span className="truncate text-sm text-muted-foreground">{me.email}</span>
           {me.bio && <p className="line-clamp-2 text-sm text-foreground/80">{me.bio}</p>}
@@ -109,7 +109,7 @@ async function MeContent() {
         </Link>
         <Link href="/me/earnings" className="rounded-2xl border border-border/70 bg-card p-4 hover:border-primary/40">
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Star className="size-3.5 text-amber-400" /> 크리에이터 수익
+            <Star className="size-3.5 text-amber-400" /> 제작자 수익
           </p>
           <p className="mt-1 text-2xl font-extrabold tabular-nums">
             {me.stars.toLocaleString()}

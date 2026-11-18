@@ -315,7 +315,7 @@ export type UserFilter = (typeof USER_FILTERS)[number];
 export async function adminUsers(opts: { q: string; filter: UserFilter; page: number }) {
   await connection();
   const now = new Date();
-  // 탈퇴한 크리에이터 시스템 계정(로그인 수단 없음)은 목록에서 뺀다.
+  // 탈퇴한 제작자 시스템 계정(로그인 수단 없음)은 목록에서 뺀다.
   const conditions: (SQL | undefined)[] = [ne(user.id, WITHDRAWN_CREATOR_ID)];
   if (opts.q) {
     const p = likePattern(opts.q);

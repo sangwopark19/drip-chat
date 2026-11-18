@@ -262,7 +262,7 @@ export function CharacterAdminActions({ character: c }: { character: CharacterAd
                 onSelect={() =>
                   ask({
                     title: c.isExclusive ? "아른 온리 해제" : "아른 온리로 지정",
-                    description: `아른 온리 작품은 크리에이터 수익 배분율이 +${Math.round(EXCLUSIVE_BONUS_RATE * 100)}%p(공개 후 ${EXCLUSIVE_NEW_DAYS}일은 +${Math.round((EXCLUSIVE_BONUS_RATE + EXCLUSIVE_NEW_BONUS_RATE) * 100)}%p) 우대돼요.`,
+                    description: `아른 온리 작품은 제작자 수익 배분율이 +${Math.round(EXCLUSIVE_BONUS_RATE * 100)}%p(공개 후 ${EXCLUSIVE_NEW_DAYS}일은 +${Math.round((EXCLUSIVE_BONUS_RATE + EXCLUSIVE_NEW_BONUS_RATE) * 100)}%p) 우대돼요.`,
                     confirmLabel: "변경",
                     note: optionalNote,
                     run: (n) => updateCharacterFlags(c.id, { isExclusive: !c.isExclusive }, n),
@@ -275,7 +275,7 @@ export function CharacterAdminActions({ character: c }: { character: CharacterAd
                 onSelect={() =>
                   ask({
                     title: c.boosted ? "신작 부스트 끄기" : `신작 부스트 ${BOOST_DAYS}일 켜기`,
-                    description: "켜면 홈 '신작 부스트' 섹션에 14일 동안 보여요(주간 선정, 크리에이터 운영 정책).",
+                    description: "켜면 홈 '신작 부스트' 섹션에 14일 동안 보여요(주간 선정, 제작자 운영 정책).",
                     confirmLabel: "변경",
                     note: optionalNote,
                     run: (n) => setCharacterBoost(c.id, !c.boosted, n),

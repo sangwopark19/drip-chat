@@ -20,7 +20,7 @@ export type ReplySettlement = {
   receipt: ReplyReceipt;
   /** 이 답변으로 받은 드립 (메시지 cost) */
   cost: number;
-  /** cost 중 유료 드립 몫 (메시지 paidCost, 크리에이터 정산 기준) */
+  /** cost 중 유료 드립 몫 (메시지 paidCost, 제작자 정산 기준) */
   paid: number;
 };
 

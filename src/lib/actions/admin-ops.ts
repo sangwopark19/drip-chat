@@ -222,7 +222,7 @@ export async function saveAdultContentVisible(visible: boolean, reason: string):
 
 // ── 수동 작업 (cron과 같은 작업을 즉시 실행) ────────────────────────────
 
-/** 하루치 크리에이터 수익 정산. 같은 날을 다시 실행해도 이미 정산한 캐릭터는 건너뛴다. */
+/** 하루치 제작자 수익 정산. 같은 날을 다시 실행해도 이미 정산한 캐릭터는 건너뛴다. */
 export async function runCreatorSettlement(day: string): Promise<ActionResult<{ characters: number; settled: number }>> {
   if (!(await currentAdmin())) return fail(NOT_ADMIN);
   const parsed = z

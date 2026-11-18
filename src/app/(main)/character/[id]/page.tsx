@@ -307,7 +307,7 @@ async function CharacterProfile({
   );
 }
 
-/** 최근 수정 등록 기록 (투킷 '업데이트 버전 확인'의 크리에이터 코멘트) */
+/** 최근 수정 등록 기록 (투킷 '업데이트 버전 확인'의 제작자 코멘트) */
 async function recentUpdates(characterId: string): Promise<CharacterUpdateItem[]> {
   return db
     .select({ id: characterUpdates.id, fields: characterUpdates.fields, comment: characterUpdates.comment, createdAt: characterUpdates.createdAt })

@@ -164,7 +164,7 @@ export function PostComposer({
               : adultVerified
                 ? "성인 이미지나 표현이 있으면 꼭 '성인 콘텐츠 포함'을 켜 주세요. "
                 : "성인 콘텐츠는 성인 인증을 마친 계정만 올릴 수 있어요. "}
-            크리에이터 게시판은 크리에이터가 직접 운영하는 공간이며, 운영 정책을 어긴 게시글은 표시되지 않을 수 있어요.{" "}
+            제작자 게시판은 제작자가 직접 운영하는 공간이며, 운영 정책을 어긴 게시글은 표시되지 않을 수 있어요.{" "}
             <Link href="/policy/community" className="underline underline-offset-2">
               커뮤니티 가이드라인
             </Link>

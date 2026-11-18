@@ -36,7 +36,7 @@ const lines: string[] = [
   "insert into home_sections (title, kind, param, sort_order) values",
   HOME_SECTIONS.map((h, i) => `  (${q(h.title)}, ${q(h.kind)}, ${q(h.param)}, ${i})`).join(",\n") + ";",
   "",
-  "-- 3) 크리에이터 소개",
+  "-- 3) 제작자 소개",
   ...CREATORS.filter((c) => c.key !== "official").map(
     (c) => `update "user" set bio = ${q(c.bio)} where email = ${q(`creator-${c.key}@drip.local`)};`,
   ),

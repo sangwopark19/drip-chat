@@ -30,7 +30,7 @@ export const NAV_ITEMS = [
 export const NAV_SECONDARY = [
   { href: "/likes", label: "관심 캐릭터", icon: Heart },
   { href: "/following", label: "팔로잉", icon: UserPlus },
-  { href: "/creator-club", label: "크리에이터 클럽", icon: Crown },
+  { href: "/creator-club", label: "제작자 클럽", icon: Crown },
   { href: "/notices", label: "공지사항", icon: Megaphone },
 ] as const;
 

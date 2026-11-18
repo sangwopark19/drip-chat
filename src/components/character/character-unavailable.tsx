@@ -46,7 +46,7 @@ const COPY: Record<UnavailableReason, { icon: LucideIcon; title: string; body: s
   // 사이트가 성인 콘텐츠를 숨기는 중: 성인·인증을 언급하지 않는다
   adult_closed: { icon: LockKeyhole, title: "지금은 볼 수 없는 캐릭터예요", body: "운영 정책에 따라 지금은 공개하지 않는 캐릭터예요." },
   blocked_character: { icon: Ban, title: "차단한 캐릭터예요", body: "차단을 해제하면 프로필을 다시 볼 수 있어요." },
-  blocked_creator: { icon: Ban, title: "차단한 크리에이터의 캐릭터예요", body: "크리에이터 차단을 해제하면 다시 볼 수 있어요." },
+  blocked_creator: { icon: Ban, title: "차단한 제작자의 캐릭터예요", body: "제작자 차단을 해제하면 다시 볼 수 있어요." },
 };
 
 /** 캐릭터를 볼 수 없을 때 404 대신 이유와 다음 행동을 알려 준다 */
@@ -91,7 +91,7 @@ export function CharacterUnavailable({
           </Button>
         )}
         {reason === "blocked_character" && <UnblockButton kind="character" id={characterId} />}
-        {reason === "blocked_creator" && <UnblockButton kind="user" id={creatorId} label="크리에이터 차단 해제" />}
+        {reason === "blocked_creator" && <UnblockButton kind="user" id={creatorId} label="제작자 차단 해제" />}
         <Button asChild variant="outline" className="rounded-full px-5">
           <Link href="/">홈으로</Link>
         </Button>

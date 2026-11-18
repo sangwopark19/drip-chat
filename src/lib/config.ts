@@ -2,10 +2,10 @@
 export const APP_NAME = "아른";
 /** 재화 이름. 1크라운 = 결제 1원 기준으로 값을 정한다 (2026-11 정책안 v2.8에서 '드립' → '크라운', 코드·DB의 point·drip 이름은 그대로) */
 export const POINT_NAME = "크라운";
-/** 크리에이터 수익 단위 (현금 정산 1플로린 = 1원(STAR_WON)·크라운 교환 1:1, 2026-11 '스타' → '플로린', 코드·DB의 star 이름은 그대로) */
+/** 제작자 수익 단위 (현금 정산 1플로린 = 1원(STAR_WON)·크라운 교환 1:1, 2026-11 '스타' → '플로린', 코드·DB의 star 이름은 그대로) */
 export const STAR_NAME = "플로린";
-/** 파운딩 크리에이터(클로즈베타 작가 + 출시 뒤 선착순)의 화면 이름 (2026-11-05 '파운딩' → '베타 크리에이터', 코드·DB의 founding 이름은 그대로) */
-export const FOUNDING_NAME = "베타 크리에이터";
+/** 파운딩 제작자(클로즈베타 제작자 + 출시 뒤 선착순)의 화면 이름 (2026-11-05 '파운딩' → '베타 크리에이터', 2026-11-18 '크리에이터'·'작가' 호칭을 '제작자'로 통일. 코드·DB의 founding·creator 이름은 그대로) */
+export const FOUNDING_NAME = "베타 제작자";
 
 /** 가입 축하 드립 (출시 조건 2026-10: 1,000드립) */
 export const SIGNUP_BONUS = 1000;
@@ -19,13 +19,13 @@ export const EVENT_BONUS_DAYS = 7;
 export const CHECKIN_PLUS_BONUS = 1500;
 /* 연속 출석 보너스·룰렛 칸은 관리자 운영 설정(리워드)에서 켜고 금액을 정한다(settings.ts, 기본은 꺼짐). */
 
-/** 개발용 드립(작가 지원) 안내: 운영자 지급 화면에 쓴다 */
-export const DEV_POINTS_NOTE = `개발용 ${POINT_NAME}은 대화·AI 이미지에 쓸 수 있고, 후원·정산·크리에이터 수익에는 들어가지 않아요. 클로즈베타 작가 지원용이에요.`;
+/** 개발용 드립(제작자 지원) 안내: 운영자 지급 화면에 쓴다 */
+export const DEV_POINTS_NOTE = `개발용 ${POINT_NAME}은 대화·AI 이미지에 쓸 수 있고, 후원·정산·제작자 수익에는 들어가지 않아요. 클로즈베타 제작자 지원용이에요.`;
 
 /** 친구 초대 보상: 친구가 첫 실결제를 하면 추천한 사람·가입한 사람 각각 (2026-11 정책안 v2.8: 양쪽 합 2,000, lib/referrals.ts) */
 export const REFERRAL_REWARD = 1000;
 /**
- * 팬 유입 보상(정책안 v2.8 3.4): 내 초대 코드(크리에이터 링크)로 가입한 친구가 결제하면, 추천인이 크리에이터(등급 있음)일 때
+ * 팬 유입 보상(정책안 v2.8 3.4): 내 초대 코드(제작자 링크)로 가입한 친구가 결제하면, 추천인이 제작자(등급 있음)일 때
  * 첫 실결제부터 FAN_REWARD_MONTHS개월 동안 결제액의 FAN_REWARD_RATE를 스타로 준다(lib/referrals.ts).
  */
 export const FAN_REWARD_RATE = 0.05;
@@ -34,17 +34,17 @@ export const FAN_REWARD_MONTHS = 6;
 export const REFERRAL_MONTHLY_CAP = 10;
 export const REFERRAL_BONUS_DAYS = 30;
 
-/** 후원: 고를 수 있는 금액과 크리에이터에게 적립되는 스타 비율 */
+/** 후원: 고를 수 있는 금액과 제작자에게 적립되는 스타 비율 */
 export const DONATION_AMOUNTS = [1000, 3000, 5000, 10000, 50000] as const;
 export const DONATION_MIN = 1000;
 export const DONATION_MAX = 1_000_000;
 /**
- * 후원액 중 크리에이터에게 적립되는 비율. 2026-11 정책안 v2.8: 기본 80%, 베스트 등급 이상 85%
+ * 후원액 중 제작자에게 적립되는 비율. 2026-11 정책안 v2.8: 기본 80%, 베스트 등급 이상 85%
  * (87%를 넘으면 부가세·결제 수수료로 손해). 등급별 적용은 lib/creator.ts donationRate.
  */
 export const DONATION_STAR_RATE = 0.8;
 export const DONATION_STAR_RATE_HIGH = 0.85;
-/** 후원 85%를 받는 크리에이터 등급 ID (베스트·파트너·오리지널, lib/creator.ts CREATOR_GRADES) */
+/** 후원 85%를 받는 제작자 등급 ID (베스트·파트너·오리지널, lib/creator.ts CREATOR_GRADES) */
 export const DONATION_HIGH_GRADES: readonly string[] = ["star", "legend", "official"];
 export const DONATION_MESSAGE_MAX = 100;
 
@@ -64,7 +64,7 @@ export const STAR_EXCHANGE_PRODUCTS = [
 ] as const;
 /** 플로린샵에서 교환한 보너스 크라운의 유효기간(일) */
 export const STAR_EXCHANGE_POINT_DAYS = 365;
-/** 정산(현금화) 신청 최소 플로린 (2026-11 정책안 v2.8: 3만 → 1만. 2026-11-06 베타 크리에이터 면제를 없애 모두 같은 기준) */
+/** 정산(현금화) 신청 최소 플로린 (2026-11 정책안 v2.8: 3만 → 1만. 2026-11-06 베타 제작자 면제를 없애 모두 같은 기준) */
 export const PAYOUT_MIN_STARS = 10_000;
 /** 정산 지급일: 매월 10일·25일(월 2회). 그 전날까지 신청한 몫을 지급한다 */
 export const PAYOUT_DAYS = [10, 25] as const;
@@ -112,7 +112,7 @@ export const AUTO_IMAGE_DISCOUNT = 0.174;
 export const REJOIN_BLOCK_DAYS = 7;
 /** 탈퇴 신청 뒤 계정을 지우기 전까지 기다리는 기간(일). 이 동안 다시 로그인해 철회하거나 캐릭터를 내려받을 수 있다 (lib/withdrawal.ts) */
 export const WITHDRAWAL_GRACE_DAYS = 30;
-/** 탈퇴한 크리에이터의 캐릭터를 다른 이용자의 대화방에 남길 때 넘겨받는 시스템 계정 id (로그인 수단이 없다) */
+/** 탈퇴한 제작자의 캐릭터를 다른 이용자의 대화방에 남길 때 넘겨받는 시스템 계정 id (로그인 수단이 없다) */
 export const WITHDRAWN_CREATOR_ID = "withdrawn-creator";
 /** 무료(cost 0) 모델의 하루 응답 한도. 운영 비용 보호용 (출시 조건 2026-10: 하루 30회) */
 export const FREE_DAILY_LIMIT = 30;

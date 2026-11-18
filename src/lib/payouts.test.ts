@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { STAR_WON } from "@/lib/config";
 import { nextPayoutDay, payoutWithholding, starsToWon } from "@/lib/payouts";
 
-describe("크리에이터 정산 계산 (lib/payouts.ts)", () => {
+describe("제작자 정산 계산 (lib/payouts.ts)", () => {
   it("1플로린 = 1원으로 바꾼다", () => {
     assert.equal(STAR_WON, 1);
     assert.deepEqual([1, 3, 5, 15, 10_000, 123_456].map(starsToWon), [1, 3, 5, 15, 10_000, 123_456]);
