@@ -24,7 +24,6 @@ async function AdminNavGate() {
       counts={{
         reports: counts.reportTargets,
         reviews: counts.reviews,
-        adult: counts.adult,
         payouts: counts.payouts,
         tagRequests: counts.tagRequests,
       }}

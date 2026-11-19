@@ -103,7 +103,7 @@ export function ContentSettings({
               <span>
                 성인 인증을 마쳐야 켤 수 있어요.{" "}
                 <Link href="/settings/safety" className="font-medium text-primary hover:underline">
-                  성인 인증 신청하기
+                  성인 인증하기
                 </Link>
               </span>
             </p>

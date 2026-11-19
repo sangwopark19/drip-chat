@@ -3,14 +3,13 @@
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { Loader2, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
-import { setAdultVerified } from "@/app/(main)/admin/actions";
+import { revokeAdultVerification } from "@/app/(main)/admin/actions";
 import { adjustUserPoints, adjustUserStars, setClubTier, setCreatorGrade, setFoundingStatus, setUserRole } from "@/lib/actions/admin-users";
 import { CLUB_TIERS } from "@/lib/club-tiers";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { DEV_POINTS_NOTE, FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 
@@ -225,21 +224,28 @@ export function RoleSelect({ userId, role, isSelf }: { userId: string; role: str
   );
 }
 
-export function AdultSwitch({ userId, verified }: { userId: string; verified: boolean }) {
+/** 성인 인증 해제(운영자는 성인 인증을 줄 수 없다). 인증이 없으면 버튼을 끈다 */
+export function AdultRevokeButton({ userId, verified }: { userId: string; verified: boolean }) {
   const [pending, startTransition] = useTransition();
   return (
-    <Switch
-      checked={verified}
-      disabled={pending}
-      aria-label="성인 인증"
-      onCheckedChange={(v) =>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={!verified || pending}
+      className="h-9 rounded-xl"
+      onClick={() => {
+        if (!window.confirm("이 사용자의 성인 인증을 해제할까요? 성인 콘텐츠 보기도 함께 꺼져요.")) return;
         startTransition(async () => {
-          const result = await setAdultVerified({ userId, verified: v });
+          const result = await revokeAdultVerification({ userId, note: "사용자 상세에서 해제" });
           if (!result.ok) return void toast.error(result.error);
-          toast.success(v ? "성인 인증을 승인했어요" : "성인 인증을 해제했어요");
-        })
-      }
-    />
+          toast.success("성인 인증을 해제했어요");
+        });
+      }}
+    >
+      {pending && <Loader2 className="animate-spin" />}
+      인증 해제
+    </Button>
   );
 }
 

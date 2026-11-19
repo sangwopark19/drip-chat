@@ -36,7 +36,7 @@ const COPY: Record<UnavailableReason, { icon: LucideIcon; title: string; body: s
   adult_verify: {
     icon: ShieldAlert,
     title: "성인 인증이 필요한 캐릭터예요",
-    body: "만 19세 이상임을 인증하면 이 캐릭터를 볼 수 있어요.",
+    body: "휴대폰 본인확인으로 만 19세 이상임을 확인하면 이 캐릭터를 볼 수 있어요. 성인 인증은 1년마다 다시 해요.",
   },
   adult_toggle: {
     icon: ShieldAlert,
@@ -82,7 +82,7 @@ export function CharacterUnavailable({
         )}
         {reason === "adult_verify" && (
           <Button asChild className="bg-brand rounded-full px-5 text-white">
-            <Link href="/settings/safety">성인 인증하기</Link>
+            <Link href={`/settings/safety?next=${next}`}>성인 인증하기</Link>
           </Button>
         )}
         {reason === "adult_toggle" && (
