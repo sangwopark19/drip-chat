@@ -120,6 +120,13 @@
       "when": 1794300120995,
       "tag": "0016_storage_deletions",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1794358610588,
+      "tag": "0017_identity_verification",
+      "breakpoints": true
     }
   ]
 }

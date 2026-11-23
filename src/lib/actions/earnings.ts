@@ -52,8 +52,8 @@ const payoutSchema = z.object({
 
 /**
  * 정산(현금화) 신청. 신청하면 스타가 바로 차감되고, 운영자가 반려하면 다시 돌려준다.
- * 크리에이터 등급이 있어야 하고, 처리 중인 신청이 있으면 새로 신청할 수 없다.
- * 최소 PAYOUT_MIN_STARS(베타 크리에이터도 같음), 원천징수·실지급액을 신청 때 계산해 남긴다(lib/payouts.ts).
+ * 제작자 등급이 있어야 하고, 처리 중인 신청이 있으면 새로 신청할 수 없다.
+ * 최소 PAYOUT_MIN_STARS(베타 제작자도 같음), 원천징수·실지급액을 신청 때 계산해 남긴다(lib/payouts.ts).
  */
 export async function requestPayout(input: z.input<typeof payoutSchema>): Promise<ActionResult<{ stars: number }>> {
   const current = await getCurrentUser();
@@ -68,7 +68,7 @@ export async function requestPayout(input: z.input<typeof payoutSchema>): Promis
     .select({ grade: user.creatorGrade, stars: user.stars })
     .from(user)
     .where(eq(user.id, current.id));
-  if (!me || me.grade === "none") return fail("크리에이터 등급을 받은 뒤 정산을 신청할 수 있어요");
+  if (!me || me.grade === "none") return fail("제작자 등급을 받은 뒤 정산을 신청할 수 있어요");
   if (parsed.data.stars < PAYOUT_MIN_STARS) return fail(`${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME}부터 정산을 신청할 수 있어요`);
   if (me.stars < parsed.data.stars) return fail(`보유 ${STAR_NAME}보다 많이 신청할 수 없어요`);
   const [pending] = await db

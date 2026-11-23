@@ -25,10 +25,10 @@ export default function DripOnlyPage(props: PageProps<"/drip-only">) {
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h1 className="text-lg font-bold">아른 온리</h1>
           <p className="text-sm leading-relaxed text-muted-foreground">
-            크리에이터가 아른에서만 공개하기로 한 작품이에요. 다른 곳에서는 만날 수 없어요.
+            제작자가 아른에서만 공개하기로 한 작품이에요. 다른 곳에서는 만날 수 없어요.
           </p>
           <p className="text-xs leading-relaxed text-muted-foreground/80">
-            아른 온리 작품은 크리에이터 등급별 배분율에 {Math.round(EXCLUSIVE_BONUS_RATE * 100)}%p(전체 공개 후 30일은{" "}
+            아른 온리 작품은 제작자 등급별 배분율에 {Math.round(EXCLUSIVE_BONUS_RATE * 100)}%p(전체 공개 후 30일은{" "}
             {Math.round((EXCLUSIVE_BONUS_RATE + EXCLUSIVE_NEW_BONUS_RATE) * 100)}%p)를 더해 {STAR_NAME}으로 정산해 드려요. 한 번 켜면{" "}
             {EXCLUSIVE_LOCK_DAYS}일 동안 유지돼요.
           </p>

@@ -4,7 +4,7 @@ import { and, eq, ne, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { adultVerifications, aiModels, imageModels, user } from "@/db/schema";
+import { aiModels, imageModels, user } from "@/db/schema";
 import { currentAdmin, logAdminAction, NOT_ADMIN } from "@/lib/actions/admin-guard";
 import { MODEL_BADGES } from "@/lib/actions/admin-options";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
@@ -134,42 +134,35 @@ export async function updateImageModel(input: z.input<typeof imageModelSchema>):
   return ok(undefined);
 }
 
-// ── 성인 인증 직접 지정 (본인인증 연동 전 임시 수단) ────────────────────
+// ── 성인 인증 해제 ──────────────────────────────────────────────────────
 
-const adultSchema = z.union([
-  z.object({ email: z.string().trim().toLowerCase().email("올바른 이메일을 입력하세요"), verified: z.boolean() }),
-  z.object({ userId: z.string().trim().min(1).max(100), verified: z.boolean() }),
+const revokeSchema = z.union([
+  z.object({ email: z.string().trim().toLowerCase().email("올바른 이메일을 입력하세요"), note: z.string().trim().max(200).optional() }),
+  z.object({ userId: z.string().trim().min(1).max(100), note: z.string().trim().max(200).optional() }),
 ]);
 
-/** 이메일 또는 사용자 ID로 성인 인증을 승인·해제한다. 승인하면 대기 중인 신청도 함께 승인한다. */
-export async function setAdultVerified(
-  input: z.input<typeof adultSchema>,
-): Promise<ActionResult<{ name: string; email: string; adultVerified: boolean }>> {
+/**
+ * 이메일 또는 사용자 ID로 성인 인증을 해제한다(성인 콘텐츠 보기도 끈다). 운영자는 성인 인증을 줄 수 없다:
+ * 성인 인증은 휴대폰 본인확인(청소년보호법 시행령 제17조 수단)으로만 한다. 명의 해시는 남겨 다른 계정 인증을 계속 막는다.
+ */
+export async function revokeAdultVerification(input: z.input<typeof revokeSchema>): Promise<ActionResult<{ name: string; email: string }>> {
   const admin = await currentAdmin();
   if (!admin) return fail(NOT_ADMIN);
-  const parsed = adultSchema.safeParse(input);
+  const parsed = revokeSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "잘못된 입력입니다");
-  const { verified } = parsed.data;
   const target = "email" in parsed.data ? eq(sql`lower(${user.email})`, parsed.data.email) : eq(user.id, parsed.data.userId);
 
-  // 기록을 남기지 못하면 인증도 바꾸지 않는다. 신청 없이 켜면 누가 켰는지가 이 기록에만 남는다.
-  let row: { id: string; name: string; email: string; adultVerified: boolean } | null;
+  // 기록을 남기지 못하면 해제도 하지 않는다. 누가 해제했는지는 이 기록에만 남는다.
+  let row: { id: string; name: string; email: string } | null;
   try {
     row = await db.transaction(async (tx) => {
       const [updated] = await tx
         .update(user)
-        // 인증을 해제하면 성인 콘텐츠 표시 설정도 함께 끈다.
-        .set(verified ? { adultVerified: true } : { adultVerified: false, showAdult: false })
+        .set({ adultVerifiedAt: null, showAdult: false })
         .where(target)
-        .returning({ id: user.id, name: user.name, email: user.email, adultVerified: user.adultVerified });
+        .returning({ id: user.id, name: user.name, email: user.email });
       if (!updated) return null;
-      if (verified) {
-        await tx
-          .update(adultVerifications)
-          .set({ status: "approved", note: "운영자 직접 승인", reviewedBy: admin.id, reviewedAt: new Date() })
-          .where(and(eq(adultVerifications.userId, updated.id), eq(adultVerifications.status, "pending")));
-      }
-      await logAdminAction(admin, "user", updated.id, verified ? "adult_verified" : "adult_unverified", "", tx);
+      await logAdminAction(admin, "user", updated.id, "adult_unverified", parsed.data.note ?? "", tx);
       return updated;
     });
   } catch (err) {
@@ -180,10 +173,10 @@ export async function setAdultVerified(
 
   await notify(row.id, {
     type: "system",
-    title: verified ? "성인 인증이 완료되었어요" : "성인 인증이 해제되었어요",
-    body: verified ? "콘텐츠 설정에서 성인 콘텐츠 보기를 켤 수 있어요." : "문의가 있으면 고객센터로 연락해 주세요.",
-    href: "/me",
+    title: "성인 인증이 해제되었어요",
+    body: "문의가 있으면 고객센터로 연락해 주세요. 휴대폰 본인확인으로 다시 인증할 수 있어요.",
+    href: "/settings/safety",
   });
   refresh();
-  return ok({ name: row.name, email: row.email, adultVerified: row.adultVerified });
+  return ok({ name: row.name, email: row.email });
 }

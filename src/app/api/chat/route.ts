@@ -316,7 +316,7 @@ export async function POST(req: Request) {
           audio: null,
           attachments: [],
           ...charge,
-          // 재생성 비용도 크리에이터 정산에 들어가도록 누적한다.
+          // 재생성 비용도 제작자 정산에 들어가도록 누적한다.
           cost: sql`${messages.cost} + ${reply.cost}`,
           paidCost: sql`${messages.paidCost} + ${reply.paid}`,
         })

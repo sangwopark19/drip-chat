@@ -1,7 +1,7 @@
 import { DONATION_HIGH_GRADES, DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH } from "@/lib/config";
 
 /*
- * 크리에이터 등급·배분율 (DB를 쓰지 않아 화면·정책 문서에서도 import할 수 있다). 정산·등급 갱신은 lib/creator.ts.
+ * 제작자 등급·배분율 (DB를 쓰지 않아 화면·정책 문서에서도 import할 수 있다). 정산·등급 갱신은 lib/creator.ts.
  *
  * 2026-11 정책안 v2.8(ADR-0003): 등급 이름이 한 칸씩 위로 옮겨 가고(새싹 → 루키 …) 배분율을 올렸다. 저장된 등급 ID(user.creator_grade)는
  * 그대로 두고 이름·배분율만 바꾼다(ID를 바꾸면 마이그레이션 뒤 이전 코드가 등급을 못 읽어 0%로 정산한다).
@@ -30,7 +30,7 @@ export const EXCLUSIVE_BONUS_RATE = 0.06;
 /** 단독 공개 작품의 공개 후 EXCLUSIVE_NEW_DAYS일 동안 더하는 신작 가산 */
 export const EXCLUSIVE_NEW_BONUS_RATE = 0.05;
 export const EXCLUSIVE_NEW_DAYS = 30;
-/** 파운딩 크리에이터(활동 중) 가산 배분율 (lib/founding.ts) */
+/** 파운딩 제작자(활동 중) 가산 배분율 (lib/founding.ts) */
 export const FOUNDING_BONUS_RATE = 0.03;
 /** 후원 배분율: 베스트(star) 등급 이상 85%, 그 밖 80% (lib/config.ts) */
 export function donationRate(grade: string) {

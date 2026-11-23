@@ -13,7 +13,7 @@ export default function BlocksSettingsPage() {
   return (
     <SettingsPage
       title="차단 목록"
-      description="차단한 크리에이터의 캐릭터·댓글·게시글과 차단한 캐릭터·태그는 목록과 검색에 보이지 않아요."
+      description="차단한 제작자의 캐릭터·댓글·게시글과 차단한 캐릭터·태그는 목록과 검색에 보이지 않아요."
     >
       <Suspense fallback={<SettingsSkeleton blocks={1} />}>
         <BlocksContent />

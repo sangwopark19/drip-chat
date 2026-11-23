@@ -78,14 +78,14 @@ const BAD_REQUEST = "잘못된 요청입니다";
 const saveOptionsSchema = z.object({
   publish: z.boolean().catch(false),
   id: z.uuid(BAD_REQUEST).optional(),
-  /** 공개 중인 캐릭터의 수정 등록: 크리에이터 코멘트와 팔로워 알림 여부 (투킷 '업데이트 버전 확인') */
+  /** 공개 중인 캐릭터의 수정 등록: 제작자 코멘트와 팔로워 알림 여부 (투킷 '업데이트 버전 확인') */
   update: z
     .object(
       {
         comment: z
           .string(BAD_REQUEST)
           .trim()
-          .max(DRAFT_LIMITS.updateComment, `크리에이터 코멘트는 ${DRAFT_LIMITS.updateComment.toLocaleString()}자까지 쓸 수 있어요`),
+          .max(DRAFT_LIMITS.updateComment, `제작자 코멘트는 ${DRAFT_LIMITS.updateComment.toLocaleString()}자까지 쓸 수 있어요`),
         notify: z.boolean(BAD_REQUEST),
       },
       BAD_REQUEST,
@@ -101,7 +101,7 @@ class SaveConflict extends Error {}
  * 캐릭터 저장.
  * - publish=true: 필수 항목을 확인하고 공개 상태로 바꾼다. 공개·링크 공개면 등록 심사(pending)를 거친다.
  *   이미 공개 중이면 수정 등록이다: 다른 곳에서 먼저 수정했거나(baseUpdatedAt) 바뀐 항목이 없으면 막고,
- *   바뀐 항목·크리에이터 코멘트를 character_updates에 남기고, 알림을 고르면 심사 승인 뒤 팔로워에게 알린다.
+ *   바뀐 항목·제작자 코멘트를 character_updates에 남기고, 알림을 고르면 심사 승인 뒤 팔로워에게 알린다.
  * - publish=false: 아직 등록 전이면 캐릭터에 저장하고, 공개 중인 캐릭터면 수정 초안으로만 남긴다.
  * 임시 저장할 때마다 임시 저장 내역(character_drafts)에 스냅샷을 남긴다.
  * 제작 화면에서 뺀 음성·비상업·제작자 코멘트·타깃 성별 컬럼은 건드리지 않고, 관계 장르는 카테고리·해시태그로 계산한다.
@@ -338,7 +338,7 @@ export async function saveCharacter(
         if (notifyUpdate && updateId && status === "approved") await announceUpdate(updateId);
         await checkBadges(ownerId, "character");
         await refreshCreatorGrade(ownerId);
-        // 파운딩 선착순 모집 기간이면 처음 전체 공개한 작가를 받는다(lib/founding.ts, 기간·정원은 운영 설정).
+        // 파운딩 선착순 모집 기간이면 처음 전체 공개한 제작자를 받는다(lib/founding.ts, 기간·정원은 운영 설정).
         if (becamePublic && status === "approved") await maybeEnrollFounding(ownerId);
       } catch (error) {
         console.error("[character] after publish", error);

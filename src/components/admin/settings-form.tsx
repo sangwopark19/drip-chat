@@ -229,7 +229,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
           <Field id="founding-until" label="선착순 모집 마감일 (KST)">
             <Input id="founding-until" type="date" value={values.foundingEnrollUntil} onChange={(e) => set("foundingEnrollUntil", e.target.value)} />
             <p className="text-xs text-muted-foreground">
-              이날까지 캐릭터를 처음 전체 공개한 작가를 {FOUNDING_NAME}로 받아요. 비우면 자동으로 받지 않아요(정책안: 정식 출시 후 90일).
+              이날까지 캐릭터를 처음 전체 공개한 제작자를 {FOUNDING_NAME}로 받아요. 비우면 자동으로 받지 않아요(정책안: 정식 출시 후 90일).
             </p>
           </Field>
           <Field id="founding-cap" label={`${FOUNDING_NAME} 정원 (명)`}>
@@ -397,7 +397,7 @@ export function ManualJobs({ yesterday }: { yesterday: string }) {
     <div className="grid gap-4 md:grid-cols-2">
       <div className="flex flex-col gap-3 rounded-xl border border-border/70 p-4">
         <div className="flex flex-col gap-0.5">
-          <p className="text-sm font-semibold">크리에이터 수익 정산</p>
+          <p className="text-sm font-semibold">제작자 수익 정산</p>
           <p className="text-xs text-muted-foreground">
             그날 다른 사용자가 쓴 유료 {POINT_NAME}으로 {STAR_NAME}을 적립해요. 이미 정산한 캐릭터는 건너뛰어요.
           </p>

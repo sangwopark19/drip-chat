@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { user } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { auth } from "@/lib/auth";
+import { adultVerificationExpiresAt, isAdultVerificationValid } from "@/lib/identity/policy";
 import { getAdultContentLevel, isAdultContentVisible } from "@/lib/settings";
 import { withdrawalDeadline } from "@/lib/withdrawal";
 
@@ -19,7 +20,12 @@ export type CurrentUser = {
   role: string;
   bio: string;
   points: number;
+  /** 지금 성인으로 볼 수 있는지: 휴대폰 본인확인 후 1년 안 (lib/identity/policy.ts) */
   adultVerified: boolean;
+  /** 마지막 성인 인증(휴대폰 본인확인) 시각. 만료됐어도 남아 있다 */
+  adultVerifiedAt: Date | null;
+  /** 성인 인증이 끝나는 시각 */
+  adultVerifiedUntil: Date | null;
   showAdult: boolean;
   /**
    * 사이트 설정 '성인 콘텐츠 노출'(관리자). 사용자 값이 아니라 요청 시점의 사이트 값이다. false면 성인 인증·성인작 보기와
@@ -66,7 +72,10 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     role: row.role,
     bio: row.bio,
     points: row.points,
-    adultVerified: row.adultVerified,
+    // 예전 관리자 승인(row.adultVerified)은 법정 확인 수단이 아니라 보지 않는다.
+    adultVerified: isAdultVerificationValid(row.adultVerifiedAt),
+    adultVerifiedAt: row.adultVerifiedAt,
+    adultVerifiedUntil: row.adultVerifiedAt ? adultVerificationExpiresAt(row.adultVerifiedAt) : null,
     showAdult: row.showAdult,
     adultContentVisible,
     preferredPairing: row.preferredPairing,
@@ -99,7 +108,7 @@ export async function requireAdmin() {
   return current;
 }
 
-/** 성인 콘텐츠 노출 여부: 사이트가 성인 콘텐츠를 노출 중 + 인증 완료 + 사용자가 직접 켠 경우에만 */
+/** 성인 콘텐츠 노출 여부: 사이트가 성인 콘텐츠를 노출 중 + 성인 인증(1년 안) + 사용자가 직접 켠 경우에만 */
 export function canSeeAdult(current: CurrentUser | null) {
   return Boolean(current?.adultContentVisible && current.adultVerified && current.showAdult);
 }

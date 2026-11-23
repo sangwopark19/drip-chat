@@ -44,19 +44,31 @@ export const user = pgTable("user", {
   role: text("role").notNull().default("user"),
   bio: text("bio").notNull().default(""),
   points: integer("points").notNull().default(0),
-  /** 실제 본인인증 연동 전까지는 관리자만 설정할 수 있다 */
+  /**
+   * 휴대폰 본인확인 전환 전 관리자 승인 표시. 법정 확인 수단이 아니라 성인 판정에 쓰지 않는다(adultVerifiedAt 참고).
+   * 전환이 끝나면 지운다.
+   */
   adultVerified: boolean("adult_verified").notNull().default(false),
   showAdult: boolean("show_adult").notNull().default(false),
+  /**
+   * 마지막으로 휴대폰 본인확인으로 만 19세 이상임을 확인한 시각. 확인 후 1년까지만 성인으로 본다
+   * (청소년보호법 시행령 제17조제2항, lib/identity/policy.ts)
+   */
+  adultVerifiedAt: timestamp("adult_verified_at", { withTimezone: true, precision: 3 }),
+  /** 본인확인 중복가입확인정보(DI)를 서버 비밀값으로 해시한 값. 한 사람이 여러 계정을 성인 인증하지 못하게 한다 */
+  identityHash: text("identity_hash").unique(),
+  /** identityHash를 만든 본인확인 업체. DI는 업체(사이트 계약)마다 달라 같은 업체끼리만 대조한다 */
+  identityProvider: text("identity_provider"),
   /** @deprecated 2026-10 BL·HL 전환 전 추천 성향(all | female | male). preferredPairing을 쓴다 */
   preferredGender: text("preferred_gender").notNull().default("all"),
   /** 추천 관계 장르: all | bl | hl | gl (lib/pairing.ts) */
   preferredPairing: text("preferred_pairing").notNull().default("all"),
-  /** 크리에이터 수익(스타) 잔액 */
+  /** 제작자 수익(스타) 잔액 */
   stars: integer("stars").notNull().default(0),
-  /** 크리에이터 클럽 등급 (lib/creator.ts CREATOR_GRADES) */
+  /** 제작자 클럽 등급 (lib/creator.ts CREATOR_GRADES) */
   creatorGrade: text("creator_grade").notNull().default("none"),
   /**
-   * 파운딩 크리에이터(정책안 v2.8 3.6, lib/founding.ts): '' 아님 | active | resting(3개월 연속 활동 없음, 다시 활동하면 다음 달 1일 복구)
+   * 파운딩 제작자(정책안 v2.8 3.6, lib/founding.ts): '' 아님 | active | resting(3개월 연속 활동 없음, 다시 활동하면 다음 달 1일 복구)
    * | revoked(중대 위반 제재). active일 때만 배분율 +3%p(2026-11-06 최소 정산액 면제는 없앰)
    */
   foundingStatus: text("founding_status").notNull().default(""),
@@ -299,7 +311,7 @@ export const characters = pgTable(
     pairing: text("pairing").notNull().default(""),
     isAdult: boolean("is_adult").notNull().default(false),
     isOfficial: boolean("is_official").notNull().default(false),
-    /** 드립 단독 공개 작품 (크리에이터 수익 배분율 +6%p, 전체 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
+    /** 드립 단독 공개 작품 (제작자 수익 배분율 +6%p, 전체 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
     isExclusive: boolean("is_exclusive").notNull().default(false),
     /** 2차 창작 등 비상업 작품: 보너스 드립·무료 모델로만 대화할 수 있다 */
     nonCommercial: boolean("non_commercial").notNull().default(false),
@@ -453,7 +465,7 @@ export const contentBlocks = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.kind, t.value] })],
 ).enableRLS();
 
-/** 크리에이터 게시글 */
+/** 제작자 게시글 */
 export const posts = pgTable(
   "posts",
   {
@@ -540,7 +552,7 @@ export const characterDrafts = pgTable(
 
 /**
  * 공개 중인 캐릭터를 수정 등록할 때 남기는 업데이트 기록 (투킷 '업데이트 버전 확인', 2026-10-30).
- * fields는 바뀐 항목 키(lib/validation/character.ts의 UPDATE_FIELD_LABELS), comment는 크리에이터 코멘트.
+ * fields는 바뀐 항목 키(lib/validation/character.ts의 UPDATE_FIELD_LABELS), comment는 제작자 코멘트.
  */
 export const characterUpdates = pgTable(
   "character_updates",
@@ -685,7 +697,7 @@ export const messages = pgTable(
     audio: jsonb("audio").$type<{ url: string; hash: string } | null>(),
     modelId: text("model_id"),
     cost: integer("cost").notNull().default(0),
-    /** cost 중 유료 드립으로 결제된 몫 (크리에이터 수익 정산 기준) */
+    /** cost 중 유료 드립으로 결제된 몫 (제작자 수익 정산 기준) */
     paidCost: integer("paid_cost").notNull().default(0),
     /** 사용자가 내용을 직접 고친 시각 (신고 검토 때 원본이 아님을 표시) */
     editedAt: timestamp("edited_at", { withTimezone: true, precision: 3 }),
@@ -955,7 +967,7 @@ export const pointTransactions = pgTable(
     /** lib/points.ts PointTxType */
     type: text("type").notNull(),
     description: text("description").notNull().default(""),
-    /** 캐릭터 대화에 쓰거나 돌려받은 드립이면 그 캐릭터 (크리에이터 수익 정산 기준) */
+    /** 캐릭터 대화에 쓰거나 돌려받은 드립이면 그 캐릭터 (제작자 수익 정산 기준) */
     characterId: uuid("character_id").references((): AnyPgColumn => characters.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
@@ -1060,7 +1072,7 @@ export const referrals = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
     /** 가입자가 첫 실결제를 해 보상을 준 시각. 2026-11 전 등록분은 그때 바로 받았으므로 created_at으로 채운다(마이그레이션) */
     rewardedAt: timestamp("rewarded_at", { withTimezone: true, precision: 3 }),
-    /** 팬 유입 보상(정책안 v2.8 3.4) 기간 끝. 추천인이 크리에이터면 첫 실결제 때 6개월 뒤로 정하고, 그때까지 결제액의 5%를 플로린으로 준다 */
+    /** 팬 유입 보상(정책안 v2.8 3.4) 기간 끝. 추천인이 제작자면 첫 실결제 때 6개월 뒤로 정하고, 그때까지 결제액의 5%를 플로린으로 준다 */
     fanUntil: timestamp("fan_until", { withTimezone: true, precision: 3 }),
   },
   (t) => [index("referrals_referrer_idx").on(t.referrerId)],
@@ -1166,9 +1178,9 @@ export const autoRecharges = pgTable("auto_recharges", {
   ...timestamps,
 }).enableRLS();
 
-// ── 크리에이터 수익 ─────────────────────────────────────────────────────
+// ── 제작자 수익 ─────────────────────────────────────────────────────
 
-/** 스타(크리에이터 수익) 거래 내역 */
+/** 스타(제작자 수익) 거래 내역 */
 export const starTransactions = pgTable(
   "star_transactions",
   {
@@ -1213,7 +1225,7 @@ export const creatorEarnings = pgTable(
 ).enableRLS();
 
 /**
- * 첫 공개 지원금(정책안 v2.8 크리에이터 혜택 5.1·5.2, lib/creator-grants.ts) 지급 기록. 캐릭터마다 종류별로 한 번만 준다.
+ * 첫 공개 지원금(정책안 v2.8 제작자 혜택 5.1·5.2, lib/creator-grants.ts) 지급 기록. 캐릭터마다 종류별로 한 번만 준다.
  * kind: first(공개 14일 안 조건 달성) | perf_1(60일 유료 사용 50만) | perf_2(150만). stars는 그 단계에 실제로 준 스타.
  */
 export const creatorGrants = pgTable(
@@ -1249,7 +1261,7 @@ export const clubRewards = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.key] })],
 ).enableRLS();
 
-/** 후원: 사용자가 드립으로 크리에이터를 응원한다 */
+/** 후원: 사용자가 드립으로 제작자를 응원한다 */
 export const donations = pgTable(
   "donations",
   {
@@ -1431,7 +1443,43 @@ export const notices = pgTable(
   (t) => [index("notices_published_idx").on(t.published, t.publishedAt)],
 ).enableRLS();
 
-/** 성인 인증 신청. 본인인증 연동 전까지 운영자가 확인 후 승인한다 */
+/**
+ * 휴대폰 본인확인 요청과 결과. 업체 결과 원문(이름·생년월일·휴대폰 번호·CI·DI)은 남기지 않는다.
+ * 실패·만료 요청은 cron이 30일 뒤 지운다.
+ */
+export const identityVerifications = pgTable(
+  "identity_verifications",
+  {
+    /** 업체에 넘기는 요청 번호(무작위) */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** 본인확인 업체 (lib/identity/providers.ts) */
+    provider: text("provider").notNull(),
+    /** adult(처음 성인 인증) | reverify(1년 재확인) */
+    purpose: text("purpose").notNull(),
+    /** requested | verified | minor | duplicate | mismatch | cancelled | failed | expired */
+    status: text("status").notNull().default("requested"),
+    /** 업체 거래 식별값(NICE transaction_id 등). 기록·문의용(결과 주소의 요청 번호로 요청을 찾는다) */
+    providerTxId: text("provider_tx_id"),
+    /** 업체 결과를 조회·복호화할 요청별 값(NICE: transaction_id·접근 토큰·ticket·iterators). 끝나면 지운다 */
+    secret: text("secret"),
+    /** 끝난 뒤 돌아갈 화면 */
+    returnTo: text("return_to").notNull().default("/settings/safety"),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true, precision: 3 }),
+  },
+  (t) => [
+    index("identity_verifications_user_idx").on(t.userId, t.createdAt),
+    index("identity_verifications_status_idx").on(t.status, t.createdAt),
+    uniqueIndex("identity_verifications_provider_tx_idx").on(t.provider, t.providerTxId),
+  ],
+).enableRLS();
+
+/**
+ * 성인 인증 신청(휴대폰 본인확인 전환 전 방식). 새 신청은 받지 않고, 전환 뒤 30일이 지나면 표를 지운다.
+ */
 export const adultVerifications = pgTable(
   "adult_verifications",
   {

@@ -27,7 +27,7 @@ const EXPIRY_OPTIONS = [
 const KIND_NOTE: Record<Kind, string> = {
   dev: DEV_POINTS_NOTE,
   bonus: `보너스 ${POINT_NAME}은 대화에만 쓸 수 있고 AI 이미지·후원에는 못 써요.`,
-  paid: `유료 ${POINT_NAME}은 만료되지 않고 크리에이터 수익 정산 대상이 돼요. 결제 보상 등에만 쓰세요.`,
+  paid: `유료 ${POINT_NAME}은 만료되지 않고 제작자 수익 정산 대상이 돼요. 결제 보상 등에만 쓰세요.`,
 };
 
 /** 여러 사용자에게 같은 드립을 한 번에 지급한다 (lib/actions/admin-users.ts grantPointsBulk) */

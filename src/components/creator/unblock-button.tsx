@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { toggleContentBlock, toggleUserBlock } from "@/lib/actions/blocks";
 
-/** 차단 해제 버튼: 사용자(크리에이터) 또는 캐릭터 */
+/** 차단 해제 버튼: 사용자(제작자) 또는 캐릭터 */
 export function UnblockButton({ kind, id, label = "차단 해제" }: { kind: "user" | "character"; id: string; label?: string }) {
   const [pending, startTransition] = useTransition();
   return (

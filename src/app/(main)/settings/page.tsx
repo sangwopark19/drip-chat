@@ -43,7 +43,13 @@ async function SettingsHub() {
   const me = await requireUser("/settings");
   const newNotice = await hasUnreadNotice(me.lastNoticeReadAt);
   const contactEmail = companyEmail();
-  const safetyHint = !me.adultVerified ? "성인 인증 전이에요" : me.showAdult ? "성인작 보기 켜짐" : "성인작 보기 꺼짐";
+  const safetyHint = !me.adultVerified
+    ? me.adultVerifiedAt
+      ? "성인 인증 기간이 끝났어요"
+      : "성인 인증 전이에요"
+    : me.showAdult
+      ? "성인작 보기 켜짐"
+      : "성인작 보기 꺼짐";
 
   return (
     <>
@@ -79,7 +85,7 @@ async function SettingsHub() {
 
       <SettingsGroup title="알림·개인정보">
         <SettingsLink href="/settings/notifications" icon={Bell} label="알림 설정" hint="받을 알림과 광고성 정보 수신" />
-        <SettingsLink href="/settings/blocks" icon={Ban} label="차단 목록" hint="차단한 크리에이터·캐릭터·태그" />
+        <SettingsLink href="/settings/blocks" icon={Ban} label="차단 목록" hint="차단한 제작자·캐릭터·태그" />
         <SettingsLink
           href="/settings/account"
           icon={UserRoundCog}

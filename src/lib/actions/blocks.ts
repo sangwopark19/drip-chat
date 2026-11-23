@@ -8,7 +8,7 @@ import { contentBlocks, user, userBlocks } from "@/db/schema";
 import { getCurrentUser } from "@/lib/session";
 import { fail, ok, type ActionResult } from "./result";
 
-/** 사용자(크리에이터) 차단 토글. 차단하면 그 사람의 캐릭터·댓글·게시글이 보이지 않는다. */
+/** 사용자(제작자) 차단 토글. 차단하면 그 사람의 캐릭터·댓글·게시글이 보이지 않는다. */
 export async function toggleUserBlock(targetId: string): Promise<ActionResult<{ blocked: boolean }>> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");

@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { adultVerifications, payoutRequests, user } from "@/db/schema";
+import { payoutRequests } from "@/db/schema";
 import {
   ADULT_CONTENT_LEVEL_INFO,
   ADULT_CONTENT_LEVELS,
@@ -30,42 +30,6 @@ import { fail, ok, type ActionResult } from "./result";
 
 const uuid = z.string().uuid();
 const note = z.string().trim().max(300, "메모는 300자 이하로 입력하세요");
-
-// ── 성인 인증 신청 ──────────────────────────────────────────────────────
-
-export async function reviewAdultVerification(id: string, decision: "approved" | "rejected", reason: string): Promise<ActionResult> {
-  const admin = await currentAdmin();
-  if (!admin) return fail(NOT_ADMIN);
-  const parsed = z
-    .object({
-      id: uuid,
-      decision: z.enum(["approved", "rejected"]),
-      reason: decision === "rejected" ? note.min(1, "반려 사유를 입력하세요") : note,
-    })
-    .safeParse({ id, decision, reason });
-  if (!parsed.success) return fail(firstIssue(parsed.error));
-  const approved = parsed.data.decision === "approved";
-
-  const row = await db.transaction(async (tx) => {
-    const [req] = await tx
-      .update(adultVerifications)
-      .set({ status: parsed.data.decision, note: parsed.data.reason, reviewedBy: admin.id, reviewedAt: new Date() })
-      .where(and(eq(adultVerifications.id, parsed.data.id), eq(adultVerifications.status, "pending")))
-      .returning({ userId: adultVerifications.userId });
-    if (req && approved) await tx.update(user).set({ adultVerified: true }).where(eq(user.id, req.userId));
-    return req;
-  });
-  if (!row) return fail("이미 처리된 신청이에요");
-
-  await notify(
-    row.userId,
-    approved
-      ? { type: "system", title: "성인 인증이 완료되었어요", body: "콘텐츠 설정에서 성인 콘텐츠 보기를 켤 수 있어요.", href: "/me" }
-      : { type: "system", title: "성인 인증 신청이 반려되었어요", body: parsed.data.reason, href: "/me" },
-  );
-  refresh();
-  return ok(undefined);
-}
 
 // ── 스타 정산 신청 ──────────────────────────────────────────────────────
 
@@ -258,7 +222,7 @@ export async function saveAdultContentVisible(visible: boolean, reason: string):
 
 // ── 수동 작업 (cron과 같은 작업을 즉시 실행) ────────────────────────────
 
-/** 하루치 크리에이터 수익 정산. 같은 날을 다시 실행해도 이미 정산한 캐릭터는 건너뛴다. */
+/** 하루치 제작자 수익 정산. 같은 날을 다시 실행해도 이미 정산한 캐릭터는 건너뛴다. */
 export async function runCreatorSettlement(day: string): Promise<ActionResult<{ characters: number; settled: number }>> {
   if (!(await currentAdmin())) return fail(NOT_ADMIN);
   const parsed = z

@@ -1,4 +1,4 @@
-/** 크리에이터 게시글 제한값 (서버 액션·클라이언트 공용) */
+/** 제작자 게시글 제한값 (서버 액션·클라이언트 공용) */
 export const POST_CONTENT_MAX = 2000;
 export const POST_IMAGES_MAX = 5;
 export const POST_COMMENT_MAX = 500;

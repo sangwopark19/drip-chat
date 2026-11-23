@@ -61,11 +61,15 @@ async function AdultContent({ searchParams }: { searchParams: PageProps<"/adult"
     return (
       <AdultLock
         icon={<ShieldAlert className="size-6" />}
-        title="성인 인증이 필요해요"
-        description="이곳의 캐릭터는 청소년에게 유해한 내용을 담고 있을 수 있어 만 19세 이상 성인 인증을 마친 분만 볼 수 있어요."
+        title={viewer.adultVerifiedAt ? "성인 인증 기간이 끝났어요" : "성인 인증이 필요해요"}
+        description={
+          viewer.adultVerifiedAt
+            ? "성인 인증은 1년마다 휴대폰 본인확인으로 다시 해요. 다시 인증하면 바로 이어서 볼 수 있어요."
+            : "이곳의 캐릭터는 청소년에게 유해한 내용을 담고 있을 수 있어 휴대폰 본인확인으로 만 19세 이상임을 확인한 분만 볼 수 있어요."
+        }
         action={
           <Button asChild className="bg-brand h-11 rounded-full px-6 text-white">
-            <Link href="/settings/safety">성인 인증하러 가기</Link>
+            <Link href="/settings/safety?next=/adult">{viewer.adultVerifiedAt ? "다시 인증하기" : "성인 인증하러 가기"}</Link>
           </Button>
         }
       />
