@@ -10,7 +10,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## 운영 배포
 
-운영은 https://drip-chat.vercel.app 이다. 반영 절차·운영 설정·긴급 CLI 배포·되돌리기·환경 변수의 기준 문서는 `docs/DEPLOYMENT.md`다. 배포나 운영 DB·운영 설정을 건드리기 전에 그 문서의 "배포 절차"를 읽는다. 운영 반영은 사용자가 요청했을 때 한다.
+운영 기본 주소는 https://areun.ai 이고, 기존 https://drip-chat.vercel.app 도 같은 운영 배포를 제공한다. 반영 절차·도메인 설정·운영 설정·긴급 CLI 배포·되돌리기·환경 변수의 기준 문서는 `docs/DEPLOYMENT.md`다. 배포나 운영 DB·운영 설정을 건드리기 전에 그 문서의 "배포 절차"를 읽는다. 운영 반영은 사용자가 요청했을 때 한다.
 
 반영 순서:
 
