@@ -32,6 +32,21 @@
 
 Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_LOGIN.md)의 공식계정·콜백·동의 권한 조건을 먼저 확인한다. 제공자별 필수 환경 변수가 모두 있을 때만 버튼을 표시한다. Google은 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, 카카오는 `KAKAO_CLIENT_ID`·`KAKAO_CLIENT_SECRET`, Apple은 `APPLE_CLIENT_ID`·`APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY`를 사용한다. secret·private key는 사용자가 Production 민감 값으로 직접 넣는다. Supabase Auth 설정·DB 마이그레이션은 필요하지 않다.
 
+## 도메인 (areun.ai, 2026-10-29 연결)
+
+등록·DNS는 Cloudflare, 웹 서비스와 TLS 인증서는 Vercel이 관리합니다. Cloudflare 네임서버를 유지하고 아래 웹 레코드를 **DNS 전용**(프록시 끔), TTL 자동으로 둡니다. 대상은 연결할 때 Vercel 프로젝트 Domains 화면이 안내한 값이며, 바꿀 때는 그 화면의 최신 값을 따릅니다([Vercel 공식 문서](https://vercel.com/docs/domains/working-with-domains/add-a-domain)). 메일 레코드는 [메일 (areun.ai)](#메일-areunai)에 따로 있습니다.
+
+| Cloudflare 형식 | 이름 | 대상 | Vercel 연결 |
+| --- | --- | --- | --- |
+| CNAME | `@` | `f92b8529e779f9e2.vercel-dns-016.com` | `areun.ai` → Production |
+| CNAME | `www` | `f92b8529e779f9e2.vercel-dns-016.com` | `www.areun.ai` → `areun.ai`, 308 영구 이동 |
+
+앱 인증은 Supabase Auth가 아니라 Better Auth라서 도메인을 바꿀 때 Supabase Site URL·리디렉션 주소·DB 변경은 필요 없습니다. `BETTER_AUTH_URL`은 기본 주소로 두고, `BETTER_AUTH_TRUSTED_ORIGINS`에는 기본 주소와 기존 운영 주소를 넣습니다(2026-10-29 연결 때 두 개로 설정). 로그인 쿠키는 도메인마다 따로라 다른 주소로 옮기면 다시 로그인해야 합니다. 간편 로그인 콜백 주소는 [간편 로그인 운영](./SOCIAL_LOGIN.md)에 기본 주소 기준으로 적혀 있습니다.
+
+기존 `drip-chat.vercel.app`은 계속 같은 운영 배포를 제공합니다. `.github/workflows/deploy.yml`은 이 주소(`PRODUCTION_DOMAIN`)로 배포 ID와 다섯 경로의 200 응답을 확인하므로, 워크플로를 바꾸기 전에는 기존 주소를 리디렉션으로 바꾸지 않습니다. 워크플로는 `areun.ai`를 확인하지 않으므로, 승격 뒤 `areun.ai`도 같은 배포를 가리키는지와 `/`·`/login`·`/signup`·`/today`·`/api/auth/get-session`의 200 응답을 따로 확인합니다.
+
+확인: `cf dns records list -z areun.ai`(두 CNAME의 대상·`proxied: false`), `curl -sI https://www.areun.ai`(308 → `https://areun.ai/`), `vercel api /v4/aliases/areun.ai`(지금 운영 배포).
+
 ## 배포 설정 파일
 
 - `vercel.json`: `framework: "nextjs"`를 명시합니다. CLI로 만든 프로젝트는 프리셋이 `Other`로 잡혀 정적 `public` 폴더만 배포될 수 있습니다. `git.deploymentEnabled`는 Git 연동 배포를 `main`에서만 만듭니다(`**`는 `ps/feat/...`처럼 `/`가 든 브랜치까지 막고, 여러 규칙이 맞으면 하나라도 `true`인 쪽이 이깁니다). CLI 배포에는 영향이 없습니다.
