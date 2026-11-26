@@ -13,6 +13,7 @@ import { notify } from "@/lib/notifications";
 import { grantPoints } from "@/lib/points";
 import { getSetting } from "@/lib/settings";
 import { authProviders, socialProviders } from "@/lib/social-auth";
+import { cleanSignupRef, signupRefFromCookie } from "@/lib/signup-ref";
 import { parseSignupConsents } from "@/lib/social-auth-shared";
 
 /**
@@ -64,7 +65,8 @@ export const auth = betterAuth({
           throw new APIError("BAD_REQUEST", { code: "SOCIAL_CONSENT_REQUIRED", message: "필수 항목에 모두 동의해야 가입할 수 있어요." });
         }
         // 서버가 검증한 동의만 OAuth state에 묶는다. callback의 쿼리·쿠키로 동의를 덮어쓸 수 없다.
-        await addOAuthServerContext({ signupConsents: consents });
+        // 유입 코드도 같이 묶는다. Apple은 cross-site form_post로 돌아와 callback에 쿠키가 실리지 않는다.
+        await addOAuthServerContext({ signupConsents: consents, signupRef: signupRefFromCookie(ctx.headers?.get("cookie")) });
       }
     }),
   },
@@ -135,6 +137,7 @@ export const auth = betterAuth({
       // 가입 훅에서 서버가 채운다 (사용자 입력 불가).
       termsAgreedAt: { type: "date", required: false, input: false },
       marketingConsentAt: { type: "date", required: false, input: false },
+      signupRef: { type: "string", defaultValue: "", input: false },
     },
     // 탈퇴는 30일 대기를 거치는 앱 서버 액션(lib/actions/account.ts → lib/withdrawal.ts)으로만 한다.
     // Better Auth의 즉시 삭제(/delete-user)를 열면 대기·캐릭터 보존을 건너뛰므로 켜지 않는다.
@@ -166,7 +169,7 @@ export const auth = betterAuth({
     user: {
       create: {
         // 닉네임 길이는 클라이언트와 별개로 서버에서 다시 강제한다.
-        before: async (data) => {
+        before: async (data, ctx) => {
           const name = String(data.name ?? "").trim();
           if (!name || name.length > NICKNAME_MAX) return false;
           const [left] = await db
@@ -177,12 +180,15 @@ export const auth = betterAuth({
             throw new APIError("FORBIDDEN", { code: "REJOIN_BLOCKED", message: `탈퇴한 이메일은 ${REJOIN_BLOCK_DAYS}일 동안 다시 가입할 수 없어요.` });
           }
           const now = new Date();
-          const socialConsent = parseSignupConsents((await getOAuthState())?.serverContext?.signupConsents);
+          const oauth = (await getOAuthState())?.serverContext;
+          const socialConsent = parseSignupConsents(oauth?.signupConsents);
+          // 소셜 가입은 시작할 때 묶어 둔 값, 이메일 가입은 이 요청의 쿠키에서 읽는다.
+          const signupRef = cleanSignupRef(oauth?.signupRef) || signupRefFromCookie(ctx?.headers?.get("cookie"));
           const consent = socialConsent ? socialConsent.marketing : data.marketingConsent === true;
           // 야간 수신은 마케팅 수신에 동의한 경우에만 받을 수 있다.
           const night = consent && (socialConsent ? socialConsent.night : data.nightConsent === true);
           return {
-            data: { ...data, name, marketingConsent: consent, nightConsent: night, termsAgreedAt: now, marketingConsentAt: consent ? now : null },
+            data: { ...data, name, marketingConsent: consent, nightConsent: night, termsAgreedAt: now, marketingConsentAt: consent ? now : null, signupRef },
           };
         },
         after: async (created) => {

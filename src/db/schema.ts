@@ -94,6 +94,8 @@ export const user = pgTable("user", {
   /** 닉네임 옆에 보여줄 대표 배지 ID */
   representativeBadge: text("representative_badge"),
   referralCode: text("referral_code").unique(),
+  /** 가입할 때 들고 온 유입 코드(마케팅 링크 ?ref=<코드>, lib/signup-ref.ts). 한 번만 남기고 바꾸지 않는다. 없으면 빈 글 */
+  signupRef: text("signup_ref").notNull().default(""),
   marketingConsent: boolean("marketing_consent").notNull().default(false),
   /** 알림 종류별 수신 여부. 키가 없으면 수신 */
   notificationPrefs: jsonb("notification_prefs").$type<Record<string, boolean>>().notNull().default({}),
