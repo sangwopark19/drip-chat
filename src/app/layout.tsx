@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { SaveSignupRef } from "@/components/marketing/save-signup-ref";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import "./globals.css";
@@ -32,6 +33,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-full bg-background text-foreground antialiased">
         <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
         <Toaster position="bottom-center" />
+        <SaveSignupRef />
       </body>
     </html>
   );
