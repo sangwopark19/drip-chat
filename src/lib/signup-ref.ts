@@ -2,7 +2,7 @@
  * 유입 코드: 마케팅 링크(`?ref=<코드>`)로 들어온 방문자가 가입하면 그 코드를 계정에 한 번 남긴다(user.signupRef).
  * 친구 초대 코드(`/invite/<코드>`, components/store/referral-cookie.ts)와는 다른 값이다. 초대 코드는 사람을 가리키고 보상이 걸려 있지만,
  * 유입 코드는 어느 링크로 왔는지만 가리키고 날짜별 숫자로만 쓴다(lib/marketing-feed.ts).
- * 쿠키는 쿠키 동의가 '모두 허용'일 때만 남긴다(components/marketing/save-signup-ref.tsx).
+ * 쿠키는 쿠키 동의와 관계없이 남긴다(components/marketing/save-signup-ref.tsx).
  */
 
 /** 가입 전까지 유입 코드를 들고 있는 쿠키 */
