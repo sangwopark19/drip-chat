@@ -1,6 +1,7 @@
 "use server";
 
 import { z } from "zod";
+import { refresh } from "next/cache";
 import { correctBetaCreatorEmail, redeemBetaCreatorLink, registerBetaCreatorEmails, sendBetaCreatorLink } from "@/lib/beta-creator-crowns";
 import { getCurrentUser } from "@/lib/session";
 import { isSuspended } from "@/lib/moderation";
@@ -49,5 +50,6 @@ export async function receiveBetaCreatorCrowns(token: string) {
   if (typeof token !== "string" || !await redeemBetaCreatorLink(me.id, token)) {
     return fail("이 계정에서 받을 수 있는 링크인지 확인해 주세요. 만료되었거나 사용한 경우 새 링크를 요청해 주세요.");
   }
+  refresh();
   return ok(undefined);
 }

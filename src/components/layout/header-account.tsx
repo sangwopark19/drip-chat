@@ -19,7 +19,7 @@ export async function HeaderAccount() {
     <div className="flex items-center gap-2">
       <Link
         href="/store"
-        className="flex h-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-3 text-xs font-semibold text-primary"
+        className="flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-primary/30 bg-primary/10 px-2 text-xs font-semibold text-primary sm:px-3"
         aria-label={`보유 ${POINT_NAME} ${current.points}`}
       >
         <Coins className="size-3.5" />
