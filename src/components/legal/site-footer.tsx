@@ -13,6 +13,7 @@ const LINKS = [
   { href: "/policy/youth", label: "청소년 보호 정책" },
   { href: "/policy/marketing", label: "마케팅 정보 수신 동의" },
   { href: "/notices", label: "공지사항" },
+  { href: "/feedback", label: "피드백함" },
 ];
 
 /** 사이트 하단: 정책·공지 링크와 사업자 정보 (정적 컴포넌트, Suspense 불필요) */

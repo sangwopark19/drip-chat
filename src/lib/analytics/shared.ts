@@ -45,9 +45,9 @@ export const MAX_BATCH = 40;
 /** 히트맵 미리보기 iframe 주소에 붙이는 쿼리. 이 쿼리가 있으면 같은 사이트 안에서만 프레임을 허용한다(next.config.ts). */
 export const HEATMAP_PREVIEW_PARAM = "__heatmap";
 
-/** 수집하지 않는 경로 (관리자 화면, API) */
+/** 관리자·피드백 화면과 API는 내용·파일 이름이 방문 분석에 남지 않게 제외한다. */
 export function isUntrackedPath(path: string) {
-  return path === "/admin" || path.startsWith("/admin/") || path.startsWith("/api/");
+  return path === "/admin" || path.startsWith("/admin/") || path.startsWith("/api/") || path === "/feedback" || path.startsWith("/feedback/");
 }
 
 /** click이 바로 앞 pointerdown과 같은 누름인지 (거의 같은 자리에서 3초 안에 뗐는지) */

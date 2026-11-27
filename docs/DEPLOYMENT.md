@@ -8,7 +8,7 @@
 | Vercel 프로젝트 | `drip-chat` (팀 `sangwopark19icons-1055s-projects`) |
 | Supabase 프로젝트 | `drip-chat` (ref `utgemtckjvoozibmttai`, 서울 `ap-northeast-2`, Micro) |
 | DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement 사용 안 함). postgres.js가 한 연결에 쿼리를 겹쳐 보내면(pipelining) 풀러가 응답을 잃어 요청이 멈추므로, 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`). `max_pipeline: 0`은 postgres.js 3.4.9에서 모든 트랜잭션을 깨뜨리므로 쓰지 않는다 |
-| 파일 저장 | Supabase Storage 공개 버킷 `uploads` (`STORAGE_DRIVER=supabase`) |
+| 파일 저장 | 캐릭터 등 공개 미디어는 Supabase Storage 버킷 `uploads`에 저장합니다(`STORAGE_DRIVER=supabase`). 비공개 피드백 첨부 원본은 Postgres `feedback_attachments`에 저장하고, 앱이 작성자·관리자 권한을 확인한 뒤 제공합니다. |
 | Data API 차단 | 앱은 Supabase Data API(REST·GraphQL)를 쓰지 않고 `postgres` 역할(RLS 우회)로만 접속한다. 그래서 public 테이블 전부에 RLS를 켜고 정책은 두지 않으며, `anon`·`authenticated`·`service_role`의 테이블 권한과 새 객체 자동 권한도 지웠다(`0009_supabase_rls`, 2026-10-29 Supabase 보안 경고 `rls_disabled_in_public`·`sensitive_columns_exposed` 대응). 새 테이블에도 `pgTable(...).enableRLS()`를 붙인다(`src/db/schema.test.ts`와 CI 리허설이 확인). 확인: `supabase db advisors --linked --type security` |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
 | 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily` |

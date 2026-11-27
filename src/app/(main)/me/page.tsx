@@ -1,9 +1,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { Award, Ban, Bell, BookUser, Coins, Crown, FileText, Gift, Heart, ImagePlus, LifeBuoy, Megaphone, MessageSquareMore, PencilLine, Settings2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, UserCog, UserPlus, UserRound } from "lucide-react";
+import { Award, Ban, Bell, BookUser, Coins, Crown, FileText, Gift, Heart, ImagePlus, LifeBuoy, Megaphone, MessageCircleMore, MessageSquareMore, MessagesSquare, PencilLine, Settings2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, UserCog, UserPlus, UserRound } from "lucide-react";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { companyEmail } from "@/components/legal/company";
+import { DISCORD_INVITE } from "@/lib/feedback/options";
 import { LogoutButton } from "@/components/me/logout-button";
 import { QuickLinks, type QuickLink } from "@/components/me/quick-links";
 import { Section } from "@/components/me/section";
@@ -60,6 +61,8 @@ async function MeContent() {
     { href: "/settings/account", label: "계정 관리", hint: "비밀번호·로그아웃·탈퇴", icon: UserCog },
   ];
   const help: QuickLink[] = [
+    { href: "/feedback", label: "피드백함", hint: "비공개 의견과 운영팀 답변", icon: MessageCircleMore },
+    { href: DISCORD_INVITE, label: "아른 디스코드", hint: "제작자·이용자와 이야기 나누기", icon: MessagesSquare, external: true },
     { href: "/notices", label: "공지사항", icon: Megaphone },
     { href: "/notifications", label: "알림함", icon: Bell },
     { href: "/store?tab=rewards", label: "친구 초대·쿠폰", hint: "초대 코드와 쿠폰 등록", icon: Gift },
