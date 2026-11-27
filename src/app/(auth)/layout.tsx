@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ThemeMenu } from "@/components/layout/theme-menu";
 import { Logo } from "@/components/brand/logo";
 
 /** 로그인·가입 전용 레이아웃: 사이드바 없이 가운데 카드만 둔다. */
@@ -9,6 +10,7 @@ export default function AuthLayout({ children }: LayoutProps<"/">) {
         aria-hidden
         className="pointer-events-none absolute left-1/2 top-[-12rem] size-[36rem] -translate-x-1/2 rounded-full bg-brand opacity-[0.13] blur-3xl"
       />
+      <div className="absolute right-4 top-3 z-10"><ThemeMenu /></div>
       <Logo className="relative mb-8 scale-110" />
       <div className="relative w-full max-w-sm rounded-2xl border border-border/70 bg-card/80 p-6 shadow-2xl shadow-black/30 backdrop-blur sm:p-7">
         {children}

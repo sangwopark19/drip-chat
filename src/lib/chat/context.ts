@@ -3,7 +3,7 @@ import { and, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatRooms, messages, personas, user, userNotes, type ChatRoom } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
-import { applyShortcut, buildSystemPrompt, buildTurnContext, matchLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
+import { applyShortcut, buildSystemPrompt, buildTurnContext, selectLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
 import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
 import { CONTINUE_STORY_TURN, memoryQuery } from "@/lib/chat/memory-text";
@@ -188,7 +188,7 @@ export async function buildChatContext(opts: BuildOptions) {
 
   const note = await resolveUserNote(opts.room);
   const lorebookLimit = Math.min(opts.room.lorebookLimit, opts.character.chatSettings?.lorebookMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
-  const lorebookApplied = matchLorebook(opts.character.keywordBooks, turns, lorebookLimit).length;
+  const { applied: appliedLore } = selectLorebook(opts.character.keywordBooks, turns, lorebookLimit, opts.character.chatSettings?.prioritizeUserKeywords);
   const system = buildSystemPrompt({
     character: opts.character,
     scenario,
@@ -208,7 +208,7 @@ export async function buildChatContext(opts: BuildOptions) {
     keywordBooks: opts.character.keywordBooks,
     names,
     history: turns,
-    lorebookLimit,
+    appliedLore,
     memories: memories.map((m) => m.content),
     turnInstruction,
     userGender: opts.persona.gender,
@@ -224,7 +224,7 @@ export async function buildChatContext(opts: BuildOptions) {
     names,
     note,
     appliedMemoryIds: memories.map((m) => m.id),
-    lorebookApplied,
+    lorebookApplied: appliedLore.length,
     lastUserIndex: history.findLastIndex((r) => r.role === "user"),
   };
 }

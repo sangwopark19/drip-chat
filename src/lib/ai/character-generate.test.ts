@@ -82,7 +82,7 @@ describe("상세 프롬프트 자동 생성", () => {
       for (const heading of ["# 캐릭터 시트:", "## 기본 정보", "## 성격", "## 배경", "## 현재 상황", "## 주요 갈등", "## 목표"]) {
         assert.ok(prompt.includes(heading), `${systemTemplate} ${heading}`);
       }
-      assert.match(prompt, /공백 포함 2,500~3,500자로 쓴다 \(최대 5,000자\)/);
+      assert.match(prompt, /공백 포함 2,500~3,500자로 쓴다 \(최대 10,000자\)/);
       assert.ok(maxOutputTokens >= 4000);
     }
     assert.match(build("systemPrompt", { systemTemplate: "roleplay" }).prompt, /1:1 대화 롤플레이용이다/);

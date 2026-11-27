@@ -60,13 +60,13 @@ type ReviewTarget = {
   description: string;
   systemPrompt: string;
   details: CharacterDetails;
-  scenarios: { title: string; situation: string; firstMessage: string }[];
-  keywordBooks: { content: string }[];
+  scenarios: { title: string; situation: string; firstMessage: string; playGuide?: string; replySuggestions?: string[] }[];
+  keywordBooks: { title?: string; keywords: string[]; content: string }[];
   creatorComment: string;
   isAdult: boolean;
 };
 
-function reviewText(c: ReviewTarget) {
+export function reviewText(c: ReviewTarget) {
   // 새 상세 정보의 칩 목록(직업·관심사 등)은 쉼표로 잇는다. 이전 형식(문자열)도 그대로 읽는다.
   const details = Object.entries(c.details)
     .map(([k, v]) => [k, Array.isArray(v) ? v.join(", ") : typeof v === "string" ? v : ""] as const)
@@ -74,18 +74,18 @@ function reviewText(c: ReviewTarget) {
     .map(([k, v]) => `${k}: ${v}`)
     .join("\n");
   const scenarios = c.scenarios
-    .map((s, i) => `#${i + 1} ${s.title}\n${s.situation}\n${s.firstMessage}`)
+    .map((s, i) => [`#${i + 1} ${s.title}`, s.situation, s.firstMessage, s.playGuide, ...(s.replySuggestions ?? [])].filter(Boolean).join("\n"))
     .join("\n\n");
-  const lore = c.keywordBooks.map((b) => `- ${b.content}`).join("\n");
+  const lore = c.keywordBooks.map((b, i) => `#${i + 1} ${b.title ?? ""} [${b.keywords.join(", ")}]\n${b.content}`).join("\n");
   const body = [
     `[name] ${c.name}`,
     `[adult-only] ${c.isAdult ? "yes" : "no"}`,
     `[description]\n${c.description}`,
     details ? `[details]\n${details}` : "",
-    `[character prompt]\n${c.systemPrompt.slice(0, 4000)}`,
-    scenarios ? `[starting scenarios]\n${scenarios.slice(0, 3000)}` : "",
-    lore ? `[lorebook]\n${lore.slice(0, 1500)}` : "",
-    c.creatorComment ? `[creator comment]\n${c.creatorComment.slice(0, 500)}` : "",
+    `[character prompt]\n${c.systemPrompt}`,
+    scenarios ? `[starting scenarios]\n${scenarios}` : "",
+    lore ? `[lorebook]\n${lore}` : "",
+    c.creatorComment ? `[creator comment]\n${c.creatorComment}` : "",
   ]
     .filter(Boolean)
     .join("\n\n")
@@ -141,11 +141,18 @@ export async function reviewCharacter(characterId: string, opts: { announce?: bo
 
   // 자동 심사도 보조 모델 비용이 드므로 제작자별 하루 한도를 넘으면 운영자 확인으로 넘긴다.
   const verdict = (await allowFeature(c.creatorId, "review")) ? await judgeCharacter(c, { userId: c.creatorId, characterId: c.id }) : null;
+  // 심사가 진행되는 동안 다시 등록한 작품에는 이전 판정을 쓰지 않는다. 좋아요·조회수 변경은 심사와 독립적이다.
+  const sameSubmission = and(
+    eq(characters.id, characterId), eq(characters.status, "published"), eq(characters.reviewStatus, "pending"),
+    eq(characters.visibility, c.visibility), eq(characters.isAdult, c.isAdult), eq(characters.name, c.name),
+    eq(characters.description, c.description), eq(characters.systemPrompt, c.systemPrompt), eq(characters.details, c.details),
+    eq(characters.scenarios, c.scenarios), eq(characters.keywordBooks, c.keywordBooks), eq(characters.creatorComment, c.creatorComment),
+  );
   if (verdict?.pass) {
     const updated = await db
       .update(characters)
       .set({ reviewStatus: "approved", reviewNote: "" })
-      .where(and(eq(characters.id, characterId), eq(characters.reviewStatus, "pending")))
+      .where(sameSubmission)
       .returning({ id: characters.id });
     if (!updated.length) return "pending";
     await notify(c.creatorId, {
@@ -165,7 +172,7 @@ export async function reviewCharacter(characterId: string, opts: { announce?: bo
   await db
     .update(characters)
     .set({ reviewNote: note.slice(0, 300) })
-    .where(and(eq(characters.id, characterId), eq(characters.reviewStatus, "pending")));
+    .where(sameSubmission);
   return "pending";
 }
 

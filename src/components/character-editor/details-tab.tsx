@@ -7,7 +7,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { isCustomTemplate, promptMaxFor, templateLabel, type SystemTemplate } from "@/lib/system-template";
+import { isCustomTemplate, templateLabel, type SystemTemplate } from "@/lib/system-template";
+import { CHARACTER_PROMPT_MAX } from "@/lib/config";
+import { CastCardDialog } from "./cast-card-dialog";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, type DraftDetails } from "@/lib/validation/character";
 import { AiGenerateButton } from "./ai-generate-button";
@@ -72,7 +74,7 @@ export function DetailsTab({ draft, update, problems }: TabProps) {
   const [templateOpen, setTemplateOpen] = useState(false);
   const template = draft.systemTemplate;
   const custom = isCustomTemplate(template);
-  const max = promptMaxFor(template);
+  const max = CHARACTER_PROMPT_MAX;
   const promptInvalid = hasProblem(problems, "systemPrompt");
 
   let label = "캐릭터 상세 프롬프트";
@@ -163,26 +165,20 @@ export function DetailsTab({ draft, update, problems }: TabProps) {
         )}
       </div>
 
+      {template === "simulation" && <CastCardDialog prompt={draft.systemPrompt} onAppend={(text) => update({ systemPrompt: text })} />}
+
       {custom && (
         <div className="flex items-start justify-between gap-4 rounded-xl border border-border px-4 py-3.5">
           <div className="flex min-w-0 flex-col gap-1">
             <span className="flex items-center gap-1">
-              <Label htmlFor="prompt-extension" className="text-[15px] font-semibold">
-                프롬프트 확장
-              </Label>
-              <InfoTip>
-                프롬프트를 더 많이 작성할 수 있도록 만든 옵션이에요. 사용 시 아른에서 업로드한 이미지는 상세페이지에서만 사용되며 대화
-                중에는 노출되지 않아요.
-              </InfoTip>
+              <Label htmlFor="custom-images" className="text-[15px] font-semibold">채팅에서 캐릭터 이미지 표시</Label>
             </span>
-            <p className="whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
-              {"프롬프트 입력을 1,000자 더 활용할 수 있어요\n이 경우, 아른에서 업로드한 이미지는 대화에 노출되지 않아요."}
-            </p>
+            <p className="text-xs text-muted-foreground">감정 이미지와 본문 이미지 코드를 사용할 수 있어요.</p>
           </div>
           <Switch
-            id="prompt-extension"
-            checked={template === "custom_plus"}
-            onCheckedChange={(on) => update({ systemTemplate: on ? "custom_plus" : "custom" })}
+            id="custom-images"
+            checked={template === "custom"}
+            onCheckedChange={(on) => update({ systemTemplate: on ? "custom" : "custom_plus" })}
           />
         </div>
       )}

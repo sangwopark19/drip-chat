@@ -65,7 +65,7 @@ export function BasicInfoForm({ initial, today }: { initial: Info; today: string
           value={birthDate}
           onChange={(e) => setBirthDate(e.target.value)}
           aria-invalid={Boolean(birthError)}
-          className="h-10 rounded-xl px-3 [color-scheme:dark]"
+          className="h-10 rounded-xl px-3"
         />
         {birthError ? (
           <p className="text-xs text-destructive">{birthError}</p>
