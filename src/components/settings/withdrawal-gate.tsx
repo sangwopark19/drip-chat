@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { getPendingWithdrawal } from "@/lib/session";
+import { getPendingEmailVerification, getPendingWithdrawal } from "@/lib/session";
 
 /**
  * 탈퇴 대기 중인 계정으로 로그인했으면 대기 화면(/withdrawal)으로 보낸다. 아니면 아무것도 그리지 않는다.
@@ -7,5 +7,6 @@ import { getPendingWithdrawal } from "@/lib/session";
  */
 export async function WithdrawalGate() {
   if (await getPendingWithdrawal()) redirect("/withdrawal");
+  if (await getPendingEmailVerification()) redirect("/verify-email");
   return null;
 }

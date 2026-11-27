@@ -9,7 +9,7 @@ import { checkBadges } from "@/lib/badges";
 import { claimBetaCreatorCrowns } from "@/lib/beta-creator-crowns";
 import { APP_NAME, NICKNAME_MAX, POINT_NAME, REJOIN_BLOCK_DAYS, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { emailHash } from "@/lib/email-hash";
-import { mailEnabled, sendMail } from "@/lib/mail";
+import { emailVerificationRequired, sendMail } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
 import { grantPoints } from "@/lib/points";
 import { getSetting } from "@/lib/settings";
@@ -73,6 +73,7 @@ export const auth = betterAuth({
   },
   emailAndPassword: {
     enabled: true,
+    requireEmailVerification: emailVerificationRequired(),
     minPasswordLength: 8,
     autoSignIn: true,
     revokeSessionsOnPasswordReset: true,
@@ -88,8 +89,8 @@ export const auth = betterAuth({
     },
   },
   emailVerification: {
-    // 메일 발송이 설정된 환경에서만 가입 직후 인증 메일을 보낸다.
-    sendOnSignUp: mailEnabled(),
+    sendOnSignUp: emailVerificationRequired(),
+    sendOnSignIn: emailVerificationRequired(),
     autoSignInAfterVerification: true,
     afterEmailVerification: async (user) => {
       await claimBetaCreatorCrowns(user.id, user.email);
@@ -200,7 +201,7 @@ export const auth = betterAuth({
           };
         },
         after: async (created) => {
-          if (!mailEnabled() || created.emailVerified) await grantSignupBonus(created.id);
+          if (!emailVerificationRequired() || created.emailVerified) await grantSignupBonus(created.id);
           if (created.emailVerified) await claimBetaCreatorCrowns(created.id, created.email);
           await checkBadges(created.id, "signup");
         },

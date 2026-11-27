@@ -8,6 +8,7 @@ import { APP_NAME } from "@/lib/config";
  */
 
 export const mailEnabled = () => Boolean(process.env.RESEND_API_KEY);
+export const emailVerificationRequired = () => process.env.NODE_ENV === "production" || mailEnabled();
 
 /** footer: 맨 아래 안내를 바꾼다(광고성 메일의 수신 거부 안내 등). 없으면 '본인이 요청하지 않았다면…' */
 type Mail = { to: string; subject: string; heading: string; body: string; actionLabel: string; actionUrl: string; footer?: string };
@@ -30,6 +31,7 @@ function render(mail: Mail) {
 
 export async function sendMail(mail: Mail) {
   if (!mailEnabled()) {
+    if (process.env.NODE_ENV === "production") throw new Error("인증 메일 발송 설정이 필요합니다");
     console.info(`[mail] (발송 비활성) to=${mail.to} subject="${mail.subject}" link=${mail.actionUrl}`);
     return;
   }

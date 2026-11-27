@@ -8,6 +8,8 @@ import { db } from "@/db";
 import { user } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { auth } from "@/lib/auth";
+import { emailVerificationRequired } from "@/lib/mail";
+import { verificationPath } from "@/components/auth/safe-next";
 import { adultVerificationExpiresAt, isAdultVerificationValid } from "@/lib/identity/policy";
 import { getAdultContentLevel, isAdultContentVisible } from "@/lib/settings";
 import { withdrawalDeadline } from "@/lib/withdrawal";
@@ -63,7 +65,7 @@ const getSessionRow = cache(async () => {
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   const [row, adultContentVisible] = await Promise.all([getSessionRow(), isAdultContentVisible()]);
-  if (!row || row.deletionRequestedAt) return null;
+  if (!row || row.deletionRequestedAt || (emailVerificationRequired() && !row.emailVerified)) return null;
   return {
     id: row.id,
     name: row.name,
@@ -89,6 +91,13 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   };
 });
 
+/** 기존 미인증 세션에서도 인증 화면과 로그아웃을 사용할 수 있다. */
+export const getPendingEmailVerification = cache(async () => {
+  if (!emailVerificationRequired()) return null;
+  const row = await getSessionRow();
+  return row && !row.deletionRequestedAt && !row.emailVerified ? { email: row.email } : null;
+});
+
 /** 탈퇴 대기 중인 계정으로 로그인했으면 그 계정 (대기 화면·캐릭터 내려받기 전용) */
 export const getPendingWithdrawal = cache(async () => {
   const row = await getSessionRow();
@@ -98,6 +107,7 @@ export const getPendingWithdrawal = cache(async () => {
 
 export async function requireUser(callbackPath?: string) {
   const current = await getCurrentUser();
+  if (!current && await getPendingEmailVerification()) redirect(verificationPath(callbackPath ?? "/"));
   if (!current) redirect(callbackPath ? `/login?next=${encodeURIComponent(callbackPath)}` : "/login");
   return current;
 }

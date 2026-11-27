@@ -16,11 +16,16 @@ export function safeNext(value: string | string[] | undefined | null): string {
   }
   if (url.origin !== "https://drip.invalid") return "/";
   const path = `${url.pathname}${url.search}${url.hash}`;
-  if (/^\/(login|signup|forgot-password|reset-password)(\/|\?|#|$)/.test(path)) return "/";
+  if (/^\/(login|signup|forgot-password|reset-password|verify-email)(\/|\?|#|$)/.test(path)) return "/";
   return path;
 }
 
 /** 다른 인증 화면으로 이동할 때 next를 유지한다. */
 export function withNext(path: "/login" | "/signup", next: string) {
   return next === "/" ? path : `${path}?next=${encodeURIComponent(next)}`;
+}
+
+export function verificationPath(next: string) {
+  const destination = safeNext(next);
+  return destination === "/" ? "/verify-email" : `/verify-email?next=${encodeURIComponent(destination)}`;
 }

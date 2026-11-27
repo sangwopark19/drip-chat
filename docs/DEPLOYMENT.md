@@ -22,12 +22,13 @@
 - 일반: `BETTER_AUTH_URL=https://areun.ai`, `BETTER_AUTH_TRUSTED_ORIGINS`(인증을 받을 다른 운영 주소), `DATABASE_POOL_MAX=5`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다), `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_TEST_EMAILS`(KPN에 준 심사용 TEST 계정), `NEXT_PUBLIC_COMPANY_NAME`·`_CEO`·`_REG_NO`·`_ADDRESS`(사업자등록증 기준)·`_PHONE`(대표전화)·`_EMAIL`(`support@areun.ai`, 마이페이지 고객센터·정책 문의처로도 쓴다)·`_ECOMMERCE_NO`(통신판매업 신고번호 `2026-서울마포-2775`. 없으면 하단·정책에서 그 칸을 숨긴다)
 - 성인 인증: `IDENTITY_PROVIDER=nice`, 비밀 `NICE_CLIENT_ID`·`NICE_CLIENT_SECRET`·`IDENTITY_HASH_SECRET`(`openssl rand -base64 32`, 한 번 정하면 바꾸지 않음), 고정 IP 중계를 쓰면 `NICE_API_URL`. 없으면 이용자 화면의 성인 인증 버튼이 '준비 중'이고 아무도 새로 성인 인증할 수 없습니다. 운영 서버의 나가는 IP를 NICE에 등록하기 전에는 켜지 않습니다. 아래 '성인 인증(휴대폰 본인확인) 켜기' 참고
 - 마케팅 일 집계: 비밀 `MARKETING_FEED_SECRET`(`openssl rand -base64 32`). 사내 마케팅 판(AX)이 `GET /api/marketing/daily?from=&to=`를 `Authorization: Bearer <값>`으로 하루 한 번 부릅니다. 날짜(한국 시간) × 유입 코드(`?ref=<코드>`로 들어와 가입한 계정의 `user.signup_ref`)의 숫자(가입·3일 활성·7일 잔존·첫 결제·결제액·파운딩 선정)만 내고 사람 단위 정보는 내지 않습니다(`src/lib/marketing-feed.ts`). 값이 없으면 닫혀 있습니다(401). 같은 값을 AX 서버의 `AREUN_MKT_SECRET`에, 주소 `https://areun.ai/api/marketing/daily`를 `AREUN_MKT_URL`에 넣습니다
-- 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `FIRSTPAY_ENV=product`(실 MID·passKey로 바꿀 때), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_SUPPORT_EMAIL`(고객센터만 다른 주소로 둘 때)
+- 인증 메일에 `RESEND_API_KEY`와 발신 주소 `MAIL_FROM`이 필요합니다. 발송 키는 아른 도메인의 발송 전용으로 만들고 Vercel Production 민감 값에 넣습니다.
+- 선택(나중에): `FIRSTPAY_ENV=product`(실 MID·passKey로 바꿀 때), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_SUPPORT_EMAIL`(고객센터만 다른 주소로 둘 때)
 - KPN 심사 기간(실 MID 발급 전)에는 개발계 테스트 값(`FIRSTPAY_MX_ID=testcorp`, 개발자센터 공개 passKey, `FIRSTPAY_ENV` 비움)과 `FIRSTPAY_TEST_EMAILS`(심사용 TEST 계정)를 넣으면 그 계정과 관리자만 KPN 결제창을 볼 수 있고 실제로 청구되지 않습니다. 실 MID를 받으면 값을 바꾸고 `FIRSTPAY_ENV=product`로 둡니다. 카드사 심사는 사이트 하단 사업자 정보(상호·대표자·사업자등록번호·주소·유선 대표전화)도 확인하므로 `NEXT_PUBLIC_COMPANY_*`를 함께 채웁니다(빌드 때 들어가므로 다시 배포). 하단에는 전자상거래법이 요구하는 호스팅서비스 제공자 상호(시행령 제11조의4, `company.ts` 상수 `Vercel Inc.`)도 함께 나옵니다. 공정위 사업자정보 공개페이지 링크(시행규칙 제7조 제2항)는 대표자 개인 정보가 보여 2026-11-02에 뺐습니다.
 
 값을 바꾼 뒤에는 다시 배포해야 반영됩니다([배포 절차](#배포-절차)의 '환경 변수를 바꾼 뒤').
 
-`RESEND_API_KEY`가 없으면 이메일 인증 메일을 보낼 수 없어서, 가입 축하 드립과 출석·룰렛·쿠폰·친구 초대 보상의 이메일 인증 조건이 꺼집니다. 다계정 보상 남용을 막으려면 이 키와 `MAIL_FROM`을 넣으세요. 넣으면 그때부터 이메일로 가입한 계정은 인증을 마친 뒤 가입 축하 드립을 받습니다.
+운영 이메일·비밀번호 가입은 인증 링크를 확인한 뒤 로그인됩니다. 인증되지 않은 기존 세션은 `/verify-email`에서 메일을 다시 요청할 수 있습니다. 인증 메일을 보낼 수 없는 운영 빌드는 승격하기 전에 발신 도메인과 키를 확인합니다. 로컬에서만 메일 설정 없이 기존 개발용 로그를 사용할 수 있습니다.
 
 `BETTER_AUTH_URL`은 운영 주소(인증 콜백·메일 링크 기준)입니다. 도메인을 바꾸면 이 값도 바꾸고 다시 배포합니다.
 
@@ -202,7 +203,7 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 | Workspace 도메인 소유 확인 | TXT | `@` | `google-site-verification=…` (지우면 도메인 인증이 풀린다) |
 
 - `support@areun.ai`(사이트 하단·정책 문의처, `NEXT_PUBLIC_COMPANY_EMAIL`)는 `admin@areun.ai`의 별칭이라 같은 받은편지함으로 들어옵니다. 주소를 더 만들 때는 사용자를 늘리지 말고 관리 콘솔 → 디렉터리 → 사용자 → 「보조 이메일 추가」로 별칭을 붙입니다(사용자당 30개, 추가 비용 없음). support@ 주소로 답장하려면 Gmail 설정 → 계정 → 「다른 주소에서 메일 보내기」에 추가합니다.
-- SPF 레코드는 `@`에 하나만 둡니다. 앱 메일(Resend `MAIL_FROM`)을 `areun.ai`로 보낼 때 Resend는 `send` 하위 도메인에 MX·SPF를, `resend._domainkey`에 DKIM을 두므로 위 레코드는 그대로 둡니다.
+- 아른 앱 메일은 Resend Forge의 아시아 태평양(도쿄) 발신 구성을 씁니다. `resend._domainkey` TXT와 `send`·`rsend` CNAME은 Resend 도메인 화면에서 받은 값으로 설정합니다. 루트 MX와 SPF는 Google Workspace 수신·발신에 사용합니다.
 - 2026-11-02~03에는 Cloudflare Email Routing(support@ → 개인 Gmail 전달)을 썼고 지금은 꺼져 있습니다. 다시 켜면 MX·SPF를 Cloudflare 값으로 바꿔 Gmail 수신이 끊깁니다.
 - 메일 레코드를 바꿀 때는 새 레코드를 먼저 넣고 옛 레코드는 나중에 지웁니다. MX가 잠시라도 비면 보낸 서버는 재시도하지만, `areun.ai` SOA의 부재 응답 캐시가 1800초라 Google 확인이 최대 30분 늦어질 수 있습니다.
 - Workspace 설정 화면의 「Cloudflare에 로그인」(자동 DNS 설정)은 브라우저에 Google 계정이 여럿 로그인돼 있으면 돌아오는 주소(`www.google.com/a/autodns/registrar`)에서 401로 끝납니다. 「다른 인증 옵션」 → 도메인 호스트 「기타」를 고르면 나오는 레코드를 직접 넣고 「확인」을 누릅니다.

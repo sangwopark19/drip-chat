@@ -1,10 +1,10 @@
 import { redirect } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
 import { authProviders } from "@/lib/auth";
-import { mailEnabled } from "@/lib/mail";
-import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
+import { emailVerificationRequired } from "@/lib/mail";
+import { getCurrentUser, getPendingEmailVerification, getPendingWithdrawal } from "@/lib/session";
 import { LoginForm } from "./login-form";
-import { safeNext } from "./safe-next";
+import { safeNext, verificationPath } from "./safe-next";
 import { SignupForm } from "./signup-form";
 import { authErrorMessage } from "./auth-error";
 
@@ -15,6 +15,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
   const params = await searchParams;
   const next = safeNext(params.next);
   if (await getPendingWithdrawal()) redirect("/withdrawal");
+  if (await getPendingEmailVerification()) redirect(verificationPath(next));
   if (await getCurrentUser()) redirect(next);
   const error = Array.isArray(params.error) ? params.error[0] : params.error;
   const authOrigin = process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : undefined;
@@ -23,7 +24,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
       {error && <p role="alert" className="text-sm leading-relaxed text-destructive">{authErrorMessage({ code: error })}</p>}
       {mode === "login"
         ? <LoginForm next={next} providers={authProviders} authOrigin={authOrigin} />
-        : <SignupForm next={next} providers={authProviders} authOrigin={authOrigin} bonusAfterVerify={mailEnabled()} />}
+        : <SignupForm next={next} providers={authProviders} authOrigin={authOrigin} bonusAfterVerify={emailVerificationRequired()} />}
     </div>
   );
 }

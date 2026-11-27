@@ -16,7 +16,8 @@ import { authErrorMessage } from "./auth-error";
 import { SocialAuth } from "./social-auth";
 import { ConsentList } from "./consent-list";
 import { REQUIRED_CONSENTS, type SignupConsents, type SocialProviderAvailability } from "@/lib/social-auth-shared";
-import { withNext } from "./safe-next";
+import { verificationPath, withNext } from "./safe-next";
+import { VerifyEmailForm } from "./verify-email-form";
 
 type Fields = { name: string; email: string; password: string; confirm: string; consents: SignupConsents };
 
@@ -55,6 +56,7 @@ export function SignupForm({
   });
   const [submitted, setSubmitted] = useState(false);
   const [pending, setPending] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState("");
   const errors = validate(fields);
   const shown = submitted ? errors : {};
 
@@ -71,6 +73,7 @@ export function SignupForm({
       name: fields.name.trim(),
       email: fields.email.trim(),
       password: fields.password,
+      callbackURL: verificationPath(next),
       marketingConsent: fields.consents.marketing,
       nightConsent: fields.consents.marketing && fields.consents.night,
     };
@@ -81,14 +84,17 @@ export function SignupForm({
       return;
     }
     trackEvent("sign_up", { method: "email" });
-    toast.success(
-      bonusAfterVerify
-        ? `가입을 환영해요! 메일로 보낸 인증 링크를 누르면 ${SIGNUP_BONUS.toLocaleString()}${POINT_NAME}을 드려요.`
-        : `가입을 환영해요! 첫 선물로 ${SIGNUP_BONUS.toLocaleString()}${POINT_NAME}을 드렸어요.`,
-    );
+    if (bonusAfterVerify) {
+      setVerificationEmail(body.email);
+      setPending(false);
+      return;
+    }
+    toast.success(`가입을 환영해요! 첫 선물로 ${SIGNUP_BONUS.toLocaleString()}${POINT_NAME}을 드렸어요.`);
     router.push(next);
     router.refresh();
   }
+
+  if (verificationEmail) return <VerifyEmailForm next={next} email={verificationEmail} sent />;
 
   return (
     <div className="flex flex-col gap-6">

@@ -13,7 +13,8 @@ import { authClient } from "@/lib/auth-client";
 import { authErrorMessage } from "./auth-error";
 import type { SocialProviderAvailability } from "@/lib/social-auth-shared";
 import { SocialAuth } from "./social-auth";
-import { withNext } from "./safe-next";
+import { verificationPath, withNext } from "./safe-next";
+import { VerifyEmailForm } from "./verify-email-form";
 
 export function LoginForm({ next, providers, authOrigin }: { next: string; providers: SocialProviderAvailability; authOrigin?: string }) {
   const router = useRouter();
@@ -21,13 +22,19 @@ export function LoginForm({ next, providers, authOrigin }: { next: string; provi
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState(false);
+  const [verificationEmail, setVerificationEmail] = useState("");
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (pending) return;
     setPending(true);
-    const { error } = await authClient.signIn.email({ email: email.trim(), password });
+    const { error } = await authClient.signIn.email({ email: email.trim(), password, callbackURL: verificationPath(next) });
     if (error) {
+      if (error.code === "EMAIL_NOT_VERIFIED") {
+        setVerificationEmail(email.trim());
+        setPending(false);
+        return;
+      }
       toast.error(authErrorMessage(error));
       setPending(false);
       return;
@@ -38,6 +45,8 @@ export function LoginForm({ next, providers, authOrigin }: { next: string; provi
     router.push(next);
     router.refresh();
   }
+
+  if (verificationEmail) return <VerifyEmailForm next={next} email={verificationEmail} sent />;
 
   return (
     <div className="flex flex-col gap-6">
