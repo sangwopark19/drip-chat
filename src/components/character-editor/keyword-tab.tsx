@@ -1,39 +1,43 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { ChevronDown, Download, GripVertical, Minus, Plus, X } from "lucide-react";
+import dynamic from "next/dynamic";
+import { ChevronDown, Download, FileInput, GripVertical, Minus, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import type { KeywordBook } from "@/db/schema";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { KEYWORD_BOOKS_MAX, LOREBOOK_MAX_LIMIT } from "@/lib/config";
 import { cn } from "@/lib/utils";
-import { DRAFT_LIMITS, emptyKeywordBook, newDraftId, type DraftKeywordBook } from "@/lib/validation/character";
+import { DRAFT_LIMITS, emptyKeywordBook, importedLorebookSchema, newDraftId, type ImportedLorebook, type DraftKeywordBook } from "@/lib/validation/character";
 import { ConfirmDialog } from "./confirm-dialog";
 import { BoxedTextarea, boxedInputClass, CharCount, Field, InputBox } from "./field";
 import { ValueSlider } from "./form-parts";
 import { LorebookLoadDialog } from "./lorebook-load-dialog";
 import { hasProblem, type TabProps } from "./types";
 
-/*
- * 5. 로어북 (투킷 제작 화면 2-5). 항목은 제목·내용(필수)·키워드(필수, 1~5개)이고 최대 15개.
- * 위에 있는 항목부터 적용되므로 끌어서 순서를 바꾼다(손잡이는 포인터 이벤트라 마우스·터치 모두 된다).
- */
-
+const LorebookImportDialog = dynamic(() => import("./lorebook-import-dialog").then(module => module.LorebookImportDialog));
 const LIMIT_MIN = DRAFT_LIMITS.lorebookLimitMin;
-const COUNT_TOOLTIP = `· 최대 ${KEYWORD_BOOKS_MAX}개까지 만들 수 있어요.
-· 이용자에게는 상단 ${LIMIT_MIN}개의 로어북이 기본으로 적용돼요. ${LIMIT_MIN + 1}개 이상은 이용자가 직접 확장해야 적용돼요.
-· 중요한 로어북을 목록 상단에 배치해 주세요.`;
+const COUNT_TOOLTIP = `작품에 최대 ${KEYWORD_BOOKS_MAX}개를 보관해요. 답변에는 키워드가 일치한 항목을 기본 ${LIMIT_MIN}개까지 적용해요. 이용자가 개수를 늘릴 수 있는 범위를 정해 주세요.`;
 
 export function KeywordTab({ draft, update, problems, characterId }: TabProps & { characterId?: string }) {
   const books = draft.keywordBooks;
   const full = books.length >= KEYWORD_BOOKS_MAX;
   const lorebookMax = Math.min(LOREBOOK_MAX_LIMIT, Math.max(LIMIT_MIN, draft.chatSettings.lorebookMax ?? LIMIT_MIN));
   const [loadOpen, setLoadOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [importOpen, setImportOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const [collapsed, setCollapsed] = useState(() => new Set(books.length > 10 ? books.map(book => book.id) : []));
   const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+
+  const visible = books.map((book, index) => ({ book, index })).filter(({ book }) =>
+    !query || [book.title, ...book.keywords, book.content].some(value => value.toLowerCase().includes(query)));
 
   function patchBook(id: string, patch: Partial<DraftKeywordBook>) {
     update((d) => ({ keywordBooks: d.keywordBooks.map((b) => (b.id === id ? { ...b, ...patch } : b)) }));
@@ -41,6 +45,7 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
 
   function addBook() {
     if (full) return;
+    setSearch("");
     update((d) =>
       d.keywordBooks.length >= KEYWORD_BOOKS_MAX ? {} : { keywordBooks: [...d.keywordBooks, emptyKeywordBook(d.keywordBooks.length + 1)] },
     );
@@ -53,20 +58,27 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
     toast.success("로어북이 삭제되었습니다.");
   }
 
+  function appendBooks(items: ImportedLorebook[]) {
+    if (items.length > KEYWORD_BOOKS_MAX - books.length) return false;
+    const copies = items.map(item => ({ ...item, id: newDraftId() }));
+    update(d => d.keywordBooks.length + copies.length <= KEYWORD_BOOKS_MAX ? { keywordBooks: [...d.keywordBooks, ...copies] } : {});
+    setSearch("");
+    setCollapsed(previous => new Set([...previous, ...copies.map(book => book.id)]));
+    toast.success(`로어북 ${items.length}개를 불러왔어요`);
+    return true;
+  }
+
   function importBooks(items: KeywordBook[]) {
-    update((d) => {
-      const room = Math.max(KEYWORD_BOOKS_MAX - d.keywordBooks.length, 0);
-      const copies = items.slice(0, room).map((b, k) => ({
-        id: newDraftId(),
-        title: b.title?.trim().slice(0, DRAFT_LIMITS.lorebookTitle) || `로어북 ${d.keywordBooks.length + k + 1}`,
-        keywords: [...new Set(b.keywords.map((w) => w.trim().slice(0, DRAFT_LIMITS.lorebookKeyword)).filter(Boolean))].slice(
-          0,
-          DRAFT_LIMITS.lorebookKeywords,
-        ),
-        content: b.content.slice(0, DRAFT_LIMITS.lorebookContent),
-      }));
-      return { keywordBooks: [...d.keywordBooks, ...copies] };
-    });
+    const valid: ImportedLorebook[] = [];
+    for (const [index, item] of items.entries()) {
+      const row = importedLorebookSchema.safeParse({ ...item, title: item.title?.trim() || `로어북 ${books.length + index + 1}` });
+      if (!row.success) {
+        toast.error(`${index + 1}번째 항목 · ${row.error.issues[0].message}`);
+        return false;
+      }
+      valid.push(row.data);
+    }
+    return appendBooks(valid);
   }
 
   function setLorebookMax(value: number) {
@@ -153,9 +165,12 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={() => setLoadOpen(true)} disabled={full} className="h-12 text-sm">
-          <Download /> 불러오기
+          <Download /> 내 작품에서
+        </Button>
+        <Button type="button" variant="outline" onClick={() => setImportOpen(true)} disabled={full} className="h-12 text-sm">
+          <FileInput /> 일괄 가져오기
         </Button>
         <Button type="button" variant="outline" onClick={addBook} disabled={full} className="h-12 text-sm">
           <Plus /> 추가
@@ -164,9 +179,9 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
 
       <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card/60 p-4">
         <Field
-          label="로어북 적용 개수"
+          label="답변당 적용 상한"
           info={COUNT_TOOLTIP}
-          description="확장할 로어북 개수를 선택해주세요"
+          description="기본 5개까지 추가 요금 없이 적용돼요. 이용자가 확장할 수 있는 상한을 정해요."
           action={<span className="text-sm font-semibold tabular-nums text-primary">{lorebookMax}개</span>}
         >
           <div className="flex items-center gap-2.5">
@@ -186,7 +201,7 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
               max={LOREBOOK_MAX_LIMIT}
               value={lorebookMax}
               onChange={setLorebookMax}
-              label="로어북 적용 개수"
+              label="답변당 적용 상한"
               valueText={`${lorebookMax}개`}
             />
             <span className="shrink-0 text-xs text-muted-foreground">{LOREBOOK_MAX_LIMIT}</span>
@@ -204,9 +219,16 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
         </Field>
       </div>
 
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor="lore-direct">이번 사용자 메시지의 키워드 우선</Label>
+        <Switch id="lore-direct" checked={Boolean(draft.chatSettings.prioritizeUserKeywords)}
+          onCheckedChange={on => update(d => ({ chatSettings: { ...d.chatSettings, prioritizeUserKeywords: on } }))} />
+      </div>
+      {books.length > 0 && <Input type="search" aria-label="로어북 검색" placeholder="제목·키워드·본문 검색" value={search} onChange={e => setSearch(e.target.value)} />}
       {books.length > 0 && (
         <div ref={listRef} className="flex flex-col gap-3">
-          {books.map((book, i) => {
+          {query && !visible.length && <p className="text-sm text-muted-foreground">검색 결과가 없어요.</p>}
+          {visible.map(({ book, index: i }) => {
             const titleInvalid = hasProblem(problems, "lorebookTitle", i);
             const contentInvalid = hasProblem(problems, "lorebookContent", i);
             const keywordInvalid = hasProblem(problems, "lorebookKeywords", i);
@@ -228,6 +250,7 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
                 <div className="flex items-center gap-1.5 px-2 py-2.5 pr-3">
                   <button
                     type="button"
+                    disabled={Boolean(query)}
                     onPointerDown={(e) => startDrag(e, book.id)}
                     onPointerMove={dragMove}
                     onPointerUp={endDrag}
@@ -368,6 +391,8 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
         destructive
         onConfirm={() => deleteId && removeBook(deleteId)}
       />
+      {importOpen && <LorebookImportDialog remaining={KEYWORD_BOOKS_MAX - books.length} onClose={() => setImportOpen(false)}
+        onImport={items => { if (appendBooks(items)) setImportOpen(false); }} />}
       <LorebookLoadDialog
         open={loadOpen}
         onOpenChange={setLoadOpen}

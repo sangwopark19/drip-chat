@@ -267,6 +267,8 @@ export type CharacterChatSettings = {
   modelConfig?: CharacterModelConfig;
   /** 로어북 적용 개수: 사용자가 늘릴 수 있는 상한 (5~LOREBOOK_MAX_LIMIT) */
   lorebookMax?: number;
+  /** 이번 사용자 메시지에서 일치한 항목을 먼저 적용한다. 이전 작품은 목록 순서가 기본이다. */
+  prioritizeUserKeywords?: boolean;
   /** @deprecated 2026-10-30 전 답변 길이 단계(1~4). 새 코드는 modelConfig를 쓰고, 이전 코드로 되돌릴 때만 읽힌다 */
   outputLevel?: number;
   /** @deprecated 2026-10-30 전 생각 수준(none·low·medium·high) */

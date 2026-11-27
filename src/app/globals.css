@@ -52,6 +52,45 @@
 
 :root {
   --radius: 0.75rem;
+  --header-height: 3.5rem;
+  --sidebar-width: 14.5rem;
+  color-scheme: light;
+  --background: #faf9f7;
+  --foreground: #26232b;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: #ffffff;
+  --popover-foreground: var(--foreground);
+  --primary: #9a2963;
+  --primary-foreground: #ffffff;
+  --secondary: #eeeaf0;
+  --secondary-foreground: #332c37;
+  --muted: #f0edef;
+  --muted-foreground: #514b56;
+  --accent: #efe6ee;
+  --accent-foreground: #382637;
+  --destructive: #ac2438;
+  --border: #d9d2d9;
+  --input: #aaa1ad;
+  --ring: #934574;
+  --brand-from: #a62a69;
+  --brand-to: #7042a6;
+  --chart-1: #a42e6f;
+  --chart-2: #784aa5;
+  --chart-3: #24717f;
+  --chart-4: #916219;
+  --chart-5: #347051;
+  --sidebar: #f4f1f3;
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+}
+
+.dark {
   --background: oklch(0.165 0.006 285);
   --foreground: oklch(0.97 0.004 286);
   --card: oklch(0.205 0.007 285);
@@ -85,9 +124,20 @@
   --sidebar-accent-foreground: oklch(0.97 0.004 286);
   --sidebar-border: oklch(1 0 0 / 7%);
   --sidebar-ring: oklch(0.7 0.19 350 / 60%);
-  --header-height: 3.5rem;
-  --sidebar-width: 14.5rem;
   color-scheme: dark;
+}
+
+/* 상태 라벨은 두 테마에서 같은 색 계열을 유지한다. 밝은 배경에는 진한 글자를 쓴다. */
+@layer utilities {
+  .light :is(.text-amber-200, .text-amber-300, .text-amber-400) { color: var(--color-amber-800); }
+  .light :is(.text-emerald-300, .text-emerald-400) { color: var(--color-emerald-800); }
+  .light :is(.text-rose-200, .text-rose-300, .text-rose-400) { color: var(--color-rose-800); }
+  .light :is(.text-sky-200, .text-sky-300, .text-sky-400) { color: var(--color-sky-800); }
+  .light :is(.text-indigo-200, .text-indigo-300) { color: var(--color-indigo-800); }
+  .light .text-violet-300 { color: var(--color-violet-800); }
+  .light .text-pink-300 { color: var(--color-pink-800); }
+  .light .text-red-400 { color: var(--color-red-800); }
+  .light .text-zinc-300 { color: var(--color-zinc-700); }
 }
 
 @layer base {

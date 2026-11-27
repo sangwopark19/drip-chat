@@ -5,6 +5,7 @@ import {
   CHARACTER_DESCRIPTION_MAX,
   CHARACTER_IMAGES_MAX,
   CHARACTER_NAME_MAX,
+  CHARACTER_PROMPT_MAX,
   CHARACTER_TAGS_MAX,
   DEFAULT_OUTPUT_MULTIPLIER,
   DEFAULT_THINKING_EFFORT,
@@ -19,7 +20,7 @@ import { COVER_LABEL } from "@/lib/chat-format";
 import { IMAGE_CODE_MAX, IMAGE_CODE_RE } from "@/lib/chat-markdown";
 import { isSeedImagePath } from "@/lib/seed-images";
 import { legacyMultiplier, legacyThinkingEffort } from "@/lib/model-output";
-import { DEFAULT_SYSTEM_TEMPLATE, isSystemTemplate, promptMaxFor, SYSTEM_TEMPLATES } from "@/lib/system-template";
+import { DEFAULT_SYSTEM_TEMPLATE, isSystemTemplate, SYSTEM_TEMPLATES } from "@/lib/system-template";
 
 /*
  * 캐릭터 제작 화면의 초안 스키마. 클라이언트(저장 전 검사·탭 이동)와 서버 액션(최종 검증)이 같은 규칙을 쓴다.
@@ -189,6 +190,14 @@ const keywordBookSchema = z.object({
   content: z.string().trim().max(DRAFT_LIMITS.lorebookContent, "로어북 내용은 최대 500자까지만 입력할 수 있습니다."),
 });
 
+/** 외부 로어북은 등록 가능한 완성된 행만 한 번에 추가한다. 초안과 같은 길이·개수 규칙을 쓴다. */
+export const importedLorebookSchema = keywordBookSchema.omit({ id: true }).superRefine((book, ctx) => {
+  if (!book.title) ctx.addIssue({ code: "custom", message: "제목을 입력해 주세요" });
+  if (!book.content) ctx.addIssue({ code: "custom", message: "본문을 입력해 주세요" });
+  if (!book.keywords.length) ctx.addIssue({ code: "custom", message: "키워드를 입력해 주세요" });
+});
+export type ImportedLorebook = z.infer<typeof importedLorebookSchema>;
+
 const MULTIPLIER_VALUES = OUTPUT_MULTIPLIERS as readonly number[];
 const multiplierSchema = z.number().refine((v) => MULTIPLIER_VALUES.includes(v), "출력량을 다시 골라 주세요");
 const THINKING_VALUES = THINKING_EFFORTS.map((t) => t.value) as [string, ...string[]];
@@ -232,6 +241,7 @@ const chatSettingsSchema = z
   .object({
     modelConfig: modelConfigSchema.optional(),
     /** 로어북 적용 개수 (5~15, 투킷 기본 5) */
+    prioritizeUserKeywords: z.boolean().optional(),
     lorebookMax: z.number().int().min(DRAFT_LIMITS.lorebookLimitMin).max(LOREBOOK_MAX_LIMIT).optional(),
   })
   .default({});
@@ -241,7 +251,7 @@ export const characterDraftSchema = z
     name: z.string().trim().max(CHARACTER_NAME_MAX, "이름은 20자를 초과할 수 없습니다."),
     description: z.string().trim().max(CHARACTER_DESCRIPTION_MAX, "설명이 너무 깁니다."),
     systemTemplate: z.enum(SYSTEM_TEMPLATES).default(DEFAULT_SYSTEM_TEMPLATE),
-    /** 캐릭터 상세 프롬프트 (템플릿별 한도는 아래 superRefine) */
+    /** 캐릭터 상세 프롬프트 (글자 수 한도는 아래 superRefine) */
     systemPrompt: z.string().trim(),
     details: detailsSchema,
     images: imagesSchema,
@@ -260,8 +270,7 @@ export const characterDraftSchema = z
     isExclusive: z.boolean().default(false),
   })
   .superRefine((draft, ctx) => {
-    const max = promptMaxFor(draft.systemTemplate);
-    if (draft.systemPrompt.length > max) {
+    if (draft.systemPrompt.length > CHARACTER_PROMPT_MAX) {
       ctx.addIssue({ code: "custom", path: ["systemPrompt"], message: "캐릭터 상세 설정 최대 길이를 초과했어요" });
     }
   });
@@ -316,7 +325,7 @@ export function tabForPath(path: readonly PropertyKey[]): EditorTab {
     case "keywordBooks":
       return "keyword";
     case "chatSettings":
-      return index === "lorebookMax" ? "keyword" : "other";
+      return (index === "lorebookMax" || index === "prioritizeUserKeywords") ? "keyword" : "other";
     default:
       return "other";
   }
@@ -481,7 +490,7 @@ export function emptyDraft(): CharacterDraft {
     visibility: "",
     isAdult: false,
     recommendedModel: null,
-    chatSettings: { modelConfig: DEFAULT_MODEL_CONFIG, lorebookMax: DRAFT_LIMITS.lorebookLimitMin },
+    chatSettings: { modelConfig: DEFAULT_MODEL_CONFIG, lorebookMax: DRAFT_LIMITS.lorebookLimitMin, prioritizeUserKeywords: true },
     isExclusive: false,
   };
 }
@@ -613,6 +622,7 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
     recommendedModel: c.recommendedModel,
     chatSettings: {
       modelConfig: modelConfigFrom(c.chatSettings) ?? DEFAULT_MODEL_CONFIG,
+      prioritizeUserKeywords: c.chatSettings.prioritizeUserKeywords === true,
       // 이전 캐릭터는 지정하지 않으면 15개까지 늘릴 수 있었다.
       lorebookMax: Math.min(LOREBOOK_MAX_LIMIT, Math.max(DRAFT_LIMITS.lorebookLimitMin, lorebookMax ?? LOREBOOK_MAX_LIMIT)),
     },
@@ -692,7 +702,7 @@ export function draftFromUnknown(data: unknown): CharacterDraft {
   }
   if (source.chatSettings && typeof source.chatSettings === "object") {
     const settings = source.chatSettings as Record<string, unknown>;
-    source.chatSettings = { modelConfig: modelConfigFrom(settings), lorebookMax: settings.lorebookMax };
+    source.chatSettings = { modelConfig: modelConfigFrom(settings), lorebookMax: settings.lorebookMax, prioritizeUserKeywords: settings.prioritizeUserKeywords === true };
   }
 
   const parsed = characterDraftSchema.safeParse(source);
@@ -773,7 +783,7 @@ export function changedFields(before: CharacterDraft, after: CharacterDraft): Up
     playGuide: b0?.playGuide !== a0?.playGuide,
     replySuggestions: !same(b0?.replySuggestions.filter(Boolean), a0?.replySuggestions.filter(Boolean)),
     startingScenarios: !same(before.scenarios.slice(1), after.scenarios.slice(1)),
-    keywordBooks: !same(before.keywordBooks, after.keywordBooks),
+    keywordBooks: !same(before.keywordBooks, after.keywordBooks) || Boolean(before.chatSettings.prioritizeUserKeywords) !== Boolean(after.chatSettings.prioritizeUserKeywords),
     creatorKeywordBookLimit: before.chatSettings.lorebookMax !== after.chatSettings.lorebookMax,
     systemTemplate: before.systemTemplate !== after.systemTemplate,
     exclusive: before.isExclusive !== after.isExclusive,

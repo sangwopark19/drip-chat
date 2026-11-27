@@ -1,7 +1,7 @@
 import { createUIMessageStreamResponse, streamText, toUIMessageStream, type ModelMessage } from "ai";
 import { z } from "zod";
 import { findUtilityChatModel } from "@/lib/ai/models";
-import { buildSystemPrompt, buildTurnContext, contextPlacement, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
+import { buildSystemPrompt, buildTurnContext, contextPlacement, selectLorebook, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
@@ -92,11 +92,12 @@ export async function POST(req: Request) {
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
   });
   // 본 채팅처럼 로어북은 마지막 사용자 턴 뒤에 붙인다.
+  const lore = selectLorebook(draft.keywordBooks, history, LOREBOOK_FREE_ENTRIES, draft.chatSettings.prioritizeUserKeywords);
   const context = buildTurnContext({
     keywordBooks: draft.keywordBooks,
     names,
     history,
-    lorebookLimit: Math.min(LOREBOOK_FREE_ENTRIES, draft.chatSettings.lorebookMax ?? LOREBOOK_FREE_ENTRIES),
+    appliedLore: lore.applied,
   });
 
   const modelMessages: ModelMessage[] = withFormatReminder(history, images, {
@@ -137,6 +138,7 @@ export async function POST(req: Request) {
   return createUIMessageStreamResponse({
     stream: toUIMessageStream({
       stream: result.stream,
+      messageMetadata: ({ part }) => part.type === "start" ? { lorebook: lore.trace } : undefined,
       onError: (error) => {
         console.error("[characters/preview]", error);
         return "응답을 만들지 못했어요. 잠시 후 다시 시도해 주세요";

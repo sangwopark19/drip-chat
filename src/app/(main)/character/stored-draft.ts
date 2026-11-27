@@ -83,6 +83,7 @@ function canonicalModelConfig(config: DraftModelConfig): DraftModelConfig {
 export function storedChatSettings(settings: DraftChatSettings): CharacterChatSettings {
   return {
     ...(settings.modelConfig ? { modelConfig: canonicalModelConfig(settings.modelConfig) } : {}),
+    ...(settings.prioritizeUserKeywords ? { prioritizeUserKeywords: true } : {}),
     ...(settings.lorebookMax !== undefined ? { lorebookMax: settings.lorebookMax } : {}),
   };
 }
@@ -113,6 +114,7 @@ export function comparableDraft(draft: CharacterDraft): CharacterDraft {
     chatSettings: {
       modelConfig: canonicalModelConfig(pruned.chatSettings.modelConfig ?? DEFAULT_MODEL_CONFIG),
       lorebookMax: pruned.chatSettings.lorebookMax,
+      prioritizeUserKeywords: Boolean(pruned.chatSettings.prioritizeUserKeywords),
     },
   };
 }

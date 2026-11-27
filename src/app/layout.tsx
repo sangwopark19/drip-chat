@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { ThemeProvider } from "next-themes";
 import { SaveSignupRef } from "@/components/marketing/save-signup-ref";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -14,7 +15,6 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#17171b",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
@@ -22,7 +22,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="ko" className="dark h-full" suppressHydrationWarning>
+    <html lang="ko" className="h-full" suppressHydrationWarning>
       <head>
         <link
           rel="stylesheet"
@@ -31,8 +31,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         />
       </head>
       <body className="min-h-full bg-background text-foreground antialiased">
-        <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
-        <Toaster position="bottom-center" />
+        <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="areun-theme">
+          <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
+          <Toaster position="bottom-center" />
+        </ThemeProvider>
         <SaveSignupRef />
       </body>
     </html>

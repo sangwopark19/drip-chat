@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
+import { ThemeMenu } from "@/components/layout/theme-menu";
 import { Logo } from "@/components/brand/logo";
 import { CookieConsent } from "@/components/legal/cookie-consent";
 import { SiteFooter } from "@/components/legal/site-footer";
@@ -39,6 +40,7 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
           <MobileNav recent={recent} />
           <Logo className="lg:hidden" />
           <div className="ml-auto flex items-center gap-1.5">
+            <ThemeMenu />
             <Link
               href="/search"
               className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"

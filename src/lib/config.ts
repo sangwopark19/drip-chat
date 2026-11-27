@@ -124,22 +124,19 @@ export const ROOM_MESSAGES_LIMIT = 400;
 
 /*
  * 캐릭터 제작 한도는 투킷 제작 화면과 같게 맞췄다(2026-10-30, docs/tookit-character-editor.md).
- * 상세 프롬프트 한도는 시스템 템플릿마다 다르다(lib/system-template.ts).
+ * 프롬프트 및 로어북 저장 한도는 모든 작품에 공통이다.
  */
 export const CHARACTER_NAME_MAX = 20;
 export const CHARACTER_DESCRIPTION_MAX = 500;
-/** 캐릭터 상세 프롬프트 (기본·1:1 롤플레잉·시뮬레이션 템플릿) */
-export const CHARACTER_PROMPT_MAX = 5000;
-/** 커스텀 템플릿 프롬프트. 프롬프트 확장(custom_plus)을 켜면 1,000자 더 쓴다 */
-export const CUSTOM_PROMPT_MAX = 6000;
-export const CUSTOM_PLUS_PROMPT_MAX = 7000;
+/** 모든 시스템 템플릿에 공통으로 적용하는 제작자 프롬프트 한도 */
+export const CHARACTER_PROMPT_MAX = 10_000;
 /** 해시태그: 최소 1개, 최대 10개 */
 export const CHARACTER_TAGS_MAX = 10;
 /** 대표 이미지를 포함한 캐릭터 이미지(에셋) 수 */
 export const CHARACTER_IMAGES_MAX = 100;
 /** 시작 설정: 기본 1개 + 추가 2개 */
 export const SCENARIOS_MAX = 3;
-export const KEYWORD_BOOKS_MAX = 15;
+export const KEYWORD_BOOKS_MAX = 100;
 /** 제작 화면 채팅 테스트 횟수 */
 export const PREVIEW_CHAT_LIMIT = 10;
 /** 로어북: 최근 몇 개 메시지에서 키워드를 찾을지, 최대 몇 개를 주입할지 */

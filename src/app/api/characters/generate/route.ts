@@ -13,13 +13,13 @@ import {
 } from "@/lib/ai/character-generate";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage } from "@/lib/ai/usage";
-import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX, CUSTOM_PLUS_PROMPT_MAX, SCENARIOS_MAX } from "@/lib/config";
+import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX, CHARACTER_PROMPT_MAX, SCENARIOS_MAX } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
 import { isSuspended } from "@/lib/moderation-options";
 import { pairingFromTaxonomy } from "@/lib/pairing";
 import { allowFeature } from "@/lib/rate-limit";
 import { canPublishAdult, getCurrentUser } from "@/lib/session";
-import { DEFAULT_SYSTEM_TEMPLATE, isSystemTemplate, promptMaxFor } from "@/lib/system-template";
+import { DEFAULT_SYSTEM_TEMPLATE, isSystemTemplate } from "@/lib/system-template";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
 
 /*
@@ -43,7 +43,7 @@ const requestSchema = z.object({
     name: loose(CHARACTER_NAME_MAX),
     description: loose(CHARACTER_DESCRIPTION_MAX),
     systemTemplate: z.string().catch(DEFAULT_SYSTEM_TEMPLATE),
-    systemPrompt: loose(CUSTOM_PLUS_PROMPT_MAX),
+    systemPrompt: loose(CHARACTER_PROMPT_MAX),
     details: z
       .object({
         info: loose(DRAFT_LIMITS.detailInfo).optional(),
@@ -138,7 +138,7 @@ export async function POST(req: Request) {
 
   const unreadable = () => errorResponse("AI 응답을 해석하지 못했어요. 다시 시도해 주세요", 502);
   if (kind === "systemPrompt") {
-    const systemPrompt = stripFences(output).trim().slice(0, promptMaxFor(input.draft.systemTemplate));
+    const systemPrompt = stripFences(output).trim().slice(0, CHARACTER_PROMPT_MAX);
     return systemPrompt ? Response.json({ systemPrompt }) : unreadable();
   }
   const object = parseObject(output);

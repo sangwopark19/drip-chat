@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Chat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage } from "ai";
+import { DefaultChatTransport } from "ai";
 import { AlertCircle, ArrowLeft, EllipsisVertical, FileClock, FolderInput, Loader2, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { discardRevision, saveCharacter } from "@/app/(main)/character/actions";
@@ -37,7 +37,7 @@ import { LeaveDialog } from "./leave-dialog";
 import { LoadCharacterDialog } from "./my-character-dialogs";
 import { OtherTab, type ExclusiveInfo } from "./other-tab";
 import { PolicyDialog } from "./policy-dialog";
-import { PreviewChat } from "./preview-chat";
+import { PreviewChat, type PreviewMessage } from "./preview-chat";
 import { ProfileTab } from "./profile-tab";
 import { RegisterReviewDialog } from "./register-review-dialog";
 import { RestoreDialog, RevisionDialog } from "./restore-dialogs";
@@ -92,7 +92,7 @@ function tabSlice(d: CharacterDraft, tab: EditorTab) {
     case "start":
       return JSON.stringify(d.scenarios);
     case "keyword":
-      return JSON.stringify([d.keywordBooks, d.chatSettings.lorebookMax]);
+      return JSON.stringify([d.keywordBooks, d.chatSettings.lorebookMax, d.chatSettings.prioritizeUserKeywords]);
     case "other":
       return JSON.stringify([d.categoryId, d.tags, d.visibility, d.isAdult, d.recommendedModel, d.chatSettings.modelConfig, d.isExclusive]);
   }
@@ -223,11 +223,11 @@ export function CharacterEditor({
   // 채팅 테스트: 최신 초안은 PreviewChat이 보낼 때마다 요청 body로 넘긴다.
   const [chat] = useState(
     () =>
-      new Chat<UIMessage>({
+      new Chat<PreviewMessage>({
         transport: new DefaultChatTransport({
           api: "/api/characters/preview",
           prepareSendMessagesRequest: ({ messages, body }) => ({
-            body: { messages, draft: body?.draft, scenarioIndex: body?.scenarioIndex },
+            body: { messages: messages.map(({ role, parts }) => ({ role, parts })), draft: body?.draft, scenarioIndex: body?.scenarioIndex },
           }),
         }),
       }),
