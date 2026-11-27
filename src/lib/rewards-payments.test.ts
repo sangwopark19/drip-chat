@@ -4,8 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { betaCreatorRecipients, orders, pointLots, pointTransactions, referrals, user } from "@/db/schema";
-import { claimBetaCreatorCrowns, registerBetaCreatorEmails } from "@/lib/beta-creator-crowns";
+import { betaCreatorRecipients, orders, pointLots, pointTransactions, referrals, user, verification } from "@/db/schema";
+import { claimBetaCreatorCrowns, correctBetaCreatorEmail, hasBetaCreatorGrant, redeemBetaCreatorLink, registerBetaCreatorEmails, sendBetaCreatorLink } from "@/lib/beta-creator-crowns";
 import { REFERRAL_REWARD } from "@/lib/config";
 import { getWallet, grantPoints, partialSpend, refundPoints, spendPoints, InsufficientPointsError } from "@/lib/points";
 import { setSetting } from "@/lib/settings";
@@ -56,6 +56,59 @@ describe("클로즈베타 선정 이메일", () => {
     assert.equal((await getWallet(bonus)).dev, 30_000);
     const [record] = await db.select().from(betaCreatorRecipients).where(eq(betaCreatorRecipients.grantedUserId, manual));
     assert.ok(record.grantedAt);
+  });
+
+  test("다른 로그인 주소의 수령 링크는 요청 계정만 쓸 수 있고 정정·만료·기지급을 구분한다", async () => {
+    const actor = await newUser();
+    const other = await newUser();
+    const application = "first-application@example.test";
+    const corrected = "corrected-application@example.test";
+    const second = "second-application@example.test";
+    await registerBetaCreatorEmails([application, second]);
+    const sent: string[] = [];
+    const realFetch = globalThis.fetch;
+    const oldKey = process.env.RESEND_API_KEY;
+    process.env.RESEND_API_KEY = "fixture-mail";
+    globalThis.fetch = async (url, init) => {
+      assert.equal(String(url), "https://api.resend.com/emails");
+      const mail = JSON.parse(String(init?.body));
+      const token = /#claim=([A-Za-z0-9_-]{43})/.exec(mail.html)?.[1];
+      assert.ok(token);
+      sent.push(token);
+      return Response.json({ id: "fixture" });
+    };
+    try {
+      await sendBetaCreatorLink(actor, "not-selected@example.test");
+      assert.equal(sent.length, 0);
+      await sendBetaCreatorLink(actor, application);
+      assert.equal(await correctBetaCreatorEmail(application, corrected), true);
+      assert.equal(await correctBetaCreatorEmail(application, corrected), true);
+      assert.deepEqual(await registerBetaCreatorEmails([application]), { total: 0, complete: 0, granted: 0 });
+      assert.equal(await redeemBetaCreatorLink(actor, sent[0]), false);
+      assert.equal(await correctBetaCreatorEmail(corrected, second), false);
+      await sendBetaCreatorLink(actor, corrected);
+      const valid = sent.at(-1)!;
+      assert.equal(await redeemBetaCreatorLink(other, valid), false);
+      assert.equal(await hasBetaCreatorGrant(actor), false);
+      const claims = await Promise.all([redeemBetaCreatorLink(actor, valid), redeemBetaCreatorLink(actor, valid)]);
+      assert.equal(claims.filter(Boolean).length, 1);
+      assert.equal(await hasBetaCreatorGrant(actor), true);
+      assert.equal((await getWallet(actor)).dev, 30_000);
+      assert.equal(await correctBetaCreatorEmail(corrected, application), false);
+      await sendBetaCreatorLink(actor, second);
+      assert.equal(sent.length, 2);
+      await sendBetaCreatorLink(other, second);
+      await db.update(verification).set({ expiresAt: new Date(0) }).where(eq(verification.identifier, "beta-creator-link:" + other));
+      assert.equal(await redeemBetaCreatorLink(other, sent.at(-1)!), false);
+      await grantPoints(other, 30_000, "admin", "운영자 지급(개발용): 제작자 크라운", { kind: "dev" });
+      await sendBetaCreatorLink(other, second);
+      assert.equal(await redeemBetaCreatorLink(other, sent.at(-1)!), true);
+      assert.equal((await getWallet(other)).dev, 30_000);
+    } finally {
+      globalThis.fetch = realFetch;
+      if (oldKey === undefined) delete process.env.RESEND_API_KEY;
+      else process.env.RESEND_API_KEY = oldKey;
+    }
   });
 });
 

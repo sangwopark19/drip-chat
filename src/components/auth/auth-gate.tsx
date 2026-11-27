@@ -1,11 +1,13 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { Skeleton } from "@/components/ui/skeleton";
-import { authProviders } from "@/lib/auth";
-import { mailEnabled } from "@/lib/mail";
+import { auth, authProviders } from "@/lib/auth";
+import { getSetting } from "@/lib/settings";
 import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
 import { LoginForm } from "./login-form";
 import { safeNext } from "./safe-next";
 import { SignupForm } from "./signup-form";
+import { SocialSignupForm } from "./social-signup-form";
 import { authErrorMessage } from "./auth-error";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
@@ -16,14 +18,20 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
   const next = safeNext(params.next);
   if (await getPendingWithdrawal()) redirect("/withdrawal");
   if (await getCurrentUser()) redirect(next);
-  const error = Array.isArray(params.error) ? params.error[0] : params.error;
+  let error = Array.isArray(params.error) ? params.error[0] : params.error;
+  if (mode === "login" && typeof params.signup === "string") {
+    const signup = params.signup;
+    const pending = await auth.api.getPendingSocialSignup({ headers: await headers(), query: { signup } });
+    if (pending) return <SocialSignupForm signup={signup} {...pending} />;
+    error = "SOCIAL_SIGNUP_EXPIRED";
+  }
   const authOrigin = process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : undefined;
   return (
     <div className="flex flex-col gap-5">
       {error && <p role="alert" className="text-sm leading-relaxed text-destructive">{authErrorMessage({ code: error })}</p>}
       {mode === "login"
         ? <LoginForm next={next} providers={authProviders} authOrigin={authOrigin} />
-        : <SignupForm next={next} providers={authProviders} authOrigin={authOrigin} bonusAfterVerify={mailEnabled()} />}
+        : <SignupForm next={next} providers={authProviders} authOrigin={authOrigin} bonusEnabled={await getSetting("signupBonusEnabled")} />}
     </div>
   );
 }

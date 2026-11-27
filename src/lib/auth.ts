@@ -1,6 +1,6 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, addOAuthServerContext, createAuthMiddleware, getOAuthState } from "better-auth/api";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -9,19 +9,16 @@ import { checkBadges } from "@/lib/badges";
 import { claimBetaCreatorCrowns } from "@/lib/beta-creator-crowns";
 import { APP_NAME, NICKNAME_MAX, POINT_NAME, REJOIN_BLOCK_DAYS, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { emailHash } from "@/lib/email-hash";
-import { mailEnabled, sendMail } from "@/lib/mail";
+import { sendMail } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
 import { grantPoints } from "@/lib/points";
 import { getSetting } from "@/lib/settings";
 import { authProviders, socialProviders } from "@/lib/social-auth";
 import { cleanSignupRef, signupRefFromCookie } from "@/lib/signup-ref";
 import { parseSignupConsents } from "@/lib/social-auth-shared";
+import { getSocialSignupContext, socialSignup, validateSocialSignup } from "@/lib/social-signup";
 
-/**
- * 가입 축하 드립. 메일 인증을 쓰는 환경에서는 다계정 남용을 막기 위해 이메일을 인증한 뒤에 준다
- * (Google 가입처럼 처음부터 인증된 계정은 가입 직후). 계정당 한 번만 준다.
- * 같은 계정의 인증 요청이 동시에 들어와도 한 번만 주도록, 사용자 행을 잠근 뒤 지급 여부를 다시 확인한다.
- */
+/** 가입 축하 크라운은 메일 발송 설정과 관계없이 계정당 한 번 지급한다. */
 async function grantSignupBonus(userId: string) {
   if (!(await getSetting("signupBonusEnabled"))) return false;
   return db.transaction(async (tx) => {
@@ -60,15 +57,6 @@ export const auth = betterAuth({
       if (ctx.path === "/update-user") {
         throw new APIError("FORBIDDEN", { message: "프로필은 설정 화면에서 바꿔 주세요" });
       }
-      if (ctx.path === "/sign-in/social" && ctx.body?.requestSignUp === true) {
-        const consents = parseSignupConsents(ctx.body.additionalData?.consents);
-        if (!consents) {
-          throw new APIError("BAD_REQUEST", { code: "SOCIAL_CONSENT_REQUIRED", message: "필수 항목에 모두 동의해야 가입할 수 있어요." });
-        }
-        // 서버가 검증한 동의만 OAuth state에 묶는다. callback의 쿼리·쿠키로 동의를 덮어쓸 수 없다.
-        // 유입 코드도 같이 묶는다. Apple은 cross-site form_post로 돌아와 callback에 쿠키가 실리지 않는다.
-        await addOAuthServerContext({ signupConsents: consents, signupRef: signupRefFromCookie(ctx.headers?.get("cookie")) });
-      }
     }),
   },
   emailAndPassword: {
@@ -88,8 +76,8 @@ export const auth = betterAuth({
     },
   },
   emailVerification: {
-    // 메일 발송이 설정된 환경에서만 가입 직후 인증 메일을 보낸다.
-    sendOnSignUp: mailEnabled(),
+    // 계정 설정이나 보상 수령에서 주소 소유를 확인한다. 첫 로그인은 메일에 의존하지 않는다.
+    sendOnSignUp: false,
     autoSignInAfterVerification: true,
     afterEmailVerification: async (user) => {
       await claimBetaCreatorCrowns(user.id, user.email);
@@ -118,14 +106,7 @@ export const auth = betterAuth({
     accountLinking: { enabled: true, requireLocalEmailVerified: true, allowDifferentEmails: false },
   },
   user: {
-    validateUserInfo: async ({ source }) => {
-      if (source.method === "oauth" && source.action === "create-user") {
-        const state = await getOAuthState();
-        if (!parseSignupConsents(state?.serverContext?.signupConsents)) {
-          return { error: "SOCIAL_CONSENT_REQUIRED", errorDescription: "필수 항목에 모두 동의해야 가입할 수 있어요." };
-        }
-      }
-    },
+    validateUserInfo: validateSocialSignup,
     additionalFields: {
       role: { type: "string", defaultValue: "user", input: false },
       bio: { type: "string", defaultValue: "", input: false },
@@ -188,7 +169,7 @@ export const auth = betterAuth({
             throw new APIError("FORBIDDEN", { code: "REJOIN_BLOCKED", message: `탈퇴한 이메일은 ${REJOIN_BLOCK_DAYS}일 동안 다시 가입할 수 없어요.` });
           }
           const now = new Date();
-          const oauth = (await getOAuthState())?.serverContext;
+          const oauth = await getSocialSignupContext();
           const socialConsent = parseSignupConsents(oauth?.signupConsents);
           // 소셜 가입은 시작할 때 묶어 둔 값, 이메일 가입은 이 요청의 쿠키에서 읽는다.
           const signupRef = cleanSignupRef(oauth?.signupRef) || signupRefFromCookie(ctx?.headers?.get("cookie"));
@@ -200,14 +181,14 @@ export const auth = betterAuth({
           };
         },
         after: async (created) => {
-          if (!mailEnabled() || created.emailVerified) await grantSignupBonus(created.id);
+          await grantSignupBonus(created.id);
           if (created.emailVerified) await claimBetaCreatorCrowns(created.id, created.email);
           await checkBadges(created.id, "signup");
         },
       },
     },
   },
-  plugins: [nextCookies()],
+  plugins: [socialSignup, nextCookies()],
 });
 
 export { authProviders };

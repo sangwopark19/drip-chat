@@ -37,13 +37,12 @@ export function SignupForm({
   next,
   providers,
   authOrigin,
-  bonusAfterVerify,
+  bonusEnabled,
 }: {
   next: string;
   providers: SocialProviderAvailability;
   authOrigin?: string;
-  /** 이메일 가입은 이메일을 인증한 뒤 가입 축하 드립을 준다 */
-  bonusAfterVerify: boolean;
+  bonusEnabled: boolean;
 }) {
   const router = useRouter();
   const [fields, setFields] = useState<Fields>({
@@ -81,11 +80,9 @@ export function SignupForm({
       return;
     }
     trackEvent("sign_up", { method: "email" });
-    toast.success(
-      bonusAfterVerify
-        ? `가입을 환영해요! 메일로 보낸 인증 링크를 누르면 ${SIGNUP_BONUS.toLocaleString()}${POINT_NAME}을 드려요.`
-        : `가입을 환영해요! 첫 선물로 ${SIGNUP_BONUS.toLocaleString()}${POINT_NAME}을 드렸어요.`,
-    );
+    toast.success(bonusEnabled
+      ? `가입을 환영해요! 첫 선물로 ${SIGNUP_BONUS.toLocaleString()}${POINT_NAME}을 드렸어요.`
+      : "가입을 환영해요!");
     router.push(next);
     router.refresh();
   }
@@ -94,14 +91,11 @@ export function SignupForm({
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1.5 text-center">
         <h1 className="text-xl font-bold">아른 시작하기</h1>
-        <p className="text-sm text-muted-foreground">
-          지금 가입하면{" "}
-          <span className="font-semibold text-primary">
-            {SIGNUP_BONUS.toLocaleString()}
-            {POINT_NAME}
-          </span>
-          {bonusAfterVerify ? "을 드려요. 이메일로 가입하면 인증을 마친 뒤 받을 수 있어요." : "을 바로 드려요."}
-        </p>
+        {bonusEnabled && (
+          <p className="text-sm text-muted-foreground">
+            지금 가입하면 <span className="font-semibold text-primary">{SIGNUP_BONUS.toLocaleString()}{POINT_NAME}</span>을 바로 드려요.
+          </p>
+        )}
       </div>
 
       <SocialAuth mode="signup" next={next} providers={providers} authOrigin={authOrigin} />

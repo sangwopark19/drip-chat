@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from "jose";
 import { closeDb, db, getDb } from "@/db";
-import { account, deletedAccounts, pointTransactions, user } from "@/db/schema";
+import { account, deletedAccounts, pointTransactions, user, verification } from "@/db/schema";
 import { emailHash } from "./email-hash";
 import { NICKNAME_MAX } from "./config";
 import type { SocialProvider } from "./social-auth-shared";
@@ -82,7 +82,7 @@ function post(path: string, body: Record<string, unknown>, cookie = "") {
 }
 
 async function begin(provider: SocialProvider, signup = true, extra: Record<string, unknown> = {}, cookie = "", path = "/sign-in/social") {
-  const response = await post(path, { provider, callbackURL: "/store?tab=history", errorCallbackURL: "/login?next=%2Fstore", requestSignUp: signup, additionalData: { consents: required }, ...extra }, cookie);
+  const response = await post(path, { provider, callbackURL: "/store?tab=history", errorCallbackURL: "/login?next=%2Fstore", requestSignUp: signup, ...(signup && { additionalData: { consents: required } }), ...extra }, cookie);
   assert.equal(response.status, 200, await response.clone().text());
   const data = await response.json();
   const url = new URL(data.url);
@@ -116,6 +116,18 @@ function errorCode(response: Response) {
   return new URL(response.headers.get("location")!, origin).searchParams.get("error");
 }
 
+function pendingSignup(response: Response) {
+  assert.equal(response.status, 302);
+  const url = new URL(response.headers.get("location")!, origin);
+  assert.equal(url.searchParams.get("error"), null);
+  assert.equal(url.pathname, "/login");
+  const signup = url.searchParams.get("signup");
+  assert.ok(signup);
+  const cookie = cookies(response);
+  assert.ok(!cookie.includes("session_token"));
+  return { signup, cookie, next: url.searchParams.get("next") };
+}
+
 test("동의 없는 간편 가입과 외부 콜백 주소는 서버에서 거부한다", async () => {
   const missing = await post("/sign-in/social", { provider: "google", requestSignUp: true });
   assert.equal(missing.status, 400);
@@ -141,11 +153,84 @@ test("Google 신규 가입·재로그인은 같은 회원과 1회 가입 보상�
   assert.equal(bonuses.length, 1);
 });
 
-test("로그인 화면에서 새 회원을 동의 없이 만들 수 없고 state 내부값도 위조할 수 없다", async () => {
-  const flow = await begin("google", false, { additionalData: { requestSignUp: true, serverContext: { signupConsents: required } } });
-  const response = await finish(flow, { provider: "google", sub: "no-consent", email: "no-consent@example.test" });
-  assert.equal(errorCode(response), "signup_disabled");
-  assert.equal((await db.select().from(user).where(eq(user.email, "no-consent@example.test"))).length, 0);
+test("처음 간편로그인하면 인증 1회로 동의와 가입을 마치고 원래 페이지로 돌아간다", async () => {
+  for (const provider of ["google", "kakao", "apple"] as const) {
+    const email = `first-${provider}@example.test`;
+    const identity = { provider, email, sub: provider === "kakao" ? "250" : `first-${provider}`, name: "첫 방문" };
+    const flow = await begin(provider, false, { additionalData: { serverContext: { signupConsents: required } } }, "areun_src=beta-test");
+    const callback = await finish(flow, identity, provider === "apple");
+    const { signup, cookie, next } = pendingSignup(callback);
+    assert.equal(next, "/store?tab=history");
+    assert.deepEqual(await auth.api.getPendingSocialSignup({ query: { signup }, headers: new Headers({ cookie }) }), { provider, email, next });
+    assert.equal((await db.select().from(user).where(eq(user.email, email))).length, 0);
+
+    const body = { signup, consents: { ...required, marketing: true } };
+    const missingConsent = await post("/social-signup/complete", { signup, consents: {} }, cookie);
+    assert.equal(missingConsent.status, 400);
+    const otherBrowser = await post("/social-signup/complete", body);
+    assert.equal(otherBrowser.status, 401);
+    const submissions = await Promise.all([post("/social-signup/complete", body, cookie), post("/social-signup/complete", body, cookie)]);
+    assert.deepEqual(submissions.map((response) => response.status).sort(), [200, 401]);
+    const completed = submissions.find((response) => response.ok)!;
+    assert.equal((await completed.json()).next, "/store?tab=history");
+    const session = await auth.api.getSession({ headers: new Headers({ cookie: cookies(completed) }) });
+    assert.ok(session);
+    const [member] = await db.select().from(user).where(eq(user.email, email));
+    assert.equal(member.id, session.user.id);
+    assert.ok(member.termsAgreedAt);
+    assert.equal(member.signupRef, "beta-test");
+    assert.equal(member.marketingConsent, true);
+    assert.equal(member.nightConsent, false);
+    const [linked] = await db.select().from(account).where(eq(account.userId, member.id));
+    assert.equal(linked.providerId, provider);
+    assert.equal(linked.accountId, identity.sub);
+    assert.ok(linked.accessToken);
+    const replay = await post("/social-signup/complete", body, cookie);
+    assert.equal(replay.status, 401);
+
+    const returning = await sessionUser(await finish(await begin(provider, false), identity, provider === "apple"));
+    assert.equal(returning.id, member.id);
+    assert.equal(returning.termsAgreedAt?.getTime(), member.termsAgreedAt.getTime());
+    const bonuses = await db.select().from(pointTransactions).where(and(eq(pointTransactions.userId, member.id), eq(pointTransactions.type, "signup")));
+    assert.equal(bonuses.length, 1);
+  }
+});
+
+test("동의 화면을 취소하거나 10분이 지나면 다시 열어도 가입되지 않는다", async () => {
+  for (const reason of ["cancel", "expire"]) {
+    const email = `${reason}@example.test`;
+    const flow = await begin("google", false);
+    const { signup, cookie } = pendingSignup(await finish(flow, { provider: "google", sub: reason, email }));
+    const query = { query: { signup }, headers: new Headers({ cookie }) };
+    if (reason === "cancel") {
+      const cancelled = await post("/social-signup/complete", { signup, cancel: true }, cookie);
+      assert.equal(cancelled.status, 200);
+      assert.equal((await cancelled.json()).next, "/login?next=%2Fstore%3Ftab%3Dhistory");
+    } else {
+      await db.update(verification).set({ expiresAt: new Date(Date.now() - 1) }).where(eq(verification.identifier, `social-signup:${signup}`));
+    }
+    assert.equal(await auth.api.getPendingSocialSignup(query), null);
+    const completed = await post("/social-signup/complete", { signup, consents: required }, cookie);
+    assert.equal(completed.status, 401);
+    assert.equal((await completed.json()).code, "SOCIAL_SIGNUP_EXPIRED");
+    assert.equal((await db.select().from(user).where(eq(user.email, email))).length, 0);
+  }
+});
+
+test("동의 대기 중 같은 이메일 계정이 생기면 기존 계정 연결 정책을 다시 확인한다", async () => {
+  const email = "pending-email@example.test";
+  const { signup, cookie } = pendingSignup(await finish(await begin("google", false), { provider: "google", sub: "pending-email", email }));
+  const separate = await post("/sign-up/email", { name: "이메일가입", email, password: "test-only-password-1234" });
+  assert.equal(separate.status, 200);
+  const completed = await post("/social-signup/complete", { signup, consents: required }, cookie);
+  assert.equal(completed.status, 403);
+  assert.equal((await completed.json()).code, "ACCOUNT_NOT_LINKED");
+  assert.ok(!cookies(completed).includes("session_token"));
+  assert.equal((await db.select().from(account).where(eq(account.accountId, "pending-email"))).length, 0);
+  await db.update(user).set({ emailVerified: true }).where(eq(user.email, email));
+  const linked = await sessionUser(await finish(await begin("google", false), { provider: "google", sub: "pending-email", email }));
+  assert.equal(linked.id, (await separate.json()).user.id);
+  assert.equal(linked.name, "이메일가입");
 });
 
 test("Kakao는 이메일·닉네임만 요청하고 검증된 이메일로 가입한다", async () => {
@@ -213,14 +298,38 @@ test("이용정지와 탈퇴 후 재가입 제한은 소셜 로그인에도 적�
   await db.insert(deletedAccounts).values({ emailHash: emailHash("deleted@example.test") });
   const rejoin = await finish(await begin("google"), { provider: "google", sub: "deleted", email: "deleted@example.test" });
   assert.equal(errorCode(rejoin), "REJOIN_BLOCKED");
+  const { signup, cookie } = pendingSignup(await finish(await begin("google", false), { provider: "google", sub: "deleted", email: "deleted@example.test" }));
+  const completed = await post("/social-signup/complete", { signup, consents: required }, cookie);
+  assert.equal(completed.status, 403);
+  assert.equal((await completed.json()).code, "REJOIN_BLOCKED");
+  assert.ok(!cookies(completed).includes("session_token"));
 });
 
 test("로그인 취소·state 변조는 세션 없이 안전한 오류 화면으로 돌아온다", async () => {
-  const flow = await begin("google");
+  const flow = await begin("google", false);
   const cancelled = await auth.handler(new Request(`${origin}/api/auth/callback/google?state=${flow.url.searchParams.get("state")}&error=access_denied`, { headers: { cookie: flow.cookie } }));
   assert.equal(errorCode(cancelled), "access_denied");
   assert.ok(cancelled.headers.get("location")?.startsWith("/login?next=%2Fstore"));
   const invalid = await auth.handler(new Request(`${origin}/api/auth/callback/google?state=invalid&code=bad`, { headers: { cookie: flow.cookie } }));
   assert.match(errorCode(invalid)!, /state/);
   assert.equal(cookies(invalid).includes("session_token"), false);
+});
+
+test("메일 키가 설정돼도 직접 가입 직후 세션과 1,000크라운을 받고 로그인에 인증이 필요하지 않다", async () => {
+  process.env.RESEND_API_KEY = "fixture-mail";
+  try {
+    const email = "first-play@example.test";
+    const password = "test-only-password-1234";
+    const created = await post("/sign-up/email", { name: "첫 독자", email, password });
+    assert.equal(created.status, 200);
+    const session = await auth.api.getSession({ headers: new Headers({ cookie: cookies(created) }) });
+    assert.ok(session);
+    const [reader] = await db.select().from(user).where(eq(user.id, session.user.id));
+    assert.deepEqual([reader.emailVerified, reader.points], [false, 1000]);
+    assert.equal((await post("/sign-in/email", { email, password })).status, 200);
+    const bonuses = await db.select().from(pointTransactions).where(and(eq(pointTransactions.userId, reader.id), eq(pointTransactions.type, "signup")));
+    assert.equal(bonuses.length, 1);
+  } finally {
+    delete process.env.RESEND_API_KEY;
+  }
 });

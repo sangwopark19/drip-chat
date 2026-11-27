@@ -63,7 +63,7 @@ export function ConsentList({ consents, onChange, error }: { consents: SignupCon
           )}
         </ul>
       </div>
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
       <p className="text-[11px] leading-relaxed text-muted-foreground">
         AI 캐릭터의 답변은 창작물이며 사실과 다를 수 있어요. 선택 항목은 동의하지 않아도 가입할 수 있고, 설정에서 언제든 바꿀 수
         있어요.
