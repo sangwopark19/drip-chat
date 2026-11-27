@@ -4,7 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { orders, pointLots, pointTransactions, referrals, user } from "@/db/schema";
+import { betaCreatorRecipients, orders, pointLots, pointTransactions, referrals, user } from "@/db/schema";
+import { claimBetaCreatorCrowns, registerBetaCreatorEmails } from "@/lib/beta-creator-crowns";
 import { REFERRAL_REWARD } from "@/lib/config";
 import { getWallet, grantPoints, partialSpend, refundPoints, spendPoints, InsufficientPointsError } from "@/lib/points";
 import { setSetting } from "@/lib/settings";
@@ -23,6 +24,40 @@ before(async () => {
   await migrate(getDb() as any, { migrationsFolder: "./drizzle" });
 });
 after(() => closeDb());
+
+describe("클로즈베타 선정 이메일", () => {
+  test("선정 전 가입·미인증·다른 주소로는 지급하지 않고, 인증한 뒤 동시에 요청해도 한 번 지급한다", async () => {
+    const id = await newUser();
+    const email = `${id}@t.io`;
+    assert.equal(await claimBetaCreatorCrowns(id, email), false);
+    await db.update(user).set({ emailVerified: false }).where(eq(user.id, id));
+    assert.deepEqual(await registerBetaCreatorEmails([email.toUpperCase(), email]), { total: 1, complete: 0, granted: 0 });
+    await db.update(user).set({ emailVerified: true }).where(eq(user.id, id));
+    const other = await newUser();
+    assert.equal(await claimBetaCreatorCrowns(other, email), false);
+    const results = await Promise.all([claimBetaCreatorCrowns(id, email), claimBetaCreatorCrowns(id, email)]);
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.deepEqual(await registerBetaCreatorEmails([email]), { total: 1, complete: 1, granted: 0 });
+    const [lot] = await db.select().from(pointLots).where(eq(pointLots.userId, id));
+    assert.deepEqual([lot.kind, lot.amount, lot.expiresAt], ["dev", 30_000, null]);
+    await db.delete(user).where(eq(user.id, id));
+    await db.update(user).set({ email }).where(eq(user.id, other));
+    assert.equal(await claimBetaCreatorCrowns(other, email), false);
+  });
+
+  test("기존 인증 계정은 명단 등록 때 지급하며 수동으로 받은 개발용만 기지급으로 인정한다", async () => {
+    const manual = await newUser();
+    const bonus = await newUser();
+    await grantPoints(manual, 30_000, "admin", "운영자 지급(개발용): 제작자 크라운", { kind: "dev" });
+    await db.update(user).set({ emailVerified: false }).where(eq(user.id, manual));
+    await grantPoints(bonus, 30_000, "admin", "운영자 지급(보너스): 제작자 크라운", { kind: "bonus" });
+    assert.deepEqual(await registerBetaCreatorEmails([`${manual}@t.io`, `${bonus}@t.io`]), { total: 2, complete: 2, granted: 1 });
+    assert.equal((await getWallet(manual)).dev, 30_000);
+    assert.equal((await getWallet(bonus)).dev, 30_000);
+    const [record] = await db.select().from(betaCreatorRecipients).where(eq(betaCreatorRecipients.grantedUserId, manual));
+    assert.ok(record.grantedAt);
+  });
+});
 
 async function newUser() {
   const id = `u_${nanoid(10)}`;

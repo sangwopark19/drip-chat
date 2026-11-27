@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
 import { checkBadges } from "@/lib/badges";
+import { claimBetaCreatorCrowns } from "@/lib/beta-creator-crowns";
 import { APP_NAME, NICKNAME_MAX, POINT_NAME, REJOIN_BLOCK_DAYS, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { emailHash } from "@/lib/email-hash";
 import { mailEnabled, sendMail } from "@/lib/mail";
@@ -91,6 +92,7 @@ export const auth = betterAuth({
     sendOnSignUp: mailEnabled(),
     autoSignInAfterVerification: true,
     afterEmailVerification: async (user) => {
+      await claimBetaCreatorCrowns(user.id, user.email);
       if (await grantSignupBonus(user.id)) {
         await notify(user.id, {
           type: "reward",
@@ -164,6 +166,12 @@ export const auth = betterAuth({
             });
           }
         },
+        after: async (session) => {
+          // 인증 직후 지급이 중단됐거나 기존 소셜 계정의 주소가 인증된 경우 다음 로그인에서 복구한다.
+          const [account] = await db.select({ email: schema.user.email, verified: schema.user.emailVerified })
+            .from(schema.user).where(eq(schema.user.id, session.userId));
+          if (account?.verified) await claimBetaCreatorCrowns(session.userId, account.email);
+        },
       },
     },
     user: {
@@ -193,6 +201,7 @@ export const auth = betterAuth({
         },
         after: async (created) => {
           if (!mailEnabled() || created.emailVerified) await grantSignupBonus(created.id);
+          if (created.emailVerified) await claimBetaCreatorCrowns(created.id, created.email);
           await checkBadges(created.id, "signup");
         },
       },

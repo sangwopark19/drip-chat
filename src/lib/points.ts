@@ -15,6 +15,7 @@ import { EVENT_BONUS_DAYS } from "@/lib/config";
 
 export type PointTxType =
   | "signup"
+  | "beta_creator"
   | "checkin"
   | "charge"
   | "chat"

@@ -38,6 +38,7 @@ export type PointHistoryItem = {
 /** 드립 거래 유형 라벨 (lib/points.ts PointTxType 전부) */
 export const POINT_TX_TYPES: Record<PointTxType, { label: string; icon: LucideIcon }> = {
   signup: { label: "가입 보너스", icon: Gift },
+  beta_creator: { label: "베타 제작자 지원", icon: Gift },
   checkin: { label: "출석 체크", icon: CalendarCheck },
   charge: { label: "충전", icon: Coins },
   chat: { label: "채팅", icon: MessageCircle },
@@ -63,6 +64,7 @@ function typeMeta(type: string) {
 
 /** 이 거래의 보너스·충전 몫 설명 */
 function splitLabel(tx: PointHistoryItem) {
+  if (tx.type === "beta_creator") return "개발용";
   const bonus = Math.abs(tx.bonusAmount);
   const total = Math.abs(tx.amount);
   if (bonus === 0) return tx.amount > 0 ? null : `충전 ${total.toLocaleString()}`;
