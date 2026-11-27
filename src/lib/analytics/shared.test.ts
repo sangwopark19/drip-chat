@@ -32,10 +32,12 @@ test("이전 페이지 주소는 외부 사이트만 쿼리 없이 남긴다", (
   assert.deepEqual(sanitizeReferrer("", "areun.ai"), { referrer: "", host: "" });
 });
 
-test("관리자 화면과 API는 수집하지 않는다", () => {
+test("관리자 화면, 비공개 피드백과 API는 수집하지 않는다", () => {
   assert.equal(isUntrackedPath("/admin"), true);
   assert.equal(isUntrackedPath("/admin/analytics"), true);
   assert.equal(isUntrackedPath("/api/collect"), true);
+  assert.equal(isUntrackedPath("/feedback"), true);
+  assert.equal(isUntrackedPath("/feedback/private-thread"), true);
   assert.equal(isUntrackedPath("/administrator"), false);
   assert.equal(isUntrackedPath("/"), false);
 });

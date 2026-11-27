@@ -29,6 +29,14 @@ const nextConfig: NextConfig = {
           { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
         ],
       },
+      {
+        // 공통 CSP보다 뒤에 두어 비공개 첨부에는 히트맵 예외도 적용하지 않는다.
+        source: "/api/feedback/files/:id",
+        headers: [
+          { key: "Content-Security-Policy", value: "sandbox; default-src 'none'; frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+        ],
+      },
     ];
   },
   turbopack: {

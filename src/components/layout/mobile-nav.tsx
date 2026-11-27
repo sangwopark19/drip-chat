@@ -24,9 +24,9 @@ export function MobileNav({ recent }: { recent: ReactNode }) {
             </div>
           </SheetTitle>
         </SheetHeader>
-        <SidebarNav onNavigate={() => setOpen(false)} />
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto" onClick={() => setOpen(false)}>
-          {recent}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <SidebarNav onNavigate={() => setOpen(false)} />
+          <div className="mt-4" onClick={() => setOpen(false)}>{recent}</div>
         </div>
       </SheetContent>
     </Sheet>

@@ -14,6 +14,7 @@ import {
   comments,
   couponRedemptions,
   coupons,
+  feedbackThreads,
   homeSections,
   identityVerifications,
   imageGenerations,
@@ -265,7 +266,7 @@ export async function adminConversationLengths() {
 /** 처리 대기 건수 (대시보드·내비 배지) */
 export async function adminPendingCounts() {
   await connection();
-  const [r, c, p, tr] = await Promise.all([
+  const [r, c, p, tr, feedback] = await Promise.all([
     db
       .select({
         reports: sql<number>`count(*)::int`,
@@ -282,6 +283,7 @@ export async function adminPendingCounts() {
       .from(payoutRequests)
       .where(eq(payoutRequests.status, "requested")),
     db.select({ value: count() }).from(tagRequests).where(eq(tagRequests.status, "pending")),
+    db.select({ value: count() }).from(feedbackThreads).where(eq(feedbackThreads.status, "waiting")),
   ]);
   return {
     reports: r[0]?.reports ?? 0,
@@ -290,6 +292,7 @@ export async function adminPendingCounts() {
     payouts: p[0]?.value ?? 0,
     payoutStars: p[0]?.stars ?? 0,
     tagRequests: tr[0]?.value ?? 0,
+    feedback: feedback[0]?.value ?? 0,
   };
 }
 

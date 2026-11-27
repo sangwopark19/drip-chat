@@ -3,12 +3,14 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  customType,
   index,
   integer,
   jsonb,
   numeric,
   pgTable,
   primaryKey,
+  serial,
   text,
   timestamp,
   uniqueIndex,
@@ -1407,6 +1409,53 @@ export const reports = pgTable(
     index("reports_target_idx").on(t.targetType, t.targetId, t.status),
     index("reports_status_idx").on(t.status, t.createdAt),
   ],
+).enableRLS();
+
+export const feedbackThreads = pgTable(
+  "feedback_threads",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: text("owner_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    category: text("category", { enum: ["idea", "bug", "creation", "other"] }).notNull(),
+    title: text("title").notNull(),
+    status: text("status", { enum: ["waiting", "answered"] }).notNull().default("waiting"),
+    ...timestamps,
+  },
+  (t) => [
+    index("feedback_threads_owner_idx").on(t.ownerId, t.updatedAt),
+    index("feedback_threads_status_idx").on(t.status, t.updatedAt),
+    index("feedback_threads_recent_idx").on(t.updatedAt),
+  ],
+).enableRLS();
+
+export const feedbackMessages = pgTable(
+  "feedback_messages",
+  {
+    id: serial("id").primaryKey(),
+    threadId: uuid("thread_id").notNull().references(() => feedbackThreads.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id").notNull(),
+    authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
+    staff: boolean("staff").notNull(),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("feedback_messages_request_idx").on(t.threadId, t.requestId)],
+).enableRLS();
+
+// 첨부 원본은 공개 미디어 저장소에 올리지 않는다. 대화와 한 트랜잭션에 저장하고 내려받을 때만 읽는다.
+const bytea = customType<{ data: Uint8Array }>({ dataType: () => "bytea" });
+export const feedbackAttachments = pgTable(
+  "feedback_attachments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    messageId: integer("message_id").notNull().references(() => feedbackMessages.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    name: text("name").notNull(),
+    contentType: text("content_type").notNull(),
+    size: integer("size").notNull(),
+    bytes: bytea("bytes").notNull(),
+  },
+  (t) => [index("feedback_attachments_message_idx").on(t.messageId, t.position)],
 ).enableRLS();
 
 export const notifications = pgTable(

@@ -7,6 +7,7 @@ import {
   ImagePlus,
   Megaphone,
   MessageCircle,
+  MessagesSquare,
   Plus,
   Sparkles,
   Trophy,
@@ -32,6 +33,7 @@ export const NAV_SECONDARY = [
   { href: "/following", label: "팔로잉", icon: UserPlus },
   { href: "/creator-club", label: "제작자 클럽", icon: Crown },
   { href: "/notices", label: "공지사항", icon: Megaphone },
+  { href: "/feedback", label: "피드백함", icon: MessagesSquare },
 ] as const;
 
 /** 모바일 하단 탭 */
