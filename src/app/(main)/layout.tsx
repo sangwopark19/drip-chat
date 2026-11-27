@@ -38,8 +38,8 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-[var(--header-height)] items-center gap-2 border-b border-border/60 bg-background/85 px-3 backdrop-blur-md sm:px-5">
           <MobileNav recent={recent} />
-          <Logo className="lg:hidden" />
-          <div className="ml-auto flex items-center gap-1.5">
+          <Logo className="shrink-0 max-[420px]:[&>svg:last-child]:hidden lg:hidden" />
+          <div className="ml-auto flex items-center gap-0.5 sm:gap-1.5">
             <ThemeMenu />
             <Link
               href="/search"
