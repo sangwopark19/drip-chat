@@ -39,7 +39,7 @@ export function LorebookImportDialog({ remaining, onImport, onClose }: {
       <DialogContent className="max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>로어북 일괄 가져오기</DialogTitle>
-          <DialogDescription>제목, 키워드, 본문 순서로 표를 붙여넣거나 CSV·TSV·아른 JSON 파일을 여세요. 여러 키워드는 | 로 구분해요.</DialogDescription>
+          <DialogDescription>제목, 키워드, 본문 순서로 표를 붙여넣거나 UTF-8 CSV·TSV 또는 아른 JSON 파일을 여세요. 여러 키워드는 | 로 구분해요.</DialogDescription>
         </DialogHeader>
         <input type="file" aria-label="로어북 파일 선택" accept=".csv,.tsv,.json,text/csv,text/tab-separated-values,application/json"
           className="w-full min-w-0 text-sm file:mr-2 file:rounded-md file:border file:border-input file:px-3 file:py-1.5"

@@ -6,6 +6,7 @@ it("표와 CSV의 열 순서, 쉼표, 따옴표와 본문 줄바꿈을 보존한
   const csv = '\uFEFF본문,키워드,제목\r\n"첫 줄, ""대사""\n둘째 줄",서고|기록실,기록실';
   const expected = { title: "기록실", keywords: ["서고", "기록실"], content: '첫 줄, "대사"\n둘째 줄' };
   assert.deepEqual(previewLorebookImport(csv, 1), { books: [expected], errors: [] });
+  assert.equal(previewLorebookImport("[인물] 서윤\t서윤\t원고 작가", 1).books[0]?.title, "[인물] 서윤");
   assert.deepEqual(previewLorebookImport("기록실\t서고|기록실\t서가", 1).books[0]?.keywords, expected.keywords);
 });
 
@@ -16,5 +17,7 @@ it("내보낸 JSON에서 원래 순서대로 100개를 읽고, 초과·빈 값·
   assert.match(previewLorebookImport(source, 99).errors[0], /남은 자리는 99개/);
   assert.match(previewLorebookImport(JSON.stringify([{ ...books[0], content: "글".repeat(501) }]), 1).errors[0], /500자/);
   assert.match(previewLorebookImport("제목\t\t본문", 1).errors[0], /키워드/);
+  assert.ok(previewLorebookImport("제목,키워드,본문,조건\n장소,장소,기록,야간", 1).errors.length);
+  assert.match(previewLorebookImport(JSON.stringify([{ ...books[0], priority: 9 }]), 1).errors[0], /priority/);
   assert.ok(previewLorebookImport('제목,키워드,본문\n"미완성', 1).errors.length);
 });

@@ -10,15 +10,28 @@ const columns = [
   ["본문", "내용", "content"],
 ];
 
+/** 표 안에서 따옴표로 감싼 탭이나 본문 줄바꿈은 구분자가 아니다. */
+function tableDelimiter(text: string) {
+  let quoted = false;
+  for (const char of text) {
+    if (char === '"') quoted = !quoted;
+    else if (!quoted && char === "\t") return "\t";
+    else if (!quoted && (char === "\n" || char === "\r")) break;
+  }
+  return ",";
+}
+
 function readTable(text: string): unknown[] {
-  const firstLine = text.split(/\r?\n/, 1)[0];
   const rows: string[][] = parse(text, {
-    delimiter: firstLine.includes("\t") ? "\t" : ",", bom: true, skip_empty_lines: true, relax_column_count: true,
+    delimiter: tableDelimiter(text), bom: true, skip_empty_lines: true, relax_column_count: true,
   });
   if (!rows.length) return [];
   const header = rows[0].map(value => value.trim().toLowerCase());
   const positions = columns.map(names => header.findIndex(value => names.includes(value)));
   const hasHeader = positions.every(index => index >= 0);
+  if ((hasHeader && header.length !== columns.length) || (!hasHeader && positions.filter(index => index >= 0).length >= 2)) {
+    throw new Error("표의 첫 행에는 제목, 키워드, 본문 세 열을 하나씩 넣어 주세요.");
+  }
   const [title, keywords, content] = hasHeader ? positions : [0, 1, 2];
   return (hasHeader ? rows.slice(1) : rows).map((row, index) => {
     if (row.length !== (hasHeader ? header.length : columns.length)) {
@@ -41,10 +54,11 @@ export function previewLorebookImport(text: string, remaining: number): Preview 
   if (input.length > IMPORT_FILE_BYTES) return { books: [], errors: ["가져올 내용이 너무 커요. 1MB 이하로 나눠 주세요."] };
   let rows: unknown[];
   try {
-    rows = /^[{\[]/.test(input) ? readJson(input) : readTable(input);
+    const json = /^(?:\{\s*["}]|\[\s*(?:\{|\]))/.test(input);
+    rows = json ? readJson(input) : readTable(input);
   } catch (error) {
     const message = error instanceof SyntaxError ? "JSON 형식을 확인해 주세요." :
-      error instanceof Error && /[가-힣]/.test(error.message) ? error.message : "표 형식을 확인해 주세요. 셀 안의 큰따옴표는 두 번 적어 주세요.";
+      error instanceof Error && !("code" in error) ? error.message : "표 형식을 확인해 주세요. 셀 안의 큰따옴표는 두 번 적어 주세요.";
     return { books: [], errors: [message] };
   }
   const books: ImportedLorebook[] = [];
@@ -52,9 +66,16 @@ export function previewLorebookImport(text: string, remaining: number): Preview 
   if (!rows.length) errors.push("가져올 항목이 없어요.");
   if (rows.length > remaining) return { books, errors: [`가져올 항목은 ${rows.length}개이고 남은 자리는 ${remaining}개예요.`] };
   rows.forEach((row, index) => {
+    if (row && typeof row === "object") {
+      const unknown = Object.keys(row).filter(key => !["id", "title", "keywords", "content"].includes(key));
+      if (unknown.length) {
+        errors.push(`${index + 1}번째 항목에 지원하지 않는 필드가 있어요 · ${unknown.join(", ")}`);
+        return;
+      }
+    }
     const result = importedLorebookSchema.safeParse(row);
     if (result.success) books.push(result.data);
-    else errors.push(`${index + 1}번째 항목 · ${result.error.issues.map(issue => issue.message).join(" / ")}`);
+    else errors.push(`${index + 1}번째 항목 · ${result.error.issues.map(issue => issue.code === "invalid_type" ? "제목과 본문은 글, 키워드는 목록으로 입력해 주세요" : issue.message).join(" / ")}`);
   });
   return { books, errors };
 }
