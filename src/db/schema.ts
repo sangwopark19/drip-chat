@@ -978,6 +978,20 @@ export const pointTransactions = pgTable(
   (t) => [index("point_tx_user_idx").on(t.userId, t.createdAt), index("point_tx_character_idx").on(t.characterId, t.createdAt)],
 ).enableRLS();
 
+/** 고객용 거래 명세의 정정. 잔액이 null이면 상계한 두 거래를 숨기고, 그 사이 거래에는 정정된 표시 잔액을 쓴다. */
+export const pointHistoryCorrections = pgTable("point_history_corrections", {
+  transactionId: uuid("transaction_id").primaryKey().references(() => pointTransactions.id, { onDelete: "cascade" }),
+  displayBalanceAfter: integer("display_balance_after"),
+}).enableRLS();
+
+/** 선정 주소는 해시로 대조한다. 탈퇴해도 지급 시각은 남아 같은 주소의 재가입으로 다시 받을 수 없다. */
+export const betaCreatorRecipients = pgTable("beta_creator_recipients", {
+  emailHash: text("email_hash").primaryKey(),
+  grantedUserId: text("granted_user_id").unique().references(() => user.id, { onDelete: "set null" }),
+  grantedAt: timestamp("granted_at", { withTimezone: true, precision: 3 }),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+}).enableRLS();
+
 /**
  * 드립 묶음. paid(충전)는 만료가 없고, bonus(출석·이벤트·쿠폰)는 만료될 수 있다.
  * user.points = 만료되지 않은 묶음의 remaining 합계 (lib/points.ts가 함께 갱신한다).
