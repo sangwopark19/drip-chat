@@ -46,7 +46,10 @@ export function LoginForm({ next, providers, authOrigin }: { next: string; provi
     router.refresh();
   }
 
-  if (verificationEmail) return <VerifyEmailForm next={next} email={verificationEmail} sent />;
+  if (verificationEmail) return <VerifyEmailForm next={next} email={verificationEmail} sent onReturnToLogin={() => {
+    setVerificationEmail("");
+    setPassword("");
+  }} />;
 
   return (
     <div className="flex flex-col gap-6">

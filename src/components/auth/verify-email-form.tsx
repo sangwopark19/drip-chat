@@ -9,12 +9,13 @@ import { authClient } from "@/lib/auth-client";
 import { authErrorMessage } from "./auth-error";
 import { verificationPath, withNext } from "./safe-next";
 
-export function VerifyEmailForm({ email, next, sent = false, signedIn = false, errorCode }: {
+export function VerifyEmailForm({ email, next, sent = false, signedIn = false, errorCode, onReturnToLogin }: {
   email?: string;
   next: string;
   sent?: boolean;
   signedIn?: boolean;
   errorCode?: string;
+  onReturnToLogin?: () => void;
 }) {
   const [address, setAddress] = useState(email ?? "");
   const [busy, setBusy] = useState(false);
@@ -55,7 +56,12 @@ export function VerifyEmailForm({ email, next, sent = false, signedIn = false, e
           if (error) return setMessage(authErrorMessage(error));
           window.location.assign(withNext("/login", next));
         }}>다른 계정으로 로그인</Button>
-      ) : <Link href={withNext("/login", next)} className="text-center text-sm underline">로그인으로 돌아가기</Link>}
+      ) : <Link href={withNext("/login", next)} className="text-center text-sm underline" onClick={(event) => {
+        if (onReturnToLogin) {
+          event.preventDefault();
+          onReturnToLogin();
+        }
+      }}>로그인으로 돌아가기</Link>}
     </div>
   );
 }
