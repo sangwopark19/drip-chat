@@ -148,6 +148,13 @@
       "when": 1795761239259,
       "tag": "0020_beta_creator_crowns",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795764763487,
+      "tag": "0021_beta_creator_email_corrections",
+      "breakpoints": true
     }
   ]
 }

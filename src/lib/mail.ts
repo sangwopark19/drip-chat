@@ -3,7 +3,7 @@ import { APP_NAME } from "@/lib/config";
 
 /*
  * 트랜잭션 메일 발송. RESEND_API_KEY가 있으면 Resend HTTP API로 보내고,
- * 없으면(로컬 개발) 서버 로그에 링크를 남긴다.
+ * 로컬 개발에서만 발송 대신 링크를 기록한다.
  * https://resend.com/docs/api-reference/emails/send-email
  */
 
@@ -30,6 +30,7 @@ function render(mail: Mail) {
 
 export async function sendMail(mail: Mail) {
   if (!mailEnabled()) {
+    if (process.env.NODE_ENV === "production") throw new Error("메일 발송 설정이 필요합니다");
     console.info(`[mail] (발송 비활성) to=${mail.to} subject="${mail.subject}" link=${mail.actionUrl}`);
     return;
   }
@@ -45,7 +46,7 @@ export async function sendMail(mail: Mail) {
     }),
   });
   if (!res.ok) {
-    console.error(`[mail] 발송 실패 HTTP ${res.status}`, await res.text().catch(() => ""));
+    console.error(`[mail] 발송 실패 HTTP ${res.status}`);
     throw new Error("메일을 보내지 못했어요. 잠시 후 다시 시도해 주세요.");
   }
 }

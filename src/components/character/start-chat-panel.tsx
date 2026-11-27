@@ -74,10 +74,12 @@ function SubmitButton({ children, variant }: { children: React.ReactNode; varian
 export function StartChatActions({
   characterId,
   scenarioIndex,
+  scenarioId,
   hasRooms,
 }: {
   characterId: string;
   scenarioIndex: number;
+  scenarioId: string;
   hasRooms: boolean;
 }) {
   return (
@@ -86,6 +88,7 @@ export function StartChatActions({
         <form action={startChat}>
           <input type="hidden" name="characterId" value={characterId} />
           <input type="hidden" name="scenarioIndex" value={scenarioIndex} />
+          <input type="hidden" name="scenarioId" value={scenarioId} />
           <input type="hidden" name="newRoom" value="1" />
           <SubmitButton variant="outline">
             <Plus className="size-4" /> 새로 시작
@@ -95,6 +98,7 @@ export function StartChatActions({
       <form action={startChat} className="flex flex-1">
         <input type="hidden" name="characterId" value={characterId} />
         <input type="hidden" name="scenarioIndex" value={scenarioIndex} />
+        <input type="hidden" name="scenarioId" value={scenarioId} />
         <SubmitButton>
           <MessageCircle className="size-5" /> {hasRooms ? "이어서 대화하기" : "대화 시작하기"}
         </SubmitButton>
@@ -144,7 +148,7 @@ export function CharacterStartSection({
       </section>
       <div className="sticky bottom-0 z-10 -mx-4 mt-2 flex gap-2 border-t border-border/60 bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0">
         {likeButton}
-        <StartChatActions characterId={characterId} scenarioIndex={index} hasRooms={hasRooms} />
+        <StartChatActions characterId={characterId} scenarioIndex={index} scenarioId={scenarios[index]?.id ?? ""} hasRooms={hasRooms} />
       </div>
     </>
   );

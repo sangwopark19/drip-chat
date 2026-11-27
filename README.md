@@ -74,7 +74,7 @@ pnpm dev
 | `FIRSTPAY_TEST_EMAILS` |  | 운영 빌드에서 개발계로 결제할 수 있는 계정(쉼표 구분). 관리자는 항상 가능, 나머지는 결제 준비 중 |
 | `NEXT_PUBLIC_TOSS_CLIENT_KEY`, `TOSS_SECRET_KEY` |  | 토스페이먼츠 결제창 v2. 둘 다 있으면 실결제 |
 | `ENABLE_MOCK_PAYMENTS` |  | 운영에서 모의 결제를 켤 때만 `true` (개발 환경은 기본 허용) |
-| `RESEND_API_KEY`, `MAIL_FROM` |  | 비밀번호 재설정·이메일 인증 메일. 없으면 서버 로그에 링크 |
+| `RESEND_API_KEY`, `MAIL_FROM` |  | 비밀번호 복구·주소 인증·제작자 지원금 수령 메일. 개발 환경에서는 로그로 확인 |
 | `CRON_SECRET` | 운영 ✓ | `/api/cron/daily` 호출 인증 (Vercel Cron이 자동으로 붙인다) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |  | Google 로그인 |
 | `NEXT_PUBLIC_COMPANY_NAME`, `_CEO`, `_REG_NO`, `_ADDRESS`, `_PHONE`, `_EMAIL`, `_ECOMMERCE_NO` |  | 푸터·정책의 사업자 정보 (없으면 "준비 중", `_ECOMMERCE_NO`만 칸을 숨김). 카드사 심사는 상호·대표자·사업자등록번호·주소·유선 대표전화를 사업자등록증과 같게 요구한다. 호스팅서비스 제공자(Vercel Inc.)는 `src/components/legal/company.ts` 상수다. 공정위 사업자정보 공개페이지 링크(시행규칙 제7조 제2항)는 대표자 개인 정보가 보여 2026-11-02 뺐다 |

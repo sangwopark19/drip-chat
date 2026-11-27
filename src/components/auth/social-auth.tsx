@@ -4,15 +4,12 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
 import { authClient } from "@/lib/auth-client";
 import {
-  EMPTY_CONSENTS, SOCIAL_PROVIDERS, SOCIAL_PROVIDER_LABELS, parseSignupConsents,
-  type SignupConsents, type SocialProvider, type SocialProviderAvailability,
+  SOCIAL_PROVIDERS, SOCIAL_PROVIDER_LABELS, type SocialProvider, type SocialProviderAvailability,
 } from "@/lib/social-auth-shared";
 import { authErrorMessage } from "./auth-error";
-import { ConsentList } from "./consent-list";
 import { withNext } from "./safe-next";
 
 type Props = {
@@ -26,9 +23,6 @@ type Props = {
 /** 세 제공자의 시작·실패·취소 처리를 같이 유지한다. 비밀값은 이 컴포넌트에 전달하지 않는다. */
 export function SocialAuth({ mode, next, providers, authOrigin, connected = [] }: Props) {
   const [pending, setPending] = useState<SocialProvider | null>(null);
-  const [selected, setSelected] = useState<SocialProvider | null>(null);
-  const [consents, setConsents] = useState<SignupConsents>(EMPTY_CONSENTS);
-  const [consentError, setConsentError] = useState<string>();
   const inFlight = useRef(false);
   useEffect(() => {
     const restore = (event: PageTransitionEvent) => {
@@ -45,10 +39,6 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [] }
 
   async function start(provider: SocialProvider) {
     if (inFlight.current) return;
-    if (mode === "signup" && !parseSignupConsents(consents)) {
-      setConsentError("필수 항목에 모두 동의해야 가입할 수 있어요.");
-      return;
-    }
     inFlight.current = true;
     setPending(provider);
     const returnURL = mode === "link" ? "/settings/account" : withNext(mode === "signup" ? "/signup" : "/login", next);
@@ -59,8 +49,6 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [] }
             provider,
             callbackURL: next,
             errorCallbackURL: returnURL,
-            requestSignUp: mode === "signup",
-            ...(mode === "signup" ? { additionalData: { consents } } : {}),
           });
       if (result.error) {
         toast.error(authErrorMessage(result.error));
@@ -82,12 +70,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [] }
       window.location.assign(new URL(path, authOrigin));
       return;
     }
-    if (mode === "signup") {
-      setConsentError(undefined);
-      setSelected(provider);
-    } else {
-      void start(provider);
-    }
+    void start(provider);
   }
 
   return (
@@ -106,7 +89,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [] }
               onClick={() => choose(provider)}
             >
               {pending === provider ? <Loader2 data-icon="inline-start" className="animate-spin" /> : <ProviderIcon provider={provider} />}
-              {SOCIAL_PROVIDER_LABELS[provider]}{linked ? " 연결됨" : mode === "signup" ? "로 가입하기" : mode === "link" ? " 연결하기" : "로 로그인"}
+              {SOCIAL_PROVIDER_LABELS[provider]}{linked ? " 연결됨" : mode === "link" ? " 연결하기" : "로 계속하기"}
             </Button>
           );
         })}
@@ -116,19 +99,6 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [] }
           <Separator className="flex-1" />또는<Separator className="flex-1" />
         </div>
       )}
-      <Dialog open={selected !== null} onOpenChange={(open) => { if (!open && !pending) setSelected(null); }}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto" showCloseButton={!pending}>
-          <DialogHeader>
-            <DialogTitle>{selected ? SOCIAL_PROVIDER_LABELS[selected] : "간편 로그인"}로 아른 시작하기</DialogTitle>
-            <DialogDescription>가입에 필요한 항목을 확인해 주세요. 선택 항목에 동의하지 않아도 가입할 수 있어요.</DialogDescription>
-          </DialogHeader>
-          <ConsentList consents={consents} onChange={setConsents} error={consentError} />
-          <Button type="button" disabled={pending !== null} onClick={() => { if (selected) void start(selected); }}>
-            {pending && <Loader2 data-icon="inline-start" className="animate-spin" />}
-            동의하고 계속하기
-          </Button>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

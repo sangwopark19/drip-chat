@@ -30,6 +30,7 @@ test("콜백 오류의 대소문자와 외부 복귀 경로를 안전하게 처�
   assert.match(authErrorMessage({ code: "access_denied" }), /취소/);
   assert.equal(authErrorMessage({ code: "ACCOUNT_SUSPENDED", message: "11월 30일까지 이용이 정지됐어요." }), "11월 30일까지 이용이 정지됐어요.");
   assert.equal(safeNext("//evil.test"), "/");
+  assert.equal(safeNext("/store/..//evil.test"), "/");
   assert.equal(safeNext("/\t/evil.test"), "/");
   assert.equal(safeNext("/store?tab=history"), "/store?tab=history");
 });

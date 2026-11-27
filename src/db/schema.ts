@@ -994,6 +994,13 @@ export const betaCreatorRecipients = pgTable("beta_creator_recipients", {
   createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
 }).enableRLS();
 
+/** 정정 전 선정 주소. 원본 신청서를 다시 등록해도 한 신청이 두 건으로 늘어나지 않는다. */
+export const betaCreatorEmailCorrections = pgTable("beta_creator_email_corrections", {
+  previousHash: text("previous_hash").primaryKey(),
+  correctedHash: text("corrected_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+}).enableRLS();
+
 /**
  * 드립 묶음. paid(충전)는 만료가 없고, bonus(출석·이벤트·쿠폰)는 만료될 수 있다.
  * user.points = 만료되지 않은 묶음의 remaining 합계 (lib/points.ts가 함께 갱신한다).

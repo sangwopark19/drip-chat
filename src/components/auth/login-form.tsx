@@ -42,7 +42,7 @@ export function LoginForm({ next, providers, authOrigin }: { next: string; provi
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1.5 text-center">
-        <h1 className="text-xl font-bold">다시 만나서 반가워요</h1>
+        <h1 className="text-xl font-bold">아른에서 계속하기</h1>
         <p className="text-sm text-muted-foreground">로그인하고 이어서 대화를 나눠 보세요.</p>
       </div>
 
