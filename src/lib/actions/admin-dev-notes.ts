@@ -7,6 +7,7 @@ import {
   deleteDevNote as removeNote,
   deleteRoadmapItem as removeRoadmap,
   feedbackLinkOptions,
+  latestDevNoteMemo,
   saveDevNote as storeNote,
   saveRoadmapItem as storeRoadmap,
 } from "@/lib/dev-notes/data";
@@ -29,6 +30,7 @@ export async function saveDevNote(input: DevNoteInput): Promise<ActionResult<{ i
   if (!parsed.success) return fail(firstIssue(parsed.error));
   try {
     const result = await storeNote(parsed.data);
+    latestDevNoteMemo.clear();
     await logAdminAction(admin, "dev_note", result.id, parsed.data.id ? "개발자 노트 수정" : "개발자 노트 작성", `${parsed.data.published ? "공개" : "비공개"} · 알림 ${result.notified}명`);
     refresh();
     return ok(result);
@@ -42,6 +44,7 @@ export async function deleteDevNote(id: string): Promise<ActionResult> {
   if (!admin) return fail(NOT_ADMIN);
   if (!uuid.safeParse(id).success) return fail("잘못된 요청입니다");
   await removeNote(id);
+  latestDevNoteMemo.clear();
   await logAdminAction(admin, "dev_note", id, "개발자 노트 삭제");
   refresh();
   return ok(undefined);

@@ -12,7 +12,7 @@ import { PopupBanner } from "@/components/discover/popup-banner";
 import { CharacterRow, RowSkeleton } from "@/components/discover/section";
 import { StripBanners } from "@/components/discover/strip-banner";
 import { Skeleton } from "@/components/ui/skeleton";
-import { latestDevNote } from "@/lib/dev-notes/data";
+import { latestDevNoteMemo } from "@/lib/dev-notes/data";
 import { DEV_NOTE_STATS_DAYS } from "@/lib/dev-notes/shared";
 import { isNew } from "@/lib/format";
 import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
@@ -50,10 +50,10 @@ async function HeroBanners() {
   return <BannerCarousel banners={rows} />;
 }
 
-/** 최근 개발자 노트 한 줄. 업데이트가 한 달 넘게 없으면 띄우지 않는다. */
+/** 최근 개발자 노트 한 줄. 업데이트가 한 달 넘게 없거나 노트를 못 읽으면 띄우지 않는다. */
 async function LatestDevNote() {
   await connection();
-  const note = await latestDevNote();
+  const note = await latestDevNoteMemo.get();
   if (!note || !isNew(note.publishedAt, DEV_NOTE_STATS_DAYS)) return null;
   return <DevNoteStrip note={note} />;
 }
