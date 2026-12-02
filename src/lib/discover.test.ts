@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { activeTabHref, discoverTabs, kstDayStart, pickRising, pinnedTagOf } from "@/lib/discover";
+import { activeTabHref, discoverTabs, kstDayStart, MAX_SELECTED_TAGS, parseSelectedTags, pickRising, pinnedTagOf, tagsHref } from "@/lib/discover";
 
 describe("오늘(한국 시간) 집계 시작", () => {
   it("한국 시간 0시로 자른다", () => {
@@ -96,5 +96,21 @@ describe("탐색 탭", () => {
     assert.equal(activeTabHref(tabs, "/me"), null);
     // 잘못 인코딩된 경로도 오류 없이 처리한다
     assert.equal(activeTabHref(tabs, "/tags/%E0"), "/tags");
+  });
+});
+
+describe("태그 여러 개 고르기 주소", () => {
+  it("고른 태그 값에서 빈 값·30자 넘는 값·중복을 빼고 최대 개수까지만 남긴다", () => {
+    assert.deepEqual(parseSelectedTags(" 혐관 ,,집착, 혐관"), ["혐관", "집착"]);
+    assert.deepEqual(parseSelectedTags(`${"가".repeat(31)},순애`), ["순애"]);
+    assert.deepEqual(parseSelectedTags(["혐관"]), []);
+    assert.equal(parseSelectedTags("a,b,c,d,e,f,g").length, MAX_SELECTED_TAGS);
+  });
+
+  it("고른 태그가 없으면 /tags, 있으면 쿼리 주소이고 기본 정렬은 생략한다", () => {
+    assert.equal(tagsHref([]), "/tags");
+    assert.equal(tagsHref([], "likes"), "/tags");
+    assert.equal(tagsHref(["혐관"], "popular"), `/tags?selected=${encodeURIComponent("혐관")}`);
+    assert.equal(tagsHref(["a", "b"], "likes"), "/tags?selected=a%2Cb&sort=likes");
   });
 });
