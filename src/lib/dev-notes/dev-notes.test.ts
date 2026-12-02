@@ -4,14 +4,26 @@ import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
 import { feedbackThreads, notifications, user } from "@/db/schema";
-import { DevNoteError, devNoteStats, deleteDevNote, latestDevNote, listDevNotes, listRoadmap, saveDevNote, saveRoadmapItem, shippedThreadIds } from "./data";
-import { blockedInfo, devNoteSchema, riskyWords, roadmapSchema, type DevNoteInput } from "./shared";
+import {
+  DevNoteError,
+  devNoteStats,
+  deleteDevNote,
+  feedbackLinkOptions,
+  getDevNote,
+  latestDevNote,
+  listDevNotes,
+  listRoadmap,
+  saveDevNote,
+  saveRoadmapItem,
+  shippedThreadIds,
+} from "./data";
+import { blockedInfo, devNoteHref, devNoteSchema, riskyWords, roadmapSchema, type DevNoteInput } from "./shared";
 
 process.env.PGLITE_DIR = "memory://";
 delete process.env.DATABASE_URL;
 
 const people = ["maker", "reader", "staff"];
-const threads = { lore: crypto.randomUUID(), theme: crypto.randomUUID(), asset: crypto.randomUUID() };
+const threads = { lore: crypto.randomUUID(), theme: crypto.randomUUID(), asset: crypto.randomUUID(), slots: crypto.randomUUID() };
 
 before(async () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -21,6 +33,8 @@ before(async () => {
     { id: threads.lore, ownerId: "maker", category: "creation", title: "로어북을 더 많이" },
     { id: threads.theme, ownerId: "maker", category: "idea", title: "라이트 테마" },
     { id: threads.asset, ownerId: "reader", category: "creation", title: "에셋을 인물별로" },
+    // 최근 목록 밖으로 밀려난 오래된 피드백
+    { id: threads.slots, ownerId: "maker", category: "creation", title: "세계관 슬롯을 늘려 주세요", createdAt: new Date("2026-01-01T00:00:00Z") },
   ]);
 });
 after(() => closeDb());
@@ -65,11 +79,14 @@ test("비공개 초안은 보이지 않고, 공개하면 연결한 피드백 작
   assert.equal(published.notified, 1);
   const [sent] = await inbox("maker");
   assert.equal(sent.title, "보내 주신 의견이 반영됐어요");
-  assert.equal(sent.href, `/dev-notes#note-${draft.id}`);
+  assert.equal(sent.href, `/dev-notes?note=${draft.id}#note-${draft.id}`);
+  assert.equal(sent.href, devNoteHref(draft.id));
 
-  // 다시 저장해도 또 알리지 않고, 새로 연결한 피드백의 작성자만 알린다.
+  // 다시 저장해도 또 알리지 않는다. 이미 알린 작성자의 피드백을 나중에 더 연결해도 다시 알리지 않는다.
   assert.equal((await saveDevNote(note({ id: draft.id, published: true, threadIds: [threads.lore, threads.theme] }), now)).notified, 0);
-  assert.equal((await saveDevNote(note({ id: draft.id, published: true, threadIds: [threads.lore, threads.theme, threads.asset] }), now)).notified, 1);
+  assert.equal((await saveDevNote(note({ id: draft.id, published: true, threadIds: [threads.lore, threads.theme, threads.slots] }), now)).notified, 0);
+  // 새로 연결한 다른 작성자에게만 알린다.
+  assert.equal((await saveDevNote(note({ id: draft.id, published: true, threadIds: [threads.lore, threads.theme, threads.slots, threads.asset] }), now)).notified, 1);
   assert.equal((await inbox("maker")).length, 1);
   assert.equal((await inbox("reader")).length, 1);
 
@@ -81,8 +98,30 @@ test("비공개 초안은 보이지 않고, 공개하면 연결한 피드백 작
 
   // 노트를 지워도 피드백은 남는다.
   await deleteDevNote(draft.id);
-  assert.equal((await db.select().from(feedbackThreads)).length, 3);
+  assert.equal((await db.select().from(feedbackThreads)).length, Object.keys(threads).length);
   assert.equal((await shippedThreadIds([threads.lore], now)).size, 0);
+});
+
+test("링크로 연 노트는 목록 첫 페이지 밖이어도 읽고, 비공개 노트는 읽지 않는다", async () => {
+  const now = new Date("2026-12-02T06:00:00Z");
+  const old = await saveDevNote(note({ title: "오래된 노트", published: true, publishedAt: "2026-09-01T00:00:00Z" }), now);
+  const hidden = await saveDevNote(note({ title: "비공개 노트" }), now);
+  const recent = [];
+  for (let i = 0; i < 3; i++) recent.push(await saveDevNote(note({ title: `최근 노트 ${i}`, published: true, publishedAt: `2026-11-2${i}T00:00:00Z` }), now));
+  assert.equal((await listDevNotes(2, now)).items.some((n) => n.id === old.id), false);
+  assert.equal((await getDevNote(old.id, now))?.title, "오래된 노트");
+  assert.equal(await getDevNote(hidden.id, now), null);
+  assert.equal(await getDevNote("not-a-uuid", now), null);
+  for (const { id } of [old, hidden, ...recent]) await deleteDevNote(id);
+});
+
+test("피드백 후보는 최근 목록 밖의 연결된 피드백을 포함하고, 검색은 전체에서 찾는다", async () => {
+  const recentOnly = await feedbackLinkOptions({ limit: 1 });
+  assert.equal(recentOnly.some((f) => f.id === threads.slots), false);
+  const withLinked = await feedbackLinkOptions({ limit: 1, include: [threads.slots] });
+  assert.ok(withLinked.some((f) => f.id === threads.slots));
+  assert.deepEqual((await feedbackLinkOptions({ limit: 50, search: "슬롯" })).map((f) => f.id), [threads.slots]);
+  assert.deepEqual((await feedbackLinkOptions({ limit: 50, search: "reader" })).map((f) => f.id), [threads.asset]);
 });
 
 test("예약 게시는 막고, 한 달이 지난 노트는 집계에서 빠진다", async () => {

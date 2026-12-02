@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { AlertTriangle, Loader2, Plus, ShieldAlert, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import type { DevNoteItem } from "@/db/schema";
@@ -12,7 +12,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { saveDevNote, saveRoadmapItem } from "@/lib/actions/admin-dev-notes";
+import { saveDevNote, saveRoadmapItem, searchFeedbackForNote } from "@/lib/actions/admin-dev-notes";
 import {
   blockedInfo,
   DEV_NOTE_KIND_LABEL,
@@ -86,15 +86,35 @@ export function DevNoteEditor({ note, feedback, trigger }: { note?: DevNoteDraft
   const [publishedAt, setPublishedAt] = useState(toLocalInput(initial.publishedAt));
   const [threadIds, setThreadIds] = useState<Set<string>>(new Set(initial.threadIds));
   const [query, setQuery] = useState("");
+  /** 서버 검색으로 찾은 오래된 피드백. 검색어를 지워도 남겨 고른 항목이 목록에서 사라지지 않게 한다. */
+  const [found, setFound] = useState<FeedbackOption[]>([]);
   const [pending, startTransition] = useTransition();
+
+  // 최근 목록 밖의 피드백은 서버에서 제목·작성자로 찾는다.
+  useEffect(() => {
+    const q = query.trim();
+    if (!open || !q) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const result = await searchFeedbackForNote(q);
+      if (cancelled || !result.ok) return;
+      setFound((prev) => [...prev, ...result.data.filter((r) => !prev.some((p) => p.id === r.id))]);
+    }, 300);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, query]);
 
   const allText = [title, summary, ...items.map((i) => i.text)].join("\n");
   const visibleFeedback = useMemo(() => {
+    const all = [...feedback, ...found.filter((f) => !feedback.some((p) => p.id === f.id))];
     const q = query.trim().toLowerCase();
-    const list = q ? feedback.filter((f) => `${f.title} ${f.owner}`.toLowerCase().includes(q)) : feedback;
-    // 이미 연결한 피드백은 검색과 상관없이 위에 둔다.
-    return [...list.filter((f) => threadIds.has(f.id)), ...list.filter((f) => !threadIds.has(f.id))];
-  }, [feedback, query, threadIds]);
+    // 이미 연결한 피드백은 검색어와 상관없이 위에 둬서 언제든 선택을 풀 수 있게 한다.
+    const selected = all.filter((f) => threadIds.has(f.id));
+    const rest = all.filter((f) => !threadIds.has(f.id) && (!q || `${f.title} ${f.owner}`.toLowerCase().includes(q)));
+    return [...selected, ...rest];
+  }, [feedback, found, query, threadIds]);
 
   function reset() {
     setTitle(initial.title);
@@ -210,7 +230,7 @@ export function DevNoteEditor({ note, feedback, trigger }: { note?: DevNoteDraft
           <Warnings text={allText} />
           <fieldset className="flex flex-col gap-2">
             <legend className="mb-1 text-sm font-medium">반영한 피드백 연결 ({threadIds.size})</legend>
-            <p className="text-xs text-muted-foreground">연결한 피드백의 작성자에게만 알림이 가요. 공개 페이지에는 작성자가 보이지 않아요.</p>
+            <p className="text-xs text-muted-foreground">연결한 피드백의 작성자에게만 알림이 가요(노트당 한 번). 공개 페이지에는 작성자가 보이지 않아요. 목록에 없는 오래된 피드백은 검색하면 찾아와요.</p>
             <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="제목·작성자 검색" aria-label="피드백 검색" />
             <ul className="max-h-48 divide-y divide-border/60 overflow-y-auto rounded-xl border border-border/70">
               {visibleFeedback.length ? (

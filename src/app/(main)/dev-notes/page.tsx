@@ -6,7 +6,7 @@ import { ArrowUpRight, Hammer, PenLine } from "lucide-react";
 import { DevNoteArticle, RoadmapBoard } from "@/components/dev-notes/dev-notes";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { devNoteStats, listDevNotes, listRoadmap } from "@/lib/dev-notes/data";
+import { devNoteStats, getDevNote, listDevNotes, listRoadmap } from "@/lib/dev-notes/data";
 import { DEV_NOTE_STATS_DAYS } from "@/lib/dev-notes/shared";
 import { DISCORD_INVITE } from "@/lib/feedback/options";
 
@@ -87,9 +87,20 @@ async function DevNotesContent({ searchParams }: { searchParams: PageProps<"/dev
   const sp = await searchParams;
   const raw = Math.floor(Number(Array.isArray(sp.limit) ? sp.limit[0] : sp.limit));
   const limit = Number.isFinite(raw) ? Math.min(Math.max(raw, PAGE_SIZE), MAX_LIMIT) : PAGE_SIZE;
-  const [{ items, hasMore }, roadmap] = await Promise.all([listDevNotes(limit), listRoadmap()]);
+  const noteId = typeof sp.note === "string" ? sp.note : null;
+  const [{ items, hasMore }, roadmap, linked] = await Promise.all([listDevNotes(limit), listRoadmap(), noteId ? getDevNote(noteId) : null]);
+  // 알림으로 연 노트가 지금 목록에 없으면(오래된 노트) 맨 위에 따로 보여 준다.
+  const pinned = linked && !items.some((note) => note.id === linked.id) ? linked : null;
   return (
     <>
+      {pinned && (
+        <section aria-labelledby="linked-note-heading" className="flex flex-col gap-3">
+          <h2 id="linked-note-heading" className="text-lg font-bold tracking-tight">
+            알림에서 연 노트
+          </h2>
+          <DevNoteArticle note={pinned} />
+        </section>
+      )}
       <RoadmapBoard items={roadmap} />
       <section aria-labelledby="notes-heading" className="flex flex-col gap-3">
         <h2 id="notes-heading" className="text-lg font-bold tracking-tight">

@@ -40,7 +40,9 @@ export default function AdminDevNotesPage(props: PageProps<"/admin/dev-notes">) 
 async function Content({ searchParams }: { searchParams: PageProps<"/admin/dev-notes">["searchParams"] }) {
   await requireAdmin();
   const page = parsePage((await searchParams).page);
-  const [{ items, hasNext }, roadmap, feedbackRows] = await Promise.all([adminDevNotes(page), adminRoadmap(), feedbackLinkOptions()]);
+  const [{ items, hasNext }, roadmap] = await Promise.all([adminDevNotes(page), adminRoadmap()]);
+  // 이 페이지 노트에 이미 연결된 피드백은 오래됐어도 후보에 넣어 선택을 풀 수 있게 한다.
+  const feedbackRows = await feedbackLinkOptions({ include: items.flatMap((n) => n.threadIds) });
   const feedback: FeedbackOption[] = feedbackRows.map((f) => ({ ...f, createdAt: f.createdAt.toISOString() }));
 
   return (

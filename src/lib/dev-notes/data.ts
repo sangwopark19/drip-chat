@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, desc, eq, gte, inArray, isNull, lte, notInArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lte, notInArray, or } from "drizzle-orm";
 import type { z } from "zod";
 import { db } from "@/db";
 import { devNoteThreads, devNotes, devRoadmap, feedbackThreads, notifications, user } from "@/db/schema";
@@ -34,6 +34,13 @@ export type PublicDevNote = Awaited<ReturnType<typeof listDevNotes>>["items"][nu
 
 export async function latestDevNote(now = new Date()) {
   const [row] = await db.select(noteColumns).from(devNotes).where(shown(now)).orderBy(desc(devNotes.publishedAt)).limit(1);
+  return row ?? null;
+}
+
+/** 알림·링크로 연 노트 하나 (공개된 것만). 목록 첫 페이지에 없는 오래된 노트도 보여 주려고 따로 읽는다. */
+export async function getDevNote(id: string, now = new Date()) {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const [row] = await db.select(noteColumns).from(devNotes).where(and(eq(devNotes.id, id), shown(now))).limit(1);
   return row ?? null;
 }
 
@@ -80,15 +87,29 @@ export async function adminRoadmap() {
   return db.select().from(devRoadmap).orderBy(asc(devRoadmap.sortOrder), asc(devRoadmap.createdAt));
 }
 
-/** 노트에 연결할 수 있는 최근 피드백 (작성자 이름은 관리자 화면에서만 보인다) */
-export async function feedbackLinkOptions(limit = 80) {
-  return db
-    .select({ id: feedbackThreads.id, title: feedbackThreads.title, category: feedbackThreads.category, createdAt: feedbackThreads.createdAt, owner: user.name })
+const linkColumns = { id: feedbackThreads.id, title: feedbackThreads.title, category: feedbackThreads.category, createdAt: feedbackThreads.createdAt, owner: user.name };
+
+/**
+ * 노트에 연결할 피드백 후보 (작성자 이름은 관리자 화면에서만 보인다).
+ * 최근 limit건에 더해, 이미 노트에 연결된 피드백(include)은 오래됐어도 함께 돌려줘 선택을 풀 수 있게 한다.
+ * search가 있으면 제목·작성자 이름으로 전체 피드백에서 찾는다.
+ */
+export async function feedbackLinkOptions({ limit = 80, search = "", include = [] }: { limit?: number; search?: string; include?: readonly string[] } = {}) {
+  const q = search.trim();
+  const pattern = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const recent = await db
+    .select(linkColumns)
     .from(feedbackThreads)
     .innerJoin(user, eq(user.id, feedbackThreads.ownerId))
+    .where(q ? or(ilike(feedbackThreads.title, pattern), ilike(user.name, pattern)) : undefined)
     .orderBy(desc(feedbackThreads.createdAt))
     .limit(limit);
+  const missing = Array.from(new Set(include)).filter((id) => !recent.some((r) => r.id === id));
+  if (!missing.length) return recent;
+  const extra = await db.select(linkColumns).from(feedbackThreads).innerJoin(user, eq(user.id, feedbackThreads.ownerId)).where(inArray(feedbackThreads.id, missing));
+  return [...extra, ...recent];
 }
+export type FeedbackLinkRow = Awaited<ReturnType<typeof feedbackLinkOptions>>[number];
 
 type DevNoteData = z.output<typeof devNoteSchema>;
 
@@ -123,12 +144,14 @@ export async function saveDevNote(data: DevNoteData, now = new Date()) {
 
     let notified = 0;
     if (data.published && at.getTime() <= now.getTime()) {
-      const pending = await tx
-        .select({ ownerId: feedbackThreads.ownerId })
+      const links = await tx
+        .select({ ownerId: feedbackThreads.ownerId, notifiedAt: devNoteThreads.notifiedAt })
         .from(devNoteThreads)
         .innerJoin(feedbackThreads, eq(feedbackThreads.id, devNoteThreads.threadId))
-        .where(and(eq(devNoteThreads.noteId, id), isNull(devNoteThreads.notifiedAt)));
-      const owners = Array.from(new Set(pending.map((p) => p.ownerId)));
+        .where(eq(devNoteThreads.noteId, id));
+      // 이 노트로 이미 알림을 받은 작성자는 다른 피드백이 새로 연결돼도 다시 알리지 않는다(노트당 작성자 1건).
+      const already = new Set(links.filter((l) => l.notifiedAt).map((l) => l.ownerId));
+      const owners = Array.from(new Set(links.filter((l) => !l.notifiedAt && !already.has(l.ownerId)).map((l) => l.ownerId)));
       if (owners.length) {
         await tx.insert(notifications).values(
           owners.map((userId) => ({
@@ -139,8 +162,11 @@ export async function saveDevNote(data: DevNoteData, now = new Date()) {
             href: devNoteHref(id),
           })),
         );
-        await tx.update(devNoteThreads).set({ notifiedAt: now }).where(and(eq(devNoteThreads.noteId, id), isNull(devNoteThreads.notifiedAt)));
         notified = owners.length;
+      }
+      // 알린 연결과 이미 알린 작성자의 새 연결을 모두 처리한 것으로 표시한다.
+      if (links.some((l) => !l.notifiedAt)) {
+        await tx.update(devNoteThreads).set({ notifiedAt: now }).where(and(eq(devNoteThreads.noteId, id), isNull(devNoteThreads.notifiedAt)));
       }
     }
     return { id, notified };

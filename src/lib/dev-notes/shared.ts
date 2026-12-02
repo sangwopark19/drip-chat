@@ -88,8 +88,11 @@ export const roadmapSchema = z
   });
 export type RoadmapInput = z.input<typeof roadmapSchema>;
 
-/** 개발자 노트 앵커 (#note-<id>). 알림·홈 띠에서 해당 노트로 바로 이동한다. */
-export const devNoteHref = (id: string) => `/dev-notes#note-${id}`;
+/**
+ * 노트 하나로 가는 링크. ?note=가 있으면 목록 첫 페이지 밖의 오래된 노트도 따로 읽어 맨 위에 보여 주고,
+ * #note-<id>로 그 자리까지 스크롤한다(알림·홈 띠).
+ */
+export const devNoteHref = (id: string) => `/dev-notes?note=${id}#note-${id}`;
 
 export function requestedCount(items: readonly DevNoteItem[]) {
   return items.filter((i) => i.requested).length;
