@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lte, notInArray
 import type { z } from "zod";
 import { db } from "@/db";
 import { devNoteThreads, devNotes, devRoadmap, feedbackThreads, notifications, user } from "@/db/schema";
+import { createMemo } from "./memo";
 import {
   DEV_NOTE_STATS_DAYS,
   devNoteHref,
@@ -36,6 +37,17 @@ export async function latestDevNote(now = new Date()) {
   const [row] = await db.select(noteColumns).from(devNotes).where(shown(now)).orderBy(desc(devNotes.publishedAt)).limit(1);
   return row ?? null;
 }
+
+/**
+ * 사이드바 NEW·홈 띠가 쓰는 최근 노트. 모든 페이지(크롤러 포함)가 읽으므로 요청마다 DB에 가지 않고 인스턴스에서 1분 기억한다.
+ * 조회가 실패하면(DB 연결 부족 등) 표시만 숨기고 10초 동안 다시 묻지 않는다. 관리자가 저장하면 그 인스턴스에서는 바로 비운다.
+ */
+export const latestDevNoteMemo = createMemo<PublicDevNote | null>(() => latestDevNote(), {
+  ttlMs: 60_000,
+  failTtlMs: 10_000,
+  fallback: null,
+  label: "dev-notes latest",
+});
 
 /** 알림·링크로 연 노트 하나 (공개된 것만). 목록 첫 페이지에 없는 오래된 노트도 보여 주려고 따로 읽는다. */
 export async function getDevNote(id: string, now = new Date()) {
