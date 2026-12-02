@@ -1517,6 +1517,54 @@ export const notices = pgTable(
   (t) => [index("notices_published_idx").on(t.published, t.publishedAt)],
 ).enableRLS();
 
+/** 개발자 노트 변경 한 줄. kind: new 새 기능 · improve 개선 · fix 고침, requested: 이용자·제작자 의견에서 나온 변경 */
+export type DevNoteItem = { kind: "new" | "improve" | "fix"; text: string; requested: boolean };
+
+/** 개발자 노트(/dev-notes): 이용자에게 보여도 되는 변경만 적는다(쓰면 안 되는 내용은 lib/dev-notes/shared.ts). */
+export const devNotes = pgTable(
+  "dev_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull().default(""),
+    items: jsonb("items").$type<DevNoteItem[]>().notNull().default([]),
+    published: boolean("published").notNull().default(false),
+    publishedAt: timestamp("published_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (t) => [index("dev_notes_published_idx").on(t.published, t.publishedAt)],
+).enableRLS();
+
+/**
+ * 개발자 노트가 반영한 피드백. 노트를 지우면 연결만 지워지고 피드백은 남는다.
+ * 노트가 보이는 상태로 저장될 때 아직 알리지 않은 연결의 작성자에게 '의견이 반영됐어요'를 한 번 보내고 notified_at을 찍는다.
+ */
+export const devNoteThreads = pgTable(
+  "dev_note_threads",
+  {
+    noteId: uuid("note_id").notNull().references(() => devNotes.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id").notNull().references(() => feedbackThreads.id, { onDelete: "cascade" }),
+    notifiedAt: timestamp("notified_at", { withTimezone: true, precision: 3 }),
+  },
+  (t) => [primaryKey({ columns: [t.noteId, t.threadId] }), index("dev_note_threads_thread_idx").on(t.threadId)],
+).enableRLS();
+
+/** 개발자 노트의 '지금 만들고 있어요' 목록. 날짜는 약속하지 않고 상태만 보여 준다. 반영하면 노트를 쓰고 이 항목은 내린다. */
+export const devRoadmap = pgTable(
+  "dev_roadmap",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    status: text("status", { enum: ["reviewing", "planned", "building"] }).notNull().default("reviewing"),
+    requested: boolean("requested").notNull().default(true),
+    visible: boolean("visible").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index("dev_roadmap_visible_idx").on(t.visible, t.sortOrder)],
+).enableRLS();
+
 /**
  * 휴대폰 본인확인 요청과 결과. 업체 결과 원문(이름·생년월일·휴대폰 번호·CI·DI)은 남기지 않는다.
  * 실패·만료 요청은 cron이 30일 뒤 지운다.

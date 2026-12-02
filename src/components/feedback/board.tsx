@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, CheckCheck, ChevronRight, Clock3, Inbox, MessagesSquare } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, CheckCheck, ChevronRight, Clock3, Hammer, Inbox, MessagesSquare } from "lucide-react";
 import { formatDateTime } from "@/components/admin/format";
 import type { FeedbackRow } from "@/lib/feedback/data";
 import { DISCORD_INVITE, FEEDBACK_CATEGORIES, type FeedbackStatus } from "@/lib/feedback/options";
@@ -41,7 +41,7 @@ export function FeedbackEmpty({ title, children }: { title: string; children?: R
   </div>;
 }
 
-export function FeedbackList({ rows, inbox = false }: { rows: FeedbackRow[]; inbox?: boolean }) {
+export function FeedbackList({ rows, inbox = false, shipped }: { rows: FeedbackRow[]; inbox?: boolean; shipped?: ReadonlySet<string> }) {
   return <ul className="divide-y divide-border/70 overflow-hidden rounded-2xl border bg-card">
     {rows.map((row) => (
       <li key={row.id}>
@@ -50,6 +50,7 @@ export function FeedbackList({ rows, inbox = false }: { rows: FeedbackRow[]; inb
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
               <span>{FEEDBACK_CATEGORIES[row.category]}</span>
               {inbox && <><span aria-hidden>·</span><span className="max-w-40 truncate">{row.owner}</span></>}
+              {shipped?.has(row.id) && <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 font-semibold text-primary"><Hammer aria-hidden className="size-3" />개발자 노트에 반영</span>}
             </div>
             <p className="line-clamp-2 break-keep text-sm font-semibold [overflow-wrap:anywhere] sm:line-clamp-1 sm:text-base">{row.title}</p>
             <time dateTime={row.updatedAt.toISOString()} className="text-xs text-muted-foreground">{formatDateTime(row.updatedAt)}</time>

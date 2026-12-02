@@ -10,6 +10,7 @@ import {
   CircleDollarSign,
   Flag,
   Gift,
+  Hammer,
   Hash,
   Image as ImageIcon,
   LayoutDashboard,
@@ -63,6 +64,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: typeo
     label: "홈 구성",
     items: [
       { href: "/admin/notices", label: "공지", icon: Megaphone },
+      { href: "/admin/dev-notes", label: "개발자 노트", icon: Hammer },
       { href: "/admin/banners", label: "배너", icon: PanelsTopLeft },
       { href: "/admin/home-sections", label: "홈 섹션", icon: LayoutList },
       { href: "/admin/coupons", label: "쿠폰", icon: Ticket },

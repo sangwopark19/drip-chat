@@ -3,6 +3,7 @@ import {
   Compass,
   Crown,
   Gem,
+  Hammer,
   Heart,
   ImagePlus,
   Megaphone,
@@ -32,6 +33,7 @@ export const NAV_SECONDARY = [
   { href: "/likes", label: "관심 캐릭터", icon: Heart },
   { href: "/following", label: "팔로잉", icon: UserPlus },
   { href: "/creator-club", label: "제작자 클럽", icon: Crown },
+  { href: "/dev-notes", label: "개발자 노트", icon: Hammer },
   { href: "/notices", label: "공지사항", icon: Megaphone },
   { href: "/feedback", label: "피드백함", icon: MessagesSquare },
 ] as const;
