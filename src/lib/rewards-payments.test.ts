@@ -4,7 +4,8 @@ import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { orders, pointLots, pointTransactions, referrals, user } from "@/db/schema";
+import { betaCreatorRecipients, orders, pointLots, pointTransactions, referrals, user, verification } from "@/db/schema";
+import { claimBetaCreatorCrowns, correctBetaCreatorEmail, hasBetaCreatorGrant, redeemBetaCreatorLink, registerBetaCreatorEmails, sendBetaCreatorLink } from "@/lib/beta-creator-crowns";
 import { REFERRAL_REWARD } from "@/lib/config";
 import { getWallet, grantPoints, partialSpend, refundPoints, spendPoints, InsufficientPointsError } from "@/lib/points";
 import { setSetting } from "@/lib/settings";
@@ -24,6 +25,93 @@ before(async () => {
 });
 after(() => closeDb());
 
+describe("클로즈베타 선정 이메일", () => {
+  test("선정 전 가입·미인증·다른 주소로는 지급하지 않고, 인증한 뒤 동시에 요청해도 한 번 지급한다", async () => {
+    const id = await newUser();
+    const email = `${id}@t.io`;
+    assert.equal(await claimBetaCreatorCrowns(id, email), false);
+    await db.update(user).set({ emailVerified: false }).where(eq(user.id, id));
+    assert.deepEqual(await registerBetaCreatorEmails([email.toUpperCase(), email]), { total: 1, complete: 0, granted: 0 });
+    await db.update(user).set({ emailVerified: true }).where(eq(user.id, id));
+    const other = await newUser();
+    assert.equal(await claimBetaCreatorCrowns(other, email), false);
+    const results = await Promise.all([claimBetaCreatorCrowns(id, email), claimBetaCreatorCrowns(id, email)]);
+    assert.equal(results.filter(Boolean).length, 1);
+    assert.deepEqual(await registerBetaCreatorEmails([email]), { total: 1, complete: 1, granted: 0 });
+    const [lot] = await db.select().from(pointLots).where(eq(pointLots.userId, id));
+    assert.deepEqual([lot.kind, lot.amount, lot.expiresAt], ["dev", 30_000, null]);
+    await db.delete(user).where(eq(user.id, id));
+    await db.update(user).set({ email }).where(eq(user.id, other));
+    assert.equal(await claimBetaCreatorCrowns(other, email), false);
+  });
+
+  test("기존 인증 계정은 명단 등록 때 지급하며 수동으로 받은 개발용만 기지급으로 인정한다", async () => {
+    const manual = await newUser();
+    const bonus = await newUser();
+    await grantPoints(manual, 30_000, "admin", "운영자 지급(개발용): 제작자 크라운", { kind: "dev" });
+    await db.update(user).set({ emailVerified: false }).where(eq(user.id, manual));
+    await grantPoints(bonus, 30_000, "admin", "운영자 지급(보너스): 제작자 크라운", { kind: "bonus" });
+    assert.deepEqual(await registerBetaCreatorEmails([`${manual}@t.io`, `${bonus}@t.io`]), { total: 2, complete: 2, granted: 1 });
+    assert.equal((await getWallet(manual)).dev, 30_000);
+    assert.equal((await getWallet(bonus)).dev, 30_000);
+    const [record] = await db.select().from(betaCreatorRecipients).where(eq(betaCreatorRecipients.grantedUserId, manual));
+    assert.ok(record.grantedAt);
+  });
+
+  test("다른 로그인 주소의 수령 링크는 요청 계정만 쓸 수 있고 정정·만료·기지급을 구분한다", async () => {
+    const actor = await newUser();
+    const other = await newUser();
+    const application = "first-application@example.test";
+    const corrected = "corrected-application@example.test";
+    const second = "second-application@example.test";
+    await registerBetaCreatorEmails([application, second]);
+    const sent: string[] = [];
+    const realFetch = globalThis.fetch;
+    const oldKey = process.env.RESEND_API_KEY;
+    process.env.RESEND_API_KEY = "fixture-mail";
+    globalThis.fetch = async (url, init) => {
+      assert.equal(String(url), "https://api.resend.com/emails");
+      const mail = JSON.parse(String(init?.body));
+      const token = /#claim=([A-Za-z0-9_-]{43})/.exec(mail.html)?.[1];
+      assert.ok(token);
+      sent.push(token);
+      return Response.json({ id: "fixture" });
+    };
+    try {
+      await sendBetaCreatorLink(actor, "not-selected@example.test");
+      assert.equal(sent.length, 0);
+      await sendBetaCreatorLink(actor, application);
+      assert.equal(await correctBetaCreatorEmail(application, corrected), true);
+      assert.equal(await correctBetaCreatorEmail(application, corrected), true);
+      assert.deepEqual(await registerBetaCreatorEmails([application]), { total: 0, complete: 0, granted: 0 });
+      assert.equal(await redeemBetaCreatorLink(actor, sent[0]), false);
+      assert.equal(await correctBetaCreatorEmail(corrected, second), false);
+      await sendBetaCreatorLink(actor, corrected);
+      const valid = sent.at(-1)!;
+      assert.equal(await redeemBetaCreatorLink(other, valid), false);
+      assert.equal(await hasBetaCreatorGrant(actor), false);
+      const claims = await Promise.all([redeemBetaCreatorLink(actor, valid), redeemBetaCreatorLink(actor, valid)]);
+      assert.equal(claims.filter(Boolean).length, 1);
+      assert.equal(await hasBetaCreatorGrant(actor), true);
+      assert.equal((await getWallet(actor)).dev, 30_000);
+      assert.equal(await correctBetaCreatorEmail(corrected, application), false);
+      await sendBetaCreatorLink(actor, second);
+      assert.equal(sent.length, 2);
+      await sendBetaCreatorLink(other, second);
+      await db.update(verification).set({ expiresAt: new Date(0) }).where(eq(verification.identifier, "beta-creator-link:" + other));
+      assert.equal(await redeemBetaCreatorLink(other, sent.at(-1)!), false);
+      await grantPoints(other, 30_000, "admin", "운영자 지급(개발용): 제작자 크라운", { kind: "dev" });
+      await sendBetaCreatorLink(other, second);
+      assert.equal(await redeemBetaCreatorLink(other, sent.at(-1)!), true);
+      assert.equal((await getWallet(other)).dev, 30_000);
+    } finally {
+      globalThis.fetch = realFetch;
+      if (oldKey === undefined) delete process.env.RESEND_API_KEY;
+      else process.env.RESEND_API_KEY = oldKey;
+    }
+  });
+});
+
 async function newUser() {
   const id = `u_${nanoid(10)}`;
   await db.insert(user).values({ id, name: `테스터${id.slice(-3)}`, email: `${id}@t.io`, emailVerified: true });
@@ -40,7 +128,7 @@ async function pendingCharge(userId: string, productId: string, amount: number, 
 const referralGrants = async (userId: string) =>
   (await db.select().from(pointTransactions).where(and(eq(pointTransactions.userId, userId), eq(pointTransactions.type, "referral")))).length;
 
-describe("개발용 드립 (작가 지원)", () => {
+describe("개발용 드립 (제작자 지원)", () => {
   test("대화·이미지(paidOnly)에는 쓰이고 후원(cashOnly)에는 쓰이지 않으며, 거래 원장에는 보너스 몫으로 남는다", async () => {
     const id = await newUser();
     await grantPoints(id, 300, "admin", "개발용", { kind: "dev", expiresInDays: 60 });

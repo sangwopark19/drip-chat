@@ -3,12 +3,14 @@ import {
   type AnyPgColumn,
   bigint,
   boolean,
+  customType,
   index,
   integer,
   jsonb,
   numeric,
   pgTable,
   primaryKey,
+  serial,
   text,
   timestamp,
   uniqueIndex,
@@ -44,19 +46,31 @@ export const user = pgTable("user", {
   role: text("role").notNull().default("user"),
   bio: text("bio").notNull().default(""),
   points: integer("points").notNull().default(0),
-  /** 실제 본인인증 연동 전까지는 관리자만 설정할 수 있다 */
+  /**
+   * 휴대폰 본인확인 전환 전 관리자 승인 표시. 법정 확인 수단이 아니라 성인 판정에 쓰지 않는다(adultVerifiedAt 참고).
+   * 전환이 끝나면 지운다.
+   */
   adultVerified: boolean("adult_verified").notNull().default(false),
   showAdult: boolean("show_adult").notNull().default(false),
+  /**
+   * 마지막으로 휴대폰 본인확인으로 만 19세 이상임을 확인한 시각. 확인 후 1년까지만 성인으로 본다
+   * (청소년보호법 시행령 제17조제2항, lib/identity/policy.ts)
+   */
+  adultVerifiedAt: timestamp("adult_verified_at", { withTimezone: true, precision: 3 }),
+  /** 본인확인 중복가입확인정보(DI)를 서버 비밀값으로 해시한 값. 한 사람이 여러 계정을 성인 인증하지 못하게 한다 */
+  identityHash: text("identity_hash").unique(),
+  /** identityHash를 만든 본인확인 업체. DI는 업체(사이트 계약)마다 달라 같은 업체끼리만 대조한다 */
+  identityProvider: text("identity_provider"),
   /** @deprecated 2026-10 BL·HL 전환 전 추천 성향(all | female | male). preferredPairing을 쓴다 */
   preferredGender: text("preferred_gender").notNull().default("all"),
   /** 추천 관계 장르: all | bl | hl | gl (lib/pairing.ts) */
   preferredPairing: text("preferred_pairing").notNull().default("all"),
-  /** 크리에이터 수익(스타) 잔액 */
+  /** 제작자 수익(스타) 잔액 */
   stars: integer("stars").notNull().default(0),
-  /** 크리에이터 클럽 등급 (lib/creator.ts CREATOR_GRADES) */
+  /** 제작자 클럽 등급 (lib/creator.ts CREATOR_GRADES) */
   creatorGrade: text("creator_grade").notNull().default("none"),
   /**
-   * 파운딩 크리에이터(정책안 v2.8 3.6, lib/founding.ts): '' 아님 | active | resting(3개월 연속 활동 없음, 다시 활동하면 다음 달 1일 복구)
+   * 파운딩 제작자(정책안 v2.8 3.6, lib/founding.ts): '' 아님 | active | resting(3개월 연속 활동 없음, 다시 활동하면 다음 달 1일 복구)
    * | revoked(중대 위반 제재). active일 때만 배분율 +3%p(2026-11-06 최소 정산액 면제는 없앰)
    */
   foundingStatus: text("founding_status").notNull().default(""),
@@ -82,6 +96,8 @@ export const user = pgTable("user", {
   /** 닉네임 옆에 보여줄 대표 배지 ID */
   representativeBadge: text("representative_badge"),
   referralCode: text("referral_code").unique(),
+  /** 가입할 때 들고 온 유입 코드(마케팅 링크 ?ref=<코드>, lib/signup-ref.ts). 한 번만 남기고 바꾸지 않는다. 없으면 빈 글 */
+  signupRef: text("signup_ref").notNull().default(""),
   marketingConsent: boolean("marketing_consent").notNull().default(false),
   /** 알림 종류별 수신 여부. 키가 없으면 수신 */
   notificationPrefs: jsonb("notification_prefs").$type<Record<string, boolean>>().notNull().default({}),
@@ -251,6 +267,8 @@ export type CharacterChatSettings = {
   modelConfig?: CharacterModelConfig;
   /** 로어북 적용 개수: 사용자가 늘릴 수 있는 상한 (5~LOREBOOK_MAX_LIMIT) */
   lorebookMax?: number;
+  /** 이번 사용자 메시지에서 일치한 항목을 먼저 적용한다. 이전 작품은 목록 순서가 기본이다. */
+  prioritizeUserKeywords?: boolean;
   /** @deprecated 2026-10-30 전 답변 길이 단계(1~4). 새 코드는 modelConfig를 쓰고, 이전 코드로 되돌릴 때만 읽힌다 */
   outputLevel?: number;
   /** @deprecated 2026-10-30 전 생각 수준(none·low·medium·high) */
@@ -299,7 +317,7 @@ export const characters = pgTable(
     pairing: text("pairing").notNull().default(""),
     isAdult: boolean("is_adult").notNull().default(false),
     isOfficial: boolean("is_official").notNull().default(false),
-    /** 드립 단독 공개 작품 (크리에이터 수익 배분율 +6%p, 전체 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
+    /** 드립 단독 공개 작품 (제작자 수익 배분율 +6%p, 전체 공개 후 30일은 +5%p 더, lib/creator-rates.ts) */
     isExclusive: boolean("is_exclusive").notNull().default(false),
     /** 2차 창작 등 비상업 작품: 보너스 드립·무료 모델로만 대화할 수 있다 */
     nonCommercial: boolean("non_commercial").notNull().default(false),
@@ -453,7 +471,7 @@ export const contentBlocks = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.kind, t.value] })],
 ).enableRLS();
 
-/** 크리에이터 게시글 */
+/** 제작자 게시글 */
 export const posts = pgTable(
   "posts",
   {
@@ -540,7 +558,7 @@ export const characterDrafts = pgTable(
 
 /**
  * 공개 중인 캐릭터를 수정 등록할 때 남기는 업데이트 기록 (투킷 '업데이트 버전 확인', 2026-10-30).
- * fields는 바뀐 항목 키(lib/validation/character.ts의 UPDATE_FIELD_LABELS), comment는 크리에이터 코멘트.
+ * fields는 바뀐 항목 키(lib/validation/character.ts의 UPDATE_FIELD_LABELS), comment는 제작자 코멘트.
  */
 export const characterUpdates = pgTable(
   "character_updates",
@@ -685,7 +703,7 @@ export const messages = pgTable(
     audio: jsonb("audio").$type<{ url: string; hash: string } | null>(),
     modelId: text("model_id"),
     cost: integer("cost").notNull().default(0),
-    /** cost 중 유료 드립으로 결제된 몫 (크리에이터 수익 정산 기준) */
+    /** cost 중 유료 드립으로 결제된 몫 (제작자 수익 정산 기준) */
     paidCost: integer("paid_cost").notNull().default(0),
     /** 사용자가 내용을 직접 고친 시각 (신고 검토 때 원본이 아님을 표시) */
     editedAt: timestamp("edited_at", { withTimezone: true, precision: 3 }),
@@ -955,12 +973,33 @@ export const pointTransactions = pgTable(
     /** lib/points.ts PointTxType */
     type: text("type").notNull(),
     description: text("description").notNull().default(""),
-    /** 캐릭터 대화에 쓰거나 돌려받은 드립이면 그 캐릭터 (크리에이터 수익 정산 기준) */
+    /** 캐릭터 대화에 쓰거나 돌려받은 드립이면 그 캐릭터 (제작자 수익 정산 기준) */
     characterId: uuid("character_id").references((): AnyPgColumn => characters.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("point_tx_user_idx").on(t.userId, t.createdAt), index("point_tx_character_idx").on(t.characterId, t.createdAt)],
 ).enableRLS();
+
+/** 고객용 거래 명세의 정정. 잔액이 null이면 상계한 두 거래를 숨기고, 그 사이 거래에는 정정된 표시 잔액을 쓴다. */
+export const pointHistoryCorrections = pgTable("point_history_corrections", {
+  transactionId: uuid("transaction_id").primaryKey().references(() => pointTransactions.id, { onDelete: "cascade" }),
+  displayBalanceAfter: integer("display_balance_after"),
+}).enableRLS();
+
+/** 선정 주소는 해시로 대조한다. 탈퇴해도 지급 시각은 남아 같은 주소의 재가입으로 다시 받을 수 없다. */
+export const betaCreatorRecipients = pgTable("beta_creator_recipients", {
+  emailHash: text("email_hash").primaryKey(),
+  grantedUserId: text("granted_user_id").unique().references(() => user.id, { onDelete: "set null" }),
+  grantedAt: timestamp("granted_at", { withTimezone: true, precision: 3 }),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+}).enableRLS();
+
+/** 정정 전 선정 주소. 원본 신청서를 다시 등록해도 한 신청이 두 건으로 늘어나지 않는다. */
+export const betaCreatorEmailCorrections = pgTable("beta_creator_email_corrections", {
+  previousHash: text("previous_hash").primaryKey(),
+  correctedHash: text("corrected_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+}).enableRLS();
 
 /**
  * 드립 묶음. paid(충전)는 만료가 없고, bonus(출석·이벤트·쿠폰)는 만료될 수 있다.
@@ -1060,7 +1099,7 @@ export const referrals = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
     /** 가입자가 첫 실결제를 해 보상을 준 시각. 2026-11 전 등록분은 그때 바로 받았으므로 created_at으로 채운다(마이그레이션) */
     rewardedAt: timestamp("rewarded_at", { withTimezone: true, precision: 3 }),
-    /** 팬 유입 보상(정책안 v2.8 3.4) 기간 끝. 추천인이 크리에이터면 첫 실결제 때 6개월 뒤로 정하고, 그때까지 결제액의 5%를 플로린으로 준다 */
+    /** 팬 유입 보상(정책안 v2.8 3.4) 기간 끝. 추천인이 제작자면 첫 실결제 때 6개월 뒤로 정하고, 그때까지 결제액의 5%를 플로린으로 준다 */
     fanUntil: timestamp("fan_until", { withTimezone: true, precision: 3 }),
   },
   (t) => [index("referrals_referrer_idx").on(t.referrerId)],
@@ -1166,9 +1205,9 @@ export const autoRecharges = pgTable("auto_recharges", {
   ...timestamps,
 }).enableRLS();
 
-// ── 크리에이터 수익 ─────────────────────────────────────────────────────
+// ── 제작자 수익 ─────────────────────────────────────────────────────
 
-/** 스타(크리에이터 수익) 거래 내역 */
+/** 스타(제작자 수익) 거래 내역 */
 export const starTransactions = pgTable(
   "star_transactions",
   {
@@ -1213,7 +1252,7 @@ export const creatorEarnings = pgTable(
 ).enableRLS();
 
 /**
- * 첫 공개 지원금(정책안 v2.8 크리에이터 혜택 5.1·5.2, lib/creator-grants.ts) 지급 기록. 캐릭터마다 종류별로 한 번만 준다.
+ * 첫 공개 지원금(정책안 v2.8 제작자 혜택 5.1·5.2, lib/creator-grants.ts) 지급 기록. 캐릭터마다 종류별로 한 번만 준다.
  * kind: first(공개 14일 안 조건 달성) | perf_1(60일 유료 사용 50만) | perf_2(150만). stars는 그 단계에 실제로 준 스타.
  */
 export const creatorGrants = pgTable(
@@ -1249,7 +1288,7 @@ export const clubRewards = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.key] })],
 ).enableRLS();
 
-/** 후원: 사용자가 드립으로 크리에이터를 응원한다 */
+/** 후원: 사용자가 드립으로 제작자를 응원한다 */
 export const donations = pgTable(
   "donations",
   {
@@ -1395,6 +1434,53 @@ export const reports = pgTable(
   ],
 ).enableRLS();
 
+export const feedbackThreads = pgTable(
+  "feedback_threads",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: text("owner_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    category: text("category", { enum: ["idea", "bug", "creation", "other"] }).notNull(),
+    title: text("title").notNull(),
+    status: text("status", { enum: ["waiting", "answered"] }).notNull().default("waiting"),
+    ...timestamps,
+  },
+  (t) => [
+    index("feedback_threads_owner_idx").on(t.ownerId, t.updatedAt),
+    index("feedback_threads_status_idx").on(t.status, t.updatedAt),
+    index("feedback_threads_recent_idx").on(t.updatedAt),
+  ],
+).enableRLS();
+
+export const feedbackMessages = pgTable(
+  "feedback_messages",
+  {
+    id: serial("id").primaryKey(),
+    threadId: uuid("thread_id").notNull().references(() => feedbackThreads.id, { onDelete: "cascade" }),
+    requestId: uuid("request_id").notNull(),
+    authorId: text("author_id").references(() => user.id, { onDelete: "set null" }),
+    staff: boolean("staff").notNull(),
+    body: text("body").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("feedback_messages_request_idx").on(t.threadId, t.requestId)],
+).enableRLS();
+
+// 첨부 원본은 공개 미디어 저장소에 올리지 않는다. 대화와 한 트랜잭션에 저장하고 내려받을 때만 읽는다.
+const bytea = customType<{ data: Uint8Array }>({ dataType: () => "bytea" });
+export const feedbackAttachments = pgTable(
+  "feedback_attachments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    messageId: integer("message_id").notNull().references(() => feedbackMessages.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    name: text("name").notNull(),
+    contentType: text("content_type").notNull(),
+    size: integer("size").notNull(),
+    bytes: bytea("bytes").notNull(),
+  },
+  (t) => [index("feedback_attachments_message_idx").on(t.messageId, t.position)],
+).enableRLS();
+
 export const notifications = pgTable(
   "notifications",
   {
@@ -1431,7 +1517,91 @@ export const notices = pgTable(
   (t) => [index("notices_published_idx").on(t.published, t.publishedAt)],
 ).enableRLS();
 
-/** 성인 인증 신청. 본인인증 연동 전까지 운영자가 확인 후 승인한다 */
+/** 개발자 노트 변경 한 줄. kind: new 새 기능 · improve 개선 · fix 고침, requested: 이용자·제작자 의견에서 나온 변경 */
+export type DevNoteItem = { kind: "new" | "improve" | "fix"; text: string; requested: boolean };
+
+/** 개발자 노트(/dev-notes): 이용자에게 보여도 되는 변경만 적는다(쓰면 안 되는 내용은 lib/dev-notes/shared.ts). */
+export const devNotes = pgTable(
+  "dev_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull().default(""),
+    items: jsonb("items").$type<DevNoteItem[]>().notNull().default([]),
+    published: boolean("published").notNull().default(false),
+    publishedAt: timestamp("published_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    ...timestamps,
+  },
+  (t) => [index("dev_notes_published_idx").on(t.published, t.publishedAt)],
+).enableRLS();
+
+/**
+ * 개발자 노트가 반영한 피드백. 노트를 지우면 연결만 지워지고 피드백은 남는다.
+ * 노트가 보이는 상태로 저장될 때 아직 알리지 않은 연결의 작성자에게 '의견이 반영됐어요'를 한 번 보내고 notified_at을 찍는다.
+ */
+export const devNoteThreads = pgTable(
+  "dev_note_threads",
+  {
+    noteId: uuid("note_id").notNull().references(() => devNotes.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id").notNull().references(() => feedbackThreads.id, { onDelete: "cascade" }),
+    notifiedAt: timestamp("notified_at", { withTimezone: true, precision: 3 }),
+  },
+  (t) => [primaryKey({ columns: [t.noteId, t.threadId] }), index("dev_note_threads_thread_idx").on(t.threadId)],
+).enableRLS();
+
+/** 개발자 노트의 '지금 만들고 있어요' 목록. 날짜는 약속하지 않고 상태만 보여 준다. 반영하면 노트를 쓰고 이 항목은 내린다. */
+export const devRoadmap = pgTable(
+  "dev_roadmap",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    status: text("status", { enum: ["reviewing", "planned", "building"] }).notNull().default("reviewing"),
+    requested: boolean("requested").notNull().default(true),
+    visible: boolean("visible").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index("dev_roadmap_visible_idx").on(t.visible, t.sortOrder)],
+).enableRLS();
+
+/**
+ * 휴대폰 본인확인 요청과 결과. 업체 결과 원문(이름·생년월일·휴대폰 번호·CI·DI)은 남기지 않는다.
+ * 실패·만료 요청은 cron이 30일 뒤 지운다.
+ */
+export const identityVerifications = pgTable(
+  "identity_verifications",
+  {
+    /** 업체에 넘기는 요청 번호(무작위) */
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** 본인확인 업체 (lib/identity/providers.ts) */
+    provider: text("provider").notNull(),
+    /** adult(처음 성인 인증) | reverify(1년 재확인) */
+    purpose: text("purpose").notNull(),
+    /** requested | verified | minor | duplicate | mismatch | cancelled | failed | expired */
+    status: text("status").notNull().default("requested"),
+    /** 업체 거래 식별값(NICE transaction_id 등). 기록·문의용(결과 주소의 요청 번호로 요청을 찾는다) */
+    providerTxId: text("provider_tx_id"),
+    /** 업체 결과를 조회·복호화할 요청별 값(NICE: transaction_id·접근 토큰·ticket·iterators). 끝나면 지운다 */
+    secret: text("secret"),
+    /** 끝난 뒤 돌아갈 화면 */
+    returnTo: text("return_to").notNull().default("/settings/safety"),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true, precision: 3 }),
+  },
+  (t) => [
+    index("identity_verifications_user_idx").on(t.userId, t.createdAt),
+    index("identity_verifications_status_idx").on(t.status, t.createdAt),
+    uniqueIndex("identity_verifications_provider_tx_idx").on(t.provider, t.providerTxId),
+  ],
+).enableRLS();
+
+/**
+ * 성인 인증 신청(휴대폰 본인확인 전환 전 방식). 새 신청은 받지 않고, 전환 뒤 30일이 지나면 표를 지운다.
+ */
 export const adultVerifications = pgTable(
   "adult_verifications",
   {

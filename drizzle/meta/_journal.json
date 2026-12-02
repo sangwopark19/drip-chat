@@ -120,6 +120,48 @@
       "when": 1794300120995,
       "tag": "0016_storage_deletions",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1794358610588,
+      "tag": "0017_identity_verification",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795673874997,
+      "tag": "0018_signup_ref",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795756811998,
+      "tag": "0019_private_feedback",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795761239259,
+      "tag": "0020_beta_creator_crowns",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795764763487,
+      "tag": "0021_beta_creator_email_corrections",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796193725734,
+      "tag": "0022_dev_notes",
+      "breakpoints": true
     }
   ]
 }

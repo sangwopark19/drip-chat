@@ -26,10 +26,11 @@ import { kstDay, shiftDay } from "@/lib/points";
 import { coverImageUrl, listCharacters } from "@/lib/queries/characters";
 import { badgeView, gradeView, userBlockState } from "@/lib/queries/social";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
+import { isAdultContentVisible } from "@/lib/settings";
 
 const kstStart = (day: string) => new Date(`${day}T00:00:00+09:00`);
 
-// ── 크리에이터 프로필 ──────────────────────────────────────────────────
+// ── 제작자 프로필 ──────────────────────────────────────────────────
 
 export type CreatorProfileData = {
   id: string;
@@ -61,7 +62,7 @@ export async function getCreatorProfile(id: string, viewer: CurrentUser | null) 
       supporterBadge: user.supporterBadge,
     })
     .from(user)
-    // 탈퇴 대기 중인 계정과 탈퇴한 크리에이터 시스템 계정은 프로필을 보여 주지 않는다.
+    // 탈퇴 대기 중인 계정과 탈퇴한 제작자 시스템 계정은 프로필을 보여 주지 않는다.
     .where(and(eq(user.id, id), isNull(user.deletionRequestedAt), ne(user.id, WITHDRAWN_CREATOR_ID)));
   if (!creator) return null;
 
@@ -134,10 +135,12 @@ export type PostView = {
 
 export async function listCreatorPosts(authorId: string, viewer: CurrentUser | null, limit = 50): Promise<PostView[]> {
   await connection();
+  // 사이트가 성인 콘텐츠를 숨기는 중이면 작성자가 아닌 사람에게는 성인 게시글을 '성인 게시글' 안내 없이 아예 빼고 보여 준다.
+  const excludeAdult = viewer?.id !== authorId && !(await isAdultContentVisible());
   const rows = await db
     .select()
     .from(posts)
-    .where(eq(posts.authorId, authorId))
+    .where(and(eq(posts.authorId, authorId), excludeAdult ? eq(posts.isAdult, false) : undefined))
     .orderBy(desc(posts.pinned), desc(posts.createdAt))
     .limit(limit);
   if (!rows.length) return [];
@@ -181,9 +184,13 @@ export async function listCreatorPosts(authorId: string, viewer: CurrentUser | n
   });
 }
 
-export async function countCreatorPosts(authorId: string) {
+/** excludeAdult: 성인 게시글을 빼고 센다 (사이트가 성인 콘텐츠를 숨기는 중, 작성자가 아닌 사람이 볼 때) */
+export async function countCreatorPosts(authorId: string, opts: { excludeAdult?: boolean } = {}) {
   await connection();
-  const [row] = await db.select({ value: count() }).from(posts).where(eq(posts.authorId, authorId));
+  const [row] = await db
+    .select({ value: count() })
+    .from(posts)
+    .where(and(eq(posts.authorId, authorId), opts.excludeAdult ? eq(posts.isAdult, false) : undefined));
   return row?.value ?? 0;
 }
 
@@ -268,7 +275,7 @@ export async function listPostComments(opts: {
   });
 }
 
-// ── 크리에이터 클럽 ────────────────────────────────────────────────────
+// ── 제작자 클럽 ────────────────────────────────────────────────────
 
 export async function listOfficialCreators(viewer: CurrentUser | null, limit = 30) {
   await connection();
@@ -588,7 +595,7 @@ function toDonationItem(r: {
   };
 }
 
-// ── 크리에이터 클럽: 파운딩·팬 유입·IP 트랙 (정책안 v2.8) ───────────────────
+// ── 제작자 클럽: 파운딩·팬 유입·IP 트랙 (정책안 v2.8) ───────────────────
 
 /** 파운딩 상태와 최근 90일 활동 여부 (lib/founding.ts) */
 export async function getFoundingInfo(userId: string) {
@@ -629,7 +636,7 @@ export async function getFanStats(userId: string) {
 
 /**
  * ICONS IP 사업화 트랙 진입 조건(정책안 v2.8 3.3): 3개월 연속 모두 채워야 한다.
- * 2026-11-06 클로즈베타 크리에이터 모집 자료 값으로 올렸다(좋아요 5,000 → 10,000, 월 유료 크라운 50만 → 1,000만, 대화 이용자 500명은 그대로).
+ * 2026-11-06 클로즈베타 제작자 모집 자료 값으로 올렸다(좋아요 5,000 → 10,000, 월 유료 크라운 50만 → 1,000만, 대화 이용자 500명은 그대로).
  */
 export const IP_TRACK_GOALS = { likes: 10_000, paidSpent: 10_000_000, chatUsers: 500 } as const;
 

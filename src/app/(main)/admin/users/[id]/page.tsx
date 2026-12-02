@@ -7,7 +7,16 @@ import { ActionButton } from "@/components/admin/action-button";
 import { formatDateTime, formatDay, num } from "@/components/admin/format";
 import { SuspendButton } from "@/components/admin/suspend-button";
 import { AdminSection, AdminSkeleton, EmptyState, Panel, Pill, TableFrame } from "@/components/admin/ui";
-import { AdultSwitch, ClubTierSelect, FieldRow, FoundingSelect, GradeSelect, PointAdjustForm, RoleSelect, StarAdjustForm } from "@/components/admin/user-admin-controls";
+import {
+  AdultRevokeButton,
+  ClubTierSelect,
+  FieldRow,
+  FoundingSelect,
+  GradeSelect,
+  PointAdjustForm,
+  RoleSelect,
+  StarAdjustForm,
+} from "@/components/admin/user-admin-controls";
 import { GradeBadge } from "@/components/badges/user-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -15,6 +24,7 @@ import { revokeUserSessions, suspendUser, unsuspendUser } from "@/lib/actions/ad
 import { REPORT_STATUS_LABEL } from "@/lib/actions/admin-options";
 import { FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { CREATOR_GRADES, gradeInfo } from "@/lib/creator";
+import { adultVerificationExpiresAt, isAdultVerificationValid } from "@/lib/identity/policy";
 import { isSuspended, REPORT_TARGET_LABEL, reportReasonLabel, type ReportTarget } from "@/lib/moderation";
 import { adminUserDetail } from "@/lib/queries/admin";
 import { realPaymentsOpen } from "@/lib/payments";
@@ -74,6 +84,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
   const { user: u, wallet, stats } = detail;
   const visits = await analyticsUserSummary(u.id);
   const suspended = isSuspended(u);
+  const adultValid = isAdultVerificationValid(u.adultVerifiedAt);
   const isSelf = u.id === admin.id;
 
   return (
@@ -88,7 +99,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             <h1 className="text-xl font-bold">{u.name}</h1>
             {u.role === "admin" && <Pill tone="primary">관리자</Pill>}
             {suspended ? <Pill tone="danger">이용 정지</Pill> : <Pill tone="success">정상</Pill>}
-            {u.adultVerified && <Pill tone="info">성인 인증</Pill>}
+            {adultValid && <Pill tone="info">성인 인증</Pill>}
             <GradeBadge grade={{ id: u.creatorGrade, label: gradeInfo(u.creatorGrade).label }} />
           </div>
           <p className="truncate text-sm text-muted-foreground">
@@ -99,7 +110,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
           </p>
         </div>
         <Link href={`/creator/${u.id}`} className="text-sm text-primary hover:underline">
-          크리에이터 페이지
+          제작자 페이지
         </Link>
       </div>
 
@@ -129,7 +140,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
           <div className="flex flex-col gap-1">
             <h2 className="text-base font-semibold">{STAR_NAME}</h2>
             <p className="text-2xl font-bold tabular-nums">{num(u.stars)}</p>
-            <p className="text-xs text-muted-foreground">크리에이터 수익 잔액이에요.</p>
+            <p className="text-xs text-muted-foreground">제작자 수익 잔액이에요.</p>
           </div>
           <StarAdjustForm userId={u.id} />
         </Panel>
@@ -143,14 +154,18 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             <FieldRow
               label="성인 인증"
               hint={
-                detail.adultRequest
-                  ? `최근 신청: ${detail.adultRequest.birthYear}년생 · ${detail.adultRequest.status === "pending" ? "대기" : detail.adultRequest.status === "approved" ? "승인" : "반려"}`
-                  : "신청 내역 없음"
+                adultValid && u.adultVerifiedAt
+                  ? `휴대폰 본인확인 ${formatDateTime(u.adultVerifiedAt)} · ${formatDateTime(adultVerificationExpiresAt(u.adultVerifiedAt))}까지`
+                  : u.adultVerifiedAt
+                    ? `만료됨 (${formatDateTime(adultVerificationExpiresAt(u.adultVerifiedAt))})`
+                    : detail.identityRequest
+                      ? `최근 본인확인 요청: ${formatDateTime(detail.identityRequest.createdAt)} · ${detail.identityRequest.status}`
+                      : "본인확인 내역 없음"
               }
             >
-              <AdultSwitch userId={u.id} verified={u.adultVerified} />
+              <AdultRevokeButton userId={u.id} verified={adultValid} />
             </FieldRow>
-            <FieldRow label="크리에이터 등급" hint="오리지널 등급은 자동 갱신으로 바뀌지 않아요">
+            <FieldRow label="제작자 등급" hint="오리지널 등급은 자동 갱신으로 바뀌지 않아요">
               <GradeSelect userId={u.id} grade={u.creatorGrade} grades={CREATOR_GRADES.map((g) => ({ id: g.id, label: g.label }))} />
             </FieldRow>
             <FieldRow label="아른 클럽" hint={u.clubGrace ? "유예 중 (다음 심사에서 못 미치면 한 단계 내려가요)" : "최근 90일 실결제 기준 · 대공은 초청"}>

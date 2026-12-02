@@ -57,19 +57,30 @@ export function clipToChars(text: string, maxChars: number) {
 }
 
 const PLOT_HEADING = /^(#{1,6}\s*|\*\*\s*)?줄거리/;
+const AGREEMENTS_HEADING = /^(#{1,6}\s*|\*\*\s*)?합의와 제약/;
 const ANY_HEADING = /^(#{1,6}\s|\*\*[^*]+\*\*\s*$)/;
+
+/** 모델이 부분 순서를 바꿔 써도, 마지막 길이 축소에서 합의와 제약을 먼저 남긴다. */
+function prioritizeAgreements(text: string) {
+  const lines = text.split("\n");
+  const at = lines.findIndex((line) => AGREEMENTS_HEADING.test(line.trim()));
+  if (at <= 0) return text;
+  let end = lines.findIndex((line, i) => i > at && ANY_HEADING.test(line.trim()));
+  if (end < 0) end = lines.length;
+  return [...lines.slice(at, end), "", ...lines.slice(0, at), ...lines.slice(end)].join("\n").trim();
+}
 
 /**
  * 메모리북을 글자 수 상한에 맞춘다. 넘치면 '줄거리' 부분의 앞쪽(오래된) 줄부터 뺀다.
- * 고정 사실과 최근 사건이 남는다(끝을 자르면 시간순 줄거리의 최근 사건이 사라진다).
- * 줄거리 부분이 없거나 줄거리를 다 빼도 넘치면 clipToChars로 자른다.
+ * 그래도 넘치면 합의한 순서·조건을 먼저 남기고 나머지를 줄 끝에서 자른다.
+ * 합의 부분 자체가 상한보다 길면 그 부분도 clipToChars의 제한을 받는다.
  */
 export function fitMemoryBook(text: string, maxChars: number) {
   const t = text.trim();
   if (t.length <= maxChars) return t;
   const lines = t.split("\n");
   const plotAt = lines.findIndex((l) => PLOT_HEADING.test(l.trim()));
-  if (plotAt < 0) return clipToChars(t, maxChars);
+  if (plotAt < 0) return clipToChars(prioritizeAgreements(t), maxChars);
   let plotEnd = lines.findIndex((l, i) => i > plotAt && ANY_HEADING.test(l.trim()));
   if (plotEnd < 0) plotEnd = lines.length;
   const head = lines.slice(0, plotAt + 1);
@@ -78,16 +89,19 @@ export function fitMemoryBook(text: string, maxChars: number) {
   const joined = () => [...head, ...plot, ...tail].join("\n").trim();
   while (plot.length && joined().length > maxChars) plot.shift();
   while (plot.length && !plot[0].trim()) plot.shift();
-  return clipToChars(joined(), maxChars);
+  return clipToChars(prioritizeAgreements(joined()), maxChars);
 }
 
-/** 메모리북 갱신 지시: 기존 메모리북과 새 대화를 합쳐 '고정 사실'과 '줄거리'로 다시 정리한다. */
+/** 메모리북 갱신 지시: 합의한 순서·조건을 일회성 줄거리와 분리해 보존한다. */
 export function memoryBookInstruction(previous: string, maxChars: number) {
   return [
     `아래 [기존 메모리북]과 [새 대화]를 합쳐 ${summaryTargetChars(maxChars).toLocaleString()}자 안팎(최대 ${maxChars.toLocaleString()}자)의 메모리북으로 다시 정리하라.`,
-    "- '## 고정 사실'과 '## 줄거리' 두 부분으로 쓴다. 항목마다 '- '로 시작하는 짧은 문장을 쓴다.",
+    "- '## 합의와 제약', '## 고정 사실', '## 줄거리' 순서로 세 부분을 쓴다. 항목마다 '- '로 시작하는 짧은 문장을 쓴다.",
+    "- 합의와 제약을 최우선으로 보존한다: 사용자가 정했거나 서로 합의한 작업 순서·계획·역할 분담, 약속, 허용·금지·보류 조건을 쓴다. 순서는 모든 단계와 선후 관계를 한 줄에 남기고, 조건·시점·누가 무엇을 할지도 유지한다. 기존 메모리북의 줄거리에만 있던 합의도 이 부분으로 옮긴다.",
+    "- 후속 작업 묘사·다른 업무 분담·시간 경과만으로 앞선 순서나 조건이 취소·대체됐다고 추측하지 않는다. 명시적으로 바꾸거나 취소한 말이 있을 때만 해당 합의를 갱신한다. 완료·취소가 확인되면 상태를 표시하되 어떤 순서와 약속이었는지 짧은 이력을 남긴다. 오래됐거나 최근 대화에서 반복되지 않았다는 이유로 빼지 않는다.",
+    "- 자료의 사용자/캐릭터 발화자 구분을 따른다. 사용자 지정·정정은 캐릭터의 추측이나 임의 설정으로 덮어쓰지 않는다. 캐릭터가 제안했지만 사용자가 수락하지 않은 계획은 합의로 만들지 않는다. 근거 없는 캐릭터 설명을 확정된 고정 사실로 승격하지 않는다.",
     "- 고정 사실(전체의 절반 이내, 인물마다 8줄 이내): 쉽게 바뀌지 않는 상태만 쓴다. 이름·나이·직업·가족, 생일, 알레르기·건강, 애칭·호칭(누가 누구를 어떻게 부르는지), 주고받은 선물, 아직 지킬 약속, 비밀, 자주 가는 장소. 비슷한 사실은 한 줄로 합친다. 새 대화에서 바뀌거나 취소되지 않았으면 지우지 않는다.",
-    "- 줄거리: 있었던 일(누가 무엇을 했는지)을 시간순으로 쓴다. 사건은 고정 사실에 쓰지 않는다. 길이가 넘치면 오래된 사소한 사건부터 줄이고, 최근 사건은 남긴다.",
+    "- 줄거리: 있었던 일(누가 무엇을 했는지)을 시간순으로 쓴다. 사건은 고정 사실에 쓰지 않는다. 합의와 제약은 줄거리에만 남기지 않는다. 길이가 넘치면 반복된 설명과 오래된 사소한 사건부터 줄인다.",
     "- 모든 문장에 주어를 쓴다(누가 누구에게 무엇을). 인물을 서로 바꿔 쓰지 않는다.",
     `[기존 메모리북]\n${previous.trim() || "(없음)"}`,
   ].join("\n");

@@ -1,15 +1,16 @@
 import { and, eq, gt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { rateLimits } from "@/db/schema";
+import type { Executor } from "@/lib/points";
 
 /**
  * 고정 창 요청 제한. 서버리스에서도 인스턴스 간에 공유되도록 DB 카운터를 쓴다.
  * amount만큼 더한 합계가 limit 이하면 true. 창이 끝났으면 amount부터 다시 센다.
  * 거절돼도 더한 값은 남으므로, 거절된 몫까지 되돌려야 하면 releaseRateLimit을 부른다.
  */
-export async function rateLimit(key: string, limit: number, windowSeconds: number, amount = 1) {
+export async function rateLimit(key: string, limit: number, windowSeconds: number, amount = 1, executor: Executor = db) {
   const resetAt = new Date(Date.now() + windowSeconds * 1000);
-  const [row] = await db
+  const [row] = await executor
     .insert(rateLimits)
     .values({ key, count: amount, resetAt })
     .onConflictDoUpdate({

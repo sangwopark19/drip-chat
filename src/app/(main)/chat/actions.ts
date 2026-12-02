@@ -6,11 +6,12 @@ import { redirect } from "next/navigation";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/db";
-import { chatRooms, messageFeedback, messages, personas, roomMemories, userNotes } from "@/db/schema";
+import { chatRooms, messageFeedback, messages, personas, roomMemories, user, userNotes } from "@/db/schema";
 import { bodyImageOptions, shownAssetIds } from "@/lib/chat-markdown";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { MESSAGE_FEEDBACK_REASONS } from "@/lib/chat/options";
 import { atLeast } from "@/lib/club-tiers";
+import { chatReturnPath } from "@/lib/chat/start-intent";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
 import { deletedEvent, recordRoomEvent } from "@/lib/chat/room-events";
 import {
@@ -40,31 +41,23 @@ const messageId = z.string().regex(/^[\w-]{1,64}$/);
 export async function startChat(formData: FormData) {
   const characterId = String(formData.get("characterId") ?? "");
   const scenarioIndex = Number(formData.get("scenarioIndex") ?? 0);
+  const scenarioId = String(formData.get("scenarioId") ?? "");
+  if (!uuid.safeParse(characterId).success || scenarioId.length > 200) redirect("/");
   const newRoom = formData.get("newRoom") === "1";
   const current = await getCurrentUser();
-  if (!current) redirect(`/login?next=${encodeURIComponent(`/character/${characterId}`)}`);
+  if (!current) {
+    const next = await chatReturnPath({ characterId, scenarioId, scenarioIndex: Number.isSafeInteger(scenarioIndex) && scenarioIndex >= 0 ? scenarioIndex : 0 });
+    redirect(`/login?next=${encodeURIComponent(next)}`);
+  }
 
   const character = await getCharacter(characterId);
   if (!character) redirect("/");
   if (characterAccess(character, current) !== "ok" || isSuspended(current)) redirect(`/character/${character.id}`);
   // 제작자가 나를 차단했으면 새 대화를 시작할 수 없다.
   if (character.creatorId !== current.id && (await isBlockedBy(character.creatorId, current.id))) redirect(`/character/${character.id}`);
-  const index = Number.isInteger(scenarioIndex) && scenarioIndex >= 0 && scenarioIndex < character.scenarios.length ? scenarioIndex : 0;
-
-  if (!newRoom) {
-    const [existing] = await db
-      .select({ id: chatRooms.id })
-      .from(chatRooms)
-      .where(and(eq(chatRooms.userId, current.id), eq(chatRooms.characterId, character.id), eq(chatRooms.scenarioIndex, index)))
-      .orderBy(desc(chatRooms.lastMessageAt))
-      .limit(1);
-    if (existing) redirect(`/chat/${existing.id}`);
-  }
-
-  const [{ value: roomCount }] = await db
-    .select({ value: count() })
-    .from(chatRooms)
-    .where(and(eq(chatRooms.userId, current.id), eq(chatRooms.characterId, character.id)));
+  const index = scenarioId ? character.scenarios.findIndex((scene) => scene.id === scenarioId)
+    : Number.isInteger(scenarioIndex) && scenarioIndex >= 0 && scenarioIndex < character.scenarios.length ? scenarioIndex : 0;
+  if (index < 0 || !character.scenarios.length) redirect(`/character/${character.id}`);
   // 시작 상황 첫 대사에 비공개 에셋 이미지 코드가 있으면 이 방에서 처음부터 해금한다 (답변 본문 코드와 같은 규칙).
   const opening = character.scenarios[index]?.firstMessage ?? "";
   const shown = opening
@@ -73,19 +66,25 @@ export async function startChat(formData: FormData) {
   const unlockedImages = shown ? character.images.filter((i) => i.hidden && shown.has(i.id)).map((i) => i.id) : [];
   // BL은 남성, HL은 여성 페르소나로 시작한다 (맞는 페르소나가 없으면 기본 페르소나·프로필을 따른다).
   const { personaId } = await pickPersonaForPairing(current.id, character.pairing);
-  const [room] = await db
-    .insert(chatRooms)
-    .values({
-      userId: current.id,
-      characterId: character.id,
-      scenarioIndex: index,
+  const roomId = await db.transaction(async (tx) => {
+    // 로그인 복귀나 재시도가 겹쳐도 같은 장면의 방을 한 번만 연다.
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, current.id)).for("update");
+    const rooms = and(eq(chatRooms.userId, current.id), eq(chatRooms.characterId, character.id));
+    if (!newRoom) {
+      const [existing] = await tx.select({ id: chatRooms.id }).from(chatRooms)
+        .where(and(rooms, eq(chatRooms.scenarioIndex, index))).orderBy(desc(chatRooms.lastMessageAt)).limit(1);
+      if (existing) return existing.id;
+    }
+    const [{ value: roomCount }] = await tx.select({ value: count() }).from(chatRooms).where(rooms);
+    const [room] = await tx.insert(chatRooms).values({
+      userId: current.id, characterId: character.id, scenarioIndex: index,
       title: roomCount > 0 ? `${character.name} #${roomCount + 1}` : "",
-      modelId: character.recommendedModel,
-      personaId,
+      modelId: character.recommendedModel, personaId,
       ...(unlockedImages.length ? { unlockedImages } : {}),
-    })
-    .returning({ id: chatRooms.id });
-  redirect(`/chat/${room.id}`);
+    }).returning({ id: chatRooms.id });
+    return room.id;
+  });
+  redirect(`/chat/${roomId}`);
 }
 
 async function ownedRoom(roomId: string) {

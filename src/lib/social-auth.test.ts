@@ -1,0 +1,335 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { and, eq } from "drizzle-orm";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from "jose";
+import { closeDb, db, getDb } from "@/db";
+import { account, deletedAccounts, pointTransactions, user, verification } from "@/db/schema";
+import { emailHash } from "./email-hash";
+import { NICKNAME_MAX } from "./config";
+import type { SocialProvider } from "./social-auth-shared";
+
+// 실제 Better Auth handler + PGlite 마이그레이션을 사용하고, 제공자의 네트워크 응답만 대체한다.
+// Google/Apple 토큰은 테스트 키로 서명하며, 직접 ID 토큰을 받는 경로의 검증도 별도로 확인한다.
+process.env.PGLITE_DIR = "memory://";
+delete process.env.DATABASE_URL;
+delete process.env.RESEND_API_KEY;
+process.env.BETTER_AUTH_SECRET = "test-only-social-login-secret-at-least-32-characters";
+process.env.BETTER_AUTH_URL = "https://auth.example.test";
+process.env.GOOGLE_CLIENT_ID = "test-google-client";
+process.env.GOOGLE_CLIENT_SECRET = "test-google-secret";
+process.env.KAKAO_CLIENT_ID = "test-kakao-client";
+process.env.KAKAO_CLIENT_SECRET = "test-kakao-secret";
+process.env.APPLE_CLIENT_ID = "ai.areun.test";
+process.env.APPLE_TEAM_ID = "TESTTEAM";
+process.env.APPLE_KEY_ID = "TESTKEY";
+
+const origin = process.env.BETTER_AUTH_URL;
+const required = { age: true, terms: true, privacy: true, marketing: false, night: false };
+const realFetch = globalThis.fetch;
+type Identity = { provider: SocialProvider; sub: string; email?: string; name?: string; verified?: boolean; nonce?: string; badAudience?: boolean };
+const identities = new Map<string, Identity>();
+let auth: (typeof import("./auth"))["auth"];
+let issueIdToken: (identity: Identity) => Promise<string>;
+let counter = 0;
+
+before(async () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await migrate(getDb() as any, { migrationsFolder: "./drizzle" });
+  const appleKey = await generateKeyPair("ES256", { extractable: true });
+  process.env.APPLE_PRIVATE_KEY = await exportPKCS8(appleKey.privateKey);
+  const signingKey = await generateKeyPair("RS256", { extractable: true });
+  const jwk = { ...await exportJWK(signingKey.publicKey), kid: "test-signing-key", alg: "RS256", use: "sig" };
+  issueIdToken = (identity) => new SignJWT({ email: identity.email, name: identity.name, email_verified: identity.verified !== false, nonce: identity.nonce })
+    .setProtectedHeader({ alg: "RS256", kid: jwk.kid })
+    .setIssuer(identity.provider === "apple" ? "https://appleid.apple.com" : "https://accounts.google.com")
+    .setAudience(identity.badAudience ? "wrong-client" : identity.provider === "apple" ? process.env.APPLE_CLIENT_ID! : process.env.GOOGLE_CLIENT_ID!)
+    .setSubject(identity.sub).setIssuedAt().setExpirationTime("5m").sign(signingKey.privateKey);
+  globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url === "https://www.googleapis.com/oauth2/v3/certs" || url === "https://appleid.apple.com/auth/keys") {
+      return Response.json({ keys: [jwk] });
+    }
+    if (url === "https://kapi.kakao.com/v2/user/me") {
+      const code = new Headers(init?.headers).get("authorization")?.replace(/^Bearer /, "") ?? "";
+      const identity = identities.get(code)!;
+      assert.ok(identity, "카카오 사용자 요청은 발급한 access token을 사용해야 한다");
+      return Response.json({ id: Number(identity.sub), kakao_account: { email: identity.email, is_email_valid: identity.verified !== false, is_email_verified: identity.verified !== false, profile: { nickname: identity.name } } });
+    }
+    if (["https://oauth2.googleapis.com/token", "https://kauth.kakao.com/oauth/token", "https://appleid.apple.com/auth/token"].includes(url)) {
+      const params = new URLSearchParams(String(init?.body));
+      const code = params.get("code")!;
+      const identity = identities.get(code)!;
+      assert.ok(identity, "토큰 교환은 해당 테스트의 인가 코드를 사용해야 한다");
+      assert.equal(params.get("redirect_uri"), `${origin}/api/auth/callback/${identity.provider}`);
+      if (identity.provider === "kakao") return Response.json({ access_token: code, token_type: "Bearer", expires_in: 3600 });
+      const token = await issueIdToken(identity);
+      return Response.json({ access_token: code, token_type: "Bearer", expires_in: 3600, id_token: token });
+    }
+    throw new Error(`예상하지 않은 외부 요청: ${url}`);
+  };
+  auth = (await import("./auth")).auth;
+});
+
+after(async () => { globalThis.fetch = realFetch; await closeDb(); });
+
+function cookies(response: Response) {
+  return response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; ");
+}
+
+function post(path: string, body: Record<string, unknown>, cookie = "") {
+  return auth.handler(new Request(`${origin}/api/auth${path}`, { method: "POST", headers: { "content-type": "application/json", origin, cookie }, body: JSON.stringify(body) }));
+}
+
+async function begin(provider: SocialProvider, signup = true, extra: Record<string, unknown> = {}, cookie = "", path = "/sign-in/social") {
+  const response = await post(path, { provider, callbackURL: "/store?tab=history", errorCallbackURL: "/login?next=%2Fstore", requestSignUp: signup, ...(signup && { additionalData: { consents: required } }), ...extra }, cookie);
+  assert.equal(response.status, 200, await response.clone().text());
+  const data = await response.json();
+  const url = new URL(data.url);
+  assert.equal(url.searchParams.get("redirect_uri"), `${origin}/api/auth/callback/${provider}`);
+  return { url, cookie: cookies(response) };
+}
+
+async function finish(flow: Awaited<ReturnType<typeof begin>>, identity: Identity, formPost = false) {
+  const code = `test-code-${++counter}`;
+  identities.set(code, { ...identity, nonce: flow.url.searchParams.get("nonce") ?? undefined });
+  const params = new URLSearchParams({ code, state: flow.url.searchParams.get("state")! });
+  if (formPost) {
+    const response = await auth.handler(new Request(`${origin}/api/auth/callback/${identity.provider}`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "https://appleid.apple.com" }, body: params }));
+    assert.equal(response.status, 302, await response.clone().text());
+    return auth.handler(new Request(response.headers.get("location")!, { headers: { cookie: flow.cookie } }));
+  }
+  return auth.handler(new Request(`${origin}/api/auth/callback/${identity.provider}?${params}`, { headers: { cookie: flow.cookie } }));
+}
+
+async function sessionUser(response: Response) {
+  assert.equal(response.status, 302, await response.clone().text());
+  assert.equal(response.headers.get("location"), "/store?tab=history");
+  const session = await auth.api.getSession({ headers: new Headers({ cookie: cookies(response) }) });
+  assert.ok(session, "콜백이 실제 세션 쿠키를 발급해야 한다");
+  const [row] = await db.select().from(user).where(eq(user.id, session.user.id));
+  return row;
+}
+
+function errorCode(response: Response) {
+  assert.equal(response.status, 302);
+  return new URL(response.headers.get("location")!, origin).searchParams.get("error");
+}
+
+function pendingSignup(response: Response) {
+  assert.equal(response.status, 302);
+  const url = new URL(response.headers.get("location")!, origin);
+  assert.equal(url.searchParams.get("error"), null);
+  assert.equal(url.pathname, "/login");
+  const signup = url.searchParams.get("signup");
+  assert.ok(signup);
+  const cookie = cookies(response);
+  assert.ok(!cookie.includes("session_token"));
+  return { signup, cookie, next: url.searchParams.get("next") };
+}
+
+test("동의 없는 간편 가입과 외부 콜백 주소는 서버에서 거부한다", async () => {
+  const missing = await post("/sign-in/social", { provider: "google", requestSignUp: true });
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).code, "SOCIAL_CONSENT_REQUIRED");
+  const external = await post("/sign-in/social", { provider: "google", callbackURL: "https://evil.test/" });
+  assert.equal(external.status, 403);
+});
+
+test("Google 신규 가입·재로그인은 같은 회원과 1회 가입 보상을 유지한다", async () => {
+  const identity: Identity = { provider: "google", sub: "google-1", email: "google-1@example.test", name: "a".repeat(80) };
+  const flow = await begin("google", true, { additionalData: { consents: { ...required, marketing: true, night: true } } });
+  assert.equal(flow.url.searchParams.get("code_challenge_method"), "S256");
+  const first = await sessionUser(await finish(flow, identity));
+  assert.equal(first.name.length, NICKNAME_MAX);
+  assert.equal(first.emailVerified, true);
+  assert.equal(first.marketingConsent, true);
+  assert.equal(first.nightConsent, true);
+  assert.ok(first.termsAgreedAt);
+  assert.ok(first.marketingConsentAt);
+  const second = await sessionUser(await finish(await begin("google", false), identity));
+  assert.equal(second.id, first.id);
+  const bonuses = await db.select().from(pointTransactions).where(and(eq(pointTransactions.userId, first.id), eq(pointTransactions.type, "signup")));
+  assert.equal(bonuses.length, 1);
+});
+
+test("처음 간편로그인하면 인증 1회로 동의와 가입을 마치고 원래 페이지로 돌아간다", async () => {
+  for (const provider of ["google", "kakao", "apple"] as const) {
+    const email = `first-${provider}@example.test`;
+    const identity = { provider, email, sub: provider === "kakao" ? "250" : `first-${provider}`, name: "첫 방문" };
+    const flow = await begin(provider, false, { additionalData: { serverContext: { signupConsents: required } } }, "areun_src=beta-test");
+    const callback = await finish(flow, identity, provider === "apple");
+    const { signup, cookie, next } = pendingSignup(callback);
+    assert.equal(next, "/store?tab=history");
+    assert.deepEqual(await auth.api.getPendingSocialSignup({ query: { signup }, headers: new Headers({ cookie }) }), { provider, email, next });
+    assert.equal((await db.select().from(user).where(eq(user.email, email))).length, 0);
+
+    const body = { signup, consents: { ...required, marketing: true } };
+    const missingConsent = await post("/social-signup/complete", { signup, consents: {} }, cookie);
+    assert.equal(missingConsent.status, 400);
+    const otherBrowser = await post("/social-signup/complete", body);
+    assert.equal(otherBrowser.status, 401);
+    const submissions = await Promise.all([post("/social-signup/complete", body, cookie), post("/social-signup/complete", body, cookie)]);
+    assert.deepEqual(submissions.map((response) => response.status).sort(), [200, 401]);
+    const completed = submissions.find((response) => response.ok)!;
+    assert.equal((await completed.json()).next, "/store?tab=history");
+    const session = await auth.api.getSession({ headers: new Headers({ cookie: cookies(completed) }) });
+    assert.ok(session);
+    const [member] = await db.select().from(user).where(eq(user.email, email));
+    assert.equal(member.id, session.user.id);
+    assert.ok(member.termsAgreedAt);
+    assert.equal(member.signupRef, "beta-test");
+    assert.equal(member.marketingConsent, true);
+    assert.equal(member.nightConsent, false);
+    const [linked] = await db.select().from(account).where(eq(account.userId, member.id));
+    assert.equal(linked.providerId, provider);
+    assert.equal(linked.accountId, identity.sub);
+    assert.ok(linked.accessToken);
+    const replay = await post("/social-signup/complete", body, cookie);
+    assert.equal(replay.status, 401);
+
+    const returning = await sessionUser(await finish(await begin(provider, false), identity, provider === "apple"));
+    assert.equal(returning.id, member.id);
+    assert.equal(returning.termsAgreedAt?.getTime(), member.termsAgreedAt.getTime());
+    const bonuses = await db.select().from(pointTransactions).where(and(eq(pointTransactions.userId, member.id), eq(pointTransactions.type, "signup")));
+    assert.equal(bonuses.length, 1);
+  }
+});
+
+test("동의 화면을 취소하거나 10분이 지나면 다시 열어도 가입되지 않는다", async () => {
+  for (const reason of ["cancel", "expire"]) {
+    const email = `${reason}@example.test`;
+    const flow = await begin("google", false);
+    const { signup, cookie } = pendingSignup(await finish(flow, { provider: "google", sub: reason, email }));
+    const query = { query: { signup }, headers: new Headers({ cookie }) };
+    if (reason === "cancel") {
+      const cancelled = await post("/social-signup/complete", { signup, cancel: true }, cookie);
+      assert.equal(cancelled.status, 200);
+      assert.equal((await cancelled.json()).next, "/login?next=%2Fstore%3Ftab%3Dhistory");
+    } else {
+      await db.update(verification).set({ expiresAt: new Date(Date.now() - 1) }).where(eq(verification.identifier, `social-signup:${signup}`));
+    }
+    assert.equal(await auth.api.getPendingSocialSignup(query), null);
+    const completed = await post("/social-signup/complete", { signup, consents: required }, cookie);
+    assert.equal(completed.status, 401);
+    assert.equal((await completed.json()).code, "SOCIAL_SIGNUP_EXPIRED");
+    assert.equal((await db.select().from(user).where(eq(user.email, email))).length, 0);
+  }
+});
+
+test("동의 대기 중 같은 이메일 계정이 생기면 기존 계정 연결 정책을 다시 확인한다", async () => {
+  const email = "pending-email@example.test";
+  const { signup, cookie } = pendingSignup(await finish(await begin("google", false), { provider: "google", sub: "pending-email", email }));
+  const separate = await post("/sign-up/email", { name: "이메일가입", email, password: "test-only-password-1234" });
+  assert.equal(separate.status, 200);
+  const completed = await post("/social-signup/complete", { signup, consents: required }, cookie);
+  assert.equal(completed.status, 403);
+  assert.equal((await completed.json()).code, "ACCOUNT_NOT_LINKED");
+  assert.ok(!cookies(completed).includes("session_token"));
+  assert.equal((await db.select().from(account).where(eq(account.accountId, "pending-email"))).length, 0);
+  await db.update(user).set({ emailVerified: true }).where(eq(user.email, email));
+  const linked = await sessionUser(await finish(await begin("google", false), { provider: "google", sub: "pending-email", email }));
+  assert.equal(linked.id, (await separate.json()).user.id);
+  assert.equal(linked.name, "이메일가입");
+});
+
+test("Kakao는 이메일·닉네임만 요청하고 검증된 이메일로 가입한다", async () => {
+  const flow = await begin("kakao");
+  assert.deepEqual(flow.url.searchParams.get("scope")?.split(" ").sort(), ["account_email", "profile_nickname"]);
+  const member = await sessionUser(await finish(flow, { provider: "kakao", sub: "101", email: "kakao@example.test", name: "카카오친구" }));
+  assert.equal(member.emailVerified, true);
+  assert.equal(member.marketingConsent, false);
+  assert.equal(member.nightConsent, false);
+  assert.equal(member.image, null);
+});
+
+test("Kakao 이메일 미제공은 가짜 이메일을 만들지 않고 안내한다", async () => {
+  const response = await finish(await begin("kakao"), { provider: "kakao", sub: "102", name: "이메일없음" });
+  assert.equal(errorCode(response), "email_not_found");
+  assert.equal((await db.select().from(account).where(eq(account.accountId, "102"))).length, 0);
+});
+
+test("Apple form_post·이메일 가리기·재로그인 때 이메일 생략을 처리한다", async () => {
+  const identity: Identity = { provider: "apple", sub: "apple-1", email: "relay@privaterelay.appleid.com" };
+  const flow = await begin("apple");
+  assert.equal(flow.url.searchParams.get("response_mode"), "form_post");
+  const first = await sessionUser(await finish(flow, identity, true));
+  assert.equal(first.name, "아른친구");
+  const second = await sessionUser(await finish(await begin("apple", false), { provider: "apple", sub: identity.sub }, true));
+  assert.equal(second.id, first.id);
+  assert.equal(second.email, identity.email);
+});
+
+test("이메일 미인증 기존 계정은 자동 병합하지 않고 로그인 후 명시적으로 연결한다", async () => {
+  const email = "existing@example.test";
+  const signup = await post("/sign-up/email", { name: "기존회원", email, password: "test-only-password-1234" });
+  assert.equal(signup.status, 200, await signup.clone().text());
+  const original = await signup.clone().json();
+  const identity: Identity = { provider: "google", sub: "existing-google", email, name: "다른이름" };
+  const rejected = await finish(await begin("google", false), identity);
+  assert.equal(errorCode(rejected), "account_not_linked");
+  const link = await begin("google", false, {}, cookies(signup), "/link-social");
+  const linked = await finish(link, identity);
+  assert.equal(linked.headers.get("location"), "/store?tab=history");
+  const signedIn = await sessionUser(await finish(await begin("google", false), identity));
+  assert.equal(signedIn.id, original.user.id);
+  assert.equal(signedIn.name, "기존회원");
+  assert.equal((await db.select().from(pointTransactions).where(and(eq(pointTransactions.userId, signedIn.id), eq(pointTransactions.type, "signup")))).length, 1);
+});
+
+test("다른 이메일 계정 연결과 직접 전달한 다른 클라이언트의 ID 토큰은 거부한다", async () => {
+  const signup = await post("/sign-up/email", { name: "연결회원", email: "link-owner@example.test", password: "test-only-password-1234" });
+  const flow = await begin("google", false, {}, cookies(signup), "/link-social");
+  const mismatch = await finish(flow, { provider: "google", sub: "wrong-owner", email: "other@example.test" });
+  assert.equal(errorCode(mismatch), "email_does_not_match");
+  const token = await issueIdToken({ provider: "google", sub: "bad-audience", email: "bad@example.test", badAudience: true });
+  const badToken = await post("/sign-in/social", { provider: "google", idToken: { token }, requestSignUp: true, additionalData: { consents: required } });
+  assert.equal(badToken.status, 401);
+  assert.equal((await badToken.json()).code, "INVALID_TOKEN");
+  assert.equal((await db.select().from(user).where(eq(user.email, "bad@example.test"))).length, 0);
+});
+
+test("이용정지와 탈퇴 후 재가입 제한은 소셜 로그인에도 적용된다", async () => {
+  const identity: Identity = { provider: "google", sub: "suspended", email: "suspended@example.test" };
+  const member = await sessionUser(await finish(await begin("google"), identity));
+  await db.update(user).set({ suspendedUntil: new Date(Date.now() + 86400000) }).where(eq(user.id, member.id));
+  const suspended = await finish(await begin("google", false), identity);
+  assert.equal(errorCode(suspended), "ACCOUNT_SUSPENDED");
+  await db.insert(deletedAccounts).values({ emailHash: emailHash("deleted@example.test") });
+  const rejoin = await finish(await begin("google"), { provider: "google", sub: "deleted", email: "deleted@example.test" });
+  assert.equal(errorCode(rejoin), "REJOIN_BLOCKED");
+  const { signup, cookie } = pendingSignup(await finish(await begin("google", false), { provider: "google", sub: "deleted", email: "deleted@example.test" }));
+  const completed = await post("/social-signup/complete", { signup, consents: required }, cookie);
+  assert.equal(completed.status, 403);
+  assert.equal((await completed.json()).code, "REJOIN_BLOCKED");
+  assert.ok(!cookies(completed).includes("session_token"));
+});
+
+test("로그인 취소·state 변조는 세션 없이 안전한 오류 화면으로 돌아온다", async () => {
+  const flow = await begin("google", false);
+  const cancelled = await auth.handler(new Request(`${origin}/api/auth/callback/google?state=${flow.url.searchParams.get("state")}&error=access_denied`, { headers: { cookie: flow.cookie } }));
+  assert.equal(errorCode(cancelled), "access_denied");
+  assert.ok(cancelled.headers.get("location")?.startsWith("/login?next=%2Fstore"));
+  const invalid = await auth.handler(new Request(`${origin}/api/auth/callback/google?state=invalid&code=bad`, { headers: { cookie: flow.cookie } }));
+  assert.match(errorCode(invalid)!, /state/);
+  assert.equal(cookies(invalid).includes("session_token"), false);
+});
+
+test("메일 키가 설정돼도 직접 가입 직후 세션과 1,000크라운을 받고 로그인에 인증이 필요하지 않다", async () => {
+  process.env.RESEND_API_KEY = "fixture-mail";
+  try {
+    const email = "first-play@example.test";
+    const password = "test-only-password-1234";
+    const created = await post("/sign-up/email", { name: "첫 독자", email, password });
+    assert.equal(created.status, 200);
+    const session = await auth.api.getSession({ headers: new Headers({ cookie: cookies(created) }) });
+    assert.ok(session);
+    const [reader] = await db.select().from(user).where(eq(user.id, session.user.id));
+    assert.deepEqual([reader.emailVerified, reader.points], [false, 1000]);
+    assert.equal((await post("/sign-in/email", { email, password })).status, 200);
+    const bonuses = await db.select().from(pointTransactions).where(and(eq(pointTransactions.userId, reader.id), eq(pointTransactions.type, "signup")));
+    assert.equal(bonuses.length, 1);
+  } finally {
+    delete process.env.RESEND_API_KEY;
+  }
+});

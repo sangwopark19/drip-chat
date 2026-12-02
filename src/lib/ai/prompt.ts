@@ -93,6 +93,8 @@ export type TurnContextInput = {
   history: PromptTurn[];
   /** 로어북 적용 개수 (기본 LOREBOOK_MAX_ENTRIES) */
   lorebookLimit?: number;
+  /** 본 채팅·미리보기에서 실제 선택·요금·표시에 공통으로 쓰는 항목 */
+  appliedLore?: KeywordBook[];
   /** 세부기억에서 불러온 과거 대화 요약 */
   memories?: string[];
   /** 이번 턴 단축어·이어쓰기·재생성 방향·이미지 지시 */
@@ -217,20 +219,24 @@ function roleLine(template: SystemTemplate, characterName: string, userName: str
   return `- 너는 창작 롤플레이 서비스 아른에서 캐릭터 ${withJosa(`"${characterName}"`, "를")} 연기한다. ${together}`;
 }
 
-/**
- * 최근 대화에 키워드가 등장한 로어북 항목을 찾는다.
- * 최근 LOREBOOK_SCAN_MESSAGES개 메시지에서 대소문자 구분 없이 찾고, 최대 LOREBOOK_MAX_ENTRIES개만 쓴다.
- */
-export function matchLorebook(books: KeywordBook[], history: PromptTurn[], limit: number = LOREBOOK_MAX_ENTRIES): KeywordBook[] {
-  if (!books.length) return [];
-  const haystack = history
-    .slice(-LOREBOOK_SCAN_MESSAGES)
-    .map((t) => t.content)
-    .join("\n")
-    .toLowerCase();
-  return books
-    .filter((b) => b.content.trim() && b.keywords.some((k) => k.trim() && haystack.includes(k.trim().toLowerCase())))
-    .slice(0, limit);
+export type LorebookTrace = { title: string; keyword: string; direct: boolean; applied: boolean };
+
+/** 최근 메시지에 일치한 항목. 같은 우선순위에서는 제작자가 정한 목록 순서를 지킨다. */
+export function selectLorebook(books: KeywordBook[], history: PromptTurn[], limit = LOREBOOK_MAX_ENTRIES, prioritizeUser = false) {
+  const recent = history.slice(-LOREBOOK_SCAN_MESSAGES);
+  const haystack = recent.map(t => t.content).join("\n").toLowerCase();
+  const last = recent.at(-1);
+  const userText = last?.role === "user" ? last.content.toLowerCase() : "";
+  const candidates = books.flatMap((book, index) => {
+    if (!book.content.trim()) return [];
+    const matches = book.keywords.map(k => k.trim()).filter(k => k && haystack.includes(k.toLowerCase()));
+    if (!matches.length) return [];
+    const direct = matches.find(k => userText.includes(k.toLowerCase()));
+    return [{ book, title: book.title || `로어북 ${index + 1}`, keyword: direct ?? matches[0], direct: Boolean(direct) }];
+  });
+  if (prioritizeUser) candidates.sort((a, b) => Number(b.direct) - Number(a.direct));
+  const trace: LorebookTrace[] = candidates.map(({ title, keyword, direct }, index) => ({ title, keyword, direct, applied: index < limit }));
+  return { applied: candidates.slice(0, limit).map(c => c.book), trace };
 }
 
 /** AI가 고를 감정 라벨. 표지는 감정이 아니므로 뺀다. */
@@ -382,7 +388,7 @@ export function buildTurnContext(input: TurnContextInput): string {
   const gender = personaGenderRule(names.user, input.userGender, true);
   if (gender) sections.push(`# 고정 설정\n- ${gender}`);
 
-  const lore = matchLorebook(input.keywordBooks, input.history, input.lorebookLimit);
+  const lore = input.appliedLore ?? selectLorebook(input.keywordBooks, input.history, input.lorebookLimit).applied;
   if (lore.length) {
     sections.push(`# 관련 설정 (로어북)\n${lore.map((b) => `- ${fill(b.content.trim())}`).join("\n")}`);
   }

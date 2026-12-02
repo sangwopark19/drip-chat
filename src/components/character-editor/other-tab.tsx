@@ -97,7 +97,7 @@ export function OtherTab({
 
   function chooseAdult(next: boolean) {
     if (next === isAdult) return;
-    if (next && !viewer.adultVerified) return;
+    if (next && !(viewer.adultVerified && viewer.adultOpen)) return;
     if (!next && adultLocked) return;
     setAdultConfirm(next);
   }
@@ -115,7 +115,7 @@ export function OtherTab({
         }
         htmlFor="character-exclusive"
         required
-        info={`아른 온리 캐릭터는 전용 배지가 표시되며,\n크리에이터에게 더 높은 비율로 ${STAR_NAME}이 정산됩니다 (배분율 +${bonusPercent}%p, 전체 공개 후 30일은 +5%p 더)`}
+        info={`아른 온리 캐릭터는 전용 배지가 표시되며,\n제작자에게 더 높은 비율로 ${STAR_NAME}이 정산됩니다 (배분율 +${bonusPercent}%p, 전체 공개 후 30일은 +5%p 더)`}
         description="캐릭터를 아른에서만 독점으로 공개하도록 설정합니다"
         action={<Switch id="character-exclusive" checked={draft.isExclusive} onCheckedChange={changeExclusive} />}
       >
@@ -142,30 +142,39 @@ export function OtherTab({
         </div>
       </Field>
 
-      <Field
-        label="이용 대상 설정"
-        required
-        info={ADULT_TOOLTIP}
-        description={"성인 캐릭터로 설정하면 전체 이용자로 변경할 수 없어요\n민감 콘텐츠로 판단 시, 운영자에 의해 상태가 변경될 수 있어요"}
-      >
-        <div className="grid grid-cols-2 gap-2" role="group" aria-label="이용 대상">
-          <OptionButton selected={!isAdult} disabled={adultLocked} onClick={() => chooseAdult(false)}>
-            전체 이용자 이용 가능
-          </OptionButton>
-          <OptionButton selected={isAdult} disabled={!adultLocked && !viewer.adultVerified} onClick={() => chooseAdult(true)}>
-            성인 이용자만 이용 가능
-          </OptionButton>
-        </div>
-        {adultLocked ? (
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            등록된 성인 캐릭터는 전체 이용가로 되돌릴 수 없어요. 바꿔야 한다면 운영팀에 문의해 주세요.
-          </p>
-        ) : (
-          !viewer.adultVerified && (
-            <p className="text-xs leading-relaxed text-muted-foreground">성인 인증을 마친 제작자만 성인 캐릭터를 등록할 수 있어요.</p>
-          )
-        )}
-      </Field>
+      {/* 사이트가 성인 콘텐츠를 숨기는 중에는 성인 캐릭터를 새로 지정할 수 없어 이용 대상 설정을 숨긴다(이미 성인인 캐릭터는 그대로 보여 준다). */}
+      {(viewer.adultOpen || isAdult) && (
+        <Field
+          label="이용 대상 설정"
+          required
+          info={ADULT_TOOLTIP}
+          description={"성인 캐릭터로 설정하면 전체 이용자로 변경할 수 없어요\n민감 콘텐츠로 판단 시, 운영자에 의해 상태가 변경될 수 있어요"}
+        >
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="이용 대상">
+            <OptionButton selected={!isAdult} disabled={adultLocked} onClick={() => chooseAdult(false)}>
+              전체 이용자 이용 가능
+            </OptionButton>
+            <OptionButton
+              selected={isAdult}
+              disabled={!adultLocked && !(viewer.adultVerified && viewer.adultOpen)}
+              onClick={() => chooseAdult(true)}
+            >
+              성인 이용자만 이용 가능
+            </OptionButton>
+          </div>
+          {adultLocked ? (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {viewer.adultOpen
+                ? "등록된 성인 캐릭터는 전체 이용가로 되돌릴 수 없어요. 바꿔야 한다면 운영팀에 문의해 주세요."
+                : "지금은 이용 대상을 바꿀 수 없어요."}
+            </p>
+          ) : (
+            !viewer.adultVerified && (
+              <p className="text-xs leading-relaxed text-muted-foreground">성인 인증을 마친 제작자만 성인 캐릭터를 등록할 수 있어요.</p>
+            )
+          )}
+        </Field>
+      )}
 
       <Field label="카테고리" htmlFor="character-category" required description="캐릭터와 잘 어울리는 카테고리를 선택해 주세요">
         <Select value={draft.categoryId ?? ""} onValueChange={(v) => update({ categoryId: v || null })}>

@@ -150,7 +150,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
             value={bio}
             maxLength={BIO_MAX}
             onChange={(e) => setBio(e.target.value)}
-            placeholder="크리에이터 페이지에 보일 한 줄 소개를 적어 주세요"
+            placeholder="제작자 페이지에 보일 한 줄 소개를 적어 주세요"
             className="min-h-20 rounded-xl px-3"
           />
         </div>

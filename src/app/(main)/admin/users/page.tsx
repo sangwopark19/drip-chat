@@ -18,7 +18,7 @@ const FILTER_LABEL: Record<UserFilter, string> = {
   admin: "관리자",
   suspended: "이용 정지",
   adult: "성인 인증",
-  creator: "크리에이터",
+  creator: "제작자",
 };
 
 export default function AdminUsersPage(props: PageProps<"/admin/users">) {
@@ -62,7 +62,7 @@ async function UsersList({ searchParams }: { searchParams: PageProps<"/admin/use
                 <TableHead>가입일</TableHead>
                 <TableHead className="text-right">크라운</TableHead>
                 <TableHead className="text-right">플로린</TableHead>
-                <TableHead>크리에이터</TableHead>
+                <TableHead>제작자</TableHead>
                 <TableHead>역할</TableHead>
                 <TableHead className="pr-4">상태</TableHead>
               </TableRow>

@@ -46,7 +46,8 @@ async function EditCharacterEditor({ params, searchParams }: PageProps<"/charact
       updatedAt={version.toISOString()}
       review={{ status: character.reviewStatus, note: character.reviewNote }}
       exclusive={exclusiveInfo(character)}
-      adultLocked={isAdultLocked(character, current.role)}
+      // 사이트가 성인 콘텐츠를 숨기는 동안에는 저장된 성인 캐릭터의 이용 대상도 잠근다(저장 액션과 같은 규칙)
+      adultLocked={isAdultLocked(character, current.role) || (!current.adultContentVisible && character.isAdult)}
       revision={revision}
       {...data}
     />

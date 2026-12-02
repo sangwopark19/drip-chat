@@ -5,9 +5,9 @@ import { Menu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Logo } from "@/components/brand/logo";
-import { SidebarNav } from "./sidebar-nav";
+import { SidebarNav, type NavBadges } from "./sidebar-nav";
 
-export function MobileNav({ recent }: { recent: ReactNode }) {
+export function MobileNav({ recent, badges }: { recent: ReactNode; badges?: NavBadges }) {
   const [open, setOpen] = useState(false);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
@@ -24,9 +24,9 @@ export function MobileNav({ recent }: { recent: ReactNode }) {
             </div>
           </SheetTitle>
         </SheetHeader>
-        <SidebarNav onNavigate={() => setOpen(false)} />
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto" onClick={() => setOpen(false)}>
-          {recent}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <SidebarNav onNavigate={() => setOpen(false)} badges={badges} />
+          <div className="mt-4" onClick={() => setOpen(false)}>{recent}</div>
         </div>
       </SheetContent>
     </Sheet>

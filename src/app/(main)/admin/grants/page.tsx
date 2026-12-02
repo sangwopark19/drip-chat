@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { BulkGrantForm } from "@/components/admin/bulk-grant-form";
+import { BetaCreatorRecipientsForm } from "@/components/admin/beta-creator-recipients-form";
 import { formatDateTime } from "@/components/admin/format";
 import { AdminHeader, AdminSection, AdminSkeleton, EmptyState } from "@/components/admin/ui";
 import { POINT_NAME } from "@/lib/config";
@@ -15,9 +16,12 @@ export default function AdminGrantsPage() {
     <>
       <AdminHeader
         title="일괄 지급"
-        description={`여러 사용자에게 같은 ${POINT_NAME}을 한 번에 지급해요. 클로즈베타 작가의 개발용 ${POINT_NAME}·테스터 체험 ${POINT_NAME}에 써요.`}
+        description={`여러 사용자에게 같은 ${POINT_NAME}을 한 번에 지급해요. 클로즈베타 제작자의 개발용 ${POINT_NAME}·테스터 체험 ${POINT_NAME}에 써요.`}
       />
-      <AdminSection>
+      <AdminSection title="클로즈베타 제작자 자동 지급" description="선정 이메일을 인증하면 개발용 크라운 30,000개를 한 번 지급해요. 만료일은 없어요.">
+        <BetaCreatorRecipientsForm />
+      </AdminSection>
+      <AdminSection title="일회성 수동 지급">
         <BulkGrantForm paidGrantOpen={realPaymentsOpen()} />
       </AdminSection>
       <Suspense fallback={<AdminSkeleton rows={2} />}>

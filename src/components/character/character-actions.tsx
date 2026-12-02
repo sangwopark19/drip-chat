@@ -12,7 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { toggleContentBlock, toggleUserBlock } from "@/lib/actions/blocks";
 import { withJosa } from "@/lib/josa";
 
-/** 캐릭터 프로필 상단: 공유 + 더보기(신고·캐릭터 차단·크리에이터 차단) */
+/** 캐릭터 프로필 상단: 공유 + 더보기(신고·캐릭터 차단·제작자 차단) */
 export function CharacterActions({
   characterId,
   characterName,
@@ -67,7 +67,7 @@ export function CharacterActions({
               <Ban /> 캐릭터 차단
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onSelect={requireLogin(() => setConfirm("creator"))}>
-              <UserX /> 크리에이터 차단
+              <UserX /> 제작자 차단
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -78,7 +78,7 @@ export function CharacterActions({
         title={confirm === "creator" ? `${creatorName}님을 차단할까요?` : `${withJosa(`'${characterName}'`, "을")} 차단할까요?`}
         description={
           confirm === "creator"
-            ? "이 크리에이터의 모든 캐릭터·게시글·댓글이 보이지 않아요. 설정에서 언제든 해제할 수 있어요."
+            ? "이 제작자의 모든 캐릭터·게시글·댓글이 보이지 않아요. 설정에서 언제든 해제할 수 있어요."
             : "홈·검색·추천에서 이 캐릭터가 보이지 않아요. 설정에서 언제든 해제할 수 있어요."
         }
         confirmLabel="차단"

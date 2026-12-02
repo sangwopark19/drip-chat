@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { Search } from "lucide-react";
+import { ThemeMenu } from "@/components/layout/theme-menu";
 import { Logo } from "@/components/brand/logo";
+import { DevNoteNavBadge } from "@/components/dev-notes/dev-note-nav-badge";
 import { CookieConsent } from "@/components/legal/cookie-consent";
 import { SiteFooter } from "@/components/legal/site-footer";
 import { BottomNav } from "@/components/layout/bottom-nav";
@@ -22,13 +24,20 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
       <RecentChats />
     </Suspense>
   );
+  const badges = {
+    "/dev-notes": (
+      <Suspense fallback={null}>
+        <DevNoteNavBadge />
+      </Suspense>
+    ),
+  };
   return (
     <div className="flex min-h-dvh">
       <aside className="sticky top-0 hidden h-dvh w-[var(--sidebar-width)] shrink-0 flex-col border-r border-sidebar-border bg-sidebar p-3 lg:flex">
         <div className="px-1 pb-5 pt-2">
           <Logo />
         </div>
-        <SidebarNav />
+        <SidebarNav badges={badges} />
         <div className="mt-5 min-h-0 flex-1 overflow-y-auto scrollbar-none">{recent}</div>
         <p className="px-2 pt-3 text-[11px] leading-relaxed text-muted-foreground/70">
           캐릭터의 답변은 AI가 생성한 창작물입니다.
@@ -36,9 +45,10 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-[var(--header-height)] items-center gap-2 border-b border-border/60 bg-background/85 px-3 backdrop-blur-md sm:px-5">
-          <MobileNav recent={recent} />
-          <Logo className="lg:hidden" />
-          <div className="ml-auto flex items-center gap-1.5">
+          <MobileNav recent={recent} badges={badges} />
+          <Logo className="shrink-0 max-[420px]:[&>svg:last-child]:hidden lg:hidden" />
+          <div className="ml-auto flex items-center gap-0.5 sm:gap-1.5">
+            <ThemeMenu />
             <Link
               href="/search"
               className="flex size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"

@@ -3,6 +3,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useChat, type Chat } from "@ai-sdk/react";
 import type { UIMessage } from "ai";
+import type { LorebookTrace } from "@/lib/ai/prompt";
+
 import { ArrowUp, Asterisk, Loader2, MapPin, Megaphone, PenLine, Pencil, RotateCcw, Smile, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -12,6 +14,8 @@ import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } fr
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
 import { canPreview, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
+
+export type PreviewMessage = UIMessage<{ lorebook: LorebookTrace[] }>;
 
 /** 채팅 테스트 입력 글자 수 (투킷 2,000자) */
 const INPUT_MAX = 2000;
@@ -81,7 +85,7 @@ export function PreviewChat({
   onClose,
   className,
 }: {
-  chat: Chat<UIMessage>;
+  chat: Chat<PreviewMessage>;
   draft: CharacterDraft;
   scenarioIndex: number;
   onScenarioChange: (index: number) => void;
@@ -315,6 +319,18 @@ export function PreviewChat({
                 <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
                   {body ? <Body text={body} images={bodyImages} /> : <Loader2 className="size-4 animate-spin text-muted-foreground" />}
                 </div>
+                {m.metadata?.lorebook && (
+                  <details className="text-xs text-muted-foreground">
+                    <summary className="cursor-pointer py-1">적용된 로어북 {m.metadata.lorebook.filter(entry => entry.applied).length}개</summary>
+                    {m.metadata.lorebook.length === 0 ? <p>최근 메시지에 일치한 키워드가 없어요.</p> : (
+                      <ul className="grid gap-1 py-1">
+                        {m.metadata.lorebook.map((entry, i) => (
+                          <li key={i}>{entry.applied ? "적용" : "개수 한도로 제외"} · {entry.title} · {entry.keyword} ({entry.direct ? "이번 입력" : "최근 대화"})</li>
+                        ))}
+                      </ul>
+                    )}
+                  </details>
+                )}
               </div>
             </div>
           );

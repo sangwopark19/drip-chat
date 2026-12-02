@@ -1,9 +1,9 @@
 import "server-only";
-import { and, desc, eq, gt, gte, isNull, like, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, isNotNull, isNull, like, lt, ne, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { customAlphabet } from "nanoid";
 import { db } from "@/db";
-import { autoRecharges, checkIns, orders, pointTransactions, referrals, spins, user, userPasses } from "@/db/schema";
+import { autoRecharges, checkIns, orders, pointHistoryCorrections, pointTransactions, referrals, spins, user, userPasses } from "@/db/schema";
 import { getActiveBillingCard } from "@/lib/billing-cards";
 import { clubCheckinBonus, welcomeBackMultiplier } from "@/lib/club";
 import { findPassProduct, hasActivePass, PASS_KIND_INFO, type PassKind } from "@/lib/passes";
@@ -344,13 +344,15 @@ export async function listPointHistory(
       description: t.description,
       amount: t.amount,
       bonusAmount: t.bonusAmount,
-      balanceAfter: t.balanceAfter,
+      balanceAfter: sql<number>`coalesce(${pointHistoryCorrections.displayBalanceAfter}, ${t.balanceAfter})`,
       createdAt: t.createdAt,
     })
     .from(t)
+    .leftJoin(pointHistoryCorrections, eq(pointHistoryCorrections.transactionId, t.id))
     .where(
       and(
         eq(t.userId, userId),
+        or(isNull(pointHistoryCorrections.transactionId), isNotNull(pointHistoryCorrections.displayBalanceAfter)),
         filter === "earn" ? gt(t.amount, 0) : undefined,
         filter === "use" ? and(lt(t.amount, 0), ne(t.type, "expire")) : undefined,
         filter === "expire" ? eq(t.type, "expire") : undefined,

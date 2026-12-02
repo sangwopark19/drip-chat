@@ -14,7 +14,7 @@ export function safeNext(value: string | string[] | undefined | null): string {
   } catch {
     return "/";
   }
-  if (url.origin !== "https://drip.invalid") return "/";
+  if (url.origin !== "https://drip.invalid" || url.pathname.startsWith("//")) return "/";
   const path = `${url.pathname}${url.search}${url.hash}`;
   if (/^\/(login|signup|forgot-password|reset-password)(\/|\?|#|$)/.test(path)) return "/";
   return path;

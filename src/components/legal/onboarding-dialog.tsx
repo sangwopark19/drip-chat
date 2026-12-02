@@ -14,8 +14,8 @@ export const ONBOARDING_KEY = "drip.onboarding";
 const SLIDES: { image: string; eyebrow: string; title: string; body: string }[] = [
   {
     image: "/images/onboarding/worlds.webp",
-    eyebrow: "BL·HL 전문",
-    title: "BL도 HL도, 취향대로",
+    eyebrow: "BL·HL·GL 전문",
+    title: "BL도 HL도 GL도, 취향대로",
     body: "오피스 혐관부터 로판 빙의, 집착과 순애까지. 제작자들이 만든 여성향 이야기 속에서 오늘의 최애를 골라 보세요.",
   },
   {

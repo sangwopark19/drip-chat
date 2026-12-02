@@ -25,7 +25,7 @@ export function SystemTemplateDialog({
   value: SystemTemplate;
   onChange: (template: SystemTemplate) => void;
 }) {
-  // 프롬프트 확장(custom_plus)도 선택 창에서는 커스텀 템플릿이다.
+  // 이미지를 끈 custom_plus도 선택 창에서는 커스텀 템플릿이다.
   const current = isCustomTemplate(value) ? "custom" : value;
 
   return (
@@ -46,7 +46,7 @@ export function SystemTemplateDialog({
                   role="radio"
                   aria-checked={checked}
                   onClick={() => {
-                    // 커스텀을 다시 고르면 프롬프트 확장 설정을 그대로 둔다.
+                    // 커스텀을 다시 고르면 이미지 표시 설정을 그대로 둔다.
                     if (!(option.value === "custom" && isCustomTemplate(value))) onChange(option.value);
                     onOpenChange(false);
                   }}

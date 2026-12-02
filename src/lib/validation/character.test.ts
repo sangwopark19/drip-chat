@@ -70,22 +70,18 @@ describe("투킷 한도", () => {
     assert.equal(issue(fullDraft({ description: "가".repeat(501) }))?.tab, "profile");
   });
 
-  it("상세 프롬프트는 기본·롤플레잉·시뮬레이션 5,000자, 커스텀 6,000자, 프롬프트 확장 7,000자", () => {
+  it("상세 프롬프트는 모든 템플릿에서 10,000자", () => {
     const at = (systemTemplate: CharacterDraft["systemTemplate"], length: number) =>
       checkDraft(fullDraft({ systemTemplate, systemPrompt: "가".repeat(length) }), { publish: false });
-    for (const template of ["default", "roleplay", "simulation"] as const) {
-      assert.equal(at(template, 5000).ok, true, template);
-      const over = at(template, 5001);
+    for (const template of ["default", "roleplay", "simulation", "custom", "custom_plus"] as const) {
+      assert.equal(at(template, 10000).ok, true, template);
+      const over = at(template, 10001);
       assert.equal(over.ok, false, template);
       if (!over.ok) assert.deepEqual([over.tab, over.message], ["details", "캐릭터 상세 설정 최대 길이를 초과했어요"]);
     }
-    assert.equal(at("custom", 6000).ok, true);
-    assert.equal(at("custom", 6001).ok, false);
-    assert.equal(at("custom_plus", 7000).ok, true);
-    assert.equal(at("custom_plus", 7001).ok, false);
   });
 
-  it("에셋 100장, 시작 설정 3개(기본+추가 2), 로어북 15개, 해시태그 10개", () => {
+  it("에셋 100장, 시작 설정 3개(기본+추가 2), 로어북 100개, 해시태그 10개", () => {
     const image = (i: number) => ({ id: `i${i}`, url: `/files/${i}.png`, emotion: "기쁨", code: `c${i}` });
     assert.equal(checkDraft(fullDraft({ images: Array.from({ length: 100 }, (_, i) => image(i)) }), { publish: false }).ok, true);
     assert.equal(issue(fullDraft({ images: Array.from({ length: 101 }, (_, i) => image(i)) }))?.message, "에셋은 100장까지 등록할 수 있어요");
@@ -95,8 +91,8 @@ describe("투킷 한도", () => {
     assert.equal(issue(fullDraft({ scenarios: [0, 1, 2, 3].map(scenario) }))?.message, "시작 설정은 최대 2개까지 추가할 수 있습니다.");
 
     const book = (i: number) => ({ ...emptyKeywordBook(i), keywords: ["키"], content: "내용" });
-    assert.equal(checkDraft(fullDraft({ keywordBooks: Array.from({ length: 15 }, (_, i) => book(i)) }), { publish: false }).ok, true);
-    assert.equal(issue(fullDraft({ keywordBooks: Array.from({ length: 16 }, (_, i) => book(i)) }))?.tab, "keyword");
+    assert.equal(checkDraft(fullDraft({ keywordBooks: Array.from({ length: 100 }, (_, i) => book(i)) }), { publish: false }).ok, true);
+    assert.equal(issue(fullDraft({ keywordBooks: Array.from({ length: 101 }, (_, i) => book(i)) }))?.tab, "keyword");
 
     assert.equal(issue(fullDraft({ tags: Array.from({ length: 11 }, (_, i) => `태그${i}`) }))?.message, "해시태그는 최대 10개까지만 추가할 수 있습니다.");
   });

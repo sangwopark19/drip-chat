@@ -12,8 +12,6 @@ export const PERSONAS_MAX = 10;
 export const PROFILE_DETAIL_MAX = 500;
 /** 가입·생년월일 입력 최소 나이(만) */
 export const MIN_SIGNUP_AGE = 14;
-/** 성인 인증 기준 나이 (청소년보호법: 만 19세가 되는 해부터) */
-export const ADULT_AGE = 19;
 export const PERSONA_AGE_MAX = 20;
 
 /** 프로필·페르소나 성별. ''는 비공개 */

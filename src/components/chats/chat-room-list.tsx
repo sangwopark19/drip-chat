@@ -197,7 +197,9 @@ export function ChatRoomList({ rooms }: { rooms: ChatRoomItem[] }) {
                     <span className="ml-auto shrink-0 text-xs text-muted-foreground">{relativeTime(r.lastMessageAt)}</span>
                   </div>
                   <p className="truncate text-sm text-muted-foreground">
-                    {r.adultHidden ? "성인 콘텐츠 보기가 꺼져 있어 미리보기를 숨겼어요" : r.preview || "대화를 시작해 보세요"}
+                    {r.adultHidden
+                      ? "성인 콘텐츠 보기가 꺼져 있어 미리보기를 숨겼어요"
+                      : r.preview || (r.status === "ok" ? "대화를 시작해 보세요" : "지금은 열 수 없는 대화예요")}
                   </p>
                   <p className="flex min-w-0 items-center gap-3 text-[11px] text-muted-foreground/80">
                     <span className="flex min-w-0 items-center gap-1">

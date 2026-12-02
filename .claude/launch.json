@@ -10,7 +10,7 @@
     {
       "name": "drip-chat-verify",
       "runtimeExecutable": "env",
-      "runtimeArgs": ["NEXT_DIST_DIR=.next-s2", "PGLITE_DIR=.data/pglite-s2", "pnpm", "dev", "--port", "3100"],
+      "runtimeArgs": ["NEXT_DIST_DIR=.next-s2", "PGLITE_DIR=.data/pglite-s2", "BETTER_AUTH_URL=http://localhost:3100", "pnpm", "dev", "--port", "3100"],
       "port": 3100
     }
   ]

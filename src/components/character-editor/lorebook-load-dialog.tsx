@@ -45,7 +45,7 @@ export function LorebookLoadDialog({
   excludeId?: string;
   /** 더 넣을 수 있는 로어북 수 */
   remaining: number;
-  onImport: (books: KeywordBook[]) => void;
+  onImport: (books: KeywordBook[]) => boolean;
 }) {
   const [items, setItems] = useState<MyCharacterOption[] | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -266,9 +266,7 @@ export function LorebookLoadDialog({
                 className="flex-1 sm:flex-none"
                 onClick={() => {
                   const picked = (books ?? []).filter((b) => selected.has(b.id));
-                  onImport(picked);
-                  toast.success(`로어북 ${picked.length}개를 불러왔어요`);
-                  close(false);
+                  if (onImport(picked)) close(false);
                 }}
               >
                 {selected.size ? `${selected.size}개 불러오기` : "불러오기"}

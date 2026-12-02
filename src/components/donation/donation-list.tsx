@@ -13,12 +13,12 @@ const dateFormat = new Intl.DateTimeFormat("ko-KR", {
   hour12: false,
 });
 
-/** 후원 목록. direction=received면 보낸 사람과 적립 스타, sent면 받은 크리에이터와 후원 드립 */
+/** 후원 목록. direction=received면 보낸 사람과 적립 스타, sent면 받은 제작자와 후원 드립 */
 export function DonationList({ items, direction }: { items: DonationItem[]; direction: "received" | "sent" }) {
   if (!items.length) {
     return (
       <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
-        {direction === "received" ? "아직 받은 후원이 없어요." : "아직 보낸 후원이 없어요. 마음에 드는 크리에이터를 응원해 보세요."}
+        {direction === "received" ? "아직 받은 후원이 없어요." : "아직 보낸 후원이 없어요. 마음에 드는 제작자를 응원해 보세요."}
       </p>
     );
   }

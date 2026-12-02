@@ -67,7 +67,7 @@ export function DonateDialog({
       if (!res.ok) return void toast.error(res.error);
       setPaid(res.data.paid);
       setMessage("");
-      toast.success("후원했어요! 따뜻한 응원이 크리에이터에게 전해졌어요");
+      toast.success("후원했어요! 따뜻한 응원이 제작자에게 전해졌어요");
       onOpenChange(false);
     });
 
@@ -82,7 +82,7 @@ export function DonateDialog({
           <DialogDescription>
             {target.character
               ? `${target.name}님이 만든 캐릭터를 응원해 보세요. 응원 메시지는 캐릭터 댓글로 남아요.`
-              : "크리에이터의 다음 작품을 응원해 보세요."}
+              : "제작자의 다음 작품을 응원해 보세요."}
           </DialogDescription>
         </DialogHeader>
 
@@ -143,7 +143,7 @@ export function DonateDialog({
             id="donation-message"
             value={message}
             onChange={(e) => setMessage(e.target.value.slice(0, DONATION_MESSAGE_MAX))}
-            placeholder="크리에이터에게 전할 말을 남겨 주세요"
+            placeholder="제작자에게 전할 말을 남겨 주세요"
             className="min-h-20"
           />
           <span className="self-end text-xs text-muted-foreground">
@@ -154,7 +154,7 @@ export function DonateDialog({
         <ul className="flex flex-col gap-1 rounded-xl border border-dashed p-3 text-xs leading-relaxed text-muted-foreground">
           <li>· 충전한 {POINT_NAME}으로만 후원할 수 있어요. 보너스 {POINT_NAME}은 쓸 수 없어요.</li>
           <li>
-            · 크리에이터에게는 후원액의 {Math.round(DONATION_STAR_RATE * 100)}%(베스트 등급 이상 {Math.round(DONATION_STAR_RATE_HIGH * 100)}%)인{" "}
+            · 제작자에게는 후원액의 {Math.round(DONATION_STAR_RATE * 100)}%(베스트 등급 이상 {Math.round(DONATION_STAR_RATE_HIGH * 100)}%)인{" "}
             {valid ? `${Math.floor(value * DONATION_STAR_RATE).toLocaleString()}~${Math.floor(value * DONATION_STAR_RATE_HIGH).toLocaleString()}` : "-"}
             {STAR_NAME}이 적립돼요.
           </li>

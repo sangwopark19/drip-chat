@@ -118,7 +118,7 @@ async function main() {
     )
     .onConflictDoNothing();
 
-  // 3) 관리자 · 크리에이터
+  // 3) 관리자 · 제작자
   const adminEmail = process.env.SEED_ADMIN_EMAIL ?? "admin@drip.local";
   const adminPassword = process.env.SEED_ADMIN_PASSWORD;
   if (!adminPassword) throw new Error(".env.local 에 SEED_ADMIN_PASSWORD 를 설정하세요");

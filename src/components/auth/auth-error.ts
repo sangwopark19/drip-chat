@@ -22,13 +22,30 @@ const MESSAGES: Record<string, string> = {
   SESSION_NOT_FRESH: "보안을 위해 다시 로그인한 뒤 시도해 주세요.",
   UNAUTHORIZED: "로그인이 필요해요.",
   INVALID_ORIGIN: "허용되지 않은 요청이에요. 페이지를 새로고침해 주세요.",
+  ACCESS_DENIED: "간편 로그인을 취소했어요. 원할 때 다시 시도해 주세요.",
+  STATE_MISMATCH: "로그인 요청이 만료됐거나 다른 창에서 시작됐어요. 여기서 다시 시도해 주세요.",
+  STATE_NOT_FOUND: "로그인 요청을 확인하지 못했어요. 여기서 다시 시도해 주세요.",
+  STATE_INVALID: "로그인 요청이 만료됐어요. 다시 시도해 주세요.",
+  SIGNUP_DISABLED: "간편로그인을 다시 시작해 주세요.",
+  SOCIAL_SIGNUP_EXPIRED: "가입을 이어갈 시간이 지났어요. 간편로그인을 다시 시작해 주세요.",
+  SOCIAL_CONSENT_REQUIRED: "필수 항목에 모두 동의한 뒤 간편 가입을 진행해 주세요.",
+  ACCOUNT_NOT_LINKED: "같은 이메일의 계정이 있어요. 기존 방식으로 로그인한 뒤 설정 → 계정에서 간편 로그인을 연결해 주세요.",
+  EMAIL_NOT_FOUND: "로그인 서비스에서 이메일을 받지 못했어요. 이메일 제공에 동의한 뒤 다시 시도해 주세요.",
+  EMAIL_DOES_NOT_MATCH: "현재 계정과 같은 이메일을 사용해 주세요. Apple은 '나의 이메일 공유'를 선택해 주세요.",
+  ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER: "이미 다른 아른 계정에 연결된 로그인 정보예요.",
+  ACCOUNT_SUSPENDED: "이용이 정지된 계정이에요. 고객센터로 문의해 주세요.",
+  REJOIN_BLOCKED: "탈퇴 후 재가입 제한 기간이에요. 기간이 지난 뒤 다시 가입해 주세요.",
+  UNABLE_TO_GET_USER_INFO: "로그인 서비스에서 계정 정보를 확인하지 못했어요. 다시 시도해 주세요.",
+  UNABLE_TO_LINK_ACCOUNT: "계정을 연결하지 못했어요. 기존 방식으로 다시 로그인한 뒤 시도해 주세요.",
 };
 
 const HANGUL = /[가-힣]/;
 
 export function authErrorMessage(error: { code?: string; message?: string; status?: number } | null | undefined) {
   if (!error) return "알 수 없는 오류가 발생했어요.";
-  if (error.code && MESSAGES[error.code]) return MESSAGES[error.code];
+  // 이메일 로그인에서는 서버가 준 정지 기간·사유를 유지한다. OAuth URL에서는 코드만 넘긴다.
+  if (["ACCOUNT_SUSPENDED", "REJOIN_BLOCKED"].includes(error.code ?? "") && error.message && HANGUL.test(error.message)) return error.message;
+  if (error.code && MESSAGES[error.code.toUpperCase()]) return MESSAGES[error.code.toUpperCase()];
   if (error.status === 429) return "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.";
   // 서버 훅이 직접 던진 한국어 안내(예: 탈퇴 후 재가입 제한)는 그대로 보여 준다.
   if (error.message && HANGUL.test(error.message)) return error.message;

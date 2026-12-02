@@ -69,27 +69,35 @@ export function AdultContentLevelPanel({ current, history }: { current: AdultCon
         })}
       </div>
 
-      <Panel className="flex flex-col gap-2.5">
-        <h3 className="text-sm font-semibold">바꾼 기록</h3>
-        {history.length ? (
-          <ul className="flex flex-col divide-y divide-border/60 text-sm">
-            {history.map((h) => (
-              <li key={h.id} className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0 sm:flex-row sm:gap-3">
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums sm:pt-0.5">{formatDateTime(h.createdAt)}</span>
-                <span className="min-w-0">
-                  {h.action}
-                  <span className="text-muted-foreground"> · {h.adminName ?? "알 수 없음"}</span>
-                  {h.note && <span className="block text-xs break-words text-muted-foreground">{h.note}</span>}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            아직 바꾼 기록이 없어요. 바꾸기 전에는 기본값인 {withJosa(ADULT_CONTENT_LEVEL_INFO[DEFAULT_ADULT_CONTENT_LEVEL].label, "로")} 운영해요.
-          </p>
-        )}
-      </Panel>
+      <SettingHistoryPanel
+        history={history}
+        empty={`아직 바꾼 기록이 없어요. 바꾸기 전에는 기본값인 ${withJosa(ADULT_CONTENT_LEVEL_INFO[DEFAULT_ADULT_CONTENT_LEVEL].label, "로")} 운영해요.`}
+      />
     </div>
+  );
+}
+
+/** 관리자 설정을 바꾼 기록(admin_actions). 성인 콘텐츠 수위·노출 화면이 함께 쓴다 */
+export function SettingHistoryPanel({ history, empty }: { history: SettingHistoryItem[]; empty: string }) {
+  return (
+    <Panel className="flex flex-col gap-2.5">
+      <h3 className="text-sm font-semibold">바꾼 기록</h3>
+      {history.length ? (
+        <ul className="flex flex-col divide-y divide-border/60 text-sm">
+          {history.map((h) => (
+            <li key={h.id} className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0 sm:flex-row sm:gap-3">
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums sm:pt-0.5">{formatDateTime(h.createdAt)}</span>
+              <span className="min-w-0">
+                {h.action}
+                <span className="text-muted-foreground"> · {h.adminName ?? "알 수 없음"}</span>
+                {h.note && <span className="block text-xs break-words text-muted-foreground">{h.note}</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-xs text-muted-foreground">{empty}</p>
+      )}
+    </Panel>
   );
 }

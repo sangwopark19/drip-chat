@@ -42,7 +42,7 @@ const CASES: [string, string | undefined, string, boolean][] = [
 before(async () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await migrate(getDb() as any, { migrationsFolder: "./drizzle" });
-  await db.insert(user).values({ id: "u_creator", name: "작가", email: "creator@test.local" });
+  await db.insert(user).values({ id: "u_creator", name: "제작자", email: "creator@test.local" });
   await db.insert(characters).values(
     CASES.map(([name, gender, pairing]) => ({
       creatorId: "u_creator",

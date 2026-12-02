@@ -10,11 +10,13 @@ import {
   CircleDollarSign,
   Flag,
   Gift,
+  Hammer,
   Hash,
   Image as ImageIcon,
   LayoutDashboard,
   LayoutList,
   Megaphone,
+  MessagesSquare,
   PanelsTopLeft,
   Receipt,
   Settings,
@@ -26,7 +28,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type AdminNavCounts = { reports: number; reviews: number; adult: number; payouts: number; tagRequests: number };
+export type AdminNavCounts = { reports: number; reviews: number; payouts: number; tagRequests: number; feedback: number };
 
 type CountKey = keyof AdminNavCounts;
 
@@ -43,7 +45,8 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: typeo
     label: "사용자",
     items: [
       { href: "/admin/users", label: "사용자", icon: Users },
-      { href: "/admin/adult", label: "성인 인증", icon: BadgeCheck, count: "adult" },
+      { href: "/admin/feedback-inbox", label: "받은 피드백", icon: MessagesSquare, count: "feedback" },
+      { href: "/admin/adult", label: "성인 인증", icon: BadgeCheck },
       { href: "/admin/payouts", label: "정산", icon: Wallet, count: "payouts" },
       { href: "/admin/orders", label: "주문", icon: Receipt },
     ],
@@ -61,6 +64,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: typeo
     label: "홈 구성",
     items: [
       { href: "/admin/notices", label: "공지", icon: Megaphone },
+      { href: "/admin/dev-notes", label: "개발자 노트", icon: Hammer },
       { href: "/admin/banners", label: "배너", icon: PanelsTopLeft },
       { href: "/admin/home-sections", label: "홈 섹션", icon: LayoutList },
       { href: "/admin/coupons", label: "쿠폰", icon: Ticket },

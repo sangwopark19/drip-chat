@@ -190,7 +190,8 @@ export function ChatView(props: ChatViewProps) {
   }, [room, modelId, variants, extras]);
 
   const readOnly = block !== null;
-  const hideContent = block?.code === "adult";
+  // 성인 게이트(adult)와 사이트의 성인 콘텐츠 숨김(closed)은 지난 대화 내용까지 가린다
+  const hideContent = block?.code === "adult" || block?.code === "closed";
   // 답변 본문 이미지: 보이는 에셋(잠긴 비공개 에셋 제외)의 코드와 허용된 주소만. 메모된 메시지가 다시 그려지지 않게 묶어 둔다.
   // 프롬프트 확장(custom_plus) 캐릭터는 캐릭터 이미지(감정 이미지·본문 이미지 코드)를 대화에 보여 주지 않는다.
   const showImages = templateShowsImages(character.systemTemplate);
@@ -1023,11 +1024,13 @@ export function ChatView(props: ChatViewProps) {
               <span className="flex size-12 items-center justify-center rounded-full bg-muted">
                 <Lock className="size-5 text-muted-foreground" />
               </span>
-              <p className="font-semibold">성인 콘텐츠 대화예요</p>
+              <p className="font-semibold">{block?.code === "closed" ? "지금은 열 수 없는 대화예요" : "성인 콘텐츠 대화예요"}</p>
               <p className="max-w-sm text-sm text-muted-foreground">{block?.message}</p>
-              <Button asChild className="bg-brand mt-1 rounded-xl text-white">
-                <Link href="/settings/safety">성인 콘텐츠 설정</Link>
-              </Button>
+              {block?.code === "adult" && (
+                <Button asChild className="bg-brand mt-1 rounded-xl text-white">
+                  <Link href="/settings/safety">성인 콘텐츠 설정</Link>
+                </Button>
+              )}
             </div>
           ) : (
             <>

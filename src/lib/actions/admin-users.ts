@@ -28,7 +28,7 @@ async function userExists(id: string) {
 
 // ── 드립 ────────────────────────────────────────────────────────────────
 
-/** 유료 크라운은 작가 수익·현금 정산으로 이어지므로, 실제 청구가 없는 동안에는 운영자도 지급하지 못하게 한다(회수는 가능) */
+/** 유료 크라운은 제작자 수익·현금 정산으로 이어지므로, 실제 청구가 없는 동안에는 운영자도 지급하지 못하게 한다(회수는 가능) */
 const PAID_GRANT_CLOSED = `실결제가 열리기 전에는 유료 ${POINT_NAME}을 지급할 수 없어요. 개발용이나 보너스로 지급하세요`;
 
 const pointSchema = z.object({
@@ -105,7 +105,7 @@ const bulkSchema = z.object({
   amount: z.number().int("정수로 입력하세요").min(1, "1 이상 입력하세요").max(1_000_000, "1명에게 한 번에 100만까지 줄 수 있어요"),
   expiresInDays: z.number().int().min(1).max(3650).nullable(),
   reason,
-  /** 받은 사람을 이 기수의 파운딩 크리에이터로 지정한다(클로즈베타 1기 = 1). 박탈된 사람은 건너뛴다 */
+  /** 받은 사람을 이 기수의 파운딩 제작자로 지정한다(클로즈베타 1기 = 1). 박탈된 사람은 건너뛴다 */
   foundingCohort: z.number().int().min(1).max(99).nullable().default(null),
 });
 
@@ -241,8 +241,8 @@ export async function setCreatorGrade(targetId: string, grade: string): Promise<
   if (parsed.data.grade !== "none") {
     await notify(parsed.data.targetId, {
       type: "reward",
-      title: `${gradeInfo(parsed.data.grade).label} 크리에이터로 지정되었어요`,
-      body: "크리에이터 클럽에서 등급 혜택을 확인해 보세요.",
+      title: `${gradeInfo(parsed.data.grade).label} 제작자로 지정되었어요`,
+      body: "제작자 클럽에서 등급 혜택을 확인해 보세요.",
       href: "/creator-club",
     });
   }
@@ -283,7 +283,7 @@ export async function revokeUserSessions(targetId: string): Promise<ActionResult
   return ok({ count: removed.length });
 }
 
-// ── 파운딩 크리에이터 ────────────────────────────────────────────────────
+// ── 파운딩 제작자 ────────────────────────────────────────────────────
 
 const foundingSchema = z.object({
   targetId: userId,

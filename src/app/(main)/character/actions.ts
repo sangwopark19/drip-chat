@@ -78,14 +78,14 @@ const BAD_REQUEST = "잘못된 요청입니다";
 const saveOptionsSchema = z.object({
   publish: z.boolean().catch(false),
   id: z.uuid(BAD_REQUEST).optional(),
-  /** 공개 중인 캐릭터의 수정 등록: 크리에이터 코멘트와 팔로워 알림 여부 (투킷 '업데이트 버전 확인') */
+  /** 공개 중인 캐릭터의 수정 등록: 제작자 코멘트와 팔로워 알림 여부 (투킷 '업데이트 버전 확인') */
   update: z
     .object(
       {
         comment: z
           .string(BAD_REQUEST)
           .trim()
-          .max(DRAFT_LIMITS.updateComment, `크리에이터 코멘트는 ${DRAFT_LIMITS.updateComment.toLocaleString()}자까지 쓸 수 있어요`),
+          .max(DRAFT_LIMITS.updateComment, `제작자 코멘트는 ${DRAFT_LIMITS.updateComment.toLocaleString()}자까지 쓸 수 있어요`),
         notify: z.boolean(BAD_REQUEST),
       },
       BAD_REQUEST,
@@ -101,7 +101,7 @@ class SaveConflict extends Error {}
  * 캐릭터 저장.
  * - publish=true: 필수 항목을 확인하고 공개 상태로 바꾼다. 공개·링크 공개면 등록 심사(pending)를 거친다.
  *   이미 공개 중이면 수정 등록이다: 다른 곳에서 먼저 수정했거나(baseUpdatedAt) 바뀐 항목이 없으면 막고,
- *   바뀐 항목·크리에이터 코멘트를 character_updates에 남기고, 알림을 고르면 심사 승인 뒤 팔로워에게 알린다.
+ *   바뀐 항목·제작자 코멘트를 character_updates에 남기고, 알림을 고르면 심사 승인 뒤 팔로워에게 알린다.
  * - publish=false: 아직 등록 전이면 캐릭터에 저장하고, 공개 중인 캐릭터면 수정 초안으로만 남긴다.
  * 임시 저장할 때마다 임시 저장 내역(character_drafts)에 스냅샷을 남긴다.
  * 제작 화면에서 뺀 음성·비상업·제작자 코멘트·타깃 성별 컬럼은 건드리지 않고, 관계 장르는 카테고리·해시태그로 계산한다.
@@ -159,7 +159,16 @@ export async function saveCharacter(
 
   // 성인 캐릭터는 성인 인증을 마친 제작자만 등록할 수 있다.
   // 등록된 성인 캐릭터는 제작자가 끌 수 없어서, 초안 값과 인증 상태에 관계없이 성인으로 둔다.
-  const isAdult = isAdultLocked(existing, current.role) || (draft.isAdult && current.adultVerified);
+  // 사이트가 성인 콘텐츠를 숨기는 동안에는 저장된 이용 대상을 그대로 둔다. 새로 성인으로 지정하면 숨김 중 성인 등록이 되고,
+  // 성인을 전체 이용가로 바꾸면 숨긴 내용이 전체 공개되므로, 조용히 바꿔 저장하지 않고 거절한다.
+  const adultHidden = !current.adultContentVisible;
+  const savedAdult = Boolean(existing?.isAdult);
+  const adultLocked = isAdultLocked(existing, current.role);
+  if (adultHidden && draft.isAdult && current.adultVerified && !savedAdult) {
+    return fail("지금은 성인 이용자 전용 캐릭터를 새로 등록할 수 없어요. 이용 대상을 전체 이용자로 바꿔 주세요");
+  }
+  if (adultHidden && !draft.isAdult && savedAdult && !adultLocked) return fail("지금은 이용 대상을 바꿀 수 없어요");
+  const isAdult = adultLocked || (adultHidden ? savedAdult : draft.isAdult && current.adultVerified);
 
   // 관리자가 아니면 이미지 주소의 출처(내 업로드·내 AI 이미지)와 성인 여부를 확인한다.
   if (current.role !== "admin") {
@@ -329,7 +338,7 @@ export async function saveCharacter(
         if (notifyUpdate && updateId && status === "approved") await announceUpdate(updateId);
         await checkBadges(ownerId, "character");
         await refreshCreatorGrade(ownerId);
-        // 파운딩 선착순 모집 기간이면 처음 전체 공개한 작가를 받는다(lib/founding.ts, 기간·정원은 운영 설정).
+        // 파운딩 선착순 모집 기간이면 처음 전체 공개한 제작자를 받는다(lib/founding.ts, 기간·정원은 운영 설정).
         if (becamePublic && status === "approved") await maybeEnrollFounding(ownerId);
       } catch (error) {
         console.error("[character] after publish", error);

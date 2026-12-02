@@ -34,7 +34,7 @@ export async function rewardReferralOnPayment(refereeId: string) {
       .where(eq(user.id, claimed.referrerId))
       .for("update");
     const [referee] = await tx.select({ name: user.name }).from(user).where(eq(user.id, refereeId));
-    // 추천인이 크리에이터면 이 첫 결제부터 팬 유입 보상 기간을 연다(rewardFanOnPayment).
+    // 추천인이 제작자면 이 첫 결제부터 팬 유입 보상 기간을 연다(rewardFanOnPayment).
     if (referrer && referrer.grade !== "none") {
       const until = new Date();
       until.setMonth(until.getMonth() + FAN_REWARD_MONTHS);
@@ -83,7 +83,7 @@ export async function rewardReferralOnPayment(refereeId: string) {
 }
 
 /**
- * 팬 유입 보상: 결제한 사람을 초대한 크리에이터에게, 보상 기간(referrals.fan_until) 안이면 결제액의 5%를 스타로 준다.
+ * 팬 유입 보상: 결제한 사람을 초대한 제작자에게, 보상 기간(referrals.fan_until) 안이면 결제액의 5%를 스타로 준다.
  * 결제 지급 뒤 실결제마다 한 번 부른다(rewardReferralOnPayment 다음, 첫 결제도 포함). 받은 스타는 정산 명세의 '팬 유입'으로 보인다.
  */
 export async function rewardFanOnPayment(refereeId: string, order: { id: string; amount: number }) {

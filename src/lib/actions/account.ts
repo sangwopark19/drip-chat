@@ -6,9 +6,9 @@ import { headers } from "next/headers";
 import { APIError } from "better-auth/api";
 import { z } from "zod";
 import { db } from "@/db";
-import { account, adultVerifications, user } from "@/db/schema";
+import { account, user } from "@/db/schema";
 import { authErrorMessage } from "@/components/auth/auth-error";
-import { ADULT_AGE, PASSWORD_MAX } from "@/components/me/limits";
+import { PASSWORD_MAX } from "@/components/me/limits";
 import { WITHDRAWAL_CONFIRM_TEXT, WITHDRAWAL_DETAIL_MAX, WITHDRAWAL_REASONS } from "@/components/settings/withdrawal-reasons";
 import { auth } from "@/lib/auth";
 import { APP_NAME } from "@/lib/config";
@@ -18,43 +18,6 @@ import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
 import { requestWithdrawal, restoreWithdrawal } from "@/lib/withdrawal";
 import { fail, ok, type ActionResult } from "./result";
-
-// ── 성인 인증 신청 ──────────────────────────────────────────────────────
-
-const adultSchema = z.object({ birthYear: z.number().int() });
-
-/**
- * 출생연도로 성인 인증을 신청한다. 본인인증 연동 전까지 운영자가 확인 후 승인한다.
- * 청소년보호법 기준(만 19세가 되는 해의 1월 1일부터 청소년 아님)으로 연도만 비교한다.
- */
-export async function requestAdultVerification(input: z.input<typeof adultSchema>): Promise<ActionResult> {
-  const current = await getCurrentUser();
-  if (!current) return fail("로그인이 필요합니다");
-  if (current.adultVerified) return fail("이미 성인 인증이 완료된 계정이에요");
-  const parsed = adultSchema.safeParse(input);
-  if (!parsed.success) return fail("출생연도를 숫자 4자리로 입력해 주세요");
-  const { birthYear } = parsed.data;
-  const thisYear = Number(kstDay().slice(0, 4));
-  if (birthYear < 1900 || birthYear > thisYear) return fail("출생연도를 올바르게 입력해 주세요");
-  if (thisYear - birthYear < ADULT_AGE) return fail(`만 ${ADULT_AGE}세 이상만 성인 인증을 신청할 수 있어요`);
-
-  const [row] = await db.select({ birthDate: user.birthDate }).from(user).where(eq(user.id, current.id));
-  if (row?.birthDate && Number(row.birthDate.slice(0, 4)) !== birthYear) {
-    return fail("기본 프로필의 생년월일과 출생연도가 달라요. 프로필을 먼저 확인해 주세요");
-  }
-  if (!(await rateLimit(`adult-verify:${current.id}`, 3, 3600))) return fail("신청이 너무 잦아요. 잠시 후 다시 시도해 주세요");
-
-  const [pending] = await db
-    .select({ id: adultVerifications.id })
-    .from(adultVerifications)
-    .where(and(eq(adultVerifications.userId, current.id), eq(adultVerifications.status, "pending")))
-    .limit(1);
-  if (pending) return fail("이미 신청한 내용을 확인하고 있어요. 결과가 나오면 알림으로 알려 드릴게요");
-
-  await db.insert(adultVerifications).values({ userId: current.id, birthYear });
-  refresh();
-  return ok(undefined);
-}
 
 // ── 알림 설정 ───────────────────────────────────────────────────────────
 

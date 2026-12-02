@@ -85,6 +85,7 @@ describe("수정 등록 비교용 초안", () => {
       chatSettings: {
         modelConfig: { thinkingLevel: "low", outputLevel: 1, models: [], mode: "bulk" },
         lorebookMax: edited.chatSettings.lorebookMax,
+        prioritizeUserKeywords: edited.chatSettings.prioritizeUserKeywords,
       },
       tags: edited.tags,
     });

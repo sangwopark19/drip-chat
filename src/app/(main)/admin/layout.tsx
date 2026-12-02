@@ -23,8 +23,8 @@ async function AdminNavGate() {
     <AdminNav
       counts={{
         reports: counts.reportTargets,
+        feedback: counts.feedback,
         reviews: counts.reviews,
-        adult: counts.adult,
         payouts: counts.payouts,
         tagRequests: counts.tagRequests,
       }}

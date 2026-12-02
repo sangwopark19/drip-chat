@@ -1,4 +1,4 @@
-import { chatBlock } from "@/lib/chat/access";
+import { chatBlock, hidesChatContent } from "@/lib/chat/access";
 import { roomSyncStream } from "@/lib/chat/room-events";
 import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
@@ -28,7 +28,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/chat/[roomId]/ev
   if (!room) return Response.json({ error: "대화방을 찾을 수 없습니다" }, { status: 404 });
   // 성인 게이트로 내용을 가린 방은 메시지를 보내지 않는다 (페이지도 내용을 내려주지 않는다).
   const character = await getCharacter(room.characterId);
-  if (!character || chatBlock(character, current)?.code === "adult") {
+  if (!character || hidesChatContent(chatBlock(character, current))) {
     return Response.json({ error: "볼 수 없는 대화예요" }, { status: 403 });
   }
 

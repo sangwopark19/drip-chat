@@ -1,9 +1,10 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import type { Metadata } from "next";
-import { Award, Ban, Bell, BookUser, Coins, Crown, FileText, Gift, Heart, ImagePlus, LifeBuoy, Megaphone, MessageSquareMore, PencilLine, Settings2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, UserCog, UserPlus, UserRound } from "lucide-react";
+import { Award, Ban, Bell, BookUser, Coins, Crown, FileText, Gift, Heart, ImagePlus, LifeBuoy, Megaphone, MessageCircleMore, MessageSquareMore, MessagesSquare, PencilLine, Settings2, Shield, ShieldCheck, SlidersHorizontal, Sparkles, Star, UserCog, UserPlus, UserRound } from "lucide-react";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { companyEmail } from "@/components/legal/company";
+import { DISCORD_INVITE } from "@/lib/feedback/options";
 import { LogoutButton } from "@/components/me/logout-button";
 import { QuickLinks, type QuickLink } from "@/components/me/quick-links";
 import { Section } from "@/components/me/section";
@@ -38,12 +39,12 @@ async function MeContent() {
 
   const activity: QuickLink[] = [
     { href: "/likes", label: "관심 캐릭터", hint: "좋아요한 캐릭터 모아 보기", icon: Heart },
-    { href: "/following", label: "팔로잉 크리에이터 캐릭터", hint: "팔로우한 작가의 새 캐릭터", icon: UserPlus },
+    { href: "/following", label: "팔로잉 제작자 캐릭터", hint: "팔로우한 제작자의 새 캐릭터", icon: UserPlus },
     { href: "/my/characters", label: "캐릭터 관리", hint: "만든 캐릭터·임시 저장·통계", icon: Sparkles },
     { href: "/ai-image", label: "AI 이미지", hint: "그림체 고르고 장면 적어 만들기", icon: ImagePlus },
     { href: "/me/donations", label: "나의 후원", hint: "보낸 후원·받은 후원", icon: Gift },
     { href: "/me/earnings", label: "나의 수익", hint: `보유 ${me.stars.toLocaleString()}${STAR_NAME}`, icon: Star },
-    { href: "/creator-club", label: "크리에이터 클럽", hint: `현재 등급 ${grade.label}`, icon: Crown },
+    { href: "/creator-club", label: "제작자 클럽", hint: `현재 등급 ${grade.label}`, icon: Crown },
     { href: "/badges", label: "활동 배지", hint: badge ? `대표 배지 ${badge.emoji} ${badge.name}` : "대표 배지를 골라 보세요", icon: Award },
   ];
   const preferences: QuickLink[] = [
@@ -51,12 +52,17 @@ async function MeContent() {
     { href: "/me/personas", label: "페르소나 관리", hint: "대화 속 나의 모습", icon: BookUser },
     { href: "/settings/content", label: "콘텐츠 기본 설정", hint: "좋아하는 관계 장르", icon: SlidersHorizontal },
     { href: "/settings/chat", label: "채팅방 기본 설정", hint: "답변 길이·언어·글자 크기", icon: MessageSquareMore },
-    { href: "/settings/safety", label: "세이프티 필터", hint: me.adultVerified ? "성인 인증 완료" : "성인 인증·성인작 탐색", icon: ShieldCheck },
+    // 세이프티 필터는 성인 인증·성인작 보기 메뉴라 사이트가 성인 콘텐츠를 숨기는 중에는 뺀다
+    ...(me.adultContentVisible
+      ? [{ href: "/settings/safety", label: "세이프티 필터", hint: me.adultVerified ? "성인 인증 완료" : "성인 인증·성인작 탐색", icon: ShieldCheck }]
+      : []),
     { href: "/settings/notifications", label: "알림 설정", icon: Bell },
     { href: "/settings/blocks", label: "차단 목록", icon: Ban },
     { href: "/settings/account", label: "계정 관리", hint: "비밀번호·로그아웃·탈퇴", icon: UserCog },
   ];
   const help: QuickLink[] = [
+    { href: "/feedback", label: "피드백함", hint: "비공개 의견과 운영팀 답변", icon: MessageCircleMore },
+    { href: DISCORD_INVITE, label: "아른 디스코드", hint: "제작자·이용자와 이야기 나누기", icon: MessagesSquare, external: true },
     { href: "/notices", label: "공지사항", icon: Megaphone },
     { href: "/notifications", label: "알림함", icon: Bell },
     { href: "/store?tab=rewards", label: "친구 초대·쿠폰", hint: "초대 코드와 쿠폰 등록", icon: Gift },
@@ -77,7 +83,7 @@ async function MeContent() {
                 {badge.emoji}
               </span>
             )}
-            {me.creatorGrade !== "none" && <Badge variant="secondary">{grade.label} 크리에이터</Badge>}
+            {me.creatorGrade !== "none" && <Badge variant="secondary">{grade.label} 제작자</Badge>}
           </div>
           <span className="truncate text-sm text-muted-foreground">{me.email}</span>
           {me.bio && <p className="line-clamp-2 text-sm text-foreground/80">{me.bio}</p>}
@@ -106,7 +112,7 @@ async function MeContent() {
         </Link>
         <Link href="/me/earnings" className="rounded-2xl border border-border/70 bg-card p-4 hover:border-primary/40">
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
-            <Star className="size-3.5 text-amber-400" /> 크리에이터 수익
+            <Star className="size-3.5 text-amber-400" /> 제작자 수익
           </p>
           <p className="mt-1 text-2xl font-extrabold tabular-nums">
             {me.stars.toLocaleString()}

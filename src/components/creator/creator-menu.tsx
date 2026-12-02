@@ -10,7 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { toggleUserBlock } from "@/lib/actions/blocks";
 import { ConfirmAction } from "./confirm-action";
 
-/** 크리에이터 프로필 더보기: 사용자 차단·신고 */
+/** 제작자 프로필 더보기: 사용자 차단·신고 */
 export function CreatorMenu({
   creatorId,
   creatorName,

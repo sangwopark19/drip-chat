@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
 import { UPLOAD_DAILY_BYTES, UPLOAD_IMAGE_TYPES, UPLOAD_MAX_BYTES } from "@/lib/config";
 import { getCurrentUser } from "@/lib/session";
+import { matchesImageSignature } from "@/lib/image-signature";
 import { storage } from "@/lib/storage";
 import { isSuspended } from "@/lib/moderation-options";
 import { kstDay } from "@/lib/points";
@@ -33,7 +34,7 @@ export async function POST(req: Request) {
   }
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (!matchesSignature(bytes, file.type)) {
+  if (!matchesImageSignature(bytes, file.type)) {
     return Response.json({ error: "이미지 파일이 아닙니다" }, { status: 400 });
   }
   // 하루 총량은 KB 단위로 센다 (바이트로 세면 거절된 시도까지 쌓여 정수 범위를 넘을 수 있다).
@@ -50,22 +51,5 @@ export async function POST(req: Request) {
   } catch (error) {
     await releaseRateLimit(quotaKey, kb);
     throw error;
-  }
-}
-
-/** 확장자·MIME 위조를 막기 위해 매직 바이트를 확인한다. */
-function matchesSignature(b: Uint8Array, type: string) {
-  const starts = (...sig: number[]) => sig.every((v, i) => b[i] === v);
-  switch (type) {
-    case "image/png":
-      return starts(0x89, 0x50, 0x4e, 0x47);
-    case "image/jpeg":
-      return starts(0xff, 0xd8, 0xff);
-    case "image/gif":
-      return starts(0x47, 0x49, 0x46, 0x38);
-    case "image/webp":
-      return starts(0x52, 0x49, 0x46, 0x46) && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50;
-    default:
-      return false;
   }
 }

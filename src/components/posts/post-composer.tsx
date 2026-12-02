@@ -20,17 +20,22 @@ const EMPTY: PostDraft = { content: "", images: [], isAdult: false };
 /**
  * 게시글 작성·수정. editing이 있으면 수정 모드이며 onDone으로 닫는다.
  * 성인 콘텐츠 표시는 성인 인증을 마친 계정만 켤 수 있다.
+ * adultOption이 false(사이트가 성인 콘텐츠를 숨기는 중)면 성인 콘텐츠 표시와 안내를 숨긴다. 이미 성인 게시글이면 수정할 때 켜진 채 잠가 보여 준다
+ * (끄면 숨긴 게시글이 전체 공개되고 다시 켤 수 없으므로 서버도 바꾸지 못하게 막는다).
  */
 export function PostComposer({
   adultVerified,
+  adultOption = true,
   editing,
   onDone,
 }: {
   adultVerified: boolean;
+  adultOption?: boolean;
   editing?: { id: string; draft: PostDraft };
   onDone?: () => void;
 }) {
   const initial = editing?.draft ?? EMPTY;
+  const showAdult = adultOption || initial.isAdult;
   const [draft, setDraft] = useState<PostDraft>(initial);
   const [uploading, setUploading] = useState(0);
   const [focused, setFocused] = useState(Boolean(editing));
@@ -137,25 +142,29 @@ export function PostComposer({
               >
                 <ImagePlus /> 이미지 {draft.images.length}/{POST_IMAGES_MAX}
               </Button>
-              <Label className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
-                <Switch
-                  checked={draft.isAdult}
-                  disabled={!adultVerified}
-                  onCheckedChange={(v) => setDraft((d) => ({ ...d, isAdult: v }))}
-                  aria-label="성인 콘텐츠 포함"
-                />
-                성인 콘텐츠 포함
-              </Label>
+              {showAdult && (
+                <Label className="flex items-center gap-2 text-xs font-normal text-muted-foreground">
+                  <Switch
+                    checked={draft.isAdult}
+                    disabled={!adultVerified || !adultOption}
+                    onCheckedChange={(v) => setDraft((d) => ({ ...d, isAdult: v }))}
+                    aria-label="성인 콘텐츠 포함"
+                  />
+                  성인 콘텐츠 포함
+                </Label>
+              )}
             </div>
             <span className="text-xs tabular-nums text-muted-foreground">
               {draft.content.length.toLocaleString()} / {POST_CONTENT_MAX.toLocaleString()}
             </span>
           </div>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            {adultVerified
-              ? "성인 이미지나 표현이 있으면 꼭 '성인 콘텐츠 포함'을 켜 주세요. "
-              : "성인 콘텐츠는 성인 인증을 마친 계정만 올릴 수 있어요. "}
-            크리에이터 게시판은 크리에이터가 직접 운영하는 공간이며, 운영 정책을 어긴 게시글은 표시되지 않을 수 있어요.{" "}
+            {!adultOption
+              ? ""
+              : adultVerified
+                ? "성인 이미지나 표현이 있으면 꼭 '성인 콘텐츠 포함'을 켜 주세요. "
+                : "성인 콘텐츠는 성인 인증을 마친 계정만 올릴 수 있어요. "}
+            제작자 게시판은 제작자가 직접 운영하는 공간이며, 운영 정책을 어긴 게시글은 표시되지 않을 수 있어요.{" "}
             <Link href="/policy/community" className="underline underline-offset-2">
               커뮤니티 가이드라인
             </Link>

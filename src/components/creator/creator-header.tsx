@@ -38,7 +38,7 @@ export function CreatorHeader({ creator, relation }: { creator: CreatorProfileDa
             <AvatarFallback className="bg-brand text-3xl font-bold text-white">{creator.name.slice(0, 1)}</AvatarFallback>
           </Avatar>
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <ShareButton path={path} title={`${creator.name} | 크리에이터`} iconOnly />
+            <ShareButton path={path} title={`${creator.name} | 제작자`} iconOnly />
             {relation.isSelf ? (
               <>
                 <Button asChild variant="outline" size="icon-lg" className="rounded-full" aria-label="배지 관리">

@@ -56,7 +56,7 @@ async function BadgesContent() {
             <UserBadge badge={badgeView(representative)} showName />
           </p>
           <p className="text-xs text-muted-foreground">
-            {owned.size} / {BADGES.length}개 획득 · 내 크리에이터 페이지에서 이렇게 보여요
+            {owned.size} / {BADGES.length}개 획득 · 내 제작자 페이지에서 이렇게 보여요
           </p>
         </div>
         <ChevronRight className="size-4 text-muted-foreground transition group-hover:translate-x-0.5" />

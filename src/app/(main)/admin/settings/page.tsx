@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { AdultContentLevelPanel } from "@/components/admin/adult-content-level";
+import { AdultContentVisibilityPanel } from "@/components/admin/adult-content-visibility";
 import { ManualJobs, SettingsForm } from "@/components/admin/settings-form";
 import { AdminHeader, AdminSection, AdminSkeleton, Panel, Pill } from "@/components/admin/ui";
 import { ORDER_PROVIDER_LABEL } from "@/lib/actions/admin-options";
@@ -37,10 +38,11 @@ export default function AdminSettingsPage() {
 
 async function Settings() {
   await requireAdmin();
-  const [settings, imageModels, adultLevelHistory] = await Promise.all([
+  const [settings, imageModels, adultLevelHistory, adultVisibleHistory] = await Promise.all([
     getAllSettings(),
     adminImageModels(),
     adminSettingHistory("adultContentLevel"),
+    adminSettingHistory("adultContentVisible"),
   ]);
   const provider = paymentProvider();
   const firstPayTest = provider === "firstpay" && firstPayTestMode();
@@ -50,8 +52,15 @@ async function Settings() {
   return (
     <>
       <AdminSection
+        title="성인 콘텐츠 노출"
+        description="카드사·결제대행사 심사처럼 사이트에서 성인 콘텐츠와 관련 메뉴를 모두 빼야 할 때 숨기세요. 숨기면 바로 모든 이용자(관리자 포함)의 목록·탐색 탭·설정 메뉴에서 빠지고, 콘텐츠는 지우지 않아 다시 노출하면 그대로 돌아와요. 관리자는 캐릭터 주소로 직접 열거나 관리자 화면에서 계속 볼 수 있어요."
+      >
+        <AdultContentVisibilityPanel visible={settings.adultContentVisible} history={adultVisibleHistory} />
+      </AdminSection>
+
+      <AdminSection
         title="성인 콘텐츠 수위"
-        description="성인 인증을 마치고 성인 콘텐츠 보기를 켠 사용자가 성인 캐릭터와 대화하거나 이미지를 만들 때 AI가 묘사하는 수위예요. 결제대행사 심사·계약 조건에 맞출 때는 일반 수위로 두세요. 바꾸면 다음 답변·이미지부터 적용되고, 이미 만든 대화·이미지와 작가가 쓴 소개·첫 장면은 그대로 남아요."
+        description="성인 인증을 마치고 성인 콘텐츠 보기를 켠 사용자가 성인 캐릭터와 대화하거나 이미지를 만들 때 AI가 묘사하는 수위예요. 결제대행사 심사·계약 조건에 맞출 때는 일반 수위로 두세요. 바꾸면 다음 답변·이미지부터 적용되고, 이미 만든 대화·이미지와 제작자가 쓴 소개·첫 장면은 그대로 남아요."
       >
         <AdultContentLevelPanel current={parseAdultContentLevel(settings.adultContentLevel)} history={adultLevelHistory} />
       </AdminSection>

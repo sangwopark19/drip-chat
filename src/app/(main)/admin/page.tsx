@@ -36,6 +36,12 @@ async function Dashboard() {
       <AdminSection title="처리 대기">
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
           <StatCard
+            label="피드백 답변 대기"
+            value={num(pending.feedback)}
+            href="/admin/feedback-inbox"
+            tone={pending.feedback ? "warn" : "default"}
+          />
+          <StatCard
             label="미처리 신고"
             value={num(pending.reports)}
             sub={`대상 ${num(pending.reportTargets)}건`}
@@ -48,7 +54,6 @@ async function Dashboard() {
             href="/admin/characters?filter=pending"
             tone={pending.reviews ? "warn" : "default"}
           />
-          <StatCard label="성인 인증 대기" value={num(pending.adult)} href="/admin/adult" tone={pending.adult ? "warn" : "default"} />
           <StatCard
             label="정산 신청 대기"
             value={num(pending.payouts)}

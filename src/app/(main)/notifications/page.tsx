@@ -19,7 +19,7 @@ const MAX_LIMIT = 200;
 
 const EMPTY_TEXT: Record<string, string> = {
   all: "팔로우·좋아요·댓글 같은 소식이 생기면 이곳에 모여요.",
-  creator: "팔로우한 크리에이터가 새 캐릭터를 공개하면 알려 드려요.",
+  creator: "팔로우한 제작자가 새 캐릭터를 공개하면 알려 드려요.",
   reaction: "내 캐릭터에 좋아요·댓글·후원이 생기면 알려 드려요.",
   reward: "배지를 받거나 보상이 지급되면 알려 드려요.",
   system: "결제나 계정 관련 안내가 생기면 알려 드려요.",

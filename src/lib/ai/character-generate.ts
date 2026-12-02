@@ -1,5 +1,6 @@
 import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX } from "@/lib/config";
-import { isCustomTemplate, promptMaxFor, type SystemTemplate } from "@/lib/system-template";
+import { CHARACTER_PROMPT_MAX } from "@/lib/config";
+import { isCustomTemplate, type SystemTemplate } from "@/lib/system-template";
 import { DRAFT_LIMITS } from "@/lib/validation/character";
 
 /*
@@ -172,7 +173,6 @@ export function buildGeneratePrompt(input: GenerateInput, allowAdult: boolean) {
   }
 
   if (input.kind === "systemPrompt") {
-    const max = promptMaxFor(draft.systemTemplate);
     const simulation = draft.systemTemplate === "simulation";
     return {
       system: common,
@@ -190,7 +190,7 @@ export function buildGeneratePrompt(input: GenerateInput, allowAdult: boolean) {
             ? "- 1:1 대화 롤플레이용이다. 성격에 말투와 예시 대사 2~3개를 넣고, 현재 상황에 {{user}}와의 관계를 분명히 쓴다."
             : "- 성격에 말투와 예시 대사 1~2개를 넣고, 현재 상황에 {{user}}와의 관계를 쓴다.",
         "- 캐릭터 이름은 그대로 쓰고, 상대(사용자)는 {{user}}로 쓴다.",
-        `- 공백 포함 ${GENERATED_PROMPT_CHARS.min.toLocaleString()}~${GENERATED_PROMPT_CHARS.max.toLocaleString()}자로 쓴다 (최대 ${max.toLocaleString()}자).`,
+        `- 공백 포함 ${GENERATED_PROMPT_CHARS.min.toLocaleString()}~${GENERATED_PROMPT_CHARS.max.toLocaleString()}자로 쓴다 (최대 ${CHARACTER_PROMPT_MAX.toLocaleString()}자).`,
         "- 현재 상세 프롬프트가 있으면 그 내용을 살려 더 풍부하게 다듬되, 정해진 성별·나이·직업 같은 기본 사실은 바꾸지 않는다.",
         "",
         "[캐릭터 정보]",

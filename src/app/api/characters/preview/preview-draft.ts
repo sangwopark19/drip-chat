@@ -36,7 +36,7 @@ export function previewTurns(messages: z.infer<typeof previewMessagesSchema>): P
 
 /**
  * 초안을 대화용 캐릭터·시작 장면으로 바꾼다. 날짜·장소는 상세 정보에서 골라 저장할 때처럼 시작 상황에 넣는다(첫 장면의 상태줄).
- * 프롬프트 확장(커스텀 템플릿 +1,000자)은 캐릭터 이미지를 대화에 보여 주지 않는다.
+ * 이미지 표시를 끈 커스텀 작품은 캐릭터 이미지를 대화에 보여 주지 않는다.
  */
 export function previewSetup(draft: CharacterDraft, scenarioIndex: number, names: { user: string; char: string }) {
   const scenarios = storedScenarios(draft.scenarios, draft.details);

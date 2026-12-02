@@ -144,7 +144,7 @@ function SearchForm({ q, autoFocus }: { q: string; autoFocus?: boolean }) {
         maxLength={MAX_QUERY_LENGTH}
         enterKeyHint="search"
         aria-label="검색어"
-        placeholder="캐릭터 이름, 소개, 태그, 크리에이터 닉네임"
+        placeholder="캐릭터 이름, 소개, 태그, 제작자 닉네임"
         className="h-12 w-full rounded-2xl border border-border bg-card pl-12 pr-4 text-[15px] outline-none focus:border-primary/60"
       />
     </form>
@@ -154,7 +154,7 @@ function SearchForm({ q, autoFocus }: { q: string; autoFocus?: boolean }) {
 function CreatorResults({ creators }: { creators: CreatorSearchResult[] }) {
   return (
     <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-semibold text-muted-foreground">크리에이터 {creators.length}</h2>
+      <h2 className="text-sm font-semibold text-muted-foreground">제작자 {creators.length}</h2>
       <div className="scrollbar-none -mx-4 flex gap-2 overflow-x-auto px-4 sm:-mx-6 sm:px-6">
         {creators.map((c) => (
           <Link

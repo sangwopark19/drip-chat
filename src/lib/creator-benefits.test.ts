@@ -14,7 +14,7 @@ import { setSetting } from "@/lib/settings";
 import { fulfillOrder } from "./payments";
 
 /*
- * 정책안 v2.8 크리에이터 혜택 테스트: 배분율(등급·단독 공개·신작·파운딩), 일일 정산 기록, 파운딩 유지 판정·선착순 모집, 팬 유입 보상, 후원 비율.
+ * 정책안 v2.8 제작자 혜택 테스트: 배분율(등급·단독 공개·신작·파운딩), 일일 정산 기록, 파운딩 유지 판정·선착순 모집, 팬 유입 보상, 후원 비율.
  * 메모리 PGlite에 실제 마이그레이션을 적용한다. 실행: pnpm test
  */
 
@@ -31,7 +31,7 @@ const DAY = 86_400_000;
 
 async function newUser(patch: Partial<typeof user.$inferInsert> = {}) {
   const id = `u_${nanoid(10)}`;
-  await db.insert(user).values({ id, name: `작가${id.slice(-3)}`, email: `${id}@t.io`, emailVerified: true, ...patch });
+  await db.insert(user).values({ id, name: `제작자${id.slice(-3)}`, email: `${id}@t.io`, emailVerified: true, ...patch });
   return id;
 }
 
@@ -98,7 +98,7 @@ describe("일일 정산", () => {
   });
 });
 
-describe("파운딩 크리에이터", () => {
+describe("파운딩 제작자", () => {
   test("매월 1일 최근 90일 활동이 없으면 개월 수를 세고, 3개월째 휴식 중으로, 다시 활동하면 되살린다", async () => {
     await setSetting("foundingCheckedMonth", "");
     const firstDay = new Date(`${new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 7)}-01T03:00:00+09:00`);
@@ -117,7 +117,7 @@ describe("파운딩 크리에이터", () => {
     assert.deepEqual([by.get(busy)?.status, by.get(busy)?.miss], ["active", 0]);
   });
 
-  test("선착순 모집 기간·정원 안이면 처음 공개한 작가를 받는다", async () => {
+  test("선착순 모집 기간·정원 안이면 처음 공개한 제작자를 받는다", async () => {
     const writer = await newUser({ creatorGrade: "sprout" });
     await setSetting("foundingEnrollUntil", "");
     assert.equal(await maybeEnrollFounding(writer), false, "마감일이 비어 있으면 받지 않는다");
@@ -129,8 +129,8 @@ describe("파운딩 크리에이터", () => {
   });
 });
 
-describe("테스트 결제와 작가 수익", () => {
-  test("퍼스트페이 개발계로 충전한 크라운으로 대화해도 작가 수익이 생기지 않는다", async () => {
+describe("테스트 결제와 제작자 수익", () => {
+  test("퍼스트페이 개발계로 충전한 크라운으로 대화해도 제작자 수익이 생기지 않는다", async () => {
     const creator = await newUser({ creatorGrade: "rising" });
     const characterId = await newCharacter(creator);
     const fan = await newUser();
@@ -148,7 +148,7 @@ describe("테스트 결제와 작가 수익", () => {
 });
 
 describe("팬 유입 보상", () => {
-  test("크리에이터 링크로 가입한 사람이 실결제하면 첫 결제부터 결제액의 5%를 스타로 준다", async () => {
+  test("제작자 링크로 가입한 사람이 실결제하면 첫 결제부터 결제액의 5%를 스타로 준다", async () => {
     const creator = await newUser({ creatorGrade: "sprout" });
     const fan = await newUser();
     await db.insert(referrals).values({ refereeId: fan, referrerId: creator });

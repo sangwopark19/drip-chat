@@ -11,10 +11,11 @@ import { Label } from "@/components/ui/label";
 import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
 import { authErrorMessage } from "./auth-error";
-import { AuthDivider, GoogleButton } from "./google-button";
+import type { SocialProviderAvailability } from "@/lib/social-auth-shared";
+import { SocialAuth } from "./social-auth";
 import { withNext } from "./safe-next";
 
-export function LoginForm({ next, google }: { next: string; google: boolean }) {
+export function LoginForm({ next, providers, authOrigin }: { next: string; providers: SocialProviderAvailability; authOrigin?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -32,6 +33,8 @@ export function LoginForm({ next, google }: { next: string; google: boolean }) {
       return;
     }
     trackEvent("login", { method: "email" });
+    // 본인확인 결과 주소(/api/…)처럼 화면이 아닌 곳은 전체 이동으로 연다.
+    if (next.startsWith("/api/")) return void window.location.assign(next);
     router.push(next);
     router.refresh();
   }
@@ -39,16 +42,11 @@ export function LoginForm({ next, google }: { next: string; google: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1.5 text-center">
-        <h1 className="text-xl font-bold">다시 만나서 반가워요</h1>
+        <h1 className="text-xl font-bold">아른에서 계속하기</h1>
         <p className="text-sm text-muted-foreground">로그인하고 이어서 대화를 나눠 보세요.</p>
       </div>
 
-      {google && (
-        <>
-          <GoogleButton next={next} />
-          <AuthDivider />
-        </>
-      )}
+      <SocialAuth mode="login" next={next} providers={providers} authOrigin={authOrigin} />
 
       <form onSubmit={onSubmit} className="flex flex-col gap-4">
         <div className="flex flex-col gap-2">

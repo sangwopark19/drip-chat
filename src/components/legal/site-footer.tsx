@@ -9,10 +9,12 @@ const LINKS = [
   { href: "/policy/cookies", label: "쿠키 정책" },
   { href: "/policy/community", label: "커뮤니티 가이드라인" },
   { href: "/policy/character-creation", label: "캐릭터 제작 정책" },
-  { href: "/policy/creator", label: "크리에이터 운영 정책" },
+  { href: "/policy/creator", label: "제작자 운영 정책" },
   { href: "/policy/youth", label: "청소년 보호 정책" },
   { href: "/policy/marketing", label: "마케팅 정보 수신 동의" },
   { href: "/notices", label: "공지사항" },
+  { href: "/dev-notes", label: "개발자 노트" },
+  { href: "/feedback", label: "피드백함" },
 ];
 
 /** 사이트 하단: 정책·공지 링크와 사업자 정보 (정적 컴포넌트, Suspense 불필요) */

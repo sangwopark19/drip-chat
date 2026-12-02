@@ -25,6 +25,7 @@ export async function RewardsTab({ userId, needsVerify }: { userId: string; need
 
   return (
     <div className="flex flex-col gap-5">
+      <Link className="text-sm font-medium text-primary underline" href="/beta/creator">클로즈베타 제작자 30,000크라운 받기</Link>
       {needsVerify && (
         <div role="status" className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5">
           <MailCheck className="mt-0.5 size-4 shrink-0 text-amber-400" />
