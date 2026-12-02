@@ -3,9 +3,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { LockKeyhole, PenLine } from "lucide-react";
 import { Pager } from "@/components/admin/ui";
+import { DevNotesLinkCard } from "@/components/dev-notes/dev-notes";
 import { DiscordCard, FeedbackEmpty, FeedbackList } from "@/components/feedback/board";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { shippedThreadIds } from "@/lib/dev-notes/data";
 import { listFeedback } from "@/lib/feedback/data";
 import { parsePage } from "@/lib/queries/admin";
 import { getCurrentUser } from "@/lib/session";
@@ -22,6 +24,7 @@ export default function FeedbackPage({ searchParams }: PageProps<"/feedback">) {
       <Image src="/images/feedback/envelope.webp" width={540} height={489} sizes="(min-width: 640px) 192px, 21vw" loading="eager" alt="" className="w-full drop-shadow-xl" />
     </header>
     <DiscordCard />
+    <DevNotesLinkCard />
     <section aria-labelledby="my-feedback-heading" className="mt-2 flex flex-col gap-3">
       <h2 id="my-feedback-heading" className="text-lg font-bold tracking-tight">내 피드백</h2>
       <Suspense fallback={<Skeleton className="h-36 rounded-2xl" />}><MyFeedback searchParams={searchParams} /></Suspense>
@@ -36,8 +39,9 @@ async function MyFeedback({ searchParams }: Pick<PageProps<"/feedback">, "search
   </FeedbackEmpty>;
   const page = parsePage(sp.page);
   const { items, hasNext } = await listFeedback(me, "mine", page);
+  const shipped = await shippedThreadIds(items.map((row) => row.id));
   return <>
-    {items.length ? <FeedbackList rows={items} /> :
+    {items.length ? <FeedbackList rows={items} shipped={new Set(shipped.keys())} /> :
       <FeedbackEmpty title={page === 1 ? "아직 남긴 피드백이 없어요" : "이 페이지에 피드백이 없어요"}>
         {page === 1 && "첫 의견을 보내면 이곳에서 운영팀 답변을 확인할 수 있어요."}
       </FeedbackEmpty>}

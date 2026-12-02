@@ -13,6 +13,7 @@ const LINKS = [
   { href: "/policy/youth", label: "청소년 보호 정책" },
   { href: "/policy/marketing", label: "마케팅 정보 수신 동의" },
   { href: "/notices", label: "공지사항" },
+  { href: "/dev-notes", label: "개발자 노트" },
   { href: "/feedback", label: "피드백함" },
 ];
 

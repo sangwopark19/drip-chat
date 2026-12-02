@@ -1,7 +1,9 @@
 import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { Shuffle, ShieldCheck } from "lucide-react";
+import { DevNoteStrip } from "@/components/dev-notes/dev-notes";
 import { BannerCarousel } from "@/components/discover/banner-carousel";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { HomeIntro } from "@/components/discover/home-intro";
@@ -10,6 +12,9 @@ import { PopupBanner } from "@/components/discover/popup-banner";
 import { CharacterRow, RowSkeleton } from "@/components/discover/section";
 import { StripBanners } from "@/components/discover/strip-banner";
 import { Skeleton } from "@/components/ui/skeleton";
+import { latestDevNote } from "@/lib/dev-notes/data";
+import { DEV_NOTE_STATS_DAYS } from "@/lib/dev-notes/shared";
+import { isNew } from "@/lib/format";
 import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import { getBanners, getHomeSections, personalSections } from "@/lib/queries/home";
@@ -21,6 +26,9 @@ export default function HomePage() {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6">
       <Suspense fallback={<Skeleton className="aspect-[2.4/1] w-full rounded-2xl sm:aspect-[3.2/1]" />}>
         <HeroBanners />
+      </Suspense>
+      <Suspense fallback={null}>
+        <LatestDevNote />
       </Suspense>
       <DiscoverTabs />
       <Suspense
@@ -40,6 +48,14 @@ export default function HomePage() {
 async function HeroBanners() {
   const rows = await getBanners("hero");
   return <BannerCarousel banners={rows} />;
+}
+
+/** 최근 개발자 노트 한 줄. 업데이트가 한 달 넘게 없으면 띄우지 않는다. */
+async function LatestDevNote() {
+  await connection();
+  const note = await latestDevNote();
+  if (!note || !isNew(note.publishedAt, DEV_NOTE_STATS_DAYS)) return null;
+  return <DevNoteStrip note={note} />;
 }
 
 async function HomeContent() {

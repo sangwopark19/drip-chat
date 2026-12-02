@@ -155,6 +155,13 @@
       "when": 1795764763487,
       "tag": "0021_beta_creator_email_corrections",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796193725734,
+      "tag": "0022_dev_notes",
+      "breakpoints": true
     }
   ]
 }
