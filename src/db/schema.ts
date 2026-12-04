@@ -262,9 +262,17 @@ export type CharacterModelConfig = {
   models: ModelOutputSetting[];
 };
 
+/**
+ * 제작자 단축어 (lib/chat-commands.ts). 독자가 메시지 맨 앞에 /name을 붙여 보내면 그 답변에만 instruction을 특별 지시로 더한다.
+ * description은 독자의 "/" 목록에 보이고, instruction은 독자에게 보내지 않는다.
+ */
+export type CreatorCommand = { id: string; name: string; description: string; instruction: string };
+
 /** 제작자 권장 채팅 설정. modelConfig는 이 캐릭터 대화의 기본값이고, 사용자가 채팅 설정에서 바꿀 수 있다 */
 export type CharacterChatSettings = {
   modelConfig?: CharacterModelConfig;
+  /** 제작자 단축어 (최대 10개). 없으면 기본 단축어만 쓴다 */
+  commands?: CreatorCommand[];
   /** 로어북 적용 개수: 사용자가 늘릴 수 있는 상한 (5~LOREBOOK_MAX_LIMIT) */
   lorebookMax?: number;
   /** 이번 사용자 메시지에서 일치한 항목을 먼저 적용한다. 이전 작품은 목록 순서가 기본이다. */
@@ -677,6 +685,8 @@ export type MessageMeta = {
   emotion?: string;
   /** 캐릭터가 사진을 보여 주는 장면일 때 사진 내용 ('사진 보기' 버튼으로 장면 이미지를 만든다) */
   photo?: string;
+  /** 사용자 메시지에 쓴 제작자 단축어 (보낼 때 서버가 남긴다). 단축어 이름이 바뀌거나 지워져도 기록·칩이 남는다 */
+  command?: { id: string; name: string };
 };
 
 export type MessageAttachment = { type: "image"; url: string; prompt: string; generationId: string };

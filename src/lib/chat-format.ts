@@ -123,10 +123,16 @@ const SHORTCUT_PATTERNS = SHORTCUTS.map((shortcut) => {
   return { shortcut, head: new RegExp(`^${name}`, "i"), anywhere: new RegExp(`(?:^|\\s)${name}`, "i") };
 });
 
+/** 메시지 안에 든 기본 단축어 종류 수 (제작자 단축어와 합쳐 한 메시지에 하나만 쓸 수 있다, lib/chat-commands.ts) */
+export function countShortcuts(text: string) {
+  const trimmed = text.trimStart();
+  return SHORTCUT_PATTERNS.filter((p) => p.anywhere.test(trimmed)).length;
+}
+
 /** 메시지 앞의 단축어를 찾는다. 메시지 안에 단축어가 여러 개면 multiple=true */
 export function parseShortcut(text: string): { shortcut: Shortcut | null; rest: string; multiple: boolean } {
   const trimmed = text.trimStart();
-  const multiple = SHORTCUT_PATTERNS.filter((p) => p.anywhere.test(trimmed)).length > 1;
+  const multiple = countShortcuts(trimmed) > 1;
   for (const { shortcut, head } of SHORTCUT_PATTERNS) {
     const match = trimmed.match(head);
     if (match) return { shortcut, rest: trimmed.slice(match[0].length).trim(), multiple };
