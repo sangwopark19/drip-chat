@@ -95,6 +95,7 @@ const TOMBSTONE = {
   scenarios: [],
   keywordBooks: [],
   cast: [],
+  worldId: null,
   creatorComment: "",
   categoryId: null,
   voice: null,
