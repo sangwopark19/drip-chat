@@ -157,10 +157,12 @@ export async function buildChatContext(opts: BuildOptions) {
   const scenario = opts.character.scenarios[opts.room.scenarioIndex] ?? opts.character.scenarios[0] ?? null;
   const names = { user: opts.persona.name, char: opts.character.name };
 
-  // 단축어는 명령을 빼고 마지막 사용자 메시지 것만 이번 답변 지시로 전달한다. 제작자 단축어는 저장된 작품 설정에서만 찾는다.
+  // 단축어는 명령을 빼고 마지막 사용자 메시지 것만 이번 답변 지시로 전달한다. 제작자 단축어는 저장된 작품 설정에서만 찾고,
+  // 메시지마다 보낼 때 남긴 기록(meta.command)이 있을 때만 푼다(나중에 생긴 같은 이름 단축어로 지난 글을 바꾸지 않는다).
   const shortcut = applyShortcut(
     windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content, command: r.meta?.command })),
     creatorCommands(opts.character.chatSettings),
+    { recorded: true },
   );
   const turns: PromptTurn[] = shortcut.turns;
   let turnInstruction = shortcut.instruction;
