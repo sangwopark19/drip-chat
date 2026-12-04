@@ -21,6 +21,7 @@ import { IMAGE_CODE_MAX, IMAGE_CODE_RE } from "@/lib/chat-markdown";
 import { isSeedImagePath } from "@/lib/seed-images";
 import { legacyMultiplier, legacyThinkingEffort } from "@/lib/model-output";
 import { DEFAULT_SYSTEM_TEMPLATE, isSystemTemplate, SYSTEM_TEMPLATES } from "@/lib/system-template";
+import { statusWindowFrom, statusWindowRequirements, statusWindowSchema, storedStatusWindow } from "@/lib/validation/status-window";
 
 /*
  * 캐릭터 제작 화면의 초안 스키마. 클라이언트(저장 전 검사·탭 이동)와 서버 액션(최종 검증)이 같은 규칙을 쓴다.
@@ -243,6 +244,8 @@ const chatSettingsSchema = z
     /** 로어북 적용 개수 (5~15, 투킷 기본 5) */
     prioritizeUserKeywords: z.boolean().optional(),
     lorebookMax: z.number().int().min(DRAFT_LIMITS.lorebookLimitMin).max(LOREBOOK_MAX_LIMIT).optional(),
+    /** 고정 상태창 (lib/validation/status-window.ts) */
+    statusWindow: statusWindowSchema.optional(),
   })
   .default({});
 
@@ -325,6 +328,7 @@ export function tabForPath(path: readonly PropertyKey[]): EditorTab {
     case "keywordBooks":
       return "keyword";
     case "chatSettings":
+      if (index === "statusWindow") return "details";
       return (index === "lorebookMax" || index === "prioritizeUserKeywords") ? "keyword" : "other";
     default:
       return "other";
@@ -398,6 +402,7 @@ export function publishRequirements(draft: CharacterDraft): DraftProblem[] {
   draft.images.forEach((image, index) => {
     if (index > 0 && isBlank(image.emotion)) problems.push({ tab: "asset", index, field: "emotion", message: "감정/상황을 선택해주세요." });
   });
+  for (const message of statusWindowRequirements(draft.chatSettings.statusWindow)) problems.push({ tab: "details", message });
   draft.scenarios.forEach((s, index) => problems.push(...scenarioProblems(s, index)));
   draft.keywordBooks.forEach((b, index) => {
     if (isBlank(b.title)) problems.push({ tab: "keyword", index, field: "lorebookTitle", message: "로어북 제목을 입력해 주세요." });
@@ -584,6 +589,7 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
   const first = c.scenarios[0];
   const migrated = migrateLegacyDetails(c.details, c.systemPrompt, first?.date ?? "", first?.location ?? "");
   const lorebookMax = c.chatSettings.lorebookMax;
+  const statusWindow = statusWindowFrom(c.chatSettings.statusWindow);
   return {
     name: c.name,
     description: c.description,
@@ -625,6 +631,7 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
       prioritizeUserKeywords: c.chatSettings.prioritizeUserKeywords === true,
       // 이전 캐릭터는 지정하지 않으면 15개까지 늘릴 수 있었다.
       lorebookMax: Math.min(LOREBOOK_MAX_LIMIT, Math.max(DRAFT_LIMITS.lorebookLimitMin, lorebookMax ?? LOREBOOK_MAX_LIMIT)),
+      ...(statusWindow ? { statusWindow } : {}),
     },
     isExclusive: c.isExclusive,
   };
@@ -702,7 +709,13 @@ export function draftFromUnknown(data: unknown): CharacterDraft {
   }
   if (source.chatSettings && typeof source.chatSettings === "object") {
     const settings = source.chatSettings as Record<string, unknown>;
-    source.chatSettings = { modelConfig: modelConfigFrom(settings), lorebookMax: settings.lorebookMax, prioritizeUserKeywords: settings.prioritizeUserKeywords === true };
+    const statusWindow = statusWindowFrom(settings.statusWindow);
+    source.chatSettings = {
+      modelConfig: modelConfigFrom(settings),
+      lorebookMax: settings.lorebookMax,
+      prioritizeUserKeywords: settings.prioritizeUserKeywords === true,
+      ...(statusWindow ? { statusWindow } : {}),
+    };
   }
 
   const parsed = characterDraftSchema.safeParse(source);
@@ -745,6 +758,7 @@ export const UPDATE_FIELD_LABELS = {
   image: "대표 이미지",
   systemPrompt: "캐릭터 상세 프롬프트",
   details: "상세 정보",
+  statusWindow: "고정 상태창",
   emotionImages: "캐릭터 에셋",
   initialTitle: "시작 설정 이름",
   initialAction: "첫 상황",
@@ -776,6 +790,7 @@ export function changedFields(before: CharacterDraft, after: CharacterDraft): Up
     image: before.images[0]?.url !== after.images[0]?.url,
     systemPrompt: before.systemPrompt !== after.systemPrompt,
     details: !same(before.details, after.details),
+    statusWindow: !same(storedStatusWindow(before.chatSettings.statusWindow) ?? null, storedStatusWindow(after.chatSettings.statusWindow) ?? null),
     emotionImages: !same(before.images.slice(1), after.images.slice(1)),
     initialTitle: b0?.title !== a0?.title,
     initialAction: b0?.situation !== a0?.situation,

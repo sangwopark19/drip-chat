@@ -12,6 +12,7 @@ import {
   type DraftModelConfig,
   type DraftScenario,
 } from "@/lib/validation/character";
+import { storedStatusWindow } from "@/lib/validation/status-window";
 
 /*
  * 제작 화면 초안(CharacterDraft)을 characters 컬럼 값으로 바꾼다 (saveCharacter). DB·세션 없이 테스트한다.
@@ -79,18 +80,21 @@ function canonicalModelConfig(config: DraftModelConfig): DraftModelConfig {
   };
 }
 
-/** 권장 출력량·로어북 적용 개수만 남긴다 (이전 답변 길이·생각 수준·소설 모드 키는 지운다) */
+/** 권장 출력량·로어북 적용 개수·고정 상태창만 남긴다 (이전 답변 길이·생각 수준·소설 모드 키는 지운다) */
 export function storedChatSettings(settings: DraftChatSettings): CharacterChatSettings {
+  const statusWindow = storedStatusWindow(settings.statusWindow);
   return {
     ...(settings.modelConfig ? { modelConfig: canonicalModelConfig(settings.modelConfig) } : {}),
     ...(settings.prioritizeUserKeywords ? { prioritizeUserKeywords: true } : {}),
     ...(settings.lorebookMax !== undefined ? { lorebookMax: settings.lorebookMax } : {}),
+    ...(statusWindow ? { statusWindow } : {}),
   };
 }
 
 /** 수정 등록의 바뀐 항목(changedFields) 비교용: 저장할 때와 같은 정리를 거친 초안 */
 export function comparableDraft(draft: CharacterDraft): CharacterDraft {
   const pruned = pruneDraft(draft);
+  const statusWindow = storedStatusWindow(pruned.chatSettings.statusWindow);
   return {
     ...pruned,
     details: storedDetails(pruned.details),
@@ -115,6 +119,7 @@ export function comparableDraft(draft: CharacterDraft): CharacterDraft {
       modelConfig: canonicalModelConfig(pruned.chatSettings.modelConfig ?? DEFAULT_MODEL_CONFIG),
       lorebookMax: pruned.chatSettings.lorebookMax,
       prioritizeUserKeywords: Boolean(pruned.chatSettings.prioritizeUserKeywords),
+      ...(statusWindow ? { statusWindow } : {}),
     },
   };
 }
