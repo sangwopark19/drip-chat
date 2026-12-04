@@ -22,6 +22,7 @@ import {
   CHARACTER_NAME_MAX,
   CHARACTER_PROMPT_MAX,
 } from "@/lib/config";
+import { imagesForMember } from "@/lib/cast-assets";
 import { cn } from "@/lib/utils";
 import { castProblems, isEmptyCastMember, type CastProblemField } from "@/lib/validation/cast";
 import { emptyCastMember, newDraftId, type DraftCastMember } from "@/lib/validation/character";
@@ -353,7 +354,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
 
                     <Field
                       label="얼굴 이미지"
-                      description="에셋에 올린 이미지 중 하나를 고르면, 대화에서 이 인물이 말할 때 이름 옆에 보여요"
+                      description="에셋에 올린 이미지 중 하나를 고르면, 대화에서 이 인물이 말할 때 이름 옆에 보여요. 고르지 않으면 에셋 탭에서 이 인물로 지정한 첫 이미지를 써요"
                     >
                       {draft.images.length === 0 ? (
                         <p className="text-xs text-muted-foreground">「프로필」이나 「에셋」 탭에서 이미지를 먼저 올려 주세요.</p>
@@ -371,13 +372,17 @@ export function CastTab({ draft, update, problems }: TabProps) {
                             <UserRound className="size-4" />
                             없음
                           </button>
-                          {draft.images.map((img, n) => (
+                          {/* 이 인물로 분류한 에셋을 앞에, 다음은 미분류 (에셋 탭의 인물 지정) */}
+                          {imagesForMember(
+                            draft.images.map((img, n) => ({ ...img, n })),
+                            member.id,
+                          ).map(({ n, ...img }) => (
                             <button
                               key={img.id}
                               type="button"
                               onClick={() => patch(member.id, { imageId: img.id })}
                               aria-pressed={member.imageId === img.id}
-                              aria-label={`${img.emotion.trim() || (n === 0 ? "대표 이미지" : `에셋 ${n + 1}`)} 고르기`}
+                              aria-label={`${img.emotion.trim() || (n === 0 ? "대표 이미지" : `에셋 ${n + 1}`)}${n > 0 && img.castId === member.id ? " (이 인물)" : ""}${img.hidden ? " (비공개)" : ""} 고르기`}
                               className={cn(
                                 "relative size-14 shrink-0 overflow-hidden rounded-xl border-2 transition-colors",
                                 member.imageId === img.id ? "border-primary" : "border-transparent hover:border-border",
@@ -385,9 +390,13 @@ export function CastTab({ draft, update, problems }: TabProps) {
                             >
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img src={img.url} alt="" className="size-full object-cover" />
-                              {img.hidden && (
+                              {img.hidden ? (
                                 <span className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[9px] leading-4 text-white">비공개</span>
-                              )}
+                              ) : n > 0 && img.castId === member.id ? (
+                                <span className="absolute inset-x-0 bottom-0 bg-primary/80 text-center text-[9px] leading-4 text-primary-foreground">
+                                  이 인물
+                                </span>
+                              ) : null}
                             </button>
                           ))}
                         </div>
