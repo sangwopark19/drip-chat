@@ -41,6 +41,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/characters/[id]
       details: c.details,
       scenarios: c.scenarios,
       keywordBooks: c.keywordBooks,
+      cast: c.cast,
       images: c.images,
       creatorComment: c.creatorComment,
       categoryId: c.categoryId,

@@ -1,9 +1,18 @@
-import type { CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
+import type { CastMember, CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
+import { castCardsSection, castRosterSection } from "@/lib/ai/cast";
 import { characterReplyLimits } from "@/lib/ai/reply-limits";
+import { openingCast, speakerMarker, withSpeaker } from "@/lib/cast-format";
 import { resolveTurnCommands, type CommandTurn } from "@/lib/chat-commands";
 import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
-import { LOREBOOK_MAX_ENTRIES, LOREBOOK_SCAN_MESSAGES, OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/config";
+import {
+  CAST_CARD_PLACEMENT,
+  LOREBOOK_MAX_ENTRIES,
+  LOREBOOK_SCAN_MESSAGES,
+  OUTPUT_LANGUAGES,
+  type CastCardPlacement,
+  type OutputLanguage,
+} from "@/lib/config";
 import { withJosa } from "@/lib/josa";
 import { statusWindowReminder, statusWindowRule, type StatusWindowConfig } from "@/lib/status-window";
 import { DEFAULT_SYSTEM_TEMPLATE, isCustomTemplate, isSystemTemplate, templateShowsImages, type SystemTemplate } from "@/lib/system-template";
@@ -18,6 +27,8 @@ export type PromptCharacter = {
   details: CharacterDetails;
   images: CharacterImage[];
   keywordBooks: KeywordBook[];
+  /** 인물 카드. 없거나 비어 있으면 프롬프트가 인물 카드를 넣기 전과 글자 그대로 같다 */
+  cast?: CastMember[] | null;
 };
 
 export type PromptTurn = { role: "user" | "assistant"; content: string };
@@ -29,10 +40,13 @@ export type ModelTurn = PromptTurn | { role: "system"; content: string };
  * 프롬프트 캐시를 위한 배치.
  * Venice는 Claude 요청의 시스템 프롬프트와 끝에서 두 번째 사용자 메시지까지를 자동으로 캐시하고, 앞부분이 글자 그대로 같을 때만 읽는다.
  * - 시스템 프롬프트(buildSystemPrompt): 대화 중 거의 바뀌지 않는 설정만 담는다(메모리북만 20개마다 바뀌어 맨 끝에 둔다).
- *   여기가 바뀌면 대화 기록 캐시까지 새로 쓴다.
- * - 턴 문맥(buildTurnContext): 턴마다 바뀌는 로어북·떠올린 기억·특별 지시. 마지막 사용자 턴 뒤에 붙여(withFormatReminder)
+ *   여기가 바뀌면 대화 기록 캐시까지 새로 쓴다. 인물 카드의 명단(이름·별명·한 줄 역할)도 바뀌지 않아 여기에 둔다.
+ * - 턴 문맥(buildTurnContext): 턴마다 바뀌는 인물 카드 본문·로어북·떠올린 기억·특별 지시. 마지막 사용자 턴 뒤에 붙여(withFormatReminder)
  *   캐시 경계 뒤에 둔다. 다음 턴에는 그 메시지가 문맥 없이 원문으로 기록에 들어간다.
  *   경계 위치가 공급사마다 달라 붙이는 곳도 모델별로 고른다(contextPlacement).
+ *
+ * 인물 카드(character.cast)가 없는 작품은 이 파일의 출력이 인물 카드를 넣기 전과 글자 그대로 같아야 한다
+ * (castless-snapshot.test.ts). 인물 카드 문구는 모두 cast.length > 0 일 때만 더한다.
  */
 
 /**
@@ -88,6 +102,10 @@ export type PromptInput = {
   inlineImages?: boolean;
   /** 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜져 있을 때만 답변 끝에 <hud …/> 태그를 쓰게 한다 */
   statusWindow?: StatusWindowConfig | null;
+  /** 불러온 인물 카드를 두는 곳 (기본 CAST_CARD_PLACEMENT). 명단의 안내 문구와 카드 위치가 함께 바뀐다 */
+  castPlacement?: CastCardPlacement;
+  /** castPlacement가 system일 때 이번 턴에 불러온 카드 (selectCast). 시스템 프롬프트 맨 끝에 붙인다 */
+  castCards?: CastMember[];
 };
 
 export type TurnContextInput = {
@@ -105,6 +123,8 @@ export type TurnContextInput = {
   turnInstruction?: string;
   /** 페르소나 성별(male·female). 긴 대화에서도 성별이 바뀌지 않게 매 턴 짧게 다시 알린다 */
   userGender?: string;
+  /** 이번 턴에 불러온 인물 카드 (selectCast). 로어북과 따로 세고 요금에 들어가지 않는다 */
+  castCards?: CastMember[];
 };
 
 /** 마지막 사용자 턴에 붙이는 턴 문맥을 감싸는 태그 */
@@ -272,6 +292,9 @@ export function buildSystemPrompt(input: PromptInput): string {
   // 성인 장면 이미지 자리는 노출 장면을 고르는 지시라 노골적 수위에서만 넣는다.
   const inlineImages = Boolean(input.inlineImages) && adultLevel === "explicit";
   const genderRule = personaGenderRule(userName, persona?.gender);
+  // 인물 카드가 없는 작품은 아래의 cast 분기를 하나도 타지 않는다 (출력이 글자 그대로 같아야 한다).
+  const cast = character.cast ?? [];
+  const castPlacement = input.castPlacement ?? CAST_CARD_PLACEMENT;
 
   const sections: string[] = [];
 
@@ -312,6 +335,12 @@ export function buildSystemPrompt(input: PromptInput): string {
     }
   }
 
+  // 명단은 인물 수와 관계없이 전원을 넣는다. 카드 본문은 지금 장면의 인물만 따로 붙는다(턴 문맥 또는 이 프롬프트 맨 끝).
+  if (cast.length) {
+    const where = castPlacement === "system" ? "이 프롬프트 맨 끝" : `마지막 사용자 메시지 뒤 ${CONTEXT_OPEN}`;
+    sections.push(castRosterSection(cast, fill, where));
+  }
+
   if (scenario && (scenario.situation.trim() || scenario.date || scenario.location)) {
     sections.push(
       [
@@ -339,11 +368,19 @@ export function buildSystemPrompt(input: PromptInput): string {
   sections.push(
     [
       "# 출력 형식",
-      '- 응답 맨 첫 줄에 상태 태그 하나만 쓴다: <status date="이야기 속 날짜·시간" location="현재 장소" emotion="감정"/>',
+      cast.length
+        ? '- 응답 맨 첫 줄에 상태 태그 하나만 쓴다: <status date="이야기 속 날짜·시간" location="현재 장소" emotion="감정" cast="지금 장면에 있는 인물"/>'
+        : '- 응답 맨 첫 줄에 상태 태그 하나만 쓴다: <status date="이야기 속 날짜·시간" location="현재 장소" emotion="감정"/>',
       // 감정 라벨은 캐릭터 이미지와 글자 그대로 맞춰 보므로 출력 언어로 번역하지 않게 한다.
       emotions.length > 1
         ? `- emotion 값은 출력 언어와 관계없이 다음 목록의 표기 그대로 하나를 골라 쓴다 (번역·변형 금지): ${emotions.join(", ")}`
         : "- emotion 값은 캐릭터의 현재 감정을 한 단어로 쓴다.",
+      cast.length
+        ? `- cast 값에는 지금 장면에 함께 있는 인물을 등장인물 목록의 이름 그대로 쉼표로 구분해 쓴다 (예: cast="${cast
+            .slice(0, 2)
+            .map((m) => m.name.trim())
+            .join(",")}"). 장면을 떠난 인물은 빼고 새로 나온 인물은 넣는다. 목록의 인물이 아무도 없으면 cast=""로 쓰고, 목록에 없는 이름은 넣지 않는다.`
+        : "",
       imageCodes.length
         ? `- 본문에 캐릭터 이미지를 넣을 수 있다. 이미지를 보여 줄 자리에 한 줄로 img:코드 를 쓴다. 쓸 수 있는 코드(괄호 안은 감정·상황): ${imageCodes
             .map((c) => (c.label ? `${c.code}(${c.label})` : c.code))
@@ -365,11 +402,15 @@ export function buildSystemPrompt(input: PromptInput): string {
       template === "simulation"
         ? "- 여러 등장인물이 나오는 이야기다. 서술자로서 캐릭터 상세 설정의 세계관과 등장인물을 활용해 장면을 진행하고, 장면에 나오는 여러 인물의 대사와 행동을 함께 서술한다. 대사마다 누가 말하는지 드러나게 쓴다."
         : "",
+      // 화자 표시는 화면이 대사 옆에 그 인물의 이름·얼굴을 붙이는 데 쓴다. 소설 모드는 지문이 화자를 밝히므로 쓰지 않는다.
+      cast.length && !input.storyMode
+        ? `- 큰따옴표 대사 앞에는 누가 말하는지 @이름@ 으로 표시한다 (예: ${speakerMarker(cast[0].name)} "…"). 등장인물 목록의 인물은 목록의 이름을 그대로 쓰고, 목록에 없는 인물도 같은 방식으로 이름을 적는다. 표시는 대사 바로 앞에만 쓰고 지문에는 쓰지 않는다.`
+        : "",
       replyChars ? lengthRule(replyChars, template, character.systemPrompt) : "",
       // 고정 상태창을 켠 캐릭터만 (꺼져 있으면 빈 문자열이라 프롬프트가 글자 그대로 같다)
       statusWindowRule(input.statusWindow, fill),
       `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
-      `- 마지막 사용자 메시지 뒤에 붙는 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(관련 설정·떠올린 기억·특별 지시)다. ${withJosa(userName, "가")} 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
+      `- 마지막 사용자 메시지 뒤에 붙는 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(${cast.length && castPlacement === "context" ? "이번 장면 인물·" : ""}관련 설정·떠올린 기억·특별 지시)다. ${withJosa(userName, "가")} 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
     ]
       .filter(Boolean)
       .join("\n"),
@@ -379,6 +420,12 @@ export function buildSystemPrompt(input: PromptInput): string {
   // 대개 창이 넘어가 캐시를 새로 쓰는 턴에 함께 바뀐다(lib/chat/context-window.ts).
   if (input.memoryBook?.trim()) {
     sections.push(`# 메모리북 (지금까지의 줄거리, 반드시 일관성 유지)\n${input.memoryBook.trim()}`);
+  }
+
+  // system 배치: 장면 인물이 바뀌는 턴마다 달라지므로 메모리북보다도 뒤(맨 끝)에 둔다.
+  if (cast.length && castPlacement === "system") {
+    const cards = castCardsSection(input.castCards ?? [], fill);
+    if (cards) sections.push(cards);
   }
 
   return sections.join("\n\n");
@@ -393,6 +440,10 @@ export function buildTurnContext(input: TurnContextInput): string {
   // 시스템 프롬프트의 성별 지시는 대화가 길어지면 멀어지므로 매 턴 짧게 다시 붙인다(캐시 경계 뒤라 캐시는 그대로다).
   const gender = personaGenderRule(names.user, input.userGender, true);
   if (gender) sections.push(`# 고정 설정\n- ${gender}`);
+
+  // 인물 카드 본문은 로어북보다 앞에 둔다 (인물이 누구인지 먼저 알고 관련 설정을 읽게 한다). 로어북 개수·요금과는 무관하다.
+  const cards = castCardsSection(input.castCards ?? [], fill);
+  if (cards) sections.push(cards);
 
   const lore = input.appliedLore ?? selectLorebook(input.keywordBooks, input.history, input.lorebookLimit).applied;
   if (lore.length) {
@@ -452,15 +503,24 @@ export function withFormatReminder(
     characterPrompt?: string;
     /** 고정 상태창 (buildSystemPrompt의 statusWindow와 같은 값) */
     statusWindow?: StatusWindowConfig | null;
+    /** 작품의 인물 카드(명단). 있으면 상태 태그의 cast를 매 턴 다시 알린다 */
+    cast?: readonly CastMember[] | null;
+    /** 대사 앞 화자 표시(@이름@)도 다시 알린다 (인물 카드가 있고 소설 모드가 아닐 때) */
+    speakerMarkers?: boolean;
   } = {},
 ): ModelTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
   if (index < 0) return turns;
   const emotions = emotionLabels(images);
   const limit = options.replyChars ? lengthLimit(options.replyChars, options.characterPrompt ?? "") : undefined;
+  const castNames = (options.cast ?? []).map((m) => m.name.trim());
   const rules = [
-    '답변 첫 줄에 <status date="…" location="…" emotion="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문',
+    castNames.length
+      ? '답변 첫 줄에 <status date="…" location="…" emotion="…" cast="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문'
+      : '답변 첫 줄에 <status date="…" location="…" emotion="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문',
     emotions.length > 1 ? `emotion은 ${emotions.join("·")} 중 하나를 그대로` : "",
+    castNames.length ? `cast는 지금 장면에 있는 인물만 ${castNames.join("·")} 중에서 쉼표로 구분(없으면 비움)` : "",
+    castNames.length && options.speakerMarkers ? "대사 앞에 @말하는 인물 이름@" : "",
     options.inlineImages
       ? '본문 중 가장 강렬한 순간 바로 뒤에 <image scene="영어 장면 묘사"/> 한 줄'
       : options.photos
@@ -480,21 +540,38 @@ export function withFormatReminder(
 }
 
 /**
+ * 캐릭터 본인이 한 사람으로 말하는 템플릿(기본·1:1 롤플레이)이면 그 이름. 시뮬레이션·커스텀은 캐릭터 이름이 작품 제목일 수 있어 없다.
+ * 첫 대사 화자를 정하지 않은 시작 설정의 첫 대사에 붙일 화자 표시에 쓴다.
+ */
+export function mainSpeakerName(character: Pick<PromptCharacter, "name" | "systemTemplate">) {
+  const template = isSystemTemplate(character.systemTemplate) ? character.systemTemplate : DEFAULT_SYSTEM_TEMPLATE;
+  return template === "simulation" || isCustomTemplate(template) ? undefined : character.name;
+}
+
+/**
  * 시나리오의 첫 장면을 대화 기록 첫 메시지로 쓴다.
  * 모델이 첫 답변의 형식을 따라 하므로, 시작 날짜·장소와 기본 감정으로 만든 status 태그를 맨 앞에 붙인다.
+ * 인물 카드가 있는 작품(options.cast)은 태그에 시작 장면 등장인물(cast)을 넣고, 첫 대사 앞에 화자 표시를 붙인다:
+ * 시작 설정이 정한 첫 대사 화자, 정하지 않았으면 캐릭터 본인(options.mainSpeaker, 없으면 붙이지 않는다).
  */
 export function scenarioOpening(
   scenario: StartingScenario | null | undefined,
   names: { user: string; char: string },
   images: CharacterImage[] = [],
+  options: { cast?: readonly CastMember[] | null; mainSpeaker?: string; speakerMarkers?: boolean } = {},
 ) {
   if (!scenario) return "";
+  const cast = options.cast ?? [];
+  const opening = openingCast(scenario, cast);
+  const speaker = cast.length && options.speakerMarkers !== false ? (opening.speaker?.name ?? options.mainSpeaker) : undefined;
+  const firstMessage = fillPlaceholders(scenario.firstMessage.trim(), names);
   const parts = [
     fillPlaceholders(scenario.situation.trim(), names),
-    fillPlaceholders(scenario.firstMessage.trim(), names),
+    speaker ? withSpeaker(firstMessage, speaker) : firstMessage,
   ].filter(Boolean);
   if (!parts.length) return "";
   const emotions = emotionLabels(images);
   const emotion = emotions.includes("기본") ? "기본" : (emotions[0] ?? "기본");
-  return `${statusTag({ date: scenario.date, location: scenario.location, emotion })}\n${parts.join("\n\n")}`;
+  const status = { date: scenario.date, location: scenario.location, emotion, ...(cast.length ? { cast: opening.members.map((m) => m.name) } : {}) };
+  return `${statusTag(status)}\n${parts.join("\n\n")}`;
 }

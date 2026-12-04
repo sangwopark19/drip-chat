@@ -94,6 +94,7 @@ const TOMBSTONE = {
   images: [],
   scenarios: [],
   keywordBooks: [],
+  cast: [],
   creatorComment: "",
   categoryId: null,
   voice: null,

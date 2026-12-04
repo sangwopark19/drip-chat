@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { ChatRoomList, type ChatRoomItem } from "@/components/chats/chat-room-list";
 import { Skeleton } from "@/components/ui/skeleton";
+import { stripSpeakerMarkers } from "@/lib/cast-format";
 import { withoutCommand } from "@/lib/chat-commands";
 import { parseAssistantText } from "@/lib/chat-format";
 import { plainText } from "@/lib/chat-markdown";
@@ -21,12 +22,13 @@ export default function ChatsPage() {
   );
 }
 
-/** 마지막 메시지 한 줄 미리보기: 상태 태그·마크다운 기호·이미지를 걷어낸다. */
-function preview(text: string | null, commandName: string | null) {
+/** 마지막 메시지 한 줄 미리보기: 상태 태그·마크다운 기호·이미지를 걷어낸다. 인물 카드가 있는 작품은 화자 표시(@이름@)도 뺀다. */
+function preview(text: string | null, commandName: string | null, hasCast: boolean) {
   if (!text) return "";
   // 마지막 메시지가 단축어를 쓴 사용자 메시지면 명령 대신 "(시간 경과)"·"(제작자 단축어 이름)"처럼 보여 준다.
   const commands = commandName ? [{ id: "", name: commandName }] : [];
-  return plainText(withoutCommand(parseAssistantText(text).body, commands)).replace(/\s+/g, " ").trim().slice(0, 120);
+  const body = withoutCommand(parseAssistantText(text).body, commands);
+  return plainText(hasCast ? stripSpeakerMarkers(body) : body).replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
 async function Rooms() {
@@ -55,7 +57,7 @@ async function Rooms() {
       characterImage: adultHidden || closed ? null : r.characterImage,
       lastMessageAt: r.lastMessageAt,
       messageCount: r.messageCount,
-      preview: adultHidden || closed ? "" : preview(r.lastMessage, r.lastCommandName),
+      preview: adultHidden || closed ? "" : preview(r.lastMessage, r.lastCommandName, r.characterHasCast),
       adultHidden,
       isAdult: r.characterIsAdult && !closed,
       status: access === "ok" ? "ok" : access === "deleted" ? "deleted" : access === "violated" ? "violated" : adultHidden ? "adult" : "private",

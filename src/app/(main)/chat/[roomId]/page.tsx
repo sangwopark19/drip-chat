@@ -6,6 +6,7 @@ import { ChatView } from "@/components/chat/chat-view";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
+import { openingCast, resolveCastSpeaker } from "@/lib/cast-format";
 import { creatorCommands, roomCommands } from "@/lib/chat-commands";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { chatBlock, hidesChatContent } from "@/lib/chat/access";
@@ -94,6 +95,8 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
   const bubble = BUBBLE_COLORS.some((b) => b.value === room.style.bubble) ? room.style.bubble! : BUBBLE_COLORS[0].value;
   // 잠긴 비공개 에셋은 주소를 내려보내지 않는다. 내용을 가리는 성인 게이트·성인 콘텐츠 숨김이면 캐릭터 그림도 보내지 않는다.
   const visibleImages = hideContent ? [] : character.images.filter((i) => !i.hidden || room.unlockedImages.includes(i.id));
+  // 시작 설정이 정한 첫 대사 화자 (인물 카드). 얼굴은 이 방에서 볼 수 있는 에셋일 때만 보낸다.
+  const firstSpeaker = openingCast(scenario, character.cast).speaker;
 
   return (
     <ChatView
@@ -126,6 +129,8 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         id: character.id,
         name: character.name,
         images: visibleImages,
+        // 화자 이름·얼굴을 찾는 데 쓰는 항목만 보낸다 (카드 본문은 보내지 않는다).
+        cast: hideContent ? [] : character.cast.map(({ id, name, aliases, imageId }) => ({ id, name, aliases, ...(imageId ? { imageId } : {}) })),
         lockedImages: hideContent ? 0 : character.images.length - visibleImages.length,
         // 성인 콘텐츠를 숨기는 중이면 머리글의 19 표시도 뺀다
         isAdult: character.isAdult && block?.code !== "closed",
@@ -151,6 +156,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
               situation: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillPlaceholders(scenario.situation, names) : "",
               firstMessage: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillPlaceholders(scenario.firstMessage, names) : "",
               playGuide: scenario?.playGuide ?? "",
+              ...(firstSpeaker ? { speaker: resolveCastSpeaker(firstSpeaker.name, character.cast, visibleImages) } : {}),
             }
       }
       initialMessages={rows.map((m) => ({

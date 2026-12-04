@@ -1,4 +1,5 @@
-import type { MessageMeta } from "@/db/schema";
+import type { CastMember, MessageMeta } from "@/db/schema";
+import { canonicalCastNames, castAttr, splitCastAttr, stripSpeakerMarkers } from "@/lib/cast-format";
 import { plainText, type BodyImages } from "@/lib/chat-markdown";
 import { fixJosaAfter } from "@/lib/josa";
 import { stripStatusWindow } from "@/lib/status-window";
@@ -11,6 +12,7 @@ import { stripStatusWindow } from "@/lib/status-window";
  *
  * 첫 줄의 status 태그는 상단 상태바·감정 이미지에 쓰고 본문에서는 숨긴다.
  * 캐릭터가 사진을 보여 주는 장면이면 photo="사진 내용" 속성이 붙고, 답변에 '사진 보기' 버튼이 뜬다.
+ * 인물 카드가 있는 작품은 cast="민재,서윤"(지금 장면에 있는 인물)이 붙고, 대사 앞에 @이름@ 화자 표시가 온다(lib/cast-format.ts).
  */
 
 const STATUS_RE = /^\s*<status\b([^>]*?)\/?>[ \t]*\r?\n?/i;
@@ -26,7 +28,15 @@ const SCENE_ATTR_RE = /scene\s*=\s*"([^"]*)"/i;
 
 export type InlineImage = { scene: string; at: number };
 
-export function parseAssistantText(raw: string): { meta: MessageMeta; body: string; image?: InlineImage } {
+/**
+ * 답변 원문을 상태(meta)·본문으로 나눈다.
+ * options.cast: 작품의 인물 카드. 넘기면 태그의 cast 값을 명단의 공식 이름으로 맞추고 명단에 없는 이름은 버린다(저장용).
+ *   빈 목록이면(인물 카드가 없는 작품) cast를 읽지 않아 저장되는 meta가 지금과 같다. 넘기지 않으면 모델이 쓴 이름 그대로 읽는다.
+ */
+export function parseAssistantText(
+  raw: string,
+  options: { cast?: readonly Pick<CastMember, "name" | "aliases">[] | null } = {},
+): { meta: MessageMeta; body: string; image?: InlineImage } {
   // 답변 끝의 고정 상태창 태그(<hud …/>, lib/status-window.ts)는 본문에서 뺀다. 값은 화면이 원문에서 따로 읽는다.
   const text = stripStatusWindow(raw.replace(THINK_RE, "")).text;
   const match = text.match(STATUS_RE);
@@ -34,6 +44,11 @@ export function parseAssistantText(raw: string): { meta: MessageMeta; body: stri
     const meta: MessageMeta = {};
     for (const [, key, value] of match[1].matchAll(ATTR_RE)) {
       if (key === "date" || key === "location" || key === "emotion" || key === "photo") meta[key] = value.trim();
+      else if (key === "cast") {
+        const names = splitCastAttr(value);
+        if (!options.cast) meta.cast = names;
+        else if (options.cast.length) meta.cast = canonicalCastNames(names, options.cast);
+      }
     }
     return { meta, ...extractInlineImage(text.slice(match[0].length).trimStart()) };
   }
@@ -47,9 +62,11 @@ export function parseAssistantText(raw: string): { meta: MessageMeta; body: stri
  * 답변 본문 글자 수 (공백 포함). 답변 길이 추가 차감과 차감 내역이 쓰는 값으로, 이용자가 화면에서 셀 수 있는 글만 센다.
  * 상태 태그·생각·장면 이미지 자리를 빼고, 본문은 화면과 같은 규칙(plainText)으로 읽어 줄 어디에 있든 이미지(img:코드·![](주소))와
  * 마크다운 기호·링크 주소는 세지 않는다. images는 화면이 쓰는 본문 이미지 설정이다.
+ * speakerMarkers: 인물 카드가 있는 작품은 대사 앞 화자 표시(@이름@)도 세지 않는다 (화면이 이름표로 바꿔 보여 주는 표시다).
  */
-export function bodyChars(raw: string, images?: BodyImages) {
-  return [...plainText(parseAssistantText(raw).body, images)].length;
+export function bodyChars(raw: string, images?: BodyImages, options: { speakerMarkers?: boolean } = {}) {
+  const { body } = parseAssistantText(raw);
+  return [...plainText(options.speakerMarkers ? stripSpeakerMarkers(body) : body, images)].length;
 }
 
 function extractInlineImage(text: string): { body: string; image?: InlineImage } {
@@ -71,11 +88,15 @@ export function statusLineOf(raw: string) {
   return raw.replace(THINK_RE, "").match(STATUS_RE)?.[0] ?? "";
 }
 
-/** 응답 첫 줄에 쓰는 status 태그. 값의 큰따옴표는 태그를 깨뜨리지 않게 작은따옴표로 바꾼다. */
+/**
+ * 응답 첫 줄에 쓰는 status 태그. 값의 큰따옴표는 태그를 깨뜨리지 않게 작은따옴표로 바꾼다.
+ * cast는 meta.cast가 있을 때만(인물 카드가 있는 작품) 붙인다. 장면에 아무도 없으면 cast=""다.
+ */
 export function statusTag(meta: MessageMeta) {
   const attr = (v?: string) => (v ?? "").replaceAll('"', "'").trim();
+  const cast = meta.cast ? ` cast="${castAttr(meta.cast)}"` : "";
   const photo = attr(meta.photo) ? ` photo="${attr(meta.photo)}"` : "";
-  return `<status date="${attr(meta.date)}" location="${attr(meta.location)}" emotion="${attr(meta.emotion)}"${photo}/>`;
+  return `<status date="${attr(meta.date)}" location="${attr(meta.location)}" emotion="${attr(meta.emotion)}"${cast}${photo}/>`;
 }
 
 /**

@@ -240,6 +240,38 @@ export type StartingScenario = {
   playGuide: string;
   /** 첫 턴에 보여줄 추천 답변 */
   replySuggestions: string[];
+  /** 시작 장면에 나오는 인물 카드 ID (characters.cast). 없으면 저장하지 않는다 */
+  castIds?: string[];
+  /** 첫 대사를 말하는 인물 카드 ID. 없으면 캐릭터 본인이 말한다 */
+  firstSpeakerId?: string;
+};
+
+/**
+ * 인물 카드 (다인캐·시뮬레이션의 등장인물, 2026-12). 메인 프롬프트(characters.systemPrompt)와 따로 저장한다.
+ * 매 턴 전부 보내지 않는다: 이름·별명·한 줄 역할(명단)은 시스템 프롬프트에 늘 넣고, 긴 설정(profile·speech·relations)은
+ * 지금 장면에 있는 인물만 턴 문맥에 넣는다(lib/ai/cast.ts selectCast). 로어북과 따로 세고 추가 요금이 없다.
+ * 한도는 lib/config.ts CAST_*.
+ */
+export type CastMember = {
+  id: string;
+  /** 공식 이름. 대사 화자 표시·상태 태그 cast 값에 이 이름을 쓴다 (작품 안에서 겹치지 않는다) */
+  name: string;
+  /** 별명·호칭. 대화에 나오면 이 인물로 본다 */
+  aliases: string[];
+  /** 대화에 나오면 이 인물의 카드를 불러올 키워드 (이름·별명이 직접 나오지 않을 때) */
+  keywords: string[];
+  /** 한 줄 역할. 명단에 늘 들어가고 프로필에도 보인다 */
+  role: string;
+  /** 인물 설정 (외모·성격·배경·이 인물만 아는 사실) */
+  profile: string;
+  /** 말투·대표 대사 */
+  speech: string;
+  /** 관계와 호칭 */
+  relations: string;
+  /** 이 인물의 얼굴로 쓸 캐릭터 에셋 ID (characters.images) */
+  imageId?: string;
+  /** 항상 불러오기: 장면에 없어도 매 턴 카드를 넣는다 */
+  pinned?: boolean;
 };
 
 export type KeywordBook = {
@@ -319,6 +351,8 @@ export const characters = pgTable(
     images: jsonb("images").$type<CharacterImage[]>().notNull().default([]),
     scenarios: jsonb("scenarios").$type<StartingScenario[]>().notNull().default([]),
     keywordBooks: jsonb("keyword_books").$type<KeywordBook[]>().notNull().default([]),
+    /** 인물 카드 (메인 프롬프트와 따로 저장, 최대 CAST_MAX명) */
+    cast: jsonb("cast").$type<CastMember[]>().notNull().default([]),
     /** 제작자 코멘트 */
     creatorComment: text("creator_comment").notNull().default(""),
     categoryId: text("category_id").references(() => categories.id, { onDelete: "set null" }),
@@ -702,6 +736,10 @@ export type MessageMeta = {
    * 답변을 만들 때의 기록이라 후보 전환·수정은 반영하지 않는다. 화면은 본문의 태그를 다시 읽는다(lib/status-window.ts).
    */
   state?: Record<string, string>;
+  /** 이 답변의 장면에 있는 인물 카드 이름 (상태 태그 cast 값을 명단 이름으로 맞춘 것). 다음 턴에 그 인물의 카드를 이어서 불러온다 */
+  cast?: string[];
+  /** 이 답변을 만들 때 프롬프트에 넣은 인물 카드 이름 (lib/ai/cast.ts selectCast) */
+  castLoaded?: string[];
 };
 
 export type MessageAttachment = { type: "image"; url: string; prompt: string; generationId: string };

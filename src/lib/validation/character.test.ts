@@ -46,8 +46,8 @@ const issue = (input: unknown) => {
 };
 
 describe("제작 단계 (투킷 탭)", () => {
-  it("프로필 → 캐릭터 설정 → 에셋 → 시작 상황 → 로어북 → 기타 설정 순서다", () => {
-    assert.deepEqual(EDITOR_TABS, ["profile", "details", "asset", "start", "keyword", "other"]);
+  it("프로필 → 캐릭터 설정 → 등장인물 → 에셋 → 시작 상황 → 로어북 → 기타 설정 순서다", () => {
+    assert.deepEqual(EDITOR_TABS, ["profile", "details", "cast", "asset", "start", "keyword", "other"]);
   });
 
   it("입력 오류는 그 입력이 있는 탭으로 보낸다", () => {
@@ -57,6 +57,7 @@ describe("제작 단계 (투킷 탭)", () => {
     assert.equal(tabForPath(["images", 1]), "asset");
     assert.equal(tabForPath(["systemPrompt"]), "details");
     assert.equal(tabForPath(["details", "jobs"]), "details");
+    assert.equal(tabForPath(["cast", 1, "name"]), "cast");
     assert.equal(tabForPath(["scenarios", 2, "title"]), "start");
     assert.equal(tabForPath(["keywordBooks", 0]), "keyword");
     assert.equal(tabForPath(["chatSettings", "lorebookMax"]), "keyword");

@@ -63,7 +63,8 @@ export async function POST(req: Request) {
     const { text } = await generateTextWithUsage(
       {
         model,
-        instructions: `${system}${context ? `\n\n${context}` : ""}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${persona.name}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
+        // 인물 카드가 있는 작품은 시스템 프롬프트가 대사 앞 화자 표시를 지시하므로, 사용자 입력 초안에는 쓰지 않게 한다.
+        instructions: `${system}${context ? `\n\n${context}` : ""}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${persona.name}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.${character.cast.length ? " 화자 표시(@이름@)도 쓰지 않는다." : ""}`,
         prompt: `${transcript}\n\n${instruction}`,
         temperature: 1,
         maxOutputTokens: 400,

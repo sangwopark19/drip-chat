@@ -62,6 +62,8 @@ type ReviewTarget = {
   details: CharacterDetails;
   scenarios: { title: string; situation: string; firstMessage: string; playGuide?: string; replySuggestions?: string[] }[];
   keywordBooks: { title?: string; keywords: string[]; content: string }[];
+  /** 인물 카드 (메인 프롬프트와 따로 저장하지만 같은 심사를 받는다) */
+  cast?: { name: string; aliases: string[]; role: string; profile: string; speech: string; relations: string }[] | null;
   creatorComment: string;
   isAdult: boolean;
 };
@@ -77,6 +79,9 @@ export function reviewText(c: ReviewTarget) {
     .map((s, i) => [`#${i + 1} ${s.title}`, s.situation, s.firstMessage, s.playGuide, ...(s.replySuggestions ?? [])].filter(Boolean).join("\n"))
     .join("\n\n");
   const lore = c.keywordBooks.map((b, i) => `#${i + 1} ${b.title ?? ""} [${b.keywords.join(", ")}]\n${b.content}`).join("\n");
+  const cast = (c.cast ?? [])
+    .map((m, i) => [`#${i + 1} ${m.name}${m.aliases.length ? ` (${m.aliases.join(", ")})` : ""}`, m.role, m.profile, m.speech, m.relations].filter(Boolean).join("\n"))
+    .join("\n\n");
   const body = [
     `[name] ${c.name}`,
     `[adult-only] ${c.isAdult ? "yes" : "no"}`,
@@ -85,6 +90,7 @@ export function reviewText(c: ReviewTarget) {
     `[character prompt]\n${c.systemPrompt}`,
     scenarios ? `[starting scenarios]\n${scenarios}` : "",
     lore ? `[lorebook]\n${lore}` : "",
+    cast ? `[cast cards]\n${cast}` : "",
     c.creatorComment ? `[creator comment]\n${c.creatorComment}` : "",
   ]
     .filter(Boolean)
@@ -146,7 +152,8 @@ export async function reviewCharacter(characterId: string, opts: { announce?: bo
     eq(characters.id, characterId), eq(characters.status, "published"), eq(characters.reviewStatus, "pending"),
     eq(characters.visibility, c.visibility), eq(characters.isAdult, c.isAdult), eq(characters.name, c.name),
     eq(characters.description, c.description), eq(characters.systemPrompt, c.systemPrompt), eq(characters.details, c.details),
-    eq(characters.scenarios, c.scenarios), eq(characters.keywordBooks, c.keywordBooks), eq(characters.creatorComment, c.creatorComment),
+    eq(characters.scenarios, c.scenarios), eq(characters.keywordBooks, c.keywordBooks), eq(characters.cast, c.cast),
+    eq(characters.creatorComment, c.creatorComment),
   );
   if (verdict?.pass) {
     const updated = await db

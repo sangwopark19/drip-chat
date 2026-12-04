@@ -30,6 +30,7 @@ import {
   type EditorTab,
 } from "@/lib/validation/character";
 import { AssetTab, dismissAssetUndo } from "./asset-tab";
+import { CastTab } from "./cast-tab";
 import { ConfirmDialog } from "./confirm-dialog";
 import { DetailsTab } from "./details-tab";
 import { DraftHistoryDialog } from "./draft-history-dialog";
@@ -88,6 +89,9 @@ function tabSlice(d: CharacterDraft, tab: EditorTab) {
       return JSON.stringify([d.name, d.description, d.images[0]?.url]);
     case "details":
       return JSON.stringify([d.systemTemplate, d.systemPrompt, d.details, d.chatSettings.statusWindow]);
+    case "cast":
+      // 이름·별명은 캐릭터 이름과 겹치면 안 되므로 캐릭터 이름도 함께 본다.
+      return JSON.stringify([d.cast, d.name]);
     case "asset":
       return JSON.stringify(d.images);
     case "start":
@@ -538,7 +542,10 @@ export function CharacterEditor({
               />
             </TabsContent>
             <TabsContent value="details">
-              <DetailsTab draft={draft} update={update} problems={tabProblems("details")} />
+              <DetailsTab draft={draft} update={update} problems={tabProblems("details")} onOpenCast={() => changeTab("cast")} />
+            </TabsContent>
+            <TabsContent value="cast">
+              <CastTab draft={draft} update={update} problems={tabProblems("cast")} />
             </TabsContent>
             <TabsContent value="asset">
               <AssetTab draft={draft} update={update} problems={tabProblems("asset")} imageConfig={imageConfig} characterId={characterId} />

@@ -87,7 +87,7 @@ export async function POST(req: Request) {
     const { text } = await generateTextWithUsage(
       {
         model,
-        instructions: `${system}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${userName}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
+        instructions: `${system}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${userName}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.${character.cast?.length ? " 화자 표시(@이름@)도 쓰지 않는다." : ""}`,
         prompt: `${transcript}\n\n${instruction}`,
         temperature: 1,
         maxOutputTokens: 600,

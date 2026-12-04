@@ -1,7 +1,8 @@
 import { nanoid } from "nanoid";
 import { z } from "zod";
-import type { Character, CharacterDetails } from "@/db/schema";
+import type { CastMember, Character, CharacterDetails } from "@/db/schema";
 import {
+  CAST_MAX,
   CHARACTER_DESCRIPTION_MAX,
   CHARACTER_IMAGES_MAX,
   CHARACTER_NAME_MAX,
@@ -22,6 +23,7 @@ import { IMAGE_CODE_MAX, IMAGE_CODE_RE } from "@/lib/chat-markdown";
 import { isSeedImagePath } from "@/lib/seed-images";
 import { legacyMultiplier, legacyThinkingEffort } from "@/lib/model-output";
 import { DEFAULT_SYSTEM_TEMPLATE, isSystemTemplate, SYSTEM_TEMPLATES } from "@/lib/system-template";
+import { castProblems, isEmptyCastMember, type CastProblemField } from "@/lib/validation/cast";
 import { statusWindowFrom, statusWindowRequirements, statusWindowSchema, storedStatusWindow } from "@/lib/validation/status-window";
 
 /*
@@ -30,13 +32,14 @@ import { statusWindowFrom, statusWindowRequirements, statusWindowSchema, storedS
  * docs/tookit-character-editor.md).
  */
 
-/** 제작 단계 순서 (투킷과 같은 URL 값) */
-export const EDITOR_TABS = ["profile", "details", "asset", "start", "keyword", "other"] as const;
+/** 제작 단계 순서 (투킷과 같은 URL 값. 등장인물(cast)은 2026-12 인물 카드로 더한 아른 고유 탭이다) */
+export const EDITOR_TABS = ["profile", "details", "cast", "asset", "start", "keyword", "other"] as const;
 export type EditorTab = (typeof EDITOR_TABS)[number];
 
 export const EDITOR_TAB_LABELS: Record<EditorTab, string> = {
   profile: "프로필",
   details: "캐릭터 설정",
+  cast: "등장인물",
   asset: "캐릭터 에셋",
   start: "시작 상황",
   keyword: "로어북",
@@ -188,6 +191,30 @@ const scenarioSchema = z.object({
   replySuggestions: z
     .array(z.string().trim().max(DRAFT_LIMITS.replySuggestion, "추천 답변은 200자를 초과할 수 없습니다."))
     .max(DRAFT_LIMITS.replySuggestions, "추천 답변은 최대 3개까지 추가할 수 있습니다."),
+  /** 시작 장면 등장인물 (인물 카드 ID). 지워진 인물은 저장할 때 뺀다(pruneDraft) */
+  castIds: z.array(idSchema).max(CAST_MAX).optional(),
+  /** 첫 대사 화자 (인물 카드 ID). 없으면 캐릭터 본인 */
+  firstSpeakerId: idSchema.optional(),
+});
+
+/**
+ * 인물 카드. 여기서는 모양과 넉넉한 상한만 보고, 이름·별명 겹침과 글자 수 한도는 castProblems가 한국어로 알린다
+ * (초안 스키마의 superRefine과 '등장인물' 탭이 같은 함수를 쓴다).
+ */
+const castText = (max: number) => z.string().trim().max(max, "입력한 내용이 너무 길어요");
+const castMemberSchema = z.object({
+  id: idSchema,
+  name: castText(200),
+  aliases: z.array(castText(200)).max(20).transform(uniqueNonEmpty).default([]),
+  keywords: z.array(castText(200)).max(20).transform(uniqueNonEmpty).default([]),
+  role: castText(1000).default(""),
+  profile: castText(20_000).default(""),
+  speech: castText(20_000).default(""),
+  relations: castText(20_000).default(""),
+  /** 얼굴로 쓸 에셋 ID. 지워진 에셋은 저장할 때 뺀다(pruneDraft) */
+  imageId: idSchema.optional(),
+  /** 항상 불러오기 */
+  pinned: z.boolean().optional(),
 });
 
 const keywordBookSchema = z.object({
@@ -293,6 +320,8 @@ export const characterDraftSchema = z
     images: imagesSchema,
     scenarios: z.array(scenarioSchema).max(SCENARIOS_MAX, "시작 설정은 최대 2개까지 추가할 수 있습니다."),
     keywordBooks: z.array(keywordBookSchema).max(KEYWORD_BOOKS_MAX, `로어북은 최대 ${KEYWORD_BOOKS_MAX}개까지 만들 수 있어요`),
+    /** 인물 카드 (메인 프롬프트와 따로 저장). 2026-12 전 초안·스냅샷에는 없다 */
+    cast: z.array(castMemberSchema).max(50).default([]),
     categoryId: z.string().trim().max(64).nullable(),
     tags: z
       .array(z.string().max(100))
@@ -309,9 +338,13 @@ export const characterDraftSchema = z
     if (draft.systemPrompt.length > CHARACTER_PROMPT_MAX) {
       ctx.addIssue({ code: "custom", path: ["systemPrompt"], message: "캐릭터 상세 설정 최대 길이를 초과했어요" });
     }
+    for (const problem of castProblems(draft.cast, draft.name)) {
+      ctx.addIssue({ code: "custom", path: ["cast", problem.index, problem.field], message: problem.message });
+    }
   });
 
 export type CharacterDraft = z.infer<typeof characterDraftSchema>;
+export type DraftCastMember = CharacterDraft["cast"][number];
 export type DraftScenario = CharacterDraft["scenarios"][number];
 export type DraftImage = CharacterDraft["images"][number];
 export type DraftKeywordBook = CharacterDraft["keywordBooks"][number];
@@ -333,6 +366,11 @@ export type DraftField =
   | "lorebookContent"
   | "commandName"
   | "commandInstruction"
+  | "castName"
+  | "castAliases"
+  | "castKeywords"
+  | "castRole"
+  | "castCard"
   | "visibility"
   | "category"
   | "tags"
@@ -359,6 +397,8 @@ export function tabForPath(path: readonly PropertyKey[]): EditorTab {
     case "systemPrompt":
     case "details":
       return "details";
+    case "cast":
+      return "cast";
     case "scenarios":
       return "start";
     case "keywordBooks":
@@ -371,14 +411,25 @@ export function tabForPath(path: readonly PropertyKey[]): EditorTab {
   }
 }
 
+/** 인물 카드 이슈 경로의 항목 이름 → 빨갛게 표시할 입력칸 */
+const CAST_FIELDS: Record<string, DraftField> = {
+  name: "castName",
+  aliases: "castAliases",
+  keywords: "castKeywords",
+  role: "castRole",
+  profile: "castCard",
+  speech: "castCard",
+  relations: "castCard",
+} satisfies Record<CastProblemField | "speech" | "relations", DraftField>;
+
 function problemFromIssue(issue: z.ZodError["issues"][number]): DraftProblem {
-  const [head, index] = issue.path;
+  const [head, index, key, field] = issue.path;
   const problem: DraftProblem = { tab: tabForPath(issue.path), message: issue.message };
-  if ((head === "scenarios" || head === "keywordBooks" || head === "images") && typeof index === "number") problem.index = index;
+  if ((head === "scenarios" || head === "keywordBooks" || head === "images" || head === "cast") && typeof index === "number") problem.index = index;
+  if (head === "cast" && typeof key === "string" && CAST_FIELDS[key]) problem.field = CAST_FIELDS[key];
   // 단축어: chatSettings.commands[i].name·instruction
-  const [, key, item, field] = issue.path;
-  if (head === "chatSettings" && key === "commands" && typeof item === "number") {
-    problem.index = item;
+  if (head === "chatSettings" && index === "commands" && typeof key === "number") {
+    problem.index = key;
     if (field === "name") problem.field = "commandName";
     if (field === "instruction") problem.field = "commandInstruction";
   }
@@ -424,14 +475,31 @@ export function isEmptyCommand(c: DraftCommand) {
 
 /**
  * 저장 전 정리 (투킷과 같다): 빈 추가 시작 설정·빈 로어북·빈 추천 답변을 버린다. 기본 시작 설정(첫 항목)은 남긴다.
+ * 빈 인물 카드도 버리고, 지워진 에셋·인물을 가리키는 값(카드 얼굴·시작 장면 등장인물·첫 대사 화자)은 뺀다.
  */
 export function pruneDraft(draft: CharacterDraft): CharacterDraft {
+  const imageIds = new Set(draft.images.map((i) => i.id));
+  const cast = draft.cast
+    .filter((m) => !isEmptyCastMember(m))
+    .map((m) => (m.imageId && !imageIds.has(m.imageId) ? { ...m, imageId: undefined } : m));
+  const castIds = new Set(cast.map((m) => m.id));
   const scenarios = draft.scenarios
     .filter((s, i) => i === 0 || !isEmptyScenario(s))
-    .map((s) => ({ ...s, replySuggestions: s.replySuggestions.filter((r) => !isBlank(r)) }));
+    .map((s) => {
+      const { castIds: present, firstSpeakerId: speaker, ...rest } = s;
+      const kept = (present ?? []).filter((id) => castIds.has(id));
+      return {
+        ...rest,
+        replySuggestions: s.replySuggestions.filter((r) => !isBlank(r)),
+        // 인물 카드를 쓰지 않는 시작 설정에는 키를 남기지 않는다 (저장되는 모양이 인물 카드를 넣기 전과 같다).
+        ...(kept.length ? { castIds: kept } : {}),
+        ...(speaker && castIds.has(speaker) ? { firstSpeakerId: speaker } : {}),
+      };
+    });
   const commands = draft.chatSettings.commands?.filter((c) => !isEmptyCommand(c));
   return {
     ...draft,
+    cast,
     scenarios,
     keywordBooks: draft.keywordBooks.filter((b) => !isEmptyKeywordBook(b)),
     ...(commands ? { chatSettings: { ...draft.chatSettings, commands } } : {}),
@@ -558,6 +626,10 @@ export function emptyKeywordBook(index: number): DraftKeywordBook {
   return { id: newDraftId(), title: `로어북 ${index}`, keywords: [], content: "" };
 }
 
+export function emptyCastMember(): DraftCastMember {
+  return { id: newDraftId(), name: "", aliases: [], keywords: [], role: "", profile: "", speech: "", relations: "" };
+}
+
 export function emptyDraft(): CharacterDraft {
   return {
     name: "",
@@ -568,6 +640,7 @@ export function emptyDraft(): CharacterDraft {
     images: [],
     scenarios: [emptyScenario(DEFAULT_SCENARIO_TITLE)],
     keywordBooks: [],
+    cast: [],
     categoryId: null,
     tags: [],
     visibility: "",
@@ -594,7 +667,7 @@ type CharacterSource = Pick<
   | "recommendedModel"
   | "chatSettings"
   | "isExclusive"
-> & { tags: string[]; pairing?: string };
+> & { tags: string[]; pairing?: string; cast?: CastMember[] | null };
 
 /**
  * 2026-10-30 전에 관계 장르를 직접 고른 캐릭터는 저장할 때 카테고리·해시태그로 다시 계산되므로(lib/pairing.ts pairingFromTaxonomy),
@@ -697,6 +770,8 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
           firstMessage: s.firstMessage,
           playGuide: s.playGuide ?? "",
           replySuggestions: [0, 1, 2].map((n) => s.replySuggestions?.[n] ?? ""),
+          ...(s.castIds?.length ? { castIds: [...s.castIds] } : {}),
+          ...(s.firstSpeakerId ? { firstSpeakerId: s.firstSpeakerId } : {}),
         }))
       : [emptyScenario(DEFAULT_SCENARIO_TITLE)],
     keywordBooks: c.keywordBooks.map((b, i) => ({
@@ -704,6 +779,18 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
       title: b.title?.trim() || `로어북 ${i + 1}`,
       keywords: [...b.keywords],
       content: b.content,
+    })),
+    cast: (c.cast ?? []).map((m) => ({
+      id: m.id,
+      name: m.name,
+      aliases: [...(m.aliases ?? [])],
+      keywords: [...(m.keywords ?? [])],
+      role: m.role ?? "",
+      profile: m.profile ?? "",
+      speech: m.speech ?? "",
+      relations: m.relations ?? "",
+      ...(m.imageId ? { imageId: m.imageId } : {}),
+      ...(m.pinned ? { pinned: true } : {}),
     })),
     categoryId: c.categoryId,
     tags: withPairingTags([...c.tags], c.pairing, c.categoryId),
@@ -794,6 +881,8 @@ export function draftFromUnknown(data: unknown): CharacterDraft {
       firstMessage: legacyText(s.firstMessage),
       playGuide: legacyText(s.playGuide),
       replySuggestions: [0, 1, 2].map((n) => legacyText((s.replySuggestions as unknown[] | undefined)?.[n])),
+      ...(Array.isArray(s.castIds) ? { castIds: s.castIds.filter((id): id is string => typeof id === "string" && Boolean(id)) } : {}),
+      ...(typeof s.firstSpeakerId === "string" && s.firstSpeakerId ? { firstSpeakerId: s.firstSpeakerId } : {}),
     }));
   }
   if (source.chatSettings && typeof source.chatSettings === "object") {
@@ -829,13 +918,31 @@ function withScenario(draft: CharacterDraft): CharacterDraft {
   return draft.scenarios.length ? draft : { ...draft, scenarios: [emptyScenario(DEFAULT_SCENARIO_TITLE)] };
 }
 
-/** 내 다른 캐릭터·스냅샷에서 가져온 내용에 새 항목 ID를 붙인다 (목록 key 충돌 방지). */
+/**
+ * 내 다른 캐릭터·스냅샷에서 가져온 내용에 새 항목 ID를 붙인다 (목록 key 충돌 방지).
+ * 인물 카드의 얼굴(에셋 ID)과 시작 설정의 등장인물·첫 대사 화자(인물 ID)는 새 ID로 다시 잇는다.
+ */
 export function withFreshIds(draft: CharacterDraft): CharacterDraft {
+  const imageIds = new Map(draft.images.map((i) => [i.id, newDraftId()]));
+  const castIds = new Map(draft.cast.map((m) => [m.id, newDraftId()]));
   return {
     ...draft,
-    images: draft.images.map((i) => ({ ...i, id: newDraftId() })),
-    scenarios: draft.scenarios.map((s) => ({ ...s, id: newDraftId() })),
+    images: draft.images.map((i) => ({ ...i, id: imageIds.get(i.id) ?? newDraftId() })),
+    scenarios: draft.scenarios.map((s) => {
+      const { castIds: present, firstSpeakerId: speaker, ...rest } = s;
+      const kept = (present ?? []).flatMap((id) => castIds.get(id) ?? []);
+      return {
+        ...rest,
+        id: newDraftId(),
+        ...(kept.length ? { castIds: kept } : {}),
+        ...(speaker && castIds.has(speaker) ? { firstSpeakerId: castIds.get(speaker) } : {}),
+      };
+    }),
     keywordBooks: draft.keywordBooks.map((b) => ({ ...b, id: newDraftId() })),
+    cast: draft.cast.map((m) => {
+      const { imageId, ...rest } = m;
+      return { ...rest, id: castIds.get(m.id) ?? newDraftId(), ...(imageId && imageIds.has(imageId) ? { imageId: imageIds.get(imageId) } : {}) };
+    }),
   };
 }
 
@@ -849,6 +956,7 @@ export const UPDATE_FIELD_LABELS = {
   systemPrompt: "캐릭터 상세 프롬프트",
   details: "상세 정보",
   statusWindow: "고정 상태창",
+  cast: "등장인물",
   emotionImages: "캐릭터 에셋",
   initialTitle: "시작 설정 이름",
   initialStart: "시작 날짜·장소",
@@ -856,6 +964,7 @@ export const UPDATE_FIELD_LABELS = {
   initialMessage: "첫 대사",
   playGuide: "플레이 가이드",
   replySuggestions: "추천 답변",
+  initialCast: "시작 장면 등장인물",
   startingScenarios: "추가 시작 설정",
   keywordBooks: "로어북",
   creatorKeywordBookLimit: "로어북 적용 개수",
@@ -883,6 +992,7 @@ export function changedFields(before: CharacterDraft, after: CharacterDraft): Up
     systemPrompt: before.systemPrompt !== after.systemPrompt,
     details: !same(before.details, after.details),
     statusWindow: !same(storedStatusWindow(before.chatSettings.statusWindow) ?? null, storedStatusWindow(after.chatSettings.statusWindow) ?? null),
+    cast: !same(before.cast, after.cast),
     emotionImages: !same(before.images.slice(1), after.images.slice(1)),
     initialTitle: b0?.title !== a0?.title,
     initialStart: (b0?.date ?? "") !== (a0?.date ?? "") || (b0?.location ?? "") !== (a0?.location ?? ""),
@@ -890,6 +1000,7 @@ export function changedFields(before: CharacterDraft, after: CharacterDraft): Up
     initialMessage: b0?.firstMessage !== a0?.firstMessage,
     playGuide: b0?.playGuide !== a0?.playGuide,
     replySuggestions: !same(b0?.replySuggestions.filter(Boolean), a0?.replySuggestions.filter(Boolean)),
+    initialCast: !same([b0?.castIds ?? [], b0?.firstSpeakerId ?? ""], [a0?.castIds ?? [], a0?.firstSpeakerId ?? ""]),
     startingScenarios: !same(before.scenarios.slice(1), after.scenarios.slice(1)),
     keywordBooks: !same(before.keywordBooks, after.keywordBooks) || Boolean(before.chatSettings.prioritizeUserKeywords) !== Boolean(after.chatSettings.prioritizeUserKeywords),
     creatorKeywordBookLimit: before.chatSettings.lorebookMax !== after.chatSettings.lorebookMax,
