@@ -288,6 +288,9 @@ export type KeywordBook = {
   content: string;
 };
 
+/** 세계관의 내용 한 벌 (이름·설정 글·로어북). worlds.approved가 이 모양으로 승인본을 담는다 */
+export type WorldSnapshot = { name: string; prompt: string; keywordBooks: KeywordBook[] };
+
 /** 캐릭터 음성 (Venice TTS 모델·보이스) */
 export type CharacterVoice = { model: string; voice: string };
 
@@ -356,6 +359,16 @@ export const worlds = pgTable(
     prompt: text("prompt").notNull().default(""),
     /** 세계관 로어북 (작품 로어북과 같은 한도) */
     keywordBooks: jsonb("keyword_books").$type<KeywordBook[]>().notNull().default([]),
+    /**
+     * 승인본: 독자 대화와 작품 심사에 쓰는 내용 (lib/worlds/review.ts).
+     * 만들 때는 처음 내용 그대로다. 공개 작품에 연결한 세계관을 고치면 위의 name·prompt·keywordBooks(제작자가 보는 최신 내용)만 바뀌고,
+     * 세계관 심사를 통과한 뒤에 승인본이 최신 내용으로 바뀐다.
+     */
+    approved: jsonb("approved").$type<WorldSnapshot>().notNull(),
+    /** approved(승인본이 최신 내용) · pending(고친 내용 심사 대기) · rejected(고친 내용이 자동 심사에서 반려) */
+    reviewStatus: text("review_status").notNull().default("approved"),
+    /** 심사 대기·반려 사유 (제작자에게 보인다) */
+    reviewNote: text("review_note").notNull().default(""),
     ...timestamps,
   },
   (t) => [index("worlds_creator_idx").on(t.creatorId, t.updatedAt)],

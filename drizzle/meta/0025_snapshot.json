@@ -1,5 +1,5 @@
 {
-  "id": "82f965e0-8b15-4207-89c2-60c65cf46b2d",
+  "id": "dc0866eb-a062-4675-95a6-be94a914d752",
   "prevId": "bfff2a44-ae59-49d0-b6e8-9a842e57e705",
   "version": "7",
   "dialect": "postgresql",
@@ -8554,6 +8554,26 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'[]'::jsonb"
+        },
+        "approved": {
+          "name": "approved",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "review_status": {
+          "name": "review_status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'approved'"
+        },
+        "review_note": {
+          "name": "review_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "''"
         },
         "created_at": {
           "name": "created_at",

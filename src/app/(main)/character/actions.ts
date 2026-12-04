@@ -32,7 +32,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { announceUpdate, reviewCharacter } from "@/lib/review";
 import { getCurrentUser } from "@/lib/session";
 import { draftImageUrls, droppedUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
-import { ownsWorld } from "@/lib/worlds/linked";
+import { lockOwnedWorld, ownsWorld } from "@/lib/worlds/linked";
 import {
   changedFields,
   checkDraft,
@@ -97,6 +97,10 @@ const saveOptionsSchema = z.object({
 });
 
 class SaveConflict extends Error {}
+/** 확인한 뒤 저장하기 전에 연결한 세계관이 지워졌다 */
+class WorldMissing extends Error {}
+
+const WORLD_MISSING_MESSAGE = "연결한 세계관을 찾을 수 없어요. 캐릭터 설정에서 세계관을 다시 골라 주세요";
 
 /**
  * 캐릭터 저장.
@@ -187,8 +191,7 @@ export async function saveCharacter(
   ]);
   // 세계관은 이 작품 제작자의 것만 연결한다. 지워졌거나 남의 세계관이면 조용히 풀지 않고 다시 고르게 한다.
   if (draft.worldId && !(await ownsWorld(ownerId, draft.worldId))) {
-    const message = "연결한 세계관을 찾을 수 없어요. 캐릭터 설정에서 세계관을 다시 골라 주세요";
-    return { ok: false, error: message, problems: [{ tab: "details", message }] };
+    return { ok: false, error: WORLD_MISSING_MESSAGE, problems: [{ tab: "details", message: WORLD_MISSING_MESSAGE }] };
   }
   // 공개 여부를 아직 고르지 않은 초안('')은 지금 값을 둔다 (새 캐릭터는 컬럼 기본값).
   const visibility = draft.visibility || existing?.visibility || null;
@@ -256,6 +259,8 @@ export async function saveCharacter(
   let saved: { id: string; version: Date; updateId: string | null };
   try {
     saved = await db.transaction(async (tx) => {
+      // 위에서 확인한 뒤 세계관이 지워졌을 수 있다. 저장이 끝날 때까지 지우지 못하게 잠그고, 이미 없으면 외래 키 오류 대신 다시 고르게 한다.
+      if (draft.worldId && !(await lockOwnedWorld(tx, ownerId, draft.worldId))) throw new WorldMissing();
       let characterId: string;
       let version: Date;
       let updateId: string | null = null;
@@ -333,6 +338,9 @@ export async function saveCharacter(
     });
   } catch (error) {
     if (error instanceof SaveConflict) return fail(CONFLICT_MESSAGE);
+    if (error instanceof WorldMissing) {
+      return { ok: false, error: WORLD_MISSING_MESSAGE, problems: [{ tab: "details", message: WORLD_MISSING_MESSAGE }] };
+    }
     throw error;
   }
   const { id, updateId } = saved;

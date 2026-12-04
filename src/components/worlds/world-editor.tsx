@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Loader2, Trash2 } from "lucide-react";
+import { AlertCircle, Clock, Loader2, RotateCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { deleteMyWorld, saveMyWorld } from "@/app/(main)/my/worlds/actions";
+import { deleteMyWorld, getWorldDetail, retryWorldReview, saveMyWorld } from "@/app/(main)/my/worlds/actions";
 import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { BoxedTextarea, boxedInputClass, Field, InfoBox, InputBox } from "@/components/character-editor/field";
 import { KeywordTab } from "@/components/character-editor/keyword-tab";
@@ -13,21 +13,16 @@ import type { DraftUpdate } from "@/components/character-editor/types";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { emptyDraft, type DraftKeywordBook, type DraftProblem } from "@/lib/validation/character";
-import {
-  checkWorldInput,
-  reviewedOnWorldChange,
-  storedWorldBooks,
-  worldContentChanged,
-  WORLD_NAME_MAX,
-  WORLD_PROMPT_MAX,
-  type LinkedWork,
-  type WorldDetail,
-} from "@/lib/worlds/shared";
+import { checkWorldInput, sharesWorldPublicly, WORLD_NAME_MAX, WORLD_PROMPT_MAX, type LinkedWork, type WorldDetail } from "@/lib/worlds/shared";
+import { useWorldReviewResult } from "./use-world-review";
 
 /*
  * 세계관 편집: 이름 · 세계관 설정(5,000자) · 세계관 로어북 · 연결한 작품 · 삭제.
  * 내 세계관 화면(/my/worlds)과 캐릭터 제작 화면의 「세계관 연결」 대화상자가 함께 쓴다.
  * 로어북은 작품 로어북 편집기(KeywordTab scope="world")를 그대로 쓴다.
+ *
+ * 공개 작품에 연결한 세계관은 고친 내용이 세계관 심사를 통과한 뒤에 독자 대화에 쓰인다(lib/worlds/review.ts).
+ * 저장해도 연결한 작품은 그대로 공개돼 있으므로 저장 전에 따로 묻지 않고, 심사 상태를 화면에 보여 준다.
  */
 
 type Form = { name: string; prompt: string; keywordBooks: DraftKeywordBook[] };
@@ -70,11 +65,18 @@ export function WorldEditor({
   const [form, setForm] = useState<Form>(() => formOf(world));
   const [problems, setProblems] = useState<DraftProblem[]>([]);
   const [attempted, setAttempted] = useState(false);
-  const [confirmSave, setConfirmSave] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, startSaving] = useTransition();
   const [deleting, startDeleting] = useTransition();
+  const [retrying, startRetrying] = useTransition();
   const busy = saving || deleting;
+
+  // 심사 결과만 받아 적는다. 편집 중인 내용과 저장해 둔 내용은 그대로 둔다.
+  const review = useWorldReviewResult(saved, (next) => {
+    setSaved((prev) => (prev?.id === next.id ? { ...prev, reviewStatus: next.reviewStatus, reviewNote: next.reviewNote, linked: next.linked } : prev));
+    if (next.reviewStatus === "approved") toast.success("고친 내용이 심사를 통과했어요. 연결한 작품의 다음 답변부터 반영돼요");
+    else if (next.reviewStatus === "rejected") toast.error("고친 내용이 심사를 통과하지 못했어요");
+  });
 
   const dirty = !sameForm(form, formOf(saved));
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
@@ -104,8 +106,8 @@ export function WorldEditor({
   }
 
   const linked = saved?.linked ?? [];
-  /** 세계관이 바뀌면 다시 심사받는 작품 (공개·링크 공개로 등록한 작품) */
-  const reviewed = linked.filter(reviewedOnWorldChange);
+  /** 공개·링크 공개로 등록한 작품. 하나라도 있으면 고친 내용이 세계관 심사를 거친다 */
+  const shared = linked.filter(sharesWorldPublicly);
 
   const nameInvalid = attempted && !form.name.trim();
   const messages = [...new Set(problems.filter((p) => p.tab !== "keyword").map((p) => p.message))];
@@ -120,18 +122,6 @@ export function WorldEditor({
       return;
     }
     setProblems([]);
-    // 공개 중인 작품에 연결한 세계관의 내용을 바꾸면 그 작품이 다시 심사를 받는다. 저장 전에 알린다.
-    const changed =
-      saved &&
-      worldContentChanged(
-        { name: saved.name, prompt: saved.prompt, keywordBooks: storedWorldBooks(saved.keywordBooks) },
-        { name: checked.data.name, prompt: checked.data.prompt, keywordBooks: storedWorldBooks(checked.data.keywordBooks) },
-      );
-    if (changed && reviewed.length > 0) setConfirmSave(true);
-    else save();
-  }
-
-  function save() {
     startSaving(async () => {
       const result = await saveMyWorld(form, saved?.id);
       if (!result.ok) {
@@ -139,7 +129,7 @@ export function WorldEditor({
         toast.error(result.error);
         return;
       }
-      const { world: next, reviewing } = result.data;
+      const { world: next } = result.data;
       const created = !saved;
       setSaved(next);
       setForm(formOf(next));
@@ -147,11 +137,34 @@ export function WorldEditor({
       toast.success(
         created
           ? "세계관을 만들었어요"
-          : reviewing > 0
-            ? `세계관을 저장했어요. 공개 작품 ${reviewing}개는 심사가 끝나면 다시 공개돼요`
+          : next.reviewStatus === "pending"
+            ? "세계관을 저장했어요. 심사를 통과하면 연결한 작품의 대화에 반영돼요"
             : "세계관을 저장했어요",
       );
       onSaved?.(next, created);
+    });
+  }
+
+  /** 하루 한도·판정 실패로 심사 대기에 남았거나 심사가 늦어지는 세계관을 다시 심사한다 */
+  function retryReview() {
+    if (!saved) return;
+    const id = saved.id;
+    startRetrying(async () => {
+      const result = await retryWorldReview(id);
+      if (!result.ok) return void toast.error(result.error);
+      if (!result.data.pending) {
+        // 그 사이 심사가 끝났다. 결과를 읽어 온다.
+        const latest = await getWorldDetail(id);
+        if (latest.ok) {
+          const { reviewStatus, reviewNote, linked: works } = latest.data;
+          setSaved((prev) => (prev?.id === id ? { ...prev, reviewStatus, reviewNote, linked: works } : prev));
+        }
+        return void toast.success("이미 심사가 끝났어요");
+      }
+      // 대기 사유를 지워 심사 중으로 보여 주고, 결과를 다시 읽기 시작한다.
+      setSaved((prev) => (prev?.id === id ? { ...prev, reviewNote: "" } : prev));
+      review.restart();
+      toast.success("다시 심사를 요청했어요");
     });
   }
 
@@ -161,12 +174,8 @@ export function WorldEditor({
     startDeleting(async () => {
       const result = await deleteMyWorld(id);
       if (!result.ok) return void toast.error(result.error);
-      const { unlinked, reviewing } = result.data;
-      toast.success(
-        unlinked > 0
-          ? `세계관을 삭제했어요. 작품 ${unlinked}개의 연결이 풀렸어요${reviewing > 0 ? ` (공개 작품 ${reviewing}개 다시 심사)` : ""}`
-          : "세계관을 삭제했어요",
-      );
+      const { unlinked } = result.data;
+      toast.success(unlinked > 0 ? `세계관을 삭제했어요. 작품 ${unlinked}개의 연결이 풀렸어요` : "세계관을 삭제했어요");
       onDirtyChange?.(false);
       onDeleted?.(id);
     });
@@ -211,9 +220,22 @@ export function WorldEditor({
 
       {saved && <LinkedWorks linked={linked} newTab={compact} />}
 
+      {saved && saved.reviewStatus !== "approved" && (
+        <ReviewNotice
+          world={saved}
+          sharedCount={shared.length}
+          stalled={review.stalled}
+          onRetry={retryReview}
+          retrying={retrying}
+          disabled={busy || dirty}
+        />
+      )}
+
       <InfoBox>
-        세계관을 저장하면 연결한 모든 작품의 다음 답변부터 바로 반영돼요. 공개·링크 공개로 등록한 작품에 연결한 세계관의 내용을 바꾸거나
-        세계관을 삭제하면, 작품을 수정 등록할 때처럼 그 작품이 다시 심사를 받아요. 세계관 설정과 로어북은 이용자에게 공개되지 않아요.
+        세계관을 저장하면 연결한 작품의 다음 답변부터 반영돼요. 공개·링크 공개로 등록한 작품에 연결한 세계관은 고친 내용을 세계관만 한 번
+        심사하고, 통과한 뒤에 대화에 반영해요. 심사하는 동안에도 연결한 작품은 그대로 공개돼 있고 대화에는 이전 내용이 쓰여요(채팅
+        테스트에는 고친 내용이 바로 쓰여요). 심사를 통과하지 못하면 그 작품들은 운영자 확인을 받을 때까지 다른 사람에게 보이지 않아요.
+        세계관 설정과 로어북은 이용자에게 공개되지 않아요.
       </InfoBox>
 
       {messages.length > 0 && (
@@ -248,28 +270,75 @@ export function WorldEditor({
       </div>
 
       <ConfirmDialog
-        open={confirmSave}
-        onOpenChange={setConfirmSave}
-        title="연결한 공개 작품이 다시 심사를 받아요"
-        description={`이 세계관을 연결한 공개·링크 공개 작품 ${reviewed.length}개가 바뀐 내용으로 다시 심사를 받아요. 심사가 끝날 때까지 다른 사람에게는 보이지 않아요.`}
-        confirmLabel="저장"
-        onConfirm={save}
-      />
-      <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title="세계관을 삭제할까요?"
         description={
           linked.length > 0
-            ? `작품 ${linked.length}개에서 연결이 풀리고, 이 세계관의 설정과 로어북이 더는 적용되지 않아요.${
-                reviewed.length > 0 ? ` 그중 공개·링크 공개 작품 ${reviewed.length}개는 다시 심사를 받아요.` : ""
-              } 삭제한 세계관은 되돌릴 수 없어요.`
+            ? `작품 ${linked.length}개에서 연결이 풀리고, 이 세계관의 설정과 로어북이 다음 답변부터 적용되지 않아요. 삭제한 세계관은 되돌릴 수 없어요.`
             : "연결한 작품이 없어요. 삭제한 세계관은 되돌릴 수 없어요."
         }
         confirmLabel="삭제"
         destructive
         onConfirm={remove}
       />
+    </div>
+  );
+}
+
+/**
+ * 고친 내용의 심사 상태. 심사 중·심사 대기·반려 동안 독자 대화에는 이전에 승인된 내용이 쓰인다는 것을 알린다.
+ * 하루 한도·판정 실패로 대기에 남았거나(대기 사유가 있다) 심사 결과가 한동안 나오지 않으면(stalled) 다시 심사를 요청할 수 있다.
+ */
+function ReviewNotice({
+  world,
+  sharedCount,
+  stalled,
+  onRetry,
+  retrying,
+  disabled,
+}: {
+  world: WorldDetail;
+  sharedCount: number;
+  stalled: boolean;
+  onRetry: () => void;
+  retrying: boolean;
+  disabled: boolean;
+}) {
+  const rejected = world.reviewStatus === "rejected";
+  const waiting = world.reviewStatus === "pending" && (Boolean(world.reviewNote) || stalled);
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex flex-col gap-2 rounded-xl border px-3.5 py-3 text-xs leading-relaxed",
+        rejected ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-amber-500/40 bg-amber-500/10 text-amber-200",
+      )}
+    >
+      <p className="flex items-start gap-1.5 font-semibold">
+        {rejected ? <AlertCircle className="mt-0.5 size-3.5 shrink-0" /> : <Clock className="mt-0.5 size-3.5 shrink-0" />}
+        {rejected ? "고친 내용이 심사를 통과하지 못했어요" : waiting ? "고친 내용이 심사를 기다리고 있어요" : "고친 내용을 심사하고 있어요"}
+      </p>
+      {world.reviewNote ? (
+        <p>{world.reviewNote}</p>
+      ) : (
+        waiting && <p>심사가 늦어지고 있어요. 잠시 후에도 그대로면 「다시 심사 요청」을 눌러 주세요.</p>
+      )}
+      <p>
+        {rejected
+          ? `연결한 작품의 대화에는 이전에 승인된 내용이 쓰여요.${
+              sharedCount > 0 ? " 연결한 공개 작품은 운영자 확인을 받을 때까지 다른 사람에게 보이지 않아요." : ""
+            } 내용을 고쳐 다시 저장하면 다시 심사해요.`
+          : "심사를 통과하면 연결한 작품의 대화에 반영돼요. 그때까지 대화에는 이전에 승인된 내용이 쓰이고, 채팅 테스트에는 고친 내용이 쓰여요. 연결한 작품은 그대로 공개돼 있어요."}
+      </p>
+      {waiting && (
+        <div>
+          <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={disabled || retrying}>
+            {retrying ? <Loader2 className="animate-spin" /> : <RotateCw />}
+            다시 심사 요청
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

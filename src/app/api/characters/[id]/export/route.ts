@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { characters, characterTags, tags } from "@/db/schema";
 import { APP_NAME } from "@/lib/config";
 import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
-import { loadLinkedWorld } from "@/lib/worlds/linked";
+import { loadLinkedWorldDraft } from "@/lib/worlds/linked";
 
 /*
  * 데이터 이동권(정책안 v2.8 3.2): 제작자가 내 캐릭터의 설정·프롬프트·시작 상황·로어북·이미지 주소를 JSON 파일로 내려받는다.
@@ -28,8 +28,8 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/characters/[id]
     .innerJoin(tags, eq(tags.id, characterTags.tagId))
     .where(eq(characterTags.characterId, c.id))
     .orderBy(asc(characterTags.sortOrder));
-  // 연결한 세계관(내 세계관)의 글·로어북도 이 작품의 설정이라 함께 내려준다.
-  const world = await loadLinkedWorld(c);
+  // 연결한 세계관(내 세계관)의 글·로어북도 이 작품의 설정이라 함께 내려준다. 제작자 본인의 자료라 심사 전이어도 최신 내용이다.
+  const world = await loadLinkedWorldDraft(c);
 
   const body = {
     format: EXPORT_FORMAT,

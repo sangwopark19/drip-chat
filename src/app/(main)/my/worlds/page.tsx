@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate } from "@/lib/format";
 import { requireUser } from "@/lib/session";
-import { WORLDS_MAX } from "@/lib/worlds/shared";
+import { WORLD_REVIEW_LABEL, WORLDS_MAX } from "@/lib/worlds/shared";
 import { listWorlds } from "@/lib/worlds/store";
 
 export const metadata: Metadata = { title: "내 세계관" };
@@ -21,7 +21,8 @@ export default function MyWorldsPage() {
         </Link>
         <h1 className="text-xl font-bold">내 세계관</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          세계관 설정과 로어북을 한 번 만들어 여러 작품에 연결해요. 세계관을 고치면 연결한 모든 작품에 바로 반영돼요.
+          세계관 설정과 로어북을 한 번 만들어 여러 작품에 연결해요. 세계관을 고치면 연결한 모든 작품에 반영돼요. 공개한 작품에 연결한
+          세계관은 고친 내용이 심사를 통과한 뒤에 반영돼요.
         </p>
       </div>
       <Suspense fallback={<MyWorldsSkeleton />}>
@@ -75,6 +76,17 @@ async function MyWorlds() {
                   <span className="flex min-w-0 items-center gap-2 font-semibold">
                     <Globe className="size-4 shrink-0 text-primary" />
                     <span className="truncate">{world.name}</span>
+                    {world.reviewStatus !== "approved" && (
+                      <span
+                        className={
+                          world.reviewStatus === "rejected"
+                            ? "shrink-0 rounded-full bg-destructive/15 px-2 py-0.5 text-[11px] font-semibold text-destructive"
+                            : "shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-400"
+                        }
+                      >
+                        {WORLD_REVIEW_LABEL[world.reviewStatus]}
+                      </span>
+                    )}
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">수정 {formatDate(world.updatedAt)}</span>
                 </span>
