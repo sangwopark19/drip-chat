@@ -1,10 +1,23 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, test } from "node:test";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, desc, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { adminActions, notifications, orderRefunds, orders, pointLots, pointTransactions, user, userPasses, type Order } from "@/db/schema";
+import {
+  adminActions,
+  notifications,
+  orderRefunds,
+  orders,
+  pointLots,
+  pointTransactions,
+  referrals,
+  starTransactions,
+  user,
+  userPasses,
+  type Order,
+} from "@/db/schema";
+import { spendStars } from "@/lib/creator";
 import { fulfillOrder } from "@/lib/payments";
 import { getBalance, grantPoints, refundPoints, spendPoints } from "@/lib/points";
 import { firstPayRefundedAmount, firstPayIssueDate } from "@/lib/firstpay";
@@ -301,6 +314,68 @@ test("토스 원거래의 조회·취소는 paymentKey와 멱등키로 대조한
   assert.equal(sent, 1);
   assert.equal(await getBalance(uid), 3750);
   delete process.env.TOSS_SECRET_KEY;
+});
+
+test("환불하면 추천 제작자의 팬 유입 플로린을 환불 비율만큼, 전액 환불이면 친구 초대 보상의 남은 크라운까지 회수한다", async () => {
+  const creator = randomUUID();
+  const buyer = randomUUID();
+  await db.insert(user).values([
+    { id: creator, name: "추천 제작자", email: creator + "@test.local", emailVerified: true, creatorGrade: "sprout" },
+    { id: buyer, name: "주문자", email: buyer + "@test.local", emailVerified: true },
+  ]);
+  await db.insert(referrals).values({ refereeId: buyer, referrerId: creator });
+  const { order } = await paid({ provider: "toss", buyer });
+  const stars = async () => (await db.select({ stars: user.stars }).from(user).where(eq(user.id, creator)))[0].stars;
+  assert.equal(await stars(), 250);
+  assert.equal(await getBalance(creator), 1000);
+  assert.equal(await getBalance(buyer), 6250);
+  // 제작자가 보상 일부를 이미 쓰고 교환했다.
+  await spendPoints(creator, 400, "image", "사용");
+  await spendStars(creator, 200, "exchange", "교환");
+  process.env.TOSS_SECRET_KEY = "test-fixture";
+  let canceled = 0;
+  globalThis.fetch = async (_url, init) => {
+    if (init?.method === "POST") canceled += JSON.parse(String(init.body)).cancelAmount;
+    const balance = order.amount - canceled;
+    return Response.json({
+      orderId: order.id,
+      paymentKey: "test-payment-key",
+      totalAmount: order.amount,
+      balanceAmount: balance,
+      status: balance === 0 ? "CANCELED" : balance === order.amount ? "DONE" : "PARTIAL_CANCELED",
+    });
+  };
+  try {
+    assert.equal((await submitOrderRefund(await request(order.id, 1000), admin)).status, "completed");
+    assert.equal(await stars(), 0);
+    assert.equal(await getBalance(creator), 600);
+    assert.equal((await submitOrderRefund(await request(order.id), admin)).status, "completed");
+  } finally {
+    delete process.env.TOSS_SECRET_KEY;
+  }
+  assert.equal(canceled, 5000);
+  // 이미 교환한 몫은 음수 잔액으로 남겨 이후 적립에서 메운다.
+  assert.equal(await stars(), -200);
+  const fan = await db.select().from(starTransactions).where(eq(starTransactions.orderId, order.id)).orderBy(asc(starTransactions.createdAt));
+  assert.deepEqual(
+    fan.map((t) => [t.userId, t.type, t.amount]),
+    [
+      [creator, "fan", 250],
+      [creator, "fan", -50],
+      [creator, "fan", -200],
+    ],
+  );
+  assert.equal(await getBalance(creator), 0);
+  assert.equal(await getBalance(buyer), 0);
+  const [last] = await db
+    .select()
+    .from(pointTransactions)
+    .where(eq(pointTransactions.userId, creator))
+    .orderBy(desc(pointTransactions.createdAt))
+    .limit(1);
+  assert.deepEqual([last.type, last.amount, last.bonusAmount, last.description], ["order_refund", -600, -600, "친구 초대 보상 · " + order.orderName]);
+  const rewards = await db.select().from(pointLots).where(eq(pointLots.rewardOrderId, order.id));
+  assert.deepEqual(rewards.map((l) => l.remaining), [0, 0]);
 });
 
 test("보류된 이용권 미취소 확인은 원기간을 복구하고 이미 마친 요청을 다시 처리하지 않는다", async () => {

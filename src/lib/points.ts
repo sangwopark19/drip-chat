@@ -56,6 +56,8 @@ export class InsufficientPointsError extends Error {
 
 export type GrantOptions = {
   orderId?: string;
+  /** 결제로 준 보상이면 그 주문(전액 환불 때 남은 만큼 회수, schema pointLots.rewardOrderId) */
+  rewardOrderId?: string;
   /** 기본값: charge는 paid, 나머지는 bonus */
   kind?: LotKind;
   /** bonus 유효기간(일). null이면 만료 없음. 기본값: 출석·룰렛 등 이벤트 보너스 기간 */
@@ -96,6 +98,7 @@ export async function grantPoints(
       remaining: amount,
       source: type,
       orderId: opts.orderId,
+      rewardOrderId: opts.rewardOrderId,
       expiresAt: expiry(kind, opts.expiresInDays),
     });
     await tx.insert(pointTransactions).values({

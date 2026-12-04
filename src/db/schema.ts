@@ -1018,10 +1018,14 @@ export const pointLots = pgTable(
     remaining: integer("remaining").notNull(),
     source: text("source").notNull().default(""),
     orderId: text("order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
+    /** 이 결제로 준 보상(친구 초대 첫 결제 보상)의 주문. 그 주문을 전액 환불하면 남은 만큼 회수한다. order_id와 달리 그 주문의 환불 묶음에는 넣지 않는다 */
+    rewardOrderId: text("reward_order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
     expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("point_lots_user_idx").on(t.userId, t.remaining), index("point_lots_expiry_idx").on(t.expiresAt), index("point_lots_order_idx").on(t.orderId).where(sql`order_id is not null`)],
+  (t) => [index("point_lots_user_idx").on(t.userId, t.remaining), index("point_lots_expiry_idx").on(t.expiresAt), index("point_lots_order_idx").on(t.orderId).where(sql`order_id is not null`),
+    index("point_lots_reward_order_idx").on(t.rewardOrderId).where(sql`reward_order_id is not null`),
+  ],
 ).enableRLS();
 
 export const checkIns = pgTable(
@@ -1250,10 +1254,12 @@ export const starTransactions = pgTable(
     /** chat | donation | exchange | payout | refund | admin */
     type: text("type").notNull(),
     characterId: uuid("character_id").references(() => characters.id, { onDelete: "set null" }),
+    /** 결제로 준 팬 유입 보상(type fan)이면 그 주문. 그 주문을 환불하면 환불 비율만큼 같은 type의 음수로 회수한다 */
+    orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
     description: text("description").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("star_tx_user_idx").on(t.userId, t.createdAt)],
+  (t) => [index("star_tx_user_idx").on(t.userId, t.createdAt), index("star_tx_order_idx").on(t.orderId).where(sql`order_id is not null`)],
 ).enableRLS();
 
 /** 일별·캐릭터별 대화 수익 정산 결과 (cron이 전날분을 집계) */

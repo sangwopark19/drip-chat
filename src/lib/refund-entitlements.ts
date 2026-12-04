@@ -1,7 +1,17 @@
 import "server-only";
 import { RefundError } from "@/lib/refund-policy";
-import { and, asc, between, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
-import { orders, pointLots, pointTransactions, user, userPasses, type Order, type OrderRefund, type UserPass } from "@/db/schema";
+import { and, asc, between, eq, gt, gte, inArray, isNull, ne, sql } from "drizzle-orm";
+import {
+  orders,
+  pointLots,
+  pointTransactions,
+  starTransactions,
+  user,
+  userPasses,
+  type Order,
+  type OrderRefund,
+  type UserPass,
+} from "@/db/schema";
 import type { Executor } from "@/lib/points";
 
 type Lot = typeof pointLots.$inferSelect;
@@ -99,6 +109,73 @@ export async function adjustRefundLots(tx: Executor, order: Order, lots: OrderRe
     // 내역 화면은 종류 이름(결제 환불 회수·환불 보류 해제) 뒤에 이 설명을 붙인다. 주문은 상품명으로 알아보게 한다.
     description: order.orderName,
   });
+}
+
+/**
+ * 결제 환불이 끝날 때 그 결제로 남에게 준 보상을 되돌린다(호출자는 주문자 지갑을 잠근 상태).
+ * - 추천 제작자의 팬 유입 플로린: 누적 환불액 비율만큼. 이미 교환·정산해 모자라면 잔액이 음수가 되고, 이후 적립에서 메워질 때까지 교환·정산을 못 한다.
+ * - 친구 초대 첫 결제 보상(양쪽 크라운): 전액 환불일 때 남은 만큼. 이미 쓴 보너스는 현금 가치가 없어 되돌리지 않는다.
+ */
+export async function revokeOrderRewards(tx: Executor, order: Order, refunded: number) {
+  const fans = await tx
+    .select({
+      userId: starTransactions.userId,
+      granted: sql<number>`coalesce(sum(${starTransactions.amount}) filter (where ${starTransactions.amount} > 0), 0)::int`,
+      revoked: sql<number>`coalesce(-sum(${starTransactions.amount}) filter (where ${starTransactions.amount} < 0), 0)::int`,
+    })
+    .from(starTransactions)
+    .where(and(eq(starTransactions.orderId, order.id), eq(starTransactions.type, "fan")))
+    .groupBy(starTransactions.userId)
+    .orderBy(asc(starTransactions.userId));
+  for (const fan of fans) {
+    const take = Math.floor((fan.granted * refunded) / order.amount) - fan.revoked;
+    if (take <= 0) continue;
+    const [row] = await tx
+      .update(user)
+      .set({ stars: sql`${user.stars} - ${take}` })
+      .where(eq(user.id, fan.userId))
+      .returning({ stars: user.stars });
+    if (!row) continue;
+    await tx.insert(starTransactions).values({
+      userId: fan.userId,
+      amount: -take,
+      balanceAfter: row.stars,
+      type: "fan",
+      orderId: order.id,
+      description: `결제 환불로 팬 유입 보상 회수 (${order.id.slice(-6)})`,
+    });
+  }
+  if (refunded !== order.amount) return;
+  // 차감·만료 정리와 같은 순서(지갑 → 묶음)로 잠근다.
+  const owners = await tx
+    .selectDistinct({ userId: pointLots.userId })
+    .from(pointLots)
+    .where(and(eq(pointLots.rewardOrderId, order.id), gt(pointLots.remaining, 0)))
+    .orderBy(asc(pointLots.userId));
+  for (const owner of owners) {
+    await lockWallet(tx, owner.userId);
+    const lots = await tx
+      .select({ id: pointLots.id, remaining: pointLots.remaining })
+      .from(pointLots)
+      .where(and(eq(pointLots.rewardOrderId, order.id), eq(pointLots.userId, owner.userId), gt(pointLots.remaining, 0)))
+      .for("update");
+    const take = lots.reduce((sum, l) => sum + l.remaining, 0);
+    if (!take) continue;
+    await tx.update(pointLots).set({ remaining: 0 }).where(inArray(pointLots.id, lots.map((l) => l.id)));
+    const [wallet] = await tx
+      .update(user)
+      .set({ points: sql`${user.points} - ${take}` })
+      .where(eq(user.id, owner.userId))
+      .returning({ balance: user.points });
+    await tx.insert(pointTransactions).values({
+      userId: owner.userId,
+      type: "order_refund",
+      amount: -take,
+      bonusAmount: -take,
+      balanceAfter: wallet.balance,
+      description: "친구 초대 보상 · " + order.orderName,
+    });
+  }
 }
 
 export async function settleRefundPass(tx: Executor, pass: UserPass, completed: boolean, now: Date) {

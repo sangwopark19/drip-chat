@@ -9,6 +9,7 @@ import { AdminHeader, AdminSkeleton, AdminSection, UserCell } from "@/components
 import { formatDateTime } from "@/components/admin/format";
 import { OrderRefundForm, PendingRefundControls } from "@/components/admin/order-refund-form";
 import { won } from "@/components/store/format";
+import { POINT_NAME, STAR_NAME } from "@/lib/config";
 
 export const metadata: Metadata = { title: "주문 환불 관리" };
 
@@ -25,7 +26,7 @@ async function RefundDetail({ params }: Pick<PageProps<"/admin/orders/[id]">, "p
   const { id } = await params;
   const details = await orderRefundDetails(id);
   if (!details) notFound();
-  const { order, buyer, terms, history, gateway } = details;
+  const { order, buyer, terms, history, gateway, rewards } = details;
   const pending = history.find((r) => r.status === "pending");
   return (
     <>
@@ -41,6 +42,16 @@ async function RefundDetail({ params }: Pick<PageProps<"/admin/orders/[id]">, "p
         <p className="mt-2 text-sm">
           원 결제 {won(order.amount)} · 누적 환불 {won(order.refundedAmount)} · 남은 결제 금액 {won(order.amount - order.refundedAmount)}
         </p>
+        {(rewards.fanStars > 0 || rewards.invite > 0) && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            이 결제로 준 보상:
+            {rewards.fanStars > 0 &&
+              ` 추천 제작자 팬 유입 ${rewards.fanStars.toLocaleString("ko-KR")}${STAR_NAME}(회수 ${rewards.fanRevoked.toLocaleString("ko-KR")})`}
+            {rewards.invite > 0 &&
+              ` 친구 초대 보상 ${rewards.invite.toLocaleString("ko-KR")}${POINT_NAME}(남은 ${rewards.inviteLeft.toLocaleString("ko-KR")})`}
+            . 환불하면 팬 유입은 환불 비율만큼, 친구 초대 보상은 전액 환불 때 남은 만큼 회수해요. 이미 교환한 {STAR_NAME}은 잔액이 음수가 될 수 있어요.
+          </p>
+        )}
         {buyer ? (
           <UserCell id={buyer.id} name={buyer.name} email={buyer.email} />
         ) : (

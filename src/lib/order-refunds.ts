@@ -1,10 +1,21 @@
 import "server-only";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { adminActions, notifications, orderRefunds, orders, pointLots, user, userPasses, type Order, type OrderRefund } from "@/db/schema";
+import {
+  adminActions,
+  notifications,
+  orderRefunds,
+  orders,
+  pointLots,
+  starTransactions,
+  user,
+  userPasses,
+  type Order,
+  type OrderRefund,
+} from "@/db/schema";
 import { FirstPayError } from "@/lib/firstpay";
 import type { Executor } from "@/lib/points";
-import { adjustRefundLots, lockWallet, refundLots, settleRefundPass } from "@/lib/refund-entitlements";
+import { adjustRefundLots, lockWallet, refundLots, revokeOrderRewards, settleRefundPass } from "@/lib/refund-entitlements";
 import { cancelAtGateway, gatewayRefundedAmount, refundGatewayIssue } from "@/lib/refund-gateway";
 import { RefundError, quoteRefund, type RefundMode, type RefundQuote, type RefundTerms } from "@/lib/refund-policy";
 
@@ -84,14 +95,27 @@ export async function orderRefundDetails(orderId: string) {
     .where(eq(orders.id, orderId));
   if (!detail) return null;
   const { order, buyer } = detail;
-  const [{ terms }, history] = await Promise.all([
+  const [{ terms }, history, [fan], [invite]] = await Promise.all([
     entitlements(order, db),
     db.select().from(orderRefunds).where(eq(orderRefunds.orderId, orderId)).orderBy(desc(orderRefunds.createdAt)),
+    // 이 결제로 남에게 준 보상(환불 때 revokeOrderRewards가 회수한다)
+    db
+      .select({
+        granted: sql<number>`coalesce(sum(${starTransactions.amount}) filter (where ${starTransactions.amount} > 0), 0)::int`,
+        revoked: sql<number>`coalesce(-sum(${starTransactions.amount}) filter (where ${starTransactions.amount} < 0), 0)::int`,
+      })
+      .from(starTransactions)
+      .where(and(eq(starTransactions.orderId, orderId), eq(starTransactions.type, "fan"))),
+    db
+      .select({ granted: sql<number>`coalesce(sum(${pointLots.amount}), 0)::int`, left: sql<number>`coalesce(sum(${pointLots.remaining}), 0)::int` })
+      .from(pointLots)
+      .where(eq(pointLots.rewardOrderId, orderId)),
   ]);
   // 환불할 수 있거나 결과를 기다리는 주문만 결제사 기록을 함께 보여 준다(조회가 안 되면 직접 확인 경로를 연다).
   const open = order.status === "paid" || history.some((r) => r.status === "pending");
   const gateway = open && !refundGatewayIssue(order) ? await checkGateway(order) : null;
-  return { order, buyer, terms, history, gateway };
+  const rewards = { fanStars: fan?.granted ?? 0, fanRevoked: fan?.revoked ?? 0, invite: invite?.granted ?? 0, inviteLeft: invite?.left ?? 0 };
+  return { order, buyer, terms, history, gateway, rewards };
 }
 
 async function finish(id: string, completed: boolean, message: string, actor: string) {
@@ -126,6 +150,7 @@ async function finish(id: string, completed: boolean, message: string, actor: st
           false,
         );
       }
+      await revokeOrderRewards(tx, order, total);
       if (order.userId)
         await tx.insert(notifications).values({
           userId: order.userId,

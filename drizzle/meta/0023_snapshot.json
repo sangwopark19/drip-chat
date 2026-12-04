@@ -1,5 +1,5 @@
 {
-  "id": "19e08b7f-950a-4bee-bbf9-7d3af52b64f3",
+  "id": "31502675-f70f-420d-aca2-ff3592a15225",
   "prevId": "8f4b920b-36b0-48dc-86c6-6ef374888b5b",
   "version": "7",
   "dialect": "postgresql",
@@ -6083,6 +6083,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "reward_order_id": {
+          "name": "reward_order_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "expires_at": {
           "name": "expires_at",
           "type": "timestamp (3) with time zone",
@@ -6149,6 +6155,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "point_lots_reward_order_idx": {
+          "name": "point_lots_reward_order_idx",
+          "columns": [
+            {
+              "expression": "reward_order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "reward_order_id is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -6171,6 +6193,19 @@
           "tableTo": "orders",
           "columnsFrom": [
             "order_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "point_lots_reward_order_id_orders_id_fk": {
+          "name": "point_lots_reward_order_id_orders_id_fk",
+          "tableFrom": "point_lots",
+          "tableTo": "orders",
+          "columnsFrom": [
+            "reward_order_id"
           ],
           "columnsTo": [
             "id"
@@ -7348,6 +7383,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "order_id": {
+          "name": "order_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "description": {
           "name": "description",
           "type": "text",
@@ -7384,6 +7425,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "star_tx_order_idx": {
+          "name": "star_tx_order_idx",
+          "columns": [
+            {
+              "expression": "order_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "order_id is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -7406,6 +7463,19 @@
           "tableTo": "characters",
           "columnsFrom": [
             "character_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "star_transactions_order_id_orders_id_fk": {
+          "name": "star_transactions_order_id_orders_id_fk",
+          "tableFrom": "star_transactions",
+          "tableTo": "orders",
+          "columnsFrom": [
+            "order_id"
           ],
           "columnsTo": [
             "id"
