@@ -6,6 +6,7 @@ import type { CharacterImage } from "@/db/schema";
  * 화면은 이 구조로 React 요소를 만들고 HTML 문자열을 쓰지 않으므로, 본문에 든 HTML은 글자 그대로 보인다.
  *
  *   **굵게**  *지문*  "대사"  `코드`  ```코드 블록```  > 인용  | 표 |  ---(구분선)  # 제목
+ *   대사 따옴표는 "…"·“…”·「…」·『…』 를 모두 받는다.
  *   img:코드 · img:[코드]   캐릭터 에셋 이미지 (characters.images[].code)
  *   ![설명](주소)           허용 목록 주소만 보여 주고 나머지는 숨긴다
  *
@@ -253,6 +254,8 @@ const MD_LINK_RE = /\[([^\]\n]+)\]\(\s*<?[^\s)>]*>?(?:\s+(?:"[^"\n]*"|'[^'\n]*')
 const IMG_BRACKET_RE = /img:\[([^\]\n]{1,40})\]/iy;
 const IMG_BARE_RE = /img:([\p{L}\p{N}_-]{1,40})/iuy;
 const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
+/** 대사 여는 따옴표 → 닫는 따옴표 */
+export const DIALOGUE_QUOTES: Readonly<Record<string, string>> = { '"': '"', "“": "”", "「": "」", "『": "』" };
 const BR_RE = /<br\s*\/?>/iy;
 
 function parseInline(text: string, ctx: Ctx): MdInline[] {
@@ -407,8 +410,8 @@ function parseLine(line: string, ctx: Ctx): MdInline[] {
       continue;
     }
 
-    if (!ctx.noDialogue && (c === '"' || c === "“")) {
-      const closeChar = c === '"' ? '"' : "”";
+    if (!ctx.noDialogue && DIALOGUE_QUOTES[c]) {
+      const closeChar = DIALOGUE_QUOTES[c];
       const end = line.indexOf(closeChar, i + 1);
       const close = end > 0 ? end : line.length;
       const children: MdInline[] = [{ type: "text", text: c }];
