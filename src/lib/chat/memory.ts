@@ -2,9 +2,10 @@ import "server-only";
 import { and, asc, count, desc, eq, gt, gte, inArray, lte } from "drizzle-orm";
 import { embed, embedMany } from "ai";
 import { db } from "@/db";
-import { chatRooms, messages, roomMemories, type ChatRoom, type MessageMeta, type RoomMemory } from "@/db/schema";
+import { chatRooms, messages, roomMemories, type CastMember, type ChatRoom, type MessageMeta, type RoomMemory } from "@/db/schema";
 import { embeddingModel, embeddingModelId, isMockMode, utilityModel } from "@/lib/ai/provider";
 import { failureNote, generateTextWithUsage, recordUsage, type UsageScope } from "@/lib/ai/usage";
+import { castNamedText } from "@/lib/cast-format";
 import { withoutCommand } from "@/lib/chat-commands";
 import {
   MEMORY_BOOK_INTERVAL,
@@ -35,13 +36,22 @@ import {
 // 요약 자료에는 본문만 넣는다: 상태 태그·생각·고정 상태창 태그(<hud …/>)는 뺀다.
 const stripStatus = (t: string) => stripStatusWindow(t.replace(/<status[^>]*>/gi, "").replace(/<think>[\s\S]*?<\/think>/gi, "")).text.trim();
 
+/** 요약에 쓰는 이름. cast: 인물 카드 명단 (있으면 답변의 화자 표시를 `이름: ` 으로 바꿔 누가 한 말인지 요약 모델에 알린다) */
+export type MemoryNames = { user: string; char: string; cast?: readonly Pick<CastMember, "name" | "aliases">[] };
+
+/** 인물 카드가 있는 작품: 캐릭터 답변 속 `이름: ` 줄이 누구인지 알린다 (없으면 빈 글이라 요약 지시가 이전과 같다) */
+function castLine(names: MemoryNames) {
+  const cast = names.cast?.map((m) => m.name.trim()).filter(Boolean) ?? [];
+  return cast.length ? `\n캐릭터 답변 속 다른 등장인물(대사 앞에 이름): ${cast.join(", ")}` : "";
+}
+
 /** 요약에 넣을 대화. 사용자 메시지는 단축어 명령을 뺀다(제작자 단축어는 메시지에 남긴 기록으로 찾는다) */
-function transcript(rows: { role: string; content: string; meta?: MessageMeta }[], names: { user: string; char: string }) {
+function transcript(rows: { role: string; content: string; meta?: MessageMeta }[], names: MemoryNames) {
   return rows
     .map((r) =>
       r.role === "user"
         ? `${names.user}: ${withoutCommand(r.content, r.meta?.command ? [r.meta.command] : []).trim()}`
-        : `${names.char}: ${stripStatus(r.content)}`,
+        : `${names.char}: ${castNamedText(stripStatus(r.content), names.cast)}`,
     )
     .join("\n\n");
 }
@@ -83,7 +93,7 @@ async function summarize(
 // ── 메모리북 ────────────────────────────────────────────────────────────
 
 /** 새 메시지가 충분히 쌓였으면 메모리북을 갱신한다. 갱신했으면 true. */
-export async function refreshMemoryBook(room: ChatRoom, names: { user: string; char: string }, force = false) {
+export async function refreshMemoryBook(room: ChatRoom, names: MemoryNames, force = false) {
   if (!force && !room.memoryBookAuto) return false;
   const rows = await db
     .select({ role: messages.role, content: messages.content, meta: messages.meta, createdAt: messages.createdAt })
@@ -95,7 +105,7 @@ export async function refreshMemoryBook(room: ChatRoom, names: { user: string; c
 
   const summary = await summarize(
     memoryBookInstruction(room.memoryBook, MEMORY_BOOK_MAX),
-    `[발화자 구분]\n사용자: ${names.user}\n캐릭터: ${names.char}\n\n[새 대화]\n${transcript(rows, names)}`,
+    `[발화자 구분]\n사용자: ${names.user}\n캐릭터: ${names.char}${castLine(names)}\n\n[새 대화]\n${transcript(rows, names)}`,
     MEMORY_BOOK_MAX,
     { roomId: room.id, userId: room.userId, characterId: room.characterId },
     fitMemoryBook,
@@ -111,7 +121,7 @@ export async function refreshMemoryBook(room: ChatRoom, names: { user: string; c
 // ── 세부기억 ────────────────────────────────────────────────────────────
 
 /** 아직 조각으로 만들지 않은 대화를 MEMORY_CHUNK_MESSAGES개씩 요약한다 (한 번에 최대 maxChunks개). */
-export async function buildMemoryChunks(roomId: string, names: { user: string; char: string }, maxChunks = 3) {
+export async function buildMemoryChunks(roomId: string, names: MemoryNames, maxChunks = 3) {
   const [last] = await db
     .select({ endAt: roomMemories.endAt })
     .from(roomMemories)
@@ -275,7 +285,7 @@ export async function searchMemories(roomId: string, opts: { query?: string; sor
 }
 
 /** 기억 조각 하나를 해당 구간 메시지로 다시 요약한다. 구간 메시지가 모두 지워졌으면 null */
-export async function resummarizeMemory(roomId: string, id: string, names: { user: string; char: string }) {
+export async function resummarizeMemory(roomId: string, id: string, names: MemoryNames) {
   const [memory] = await db
     .select()
     .from(roomMemories)
@@ -300,7 +310,7 @@ export async function resummarizeMemory(roomId: string, id: string, names: { use
 }
 
 /** 세부기억을 켠 직후: 지금까지의 대화를 조각으로 만든다 (최대 rounds × 3개). */
-export async function backfillMemoryChunks(roomId: string, names: { user: string; char: string }, rounds = 10) {
+export async function backfillMemoryChunks(roomId: string, names: MemoryNames, rounds = 10) {
   let total = 0;
   for (let i = 0; i < rounds; i++) {
     const made = await buildMemoryChunks(roomId, names, 3);
@@ -311,7 +321,7 @@ export async function backfillMemoryChunks(roomId: string, names: { user: string
 }
 
 /** 유저노트 "대화 요약으로 작성": 지금까지의 대화를 노트로 쓸 수 있게 정리한다. */
-export async function summarizeForUserNote(roomId: string, names: { user: string; char: string }, maxChars: number) {
+export async function summarizeForUserNote(roomId: string, names: MemoryNames, maxChars: number) {
   const rows = await db
     .select({ role: messages.role, content: messages.content, meta: messages.meta, createdAt: messages.createdAt })
     .from(messages)

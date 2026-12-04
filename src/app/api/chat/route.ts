@@ -437,8 +437,10 @@ export async function POST(req: Request) {
     if (!outcome.saved) return;
     try {
       const [fresh] = await db.select().from(chatRooms).where(eq(chatRooms.id, room.id));
-      if (fresh) await refreshMemoryBook(fresh, names);
-      if (memoryChunks > 0) await buildMemoryChunks(room.id, names);
+      // 인물 카드가 있으면 답변의 화자 표시를 이름으로 바꿔 요약한다 (누가 한 말인지 남게).
+      const memoryNames = { ...names, cast: character.cast };
+      if (fresh) await refreshMemoryBook(fresh, memoryNames);
+      if (memoryChunks > 0) await buildMemoryChunks(room.id, memoryNames);
     } catch (err) {
       console.error("[chat] memory update failed", err);
     }

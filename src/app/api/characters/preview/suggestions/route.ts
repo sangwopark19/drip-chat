@@ -2,6 +2,7 @@ import { z } from "zod";
 import { buildSystemPrompt } from "@/lib/ai/prompt";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage } from "@/lib/ai/usage";
+import { castNamedText } from "@/lib/cast-format";
 import { withoutCommand } from "@/lib/chat-commands";
 import { withJosa } from "@/lib/josa";
 import { isSuspended } from "@/lib/moderation-options";
@@ -74,7 +75,11 @@ export async function POST(req: Request) {
   const commands = previewCommands(draft);
   const turns = previewTurns(parsed.data.messages).map((t) => (t.role === "user" ? { ...t, content: withoutCommand(t.content, commands) } : t));
   const transcript = [...(opening ? [{ role: "assistant" as const, content: opening }] : []), ...turns]
-    .map((t) => `${t.role === "user" ? userName : draft.name}: ${stripStatusWindow(t.content.replace(/<status[^>]*>/g, "")).text.trim()}`)
+    .map((t) => {
+      const content = stripStatusWindow(t.content.replace(/<status[^>]*>/g, "")).text.trim();
+      // 화자 표시는 본 채팅 추천 답장처럼 `이름: ` 으로 바꿔 넘긴다.
+      return t.role === "user" ? `${userName}: ${content}` : `${draft.name}: ${castNamedText(content, draft.cast)}`;
+    })
     .join("\n\n");
   const instruction = [
     `위 대화에서 ${withJosa(userName, "가")} 다음에 보낼 법한 답변 3개를 서로 다른 방향(호응/질문/돌발 행동)으로 만들어라.`,

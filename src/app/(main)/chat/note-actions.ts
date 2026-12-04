@@ -124,7 +124,7 @@ export async function summarizeRoomForNote(roomId: string, extended: boolean): P
     const [persona, character] = await Promise.all([resolvePersona(room, current.name), getCharacter(room.characterId)]);
     const text = await summarizeForUserNote(
       roomId,
-      { user: persona.name, char: character?.name ?? "캐릭터" },
+      { user: persona.name, char: character?.name ?? "캐릭터", cast: character?.cast ?? [] },
       extended ? USER_NOTE_EXTENDED_MAX : USER_NOTE_MAX,
     );
     if (!text) return fail("요약할 대화가 아직 부족해요");
