@@ -66,6 +66,14 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
     }
   }
 
+  if (order.refundedAmount > 0) {
+    return <PaymentResult ok title={order.refundedAmount === order.amount ? "전액 환불된 주문이에요" : "일부 환불된 주문이에요"}
+      description={order.orderName} actions={[{ href: "/store?tab=history&view=orders", label: "결제 내역", primary: true }]}>
+      <ResultRows rows={[{ label: "원 결제", value: won(order.amount) }, { label: "환불", value: won(order.refundedAmount) },
+        { label: "실결제", value: won(order.amount - order.refundedAmount) }]} />
+    </PaymentResult>;
+  }
+
   const backTab = order.kind === "pass" ? "/store?tab=pass" : "/store";
   if (order.status !== "paid") {
     return (

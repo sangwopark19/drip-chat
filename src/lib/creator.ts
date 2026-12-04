@@ -118,6 +118,7 @@ export async function grantStars(
   description: string,
   characterId?: string | null,
   executor: Executor = db,
+  orderId?: string,
 ) {
   if (amount <= 0) return;
   await executor.transaction(async (tx) => {
@@ -129,7 +130,7 @@ export async function grantStars(
     if (!row) return;
     await tx
       .insert(starTransactions)
-      .values({ userId, amount, balanceAfter: row.stars, type, description, characterId: characterId ?? null });
+      .values({ userId, amount, balanceAfter: row.stars, type, description, characterId: characterId ?? null, orderId });
   });
 }
 

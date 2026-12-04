@@ -19,7 +19,7 @@ const DAY_MS = 86_400_000;
  * 결제 지급(lib/payments.ts fulfillOrder) 뒤 부른다. 아직 보상하지 않은 초대가 있으면 보상 시각을 먼저 잡아 한 번만 준다.
  * 지급과 시각 기록을 한 트랜잭션으로 묶어, 지급이 실패하면 다음 결제 때 다시 시도한다.
  */
-export async function rewardReferralOnPayment(refereeId: string) {
+export async function rewardReferralOnPayment(refereeId: string, orderId: string) {
   const result = await db.transaction(async (tx) => {
     const [claimed] = await tx
       .update(referrals)
@@ -53,7 +53,8 @@ export async function rewardReferralOnPayment(refereeId: string) {
     const referrerUnverified = Boolean(referrer) && mailEnabled() && !referrer!.emailVerified;
     const overCap = recent >= REFERRAL_MONTHLY_CAP;
     const referrerRewarded = Boolean(referrer) && !referrerUnverified && !overCap;
-    const opts = { kind: "bonus" as const, expiresInDays: REFERRAL_BONUS_DAYS };
+    // 이 결제를 전액 환불하면 남은 보상을 회수한다(lib/refund-entitlements.ts revokeOrderRewards).
+    const opts = { kind: "bonus" as const, expiresInDays: REFERRAL_BONUS_DAYS, rewardOrderId: orderId };
     await grantPoints(refereeId, REFERRAL_REWARD, "referral", `${referrer?.name ?? "친구"}님의 초대로 첫 결제`, opts, tx);
     if (referrerRewarded) await grantPoints(referrer!.id, REFERRAL_REWARD, "referral", `${referee?.name ?? "친구"}님 초대 성공`, opts, tx);
     return { referrer, refereeName: referee?.name ?? "친구", referrerRewarded, referrerUnverified };
@@ -95,7 +96,8 @@ export async function rewardFanOnPayment(refereeId: string, order: { id: string;
   if (!row) return 0;
   const stars = Math.floor(order.amount * FAN_REWARD_RATE);
   if (stars <= 0) return 0;
-  await grantStars(row.referrerId, stars, "fan", `${row.refereeName}님 결제 팬 유입 보상 (${order.id.slice(-6)})`);
+  // 주문을 남겨 두고, 환불하면 환불 비율만큼 회수한다(lib/refund-entitlements.ts revokeOrderRewards).
+  await grantStars(row.referrerId, stars, "fan", `${row.refereeName}님 결제 팬 유입 보상 (${order.id.slice(-6)})`, null, db, order.id);
   await notify(row.referrerId, {
     type: "reward",
     title: `팬 유입 보상 ${stars.toLocaleString()}${STAR_NAME}이 적립됐어요`,

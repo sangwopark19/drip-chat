@@ -1,7 +1,7 @@
 import { and, desc, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import type { Executor } from "@/lib/points";
-import { userPasses } from "@/db/schema";
+import { user, userPasses } from "@/db/schema";
 
 /*
  * 기간제 패스. 같은 종류를 다시 사면 기존 만료 시각부터 이어 붙인다.
@@ -43,7 +43,7 @@ export async function activePasses(userId: string, now = new Date(), executor: E
   return executor
     .select()
     .from(userPasses)
-    .where(and(eq(userPasses.userId, userId), gt(userPasses.expiresAt, now), isNull(userPasses.canceledAt)))
+    .where(and(eq(userPasses.userId, userId), gt(userPasses.expiresAt, now), isNull(userPasses.canceledAt), eq(userPasses.refundHeld, false)))
     .orderBy(desc(userPasses.expiresAt));
 }
 
@@ -56,15 +56,18 @@ export async function hasActivePass(userId: string, kind: PassKind, now = new Da
 export async function grantPass(userId: string, productId: string, orderId: string | null, executor: Executor = db) {
   const product = findPassProduct(productId);
   if (!product) throw new Error("존재하지 않는 패스입니다");
-  const now = new Date();
-  const current = (await activePasses(userId, now, executor)).filter((p) => p.kind === product.kind);
-  const startsAt = current.length ? current[0].expiresAt : now;
-  const expiresAt = new Date(startsAt.getTime() + product.days * 86_400_000);
-  const [row] = await executor
-    .insert(userPasses)
-    .values({ userId, productId, kind: product.kind, orderId, startsAt, expiresAt })
-    .returning();
-  return row;
+  return executor.transaction(async (tx) => {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+    const now = new Date();
+    // 환불 보류 중인 기간도 예약해 둬야 취소 거절 시 이용권 기간이 겹치지 않는다.
+    const [last] = await tx.select({ end: userPasses.expiresAt }).from(userPasses)
+      .where(and(eq(userPasses.userId, userId), eq(userPasses.kind, product.kind), gt(userPasses.expiresAt, now), isNull(userPasses.canceledAt)))
+      .orderBy(desc(userPasses.expiresAt)).limit(1);
+    const startsAt = last?.end ?? now;
+    const expiresAt = new Date(startsAt.getTime() + product.days * 86_400_000);
+    const [row] = await tx.insert(userPasses).values({ userId, productId, kind: product.kind, orderId, startsAt, expiresAt }).returning();
+    return row;
+  });
 }
 
 /** 모델 등급과 보유 패스로 실제 차감액을 정한다. */

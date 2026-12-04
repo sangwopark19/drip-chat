@@ -1017,10 +1017,15 @@ export const pointLots = pgTable(
     amount: integer("amount").notNull(),
     remaining: integer("remaining").notNull(),
     source: text("source").notNull().default(""),
+    orderId: text("order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
+    /** 이 결제로 준 보상(친구 초대 첫 결제 보상)의 주문. 그 주문을 전액 환불하면 남은 만큼 회수한다. order_id와 달리 그 주문의 환불 묶음에는 넣지 않는다 */
+    rewardOrderId: text("reward_order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
     expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("point_lots_user_idx").on(t.userId, t.remaining), index("point_lots_expiry_idx").on(t.expiresAt)],
+  (t) => [index("point_lots_user_idx").on(t.userId, t.remaining), index("point_lots_expiry_idx").on(t.expiresAt), index("point_lots_order_idx").on(t.orderId).where(sql`order_id is not null`),
+    index("point_lots_reward_order_idx").on(t.rewardOrderId).where(sql`reward_order_id is not null`),
+  ],
 ).enableRLS();
 
 export const checkIns = pgTable(
@@ -1119,6 +1124,7 @@ export const orders = pgTable(
     orderName: text("order_name").notNull(),
     /** 결제 금액(원) */
     amount: integer("amount").notNull(),
+    refundedAmount: integer("refunded_amount").notNull().default(0),
     /** pending | paid | failed | canceled */
     status: text("status").notNull().default("pending"),
     provider: text("provider").notNull(),
@@ -1135,6 +1141,33 @@ export const orders = pgTable(
   (t) => [index("orders_user_idx").on(t.userId, t.createdAt)],
 ).enableRLS();
 
+/** 결제사 호출 전에 회수할 재화를 확보한다. 같은 주문에 처리 중인 환불은 하나만 허용한다. */
+export const orderRefunds = pgTable(
+  "order_refunds",
+  {
+    id: uuid("id").primaryKey(),
+    orderId: text("order_id").notNull().references(() => orders.id),
+    adminId: text("admin_id").references(() => user.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    mode: text("mode").notNull().$type<"withdrawal" | "service_error">(),
+    status: text("status").notNull().$type<"pending" | "completed" | "failed">(),
+    previousAmount: integer("previous_amount").notNull(),
+    amount: integer("amount").notNull(),
+    fee: integer("fee").notNull(),
+    // late: 환불 결과를 기다리는 동안 실패한 답변에서 돌아와 이 요청에 묶어 둔 몫(보류 해제 때 함께 돌려준다)
+    lots: jsonb("lots").notNull().$type<{ id: string; kind: string; take: number; late?: boolean }[]>(),
+    passId: uuid("pass_id"),
+    result: text("result"),
+    ...timestamps,
+  },
+  (t) => [
+    index("order_refunds_history_idx").on(t.orderId, t.createdAt),
+    uniqueIndex("order_refunds_pending_idx").on(t.orderId).where(sql`status = 'pending'`),
+  ],
+).enableRLS();
+
+export type OrderRefund = typeof orderRefunds.$inferSelect;
+
 /** 보유 패스 (무제한 이용권·출석 플러스·메모리+) */
 export const userPasses = pgTable(
   "user_passes",
@@ -1150,6 +1183,7 @@ export const userPasses = pgTable(
     orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
     startsAt: timestamp("starts_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }).notNull(),
+    refundHeld: boolean("refund_held").notNull().default(false),
     canceledAt: timestamp("canceled_at", { withTimezone: true, precision: 3 }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
@@ -1220,10 +1254,12 @@ export const starTransactions = pgTable(
     /** chat | donation | exchange | payout | refund | admin */
     type: text("type").notNull(),
     characterId: uuid("character_id").references(() => characters.id, { onDelete: "set null" }),
+    /** 결제로 준 팬 유입 보상(type fan)이면 그 주문. 그 주문을 환불하면 환불 비율만큼 같은 type의 음수로 회수한다 */
+    orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
     description: text("description").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("star_tx_user_idx").on(t.userId, t.createdAt)],
+  (t) => [index("star_tx_user_idx").on(t.userId, t.createdAt), index("star_tx_order_idx").on(t.orderId).where(sql`order_id is not null`)],
 ).enableRLS();
 
 /** 일별·캐릭터별 대화 수익 정산 결과 (cron이 전날분을 집계) */

@@ -40,6 +40,8 @@ const POINT_TX_LABEL: Record<string, string> = {
   chat: "대화",
   length: "답변 길이",
   refund: "환불",
+  order_refund: "결제 환불 회수",
+  order_refund_release: "환불 보류 해제",
   admin: "운영자 조정",
   generate: "자동 생성",
   roulette: "룰렛",

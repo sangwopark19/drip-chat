@@ -42,7 +42,7 @@ export function realPaidOrder(): SQL {
 /** since 이후 실결제 합계(원) */
 export async function paidAmountSince(userId: string, since: Date) {
   const [row] = await db
-    .select({ value: sql<number>`coalesce(sum(${orders.amount}), 0)::int` })
+    .select({ value: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}), 0)::int` })
     .from(orders)
     .where(and(eq(orders.userId, userId), realPaidOrder(), gte(orders.paidAt, since)));
   return row?.value ?? 0;
@@ -156,7 +156,7 @@ async function settleMonthlyPayback(month: string) {
   const weekFrom = paybackWeekStart ? new Date(`${paybackWeekStart}T00:00:00+09:00`).getTime() : null;
   const weekTo = paybackWeekEnd ? new Date(`${paybackWeekEnd}T00:00:00+09:00`).getTime() + DAY_MS : null;
   const rows = await db
-    .select({ userId: orders.userId, amount: orders.amount, bonus: orders.bonusAmount, paidAt: orders.paidAt, tier: user.clubTier })
+    .select({ userId: orders.userId, amount: sql<number>`${orders.amount} - ${orders.refundedAmount}`.mapWith(Number), bonus: orders.bonusAmount, paidAt: orders.paidAt, tier: user.clubTier })
     .from(orders)
     .innerJoin(user, eq(user.id, orders.userId))
     .where(and(realPaidOrder(), gte(orders.paidAt, start), lt(orders.paidAt, end), ne(user.clubTier, "knight")));

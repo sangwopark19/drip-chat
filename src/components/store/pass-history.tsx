@@ -6,6 +6,7 @@ const STATE: Record<PassState, { label: string; className: string }> = {
   active: { label: "사용 중", className: "bg-primary/15 text-primary" },
   queued: { label: "시작 대기", className: "bg-sky-500/15 text-sky-400" },
   expired: { label: "기간 만료", className: "bg-muted text-muted-foreground" },
+  refund_held: { label: "환불 확인 중", className: "bg-muted text-muted-foreground" },
   canceled: { label: "취소", className: "bg-rose-500/15 text-rose-400" },
 };
 

@@ -22,6 +22,7 @@ import {
   messageFeedback,
   messages,
   notices,
+  orderRefunds,
   orders,
   payoutRequests,
   pointTransactions,
@@ -125,10 +126,10 @@ export async function adminDashboard() {
     db
       .select({
         // 모의 결제·퍼스트페이 개발계(가상 승인)는 매출에서 빼고 따로 보여 준다
-        today: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.paidAt} >= ${t}::timestamptz and not ${testOrder}), 0)::bigint`.mapWith(Number),
-        week: sql<number>`coalesce(sum(${orders.amount}) filter (where not ${testOrder}), 0)::bigint`.mapWith(Number),
+        today: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${orders.paidAt} >= ${t}::timestamptz and not ${testOrder}), 0)::bigint`.mapWith(Number),
+        week: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where not ${testOrder}), 0)::bigint`.mapWith(Number),
         weekOrders: sql<number>`count(*) filter (where not ${testOrder})::int`,
-        mockWeek: sql<number>`coalesce(sum(${orders.amount}) filter (where ${testOrder}), 0)::bigint`.mapWith(Number),
+        mockWeek: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${testOrder}), 0)::bigint`.mapWith(Number),
       })
       .from(orders)
       .where(and(eq(orders.status, "paid"), gte(orders.paidAt, weekStart))),
@@ -145,7 +146,8 @@ export async function adminDashboard() {
         and(
           gte(pointTransactions.createdAt, weekStart),
           or(
-            and(lt(pointTransactions.amount, 0), sql`${pointTransactions.type} not in ('expire', 'admin')`),
+            // 결제 환불 회수(order_refund)는 사용이 아니라 지급 취소라 뺀다.
+            and(lt(pointTransactions.amount, 0), sql`${pointTransactions.type} not in ('expire', 'admin', 'order_refund')`),
             eq(pointTransactions.type, "refund"),
           ),
         ),
@@ -266,7 +268,7 @@ export async function adminConversationLengths() {
 /** 처리 대기 건수 (대시보드·내비 배지) */
 export async function adminPendingCounts() {
   await connection();
-  const [r, c, p, tr, feedback] = await Promise.all([
+  const [r, c, p, tr, feedback, refunds] = await Promise.all([
     db
       .select({
         reports: sql<number>`count(*)::int`,
@@ -284,6 +286,8 @@ export async function adminPendingCounts() {
       .where(eq(payoutRequests.status, "requested")),
     db.select({ value: count() }).from(tagRequests).where(eq(tagRequests.status, "pending")),
     db.select({ value: count() }).from(feedbackThreads).where(eq(feedbackThreads.status, "waiting")),
+    // 결제사 결과를 모르는 환불은 그 주문의 재화를 보류하고 있어 관리자가 확인해야 끝난다.
+    db.select({ value: count() }).from(orderRefunds).where(eq(orderRefunds.status, "pending")),
   ]);
   return {
     reports: r[0]?.reports ?? 0,
@@ -293,6 +297,7 @@ export async function adminPendingCounts() {
     payoutStars: p[0]?.stars ?? 0,
     tagRequests: tr[0]?.value ?? 0,
     feedback: feedback[0]?.value ?? 0,
+    refunds: refunds[0]?.value ?? 0,
   };
 }
 
@@ -421,7 +426,7 @@ export async function adminUserDetail(id: string) {
       .orderBy(desc(identityVerifications.createdAt))
       .limit(1),
     db
-      .select({ value: count(), amount: sql<number>`coalesce(sum(${orders.amount}), 0)::bigint`.mapWith(Number) })
+      .select({ value: count(), amount: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}), 0)::bigint`.mapWith(Number) })
       .from(orders)
       .where(and(eq(orders.userId, id), eq(orders.status, "paid"))),
     db
@@ -1091,15 +1096,25 @@ export async function adminPayouts(status: PayoutStatus, page: number) {
 
 // ── 주문 ────────────────────────────────────────────────────────────────
 
-export const ORDER_STATUSES = ["all", "pending", "paid", "failed", "canceled"] as const;
+export const ORDER_STATUSES = ["all", "pending", "paid", "partial", "refund_pending", "failed", "canceled"] as const;
 export type OrderStatusFilter = (typeof ORDER_STATUSES)[number];
 export const ORDER_PROVIDERS = ["all", "firstpay", "firstpay_test", "toss", "mock"] as const;
 export type OrderProviderFilter = (typeof ORDER_PROVIDERS)[number];
 
 export async function adminOrders(opts: { q: string; status: OrderStatusFilter; provider: OrderProviderFilter; page: number }) {
   await connection();
+  const refundPending = sql<boolean>`exists(select 1 from ${orderRefunds} where ${orderRefunds.orderId} = ${orders.id} and ${orderRefunds.status} = 'pending')`;
+  const statusFilters = {
+    all: undefined,
+    partial: and(eq(orders.status, "paid"), gt(orders.refundedAmount, 0)),
+    paid: and(eq(orders.status, "paid"), eq(orders.refundedAmount, 0)),
+    refund_pending: refundPending,
+    pending: eq(orders.status, "pending"),
+    failed: eq(orders.status, "failed"),
+    canceled: eq(orders.status, "canceled"),
+  };
   const conditions: (SQL | undefined)[] = [
-    opts.status === "all" ? undefined : eq(orders.status, opts.status),
+    statusFilters[opts.status],
     opts.provider === "all" ? undefined : eq(orders.provider, opts.provider),
   ];
   if (opts.q) {
@@ -1118,6 +1133,8 @@ export async function adminOrders(opts: { q: string; status: OrderStatusFilter; 
         productId: orders.productId,
         orderName: orders.orderName,
         amount: orders.amount,
+        refundedAmount: orders.refundedAmount,
+        refundPending,
         status: orders.status,
         provider: orders.provider,
         method: orders.method,
@@ -1136,7 +1153,7 @@ export async function adminOrders(opts: { q: string; status: OrderStatusFilter; 
     db
       .select({
         count: sql<number>`count(*)::int`,
-        paidAmount: sql<number>`coalesce(sum(${orders.amount}) filter (where ${orders.status} = 'paid'), 0)::bigint`.mapWith(Number),
+        paidAmount: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${orders.status} = 'paid'), 0)::bigint`.mapWith(Number),
         paidCount: sql<number>`count(*) filter (where ${orders.status} = 'paid')::int`,
       })
       .from(orders)

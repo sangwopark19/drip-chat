@@ -58,7 +58,7 @@ function isFirstPayUrl(value: unknown, cfg: FirstPayConfig): value is string {
 type FirstPayResponse = { code?: string; message?: string; data?: Record<string, unknown> | null };
 
 /** 공통 응답: code는 통신 결과(문서는 200, 결제창 URL 발급은 실제로 0000), 거래 결과는 data.replyCode로 본다 */
-const transportOk = (body: FirstPayResponse | null) => body?.code === "200" || body?.code === "0000";
+const transportOk = (body: FirstPayResponse | null) => String(body?.code) === "200" || body?.code === "0000";
 
 async function post(url: string, payload: Record<string, unknown>, timeoutMs: number): Promise<FirstPayResponse | null> {
   const res = await fetch(url, {
@@ -170,8 +170,9 @@ export async function cancelFirstPay(input: {
   amount: number;
   tid?: string;
   net?: boolean;
+  subOrderNo?: string;
   reason: string;
-}): Promise<{ ok: boolean; code: string; message: string }> {
+}) {
   const cfg = config();
   const body = await post(
     `${cfg.baseUrl}/cancel`,
@@ -184,6 +185,7 @@ export async function cancelFirstPay(input: {
       cancelNotice: input.reason.slice(0, 256),
       callHash: sha256(cfg.mxId + input.orderId + input.amount + cfg.passKey),
       tid: input.tid || undefined,
+      subOrderNo: input.subOrderNo,
       netCancelFlag: input.net ? "Y" : undefined,
     },
     30_000,
@@ -191,11 +193,43 @@ export async function cancelFirstPay(input: {
   return replyResult(body);
 }
 
+/** 매니저에서 한 취소까지 포함한 결제사의 누적 취소액. 다른 주문이나 불완전한 응답으로 재화를 회수하지 않는다. */
+export async function firstPayRefundedAmount(order: { id: string; createdAt: Date; amount: number }) {
+  const cfg = config();
+  const date = firstPayIssueDate(order.createdAt);
+  const body = await post(`${cfg.baseUrl}/api/v1/inquiry/inquiry-overview`, {
+    mxId: cfg.mxId, mxIssueNo: order.id, mxIssueDate: date,
+    callHash: sha256(cfg.mxId + order.id + date + cfg.passKey),
+  }, 15_000);
+  const data = body?.data;
+  if (!transportOk(body) || !data || (data.replyCode != null && text(data.replyCode) !== "0000") ||
+      data.mxId !== cfg.mxId || data.mxIssueNo !== order.id || data.mxIssueDate !== date) {
+    throw new FirstPayError("퍼스트페이에서 원거래를 확인하지 못했어요. 가맹점과 주문 일시를 확인하세요.");
+  }
+  // 조회 API의 금액 필드는 선택 항목이다. 주문 총액과 누적 취소액을 독립적으로 대조할 수 있을 때만 쓴다.
+  const amountField = (value: unknown) => value == null ? null : /^\d+$/.test(text(value)) ? Number(value) : NaN;
+  const remaining = amountField(data.remainAmount);
+  const reported = amountField(data.cancelAmount);
+  const total = amountField(data.totalAmount) ?? (remaining !== null && reported !== null ? remaining + reported : amountField(data.amount));
+  const canceled = reported ?? (remaining !== null ? order.amount - remaining : data.transaction === "APPROVED" ? 0 : NaN);
+  const expectedState = canceled === 0 ? "APPROVED" : canceled === order.amount ? "CANCELLED" : "PARTIAL_CANCELLED";
+  if (total !== order.amount || !Number.isSafeInteger(canceled) || canceled < 0 || canceled > order.amount ||
+      (remaining !== null && remaining !== order.amount - canceled) || data.transaction !== expectedState) {
+    throw new FirstPayError("퍼스트페이의 주문 금액이나 취소 상태를 대조할 수 없어요.");
+  }
+  return canceled;
+}
+
 /** 거래 결과(data.replyCode)로 끝나는 요청(취소·빌키 삭제)의 결과: 0000이어야 성공 */
 function replyResult(body: FirstPayResponse | null) {
   const replyCode = text(body?.data?.replyCode);
   return {
     ok: transportOk(body) && replyCode === "0000",
+    rejected: (transportOk(body) && Boolean(replyCode) && replyCode !== "0000") || (!transportOk(body) && /^P\d{3}$/.test(text(body?.code))),
+    orderId: text(body?.data?.mxIssueNo),
+    mxId: text(body?.data?.mxId),
+    issueDate: text(body?.data?.mxIssueDate),
+    amount: text(body?.data?.amount),
     code: replyCode || text(body?.code) || "NO_RESPONSE",
     message: text(body?.data?.replyMessage) || text(body?.message),
   };
@@ -272,10 +306,10 @@ export async function approveFirstPayBilling(input: {
 }
 
 /** 정기결제 승인 취소. 승인된 거래가 없으면 P502(원거래없음)가 온다 */
-export async function cancelFirstPayBilling(input: { orderId: string; createdAt: Date; amount: number }) {
+export async function cancelFirstPayBilling(input: { orderId: string; createdAt: Date; amount: number; partial?: boolean }) {
   const cfg = config();
   const body = await post(
-    `${cfg.baseUrl}/bill/cancel`,
+    cfg.baseUrl + (input.partial ? "/api/v1/bill_cancel" : "/bill/cancel"),
     {
       mxId: cfg.mxId,
       mxIssueNo: input.orderId,
