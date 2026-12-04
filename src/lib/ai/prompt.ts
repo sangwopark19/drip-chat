@@ -3,7 +3,7 @@ import type { AdultContentLevel } from "@/lib/adult-content";
 import { castCardsSection, castRosterSection } from "@/lib/ai/cast";
 import { characterReplyLimits } from "@/lib/ai/reply-limits";
 import { ownImages } from "@/lib/cast-assets";
-import { openingCast, speakerMarker, withSpeaker } from "@/lib/cast-format";
+import { openingCast, speakerMarker, speakerRoster, withSpeaker } from "@/lib/cast-format";
 import { resolveTurnCommands, type CommandTurn, type ResolveCommandOptions } from "@/lib/chat-commands";
 import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
 import {
@@ -593,7 +593,7 @@ export function scenarioOpening(
   const firstMessage = fillPlaceholders(scenario.firstMessage.trim(), names);
   const parts = [
     fillPlaceholders(scenario.situation.trim(), names),
-    speaker ? withSpeaker(firstMessage, speaker) : firstMessage,
+    speaker ? withSpeaker(firstMessage, speaker, speakerRoster(cast, options.mainSpeaker ?? names.char)) : firstMessage,
   ].filter(Boolean);
   if (!parts.length) return "";
   const emotions = emotionLabels(images);

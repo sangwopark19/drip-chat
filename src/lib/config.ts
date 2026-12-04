@@ -174,10 +174,12 @@ export type CastCardPlacement = "context" | "system";
 export const CAST_CARD_PLACEMENT: CastCardPlacement = "context";
 /**
  * 불러올 인물을 고르는 순서 (앞이 먼저, lib/ai/cast.ts selectCast).
- * pinned 항상 불러오기 → opening 시작 장면 인물(첫 CAST_OPENING_TURNS턴) → scene 직전 답변이 밝힌 장면 인물
- * → user 방금 사용자 메시지에 나온 이름·별명 → recent 최근 LOREBOOK_SCAN_MESSAGES개 메시지에 나온 이름·별명 → keyword 키워드
+ * pinned 항상 불러오기 → opening 시작 장면 인물(첫 CAST_OPENING_TURNS턴) → user 방금 사용자 메시지에 나온 이름·별명
+ * → scene 직전 답변이 밝힌 장면 인물 → recent 최근 LOREBOOK_SCAN_MESSAGES개 메시지에 나온 이름·별명 → keyword 키워드
+ * user가 scene보다 앞이다: 장면에 인물이 많아 예산(CAST_TURN_MAX_CARDS·CAST_TURN_MAX_CHARS)이 차도, 사용자가 이번 턴에 직접 부른
+ * 장면 밖 인물의 카드는 들어간다. 밀려난 장면 인물은 명단 한 줄과 최근 대화가 남는다.
  */
-export const CAST_PRIORITY = ["pinned", "opening", "scene", "user", "recent", "keyword"] as const;
+export const CAST_PRIORITY = ["pinned", "opening", "user", "scene", "recent", "keyword"] as const;
 /** 시작 설정의 '시작 장면 등장인물'을 불러오는 사용자 턴 수 (그 뒤로는 답변이 밝힌 장면 인물을 따른다) */
 export const CAST_OPENING_TURNS = 2;
 /** 답변의 상태 태그에 cast가 빠졌을 때 거슬러 올라가 볼 답변 수 */

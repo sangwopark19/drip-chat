@@ -15,6 +15,7 @@ import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
 import { commandRefOf, creatorCommands, parseCommand } from "@/lib/chat-commands";
 import { ownImages } from "@/lib/cast-assets";
+import { speakerRoster } from "@/lib/cast-format";
 import { findEmotionImage, parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES, shownAssetIds } from "@/lib/chat-markdown";
 import { chatBlock } from "@/lib/chat/access";
@@ -318,6 +319,7 @@ export async function POST(req: Request) {
       images: bodyImages,
       speakerMarkers: character.cast.length > 0,
       statusWindow: statusWindowOn,
+      speakerRoster: speakerRoster(character.cast, character.name),
       truncated: end.truncated,
       prepaid: { total: price.total, spent },
       bonusOnly: character.nonCommercial,

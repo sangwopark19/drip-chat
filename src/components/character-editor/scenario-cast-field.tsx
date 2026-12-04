@@ -28,13 +28,20 @@ export function ScenarioCastField({
   const members = draft.cast.filter((m) => m.name.trim());
   if (!members.length) return null;
 
+  const named = new Set(members.map((m) => m.id));
   const speaker = members.find((m) => m.id === scenario.firstSpeakerId);
-  const present = new Set(scenario.castIds ?? []);
+  const present = new Set((scenario.castIds ?? []).filter((id) => named.has(id)));
   // 첫 대사 화자는 시작 장면에 늘 있다.
   if (speaker) present.add(speaker.id);
+  // 이름을 아직 쓰지 않은 카드는 여기 보이지 않는다. 그 카드를 가리키는 값은 다른 인물을 고르는 동안 사라지지 않게 그대로 둔다
+  // (이름을 쓰면 다시 보이고, 손댄 곳이 없는 카드와 지워진 카드를 가리키는 값은 저장할 때 정리한다).
+  const unnamed = new Set(draft.cast.filter((m) => !named.has(m.id)).map((m) => m.id));
+  const hidden = (scenario.castIds ?? []).filter((id) => unnamed.has(id));
+  const hiddenSpeaker = scenario.firstSpeakerId && unnamed.has(scenario.firstSpeakerId) ? scenario.firstSpeakerId : undefined;
   /** 명단 순서로 저장한다 */
   const idsOf = (ids: Set<string>) => {
-    const list = members.filter((m) => ids.has(m.id)).map((m) => m.id);
+    const all = new Set([...ids, ...hidden]);
+    const list = draft.cast.filter((m) => all.has(m.id)).map((m) => m.id);
     return list.length ? list : undefined;
   };
 
@@ -43,7 +50,7 @@ export function ScenarioCastField({
     if (next.has(id)) next.delete(id);
     else next.add(id);
     // 화자를 장면에서 빼면 첫 대사 화자도 비운다.
-    onChange({ castIds: idsOf(next), firstSpeakerId: speaker && next.has(speaker.id) ? speaker.id : undefined });
+    onChange({ castIds: idsOf(next), firstSpeakerId: speaker ? (next.has(speaker.id) ? speaker.id : undefined) : hiddenSpeaker });
   }
 
   function setSpeaker(value: string) {

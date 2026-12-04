@@ -1,5 +1,5 @@
 import type { CastMember, MessageMeta } from "@/db/schema";
-import { canonicalCastNames, castAttr, splitCastAttr, stripSpeakerMarkers } from "@/lib/cast-format";
+import { canonicalCastNames, castAttr, splitCastAttr, stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
 import { plainText, type BodyImages } from "@/lib/chat-markdown";
 import { fixJosaAfter } from "@/lib/josa";
 import { stripStatusWindow } from "@/lib/status-window";
@@ -71,12 +71,17 @@ export function parseAssistantText(raw: string, options: AssistantTextOptions = 
  * 마크다운 기호·링크 주소는 세지 않는다. images는 화면이 쓰는 본문 이미지 설정이다.
  * statusWindow: 상태창을 켠 작품이면 다 쓴 상태창 태그를 뺀다 (형식이 깨진 태그 줄은 본문으로 센다).
  * speakerMarkers: 인물 카드가 있는 작품은 대사 앞 화자 표시(@이름@)도 세지 않는다 (화면이 이름표로 바꿔 보여 주는 표시다).
- * 셋째 인자는 상태창 여부(boolean)만 넘겨도 되고, 둘을 함께 넘길 때는 객체로 넘긴다.
+ * speakerRoster: 그 작품의 화자 명단(인물 카드·캐릭터 본인). 화면과 같은 규칙으로 표시를 읽는다.
+ * 셋째 인자는 상태창 여부(boolean)만 넘겨도 되고, 함께 넘길 때는 객체로 넘긴다.
  */
-export function bodyChars(raw: string, images?: BodyImages, options: boolean | { statusWindow?: boolean; speakerMarkers?: boolean } = false) {
-  const { statusWindow = false, speakerMarkers = false } = typeof options === "boolean" ? { statusWindow: options } : options;
+export function bodyChars(
+  raw: string,
+  images?: BodyImages,
+  options: boolean | { statusWindow?: boolean; speakerMarkers?: boolean; speakerRoster?: SpeakerRoster | null } = false,
+) {
+  const { statusWindow = false, speakerMarkers = false, speakerRoster } = typeof options === "boolean" ? { statusWindow: options } : options;
   const { body } = parseAssistantText(raw, { statusWindow, completeTagsOnly: true });
-  return [...plainText(speakerMarkers ? stripSpeakerMarkers(body) : body, images)].length;
+  return [...plainText(speakerMarkers ? stripSpeakerMarkers(body, speakerRoster) : body, images)].length;
 }
 
 function extractInlineImage(text: string): { body: string; image?: InlineImage } {

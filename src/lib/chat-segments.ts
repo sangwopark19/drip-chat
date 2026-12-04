@@ -1,4 +1,4 @@
-import { dropPartialSpeakerMarker, hasSpeakerMarker, splitSpeakerMarks } from "@/lib/cast-format";
+import { dropPartialSpeakerMarker, encodeSpeakerMarks, hasSpeakerMarker, splitSpeakerMarks, type SpeakerRoster } from "@/lib/cast-format";
 import { DIALOGUE_QUOTES, parseMarkdown, type BodyImages, type MdBlock, type MdImage, type MdInline, type ParseState } from "@/lib/chat-markdown";
 
 /*
@@ -50,10 +50,12 @@ export type SegmentOptions = {
   /** 이 위치(본문 글자 인덱스)에 장면 이미지 자리 조각을 넣는다 (MessageBody slot과 같은 규칙) */
   slotAt?: number;
   /**
-   * 인물 카드가 있는 작품: 대사 앞 화자 표시(@이름@)를 읽어 대사 조각의 speaker로 두고 표시 글자는 그리지 않는다.
-   * 끄면(인물 카드가 없는 작품) 표시를 읽지 않아 조각이 화자 표시를 넣기 전과 글자 그대로 같다.
+   * 인물 카드가 있는 작품의 화자 명단(speakerRoster(cast, 캐릭터 이름)): 대사 앞 화자 표시(@이름@)를 읽어 대사 조각의 speaker로 두고
+   * 표시 글자는 그리지 않는다. 어떤 골뱅이가 표시인지는 parseSpeakerMarkers와 같은 규칙으로 줄 전체를 보고 정한다
+   * (명단에 있는 이름은 뒤에 지문이 와도·공백이 있어도 읽고, 메일 주소·@아이디는 글자로 둔다).
+   * 넘기지 않으면(인물 카드가 없는 작품) 표시를 읽지 않아 조각이 화자 표시를 넣기 전과 글자 그대로 같다.
    */
-  speakers?: boolean;
+  speakers?: SpeakerRoster | null;
   /** 스트리밍 중이면 본문 끝에 막 연 빈 따옴표를 아직 그리지 않는다 (다음 글자가 오면 말풍선이 된다) */
   streaming?: boolean;
 };
@@ -68,25 +70,28 @@ type Mode = "narration" | "dialogue";
 export function segmentReply(body: string, opts: SegmentOptions = {}): ChatSegment[] | null {
   const options = { images: opts.images };
   // 쓰는 중인 화자 표시(@민)는 아직 그리지 않는다.
-  const text = opts.speakers && opts.streaming ? dropPartialSpeakerMarker(body) : body;
+  const roster = opts.speakers ?? null;
+  const text = roster && opts.streaming ? dropPartialSpeakerMarker(body) : body;
   // 본문을 나눠 읽어도 멀티 이미지 장수 제한은 답변 전체로 센다 (MessageBody와 같음).
   const state: ParseState = { images: 0 };
+  // 화자 표시는 마크다운으로 나누기 전에 줄 전체로 정해 경계 글자로 고정한다 (글 노드 끝은 줄 끝이 아니다).
+  const read = (t: string) => parseMarkdown(roster ? encodeSpeakerMarks(t, roster) : t, options, state);
   const at = opts.slotAt;
   const parts =
     at === undefined
-      ? [parseMarkdown(text, options, state)]
-      : [parseMarkdown(text.slice(0, at).trimEnd(), options, state), parseMarkdown(text.slice(at).trimStart(), options, state)];
+      ? [read(text)]
+      : [read(text.slice(0, at).trimEnd()), read(text.slice(at).trimStart())];
 
   const paragraphs = parts.flat().flatMap((b) => (isProse(b) ? [pieces(b.children)] : []));
   const hasDialogue = paragraphs.some((ps) => ps.some((p) => p.kind === "dialogue"));
   const hasNarration = paragraphs.some((ps) => ps.some((p) => p.kind === "inline" && isNarrationNode(p.node)));
   // 화자 표시가 있으면 지문·대사 표시가 없어도 나눈다 (말풍선 하나로 그리면 표시 글자가 그대로 보인다).
-  const marked = Boolean(opts.speakers) && hasSpeakerMarker(text);
+  const marked = Boolean(roster) && hasSpeakerMarker(text, roster);
   if (!hasDialogue && !hasNarration && !marked) return null;
   const mode: Mode = hasDialogue ? "narration" : "dialogue";
 
   const out: ChatSegment[] = [];
-  const line = opts.speakers ? new SpeakerLine() : null;
+  const line = roster ? new SpeakerLine() : null;
   parts.forEach((blocks, i) => {
     if (i > 0) out.push({ type: "slot" });
     for (const block of blocks) {

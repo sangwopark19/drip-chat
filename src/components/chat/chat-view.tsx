@@ -33,7 +33,7 @@ import {
 } from "@/app/(main)/chat/actions";
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
-import { speakerMarkersToNames, speakerResolver } from "@/lib/cast-format";
+import { speakerMarkersToNames, speakerResolver, speakerRoster } from "@/lib/cast-format";
 import { parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import type { GenerationEnd, GenerationInfo, ReplyReceipt, StopResult } from "@/lib/chat/generation-types";
@@ -213,6 +213,8 @@ export function ChatView(props: ChatViewProps) {
     () => (character.cast.length ? speakerResolver({ mainName: character.name, cast: character.cast, images: character.images }) : undefined),
     [character.cast, character.name, character.images],
   );
+  // 화자 표시를 읽을 명단 (인물 카드의 이름·별명과 캐릭터 본인). 말풍선·복사·대화 저장이 같은 명단으로 읽는다.
+  const roster = useMemo(() => speakerRoster(character.cast, character.name), [character.cast, character.name]);
   // 첫 대사: 시작 설정이 첫 대사 화자를 정했으면 표시 없는 대사는 그 인물이고, 본인 이름 표시는 본인 얼굴로 그린다.
   const openingSpeaker = props.opening.speaker;
   const openingResolve = useMemo(() => {
@@ -222,7 +224,7 @@ export function ChatView(props: ChatViewProps) {
   }, [resolveSpeaker, openingSpeaker, character.name, character.images]);
   /** 말풍선 밖으로 나가는 글(대화 저장): 화자 표시를 `이름: ` 으로 */
   const namedText = (text: string) =>
-    resolveSpeaker ? speakerMarkersToNames(text, (name) => resolveSpeaker(name)?.name ?? character.name) : text;
+    resolveSpeaker ? speakerMarkersToNames(text, (name) => resolveSpeaker(name)?.name ?? character.name, roster) : text;
 
   // ── 채팅방 설정 (낙관적 반영 → 서버 저장, 실패하면 되돌린다) ──────────
   const patchRoom = useCallback((patch: Partial<RoomState>, opts?: { local?: boolean }) => {
@@ -1093,6 +1095,7 @@ export function ChatView(props: ChatViewProps) {
                   textClassName={textSize}
                   images={bodyImages}
                   resolveSpeaker={openingResolve}
+                  speakerRoster={roster}
                 />
               )}
 
@@ -1129,6 +1132,7 @@ export function ChatView(props: ChatViewProps) {
                     actions={actions}
                     receipt={receipt?.messageId === m.id && receipt.text === text ? receipt.receipt : undefined}
                     resolveSpeaker={resolveSpeaker}
+                    speakerRoster={roster}
                     commands={character.commands}
                   />
                 );

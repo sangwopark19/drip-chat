@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { CharacterImage } from "@/db/schema";
+import { speakerRoster, stripSpeakerMarkers } from "@/lib/cast-format";
 import { imageAssets, MULTI_IMAGE_MAX, parseMarkdown, plainText, type BodyImages, type MdBlock, type MdInline } from "./chat-markdown";
 import {
   bubbleInlines,
@@ -230,7 +231,12 @@ describe("말풍선 글", () => {
 });
 
 describe("화자 표시 (@이름@, 인물 카드가 있는 작품)", () => {
-  const sp = (text: string, opts: SegmentOptions = {}) => seg(text, { ...opts, speakers: true });
+  // 작품의 화자 명단: 인물 카드(이름·별명)와 캐릭터 본인
+  const ROSTER = speakerRoster(
+    [{ name: "민재", aliases: ["재"] }, { name: "서윤" }, { name: "한별" }, { name: "서준" }, { name: "윤" }, { name: "윤서" }, { name: "Kai Park" }],
+    "도재윤",
+  );
+  const sp = (text: string, opts: SegmentOptions = {}) => seg(text, { ...opts, speakers: ROSTER });
 
   test("기본은 화자를 읽지 않는다 (인물 카드 없는 작품)", () => {
     assert.deepEqual(seg('@민재@ "안녕"'), ["N:@민재@", 'D:"안녕"']);
@@ -293,7 +299,7 @@ describe("화자 표시 (@이름@, 인물 카드가 있는 작품)", () => {
   });
 
   test("표·목록·인용 속 표시는 `이름: ` 으로 바꾸고 코드 블록은 그대로 둔다", () => {
-    const segments = segmentReply('- @민재@ "하나"\n- 둘\n\n```\n@민재@ "코드"\n```\n\n@서윤@ "끝"', { speakers: true })!;
+    const segments = segmentReply('- @민재@ "하나"\n- 둘\n\n```\n@민재@ "코드"\n```\n\n@서윤@ "끝"', { speakers: ROSTER })!;
     assert.deepEqual(show(segments), ["B:paragraph", "B:code", 'D@서윤:"끝"']);
     assert.equal(blockText((segments[0] as Extract<ChatSegment, { type: "block" }>).block), '- 민재: "하나"\n- 둘');
     assert.equal(blockText((segments[1] as Extract<ChatSegment, { type: "block" }>).block), '@민재@ "코드"');
@@ -313,7 +319,7 @@ describe("화자 표시 (@이름@, 인물 카드가 있는 작품)", () => {
   test("스트리밍으로 자라는 동안 표시 글자가 한 번도 보이지 않는다", () => {
     const full = '*문이 열린다.* @민재@ "어디 가?"\n@서윤@\n"매점." *웃는다.*';
     for (let n = 1; n <= full.length; n++) {
-      const segments = segmentReply(full.slice(0, n), { streaming: true, speakers: true });
+      const segments = segmentReply(full.slice(0, n), { streaming: true, speakers: ROSTER });
       if (!segments) continue;
       assert.ok(!segmentsText(segments).includes("@"), full.slice(0, n));
     }
@@ -333,15 +339,54 @@ describe("화자 표시 (@이름@, 인물 카드가 있는 작품)", () => {
     for (const body of bodies) {
       for (const streaming of [false, true]) {
         const opts = { images: images(), streaming };
-        assert.deepEqual(segmentReply(body, { ...opts, speakers: true }), segmentReply(body, opts), body);
+        assert.deepEqual(segmentReply(body, { ...opts, speakers: ROSTER }), segmentReply(body, opts), body);
       }
     }
     const body = '*문을 연다.*\n"들어와."';
-    assert.deepEqual(segmentReply(body, { slotAt: 8, speakers: true }), segmentReply(body, { slotAt: 8 }));
+    assert.deepEqual(segmentReply(body, { slotAt: 8, speakers: ROSTER }), segmentReply(body, { slotAt: 8 }));
+  });
+
+  test("명단에 있는 이름은 표시 뒤에 지문이 와도 화자로 읽는다", () => {
+    assert.deepEqual(sp('@민재@ *고개를 든다* "대사"'), ["N:고개를 든다", 'D@민재:"대사"']);
+    assert.deepEqual(sp('@재@ **천천히** "왔어?"'), ["N:천천히", 'D@재:"왔어?"']);
+    // 명단에 없는 조연은 대사 바로 앞에 쓴 표시만 읽는다. 글 노드 끝(지문 앞)을 줄 끝으로 보지 않는다.
+    assert.deepEqual(sp('@점원@ *웃는다* "어서 오세요"'), ["N:@점원@ 웃는다", 'D:"어서 오세요"']);
+    assert.deepEqual(sp('@점원@ "어서 오세요"'), ['D@점원:"어서 오세요"']);
+  });
+
+  test("공백이 든 이름은 명단에 있을 때만 화자로 읽는다", () => {
+    assert.deepEqual(sp('@Kai Park@ "Hi"'), ['D@Kai Park:"Hi"']);
+    assert.deepEqual(sp('@Kai Park@ *웃는다* "Hi"'), ["N:웃는다", 'D@Kai Park:"Hi"']);
+    assert.deepEqual(sp('@Lee Joon@ "Hi"'), ['N:@Lee Joon@', 'D:"Hi"']);
+  });
+
+  test("메일 주소·SNS 아이디가 섞인 줄에서도 진짜 표시만 화자로 읽는다", () => {
+    assert.deepEqual(sp('*웃는다.* @minjae_01 계정 말고 help@areun.ai로 연락해. @민재@ "알겠어"'), [
+      "N:웃는다. @minjae_01 계정 말고 help@areun.ai로 연락해.",
+      'D@민재:"알겠어"',
+    ]);
+    assert.deepEqual(sp('팔로우는 @minjae_01 @서윤@ "고마워"'), ["N:팔로우는 @minjae_01", 'D@서윤:"고마워"']);
+    assert.deepEqual(sp('"@minjae_01@ 맞지?" *고개를 끄덕인다.*'), ['D:"@minjae_01@ 맞지?"', "N:고개를 끄덕인다."]);
+    // 인라인 코드 속 표시는 글자 그대로 둔다 (코드 노드 글은 @민재@ 그대로).
+    assert.deepEqual(sp('*웃는다.* "`@민재@`는 표시야"'), ["N:웃는다.", 'D:"@민재@는 표시야"']);
+  });
+
+  test("말풍선이 보여 주는 글은 같은 명단의 stripSpeakerMarkers와 같다 (글자 수 계산과 화면이 맞는다)", () => {
+    const bodies = [
+      '@민재@ *고개를 든다* "대사"',
+      '@점원@ *웃는다* "어서 오세요"',
+      '*웃는다.* @minjae_01 계정 말고 help@areun.ai로 연락해. @민재@ "알겠어"',
+      '@Kai Park@ *웃는다* "Hi"\n@Lee Joon@ "Hi"',
+      '@서윤@\n"매점."',
+    ];
+    const squash = (t: string) => t.replace(/[\s*]/g, "");
+    for (const body of bodies) {
+      assert.equal(squash(segmentsText(segmentReply(body, { speakers: ROSTER })!)), squash(plainText(stripSpeakerMarkers(body, ROSTER))), body);
+    }
   });
 
   test("화자가 다르면 묶음을 나누고, speakerKey로 같은 인물로 볼 수 있다", () => {
-    const segments = segmentReply('@민재@ "안녕"\n@재@ "왔어?"\n@서윤@ "응"', { speakers: true })!;
+    const segments = segmentReply('@민재@ "안녕"\n@재@ "왔어?"\n@서윤@ "응"', { speakers: ROSTER })!;
     assert.deepEqual(
       groupSegments(segments).map((r) => (r.type === "dialogue" ? `${r.speaker}:${r.lines.length}` : r.type)),
       ["민재:1", "재:1", "서윤:1"],

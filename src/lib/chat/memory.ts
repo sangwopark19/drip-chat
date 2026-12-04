@@ -62,7 +62,7 @@ function transcript(rows: { role: string; content: string; meta?: MessageMeta }[
     .map((r) =>
       r.role === "user"
         ? `${names.user}: ${withoutCommand(r.content, r.meta?.command ? [r.meta.command] : []).trim()}`
-        : `${names.char}: ${castNamedText(stripStatus(r.content, statusWindow), names.cast)}`,
+        : `${names.char}: ${castNamedText(stripStatus(r.content, statusWindow), names.cast, names.char)}`,
     )
     .join("\n\n");
 }

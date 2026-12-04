@@ -14,7 +14,7 @@ import { SituationBody } from "@/components/chat/situation-body";
 import { Face, ReplySegments } from "@/components/chat/reply-segments";
 import { StatusWindowPanel } from "@/components/chat/status-window-panel";
 import { ownImages } from "@/lib/cast-assets";
-import { openingCast, resolveCastSpeaker, speakerResolver, stripSpeakerMarkers } from "@/lib/cast-format";
+import { openingCast, resolveCastSpeaker, speakerResolver, speakerRoster, stripSpeakerMarkers } from "@/lib/cast-format";
 import { creatorCommands, parseCommand, publicCommands } from "@/lib/chat-commands";
 import { emotionFace, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
@@ -172,7 +172,8 @@ export function PreviewChat({
   // 인물 카드가 있으면 답변의 화자 표시(@이름@)를 본 채팅처럼 말풍선마다 이름·얼굴로 읽는다.
   const castNames = draft.cast.filter((m) => m.name.trim());
   const resolveSpeaker = castNames.length ? speakerResolver({ mainName: names.char, cast: castNames, images: draft.images }) : undefined;
-  const speakers = Boolean(resolveSpeaker);
+  // 화자 표시를 읽을 명단 (인물 카드의 이름·별명과 캐릭터 본인, 본 채팅과 같다). 인물 카드가 없으면 null
+  const speakers = resolveSpeaker ? speakerRoster(castNames, names.char) : null;
   // 첫 대사: 첫 대사 화자가 정해져 있으면 표시 없는 대사는 그 인물, 본인 이름 표시는 본인 얼굴이다.
   const openingResolve =
     resolveSpeaker && firstSpeaker ? (name: string) => resolveSpeaker(name) ?? { name: names.char, imageUrl: mainImage } : resolveSpeaker;
@@ -377,7 +378,7 @@ export function PreviewChat({
                 </span>
                 <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
                   {firstMessage ? (
-                    <Body text={fillPlaceholders(speakers ? stripSpeakerMarkers(firstMessage) : firstMessage, names)} images={bodyImages} />
+                    <Body text={speakers ? stripSpeakerMarkers(fillPlaceholders(firstMessage, names), speakers) : fillPlaceholders(firstMessage, names)} images={bodyImages} />
                   ) : (
                     <p className="text-sm text-muted-foreground">첫 대사</p>
                   )}
@@ -422,7 +423,7 @@ export function PreviewChat({
                 ) : (
                   <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
                     {body ? (
-                      <Body text={speakers ? stripSpeakerMarkers(body) : body} images={bodyImages} />
+                      <Body text={speakers ? stripSpeakerMarkers(body, speakers) : body} images={bodyImages} />
                     ) : (
                       <Loader2 className="size-4 animate-spin text-muted-foreground" />
                     )}

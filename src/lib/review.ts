@@ -65,8 +65,8 @@ type ReviewTarget = {
   details: CharacterDetails;
   scenarios: { title: string; situation: string; firstMessage: string; playGuide?: string; replySuggestions?: string[] }[];
   keywordBooks: { title?: string; keywords: string[]; content: string }[];
-  /** 인물 카드 (메인 프롬프트와 따로 저장하지만 같은 심사를 받는다) */
-  cast?: { name: string; aliases: string[]; role: string; profile: string; speech: string; relations: string }[] | null;
+  /** 인물 카드 (메인 프롬프트와 따로 저장하지만 같은 심사를 받는다. 별명·키워드도 제작자가 쓴 글이라 함께 본다) */
+  cast?: { name: string; aliases: string[]; keywords?: string[]; role: string; profile: string; speech: string; relations: string }[] | null;
   creatorComment: string;
   isAdult: boolean;
   /** 연결한 세계관 (lib/worlds). 세계관 글·로어북도 이 작품의 프롬프트에 들어가므로 함께 심사한다 */
@@ -91,7 +91,11 @@ export function reviewText(c: ReviewTarget) {
   const lore = loreText(c.keywordBooks);
   const worldLore = c.world ? loreText(c.world.keywordBooks) : "";
   const cast = (c.cast ?? [])
-    .map((m, i) => [`#${i + 1} ${m.name}${m.aliases.length ? ` (${m.aliases.join(", ")})` : ""}`, m.role, m.profile, m.speech, m.relations].filter(Boolean).join("\n"))
+    .map((m, i) => {
+      const aliases = m.aliases.length ? ` (${m.aliases.join(", ")})` : "";
+      const keywords = m.keywords?.length ? ` [${m.keywords.join(", ")}]` : "";
+      return [`#${i + 1} ${m.name}${aliases}${keywords}`, m.role, m.profile, m.speech, m.relations].filter(Boolean).join("\n");
+    })
     .join("\n\n");
   // 제작자 단축어: 설명은 독자의 "/" 목록에 보이고, 지시는 그 답변의 특별 지시로 모델에 들어간다. 대화에 쓰이는 정리된 값으로 본다.
   const commands = creatorCommands(c.chatSettings)

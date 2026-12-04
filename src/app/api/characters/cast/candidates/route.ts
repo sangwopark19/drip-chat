@@ -5,7 +5,8 @@ import { generateTextWithUsage } from "@/lib/ai/usage";
 import { parseCastBlocks, type CastCandidate } from "@/lib/cast-import";
 import { CAST_CANDIDATES_DAILY_LIMIT, CAST_MAX, CHARACTER_NAME_MAX, CHARACTER_PROMPT_MAX, KEYWORD_BOOKS_MAX } from "@/lib/config";
 import { isSuspended } from "@/lib/moderation-options";
-import { rateLimit } from "@/lib/rate-limit";
+import { kstDay } from "@/lib/points";
+import { rateLimit, releaseRateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
 
 /*
@@ -13,6 +14,7 @@ import { getCurrentUser } from "@/lib/session";
  * 요청 { name, systemPrompt, keywordBooks, existing } → 응답 { candidates: CastCandidate[] }
  * 메인 프롬프트와 로어북에서 이름 있는 인물을 찾아 인물 카드 후보로 돌려준다. 후보는 화면에서 제작자가 고르고 고친 뒤에만 카드가 되고,
  * 이 라우트는 아무것도 저장하지 않는다. 포인트를 차감하지 않으므로 입력 크기와 사용자별 하루 횟수를 제한한다.
+ * 하루는 한국 날짜 기준이고(자정에 다시 찬다), 모델 호출이나 응답 해석이 실패한 요청은 횟수에서 뺀다.
  */
 
 const MAX_BODY_CHARS = 256 * 1024;
@@ -49,7 +51,9 @@ export async function POST(req: Request) {
   if (!input.systemPrompt.trim() && !input.keywordBooks.some((b) => b.content.trim())) {
     return errorResponse("캐릭터 설정이나 로어북을 먼저 입력해 주세요");
   }
-  if (!(await rateLimit(`cast-candidates:${current.id}`, CAST_CANDIDATES_DAILY_LIMIT, 86_400))) {
+  // 키에 한국 날짜를 넣어 자정에 새로 센다 (창은 하루보다 조금 길게 두고, 지난 키는 cron이 치운다).
+  const limitKey = `cast-candidates:${current.id}:${kstDay()}`;
+  if (!(await rateLimit(limitKey, CAST_CANDIDATES_DAILY_LIMIT, 90_000))) {
     return errorResponse(`AI로 후보 찾기는 하루 ${CAST_CANDIDATES_DAILY_LIMIT}번까지 쓸 수 있어요. 내일 다시 시도해 주세요`, 429);
   }
 
@@ -67,10 +71,14 @@ export async function POST(req: Request) {
     output = result.text;
   } catch (error) {
     console.error("[characters/cast/candidates]", error);
+    await releaseRateLimit(limitKey);
     return errorResponse("AI로 후보를 찾지 못했어요. 잠시 후 다시 시도해 주세요", 502);
   }
   const candidates = parseCastCandidates(output, skip);
-  if (!candidates) return errorResponse("AI 응답을 해석하지 못했어요. 다시 시도해 주세요", 502);
+  if (!candidates) {
+    await releaseRateLimit(limitKey);
+    return errorResponse("AI 응답을 해석하지 못했어요. 다시 시도해 주세요", 502);
+  }
   return Response.json({ candidates });
 }
 
