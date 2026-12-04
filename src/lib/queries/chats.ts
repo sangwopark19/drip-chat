@@ -51,6 +51,12 @@ export async function listRooms(userId: string) {
     where ${messages.roomId} = ${chatRooms.id}
     order by ${messages.createdAt} desc limit 1
   )`;
+  // 마지막 메시지가 제작자 단축어를 쓴 사용자 메시지면 그 이름 (미리보기에서 명령 대신 "(이름)"으로 보인다)
+  const lastCommandName = sql<string | null>`(
+    select ${messages.meta}->'command'->>'name' from ${messages}
+    where ${messages.roomId} = ${chatRooms.id}
+    order by ${messages.createdAt} desc limit 1
+  )`;
   return db
     .select({
       id: chatRooms.id,
@@ -67,6 +73,7 @@ export async function listRooms(userId: string) {
       lastMessageAt: chatRooms.lastMessageAt,
       messageCount: chatRooms.messageCount,
       lastMessage,
+      lastCommandName,
       personaName: personas.name,
       noteTitle: userNotes.title,
       hasRoomMemo: sql<boolean>`length(${chatRooms.userNote}) > 0`,
