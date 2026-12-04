@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { castCardChars, castKey } from "@/lib/cast-format";
+import { castCardChars, castKey, cleanCastName } from "@/lib/cast-format";
 import { parseCastBlocks, type CastCandidate } from "@/lib/cast-import";
 import {
   CAST_ALIAS_MAX,
@@ -36,7 +36,7 @@ import { BoxedTextarea, boxedInputClass, CharCount, InputBox } from "./field";
 type Range = { start: number; end: number };
 type Row = CastCandidate & { key: string; checked: boolean; origin: "prompt" | "ai"; range?: Range };
 
-const cleanAlias = (raw: string) => raw.replace(/["@<>\n\r\t]/g, "").trim().slice(0, CAST_ALIAS_MAX);
+const cleanAlias = (raw: string) => cleanCastName(raw).trim().slice(0, CAST_ALIAS_MAX);
 const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
 const string = (value: unknown) => (typeof value === "string" ? value : "");
 
@@ -76,7 +76,10 @@ export function CastImportDialog({
 }) {
   // 창이 떠 있는 동안 편집기는 가려져 있어 프롬프트가 바뀌지 않는다.
   const sourcePrompt = draft.systemPrompt;
-  const existing = useMemo(() => draft.cast.filter((m) => !isEmptyCastMember(m)), [draft.cast]);
+  const existing = useMemo(() => {
+    const imageIds = new Set(draft.images.map((img) => img.id));
+    return draft.cast.filter((m) => !isEmptyCastMember(m, imageIds));
+  }, [draft.cast, draft.images]);
   const [rows, setRows] = useState<Row[]>(() => {
     const taken = new Set(existing.flatMap((m) => [m.name, ...m.aliases]).map(castKey));
     return parseCastBlocks(sourcePrompt).map(({ range, ...candidate }, i) => ({

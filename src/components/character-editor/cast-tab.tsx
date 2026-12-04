@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { castCardChars } from "@/lib/cast-format";
+import { castCardChars, cleanCastName } from "@/lib/cast-format";
 import { removeCastBlocks, type CastCandidate } from "@/lib/cast-import";
 import {
   CAST_ALIAS_MAX,
@@ -39,8 +39,8 @@ import { hasProblem, type TabProps } from "./types";
 
 const CastImportDialog = dynamic(() => import("./cast-import-dialog").then((module) => module.CastImportDialog));
 
-/** 이름·별명에 쓸 수 없는 글자를 입력할 때 뺀다 (쉼표는 칩 구분자라 ChipInput이 먼저 나눈다) */
-const cleanAlias = (raw: string) => raw.replace(/["@<>\n\r\t]/g, "").trim().slice(0, CAST_ALIAS_MAX);
+/** 별명에 쓸 수 없는 글자를 입력할 때 뺀다 (쉼표는 칩 구분자라 ChipInput이 먼저 나눈다) */
+const cleanAlias = (raw: string) => cleanCastName(raw).trim().slice(0, CAST_ALIAS_MAX);
 
 const FIELD_OF: Record<CastProblemField, "castName" | "castAliases" | "castKeywords" | "castRole" | "castCard"> = {
   name: "castName",
@@ -58,8 +58,10 @@ export function CastTab({ draft, update, problems }: TabProps) {
   const [importOpen, setImportOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
+  // 지워진 에셋을 가리키는 얼굴 이미지는 고르지 않은 것으로 본다 (저장 검사와 같다).
+  const imageIds = useMemo(() => new Set(draft.images.map((img) => img.id)), [draft.images]);
   // 입력하는 대로 바로 알린다 (저장 검사와 같은 함수).
-  const live = useMemo(() => castProblems(cast, draft.name), [cast, draft.name]);
+  const live = useMemo(() => castProblems(cast, draft.name, imageIds), [cast, draft.name, imageIds]);
   const messagesOf = (index: number, field: CastProblemField) => [
     ...new Set(live.filter((p) => p.index === index && p.field === field).map((p) => p.message)),
   ];
@@ -105,8 +107,9 @@ export function CastTab({ draft, update, problems }: TabProps) {
   function importCandidates(candidates: CastCandidate[], ranges: { start: number; end: number }[], sourcePrompt: string) {
     const added = candidates.map((c) => ({ ...c, id: newDraftId() }));
     update((d) => {
-      // 비어 있는 카드는 자리를 차지하지 않게 치운다.
-      const kept = d.cast.filter((m) => !isEmptyCastMember(m));
+      // 손대지 않은 카드는 자리를 차지하지 않게 치운다.
+      const ids = new Set(d.images.map((img) => img.id));
+      const kept = d.cast.filter((m) => !isEmptyCastMember(m, ids));
       if (kept.length + added.length > CAST_MAX) return {};
       const next: Partial<typeof d> = { cast: [...kept, ...added] };
       // 창을 연 뒤 프롬프트가 바뀌었으면 범위가 맞지 않으므로 지우지 않는다.
@@ -120,7 +123,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
     });
   }
 
-  const filled = cast.filter((m) => !isEmptyCastMember(m)).length;
+  const filled = cast.filter((m) => !isEmptyCastMember(m, imageIds)).length;
 
   return (
     <div className="flex flex-col gap-6">
@@ -168,7 +171,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
       ) : (
         <div ref={listRef} className="flex flex-col gap-3">
           {cast.map((member, i) => {
-            const empty = isEmptyCastMember(member);
+            const empty = isEmptyCastMember(member, imageIds);
             const nameInvalid = !empty && invalidAt(i, "name");
             const aliasInvalid = !empty && invalidAt(i, "aliases");
             const keywordInvalid = !empty && invalidAt(i, "keywords");

@@ -9,7 +9,7 @@ import {
   CAST_ROLE_MAX,
   CHARACTER_NAME_MAX,
 } from "@/lib/config";
-import { CAST_NAME_FORBIDDEN, castKey } from "@/lib/cast-format";
+import { CAST_NAME_FORBIDDEN, castKey, isCastNoneWord } from "@/lib/cast-format";
 
 /*
  * 제작 화면 '등장인물' 탭의 「AI로 후보 찾기」(api/characters/cast/candidates)의 프롬프트와 응답 해석.
@@ -52,7 +52,7 @@ export function buildCastCandidatesPrompt(input: CastCandidatesInput) {
     "- 설정에 내용이 없는 항목은 빈 문자열이나 빈 배열로 둔다.",
     "출력: 아래 모양의 JSON 객체 하나만 쓴다. 설명·코드 블록·다른 글은 쓰지 않는다.",
     '{"cast":[{"name":"","aliases":[],"keywords":[],"role":"","profile":"","speech":"","relations":""}]}',
-    `- name: 공식 이름 (${CHARACTER_NAME_MAX}자 이내, 큰따옴표·쉼표·@ 없이)`,
+    `- name: 공식 이름 (${CHARACTER_NAME_MAX}자 이내, 따옴표·쉼표·@·* 없이)`,
     `- aliases: 별명·호칭 (최대 ${CAST_ALIASES_MAX}개, 각 ${CAST_ALIAS_MAX}자 이내)`,
     `- keywords: 이름이 나오지 않아도 이 인물을 떠올리게 하는 낱말 — 소속·장소·물건 (최대 ${CAST_KEYWORDS_MAX}개, 각 ${CAST_KEYWORD_MAX}자 이내)`,
     `- role: 이 인물이 누구인지 한 문장 (${CAST_ROLE_MAX}자 이내)`,
@@ -102,9 +102,9 @@ export function parseCastCandidates(output: string, skip: readonly string[] = []
     if (!item || typeof item !== "object") continue;
     const o = item as Record<string, unknown>;
     const name = str(o.name, CHARACTER_NAME_MAX);
-    if (!name || CAST_NAME_FORBIDDEN.test(name) || taken.has(castKey(name))) continue;
+    if (!name || CAST_NAME_FORBIDDEN.test(name) || isCastNoneWord(name) || taken.has(castKey(name))) continue;
     taken.add(castKey(name));
-    const aliases = list(o.aliases, CAST_ALIASES_MAX, CAST_ALIAS_MAX).filter((a) => !taken.has(castKey(a)));
+    const aliases = list(o.aliases, CAST_ALIASES_MAX, CAST_ALIAS_MAX).filter((a) => !isCastNoneWord(a) && !taken.has(castKey(a)));
     for (const alias of aliases) taken.add(castKey(alias));
     // 긴 설정은 인물 설정 → 말투 → 관계 순서로 한도 안에서 자른다.
     let room = CAST_CARD_MAX_CHARS;
