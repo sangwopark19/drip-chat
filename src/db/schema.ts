@@ -189,6 +189,11 @@ export type CharacterImage = {
   hidden?: boolean;
   /** 이미지 코드. AI가 답변 본문에 img:코드 를 쓰면 그 자리에 이 이미지를 보여준다 (lib/chat-markdown.ts) */
   code?: string;
+  /**
+   * 누구의 이미지인지 (lib/cast-assets.ts). 인물 카드 ID면 그 인물(대화에서 그 인물이 말할 때 얼굴), MAIN_CAST_ID면 캐릭터 본인,
+   * 없으면 미분류다. 인물에 분류한 이미지는 캐릭터 본인의 감정 이미지로 쓰지 않는다. jsonb 안의 키라 마이그레이션이 없다
+   */
+  castId?: string;
 };
 
 /**

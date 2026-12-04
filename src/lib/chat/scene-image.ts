@@ -1,6 +1,7 @@
 import "server-only";
 import type { CharacterDetails, CharacterImage } from "@/db/schema";
 import { parseAdultContentLevel } from "@/lib/adult-content";
+import { ownImages } from "@/lib/cast-assets";
 import { COVER_LABEL, findEmotionImage } from "@/lib/chat-format";
 import { looksUnderage, resolveImageModel } from "@/lib/images";
 import { isSeedImagePath } from "@/lib/seed-images";
@@ -58,11 +59,11 @@ export async function referenceEditCost(character: { images: CharacterImage[] },
 }
 
 /**
- * 장면 이미지의 참조로 쓸 캐릭터 그림. 제목 글자가 든 표지와 비공개 에셋은 쓰지 않는다.
+ * 장면 이미지의 참조로 쓸 캐릭터 그림. 제목 글자가 든 표지와 비공개 에셋, 인물 카드에 분류한 다른 인물의 그림은 쓰지 않는다.
  * 대표 모습인 `기본` → 답변 감정에 맞는 그림 → 첫 그림 순.
  */
 export function pickReferenceImage(images: CharacterImage[], emotion?: string) {
-  const usable = images.filter((i) => i.url && !i.hidden && i.emotion.trim() !== COVER_LABEL);
+  const usable = ownImages(images).filter((i) => i.url && !i.hidden && i.emotion.trim() !== COVER_LABEL);
   return usable.find((i) => i.emotion.trim() === "기본") ?? findEmotionImage(usable, emotion) ?? usable[0] ?? null;
 }
 

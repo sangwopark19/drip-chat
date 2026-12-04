@@ -33,6 +33,7 @@ import {
 } from "@/app/(main)/chat/actions";
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
+import { speakerMarkersToNames, speakerResolver } from "@/lib/cast-format";
 import { parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import type { GenerationEnd, GenerationInfo, ReplyReceipt, StopResult } from "@/lib/chat/generation-types";
@@ -205,6 +206,23 @@ export function ChatView(props: ChatViewProps) {
     () => (showImages ? bodyImageOptions(character.images, props.imagePrefixes, { imagesEnabled, multiImage }) : NO_BODY_IMAGES),
     [showImages, character.images, props.imagePrefixes, imagesEnabled, multiImage],
   );
+
+  // 인물 카드가 있는 작품: 말풍선마다 화자 표시를 읽어 이름·얼굴을 붙인다 (본인 이름이면 본인 말풍선, 명단에 없는 조연은 이름만).
+  // 얼굴은 이 방에서 볼 수 있는 에셋(잠긴 비공개 에셋 제외)만 쓴다. 인물 카드가 없는 작품은 넘기지 않아 화면이 이전과 같다.
+  const resolveSpeaker = useMemo(
+    () => (character.cast.length ? speakerResolver({ mainName: character.name, cast: character.cast, images: character.images }) : undefined),
+    [character.cast, character.name, character.images],
+  );
+  // 첫 대사: 시작 설정이 첫 대사 화자를 정했으면 표시 없는 대사는 그 인물이고, 본인 이름 표시는 본인 얼굴로 그린다.
+  const openingSpeaker = props.opening.speaker;
+  const openingResolve = useMemo(() => {
+    if (!resolveSpeaker || !openingSpeaker) return resolveSpeaker;
+    const main = { name: character.name, imageUrl: character.images[0]?.url };
+    return (name: string) => resolveSpeaker(name) ?? main;
+  }, [resolveSpeaker, openingSpeaker, character.name, character.images]);
+  /** 말풍선 밖으로 나가는 글(대화 저장): 화자 표시를 `이름: ` 으로 */
+  const namedText = (text: string) =>
+    resolveSpeaker ? speakerMarkersToNames(text, (name) => resolveSpeaker(name)?.name ?? character.name) : text;
 
   // ── 채팅방 설정 (낙관적 반영 → 서버 저장, 실패하면 되돌린다) ──────────
   const patchRoom = useCallback((patch: Partial<RoomState>, opts?: { local?: boolean }) => {
@@ -940,10 +958,13 @@ export function ChatView(props: ChatViewProps) {
     const userName = props.persona.name || "나";
     const lines = [`${character.name}${room.title ? ` · ${room.title}` : ""}`, `저장한 날: ${new Date().toLocaleString("ko-KR")}`, ""];
     if (props.opening.situation) lines.push(`[시작 상황]\n${props.opening.situation}`, "");
-    if (props.opening.firstMessage) lines.push(`${props.opening.speaker?.name ?? character.name}: ${props.opening.firstMessage}`, "");
+    if (props.opening.firstMessage) lines.push(`${props.opening.speaker?.name ?? character.name}: ${namedText(props.opening.firstMessage)}`, "");
     for (const m of messages) {
       const t = textOf(m);
-      lines.push(`${m.role === "user" ? userName : character.name}: ${m.role === "assistant" ? parseAssistantText(t, { statusWindow: statusWindowOn }).body : t}`, "");
+      lines.push(
+        `${m.role === "user" ? userName : character.name}: ${m.role === "assistant" ? namedText(parseAssistantText(t, { statusWindow: statusWindowOn }).body) : t}`,
+        "",
+      );
     }
     const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -1071,6 +1092,7 @@ export function ChatView(props: ChatViewProps) {
                   storyMode={storyMode}
                   textClassName={textSize}
                   images={bodyImages}
+                  resolveSpeaker={openingResolve}
                 />
               )}
 
@@ -1106,6 +1128,7 @@ export function ChatView(props: ChatViewProps) {
                     audio={audio?.id === m.id ? audio.state : "idle"}
                     actions={actions}
                     receipt={receipt?.messageId === m.id && receipt.text === text ? receipt.receipt : undefined}
+                    resolveSpeaker={resolveSpeaker}
                     commands={character.commands}
                   />
                 );

@@ -17,6 +17,7 @@ import {
   SCENARIOS_MAX,
   THINKING_EFFORTS,
 } from "@/lib/config";
+import { MAIN_CAST_ID, pruneImageCast } from "@/lib/cast-assets";
 import { COVER_LABEL } from "@/lib/chat-format";
 import { commandNameProblem, CREATOR_COMMAND_LIMITS, normalizeCommandName } from "@/lib/chat-commands";
 import { IMAGE_CODE_MAX, IMAGE_CODE_RE } from "@/lib/chat-markdown";
@@ -163,6 +164,8 @@ const imageSchema = z.object({
     .max(IMAGE_CODE_MAX, tooLong("이미지 코드", IMAGE_CODE_MAX))
     .refine((code) => !code || IMAGE_CODE_RE.test(code), "이미지 코드는 글자·숫자·_·- 만 쓸 수 있어요")
     .optional(),
+  /** 누구의 이미지인지: 인물 카드 ID · 캐릭터 본인(MAIN_CAST_ID) · 없음(미분류). 지워진 인물을 가리키면 저장할 때 뺀다(pruneDraft) */
+  castId: idSchema.optional(),
 });
 
 /** 이미지 코드는 캐릭터 안에서 겹치면 안 된다 (대소문자 무시). */
@@ -478,7 +481,7 @@ export function isEmptyCommand(c: DraftCommand) {
 
 /**
  * 저장 전 정리 (투킷과 같다): 빈 추가 시작 설정·빈 로어북·빈 추천 답변을 버린다. 기본 시작 설정(첫 항목)은 남긴다.
- * 빈 인물 카드도 버리고, 지워진 에셋·인물을 가리키는 값(카드 얼굴·시작 장면 등장인물·첫 대사 화자)은 뺀다.
+ * 빈 인물 카드도 버리고, 지워진 에셋·인물을 가리키는 값(카드 얼굴·시작 장면 등장인물·첫 대사 화자·에셋 인물 분류)은 뺀다.
  */
 export function pruneDraft(draft: CharacterDraft): CharacterDraft {
   const imageIds = new Set(draft.images.map((i) => i.id));
@@ -486,6 +489,8 @@ export function pruneDraft(draft: CharacterDraft): CharacterDraft {
     .filter((m) => !isEmptyCastMember(m))
     .map((m) => (m.imageId && !imageIds.has(m.imageId) ? { ...m, imageId: undefined } : m));
   const castIds = new Set(cast.map((m) => m.id));
+  // 지워진 인물로 분류한 에셋은 미분류로 되돌린다 (캐릭터 본인 분류는 남긴다).
+  const images = pruneImageCast(draft.images, castIds);
   const scenarios = draft.scenarios
     .filter((s, i) => i === 0 || !isEmptyScenario(s))
     .map((s) => {
@@ -502,6 +507,7 @@ export function pruneDraft(draft: CharacterDraft): CharacterDraft {
   const commands = draft.chatSettings.commands?.filter((c) => !isEmptyCommand(c));
   return {
     ...draft,
+    images,
     cast,
     scenarios,
     keywordBooks: draft.keywordBooks.filter((b) => !isEmptyKeywordBook(b)),
@@ -763,6 +769,7 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
         emotion: index === 0 ? i.emotion || COVER_LABEL : i.emotion,
         ...(i.hidden ? { hidden: true } : {}),
         ...(i.code ? { code: i.code } : {}),
+        ...(i.castId ? { castId: i.castId } : {}),
       })),
     ),
     scenarios: c.scenarios.length
@@ -925,14 +932,19 @@ function withScenario(draft: CharacterDraft): CharacterDraft {
 
 /**
  * 내 다른 캐릭터·스냅샷에서 가져온 내용에 새 항목 ID를 붙인다 (목록 key 충돌 방지).
- * 인물 카드의 얼굴(에셋 ID)과 시작 설정의 등장인물·첫 대사 화자(인물 ID)는 새 ID로 다시 잇는다.
+ * 인물 카드의 얼굴(에셋 ID), 시작 설정의 등장인물·첫 대사 화자, 에셋의 인물 분류(인물 ID)는 새 ID로 다시 잇는다.
  */
 export function withFreshIds(draft: CharacterDraft): CharacterDraft {
   const imageIds = new Map(draft.images.map((i) => [i.id, newDraftId()]));
   const castIds = new Map(draft.cast.map((m) => [m.id, newDraftId()]));
   return {
     ...draft,
-    images: draft.images.map((i) => ({ ...i, id: imageIds.get(i.id) ?? newDraftId() })),
+    // 인물로 분류한 에셋도 새 인물 ID로 다시 잇는다 (캐릭터 본인 분류는 그대로, 명단에 없는 인물은 미분류로).
+    images: draft.images.map((i) => {
+      const { castId, ...rest } = i;
+      const owner = castId === MAIN_CAST_ID ? castId : castId ? castIds.get(castId) : undefined;
+      return { ...rest, id: imageIds.get(i.id) ?? newDraftId(), ...(owner ? { castId: owner } : {}) };
+    }),
     scenarios: draft.scenarios.map((s) => {
       const { castIds: present, firstSpeakerId: speaker, ...rest } = s;
       const kept = (present ?? []).flatMap((id) => castIds.get(id) ?? []);

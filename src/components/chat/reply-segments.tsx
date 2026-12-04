@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { AvatarImg } from "@/components/common/avatar-img";
+import { stripSpeakerMarkers } from "@/lib/cast-format";
 import type { BodyImages } from "@/lib/chat-markdown";
 import { bubbleInlines, groupSegments, segmentReply, type ChatSegment } from "@/lib/chat-segments";
 import { cn } from "@/lib/utils";
@@ -13,8 +14,8 @@ import type { ImageRating } from "./types";
 export type SpeakerInfo = { name: string; imageUrl?: string };
 
 /**
- * 대사 조각의 화자 이름 → 보여 줄 인물. null이면 주인공으로 그린다.
- * 인물 카드(여러 인물)가 화자 이름을 인물 카드 이름·이미지로 바꿀 때 쓴다.
+ * 대사 조각의 화자 이름(화자 표시에 쓴 그대로) → 보여 줄 인물. null이면 주인공으로 그린다.
+ * 인물 카드가 있는 작품은 lib/cast-format.ts의 speakerResolver로 만든다 (본인 이름은 null, 카드 인물은 공식 이름·얼굴, 조연은 이름만).
  */
 export type ResolveSpeaker = (name: string) => SpeakerInfo | null;
 
@@ -76,8 +77,10 @@ export function ReplySegments({
   /** slot 조각 자리에 넣을 요소 (본문 사이 장면 이미지) */
   slot?: ReactNode;
 }) {
+  const id = useId();
   const who = (speaker?: string) => (speaker && resolveSpeaker?.(speaker)) || null;
-  const runs = groupSegments(segments, (speaker) => (who(speaker) ? speaker! : ""));
+  // 같은 인물이 이어서 말하면 얼굴·이름을 한 번만 보여 준다 (별명으로 불러도 같은 인물이면 한 묶음).
+  const runs = groupSegments(segments, (speaker) => who(speaker)?.name ?? character.name);
   return (
     <div className="flex flex-col gap-2.5 break-words">
       {runs.map((run, i) => {
@@ -107,10 +110,10 @@ export function ReplySegments({
             const name = other?.name ?? character.name;
             const url = other ? other.imageUrl : character.imageUrl;
             return (
-              <div key={i} role="group" aria-label={`${name}의 대사`} className="flex gap-3">
+              <div key={i} role="group" aria-labelledby={`${id}-${i}`} className="flex gap-3">
                 <Face url={url} name={name} caption={other ? name : character.imageCaption} className={avatarClassName} />
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-                  <span aria-hidden className={nameClassName}>
+                  <span id={`${id}-${i}`} className={nameClassName}>
                     {name}
                   </span>
                   {run.lines.map((line, j) => (
@@ -136,7 +139,11 @@ export function ReplySegments({
   );
 }
 
-/** 대화방 첫 대사 (첫 메시지). 채팅 모드면 답변과 같이 지문·대사를 나누고, 소설 모드나 표시 없는 글이면 말풍선 하나(소설 모드는 말풍선 없이). */
+/**
+ * 대화방 첫 대사 (첫 메시지). 채팅 모드면 답변과 같이 지문·대사를 나누고, 소설 모드나 표시 없는 글이면 말풍선 하나(소설 모드는 말풍선 없이).
+ * resolveSpeaker를 넘기면(인물 카드가 있는 작품) 제작자가 첫 대사에 적은 화자 표시를 답변처럼 읽고, 소설 모드에서는 표시를 지운다.
+ * 표시 없는 대사는 name·avatarUrl(시작 설정의 첫 대사 화자, 없으면 캐릭터 본인)로 그린다.
+ */
 export function OpeningReply({
   text,
   name,
@@ -144,6 +151,7 @@ export function OpeningReply({
   storyMode,
   textClassName,
   images,
+  resolveSpeaker,
 }: {
   text: string;
   name: string;
@@ -151,16 +159,19 @@ export function OpeningReply({
   storyMode: boolean;
   textClassName?: string;
   images?: BodyImages;
+  resolveSpeaker?: ResolveSpeaker;
 }) {
-  const segments = storyMode ? null : segmentReply(text, { images });
-  if (segments) return <ReplySegments segments={segments} character={{ name, imageUrl: avatarUrl }} textClassName={textClassName} />;
+  const speakers = Boolean(resolveSpeaker);
+  const segments = storyMode ? null : segmentReply(text, { images, speakers });
+  if (segments)
+    return <ReplySegments segments={segments} character={{ name, imageUrl: avatarUrl }} resolveSpeaker={resolveSpeaker} textClassName={textClassName} />;
   return (
     <div className="flex gap-3">
       <Face url={avatarUrl} name={name} className="mt-0.5 size-9" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <span className="text-sm font-semibold">{name}</span>
         <div className={cn(!storyMode && "rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border")}>
-          <MessageBody text={text} className={textClassName} images={images} />
+          <MessageBody text={speakers ? stripSpeakerMarkers(text) : text} className={textClassName} images={images} />
         </div>
       </div>
     </div>

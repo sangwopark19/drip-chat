@@ -2,6 +2,7 @@ import type { CastMember, CharacterDetails, CharacterImage, CreatorCommand, Keyw
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { castCardsSection, castRosterSection } from "@/lib/ai/cast";
 import { characterReplyLimits } from "@/lib/ai/reply-limits";
+import { ownImages } from "@/lib/cast-assets";
 import { openingCast, speakerMarker, withSpeaker } from "@/lib/cast-format";
 import { resolveTurnCommands, type CommandTurn, type ResolveCommandOptions } from "@/lib/chat-commands";
 import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
@@ -279,9 +280,12 @@ export function selectLorebook(
   return { applied: candidates.slice(0, limit).map(c => c.book), trace };
 }
 
-/** AI가 고를 감정 라벨. 표지는 감정이 아니므로 뺀다. */
+/**
+ * AI가 고를 감정 라벨 (상태 태그 emotion = 캐릭터 본인의 감정). 표지는 감정이 아니므로 뺀다.
+ * 인물 카드에 분류한 에셋은 그 인물의 이미지라 본인 감정 목록에 넣지 않는다 (분류한 에셋이 없으면 이전과 같다, lib/cast-assets.ts).
+ */
 export function emotionLabels(images: CharacterImage[]) {
-  return [...new Set(images.map((i) => i.emotion.trim()).filter((e) => e && e !== COVER_LABEL))];
+  return [...new Set(ownImages(images).map((i) => i.emotion.trim()).filter((e) => e && e !== COVER_LABEL))];
 }
 
 /**

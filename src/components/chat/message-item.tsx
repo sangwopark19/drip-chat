@@ -36,6 +36,8 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CharacterImage, MessageAttachment } from "@/db/schema";
+import { ownImages } from "@/lib/cast-assets";
+import { dropPartialSpeakerMarker, speakerMarkersToNames, stripSpeakerMarkers } from "@/lib/cast-format";
 import { parseCommand, type PublicCommand } from "@/lib/chat-commands";
 import { emotionFace, findEmotionImage, parseAssistantText, statusLineOf } from "@/lib/chat-format";
 import { shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
@@ -179,13 +181,17 @@ function MessageItemInner(props: Props) {
   const [draft, setDraft] = useState("");
 
   const parsed = role === "assistant" ? parseAssistantText(text, { statusWindow: props.statusWindow }) : { meta: {}, body: text };
-  const emotionMatch = role === "assistant" && props.imagesEnabled ? findEmotionImage(props.images, parsed.meta.emotion) : undefined;
+  // 인물 카드가 있는 작품: 대사 앞 화자 표시(@이름@)를 읽어 말풍선마다 화자를 붙이고, 말풍선 밖으로 나가는 글에는 표시를 남기지 않는다.
+  const speakers = role === "assistant" && Boolean(props.resolveSpeaker);
+  // 캐릭터 본인의 얼굴·감정 이미지는 인물 카드에 분류한 이미지를 빼고 찾는다 (본인 대사 옆에 다른 인물 얼굴이 뜨지 않게).
+  const own = ownImages(props.images);
+  const emotionMatch = role === "assistant" && props.imagesEnabled ? findEmotionImage(own, parsed.meta.emotion) : undefined;
   // 소설 모드의 큰 감정 이미지. 같은 에셋을 본문에서 보여 주면 생략한다 (한 답변에 같은 그림 두 번 방지).
   // 채팅 모드는 큰 이미지 대신 얼굴(아바타)이 감정을 따라 바뀐다.
   const emotionImage =
     props.storyMode && emotionMatch && !shownAssetIds(parsed.body, props.bodyImages).includes(emotionMatch.id) ? emotionMatch : undefined;
   // 채팅 모드 얼굴: 감정 이미지(채팅 이미지를 켰을 때), 없으면 대표 이미지. 채팅 테스트와 같은 규칙(emotionFace).
-  const face = role === "assistant" && props.imagesEnabled ? emotionFace(props.images, parsed.meta.emotion) : undefined;
+  const face = role === "assistant" && props.imagesEnabled ? emotionFace(own, parsed.meta.emotion) : undefined;
   const faceUrl = face?.url ?? props.avatarUrl;
   const faceCaption = face?.emotion.trim() || props.characterName;
   const variantIndex = variants.lastIndexOf(text);
@@ -201,7 +207,9 @@ function MessageItemInner(props: Props) {
     await actions.edit(id, `${statusLine}${draft.trim()}`);
     setEditing(false);
   };
-  const copy = () => navigator.clipboard.writeText(parsed.body).then(() => toast.success("복사했어요"));
+  // 복사는 화자 표시를 `이름: ` 으로 바꾼다 (붙여 넣은 곳에서도 누가 한 말인지 읽히게, 별명은 공식 이름으로).
+  const copyText = speakers ? speakerMarkersToNames(parsed.body, (name) => props.resolveSpeaker?.(name)?.name ?? props.characterName) : parsed.body;
+  const copy = () => navigator.clipboard.writeText(copyText).then(() => toast.success("복사했어요"));
 
   const menu = (
     <DropdownMenu>
@@ -331,6 +339,12 @@ function MessageItemInner(props: Props) {
   const editor = (
     <div className="flex w-full flex-col gap-2">
       <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} className="min-h-32 text-sm" autoFocus />
+      {speakers && /@[^@\s]/.test(draft) && (
+        // 수정 창은 저장된 원문 그대로다. 표시를 이름표로 바꿔 보여 주면 저장할 때 되돌리다 사용자가 쓴 글을 표시로 잘못 바꿀 수 있다.
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          @이름@은 말하는 인물 표시예요. 지우면 그 대사는 캐릭터 본인의 말풍선으로 보여요.
+        </p>
+      )}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
           취소
@@ -403,8 +417,22 @@ function MessageItemInner(props: Props) {
 
   // 성인 장면 모드: 대화 모델이 고른 본문 자리(<image scene/>)에 장면 이미지를 끼워 넣는다.
   const inlineSplit = parsed.image && sceneImage ? { at: parsed.image.at, node: sceneImage } : undefined;
+  // 말풍선으로 나누지 않는 본문(소설 모드·표시 없는 답변)은 화자 표시를 지운다. 장면 이미지 자리는 지운 글자만큼 앞당긴다.
+  const shownAt = inlineSplit && speakers ? stripSpeakerMarkers(parsed.body.slice(0, inlineSplit.at)).length : inlineSplit?.at;
+  // 쓰는 중인 표시(@민)도 글자로 깜빡이지 않게 뗀다.
+  const unmarked = (t: string) => stripSpeakerMarkers(streaming ? dropPartialSpeakerMarker(t) : t);
+  const shownBody = speakers
+    ? inlineSplit
+      ? stripSpeakerMarkers(parsed.body.slice(0, inlineSplit.at)) + unmarked(parsed.body.slice(inlineSplit.at))
+      : unmarked(parsed.body)
+    : parsed.body;
   const renderBody = (className: string) => (
-    <MessageBody text={parsed.body} className={className} images={props.bodyImages} slot={inlineSplit} />
+    <MessageBody
+      text={shownBody}
+      className={className}
+      images={props.bodyImages}
+      slot={inlineSplit && shownAt !== undefined ? { at: shownAt, node: inlineSplit.node } : undefined}
+    />
   );
 
   // 캐릭터가 사진을 보여 주는 답변(status photo)이면 눌러서 장면 이미지를 만드는 카드를 띄운다. 생성·차감은 누른 뒤에만.
@@ -428,7 +456,7 @@ function MessageItemInner(props: Props) {
   // 채팅 모드는 지문과 대사를 나눠 대사만 얼굴 달린 말풍선으로 그린다. 지문·대사 표시가 없는 답변은 아래처럼 말풍선 하나.
   const segments =
     !props.storyMode && !editing && parsed.body
-      ? segmentReply(parsed.body, { images: props.bodyImages, slotAt: inlineSplit?.at, streaming })
+      ? segmentReply(parsed.body, { images: props.bodyImages, slotAt: inlineSplit?.at, streaming, speakers })
       : null;
 
   if (props.storyMode) {
