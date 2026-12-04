@@ -204,20 +204,58 @@ export async function firstPayRefundedAmount(order: { id: string; createdAt: Dat
   const data = body?.data;
   if (!transportOk(body) || !data || (data.replyCode != null && text(data.replyCode) !== "0000") ||
       data.mxId !== cfg.mxId || data.mxIssueNo !== order.id || data.mxIssueDate !== date) {
+    console.warn("[firstpay:inquiry] 원거래 확인 실패", order.id, inquiryShape(body, { mxId: data?.mxId === cfg.mxId, mxIssueNo: data?.mxIssueNo === order.id, mxIssueDate: data?.mxIssueDate === date }));
     throw new FirstPayError("퍼스트페이에서 원거래를 확인하지 못했어요. 가맹점과 주문 일시를 확인하세요.");
   }
-  // 조회 API의 금액 필드는 선택 항목이다. 주문 총액과 누적 취소액을 독립적으로 대조할 수 있을 때만 쓴다.
-  const amountField = (value: unknown) => value == null ? null : /^\d+$/.test(text(value)) ? Number(value) : NaN;
+  // 조회 API의 금액 필드는 모두 선택 항목이다(문서). 주문 총액과 누적 취소액을 독립적으로 대조할 수 있을 때만 쓰고,
+  // 금액이 하나도 없으면 전액 승인·전액 취소 상태만 믿는다(부분 취소는 금액 없이 알 수 없어 거절).
+  const amountField = (value: unknown) => {
+    if (value == null || value === "") return null;
+    const digits = text(value).replace(/,/g, "").trim();
+    return /^\d+$/.test(digits) ? Number(digits) : NaN;
+  };
+  const state = INQUIRY_STATES[text(data.transaction).trim().toUpperCase()];
   const remaining = amountField(data.remainAmount);
   const reported = amountField(data.cancelAmount);
   const total = amountField(data.totalAmount) ?? (remaining !== null && reported !== null ? remaining + reported : amountField(data.amount));
-  const canceled = reported ?? (remaining !== null ? order.amount - remaining : data.transaction === "APPROVED" ? 0 : NaN);
+  const canceled =
+    reported ?? (remaining !== null ? order.amount - remaining : state === "APPROVED" ? 0 : state === "CANCELLED" ? order.amount : NaN);
   const expectedState = canceled === 0 ? "APPROVED" : canceled === order.amount ? "CANCELLED" : "PARTIAL_CANCELLED";
-  if (total !== order.amount || !Number.isSafeInteger(canceled) || canceled < 0 || canceled > order.amount ||
-      (remaining !== null && remaining !== order.amount - canceled) || data.transaction !== expectedState) {
+  if ((total !== null && total !== order.amount) || !Number.isSafeInteger(canceled) || canceled < 0 || canceled > order.amount ||
+      (remaining !== null && remaining !== order.amount - canceled) || state !== expectedState) {
+    console.warn("[firstpay:inquiry] 금액·상태 대조 실패", order.id, order.amount, inquiryShape(body));
     throw new FirstPayError("퍼스트페이의 주문 금액이나 취소 상태를 대조할 수 없어요.");
   }
   return canceled;
+}
+
+/** 조회 응답의 거래 상태. 문서 값(ISSUED·APPROVED·CANCELLED·PARTIAL_CANCELLED·PENDING_APPROVAL)과 같은 뜻의 표기를 맞춘다 */
+const INQUIRY_STATES: Record<string, "APPROVED" | "CANCELLED" | "PARTIAL_CANCELLED" | undefined> = {
+  APPROVED: "APPROVED",
+  APPROVAL: "APPROVED",
+  CANCELLED: "CANCELLED",
+  CANCELED: "CANCELLED",
+  CANCEL: "CANCELLED",
+  PARTIAL_CANCELLED: "PARTIAL_CANCELLED",
+  PARTIAL_CANCELED: "PARTIAL_CANCELLED",
+  PARTIAL_CANCEL: "PARTIAL_CANCELLED",
+};
+
+/** 대조 실패를 진단하려고 남기는 응답 모양. 주문자 이름·연락처·상품명 같은 값은 빼고 필드 이름과 상태·금액만 남긴다 */
+function inquiryShape(body: FirstPayResponse | null, matched?: Record<string, boolean>) {
+  const data = body?.data ?? {};
+  const pick = (key: string) => (key in data ? `${typeof data[key]}:${text(data[key]).slice(0, 20)}` : "-");
+  return JSON.stringify({
+    code: text(body?.code),
+    keys: Object.keys(data).sort(),
+    replyCode: text(data.replyCode),
+    transaction: text(data.transaction).slice(0, 30),
+    amount: pick("amount"),
+    totalAmount: pick("totalAmount"),
+    cancelAmount: pick("cancelAmount"),
+    remainAmount: pick("remainAmount"),
+    ...(matched && { matched }),
+  });
 }
 
 /** 거래 결과(data.replyCode)로 끝나는 요청(취소·빌키 삭제)의 결과: 0000이어야 성공 */
