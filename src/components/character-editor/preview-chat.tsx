@@ -9,6 +9,7 @@ import { ArrowUp, Asterisk, Loader2, MapPin, Megaphone, PenLine, Pencil, RotateC
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { MessageBody } from "@/components/chat/message-body";
+import { SituationBody } from "@/components/chat/situation-body";
 import { fillPlaceholders, findEmotionImage, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
@@ -275,13 +276,12 @@ export function PreviewChat({
           {dateLabel || "첫 대화 날짜"}
         </span>
 
-        <div
-          className={cn(
-            "whitespace-pre-wrap rounded-xl bg-muted/70 px-3.5 py-3 text-sm leading-relaxed",
-            situation ? "text-foreground/85" : "text-muted-foreground",
+        <div className="rounded-xl bg-muted/70 px-3.5 py-3 text-sm leading-relaxed">
+          {situation ? (
+            <SituationBody text={fillPlaceholders(situation, names)} images={bodyImages} className="gap-2 text-sm leading-relaxed" />
+          ) : (
+            <p className="text-muted-foreground">첫 상황</p>
           )}
-        >
-          {situation ? fillPlaceholders(situation, names) : "첫 상황"}
         </div>
 
         <div className="flex gap-2">

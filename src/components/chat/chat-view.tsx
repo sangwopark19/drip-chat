@@ -47,6 +47,7 @@ import { ChatInput, type CostBreakdown } from "./chat-input";
 import { ChatMenu } from "./chat-menu";
 import { ImageViewer } from "./image-viewer";
 import { MessageBody } from "./message-body";
+import { SituationBody } from "./situation-body";
 import { MessageItem, type MessageActions, type RegenerateMode } from "./message-item";
 import { applyRoomSyncs } from "./room-sync";
 import { TEXT_SIZE_CLASS, useChatSettings } from "./settings-store";
@@ -1041,7 +1042,7 @@ export function ChatView(props: ChatViewProps) {
               {props.opening.playGuide && <PlayGuide text={props.opening.playGuide} />}
               {props.opening.situation && (
                 <div className="rounded-xl bg-muted/60 px-4 py-3">
-                  <p className={cn("whitespace-pre-wrap italic text-muted-foreground", textSize)}>{props.opening.situation}</p>
+                  <SituationBody text={props.opening.situation} className={textSize} images={bodyImages} />
                 </div>
               )}
               {props.opening.firstMessage && (
