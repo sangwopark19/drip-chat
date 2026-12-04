@@ -71,6 +71,8 @@ const NAME_SUFFIXES = [
 /** 조사·호칭 몇 개(최대 3개)를 이어 붙인 말인가 (이+가, 선배+님+이) */
 function isNameSuffix(run: string, depth = 0): boolean {
   if (!run) return true;
+  // 높임 '요'는 조사·호칭 뒤에서만 받는다 (윤이는요·윤은요 ✓, 민요·수요일 ✗).
+  if (depth > 0 && run === "요") return true;
   if (depth >= 3) return false;
   return NAME_SUFFIXES.some((s) => run.startsWith(s) && isNameSuffix(run.slice(s.length), depth + 1));
 }

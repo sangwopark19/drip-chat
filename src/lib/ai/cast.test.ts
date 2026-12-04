@@ -40,6 +40,9 @@ describe("이름 찾기 (한국어 낱말 경계)", () => {
     assert.deepEqual(names("윤아, 이리 와", cast), ["윤"]);
     assert.deepEqual(names("윤 선배님한테 물어봐", cast), ["윤"]);
     assert.deepEqual(names('"윤." 하고 불렀다', cast), ["윤"]);
+    // 높임 '요'는 조사 뒤에서만 받는다.
+    assert.deepEqual(names("윤서는 어디 갔어요? 윤이는요?", cast), ["윤서", "윤"]);
+    assert.deepEqual(names("윤은요?", cast), ["윤"]);
   });
 
   it("다른 낱말의 일부는 세지 않는다", () => {
@@ -47,6 +50,10 @@ describe("이름 찾기 (한국어 낱말 경계)", () => {
     assert.deepEqual(names("윤기가 흐른다", cast), []);
     assert.deepEqual(names("소윤이 왔다", cast), []);
     assert.deepEqual(names("하윤서가 왔다", cast), []);
+    const short = [member("m", "민"), member("s", "수")];
+    assert.deepEqual(names("민요를 부른다", short), []);
+    assert.deepEqual(names("수요일에 보자", short), []);
+    assert.deepEqual(names("민이요? 수는요?", short), ["민", "수"]);
   });
 
   it("한 글에 둘 다 나오면 둘 다 찾는다", () => {
