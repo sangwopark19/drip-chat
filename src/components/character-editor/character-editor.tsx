@@ -86,7 +86,7 @@ function tabSlice(d: CharacterDraft, tab: EditorTab) {
     case "profile":
       return JSON.stringify([d.name, d.description, d.images[0]?.url]);
     case "details":
-      return JSON.stringify([d.systemTemplate, d.systemPrompt, d.details]);
+      return JSON.stringify([d.systemTemplate, d.systemPrompt, d.details, d.chatSettings.statusWindow]);
     case "asset":
       return JSON.stringify(d.images);
     case "start":
