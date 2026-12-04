@@ -21,8 +21,11 @@ export type PreviewMessage = UIMessage<{ lorebook: LorebookTrace[]; cast?: CastT
 /** 한도 때문에 카드를 불러오지 못한 까닭 */
 const CAST_DROP_LABELS = { count: "인원 한도", chars: "글자 수 한도" } as const;
 
-/** 이번 답변에 불러온 인물 카드와 한도 때문에 빠진 인물 (본 채팅과 같은 선택 함수의 결과) */
-function CastTraceNote({ trace }: { trace: CastTrace[] }) {
+/**
+ * 이번 답변에 불러온 인물 카드와 한도 때문에 빠진 인물 (본 채팅과 같은 선택 함수의 결과).
+ * scene: 이 답변이 상태 태그 cast로 알린 장면 인물. 다음 답변은 이 인물들의 카드를 이어서 불러온다.
+ */
+function CastTraceNote({ trace, scene }: { trace: CastTrace[]; scene?: string[] }) {
   if (!trace.length) return null;
   const loaded = trace.filter((t) => t.loaded);
   const dropped = trace.filter((t) => !t.loaded && (t.dropped === "count" || t.dropped === "chars"));
@@ -38,6 +41,7 @@ function CastTraceNote({ trace }: { trace: CastTrace[] }) {
           {dropped.map((t) => `${t.name}(${CAST_DROP_LABELS[t.dropped as keyof typeof CAST_DROP_LABELS]})`).join(", ")}
         </p>
       )}
+      {scene && <p>이 답변이 알린 장면 인물: {scene.length ? scene.join(", ") : "없음"}</p>}
     </div>
   );
 }
@@ -359,7 +363,7 @@ export function PreviewChat({
                     )}
                   </details>
                 )}
-                {m.metadata?.cast && <CastTraceNote trace={m.metadata.cast} />}
+                {m.metadata?.cast && <CastTraceNote trace={m.metadata.cast} scene={meta.cast} />}
               </div>
             </div>
           );
