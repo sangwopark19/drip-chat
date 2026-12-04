@@ -5,7 +5,9 @@ import {
   canonicalCastNames,
   castAttr,
   castCardChars,
+  cleanCastName,
   findCastMember,
+  isCastNoneWord,
   openingCast,
   parseSpeakerMarkers,
   publicCast,
@@ -56,7 +58,19 @@ describe("상태 태그 cast 값", () => {
 
   it("태그 값으로 쓸 때 태그를 깨뜨리는 글자를 뺀다", () => {
     assert.equal(castAttr(["민재", '서"윤', "A,B"]), "민재,서윤,AB");
+    assert.equal(castAttr(["민;재", "서*윤", "“Kai”"]), "민재,서윤,Kai");
     assert.equal(castAttr([]), "");
+  });
+
+  it("이름·별명 입력칸은 쓸 수 없는 글자를 뺀다 (cast 구분자 ; 와 화자 표시가 담지 못하는 * “ ” 포함)", () => {
+    assert.equal(cleanCastName('민"재;@*<>“”,，、\n'), "민재");
+    assert.equal(cleanCastName("민재 선배"), "민재 선배");
+  });
+
+  it("'없음'처럼 빈 장면으로 읽는 말을 알아본다", () => {
+    for (const word of ["없음", " None ", "-", "…", "..."]) assert.equal(isCastNoneWord(word), true, word);
+    assert.equal(isCastNoneWord("없음이"), false);
+    assert.equal(isCastNoneWord("민재"), false);
   });
 });
 

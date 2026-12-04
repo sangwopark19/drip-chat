@@ -17,8 +17,11 @@ import type { CastMember, CharacterImage, StartingScenario } from "@/db/schema";
 
 type Named = Pick<CastMember, "name" | "aliases">;
 
-/** 이름·별명에 쓸 수 없는 글자: 상태 태그 속성(")·cast 구분자(,)·화자 표시(@)·태그(<>)·줄바꿈을 깨뜨린다 */
-export const CAST_NAME_FORBIDDEN = /["@,，、<>\n\r\t]/;
+/**
+ * 이름·별명에 쓸 수 없는 글자: 상태 태그 속성(")·cast 구분자(, ;)·화자 표시(@ 와 그 안에 담지 못하는 * “ ”)·태그(<>)·줄바꿈을 깨뜨린다.
+ * 입력칸은 cleanCastName으로 치는 대로 빼고, 저장 검사(castProblems)와 AI 후보 정리가 같은 식을 쓴다.
+ */
+export const CAST_NAME_FORBIDDEN = /["“”@,，、;*<>\n\r\t]/;
 
 /** 이름·별명 비교 키 (대소문자·앞뒤 공백 무시) */
 export function castKey(value: string) {
@@ -34,6 +37,11 @@ export function findCastMember<T extends Named>(cast: readonly T[], name: string
 
 const CAST_ATTR_MAX = 20;
 const NONE_WORDS = new Set(["없음", "none", "-", "…", "..."]);
+
+/** 상태 태그 cast 값에서 '장면에 아무도 없음'으로 읽는 말인가. 이런 이름·별명은 장면 인물로 읽히지 않으므로 저장 때 막는다 */
+export function isCastNoneWord(value: string) {
+  return NONE_WORDS.has(castKey(value));
+}
 
 /** 상태 태그 cast 값("민재, 서윤")을 이름 목록으로. 빈 값·'없음'은 빈 목록 */
 export function splitCastAttr(value: string): string[] {
@@ -57,6 +65,11 @@ export function canonicalCastNames(names: readonly string[], cast: readonly Name
 }
 
 const CAST_NAME_FORBIDDEN_ALL = new RegExp(CAST_NAME_FORBIDDEN.source, "g");
+
+/** 이름·별명 입력칸: 쓸 수 없는 글자를 치는 대로 뺀다 */
+export function cleanCastName(raw: string) {
+  return raw.replace(CAST_NAME_FORBIDDEN_ALL, "");
+}
 
 /** 상태 태그 cast 값 */
 export function castAttr(names: readonly string[]) {
