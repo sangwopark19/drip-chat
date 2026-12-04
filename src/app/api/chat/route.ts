@@ -252,7 +252,7 @@ export async function POST(req: Request) {
     await rollback();
     return prepared;
   }
-  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, inlineImages, output, replyChars, price, spent } = prepared;
+  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, castLoaded, inlineImages, output, replyChars, price, spent } = prepared;
   // 생각 단계를 Venice 생각 수준으로 (생각을 지원하지 않는 모델은 끈다).
   const thinking = veniceThinking(output.thinking, model);
 
@@ -283,7 +283,10 @@ export async function POST(req: Request) {
 
   /** 답변 저장과 답변 뒤 차감 정산 (생성 기록을 끝내는 트랜잭션 안에서). 차감 내역을 돌려준다 */
   const persist = async (tx: Executor, text: string, end: SaveEnd) => {
-    const { meta, body: answer } = parseAssistantText(text);
+    // 인물 카드가 있는 작품만 상태 태그의 장면 인물(cast)과 이번에 불러온 카드(castLoaded)를 남긴다. 없는 작품의 meta는 지금과 같다.
+    const parsed = parseAssistantText(text, { cast: character.cast });
+    const answer = parsed.body;
+    const meta = character.cast.length ? { ...parsed.meta, castLoaded } : parsed.meta;
     // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
     // 프롬프트 확장 캐릭터는 본문 이미지 코드를 바꾸지 않아 글자로 센다.
     const bodyImages = showImages
@@ -298,6 +301,7 @@ export async function POST(req: Request) {
       usage: end.usage,
       text,
       images: bodyImages,
+      speakerMarkers: character.cast.length > 0,
       truncated: end.truncated,
       prepaid: { total: price.total, spent },
       bonusOnly: character.nonCommercial,
@@ -364,6 +368,8 @@ export async function POST(req: Request) {
         placement: contextPlacement(model.id),
         replyChars,
         characterPrompt: character.systemPrompt,
+        cast: character.cast,
+        speakerMarkers: !room.storyMode,
       }),
       // 턴 문맥을 따로 보내는 모델은 서버가 만든 system 메시지가 들어간다. 저장된 메시지는 user·assistant로만 들어간다.
       allowSystemInMessages: true,

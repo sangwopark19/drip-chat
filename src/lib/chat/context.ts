@@ -3,11 +3,12 @@ import { and, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatRooms, messages, personas, user, userNotes, type ChatRoom } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
-import { applyShortcut, buildSystemPrompt, buildTurnContext, selectLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
+import { applyShortcut, buildSystemPrompt, buildTurnContext, mainSpeakerName, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
 import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
 import { CONTINUE_STORY_TURN, memoryQuery } from "@/lib/chat/memory-text";
-import { LOREBOOK_MAX_LIMIT, type OutputLanguage } from "@/lib/config";
+import { roomLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection";
+import type { OutputLanguage } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { templateShowsImages } from "@/lib/system-template";
@@ -138,6 +139,7 @@ export async function buildChatContext(opts: BuildOptions) {
         id: messages.id,
         role: messages.role,
         content: messages.content,
+        meta: messages.meta,
         createdAt: messages.createdAt,
         // 방 전체 메시지 수 (창 시작점을 정하는 기준). 같은 쿼리의 독립 서브쿼리라 한 번만 세고, 본 쿼리는 최근 행만 읽는다.
         roomTotal: sql<number>`(select count(*) from ${messages} where ${messages.roomId} = ${opts.room.id})`.mapWith(Number),
@@ -161,7 +163,12 @@ export async function buildChatContext(opts: BuildOptions) {
   let turnInstruction = shortcut.instruction;
   // 기억 범위 안에 대화 시작점이 들어오면 첫 장면도 함께 보낸다.
   // 프롬프트 확장(custom_plus)은 캐릭터 이미지를 쓰지 않아 첫 장면 감정도 이미지 라벨에서 고르지 않는다.
-  const opening = scenarioOpening(scenario, names, templateShowsImages(opts.character.systemTemplate) ? opts.character.images : []);
+  // 인물 카드가 있는 작품은 첫 장면의 상태 태그에 시작 장면 등장인물을 넣고 첫 대사에 화자 표시를 붙인다 (소설 모드는 화자 표시를 쓰지 않는다).
+  const opening = scenarioOpening(scenario, names, templateShowsImages(opts.character.systemTemplate) ? opts.character.images : [], {
+    cast: opts.character.cast,
+    mainSpeaker: mainSpeakerName(opts.character),
+    speakerMarkers: !opts.room.storyMode,
+  });
   if (opening && start === 0) turns.unshift({ role: "assistant", content: opening });
 
   if (opts.continueStory) {
@@ -187,8 +194,18 @@ export async function buildChatContext(opts: BuildOptions) {
   }
 
   const note = await resolveUserNote(opts.room);
-  const lorebookLimit = Math.min(opts.room.lorebookLimit, opts.character.chatSettings?.lorebookMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
-  const { applied: appliedLore } = selectLorebook(opts.character.keywordBooks, turns, lorebookLimit, opts.character.chatSettings?.prioritizeUserKeywords);
+  // 로어북과 인물 카드는 채팅 테스트와 같은 함수로 고른다. 인물 카드는 로어북 적용 개수(요금)에 세지 않는다.
+  const settings = selectTurnSettings({
+    keywordBooks: opts.character.keywordBooks,
+    cast: opts.character.cast,
+    history: turns,
+    lorebookLimit: roomLorebookLimit(opts.room.lorebookLimit, opts.character.chatSettings?.lorebookMax),
+    prioritizeUserKeywords: opts.character.chatSettings?.prioritizeUserKeywords,
+    scenario,
+    fromStart: start === 0,
+    sceneCast: windowed.findLast((r) => r.role === "assistant")?.meta?.cast,
+    mainName: opts.character.name,
+  });
   const system = buildSystemPrompt({
     character: opts.character,
     scenario,
@@ -203,12 +220,15 @@ export async function buildChatContext(opts: BuildOptions) {
     impersonation: opts.room.impersonation,
     photos: opts.photos ?? opts.room.imagesEnabled,
     inlineImages: opts.inlineImages,
+    castPlacement: settings.castPlacement,
+    castCards: settings.systemCards,
   });
   const context = buildTurnContext({
     keywordBooks: opts.character.keywordBooks,
     names,
     history: turns,
-    appliedLore,
+    appliedLore: settings.appliedLore,
+    castCards: settings.contextCards,
     memories: memories.map((m) => m.content),
     turnInstruction,
     userGender: opts.persona.gender,
@@ -224,7 +244,9 @@ export async function buildChatContext(opts: BuildOptions) {
     names,
     note,
     appliedMemoryIds: memories.map((m) => m.id),
-    lorebookApplied: appliedLore.length,
+    lorebookApplied: settings.lorebookApplied,
+    /** 이번 답변에 불러온 인물 카드 이름 (답변 meta.castLoaded). 인물 카드가 없는 작품은 빈 목록 */
+    castLoaded: settings.castLoaded,
     lastUserIndex: history.findLastIndex((r) => r.role === "user"),
   };
 }
