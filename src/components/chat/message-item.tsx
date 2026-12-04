@@ -77,6 +77,8 @@ type Props = {
   /** 내 말풍선 색 클래스 (BUBBLE_COLORS) */
   bubbleClass: string;
   storyMode: boolean;
+  /** 이 작품이 고정 상태창을 켰는가. 켰을 때만 답변 끝의 상태창 태그(<hud …/>)를 본문에서 뺀다 */
+  statusWindow: boolean;
   streaming: boolean;
   busy: boolean;
   isLast: boolean;
@@ -169,7 +171,7 @@ function MessageItemInner(props: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
-  const parsed = role === "assistant" ? parseAssistantText(text) : { meta: {}, body: text };
+  const parsed = role === "assistant" ? parseAssistantText(text, { statusWindow: props.statusWindow }) : { meta: {}, body: text };
   const emotionMatch = role === "assistant" && props.imagesEnabled ? findEmotionImage(props.images, parsed.meta.emotion) : undefined;
   // 같은 에셋을 본문에서 보여 주면 말풍선 위 감정 이미지는 생략한다 (한 답변에 같은 그림 두 번 방지).
   const emotionImage =

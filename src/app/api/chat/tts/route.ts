@@ -15,6 +15,7 @@ import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
 import { getSetting } from "@/lib/settings";
+import { activeStatusWindow } from "@/lib/status-window";
 import { storage } from "@/lib/storage";
 
 export const maxDuration = 60;
@@ -55,7 +56,8 @@ export async function POST(req: Request) {
     .where(and(eq(messages.id, parsed.data.messageId), eq(messages.roomId, room.id)));
   if (!msg || msg.role !== "assistant") return errorResponse(404, "메시지를 찾을 수 없습니다");
 
-  const text = extractDialogue(parseAssistantText(msg.content).body).slice(0, 4000);
+  const statusWindow = Boolean(activeStatusWindow(character.chatSettings?.statusWindow));
+  const text = extractDialogue(parseAssistantText(msg.content, { statusWindow }).body).slice(0, 4000);
   if (!text) return errorResponse(400, "읽을 대사가 없어요");
 
   const [ttsModel, female, male] = await Promise.all([getSetting("ttsModel"), getSetting("ttsVoiceFemale"), getSetting("ttsVoiceMale")]);

@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
-import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, messages, personas, userNotes } from "@/db/schema";
+import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, messages, personas, userNotes, type StatusWindowConfig } from "@/db/schema";
 import { canUseEarlyModel } from "@/lib/club";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
@@ -64,6 +64,8 @@ export async function listRooms(userId: string) {
       characterIsAdult: characters.isAdult,
       characterCreatorId: characters.creatorId,
       characterReviewStatus: characters.reviewStatus,
+      // 고정 상태창 설정 (켠 작품만 미리보기에서 상태창 태그를 뺀다)
+      characterStatusWindow: sql<StatusWindowConfig | null>`${characters.chatSettings}->'statusWindow'`,
       lastMessageAt: chatRooms.lastMessageAt,
       messageCount: chatRooms.messageCount,
       lastMessage,

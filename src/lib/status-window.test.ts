@@ -28,6 +28,8 @@ const config: StatusWindowConfig = {
   ],
 };
 const window = activeStatusWindow(config)!;
+/** 상태창을 켠 작품의 답변 읽기 */
+const ON = { statusWindow: true };
 
 const STATUS = '<status date="10월 14일 저녁" location="옥상" emotion="기본"/>';
 const reply = (body: string, hud = "") => [STATUS, body, hud].filter(Boolean).join("\n");
@@ -78,14 +80,14 @@ describe("상태창 태그 읽기", () => {
   it("정해 둔 항목의 값을 항목 ID로 읽고 본문에서는 태그를 뺀다", () => {
     const raw = reply('*난간에 기댄다.* "왔네?"', '<hud 날짜="10월 14일 수요일" 시간="18:42" 현재_위치="학교 옥상" 호감도="35"/>');
     assert.deepEqual(readStatusWindow(raw, window), { day: "10월 14일 수요일", time: "18:42", place: "학교 옥상", love: "35" });
-    const parsed = parseAssistantText(raw);
+    const parsed = parseAssistantText(raw, ON);
     assert.equal(parsed.body, '*난간에 기댄다.* "왔네?"');
     assert.deepEqual(parsed.meta, { date: "10월 14일 저녁", location: "옥상", emotion: "기본" });
   });
 
   it("상태창 태그는 본문 글자 수에 들어가지 않는다 (추가 차감 없음)", () => {
     const body = '*난간에 기댄다.* "왔네?"';
-    assert.equal(bodyChars(reply(body, '<hud 날짜="10월 14일" 시간="18:42"/>')), bodyChars(reply(body)));
+    assert.equal(bodyChars(reply(body, '<hud 날짜="10월 14일" 시간="18:42"/>'), undefined, true), bodyChars(reply(body), undefined, true));
     assert.equal(statusWindowChars(reply(body, '<hud 날짜="10월 14일" 시간="18:42"/>')), '<hud 날짜="10월 14일" 시간="18:42"/>'.length);
     assert.equal(statusWindowChars(reply(body)), 0);
   });
@@ -104,14 +106,14 @@ describe("상태창 태그 읽기", () => {
   it("태그가 없으면 값이 없고 본문은 그대로다", () => {
     const raw = reply("| 날짜 | 시간 |\n| --- | --- |\n| 10월 14일 | 18:30 |");
     assert.equal(readStatusWindow(raw, window), undefined);
-    assert.equal(parseAssistantText(raw).body, "| 날짜 | 시간 |\n| --- | --- |\n| 10월 14일 | 18:30 |");
+    assert.equal(parseAssistantText(raw, ON).body, "| 날짜 | 시간 |\n| --- | --- |\n| 10월 14일 | 18:30 |");
     assert.deepEqual(stripStatusWindow("태그 없는 글 < 부등호 > 는 그대로"), { text: "태그 없는 글 < 부등호 > 는 그대로", attrs: [], chars: 0, tags: [] });
   });
 
   it("제작자가 프롬프트로 쓰게 한 마크다운 상태창(표·코드 블록)은 본문에 그대로 남는다", () => {
     const table = "```\n[상태창]\n날짜: 10월 14일\n호감도: 35\n```";
     const raw = reply(`본문\n\n${table}`, '<hud 날짜="10월 14일" 호감도="35"/>');
-    assert.equal(parseAssistantText(raw).body, `본문\n\n${table}`);
+    assert.equal(parseAssistantText(raw, ON).body, `본문\n\n${table}`);
     assert.deepEqual(readStatusWindow(raw, window), { day: "10월 14일", love: "35" });
   });
 
@@ -123,7 +125,7 @@ describe("상태창 태그 읽기", () => {
   it("값 안의 > 는 태그 끝으로 보지 않는다", () => {
     const raw = reply("본문", '<hud 날짜="10월 14일" 현재_위치="집 -> 학교"/>');
     assert.deepEqual(readStatusWindow(raw, window), { day: "10월 14일", place: "집 -> 학교" });
-    assert.equal(parseAssistantText(raw).body, "본문");
+    assert.equal(parseAssistantText(raw, ON).body, "본문");
   });
 
   it("값은 모두 합쳐 300자까지만 읽는다: 항목 순서대로 채우고 넘는 값은 줄이며 그 뒤 항목은 버린다", () => {
@@ -143,64 +145,64 @@ describe("상태창 태그 읽기", () => {
   it("태그를 두 번 쓰면 뒤의 값을 쓰고 둘 다 본문에서 뺀다", () => {
     const raw = reply('<hud 시간="18:00" 호감도="30"/>\n본문 첫 줄\n\n본문 둘째 줄', '<hud 시간="18:30"/>');
     assert.deepEqual(readStatusWindow(raw, window), { time: "18:30", love: "30" });
-    assert.equal(parseAssistantText(raw).body, "본문 첫 줄\n\n본문 둘째 줄");
+    assert.equal(parseAssistantText(raw, ON).body, "본문 첫 줄\n\n본문 둘째 줄");
   });
 
   it("본문 가운데 줄에 있어도 빼고 빈 줄이 겹치지 않는다", () => {
     const raw = `${STATUS}\n첫 문단\n\n<hud 시간="18:30"/>\n\n둘째 문단`;
-    assert.equal(parseAssistantText(raw).body, "첫 문단\n\n둘째 문단");
+    assert.equal(parseAssistantText(raw, ON).body, "첫 문단\n\n둘째 문단");
   });
 
   it("닫는 태그를 따로 쓰거나(/ 없이) 여러 줄로 나눠 써도 읽는다", () => {
     assert.deepEqual(readStatusWindow(reply("본문", '<hud 시간="18:30" 호감도="31"></hud>'), window), { time: "18:30", love: "31" });
-    assert.equal(parseAssistantText(reply("본문", '<hud 시간="18:30"></hud>')).body, "본문");
+    assert.equal(parseAssistantText(reply("본문", '<hud 시간="18:30"></hud>'), ON).body, "본문");
     assert.deepEqual(readStatusWindow(reply("본문", '<hud 시간="18:30">'), window), { time: "18:30" });
     const multi = reply("본문", '<hud\n  날짜="10월 14일"\n  시간="18:30"\n/>');
     assert.deepEqual(readStatusWindow(multi, window), { day: "10월 14일", time: "18:30" });
-    assert.equal(parseAssistantText(multi).body, "본문");
+    assert.equal(parseAssistantText(multi, ON).body, "본문");
   });
 
   it("모델이 태그를 코드 블록으로 감싸면 울타리까지 뺀다", () => {
     const raw = reply("본문", '```xml\n<hud 시간="18:30"/>\n```');
-    assert.equal(parseAssistantText(raw).body, "본문");
+    assert.equal(parseAssistantText(raw, ON).body, "본문");
     assert.deepEqual(readStatusWindow(raw, window), { time: "18:30" });
   });
 
   it("생각 블록 안의 태그는 읽지 않는다", () => {
     const raw = `<think>끝에 <hud 시간="00:00"/> 를 써야 한다</think>${reply("본문", '<hud 시간="18:30"/>')}`;
     assert.deepEqual(readStatusWindow(raw, window), { time: "18:30" });
-    assert.equal(parseAssistantText(raw).body, "본문");
+    assert.equal(parseAssistantText(raw, ON).body, "본문");
   });
 
   it("<hud 로 시작하는 다른 글자는 태그로 보지 않는다", () => {
     const raw = reply("그는 <hudson> 이라고 적었다.");
-    assert.equal(parseAssistantText(raw).body, "그는 <hudson> 이라고 적었다.");
+    assert.equal(parseAssistantText(raw, ON).body, "그는 <hudson> 이라고 적었다.");
   });
 });
 
 describe("형식이 깨진 태그", () => {
   it("값 안에 큰따옴표가 섞여도 태그 글자를 본문에 남기지 않고 읽을 수 있는 값만 건진다", () => {
     const raw = reply("본문", '<hud 날짜="그가 "내일"이라 했다" 시간="18:30"/>');
-    assert.equal(parseAssistantText(raw).body, "본문");
+    assert.equal(parseAssistantText(raw, ON).body, "본문");
     assert.equal(readStatusWindow(raw, window)?.time, "18:30");
   });
 
   it("작은따옴표·따옴표 없는 값도 읽는다", () => {
     assert.deepEqual(readStatusWindow(reply("본문", "<hud 시간='18:30' 호감도='35'/>"), window), { time: "18:30", love: "35" });
     assert.deepEqual(readStatusWindow(reply("본문", "<hud 시간=18:30 호감도=35/>"), window), { time: "18:30", love: "35" });
-    assert.equal(parseAssistantText(reply("본문", "<hud 시간=18:30 호감도=35/>")).body, "본문");
+    assert.equal(parseAssistantText(reply("본문", "<hud 시간=18:30 호감도=35/>"), ON).body, "본문");
   });
 
   it("닫히지 않은 태그는 그 줄 끝까지만 빼고 다음 줄 본문은 남긴다", () => {
     const raw = `${STATUS}\n<hud 시간="18:30" 호감도="35"\n본문은 다음 줄에서 이어진다.`;
-    assert.equal(parseAssistantText(raw).body, "본문은 다음 줄에서 이어진다.");
+    assert.equal(parseAssistantText(raw, ON).body, "본문은 다음 줄에서 이어진다.");
     assert.deepEqual(readStatusWindow(raw, window), { time: "18:30", love: "35" });
   });
 
   it("출력 상한에 잘려 값 중간에서 끝난 태그는 끝난 값까지만 읽는다", () => {
     const raw = reply("본문", '<hud 날짜="10월 14일" 시간="18:30" 현재_위치="학교 옥');
     assert.deepEqual(readStatusWindow(raw, window), { day: "10월 14일", time: "18:30" });
-    assert.equal(parseAssistantText(raw).body, "본문");
+    assert.equal(parseAssistantText(raw, ON).body, "본문");
   });
 });
 
@@ -211,7 +213,7 @@ describe("스트리밍 중 태그 가리기", () => {
 
   it("한 글자씩 받아도 태그 글자가 본문에 비치지 않는다", () => {
     for (let i = bodyStart; i <= full.length; i++) {
-      const body = parseAssistantText(full.slice(0, i)).body.trimEnd();
+      const body = parseAssistantText(full.slice(0, i), ON).body.trimEnd();
       assert.equal('*난간에 기댄다.* "왔네?"'.startsWith(body), true, `${i}글자까지: ${JSON.stringify(body)}`);
       assert.equal(/[<>]|hud|날짜|호감도/.test(body), false, `${i}글자까지: ${JSON.stringify(body)}`);
     }
@@ -231,14 +233,14 @@ describe("스트리밍 중 태그 가리기", () => {
     const fenced = reply("본문", '```\n<hud 시간="18:30"/>\n```');
     for (const end of ["<hud", '<hud 시간="18', '<hud 시간="18:30"/>', '<hud 시간="18:30"/>\n', '<hud 시간="18:30"/>\n`', '<hud 시간="18:30"/>\n``']) {
       const partial = fenced.slice(0, fenced.indexOf(end) + end.length);
-      assert.equal(parseAssistantText(partial).body, "본문", JSON.stringify(end));
+      assert.equal(parseAssistantText(partial, ON).body, "본문", JSON.stringify(end));
     }
-    assert.equal(parseAssistantText(fenced).body, "본문");
+    assert.equal(parseAssistantText(fenced, ON).body, "본문");
   });
 
   it("첫 줄 상태 태그를 받는 중에는 지금처럼 빈 본문이다", () => {
-    assert.equal(parseAssistantText("<").body, "");
-    assert.deepEqual(parseAssistantText('<status date="10월'), { meta: {}, body: "" });
+    assert.equal(parseAssistantText("<", ON).body, "");
+    assert.deepEqual(parseAssistantText('<status date="10월', ON), { meta: {}, body: "" });
   });
 });
 

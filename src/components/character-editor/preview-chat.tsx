@@ -323,7 +323,7 @@ export function PreviewChat({
               </div>
             );
           }
-          const { meta, body } = parseAssistantText(text);
+          const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow) });
           const image = findEmotionImage(draft.images, meta.emotion) ?? draft.images[0];
           return (
             <div key={m.id} className="flex gap-2">

@@ -7,6 +7,7 @@ import { plainText } from "@/lib/chat-markdown";
 import { characterAccess } from "@/lib/queries/characters";
 import { listRooms } from "@/lib/queries/chats";
 import { requireUser } from "@/lib/session";
+import { activeStatusWindow } from "@/lib/status-window";
 
 export const metadata: Metadata = { title: "채팅 목록" };
 
@@ -20,11 +21,11 @@ export default function ChatsPage() {
   );
 }
 
-/** 마지막 메시지 한 줄 미리보기: 상태 태그·마크다운 기호·이미지를 걷어낸다. */
-function preview(text: string | null) {
+/** 마지막 메시지 한 줄 미리보기: 상태 태그·마크다운 기호·이미지를 걷어낸다. 고정 상태창 태그는 상태창을 켠 작품만 뺀다. */
+function preview(text: string | null, statusWindow: boolean) {
   if (!text) return "";
   // 마지막 메시지가 단축어를 쓴 사용자 메시지면 명령 대신 "(시간 경과)"처럼 보여 준다.
-  return plainText(withoutShortcut(parseAssistantText(text).body)).replace(/\s+/g, " ").trim().slice(0, 120);
+  return plainText(withoutShortcut(parseAssistantText(text, { statusWindow }).body)).replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
 async function Rooms() {
@@ -53,7 +54,7 @@ async function Rooms() {
       characterImage: adultHidden || closed ? null : r.characterImage,
       lastMessageAt: r.lastMessageAt,
       messageCount: r.messageCount,
-      preview: adultHidden || closed ? "" : preview(r.lastMessage),
+      preview: adultHidden || closed ? "" : preview(r.lastMessage, Boolean(activeStatusWindow(r.characterStatusWindow))),
       adultHidden,
       isAdult: r.characterIsAdult && !closed,
       status: access === "ok" ? "ok" : access === "deleted" ? "deleted" : access === "violated" ? "violated" : adultHidden ? "adult" : "private",
