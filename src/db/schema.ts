@@ -1805,6 +1805,26 @@ export const analyticsEvents = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * 사내 업무 플랫폼(AX) 읽기 길의 접근 기록 (lib/ax-export/read.ts). 표·칸·거른 칸의 이름과 줄 수만 남기고 값은 남기지 않는다.
+ * 2년 뒤 지운다(cron).
+ */
+export const axReadLog = pgTable(
+  "ax_read_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** ok: 줄이 나감 · rejected: 잘못된 요청 · failed: 읽기 실패 */
+    outcome: text("outcome").notNull(),
+    /** null이면 표 목록 */
+    tableName: text("table_name"),
+    columnNames: jsonb("column_names").$type<string[]>(),
+    filterColumns: jsonb("filter_columns").$type<string[]>(),
+    rowCount: integer("row_count"),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("ax_read_log_created_idx").on(t.createdAt)],
+).enableRLS();
+
 export type User = typeof user.$inferSelect;
 export type Character = typeof characters.$inferSelect;
 export type ChatRoom = typeof chatRooms.$inferSelect;

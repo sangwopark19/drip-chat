@@ -169,6 +169,13 @@
       "when": 1796357846691,
       "tag": "0023_admin_order_refunds",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796374071831,
+      "tag": "0024_ax_read_log",
+      "breakpoints": true
     }
   ]
 }
