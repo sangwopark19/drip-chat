@@ -296,28 +296,24 @@ export async function refundPoints(
   const lots = "lots" in spent ? spent.lots : undefined;
   if (lots?.length && lots.reduce((s, l) => s + l.take, 0) === amount) {
     return executor.transaction(async (tx) => {
-      // 결과 확인 중인 결제 환불을 지갑보다 먼저 잠근다(환불 정리 finish와 같은 순서: 환불 요청 → 주문 → 지갑).
-      const lotIds = lots.map((l) => l.id);
-      const pending = await tx
-        .select()
-        .from(orderRefunds)
-        .where(
-          and(
-            eq(orderRefunds.status, "pending"),
-            inArray(
-              orderRefunds.orderId,
-              tx.select({ id: pointLots.orderId }).from(pointLots).where(and(inArray(pointLots.id, lotIds), isNotNull(pointLots.orderId))),
-            ),
-          ),
-        )
-        .orderBy(asc(orderRefunds.id))
-        .for("update");
+      // 지갑을 가장 먼저 잠근다. 결제 환불 예약·정리(order-refunds)도 같은 지갑 잠금을 먼저 잡으므로,
+      // 잠근 뒤 읽는 묶음의 주문 연결과 결과 확인 중인 환불 요청은 최신이고 서로 엇갈려 멈추지 않는다.
       await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+      const lotIds = lots.map((l) => l.id);
       const sources = await tx
         .select({ id: pointLots.id, kind: pointLots.kind, order: orders })
         .from(pointLots)
         .leftJoin(orders, eq(orders.id, pointLots.orderId))
         .where(and(inArray(pointLots.id, lotIds), eq(pointLots.userId, userId)));
+      const orderIds = [...new Set(sources.flatMap((s) => (s.order ? [s.order.id] : [])))];
+      const pending = orderIds.length
+        ? await tx
+            .select()
+            .from(orderRefunds)
+            .where(and(eq(orderRefunds.status, "pending"), inArray(orderRefunds.orderId, orderIds)))
+            .orderBy(asc(orderRefunds.id))
+            .for("update")
+        : [];
       const late = new Map<string, { request: OrderRefund; entries: OrderRefund["lots"] }>();
       const withheldOrders = new Set<string>();
       let restored = 0;

@@ -95,12 +95,19 @@ export async function orderRefundDetails(orderId: string) {
 }
 
 async function finish(id: string, completed: boolean, message: string, actor: string) {
+  const [owner] = await db
+    .select({ userId: orders.userId })
+    .from(orderRefunds)
+    .innerJoin(orders, eq(orders.id, orderRefunds.orderId))
+    .where(eq(orderRefunds.id, id));
   return db.transaction(async (tx) => {
+    // 지갑 → 환불 요청 → 주문 순으로 잠근다. 환불 예약과 생성 실패 환불(refundPoints)도 지갑을 먼저 잠근다.
+    await lockWallet(tx, owner?.userId ?? null);
     const [request] = await tx.select().from(orderRefunds).where(eq(orderRefunds.id, id)).for("update");
     if (!request || request.status !== "pending") return request;
     const [order] = await tx.select().from(orders).where(eq(orders.id, request.orderId)).for("update");
+    if (order.userId !== (owner?.userId ?? null)) throw new RefundError("주문의 회원 정보가 바뀌었어요. 다시 확인하세요.");
     if (order.refundedAmount !== request.previousAmount) throw new RefundError("주문에 기록된 환불액이 변경됐어요. 대사가 필요해요.");
-    await lockWallet(tx, order.userId);
     const total = request.previousAmount + request.amount;
     if (completed) {
       await tx
@@ -197,7 +204,11 @@ export async function submitOrderRefund(input: SubmitRefund, actor: string): Pro
   // 조회가 안 되면 가맹점 관리자에서 먼저 취소한 금액과 대조할 수 없어, 관리자가 직접 확인했을 때만 진행한다(중복 환불 방지).
   if (before.canceled === null && !input.manualConfirmed) throw new RefundError(`${NO_GATEWAY_CHECK} (${before.error})`);
   const reserved = await db.transaction(async (tx) => {
+    // 지갑 → 주문 순으로 잠근다. 생성 실패 환불(refundPoints)·환불 정리도 지갑을 먼저 잠그므로,
+    // 이 예약이 끝나기 전에 돌아온 크라운은 예약이 커밋된 뒤 이 요청을 보고 묶인다.
+    await lockWallet(tx, original.userId);
     const [order] = await tx.select().from(orders).where(eq(orders.id, input.orderId)).for("update");
+    if (order.userId !== original.userId) throw new RefundError("주문의 회원 정보가 바뀌었어요. 새로고침하세요.");
     const [duplicate] = await tx.select().from(orderRefunds).where(eq(orderRefunds.id, input.id));
     if (duplicate) return { request: matchingRequest(duplicate, input), send: false };
     const [active] = await tx
@@ -205,7 +216,6 @@ export async function submitOrderRefund(input: SubmitRefund, actor: string): Pro
       .from(orderRefunds)
       .where(and(eq(orderRefunds.orderId, order.id), eq(orderRefunds.status, "pending")));
     if (active) throw new RefundError("처리 중인 환불이 있어요. 먼저 결제사 결과를 확인하세요.");
-    await lockWallet(tx, order.userId);
     const { terms, lots, pass } = await entitlements(order, tx);
     const quote = quoteRefund(terms, input.mode, input.expected.crowns);
     if (typeof quote === "string") throw new RefundError(quote);
