@@ -78,7 +78,7 @@ export async function POST(req: Request) {
     .map((t) => {
       const content = stripStatusWindow(t.content.replace(/<status[^>]*>/g, "")).text.trim();
       // 화자 표시는 본 채팅 추천 답장처럼 `이름: ` 으로 바꿔 넘긴다.
-      return t.role === "user" ? `${userName}: ${content}` : `${draft.name}: ${castNamedText(content, draft.cast)}`;
+      return t.role === "user" ? `${userName}: ${content}` : `${draft.name}: ${castNamedText(content, draft.cast, draft.name)}`;
     })
     .join("\n\n");
   const instruction = [

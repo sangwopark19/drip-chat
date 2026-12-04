@@ -132,9 +132,6 @@ function rosterKeys(roster: SpeakerRoster | null | undefined, extra?: string) {
   return keys;
 }
 
-/** 명단 없이 읽을 때 (대사 바로 앞의 공백 없는 이름만 표시로 읽는다) */
-const NO_ROSTER: ReadonlySet<string> = new Set();
-
 type Mark = { index: number; end: number; name: string };
 
 /**
@@ -282,34 +279,83 @@ export function withSpeaker(text: string, name: string, roster?: SpeakerRoster |
     .join("\n");
 }
 
-/** 글 안에 화자 표시가 하나라도 있는지 (코드 블록 안은 보지 않는다) */
-export function hasSpeakerMarker(text: string) {
+/** 글 안에 화자 표시가 하나라도 있는지 (코드 블록 안은 보지 않는다). roster는 parseSpeakerMarkers와 같다 */
+export function hasSpeakerMarker(text: string, roster?: SpeakerRoster | null) {
   if (!text.includes("@")) return false;
+  const known = rosterKeys(roster);
   let fenced = false;
   for (const line of text.split("\n")) {
     const fence = FENCE_RE.test(line);
     if (fence) fenced = !fenced;
-    if (!fenced && !fence && marksIn(line, NO_ROSTER).length) return true;
+    if (!fenced && !fence && marksIn(line, known).length) return true;
   }
   return false;
 }
 
+/*
+ * 말풍선 렌더러용 표시 고정.
+ * 렌더러는 마크다운으로 나눈 글 노드를 읽는데, 노드 끝은 줄 끝이 아니다(`@민재@ *지문*`의 글 노드는 "@민재@ "에서 끝난다).
+ * 그래서 표시인지는 마크다운으로 나누기 전에 줄 전체로 parseSpeakerMarkers와 같은 규칙(명단 포함)으로 정하고,
+ * 표시로 읽힌 골뱅이 쌍만 보이지 않는 경계 글자(사용자 영역 문자)로 바꿔 둔다. 렌더러는 이 경계 글자만 화자로 읽는다.
+ * 메일 주소·@아이디처럼 표시가 아닌 골뱅이는 그대로 글자로 남는다.
+ */
+const MARK_OPEN = "\uE000";
+const MARK_CLOSE = "\uE001";
+const ENCODED_MARK_RE = /\uE000([^\uE000\uE001\n]*)\uE001[ \t]*/g;
+const CODE_SPAN_RE = /(`+)[^`\n]*?\1/g;
+
+/** 줄 안의 인라인 코드(`…`) 범위. 그 안의 골뱅이는 표시로 바꾸지 않는다 (코드 글자는 그대로 보여야 한다) */
+function codeSpans(line: string) {
+  if (!line.includes("`")) return [];
+  return [...line.matchAll(CODE_SPAN_RE)].map((m) => [m.index, m.index + m[0].length] as const);
+}
+
+/** 화자 표시로 읽히는 `@이름@`만 렌더러용 경계 글자로 바꾼다 (뒤 공백은 그대로 둔다: 지문·대사 나누기가 이전과 같게) */
+export function encodeSpeakerMarks(text: string, roster?: SpeakerRoster | null) {
+  if (!text.includes("@")) return text;
+  const known = rosterKeys(roster);
+  let fenced = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      const fence = FENCE_RE.test(line);
+      if (fence) fenced = !fenced;
+      if (fenced || fence) return line;
+      const spans = codeSpans(line);
+      const marks = marksIn(line, known).filter((m) => !spans.some(([a, b]) => m.index >= a && m.index < b));
+      if (!marks.length) return line;
+      let out = "";
+      let last = 0;
+      for (const mark of marks) {
+        const close = line.indexOf("@", mark.index + 1) + 1;
+        out += `${line.slice(last, mark.index)}${MARK_OPEN}${mark.name}${MARK_CLOSE}`;
+        last = close;
+      }
+      return out + line.slice(last);
+    })
+    .join("\n");
+}
+
 /**
  * 글 조각을 글자와 화자 표시로 나눈다 (말풍선 렌더러가 마크다운 글 노드를 읽을 때 쓴다).
- * 표시 바로 뒤 같은 줄의 공백은 표시와 함께 뗀다. 표시가 없으면 [text] 그대로다.
+ * encodeSpeakerMarks로 고정한 표시만 읽는다. 표시 바로 뒤 같은 줄의 공백은 표시와 함께 뗀다. 표시가 없으면 [text] 그대로다.
  */
 export function splitSpeakerMarks(text: string): (string | { speaker: string })[] {
-  const marks = marksIn(text, NO_ROSTER);
-  if (!marks.length) return [text];
+  if (!text.includes(MARK_OPEN)) return [text];
   const out: (string | { speaker: string })[] = [];
   let last = 0;
-  for (const mark of marks) {
-    if (mark.index > last) out.push(text.slice(last, mark.index));
-    out.push({ speaker: mark.name });
-    last = mark.end;
+  for (const m of text.matchAll(ENCODED_MARK_RE)) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push({ speaker: m[1] });
+    last = m.index + m[0].length;
   }
   if (last < text.length) out.push(text.slice(last));
   return out;
+}
+
+/** 경계 글자로 고정한 표시를 원래 `@이름@`으로 되돌린다 (렌더러가 글자로 내보내야 하는 자리에서 쓴다) */
+export function decodeSpeakerMarks(text: string) {
+  return text.includes(MARK_OPEN) ? text.replace(/\uE000([^\uE000\uE001\n]*)\uE001/g, "@$1@") : text;
 }
 
 const PARTIAL_MARK_RE = new RegExp(`(^|[^\\p{L}\\p{N}_.])@(?:[^@\\s"“”<>*][^@\\n"“”<>*]{0,${SPEAKER_NAME_MAX - 1}})?$`, "u");
@@ -325,16 +371,22 @@ export function dropPartialSpeakerMarker(text: string) {
  * - `*지문* @민재@ "어디 가?"` → `*지문* 민재: "어디 가?"`
  * - 표시만 있는 줄은 지우고 다음 줄(빈 줄 건너뜀) 앞에 이름을 붙인다.
  * - rename: 모델이 쓴 이름(별명일 수도 있다)을 보여 줄 이름으로 바꾼다 (공식 이름). 코드 블록 안은 그대로다.
+ * - roster: 작품의 화자 명단(speakerRoster). 화면과 같은 표시만 이름으로 바꾸게 화면에 넘기는 명단과 같은 것을 넘긴다.
  */
-export function speakerMarkersToNames(text: string, rename: (name: string) => string = (name) => name) {
+export function speakerMarkersToNames(
+  text: string,
+  rename: (name: string) => string = (name) => name,
+  roster?: SpeakerRoster | null,
+) {
   if (!text.includes("@")) return text;
+  const known = rosterKeys(roster);
   let fenced = false;
   let pending: string | undefined;
   const lines: string[] = [];
   for (const line of text.split("\n")) {
     const fence = FENCE_RE.test(line);
     if (fence) fenced = !fenced;
-    const marks = fenced || fence ? [] : marksIn(line, NO_ROSTER);
+    const marks = fenced || fence ? [] : marksIn(line, known);
     if (!marks.length) {
       if (pending !== undefined && line.trim() && !fenced && !fence) {
         const indent = line.slice(0, line.length - line.trimStart().length);
@@ -359,9 +411,9 @@ export function speakerMarkersToNames(text: string, rename: (name: string) => st
  * 인물 카드가 있는 작품의 답변 글을 모델·요약에 넘길 글로: 화자 표시를 `공식 이름: ` 으로 바꾼다.
  * 인물 카드가 없는 작품(빈 명단)은 글을 그대로 돌려준다.
  */
-export function castNamedText(text: string, cast: readonly Named[] | null | undefined) {
+export function castNamedText(text: string, cast: readonly Named[] | null | undefined, mainName?: string | null) {
   if (!cast?.length) return text;
-  return speakerMarkersToNames(text, (name) => findCastMember(cast, name)?.name ?? name.trim());
+  return speakerMarkersToNames(text, (name) => findCastMember(cast, name)?.name ?? name.trim(), speakerRoster(cast, mainName));
 }
 
 export type ResolvedSpeaker = {

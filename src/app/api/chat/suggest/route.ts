@@ -54,7 +54,7 @@ export async function POST(req: Request) {
     // 캐릭터 답변의 화자 표시(@이름@)는 `이름: ` 으로 바꿔 넘긴다 (보조 모델이 표시를 따라 쓰지 않고 누가 한 말인지 읽게).
     .map((t) => {
       const content = stripStatusWindow(t.content.replace(/<status[^>]*>/g, "")).text.trim();
-      return t.role === "user" ? `${persona.name}: ${content}` : `${character.name}: ${castNamedText(content, character.cast)}`;
+      return t.role === "user" ? `${persona.name}: ${content}` : `${character.name}: ${castNamedText(content, character.cast, character.name)}`;
     })
     .join("\n\n");
 

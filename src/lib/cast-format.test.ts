@@ -5,7 +5,9 @@ import {
   canonicalCastNames,
   castAttr,
   castNamedText,
+  decodeSpeakerMarks,
   dropPartialSpeakerMarker,
+  encodeSpeakerMarks,
   hasSpeakerMarker,
   castCardChars,
   cleanCastName,
@@ -318,12 +320,41 @@ describe("말풍선 밖으로 나가는 글 (복사·저장·요약)", () => {
     assert.equal(hasSpeakerMarker('*웃는다.* @민재@ "안녕"'), true);
     assert.equal(hasSpeakerMarker("```\n@민재@ 코드\n```"), false);
     assert.equal(hasSpeakerMarker("a@b.com"), false);
-    assert.deepEqual(splitSpeakerMarks('*a* @민재@ "b"'), ["*a* ", { speaker: "민재" }, '"b"']);
+    // 렌더러는 줄 전체로 정해 고정한 표시만 읽는다 (encodeSpeakerMarks).
+    assert.deepEqual(splitSpeakerMarks(encodeSpeakerMarks('*a* @민재@ "b"')), ["*a* ", { speaker: "민재" }, '"b"']);
+    assert.deepEqual(splitSpeakerMarks('*a* @민재@ "b"'), ['*a* @민재@ "b"']);
     assert.deepEqual(splitSpeakerMarks("표시 없음"), ["표시 없음"]);
     assert.equal(dropPartialSpeakerMarker('"안녕"\n@민'), '"안녕"\n');
     assert.equal(dropPartialSpeakerMarker('"안녕" @'), '"안녕" ');
     assert.equal(dropPartialSpeakerMarker('"안녕" @민재@'), '"안녕" @민재@');
     assert.equal(dropPartialSpeakerMarker("메일 a@b"), "메일 a@b");
+  });
+});
+
+describe("화자 명단으로 읽기 (렌더러·복사·요약)", () => {
+  const roster = speakerRoster(cast, "하준");
+
+  it("렌더러용 고정: 명단에 있으면 지문 앞·공백 든 이름도, 메일·아이디·인라인 코드는 그대로", () => {
+    const enc = (t: string, r = roster) => splitSpeakerMarks(encodeSpeakerMarks(t, r));
+    assert.deepEqual(enc('@민재@ *고개를 든다* "대사"'), [{ speaker: "민재" }, '*고개를 든다* "대사"']);
+    assert.deepEqual(enc('@민재@ *고개를 든다* "대사"', []), ['@민재@ *고개를 든다* "대사"']);
+    assert.deepEqual(enc('@민재 선배@ *웃는다* "응"'), [{ speaker: "민재 선배" }, '*웃는다* "응"']);
+    assert.deepEqual(enc('@민재 선배@ "응"', []), ['@민재 선배@ "응"']);
+    assert.deepEqual(enc('@minjae_01 말고 help@areun.ai @서윤@ "응"'), ["@minjae_01 말고 help@areun.ai ", { speaker: "서윤" }, '"응"']);
+    assert.deepEqual(enc('"`@민재@` 코드"'), ['"`@민재@` 코드"']);
+    assert.deepEqual(enc("```\n@민재@ \"코드\"\n```"), ["```\n@민재@ \"코드\"\n```"]);
+    // 되돌리면 원문과 같다.
+    const text = '*웃는다.* @재@ "가자."\n@서윤@\n"응" help@areun.ai';
+    assert.equal(decodeSpeakerMarks(encodeSpeakerMarks(text, roster)), text);
+  });
+
+  it("복사·요약도 같은 명단으로: 지문 앞 표시도 이름으로, 명단 없으면 대사 바로 앞만", () => {
+    assert.equal(speakerMarkersToNames('@민재@ *고개를 든다* "대사"', undefined, roster), '민재: *고개를 든다* "대사"');
+    assert.equal(speakerMarkersToNames('@민재@ *고개를 든다* "대사"'), '@민재@ *고개를 든다* "대사"');
+    assert.equal(castNamedText('@재@ *웃는다* "가자." @하준@ "응"', cast, "하준"), '민재: *웃는다* "가자." 하준: "응"');
+    assert.equal(castNamedText('@minjae_01 계정이야. @재@ "가자."', cast, "하준"), '@minjae_01 계정이야. 민재: "가자."');
+    assert.equal(hasSpeakerMarker('@민재@ *고개를 든다*', roster), true);
+    assert.equal(hasSpeakerMarker('@민재@ *고개를 든다*'), false);
   });
 });
 

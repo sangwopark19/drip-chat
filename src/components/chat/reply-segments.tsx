@@ -2,7 +2,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 import { AvatarImg } from "@/components/common/avatar-img";
-import { stripSpeakerMarkers } from "@/lib/cast-format";
+import { stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
 import type { BodyImages } from "@/lib/chat-markdown";
 import { bubbleInlines, groupSegments, segmentReply, type ChatSegment } from "@/lib/chat-segments";
 import { cn } from "@/lib/utils";
@@ -141,7 +141,7 @@ export function ReplySegments({
 
 /**
  * 대화방 첫 대사 (첫 메시지). 채팅 모드면 답변과 같이 지문·대사를 나누고, 소설 모드나 표시 없는 글이면 말풍선 하나(소설 모드는 말풍선 없이).
- * resolveSpeaker를 넘기면(인물 카드가 있는 작품) 제작자가 첫 대사에 적은 화자 표시를 답변처럼 읽고, 소설 모드에서는 표시를 지운다.
+ * resolveSpeaker·speakerRoster를 넘기면(인물 카드가 있는 작품) 제작자가 첫 대사에 적은 화자 표시를 답변처럼 읽고, 소설 모드에서는 표시를 지운다.
  * 표시 없는 대사는 name·avatarUrl(시작 설정의 첫 대사 화자, 없으면 캐릭터 본인)로 그린다.
  */
 export function OpeningReply({
@@ -152,6 +152,7 @@ export function OpeningReply({
   textClassName,
   images,
   resolveSpeaker,
+  speakerRoster,
 }: {
   text: string;
   name: string;
@@ -160,8 +161,10 @@ export function OpeningReply({
   textClassName?: string;
   images?: BodyImages;
   resolveSpeaker?: ResolveSpeaker;
+  /** 화자 표시를 읽을 명단(speakerRoster(cast, 캐릭터 이름)) */
+  speakerRoster?: SpeakerRoster;
 }) {
-  const speakers = Boolean(resolveSpeaker);
+  const speakers = resolveSpeaker ? (speakerRoster ?? []) : null;
   const segments = storyMode ? null : segmentReply(text, { images, speakers });
   if (segments)
     return <ReplySegments segments={segments} character={{ name, imageUrl: avatarUrl }} resolveSpeaker={resolveSpeaker} textClassName={textClassName} />;
@@ -171,7 +174,7 @@ export function OpeningReply({
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <span className="text-sm font-semibold">{name}</span>
         <div className={cn(!storyMode && "rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border")}>
-          <MessageBody text={speakers ? stripSpeakerMarkers(text) : text} className={textClassName} images={images} />
+          <MessageBody text={speakers ? stripSpeakerMarkers(text, speakers) : text} className={textClassName} images={images} />
         </div>
       </div>
     </div>

@@ -95,7 +95,7 @@ export async function POST(req: Request) {
         details: character.details,
         // 본문 이미지 코드·표 기호는 그림 묘사에 필요 없다.
         // 대사 앞 화자 표시는 `이름: ` 으로 바꿔 누가 말하는 장면인지 남긴다.
-        scene: plainText(castNamedText(scene, character.cast)),
+        scene: plainText(castNamedText(scene, character.cast, character.name)),
         photo: meta.photo,
         gender: character.details.gender,
         explicit,
