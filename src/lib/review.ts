@@ -2,9 +2,10 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { characterUpdates, characters, follows, user, type CharacterDetails } from "@/db/schema";
+import { characterUpdates, characters, follows, user, type CharacterChatSettings, type CharacterDetails } from "@/db/schema";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
+import { creatorCommands } from "@/lib/chat-commands";
 import { notify, type NotifyInput } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
 
@@ -64,6 +65,8 @@ type ReviewTarget = {
   keywordBooks: { title?: string; keywords: string[]; content: string }[];
   creatorComment: string;
   isAdult: boolean;
+  /** 채팅 설정: 제작자 단축어처럼 대화에 지시로 들어가거나 독자에게 보이는 글도 심사한다 */
+  chatSettings: CharacterChatSettings;
 };
 
 export function reviewText(c: ReviewTarget) {
@@ -77,6 +80,10 @@ export function reviewText(c: ReviewTarget) {
     .map((s, i) => [`#${i + 1} ${s.title}`, s.situation, s.firstMessage, s.playGuide, ...(s.replySuggestions ?? [])].filter(Boolean).join("\n"))
     .join("\n\n");
   const lore = c.keywordBooks.map((b, i) => `#${i + 1} ${b.title ?? ""} [${b.keywords.join(", ")}]\n${b.content}`).join("\n");
+  // 제작자 단축어: 설명은 독자의 "/" 목록에 보이고, 지시는 그 답변의 특별 지시로 모델에 들어간다. 대화에 쓰이는 정리된 값으로 본다.
+  const commands = creatorCommands(c.chatSettings)
+    .map((cmd, i) => [`#${i + 1} /${cmd.name}`, cmd.description && `description: ${cmd.description}`, `instruction: ${cmd.instruction}`].filter(Boolean).join("\n"))
+    .join("\n\n");
   const body = [
     `[name] ${c.name}`,
     `[adult-only] ${c.isAdult ? "yes" : "no"}`,
@@ -86,6 +93,7 @@ export function reviewText(c: ReviewTarget) {
     scenarios ? `[starting scenarios]\n${scenarios}` : "",
     lore ? `[lorebook]\n${lore}` : "",
     c.creatorComment ? `[creator comment]\n${c.creatorComment}` : "",
+    commands ? `[creator commands]\n${commands}` : "",
   ]
     .filter(Boolean)
     .join("\n\n")
@@ -147,6 +155,7 @@ export async function reviewCharacter(characterId: string, opts: { announce?: bo
     eq(characters.visibility, c.visibility), eq(characters.isAdult, c.isAdult), eq(characters.name, c.name),
     eq(characters.description, c.description), eq(characters.systemPrompt, c.systemPrompt), eq(characters.details, c.details),
     eq(characters.scenarios, c.scenarios), eq(characters.keywordBooks, c.keywordBooks), eq(characters.creatorComment, c.creatorComment),
+    eq(characters.chatSettings, c.chatSettings),
   );
   if (verdict?.pass) {
     const updated = await db
