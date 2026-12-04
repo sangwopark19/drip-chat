@@ -424,6 +424,29 @@ test("퍼스트페이 조회의 선택 필드는 거래 상태와 잔액으로 �
   await assert.rejects(firstPayRefundedAmount(order), /원거래/);
   mock({ replyCode: "P502" });
   await assert.rejects(firstPayRefundedAmount(order), /원거래/);
+  // 금액 필드는 문서상 모두 선택 항목이다. 금액이 없으면 전액 승인·전액 취소 상태만 믿고, 부분 취소는 거절한다.
+  const bare = { mxId: "testcorp", mxIssueNo: order.id, mxIssueDate: firstPayIssueDate(order.createdAt), replyCode: "0000" };
+  const only = (patch: Record<string, unknown>) => {
+    globalThis.fetch = async () => Response.json({ code: "200", data: { ...bare, ...patch } });
+  };
+  only({ transaction: "APPROVED" });
+  assert.equal(await firstPayRefundedAmount(order), 0);
+  only({ transaction: "approval", amount: "5,000" });
+  assert.equal(await firstPayRefundedAmount(order), 0);
+  only({ transaction: "CANCELLED" });
+  assert.equal(await firstPayRefundedAmount(order), 5000);
+  only({ transaction: "CANCELLED", totalAmount: 5000, cancelAmount: "", remainAmount: null });
+  assert.equal(await firstPayRefundedAmount(order), 5000);
+  only({ transaction: "PARTIAL_CANCELLED" });
+  await assert.rejects(firstPayRefundedAmount(order), /대조/);
+  only({ transaction: "APPROVED", totalAmount: 4900 });
+  await assert.rejects(firstPayRefundedAmount(order), /대조/);
+  only({ transaction: "ISSUED" });
+  await assert.rejects(firstPayRefundedAmount(order), /대조/);
+  only({ transaction: "APPROVED", cancelAmount: "1,000", remainAmount: "4,000", totalAmount: "5,000" });
+  await assert.rejects(firstPayRefundedAmount(order), /대조/);
+  only({ transaction: "PARTIAL_CANCELLED", cancelAmount: "1,000", remainAmount: "4,000", totalAmount: "5,000" });
+  assert.equal(await firstPayRefundedAmount(order), 1000);
 });
 
 test("기한 경과 일반 환불은 수수료 차감 후 금액만 카드에서 취소하고 원금에 해당하는 크라운을 회수한다", async () => {
