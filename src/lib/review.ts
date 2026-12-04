@@ -1,12 +1,13 @@
 import "server-only";
-import { and, eq } from "drizzle-orm";
+import { and, eq, exists, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { characterUpdates, characters, follows, user, type CharacterDetails } from "@/db/schema";
+import { characterUpdates, characters, follows, user, worlds, type CharacterDetails } from "@/db/schema";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
 import { notify, type NotifyInput } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
+import { loadLinkedWorld } from "@/lib/worlds/linked";
 
 /*
  * 캐릭터 등록 심사.
@@ -66,7 +67,12 @@ type ReviewTarget = {
   cast?: { name: string; aliases: string[]; role: string; profile: string; speech: string; relations: string }[] | null;
   creatorComment: string;
   isAdult: boolean;
+  /** 연결한 세계관 (lib/worlds). 세계관 글·로어북도 이 작품의 프롬프트에 들어가므로 함께 심사한다 */
+  world?: { name: string; prompt: string; keywordBooks: { title?: string; keywords: string[]; content: string }[] } | null;
 };
+
+const loreText = (books: { title?: string; keywords: string[]; content: string }[]) =>
+  books.map((b, i) => `#${i + 1} ${b.title ?? ""} [${b.keywords.join(", ")}]\n${b.content}`).join("\n");
 
 export function reviewText(c: ReviewTarget) {
   // 새 상세 정보의 칩 목록(직업·관심사 등)은 쉼표로 잇는다. 이전 형식(문자열)도 그대로 읽는다.
@@ -78,7 +84,8 @@ export function reviewText(c: ReviewTarget) {
   const scenarios = c.scenarios
     .map((s, i) => [`#${i + 1} ${s.title}`, s.situation, s.firstMessage, s.playGuide, ...(s.replySuggestions ?? [])].filter(Boolean).join("\n"))
     .join("\n\n");
-  const lore = c.keywordBooks.map((b, i) => `#${i + 1} ${b.title ?? ""} [${b.keywords.join(", ")}]\n${b.content}`).join("\n");
+  const lore = loreText(c.keywordBooks);
+  const worldLore = c.world ? loreText(c.world.keywordBooks) : "";
   const cast = (c.cast ?? [])
     .map((m, i) => [`#${i + 1} ${m.name}${m.aliases.length ? ` (${m.aliases.join(", ")})` : ""}`, m.role, m.profile, m.speech, m.relations].filter(Boolean).join("\n"))
     .join("\n\n");
@@ -87,9 +94,11 @@ export function reviewText(c: ReviewTarget) {
     `[adult-only] ${c.isAdult ? "yes" : "no"}`,
     `[description]\n${c.description}`,
     details ? `[details]\n${details}` : "",
+    c.world?.prompt.trim() ? `[shared world setting: ${c.world.name}]\n${c.world.prompt}` : "",
     `[character prompt]\n${c.systemPrompt}`,
     scenarios ? `[starting scenarios]\n${scenarios}` : "",
     lore ? `[lorebook]\n${lore}` : "",
+    worldLore ? `[shared world lorebook: ${c.world?.name ?? ""}]\n${worldLore}` : "",
     cast ? `[cast cards]\n${cast}` : "",
     c.creatorComment ? `[creator comment]\n${c.creatorComment}` : "",
   ]
@@ -140,13 +149,35 @@ export async function judgeCharacter(c: ReviewTarget, usage: UsageScope = {}): P
 /**
  * 심사 대기 중인 캐릭터를 자동 심사한다.
  * announce=true면 승인 즉시 팔로워에게 새 캐릭터 소식을 보낸다(처음 전체 공개될 때).
+ * judge는 판정 함수를 바꿔 끼우는 자리다(테스트에서 심사 도중 내용이 바뀌는 상황을 만든다). 기본은 보조 모델 판정.
  */
-export async function reviewCharacter(characterId: string, opts: { announce?: boolean } = {}) {
+export async function reviewCharacter(characterId: string, opts: { announce?: boolean; judge?: typeof judgeCharacter } = {}) {
   const [c] = await db.select().from(characters).where(eq(characters.id, characterId));
   if (!c || c.status !== "published" || c.reviewStatus !== "pending") return c?.reviewStatus ?? null;
 
+  // 연결한 세계관의 글·로어북도 이 작품의 프롬프트에 들어가므로 함께 심사한다.
+  const world = await loadLinkedWorld(c);
   // 자동 심사도 보조 모델 비용이 드므로 제작자별 하루 한도를 넘으면 운영자 확인으로 넘긴다.
-  const verdict = (await allowFeature(c.creatorId, "review")) ? await judgeCharacter(c, { userId: c.creatorId, characterId: c.id }) : null;
+  const verdict = (await allowFeature(c.creatorId, "review"))
+    ? await (opts.judge ?? judgeCharacter)({ ...c, world }, { userId: c.creatorId, characterId: c.id })
+    : null;
+  // 심사한 세계관 그대로일 때만 판정을 쓴다. 심사하는 동안 세계관을 고치거나 다른 세계관으로 바꿨으면 그 변경이 다시 심사를 건다.
+  const sameWorld =
+    world && c.worldId
+      ? exists(
+          db
+            .select({ id: worlds.id })
+            .from(worlds)
+            .where(
+              and(
+                eq(worlds.id, c.worldId),
+                eq(worlds.name, world.name),
+                eq(worlds.prompt, world.prompt),
+                eq(worlds.keywordBooks, world.keywordBooks),
+              ),
+            ),
+        )
+      : undefined;
   // 심사가 진행되는 동안 다시 등록한 작품에는 이전 판정을 쓰지 않는다. 좋아요·조회수 변경은 심사와 독립적이다.
   const sameSubmission = and(
     eq(characters.id, characterId), eq(characters.status, "published"), eq(characters.reviewStatus, "pending"),
@@ -154,6 +185,7 @@ export async function reviewCharacter(characterId: string, opts: { announce?: bo
     eq(characters.description, c.description), eq(characters.systemPrompt, c.systemPrompt), eq(characters.details, c.details),
     eq(characters.scenarios, c.scenarios), eq(characters.keywordBooks, c.keywordBooks), eq(characters.cast, c.cast),
     eq(characters.creatorComment, c.creatorComment),
+    c.worldId ? eq(characters.worldId, c.worldId) : isNull(characters.worldId), sameWorld,
   );
   if (verdict?.pass) {
     const updated = await db

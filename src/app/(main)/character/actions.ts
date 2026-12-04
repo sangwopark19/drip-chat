@@ -32,6 +32,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { announceUpdate, reviewCharacter } from "@/lib/review";
 import { getCurrentUser } from "@/lib/session";
 import { draftImageUrls, droppedUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
+import { ownsWorld } from "@/lib/worlds/linked";
 import {
   changedFields,
   checkDraft,
@@ -184,6 +185,11 @@ export async function saveCharacter(
     validModelId(draft.recommendedModel),
     validCategoryId(draft.categoryId),
   ]);
+  // 세계관은 이 작품 제작자의 것만 연결한다. 지워졌거나 남의 세계관이면 조용히 풀지 않고 다시 고르게 한다.
+  if (draft.worldId && !(await ownsWorld(ownerId, draft.worldId))) {
+    const message = "연결한 세계관을 찾을 수 없어요. 캐릭터 설정에서 세계관을 다시 골라 주세요";
+    return { ok: false, error: message, problems: [{ tab: "details", message }] };
+  }
   // 공개 여부를 아직 고르지 않은 초안('')은 지금 값을 둔다 (새 캐릭터는 컬럼 기본값).
   const visibility = draft.visibility || existing?.visibility || null;
 
@@ -234,6 +240,7 @@ export async function saveCharacter(
     scenarios,
     keywordBooks: storedKeywordBooks(draft.keywordBooks),
     cast: storedCast(draft.cast, draft.images),
+    worldId: draft.worldId,
     categoryId,
     pairing: pairingFromTaxonomy(categoryId, draft.tags),
     ...(visibility ? { visibility } : {}),

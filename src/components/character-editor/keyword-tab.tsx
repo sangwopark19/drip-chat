@@ -22,7 +22,12 @@ const LorebookImportDialog = dynamic(() => import("./lorebook-import-dialog").th
 const LIMIT_MIN = DRAFT_LIMITS.lorebookLimitMin;
 const COUNT_TOOLTIP = `작품에 최대 ${KEYWORD_BOOKS_MAX}개를 보관해요. 답변에는 키워드가 일치한 항목을 기본 ${LIMIT_MIN}개까지 적용해요. 이용자가 개수를 늘릴 수 있는 범위를 정해 주세요.`;
 
-export function KeywordTab({ draft, update, problems, characterId }: TabProps & { characterId?: string }) {
+/**
+ * scope="world": 세계관 로어북 편집(components/worlds/world-editor.tsx). 항목 편집·검색·불러오기는 같고,
+ * 작품마다 정하는 설정(답변당 적용 상한·이번 사용자 메시지 우선)은 보여 주지 않는다.
+ */
+export function KeywordTab({ draft, update, problems, characterId, scope = "work" }: TabProps & { characterId?: string; scope?: "work" | "world" }) {
+  const world = scope === "world";
   const books = draft.keywordBooks;
   const full = books.length >= KEYWORD_BOOKS_MAX;
   const lorebookMax = Math.min(LOREBOOK_MAX_LIMIT, Math.max(LIMIT_MIN, draft.chatSettings.lorebookMax ?? LIMIT_MIN));
@@ -155,13 +160,15 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[15px] font-semibold">로어북</h2>
+          <h2 className="text-[15px] font-semibold">{world ? "세계관 로어북" : "로어북"}</h2>
           <span className="text-xs tabular-nums text-muted-foreground">
             {books.length}/{KEYWORD_BOOKS_MAX}
           </span>
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          세계관 또는 추가 내용을 기록해 두면 캐릭터나 이용자가 특정 키워드를 언급 시, 자동으로 관련 내용을 제공해요
+          {world
+            ? "이 세계관을 연결한 모든 작품에서 키워드가 나오면 함께 불러와요. 작품 로어북 뒤에 이어서, 작품의 적용 개수 안에서 골라요"
+            : "세계관 또는 추가 내용을 기록해 두면 캐릭터나 이용자가 특정 키워드를 언급 시, 자동으로 관련 내용을 제공해요"}
         </p>
       </div>
 
@@ -177,7 +184,7 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
         </Button>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card/60 p-4">
+      {!world && <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card/60 p-4">
         <Field
           label="답변당 적용 상한"
           info={COUNT_TOOLTIP}
@@ -217,13 +224,13 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
             </Button>
           </div>
         </Field>
-      </div>
+      </div>}
 
-      <div className="flex items-center justify-between gap-3">
+      {!world && <div className="flex items-center justify-between gap-3">
         <Label htmlFor="lore-direct">이번 사용자 메시지의 키워드 우선</Label>
         <Switch id="lore-direct" checked={Boolean(draft.chatSettings.prioritizeUserKeywords)}
           onCheckedChange={on => update(d => ({ chatSettings: { ...d.chatSettings, prioritizeUserKeywords: on } }))} />
-      </div>
+      </div>}
       {books.length > 0 && <Input type="search" aria-label="로어북 검색" placeholder="제목·키워드·본문 검색" value={search} onChange={e => setSearch(e.target.value)} />}
       {books.length > 0 && (
         <div ref={listRef} className="flex flex-col gap-3">

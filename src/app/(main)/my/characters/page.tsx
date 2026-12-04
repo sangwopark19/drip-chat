@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
-import { Plus } from "lucide-react";
+import { Globe, Plus } from "lucide-react";
 import { DraftSnapshotList } from "@/components/my-characters/draft-snapshot-list";
 import { MyCharacterList, MyCharacterTabs } from "@/components/my-characters/my-character-list";
 import { parseSort, parseTab, type MyCharacterTab } from "@/components/my-characters/options";
@@ -19,11 +19,18 @@ export default function MyCharactersPage({ searchParams }: PageProps<"/my/charac
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-xl font-bold">내 캐릭터</h1>
-        <Button asChild className="bg-brand h-9 rounded-xl px-3.5 font-semibold text-white">
-          <Link href="/character/new">
-            <Plus /> 캐릭터 만들기
-          </Link>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button asChild variant="outline" className="h-9 rounded-xl px-3.5 font-semibold">
+            <Link href="/my/worlds">
+              <Globe /> 내 세계관
+            </Link>
+          </Button>
+          <Button asChild className="bg-brand h-9 rounded-xl px-3.5 font-semibold text-white">
+            <Link href="/character/new">
+              <Plus /> 캐릭터 만들기
+            </Link>
+          </Button>
+        </div>
       </div>
       <Suspense fallback={<MyCharactersSkeleton />}>
         <MyCharacters searchParams={searchParams} />
