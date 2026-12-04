@@ -447,6 +447,12 @@ test("퍼스트페이 조회의 선택 필드는 거래 상태와 잔액으로 �
   await assert.rejects(firstPayRefundedAmount(order), /대조/);
   only({ transaction: "PARTIAL_CANCELLED", cancelAmount: "1,000", remainAmount: "4,000", totalAmount: "5,000" });
   assert.equal(await firstPayRefundedAmount(order), 1000);
+  // 운영계 실응답(2026-12-04). 승인 상태인데 취소액 = 결제액이고, 취소가 P568로 거절된 뒤에는 상태만 CANCELLED로 바뀌고
+  // replyCode에 마지막 거래 응답이 실렸다. 실제 취소 여부를 알 수 없으니 자동 판정하지 않는다(관리자 직접 확인).
+  only({ transaction: "APPROVED", amount: 5000, totalAmount: 5000, cancelAmount: 5000, remainAmount: 0 });
+  await assert.rejects(firstPayRefundedAmount(order), /대조/);
+  only({ transaction: "CANCELLED", amount: 5000, totalAmount: 5000, cancelAmount: 5000, remainAmount: 0, replyCode: "P568" });
+  await assert.rejects(firstPayRefundedAmount(order), /원거래/);
 });
 
 test("기한 경과 일반 환불은 수수료 차감 후 금액만 카드에서 취소하고 원금에 해당하는 크라운을 회수한다", async () => {
