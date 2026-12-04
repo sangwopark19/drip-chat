@@ -196,7 +196,7 @@ export type CharacterImage = {
  * 칩 목록은 이전 문자열 항목(job·likes·dislikes·interests)과 키를 나눠, 이전 코드로 되돌려도 깨지지 않게 했다.
  */
 export type CharacterDetails = {
-  /** 캐릭터 정보 (300자) */
+  /** 캐릭터 정보 (1,000자). 캐릭터 페이지 작품 소개에 소개와 이어 보인다. AI에는 보내지 않는다 */
   info?: string;
   height?: string;
   weight?: string;
@@ -204,7 +204,10 @@ export type CharacterDetails = {
   interestTags?: string[];
   likeTags?: string[];
   dislikeTags?: string[];
-  /** 첫 대화 날짜·장소. 저장할 때 시작 상황마다 같은 값을 넣어 채팅 상태줄이 쓴다 */
+  /**
+   * 첫 대화 날짜·장소 (2026-10-30~12 형식). 지금은 시작 상황마다 저장하고(StartingScenario.date·location), 이 값은 기본 시작 설정 값을
+   * 그대로 둔다(이전 코드 호환). 날짜·장소 키가 없는 예전 임시 저장을 불러올 때 시작 설정을 채운다
+   */
   date?: string;
   location?: string;
   /**
@@ -230,7 +233,7 @@ export type StartingScenario = {
   situation: string;
   /** 캐릭터의 첫 대사 */
   firstMessage: string;
-  /** 시작 날짜/시간 표시 (2026-10-30부터 캐릭터 상세 정보의 날짜를 저장할 때 넣는다) */
+  /** 시작 날짜·시간 (AI 시작 시점, 첫 답변의 날짜·장소 칩). 2026-12부터 시작 설정마다 따로 정한다 */
   date: string;
   location: string;
   /** 사용자에게 보여주는 플레이 가이드 */
