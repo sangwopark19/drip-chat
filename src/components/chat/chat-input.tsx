@@ -15,10 +15,11 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { parseShortcut, SHORTCUTS, type Shortcut } from "@/lib/chat-format";
+import type { PublicCommand } from "@/lib/chat-commands";
 import { CHAT_MESSAGE_MAX, LOREBOOK_EXTRA_COST, LOREBOOK_FREE_ENTRIES, OUTPUT_TOKEN_UNIT, POINT_NAME, THINKING_BASE_TOKENS } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
+import { CommandNotice, useCommandPalette } from "./command-palette";
 import { costLabel, ModelPicker } from "./model-picker";
 import type { ChatModelInfo, ChatPass } from "./types";
 
@@ -67,55 +68,27 @@ type Props = {
   /** 이번 답변 장면 이미지 토글. 채팅 이미지가 꺼졌거나 자동 생성·본문 장면 이미지가 켜져 있으면 null */
   image: { on: boolean; cost: number } | null;
   onImageChange: (on: boolean) => void;
+  /** 이 작품 단축어 ("/" 목록에서 기본 단축어 위에 보여 준다) */
+  commands: PublicCommand[];
 };
 
 /** 입력창: 단축어(/) 팔레트, 빈 입력 이어쓰기, 이번 답변 이미지 토글, 모델·예상 차감 표시 */
 export function ChatInput(props: Props) {
   const { input, setInput, busy, disabled } = props;
-  const [paletteIndex, setPaletteIndex] = useState(0);
-  const [paletteDismissed, setPaletteDismissed] = useState(false);
-  /** 단축어 버튼으로 연 팔레트 (입력과 상관없이 전체 목록) */
-  const [forced, setForced] = useState(false);
   const [confirmContinue, setConfirmContinue] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  // 입력 맨 앞이 "/"로 시작하고 아직 단축어를 고르지 않았으면 팔레트를 연다.
-  const typed = input.trimStart();
-  const current = parseShortcut(input).shortcut;
-  const query = !current && typed.startsWith("/") && !/\s/.test(typed) ? typed.slice(1).toLowerCase() : null;
-  const options: Shortcut[] = forced
-    ? [...SHORTCUTS]
-    : query === null
-      ? []
-      : SHORTCUTS.filter((s) => !query || s.command.slice(1).toLowerCase().includes(query) || s.label.includes(query));
-  const paletteOpen = (forced || !paletteDismissed) && options.length > 0 && !disabled;
-
-  const choose = (shortcut: Shortcut) => {
-    // 한 메시지에 단축어는 하나만: 이미 쓴 단축어나 입력 중인 "/..."를 바꿔 끼운다.
-    const { rest } = parseShortcut(input);
-    const body = current ? rest : typed.startsWith("/") && !/\s/.test(typed) ? "" : input.trim();
-    setInput(`${shortcut.command} ${body}`.trimEnd() + " ");
-    setPaletteIndex(0);
-    setForced(false);
-    textareaRef.current?.focus();
-  };
+  // 입력 맨 앞이 "/"로 시작하고 아직 단축어를 고르지 않았으면 팔레트를 연다 (이 작품 단축어 → 기본 단축어).
+  const palette = useCommandPalette({ input, setInput, commands: props.commands, disabled, textareaRef });
 
   const submit = () => {
     if (busy || disabled) return;
     const value = input.trim();
     if (!value) return setConfirmContinue(true);
-    if (parseShortcut(value).multiple) return void toast.error("단축어는 한 메시지에 하나만 쓸 수 있어요");
+    if (palette.multiple) return void toast.error("단축어는 한 메시지에 하나만 쓸 수 있어요");
     if (value.length > CHAT_MESSAGE_MAX) {
       return void toast.error(`${(value.length - CHAT_MESSAGE_MAX).toLocaleString()}자를 줄여야 보낼 수 있어요`);
     }
     props.onSend(value);
-  };
-
-  const openPalette = () => {
-    if (current) return void toast.message("단축어는 한 메시지에 하나만 쓸 수 있어요", { description: "입력 맨 앞의 단축어를 지우고 다시 골라 주세요." });
-    setPaletteIndex(0);
-    setForced(true);
-    textareaRef.current?.focus();
   };
 
   const over = input.length > CHAT_MESSAGE_MAX;
@@ -139,40 +112,9 @@ export function ChatInput(props: Props) {
         )}
 
         <div className="relative flex flex-col gap-2 rounded-2xl border border-border bg-card p-2 focus-within:border-primary/50">
-          {paletteOpen && (
-            <div
-              role="listbox"
-              aria-label="단축어"
-              className="absolute inset-x-0 bottom-full mb-2 overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg"
-            >
-              <p className="px-2.5 pb-1 pt-1.5 text-[11px] text-muted-foreground">단축어 · 한 메시지에 하나만 쓸 수 있어요</p>
-              {options.map((s, i) => (
-                <button
-                  key={s.command}
-                  type="button"
-                  role="option"
-                  aria-selected={i === paletteIndex}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choose(s)}
-                  className={cn(
-                    "flex w-full flex-col items-start rounded-lg px-2.5 py-2 text-left",
-                    i === paletteIndex ? "bg-accent" : "hover:bg-accent/60",
-                  )}
-                >
-                  <span className="text-sm font-medium">
-                    {s.label} <span className="ml-1 text-xs font-normal text-muted-foreground">{s.command}</span>
-                  </span>
-                  <span className="text-xs text-muted-foreground">{s.description}</span>
-                </button>
-              ))}
-            </div>
-          )}
+          {palette.list}
 
-          {current && (
-            <div className="flex items-center gap-1.5 px-1 text-[11px] text-primary">
-              <Slash className="size-3" /> {current.label} 단축어가 이번 답변에 적용돼요
-            </div>
-          )}
+          <CommandNotice command={palette.current} />
           {props.image?.on && (
             <div className="flex items-center gap-1.5 px-1 text-[11px] text-primary">
               <ImagePlus className="size-3" /> 이번 답변 장면을 이미지로 함께 만들어요 ({costLabel(props.image.cost)})
@@ -201,31 +143,11 @@ export function ChatInput(props: Props) {
               disabled={disabled}
               onChange={(e) => {
                 setInput(e.target.value);
-                setPaletteDismissed(false);
-                setForced(false);
-                setPaletteIndex(0);
+                palette.onInputChange();
               }}
-              onBlur={() => setForced(false)}
+              onBlur={palette.onBlur}
               onKeyDown={(e) => {
-                if (paletteOpen) {
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    return setPaletteIndex((i) => (i + 1) % options.length);
-                  }
-                  if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    return setPaletteIndex((i) => (i - 1 + options.length) % options.length);
-                  }
-                  if ((e.key === "Enter" || e.key === "Tab") && !e.nativeEvent.isComposing) {
-                    e.preventDefault();
-                    return choose(options[Math.min(paletteIndex, options.length - 1)]);
-                  }
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    setForced(false);
-                    return setPaletteDismissed(true);
-                  }
-                }
+                if (palette.onKeyDown(e)) return;
                 if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
                   submit();
@@ -272,7 +194,7 @@ export function ChatInput(props: Props) {
               className="h-8 shrink-0 rounded-full px-2 text-xs"
               disabled={disabled}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={openPalette}
+              onClick={palette.openPalette}
               aria-label="단축어"
             >
               <Slash className="size-3.5" />

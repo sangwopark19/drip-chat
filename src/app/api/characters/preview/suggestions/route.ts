@@ -2,12 +2,13 @@ import { z } from "zod";
 import { buildSystemPrompt } from "@/lib/ai/prompt";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage } from "@/lib/ai/usage";
+import { withoutCommand } from "@/lib/chat-commands";
 import { withJosa } from "@/lib/josa";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { canPreview, checkDraft, DRAFT_LIMITS } from "@/lib/validation/character";
-import { previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "../preview-draft";
+import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "../preview-draft";
 
 /*
  * 채팅 테스트의 "추천답변" (투킷: AI가 사용자 답변 3개를 만들고, 채팅 테스트 횟수는 줄지 않는다).
@@ -68,7 +69,9 @@ export async function POST(req: Request) {
     persona: { name: userName, description: "" },
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
   });
-  const turns = previewTurns(parsed.data.messages);
+  // 단축어 명령은 채팅 테스트처럼 빼고 본다.
+  const commands = previewCommands(draft);
+  const turns = previewTurns(parsed.data.messages).map((t) => (t.role === "user" ? { ...t, content: withoutCommand(t.content, commands) } : t));
   const transcript = [...(opening ? [{ role: "assistant" as const, content: opening }] : []), ...turns]
     .map((t) => `${t.role === "user" ? userName : draft.name}: ${t.content.replace(/<status[^>]*>/g, "").trim()}`)
     .join("\n\n");
