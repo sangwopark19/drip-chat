@@ -3,19 +3,44 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useChat, type Chat } from "@ai-sdk/react";
 import type { UIMessage } from "ai";
+import { CAST_REASON_LABELS, type CastTrace } from "@/lib/ai/cast";
 import type { LorebookTrace } from "@/lib/ai/prompt";
-
 import { ArrowUp, Asterisk, Loader2, MapPin, Megaphone, PenLine, Pencil, RotateCcw, Smile, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { MessageBody } from "@/components/chat/message-body";
+import { openingCast } from "@/lib/cast-format";
 import { fillPlaceholders, findEmotionImage, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
 import { canPreview, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 
-export type PreviewMessage = UIMessage<{ lorebook: LorebookTrace[] }>;
+export type PreviewMessage = UIMessage<{ lorebook: LorebookTrace[]; cast?: CastTrace[] }>;
+
+/** 한도 때문에 카드를 불러오지 못한 까닭 */
+const CAST_DROP_LABELS = { count: "인원 한도", chars: "글자 수 한도" } as const;
+
+/** 이번 답변에 불러온 인물 카드와 한도 때문에 빠진 인물 (본 채팅과 같은 선택 함수의 결과) */
+function CastTraceNote({ trace }: { trace: CastTrace[] }) {
+  if (!trace.length) return null;
+  const loaded = trace.filter((t) => t.loaded);
+  const dropped = trace.filter((t) => !t.loaded && (t.dropped === "count" || t.dropped === "chars"));
+  return (
+    <div className="flex flex-col gap-0.5 py-1 text-xs leading-relaxed text-muted-foreground">
+      <p>
+        이번 답변에 불러온 인물:{" "}
+        {loaded.length ? loaded.map((t) => `${t.name}(${t.reason ? CAST_REASON_LABELS[t.reason] : "선택됨"})`).join(", ") : "없음"}
+      </p>
+      {dropped.length > 0 && (
+        <p className="text-amber-500">
+          예산 때문에 빠진 인물:{" "}
+          {dropped.map((t) => `${t.name}(${CAST_DROP_LABELS[t.dropped as keyof typeof CAST_DROP_LABELS]})`).join(", ")}
+        </p>
+      )}
+    </div>
+  );
+}
 
 /** 채팅 테스트 입력 글자 수 (투킷 2,000자) */
 const INPUT_MAX = 2000;
@@ -119,6 +144,9 @@ export function PreviewChat({
   const busy = status === "submitted" || status === "streaming";
   const canSend = ready && !limitReached && !busy;
   const mainImage = draft.images[0]?.url;
+  // 시작 설정에서 고른 첫 대사 화자 (인물 카드). 없으면 캐릭터 본인의 말풍선이다.
+  const firstSpeaker = openingCast(scenario, draft.cast).speaker;
+  const firstSpeakerImage = firstSpeaker?.imageId ? draft.images.find((i) => i.id === firstSpeaker.imageId)?.url : undefined;
   const shownSuggestions =
     suggestions && suggestions.at === messages.length && suggestions.scenarioIndex === scenarioIndex && !busy ? suggestions.items : null;
   // 저장소 공개 주소 목록은 서버 설정이라 여기서는 사이트 경로와 에셋 주소만 보여 준다.
@@ -284,10 +312,10 @@ export function PreviewChat({
         </div>
 
         <div className="flex gap-2">
-          <Avatar url={mainImage} name={names.char} />
+          <Avatar url={firstSpeaker ? firstSpeakerImage : mainImage} name={firstSpeaker?.name.trim() || names.char} />
           <div className="flex min-w-0 flex-col gap-1">
-            <span className={cn("text-xs font-medium", draft.name.trim() ? "text-foreground/80" : "text-muted-foreground")}>
-              {draft.name.trim() || "캐릭터 이름"}
+            <span className={cn("text-xs font-medium", firstSpeaker || draft.name.trim() ? "text-foreground/80" : "text-muted-foreground")}>
+              {firstSpeaker?.name.trim() || draft.name.trim() || "캐릭터 이름"}
             </span>
             <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
               {firstMessage ? (
@@ -331,6 +359,7 @@ export function PreviewChat({
                     )}
                   </details>
                 )}
+                {m.metadata?.cast && <CastTraceNote trace={m.metadata.cast} />}
               </div>
             </div>
           );

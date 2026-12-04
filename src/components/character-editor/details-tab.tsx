@@ -1,15 +1,15 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, UsersRound } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { isCustomTemplate, templateLabel, type SystemTemplate } from "@/lib/system-template";
 import { CHARACTER_PROMPT_MAX } from "@/lib/config";
-import { CastCardDialog } from "./cast-card-dialog";
+import { parseCastBlocks } from "@/lib/cast-import";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, type DraftDetails } from "@/lib/validation/character";
 import { AiGenerateButton } from "./ai-generate-button";
@@ -70,8 +70,10 @@ function sanitizeDetails(raw: DraftDetails | undefined): Partial<DraftDetails> {
 }
 
 /** 2. 캐릭터 설정: 시스템 템플릿 + 상세 프롬프트 + 상세 정보 (투킷과 같다) */
-export function DetailsTab({ draft, update, problems }: TabProps) {
+export function DetailsTab({ draft, update, problems, onOpenCast }: TabProps & { onOpenCast: () => void }) {
   const [templateOpen, setTemplateOpen] = useState(false);
+  // 예전 '등장인물 카드 추가' 도우미가 상세 프롬프트 끝에 붙여 둔 블록 (등장인물 탭에서 카드로 옮길 수 있다).
+  const legacyCast = useMemo(() => parseCastBlocks(draft.systemPrompt).length, [draft.systemPrompt]);
   const template = draft.systemTemplate;
   const custom = isCustomTemplate(template);
   const max = CHARACTER_PROMPT_MAX;
@@ -165,7 +167,22 @@ export function DetailsTab({ draft, update, problems }: TabProps) {
         )}
       </div>
 
-      {template === "simulation" && <CastCardDialog prompt={draft.systemPrompt} onAppend={(text) => update({ systemPrompt: text })} />}
+      <button
+        type="button"
+        onClick={onOpenCast}
+        className="flex items-center gap-3 rounded-xl border border-border px-4 py-3.5 text-left transition-colors hover:bg-accent/50"
+      >
+        <UsersRound className="size-5 shrink-0 text-primary" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[15px] font-semibold">여러 인물이 나오는 작품인가요?</span>
+          <span className="text-xs leading-relaxed text-muted-foreground">
+            {legacyCast > 0
+              ? `상세 프롬프트에 적어 둔 등장인물 ${legacyCast}명을 「등장인물」 탭에서 인물 카드로 옮길 수 있어요. 옮기기 전에는 프롬프트를 바꾸지 않아요.`
+              : "인물별 설정은 「등장인물」 탭의 인물 카드에 따로 적어 주세요. 상세 프롬프트 글자 수를 쓰지 않고, 장면에 있는 인물 것만 불러와요."}
+          </span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+      </button>
 
       {custom && (
         <div className="flex items-start justify-between gap-4 rounded-xl border border-border px-4 py-3.5">
