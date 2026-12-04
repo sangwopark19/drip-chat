@@ -143,6 +143,48 @@ export const PREVIEW_CHAT_LIMIT = 10;
 export const LOREBOOK_SCAN_MESSAGES = 5;
 export const LOREBOOK_MAX_ENTRIES = 5;
 
+/*
+ * 인물 카드 (다인캐·시뮬레이션의 등장인물, 2026-12). 메인 프롬프트(CHARACTER_PROMPT_MAX)와 따로 저장하고 따로 센다.
+ * 로어북과 합치지 않는다: 적용 개수(lorebookApplied)에 세지 않고 추가 차감도 없다.
+ */
+/** 한 작품의 인물 카드 수 */
+export const CAST_MAX = 10;
+/** 카드 한 장의 긴 설정(인물 설정·말투·관계와 호칭) 합계 글자 수 */
+export const CAST_CARD_MAX_CHARS = 3_000;
+/** 별명: 최대 개수와 한 개의 길이 */
+export const CAST_ALIASES_MAX = 3;
+export const CAST_ALIAS_MAX = 15;
+/** 카드를 불러올 키워드: 최대 개수와 한 개의 길이 */
+export const CAST_KEYWORDS_MAX = 5;
+export const CAST_KEYWORD_MAX = 15;
+/** 한 줄 역할 (명단에 늘 들어간다) */
+export const CAST_ROLE_MAX = 60;
+/**
+ * 한 턴에 불러오는 인물 카드 예산. 명단(이름·별명·한 줄 역할)은 예산과 관계없이 늘 보내고, 카드 본문만 이 안에서 고른다.
+ * 실측 전 초기값이다: 3·5·10명 작품으로 답변 품질·원가를 재고 조정한다 (예산이 커지면 매 턴 캐시 밖 입력이 그만큼 는다).
+ */
+export const CAST_TURN_MAX_CARDS = 4;
+export const CAST_TURN_MAX_CHARS = 6_000;
+/**
+ * 불러온 카드를 두는 곳.
+ * - context: 마지막 사용자 턴 뒤의 턴 문맥(캐시 경계 뒤). 장면이 바뀌어도 시스템 프롬프트·대화 기록 캐시가 그대로다.
+ * - system: 시스템 프롬프트 맨 끝. 모델이 더 강하게 따르지만 장면 인물이 바뀌는 턴마다 대화 기록 캐시를 새로 쓴다.
+ */
+export type CastCardPlacement = "context" | "system";
+export const CAST_CARD_PLACEMENT: CastCardPlacement = "context";
+/**
+ * 불러올 인물을 고르는 순서 (앞이 먼저, lib/ai/cast.ts selectCast).
+ * pinned 항상 불러오기 → opening 시작 장면 인물(첫 CAST_OPENING_TURNS턴) → scene 직전 답변이 밝힌 장면 인물
+ * → user 방금 사용자 메시지에 나온 이름·별명 → recent 최근 LOREBOOK_SCAN_MESSAGES개 메시지에 나온 이름·별명 → keyword 키워드
+ */
+export const CAST_PRIORITY = ["pinned", "opening", "scene", "user", "recent", "keyword"] as const;
+/** 시작 설정의 '시작 장면 등장인물'을 불러오는 사용자 턴 수 (그 뒤로는 답변이 밝힌 장면 인물을 따른다) */
+export const CAST_OPENING_TURNS = 2;
+/** 답변의 상태 태그에 cast가 빠졌을 때 거슬러 올라가 볼 답변 수 */
+export const CAST_SCENE_LOOKBACK = 3;
+/** 제작 화면 'AI로 후보 찾기': 사용자당 하루 횟수 (차감 없음) */
+export const CAST_CANDIDATES_DAILY_LIMIT = 10;
+
 export const UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
 /** 사용자당 하루 업로드 총량 (저장소 고갈 방지) */
 export const UPLOAD_DAILY_BYTES = 50 * 1024 * 1024;

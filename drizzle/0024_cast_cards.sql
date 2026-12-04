@@ -1,0 +1,1 @@
+ALTER TABLE "characters" ADD COLUMN "cast" jsonb DEFAULT '[]'::jsonb NOT NULL;

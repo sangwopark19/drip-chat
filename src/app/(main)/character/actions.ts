@@ -45,7 +45,7 @@ import {
   type DraftProblem,
 } from "@/lib/validation/character";
 import { contentVersion } from "./new/editor-data";
-import { comparableDraft, storedChatSettings, storedDetails, storedImages, storedKeywordBooks, storedScenarios } from "./stored-draft";
+import { comparableDraft, storedCast, storedChatSettings, storedDetails, storedImages, storedKeywordBooks, storedScenarios } from "./stored-draft";
 
 const uuid = z.uuid();
 
@@ -232,6 +232,7 @@ export async function saveCharacter(
     images: storedImages(draft.images),
     scenarios: storedScenarios(draft.scenarios, draft.details),
     keywordBooks: storedKeywordBooks(draft.keywordBooks),
+    cast: storedCast(draft.cast, draft.images),
     categoryId,
     pairing: pairingFromTaxonomy(categoryId, draft.tags),
     ...(visibility ? { visibility } : {}),
