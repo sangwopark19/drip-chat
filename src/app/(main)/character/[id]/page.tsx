@@ -9,6 +9,7 @@ import { CharacterActions } from "@/components/character/character-actions";
 import { CharacterCard, PAIRING_BADGE_TONE } from "@/components/character/character-card";
 import { CharacterUnavailable, type UnavailableReason } from "@/components/character/character-unavailable";
 import { Comments } from "@/components/character/comments";
+import { CastSection } from "@/components/character/cast-section";
 import { DetailsSection } from "@/components/character/details-section";
 import { FollowButton } from "@/components/character/follow-button";
 import { LikeButton } from "@/components/character/like-button";
@@ -24,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { characterUpdates } from "@/db/schema";
+import { publicCast } from "@/lib/cast-format";
 import { POINT_NAME } from "@/lib/config";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
 import { compactNumber, formatDate } from "@/lib/format";
@@ -238,6 +240,8 @@ async function CharacterProfile({
               )}
 
               <DetailsSection details={character.details} creatorComment={character.creatorComment} />
+
+              <CastSection cast={publicCast(character.cast)} images={visibleImages} />
 
               {character.scenarios.length > 0 ? (
                 <CharacterStartSection

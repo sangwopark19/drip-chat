@@ -924,7 +924,7 @@ export function ChatView(props: ChatViewProps) {
     const userName = props.persona.name || "나";
     const lines = [`${character.name}${room.title ? ` · ${room.title}` : ""}`, `저장한 날: ${new Date().toLocaleString("ko-KR")}`, ""];
     if (props.opening.situation) lines.push(`[시작 상황]\n${props.opening.situation}`, "");
-    if (props.opening.firstMessage) lines.push(`${character.name}: ${props.opening.firstMessage}`, "");
+    if (props.opening.firstMessage) lines.push(`${props.opening.speaker?.name ?? character.name}: ${props.opening.firstMessage}`, "");
     for (const m of messages) {
       const t = textOf(m);
       lines.push(`${m.role === "user" ? userName : character.name}: ${m.role === "assistant" ? parseAssistantText(t).body : t}`, "");
@@ -1046,9 +1046,13 @@ export function ChatView(props: ChatViewProps) {
               )}
               {props.opening.firstMessage && (
                 <div className="flex gap-3">
-                  <AvatarImg src={avatar} name={character.name} className="mt-0.5 size-9" />
+                  <AvatarImg
+                    src={props.opening.speaker ? props.opening.speaker.imageUrl : avatar}
+                    name={props.opening.speaker?.name ?? character.name}
+                    className="mt-0.5 size-9"
+                  />
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <span className="text-sm font-semibold">{character.name}</span>
+                    <span className="text-sm font-semibold">{props.opening.speaker?.name ?? character.name}</span>
                     <div className={cn(!storyMode && "rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border")}>
                       <MessageBody text={props.opening.firstMessage} className={textSize} images={bodyImages} />
                     </div>

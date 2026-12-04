@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
-import type { CharacterChatSettings, CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
+import type { CastMember, CharacterChatSettings, CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
+import type { ResolvedSpeaker } from "@/lib/cast-format";
 import type { ChatBlock } from "@/lib/chat/access";
 import type { ChatStreamData, GenerationInfo } from "@/lib/chat/generation-types";
 
@@ -37,11 +38,16 @@ export type RoomState = {
   branchedFrom: string | null;
 };
 
+/** 인물 카드 중 대화 화면이 쓰는 항목 (화자 이름·얼굴 찾기: lib/cast-format.ts resolveCastSpeaker). 카드 본문은 내려보내지 않는다 */
+export type ChatCastMember = Pick<CastMember, "id" | "name" | "aliases" | "imageId">;
+
 export type ChatCharacter = {
   id: string;
   name: string;
   /** 공개 에셋 + 이 방에서 해금된 비공개 에셋 */
   images: CharacterImage[];
+  /** 인물 카드 명단 (없는 작품은 빈 배열) */
+  cast: ChatCastMember[];
   /** 아직 해금하지 않은 비공개 에셋 수 */
   lockedImages: number;
   isAdult: boolean;
@@ -92,7 +98,8 @@ export type ChatViewProps = {
   room: RoomState;
   character: ChatCharacter;
   scenario: StartingScenario | null;
-  opening: { situation: string; firstMessage: string; playGuide: string };
+  /** speaker: 시작 설정이 정한 첫 대사 화자 (인물 카드). 없으면 캐릭터 본인의 말풍선이다 */
+  opening: { situation: string; firstMessage: string; playGuide: string; speaker?: ResolvedSpeaker };
   initialMessages: ChatUIMessage[];
   initialVariants: Record<string, string[]>;
   initialExtras: Record<string, MessageExtras>;
