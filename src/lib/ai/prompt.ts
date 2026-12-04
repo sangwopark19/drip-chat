@@ -3,7 +3,7 @@ import type { AdultContentLevel } from "@/lib/adult-content";
 import { castCardsSection, castRosterSection } from "@/lib/ai/cast";
 import { characterReplyLimits } from "@/lib/ai/reply-limits";
 import { openingCast, speakerMarker, withSpeaker } from "@/lib/cast-format";
-import { resolveTurnCommands, type CommandTurn } from "@/lib/chat-commands";
+import { resolveTurnCommands, type CommandTurn, type ResolveCommandOptions } from "@/lib/chat-commands";
 import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
 import {
   CAST_CARD_PLACEMENT,
@@ -483,8 +483,10 @@ export function applyShortcut(
   turns: CommandTurn[],
   /** 저장된 작품의 제작자 단축어 (lib/chat-commands.ts creatorCommands). 지시는 기본 단축어와 같은 자리·같은 우선순위로 붙는다 */
   commands: readonly CreatorCommand[] = [],
+  /** 대화방 기록이면 { recorded: true }: 제작자 단축어는 메시지마다 남긴 기록(meta.command)으로만 푼다 */
+  options: ResolveCommandOptions = {},
 ): { turns: PromptTurn[]; instruction?: string } {
-  const resolved = resolveTurnCommands(turns, commands);
+  const resolved = resolveTurnCommands(turns, commands, options);
   return {
     turns: resolved.turns,
     instruction: resolved.instruction ? `${resolved.instruction} ${SHORTCUT_PRIORITY}` : undefined,

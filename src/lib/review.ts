@@ -2,9 +2,10 @@ import "server-only";
 import { and, eq, exists, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { characterUpdates, characters, follows, user, worlds, type CharacterDetails } from "@/db/schema";
+import { characterUpdates, characters, follows, user, worlds, type CharacterChatSettings, type CharacterDetails } from "@/db/schema";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
+import { creatorCommands } from "@/lib/chat-commands";
 import { notify, type NotifyInput } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
@@ -69,6 +70,8 @@ type ReviewTarget = {
   isAdult: boolean;
   /** 연결한 세계관 (lib/worlds). 세계관 글·로어북도 이 작품의 프롬프트에 들어가므로 함께 심사한다 */
   world?: { name: string; prompt: string; keywordBooks: { title?: string; keywords: string[]; content: string }[] } | null;
+  /** 채팅 설정: 제작자 단축어처럼 대화에 지시로 들어가거나 독자에게 보이는 글도 심사한다 */
+  chatSettings: CharacterChatSettings;
 };
 
 const loreText = (books: { title?: string; keywords: string[]; content: string }[]) =>
@@ -89,6 +92,10 @@ export function reviewText(c: ReviewTarget) {
   const cast = (c.cast ?? [])
     .map((m, i) => [`#${i + 1} ${m.name}${m.aliases.length ? ` (${m.aliases.join(", ")})` : ""}`, m.role, m.profile, m.speech, m.relations].filter(Boolean).join("\n"))
     .join("\n\n");
+  // 제작자 단축어: 설명은 독자의 "/" 목록에 보이고, 지시는 그 답변의 특별 지시로 모델에 들어간다. 대화에 쓰이는 정리된 값으로 본다.
+  const commands = creatorCommands(c.chatSettings)
+    .map((cmd, i) => [`#${i + 1} /${cmd.name}`, cmd.description && `description: ${cmd.description}`, `instruction: ${cmd.instruction}`].filter(Boolean).join("\n"))
+    .join("\n\n");
   const body = [
     `[name] ${c.name}`,
     `[adult-only] ${c.isAdult ? "yes" : "no"}`,
@@ -101,6 +108,7 @@ export function reviewText(c: ReviewTarget) {
     worldLore ? `[shared world lorebook: ${c.world?.name ?? ""}]\n${worldLore}` : "",
     cast ? `[cast cards]\n${cast}` : "",
     c.creatorComment ? `[creator comment]\n${c.creatorComment}` : "",
+    commands ? `[creator commands]\n${commands}` : "",
   ]
     .filter(Boolean)
     .join("\n\n")
@@ -184,7 +192,7 @@ export async function reviewCharacter(characterId: string, opts: { announce?: bo
     eq(characters.visibility, c.visibility), eq(characters.isAdult, c.isAdult), eq(characters.name, c.name),
     eq(characters.description, c.description), eq(characters.systemPrompt, c.systemPrompt), eq(characters.details, c.details),
     eq(characters.scenarios, c.scenarios), eq(characters.keywordBooks, c.keywordBooks), eq(characters.cast, c.cast),
-    eq(characters.creatorComment, c.creatorComment),
+    eq(characters.creatorComment, c.creatorComment), eq(characters.chatSettings, c.chatSettings),
     c.worldId ? eq(characters.worldId, c.worldId) : isNull(characters.worldId), sameWorld,
   );
   if (verdict?.pass) {
