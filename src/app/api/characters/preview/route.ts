@@ -12,7 +12,7 @@ import { characterOutputFor } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
-import { withStatusWindowOpening } from "@/lib/status-window";
+import { activeStatusWindow, withStatusWindowOpening } from "@/lib/status-window";
 import { canPreview, checkDraft } from "@/lib/validation/character";
 import { previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
 
@@ -100,7 +100,13 @@ export async function POST(req: Request) {
     statusWindow,
   });
   // 본 채팅처럼 로어북은 마지막 사용자 턴 뒤에 붙인다.
-  const lore = selectLorebook(draft.keywordBooks, history, LOREBOOK_FREE_ENTRIES, draft.chatSettings.prioritizeUserKeywords);
+  const lore = selectLorebook(
+    draft.keywordBooks,
+    history,
+    LOREBOOK_FREE_ENTRIES,
+    draft.chatSettings.prioritizeUserKeywords,
+    Boolean(activeStatusWindow(statusWindow)),
+  );
   const context = buildTurnContext({
     keywordBooks: draft.keywordBooks,
     names,

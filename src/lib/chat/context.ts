@@ -11,7 +11,7 @@ import { CONTINUE_STORY_TURN, memoryQuery } from "@/lib/chat/memory-text";
 import { LOREBOOK_MAX_LIMIT, type OutputLanguage } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
-import { withStatusWindowOpening, type StatusWindowConfig } from "@/lib/status-window";
+import { activeStatusWindow, withStatusWindowOpening, type StatusWindowConfig } from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
 
 const GENDER_LABEL: Record<string, string> = { female: "여성", male: "남성" };
@@ -158,6 +158,8 @@ export async function buildChatContext(opts: BuildOptions) {
   const { start, messages: windowed } = contextWindow(history, total, opts.memoryLimit);
   const scenario = opts.character.scenarios[opts.room.scenarioIndex] ?? opts.character.scenarios[0] ?? null;
   const names = { user: opts.persona.name, char: opts.character.name };
+  // 고정 상태창을 켠 작품이면 로어북·세부기억 검색에서 답변 끝 상태창 태그를 뺀다 (태그 지시를 넣지 않는 보조 작업도 같다).
+  const statusWindowOn = Boolean(activeStatusWindow(opts.character.chatSettings?.statusWindow));
 
   // 단축어는 명령을 빼고 마지막 사용자 메시지 것만 이번 답변 지시로 전달한다.
   const shortcut = applyShortcut(windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content })));
@@ -192,12 +194,18 @@ export async function buildChatContext(opts: BuildOptions) {
   // 최근 메시지를 이어 붙이면 긴 캐릭터 답변이 질문을 덮어 질문과 상관없는 조각이 온다(memory-text.ts 실측 메모).
   let memories: { id: string; content: string }[] = [];
   if (opts.memoryChunks && opts.memoryChunks > 0 && start > 0) {
-    memories = await retrieveMemories(opts.room.id, memoryQuery(turns), opts.memoryChunks, windowed[0]?.createdAt);
+    memories = await retrieveMemories(opts.room.id, memoryQuery(turns, statusWindowOn), opts.memoryChunks, windowed[0]?.createdAt);
   }
 
   const note = await resolveUserNote(opts.room);
   const lorebookLimit = Math.min(opts.room.lorebookLimit, opts.character.chatSettings?.lorebookMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
-  const { applied: appliedLore } = selectLorebook(opts.character.keywordBooks, turns, lorebookLimit, opts.character.chatSettings?.prioritizeUserKeywords);
+  const { applied: appliedLore } = selectLorebook(
+    opts.character.keywordBooks,
+    turns,
+    lorebookLimit,
+    opts.character.chatSettings?.prioritizeUserKeywords,
+    statusWindowOn,
+  );
   const system = buildSystemPrompt({
     character: opts.character,
     scenario,

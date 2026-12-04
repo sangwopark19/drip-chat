@@ -190,7 +190,7 @@ describe("memoryQuery", () => {
       { role: "assistant", content: `${longReply}\n<hud 날짜="10월 14일 수요일" 시간="18:30" 호감도="35"/>` },
       { role: "user", content: "응" },
     ];
-    const query = memoryQuery(turns);
+    const query = memoryQuery(turns, true);
     assert.ok(!query.includes("hud"));
     assert.ok(query.endsWith('"마지막 대사."'));
     assert.equal(query.length, "응\n".length + 300);
