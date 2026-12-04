@@ -7,5 +7,5 @@ import { MessageBody } from "./message-body";
  * HTML 문자열을 쓰지 않으므로 첫 대사와 같은 방식으로 안전하다.
  */
 export function SituationBody({ text, images, className }: { text: string; images?: BodyImages; className?: string }) {
-  return <MessageBody text={text} images={images} className={cn("italic text-muted-foreground", className)} />;
+  return <MessageBody text={text} images={images} className={cn("italic text-muted-foreground [&_code]:not-italic [&_pre]:not-italic", className)} />;
 }
