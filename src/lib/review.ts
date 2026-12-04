@@ -2,11 +2,12 @@ import "server-only";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { characterUpdates, characters, follows, user, type CharacterDetails } from "@/db/schema";
+import { characterUpdates, characters, follows, user, type CharacterChatSettings, type CharacterDetails } from "@/db/schema";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
 import { notify, type NotifyInput } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
+import { activeStatusWindow } from "@/lib/status-window";
 
 /*
  * 캐릭터 등록 심사.
@@ -64,6 +65,8 @@ type ReviewTarget = {
   keywordBooks: { title?: string; keywords: string[]; content: string }[];
   creatorComment: string;
   isAdult: boolean;
+  /** 채팅 설정: 제작자 단축어처럼 대화에 지시로 들어가거나 독자에게 보이는 글도 심사한다 */
+  chatSettings: CharacterChatSettings;
 };
 
 export function reviewText(c: ReviewTarget) {
@@ -76,6 +79,14 @@ export function reviewText(c: ReviewTarget) {
   const scenarios = c.scenarios
     .map((s, i) => [`#${i + 1} ${s.title}`, s.situation, s.firstMessage, s.playGuide, ...(s.replySuggestions ?? [])].filter(Boolean).join("\n"))
     .join("\n\n");
+  // 고정 상태창: 제목·항목 이름은 독자 화면에 고정해 보이고, 값 규칙은 답변마다 지시로 들어가며 시작 값은 첫 장면에 보인다.
+  const hud = activeStatusWindow(c.chatSettings.statusWindow);
+  const statusWindow = hud
+    ? [
+        `title: ${hud.title}`,
+        ...hud.fields.map((f) => [`- ${f.label}`, f.hint && `value rule: ${f.hint}`, f.initial && `initial: ${f.initial}`].filter(Boolean).join(" | ")),
+      ].join("\n")
+    : "";
   const lore = c.keywordBooks.map((b, i) => `#${i + 1} ${b.title ?? ""} [${b.keywords.join(", ")}]\n${b.content}`).join("\n");
   const body = [
     `[name] ${c.name}`,
@@ -85,6 +96,7 @@ export function reviewText(c: ReviewTarget) {
     `[character prompt]\n${c.systemPrompt}`,
     scenarios ? `[starting scenarios]\n${scenarios}` : "",
     lore ? `[lorebook]\n${lore}` : "",
+    statusWindow ? `[status window]\n${statusWindow}` : "",
     c.creatorComment ? `[creator comment]\n${c.creatorComment}` : "",
   ]
     .filter(Boolean)
@@ -147,6 +159,7 @@ export async function reviewCharacter(characterId: string, opts: { announce?: bo
     eq(characters.visibility, c.visibility), eq(characters.isAdult, c.isAdult), eq(characters.name, c.name),
     eq(characters.description, c.description), eq(characters.systemPrompt, c.systemPrompt), eq(characters.details, c.details),
     eq(characters.scenarios, c.scenarios), eq(characters.keywordBooks, c.keywordBooks), eq(characters.creatorComment, c.creatorComment),
+    eq(characters.chatSettings, c.chatSettings),
   );
   if (verdict?.pass) {
     const updated = await db
