@@ -12,11 +12,13 @@ import { CommandChip, CommandNotice, useCommandPalette } from "@/components/chat
 import { MessageBody } from "@/components/chat/message-body";
 import { SituationBody } from "@/components/chat/situation-body";
 import { Face, ReplySegments } from "@/components/chat/reply-segments";
+import { StatusWindowPanel } from "@/components/chat/status-window-panel";
 import { creatorCommands, parseCommand, publicCommands } from "@/lib/chat-commands";
 import { emotionFace, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { segmentReply } from "@/lib/chat-segments";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
+import { activeStatusWindow, currentStatusWindow } from "@/lib/status-window";
 import { canPreview, scenarioStart, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 
@@ -145,6 +147,14 @@ export function PreviewChat({
   // 본 채팅처럼 "/"로 기본·이 작품 단축어를 고른다 (이름·지시를 채운 단축어만, 서버도 같은 기준으로 푼다).
   const commands = useMemo(() => publicCommands(creatorCommands(draft.chatSettings)), [draft.chatSettings]);
   const palette = useCommandPalette({ input, setInput, commands, disabled: !ready || limitReached, textareaRef: inputRef });
+
+  // 고정 상태창: 본 채팅과 같은 패널을 같은 규칙(답변 원문의 태그, 없으면 앞 답변·시작 값)으로 보여 준다.
+  const statusConfig = draft.chatSettings.statusWindow;
+  // 채팅 테스트는 메시지가 PREVIEW_CHAT_LIMIT개 안이라 렌더마다 계산해도 가볍다 (React Compiler가 알아서 기억한다).
+  const statusWindow = activeStatusWindow(statusConfig, (t) => fillPlaceholders(t, { user: names.user, char: names.char }));
+  const statusValues = statusWindow
+    ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))
+    : null;
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -279,6 +289,8 @@ export function PreviewChat({
           </Button>
         )}
       </div>
+
+      {statusWindow && statusValues && <StatusWindowPanel statusWindow={statusWindow} values={statusValues} className="bg-card" />}
 
       <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
         <div className="flex flex-col gap-0.5 text-center text-[11px] leading-relaxed text-muted-foreground">

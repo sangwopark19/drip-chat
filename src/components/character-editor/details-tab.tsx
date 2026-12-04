@@ -15,6 +15,7 @@ import { DRAFT_LIMITS, type DraftDetails } from "@/lib/validation/character";
 import { AiGenerateButton } from "./ai-generate-button";
 import { ChipInput } from "./chip-input";
 import { BoxedTextarea, InfoTip, InputBox, RequiredMark } from "./field";
+import { StatusWindowCard } from "./status-window-card";
 import { SystemTemplateDialog } from "./system-template-dialog";
 import { hasProblem, type TabProps } from "./types";
 
@@ -182,6 +183,8 @@ export function DetailsTab({ draft, update, problems }: TabProps) {
           />
         </div>
       )}
+
+      <StatusWindowCard draft={draft} update={update} problems={problems} />
 
       <DetailsCard draft={draft} update={update} problems={problems} />
 

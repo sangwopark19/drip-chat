@@ -1,6 +1,7 @@
 import type { MessageMeta } from "@/db/schema";
 import { plainText, type BodyImages } from "@/lib/chat-markdown";
 import { fixJosaAfter } from "@/lib/josa";
+import { stripStatusWindow } from "@/lib/status-window";
 
 /*
  * 캐릭터 응답 형식 (서버·클라이언트 공용)
@@ -26,7 +27,8 @@ const SCENE_ATTR_RE = /scene\s*=\s*"([^"]*)"/i;
 export type InlineImage = { scene: string; at: number };
 
 export function parseAssistantText(raw: string): { meta: MessageMeta; body: string; image?: InlineImage } {
-  const text = raw.replace(THINK_RE, "");
+  // 답변 끝의 고정 상태창 태그(<hud …/>, lib/status-window.ts)는 본문에서 뺀다. 값은 화면이 원문에서 따로 읽는다.
+  const text = stripStatusWindow(raw.replace(THINK_RE, "")).text;
   const match = text.match(STATUS_RE);
   if (match) {
     const meta: MessageMeta = {};

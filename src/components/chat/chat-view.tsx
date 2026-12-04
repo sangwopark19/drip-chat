@@ -40,6 +40,7 @@ import type { RoomSync } from "@/lib/chat/room-event-types";
 import { messageCost } from "@/lib/chat/pricing";
 import { BUBBLE_COLORS, LOREBOOK_FREE_ENTRIES, POINT_NAME, THINKING_EFFORTS, TRUNCATED_REFUND_CHARS } from "@/lib/config";
 import { chatOutputSettings, multiplierLabel, outputBaseTokens, outputTokenLimit } from "@/lib/model-output";
+import { currentStatusWindow, keepStatusWindow } from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
 import { cn } from "@/lib/utils";
 import { BranchDialog, DirectionDialog, FeedbackDialog, ModelRegenerateDialog, SceneImageConfirm } from "./chat-dialogs";
@@ -51,6 +52,7 @@ import { MessageItem, type MessageActions, type RegenerateMode } from "./message
 import { OpeningReply } from "./reply-segments";
 import { applyRoomSyncs } from "./room-sync";
 import { TEXT_SIZE_CLASS, useChatSettings } from "./settings-store";
+import { StatusWindowPanel } from "./status-window-panel";
 import { textOf, type ChatUIMessage, type ChatViewProps, type ImageRating, type MessageExtras, type RoomState } from "./types";
 import { useRoomEvents } from "./use-room-events";
 
@@ -626,6 +628,14 @@ export function ChatView(props: ChatViewProps) {
     return props.scenario ? { date: props.scenario.date, location: props.scenario.location } : {};
   }, [messages, props.scenario]);
 
+  // 고정 상태창: 지금 보이는 답변들의 원문에서 값을 읽는다. 후보 바꾸기·다시 생성·분기·수정을 그대로 따라가고,
+  // 스트리밍 중에는 태그의 값이 하나씩 닫히는 대로 바뀐다. 답변이 빼먹은 항목은 앞 답변(없으면 시작 값)을 이어 보여 준다.
+  const statusWindow = hideContent ? null : character.statusWindow;
+  const statusValues = useMemo(
+    () => (statusWindow ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(textOf)) : null),
+    [statusWindow, messages],
+  );
+
   // ── 예상 차감 ────────────────────────────────────────────────────────
   const hasMemoryPass = props.passes.some((p) => p.kind === "memory_plus");
   const cost: CostBreakdown | null = useMemo(() => {
@@ -842,10 +852,13 @@ export function ChatView(props: ChatViewProps) {
 
   const handlers = {
     regenerate: (mode: RegenerateMode) => (mode === "again" ? doRegenerate() : setDialog({ kind: mode })),
-    edit: async (id: string, text: string) => {
+    edit: async (id: string, edited: string) => {
+      const target = messages.find((m) => m.id === id);
+      const before = textOf(target ?? { parts: [] });
+      // 수정 창에는 본문만 보이므로, 캐릭터 답변이면 원래 답변의 고정 상태창 태그를 끝에 다시 붙여 값이 사라지지 않게 한다.
+      const text = target?.role === "assistant" ? keepStatusWindow(edited, before) : edited;
       const res = await editMessage(room.id, id, text);
       if (!res.ok) return void toast.error(res.error);
-      const before = textOf(messages.find((m) => m.id === id) ?? { parts: [] });
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, parts: [{ type: "text", text }] } : m)));
       setVariants((v) => (v[id] ? { ...v, [id]: v[id].map((t) => (t === before ? text : t)) } : v));
     },
@@ -1009,6 +1022,8 @@ export function ChatView(props: ChatViewProps) {
           onSaveText={saveText}
         />
       </div>
+
+      {statusWindow && statusValues && <StatusWindowPanel statusWindow={statusWindow} values={statusValues} storageKey={room.id} />}
 
       {/* 메시지 영역 */}
       <div

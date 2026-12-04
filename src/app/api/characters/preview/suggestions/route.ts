@@ -7,6 +7,7 @@ import { withJosa } from "@/lib/josa";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
+import { stripStatusWindow } from "@/lib/status-window";
 import { canPreview, checkDraft, DRAFT_LIMITS } from "@/lib/validation/character";
 import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "../preview-draft";
 
@@ -73,7 +74,7 @@ export async function POST(req: Request) {
   const commands = previewCommands(draft);
   const turns = previewTurns(parsed.data.messages).map((t) => (t.role === "user" ? { ...t, content: withoutCommand(t.content, commands) } : t));
   const transcript = [...(opening ? [{ role: "assistant" as const, content: opening }] : []), ...turns]
-    .map((t) => `${t.role === "user" ? userName : draft.name}: ${t.content.replace(/<status[^>]*>/g, "").trim()}`)
+    .map((t) => `${t.role === "user" ? userName : draft.name}: ${stripStatusWindow(t.content.replace(/<status[^>]*>/g, "")).text.trim()}`)
     .join("\n\n");
   const instruction = [
     `위 대화에서 ${withJosa(userName, "가")} 다음에 보낼 법한 답변 3개를 서로 다른 방향(호응/질문/돌발 행동)으로 만들어라.`,

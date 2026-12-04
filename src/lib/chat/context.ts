@@ -5,12 +5,14 @@ import { chatRooms, messages, personas, user, userNotes, type ChatRoom } from "@
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { applyShortcut, buildSystemPrompt, buildTurnContext, selectLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
 import { creatorCommands } from "@/lib/chat-commands";
+import { fillPlaceholders } from "@/lib/chat-format";
 import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
 import { CONTINUE_STORY_TURN, memoryQuery } from "@/lib/chat/memory-text";
 import { LOREBOOK_MAX_LIMIT, type OutputLanguage } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
+import { withStatusWindowOpening, type StatusWindowConfig } from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
 
 const GENDER_LABEL: Record<string, string> = { female: "여성", male: "남성" };
@@ -123,6 +125,8 @@ type BuildOptions = {
   photos?: boolean;
   /** 성인 장면 모드: 답변 중 이미지 자리(<image scene/>)를 고르게 한다 */
   inlineImages?: boolean;
+  /** 고정 상태창 (캐릭터 chatSettings.statusWindow). 채팅 답변에만 넘긴다. 보조 작업(추천 답장)은 넘기지 않아 태그 지시를 넣지 않는다 */
+  statusWindow?: StatusWindowConfig | null;
 };
 
 /**
@@ -166,7 +170,12 @@ export async function buildChatContext(opts: BuildOptions) {
   let turnInstruction = shortcut.instruction;
   // 기억 범위 안에 대화 시작점이 들어오면 첫 장면도 함께 보낸다.
   // 프롬프트 확장(custom_plus)은 캐릭터 이미지를 쓰지 않아 첫 장면 감정도 이미지 라벨에서 고르지 않는다.
-  const opening = scenarioOpening(scenario, names, templateShowsImages(opts.character.systemTemplate) ? opts.character.images : []);
+  // 고정 상태창을 켠 캐릭터는 첫 장면 끝에 시작 값 태그를 붙여, 모델이 첫 답변부터 그 형식과 값을 이어 간다.
+  const opening = withStatusWindowOpening(
+    scenarioOpening(scenario, names, templateShowsImages(opts.character.systemTemplate) ? opts.character.images : []),
+    opts.statusWindow,
+    (t) => fillPlaceholders(t, names),
+  );
   if (opening && start === 0) turns.unshift({ role: "assistant", content: opening });
 
   if (opts.continueStory) {
@@ -208,6 +217,7 @@ export async function buildChatContext(opts: BuildOptions) {
     impersonation: opts.room.impersonation,
     photos: opts.photos ?? opts.room.imagesEnabled,
     inlineImages: opts.inlineImages,
+    statusWindow: opts.statusWindow,
   });
   const context = buildTurnContext({
     keywordBooks: opts.character.keywordBooks,
