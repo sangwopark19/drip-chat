@@ -9,9 +9,11 @@ import { ArrowUp, Asterisk, Loader2, MapPin, Megaphone, PenLine, Pencil, RotateC
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { MessageBody } from "@/components/chat/message-body";
+import { StatusWindowPanel } from "@/components/chat/status-window-panel";
 import { fillPlaceholders, findEmotionImage, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
+import { activeStatusWindow, currentStatusWindow } from "@/lib/status-window";
 import { canPreview, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 
@@ -125,6 +127,17 @@ export function PreviewChat({
   const bodyImages = useMemo<BodyImages>(
     () => ({ assets: imageAssets(draft.images), allowedPrefixes: SITE_IMAGE_PREFIXES, max: MULTI_IMAGE_MAX }),
     [draft.images],
+  );
+
+  // 고정 상태창: 본 채팅과 같은 패널을 같은 규칙(답변 원문의 태그, 없으면 앞 답변·시작 값)으로 보여 준다.
+  const statusConfig = draft.chatSettings.statusWindow;
+  const statusWindow = useMemo(
+    () => activeStatusWindow(statusConfig, (t) => fillPlaceholders(t, { user: names.user, char: names.char })),
+    [statusConfig, names.user, names.char],
+  );
+  const statusValues = useMemo(
+    () => (statusWindow ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText)) : null),
+    [statusWindow, messages],
   );
 
   useEffect(() => {
@@ -258,6 +271,8 @@ export function PreviewChat({
           </Button>
         )}
       </div>
+
+      {statusWindow && statusValues && <StatusWindowPanel statusWindow={statusWindow} values={statusValues} className="bg-card" />}
 
       <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
         <div className="flex flex-col gap-0.5 text-center text-[11px] leading-relaxed text-muted-foreground">

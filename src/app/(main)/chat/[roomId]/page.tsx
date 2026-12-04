@@ -14,6 +14,7 @@ import { memoryCount } from "@/lib/chat/memory";
 import { referenceEditCost, resolveSceneImage } from "@/lib/chat/scene-image";
 import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT, ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { activePasses } from "@/lib/passes";
+import { activeStatusWindow } from "@/lib/status-window";
 import { getWallet } from "@/lib/points";
 import { getCharacter } from "@/lib/queries/characters";
 import {
@@ -137,6 +138,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         systemTemplate: character.systemTemplate,
         lorebookCount: character.keywordBooks.filter((b) => b.content.trim()).length,
         lorebookMax,
+        statusWindow: hideContent ? null : activeStatusWindow(character.chatSettings?.statusWindow, (t) => fillPlaceholders(t, names)),
       }}
       scenario={hideContent ? null : scenario}
       opening={

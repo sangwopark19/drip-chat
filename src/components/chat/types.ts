@@ -2,6 +2,7 @@ import type { UIMessage } from "ai";
 import type { CharacterChatSettings, CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
 import type { ChatBlock } from "@/lib/chat/access";
 import type { ChatStreamData, GenerationInfo } from "@/lib/chat/generation-types";
+import type { ActiveStatusWindow } from "@/lib/status-window";
 
 /** 채팅 응답 스트림의 data 파트 */
 export type ChatDataParts = ChatStreamData;
@@ -56,6 +57,8 @@ export type ChatCharacter = {
   systemTemplate: string;
   lorebookCount: number;
   lorebookMax: number;
+  /** 제작자가 켠 고정 상태창 (항목 이름·시작 값의 {{user}}·{{char}}는 이름으로 바꾼 것). 없거나 꺼져 있으면 null */
+  statusWindow: ActiveStatusWindow | null;
 };
 
 export type MessageExtras = { attachments: MessageAttachment[]; rating?: "like" | "dislike" };
