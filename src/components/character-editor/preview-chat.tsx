@@ -12,7 +12,7 @@ import { MessageBody } from "@/components/chat/message-body";
 import { fillPlaceholders, findEmotionImage, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
-import { canPreview, type CharacterDraft } from "@/lib/validation/character";
+import { canPreview, scenarioStart, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 
 export type PreviewMessage = UIMessage<{ lorebook: LorebookTrace[] }>;
@@ -113,7 +113,8 @@ export function PreviewChat({
   const ready = canPreview(draft, scenarioIndex);
   const situation = scenario?.situation.trim() ?? "";
   const firstMessage = scenario?.firstMessage.trim() ?? "";
-  const dateLabel = [draft.details.date?.trim(), draft.details.location?.trim()].filter(Boolean).join(" · ");
+  const start = scenario ? scenarioStart(scenario, draft.details) : { date: "", location: "" };
+  const dateLabel = [start.date, start.location].filter(Boolean).join(" · ");
   const userTurns = messages.filter((m) => m.role === "user").length;
   const limitReached = userTurns >= PREVIEW_CHAT_LIMIT;
   const busy = status === "submitted" || status === "streaming";
