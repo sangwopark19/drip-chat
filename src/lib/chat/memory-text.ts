@@ -1,3 +1,5 @@
+import { stripStatusWindow } from "@/lib/status-window";
+
 /*
  * 장기 기억 요약에 쓰는 순수 함수: 지시문, 글자 수 맞추기, 세부기억 검색어.
  * memory.ts(요약·저장)와 context.ts(검색)가 쓰고, 테스트에서 바로 불러온다.
@@ -121,10 +123,9 @@ export function memoryQuery(turns: { role: string; content: string }[]) {
     .findLast((t) => t.role === "user" && t.content.trim() && t.content.trim() !== CONTINUE_STORY_TURN)
     ?.content.trim()
     .slice(0, USER_QUERY_CHARS);
-  const scene = turns
-    .findLast((t) => t.role === "assistant")
-    ?.content.trim()
-    .slice(-SCENE_QUERY_CHARS);
+  // 답변 끝의 고정 상태창 태그(<hud …/>)는 장면이 아니라서 빼고 자른다.
+  const reply = turns.findLast((t) => t.role === "assistant")?.content;
+  const scene = reply === undefined ? undefined : stripStatusWindow(reply).text.trim().slice(-SCENE_QUERY_CHARS);
   const lastIsContinue = turns.at(-1)?.content.trim() === CONTINUE_STORY_TURN;
   if (user && !lastIsContinue && user.length >= SHORT_USER_MESSAGE) return user;
   return [lastIsContinue ? "" : user, scene].filter(Boolean).join("\n");

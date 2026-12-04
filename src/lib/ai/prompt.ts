@@ -4,6 +4,7 @@ import { characterReplyLimits } from "@/lib/ai/reply-limits";
 import { COVER_LABEL, fillPlaceholders, parseShortcut, statusTag, withoutShortcut } from "@/lib/chat-format";
 import { LOREBOOK_MAX_ENTRIES, LOREBOOK_SCAN_MESSAGES, OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
+import { statusWindowReminder, statusWindowRule, type StatusWindowConfig } from "@/lib/status-window";
 import { DEFAULT_SYSTEM_TEMPLATE, isCustomTemplate, isSystemTemplate, templateShowsImages, type SystemTemplate } from "@/lib/system-template";
 
 export type PromptCharacter = {
@@ -84,6 +85,8 @@ export type PromptInput = {
   photos?: boolean;
   /** 성인 장면 모드: 답변 중 그림으로 보여 줄 순간에 <image scene/> 자리를 넣게 한다 (그 자리에 이미지를 자동으로 그린다). 노골적 수위에서만 쓴다 */
   inlineImages?: boolean;
+  /** 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜져 있을 때만 답변 끝에 <hud …/> 태그를 쓰게 한다 */
+  statusWindow?: StatusWindowConfig | null;
 };
 
 export type TurnContextInput = {
@@ -362,6 +365,8 @@ export function buildSystemPrompt(input: PromptInput): string {
         ? "- 여러 등장인물이 나오는 이야기다. 서술자로서 캐릭터 상세 설정의 세계관과 등장인물을 활용해 장면을 진행하고, 장면에 나오는 여러 인물의 대사와 행동을 함께 서술한다. 대사마다 누가 말하는지 드러나게 쓴다."
         : "",
       replyChars ? lengthRule(replyChars, template, character.systemPrompt) : "",
+      // 고정 상태창을 켠 캐릭터만 (꺼져 있으면 빈 문자열이라 프롬프트가 글자 그대로 같다)
+      statusWindowRule(input.statusWindow, fill),
       `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
       `- 마지막 사용자 메시지 뒤에 붙는 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(관련 설정·떠올린 기억·특별 지시)다. ${withJosa(userName, "가")} 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
     ]
@@ -441,6 +446,8 @@ export function withFormatReminder(
     replyChars?: number;
     /** 작품의 더 짧은 응답 상한을 시스템 프롬프트와 일치시킨다. */
     characterPrompt?: string;
+    /** 고정 상태창 (buildSystemPrompt의 statusWindow와 같은 값) */
+    statusWindow?: StatusWindowConfig | null;
   } = {},
 ): ModelTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
@@ -458,6 +465,7 @@ export function withFormatReminder(
     options.replyChars
       ? `본문은 공백 포함 ${limit ?? lengthRange(options.replyChars)}${limit ? " (상한이며 최소 분량이 아님)" : ""}`
       : "",
+    statusWindowReminder(options.statusWindow),
   ].filter(Boolean);
   const context = options.context?.trim() ? `${CONTEXT_OPEN}\n${options.context.trim()}\n${CONTEXT_CLOSE}` : "";
   const tail = [context, `(형식: ${rules.join(", ")})`].filter(Boolean).join("\n\n");

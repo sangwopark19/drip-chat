@@ -76,9 +76,16 @@ export function reasoningReserve(modelId: string, thinking: ThinkingLevel): numb
  * 답변 출력 상한 = 본문 상한(outputTokenLimit) + 넘침 여유(본문 상한의 25%) + 상태 태그 + 추론 여유분.
  * model.maxOutputTokens(ai_models, Venice 모델 정보의 최대 출력)를 넘지 않는다.
  * thinking: 실제로 보내는 생각 수준(lib/model-output.ts의 veniceThinking, 생각을 지원하지 않는 모델은 none).
+ * reserve: 본문 밖에 더 열어 둘 토큰(고정 상태창 태그, lib/ai/status-window-budget.ts). 추가 차감에 세지 않는다.
  */
-export function replyMaxTokens(opts: { model: { id: string; maxOutputTokens?: number }; multiplier: number; thinking: ThinkingLevel }): number {
+export function replyMaxTokens(opts: {
+  model: { id: string; maxOutputTokens?: number };
+  multiplier: number;
+  thinking: ThinkingLevel;
+  reserve?: number;
+}): number {
   const body = outputTokenLimit(opts.model.id, opts.multiplier);
-  const tokens = Math.ceil(body * (1 + OVERRUN_SHARE)) + STATUS_TOKENS + reasoningReserve(opts.model.id, opts.thinking);
+  const reserve = Math.max(0, Math.ceil(opts.reserve ?? 0));
+  const tokens = Math.ceil(body * (1 + OVERRUN_SHARE)) + STATUS_TOKENS + reasoningReserve(opts.model.id, opts.thinking) + reserve;
   return opts.model.maxOutputTokens ? Math.min(tokens, opts.model.maxOutputTokens) : tokens;
 }

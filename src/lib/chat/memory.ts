@@ -13,6 +13,7 @@ import {
   MEMORY_CHUNK_MESSAGES,
 } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
+import { stripStatusWindow } from "@/lib/status-window";
 import {
   MEMORY_SUMMARY_INSTRUCTIONS,
   clipToChars,
@@ -31,7 +32,8 @@ import {
  * 지시문·글자 수 맞추기는 memory-text.ts에 있다.
  */
 
-const stripStatus = (t: string) => t.replace(/<status[^>]*>/gi, "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+// 요약 자료에는 본문만 넣는다: 상태 태그·생각·고정 상태창 태그(<hud …/>)는 뺀다.
+const stripStatus = (t: string) => stripStatusWindow(t.replace(/<status[^>]*>/gi, "").replace(/<think>[\s\S]*?<\/think>/gi, "")).text.trim();
 
 function transcript(rows: { role: string; content: string }[], names: { user: string; char: string }) {
   return rows
