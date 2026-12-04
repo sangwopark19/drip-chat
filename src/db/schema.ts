@@ -262,9 +262,17 @@ export type CharacterModelConfig = {
   models: ModelOutputSetting[];
 };
 
+/** 고정 상태창 항목. hint는 AI에게 주는 값 규칙("0~100 숫자"·"HH:MM"), initial은 첫 장면에 보여 줄 시작 값 */
+export type StatusWindowField = { id: string; label: string; hint?: string; initial?: string };
+
+/** 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜면 답변마다 AI가 항목 값을 채워 대화 화면 위에 고정해 보여 준다 */
+export type StatusWindowConfig = { enabled: boolean; title?: string; fields: StatusWindowField[] };
+
 /** 제작자 권장 채팅 설정. modelConfig는 이 캐릭터 대화의 기본값이고, 사용자가 채팅 설정에서 바꿀 수 있다 */
 export type CharacterChatSettings = {
   modelConfig?: CharacterModelConfig;
+  /** 고정 상태창 (없거나 꺼져 있으면 프롬프트·화면이 이전과 같다) */
+  statusWindow?: StatusWindowConfig;
   /** 로어북 적용 개수: 사용자가 늘릴 수 있는 상한 (5~LOREBOOK_MAX_LIMIT) */
   lorebookMax?: number;
   /** 이번 사용자 메시지에서 일치한 항목을 먼저 적용한다. 이전 작품은 목록 순서가 기본이다. */
@@ -677,6 +685,11 @@ export type MessageMeta = {
   emotion?: string;
   /** 캐릭터가 사진을 보여 주는 장면일 때 사진 내용 ('사진 보기' 버튼으로 장면 이미지를 만든다) */
   photo?: string;
+  /**
+   * 고정 상태창 값 (항목 ID → 값, 합쳐 300자 이내). 이 답변이 직접 쓴 값만 담는다(빠진 항목을 지어내지 않는다).
+   * 답변을 만들 때의 기록이라 후보 전환·수정은 반영하지 않는다. 화면은 본문의 태그를 다시 읽는다(lib/status-window.ts).
+   */
+  state?: Record<string, string>;
 };
 
 export type MessageAttachment = { type: "image"; url: string; prompt: string; generationId: string };
