@@ -14,7 +14,7 @@ import type { ActionResult } from "@/lib/actions/result";
  * note가 있으면 사유 입력 창을, confirm이 있으면 확인 창을 먼저 띄운다.
  */
 
-export type NoteOptions = { label?: string; placeholder?: string; required?: boolean; defaultValue?: string };
+export type NoteOptions = { label?: string; placeholder?: string; required?: boolean; defaultValue?: string; maxLength?: number };
 
 type ButtonStyle = Pick<ComponentProps<typeof Button>, "variant" | "size" | "className">;
 
@@ -139,7 +139,7 @@ export function ReasonDialog({
               value={value}
               onChange={(e) => setValue(e.target.value)}
               placeholder={note.placeholder}
-              maxLength={300}
+              maxLength={note.maxLength ?? 300}
               rows={3}
               className="resize-none"
             />

@@ -44,6 +44,8 @@ export const POINT_TX_TYPES: Record<PointTxType, { label: string; icon: LucideIc
   chat: { label: "채팅", icon: MessageCircle },
   length: { label: "답변 길이", icon: ScrollText },
   refund: { label: "환불", icon: RotateCcw },
+  order_refund: { label: "결제 환불 회수", icon: RotateCcw },
+  order_refund_release: { label: "환불 보류 해제", icon: RotateCcw },
   admin: { label: "운영 조정", icon: Shield },
   generate: { label: "AI 제작 도우미", icon: Sparkles },
   roulette: { label: "룰렛", icon: Disc3 },

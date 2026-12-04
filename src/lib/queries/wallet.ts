@@ -206,7 +206,7 @@ export async function getOwnedPasses(userId: string): Promise<OwnedPass[]> {
   const rows = await db
     .select()
     .from(userPasses)
-    .where(and(eq(userPasses.userId, userId), gt(userPasses.expiresAt, now), isNull(userPasses.canceledAt)))
+    .where(and(eq(userPasses.userId, userId), gt(userPasses.expiresAt, now), isNull(userPasses.canceledAt), eq(userPasses.refundHeld, false)))
     .orderBy(userPasses.startsAt);
   const byKind = new Map<PassKind, OwnedPass>();
   for (const row of rows) {
@@ -222,7 +222,7 @@ export async function getOwnedPasses(userId: string): Promise<OwnedPass[]> {
   return [...byKind.values()];
 }
 
-export type PassState = "active" | "queued" | "expired" | "canceled";
+export type PassState = "active" | "queued" | "expired" | "canceled" | "refund_held";
 
 export type PassHistoryItem = {
   id: string;
@@ -247,6 +247,7 @@ export async function getPassHistory(userId: string, limit = 30): Promise<PassHi
       startsAt: userPasses.startsAt,
       expiresAt: userPasses.expiresAt,
       canceledAt: userPasses.canceledAt,
+      refundHeld: userPasses.refundHeld,
       createdAt: userPasses.createdAt,
       price: orders.amount,
       method: orders.method,
@@ -266,7 +267,7 @@ export async function getPassHistory(userId: string, limit = 30): Promise<PassHi
     createdAt: r.createdAt,
     price: r.price,
     method: r.method,
-    state: r.canceledAt ? "canceled" : r.expiresAt <= now ? "expired" : r.startsAt > now ? "queued" : "active",
+    state: r.canceledAt ? "canceled" : r.refundHeld ? "refund_held" : r.expiresAt <= now ? "expired" : r.startsAt > now ? "queued" : "active",
   }));
 }
 
@@ -283,6 +284,7 @@ export async function getOrders(userId: string, limit = 30) {
       kind: orders.kind,
       orderName: orders.orderName,
       amount: orders.amount,
+      refundedAmount: orders.refundedAmount,
       status: orders.status,
       provider: orders.provider,
       method: orders.method,

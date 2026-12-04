@@ -34,7 +34,7 @@ async function Dashboard() {
   return (
     <>
       <AdminSection title="처리 대기">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
           <StatCard
             label="피드백 답변 대기"
             value={num(pending.feedback)}
@@ -66,6 +66,13 @@ async function Dashboard() {
             value={num(pending.tagRequests)}
             href="/admin/tags"
             tone={pending.tagRequests ? "warn" : "default"}
+          />
+          <StatCard
+            label="환불 확인 중"
+            value={num(pending.refunds)}
+            sub="결제사 결과 확인 필요"
+            href="/admin/orders?status=refund_pending"
+            tone={pending.refunds ? "warn" : "default"}
           />
         </div>
       </AdminSection>

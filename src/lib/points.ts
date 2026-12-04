@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { db, type Database } from "@/db";
-import { pointLots, pointTransactions, user } from "@/db/schema";
+import { orders, pointLots, pointTransactions, user } from "@/db/schema";
 import { EVENT_BONUS_DAYS } from "@/lib/config";
 
 /*
@@ -22,6 +22,8 @@ export type PointTxType =
   /** 답변 길이 추가 차감 (답변이 끝난 뒤 실제 본문 글자 수로). 제작자 정산에는 들어가고 대화 수로는 세지 않는다 */
   | "length"
   | "refund"
+  | "order_refund"
+  | "order_refund_release"
   | "admin"
   | "generate"
   | "roulette"
@@ -53,6 +55,7 @@ export class InsufficientPointsError extends Error {
 }
 
 export type GrantOptions = {
+  orderId?: string;
   /** 기본값: charge는 paid, 나머지는 bonus */
   kind?: LotKind;
   /** bonus 유효기간(일). null이면 만료 없음. 기본값: 출석·룰렛 등 이벤트 보너스 기간 */
@@ -92,6 +95,7 @@ export async function grantPoints(
       amount,
       remaining: amount,
       source: type,
+      orderId: opts.orderId,
       expiresAt: expiry(kind, opts.expiresInDays),
     });
     await tx.insert(pointTransactions).values({
@@ -293,22 +297,32 @@ export async function refundPoints(
   if (lots?.length && lots.reduce((s, l) => s + l.take, 0) === amount) {
     return executor.transaction(async (tx) => {
       await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+      let restored = 0;
+      let restoredBonus = 0;
       for (const lot of lots) {
-        await tx
-          .update(pointLots)
+        // 결제 환불이 먼저 끝났으면 생성 실패가 회수한 묶음을 다시 살리지 않는다.
+        const [updated] = await tx.update(pointLots)
           .set({ remaining: sql`${pointLots.remaining} + ${lot.take}` })
-          .where(and(eq(pointLots.id, lot.id), eq(pointLots.userId, userId)));
+          .where(and(eq(pointLots.id, lot.id), eq(pointLots.userId, userId),
+            sql`not exists (select 1 from ${orders} where ${orders.id} = ${pointLots.orderId}
+              and (${orders.status} = 'canceled' or (${orders.refundedAmount} > 0 and ${pointLots.kind} = 'bonus')))`))
+          .returning({ kind: pointLots.kind });
+        if (updated) {
+          restored += lot.take;
+          if (updated.kind !== "paid") restoredBonus += lot.take;
+        }
       }
+      if (!restored) return getBalance(userId, tx);
       const [row] = await tx
         .update(user)
-        .set({ points: sql`${user.points} + ${amount}` })
+        .set({ points: sql`${user.points} + ${restored}` })
         .where(eq(user.id, userId))
         .returning({ points: user.points });
       if (!row) throw new Error("사용자를 찾을 수 없습니다");
       await tx.insert(pointTransactions).values({
         userId,
-        amount,
-        bonusAmount: spent.bonus,
+        amount: restored,
+        bonusAmount: restoredBonus,
         balanceAfter: row.points,
         type: "refund",
         description,

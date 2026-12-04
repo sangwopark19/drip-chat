@@ -27,6 +27,7 @@ async function AdminNavGate() {
         reviews: counts.reviews,
         payouts: counts.payouts,
         tagRequests: counts.tagRequests,
+        refunds: counts.refunds,
       }}
     />
   );

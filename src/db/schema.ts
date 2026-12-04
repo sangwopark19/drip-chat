@@ -1017,10 +1017,11 @@ export const pointLots = pgTable(
     amount: integer("amount").notNull(),
     remaining: integer("remaining").notNull(),
     source: text("source").notNull().default(""),
+    orderId: text("order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
     expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("point_lots_user_idx").on(t.userId, t.remaining), index("point_lots_expiry_idx").on(t.expiresAt)],
+  (t) => [index("point_lots_user_idx").on(t.userId, t.remaining), index("point_lots_expiry_idx").on(t.expiresAt), index("point_lots_order_idx").on(t.orderId).where(sql`order_id is not null`)],
 ).enableRLS();
 
 export const checkIns = pgTable(
@@ -1119,6 +1120,7 @@ export const orders = pgTable(
     orderName: text("order_name").notNull(),
     /** 결제 금액(원) */
     amount: integer("amount").notNull(),
+    refundedAmount: integer("refunded_amount").notNull().default(0),
     /** pending | paid | failed | canceled */
     status: text("status").notNull().default("pending"),
     provider: text("provider").notNull(),
@@ -1135,6 +1137,32 @@ export const orders = pgTable(
   (t) => [index("orders_user_idx").on(t.userId, t.createdAt)],
 ).enableRLS();
 
+/** 결제사 호출 전에 회수할 재화를 확보한다. 같은 주문에 처리 중인 환불은 하나만 허용한다. */
+export const orderRefunds = pgTable(
+  "order_refunds",
+  {
+    id: uuid("id").primaryKey(),
+    orderId: text("order_id").notNull().references(() => orders.id),
+    adminId: text("admin_id").references(() => user.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    mode: text("mode").notNull().$type<"withdrawal" | "service_error">(),
+    status: text("status").notNull().$type<"pending" | "completed" | "failed">(),
+    previousAmount: integer("previous_amount").notNull(),
+    amount: integer("amount").notNull(),
+    fee: integer("fee").notNull(),
+    lots: jsonb("lots").notNull().$type<{ id: string; kind: string; take: number }[]>(),
+    passId: uuid("pass_id"),
+    result: text("result"),
+    ...timestamps,
+  },
+  (t) => [
+    index("order_refunds_history_idx").on(t.orderId, t.createdAt),
+    uniqueIndex("order_refunds_pending_idx").on(t.orderId).where(sql`status = 'pending'`),
+  ],
+).enableRLS();
+
+export type OrderRefund = typeof orderRefunds.$inferSelect;
+
 /** 보유 패스 (무제한 이용권·출석 플러스·메모리+) */
 export const userPasses = pgTable(
   "user_passes",
@@ -1150,6 +1178,7 @@ export const userPasses = pgTable(
     orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
     startsAt: timestamp("starts_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }).notNull(),
+    refundHeld: boolean("refund_held").notNull().default(false),
     canceledAt: timestamp("canceled_at", { withTimezone: true, precision: 3 }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },

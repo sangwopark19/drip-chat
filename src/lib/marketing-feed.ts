@@ -115,7 +115,7 @@ async function paymentRows(from: string, to: string) {
       day,
       ref,
       firstPaid: sql<number>`count(distinct ${orders.userId}) filter (where ${firstOfUser})`.mapWith(Number),
-      revenue: sum(orders.amount).mapWith(Number),
+      revenue: sum(sql`${orders.amount} - ${orders.refundedAmount}`).mapWith(Number),
     })
     .from(orders)
     .leftJoin(user, eq(user.id, orders.userId))
