@@ -63,6 +63,8 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
         scenarios: src.scenarios,
         keywordBooks: src.keywordBooks,
         cast: src.cast,
+        // 같은 제작자의 세계관이라 연결도 그대로 복사한다.
+        worldId: src.worldId,
         creatorComment: src.creatorComment,
         categoryId: src.categoryId,
         status: "draft",
