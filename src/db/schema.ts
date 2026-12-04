@@ -196,7 +196,7 @@ export type CharacterImage = {
  * 칩 목록은 이전 문자열 항목(job·likes·dislikes·interests)과 키를 나눠, 이전 코드로 되돌려도 깨지지 않게 했다.
  */
 export type CharacterDetails = {
-  /** 캐릭터 정보 (300자) */
+  /** 캐릭터 정보 (1,000자). 캐릭터 페이지 작품 소개에 소개와 이어 보인다. AI에는 보내지 않는다 */
   info?: string;
   height?: string;
   weight?: string;

@@ -228,9 +228,12 @@ function DetailsCard({ draft, update }: TabProps) {
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-5 border-t border-border px-4 pb-4 pt-4">
         <div className="flex flex-col gap-2">
-          <Label htmlFor="detail-info" className="text-sm font-semibold">
-            캐릭터 정보
-          </Label>
+          <div className="flex flex-col gap-0.5">
+            <Label htmlFor="detail-info" className="text-sm font-semibold">
+              캐릭터 정보
+            </Label>
+            <p className="text-xs text-muted-foreground">캐릭터 페이지의 작품 소개에서 소개 글 아래에 이어서 보여요</p>
+          </div>
           <InputBox count={details.info?.length ?? 0} max={DRAFT_LIMITS.detailInfo}>
             <BoxedTextarea
               id="detail-info"

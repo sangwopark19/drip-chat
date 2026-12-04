@@ -111,7 +111,9 @@ describe("투킷 한도", () => {
     assert.equal(issue(fullDraft({ keywordBooks: [{ ...book, content: "가".repeat(501) }] }))?.message, "로어북 내용은 최대 500자까지만 입력할 수 있습니다.");
   });
 
-  it("상세 정보: 캐릭터 정보 300자, 칩은 목록마다 10개·칩당 20자", () => {
+  it("상세 정보: 캐릭터 정보 1,000자, 칩은 목록마다 10개·칩당 20자", () => {
+    assert.equal(DRAFT_LIMITS.detailInfo, 1000);
+    assert.equal(checkDraft(fullDraft({ details: { info: "가".repeat(1000) } }), { publish: true }).ok, true);
     assert.equal(issue(fullDraft({ details: { info: "가".repeat(DRAFT_LIMITS.detailInfo + 1) } }))?.tab, "details");
     assert.equal(issue(fullDraft({ details: { jobs: Array.from({ length: 11 }, (_, i) => `직업${i}`) } }))?.tab, "details");
     assert.equal(issue(fullDraft({ details: { likeTags: ["가".repeat(21)] } }))?.tab, "details");

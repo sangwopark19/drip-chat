@@ -57,7 +57,8 @@ export function isAdultLocked(saved: { isAdult: boolean; status: string } | unde
 
 /** 화면 입력 제한값 (config.ts에 없는 세부 항목). 투킷 화면 값 */
 export const DRAFT_LIMITS = {
-  detailInfo: 300,
+  /** 캐릭터 정보: 공개 프로필의 작품 소개에 소개와 이어 보인다 (AI에는 보내지 않는다) */
+  detailInfo: 1000,
   detailShort: 50,
   detailTag: 20,
   detailTags: 10,
