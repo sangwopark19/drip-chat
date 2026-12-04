@@ -49,7 +49,6 @@ describe("이름 찾기 (한국어 낱말 경계)", () => {
     assert.deepEqual(names("윤리 시간", cast), []);
     assert.deepEqual(names("윤기가 흐른다", cast), []);
     assert.deepEqual(names("소윤이 왔다", cast), []);
-    assert.deepEqual(names("하윤서가 왔다", cast), []);
     const short = [member("m", "민"), member("s", "수")];
     assert.deepEqual(names("민요를 부른다", short), []);
     assert.deepEqual(names("수요일에 보자", short), []);
@@ -74,6 +73,51 @@ describe("이름 찾기 (한국어 낱말 경계)", () => {
     const short = [member("m", "민재")];
     assert.deepEqual(names("민재희가 웃었다", short, "민재희"), []);
     assert.deepEqual(names("민재희가 민재를 봤다", short, "민재희"), ["민재"]);
+  });
+
+  it("두 글자 이상 공식 이름은 성을 붙여 불러도 찾는다 (한 글자 이름·별명은 아니다)", () => {
+    const more = [member("m", "민재", { aliases: ["회장"] }), member("ys", "윤서"), member("y", "윤")];
+    assert.deepEqual(names("김민재가 왔다", more), ["민재"]);
+    assert.deepEqual(names('"김민재!" 하고 불렀다', more), ["민재"]);
+    assert.deepEqual(names("남궁민재 씨, 들어오세요", more), ["민재"]);
+    assert.deepEqual(names("하윤서가 왔다", more), ["윤서"]);
+    // 성 앞에 한글이 더 있으면 다른 낱말이다.
+    assert.deepEqual(names("박김민재가 왔다", more), []);
+    // 성이 아닌 글자가 붙은 낱말은 세지 않는다.
+    const nouns = [member("h", "하늘"), member("n", "나리")];
+    assert.deepEqual(names("밤하늘이 맑다. 개나리가 피었다", nouns), []);
+    assert.deepEqual(names("한하늘이 웃었다", nouns), ["하늘"]);
+    // 한 글자 이름과 별명 앞의 한글은 지금처럼 다른 낱말로 본다.
+    assert.deepEqual(names("소윤이 왔다", more), []);
+    assert.deepEqual(names("부회장이 왔다", more), []);
+  });
+
+  it("두 글자 이상 이름도 뒤에 한 글자가 더 붙은 긴 이름이면 세지 않는다", () => {
+    const short = [member("m", "민재", { aliases: ["회장"] })];
+    assert.deepEqual(names("민재희가 왔다", short), []);
+    assert.deepEqual(names("민재희", short), []);
+    assert.deepEqual(names("민재희 선배한테 물어봐", short), []);
+    assert.deepEqual(names("민재희라는 애가 전학 왔대", short), []);
+    assert.deepEqual(names("김민재희가 왔다", short), []);
+    assert.deepEqual(names("회장실에서 기다려", short), []);
+    // 명단에 긴 이름이 있으면 긴 이름이 먼저 걸린다.
+    const both = [member("m", "민재"), member("mh", "민재희")];
+    assert.deepEqual(names("민재희가 왔다", both), ["민재희"]);
+    assert.deepEqual(names("민재희가 민재를 불렀다", both).sort(), ["민재", "민재희"]);
+  });
+
+  it("두 글자 이상 이름 뒤의 조사·호칭·서술 어미와 띄어 쓰지 않은 말은 그 인물로 센다", () => {
+    const short = [member("m", "민재"), member("s", "서윤")];
+    for (const text of [
+      "민재가", "민재는요?", "민재한테서", "민재 선배님이", "민재선배님께서는", "민재야", "민재다", "민재지?", "민재라고 해", "민재였잖아",
+      "민재인가?", "민재임", "민재꺼야", "민재좀 불러 줘", "민재같은 애", "민재어디갔어", "민재엄마가 왔어", "민재왔어?", "민재ㅋㅋ", "민재!",
+      "민재잖아", "민재안와?", "민재왔네", "민재집에 가자", "민재좋아", "민재형이랑", "민재선배가", "민재예요",
+    ]) {
+      assert.deepEqual(names(text, short), ["민재"], text);
+    }
+    for (const text of ["서윤이", "서윤이가", "서윤아", "서윤이라고 해", "서윤이었어", "서윤이네 집", "서윤입니다"]) {
+      assert.deepEqual(names(text, short), ["서윤"], text);
+    }
   });
 });
 
