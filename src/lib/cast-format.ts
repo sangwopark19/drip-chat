@@ -9,8 +9,9 @@ import type { CastMember, CharacterImage, StartingScenario } from "@/db/schema";
  * 화자 표시를 @이름@ 으로 정한 까닭:
  * - `이름: "대사"`는 지문·상태창의 `시간: …`·`장소: …`와 구분되지 않아 이름 목록 없이는 읽을 수 없다(카드에 없는 조연이 빠진다).
  * - `[이름]`은 제작자들이 상태창·선택지에 쓰는 대괄호, 마크다운 링크와 겹친다.
- * - @이름@ 은 본문에 거의 나오지 않는 글자 한 쌍이라 이름 목록 없이도 읽히고(조연 포함), 줄 앞이든 지문 뒤든 같은 규칙으로 읽으며,
- *   대사마다 붙여도 두세 토큰이다. 제니트 다인캐 작품이 쓰는 표기와 같아 옮겨 오는 제작자가 프롬프트를 고치지 않아도 된다.
+ * - @이름@ 은 본문에 거의 나오지 않는 글자 한 쌍이라 대사 바로 앞에 쓰면 이름 목록 없이도 읽히고(조연 포함), 줄 앞이든 지문 뒤든
+ *   같은 규칙으로 읽으며, 대사마다 붙여도 두세 토큰이다. 제니트 다인캐 작품이 쓰는 표기와 같아 옮겨 오는 제작자가 프롬프트를 고치지 않아도 된다.
+ *   본문의 다른 골뱅이(@아이디, 메일 주소)와 헷갈리지 않게 읽는 조건은 marksIn에 적었다.
  * 표시가 없는 글은 화자 없는 조각으로 돌려주므로, 표시를 쓰지 않는 작품·소설 모드는 지금처럼 보인다.
  */
 
@@ -91,21 +92,57 @@ export function publicCast(cast: readonly CastMember[] | null | undefined): Publ
 
 /** 화자 이름 한도. 카드에 없는 조연 이름도 받으므로 CHARACTER_NAME_MAX보다 넉넉히 둔다 */
 const SPEAKER_NAME_MAX = 30;
-const SPEAKER_RE = new RegExp(`@([^@\\s"“”<>*][^@\\n"“”<>*]{0,${SPEAKER_NAME_MAX - 1}})@[ \\t]*`, "g");
+const SPEAKER_RE_SOURCE = `@([^@\\s"“”<>*][^@\\n"“”<>*]{0,${SPEAKER_NAME_MAX - 1}})@[ \\t]*`;
 /** 표시 바로 앞이 글자·숫자면 화자 표시가 아니다 (메일 주소 a@b.com 등) */
 const WORD_CHAR = /[\p{L}\p{N}_.]/u;
+/** 표시 바로 뒤에 오는 대사의 여는 따옴표 */
+const DIALOGUE_OPEN = /^["“'‘「『]/;
 const FENCE_RE = /^\s*(```|~~~)/;
+
+/**
+ * 화자 표시를 읽을 때 넘기는 명단: 인물 카드(이름·별명)와 캐릭터 본인 이름 (speakerRoster로 만든다).
+ * 명단에 있는 이름은 표시 뒤에 지문이 와도, 이름에 공백이 있어도 화자로 읽는다.
+ */
+export type SpeakerRoster = readonly { name: string; aliases?: readonly string[] }[];
+
+/** 작품의 화자 명단: 인물 카드와 캐릭터 본인 */
+export function speakerRoster(cast: SpeakerRoster | null | undefined, mainName?: string | null): SpeakerRoster {
+  return [...(cast ?? []), ...(mainName?.trim() ? [{ name: mainName }] : [])];
+}
+
+function rosterKeys(roster: SpeakerRoster | null | undefined, extra?: string) {
+  const keys = new Set<string>();
+  for (const member of roster ?? []) for (const name of [member.name, ...(member.aliases ?? [])]) keys.add(castKey(name));
+  if (extra) keys.add(castKey(extra));
+  keys.delete("");
+  return keys;
+}
 
 type Mark = { index: number; end: number; name: string };
 
-function marksIn(line: string): Mark[] {
+/**
+ * 한 줄의 화자 표시.
+ * 본문에는 @ 가 표시가 아닌 뜻으로도 나온다(@minjae_01 계정, help@areun.ai). 그래서 골뱅이 한 쌍을 모두 화자로 읽지 않고,
+ * - 표시 바로 앞이 글자·숫자가 아니고,
+ * - 이름이 명단(known: 이름·별명·캐릭터 본인)에 있거나, 공백 없는 이름 바로 뒤가 대사의 여는 따옴표·줄 끝일 때만 화자 표시로 읽는다
+ *   (명단에 없는 조연은 `@점원@ "어서 오세요."`처럼 대사 바로 앞에 쓴 것만 읽는다).
+ * 표시가 아닌 골뱅이는 그 한 글자만 건너뛰고 다시 찾는다. 통째로 건너뛰면 닫는 @ 까지 먹어 바로 뒤의 진짜 표시를 놓친다.
+ */
+function marksIn(line: string, known: ReadonlySet<string>): Mark[] {
   if (!line.includes("@")) return [];
   const marks: Mark[] = [];
-  for (const m of line.matchAll(SPEAKER_RE)) {
-    const index = m.index ?? 0;
-    if (index > 0 && WORD_CHAR.test(line[index - 1])) continue;
+  const re = new RegExp(SPEAKER_RE_SOURCE, "g");
+  for (let m = re.exec(line); m; m = re.exec(line)) {
+    const index = m.index;
+    const end = index + m[0].length;
     const name = m[1].trim();
-    if (name) marks.push({ index, end: index + m[0].length, name });
+    const rest = line.slice(end);
+    const speaker =
+      Boolean(name) &&
+      !(index > 0 && WORD_CHAR.test(line[index - 1])) &&
+      (known.has(castKey(name)) || (!/\s/.test(name) && (!rest.trim() || DIALOGUE_OPEN.test(rest))));
+    if (speaker) marks.push({ index, end, name });
+    else re.lastIndex = index + 1;
   }
   return marks;
 }
@@ -128,10 +165,12 @@ export type SpeakerSegment = {
  * - 표시가 없는 줄은 화자 없는 조각이고, 이어지는 줄끼리 한 조각으로 묶는다.
  * - 표시가 하나도 없으면 원문을 그대로 화자 없는 조각 하나로 돌려준다(빈 글은 빈 목록).
  * - 코드 블록(```) 안은 읽지 않는다.
+ * roster: 작품의 화자 명단(speakerRoster). 넘기지 않으면 대사 바로 앞(따옴표·줄 끝)에 쓴 공백 없는 이름만 읽는다.
  */
-export function parseSpeakerMarkers(text: string): SpeakerSegment[] {
+export function parseSpeakerMarkers(text: string, roster?: SpeakerRoster | null): SpeakerSegment[] {
   if (!text) return [];
   if (!text.includes("@")) return [{ text }];
+  const known = rosterKeys(roster);
   const segments: SpeakerSegment[] = [];
   let plain: string[] = [];
   let pending: string | undefined;
@@ -149,7 +188,7 @@ export function parseSpeakerMarkers(text: string): SpeakerSegment[] {
   for (const line of text.split("\n")) {
     const fence = FENCE_RE.test(line);
     if (fence) fenced = !fenced;
-    const marks = fenced || fence ? [] : marksIn(line);
+    const marks = fenced || fence ? [] : marksIn(line, known);
     if (!marks.length) {
       if (pending !== undefined && line.trim() && !fenced && !fence) {
         speak(pending, line);
@@ -174,15 +213,16 @@ export function parseSpeakerMarkers(text: string): SpeakerSegment[] {
   return found ? segments : [{ text }];
 }
 
-/** 화자 표시를 뺀 본문 (글자 수 계산·미리보기·복사용). 표시만 있던 줄은 줄째 뺀다 */
-export function stripSpeakerMarkers(text: string) {
+/** 화자 표시를 뺀 본문 (글자 수 계산·미리보기·복사용). 표시만 있던 줄은 줄째 뺀다. roster는 parseSpeakerMarkers와 같다 */
+export function stripSpeakerMarkers(text: string, roster?: SpeakerRoster | null) {
   if (!text.includes("@")) return text;
+  const known = rosterKeys(roster);
   let fenced = false;
   const lines: string[] = [];
   for (const line of text.split("\n")) {
     const fence = FENCE_RE.test(line);
     if (fence) fenced = !fenced;
-    const marks = fenced || fence ? [] : marksIn(line);
+    const marks = fenced || fence ? [] : marksIn(line, known);
     if (!marks.length) {
       lines.push(line);
       continue;
@@ -204,21 +244,22 @@ const QUOTE_RE = /["“]/;
 /**
  * 글의 대사에 화자 표시를 붙인다 (시작 설정의 '첫 대사 화자').
  * 큰따옴표 대사가 있는 줄마다 첫 따옴표 앞에 붙이고, 따옴표가 하나도 없으면 첫 줄 앞에 붙인다.
- * 제작자가 이미 표시를 적은 줄은 그대로 둔다.
+ * 제작자가 이미 표시를 적은 줄은 그대로 둔다 (roster: 작품의 화자 명단. 붙이는 이름은 늘 명단에 있는 것으로 본다).
  */
-export function withSpeaker(text: string, name: string) {
+export function withSpeaker(text: string, name: string, roster?: SpeakerRoster | null) {
   const marker = speakerMarker(name);
   if (!text.trim() || marker === "@@") return text;
+  const known = rosterKeys(roster, marker.slice(1, -1));
   const lines = text.split("\n");
   if (!lines.some((line) => QUOTE_RE.test(line))) {
     const first = lines.findIndex((line) => line.trim());
-    if (first < 0 || marksIn(lines[first]).length) return text;
+    if (first < 0 || marksIn(lines[first], known).length) return text;
     return lines.map((line, i) => (i === first ? `${marker} ${line.trimStart()}` : line)).join("\n");
   }
   return lines
     .map((line) => {
       const at = line.search(QUOTE_RE);
-      if (at < 0 || marksIn(line).length) return line;
+      if (at < 0 || marksIn(line, known).length) return line;
       return `${line.slice(0, at)}${marker} ${line.slice(at)}`;
     })
     .join("\n");

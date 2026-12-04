@@ -1,5 +1,5 @@
 import type { CastMember, MessageMeta } from "@/db/schema";
-import { canonicalCastNames, castAttr, splitCastAttr, stripSpeakerMarkers } from "@/lib/cast-format";
+import { canonicalCastNames, castAttr, splitCastAttr, stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
 import { plainText, type BodyImages } from "@/lib/chat-markdown";
 import { fixJosaAfter } from "@/lib/josa";
 
@@ -61,10 +61,11 @@ export function parseAssistantText(
  * 상태 태그·생각·장면 이미지 자리를 빼고, 본문은 화면과 같은 규칙(plainText)으로 읽어 줄 어디에 있든 이미지(img:코드·![](주소))와
  * 마크다운 기호·링크 주소는 세지 않는다. images는 화면이 쓰는 본문 이미지 설정이다.
  * speakerMarkers: 인물 카드가 있는 작품은 대사 앞 화자 표시(@이름@)도 세지 않는다 (화면이 이름표로 바꿔 보여 주는 표시다).
+ * speakerRoster: 그 작품의 화자 명단(인물 카드·캐릭터 본인). 화면과 같은 규칙으로 표시를 읽는다.
  */
-export function bodyChars(raw: string, images?: BodyImages, options: { speakerMarkers?: boolean } = {}) {
+export function bodyChars(raw: string, images?: BodyImages, options: { speakerMarkers?: boolean; speakerRoster?: SpeakerRoster | null } = {}) {
   const { body } = parseAssistantText(raw);
-  return [...plainText(options.speakerMarkers ? stripSpeakerMarkers(body) : body, images)].length;
+  return [...plainText(options.speakerMarkers ? stripSpeakerMarkers(body, options.speakerRoster) : body, images)].length;
 }
 
 function extractInlineImage(text: string): { body: string; image?: InlineImage } {
