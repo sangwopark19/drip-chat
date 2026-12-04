@@ -14,6 +14,7 @@ import { statusWindowReserveTokens, usageWithoutStatusWindow } from "@/lib/ai/st
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
 import { commandRefOf, creatorCommands, parseCommand } from "@/lib/chat-commands";
+import { ownImages } from "@/lib/cast-assets";
 import { findEmotionImage, parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES, shownAssetIds } from "@/lib/chat-markdown";
 import { chatBlock } from "@/lib/chat/access";
@@ -344,7 +345,11 @@ export async function POST(req: Request) {
       await tx.insert(messages).values({ id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge });
     }
     // 비공개 에셋의 감정이 답변에 나오거나 본문 이미지 코드(img:코드)로 등장하면 이 방에서 해금한다.
-    const appeared = new Set([showImages ? findEmotionImage(character.images, meta.emotion)?.id : undefined, ...shownAssetIds(answer, bodyImages)]);
+    // 감정은 캐릭터 본인의 것이라 인물 카드에 분류한 에셋은 감정으로 해금하지 않는다 (본문 이미지 코드로는 해금된다).
+    const appeared = new Set([
+      showImages ? findEmotionImage(ownImages(character.images), meta.emotion)?.id : undefined,
+      ...shownAssetIds(answer, bodyImages),
+    ]);
     const unlockIds = character.images.filter((i) => i.hidden && appeared.has(i.id) && !room.unlockedImages.includes(i.id)).map((i) => i.id);
     const unlock = unlockIds.length ? JSON.stringify(unlockIds) : null;
     await tx
