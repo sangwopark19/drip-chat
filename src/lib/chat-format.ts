@@ -28,17 +28,24 @@ const SCENE_ATTR_RE = /scene\s*=\s*"([^"]*)"/i;
 
 export type InlineImage = { scene: string; at: number };
 
-/**
- * 답변 원문을 상태(meta)·본문으로 나눈다.
- * options.cast: 작품의 인물 카드. 넘기면 태그의 cast 값을 명단의 공식 이름으로 맞추고 명단에 없는 이름은 버린다(저장용).
- *   빈 목록이면(인물 카드가 없는 작품) cast를 읽지 않아 저장되는 meta가 지금과 같다. 넘기지 않으면 모델이 쓴 이름 그대로 읽는다.
- */
-export function parseAssistantText(
-  raw: string,
-  options: { cast?: readonly Pick<CastMember, "name" | "aliases">[] | null } = {},
-): { meta: MessageMeta; body: string; image?: InlineImage } {
-  // 답변 끝의 고정 상태창 태그(<hud …/>, lib/status-window.ts)는 본문에서 뺀다. 값은 화면이 원문에서 따로 읽는다.
-  const text = stripStatusWindow(raw.replace(THINK_RE, "")).text;
+export type AssistantTextOptions = {
+  /**
+   * 작품의 인물 카드. 넘기면 태그의 cast 값을 명단의 공식 이름으로 맞추고 명단에 없는 이름은 버린다(저장용).
+   * 빈 목록이면(인물 카드가 없는 작품) cast를 읽지 않아 저장되는 meta가 지금과 같다. 넘기지 않으면 모델이 쓴 이름 그대로 읽는다.
+   */
+  cast?: readonly Pick<CastMember, "name" | "aliases">[] | null;
+  /** 이 작품이 고정 상태창을 켰는가 (activeStatusWindow). 켰을 때만 답변 끝의 <hud …/> 태그를 본문에서 뺀다 */
+  statusWindow?: boolean;
+  /** 차감 정산용: 다 쓴 상태창 태그만 뺀다. 쓰는 중이거나 형식이 깨진 태그 줄은 본문으로 센다 */
+  completeTagsOnly?: boolean;
+};
+
+/** 답변 원문을 상태(meta)·본문으로 나눈다. 고정 상태창 태그를 (켠 작품만) 먼저 걷어낸 뒤 상태 태그의 cast를 읽는다. */
+export function parseAssistantText(raw: string, options: AssistantTextOptions = {}): { meta: MessageMeta; body: string; image?: InlineImage } {
+  // 상태창을 켠 작품이면 답변 끝의 고정 상태창 태그(<hud …/>, lib/status-window.ts)를 본문에서 뺀다. 값은 화면이 원문에서 따로 읽는다.
+  // 상태창이 없는 작품은 같은 모양의 글(제작자 프롬프트가 쓰게 한 <HUD HP=30> 등)도 본문 그대로 둔다.
+  const unthought = raw.replace(THINK_RE, "");
+  const text = options.statusWindow ? stripStatusWindow(unthought, { completeOnly: options.completeTagsOnly }).text : unthought;
   const match = text.match(STATUS_RE);
   if (match) {
     const meta: MessageMeta = {};
@@ -62,11 +69,14 @@ export function parseAssistantText(
  * 답변 본문 글자 수 (공백 포함). 답변 길이 추가 차감과 차감 내역이 쓰는 값으로, 이용자가 화면에서 셀 수 있는 글만 센다.
  * 상태 태그·생각·장면 이미지 자리를 빼고, 본문은 화면과 같은 규칙(plainText)으로 읽어 줄 어디에 있든 이미지(img:코드·![](주소))와
  * 마크다운 기호·링크 주소는 세지 않는다. images는 화면이 쓰는 본문 이미지 설정이다.
+ * statusWindow: 상태창을 켠 작품이면 다 쓴 상태창 태그를 뺀다 (형식이 깨진 태그 줄은 본문으로 센다).
  * speakerMarkers: 인물 카드가 있는 작품은 대사 앞 화자 표시(@이름@)도 세지 않는다 (화면이 이름표로 바꿔 보여 주는 표시다).
+ * 셋째 인자는 상태창 여부(boolean)만 넘겨도 되고, 둘을 함께 넘길 때는 객체로 넘긴다.
  */
-export function bodyChars(raw: string, images?: BodyImages, options: { speakerMarkers?: boolean } = {}) {
-  const { body } = parseAssistantText(raw);
-  return [...plainText(options.speakerMarkers ? stripSpeakerMarkers(body) : body, images)].length;
+export function bodyChars(raw: string, images?: BodyImages, options: boolean | { statusWindow?: boolean; speakerMarkers?: boolean } = false) {
+  const { statusWindow = false, speakerMarkers = false } = typeof options === "boolean" ? { statusWindow: options } : options;
+  const { body } = parseAssistantText(raw, { statusWindow, completeTagsOnly: true });
+  return [...plainText(speakerMarkers ? stripSpeakerMarkers(body) : body, images)].length;
 }
 
 function extractInlineImage(text: string): { body: string; image?: InlineImage } {

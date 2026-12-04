@@ -130,7 +130,7 @@ describe("고정 상태창을 켠 캐릭터의 프롬프트", () => {
   it("모델 입력의 첫 장면 끝에 시작 값 태그를 붙이고, 그 태그는 화면 본문에 보이지 않는다", () => {
     const opening = withStatusWindowOpening(BASE_OPENING, statusWindow, fill);
     assert.equal(opening, `${BASE_OPENING}\n<hud 날짜="3월 2일 월요일" 시간="16:10"/>`);
-    assert.equal(parseAssistantText(opening).body, parseAssistantText(BASE_OPENING).body);
+    assert.equal(parseAssistantText(opening, { statusWindow: true }).body, parseAssistantText(BASE_OPENING, { statusWindow: true }).body);
     assert.deepEqual(readStatusWindow(opening, activeStatusWindow(statusWindow, fill)), { day: "3월 2일 월요일", time: "16:10" });
   });
 

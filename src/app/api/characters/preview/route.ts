@@ -14,7 +14,7 @@ import { characterOutputFor } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
-import { withStatusWindowOpening } from "@/lib/status-window";
+import { activeStatusWindow, withStatusWindowOpening } from "@/lib/status-window";
 import { canPreview, checkDraft } from "@/lib/validation/character";
 import { loadPreviewWorld } from "@/lib/worlds/linked";
 import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
@@ -112,6 +112,8 @@ export async function POST(req: Request) {
     scenario,
     fromStart: true,
     mainName: draft.name,
+    // 상태창을 켠 작품은 캐릭터 답변에서 태그를 뺀 글로 로어북 키워드를 찾는다 (본 채팅과 같다).
+    statusWindow: Boolean(activeStatusWindow(statusWindow)),
   });
   const system = buildSystemPrompt({
     character,

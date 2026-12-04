@@ -9,6 +9,7 @@ import { creatorCommands } from "@/lib/chat-commands";
 import { notify, type NotifyInput } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
+import { activeStatusWindow } from "@/lib/status-window";
 
 /*
  * 캐릭터 등록 심사.
@@ -96,6 +97,14 @@ export function reviewText(c: ReviewTarget) {
   const commands = creatorCommands(c.chatSettings)
     .map((cmd, i) => [`#${i + 1} /${cmd.name}`, cmd.description && `description: ${cmd.description}`, `instruction: ${cmd.instruction}`].filter(Boolean).join("\n"))
     .join("\n\n");
+  // 고정 상태창: 제목·항목 이름은 독자 화면에 고정해 보이고, 값 규칙은 답변마다 지시로 들어가며 시작 값은 첫 장면에 보인다.
+  const hud = activeStatusWindow(c.chatSettings.statusWindow);
+  const statusWindow = hud
+    ? [
+        `title: ${hud.title}`,
+        ...hud.fields.map((f) => [`- ${f.label}`, f.hint && `value rule: ${f.hint}`, f.initial && `initial: ${f.initial}`].filter(Boolean).join(" | ")),
+      ].join("\n")
+    : "";
   const body = [
     `[name] ${c.name}`,
     `[adult-only] ${c.isAdult ? "yes" : "no"}`,
@@ -107,6 +116,7 @@ export function reviewText(c: ReviewTarget) {
     lore ? `[lorebook]\n${lore}` : "",
     worldLore ? `[shared world lorebook: ${c.world?.name ?? ""}]\n${worldLore}` : "",
     cast ? `[cast cards]\n${cast}` : "",
+    statusWindow ? `[status window]\n${statusWindow}` : "",
     c.creatorComment ? `[creator comment]\n${c.creatorComment}` : "",
     commands ? `[creator commands]\n${commands}` : "",
   ]

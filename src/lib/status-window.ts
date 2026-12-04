@@ -11,7 +11,8 @@ export type { StatusWindowConfig, StatusWindowField } from "@/db/schema";
  *   *노을이 번지는 옥상 난간에 기대어 선다.* "왔네?"
  *   <hud 날짜="10월 14일 수요일" 시간="18:30" 호감도="35"/>
  *
- * 이 태그는 본문에서 빼고(parseAssistantText) 대화 화면 위 고정 상태창에 보여 준다.
+ * 이 태그는 상태창을 켠 작품에서만 본문에서 빼고(parseAssistantText의 statusWindow) 대화 화면 위 고정 상태창에 보여 준다.
+ * 상태창이 없는 작품은 제작자 프롬프트가 같은 모양(<HUD HP=30>)의 글을 쓰게 해도 본문 그대로 둔다.
  *
  * 형식을 이렇게 정한 이유
  * - 첫 줄 상태 태그(<status …/>)와 같은 모양이라 모델이 이미 잘 따르고, 열고 닫는 글자가 적어 JSON·표보다 토큰이 적게 든다.
@@ -20,7 +21,8 @@ export type { StatusWindowConfig, StatusWindowField } from "@/db/schema";
  * - 속성 이름을 항목 이름으로 써서 값의 뜻이 태그 안에 드러난다. 기록에 남은 지난 태그만 보고도 모델이 값을 이어 간다.
  * - 속성 하나가 닫힐 때마다 값이 완성되므로, 스트리밍 중에도 끝난 값부터 읽을 수 있고 출력 상한에 잘려도 앞의 값은 남는다.
  *
- * 값은 답변 하나에 모두 합쳐 300자까지만 읽는다(넘는 몫은 자른다). 태그는 본문 글자 수·추가 차감에 들어가지 않는다.
+ * 값은 답변 하나에 모두 합쳐 300자까지만 읽는다(넘는 몫은 자른다). 다 쓴 태그는 본문 글자 수·추가 차감에 들어가지 않는다
+ * (차감에서 빼는 토큰은 출력 상한에 더 열어 둔 몫까지만, lib/ai/status-window-budget.ts). 형식이 깨진 태그 줄은 화면에서는 가리고 차감에는 본문으로 센다.
  */
 
 /** 모델이 쓰는 태그 이름 */
@@ -227,13 +229,18 @@ function scan(source: string): Found[] {
 }
 
 /**
- * 본문에서 상태창 태그를 떼어 낸다 (parseAssistantText가 부른다. 상태창을 쓰지 않는 캐릭터의 답변에는 태그가 없어 그대로 돌려준다).
- * 스트리밍 중 아직 닫히지 않은 태그도 가려 태그 글자가 화면에 비치지 않게 한다.
- * attrs는 태그에서 읽은 속성(쓴 순서), chars는 태그 글자 수(출력 토큰에서 상태창 몫을 뺄 때 쓴다).
+ * 본문에서 상태창 태그를 떼어 낸다 (parseAssistantText가 부른다). 상태창을 켠 작품의 답변에만 쓴다(withoutStatusWindow).
+ * 스트리밍 중 아직 닫히지 않은 태그·형식이 깨진 태그도 가려 태그 글자가 화면에 비치지 않게 한다.
+ * completeOnly: 다 쓴(형식에 맞게 닫힌) 태그만 뺀다. 차감 정산용으로, 깨진 태그 줄이 긴 본문을 통째로 빼지 못하게 한다.
+ * attrs는 태그에서 읽은 속성(쓴 순서), chars는 뺀 태그 글자 수(출력 토큰에서 상태창 몫을 뺄 때 쓴다).
  */
-export function stripStatusWindow(source: string): { text: string; attrs: Attr[]; chars: number; tags: string[] } {
+export function stripStatusWindow(
+  source: string,
+  options: { completeOnly?: boolean } = {},
+): { text: string; attrs: Attr[]; chars: number; tags: string[] } {
   if (!source.includes("<")) return { text: source, attrs: [], chars: 0, tags: [] };
-  const found = scan(source);
+  const scanned = scan(source);
+  const found = options.completeOnly ? scanned.filter((piece) => piece.complete) : scanned;
   if (!found.length) return { text: source, attrs: [], chars: 0, tags: [] };
   let out = "";
   let last = 0;
@@ -292,9 +299,14 @@ export function readStatusWindow(raw: string, window: ActiveStatusWindow | null 
   return capValues(window, got);
 }
 
-/** 답변 원문에서 상태창 태그가 차지한 글자 수 (생각 블록 제외) */
+/** 상태창을 켠 작품이면 태그를 뺀 글, 아니면 받은 글 그대로 (요약·추천 답장·로어북 검색처럼 본문만 쓰는 곳) */
+export function withoutStatusWindow(text: string, enabled: boolean) {
+  return enabled ? stripStatusWindow(text).text : text;
+}
+
+/** 답변 원문에서 다 쓴 상태창 태그가 차지한 글자 수 (생각 블록 제외). 형식이 깨진 태그는 세지 않는다(차감에서 본문으로 센다) */
 export function statusWindowChars(raw: string) {
-  return raw.includes("<") ? stripStatusWindow(raw.replace(THINK_RE, "")).chars : 0;
+  return raw.includes("<") ? stripStatusWindow(raw.replace(THINK_RE, ""), { completeOnly: true }).chars : 0;
 }
 
 /** 첫 장면에 보여 줄 시작 값 (제작자가 적은 것만) */

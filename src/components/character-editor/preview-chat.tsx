@@ -387,7 +387,7 @@ export function PreviewChat({
               </div>
             );
           }
-          const { meta, body } = parseAssistantText(text);
+          const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow) });
           // 실제 채팅과 같은 얼굴 규칙(emotionFace)과 같은 지문·대사 나누기(segmentReply)
           const image = emotionFace(draft.images, meta.emotion);
           const segments = body ? segmentReply(body, { images: bodyImages, streaming: status === "streaming" && m.id === messages.at(-1)?.id }) : null;

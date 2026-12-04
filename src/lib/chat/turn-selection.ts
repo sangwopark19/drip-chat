@@ -38,12 +38,14 @@ export type TurnSettingsInput = {
   /** 캐릭터 본인 이름 */
   mainName: string;
   castPlacement?: CastCardPlacement;
+  /** 고정 상태창을 켠 작품인가 (activeStatusWindow). 켰으면 캐릭터 답변 끝의 상태창 태그를 빼고 로어북 키워드와 인물 이름·키워드를 찾는다 */
+  statusWindow?: boolean;
 };
 
 export function selectTurnSettings(input: TurnSettingsInput) {
   // 세계관 로어북도 로어북이다: 작품 항목 뒤에 이어 같은 적용 개수 안에서 고르고, 적용 개수(요금)에 함께 센다.
   const keywordBooks = withWorldLorebook(input.keywordBooks, input.world);
-  const lore = selectLorebook(keywordBooks, input.history, input.lorebookLimit, input.prioritizeUserKeywords);
+  const lore = selectLorebook(keywordBooks, input.history, input.lorebookLimit, input.prioritizeUserKeywords, input.statusWindow);
   const cast = selectCast({
     cast: input.cast,
     history: input.history,
@@ -51,6 +53,7 @@ export function selectTurnSettings(input: TurnSettingsInput) {
     fromStart: input.fromStart,
     sceneCast: input.sceneCast,
     mainName: input.mainName,
+    statusWindow: input.statusWindow,
   });
   const placement = input.castPlacement ?? CAST_CARD_PLACEMENT;
   return {

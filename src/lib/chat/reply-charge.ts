@@ -41,6 +41,8 @@ export async function settleReplyCharge(
     images?: BodyImages;
     /** 인물 카드가 있는 작품: 대사 앞 화자 표시(@이름@)를 글자 수에서 뺀다 */
     speakerMarkers?: boolean;
+    /** 고정 상태창을 켠 작품이면 다 쓴 상태창 태그를 본문 글자 수에서 뺀다 */
+    statusWindow?: boolean;
     truncated: boolean;
     /** 보내기 전에 받은 몫 */
     prepaid: { total: number; spent: SpendResult };
@@ -50,7 +52,7 @@ export async function settleReplyCharge(
     label: string;
   },
 ): Promise<ReplySettlement> {
-  const chars = bodyChars(input.text, input.images, { speakerMarkers: input.speakerMarkers });
+  const chars = bodyChars(input.text, input.images, { statusWindow: input.statusWindow, speakerMarkers: input.speakerMarkers });
   const { prepaid, model } = input;
   const tokens = replyTokens(model.id, chars, input.usage);
   const extra = replyExtraCharge({ model, multiplier: input.multiplier, thinking: input.thinking, ...tokens, truncated: input.truncated });
