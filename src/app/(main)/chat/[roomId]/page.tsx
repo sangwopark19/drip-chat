@@ -28,6 +28,8 @@ import {
 } from "@/lib/queries/chats";
 import { canSeeAdult, requireUser } from "@/lib/session";
 import { publicImagePrefixes } from "@/lib/storage";
+import { loadLinkedWorld } from "@/lib/worlds/linked";
+import { lorebookEntryCount } from "@/lib/worlds/prompt";
 
 export const metadata: Metadata = { title: "대화" };
 
@@ -55,7 +57,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
   // 메시지를 먼저 읽으면 그 뒤에 끝난 답변은 메시지에도 생성 중 목록에도 없게 된다.
   const generating = hideContent ? null : await activeGeneration(room.id);
 
-  const [rows, models, personas, rooms, persona, passes, notes, feedback, sceneModel, memories, wallet] = await Promise.all([
+  const [rows, models, personas, rooms, persona, passes, notes, feedback, sceneModel, memories, wallet, world] = await Promise.all([
     hideContent ? Promise.resolve([]) : getRoomMessages(room.id),
     listChatModels(current.clubTier),
     listPersonas(current.id),
@@ -67,6 +69,8 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
     resolveSceneImage(character, allowAdult),
     memoryCount(room.id),
     character.nonCommercial ? getWallet(current.id) : Promise.resolve(null),
+    // 세계관 로어북도 적용 개수에 함께 세므로 개수만 쓴다(세계관 글·로어북 내용은 화면에 내려보내지 않는다).
+    loadLinkedWorld(character),
   ]);
   // 캐릭터 그림을 참조로 그리면 참조 편집 가격을 보여 준다 (장면 이미지 라우트의 차감과 같은 규칙).
   const editCost = sceneModel.model ? await referenceEditCost(character, sceneModel.explicit) : null;
@@ -140,7 +144,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
           thinkingLevel: character.chatSettings?.thinkingLevel,
         },
         systemTemplate: character.systemTemplate,
-        lorebookCount: character.keywordBooks.filter((b) => b.content.trim()).length,
+        lorebookCount: lorebookEntryCount(character.keywordBooks, world),
         lorebookMax,
       }}
       scenario={hideContent ? null : scenario}

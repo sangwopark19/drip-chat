@@ -14,6 +14,7 @@ import {
 } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
 import { DEFAULT_SYSTEM_TEMPLATE, isCustomTemplate, isSystemTemplate, templateShowsImages, type SystemTemplate } from "@/lib/system-template";
+import { worldSection, type PromptWorld } from "@/lib/worlds/prompt";
 
 export type PromptCharacter = {
   name: string;
@@ -78,6 +79,8 @@ export function developerTurnContext(body: Record<string, unknown>) {
 
 export type PromptInput = {
   character: PromptCharacter;
+  /** 작품에 연결한 세계관 (lib/worlds). 없으면 프롬프트는 세계관 기능 전과 글자 그대로 같다 */
+  world?: Pick<PromptWorld, "name" | "prompt"> | null;
   scenario?: StartingScenario | null;
   /** gender: 페르소나 성별(male·female). 정하면 그 성별로만 부르고 묘사하게 한다 */
   persona?: { name: string; description: string; gender?: string } | null;
@@ -311,6 +314,10 @@ export function buildSystemPrompt(input: PromptInput): string {
       SEXUAL_CONTENT_RULES[adultLevel ?? "none"],
     ].join("\n"),
   );
+
+  // 세계관은 여러 작품이 공유하는 바탕 설정이라 캐릭터 절 바로 앞에 둔다. 세계관을 고칠 때만 바뀌어 대화 중 캐시는 그대로다.
+  const world = worldSection(input.world, fill);
+  if (world) sections.push(world);
 
   if (custom) {
     // 커스텀 템플릿은 캐릭터 정보 절 없이 제작자 프롬프트를 그대로 쓴다 (플랫폼 규칙·상대 정보·출력 형식의 기본 틀만 더한다).

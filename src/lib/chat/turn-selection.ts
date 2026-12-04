@@ -2,6 +2,7 @@ import type { CastMember, KeywordBook, StartingScenario } from "@/db/schema";
 import { selectCast } from "@/lib/ai/cast";
 import { selectLorebook, type PromptTurn } from "@/lib/ai/prompt";
 import { CAST_CARD_PLACEMENT, LOREBOOK_FREE_ENTRIES, LOREBOOK_MAX_LIMIT, type CastCardPlacement } from "@/lib/config";
+import { withWorldLorebook, type PromptWorld } from "@/lib/worlds/prompt";
 
 /*
  * 한 턴에 프롬프트에 넣을 설정을 고른다: 로어북(적용 개수가 요금에 들어간다)과 인물 카드(요금 없음).
@@ -21,6 +22,8 @@ export function previewLorebookLimit(creatorMax?: number) {
 
 export type TurnSettingsInput = {
   keywordBooks: KeywordBook[];
+  /** 작품에 연결한 세계관 (lib/worlds). 세계관 로어북을 작품 로어북 뒤에 이어 같은 규칙으로 고른다 */
+  world?: Pick<PromptWorld, "keywordBooks"> | null;
   cast?: CastMember[] | null;
   /** 모델에 보낼 대화 (기록 안에 대화 시작점이 있으면 첫 장면 포함, 새 사용자 메시지가 마지막) */
   history: PromptTurn[];
@@ -38,7 +41,9 @@ export type TurnSettingsInput = {
 };
 
 export function selectTurnSettings(input: TurnSettingsInput) {
-  const lore = selectLorebook(input.keywordBooks, input.history, input.lorebookLimit, input.prioritizeUserKeywords);
+  // 세계관 로어북도 로어북이다: 작품 항목 뒤에 이어 같은 적용 개수 안에서 고르고, 적용 개수(요금)에 함께 센다.
+  const keywordBooks = withWorldLorebook(input.keywordBooks, input.world);
+  const lore = selectLorebook(keywordBooks, input.history, input.lorebookLimit, input.prioritizeUserKeywords);
   const cast = selectCast({
     cast: input.cast,
     history: input.history,
@@ -49,9 +54,11 @@ export function selectTurnSettings(input: TurnSettingsInput) {
   });
   const placement = input.castPlacement ?? CAST_CARD_PLACEMENT;
   return {
+    /** 로어북 선택 대상 (작품 로어북 + 연결한 세계관 로어북). 세계관이 없으면 작품 로어북 그대로다 */
+    keywordBooks,
     appliedLore: lore.applied,
     loreTrace: lore.trace,
-    /** 요금 계산에 쓰는 로어북 적용 개수. 인물 카드는 몇 장을 불러와도 여기에 세지 않는다 */
+    /** 요금 계산에 쓰는 로어북 적용 개수 (세계관 로어북 포함). 인물 카드는 몇 장을 불러와도 여기에 세지 않는다 */
     lorebookApplied: lore.applied.length,
     castTrace: cast.trace,
     /** 불러온 인물 카드 이름 (답변 meta.castLoaded) */
