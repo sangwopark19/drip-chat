@@ -10,7 +10,6 @@ import {
   type ChatSegment,
   type DialogueSegment,
   type SegmentOptions,
-  type SpeakerReader,
 } from "./chat-segments";
 
 const IMAGES: CharacterImage[] = [
@@ -230,37 +229,127 @@ describe("말풍선 글", () => {
   });
 });
 
-describe("화자 연결 지점", () => {
-  /** 예: 앞 지문 끝의 `이름:` 을 화자로 읽는다 (인물 카드 PR이 넣을 읽기의 모양 확인용) */
-  const colonReader: SpeakerReader = ({ before }) => {
-    const last = before.at(-1);
-    const m = last?.type === "text" ? /([\p{L}]+):\s*$/u.exec(last.text) : null;
-    if (!m || last?.type !== "text") return null;
-    return { speaker: m[1], before: [...before.slice(0, -1), { type: "text", text: last.text.slice(0, m.index) }] };
-  };
+describe("화자 표시 (@이름@, 인물 카드가 있는 작품)", () => {
+  const sp = (text: string, opts: SegmentOptions = {}) => seg(text, { ...opts, speakers: true });
 
-  test("기본은 화자 없음 (모든 대사가 주인공)", () => {
-    assert.deepEqual(seg('서준: "안녕"'), ['N:서준:', 'D:"안녕"']);
+  test("기본은 화자를 읽지 않는다 (인물 카드 없는 작품)", () => {
+    assert.deepEqual(seg('@민재@ "안녕"'), ["N:@민재@", 'D:"안녕"']);
   });
 
-  test("readSpeaker가 화자를 읽으면 대사에 speaker, 표시는 지문에서 뗀다", () => {
-    assert.deepEqual(seg('*문이 열린다.*\n서준: "안녕"\n"어서 와"\n민호: "왔어?"', { readSpeaker: colonReader }), [
-      "N:문이 열린다.",
-      'D@서준:"안녕"',
-      'D:"어서 와"',
-      'D@민호:"왔어?"',
+  test("대사 바로 앞(같은 줄)의 표시를 그 대사의 화자로 읽고 표시는 그리지 않는다", () => {
+    assert.deepEqual(sp('*문이 열린다.* @민재@ "어디 가?"\n@서윤@ "매점."'), ["N:문이 열린다.", 'D@민재:"어디 가?"', 'D@서윤:"매점."']);
+    assert.deepEqual(sp('@민재@"붙여 써도"'), ['D@민재:"붙여 써도"']);
+  });
+
+  test("지문 뒤 같은 줄에 여러 화자가 이어져도 표시가 지문에 남지 않는다 (검토 실측 입력)", () => {
+    assert.deepEqual(sp('*한별이 웃는다.* @한별@ "어서 와!" @서준@ "또 왔네."'), ["N:한별이 웃는다.", 'D@한별:"어서 와!"', 'D@서준:"또 왔네."']);
+  });
+
+  test("표시만 있는 줄은 다음 줄(빈 줄 건너뜀)의 대사에 적용한다", () => {
+    assert.deepEqual(sp('@민재@\n"어디 가?"'), ['D@민재:"어디 가?"']);
+    assert.deepEqual(sp('@민재@\n\n"어디 가?"\n"응?"'), ['D@민재:"어디 가?"', 'D:"응?"']);
+    assert.deepEqual(sp('*고개를 든다.* @민재@\n"왔어?"'), ["N:고개를 든다.", 'D@민재:"왔어?"']);
+  });
+
+  test("표시는 그 줄 끝까지: 같은 줄의 다음 대사도 같은 화자, 다음 줄은 주인공", () => {
+    assert.deepEqual(sp('@민재@ "어디 가?" *가방을 든다.* "같이 가."\n"그래."'), [
+      'D@민재:"어디 가?"',
+      "N:가방을 든다.",
+      'D@민재:"같이 가."',
+      'D:"그래."',
     ]);
+    assert.deepEqual(sp('"먼저" @서윤@ "나중"'), ['D:"먼저"', 'D@서윤:"나중"']);
+  });
+
+  test("표시 뒤 지문이 오고 줄이 바뀌면 다음 줄 대사에는 적용하지 않는다", () => {
+    assert.deepEqual(sp('@민재@ *웃는다.*\n"안녕"'), ["N:웃는다.", 'D:"안녕"']);
+  });
+
+  test("「」『』“” 대사와 따옴표 안쪽 표시도 읽는다", () => {
+    assert.deepEqual(sp("@민재@ 「정말?」 @서윤@ 『그래.』 @Kai@ “OK”"), ["D@민재:「정말?」", "D@서윤:『그래.』", "D@Kai:“OK”"]);
+    assert.deepEqual(sp('*웃는다.* "@민재@ 안녕"'), ["N:웃는다.", 'D@민재:"안녕"']);
+  });
+
+  test("'윤'과 '윤서'처럼 겹치는 이름도 표시 그대로 나눈다", () => {
+    assert.deepEqual(sp('@윤@ "하나" @윤서@ "둘"\n@윤@\n"셋"'), ['D@윤:"하나"', 'D@윤서:"둘"', 'D@윤:"셋"']);
+  });
+
+  test("대사로 이어지지 않는 표시는 지우고 지문은 남긴다", () => {
+    assert.deepEqual(sp('*@민재@ 웃는다.* "안녕"'), ["N:웃는다.", 'D:"안녕"']);
+    // 줄 끝 표시는 다음 줄 전체에 적용한다 (parseSpeakerMarkers와 같다).
+    assert.deepEqual(sp('그는 문을 닫았다. @민재@\n\n*바람이 분다.* "춥다."'), ["N:그는 문을 닫았다.", "N:바람이 분다.", 'D@민재:"춥다."']);
+    assert.deepEqual(sp('*@민재@ 웃는다.*\n\n*바람이 분다.*'), ["N:웃는다.", "N:바람이 분다."]);
+    assert.deepEqual(sp('"끝" @민재@'), ['D:"끝"']);
+  });
+
+  test("채팅식 답변(따옴표 없음)은 표시마다 말풍선을 나눈다", () => {
+    assert.deepEqual(sp("@민재@ 어디 가? @서윤@ 매점.\n나도 갈래."), ["D~@민재:어디 가?", "D~@서윤:매점.", "D~:나도 갈래."]);
+    assert.deepEqual(sp("*웃는다.* @민재@ 안녕?"), ["N:웃는다.", "D~@민재:안녕?"]);
+  });
+
+  test("지문·대사 표시가 없어도 화자 표시가 있으면 나눈다 (말풍선 하나로 그리면 표시가 보인다)", () => {
+    assert.deepEqual(sp("@민재@ 어디 가?"), ["D~@민재:어디 가?"]);
+    assert.equal(sp("안녕? 오늘은 뭐 했어?"), null);
+  });
+
+  test("표·목록·인용 속 표시는 `이름: ` 으로 바꾸고 코드 블록은 그대로 둔다", () => {
+    const segments = segmentReply('- @민재@ "하나"\n- 둘\n\n```\n@민재@ "코드"\n```\n\n@서윤@ "끝"', { speakers: true })!;
+    assert.deepEqual(show(segments), ["B:paragraph", "B:code", 'D@서윤:"끝"']);
+    assert.equal(blockText((segments[0] as Extract<ChatSegment, { type: "block" }>).block), '- 민재: "하나"\n- 둘');
+    assert.equal(blockText((segments[1] as Extract<ChatSegment, { type: "block" }>).block), '@민재@ "코드"');
+  });
+
+  test("스트리밍 중 덜 온 표시(@민)는 글자로 그리지 않는다", () => {
+    assert.deepEqual(sp('*웃는다.* "안녕" @', { streaming: true }), ["N:웃는다.", 'D:"안녕"']);
+    assert.deepEqual(sp('*웃는다.* "안녕"\n@민', { streaming: true }), ["N:웃는다.", 'D:"안녕"']);
+    assert.deepEqual(sp('*웃는다.* "안녕"\n@민재', { streaming: true }), ["N:웃는다.", 'D:"안녕"']);
+    assert.deepEqual(sp('*웃는다.* "안녕"\n@민재@', { streaming: true }), ["N:웃는다.", 'D:"안녕"']);
+    assert.deepEqual(sp('*웃는다.* "안녕"\n@민재@ "', { streaming: true }), ["N:웃는다.", 'D:"안녕"']);
+    assert.deepEqual(sp('*웃는다.* "안녕"\n@민재@ "가', { streaming: true }), ["N:웃는다.", 'D:"안녕"', 'D…@민재:"가']);
+    // 다 쓴 답변의 닫히지 않은 @는 표시가 아니라 글이다. 메일 주소는 표시가 아니다.
+    assert.deepEqual(sp('*웃는다.* a@b.com "안녕"'), ["N:웃는다. a@b.com", 'D:"안녕"']);
+  });
+
+  test("스트리밍으로 자라는 동안 표시 글자가 한 번도 보이지 않는다", () => {
+    const full = '*문이 열린다.* @민재@ "어디 가?"\n@서윤@\n"매점." *웃는다.*';
+    for (let n = 1; n <= full.length; n++) {
+      const segments = segmentReply(full.slice(0, n), { streaming: true, speakers: true });
+      if (!segments) continue;
+      assert.ok(!segmentsText(segments).includes("@"), full.slice(0, n));
+    }
+  });
+
+  test("표시가 없는 답변은 화자 읽기를 켜도 조각이 글자 그대로 같다", () => {
+    const bodies = [
+      '*고개를 든다.* "왔네?" *손을 흔든다.*',
+      '그가 "안녕"이라고 말했다. "잘 가."\n\n그는 문을 닫았다.',
+      "*웃는다.* 안녕? *손을 흔든다.*\n오늘 뭐 해?",
+      '*상태창.*\n\n| 이름 | 호감도 |\n|---|---|\n| 서준 | 50 |\n\n```\ncode "x"\n```\n\n"됐지?"',
+      '# 제목\n\n- 하나\n- 둘\n\n> 인용 "a"\n\n「좋아」 *끄덕인다* 『그래』 “응” **"멈춰"** ***쾅***',
+      '*웃는다.*\nimg:smile 본문 뒤 글\n"안녕 `코드` **굵게**"',
+      "안녕? 오늘은 뭐 했어?",
+      '메일은 a@b.com 이에요. "알겠어"',
+    ];
+    for (const body of bodies) {
+      for (const streaming of [false, true]) {
+        const opts = { images: images(), streaming };
+        assert.deepEqual(segmentReply(body, { ...opts, speakers: true }), segmentReply(body, opts), body);
+      }
+    }
+    const body = '*문을 연다.*\n"들어와."';
+    assert.deepEqual(segmentReply(body, { slotAt: 8, speakers: true }), segmentReply(body, { slotAt: 8 }));
   });
 
   test("화자가 다르면 묶음을 나누고, speakerKey로 같은 인물로 볼 수 있다", () => {
-    const segments = segmentReply('서준: "안녕"\n민호: "왔어?"', { readSpeaker: colonReader })!;
+    const segments = segmentReply('@민재@ "안녕"\n@재@ "왔어?"\n@서윤@ "응"', { speakers: true })!;
     assert.deepEqual(
       groupSegments(segments).map((r) => (r.type === "dialogue" ? `${r.speaker}:${r.lines.length}` : r.type)),
-      ["서준:1", "민호:1"],
+      ["민재:1", "재:1", "서윤:1"],
     );
+    // 별명(재)을 공식 이름(민재)으로 맞추면 한 묶음이다.
     assert.deepEqual(
-      groupSegments(segments, () => "").map((r) => (r.type === "dialogue" ? r.lines.length : r.type)),
-      [2],
+      groupSegments(segments, (s) => (s === "재" ? "민재" : (s ?? ""))).map((r) => (r.type === "dialogue" ? r.lines.length : r.type)),
+      [2, 1],
     );
   });
 });

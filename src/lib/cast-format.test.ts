@@ -4,6 +4,9 @@ import type { CastMember } from "@/db/schema";
 import {
   canonicalCastNames,
   castAttr,
+  castNamedText,
+  dropPartialSpeakerMarker,
+  hasSpeakerMarker,
   castCardChars,
   findCastMember,
   openingCast,
@@ -11,7 +14,10 @@ import {
   publicCast,
   resolveCastSpeaker,
   speakerMarker,
+  speakerMarkersToNames,
+  speakerResolver,
   splitCastAttr,
+  splitSpeakerMarks,
   stripSpeakerMarkers,
   withSpeaker,
 } from "@/lib/cast-format";
@@ -209,5 +215,68 @@ describe("캐릭터 소개 화면의 등장인물", () => {
     ]);
     assert.ok(!JSON.stringify(shown).includes("비밀"));
     assert.deepEqual(publicCast(null), []);
+  });
+});
+
+describe("말풍선 밖으로 나가는 글 (복사·저장·요약)", () => {
+  it("표시를 `이름: ` 으로 바꾸고 표시만 있는 줄은 다음 줄 앞에 붙인다", () => {
+    const text = ['*문이 열린다.*', "", '@민재@ "어디 가?" *가방을 든다.*', "@서윤@", "", '"매점."', '*웃는다.* @재@ "같이 가."', "```", '@민재@ "코드"', "```"].join("\n");
+    assert.equal(
+      speakerMarkersToNames(text),
+      ['*문이 열린다.*', "", '민재: "어디 가?" *가방을 든다.*', "", '서윤: "매점."', '*웃는다.* 재: "같이 가."', "```", '@민재@ "코드"', "```"].join("\n"),
+    );
+    // 별명은 공식 이름으로 (명단에 없는 조연은 쓴 그대로), 인물 카드가 없는 작품은 글 그대로다.
+    assert.equal(castNamedText('@재@ "가자." @행인@ "비켜요."', cast), '민재: "가자." 행인: "비켜요."');
+    assert.equal(castNamedText('@재@ "가자."', []), '@재@ "가자."');
+    assert.equal(speakerMarkersToNames("메일은 a@b.com 이에요"), "메일은 a@b.com 이에요");
+  });
+
+  it("'윤'과 '윤서'는 각자 공식 이름으로 바뀐다", () => {
+    const overlap = [member("y1", "윤서"), member("y2", "윤", { aliases: ["윤이"] })];
+    assert.equal(castNamedText('@윤@ "하나" @윤서@ "둘" @윤이@ "셋"', overlap), '윤: "하나" 윤서: "둘" 윤: "셋"');
+  });
+
+  it("표시 찾기·나누기·쓰는 중인 표시 떼기", () => {
+    assert.equal(hasSpeakerMarker('*웃는다.* @민재@ "안녕"'), true);
+    assert.equal(hasSpeakerMarker("```\n@민재@ 코드\n```"), false);
+    assert.equal(hasSpeakerMarker("a@b.com"), false);
+    assert.deepEqual(splitSpeakerMarks('*a* @민재@ "b"'), ["*a* ", { speaker: "민재" }, '"b"']);
+    assert.deepEqual(splitSpeakerMarks("표시 없음"), ["표시 없음"]);
+    assert.equal(dropPartialSpeakerMarker('"안녕"\n@민'), '"안녕"\n');
+    assert.equal(dropPartialSpeakerMarker('"안녕" @'), '"안녕" ');
+    assert.equal(dropPartialSpeakerMarker('"안녕" @민재@'), '"안녕" @민재@');
+    assert.equal(dropPartialSpeakerMarker("메일 a@b"), "메일 a@b");
+  });
+});
+
+describe("대화 화면의 화자 찾기", () => {
+  const images = [
+    { id: "cover", url: "/cover.webp" },
+    { id: "img-a", url: "/a.webp" },
+    { id: "sy-1", url: "/sy.webp", castId: "b" },
+  ];
+  const resolve = speakerResolver({ mainName: "하준", cast, images });
+
+  it("본인 이름은 null(본인 말풍선), 카드 인물은 공식 이름·얼굴, 조연은 이름만", () => {
+    assert.equal(resolve("하준"), null);
+    assert.equal(resolve(" 하준 "), null);
+    assert.deepEqual(resolve("민재 선배"), { name: "민재", memberId: "a", imageUrl: "/a.webp" });
+    // 카드에 얼굴을 고르지 않았으면 그 인물로 분류한 에셋을 얼굴로 쓴다.
+    assert.deepEqual(resolve("서윤"), { name: "서윤", memberId: "b", imageUrl: "/sy.webp" });
+    assert.deepEqual(resolve("편의점 알바"), { name: "편의점 알바" });
+    assert.equal(resolve("민재"), resolve("민재"));
+  });
+
+  it("잠긴 비공개 에셋(넘겨받지 않은 이미지)은 얼굴로 쓰지 않는다", () => {
+    const locked = speakerResolver({ mainName: "하준", cast, images: [images[0]] });
+    assert.deepEqual(locked("서윤"), { name: "서윤", memberId: "b" });
+    assert.deepEqual(locked("민재"), { name: "민재", memberId: "a" });
+  });
+
+  it("'윤'과 '윤서'를 섞지 않는다", () => {
+    const overlap = [member("y1", "윤서"), member("y2", "윤")];
+    const r = speakerResolver({ mainName: "하준", cast: overlap, images: [] });
+    assert.equal(r("윤")?.memberId, "y2");
+    assert.equal(r("윤서")?.memberId, "y1");
   });
 });
