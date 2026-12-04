@@ -4,14 +4,15 @@ import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { characters, notifications, user, worlds } from "@/db/schema";
+import { characters, notifications, rateLimits, user, worlds } from "@/db/schema";
 import { reviewCharacter } from "@/lib/review";
-import { loadLinkedWorld, loadPreviewWorld, lockOwnedWorld, ownsWorld } from "./linked";
-import { WORLDS_MAX } from "./shared";
-import { deleteWorld, getWorld, listWorlds, reviewLinkedWorks, saveWorld } from "./store";
+import { loadLinkedWorld, loadLinkedWorldDraft, loadPreviewWorld, lockOwnedWorld, ownsWorld } from "./linked";
+import { WORLD_HOLD_NOTE_PREFIX, WORLDS_MAX } from "./shared";
+import { deleteWorld, getWorld, holdWorks, listWorlds, restartWorldReview, saveWorld } from "./store";
 
 /*
- * 세계관 저장소 테스트: 소유자 확인, 개수 한도, 세계관을 고치거나 지울 때 연결한 공개 작품의 재심사, 삭제 → 연결 해제.
+ * 세계관 저장소 테스트: 소유자 확인, 개수 한도, 저장할 때의 심사 상태(최신 내용과 승인본), 작품 심사가 보는 세계관, 삭제 → 연결 해제.
+ * 세계관 심사 자체(reviewWorld)는 review.test.ts가 본다.
  * 메모리 PGlite에 실제 마이그레이션을 적용한다. 자동 심사는 모의 모드(VENICE_API_KEY 없음)라 통과한다. 실행: pnpm test
  */
 
@@ -31,7 +32,7 @@ async function makeUser(name = "제작자") {
   return id;
 }
 
-type WorkOptions = { status?: string; visibility?: string; reviewStatus?: string; worldId?: string | null };
+type WorkOptions = { status?: string; visibility?: string; reviewStatus?: string; reviewNote?: string; worldId?: string | null };
 
 async function makeWork(creatorId: string, name: string, opts: WorkOptions = {}) {
   const [row] = await db
@@ -44,7 +45,7 @@ async function makeWork(creatorId: string, name: string, opts: WorkOptions = {})
       status: opts.status ?? "published",
       visibility: opts.visibility ?? "public",
       reviewStatus: opts.reviewStatus ?? "approved",
-      reviewNote: opts.reviewStatus === "rejected" ? "운영자 반려" : "",
+      reviewNote: opts.reviewNote ?? (opts.reviewStatus === "rejected" ? "운영자 반려" : ""),
       worldId: opts.worldId ?? null,
     })
     .returning({ id: characters.id });
@@ -59,6 +60,7 @@ const INPUT = {
   prompt: "마법이 금지된 대륙.",
   keywordBooks: [{ id: "k1", title: "왕국", keywords: ["왕국"], content: "아스테리아 왕국" }],
 };
+const EDITED = { ...INPUT, prompt: "마법이 허용된 대륙." };
 
 async function makeWorld(ownerId: string, input: unknown = INPUT) {
   const saved = await saveWorld(ownerId, input);
@@ -190,10 +192,24 @@ async function linkedSet(ownerId: string, worldId: string) {
   };
 }
 
+const UNTOUCHED = {
+  publicWork: "approved", linkWork: "approved", privateWork: "approved", draft: "approved", rejected: "rejected", removed: "approved", unlinked: "approved",
+};
+
 const reviewOf = async (ids: Record<string, string>) =>
   Object.fromEntries(await Promise.all(Object.entries(ids).map(async ([key, id]) => [key, (await workOf(id)).reviewStatus])));
 
-describe("세계관을 고치면 연결한 공개 작품을 다시 심사한다", () => {
+describe("세계관을 고치면 최신 내용과 승인본이 갈린다", () => {
+  test("새 세계관은 저장한 내용이 바로 승인본이다", async () => {
+    const me = await makeUser();
+    const world = await makeWorld(me);
+    const row = await worldRow(world.id);
+    assert.equal(world.reviewStatus, "approved");
+    assert.equal(world.reviewNote, "");
+    assert.deepEqual(row.approved, { name: INPUT.name, prompt: INPUT.prompt, keywordBooks: INPUT.keywordBooks });
+    assert.equal((await listWorlds(me))[0].reviewStatus, "approved");
+  });
+
   test("내용이 그대로면 아무것도 바꾸지 않는다", async () => {
     const me = await makeUser();
     const world = await makeWorld(me);
@@ -203,56 +219,98 @@ describe("세계관을 고치면 연결한 공개 작품을 다시 심사한다"
     // 로어북 ID만 새로 붙은 같은 내용 (다시 불러온 화면에서 그대로 저장)
     const saved = await saveWorld(me, { ...INPUT, keywordBooks: [{ ...INPUT.keywordBooks[0], id: "다른-id" }] }, world.id);
     assert.ok(saved.ok);
-    assert.deepEqual(saved.data.reviewIds, []);
+    assert.equal(saved.data.review, false);
     assert.deepEqual(await worldRow(world.id), before, "세계관 행을 다시 쓰지 않는다");
-    assert.deepEqual(await reviewOf(works), {
-      publicWork: "approved", linkWork: "approved", privateWork: "approved", draft: "approved", rejected: "rejected", removed: "approved", unlinked: "approved",
-    });
+    assert.deepEqual(await reviewOf(works), UNTOUCHED);
   });
 
-  test("내용이 바뀌면 공개·링크 공개 작품만 심사 대기로 돌리고, 자동 심사를 통과하면 다시 공개된다", async () => {
+  test("공개 작품이 연결돼 있지 않으면 고친 내용이 바로 승인본이 된다 (심사하지 않는다)", async () => {
+    const me = await makeUser();
+    const world = await makeWorld(me);
+    // 비공개·임시 저장·반려·삭제한 작품은 다른 사람에게 닿지 않는다.
+    const privateWork = await makeWork(me, "비공개", { worldId: world.id, visibility: "private" });
+    await makeWork(me, "임시 저장", { worldId: world.id, status: "draft" });
+    await makeWork(me, "반려", { worldId: world.id, reviewStatus: "rejected" });
+    await makeWork(me, "삭제", { worldId: world.id, status: "deleted" });
+
+    const saved = await saveWorld(me, EDITED, world.id);
+    assert.ok(saved.ok);
+    assert.equal(saved.data.review, false);
+    assert.equal(saved.data.world.reviewStatus, "approved");
+    assert.equal((await worldRow(world.id)).approved.prompt, "마법이 허용된 대륙.");
+    assert.equal((await loadLinkedWorld({ worldId: world.id, creatorId: me }))?.prompt, "마법이 허용된 대륙.");
+    assert.equal((await workOf(privateWork)).reviewStatus, "approved");
+  });
+
+  test("공개 작품이 연결돼 있으면 고친 내용은 심사 대기가 되고, 승인본과 연결한 작품은 그대로다", async () => {
     const me = await makeUser();
     const world = await makeWorld(me);
     const works = await linkedSet(me, world.id);
+    const before = await Promise.all(Object.values(works).map(workOf));
 
-    const saved = await saveWorld(me, { ...INPUT, prompt: "마법이 허용된 대륙." }, world.id);
+    const saved = await saveWorld(me, EDITED, world.id);
     assert.ok(saved.ok);
-    assert.equal(saved.data.world.prompt, "마법이 허용된 대륙.");
-    assert.deepEqual([...saved.data.reviewIds].sort(), [works.publicWork, works.linkWork].sort());
-    assert.deepEqual(await reviewOf(works), {
-      publicWork: "pending", linkWork: "pending", privateWork: "approved", draft: "approved", rejected: "rejected", removed: "approved", unlinked: "approved",
-    });
-    assert.equal((await workOf(works.rejected)).reviewNote, "운영자 반려", "반려 사유를 지우지 않는다");
+    assert.equal(saved.data.review, true, "호출한 쪽이 응답 뒤 세계관을 한 번 심사한다");
+    assert.equal(saved.data.world.prompt, "마법이 허용된 대륙.", "편집 화면은 고친 내용을 본다");
+    assert.equal(saved.data.world.reviewStatus, "pending");
+    assert.equal((await listWorlds(me))[0].reviewStatus, "pending");
 
-    // 응답 뒤(after)에 도는 자동 심사: 세계관 글·로어북까지 본 판정을 그 세계관 그대로일 때만 반영한다.
-    await reviewLinkedWorks(saved.data.reviewIds);
-    assert.deepEqual(await reviewOf(works), {
-      publicWork: "approved", linkWork: "approved", privateWork: "approved", draft: "approved", rejected: "rejected", removed: "approved", unlinked: "approved",
-    });
-    const notes = await db.select().from(notifications).where(eq(notifications.userId, me));
-    assert.equal(notes.filter((n) => n.title === "등록이 승인됐어요").length, 2);
+    const row = await worldRow(world.id);
+    assert.equal(row.prompt, "마법이 허용된 대륙.");
+    assert.equal(row.approved.prompt, "마법이 금지된 대륙.", "승인본은 심사를 통과할 때까지 그대로다");
+    // 본 채팅·작품 심사는 승인본을, 제작자의 채팅 테스트·내려받기는 고친 내용을 쓴다.
+    assert.equal((await loadLinkedWorld({ worldId: world.id, creatorId: me }))?.prompt, "마법이 금지된 대륙.");
+    assert.equal((await loadLinkedWorldDraft({ worldId: world.id, creatorId: me }))?.prompt, "마법이 허용된 대륙.");
+    assert.equal((await loadPreviewWorld(world.id, { id: me, role: "user" }))?.prompt, "마법이 허용된 대륙.");
+
+    // 연결한 작품은 심사 상태도 수정 시각도 그대로다 (숨기지 않는다).
+    assert.deepEqual(await reviewOf(works), UNTOUCHED);
+    assert.deepEqual(await Promise.all(Object.values(works).map(workOf)), before);
   });
 
-  test("이름이나 로어북만 바꿔도 다시 심사한다", async () => {
+  test("이름이나 로어북만 바꿔도 심사 대기가 되고, 승인본으로 되돌리면 심사 없이 바로 반영된다", async () => {
     const me = await makeUser();
     const world = await makeWorld(me);
     const work = await makeWork(me, "공개", { worldId: world.id });
 
     const renamed = await saveWorld(me, { ...INPUT, name: "새 이름" }, world.id);
     assert.ok(renamed.ok);
-    assert.deepEqual(renamed.data.reviewIds, [work]);
-    await reviewLinkedWorks(renamed.data.reviewIds);
-    assert.equal((await workOf(work)).reviewStatus, "approved");
+    assert.equal(renamed.data.review, true);
+    assert.equal((await loadLinkedWorld({ worldId: world.id, creatorId: me }))?.name, "아스테리아");
 
     const lore = await saveWorld(
       me,
-      { ...INPUT, name: "새 이름", keywordBooks: [...INPUT.keywordBooks, { id: "k2", title: "마탑", keywords: ["마탑"], content: "금지된 마탑" }] },
+      { ...INPUT, keywordBooks: [...INPUT.keywordBooks, { id: "k2", title: "마탑", keywords: ["마탑"], content: "금지된 마탑" }] },
       world.id,
     );
     assert.ok(lore.ok);
-    assert.deepEqual(lore.data.reviewIds, [work]);
-    assert.equal((await workOf(work)).reviewStatus, "pending");
+    assert.equal(lore.data.review, true);
+    assert.equal((await loadLinkedWorld({ worldId: world.id, creatorId: me }))?.keywordBooks.length, 1);
+
+    const reverted = await saveWorld(me, INPUT, world.id);
+    assert.ok(reverted.ok);
+    assert.equal(reverted.data.review, false);
+    assert.equal(reverted.data.world.reviewStatus, "approved");
+    assert.equal((await workOf(work)).reviewStatus, "approved");
   });
+
+  test("다시 심사 요청은 심사 대기 중인 내 세계관에만 받는다", async () => {
+    const [me, other] = [await makeUser(), await makeUser("다른 제작자")];
+    const world = await makeWorld(me);
+    await makeWork(me, "공개", { worldId: world.id });
+    assert.deepEqual(await restartWorldReview(me, world.id), { ok: true, data: { pending: false } });
+    assert.ok((await saveWorld(me, EDITED, world.id)).ok);
+    assert.deepEqual(await restartWorldReview(me, world.id), { ok: true, data: { pending: true } });
+    assert.deepEqual(await restartWorldReview(other, world.id), { ok: false, error: "세계관을 찾을 수 없어요" });
+    assert.deepEqual(await restartWorldReview(me, "없음"), { ok: false, error: "세계관을 찾을 수 없어요" });
+  });
+});
+
+describe("작품 심사는 연결한 세계관의 승인본을 함께 본다", () => {
+  type Judge = NonNullable<NonNullable<Parameters<typeof reviewCharacter>[1]>["judge"]>;
+  const pass = { pass: true, flags: [], reason: "" } as const;
+  const reviewUses = async (userId: string) =>
+    (await db.select().from(rateLimits).where(eq(rateLimits.key, `feature:review:${userId}`)))[0]?.count ?? 0;
 
   test("자동 심사는 연결한 세계관의 글·로어북을 함께 판정한다", async () => {
     const me = await makeUser();
@@ -260,7 +318,7 @@ describe("세계관을 고치면 연결한 공개 작품을 다시 심사한다"
     const work = await makeWork(me, "공개", { worldId: world.id, reviewStatus: "pending" });
     const plain = await makeWork(me, "연결 안 함", { reviewStatus: "pending" });
     const seen: unknown[] = [];
-    const judge: NonNullable<Parameters<typeof reviewCharacter>[1]>["judge"] = async (target) => {
+    const judge: Judge = async (target) => {
       seen.push(target.world ?? null);
       return { pass: false, flags: ["hate"], reason: "세계관 설정 확인 필요" };
     };
@@ -271,41 +329,103 @@ describe("세계관을 고치면 연결한 공개 작품을 다시 심사한다"
     assert.match((await workOf(work)).reviewNote, /^자동 심사 보류: 혐오·차별·모욕 — 세계관 설정 확인 필요/);
   });
 
-  test("심사하는 동안 세계관을 고치거나 지우면 이전 판정으로 승인하지 않는다", async () => {
+  test("세계관에 심사 전인 수정이 있으면 독자 대화에 쓰이는 승인본으로 심사한다", async () => {
     const me = await makeUser();
-    const pass = { pass: true, flags: [], reason: "" } as const;
+    const world = await makeWorld(me);
+    await makeWork(me, "이미 공개한 작품", { worldId: world.id });
+    assert.ok((await saveWorld(me, EDITED, world.id)).ok);
 
-    // 판정하는 사이에 세계관 글이 바뀐다.
-    const edited = await makeWorld(me);
-    const first = await makeWork(me, "공개 1", { worldId: edited.id, reviewStatus: "pending" });
-    const stale = await reviewCharacter(first, {
-      judge: async () => {
-        await db.update(worlds).set({ prompt: "심사 중에 고친 설정" }).where(eq(worlds.id, edited.id));
+    const work = await makeWork(me, "새로 등록한 작품", { worldId: world.id, reviewStatus: "pending" });
+    const seen: (string | undefined)[] = [];
+    const status = await reviewCharacter(work, {
+      judge: async (target) => {
+        seen.push(target.world?.prompt);
         return { ...pass, flags: [] };
       },
     });
-    assert.equal(stale, "pending");
-    assert.equal((await workOf(first)).reviewStatus, "pending");
-    // 바뀐 세계관으로 다시 심사하면 승인된다.
-    assert.equal(await reviewCharacter(first), "approved");
+    assert.equal(status, "approved");
+    assert.deepEqual(seen, ["마법이 금지된 대륙."]);
+  });
 
-    // 판정하는 사이에 세계관이 지워진다(연결이 풀린다).
+  test("심사하는 동안 세계관 승인본이 바뀌거나 세계관이 지워지면 새 내용으로 한 번 더 심사한다 (한도는 한 번만 쓴다)", async () => {
+    const me = await makeUser();
+
+    // 판정하는 사이에 세계관 수정이 심사를 통과해 승인본이 바뀐다. 세계관 심사는 연결한 작품을 다시 심사 대기로 돌리지 않으므로 여기서 이어 심사한다.
+    const edited = await makeWorld(me);
+    const first = await makeWork(me, "공개 1", { worldId: edited.id, reviewStatus: "pending" });
+    const next = { name: "아스테리아", prompt: "심사 중에 승인된 설정", keywordBooks: [] };
+    const seen: (string | undefined)[] = [];
+    const swapped = await reviewCharacter(first, {
+      judge: async (target) => {
+        seen.push(target.world?.prompt);
+        if (seen.length === 1) await db.update(worlds).set({ ...next, approved: next }).where(eq(worlds.id, edited.id));
+        return { ...pass, flags: [] };
+      },
+    });
+    assert.equal(swapped, "approved");
+    assert.deepEqual(seen, ["마법이 금지된 대륙.", "심사 중에 승인된 설정"], "이전 승인본을 본 판정은 버린다");
+    assert.equal(await reviewUses(me), 1);
+
+    // 판정하는 사이에 세계관이 지워진다(연결이 풀린다). 세계관 없는 작품으로 다시 심사한다.
     const removed = await makeWorld(me, { ...INPUT, name: "지울 세계" });
     const second = await makeWork(me, "공개 2", { worldId: removed.id, reviewStatus: "pending" });
+    const worldsSeen: (string | null)[] = [];
     const gone = await reviewCharacter(second, {
-      judge: async () => {
+      judge: async (target) => {
+        worldsSeen.push(target.world?.name ?? null);
         await db.delete(worlds).where(eq(worlds.id, removed.id));
         return { ...pass, flags: [] };
       },
     });
-    assert.equal(gone, "pending");
+    assert.equal(gone, "approved");
+    assert.deepEqual(worldsSeen, ["지울 세계", null]);
     assert.equal((await workOf(second)).worldId, null);
-    assert.equal(await reviewCharacter(second), "approved");
+    assert.equal(await reviewUses(me), 2);
 
-    // 세계관이 그대로면 판정을 그대로 쓴다 (로어북 jsonb까지 같은지 본다).
+    // 심사 전인 수정(최신 내용)만 바뀐 것은 판정에 영향이 없다: 승인본이 그대로면 판정을 그대로 쓴다 (로어북 jsonb까지 같은지 본다).
     const kept = await makeWorld(me, { ...INPUT, name: "그대로인 세계" });
     const third = await makeWork(me, "공개 3", { worldId: kept.id, reviewStatus: "pending" });
-    assert.equal(await reviewCharacter(third, { judge: async () => ({ ...pass, flags: [] }) }), "approved");
+    let calls = 0;
+    const same = await reviewCharacter(third, {
+      judge: async () => {
+        calls++;
+        await db.update(worlds).set({ prompt: "심사 전인 수정" }).where(eq(worlds.id, kept.id));
+        return { ...pass, flags: [] };
+      },
+    });
+    assert.equal(same, "approved");
+    assert.equal(calls, 1);
+
+    // 의심 판정도 같다: 승인본이 바뀌었으면 사유를 남기지 않고 새 승인본으로 다시 본다.
+    const flagged = await makeWorld(me, { ...INPUT, name: "의심받은 세계" });
+    const fourth = await makeWork(me, "공개 4", { worldId: flagged.id, reviewStatus: "pending" });
+    let round = 0;
+    const cleared = await reviewCharacter(fourth, {
+      judge: async () => {
+        if (round++ > 0) return { ...pass, flags: [] };
+        await db.update(worlds).set({ ...next, approved: next }).where(eq(worlds.id, flagged.id));
+        return { pass: false, flags: ["hate"], reason: "이전 세계관 설정" };
+      },
+    });
+    assert.equal(cleared, "approved");
+    assert.equal((await workOf(fourth)).reviewNote, "");
+  });
+
+  test("심사하는 동안 작품을 다시 등록했으면 이전 판정을 쓰지 않고, 그 등록의 심사에 맡긴다", async () => {
+    const me = await makeUser();
+    const world = await makeWorld(me);
+    const work = await makeWork(me, "공개", { worldId: world.id, reviewStatus: "pending" });
+    let calls = 0;
+    const status = await reviewCharacter(work, {
+      judge: async () => {
+        calls++;
+        await db.update(characters).set({ systemPrompt: "심사 중에 고친 프롬프트" }).where(eq(characters.id, work));
+        return { ...pass, flags: [] };
+      },
+    });
+    assert.equal(status, "pending");
+    assert.equal(calls, 1, "세계관이 그대로면 다시 판정하지 않는다");
+    assert.equal((await workOf(work)).reviewStatus, "pending");
   });
 });
 
@@ -345,7 +465,7 @@ describe("작품 저장은 연결할 세계관을 잠근다", () => {
 });
 
 describe("세계관 삭제", () => {
-  test("연결한 작품은 연결만 풀리고, 공개 작품은 다시 심사한다", async () => {
+  test("연결한 작품은 연결만 풀리고 심사 상태는 그대로다 (작품을 다시 심사하지 않는다)", async () => {
     const me = await makeUser();
     const world = await makeWorld(me);
     const other = await makeWorld(me, { ...INPUT, name: "다른 세계" });
@@ -353,10 +473,8 @@ describe("세계관 삭제", () => {
     const elsewhere = await makeWork(me, "다른 세계의 작품", { worldId: other.id });
 
     const removed = await deleteWorld(me, world.id);
-    assert.ok(removed.ok);
     // 삭제한 작품은 세지 않는다: 공개·링크 공개·비공개·임시 저장·반려 = 5개
-    assert.equal(removed.data.unlinked, 5);
-    assert.deepEqual([...removed.data.reviewIds].sort(), [works.publicWork, works.linkWork].sort());
+    assert.deepEqual(removed, { ok: true, data: { unlinked: 5 } });
 
     assert.equal(await worldRow(world.id), undefined);
     assert.equal(await getWorld(world.id, { id: me }), null);
@@ -366,25 +484,34 @@ describe("세계관 삭제", () => {
       assert.equal(work.systemPrompt, "작품 프롬프트", `${key}: 작품 내용은 그대로다`);
     }
     assert.equal(await loadLinkedWorld({ worldId: world.id, creatorId: me }), null);
-    assert.deepEqual(await reviewOf(works), {
-      publicWork: "pending", linkWork: "pending", privateWork: "approved", draft: "approved", rejected: "rejected", removed: "approved", unlinked: "approved",
-    });
+    assert.deepEqual(await reviewOf(works), UNTOUCHED);
+    assert.equal((await db.select().from(notifications).where(eq(notifications.userId, me))).length, 0);
 
     // 다른 세계관과 그 작품은 그대로다.
     assert.equal((await workOf(elsewhere)).worldId, other.id);
     assert.equal((await workOf(elsewhere)).reviewStatus, "approved");
     assert.deepEqual((await listWorlds(me)).map((w) => w.id), [other.id]);
+  });
 
-    // 세계관이 빠진 프롬프트로 자동 심사해 다시 공개한다.
-    await reviewLinkedWorks(removed.data.reviewIds);
-    assert.equal((await workOf(works.publicWork)).reviewStatus, "approved");
-    assert.equal((await workOf(works.linkWork)).reviewStatus, "approved");
+  test("이 세계관의 수정 반려로 운영자 확인을 기다리던 작품은 다시 공개된다", async () => {
+    const me = await makeUser();
+    const world = await makeWorld(me);
+    const held = await makeWork(me, "세계관 반려로 대기", { worldId: world.id });
+    const own = await makeWork(me, "작품 심사로 대기", { worldId: world.id, reviewStatus: "pending", reviewNote: "자동 심사 보류: 정책 확인 필요" });
+    assert.equal(await holdWorks(db, world.id, `${WORLD_HOLD_NOTE_PREFIX} '아스테리아' — 정책 확인 필요`), 1);
+    assert.equal((await workOf(held)).reviewStatus, "pending");
+
+    assert.ok((await deleteWorld(me, world.id)).ok);
+    assert.equal((await workOf(held)).reviewStatus, "approved");
+    assert.equal((await workOf(held)).reviewNote, "");
+    assert.equal((await workOf(own)).reviewStatus, "pending", "작품 자체의 심사로 대기 중인 작품은 그대로다");
+    assert.equal((await workOf(own)).reviewNote, "자동 심사 보류: 정책 확인 필요");
   });
 
   test("연결한 작품이 없으면 그냥 지운다", async () => {
     const me = await makeUser();
     const world = await makeWorld(me);
-    assert.deepEqual(await deleteWorld(me, world.id), { ok: true, data: { unlinked: 0, reviewIds: [] } });
+    assert.deepEqual(await deleteWorld(me, world.id), { ok: true, data: { unlinked: 0 } });
     assert.deepEqual(await deleteWorld(me, world.id), { ok: false, error: "세계관을 찾을 수 없어요" }, "두 번 지울 수 없다");
   });
 

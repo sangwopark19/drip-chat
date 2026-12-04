@@ -5,7 +5,7 @@ import { changedFields, draftFromCharacter, draftFromUnknown, emptyDraft, UPDATE
 import {
   checkWorldInput,
   editableWorldBooks,
-  reviewedOnWorldChange,
+  sharesWorldPublicly,
   storedWorldBooks,
   worldContentChanged,
   WORLD_NAME_MAX,
@@ -13,7 +13,7 @@ import {
   WORLDS_MAX,
 } from "./shared";
 
-/* 세계관 입력 한도·검사, 다시 심사할 작품 기준, 작품 초안의 세계관 연결(worldId) */
+/* 세계관 입력 한도·검사, 세계관 수정을 심사하게 만드는 작품 기준, 작품 초안의 세계관 연결(worldId) */
 
 const book = (n: number, over: Partial<{ title: string; keywords: string[]; content: string }> = {}) => ({
   id: `b${n}`,
@@ -143,7 +143,7 @@ describe("세계관 내용 비교", () => {
   });
 });
 
-describe("세계관이 바뀌면 다시 심사할 작품", () => {
+describe("세계관 수정을 심사하게 만드는 작품", () => {
   const work = (over: Partial<{ status: string; visibility: string; reviewStatus: string }>) => ({
     status: "published",
     visibility: "public",
@@ -151,17 +151,17 @@ describe("세계관이 바뀌면 다시 심사할 작품", () => {
     ...over,
   });
 
-  test("공개·링크 공개로 등록한 작품만 다시 심사한다", () => {
-    assert.equal(reviewedOnWorldChange(work({})), true);
-    assert.equal(reviewedOnWorldChange(work({ visibility: "link" })), true);
-    assert.equal(reviewedOnWorldChange(work({ reviewStatus: "pending" })), true);
-    assert.equal(reviewedOnWorldChange(work({ visibility: "private" })), false);
-    assert.equal(reviewedOnWorldChange(work({ status: "draft" })), false);
-    assert.equal(reviewedOnWorldChange(work({ status: "deleted" })), false);
+  test("공개·링크 공개로 등록한 작품에 연결한 세계관만 다른 사람에게 닿는다", () => {
+    assert.equal(sharesWorldPublicly(work({})), true);
+    assert.equal(sharesWorldPublicly(work({ visibility: "link" })), true);
+    assert.equal(sharesWorldPublicly(work({ reviewStatus: "pending" })), true);
+    assert.equal(sharesWorldPublicly(work({ visibility: "private" })), false);
+    assert.equal(sharesWorldPublicly(work({ status: "draft" })), false);
+    assert.equal(sharesWorldPublicly(work({ status: "deleted" })), false);
   });
 
-  test("반려된 작품은 세계관만 고쳐서는 다시 심사하지 않는다", () => {
-    assert.equal(reviewedOnWorldChange(work({ reviewStatus: "rejected" })), false);
+  test("반려된 작품은 다른 사람에게 보이지 않아 세지 않는다", () => {
+    assert.equal(sharesWorldPublicly(work({ reviewStatus: "rejected" })), false);
   });
 });
 

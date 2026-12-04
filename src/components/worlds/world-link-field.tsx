@@ -11,16 +11,18 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { WORLD_PROMPT_MAX, type WorldDetail } from "@/lib/worlds/shared";
+import { useWorldReviewResult } from "./use-world-review";
 import { WorldEditor } from "./world-editor";
 
 /*
  * 캐릭터 제작 화면 「캐릭터 설정」 탭의 「세계관 연결」.
  * 내 세계관 중 하나를 고르거나, 여기서 바로 만들고 고치거나, 연결을 푼다. 연결한 세계관의 설정 글과 로어북 수를 읽기 전용으로 보여 준다.
- * 세계관 자체는 작품 초안과 따로 저장된다(세계관을 고치면 연결한 모든 작품에 바로 반영된다). 작품에는 어느 세계관을 연결했는지만 남는다.
+ * 세계관 자체는 작품 초안과 따로 저장된다(세계관을 고치면 연결한 모든 작품에 반영된다. 공개 작품에 연결한 세계관은 심사를 통과한 뒤에).
+ * 작품에는 어느 세계관을 연결했는지만 남는다. 여기 미리 보기와 채팅 테스트는 심사 전이어도 최신 내용을 쓴다.
  */
 
 const TIP =
-  "세계관은 여러 작품이 함께 쓰는 배경 설정이에요.\n세계관 설정은 이 작품의 프롬프트 바로 앞에 더해지고, 세계관 로어북은 이 작품의 로어북 뒤에 이어서 적용돼요.\n세계관을 고치면 연결한 모든 작품에 반영돼요.";
+  "세계관은 여러 작품이 함께 쓰는 배경 설정이에요.\n세계관 설정은 이 작품의 프롬프트 바로 앞에 더해지고, 세계관 로어북은 이 작품의 로어북 뒤에 이어서 적용돼요.\n세계관을 고치면 연결한 모든 작품에 반영돼요. 공개 작품에 연결한 세계관은 고친 내용이 심사를 통과한 뒤에 이용자 대화에 반영돼요.";
 
 type Preview = { id: string; world: WorldDetail | null };
 type EditorDialog = { mode: "new" } | { mode: "edit"; world: WorldDetail };
@@ -83,6 +85,9 @@ export function WorldLinkField({
   const editable = options?.editable ?? false;
   const full = options ? options.worlds.length >= options.max : true;
   const others = world ? world.linked.filter((w) => w.id !== characterId).length : 0;
+
+  // 세계관 수정의 심사 결과가 나오면 미리 보기의 심사 상태를 바꾼다.
+  useWorldReviewResult(world, (next) => setPreview((prev) => (prev?.id === next.id ? { id: next.id, world: next } : prev)));
 
   function openDialog(next: EditorDialog) {
     setDialog(next);
@@ -176,6 +181,21 @@ export function WorldLinkField({
                 세계관 설정은 이 작품의 프롬프트 글자 수에 포함되지 않아요. 세계관 로어북은 이 작품의 로어북 뒤에 이어서, 답변당 적용 개수 안에서
                 함께 골라요.{others > 0 ? ` 다른 작품 ${others}개도 이 세계관을 쓰고 있어요.` : ""}
               </p>
+              {world.reviewStatus !== "approved" && (
+                <p
+                  role="status"
+                  className={
+                    world.reviewStatus === "rejected"
+                      ? "flex items-start gap-1.5 text-xs leading-relaxed text-destructive"
+                      : "flex items-start gap-1.5 text-xs leading-relaxed text-amber-400"
+                  }
+                >
+                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+                  {world.reviewStatus === "rejected"
+                    ? "이 세계관의 고친 내용이 심사를 통과하지 못했어요. 이용자 대화에는 이전에 승인된 내용이 쓰이고, 채팅 테스트에는 위의 최신 내용이 쓰여요."
+                    : "이 세계관의 고친 내용을 심사하고 있어요. 통과한 뒤에 이용자 대화에 반영되고, 채팅 테스트에는 위의 최신 내용이 쓰여요."}
+                </p>
+              )}
             </>
           )}
           <div className="flex flex-wrap gap-2">
@@ -204,7 +224,7 @@ export function WorldLinkField({
             <DialogTitle>{dialog.mode === "edit" ? "세계관 수정" : "새 세계관 만들기"}</DialogTitle>
             <DialogDescription>
               {dialog.mode === "edit"
-                ? "고친 내용은 이 세계관을 연결한 모든 작품에 바로 반영돼요. 작품의 임시 저장과 따로 저장돼요"
+                ? "고친 내용은 이 세계관을 연결한 모든 작품에 반영돼요(공개 작품에 연결돼 있으면 심사를 통과한 뒤). 작품의 임시 저장과 따로 저장돼요"
                 : "만든 세계관은 이 작품에 바로 연결되고, 다른 작품에도 연결할 수 있어요"}
             </DialogDescription>
           </DialogHeader>

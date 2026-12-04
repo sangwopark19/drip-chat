@@ -117,6 +117,11 @@ export function reviewText(c: ReviewTarget) {
 
 /** 보조 모델로 1차 판정한다. 응답을 해석하지 못하면 null. usage: 원가를 붙일 제작자·캐릭터 */
 export async function judgeCharacter(c: ReviewTarget, usage: UsageScope = {}): Promise<ReviewVerdict | null> {
+  return judgeReviewText(reviewText(c), usage);
+}
+
+/** 심사 글 하나를 판정한다. 작품 심사(reviewText)와 세계관 심사(lib/worlds/review.ts)가 같은 기준·같은 모델을 쓴다 */
+export async function judgeReviewText(prompt: string, usage: UsageScope = {}): Promise<ReviewVerdict | null> {
   if (isMockMode()) return { pass: true, flags: [], reason: "" };
   try {
     const { model, providerOptions } = utilityModel();
@@ -124,7 +129,7 @@ export async function judgeCharacter(c: ReviewTarget, usage: UsageScope = {}): P
       {
         model,
         instructions: REVIEW_INSTRUCTIONS,
-        prompt: reviewText(c),
+        prompt,
         temperature: 0,
         maxOutputTokens: 300,
         providerOptions,
@@ -150,34 +155,39 @@ export async function judgeCharacter(c: ReviewTarget, usage: UsageScope = {}): P
  * 심사 대기 중인 캐릭터를 자동 심사한다.
  * announce=true면 승인 즉시 팔로워에게 새 캐릭터 소식을 보낸다(처음 전체 공개될 때).
  * judge는 판정 함수를 바꿔 끼우는 자리다(테스트에서 심사 도중 내용이 바뀌는 상황을 만든다). 기본은 보조 모델 판정.
+ * worldRetry는 안에서만 쓴다: 심사하는 동안 세계관 승인본이 바뀌어 새 승인본으로 한 번 더 심사하는 중이다.
  */
-export async function reviewCharacter(characterId: string, opts: { announce?: boolean; judge?: typeof judgeCharacter } = {}) {
+export async function reviewCharacter(
+  characterId: string,
+  opts: { announce?: boolean; judge?: typeof judgeCharacter; worldRetry?: boolean } = {},
+): Promise<string | null> {
   const [c] = await db.select().from(characters).where(eq(characters.id, characterId));
   if (!c || c.status !== "published" || c.reviewStatus !== "pending") return c?.reviewStatus ?? null;
 
-  // 연결한 세계관의 글·로어북도 이 작품의 프롬프트에 들어가므로 함께 심사한다.
+  // 연결한 세계관의 승인본(독자 대화에 쓰는 내용)도 이 작품의 프롬프트에 들어가므로 함께 심사한다.
   const world = await loadLinkedWorld(c);
-  // 자동 심사도 보조 모델 비용이 드므로 제작자별 하루 한도를 넘으면 운영자 확인으로 넘긴다.
-  const verdict = (await allowFeature(c.creatorId, "review"))
+  // 자동 심사도 보조 모델 비용이 드므로 제작자별 하루 한도를 넘으면 운영자 확인으로 넘긴다. 같은 등록을 다시 심사할 때는 한도를 또 쓰지 않는다.
+  const verdict = (opts.worldRetry || (await allowFeature(c.creatorId, "review")))
     ? await (opts.judge ?? judgeCharacter)({ ...c, world }, { userId: c.creatorId, characterId: c.id })
     : null;
-  // 심사한 세계관 그대로일 때만 판정을 쓴다. 심사하는 동안 세계관을 고치거나 다른 세계관으로 바꿨으면 그 변경이 다시 심사를 건다.
+  // 심사한 승인본 그대로일 때만 판정을 쓴다. 다른 세계관으로 바꿨으면 그 작품 저장이 다시 심사를 건다.
   const sameWorld =
     world && c.worldId
       ? exists(
           db
             .select({ id: worlds.id })
             .from(worlds)
-            .where(
-              and(
-                eq(worlds.id, c.worldId),
-                eq(worlds.name, world.name),
-                eq(worlds.prompt, world.prompt),
-                eq(worlds.keywordBooks, world.keywordBooks),
-              ),
-            ),
+            .where(and(eq(worlds.id, c.worldId), eq(worlds.approved, world))),
         )
       : undefined;
+  // 세계관 수정은 통과해도 연결한 작품을 다시 심사 대기로 돌리지 않는다(lib/worlds/review.ts).
+  // 그래서 이 심사 도중 세계관 승인본만 바뀌었으면, 판정을 버리고 새 승인본으로 여기서 한 번 더 심사한다.
+  const retryWithNewWorld = async () => {
+    if (opts.worldRetry || !c.worldId) return null;
+    const latest = await loadLinkedWorld(c);
+    if (JSON.stringify(latest) === JSON.stringify(world)) return null;
+    return reviewCharacter(characterId, { ...opts, worldRetry: true });
+  };
   // 심사가 진행되는 동안 다시 등록한 작품에는 이전 판정을 쓰지 않는다. 좋아요·조회수 변경은 심사와 독립적이다.
   const sameSubmission = and(
     eq(characters.id, characterId), eq(characters.status, "published"), eq(characters.reviewStatus, "pending"),
@@ -193,7 +203,7 @@ export async function reviewCharacter(characterId: string, opts: { announce?: bo
       .set({ reviewStatus: "approved", reviewNote: "" })
       .where(sameSubmission)
       .returning({ id: characters.id });
-    if (!updated.length) return "pending";
+    if (!updated.length) return (await retryWithNewWorld()) ?? "pending";
     await notify(c.creatorId, {
       type: "system",
       title: "등록이 승인됐어요",
@@ -208,10 +218,12 @@ export async function reviewCharacter(characterId: string, opts: { announce?: bo
   const note = verdict
     ? `자동 심사 보류: ${verdict.flags.map((f) => REVIEW_FLAGS[f]).join(", ") || "정책 확인 필요"}${verdict.reason ? ` — ${verdict.reason}` : ""}`
     : "자동 심사를 끝내지 못해 운영자가 직접 확인해요.";
-  await db
+  const noted = await db
     .update(characters)
     .set({ reviewNote: note.slice(0, 300) })
-    .where(sameSubmission);
+    .where(sameSubmission)
+    .returning({ id: characters.id });
+  if (!noted.length) return (await retryWithNewWorld()) ?? "pending";
   return "pending";
 }
 

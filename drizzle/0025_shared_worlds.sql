@@ -4,6 +4,9 @@ CREATE TABLE "worlds" (
 	"name" text NOT NULL,
 	"prompt" text DEFAULT '' NOT NULL,
 	"keyword_books" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"approved" jsonb NOT NULL,
+	"review_status" text DEFAULT 'approved' NOT NULL,
+	"review_note" text DEFAULT '' NOT NULL,
 	"created_at" timestamp (3) with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp (3) with time zone DEFAULT now() NOT NULL
 );

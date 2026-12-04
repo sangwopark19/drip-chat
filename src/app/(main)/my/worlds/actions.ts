@@ -10,12 +10,13 @@ import { isSuspended } from "@/lib/moderation";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
 import type { DraftProblem } from "@/lib/validation/character";
+import { reviewWorld } from "@/lib/worlds/review";
 import { WORLDS_MAX, type WorldDetail, type WorldSummary } from "@/lib/worlds/shared";
-import { deleteWorld, getWorld, listWorlds, reviewLinkedWorks, saveWorld } from "@/lib/worlds/store";
+import { deleteWorld, getWorld, listWorlds, restartWorldReview, saveWorld } from "@/lib/worlds/store";
 
 /*
  * 내 세계관 서버 액션. 세계관은 만든 제작자만 보고 고치고 연결한다(lib/worlds/store.ts가 소유자로만 찾는다).
- * 세계관을 고치거나 지워 공개 작품의 프롬프트가 바뀌면 그 작품을 심사 대기로 돌리고, 응답 뒤 자동 심사한다.
+ * 공개 작품에 연결한 세계관을 고치면 응답 뒤 세계관만 한 번 심사하고, 통과한 내용만 독자 대화에 쓴다(lib/worlds/review.ts).
  */
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -50,36 +51,54 @@ export async function getWorldDetail(id: string): Promise<ActionResult<WorldDeta
   return world ? ok(world) : fail("세계관을 찾을 수 없어요");
 }
 
-export type SaveWorldResult =
-  | { ok: true; data: { world: WorldDetail; /** 다시 심사에 들어간 공개 작품 수 */ reviewing: number } }
-  | { ok: false; error: string; problems?: DraftProblem[] };
+export type SaveWorldResult = { ok: true; data: { world: WorldDetail } } | { ok: false; error: string; problems?: DraftProblem[] };
 
-/** 세계관 만들기(id 없음)·고치기. 고친 내용은 연결한 모든 작품에 바로 반영된다 */
+const SAVE_LIMIT_MESSAGE = "세계관을 너무 자주 저장하고 있어요. 잠시 후 다시 시도해 주세요";
+
+/**
+ * 세계관 만들기(id 없음)·고치기.
+ * 공개 작품에 연결한 세계관이면 고친 내용은 심사 대기(world.reviewStatus = "pending")가 되고, 응답 뒤 세계관을 한 번 심사한다.
+ * 그 밖에는 저장한 내용이 연결한 작품의 다음 답변부터 바로 쓰인다.
+ */
 export async function saveMyWorld(input: unknown, id?: string): Promise<SaveWorldResult> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
   if (isSuspended(current)) return fail("이용이 제한된 계정이에요");
-  if (!(await rateLimit(`world-save:${current.id}`, 120, 3600))) return fail("세계관을 너무 자주 저장하고 있어요. 잠시 후 다시 시도해 주세요");
+  if (!(await rateLimit(`world-save:${current.id}`, 120, 3600))) return fail(SAVE_LIMIT_MESSAGE);
   const saved = await saveWorld(current.id, input, typeof id === "string" ? id : undefined);
   if (!saved.ok) return saved;
-  const { world, reviewIds } = saved.data;
-  if (reviewIds.length) after(() => reviewLinkedWorks(reviewIds));
+  const { world, review } = saved.data;
+  if (review) after(() => reviewWorld(world.id).catch((error: unknown) => console.error("[worlds] 세계관 심사", world.id, error)));
   refresh();
-  return { ok: true, data: { world, reviewing: reviewIds.length } };
+  return { ok: true, data: { world } };
 }
 
 /**
- * 세계관 삭제. 연결한 작품은 연결만 풀리고, 공개 작품은 다시 심사한다.
+ * 심사 대기로 남은 세계관(하루 한도·판정 실패, 심사가 끝나지 않고 끊긴 경우)을 다시 심사한다. 저장과 같은 횟수 제한을 쓴다.
+ * 심사는 응답 뒤에 돌므로 결과는 화면이 세계관을 다시 읽어 확인한다.
+ */
+export async function retryWorldReview(id: string): Promise<ActionResult<{ pending: boolean }>> {
+  const current = await getCurrentUser();
+  if (!current) return fail("로그인이 필요합니다");
+  if (isSuspended(current)) return fail("이용이 제한된 계정이에요");
+  if (!(await rateLimit(`world-save:${current.id}`, 120, 3600))) return fail(SAVE_LIMIT_MESSAGE);
+  const state = await restartWorldReview(current.id, String(id));
+  if (!state.ok) return fail(state.error);
+  const worldId = String(id);
+  if (state.data.pending) after(() => reviewWorld(worldId).catch((error: unknown) => console.error("[worlds] 세계관 심사", worldId, error)));
+  return ok(state.data);
+}
+
+/**
+ * 세계관 삭제. 연결한 작품은 연결만 풀린다(작품은 다시 심사하지 않는다).
  * 화면 새로 고침(refresh)은 하지 않는다: 세계관 수정 화면에서 지우면 그 화면이 잠깐 "찾을 수 없음"으로 바뀐다.
  * 지운 뒤에는 화면이 목록으로 옮기거나(내 세계관) 선택 목록을 다시 읽는다(캐릭터 제작 화면).
  */
-export async function deleteMyWorld(id: string): Promise<ActionResult<{ unlinked: number; reviewing: number }>> {
+export async function deleteMyWorld(id: string): Promise<ActionResult<{ unlinked: number }>> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
   if (isSuspended(current)) return fail("이용이 제한된 계정이에요");
   const removed = await deleteWorld(current.id, String(id));
   if (!removed.ok) return fail(removed.error);
-  const { unlinked, reviewIds } = removed.data;
-  if (reviewIds.length) after(() => reviewLinkedWorks(reviewIds));
-  return ok({ unlinked, reviewing: reviewIds.length });
+  return ok(removed.data);
 }
