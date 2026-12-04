@@ -207,24 +207,38 @@ export async function firstPayRefundedAmount(order: { id: string; createdAt: Dat
     console.warn("[firstpay:inquiry] 원거래 확인 실패", order.id, inquiryShape(body, { mxId: data?.mxId === cfg.mxId, mxIssueNo: data?.mxIssueNo === order.id, mxIssueDate: data?.mxIssueDate === date }));
     throw new FirstPayError("퍼스트페이에서 원거래를 확인하지 못했어요. 가맹점과 주문 일시를 확인하세요.");
   }
-  // 조회 API의 금액 필드는 모두 선택 항목이다(문서). 주문 총액과 누적 취소액을 독립적으로 대조할 수 있을 때만 쓰고,
-  // 금액이 하나도 없으면 전액 승인·전액 취소 상태만 믿는다(부분 취소는 금액 없이 알 수 없어 거절).
+  // 조회 API의 금액 필드는 모두 선택 항목이다(문서). 게다가 운영계 실응답(2026-12-04)은 취소가 없는 승인 거래를
+  // transaction APPROVED, totalAmount 5000, cancelAmount 5000, remainAmount 0으로 돌려줘, 문서(cancelAmount = 누적 취소액,
+  // remainAmount = 잔액)와 방향이 반대였다. 방향을 확정하기 전까지 전액 승인·전액 취소는 거래 상태로 판정하고 금액은 두 방향 중
+  // 하나와 맞는지만 본다. 부분 취소는 방향에 따라 취소액이 뒤바뀌므로 운영계에서는 판정하지 않는다(관리자 직접 확인으로 넘김).
   const amountField = (value: unknown) => {
     if (value == null || value === "") return null;
     const digits = text(value).replace(/,/g, "").trim();
     return /^\d+$/.test(digits) ? Number(digits) : NaN;
   };
+  const fail = (): never => {
+    console.warn("[firstpay:inquiry] 금액·상태 대조 실패", order.id, order.amount, cfg.live ? "live" : "develop", inquiryShape(body));
+    throw new FirstPayError("퍼스트페이의 주문 금액이나 취소 상태를 대조할 수 없어요.");
+  };
   const state = INQUIRY_STATES[text(data.transaction).trim().toUpperCase()];
   const remaining = amountField(data.remainAmount);
   const reported = amountField(data.cancelAmount);
   const total = amountField(data.totalAmount) ?? (remaining !== null && reported !== null ? remaining + reported : amountField(data.amount));
-  const canceled =
-    reported ?? (remaining !== null ? order.amount - remaining : state === "APPROVED" ? 0 : state === "CANCELLED" ? order.amount : NaN);
-  const expectedState = canceled === 0 ? "APPROVED" : canceled === order.amount ? "CANCELLED" : "PARTIAL_CANCELLED";
-  if ((total !== null && total !== order.amount) || !Number.isSafeInteger(canceled) || canceled < 0 || canceled > order.amount ||
-      (remaining !== null && remaining !== order.amount - canceled) || state !== expectedState) {
-    console.warn("[firstpay:inquiry] 금액·상태 대조 실패", order.id, order.amount, inquiryShape(body));
-    throw new FirstPayError("퍼스트페이의 주문 금액이나 취소 상태를 대조할 수 없어요.");
+  if (total !== null && total !== order.amount) fail();
+  for (const value of [remaining, reported]) if (value !== null && (!Number.isSafeInteger(value) || value < 0 || value > order.amount)) fail();
+  if (remaining !== null && reported !== null && remaining + reported !== order.amount) fail();
+  // 문서 방향의 누적 취소액과 운영계에서 본 반대 방향의 누적 취소액(금액이 없으면 둘 다 null)
+  const documented = reported ?? (remaining !== null ? order.amount - remaining : null);
+  const reversed = remaining ?? (reported !== null ? order.amount - reported : null);
+  let canceled: number;
+  if (state === "APPROVED" || state === "CANCELLED") {
+    canceled = state === "APPROVED" ? 0 : order.amount;
+    if (documented !== null && documented !== canceled && reversed !== canceled) fail();
+  } else if (state === "PARTIAL_CANCELLED" && !cfg.live && documented !== null && documented > 0 && documented < order.amount) {
+    // 개발계 부분 취소는 문서 방향으로 읽는다(운영계 방향이 확인되면 같은 규칙으로 맞춘다).
+    canceled = documented;
+  } else {
+    canceled = fail();
   }
   return canceled;
 }

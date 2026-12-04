@@ -447,6 +447,23 @@ test("퍼스트페이 조회의 선택 필드는 거래 상태와 잔액으로 �
   await assert.rejects(firstPayRefundedAmount(order), /대조/);
   only({ transaction: "PARTIAL_CANCELLED", cancelAmount: "1,000", remainAmount: "4,000", totalAmount: "5,000" });
   assert.equal(await firstPayRefundedAmount(order), 1000);
+  // 운영계 실응답은 취소 없는 승인 거래의 취소액·잔액이 문서와 반대 방향이었다(2026-12-04).
+  only({ transaction: "APPROVED", amount: 5000, totalAmount: 5000, cancelAmount: 5000, remainAmount: 0 });
+  assert.equal(await firstPayRefundedAmount(order), 0);
+  only({ transaction: "CANCELLED", totalAmount: 5000, cancelAmount: 0, remainAmount: 5000 });
+  assert.equal(await firstPayRefundedAmount(order), 5000);
+  only({ transaction: "APPROVED", totalAmount: 5000, cancelAmount: 4000, remainAmount: 2000 });
+  await assert.rejects(firstPayRefundedAmount(order), /대조/);
+  process.env.FIRSTPAY_ENV = "product";
+  try {
+    only({ transaction: "APPROVED", amount: 5000, totalAmount: 5000, cancelAmount: 5000, remainAmount: 0 });
+    assert.equal(await firstPayRefundedAmount(order), 0);
+    // 운영계 부분 취소는 방향이 확인될 때까지 판정하지 않는다.
+    only({ transaction: "PARTIAL_CANCELLED", totalAmount: 5000, cancelAmount: 1000, remainAmount: 4000 });
+    await assert.rejects(firstPayRefundedAmount(order), /대조/);
+  } finally {
+    delete process.env.FIRSTPAY_ENV;
+  }
 });
 
 test("기한 경과 일반 환불은 수수료 차감 후 금액만 카드에서 취소하고 원금에 해당하는 크라운을 회수한다", async () => {
