@@ -75,6 +75,14 @@ describe("제작자 단축어 해석", () => {
     }
   });
 
+  it("채팅 목록처럼 메시지에 남은 기록(meta.command)만 있어도 이름으로 바꾼다", () => {
+    const ref = [{ id: "", name: "챕터2" }];
+    assert.equal(withoutCommand("/챕터2", ref), "(챕터2)");
+    assert.equal(withoutCommand("/챕터2 비가 온다", ref), "비가 온다");
+    assert.equal(withoutCommand("/시간경과", []), "(시간 경과)");
+    assert.equal(withoutCommand("/챕터2", []), "/챕터2");
+  });
+
   it("기본 단축어와 이름이 같은 제작자 단축어는 무시한다", () => {
     const fake = { id: "x", name: "시간경과", description: "", instruction: "아무 지시" };
     const parsed = parseCommand("/시간경과", [fake]);
