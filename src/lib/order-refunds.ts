@@ -169,6 +169,7 @@ function sameQuote(a: RefundQuote, b: RefundQuote) {
 function matchingRequest(request: OrderRefund, input: SubmitRefund) {
   const saved = { amount: request.amount, fee: request.fee, crowns: 0, bonus: 0 };
   for (const lot of request.lots) {
+    if (lot.late) continue;
     if (lot.kind === "bonus") saved.bonus += lot.take;
     else saved.crowns += lot.take;
   }

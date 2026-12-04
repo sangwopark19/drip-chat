@@ -1150,7 +1150,8 @@ export const orderRefunds = pgTable(
     previousAmount: integer("previous_amount").notNull(),
     amount: integer("amount").notNull(),
     fee: integer("fee").notNull(),
-    lots: jsonb("lots").notNull().$type<{ id: string; kind: string; take: number }[]>(),
+    // late: 환불 결과를 기다리는 동안 실패한 답변에서 돌아와 이 요청에 묶어 둔 몫(보류 해제 때 함께 돌려준다)
+    lots: jsonb("lots").notNull().$type<{ id: string; kind: string; take: number; late?: boolean }[]>(),
     passId: uuid("pass_id"),
     result: text("result"),
     ...timestamps,

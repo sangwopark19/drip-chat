@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, afterEach, before, test } from "node:test";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { adminActions, notifications, orderRefunds, orders, pointLots, user, userPasses, type Order } from "@/db/schema";
+import { adminActions, notifications, orderRefunds, orders, pointLots, pointTransactions, user, userPasses, type Order } from "@/db/schema";
 import { fulfillOrder } from "@/lib/payments";
 import { getBalance, grantPoints, refundPoints, spendPoints } from "@/lib/points";
 import { firstPayRefundedAmount, firstPayIssueDate } from "@/lib/firstpay";
@@ -199,6 +199,57 @@ test("7일 경과 시 공제 금액을 명시하고 회사 귀책 전액 환불 
   await submitOrderRefund(await request(order.id, undefined, "service_error"), admin);
   await refundPoints(uid, spent, "이미지 실패");
   assert.equal(await getBalance(uid), 0);
+});
+
+test("결과 확인 중인 전액 환불 동안 실패한 생성분은 그 환불에 묶여 쓸 수 없고, 거절되면 함께 돌아오며, 사용 취소 기록은 항상 남는다", async () => {
+  const wallet = async (uid: string) => {
+    const lots = await db.select().from(pointLots).where(eq(pointLots.userId, uid));
+    const txs = await db.select().from(pointTransactions).where(eq(pointTransactions.userId, uid)).orderBy(asc(pointTransactions.createdAt));
+    return { balance: await getBalance(uid), lots: lots.reduce((s, l) => s + l.remaining, 0), ledger: txs.reduce((s, t) => s + t.amount, 0), txs };
+  };
+  for (const outcome of ["completed", "released"] as const) {
+    const { order, uid } = await paid();
+    const during = await spendPoints(uid, 500, "chat", "대화", { onlyKind: "dev" });
+    const afterwards = await spendPoints(uid, 300, "chat", "대화", { onlyKind: "dev" });
+    const bank = firstPay(order, "timeout");
+    const input = await request(order.id, undefined, "service_error");
+    assert.equal((await submitOrderRefund(input, admin)).status, "pending");
+    assert.equal(await getBalance(uid), 0);
+    // 환불 결과를 모르는 동안 실패한 답변: 지갑에 돌려주지 않고 그 환불 요청에 묶는다.
+    await refundPoints(uid, during, "답변 실패");
+    let state = await wallet(uid);
+    assert.equal(state.balance, 0);
+    assert.equal(state.lots, 0);
+    assert.equal(state.ledger, 0);
+    const [held] = await db.select().from(orderRefunds).where(eq(orderRefunds.id, input.id));
+    assert.deepEqual(
+      held.lots.filter((l) => l.late).map((l) => l.take),
+      [500],
+    );
+    assert.equal((await submitOrderRefund(input, admin)).status, "pending");
+    if (outcome === "completed") {
+      bank.canceled = 5000;
+      assert.equal((await reconcileOrderRefund(input.id, admin, "check")).status, "completed");
+      assert.equal(await getBalance(uid), 0);
+      // 환불이 끝난 뒤 실패한 답변도 사용 취소 기록(제작자 정산용)을 남기고, 같은 몫을 결제 환불 회수로 뺀다.
+      await refundPoints(uid, afterwards, "답변 실패");
+      state = await wallet(uid);
+      assert.equal(state.balance, 0);
+      assert.equal(state.ledger, 0);
+      const last = state.txs.slice(-2).map((t) => [t.type, t.amount]);
+      assert.deepEqual(last, [["refund", 300], ["order_refund", -300]]);
+    } else {
+      await db.update(orderRefunds).set({ createdAt: new Date(Date.now() - 180_000) }).where(eq(orderRefunds.id, input.id));
+      assert.equal((await reconcileOrderRefund(input.id, admin, "release")).status, "failed");
+      // 보류 해제는 처음 회수한 몫과 기다리는 동안 묶어 둔 몫을 함께 돌려준다.
+      state = await wallet(uid);
+      assert.equal(state.balance, 5250 - 300);
+      assert.equal(state.lots, state.balance);
+      assert.equal(state.ledger, state.balance);
+      await refundPoints(uid, afterwards, "답변 실패");
+      assert.equal(await getBalance(uid), 5250);
+    }
+  }
 });
 
 test("시작된 이용권은 미사용 확인 후 취소하고 뒤에 이어 산 이용권의 전체 기간을 보존한다", async () => {

@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { db, type Database } from "@/db";
-import { orders, pointLots, pointTransactions, user } from "@/db/schema";
+import { orderRefunds, orders, pointLots, pointTransactions, user, type OrderRefund } from "@/db/schema";
 import { EVENT_BONUS_DAYS } from "@/lib/config";
 
 /*
@@ -296,39 +296,94 @@ export async function refundPoints(
   const lots = "lots" in spent ? spent.lots : undefined;
   if (lots?.length && lots.reduce((s, l) => s + l.take, 0) === amount) {
     return executor.transaction(async (tx) => {
+      // 결과 확인 중인 결제 환불을 지갑보다 먼저 잠근다(환불 정리 finish와 같은 순서: 환불 요청 → 주문 → 지갑).
+      const lotIds = lots.map((l) => l.id);
+      const pending = await tx
+        .select()
+        .from(orderRefunds)
+        .where(
+          and(
+            eq(orderRefunds.status, "pending"),
+            inArray(
+              orderRefunds.orderId,
+              tx.select({ id: pointLots.orderId }).from(pointLots).where(and(inArray(pointLots.id, lotIds), isNotNull(pointLots.orderId))),
+            ),
+          ),
+        )
+        .orderBy(asc(orderRefunds.id))
+        .for("update");
       await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+      const sources = await tx
+        .select({ id: pointLots.id, kind: pointLots.kind, order: orders })
+        .from(pointLots)
+        .leftJoin(orders, eq(orders.id, pointLots.orderId))
+        .where(and(inArray(pointLots.id, lotIds), eq(pointLots.userId, userId)));
+      const late = new Map<string, { request: OrderRefund; entries: OrderRefund["lots"] }>();
+      const withheldOrders = new Set<string>();
       let restored = 0;
       let restoredBonus = 0;
+      let withheld = 0;
+      let withheldBonus = 0;
       for (const lot of lots) {
-        // 결제 환불이 먼저 끝났으면 생성 실패가 회수한 묶음을 다시 살리지 않는다.
-        const [updated] = await tx.update(pointLots)
+        const source = sources.find((s) => s.id === lot.id);
+        if (!source) continue;
+        const kind = source.kind;
+        const order = source.order;
+        const request = order && pending.find((r) => r.orderId === order.id);
+        // 결제 환불이 끝났거나(전액 취소·보너스 회수) 끝나면 회수될 몫(전액 환불·보너스)은 지갑에 돌려주지 않는다.
+        // 결과 확인 중이면 그 환불 요청에 묶어 두고, 환불이 거절되면 보류 해제 때 함께 돌려준다.
+        const reclaimed = !!order && (order.status === "canceled" || (order.refundedAmount > 0 && kind === "bonus"));
+        const held = !!order && !!request && (request.previousAmount + request.amount === order.amount || kind === "bonus");
+        if (order && (reclaimed || held)) {
+          withheldOrders.add(order.orderName);
+          withheld += lot.take;
+          if (kind !== "paid") withheldBonus += lot.take;
+          if (held && !reclaimed && request) {
+            const entry = late.get(request.id) ?? { request, entries: [] };
+            entry.entries.push({ id: lot.id, kind, take: lot.take, late: true });
+            late.set(request.id, entry);
+          }
+          continue;
+        }
+        const [updated] = await tx
+          .update(pointLots)
           .set({ remaining: sql`${pointLots.remaining} + ${lot.take}` })
-          .where(and(eq(pointLots.id, lot.id), eq(pointLots.userId, userId),
-            sql`not exists (select 1 from ${orders} where ${orders.id} = ${pointLots.orderId}
-              and (${orders.status} = 'canceled' or (${orders.refundedAmount} > 0 and ${pointLots.kind} = 'bonus')))`))
+          .where(and(eq(pointLots.id, lot.id), eq(pointLots.userId, userId)))
           .returning({ kind: pointLots.kind });
         if (updated) {
           restored += lot.take;
           if (updated.kind !== "paid") restoredBonus += lot.take;
         }
       }
-      if (!restored) return getBalance(userId, tx);
-      const [row] = await tx
-        .update(user)
-        .set({ points: sql`${user.points} + ${restored}` })
-        .where(eq(user.id, userId))
-        .returning({ points: user.points });
-      if (!row) throw new Error("사용자를 찾을 수 없습니다");
+      for (const { request, entries } of late.values()) {
+        await tx.update(orderRefunds).set({ lots: [...request.lots, ...entries] }).where(eq(orderRefunds.id, request.id));
+      }
+      const [before] = await tx.select({ points: user.points }).from(user).where(eq(user.id, userId));
+      if (!before) throw new Error("사용자를 찾을 수 없습니다");
+      if (!restored && !withheld) return before.points;
+      const balance = before.points + restored;
+      if (restored) await tx.update(user).set({ points: sql`${user.points} + ${restored}` }).where(eq(user.id, userId));
+      // 실패한 답변의 사용 취소는 지갑에 못 돌려줘도 남긴다(사용량·제작자 정산에서 빠지도록). 못 돌려준 몫은 결제 환불 회수로 바로 뺀다.
       await tx.insert(pointTransactions).values({
         userId,
-        amount: restored,
-        bonusAmount: restoredBonus,
-        balanceAfter: row.points,
+        amount: restored + withheld,
+        bonusAmount: restoredBonus + withheldBonus,
+        balanceAfter: balance + withheld,
         type: "refund",
         description,
         characterId,
       });
-      return row.points;
+      if (withheld > 0) {
+        await tx.insert(pointTransactions).values({
+          userId,
+          amount: -withheld,
+          bonusAmount: -withheldBonus,
+          balanceAfter: balance,
+          type: "order_refund",
+          description: [...withheldOrders].join(", "),
+        });
+      }
+      return balance;
     });
   }
   let balance = 0;
