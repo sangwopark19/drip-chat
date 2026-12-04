@@ -1,4 +1,4 @@
-import type { CharacterChatSettings, CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
+import type { CharacterChatSettings, CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
 import { COVER_LABEL } from "@/lib/chat-format";
 import {
   DEFAULT_MODEL_CONFIG,
@@ -6,6 +6,7 @@ import {
   withImageCodes,
   type CharacterDraft,
   type DraftChatSettings,
+  type DraftCommand,
   type DraftDetails,
   type DraftImage,
   type DraftKeywordBook,
@@ -79,12 +80,20 @@ function canonicalModelConfig(config: DraftModelConfig): DraftModelConfig {
   };
 }
 
-/** 권장 출력량·로어북 적용 개수만 남긴다 (이전 답변 길이·생각 수준·소설 모드 키는 지운다) */
+/** 단축어는 같은 키 순서로 다시 만든다. 없으면 키를 두지 않는다(이전 작품과 같은 값) */
+function storedCommands(commands: DraftCommand[] | undefined): CreatorCommand[] | undefined {
+  if (!commands?.length) return undefined;
+  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description, instruction: c.instruction }));
+}
+
+/** 권장 출력량·로어북 적용 개수·단축어만 남긴다 (이전 답변 길이·생각 수준·소설 모드 키는 지운다) */
 export function storedChatSettings(settings: DraftChatSettings): CharacterChatSettings {
+  const commands = storedCommands(settings.commands);
   return {
     ...(settings.modelConfig ? { modelConfig: canonicalModelConfig(settings.modelConfig) } : {}),
     ...(settings.prioritizeUserKeywords ? { prioritizeUserKeywords: true } : {}),
     ...(settings.lorebookMax !== undefined ? { lorebookMax: settings.lorebookMax } : {}),
+    ...(commands ? { commands } : {}),
   };
 }
 
@@ -115,6 +124,7 @@ export function comparableDraft(draft: CharacterDraft): CharacterDraft {
       modelConfig: canonicalModelConfig(pruned.chatSettings.modelConfig ?? DEFAULT_MODEL_CONFIG),
       lorebookMax: pruned.chatSettings.lorebookMax,
       prioritizeUserKeywords: Boolean(pruned.chatSettings.prioritizeUserKeywords),
+      commands: storedCommands(pruned.chatSettings.commands) ?? [],
     },
   };
 }

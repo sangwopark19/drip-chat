@@ -17,6 +17,7 @@ import {
   THINKING_EFFORTS,
 } from "@/lib/config";
 import { COVER_LABEL } from "@/lib/chat-format";
+import { commandNameProblem, CREATOR_COMMAND_LIMITS, normalizeCommandName } from "@/lib/chat-commands";
 import { IMAGE_CODE_MAX, IMAGE_CODE_RE } from "@/lib/chat-markdown";
 import { isSeedImagePath } from "@/lib/seed-images";
 import { legacyMultiplier, legacyThinkingEffort } from "@/lib/model-output";
@@ -237,9 +238,33 @@ export function modelConfigFrom(settings: { modelConfig?: unknown; outputLevel?:
   };
 }
 
+/**
+ * 제작자 단축어 (lib/chat-commands.ts). 임시 저장은 쓰다 만 항목도 받고(빈 항목은 pruneDraft가 버린다),
+ * 이름·지시가 빈 항목은 등록할 때 막는다(publishRequirements). 이름 규칙·겹침은 언제나 검사한다.
+ */
+const commandSchema = z.object({
+  id: idSchema,
+  name: z.string().max(100, "단축어 이름이 너무 길어요").transform(normalizeCommandName),
+  description: text("단축어 설명", CREATOR_COMMAND_LIMITS.description).default(""),
+  instruction: text("단축어 지시", CREATOR_COMMAND_LIMITS.instruction),
+});
+
+const commandsSchema = z
+  .array(commandSchema)
+  .max(CREATOR_COMMAND_LIMITS.count, `단축어는 최대 ${CREATOR_COMMAND_LIMITS.count}개까지 만들 수 있어요`)
+  .superRefine((commands, ctx) => {
+    commands.forEach((command, index) => {
+      if (!command.name) return;
+      const problem = commandNameProblem(command.name, commands.slice(0, index).map((c) => c.name));
+      if (problem) ctx.addIssue({ code: "custom", path: [index, "name"], message: problem });
+    });
+  });
+
 const chatSettingsSchema = z
   .object({
     modelConfig: modelConfigSchema.optional(),
+    /** 제작자 단축어 (최대 10개) */
+    commands: commandsSchema.optional(),
     /** 로어북 적용 개수 (5~15, 투킷 기본 5) */
     prioritizeUserKeywords: z.boolean().optional(),
     lorebookMax: z.number().int().min(DRAFT_LIMITS.lorebookLimitMin).max(LOREBOOK_MAX_LIMIT).optional(),
@@ -280,6 +305,7 @@ export type DraftScenario = CharacterDraft["scenarios"][number];
 export type DraftImage = CharacterDraft["images"][number];
 export type DraftKeywordBook = CharacterDraft["keywordBooks"][number];
 export type DraftChatSettings = CharacterDraft["chatSettings"];
+export type DraftCommand = NonNullable<DraftChatSettings["commands"]>[number];
 
 /** 등록 검사에서 입력칸을 빨갛게 표시할 위치 */
 export type DraftField =
@@ -294,6 +320,8 @@ export type DraftField =
   | "lorebookTitle"
   | "lorebookKeywords"
   | "lorebookContent"
+  | "commandName"
+  | "commandInstruction"
   | "visibility"
   | "category"
   | "tags"
@@ -302,7 +330,7 @@ export type DraftField =
 export type DraftProblem = {
   tab: EditorTab;
   message: string;
-  /** 시작 상황·로어북·이미지처럼 목록 항목에서 난 문제의 위치 */
+  /** 시작 상황·로어북·이미지·단축어처럼 목록 항목에서 난 문제의 위치 */
   index?: number;
   field?: DraftField;
 };
@@ -335,6 +363,13 @@ function problemFromIssue(issue: z.ZodError["issues"][number]): DraftProblem {
   const [head, index] = issue.path;
   const problem: DraftProblem = { tab: tabForPath(issue.path), message: issue.message };
   if ((head === "scenarios" || head === "keywordBooks" || head === "images") && typeof index === "number") problem.index = index;
+  // 단축어: chatSettings.commands[i].name·instruction
+  const [, key, item, field] = issue.path;
+  if (head === "chatSettings" && key === "commands" && typeof item === "number") {
+    problem.index = item;
+    if (field === "name") problem.field = "commandName";
+    if (field === "instruction") problem.field = "commandInstruction";
+  }
   return problem;
 }
 
@@ -350,6 +385,11 @@ export function isEmptyKeywordBook(b: DraftKeywordBook) {
   return isBlank(b.content) && b.keywords.length === 0;
 }
 
+/** 이름·설명·지시가 모두 빈 단축어 (저장할 때 버린다) */
+export function isEmptyCommand(c: DraftCommand) {
+  return isBlank(c.name) && isBlank(c.description) && isBlank(c.instruction);
+}
+
 /**
  * 저장 전 정리 (투킷과 같다): 빈 추가 시작 설정·빈 로어북·빈 추천 답변을 버린다. 기본 시작 설정(첫 항목)은 남긴다.
  */
@@ -357,7 +397,13 @@ export function pruneDraft(draft: CharacterDraft): CharacterDraft {
   const scenarios = draft.scenarios
     .filter((s, i) => i === 0 || !isEmptyScenario(s))
     .map((s) => ({ ...s, replySuggestions: s.replySuggestions.filter((r) => !isBlank(r)) }));
-  return { ...draft, scenarios, keywordBooks: draft.keywordBooks.filter((b) => !isEmptyKeywordBook(b)) };
+  const commands = draft.chatSettings.commands?.filter((c) => !isEmptyCommand(c));
+  return {
+    ...draft,
+    scenarios,
+    keywordBooks: draft.keywordBooks.filter((b) => !isEmptyKeywordBook(b)),
+    ...(commands ? { chatSettings: { ...draft.chatSettings, commands } } : {}),
+  };
 }
 
 /** 시작 설정 하나의 필수 항목 (이름·첫 상황·첫 대사) */
@@ -405,6 +451,10 @@ export function publishRequirements(draft: CharacterDraft): DraftProblem[] {
     if (b.keywords.length === 0) {
       problems.push({ tab: "keyword", index, field: "lorebookKeywords", message: "키워드는 최소 1개 이상이어야 합니다." });
     }
+  });
+  (draft.chatSettings.commands ?? []).forEach((c, index) => {
+    if (isBlank(c.name)) problems.push({ tab: "other", index, field: "commandName", message: "단축어 이름을 입력해 주세요." });
+    if (isBlank(c.instruction)) problems.push({ tab: "other", index, field: "commandInstruction", message: "단축어 지시를 입력해 주세요." });
   });
   if (!draft.visibility) problems.push({ tab: "other", field: "visibility", message: "공개 범위를 선택해 주세요." });
   if (!draft.categoryId) problems.push({ tab: "other", field: "category", message: "카테고리를 선택해 주세요." });
@@ -579,6 +629,11 @@ export function migrateLegacyDetails(details: CharacterDetails, systemPrompt: st
   return { details: next, systemPrompt: prompt };
 }
 
+/** 저장된 단축어를 편집용으로 (키 순서를 맞춰 다시 만든다) */
+function draftCommands(commands: { id: string; name: string; description?: string; instruction: string }[]): DraftCommand[] {
+  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description ?? "", instruction: c.instruction }));
+}
+
 /** DB 캐릭터를 편집용 초안으로 바꾼다. 시작 설정이 없으면 기본 설정 하나를 둔다. */
 export function draftFromCharacter(c: CharacterSource): CharacterDraft {
   const first = c.scenarios[0];
@@ -625,6 +680,7 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
       prioritizeUserKeywords: c.chatSettings.prioritizeUserKeywords === true,
       // 이전 캐릭터는 지정하지 않으면 15개까지 늘릴 수 있었다.
       lorebookMax: Math.min(LOREBOOK_MAX_LIMIT, Math.max(DRAFT_LIMITS.lorebookLimitMin, lorebookMax ?? LOREBOOK_MAX_LIMIT)),
+      ...(c.chatSettings.commands?.length ? { commands: draftCommands(c.chatSettings.commands) } : {}),
     },
     isExclusive: c.isExclusive,
   };
@@ -702,7 +758,12 @@ export function draftFromUnknown(data: unknown): CharacterDraft {
   }
   if (source.chatSettings && typeof source.chatSettings === "object") {
     const settings = source.chatSettings as Record<string, unknown>;
-    source.chatSettings = { modelConfig: modelConfigFrom(settings), lorebookMax: settings.lorebookMax, prioritizeUserKeywords: settings.prioritizeUserKeywords === true };
+    source.chatSettings = {
+      modelConfig: modelConfigFrom(settings),
+      lorebookMax: settings.lorebookMax,
+      prioritizeUserKeywords: settings.prioritizeUserKeywords === true,
+      ...(Array.isArray(settings.commands) ? { commands: settings.commands } : {}),
+    };
   }
 
   const parsed = characterDraftSchema.safeParse(source);
@@ -762,6 +823,7 @@ export const UPDATE_FIELD_LABELS = {
   tags: "해시태그",
   recommendedModel: "권장 모델",
   modelConfig: "권장 최대 출력량",
+  commands: "단축어",
 } as const;
 export type UpdateField = keyof typeof UPDATE_FIELD_LABELS;
 
@@ -793,6 +855,7 @@ export function changedFields(before: CharacterDraft, after: CharacterDraft): Up
     tags: !same(before.tags, after.tags),
     recommendedModel: before.recommendedModel !== after.recommendedModel,
     modelConfig: !same(before.chatSettings.modelConfig, after.chatSettings.modelConfig),
+    commands: !same(before.chatSettings.commands ?? [], after.chatSettings.commands ?? []),
   };
   return (Object.keys(UPDATE_FIELD_LABELS) as UpdateField[]).filter((k) => checks[k]);
 }
