@@ -106,6 +106,20 @@ describe("인물 이름·별명 겹침", () => {
     assert.equal(isEmptyCastMember(member("a", "", { keywords: ["농구부"] })), false);
   });
 
+  it("얼굴 이미지·항상 불러오기·별명·키워드만 정한 카드도 빈 카드가 아니다: 이름을 요구한다", () => {
+    for (const extra of [{ imageId: "img1" }, { pinned: true }, { aliases: ["회장"] }, { keywords: ["농구부"] }] satisfies Partial<DraftCastMember>[]) {
+      assert.equal(isEmptyCastMember(member("a", "", extra)), false, JSON.stringify(extra));
+      assert.deepEqual(messages([member("a", "", extra)]), [[0, "name", "인물 이름을 입력해 주세요."]], JSON.stringify(extra));
+    }
+    // 끈 스위치와 빈 칩은 손댄 것이 아니다.
+    assert.equal(isEmptyCastMember(member("a", "", { pinned: false, aliases: [" "], keywords: [""] })), true);
+    // 지워진 에셋을 가리키는 얼굴 이미지는 고르지 않은 것으로 본다 (작품의 에셋 ID를 넘겼을 때).
+    const images = new Set(["img1"]);
+    assert.equal(isEmptyCastMember(member("a", "", { imageId: "gone" }), images), true);
+    assert.equal(isEmptyCastMember(member("a", "", { imageId: "img1" }), images), false);
+    assert.deepEqual(castProblems([member("a", "", { imageId: "gone" })], "", images), []);
+  });
+
   it("이름은 대소문자·앞뒤 공백을 무시하고 겹치면 안 된다 (뒤 카드에 알린다)", () => {
     assert.deepEqual(messages([member("a", "Kai"), member("b", " kai ")]), [
       [1, "name", "'kai'은(는) 다른 인물의 이름·별명과 겹쳐요. 인물마다 다른 이름을 써 주세요."],
@@ -133,10 +147,32 @@ describe("인물 이름·별명 겹침", () => {
   });
 
   it("상태 태그·화자 표시를 깨뜨리는 글자는 이름·별명에 쓸 수 없다", () => {
-    for (const name of ['민"재', "민,재", "민@재", "민<재", "민\n재"]) {
-      assert.deepEqual(messages([member("a", name)]), [[0, "name", "인물 이름에 큰따옴표·쉼표·@·<·>와 줄바꿈은 쓸 수 없어요."]]);
+    for (const name of ['민"재', "민,재", "민@재", "민<재", "민\n재", "민;재", "민*재", "“민재”", "민”재"]) {
+      assert.deepEqual(messages([member("a", name)]), [[0, "name", "인물 이름에 큰따옴표·쉼표·세미콜론(;)·@·*·<·>와 줄바꿈은 쓸 수 없어요."]], name);
     }
-    assert.deepEqual(messages([member("a", "민재", { aliases: ["회@장"] })]), [[0, "aliases", "별명에 큰따옴표·쉼표·@·<·>와 줄바꿈은 쓸 수 없어요."]]);
+    for (const alias of ["회@장", "회;장", "*회장*", "“회장”"]) {
+      assert.deepEqual(
+        messages([member("a", "민재", { aliases: [alias] })]),
+        [[0, "aliases", "별명에 큰따옴표·쉼표·세미콜론(;)·@·*·<·>와 줄바꿈은 쓸 수 없어요."]],
+        alias,
+      );
+    }
+    // 저장 검사에서도 막는다.
+    assert.deepEqual(saveProblems(fullDraft({ cast: [member("a", "민;재")] })).map((p) => [p.tab, p.index, p.field]), [["cast", 0, "castName"]]);
+  });
+
+  it("'없음'처럼 상태 태그에서 빈 장면으로 읽는 말은 이름·별명으로 쓸 수 없다", () => {
+    assert.deepEqual(messages([member("a", "없음")]), [[0, "name", "'없음'은(는) 장면에 아무도 없다는 뜻으로 읽는 말이라 인물 이름으로 쓸 수 없어요."]]);
+    for (const name of [" None ", "-", "…", "..."]) {
+      assert.deepEqual(messages([member("a", name)]).map(([index, field]) => [index, field]), [[0, "name"]], name);
+    }
+    assert.deepEqual(messages([member("a", "민재", { aliases: ["없음", "NONE"] })]), [
+      [0, "aliases", "'없음'은(는) 장면에 아무도 없다는 뜻으로 읽는 말이라 별명으로 쓸 수 없어요."],
+      [0, "aliases", "'NONE'은(는) 장면에 아무도 없다는 뜻으로 읽는 말이라 별명으로 쓸 수 없어요."],
+    ]);
+    assert.deepEqual(saveProblems(fullDraft({ cast: [member("a", "없음")] })).map((p) => [p.tab, p.index, p.field]), [["cast", 0, "castName"]]);
+    // 그 말이 들어간 다른 이름은 쓸 수 있다.
+    assert.deepEqual(messages([member("a", "없음이"), member("b", "Nonet")]), []);
   });
 
   it("저장 검사는 등장인물 탭·카드 번호·입력칸을 알려 준다", () => {
@@ -167,6 +203,32 @@ describe("인물 카드 저장 전 정리", () => {
     assert.deepEqual(checked.data.scenarios.map((s) => [s.castIds, s.firstSpeakerId]), [[["b"], "a"], [undefined, undefined]]);
     assert.equal("castIds" in checked.data.scenarios[1], false);
     assert.equal("firstSpeakerId" in checked.data.scenarios[1], false);
+  });
+
+  it("이름 없이 얼굴 이미지·항상 불러오기만 정한 카드는 버리지 않고 이름을 요구한다 (시작 장면 인물·첫 대사 화자가 함께 사라지지 않는다)", () => {
+    for (const extra of [{ imageId: "img1" }, { pinned: true }] satisfies Partial<DraftCastMember>[]) {
+      const draft = fullDraft({
+        cast: [member("a", "민재"), member("x", "", extra)],
+        scenarios: [{ ...scenario, castIds: ["a", "x"], firstSpeakerId: "x" }],
+      });
+      const checked = checkDraft(draft, { publish: false });
+      assert.equal(checked.ok, false, JSON.stringify(extra));
+      if (checked.ok) continue;
+      assert.deepEqual(
+        checked.problems.map((p) => [p.tab, p.index, p.field, p.message]),
+        [["cast", 1, "castName", "인물 이름을 입력해 주세요."]],
+      );
+      // 이름을 채우면 카드와 시작 장면의 연결이 그대로 저장된다.
+      const named = checkDraft({ ...draft, cast: [member("a", "민재"), member("x", "서윤", extra)] }, { publish: false });
+      assert.equal(named.ok, true);
+      if (!named.ok) continue;
+      assert.deepEqual(named.data.cast.map((m) => m.id), ["a", "x"]);
+      assert.deepEqual([named.data.scenarios[0].castIds, named.data.scenarios[0].firstSpeakerId], [["a", "x"], "x"]);
+    }
+    // 지워진 에셋만 가리키는 이름 없는 카드는 손댄 곳이 없는 카드라 지금처럼 버린다.
+    const gone = checkDraft(fullDraft({ cast: [member("a", "민재"), member("x", "", { imageId: "gone" })] }), { publish: false });
+    assert.equal(gone.ok, true);
+    if (gone.ok) assert.deepEqual(gone.data.cast.map((m) => m.id), ["a"]);
   });
 
   it("저장 형식: 인물 카드는 키 순서를 고정하고, 인물을 고르지 않은 시작 설정에는 키를 남기지 않는다", () => {
@@ -269,7 +331,10 @@ describe("인물 카드 불러오기·되살리기·비교", () => {
   it("인물 카드도 등록 심사 글에 들어간다 (없으면 심사 글이 지금과 같다)", () => {
     const target = { ...source, creatorComment: "" };
     const text = reviewText(target);
-    assert.match(text, /\[cast cards\]\n#1 민재 \(회장\)\n학생회장\n설정\n말투\n관계\n\n#2 서윤/);
+    // 별명과 키워드도 제작자가 쓴 글이라 심사 글에 넣는다.
+    assert.match(text, /\[cast cards\]\n#1 민재 \(회장\) \[학생회실\]\n학생회장\n설정\n말투\n관계\n\n#2 서윤(\n|$)/);
+    const keywordsOnly = reviewText({ ...target, cast: [{ ...stored[1], keywords: ["농구부", "체육관"] }] });
+    assert.match(keywordsOnly, /\[cast cards\]\n#1 서윤 \[농구부, 체육관\](\n|$)/);
     assert.doesNotMatch(reviewText({ ...target, cast: [] }), /\[cast cards\]/);
     assert.equal(reviewText({ ...target, cast: [] }), reviewText({ ...target, cast: undefined }));
   });

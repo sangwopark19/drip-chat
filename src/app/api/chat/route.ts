@@ -12,6 +12,7 @@ import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
+import { speakerRoster } from "@/lib/cast-format";
 import { findEmotionImage, parseAssistantText, parseShortcut } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES, shownAssetIds } from "@/lib/chat-markdown";
 import { chatBlock } from "@/lib/chat/access";
@@ -302,6 +303,7 @@ export async function POST(req: Request) {
       text,
       images: bodyImages,
       speakerMarkers: character.cast.length > 0,
+      speakerRoster: speakerRoster(character.cast, character.name),
       truncated: end.truncated,
       prepaid: { total: price.total, spent },
       bonusOnly: character.nonCommercial,

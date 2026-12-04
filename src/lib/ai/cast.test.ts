@@ -49,7 +49,6 @@ describe("이름 찾기 (한국어 낱말 경계)", () => {
     assert.deepEqual(names("윤리 시간", cast), []);
     assert.deepEqual(names("윤기가 흐른다", cast), []);
     assert.deepEqual(names("소윤이 왔다", cast), []);
-    assert.deepEqual(names("하윤서가 왔다", cast), []);
     const short = [member("m", "민"), member("s", "수")];
     assert.deepEqual(names("민요를 부른다", short), []);
     assert.deepEqual(names("수요일에 보자", short), []);
@@ -74,6 +73,51 @@ describe("이름 찾기 (한국어 낱말 경계)", () => {
     const short = [member("m", "민재")];
     assert.deepEqual(names("민재희가 웃었다", short, "민재희"), []);
     assert.deepEqual(names("민재희가 민재를 봤다", short, "민재희"), ["민재"]);
+  });
+
+  it("두 글자 이상 공식 이름은 성을 붙여 불러도 찾는다 (한 글자 이름·별명은 아니다)", () => {
+    const more = [member("m", "민재", { aliases: ["회장"] }), member("ys", "윤서"), member("y", "윤")];
+    assert.deepEqual(names("김민재가 왔다", more), ["민재"]);
+    assert.deepEqual(names('"김민재!" 하고 불렀다', more), ["민재"]);
+    assert.deepEqual(names("남궁민재 씨, 들어오세요", more), ["민재"]);
+    assert.deepEqual(names("하윤서가 왔다", more), ["윤서"]);
+    // 성 앞에 한글이 더 있으면 다른 낱말이다.
+    assert.deepEqual(names("박김민재가 왔다", more), []);
+    // 성이 아닌 글자가 붙은 낱말은 세지 않는다.
+    const nouns = [member("h", "하늘"), member("n", "나리")];
+    assert.deepEqual(names("밤하늘이 맑다. 개나리가 피었다", nouns), []);
+    assert.deepEqual(names("한하늘이 웃었다", nouns), ["하늘"]);
+    // 한 글자 이름과 별명 앞의 한글은 지금처럼 다른 낱말로 본다.
+    assert.deepEqual(names("소윤이 왔다", more), []);
+    assert.deepEqual(names("부회장이 왔다", more), []);
+  });
+
+  it("두 글자 이상 이름도 뒤에 한 글자가 더 붙은 긴 이름이면 세지 않는다", () => {
+    const short = [member("m", "민재", { aliases: ["회장"] })];
+    assert.deepEqual(names("민재희가 왔다", short), []);
+    assert.deepEqual(names("민재희", short), []);
+    assert.deepEqual(names("민재희 선배한테 물어봐", short), []);
+    assert.deepEqual(names("민재희라는 애가 전학 왔대", short), []);
+    assert.deepEqual(names("김민재희가 왔다", short), []);
+    assert.deepEqual(names("회장실에서 기다려", short), []);
+    // 명단에 긴 이름이 있으면 긴 이름이 먼저 걸린다.
+    const both = [member("m", "민재"), member("mh", "민재희")];
+    assert.deepEqual(names("민재희가 왔다", both), ["민재희"]);
+    assert.deepEqual(names("민재희가 민재를 불렀다", both).sort(), ["민재", "민재희"]);
+  });
+
+  it("두 글자 이상 이름 뒤의 조사·호칭·서술 어미와 띄어 쓰지 않은 말은 그 인물로 센다", () => {
+    const short = [member("m", "민재"), member("s", "서윤")];
+    for (const text of [
+      "민재가", "민재는요?", "민재한테서", "민재 선배님이", "민재선배님께서는", "민재야", "민재다", "민재지?", "민재라고 해", "민재였잖아",
+      "민재인가?", "민재임", "민재꺼야", "민재좀 불러 줘", "민재같은 애", "민재어디갔어", "민재엄마가 왔어", "민재왔어?", "민재ㅋㅋ", "민재!",
+      "민재잖아", "민재안와?", "민재왔네", "민재집에 가자", "민재좋아", "민재형이랑", "민재선배가", "민재예요",
+    ]) {
+      assert.deepEqual(names(text, short), ["민재"], text);
+    }
+    for (const text of ["서윤이", "서윤이가", "서윤아", "서윤이라고 해", "서윤이었어", "서윤이네 집", "서윤입니다"]) {
+      assert.deepEqual(names(text, short), ["서윤"], text);
+    }
   });
 });
 
@@ -166,8 +210,9 @@ describe("인물 카드 고르기", () => {
       user("지호야, 이거 봐"),
     ];
     const selection = selectCast({ cast: big, history });
-    // 글자 수 예산 6,000자: 항상 불러오기(유나) → 장면 인물 중 방금 부른 지호. 나머지는 글자 수로 빠진다.
+    // 글자 수 예산 6,000자: 항상 불러오기(유나) → 방금 부른 지호. 나머지 장면 인물은 글자 수로 빠진다.
     assert.deepEqual(loaded(selection), ["지호", "유나"]);
+    assert.equal(trace(selection, "지호")?.reason, "user");
     for (const name of ["민재", "서윤", "도현", "하린"]) {
       assert.equal(trace(selection, name)?.dropped, "chars");
       assert.equal(trace(selection, name)?.loaded, false);
@@ -184,6 +229,30 @@ describe("인물 카드 고르기", () => {
       [["도현", "count"], ["하린", "count"]],
     );
     // 넘쳐도 명단에는 전원이 남는다.
+    const roster = castRosterSection(big, (t) => t, "턴 문맥");
+    for (const m of big) assert.match(roster, new RegExp(`^- ${m.name}`, "m"));
+  });
+
+  it("장면에 인물이 많아도 사용자가 방금 부른 장면 밖 인물의 카드는 들어간다 (user가 scene보다 먼저)", () => {
+    const scene = reply('<status date="" location="" emotion="" cast="민재,서윤,도현,하린,지호"/>\n*다섯이 모여 있다.*');
+    // 카드 수 예산(4장): 방금 부른 유나 → 장면 인물은 명단 순서로 3명까지.
+    const byCount = selectCast({ cast, history: [scene, user("유나는 어디 갔어?")] });
+    assert.deepEqual(loaded(byCount), ["민재", "서윤", "도현", "유나"]);
+    assert.deepEqual(trace(byCount, "유나"), { id: "f", name: "유나", reason: "user", match: "유나", loaded: true, chars: 6 });
+    assert.deepEqual(
+      byCount.trace.filter((t) => t.dropped).map((t) => [t.name, t.reason, t.dropped]),
+      [["하린", "scene", "count"], ["지호", "scene", "count"]],
+    );
+    // 글자 수 예산(6,000자): 2,500자 카드면 유나와 장면 인물 한 명. 별명으로 불러도 같다.
+    const big = cast.map((m) => ({ ...m, profile: "가".repeat(2500), aliases: m.id === "f" ? ["윤아 언니"] : m.aliases }));
+    const byChars = selectCast({ cast: big, history: [scene, user("윤아 언니한테 물어보자")] });
+    assert.deepEqual(loaded(byChars), ["민재", "유나"]);
+    assert.equal(trace(byChars, "유나")?.match, "윤아 언니");
+    for (const name of ["서윤", "도현", "하린", "지호"]) assert.equal(trace(byChars, name)?.dropped, "chars");
+    // 장면에 있으면서 방금 불린 인물도 user로 먼저 들어간다.
+    const inScene = selectCast({ cast: big, history: [scene, user("지호야, 하린이 좀 불러 줘")] });
+    assert.deepEqual(loaded(inScene), ["하린", "지호"]);
+    // 빠진 장면 인물도 명단에는 남는다.
     const roster = castRosterSection(big, (t) => t, "턴 문맥");
     for (const m of big) assert.match(roster, new RegExp(`^- ${m.name}`, "m"));
   });

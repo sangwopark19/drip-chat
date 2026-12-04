@@ -304,7 +304,7 @@ export const characterDraftSchema = z
     if (draft.systemPrompt.length > CHARACTER_PROMPT_MAX) {
       ctx.addIssue({ code: "custom", path: ["systemPrompt"], message: "캐릭터 상세 설정 최대 길이를 초과했어요" });
     }
-    for (const problem of castProblems(draft.cast, draft.name)) {
+    for (const problem of castProblems(draft.cast, draft.name, new Set(draft.images.map((i) => i.id)))) {
       ctx.addIssue({ code: "custom", path: ["cast", problem.index, problem.field], message: problem.message });
     }
   });
@@ -407,12 +407,13 @@ export function isEmptyKeywordBook(b: DraftKeywordBook) {
 
 /**
  * 저장 전 정리 (투킷과 같다): 빈 추가 시작 설정·빈 로어북·빈 추천 답변을 버린다. 기본 시작 설정(첫 항목)은 남긴다.
- * 빈 인물 카드도 버리고, 지워진 에셋·인물을 가리키는 값(카드 얼굴·시작 장면 등장인물·첫 대사 화자)은 뺀다.
+ * 손댄 곳이 없는 인물 카드도 버리고(얼굴 이미지·항상 불러오기만 정한 카드는 버리지 않고 저장 검사가 이름을 요구한다),
+ * 지워진 에셋·인물을 가리키는 값(카드 얼굴·시작 장면 등장인물·첫 대사 화자)은 뺀다.
  */
 export function pruneDraft(draft: CharacterDraft): CharacterDraft {
   const imageIds = new Set(draft.images.map((i) => i.id));
   const cast = draft.cast
-    .filter((m) => !isEmptyCastMember(m))
+    .filter((m) => !isEmptyCastMember(m, imageIds))
     .map((m) => (m.imageId && !imageIds.has(m.imageId) ? { ...m, imageId: undefined } : m));
   const castIds = new Set(cast.map((m) => m.id));
   const scenarios = draft.scenarios
