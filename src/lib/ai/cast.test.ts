@@ -210,8 +210,9 @@ describe("인물 카드 고르기", () => {
       user("지호야, 이거 봐"),
     ];
     const selection = selectCast({ cast: big, history });
-    // 글자 수 예산 6,000자: 항상 불러오기(유나) → 장면 인물 중 방금 부른 지호. 나머지는 글자 수로 빠진다.
+    // 글자 수 예산 6,000자: 항상 불러오기(유나) → 방금 부른 지호. 나머지 장면 인물은 글자 수로 빠진다.
     assert.deepEqual(loaded(selection), ["지호", "유나"]);
+    assert.equal(trace(selection, "지호")?.reason, "user");
     for (const name of ["민재", "서윤", "도현", "하린"]) {
       assert.equal(trace(selection, name)?.dropped, "chars");
       assert.equal(trace(selection, name)?.loaded, false);
@@ -228,6 +229,30 @@ describe("인물 카드 고르기", () => {
       [["도현", "count"], ["하린", "count"]],
     );
     // 넘쳐도 명단에는 전원이 남는다.
+    const roster = castRosterSection(big, (t) => t, "턴 문맥");
+    for (const m of big) assert.match(roster, new RegExp(`^- ${m.name}`, "m"));
+  });
+
+  it("장면에 인물이 많아도 사용자가 방금 부른 장면 밖 인물의 카드는 들어간다 (user가 scene보다 먼저)", () => {
+    const scene = reply('<status date="" location="" emotion="" cast="민재,서윤,도현,하린,지호"/>\n*다섯이 모여 있다.*');
+    // 카드 수 예산(4장): 방금 부른 유나 → 장면 인물은 명단 순서로 3명까지.
+    const byCount = selectCast({ cast, history: [scene, user("유나는 어디 갔어?")] });
+    assert.deepEqual(loaded(byCount), ["민재", "서윤", "도현", "유나"]);
+    assert.deepEqual(trace(byCount, "유나"), { id: "f", name: "유나", reason: "user", match: "유나", loaded: true, chars: 6 });
+    assert.deepEqual(
+      byCount.trace.filter((t) => t.dropped).map((t) => [t.name, t.reason, t.dropped]),
+      [["하린", "scene", "count"], ["지호", "scene", "count"]],
+    );
+    // 글자 수 예산(6,000자): 2,500자 카드면 유나와 장면 인물 한 명. 별명으로 불러도 같다.
+    const big = cast.map((m) => ({ ...m, profile: "가".repeat(2500), aliases: m.id === "f" ? ["윤아 언니"] : m.aliases }));
+    const byChars = selectCast({ cast: big, history: [scene, user("윤아 언니한테 물어보자")] });
+    assert.deepEqual(loaded(byChars), ["민재", "유나"]);
+    assert.equal(trace(byChars, "유나")?.match, "윤아 언니");
+    for (const name of ["서윤", "도현", "하린", "지호"]) assert.equal(trace(byChars, name)?.dropped, "chars");
+    // 장면에 있으면서 방금 불린 인물도 user로 먼저 들어간다.
+    const inScene = selectCast({ cast: big, history: [scene, user("지호야, 하린이 좀 불러 줘")] });
+    assert.deepEqual(loaded(inScene), ["하린", "지호"]);
+    // 빠진 장면 인물도 명단에는 남는다.
     const roster = castRosterSection(big, (t) => t, "턴 문맥");
     for (const m of big) assert.match(roster, new RegExp(`^- ${m.name}`, "m"));
   });
