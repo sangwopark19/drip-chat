@@ -6,6 +6,7 @@ import { ChatView } from "@/components/chat/chat-view";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
+import { creatorCommands, roomCommands } from "@/lib/chat-commands";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { chatBlock, hidesChatContent } from "@/lib/chat/access";
 import { resolvePersona } from "@/lib/chat/context";
@@ -137,6 +138,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         systemTemplate: character.systemTemplate,
         lorebookCount: character.keywordBooks.filter((b) => b.content.trim()).length,
         lorebookMax,
+        commands: hideContent ? [] : roomCommands(creatorCommands(character.chatSettings), rows.map((m) => m.meta.command)),
       }}
       scenario={hideContent ? null : scenario}
       opening={

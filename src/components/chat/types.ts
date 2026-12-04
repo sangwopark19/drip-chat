@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import type { CharacterChatSettings, CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
+import type { PublicCommand } from "@/lib/chat-commands";
 import type { ChatBlock } from "@/lib/chat/access";
 import type { ChatStreamData, GenerationInfo } from "@/lib/chat/generation-types";
 
@@ -56,6 +57,8 @@ export type ChatCharacter = {
   systemTemplate: string;
   lorebookCount: number;
   lorebookMax: number;
+  /** 이 작품 단축어 (지시문 없이). retired는 지난 메시지 칩에만 쓰고 "/" 목록에는 넣지 않는다 (lib/chat-commands.ts) */
+  commands: PublicCommand[];
 };
 
 export type MessageExtras = { attachments: MessageAttachment[]; rating?: "like" | "dislike" };

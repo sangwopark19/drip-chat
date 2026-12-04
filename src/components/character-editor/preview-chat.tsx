@@ -8,9 +8,11 @@ import type { LorebookTrace } from "@/lib/ai/prompt";
 import { ArrowUp, Asterisk, Loader2, MapPin, Megaphone, PenLine, Pencil, RotateCcw, Smile, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { CommandChip, CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
 import { MessageBody } from "@/components/chat/message-body";
 import { SituationBody } from "@/components/chat/situation-body";
 import { Face, ReplySegments } from "@/components/chat/reply-segments";
+import { creatorCommands, parseCommand, publicCommands } from "@/lib/chat-commands";
 import { emotionFace, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { segmentReply } from "@/lib/chat-segments";
@@ -140,6 +142,9 @@ export function PreviewChat({
   );
   // 첫 대사도 채팅 화면처럼 지문·대사를 나눈다. 표시 없는 글이면 말풍선 하나.
   const firstSegments = firstMessage ? segmentReply(fillPlaceholders(firstMessage, names), { images: bodyImages }) : null;
+  // 본 채팅처럼 "/"로 기본·이 작품 단축어를 고른다 (이름·지시를 채운 단축어만, 서버도 같은 기준으로 푼다).
+  const commands = useMemo(() => publicCommands(creatorCommands(draft.chatSettings)), [draft.chatSettings]);
+  const palette = useCommandPalette({ input, setInput, commands, disabled: !ready || limitReached, textareaRef: inputRef });
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -178,11 +183,13 @@ export function PreviewChat({
   function send(text: string) {
     const value = text.trim().slice(0, INPUT_MAX);
     if (!value || !canSend) return;
+    if (parseCommand(value, commands).multiple) return void toast.error("단축어는 한 메시지에 하나만 쓸 수 있어요");
     void sendMessage({ text: value }, requestBody());
     setInput("");
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (palette.onKeyDown(e)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send(input);
@@ -243,7 +250,7 @@ export function PreviewChat({
     ? "필수 사항을 모두 입력해주세요."
     : limitReached
       ? "테스트 횟수를 모두 사용했어요. 초기화해 주세요"
-      : "메시지 보내기";
+      : "메시지 보내기 · / 단축어";
 
   return (
     <div data-track-mask className={cn("flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card", className)}>
@@ -323,9 +330,12 @@ export function PreviewChat({
         {messages.map((m) => {
           const text = messageText(m);
           if (m.role === "user") {
+            const { command, rest } = parseCommand(text, commands);
+            const body = command ? rest : text;
             return (
-              <div key={m.id} className="ml-auto max-w-[85%] rounded-2xl rounded-tr-sm bg-primary/90 px-3 py-2">
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-primary-foreground">{text}</p>
+              <div key={m.id} className="ml-auto flex max-w-[85%] flex-col gap-1.5 rounded-2xl rounded-tr-sm bg-primary/90 px-3 py-2">
+                {command && <CommandChip label={command.label} />}
+                {body && <p className="whitespace-pre-wrap text-sm leading-relaxed text-primary-foreground">{body}</p>}
               </div>
             );
           }
@@ -410,16 +420,22 @@ export function PreviewChat({
       </div>
 
       <form
-        className="flex flex-col gap-1.5 border-t border-border p-2.5"
+        className="relative flex flex-col gap-1.5 border-t border-border p-2.5"
         onSubmit={(e) => {
           e.preventDefault();
           send(input);
         }}
       >
+        {palette.list}
+        <CommandNotice command={palette.current} />
         <textarea
           ref={inputRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            palette.onInputChange();
+          }}
+          onBlur={palette.onBlur}
           onKeyDown={handleKeyDown}
           maxLength={INPUT_MAX}
           disabled={!ready || limitReached}

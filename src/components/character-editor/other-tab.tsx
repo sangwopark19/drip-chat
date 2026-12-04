@@ -9,6 +9,7 @@ import { CHARACTER_TAGS_MAX, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { CharacterDraft } from "@/lib/validation/character";
+import { CommandsCard } from "./commands-card";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ExclusiveNoticeDialog, ExclusiveReleaseDialog } from "./exclusive-dialogs";
 import { Field } from "./field";
@@ -18,7 +19,7 @@ import { OutputConfig } from "./output-config";
 import { hasProblem, type EditorCategory, type EditorModel, type EditorReview, type EditorViewer, type TabProps } from "./types";
 
 /*
- * 6. 기타 설정 및 등록 (투킷 제작 화면 2-6): 드립 온리 → 공개 여부 → 이용 대상 → 카테고리 → 해시태그 → 권장 모델 → 권장 최대 출력량.
+ * 6. 기타 설정 및 등록 (투킷 제작 화면 2-6): 드립 온리 → 공개 여부 → 이용 대상 → 카테고리 → 해시태그 → 권장 모델 → 권장 최대 출력량 → 단축어(아른 추가).
  * 투킷에 없는 드립챗 항목(관계 장르·음성·소설 모드·답변 길이·비상업·제작자 코멘트·캐릭터 삭제)은 이 화면에서 뺐다.
  */
 
@@ -267,6 +268,8 @@ export function OtherTab({
         models={models}
         recommendedModel={draft.recommendedModel}
       />
+
+      <CommandsCard draft={draft} update={update} problems={problems} />
 
       <ExclusiveNoticeDialog
         open={exclusiveNotice}

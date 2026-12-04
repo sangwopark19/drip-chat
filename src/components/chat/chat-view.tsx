@@ -1087,6 +1087,7 @@ export function ChatView(props: ChatViewProps) {
                     audio={audio?.id === m.id ? audio.state : "idle"}
                     actions={actions}
                     receipt={receipt?.messageId === m.id && receipt.text === text ? receipt.receipt : undefined}
+                    commands={character.commands}
                   />
                 );
               })}
@@ -1164,6 +1165,7 @@ export function ChatView(props: ChatViewProps) {
           bonusOnly={character.nonCommercial}
           image={canRequestImage ? { on: imageNext, cost: props.sceneImageCost ?? 0 } : null}
           onImageChange={setImageNext}
+          commands={character.commands}
         />
       )}
 

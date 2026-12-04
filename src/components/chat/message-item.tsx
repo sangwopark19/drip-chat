@@ -17,7 +17,6 @@ import {
   Pause,
   Pencil,
   RefreshCw,
-  Slash,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -37,12 +36,14 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CharacterImage, MessageAttachment } from "@/db/schema";
-import { emotionFace, findEmotionImage, parseAssistantText, parseShortcut, statusLineOf } from "@/lib/chat-format";
+import { parseCommand, type PublicCommand } from "@/lib/chat-commands";
+import { emotionFace, findEmotionImage, parseAssistantText, statusLineOf } from "@/lib/chat-format";
 import { shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
 import { segmentReply } from "@/lib/chat-segments";
 import type { ReplyReceipt } from "@/lib/chat/generation-types";
 import { POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
+import { CommandChip } from "./command-palette";
 import { MessageBody } from "./message-body";
 import { Face, ReplySegments, type ResolveSpeaker } from "./reply-segments";
 
@@ -95,6 +96,8 @@ type Props = {
   receipt?: ReplyReceipt;
   /** 채팅 모드 대사 조각의 화자 이름 → 인물 (인물 카드). 없으면 모든 대사를 이 캐릭터로 그린다 */
   resolveSpeaker?: ResolveSpeaker;
+  /** 이 작품 단축어 (지난 메시지에 쓰인 바뀐·지운 단축어 포함). 사용자 메시지의 명령을 칩으로 보여 준다 */
+  commands?: readonly PublicCommand[];
 };
 
 /** 답변 아래 차감 내역: 본문 글자 수·토큰 수와 이번 답변으로 실제 차감된 드립 */
@@ -339,14 +342,9 @@ function MessageItemInner(props: Props) {
 
   if (role === "user") {
     // 단축어는 명령 대신 칩으로 보여 준다. 수정 창에는 명령째 원문이 들어가 지우면 다시 생성할 때 지시도 빠진다.
-    const { shortcut, rest } = parseShortcut(text);
-    const userBody = shortcut ? rest : text;
-    const shortcutChip = shortcut && (
-      <span className="inline-flex w-fit items-center gap-1 rounded-full bg-background/70 px-2 py-0.5 text-[11px] font-medium text-primary">
-        <Slash className="size-3" />
-        {shortcut.label}
-      </span>
-    );
+    const { command, rest } = parseCommand(text, props.commands);
+    const userBody = command ? rest : text;
+    const shortcutChip = command && <CommandChip label={command.label} />;
     return (
       <div className={cn("group flex flex-col gap-1", props.storyMode ? "items-stretch" : "items-end")}>
         {editing ? (

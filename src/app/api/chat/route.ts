@@ -12,7 +12,8 @@ import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
-import { findEmotionImage, parseAssistantText, parseShortcut } from "@/lib/chat-format";
+import { commandRefOf, creatorCommands, parseCommand } from "@/lib/chat-commands";
+import { findEmotionImage, parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES, shownAssetIds } from "@/lib/chat-markdown";
 import { chatBlock } from "@/lib/chat/access";
 import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/context";
@@ -97,7 +98,9 @@ export async function POST(req: Request) {
   if (character.creatorId !== current.id && (await isBlockedBy(character.creatorId, current.id))) {
     return errorResponse(403, "제작자의 요청으로 이 캐릭터와 대화할 수 없어요", "CHAT_DISABLED");
   }
-  if (body.message && parseShortcut(body.message.text).multiple) {
+  // 단축어는 기본·이 작품 단축어를 통틀어 한 메시지에 하나만 쓴다. 제작자 단축어는 저장된 작품 설정에서만 찾는다.
+  const sentCommand = body.message ? parseCommand(body.message.text, creatorCommands(character.chatSettings)) : null;
+  if (sentCommand?.multiple) {
     return errorResponse(400, "단축어는 한 메시지에 하나만 쓸 수 있어요");
   }
 
@@ -158,7 +161,11 @@ export async function POST(req: Request) {
   }
 
   if (body.message) {
-    await db.insert(messages).values({ id: body.message.id, roomId: room.id, role: "user", content: body.message.text });
+    // 제작자 단축어는 이름이 바뀌거나 지워져도 기록·칩이 남도록 단축어 기록을 함께 남긴다.
+    const command = commandRefOf(sentCommand?.command ?? null);
+    await db
+      .insert(messages)
+      .values({ id: body.message.id, roomId: room.id, role: "user", content: body.message.text, ...(command ? { meta: { command } } : {}) });
   }
   // 차감 전에 실패하면 방금 저장한 사용자 메시지와 생성 기록을 되돌린다.
   const rollback = async () => {
