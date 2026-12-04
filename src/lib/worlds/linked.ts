@@ -49,3 +49,18 @@ export async function ownsWorld(ownerId: string, worldId: string) {
     .where(and(eq(worlds.id, worldId), eq(worlds.creatorId, ownerId)));
   return Boolean(row);
 }
+
+/**
+ * 작품 저장 트랜잭션 안에서 연결할 세계관을 잠근다 (FOR KEY SHARE: 이 저장이 끝날 때까지 세계관을 지우지 못한다.
+ * 세계관 저장·삭제는 행을 FOR UPDATE로 잠그므로 이 저장이 끝난 뒤에 이어진다).
+ * 확인(ownsWorld)한 뒤 저장하기 전에 세계관이 지워졌으면 false다. 잠그지 않고 저장하면 world_id 외래 키 오류로 끝난다.
+ */
+export async function lockOwnedWorld(tx: Pick<typeof db, "select">, ownerId: string, worldId: string) {
+  if (!UUID.test(worldId)) return false;
+  const [row] = await tx
+    .select({ id: worlds.id })
+    .from(worlds)
+    .where(and(eq(worlds.id, worldId), eq(worlds.creatorId, ownerId)))
+    .for("key share");
+  return Boolean(row);
+}

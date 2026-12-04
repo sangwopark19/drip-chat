@@ -6,7 +6,7 @@ import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { characters, notifications, user, worlds } from "@/db/schema";
 import { reviewCharacter } from "@/lib/review";
-import { loadLinkedWorld, loadPreviewWorld, ownsWorld } from "./linked";
+import { loadLinkedWorld, loadPreviewWorld, lockOwnedWorld, ownsWorld } from "./linked";
 import { WORLDS_MAX } from "./shared";
 import { deleteWorld, getWorld, listWorlds, reviewLinkedWorks, saveWorld } from "./store";
 
@@ -306,6 +306,41 @@ describe("세계관을 고치면 연결한 공개 작품을 다시 심사한다"
     const kept = await makeWorld(me, { ...INPUT, name: "그대로인 세계" });
     const third = await makeWork(me, "공개 3", { worldId: kept.id, reviewStatus: "pending" });
     assert.equal(await reviewCharacter(third, { judge: async () => ({ ...pass, flags: [] }) }), "approved");
+  });
+});
+
+describe("작품 저장은 연결할 세계관을 잠근다", () => {
+  test("내 세계관만 잠기고, 확인한 뒤 지워진 세계관은 연결하지 않는다", async () => {
+    const [owner, other] = [await makeUser(), await makeUser("다른 제작자")];
+    const world = await makeWorld(owner);
+
+    // 저장 액션은 ownsWorld로 확인한 뒤, 저장 트랜잭션 안에서 다시 잠가 확인한다.
+    assert.equal(await ownsWorld(owner, world.id), true);
+    assert.equal(await db.transaction((tx) => lockOwnedWorld(tx, owner, world.id)), true);
+    assert.equal(await db.transaction((tx) => lockOwnedWorld(tx, other, world.id)), false);
+    assert.equal(await db.transaction((tx) => lockOwnedWorld(tx, owner, "아님")), false);
+
+    // 확인과 저장 사이에 세계관이 지워졌다: 외래 키 오류로 끝나지 않고 '세계관을 찾을 수 없어요'로 답할 수 있다.
+    assert.ok((await deleteWorld(owner, world.id)).ok);
+    assert.equal(await db.transaction((tx) => lockOwnedWorld(tx, owner, world.id)), false);
+    await assert.rejects(
+      db.insert(characters).values({ creatorId: owner, name: "잠그지 않은 저장", description: "소개", systemPrompt: "프롬프트", worldId: world.id }),
+      "잠그지 않고 저장하면 world_id 외래 키 오류가 난다",
+    );
+  });
+
+  test("잠근 트랜잭션 안에서 세계관을 연결해 저장한다", async () => {
+    const owner = await makeUser();
+    const world = await makeWorld(owner);
+    const id = await db.transaction(async (tx) => {
+      assert.equal(await lockOwnedWorld(tx, owner, world.id), true);
+      const [row] = await tx
+        .insert(characters)
+        .values({ creatorId: owner, name: "연결한 작품", description: "소개", systemPrompt: "프롬프트", worldId: world.id })
+        .returning({ id: characters.id });
+      return row.id;
+    });
+    assert.equal((await workOf(id)).worldId, world.id);
   });
 });
 
