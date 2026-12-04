@@ -331,7 +331,10 @@ describe("인물 카드 불러오기·되살리기·비교", () => {
   it("인물 카드도 등록 심사 글에 들어간다 (없으면 심사 글이 지금과 같다)", () => {
     const target = { ...source, creatorComment: "" };
     const text = reviewText(target);
-    assert.match(text, /\[cast cards\]\n#1 민재 \(회장\)\n학생회장\n설정\n말투\n관계\n\n#2 서윤/);
+    // 별명과 키워드도 제작자가 쓴 글이라 심사 글에 넣는다.
+    assert.match(text, /\[cast cards\]\n#1 민재 \(회장\) \[학생회실\]\n학생회장\n설정\n말투\n관계\n\n#2 서윤(\n|$)/);
+    const keywordsOnly = reviewText({ ...target, cast: [{ ...stored[1], keywords: ["농구부", "체육관"] }] });
+    assert.match(keywordsOnly, /\[cast cards\]\n#1 서윤 \[농구부, 체육관\](\n|$)/);
     assert.doesNotMatch(reviewText({ ...target, cast: [] }), /\[cast cards\]/);
     assert.equal(reviewText({ ...target, cast: [] }), reviewText({ ...target, cast: undefined }));
   });
