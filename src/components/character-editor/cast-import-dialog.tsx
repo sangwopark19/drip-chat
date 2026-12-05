@@ -325,7 +325,7 @@ export function CastImportDialog({
                 가져온 블록을 상세 프롬프트에서 지우기
               </Label>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                끄면 상세 프롬프트를 한 글자도 바꾸지 않아요. 켜면 지금 고른 인물의 「### 등장인물 · 이름」 블록{pickedRanges.length}개만
+                끄면 상세 프롬프트를 한 글자도 바꾸지 않아요. 켜면 지금 고른 인물의 「### 등장인물 · 이름」 블록 {pickedRanges.length}개만
                 지워요. 같은 내용이 프롬프트와 카드에 모두 있으면 답변마다 두 번 전달되니, 카드 내용을 확인한 뒤 켜 주세요.
               </p>
             </div>
