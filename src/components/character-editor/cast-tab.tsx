@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowDown, ArrowUp, ChevronDown, FileInput, Info, Plus, UserRound } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, FileInput, Info, Lock, Plus, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -22,7 +22,7 @@ import {
   CHARACTER_NAME_MAX,
   CHARACTER_PROMPT_MAX,
 } from "@/lib/config";
-import { imagesForMember } from "@/lib/cast-assets";
+import { faceOwnerLabel, imagesForMember } from "@/lib/cast-assets";
 import { cn } from "@/lib/utils";
 import { castOverlapNotes, castProblems, isEmptyCastMember, type CastNote, type CastProblemField } from "@/lib/validation/cast";
 import { emptyCastMember, newDraftId, type DraftCastMember } from "@/lib/validation/character";
@@ -384,29 +384,43 @@ export function CastTab({ draft, update, problems }: TabProps) {
                           {imagesForMember(
                             draft.images.map((img, n) => ({ ...img, n })),
                             member.id,
-                          ).map(({ n, ...img }) => (
-                            <button
-                              key={img.id}
-                              type="button"
-                              onClick={() => patch(member.id, { imageId: img.id })}
-                              aria-pressed={member.imageId === img.id}
-                              aria-label={`${img.emotion.trim() || (n === 0 ? "대표 이미지" : `에셋 ${n + 1}`)}${n > 0 && img.castId === member.id ? " (이 인물)" : ""}${img.hidden ? " (비공개)" : ""} 고르기`}
-                              className={cn(
-                                "relative size-14 shrink-0 overflow-hidden rounded-xl border-2 transition-colors",
-                                member.imageId === img.id ? "border-primary" : "border-transparent hover:border-border",
-                              )}
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={img.url} alt="" className="size-full object-cover" />
-                              {img.hidden ? (
-                                <span className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[9px] leading-4 text-white">비공개</span>
-                              ) : n > 0 && img.castId === member.id ? (
-                                <span className="absolute inset-x-0 bottom-0 bg-primary/80 text-center text-[9px] leading-4 text-primary-foreground">
-                                  이 인물
-                                </span>
-                              ) : null}
-                            </button>
-                          ))}
+                          ).map(({ n, ...img }) => {
+                            const owner = faceOwnerLabel(img, n, member.id, cast, draft.name);
+                            const mine = owner === "이 인물";
+                            return (
+                              <button
+                                key={img.id}
+                                type="button"
+                                onClick={() => patch(member.id, { imageId: img.id })}
+                                aria-pressed={member.imageId === img.id}
+                                aria-label={`${img.emotion.trim() || (n === 0 ? "대표 이미지" : `에셋 ${n + 1}`)}${owner && n > 0 ? ` (${mine ? "이 인물" : `${owner}의 이미지`})` : ""}${img.hidden ? " (비공개)" : ""} 고르기`}
+                                title={owner && n > 0 && !mine ? `${owner}의 이미지` : undefined}
+                                className={cn(
+                                  "relative size-14 shrink-0 overflow-hidden rounded-xl border-2 transition-colors",
+                                  member.imageId === img.id ? "border-primary" : "border-transparent hover:border-border",
+                                )}
+                              >
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={img.url} alt="" className="size-full object-cover" />
+                                {img.hidden && owner && (
+                                  <Lock className="absolute right-0.5 top-0.5 size-3 rounded-sm bg-black/60 p-px text-white" aria-hidden />
+                                )}
+                                {!owner && img.hidden && (
+                                  <span className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[9px] leading-4 text-white">비공개</span>
+                                )}
+                                {owner && (
+                                  <span
+                                    className={cn(
+                                      "absolute inset-x-0 bottom-0 truncate px-0.5 text-center text-[9px] leading-4",
+                                      mine ? "bg-primary/80 text-primary-foreground" : "bg-black/60 text-white",
+                                    )}
+                                  >
+                                    {owner}
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
                       {image?.hidden && (

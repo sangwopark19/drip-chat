@@ -5,6 +5,7 @@ import {
   ALL_ASSETS,
   assignSelected,
   castFaceImage,
+  faceOwnerLabel,
   filterAssets,
   imagesForMember,
   MAIN_CAST_ID,
@@ -120,5 +121,25 @@ describe("인물 지정·정리", () => {
       imagesForMember(images, "sy").map((i) => i.id),
       ["sy-face", "bg", "cover", "me-smile", "mj-smile", "mj-angry"],
     );
+  });
+});
+
+describe("얼굴 이미지 고르기의 주인 이름표 (faceOwnerLabel)", () => {
+  const cast = [
+    { id: "mj", name: "민재" },
+    { id: "sy", name: " " },
+  ];
+
+  it("대표·이 인물·다른 인물·캐릭터 본인·미분류를 구분한다", () => {
+    assert.equal(faceOwnerLabel({ castId: "mj" }, 0, "mj", cast, "한별"), "대표");
+    assert.equal(faceOwnerLabel({ castId: "mj" }, 2, "mj", cast, "한별"), "이 인물");
+    assert.equal(faceOwnerLabel({ castId: "mj" }, 2, "sy", cast, "한별"), "민재");
+    assert.equal(faceOwnerLabel({ castId: MAIN_CAST_ID }, 3, "mj", cast, "한별"), "한별");
+    assert.equal(faceOwnerLabel({}, 3, "mj", cast, "한별"), undefined);
+  });
+
+  it("이름 없는 인물은 명단 번호로, 지워진 인물을 가리키면 이름표를 붙이지 않는다", () => {
+    assert.equal(faceOwnerLabel({ castId: "sy" }, 1, "mj", cast, "한별"), "인물 2");
+    assert.equal(faceOwnerLabel({ castId: "gone" }, 1, "mj", cast, "한별"), undefined);
   });
 });
