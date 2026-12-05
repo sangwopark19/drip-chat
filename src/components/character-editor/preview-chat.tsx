@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandChip, CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
 import { MessageBody } from "@/components/chat/message-body";
+import { StatusWindowPanel } from "@/components/chat/status-window-panel";
 import { SituationBody } from "@/components/chat/situation-body";
 import { Face, ReplySegments } from "@/components/chat/reply-segments";
 import { creatorCommands, parseCommand, publicCommands } from "@/lib/chat-commands";
@@ -17,6 +18,7 @@ import { emotionFace, fillPlaceholders, parseAssistantText } from "@/lib/chat-fo
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { segmentReply } from "@/lib/chat-segments";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
+import { activeStatusWindow, currentStatusWindow } from "@/lib/status-window";
 import { canPreview, scenarioStart, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 
@@ -145,6 +147,14 @@ export function PreviewChat({
   // 본 채팅처럼 "/"로 기본·이 작품 단축어를 고른다 (이름·지시를 채운 단축어만, 서버도 같은 기준으로 푼다).
   const commands = useMemo(() => publicCommands(creatorCommands(draft.chatSettings)), [draft.chatSettings]);
   const palette = useCommandPalette({ input, setInput, commands, disabled: !ready || limitReached, textareaRef: inputRef });
+
+  // 고정 상태창: 본 채팅과 같은 패널을 같은 규칙(답변 원문의 태그, 없으면 앞 답변·시작 값)으로 보여 준다.
+  const statusConfig = draft.chatSettings.statusWindow;
+  // 매 렌더에 다시 계산한다 (항목 수·답변 수가 작아 가볍다. 직접 메모하면 React Compiler 메모와 겹쳐 린트가 막는다).
+  const statusWindow = activeStatusWindow(statusConfig, (t) => fillPlaceholders(t, { user: names.user, char: names.char }));
+  const statusValues = statusWindow
+    ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))
+    : null;
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -280,6 +290,8 @@ export function PreviewChat({
         )}
       </div>
 
+      {statusWindow && statusValues && <StatusWindowPanel statusWindow={statusWindow} values={statusValues} className="bg-card" />}
+
       <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
         <div className="flex flex-col gap-0.5 text-center text-[11px] leading-relaxed text-muted-foreground">
           <p>캐릭터가 답변하는 내용은 AI기술을 통해 생성되었습니다.</p>
@@ -339,7 +351,7 @@ export function PreviewChat({
               </div>
             );
           }
-          const { meta, body } = parseAssistantText(text);
+          const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow) });
           // 실제 채팅과 같은 얼굴 규칙(emotionFace)과 같은 지문·대사 나누기(segmentReply)
           const image = emotionFace(draft.images, meta.emotion);
           const segments = body ? segmentReply(body, { images: bodyImages, streaming: status === "streaming" && m.id === messages.at(-1)?.id }) : null;

@@ -1,6 +1,7 @@
 import type { MessageMeta } from "@/db/schema";
 import { plainText, type BodyImages } from "@/lib/chat-markdown";
 import { fixJosaAfter } from "@/lib/josa";
+import { stripStatusWindow } from "@/lib/status-window";
 
 /*
  * 캐릭터 응답 형식 (서버·클라이언트 공용)
@@ -25,8 +26,18 @@ const SCENE_ATTR_RE = /scene\s*=\s*"([^"]*)"/i;
 
 export type InlineImage = { scene: string; at: number };
 
-export function parseAssistantText(raw: string): { meta: MessageMeta; body: string; image?: InlineImage } {
-  const text = raw.replace(THINK_RE, "");
+export type AssistantTextOptions = {
+  /** 이 작품이 고정 상태창을 켰는가 (activeStatusWindow). 켰을 때만 답변 끝의 <hud …/> 태그를 본문에서 뺀다 */
+  statusWindow?: boolean;
+  /** 차감 정산용: 다 쓴 상태창 태그만 뺀다. 쓰는 중이거나 형식이 깨진 태그 줄은 본문으로 센다 */
+  completeTagsOnly?: boolean;
+};
+
+export function parseAssistantText(raw: string, options: AssistantTextOptions = {}): { meta: MessageMeta; body: string; image?: InlineImage } {
+  // 상태창을 켠 작품이면 답변 끝의 고정 상태창 태그(<hud …/>, lib/status-window.ts)를 본문에서 뺀다. 값은 화면이 원문에서 따로 읽는다.
+  // 상태창이 없는 작품은 같은 모양의 글(제작자 프롬프트가 쓰게 한 <HUD HP=30> 등)도 본문 그대로 둔다.
+  const unthought = raw.replace(THINK_RE, "");
+  const text = options.statusWindow ? stripStatusWindow(unthought, { completeOnly: options.completeTagsOnly }).text : unthought;
   const match = text.match(STATUS_RE);
   if (match) {
     const meta: MessageMeta = {};
@@ -45,9 +56,10 @@ export function parseAssistantText(raw: string): { meta: MessageMeta; body: stri
  * 답변 본문 글자 수 (공백 포함). 답변 길이 추가 차감과 차감 내역이 쓰는 값으로, 이용자가 화면에서 셀 수 있는 글만 센다.
  * 상태 태그·생각·장면 이미지 자리를 빼고, 본문은 화면과 같은 규칙(plainText)으로 읽어 줄 어디에 있든 이미지(img:코드·![](주소))와
  * 마크다운 기호·링크 주소는 세지 않는다. images는 화면이 쓰는 본문 이미지 설정이다.
+ * statusWindow: 상태창을 켠 작품이면 다 쓴 상태창 태그를 뺀다 (형식이 깨진 태그 줄은 본문으로 센다).
  */
-export function bodyChars(raw: string, images?: BodyImages) {
-  return [...plainText(parseAssistantText(raw).body, images)].length;
+export function bodyChars(raw: string, images?: BodyImages, statusWindow = false) {
+  return [...plainText(parseAssistantText(raw, { statusWindow, completeTagsOnly: true }).body, images)].length;
 }
 
 function extractInlineImage(text: string): { body: string; image?: InlineImage } {

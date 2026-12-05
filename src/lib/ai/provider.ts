@@ -134,7 +134,7 @@ function mockModel(modelId: string): LanguageModel {
       warnings: [],
     }),
     doStream: async (options) => {
-      const text = mockReply(promptText(options.prompt), false);
+      const text = mockReply(promptText(options.prompt), false) + mockStatusWindow(options.prompt);
       const chunks = text.match(/.{1,6}/gsu) ?? [text];
       return {
         stream: simulateReadableStream({
@@ -156,14 +156,28 @@ function mockModel(modelId: string): LanguageModel {
 
 type PromptMessage = { role: string; content: unknown };
 
-function promptText(prompt: PromptMessage[]) {
-  const last = [...prompt].reverse().find((m) => m.role === "user");
-  if (!last) return "";
-  if (typeof last.content === "string") return last.content;
-  if (Array.isArray(last.content)) {
-    return last.content.map((p: { type?: string; text?: string }) => (p.type === "text" ? p.text : "")).join("");
+function messageText(message: PromptMessage) {
+  if (typeof message.content === "string") return message.content;
+  if (Array.isArray(message.content)) {
+    return message.content.map((p: { type?: string; text?: string }) => (p.type === "text" ? p.text : "")).join("");
   }
   return "";
+}
+
+function promptText(prompt: PromptMessage[]) {
+  const last = [...prompt].reverse().find((m) => m.role === "user");
+  return last ? messageText(last) : "";
+}
+
+/**
+ * 고정 상태창을 켠 캐릭터면(프롬프트에 <hud …/> 견본이 있다, lib/status-window.ts) 모의 답변 끝에도 값을 채운 태그를 붙인다.
+ * 마지막 견본은 형식 리마인더의 것이라 항목 이름·순서가 그대로다.
+ */
+function mockStatusWindow(prompt: PromptMessage[]) {
+  const sample = prompt.map(messageText).join("\n").match(/<hud [^>]*\/>/g)?.at(-1);
+  if (!sample) return "";
+  let n = 0;
+  return `\n${sample.replace(/"…"/g, () => `"모의 값 ${++n}"`)}`;
 }
 
 function mockReply(userText: string, json: boolean) {

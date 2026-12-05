@@ -5,6 +5,7 @@ import { resolveTurnCommands, type CommandTurn, type ResolveCommandOptions } fro
 import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
 import { LOREBOOK_MAX_ENTRIES, LOREBOOK_SCAN_MESSAGES, OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
+import { statusWindowReminder, statusWindowRule, withoutStatusWindow, type StatusWindowConfig } from "@/lib/status-window";
 import { DEFAULT_SYSTEM_TEMPLATE, isCustomTemplate, isSystemTemplate, templateShowsImages, type SystemTemplate } from "@/lib/system-template";
 
 export type PromptCharacter = {
@@ -85,6 +86,8 @@ export type PromptInput = {
   photos?: boolean;
   /** 성인 장면 모드: 답변 중 그림으로 보여 줄 순간에 <image scene/> 자리를 넣게 한다 (그 자리에 이미지를 자동으로 그린다). 노골적 수위에서만 쓴다 */
   inlineImages?: boolean;
+  /** 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜져 있을 때만 답변 끝에 <hud …/> 태그를 쓰게 한다 */
+  statusWindow?: StatusWindowConfig | null;
 };
 
 export type TurnContextInput = {
@@ -222,10 +225,23 @@ function roleLine(template: SystemTemplate, characterName: string, userName: str
 
 export type LorebookTrace = { title: string; keyword: string; direct: boolean; applied: boolean };
 
-/** 최근 메시지에 일치한 항목. 같은 우선순위에서는 제작자가 정한 목록 순서를 지킨다. */
-export function selectLorebook(books: KeywordBook[], history: PromptTurn[], limit = LOREBOOK_MAX_ENTRIES, prioritizeUser = false) {
+/**
+ * 최근 메시지에 일치한 항목. 같은 우선순위에서는 제작자가 정한 목록 순서를 지킨다.
+ * statusWindow: 고정 상태창을 켠 작품이면 캐릭터 답변 끝의 상태창 태그(<hud 호감도="35" 장소="옥상"/>)를 빼고 찾는다.
+ * 태그의 항목 이름·값이 매 턴 같은 키워드(호감도·장소 …)를 맞혀 다른 항목을 밀어내고 추가 차감을 늘리지 않게 한다.
+ */
+export function selectLorebook(
+  books: KeywordBook[],
+  history: PromptTurn[],
+  limit = LOREBOOK_MAX_ENTRIES,
+  prioritizeUser = false,
+  statusWindow = false,
+) {
   const recent = history.slice(-LOREBOOK_SCAN_MESSAGES);
-  const haystack = recent.map(t => t.content).join("\n").toLowerCase();
+  const haystack = recent
+    .map(t => (t.role === "assistant" ? withoutStatusWindow(t.content, statusWindow) : t.content))
+    .join("\n")
+    .toLowerCase();
   const last = recent.at(-1);
   const userText = last?.role === "user" ? last.content.toLowerCase() : "";
   const candidates = books.flatMap((book, index) => {
@@ -363,6 +379,8 @@ export function buildSystemPrompt(input: PromptInput): string {
         ? "- 여러 등장인물이 나오는 이야기다. 서술자로서 캐릭터 상세 설정의 세계관과 등장인물을 활용해 장면을 진행하고, 장면에 나오는 여러 인물의 대사와 행동을 함께 서술한다. 대사마다 누가 말하는지 드러나게 쓴다."
         : "",
       replyChars ? lengthRule(replyChars, template, character.systemPrompt) : "",
+      // 고정 상태창을 켠 캐릭터만 (꺼져 있으면 빈 문자열이라 프롬프트가 글자 그대로 같다)
+      statusWindowRule(input.statusWindow, fill),
       `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
       `- 마지막 사용자 메시지 뒤에 붙는 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(관련 설정·떠올린 기억·특별 지시)다. ${withJosa(userName, "가")} 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
     ]
@@ -447,6 +465,8 @@ export function withFormatReminder(
     replyChars?: number;
     /** 작품의 더 짧은 응답 상한을 시스템 프롬프트와 일치시킨다. */
     characterPrompt?: string;
+    /** 고정 상태창 (buildSystemPrompt의 statusWindow와 같은 값) */
+    statusWindow?: StatusWindowConfig | null;
   } = {},
 ): ModelTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
@@ -464,6 +484,7 @@ export function withFormatReminder(
     options.replyChars
       ? `본문은 공백 포함 ${limit ?? lengthRange(options.replyChars)}${limit ? " (상한이며 최소 분량이 아님)" : ""}`
       : "",
+    statusWindowReminder(options.statusWindow),
   ].filter(Boolean);
   const context = options.context?.trim() ? `${CONTEXT_OPEN}\n${options.context.trim()}\n${CONTEXT_CLOSE}` : "";
   const tail = [context, `(형식: ${rules.join(", ")})`].filter(Boolean).join("\n\n");
