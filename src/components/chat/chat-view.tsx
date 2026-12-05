@@ -46,8 +46,9 @@ import { BranchDialog, DirectionDialog, FeedbackDialog, ModelRegenerateDialog, S
 import { ChatInput, type CostBreakdown } from "./chat-input";
 import { ChatMenu } from "./chat-menu";
 import { ImageViewer } from "./image-viewer";
-import { MessageBody } from "./message-body";
+import { SituationBody } from "./situation-body";
 import { MessageItem, type MessageActions, type RegenerateMode } from "./message-item";
+import { OpeningReply } from "./reply-segments";
 import { applyRoomSyncs } from "./room-sync";
 import { TEXT_SIZE_CLASS, useChatSettings } from "./settings-store";
 import { textOf, type ChatUIMessage, type ChatViewProps, type ImageRating, type MessageExtras, type RoomState } from "./types";
@@ -1044,19 +1045,18 @@ export function ChatView(props: ChatViewProps) {
               {props.opening.playGuide && <PlayGuide text={props.opening.playGuide} />}
               {props.opening.situation && (
                 <div className="rounded-xl bg-muted/60 px-4 py-3">
-                  <p className={cn("whitespace-pre-wrap italic text-muted-foreground", textSize)}>{props.opening.situation}</p>
+                  <SituationBody text={props.opening.situation} className={textSize} images={bodyImages} />
                 </div>
               )}
               {props.opening.firstMessage && (
-                <div className="flex gap-3">
-                  <AvatarImg src={avatar} name={character.name} className="mt-0.5 size-9" />
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <span className="text-sm font-semibold">{character.name}</span>
-                    <div className={cn(!storyMode && "rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border")}>
-                      <MessageBody text={props.opening.firstMessage} className={textSize} images={bodyImages} />
-                    </div>
-                  </div>
-                </div>
+                <OpeningReply
+                  text={props.opening.firstMessage}
+                  name={character.name}
+                  avatarUrl={avatar}
+                  storyMode={storyMode}
+                  textClassName={textSize}
+                  images={bodyImages}
+                />
               )}
 
               {messages.map((m, i) => {

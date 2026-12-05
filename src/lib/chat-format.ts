@@ -179,6 +179,14 @@ export function findEmotionImage<T extends { emotion: string }>(images: T[], emo
   return found?.image;
 }
 
+/**
+ * 답변 옆 캐릭터 얼굴: 감정에 맞는 이미지, 없으면 대표 이미지(첫 장). 실제 채팅과 채팅 테스트가 같은 규칙을 쓴다.
+ * images는 이 화면에 보여 줄 수 있는 이미지만 넘긴다 (잠긴 비공개 에셋은 빼고).
+ */
+export function emotionFace<T extends { emotion: string }>(images: T[], emotion?: string): T | undefined {
+  return findEmotionImage(images, emotion) ?? images[0];
+}
+
 /** 음성 듣기용 텍스트: 큰따옴표 안 대사만 모은다. 대사가 없으면 마크다운 기호·이미지를 뺀 본문 */
 export function extractDialogue(body: string) {
   const lines = [...body.matchAll(/"([^"\n]+)"|“([^”\n]+)”/g)].map((m) => (m[1] ?? m[2] ?? "").replaceAll("*", "").trim()).filter(Boolean);

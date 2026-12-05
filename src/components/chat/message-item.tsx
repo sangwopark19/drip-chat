@@ -37,13 +37,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CharacterImage, MessageAttachment } from "@/db/schema";
 import { displayCommands, parseCommand, type CommandRef, type PublicCommand } from "@/lib/chat-commands";
-import { findEmotionImage, parseAssistantText, statusLineOf } from "@/lib/chat-format";
+import { emotionFace, findEmotionImage, parseAssistantText, statusLineOf } from "@/lib/chat-format";
 import { shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
+import { segmentReply } from "@/lib/chat-segments";
 import type { ReplyReceipt } from "@/lib/chat/generation-types";
 import { POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { CommandChip } from "./command-palette";
 import { MessageBody } from "./message-body";
+import { Face, ReplySegments, type ResolveSpeaker } from "./reply-segments";
 
 export { findEmotionImage };
 
@@ -96,6 +98,8 @@ type Props = {
   commands?: readonly PublicCommand[];
   /** 사용자 메시지에 남은 단축어 기록 (저장된 메시지는 기록이 있을 때만 제작자 단축어 칩을 만든다, MessageExtras.command) */
   recordedCommand?: CommandRef | null;
+  /** 채팅 모드 대사 조각의 화자 이름 → 인물 (인물 카드). 없으면 모든 대사를 이 캐릭터로 그린다 */
+  resolveSpeaker?: ResolveSpeaker;
 };
 
 /** 답변 아래 차감 내역: 본문 글자 수·토큰 수와 이번 답변으로 실제 차감된 드립 */
@@ -176,9 +180,14 @@ function MessageItemInner(props: Props) {
 
   const parsed = role === "assistant" ? parseAssistantText(text) : { meta: {}, body: text };
   const emotionMatch = role === "assistant" && props.imagesEnabled ? findEmotionImage(props.images, parsed.meta.emotion) : undefined;
-  // 같은 에셋을 본문에서 보여 주면 말풍선 위 감정 이미지는 생략한다 (한 답변에 같은 그림 두 번 방지).
+  // 소설 모드의 큰 감정 이미지. 같은 에셋을 본문에서 보여 주면 생략한다 (한 답변에 같은 그림 두 번 방지).
+  // 채팅 모드는 큰 이미지 대신 얼굴(아바타)이 감정을 따라 바뀐다.
   const emotionImage =
-    emotionMatch && !shownAssetIds(parsed.body, props.bodyImages).includes(emotionMatch.id) ? emotionMatch : undefined;
+    props.storyMode && emotionMatch && !shownAssetIds(parsed.body, props.bodyImages).includes(emotionMatch.id) ? emotionMatch : undefined;
+  // 채팅 모드 얼굴: 감정 이미지(채팅 이미지를 켰을 때), 없으면 대표 이미지. 채팅 테스트와 같은 규칙(emotionFace).
+  const face = role === "assistant" && props.imagesEnabled ? emotionFace(props.images, parsed.meta.emotion) : undefined;
+  const faceUrl = face?.url ?? props.avatarUrl;
+  const faceCaption = face?.emotion.trim() || props.characterName;
   const variantIndex = variants.lastIndexOf(text);
   const attachment = props.imagesEnabled ? props.attachments[0] : undefined;
 
@@ -416,6 +425,12 @@ function MessageItemInner(props: Props) {
     </button>
   );
 
+  // 채팅 모드는 지문과 대사를 나눠 대사만 얼굴 달린 말풍선으로 그린다. 지문·대사 표시가 없는 답변은 아래처럼 말풍선 하나.
+  const segments =
+    !props.storyMode && !editing && parsed.body
+      ? segmentReply(parsed.body, { images: props.bodyImages, slotAt: inlineSplit?.at, streaming })
+      : null;
+
   if (props.storyMode) {
     return (
       <div className="group flex flex-col gap-2">
@@ -436,18 +451,32 @@ function MessageItemInner(props: Props) {
     );
   }
 
+  if (segments) {
+    return (
+      <div className="group flex flex-col gap-1.5">
+        {metaChip && <div className="flex flex-wrap items-center gap-2">{metaChip}</div>}
+        <ReplySegments
+          segments={segments}
+          character={{ name: props.characterName, imageUrl: faceUrl, imageCaption: faceCaption }}
+          resolveSpeaker={props.resolveSpeaker}
+          textClassName={props.textSizeClass}
+          slot={inlineSplit?.node}
+        />
+        {!inlineSplit && sceneImage}
+        {photoCard}
+        <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{assistantActions}</div>
+      </div>
+    );
+  }
+
   return (
     <div className="group flex gap-3">
-      <AvatarImg src={props.avatarUrl} name={props.characterName} className="mt-0.5 size-9" />
+      <Face url={faceUrl} name={props.characterName} caption={faceCaption} className="mt-0.5 size-9" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">{props.characterName}</span>
           {metaChip}
         </div>
-        {emotionImage && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={emotionImage.url} alt={emotionImage.emotion} className="w-44 rounded-xl object-cover sm:w-56" />
-        )}
         {editing ? (
           editor
         ) : (

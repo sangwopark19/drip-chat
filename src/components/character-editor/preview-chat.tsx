@@ -10,11 +10,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandChip, CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
 import { MessageBody } from "@/components/chat/message-body";
+import { SituationBody } from "@/components/chat/situation-body";
+import { Face, ReplySegments } from "@/components/chat/reply-segments";
 import { creatorCommands, parseCommand, publicCommands } from "@/lib/chat-commands";
-import { fillPlaceholders, findEmotionImage, parseAssistantText } from "@/lib/chat-format";
+import { emotionFace, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
+import { segmentReply } from "@/lib/chat-segments";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
-import { canPreview, type CharacterDraft } from "@/lib/validation/character";
+import { canPreview, scenarioStart, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 
 export type PreviewMessage = UIMessage<{ lorebook: LorebookTrace[] }>;
@@ -41,6 +44,14 @@ function errorText(error: Error) {
 function Body({ text, images }: { text: string; images?: BodyImages }) {
   return <MessageBody text={text} images={images} className="gap-2 text-sm leading-relaxed" />;
 }
+
+/** 채팅 테스트 말풍선 모양 (실제 채팅과 같은 조각 화면, 패널 크기에 맞춘 글자·여백) */
+const PREVIEW_REPLY_STYLE = {
+  textClassName: "text-sm leading-relaxed",
+  bubbleClassName: "bg-secondary px-3 py-2",
+  nameClassName: "text-xs font-medium text-foreground/80",
+  avatarClassName: "size-9",
+} as const;
 
 function MetaChips({ date, location, emotion }: { date?: string; location?: string; emotion?: string }) {
   if (!date && !location && !emotion) return null;
@@ -115,7 +126,8 @@ export function PreviewChat({
   const ready = canPreview(draft, scenarioIndex);
   const situation = scenario?.situation.trim() ?? "";
   const firstMessage = scenario?.firstMessage.trim() ?? "";
-  const dateLabel = [draft.details.date?.trim(), draft.details.location?.trim()].filter(Boolean).join(" · ");
+  const start = scenario ? scenarioStart(scenario, draft.details) : { date: "", location: "" };
+  const dateLabel = [start.date, start.location].filter(Boolean).join(" · ");
   const userTurns = messages.filter((m) => m.role === "user").length;
   const limitReached = userTurns >= PREVIEW_CHAT_LIMIT;
   const busy = status === "submitted" || status === "streaming";
@@ -128,6 +140,8 @@ export function PreviewChat({
     () => ({ assets: imageAssets(draft.images), allowedPrefixes: SITE_IMAGE_PREFIXES, max: MULTI_IMAGE_MAX }),
     [draft.images],
   );
+  // 첫 대사도 채팅 화면처럼 지문·대사를 나눈다. 표시 없는 글이면 말풍선 하나.
+  const firstSegments = firstMessage ? segmentReply(fillPlaceholders(firstMessage, names), { images: bodyImages }) : null;
   // 본 채팅처럼 "/"로 기본·이 작품 단축어를 고른다 (이름·지시를 채운 단축어만, 서버도 같은 기준으로 푼다).
   const commands = useMemo(() => publicCommands(creatorCommands(draft.chatSettings)), [draft.chatSettings]);
   const palette = useCommandPalette({ input, setInput, commands, disabled: !ready || limitReached, textareaRef: inputRef });
@@ -281,29 +295,36 @@ export function PreviewChat({
           {dateLabel || "첫 대화 날짜"}
         </span>
 
-        <div
-          className={cn(
-            "whitespace-pre-wrap rounded-xl bg-muted/70 px-3.5 py-3 text-sm leading-relaxed",
-            situation ? "text-foreground/85" : "text-muted-foreground",
+        <div className="rounded-xl bg-muted/70 px-3.5 py-3 text-sm leading-relaxed">
+          {situation ? (
+            <SituationBody text={fillPlaceholders(situation, names)} images={bodyImages} className="gap-2 text-sm leading-relaxed" />
+          ) : (
+            <p className="text-muted-foreground">첫 상황</p>
           )}
-        >
-          {situation ? fillPlaceholders(situation, names) : "첫 상황"}
         </div>
 
         <div className="flex gap-2">
-          <Avatar url={mainImage} name={names.char} />
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className={cn("text-xs font-medium", draft.name.trim() ? "text-foreground/80" : "text-muted-foreground")}>
-              {draft.name.trim() || "캐릭터 이름"}
-            </span>
-            <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
-              {firstMessage ? (
-                <Body text={fillPlaceholders(firstMessage, names)} images={bodyImages} />
-              ) : (
-                <p className="text-sm text-muted-foreground">첫 대사</p>
-              )}
+          {firstSegments ? (
+            <div className="min-w-0 flex-1">
+              <ReplySegments segments={firstSegments} character={{ name: names.char, imageUrl: mainImage }} {...PREVIEW_REPLY_STYLE} />
             </div>
-          </div>
+          ) : (
+            <>
+              <Avatar url={mainImage} name={names.char} />
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className={cn("text-xs font-medium", draft.name.trim() ? "text-foreground/80" : "text-muted-foreground")}>
+                  {draft.name.trim() || "캐릭터 이름"}
+                </span>
+                <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
+                  {firstMessage ? (
+                    <Body text={fillPlaceholders(firstMessage, names)} images={bodyImages} />
+                  ) : (
+                    <p className="text-sm text-muted-foreground">첫 대사</p>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {messages.map((m) => {
@@ -319,16 +340,23 @@ export function PreviewChat({
             );
           }
           const { meta, body } = parseAssistantText(text);
-          const image = findEmotionImage(draft.images, meta.emotion) ?? draft.images[0];
+          // 실제 채팅과 같은 얼굴 규칙(emotionFace)과 같은 지문·대사 나누기(segmentReply)
+          const image = emotionFace(draft.images, meta.emotion);
+          const segments = body ? segmentReply(body, { images: bodyImages, streaming: status === "streaming" && m.id === messages.at(-1)?.id }) : null;
+          const faceCaption = image?.emotion.trim() || names.char;
           return (
             <div key={m.id} className="flex gap-2">
-              <Avatar url={image?.url} name={names.char} />
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="text-xs font-medium text-foreground/80">{names.char}</span>
+              {!segments && <Face url={image?.url} name={names.char} caption={faceCaption} className="size-9" />}
+              <div className={cn("flex min-w-0 flex-col gap-1", segments && "flex-1")}>
+                {!segments && <span className="text-xs font-medium text-foreground/80">{names.char}</span>}
                 <MetaChips date={meta.date} location={meta.location} emotion={meta.emotion} />
-                <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
-                  {body ? <Body text={body} images={bodyImages} /> : <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-                </div>
+                {segments ? (
+                  <ReplySegments segments={segments} character={{ name: names.char, imageUrl: image?.url, imageCaption: faceCaption }} {...PREVIEW_REPLY_STYLE} />
+                ) : (
+                  <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
+                    {body ? <Body text={body} images={bodyImages} /> : <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+                  </div>
+                )}
                 {m.metadata?.lorebook && (
                   <details className="text-xs text-muted-foreground">
                     <summary className="cursor-pointer py-1">적용된 로어북 {m.metadata.lorebook.filter(entry => entry.applied).length}개</summary>
