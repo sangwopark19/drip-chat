@@ -30,6 +30,8 @@ export type SyncMessage = {
   content: string;
   variants: string[];
   attachments: MessageAttachment[];
+  /** 사용자 메시지의 제작자 단축어 기록 (messages.meta.command, 없으면 null). 캐릭터 답변은 넣지 않는다 */
+  command?: { id: string; name: string } | null;
 };
 
 /** SSE 한 번에 보내는 묶음 */

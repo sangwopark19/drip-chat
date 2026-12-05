@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gt, inArray, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chatGenerations, chatRoomEvents, chatRooms, messages } from "@/db/schema";
+import { chatGenerations, chatRoomEvents, chatRooms, messages, type MessageMeta } from "@/db/schema";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import type { Executor } from "@/lib/points";
 import type { GenerationInfo, GenerationKind } from "./generation-types";
@@ -57,12 +57,24 @@ const syncColumns = {
   content: messages.content,
   variants: messages.variants,
   attachments: messages.attachments,
+  meta: messages.meta,
 };
 
-const toSyncMessage = (m: { id: string; role: string; content: string; variants: string[]; attachments: SyncMessage["attachments"] }): SyncMessage => ({
-  ...m,
-  role: m.role === "user" ? "user" : "assistant",
-});
+/** meta는 단축어 기록만 골라 보낸다 (나머지는 화면에 맞출 필요가 없다) */
+const toSyncMessage = ({
+  meta,
+  ...m
+}: {
+  id: string;
+  role: string;
+  content: string;
+  variants: string[];
+  attachments: SyncMessage["attachments"];
+  meta: MessageMeta;
+}): SyncMessage =>
+  m.role === "user"
+    ? { ...m, role: "user", command: meta.command ? { id: meta.command.id, name: meta.command.name } : null }
+    : { ...m, role: "assistant" };
 
 /** 이벤트가 가리키는 메시지 (지금 상태를 함께 보낸다) */
 function touchedMessageIds(event: RoomEvent): string[] {

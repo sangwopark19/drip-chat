@@ -6,7 +6,8 @@ import { redirect } from "next/navigation";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/db";
-import { chatRooms, messageFeedback, messages, personas, roomMemories, user, userNotes } from "@/db/schema";
+import { characters, chatRooms, messageFeedback, messages, personas, roomMemories, user, userNotes } from "@/db/schema";
+import { creatorCommands, editedCommandRef, type CommandRef } from "@/lib/chat-commands";
 import { bodyImageOptions, shownAssetIds } from "@/lib/chat-markdown";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { MESSAGE_FEEDBACK_REASONS } from "@/lib/chat/options";
@@ -180,7 +181,16 @@ export async function deleteChatRoom(roomId: string) {
 }
 
 /** 메시지 내용 수정 (사용자·캐릭터 메시지 모두) */
-export async function editMessage(roomId: string, id: string, content: string): Promise<ActionResult> {
+/**
+ * 메시지 본문을 고친다. 사용자 메시지는 단축어 기록(meta.command)도 고친 글에 맞춘다: 맨 앞 명령이 그대로면 기록을 두고,
+ * 명령을 넣거나 바꿨으면 지금 작품 단축어로 다시 푼다. 그래야 다시 생성할 때 화면의 칩과 같은 지시가 들어간다.
+ * command: 고친 사용자 메시지의 단축어 기록 (제작자 단축어가 없으면 null, 캐릭터 답변이면 undefined)
+ */
+export async function editMessage(
+  roomId: string,
+  id: string,
+  content: string,
+): Promise<ActionResult<{ command?: CommandRef | null }>> {
   const owned = await ownedRoom(roomId);
   if ("error" in owned) return fail(owned.error!);
   const text = content.trim();
@@ -188,11 +198,23 @@ export async function editMessage(roomId: string, id: string, content: string): 
   const [msg] = await db.select().from(messages).where(and(eq(messages.id, id), eq(messages.roomId, roomId)));
   if (!msg) return fail("메시지를 찾을 수 없습니다");
   const variants = msg.variants.length ? msg.variants.map((v) => (v === msg.content ? text : v)) : [];
+  let command: CommandRef | null | undefined;
+  let meta = msg.meta;
+  if (msg.role === "user") {
+    const [character] = await db
+      .select({ chatSettings: characters.chatSettings })
+      .from(characters)
+      .where(eq(characters.id, owned.room.characterId));
+    command = editedCommandRef(text, creatorCommands(character?.chatSettings), msg.meta.command) ?? null;
+    meta = { ...msg.meta };
+    if (command) meta.command = command;
+    else delete meta.command;
+  }
   await db.transaction(async (tx) => {
-    await tx.update(messages).set({ content: text, variants, audio: null, editedAt: new Date() }).where(eq(messages.id, id));
+    await tx.update(messages).set({ content: text, variants, meta, audio: null, editedAt: new Date() }).where(eq(messages.id, id));
     await recordRoomEvent(tx, roomId, { type: "message_edit", messageId: id });
   });
-  return ok(undefined);
+  return ok({ command });
 }
 
 /** 메시지 하나만 지운다. 이후 대화는 그대로 두고, 차감한 드립은 돌려주지 않는다. 장면 이미지는 앨범에 남는다. */
