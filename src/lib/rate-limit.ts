@@ -9,6 +9,11 @@ import type { Executor } from "@/lib/points";
  * 거절돼도 더한 값은 남으므로, 거절된 몫까지 되돌려야 하면 releaseRateLimit을 부른다.
  */
 export async function rateLimit(key: string, limit: number, windowSeconds: number, amount = 1, executor: Executor = db) {
+  return (await rateLimitUsage(key, windowSeconds, amount, executor)) <= limit;
+}
+
+/** rateLimit과 같이 amount를 더하고, 더한 뒤의 합계를 돌려준다 (남은 몫을 알려 줄 때) */
+export async function rateLimitUsage(key: string, windowSeconds: number, amount = 1, executor: Executor = db) {
   const resetAt = new Date(Date.now() + windowSeconds * 1000);
   const [row] = await executor
     .insert(rateLimits)
@@ -21,7 +26,7 @@ export async function rateLimit(key: string, limit: number, windowSeconds: numbe
       },
     })
     .returning({ count: rateLimits.count });
-  return (row?.count ?? 0) <= limit;
+  return row?.count ?? 0;
 }
 
 /** 실패했거나 거절된 작업이 센 몫을 돌려준다. */

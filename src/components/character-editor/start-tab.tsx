@@ -10,6 +10,7 @@ import { DEFAULT_SCENARIO_TITLE, DRAFT_LIMITS, emptyScenario, type DraftScenario
 import { AiGenerateButton } from "./ai-generate-button";
 import { ConfirmDialog } from "./confirm-dialog";
 import { BoxedTextarea, boxedInputClass, Field, InputBox } from "./field";
+import { ScenarioStartFields } from "./scenario-start-fields";
 import { hasProblem, type TabProps } from "./types";
 
 /*
@@ -146,6 +147,8 @@ export function StartTab({
           />
         </InputBox>
       </Field>
+
+      <ScenarioStartFields scenario={scenario} onChange={(patch) => patchScenario(scenarioId, patch)} />
 
       <div className="flex flex-col gap-5 rounded-2xl border border-border bg-card/60 p-4">
         <Field label="첫 상황" htmlFor="scenario-situation" required description="캐릭터와 유저의 첫 상황을 설정해 주세요">
