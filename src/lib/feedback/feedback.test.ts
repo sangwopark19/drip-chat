@@ -4,8 +4,8 @@ import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
 import { notifications, rateLimits, user } from "@/db/schema";
-import { UPLOAD_DAILY_BYTES } from "@/lib/config";
 import { kstDay } from "@/lib/points";
+import { FEEDBACK_DAILY_KB, feedbackQuotaKey } from "@/lib/upload-limits";
 import { getFeedbackFile, getFeedbackThread, listFeedback, saveFeedback } from "./data";
 import { FeedbackError, parseFeedback, readFeedbackForm } from "./input";
 import { MAX_FILE_BYTES, selectionError, type FeedbackMode } from "./options";
@@ -72,8 +72,8 @@ test("재전송해도 답변·알림을 한 번만 남기고 추가 의견을 �
 });
 
 test("첨부 용량 한도를 넘으면 글·메시지·파일과 차감량을 함께 되돌린다", async () => {
-  const key = `upload-kb:${other.id}:${kstDay()}`;
-  const max = UPLOAD_DAILY_BYTES / 1024;
+  const key = feedbackQuotaKey(other.id, kstDay());
+  const max = FEEDBACK_DAILY_KB;
   await db.insert(rateLimits).values({ key, count: max, resetAt: new Date(Date.now() + 60_000) });
   const form = formFor("new", "파일");
   form.append("files", new File(["log"], "small.txt"));

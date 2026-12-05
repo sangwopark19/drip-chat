@@ -74,6 +74,12 @@ describe("인라인: 지문·대사·굵게", () => {
     assert.equal(paragraph("***쾅!***"), "<strong><narration>쾅!</narration></strong>");
   });
 
+  test("대사 따옴표: “…” 「…」 『…』", () => {
+    assert.equal(paragraph("“좋아.” 「정말?」 『그래.』"), "<dialogue>“좋아.”</dialogue> <dialogue>「정말?」</dialogue> <dialogue>『그래.』</dialogue>");
+    assert.equal(paragraph("「그가 『안녕』이라 했어」"), "<dialogue>「그가 『안녕』이라 했어」</dialogue>");
+    assert.equal(paragraph("「안녕"), "<dialogue>「안녕</dialogue>");
+  });
+
   test("지문 안 따옴표는 지문 모양을 유지한다", () => {
     assert.equal(paragraph('*그가 "안녕"이라 말했다*'), '<narration>그가 "안녕"이라 말했다</narration>');
   });

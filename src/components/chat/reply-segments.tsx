@@ -1,0 +1,168 @@
+"use client";
+
+import { useState, type ReactNode } from "react";
+import { AvatarImg } from "@/components/common/avatar-img";
+import type { BodyImages } from "@/lib/chat-markdown";
+import { bubbleInlines, groupSegments, segmentReply, type ChatSegment } from "@/lib/chat-segments";
+import { cn } from "@/lib/utils";
+import { ImageViewer } from "./image-viewer";
+import { Blocks, Inlines, MessageBody } from "./message-body";
+import type { ImageRating } from "./types";
+
+/** 말풍선 옆에 보여 줄 인물 (이름과 얼굴 이미지) */
+export type SpeakerInfo = { name: string; imageUrl?: string };
+
+/**
+ * 대사 조각의 화자 이름 → 보여 줄 인물. null이면 주인공으로 그린다.
+ * 인물 카드(여러 인물)가 화자 이름을 인물 카드 이름·이미지로 바꿀 때 쓴다.
+ */
+export type ResolveSpeaker = (name: string) => SpeakerInfo | null;
+
+const NO_RATINGS: Record<string, ImageRating> = {};
+const noop = () => {};
+
+/** 누르면 이미지를 크게 보여 주는 얼굴. 이미지가 없으면 이름 첫 글자 원. */
+export function Face({ url, name, caption, className }: { url?: string; name: string; caption?: string; className?: string }) {
+  const [open, setOpen] = useState(false);
+  if (!url) return <AvatarImg name={name} className={className} />;
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-label={`${name} 이미지 크게 보기`}
+        className="shrink-0 self-start rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <AvatarImg src={url} name={name} className={className} />
+      </button>
+      {open && (
+        <ImageViewer
+          images={[{ url, caption: caption || name }]}
+          index={0}
+          onIndexChange={noop}
+          onClose={() => setOpen(false)}
+          ratings={NO_RATINGS}
+          onRated={noop}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * 채팅 모드 답변: 지문은 말풍선 밖 흐린 기울임 글, 대사는 얼굴·이름이 붙은 말풍선(같은 화자가 이어지면 한 묶음),
+ * 표·코드·인용·제목·목록·이미지는 마크다운 그대로 읽는 순서대로 그린다. 조각은 segmentReply가 만든다.
+ */
+export function ReplySegments({
+  segments,
+  character,
+  resolveSpeaker,
+  textClassName,
+  bubbleClassName = "bg-card px-4 py-2.5 ring-1 ring-border",
+  nameClassName = "text-sm font-semibold",
+  avatarClassName = "mt-0.5 size-9",
+  slot,
+}: {
+  segments: ChatSegment[];
+  /** 주인공 이름과 이 답변의 얼굴 (감정 이미지, 없으면 대표 이미지) */
+  character: SpeakerInfo & { imageCaption?: string };
+  resolveSpeaker?: ResolveSpeaker;
+  /** 글자 크기 (지문·대사·블록에 적용, 이름에는 적용하지 않는다) */
+  textClassName?: string;
+  /** 말풍선 색·안쪽 여백 */
+  bubbleClassName?: string;
+  nameClassName?: string;
+  avatarClassName?: string;
+  /** slot 조각 자리에 넣을 요소 (본문 사이 장면 이미지) */
+  slot?: ReactNode;
+}) {
+  const who = (speaker?: string) => (speaker && resolveSpeaker?.(speaker)) || null;
+  const runs = groupSegments(segments, (speaker) => (who(speaker) ? speaker! : ""));
+  return (
+    <div className="flex flex-col gap-2.5 break-words">
+      {runs.map((run, i) => {
+        switch (run.type) {
+          case "narration":
+            return (
+              <p key={i} className={cn("whitespace-pre-wrap px-1 italic text-muted-foreground", textClassName)}>
+                <Inlines nodes={run.children} />
+              </p>
+            );
+          case "block":
+            return (
+              <div key={i} className={cn("flex flex-col gap-3 text-foreground/90", textClassName)}>
+                <Blocks blocks={[run.block]} />
+              </div>
+            );
+          case "image":
+            return (
+              <div key={i}>
+                <Inlines nodes={[run.image]} />
+              </div>
+            );
+          case "slot":
+            return <div key={i}>{slot}</div>;
+          case "dialogue": {
+            const other = who(run.speaker);
+            const name = other?.name ?? character.name;
+            const url = other ? other.imageUrl : character.imageUrl;
+            return (
+              <div key={i} role="group" aria-label={`${name}의 대사`} className="flex gap-3">
+                <Face url={url} name={name} caption={other ? name : character.imageCaption} className={avatarClassName} />
+                <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                  <span aria-hidden className={nameClassName}>
+                    {name}
+                  </span>
+                  {run.lines.map((line, j) => (
+                    <div
+                      key={j}
+                      className={cn(
+                        "max-w-full whitespace-pre-wrap rounded-2xl text-foreground",
+                        j === 0 && "rounded-tl-md",
+                        bubbleClassName,
+                        textClassName,
+                      )}
+                    >
+                      <Inlines nodes={bubbleInlines(line)} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          }
+        }
+      })}
+    </div>
+  );
+}
+
+/** 대화방 첫 대사 (첫 메시지). 채팅 모드면 답변과 같이 지문·대사를 나누고, 소설 모드나 표시 없는 글이면 말풍선 하나(소설 모드는 말풍선 없이). */
+export function OpeningReply({
+  text,
+  name,
+  avatarUrl,
+  storyMode,
+  textClassName,
+  images,
+}: {
+  text: string;
+  name: string;
+  avatarUrl?: string;
+  storyMode: boolean;
+  textClassName?: string;
+  images?: BodyImages;
+}) {
+  const segments = storyMode ? null : segmentReply(text, { images });
+  if (segments) return <ReplySegments segments={segments} character={{ name, imageUrl: avatarUrl }} textClassName={textClassName} />;
+  return (
+    <div className="flex gap-3">
+      <Face url={avatarUrl} name={name} className="mt-0.5 size-9" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <span className="text-sm font-semibold">{name}</span>
+        <div className={cn(!storyMode && "rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border")}>
+          <MessageBody text={text} className={textClassName} images={images} />
+        </div>
+      </div>
+    </div>
+  );
+}

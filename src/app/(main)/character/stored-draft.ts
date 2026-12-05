@@ -1,11 +1,13 @@
-import type { CharacterChatSettings, CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
+import type { CharacterChatSettings, CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
 import { COVER_LABEL } from "@/lib/chat-format";
 import {
   DEFAULT_MODEL_CONFIG,
   pruneDraft,
+  scenarioStart,
   withImageCodes,
   type CharacterDraft,
   type DraftChatSettings,
+  type DraftCommand,
   type DraftDetails,
   type DraftImage,
   type DraftKeywordBook,
@@ -22,8 +24,12 @@ import { storedStatusWindow } from "@/lib/validation/status-window";
 
 const DETAIL_TAG_KEYS = ["jobs", "interestTags", "likeTags", "dislikeTags"] as const;
 
-/** 빈 값을 뺀 새 형식 상세 정보. 이전 항목(성별·외모 등)은 초안 스키마가 이미 걸렀다 */
-export function storedDetails(details: DraftDetails): DraftDetails & CharacterDetails {
+/**
+ * 빈 값을 뺀 새 형식 상세 정보. 이전 항목(성별·외모 등)은 초안 스키마가 이미 걸렀다.
+ * start(기본 시작 설정의 날짜·장소)를 주면 date·location을 그 값으로 둔다. 화면은 더 이상 상세 정보에서 날짜·장소를 받지 않지만,
+ * 이전 코드(되돌리기)는 이 값을 모든 시작 설정에 넣으므로 기본 시작 설정 값과 맞춰 둔다.
+ */
+export function storedDetails(details: DraftDetails, start?: { date: string; location: string }): DraftDetails & CharacterDetails {
   const out: DraftDetails = {};
   for (const key of ["info", "height", "weight"] as const) {
     const value = details[key]?.trim();
@@ -34,7 +40,7 @@ export function storedDetails(details: DraftDetails): DraftDetails & CharacterDe
     if (tags.length) out[key] = tags;
   }
   for (const key of ["date", "location"] as const) {
-    const value = details[key]?.trim();
+    const value = (start ? start[key] : details[key])?.trim();
     if (value) out[key] = value;
   }
   return out;
@@ -51,17 +57,17 @@ export function storedImages(images: DraftImage[]): CharacterImage[] {
   }));
 }
 
-/** 날짜·장소는 상세 정보에서 고르고, 시작 상황마다 같은 값을 넣는다(채팅 상태줄·이전 코드 호환) */
+/**
+ * 날짜·장소는 시작 설정마다 저장한다(AI 시작 시점·장소, 첫 답변의 날짜·장소 칩).
+ * 날짜·장소 키가 없는 예전 화면의 초안만 상세 정보의 날짜·장소로 채운다(scenarioStart). 비워 둔 칸은 덮어쓰지 않는다.
+ */
 export function storedScenarios(scenarios: DraftScenario[], details: DraftDetails): StartingScenario[] {
-  const date = details.date?.trim() ?? "";
-  const location = details.location?.trim() ?? "";
   return scenarios.map((s) => ({
     id: s.id,
     title: s.title,
     situation: s.situation,
     firstMessage: s.firstMessage,
-    date,
-    location,
+    ...scenarioStart(s, details),
     playGuide: s.playGuide,
     replySuggestions: s.replySuggestions.filter((r) => r.trim()),
   }));
@@ -80,13 +86,21 @@ function canonicalModelConfig(config: DraftModelConfig): DraftModelConfig {
   };
 }
 
-/** 권장 출력량·로어북 적용 개수·고정 상태창만 남긴다 (이전 답변 길이·생각 수준·소설 모드 키는 지운다) */
+/** 단축어는 같은 키 순서로 다시 만든다. 없으면 키를 두지 않는다(이전 작품과 같은 값) */
+function storedCommands(commands: DraftCommand[] | undefined): CreatorCommand[] | undefined {
+  if (!commands?.length) return undefined;
+  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description, instruction: c.instruction }));
+}
+
+/** 권장 출력량·로어북 적용 개수·단축어·고정 상태창만 남긴다 (이전 답변 길이·생각 수준·소설 모드 키는 지운다) */
 export function storedChatSettings(settings: DraftChatSettings): CharacterChatSettings {
+  const commands = storedCommands(settings.commands);
   const statusWindow = storedStatusWindow(settings.statusWindow);
   return {
     ...(settings.modelConfig ? { modelConfig: canonicalModelConfig(settings.modelConfig) } : {}),
     ...(settings.prioritizeUserKeywords ? { prioritizeUserKeywords: true } : {}),
     ...(settings.lorebookMax !== undefined ? { lorebookMax: settings.lorebookMax } : {}),
+    ...(commands ? { commands } : {}),
     ...(statusWindow ? { statusWindow } : {}),
   };
 }
@@ -97,7 +111,8 @@ export function comparableDraft(draft: CharacterDraft): CharacterDraft {
   const statusWindow = storedStatusWindow(pruned.chatSettings.statusWindow);
   return {
     ...pruned,
-    details: storedDetails(pruned.details),
+    // 날짜·장소는 시작 설정에서 비교한다(상세 정보의 값은 기본 시작 설정을 따라 바뀐다).
+    details: storedDetails({ ...pruned.details, date: undefined, location: undefined }),
     images: storedImages(pruned.images).map((i) => ({
       id: i.id,
       url: i.url,
@@ -108,6 +123,7 @@ export function comparableDraft(draft: CharacterDraft): CharacterDraft {
     scenarios: pruned.scenarios.map((s) => ({
       id: s.id,
       title: s.title,
+      ...scenarioStart(s, pruned.details),
       situation: s.situation,
       firstMessage: s.firstMessage,
       playGuide: s.playGuide,
@@ -119,6 +135,7 @@ export function comparableDraft(draft: CharacterDraft): CharacterDraft {
       modelConfig: canonicalModelConfig(pruned.chatSettings.modelConfig ?? DEFAULT_MODEL_CONFIG),
       lorebookMax: pruned.chatSettings.lorebookMax,
       prioritizeUserKeywords: Boolean(pruned.chatSettings.prioritizeUserKeywords),
+      commands: storedCommands(pruned.chatSettings.commands) ?? [],
       ...(statusWindow ? { statusWindow } : {}),
     },
   };

@@ -2,9 +2,9 @@ import "server-only";
 import { and, asc, desc, eq, ilike, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { feedbackAttachments as files, feedbackMessages as messages, feedbackThreads as threads, notifications, user } from "@/db/schema";
-import { UPLOAD_DAILY_BYTES } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import { rateLimit } from "@/lib/rate-limit";
+import { FEEDBACK_DAILY_KB, feedbackQuotaKey } from "@/lib/upload-limits";
 import type { CurrentUser } from "@/lib/session";
 import { FeedbackError, feedbackId, type FeedbackInput } from "./input";
 import type { FeedbackStatus } from "./options";
@@ -92,8 +92,9 @@ export async function saveFeedback(me: Viewer, input: FeedbackInput) {
     }
     if (attachments.length) {
       const kb = Math.ceil(attachments.reduce((sum, file) => sum + file.size, 0) / 1024);
-      if (!(await rateLimit(`upload-kb:${me.id}:${kstDay()}`, UPLOAD_DAILY_BYTES / 1024, 90_000, kb, tx))) {
-        throw new FeedbackError("오늘의 첨부 용량을 다 썼어요. 내일 다시 보내 주세요.", 429);
+      // 피드백 첨부는 이미지 업로드 한도와 따로 센다 (제작자의 에셋 업로드 몫을 먹지 않게).
+      if (!(await rateLimit(feedbackQuotaKey(me.id, kstDay()), FEEDBACK_DAILY_KB, 90_000, kb, tx))) {
+        throw new FeedbackError("오늘 보낼 수 있는 첨부 용량을 다 썼어요. 밤 12시에 다시 채워져요.", 429);
       }
       await tx.insert(files).values(attachments.map((file, position) => ({ ...file, messageId: message.id, position })));
     }

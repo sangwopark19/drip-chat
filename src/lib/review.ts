@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { characterUpdates, characters, follows, user, type CharacterChatSettings, type CharacterDetails } from "@/db/schema";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
+import { creatorCommands } from "@/lib/chat-commands";
 import { notify, type NotifyInput } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
 import { activeStatusWindow } from "@/lib/status-window";
@@ -88,6 +89,10 @@ export function reviewText(c: ReviewTarget) {
       ].join("\n")
     : "";
   const lore = c.keywordBooks.map((b, i) => `#${i + 1} ${b.title ?? ""} [${b.keywords.join(", ")}]\n${b.content}`).join("\n");
+  // 제작자 단축어: 설명은 독자의 "/" 목록에 보이고, 지시는 그 답변의 특별 지시로 모델에 들어간다. 대화에 쓰이는 정리된 값으로 본다.
+  const commands = creatorCommands(c.chatSettings)
+    .map((cmd, i) => [`#${i + 1} /${cmd.name}`, cmd.description && `description: ${cmd.description}`, `instruction: ${cmd.instruction}`].filter(Boolean).join("\n"))
+    .join("\n\n");
   const body = [
     `[name] ${c.name}`,
     `[adult-only] ${c.isAdult ? "yes" : "no"}`,
@@ -98,6 +103,7 @@ export function reviewText(c: ReviewTarget) {
     lore ? `[lorebook]\n${lore}` : "",
     statusWindow ? `[status window]\n${statusWindow}` : "",
     c.creatorComment ? `[creator comment]\n${c.creatorComment}` : "",
+    commands ? `[creator commands]\n${commands}` : "",
   ]
     .filter(Boolean)
     .join("\n\n")

@@ -47,8 +47,9 @@ import { BranchDialog, DirectionDialog, FeedbackDialog, ModelRegenerateDialog, S
 import { ChatInput, type CostBreakdown } from "./chat-input";
 import { ChatMenu } from "./chat-menu";
 import { ImageViewer } from "./image-viewer";
-import { MessageBody } from "./message-body";
+import { SituationBody } from "./situation-body";
 import { MessageItem, type MessageActions, type RegenerateMode } from "./message-item";
+import { OpeningReply } from "./reply-segments";
 import { applyRoomSyncs } from "./room-sync";
 import { TEXT_SIZE_CLASS, useChatSettings } from "./settings-store";
 import { StatusWindowPanel } from "./status-window-panel";
@@ -860,6 +861,9 @@ export function ChatView(props: ChatViewProps) {
       const text = target?.role === "assistant" && statusWindowOn ? keepStatusWindow(edited, before) : edited;
       const res = await editMessage(room.id, id, text);
       if (!res.ok) return void toast.error(res.error);
+      // 고친 사용자 메시지의 단축어 기록을 받아 칩도 서버가 다시 생성할 때 쓰는 지시와 맞춘다.
+      const command = res.data.command;
+      if (command !== undefined) setExtras((e) => ({ ...e, [id]: { ...e[id], attachments: e[id]?.attachments ?? [], command } }));
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, parts: [{ type: "text", text }] } : m)));
       setVariants((v) => (v[id] ? { ...v, [id]: v[id].map((t) => (t === before ? text : t)) } : v));
     },
@@ -1058,19 +1062,18 @@ export function ChatView(props: ChatViewProps) {
               {props.opening.playGuide && <PlayGuide text={props.opening.playGuide} />}
               {props.opening.situation && (
                 <div className="rounded-xl bg-muted/60 px-4 py-3">
-                  <p className={cn("whitespace-pre-wrap italic text-muted-foreground", textSize)}>{props.opening.situation}</p>
+                  <SituationBody text={props.opening.situation} className={textSize} images={bodyImages} />
                 </div>
               )}
               {props.opening.firstMessage && (
-                <div className="flex gap-3">
-                  <AvatarImg src={avatar} name={character.name} className="mt-0.5 size-9" />
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <span className="text-sm font-semibold">{character.name}</span>
-                    <div className={cn(!storyMode && "rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border")}>
-                      <MessageBody text={props.opening.firstMessage} className={textSize} images={bodyImages} />
-                    </div>
-                  </div>
-                </div>
+                <OpeningReply
+                  text={props.opening.firstMessage}
+                  name={character.name}
+                  avatarUrl={avatar}
+                  storyMode={storyMode}
+                  textClassName={textSize}
+                  images={bodyImages}
+                />
               )}
 
               {messages.map((m, i) => {
@@ -1105,6 +1108,8 @@ export function ChatView(props: ChatViewProps) {
                     audio={audio?.id === m.id ? audio.state : "idle"}
                     actions={actions}
                     receipt={receipt?.messageId === m.id && receipt.text === text ? receipt.receipt : undefined}
+                    commands={character.commands}
+                    recordedCommand={extra?.command}
                   />
                 );
               })}
@@ -1183,6 +1188,7 @@ export function ChatView(props: ChatViewProps) {
           bonusOnly={character.nonCommercial}
           image={canRequestImage ? { on: imageNext, cost: props.sceneImageCost ?? 0 } : null}
           onImageChange={setImageNext}
+          commands={character.commands}
         />
       )}
 

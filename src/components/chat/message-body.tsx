@@ -38,7 +38,8 @@ export function MessageBody({
   );
 }
 
-function Blocks({ blocks }: { blocks: MdBlock[] }) {
+/** 마크다운 블록들 (채팅 모드 조각 화면도 표·코드·인용 블록을 이걸로 그린다) */
+export function Blocks({ blocks }: { blocks: MdBlock[] }) {
   return blocks.map((block, i) => <Block key={i} block={block} />);
 }
 
@@ -108,7 +109,8 @@ function Block({ block }: { block: MdBlock }) {
   }
 }
 
-function Inlines({ nodes }: { nodes: MdInline[] }) {
+/** 인라인 노드들 (채팅 모드의 지문 줄·대사 말풍선이 쓴다) */
+export function Inlines({ nodes }: { nodes: MdInline[] }) {
   return nodes.map((node, i) => <Fragment key={i}>{inline(node)}</Fragment>);
 }
 

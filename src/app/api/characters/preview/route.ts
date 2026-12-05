@@ -1,11 +1,12 @@
 import { createUIMessageStreamResponse, streamText, toUIMessageStream, type ModelMessage } from "ai";
 import { z } from "zod";
 import { findUtilityChatModel } from "@/lib/ai/models";
-import { buildSystemPrompt, buildTurnContext, contextPlacement, selectLorebook, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
+import { applyShortcut, buildSystemPrompt, buildTurnContext, contextPlacement, selectLorebook, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
 import { statusWindowReserveTokens } from "@/lib/ai/status-window-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
+import { parseCommand } from "@/lib/chat-commands";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { DEFAULT_OUTPUT_MULTIPLIER, LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT } from "@/lib/config";
 import { characterOutputFor } from "@/lib/model-output";
@@ -14,7 +15,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { activeStatusWindow, withStatusWindowOpening } from "@/lib/status-window";
 import { canPreview, checkDraft } from "@/lib/validation/character";
-import { previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
+import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
 
 /*
  * 캐릭터 제작 화면의 "채팅 테스트".
@@ -86,7 +87,11 @@ export async function POST(req: Request) {
   // 고정 상태창도 본 채팅처럼 적용한다: 첫 장면 끝의 시작 값 태그, 답변 끝 태그 지시, 태그 몫의 출력 여유.
   const statusWindow = draft.chatSettings.statusWindow;
   const opening = withStatusWindowOpening(setup.opening, statusWindow, (t) => fillPlaceholders(t, names));
-  const history: PromptTurn[] = opening ? [{ role: "assistant", content: opening }, ...turns] : turns;
+  // 단축어는 본 채팅과 같은 함수로 푼다: 명령을 빼고 마지막 메시지의 지시를 특별 지시로 붙인다 (제작자 단축어는 이 초안의 것).
+  const commands = previewCommands(draft);
+  if (last && parseCommand(last.content, commands).multiple) return errorResponse("단축어는 한 메시지에 하나만 쓸 수 있어요");
+  const shortcut = applyShortcut(opening ? [{ role: "assistant", content: opening }, ...turns] : turns, commands);
+  const history: PromptTurn[] = shortcut.turns;
 
   // 제작자 권장 출력량이 있으면 실제 대화처럼 적용해 본다 (테스트 모델 기준, 생각은 끈다).
   const multiplier = characterOutputFor(draft.chatSettings.modelConfig, model.id)?.outputLevel ?? DEFAULT_OUTPUT_MULTIPLIER;
@@ -112,6 +117,7 @@ export async function POST(req: Request) {
     names,
     history,
     appliedLore: lore.applied,
+    turnInstruction: shortcut.instruction,
   });
 
   const modelMessages: ModelMessage[] = withFormatReminder(history, images, {

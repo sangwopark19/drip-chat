@@ -2,10 +2,10 @@ import "server-only";
 import { and, asc, count, desc, eq, gt, gte, inArray, lte, sql } from "drizzle-orm";
 import { embed, embedMany } from "ai";
 import { db } from "@/db";
-import { characters, chatRooms, messages, roomMemories, type ChatRoom, type RoomMemory, type StatusWindowConfig } from "@/db/schema";
+import { characters, chatRooms, messages, roomMemories, type ChatRoom, type MessageMeta, type RoomMemory, type StatusWindowConfig } from "@/db/schema";
 import { embeddingModel, embeddingModelId, isMockMode, utilityModel } from "@/lib/ai/provider";
 import { failureNote, generateTextWithUsage, recordUsage, type UsageScope } from "@/lib/ai/usage";
-import { withoutShortcut } from "@/lib/chat-format";
+import { withoutCommand } from "@/lib/chat-commands";
 import {
   MEMORY_BOOK_INTERVAL,
   MEMORY_BOOK_MAX,
@@ -36,9 +36,14 @@ import {
 const stripStatus = (t: string, statusWindow: boolean) =>
   withoutStatusWindow(t.replace(/<status[^>]*>/gi, "").replace(/<think>[\s\S]*?<\/think>/gi, ""), statusWindow).trim();
 
-function transcript(rows: { role: string; content: string }[], names: { user: string; char: string }, statusWindow: boolean) {
+/** 요약에 넣을 대화. 사용자 메시지는 단축어 명령을 뺀다(제작자 단축어는 메시지에 남긴 기록으로 찾는다) */
+function transcript(rows: { role: string; content: string; meta?: MessageMeta }[], names: { user: string; char: string }, statusWindow: boolean) {
   return rows
-    .map((r) => (r.role === "user" ? `${names.user}: ${withoutShortcut(r.content).trim()}` : `${names.char}: ${stripStatus(r.content, statusWindow)}`))
+    .map((r) =>
+      r.role === "user"
+        ? `${names.user}: ${withoutCommand(r.content, r.meta?.command ? [r.meta.command] : []).trim()}`
+        : `${names.char}: ${stripStatus(r.content, statusWindow)}`,
+    )
     .join("\n\n");
 }
 
@@ -92,7 +97,7 @@ async function summarize(
 export async function refreshMemoryBook(room: ChatRoom, names: { user: string; char: string }, force = false) {
   if (!force && !room.memoryBookAuto) return false;
   const rows = await db
-    .select({ role: messages.role, content: messages.content, createdAt: messages.createdAt })
+    .select({ role: messages.role, content: messages.content, meta: messages.meta, createdAt: messages.createdAt })
     .from(messages)
     .where(and(eq(messages.roomId, room.id), room.memoryBookUntil ? gt(messages.createdAt, room.memoryBookUntil) : undefined))
     .orderBy(asc(messages.createdAt), asc(messages.id))
@@ -125,7 +130,7 @@ export async function buildMemoryChunks(roomId: string, names: { user: string; c
     .orderBy(desc(roomMemories.endAt))
     .limit(1);
   const rows = await db
-    .select({ role: messages.role, content: messages.content, createdAt: messages.createdAt })
+    .select({ role: messages.role, content: messages.content, meta: messages.meta, createdAt: messages.createdAt })
     .from(messages)
     .where(and(eq(messages.roomId, roomId), last ? gt(messages.createdAt, last.endAt) : undefined))
     .orderBy(asc(messages.createdAt), asc(messages.id))
@@ -289,7 +294,7 @@ export async function resummarizeMemory(roomId: string, id: string, names: { use
     .where(and(eq(roomMemories.id, id), eq(roomMemories.roomId, roomId)));
   if (!memory) return null;
   const rows = await db
-    .select({ role: messages.role, content: messages.content, createdAt: messages.createdAt })
+    .select({ role: messages.role, content: messages.content, meta: messages.meta, createdAt: messages.createdAt })
     .from(messages)
     .where(and(eq(messages.roomId, roomId), gte(messages.createdAt, memory.startAt), lte(messages.createdAt, memory.endAt)))
     .orderBy(asc(messages.createdAt), asc(messages.id))
@@ -320,7 +325,7 @@ export async function backfillMemoryChunks(roomId: string, names: { user: string
 /** 유저노트 "대화 요약으로 작성": 지금까지의 대화를 노트로 쓸 수 있게 정리한다. */
 export async function summarizeForUserNote(roomId: string, names: { user: string; char: string }, maxChars: number) {
   const rows = await db
-    .select({ role: messages.role, content: messages.content, createdAt: messages.createdAt })
+    .select({ role: messages.role, content: messages.content, meta: messages.meta, createdAt: messages.createdAt })
     .from(messages)
     .where(eq(messages.roomId, roomId))
     .orderBy(desc(messages.createdAt), desc(messages.id))
