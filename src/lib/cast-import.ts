@@ -1,3 +1,4 @@
+import { castKey } from "@/lib/cast-format";
 import { CAST_ALIAS_MAX, CAST_ALIASES_MAX } from "@/lib/config";
 
 /*
@@ -64,6 +65,27 @@ export function parseCastBlocks(prompt: string): CastBlock[] {
   }
   close(prompt.length);
   return blocks.filter((b) => b.name);
+}
+
+/** 이미 카드가 있는 인물을 가리는 열쇠: 카드의 이름·별명 (대소문자·앞뒤 공백 무시) */
+export function castCardKeys(cast: readonly { name: string; aliases?: readonly string[] }[]): Set<string> {
+  const keys = new Set(cast.flatMap((m) => [m.name, ...(m.aliases ?? [])]).map(castKey));
+  keys.delete("");
+  return keys;
+}
+
+/** 이 후보의 이름이 이미 있는 카드의 이름·별명인가 (castCardKeys로 만든 열쇠) */
+export function hasCastCard(candidate: { name: string }, keys: ReadonlySet<string>) {
+  return keys.has(castKey(candidate.name));
+}
+
+/**
+ * 아직 카드로 옮기지 않은 `### 등장인물 · 이름` 블록 (캐릭터 설정 탭의 안내 문구가 센다).
+ * 이름이 이미 있는 카드의 이름·별명이면 옮긴 것으로 본다(가져오기 창이 「이미 카드가 있어요」로 보여 주는 것과 같다).
+ */
+export function pendingCastBlocks(prompt: string, cast: readonly { name: string; aliases?: readonly string[] }[]): CastBlock[] {
+  const keys = castCardKeys(cast);
+  return parseCastBlocks(prompt).filter((block) => !hasCastCard(block, keys));
 }
 
 function blockFields(name: string, lines: string[]): CastCandidate {

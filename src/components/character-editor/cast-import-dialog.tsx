@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { castCardChars, castKey, cleanCastName } from "@/lib/cast-format";
-import { parseCastBlocks, type CastCandidate } from "@/lib/cast-import";
+import { castCardKeys, hasCastCard, parseCastBlocks, type CastCandidate } from "@/lib/cast-import";
 import {
   CAST_ALIAS_MAX,
   CAST_ALIASES_MAX,
@@ -34,7 +34,8 @@ import { BoxedTextarea, boxedInputClass, CharCount, InputBox } from "./field";
  */
 
 type Range = { start: number; end: number };
-type Row = CastCandidate & { key: string; checked: boolean; origin: "prompt" | "ai"; range?: Range };
+/** exists: 이름이 이미 있는 카드의 이름·별명인 프롬프트 블록 (「이미 카드가 있어요」, 고를 수 없다) */
+type Row = CastCandidate & { key: string; checked: boolean; origin: "prompt" | "ai"; range?: Range; exists?: boolean };
 
 const cleanAlias = (raw: string) => cleanCastName(raw).trim().slice(0, CAST_ALIAS_MAX);
 const strings = (value: unknown) => (Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : []);
@@ -81,25 +82,23 @@ export function CastImportDialog({
     return draft.cast.filter((m) => !isEmptyCastMember(m, imageIds));
   }, [draft.cast, draft.images]);
   const [rows, setRows] = useState<Row[]>(() => {
-    const taken = new Set(existing.flatMap((m) => [m.name, ...m.aliases]).map(castKey));
-    return parseCastBlocks(sourcePrompt).map(({ range, ...candidate }, i) => ({
-      ...candidate,
-      key: `prompt-${i}`,
-      // 이미 카드가 있는 인물은 고르지 않은 채로 보여 준다.
-      checked: !taken.has(castKey(candidate.name)),
-      origin: "prompt" as const,
-      range,
-    }));
+    const taken = castCardKeys(existing);
+    return parseCastBlocks(sourcePrompt).map(({ range, ...candidate }, i) => {
+      // 이미 카드가 있는 인물은 「이미 카드가 있어요」로 보여 주고 고를 수 없게 둔다 (같은 인물 카드가 두 장 생기지 않게).
+      const exists = hasCastCard(candidate, taken);
+      return { ...candidate, key: `prompt-${i}`, checked: !exists, origin: "prompt" as const, range, ...(exists ? { exists } : {}) };
+    });
   });
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [removeBlocks, setRemoveBlocks] = useState(false);
   const [finding, setFinding] = useState(false);
   const [searched, setSearched] = useState(false);
 
-  const picked = rows.filter((r) => r.checked);
+  const picked = rows.filter((r) => r.checked && !r.exists);
+  const allExist = rows.length > 0 && rows.every((r) => r.exists);
   // 이미 있는 카드와 함께 검사해 이름·별명 겹침까지 잡는다 (저장 검사와 같은 함수).
   const problems = useMemo(() => {
-    const chosen = rows.filter((r) => r.checked);
+    const chosen = rows.filter((r) => r.checked && !r.exists);
     const members = [...existing, ...chosen.map((r) => ({ ...r, id: r.key }))];
     const map = new Map<string, string[]>();
     for (const p of castProblems(members, draft.name)) {
@@ -221,7 +220,8 @@ export function CastImportDialog({
                   <div className="flex items-start gap-2.5 px-3 py-2.5">
                     <Checkbox
                       id={id}
-                      checked={row.checked}
+                      checked={row.checked && !row.exists}
+                      disabled={row.exists}
                       onCheckedChange={(v) => patch(row.key, { checked: v === true })}
                       className="mt-1"
                     />
@@ -236,6 +236,11 @@ export function CastImportDialog({
                         >
                           {row.origin === "ai" ? "AI가 찾음" : "프롬프트 블록"}
                         </span>
+                        {row.exists && (
+                          <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                            이미 카드가 있어요
+                          </span>
+                        )}
                       </Label>
                       <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                         {[row.role, row.profile, row.speech, row.relations].map((v) => v.trim()).filter(Boolean).join(" · ") || "적힌 내용이 없어요"}
@@ -246,19 +251,21 @@ export function CastImportDialog({
                         </p>
                       ))}
                     </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setOpenKey(open ? null : row.key)}
-                      aria-expanded={open}
-                      className="shrink-0 text-muted-foreground"
-                    >
-                      고치기 <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
-                    </Button>
+                    {!row.exists && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setOpenKey(open ? null : row.key)}
+                        aria-expanded={open}
+                        className="shrink-0 text-muted-foreground"
+                      >
+                        고치기 <ChevronDown className={cn("transition-transform", open && "rotate-180")} />
+                      </Button>
+                    )}
                   </div>
 
-                  {open && (
+                  {open && !row.exists && (
                     <div className="flex flex-col gap-3 border-t border-border px-3 pb-3 pt-3">
                       <RowInput label="이름" value={row.name} max={CHARACTER_NAME_MAX} onChange={(name) => patch(row.key, { name })} />
                       <RowInput label="한 줄 역할" value={row.role} max={CAST_ROLE_MAX} onChange={(role) => patch(row.key, { role })} />
@@ -296,6 +303,12 @@ export function CastImportDialog({
               );
             })}
           </ul>
+        )}
+
+        {allExist && (
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            상세 프롬프트의 인물은 모두 카드로 옮겼어요. 다른 인물은 「AI로 후보 찾기」나 등장인물 탭의 「인물 추가」로 더할 수 있어요.
+          </p>
         )}
 
         {overflow > 0 && (

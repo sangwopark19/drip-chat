@@ -10,7 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { isCustomTemplate, templateLabel, type SystemTemplate } from "@/lib/system-template";
 import { CHARACTER_PROMPT_MAX } from "@/lib/config";
 import { WorldLinkField } from "@/components/worlds/world-link-field";
-import { parseCastBlocks } from "@/lib/cast-import";
+import { pendingCastBlocks } from "@/lib/cast-import";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, type DraftDetails } from "@/lib/validation/character";
 import { AiGenerateButton } from "./ai-generate-button";
@@ -74,8 +74,8 @@ function sanitizeDetails(raw: DraftDetails | undefined): Partial<DraftDetails> {
 /** 2. 캐릭터 설정: 시스템 템플릿 + 상세 프롬프트 + 상세 정보 (투킷과 같다) */
 export function DetailsTab({ draft, update, problems, onOpenCast, characterId }: TabProps & { onOpenCast: () => void; characterId?: string }) {
   const [templateOpen, setTemplateOpen] = useState(false);
-  // 예전 '등장인물 카드 추가' 도우미가 상세 프롬프트 끝에 붙여 둔 블록 (등장인물 탭에서 카드로 옮길 수 있다).
-  const legacyCast = useMemo(() => parseCastBlocks(draft.systemPrompt).length, [draft.systemPrompt]);
+  // 예전 '등장인물 카드 추가' 도우미가 상세 프롬프트 끝에 붙여 둔 블록 중 아직 카드가 없는 인물 (등장인물 탭에서 카드로 옮길 수 있다).
+  const legacyCast = useMemo(() => pendingCastBlocks(draft.systemPrompt, draft.cast).length, [draft.systemPrompt, draft.cast]);
   const template = draft.systemTemplate;
   const custom = isCustomTemplate(template);
   const max = CHARACTER_PROMPT_MAX;

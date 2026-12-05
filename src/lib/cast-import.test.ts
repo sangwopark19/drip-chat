@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { buildCastCandidatesPrompt, parseCastCandidates } from "@/lib/ai/cast-candidates";
-import { parseCastBlocks, removeCastBlocks, type CastBlock } from "@/lib/cast-import";
+import { castCardKeys, hasCastCard, parseCastBlocks, pendingCastBlocks, removeCastBlocks, type CastBlock } from "@/lib/cast-import";
 import { CAST_CARD_MAX_CHARS, CAST_MAX } from "@/lib/config";
 
 /** 범위를 뺀 카드 칸 */
@@ -136,5 +136,35 @@ describe("AI로 후보 찾기", () => {
     assert.equal(parseCastCandidates('[{"name":"민재"}]'), null);
     assert.equal(parseCastCandidates('{"characters":[{"name":"민재"}]}'), null);
     assert.equal(parseCastCandidates('{"cast": [{"name": "민재"'), null);
+  });
+});
+
+describe("아직 카드가 없는 블록 (pendingCastBlocks)", () => {
+  const prompt = ["### 등장인물 · 서윤", "- 별칭: 윤 선배", "", "### 등장인물 · 민재", "- 대표 대사: 형!", "", "### 등장인물 · 도윤"].join("\n");
+
+  it("이름이 이미 카드의 이름·별명인 블록은 세지 않는다", () => {
+    assert.deepEqual(
+      pendingCastBlocks(prompt, [{ name: "서윤", aliases: [] }]).map((b) => b.name),
+      ["민재", "도윤"],
+    );
+    assert.deepEqual(
+      pendingCastBlocks(prompt, [{ name: "김민재", aliases: [" 민재 "] }]).map((b) => b.name),
+      ["서윤", "도윤"],
+    );
+  });
+
+  it("모두 카드가 있으면 0개, 카드가 없으면 블록 전부", () => {
+    const all = ["서윤", "민재", "도윤"].map((name) => ({ name, aliases: [] }));
+    assert.equal(pendingCastBlocks(prompt, all).length, 0);
+    assert.equal(pendingCastBlocks(prompt, []).length, 3);
+    // 이름을 비운 카드는 아무것도 가리지 않는다
+    assert.equal(pendingCastBlocks(prompt, [{ name: " ", aliases: [] }]).length, 3);
+  });
+
+  it("가져오기 창과 같은 열쇠로 이미 있는 카드를 가린다", () => {
+    const keys = castCardKeys([{ name: "Seoyun", aliases: ["윤"] }]);
+    assert.equal(hasCastCard({ name: "seoyun" }, keys), true);
+    assert.equal(hasCastCard({ name: "윤" }, keys), true);
+    assert.equal(hasCastCard({ name: "윤서" }, keys), false);
   });
 });
