@@ -220,7 +220,7 @@ const castMemberSchema = z.object({
   pinned: z.boolean().optional(),
 });
 
-const keywordBookSchema = z.object({
+export const keywordBookSchema = z.object({
   id: idSchema,
   title: z.string().trim().max(DRAFT_LIMITS.lorebookTitle, "로어북 제목은 최대 20자까지만 입력할 수 있습니다.").default(""),
   keywords: z
@@ -336,6 +336,8 @@ export const characterDraftSchema = z
     chatSettings: chatSettingsSchema,
     /** 드립 온리 (단독 공개) */
     isExclusive: z.boolean().default(false),
+    /** 연결한 세계관 ID (lib/worlds). 내 세계관인지는 저장할 때 서버가 확인한다. 이전 임시 저장 내역에는 없어 null로 읽는다 */
+    worldId: z.uuid("세계관을 다시 골라 주세요").nullable().default(null),
   })
   .superRefine((draft, ctx) => {
     if (draft.systemPrompt.length > CHARACTER_PROMPT_MAX) {
@@ -399,6 +401,7 @@ export function tabForPath(path: readonly PropertyKey[]): EditorTab {
     case "systemTemplate":
     case "systemPrompt":
     case "details":
+    case "worldId":
       return "details";
     case "cast":
       return "cast";
@@ -655,6 +658,7 @@ export function emptyDraft(): CharacterDraft {
     recommendedModel: null,
     chatSettings: { modelConfig: DEFAULT_MODEL_CONFIG, lorebookMax: DRAFT_LIMITS.lorebookLimitMin, prioritizeUserKeywords: true },
     isExclusive: false,
+    worldId: null,
   };
 }
 
@@ -674,7 +678,7 @@ type CharacterSource = Pick<
   | "recommendedModel"
   | "chatSettings"
   | "isExclusive"
-> & { tags: string[]; pairing?: string; cast?: CastMember[] | null };
+> & { tags: string[]; pairing?: string; cast?: CastMember[] | null; worldId?: string | null };
 
 /**
  * 2026-10-30 전에 관계 장르를 직접 고른 캐릭터는 저장할 때 카테고리·해시태그로 다시 계산되므로(lib/pairing.ts pairingFromTaxonomy),
@@ -814,6 +818,7 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
       ...(statusWindow ? { statusWindow } : {}),
     },
     isExclusive: c.isExclusive,
+    worldId: c.worldId ?? null,
   };
 }
 
@@ -982,6 +987,7 @@ export const UPDATE_FIELD_LABELS = {
   keywordBooks: "로어북",
   creatorKeywordBookLimit: "로어북 적용 개수",
   systemTemplate: "시스템 템플릿",
+  world: "세계관 연결",
   exclusive: "아른 온리",
   visibility: "캐릭터 공개 여부",
   isAdult: "이용 대상 설정",
@@ -1018,6 +1024,7 @@ export function changedFields(before: CharacterDraft, after: CharacterDraft): Up
     keywordBooks: !same(before.keywordBooks, after.keywordBooks) || Boolean(before.chatSettings.prioritizeUserKeywords) !== Boolean(after.chatSettings.prioritizeUserKeywords),
     creatorKeywordBookLimit: before.chatSettings.lorebookMax !== after.chatSettings.lorebookMax,
     systemTemplate: before.systemTemplate !== after.systemTemplate,
+    world: (before.worldId ?? null) !== (after.worldId ?? null),
     exclusive: before.isExclusive !== after.isExclusive,
     visibility: before.visibility !== after.visibility,
     isAdult: before.isAdult !== after.isAdult,

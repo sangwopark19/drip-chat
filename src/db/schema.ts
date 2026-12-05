@@ -288,6 +288,9 @@ export type KeywordBook = {
   content: string;
 };
 
+/** 세계관의 내용 한 벌 (이름·설정 글·로어북). worlds.approved가 이 모양으로 승인본을 담는다 */
+export type WorldSnapshot = { name: string; prompt: string; keywordBooks: KeywordBook[] };
+
 /** 캐릭터 음성 (Venice TTS 모델·보이스) */
 export type CharacterVoice = { model: string; voice: string };
 
@@ -338,6 +341,39 @@ export const categories = pgTable("categories", {
   sortOrder: integer("sort_order").notNull().default(0),
 }).enableRLS();
 
+/**
+ * 세계관: 제작자가 여러 작품에 함께 쓰는 설정 글과 로어북 (lib/worlds).
+ * 작품(characters.world_id)에 연결하면 시스템 프롬프트에 세계관 절이 붙고 세계관 로어북이 작품 로어북 뒤에 이어진다.
+ * 제작자 본인만 보고 고치며, 독자에게는 글을 보여 주지 않는다. 고치면 연결한 모든 작품에 바로 반영된다.
+ */
+export const worlds = pgTable(
+  "worlds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    creatorId: text("creator_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** 세계관 이름 (시스템 프롬프트 절 제목에 쓴다, WORLD_NAME_MAX) */
+    name: text("name").notNull(),
+    /** 세계관 설정 글 (AI용, WORLD_PROMPT_MAX). 작품의 상세 프롬프트 한도와 따로 센다 */
+    prompt: text("prompt").notNull().default(""),
+    /** 세계관 로어북 (작품 로어북과 같은 한도) */
+    keywordBooks: jsonb("keyword_books").$type<KeywordBook[]>().notNull().default([]),
+    /**
+     * 승인본: 독자 대화와 작품 심사에 쓰는 내용 (lib/worlds/review.ts).
+     * 만들 때는 처음 내용 그대로다. 공개 작품에 연결한 세계관을 고치면 위의 name·prompt·keywordBooks(제작자가 보는 최신 내용)만 바뀌고,
+     * 세계관 심사를 통과한 뒤에 승인본이 최신 내용으로 바뀐다.
+     */
+    approved: jsonb("approved").$type<WorldSnapshot>().notNull(),
+    /** approved(승인본이 최신 내용) · pending(고친 내용 심사 대기) · rejected(고친 내용이 자동 심사에서 반려) */
+    reviewStatus: text("review_status").notNull().default("approved"),
+    /** 심사 대기·반려 사유 (제작자에게 보인다) */
+    reviewNote: text("review_note").notNull().default(""),
+    ...timestamps,
+  },
+  (t) => [index("worlds_creator_idx").on(t.creatorId, t.updatedAt)],
+).enableRLS();
+
 export const characters = pgTable(
   "characters",
   {
@@ -345,6 +381,8 @@ export const characters = pgTable(
     creatorId: text("creator_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** 연결한 세계관 (같은 제작자의 것만, lib/worlds). 세계관을 지우면 연결만 풀린다 */
+    worldId: uuid("world_id").references(() => worlds.id, { onDelete: "set null" }),
     name: text("name").notNull().default(""),
     /** 캐릭터 소개 (목록·프로필에 노출) */
     description: text("description").notNull().default(""),
@@ -402,6 +440,7 @@ export const characters = pgTable(
     index("characters_creator_idx").on(t.creatorId),
     index("characters_listing_idx").on(t.status, t.visibility, t.chatCount),
     index("characters_published_idx").on(t.publishedAt),
+    index("characters_world_idx").on(t.worldId),
   ],
 ).enableRLS();
 

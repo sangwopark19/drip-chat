@@ -10,6 +10,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { activeStatusWindow, withoutStatusWindow } from "@/lib/status-window";
 import { canPreview, checkDraft, DRAFT_LIMITS } from "@/lib/validation/character";
+import { loadPreviewWorld } from "@/lib/worlds/linked";
 import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "../preview-draft";
 
 /*
@@ -67,6 +68,7 @@ export async function POST(req: Request) {
   const { scenario, character, opening } = previewSetup(draft, scenarioIndex, names);
   const system = buildSystemPrompt({
     character,
+    world: await loadPreviewWorld(draft.worldId, current),
     scenario,
     persona: { name: userName, description: "" },
     adultLevel: await adultContentLevelFor(current, draft.isAdult),

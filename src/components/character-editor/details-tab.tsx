@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { isCustomTemplate, templateLabel, type SystemTemplate } from "@/lib/system-template";
 import { CHARACTER_PROMPT_MAX } from "@/lib/config";
+import { WorldLinkField } from "@/components/worlds/world-link-field";
 import { parseCastBlocks } from "@/lib/cast-import";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, type DraftDetails } from "@/lib/validation/character";
@@ -71,7 +72,7 @@ function sanitizeDetails(raw: DraftDetails | undefined): Partial<DraftDetails> {
 }
 
 /** 2. 캐릭터 설정: 시스템 템플릿 + 상세 프롬프트 + 상세 정보 (투킷과 같다) */
-export function DetailsTab({ draft, update, problems, onOpenCast }: TabProps & { onOpenCast: () => void }) {
+export function DetailsTab({ draft, update, problems, onOpenCast, characterId }: TabProps & { onOpenCast: () => void; characterId?: string }) {
   const [templateOpen, setTemplateOpen] = useState(false);
   // 예전 '등장인물 카드 추가' 도우미가 상세 프롬프트 끝에 붙여 둔 블록 (등장인물 탭에서 카드로 옮길 수 있다).
   const legacyCast = useMemo(() => parseCastBlocks(draft.systemPrompt).length, [draft.systemPrompt]);
@@ -121,6 +122,8 @@ export function DetailsTab({ draft, update, problems, onOpenCast }: TabProps & {
           <ChevronRight className="size-4 text-muted-foreground" />
         </button>
       </div>
+
+      <WorldLinkField worldId={draft.worldId} onChange={(worldId) => update({ worldId })} characterId={characterId} />
 
       <div className="flex flex-col gap-2">
         <div className="flex flex-col gap-1">

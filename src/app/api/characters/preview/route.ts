@@ -16,6 +16,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { activeStatusWindow, withStatusWindowOpening } from "@/lib/status-window";
 import { canPreview, checkDraft } from "@/lib/validation/character";
+import { loadPreviewWorld } from "@/lib/worlds/linked";
 import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
 
 /*
@@ -97,10 +98,13 @@ export async function POST(req: Request) {
   // 제작자 권장 출력량이 있으면 실제 대화처럼 적용해 본다 (테스트 모델 기준, 생각은 끈다).
   const multiplier = characterOutputFor(draft.chatSettings.modelConfig, model.id)?.outputLevel ?? DEFAULT_OUTPUT_MULTIPLIER;
   const replyChars = replyTargetChars(model.id, multiplier);
+  // 연결한 세계관(저장된 내용)도 본 채팅과 같은 자리에 넣어, 세계관이 답변에 주는 영향을 미리 본다.
+  const world = await loadPreviewWorld(draft.worldId, current);
   // 로어북과 인물 카드는 본 채팅(lib/chat/context.ts)과 같은 함수로 고른다. 테스트는 늘 대화 시작점부터라 fromStart다.
-  // 로어북 적용 개수는 제작자가 정한 상한까지 본다 (이용자가 방에서 올릴 수 있는 최대치).
+  // 로어북 적용 개수는 제작자가 정한 상한까지 본다 (이용자가 방에서 올릴 수 있는 최대치). 세계관 로어북도 그 안에서 작품 로어북 뒤에 이어 고른다.
   const settings = selectTurnSettings({
     keywordBooks: draft.keywordBooks,
+    world,
     cast,
     history,
     lorebookLimit: previewLorebookLimit(draft.chatSettings.lorebookMax),
@@ -113,6 +117,7 @@ export async function POST(req: Request) {
   });
   const system = buildSystemPrompt({
     character,
+    world,
     scenario,
     persona: { name: userName, description: "" },
     replyChars,
@@ -123,7 +128,7 @@ export async function POST(req: Request) {
   });
   // 본 채팅처럼 인물 카드 본문과 로어북은 마지막 사용자 턴 뒤에 붙인다.
   const context = buildTurnContext({
-    keywordBooks: draft.keywordBooks,
+    keywordBooks: settings.keywordBooks,
     names,
     history,
     appliedLore: settings.appliedLore,
