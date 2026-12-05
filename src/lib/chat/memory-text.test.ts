@@ -185,6 +185,17 @@ describe("memoryQuery", () => {
     assert.equal(memoryQuery(turns).length, 1000);
   });
 
+  it("직전 답변 끝의 고정 상태창 태그는 장면에 넣지 않는다", () => {
+    const turns = [
+      { role: "assistant", content: `${longReply}\n<hud 날짜="10월 14일 수요일" 시간="18:30" 호감도="35"/>` },
+      { role: "user", content: "응" },
+    ];
+    const query = memoryQuery(turns, true);
+    assert.ok(!query.includes("hud"));
+    assert.ok(query.endsWith('"마지막 대사."'));
+    assert.equal(query.length, "응\n".length + 300);
+  });
+
   it("대화가 비어 있으면 빈 문자열", () => {
     assert.equal(memoryQuery([]), "");
   });

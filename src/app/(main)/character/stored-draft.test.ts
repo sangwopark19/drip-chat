@@ -31,23 +31,45 @@ describe("상세 정보 저장 형식", () => {
     assert.deepEqual(details, { info: "에이스", jobs: ["⚖️ 변호사"], date: "3월 2일" });
   });
 
-  it("날짜·장소는 시작 상황마다 같은 값으로 넣고, 빈 추천 답변은 버린다", () => {
+  it("날짜·장소는 시작 설정마다 제 값을 넣고, 빈 추천 답변은 버린다", () => {
     const scenarios = storedScenarios(
       [
-        { ...emptyScenario("기본"), id: "a", replySuggestions: ["안녕", " ", ""] },
-        { ...emptyScenario("추가"), id: "b" },
+        { ...emptyScenario("기본"), id: "a", date: " 3월 2일 오후 ", location: "회의실", replySuggestions: ["안녕", " ", ""] },
+        { ...emptyScenario("추가"), id: "b", date: "밤 11시", location: "옥상" },
       ],
-      { date: "3월 2일 오후", location: "회의실" },
+      { date: "예전 날짜", location: "예전 장소" },
     );
     assert.deepEqual(
       scenarios.map((s) => [s.id, s.date, s.location]),
       [
         ["a", "3월 2일 오후", "회의실"],
-        ["b", "3월 2일 오후", "회의실"],
+        ["b", "밤 11시", "옥상"],
       ],
     );
     assert.deepEqual(scenarios[0].replySuggestions, ["안녕"]);
     assert.deepEqual(storedScenarios([emptyScenario("x")], {})[0].date, "");
+  });
+
+  it("날짜·장소 키가 없는 예전 화면의 초안만 상세 정보 값으로 채우고, 비워 둔 칸은 덮어쓰지 않는다", () => {
+    const legacy = { ...emptyScenario("예전"), id: "old" };
+    delete legacy.date;
+    delete legacy.location;
+    const cleared = { ...emptyScenario("비움"), id: "cleared", date: "", location: "" };
+    const scenarios = storedScenarios([legacy, cleared], { date: "6월 12일", location: "서점" });
+    assert.deepEqual(
+      scenarios.map((s) => [s.id, s.date, s.location]),
+      [
+        ["old", "6월 12일", "서점"],
+        ["cleared", "", ""],
+      ],
+    );
+  });
+
+  it("상세 정보의 날짜·장소는 기본 시작 설정 값을 따른다 (이전 코드 호환)", () => {
+    assert.deepEqual(storedDetails({ info: "정보", date: "예전", location: "예전 장소" }, { date: "3월 2일", location: "" }), {
+      info: "정보",
+      date: "3월 2일",
+    });
   });
 });
 
@@ -91,5 +113,24 @@ describe("수정 등록 비교용 초안", () => {
     });
     const after = { ...edited, images: storedImages(edited.images).map((i, index) => ({ ...i, emotion: index === 0 ? "기본" : i.emotion })) };
     assert.deepEqual(changedFields(comparableDraft(saved), comparableDraft(after)), []);
+  });
+
+  it("시작 설정의 날짜·장소를 바꾸면 상세 정보가 아니라 시작 날짜·장소·추가 시작 설정으로 본다", () => {
+    const before = draft({
+      details: { info: "정보", date: "예전 날짜" },
+      scenarios: [
+        { ...emptyScenario("기본"), id: "s0", situation: "상황", firstMessage: "대사", date: "3월 2일" },
+        { ...emptyScenario("추가"), id: "s1", situation: "상황", firstMessage: "대사", location: "옥상" },
+      ],
+    });
+    const after = draft({
+      ...before,
+      scenarios: [
+        { ...before.scenarios[0], date: "3월 3일" },
+        { ...before.scenarios[1], location: "교실" },
+      ],
+    });
+    assert.deepEqual(changedFields(comparableDraft(before), comparableDraft(after)), ["initialStart", "startingScenarios"]);
+    assert.deepEqual(changedFields(comparableDraft(before), comparableDraft({ ...before, details: { info: "정보" } })), []);
   });
 });

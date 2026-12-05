@@ -186,3 +186,33 @@ describe("다른 화면의 메시지 변경", () => {
     assert.deepEqual(twice.changed, { messages: false, variants: false, extras: false });
   });
 });
+
+describe("사용자 메시지의 단축어 기록", () => {
+  test("다른 화면이 고친 메시지의 단축어 기록을 받아 칩을 맞춘다", () => {
+    const before = [msg("u1", "user", "인사 하자", { command: null })];
+    const edited = msg("u1", "user", "/인사 하자", { command: { id: "g1", name: "인사" } });
+    const result = applyRoomSyncs(
+      state(before, { extras: { u1: { attachments: [], command: null } } }),
+      [batch([{ type: "message_edit", messageId: "u1" }], [edited])],
+      none,
+    );
+    assert.equal(result.changed.extras, true);
+    assert.deepEqual(result.state.extras.u1.command, { id: "g1", name: "인사" });
+  });
+
+  test("기록이 같으면 바꾸지 않고, 캐릭터 답변(기록 없음)은 건드리지 않는다", () => {
+    const user = msg("u1", "user", "/인사", { command: { id: "g1", name: "인사" } });
+    const reply = msg("a1", "assistant", "안녕");
+    const initial = state([user, reply], { extras: { u1: { attachments: [], command: { id: "g1", name: "인사" } } } });
+    const result = applyRoomSyncs(initial, [batch([{ type: "variant_switch", messageId: "a1" }, { type: "message_edit", messageId: "u1" }], [user, reply])], none);
+    assert.equal(result.changed.extras, false);
+    assert.equal(result.state.extras.a1, undefined);
+  });
+
+  test("목록을 통째로 다시 받으면 사용자 메시지의 기록(없으면 null)을 함께 둔다", () => {
+    const list = [msg("u1", "user", "/인사 하자", { command: null }), msg("a1", "assistant", "응")];
+    const result = applyRoomSyncs(state([]), [batch([{ type: "messages_reset" }], [], { snapshot: { messages: list, generation: null } })], none);
+    assert.equal(result.state.extras.u1.command, null);
+    assert.equal(result.state.extras.a1, undefined);
+  });
+});

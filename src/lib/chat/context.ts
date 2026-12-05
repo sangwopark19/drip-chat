@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { chatRooms, messages, personas, user, userNotes, type ChatRoom } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { applyShortcut, buildSystemPrompt, buildTurnContext, mainSpeakerName, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
+import { creatorCommands } from "@/lib/chat-commands";
+import { fillPlaceholders } from "@/lib/chat-format";
 import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
 import { CONTINUE_STORY_TURN, memoryQuery } from "@/lib/chat/memory-text";
@@ -11,6 +13,7 @@ import { roomLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection
 import type { OutputLanguage } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
+import { activeStatusWindow, withStatusWindowOpening, type StatusWindowConfig } from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
 
 const GENDER_LABEL: Record<string, string> = { female: "여성", male: "남성" };
@@ -123,6 +126,8 @@ type BuildOptions = {
   photos?: boolean;
   /** 성인 장면 모드: 답변 중 이미지 자리(<image scene/>)를 고르게 한다 */
   inlineImages?: boolean;
+  /** 고정 상태창 (캐릭터 chatSettings.statusWindow). 채팅 답변에만 넘긴다. 보조 작업(추천 답장)은 넘기지 않아 태그 지시를 넣지 않는다 */
+  statusWindow?: StatusWindowConfig | null;
 };
 
 /**
@@ -156,19 +161,31 @@ export async function buildChatContext(opts: BuildOptions) {
   const { start, messages: windowed } = contextWindow(history, total, opts.memoryLimit);
   const scenario = opts.character.scenarios[opts.room.scenarioIndex] ?? opts.character.scenarios[0] ?? null;
   const names = { user: opts.persona.name, char: opts.character.name };
+  // 고정 상태창을 켠 작품이면 로어북·세부기억 검색에서 답변 끝 상태창 태그를 뺀다 (태그 지시를 넣지 않는 보조 작업도 같다).
+  const statusWindowOn = Boolean(activeStatusWindow(opts.character.chatSettings?.statusWindow));
 
-  // 단축어는 명령을 빼고 마지막 사용자 메시지 것만 이번 답변 지시로 전달한다.
-  const shortcut = applyShortcut(windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content })));
+  // 단축어는 명령을 빼고 마지막 사용자 메시지 것만 이번 답변 지시로 전달한다. 제작자 단축어는 저장된 작품 설정에서만 찾고,
+  // 메시지마다 보낼 때 남긴 기록(meta.command)이 있을 때만 푼다(나중에 생긴 같은 이름 단축어로 지난 글을 바꾸지 않는다).
+  const shortcut = applyShortcut(
+    windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content, command: r.meta?.command })),
+    creatorCommands(opts.character.chatSettings),
+    { recorded: true },
+  );
   const turns: PromptTurn[] = shortcut.turns;
   let turnInstruction = shortcut.instruction;
   // 기억 범위 안에 대화 시작점이 들어오면 첫 장면도 함께 보낸다.
   // 프롬프트 확장(custom_plus)은 캐릭터 이미지를 쓰지 않아 첫 장면 감정도 이미지 라벨에서 고르지 않는다.
   // 인물 카드가 있는 작품은 첫 장면의 상태 태그에 시작 장면 등장인물을 넣고 첫 대사에 화자 표시를 붙인다 (소설 모드는 화자 표시를 쓰지 않는다).
-  const opening = scenarioOpening(scenario, names, templateShowsImages(opts.character.systemTemplate) ? opts.character.images : [], {
-    cast: opts.character.cast,
-    mainSpeaker: mainSpeakerName(opts.character),
-    speakerMarkers: !opts.room.storyMode,
-  });
+  // 고정 상태창을 켠 캐릭터는 첫 장면 끝에 시작 값 태그를 붙여, 모델이 첫 답변부터 그 형식과 값을 이어 간다.
+  const opening = withStatusWindowOpening(
+    scenarioOpening(scenario, names, templateShowsImages(opts.character.systemTemplate) ? opts.character.images : [], {
+      cast: opts.character.cast,
+      mainSpeaker: mainSpeakerName(opts.character),
+      speakerMarkers: !opts.room.storyMode,
+    }),
+    opts.statusWindow,
+    (t) => fillPlaceholders(t, names),
+  );
   if (opening && start === 0) turns.unshift({ role: "assistant", content: opening });
 
   if (opts.continueStory) {
@@ -190,7 +207,7 @@ export async function buildChatContext(opts: BuildOptions) {
   // 최근 메시지를 이어 붙이면 긴 캐릭터 답변이 질문을 덮어 질문과 상관없는 조각이 온다(memory-text.ts 실측 메모).
   let memories: { id: string; content: string }[] = [];
   if (opts.memoryChunks && opts.memoryChunks > 0 && start > 0) {
-    memories = await retrieveMemories(opts.room.id, memoryQuery(turns), opts.memoryChunks, windowed[0]?.createdAt);
+    memories = await retrieveMemories(opts.room.id, memoryQuery(turns, statusWindowOn), opts.memoryChunks, windowed[0]?.createdAt);
   }
 
   const note = await resolveUserNote(opts.room);
@@ -205,6 +222,8 @@ export async function buildChatContext(opts: BuildOptions) {
     fromStart: start === 0,
     sceneCast: windowed.findLast((r) => r.role === "assistant")?.meta?.cast,
     mainName: opts.character.name,
+    // 상태창을 켠 작품은 캐릭터 답변에서 태그를 뺀 글로 로어북 키워드를 찾는다.
+    statusWindow: statusWindowOn,
   });
   const system = buildSystemPrompt({
     character: opts.character,
@@ -220,6 +239,7 @@ export async function buildChatContext(opts: BuildOptions) {
     impersonation: opts.room.impersonation,
     photos: opts.photos ?? opts.room.imagesEnabled,
     inlineImages: opts.inlineImages,
+    statusWindow: opts.statusWindow,
     castPlacement: settings.castPlacement,
     castCards: settings.systemCards,
   });

@@ -10,10 +10,12 @@ import { canUseEarlyModel, touchActivity } from "@/lib/club";
 import { contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
+import { statusWindowReserveTokens, usageWithoutStatusWindow } from "@/lib/ai/status-window-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
+import { commandRefOf, creatorCommands, parseCommand } from "@/lib/chat-commands";
 import { speakerRoster } from "@/lib/cast-format";
-import { findEmotionImage, parseAssistantText, parseShortcut } from "@/lib/chat-format";
+import { findEmotionImage, parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES, shownAssetIds } from "@/lib/chat-markdown";
 import { chatBlock } from "@/lib/chat/access";
 import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/context";
@@ -43,6 +45,7 @@ import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
+import { activeStatusWindow, readStatusWindow } from "@/lib/status-window";
 import { publicImagePrefixes } from "@/lib/storage";
 import { templateShowsImages } from "@/lib/system-template";
 import { isBlockedBy } from "@/lib/moderation";
@@ -98,7 +101,9 @@ export async function POST(req: Request) {
   if (character.creatorId !== current.id && (await isBlockedBy(character.creatorId, current.id))) {
     return errorResponse(403, "제작자의 요청으로 이 캐릭터와 대화할 수 없어요", "CHAT_DISABLED");
   }
-  if (body.message && parseShortcut(body.message.text).multiple) {
+  // 단축어는 기본·이 작품 단축어를 통틀어 한 메시지에 하나만 쓴다. 제작자 단축어는 저장된 작품 설정에서만 찾는다.
+  const sentCommand = body.message ? parseCommand(body.message.text, creatorCommands(character.chatSettings)) : null;
+  if (sentCommand?.multiple) {
     return errorResponse(400, "단축어는 한 메시지에 하나만 쓸 수 있어요");
   }
 
@@ -159,7 +164,11 @@ export async function POST(req: Request) {
   }
 
   if (body.message) {
-    await db.insert(messages).values({ id: body.message.id, roomId: room.id, role: "user", content: body.message.text });
+    // 제작자 단축어는 이름이 바뀌거나 지워져도 기록·칩이 남도록 단축어 기록을 함께 남긴다.
+    const command = commandRefOf(sentCommand?.command ?? null);
+    await db
+      .insert(messages)
+      .values({ id: body.message.id, roomId: room.id, role: "user", content: body.message.text, ...(command ? { meta: { command } } : {}) });
   }
   // 차감 전에 실패하면 방금 저장한 사용자 메시지와 생성 기록을 되돌린다.
   const rollback = async () => {
@@ -169,6 +178,9 @@ export async function POST(req: Request) {
 
   // 장면 이미지를 만들 수 있는 방에서만 사진 장면(photo)·이미지 토글 지시를 넣는다 (2차 창작 캐릭터는 만들 수 없다).
   const sceneImages = room.imagesEnabled && !character.nonCommercial;
+  // 제작자가 켠 고정 상태창 (없거나 꺼져 있으면 프롬프트·출력 상한·저장이 모두 이전과 같다)
+  const statusWindow = character.chatSettings?.statusWindow;
+  const statusWindowOn = Boolean(activeStatusWindow(statusWindow));
 
   /** 출력량 확인 → 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
   const prepareReply = async () => {
@@ -207,6 +219,7 @@ export async function POST(req: Request) {
       adultLevel,
       photos: sceneImages,
       inlineImages,
+      statusWindow,
       language: body.language,
       memoryChunks,
       continueStory,
@@ -285,7 +298,7 @@ export async function POST(req: Request) {
   /** 답변 저장과 답변 뒤 차감 정산 (생성 기록을 끝내는 트랜잭션 안에서). 차감 내역을 돌려준다 */
   const persist = async (tx: Executor, text: string, end: SaveEnd) => {
     // 인물 카드가 있는 작품만 상태 태그의 장면 인물(cast)과 이번에 불러온 카드(castLoaded)를 남긴다. 없는 작품의 meta는 지금과 같다.
-    const parsed = parseAssistantText(text, { cast: character.cast });
+    const parsed = parseAssistantText(text, { cast: character.cast, statusWindow: statusWindowOn });
     const answer = parsed.body;
     const meta = character.cast.length ? { ...parsed.meta, castLoaded } : parsed.meta;
     // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
@@ -299,10 +312,12 @@ export async function POST(req: Request) {
       model,
       multiplier: output.multiplier,
       thinking: output.thinking,
-      usage: end.usage,
+      // 상태창을 켠 작품이면 다 쓴 고정 상태창 태그 몫은 받지 않는다 (출력 상한에 더 열어 둔 몫까지, 본문 글자 수에도 들어가지 않는다).
+      usage: usageWithoutStatusWindow(end.usage, text, model.id, statusWindow),
       text,
       images: bodyImages,
       speakerMarkers: character.cast.length > 0,
+      statusWindow: statusWindowOn,
       speakerRoster: speakerRoster(character.cast, character.name),
       truncated: end.truncated,
       prepaid: { total: price.total, spent },
@@ -310,7 +325,9 @@ export async function POST(req: Request) {
       label: `${character.name} · ${model.name}`,
     });
     settled = reply;
-    const charge = { meta, modelId: model.id, cost: reply.cost, paidCost: reply.paid, appliedMemoryIds };
+    // 고정 상태창: 이 답변이 쓴 값만 남긴다 (정해 둔 항목만, 합쳐 300자까지). 태그를 빼먹은 답변은 값을 지어내지 않고 화면이 이전 값을 이어 보여 준다.
+    const state = readStatusWindow(text, activeStatusWindow(statusWindow));
+    const charge = { meta: state ? { ...meta, state } : meta, modelId: model.id, cost: reply.cost, paidCost: reply.paid, appliedMemoryIds };
     if (regenerateTarget) {
       const previous = regenerateTarget.variants.length ? regenerateTarget.variants : [regenerateTarget.content];
       // 이전 답변에 붙은 장면 이미지는 대화에서만 빼고 앨범에는 남긴다.
@@ -370,13 +387,14 @@ export async function POST(req: Request) {
         placement: contextPlacement(model.id),
         replyChars,
         characterPrompt: character.systemPrompt,
+        statusWindow,
         cast: character.cast,
         speakerMarkers: !room.storyMode,
       }),
       // 턴 문맥을 따로 보내는 모델은 서버가 만든 system 메시지가 들어간다. 저장된 메시지는 user·assistant로만 들어간다.
       allowSystemInMessages: true,
       temperature: 0.9,
-      maxOutputTokens: replyMaxTokens({ model, multiplier: output.multiplier, thinking }),
+      maxOutputTokens: replyMaxTokens({ model, multiplier: output.multiplier, thinking, reserve: statusWindowReserveTokens(model.id, statusWindow) }),
       providerOptions: veniceOptions({ thinking, model }),
     },
     head: [

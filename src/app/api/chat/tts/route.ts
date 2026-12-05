@@ -16,6 +16,7 @@ import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
 import { getSetting } from "@/lib/settings";
+import { activeStatusWindow } from "@/lib/status-window";
 import { storage } from "@/lib/storage";
 
 export const maxDuration = 60;
@@ -56,7 +57,8 @@ export async function POST(req: Request) {
     .where(and(eq(messages.id, parsed.data.messageId), eq(messages.roomId, room.id)));
   if (!msg || msg.role !== "assistant") return errorResponse(404, "메시지를 찾을 수 없습니다");
 
-  const body = parseAssistantText(msg.content).body;
+  const statusWindow = Boolean(activeStatusWindow(character.chatSettings?.statusWindow));
+  const body = parseAssistantText(msg.content, { statusWindow }).body;
   // 인물 카드가 있는 작품은 대사 앞 화자 표시(@이름@)를 읽지 않는다.
   const text = extractDialogue(character.cast.length ? stripSpeakerMarkers(body, speakerRoster(character.cast, character.name)) : body).slice(0, 4000);
   if (!text) return errorResponse(400, "읽을 대사가 없어요");

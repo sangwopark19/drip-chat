@@ -248,7 +248,7 @@ describe("인물 카드 저장 전 정리", () => {
     assert.equal(checked.ok, true);
     if (!checked.ok) return;
     assert.deepEqual(checked.data.cast, []);
-    assert.deepEqual(Object.keys(checked.data.scenarios[0]), ["id", "title", "situation", "firstMessage", "playGuide", "replySuggestions"]);
+    assert.deepEqual(Object.keys(checked.data.scenarios[0]), ["id", "title", "date", "location", "situation", "firstMessage", "playGuide", "replySuggestions"]);
     assert.deepEqual(storedCast(checked.data.cast, checked.data.images), []);
   });
 });

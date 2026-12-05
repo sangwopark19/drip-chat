@@ -6,8 +6,10 @@ import type { CharacterDetails } from "@/db/schema";
 import { cn } from "@/lib/utils";
 
 /*
- * 캐릭터 상세 정보 (프로필). 2026-10-30 투킷식 상세 정보(캐릭터 정보·키·몸무게·칩 4종·날짜·장소)를 보여 주고,
+ * 캐릭터 상세 정보 (프로필). 2026-10-30 투킷식 상세 정보(키·몸무게·칩 4종)를 보여 주고,
  * 아직 다시 저장하지 않은 캐릭터의 이전 항목(성별·나이·외모·성격·말투 등 한 줄 글)도 그대로 보여 준다.
+ * 캐릭터 정보(info)는 2026-12부터 소개와 이어 「작품 소개」(character-intro.tsx)에 보이고,
+ * 날짜·장소는 시작 설정마다 정하는 값이라 시작 상황 미리보기(start-chat-panel.tsx)에 보인다.
  */
 
 type Row = { key: string; label: string; text?: string; chips?: string[] };
@@ -29,7 +31,6 @@ function detailRows(d: CharacterDetails): Row[] {
     return value ? { key, label, text: value } : null;
   };
   return [
-    textRow("info", "캐릭터 정보"),
     // 이전 형식 (다시 저장하면 상세 프롬프트로 옮겨진다)
     textRow("gender", "성별"),
     textRow("age", "나이"),
@@ -42,8 +43,6 @@ function detailRows(d: CharacterDetails): Row[] {
     chipRow("interestTags", "관심사", d.interestTags, d.interests),
     chipRow("likeTags", "좋아하는 것", d.likeTags, d.likes),
     chipRow("dislikeTags", "싫어하는 것", d.dislikeTags, d.dislikes),
-    textRow("date", "날짜"),
-    textRow("location", "장소"),
   ].filter((row): row is Row => Boolean(row));
 }
 

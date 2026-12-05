@@ -8,6 +8,7 @@ import { getRoomForUser } from "@/lib/queries/chats";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { isSuspended } from "@/lib/moderation-options";
 import { allowFeature } from "@/lib/rate-limit";
+import { activeStatusWindow, withoutStatusWindow } from "@/lib/status-window";
 
 export const maxDuration = 60;
 
@@ -48,8 +49,9 @@ export async function POST(req: Request) {
     memoryLimit: 12,
     adultLevel: await adultContentLevelFor(current, character.isAdult),
   });
+  const statusWindow = Boolean(activeStatusWindow(character.chatSettings?.statusWindow));
   const transcript = turns
-    .map((t) => `${t.role === "user" ? persona.name : character.name}: ${t.content.replace(/<status[^>]*>/g, "").trim()}`)
+    .map((t) => `${t.role === "user" ? persona.name : character.name}: ${withoutStatusWindow(t.content.replace(/<status[^>]*>/g, ""), statusWindow).trim()}`)
     .join("\n\n");
 
   const instruction =

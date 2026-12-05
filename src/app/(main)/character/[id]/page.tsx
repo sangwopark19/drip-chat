@@ -7,6 +7,7 @@ import { Heart, Info, MessageCircle, MessageSquareText, Pencil } from "lucide-re
 import { GradeBadge, UserBadge } from "@/components/badges/user-badge";
 import { CharacterActions } from "@/components/character/character-actions";
 import { CharacterCard, PAIRING_BADGE_TONE } from "@/components/character/character-card";
+import { CharacterIntro } from "@/components/character/character-intro";
 import { CharacterUnavailable, type UnavailableReason } from "@/components/character/character-unavailable";
 import { Comments } from "@/components/character/comments";
 import { CastSection } from "@/components/character/cast-section";
@@ -214,7 +215,7 @@ async function CharacterProfile({
 
           {tab === "profile" ? (
             <>
-              <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-foreground/90">{character.description}</p>
+              <CharacterIntro description={character.description} info={character.details.info} />
 
               {(pairingBadges(character.pairing).length > 0 || character.tags.length > 0) && (
                 <div className="flex flex-wrap gap-1.5">

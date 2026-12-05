@@ -188,8 +188,12 @@ export const CAST_SCENE_LOOKBACK = 3;
 export const CAST_CANDIDATES_DAILY_LIMIT = 10;
 
 export const UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
-/** 사용자당 하루 업로드 총량 (저장소 고갈 방지) */
+/** 사용자당 하루 업로드 총량 (저장소 고갈 방지). 제작자 계정은 UPLOAD_DAILY_BYTES_CREATOR (lib/upload-limits.ts) */
 export const UPLOAD_DAILY_BYTES = 50 * 1024 * 1024;
+/** 제작자 계정의 하루 업로드 총량 (에셋을 한꺼번에 올리는 제작 화면) */
+export const UPLOAD_DAILY_BYTES_CREATOR = 200 * 1024 * 1024;
+/** 피드백 첨부의 하루 총량. 업로드 한도와 따로 센다 */
+export const FEEDBACK_DAILY_BYTES = 20 * 1024 * 1024;
 export const UPLOAD_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 
 /**

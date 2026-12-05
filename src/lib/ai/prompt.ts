@@ -1,9 +1,10 @@
-import type { CastMember, CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
+import type { CastMember, CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { castCardsSection, castRosterSection } from "@/lib/ai/cast";
 import { characterReplyLimits } from "@/lib/ai/reply-limits";
 import { openingCast, speakerMarker, speakerRoster, withSpeaker } from "@/lib/cast-format";
-import { COVER_LABEL, fillPlaceholders, parseShortcut, statusTag, withoutShortcut } from "@/lib/chat-format";
+import { resolveTurnCommands, type CommandTurn, type ResolveCommandOptions } from "@/lib/chat-commands";
+import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
 import {
   CAST_CARD_PLACEMENT,
   LOREBOOK_MAX_ENTRIES,
@@ -13,6 +14,7 @@ import {
   type OutputLanguage,
 } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
+import { statusWindowReminder, statusWindowRule, withoutStatusWindow, type StatusWindowConfig } from "@/lib/status-window";
 import { DEFAULT_SYSTEM_TEMPLATE, isCustomTemplate, isSystemTemplate, templateShowsImages, type SystemTemplate } from "@/lib/system-template";
 
 export type PromptCharacter = {
@@ -102,6 +104,8 @@ export type PromptInput = {
   castPlacement?: CastCardPlacement;
   /** castPlacement가 system일 때 이번 턴에 불러온 카드 (selectCast). 시스템 프롬프트 맨 끝에 붙인다 */
   castCards?: CastMember[];
+  /** 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜져 있을 때만 답변 끝에 <hud …/> 태그를 쓰게 한다 */
+  statusWindow?: StatusWindowConfig | null;
 };
 
 export type TurnContextInput = {
@@ -241,10 +245,23 @@ function roleLine(template: SystemTemplate, characterName: string, userName: str
 
 export type LorebookTrace = { title: string; keyword: string; direct: boolean; applied: boolean };
 
-/** 최근 메시지에 일치한 항목. 같은 우선순위에서는 제작자가 정한 목록 순서를 지킨다. */
-export function selectLorebook(books: KeywordBook[], history: PromptTurn[], limit = LOREBOOK_MAX_ENTRIES, prioritizeUser = false) {
+/**
+ * 최근 메시지에 일치한 항목. 같은 우선순위에서는 제작자가 정한 목록 순서를 지킨다.
+ * statusWindow: 고정 상태창을 켠 작품이면 캐릭터 답변 끝의 상태창 태그(<hud 호감도="35" 장소="옥상"/>)를 빼고 찾는다.
+ * 태그의 항목 이름·값이 매 턴 같은 키워드(호감도·장소 …)를 맞혀 다른 항목을 밀어내고 추가 차감을 늘리지 않게 한다.
+ */
+export function selectLorebook(
+  books: KeywordBook[],
+  history: PromptTurn[],
+  limit = LOREBOOK_MAX_ENTRIES,
+  prioritizeUser = false,
+  statusWindow = false,
+) {
   const recent = history.slice(-LOREBOOK_SCAN_MESSAGES);
-  const haystack = recent.map(t => t.content).join("\n").toLowerCase();
+  const haystack = recent
+    .map(t => (t.role === "assistant" ? withoutStatusWindow(t.content, statusWindow) : t.content))
+    .join("\n")
+    .toLowerCase();
   const last = recent.at(-1);
   const userText = last?.role === "user" ? last.content.toLowerCase() : "";
   const candidates = books.flatMap((book, index) => {
@@ -403,6 +420,8 @@ export function buildSystemPrompt(input: PromptInput): string {
         ? `- 큰따옴표 대사 앞에는 누가 말하는지 @이름@ 으로 표시한다 (예: ${speakerMarker(cast[0].name)} "…"). 등장인물 목록의 인물은 목록의 이름을 그대로 쓰고, 목록에 없는 인물도 같은 방식으로 이름을 적는다. 표시는 대사 바로 앞에만 쓰고 지문에는 쓰지 않는다.`
         : "",
       replyChars ? lengthRule(replyChars, template, character.systemPrompt) : "",
+      // 고정 상태창을 켠 캐릭터만 (꺼져 있으면 빈 문자열이라 프롬프트가 글자 그대로 같다)
+      statusWindowRule(input.statusWindow, fill),
       `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
       `- 마지막 사용자 메시지 뒤에 붙는 ${CONTEXT_OPEN}…${CONTEXT_CLOSE}는 이번 답변을 위해 시스템이 덧붙인 자료(${cast.length && castPlacement === "context" ? "이번 장면 인물·" : ""}관련 설정·떠올린 기억·특별 지시)다. ${withJosa(userName, "가")} 한 말이 아니므로 언급하거나 옮겨 적지 말고 이야기에 자연스럽게 반영하며, 특별 지시는 반드시 따른다.`,
     ]
@@ -461,17 +480,22 @@ export function buildTurnContext(input: TurnContextInput): string {
 const SHORTCUT_PRIORITY = "캐릭터 설정·시작 상황·로어북과 어긋나는 부분은 설정을 따른다.";
 
 /**
- * 모델에 보낼 대화에서 단축어 명령을 빼고(withoutShortcut), 이번 답변에 줄 단축어 지시를 돌려준다.
+ * 모델에 보낼 대화에서 단축어 명령을 빼고(withoutCommand), 이번 답변에 줄 단축어 지시를 돌려준다.
  * 지난 사용자 메시지도 같은 모양으로 바꿔야 다음 턴에 앞부분이 글자 그대로 같아 캐시를 읽는다.
  * 지시는 마지막 턴이 단축어를 쓴 사용자 메시지(방금 보냈거나 그 답변을 다시 생성)일 때만 준다.
- * 이미 답변이 달린 단축어(이어쓰기·추천 답장)는 지시하지 않는다.
+ * 이미 답변이 달린 단축어(이어쓰기·추천 답장)는 지시하지 않는다. 제작자 단축어도 같다(lib/chat-commands.ts).
  */
-export function applyShortcut(turns: PromptTurn[]): { turns: PromptTurn[]; instruction?: string } {
-  const last = turns.at(-1);
-  const shortcut = last?.role === "user" ? parseShortcut(last.content).shortcut : null;
+export function applyShortcut(
+  turns: CommandTurn[],
+  /** 저장된 작품의 제작자 단축어 (lib/chat-commands.ts creatorCommands). 지시는 기본 단축어와 같은 자리·같은 우선순위로 붙는다 */
+  commands: readonly CreatorCommand[] = [],
+  /** 대화방 기록이면 { recorded: true }: 제작자 단축어는 메시지마다 남긴 기록(meta.command)으로만 푼다 */
+  options: ResolveCommandOptions = {},
+): { turns: PromptTurn[]; instruction?: string } {
+  const resolved = resolveTurnCommands(turns, commands, options);
   return {
-    turns: turns.map((t) => (t.role === "user" ? { ...t, content: withoutShortcut(t.content) } : t)),
-    instruction: shortcut ? `${shortcut.instruction} ${SHORTCUT_PRIORITY}` : undefined,
+    turns: resolved.turns,
+    instruction: resolved.instruction ? `${resolved.instruction} ${SHORTCUT_PRIORITY}` : undefined,
   };
 }
 
@@ -496,6 +520,8 @@ export function withFormatReminder(
     cast?: readonly CastMember[] | null;
     /** 대사 앞 화자 표시(@이름@)도 다시 알린다 (인물 카드가 있고 소설 모드가 아닐 때) */
     speakerMarkers?: boolean;
+    /** 고정 상태창 (buildSystemPrompt의 statusWindow와 같은 값) */
+    statusWindow?: StatusWindowConfig | null;
   } = {},
 ): ModelTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
@@ -518,6 +544,7 @@ export function withFormatReminder(
     options.replyChars
       ? `본문은 공백 포함 ${limit ?? lengthRange(options.replyChars)}${limit ? " (상한이며 최소 분량이 아님)" : ""}`
       : "",
+    statusWindowReminder(options.statusWindow),
   ].filter(Boolean);
   const context = options.context?.trim() ? `${CONTEXT_OPEN}\n${options.context.trim()}\n${CONTEXT_CLOSE}` : "";
   const tail = [context, `(형식: ${rules.join(", ")})`].filter(Boolean).join("\n\n");

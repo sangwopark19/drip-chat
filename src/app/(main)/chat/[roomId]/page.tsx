@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
 import { openingCast, resolveCastSpeaker } from "@/lib/cast-format";
+import { creatorCommands, roomCommands } from "@/lib/chat-commands";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { chatBlock, hidesChatContent } from "@/lib/chat/access";
 import { resolvePersona } from "@/lib/chat/context";
@@ -15,6 +16,7 @@ import { memoryCount } from "@/lib/chat/memory";
 import { referenceEditCost, resolveSceneImage } from "@/lib/chat/scene-image";
 import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT, ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { activePasses } from "@/lib/passes";
+import { activeStatusWindow } from "@/lib/status-window";
 import { getWallet } from "@/lib/points";
 import { getCharacter } from "@/lib/queries/characters";
 import {
@@ -142,6 +144,8 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         systemTemplate: character.systemTemplate,
         lorebookCount: character.keywordBooks.filter((b) => b.content.trim()).length,
         lorebookMax,
+        commands: hideContent ? [] : roomCommands(creatorCommands(character.chatSettings), rows.map((m) => m.meta.command)),
+        statusWindow: hideContent ? null : activeStatusWindow(character.chatSettings?.statusWindow, (t) => fillPlaceholders(t, names)),
       }}
       scenario={hideContent ? null : scenario}
       opening={
@@ -163,8 +167,16 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       initialVariants={Object.fromEntries(rows.filter((m) => m.variants.length > 1).map((m) => [m.id, m.variants]))}
       initialExtras={Object.fromEntries(
         rows
-          .filter((m) => m.attachments.length || feedback[m.id])
-          .map((m) => [m.id, { attachments: m.attachments, rating: feedback[m.id] }]),
+          .filter((m) => m.attachments.length || feedback[m.id] || m.role === "user")
+          .map((m) => [
+            m.id,
+            {
+              attachments: m.attachments,
+              rating: feedback[m.id],
+              // 저장된 사용자 메시지는 보낼 때 남긴 단축어 기록으로만 칩을 만든다 (기록이 없으면 평범한 글).
+              ...(m.role === "user" ? { command: hideContent ? null : (m.meta.command ?? null) } : {}),
+            },
+          ]),
       )}
       imageRatings={Object.fromEntries(imageRatings.map((r) => [r.id, { rating: r.rating, feedback: r.feedback }]))}
       models={models}

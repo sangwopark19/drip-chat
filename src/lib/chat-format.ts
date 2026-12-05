@@ -2,6 +2,7 @@ import type { CastMember, MessageMeta } from "@/db/schema";
 import { canonicalCastNames, castAttr, splitCastAttr, stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
 import { plainText, type BodyImages } from "@/lib/chat-markdown";
 import { fixJosaAfter } from "@/lib/josa";
+import { stripStatusWindow } from "@/lib/status-window";
 
 /*
  * 캐릭터 응답 형식 (서버·클라이언트 공용)
@@ -27,16 +28,24 @@ const SCENE_ATTR_RE = /scene\s*=\s*"([^"]*)"/i;
 
 export type InlineImage = { scene: string; at: number };
 
-/**
- * 답변 원문을 상태(meta)·본문으로 나눈다.
- * options.cast: 작품의 인물 카드. 넘기면 태그의 cast 값을 명단의 공식 이름으로 맞추고 명단에 없는 이름은 버린다(저장용).
- *   빈 목록이면(인물 카드가 없는 작품) cast를 읽지 않아 저장되는 meta가 지금과 같다. 넘기지 않으면 모델이 쓴 이름 그대로 읽는다.
- */
-export function parseAssistantText(
-  raw: string,
-  options: { cast?: readonly Pick<CastMember, "name" | "aliases">[] | null } = {},
-): { meta: MessageMeta; body: string; image?: InlineImage } {
-  const text = raw.replace(THINK_RE, "");
+export type AssistantTextOptions = {
+  /**
+   * 작품의 인물 카드. 넘기면 태그의 cast 값을 명단의 공식 이름으로 맞추고 명단에 없는 이름은 버린다(저장용).
+   * 빈 목록이면(인물 카드가 없는 작품) cast를 읽지 않아 저장되는 meta가 지금과 같다. 넘기지 않으면 모델이 쓴 이름 그대로 읽는다.
+   */
+  cast?: readonly Pick<CastMember, "name" | "aliases">[] | null;
+  /** 이 작품이 고정 상태창을 켰는가 (activeStatusWindow). 켰을 때만 답변 끝의 <hud …/> 태그를 본문에서 뺀다 */
+  statusWindow?: boolean;
+  /** 차감 정산용: 다 쓴 상태창 태그만 뺀다. 쓰는 중이거나 형식이 깨진 태그 줄은 본문으로 센다 */
+  completeTagsOnly?: boolean;
+};
+
+/** 답변 원문을 상태(meta)·본문으로 나눈다. 고정 상태창 태그를 (켠 작품만) 먼저 걷어낸 뒤 상태 태그의 cast를 읽는다. */
+export function parseAssistantText(raw: string, options: AssistantTextOptions = {}): { meta: MessageMeta; body: string; image?: InlineImage } {
+  // 상태창을 켠 작품이면 답변 끝의 고정 상태창 태그(<hud …/>, lib/status-window.ts)를 본문에서 뺀다. 값은 화면이 원문에서 따로 읽는다.
+  // 상태창이 없는 작품은 같은 모양의 글(제작자 프롬프트가 쓰게 한 <HUD HP=30> 등)도 본문 그대로 둔다.
+  const unthought = raw.replace(THINK_RE, "");
+  const text = options.statusWindow ? stripStatusWindow(unthought, { completeOnly: options.completeTagsOnly }).text : unthought;
   const match = text.match(STATUS_RE);
   if (match) {
     const meta: MessageMeta = {};
@@ -60,12 +69,19 @@ export function parseAssistantText(
  * 답변 본문 글자 수 (공백 포함). 답변 길이 추가 차감과 차감 내역이 쓰는 값으로, 이용자가 화면에서 셀 수 있는 글만 센다.
  * 상태 태그·생각·장면 이미지 자리를 빼고, 본문은 화면과 같은 규칙(plainText)으로 읽어 줄 어디에 있든 이미지(img:코드·![](주소))와
  * 마크다운 기호·링크 주소는 세지 않는다. images는 화면이 쓰는 본문 이미지 설정이다.
+ * statusWindow: 상태창을 켠 작품이면 다 쓴 상태창 태그를 뺀다 (형식이 깨진 태그 줄은 본문으로 센다).
  * speakerMarkers: 인물 카드가 있는 작품은 대사 앞 화자 표시(@이름@)도 세지 않는다 (화면이 이름표로 바꿔 보여 주는 표시다).
  * speakerRoster: 그 작품의 화자 명단(인물 카드·캐릭터 본인). 화면과 같은 규칙으로 표시를 읽는다.
+ * 셋째 인자는 상태창 여부(boolean)만 넘겨도 되고, 함께 넘길 때는 객체로 넘긴다.
  */
-export function bodyChars(raw: string, images?: BodyImages, options: { speakerMarkers?: boolean; speakerRoster?: SpeakerRoster | null } = {}) {
-  const { body } = parseAssistantText(raw);
-  return [...plainText(options.speakerMarkers ? stripSpeakerMarkers(body, options.speakerRoster) : body, images)].length;
+export function bodyChars(
+  raw: string,
+  images?: BodyImages,
+  options: boolean | { statusWindow?: boolean; speakerMarkers?: boolean; speakerRoster?: SpeakerRoster | null } = false,
+) {
+  const { statusWindow = false, speakerMarkers = false, speakerRoster } = typeof options === "boolean" ? { statusWindow: options } : options;
+  const { body } = parseAssistantText(raw, { statusWindow, completeTagsOnly: true });
+  return [...plainText(speakerMarkers ? stripSpeakerMarkers(body, speakerRoster) : body, images)].length;
 }
 
 function extractInlineImage(text: string): { body: string; image?: InlineImage } {
@@ -145,10 +161,16 @@ const SHORTCUT_PATTERNS = SHORTCUTS.map((shortcut) => {
   return { shortcut, head: new RegExp(`^${name}`, "i"), anywhere: new RegExp(`(?:^|\\s)${name}`, "i") };
 });
 
+/** 메시지 안에 든 기본 단축어 종류 수 (제작자 단축어와 합쳐 한 메시지에 하나만 쓸 수 있다, lib/chat-commands.ts) */
+export function countShortcuts(text: string) {
+  const trimmed = text.trimStart();
+  return SHORTCUT_PATTERNS.filter((p) => p.anywhere.test(trimmed)).length;
+}
+
 /** 메시지 앞의 단축어를 찾는다. 메시지 안에 단축어가 여러 개면 multiple=true */
 export function parseShortcut(text: string): { shortcut: Shortcut | null; rest: string; multiple: boolean } {
   const trimmed = text.trimStart();
-  const multiple = SHORTCUT_PATTERNS.filter((p) => p.anywhere.test(trimmed)).length > 1;
+  const multiple = countShortcuts(trimmed) > 1;
   for (const { shortcut, head } of SHORTCUT_PATTERNS) {
     const match = trimmed.match(head);
     if (match) return { shortcut, rest: trimmed.slice(match[0].length).trim(), multiple };
@@ -193,6 +215,14 @@ export function findEmotionImage<T extends { emotion: string }>(images: T[], emo
     candidates.filter((c) => c.label.length >= 2 && key.includes(c.label)).sort((a, b) => b.label.length - a.label.length)[0] ??
     (key.length >= 2 ? candidates.find((c) => c.label.includes(key)) : undefined);
   return found?.image;
+}
+
+/**
+ * 답변 옆 캐릭터 얼굴: 감정에 맞는 이미지, 없으면 대표 이미지(첫 장). 실제 채팅과 채팅 테스트가 같은 규칙을 쓴다.
+ * images는 이 화면에 보여 줄 수 있는 이미지만 넘긴다 (잠긴 비공개 에셋은 빼고).
+ */
+export function emotionFace<T extends { emotion: string }>(images: T[], emotion?: string): T | undefined {
+  return findEmotionImage(images, emotion) ?? images[0];
 }
 
 /** 음성 듣기용 텍스트: 큰따옴표 안 대사만 모은다. 대사가 없으면 마크다운 기호·이미지를 뺀 본문 */
