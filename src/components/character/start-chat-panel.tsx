@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { startChat } from "@/app/(main)/chat/actions";
 import type { StartingScenario } from "@/db/schema";
 import { MessageBody } from "@/components/chat/message-body";
+import { SituationBody } from "@/components/chat/situation-body";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { NO_BODY_IMAGES } from "@/lib/chat-markdown";
 
@@ -48,7 +49,7 @@ export function ScenarioPreview({
           <p className="text-xs text-muted-foreground">{[scenario.date, scenario.location].filter(Boolean).join(" · ")}</p>
         )}
         {scenario.situation && (
-          <p className="whitespace-pre-wrap italic leading-relaxed text-muted-foreground">{fill(scenario.situation)}</p>
+          <SituationBody text={fill(scenario.situation)} images={NO_BODY_IMAGES} className="leading-relaxed" />
         )}
         {scenario.firstMessage && <MessageBody text={fill(scenario.firstMessage)} images={NO_BODY_IMAGES} className="leading-relaxed" />}
       </div>

@@ -211,6 +211,8 @@ export type CastSelectInput = {
   mainName?: string;
   budget?: Partial<CastBudget>;
   priority?: readonly CastReason[];
+  /** 고정 상태창을 켠 작품인가. 켰으면 로어북처럼 캐릭터 답변 끝의 상태창 태그를 빼고 이름·키워드를 찾는다 */
+  statusWindow?: boolean;
 };
 
 /**
@@ -232,7 +234,7 @@ export function selectCast(input: CastSelectInput): CastSelection {
   const userText = last?.role === "user" ? last.content : "";
   const recentText = input.history
     .slice(-LOREBOOK_SCAN_MESSAGES)
-    .map((t) => (t.role === "assistant" ? parseAssistantText(t.content).body : t.content))
+    .map((t) => (t.role === "assistant" ? parseAssistantText(t.content, { statusWindow: input.statusWindow }).body : t.content))
     .join("\n");
   const userMentions = findCastMentions(userText, cast, input.mainName);
   const recentMentions = findCastMentions(recentText, cast, input.mainName);

@@ -107,12 +107,24 @@ function blockFields(name: string, lines: string[]): CastCandidate {
  * 블록 밖의 글은 한 글자도 바꾸지 않고, 지운 자리에 남는 빈 줄만 하나로 줄인다.
  */
 export function removeCastBlocks(prompt: string, ranges: readonly { start: number; end: number }[]) {
-  let text = prompt;
-  for (const { start, end } of [...ranges].sort((a, b) => b.start - a.start)) {
-    if (start < 0 || end > text.length || start >= end) continue;
-    const before = text.slice(0, start).replace(/\n+$/, "");
-    const after = text.slice(end).replace(/^\n+/, "");
-    text = before && after ? `${before}\n\n${after}` : before || after;
+  // 모든 범위를 원래 프롬프트 기준으로 먼저 잘라 낸다. 하나씩 지우며 빈 줄을 줄이면
+  // 바로 앞 블록의 끝 빈 줄까지 깎여 그 블록의 원래 범위가 어긋난다.
+  const valid = ranges
+    .filter(({ start, end }) => start >= 0 && end <= prompt.length && start < end)
+    .sort((a, b) => a.start - b.start);
+  if (!valid.length) return prompt;
+  const kept: string[] = [];
+  let cursor = 0;
+  for (const { start, end } of valid) {
+    if (start > cursor) kept.push(prompt.slice(cursor, start));
+    else if (kept.length === 0) kept.push("");
+    cursor = Math.max(cursor, end);
   }
-  return text;
+  kept.push(prompt.slice(cursor));
+  // 지운 자리마다 양쪽 빈 줄만 하나로 줄인다.
+  return kept.reduce((text, piece) => {
+    const before = text.replace(/\n+$/, "");
+    const after = piece.replace(/^\n+/, "");
+    return before && after ? `${before}\n\n${after}` : before || after;
+  });
 }

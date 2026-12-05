@@ -33,6 +33,7 @@ import {
 } from "@/app/(main)/chat/actions";
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
+import { speakerMarkersToNames, speakerResolver, speakerRoster } from "@/lib/cast-format";
 import { parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import type { GenerationEnd, GenerationInfo, ReplyReceipt, StopResult } from "@/lib/chat/generation-types";
@@ -40,16 +41,19 @@ import type { RoomSync } from "@/lib/chat/room-event-types";
 import { messageCost } from "@/lib/chat/pricing";
 import { BUBBLE_COLORS, LOREBOOK_FREE_ENTRIES, POINT_NAME, THINKING_EFFORTS, TRUNCATED_REFUND_CHARS } from "@/lib/config";
 import { chatOutputSettings, multiplierLabel, outputBaseTokens, outputTokenLimit } from "@/lib/model-output";
+import { currentStatusWindow, keepStatusWindow } from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
 import { cn } from "@/lib/utils";
 import { BranchDialog, DirectionDialog, FeedbackDialog, ModelRegenerateDialog, SceneImageConfirm } from "./chat-dialogs";
 import { ChatInput, type CostBreakdown } from "./chat-input";
 import { ChatMenu } from "./chat-menu";
 import { ImageViewer } from "./image-viewer";
-import { MessageBody } from "./message-body";
+import { SituationBody } from "./situation-body";
 import { MessageItem, type MessageActions, type RegenerateMode } from "./message-item";
+import { OpeningReply } from "./reply-segments";
 import { applyRoomSyncs } from "./room-sync";
 import { TEXT_SIZE_CLASS, useChatSettings } from "./settings-store";
+import { StatusWindowPanel } from "./status-window-panel";
 import { textOf, type ChatUIMessage, type ChatViewProps, type ImageRating, type MessageExtras, type RoomState } from "./types";
 import { useRoomEvents } from "./use-room-events";
 
@@ -128,6 +132,8 @@ function parseError(err: Error): ApiError | null {
 
 export function ChatView(props: ChatViewProps) {
   const { character } = props;
+  // 고정 상태창을 켠 작품만 답변 끝의 상태창 태그를 본문에서 뺀다 (끈 작품은 같은 모양의 글도 본문 그대로).
+  const statusWindowOn = Boolean(character.statusWindow);
   const router = useRouter();
   const settings = useChatSettings();
   const [room, setRoom] = useState(props.room);
@@ -200,6 +206,25 @@ export function ChatView(props: ChatViewProps) {
     () => (showImages ? bodyImageOptions(character.images, props.imagePrefixes, { imagesEnabled, multiImage }) : NO_BODY_IMAGES),
     [showImages, character.images, props.imagePrefixes, imagesEnabled, multiImage],
   );
+
+  // 인물 카드가 있는 작품: 말풍선마다 화자 표시를 읽어 이름·얼굴을 붙인다 (본인 이름이면 본인 말풍선, 명단에 없는 조연은 이름만).
+  // 얼굴은 이 방에서 볼 수 있는 에셋(잠긴 비공개 에셋 제외)만 쓴다. 인물 카드가 없는 작품은 넘기지 않아 화면이 이전과 같다.
+  const resolveSpeaker = useMemo(
+    () => (character.cast.length ? speakerResolver({ mainName: character.name, cast: character.cast, images: character.images }) : undefined),
+    [character.cast, character.name, character.images],
+  );
+  // 화자 표시를 읽을 명단 (인물 카드의 이름·별명과 캐릭터 본인). 말풍선·복사·대화 저장이 같은 명단으로 읽는다.
+  const roster = useMemo(() => speakerRoster(character.cast, character.name), [character.cast, character.name]);
+  // 첫 대사: 시작 설정이 첫 대사 화자를 정했으면 표시 없는 대사는 그 인물이고, 본인 이름 표시는 본인 얼굴로 그린다.
+  const openingSpeaker = props.opening.speaker;
+  const openingResolve = useMemo(() => {
+    if (!resolveSpeaker || !openingSpeaker) return resolveSpeaker;
+    const main = { name: character.name, imageUrl: character.images[0]?.url };
+    return (name: string) => resolveSpeaker(name) ?? main;
+  }, [resolveSpeaker, openingSpeaker, character.name, character.images]);
+  /** 말풍선 밖으로 나가는 글(대화 저장): 화자 표시를 `이름: ` 으로 */
+  const namedText = (text: string) =>
+    resolveSpeaker ? speakerMarkersToNames(text, (name) => resolveSpeaker(name)?.name ?? character.name, roster) : text;
 
   // ── 채팅방 설정 (낙관적 반영 → 서버 저장, 실패하면 되돌린다) ──────────
   const patchRoom = useCallback((patch: Partial<RoomState>, opts?: { local?: boolean }) => {
@@ -412,7 +437,7 @@ export function ChatView(props: ChatViewProps) {
       roomRef.current.inlineImages &&
       props.sceneImageCost !== null &&
       !stopped &&
-      Boolean(parseAssistantText(text).image);
+      Boolean(parseAssistantText(text, { statusWindow: statusWindowOn }).image);
     if (kind === "regenerate") {
       // 이전 답변의 장면 이미지는 대화에서 빠지고 앨범에 남는다.
       setExtras((e) => (e[id] ? { ...e, [id]: { ...e[id], attachments: [] } } : e));
@@ -618,12 +643,20 @@ export function ChatView(props: ChatViewProps) {
   const latestMeta = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === "assistant") {
-        const { meta } = parseAssistantText(textOf(messages[i]));
+        const { meta } = parseAssistantText(textOf(messages[i]), { statusWindow: statusWindowOn });
         if (meta.date || meta.location) return meta;
       }
     }
     return props.scenario ? { date: props.scenario.date, location: props.scenario.location } : {};
-  }, [messages, props.scenario]);
+  }, [messages, props.scenario, statusWindowOn]);
+
+  // 고정 상태창: 지금 보이는 답변들의 원문에서 값을 읽는다. 후보 바꾸기·다시 생성·분기·수정을 그대로 따라가고,
+  // 스트리밍 중에는 태그의 값이 하나씩 닫히는 대로 바뀐다. 답변이 빼먹은 항목은 앞 답변(없으면 시작 값)을 이어 보여 준다.
+  const statusWindow = hideContent ? null : character.statusWindow;
+  const statusValues = useMemo(
+    () => (statusWindow ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(textOf)) : null),
+    [statusWindow, messages],
+  );
 
   // ── 예상 차감 ────────────────────────────────────────────────────────
   const hasMemoryPass = props.passes.some((p) => p.kind === "memory_plus");
@@ -841,10 +874,16 @@ export function ChatView(props: ChatViewProps) {
 
   const handlers = {
     regenerate: (mode: RegenerateMode) => (mode === "again" ? doRegenerate() : setDialog({ kind: mode })),
-    edit: async (id: string, text: string) => {
+    edit: async (id: string, edited: string) => {
+      const target = messages.find((m) => m.id === id);
+      const before = textOf(target ?? { parts: [] });
+      // 수정 창에는 본문만 보이므로, 캐릭터 답변이면 원래 답변의 고정 상태창 태그를 끝에 다시 붙여 값이 사라지지 않게 한다.
+      const text = target?.role === "assistant" && statusWindowOn ? keepStatusWindow(edited, before) : edited;
       const res = await editMessage(room.id, id, text);
       if (!res.ok) return void toast.error(res.error);
-      const before = textOf(messages.find((m) => m.id === id) ?? { parts: [] });
+      // 고친 사용자 메시지의 단축어 기록을 받아 칩도 서버가 다시 생성할 때 쓰는 지시와 맞춘다.
+      const command = res.data.command;
+      if (command !== undefined) setExtras((e) => ({ ...e, [id]: { ...e[id], attachments: e[id]?.attachments ?? [], command } }));
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, parts: [{ type: "text", text }] } : m)));
       setVariants((v) => (v[id] ? { ...v, [id]: v[id].map((t) => (t === before ? text : t)) } : v));
     },
@@ -924,10 +963,13 @@ export function ChatView(props: ChatViewProps) {
     const userName = props.persona.name || "나";
     const lines = [`${character.name}${room.title ? ` · ${room.title}` : ""}`, `저장한 날: ${new Date().toLocaleString("ko-KR")}`, ""];
     if (props.opening.situation) lines.push(`[시작 상황]\n${props.opening.situation}`, "");
-    if (props.opening.firstMessage) lines.push(`${props.opening.speaker?.name ?? character.name}: ${props.opening.firstMessage}`, "");
+    if (props.opening.firstMessage) lines.push(`${props.opening.speaker?.name ?? character.name}: ${namedText(props.opening.firstMessage)}`, "");
     for (const m of messages) {
       const t = textOf(m);
-      lines.push(`${m.role === "user" ? userName : character.name}: ${m.role === "assistant" ? parseAssistantText(t).body : t}`, "");
+      lines.push(
+        `${m.role === "user" ? userName : character.name}: ${m.role === "assistant" ? namedText(parseAssistantText(t, { statusWindow: statusWindowOn }).body) : t}`,
+        "",
+      );
     }
     const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -953,7 +995,7 @@ export function ChatView(props: ChatViewProps) {
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
   const dialogId = dialog && "id" in dialog ? dialog.id : "";
   const dialogMessage = dialog?.kind === "image" ? messages.find((m) => m.id === dialogId) : undefined;
-  const dialogPhoto = dialogMessage ? parseAssistantText(textOf(dialogMessage)).meta.photo : undefined;
+  const dialogPhoto = dialogMessage ? parseAssistantText(textOf(dialogMessage), { statusWindow: statusWindowOn }).meta.photo : undefined;
   const freeModel = props.models.find((m) => m.cost === 0);
   const sceneCost = props.sceneImageCost ?? 0;
 
@@ -1009,6 +1051,8 @@ export function ChatView(props: ChatViewProps) {
         />
       </div>
 
+      {statusWindow && statusValues && <StatusWindowPanel statusWindow={statusWindow} values={statusValues} storageKey={room.id} />}
+
       {/* 메시지 영역 */}
       <div
         ref={scrollRef}
@@ -1041,23 +1085,21 @@ export function ChatView(props: ChatViewProps) {
               {props.opening.playGuide && <PlayGuide text={props.opening.playGuide} />}
               {props.opening.situation && (
                 <div className="rounded-xl bg-muted/60 px-4 py-3">
-                  <p className={cn("whitespace-pre-wrap italic text-muted-foreground", textSize)}>{props.opening.situation}</p>
+                  <SituationBody text={props.opening.situation} className={textSize} images={bodyImages} />
                 </div>
               )}
               {props.opening.firstMessage && (
-                <div className="flex gap-3">
-                  <AvatarImg
-                    src={props.opening.speaker ? props.opening.speaker.imageUrl : avatar}
-                    name={props.opening.speaker?.name ?? character.name}
-                    className="mt-0.5 size-9"
-                  />
-                  <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <span className="text-sm font-semibold">{props.opening.speaker?.name ?? character.name}</span>
-                    <div className={cn(!storyMode && "rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border")}>
-                      <MessageBody text={props.opening.firstMessage} className={textSize} images={bodyImages} />
-                    </div>
-                  </div>
-                </div>
+                <OpeningReply
+                  text={props.opening.firstMessage}
+                  // 시작 설정이 첫 대사 화자(인물 카드)를 정했으면 그 인물의 이름·얼굴로 그린다 (얼굴이 없으면 이름 첫 글자).
+                  name={props.opening.speaker?.name ?? character.name}
+                  avatarUrl={props.opening.speaker ? props.opening.speaker.imageUrl : avatar}
+                  storyMode={storyMode}
+                  textClassName={textSize}
+                  images={bodyImages}
+                  resolveSpeaker={openingResolve}
+                  speakerRoster={roster}
+                />
               )}
 
               {messages.map((m, i) => {
@@ -1078,6 +1120,7 @@ export function ChatView(props: ChatViewProps) {
                     textSizeClass={textSize}
                     bubbleClass={bubbleClass}
                     storyMode={storyMode}
+                  statusWindow={statusWindowOn}
                     streaming={isLast && busy && m.role === "assistant"}
                     busy={busy}
                     isLast={isLast && m.id === lastAssistantId}
@@ -1091,6 +1134,10 @@ export function ChatView(props: ChatViewProps) {
                     audio={audio?.id === m.id ? audio.state : "idle"}
                     actions={actions}
                     receipt={receipt?.messageId === m.id && receipt.text === text ? receipt.receipt : undefined}
+                    resolveSpeaker={resolveSpeaker}
+                    speakerRoster={roster}
+                    commands={character.commands}
+                    recordedCommand={extra?.command}
                   />
                 );
               })}
@@ -1107,6 +1154,7 @@ export function ChatView(props: ChatViewProps) {
                   textSizeClass={textSize}
                   bubbleClass={bubbleClass}
                   storyMode={storyMode}
+                  statusWindow={statusWindowOn}
                   streaming
                   busy
                   isLast={false}
@@ -1168,6 +1216,7 @@ export function ChatView(props: ChatViewProps) {
           bonusOnly={character.nonCommercial}
           image={canRequestImage ? { on: imageNext, cost: props.sceneImageCost ?? 0 } : null}
           onImageChange={setImageNext}
+          commands={character.commands}
         />
       )}
 

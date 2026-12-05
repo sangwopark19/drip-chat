@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { CastMember } from "@/db/schema";
-import { comparableDraft, storedCast, storedScenarios } from "@/app/(main)/character/stored-draft";
+import type { CastMember, CharacterImage } from "@/db/schema";
+import { comparableDraft, storedCast, storedImages, storedScenarios } from "@/app/(main)/character/stored-draft";
+import { MAIN_CAST_ID } from "@/lib/cast-assets";
 import { reviewText } from "@/lib/review";
 import {
   CAST_ALIAS_MAX,
@@ -24,6 +25,7 @@ import {
   emptyDraft,
   emptyScenario,
   publishRequirements,
+  pruneDraft,
   withFreshIds,
   type CharacterDraft,
   type DraftCastMember,
@@ -248,7 +250,8 @@ describe("인물 카드 저장 전 정리", () => {
     assert.equal(checked.ok, true);
     if (!checked.ok) return;
     assert.deepEqual(checked.data.cast, []);
-    assert.deepEqual(Object.keys(checked.data.scenarios[0]), ["id", "title", "situation", "firstMessage", "playGuide", "replySuggestions"]);
+    // 날짜·장소는 시작 설정마다 받는 값이다 (인물 카드와 무관). 인물 카드 키(castIds·firstSpeakerId)만 없으면 된다.
+    assert.deepEqual(Object.keys(checked.data.scenarios[0]), ["id", "title", "date", "location", "situation", "firstMessage", "playGuide", "replySuggestions"]);
     assert.deepEqual(storedCast(checked.data.cast, checked.data.images), []);
   });
 });
@@ -338,4 +341,79 @@ describe("인물 카드 불러오기·되살리기·비교", () => {
     assert.doesNotMatch(reviewText({ ...target, cast: [] }), /\[cast cards\]/);
     assert.equal(reviewText({ ...target, cast: [] }), reviewText({ ...target, cast: undefined }));
   });
+});
+
+describe("에셋 인물 분류 (castId)", () => {
+  const images = [
+    { id: "img0", url: "/files/a.png", emotion: "표지", code: "cover", castId: "a" },
+    { id: "img1", url: "/files/b.png", emotion: "웃음", code: "minjae", castId: "a" },
+    { id: "img2", url: "/files/c.png", emotion: "웃음", code: "me", castId: MAIN_CAST_ID },
+    { id: "img3", url: "/files/d.png", emotion: "화남", code: "gone", castId: "gone" },
+    { id: "img4", url: "/files/e.png", emotion: "놀람", code: "none" },
+  ];
+  const draft = () => fullDraft({ images: images.map((i) => ({ ...i })), cast: [member("a", "민재"), member("b", "서윤")] });
+
+  it("저장 전 정리가 지워진 인물을 가리키는 분류만 미분류로 되돌린다 (본인 분류·남은 인물은 그대로)", () => {
+    const pruned = pruneDraft(draft()).images;
+    assert.deepEqual(
+      pruned.map((i) => i.castId),
+      ["a", "a", MAIN_CAST_ID, undefined, undefined],
+    );
+    assert.equal("castId" in pruned[3], false);
+    // 인물을 지우면 그 인물로 분류한 에셋도 미분류가 된다.
+    const removed = pruneDraft({ ...draft(), cast: [member("b", "서윤")] }).images;
+    assert.deepEqual(
+      removed.map((i) => i.castId),
+      [undefined, undefined, MAIN_CAST_ID, undefined, undefined],
+    );
+  });
+
+  it("저장 모양: 대표 이미지는 분류를 남기지 않고, 다시 불러오면 분류가 그대로다", () => {
+    const stored = storedImages(pruneDraft(draft()).images);
+    assert.deepEqual(
+      stored.map((i) => i.castId),
+      [undefined, "a", MAIN_CAST_ID, undefined, undefined],
+    );
+    const loaded = draftFromCharacter({ ...draftSource(), images: stored });
+    assert.deepEqual(
+      loaded.images.map((i) => i.castId),
+      [undefined, "a", MAIN_CAST_ID, undefined, undefined],
+    );
+    const restored = draftFromUnknown(JSON.parse(JSON.stringify(loaded)));
+    assert.deepEqual(restored.images, loaded.images);
+    // 분류만 바꿔도 수정 등록의 '캐릭터 에셋' 변경으로 잡힌다.
+    const moved = { ...loaded, images: loaded.images.map((i) => (i.id === "img4" ? { ...i, castId: "b" } : i)) };
+    assert.deepEqual(changedFields(comparableDraft(loaded), comparableDraft(moved)), ["emotionImages"]);
+    assert.deepEqual(changedFields(comparableDraft(loaded), comparableDraft(draftFromCharacter({ ...draftSource(), images: stored }))), []);
+  });
+
+  it("캐릭터 불러오기는 분류를 새 인물 ID로 다시 잇는다 (본인 분류는 그대로)", () => {
+    const fresh = withFreshIds(pruneDraft(draft()));
+    const [minjae] = fresh.cast;
+    assert.deepEqual(
+      fresh.images.map((i) => i.castId),
+      [minjae.id, minjae.id, MAIN_CAST_ID, undefined, undefined],
+    );
+  });
+
+  function draftSource() {
+    return {
+      name: "청운고 학생회",
+      description: "학생회 이야기",
+      systemTemplate: "simulation",
+      systemPrompt: "청운고는 바닷가 언덕에 있다.",
+      details: {},
+      images: [] as CharacterImage[],
+      scenarios: [{ id: "s0", title: "기본 설정", situation: "학생회실.", firstMessage: '"왔어?"', date: "", location: "", playGuide: "", replySuggestions: [] }],
+      keywordBooks: [],
+      cast: [member("a", "민재"), member("b", "서윤")],
+      categoryId: "romance",
+      visibility: "public",
+      isAdult: false,
+      recommendedModel: "deepseek-v4-flash",
+      chatSettings: {},
+      isExclusive: false,
+      tags: ["학원"],
+    };
+  }
 });

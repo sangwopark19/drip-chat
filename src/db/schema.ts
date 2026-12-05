@@ -189,6 +189,11 @@ export type CharacterImage = {
   hidden?: boolean;
   /** 이미지 코드. AI가 답변 본문에 img:코드 를 쓰면 그 자리에 이 이미지를 보여준다 (lib/chat-markdown.ts) */
   code?: string;
+  /**
+   * 누구의 이미지인지 (lib/cast-assets.ts). 인물 카드 ID면 그 인물(대화에서 그 인물이 말할 때 얼굴), MAIN_CAST_ID면 캐릭터 본인,
+   * 없으면 미분류다. 인물에 분류한 이미지는 캐릭터 본인의 감정 이미지로 쓰지 않는다. jsonb 안의 키라 마이그레이션이 없다
+   */
+  castId?: string;
 };
 
 /**
@@ -196,7 +201,7 @@ export type CharacterImage = {
  * 칩 목록은 이전 문자열 항목(job·likes·dislikes·interests)과 키를 나눠, 이전 코드로 되돌려도 깨지지 않게 했다.
  */
 export type CharacterDetails = {
-  /** 캐릭터 정보 (300자) */
+  /** 캐릭터 정보 (1,000자). 캐릭터 페이지 작품 소개에 소개와 이어 보인다. AI에는 보내지 않는다 */
   info?: string;
   height?: string;
   weight?: string;
@@ -204,7 +209,10 @@ export type CharacterDetails = {
   interestTags?: string[];
   likeTags?: string[];
   dislikeTags?: string[];
-  /** 첫 대화 날짜·장소. 저장할 때 시작 상황마다 같은 값을 넣어 채팅 상태줄이 쓴다 */
+  /**
+   * 첫 대화 날짜·장소 (2026-10-30~12 형식). 지금은 시작 상황마다 저장하고(StartingScenario.date·location), 이 값은 기본 시작 설정 값을
+   * 그대로 둔다(이전 코드 호환). 날짜·장소 키가 없는 예전 임시 저장을 불러올 때 시작 설정을 채운다
+   */
   date?: string;
   location?: string;
   /**
@@ -230,7 +238,7 @@ export type StartingScenario = {
   situation: string;
   /** 캐릭터의 첫 대사 */
   firstMessage: string;
-  /** 시작 날짜/시간 표시 (2026-10-30부터 캐릭터 상세 정보의 날짜를 저장할 때 넣는다) */
+  /** 시작 날짜·시간 (AI 시작 시점, 첫 답변의 날짜·장소 칩). 2026-12부터 시작 설정마다 따로 정한다 */
   date: string;
   location: string;
   /** 사용자에게 보여주는 플레이 가이드 */
@@ -297,9 +305,24 @@ export type CharacterModelConfig = {
   models: ModelOutputSetting[];
 };
 
+/**
+ * 제작자 단축어 (lib/chat-commands.ts). 독자가 메시지 맨 앞에 /name을 붙여 보내면 그 답변에만 instruction을 특별 지시로 더한다.
+ * description은 독자의 "/" 목록에 보이고, instruction은 독자에게 보내지 않는다.
+ */
+export type CreatorCommand = { id: string; name: string; description: string; instruction: string };
+/** 고정 상태창 항목. hint는 AI에게 주는 값 규칙("0~100 숫자"·"HH:MM"), initial은 첫 장면에 보여 줄 시작 값 */
+export type StatusWindowField = { id: string; label: string; hint?: string; initial?: string };
+
+/** 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜면 답변마다 AI가 항목 값을 채워 대화 화면 위에 고정해 보여 준다 */
+export type StatusWindowConfig = { enabled: boolean; title?: string; fields: StatusWindowField[] };
+
 /** 제작자 권장 채팅 설정. modelConfig는 이 캐릭터 대화의 기본값이고, 사용자가 채팅 설정에서 바꿀 수 있다 */
 export type CharacterChatSettings = {
   modelConfig?: CharacterModelConfig;
+  /** 제작자 단축어 (최대 10개). 없으면 기본 단축어만 쓴다 */
+  commands?: CreatorCommand[];
+  /** 고정 상태창 (없거나 꺼져 있으면 프롬프트·화면이 이전과 같다) */
+  statusWindow?: StatusWindowConfig;
   /** 로어북 적용 개수: 사용자가 늘릴 수 있는 상한 (5~LOREBOOK_MAX_LIMIT) */
   lorebookMax?: number;
   /** 이번 사용자 메시지에서 일치한 항목을 먼저 적용한다. 이전 작품은 목록 순서가 기본이다. */
@@ -750,6 +773,13 @@ export type MessageMeta = {
   emotion?: string;
   /** 캐릭터가 사진을 보여 주는 장면일 때 사진 내용 ('사진 보기' 버튼으로 장면 이미지를 만든다) */
   photo?: string;
+  /** 사용자 메시지에 쓴 제작자 단축어 (보낼 때 서버가 남긴다). 단축어 이름이 바뀌거나 지워져도 기록·칩이 남는다 */
+  command?: { id: string; name: string };
+  /**
+   * 고정 상태창 값 (항목 ID → 값, 합쳐 300자 이내). 이 답변이 직접 쓴 값만 담는다(빠진 항목을 지어내지 않는다).
+   * 답변을 만들 때의 기록이라 후보 전환·수정은 반영하지 않는다. 화면은 본문의 태그를 다시 읽는다(lib/status-window.ts).
+   */
+  state?: Record<string, string>;
   /** 이 답변의 장면에 있는 인물 카드 이름 (상태 태그 cast 값을 명단 이름으로 맞춘 것). 다음 턴에 그 인물의 카드를 이어서 불러온다 */
   cast?: string[];
   /** 이 답변을 만들 때 프롬프트에 넣은 인물 카드 이름 (lib/ai/cast.ts selectCast) */

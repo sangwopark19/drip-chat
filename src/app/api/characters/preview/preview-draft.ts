@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { storedCast, storedScenarios } from "@/app/(main)/character/stored-draft";
 import { mainSpeakerName, scenarioOpening, type PromptCharacter, type PromptTurn } from "@/lib/ai/prompt";
+import { creatorCommands } from "@/lib/chat-commands";
 import { PREVIEW_CHAT_LIMIT, SCENARIOS_MAX } from "@/lib/config";
 import { templateShowsImages } from "@/lib/system-template";
 import type { CharacterDraft } from "@/lib/validation/character";
@@ -22,6 +23,11 @@ export const previewMessagesSchema = z
   .max(PREVIEW_CHAT_LIMIT * 2 + 2);
 
 export const previewScenarioIndexSchema = z.number().int().min(0).max(SCENARIOS_MAX - 1).catch(0);
+
+/** 채팅 테스트의 제작자 단축어: 저장 전 초안(checkDraft로 검증한 값)에서 쓸 수 있는 것만 (본 채팅과 같은 정리) */
+export function previewCommands(draft: CharacterDraft) {
+  return creatorCommands(draft.chatSettings);
+}
 
 export function previewTurns(messages: z.infer<typeof previewMessagesSchema>): PromptTurn[] {
   return messages.map((m) => ({

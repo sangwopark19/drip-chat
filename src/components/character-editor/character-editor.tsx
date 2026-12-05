@@ -7,6 +7,7 @@ import { DefaultChatTransport } from "ai";
 import { AlertCircle, ArrowLeft, EllipsisVertical, FileClock, FolderInput, Loader2, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { discardRevision, saveCharacter } from "@/app/(main)/character/actions";
+import { releaseEditorUploads } from "@/lib/actions/uploads";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -28,7 +29,7 @@ import {
   type DraftProblem,
   type EditorTab,
 } from "@/lib/validation/character";
-import { AssetTab } from "./asset-tab";
+import { AssetTab, dismissAssetUndo } from "./asset-tab";
 import { CastTab } from "./cast-tab";
 import { ConfirmDialog } from "./confirm-dialog";
 import { DetailsTab } from "./details-tab";
@@ -87,7 +88,7 @@ function tabSlice(d: CharacterDraft, tab: EditorTab) {
     case "profile":
       return JSON.stringify([d.name, d.description, d.images[0]?.url]);
     case "details":
-      return JSON.stringify([d.systemTemplate, d.systemPrompt, d.details, d.worldId]);
+      return JSON.stringify([d.systemTemplate, d.systemPrompt, d.details, d.chatSettings.statusWindow, d.worldId]);
     case "cast":
       // 이름·별명은 캐릭터 이름과 겹치면 안 되므로 캐릭터 이름도 함께 본다.
       return JSON.stringify([d.cast, d.name]);
@@ -192,6 +193,15 @@ export function CharacterEditor({
   const [confirmRepublish, setConfirmRepublish] = useState(false);
   const [revisionPrompt, setRevisionPrompt] = useState(Boolean(revision));
   const [restorePrompt, setRestorePrompt] = useState(Boolean(restore));
+
+  /** 이번 편집에서 초안에 한 번이라도 들어 있던 이미지 주소 (저장 뒤 뺀 이미지의 업로드 한도를 돌려줄 후보) */
+  const seenImagesRef = useRef(new Set<string>());
+  /** 지금 초안의 이미지 (저장 중에 새로 넣은 이미지는 돌려주지 않게) */
+  const currentImagesRef = useRef(draft.images);
+  useEffect(() => {
+    currentImagesRef.current = draft.images;
+    for (const image of draft.images) seenImagesRef.current.add(image.url);
+  }, [draft.images]);
 
   const draftJson = useMemo(() => JSON.stringify(draft), [draft]);
   const dirty = draftJson !== savedJson;
@@ -302,6 +312,7 @@ export function CharacterEditor({
         return false;
       }
       const { id, mode: savedMode, reviewStatus, exclusiveSince, updatedAt: nextVersion } = res.data;
+      releaseDroppedImages(sent);
       setBaseUpdatedAt(nextVersion);
       setCharacterId(id);
       setSavedJson(sentJson);
@@ -342,6 +353,19 @@ export function CharacterEditor({
       savingRef.current = false;
       setSaving(null);
     }
+  }
+
+  /**
+   * 저장한 초안에 없는 이미지(올렸다 뺀 업로드 등)를 서버에 알린다. 오늘 올렸고 저장된 캐릭터·임시 저장 내역 등 어디서도 쓰지 않는
+   * 내 업로드만 서버가 지우고 하루 업로드 한도를 돌려준다(lib/upload-quota.ts). 지운 파일을 되살리지 않게 「되돌리기」 알림을 먼저 닫는다.
+   */
+  function releaseDroppedImages(saved: CharacterDraft) {
+    dismissAssetUndo();
+    const kept = new Set([...saved.images, ...currentImagesRef.current].map((i) => i.url));
+    const dropped = [...seenImagesRef.current].filter((url) => !kept.has(url));
+    if (!dropped.length) return;
+    for (const url of dropped) seenImagesRef.current.delete(url);
+    void releaseEditorUploads(dropped).catch(() => undefined);
   }
 
   /** 하단 「완료」: 필수 항목 검사 → (처음 공개 등록이면 심사 안내 / 공개 중이면 업데이트 버전 확인) → 등록 */

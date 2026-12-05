@@ -1,19 +1,23 @@
 import { createUIMessageStreamResponse, streamText, toUIMessageStream, type ModelMessage } from "ai";
 import { z } from "zod";
 import { findUtilityChatModel } from "@/lib/ai/models";
-import { buildSystemPrompt, buildTurnContext, contextPlacement, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
+import { applyShortcut, buildSystemPrompt, buildTurnContext, contextPlacement, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
+import { statusWindowReserveTokens } from "@/lib/ai/status-window-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
+import { parseCommand } from "@/lib/chat-commands";
+import { fillPlaceholders } from "@/lib/chat-format";
 import { previewLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection";
 import { DEFAULT_OUTPUT_MULTIPLIER, PREVIEW_CHAT_LIMIT } from "@/lib/config";
 import { characterOutputFor } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
+import { activeStatusWindow, withStatusWindowOpening } from "@/lib/status-window";
 import { canPreview, checkDraft } from "@/lib/validation/character";
 import { loadPreviewWorld } from "@/lib/worlds/linked";
-import { previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
+import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
 
 /*
  * 캐릭터 제작 화면의 "채팅 테스트".
@@ -80,8 +84,16 @@ export async function POST(req: Request) {
 
   const userName = current.name.trim() || "사용자";
   const names = { user: userName, char: draft.name };
-  const { scenario, images, character, cast, opening } = previewSetup(draft, scenarioIndex, names);
-  const history: PromptTurn[] = opening ? [{ role: "assistant", content: opening }, ...turns] : turns;
+  const setup = previewSetup(draft, scenarioIndex, names);
+  const { scenario, images, character, cast } = setup;
+  // 고정 상태창도 본 채팅처럼 적용한다: 첫 장면 끝의 시작 값 태그, 답변 끝 태그 지시, 태그 몫의 출력 여유.
+  const statusWindow = draft.chatSettings.statusWindow;
+  const opening = withStatusWindowOpening(setup.opening, statusWindow, (t) => fillPlaceholders(t, names));
+  // 단축어는 본 채팅과 같은 함수로 푼다: 명령을 빼고 마지막 메시지의 지시를 특별 지시로 붙인다 (제작자 단축어는 이 초안의 것).
+  const commands = previewCommands(draft);
+  if (last && parseCommand(last.content, commands).multiple) return errorResponse("단축어는 한 메시지에 하나만 쓸 수 있어요");
+  const shortcut = applyShortcut(opening ? [{ role: "assistant", content: opening }, ...turns] : turns, commands);
+  const history: PromptTurn[] = shortcut.turns;
 
   // 제작자 권장 출력량이 있으면 실제 대화처럼 적용해 본다 (테스트 모델 기준, 생각은 끈다).
   const multiplier = characterOutputFor(draft.chatSettings.modelConfig, model.id)?.outputLevel ?? DEFAULT_OUTPUT_MULTIPLIER;
@@ -100,6 +112,8 @@ export async function POST(req: Request) {
     scenario,
     fromStart: true,
     mainName: draft.name,
+    // 상태창을 켠 작품은 캐릭터 답변에서 태그를 뺀 글로 로어북 키워드를 찾는다 (본 채팅과 같다).
+    statusWindow: Boolean(activeStatusWindow(statusWindow)),
   });
   const system = buildSystemPrompt({
     character,
@@ -108,6 +122,7 @@ export async function POST(req: Request) {
     persona: { name: userName, description: "" },
     replyChars,
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
+    statusWindow,
     castPlacement: settings.castPlacement,
     castCards: settings.systemCards,
   });
@@ -118,6 +133,7 @@ export async function POST(req: Request) {
     history,
     appliedLore: settings.appliedLore,
     castCards: settings.contextCards,
+    turnInstruction: shortcut.instruction,
   });
 
   const modelMessages: ModelMessage[] = withFormatReminder(history, images, {
@@ -125,6 +141,7 @@ export async function POST(req: Request) {
     placement: contextPlacement(model.id),
     replyChars,
     characterPrompt: character.systemPrompt,
+    statusWindow,
     cast,
     speakerMarkers: true,
   }).map((t) => ({ role: t.role, content: t.content }));
@@ -140,7 +157,7 @@ export async function POST(req: Request) {
     // 요청 본문의 메시지는 user·assistant만 받으므로 system은 서버가 만든 턴 문맥뿐이다.
     allowSystemInMessages: true,
     providerOptions: veniceOptions({ thinking: "none", model }),
-    maxOutputTokens: replyMaxTokens({ model, multiplier, thinking: "none" }),
+    maxOutputTokens: replyMaxTokens({ model, multiplier, thinking: "none", reserve: statusWindowReserveTokens(model.id, statusWindow) }),
     temperature: 0.9,
     abortSignal: req.signal,
     // 스트림 중간 오류면 onError 뒤 사용량 없는 onEnd가 다시 온다. 원가는 한 번만 남긴다.

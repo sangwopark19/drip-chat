@@ -1,4 +1,5 @@
 import type { CastMember, CharacterImage, StartingScenario } from "@/db/schema";
+import { castFaceImage } from "@/lib/cast-assets";
 
 /*
  * 인물 카드가 답변 글에 남기는 두 가지 표시 (서버·클라이언트 공용, 순수 함수).
@@ -226,7 +227,7 @@ export function parseSpeakerMarkers(text: string, roster?: SpeakerRoster | null)
   return found ? segments : [{ text }];
 }
 
-/** 화자 표시를 뺀 본문 (글자 수 계산·미리보기·복사용). 표시만 있던 줄은 줄째 뺀다. roster는 parseSpeakerMarkers와 같다 */
+/** 화자 표시를 뺀 본문 (글자 수 계산·미리보기·소설 모드용). 표시만 있던 줄은 줄째 뺀다. roster는 parseSpeakerMarkers와 같다 */
 export function stripSpeakerMarkers(text: string, roster?: SpeakerRoster | null) {
   if (!text.includes("@")) return text;
   const known = rosterKeys(roster);
@@ -278,6 +279,143 @@ export function withSpeaker(text: string, name: string, roster?: SpeakerRoster |
     .join("\n");
 }
 
+/** 글 안에 화자 표시가 하나라도 있는지 (코드 블록 안은 보지 않는다). roster는 parseSpeakerMarkers와 같다 */
+export function hasSpeakerMarker(text: string, roster?: SpeakerRoster | null) {
+  if (!text.includes("@")) return false;
+  const known = rosterKeys(roster);
+  let fenced = false;
+  for (const line of text.split("\n")) {
+    const fence = FENCE_RE.test(line);
+    if (fence) fenced = !fenced;
+    if (!fenced && !fence && marksIn(line, known).length) return true;
+  }
+  return false;
+}
+
+/*
+ * 말풍선 렌더러용 표시 고정.
+ * 렌더러는 마크다운으로 나눈 글 노드를 읽는데, 노드 끝은 줄 끝이 아니다(`@민재@ *지문*`의 글 노드는 "@민재@ "에서 끝난다).
+ * 그래서 표시인지는 마크다운으로 나누기 전에 줄 전체로 parseSpeakerMarkers와 같은 규칙(명단 포함)으로 정하고,
+ * 표시로 읽힌 골뱅이 쌍만 보이지 않는 경계 글자(사용자 영역 문자)로 바꿔 둔다. 렌더러는 이 경계 글자만 화자로 읽는다.
+ * 메일 주소·@아이디처럼 표시가 아닌 골뱅이는 그대로 글자로 남는다.
+ */
+const MARK_OPEN = "\uE000";
+const MARK_CLOSE = "\uE001";
+const ENCODED_MARK_RE = /\uE000([^\uE000\uE001\n]*)\uE001[ \t]*/g;
+const CODE_SPAN_RE = /(`+)[^`\n]*?\1/g;
+
+/** 줄 안의 인라인 코드(`…`) 범위. 그 안의 골뱅이는 표시로 바꾸지 않는다 (코드 글자는 그대로 보여야 한다) */
+function codeSpans(line: string) {
+  if (!line.includes("`")) return [];
+  return [...line.matchAll(CODE_SPAN_RE)].map((m) => [m.index, m.index + m[0].length] as const);
+}
+
+/** 화자 표시로 읽히는 `@이름@`만 렌더러용 경계 글자로 바꾼다 (뒤 공백은 그대로 둔다: 지문·대사 나누기가 이전과 같게) */
+export function encodeSpeakerMarks(text: string, roster?: SpeakerRoster | null) {
+  if (!text.includes("@")) return text;
+  const known = rosterKeys(roster);
+  let fenced = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      const fence = FENCE_RE.test(line);
+      if (fence) fenced = !fenced;
+      if (fenced || fence) return line;
+      const spans = codeSpans(line);
+      const marks = marksIn(line, known).filter((m) => !spans.some(([a, b]) => m.index >= a && m.index < b));
+      if (!marks.length) return line;
+      let out = "";
+      let last = 0;
+      for (const mark of marks) {
+        const close = line.indexOf("@", mark.index + 1) + 1;
+        out += `${line.slice(last, mark.index)}${MARK_OPEN}${mark.name}${MARK_CLOSE}`;
+        last = close;
+      }
+      return out + line.slice(last);
+    })
+    .join("\n");
+}
+
+/**
+ * 글 조각을 글자와 화자 표시로 나눈다 (말풍선 렌더러가 마크다운 글 노드를 읽을 때 쓴다).
+ * encodeSpeakerMarks로 고정한 표시만 읽는다. 표시 바로 뒤 같은 줄의 공백은 표시와 함께 뗀다. 표시가 없으면 [text] 그대로다.
+ */
+export function splitSpeakerMarks(text: string): (string | { speaker: string })[] {
+  if (!text.includes(MARK_OPEN)) return [text];
+  const out: (string | { speaker: string })[] = [];
+  let last = 0;
+  for (const m of text.matchAll(ENCODED_MARK_RE)) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push({ speaker: m[1] });
+    last = m.index + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/** 경계 글자로 고정한 표시를 원래 `@이름@`으로 되돌린다 (렌더러가 글자로 내보내야 하는 자리에서 쓴다) */
+export function decodeSpeakerMarks(text: string) {
+  return text.includes(MARK_OPEN) ? text.replace(/\uE000([^\uE000\uE001\n]*)\uE001/g, "@$1@") : text;
+}
+
+const PARTIAL_MARK_RE = new RegExp(`(^|[^\\p{L}\\p{N}_.])@(?:[^@\\s"“”<>*][^@\\n"“”<>*]{0,${SPEAKER_NAME_MAX - 1}})?$`, "u");
+
+/** 스트리밍 중 본문 끝에 아직 덜 온 화자 표시(@민, @민재)가 글자로 깜빡이지 않게 뗀다 (닫힌 표시는 그대로 둔다) */
+export function dropPartialSpeakerMarker(text: string) {
+  return text.replace(PARTIAL_MARK_RE, "$1");
+}
+
+/**
+ * 화자 표시를 `이름: ` 으로 바꾼 본문 (복사·대화 저장·기억 요약·추천 답장·장면 이미지 묘사용).
+ * 말풍선 밖으로 나가는 글은 표시를 그대로 보이지 않되, 누가 한 말인지는 남긴다(요약 모델이 화자를 뒤바꾸지 않게).
+ * - `*지문* @민재@ "어디 가?"` → `*지문* 민재: "어디 가?"`
+ * - 표시만 있는 줄은 지우고 다음 줄(빈 줄 건너뜀) 앞에 이름을 붙인다.
+ * - rename: 모델이 쓴 이름(별명일 수도 있다)을 보여 줄 이름으로 바꾼다 (공식 이름). 코드 블록 안은 그대로다.
+ * - roster: 작품의 화자 명단(speakerRoster). 화면과 같은 표시만 이름으로 바꾸게 화면에 넘기는 명단과 같은 것을 넘긴다.
+ */
+export function speakerMarkersToNames(
+  text: string,
+  rename: (name: string) => string = (name) => name,
+  roster?: SpeakerRoster | null,
+) {
+  if (!text.includes("@")) return text;
+  const known = rosterKeys(roster);
+  let fenced = false;
+  let pending: string | undefined;
+  const lines: string[] = [];
+  for (const line of text.split("\n")) {
+    const fence = FENCE_RE.test(line);
+    if (fence) fenced = !fenced;
+    const marks = fenced || fence ? [] : marksIn(line, known);
+    if (!marks.length) {
+      if (pending !== undefined && line.trim() && !fenced && !fence) {
+        const indent = line.slice(0, line.length - line.trimStart().length);
+        lines.push(`${indent}${rename(pending)}: ${line.trimStart()}`);
+        pending = undefined;
+      } else lines.push(line);
+      continue;
+    }
+    pending = undefined;
+    let out = line.slice(0, marks[0].index);
+    marks.forEach((mark, i) => {
+      const chunk = line.slice(mark.end, marks[i + 1]?.index ?? line.length);
+      if (chunk.trim()) out += `${rename(mark.name)}: ${chunk}`;
+      else if (i === marks.length - 1) pending = mark.name;
+    });
+    if (out.trim()) lines.push(pending === undefined ? out : out.trimEnd());
+  }
+  return lines.join("\n");
+}
+
+/**
+ * 인물 카드가 있는 작품의 답변 글을 모델·요약에 넘길 글로: 화자 표시를 `공식 이름: ` 으로 바꾼다.
+ * 인물 카드가 없는 작품(빈 명단)은 글을 그대로 돌려준다.
+ */
+export function castNamedText(text: string, cast: readonly Named[] | null | undefined, mainName?: string | null) {
+  if (!cast?.length) return text;
+  return speakerMarkersToNames(text, (name) => findCastMember(cast, name)?.name ?? name.trim(), speakerRoster(cast, mainName));
+}
+
 export type ResolvedSpeaker = {
   /** 화면에 보일 이름. 카드가 있는 인물은 별명으로 불려도 늘 공식 이름이다 */
   name: string;
@@ -287,14 +425,30 @@ export type ResolvedSpeaker = {
   imageUrl?: string;
 };
 
-/** 화자 이름(모델이 쓴 그대로)을 인물 카드로 찾는다. 카드에 없으면 이름만 돌려준다 */
-export function resolveCastSpeaker(
-  speaker: string,
-  cast: readonly Pick<CastMember, "id" | "name" | "aliases" | "imageId">[],
-  images: readonly Pick<CharacterImage, "id" | "url">[] = [],
-): ResolvedSpeaker {
+type SpeakerCast = readonly Pick<CastMember, "id" | "name" | "aliases" | "imageId">[];
+type SpeakerImages = readonly Pick<CharacterImage, "id" | "url" | "castId">[];
+
+/**
+ * 화자 이름(모델이 쓴 그대로)을 인물 카드로 찾는다. 카드에 없으면 이름만 돌려준다.
+ * 얼굴은 카드에 고른 얼굴, 없으면 그 인물로 분류한 에셋이다(castFaceImage). images에 없는 에셋(잠긴 비공개 에셋)은 쓰지 않는다.
+ */
+export function resolveCastSpeaker(speaker: string, cast: SpeakerCast, images: SpeakerImages = []): ResolvedSpeaker {
   const member = findCastMember(cast, speaker);
   if (!member) return { name: speaker.trim() };
-  const imageUrl = member.imageId ? images.find((i) => i.id === member.imageId)?.url : undefined;
+  const imageUrl = castFaceImage(member, images)?.url;
   return { name: member.name, memberId: member.id, ...(imageUrl ? { imageUrl } : {}) };
+}
+
+/**
+ * 대화 화면의 화자 찾기: 캐릭터 본인 이름이면 null(본인 말풍선: 감정 얼굴), 인물 카드면 그 인물, 명단에 없는 조연은 이름만.
+ * 같은 이름을 여러 번 찾으므로 결과를 기억한다.
+ */
+export function speakerResolver(input: { mainName: string; cast: SpeakerCast; images: SpeakerImages }) {
+  const main = castKey(input.mainName);
+  const memo = new Map<string, ResolvedSpeaker | null>();
+  return (speaker: string): ResolvedSpeaker | null => {
+    const key = castKey(speaker);
+    if (!memo.has(key)) memo.set(key, !key || key === main ? null : resolveCastSpeaker(speaker, input.cast, input.images));
+    return memo.get(key)!;
+  };
 }

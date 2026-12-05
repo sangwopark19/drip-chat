@@ -232,14 +232,15 @@ export async function saveCharacter(
   const notifyUpdate = isUpdate && Boolean(opts.update?.notify) && visibility === "public" && !becamePublic;
   const publishedAt = firstPublicAt(existing?.publishedAt ?? null, publish && visibility === "public", now);
 
+  const scenarios = storedScenarios(draft.scenarios, draft.details);
   const values = {
     name: draft.name,
     description: draft.description,
     systemTemplate: draft.systemTemplate,
     systemPrompt: draft.systemPrompt,
-    details: storedDetails(draft.details),
+    details: storedDetails(draft.details, scenarios[0] ?? { date: "", location: "" }),
     images: storedImages(draft.images),
-    scenarios: storedScenarios(draft.scenarios, draft.details),
+    scenarios,
     keywordBooks: storedKeywordBooks(draft.keywordBooks),
     cast: storedCast(draft.cast, draft.images),
     worldId: draft.worldId,

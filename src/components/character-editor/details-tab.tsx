@@ -16,6 +16,7 @@ import { DRAFT_LIMITS, type DraftDetails } from "@/lib/validation/character";
 import { AiGenerateButton } from "./ai-generate-button";
 import { ChipInput } from "./chip-input";
 import { BoxedTextarea, InfoTip, InputBox, RequiredMark } from "./field";
+import { StatusWindowCard } from "./status-window-card";
 import { SystemTemplateDialog } from "./system-template-dialog";
 import { hasProblem, type TabProps } from "./types";
 
@@ -37,7 +38,7 @@ function GuidelineLink() {
 }
 
 type TagKey = "jobs" | "interestTags" | "likeTags" | "dislikeTags";
-type TextKey = "height" | "weight" | "date" | "location";
+type TextKey = "height" | "weight";
 
 const TAG_FIELDS: { key: TagKey; label: string; placeholder: string }[] = [
   { key: "jobs", label: "직업", placeholder: "직업을 입력해 주세요" },
@@ -46,7 +47,7 @@ const TAG_FIELDS: { key: TagKey; label: string; placeholder: string }[] = [
   { key: "dislikeTags", label: "싫어하는 것", placeholder: "싫어하는 것을 입력해 주세요" },
 ];
 
-/** 자동 생성 결과를 입력 한도에 맞춘다 */
+/** 자동 생성 결과를 입력 한도에 맞춘다. 날짜·장소는 시작 상황 탭의 값이라 따로 돌려준다 */
 function sanitizeDetails(raw: DraftDetails | undefined): Partial<DraftDetails> {
   if (!raw || typeof raw !== "object") return {};
   const out: Partial<DraftDetails> = {};
@@ -203,6 +204,8 @@ export function DetailsTab({ draft, update, problems, onOpenCast, characterId }:
         </div>
       )}
 
+      <StatusWindowCard draft={draft} update={update} problems={problems} />
+
       <DetailsCard draft={draft} update={update} problems={problems} />
 
       <SystemTemplateDialog
@@ -215,7 +218,10 @@ export function DetailsTab({ draft, update, problems, onOpenCast, characterId }:
   );
 }
 
-/** 「상세 정보」 접힘 카드: AI 답변에 쓰지 않는 프로필 정보 */
+/**
+ * 「상세 정보」 접힘 카드: 작품 소개에 보이는 프로필 정보. AI에는 보내지 않는다.
+ * 날짜·장소는 AI에 전달되는 값이라 2026-12부터 시작 상황 탭에서 시작 설정마다 받는다(scenario-start-fields.tsx).
+ */
 function DetailsCard({ draft, update }: TabProps) {
   const [open, setOpen] = useState(false);
   const details = draft.details;
@@ -237,7 +243,7 @@ function DetailsCard({ draft, update }: TabProps) {
           <span className="flex min-w-0 flex-col gap-1">
             <span className="text-[15px] font-semibold">상세 정보</span>
             <span className="whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
-              {"캐릭터의 상세 정보는 AI 답변에 영향을 끼치지 않으며,\n입력하지 않은 정보는 빈칸으로 보여져요"}
+              {"캐릭터 소개 화면에서 유저에게 보여 주는 정보예요.\nAI에는 전달되지 않고, 입력하지 않은 항목은 보이지 않아요"}
             </span>
           </span>
           <ChevronDown className={cn("mt-1 size-5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
@@ -245,9 +251,12 @@ function DetailsCard({ draft, update }: TabProps) {
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-5 border-t border-border px-4 pb-4 pt-4">
         <div className="flex flex-col gap-2">
-          <Label htmlFor="detail-info" className="text-sm font-semibold">
-            캐릭터 정보
-          </Label>
+          <div className="flex flex-col gap-0.5">
+            <Label htmlFor="detail-info" className="text-sm font-semibold">
+              캐릭터 정보
+            </Label>
+            <p className="text-xs text-muted-foreground">캐릭터 페이지의 작품 소개에서 소개 글 아래에 이어서 보여요</p>
+          </div>
           <InputBox count={details.info?.length ?? 0} max={DRAFT_LIMITS.detailInfo}>
             <BoxedTextarea
               id="detail-info"
@@ -290,23 +299,20 @@ function DetailsCard({ draft, update }: TabProps) {
           </div>
         ))}
 
-        <TextField id="detail-date" label="날짜" value={details.date} placeholder="날짜를 입력해 주세요" onChange={(v) => setText("date", v)} />
-        <TextField
-          id="detail-location"
-          label="장소"
-          value={details.location}
-          placeholder="장소를 입력해 주세요"
-          onChange={(v) => setText("location", v)}
-        />
-
         <AiGenerateButton
           kind="details"
           draft={draft}
           disabledReason={blankBasics ? "이름·소개·프롬프트를 먼저 입력해 주세요" : undefined}
           successMessage="상세 정보를 자동 생성했어요"
           onResult={({ details: generated }) => {
-            const next = sanitizeDetails(generated);
-            if (Object.keys(next).length) update((d) => ({ details: { ...d.details, ...next } }));
+            const { date, location, ...next } = sanitizeDetails(generated);
+            update((d) => ({
+              details: { ...d.details, ...next },
+              // 자동 생성한 첫 대화 날짜·장소는 비어 있는 기본 시작 설정에만 넣는다.
+              scenarios: d.scenarios.map((s, i) =>
+                i === 0 ? { ...s, date: s.date?.trim() ? s.date : (date ?? s.date), location: s.location?.trim() ? s.location : (location ?? s.location) } : s,
+              ),
+            }));
           }}
           className="h-10 w-full"
         />

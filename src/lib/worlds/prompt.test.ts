@@ -235,6 +235,7 @@ describe("등록 심사 글", () => {
     keywordBooks: own,
     creatorComment: "",
     isAdult: false,
+    chatSettings: {},
   };
 
   test("연결한 세계관의 설정 글과 로어북을 함께 심사한다", () => {
