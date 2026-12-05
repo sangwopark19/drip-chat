@@ -16,8 +16,11 @@ export function isCompressibleType(type: string) {
   return COMPRESSIBLE.has(type);
 }
 
-/** 움직이는 PNG(acTL 청크가 IDAT보다 앞)·WebP(VP8X 애니메이션 표시 또는 ANIM 청크)인지. 앞부분 바이트만 보면 된다 */
-export function isAnimatedImage(bytes: Uint8Array, type: string) {
+/**
+ * 움직이는 PNG(acTL 청크가 IDAT보다 앞)·WebP(VP8X 애니메이션 표시 또는 ANIM 청크)인지. 보통 앞부분 바이트만 보면 된다.
+ * PNG는 IDAT 앞 청크(메타데이터)가 받은 바이트보다 길면 판단할 수 없어 null을 돌려준다. 그때는 파일 전체로 다시 본다.
+ */
+export function isAnimatedImage(bytes: Uint8Array, type: string): boolean | null {
   const ascii = (at: number, text: string) => [...text].every((c, i) => bytes[at + i] === c.charCodeAt(0));
   if (type === "image/png") {
     // 8바이트 서명 뒤 청크: [길이 4][종류 4][데이터][CRC 4]
@@ -28,7 +31,7 @@ export function isAnimatedImage(bytes: Uint8Array, type: string) {
       if (ascii(at + 4, "IDAT") || ascii(at + 4, "IEND")) return false;
       at += 12 + length;
     }
-    return false;
+    return null;
   }
   if (type === "image/webp") {
     if (!ascii(0, "RIFF") || !ascii(8, "WEBP")) return false;

@@ -50,6 +50,14 @@ describe("움직이는 이미지 찾기 (isAnimatedImage)", () => {
     assert.equal(isAnimatedImage(bytes(png, chunk("IHDR", 13), chunk("IDAT", 4)), "image/png"), false);
   });
 
+  it("IDAT 앞 메타데이터가 받은 앞부분보다 길면 판단하지 않는다 (null)", () => {
+    const size = 70_000;
+    const big = [(size >>> 24) & 0xff, (size >>> 16) & 0xff, (size >>> 8) & 0xff, size & 0xff, ..."iTXt".split("").map((c) => c.charCodeAt(0))];
+    const full = bytes(png, chunk("IHDR", 13), big, new Array(size).fill(0), [0, 0, 0, 0], chunk("acTL", 8), chunk("IDAT", 4));
+    assert.equal(isAnimatedImage(full, "image/png"), true);
+    assert.equal(isAnimatedImage(full.slice(0, 64 * 1024), "image/png"), null);
+  });
+
   it("WebP는 VP8X 애니메이션 표시나 ANIM 청크가 있으면 움직이는 WebP다", () => {
     const header = (fourcc: string, flags: number) => bytes("RIFF", [0, 0, 0, 0], "WEBP", fourcc, [10, 0, 0, 0], [flags, 0, 0, 0]);
     assert.equal(isAnimatedImage(header("VP8X", 0x02), "image/webp"), true);
