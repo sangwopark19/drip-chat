@@ -88,7 +88,8 @@ export async function POST(req: Request) {
   const { scenario, images, character, cast } = setup;
   // 고정 상태창도 본 채팅처럼 적용한다: 첫 장면 끝의 시작 값 태그, 답변 끝 태그 지시, 태그 몫의 출력 여유.
   const statusWindow = draft.chatSettings.statusWindow;
-  const opening = withStatusWindowOpening(setup.opening, statusWindow, (t) => fillPlaceholders(t, names));
+  // 시작 값 출처를 정한 항목은 고른 시작 설정의 날짜·시간·장소를 쓴다 (본 채팅과 같다).
+  const opening = withStatusWindowOpening(setup.opening, statusWindow, (t) => fillPlaceholders(t, names), scenario);
   // 단축어는 본 채팅과 같은 함수로 푼다: 명령을 빼고 마지막 메시지의 지시를 특별 지시로 붙인다 (제작자 단축어는 이 초안의 것).
   const commands = previewCommands(draft);
   if (last && parseCommand(last.content, commands).multiple) return errorResponse("단축어는 한 메시지에 하나만 쓸 수 있어요");

@@ -2,6 +2,7 @@
 
 import { UserRound } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { firstSpeakerOptions } from "@/lib/cast-format";
 import { isCustomTemplate } from "@/lib/system-template";
 import { cn } from "@/lib/utils";
 import type { CharacterDraft, DraftScenario } from "@/lib/validation/character";
@@ -11,6 +12,7 @@ import { Field } from "./field";
  * 시작 상황 탭의 시작 설정마다 고르는 「시작 장면 등장인물」과 「첫 대사 화자」.
  * 인물 카드(등장인물 탭)가 있는 작품에만 보인다. 고른 인물의 카드는 대화를 시작할 때 먼저 불러오고(lib/ai/cast.ts의 opening),
  * 첫 대사 화자는 첫 대사 말풍선의 이름·얼굴과 모델에 보내는 첫 장면의 화자 표시가 된다.
+ * 첫 대사 화자는 캐릭터 본인과 이 시작 설정의 시작 장면 등장인물 중에서만 고른다(firstSpeakerOptions). 장면에서 빼면 화자도 비운다.
  */
 
 /** Radix Select는 빈 값을 받지 않는다 */
@@ -54,9 +56,12 @@ export function ScenarioCastField({
   }
 
   function setSpeaker(value: string) {
-    if (value === MAIN_SPEAKER) return onChange({ castIds: idsOf(present), firstSpeakerId: undefined });
-    onChange({ castIds: idsOf(new Set([...present, value])), firstSpeakerId: value });
+    if (value === MAIN_SPEAKER || !present.has(value)) return onChange({ castIds: idsOf(present), firstSpeakerId: undefined });
+    onChange({ castIds: idsOf(present), firstSpeakerId: value });
   }
+
+  // 첫 대사 화자 후보: 캐릭터 본인 + 시작 장면 등장인물 (이름 있는 카드)
+  const speakerOptions = firstSpeakerOptions(scenario, members);
 
   // 시뮬레이션·커스텀 작품은 캐릭터 이름이 작품 제목일 수 있어, 화자를 정하지 않으면 화자 표시를 붙이지 않는다.
   const narrated = draft.systemTemplate === "simulation" || isCustomTemplate(draft.systemTemplate);
@@ -102,7 +107,11 @@ export function ScenarioCastField({
       <Field
         label="첫 대사 화자"
         htmlFor={`scenario-speaker-${scenario.id}`}
-        description="첫 대사를 말하는 인물이에요. 고르면 첫 대사 말풍선에 그 인물의 이름과 얼굴이 보여요"
+        description={
+          speakerOptions.length
+            ? "첫 대사를 말하는 인물이에요. 고르면 첫 대사 말풍선에 그 인물의 이름과 얼굴이 보여요"
+            : "첫 대사를 말하는 인물이에요. 위에서 시작 장면 등장인물을 고르면 그 인물도 고를 수 있어요"
+        }
       >
         <Select value={speaker?.id ?? MAIN_SPEAKER} onValueChange={setSpeaker}>
           <SelectTrigger id={`scenario-speaker-${scenario.id}`} className="w-full data-[size=default]:h-10">
@@ -110,7 +119,7 @@ export function ScenarioCastField({
           </SelectTrigger>
           <SelectContent position="popper">
             <SelectItem value={MAIN_SPEAKER}>{mainLabel}</SelectItem>
-            {members.map((m) => (
+            {speakerOptions.map((m) => (
               <SelectItem key={m.id} value={m.id}>
                 {m.name.trim()}
               </SelectItem>

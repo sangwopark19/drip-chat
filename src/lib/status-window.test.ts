@@ -9,12 +9,15 @@ import {
   initialStatusWindow,
   keepStatusWindow,
   readStatusWindow,
+  splitStartDateTime,
   statusWindowChars,
   statusWindowKey,
   statusWindowReserveChars,
   statusWindowTag,
   STATUS_WINDOW_LIMITS,
   stripStatusWindow,
+  suggestedStatusSource,
+  withStatusWindowOpening,
 } from "@/lib/status-window";
 
 const config: StatusWindowConfig = {
@@ -339,5 +342,79 @@ describe("상태창 태그 만들기", () => {
     const chars = statusWindowReserveChars(config);
     assert.equal(chars >= STATUS_WINDOW_LIMITS.values + statusWindowTag(window).length - 4, true);
     assert.equal(chars < STATUS_WINDOW_LIMITS.values + 100, true);
+  });
+});
+
+describe("시작 값 출처 (시작 설정의 날짜·시간·장소)", () => {
+  const sourced: StatusWindowConfig = {
+    enabled: true,
+    fields: [
+      { id: "day", label: "날짜", initial: "12월 1일 월요일", source: "date" },
+      { id: "time", label: "시간", initial: "07:00", source: "time" },
+      { id: "place", label: "장소", initial: "기숙사 현관", source: "location" },
+      { id: "love", label: "호감도", initial: "30" },
+    ],
+  };
+
+  it("시작 날짜·시간 한 칸을 날짜 부분과 시간 부분으로 나눈다", () => {
+    assert.deepEqual(splitStartDateTime("12월 3일 정오"), { date: "12월 3일", time: "정오" });
+    assert.deepEqual(splitStartDateTime("3월 2일 오후 4시"), { date: "3월 2일", time: "오후 4시" });
+    assert.deepEqual(splitStartDateTime("2026.03.02 16:00"), { date: "2026.03.02", time: "16:00" });
+    assert.deepEqual(splitStartDateTime("월요일, 늦은 밤"), { date: "월요일", time: "늦은 밤" });
+    assert.deepEqual(splitStartDateTime("개학 첫날 아침 8시 반쯤"), { date: "개학 첫날", time: "아침 8시 반쯤" });
+    assert.deepEqual(splitStartDateTime("오후 4시"), { date: "", time: "오후 4시" });
+    // 시간 낱말이 없으면 모두 날짜다 (낱말 안에 붙은 '밤'은 나누지 않는다)
+    assert.deepEqual(splitStartDateTime("어느 겨울밤"), { date: "어느 겨울밤", time: "" });
+    assert.deepEqual(splitStartDateTime("늦은 가을"), { date: "늦은 가을", time: "" });
+    assert.deepEqual(splitStartDateTime(""), { date: "", time: "" });
+  });
+
+  it("고른 시작 설정의 값을 시작 값으로 쓰고, 없는 값은 직접 적은 값을 쓴다", () => {
+    const start = { date: "12월 3일 정오", location: "학원 옥상" };
+    const window = activeStatusWindow(sourced, undefined, start)!;
+    assert.deepEqual(initialStatusWindow(window), { day: "12월 3일", time: "정오", place: "학원 옥상", love: "30" });
+    // 시작 설정에 시간이 없으면 직접 적은 시간을 쓴다
+    const noTime = activeStatusWindow(sourced, undefined, { date: "12월 3일", location: "" })!;
+    assert.deepEqual(initialStatusWindow(noTime), { day: "12월 3일", time: "07:00", place: "기숙사 현관", love: "30" });
+    // 시작 설정을 넘기지 않으면 직접 적은 값 (출처가 없는 이전 설정과 같다)
+    assert.deepEqual(initialStatusWindow(activeStatusWindow(sourced)!), {
+      day: "12월 1일 월요일",
+      time: "07:00",
+      place: "기숙사 현관",
+      love: "30",
+    });
+  });
+
+  it("첫 장면 태그와 첫 화면 값이 같은 시작 설정 값을 쓴다", () => {
+    const start = { date: "12월 3일 정오", location: "학원 옥상" };
+    assert.equal(
+      withStatusWindowOpening("첫 장면", sourced, undefined, start),
+      '첫 장면\n<hud 날짜="12월 3일" 시간="정오" 장소="학원 옥상" 호감도="30"/>',
+    );
+    assert.deepEqual(currentStatusWindow(activeStatusWindow(sourced, undefined, start)!, []), {
+      day: "12월 3일",
+      time: "정오",
+      place: "학원 옥상",
+      love: "30",
+    });
+  });
+
+  it("출처가 없는 항목은 시작 설정을 넘겨도 이전과 같다", () => {
+    assert.equal(withStatusWindowOpening("첫 장면", config, undefined, { date: "1월 1일 밤", location: "집" }), withStatusWindowOpening("첫 장면", config));
+  });
+
+  it("{{user}}·{{char}}도 바꾸고, 모르는 출처는 직접 입력으로 본다", () => {
+    const fill = (t: string) => t.replaceAll("{{user}}", "민준");
+    const window = activeStatusWindow(sourced, fill, { date: "", location: "{{user}}의 집" })!;
+    assert.equal(initialStatusWindow(window).place, "민준의 집");
+    const odd = { enabled: true, fields: [{ id: "a", label: "날짜", initial: "x", source: "weather" }] } as unknown as StatusWindowConfig;
+    assert.equal(activeStatusWindow(odd, undefined, { date: "1일" })!.fields[0].initial, "x");
+  });
+
+  it("프리셋의 날짜·시간·장소 항목은 출처를 미리 고른다", () => {
+    assert.equal(suggestedStatusSource("날짜"), "date");
+    assert.equal(suggestedStatusSource("시간"), "time");
+    assert.equal(suggestedStatusSource("현재 위치"), "location");
+    assert.equal(suggestedStatusSource("호감도"), undefined);
   });
 });

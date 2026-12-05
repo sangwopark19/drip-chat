@@ -70,8 +70,14 @@ export async function listRooms(userId: string) {
       characterIsAdult: characters.isAdult,
       characterCreatorId: characters.creatorId,
       characterReviewStatus: characters.reviewStatus,
-      /** 인물 카드가 있는 작품인지 (미리보기에서 화자 표시 @이름@ 을 걷어낸다) */
-      characterHasCast: sql<boolean>`jsonb_array_length(${characters.cast}) > 0`,
+      /**
+       * 인물 카드의 이름·별명만 (미리보기에서 화자 표시 @이름@ 을 말풍선과 같은 명단으로 걷어낸다). 카드가 없으면 null.
+       * 카드 본문(인물 설정·말투 …)은 읽지 않는다.
+       */
+      characterSpeakers: sql<{ name: string; aliases: string[] | null }[] | null>`(
+        select jsonb_agg(jsonb_build_object('name', c->'name', 'aliases', c->'aliases'))
+        from jsonb_array_elements(${characters.cast}) as c
+      )`,
       // 고정 상태창 설정 (켠 작품만 미리보기에서 상태창 태그를 뺀다)
       characterStatusWindow: sql<StatusWindowConfig | null>`${characters.chatSettings}->'statusWindow'`,
       lastMessageAt: chatRooms.lastMessageAt,

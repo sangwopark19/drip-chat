@@ -27,6 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { characterUpdates } from "@/db/schema";
 import { publicCast } from "@/lib/cast-format";
+import { publicUpdates } from "@/lib/character-updates";
 import { POINT_NAME } from "@/lib/config";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
 import { compactNumber, formatDate } from "@/lib/format";
@@ -312,14 +313,15 @@ async function CharacterProfile({
   );
 }
 
-/** 최근 수정 등록 기록 (투킷 '업데이트 버전 확인'의 제작자 코멘트) */
+/** 최근 수정 등록 기록 (투킷 '업데이트 버전 확인'의 제작자 코멘트). 세계관 연결만 바꾼 기록은 독자에게 보이지 않는다(publicUpdates) */
 async function recentUpdates(characterId: string): Promise<CharacterUpdateItem[]> {
-  return db
+  const rows = await db
     .select({ id: characterUpdates.id, fields: characterUpdates.fields, comment: characterUpdates.comment, createdAt: characterUpdates.createdAt })
     .from(characterUpdates)
     .where(eq(characterUpdates.characterId, characterId))
     .orderBy(desc(characterUpdates.createdAt))
-    .limit(5);
+    .limit(20);
+  return publicUpdates(rows, 5);
 }
 
 function CharacterRow({ title, href, items }: { title: string; href?: string; items: CharacterCardData[] }) {

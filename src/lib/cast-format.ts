@@ -93,6 +93,18 @@ export function openingCast<T extends Pick<CastMember, "id">>(
   return { members: cast.filter((m) => ids.has(m.id)), ...(speaker ? { speaker } : {}) };
 }
 
+/**
+ * 시작 상황 탭 「첫 대사 화자」로 고를 수 있는 인물: 그 시작 설정의 시작 장면 등장인물 중 이름 있는 인물 카드(명단 순서).
+ * 캐릭터 본인(화자를 정하지 않음)은 늘 고를 수 있다. 첫 대사 화자는 장면 인물에 늘 들어 있어(openingCast) 고른 화자도 목록에 남고,
+ * 장면에서 빼면 화자도 함께 비운다(제작 화면). 저장할 때는 지워진 인물 카드를 가리키는 화자만 뺀다(pruneDraft).
+ */
+export function firstSpeakerOptions<T extends Pick<CastMember, "id" | "name">>(
+  scenario: Pick<StartingScenario, "castIds" | "firstSpeakerId"> | null | undefined,
+  cast: readonly T[],
+): T[] {
+  return openingCast(scenario, cast).members.filter((m) => m.name.trim());
+}
+
 /** 캐릭터 소개 화면에 보여 주는 항목: 이름·한 줄 역할·얼굴 이미지 ID뿐이다 (카드 본문·별명·키워드는 제작자 프롬프트라 내보내지 않는다) */
 export type PublicCastMember = Pick<CastMember, "id" | "name" | "role" | "imageId">;
 
@@ -405,6 +417,25 @@ export function speakerMarkersToNames(
     if (out.trim()) lines.push(pending === undefined ? out : out.trimEnd());
   }
   return lines.join("\n");
+}
+
+/**
+ * 대화 저장(텍스트)의 메시지 한 덩어리. 줄마다 말한 사람이 한 번만 보이게 한다.
+ * - 화자 표시가 없는 글: 지금처럼 `기본 이름: 본문` 한 덩어리.
+ * - 화자 표시가 있는 글: 메시지 앞에 기본 이름을 다시 붙이지 않고 조각마다 줄을 나눈다.
+ *   대사 조각은 `이름: 대사`, 표시 없는 지문 조각은 이름 없이 그대로 둔다(지문은 누구의 대사도 아니다).
+ *   예) `*문이 열린다.* @한별@ "어서 와!" @서준@ "또 왔네."` → `*문이 열린다.*` / `한별: "어서 와!"` / `서준: "또 왔네."`
+ * rename·roster는 speakerMarkersToNames와 같다.
+ */
+export function speakerTranscript(
+  text: string,
+  fallbackName: string,
+  rename: (name: string) => string = (name) => name,
+  roster?: SpeakerRoster | null,
+) {
+  const segments = parseSpeakerMarkers(text, roster);
+  if (!segments.some((s) => s.speaker !== undefined)) return `${fallbackName}: ${text}`;
+  return segments.map((s) => (s.speaker !== undefined ? `${rename(s.speaker)}: ${s.text}` : s.text)).join("\n");
 }
 
 /**

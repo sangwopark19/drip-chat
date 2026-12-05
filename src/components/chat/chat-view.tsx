@@ -33,7 +33,7 @@ import {
 } from "@/app/(main)/chat/actions";
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
-import { speakerMarkersToNames, speakerResolver, speakerRoster } from "@/lib/cast-format";
+import { speakerResolver, speakerRoster, speakerTranscript } from "@/lib/cast-format";
 import { parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import type { GenerationEnd, GenerationInfo, ReplyReceipt, StopResult } from "@/lib/chat/generation-types";
@@ -222,9 +222,14 @@ export function ChatView(props: ChatViewProps) {
     const main = { name: character.name, imageUrl: character.images[0]?.url };
     return (name: string) => resolveSpeaker(name) ?? main;
   }, [resolveSpeaker, openingSpeaker, character.name, character.images]);
-  /** 말풍선 밖으로 나가는 글(대화 저장): 화자 표시를 `이름: ` 으로 */
-  const namedText = (text: string) =>
-    resolveSpeaker ? speakerMarkersToNames(text, (name) => resolveSpeaker(name)?.name ?? character.name, roster) : text;
+  /**
+   * 대화 저장의 캐릭터 쪽 메시지 한 덩어리: 화자 표시가 있으면 조각마다 `이름: 대사`(메시지 앞에 이름을 다시 붙이지 않는다),
+   * 없으면 `기본 이름: 본문`. 인물 카드가 없는 작품은 이전과 같다.
+   */
+  const transcriptOf = (text: string, fallbackName: string) =>
+    resolveSpeaker
+      ? speakerTranscript(text, fallbackName, (name) => resolveSpeaker(name)?.name ?? character.name, roster)
+      : `${fallbackName}: ${text}`;
 
   // ── 채팅방 설정 (낙관적 반영 → 서버 저장, 실패하면 되돌린다) ──────────
   const patchRoom = useCallback((patch: Partial<RoomState>, opts?: { local?: boolean }) => {
@@ -963,11 +968,11 @@ export function ChatView(props: ChatViewProps) {
     const userName = props.persona.name || "나";
     const lines = [`${character.name}${room.title ? ` · ${room.title}` : ""}`, `저장한 날: ${new Date().toLocaleString("ko-KR")}`, ""];
     if (props.opening.situation) lines.push(`[시작 상황]\n${props.opening.situation}`, "");
-    if (props.opening.firstMessage) lines.push(`${props.opening.speaker?.name ?? character.name}: ${namedText(props.opening.firstMessage)}`, "");
+    if (props.opening.firstMessage) lines.push(transcriptOf(props.opening.firstMessage, props.opening.speaker?.name ?? character.name), "");
     for (const m of messages) {
       const t = textOf(m);
       lines.push(
-        `${m.role === "user" ? userName : character.name}: ${m.role === "assistant" ? namedText(parseAssistantText(t, { statusWindow: statusWindowOn }).body) : t}`,
+        m.role === "user" ? `${userName}: ${t}` : transcriptOf(parseAssistantText(t, { statusWindow: statusWindowOn }).body, character.name),
         "",
       );
     }

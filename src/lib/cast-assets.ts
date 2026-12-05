@@ -140,3 +140,24 @@ export function imagesForMember<T extends Classified>(images: readonly T[], memb
     .sort((a, b) => a.rank - b.rank || a.index - b.index)
     .map((e) => e.image);
 }
+
+/**
+ * 인물 카드 「얼굴 이미지」 고르기에서 이미지마다 붙이는 주인 이름표. 누구의 이미지인지 보여 주어 다른 인물의 얼굴을 잘못 고르지 않게 한다.
+ * 대표 이미지(0번)는 「대표」, 이 인물로 분류한 이미지는 「이 인물」, 다른 인물·캐릭터 본인으로 분류한 이미지는 그 이름, 미분류는 없음.
+ * 이름 없는 인물 카드를 가리키면 「인물 N」(명단 번호)으로 쓴다.
+ */
+export function faceOwnerLabel(
+  image: Classified,
+  index: number,
+  memberId: string,
+  cast: readonly Pick<CastMember, "id" | "name">[],
+  mainName: string,
+): string | undefined {
+  if (index === 0) return "대표";
+  if (!image.castId) return undefined;
+  if (image.castId === memberId) return "이 인물";
+  if (image.castId === MAIN_CAST_ID) return mainName.trim() || "캐릭터 본인";
+  const at = cast.findIndex((m) => m.id === image.castId);
+  if (at < 0) return undefined;
+  return cast[at].name.trim() || `인물 ${at + 1}`;
+}

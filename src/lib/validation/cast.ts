@@ -9,6 +9,7 @@ import {
   CAST_ROLE_MAX,
   CHARACTER_NAME_MAX,
 } from "@/lib/config";
+import { withJosa } from "@/lib/josa";
 
 /*
  * 인물 카드 입력 규칙. 제작 화면의 '등장인물' 탭(입력 중 바로 표시)과 초안 스키마(저장 검사)가 같은 함수를 쓴다.
@@ -111,4 +112,51 @@ export function castProblems(cast: readonly CastDraftMember[], mainName = "", im
     problems.push({ index: CAST_MAX, field: "name", message: `등장인물은 최대 ${CAST_MAX}명까지 만들 수 있어요.` });
   }
   return problems;
+}
+
+/** 안내만 하는 메모 (저장을 막지 않는다) */
+export type CastNote = { index: number; field: "name" | "aliases"; message: string };
+
+const ONE_HANGUL = /^[가-힣]$/;
+
+/**
+ * 이름·별명이 다른 인물(또는 캐릭터 본인)의 이름·별명 안에 들어 있을 때의 안내 (예: '윤'과 '윤서'). 저장은 막지 않는다.
+ * 대화에서 인물을 찾을 때는 긴 이름부터 찾고 찾은 자리는 가리며(lib/ai/cast.ts findCastMentions), 한 글자 한글 이름은
+ * 뒤가 비었거나 조사·호칭이 붙을 때만 찾는다. 똑같은 이름은 castProblems가 막으므로 여기서는 보지 않는다.
+ * 짧은 쪽 카드에 알리고, 짧은 쪽이 캐릭터 본인이면 긴 쪽 카드에 알린다. 같은 인물의 이름·별명끼리는 보지 않는다.
+ */
+export function castOverlapNotes(cast: readonly CastDraftMember[], mainName = "", imageIds?: ReadonlySet<string>): CastNote[] {
+  type Term = { key: string; text: string; owner: number; field: "name" | "aliases"; ownerName: string };
+  const terms: Term[] = [];
+  const main = mainName.trim();
+  if (castKey(main)) terms.push({ key: castKey(main), text: main, owner: -1, field: "name", ownerName: "캐릭터 본인" });
+  cast.forEach((m, index) => {
+    if (isEmptyCastMember(m, imageIds)) return;
+    const name = m.name.trim();
+    if (castKey(name)) terms.push({ key: castKey(name), text: name, owner: index, field: "name", ownerName: name });
+    for (const alias of m.aliases) {
+      const text = alias.trim();
+      if (castKey(text)) terms.push({ key: castKey(text), text, owner: index, field: "aliases", ownerName: name || `인물 ${index + 1}` });
+    }
+  });
+  const notes: CastNote[] = [];
+  const seen = new Set<string>();
+  for (const short of terms) {
+    for (const long of terms) {
+      if (short.owner === long.owner || long.key.length <= short.key.length || !long.key.includes(short.key)) continue;
+      const target = short.owner >= 0 ? short : long;
+      const whose = long.owner === -1 ? "캐릭터 이름" : long.field === "name" ? `${long.ownerName}의 이름` : `${long.ownerName}의 별명`;
+      const one = ONE_HANGUL.test(short.key)
+        ? ` 한 글자 이름 ${withJosa(`'${short.text}'`, "은")} 뒤에 조사나 호칭이 붙을 때(${withJosa(short.text, "이")}, ${short.text} 선배)만 찾아요.`
+        : "";
+      const message =
+        `${short.owner === -1 ? "캐릭터 이름 " : ""}${withJosa(`'${short.text}'`, "가")} ${whose} '${long.text}' 안에 들어 있어요. ` +
+        `대화에서는 더 긴 이름 ${withJosa(`'${long.text}'`, "를")} 먼저 찾고, 그 자리의 ${withJosa(`'${short.text}'`, "은")} 따로 세지 않아요.${one}`;
+      const id = `${target.owner}|${target.field}|${message}`;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      notes.push({ index: target.owner, field: target.field, message });
+    }
+  }
+  return notes;
 }

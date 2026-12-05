@@ -178,6 +178,7 @@ export async function buildChatContext(opts: BuildOptions) {
   // 프롬프트 확장(custom_plus)은 캐릭터 이미지를 쓰지 않아 첫 장면 감정도 이미지 라벨에서 고르지 않는다.
   // 인물 카드가 있는 작품은 첫 장면의 상태 태그에 시작 장면 등장인물을 넣고 첫 대사에 화자 표시를 붙인다 (소설 모드는 화자 표시를 쓰지 않는다).
   // 고정 상태창을 켠 캐릭터는 첫 장면 끝에 시작 값 태그를 붙여, 모델이 첫 답변부터 그 형식과 값을 이어 간다.
+  // 시작 값 출처를 정한 항목은 이 방이 고른 시작 설정의 날짜·시간·장소를 쓴다(화면의 첫 상태창과 같다).
   const opening = withStatusWindowOpening(
     scenarioOpening(scenario, names, templateShowsImages(opts.character.systemTemplate) ? opts.character.images : [], {
       cast: opts.character.cast,
@@ -186,6 +187,7 @@ export async function buildChatContext(opts: BuildOptions) {
     }),
     opts.statusWindow,
     (t) => fillPlaceholders(t, names),
+    scenario,
   );
   if (opening && start === 0) turns.unshift({ role: "assistant", content: opening });
 

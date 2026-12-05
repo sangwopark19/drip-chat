@@ -209,10 +209,10 @@ export type CastSelectInput = {
   sceneCast?: readonly string[] | null;
   /** 캐릭터 본인 이름: 인물 이름과 겹치는 자리를 먼저 가린다 */
   mainName?: string;
-  budget?: Partial<CastBudget>;
-  priority?: readonly CastReason[];
   /** 고정 상태창을 켠 작품인가. 켰으면 로어북처럼 캐릭터 답변 끝의 상태창 태그를 빼고 이름·키워드를 찾는다 */
   statusWindow?: boolean;
+  budget?: Partial<CastBudget>;
+  priority?: readonly CastReason[];
 };
 
 /**
