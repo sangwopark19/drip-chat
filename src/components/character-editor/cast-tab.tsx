@@ -393,8 +393,9 @@ export function CastTab({ draft, update, problems }: TabProps) {
                                 type="button"
                                 onClick={() => patch(member.id, { imageId: img.id })}
                                 aria-pressed={member.imageId === img.id}
-                                aria-label={`${img.emotion.trim() || (n === 0 ? "대표 이미지" : `에셋 ${n + 1}`)}${owner && n > 0 ? ` (${mine ? "이 인물" : `${owner}의 이미지`})` : ""}${img.hidden ? " (비공개)" : ""} 고르기`}
-                                title={owner && n > 0 && !mine ? `${owner}의 이미지` : undefined}
+                                // 대표 이미지의 감정 라벨은 '표지'라 「표지 고르기」로 읽혀 작품 표지를 바꾸는 버튼처럼 보였다. 얼굴만 고른다는 것을 이름에 담는다.
+                                aria-label={`얼굴로 고르기: ${n === 0 ? "대표 이미지" : img.emotion.trim() || `에셋 ${n + 1}`}${owner && n > 0 ? ` (${mine ? "이 인물" : `${owner}의 이미지`})` : ""}${img.hidden ? " (비공개)" : ""}`}
+                                title={n === 0 ? "대표 이미지를 이 인물의 얼굴로 써요 (작품 표지는 바뀌지 않아요)" : owner && !mine ? `${owner}의 이미지` : undefined}
                                 className={cn(
                                   "relative size-14 shrink-0 overflow-hidden rounded-xl border-2 transition-colors",
                                   member.imageId === img.id ? "border-primary" : "border-transparent hover:border-border",

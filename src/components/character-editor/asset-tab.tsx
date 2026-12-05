@@ -88,8 +88,6 @@ export function AssetTab({
   const [selecting, setSelecting] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
-  /** 「대표 이미지로 설정」을 고른 에셋의 ID. 작품 표지가 바뀌는 일이라 확인을 한 번 더 받는다(인물 지정 메뉴 옆에서 잘못 누르기 쉽다) */
-  const [coverCandidate, setCoverCandidate] = useState<string | null>(null);
   /** 인물별 거르기(전체·본인·인물·미분류)와 검색어 */
   const [owner, setOwner] = useState<string>(ALL_ASSETS);
   const [query, setQuery] = useState("");
@@ -266,13 +264,9 @@ export function AssetTab({
     }));
   }
 
-  function makeMain(id: string) {
-    if (draft.images.findIndex((img) => img.id === id) <= 0) return;
-    update((d) => {
-      const index = d.images.findIndex((img) => img.id === id);
-      return index > 0 ? { images: promoteToMain(d.images, index) } : {};
-    });
-    toast.success("대표 이미지로 설정됐어요", { description: "원래 대표 이미지는 에셋으로 옮겼어요" });
+  function makeMain(index: number) {
+    update((d) => ({ images: promoteToMain(d.images, index) }));
+    toast.success("대표 이미지로 설정됐어요");
   }
 
   async function copyCode(code: string) {
@@ -612,7 +606,7 @@ export function AssetTab({
                         {!isMain && (
                           <>
                             <DropdownMenuSeparator />
-                            <DropdownMenuItem onSelect={() => setCoverCandidate(image.id)}>
+                            <DropdownMenuItem onSelect={() => makeMain(index)}>
                               <Crown /> 대표 이미지로 설정
                             </DropdownMenuItem>
                           </>
@@ -745,17 +739,6 @@ export function AssetTab({
         confirmLabel="삭제"
         destructive
         onConfirm={bulkRemove}
-      />
-      <ConfirmDialog
-        open={coverCandidate !== null}
-        onOpenChange={(open) => !open && setCoverCandidate(null)}
-        title="이 에셋을 대표 이미지로 바꿀까요?"
-        description="대표 이미지는 작품 목록·소개 화면의 표지로 보여요. 지금 대표 이미지는 에셋으로 옮겨져요."
-        confirmLabel="대표 이미지로 바꾸기"
-        onConfirm={() => {
-          if (coverCandidate) makeMain(coverCandidate);
-          setCoverCandidate(null);
-        }}
       />
       <EmotionDrawer
         open={emotionImage !== undefined}
