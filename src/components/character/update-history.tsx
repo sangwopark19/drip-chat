@@ -1,15 +1,10 @@
 import { History } from "lucide-react";
+import { publicUpdateFieldNames, type CharacterUpdateItem } from "@/lib/character-updates";
 import { formatDate } from "@/lib/format";
-import { UPDATE_FIELD_LABELS } from "@/lib/validation/character";
 
-export type CharacterUpdateItem = { id: string; fields: string[]; comment: string; createdAt: Date };
+export type { CharacterUpdateItem } from "@/lib/character-updates";
 
-/** 바뀐 항목 키를 화면 이름으로 (모르는 키는 뺀다) */
-function fieldNames(fields: string[]) {
-  return fields.flatMap((f) => (f in UPDATE_FIELD_LABELS ? [UPDATE_FIELD_LABELS[f as keyof typeof UPDATE_FIELD_LABELS]] : []));
-}
-
-/** 프로필의 최근 업데이트 기록 (공개 중인 캐릭터의 수정 등록, character_updates) */
+/** 프로필의 최근 업데이트 기록 (공개 중인 캐릭터의 수정 등록, character_updates). updates는 publicUpdates로 거른 기록이다 */
 export function UpdateHistory({ updates }: { updates: CharacterUpdateItem[] }) {
   if (!updates.length) return null;
   return (
@@ -19,7 +14,7 @@ export function UpdateHistory({ updates }: { updates: CharacterUpdateItem[] }) {
       </h2>
       <ol className="flex flex-col gap-3">
         {updates.map((u) => {
-          const names = fieldNames(u.fields);
+          const names = publicUpdateFieldNames(u.fields);
           return (
             <li key={u.id} className="flex flex-col gap-0.5 text-sm">
               <span className="text-xs text-muted-foreground">{formatDate(u.createdAt)}</span>
