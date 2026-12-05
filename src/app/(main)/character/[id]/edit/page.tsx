@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { CharacterEditor } from "@/components/character-editor/character-editor";
+import { CharacterEditorSession } from "@/components/character-editor/editor-session";
 import { EditorSkeleton } from "@/components/character-editor/editor-skeleton";
 import { getCharacter } from "@/lib/queries/characters";
 import { requireUser } from "@/lib/session";
@@ -36,7 +36,9 @@ async function EditCharacterEditor({ params, searchParams }: PageProps<"/charact
   const live = draftFromCharacter(character);
 
   return (
-    <CharacterEditor
+    <CharacterEditorSession
+      // 같은 경로에서 다른 임시 저장 내역을 열면 새 편집 세션으로 (링크로 다시 들어올 때도 새로 시작한다, editor-session.tsx)
+      sessionKey={snapshot && typeof query.draft === "string" ? query.draft : ""}
       mode="edit"
       characterId={character.id}
       status={character.status}
