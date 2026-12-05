@@ -150,14 +150,11 @@ export function PreviewChat({
 
   // 고정 상태창: 본 채팅과 같은 패널을 같은 규칙(답변 원문의 태그, 없으면 앞 답변·시작 값)으로 보여 준다.
   const statusConfig = draft.chatSettings.statusWindow;
-  const statusWindow = useMemo(
-    () => activeStatusWindow(statusConfig, (t) => fillPlaceholders(t, { user: names.user, char: names.char })),
-    [statusConfig, names.user, names.char],
-  );
-  const statusValues = useMemo(
-    () => (statusWindow ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText)) : null),
-    [statusWindow, messages],
-  );
+  // 매 렌더에 다시 계산한다 (항목 수·답변 수가 작아 가볍다. 직접 메모하면 React Compiler 메모와 겹쳐 린트가 막는다).
+  const statusWindow = activeStatusWindow(statusConfig, (t) => fillPlaceholders(t, { user: names.user, char: names.char }));
+  const statusValues = statusWindow
+    ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))
+    : null;
 
   useEffect(() => {
     const el = scrollRef.current;
