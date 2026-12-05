@@ -66,6 +66,9 @@ const requestSchema = z.object({
           title: loose(DRAFT_LIMITS.scenarioTitle),
           situation: loose(DRAFT_LIMITS.situation),
           firstMessage: loose(DRAFT_LIMITS.firstMessage),
+          // 시작 설정마다 정한 시작 날짜·장소 (이전 화면은 보내지 않는다)
+          date: loose(DRAFT_LIMITS.detailShort).optional(),
+          location: loose(DRAFT_LIMITS.detailShort).optional(),
         }),
       )
       .max(SCENARIOS_MAX)

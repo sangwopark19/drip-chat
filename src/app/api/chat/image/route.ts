@@ -18,6 +18,7 @@ import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { activeStatusWindow } from "@/lib/status-window";
 
 // 참조 편집 → 대체 편집 모델 → 텍스트 생성까지 이어질 수 있어 넉넉히 둔다.
 export const maxDuration = 300;
@@ -84,7 +85,9 @@ export async function POST(req: Request) {
     return Response.json({ skipped: true });
   }
   try {
-    const { meta, body: scene, image: inline } = parseAssistantText(msg.content);
+    const { meta, body: scene, image: inline } = parseAssistantText(msg.content, {
+      statusWindow: Boolean(activeStatusWindow(character.chatSettings?.statusWindow)),
+    });
     // 성인 장면은 참조 편집 모델(노출을 검열한다)을 거치지 않고 성인 장면 모델로 바로 그린다.
     const editModels = explicit ? [] : await sceneEditModels();
     const reference = editModels.length ? pickReferenceImage(character.images, meta.emotion) : null;

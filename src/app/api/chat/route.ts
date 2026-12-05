@@ -181,6 +181,7 @@ export async function POST(req: Request) {
   const sceneImages = room.imagesEnabled && !character.nonCommercial;
   // 제작자가 켠 고정 상태창 (없거나 꺼져 있으면 프롬프트·출력 상한·저장이 모두 이전과 같다)
   const statusWindow = character.chatSettings?.statusWindow;
+  const statusWindowOn = Boolean(activeStatusWindow(statusWindow));
 
   /** 출력량 확인 → 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
   const prepareReply = async () => {
@@ -298,7 +299,7 @@ export async function POST(req: Request) {
   /** 답변 저장과 답변 뒤 차감 정산 (생성 기록을 끝내는 트랜잭션 안에서). 차감 내역을 돌려준다 */
   const persist = async (tx: Executor, text: string, end: SaveEnd) => {
     // 인물 카드가 있는 작품만 상태 태그의 장면 인물(cast)과 이번에 불러온 카드(castLoaded)를 남긴다. 없는 작품의 meta는 지금과 같다.
-    const parsed = parseAssistantText(text, { cast: character.cast });
+    const parsed = parseAssistantText(text, { cast: character.cast, statusWindow: statusWindowOn });
     const answer = parsed.body;
     const meta = character.cast.length ? { ...parsed.meta, castLoaded } : parsed.meta;
     // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
@@ -312,11 +313,12 @@ export async function POST(req: Request) {
       model,
       multiplier: output.multiplier,
       thinking: output.thinking,
-      // 고정 상태창 태그 몫은 받지 않는다 (본문 글자 수에도 들어가지 않는다).
-      usage: usageWithoutStatusWindow(end.usage, text, model.id),
+      // 상태창을 켠 작품이면 다 쓴 고정 상태창 태그 몫은 받지 않는다 (출력 상한에 더 열어 둔 몫까지, 본문 글자 수에도 들어가지 않는다).
+      usage: usageWithoutStatusWindow(end.usage, text, model.id, statusWindow),
       text,
       images: bodyImages,
       speakerMarkers: character.cast.length > 0,
+      statusWindow: statusWindowOn,
       speakerRoster: speakerRoster(character.cast, character.name),
       truncated: end.truncated,
       prepaid: { total: price.total, spent },

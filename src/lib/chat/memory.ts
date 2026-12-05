@@ -1,8 +1,18 @@
 import "server-only";
-import { and, asc, count, desc, eq, gt, gte, inArray, lte } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, gte, inArray, lte, sql } from "drizzle-orm";
 import { embed, embedMany } from "ai";
 import { db } from "@/db";
-import { chatRooms, messages, roomMemories, type CastMember, type ChatRoom, type MessageMeta, type RoomMemory } from "@/db/schema";
+import {
+  characters,
+  chatRooms,
+  messages,
+  roomMemories,
+  type CastMember,
+  type ChatRoom,
+  type MessageMeta,
+  type RoomMemory,
+  type StatusWindowConfig,
+} from "@/db/schema";
 import { embeddingModel, embeddingModelId, isMockMode, utilityModel } from "@/lib/ai/provider";
 import { failureNote, generateTextWithUsage, recordUsage, type UsageScope } from "@/lib/ai/usage";
 import { castNamedText } from "@/lib/cast-format";
@@ -14,7 +24,7 @@ import {
   MEMORY_CHUNK_MESSAGES,
 } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
-import { stripStatusWindow } from "@/lib/status-window";
+import { activeStatusWindow, withoutStatusWindow } from "@/lib/status-window";
 import {
   MEMORY_SUMMARY_INSTRUCTIONS,
   clipToChars,
@@ -33,8 +43,9 @@ import {
  * 지시문·글자 수 맞추기는 memory-text.ts에 있다.
  */
 
-// 요약 자료에는 본문만 넣는다: 상태 태그·생각·고정 상태창 태그(<hud …/>)는 뺀다.
-const stripStatus = (t: string) => stripStatusWindow(t.replace(/<status[^>]*>/gi, "").replace(/<think>[\s\S]*?<\/think>/gi, "")).text.trim();
+// 요약 자료에는 본문만 넣는다: 상태 태그·생각은 빼고, 고정 상태창 태그(<hud …/>)는 상태창을 켠 작품만 뺀다.
+const stripStatus = (t: string, statusWindow: boolean) =>
+  withoutStatusWindow(t.replace(/<status[^>]*>/gi, "").replace(/<think>[\s\S]*?<\/think>/gi, ""), statusWindow).trim();
 
 /** 요약에 쓰는 이름. cast: 인물 카드 명단 (있으면 답변의 화자 표시를 `이름: ` 으로 바꿔 누가 한 말인지 요약 모델에 알린다) */
 export type MemoryNames = { user: string; char: string; cast?: readonly Pick<CastMember, "name" | "aliases">[] };
@@ -46,14 +57,24 @@ function castLine(names: MemoryNames) {
 }
 
 /** 요약에 넣을 대화. 사용자 메시지는 단축어 명령을 뺀다(제작자 단축어는 메시지에 남긴 기록으로 찾는다) */
-function transcript(rows: { role: string; content: string; meta?: MessageMeta }[], names: MemoryNames) {
+function transcript(rows: { role: string; content: string; meta?: MessageMeta }[], names: MemoryNames, statusWindow: boolean) {
   return rows
     .map((r) =>
       r.role === "user"
         ? `${names.user}: ${withoutCommand(r.content, r.meta?.command ? [r.meta.command] : []).trim()}`
-        : `${names.char}: ${castNamedText(stripStatus(r.content), names.cast, names.char)}`,
+        : `${names.char}: ${castNamedText(stripStatus(r.content, statusWindow), names.cast, names.char)}`,
     )
     .join("\n\n");
+}
+
+/** 이 방 캐릭터가 고정 상태창을 켰는가 (요약 자료에서 상태창 태그를 뺄지) */
+async function roomStatusWindowOn(roomId: string) {
+  const [row] = await db
+    .select({ config: sql<StatusWindowConfig | null>`${characters.chatSettings}->'statusWindow'` })
+    .from(chatRooms)
+    .innerJoin(characters, eq(characters.id, chatRooms.characterId))
+    .where(eq(chatRooms.id, roomId));
+  return Boolean(activeStatusWindow(row?.config));
 }
 
 /**
@@ -105,7 +126,7 @@ export async function refreshMemoryBook(room: ChatRoom, names: MemoryNames, forc
 
   const summary = await summarize(
     memoryBookInstruction(room.memoryBook, MEMORY_BOOK_MAX),
-    `[발화자 구분]\n사용자: ${names.user}\n캐릭터: ${names.char}${castLine(names)}\n\n[새 대화]\n${transcript(rows, names)}`,
+    `[발화자 구분]\n사용자: ${names.user}\n캐릭터: ${names.char}${castLine(names)}\n\n[새 대화]\n${transcript(rows, names, await roomStatusWindowOn(room.id))}`,
     MEMORY_BOOK_MAX,
     { roomId: room.id, userId: room.userId, characterId: room.characterId },
     fitMemoryBook,
@@ -141,11 +162,12 @@ export async function buildMemoryChunks(roomId: string, names: MemoryNames, maxC
   }
   if (!windows.length) return 0;
 
+  const statusWindow = await roomStatusWindowOn(roomId);
   const contents: string[] = [];
   for (const w of windows) {
     const content = await summarize(
       `아래 대화 구간을 ${MEMORY_CHUNK_MAX_CHARS}자 이내로 요약하라. 누가 무엇을 했고 어떤 감정·관계 변화가 있었는지, 장소와 시점을 포함한다.`,
-      transcript(w, names),
+      transcript(w, names, statusWindow),
       MEMORY_CHUNK_MAX_CHARS,
       { roomId },
     );
@@ -300,7 +322,7 @@ export async function resummarizeMemory(roomId: string, id: string, names: Memor
   if (!rows.length) return null;
   const content = await summarize(
     `아래 대화 구간을 ${MEMORY_CHUNK_MAX_CHARS}자 이내로 요약하라. 누가 무엇을 했고 어떤 감정·관계 변화가 있었는지, 장소와 시점을 포함한다.`,
-    transcript(rows, names),
+    transcript(rows, names, await roomStatusWindowOn(roomId)),
     MEMORY_CHUNK_MAX_CHARS,
     { roomId },
   );
@@ -336,7 +358,7 @@ export async function summarizeForUserNote(roomId: string, names: MemoryNames, m
       `- ${withJosa(names.user, "와")} ${names.char}의 관계, 서로 알게 된 사실, 약속, 현재 상황을 항목별로 '- '로 시작해 쓴다.`,
       "- 대사를 옮기지 말고 사실만 짧게 쓴다. 모든 문장에 주어를 쓴다(누가 누구에게 무엇을).",
     ].join("\n"),
-    transcript(rows, names),
+    transcript(rows, names, await roomStatusWindowOn(roomId)),
     maxChars,
     { roomId },
   );

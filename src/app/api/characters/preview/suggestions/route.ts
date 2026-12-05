@@ -8,7 +8,7 @@ import { withJosa } from "@/lib/josa";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
-import { stripStatusWindow } from "@/lib/status-window";
+import { activeStatusWindow, withoutStatusWindow } from "@/lib/status-window";
 import { canPreview, checkDraft, DRAFT_LIMITS } from "@/lib/validation/character";
 import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "../preview-draft";
 
@@ -74,9 +74,10 @@ export async function POST(req: Request) {
   // 단축어 명령은 채팅 테스트처럼 빼고 본다.
   const commands = previewCommands(draft);
   const turns = previewTurns(parsed.data.messages).map((t) => (t.role === "user" ? { ...t, content: withoutCommand(t.content, commands) } : t));
+  const statusWindow = Boolean(activeStatusWindow(draft.chatSettings.statusWindow));
   const transcript = [...(opening ? [{ role: "assistant" as const, content: opening }] : []), ...turns]
     .map((t) => {
-      const content = stripStatusWindow(t.content.replace(/<status[^>]*>/g, "")).text.trim();
+      const content = withoutStatusWindow(t.content.replace(/<status[^>]*>/g, ""), statusWindow).trim();
       // 화자 표시는 본 채팅 추천 답장처럼 `이름: ` 으로 바꿔 넘긴다.
       return t.role === "user" ? `${userName}: ${content}` : `${draft.name}: ${castNamedText(content, draft.cast, draft.name)}`;
     })

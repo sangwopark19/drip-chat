@@ -55,6 +55,13 @@ export function applyRoomSyncs(initial: SyncState, syncs: RoomSync[], handled: (
     extras = { ...extras, [id]: { ...extras[id], attachments } };
     changed.extras = true;
   };
+  const setCommand = (id: string, command: SyncMessage["command"]) => {
+    if (command === undefined) return;
+    const before = extras[id]?.command;
+    if (before !== undefined && before?.id === command?.id && before?.name === command?.name) return;
+    extras = { ...extras, [id]: { ...extras[id], attachments: extras[id]?.attachments ?? [], command } };
+    changed.extras = true;
+  };
   const remove = (ids: string[]) => {
     const gone = new Set(ids.filter((id) => messages.some((m) => m.id === id)));
     if (!gone.size) return;
@@ -75,6 +82,7 @@ export function applyRoomSyncs(initial: SyncState, syncs: RoomSync[], handled: (
     }
     setVariants(id, shownVariants(m.variants));
     setAttachments(id, m.attachments);
+    setCommand(id, m.command);
   };
 
   for (const sync of syncs) {
@@ -86,8 +94,11 @@ export function applyRoomSyncs(initial: SyncState, syncs: RoomSync[], handled: (
       variants = Object.fromEntries(list.filter((m) => m.variants.length > 1).map((m) => [m.id, m.variants]));
       extras = Object.fromEntries(
         list
-          .filter((m) => m.attachments.length || extras[m.id]?.rating)
-          .map((m) => [m.id, { attachments: m.attachments, rating: extras[m.id]?.rating }]),
+          .filter((m) => m.attachments.length || extras[m.id]?.rating || m.command !== undefined)
+          .map((m) => [
+            m.id,
+            { attachments: m.attachments, rating: extras[m.id]?.rating, ...(m.command !== undefined ? { command: m.command } : {}) },
+          ]),
       );
       changed.messages = changed.variants = changed.extras = true;
       const active = sync.snapshot.generation;

@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import type { CastMember, CharacterChatSettings, CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
 import type { ResolvedSpeaker } from "@/lib/cast-format";
-import type { PublicCommand } from "@/lib/chat-commands";
+import type { CommandRef, PublicCommand } from "@/lib/chat-commands";
 import type { ChatBlock } from "@/lib/chat/access";
 import type { ChatStreamData, GenerationInfo } from "@/lib/chat/generation-types";
 import type { ActiveStatusWindow } from "@/lib/status-window";
@@ -70,7 +70,15 @@ export type ChatCharacter = {
   statusWindow: ActiveStatusWindow | null;
 };
 
-export type MessageExtras = { attachments: MessageAttachment[]; rating?: "like" | "dislike" };
+export type MessageExtras = {
+  attachments: MessageAttachment[];
+  rating?: "like" | "dislike";
+  /**
+   * 사용자 메시지의 제작자 단축어 기록 (messages.meta.command). 저장된 메시지는 기록(없으면 null)으로만 칩을 만들고,
+   * undefined는 이 화면에서 방금 보내 아직 기록을 모르는 메시지다 (lib/chat-commands.ts displayCommands).
+   */
+  command?: CommandRef | null;
+};
 
 export type ImageRating = { rating: number | null; feedback: string };
 

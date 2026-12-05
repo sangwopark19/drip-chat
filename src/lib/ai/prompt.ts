@@ -4,7 +4,7 @@ import { castCardsSection, castRosterSection } from "@/lib/ai/cast";
 import { characterReplyLimits } from "@/lib/ai/reply-limits";
 import { ownImages } from "@/lib/cast-assets";
 import { openingCast, speakerMarker, speakerRoster, withSpeaker } from "@/lib/cast-format";
-import { resolveTurnCommands, type CommandTurn } from "@/lib/chat-commands";
+import { resolveTurnCommands, type CommandTurn, type ResolveCommandOptions } from "@/lib/chat-commands";
 import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
 import {
   CAST_CARD_PLACEMENT,
@@ -15,7 +15,7 @@ import {
   type OutputLanguage,
 } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
-import { statusWindowReminder, statusWindowRule, type StatusWindowConfig } from "@/lib/status-window";
+import { statusWindowReminder, statusWindowRule, withoutStatusWindow, type StatusWindowConfig } from "@/lib/status-window";
 import { DEFAULT_SYSTEM_TEMPLATE, isCustomTemplate, isSystemTemplate, templateShowsImages, type SystemTemplate } from "@/lib/system-template";
 
 export type PromptCharacter = {
@@ -246,10 +246,23 @@ function roleLine(template: SystemTemplate, characterName: string, userName: str
 
 export type LorebookTrace = { title: string; keyword: string; direct: boolean; applied: boolean };
 
-/** 최근 메시지에 일치한 항목. 같은 우선순위에서는 제작자가 정한 목록 순서를 지킨다. */
-export function selectLorebook(books: KeywordBook[], history: PromptTurn[], limit = LOREBOOK_MAX_ENTRIES, prioritizeUser = false) {
+/**
+ * 최근 메시지에 일치한 항목. 같은 우선순위에서는 제작자가 정한 목록 순서를 지킨다.
+ * statusWindow: 고정 상태창을 켠 작품이면 캐릭터 답변 끝의 상태창 태그(<hud 호감도="35" 장소="옥상"/>)를 빼고 찾는다.
+ * 태그의 항목 이름·값이 매 턴 같은 키워드(호감도·장소 …)를 맞혀 다른 항목을 밀어내고 추가 차감을 늘리지 않게 한다.
+ */
+export function selectLorebook(
+  books: KeywordBook[],
+  history: PromptTurn[],
+  limit = LOREBOOK_MAX_ENTRIES,
+  prioritizeUser = false,
+  statusWindow = false,
+) {
   const recent = history.slice(-LOREBOOK_SCAN_MESSAGES);
-  const haystack = recent.map(t => t.content).join("\n").toLowerCase();
+  const haystack = recent
+    .map(t => (t.role === "assistant" ? withoutStatusWindow(t.content, statusWindow) : t.content))
+    .join("\n")
+    .toLowerCase();
   const last = recent.at(-1);
   const userText = last?.role === "user" ? last.content.toLowerCase() : "";
   const candidates = books.flatMap((book, index) => {
@@ -480,8 +493,10 @@ export function applyShortcut(
   turns: CommandTurn[],
   /** 저장된 작품의 제작자 단축어 (lib/chat-commands.ts creatorCommands). 지시는 기본 단축어와 같은 자리·같은 우선순위로 붙는다 */
   commands: readonly CreatorCommand[] = [],
+  /** 대화방 기록이면 { recorded: true }: 제작자 단축어는 메시지마다 남긴 기록(meta.command)으로만 푼다 */
+  options: ResolveCommandOptions = {},
 ): { turns: PromptTurn[]; instruction?: string } {
-  const resolved = resolveTurnCommands(turns, commands);
+  const resolved = resolveTurnCommands(turns, commands, options);
   return {
     turns: resolved.turns,
     instruction: resolved.instruction ? `${resolved.instruction} ${SHORTCUT_PRIORITY}` : undefined,

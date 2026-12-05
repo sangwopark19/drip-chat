@@ -1,4 +1,4 @@
-import { stripStatusWindow } from "@/lib/status-window";
+import { withoutStatusWindow } from "@/lib/status-window";
 
 /*
  * 장기 기억 요약에 쓰는 순수 함수: 지시문, 글자 수 맞추기, 세부기억 검색어.
@@ -118,14 +118,14 @@ const SCENE_QUERY_CHARS = 300;
  * 세부기억 검색어. 마지막 사용자 메시지를 쓴다(긴 캐릭터 답변이 질문을 덮지 않게).
  * 사용자 메시지가 아주 짧거나 이어쓰기라 없으면 마지막 캐릭터 답변의 끝부분(지금 장면)을 쓴다.
  */
-export function memoryQuery(turns: { role: string; content: string }[]) {
+export function memoryQuery(turns: { role: string; content: string }[], statusWindow = false) {
   const user = turns
     .findLast((t) => t.role === "user" && t.content.trim() && t.content.trim() !== CONTINUE_STORY_TURN)
     ?.content.trim()
     .slice(0, USER_QUERY_CHARS);
-  // 답변 끝의 고정 상태창 태그(<hud …/>)는 장면이 아니라서 빼고 자른다.
+  // 상태창을 켠 작품이면 답변 끝의 고정 상태창 태그(<hud …/>)는 장면이 아니라서 빼고 자른다.
   const reply = turns.findLast((t) => t.role === "assistant")?.content;
-  const scene = reply === undefined ? undefined : stripStatusWindow(reply).text.trim().slice(-SCENE_QUERY_CHARS);
+  const scene = reply === undefined ? undefined : withoutStatusWindow(reply, statusWindow).trim().slice(-SCENE_QUERY_CHARS);
   const lastIsContinue = turns.at(-1)?.content.trim() === CONTINUE_STORY_TURN;
   if (user && !lastIsContinue && user.length >= SHORT_USER_MESSAGE) return user;
   return [lastIsContinue ? "" : user, scene].filter(Boolean).join("\n");

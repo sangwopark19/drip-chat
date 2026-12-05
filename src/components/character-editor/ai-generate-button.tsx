@@ -34,7 +34,7 @@ function generationContext(draft: CharacterDraft) {
     tags: draft.tags,
     categoryId: draft.categoryId,
     isAdult: draft.isAdult,
-    scenarios: draft.scenarios.map(({ title, situation, firstMessage }) => ({ title, situation, firstMessage })),
+    scenarios: draft.scenarios.map(({ title, situation, firstMessage, date, location }) => ({ title, situation, firstMessage, date, location })),
   };
 }
 

@@ -95,6 +95,18 @@ describe("프롬프트의 등장인물 블록 가져오기 (결정적 파서)", 
     const tail = "세계관 설명.\n\n### 등장인물 · 서윤\n- 별칭: 윤";
     assert.equal(removeCastBlocks(tail, parseCastBlocks(tail).map((b) => b.range)), "세계관 설명.");
   });
+
+  it("프롬프트 끝에 붙은 블록 여럿을 한꺼번에 지워도 앞 블록이 남지 않는다", () => {
+    const prompt = ["세계관 설명.", "", "### 등장인물 · 서윤", "- 별칭: 윤", "", "### 등장인물 · 민재", "- 별칭: 재", "", ""].join("\n");
+    const ranges = parseCastBlocks(prompt).map((b) => b.range);
+    assert.equal(ranges.length, 2);
+    assert.equal(removeCastBlocks(prompt, ranges), "세계관 설명.");
+    // 범위를 어떤 순서로 넘겨도 같다.
+    assert.equal(removeCastBlocks(prompt, [...ranges].reverse()), "세계관 설명.");
+    // 맨 앞 블록을 지우면 뒤 글만 남는다.
+    const head = "### 등장인물 · 서윤\n- 별칭: 윤\n\n## 규칙\n서술은 3인칭.";
+    assert.equal(removeCastBlocks(head, parseCastBlocks(head).map((b) => b.range)), "## 규칙\n서술은 3인칭.");
+  });
 });
 
 describe("AI로 후보 찾기", () => {

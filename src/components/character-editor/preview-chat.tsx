@@ -194,7 +194,7 @@ export function PreviewChat({
 
   // 고정 상태창: 본 채팅과 같은 패널을 같은 규칙(답변 원문의 태그, 없으면 앞 답변·시작 값)으로 보여 준다.
   const statusConfig = draft.chatSettings.statusWindow;
-  // 채팅 테스트는 메시지가 PREVIEW_CHAT_LIMIT개 안이라 렌더마다 계산해도 가볍다 (React Compiler가 알아서 기억한다).
+  // 매 렌더에 다시 계산한다 (항목 수·답변 수가 작아 가볍다. 직접 메모하면 React Compiler 메모와 겹쳐 린트가 막는다).
   const statusWindow = activeStatusWindow(statusConfig, (t) => fillPlaceholders(t, { user: names.user, char: names.char }));
   const statusValues = statusWindow
     ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))
@@ -400,7 +400,7 @@ export function PreviewChat({
               </div>
             );
           }
-          const { meta, body } = parseAssistantText(text);
+          const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow) });
           // 실제 채팅과 같은 얼굴 규칙(emotionFace)과 같은 지문·대사 나누기(segmentReply)
           const image = emotionFace(ownFaces, meta.emotion);
           const segments = body

@@ -13,7 +13,7 @@ import { roomLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection
 import type { OutputLanguage } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
-import { withStatusWindowOpening, type StatusWindowConfig } from "@/lib/status-window";
+import { activeStatusWindow, withStatusWindowOpening, type StatusWindowConfig } from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
 
 const GENDER_LABEL: Record<string, string> = { female: "여성", male: "남성" };
@@ -161,11 +161,15 @@ export async function buildChatContext(opts: BuildOptions) {
   const { start, messages: windowed } = contextWindow(history, total, opts.memoryLimit);
   const scenario = opts.character.scenarios[opts.room.scenarioIndex] ?? opts.character.scenarios[0] ?? null;
   const names = { user: opts.persona.name, char: opts.character.name };
+  // 고정 상태창을 켠 작품이면 로어북·세부기억 검색에서 답변 끝 상태창 태그를 뺀다 (태그 지시를 넣지 않는 보조 작업도 같다).
+  const statusWindowOn = Boolean(activeStatusWindow(opts.character.chatSettings?.statusWindow));
 
-  // 단축어는 명령을 빼고 마지막 사용자 메시지 것만 이번 답변 지시로 전달한다. 제작자 단축어는 저장된 작품 설정에서만 찾는다.
+  // 단축어는 명령을 빼고 마지막 사용자 메시지 것만 이번 답변 지시로 전달한다. 제작자 단축어는 저장된 작품 설정에서만 찾고,
+  // 메시지마다 보낼 때 남긴 기록(meta.command)이 있을 때만 푼다(나중에 생긴 같은 이름 단축어로 지난 글을 바꾸지 않는다).
   const shortcut = applyShortcut(
     windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content, command: r.meta?.command })),
     creatorCommands(opts.character.chatSettings),
+    { recorded: true },
   );
   const turns: PromptTurn[] = shortcut.turns;
   let turnInstruction = shortcut.instruction;
@@ -203,7 +207,7 @@ export async function buildChatContext(opts: BuildOptions) {
   // 최근 메시지를 이어 붙이면 긴 캐릭터 답변이 질문을 덮어 질문과 상관없는 조각이 온다(memory-text.ts 실측 메모).
   let memories: { id: string; content: string }[] = [];
   if (opts.memoryChunks && opts.memoryChunks > 0 && start > 0) {
-    memories = await retrieveMemories(opts.room.id, memoryQuery(turns), opts.memoryChunks, windowed[0]?.createdAt);
+    memories = await retrieveMemories(opts.room.id, memoryQuery(turns, statusWindowOn), opts.memoryChunks, windowed[0]?.createdAt);
   }
 
   const note = await resolveUserNote(opts.room);
@@ -218,6 +222,8 @@ export async function buildChatContext(opts: BuildOptions) {
     fromStart: start === 0,
     sceneCast: windowed.findLast((r) => r.role === "assistant")?.meta?.cast,
     mainName: opts.character.name,
+    // 상태창을 켠 작품은 캐릭터 답변에서 태그를 뺀 글로 로어북 키워드를 찾는다.
+    statusWindow: statusWindowOn,
   });
   const system = buildSystemPrompt({
     character: opts.character,
