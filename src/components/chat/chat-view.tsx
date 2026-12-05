@@ -886,6 +886,9 @@ export function ChatView(props: ChatViewProps) {
       const text = target?.role === "assistant" && statusWindowOn ? keepStatusWindow(edited, before) : edited;
       const res = await editMessage(room.id, id, text);
       if (!res.ok) return void toast.error(res.error);
+      // 고친 사용자 메시지의 단축어 기록을 받아 칩도 서버가 다시 생성할 때 쓰는 지시와 맞춘다.
+      const command = res.data.command;
+      if (command !== undefined) setExtras((e) => ({ ...e, [id]: { ...e[id], attachments: e[id]?.attachments ?? [], command } }));
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, parts: [{ type: "text", text }] } : m)));
       setVariants((v) => (v[id] ? { ...v, [id]: v[id].map((t) => (t === before ? text : t)) } : v));
     },
@@ -1139,6 +1142,7 @@ export function ChatView(props: ChatViewProps) {
                     resolveSpeaker={resolveSpeaker}
                     speakerRoster={roster}
                     commands={character.commands}
+                    recordedCommand={extra?.command}
                   />
                 );
               })}

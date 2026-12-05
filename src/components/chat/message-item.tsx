@@ -38,7 +38,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { CharacterImage, MessageAttachment } from "@/db/schema";
 import { ownImages } from "@/lib/cast-assets";
 import { dropPartialSpeakerMarker, hasSpeakerMarker, speakerMarkersToNames, stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
-import { parseCommand, type PublicCommand } from "@/lib/chat-commands";
+import { displayCommands, parseCommand, type CommandRef, type PublicCommand } from "@/lib/chat-commands";
 import { emotionFace, findEmotionImage, parseAssistantText, statusLineOf } from "@/lib/chat-format";
 import { shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
 import { segmentReply } from "@/lib/chat-segments";
@@ -98,12 +98,14 @@ type Props = {
   actions: MessageActions;
   /** 이 화면이 방금 받은 답변의 실제 차감 내역 (지금 보이는 답변일 때만) */
   receipt?: ReplyReceipt;
+  /** 이 작품 단축어 (지난 메시지에 쓰인 바뀐·지운 단축어 포함). 사용자 메시지의 명령을 칩으로 보여 준다 */
+  commands?: readonly PublicCommand[];
+  /** 사용자 메시지에 남은 단축어 기록 (저장된 메시지는 기록이 있을 때만 제작자 단축어 칩을 만든다, MessageExtras.command) */
+  recordedCommand?: CommandRef | null;
   /** 채팅 모드 대사 조각의 화자 이름 → 인물 (인물 카드). 없으면 모든 대사를 이 캐릭터로 그린다 */
   resolveSpeaker?: ResolveSpeaker;
   /** 화자 표시를 읽을 명단(speakerRoster(cast, 캐릭터 이름)). resolveSpeaker와 함께 넘긴다 */
   speakerRoster?: SpeakerRoster;
-  /** 이 작품 단축어 (지난 메시지에 쓰인 바뀐·지운 단축어 포함). 사용자 메시지의 명령을 칩으로 보여 준다 */
-  commands?: readonly PublicCommand[];
 };
 
 /** 답변 아래 차감 내역: 본문 글자 수·토큰 수와 이번 답변으로 실제 차감된 드립 */
@@ -363,7 +365,7 @@ function MessageItemInner(props: Props) {
 
   if (role === "user") {
     // 단축어는 명령 대신 칩으로 보여 준다. 수정 창에는 명령째 원문이 들어가 지우면 다시 생성할 때 지시도 빠진다.
-    const { command, rest } = parseCommand(text, props.commands);
+    const { command, rest } = parseCommand(text, displayCommands(props.commands ?? [], props.recordedCommand));
     const userBody = command ? rest : text;
     const shortcutChip = command && <CommandChip label={command.label} />;
     return (

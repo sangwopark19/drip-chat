@@ -5,6 +5,8 @@ import {
   commandNameProblem,
   commandRefOf,
   creatorCommands,
+  displayCommands,
+  editedCommandRef,
   isBuiltinCommandName,
   normalizeCommandName,
   parseCommand,
@@ -228,6 +230,16 @@ describe("대화 기록의 단축어 풀기 (resolveTurnCommands)", () => {
     assert.equal(plain.turns[0].content, "/엔딩");
   });
 
+  it("지운 단축어와 같은 이름으로 새로 만든 단축어의 지시를 빌려 오지 않는다", () => {
+    const replacement = [{ ...ENDING, id: "c9", instruction: "새 엔딩 지시" }];
+    const history: CommandTurn[] = [{ role: "user", content: "/엔딩", command: { id: "c2", name: "엔딩" } }];
+    for (const options of [{}, { recorded: true }]) {
+      const { turns, instruction } = resolveTurnCommands(history, replacement, options);
+      assert.equal(instruction, undefined);
+      assert.equal(turns[0].content, "(엔딩)");
+    }
+  });
+
   it("단축어를 쓰지 않은 대화는 글자 그대로이고 결과에 다른 키가 붙지 않는다", () => {
     const turns: CommandTurn[] = [...before, { role: "user", content: "그냥 말" }];
     assert.deepEqual(resolveTurnCommands(turns, COMMANDS), { turns: turns.map(({ role, content }) => ({ role, content })) });
@@ -280,5 +292,46 @@ describe("대화 기록의 단축어 풀기 (resolveTurnCommands)", () => {
     assert.deepEqual(commandRefOf(parseCommand("/엔딩", COMMANDS).command), { id: "c2", name: "엔딩" });
     assert.equal(commandRefOf(parseCommand("/시간경과", COMMANDS).command), undefined);
     assert.equal(commandRefOf(parseCommand("안녕", COMMANDS).command), undefined);
+  });
+});
+
+describe("고친 메시지의 단축어 기록 (editedCommandRef)", () => {
+  it("평범한 글에 단축어를 넣으면 지금 단축어로 기록한다", () => {
+    assert.deepEqual(editedCommandRef("/엔딩 보여 줘", COMMANDS, undefined), { id: "c2", name: "엔딩" });
+  });
+
+  it("다른 단축어로 바꾸면 기록도 바꾸고, 명령을 지우거나 기본 단축어로 바꾸면 기록을 뺀다", () => {
+    const previous = { id: "c1", name: "챕터2" };
+    assert.deepEqual(editedCommandRef("/엔딩", COMMANDS, previous), { id: "c2", name: "엔딩" });
+    assert.equal(editedCommandRef("그냥 말", COMMANDS, previous), undefined);
+    assert.equal(editedCommandRef("/시간경과 가자", COMMANDS, previous), undefined);
+  });
+
+  it("맨 앞 명령이 그대로면 이름이 바뀌었거나 지운 단축어여도 원래 기록을 둔다", () => {
+    const previous = { id: "c1", name: "챕터2" };
+    const renamed = [{ ...CHAPTER, name: "2장" }];
+    assert.deepEqual(editedCommandRef("/챕터2 뒷부분 고침", renamed, previous), previous);
+    assert.deepEqual(editedCommandRef("/챕터2", [], previous), previous);
+    // 같은 이름으로 새로 만든 단축어가 있어도 원래 기록(id)을 둔다.
+    assert.deepEqual(editedCommandRef("/챕터2", [{ ...CHAPTER, id: "c9" }], previous), previous);
+  });
+});
+
+describe("화면의 단축어 칩 (displayCommands)", () => {
+  const current = [...publicCommands(COMMANDS), { id: "old", name: "인사", description: "", retired: true }];
+
+  it("방금 보내 기록을 모르는 메시지는 지금 단축어로 푼다 (지운 단축어는 빼고)", () => {
+    assert.deepEqual(
+      displayCommands(current, undefined).map((c) => c.name),
+      ["챕터2", "엔딩"],
+    );
+  });
+
+  it("저장된 메시지는 기록이 있을 때만, 그 단축어 하나로 푼다", () => {
+    assert.deepEqual(displayCommands(current, null), []);
+    assert.equal(parseCommand("/엔딩 보여 줘", displayCommands(current, null)).command, null);
+    const ref = { id: "c2", name: "엔딩" };
+    assert.deepEqual(displayCommands(current, ref), [ref]);
+    assert.equal(parseCommand("/엔딩 보여 줘", displayCommands(current, ref)).command?.label, "엔딩");
   });
 });

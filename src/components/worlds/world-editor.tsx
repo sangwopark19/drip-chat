@@ -122,8 +122,10 @@ export function WorldEditor({
       return;
     }
     setProblems([]);
+    // 저장을 기다리는 사이에도 계속 고칠 수 있다. 응답이 오면 보낸 내용 그대로일 때만 저장본으로 바꾼다.
+    const submitted = form;
     startSaving(async () => {
-      const result = await saveMyWorld(form, saved?.id);
+      const result = await saveMyWorld(submitted, saved?.id);
       if (!result.ok) {
         if (result.problems) setProblems(result.problems);
         toast.error(result.error);
@@ -132,7 +134,8 @@ export function WorldEditor({
       const { world: next } = result.data;
       const created = !saved;
       setSaved(next);
-      setForm(formOf(next));
+      // 그사이 고친 내용은 남긴다. 저장본과 달라 '저장하지 않은 내용'으로 계속 보호된다.
+      setForm((current) => (sameForm(current, submitted) ? formOf(next) : current));
       setAttempted(false);
       toast.success(
         created

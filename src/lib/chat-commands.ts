@@ -157,19 +157,23 @@ export function withoutCommand(text: string, commands: readonly CommandRef[] = [
  * 메시지를 해석할 제작자 단축어 목록.
  * - recorded(대화방에 저장된 메시지): 보낼 때 남긴 기록(meta.command)만 본다. 기록이 없으면 제작자 단축어를 쓰지 않은 메시지다.
  *   방금 보낸 메시지도 서버가 지금 단축어로 풀어 기록을 남긴 뒤 읽으므로 결과가 같다.
- * - 기록이 없는 대화(채팅 테스트): 지금 단축어 + 이 메시지에 남긴 기록(이름이 바뀌었거나 지워졌으면)
+ * - 기록이 없는 대화(채팅 테스트): 지금 단축어. 이 메시지에 남긴 기록이 있으면 그 기록을 같은 이름의 지금 단축어보다 먼저 본다
+ *   (지운 단축어와 같은 이름으로 새로 만든 단축어의 지시를 빌려 오지 않는다).
  */
 function commandsForMessage(commands: readonly CreatorCommand[], ref: CommandRef | null | undefined, recorded: boolean): CommandRef[] {
   if (recorded) return ref?.name ? [{ id: ref.id, name: ref.name }] : [];
-  if (!ref?.name || commands.some((c) => nameKey(c.name) === nameKey(ref.name))) return [...commands];
-  return [...commands, { id: ref.id, name: ref.name }];
+  if (!ref?.name) return [...commands];
+  return [{ id: ref.id, name: ref.name }, ...commands];
 }
 
-/** 해석한 단축어의 지시. 이름이 바뀐 단축어는 id로 지금 지시를 찾고, 지운 단축어는 지시가 없다 */
+/**
+ * 해석한 단축어의 지시. 제작자 단축어는 id로만 지금 지시를 찾는다: 이름이 바뀐 단축어도 같은 지시를 쓰고,
+ * 지운 단축어는 나중에 같은 이름으로 새 단축어를 만들어도 그 지시를 빌려 오지 않는다.
+ */
 function instructionOf(parsed: ParsedCommand | null, commands: readonly CreatorCommand[]): string | undefined {
   if (!parsed) return undefined;
   if (parsed.kind === "builtin") return parsed.shortcut.instruction;
-  const found = commands.find((c) => c.id === parsed.command.id) ?? commands.find((c) => nameKey(c.name) === nameKey(parsed.command.name));
+  const found = commands.find((c) => c.id === parsed.command.id);
   const instruction = found?.instruction.trim().slice(0, CREATOR_COMMAND_LIMITS.instruction);
   return instruction || undefined;
 }
@@ -209,4 +213,31 @@ export function resolveTurnCommands(
 /** 보낼 메시지에 남길 단축어 기록 (제작자 단축어를 썼을 때만) */
 export function commandRefOf(parsed: ParsedCommand | null): CommandRef | undefined {
   return parsed?.kind === "creator" ? { id: parsed.command.id, name: parsed.command.name } : undefined;
+}
+
+/**
+ * 고친 사용자 메시지에 남길 단축어 기록. 맨 앞 명령이 전과 같으면 원래 기록을 그대로 두고(이름이 바뀌었거나 지운 단축어도 같은 기록),
+ * 명령을 새로 넣거나 바꿨으면 지금 작품 단축어(creatorCommands)로 다시 푼다. 제작자 단축어가 없으면 undefined.
+ */
+export function editedCommandRef(
+  text: string,
+  commands: readonly CreatorCommand[],
+  previous: CommandRef | null | undefined,
+): CommandRef | undefined {
+  if (previous?.name && parseCommand(text, [previous]).command?.kind === "creator") return { id: previous.id, name: previous.name };
+  return commandRefOf(parseCommand(text, commands).command);
+}
+
+/**
+ * 화면에서 사용자 메시지를 풀 제작자 단축어 목록.
+ * - recorded가 undefined: 이 화면에서 방금 보낸 메시지라 기록을 아직 모른다. 서버가 보낼 때 푼 것과 같게 지금 단축어(retired 제외)로 푼다.
+ * - null: 저장된 메시지에 기록이 없다. 제작자 단축어를 쓰지 않은 평범한 글이다(나중에 생긴 같은 이름 단축어로 칩을 만들지 않는다).
+ * - 기록: 그 단축어 하나로만 푼다.
+ */
+export function displayCommands<T extends CommandRef & { retired?: boolean }>(
+  current: readonly T[],
+  recorded: CommandRef | null | undefined,
+): CommandRef[] {
+  if (recorded === undefined) return current.filter((c) => !c.retired);
+  return recorded?.name ? [recorded] : [];
 }

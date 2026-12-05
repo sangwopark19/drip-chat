@@ -44,7 +44,9 @@ export async function compressImage(file: File): Promise<File> {
   if (typeof document === "undefined" || typeof createImageBitmap !== "function" || !isCompressibleType(file.type)) return file;
   try {
     const head = new Uint8Array(await file.slice(0, 64 * 1024).arrayBuffer());
-    if (isAnimatedImage(head, file.type)) return file;
+    // 앞부분만으로 모르면(메타데이터가 긴 PNG) 파일 전체로 다시 보고, 그래도 모르면 움직이는 그림일 수 있어 원본을 둔다.
+    const animated = isAnimatedImage(head, file.type) ?? isAnimatedImage(new Uint8Array(await file.arrayBuffer()), file.type) ?? true;
+    if (animated) return file;
     const bitmap = await createImageBitmap(file);
     try {
       const plan = compressionPlan({ type: file.type, size: file.size, width: bitmap.width, height: bitmap.height });

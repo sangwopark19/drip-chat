@@ -174,8 +174,16 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       initialVariants={Object.fromEntries(rows.filter((m) => m.variants.length > 1).map((m) => [m.id, m.variants]))}
       initialExtras={Object.fromEntries(
         rows
-          .filter((m) => m.attachments.length || feedback[m.id])
-          .map((m) => [m.id, { attachments: m.attachments, rating: feedback[m.id] }]),
+          .filter((m) => m.attachments.length || feedback[m.id] || m.role === "user")
+          .map((m) => [
+            m.id,
+            {
+              attachments: m.attachments,
+              rating: feedback[m.id],
+              // 저장된 사용자 메시지는 보낼 때 남긴 단축어 기록으로만 칩을 만든다 (기록이 없으면 평범한 글).
+              ...(m.role === "user" ? { command: hideContent ? null : (m.meta.command ?? null) } : {}),
+            },
+          ]),
       )}
       imageRatings={Object.fromEntries(imageRatings.map((r) => [r.id, { rating: r.rating, feedback: r.feedback }]))}
       models={models}
