@@ -1,14 +1,15 @@
 import { createUIMessageStreamResponse, streamText, toUIMessageStream, type ModelMessage } from "ai";
 import { z } from "zod";
 import { findUtilityChatModel } from "@/lib/ai/models";
-import { applyShortcut, buildSystemPrompt, buildTurnContext, contextPlacement, selectLorebook, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
+import { applyShortcut, buildSystemPrompt, buildTurnContext, contextPlacement, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
 import { statusWindowReserveTokens } from "@/lib/ai/status-window-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { parseCommand } from "@/lib/chat-commands";
 import { fillPlaceholders } from "@/lib/chat-format";
-import { DEFAULT_OUTPUT_MULTIPLIER, LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT } from "@/lib/config";
+import { previewLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection";
+import { DEFAULT_OUTPUT_MULTIPLIER, PREVIEW_CHAT_LIMIT } from "@/lib/config";
 import { characterOutputFor } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
@@ -83,7 +84,7 @@ export async function POST(req: Request) {
   const userName = current.name.trim() || "사용자";
   const names = { user: userName, char: draft.name };
   const setup = previewSetup(draft, scenarioIndex, names);
-  const { scenario, images, character } = setup;
+  const { scenario, images, character, cast } = setup;
   // 고정 상태창도 본 채팅처럼 적용한다: 첫 장면 끝의 시작 값 태그, 답변 끝 태그 지시, 태그 몫의 출력 여유.
   const statusWindow = draft.chatSettings.statusWindow;
   const opening = withStatusWindowOpening(setup.opening, statusWindow, (t) => fillPlaceholders(t, names));
@@ -96,6 +97,20 @@ export async function POST(req: Request) {
   // 제작자 권장 출력량이 있으면 실제 대화처럼 적용해 본다 (테스트 모델 기준, 생각은 끈다).
   const multiplier = characterOutputFor(draft.chatSettings.modelConfig, model.id)?.outputLevel ?? DEFAULT_OUTPUT_MULTIPLIER;
   const replyChars = replyTargetChars(model.id, multiplier);
+  // 로어북과 인물 카드는 본 채팅(lib/chat/context.ts)과 같은 함수로 고른다. 테스트는 늘 대화 시작점부터라 fromStart다.
+  // 로어북 적용 개수는 제작자가 정한 상한까지 본다 (이용자가 방에서 올릴 수 있는 최대치).
+  const settings = selectTurnSettings({
+    keywordBooks: draft.keywordBooks,
+    cast,
+    history,
+    lorebookLimit: previewLorebookLimit(draft.chatSettings.lorebookMax),
+    prioritizeUserKeywords: draft.chatSettings.prioritizeUserKeywords,
+    scenario,
+    fromStart: true,
+    mainName: draft.name,
+    // 상태창을 켠 작품은 캐릭터 답변에서 태그를 뺀 글로 로어북 키워드를 찾는다 (본 채팅과 같다).
+    statusWindow: Boolean(activeStatusWindow(statusWindow)),
+  });
   const system = buildSystemPrompt({
     character,
     scenario,
@@ -103,20 +118,16 @@ export async function POST(req: Request) {
     replyChars,
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
     statusWindow,
+    castPlacement: settings.castPlacement,
+    castCards: settings.systemCards,
   });
-  // 본 채팅처럼 로어북은 마지막 사용자 턴 뒤에 붙인다.
-  const lore = selectLorebook(
-    draft.keywordBooks,
-    history,
-    LOREBOOK_FREE_ENTRIES,
-    draft.chatSettings.prioritizeUserKeywords,
-    Boolean(activeStatusWindow(statusWindow)),
-  );
+  // 본 채팅처럼 인물 카드 본문과 로어북은 마지막 사용자 턴 뒤에 붙인다.
   const context = buildTurnContext({
     keywordBooks: draft.keywordBooks,
     names,
     history,
-    appliedLore: lore.applied,
+    appliedLore: settings.appliedLore,
+    castCards: settings.contextCards,
     turnInstruction: shortcut.instruction,
   });
 
@@ -126,6 +137,8 @@ export async function POST(req: Request) {
     replyChars,
     characterPrompt: character.systemPrompt,
     statusWindow,
+    cast,
+    speakerMarkers: true,
   }).map((t) => ({ role: t.role, content: t.content }));
   // 일부 모델은 첫 메시지가 user여야 하므로 본 채팅(lib/chat/context.ts)과 같은 시작 신호를 넣는다.
   if (modelMessages[0]?.role === "assistant") modelMessages.unshift({ role: "user", content: "(대화를 시작합니다)" });
@@ -159,7 +172,8 @@ export async function POST(req: Request) {
   return createUIMessageStreamResponse({
     stream: toUIMessageStream({
       stream: result.stream,
-      messageMetadata: ({ part }) => part.type === "start" ? { lorebook: lore.trace } : undefined,
+      // 제작자에게 이번 답변에 적용한 로어북과 불러온 인물 카드(예산 때문에 빠진 인물 포함)를 보여 준다.
+      messageMetadata: ({ part }) => (part.type === "start" ? { lorebook: settings.loreTrace, cast: settings.castTrace } : undefined),
       onError: (error) => {
         console.error("[characters/preview]", error);
         return "응답을 만들지 못했어요. 잠시 후 다시 시도해 주세요";

@@ -6,6 +6,7 @@ import { messages } from "@/db/schema";
 import { isMockMode } from "@/lib/ai/provider";
 import { failureNote, recordUsage } from "@/lib/ai/usage";
 import { synthesizeSpeech, VeniceMediaError } from "@/lib/ai/venice-media";
+import { speakerRoster, stripSpeakerMarkers } from "@/lib/cast-format";
 import { extractDialogue, parseAssistantText } from "@/lib/chat-format";
 import { chatBlock } from "@/lib/chat/access";
 import { POINT_NAME, TTS_COST_PER_100 } from "@/lib/config";
@@ -57,7 +58,9 @@ export async function POST(req: Request) {
   if (!msg || msg.role !== "assistant") return errorResponse(404, "메시지를 찾을 수 없습니다");
 
   const statusWindow = Boolean(activeStatusWindow(character.chatSettings?.statusWindow));
-  const text = extractDialogue(parseAssistantText(msg.content, { statusWindow }).body).slice(0, 4000);
+  const body = parseAssistantText(msg.content, { statusWindow }).body;
+  // 인물 카드가 있는 작품은 대사 앞 화자 표시(@이름@)를 읽지 않는다.
+  const text = extractDialogue(character.cast.length ? stripSpeakerMarkers(body, speakerRoster(character.cast, character.name)) : body).slice(0, 4000);
   if (!text) return errorResponse(400, "읽을 대사가 없어요");
 
   const [ttsModel, female, male] = await Promise.all([getSetting("ttsModel"), getSetting("ttsVoiceFemale"), getSetting("ttsVoiceMale")]);

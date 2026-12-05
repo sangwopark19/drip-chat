@@ -70,6 +70,8 @@ export async function listRooms(userId: string) {
       characterIsAdult: characters.isAdult,
       characterCreatorId: characters.creatorId,
       characterReviewStatus: characters.reviewStatus,
+      /** 인물 카드가 있는 작품인지 (미리보기에서 화자 표시 @이름@ 을 걷어낸다) */
+      characterHasCast: sql<boolean>`jsonb_array_length(${characters.cast}) > 0`,
       // 고정 상태창 설정 (켠 작품만 미리보기에서 상태창 태그를 뺀다)
       characterStatusWindow: sql<StatusWindowConfig | null>`${characters.chatSettings}->'statusWindow'`,
       lastMessageAt: chatRooms.lastMessageAt,

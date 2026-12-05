@@ -943,7 +943,7 @@ export function ChatView(props: ChatViewProps) {
     const userName = props.persona.name || "나";
     const lines = [`${character.name}${room.title ? ` · ${room.title}` : ""}`, `저장한 날: ${new Date().toLocaleString("ko-KR")}`, ""];
     if (props.opening.situation) lines.push(`[시작 상황]\n${props.opening.situation}`, "");
-    if (props.opening.firstMessage) lines.push(`${character.name}: ${props.opening.firstMessage}`, "");
+    if (props.opening.firstMessage) lines.push(`${props.opening.speaker?.name ?? character.name}: ${props.opening.firstMessage}`, "");
     for (const m of messages) {
       const t = textOf(m);
       lines.push(`${m.role === "user" ? userName : character.name}: ${m.role === "assistant" ? parseAssistantText(t, { statusWindow: statusWindowOn }).body : t}`, "");
@@ -1068,8 +1068,9 @@ export function ChatView(props: ChatViewProps) {
               {props.opening.firstMessage && (
                 <OpeningReply
                   text={props.opening.firstMessage}
-                  name={character.name}
-                  avatarUrl={avatar}
+                  // 시작 설정이 첫 대사 화자(인물 카드)를 정했으면 그 인물의 이름·얼굴로 그린다 (얼굴이 없으면 이름 첫 글자).
+                  name={props.opening.speaker?.name ?? character.name}
+                  avatarUrl={props.opening.speaker ? props.opening.speaker.imageUrl : avatar}
                   storyMode={storyMode}
                   textClassName={textSize}
                   images={bodyImages}

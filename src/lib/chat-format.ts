@@ -1,4 +1,5 @@
-import type { MessageMeta } from "@/db/schema";
+import type { CastMember, MessageMeta } from "@/db/schema";
+import { canonicalCastNames, castAttr, splitCastAttr, stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
 import { plainText, type BodyImages } from "@/lib/chat-markdown";
 import { fixJosaAfter } from "@/lib/josa";
 import { stripStatusWindow } from "@/lib/status-window";
@@ -11,6 +12,7 @@ import { stripStatusWindow } from "@/lib/status-window";
  *
  * 첫 줄의 status 태그는 상단 상태바·감정 이미지에 쓰고 본문에서는 숨긴다.
  * 캐릭터가 사진을 보여 주는 장면이면 photo="사진 내용" 속성이 붙고, 답변에 '사진 보기' 버튼이 뜬다.
+ * 인물 카드가 있는 작품은 cast="민재,서윤"(지금 장면에 있는 인물)이 붙고, 대사 앞에 @이름@ 화자 표시가 온다(lib/cast-format.ts).
  */
 
 const STATUS_RE = /^\s*<status\b([^>]*?)\/?>[ \t]*\r?\n?/i;
@@ -27,12 +29,18 @@ const SCENE_ATTR_RE = /scene\s*=\s*"([^"]*)"/i;
 export type InlineImage = { scene: string; at: number };
 
 export type AssistantTextOptions = {
+  /**
+   * 작품의 인물 카드. 넘기면 태그의 cast 값을 명단의 공식 이름으로 맞추고 명단에 없는 이름은 버린다(저장용).
+   * 빈 목록이면(인물 카드가 없는 작품) cast를 읽지 않아 저장되는 meta가 지금과 같다. 넘기지 않으면 모델이 쓴 이름 그대로 읽는다.
+   */
+  cast?: readonly Pick<CastMember, "name" | "aliases">[] | null;
   /** 이 작품이 고정 상태창을 켰는가 (activeStatusWindow). 켰을 때만 답변 끝의 <hud …/> 태그를 본문에서 뺀다 */
   statusWindow?: boolean;
   /** 차감 정산용: 다 쓴 상태창 태그만 뺀다. 쓰는 중이거나 형식이 깨진 태그 줄은 본문으로 센다 */
   completeTagsOnly?: boolean;
 };
 
+/** 답변 원문을 상태(meta)·본문으로 나눈다. 고정 상태창 태그를 (켠 작품만) 먼저 걷어낸 뒤 상태 태그의 cast를 읽는다. */
 export function parseAssistantText(raw: string, options: AssistantTextOptions = {}): { meta: MessageMeta; body: string; image?: InlineImage } {
   // 상태창을 켠 작품이면 답변 끝의 고정 상태창 태그(<hud …/>, lib/status-window.ts)를 본문에서 뺀다. 값은 화면이 원문에서 따로 읽는다.
   // 상태창이 없는 작품은 같은 모양의 글(제작자 프롬프트가 쓰게 한 <HUD HP=30> 등)도 본문 그대로 둔다.
@@ -43,6 +51,11 @@ export function parseAssistantText(raw: string, options: AssistantTextOptions = 
     const meta: MessageMeta = {};
     for (const [, key, value] of match[1].matchAll(ATTR_RE)) {
       if (key === "date" || key === "location" || key === "emotion" || key === "photo") meta[key] = value.trim();
+      else if (key === "cast") {
+        const names = splitCastAttr(value);
+        if (!options.cast) meta.cast = names;
+        else if (options.cast.length) meta.cast = canonicalCastNames(names, options.cast);
+      }
     }
     return { meta, ...extractInlineImage(text.slice(match[0].length).trimStart()) };
   }
@@ -57,9 +70,18 @@ export function parseAssistantText(raw: string, options: AssistantTextOptions = 
  * 상태 태그·생각·장면 이미지 자리를 빼고, 본문은 화면과 같은 규칙(plainText)으로 읽어 줄 어디에 있든 이미지(img:코드·![](주소))와
  * 마크다운 기호·링크 주소는 세지 않는다. images는 화면이 쓰는 본문 이미지 설정이다.
  * statusWindow: 상태창을 켠 작품이면 다 쓴 상태창 태그를 뺀다 (형식이 깨진 태그 줄은 본문으로 센다).
+ * speakerMarkers: 인물 카드가 있는 작품은 대사 앞 화자 표시(@이름@)도 세지 않는다 (화면이 이름표로 바꿔 보여 주는 표시다).
+ * speakerRoster: 그 작품의 화자 명단(인물 카드·캐릭터 본인). 화면과 같은 규칙으로 표시를 읽는다.
+ * 셋째 인자는 상태창 여부(boolean)만 넘겨도 되고, 함께 넘길 때는 객체로 넘긴다.
  */
-export function bodyChars(raw: string, images?: BodyImages, statusWindow = false) {
-  return [...plainText(parseAssistantText(raw, { statusWindow, completeTagsOnly: true }).body, images)].length;
+export function bodyChars(
+  raw: string,
+  images?: BodyImages,
+  options: boolean | { statusWindow?: boolean; speakerMarkers?: boolean; speakerRoster?: SpeakerRoster | null } = false,
+) {
+  const { statusWindow = false, speakerMarkers = false, speakerRoster } = typeof options === "boolean" ? { statusWindow: options } : options;
+  const { body } = parseAssistantText(raw, { statusWindow, completeTagsOnly: true });
+  return [...plainText(speakerMarkers ? stripSpeakerMarkers(body, speakerRoster) : body, images)].length;
 }
 
 function extractInlineImage(text: string): { body: string; image?: InlineImage } {
@@ -81,11 +103,15 @@ export function statusLineOf(raw: string) {
   return raw.replace(THINK_RE, "").match(STATUS_RE)?.[0] ?? "";
 }
 
-/** 응답 첫 줄에 쓰는 status 태그. 값의 큰따옴표는 태그를 깨뜨리지 않게 작은따옴표로 바꾼다. */
+/**
+ * 응답 첫 줄에 쓰는 status 태그. 값의 큰따옴표는 태그를 깨뜨리지 않게 작은따옴표로 바꾼다.
+ * cast는 meta.cast가 있을 때만(인물 카드가 있는 작품) 붙인다. 장면에 아무도 없으면 cast=""다.
+ */
 export function statusTag(meta: MessageMeta) {
   const attr = (v?: string) => (v ?? "").replaceAll('"', "'").trim();
+  const cast = meta.cast ? ` cast="${castAttr(meta.cast)}"` : "";
   const photo = attr(meta.photo) ? ` photo="${attr(meta.photo)}"` : "";
-  return `<status date="${attr(meta.date)}" location="${attr(meta.location)}" emotion="${attr(meta.emotion)}"${photo}/>`;
+  return `<status date="${attr(meta.date)}" location="${attr(meta.location)}" emotion="${attr(meta.emotion)}"${cast}${photo}/>`;
 }
 
 /**

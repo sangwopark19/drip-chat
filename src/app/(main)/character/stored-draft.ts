@@ -1,4 +1,4 @@
-import type { CharacterChatSettings, CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
+import type { CastMember, CharacterChatSettings, CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
 import { COVER_LABEL } from "@/lib/chat-format";
 import {
   DEFAULT_MODEL_CONFIG,
@@ -6,6 +6,7 @@ import {
   scenarioStart,
   withImageCodes,
   type CharacterDraft,
+  type DraftCastMember,
   type DraftChatSettings,
   type DraftCommand,
   type DraftDetails,
@@ -70,6 +71,32 @@ export function storedScenarios(scenarios: DraftScenario[], details: DraftDetail
     ...scenarioStart(s, details),
     playGuide: s.playGuide,
     replySuggestions: s.replySuggestions.filter((r) => r.trim()),
+    ...scenarioCast(s),
+  }));
+}
+
+/** 시작 장면 등장인물·첫 대사 화자. 고르지 않은 시작 설정에는 키를 남기지 않는다 (인물 카드를 넣기 전과 같은 모양) */
+function scenarioCast(s: Pick<DraftScenario, "castIds" | "firstSpeakerId">) {
+  return {
+    ...(s.castIds?.length ? { castIds: [...s.castIds] } : {}),
+    ...(s.firstSpeakerId ? { firstSpeakerId: s.firstSpeakerId } : {}),
+  };
+}
+
+/** 인물 카드. 얼굴은 지금 에셋에 있는 것만 남긴다 (키 순서를 고정해 changedFields 비교가 흔들리지 않게 한다) */
+export function storedCast(cast: DraftCastMember[], images: { id: string }[]): CastMember[] {
+  const imageIds = new Set(images.map((i) => i.id));
+  return cast.map((m) => ({
+    id: m.id,
+    name: m.name,
+    aliases: [...m.aliases],
+    keywords: [...m.keywords],
+    role: m.role,
+    profile: m.profile,
+    speech: m.speech,
+    relations: m.relations,
+    ...(m.imageId && imageIds.has(m.imageId) ? { imageId: m.imageId } : {}),
+    ...(m.pinned ? { pinned: true } : {}),
   }));
 }
 
@@ -128,8 +155,10 @@ export function comparableDraft(draft: CharacterDraft): CharacterDraft {
       firstMessage: s.firstMessage,
       playGuide: s.playGuide,
       replySuggestions: s.replySuggestions.filter((r) => r.trim()),
+      ...scenarioCast(s),
     })),
     keywordBooks: pruned.keywordBooks.map((b) => ({ id: b.id, title: b.title, keywords: [...b.keywords], content: b.content })),
+    cast: storedCast(pruned.cast, pruned.images),
     tags: [...pruned.tags],
     chatSettings: {
       modelConfig: canonicalModelConfig(pruned.chatSettings.modelConfig ?? DEFAULT_MODEL_CONFIG),

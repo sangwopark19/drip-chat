@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { storedScenarios } from "@/app/(main)/character/stored-draft";
-import { scenarioOpening, type PromptCharacter, type PromptTurn } from "@/lib/ai/prompt";
+import { storedCast, storedScenarios } from "@/app/(main)/character/stored-draft";
+import { mainSpeakerName, scenarioOpening, type PromptCharacter, type PromptTurn } from "@/lib/ai/prompt";
 import { creatorCommands } from "@/lib/chat-commands";
 import { PREVIEW_CHAT_LIMIT, SCENARIOS_MAX } from "@/lib/config";
 import { templateShowsImages } from "@/lib/system-template";
@@ -43,8 +43,10 @@ export function previewTurns(messages: z.infer<typeof previewMessagesSchema>): P
 /**
  * 초안을 대화용 캐릭터·시작 장면으로 바꾼다. 날짜·장소는 상세 정보에서 골라 저장할 때처럼 시작 상황에 넣는다(첫 장면의 상태줄).
  * 이미지 표시를 끈 커스텀 작품은 캐릭터 이미지를 대화에 보여 주지 않는다.
+ * 인물 카드·시작 장면 등장인물도 저장할 때와 같은 모양(storedCast·storedScenarios)으로 넣어, 본 채팅과 같은 첫 장면·명단이 된다.
  */
 export function previewSetup(draft: CharacterDraft, scenarioIndex: number, names: { user: string; char: string }) {
+  const cast = storedCast(draft.cast, draft.images);
   const scenarios = storedScenarios(draft.scenarios, draft.details);
   const scenario = scenarios[scenarioIndex] ?? scenarios[0] ?? null;
   const images = templateShowsImages(draft.systemTemplate) ? draft.images : [];
@@ -56,6 +58,8 @@ export function previewSetup(draft: CharacterDraft, scenarioIndex: number, names
     details: draft.details,
     images: draft.images,
     keywordBooks: draft.keywordBooks,
+    cast,
   };
-  return { scenario, images, character, opening: scenarioOpening(scenario, names, images) };
+  const opening = scenarioOpening(scenario, names, images, { cast, mainSpeaker: mainSpeakerName(character) });
+  return { scenario, images, character, cast, opening };
 }

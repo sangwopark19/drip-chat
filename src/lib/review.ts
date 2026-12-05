@@ -64,6 +64,8 @@ type ReviewTarget = {
   details: CharacterDetails;
   scenarios: { title: string; situation: string; firstMessage: string; playGuide?: string; replySuggestions?: string[] }[];
   keywordBooks: { title?: string; keywords: string[]; content: string }[];
+  /** 인물 카드 (메인 프롬프트와 따로 저장하지만 같은 심사를 받는다. 별명·키워드도 제작자가 쓴 글이라 함께 본다) */
+  cast?: { name: string; aliases: string[]; keywords?: string[]; role: string; profile: string; speech: string; relations: string }[] | null;
   creatorComment: string;
   isAdult: boolean;
   /** 채팅 설정: 제작자 단축어처럼 대화에 지시로 들어가거나 독자에게 보이는 글도 심사한다 */
@@ -89,6 +91,13 @@ export function reviewText(c: ReviewTarget) {
       ].join("\n")
     : "";
   const lore = c.keywordBooks.map((b, i) => `#${i + 1} ${b.title ?? ""} [${b.keywords.join(", ")}]\n${b.content}`).join("\n");
+  const cast = (c.cast ?? [])
+    .map((m, i) => {
+      const aliases = m.aliases.length ? ` (${m.aliases.join(", ")})` : "";
+      const keywords = m.keywords?.length ? ` [${m.keywords.join(", ")}]` : "";
+      return [`#${i + 1} ${m.name}${aliases}${keywords}`, m.role, m.profile, m.speech, m.relations].filter(Boolean).join("\n");
+    })
+    .join("\n\n");
   // 제작자 단축어: 설명은 독자의 "/" 목록에 보이고, 지시는 그 답변의 특별 지시로 모델에 들어간다. 대화에 쓰이는 정리된 값으로 본다.
   const commands = creatorCommands(c.chatSettings)
     .map((cmd, i) => [`#${i + 1} /${cmd.name}`, cmd.description && `description: ${cmd.description}`, `instruction: ${cmd.instruction}`].filter(Boolean).join("\n"))
@@ -101,6 +110,7 @@ export function reviewText(c: ReviewTarget) {
     `[character prompt]\n${c.systemPrompt}`,
     scenarios ? `[starting scenarios]\n${scenarios}` : "",
     lore ? `[lorebook]\n${lore}` : "",
+    cast ? `[cast cards]\n${cast}` : "",
     statusWindow ? `[status window]\n${statusWindow}` : "",
     c.creatorComment ? `[creator comment]\n${c.creatorComment}` : "",
     commands ? `[creator commands]\n${commands}` : "",
@@ -164,8 +174,8 @@ export async function reviewCharacter(characterId: string, opts: { announce?: bo
     eq(characters.id, characterId), eq(characters.status, "published"), eq(characters.reviewStatus, "pending"),
     eq(characters.visibility, c.visibility), eq(characters.isAdult, c.isAdult), eq(characters.name, c.name),
     eq(characters.description, c.description), eq(characters.systemPrompt, c.systemPrompt), eq(characters.details, c.details),
-    eq(characters.scenarios, c.scenarios), eq(characters.keywordBooks, c.keywordBooks), eq(characters.creatorComment, c.creatorComment),
-    eq(characters.chatSettings, c.chatSettings),
+    eq(characters.scenarios, c.scenarios), eq(characters.keywordBooks, c.keywordBooks), eq(characters.cast, c.cast),
+    eq(characters.creatorComment, c.creatorComment), eq(characters.chatSettings, c.chatSettings),
   );
   if (verdict?.pass) {
     const updated = await db
