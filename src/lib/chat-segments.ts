@@ -177,8 +177,11 @@ function isNarrationNode(node: MdInline): boolean {
 function segmentParagraph(ps: Piece[], mode: Mode, streaming: boolean, out: ChatSegment[], line: SpeakerLine | null) {
   // 묶음은 readText가 같은 배열에 이어 붙이므로 새 배열로 바꾸지 않고 비운다 (pushRun은 노드만 옮겨 담는다).
   const run: MdInline[] = [];
-  /** 채팅식 답변에서 지금 묶음(표시 없는 글 → 대사 말풍선)의 화자 */
-  let runSpeaker: string | undefined;
+  /**
+   * 채팅식 답변에서 지금 묶음(표시 없는 글 → 대사 말풍선)의 화자. 앞 문단이 표시만 남기고 끝났으면(`@민재@` 뒤 빈 줄)
+   * 그 화자로 시작한다. 이 문단 첫 글 앞에는 follow()가 불리지 않아 여기서 이어받지 않으면 본인 대사로 그려진다.
+   */
+  let runSpeaker = mode === "dialogue" ? line?.current : undefined;
   const flush = () => {
     pushRun(run, mode, out, runSpeaker);
     run.length = 0;
