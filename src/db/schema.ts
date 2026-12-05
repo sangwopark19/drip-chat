@@ -310,8 +310,17 @@ export type CharacterModelConfig = {
  * description은 독자의 "/" 목록에 보이고, instruction은 독자에게 보내지 않는다.
  */
 export type CreatorCommand = { id: string; name: string; description: string; instruction: string };
-/** 고정 상태창 항목. hint는 AI에게 주는 값 규칙("0~100 숫자"·"HH:MM"), initial은 첫 장면에 보여 줄 시작 값 */
-export type StatusWindowField = { id: string; label: string; hint?: string; initial?: string };
+/**
+ * 고정 상태창 항목 시작 값의 출처: 시작 설정(StartingScenario)의 날짜·시간에서 날짜 부분 · 시간 부분 · 장소.
+ * 없으면 직접 입력(initial)이다. 2026-12 전에 저장한 항목에는 키가 없다.
+ */
+export type StatusWindowSource = "date" | "time" | "location";
+
+/**
+ * 고정 상태창 항목. hint는 AI에게 주는 값 규칙("0~100 숫자"·"HH:MM"), initial은 첫 장면에 보여 줄 시작 값.
+ * source를 정하면 대화를 시작한 시작 설정의 값을 시작 값으로 쓰고, 그 시작 설정에 값이 없을 때만 initial을 쓴다(lib/status-window.ts).
+ */
+export type StatusWindowField = { id: string; label: string; hint?: string; initial?: string; source?: StatusWindowSource };
 
 /** 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜면 답변마다 AI가 항목 값을 채워 대화 화면 위에 고정해 보여 준다 */
 export type StatusWindowConfig = { enabled: boolean; title?: string; fields: StatusWindowField[] };

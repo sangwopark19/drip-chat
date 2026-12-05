@@ -1,12 +1,20 @@
 import { z } from "zod";
 import type { StatusWindowConfig } from "@/db/schema";
-import { STATUS_WINDOW_LABEL_FORBIDDEN, STATUS_WINDOW_LIMITS, statusWindowKey, statusWindowKeyId } from "@/lib/status-window";
+import {
+  STATUS_WINDOW_LABEL_FORBIDDEN,
+  STATUS_WINDOW_LIMITS,
+  STATUS_WINDOW_SOURCES,
+  statusWindowKey,
+  statusWindowKeyId,
+  suggestedStatusSource,
+} from "@/lib/status-window";
 
 /*
  * 고정 상태창 설정 검증 (캐릭터 초안 chatSettings.statusWindow). 제작 화면과 서버 저장이 같은 규칙을 쓴다.
  * - 스키마(임시 저장에도 적용): 글자 수·항목 수, 이름에 쓸 수 없는 글자, 겹치는 이름, 시작 값 합계.
  * - 등록할 때만(statusWindowRequirements): 켜 두었으면 이름 있는 항목이 하나 이상, 내용을 쓴 줄에는 이름이 있어야 한다.
- * 이름·값 규칙·시작 값이 모두 빈 줄은 저장할 때 버린다(로어북의 빈 항목과 같다).
+ * 이름·값 규칙·시작 값이 모두 빈 줄은 저장할 때 버린다(로어북의 빈 항목과 같다). 시작 값 출처만 고른 줄도 내용이 있는 줄로 본다.
+ * 시작 값 출처(source)는 없으면 직접 입력이다. 모르는 값은 직접 입력으로 읽는다(저장된 설정을 통째로 버리지 않게).
  */
 
 const LIMITS = STATUS_WINDOW_LIMITS;
@@ -25,9 +33,11 @@ const fieldSchema = z.object({
     .refine((label) => !STATUS_WINDOW_LABEL_FORBIDDEN.test(label), "상태창 항목 이름에는 따옴표와 = < > / \\ { } 를 쓸 수 없어요"),
   hint: z.string().trim().max(LIMITS.hint, tooLong("상태창 값 규칙", LIMITS.hint)).optional(),
   initial: z.string().trim().max(LIMITS.initial, tooLong("상태창 시작 값", LIMITS.initial)).optional(),
+  source: z.enum(STATUS_WINDOW_SOURCES).optional().catch(undefined),
 });
 
-const isBlankRow = (field: { label: string; hint?: string; initial?: string }) => !field.label && !field.hint && !field.initial;
+const isBlankRow = (field: { label: string; hint?: string; initial?: string; source?: string }) =>
+  !field.label && !field.hint && !field.initial && !field.source;
 
 export const statusWindowSchema = z
   .object({
@@ -79,6 +89,7 @@ export function storedStatusWindow(window: DraftStatusWindow | null | undefined)
       label: field.label,
       ...(field.hint ? { hint: field.hint } : {}),
       ...(field.initial ? { initial: field.initial } : {}),
+      ...(field.source ? { source: field.source } : {}),
     }));
   if (!window.enabled && !fields.length) return undefined;
   return { enabled: window.enabled, ...(window.title ? { title: window.title } : {}), fields };
@@ -99,11 +110,17 @@ export function newStatusFieldId(taken: Iterable<string> = []) {
   }
 }
 
-/** 처음 켰을 때 넣어 두는 항목: 날짜·시간 (제작자가 바로 고치거나 지울 수 있다) */
+/**
+ * 처음 켰을 때 넣어 두는 항목: 날짜·시간 (제작자가 바로 고치거나 지울 수 있다).
+ * 시작 값은 대화를 시작한 시작 설정의 날짜·시간에서 가져오게 미리 골라 둔다(suggestedStatusSource).
+ */
 export function defaultStatusFields(): DraftStatusWindow["fields"] {
   const day = newStatusFieldId();
   return [
     { id: day, label: "날짜", hint: "M월 D일 요일" },
     { id: newStatusFieldId([day]), label: "시간", hint: "HH:MM (24시간)" },
-  ];
+  ].map((field) => {
+    const source = suggestedStatusSource(field.label);
+    return source ? { ...field, source } : field;
+  });
 }

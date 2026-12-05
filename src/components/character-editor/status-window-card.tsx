@@ -6,6 +6,7 @@ import { StatusWindowPanel } from "@/components/chat/status-window-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { fillPlaceholders } from "@/lib/chat-format";
 import {
@@ -15,10 +16,15 @@ import {
   STATUS_WINDOW_LABEL_FORBIDDEN,
   STATUS_WINDOW_LIMITS,
   STATUS_WINDOW_NOTE,
+  STATUS_WINDOW_SOURCE_LABELS,
+  STATUS_WINDOW_SOURCES,
+  isStatusWindowSource,
   statusWindowKey,
   statusWindowKeyId,
+  statusWindowStartValue,
 } from "@/lib/status-window";
 import { cn } from "@/lib/utils";
+import { scenarioStart } from "@/lib/validation/character";
 import {
   defaultStatusFields,
   newStatusFieldId,
@@ -32,6 +38,8 @@ import type { TabProps } from "./types";
  * 「고정 상태창」 카드 (캐릭터 설정 탭): 대화 화면 위에 늘 보여 줄 항목(날짜·시간·호감도 …)을 제작자가 정한다.
  * 켜 두면 AI가 답변마다 값을 채우고(lib/status-window.ts), 값은 답변 하나에 모두 합쳐 300자까지다.
  * 설정은 초안의 chatSettings.statusWindow에 둔다. 꺼져 있고 내용이 없으면 키를 아예 두지 않는다.
+ * 항목마다 시작 값을 직접 적거나, 대화를 시작한 시작 설정의 날짜·시간·장소에서 가져오게 고른다(source). 가져오게 고른 항목의
+ * 적은 값은 그 시작 설정에 값이 없을 때만 쓴다. 미리보기는 기본 시작 설정(첫 번째)으로 보여 준다.
  */
 
 type DraftField = DraftStatusWindow["fields"][number];
@@ -41,6 +49,8 @@ const LIMITS = STATUS_WINDOW_LIMITS;
 const FORBIDDEN_ALL = new RegExp(STATUS_WINDOW_LABEL_FORBIDDEN.source, "g");
 const PLACEHOLDER_TIP = "값 규칙과 시작 값에 {{char}}를 쓰면 캐릭터의 이름으로, {{user}}를 쓰면 유저의 이름으로 바뀌어요.";
 const EMPTY: DraftStatusWindow = { enabled: false, fields: [] };
+/** Radix Select는 빈 값을 받지 않는다 */
+const MANUAL = "manual";
 
 /** 늘 같은 키 순서로, 빈 제목·값 규칙·시작 값은 빼고 만든다. 꺼져 있고 내용이 없으면 undefined */
 function tidy(window: DraftStatusWindow): DraftStatusWindow | undefined {
@@ -49,6 +59,7 @@ function tidy(window: DraftStatusWindow): DraftStatusWindow | undefined {
     label: field.label,
     ...(field.hint ? { hint: field.hint } : {}),
     ...(field.initial ? { initial: field.initial } : {}),
+    ...(field.source ? { source: field.source } : {}),
   }));
   if (!window.enabled && !window.title && !fields.length) return undefined;
   return { enabled: window.enabled, ...(window.title ? { title: window.title } : {}), fields };
@@ -83,15 +94,32 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
   // 처음 켜면 날짜·시간 항목을 넣어 둔다 (바로 고치거나 지울 수 있다).
   const toggle = (on: boolean) => patch((w) => ({ ...w, enabled: on, fields: on && !w.fields.length ? defaultStatusFields() : w.fields }));
 
+  const setSource = (id: string, value: string) =>
+    patch((w) => ({
+      ...w,
+      fields: w.fields.map((f) => {
+        if (f.id !== id) return f;
+        const next = { ...f };
+        delete next.source;
+        return isStatusWindowSource(value) ? { ...next, source: value } : next;
+      }),
+    }));
+
   const addField = () =>
     patch((w) =>
       w.fields.length >= LIMITS.fields ? w : { ...w, fields: [...w.fields, { id: newStatusFieldId(w.fields.map((f) => f.id)), label: "" }] },
     );
 
-  // 미리보기: 대화 화면과 같은 패널에 시작 값을 넣어 보여 준다.
+  // 미리보기: 대화 화면과 같은 패널에 시작 값을 넣어 보여 준다. 시작 설정에서 가져오는 항목은 기본 시작 설정의 값으로 보여 준다.
+  const firstScenario = draft.scenarios[0];
+  const defaultStart = useMemo(
+    () => (firstScenario ? scenarioStart(firstScenario, draft.details) : null),
+    [firstScenario, draft.details],
+  );
+  const usesStart = fields.some((field) => field.source);
   const preview = useMemo(
-    () => activeStatusWindow({ ...config, enabled: true }, (t) => fillPlaceholders(t, { user: "유저", char: charName })),
-    [config, charName],
+    () => activeStatusWindow({ ...config, enabled: true }, (t) => fillPlaceholders(t, { user: "유저", char: charName }), defaultStart),
+    [config, charName, defaultStart],
   );
   const previewValues = useMemo(() => (preview ? initialStatusWindow(preview) : {}), [preview]);
 
@@ -152,12 +180,14 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
               값 규칙에는 AI가 지킬 형식을 적어요(예: 0~100 숫자). 시작 값은 첫 장면에 보여 주고, 비워 두면 첫 답변부터 채워져요.
+              날짜·시간·장소는 시작 설정에서 가져오면 시작 설정마다 맞는 값으로 시작해요.
             </p>
             <ol className="flex flex-col gap-2">
               {fields.map((field, index) => {
                 const number = index + 1;
                 const same = duplicated(field, index);
-                const missing = nameRequired && !field.label.trim() && Boolean(field.hint?.trim() || field.initial?.trim());
+                const missing = nameRequired && !field.label.trim() && Boolean(field.hint?.trim() || field.initial?.trim() || field.source);
+                const fromStart = field.source ? statusWindowStartValue(field.source, defaultStart) : "";
                 return (
                   <li key={field.id} className="flex flex-col gap-2.5 rounded-xl border border-border px-3 py-3">
                     <div className="flex items-center gap-1">
@@ -211,17 +241,40 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
                         />
                       </div>
                       <div className="flex min-w-0 flex-col gap-1.5">
-                        <Label htmlFor={`status-field-initial-${field.id}`} className="text-xs text-muted-foreground">
+                        <Label htmlFor={`status-field-source-${field.id}`} className="text-xs text-muted-foreground">
                           시작 값 (선택)
                         </Label>
+                        <Select value={field.source ?? MANUAL} onValueChange={(value) => setSource(field.id, value)}>
+                          <SelectTrigger
+                            id={`status-field-source-${field.id}`}
+                            aria-label={`항목 ${number} 시작 값 가져오기`}
+                            className="w-full data-[size=default]:h-10"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent position="popper">
+                            <SelectItem value={MANUAL}>직접 입력</SelectItem>
+                            {STATUS_WINDOW_SOURCES.map((source) => (
+                              <SelectItem key={source} value={source}>
+                                {STATUS_WINDOW_SOURCE_LABELS[source]}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                         <Input
                           id={`status-field-initial-${field.id}`}
                           value={field.initial ?? ""}
                           maxLength={LIMITS.initial}
                           onChange={(e) => setField(field.id, "initial", e.target.value)}
-                          placeholder="예: 30"
+                          placeholder={field.source ? "시작 설정에 값이 없을 때 쓸 값" : "예: 30"}
+                          aria-label={field.source ? `항목 ${number} 시작 설정에 값이 없을 때 쓸 시작 값` : `항목 ${number} 시작 값`}
                           className="h-10"
                         />
+                        {field.source && (
+                          <p className="text-xs leading-relaxed text-muted-foreground">
+                            {fromStart ? `시작 설정마다 바뀌어요. 기본 시작 설정: ${fromStart}` : "기본 시작 설정에는 이 값이 없어서 위에 적은 값을 써요."}
+                          </p>
+                        )}
                       </div>
                     </div>
                     <div className="flex min-w-0 flex-col gap-1.5">
@@ -266,7 +319,10 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
                 <p className="text-xs text-muted-foreground">항목 이름을 입력하면 대화 화면 위에 보일 모습을 여기서 볼 수 있어요.</p>
               )}
             </div>
-            <p className="text-xs leading-relaxed text-muted-foreground">저장하지 않아도 채팅 테스트에서 바로 확인해 볼 수 있어요.</p>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {usesStart ? "시작 설정에서 가져오는 값은 기본 시작 설정으로 보여 줘요. " : ""}
+              저장하지 않아도 채팅 테스트에서 바로 확인해 볼 수 있어요.
+            </p>
           </div>
         </div>
       )}

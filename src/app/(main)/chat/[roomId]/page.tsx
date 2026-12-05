@@ -149,7 +149,10 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         lorebookCount: lorebookEntryCount(character.keywordBooks, world),
         lorebookMax,
         commands: hideContent ? [] : roomCommands(creatorCommands(character.chatSettings), rows.map((m) => m.meta.command)),
-        statusWindow: hideContent ? null : activeStatusWindow(character.chatSettings?.statusWindow, (t) => fillPlaceholders(t, names)),
+        // 시작 값 출처를 정한 항목은 이 방의 시작 설정 날짜·시간·장소로 시작한다 (모델에 보내는 첫 장면 태그와 같다).
+        statusWindow: hideContent
+          ? null
+          : activeStatusWindow(character.chatSettings?.statusWindow, (t) => fillPlaceholders(t, names), scenario),
       }}
       scenario={hideContent ? null : scenario}
       opening={

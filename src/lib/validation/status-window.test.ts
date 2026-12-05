@@ -228,5 +228,36 @@ describe("새 항목", () => {
       window.fields.map((f) => f.label),
       ["날짜", "시간"],
     );
+    // 시작 값은 시작 설정의 날짜·시간에서 가져오게 미리 고른다
+    assert.deepEqual(
+      window.fields.map((f) => f.source),
+      ["date", "time"],
+    );
+  });
+});
+
+describe("시작 값 출처 저장", () => {
+  it("출처는 저장하고, 없으면 키를 두지 않는다 (이전 설정은 직접 입력)", () => {
+    const stored = storedStatusWindow({
+      enabled: true,
+      fields: [
+        { id: "a1", label: "날짜", initial: "1일", source: "date" },
+        { id: "a2", label: "호감도", initial: "30" },
+      ],
+    });
+    assert.equal(
+      JSON.stringify(stored),
+      '{"enabled":true,"fields":[{"id":"a1","label":"날짜","initial":"1일","source":"date"},{"id":"a2","label":"호감도","initial":"30"}]}',
+    );
+  });
+
+  it("모르는 출처는 직접 입력으로 읽고 설정을 버리지 않는다", () => {
+    const loaded = statusWindowFrom({ enabled: true, fields: [{ id: "a1", label: "날짜", source: "weather" }] });
+    assert.deepEqual(loaded, { enabled: true, fields: [{ id: "a1", label: "날짜" }] });
+  });
+
+  it("출처만 고르고 이름을 비운 항목은 등록할 때 이름을 요구한다", () => {
+    const window = { enabled: true, fields: [field({ id: "a1", label: "날짜" }), field({ id: "a2", label: "", source: "location" })] };
+    assert.deepEqual(statusWindowRequirements(window), [STATUS_WINDOW_NAME_REQUIRED]);
   });
 });

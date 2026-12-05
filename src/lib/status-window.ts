@@ -1,6 +1,6 @@
-import type { StatusWindowConfig } from "@/db/schema";
+import type { StatusWindowConfig, StatusWindowSource } from "@/db/schema";
 
-export type { StatusWindowConfig, StatusWindowField } from "@/db/schema";
+export type { StatusWindowConfig, StatusWindowField, StatusWindowSource } from "@/db/schema";
 
 /*
  * 고정 상태창 (서버·클라이언트 공용, 순수 함수)
@@ -52,8 +52,76 @@ export type ActiveStatusField = {
   /** 태그의 속성 이름 (항목 이름의 띄어쓰기를 _로 바꾼 것) */
   key: string;
   hint: string;
+  /** 시작 값. 시작 값 출처(source)가 있고 넘겨받은 시작 설정에 그 값이 있으면 그 값, 아니면 제작자가 적은 값 */
   initial: string;
+  /** 시작 값 출처 (없으면 직접 입력) */
+  source?: StatusWindowSource;
 };
+
+/* ── 시작 값 출처 ──────────────────────────────────────────────────────── */
+
+/** 시작 값 출처 (직접 입력 제외), 제작 화면에 보이는 순서 */
+export const STATUS_WINDOW_SOURCES = ["date", "time", "location"] as const satisfies readonly StatusWindowSource[];
+
+/** 제작 화면의 「시작 값」 고르기 이름 */
+export const STATUS_WINDOW_SOURCE_LABELS: Record<StatusWindowSource, string> = {
+  date: "시작 설정의 날짜",
+  time: "시작 설정의 시간",
+  location: "시작 설정의 장소",
+};
+
+/** 대화를 시작한 시작 설정의 「시작 날짜·시간」·「시작 장소」 (StartingScenario.date·location) */
+export type StatusWindowStart = { date?: string | null; location?: string | null };
+
+export function isStatusWindowSource(value: unknown): value is StatusWindowSource {
+  return typeof value === "string" && (STATUS_WINDOW_SOURCES as readonly string[]).includes(value);
+}
+
+/** 프리셋 항목 이름이면 그 출처를 미리 고른다 (날짜·시간·장소). 아니면 undefined(직접 입력) */
+export function suggestedStatusSource(label: string): StatusWindowSource | undefined {
+  const key = statusWindowKeyId(label);
+  if (key === "날짜") return "date";
+  if (key === "시간") return "time";
+  if (key === "장소" || key === "위치" || key === "현재위치" || key === "현재장소") return "location";
+  return undefined;
+}
+
+/** 시간을 나타내는 낱말 (때·시각). 「늦은 밤」「이른 아침」의 꾸밈말은 바로 뒤가 이 낱말일 때만 시간으로 본다 */
+const TIME_WORD = "오전|오후|새벽|아침|점심|정오|한낮|낮|저녁|밤|한밤|한밤중|심야|자정|해질녘|해질무렵|동틀녘|새벽녘|아침나절|저녁나절|a\\.?m\\.?|p\\.?m\\.?";
+const TIME_TOKEN = new RegExp(
+  `^(?:(?:${TIME_WORD})|\\d{1,2}(?::\\d{2}){1,2}|\\d{1,2}시(?:\\d{1,2}분|반)?|\\d{1,2}분|반)(?:쯤|경|께|무렵|즈음)?$`,
+  "i",
+);
+const TIME_MODIFIER = /^(?:늦은|이른)$/;
+/** 낱말 끝에 붙은 문장 부호 (「정오,」 「3일·」) */
+const EDGE_PUNCT = /^[,·.\-–—/]+|[,·.\-–—/]+$/g;
+
+const bare = (token: string) => token.replace(EDGE_PUNCT, "");
+
+/**
+ * 시작 설정의 「시작 날짜·시간」 한 칸을 날짜 부분과 시간 부분으로 나눈다 (예: '12월 3일 정오' → '12월 3일' / '정오').
+ * 띄어 쓴 낱말 중 시간을 나타내는 낱말이 이어진 첫 덩어리(오전·오후·정오·저녁·4시·16:00 …)를 시간으로, 나머지를 날짜로 본다.
+ * 시간 낱말이 없으면 모두 날짜이고 시간은 빈 글, 시간만 적었으면 날짜가 빈 글이다.
+ */
+export function splitStartDateTime(value: string | null | undefined): { date: string; time: string } {
+  const tokens = (value ?? "").trim().split(/\s+/).filter(Boolean);
+  const isTime = (i: number): boolean =>
+    i < tokens.length && (TIME_TOKEN.test(bare(tokens[i])) || (TIME_MODIFIER.test(bare(tokens[i])) && isTime(i + 1)));
+  const start = tokens.findIndex((_, i) => isTime(i));
+  if (start < 0) return { date: tokens.join(" "), time: "" };
+  let end = start;
+  while (end < tokens.length && isTime(end)) end++;
+  const join = (list: string[]) => bare(list.join(" ").trim());
+  return { date: join([...tokens.slice(0, start), ...tokens.slice(end)]), time: join(tokens.slice(start, end)) };
+}
+
+/** 시작 설정에서 읽은 시작 값 (없으면 빈 글) */
+export function statusWindowStartValue(source: StatusWindowSource | undefined, start: StatusWindowStart | null | undefined): string {
+  if (!source || !start) return "";
+  if (source === "location") return (start.location ?? "").trim();
+  const split = splitStartDateTime(start.date);
+  return source === "date" ? split.date : split.time;
+}
 
 /** 켜져 있고 쓸 수 있는 항목이 하나라도 있는 상태창 */
 export type ActiveStatusWindow = { title: string; fields: ActiveStatusField[] };
@@ -95,10 +163,13 @@ function cleanValue(value: string) {
  * 저장된 설정에서 실제로 쓸 상태창. 꺼져 있거나 이름 있는 항목이 없으면 null (프롬프트·화면이 상태창 없는 캐릭터와 같아진다).
  * 저장 검증(lib/validation/status-window.ts)을 거치지 않은 값이 와도 쓸 수 있는 항목만 고른다.
  * fill: 값 규칙·시작 값의 {{user}}·{{char}}를 이름으로 바꾸는 함수 (없으면 그대로)
+ * start: 대화를 시작한 시작 설정의 날짜·시간·장소. 시작 값 출처를 정한 항목은 그 값이 있으면 그 값을 시작 값으로 쓴다
+ *   (첫 장면 태그·첫 화면 패널·채팅 테스트·제작 화면 미리보기가 모두 이 함수로 시작 값을 정한다).
  */
 export function activeStatusWindow(
   config: StatusWindowConfig | null | undefined,
   fill: (value: string) => string = (value) => value,
+  start?: StatusWindowStart | null,
 ): ActiveStatusWindow | null {
   if (!config?.enabled || !Array.isArray(config.fields)) return null;
   const keys = new Set<string>();
@@ -112,7 +183,16 @@ export function activeStatusWindow(
     if (!keyId || keys.has(keyId) || ids.has(field.id)) continue;
     keys.add(keyId);
     ids.add(field.id);
-    fields.push({ id: field.id, label, key, hint: cleanValue(fill(text(field.hint))), initial: cleanValue(fill(text(field.initial))) });
+    const source = isStatusWindowSource(field.source) ? field.source : undefined;
+    const fromStart = cleanValue(fill(statusWindowStartValue(source, start)));
+    fields.push({
+      id: field.id,
+      label,
+      key,
+      hint: cleanValue(fill(text(field.hint))),
+      initial: fromStart || cleanValue(fill(text(field.initial))),
+      ...(source ? { source } : {}),
+    });
   }
   if (!fields.length) return null;
   return { title: text(config.title).trim() || STATUS_WINDOW_DEFAULT_TITLE, fields };
@@ -406,9 +486,15 @@ export function statusWindowReminder(config: StatusWindowConfig | null | undefin
 /**
  * 모델 입력의 첫 장면 끝에 시작 값 태그를 붙인다 (저장하지 않는다). 모델이 기록의 형식을 따라 하고, 시작 날짜·시간 같은 값을 첫 답변부터 안다.
  * 꺼져 있거나 시작 값이 하나도 없으면 첫 장면을 그대로 돌려준다.
+ * start: 그 방의 시작 설정 (시작 값 출처를 정한 항목이 그 날짜·시간·장소를 쓴다, activeStatusWindow)
  */
-export function withStatusWindowOpening(opening: string, config: StatusWindowConfig | null | undefined, fill?: (value: string) => string) {
-  const window = opening ? activeStatusWindow(config, fill) : null;
+export function withStatusWindowOpening(
+  opening: string,
+  config: StatusWindowConfig | null | undefined,
+  fill?: (value: string) => string,
+  start?: StatusWindowStart | null,
+) {
+  const window = opening ? activeStatusWindow(config, fill, start) : null;
   const tag = window ? statusWindowTag(window, initialStatusWindow(window)) : "";
   return tag ? `${opening}\n${tag}` : opening;
 }
