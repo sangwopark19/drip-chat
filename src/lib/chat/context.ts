@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { chatRooms, messages, personas, user, userNotes, type ChatRoom } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { applyShortcut, buildSystemPrompt, buildTurnContext, selectLorebook, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
+import { creatorCommands } from "@/lib/chat-commands";
 import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
 import { CONTINUE_STORY_TURN, memoryQuery } from "@/lib/chat/memory-text";
@@ -138,6 +139,7 @@ export async function buildChatContext(opts: BuildOptions) {
         id: messages.id,
         role: messages.role,
         content: messages.content,
+        meta: messages.meta,
         createdAt: messages.createdAt,
         // 방 전체 메시지 수 (창 시작점을 정하는 기준). 같은 쿼리의 독립 서브쿼리라 한 번만 세고, 본 쿼리는 최근 행만 읽는다.
         roomTotal: sql<number>`(select count(*) from ${messages} where ${messages.roomId} = ${opts.room.id})`.mapWith(Number),
@@ -155,8 +157,13 @@ export async function buildChatContext(opts: BuildOptions) {
   const scenario = opts.character.scenarios[opts.room.scenarioIndex] ?? opts.character.scenarios[0] ?? null;
   const names = { user: opts.persona.name, char: opts.character.name };
 
-  // 단축어는 명령을 빼고 마지막 사용자 메시지 것만 이번 답변 지시로 전달한다.
-  const shortcut = applyShortcut(windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content })));
+  // 단축어는 명령을 빼고 마지막 사용자 메시지 것만 이번 답변 지시로 전달한다. 제작자 단축어는 저장된 작품 설정에서만 찾고,
+  // 메시지마다 보낼 때 남긴 기록(meta.command)이 있을 때만 푼다(나중에 생긴 같은 이름 단축어로 지난 글을 바꾸지 않는다).
+  const shortcut = applyShortcut(
+    windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content, command: r.meta?.command })),
+    creatorCommands(opts.character.chatSettings),
+    { recorded: true },
+  );
   const turns: PromptTurn[] = shortcut.turns;
   let turnInstruction = shortcut.instruction;
   // 기억 범위 안에 대화 시작점이 들어오면 첫 장면도 함께 보낸다.

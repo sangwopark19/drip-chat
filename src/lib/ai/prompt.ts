@@ -1,7 +1,8 @@
-import type { CharacterDetails, CharacterImage, KeywordBook, StartingScenario } from "@/db/schema";
+import type { CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { characterReplyLimits } from "@/lib/ai/reply-limits";
-import { COVER_LABEL, fillPlaceholders, parseShortcut, statusTag, withoutShortcut } from "@/lib/chat-format";
+import { resolveTurnCommands, type CommandTurn, type ResolveCommandOptions } from "@/lib/chat-commands";
+import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
 import { LOREBOOK_MAX_ENTRIES, LOREBOOK_SCAN_MESSAGES, OUTPUT_LANGUAGES, type OutputLanguage } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
 import { DEFAULT_SYSTEM_TEMPLATE, isCustomTemplate, isSystemTemplate, templateShowsImages, type SystemTemplate } from "@/lib/system-template";
@@ -410,17 +411,22 @@ export function buildTurnContext(input: TurnContextInput): string {
 const SHORTCUT_PRIORITY = "캐릭터 설정·시작 상황·로어북과 어긋나는 부분은 설정을 따른다.";
 
 /**
- * 모델에 보낼 대화에서 단축어 명령을 빼고(withoutShortcut), 이번 답변에 줄 단축어 지시를 돌려준다.
+ * 모델에 보낼 대화에서 단축어 명령을 빼고(withoutCommand), 이번 답변에 줄 단축어 지시를 돌려준다.
  * 지난 사용자 메시지도 같은 모양으로 바꿔야 다음 턴에 앞부분이 글자 그대로 같아 캐시를 읽는다.
  * 지시는 마지막 턴이 단축어를 쓴 사용자 메시지(방금 보냈거나 그 답변을 다시 생성)일 때만 준다.
- * 이미 답변이 달린 단축어(이어쓰기·추천 답장)는 지시하지 않는다.
+ * 이미 답변이 달린 단축어(이어쓰기·추천 답장)는 지시하지 않는다. 제작자 단축어도 같다(lib/chat-commands.ts).
  */
-export function applyShortcut(turns: PromptTurn[]): { turns: PromptTurn[]; instruction?: string } {
-  const last = turns.at(-1);
-  const shortcut = last?.role === "user" ? parseShortcut(last.content).shortcut : null;
+export function applyShortcut(
+  turns: CommandTurn[],
+  /** 저장된 작품의 제작자 단축어 (lib/chat-commands.ts creatorCommands). 지시는 기본 단축어와 같은 자리·같은 우선순위로 붙는다 */
+  commands: readonly CreatorCommand[] = [],
+  /** 대화방 기록이면 { recorded: true }: 제작자 단축어는 메시지마다 남긴 기록(meta.command)으로만 푼다 */
+  options: ResolveCommandOptions = {},
+): { turns: PromptTurn[]; instruction?: string } {
+  const resolved = resolveTurnCommands(turns, commands, options);
   return {
-    turns: turns.map((t) => (t.role === "user" ? { ...t, content: withoutShortcut(t.content) } : t)),
-    instruction: shortcut ? `${shortcut.instruction} ${SHORTCUT_PRIORITY}` : undefined,
+    turns: resolved.turns,
+    instruction: resolved.instruction ? `${resolved.instruction} ${SHORTCUT_PRIORITY}` : undefined,
   };
 }
 

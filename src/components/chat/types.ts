@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import type { CharacterChatSettings, CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
+import type { CommandRef, PublicCommand } from "@/lib/chat-commands";
 import type { ChatBlock } from "@/lib/chat/access";
 import type { ChatStreamData, GenerationInfo } from "@/lib/chat/generation-types";
 
@@ -56,9 +57,19 @@ export type ChatCharacter = {
   systemTemplate: string;
   lorebookCount: number;
   lorebookMax: number;
+  /** 이 작품 단축어 (지시문 없이). retired는 지난 메시지 칩에만 쓰고 "/" 목록에는 넣지 않는다 (lib/chat-commands.ts) */
+  commands: PublicCommand[];
 };
 
-export type MessageExtras = { attachments: MessageAttachment[]; rating?: "like" | "dislike" };
+export type MessageExtras = {
+  attachments: MessageAttachment[];
+  rating?: "like" | "dislike";
+  /**
+   * 사용자 메시지의 제작자 단축어 기록 (messages.meta.command). 저장된 메시지는 기록(없으면 null)으로만 칩을 만들고,
+   * undefined는 이 화면에서 방금 보내 아직 기록을 모르는 메시지다 (lib/chat-commands.ts displayCommands).
+   */
+  command?: CommandRef | null;
+};
 
 export type ImageRating = { rating: number | null; feedback: string };
 
