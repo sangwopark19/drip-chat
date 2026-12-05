@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { ArrowDown, ArrowUp, ChevronDown, FileInput, Plus, UserRound } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, FileInput, Info, Plus, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -24,7 +24,7 @@ import {
 } from "@/lib/config";
 import { imagesForMember } from "@/lib/cast-assets";
 import { cn } from "@/lib/utils";
-import { castProblems, isEmptyCastMember, type CastProblemField } from "@/lib/validation/cast";
+import { castOverlapNotes, castProblems, isEmptyCastMember, type CastNote, type CastProblemField } from "@/lib/validation/cast";
 import { emptyCastMember, newDraftId, type DraftCastMember } from "@/lib/validation/character";
 import { ChipInput } from "./chip-input";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -62,6 +62,11 @@ export function CastTab({ draft, update, problems }: TabProps) {
   const imageIds = useMemo(() => new Set(draft.images.map((img) => img.id)), [draft.images]);
   // 입력하는 대로 바로 알린다 (저장 검사와 같은 함수).
   const live = useMemo(() => castProblems(cast, draft.name, imageIds), [cast, draft.name, imageIds]);
+  // 이름이 다른 이름 안에 들어 있으면(윤·윤서) 저장은 막지 않고 대화에서 찾는 순서만 알린다.
+  const notes = useMemo(() => castOverlapNotes(cast, draft.name, imageIds), [cast, draft.name, imageIds]);
+  const notesOf = (index: number, field: CastNote["field"]) => [
+    ...new Set(notes.filter((n) => n.index === index && n.field === field).map((n) => n.message)),
+  ];
   const messagesOf = (index: number, field: CastProblemField) => [
     ...new Set(live.filter((p) => p.index === index && p.field === field).map((p) => p.message)),
   ];
@@ -250,7 +255,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
                       htmlFor={`cast-name-${member.id}`}
                       required
                       description="대화 화면에는 별명으로 불려도 늘 이 이름으로 보여요"
-                      hint={problemHint(empty ? [] : messagesOf(i, "name"))}
+                      hint={problemHint(empty ? [] : messagesOf(i, "name"), undefined, empty ? [] : notesOf(i, "name"))}
                     >
                       <InputBox count={member.name.length} max={CHARACTER_NAME_MAX} invalid={nameInvalid}>
                         <input
@@ -269,7 +274,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
                       label="별명"
                       htmlFor={`cast-alias-${member.id}`}
                       description={`이 별명으로 불러도 같은 인물로 알아봐요. 최대 ${CAST_ALIASES_MAX}개, 입력 후 엔터를 눌러 주세요`}
-                      hint={problemHint(empty ? [] : messagesOf(i, "aliases"))}
+                      hint={problemHint(empty ? [] : messagesOf(i, "aliases"), undefined, empty ? [] : notesOf(i, "aliases"))}
                     >
                       <ChipInput
                         id={`cast-alias-${member.id}`}
@@ -468,13 +473,23 @@ export function CastTab({ draft, update, problems }: TabProps) {
   );
 }
 
-/** 입력칸 아래 안내 (문제가 없으면 자리를 차지하지 않는다) */
-function problemHint(messages: string[], className?: string) {
-  if (!messages.length) return undefined;
+/** 입력칸 아래 안내 (문제가 없으면 자리를 차지하지 않는다). notes는 저장을 막지 않는 안내라 흐린 글로 문제 아래에 둔다 */
+function problemHint(messages: string[], className?: string, notes: string[] = []) {
+  if (!messages.length && !notes.length) return undefined;
   return (
-    <span role="alert" className={cn("flex flex-col gap-0.5 text-destructive", className)}>
-      {messages.map((m) => (
-        <span key={m}>{m}</span>
+    <span className={cn("flex flex-col gap-1", className)}>
+      {messages.length > 0 && (
+        <span role="alert" className="flex flex-col gap-0.5 text-destructive">
+          {messages.map((m) => (
+            <span key={m}>{m}</span>
+          ))}
+        </span>
+      )}
+      {notes.map((n) => (
+        <span key={n} className="flex items-start gap-1 leading-relaxed text-muted-foreground">
+          <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>{n}</span>
+        </span>
       ))}
     </span>
   );

@@ -15,7 +15,7 @@ import {
   CHARACTER_NAME_MAX,
   CHARACTER_PROMPT_MAX,
 } from "@/lib/config";
-import { castProblems, isEmptyCastMember } from "@/lib/validation/cast";
+import { castOverlapNotes, castProblems, isEmptyCastMember, type CastDraftMember } from "@/lib/validation/cast";
 import {
   changedFields,
   checkDraft,
@@ -416,4 +416,51 @@ describe("에셋 인물 분류 (castId)", () => {
       tags: ["학원"],
     };
   }
+});
+
+describe("이름이 다른 이름 안에 들어 있을 때의 안내 (castOverlapNotes)", () => {
+  const card = (over: Partial<CastDraftMember>): CastDraftMember => ({
+    id: "x",
+    name: "",
+    aliases: [],
+    keywords: [],
+    role: "",
+    profile: "",
+    speech: "",
+    relations: "",
+    ...over,
+  });
+
+  it("짧은 이름의 카드에 긴 이름을 먼저 찾는다고 알리고, 한 글자 이름은 조사·호칭 경계를 알린다", () => {
+    const notes = castOverlapNotes([card({ id: "a", name: "윤" }), card({ id: "b", name: "윤서" })], "한별");
+    assert.equal(notes.length, 1);
+    assert.equal(notes[0].index, 0);
+    assert.equal(notes[0].field, "name");
+    assert.match(notes[0].message, /'윤'이 윤서의 이름 '윤서' 안에 들어 있어요/);
+    assert.match(notes[0].message, /더 긴 이름 '윤서'를 먼저 찾고/);
+    assert.match(notes[0].message, /뒤에 조사나 호칭이 붙을 때\(윤이, 윤 선배\)만 찾아요/);
+  });
+
+  it("별명끼리·캐릭터 본인 이름과도 보고, 두 글자 이상이면 경계 안내는 붙이지 않는다", () => {
+    const notes = castOverlapNotes([card({ id: "a", name: "서준", aliases: ["준이"] }), card({ id: "b", name: "도윤", aliases: ["준이형"] })], "한별이");
+    assert.deepEqual(
+      notes.map((n) => [n.index, n.field]),
+      [[0, "aliases"]],
+    );
+    assert.doesNotMatch(notes[0].message, /한 글자/);
+    const main = castOverlapNotes([card({ id: "a", name: "한별이" })], "한별");
+    assert.deepEqual(
+      main.map((n) => [n.index, n.field]),
+      [[0, "name"]],
+    );
+    assert.match(main[0].message, /^캐릭터 이름 '한별'이 /);
+  });
+
+  it("같은 인물의 이름·별명끼리, 똑같은 이름, 빈 카드는 보지 않고 저장도 막지 않는다", () => {
+    assert.deepEqual(castOverlapNotes([card({ id: "a", name: "윤서", aliases: ["윤"] })], "한별"), []);
+    assert.deepEqual(castOverlapNotes([card({ id: "a", name: "윤" }), card({ id: "b", name: "윤" })], ""), []);
+    assert.deepEqual(castOverlapNotes([card({ id: "a" }), card({ id: "b", name: "윤서" })], ""), []);
+    const cast = [card({ id: "a", name: "윤" }), card({ id: "b", name: "윤서" })];
+    assert.deepEqual(castProblems(cast, "한별"), []);
+  });
 });
