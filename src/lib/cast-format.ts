@@ -408,6 +408,25 @@ export function speakerMarkersToNames(
 }
 
 /**
+ * 대화 저장(텍스트)의 메시지 한 덩어리. 줄마다 말한 사람이 한 번만 보이게 한다.
+ * - 화자 표시가 없는 글: 지금처럼 `기본 이름: 본문` 한 덩어리.
+ * - 화자 표시가 있는 글: 메시지 앞에 기본 이름을 다시 붙이지 않고 조각마다 줄을 나눈다.
+ *   대사 조각은 `이름: 대사`, 표시 없는 지문 조각은 이름 없이 그대로 둔다(지문은 누구의 대사도 아니다).
+ *   예) `*문이 열린다.* @한별@ "어서 와!" @서준@ "또 왔네."` → `*문이 열린다.*` / `한별: "어서 와!"` / `서준: "또 왔네."`
+ * rename·roster는 speakerMarkersToNames와 같다.
+ */
+export function speakerTranscript(
+  text: string,
+  fallbackName: string,
+  rename: (name: string) => string = (name) => name,
+  roster?: SpeakerRoster | null,
+) {
+  const segments = parseSpeakerMarkers(text, roster);
+  if (!segments.some((s) => s.speaker !== undefined)) return `${fallbackName}: ${text}`;
+  return segments.map((s) => (s.speaker !== undefined ? `${rename(s.speaker)}: ${s.text}` : s.text)).join("\n");
+}
+
+/**
  * 인물 카드가 있는 작품의 답변 글을 모델·요약에 넘길 글로: 화자 표시를 `공식 이름: ` 으로 바꾼다.
  * 인물 카드가 없는 작품(빈 명단)은 글을 그대로 돌려준다.
  */

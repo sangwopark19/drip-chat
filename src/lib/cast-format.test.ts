@@ -21,6 +21,7 @@ import {
   speakerMarkersToNames,
   speakerResolver,
   speakerRoster,
+  speakerTranscript,
   splitCastAttr,
   splitSpeakerMarks,
   stripSpeakerMarkers,
@@ -387,5 +388,26 @@ describe("대화 화면의 화자 찾기", () => {
     const r = speakerResolver({ mainName: "하준", cast: overlap, images: [] });
     assert.equal(r("윤")?.memberId, "y2");
     assert.equal(r("윤서")?.memberId, "y1");
+  });
+});
+
+describe("대화 저장(텍스트) 화자 줄 (speakerTranscript)", () => {
+  const roster = speakerRoster([{ name: "서준", aliases: ["준이"] }], "한별");
+  const rename = (name: string) => (name === "준이" ? "서준" : name);
+
+  it("화자 표시가 있으면 메시지 앞에 이름을 다시 붙이지 않고 줄마다 한 사람만 보인다", () => {
+    assert.equal(
+      speakerTranscript('*문이 열린다.* @한별@ "어서 와!" @서준@ "또 왔네."', "한별", rename, roster),
+      '*문이 열린다.*\n한별: "어서 와!"\n서준: "또 왔네."',
+    );
+  });
+
+  it("별명 표시는 공식 이름으로, 표시만 있는 줄은 다음 줄에 붙인다", () => {
+    assert.equal(speakerTranscript('@준이@\n"왔어?"', "한별", rename, roster), '서준: "왔어?"');
+  });
+
+  it("화자 표시가 없으면 이전처럼 기본 이름을 앞에 붙인다", () => {
+    assert.equal(speakerTranscript('*웃는다.* "안녕."', "한별", rename, roster), '한별: *웃는다.* "안녕."');
+    assert.equal(speakerTranscript("메일은 help@areun.ai", "한별", rename, roster), "한별: 메일은 help@areun.ai");
   });
 });
