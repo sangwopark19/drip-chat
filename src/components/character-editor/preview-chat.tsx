@@ -13,7 +13,8 @@ import { MessageBody } from "@/components/chat/message-body";
 import { SituationBody } from "@/components/chat/situation-body";
 import { Face, ReplySegments } from "@/components/chat/reply-segments";
 import { StatusWindowPanel } from "@/components/chat/status-window-panel";
-import { openingCast } from "@/lib/cast-format";
+import { ownImages } from "@/lib/cast-assets";
+import { openingCast, resolveCastSpeaker, speakerResolver, speakerRoster, stripSpeakerMarkers } from "@/lib/cast-format";
 import { creatorCommands, parseCommand, publicCommands } from "@/lib/chat-commands";
 import { emotionFace, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
@@ -166,7 +167,18 @@ export function PreviewChat({
   const mainImage = draft.images[0]?.url;
   // 시작 설정에서 고른 첫 대사 화자 (인물 카드). 없으면 캐릭터 본인의 말풍선이다.
   const firstSpeaker = openingCast(scenario, draft.cast).speaker;
-  const firstSpeakerImage = firstSpeaker?.imageId ? draft.images.find((i) => i.id === firstSpeaker.imageId)?.url : undefined;
+  // 얼굴은 카드에 고른 얼굴, 없으면 그 인물로 분류한 에셋 (본 채팅과 같은 resolveCastSpeaker). 제작자 화면이라 비공개 에셋도 보여 준다.
+  const firstSpeakerImage = firstSpeaker ? resolveCastSpeaker(firstSpeaker.name, draft.cast, draft.images).imageUrl : undefined;
+  // 인물 카드가 있으면 답변의 화자 표시(@이름@)를 본 채팅처럼 말풍선마다 이름·얼굴로 읽는다.
+  const castNames = draft.cast.filter((m) => m.name.trim());
+  const resolveSpeaker = castNames.length ? speakerResolver({ mainName: names.char, cast: castNames, images: draft.images }) : undefined;
+  // 화자 표시를 읽을 명단 (인물 카드의 이름·별명과 캐릭터 본인, 본 채팅과 같다). 인물 카드가 없으면 null
+  const speakers = resolveSpeaker ? speakerRoster(castNames, names.char) : null;
+  // 첫 대사: 첫 대사 화자가 정해져 있으면 표시 없는 대사는 그 인물, 본인 이름 표시는 본인 얼굴이다.
+  const openingResolve =
+    resolveSpeaker && firstSpeaker ? (name: string) => resolveSpeaker(name) ?? { name: names.char, imageUrl: mainImage } : resolveSpeaker;
+  // 본인 얼굴은 인물 카드에 분류한 에셋을 빼고 고른다 (본 채팅과 같다).
+  const ownFaces = ownImages(draft.images);
   const shownSuggestions =
     suggestions && suggestions.at === messages.length && suggestions.scenarioIndex === scenarioIndex && !busy ? suggestions.items : null;
   // 저장소 공개 주소 목록은 서버 설정이라 여기서는 사이트 경로와 에셋 주소만 보여 준다.
@@ -175,7 +187,7 @@ export function PreviewChat({
     [draft.images],
   );
   // 첫 대사도 채팅 화면처럼 지문·대사를 나눈다. 표시 없는 글이면 말풍선 하나.
-  const firstSegments = firstMessage ? segmentReply(fillPlaceholders(firstMessage, names), { images: bodyImages }) : null;
+  const firstSegments = firstMessage ? segmentReply(fillPlaceholders(firstMessage, names), { images: bodyImages, speakers }) : null;
   // 본 채팅처럼 "/"로 기본·이 작품 단축어를 고른다 (이름·지시를 채운 단축어만, 서버도 같은 기준으로 푼다).
   const commands = useMemo(() => publicCommands(creatorCommands(draft.chatSettings)), [draft.chatSettings]);
   const palette = useCommandPalette({ input, setInput, commands, disabled: !ready || limitReached, textareaRef: inputRef });
@@ -353,6 +365,7 @@ export function PreviewChat({
               <ReplySegments
                 segments={firstSegments}
                 character={{ name: firstSpeaker?.name.trim() || names.char, imageUrl: firstSpeaker ? firstSpeakerImage : mainImage }}
+                resolveSpeaker={openingResolve}
                 {...PREVIEW_REPLY_STYLE}
               />
             </div>
@@ -365,7 +378,7 @@ export function PreviewChat({
                 </span>
                 <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
                   {firstMessage ? (
-                    <Body text={fillPlaceholders(firstMessage, names)} images={bodyImages} />
+                    <Body text={speakers ? stripSpeakerMarkers(fillPlaceholders(firstMessage, names), speakers) : fillPlaceholders(firstMessage, names)} images={bodyImages} />
                   ) : (
                     <p className="text-sm text-muted-foreground">첫 대사</p>
                   )}
@@ -389,8 +402,10 @@ export function PreviewChat({
           }
           const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow) });
           // 실제 채팅과 같은 얼굴 규칙(emotionFace)과 같은 지문·대사 나누기(segmentReply)
-          const image = emotionFace(draft.images, meta.emotion);
-          const segments = body ? segmentReply(body, { images: bodyImages, streaming: status === "streaming" && m.id === messages.at(-1)?.id }) : null;
+          const image = emotionFace(ownFaces, meta.emotion);
+          const segments = body
+            ? segmentReply(body, { images: bodyImages, streaming: status === "streaming" && m.id === messages.at(-1)?.id, speakers })
+            : null;
           const faceCaption = image?.emotion.trim() || names.char;
           return (
             <div key={m.id} className="flex gap-2">
@@ -399,10 +414,19 @@ export function PreviewChat({
                 {!segments && <span className="text-xs font-medium text-foreground/80">{names.char}</span>}
                 <MetaChips date={meta.date} location={meta.location} emotion={meta.emotion} />
                 {segments ? (
-                  <ReplySegments segments={segments} character={{ name: names.char, imageUrl: image?.url, imageCaption: faceCaption }} {...PREVIEW_REPLY_STYLE} />
+                  <ReplySegments
+                    segments={segments}
+                    character={{ name: names.char, imageUrl: image?.url, imageCaption: faceCaption }}
+                    resolveSpeaker={resolveSpeaker}
+                    {...PREVIEW_REPLY_STYLE}
+                  />
                 ) : (
                   <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
-                    {body ? <Body text={body} images={bodyImages} /> : <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+                    {body ? (
+                      <Body text={speakers ? stripSpeakerMarkers(body, speakers) : body} images={bodyImages} />
+                    ) : (
+                      <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                    )}
                   </div>
                 )}
                 {m.metadata?.lorebook && (

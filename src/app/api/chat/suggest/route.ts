@@ -9,6 +9,7 @@ import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { isSuspended } from "@/lib/moderation-options";
 import { allowFeature } from "@/lib/rate-limit";
 import { activeStatusWindow, withoutStatusWindow } from "@/lib/status-window";
+import { castNamedText } from "@/lib/cast-format";
 
 export const maxDuration = 60;
 
@@ -51,7 +52,11 @@ export async function POST(req: Request) {
   });
   const statusWindow = Boolean(activeStatusWindow(character.chatSettings?.statusWindow));
   const transcript = turns
-    .map((t) => `${t.role === "user" ? persona.name : character.name}: ${withoutStatusWindow(t.content.replace(/<status[^>]*>/g, ""), statusWindow).trim()}`)
+    // 캐릭터 답변의 화자 표시(@이름@)는 `이름: ` 으로 바꿔 넘긴다 (보조 모델이 표시를 따라 쓰지 않고 누가 한 말인지 읽게).
+    .map((t) => {
+      const content = withoutStatusWindow(t.content.replace(/<status[^>]*>/g, ""), statusWindow).trim();
+      return t.role === "user" ? `${persona.name}: ${content}` : `${character.name}: ${castNamedText(content, character.cast, character.name)}`;
+    })
     .join("\n\n");
 
   const instruction =

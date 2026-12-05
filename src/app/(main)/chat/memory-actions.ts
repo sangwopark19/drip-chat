@@ -41,7 +41,7 @@ async function ownedRoom(roomId: string) {
 
 async function roomNames(room: NonNullable<Awaited<ReturnType<typeof getRoomForUser>>>, fallbackName: string) {
   const [persona, character] = await Promise.all([resolvePersona(room, fallbackName), getCharacter(room.characterId)]);
-  return { user: persona.name, char: character?.name ?? "캐릭터" };
+  return { user: persona.name, char: character?.name ?? "캐릭터", cast: character?.cast ?? [] };
 }
 
 export type MemoryItem = { id: string; content: string; startAt: string; endAt: string; updatedAt: string };

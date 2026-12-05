@@ -47,7 +47,7 @@ export function storedDetails(details: DraftDetails, start?: { date: string; loc
   return out;
 }
 
-/** 대표 이미지(0번)는 늘 공개하고 감정은 표지로 둔다. 코드가 없는 이미지에는 코드를 붙인다 */
+/** 대표 이미지(0번)는 늘 공개하고 감정은 표지로 둔다. 코드가 없는 이미지에는 코드를 붙인다. 인물 분류는 지금 명단에 있는 인물만 남긴다(pruneDraft) */
 export function storedImages(images: DraftImage[]): CharacterImage[] {
   return withImageCodes(images).map((i, index) => ({
     id: i.id,
@@ -55,6 +55,8 @@ export function storedImages(images: DraftImage[]): CharacterImage[] {
     emotion: index === 0 ? COVER_LABEL : i.emotion,
     ...(i.hidden && index > 0 ? { hidden: true } : {}),
     ...(i.code ? { code: i.code } : {}),
+    // 대표 이미지는 늘 캐릭터 본인이라 분류를 남기지 않는다 (lib/cast-assets.ts)
+    ...(i.castId && index > 0 ? { castId: i.castId } : {}),
   }));
 }
 
@@ -146,6 +148,7 @@ export function comparableDraft(draft: CharacterDraft): CharacterDraft {
       emotion: i.emotion,
       ...(i.hidden ? { hidden: true } : {}),
       ...(i.code ? { code: i.code } : {}),
+      ...(i.castId ? { castId: i.castId } : {}),
     })),
     scenarios: pruned.scenarios.map((s) => ({
       id: s.id,

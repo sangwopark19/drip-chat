@@ -2,6 +2,7 @@ import type { CastMember, CharacterDetails, CharacterImage, CreatorCommand, Keyw
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { castCardsSection, castRosterSection } from "@/lib/ai/cast";
 import { characterReplyLimits } from "@/lib/ai/reply-limits";
+import { ownImages } from "@/lib/cast-assets";
 import { openingCast, speakerMarker, speakerRoster, withSpeaker } from "@/lib/cast-format";
 import { resolveTurnCommands, type CommandTurn, type ResolveCommandOptions } from "@/lib/chat-commands";
 import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
@@ -100,12 +101,12 @@ export type PromptInput = {
   photos?: boolean;
   /** 성인 장면 모드: 답변 중 그림으로 보여 줄 순간에 <image scene/> 자리를 넣게 한다 (그 자리에 이미지를 자동으로 그린다). 노골적 수위에서만 쓴다 */
   inlineImages?: boolean;
+  /** 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜져 있을 때만 답변 끝에 <hud …/> 태그를 쓰게 한다 */
+  statusWindow?: StatusWindowConfig | null;
   /** 불러온 인물 카드를 두는 곳 (기본 CAST_CARD_PLACEMENT). 명단의 안내 문구와 카드 위치가 함께 바뀐다 */
   castPlacement?: CastCardPlacement;
   /** castPlacement가 system일 때 이번 턴에 불러온 카드 (selectCast). 시스템 프롬프트 맨 끝에 붙인다 */
   castCards?: CastMember[];
-  /** 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜져 있을 때만 답변 끝에 <hud …/> 태그를 쓰게 한다 */
-  statusWindow?: StatusWindowConfig | null;
 };
 
 export type TurnContextInput = {
@@ -276,9 +277,12 @@ export function selectLorebook(
   return { applied: candidates.slice(0, limit).map(c => c.book), trace };
 }
 
-/** AI가 고를 감정 라벨. 표지는 감정이 아니므로 뺀다. */
+/**
+ * AI가 고를 감정 라벨 (상태 태그 emotion = 캐릭터 본인의 감정). 표지는 감정이 아니므로 뺀다.
+ * 인물 카드에 분류한 에셋은 그 인물의 이미지라 본인 감정 목록에 넣지 않는다 (분류한 에셋이 없으면 이전과 같다, lib/cast-assets.ts).
+ */
 export function emotionLabels(images: CharacterImage[]) {
-  return [...new Set(images.map((i) => i.emotion.trim()).filter((e) => e && e !== COVER_LABEL))];
+  return [...new Set(ownImages(images).map((i) => i.emotion.trim()).filter((e) => e && e !== COVER_LABEL))];
 }
 
 /**
@@ -516,12 +520,12 @@ export function withFormatReminder(
     replyChars?: number;
     /** 작품의 더 짧은 응답 상한을 시스템 프롬프트와 일치시킨다. */
     characterPrompt?: string;
+    /** 고정 상태창 (buildSystemPrompt의 statusWindow와 같은 값) */
+    statusWindow?: StatusWindowConfig | null;
     /** 작품의 인물 카드(명단). 있으면 상태 태그의 cast를 매 턴 다시 알린다 */
     cast?: readonly CastMember[] | null;
     /** 대사 앞 화자 표시(@이름@)도 다시 알린다 (인물 카드가 있고 소설 모드가 아닐 때) */
     speakerMarkers?: boolean;
-    /** 고정 상태창 (buildSystemPrompt의 statusWindow와 같은 값) */
-    statusWindow?: StatusWindowConfig | null;
   } = {},
 ): ModelTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
