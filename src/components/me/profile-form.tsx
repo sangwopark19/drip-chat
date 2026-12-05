@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { UPLOAD_IMAGE_TYPES, UPLOAD_MAX_BYTES } from "@/lib/config";
+import { IMAGE_ACCEPT, uploadImage } from "@/components/character-editor/upload";
 import { cn } from "@/lib/utils";
 import { BIO_MAX, NICKNAME_MAX } from "./limits";
 
@@ -28,30 +28,22 @@ export function ProfileForm({ profile }: { profile: Profile }) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    if (!(UPLOAD_IMAGE_TYPES as readonly string[]).includes(file.type)) {
-      toast.error("PNG, JPG, WebP, GIF 이미지만 올릴 수 있어요");
-      return;
-    }
-    if (file.size > UPLOAD_MAX_BYTES) {
-      toast.error(`${Math.round(UPLOAD_MAX_BYTES / 1024 / 1024)}MB 이하 이미지만 올릴 수 있어요`);
-      return;
-    }
     setUploading(true);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      const res = await fetch("/api/upload", { method: "POST", body: form });
-      const json = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
-      if (!res.ok || !json.url) {
-        toast.error(json.error ?? "이미지를 올리지 못했어요");
+      // 공용 업로드 도우미가 형식·용량을 확인하고 큰 사진은 먼저 줄인다.
+      let url: string;
+      try {
+        url = await uploadImage(file);
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "이미지를 올리지 못했어요");
         return;
       }
-      const result = await updateProfile({ image: json.url });
+      const result = await updateProfile({ image: url });
       if (!result.ok) {
         toast.error(result.error);
         return;
       }
-      setImage(json.url);
+      setImage(url);
       toast.success("프로필 이미지를 바꿨어요");
     } catch {
       toast.error("이미지를 올리지 못했어요");
@@ -100,7 +92,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
             {uploading ? <Loader2 className="size-6 animate-spin text-white" /> : <Camera className="size-6 text-white" />}
           </span>
         </button>
-        <input ref={fileRef} type="file" accept={UPLOAD_IMAGE_TYPES.join(",")} className="hidden" onChange={onFile} />
+        <input ref={fileRef} type="file" accept={IMAGE_ACCEPT} className="hidden" onChange={onFile} />
         <div className="flex items-center gap-1">
           <Button type="button" variant="ghost" size="xs" onClick={() => fileRef.current?.click()} disabled={uploading}>
             사진 변경

@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import {
   ArrowLeftRight,
+  CheckSquare,
   ChevronDown,
   Copy,
   Crown,
@@ -17,7 +18,9 @@ import {
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
+import { releaseEditorUploads } from "@/lib/actions/uploads";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,12 +35,29 @@ import { cn } from "@/lib/utils";
 import type { DraftImage } from "@/lib/validation/character";
 import { AiImageOverlay } from "./ai-image-overlay";
 import { AiLibraryDialog } from "./ai-library-dialog";
+import { pruneSelection, removeSelected, selectionState, setSelectedHidden, toggleAll, toggleSelection } from "./asset-selection";
 import { UploadSourceDialog } from "./asset-upload-dialog";
+import { ConfirmDialog } from "./confirm-dialog";
 import { EmotionDrawer } from "./emotion-drawer";
 import { InfoTip, RequiredMark } from "./field";
 import { appendImages, moveImage, promoteToMain, replaceImageUrl } from "./main-image";
 import { hasProblem, type EditorImageConfig, type TabProps } from "./types";
 import { IMAGE_ACCEPT, uploadImage } from "./upload";
+
+/** 에셋 삭제 「되돌리기」 알림. 저장하면 닫는다(저장 뒤 뺀 이미지의 업로드 한도를 돌려주며 파일을 지우므로) */
+const undoToasts = new Set<string | number>();
+
+export function dismissAssetUndo() {
+  for (const id of undoToasts) toast.dismiss(id);
+  undoToasts.clear();
+}
+
+/** 지운 이미지 중 남은 목록에 없는 주소: 오늘 올렸고 어디서도 쓰지 않으면 서버가 파일을 지우고 업로드 한도를 돌려준다 */
+function releaseRemoved(removed: readonly DraftImage[], remaining: readonly DraftImage[]) {
+  const kept = new Set(remaining.map((i) => i.url));
+  const urls = [...new Set(removed.map((i) => i.url))].filter((url) => !kept.has(url));
+  if (urls.length) void releaseEditorUploads(urls).catch(() => undefined);
+}
 
 /** 「업로드」·「AI 생성」을 새 에셋 추가로 쓸지, 한 장 교체로 쓸지 */
 type Target = { kind: "add" } | { kind: "replace"; index: number };
@@ -60,6 +80,10 @@ export function AssetTab({
   const [emotionIndex, setEmotionIndex] = useState<number | null>(null);
   const [showCodes, setShowCodes] = useState(false);
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
+  /** 일괄 선택 모드와 고른 이미지 ID */
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
 
   const images = draft.images;
   const hasMain = images.length > 0;
@@ -67,6 +91,10 @@ export function AssetTab({
   const hiddenCount = images.filter((image, index) => index > 0 && image.hidden).length;
   const usedEmotions = useMemo(() => [...new Set(images.slice(1).map((i) => i.emotion.trim()).filter(Boolean))], [images]);
   const busy = progress !== null || replacing !== null;
+  const selected = useMemo(() => pruneSelection(picked, images), [picked, images]);
+  const allState = selectionState(selected, images);
+  const coverSelected = images.length > 0 && selected.has(images[0].id);
+  const removableCount = selected.size - (coverSelected ? 1 : 0);
 
   function openAdd(next: Dialog) {
     if (!hasMain) return void toast.info("프로필 탭에서 대표 이미지를 먼저 등록해 주세요");
@@ -149,7 +177,9 @@ export function AssetTab({
     const removed = images[index];
     if (index < 1 || !removed) return;
     update((d) => ({ images: d.images.filter((_, i) => i !== index) }));
-    toast("에셋을 삭제했어요", {
+    const toastId = toast("에셋을 삭제했어요", {
+      onDismiss: () => undoToasts.delete(toastId),
+      onAutoClose: () => undoToasts.delete(toastId),
       action: {
         label: "되돌리기",
         onClick: () =>
@@ -160,6 +190,29 @@ export function AssetTab({
           ),
       },
     });
+    undoToasts.add(toastId);
+  }
+
+  function exitSelecting() {
+    setSelecting(false);
+    setPicked(new Set());
+  }
+
+  function bulkHidden(hidden: boolean) {
+    const result = setSelectedHidden(images, selected, hidden);
+    update((d) => ({ images: setSelectedHidden(d.images, selected, hidden).images }));
+    if (result.skippedCover) toast.info("대표 이미지는 늘 공개라 빼고 바꿨어요");
+    if (result.changed) toast.success(`에셋 ${result.changed}장을 ${hidden ? "비공개" : "공개"}로 바꿨어요`);
+    else if (!result.skippedCover) toast.info(`고른 에셋이 이미 모두 ${hidden ? "비공개" : "공개"}예요`);
+  }
+
+  function bulkRemove() {
+    const result = removeSelected(images, selected);
+    update((d) => ({ images: removeSelected(d.images, selected).images }));
+    releaseRemoved(result.removed, result.images);
+    setPicked(new Set());
+    if (result.removed.length) toast.success(`에셋 ${result.removed.length}장을 삭제했어요`);
+    if (result.skippedCover) toast.info("대표 이미지는 지우지 않았어요");
   }
 
   function makeMain(index: number) {
@@ -260,6 +313,54 @@ export function AssetTab({
         </span>
       </div>
 
+      {images.length > 1 &&
+        (selecting ? (
+          <div
+            role="toolbar"
+            aria-label="에셋 일괄 편집"
+            className="sticky top-[calc(var(--header-height)+6.25rem)] z-10 flex flex-col gap-2 rounded-xl border border-border bg-background/95 p-2 backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="asset-select-all" className="flex min-h-11 cursor-pointer items-center gap-2.5 px-2 text-sm font-medium">
+                <Checkbox
+                  id="asset-select-all"
+                  checked={allState === "all" ? true : allState === "some" ? "indeterminate" : false}
+                  onCheckedChange={() => setPicked(toggleAll(selected, images))}
+                  className="size-5"
+                />
+                전체 선택
+              </label>
+              <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
+                {selected.size}장 선택됨
+              </span>
+              <Button type="button" variant="ghost" onClick={exitSelecting} className="h-11 px-3 text-sm">
+                완료
+              </Button>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
+              <Button type="button" variant="outline" disabled={!selected.size} onClick={() => bulkHidden(false)} className="h-11 text-sm">
+                <LockOpen /> 공개로
+              </Button>
+              <Button type="button" variant="outline" disabled={!selected.size} onClick={() => bulkHidden(true)} className="h-11 text-sm">
+                <Lock /> 비공개로
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={removableCount < 1}
+                onClick={() => setConfirmBulkDelete(true)}
+                className="h-11 text-sm"
+              >
+                <Trash2 /> 삭제
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button type="button" variant="outline" disabled={busy} onClick={() => setSelecting(true)} className="h-11 self-start text-sm">
+            <CheckSquare /> 여러 장 선택
+          </Button>
+        ))}
+
       {!hasMain ? (
         <EmptyState description="프로필 탭에서 대표 이미지를 먼저 등록하면 에셋을 추가할 수 있어요" />
       ) : images.length === 1 ? (
@@ -270,6 +371,8 @@ export function AssetTab({
             const isMain = index === 0;
             const blank = !isMain && !image.emotion.trim();
             const invalid = !isMain && hasProblem(problems, "emotion", index);
+            const isPicked = selecting && selected.has(image.id);
+            const itemLabel = isMain ? "대표 이미지" : `${index}번 에셋`;
             return (
               <li
                 key={image.id}
@@ -278,6 +381,7 @@ export function AssetTab({
                   "flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card/60 p-1.5 transition",
                   drag?.from === index && "opacity-50",
                   drag && drag.over === index && drag.from !== index && "ring-2 ring-primary",
+                  isPicked && "ring-2 ring-primary",
                   invalid ? "border-destructive" : blank ? "border-primary/70" : "border-border",
                 )}
               >
@@ -296,7 +400,38 @@ export function AssetTab({
                     </span>
                   )}
 
-                  {isMain ? (
+                  {selecting && (
+                    <>
+                      {/* 사진 아무 곳이나 눌러도 고른다 (키보드·화면 읽기 도구는 아래 체크박스를 쓴다) */}
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-hidden
+                        onClick={() => setPicked(toggleSelection(selected, image.id))}
+                        className="absolute inset-0"
+                      />
+                      <label
+                        htmlFor={`asset-pick-${image.id}`}
+                        className="absolute left-0 top-0 flex size-11 cursor-pointer items-center justify-center"
+                      >
+                        <Checkbox
+                          id={`asset-pick-${image.id}`}
+                          checked={selected.has(image.id)}
+                          onCheckedChange={() => setPicked(toggleSelection(selected, image.id))}
+                          aria-label={`${itemLabel} 선택`}
+                          className="size-5 border-white/80 bg-black/45 shadow"
+                        />
+                      </label>
+                    </>
+                  )}
+
+                  {selecting ? (
+                    isMain && (
+                      <span className="absolute right-1.5 top-1.5 rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
+                        대표
+                      </span>
+                    )
+                  ) : isMain ? (
                     <span className="absolute left-1.5 top-1.5 rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
                       대표
                     </span>
@@ -315,7 +450,7 @@ export function AssetTab({
                     </button>
                   )}
 
-                  {!isMain && (
+                  {!isMain && !selecting && (
                     <button
                       type="button"
                       onClick={() => remove(index)}
@@ -455,6 +590,17 @@ export function AssetTab({
           onClose={() => setDialog(null)}
         />
       )}
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        onOpenChange={setConfirmBulkDelete}
+        title={`고른 에셋 ${removableCount}장을 삭제할까요?`}
+        description={
+          coverSelected ? "대표 이미지는 지우지 않아요. 삭제한 에셋은 되돌릴 수 없어요" : "삭제한 에셋은 되돌릴 수 없어요"
+        }
+        confirmLabel="삭제"
+        destructive
+        onConfirm={bulkRemove}
+      />
       <EmotionDrawer
         open={emotionImage !== undefined}
         onOpenChange={(open) => !open && setEmotionIndex(null)}
