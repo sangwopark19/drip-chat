@@ -30,8 +30,18 @@ export const EXCLUSIVE_BONUS_RATE = 0.06;
 /** 단독 공개 작품의 공개 후 EXCLUSIVE_NEW_DAYS일 동안 더하는 신작 가산 */
 export const EXCLUSIVE_NEW_BONUS_RATE = 0.05;
 export const EXCLUSIVE_NEW_DAYS = 30;
-/** 파운딩 제작자(활동 중) 가산 배분율 (lib/founding.ts) */
+/** 파운딩 제작자 가산 배분율 (lib/founding.ts) */
 export const FOUNDING_BONUS_RATE = 0.03;
+/** 클로즈베타 제작자 기수. 모집 때 '서비스 운영하는 동안 계속 적용'을 약속해 활동 조건 없이 가산한다. */
+export const CLOSED_BETA_COHORT = 1;
+
+/**
+ * 대화 수익 배분율에 파운딩 가산(+3%p)을 붙이는지. 활동 중이면 붙이고, 클로즈베타 제작자는 휴식 중이어도 붙인다.
+ * 박탈(revoked)과 대상 아님('')은 붙이지 않는다.
+ */
+export function hasFoundingRateBonus(status: string, cohort: number | null) {
+  return status === "active" || (status === "resting" && cohort === CLOSED_BETA_COHORT);
+}
 /** 후원 배분율: 베스트(star) 등급 이상 85%, 그 밖 80% (lib/config.ts) */
 export function donationRate(grade: string) {
   return DONATION_HIGH_GRADES.includes(grade) ? DONATION_STAR_RATE_HIGH : DONATION_STAR_RATE;
@@ -47,7 +57,7 @@ export function firstPublicAt(current: Date | null, fullyPublic: boolean, now: D
 }
 
 /**
- * 하루 정산에 적용하는 배분율: 등급 + 단독 공개 +6%p(전체 공개 후 30일은 +5%p 더) + 파운딩(활동 중) +3%p.
+ * 하루 정산에 적용하는 배분율: 등급 + 단독 공개 +6%p(전체 공개 후 30일은 +5%p 더) + 파운딩 +3%p(hasFoundingRateBonus).
  * day는 정산하는 KST 날짜, publishedAt은 처음 전체 공개한 시각(firstPublicAt)이다.
  */
 export function creatorRate(input: { grade: string; isExclusive: boolean; publishedAt: Date | null; founding: boolean; day: string }) {

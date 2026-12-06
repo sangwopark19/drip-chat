@@ -1,8 +1,9 @@
 import "server-only";
 import { createHash, randomBytes } from "node:crypto";
-import { and, eq, gt, inArray, isNull, like, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, like, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { betaCreatorEmailCorrections as corrections, betaCreatorRecipients as recipients, pointTransactions, user, verification } from "@/db/schema";
+import { CLOSED_BETA_COHORT, FOUNDING_BONUS_RATE } from "@/lib/creator-rates";
 import { emailHash } from "@/lib/email-hash";
 import { sendMail } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
@@ -45,11 +46,27 @@ async function award(tx: Executor, userId: string, hash: string, proof: { linkId
     await grantPoints(userId, CROWNS, "beta_creator", "클로즈베타 제작자 개발용 크라운", { kind: "dev", expiresInDays: null }, tx);
   }
   await tx.update(recipients).set({ grantedUserId: userId, grantedAt: manual?.at ?? new Date() }).where(pending(hash));
+  // 클로즈베타 제작자로 지정한다. 모집 때 약속대로 활동 조건 없이 모든 작품에 배분율 가산을 받는다(lib/founding.ts).
+  // 중대 위반으로 박탈된 계정은 되살리지 않는다.
+  await tx
+    .update(user)
+    .set({
+      foundingStatus: "active",
+      foundingCohort: CLOSED_BETA_COHORT,
+      foundingMissMonths: 0,
+      foundingSince: sql`coalesce(${user.foundingSince}, now())`,
+    })
+    .where(and(eq(user.id, userId), ne(user.foundingStatus, "revoked")));
   return manual ? "recorded" : "granted";
 }
 
 function notifyGrant(userId: string) {
-  return notify(userId, { type: "reward", title: "개발용 크라운 30,000개가 지급되었어요", body: "첫 작품을 만들어 보세요.", href: "/beta/creator" });
+  return notify(userId, {
+    type: "reward",
+    title: "개발용 크라운 30,000개가 지급되었어요",
+    body: `클로즈베타 제작자로 등록돼 모든 작품의 대화 수익 배분율에 ${Math.round(FOUNDING_BONUS_RATE * 100)}%p를 계속 더해 드려요. 첫 작품을 만들어 보세요.`,
+    href: "/beta/creator",
+  });
 }
 
 /** 소셜 가입·이메일 인증·재로그인에서 같은 선정 주소를 자동 대조한다. */

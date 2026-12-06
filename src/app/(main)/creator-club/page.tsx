@@ -32,6 +32,7 @@ import {
   nextGrade,
   refreshCreatorGrade,
 } from "@/lib/creator";
+import { CLOSED_BETA_COHORT, hasFoundingRateBonus } from "@/lib/creator-rates";
 import { FOUNDING_ACTIVITY_DAYS, FOUNDING_LABEL, FOUNDING_REST_AFTER } from "@/lib/founding";
 import { compactNumber } from "@/lib/format";
 import { listCharacters } from "@/lib/queries/characters";
@@ -175,7 +176,8 @@ async function MyGradeCard({ userId }: { userId: string }) {
 async function FoundingCard({ userId }: { userId: string }) {
   const info = await getFoundingInfo(userId);
   if (!info) return null;
-  const active = info.status === "active";
+  const closedBeta = info.cohort === CLOSED_BETA_COHORT;
+  const bonus = hasFoundingRateBonus(info.status, info.cohort);
   return (
     <section className="flex flex-col gap-2 rounded-2xl border border-sky-500/30 bg-sky-500/[0.06] p-5">
       <p className="flex items-center gap-2 font-semibold">
@@ -188,16 +190,22 @@ async function FoundingCard({ userId }: { userId: string }) {
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            {active
+            {bonus
               ? `일반·아른 온리 작품 모두 배분율 ${percent(FOUNDING_BONUS_RATE)}p 가산, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 받아요.`
               : "혜택이 잠시 멈춰 있어요. 공개 캐릭터를 업데이트하거나 신작을 공개하면 다음 달 1일에 자동으로 다시 시작해요."}
           </p>
-          <p className="text-xs text-muted-foreground">
-            유지 조건: 매월 1일, 최근 {FOUNDING_ACTIVITY_DAYS}일 안에 전체 공개 캐릭터 수정 등록 또는 신작 공개 1회 이상 ·{" "}
-            {info.activeRecently
-              ? "지금 조건을 채우고 있어요"
-              : `지금은 조건을 채우지 못했어요(연속 ${info.missMonths}개월, ${FOUNDING_REST_AFTER}개월이면 휴식 중)`}
-          </p>
+          {closedBeta ? (
+            <p className="text-xs text-muted-foreground">
+              클로즈베타 제작자는 유지 조건이 없어요. 작품 업데이트를 쉬어도 기존 작품과 앞으로 공개할 작품 모두 계속 받아요.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              유지 조건: 매월 1일, 최근 {FOUNDING_ACTIVITY_DAYS}일 안에 전체 공개 캐릭터 수정 등록 또는 신작 공개 1회 이상 ·{" "}
+              {info.activeRecently
+                ? "지금 조건을 채우고 있어요"
+                : `지금은 조건을 채우지 못했어요(연속 ${info.missMonths}개월, ${FOUNDING_REST_AFTER}개월이면 휴식 중)`}
+            </p>
+          )}
         </>
       )}
     </section>
@@ -354,8 +362,8 @@ function GradeTable() {
           {percent(EXCLUSIVE_NEW_BONUS_RATE)}p를 더 받아요. 다른 플랫폼에 공지하라고 요구하지 않아요.
         </li>
         <li>
-          · {FOUNDING_NAME}(클로즈베타 참여 제작자와 출시 초기 선착순 제작자)는 활동 중인 동안 일반·아른 온리 작품 모두 배분율이{" "}
-          {percent(FOUNDING_BONUS_RATE)}p 더해져요.
+          · {FOUNDING_NAME}는 일반·아른 온리 작품 모두 배분율이 {percent(FOUNDING_BONUS_RATE)}p 더해져요. 클로즈베타 참여 제작자는 서비스 운영
+          기간 동안 계속, 출시 초기 선착순 제작자는 활동 중인 동안 받아요.
         </li>
         <li>
           · 후원은 후원액의 {percent(DONATION_STAR_RATE)}(베스트 등급 이상 {percent(DONATION_STAR_RATE_HIGH)})가 {STAR_NAME}으로 적립돼요.
