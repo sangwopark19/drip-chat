@@ -1682,6 +1682,8 @@ export const devNotes = pgTable(
     items: jsonb("items").$type<DevNoteItem[]>().notNull().default([]),
     published: boolean("published").notNull().default(false),
     publishedAt: timestamp("published_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    /** 디스코드 '개발자-노트' 포럼에 올린 시각(lib/dev-notes/discord.ts). 처음 공개될 때 한 번만 올리고, 이 기능 전에 공개된 노트는 0026에서 채워 다시 올리지 않는다. */
+    discordPostedAt: timestamp("discord_posted_at", { withTimezone: true, precision: 3 }),
     ...timestamps,
   },
   (t) => [index("dev_notes_published_idx").on(t.published, t.publishedAt)],
