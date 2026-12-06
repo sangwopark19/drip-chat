@@ -4,9 +4,9 @@ import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { characters, characterUpdates, creatorEarnings, creatorGrants, orders, pointTransactions, referrals, starTransactions, user } from "@/db/schema";
+import { characters, characterUpdates, creatorEarnings, creatorGrants, notifications, orders, pointTransactions, referrals, starTransactions, user } from "@/db/schema";
 import { creatorRate, donationRate, settleCreatorEarnings } from "@/lib/creator";
-import { firstPublicAt } from "@/lib/creator-rates";
+import { CLOSED_BETA_COHORT, firstPublicAt, hasFoundingRateBonus } from "@/lib/creator-rates";
 import { settleCreatorGrants } from "@/lib/creator-grants";
 import { checkFoundingMonthly, maybeEnrollFounding } from "@/lib/founding";
 import { grantPoints, spendPoints } from "@/lib/points";
@@ -77,6 +77,15 @@ describe("배분율 (creatorRate)", () => {
     assert.equal(creatorRate({ grade: "none", isExclusive: true, publishedAt: old, founding: true, day }), 0);
   });
 
+  test("파운딩 가산은 활동 중이면 붙고, 클로즈베타 기수는 휴식 중이어도 붙는다", () => {
+    for (const cohort of [CLOSED_BETA_COHORT, 2, null]) {
+      assert.equal(hasFoundingRateBonus("active", cohort), true);
+      assert.equal(hasFoundingRateBonus("resting", cohort), cohort === CLOSED_BETA_COHORT);
+      assert.equal(hasFoundingRateBonus("revoked", cohort), false);
+      assert.equal(hasFoundingRateBonus("", cohort), false);
+    }
+  });
+
   test("후원은 베스트(star) 등급 이상 85%, 그 밖 80%", () => {
     assert.deepEqual(["sprout", "rising", "star", "legend", "official"].map(donationRate), [0.8, 0.8, 0.85, 0.85, 0.85]);
   });
@@ -95,6 +104,34 @@ describe("일일 정산", () => {
     const [row] = await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, characterId));
     // 스타 14% + 단독 6%p + 파운딩 3%p = 23%
     assert.deepEqual([row.paidSpent, row.bonusSpent, row.rateBp, row.stars], [1000, 200, 2300, 230]);
+  });
+
+  test("휴식 중인 클로즈베타 제작자도 기존·신규 일반 작품과 아른 온리 작품 모두 가산을 받고, 선착순 제작자는 받지 않는다", async () => {
+    const beta = await newUser({ creatorGrade: "sprout", foundingStatus: "resting", foundingCohort: CLOSED_BETA_COHORT, foundingMissMonths: 3 });
+    const late = await newUser({ creatorGrade: "sprout", foundingStatus: "resting", foundingCohort: null, foundingMissMonths: 3 });
+    const fan = await newUser();
+    const day = "2027-04-02";
+    const oldRelease = new Date("2026-12-14T12:00:00+09:00");
+    const newRelease = new Date("2027-04-01T12:00:00+09:00");
+    const works = [
+      { id: await newCharacter(beta, { publishedAt: oldRelease }), rateBp: 1300 },
+      { id: await newCharacter(beta, { publishedAt: newRelease }), rateBp: 1300 },
+      { id: await newCharacter(beta, { publishedAt: oldRelease, isExclusive: true }), rateBp: 1900 },
+      { id: await newCharacter(beta, { publishedAt: newRelease, isExclusive: true }), rateBp: 2400 },
+      { id: await newCharacter(late, { publishedAt: oldRelease }), rateBp: 1000 },
+    ];
+    await db.insert(pointTransactions).values(works.map(({ id }) => ({
+      userId: fan, characterId: id, type: "chat", amount: -10_000, bonusAmount: 0, balanceAfter: 0,
+      createdAt: new Date(`${day}T12:00:00+09:00`),
+    })));
+    await settleCreatorEarnings(day);
+    await settleCreatorEarnings(day);
+    const rows = await db.select().from(creatorEarnings).where(eq(creatorEarnings.day, day));
+    for (const { id, rateBp } of works) {
+      const found = rows.filter((r) => r.characterId === id);
+      assert.equal(found.length, 1, "같은 날을 두 번 정산하지 않는다");
+      assert.deepEqual([found[0].rateBp, found[0].stars], [rateBp, rateBp]);
+    }
   });
 });
 
@@ -115,6 +152,22 @@ describe("파운딩 제작자", () => {
     const by = new Map(rows.map((r) => [r.id, r]));
     assert.deepEqual([by.get(idle)?.status, by.get(idle)?.miss], ["resting", 3]);
     assert.deepEqual([by.get(busy)?.status, by.get(busy)?.miss], ["active", 0]);
+  });
+
+  test("클로즈베타 기수는 활동이 없어도 유지 판정을 하지 않아 활동 중 그대로이고 알림도 없다", async () => {
+    await setSetting("foundingCheckedMonth", "");
+    const firstDay = new Date(`${new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 7)}-01T03:00:00+09:00`);
+    const beta = await newUser({ creatorGrade: "sprout", foundingStatus: "active", foundingCohort: CLOSED_BETA_COHORT, foundingMissMonths: 2 });
+    const late = await newUser({ creatorGrade: "sprout", foundingStatus: "active", foundingCohort: null, foundingMissMonths: 2 });
+    await newCharacter(beta, { publishedAt: new Date(firstDay.getTime() - 200 * DAY) });
+    await newCharacter(late, { publishedAt: new Date(firstDay.getTime() - 200 * DAY) });
+    assert.ok(await checkFoundingMonthly(firstDay));
+    const rows = await db.select({ id: user.id, status: user.foundingStatus, miss: user.foundingMissMonths }).from(user);
+    const by = new Map(rows.map((r) => [r.id, r]));
+    assert.deepEqual([by.get(beta)?.status, by.get(beta)?.miss], ["active", 2]);
+    assert.deepEqual([by.get(late)?.status, by.get(late)?.miss], ["resting", 3]);
+    const notices = await db.select({ id: notifications.id }).from(notifications).where(eq(notifications.userId, beta));
+    assert.equal(notices.length, 0);
   });
 
   test("선착순 모집 기간·정원 안이면 처음 공개한 제작자를 받는다", async () => {

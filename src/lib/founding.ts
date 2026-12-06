@@ -1,8 +1,9 @@
 import "server-only";
-import { and, count, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, count, eq, gte, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { FOUNDING_NAME } from "@/lib/config";
 import { characters, characterUpdates, user } from "@/db/schema";
+import { CLOSED_BETA_COHORT } from "@/lib/creator-rates";
 import { notify } from "@/lib/notifications";
 import { kstDay } from "@/lib/points";
 import { claimMonthlyRun, getSettings, MONTHLY_RUN_DAYS } from "@/lib/settings";
@@ -14,6 +15,9 @@ import { claimMonthlyRun, getSettings, MONTHLY_RUN_DAYS } from "@/lib/settings";
  *   같은 날 여러 번 수정해도 한 번이지만, 판정은 '90일 안 1회 이상'이라 횟수는 세지 않는다.
  * - 3개월 연속 못 채우면 휴식 중(resting)으로 혜택을 멈추고, 다시 채운 다음 달 1일에 자동으로 되살린다(횟수 제한 없음).
  *   못 채운 첫째·둘째 달에는 알림을 보낸다.
+ * - 클로즈베타 제작자(CLOSED_BETA_COHORT 기수)는 모집 때 '서비스 운영하는 동안 계속 적용'을 약속해 유지 판정을 하지 않는다.
+ *   3만 크라운을 받을 때(lib/beta-creator-crowns.ts) 활동 중으로 지정되고, 박탈 말고는 바뀌지 않는다.
+ *   혹시 휴식 중으로 남아 있어도 배분율 가산은 붙는다(lib/creator-rates.ts hasFoundingRateBonus).
  * - 영구 박탈(revoked)은 중대 위반 제재 때 운영자만 한다(lib/actions/admin-users.ts setFoundingStatus).
  */
 
@@ -58,7 +62,12 @@ export async function checkFoundingMonthly(now = new Date()) {
   const members = await db
     .select({ id: user.id, status: user.foundingStatus, miss: user.foundingMissMonths })
     .from(user)
-    .where(inArray(user.foundingStatus, ["active", "resting"]));
+    .where(
+      and(
+        inArray(user.foundingStatus, ["active", "resting"]),
+        or(isNull(user.foundingCohort), ne(user.foundingCohort, CLOSED_BETA_COHORT)),
+      ),
+    );
   const active = await activeCreatorIds(members.map((m) => m.id), now);
   const notices: { userId: string; notice: Parameters<typeof notify>[1] }[] = [];
   let changed = 0;

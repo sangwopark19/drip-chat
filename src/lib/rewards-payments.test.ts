@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
@@ -43,6 +43,26 @@ describe("클로즈베타 선정 이메일", () => {
     await db.delete(user).where(eq(user.id, id));
     await db.update(user).set({ email }).where(eq(user.id, other));
     assert.equal(await claimBetaCreatorCrowns(other, email), false);
+  });
+
+  test("크라운을 받으면 클로즈베타 1기·활동 중으로 지정하고, 박탈된 계정은 되살리지 않는다", async () => {
+    const fresh = await newUser();
+    const revoked = await newUser();
+    const lateEnroll = await newUser();
+    const before = new Date("2026-11-01T00:00:00+09:00");
+    await db.update(user).set({ foundingStatus: "revoked" }).where(eq(user.id, revoked));
+    await db.update(user).set({ foundingStatus: "resting", foundingMissMonths: 3, foundingSince: before }).where(eq(user.id, lateEnroll));
+    await registerBetaCreatorEmails([`${fresh}@t.io`, `${revoked}@t.io`, `${lateEnroll}@t.io`]);
+    const rows = await db
+      .select({ id: user.id, status: user.foundingStatus, cohort: user.foundingCohort, miss: user.foundingMissMonths, since: user.foundingSince })
+      .from(user)
+      .where(inArray(user.id, [fresh, revoked, lateEnroll]));
+    const by = new Map(rows.map((r) => [r.id, r]));
+    assert.deepEqual([by.get(fresh)?.status, by.get(fresh)?.cohort, by.get(fresh)?.miss], ["active", 1, 0]);
+    assert.ok(by.get(fresh)?.since);
+    assert.deepEqual([by.get(revoked)?.status, by.get(revoked)?.cohort], ["revoked", null]);
+    assert.deepEqual([by.get(lateEnroll)?.status, by.get(lateEnroll)?.cohort, by.get(lateEnroll)?.miss], ["active", 1, 0]);
+    assert.equal(by.get(lateEnroll)?.since?.getTime(), before.getTime(), "처음 지정된 시각은 그대로 둔다");
   });
 
   test("기존 인증 계정은 명단 등록 때 지급하며 수동으로 받은 개발용만 기지급으로 인정한다", async () => {
