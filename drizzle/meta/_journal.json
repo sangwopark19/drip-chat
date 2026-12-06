@@ -183,6 +183,13 @@
       "when": 1796378576603,
       "tag": "0025_shared_worlds",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796539165054,
+      "tag": "0026_dev_notes_discord",
+      "breakpoints": true
     }
   ]
 }

@@ -150,9 +150,14 @@ export function DevNoteEditor({ note, feedback, trigger }: { note?: DevNoteDraft
         threadIds: [...threadIds],
       });
       if (!result.ok) return void toast.error(result.error);
-      toast.success(published ? "개발자 노트를 공개했어요" : "비공개로 저장했어요", {
-        description: result.data.notified ? `의견을 보낸 ${result.data.notified}명에게 반영 알림을 보냈어요.` : undefined,
-      });
+      const { notified, discord } = result.data;
+      const description = [
+        notified ? `의견을 보낸 ${notified}명에게 반영 알림을 보냈어요.` : "",
+        discord === "posted" ? "디스코드 개발자-노트에도 올렸어요." : "",
+      ].filter(Boolean).join(" ");
+      toast.success(published ? "개발자 노트를 공개했어요" : "비공개로 저장했어요", { description: description || undefined });
+      if (discord === "failed") toast.warning("디스코드에 올리지 못했어요", { description: "노트는 저장됐어요. 다시 저장하면 디스코드에 다시 올려요." });
+      if (discord === "unconfigured") toast.warning("디스코드 연결 주소가 없어 디스코드에는 올리지 않았어요", { description: "주소를 넣고 다시 배포한 뒤 이 노트를 다시 저장하면 올라가요." });
       setOpen(false);
       if (!note) reset();
     });
@@ -171,7 +176,9 @@ export function DevNoteEditor({ note, feedback, trigger }: { note?: DevNoteDraft
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{note?.id ? "개발자 노트 수정" : "새 개발자 노트"}</DialogTitle>
-          <DialogDescription>공개하면 연결한 피드백 작성자에게 &lsquo;의견이 반영됐어요&rsquo; 알림이 한 번 가요.</DialogDescription>
+          <DialogDescription>
+            공개하면 연결한 피드백 작성자에게 &lsquo;의견이 반영됐어요&rsquo; 알림이 한 번 가고, 디스코드 &lsquo;개발자-노트&rsquo;에도 한 번 올라가요. 공개 뒤 고친 내용은 디스코드에 따라가지 않아요.
+          </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="flex max-h-[72dvh] flex-col gap-4 overflow-y-auto pr-1">
           <WritingGuide />

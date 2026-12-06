@@ -11,6 +11,7 @@ import {
   saveDevNote as storeNote,
   saveRoadmapItem as storeRoadmap,
 } from "@/lib/dev-notes/data";
+import { announceDevNote, type DiscordPostResult } from "@/lib/dev-notes/discord";
 import { devNoteSchema, roadmapSchema, type DevNoteInput, type RoadmapInput } from "@/lib/dev-notes/shared";
 import type { FeedbackCategory } from "@/lib/feedback/options";
 import { currentAdmin, firstIssue, logAdminAction, NOT_ADMIN } from "./admin-guard";
@@ -18,12 +19,19 @@ import { fail, ok, type ActionResult } from "./result";
 
 const uuid = z.string().uuid();
 
+const DISCORD_LOG: Record<DiscordPostResult, string> = {
+  posted: " · 디스코드 게시",
+  skipped: "",
+  unconfigured: " · 디스코드 주소 없음",
+  failed: " · 디스코드 게시 실패",
+};
+
 function failure(err: unknown) {
   if (err instanceof DevNoteError) return fail(err.message);
   throw err;
 }
 
-export async function saveDevNote(input: DevNoteInput): Promise<ActionResult<{ id: string; notified: number }>> {
+export async function saveDevNote(input: DevNoteInput): Promise<ActionResult<{ id: string; notified: number; discord: DiscordPostResult }>> {
   const admin = await currentAdmin();
   if (!admin) return fail(NOT_ADMIN);
   const parsed = devNoteSchema.safeParse(input);
@@ -31,9 +39,17 @@ export async function saveDevNote(input: DevNoteInput): Promise<ActionResult<{ i
   try {
     const result = await storeNote(parsed.data);
     latestDevNoteMemo.clear();
-    await logAdminAction(admin, "dev_note", result.id, parsed.data.id ? "개발자 노트 수정" : "개발자 노트 작성", `${parsed.data.published ? "공개" : "비공개"} · 알림 ${result.notified}명`);
+    // 노트 저장이 끝난 뒤 처음 공개된 노트만 디스코드에 올린다. 실패해도 저장은 그대로다.
+    const discord = await announceDevNote(result.id);
+    await logAdminAction(
+      admin,
+      "dev_note",
+      result.id,
+      parsed.data.id ? "개발자 노트 수정" : "개발자 노트 작성",
+      `${parsed.data.published ? "공개" : "비공개"} · 알림 ${result.notified}명${DISCORD_LOG[discord]}`,
+    );
     refresh();
-    return ok(result);
+    return ok({ ...result, discord });
   } catch (err) {
     return failure(err);
   }
