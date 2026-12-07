@@ -28,6 +28,11 @@ export type CastCandidatesInput = {
 
 /** 모델에 보낼 설정 자료 상한 (메인 프롬프트 1만 자 + 로어북) */
 const SOURCE_MAX_CHARS = 40_000;
+/**
+ * 응답 토큰 상한. 인물 한 명당 600토큰으로 잡아 CAST_MAX에 맞춰 늘린다(10명 6,000 → 20명 12,000).
+ * 잘리면 JSON을 읽지 못해 실패로 돌아가므로, 인물이 많은 작품일수록 넉넉해야 한다.
+ */
+const OUTPUT_TOKENS_PER_MEMBER = 600;
 
 export function buildCastCandidatesPrompt(input: CastCandidatesInput) {
   const lore = input.keywordBooks
@@ -64,7 +69,7 @@ export function buildCastCandidatesPrompt(input: CastCandidatesInput) {
   ]
     .filter(Boolean)
     .join("\n");
-  return { system, prompt: `<<<SETTING>>>\n${source}\n<<<END>>>`, maxOutputTokens: 6000 };
+  return { system, prompt: `<<<SETTING>>>\n${source}\n<<<END>>>`, maxOutputTokens: OUTPUT_TOKENS_PER_MEMBER * CAST_MAX };
 }
 
 const str = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
