@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   adminActions,
@@ -15,7 +15,8 @@ import {
   type OrderRefund,
 } from "@/db/schema";
 import { FirstPayError } from "@/lib/firstpay";
-import type { Executor } from "@/lib/points";
+import { paidClaimUntil, paidExpiresAt } from "@/lib/paid-expiry";
+import { expireUserLots, type Executor } from "@/lib/points";
 import { adjustRefundLots, lockWallet, refundLots, revokeOrderRewards, settleRefundPass } from "@/lib/refund-entitlements";
 import { cancelAtGateway, gatewayRefundedAmount, refundGatewayIssue } from "@/lib/refund-gateway";
 import { RefundError, quoteRefund, type RefundMode, type RefundQuote, type RefundTerms } from "@/lib/refund-policy";
@@ -75,6 +76,11 @@ export async function refundTerms(order: Order, tx: Executor) {
       : [];
   const crowns = lots.filter((l) => l.kind !== "bonus");
   const now = Date.now();
+  // 유효기간이 지난 유료 크라운(만료분). 일일 정리 전이라 남은 수량에 그대로 있어도 유효기간이 지났으면 만료분으로 센다.
+  // 환불 신청 기간(충전한 날부터 5년)이 끝났으면 환불 대상이 아니다.
+  const paidLot = crowns[0]?.kind === "paid" ? crowns[0] : null;
+  const lotExpired = !!paidLot && +(paidLot.expiresAt ?? paidExpiresAt(paidLot.createdAt)) <= now;
+  const claimOpen = !!paidLot && !paidLot.lapsedAt && +paidClaimUntil(paidLot.createdAt) > now;
   const blocked =
     order.status !== "paid"
       ? "결제 완료 주문만 새로 환불할 수 있어요."
@@ -89,11 +95,12 @@ export async function refundTerms(order: Order, tx: Executor) {
     amount: order.amount,
     refunded: order.refundedAmount,
     originalCrowns: crowns[0]?.amount ?? 0,
-    crownsLeft: crowns[0]?.remaining ?? 0,
+    crownsLeft: lotExpired ? 0 : (crowns[0]?.remaining ?? 0),
     bonusLeft: lots.filter((l) => l.kind === "bonus").reduce((sum, l) => sum + l.remaining, 0),
     withinWeek: !!order.paidAt && (requested ? +requested.at : now) <= +order.paidAt + 7 * 86_400_000,
     passStarted: order.kind === "pass" && (!pass || +pass.startsAt <= now),
     blocked,
+    expiredLeft: paidLot && claimOpen ? paidLot.expiredRemaining + (lotExpired ? paidLot.remaining : 0) : 0,
   };
   return { terms, lots, pass };
 }
@@ -163,6 +170,9 @@ async function finish(id: string, completed: boolean, message: string, actor: st
           false,
         );
       }
+      // 전액 환불로 주문이 취소되면 이 결제의 만료분도 더는 환불 대상이 아니다.
+      if (total === order.amount)
+        await tx.update(pointLots).set({ expiredRemaining: 0 }).where(and(eq(pointLots.orderId, order.id), gt(pointLots.expiredRemaining, 0)));
       await revokeOrderRewards(tx, order, total);
       // 회원이 앱에서 낸 환불 신청이 열려 있으면 이 환불로 처리한 것으로 닫는다.
       await tx
@@ -250,6 +260,8 @@ export async function submitOrderRefund(input: SubmitRefund, actor: string): Pro
     // 지갑 → 주문 순으로 잠근다. 생성 실패 환불(refundPoints)·환불 정리도 지갑을 먼저 잠그므로,
     // 이 예약이 끝나기 전에 돌아온 크라운은 예약이 커밋된 뒤 이 요청을 보고 묶인다.
     await lockWallet(tx, original.userId);
+    // 유효기간이 지난 묶음을 먼저 만료분으로 옮겨, 남은 수량(일반 환불)과 만료분(90% 환불)이 섞이지 않게 한다.
+    if (original.userId) await expireUserLots(tx, original.userId, new Date());
     const [order] = await tx.select().from(orders).where(eq(orders.id, input.orderId)).for("update");
     if (order.userId !== original.userId) throw new RefundError("주문의 회원 정보가 바뀌었어요. 새로고침하세요.");
     const [duplicate] = await tx.select().from(orderRefunds).where(eq(orderRefunds.id, input.id));
@@ -281,8 +293,14 @@ export async function submitOrderRefund(input: SubmitRefund, actor: string): Pro
             unlinked.map((l) => l.id),
           ),
         );
+    // 만료분 환불은 유료 묶음의 남은 수량이 아니라 만료분에서 뺀다(잔액에는 이미 없다). 남은 충전 보너스는 일반 환불처럼 회수한다.
     const debits = lots
-      .map((l) => ({ id: l.id, kind: l.kind, take: l.kind === "bonus" ? l.remaining : quote.crowns }))
+      .map((l) => ({
+        id: l.id,
+        kind: l.kind,
+        take: l.kind === "bonus" ? l.remaining : quote.crowns,
+        ...(input.mode === "expired" && l.kind !== "bonus" && { expired: true }),
+      }))
       .filter((l) => l.take > 0);
     const [request] = await tx
       .insert(orderRefunds)

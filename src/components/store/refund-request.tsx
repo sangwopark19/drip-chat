@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cancelRefund, previewRefund, requestRefund } from "@/lib/actions/refund-requests";
 import { POINT_NAME } from "@/lib/config";
-import { quoteRefund, REFUND_DUE_BUSINESS_DAYS, REFUND_FEE_MIN, REFUND_FEE_RATE } from "@/lib/refund-policy";
+import { EXPIRED_REFUND_RATE, quoteRefund, REFUND_DUE_BUSINESS_DAYS, REFUND_FEE_MIN, REFUND_FEE_RATE } from "@/lib/refund-policy";
 import type { RefundPreview } from "@/lib/refund-requests";
 import { formatDay, won } from "./format";
 
@@ -108,6 +108,12 @@ export function RefundRequestButton({ orderId, contactEmail, again }: { orderId:
               {typeof quote === "string" ? (
                 <div className="flex flex-col gap-1.5 rounded-lg bg-muted p-3 text-sm" role="status">
                   <p>{quote}</p>
+                  {!terms.blocked && terms.expiredLeft > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      유효기간이 지난 충전 {POINT_NAME} {terms.expiredLeft.toLocaleString("ko-KR")}개는 {mail}로 신청하면 남은 금액의{" "}
+                      {Math.round(EXPIRED_REFUND_RATE * 100)}%를 환불해 드려요.
+                    </p>
+                  )}
                   {!terms.blocked && (
                     <p className="text-xs text-muted-foreground">
                       결제 오류나 미성년자 결제 취소처럼 다른 사유로 환불받으려면 {mail}로 신청해 주세요.

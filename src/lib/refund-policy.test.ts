@@ -18,6 +18,7 @@ const charge = (patch: Partial<RefundTerms> = {}): RefundTerms => ({
   withinWeek: true,
   passStarted: false,
   blocked: null,
+  expiredLeft: 0,
   ...patch,
 });
 
@@ -63,7 +64,7 @@ test("수량이 남은 충전분 범위를 벗어나거나 남은 충전분이 �
 });
 
 test("이용권은 7일 이내에만 전액을 돌려주고, 회사 귀책 환불은 기간·사용량과 관계없이 남은 금액 전액이다", () => {
-  const pass: RefundTerms = { kind: "pass", amount: 4_900, refunded: 0, originalCrowns: 0, crownsLeft: 0, bonusLeft: 0, withinWeek: true, passStarted: true, blocked: null };
+  const pass: RefundTerms = { kind: "pass", amount: 4_900, refunded: 0, originalCrowns: 0, crownsLeft: 0, bonusLeft: 0, withinWeek: true, passStarted: true, blocked: null, expiredLeft: 0 };
   assert.deepEqual(quoteRefund(pass, "withdrawal", 0), { amount: 4_900, fee: 0, crowns: 0, bonus: 0 });
   assert.equal(quoteRefund({ ...pass, withinWeek: false }, "withdrawal", 0), "이용권의 일반 청약철회 기간이 지났어요.");
   assert.deepEqual(quoteRefund({ ...pass, withinWeek: false }, "service_error", 0), { amount: 4_900, fee: 0, crowns: 0, bonus: 0 });

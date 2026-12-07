@@ -16,7 +16,7 @@ import {
 } from "@/lib/config";
 import { CREATOR_GRADES, EXCLUSIVE_BONUS_RATE, EXCLUSIVE_NEW_BONUS_RATE, EXCLUSIVE_NEW_DAYS, FOUNDING_BONUS_RATE } from "@/lib/creator-rates";
 import { starsToWon } from "@/lib/payouts";
-import { APPEAL_DAYS, APPEAL_REPLY_DAYS, OVERHAUL_EFFECTIVE_DATE, OVERHAUL_OPT_OUT_DAYS, type Policy } from "./types";
+import { APPEAL_DAYS, APPEAL_REPLY_DAYS, OVERHAUL_EFFECTIVE_DATE, type Policy } from "./types";
 
 const pct = (rate: number) => `${Math.round(rate * 1000) / 10}%`;
 const pp = (rate: number) => `${Math.round(rate * 1000) / 10}%p`;
@@ -37,9 +37,6 @@ export const creator: Policy = {
   // 2026-12 전면 개정(OVERHAUL_EFFECTIVE_DATE): 계약 구조(판매자는 회사), 환불과 수익, 부정 이용 회수 전 통지·소명, 지급 보류 사유·기간 상한,
   // 조건 변경 비소급·해지권, 미성년 제작자 정산, 제재·탈퇴·서비스 종료 때 정산, 이의신청을 더했다. 오픈 베타 전이라 공지 기간 없이 2026-12-07에 바로 시행한다.
   effectiveDate: OVERHAUL_EFFECTIVE_DATE,
-  addenda: [
-    `이 정책 시행일 전부터 활동한 제작자가 이번 개정에 동의하지 않으면 시행일부터 ${OVERHAUL_OPT_OUT_DAYS}일 안에 이메일로 알려 주세요. 캐릭터를 내리고, 그때까지 쌓인 ${STAR_NAME}을 최소 정산액과 관계없이 정산받을 수 있어요.`,
-  ],
   intro: `${APP_NAME}의 캐릭터는 제작자가 만들어요. 유료 서비스는 회사가 이용자에게 직접 판매하고, 제작자 수익은 회사가 이 정책에 따라 제작자에게 나누어 주는 배분금이에요. 이 정책은 제작자 수익의 계산 방법과 정산, 그리고 회사가 제작자에게 지키는 약속을 정해요. 여기 적은 약속은 제작자 계약서에도 같은 문장으로 들어가요.`,
   sections: [
     {
