@@ -264,6 +264,38 @@ describe("유효기간 30일 전 안내", () => {
     assert.equal((await notes(used)).length + (await notes(ended)).length, 0);
   });
 
+  test("안내 대상을 고른 뒤 표시를 남기기 전에 연장된 묶음은 알리지 않고, 새 만료일 30일 전에 알린다", async (t) => {
+    const uid = await newUser();
+    await grantPoints(uid, 1000, "charge", "충전");
+    const end = (await paidLot(uid)).expiresAt!;
+    const at = new Date(end.getTime() - 10 * DAY);
+    // 안내가 대상을 조회한 직후(표시를 남기는 트랜잭션을 열기 직전)에 회원이 연장한 상황을 만든다.
+    const real = getDb() as unknown as { transaction: (...args: unknown[]) => unknown };
+    const transaction = real.transaction.bind(real);
+    let stepped = false;
+    t.mock.method(real, "transaction", async (...args: unknown[]) => {
+      if (!stepped) {
+        stepped = true;
+        assert.equal((await extendPaidLots(uid, { noticeWindowOnly: true, now: at })).length, 1);
+      }
+      return transaction(...args);
+    });
+    assert.deepEqual(await notifyPaidExpiry(at), { users: 0, lots: 0, mails: 0, mailFailed: 0 });
+    t.mock.restoreAll();
+    assert.ok(stepped);
+
+    const lot = await paidLot(uid);
+    assert.equal(expiryDayLabel(lot.expiresAt!), expiryDayLabel(end).replace(/^\d+/, (y) => String(Number(y) + 1)));
+    // 늘어난 유효기간을 미리 알리지 않았고, 표시도 남기지 않았다.
+    assert.equal(lot.expiryNotifiedAt, null);
+    assert.equal((await notes(uid)).length, 0);
+    // 그래서 새 만료일 30일 전에 안내가 나간다.
+    const next = new Date(lot.expiresAt!.getTime() - 30 * DAY);
+    assert.deepEqual(await notifyPaidExpiry(new Date(next.getTime() - 1)), { users: 0, lots: 0, mails: 0, mailFailed: 0 });
+    assert.deepEqual(await notifyPaidExpiry(next), { users: 1, lots: 1, mails: 0, mailFailed: 0 });
+    assert.equal((await notes(uid))[0].title, `충전 크라운 1,000개의 유효기간이 ${expiryDayLabel(lot.expiresAt!)}에 끝나요`);
+  });
+
   test("메일도 한 번 보내고, 발송이 실패하면 한 번 더 시도한 뒤 기록만 남기고 다시 보내지 않는다", async () => {
     process.env.RESEND_API_KEY = "fixture-mail";
     const mails: { to: string[]; subject: string; html: string }[] = [];
@@ -482,6 +514,47 @@ describe("만료분 소멸과 화면 요약", () => {
     assert.deepEqual([summary.expiringSoon, summary.extendable, summary.expired], [1200, 1200, 500]);
     assert.equal(summary.expiredClaimUntil?.toISOString(), endOfKstDay("2032-05-10").toISOString());
     assert.equal(lots[1].nextExpiry?.toISOString(), endOfKstDay("2029-06-20").toISOString());
+  });
+
+  test("소멸한 만료분이 아무리 쌓여도 쓸 수 있는 충전분과 환불 대상이 목록·요약에서 빠지지 않는다", async () => {
+    const uid = await newUser();
+    const now = kst("2034-06-01T12:00:00");
+    const lot = (createdAt: Date, over: Partial<typeof pointLots.$inferInsert> = {}) => ({
+      userId: uid,
+      kind: "paid",
+      amount: 100,
+      remaining: 0,
+      expiredRemaining: 100,
+      source: "charge",
+      createdAt,
+      expiresAt: paidExpiresAt(createdAt),
+      ...over,
+    });
+    const minutes = (start: string, i: number) => new Date(kst(start).getTime() + i * 60_000);
+    await db.insert(pointLots).values([
+      // 충전한 지 5년이 넘어 소멸한 만료분 250건
+      ...Array.from({ length: 250 }, (_, i) => lot(minutes("2027-01-05T10:00:00", i), { lapsedAt: kst("2032-01-06T09:00:00") })),
+      // 유효기간은 지났지만 아직 환불받을 수 있는 만료분 250건 (2033-03-02에 끝남)
+      ...Array.from({ length: 250 }, (_, i) => lot(minutes("2032-03-02T10:00:00", i))),
+      // 2034-06-20에 끝나는 충전분 → 30일 안이라 직접 연장할 수 있다
+      lot(kst("2033-06-20T10:00:00"), { amount: 1200, remaining: 1200, expiredRemaining: 0 }),
+    ]);
+
+    const lots = await listPaidLots(uid, { now });
+    assert.equal(lots.length, 251);
+    assert.deepEqual([lots.filter((l) => l.state === "expired").length, lots.at(-1)!.state, lots.at(-1)!.remaining], [250, "live", 1200]);
+    const summary = summarizePaidLots(lots);
+    assert.deepEqual([summary.expired, summary.expiringSoon, summary.extendable], [25_000, 1200, 1200]);
+    assert.equal(summary.nextExpiry?.toISOString(), endOfKstDay("2034-06-20").toISOString());
+
+    // 운영자 화면은 소멸분까지 보되, 쓸 수 있는 묶음·환불 대상 뒤에 둔다.
+    const all = await listPaidLots(uid, { includeLapsed: true, now });
+    assert.equal(all.length, 501);
+    assert.deepEqual(
+      all.slice(0, 251).map((l) => l.id),
+      lots.map((l) => l.id),
+    );
+    assert.ok(all.slice(251).every((l) => l.state === "lapsed"));
   });
 });
 

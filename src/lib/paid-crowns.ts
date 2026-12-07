@@ -44,6 +44,16 @@ export async function backfillPaidExpiry() {
   return rows.length;
 }
 
+/** 30일 전 안내 대상: 쓸 수 있는 유료 묶음 중 아직 알리지 않았고, 유효기간이 until 안에 끝나는 것 */
+const noticeDue = (now: Date, until: Date) =>
+  and(
+    eq(pointLots.kind, "paid"),
+    gt(pointLots.remaining, 0),
+    isNull(pointLots.expiryNotifiedAt),
+    gt(pointLots.expiresAt, now),
+    lte(pointLots.expiresAt, until),
+  );
+
 /**
  * 유효기간이 PAID_EXPIRY_NOTICE_DAYS일 안에 끝나는 유료 크라운을 앱 알림과 메일로 알린다 (cron, 묶음마다 한 번).
  * 묶음에 보낸 표시를 먼저 남기고 같은 트랜잭션에서 알림을 넣어, 동시에 두 번 실행돼도 한 번만 나간다.
@@ -54,15 +64,7 @@ export async function notifyPaidExpiry(now = new Date()) {
   const due = await db
     .select({ id: pointLots.id, userId: pointLots.userId })
     .from(pointLots)
-    .where(
-      and(
-        eq(pointLots.kind, "paid"),
-        gt(pointLots.remaining, 0),
-        isNull(pointLots.expiryNotifiedAt),
-        gt(pointLots.expiresAt, now),
-        lte(pointLots.expiresAt, until),
-      ),
-    )
+    .where(noticeDue(now, until))
     .orderBy(asc(pointLots.userId));
   const byUser = new Map<string, string[]>();
   for (const lot of due) byUser.set(lot.userId, [...(byUser.get(lot.userId) ?? []), lot.id]);
@@ -72,10 +74,12 @@ export async function notifyPaidExpiry(now = new Date()) {
   const result = { users: 0, lots: 0, mails: 0, mailFailed: 0 };
   for (const [userId, ids] of byUser) {
     const claimed = await db.transaction(async (tx) => {
+      // 조회와 같은 조건을 다시 건다. 그 사이 연장된 묶음은 새 만료일이 안내 기간 밖이라 여기서 빠지고,
+      // 표시가 남지 않아 새 만료일 30일 전에 안내를 받는다.
       const rows = await tx
         .update(pointLots)
         .set({ expiryNotifiedAt: now })
-        .where(and(inArray(pointLots.id, ids), isNull(pointLots.expiryNotifiedAt), gt(pointLots.remaining, 0), gt(pointLots.expiresAt, now)))
+        .where(and(inArray(pointLots.id, ids), noticeDue(now, until)))
         .returning({ remaining: pointLots.remaining, expiresAt: pointLots.expiresAt });
       const lots = rows.flatMap((r) => (r.expiresAt ? [{ remaining: r.remaining, expiresAt: r.expiresAt }] : []));
       if (!lots.length) return null;
@@ -280,15 +284,25 @@ export type PaidLotView = {
   nextExpiry: Date | null;
 };
 
-/** 한 회원의 유료 크라운 묶음과 유효기간 (남은 수량이나 만료분이 있는 것만, 먼저 끝나는 순) */
+/**
+ * 한 회원의 유료 크라운 묶음과 유효기간 (남은 수량이나 만료분이 있는 것만, 먼저 끝나는 순).
+ * 요약(summarizePaidLots)이 금액을 빠뜨리지 않도록 개수를 자르지 않는다. 소멸한 만료분은 수량을 지우지 않아 계속 쌓이므로
+ * includeLapsed일 때만 읽고, 그때도 쓸 수 있는 묶음·환불 대상 뒤에 둔다.
+ */
 export async function listPaidLots(userId: string, opts: { includeLapsed?: boolean; now?: Date } = {}): Promise<PaidLotView[]> {
   const now = opts.now ?? new Date();
   const rows = await db
     .select()
     .from(pointLots)
-    .where(and(eq(pointLots.userId, userId), eq(pointLots.kind, "paid"), or(gt(pointLots.remaining, 0), gt(pointLots.expiredRemaining, 0))))
-    .orderBy(sql`${pointLots.expiresAt} asc nulls last`, desc(pointLots.createdAt))
-    .limit(200);
+    .where(
+      and(
+        eq(pointLots.userId, userId),
+        eq(pointLots.kind, "paid"),
+        or(gt(pointLots.remaining, 0), gt(pointLots.expiredRemaining, 0)),
+        opts.includeLapsed ? undefined : isNull(pointLots.lapsedAt),
+      ),
+    )
+    .orderBy(sql`${pointLots.lapsedAt} is not null`, sql`${pointLots.expiresAt} asc nulls last`, desc(pointLots.createdAt));
   return rows.flatMap((lot) => {
     const expiresAt = lot.expiresAt ?? paidExpiresAt(lot.createdAt);
     const claimUntil = paidClaimUntil(lot.createdAt);
