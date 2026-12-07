@@ -3,11 +3,13 @@
 import { useState, useTransition } from "react";
 import { ChevronLeft, ChevronRight, Download, Flag, ImageOff, RefreshCw, Star, ThumbsDown } from "lucide-react";
 import { toast } from "sonner";
+import { AiImageNotice } from "@/components/common/ai-image-notice";
 import { ReportDialog } from "@/components/common/report-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { rateImage } from "@/app/(main)/chat/media-actions";
+import { AI_IMAGE_NOTICE, isAiImageUrl } from "@/lib/ai-image-label";
 import { IMAGE_FEEDBACK_REASONS } from "@/lib/chat/options";
 import { cn } from "@/lib/utils";
 import type { ImageRating } from "./types";
@@ -44,6 +46,8 @@ export function ImageViewer({
   const image = index === null ? null : images[index];
   const gen = image?.generationId;
   const current = gen ? (ratings[gen] ?? { rating: null, feedback: "" }) : null;
+  // 생성 기록이 있거나 AI 이미지 폴더에 저장된 그림이면 AI 생성 안내를 붙인다 (제작자가 올린 에셋은 만든 방법을 알 수 없다).
+  const aiMade = Boolean(image && (gen || isAiImageUrl(image.url)));
 
   const save = (patch: Partial<ImageRating>) => {
     if (!gen || !current) return;
@@ -60,6 +64,8 @@ export function ImageViewer({
 
   const download = () => {
     if (!image) return;
+    // 파일에는 눈에 보이지 않는 표시(메타데이터)만 넣으므로, 내려받는 순간에 AI가 만든 이미지라고 글로 알린다.
+    if (aiMade) toast.info(AI_IMAGE_NOTICE);
     const a = document.createElement("a");
     a.href = image.url;
     a.download = `drip-chat-${Date.now()}`;
@@ -111,6 +117,7 @@ export function ImageViewer({
               )}
             </div>
           )}
+          {aiMade && <AiImageNotice className="justify-center" />}
           {current && (
             <div className="flex items-center justify-center gap-1" aria-label="별점">
               {[1, 2, 3, 4, 5].map((n) => (

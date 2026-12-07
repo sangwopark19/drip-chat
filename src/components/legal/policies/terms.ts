@@ -20,8 +20,10 @@ import { CLUB_BONUS_DAYS, CLUB_WINDOW_DAYS } from "@/lib/club-tiers";
 import { EXPIRED_REFUND_RATE, REFUND_FEE_MIN, REFUND_FEE_RATE } from "@/lib/refund-policy";
 import { companyValue } from "../company";
 import {
+  AI_IMAGE_DISCLOSURE_EFFECTIVE_DATE,
   APPEAL_DAYS,
   APPEAL_REPLY_DAYS,
+  effectiveDateLabel,
   OVERHAUL_EFFECTIVE_DATE,
   OVERHAUL_OPT_OUT_DAYS,
   SERVICE_END_NOTICE_DAYS,
@@ -47,10 +49,13 @@ export const terms: Policy = {
   // 2026-12 전면 개정(OVERHAUL_EFFECTIVE_DATE): 유료 크라운 유효기간(1년, 연장·5년 안 환불), 청약철회 효과·환불 계산·환급 기한, 결제 한도 근거, 자동 충전 조건 변경 동의,
   // 통지·이의신청 절차, 영구 정지·탈퇴·서비스 종료·영업양도 때 유료 크라운 환불, 면책 범위 축소, AI 생성물 고지를 더했다.
   // 오픈 베타 전이라 공지 기간 없이 2026-12-07에 바로 시행한다. 시행일 전에 가입한 회원은 부칙으로 30일 동안 수수료 없이 환불받고 탈퇴할 수 있다.
+  // 2026-12 '서비스의 제공'에 AI 이미지 표시 방법(파일 메타데이터, 내려받을 때 안내)을 더했다. 회사 의무를 더하는 변경이라 7일 전 공지 대상이고,
+  // 문서 시행일은 그대로 두고 이 문장만 부칙으로 AI_IMAGE_DISCLOSURE_EFFECTIVE_DATE에 시행한다.
   effectiveDate: OVERHAUL_EFFECTIVE_DATE,
   addenda: [
     `이 약관 시행일 전에 충전한 유료 ${POINT_NAME}은 시행일에 충전한 것으로 보고 유효기간과 환불을 신청할 수 있는 기간을 계산해요.`,
     `이 약관 시행일 전에 가입한 회원이 이번 개정에 동의하지 않으면 시행일부터 ${OVERHAUL_OPT_OUT_DAYS}일 안에 탈퇴할 수 있고, 이때 남은 유료 ${POINT_NAME}은 수수료 없이 환불해요.`,
+    `'서비스의 제공' 조항 중 AI가 만든 이미지 파일에 정보를 기록하고 내려받을 때 알린다는 내용은 ${effectiveDateLabel(AI_IMAGE_DISCLOSURE_EFFECTIVE_DATE)}부터 시행해요.`,
   ],
   sections: [
     {
@@ -137,6 +142,7 @@ export const terms: Policy = {
           "그 밖에 회사가 추가로 개발하거나 제휴해 제공하는 서비스",
         ],
         "서비스의 캐릭터는 실제 사람이 아니라 생성형 AI예요. 캐릭터의 말과 감정 표현, AI가 만든 이미지·음성은 설정에 따라 AI가 자동으로 생성한 창작물이며, 회사는 서비스 화면에 AI가 만든 결과물이라는 점을 표시해요.",
+        "회사는 AI가 만든 이미지를 새로 만들 때 파일 안에 AI로 만들었다는 정보(메타데이터)를 기록하고, 회원이 이미지를 내려받을 때 AI가 만든 이미지라는 점을 알려요.",
         "AI 생성물은 사실과 다르거나 부정확할 수 있고, 의료·법률·금융·심리 상담 등 전문적인 조언을 대신하지 않아요. 회사는 AI 생성물의 정확성·완전성을 보장하지 않아요. 몸과 마음의 건강이나 안전이 걱정되는 상황에서는 전문가나 전문 기관(자살예방상담전화 109, 청소년상담전화 1388 등)의 도움을 받아 주세요.",
         "회사는 서비스 품질과 안전을 위해 AI 생성물과 게시물에 자동 필터를 적용할 수 있어요. AI 생성물이 부적절하거나 해롭다고 느껴지면 대화 화면의 신고 메뉴나 이메일로 알려 주세요. 회사는 내용을 확인해 필요한 조치를 해요.",
         "서비스는 연중무휴, 하루 24시간 제공하는 것을 원칙으로 해요.",

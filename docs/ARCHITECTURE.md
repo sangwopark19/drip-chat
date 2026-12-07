@@ -46,6 +46,8 @@ src/
     badges.ts          업적 배지
     creator.ts         제작자 등급·스타·일일 정산
     images.ts          AI 이미지 생성 공통 로직
+    ai-image-metadata.ts  AI 이미지 파일에 넣는 'AI 생성' 메타데이터(XMP)
+    ai-image-label.ts  AI 이미지 화면 표시·내려받기 안내 문구
     moderation.ts      신고 사유·정지·차단
     rate-limit.ts      DB 기반 요청 제한
     settings.ts        운영 설정(app_settings)
@@ -109,6 +111,14 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
   - 키워드로(`normal`): 키워드(20개, 추천 키워드)와 같은 그림체·인물·구도·장수로 켜진 일반 이미지 모델 중 가장 싼 모델(같으면 앞 순서)로 그리고 그 모델 가격만큼 차감한다. 켜진 일반 모델이 없으면 키워드 방식을 숨긴다.
   - 실측(2026-11-02): 프로 1장 15~21초(4:3 포함), 레퍼런스 25~36초, 일반(Z-Image) 6초. Venice 세이프 모드는 GPT 결과도 노출이 보이면 흐리게 가리고, 흐려진 장도 지금은 성공으로 차감한다.
   - 「마음에 들어요」·「별로예요」는 `image_generations.rating`에 5점·1점으로 남기고, 별로예요는 사유(`IMAGE_FEEDBACK_REASONS`)를 받는다. 지난 작업에는 대화 장면 이미지를 넣지 않는다(`workspaceBatches`).
+- **AI 생성 표시**(2026-12, 인공지능기본법 제31조제2항·시행령 제23조제2항): 아른이 만드는 AI 이미지에는 그림 위 워터마크를 찍지 않고, 파일 안의 메타데이터와 화면의 글로 AI가 만든 결과물임을 알린다.
+  - 파일: `generateImages`(`lib/images.ts`)가 자르기까지 끝낸 마지막 바이트에 `embedAiImageMetadata`(`lib/ai-image-metadata.ts`)로 XMP를 넣어 저장한다. 값은 IPTC 디지털 소스 유형 `trainedAlgorithmicMedia`와 "생성형 인공지능(AI)으로 만든 이미지입니다" 문장이다. 그림을 다시 인코딩하지 않고 컨테이너에 조각만 끼워 넣어(WebP `XMP ` 청크·PNG iTXt·JPEG APP1·SVG `<metadata>`) 픽셀이 그대로다. AI 이미지 화면·캐릭터 제작·대화 장면 이미지가 모두 이 한 곳을 지난다.
+  - 넣지 못한 장(모르는 형식·깨진 파일)은 그대로 저장하고 원가 기록 `ai_usage.note`에 `unmarked`를 남긴다. Venice 요청의 `hide_watermark: true`는 그대로다.
+  - 화면: 대화의 장면 이미지 아래와 AI 이미지 화면의 결과 위·크게 보기에 'AI 생성'을 글로 보여 준다(`components/common/ai-image-notice.tsx`, 문구는 `lib/ai-image-label.ts`). 대화 크게 보기는 생성 기록이 있거나 주소가 `gen/<사용자>/`인 그림에만 붙인다(`isAiImageUrl`).
+  - 내려받기: 메타데이터는 눈에 보이지 않아 시행령이 '1회 이상 안내 문구'를 함께 요구하므로, 「저장」·「내려받기」를 누르는 순간 안내 문구를 띄운다(가이드라인: 비가시적 방법은 다운로드 시 안내).
+  - 그림 위 워터마크를 쓰지 않는 근거: 실제와 구분하기 어려운 결과물(법 제31조제3항)이 아닌 일반 생성물은 기계가 판독할 수 있는 방법으로 표시할 수 있고, 그림체 6종(`lib/image-styles.ts`)이 모두 일러스트다. 실사풍 모델·그림체를 열면 이 전제가 깨지므로 그때는 눈에 보이는 표시를 다시 검토한다.
+  - 약관: 이용약관 '서비스의 제공'과 캐릭터 제작 정책 '저작권과 초상권'에 표시 방법을 적었다. 이 문장만 부칙으로 `AI_IMAGE_DISCLOSURE_EFFECTIVE_DATE`부터 시행한다(절차는 `docs/DEPLOYMENT.md` '약관에 적은 운영 기한').
+  - 표시가 없는 이미지: 이 기능 전에 만든 `gen/` 파일, 시드·견본 이미지(`scripts/generate-art.ts`·`generate-style-previews.ts`), 기기에서 올린 이미지(`u/`, 만든 방법을 알 수 없음). 공개 프로필·홈 카드에는 표시를 붙이지 않는다.
 - **이용권**(`user_passes`): 무제한 이용권(스탠다드 모델 기본 차감 면제), 출석 플러스(출석 보너스 추가), 메모리+(세부기억). 같은 종류를 다시 사면 만료 시각부터 이어 붙인다.
 - **주문**(`orders`): 금액은 서버 상품 정의로만 정한다. 토스페이먼츠는 successUrl의 금액을 주문과 대조한 뒤 승인 API를 호출한다. 지급(`fulfillOrder`)은 pending → paid 전환에 성공한 요청만 수행해 중복 지급을 막는다. 청구되지 않은 주문(퍼스트페이 개발계, 운영의 모의 결제)의 충전 크라운은 `dev` 묶음(만료 없음)으로 넣어 후원·제작자 수익·정산에 들어가지 않는다(2026-11-09).
 - **퍼스트페이(KPN)**: 서버 액션이 주문을 만들고 결제창 URL(`payments_url`, PC·모바일)을 받아 브라우저를 보낸다. 신용카드만 열고 간편결제는 끈다(별도 계약, 개발계에서도 일부 실출금). 인증이 끝나면 결제창이 `POST /api/payments/firstpay/return`으로 폼을 보내는데, 교차 사이트 POST라 로그인 쿠키가 없으므로 주문번호(`mxIssueNo` = 주문 ID)로 주문을 찾고 가맹점·금액을 대조한 뒤, 인증 거래번호로 주문을 먼저 잡아 한 요청만 승인(`approvalUrl`, 결제창 서버 주소만 허용)하게 한다. 승인 결과를 모르거나(응답 없음·거래 결과 `replyCode` 누락) 승인 뒤 지급에 실패하면 망취소(`netCancelFlag=Y`)하고, 결과 화면으로 303 이동한다. 승인을 맡은 요청이 5분 넘게 끝나지 않은 주문(함수 시간 초과·중단)은 같은 결과의 재전송·결과 화면·일일 cron에서 망취소 뒤 실패로 정리한다(`recoverStaleFirstPayOrder`). 주문일시(`mxIssueDate`)는 주문 생성 시각(KST)에서 만들어 취소 때 같은 값을 쓴다. `FIRSTPAY_ENV`가 `product`가 아니면 개발계(가상 승인)라 주문 결제사를 `firstpay_test`로 적어 매출에서 빼고, 운영 빌드에서는 관리자와 `FIRSTPAY_TEST_EMAILS` 계정만 결제할 수 있다(`paymentProviderFor`).

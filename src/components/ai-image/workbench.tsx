@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { ChevronLeft, ChevronRight, Clock, Download, Ellipsis, Flag, Heart, ImageIcon, Loader2, RotateCcw, ThumbsDown, Trash2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 import { deleteImages, rateImage } from "@/app/(main)/ai-image/actions";
+import { AiImageNotice } from "@/components/common/ai-image-notice";
 import { ReportDialog } from "@/components/common/report-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -11,6 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Textarea } from "@/components/ui/textarea";
+import { AI_IMAGE_LABEL, AI_IMAGE_NOTICE } from "@/lib/ai-image-label";
 import { POINT_NAME } from "@/lib/config";
 import type { BatchImage } from "@/lib/queries/images";
 import { cn } from "@/lib/utils";
@@ -112,6 +114,7 @@ export function WorkbenchResults({
 
   return (
     <>
+      <AiImageNotice className="mb-2.5" />
       <ul className="grid grid-cols-2 gap-2.5">
         {images.map((image, index) => {
           const liked = image.rating === IMAGE_LIKE_RATING;
@@ -157,7 +160,14 @@ export function WorkbenchResults({
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
                     <DropdownMenuItem asChild>
-                      <a href={image.url} download={downloadName(image.id, image.url)} target="_blank" rel="noopener">
+                      {/* 파일에는 눈에 보이지 않는 표시(메타데이터)만 넣으므로, 내려받는 순간에 AI가 만든 이미지라고 글로 알린다. */}
+                      <a
+                        href={image.url}
+                        download={downloadName(image.id, image.url)}
+                        target="_blank"
+                        rel="noopener"
+                        onClick={() => toast.info(AI_IMAGE_NOTICE)}
+                      >
                         <Download /> 내려받기
                       </a>
                     </DropdownMenuItem>
@@ -230,9 +240,10 @@ function ImageViewer({
         <DialogTitle className="sr-only">만든 그림</DialogTitle>
         <DialogDescription className="sr-only">만든 그림을 크게 봐요</DialogDescription>
         {current && (
-          <div className="relative flex items-center justify-center">
+          <div className="relative flex flex-col items-center justify-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={current.url} alt="만든 그림" className="max-h-[86dvh] w-auto rounded-xl object-contain" />
+            <img src={current.url} alt="AI가 만든 그림" className="max-h-[80dvh] w-auto rounded-xl object-contain" />
+            <span className="rounded-full bg-black/60 px-2.5 py-1 text-[11px] text-white">{AI_IMAGE_LABEL}</span>
             {images.length > 1 && (
               <>
                 <Button

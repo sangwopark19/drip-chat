@@ -24,6 +24,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { AiImageLabel } from "@/components/common/ai-image-notice";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { Button } from "@/components/ui/button";
 import {
@@ -414,10 +415,13 @@ function MessageItemInner(props: Props) {
           장면을 그리는 중이에요
         </div>
       ) : attachment ? (
-        <button type="button" onClick={() => actions.openImage(id, attachment)} className="block w-full overflow-hidden rounded-xl ring-1 ring-border">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={attachment.url} alt="장면 이미지" loading="lazy" className="aspect-[3/4] w-full object-cover" />
-        </button>
+        <>
+          <button type="button" onClick={() => actions.openImage(id, attachment)} className="block w-full overflow-hidden rounded-xl ring-1 ring-border">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={attachment.url} alt="AI가 만든 장면 이미지" loading="lazy" className="aspect-[3/4] w-full object-cover" />
+          </button>
+          <AiImageLabel className="mt-1 flex px-0.5" />
+        </>
       ) : null}
     </div>
   );
