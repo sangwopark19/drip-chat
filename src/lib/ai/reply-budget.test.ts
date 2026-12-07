@@ -34,7 +34,16 @@ describe("답변 출력 상한", () => {
       const flash = replyMaxTokens({ model: { id: "gemini-3-8-flash" }, multiplier, thinking: "none" });
       assert.equal(pro - flash, 8000, `Gemini Pro ${multiplier}`);
       assert.equal(replyMaxTokens({ model: { id: "gemini-3-1-pro-preview" }, multiplier, thinking: "medium" }), pro);
+      // Gemini 4: Hydrogen은 low에도 생각해 여유분을 두고, low에서 추론이 0인 Carbon·Argon은 두지 않는다
+      assert.equal(replyMaxTokens({ model: { id: "gemini-4-hydrogen" }, multiplier, thinking: "none" }) - flash, 6000, `Hydrogen ${multiplier}`);
+      assert.equal(replyMaxTokens({ model: { id: "gemini-4-carbon" }, multiplier, thinking: "none" }), flash, `Carbon ${multiplier}`);
+      assert.equal(replyMaxTokens({ model: { id: "gemini-4-argon" }, multiplier, thinking: "none" }), flash, `Argon ${multiplier}`);
     }
+  });
+
+  it("Hydrogen 1x 출력 상한은 실측 최대 출력(추론 포함 4,698토큰)을 넘고, 최대 출력이 기본값 4096으로 남아 있으면 거기서 잘린다", () => {
+    assert.equal(replyMaxTokens({ model: { id: "gemini-4-hydrogen", maxOutputTokens: 65536 }, multiplier: 1, thinking: "none" }), 1625 + 100 + 6000);
+    assert.equal(replyMaxTokens({ model: { id: "gemini-4-hydrogen", maxOutputTokens: 4096 }, multiplier: 1, thinking: "none" }), 4096);
   });
 
   it("모델의 최대 출력을 넘지 않는다", () => {

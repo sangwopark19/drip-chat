@@ -93,6 +93,7 @@ async function main() {
         isDefault: Boolean(m.isDefault),
         enabled: m.enabled ?? true,
         supportsReasoning: true,
+        maxOutputTokens: m.maxOutputTokens,
         badge: m.badge ?? "",
         listCost: m.listCost ?? null,
         sortOrder: i,
