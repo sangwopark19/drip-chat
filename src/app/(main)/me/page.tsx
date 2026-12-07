@@ -107,7 +107,7 @@ async function MeContent() {
           <p className="mt-1 text-[11px] text-white/75">
             충전 {wallet.paid.toLocaleString()} · 보너스 {wallet.bonus.toLocaleString()}
             {wallet.dev > 0 && ` · 개발용 ${wallet.dev.toLocaleString()}`}
-            {wallet.expiringSoon > 0 && ` · 7일 내 소멸 ${wallet.expiringSoon.toLocaleString()}`}
+            {wallet.expiringSoon > 0 && ` · 7일 내 만료 ${wallet.expiringSoon.toLocaleString()}`}
           </p>
         </Link>
         <Link href="/me/earnings" className="rounded-2xl border border-border/70 bg-card p-4 hover:border-primary/40">

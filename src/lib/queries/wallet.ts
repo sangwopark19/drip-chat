@@ -7,6 +7,7 @@ import { autoRecharges, checkIns, orders, pointHistoryCorrections, pointTransact
 import { getActiveBillingCard } from "@/lib/billing-cards";
 import { clubCheckinBonus, welcomeBackMultiplier } from "@/lib/club";
 import { findPassProduct, hasActivePass, PASS_KIND_INFO, type PassKind } from "@/lib/passes";
+import { listPaidLots, summarizePaidLots } from "@/lib/paid-crowns";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
 import { checkinRewardFor, nextAttendanceBonus } from "@/lib/rewards-config";
 import { rewardSettings } from "@/lib/settings";
@@ -24,9 +25,17 @@ const DAY_MS = 86_400_000;
 export async function getWalletSummary(userId: string) {
   await connection();
   const walletPromise = getWallet(userId);
+  const paidPromise = listPaidLots(userId);
   const [row] = await db.select({ points: user.points, stars: user.stars }).from(user).where(eq(user.id, userId));
   const wallet = await walletPromise;
-  return { ...wallet, total: row?.points ?? 0, stars: row?.stars ?? 0 };
+  return { ...wallet, total: row?.points ?? 0, stars: row?.stars ?? 0, paidValidity: summarizePaidLots(await paidPromise) };
+}
+
+/** 충전 크라운의 유효기간(충전 건마다)과 요약. 환불 신청 기간이 끝난 만료분은 빼고 돌려준다 */
+export async function getPaidValidity(userId: string) {
+  await connection();
+  const lots = await listPaidLots(userId);
+  return { lots, summary: summarizePaidLots(lots) };
 }
 
 // ── 출석 ──────────────────────────────────────────────────────────────

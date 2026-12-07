@@ -1,11 +1,14 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { db, type Database } from "@/db";
-import { orderRefunds, orders, pointLots, pointTransactions, user, type OrderRefund } from "@/db/schema";
-import { EVENT_BONUS_DAYS } from "@/lib/config";
+import { notifications, orderRefunds, orders, pointLots, pointTransactions, user, type OrderRefund } from "@/db/schema";
+import { EVENT_BONUS_DAYS, PAID_POINT_CLAIM_YEARS, POINT_NAME } from "@/lib/config";
+import { paidClaimUntil, paidExpiresAt } from "@/lib/paid-expiry";
+import { EXPIRED_REFUND_RATE } from "@/lib/refund-policy";
 
 /*
  * 드립 지갑. 잔액은 묶음(point_lots) 단위로 관리한다.
- * - paid: 충전한 드립. 묶음에 만료일을 두지 않는다(약관·결제 화면은 충전일부터 PAID_POINT_VALID_YEARS년으로 안내). 제작자 수익 정산 기준.
+ * - paid: 충전한 드립. 충전한 날부터 PAID_POINT_VALID_YEARS년 동안 쓸 수 있다(lib/paid-expiry.ts). 유효기간이 지나면 남은 수량을 지우지 않고
+ *   만료분(expired_remaining)으로 옮겨, 충전한 날부터 PAID_POINT_CLAIM_YEARS년 안에는 환불 대상으로 남긴다(연장·알림·소멸은 lib/paid-crowns.ts). 제작자 수익 정산 기준.
  * - bonus: 출석·이벤트·쿠폰 등으로 받은 드립. 만료될 수 있다.
  * - dev: 운영자가 제작자에게 주는 개발용 드립(2026-11 클로즈베타 1기 3만)과 청구되지 않은 테스트 결제로 받은 드립. 보너스처럼 정산·등급에서 빠지고 후원에 못 쓰지만,
  *   제작에 필요한 AI 이미지에는 쓸 수 있다. 거래 내역에는 보너스 몫(bonusAmount)으로 남는다.
@@ -69,7 +72,9 @@ export type GrantOptions = {
 const DAY_MS = 86_400_000;
 
 function expiry(kind: LotKind, days: number | null | undefined) {
-  if (kind === "paid" || days === null) return null;
+  // 유료 크라운은 지급 경로(결제·자동 충전·운영자 지급·사용 취소로 새로 만든 묶음)와 관계없이 만든 날부터 약관의 유효기간을 따른다.
+  if (kind === "paid") return paidExpiresAt(new Date());
+  if (days === null) return null;
   return new Date(Date.now() + (days ?? EVENT_BONUS_DAYS) * DAY_MS);
 }
 
@@ -127,42 +132,73 @@ const liveLot = (now: Date) => or(isNull(pointLots.expiresAt), gt(pointLots.expi
 /**
  * 한 사용자의 만료된 묶음을 정리하고 user.points에서 뺀다 (사용자 행을 잠근 트랜잭션 안에서 호출).
  * 실제로 0으로 만든 양만큼만 빼서 동시 차감·환불과 어긋나지 않게 한다.
+ * 유료 크라운은 남은 수량을 만료분(expired_remaining)으로 옮겨 환불 대상으로 남기고, 원장에 보너스와 따로 적는다.
+ * 만료 뒤에 실패한 답변의 사용 취소가 같은 묶음으로 돌아와도 다음 정리 때 다시 만료분으로 옮겨진다.
  */
-async function expireUserLots(tx: Executor, userId: string, now: Date) {
+export async function expireUserLots(tx: Executor, userId: string, now: Date) {
   const expired = await tx
-    .select({ id: pointLots.id, remaining: pointLots.remaining })
+    .select({ id: pointLots.id, kind: pointLots.kind, remaining: pointLots.remaining, createdAt: pointLots.createdAt })
     .from(pointLots)
     .where(
       and(eq(pointLots.userId, userId), gt(pointLots.remaining, 0), isNotNull(pointLots.expiresAt), lte(pointLots.expiresAt, now)),
     )
     .for("update");
   if (!expired.length) return 0;
-  let amount = 0;
+  let free = 0;
+  let paid = 0;
+  /** 유료 만료분 중 환불 신청 기간(충전한 날부터 5년)까지 함께 끝난 몫. 유효기간을 상한까지 늘린 묶음이 여기에 해당한다 */
+  let lapsed = 0;
   for (const lot of expired) {
+    const isPaid = lot.kind === "paid";
+    const gone = isPaid && paidClaimUntil(lot.createdAt).getTime() <= now.getTime();
     const [done] = await tx
       .update(pointLots)
-      .set({ remaining: 0 })
+      .set(
+        isPaid
+          ? { remaining: 0, expiredRemaining: sql`${pointLots.expiredRemaining} + ${lot.remaining}`, ...(gone && { lapsedAt: now }) }
+          : { remaining: 0 },
+      )
       .where(and(eq(pointLots.id, lot.id), gt(pointLots.remaining, 0)))
       .returning({ id: pointLots.id });
-    if (done) amount += lot.remaining;
+    if (!done) continue;
+    if (isPaid) paid += lot.remaining;
+    else free += lot.remaining;
+    if (gone) lapsed += lot.remaining;
   }
-  if (amount <= 0) return 0;
-  const [row] = await tx
-    .update(user)
-    .set({ points: sql`greatest(${user.points} - ${amount}, 0)` })
-    .where(eq(user.id, userId))
-    .returning({ points: user.points });
-  if (row) {
+  // 보너스·개발용 → 유료 순으로 한 줄씩 적어 원장의 잔액이 이어지게 한다.
+  for (const part of [
+    { amount: free, bonus: free, description: `보너스 ${POINT_NAME} 유효기간 만료` },
+    { amount: paid, bonus: 0, description: `충전 ${POINT_NAME} 유효기간 만료` },
+  ]) {
+    if (part.amount <= 0) continue;
+    const [row] = await tx
+      .update(user)
+      .set({ points: sql`greatest(${user.points} - ${part.amount}, 0)` })
+      .where(eq(user.id, userId))
+      .returning({ points: user.points });
+    if (!row) continue;
     await tx.insert(pointTransactions).values({
       userId,
-      amount: -amount,
-      bonusAmount: -amount,
+      amount: -part.amount,
+      bonusAmount: -part.bonus,
       balanceAfter: row.points,
       type: "expire",
-      description: "보너스 크라운 유효기간 만료",
+      description: part.description,
     });
   }
-  return amount;
+  if (paid > 0) {
+    await tx.insert(notifications).values({
+      userId,
+      type: "system",
+      title: `충전 ${POINT_NAME} ${paid.toLocaleString("ko-KR")}개의 유효기간이 끝났어요`,
+      body:
+        lapsed === paid
+          ? `충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년이 지나 환불 신청 기간도 함께 끝났어요.`
+          : `충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년 안에는 남은 금액의 ${Math.round(EXPIRED_REFUND_RATE * 100)}%를 환불받을 수 있어요. 상점에서 확인해 주세요.`,
+      href: "/store#paid-validity",
+    });
+  }
+  return free + paid;
 }
 
 /** spendPoints·spendableBalance가 쓸 수 있는 묶음 종류 */
