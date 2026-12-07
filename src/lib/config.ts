@@ -147,8 +147,11 @@ export const LOREBOOK_MAX_ENTRIES = 5;
  * 인물 카드 (다인캐·시뮬레이션의 등장인물, 2026-12). 메인 프롬프트(CHARACTER_PROMPT_MAX)와 따로 저장하고 따로 센다.
  * 로어북과 합치지 않는다: 적용 개수(lorebookApplied)에 세지 않고 추가 차감도 없다.
  */
-/** 한 작품의 인물 카드 수 */
-export const CAST_MAX = 10;
+/**
+ * 한 작품의 인물 카드 수. 10장이던 것을 2026-12 다인캐 제작자 요청(17명 작품 이식)으로 20장으로 늘렸다.
+ * 카드 수가 늘어도 한 턴에 불러오는 본문은 CAST_TURN_MAX_*로 묶이고, 늘 들어가는 명단(이름·별명·한 줄 역할)은 시스템 프롬프트 캐시 안에 있다.
+ */
+export const CAST_MAX = 20;
 /** 카드 한 장의 긴 설정(인물 설정·말투·관계와 호칭) 합계 글자 수 */
 export const CAST_CARD_MAX_CHARS = 3_000;
 /** 별명: 최대 개수와 한 개의 길이 */
@@ -161,7 +164,7 @@ export const CAST_KEYWORD_MAX = 15;
 export const CAST_ROLE_MAX = 60;
 /**
  * 한 턴에 불러오는 인물 카드 예산. 명단(이름·별명·한 줄 역할)은 예산과 관계없이 늘 보내고, 카드 본문만 이 안에서 고른다.
- * 실측 전 초기값이다: 3·5·10명 작품으로 답변 품질·원가를 재고 조정한다 (예산이 커지면 매 턴 캐시 밖 입력이 그만큼 는다).
+ * 실측 전 초기값이다: 3·5·10·20명 작품으로 답변 품질·원가를 재고 조정한다 (예산이 커지면 매 턴 캐시 밖 입력이 그만큼 는다).
  */
 export const CAST_TURN_MAX_CARDS = 4;
 export const CAST_TURN_MAX_CHARS = 6_000;

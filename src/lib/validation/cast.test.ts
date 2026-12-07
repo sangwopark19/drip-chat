@@ -66,7 +66,7 @@ const saveProblems = (draft: CharacterDraft) => {
 
 describe("인물 카드 한도", () => {
   it(`인물 ${CAST_MAX}명·이름 ${CHARACTER_NAME_MAX}자·별명 ${CAST_ALIASES_MAX}개×${CAST_ALIAS_MAX}자·키워드 ${CAST_KEYWORDS_MAX}개×${CAST_KEYWORD_MAX}자·역할 ${CAST_ROLE_MAX}자·카드 ${CAST_CARD_MAX_CHARS}자`, () => {
-    assert.deepEqual([CAST_MAX, CAST_ALIASES_MAX, CAST_ALIAS_MAX, CAST_KEYWORDS_MAX, CAST_KEYWORD_MAX, CAST_ROLE_MAX, CAST_CARD_MAX_CHARS], [10, 3, 15, 5, 15, 60, 3000]);
+    assert.deepEqual([CAST_MAX, CAST_ALIASES_MAX, CAST_ALIAS_MAX, CAST_KEYWORDS_MAX, CAST_KEYWORD_MAX, CAST_ROLE_MAX, CAST_CARD_MAX_CHARS], [20, 3, 15, 5, 15, 60, 3000]);
     const ok = member("a", "가".repeat(CHARACTER_NAME_MAX), {
       aliases: ["가".repeat(CAST_ALIAS_MAX), "나", "다"],
       keywords: ["가".repeat(CAST_KEYWORD_MAX), "ㄴ", "ㄷ", "ㄹ", "ㅁ"],
@@ -89,9 +89,9 @@ describe("인물 카드 한도", () => {
     assert.deepEqual(messages([member("a", "민재", { profile: "가".repeat(2000), speech: "나".repeat(600), relations: "다".repeat(401) })]), [
       [0, "profile", "인물 설정·말투·관계와 호칭은 합쳐서 3,000자까지 쓸 수 있어요. (지금 3,001자)"],
     ]);
-    const eleven = Array.from({ length: CAST_MAX + 1 }, (_, i) => member(`m${i}`, `인물${i}`));
-    assert.deepEqual(messages(eleven), [[CAST_MAX, "name", "등장인물은 최대 10명까지 만들 수 있어요."]]);
-    assert.deepEqual(messages(eleven.slice(0, CAST_MAX)), []);
+    const overLimit = Array.from({ length: CAST_MAX + 1 }, (_, i) => member(`m${i}`, `인물${i}`));
+    assert.deepEqual(messages(overLimit), [[CAST_MAX, "name", "등장인물은 최대 20명까지 만들 수 있어요."]]);
+    assert.deepEqual(messages(overLimit.slice(0, CAST_MAX)), []);
   });
 
   it("인물 카드는 메인 프롬프트 한도와 따로 센다", () => {
