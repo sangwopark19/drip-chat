@@ -2,7 +2,7 @@ import { ChevronDown, Info } from "lucide-react";
 import { companyEmail } from "@/components/legal/company";
 import { legacyPaidPointNote } from "@/components/legal/policies/paid-validity";
 import { APP_NAME, PAID_POINT_CLAIM_YEARS, PAID_POINT_VALID_YEARS, POINT_NAME } from "@/lib/config";
-import { EXPIRED_REFUND_RATE, REFUND_FEE_MIN, REFUND_FEE_RATE } from "@/lib/refund-policy";
+import { EXPIRED_REFUND_RATE, REFUND_DUE_BUSINESS_DAYS, REFUND_FEE_MIN, REFUND_FEE_RATE } from "@/lib/refund-policy";
 import { cn } from "@/lib/utils";
 
 const NOTES = [
@@ -12,7 +12,7 @@ const NOTES = [
   `유효기간이 지난 충전 ${POINT_NAME}도 충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년 안에는 남은 금액의 ${Math.round(EXPIRED_REFUND_RATE * 100)}%를 환불받을 수 있어요.`,
   "결제일로부터 7일 이내이고 사용하지 않은 충전분에 한해 청약철회(결제 취소)를 요청할 수 있어요. 일부를 사용했다면 남은 충전분만 취소할 수 있어요.",
   `7일이 지난 뒤에도 남은 충전분은 환불을 신청할 수 있어요. 이때는 환불할 금액의 ${Math.round(REFUND_FEE_RATE * 100)}%(최소 ${REFUND_FEE_MIN.toLocaleString()}원)를 빼고 돌려드려요.`,
-  `환불은 ${companyEmail() ? `이메일(${companyEmail()})` : "이메일"}로 신청할 수 있고, 신청을 받은 날부터 3영업일 안에 결제한 수단으로 돌려드려요.`,
+  `환불은 이용 내역 > 결제 내역에서 결제마다 신청하거나 ${companyEmail() ? `이메일(${companyEmail()})` : "이메일"}로 신청할 수 있고, 신청을 받은 날부터 ${REFUND_DUE_BUSINESS_DAYS}영업일 안에 결제한 수단으로 돌려드려요.`,
   `충전 보너스와 출석·룰렛·쿠폰·친구 초대로 받은 보너스 ${POINT_NAME}은 환불 대상이 아니에요. 결제를 취소하면 함께 받은 보너스도 회수돼요.`,
   "이용권은 결제 즉시 시작돼요. 같은 종류를 쓰고 있으면 지금 이용권이 끝나는 때부터 이어서 시작되고, 이용을 시작한 뒤에는 청약철회가 제한될 수 있어요.",
   `${POINT_NAME}을 쓸 때는 유효기간이 가까운 보너스 ${POINT_NAME}부터 차감되고, 그다음 충전 ${POINT_NAME}이 차감돼요. AI 이미지·대화 장면 이미지 생성과 후원에는 충전 ${POINT_NAME}만 쓸 수 있어요.`,

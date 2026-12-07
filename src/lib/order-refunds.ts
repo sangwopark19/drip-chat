@@ -7,6 +7,7 @@ import {
   orderRefunds,
   orders,
   pointLots,
+  refundRequests,
   starTransactions,
   user,
   userPasses,
@@ -53,8 +54,18 @@ async function readOrder(id: string) {
   return row;
 }
 
-async function entitlements(order: Order, tx: Executor) {
+/**
+ * 주문의 환불 조건(남은 충전 크라운·보너스, 7일 이내 여부, 막힌 이유)과 회수할 묶음·이용권.
+ * 관리자 환불과 회원의 앱 안 환불 신청(lib/refund-requests.ts)이 같은 계산을 쓴다.
+ */
+export async function refundTerms(order: Order, tx: Executor) {
   const lots = order.kind === "charge" && order.userId ? await refundLots(order, tx) : [];
+  // 회원이 앱에서 환불을 신청해 둔 주문은 신청한 때를 기준으로 7일 이내인지 본다.
+  const [requested] = await tx
+    .select({ at: refundRequests.createdAt })
+    .from(refundRequests)
+    .where(and(eq(refundRequests.orderId, order.id), eq(refundRequests.status, "requested")))
+    .limit(1);
   const [pass] =
     order.kind === "pass" && order.userId
       ? await tx
@@ -86,7 +97,7 @@ async function entitlements(order: Order, tx: Executor) {
     originalCrowns: crowns[0]?.amount ?? 0,
     crownsLeft: lotExpired ? 0 : (crowns[0]?.remaining ?? 0),
     bonusLeft: lots.filter((l) => l.kind === "bonus").reduce((sum, l) => sum + l.remaining, 0),
-    withinWeek: !!order.paidAt && now <= +order.paidAt + 7 * 86_400_000,
+    withinWeek: !!order.paidAt && (requested ? +requested.at : now) <= +order.paidAt + 7 * 86_400_000,
     passStarted: order.kind === "pass" && (!pass || +pass.startsAt <= now),
     blocked,
     expiredLeft: paidLot && claimOpen ? paidLot.expiredRemaining + (lotExpired ? paidLot.remaining : 0) : 0,
@@ -102,9 +113,11 @@ export async function orderRefundDetails(orderId: string) {
     .where(eq(orders.id, orderId));
   if (!detail) return null;
   const { order, buyer } = detail;
-  const [{ terms }, history, [fan], [invite]] = await Promise.all([
-    entitlements(order, db),
+  const [{ terms }, history, requests, [fan], [invite]] = await Promise.all([
+    refundTerms(order, db),
     db.select().from(orderRefunds).where(eq(orderRefunds.orderId, orderId)).orderBy(desc(orderRefunds.createdAt)),
+    // 회원이 앱에서 낸 환불 신청(최근 것부터). 열린 신청은 주문마다 하나다.
+    db.select().from(refundRequests).where(eq(refundRequests.orderId, orderId)).orderBy(desc(refundRequests.createdAt)),
     // 이 결제로 남에게 준 보상(환불 때 revokeOrderRewards가 회수한다)
     db
       .select({
@@ -122,7 +135,7 @@ export async function orderRefundDetails(orderId: string) {
   const open = order.status === "paid" || history.some((r) => r.status === "pending");
   const gateway = open && !refundGatewayIssue(order) ? await checkGateway(order) : null;
   const rewards = { fanStars: fan?.granted ?? 0, fanRevoked: fan?.revoked ?? 0, invite: invite?.granted ?? 0, inviteLeft: invite?.left ?? 0 };
-  return { order, buyer, terms, history, gateway, rewards };
+  return { order, buyer, terms, history, requests, gateway, rewards };
 }
 
 async function finish(id: string, completed: boolean, message: string, actor: string) {
@@ -161,6 +174,11 @@ async function finish(id: string, completed: boolean, message: string, actor: st
       if (total === order.amount)
         await tx.update(pointLots).set({ expiredRemaining: 0 }).where(and(eq(pointLots.orderId, order.id), gt(pointLots.expiredRemaining, 0)));
       await revokeOrderRewards(tx, order, total);
+      // 회원이 앱에서 낸 환불 신청이 열려 있으면 이 환불로 처리한 것으로 닫는다.
+      await tx
+        .update(refundRequests)
+        .set({ status: "completed", refundId: request.id, handledBy: actor, handledAt: new Date() })
+        .where(and(eq(refundRequests.orderId, order.id), eq(refundRequests.status, "requested")));
       if (order.userId)
         await tx.insert(notifications).values({
           userId: order.userId,
@@ -253,7 +271,7 @@ export async function submitOrderRefund(input: SubmitRefund, actor: string): Pro
       .from(orderRefunds)
       .where(and(eq(orderRefunds.orderId, order.id), eq(orderRefunds.status, "pending")));
     if (active) throw new RefundError("처리 중인 환불이 있어요. 먼저 결제사 결과를 확인하세요.");
-    const { terms, lots, pass } = await entitlements(order, tx);
+    const { terms, lots, pass } = await refundTerms(order, tx);
     const quote = quoteRefund(terms, input.mode, input.expected.crowns);
     if (typeof quote === "string") throw new RefundError(quote);
     if (order.refundedAmount !== input.previousAmount || !sameQuote(quote, input.expected))

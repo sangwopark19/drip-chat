@@ -13,6 +13,7 @@ import { endOfKstDay, expiryDayLabel, paidClaimUntil, paidExpiresAt } from "@/li
 import { fulfillOrder } from "@/lib/payments";
 import { expirePointLots, expireUserLots, getBalance, getWallet, grantPoints, InsufficientPointsError, refundPoints, spendPoints } from "@/lib/points";
 import { adjustRefundLots } from "@/lib/refund-entitlements";
+import { createRefundRequest, previewRefundRequest } from "@/lib/refund-requests";
 import { quoteRefund } from "@/lib/refund-policy";
 
 /*
@@ -145,7 +146,7 @@ describe("유효기간 부여", () => {
       assert.equal(lots.find((l) => l.amount === 92)!.expiresAt, null);
     };
 
-    const statement = /UPDATE "point_lots"[\s\S]*?;/.exec(readFileSync("./drizzle/0027_paid_crown_expiry.sql", "utf8"))?.[0];
+    const statement = /UPDATE "point_lots"[\s\S]*?;/.exec(readFileSync("./drizzle/0028_paid_crown_expiry.sql", "utf8"))?.[0];
     assert.ok(statement, "마이그레이션에 유효기간 채우기 UPDATE가 있어야 한다");
     await insert();
     await db.execute(sql.raw(statement));
@@ -541,6 +542,15 @@ describe("만료분 환불", () => {
     assert.deepEqual([state.order.status, state.order.refundedAmount, state.terms.expiredLeft], ["canceled", 5000, 0]);
     assert.equal(await getBalance(uid), 0);
     assert.deepEqual(await listPaidLots(uid), []);
+  });
+
+  test("회원의 앱 환불 신청은 쓸 수 있는 충전분만 받고, 만료분은 수량만 알려 메일 신청으로 안내한다", async () => {
+    const { order, uid } = await charge();
+    await spendPoints(uid, 2000, "image", "이미지 생성", { onlyKind: "paid" });
+    await db.update(pointLots).set({ expiresAt: new Date(Date.now() - 1000) }).where(and(eq(pointLots.userId, uid), eq(pointLots.kind, "paid")));
+    const preview = await previewRefundRequest(uid, order.id);
+    assert.deepEqual([preview.terms.crownsLeft, preview.terms.expiredLeft, preview.terms.blocked], [0, 3000, null]);
+    await assert.rejects(createRefundRequest(uid, { orderId: order.id, crowns: 3000, reason: "만료분 환불", expectedAmount: 2700 }), /남은 충전 크라운이 없어요/);
   });
 
   test("쓸 수 있는 충전 크라운은 만료분 기준으로 환불하지 않는다", async () => {

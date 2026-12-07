@@ -8,7 +8,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { submitAdminRefund, checkAdminRefund } from "@/lib/actions/admin-refunds";
+import { submitAdminRefund, checkAdminRefund, rejectAdminRefundRequest } from "@/lib/actions/admin-refunds";
 import { EXPIRED_REFUND_RATE, quoteRefund, type RefundMode, type RefundTerms } from "@/lib/refund-policy";
 import { won } from "@/components/store/format";
 
@@ -20,16 +20,19 @@ export function OrderRefundForm({
   terms,
   provider,
   gateway,
+  requestedCrowns,
 }: {
   orderId: string;
   terms: RefundTerms;
   provider: string;
   gateway: GatewayState;
+  /** 회원이 앱에서 환불을 신청한 충전 크라운 수. 있으면 수량을 이 값(남은 수량 이하)으로 채워 둔다 */
+  requestedCrowns?: number;
 }) {
   const test = provider === "mock" || provider === "firstpay_test";
   // 쓸 수 있는 충전 크라운은 없고 만료분만 남은 주문은 만료분 환불부터 보여 준다.
   const [mode, setMode] = useState<RefundMode>(terms.expiredLeft > 0 && terms.crownsLeft === 0 ? "expired" : "withdrawal");
-  const [quantity, setQuantity] = useState(String(terms.crownsLeft));
+  const [quantity, setQuantity] = useState(String(requestedCrowns ? Math.min(requestedCrowns, terms.crownsLeft) : terms.crownsLeft));
   const [expiredQuantity, setExpiredQuantity] = useState(String(terms.expiredLeft));
   const [passConfirmed, setPassConfirmed] = useState(false);
   const [external, setExternal] = useState(false);
@@ -90,7 +93,10 @@ export function OrderRefundForm({
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}
           />
-          <p className="text-xs text-muted-foreground">이 주문에 남은 {terms.crownsLeft.toLocaleString()}개 중 환불할 수량을 입력하세요.</p>
+          <p className="text-xs text-muted-foreground">
+            이 주문에 남은 {terms.crownsLeft.toLocaleString()}개 중 환불할 수량을 입력하세요.
+            {requestedCrowns !== undefined && ` 회원이 신청한 수량은 ${requestedCrowns.toLocaleString()}개예요.`}
+          </p>
         </div>
       )}
       {mode === "withdrawal" && terms.kind === "charge" && !terms.withinWeek && (
@@ -196,6 +202,38 @@ export function OrderRefundForm({
         />
       )}
     </div>
+  );
+}
+
+/** 회원이 앱에서 낸 환불 신청을 반려한다. 사유는 회원에게 알림으로 간다 */
+export function RejectRefundRequestButton({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+        신청 반려
+      </Button>
+      {open && (
+        <ReasonDialog
+          open
+          onOpenChange={setOpen}
+          title="환불 신청을 반려할까요?"
+          description="환불하지 않고 신청을 닫아요. 아래 사유가 회원에게 알림으로 전달되고, 회원은 다시 신청할 수 있어요."
+          note={{ label: "반려 사유 (회원에게 보여요)", required: true, maxLength: 200 }}
+          confirmLabel="반려"
+          destructive
+          onConfirm={async (reply) => {
+            const result = await rejectAdminRefundRequest({ id, reply });
+            if (!result.ok) {
+              toast.error(result.error);
+              return false;
+            }
+            toast.success("환불 신청을 반려하고 회원에게 알렸어요.");
+            return true;
+          }}
+        />
+      )}
+    </>
   );
 }
 

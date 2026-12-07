@@ -42,6 +42,8 @@ src/
     paid-crowns.ts     유료 크라운 유효기간 운영 (30일 전 안내·연장·만료분 소멸·화면용 조회)
     passes.ts          이용권
     payments.ts        주문·결제·자동 충전
+    order-refunds.ts   관리자 결제 환불(카드 취소·재화 회수·결과 대사), refund-policy.ts 환불 금액·기한 계산
+    refund-requests.ts 회원의 앱 안 환불 신청(접수·취소·반려, 카드 취소는 관리자 환불에서)
     firstpay.ts        KPN 퍼스트페이 결제창 URL·승인·망취소, 정기결제(빌키) 등록 창·승인·취소·삭제 API
     billing-cards.ts   자동 충전 카드(빌키) 등록 결과 처리·교체·삭제
     notifications.ts   알림
@@ -49,6 +51,7 @@ src/
     creator.ts         제작자 등급·스타·일일 정산
     images.ts          AI 이미지 생성 공통 로직
     moderation.ts      신고 사유·정지·차단
+    suspension-notice.ts 이용 정지 통지 문구(메일·알림: 사유·기간·이의신청 방법)
     rate-limit.ts      DB 기반 요청 제한
     settings.ts        운영 설정(app_settings)
     config.ts          운영 상수 (1드립 ≈ 1원 기준)
@@ -92,7 +95,7 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 - **리워드 운영 값**: 가입(`SIGNUP_BONUS` 1,000)·출석 기본(`CHECKIN_REWARD` 하루 100, 7일 뒤 소멸)은 코드 상수다. 룰렛·누적 출석 보너스·충전 스텝업은 운영 설정(`rouletteEnabled`·`rouletteSlots` "금액:확률", `checkinAttendanceEnabled`·`checkinAttendanceBonuses` "이달 누적 일수:보너스", `chargeStepUpEnabled`·`chargeStepUpRates` "이달 n번째 충전:%")으로 켜고 값을 정하며 기본은 모두 꺼짐이다(`rewardSettings`, 형식·계산은 `lib/rewards-config.ts`). 꺼져 있으면 서버가 지급하지 않고 상점 리워드 탭에서 룰렛을 숨긴다.
   - 2026-11 정책안 v2.8: 연속 출석 보너스를 이달(KST) 누적 7·14·28일 보상(기본 300·500·700, 옛 연속 보상 총량의 약 1/3)으로 바꿨다. 연속 일수는 표시·배지에만 쓴다. 룰렛 기본 칸은 기대값 100드립(최대 1,000)이다.
   - 충전 스텝업은 이달 n번째 충전(이 주문 포함)에 가장 가까운 아래 단계의 비율을 결제 금액에 곱해 보너스로 주고, 상품 보너스와 합쳐 결제 금액의 `BONUS_TOTAL_CAP`(25%)을 넘지 않게 자른다. 주문마다 붙인 보너스를 `orders.bonus_amount`에 남긴다.
-- **유료 크라운 유효기간**(이용약관 '유료 서비스와 크라운', 2026-12): 유료 묶음은 만든 경로(결제·자동 충전·운영자 유료 지급·사용 취소로 새로 만든 묶음)와 관계없이 `expires_at`에 '충전한 날(한국 시각) + 1년(`PAID_POINT_VALID_YEARS`)이 되는 날의 23:59:59.999'를 넣는다(`lib/paid-expiry.ts` `paidExpiresAt`, 그날이 끝날 때까지 쓸 수 있다). 약관 시행일(`OVERHAUL_EFFECTIVE_DATE`) 전에 충전한 분은 시행일에 충전한 것으로 봐서 2027-12-07까지다(마이그레이션 0027이 채움, 그 뒤 이전 코드가 만든 묶음은 일일 cron `backfillPaidExpiry`가 채움). 플로린 교환·이벤트 보너스, 개발용 묶음의 규칙은 그대로다.
+- **유료 크라운 유효기간**(이용약관 '유료 서비스와 크라운', 2026-12): 유료 묶음은 만든 경로(결제·자동 충전·운영자 유료 지급·사용 취소로 새로 만든 묶음)와 관계없이 `expires_at`에 '충전한 날(한국 시각) + 1년(`PAID_POINT_VALID_YEARS`)이 되는 날의 23:59:59.999'를 넣는다(`lib/paid-expiry.ts` `paidExpiresAt`, 그날이 끝날 때까지 쓸 수 있다). 약관 시행일(`OVERHAUL_EFFECTIVE_DATE`) 전에 충전한 분은 시행일에 충전한 것으로 봐서 2027-12-07까지다(마이그레이션 0028이 채움, 그 뒤 이전 코드가 만든 묶음은 일일 cron `backfillPaidExpiry`가 채움). 플로린 교환·이벤트 보너스, 개발용 묶음의 규칙은 그대로다.
   - **만료**: 유효기간이 지나면 `expireUserLots`(일일 cron, 차감·환불·연장 직전에도 실행)가 남은 수량을 지우지 않고 `point_lots.expired_remaining`(만료분)으로 옮긴다. `user.points`에서 빼고 원장에 `expire`(충전 몫, `bonusAmount` 0)로 보너스 만료와 따로 적고 알림을 보낸다. 만료분은 쓸 수 없지만 충전한 날부터 5년(`PAID_POINT_CLAIM_YEARS`)까지 환불 대상이다. 5년이 지나면 `lapseExpiredPaidLots`가 `lapsed_at`만 찍어 소멸로 표시한다(수량은 기록으로 남기고 원장에는 다시 적지 않는다).
   - **30일 전 안내**: `notifyPaidExpiry`가 끝나기 30일(`PAID_EXPIRY_NOTICE_DAYS`) 안의 묶음을 회원별로 묶어 앱 알림과 메일을 보낸다. 묶음의 `expiry_notified_at`을 알림과 같은 트랜잭션에서 먼저 채워 한 번만 나가고, 메일은 한 번 더 시도한 뒤 실패하면 기록만 남긴다(`[paid-expiry:mail]`). 연장하면 표시를 비워 새 만료일 전에 다시 알린다.
   - **연장**: `extendPaidLots`가 1년씩 늘린다. 유효기간은 늘 '기준일 + N년'이고 상한은 5년(환불 신청 기간과 같은 날)이다. 회원은 끝나기 30일 전부터 상점 충전 탭의 '충전 크라운 유효기간'에서 직접 늘린다(`extendMyPaidCrowns`, `admin_actions`에 회원 본인을 행위자로 `paid_expiry_extend_self`). 그 전이나 메일 요청은 관리자 회원 상세의 '유료 크라운 유효기간' 표에서 늘리고(`extendUserPaidCrowns`, `paid_expiry_extend`), 이미 끝난 만료분도 되살려 늘릴 수 있다(`paid_expiry_restore`, 원장에 `expire` 더하기 거래. 결제사 결과를 기다리는 환불이 걸린 주문은 건너뜀).

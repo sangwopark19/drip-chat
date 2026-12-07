@@ -3,7 +3,18 @@ import { and, desc, eq, gt, gte, isNotNull, isNull, like, lt, ne, or, sql } from
 import { connection } from "next/server";
 import { customAlphabet } from "nanoid";
 import { db } from "@/db";
-import { autoRecharges, checkIns, orders, pointHistoryCorrections, pointTransactions, referrals, spins, user, userPasses } from "@/db/schema";
+import {
+  autoRecharges,
+  checkIns,
+  orders,
+  pointHistoryCorrections,
+  pointTransactions,
+  referrals,
+  refundRequests,
+  spins,
+  user,
+  userPasses,
+} from "@/db/schema";
 import { getActiveBillingCard } from "@/lib/billing-cards";
 import { clubCheckinBonus, welcomeBackMultiplier } from "@/lib/club";
 import { findPassProduct, hasActivePass, PASS_KIND_INFO, type PassKind } from "@/lib/passes";
@@ -306,8 +317,28 @@ export async function getOrders(userId: string, limit = 30) {
     .where(eq(orders.userId, userId))
     .orderBy(desc(orders.createdAt))
     .limit(limit);
+  // 앱에서 낸 환불 신청: 주문마다 가장 최근 것 하나를 붙인다(접수·반려 상태를 결제 내역에 보여 준다).
+  const requests = await db
+    .select({
+      id: refundRequests.id,
+      orderId: refundRequests.orderId,
+      status: refundRequests.status,
+      quotedAmount: refundRequests.quotedAmount,
+      reply: refundRequests.reply,
+      createdAt: refundRequests.createdAt,
+    })
+    .from(refundRequests)
+    .where(eq(refundRequests.userId, userId))
+    .orderBy(desc(refundRequests.createdAt))
+    .limit(200);
+  const latest = new Map<string, (typeof requests)[number]>();
+  for (const request of requests) if (!latest.has(request.orderId)) latest.set(request.orderId, request);
   const now = Date.now();
-  return rows.map((r) => ({ ...r, stale: r.status === "pending" && now - r.createdAt.getTime() > PENDING_STALE_MS }));
+  return rows.map((r) => ({
+    ...r,
+    stale: r.status === "pending" && now - r.createdAt.getTime() > PENDING_STALE_MS,
+    refundRequest: latest.get(r.id) ?? null,
+  }));
 }
 
 export async function getOrder(userId: string, orderId: string) {
