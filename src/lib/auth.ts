@@ -5,6 +5,7 @@ import { nextCookies } from "better-auth/next-js";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
+import { companyEmail } from "@/components/legal/company";
 import { checkBadges } from "@/lib/badges";
 import { claimBetaCreatorCrowns } from "@/lib/beta-creator-crowns";
 import { APP_NAME, NICKNAME_MAX, POINT_NAME, REJOIN_BLOCK_DAYS, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
@@ -143,7 +144,8 @@ export const auth = betterAuth({
             const until = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Seoul" }).format(row.until);
             throw new APIError("FORBIDDEN", {
               code: "ACCOUNT_SUSPENDED",
-              message: `이용이 정지된 계정이에요 (${until}까지)${row.reason ? ` · 사유: ${row.reason}` : ""}`,
+              // 이용약관 '이용 제한': 사유·기간과 함께 이의신청 방법을 알린다(정지된 계정은 로그인할 수 없어 알림을 못 본다).
+              message: `이용이 정지된 계정이에요 (${until}까지)${row.reason ? ` · 사유: ${row.reason}` : ""}${companyEmail() ? ` · 이의신청: ${companyEmail()}` : ""}`,
             });
           }
         },
