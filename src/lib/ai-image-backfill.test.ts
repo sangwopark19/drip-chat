@@ -306,6 +306,79 @@ describe("저장된 AI 이미지 보정: 저장소가 알려 주는 content-type
     }
   });
 
+  test("백업 폴더에 덜 쓰인 원본이 남아 있으면 그 백업을 믿지 않고 저장소 파일도 바꾸지 않는다", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "areun-backfill-partial-"));
+    const fresh = await mkdtemp(path.join(tmpdir(), "areun-backfill-fresh-"));
+    try {
+      const a = await bytesOf(sampleImage(20, 20).webp());
+      const { store, puts } = memoryStore({ "gen/u1/a.webp": { bytes: a, contentType: "image/webp" } });
+      // 앞선 실행이 원본을 쓰다 멈춰 앞부분만 남은 백업 파일
+      await mkdir(path.join(dir, "files", "gen/u1"), { recursive: true });
+      await writeFile(path.join(dir, "files", "gen/u1/a.webp"), a.slice(0, 10));
+
+      const report = await backfillAiImageMetadata(store, "gen/", { apply: true, backup: backupTo(dir) });
+      assert.deepEqual(report.targets, []);
+      assert.deepEqual(report.errors.map((e) => e.key), ["gen/u1/a.webp"]);
+      assert.match(report.errors[0].reason, /다른 원본이 이미 있어요/);
+      assert.equal(puts.length, 0);
+      assert.deepEqual((await store.get("gen/u1/a.webp"))?.bytes, a);
+      // 남아 있던 파일을 덮어쓰지도, 기록을 남기지도 않는다.
+      assert.deepEqual(new Uint8Array(await readFile(path.join(dir, "files", "gen/u1/a.webp"))), a.slice(0, 10));
+      await assert.rejects(readBackup(dir), /ENOENT/);
+
+      // 다른 백업 폴더를 주면 온전한 원본을 남기고 넣는다.
+      const retry = await backfillAiImageMetadata(store, "gen/", { apply: true, backup: backupTo(fresh) });
+      assert.deepEqual([retry.targets.map((t) => t.key), retry.errors], [["gen/u1/a.webp"], []]);
+      assert.deepEqual(new Uint8Array(await readFile(path.join(fresh, "files", "gen/u1/a.webp"))), a);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+      await rm(fresh, { recursive: true, force: true });
+    }
+  });
+
+  test("쓰다 멈춘 임시 파일과 기록 줄이 남아 있어도 다시 돌릴 수 있고, 그 백업으로 되돌릴 수 있다", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "areun-backfill-interrupted-"));
+    try {
+      const a = await bytesOf(sampleImage(20, 20).webp());
+      const b = await bytesOf(sampleImage(24, 24).webp());
+      const { store } = memoryStore({ "gen/u1/a.webp": { bytes: a, contentType: "image/webp" }, "gen/u1/b.webp": { bytes: b, contentType: "image/webp" } });
+      // 앞선 실행이 a의 원본을 임시 파일에 쓰다가, 기록 한 줄을 쓰다가 멈춘 상태 (저장소 파일은 아직 바뀌지 않았다)
+      await mkdir(path.join(dir, "files", "gen/u1"), { recursive: true });
+      await writeFile(path.join(dir, "files", "gen/u1/a.webp.4242-0.partial"), a.slice(0, 10));
+      await writeFile(path.join(dir, "manifest.jsonl"), '{"key":"gen/u1/a.webp","contentType":"image/we');
+
+      const report = await backfillAiImageMetadata(store, "gen/", { apply: true, backup: backupTo(dir) });
+      assert.deepEqual([report.targets.map((t) => t.key), report.errors], [["gen/u1/a.webp", "gen/u1/b.webp"], []]);
+      // 원본 자리에는 온전한 파일만 있고, 끊긴 줄은 다음 줄과 붙지 않는다.
+      assert.deepEqual(new Uint8Array(await readFile(path.join(dir, "files", "gen/u1/a.webp"))), a);
+      assert.deepEqual(new Uint8Array(await readFile(path.join(dir, "files", "gen/u1/b.webp"))), b);
+      const entries = await readBackup(dir);
+      assert.deepEqual(entries.map((e) => [e.key, e.bytes]).sort(), [["gen/u1/a.webp", a.length], ["gen/u1/b.webp", b.length]]);
+
+      const restored = await restoreAiImageBackfill(store, dir, { apply: true });
+      assert.deepEqual([restored.restored, restored.skipped, restored.errors], [["gen/u1/a.webp", "gen/u1/b.webp"], [], []]);
+      assert.deepEqual((await store.get("gen/u1/a.webp"))?.bytes, a);
+      assert.deepEqual((await store.get("gen/u1/b.webp"))?.bytes, b);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("원본을 백업하지 못하면 저장소 파일을 바꾸지 않는다", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "areun-backfill-nobackup-"));
+    try {
+      const a = await bytesOf(sampleImage(20, 20).webp());
+      const { store, puts } = memoryStore({ "gen/u1/a.webp": { bytes: a, contentType: "image/webp" } });
+      // 백업 파일을 둘 자리(files)가 폴더가 아니라 파일이라 원본을 쓸 수 없다.
+      await writeFile(path.join(dir, "files"), "");
+      const report = await backfillAiImageMetadata(store, "gen/", { apply: true, backup: backupTo(dir) });
+      assert.deepEqual([report.targets, report.errors.map((e) => e.key), puts.length], [[], ["gen/u1/a.webp"], 0]);
+      assert.deepEqual((await store.get("gen/u1/a.webp"))?.bytes, a);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("목록을 읽은 뒤 지워진 파일은 세기만 하고 다시 만들지 않는다", async () => {
     const { store, puts } = memoryStore({ "gen/u1/a.webp": { bytes: await bytesOf(sampleImage(20, 20).webp()), contentType: "image/webp" } });
     store.get = async () => null;

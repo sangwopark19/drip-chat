@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { embedAiImageMetadata, hasAiImageMetadata, sniffImageFormat, type ImageFormat } from "@/lib/ai-image-metadata";
@@ -109,34 +109,64 @@ export type BackupEntry = {
 const BACKUP_MANIFEST = "manifest.jsonl";
 const backupFile = (dir: string, key: string) => inside(path.join(path.resolve(dir), "files"), key);
 
-/** 원본을 남기는 백업 폴더. 같은 키를 다시 남겨도 처음 원본을 덮어쓰지 않는다 */
+/**
+ * 원본을 남기는 백업 폴더. save가 끝나야 저장소 파일을 바꾸므로, 여기서 실패하면 그 파일은 그대로 남는다.
+ * - 원본은 임시 파일에 다 쓴 뒤 이름을 바꿔 넣는다. 쓰다 멈춰도(디스크가 가득 참·강제 종료) 덜 쓰인 파일이 원본 자리에 남지 않는다.
+ * - 같은 키의 백업이 이미 있으면 지금 파일과 내용이 같을 때만 그대로 쓴다. 다르면 덮어쓰지 않고 멈춘다
+ *   (되돌릴 수 있는 원본 없이 저장소 파일을 바꾸지 않는다).
+ */
 export function backupTo(dir: string) {
   let queue = Promise.resolve();
+  let partials = 0;
   return {
     dir: path.resolve(dir),
     async save(key: string, contentType: string, original: Uint8Array, marked: Uint8Array) {
       const file = backupFile(dir, key);
+      const hash = sha256(original);
       await mkdir(path.dirname(file), { recursive: true });
-      await writeFile(file, original, { flag: "wx" }).catch((err: NodeJS.ErrnoException) => {
-        if (err.code !== "EEXIST") throw err;
+      const existing = await readFile(file).catch((err: NodeJS.ErrnoException) => {
+        if (err.code === "ENOENT") return null;
+        throw err;
       });
-      const entry: BackupEntry = { key, contentType, bytes: original.length, sha256: sha256(original), markedSha256: sha256(marked) };
-      // 여러 파일을 함께 처리해도 줄이 섞이지 않게 차례로 쓴다.
-      queue = queue.then(() => appendFile(path.join(path.resolve(dir), BACKUP_MANIFEST), `${JSON.stringify(entry)}\n`));
-      await queue;
+      if (existing) {
+        if (sha256(existing) !== hash) throw new Error("백업 폴더에 이 파일의 다른 원본이 이미 있어요. 다른 --backup-dir을 지정하세요");
+      } else {
+        const partial = `${file}.${process.pid}-${partials++}.partial`;
+        try {
+          await writeFile(partial, original, { flag: "wx", flush: true });
+          await rename(partial, file);
+        } catch (err) {
+          await rm(partial, { force: true }).catch(() => {});
+          throw err;
+        }
+      }
+      const entry: BackupEntry = { key, contentType, bytes: original.length, sha256: hash, markedSha256: sha256(marked) };
+      // 여러 파일을 함께 처리해도 줄이 섞이지 않게 차례로 쓴다. 줄 앞에도 줄바꿈을 둬서, 쓰다 멈춘 앞줄이 있어도 이 줄에 붙지 않게 한다.
+      const written = queue.then(() => appendFile(path.join(path.resolve(dir), BACKUP_MANIFEST), `\n${JSON.stringify(entry)}\n`));
+      queue = written.catch(() => {});
+      await written;
     },
   };
 }
 
 export type Backup = ReturnType<typeof backupTo>;
 
-/** 백업 폴더의 기록 (같은 키가 여러 번 있으면 처음 것 = 맨 처음 원본) */
+/**
+ * 백업 폴더의 기록 (같은 키가 여러 번 있으면 처음 것 = 맨 처음 원본).
+ * 쓰다 멈춘 줄은 건너뛴다. 기록을 다 쓴 뒤에야 저장소 파일을 바꾸므로, 줄이 온전하지 않은 파일은 저장소에서 바뀌지 않았다.
+ */
 export async function readBackup(dir: string): Promise<BackupEntry[]> {
   const text = await readFile(path.join(path.resolve(dir), BACKUP_MANIFEST), "utf8");
   const entries = new Map<string, BackupEntry>();
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
-    const entry = JSON.parse(line) as BackupEntry;
+    let entry: BackupEntry;
+    try {
+      entry = JSON.parse(line) as BackupEntry;
+    } catch {
+      continue;
+    }
+    if (typeof entry?.key !== "string" || typeof entry.sha256 !== "string" || typeof entry.markedSha256 !== "string") continue;
     if (!entries.has(entry.key)) entries.set(entry.key, entry);
   }
   return [...entries.values()];

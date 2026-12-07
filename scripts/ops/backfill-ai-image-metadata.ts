@@ -27,6 +27,7 @@ import { localRoot, storage } from "../../src/lib/storage";
  *
  *   --prefix gen/<사용자>/   그 폴더만 본다 (gen/ 아래만. u/는 올린 사람이 만든 방법을 알 수 없어 넣지 않는다)
  *   --backup-dir <폴더>      원본을 남길 곳 (기본 .data/ai-image-backfill/<실행 시각>/). files/<키>에 원본, manifest.jsonl에 기록
+ *                           원본을 다 남긴 뒤에야 저장소 파일을 바꾼다. 그 폴더에 같은 키의 다른 원본이 이미 있으면 그 파일은 바꾸지 않고 오류로 남긴다
  *   --concurrency <수>       함께 처리하는 파일 수 (기본 4)
  *
  * 표시가 이미 있는 파일은 건드리지 않아 몇 번을 돌려도 결과가 같다. 넣을 수 없는 파일(모르는 형식·깨진 파일·넣은 뒤 픽셀을 확인하지 못한
