@@ -186,7 +186,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             >
               <FoundingSelect userId={u.id} status={u.foundingStatus} cohort={u.foundingCohort} />
             </FieldRow>
-            <FieldRow label="이용 정지" hint={suspended ? `${formatDateTime(u.suspendedUntil)}까지` : "정지 시 모든 기기에서 로그아웃돼요"}>
+            <FieldRow label="이용 정지" hint={suspended ? `${formatDateTime(u.suspendedUntil)}까지` : "정지하면 모든 기기에서 로그아웃되고, 사유는 회원에게 메일로 전달돼요"}>
               {suspended ? (
                 <ActionButton
                   action={unsuspendUser.bind(null, u.id)}

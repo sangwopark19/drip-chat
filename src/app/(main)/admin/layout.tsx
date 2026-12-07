@@ -27,7 +27,8 @@ async function AdminNavGate() {
         reviews: counts.reviews,
         payouts: counts.payouts,
         tagRequests: counts.tagRequests,
-        refunds: counts.refunds,
+        // 주문 메뉴: 결제사 결과를 기다리는 환불 + 회원이 앱에서 낸 환불 신청
+        refunds: counts.refunds + counts.refundRequests,
       }}
     />
   );
