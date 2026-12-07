@@ -1,12 +1,5 @@
 import { APP_NAME } from "@/lib/config";
-import {
-  AI_IMAGE_DISCLOSURE_EFFECTIVE_DATE,
-  APPEAL_DAYS,
-  APPEAL_REPLY_DAYS,
-  effectiveDateLabel,
-  OVERHAUL_EFFECTIVE_DATE,
-  type Policy,
-} from "./types";
+import { APPEAL_DAYS, APPEAL_REPLY_DAYS, OVERHAUL_EFFECTIVE_DATE, type Policy } from "./types";
 
 export const characterCreation: Policy = {
   slug: "character-creation",
@@ -14,11 +7,8 @@ export const characterCreation: Policy = {
   summary: "캐릭터를 만들고 공개할 때 지켜야 할 기준과 등록 심사 기준이에요.",
   numbering: "number",
   // 2026-12 전면 개정(OVERHAUL_EFFECTIVE_DATE): 실존 인물 합성물·불법 정보 금지, 대화 중 미성년 묘사 기준, 권리 침해 신고 처리와 소명, 이의신청 기간·답변 기한, 등록 심사 기준 변경 30일 전 공지를 더했다.
-  // 2026-12 '저작권과 초상권'에 아른에서 만든 AI 이미지의 표시 방법을 더했다(약관과 같은 날 시행, 문서 시행일은 그대로).
+  // 2026-12 '저작권과 초상권'에 아른에서 만든 AI 이미지의 표시 방법을 더했다(약관과 같이 공지 기간 없이 반영한 날부터 시행, 문서 시행일은 그대로).
   effectiveDate: OVERHAUL_EFFECTIVE_DATE,
-  addenda: [
-    `'저작권과 초상권' 중 ${APP_NAME}에서 AI로 만든 이미지의 파일 표시에 관한 내용은 ${effectiveDateLabel(AI_IMAGE_DISCLOSURE_EFFECTIVE_DATE)}부터 시행해요.`,
-  ],
   intro: `${APP_NAME}의 캐릭터는 누구나 자유롭게 만들 수 있지만, 다른 사람과 사회에 해를 끼치지 않는 선을 지켜야 해요. 이 정책은 캐릭터 이름·소개·설정·이미지·시작 상황·로어북 등 캐릭터를 이루는 모든 내용에 적용돼요.`,
   sections: [
     {
