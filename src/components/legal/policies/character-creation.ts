@@ -1,16 +1,13 @@
 import { APP_NAME } from "@/lib/config";
-import { APPEAL_DAYS, APPEAL_REPLY_DAYS, EARLY_EFFECTIVE_DATE, effectiveDateLabel, OVERHAUL_EFFECTIVE_DATE, type Policy } from "./types";
+import { APPEAL_DAYS, APPEAL_REPLY_DAYS, OVERHAUL_EFFECTIVE_DATE, type Policy } from "./types";
 
 export const characterCreation: Policy = {
   slug: "character-creation",
   title: "캐릭터 제작 정책",
   summary: "캐릭터를 만들고 공개할 때 지켜야 할 기준과 등록 심사 기준이에요.",
   numbering: "number",
-  // 2026-12-14 등록 심사에 '심사 기준 변경 30일 전 공지'를 더하며 이 정책만 시행일을 옮긴다(제작자에게 유리한 변경이라 7일 전 공지).
-  // 2026-12 전면 개정(OVERHAUL_EFFECTIVE_DATE): 실존 인물 합성물·불법 정보 금지, 대화 중 미성년 묘사 기준, 권리 침해 신고 처리와 소명, 이의신청 기간·답변 기한을 더했다.
-  // 12-14에 약속한 문장은 부칙으로 먼저 시행한다.
+  // 2026-12 전면 개정(OVERHAUL_EFFECTIVE_DATE): 실존 인물 합성물·불법 정보 금지, 대화 중 미성년 묘사 기준, 권리 침해 신고 처리와 소명, 이의신청 기간·답변 기한, 등록 심사 기준 변경 30일 전 공지를 더했다.
   effectiveDate: OVERHAUL_EFFECTIVE_DATE,
-  addenda: [`'등록 심사'에서 심사 기준 변경을 30일 전에 알린다는 내용은 ${effectiveDateLabel(EARLY_EFFECTIVE_DATE)}부터 시행해요.`],
   intro: `${APP_NAME}의 캐릭터는 누구나 자유롭게 만들 수 있지만, 다른 사람과 사회에 해를 끼치지 않는 선을 지켜야 해요. 이 정책은 캐릭터 이름·소개·설정·이미지·시작 상황·로어북 등 캐릭터를 이루는 모든 내용에 적용돼요.`,
   sections: [
     {

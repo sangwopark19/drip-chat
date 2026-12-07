@@ -16,7 +16,7 @@ import {
 } from "@/lib/config";
 import { CREATOR_GRADES, EXCLUSIVE_BONUS_RATE, EXCLUSIVE_NEW_BONUS_RATE, EXCLUSIVE_NEW_DAYS, FOUNDING_BONUS_RATE } from "@/lib/creator-rates";
 import { starsToWon } from "@/lib/payouts";
-import { APPEAL_DAYS, APPEAL_REPLY_DAYS, EARLY_EFFECTIVE_DATE, effectiveDateLabel, OVERHAUL_EFFECTIVE_DATE, type Policy } from "./types";
+import { APPEAL_DAYS, APPEAL_REPLY_DAYS, OVERHAUL_EFFECTIVE_DATE, OVERHAUL_OPT_OUT_DAYS, type Policy } from "./types";
 
 const pct = (rate: number) => `${Math.round(rate * 1000) / 10}%`;
 const pp = (rate: number) => `${Math.round(rate * 1000) / 10}%p`;
@@ -33,13 +33,12 @@ export const creator: Policy = {
   // 2026-11-05 등급 배분율·팔로워 기준·아른 온리 가산·현금 정산 환산(0.8원), 2026-11-06 베타 제작자 최소 정산액 면제 삭제·현금 정산 1원 환원으로 이 정책만 시행일을 옮긴다(외부 제작자 적립 전)
   // 2026-11-18 호칭만 '크리에이터'·'작가' → '제작자'로 바꿨다(내용 변경 없음)라 시행일은 그대로 둔다.
   // 2026-12-06 클로즈베타 모집(11-06)에서 약속한 '배분율 +3%p를 서비스 운영하는 동안 계속 적용'을 문장으로 옮겼다(제작자에게 불리한 변경이 없어 그때는 시행일을 그대로 뒀다).
-  // 2026-12-14 회사의 약속에 심사 기준 변경 30일 전 공지, 출력량·크라운 사전 공지를 더하며 시행일을 옮긴다(제작자에게 유리한 변경이라 7일 전 공지).
+  // 2026-12 회사의 약속에 심사 기준 변경 30일 전 공지, 출력량·크라운 사전 공지를 더했다(전면 개정과 함께 시행).
   // 2026-12 전면 개정(OVERHAUL_EFFECTIVE_DATE): 계약 구조(판매자는 회사), 환불과 수익, 부정 이용 회수 전 통지·소명, 지급 보류 사유·기간 상한,
-  // 조건 변경 비소급·해지권, 미성년 제작자 정산, 제재·탈퇴·서비스 종료 때 정산, 이의신청을 더했다. 12-14에 약속한 문장은 부칙으로 먼저 시행한다.
+  // 조건 변경 비소급·해지권, 미성년 제작자 정산, 제재·탈퇴·서비스 종료 때 정산, 이의신청을 더했다. 오픈 베타 전이라 공지 기간 없이 2026-12-07에 바로 시행한다.
   effectiveDate: OVERHAUL_EFFECTIVE_DATE,
   addenda: [
-    `'회사의 약속'에서 캐릭터 등록 심사 기준 변경을 30일 전에 알린다는 내용과, 출력량과 ${POINT_NAME} 차감량을 미리 알린다는 내용은 ${effectiveDateLabel(EARLY_EFFECTIVE_DATE)}부터 시행해요.`,
-    "이번 개정으로 제작자에게 유리해진 내용은 이 정책을 공지한 날부터 먼저 적용해요.",
+    `이 정책 시행일 전부터 활동한 제작자가 이번 개정에 동의하지 않으면 시행일부터 ${OVERHAUL_OPT_OUT_DAYS}일 안에 이메일로 알려 주세요. 캐릭터를 내리고, 그때까지 쌓인 ${STAR_NAME}을 최소 정산액과 관계없이 정산받을 수 있어요.`,
   ],
   intro: `${APP_NAME}의 캐릭터는 제작자가 만들어요. 유료 서비스는 회사가 이용자에게 직접 판매하고, 제작자 수익은 회사가 이 정책에 따라 제작자에게 나누어 주는 배분금이에요. 이 정책은 제작자 수익의 계산 방법과 정산, 그리고 회사가 제작자에게 지키는 약속을 정해요. 여기 적은 약속은 제작자 계약서에도 같은 문장으로 들어가요.`,
   sections: [

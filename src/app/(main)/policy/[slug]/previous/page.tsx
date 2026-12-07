@@ -6,7 +6,7 @@ import { PolicyDocument } from "@/components/legal/policy-document";
 import { Skeleton } from "@/components/ui/skeleton";
 
 /**
- * 개정 전 문서. 개정본을 공지 기간에 미리 올리므로, 시행일 전에 지금 적용되는 내용을 볼 수 있게 한다.
+ * 개정 전 문서(이전 버전 기록). 개정본을 공지 기간에 미리 올릴 때에는 시행일 전에 지금 적용되는 내용을 여기서 볼 수 있다.
  * 개정 전 문서도 정적 문서라 빌드 때 모두 미리 만든다.
  */
 export function generateStaticParams() {

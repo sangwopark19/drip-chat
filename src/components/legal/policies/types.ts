@@ -23,12 +23,13 @@ export type Policy = {
 export const POLICY_EFFECTIVE_DATE = "2026-11-03";
 
 /**
- * 2026-12 전면 개정의 시행일. 회원에게 불리하거나 중요한 변경(유료 크라운 유효기간의 시작일, 금지 행위 추가 등)이 들어 있어
- * 공지한 날부터 30일 뒤로 잡는다. 공지가 늦어지면 이 값만 뒤로 옮긴다.
+ * 2026-12 전면 개정의 시행일. 오픈 베타를 시작하기 전이라 공지 기간을 두지 않고 반영한 날부터 시행한다(2026-12-07 결정).
+ * 그 대신 시행일 전에 가입한 회원에게는 부칙으로 시행일부터 30일 동안 수수료 없는 환불·정산 기회를 준다.
+ * 다음 개정부터는 약관대로 시행일 7일 전(불리하거나 중요한 변경은 30일 전)에 공지한다.
  */
-export const OVERHAUL_EFFECTIVE_DATE = "2027-01-15";
-/** 전면 개정보다 먼저 시행하는 문장(출력량·크라운 사전 공지, 심사 기준 변경 30일 전 공지)의 시행일 */
-export const EARLY_EFFECTIVE_DATE = "2026-12-14";
+export const OVERHAUL_EFFECTIVE_DATE = "2026-12-07";
+/** 시행일 전에 가입한 회원·제작자가 이번 개정에 동의하지 않을 때 쓸 수 있는 기간(시행일부터, 일) */
+export const OVERHAUL_OPT_OUT_DAYS = 30;
 
 /** "2026년 11월 3일" (시간대와 무관하게 문자열에서 바로 만든다) */
 export function effectiveDateLabel(date = POLICY_EFFECTIVE_DATE) {

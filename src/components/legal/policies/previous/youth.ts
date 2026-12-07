@@ -1,5 +1,5 @@
 /*
- * 개정 전 문서(보존본): 2026-12 전면 개정(OVERHAUL_EFFECTIVE_DATE) 전까지 적용되는 내용이다.
+ * 개정 전 문서(보존본): 2026-12 전면 개정(OVERHAUL_EFFECTIVE_DATE, 2026-12-07 시행) 전까지 적용된 내용이다.
  * 문장을 고치지 않는다. /policy/{slug}/previous 에서 보여 준다(previous/index.ts).
  */
 import { APP_NAME } from "@/lib/config";
