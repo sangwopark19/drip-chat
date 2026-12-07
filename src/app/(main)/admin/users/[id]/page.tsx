@@ -24,6 +24,7 @@ import { revokeUserSessions, suspendUser, unsuspendUser } from "@/lib/actions/ad
 import { REPORT_STATUS_LABEL } from "@/lib/actions/admin-options";
 import { FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { CREATOR_GRADES, gradeInfo } from "@/lib/creator";
+import { CLOSED_BETA_COHORT } from "@/lib/creator-rates";
 import { adultVerificationExpiresAt, isAdultVerificationValid } from "@/lib/identity/policy";
 import { isSuspended, REPORT_TARGET_LABEL, reportReasonLabel, type ReportTarget } from "@/lib/moderation";
 import { adminUserDetail } from "@/lib/queries/admin";
@@ -40,6 +41,8 @@ const POINT_TX_LABEL: Record<string, string> = {
   chat: "대화",
   length: "답변 길이",
   refund: "환불",
+  order_refund: "결제 환불 회수",
+  order_refund_release: "환불 보류 해제",
   admin: "운영자 조정",
   generate: "자동 생성",
   roulette: "룰렛",
@@ -173,7 +176,13 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             </FieldRow>
             <FieldRow
               label={FOUNDING_NAME}
-              hint={u.foundingStatus === "active" || u.foundingStatus === "resting" ? `활동 조건 미충족 ${u.foundingMissMonths}개월째` : "일반·아른 온리 작품 배분율 +3%p"}
+              hint={
+                u.foundingCohort === CLOSED_BETA_COHORT && u.foundingStatus !== "revoked" && u.foundingStatus !== ""
+                  ? "클로즈베타 기수 · 유지 조건 없이 배분율 +3%p"
+                  : u.foundingStatus === "active" || u.foundingStatus === "resting"
+                    ? `활동 조건 미충족 ${u.foundingMissMonths}개월째`
+                    : "일반·아른 온리 작품 배분율 +3%p"
+              }
             >
               <FoundingSelect userId={u.id} status={u.foundingStatus} cohort={u.foundingCohort} />
             </FieldRow>

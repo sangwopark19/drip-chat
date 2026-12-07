@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { CharacterImage } from "@/db/schema";
 import { buildSystemPrompt, publicImageCodes } from "@/lib/ai/prompt";
-import { bodyChars, extractDialogue, parseAssistantText, parseShortcut, SHORTCUTS, withoutShortcut } from "@/lib/chat-format";
+import { bodyChars, emotionFace, extractDialogue, parseAssistantText, parseShortcut, SHORTCUTS, withoutShortcut } from "@/lib/chat-format";
 import { collectImages, imageAssets, parseMarkdown, SITE_IMAGE_PREFIXES } from "@/lib/chat-markdown";
 import { checkDraft, emptyDraft } from "@/lib/validation/character";
 
@@ -187,5 +187,31 @@ describe("채팅 단축어 읽기", () => {
     assert.equal(withoutShortcut("/새로운사건   "), "(새로운 사건)");
     assert.equal(withoutShortcut("/새로운사건 문 두드리는 소리"), "문 두드리는 소리");
     assert.equal(withoutShortcut("평범한 메시지"), "평범한 메시지");
+  });
+});
+
+describe("답변 얼굴 (emotionFace)", () => {
+  const faces = [
+    { id: "cover", emotion: "표지" },
+    { id: "smile", emotion: "웃음" },
+    { id: "angry", emotion: "화남" },
+  ];
+
+  test("감정에 맞는 이미지", () => {
+    assert.equal(emotionFace(faces, "웃음")?.id, "smile");
+    assert.equal(emotionFace(faces, "화난")?.id, "angry");
+  });
+
+  test("맞는 감정이 없거나 감정이 없으면 대표 이미지(첫 장)", () => {
+    assert.equal(emotionFace(faces, "슬픔")?.id, "cover");
+    assert.equal(emotionFace(faces)?.id, "cover");
+  });
+
+  test("표지 말고 이미지가 한 장뿐이면 감정 이미지를 쓰지 않고 대표 이미지", () => {
+    assert.equal(emotionFace(faces.slice(0, 2), "웃음")?.id, "cover");
+  });
+
+  test("이미지가 없으면 없음", () => {
+    assert.equal(emotionFace([], "웃음"), undefined);
   });
 });

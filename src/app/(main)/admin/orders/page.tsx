@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { formatDateTime, num } from "@/components/admin/format";
@@ -24,7 +25,7 @@ const STATUS_TONE = { paid: "success", pending: "warn", failed: "danger", cancel
 export default function AdminOrdersPage(props: PageProps<"/admin/orders">) {
   return (
     <>
-      <AdminHeader title="주문" description="충전·패스 결제 주문을 조회해요. 환불·취소는 결제사 관리 화면에서 처리하세요." />
+      <AdminHeader title="주문" description="충전·이용권 결제를 조회하고 주문별로 환불을 처리해요." />
       <Suspense fallback={<AdminSkeleton rows={1} />}>
         <OrderList searchParams={props.searchParams} />
       </Suspense>
@@ -84,7 +85,8 @@ async function OrderList({ searchParams }: { searchParams: PageProps<"/admin/ord
                 <TableHead className="text-right">금액</TableHead>
                 <TableHead>상태</TableHead>
                 <TableHead>결제사·수단</TableHead>
-                <TableHead className="pr-4">일시</TableHead>
+                <TableHead>일시</TableHead>
+                <TableHead className="pr-4">환불</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -111,7 +113,8 @@ async function OrderList({ searchParams }: { searchParams: PageProps<"/admin/ord
                   <TableCell className="text-right tabular-nums">{num(o.amount)}원</TableCell>
                   <TableCell>
                     <div className="flex flex-col items-start gap-0.5">
-                      <Pill tone={STATUS_TONE[o.status as keyof typeof STATUS_TONE] ?? "default"}>{ORDER_STATUS_LABEL[o.status] ?? o.status}</Pill>
+                      <Pill tone={STATUS_TONE[o.status as keyof typeof STATUS_TONE] ?? "default"}>{o.refundPending ? "환불 확인 중" : ORDER_STATUS_LABEL[o.status === "paid" && o.refundedAmount > 0 ? "partial" : o.status] ?? o.status}</Pill>
+                      {o.refundedAmount > 0 && <span className="text-xs text-muted-foreground">환불 {num(o.refundedAmount)}원</span>}
                       {o.failReason && (
                         <span className="max-w-48 truncate text-[11px] text-rose-400" title={o.failReason}>
                           {o.failReason}
@@ -128,6 +131,13 @@ async function OrderList({ searchParams }: { searchParams: PageProps<"/admin/ord
                       <span>생성 {formatDateTime(o.createdAt)}</span>
                       {o.paidAt && <span>결제 {formatDateTime(o.paidAt)}</span>}
                     </div>
+                  </TableCell>
+                  <TableCell className="pr-4">
+                    {(o.status === "paid" || o.refundedAmount > 0) && (
+                      <Link className="font-medium text-primary underline-offset-4 hover:underline" href={`/admin/orders/${o.id}`}>
+                        {o.refundPending ? "결과 확인" : o.status === "paid" ? "환불 관리" : "환불 내역"}
+                      </Link>
+                    )}
                   </TableCell>
                 </TableRow>
               ))}

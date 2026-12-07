@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import {
   ArrowLeftRight,
+  CheckSquare,
   ChevronDown,
   Copy,
   Crown,
@@ -12,12 +13,17 @@ import {
   Lock,
   LockOpen,
   Plus,
+  Search,
   Sparkles,
   Trash2,
   Upload,
+  UserRound,
 } from "lucide-react";
 import { toast } from "sonner";
+import { releaseEditorUploads } from "@/lib/actions/uploads";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -27,17 +33,35 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { ALL_ASSETS, assignSelected, filterAssets, imageOwner, MAIN_CAST_ID, ownerCounts, UNCLASSIFIED } from "@/lib/cast-assets";
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import type { DraftImage } from "@/lib/validation/character";
 import { AiImageOverlay } from "./ai-image-overlay";
 import { AiLibraryDialog } from "./ai-library-dialog";
+import { pruneSelection, removeSelected, selectionState, setSelectedHidden, toggleAll, toggleSelection } from "./asset-selection";
 import { UploadSourceDialog } from "./asset-upload-dialog";
+import { ConfirmDialog } from "./confirm-dialog";
 import { EmotionDrawer } from "./emotion-drawer";
 import { InfoTip, RequiredMark } from "./field";
 import { appendImages, moveImage, promoteToMain, replaceImageUrl } from "./main-image";
 import { hasProblem, type EditorImageConfig, type TabProps } from "./types";
 import { IMAGE_ACCEPT, uploadImage } from "./upload";
+
+/** 에셋 삭제 「되돌리기」 알림. 저장하면 닫는다(저장 뒤 뺀 이미지의 업로드 한도를 돌려주며 파일을 지우므로) */
+const undoToasts = new Set<string | number>();
+
+export function dismissAssetUndo() {
+  for (const id of undoToasts) toast.dismiss(id);
+  undoToasts.clear();
+}
+
+/** 지운 이미지 중 남은 목록에 없는 주소: 오늘 올렸고 어디서도 쓰지 않으면 서버가 파일을 지우고 업로드 한도를 돌려준다 */
+function releaseRemoved(removed: readonly DraftImage[], remaining: readonly DraftImage[]) {
+  const kept = new Set(remaining.map((i) => i.url));
+  const urls = [...new Set(removed.map((i) => i.url))].filter((url) => !kept.has(url));
+  if (urls.length) void releaseEditorUploads(urls).catch(() => undefined);
+}
 
 /** 「업로드」·「AI 생성」을 새 에셋 추가로 쓸지, 한 장 교체로 쓸지 */
 type Target = { kind: "add" } | { kind: "replace"; index: number };
@@ -60,13 +84,45 @@ export function AssetTab({
   const [emotionIndex, setEmotionIndex] = useState<number | null>(null);
   const [showCodes, setShowCodes] = useState(false);
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
+  /** 일괄 선택 모드와 고른 이미지 ID */
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  /** 인물별 거르기(전체·본인·인물·미분류)와 검색어 */
+  const [owner, setOwner] = useState<string>(ALL_ASSETS);
+  const [query, setQuery] = useState("");
 
   const images = draft.images;
+  // 인물 카드가 있는 작품만 인물 분류를 쓴다 (이름이 있는 카드).
+  const cast = useMemo(() => draft.cast.filter((m) => m.name.trim()), [draft.cast]);
+  const castIds = useMemo(() => new Set(cast.map((m) => m.id)), [cast]);
+  const mainName = draft.name.trim() || "캐릭터 본인";
+  const ownerFilter = owner === ALL_ASSETS || owner === MAIN_CAST_ID || owner === UNCLASSIFIED || castIds.has(owner) ? owner : ALL_ASSETS;
+  const shown = useMemo(
+    () => filterAssets(images, { owner: ownerFilter, query, cast, mainName }),
+    [images, ownerFilter, query, cast, mainName],
+  );
+  const shownImages = useMemo(() => shown.map((e) => e.image), [shown]);
+  const filtered = ownerFilter !== ALL_ASSETS || query.trim() !== "";
+  const counts = useMemo(() => ownerCounts(images, cast), [images, cast]);
+  const ownerChips = [
+    { value: ALL_ASSETS, label: "전체" },
+    { value: MAIN_CAST_ID, label: mainName },
+    ...cast.map((m) => ({ value: m.id, label: m.name })),
+    { value: UNCLASSIFIED, label: "미분류" },
+  ];
+  const ownerName = (castId: string | undefined) =>
+    castId === MAIN_CAST_ID ? mainName : castId && castIds.has(castId) ? (cast.find((m) => m.id === castId)?.name ?? "미분류") : "미분류";
   const hasMain = images.length > 0;
   const remaining = CHARACTER_IMAGES_MAX - images.length;
   const hiddenCount = images.filter((image, index) => index > 0 && image.hidden).length;
   const usedEmotions = useMemo(() => [...new Set(images.slice(1).map((i) => i.emotion.trim()).filter(Boolean))], [images]);
   const busy = progress !== null || replacing !== null;
+  // 거르기·검색으로 보이는 에셋만 고른 것으로 친다 (안 보이는 에셋이 일괄 작업에 섞이지 않게).
+  const selected = useMemo(() => pruneSelection(picked, shownImages), [picked, shownImages]);
+  const allState = selectionState(selected, shownImages);
+  const coverSelected = images.length > 0 && selected.has(images[0].id);
+  const removableCount = selected.size - (coverSelected ? 1 : 0);
 
   function openAdd(next: Dialog) {
     if (!hasMain) return void toast.info("프로필 탭에서 대표 이미지를 먼저 등록해 주세요");
@@ -149,7 +205,9 @@ export function AssetTab({
     const removed = images[index];
     if (index < 1 || !removed) return;
     update((d) => ({ images: d.images.filter((_, i) => i !== index) }));
-    toast("에셋을 삭제했어요", {
+    const toastId = toast("에셋을 삭제했어요", {
+      onDismiss: () => undoToasts.delete(toastId),
+      onAutoClose: () => undoToasts.delete(toastId),
       action: {
         label: "되돌리기",
         onClick: () =>
@@ -160,6 +218,50 @@ export function AssetTab({
           ),
       },
     });
+    undoToasts.add(toastId);
+  }
+
+  function exitSelecting() {
+    setSelecting(false);
+    setPicked(new Set());
+  }
+
+  function bulkHidden(hidden: boolean) {
+    const result = setSelectedHidden(images, selected, hidden);
+    update((d) => ({ images: setSelectedHidden(d.images, selected, hidden).images }));
+    if (result.skippedCover) toast.info("대표 이미지는 늘 공개라 빼고 바꿨어요");
+    if (result.changed) toast.success(`에셋 ${result.changed}장을 ${hidden ? "비공개" : "공개"}로 바꿨어요`);
+    else if (!result.skippedCover) toast.info(`고른 에셋이 이미 모두 ${hidden ? "비공개" : "공개"}예요`);
+  }
+
+  function bulkRemove() {
+    const result = removeSelected(images, selected);
+    update((d) => ({ images: removeSelected(d.images, selected).images }));
+    releaseRemoved(result.removed, result.images);
+    setPicked(new Set());
+    if (result.removed.length) toast.success(`에셋 ${result.removed.length}장을 삭제했어요`);
+    if (result.skippedCover) toast.info("대표 이미지는 지우지 않았어요");
+  }
+
+  /** 고른 에셋을 한 사람에게 지정 (castId 없음 = 미분류) */
+  function bulkAssign(castId: string | undefined) {
+    const result = assignSelected(images, selected, castId);
+    update((d) => ({ images: assignSelected(d.images, selected, castId).images }));
+    if (result.skippedCover) toast.info("대표 이미지는 늘 캐릭터 본인이라 빼고 지정했어요");
+    if (result.changed) toast.success(`에셋 ${result.changed}장을 ${castId ? `'${ownerName(castId)}'(으)로` : "미분류로"} 지정했어요`);
+    else if (!result.skippedCover) toast.info("고른 에셋이 이미 모두 그렇게 지정돼 있어요");
+  }
+
+  function assignOne(index: number, castId: string | undefined) {
+    update((d) => ({
+      images: d.images.map((img, i) => {
+        if (i !== index) return img;
+        if (castId) return { ...img, castId };
+        const rest = { ...img };
+        delete rest.castId;
+        return rest;
+      }),
+    }));
   }
 
   function makeMain(index: number) {
@@ -260,16 +362,128 @@ export function AssetTab({
         </span>
       </div>
 
+      {images.length > 1 && (
+        <div className="flex flex-col gap-2">
+          <div className="relative">
+            <label htmlFor="asset-search" className="sr-only">
+              에셋 검색
+            </label>
+            <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              id="asset-search"
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={cast.length ? "감정·이미지 코드·인물 이름으로 찾기" : "감정·이미지 코드로 찾기"}
+              className="h-11 pl-9 text-sm"
+            />
+          </div>
+          {cast.length > 0 && (
+            <div role="group" aria-label="인물별로 보기" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+              {ownerChips.map((chip) => {
+                const active = ownerFilter === chip.value;
+                return (
+                  <button
+                    key={chip.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setOwner(chip.value)}
+                    className={cn(
+                      "flex h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-xs font-medium transition-colors",
+                      active ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-accent/50",
+                    )}
+                  >
+                    <span className="max-w-32 truncate">{chip.label}</span>
+                    <span className={cn("tabular-nums", active ? "opacity-80" : "text-muted-foreground")}>{counts[chip.value] ?? 0}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          {filtered && (
+            <p className="text-xs text-muted-foreground" aria-live="polite">
+              {shown.length}장 보는 중 · 거르는 동안은 순서를 바꿀 수 없어요
+            </p>
+          )}
+        </div>
+      )}
+
+      {images.length > 1 &&
+        (selecting ? (
+          <div
+            role="toolbar"
+            aria-label="에셋 일괄 편집"
+            className="sticky top-[calc(var(--header-height)+6.25rem)] z-10 flex flex-col gap-2 rounded-xl border border-border bg-background/95 p-2 backdrop-blur-md"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="asset-select-all" className="flex min-h-11 cursor-pointer items-center gap-2.5 px-2 text-sm font-medium">
+                <Checkbox
+                  id="asset-select-all"
+                  checked={allState === "all" ? true : allState === "some" ? "indeterminate" : false}
+                  onCheckedChange={() => setPicked(toggleAll(selected, shownImages))}
+                  className="size-5"
+                />
+                {filtered ? "보이는 에셋 모두 선택" : "전체 선택"}
+              </label>
+              <span className="text-xs tabular-nums text-muted-foreground" aria-live="polite">
+                {selected.size}장 선택됨
+              </span>
+              <Button type="button" variant="ghost" onClick={exitSelecting} className="h-11 px-3 text-sm">
+                완료
+              </Button>
+            </div>
+            <div className={cn("grid gap-2", cast.length ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3")}>
+              {cast.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="outline" disabled={!selected.size} className="h-11 text-sm">
+                      <UserRound /> 인물 지정
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start" className="w-52">
+                    <OwnerMenuItems mainName={mainName} cast={cast} onSelect={bulkAssign} />
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+              <Button type="button" variant="outline" disabled={!selected.size} onClick={() => bulkHidden(false)} className="h-11 text-sm">
+                <LockOpen /> 공개로
+              </Button>
+              <Button type="button" variant="outline" disabled={!selected.size} onClick={() => bulkHidden(true)} className="h-11 text-sm">
+                <Lock /> 비공개로
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                disabled={removableCount < 1}
+                onClick={() => setConfirmBulkDelete(true)}
+                className="h-11 text-sm"
+              >
+                <Trash2 /> 삭제
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Button type="button" variant="outline" disabled={busy} onClick={() => setSelecting(true)} className="h-11 self-start text-sm">
+            <CheckSquare /> 여러 장 선택
+          </Button>
+        ))}
+
       {!hasMain ? (
         <EmptyState description="프로필 탭에서 대표 이미지를 먼저 등록하면 에셋을 추가할 수 있어요" />
       ) : images.length === 1 ? (
         <EmptyState description={"에셋을 등록하고, 감정/상황을 선택하면\nAI가 자동으로 에셋을 띄워드려요"} />
       ) : (
         <ul className="grid grid-cols-2 gap-2.5">
-          {images.map((image, index) => {
+          {filtered && shown.length === 0 && (
+            <li className="col-span-2 rounded-xl bg-muted/40 px-4 py-8 text-center text-xs text-muted-foreground">조건에 맞는 에셋이 없어요</li>
+          )}
+          {shown.map(({ image, index }) => {
             const isMain = index === 0;
             const blank = !isMain && !image.emotion.trim();
             const invalid = !isMain && hasProblem(problems, "emotion", index);
+            const isPicked = selecting && selected.has(image.id);
+            const itemLabel = isMain ? "대표 이미지" : `${index}번 에셋`;
+            const ownerId = imageOwner(image, index, castIds);
             return (
               <li
                 key={image.id}
@@ -278,6 +492,7 @@ export function AssetTab({
                   "flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card/60 p-1.5 transition",
                   drag?.from === index && "opacity-50",
                   drag && drag.over === index && drag.from !== index && "ring-2 ring-primary",
+                  isPicked && "ring-2 ring-primary",
                   invalid ? "border-destructive" : blank ? "border-primary/70" : "border-border",
                 )}
               >
@@ -296,11 +511,42 @@ export function AssetTab({
                     </span>
                   )}
 
-                  {isMain ? (
+                  {selecting && (
+                    <>
+                      {/* 사진 아무 곳이나 눌러도 고른다 (키보드·화면 읽기 도구는 아래 체크박스를 쓴다) */}
+                      <button
+                        type="button"
+                        tabIndex={-1}
+                        aria-hidden
+                        onClick={() => setPicked(toggleSelection(selected, image.id))}
+                        className="absolute inset-0"
+                      />
+                      <label
+                        htmlFor={`asset-pick-${image.id}`}
+                        className="absolute left-0 top-0 flex size-11 cursor-pointer items-center justify-center"
+                      >
+                        <Checkbox
+                          id={`asset-pick-${image.id}`}
+                          checked={selected.has(image.id)}
+                          onCheckedChange={() => setPicked(toggleSelection(selected, image.id))}
+                          aria-label={`${itemLabel} 선택`}
+                          className="size-5 border-white/80 bg-black/45 shadow"
+                        />
+                      </label>
+                    </>
+                  )}
+
+                  {selecting ? (
+                    isMain && (
+                      <span className="absolute right-1.5 top-1.5 rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
+                        대표
+                      </span>
+                    )
+                  ) : isMain ? (
                     <span className="absolute left-1.5 top-1.5 rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
                       대표
                     </span>
-                  ) : (
+                  ) : filtered ? null : (
                     <button
                       type="button"
                       onPointerDown={(e) => onHandlePointerDown(e, index)}
@@ -315,7 +561,7 @@ export function AssetTab({
                     </button>
                   )}
 
-                  {!isMain && (
+                  {!isMain && !selecting && (
                     <button
                       type="button"
                       onClick={() => remove(index)}
@@ -400,6 +646,34 @@ export function AssetTab({
                   </button>
                 )}
                 {(blank || invalid) && <p className="px-0.5 text-[11px] text-destructive">감정/상황을 선택해주세요.</p>}
+                {cast.length > 0 &&
+                  (isMain ? (
+                    <p className="flex h-8 items-center justify-center gap-1 text-[11px] text-muted-foreground">
+                      <UserRound className="size-3" /> {mainName}
+                    </p>
+                  ) : (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={`${itemLabel} 인물: ${ownerName(image.castId)} (눌러서 바꾸기)`}
+                          className={cn(
+                            "flex h-8 items-center justify-between gap-1 rounded-lg border px-2.5 text-[11px] transition-colors hover:bg-accent/50",
+                            ownerId === UNCLASSIFIED ? "border-dashed border-input text-muted-foreground" : "border-input",
+                          )}
+                        >
+                          <span className="flex min-w-0 items-center gap-1">
+                            <UserRound className="size-3 shrink-0" />
+                            <span className="truncate">{ownerName(image.castId)}</span>
+                          </span>
+                          <ChevronDown className="size-3 shrink-0 text-muted-foreground" />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="start" className="w-52">
+                        <OwnerMenuItems mainName={mainName} cast={cast} current={ownerId} onSelect={(castId) => assignOne(index, castId)} />
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ))}
               </li>
             );
           })}
@@ -455,6 +729,17 @@ export function AssetTab({
           onClose={() => setDialog(null)}
         />
       )}
+      <ConfirmDialog
+        open={confirmBulkDelete}
+        onOpenChange={setConfirmBulkDelete}
+        title={`고른 에셋 ${removableCount}장을 삭제할까요?`}
+        description={
+          coverSelected ? "대표 이미지는 지우지 않아요. 삭제한 에셋은 되돌릴 수 없어요" : "삭제한 에셋은 되돌릴 수 없어요"
+        }
+        confirmLabel="삭제"
+        destructive
+        onConfirm={bulkRemove}
+      />
       <EmotionDrawer
         open={emotionImage !== undefined}
         onOpenChange={(open) => !open && setEmotionIndex(null)}
@@ -463,6 +748,39 @@ export function AssetTab({
         onSelect={(label) => emotionIndex !== null && patchImage(emotionIndex, { emotion: label })}
       />
     </div>
+  );
+}
+
+/** 인물 지정 메뉴: 캐릭터 본인 · 인물 카드마다 · 미분류 */
+function OwnerMenuItems({
+  mainName,
+  cast,
+  current,
+  onSelect,
+}: {
+  mainName: string;
+  cast: { id: string; name: string }[];
+  /** 에셋 하나의 메뉴: 지금 주인(MAIN_CAST_ID · 인물 카드 ID · UNCLASSIFIED). 여러 장 지정 메뉴에서는 비운다 */
+  current?: string;
+  onSelect: (castId: string | undefined) => void;
+}) {
+  // current: 에셋 하나의 메뉴에서 지금 주인(imageOwner 값). 여러 장 지정 메뉴에는 없다
+  const item = (value: string | undefined, label: string) => {
+    const now = current !== undefined && current === (value ?? UNCLASSIFIED);
+    return (
+      <DropdownMenuItem key={value ?? "none"} onSelect={() => onSelect(value)} aria-current={now ? "true" : undefined}>
+        <span className="min-w-0 flex-1 truncate">{label}</span>
+        {now && <span className="text-xs text-primary">지금</span>}
+      </DropdownMenuItem>
+    );
+  };
+  return (
+    <>
+      {item(MAIN_CAST_ID, `${mainName} (캐릭터 본인)`)}
+      {cast.map((m) => item(m.id, m.name))}
+      <DropdownMenuSeparator />
+      {item(undefined, "미분류로 되돌리기")}
+    </>
   );
 }
 

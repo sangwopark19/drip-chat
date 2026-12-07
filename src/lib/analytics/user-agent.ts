@@ -5,9 +5,13 @@ import { userAgentFromString } from "next/server";
  * 국내 유입은 카카오톡·인스타그램·X 인앱 브라우저가 많아 따로 구분한다.
  */
 
-/** Next isBot이 모르는 수집기·미리보기·자동화 브라우저 */
+/**
+ * Next isBot이 모르는 수집기·미리보기·자동화 브라우저.
+ * 구글의 Googlebot 외 수집기(GoogleOther 등)는 UA에 'bot'이 없다. GoogleOther는 페이지를 그려 /api/collect까지 보내
+ * 사람 방문으로 쌓였다(2026-12-02 하루 약 63만 건, 66.249.74.x).
+ */
 const EXTRA_BOT =
-  /bot\b|bot\/|crawler|spider|scrap|headless|lighthouse|pagespeed|phantomjs|selenium|puppeteer|playwright|vercel-screenshot|preview|Yeti|Daumoa|kakaotalk-scrap|Bytespider|ClaudeBot|PetalBot|AhrefsBot|SemrushBot|curl\/|wget\/|python-requests|node-fetch|axios\//i;
+  /bot\b|bot\/|crawler|spider|scrap|headless|lighthouse|pagespeed|phantomjs|selenium|puppeteer|playwright|vercel-screenshot|preview|Yeti|Daumoa|kakaotalk-scrap|Bytespider|ClaudeBot|PetalBot|AhrefsBot|SemrushBot|GoogleOther|Google-InspectionTool|Google-Safety|Google-Read-Aloud|Google-CloudVertexBot|FeedFetcher-Google|APIs-Google|curl\/|wget\/|python-requests|node-fetch|axios\//i;
 
 export type ParsedAgent = { bot: boolean; device: "mobile" | "tablet" | "desktop"; browser: string; os: string };
 

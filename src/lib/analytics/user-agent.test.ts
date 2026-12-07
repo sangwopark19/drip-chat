@@ -20,6 +20,9 @@ test("국내 인앱 브라우저와 기기를 구분한다", () => {
 test("검색 수집기·미리보기·자동화 브라우저는 봇으로 거른다", () => {
   for (const ua of [
     "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    // 2026-12-02 운영에서 사람 방문으로 잘못 쌓이던 UA(그대로 옮김)
+    "Mozilla/5.0 (Linux; Android 6.0.1; Nexus 5X Build/MMB29P) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.8103.78 Mobile Safari/537.36 (compatible; GoogleOther)",
+    "Mozilla/5.0 (compatible; Google-InspectionTool/1.0;)",
     "Mozilla/5.0 (compatible; Yeti/1.1; +https://naver.me/spd)",
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/130.0.0.0 Safari/537.36",
     "facebookexternalhit/1.1",

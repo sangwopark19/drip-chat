@@ -29,7 +29,7 @@ it("새 사용자 입력 우선순위와 기존 목록 순서를 구분하고, �
 it("공개 등록 심사가 1만 자 프롬프트와 100번째 로어북의 끝까지 포함한다", () => {
   const prompt = "가".repeat(9999) + "끝";
   const keywordBooks = books.map(b => ({ ...b, content: "나".repeat(496) + b.id.padStart(4, "0") }));
-  const input = reviewText({ name: "작품", details: {}, description: "", scenarios: [], keywordBooks, systemPrompt: prompt, creatorComment: "", isAdult: false });
+  const input = reviewText({ name: "작품", details: {}, description: "", scenarios: [], keywordBooks, systemPrompt: prompt, creatorComment: "", isAdult: false, chatSettings: {} });
   assert.ok(input.includes(prompt));
   assert.ok(input.includes(keywordBooks[99].content));
   assert.ok(input.includes(keywordBooks[99].keywords[0]));

@@ -7,6 +7,7 @@ type OrderRow = Awaited<ReturnType<typeof getOrders>>[number];
 
 const STATUS: Record<string, { label: string; className: string }> = {
   paid: { label: "결제 완료", className: "bg-emerald-500/15 text-emerald-400" },
+  partial: { label: "부분 환불", className: "bg-muted text-muted-foreground" },
   pending: { label: "결제 대기", className: "bg-sky-500/15 text-sky-400" },
   failed: { label: "결제 실패", className: "bg-rose-500/15 text-rose-400" },
   canceled: { label: "결제 취소", className: "bg-muted text-muted-foreground" },
@@ -20,7 +21,7 @@ export function OrderList({ items }: { items: OrderRow[] }) {
     <ul className="divide-y divide-border/70 rounded-2xl border border-border/70">
       {items.map((o) => {
         // 결제창을 닫고 떠난 주문은 오래 대기 상태로 남는다.
-        const status = o.stale ? { label: "미완료", className: "bg-muted text-muted-foreground" } : (STATUS[o.status] ?? STATUS.pending);
+        const status = o.stale ? { label: "미완료", className: "bg-muted text-muted-foreground" } : (STATUS[o.status === "paid" && o.refundedAmount > 0 ? "partial" : o.status] ?? STATUS.pending);
         const method = o.provider === "mock" ? "모의 결제" : (o.method ?? "카드");
         return (
           <li key={o.id} className="flex items-center gap-3 px-4 py-3">
@@ -38,6 +39,7 @@ export function OrderList({ items }: { items: OrderRow[] }) {
               <p className="text-xs tabular-nums text-muted-foreground">
                 {formatDateTime(o.paidAt ?? o.createdAt)} · {o.kind === "pass" ? "이용권" : "충전"} · {method}
               </p>
+              {o.refundedAmount > 0 && <p className="text-xs text-muted-foreground">환불 {won(o.refundedAmount)} · 실결제 {won(o.amount - o.refundedAmount)}</p>}
               {o.status === "failed" && o.failReason && <p className="truncate text-[11px] text-rose-400/80">{o.failReason}</p>}
             </div>
             <span className="shrink-0 text-sm font-semibold tabular-nums">{won(o.amount)}</span>

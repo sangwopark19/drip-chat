@@ -3,19 +3,56 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useChat, type Chat } from "@ai-sdk/react";
 import type { UIMessage } from "ai";
+import { CAST_REASON_LABELS, type CastTrace } from "@/lib/ai/cast";
 import type { LorebookTrace } from "@/lib/ai/prompt";
-
 import { ArrowUp, Asterisk, Loader2, MapPin, Megaphone, PenLine, Pencil, RotateCcw, Smile, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { CommandChip, CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
 import { MessageBody } from "@/components/chat/message-body";
-import { fillPlaceholders, findEmotionImage, parseAssistantText } from "@/lib/chat-format";
+import { SituationBody } from "@/components/chat/situation-body";
+import { Face, ReplySegments } from "@/components/chat/reply-segments";
+import { StatusWindowPanel } from "@/components/chat/status-window-panel";
+import { ownImages } from "@/lib/cast-assets";
+import { openingCast, resolveCastSpeaker, speakerResolver, speakerRoster, stripSpeakerMarkers } from "@/lib/cast-format";
+import { creatorCommands, parseCommand, publicCommands } from "@/lib/chat-commands";
+import { emotionFace, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
+import { segmentReply } from "@/lib/chat-segments";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
-import { canPreview, type CharacterDraft } from "@/lib/validation/character";
+import { activeStatusWindow, currentStatusWindow } from "@/lib/status-window";
+import { canPreview, scenarioStart, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 
-export type PreviewMessage = UIMessage<{ lorebook: LorebookTrace[] }>;
+export type PreviewMessage = UIMessage<{ lorebook: LorebookTrace[]; cast?: CastTrace[] }>;
+
+/** 한도 때문에 카드를 불러오지 못한 까닭 */
+const CAST_DROP_LABELS = { count: "인원 한도", chars: "글자 수 한도" } as const;
+
+/**
+ * 이번 답변에 불러온 인물 카드와 한도 때문에 빠진 인물 (본 채팅과 같은 선택 함수의 결과).
+ * scene: 이 답변이 상태 태그 cast로 알린 장면 인물. 다음 답변은 이 인물들의 카드를 이어서 불러온다.
+ */
+function CastTraceNote({ trace, scene }: { trace: CastTrace[]; scene?: string[] }) {
+  if (!trace.length) return null;
+  const loaded = trace.filter((t) => t.loaded);
+  const dropped = trace.filter((t) => !t.loaded && (t.dropped === "count" || t.dropped === "chars"));
+  return (
+    <div className="flex flex-col gap-0.5 py-1 text-xs leading-relaxed text-muted-foreground">
+      <p>
+        이번 답변에 불러온 인물:{" "}
+        {loaded.length ? loaded.map((t) => `${t.name}(${t.reason ? CAST_REASON_LABELS[t.reason] : "선택됨"})`).join(", ") : "없음"}
+      </p>
+      {dropped.length > 0 && (
+        <p className="text-amber-500">
+          예산 때문에 빠진 인물:{" "}
+          {dropped.map((t) => `${t.name}(${CAST_DROP_LABELS[t.dropped as keyof typeof CAST_DROP_LABELS]})`).join(", ")}
+        </p>
+      )}
+      {scene && <p>이 답변이 알린 장면 인물: {scene.length ? scene.join(", ") : "없음"}</p>}
+    </div>
+  );
+}
 
 /** 채팅 테스트 입력 글자 수 (투킷 2,000자) */
 const INPUT_MAX = 2000;
@@ -39,6 +76,14 @@ function errorText(error: Error) {
 function Body({ text, images }: { text: string; images?: BodyImages }) {
   return <MessageBody text={text} images={images} className="gap-2 text-sm leading-relaxed" />;
 }
+
+/** 채팅 테스트 말풍선 모양 (실제 채팅과 같은 조각 화면, 패널 크기에 맞춘 글자·여백) */
+const PREVIEW_REPLY_STYLE = {
+  textClassName: "text-sm leading-relaxed",
+  bubbleClassName: "bg-secondary px-3 py-2",
+  nameClassName: "text-xs font-medium text-foreground/80",
+  avatarClassName: "size-9",
+} as const;
 
 function MetaChips({ date, location, emotion }: { date?: string; location?: string; emotion?: string }) {
   if (!date && !location && !emotion) return null;
@@ -113,12 +158,27 @@ export function PreviewChat({
   const ready = canPreview(draft, scenarioIndex);
   const situation = scenario?.situation.trim() ?? "";
   const firstMessage = scenario?.firstMessage.trim() ?? "";
-  const dateLabel = [draft.details.date?.trim(), draft.details.location?.trim()].filter(Boolean).join(" · ");
+  const start = scenario ? scenarioStart(scenario, draft.details) : { date: "", location: "" };
+  const dateLabel = [start.date, start.location].filter(Boolean).join(" · ");
   const userTurns = messages.filter((m) => m.role === "user").length;
   const limitReached = userTurns >= PREVIEW_CHAT_LIMIT;
   const busy = status === "submitted" || status === "streaming";
   const canSend = ready && !limitReached && !busy;
   const mainImage = draft.images[0]?.url;
+  // 시작 설정에서 고른 첫 대사 화자 (인물 카드). 없으면 캐릭터 본인의 말풍선이다.
+  const firstSpeaker = openingCast(scenario, draft.cast).speaker;
+  // 얼굴은 카드에 고른 얼굴, 없으면 그 인물로 분류한 에셋 (본 채팅과 같은 resolveCastSpeaker). 제작자 화면이라 비공개 에셋도 보여 준다.
+  const firstSpeakerImage = firstSpeaker ? resolveCastSpeaker(firstSpeaker.name, draft.cast, draft.images).imageUrl : undefined;
+  // 인물 카드가 있으면 답변의 화자 표시(@이름@)를 본 채팅처럼 말풍선마다 이름·얼굴로 읽는다.
+  const castNames = draft.cast.filter((m) => m.name.trim());
+  const resolveSpeaker = castNames.length ? speakerResolver({ mainName: names.char, cast: castNames, images: draft.images }) : undefined;
+  // 화자 표시를 읽을 명단 (인물 카드의 이름·별명과 캐릭터 본인, 본 채팅과 같다). 인물 카드가 없으면 null
+  const speakers = resolveSpeaker ? speakerRoster(castNames, names.char) : null;
+  // 첫 대사: 첫 대사 화자가 정해져 있으면 표시 없는 대사는 그 인물, 본인 이름 표시는 본인 얼굴이다.
+  const openingResolve =
+    resolveSpeaker && firstSpeaker ? (name: string) => resolveSpeaker(name) ?? { name: names.char, imageUrl: mainImage } : resolveSpeaker;
+  // 본인 얼굴은 인물 카드에 분류한 에셋을 빼고 고른다 (본 채팅과 같다).
+  const ownFaces = ownImages(draft.images);
   const shownSuggestions =
     suggestions && suggestions.at === messages.length && suggestions.scenarioIndex === scenarioIndex && !busy ? suggestions.items : null;
   // 저장소 공개 주소 목록은 서버 설정이라 여기서는 사이트 경로와 에셋 주소만 보여 준다.
@@ -126,6 +186,20 @@ export function PreviewChat({
     () => ({ assets: imageAssets(draft.images), allowedPrefixes: SITE_IMAGE_PREFIXES, max: MULTI_IMAGE_MAX }),
     [draft.images],
   );
+  // 첫 대사도 채팅 화면처럼 지문·대사를 나눈다. 표시 없는 글이면 말풍선 하나.
+  const firstSegments = firstMessage ? segmentReply(fillPlaceholders(firstMessage, names), { images: bodyImages, speakers }) : null;
+  // 본 채팅처럼 "/"로 기본·이 작품 단축어를 고른다 (이름·지시를 채운 단축어만, 서버도 같은 기준으로 푼다).
+  const commands = useMemo(() => publicCommands(creatorCommands(draft.chatSettings)), [draft.chatSettings]);
+  const palette = useCommandPalette({ input, setInput, commands, disabled: !ready || limitReached, textareaRef: inputRef });
+
+  // 고정 상태창: 본 채팅과 같은 패널을 같은 규칙(답변 원문의 태그, 없으면 앞 답변·시작 값)으로 보여 준다.
+  const statusConfig = draft.chatSettings.statusWindow;
+  // 채팅 테스트는 메시지가 PREVIEW_CHAT_LIMIT개 안이라 렌더마다 계산해도 가볍다 (React Compiler가 알아서 기억한다).
+  // 시작 값 출처를 정한 항목은 고른 시작 설정의 날짜·시간·장소로 시작한다 (서버가 모델에 보내는 첫 장면 태그와 같다).
+  const statusWindow = activeStatusWindow(statusConfig, (t) => fillPlaceholders(t, { user: names.user, char: names.char }), start);
+  const statusValues = statusWindow
+    ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))
+    : null;
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -164,11 +238,13 @@ export function PreviewChat({
   function send(text: string) {
     const value = text.trim().slice(0, INPUT_MAX);
     if (!value || !canSend) return;
+    if (parseCommand(value, commands).multiple) return void toast.error("단축어는 한 메시지에 하나만 쓸 수 있어요");
     void sendMessage({ text: value }, requestBody());
     setInput("");
   }
 
   function handleKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (palette.onKeyDown(e)) return;
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       send(input);
@@ -229,7 +305,7 @@ export function PreviewChat({
     ? "필수 사항을 모두 입력해주세요."
     : limitReached
       ? "테스트 횟수를 모두 사용했어요. 초기화해 주세요"
-      : "메시지 보내기";
+      : "메시지 보내기 · / 단축어";
 
   return (
     <div data-track-mask className={cn("flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card", className)}>
@@ -259,6 +335,8 @@ export function PreviewChat({
         )}
       </div>
 
+      {statusWindow && statusValues && <StatusWindowPanel statusWindow={statusWindow} values={statusValues} className="bg-card" />}
+
       <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
         <div className="flex flex-col gap-0.5 text-center text-[11px] leading-relaxed text-muted-foreground">
           <p>캐릭터가 답변하는 내용은 AI기술을 통해 생성되었습니다.</p>
@@ -274,51 +352,84 @@ export function PreviewChat({
           {dateLabel || "첫 대화 날짜"}
         </span>
 
-        <div
-          className={cn(
-            "whitespace-pre-wrap rounded-xl bg-muted/70 px-3.5 py-3 text-sm leading-relaxed",
-            situation ? "text-foreground/85" : "text-muted-foreground",
+        <div className="rounded-xl bg-muted/70 px-3.5 py-3 text-sm leading-relaxed">
+          {situation ? (
+            <SituationBody text={fillPlaceholders(situation, names)} images={bodyImages} className="gap-2 text-sm leading-relaxed" />
+          ) : (
+            <p className="text-muted-foreground">첫 상황</p>
           )}
-        >
-          {situation ? fillPlaceholders(situation, names) : "첫 상황"}
         </div>
 
         <div className="flex gap-2">
-          <Avatar url={mainImage} name={names.char} />
-          <div className="flex min-w-0 flex-col gap-1">
-            <span className={cn("text-xs font-medium", draft.name.trim() ? "text-foreground/80" : "text-muted-foreground")}>
-              {draft.name.trim() || "캐릭터 이름"}
-            </span>
-            <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
-              {firstMessage ? (
-                <Body text={fillPlaceholders(firstMessage, names)} images={bodyImages} />
-              ) : (
-                <p className="text-sm text-muted-foreground">첫 대사</p>
-              )}
+          {firstSegments ? (
+            <div className="min-w-0 flex-1">
+              <ReplySegments
+                segments={firstSegments}
+                character={{ name: firstSpeaker?.name.trim() || names.char, imageUrl: firstSpeaker ? firstSpeakerImage : mainImage }}
+                resolveSpeaker={openingResolve}
+                {...PREVIEW_REPLY_STYLE}
+              />
             </div>
-          </div>
+          ) : (
+            <>
+              <Avatar url={firstSpeaker ? firstSpeakerImage : mainImage} name={firstSpeaker?.name.trim() || names.char} />
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className={cn("text-xs font-medium", firstSpeaker || draft.name.trim() ? "text-foreground/80" : "text-muted-foreground")}>
+                  {firstSpeaker?.name.trim() || draft.name.trim() || "캐릭터 이름"}
+                </span>
+                <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
+                  {firstMessage ? (
+                    <Body text={speakers ? stripSpeakerMarkers(fillPlaceholders(firstMessage, names), speakers) : fillPlaceholders(firstMessage, names)} images={bodyImages} />
+                  ) : (
+                    <p className="text-sm text-muted-foreground">첫 대사</p>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {messages.map((m) => {
           const text = messageText(m);
           if (m.role === "user") {
+            const { command, rest } = parseCommand(text, commands);
+            const body = command ? rest : text;
             return (
-              <div key={m.id} className="ml-auto max-w-[85%] rounded-2xl rounded-tr-sm bg-primary/90 px-3 py-2">
-                <p className="whitespace-pre-wrap text-sm leading-relaxed text-primary-foreground">{text}</p>
+              <div key={m.id} className="ml-auto flex max-w-[85%] flex-col gap-1.5 rounded-2xl rounded-tr-sm bg-primary/90 px-3 py-2">
+                {command && <CommandChip label={command.label} />}
+                {body && <p className="whitespace-pre-wrap text-sm leading-relaxed text-primary-foreground">{body}</p>}
               </div>
             );
           }
-          const { meta, body } = parseAssistantText(text);
-          const image = findEmotionImage(draft.images, meta.emotion) ?? draft.images[0];
+          const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow) });
+          // 실제 채팅과 같은 얼굴 규칙(emotionFace)과 같은 지문·대사 나누기(segmentReply)
+          const image = emotionFace(ownFaces, meta.emotion);
+          const segments = body
+            ? segmentReply(body, { images: bodyImages, streaming: status === "streaming" && m.id === messages.at(-1)?.id, speakers })
+            : null;
+          const faceCaption = image?.emotion.trim() || names.char;
           return (
             <div key={m.id} className="flex gap-2">
-              <Avatar url={image?.url} name={names.char} />
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="text-xs font-medium text-foreground/80">{names.char}</span>
+              {!segments && <Face url={image?.url} name={names.char} caption={faceCaption} className="size-9" />}
+              <div className={cn("flex min-w-0 flex-col gap-1", segments && "flex-1")}>
+                {!segments && <span className="text-xs font-medium text-foreground/80">{names.char}</span>}
                 <MetaChips date={meta.date} location={meta.location} emotion={meta.emotion} />
-                <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
-                  {body ? <Body text={body} images={bodyImages} /> : <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-                </div>
+                {segments ? (
+                  <ReplySegments
+                    segments={segments}
+                    character={{ name: names.char, imageUrl: image?.url, imageCaption: faceCaption }}
+                    resolveSpeaker={resolveSpeaker}
+                    {...PREVIEW_REPLY_STYLE}
+                  />
+                ) : (
+                  <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
+                    {body ? (
+                      <Body text={speakers ? stripSpeakerMarkers(body, speakers) : body} images={bodyImages} />
+                    ) : (
+                      <Loader2 className="size-4 animate-spin text-muted-foreground" />
+                    )}
+                  </div>
+                )}
                 {m.metadata?.lorebook && (
                   <details className="text-xs text-muted-foreground">
                     <summary className="cursor-pointer py-1">적용된 로어북 {m.metadata.lorebook.filter(entry => entry.applied).length}개</summary>
@@ -331,6 +442,7 @@ export function PreviewChat({
                     )}
                   </details>
                 )}
+                {m.metadata?.cast && <CastTraceNote trace={m.metadata.cast} scene={meta.cast} />}
               </div>
             </div>
           );
@@ -382,16 +494,22 @@ export function PreviewChat({
       </div>
 
       <form
-        className="flex flex-col gap-1.5 border-t border-border p-2.5"
+        className="relative flex flex-col gap-1.5 border-t border-border p-2.5"
         onSubmit={(e) => {
           e.preventDefault();
           send(input);
         }}
       >
+        {palette.list}
+        <CommandNotice command={palette.current} />
         <textarea
           ref={inputRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            palette.onInputChange();
+          }}
+          onBlur={palette.onBlur}
           onKeyDown={handleKeyDown}
           maxLength={INPUT_MAX}
           disabled={!ready || limitReached}

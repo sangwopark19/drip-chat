@@ -7,8 +7,10 @@ import { Heart, Info, MessageCircle, MessageSquareText, Pencil } from "lucide-re
 import { GradeBadge, UserBadge } from "@/components/badges/user-badge";
 import { CharacterActions } from "@/components/character/character-actions";
 import { CharacterCard, PAIRING_BADGE_TONE } from "@/components/character/character-card";
+import { CharacterIntro } from "@/components/character/character-intro";
 import { CharacterUnavailable, type UnavailableReason } from "@/components/character/character-unavailable";
 import { Comments } from "@/components/character/comments";
+import { CastSection } from "@/components/character/cast-section";
 import { DetailsSection } from "@/components/character/details-section";
 import { FollowButton } from "@/components/character/follow-button";
 import { LikeButton } from "@/components/character/like-button";
@@ -24,6 +26,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { characterUpdates } from "@/db/schema";
+import { publicCast } from "@/lib/cast-format";
+import { publicUpdates } from "@/lib/character-updates";
 import { POINT_NAME } from "@/lib/config";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
 import { compactNumber, formatDate } from "@/lib/format";
@@ -212,7 +216,7 @@ async function CharacterProfile({
 
           {tab === "profile" ? (
             <>
-              <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-foreground/90">{character.description}</p>
+              <CharacterIntro description={character.description} info={character.details.info} />
 
               {(pairingBadges(character.pairing).length > 0 || character.tags.length > 0) && (
                 <div className="flex flex-wrap gap-1.5">
@@ -238,6 +242,8 @@ async function CharacterProfile({
               )}
 
               <DetailsSection details={character.details} creatorComment={character.creatorComment} />
+
+              <CastSection cast={publicCast(character.cast)} images={visibleImages} />
 
               {character.scenarios.length > 0 ? (
                 <CharacterStartSection
@@ -307,14 +313,15 @@ async function CharacterProfile({
   );
 }
 
-/** 최근 수정 등록 기록 (투킷 '업데이트 버전 확인'의 제작자 코멘트) */
+/** 최근 수정 등록 기록 (투킷 '업데이트 버전 확인'의 제작자 코멘트). 세계관 연결만 바꾼 기록은 독자에게 보이지 않는다(publicUpdates) */
 async function recentUpdates(characterId: string): Promise<CharacterUpdateItem[]> {
-  return db
+  const rows = await db
     .select({ id: characterUpdates.id, fields: characterUpdates.fields, comment: characterUpdates.comment, createdAt: characterUpdates.createdAt })
     .from(characterUpdates)
     .where(eq(characterUpdates.characterId, characterId))
     .orderBy(desc(characterUpdates.createdAt))
-    .limit(5);
+    .limit(20);
+  return publicUpdates(rows, 5);
 }
 
 function CharacterRow({ title, href, items }: { title: string; href?: string; items: CharacterCardData[] }) {

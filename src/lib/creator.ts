@@ -1,7 +1,7 @@
 import { and, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, creatorEarnings, follows, pointTransactions, starTransactions, user } from "@/db/schema";
-import { CREATOR_GRADES, creatorRate, gradeInfo, type CreatorGradeId } from "@/lib/creator-rates";
+import { CREATOR_GRADES, creatorRate, gradeInfo, hasFoundingRateBonus, type CreatorGradeId } from "@/lib/creator-rates";
 import { notify } from "@/lib/notifications";
 import { shiftDay, type Executor } from "@/lib/points";
 
@@ -118,6 +118,7 @@ export async function grantStars(
   description: string,
   characterId?: string | null,
   executor: Executor = db,
+  orderId?: string,
 ) {
   if (amount <= 0) return;
   await executor.transaction(async (tx) => {
@@ -129,7 +130,7 @@ export async function grantStars(
     if (!row) return;
     await tx
       .insert(starTransactions)
-      .values({ userId, amount, balanceAfter: row.stars, type, description, characterId: characterId ?? null });
+      .values({ userId, amount, balanceAfter: row.stars, type, description, characterId: characterId ?? null, orderId });
   });
 }
 
@@ -164,7 +165,8 @@ export async function settleCreatorEarnings(day: string) {
       isExclusive: characters.isExclusive,
       publishedAt: characters.publishedAt,
       grade: user.creatorGrade,
-      founding: user.foundingStatus,
+      foundingStatus: user.foundingStatus,
+      foundingCohort: user.foundingCohort,
       // 차감은 amount<0, 환불은 amount>0. 유료 몫 = 전체 - 보너스 몫(보너스·개발용)
       paidSpent: sql<number>`coalesce(sum(-(${pointTransactions.amount} - ${pointTransactions.bonusAmount})), 0)::int`,
       bonusSpent: sql<number>`coalesce(sum(-${pointTransactions.bonusAmount}), 0)::int`,
@@ -181,13 +183,17 @@ export async function settleCreatorEarnings(day: string) {
         ne(pointTransactions.userId, characters.creatorId),
       ),
     )
-    .groupBy(characters.id, characters.creatorId, characters.name, characters.isExclusive, characters.publishedAt, user.creatorGrade, user.foundingStatus);
+    .groupBy(
+      characters.id, characters.creatorId, characters.name, characters.isExclusive, characters.publishedAt,
+      user.creatorGrade, user.foundingStatus, user.foundingCohort,
+    );
 
   let settled = 0;
   for (const r of rows) {
     const paidSpent = Math.max(0, r.paidSpent);
     if (paidSpent <= 0 && r.chats === 0) continue;
-    const rate = creatorRate({ grade: r.grade, isExclusive: r.isExclusive, publishedAt: r.publishedAt, founding: r.founding === "active", day });
+    const founding = hasFoundingRateBonus(r.foundingStatus, r.foundingCohort);
+    const rate = creatorRate({ grade: r.grade, isExclusive: r.isExclusive, publishedAt: r.publishedAt, founding, day });
     const stars = Math.floor(paidSpent * rate);
     const credited = await db.transaction(async (tx) => {
       const inserted = await tx

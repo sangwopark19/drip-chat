@@ -2,7 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
-import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, messages, personas, userNotes } from "@/db/schema";
+import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, messages, personas, userNotes, type StatusWindowConfig } from "@/db/schema";
 import { canUseEarlyModel } from "@/lib/club";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
@@ -51,6 +51,12 @@ export async function listRooms(userId: string) {
     where ${messages.roomId} = ${chatRooms.id}
     order by ${messages.createdAt} desc limit 1
   )`;
+  // 마지막 메시지가 제작자 단축어를 쓴 사용자 메시지면 그 이름 (미리보기에서 명령 대신 "(이름)"으로 보인다)
+  const lastCommandName = sql<string | null>`(
+    select ${messages.meta}->'command'->>'name' from ${messages}
+    where ${messages.roomId} = ${chatRooms.id}
+    order by ${messages.createdAt} desc limit 1
+  )`;
   return db
     .select({
       id: chatRooms.id,
@@ -64,9 +70,20 @@ export async function listRooms(userId: string) {
       characterIsAdult: characters.isAdult,
       characterCreatorId: characters.creatorId,
       characterReviewStatus: characters.reviewStatus,
+      /**
+       * 인물 카드의 이름·별명만 (미리보기에서 화자 표시 @이름@ 을 말풍선과 같은 명단으로 걷어낸다). 카드가 없으면 null.
+       * 카드 본문(인물 설정·말투 …)은 읽지 않는다.
+       */
+      characterSpeakers: sql<{ name: string; aliases: string[] | null }[] | null>`(
+        select jsonb_agg(jsonb_build_object('name', c->'name', 'aliases', c->'aliases'))
+        from jsonb_array_elements(${characters.cast}) as c
+      )`,
+      // 고정 상태창 설정 (켠 작품만 미리보기에서 상태창 태그를 뺀다)
+      characterStatusWindow: sql<StatusWindowConfig | null>`${characters.chatSettings}->'statusWindow'`,
       lastMessageAt: chatRooms.lastMessageAt,
       messageCount: chatRooms.messageCount,
       lastMessage,
+      lastCommandName,
       personaName: personas.name,
       noteTitle: userNotes.title,
       hasRoomMemo: sql<boolean>`length(${chatRooms.userNote}) > 0`,

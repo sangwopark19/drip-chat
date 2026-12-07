@@ -7,7 +7,7 @@
 | 운영 주소 | https://areun.ai (서비스 이름 아른, `www`는 308로 이동). 같은 운영 배포가 https://drip-chat.vercel.app 에도 붙어 있다 |
 | Vercel 프로젝트 | `drip-chat` (팀 `sangwopark19icons-1055s-projects`) |
 | Supabase 프로젝트 | `drip-chat` (ref `utgemtckjvoozibmttai`, 서울 `ap-northeast-2`, Micro) |
-| DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement 사용 안 함). postgres.js가 한 연결에 쿼리를 겹쳐 보내면(pipelining) 풀러가 응답을 잃어 요청이 멈추므로, 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`). `max_pipeline: 0`은 postgres.js 3.4.9에서 모든 트랜잭션을 깨뜨리므로 쓰지 않는다 |
+| DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement 사용 안 함). postgres.js가 한 연결에 쿼리를 겹쳐 보내면(pipelining) 풀러가 응답을 잃어 요청이 멈추므로, 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`). `max_pipeline: 0`은 postgres.js 3.4.9에서 모든 트랜잭션을 깨뜨리므로 쓰지 않는다. 풀러의 클라이언트 연결 한도는 200이다. 쉬는 연결은 `DATABASE_IDLE_TIMEOUT`(기본 5초) 뒤 닫는다. Vercel은 요청이 끝나면 인스턴스를 멈춰 이 타이머가 돌지 않으므로, 연결을 돌려줄 때마다 그만큼 요청을 `waitUntil`로 붙잡는다(`src/db/idle-keeper.ts`, `@vercel/functions` `attachDatabasePool`과 같은 방식이고, 그 함수는 postgres.js를 받지 않는다). 2026-12-02 이전에는 쉬는 연결이 인스턴스가 사라질 때까지 남아, 승격할 때마다 옛·새 인스턴스 연결이 겹쳐 `EMAXCONN`(max client connections reached, limit: 200)이 났다 |
 | 파일 저장 | 캐릭터 등 공개 미디어는 Supabase Storage 버킷 `uploads`에 저장합니다(`STORAGE_DRIVER=supabase`). 비공개 피드백 첨부 원본은 Postgres `feedback_attachments`에 저장하고, 앱이 작성자·관리자 권한을 확인한 뒤 제공합니다. |
 | Data API 차단 | 앱은 Supabase Data API(REST·GraphQL)를 쓰지 않고 `postgres` 역할(RLS 우회)로만 접속한다. 그래서 public 테이블 전부에 RLS를 켜고 정책은 두지 않으며, `anon`·`authenticated`·`service_role`의 테이블 권한과 새 객체 자동 권한도 지웠다(`0009_supabase_rls`, 2026-10-29 Supabase 보안 경고 `rls_disabled_in_public`·`sensitive_columns_exposed` 대응). 새 테이블에도 `pgTable(...).enableRLS()`를 붙인다(`src/db/schema.test.ts`와 CI 리허설이 확인). 확인: `supabase db advisors --linked --type security` |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
@@ -19,9 +19,10 @@
 비밀값은 Vercel에만 저장하고 저장소에 넣지 않습니다. `vercel env ls production`으로 목록을 확인할 수 있습니다.
 
 - 비밀: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `VENICE_API_KEY`, `FIRSTPAY_PASS_KEY`(지금은 개발자센터 공개 테스트 값)
-- 일반: `BETTER_AUTH_URL=https://areun.ai`, `BETTER_AUTH_TRUSTED_ORIGINS`(인증을 받을 다른 운영 주소), `DATABASE_POOL_MAX=5`, `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다), `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_TEST_EMAILS`(KPN에 준 심사용 TEST 계정), `NEXT_PUBLIC_COMPANY_NAME`·`_CEO`·`_REG_NO`·`_ADDRESS`(사업자등록증 기준)·`_PHONE`(대표전화)·`_EMAIL`(`support@areun.ai`, 마이페이지 고객센터·정책 문의처로도 쓴다)·`_ECOMMERCE_NO`(통신판매업 신고번호 `2026-서울마포-2775`. 없으면 하단·정책에서 그 칸을 숨긴다)
+- 일반: `BETTER_AUTH_URL=https://areun.ai`, `BETTER_AUTH_TRUSTED_ORIGINS`(인증을 받을 다른 운영 주소), `DATABASE_POOL_MAX=5`(인스턴스당 연결 수), `DATABASE_IDLE_TIMEOUT`(선택, 쉬는 연결을 닫을 초, 기본 5), `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다), `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_TEST_EMAILS`(KPN에 준 심사용 TEST 계정), `NEXT_PUBLIC_COMPANY_NAME`·`_CEO`·`_REG_NO`·`_ADDRESS`(사업자등록증 기준)·`_PHONE`(대표전화)·`_EMAIL`(`support@areun.ai`, 마이페이지 고객센터·정책 문의처로도 쓴다)·`_ECOMMERCE_NO`(통신판매업 신고번호 `2026-서울마포-2775`. 없으면 하단·정책에서 그 칸을 숨긴다)
 - 성인 인증: `IDENTITY_PROVIDER=nice`, 비밀 `NICE_CLIENT_ID`·`NICE_CLIENT_SECRET`·`IDENTITY_HASH_SECRET`(`openssl rand -base64 32`, 한 번 정하면 바꾸지 않음), 고정 IP 중계를 쓰면 `NICE_API_URL`. 없으면 이용자 화면의 성인 인증 버튼이 '준비 중'이고 아무도 새로 성인 인증할 수 없습니다. 운영 서버의 나가는 IP를 NICE에 등록하기 전에는 켜지 않습니다. 아래 '성인 인증(휴대폰 본인확인) 켜기' 참고
 - 마케팅 일 집계: 비밀 `MARKETING_FEED_SECRET`(`openssl rand -base64 32`). 사내 마케팅 판(AX)이 `GET /api/marketing/daily?from=&to=`를 `Authorization: Bearer <값>`으로 하루 한 번 부릅니다. 날짜(한국 시간) × 유입 코드(`?ref=<코드>`로 들어와 가입한 계정의 `user.signup_ref`)의 숫자(가입·3일 활성·7일 잔존·첫 결제·결제액·파운딩 선정)만 내고 사람 단위 정보는 내지 않습니다(`src/lib/marketing-feed.ts`). 값이 없으면 닫혀 있습니다(401). 같은 값을 AX 서버의 `AREUN_MKT_SECRET`에, 주소 `https://areun.ai/api/marketing/daily`를 `AREUN_MKT_URL`에 넣습니다
+- 개발자 노트 디스코드 게시: 비밀 `DISCORD_DEV_NOTES_WEBHOOK_URL`. 아른 디스코드 '개발자-노트' 포럼 채널의 웹후크 주소(채널 편집 → 연동 → 웹후크 → 새 웹후크 → 웹후크 URL 복사)를 `pbpaste | vercel env add DISCORD_DEV_NOTES_WEBHOOK_URL production --force --sensitive --yes`로 넣습니다. 주소에 토큰이 들어 있으니 저장소·채팅·로그에 남기지 않습니다. 값이 있으면 `/admin/dev-notes`에서 노트를 처음 공개로 저장할 때 그 포럼에 글을 한 번 올립니다(`src/lib/dev-notes/discord.ts`). 값이 없으면 올리지 않고 저장 뒤 경고만 띄우며, 값을 넣고 다시 배포한 뒤 그 노트를 다시 저장하면 올라갑니다. 마이그레이션 0026 전에 공개된 노트는 올리지 않습니다
 - 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `FIRSTPAY_ENV=product`(실 MID·passKey로 바꿀 때), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_SUPPORT_EMAIL`(고객센터만 다른 주소로 둘 때)
 - KPN 심사 기간(실 MID 발급 전)에는 개발계 테스트 값(`FIRSTPAY_MX_ID=testcorp`, 개발자센터 공개 passKey, `FIRSTPAY_ENV` 비움)과 `FIRSTPAY_TEST_EMAILS`(심사용 TEST 계정)를 넣으면 그 계정과 관리자만 KPN 결제창을 볼 수 있고 실제로 청구되지 않습니다. 실 MID를 받으면 값을 바꾸고 `FIRSTPAY_ENV=product`로 둡니다. 카드사 심사는 사이트 하단 사업자 정보(상호·대표자·사업자등록번호·주소·유선 대표전화)도 확인하므로 `NEXT_PUBLIC_COMPANY_*`를 함께 채웁니다(빌드 때 들어가므로 다시 배포). 하단에는 전자상거래법이 요구하는 호스팅서비스 제공자 상호(시행령 제11조의4, `company.ts` 상수 `Vercel Inc.`)도 함께 나옵니다. 공정위 사업자정보 공개페이지 링크(시행규칙 제7조 제2항)는 대표자 개인 정보가 보여 2026-11-02에 뺐습니다.
 
@@ -154,6 +155,7 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
    - 2026-11-18 호칭 통일('크리에이터'·'작가' → '제작자')은 그 코드 배포 뒤 `scripts/ops/2026-11-18-maker-term.sql`을 한 번 실행합니다. 운영 DB에 들어 있는 공지 제목·본문, 홈 섹션 제목, 배너 글, 탈퇴 계정 이름('탈퇴한 크리에이터'), 공식 캐릭터 「도재윤」 프롬프트·로어북의 '작가 명령' 문구만 바꾸고, 이용자가 쓴 글·닉네임과 이미 보낸 알림은 그대로 둡니다. 실행 전·후 확인 쿼리는 파일 머리에 있습니다.
    - 2026-11-06 현금 정산 1플로린 0.8원 → 1원(`STAR_WON`) 코드 배포 뒤 `scripts/ops/2026-11-06-payout-1won.sql`을 한 번 실행합니다. 0.8원 코드로 신청해 아직 지급하지 않은 정산 신청(`status = 'requested'`, 2026-11-05 0시 KST 이후 신청)의 원천징수·실지급액을 1원 기준으로 다시 계산합니다. 파일 머리 주석의 확인 쿼리 결과를 실행 전에 남겨 두고, 바뀔 행이 없으면 아무것도 바꾸지 않습니다. 두 번 실행해도 결과가 같습니다(2026-11-06 운영 실행 완료, 운영 `payout_requests`가 0건이라 바뀐 행 없음).
    - 2026-12-01 Google Gemini 4 Argon 단가 인상(2배)을 Venice 가격으로 확인한 뒤 `scripts/ops/2026-12-01-argon-price.sql`로 Argon을 240크라운으로 올리고 할인 표시를 뗍니다.
+   - 2026-12-02 개발자 노트는 그 코드 배포(마이그레이션 0022 포함) 뒤 `scripts/ops/2026-12-02-dev-notes-seed.sql`을 한 번 실행합니다. 11월 운영 반영분 중 이용자에게 보여도 되는 노트 7건(게시일은 반영한 날), 개설 노트 1건(실행 시각), '지금 살펴보고 있어요' 5건을 넣습니다. 같은 제목이 있으면 넣지 않아 두 번 실행해도 결과가 같고, SQL로 넣은 노트는 피드백 연결이 없어 알림을 보내지 않습니다. 이후 노트는 `/admin/dev-notes`에서 씁니다.
    - 이후 가격 조정은 `/admin/models`·`/admin/image-models`에서 합니다.
 
 4. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록. `0003` 이후 첫 배포라면 `/admin/costs`에서 'Venice 단가 동기화'를 한 번 눌러 단가를 받습니다(이후에는 일일 cron이 갱신합니다).
@@ -209,6 +211,20 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 - 메일 레코드를 바꿀 때는 새 레코드를 먼저 넣고 옛 레코드는 나중에 지웁니다. MX가 잠시라도 비면 보낸 서버는 재시도하지만, `areun.ai` SOA의 부재 응답 캐시가 1800초라 Google 확인이 최대 30분 늦어질 수 있습니다.
 - Workspace 설정 화면의 「Cloudflare에 로그인」(자동 DNS 설정)은 브라우저에 Google 계정이 여럿 로그인돼 있으면 돌아오는 주소(`www.google.com/a/autodns/registrar`)에서 401로 끝납니다. 「다른 인증 옵션」 → 도메인 호스트 「기타」를 고르면 나오는 레코드를 직접 넣고 「확인」을 누릅니다.
 - 확인: `dig +short MX areun.ai`, `dig +short TXT areun.ai`, `dig +short TXT google._domainkey.areun.ai`, `dig +short TXT _dmarc.areun.ai`
+
+## 결제 환불 운영
+
+고객센터에서 접수한 결제 건은 관리자 → 주문에서 주문번호 또는 이메일로 찾는다. **환불 관리**에서 원 결제액, 누적 환불액, 이번 환불액과 회수할 재화를 확인하고 사유를 입력해 확정한다. 퍼스트페이 카드 결제·자동 충전과 토스 카드 결제는 원래 결제 수단으로 취소한다. 모의 결제와 퍼스트페이 개발계 주문은 테스트로 표시한다.
+
+- 일반 충전은 그 주문에서 남은 충전 크라운 중 환불할 수량을 선택한다. 결제일부터 7일이 지나면 해당 금액의 10%(최소 1,000원)를 공제한다. 그 주문에 남은 충전·스텝업 보너스도 회수한다. 기존 주문은 지급 원장이 하나로 확인될 때 연결한다. 화면에 원장 확인 안내가 뜨면 개별 거래 근거를 확인한다.
+- 이용권은 7일 안에 미사용을 확인하고 전액 환불한다. 이미 시작한 이용권은 관리자가 혜택 미사용을 확인해야 한다. 이어 산 같은 종류의 이용권은 회수한 남은 기간만큼 앞당긴다. 결제 오류·회사 귀책이면 별도 기준을 선택해 남은 결제액 전액을 환불한다.
+- 취소 결과가 불분명하면 이 주문의 재화를 보류한다. 관리자 대시보드의 **환불 확인 중** 카드와 주문 메뉴 옆 숫자가 이런 건수를 보여 주고, 주문 목록의 **환불 확인 중** 필터에서 이 주문들을 찾는다. **결제사 결과 확인**은 원거래를 다시 조회하므로 중복 취소가 발생하지 않는다. 결제사에서 최종 미취소를 확인한 경우 **미취소 확인 후 보류 해제**를 누른다. 서버가 결제사 누적 취소액을 다시 확인한 뒤 재화를 복원한다. 보류 해제는 취소 요청 2분 뒤부터 할 수 있다.
+- 가맹점 관리자에서 먼저 취소한 건은 **결제사 관리자에서 이미 취소한 경우**를 선택한다. 결제사 누적 취소액에서 아른에 이미 반영한 금액을 뺀 값이 이번 환불액과 일치해야 한다.
+- 결제사 원거래 조회가 안 되면(퍼스트페이는 결제 후 6개월이 지난 주문, 결제사 장애 등) 주문 상세에 노란 경고가 뜬다. 이때 새 환불은 가맹점 관리자 화면에서 이 주문의 취소 내역을 직접 확인하고 확인란을 체크해야 진행된다. 결과 확인 중인 건은 **취소 완료 확인(직접)** 또는 **미취소 확인(직접) · 보류 해제**를 누르고 가맹점 관리자에서 확인한 내용을 적는다. 직접 확인으로 처리한 건은 관리자 기록에 남는다. 조회가 되는 주문에서 조회 결과와 다른 판단은 서버가 거절한다. 조회 응답의 금액 필드는 문서상 선택 항목이라, 금액이 없으면 전액 승인·전액 취소 상태만 믿고 부분 취소는 직접 확인으로 넘긴다. 운영계 조회는 상태와 금액이 어긋나게 올 수 있다(2026-12-04 실주문: 카드사에는 결제 완료인데 승인 상태에 취소액 = 결제액·잔액 0으로 왔고, 취소 요청이 P568 '취소가능 금액 초과'로 거절된 뒤에는 상태만 CANCELLED로 바뀌고 응답 코드에 P568이 실렸다). 이런 응답은 자동으로 판정하지 않고 직접 확인으로 넘기므로, 가맹점 관리자 화면이나 KPN 문의로 실제 취소 여부를 확인한 뒤 처리한다. P568 등 결제사가 취소를 거절한 건은 KPN에 원인을 문의한다. 대조에 실패하면 `vercel logs`에 `[firstpay:inquiry]`로 응답의 필드 이름·거래 상태·금액만 남는다(주문자 정보는 남기지 않음).
+- 주문 상세에서 처리 시각·금액·사유·결과를 확인할 수 있다. 회원의 결제 내역과 관리자 매출은 환불액을 반영한다.
+- 환불이 끝나면 그 결제로 남에게 준 보상도 회수한다. 추천 제작자의 팬 유입 플로린은 누적 환불 비율만큼 뺀다. 이미 교환·정산해 모자라면 플로린 잔액이 음수가 되고, 이후 적립으로 메워질 때까지 교환·정산 신청을 할 수 없다. 전액 환불이면 그 결제가 첫 결제라 준 친구 초대 보상(초대한 회원·친구 양쪽 크라운)의 남은 몫도 회수한다. 주문 상세의 결제 정보에 이 결제로 준 보상이 보인다. 이 기능 배포 전 결제로 준 보상은 주문과 연결돼 있지 않아 회수되지 않으므로, 필요하면 회원 원장에서 확인한다. 이미 승인된 현금 정산과 클럽 승급 보너스 등 이미 지급한 월간 혜택도 해당 운영 원장에서 확인한다.
+
+퍼스트페이 요청 규격은 [일반 결제 취소](https://developers.firstpay.co.kr/ko/integration/checkout/one-time/cancel), [자동 충전 취소](https://developers.firstpay.co.kr/ko/integration/checkout/subscription/cancel), [빌링 부분 취소](https://developers.firstpay.co.kr/ko/integration/service-api/billing/cancel), [원거래 조회](https://developers.firstpay.co.kr/ko/integration/service-api/payment-inquiry/status)를 따른다.
 
 ## 운영 메모
 

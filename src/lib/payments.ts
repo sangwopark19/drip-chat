@@ -164,11 +164,11 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
       if (!product) throw new PaymentError("상품 정보를 찾을 수 없습니다");
       // 청구되지 않은 테스트 결제(퍼스트페이 개발계·운영 모의 결제)는 개발용으로 넣어 후원·제작자 수익·정산에 들어가지 않게 한다.
       if (countsAsRealPayment(claimed.provider)) {
-        await grantPoints(userId, product.amount, "charge", `${claimed.orderName} 충전`, { kind: "paid" }, tx);
+        await grantPoints(userId, product.amount, "charge", `${claimed.orderName} 충전`, { kind: "paid", orderId: claimed.id }, tx);
       } else {
-        await grantPoints(userId, product.amount, "charge", `${claimed.orderName} 충전 (테스트 결제)`, { kind: "dev", expiresInDays: null }, tx);
+        await grantPoints(userId, product.amount, "charge", `${claimed.orderName} 충전 (테스트 결제)`, { kind: "dev", expiresInDays: null, orderId: claimed.id }, tx);
       }
-      const bonusOpts = { kind: "bonus" as const, expiresInDays: null };
+      const bonusOpts = { kind: "bonus" as const, expiresInDays: null, orderId: claimed.id };
       if (product.bonus > 0) {
         await grantPoints(userId, product.bonus, "charge", `충전 보너스 ${product.bonus.toLocaleString()}${POINT_NAME}`, bonusOpts, tx);
       }
@@ -186,7 +186,7 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
   if (!order?.userId) return order;
   if (countsAsRealPayment(order.provider)) {
     // 초대 보상은 결제 지급과 따로 처리한다(실패해도 결제는 끝났고, 다음 결제 때 다시 시도한다).
-    await rewardReferralOnPayment(order.userId).catch((err) => console.error("[referral:payment]", order.id, err));
+    await rewardReferralOnPayment(order.userId, order.id).catch((err) => console.error("[referral:payment]", order.id, err));
     await rewardFanOnPayment(order.userId, order).catch((err) => console.error("[fan:payment]", order.id, err));
     // 아른 클럽 등급은 결제하면 바로 오른다(lib/club.ts).
     await refreshClubTier(order.userId).catch((err) => console.error("[club:payment]", order.id, err));

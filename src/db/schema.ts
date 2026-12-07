@@ -71,7 +71,8 @@ export const user = pgTable("user", {
   creatorGrade: text("creator_grade").notNull().default("none"),
   /**
    * 파운딩 제작자(정책안 v2.8 3.6, lib/founding.ts): '' 아님 | active | resting(3개월 연속 활동 없음, 다시 활동하면 다음 달 1일 복구)
-   * | revoked(중대 위반 제재). active일 때만 배분율 +3%p(2026-11-06 최소 정산액 면제는 없앰)
+   * | revoked(중대 위반 제재). active와, 클로즈베타 기수(founding_cohort 1)의 resting에 배분율 +3%p(lib/creator-rates.ts hasFoundingRateBonus).
+   * 클로즈베타 기수는 월간 유지 판정을 하지 않는다(2026-11-06 최소 정산액 면제는 없앰)
    */
   foundingStatus: text("founding_status").notNull().default(""),
   foundingSince: timestamp("founding_since", { withTimezone: true, precision: 3 }),
@@ -189,6 +190,11 @@ export type CharacterImage = {
   hidden?: boolean;
   /** 이미지 코드. AI가 답변 본문에 img:코드 를 쓰면 그 자리에 이 이미지를 보여준다 (lib/chat-markdown.ts) */
   code?: string;
+  /**
+   * 누구의 이미지인지 (lib/cast-assets.ts). 인물 카드 ID면 그 인물(대화에서 그 인물이 말할 때 얼굴), MAIN_CAST_ID면 캐릭터 본인,
+   * 없으면 미분류다. 인물에 분류한 이미지는 캐릭터 본인의 감정 이미지로 쓰지 않는다. jsonb 안의 키라 마이그레이션이 없다
+   */
+  castId?: string;
 };
 
 /**
@@ -196,7 +202,7 @@ export type CharacterImage = {
  * 칩 목록은 이전 문자열 항목(job·likes·dislikes·interests)과 키를 나눠, 이전 코드로 되돌려도 깨지지 않게 했다.
  */
 export type CharacterDetails = {
-  /** 캐릭터 정보 (300자) */
+  /** 캐릭터 정보 (1,000자). 캐릭터 페이지 작품 소개에 소개와 이어 보인다. AI에는 보내지 않는다 */
   info?: string;
   height?: string;
   weight?: string;
@@ -204,7 +210,10 @@ export type CharacterDetails = {
   interestTags?: string[];
   likeTags?: string[];
   dislikeTags?: string[];
-  /** 첫 대화 날짜·장소. 저장할 때 시작 상황마다 같은 값을 넣어 채팅 상태줄이 쓴다 */
+  /**
+   * 첫 대화 날짜·장소 (2026-10-30~12 형식). 지금은 시작 상황마다 저장하고(StartingScenario.date·location), 이 값은 기본 시작 설정 값을
+   * 그대로 둔다(이전 코드 호환). 날짜·장소 키가 없는 예전 임시 저장을 불러올 때 시작 설정을 채운다
+   */
   date?: string;
   location?: string;
   /**
@@ -230,13 +239,45 @@ export type StartingScenario = {
   situation: string;
   /** 캐릭터의 첫 대사 */
   firstMessage: string;
-  /** 시작 날짜/시간 표시 (2026-10-30부터 캐릭터 상세 정보의 날짜를 저장할 때 넣는다) */
+  /** 시작 날짜·시간 (AI 시작 시점, 첫 답변의 날짜·장소 칩). 2026-12부터 시작 설정마다 따로 정한다 */
   date: string;
   location: string;
   /** 사용자에게 보여주는 플레이 가이드 */
   playGuide: string;
   /** 첫 턴에 보여줄 추천 답변 */
   replySuggestions: string[];
+  /** 시작 장면에 나오는 인물 카드 ID (characters.cast). 없으면 저장하지 않는다 */
+  castIds?: string[];
+  /** 첫 대사를 말하는 인물 카드 ID. 없으면 캐릭터 본인이 말한다 */
+  firstSpeakerId?: string;
+};
+
+/**
+ * 인물 카드 (다인캐·시뮬레이션의 등장인물, 2026-12). 메인 프롬프트(characters.systemPrompt)와 따로 저장한다.
+ * 매 턴 전부 보내지 않는다: 이름·별명·한 줄 역할(명단)은 시스템 프롬프트에 늘 넣고, 긴 설정(profile·speech·relations)은
+ * 지금 장면에 있는 인물만 턴 문맥에 넣는다(lib/ai/cast.ts selectCast). 로어북과 따로 세고 추가 요금이 없다.
+ * 한도는 lib/config.ts CAST_*.
+ */
+export type CastMember = {
+  id: string;
+  /** 공식 이름. 대사 화자 표시·상태 태그 cast 값에 이 이름을 쓴다 (작품 안에서 겹치지 않는다) */
+  name: string;
+  /** 별명·호칭. 대화에 나오면 이 인물로 본다 */
+  aliases: string[];
+  /** 대화에 나오면 이 인물의 카드를 불러올 키워드 (이름·별명이 직접 나오지 않을 때) */
+  keywords: string[];
+  /** 한 줄 역할. 명단에 늘 들어가고 프로필에도 보인다 */
+  role: string;
+  /** 인물 설정 (외모·성격·배경·이 인물만 아는 사실) */
+  profile: string;
+  /** 말투·대표 대사 */
+  speech: string;
+  /** 관계와 호칭 */
+  relations: string;
+  /** 이 인물의 얼굴로 쓸 캐릭터 에셋 ID (characters.images) */
+  imageId?: string;
+  /** 항상 불러오기: 장면에 없어도 매 턴 카드를 넣는다 */
+  pinned?: boolean;
 };
 
 export type KeywordBook = {
@@ -247,6 +288,9 @@ export type KeywordBook = {
   keywords: string[];
   content: string;
 };
+
+/** 세계관의 내용 한 벌 (이름·설정 글·로어북). worlds.approved가 이 모양으로 승인본을 담는다 */
+export type WorldSnapshot = { name: string; prompt: string; keywordBooks: KeywordBook[] };
 
 /** 캐릭터 음성 (Venice TTS 모델·보이스) */
 export type CharacterVoice = { model: string; voice: string };
@@ -262,9 +306,33 @@ export type CharacterModelConfig = {
   models: ModelOutputSetting[];
 };
 
+/**
+ * 제작자 단축어 (lib/chat-commands.ts). 독자가 메시지 맨 앞에 /name을 붙여 보내면 그 답변에만 instruction을 특별 지시로 더한다.
+ * description은 독자의 "/" 목록에 보이고, instruction은 독자에게 보내지 않는다.
+ */
+export type CreatorCommand = { id: string; name: string; description: string; instruction: string };
+/**
+ * 고정 상태창 항목 시작 값의 출처: 시작 설정(StartingScenario)의 날짜·시간에서 날짜 부분 · 시간 부분 · 장소.
+ * 없으면 직접 입력(initial)이다. 2026-12 전에 저장한 항목에는 키가 없다.
+ */
+export type StatusWindowSource = "date" | "time" | "location";
+
+/**
+ * 고정 상태창 항목. hint는 AI에게 주는 값 규칙("0~100 숫자"·"HH:MM"), initial은 첫 장면에 보여 줄 시작 값.
+ * source를 정하면 대화를 시작한 시작 설정의 값을 시작 값으로 쓰고, 그 시작 설정에 값이 없을 때만 initial을 쓴다(lib/status-window.ts).
+ */
+export type StatusWindowField = { id: string; label: string; hint?: string; initial?: string; source?: StatusWindowSource };
+
+/** 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜면 답변마다 AI가 항목 값을 채워 대화 화면 위에 고정해 보여 준다 */
+export type StatusWindowConfig = { enabled: boolean; title?: string; fields: StatusWindowField[] };
+
 /** 제작자 권장 채팅 설정. modelConfig는 이 캐릭터 대화의 기본값이고, 사용자가 채팅 설정에서 바꿀 수 있다 */
 export type CharacterChatSettings = {
   modelConfig?: CharacterModelConfig;
+  /** 제작자 단축어 (최대 10개). 없으면 기본 단축어만 쓴다 */
+  commands?: CreatorCommand[];
+  /** 고정 상태창 (없거나 꺼져 있으면 프롬프트·화면이 이전과 같다) */
+  statusWindow?: StatusWindowConfig;
   /** 로어북 적용 개수: 사용자가 늘릴 수 있는 상한 (5~LOREBOOK_MAX_LIMIT) */
   lorebookMax?: number;
   /** 이번 사용자 메시지에서 일치한 항목을 먼저 적용한다. 이전 작품은 목록 순서가 기본이다. */
@@ -283,6 +351,39 @@ export const categories = pgTable("categories", {
   sortOrder: integer("sort_order").notNull().default(0),
 }).enableRLS();
 
+/**
+ * 세계관: 제작자가 여러 작품에 함께 쓰는 설정 글과 로어북 (lib/worlds).
+ * 작품(characters.world_id)에 연결하면 시스템 프롬프트에 세계관 절이 붙고 세계관 로어북이 작품 로어북 뒤에 이어진다.
+ * 제작자 본인만 보고 고치며, 독자에게는 글을 보여 주지 않는다. 고치면 연결한 모든 작품에 바로 반영된다.
+ */
+export const worlds = pgTable(
+  "worlds",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    creatorId: text("creator_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    /** 세계관 이름 (시스템 프롬프트 절 제목에 쓴다, WORLD_NAME_MAX) */
+    name: text("name").notNull(),
+    /** 세계관 설정 글 (AI용, WORLD_PROMPT_MAX). 작품의 상세 프롬프트 한도와 따로 센다 */
+    prompt: text("prompt").notNull().default(""),
+    /** 세계관 로어북 (작품 로어북과 같은 한도) */
+    keywordBooks: jsonb("keyword_books").$type<KeywordBook[]>().notNull().default([]),
+    /**
+     * 승인본: 독자 대화와 작품 심사에 쓰는 내용 (lib/worlds/review.ts).
+     * 만들 때는 처음 내용 그대로다. 공개 작품에 연결한 세계관을 고치면 위의 name·prompt·keywordBooks(제작자가 보는 최신 내용)만 바뀌고,
+     * 세계관 심사를 통과한 뒤에 승인본이 최신 내용으로 바뀐다.
+     */
+    approved: jsonb("approved").$type<WorldSnapshot>().notNull(),
+    /** approved(승인본이 최신 내용) · pending(고친 내용 심사 대기) · rejected(고친 내용이 자동 심사에서 반려) */
+    reviewStatus: text("review_status").notNull().default("approved"),
+    /** 심사 대기·반려 사유 (제작자에게 보인다) */
+    reviewNote: text("review_note").notNull().default(""),
+    ...timestamps,
+  },
+  (t) => [index("worlds_creator_idx").on(t.creatorId, t.updatedAt)],
+).enableRLS();
+
 export const characters = pgTable(
   "characters",
   {
@@ -290,6 +391,8 @@ export const characters = pgTable(
     creatorId: text("creator_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
+    /** 연결한 세계관 (같은 제작자의 것만, lib/worlds). 세계관을 지우면 연결만 풀린다 */
+    worldId: uuid("world_id").references(() => worlds.id, { onDelete: "set null" }),
     name: text("name").notNull().default(""),
     /** 캐릭터 소개 (목록·프로필에 노출) */
     description: text("description").notNull().default(""),
@@ -301,6 +404,8 @@ export const characters = pgTable(
     images: jsonb("images").$type<CharacterImage[]>().notNull().default([]),
     scenarios: jsonb("scenarios").$type<StartingScenario[]>().notNull().default([]),
     keywordBooks: jsonb("keyword_books").$type<KeywordBook[]>().notNull().default([]),
+    /** 인물 카드 (메인 프롬프트와 따로 저장, 최대 CAST_MAX명) */
+    cast: jsonb("cast").$type<CastMember[]>().notNull().default([]),
     /** 제작자 코멘트 */
     creatorComment: text("creator_comment").notNull().default(""),
     categoryId: text("category_id").references(() => categories.id, { onDelete: "set null" }),
@@ -345,6 +450,7 @@ export const characters = pgTable(
     index("characters_creator_idx").on(t.creatorId),
     index("characters_listing_idx").on(t.status, t.visibility, t.chatCount),
     index("characters_published_idx").on(t.publishedAt),
+    index("characters_world_idx").on(t.worldId),
   ],
 ).enableRLS();
 
@@ -677,6 +783,17 @@ export type MessageMeta = {
   emotion?: string;
   /** 캐릭터가 사진을 보여 주는 장면일 때 사진 내용 ('사진 보기' 버튼으로 장면 이미지를 만든다) */
   photo?: string;
+  /** 사용자 메시지에 쓴 제작자 단축어 (보낼 때 서버가 남긴다). 단축어 이름이 바뀌거나 지워져도 기록·칩이 남는다 */
+  command?: { id: string; name: string };
+  /**
+   * 고정 상태창 값 (항목 ID → 값, 합쳐 300자 이내). 이 답변이 직접 쓴 값만 담는다(빠진 항목을 지어내지 않는다).
+   * 답변을 만들 때의 기록이라 후보 전환·수정은 반영하지 않는다. 화면은 본문의 태그를 다시 읽는다(lib/status-window.ts).
+   */
+  state?: Record<string, string>;
+  /** 이 답변의 장면에 있는 인물 카드 이름 (상태 태그 cast 값을 명단 이름으로 맞춘 것). 다음 턴에 그 인물의 카드를 이어서 불러온다 */
+  cast?: string[];
+  /** 이 답변을 만들 때 프롬프트에 넣은 인물 카드 이름 (lib/ai/cast.ts selectCast) */
+  castLoaded?: string[];
 };
 
 export type MessageAttachment = { type: "image"; url: string; prompt: string; generationId: string };
@@ -1017,10 +1134,15 @@ export const pointLots = pgTable(
     amount: integer("amount").notNull(),
     remaining: integer("remaining").notNull(),
     source: text("source").notNull().default(""),
+    orderId: text("order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
+    /** 이 결제로 준 보상(친구 초대 첫 결제 보상)의 주문. 그 주문을 전액 환불하면 남은 만큼 회수한다. order_id와 달리 그 주문의 환불 묶음에는 넣지 않는다 */
+    rewardOrderId: text("reward_order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
     expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("point_lots_user_idx").on(t.userId, t.remaining), index("point_lots_expiry_idx").on(t.expiresAt)],
+  (t) => [index("point_lots_user_idx").on(t.userId, t.remaining), index("point_lots_expiry_idx").on(t.expiresAt), index("point_lots_order_idx").on(t.orderId).where(sql`order_id is not null`),
+    index("point_lots_reward_order_idx").on(t.rewardOrderId).where(sql`reward_order_id is not null`),
+  ],
 ).enableRLS();
 
 export const checkIns = pgTable(
@@ -1119,6 +1241,7 @@ export const orders = pgTable(
     orderName: text("order_name").notNull(),
     /** 결제 금액(원) */
     amount: integer("amount").notNull(),
+    refundedAmount: integer("refunded_amount").notNull().default(0),
     /** pending | paid | failed | canceled */
     status: text("status").notNull().default("pending"),
     provider: text("provider").notNull(),
@@ -1135,6 +1258,33 @@ export const orders = pgTable(
   (t) => [index("orders_user_idx").on(t.userId, t.createdAt)],
 ).enableRLS();
 
+/** 결제사 호출 전에 회수할 재화를 확보한다. 같은 주문에 처리 중인 환불은 하나만 허용한다. */
+export const orderRefunds = pgTable(
+  "order_refunds",
+  {
+    id: uuid("id").primaryKey(),
+    orderId: text("order_id").notNull().references(() => orders.id),
+    adminId: text("admin_id").references(() => user.id, { onDelete: "set null" }),
+    reason: text("reason").notNull(),
+    mode: text("mode").notNull().$type<"withdrawal" | "service_error">(),
+    status: text("status").notNull().$type<"pending" | "completed" | "failed">(),
+    previousAmount: integer("previous_amount").notNull(),
+    amount: integer("amount").notNull(),
+    fee: integer("fee").notNull(),
+    // late: 환불 결과를 기다리는 동안 실패한 답변에서 돌아와 이 요청에 묶어 둔 몫(보류 해제 때 함께 돌려준다)
+    lots: jsonb("lots").notNull().$type<{ id: string; kind: string; take: number; late?: boolean }[]>(),
+    passId: uuid("pass_id"),
+    result: text("result"),
+    ...timestamps,
+  },
+  (t) => [
+    index("order_refunds_history_idx").on(t.orderId, t.createdAt),
+    uniqueIndex("order_refunds_pending_idx").on(t.orderId).where(sql`status = 'pending'`),
+  ],
+).enableRLS();
+
+export type OrderRefund = typeof orderRefunds.$inferSelect;
+
 /** 보유 패스 (무제한 이용권·출석 플러스·메모리+) */
 export const userPasses = pgTable(
   "user_passes",
@@ -1150,6 +1300,7 @@ export const userPasses = pgTable(
     orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
     startsAt: timestamp("starts_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
     expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }).notNull(),
+    refundHeld: boolean("refund_held").notNull().default(false),
     canceledAt: timestamp("canceled_at", { withTimezone: true, precision: 3 }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
@@ -1220,10 +1371,12 @@ export const starTransactions = pgTable(
     /** chat | donation | exchange | payout | refund | admin */
     type: text("type").notNull(),
     characterId: uuid("character_id").references(() => characters.id, { onDelete: "set null" }),
+    /** 결제로 준 팬 유입 보상(type fan)이면 그 주문. 그 주문을 환불하면 환불 비율만큼 같은 type의 음수로 회수한다 */
+    orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
     description: text("description").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("star_tx_user_idx").on(t.userId, t.createdAt)],
+  (t) => [index("star_tx_user_idx").on(t.userId, t.createdAt), index("star_tx_order_idx").on(t.orderId).where(sql`order_id is not null`)],
 ).enableRLS();
 
 /** 일별·캐릭터별 대화 수익 정산 결과 (cron이 전날분을 집계) */
@@ -1515,6 +1668,56 @@ export const notices = pgTable(
     ...timestamps,
   },
   (t) => [index("notices_published_idx").on(t.published, t.publishedAt)],
+).enableRLS();
+
+/** 개발자 노트 변경 한 줄. kind: new 새 기능 · improve 개선 · fix 고침, requested: 이용자·제작자 의견에서 나온 변경 */
+export type DevNoteItem = { kind: "new" | "improve" | "fix"; text: string; requested: boolean };
+
+/** 개발자 노트(/dev-notes): 이용자에게 보여도 되는 변경만 적는다(쓰면 안 되는 내용은 lib/dev-notes/shared.ts). */
+export const devNotes = pgTable(
+  "dev_notes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull().default(""),
+    items: jsonb("items").$type<DevNoteItem[]>().notNull().default([]),
+    published: boolean("published").notNull().default(false),
+    publishedAt: timestamp("published_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    /** 디스코드 '개발자-노트' 포럼에 올린 시각(lib/dev-notes/discord.ts). 처음 공개될 때 한 번만 올리고, 이 기능 전에 공개된 노트는 0026에서 채워 다시 올리지 않는다. */
+    discordPostedAt: timestamp("discord_posted_at", { withTimezone: true, precision: 3 }),
+    ...timestamps,
+  },
+  (t) => [index("dev_notes_published_idx").on(t.published, t.publishedAt)],
+).enableRLS();
+
+/**
+ * 개발자 노트가 반영한 피드백. 노트를 지우면 연결만 지워지고 피드백은 남는다.
+ * 노트가 보이는 상태로 저장될 때 아직 알리지 않은 연결의 작성자에게 '의견이 반영됐어요'를 한 번 보내고 notified_at을 찍는다.
+ */
+export const devNoteThreads = pgTable(
+  "dev_note_threads",
+  {
+    noteId: uuid("note_id").notNull().references(() => devNotes.id, { onDelete: "cascade" }),
+    threadId: uuid("thread_id").notNull().references(() => feedbackThreads.id, { onDelete: "cascade" }),
+    notifiedAt: timestamp("notified_at", { withTimezone: true, precision: 3 }),
+  },
+  (t) => [primaryKey({ columns: [t.noteId, t.threadId] }), index("dev_note_threads_thread_idx").on(t.threadId)],
+).enableRLS();
+
+/** 개발자 노트의 '지금 만들고 있어요' 목록. 날짜는 약속하지 않고 상태만 보여 준다. 반영하면 노트를 쓰고 이 항목은 내린다. */
+export const devRoadmap = pgTable(
+  "dev_roadmap",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    status: text("status", { enum: ["reviewing", "planned", "building"] }).notNull().default("reviewing"),
+    requested: boolean("requested").notNull().default(true),
+    visible: boolean("visible").notNull().default(true),
+    sortOrder: integer("sort_order").notNull().default(0),
+    ...timestamps,
+  },
+  (t) => [index("dev_roadmap_visible_idx").on(t.visible, t.sortOrder)],
 ).enableRLS();
 
 /**
