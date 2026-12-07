@@ -97,8 +97,8 @@ pnpm dev
 | `pnpm db:migrate` | 마이그레이션 적용 (PGlite 또는 `DATABASE_URL`, `--dry`는 대기 중인 마이그레이션만 출력) |
 | `pnpm db:seed` | 시드 데이터 (중복 실행해도 기존 데이터는 유지) |
 | `pnpm models:sync` | Venice 모델 정보·단가 동기화 |
-| `pnpm art:generate` | 시드 이미지를 Venice로 생성해 `public/seed/`에 저장 (없는 것만, `--only`·`--force`·`--dry`) |
-| `pnpm art:styles` | AI 이미지 화면의 스타일 견본(성별 2 × 스타일 6)을 프로 생성 모델로 만들어 `public/images/ai-style/`에 저장 (없는 것만, `--only male/pure`·`--force`) |
+| `pnpm art:generate` | 시드 이미지를 Venice로 생성해 `public/seed/`에 저장 (없는 것만, `--only`·`--force`·`--dry`). 파일에 'AI 생성' 메타데이터를 넣는다 |
+| `pnpm art:styles` | AI 이미지 화면의 스타일 견본(성별 2 × 스타일 6)을 프로 생성 모델로 만들어 `public/images/ai-style/`에 저장 (없는 것만, `--only male/pure`·`--force`). 파일에 'AI 생성' 메타데이터를 넣는다 |
 | `pnpm db:art` | 이미 시드된 DB의 캐릭터·배너·제작자 이미지를 `public/seed/` 이미지로 교체 (`--dry` 미리보기, `--sql` SQL 출력) |
 
 PR과 `main` 푸시마다 GitHub Actions CI가 `lint`·`typecheck`·`test`·`build`와 Postgres 17 마이그레이션 리허설을 돌립니다([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md#ci-github-actions)). 운영 반영은 손으로 실행하는 `운영 반영` 워크플로가 운영 DB 마이그레이션과 승격을 맡습니다([배포 절차](docs/DEPLOYMENT.md#배포-절차)).
@@ -111,6 +111,7 @@ PR과 `main` 푸시마다 GitHub Actions CI가 `lint`·`typecheck`·`test`·`bui
 - 캐릭터 이미지 순서는 표지(한글 타이틀 로고, 라벨 `표지`) → `기본` → 감정 변형입니다. 대화 중 감정 이미지에는 글자 없는 그림이 나옵니다.
 - 공개 카드라 노출은 의상·포즈 수준까지만 두고, 학생 설정 캐릭터에는 선정적 연출을 넣지 않습니다.
 - 프롬프트를 고친 뒤 `pnpm art:generate --only <slug>`로 그 캐릭터만 다시 만들고, 기존 DB에는 `pnpm db:art`로 반영합니다. 제작자·관리자가 직접 바꾼 이미지는 덮어쓰지 않습니다.
+- 시드·견본 이미지 파일에는 'AI 생성' 메타데이터(XMP)가 들어 있고, 테스트가 `public/seed/`와 생성 기록·스타일 견본 파일을 모두 확인합니다. 다른 방법으로 만든 AI 이미지를 넣을 때는 `pnpm tsx --conditions=react-server scripts/ops/backfill-ai-image-metadata.ts --dir <폴더> --apply`로 넣습니다(그림은 그대로, `--apply`를 빼면 미리보기).
 
 ## 운영 전 남은 작업
 
