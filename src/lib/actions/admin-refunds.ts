@@ -14,7 +14,7 @@ const value = z.number().int().nonnegative().max(2_147_483_647);
 const submitSchema = z.object({
   id: z.uuid(),
   orderId: z.string().min(1).max(100),
-  mode: z.enum(["withdrawal", "service_error"]),
+  mode: z.enum(["withdrawal", "service_error", "expired"]),
   previousAmount: value,
   expected: z.object({ amount: value.positive(), fee: value, crowns: value, bonus: value }),
   reason: z.string().trim().min(1, "환불 사유를 입력하세요.").max(80, "사유는 80자까지 입력할 수 있어요."),

@@ -72,29 +72,37 @@ export async function lockWallet(tx: Executor, id: string | null) {
   if (id) await tx.select({ id: user.id }).from(user).where(eq(user.id, id)).for("update");
 }
 
-/** 호출자는 사용자 행을 잠근다. 실제로 해당 주문에서 지급한 묶음만 조정한다. */
+/**
+ * 호출자는 사용자 행을 잠근다. 실제로 해당 주문에서 지급한 묶음만 조정한다.
+ * expired 몫(유효기간이 지난 유료 크라운)은 만료분에서 빼고 되돌린다. 잔액에는 만료 때 이미 빠져 있어 지갑 합계와 원장은 건드리지 않는다.
+ */
 export async function adjustRefundLots(tx: Executor, order: Order, lots: OrderRefund["lots"], restore: boolean) {
   if (!lots.length || !order.userId) return;
   let total = 0;
   let bonus = 0;
   for (const lot of lots) {
     const delta = restore ? lot.take : -lot.take;
+    const column = lot.expired ? pointLots.expiredRemaining : pointLots.remaining;
     const [changed] = await tx
       .update(pointLots)
-      .set({ remaining: sql`${pointLots.remaining} + ${delta}` })
+      .set(lot.expired ? { expiredRemaining: sql`${column} + ${delta}` } : { remaining: sql`${column} + ${delta}` })
       .where(
         and(
           eq(pointLots.id, lot.id),
           eq(pointLots.userId, order.userId),
           eq(pointLots.orderId, order.id),
-          restore ? undefined : gte(pointLots.remaining, lot.take),
+          restore ? undefined : gte(column, lot.take),
+          // 환불 신청 기간이 끝나 소멸한 만료분은 환불하지 않는다.
+          lot.expired && !restore ? isNull(pointLots.lapsedAt) : undefined,
         ),
       )
       .returning({ id: pointLots.id });
     if (!changed) throw new RefundError("충전 내역이 달라졌어요. 환불 금액을 다시 확인하세요.");
+    if (lot.expired) continue;
     total += delta;
     if (lot.kind !== "paid") bonus += delta;
   }
+  if (!total) return;
   const [wallet] = await tx
     .update(user)
     .set({ points: sql`${user.points} + ${total}` })
