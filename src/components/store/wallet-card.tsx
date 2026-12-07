@@ -1,13 +1,15 @@
 import Link from "next/link";
-import { ChevronRight, Clock, Star } from "lucide-react";
+import { CalendarClock, ChevronRight, Clock, Star } from "lucide-react";
 import { DripMark } from "@/components/brand/logo";
 import { POINT_NAME, STAR_NAME } from "@/lib/config";
+import { PAID_EXPIRY_NOTICE_DAYS } from "@/lib/paid-expiry";
 import { getWalletSummary } from "@/lib/queries/wallet";
 import { formatDay } from "./format";
 
-/** 상점 상단 지갑: 보유 드립(유료·보너스), 곧 만료될 보너스, 보유 스타 */
+/** 상점 상단 지갑: 보유 드립(유료·보너스), 곧 만료될 크라운, 충전 크라운 유효기간, 보유 스타 */
 export async function WalletCard({ userId }: { userId: string }) {
   const wallet = await getWalletSummary(userId);
+  const paid = wallet.paidValidity;
   return (
     <section className="bg-brand relative overflow-hidden rounded-3xl p-5 text-white shadow-xl shadow-primary/15 sm:p-7">
       <div aria-hidden className="absolute -right-10 -top-16 size-56 rounded-full bg-white/10 blur-2xl" />
@@ -45,6 +47,29 @@ export async function WalletCard({ userId }: { userId: string }) {
             </dd>
           </div>
         </dl>
+
+        {/* 충전 크라운 유효기간: 가장 먼저 끝나는 날, 곧 끝나는 수량, 유효기간이 지난 만료분. 자세한 내용은 충전 탭의 유효기간 표에 있다. */}
+        {(paid.nextExpiry || paid.expired > 0) && (
+          <Link
+            href="/store#paid-validity"
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-black/15 px-3.5 py-2.5 text-sm transition-colors hover:bg-black/25"
+          >
+            <span className="flex items-center gap-1.5 font-medium">
+              <CalendarClock className="size-4" />
+              충전 {POINT_NAME} 유효기간
+              {paid.nextExpiry && <span className="font-bold tabular-nums">{formatDay(paid.nextExpiry)}까지</span>}
+            </span>
+            <span className="flex items-center gap-0.5 text-xs text-white/80">
+              {[
+                paid.expiringSoon > 0 && `${PAID_EXPIRY_NOTICE_DAYS}일 안에 ${paid.expiringSoon.toLocaleString()}개 끝남`,
+                paid.expired > 0 && `유효기간 지난 ${paid.expired.toLocaleString()}개 환불 가능`,
+              ]
+                .filter(Boolean)
+                .join(" · ") || "가장 먼저 끝나는 날"}
+              <ChevronRight className="size-3.5" />
+            </span>
+          </Link>
+        )}
 
         <Link
           href="/me/earnings"

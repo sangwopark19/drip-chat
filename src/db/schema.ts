@@ -1129,7 +1129,7 @@ export const pointLots = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    /** paid | bonus */
+    /** paid | bonus | dev (lib/points.ts LotKind) */
     kind: text("kind").notNull(),
     amount: integer("amount").notNull(),
     remaining: integer("remaining").notNull(),
@@ -1137,11 +1137,19 @@ export const pointLots = pgTable(
     orderId: text("order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
     /** 이 결제로 준 보상(친구 초대 첫 결제 보상)의 주문. 그 주문을 전액 환불하면 남은 만큼 회수한다. order_id와 달리 그 주문의 환불 묶음에는 넣지 않는다 */
     rewardOrderId: text("reward_order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
+    /** 유효기간이 끝나는 때. 유료(paid)는 충전한 날부터 1년(lib/paid-expiry.ts), 보너스는 지급할 때 정한 기간, 없으면 만료 없음 */
     expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }),
+    /** 유효기간이 지나 쓸 수 없게 된 유료 크라운(만료분). 충전한 날부터 5년 안에는 환불 대상이라 지우지 않고 여기로 옮겨 둔다 */
+    expiredRemaining: integer("expired_remaining").notNull().default(0),
+    /** 유료 크라운 유효기간이 끝나기 30일 전 안내를 보낸 때(한 번만 보낸다). 유효기간을 늘리면 비운다 */
+    expiryNotifiedAt: timestamp("expiry_notified_at", { withTimezone: true, precision: 3 }),
+    /** 환불 신청 기간(충전한 날부터 5년)이 끝나 만료분이 소멸한 때. expired_remaining에는 소멸한 수량이 그대로 남는다 */
+    lapsedAt: timestamp("lapsed_at", { withTimezone: true, precision: 3 }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [index("point_lots_user_idx").on(t.userId, t.remaining), index("point_lots_expiry_idx").on(t.expiresAt), index("point_lots_order_idx").on(t.orderId).where(sql`order_id is not null`),
     index("point_lots_reward_order_idx").on(t.rewardOrderId).where(sql`reward_order_id is not null`),
+    index("point_lots_expired_idx").on(t.userId).where(sql`expired_remaining > 0`),
   ],
 ).enableRLS();
 
@@ -1266,13 +1274,15 @@ export const orderRefunds = pgTable(
     orderId: text("order_id").notNull().references(() => orders.id),
     adminId: text("admin_id").references(() => user.id, { onDelete: "set null" }),
     reason: text("reason").notNull(),
-    mode: text("mode").notNull().$type<"withdrawal" | "service_error">(),
+    /** expired: 유효기간이 지난 유료 크라운(만료분) 환불. 환불 대상 금액의 90%를 돌려준다 */
+    mode: text("mode").notNull().$type<"withdrawal" | "service_error" | "expired">(),
     status: text("status").notNull().$type<"pending" | "completed" | "failed">(),
     previousAmount: integer("previous_amount").notNull(),
     amount: integer("amount").notNull(),
     fee: integer("fee").notNull(),
     // late: 환불 결과를 기다리는 동안 실패한 답변에서 돌아와 이 요청에 묶어 둔 몫(보류 해제 때 함께 돌려준다)
-    lots: jsonb("lots").notNull().$type<{ id: string; kind: string; take: number; late?: boolean }[]>(),
+    // expired: 묶음의 남은 수량이 아니라 만료분(expired_remaining)에서 뺀 몫. 잔액에는 이미 없어서 지갑 합계를 건드리지 않는다
+    lots: jsonb("lots").notNull().$type<{ id: string; kind: string; take: number; late?: boolean; expired?: boolean }[]>(),
     passId: uuid("pass_id"),
     result: text("result"),
     ...timestamps,
