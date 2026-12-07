@@ -1,11 +1,12 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { num, percent } from "@/components/admin/format";
+import { formatDay, num, percent } from "@/components/admin/format";
 import { AdminHeader, AdminSection, AdminSkeleton, EmptyState, StatCard, TableFrame } from "@/components/admin/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { POINT_NAME, STAR_NAME } from "@/lib/config";
 import { adminConversationLengths, adminDashboard, COMPLETION_ANSWERS, CONVERSATION_MILESTONES } from "@/lib/queries/admin";
+import { REFUND_DUE_BUSINESS_DAYS, refundDueAt } from "@/lib/refund-policy";
 import { requireAdmin } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -34,7 +35,7 @@ async function Dashboard() {
   return (
     <>
       <AdminSection title="처리 대기">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-7">
           <StatCard
             label="피드백 답변 대기"
             value={num(pending.feedback)}
@@ -66,6 +67,17 @@ async function Dashboard() {
             value={num(pending.tagRequests)}
             href="/admin/tags"
             tone={pending.tagRequests ? "warn" : "default"}
+          />
+          <StatCard
+            label="환불 신청 대기"
+            value={num(pending.refundRequests)}
+            sub={
+              pending.refundRequestOldest
+                ? `${formatDay(refundDueAt(pending.refundRequestOldest))}까지 처리`
+                : `받은 날부터 ${REFUND_DUE_BUSINESS_DAYS}영업일 안`
+            }
+            href="/admin/orders?status=refund_requested"
+            tone={pending.refundRequests ? "warn" : "default"}
           />
           <StatCard
             label="환불 확인 중"
