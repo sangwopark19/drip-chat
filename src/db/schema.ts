@@ -1285,6 +1285,46 @@ export const orderRefunds = pgTable(
 
 export type OrderRefund = typeof orderRefunds.$inferSelect;
 
+/**
+ * 회원이 상점 결제 내역에서 낸 환불 신청. 신청만 기록하고 재화는 묶지 않는다.
+ * 실제 카드 취소는 관리자가 환불 관리에서 처리할 때(order_refunds) 실행하고, 그때 이 신청을 완료로 닫는다(lib/refund-requests.ts).
+ */
+export const refundRequests = pgTable(
+  "refund_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: text("order_id").notNull().references(() => orders.id),
+    /** 탈퇴해도 신청 기록은 남긴다 (사용자 연결만 끊는다) */
+    userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    /** requested 접수 | completed 환불 완료 | rejected 반려 | canceled 회원이 취소 */
+    status: text("status").notNull().default("requested").$type<"requested" | "completed" | "rejected" | "canceled">(),
+    /** 환불을 신청한 충전 크라운 수 (이용권은 0) */
+    crowns: integer("crowns").notNull(),
+    /** 회원이 적은 사유 (선택) */
+    reason: text("reason").notNull().default(""),
+    /** 신청할 때 보여 준 예상 환불 금액·수수료·회수할 충전 보너스. 확정 금액은 처리할 때 남은 크라운으로 다시 계산한다 */
+    quotedAmount: integer("quoted_amount").notNull(),
+    quotedFee: integer("quoted_fee").notNull(),
+    quotedBonus: integer("quoted_bonus").notNull(),
+    /** 반려할 때 회원에게 보여 주는 답변 */
+    reply: text("reply").notNull().default(""),
+    handledBy: text("handled_by").references(() => user.id, { onDelete: "set null" }),
+    handledAt: timestamp("handled_at", { withTimezone: true, precision: 3 }),
+    /** 이 신청을 처리한 환불(order_refunds.id) */
+    refundId: uuid("refund_id"),
+    ...timestamps,
+  },
+  (t) => [
+    index("refund_requests_order_idx").on(t.orderId, t.createdAt),
+    index("refund_requests_user_idx").on(t.userId, t.createdAt),
+    // 처리 대기 목록(관리자)과 '주문마다 열린 신청은 하나'
+    index("refund_requests_open_list_idx").on(t.createdAt).where(sql`status = 'requested'`),
+    uniqueIndex("refund_requests_open_idx").on(t.orderId).where(sql`status = 'requested'`),
+  ],
+).enableRLS();
+
+export type RefundRequest = typeof refundRequests.$inferSelect;
+
 /** 보유 패스 (무제한 이용권·출석 플러스·메모리+) */
 export const userPasses = pgTable(
   "user_passes",

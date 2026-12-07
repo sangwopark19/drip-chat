@@ -31,15 +31,6 @@ export const OVERHAUL_EFFECTIVE_DATE = "2026-12-07";
 /** 시행일 전에 가입한 회원·제작자가 이번 개정에 동의하지 않을 때 쓸 수 있는 기간(시행일부터, 일) */
 export const OVERHAUL_OPT_OUT_DAYS = 30;
 
-/**
- * AI 이미지 표시 방법 문장(약관 '서비스의 제공', 캐릭터 제작 정책 '저작권과 초상권')의 시행일.
- * 회사가 하는 일을 더하는 변경(회원에게 불리하거나 중요한 변경이 아님)이라 약관대로 시행일 7일 전부터 공지사항에 올린다.
- * 공지를 올린 날 + 7일 이후여야 한다. 공지가 2026-12-14보다 늦어지면 이 날짜도 같이 뒤로 옮긴다.
- * 문서 전체 시행일(OVERHAUL_EFFECTIVE_DATE)은 옮기지 않고 부칙(addenda)에 이 문장만 따로 적는다.
- * 전체 시행일을 옮기면 부칙의 '시행일 전 가입·충전' 기준과 시행 전 안내가 함께 움직인다.
- */
-export const AI_IMAGE_DISCLOSURE_EFFECTIVE_DATE = "2026-12-21";
-
 /** "2026년 11월 3일" (시간대와 무관하게 문자열에서 바로 만든다) */
 export function effectiveDateLabel(date = POLICY_EFFECTIVE_DATE) {
   const [y, m, d] = date.split("-").map(Number);

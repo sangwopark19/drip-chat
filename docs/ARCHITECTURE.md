@@ -40,6 +40,8 @@ src/
     points.ts          드립 지갑 (paid/bonus 묶음)
     passes.ts          이용권
     payments.ts        주문·결제·자동 충전
+    order-refunds.ts   관리자 결제 환불(카드 취소·재화 회수·결과 대사), refund-policy.ts 환불 금액·기한 계산
+    refund-requests.ts 회원의 앱 안 환불 신청(접수·취소·반려, 카드 취소는 관리자 환불에서)
     firstpay.ts        KPN 퍼스트페이 결제창 URL·승인·망취소, 정기결제(빌키) 등록 창·승인·취소·삭제 API
     billing-cards.ts   자동 충전 카드(빌키) 등록 결과 처리·교체·삭제
     notifications.ts   알림
@@ -50,6 +52,7 @@ src/
     ai-image-label.ts  AI 이미지 화면 표시·내려받기 안내 문구
     ai-image-backfill.ts  이미 저장된 AI 이미지에 메타데이터를 넣는 보정 (스크립트·테스트 전용)
     moderation.ts      신고 사유·정지·차단
+    suspension-notice.ts 이용 정지 통지 문구(메일·알림: 사유·기간·이의신청 방법)
     rate-limit.ts      DB 기반 요청 제한
     settings.ts        운영 설정(app_settings)
     config.ts          운영 상수 (1드립 ≈ 1원 기준)
@@ -119,7 +122,7 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
   - 화면: 대화의 장면 이미지 아래와 AI 이미지 화면의 결과 위·크게 보기에 'AI 생성'을 글로 보여 준다(`components/common/ai-image-notice.tsx`, 문구는 `lib/ai-image-label.ts`). 대화 크게 보기는 생성 기록이 있거나 주소가 `gen/<사용자>/`인 그림에만 붙인다(`isAiImageUrl`).
   - 내려받기: 메타데이터는 눈에 보이지 않아 시행령이 '1회 이상 안내 문구'를 함께 요구하므로, 「저장」·「내려받기」를 누르는 순간 안내 문구를 띄운다(가이드라인: 비가시적 방법은 다운로드 시 안내).
   - 그림 위 워터마크를 쓰지 않는 근거: 실제와 구분하기 어려운 결과물(법 제31조제3항)이 아닌 일반 생성물은 기계가 판독할 수 있는 방법으로 표시할 수 있고, 그림체 6종(`lib/image-styles.ts`)이 모두 일러스트다. 실사풍 모델·그림체를 열면 이 전제가 깨지므로 그때는 눈에 보이는 표시를 다시 검토한다.
-  - 약관: 이용약관 '서비스의 제공'과 캐릭터 제작 정책 '저작권과 초상권'에 표시 방법을 적었다. 이 문장만 부칙으로 `AI_IMAGE_DISCLOSURE_EFFECTIVE_DATE`부터 시행한다(절차는 `docs/DEPLOYMENT.md` '약관에 적은 운영 기한').
+  - 약관: 이용약관 '서비스의 제공'과 캐릭터 제작 정책 '저작권과 초상권'에 표시 방법을 적었다. 오픈 베타 전이라 공지 기간 없이 반영한 날부터 시행한다(`docs/DEPLOYMENT.md` '약관에 적은 운영 기한').
   - 이미 있던 이미지: 이 기능 전에 만든 `gen/<사용자>/` 파일은 `scripts/ops/backfill-ai-image-metadata.ts`(`lib/ai-image-backfill.ts`)로 넣는다. 저장소의 `gen/`을 사용자 폴더까지 훑어 표시가 없는 파일만 받고, 넣은 파일을 다시 풀어 원본과 픽셀이 같은지 확인한 뒤 같은 키·같은 content-type으로 다시 올린다. 기본은 대상 수·형식별 수·넣을 수 없는 파일만 보여 주는 미리보기이고 `--apply`를 줘야 쓴다(원격 저장소는 `--remote`도 함께). 쓰기 전에 원본을 백업 폴더에 남기고 `--restore`로 되돌린다. 표시가 있는 파일은 건너뛰어 다시 돌려도 결과가 같다. 운영 실행 절차는 `docs/DEPLOYMENT.md` '운영 값 반영'.
   - 시드·견본 이미지(`public/seed/`, `public/images/ai-style`·`onboarding`·`preference`)에도 같은 표시가 들어 있다. 이미 있던 215개는 위 스크립트의 `--dir`로 넣어 저장소에 올렸고, `pnpm art:generate`·`pnpm art:styles`는 저장할 때 넣는다(`scripts/art/mark.ts`). `lib/ai-image-backfill.test.ts`가 이 파일들에 표시가 있는지 확인한다.
   - 표시가 없는 이미지: 기기에서 올린 이미지(`u/`, 만든 방법을 알 수 없음), 피드백 화면의 편지 그림(`public/images/feedback/envelope.webp`, 만든 방법 기록이 없음). 공개 프로필·홈 카드에는 표시를 붙이지 않는다.

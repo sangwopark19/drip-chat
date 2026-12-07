@@ -59,7 +59,7 @@ async function PointsView({ userId, filter }: { userId: string; filter: HistoryF
 async function OrdersView({ userId }: { userId: string }) {
   const items = await getOrders(userId, 50);
   return (
-    <StoreSection title="결제 내역" description="최근 50건 · 충전과 이용권 결제를 모두 보여 드려요.">
+    <StoreSection title="결제 내역" description="최근 50건 · 충전과 이용권 결제를 모두 보여 드려요. 남은 충전분은 결제마다 환불을 신청할 수 있어요.">
       <OrderList items={items} />
     </StoreSection>
   );

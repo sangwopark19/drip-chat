@@ -23,6 +23,7 @@ import {
   messages,
   notices,
   orderRefunds,
+  refundRequests,
   orders,
   payoutRequests,
   pointTransactions,
@@ -43,6 +44,7 @@ import { adultExpiresAtSql, adultValidSql } from "@/lib/identity/sql";
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
 import { TEST_ORDER_PROVIDERS } from "@/lib/payments";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
+import { refundDueAt } from "@/lib/refund-policy";
 import { getSetting, type SettingKey } from "@/lib/settings";
 
 /*
@@ -268,7 +270,7 @@ export async function adminConversationLengths() {
 /** 처리 대기 건수 (대시보드·내비 배지) */
 export async function adminPendingCounts() {
   await connection();
-  const [r, c, p, tr, feedback, refunds] = await Promise.all([
+  const [r, c, p, tr, feedback, refunds, refundAsks] = await Promise.all([
     db
       .select({
         reports: sql<number>`count(*)::int`,
@@ -288,6 +290,8 @@ export async function adminPendingCounts() {
     db.select({ value: count() }).from(feedbackThreads).where(eq(feedbackThreads.status, "waiting")),
     // 결제사 결과를 모르는 환불은 그 주문의 재화를 보류하고 있어 관리자가 확인해야 끝난다.
     db.select({ value: count() }).from(orderRefunds).where(eq(orderRefunds.status, "pending")),
+    // 회원이 앱에서 낸 환불 신청: 받은 날부터 3영업일 안에 환불해야 한다(이용약관).
+    db.select({ value: count(), oldest: sql<Date | null>`min(${refundRequests.createdAt})`.mapWith(refundRequests.createdAt) }).from(refundRequests).where(eq(refundRequests.status, "requested")),
   ]);
   return {
     reports: r[0]?.reports ?? 0,
@@ -298,6 +302,9 @@ export async function adminPendingCounts() {
     tagRequests: tr[0]?.value ?? 0,
     feedback: feedback[0]?.value ?? 0,
     refunds: refunds[0]?.value ?? 0,
+    refundRequests: refundAsks[0]?.value ?? 0,
+    /** 가장 오래된 환불 신청을 받은 때 (처리 기한 표시용) */
+    refundRequestOldest: refundAsks[0]?.oldest ?? null,
   };
 }
 
@@ -1096,7 +1103,7 @@ export async function adminPayouts(status: PayoutStatus, page: number) {
 
 // ── 주문 ────────────────────────────────────────────────────────────────
 
-export const ORDER_STATUSES = ["all", "pending", "paid", "partial", "refund_pending", "failed", "canceled"] as const;
+export const ORDER_STATUSES = ["all", "pending", "paid", "partial", "refund_requested", "refund_pending", "failed", "canceled"] as const;
 export type OrderStatusFilter = (typeof ORDER_STATUSES)[number];
 export const ORDER_PROVIDERS = ["all", "firstpay", "firstpay_test", "toss", "mock"] as const;
 export type OrderProviderFilter = (typeof ORDER_PROVIDERS)[number];
@@ -1104,10 +1111,13 @@ export type OrderProviderFilter = (typeof ORDER_PROVIDERS)[number];
 export async function adminOrders(opts: { q: string; status: OrderStatusFilter; provider: OrderProviderFilter; page: number }) {
   await connection();
   const refundPending = sql<boolean>`exists(select 1 from ${orderRefunds} where ${orderRefunds.orderId} = ${orders.id} and ${orderRefunds.status} = 'pending')`;
+  // 회원이 앱에서 환불을 신청해 처리를 기다리는 주문
+  const refundRequested = sql<boolean>`exists(select 1 from ${refundRequests} where ${refundRequests.orderId} = ${orders.id} and ${refundRequests.status} = 'requested')`;
   const statusFilters = {
     all: undefined,
     partial: and(eq(orders.status, "paid"), gt(orders.refundedAmount, 0)),
     paid: and(eq(orders.status, "paid"), eq(orders.refundedAmount, 0)),
+    refund_requested: refundRequested,
     refund_pending: refundPending,
     pending: eq(orders.status, "pending"),
     failed: eq(orders.status, "failed"),
@@ -1135,6 +1145,7 @@ export async function adminOrders(opts: { q: string; status: OrderStatusFilter; 
         amount: orders.amount,
         refundedAmount: orders.refundedAmount,
         refundPending,
+        refundRequested,
         status: orders.status,
         provider: orders.provider,
         method: orders.method,
@@ -1161,6 +1172,38 @@ export async function adminOrders(opts: { q: string; status: OrderStatusFilter; 
       .where(where),
   ]);
   return { ...paged(rows, opts.page), totals: totals[0] ?? { count: 0, paidAmount: 0, paidCount: 0 } };
+}
+
+/** 회원이 앱에서 낸 환불 신청 중 처리 대기(오래된 것부터). 받은 날부터 3영업일 안에 환불한다 */
+export async function adminRefundQueue(limit = 50) {
+  await connection();
+  const rows = await db
+    .select({
+      id: refundRequests.id,
+      orderId: refundRequests.orderId,
+      crowns: refundRequests.crowns,
+      reason: refundRequests.reason,
+      quotedAmount: refundRequests.quotedAmount,
+      quotedFee: refundRequests.quotedFee,
+      createdAt: refundRequests.createdAt,
+      orderName: orders.orderName,
+      kind: orders.kind,
+      amount: orders.amount,
+      userId: orders.userId,
+      userName: user.name,
+      userEmail: user.email,
+    })
+    .from(refundRequests)
+    .innerJoin(orders, eq(orders.id, refundRequests.orderId))
+    .leftJoin(user, eq(user.id, orders.userId))
+    .where(eq(refundRequests.status, "requested"))
+    .orderBy(asc(refundRequests.createdAt))
+    .limit(limit);
+  const now = Date.now();
+  return rows.map((r) => {
+    const due = refundDueAt(r.createdAt);
+    return { ...r, due, overdue: +due < now };
+  });
 }
 
 // ── 답변 평가 ───────────────────────────────────────────────────────────

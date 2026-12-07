@@ -1,7 +1,10 @@
 import { RefreshCw } from "lucide-react";
+import { companyEmail } from "@/components/legal/company";
 import type { getOrders } from "@/lib/queries/wallet";
+import { refundDueAt } from "@/lib/refund-policy";
 import { cn } from "@/lib/utils";
-import { formatDateTime, won } from "./format";
+import { formatDateTime, formatMonthDay, won } from "./format";
+import { CancelRefundRequestButton, RefundRequestButton } from "./refund-request";
 
 type OrderRow = Awaited<ReturnType<typeof getOrders>>[number];
 
@@ -17,14 +20,20 @@ export function OrderList({ items }: { items: OrderRow[] }) {
   if (items.length === 0) {
     return <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">아직 결제 내역이 없어요.</p>;
   }
+  const contactEmail = companyEmail();
   return (
     <ul className="divide-y divide-border/70 rounded-2xl border border-border/70">
       {items.map((o) => {
         // 결제창을 닫고 떠난 주문은 오래 대기 상태로 남는다.
         const status = o.stale ? { label: "미완료", className: "bg-muted text-muted-foreground" } : (STATUS[o.status === "paid" && o.refundedAmount > 0 ? "partial" : o.status] ?? STATUS.pending);
         const method = o.provider === "mock" ? "모의 결제" : (o.method ?? "카드");
+        // 환불 신청: 결제가 끝났고 돌려받을 금액이 남은 주문에서만 받는다. 신청해 둔 주문은 접수 상태와 처리 기한을 보여 준다.
+        const refundable = o.status === "paid" && o.amount > o.refundedAmount;
+        const request = o.refundRequest;
+        const requested = refundable && request?.status === "requested" ? request : null;
+        const rejected = refundable && request?.status === "rejected" ? request : null;
         return (
-          <li key={o.id} className="flex items-center gap-3 px-4 py-3">
+          <li key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                 <span className="truncate">{o.orderName}</span>
@@ -41,8 +50,21 @@ export function OrderList({ items }: { items: OrderRow[] }) {
               </p>
               {o.refundedAmount > 0 && <p className="text-xs text-muted-foreground">환불 {won(o.refundedAmount)} · 실결제 {won(o.amount - o.refundedAmount)}</p>}
               {o.status === "failed" && o.failReason && <p className="truncate text-[11px] text-rose-400/80">{o.failReason}</p>}
+              {requested && (
+                <p className="text-xs text-primary">
+                  환불 신청 접수 · 예상 {won(requested.quotedAmount)} · {formatMonthDay(refundDueAt(requested.createdAt))}까지 처리해 드려요
+                </p>
+              )}
+              {rejected && <p className="text-xs text-muted-foreground">환불 신청 반려 · {rejected.reply}</p>}
             </div>
-            <span className="shrink-0 text-sm font-semibold tabular-nums">{won(o.amount)}</span>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              <span className="text-sm font-semibold tabular-nums">{won(o.amount)}</span>
+              {requested ? (
+                <CancelRefundRequestButton id={requested.id} />
+              ) : (
+                refundable && <RefundRequestButton orderId={o.id} contactEmail={contactEmail} again={!!rejected} />
+              )}
+            </div>
           </li>
         );
       })}
