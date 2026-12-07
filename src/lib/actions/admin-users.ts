@@ -14,7 +14,7 @@ import { grantPromotionRewards } from "@/lib/club";
 import { CLUB_TIERS, tierIndex, tierInfo, type ClubTierId } from "@/lib/club-tiers";
 import { realPaymentsOpen } from "@/lib/payments";
 import { grantPoints, InsufficientPointsError, LOT_KIND_LABEL, spendPoints } from "@/lib/points";
-import { suspendAccount } from "./admin-core";
+import { suspendAccount, type Suspended } from "./admin-core";
 import { currentAdmin, firstIssue, logAdminAction, NOT_ADMIN } from "./admin-guard";
 import { fail, ok, type ActionResult } from "./result";
 
@@ -252,7 +252,7 @@ export async function setCreatorGrade(targetId: string, grade: string): Promise<
 
 // ── 이용 정지 ───────────────────────────────────────────────────────────
 
-export async function suspendUser(targetId: string, days: number, why: string): Promise<ActionResult<{ until: Date }>> {
+export async function suspendUser(targetId: string, days: number, why: string): Promise<ActionResult<Suspended>> {
   const admin = await currentAdmin();
   if (!admin) return fail(NOT_ADMIN);
   const result = await suspendAccount(admin.id, { targetId, days, reason: why });

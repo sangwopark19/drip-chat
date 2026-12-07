@@ -9,7 +9,7 @@ import { APP_NAME } from "@/lib/config";
 
 export const mailEnabled = () => Boolean(process.env.RESEND_API_KEY);
 
-/** footer: 맨 아래 안내를 바꾼다(광고성 메일의 수신 거부 안내 등). 없으면 '본인이 요청하지 않았다면…' */
+/** body의 줄바꿈은 그대로 줄을 나눈다. footer: 맨 아래 안내를 바꾼다(광고성 메일의 수신 거부 안내 등). 없으면 '본인이 요청하지 않았다면…' */
 type Mail = { to: string; subject: string; heading: string; body: string; actionLabel: string; actionUrl: string; footer?: string };
 
 function escapeHtml(s: string) {
@@ -22,7 +22,7 @@ function render(mail: Mail) {
 <table role="presentation" width="100%" style="max-width:480px;background:#ffffff;border-radius:16px;padding:32px">
 <tr><td style="font-size:18px;font-weight:700;color:#7c3aed">${APP_NAME}</td></tr>
 <tr><td style="padding-top:20px;font-size:20px;font-weight:700;color:#17171b">${escapeHtml(mail.heading)}</td></tr>
-<tr><td style="padding-top:12px;font-size:15px;line-height:1.6;color:#3f3f46">${escapeHtml(mail.body)}</td></tr>
+<tr><td style="padding-top:12px;font-size:15px;line-height:1.6;color:#3f3f46">${escapeHtml(mail.body).replaceAll("\n", "<br>")}</td></tr>
 <tr><td style="padding-top:24px"><a href="${escapeHtml(mail.actionUrl)}" style="display:inline-block;background:#7c3aed;color:#fff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:10px">${escapeHtml(mail.actionLabel)}</a></td></tr>
 <tr><td style="padding-top:24px;font-size:12px;line-height:1.6;color:#71717a">버튼이 동작하지 않으면 아래 주소를 브라우저에 붙여 넣으세요.<br>${escapeHtml(mail.actionUrl)}<br><br>${escapeHtml(mail.footer ?? "본인이 요청하지 않았다면 이 메일을 무시해 주세요.")}</td></tr>
 </table></td></tr></table></body></html>`;

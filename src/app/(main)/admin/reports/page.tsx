@@ -184,7 +184,7 @@ function ReportCard({ group: g, open }: { group: ReportGroup; open: boolean }) {
             <SuspendButton
               action={reportSuspendAuthor.bind(null, t, g.targetId)}
               variant="outline"
-              description="작성자를 정지하고 모든 기기에서 로그아웃시켜요. 신고는 조치 완료로 닫혀요."
+              description="작성자를 정지하고 모든 기기에서 로그아웃시켜요. 사유는 회원에게 메일로 전달되고, 신고는 조치 완료로 닫혀요."
             >
               <Ban /> {t === "user" ? "사용자 정지" : "작성자 정지"}
             </SuspendButton>

@@ -7,6 +7,27 @@ export const REFUND_FEE_MIN = 1000;
 /** 유효기간이 지난 유료 크라운을 환불할 때 돌려주는 비율(남은 금액 대비, 신유형 상품권 표준약관과 같은 값). 이용약관 '유료 서비스와 크라운'과 결제 유의사항이 이 값을 쓴다 */
 export const EXPIRED_REFUND_RATE = 0.9;
 
+/** 청약철회·환불 신청을 받은 날부터 환불까지의 기한(영업일). 이용약관 '청약철회와 환불'과 결제 유의사항이 이 값을 쓴다 */
+export const REFUND_DUE_BUSINESS_DAYS = 3;
+
+const KST_OFFSET_MS = 9 * 3_600_000;
+
+/**
+ * 환불 처리 기한: 신청을 받은 다음 날부터 영업일(월~금)을 세어 days번째 날이 끝나는 때(한국 시간).
+ * 공휴일은 영업일로 세므로 공휴일이 낀 주에는 실제 기한보다 이르게 나온다(늦게 나오지는 않는다).
+ */
+export function refundDueAt(requestedAt: Date, days = REFUND_DUE_BUSINESS_DAYS) {
+  // 한국 날짜를 UTC 달력으로 옮겨서 센다.
+  const day = new Date(+requestedAt + KST_OFFSET_MS);
+  day.setUTCHours(0, 0, 0, 0);
+  for (let left = days; left > 0; ) {
+    day.setUTCDate(day.getUTCDate() + 1);
+    const weekday = day.getUTCDay();
+    if (weekday !== 0 && weekday !== 6) left--;
+  }
+  return new Date(+day + 86_400_000 - 1 - KST_OFFSET_MS);
+}
+
 export type RefundMode = "withdrawal" | "service_error";
 
 export type RefundTerms = {
@@ -16,6 +37,7 @@ export type RefundTerms = {
   originalCrowns: number;
   crownsLeft: number;
   bonusLeft: number;
+  /** 결제 7일 이내인지. 회원이 앱에서 낸 환불 신청이 열려 있으면 신청한 때를 기준으로 본다(처리가 늦어져도 수수료가 붙지 않는다) */
   withinWeek: boolean;
   passStarted: boolean;
   blocked: string | null;
