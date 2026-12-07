@@ -1,5 +1,6 @@
 import { ChevronDown, Info } from "lucide-react";
 import { companyEmail } from "@/components/legal/company";
+import { legacyPaidPointNote } from "@/components/legal/policies/paid-validity";
 import { APP_NAME, PAID_POINT_CLAIM_YEARS, PAID_POINT_VALID_YEARS, POINT_NAME } from "@/lib/config";
 import { EXPIRED_REFUND_RATE, REFUND_FEE_MIN, REFUND_FEE_RATE } from "@/lib/refund-policy";
 import { cn } from "@/lib/utils";
@@ -7,6 +8,7 @@ import { cn } from "@/lib/utils";
 const NOTES = [
   `1${POINT_NAME}은 약 1원의 가치로, ${APP_NAME} 안의 채팅·이미지 생성·음성 듣기 등에만 쓸 수 있어요. 현금으로 바꾸거나 다른 사람에게 넘길 수 없어요.`,
   `충전 ${POINT_NAME}은 결제하면 바로 들어오고, 충전한 날부터 ${PAID_POINT_VALID_YEARS}년 동안 쓸 수 있어요. 유효기간이 끝나기 30일 전에 알려 드리고, 끝나기 전에 요청하면 ${PAID_POINT_VALID_YEARS}년씩 연장해 드려요(충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년까지).`,
+  legacyPaidPointNote(POINT_NAME),
   `유효기간이 지난 충전 ${POINT_NAME}도 충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년 안에는 남은 금액의 ${Math.round(EXPIRED_REFUND_RATE * 100)}%를 환불받을 수 있어요.`,
   "결제일로부터 7일 이내이고 사용하지 않은 충전분에 한해 청약철회(결제 취소)를 요청할 수 있어요. 일부를 사용했다면 남은 충전분만 취소할 수 있어요.",
   `7일이 지난 뒤에도 남은 충전분은 환불을 신청할 수 있어요. 이때는 환불할 금액의 ${Math.round(REFUND_FEE_RATE * 100)}%(최소 ${REFUND_FEE_MIN.toLocaleString()}원)를 빼고 돌려드려요.`,
