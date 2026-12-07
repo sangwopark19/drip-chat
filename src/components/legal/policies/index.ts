@@ -9,6 +9,7 @@ import type { Policy } from "./types";
 import { youth } from "./youth";
 
 export { effectiveDateLabel, POLICY_EFFECTIVE_DATE } from "./types";
+export { findPreviousPolicy, PREVIOUS_POLICY_SLUGS } from "./previous";
 export type { Policy, PolicyBlock, PolicySection, PolicyTable } from "./types";
 
 /** /policy/[slug] 순서 그대로 목록·푸터에 쓴다 */
