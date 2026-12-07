@@ -40,6 +40,8 @@ src/
     points.ts          드립 지갑 (paid/bonus 묶음)
     passes.ts          이용권
     payments.ts        주문·결제·자동 충전
+    order-refunds.ts   관리자 결제 환불(카드 취소·재화 회수·결과 대사), refund-policy.ts 환불 금액·기한 계산
+    refund-requests.ts 회원의 앱 안 환불 신청(접수·취소·반려, 카드 취소는 관리자 환불에서)
     firstpay.ts        KPN 퍼스트페이 결제창 URL·승인·망취소, 정기결제(빌키) 등록 창·승인·취소·삭제 API
     billing-cards.ts   자동 충전 카드(빌키) 등록 결과 처리·교체·삭제
     notifications.ts   알림
@@ -47,6 +49,7 @@ src/
     creator.ts         제작자 등급·스타·일일 정산
     images.ts          AI 이미지 생성 공통 로직
     moderation.ts      신고 사유·정지·차단
+    suspension-notice.ts 이용 정지 통지 문구(메일·알림: 사유·기간·이의신청 방법)
     rate-limit.ts      DB 기반 요청 제한
     settings.ts        운영 설정(app_settings)
     config.ts          운영 상수 (1드립 ≈ 1원 기준)

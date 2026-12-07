@@ -84,9 +84,11 @@ export const VISIBILITY_LABEL: Record<string, string> = { public: "전체 공개
 export const REVIEW_LABEL: Record<string, string> = { pending: "심사 대기", approved: "승인", rejected: "반려" };
 export const CHARACTER_STATUS_LABEL: Record<string, string> = { draft: "임시 저장", published: "공개됨", withdrawn: "제작자 탈퇴 대기", deleted: "삭제됨" };
 
-/** 이용 정지 기간(일). 36500은 영구 정지로 표시한다 */
-export const SUSPEND_DAYS = [1, 3, 7, 30, 90, 365, 36_500] as const;
-export const suspendDaysLabel = (days: number) => (days >= 36_500 ? "영구" : `${days}일`);
+/** 영구 정지로 취급하는 기간(일) */
+export const PERMANENT_SUSPEND_DAYS = 36_500;
+/** 이용 정지 기간(일). 마지막 값은 영구 정지로 표시한다 */
+export const SUSPEND_DAYS = [1, 3, 7, 30, 90, 365, PERMANENT_SUSPEND_DAYS] as const;
+export const suspendDaysLabel = (days: number) => (days >= PERMANENT_SUSPEND_DAYS ? "영구" : `${days}일`);
 
 /** 이용 정지 사유 유형 */
 export const SUSPEND_REASONS = [
@@ -104,7 +106,7 @@ const FEEDBACK_REASON_LABEL: Record<string, string> = {
 };
 export const feedbackReasonLabel = (code: string) => FEEDBACK_REASON_LABEL[code] ?? code;
 
-export const ORDER_STATUS_LABEL: Record<string, string> = { pending: "결제 대기", paid: "결제 완료", partial: "부분 환불", refund_pending: "환불 확인 중", failed: "실패", canceled: "취소" };
+export const ORDER_STATUS_LABEL: Record<string, string> = { pending: "결제 대기", paid: "결제 완료", partial: "부분 환불", refund_requested: "환불 신청", refund_pending: "환불 확인 중", failed: "실패", canceled: "취소" };
 export const ORDER_PROVIDER_LABEL: Record<string, string> = {
   firstpay: "KPN 퍼스트페이",
   firstpay_test: "KPN 퍼스트페이(테스트)",

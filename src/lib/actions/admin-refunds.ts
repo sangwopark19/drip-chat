@@ -6,6 +6,7 @@ import type { OrderRefund } from "@/db/schema";
 import { FirstPayError } from "@/lib/firstpay";
 import { reconcileOrderRefund, submitOrderRefund } from "@/lib/order-refunds";
 import { RefundError } from "@/lib/refund-policy";
+import { rejectRefundRequest } from "@/lib/refund-requests";
 import { currentAdmin, firstIssue, NOT_ADMIN } from "./admin-guard";
 import { fail, ok, type ActionResult } from "./result";
 
@@ -57,4 +58,26 @@ export async function checkAdminRefund(input: z.input<typeof reconcileSchema>) {
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const { id, decision, note } = parsed.data;
   return run(() => reconcileOrderRefund(id, admin.id, decision, note));
+}
+
+const rejectSchema = z.object({
+  id: z.uuid(),
+  reply: z.string().trim().min(1, "반려 사유를 입력하세요.").max(200, "사유는 200자까지 입력할 수 있어요."),
+});
+
+/** 회원이 앱에서 낸 환불 신청을 반려한다. 사유는 회원에게 알림으로 전달된다. */
+export async function rejectAdminRefundRequest(input: z.input<typeof rejectSchema>): Promise<ActionResult> {
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
+  const parsed = rejectSchema.safeParse(input);
+  if (!parsed.success) return fail(firstIssue(parsed.error));
+  try {
+    await rejectRefundRequest(admin.id, parsed.data.id, parsed.data.reply);
+  } catch (error) {
+    if (error instanceof RefundError) return fail(error.message);
+    console.error("[admin:refund-request]", error instanceof Error ? `${error.name}: ${error.message}` : "unknown error");
+    return fail("반려하지 못했어요. 주문을 새로고침해 신청 상태를 확인하세요.");
+  }
+  refresh();
+  return ok(undefined);
 }

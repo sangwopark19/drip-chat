@@ -6,8 +6,9 @@ import { characters, comments, imageGenerations, postComments, posts, reports, s
 import { REPORT_TARGET_LABEL, type ReportTarget } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
 import { queueStorageDeletion } from "@/lib/storage-cleanup";
+import { sendSuspensionNotice } from "@/lib/suspension";
 import { DAY_MS, firstIssue, logAdminAction } from "./admin-guard";
-import { MODERATION_LABEL } from "./admin-options";
+import { MODERATION_LABEL, PERMANENT_SUSPEND_DAYS } from "./admin-options";
 import { fail, ok, type ActionResult } from "./result";
 
 /*
@@ -19,22 +20,25 @@ type Admin = { id: string; name: string };
 
 // ── 이용 정지 ───────────────────────────────────────────────────────────
 
-/** 영구 정지로 취급하는 기간(일) */
-export const PERMANENT_SUSPEND_DAYS = 36_500;
-
 const suspendSchema = z.object({
   targetId: z.string().trim().min(1).max(100),
   days: z.number().int().min(1).max(PERMANENT_SUSPEND_DAYS),
   reason: z.string().trim().min(1, "정지 사유를 입력하세요").max(200, "사유는 200자 이하로 입력하세요"),
 });
 
-/** 기간·사유를 정해 이용을 정지하고, 로그인 세션을 모두 끊는다. */
-export async function suspendAccount(adminId: string, input: z.input<typeof suspendSchema>): Promise<ActionResult<{ until: Date }>> {
+/** 정지 결과. mailed가 false면 통지 메일이 나가지 않았으니 운영자가 직접 보낸다 */
+export type Suspended = { until: Date; mailed: boolean };
+
+/**
+ * 기간·사유를 정해 이용을 정지하고, 로그인 세션을 모두 끊는다.
+ * 정지한 뒤 사유·기간·이의신청 방법을 가입 메일과 알림으로 알린다(이용약관 '이용 제한'). 통지가 실패해도 정지는 그대로 둔다.
+ */
+export async function suspendAccount(adminId: string, input: z.input<typeof suspendSchema>): Promise<ActionResult<Suspended>> {
   const parsed = suspendSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const { targetId, days, reason } = parsed.data;
   if (targetId === adminId) return fail("본인 계정은 정지할 수 없어요");
-  const [target] = await db.select({ role: user.role }).from(user).where(eq(user.id, targetId));
+  const [target] = await db.select({ role: user.role, email: user.email }).from(user).where(eq(user.id, targetId));
   if (!target) return fail("사용자를 찾을 수 없어요");
   if (target.role === "admin") return fail("관리자 계정은 정지할 수 없어요. 먼저 역할을 일반 사용자로 바꾸세요");
 
@@ -44,7 +48,8 @@ export async function suspendAccount(adminId: string, input: z.input<typeof susp
     // Better Auth 세션을 지워 모든 기기에서 즉시 로그아웃시킨다.
     await tx.delete(session).where(eq(session.userId, targetId));
   });
-  return ok({ until });
+  const mailed = await sendSuspensionNotice(adminId, { targetId, email: target.email, days, reason, until });
+  return ok({ until, mailed });
 }
 
 // ── 신고 처리 ───────────────────────────────────────────────────────────

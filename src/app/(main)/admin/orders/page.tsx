@@ -1,13 +1,26 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { formatDateTime, num } from "@/components/admin/format";
-import { AdminHeader, AdminSkeleton, adminHref, EmptyState, FilterChips, Pager, Pill, SearchBox, TableFrame, UserCell } from "@/components/admin/ui";
+import { formatDateTime, formatDay, num } from "@/components/admin/format";
+import {
+  AdminHeader,
+  AdminSection,
+  AdminSkeleton,
+  adminHref,
+  EmptyState,
+  FilterChips,
+  Pager,
+  Pill,
+  SearchBox,
+  TableFrame,
+  UserCell,
+} from "@/components/admin/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ORDER_KIND_LABEL, ORDER_PROVIDER_LABEL, ORDER_STATUS_LABEL } from "@/lib/actions/admin-options";
 import { firstPayTestMode, paymentProvider } from "@/lib/payments";
 import {
   adminOrders,
+  adminRefundQueue,
   ORDER_PROVIDERS,
   ORDER_STATUSES,
   param,
@@ -16,6 +29,7 @@ import {
   type OrderProviderFilter,
   type OrderStatusFilter,
 } from "@/lib/queries/admin";
+import { REFUND_DUE_BUSINESS_DAYS } from "@/lib/refund-policy";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "주문 조회" };
@@ -26,10 +40,89 @@ export default function AdminOrdersPage(props: PageProps<"/admin/orders">) {
   return (
     <>
       <AdminHeader title="주문" description="충전·이용권 결제를 조회하고 주문별로 환불을 처리해요." />
+      <Suspense fallback={null}>
+        <RefundQueue />
+      </Suspense>
       <Suspense fallback={<AdminSkeleton rows={1} />}>
         <OrderList searchParams={props.searchParams} />
       </Suspense>
     </>
+  );
+}
+
+/** 회원이 상점 결제 내역에서 낸 환불 신청 중 처리 대기. 카드 취소는 주문의 환불 관리에서 실행한다 */
+async function RefundQueue() {
+  await requireAdmin();
+  const queue = await adminRefundQueue();
+  if (queue.length === 0) return null;
+  return (
+    <AdminSection
+      title={`환불 신청 대기 ${num(queue.length)}건`}
+      description={`회원이 앱에서 신청했어요. 받은 날부터 ${REFUND_DUE_BUSINESS_DAYS}영업일 안에 '환불 처리'에서 카드 취소까지 끝내야 해요. 기한은 주말만 빼고 센 날짜라 공휴일이 끼면 실제 기한은 그만큼 뒤예요.`}
+    >
+      <TableFrame>
+        <Table className="min-w-[820px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="px-4">신청</TableHead>
+              <TableHead>처리 기한</TableHead>
+              <TableHead>사용자</TableHead>
+              <TableHead>주문</TableHead>
+              <TableHead>신청 내용</TableHead>
+              <TableHead className="pr-4">처리</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {queue.map((r) => {
+              return (
+                <TableRow key={r.id}>
+                  <TableCell className="px-4 text-xs text-muted-foreground">{formatDateTime(r.createdAt)}</TableCell>
+                  <TableCell>
+                    <Pill tone={r.overdue ? "danger" : "warn"}>
+                      {formatDay(r.due)}
+                      {r.overdue ? " 지남" : " 까지"}
+                    </Pill>
+                  </TableCell>
+                  <TableCell>
+                    {r.userId ? (
+                      <UserCell id={r.userId} name={r.userName ?? ""} email={r.userEmail} />
+                    ) : (
+                      <span className="text-xs text-muted-foreground">탈퇴한 사용자</span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-col">
+                      <span className="font-medium">{r.orderName}</span>
+                      <span className="text-[11px] text-muted-foreground">
+                        {ORDER_KIND_LABEL[r.kind] ?? r.kind} · 결제 {num(r.amount)}원
+                      </span>
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex max-w-64 flex-col">
+                      <span className="tabular-nums">
+                        예상 {num(r.quotedAmount)}원{r.kind === "charge" && ` · ${num(r.crowns)}개`}
+                        {r.quotedFee > 0 && ` · 수수료 ${num(r.quotedFee)}원`}
+                      </span>
+                      {r.reason && (
+                        <span className="truncate text-[11px] text-muted-foreground" title={r.reason}>
+                          {r.reason}
+                        </span>
+                      )}
+                    </div>
+                  </TableCell>
+                  <TableCell className="pr-4">
+                    <Link className="font-medium text-primary underline-offset-4 hover:underline" href={`/admin/orders/${r.orderId}`}>
+                      환불 처리
+                    </Link>
+                  </TableCell>
+                </TableRow>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </TableFrame>
+    </AdminSection>
   );
 }
 
@@ -114,6 +207,7 @@ async function OrderList({ searchParams }: { searchParams: PageProps<"/admin/ord
                   <TableCell>
                     <div className="flex flex-col items-start gap-0.5">
                       <Pill tone={STATUS_TONE[o.status as keyof typeof STATUS_TONE] ?? "default"}>{o.refundPending ? "환불 확인 중" : ORDER_STATUS_LABEL[o.status === "paid" && o.refundedAmount > 0 ? "partial" : o.status] ?? o.status}</Pill>
+                      {o.refundRequested && <Pill tone="warn">환불 신청</Pill>}
                       {o.refundedAmount > 0 && <span className="text-xs text-muted-foreground">환불 {num(o.refundedAmount)}원</span>}
                       {o.failReason && (
                         <span className="max-w-48 truncate text-[11px] text-rose-400" title={o.failReason}>
@@ -135,7 +229,7 @@ async function OrderList({ searchParams }: { searchParams: PageProps<"/admin/ord
                   <TableCell className="pr-4">
                     {(o.status === "paid" || o.refundedAmount > 0) && (
                       <Link className="font-medium text-primary underline-offset-4 hover:underline" href={`/admin/orders/${o.id}`}>
-                        {o.refundPending ? "결과 확인" : o.status === "paid" ? "환불 관리" : "환불 내역"}
+                        {o.refundPending ? "결과 확인" : o.refundRequested ? "환불 처리" : o.status === "paid" ? "환불 관리" : "환불 내역"}
                       </Link>
                     )}
                   </TableCell>
