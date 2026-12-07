@@ -2,7 +2,7 @@ import { Gift } from "lucide-react";
 import { DripMark } from "@/components/brand/logo";
 import { listEnabledModels } from "@/lib/ai/models";
 import { sceneEditModels } from "@/lib/chat/scene-image";
-import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
+import { CHARGE_PRODUCTS, PAID_POINT_VALID_YEARS, POINT_NAME } from "@/lib/config";
 import { imageTierPrices } from "@/lib/images";
 import { firstPayTestMode, paymentProviderFor } from "@/lib/payments";
 import { getAutoRecharge, getBillingCardSummary } from "@/lib/queries/wallet";
@@ -34,7 +34,7 @@ export async function ChargeTab({ userId }: { userId: string }) {
     <div className="flex flex-col gap-5">
       <ProviderBanner provider={provider} test={firstPayTestMode()} />
 
-      <StoreSection title={`${POINT_NAME} 충전`} description={`1${POINT_NAME}은 약 1원이에요. 충전한 ${POINT_NAME}과 충전 보너스는 유효기간이 없어요.`}>
+      <StoreSection title={`${POINT_NAME} 충전`} description={`1${POINT_NAME}은 약 1원이에요. 충전한 ${POINT_NAME}은 충전한 날부터 ${PAID_POINT_VALID_YEARS}년 동안 쓸 수 있고(요청하면 연장), 충전 보너스는 유효기간이 없어요.`}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {CHARGE_PRODUCTS.map((p) => {
             const isBest = p.id === best.id && p.bonus > 0;
@@ -73,7 +73,7 @@ export async function ChargeTab({ userId }: { userId: string }) {
                     title: `${POINT_NAME} ${p.amount.toLocaleString()}${p.bonus ? ` + 보너스 ${p.bonus.toLocaleString()}` : ""}`,
                     price: p.price,
                     details: [
-                      `충전 ${POINT_NAME} ${p.amount.toLocaleString()}개가 바로 들어와요.`,
+                      `충전 ${POINT_NAME} ${p.amount.toLocaleString()}개가 바로 들어와요. (유효기간: 충전일부터 ${PAID_POINT_VALID_YEARS}년, 요청하면 연장)`,
                       ...(p.bonus > 0 ? [`보너스 ${POINT_NAME} ${p.bonus.toLocaleString()}개를 함께 드려요. (유효기간 없음, 환불 불가)`] : []),
                       "결제 후 7일 안에, 사용하지 않은 충전분만 청약철회할 수 있어요.",
                     ],
