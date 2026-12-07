@@ -11,7 +11,7 @@ export default function PolicyIndexPage() {
       <div className="flex flex-col gap-1">
         <h1 className="text-xl font-bold">운영 정책</h1>
         <p className="text-sm text-muted-foreground">
-          서비스를 이용할 때 알아 두어야 할 약관과 정책이에요. 시행일 {effectiveDateLabel()}
+          서비스를 이용할 때 알아 두어야 할 약관과 정책이에요.
         </p>
       </div>
       <ul className="flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card">
@@ -21,6 +21,7 @@ export default function PolicyIndexPage() {
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="text-sm font-semibold">{p.title}</span>
                 <span className="text-xs leading-relaxed text-muted-foreground">{p.summary}</span>
+                <span className="text-[11px] text-muted-foreground/80">시행일 {effectiveDateLabel(p.effectiveDate)}</span>
               </span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5" />
             </Link>

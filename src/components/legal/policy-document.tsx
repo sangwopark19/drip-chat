@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { companyRows } from "./company";
+import { PendingEffectiveNotice } from "./pending-effective-notice";
 import { effectiveDateLabel, POLICIES, type Policy, type PolicyBlock } from "./policies";
 
 function sectionHeading(policy: Policy, index: number, title: string) {
@@ -56,6 +57,10 @@ export function PolicyDocument({ policy }: { policy: Policy }) {
         <p className="text-xs text-muted-foreground">시행일 {effectiveDateLabel(policy.effectiveDate)}</p>
       </header>
 
+      {policy.effectiveDate && (
+        <PendingEffectiveNotice date={policy.effectiveDate} label={effectiveDateLabel(policy.effectiveDate)} />
+      )}
+
       {policy.intro && <p className="text-[15px] leading-relaxed text-foreground/90">{policy.intro}</p>}
 
       <nav aria-label="목차" className="rounded-2xl border border-border/70 bg-card p-4">
@@ -89,6 +94,11 @@ export function PolicyDocument({ policy }: { policy: Policy }) {
         <p className="text-[15px] leading-relaxed text-foreground/85">
           이 {policy.numbering === "article" ? "약관" : "정책"}은 {effectiveDateLabel(policy.effectiveDate)}부터 시행해요.
         </p>
+        {policy.addenda?.map((line) => (
+          <p key={line} className="text-[15px] leading-relaxed text-foreground/85">
+            {line}
+          </p>
+        ))}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl bg-muted/30 p-4 text-xs">
           {companyRows().map((row) => (
             <div key={row.field} className="contents">
