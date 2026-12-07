@@ -23,7 +23,6 @@ import {
   APPEAL_DAYS,
   APPEAL_REPLY_DAYS,
   OVERHAUL_EFFECTIVE_DATE,
-  OVERHAUL_OPT_OUT_DAYS,
   SERVICE_END_NOTICE_DAYS,
   SERVICE_END_REFUND_DAYS,
   type Policy,
@@ -46,11 +45,10 @@ export const terms: Policy = {
   // 2026-12 '서비스의 변경과 중단'에 출력량·크라운 사전 공지를 더했다(전면 개정과 함께 시행).
   // 2026-12 전면 개정(OVERHAUL_EFFECTIVE_DATE): 유료 크라운 유효기간(1년, 연장·5년 안 환불), 청약철회 효과·환불 계산·환급 기한, 결제 한도 근거, 자동 충전 조건 변경 동의,
   // 통지·이의신청 절차, 영구 정지·탈퇴·서비스 종료·영업양도 때 유료 크라운 환불, 면책 범위 축소, AI 생성물 고지를 더했다.
-  // 오픈 베타 전이라 공지 기간 없이 2026-12-07에 바로 시행한다. 시행일 전에 가입한 회원은 부칙으로 30일 동안 수수료 없이 환불받고 탈퇴할 수 있다.
+  // 오픈 베타 전이라 공지 기간 없이 2026-12-07에 바로 시행한다.
   effectiveDate: OVERHAUL_EFFECTIVE_DATE,
   addenda: [
     `이 약관 시행일 전에 충전한 유료 ${POINT_NAME}은 시행일에 충전한 것으로 보고 유효기간과 환불을 신청할 수 있는 기간을 계산해요.`,
-    `이 약관 시행일 전에 가입한 회원이 이번 개정에 동의하지 않으면 시행일부터 ${OVERHAUL_OPT_OUT_DAYS}일 안에 탈퇴할 수 있고, 이때 남은 유료 ${POINT_NAME}은 수수료 없이 환불해요.`,
   ],
   sections: [
     {
