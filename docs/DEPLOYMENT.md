@@ -156,6 +156,19 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
    - 2026-11-06 현금 정산 1플로린 0.8원 → 1원(`STAR_WON`) 코드 배포 뒤 `scripts/ops/2026-11-06-payout-1won.sql`을 한 번 실행합니다. 0.8원 코드로 신청해 아직 지급하지 않은 정산 신청(`status = 'requested'`, 2026-11-05 0시 KST 이후 신청)의 원천징수·실지급액을 1원 기준으로 다시 계산합니다. 파일 머리 주석의 확인 쿼리 결과를 실행 전에 남겨 두고, 바뀔 행이 없으면 아무것도 바꾸지 않습니다. 두 번 실행해도 결과가 같습니다(2026-11-06 운영 실행 완료, 운영 `payout_requests`가 0건이라 바뀐 행 없음).
    - 2026-12-01 Google Gemini 4 Argon 단가 인상(2배)을 Venice 가격으로 확인한 뒤 `scripts/ops/2026-12-01-argon-price.sql`로 Argon을 240크라운으로 올리고 할인 표시를 뗍니다.
    - 2026-12-02 개발자 노트는 그 코드 배포(마이그레이션 0022 포함) 뒤 `scripts/ops/2026-12-02-dev-notes-seed.sql`을 한 번 실행합니다. 11월 운영 반영분 중 이용자에게 보여도 되는 노트 7건(게시일은 반영한 날), 개설 노트 1건(실행 시각), '지금 살펴보고 있어요' 5건을 넣습니다. 같은 제목이 있으면 넣지 않아 두 번 실행해도 결과가 같고, SQL로 넣은 노트는 피드백 연결이 없어 알림을 보내지 않습니다. 이후 노트는 `/admin/dev-notes`에서 씁니다.
+   - 2026-12 AI 이미지 표시(`docs/ARCHITECTURE.md` 'AI 생성 표시') 코드 배포 뒤, 그 전에 만든 `gen/` 파일에 'AI 생성' 메타데이터를 넣습니다. 운영 저장소의 파일을 바꾸는 작업이라 사용자 승인을 받고 실행합니다. 운영 저장소 값(`SUPABASE_URL`, 서비스 키)을 셸에 넣고 미리보기 → 실행 순서로 돌립니다.
+
+     ```bash
+     export STORAGE_DRIVER=supabase SUPABASE_STORAGE_BUCKET=uploads SUPABASE_URL="<운영 프로젝트 주소>"
+     export SUPABASE_SERVICE_ROLE_KEY="$(pbpaste)"   # 서비스 키를 복사해 둔 뒤 실행
+     pnpm tsx --conditions=react-server scripts/ops/backfill-ai-image-metadata.ts
+     pnpm tsx --conditions=react-server scripts/ops/backfill-ai-image-metadata.ts --apply --remote --backup-dir <원본을 남길 폴더>
+     ```
+
+     첫 줄(미리보기)은 아무것도 쓰지 않고 대상 수·형식별 수·넣을 수 없는 파일만 보여 줍니다. 실행은 표시가 없는 파일만 받아 원본을 백업 폴더(`files/<키>`, 기록은 `manifest.jsonl`)에 남긴 뒤 같은 키·같은 content-type으로 다시 올립니다. 그림은 다시 인코딩하지 않고, 올리기 전에 원본과 픽셀이 같은지 확인합니다. 표시가 있는 파일은 건너뛰므로 두 번 실행해도 결과가 같고, 중간에 멈추면 같은 명령을 다시 실행합니다. 넣을 수 없는 파일(모르는 형식·깨진 파일)은 그대로 두고 목록으로 보여 줍니다. `--backup-dir`을 주지 않으면 실행한 폴더의 `.data/ai-image-backfill/<실행 시각>/`에 남으니, 지워지지 않는 곳을 지정합니다.
+     - 되돌리기: `pnpm tsx --conditions=react-server scripts/ops/backfill-ai-image-metadata.ts --restore <백업 폴더> --apply --remote`(`--apply`를 빼면 미리보기). 보정이 올린 파일 그대로일 때만 원본으로 바꾸고, 그사이 지워진 파일은 다시 만들지 않습니다.
+     - 일일 정리 작업(매일 09:00 KST, 지울 파일을 저장소에서 지움)이 도는 시각은 피합니다. 받은 뒤 다시 올리기 전에 지워진 파일이 다시 생길 수 있습니다.
+     - 주소가 그대로라, 파일을 올릴 때 캐시 기한을 1년으로 준 CDN·브라우저에는 캐시가 풀릴 때까지 이전 파일이 남아 있을 수 있습니다. 공개 주소로 받은 파일에 표시가 있는지는 `curl -s <공개 주소> | grep -a -c trainedAlgorithmicMedia`로 봅니다(1이면 있음).
    - 이후 가격 조정은 `/admin/models`·`/admin/image-models`에서 합니다.
 
 4. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록. `0003` 이후 첫 배포라면 `/admin/costs`에서 'Venice 단가 동기화'를 한 번 눌러 단가를 받습니다(이후에는 일일 cron이 갱신합니다).
