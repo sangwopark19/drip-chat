@@ -3,7 +3,7 @@ import { after, before, describe, test } from "node:test";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { characters, chatRooms, checkIns, messages, orders, session, user } from "@/db/schema";
+import { characters, chatRooms, checkIns, creatorGrants, messages, orders, referrals, session, user } from "@/db/schema";
 import { feedRangeError, marketingDaily } from "./marketing-feed";
 
 /*
@@ -144,6 +144,65 @@ describe("선정한 날 줄", () => {
     await newUser("2026-07-01", "maker", { foundingStatus: "active", foundingSince: kst("2026-07-05") });
     await newUser("2026-07-01", "maker");
     const rows = await marketingDaily("2026-07-05", "2026-07-05");
-    assert.deepEqual(rows, [{ day: "2026-07-05", ref: "maker", signups: 0, active3: 0, retained7: 0, firstPaid: 0, revenue: 0, selected: 1 }]);
+    assert.deepEqual(rows, [
+      { day: "2026-07-05", ref: "maker", signups: 0, active3: 0, retained7: 0, firstPaid: 0, revenue: 0, selected: 1, newCreators: 0, secondWorks: 0, grants: 0, referrals: 0 },
+    ]);
+  });
+});
+
+async function publish(creatorId: string, day: string | null, time = "12:00:00") {
+  const [row] = await db
+    .insert(characters)
+    .values({ creatorId, name: `작품${++roomSeq}`, status: "published", visibility: "public", publishedAt: day ? kst(day, time) : null })
+    .returning({ id: characters.id });
+  return row.id;
+}
+
+describe("작가 줄", () => {
+  test("첫 작품과 둘째 작품을 공개한 날에 제작자의 유입 코드로 센다", async () => {
+    const one = await newUser("2026-08-01", "fan-a");
+    await publish(one, null);
+    await publish(one, "2026-08-03");
+    await publish(one, "2026-08-05");
+    await publish(one, "2026-08-06");
+    const two = await newUser("2026-08-01", "fan-a");
+    await publish(two, "2026-08-05", "00:10:00");
+    const old = await newUser("2026-07-01", "fan-b");
+    await publish(old, "2026-07-20");
+    await publish(old, "2026-08-05");
+    const rows = await marketingDaily("2026-08-03", "2026-08-06");
+    assert.deepEqual(
+      rows.map((r) => [r.day, r.ref, r.newCreators, r.secondWorks]),
+      [
+        ["2026-08-03", "fan-a", 1, 0],
+        ["2026-08-05", "fan-a", 1, 1],
+        ["2026-08-05", "fan-b", 0, 1],
+      ],
+    );
+  });
+
+  test("첫 공개 지원금은 준 날에 작품 수로 세고 성과 지원금은 뺀다", async () => {
+    const maker = await newUser("2026-09-01", "grant");
+    const first = await publish(maker, "2026-09-02");
+    const second = await publish(maker, "2026-09-03");
+    await db.insert(creatorGrants).values([
+      { characterId: first, kind: "first", creatorId: maker, stars: 100, createdAt: kst("2026-09-10") },
+      { characterId: second, kind: "first", creatorId: maker, stars: 100, createdAt: kst("2026-09-10") },
+      { characterId: first, kind: "perf_1", creatorId: maker, stars: 300, createdAt: kst("2026-09-10") },
+    ]);
+    assert.equal(pick(await marketingDaily("2026-09-10", "2026-09-10"), "2026-09-10", "grant")?.grants, 2);
+  });
+
+  test("추천인 등록은 등록한 날에 추천한 사람의 유입 코드로 센다", async () => {
+    const referrer = await newUser("2026-10-01", "relay");
+    const a = await newUser("2026-10-02", "other");
+    const b = await newUser("2026-10-02", "");
+    await db.insert(referrals).values([
+      { refereeId: a, referrerId: referrer, createdAt: kst("2026-10-05") },
+      { refereeId: b, referrerId: referrer, createdAt: kst("2026-10-05", "23:30:00") },
+    ]);
+    const rows = await marketingDaily("2026-10-05", "2026-10-05");
+    assert.equal(pick(rows, "2026-10-05", "relay")?.referrals, 2);
+    assert.equal(pick(rows, "2026-10-05", "other"), undefined);
   });
 });

@@ -1,7 +1,7 @@
 import "server-only";
-import { and, count, eq, getTableName, gte, isNotNull, lt, sql, sum, type AnyColumn } from "drizzle-orm";
+import { and, count, eq, getTableName, gte, isNotNull, lt, lte, sql, sum, type AnyColumn } from "drizzle-orm";
 import { db } from "@/db";
-import { checkIns, chatRooms, messages, orders, session, user } from "@/db/schema";
+import { characters, checkIns, chatRooms, creatorGrants, messages, orders, referrals, session, user } from "@/db/schema";
 import { realPaidOrder } from "@/lib/club";
 import { TEST_ORDER_PROVIDERS } from "@/lib/payments";
 import { shiftDay } from "@/lib/points";
@@ -15,6 +15,10 @@ import { shiftDay } from "@/lib/points";
  * - firstPaid·revenue는 **결제한 날** 줄에 붙는다. firstPaid = 그날 첫 실결제를 한 사람 수, revenue = 그날 실결제 합계(원).
  *   취소·환불한 주문과 시험 결제는 뺀다(lib/club.ts realPaidOrder). 탈퇴해 사용자 연결이 끊긴 주문은 유입 코드 없는 줄로 간다.
  * - selected는 파운딩 제작자가 **된 날** 줄에 붙는다(user.foundingSince).
+ * - newCreators·secondWorks는 작품을 처음 **전체 공개한 날** 줄에, 제작자의 유입 코드로 붙는다(characters.publishedAt).
+ *   newCreators = 그날 첫 작품을 공개한 제작자 수, secondWorks = 그날 둘째 작품을 공개한 제작자 수. 지운 작품은 세지 않는다.
+ * - grants는 첫 공개 지원금을 **준 날** 줄에, 제작자의 유입 코드로 붙는다(creator_grants kind=first, 작품 수).
+ * - referrals는 추천인 코드를 **등록한 날** 줄에, 추천한 사람의 유입 코드로 붙는다(referrals.createdAt).
  */
 
 export type MarketingDailyRow = {
@@ -26,6 +30,10 @@ export type MarketingDailyRow = {
   firstPaid: number;
   revenue: number;
   selected: number;
+  newCreators: number;
+  secondWorks: number;
+  grants: number;
+  referrals: number;
 };
 
 /** 한 번에 받을 수 있는 기간(일) */
@@ -133,18 +141,77 @@ async function selectedRows(from: string, to: string) {
     .groupBy(day, user.signupRef);
 }
 
+/** 작품을 처음 전체 공개한 날 × 제작자 유입 코드: 첫 작품을 공개한 제작자 · 둘째 작품을 공개한 제작자 */
+async function creatorRows(from: string, to: string) {
+  const ranked = db
+    .select({
+      creatorId: characters.creatorId,
+      publishedAt: characters.publishedAt,
+      nth: sql<number>`row_number() over (partition by ${characters.creatorId} order by ${characters.publishedAt}, ${characters.id})`.as("nth"),
+    })
+    .from(characters)
+    .where(isNotNull(characters.publishedAt))
+    .as("ranked");
+  const day = sql<string>`to_char(${ranked.publishedAt} at time zone 'Asia/Seoul', 'YYYY-MM-DD')`;
+  return db
+    .select({
+      day,
+      ref: user.signupRef,
+      newCreators: sql<number>`count(*) filter (where ${ranked.nth} = 1)`.mapWith(Number),
+      secondWorks: sql<number>`count(*) filter (where ${ranked.nth} = 2)`.mapWith(Number),
+    })
+    .from(ranked)
+    .innerJoin(user, eq(user.id, ranked.creatorId))
+    .where(and(gte(ranked.publishedAt, startOf(from)), lt(ranked.publishedAt, startOf(shiftDay(to, 1))), lte(ranked.nth, 2)))
+    .groupBy(day, user.signupRef);
+}
+
+/** 첫 공개 지원금을 준 날 × 제작자 유입 코드: 지원금을 받은 작품 수 */
+async function grantRows(from: string, to: string) {
+  const day = kstDay(creatorGrants.createdAt);
+  return db
+    .select({ day, ref: user.signupRef, grants: count() })
+    .from(creatorGrants)
+    .innerJoin(user, eq(user.id, creatorGrants.creatorId))
+    .where(and(eq(creatorGrants.kind, "first"), between(creatorGrants.createdAt, from, to)))
+    .groupBy(day, user.signupRef);
+}
+
+/** 추천인 코드를 등록한 날 × 추천한 사람의 유입 코드 */
+async function referralRows(from: string, to: string) {
+  const day = kstDay(referrals.createdAt);
+  return db
+    .select({ day, ref: user.signupRef, referrals: count() })
+    .from(referrals)
+    .innerJoin(user, eq(user.id, referrals.referrerId))
+    .where(between(referrals.createdAt, from, to))
+    .groupBy(day, user.signupRef);
+}
+
+const EMPTY = { signups: 0, active3: 0, retained7: 0, firstPaid: 0, revenue: 0, selected: 0, newCreators: 0, secondWorks: 0, grants: 0, referrals: 0 };
+
 /** from ~ to(한국 시간, 양 끝 포함)의 날짜 × 유입 코드 줄. 숫자가 모두 0인 줄은 내지 않는다 */
 export async function marketingDaily(from: string, to: string): Promise<MarketingDailyRow[]> {
-  const [cohort, payments, selected] = await Promise.all([cohortRows(from, to), paymentRows(from, to), selectedRows(from, to)]);
+  const [cohort, payments, selected, creators, grants, referred] = await Promise.all([
+    cohortRows(from, to),
+    paymentRows(from, to),
+    selectedRows(from, to),
+    creatorRows(from, to),
+    grantRows(from, to),
+    referralRows(from, to),
+  ]);
   const rows = new Map<string, MarketingDailyRow>();
   const at = ({ day, ref }: Key) => {
     const key = `${day}|${ref}`;
-    const row = rows.get(key) ?? { day, ref, signups: 0, active3: 0, retained7: 0, firstPaid: 0, revenue: 0, selected: 0 };
+    const row = rows.get(key) ?? { day, ref, ...EMPTY };
     rows.set(key, row);
     return row;
   };
   for (const r of cohort) Object.assign(at(r), { signups: r.signups, active3: r.active3, retained7: r.retained7 });
   for (const r of payments) Object.assign(at(r), { firstPaid: r.firstPaid, revenue: r.revenue ?? 0 });
   for (const r of selected) at(r).selected = r.selected;
+  for (const r of creators) Object.assign(at(r), { newCreators: r.newCreators, secondWorks: r.secondWorks });
+  for (const r of grants) at(r).grants = r.grants;
+  for (const r of referred) at(r).referrals = r.referrals;
   return [...rows.values()].sort((a, b) => a.day.localeCompare(b.day) || a.ref.localeCompare(b.ref));
 }
