@@ -18,6 +18,7 @@ import { ownImages } from "@/lib/cast-assets";
 import { speakerRoster } from "@/lib/cast-format";
 import { findEmotionImage, parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES, shownAssetIds } from "@/lib/chat-markdown";
+import { countsTowardStats } from "@/lib/discover";
 import { chatBlock } from "@/lib/chat/access";
 import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/context";
 import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
@@ -370,7 +371,8 @@ export async function POST(req: Request) {
           : {}),
       })
       .where(and(eq(chatRooms.id, room.id), eq(chatRooms.userId, current.id)));
-    if (body.message) {
+    // 홈·랭킹의 대화 수에는 다른 이용자의 대화만 센다 (제작자 본인·운영 계정 제외)
+    if (body.message && countsTowardStats(current, character.creatorId)) {
       await tx
         .update(characters)
         .set({ chatCount: sql`${characters.chatCount} + 1` })

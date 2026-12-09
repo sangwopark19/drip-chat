@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { db } from "@/db";
 import { banners, characters, characterTags, chatRooms, homeSections } from "@/db/schema";
-import { HOME_PICK_SIZE, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
+import { HOME_PICK_SIZE, HOME_SECTION_MIN_ITEMS, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
 import { openingLine, resumeLine } from "@/lib/home-quote";
 import { roomPreviewColumns } from "@/lib/queries/chats";
 import {
@@ -15,7 +15,7 @@ import {
   listFollowingCharacters,
   listLikedCharacters,
   NEW_CHARACTER_DAYS,
-  pairingWhere,
+  pairingPreferenceWhere,
   rankCharacters,
   type CharacterCardData,
 } from "@/lib/queries/characters";
@@ -57,9 +57,13 @@ export type HomeSection = {
 
 type SectionRow = typeof homeSections.$inferSelect;
 
-/** 섹션 kind별 조회 규칙. 알 수 없는 kind나 파라미터가 빠진 섹션은 null */
+/**
+ * 섹션 kind별 조회 규칙. 알 수 없는 kind나 파라미터가 빠진 섹션은 null.
+ * pairing은 방문자가 고른 관계 장르 선호다: 다른 커플링 작품만 빼고 고른 장르를 앞에 세운다(lib/pairing.ts pairingPreferenceOf).
+ * 장르 인기 섹션(bl·hl·gl)만 그 장르로 거른다.
+ */
 function loadSection(row: SectionRow, viewer: CurrentUser | null, pairing: string): Promise<HomeSection | null> | null {
-  const base = { viewer, pairing, limit: SECTION_LIMIT } as const;
+  const base = { viewer, preferPairing: pairing, limit: SECTION_LIMIT } as const;
   const make = (href: string, items: Promise<CharacterCardData[]>, extra: Pick<HomeSection, "description" | "ranked"> = {}) =>
     items.then((list) => ({ id: row.id, title: row.title, kind: row.kind, href, items: list, ...extra }));
 
@@ -95,24 +99,26 @@ function loadSection(row: SectionRow, viewer: CurrentUser | null, pairing: strin
       // 공개 96시간 안의 신작 중 최근 하루 대화량 상위를 섞어 고른다. 대화가 있는 신작이 없으면 섹션을 숨긴다.
       return make(
         "/new?period=day",
-        rankCharacters({ viewer, pairing, hours: 24, publishedWithinHours: RISING_PUBLISHED_HOURS, limit: RISING_POOL_SIZE }).then((rows) =>
+        rankCharacters({ viewer, preferPairing: pairing, hours: 24, publishedWithinHours: RISING_PUBLISHED_HOURS, limit: RISING_POOL_SIZE }).then((rows) =>
           pickRising(rows),
         ),
         { description: `공개 ${RISING_PUBLISHED_HOURS / 24}일 안의 신작 중 최근 하루 대화가 몰린 캐릭터예요` },
       );
     case "male_today":
+      // GL을 고른 사람에게는 남자 캐릭터 순위를 보여 주지 않는다 (이전에는 GL 필터에 남자 캐릭터가 없어 비어서 숨겨졌다)
+      if (pairing === "gl") return null;
       // 한국 시간 오늘 0시부터의 대화량순. 오늘 대화가 같으면(자정 직후 등) 누적 대화 수로 채운다.
       return make(
         "/ranking?period=day",
-        rankCharacters({ viewer, pairing, hours: null, since: kstDayStart(), maleLead: true, limit: HOME_PICK_SIZE }),
-        { description: "오늘 0시부터 대화가 가장 많은 남자 캐릭터예요", ranked: true },
+        rankCharacters({ viewer, preferPairing: pairing, hours: null, since: kstDayStart(), maleLead: true, limit: HOME_PICK_SIZE }),
+        { description: "오늘 0시부터 대화가 많은 남자 캐릭터예요. 오늘 대화가 같으면 누적 대화 수로 정해요", ranked: true },
       );
     default:
       return null;
   }
 }
 
-/** 운영자가 구성한 홈 섹션 (빈 섹션 제외) */
+/** 운영자가 구성한 홈 섹션. 카드가 HOME_SECTION_MIN_ITEMS보다 적은 섹션은 숨긴다(운영자가 직접 고른 신작 부스트는 1장도 보인다) */
 export async function getHomeSections(viewer: CurrentUser | null, pairing: string): Promise<HomeSection[]> {
   await connection();
   const rows = await db
@@ -121,7 +127,7 @@ export async function getHomeSections(viewer: CurrentUser | null, pairing: strin
     .where(eq(homeSections.active, true))
     .orderBy(asc(homeSections.sortOrder), asc(homeSections.createdAt));
   const loaded = await Promise.all(rows.map((r) => loadSection(r, viewer, pairing)));
-  return loaded.filter((s): s is HomeSection => Boolean(s && s.items.length));
+  return loaded.filter((s): s is HomeSection => Boolean(s && s.items.length >= (s.kind === "boost" ? 1 : HOME_SECTION_MIN_ITEMS)));
 }
 
 // ── 개인화 섹션 ─────────────────────────────────────────────────────────
@@ -178,7 +184,7 @@ export async function recommendForUser(viewer: CurrentUser, pairing: string, lim
     ne(characters.creatorId, viewer.id),
     sql`${score} > 0`,
   ];
-  where.push(pairingWhere(pairing));
+  where.push(pairingPreferenceWhere(pairing));
 
   const rows = await db
     .select({ id: characters.id })

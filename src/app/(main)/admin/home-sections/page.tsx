@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "홈 섹션 관리" };
 export default function AdminHomeSectionsPage() {
   return (
     <>
-      <AdminHeader title="홈 섹션" description="홈 화면에 보일 캐릭터 목록 섹션과 순서를 정해요. 위에 있을수록 먼저 보여요." />
+      <AdminHeader title="홈 섹션" description="홈 화면에 보일 캐릭터 목록 섹션과 순서를 정해요. 위에 있을수록 먼저 보여요. 카드가 3장보다 적은 섹션은 홈에 나오지 않아요(신작 부스트는 1장도 나와요)." />
       <Suspense fallback={<AdminSkeleton rows={1} />}>
         <SectionList />
       </Suspense>

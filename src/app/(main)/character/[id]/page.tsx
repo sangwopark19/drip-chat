@@ -65,8 +65,11 @@ export async function generateMetadata(props: PageProps<"/character/[id]">) {
   const { id } = await props.params;
   await connection();
   const c = await getCharacter(id);
-  // 누구나 볼 수 있는 캐릭터만 이름·소개를 메타데이터에 노출한다.
-  if (!c || characterAccess(c, null) !== "ok" || c.visibility !== "public") return { title: "캐릭터" };
+  // 누구나 볼 수 있고 목록에도 나오는 캐릭터만 이름·소개를 메타데이터에 노출하고 검색 엔진에 올린다.
+  // 링크 공개·운영자 숨김(moderation hidden)·삭제·비공개 캐릭터는 링크로 열려도 검색 결과에 남지 않게 한다.
+  if (!c || characterAccess(c, null) !== "ok" || c.visibility !== "public" || c.moderation !== "ok") {
+    return { title: "캐릭터", robots: { index: false } };
+  }
   return { title: c.name, description: c.description.slice(0, 140) };
 }
 
