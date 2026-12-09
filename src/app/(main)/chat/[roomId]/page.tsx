@@ -18,6 +18,7 @@ import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT, ROOM_MESSAGES_LIMIT } from "@/lib/co
 import { activePasses } from "@/lib/passes";
 import { statusWindowDisplay } from "@/lib/status-window";
 import { getWallet } from "@/lib/points";
+import { homeSerif } from "@/lib/fonts";
 import { getCharacter } from "@/lib/queries/characters";
 import {
   getRoomFeedback,
@@ -36,10 +37,13 @@ import { lorebookEntryCount } from "@/lib/worlds/prompt";
 export const metadata: Metadata = { title: "대화" };
 
 export default function ChatPage(props: PageProps<"/chat/[roomId]">) {
+  // 첫 상황을 홈과 같은 명조로 그린다 (font-serif가 이 글꼴을 쓰게 변수만 건다).
   return (
-    <Suspense fallback={<ChatSkeleton />}>
-      <ChatLoader params={props.params} />
-    </Suspense>
+    <div className={`${homeSerif.variable} contents`}>
+      <Suspense fallback={<ChatSkeleton />}>
+        <ChatLoader params={props.params} />
+      </Suspense>
+    </div>
   );
 }
 
@@ -219,7 +223,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
 
 function ChatSkeleton() {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-8">
       <Skeleton className="h-16 w-full rounded-xl" />
       <Skeleton className="h-28 w-3/4 rounded-2xl" />
       <Skeleton className="ml-auto h-12 w-1/2 rounded-2xl" />
