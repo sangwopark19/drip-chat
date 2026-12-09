@@ -12,22 +12,26 @@ import { plainText } from "@/lib/chat-markdown";
 
 export const CHAT_PREVIEW_MAX = 120;
 
-export function chatPreview(
-  text: string | null | undefined,
-  opts: {
-    /** 마지막 메시지가 제작자 단축어를 쓴 사용자 메시지면 그 이름 (명령 대신 "(이름)"으로 보여 준다) */
-    commandName?: string | null;
-    /** 작품의 인물 카드 이름·별명. 비어 있으면 화자 표시를 읽지 않는다(인물 카드 없는 작품은 본문 그대로) */
-    cast?: SpeakerRoster | null;
-    /** 캐릭터 본인 이름 (화자 명단에 넣는다) */
-    characterName?: string | null;
-    /** 고정 상태창을 켠 작품인지 */
-    statusWindow?: boolean;
-  } = {},
-) {
+type ChatPreviewOptions = {
+  /** 마지막 메시지가 제작자 단축어를 쓴 사용자 메시지면 그 이름 (명령 대신 "(이름)"으로 보여 준다) */
+  commandName?: string | null;
+  /** 작품의 인물 카드 이름·별명. 비어 있으면 화자 표시를 읽지 않는다(인물 카드 없는 작품은 본문 그대로) */
+  cast?: SpeakerRoster | null;
+  /** 캐릭터 본인 이름 (화자 명단에 넣는다) */
+  characterName?: string | null;
+  /** 고정 상태창을 켠 작품인지 */
+  statusWindow?: boolean;
+};
+
+/** 미리보기와 같은 규칙으로 읽은 본문 전체 (줄바꿈은 그대로, 자르지 않는다). 홈의 '마지막 대사'(lib/home-quote.ts)도 쓴다 */
+export function chatPlainText(text: string | null | undefined, opts: ChatPreviewOptions = {}) {
   if (!text) return "";
   const commands = opts.commandName ? [{ id: "", name: opts.commandName }] : [];
   const body = withoutCommand(parseAssistantText(text, { statusWindow: opts.statusWindow }).body, commands);
   const stripped = opts.cast?.length ? stripSpeakerMarkers(body, speakerRoster(opts.cast, opts.characterName)) : body;
-  return plainText(stripped).replace(/\s+/g, " ").trim().slice(0, CHAT_PREVIEW_MAX);
+  return plainText(stripped);
+}
+
+export function chatPreview(text: string | null | undefined, opts: ChatPreviewOptions = {}) {
+  return chatPlainText(text, opts).replace(/\s+/g, " ").trim().slice(0, CHAT_PREVIEW_MAX);
 }

@@ -2,14 +2,15 @@
 
 import { useRef, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { cn } from "@/lib/utils";
 
-/** 가로 스크롤 줄 + 데스크톱 좌우 버튼 */
-export function HScroll({ children }: { children: ReactNode }) {
+/** 가로 스크롤 줄 + 데스크톱 좌우 버튼. className은 스크롤 줄에 붙는다 (카드 그림자가 잘리지 않게 위아래 여백을 줄 때 등) */
+export function HScroll({ children, className }: { children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null);
   const scroll = (dir: number) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.8, behavior: "smooth" });
   return (
     <div className="group/scroll relative">
-      <div ref={ref} className="scrollbar-none -mx-4 flex snap-x gap-3 overflow-x-auto px-4 sm:-mx-6 sm:px-6">
+      <div ref={ref} className={cn("scrollbar-none -mx-4 flex snap-x gap-3 overflow-x-auto px-4 sm:-mx-6 sm:px-6", className)}>
         {children}
       </div>
       <button
