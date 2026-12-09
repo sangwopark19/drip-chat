@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { CreatorCommand } from "@/db/schema";
 import {
+  commandByName,
   commandNameProblem,
   commandRefOf,
   creatorCommands,
   displayCommands,
   editedCommandRef,
+  inputWithCommand,
   isBuiltinCommandName,
   normalizeCommandName,
   parseCommand,
@@ -126,11 +128,11 @@ describe("저장된 단축어 정리 (creatorCommands)", () => {
     assert.deepEqual(list, COMMANDS);
   });
 
-  it("10개까지만 쓰고 지시는 500자, 설명은 40자로 자른다", () => {
-    const many = Array.from({ length: 12 }, (_, i) => ({ id: `id${i}`, name: `단축${i}`, description: "설".repeat(50), instruction: "지".repeat(600) }));
+  it("30개까지만 쓰고 지시는 2,000자, 설명은 40자로 자른다", () => {
+    const many = Array.from({ length: 32 }, (_, i) => ({ id: `id${i}`, name: `단축${i}`, description: "설".repeat(50), instruction: "지".repeat(2_100) }));
     const list = creatorCommands({ commands: many });
-    assert.equal(list.length, 10);
-    assert.equal(list[0].instruction.length, 500);
+    assert.equal(list.length, 30);
+    assert.equal(list[0].instruction.length, 2_000);
     assert.equal(list[0].description.length, 40);
   });
 
@@ -334,4 +336,25 @@ describe("화면의 단축어 칩 (displayCommands)", () => {
     assert.deepEqual(displayCommands(current, ref), [ref]);
     assert.equal(parseCommand("/엔딩 보여 줘", displayCommands(current, ref)).command?.label, "엔딩");
   });
+});
+
+describe("상태창 단축어 버튼 (inputWithCommand·commandByName)", () => {
+  it("입력창 글 앞에 단축어를 넣고, 이미 쓴 단축어·쓰는 중인 /…는 바꿔 끼운다", () => {
+    assert.equal(inputWithCommand("", "/챕터2", COMMANDS), "/챕터2 ");
+    assert.equal(inputWithCommand("문을 연다", "/챕터2", COMMANDS), "/챕터2 문을 연다 ");
+    assert.equal(inputWithCommand("/엔딩 이제 끝내자", "/챕터2", COMMANDS), "/챕터2 이제 끝내자 ");
+    assert.equal(inputWithCommand("/시간경과 사흘 뒤", "/엔딩", COMMANDS), "/엔딩 사흘 뒤 ");
+    assert.equal(inputWithCommand("/챕", "/챕터2", COMMANDS), "/챕터2 ");
+  });
+
+  it("이름으로 이 작품·기본 단축어를 찾는다 (띄어쓰기·대소문자·앞의 / 무시, 지운 단축어 제외)", () => {
+    assert.equal(commandByName("챕터2", COMMANDS), "/챕터2");
+    assert.equal(commandByName("/엔딩", COMMANDS), "/엔딩");
+    assert.equal(commandByName("시간 경과", COMMANDS), "/시간경과");
+    assert.equal(commandByName("npc생성", COMMANDS), "/NPC생성");
+    assert.equal(commandByName("없는것", COMMANDS), null);
+    assert.equal(commandByName("엔딩", [{ ...ENDING, retired: true }]), null);
+    assert.equal(commandByName("", COMMANDS), null);
+  });
+
 });

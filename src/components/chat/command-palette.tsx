@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 import { Slash } from "lucide-react";
 import { toast } from "sonner";
-import { parseCommand, type ParsedCommand, type PublicCommand } from "@/lib/chat-commands";
+import { inputWithCommand, parseCommand, type ParsedCommand, type PublicCommand } from "@/lib/chat-commands";
 import { SHORTCUTS } from "@/lib/chat-format";
 import { cn } from "@/lib/utils";
 
@@ -145,8 +145,7 @@ export function useCommandPalette({
 
   const choose = (option: CommandOption) => {
     // 한 메시지에 단축어는 하나만: 이미 쓴 단축어나 입력 중인 "/..."를 바꿔 끼운다.
-    const body = current ? parsed.rest : typed.startsWith("/") && !/\s/.test(typed) ? "" : input.trim();
-    setInput(`${option.command} ${body}`.trimEnd() + " ");
+    setInput(inputWithCommand(input, option.command, active));
     setIndex(0);
     setForced(false);
     textareaRef.current?.focus();

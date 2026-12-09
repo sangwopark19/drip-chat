@@ -50,11 +50,11 @@ describe("단축어 검증", () => {
     assert.equal(checkDraft(fullDraft(), { publish: true }).ok, true);
   });
 
-  it("단축어 10개까지 받고 11개면 한국어 오류를 기타 설정 탭에 보여 준다", () => {
-    const ten = Array.from({ length: 10 }, (_, i) => cmd(`단축${i}`));
-    assert.equal(checkDraft(fullDraft(ten), { publish: true }).ok, true);
-    const problem = problemOf(fullDraft([...ten, cmd("열하나")]));
-    assert.equal(problem?.message, "단축어는 최대 10개까지 만들 수 있어요");
+  it("단축어 30개까지 받고 31개면 한국어 오류를 기타 설정 탭에 보여 준다", () => {
+    const thirty = Array.from({ length: 30 }, (_, i) => cmd(`단축${i}`));
+    assert.equal(checkDraft(fullDraft(thirty), { publish: true }).ok, true);
+    const problem = problemOf(fullDraft([...thirty, cmd("서른하나")]));
+    assert.equal(problem?.message, "단축어는 최대 30개까지 만들 수 있어요");
     assert.equal(problem?.tab, "other");
   });
 
@@ -82,12 +82,12 @@ describe("단축어 검증", () => {
     assert.equal(checked.data.chatSettings.commands?.[0].name, "챕터2");
   });
 
-  it("설명 40자·지시 500자를 넘으면 막는다", () => {
+  it("설명 40자·지시 2,000자를 넘으면 막는다", () => {
     assert.match(problemOf(fullDraft([cmd("a", { description: "설".repeat(41) })]))?.message ?? "", /단축어 설명: 최대 40자/);
-    const long = problemOf(fullDraft([cmd("a", { instruction: "지".repeat(501) })]));
-    assert.match(long?.message ?? "", /단축어 지시: 최대 500자/);
+    const long = problemOf(fullDraft([cmd("a", { instruction: "지".repeat(2_001) })]));
+    assert.match(long?.message ?? "", /단축어 지시: 최대 2,000자/);
     assert.equal(long?.field, "commandInstruction");
-    assert.equal(checkDraft(fullDraft([cmd("a", { description: "설".repeat(40), instruction: "지".repeat(500) })]), { publish: true }).ok, true);
+    assert.equal(checkDraft(fullDraft([cmd("a", { description: "설".repeat(40), instruction: "지".repeat(2_000) })]), { publish: true }).ok, true);
   });
 
   it("쓰다 만 단축어는 임시 저장되고, 등록할 때 이름·지시를 채우게 한다", () => {

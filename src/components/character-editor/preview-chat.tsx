@@ -15,12 +15,12 @@ import { Face, ReplySegments } from "@/components/chat/reply-segments";
 import { StatusWindowPanel } from "@/components/chat/status-window-panel";
 import { ownImages } from "@/lib/cast-assets";
 import { openingCast, resolveCastSpeaker, speakerResolver, speakerRoster, stripSpeakerMarkers } from "@/lib/cast-format";
-import { creatorCommands, parseCommand, publicCommands } from "@/lib/chat-commands";
+import { creatorCommands, inputWithCommand, parseCommand, publicCommands } from "@/lib/chat-commands";
 import { emotionFace, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { segmentReply } from "@/lib/chat-segments";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
-import { activeStatusWindow, currentStatusWindow } from "@/lib/status-window";
+import { currentStatusWindow, statusWindowDisplay } from "@/lib/status-window";
 import { canPreview, scenarioStart, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 
@@ -196,7 +196,12 @@ export function PreviewChat({
   const statusConfig = draft.chatSettings.statusWindow;
   // 채팅 테스트는 메시지가 PREVIEW_CHAT_LIMIT개 안이라 렌더마다 계산해도 가볍다 (React Compiler가 알아서 기억한다).
   // 시작 값 출처를 정한 항목은 고른 시작 설정의 날짜·시간·장소로 시작한다 (서버가 모델에 보내는 첫 장면 태그와 같다).
-  const statusWindow = activeStatusWindow(statusConfig, (t) => fillPlaceholders(t, { user: names.user, char: names.char }), start);
+  // HTML 디자인도 여기서 읽는다(설정·이름·시작 설정이 그대로면 React Compiler가 이전 결과를 쓴다).
+  const statusWindow = statusWindowDisplay(statusConfig, {
+    fill: (t) => fillPlaceholders(t, { user: names.user, char: names.char }),
+    start,
+    commands,
+  });
   const statusValues = statusWindow
     ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))
     : null;
@@ -335,7 +340,15 @@ export function PreviewChat({
         )}
       </div>
 
-      {statusWindow && statusValues && <StatusWindowPanel statusWindow={statusWindow} values={statusValues} className="bg-card" />}
+      {statusWindow && statusValues && (
+        <StatusWindowPanel
+          statusWindow={statusWindow}
+          values={statusValues}
+          commands={commands}
+          onCommand={(command) => setInput((prev) => inputWithCommand(prev, command, commands))}
+          className="bg-card"
+        />
+      )}
 
       <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
         <div className="flex flex-col gap-0.5 text-center text-[11px] leading-relaxed text-muted-foreground">

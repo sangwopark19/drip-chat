@@ -34,6 +34,7 @@ import {
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
 import { speakerResolver, speakerRoster, speakerTranscript } from "@/lib/cast-format";
+import { inputWithCommand } from "@/lib/chat-commands";
 import { parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import type { GenerationEnd, GenerationInfo, ReplyReceipt, StopResult } from "@/lib/chat/generation-types";
@@ -661,6 +662,9 @@ export function ChatView(props: ChatViewProps) {
   // 고정 상태창: 지금 보이는 답변들의 원문에서 값을 읽는다. 후보 바꾸기·다시 생성·분기·수정을 그대로 따라가고,
   // 스트리밍 중에는 태그의 값이 하나씩 닫히는 대로 바뀐다. 답변이 빼먹은 항목은 앞 답변(없으면 시작 값)을 이어 보여 준다.
   const statusWindow = hideContent ? null : character.statusWindow;
+  // 상태창 단축어 버튼: 입력창에 그 단축어를 넣는다(이미 쓴 단축어는 바꿔 끼우고 쓰던 글은 남긴다). 바로 보내지 않는다.
+  const insertCommand = (command: string) =>
+    setInput((prev) => inputWithCommand(prev, command, character.commands.filter((c) => !c.retired)));
   const statusValues = useMemo(
     () => (statusWindow ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(textOf)) : null),
     [statusWindow, messages],
@@ -1094,7 +1098,15 @@ export function ChatView(props: ChatViewProps) {
         />
       </div>
 
-      {statusWindow && statusValues && <StatusWindowPanel statusWindow={statusWindow} values={statusValues} storageKey={room.id} />}
+      {statusWindow && statusValues && (
+        <StatusWindowPanel
+          statusWindow={statusWindow}
+          values={statusValues}
+          storageKey={room.id}
+          commands={character.commands}
+          onCommand={readOnly ? undefined : insertCommand}
+        />
+      )}
 
       {/* 메시지 영역 */}
       <div
