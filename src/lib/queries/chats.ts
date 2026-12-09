@@ -43,20 +43,37 @@ export async function getRecentRooms(userId: string, limit = 20, opts: { allowAd
   });
 }
 
-/** 채팅 목록: 방마다 마지막 메시지 미리보기, 적용 페르소나·유저노트, 캐릭터 상태 포함 */
-export async function listRooms(userId: string) {
-  await connection();
-  const lastMessage = sql<string | null>`(
+/**
+ * 방의 마지막 메시지를 미리보기로 읽는 데 필요한 컬럼 (chat_rooms ⨝ characters, lib/chat-preview.ts 입력).
+ * 채팅 목록과 홈의 '최근 대화한 캐릭터'가 같은 규칙으로 읽는다.
+ */
+export const roomPreviewColumns = {
+  lastMessage: sql<string | null>`(
     select ${messages.content} from ${messages}
     where ${messages.roomId} = ${chatRooms.id}
     order by ${messages.createdAt} desc limit 1
-  )`;
+  )`,
   // 마지막 메시지가 제작자 단축어를 쓴 사용자 메시지면 그 이름 (미리보기에서 명령 대신 "(이름)"으로 보인다)
-  const lastCommandName = sql<string | null>`(
+  lastCommandName: sql<string | null>`(
     select ${messages.meta}->'command'->>'name' from ${messages}
     where ${messages.roomId} = ${chatRooms.id}
     order by ${messages.createdAt} desc limit 1
-  )`;
+  )`,
+  /**
+   * 인물 카드의 이름·별명만 (미리보기에서 화자 표시 @이름@ 을 말풍선과 같은 명단으로 걷어낸다). 카드가 없으면 null.
+   * 카드 본문(인물 설정·말투 …)은 읽지 않는다.
+   */
+  characterSpeakers: sql<{ name: string; aliases: string[] | null }[] | null>`(
+    select jsonb_agg(jsonb_build_object('name', c->'name', 'aliases', c->'aliases'))
+    from jsonb_array_elements(${characters.cast}) as c
+  )`,
+  // 고정 상태창 설정 (켠 작품만 미리보기에서 상태창 태그를 뺀다)
+  characterStatusWindow: sql<StatusWindowConfig | null>`${characters.chatSettings}->'statusWindow'`,
+};
+
+/** 채팅 목록: 방마다 마지막 메시지 미리보기, 적용 페르소나·유저노트, 캐릭터 상태 포함 */
+export async function listRooms(userId: string) {
+  await connection();
   return db
     .select({
       id: chatRooms.id,
@@ -70,20 +87,9 @@ export async function listRooms(userId: string) {
       characterIsAdult: characters.isAdult,
       characterCreatorId: characters.creatorId,
       characterReviewStatus: characters.reviewStatus,
-      /**
-       * 인물 카드의 이름·별명만 (미리보기에서 화자 표시 @이름@ 을 말풍선과 같은 명단으로 걷어낸다). 카드가 없으면 null.
-       * 카드 본문(인물 설정·말투 …)은 읽지 않는다.
-       */
-      characterSpeakers: sql<{ name: string; aliases: string[] | null }[] | null>`(
-        select jsonb_agg(jsonb_build_object('name', c->'name', 'aliases', c->'aliases'))
-        from jsonb_array_elements(${characters.cast}) as c
-      )`,
-      // 고정 상태창 설정 (켠 작품만 미리보기에서 상태창 태그를 뺀다)
-      characterStatusWindow: sql<StatusWindowConfig | null>`${characters.chatSettings}->'statusWindow'`,
+      ...roomPreviewColumns,
       lastMessageAt: chatRooms.lastMessageAt,
       messageCount: chatRooms.messageCount,
-      lastMessage,
-      lastCommandName,
       personaName: personas.name,
       noteTitle: userNotes.title,
       hasRoomMemo: sql<boolean>`length(${chatRooms.userNote}) > 0`,

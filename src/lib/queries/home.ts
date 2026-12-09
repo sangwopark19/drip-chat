@@ -3,11 +3,13 @@ import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, notInArray, or, sql, 
 import { connection } from "next/server";
 import { cache } from "react";
 import { db } from "@/db";
-import { banners, characters, characterTags, chatRooms, homeSections, user } from "@/db/schema";
+import { banners, characters, characterTags, chatRooms, homeSections } from "@/db/schema";
 import { HOME_PICK_SIZE, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
+import { openingLine, resumeLine } from "@/lib/home-quote";
+import { roomPreviewColumns } from "@/lib/queries/chats";
 import {
   accessibleWhere,
-  cardColumns,
+  coverImageUrl,
   listableWhere,
   listCharacters,
   listFollowingCharacters,
@@ -18,8 +20,11 @@ import {
   type CharacterCardData,
 } from "@/lib/queries/characters";
 import type { CurrentUser } from "@/lib/session";
+import { activeStatusWindow } from "@/lib/status-window";
 
 const SECTION_LIMIT = 15;
+/** 홈 '추천' 대사 카드 수 */
+const RECOMMEND_PICKS = 6;
 
 export type HomeSectionKind =
   | "trending"
@@ -121,20 +126,6 @@ export async function getHomeSections(viewer: CurrentUser | null, pairing: strin
 
 // ── 개인화 섹션 ─────────────────────────────────────────────────────────
 
-/** 최근 대화한 캐릭터 (캐릭터별 마지막 대화 순) */
-export async function recentChatCharacters(viewer: CurrentUser, limit = SECTION_LIMIT): Promise<CharacterCardData[]> {
-  await connection();
-  return db
-    .select(cardColumns)
-    .from(chatRooms)
-    .innerJoin(characters, eq(characters.id, chatRooms.characterId))
-    .innerJoin(user, eq(user.id, characters.creatorId))
-    .where(and(eq(chatRooms.userId, viewer.id), accessibleWhere(viewer)))
-    .groupBy(characters.id, user.id)
-    .orderBy(desc(sql`max(${chatRooms.lastMessageAt})`))
-    .limit(limit);
-}
-
 /**
  * 당신을 위한 추천: 최근 대화한 캐릭터들의 태그·카테고리와 많이 겹치는 인기 캐릭터.
  * 이미 대화한 캐릭터는 뺀다. 대화 기록이 없으면 빈 배열.
@@ -204,14 +195,99 @@ export async function recommendForUser(viewer: CurrentUser, pairing: string, lim
   return cards.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 }
 
-export async function personalSections(viewer: CurrentUser, pairing: string) {
-  const [recent, recommended, liked, following] = await Promise.all([
-    recentChatCharacters(viewer),
-    recommendForUser(viewer, pairing),
+/** 홈 '최근 대화한 캐릭터' 카드: 이어서 대화할 방과 그 방의 마지막 대사 */
+export type ResumeItem = {
+  roomId: string;
+  characterId: string;
+  name: string;
+  imageUrl: string | null;
+  pairing: string;
+  lastMessageAt: Date;
+  /** 마지막 메시지에서 고른 한 줄 (lib/home-quote.ts resumeLine). 메시지가 없으면 빈 글 */
+  line: string;
+  /** line이 따옴표로 묶인 대사인지 (아니면 본문 앞부분) */
+  quoted: boolean;
+};
+
+/**
+ * 최근 대화한 캐릭터를 '이어하기' 카드로 읽는다: 캐릭터마다 가장 최근 방 하나와 그 방의 마지막 메시지.
+ * 지금 볼 수 있는 캐릭터의 방만 고른다 (삭제·비공개·위반·성인 필터).
+ */
+export async function recentResumes(viewer: CurrentUser, limit = 8): Promise<ResumeItem[]> {
+  await connection();
+  const latest = await db
+    .selectDistinctOn([chatRooms.characterId], { roomId: chatRooms.id, lastMessageAt: chatRooms.lastMessageAt })
+    .from(chatRooms)
+    .innerJoin(characters, eq(characters.id, chatRooms.characterId))
+    .where(and(eq(chatRooms.userId, viewer.id), accessibleWhere(viewer)))
+    .orderBy(chatRooms.characterId, desc(chatRooms.lastMessageAt));
+  const picked = latest.sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime()).slice(0, limit);
+  if (!picked.length) return [];
+
+  // 마지막 메시지는 고른 방(limit개)에서만 읽는다.
+  const rows = await db
+    .select({
+      roomId: chatRooms.id,
+      characterId: characters.id,
+      name: characters.name,
+      imageUrl: coverImageUrl,
+      pairing: characters.pairing,
+      lastMessageAt: chatRooms.lastMessageAt,
+      ...roomPreviewColumns,
+    })
+    .from(chatRooms)
+    .innerJoin(characters, eq(characters.id, chatRooms.characterId))
+    .where(
+      inArray(
+        chatRooms.id,
+        picked.map((p) => p.roomId),
+      ),
+    );
+  return rows
+    .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime())
+    .map(({ lastMessage, lastCommandName, characterSpeakers, characterStatusWindow, ...r }) => ({
+      ...r,
+      ...resumeLine(lastMessage, {
+        commandName: lastCommandName,
+        cast: characterSpeakers?.map((m) => ({ name: String(m.name ?? ""), aliases: Array.isArray(m.aliases) ? m.aliases : [] })),
+        characterName: r.name,
+        statusWindow: Boolean(activeStatusWindow(characterStatusWindow)),
+      }),
+    }));
+}
+
+/** 홈에서 대사 한 줄을 크게 세우는 카드 (추천·순위 목록). quote가 없으면 화면이 소개 글을 보여 준다 */
+export type QuotedCard = CharacterCardData & { quote: string | null };
+
+/** 첫 시작 설정의 첫 대사를 이만큼만 읽는다 (대사 한 줄을 고르기에 충분한 앞부분) */
+const FIRST_MESSAGE_HEAD = 2000;
+
+/**
+ * 카드에 대사 한 줄을 붙인다. 소개 글에 대사가 있으면 그것을 쓰고, 없는 캐릭터만 첫 대사(상세 화면에 공개되는 글)를 더 읽는다.
+ * 넘긴 카드는 이미 노출 조건을 거친 목록이어야 한다.
+ */
+export async function withOpeningLines(cards: CharacterCardData[]): Promise<QuotedCard[]> {
+  const quoted = cards.map((c) => ({ ...c, quote: openingLine(c) }));
+  const missing = quoted.filter((c) => !c.quote).map((c) => c.id);
+  if (!missing.length) return quoted;
+  await connection();
+  const rows = await db
+    .select({ id: characters.id, firstMessage: sql<string | null>`left(${characters.scenarios}->0->>'firstMessage', ${FIRST_MESSAGE_HEAD})` })
+    .from(characters)
+    .where(inArray(characters.id, missing));
+  const firstMessages = new Map(rows.map((r) => [r.id, r.firstMessage]));
+  return quoted.map((c) => (c.quote ? c : { ...c, quote: openingLine({ ...c, firstMessage: firstMessages.get(c.id) }) }));
+}
+
+/** 홈의 개인화 섹션: 최근 대화는 이어하기 카드로, 추천은 대사 카드로 읽는다 */
+export async function homePersonal(viewer: CurrentUser, pairing: string) {
+  const [resumes, recommended, liked, following] = await Promise.all([
+    recentResumes(viewer),
+    recommendForUser(viewer, pairing, RECOMMEND_PICKS).then(withOpeningLines),
     listLikedCharacters(viewer, SECTION_LIMIT),
     listFollowingCharacters(viewer, { limit: SECTION_LIMIT, withinDays: 60 }),
   ]);
-  return { recent, recommended, liked, following };
+  return { resumes, recommended, liked, following };
 }
 
 // ── 배너 ────────────────────────────────────────────────────────────────

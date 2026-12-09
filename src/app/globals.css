@@ -9,6 +9,8 @@
   --color-foreground: var(--foreground);
   --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
   --font-mono: var(--font-geist-mono);
+  /* 대사·캐릭터 이름용 명조. --font-hahmlet은 lib/fonts.ts homeSerif.variable을 건 화면 안에서만 잡힌다 */
+  --font-serif: var(--font-hahmlet), "Noto Serif KR", AppleMyungjo, "Nanum Myeongjo", Batang, serif;
   --font-heading: var(--font-sans);
   --color-brand-from: var(--brand-from);
   --color-brand-to: var(--brand-to);
