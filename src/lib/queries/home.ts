@@ -15,6 +15,7 @@ import {
   listFollowingCharacters,
   listLikedCharacters,
   NEW_CHARACTER_DAYS,
+  pairingPreferenceOrder,
   pairingPreferenceWhere,
   rankCharacters,
   type CharacterCardData,
@@ -191,7 +192,8 @@ export async function recommendForUser(viewer: CurrentUser, pairing: string, lim
     .from(characters)
     .leftJoin(tagMatches, eq(tagMatches.characterId, characters.id))
     .where(and(...where))
-    .orderBy(desc(score), desc(characters.chatCount))
+    // 고른 관계 장르 작품을 먼저 채우고, 커플링 없음 작품은 그 뒤에 둔다(개수를 자르기 전에 정렬한다).
+    .orderBy(...pairingPreferenceOrder(pairing), desc(score), desc(characters.chatCount))
     .limit(limit);
   if (!rows.length) return [];
 

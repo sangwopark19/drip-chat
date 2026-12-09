@@ -11,6 +11,7 @@ import { FOUNDING_BONUS_RATE } from "@/lib/creator-rates";
 import { notify } from "@/lib/notifications";
 import { BULK_GRANT_MAX, parseRecipients } from "@/lib/bulk-recipients";
 import { grantPromotionRewards } from "@/lib/club";
+import { recountLikesBy } from "@/lib/like-counts";
 import { CLUB_TIERS, tierIndex, tierInfo, type ClubTierId } from "@/lib/club-tiers";
 import { extendPaidLots } from "@/lib/paid-crowns";
 import { expiryDayLabel } from "@/lib/paid-expiry";
@@ -264,11 +265,16 @@ export async function setUserRole(targetId: string, role: "user" | "admin"): Pro
   const parsed = z.object({ targetId: userId, role: z.enum(["user", "admin"]) }).safeParse({ targetId, role });
   if (!parsed.success) return fail("잘못된 요청입니다");
   if (parsed.data.targetId === admin.id && parsed.data.role !== "admin") return fail("본인의 관리자 권한은 해제할 수 없어요");
-  const [row] = await db
-    .update(user)
-    .set({ role: parsed.data.role })
-    .where(eq(user.id, parsed.data.targetId))
-    .returning({ id: user.id });
+  const row = await db.transaction(async (tx) => {
+    const [updated] = await tx
+      .update(user)
+      .set({ role: parsed.data.role })
+      .where(eq(user.id, parsed.data.targetId))
+      .returning({ id: user.id });
+    // 관리자 좋아요는 좋아요 수에 세지 않으므로, 권한이 바뀌면 이 사람이 좋아요한 캐릭터의 좋아요 수를 같은 기준으로 다시 센다.
+    if (updated) await recountLikesBy(updated.id, tx);
+    return updated;
+  });
   if (!row) return fail("사용자를 찾을 수 없어요");
   refresh();
   return ok(undefined);

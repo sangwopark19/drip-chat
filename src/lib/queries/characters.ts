@@ -147,7 +147,7 @@ export function pairingPreferenceWhere(filter?: string): SQL | undefined {
 }
 
 /** 고른 관계 장르 작품을 앞에 세우는 정렬 키. 선호가 없으면 빈 배열 */
-function pairingPreferenceOrder(filter?: string): SQL[] {
+export function pairingPreferenceOrder(filter?: string): SQL[] {
   const pref = pairingPreferenceOf(filter);
   return pref ? [sql`(case when ${inArray(characters.pairing, pref.preferred)} then 0 else 1 end)`] : [];
 }
