@@ -1,5 +1,5 @@
 import "server-only";
-import { DeleteObjectsCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectsCommand, GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { SITE_IMAGE_PREFIXES } from "@/lib/chat-markdown";
@@ -17,9 +17,15 @@ export interface StorageDriver {
   url(key: string): string;
   /** 폴더(…/로 끝나는 접두어) 바로 아래 파일 키. 업로드 폴더는 한 단계라 하위 폴더는 보지 않는다 */
   list(folder: string): Promise<string[]>;
+  /** 폴더 바로 아래 하위 폴더(…/로 끝남). gen/ 아래 사용자 폴더처럼 한 단계 더 들어가 훑을 때 쓴다 */
+  folders(folder: string): Promise<string[]>;
+  /** 파일 내용과 저장된 content-type(로컬 저장소는 기록하지 않아 null). 없는 파일이면 null */
+  get(key: string): Promise<StoredFile | null>;
   /** 파일을 지운다. 이미 없는 파일도 지운 것으로 본다 */
   remove(keys: string[]): Promise<void>;
 }
+
+export type StoredFile = { bytes: Uint8Array; contentType: string | null };
 
 const KEY_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9/_.-]*$/;
 
@@ -59,13 +65,28 @@ class LocalStorage implements StorageDriver {
     return `/files/${key}`;
   }
 
-  async list(folder: string) {
+  private async entries(folder: string) {
     assertFolder(folder);
-    const entries = await readdir(localPath(folder), { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
+    return readdir(localPath(folder), { withFileTypes: true }).catch((err: NodeJS.ErrnoException) => {
       if (err.code === "ENOENT") return [];
       throw err;
     });
-    return entries.filter((e) => e.isFile()).map((e) => `${folder}${e.name}`);
+  }
+
+  async list(folder: string) {
+    return (await this.entries(folder)).filter((e) => e.isFile()).map((e) => `${folder}${e.name}`);
+  }
+
+  async folders(folder: string) {
+    return (await this.entries(folder)).filter((e) => e.isDirectory()).map((e) => `${folder}${e.name}/`);
+  }
+
+  async get(key: string) {
+    const bytes = await readFile(localPath(key)).catch((err: NodeJS.ErrnoException) => {
+      if (err.code === "ENOENT") return null;
+      throw err;
+    });
+    return bytes && { bytes: new Uint8Array(bytes), contentType: null };
   }
 
   async remove(keys: string[]) {
@@ -102,18 +123,41 @@ class S3Storage implements StorageDriver {
     return `${(process.env.S3_PUBLIC_URL ?? "").replace(/\/$/, "")}/${key}`;
   }
 
-  async list(folder: string) {
+  /** 폴더 바로 아래 파일 키와 하위 폴더(공통 접두어) */
+  private async scan(folder: string) {
     assertFolder(folder);
-    const keys: string[] = [];
+    const files: string[] = [];
+    const folders: string[] = [];
     let token: string | undefined;
     do {
       const page = await this.client.send(
         new ListObjectsV2Command({ Bucket: process.env.S3_BUCKET, Prefix: folder, Delimiter: "/", ContinuationToken: token }),
       );
-      for (const o of page.Contents ?? []) if (o.Key) keys.push(o.Key);
+      for (const o of page.Contents ?? []) if (o.Key) files.push(o.Key);
+      for (const p of page.CommonPrefixes ?? []) if (p.Prefix) folders.push(p.Prefix);
       token = page.IsTruncated ? page.NextContinuationToken : undefined;
     } while (token);
-    return keys;
+    return { files, folders };
+  }
+
+  async list(folder: string) {
+    return (await this.scan(folder)).files;
+  }
+
+  async folders(folder: string) {
+    return (await this.scan(folder)).folders;
+  }
+
+  async get(key: string) {
+    assertSafeKey(key);
+    try {
+      const res = await this.client.send(new GetObjectCommand({ Bucket: process.env.S3_BUCKET, Key: key }));
+      if (!res.Body) return null;
+      return { bytes: await res.Body.transformToByteArray(), contentType: res.ContentType ?? null };
+    } catch (err) {
+      if (err instanceof Error && (err.name === "NoSuchKey" || err.name === "NotFound")) return null;
+      throw err;
+    }
   }
 
   async remove(keys: string[]) {
@@ -166,9 +210,11 @@ class SupabaseStorage implements StorageDriver {
     return `${this.base}/storage/v1/object/public/${this.bucket}/${key}`;
   }
 
-  async list(folder: string) {
+  /** 폴더 바로 아래 파일 키와 하위 폴더 */
+  private async scan(folder: string) {
     assertFolder(folder);
-    const keys: string[] = [];
+    const files: string[] = [];
+    const folders: string[] = [];
     for (let offset = 0; ; offset += SUPABASE_LIST_PAGE) {
       // 목록 API는 접두어를 폴더로 읽는다(끝의 / 없이). 하위 폴더는 id가 null인 항목으로 온다.
       const res = await fetch(`${this.base}/storage/v1/object/list/${this.bucket}`, {
@@ -182,9 +228,37 @@ class SupabaseStorage implements StorageDriver {
         throw new Error("파일 목록을 읽지 못했어요");
       }
       const page = (await res.json()) as { name: string; id: string | null }[];
-      for (const o of page) if (o.id) keys.push(`${folder}${o.name}`);
-      if (page.length < SUPABASE_LIST_PAGE) return keys;
+      for (const o of page) {
+        if (o.id) files.push(`${folder}${o.name}`);
+        else folders.push(`${folder}${o.name}/`);
+      }
+      if (page.length < SUPABASE_LIST_PAGE) return { files, folders };
     }
+  }
+
+  async list(folder: string) {
+    return (await this.scan(folder)).files;
+  }
+
+  async folders(folder: string) {
+    return (await this.scan(folder)).folders;
+  }
+
+  async get(key: string) {
+    assertSafeKey(key);
+    // 공개 주소(CDN)가 아니라 인증 주소로 받아, 버킷에 지금 들어 있는 파일을 읽는다.
+    const res = await fetch(`${this.base}/storage/v1/object/${this.bucket}/${key}`, {
+      headers: this.auth(),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      // 없는 파일은 서버 버전에 따라 404 또는 400(본문 not_found)으로 온다.
+      if (res.status === 404 || (res.status === 400 && /not[_ ]found/i.test(detail))) return null;
+      console.error(`[storage] supabase download failed HTTP ${res.status}`, detail);
+      throw new Error("파일을 읽지 못했어요");
+    }
+    return { bytes: new Uint8Array(await res.arrayBuffer()), contentType: res.headers.get("content-type") };
   }
 
   async remove(keys: string[]) {
@@ -204,15 +278,15 @@ class SupabaseStorage implements StorageDriver {
   }
 }
 
+/** 이름으로 저장소를 만든다. 앱은 storage()로 하나를 함께 쓰고, 테스트만 드라이버를 골라 만든다 */
+export function createStorage(name = process.env.STORAGE_DRIVER): StorageDriver {
+  return name === "s3" ? new S3Storage() : name === "supabase" ? new SupabaseStorage() : new LocalStorage();
+}
+
 let driver: StorageDriver | undefined;
 
 export function storage(): StorageDriver {
-  driver ??=
-    process.env.STORAGE_DRIVER === "s3"
-      ? new S3Storage()
-      : process.env.STORAGE_DRIVER === "supabase"
-        ? new SupabaseStorage()
-        : new LocalStorage();
+  driver ??= createStorage();
   return driver;
 }
 
