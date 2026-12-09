@@ -50,9 +50,10 @@ import { ChatMenu } from "./chat-menu";
 import { ImageViewer } from "./image-viewer";
 import { SituationBody } from "./situation-body";
 import { MessageItem, type MessageActions, type RegenerateMode } from "./message-item";
+import { ReplyPicker } from "./reply-picker";
 import { OpeningReply } from "./reply-segments";
 import { applyRoomSyncs } from "./room-sync";
-import { TEXT_SIZE_CLASS, useChatSettings } from "./settings-store";
+import { TEXT_SIZE_CLASS, useChatSettings, type TextSize } from "./settings-store";
 import { StatusWindowPanel } from "./status-window-panel";
 import { textOf, type ChatUIMessage, type ChatViewProps, type ImageRating, type MessageExtras, type RoomState } from "./types";
 import { useRoomEvents } from "./use-room-events";
@@ -153,6 +154,7 @@ export function ChatView(props: ChatViewProps) {
   const [imageLoading, setImageLoading] = useState<string[]>([]);
   const [audio, setAudio] = useState<{ id: string; state: "loading" | "playing" } | null>(null);
   const [helping, setHelping] = useState<"suggest" | "impersonate" | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const [trigger, setTrigger] = useState<Trigger>("submit");
   /** 입력창 이미지 토글 (보내면 꺼진다) */
   const [imageNext, setImageNext] = useState(false);
@@ -258,7 +260,8 @@ export function ChatView(props: ChatViewProps) {
       const s = useChatSettings.getState();
       if (s.recommendedSeen.includes(character.id)) return;
       s.set({ recommendedSeen: [...s.recommendedSeen.slice(-199), character.id] });
-      toast.message("제작자 권장 모델을 적용했어요", { description: "입력창 아래 모델 선택에서 언제든 바꿀 수 있어요." });
+      // 휴대폰에서 아래쪽 안내가 입력창을 가리지 않게 위에 띄운다 (첫 마디를 고르는 순간이다).
+      toast.message("제작자 권장 모델을 적용했어요", { description: "입력창 위 모델 선택에서 언제든 바꿀 수 있어요.", position: "top-center" });
     });
     return () => audioRef.current?.pause();
     // 대화방마다 한 번만 실행한다.
@@ -697,7 +700,28 @@ export function ChatView(props: ChatViewProps) {
       el.scrollTop = el.scrollHeight;
       lastScrollTop.current = el.scrollTop;
     }
-  }, [messages, status, settings.autoScroll, extras]);
+  }, [messages, status, settings.autoScroll, extras, suggestions, helping]);
+
+  // 글꼴·그림이 늦게 불러와져 내용이 길어져도, 맨 아래를 보던 화면은 맨 아래에 붙여 둔다 (마지막의 답변 고르기가 잘리지 않게).
+  const contentRef = useRef<HTMLDivElement>(null);
+  const followRef = useRef(true);
+  useEffect(() => {
+    followRef.current = settings.autoScroll || status !== "streaming";
+  }, [settings.autoScroll, status]);
+  useEffect(() => {
+    const el = scrollRef.current;
+    const content = contentRef.current;
+    if (!el || !content) return;
+    const observer = new ResizeObserver(() => {
+      if (!stickToBottom.current || !followRef.current) return;
+      el.scrollTop = el.scrollHeight;
+      lastScrollTop.current = el.scrollTop;
+    });
+    // 내용이 길어질 때와, 위의 고정 상태창이 펼쳐져 보이는 칸이 줄어들 때 모두 맞춘다.
+    observer.observe(content);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const onScroll = () => {
     const el = scrollRef.current;
@@ -774,6 +798,8 @@ export function ChatView(props: ChatViewProps) {
   };
 
   const askHelper = async (mode: "suggest" | "impersonate") => {
+    // 추천은 마지막 메시지 아래에 나오므로 맨 아래로 내려 보여 준다.
+    if (mode === "suggest") stickToBottom.current = true;
     setHelping(mode);
     try {
       const res = await postJson<{ suggestions?: string[]; text?: string }>("/api/chat/suggest", {
@@ -992,9 +1018,21 @@ export function ChatView(props: ChatViewProps) {
     setImageRatings((r) => ({ ...r, [generationId]: rating }));
   }, []);
 
-  const chips = readOnly ? [] : suggestions.length ? suggestions : userTurns === 0 ? (props.scenario?.replySuggestions ?? []).filter(Boolean) : [];
+  // 답변 고르기: '추천'으로 받은 답변 → (첫 턴이면) 제작자가 준비한 첫 마디 → (첫 턴이면) 추천·대신 쓰기 버튼
+  const creatorReplies = userTurns === 0 ? (props.scenario?.replySuggestions ?? []).filter((s) => s.trim()) : [];
+  const pickerSource = suggestions.length ? "helper" : creatorReplies.length ? "creator" : "none";
+  const showPicker = !readOnly && !hideContent && !busy && (suggestions.length > 0 || helping === "suggest" || userTurns === 0);
+  const pickReply = (text: string) => {
+    setInput(text);
+    requestAnimationFrame(() => {
+      const el = inputRef.current;
+      if (!el) return;
+      el.focus({ preventScroll: true });
+      el.setSelectionRange(text.length, text.length);
+    });
+  };
   const avatar = character.images[0]?.url;
-  const textSize = TEXT_SIZE_CLASS[settings.textSize];
+  const textSize = cn(TEXT_SIZE_CLASS[settings.textSize], WIDE_TEXT_SIZE_CLASS[settings.textSize]);
   const bubbleClass = (BUBBLE_COLORS.find((b) => b.value === room.bubble) ?? BUBBLE_COLORS[0]).className;
   const storyMode = room.storyMode;
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
@@ -1067,7 +1105,7 @@ export function ChatView(props: ChatViewProps) {
         onClick={() => headerHidden && setHeaderHidden(false)}
         className="min-h-0 flex-1 overflow-y-auto"
       >
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-6">
+        <div ref={contentRef} className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-6">
           {hideContent ? (
             <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-16 text-center">
               <span className="flex size-12 items-center justify-center rounded-full bg-muted">
@@ -1088,11 +1126,7 @@ export function ChatView(props: ChatViewProps) {
                 <p className="text-center text-[11px] text-muted-foreground">다른 대화방에서 분기한 대화예요.</p>
               )}
               {props.opening.playGuide && <PlayGuide text={props.opening.playGuide} />}
-              {props.opening.situation && (
-                <div className="rounded-xl bg-muted/60 px-4 py-3">
-                  <SituationBody text={props.opening.situation} className={textSize} images={bodyImages} />
-                </div>
-              )}
+              {props.opening.situation && <OpeningSituation text={props.opening.situation} textSize={textSize} images={bodyImages} />}
               {props.opening.firstMessage && (
                 <OpeningReply
                   text={props.opening.firstMessage}
@@ -1173,6 +1207,18 @@ export function ChatView(props: ChatViewProps) {
                   actions={actions}
                 />
               )}
+              {showPicker && (
+                <ReplyPicker
+                  items={pickerSource === "helper" ? suggestions : creatorReplies}
+                  source={pickerSource}
+                  helping={helping}
+                  busy={busy}
+                  selected={input}
+                  onPick={pickReply}
+                  onHelper={askHelper}
+                  onDismiss={suggestions.length ? () => setSuggestions([]) : undefined}
+                />
+              )}
             </>
           )}
         </div>
@@ -1181,7 +1227,7 @@ export function ChatView(props: ChatViewProps) {
       {/* 입력 영역 · 대화 불가 안내 */}
       {block ? (
         <div className="shrink-0 border-t border-border/60 bg-background/95 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 sm:px-4">
-          <div className="mx-auto flex w-full max-w-3xl items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
+          <div className="mx-auto flex w-full max-w-2xl items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-400" />
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <p className="text-sm leading-relaxed">{block.message}</p>
@@ -1209,7 +1255,7 @@ export function ChatView(props: ChatViewProps) {
           onSend={send}
           onContinue={continueStory}
           onStop={() => void stopGeneration()}
-          chips={chips}
+          textareaRef={inputRef}
           models={props.models}
           modelId={modelId}
           onModelChange={onModelChange}
@@ -1383,6 +1429,32 @@ export function ChatView(props: ChatViewProps) {
               }
         }
       />
+    </div>
+  );
+}
+
+/** 넓은 화면(sm 이상)에서는 한 단계 크게 읽는다 (휴대폰 크기는 그대로). */
+const WIDE_TEXT_SIZE_CLASS: Record<TextSize, string> = {
+  sm: "sm:text-[14px] sm:leading-7",
+  md: "sm:text-base sm:leading-[1.85]",
+  lg: "sm:text-lg sm:leading-8",
+};
+
+/**
+ * 첫 상황: 대화 앞의 장면 설명. 말풍선·지문과 섞이지 않게 가운데 명조로, 위아래에 짧은 선을 둔다.
+ * 길면(여러 문단) 가운데 정렬이 읽기 어려워 왼쪽 정렬로 둔다.
+ */
+function OpeningSituation({ text, textSize, images }: { text: string; textSize: string; images: Parameters<typeof SituationBody>[0]["images"] }) {
+  const long = text.length > 160 || text.trim().split("\n").length > 3;
+  return (
+    <div className="flex flex-col items-center gap-3 py-1">
+      <span aria-hidden className="h-px w-10 bg-border" />
+      <SituationBody
+        text={text}
+        images={images}
+        className={cn(textSize, "font-serif not-italic text-foreground/80 [text-wrap:pretty]", long ? "w-full text-left" : "text-center")}
+      />
+      <span aria-hidden className="h-px w-10 bg-border" />
     </div>
   );
 }
