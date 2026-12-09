@@ -1,10 +1,11 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
 import type { BodyImages } from "@/lib/chat-markdown";
-import { bubbleInlines, groupSegments, segmentReply, type ChatSegment } from "@/lib/chat-segments";
+import { bubbleInlines, groupSegments, inlineText, segmentReply, type ChatSegment, type DialogueSegment } from "@/lib/chat-segments";
+import { splitStatusLines } from "@/lib/chat-status-line";
 import { cn } from "@/lib/utils";
 import { ImageViewer } from "./image-viewer";
 import { Blocks, Inlines, MessageBody } from "./message-body";
@@ -51,8 +52,39 @@ export function Face({ url, name, caption, className }: { url?: string; name: st
 }
 
 /**
+ * 본문 속 상태 줄(「📅 D-30 | 📍 장소 | 💛 마음 0%」, lib/chat-status-line.ts)을 지문과 다른 작은 칸으로 보여 준다.
+ * 줄마다 칸을 한 줄로 늘어놓고, 넘치면 다음 줄로 접는다. 글자는 본문 그대로다.
+ */
+export function StatusStrip({ lines, className }: { lines: string[][]; className?: string }) {
+  return (
+    <div className={cn("flex flex-col gap-1.5", className)}>
+      {lines.map((parts, i) => (
+        <ul key={i} className="flex flex-wrap gap-1.5">
+          {parts.map((part, j) => (
+            <li
+              key={j}
+              className="rounded-md bg-muted/70 px-2 py-0.5 text-xs leading-5 font-medium text-foreground/80 tabular-nums ring-1 ring-border/60"
+            >
+              {part}
+            </li>
+          ))}
+        </ul>
+      ))}
+    </div>
+  );
+}
+
+/** 따옴표 없는 대사 줄(채팅식 답변의 표시 없는 글)이 통째로 상태 줄이면 그 칸들, 아니면 null */
+function statusOnlyLine(line: DialogueSegment): string[][] | null {
+  if (line.quoted || !inlineText(line.children).trim()) return null;
+  const pieces = splitStatusLines(line.children);
+  return pieces.every((p) => p.type === "status") ? pieces.flatMap((p) => p.lines) : null;
+}
+
+/**
  * 채팅 모드 답변: 지문은 말풍선 밖 흐린 기울임 글, 대사는 얼굴·이름이 붙은 말풍선(같은 화자가 이어지면 한 묶음),
  * 표·코드·인용·제목·목록·이미지는 마크다운 그대로 읽는 순서대로 그린다. 조각은 segmentReply가 만든다.
+ * 지문 사이의 상태 줄은 지문과 구분되는 작은 칸(StatusStrip)으로 그린다.
  */
 export function ReplySegments({
   segments,
@@ -87,9 +119,17 @@ export function ReplySegments({
         switch (run.type) {
           case "narration":
             return (
-              <p key={i} className={cn("whitespace-pre-wrap px-1 italic text-muted-foreground", textClassName)}>
-                <Inlines nodes={run.children} />
-              </p>
+              <Fragment key={i}>
+                {splitStatusLines(run.children).map((piece, j) =>
+                  piece.type === "status" ? (
+                    <StatusStrip key={j} lines={piece.lines} className="px-1" />
+                  ) : (
+                    <p key={j} className={cn("whitespace-pre-wrap px-1 italic text-muted-foreground", textClassName)}>
+                      <Inlines nodes={piece.children} />
+                    </p>
+                  ),
+                )}
+              </Fragment>
             );
           case "block":
             return (
@@ -116,19 +156,23 @@ export function ReplySegments({
                   <span id={`${id}-${i}`} className={nameClassName}>
                     {name}
                   </span>
-                  {run.lines.map((line, j) => (
-                    <div
-                      key={j}
-                      className={cn(
-                        "max-w-full whitespace-pre-wrap rounded-2xl text-foreground",
-                        j === 0 && "rounded-tl-md",
-                        bubbleClassName,
-                        textClassName,
-                      )}
-                    >
-                      <Inlines nodes={bubbleInlines(line)} />
-                    </div>
-                  ))}
+                  {run.lines.map((line, j) => {
+                    const status = statusOnlyLine(line);
+                    if (status) return <StatusStrip key={j} lines={status} className="py-0.5" />;
+                    return (
+                      <div
+                        key={j}
+                        className={cn(
+                          "max-w-full whitespace-pre-wrap rounded-2xl text-foreground",
+                          j === 0 && "rounded-tl-md",
+                          bubbleClassName,
+                          textClassName,
+                        )}
+                      >
+                        <Inlines nodes={bubbleInlines(line)} />
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             );

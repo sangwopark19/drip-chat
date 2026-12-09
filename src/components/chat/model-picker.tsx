@@ -139,7 +139,7 @@ export function ModelPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         disabled={disabled}
-        className="flex h-8 min-w-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 text-xs font-semibold text-primary disabled:opacity-50"
+        className="flex h-8 min-w-0 shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 text-xs font-semibold text-primary disabled:opacity-50"
         aria-label="모델 선택"
       >
         <Cpu className="size-3.5 shrink-0" />
