@@ -16,6 +16,13 @@ describe("veniceOptions 생각 끄기", () => {
     }
   });
 
+  it("Gemini 4(Carbon·Hydrogen, Carbon으로 이어질 Argon)는 생각 끄기에 빈 답변이 나와 low를 보낸다", () => {
+    for (const id of ["gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-argon"]) {
+      assert.deepEqual(veniceOptions({ thinking: "none", model: reasoning(id) }), LOW, id);
+      assert.deepEqual(veniceOptions({ model: reasoning(id) }), LOW, id);
+    }
+  });
+
   it("나머지 추론 모델은 지금처럼 disable_thinking을 보낸다 (Qwen은 low를 보내면 오히려 생각을 켠다)", () => {
     for (const id of ["qwen-3-7-plus", "qwen-3-8-flash", "kimi-k2-6", "deepseek-v4-flash", "claude-sonnet-5-5", "gemini-3-1-pro-preview"]) {
       assert.deepEqual(veniceOptions({ thinking: "none", model: reasoning(id) }), OFF, id);
