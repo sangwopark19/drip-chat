@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, CirclePlay, Flame, MessageCircle, Quote } from "lucide-react";
+import { ChevronRight, CirclePlay, Flame, Heart, MessageCircle, Quote } from "lucide-react";
 import { PairingBadge } from "@/components/character/character-card";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { HScroll } from "@/components/common/h-scroll";
@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
  * 홈 화면 섹션. 섹션마다 하는 일에 맞는 모양을 쓴다:
  * 최근 대화는 이어하기 카드, 추천은 대사 카드, 순위는 세로 목록, 나머지는 표지 줄, 찜은 작은 칩.
  * 캐릭터 이름과 대사는 명조(font-serif, lib/fonts.ts)로 세운다.
+ * 탐색 탭(components/discover/tab-board.tsx)도 같은 카드·줄(QuoteCard·RankRow·CoverCard)을 쓴다.
  */
 
 /** 흰 카드 바탕 (이어하기·대사·찜 카드) */
@@ -91,6 +92,16 @@ function ChatCount({ count }: { count: number }) {
   );
 }
 
+function LikeCount({ count }: { count: number }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1">
+      <Heart aria-hidden className="size-3" />
+      <span className="sr-only">좋아요</span>
+      {compactNumber(count)}
+    </span>
+  );
+}
+
 // ── 최근 대화한 캐릭터: 이어하기 카드 ───────────────────────────────────
 
 /** 누르면 그 대화방으로 바로 돌아간다. 마지막 대사와 시각으로 어디까지 했는지 떠올리게 한다 */
@@ -144,57 +155,97 @@ export function QuotePicks({ title, description, items }: { title: string; descr
       <SectionHead title={title} description={description} />
       <HScroll className={cn(ROW, "-my-3 py-3 lg:gap-6")}>
         {items.map((c, i) => (
-          <Link
+          <QuoteCard
             key={c.id}
-            href={`/character/${c.id}`}
-            prefetch={false}
-            className={cn(
-              "group relative flex shrink-0 snap-start flex-col gap-5 overflow-hidden rounded-3xl p-5 transition hover:shadow-lg lg:w-[calc((100%_-_3rem)_/_3)] lg:gap-6 lg:p-7",
-              items.length === 1 ? "w-full" : "w-[86%] sm:w-[56%]",
-              CARD,
-            )}
-          >
-            <Quote aria-hidden className="absolute left-4 top-4 size-10 fill-muted text-muted lg:size-14" />
-            <p
-              className={cn(
-                "relative min-h-[6.6rem] pt-6 font-serif tracking-tight lg:min-h-[7.4rem] lg:pt-7",
-                c.quote ? "line-clamp-3 text-[21px] leading-[1.4] lg:text-[22px]" : "line-clamp-4 text-[15px] leading-relaxed text-foreground/80",
-              )}
-            >
-              {c.quote ? `“${c.quote}”` : c.description}
-            </p>
-            <div className="relative flex items-center gap-4">
-              <Thumb src={c.imageUrl} className="h-20 w-[60px] rounded-lg border border-black/5 lg:h-28 lg:w-[84px] lg:rounded-xl" />
-              <div className="flex min-w-0 flex-col gap-1">
-                <p className="flex min-w-0 items-center gap-1.5">
-                  <span className="truncate font-serif text-lg font-bold lg:text-xl">{c.name}</span>
-                  <Pairings pairing={c.pairing} />
-                  <Marks c={c} />
-                </p>
-                <p className="truncate text-xs text-muted-foreground lg:text-sm">{c.creatorName}</p>
-                {c.tags.length > 0 && (
-                  <p className="flex h-[22px] flex-wrap gap-1 overflow-hidden">
-                    {c.tags.slice(0, 3).map((t) => (
-                      <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[11px] leading-[18px] text-muted-foreground">
-                        #{t}
-                      </span>
-                    ))}
-                  </p>
-                )}
-              </div>
-            </div>
-            <span
-              className={cn(
-                "relative mt-auto flex h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-bold transition",
-                i === 0 ? "bg-brand text-white shadow-md shadow-primary/20" : "bg-accent text-accent-foreground group-hover:bg-accent/70",
-              )}
-            >
-              <MessageCircle aria-hidden className="size-[18px]" /> 대화 시작하기
-            </span>
-          </Link>
+            c={c}
+            primary={i === 0}
+            className={cn("lg:w-[calc((100%_-_3rem)_/_3)]", items.length === 1 ? "w-full" : "w-[86%] sm:w-[56%]")}
+          />
         ))}
       </HScroll>
     </section>
+  );
+}
+
+/**
+ * 대사 카드 한 장. 대사 위에 큰 따옴표를 깔고, rank를 넘기면 따옴표 자리에 명조 순위 숫자를 세운다 (탐색 탭의 1~3위).
+ * primary면 강조 버튼을 쓴다. 너비는 className으로 정한다.
+ */
+export function QuoteCard({ c, rank, primary, className }: { c: QuotedCard; rank?: number; primary?: boolean; className?: string }) {
+  return (
+    <Link
+      href={`/character/${c.id}`}
+      prefetch={false}
+      className={cn(
+        "group relative flex shrink-0 snap-start flex-col gap-5 overflow-hidden rounded-3xl p-5 transition hover:shadow-lg lg:gap-6 lg:p-7",
+        className,
+        CARD,
+      )}
+    >
+      {rank === undefined ? (
+        <Quote aria-hidden className="absolute left-4 top-4 size-10 fill-muted text-muted lg:size-14" />
+      ) : (
+        <span className="-mb-2 flex items-baseline gap-1.5 lg:-mb-3">
+          <RankNumber rank={rank} className="text-[40px] lg:text-5xl" />
+          <span className="text-xs font-semibold text-muted-foreground">위</span>
+        </span>
+      )}
+      {/* 최소 높이는 바깥에 둔다: 줄 수를 자른 글 상자가 더 높으면 잘린 다음 줄이 비쳐 보인다 */}
+      <div className={cn("relative min-h-[6.6rem] lg:min-h-[7.4rem]", rank === undefined && "pt-6 lg:pt-7")}>
+        <p
+          className={cn(
+            "font-serif tracking-tight",
+            c.quote ? "line-clamp-3 text-[21px] leading-[1.4] lg:text-[22px]" : "line-clamp-4 text-[15px] leading-relaxed text-foreground/80",
+          )}
+        >
+          {c.quote ? `“${c.quote}”` : c.description}
+        </p>
+      </div>
+      <div className="relative flex items-center gap-4">
+        <Thumb src={c.imageUrl} className="h-20 w-[60px] rounded-lg border border-black/5 lg:h-28 lg:w-[84px] lg:rounded-xl" />
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-serif text-lg font-bold lg:text-xl">{c.name}</span>
+            <Pairings pairing={c.pairing} />
+            <Marks c={c} />
+          </p>
+          <p className="truncate text-xs text-muted-foreground lg:text-sm">{c.creatorName}</p>
+          {c.tags.length > 0 && (
+            <p className="flex h-[22px] flex-wrap gap-1 overflow-hidden">
+              {c.tags.slice(0, 3).map((t) => (
+                <span key={t} className="rounded bg-muted px-1.5 py-0.5 text-[11px] leading-[18px] text-muted-foreground">
+                  #{t}
+                </span>
+              ))}
+            </p>
+          )}
+        </div>
+      </div>
+      <span
+        className={cn(
+          "relative mt-auto flex h-12 items-center justify-center gap-2 rounded-xl text-[15px] font-bold transition",
+          primary ? "bg-brand text-white shadow-md shadow-primary/20" : "bg-accent text-accent-foreground group-hover:bg-accent/70",
+        )}
+      >
+        <MessageCircle aria-hidden className="size-[18px]" /> 대화 시작하기
+      </span>
+    </Link>
+  );
+}
+
+/** 명조 순위 숫자. 1위는 강조색, 2·3위는 기울이고 아래 순위로 갈수록 옅어진다. 크기는 className으로 정한다 */
+export function RankNumber({ rank, className }: { rank: number; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "font-serif font-bold leading-none",
+        rank <= 3 && "italic",
+        rank === 1 ? "text-primary" : rank === 2 ? "text-muted-foreground" : rank === 3 ? "text-muted-foreground/70" : "text-muted-foreground/40",
+        className,
+      )}
+    >
+      {rank}
+    </span>
   );
 }
 
@@ -232,27 +283,32 @@ export function RankList({ title, description, href, items }: { title: string; d
   );
 }
 
-function RankRow({ c, rank }: { c: QuotedCard; rank: number }) {
+/** 순위 줄에 더 보여 줄 것 (탐색 탭). 홈은 기본값(표시 안 함·대화 수)을 쓴다 */
+export type RankRowExtras = {
+  /** 제작자 이름 */
+  creator?: boolean;
+  /** 오른쪽 수치: 대화 수(기본) 또는 좋아요 수 */
+  metric?: "chats" | "likes";
+  /** 공개 7일 안의 작품에 NEW 표시 */
+  fresh?: boolean;
+};
+
+export function RankRow({ c, rank, extras = {} }: { c: QuotedCard; rank: number; extras?: RankRowExtras }) {
   return (
     <Link
       href={`/character/${c.id}`}
       prefetch={false}
       className="group flex min-w-0 items-center gap-3.5 rounded-2xl border border-transparent py-1.5 transition lg:gap-5 lg:p-3 lg:hover:border-border/60 lg:hover:bg-card lg:hover:shadow-sm"
     >
-      <span
-        className={cn(
-          "w-7 shrink-0 text-center font-serif font-bold leading-none lg:w-10",
-          rank <= 3 ? "text-2xl italic lg:text-4xl" : "text-xl lg:text-[28px]",
-          rank === 1 ? "text-primary" : rank === 2 ? "text-muted-foreground" : rank === 3 ? "text-muted-foreground/70" : "text-muted-foreground/40",
-        )}
-      >
-        {rank}
-      </span>
+      <RankNumber rank={rank} className={cn("w-7 shrink-0 text-center lg:w-10", rank <= 3 ? "text-2xl lg:text-4xl" : "text-xl lg:text-[28px]")} />
       <Thumb src={c.imageUrl} className="size-[52px] rounded-xl border border-border/60 lg:size-[72px]" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="flex min-w-0 items-center gap-1.5">
           <span className="truncate font-serif text-sm font-bold transition group-hover:text-primary lg:text-base">{c.name}</span>
           <Pairings pairing={c.pairing} />
+          {extras.fresh && isNew(c.publishedAt) && (
+            <span className="flex h-4 shrink-0 items-center rounded bg-primary px-1 text-[10px] font-bold leading-none text-white">NEW</span>
+          )}
           <Marks c={c} />
         </p>
         <p className={cn("truncate text-xs text-muted-foreground lg:text-sm", c.quote && "font-serif tracking-tight")}>
@@ -260,13 +316,19 @@ function RankRow({ c, rank }: { c: QuotedCard; rank: number }) {
         </p>
         <p className="flex items-center gap-2 text-[11px] text-muted-foreground/80 lg:text-xs">
           <span className="truncate">
+            {extras.creator && (
+              <>
+                <span className="text-muted-foreground">{c.creatorName}</span>
+                {c.tags.length > 0 && <span aria-hidden> · </span>}
+              </>
+            )}
             {c.tags
               .slice(0, 2)
               .map((t) => `#${t}`)
               .join(" ")}
           </span>
           <span className="ml-auto">
-            <ChatCount count={c.chatCount} />
+            {extras.metric === "likes" ? <LikeCount count={c.likeCount} /> : <ChatCount count={c.chatCount} />}
           </span>
         </p>
       </div>
@@ -291,7 +353,7 @@ export function CoverRow({ title, description, href, items }: { title: string; d
   );
 }
 
-function CoverCard({ c, className }: { c: CharacterCardData; className?: string }) {
+export function CoverCard({ c, className }: { c: CharacterCardData; className?: string }) {
   const mark = "flex h-5 items-center rounded-md px-1.5 text-[10px] font-bold text-white";
   return (
     <Link href={`/character/${c.id}`} prefetch={false} className={cn("group flex min-w-0 flex-col", className)}>
