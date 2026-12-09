@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { PAIRING_BADGE_HREF, pairingBadges, pairingFilterOf, pairingFromTaxonomy, pairingsFor, personaGenderFor, resolvePairingFilter } from "@/lib/pairing";
+import {
+  PAIRING_BADGE_HREF,
+  PAIRINGS,
+  pairingBadges,
+  pairingFilterOf,
+  pairingFromTaxonomy,
+  pairingPreferenceOf,
+  pairingsFor,
+  personaGenderFor,
+  resolvePairingFilter,
+} from "@/lib/pairing";
 
 describe("카테고리·해시태그로 관계 장르 계산", () => {
   it("BL 카테고리나 #BL 태그는 BL, #HL 태그는 HL, 둘 다면 BL·HL 모두다", () => {
@@ -57,6 +67,34 @@ describe("관계 장르 필터", () => {
     assert.equal(resolvePairingFilter(undefined, "bl"), "bl");
     assert.equal(resolvePairingFilter("female", "bl"), "bl");
     assert.equal(resolvePairingFilter(undefined, undefined), "all");
+  });
+});
+
+describe("홈·추천의 관계 장르 선호", () => {
+  it("고른 장르를 먼저 보여 주고, 커플링 표시가 없는 작품은 빼지 않는다", () => {
+    for (const filter of ["bl", "hl", "gl"] as const) {
+      const pref = pairingPreferenceOf(filter)!;
+      assert.ok(!pref.excluded.includes("none"), `${filter}: 커플링 없음은 보인다`);
+      // 탐색 탭 필터에 보이는 장르는 선호에서도 먼저 보인다
+      assert.deepEqual(pref.preferred, pairingsFor(filter));
+      // 모든 관계 장르는 먼저 보이거나, 뒤에 보이거나(none), 빠지거나 셋 중 하나다
+      for (const p of PAIRINGS) {
+        const placed = [pref.preferred.includes(p), pref.excluded.includes(p)].filter(Boolean).length;
+        assert.ok(placed <= 1, `${filter}: ${p}는 한 곳에만 있다`);
+      }
+    }
+  });
+
+  it("다른 커플링이 분명한 작품은 뺀다 (GL은 BL·HL 모두도 뺀다)", () => {
+    assert.deepEqual(pairingPreferenceOf("bl")!.excluded, ["hl", "gl"]);
+    assert.deepEqual(pairingPreferenceOf("hl")!.excluded, ["bl", "gl"]);
+    assert.deepEqual(pairingPreferenceOf("gl")!.excluded, ["bl", "hl", "both"]);
+  });
+
+  it("전체·모르는 값은 거르지도 순서를 바꾸지도 않는다", () => {
+    assert.equal(pairingPreferenceOf("all"), null);
+    assert.equal(pairingPreferenceOf(undefined), null);
+    assert.equal(pairingPreferenceOf("female"), null);
   });
 });
 

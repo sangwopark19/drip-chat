@@ -7,6 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { characters, commentLikes, comments, follows, likes, reports, user, userBlocks } from "@/db/schema";
 import { checkBadges } from "@/lib/badges";
+import { countsTowardStats } from "@/lib/discover";
 import { withJosa } from "@/lib/josa";
 import { REPORT_REASONS, REPORT_TARGETS, isBlockedBetween, isSuspended, type ReportReason } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
@@ -54,7 +55,8 @@ export async function toggleLike(characterId: string): Promise<ActionResult<{ li
   const liked = removed.length === 0;
   const inserted = liked ? await db.insert(likes).values({ userId: current.id, characterId }).onConflictDoNothing().returning() : [];
   // 동시 요청에서도 실제로 바뀐 행 수만큼만 카운트를 바꾼다.
-  const delta = liked ? inserted.length : -removed.length;
+  // 제작자 본인·운영 계정의 좋아요는 관심 목록에만 남기고 좋아요 수에는 세지 않는다.
+  const delta = !countsTowardStats(current, character.creatorId) ? 0 : liked ? inserted.length : -removed.length;
   const [row] = await db
     .update(characters)
     .set({ likeCount: sql`greatest(${characters.likeCount} + ${delta}, 0)` })
