@@ -1,8 +1,10 @@
 import { Info } from "lucide-react";
 import { FilterChips } from "@/components/discover/filter-chips";
-import { CharacterGrid } from "@/components/discover/section";
+import { EmptyState } from "@/components/discover/section";
+import { CoverGrid, RankBoard, TabHeader } from "@/components/discover/tab-board";
 import { PAIRING_FILTER_OPTIONS, type PairingFilter } from "@/lib/pairing";
 import { NEW_CHARACTER_DAYS, rankCharacters, type RankingSort } from "@/lib/queries/characters";
+import { withOpeningLines } from "@/lib/queries/home";
 import { getCurrentUser } from "@/lib/session";
 
 /** 랭킹 기간 → 집계 시간(시간 단위). null은 누적 */
@@ -32,6 +34,7 @@ const SORT_OPTIONS = [
  * 랭킹 목록 (랭킹·신작 랭킹·BL·HL·GL 탭 공용).
  * defaultPeriod는 기간 칩의 첫 번째(쿼리 없음) 값이다.
  * pairing을 넘기면(BL·HL·GL 탭) 그 관계 장르로 고정하고 관계 장르 칩을 숨긴다. heading은 기본 제목·설명을 바꾼다.
+ * 대화량순·좋아요순은 순위 목록(1~3위 대사 카드 + 명조 숫자 줄), 최신순은 표지 격자로 보여 준다 (components/discover/tab-board.tsx).
  */
 export async function RankingView({
   basePath,
@@ -50,6 +53,7 @@ export async function RankingView({
 }) {
   const period = params.period && params.period in PERIOD_HOURS ? params.period : defaultPeriod;
   const sort: RankingSort = params.sort === "likes" || params.sort === "new" ? params.sort : "chats";
+  const ranked = sort !== "new";
   const viewer = await getCurrentUser();
   const items = await rankCharacters({
     viewer,
@@ -59,6 +63,8 @@ export async function RankingView({
     pairing: pairing ?? params.pairing,
     limit: 60,
   });
+  // 순위 목록은 소개 글 대신 대사 한 줄을 보여 준다 (홈 순위 섹션과 같다)
+  const quoted = ranked && items.length ? await withOpeningLines(items) : null;
 
   const periodOptions = [defaultPeriod, ...Object.keys(PERIOD_HOURS).filter((p) => p !== defaultPeriod)].map((p) => ({
     value: p,
@@ -66,23 +72,28 @@ export async function RankingView({
   }));
 
   return (
-    <div className="flex flex-col gap-5 pb-10">
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div className="flex flex-col gap-0.5">
-            <h1 className="text-xl font-bold">{heading?.title ?? (newOnly ? "신작 랭킹" : "캐릭터 랭킹")}</h1>
-            <p className="text-xs text-muted-foreground">
-              {heading?.description ??
-                (newOnly ? `공개한 지 ${NEW_CHARACTER_DAYS}일이 지나지 않은 캐릭터만 모았어요` : "지금 가장 많이 사랑받는 캐릭터예요")}
-            </p>
-          </div>
-          <RankingCriteria newOnly={newOnly} />
-        </div>
-        <FilterChips basePath={basePath} params={params} name="sort" options={SORT_OPTIONS} />
-        {sort !== "new" && <FilterChips basePath={basePath} params={params} name="period" options={periodOptions} />}
-        {!pairing && <FilterChips basePath={basePath} params={params} name="pairing" options={PAIRING_FILTER_OPTIONS} />}
-      </div>
-      <CharacterGrid items={items} ranked={sort !== "new"} />
+    <div className="flex flex-col gap-6 pb-10 lg:gap-8">
+      <TabHeader
+        title={heading?.title ?? (newOnly ? "신작 랭킹" : "캐릭터 랭킹")}
+        description={
+          heading?.description ??
+          (newOnly ? `공개한 지 ${NEW_CHARACTER_DAYS}일이 지나지 않은 캐릭터만 모았어요` : "지금 가장 많이 사랑받는 캐릭터예요")
+        }
+        aside={<RankingCriteria newOnly={newOnly} />}
+      >
+        <FilterChips variant="segmented" label="정렬" basePath={basePath} params={params} name="sort" options={SORT_OPTIONS} />
+        {ranked && <FilterChips variant="segmented" label="기간" basePath={basePath} params={params} name="period" options={periodOptions} />}
+        {!pairing && (
+          <FilterChips variant="segmented" label="관계 장르" basePath={basePath} params={params} name="pairing" options={PAIRING_FILTER_OPTIONS} />
+        )}
+      </TabHeader>
+      {!items.length ? (
+        <EmptyState title="조건에 맞는 캐릭터가 없어요" />
+      ) : quoted ? (
+        <RankBoard items={quoted} extras={{ creator: true, metric: sort === "likes" ? "likes" : "chats", fresh: !newOnly }} />
+      ) : (
+        <CoverGrid items={items} />
+      )}
     </div>
   );
 }
@@ -91,7 +102,7 @@ export async function RankingView({
 function RankingCriteria({ newOnly }: { newOnly: boolean }) {
   return (
     <details className="group relative text-xs">
-      <summary className="flex cursor-pointer list-none items-center gap-1 rounded-full border border-border/70 px-2.5 py-1 text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+      <summary className="flex h-8 cursor-pointer list-none items-center gap-1 rounded-full border border-border/70 bg-card px-3 text-muted-foreground shadow-sm transition hover:text-foreground [&::-webkit-details-marker]:hidden">
         <Info className="size-3.5" />
         랭킹 기준
       </summary>
