@@ -31,7 +31,10 @@ export function CharacterIntro({ description, info }: { description: string; inf
   if (!sections.length) return null;
   const collapsed = !open;
   return (
-    <section className="flex flex-col gap-2" aria-label="작품 소개">
+    <section className="flex flex-col gap-2.5" aria-labelledby={`${bodyId}-title`}>
+      <h2 id={`${bodyId}-title`} className="text-base font-bold tracking-tight">
+        작품 소개
+      </h2>
       <div className="relative">
         <div
           id={bodyId}
