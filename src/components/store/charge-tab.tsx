@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { AutoRechargeForm } from "./auto-recharge-form";
 import { CostGuide } from "./cost-guide";
 import { won } from "./format";
+import { PaidValidity } from "./paid-validity";
 import { PaymentNotice } from "./payment-notice";
 import { ProviderBanner } from "./provider-banner";
 import { PurchaseButton } from "./purchase-dialog";
@@ -91,6 +92,8 @@ export async function ChargeTab({ userId }: { userId: string }) {
         </div>
         <PaymentNotice className="mt-4" />
       </StoreSection>
+
+      <PaidValidity userId={userId} />
 
       <StoreSection
         id="auto-recharge"

@@ -11,7 +11,7 @@ export const FOUNDING_NAME = "베타 제작자";
  * 유료(충전) 크라운 유효기간(년). 충전한 날부터 센다.
  * 1년으로 둔 이유: 결제대행사·카드사는 충전형 재화를 환금성·선불 상품으로 보고 오래 쌓아 두는 구조를 꺼린다
  * (토스페이먼츠 심사 안내: 비실물 상품은 제공기간 표기, 카카오페이: 비실물 12개월 초과 서비스 제한, 웹 결제를 쓰는 경쟁 서비스도 1년).
- * 이용약관·결제 화면 안내가 이 값을 쓴다. 묶음(point_lots)에는 아직 만료일을 넣지 않아 실제 만료 처리는 없다(docs/ARCHITECTURE.md 재화).
+ * 이용약관·결제 화면 안내와 유료 묶음(point_lots)의 만료일 계산(lib/paid-expiry.ts)이 이 값을 쓴다(docs/ARCHITECTURE.md 재화).
  */
 export const PAID_POINT_VALID_YEARS = 1;
 /**
