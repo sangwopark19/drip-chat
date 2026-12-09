@@ -121,7 +121,8 @@ export function StatusWindowPanel({
     const byKey = new Map(fields.map((field) => [statusWindowKeyId(field.key), field.id]));
     return (name: string) => {
       const id = byKey.get(statusWindowKeyId(statusWindowKey(name)));
-      return id ? values[id] : undefined;
+      // 항목 ID는 제작자가 정한 글이라 객체 기본 키(constructor 등)를 값으로 집지 않게 자기 키만 본다.
+      return id && Object.hasOwn(values, id) ? values[id] : undefined;
     };
   }, [fields, values]);
   const resolveCommand = useCallback((name: string) => commandByName(name, commands), [commands]);

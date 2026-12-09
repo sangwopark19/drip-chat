@@ -287,3 +287,31 @@ describe("정리 알림 문구", () => {
     assert.equal(templateIssueText(issues[2]), "스타일 float은(는) 쓸 수 없어서 뺐어요");
   });
 });
+
+describe("객체 기본 키 이름", () => {
+  it("<constructor>·<toString> 같은 태그 이름도 멈추지 않고 껍데기만 버린다", () => {
+    for (const name of ["constructor", "toString", "hasOwnProperty", "valueOf"]) {
+      const { nodes, issues } = parseStatusTemplate(`<div><${name}>글</${name}><li>항목</li></div>`);
+      assert.deepEqual(nodes, [{ t: "div", c: ["글", { t: "li", c: ["항목"] }] }], name);
+      assert.ok(issues.some((i) => i.kind === "tag" && i.name === name.toLowerCase()), name);
+    }
+  });
+
+  it("&constructor; 같은 문자 참조는 그대로 둔다", () => {
+    assert.equal(decodeEntities("&constructor; &toString; &amp;"), "&constructor; &toString; &");
+  });
+});
+
+describe("심사용 글 (templateText)", () => {
+  it("기본은 자르지 않아 숨긴 덩어리 뒤의 글도 들어간다", () => {
+    const filler = `<div style="display:none">${"가".repeat(5_000)}</div>`;
+    const { nodes } = parseStatusTemplate(`${filler}<div>뒤에 숨긴 문제 글</div>`);
+    const text = templateText(nodes);
+    assert.ok(text.endsWith("뒤에 숨긴 문제 글"), text.slice(-30));
+    assert.equal(templateText(nodes, 10), "가".repeat(10));
+  });
+
+  it("aria-label도 넣는다", () => {
+    assert.equal(templateText(parseStatusTemplate('<span aria-label="보조기기 글">보이는 글</span>').nodes), "보조기기 글 보이는 글");
+  });
+});

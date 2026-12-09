@@ -136,19 +136,20 @@ const DROP_WITH_CONTENT = new Set([
 const RAW_TEXT = new Set(["script", "style", "textarea", "title", "xmp", "noscript", "iframe", "noembed", "noframes", "template", "plaintext"]);
 /** 닫는 태그가 없는 태그 */
 const VOID = new Set(["br", "hr", "img", "input", "link", "meta", "base", "source", "track", "wbr", "area", "col", "embed", "param", "keygen"]);
-/** 새로 열면 바로 앞에 열린 같은 무리의 태그를 닫는 태그 */
-const IMPLIED_CLOSE: Record<string, readonly string[]> = {
-  li: ["li"],
-  dt: ["dt", "dd"],
-  dd: ["dt", "dd"],
-  tr: ["tr", "td", "th"],
-  td: ["td", "th"],
-  th: ["td", "th"],
-  thead: ["tbody", "tfoot", "tr", "td", "th"],
-  tbody: ["thead", "tbody", "tfoot", "tr", "td", "th"],
-  tfoot: ["thead", "tbody", "tr", "td", "th"],
-  summary: ["summary"],
-};
+/** 새로 열면 바로 앞에 열린 같은 무리의 태그를 닫는 태그.
+ * 태그 이름은 제작자가 쓴 글이라 Map으로 둔다(객체면 <constructor> 같은 이름이 Object.prototype을 집어 파서가 멈춘다). */
+const IMPLIED_CLOSE = new Map<string, readonly string[]>([
+  ["li", ["li"]],
+  ["dt", ["dt", "dd"]],
+  ["dd", ["dt", "dd"]],
+  ["tr", ["tr", "td", "th"]],
+  ["td", ["td", "th"]],
+  ["th", ["td", "th"]],
+  ["thead", ["tbody", "tfoot", "tr", "td", "th"]],
+  ["tbody", ["thead", "tbody", "tfoot", "tr", "td", "th"]],
+  ["tfoot", ["thead", "tbody", "tr", "td", "th"]],
+  ["summary", ["summary"]],
+]);
 /** 표 구조 태그: 사이의 공백 글은 버린다 */
 const TABLE_PARTS = new Set(["table", "thead", "tbody", "tfoot", "tr"]);
 
@@ -332,7 +333,9 @@ export type ParsedStatusTemplate = { nodes: StatusTemplateNode[]; issues: Status
 
 /* ── 글자 ──────────────────────────────────────────────────────────────── */
 
-const NAMED_ENTITIES: Record<string, string> = {
+/** 이름 있는 문자 참조. 이름은 제작자가 쓴 글이라 Map으로 찾는다(&constructor; 가 함수 글로 바뀌지 않게). */
+const NAMED_ENTITIES = new Map<string, string>(
+  Object.entries({
   amp: "&",
   lt: "<",
   gt: ">",
@@ -365,7 +368,8 @@ const NAMED_ENTITIES: Record<string, string> = {
   darr: "↓",
   check: "✓",
   cross: "✗",
-};
+  }),
+);
 
 /** HTML 문자 참조를 글자로 (모르는 이름은 그대로 둔다) */
 export function decodeEntities(text: string) {
@@ -379,7 +383,7 @@ export function decodeEntities(text: string) {
       }
       return String.fromCodePoint(code);
     }
-    return NAMED_ENTITIES[ref.toLowerCase()] ?? whole;
+    return NAMED_ENTITIES.get(ref.toLowerCase()) ?? whole;
   });
 }
 
@@ -598,7 +602,7 @@ export function parseStatusTemplate(html: string): ParsedStatusTemplate {
 
     const drawnTag = DRAWN.has(name) ? (name as StatusTemplateTag) : AS_DIV.has(name) ? "div" : null;
     // 닫지 않고 이어 쓴 목록·표 칸은 브라우저처럼 앞의 것을 닫는다 (<li>가<li>나, <td>1<td>2).
-    const implied = IMPLIED_CLOSE[name];
+    const implied = IMPLIED_CLOSE.get(name);
     if (implied) while (current !== root && implied.includes(current.tag)) closeTo(current);
     const depth = current.depth + 1;
     if (!drawnTag) {
@@ -773,8 +777,10 @@ export function templateCommands(nodes: readonly StatusTemplateNode[]): string[]
   return names;
 }
 
-/** 트리에서 보이는 글 (심사·접근성 요약용). 블록 사이는 줄을 바꾸고, 길면 max 글자까지 */
-export function templateText(nodes: readonly StatusTemplateNode[], max = 4_000): string {
+/** 트리에서 화면·보조기기에 나오는 글 (심사용). 블록 사이는 줄을 바꾸고, max를 주면 그 글자까지.
+ * 기본은 자르지 않는다: 심사에서 앞부분만 보면 display:none 덩어리로 앞을 채우고 뒤에 문제 글을 숨길 수 있다.
+ * 트리는 30,000자·요소 3,000개 안이라 전부 읽어도 크기가 정해져 있다. */
+export function templateText(nodes: readonly StatusTemplateNode[], max = Number.POSITIVE_INFINITY): string {
   const BLOCK = new Set<string>(["div", "li", "dt", "dd", "tr", "caption", "details", "summary", "pre", "hr", "br", "table", "ul", "ol", "dl"]);
   let out = "";
   const walk = (list: readonly StatusTemplateNode[]) => {
@@ -787,6 +793,7 @@ export function templateText(nodes: readonly StatusTemplateNode[], max = 4_000):
       if (BLOCK.has(node.t)) out += "\n";
       if (node.a?.tab) out += `[${node.a.tab}] `;
       if (node.a?.title) out += `${node.a.title} `;
+      if (node.a?.label) out += `${node.a.label} `;
       if (node.t === "button") out += node.a?.command ? `[/${node.a.command}] ` : "";
       if (node.t === "td" || node.t === "th") out += " ";
       if (node.c) walk(node.c);

@@ -104,6 +104,7 @@ export function reviewText(c: ReviewTarget) {
     .join("\n\n");
   // 고정 상태창: 제목·항목 이름은 독자 화면에 고정해 보이고, 값 규칙은 답변마다 지시로 들어가며 시작 값은 첫 장면에 보인다.
   // 단축어 버튼 묶음 이름과 HTML 디자인에 쓴 글도 독자 화면에 보이므로 함께 본다(디자인은 화면이 그리는 글만, 태그는 뺀다).
+  // 디자인 글은 자르지 않고 전부 넣는다(숨긴 덩어리로 앞을 채워 뒤의 글을 심사에서 빼는 것을 막는다).
   const hud = statusWindowDisplay(c.chatSettings.statusWindow, { commands: creatorCommands(c.chatSettings) });
   const designText = hud?.design ? templateText(hud.design) : "";
   const statusWindow = hud
