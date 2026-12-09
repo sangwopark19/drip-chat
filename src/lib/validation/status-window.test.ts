@@ -22,8 +22,10 @@ import {
   statusWindowRequirements,
   statusWindowSchema,
   storedStatusWindow,
+  withKnownCommands,
   type DraftStatusWindow,
 } from "@/lib/validation/status-window";
+import { STATUS_TEMPLATE_LIMITS } from "@/lib/status-template";
 
 /*
  * 고정 상태창 설정 검증 (chatSettings.statusWindow). 실행: pnpm test
@@ -70,7 +72,7 @@ describe("고정 상태창 설정 스키마", () => {
     assert.deepEqual(parsed, { enabled: true, title: "기록", fields: [{ id: "a1", label: "호감도", hint: "숫자", initial: "30" }] });
   });
 
-  it("제목 20자·이름 12자·값 규칙 60자·시작 값 40자·항목 8개까지다", () => {
+  it("제목 20자·이름 12자·값 규칙 60자·시작 값 40자·항목 16개까지다", () => {
     const L = STATUS_WINDOW_LIMITS;
     const at = (over: Partial<DraftStatusWindow>) => messagesOf({ ...valid, ...over });
     assert.deepEqual(at({ title: "가".repeat(L.title) }), []);
@@ -81,7 +83,7 @@ describe("고정 상태창 설정 스키마", () => {
     assert.deepEqual(at({ fields: [field({ initial: "가".repeat(L.initial + 1) })] }), ["상태창 시작 값: 최대 40자까지 입력할 수 있어요"]);
     const many = (count: number) => Array.from({ length: count }, (_, i) => field({ id: `f${i}`, label: `항목${i}` }));
     assert.deepEqual(at({ fields: many(L.fields) }), []);
-    assert.deepEqual(at({ fields: many(L.fields + 1) }), ["상태창 항목은 8개까지 만들 수 있어요"]);
+    assert.deepEqual(at({ fields: many(L.fields + 1) }), ["상태창 항목은 16개까지 만들 수 있어요"]);
   });
 
   it("항목 이름에는 태그를 깨는 글자와 {{ }}를 쓸 수 없다", () => {
@@ -259,5 +261,67 @@ describe("시작 값 출처 저장", () => {
   it("출처만 고르고 이름을 비운 항목은 등록할 때 이름을 요구한다", () => {
     const window = { enabled: true, fields: [field({ id: "a1", label: "날짜" }), field({ id: "a2", label: "", source: "location" })] };
     assert.deepEqual(statusWindowRequirements(window), [STATUS_WINDOW_NAME_REQUIRED]);
+  });
+});
+
+describe("단축어 버튼 묶음·HTML 디자인 저장", () => {
+  const COMMANDS = [
+    { id: "k1", name: "기록확인", description: "지금까지의 기록", instruction: "기록을 정리해 보여 준다." },
+    { id: "k2", name: "다음날", description: "", instruction: "다음 날 아침으로 넘긴다." },
+  ];
+  const designed: DraftStatusWindow = {
+    ...valid,
+    buttons: [{ id: "g1", label: "기록", commands: ["k1", "k2"] }],
+    template: '<div style="padding:8px">호감도 {{호감도}}</div>',
+  };
+
+  it("묶음 6개·묶음 이름 12자·HTML 30,000자까지다", () => {
+    const group = (i: number) => ({ id: `g${i}`, label: "", commands: ["k1"] });
+    assert.deepEqual(messagesOf({ ...valid, buttons: Array.from({ length: 7 }, (_, i) => group(i)) }), ["단축어 버튼 묶음은 6개까지 만들 수 있어요"]);
+    assert.deepEqual(messagesOf({ ...valid, buttons: [{ ...group(0), label: "가".repeat(13) }] }), ["단축어 버튼 묶음 이름: 최대 12자까지 입력할 수 있어요"]);
+    assert.deepEqual(messagesOf({ ...valid, template: "a".repeat(STATUS_TEMPLATE_LIMITS.chars + 1) }), ["상태창 HTML은 30,000자까지 입력할 수 있어요"]);
+    assert.deepEqual(messagesOf(designed), []);
+  });
+
+  it("단축어를 고르지 않은 묶음·빈 HTML은 저장하지 않고, 겹친 단축어는 한 번만 둔다", () => {
+    const stored = storedStatusWindow({
+      ...valid,
+      buttons: [
+        { id: "g1", label: " 기록 ", commands: ["k1", "k1"] },
+        { id: "g2", label: "빈 묶음", commands: [] },
+      ],
+      template: "   ",
+    });
+    assert.deepEqual(stored?.buttons, [{ id: "g1", label: "기록", commands: ["k1"] }]);
+    assert.equal(stored && "template" in stored, false);
+  });
+
+  it("캐릭터에 저장하면 지운 단축어 id를 빼고, 다시 불러와도 그대로다", () => {
+    const draft = fullDraft({ ...designed, buttons: [{ id: "g1", label: "기록", commands: ["k1", "gone"] }] });
+    draft.chatSettings = { ...draft.chatSettings, commands: COMMANDS };
+    const settings = storedChatSettings(draft.chatSettings);
+    assert.deepEqual(settings.statusWindow?.buttons, [{ id: "g1", label: "기록", commands: ["k1"] }]);
+    assert.equal(settings.statusWindow?.template, designed.template);
+
+    const saved = { ...fullDraft(), details: {}, scenarios: [], keywordBooks: [], images: [], tags: [], chatSettings: settings, systemTemplate: "default" };
+    assert.deepEqual(draftFromCharacter(saved).chatSettings.statusWindow, settings.statusWindow);
+  });
+
+  it("단축어를 모두 지운 묶음은 통째로 뺀다", () => {
+    const stored = withKnownCommands({ enabled: true, fields: [], buttons: [{ id: "g1", commands: ["gone"] }] }, new Set(["k1"]));
+    assert.deepEqual(stored, { enabled: true, fields: [] });
+  });
+
+  it("버튼·HTML을 바꾸면 수정 등록의 바뀐 항목에 '고정 상태창'이 나온다", () => {
+    const base = fullDraft(valid);
+    base.chatSettings = { ...base.chatSettings, commands: COMMANDS };
+    const next = fullDraft(designed);
+    next.chatSettings = { ...next.chatSettings, commands: COMMANDS };
+    assert.deepEqual(changedFields(comparableDraft(base), comparableDraft(next)), ["statusWindow"]);
+  });
+
+  it("버튼·HTML만 있고 꺼 둔 설정도 남긴다", () => {
+    const stored = storedStatusWindow({ enabled: false, fields: [], template: "<b>x</b>" });
+    assert.deepEqual(stored, { enabled: false, fields: [], template: "<b>x</b>" });
   });
 });

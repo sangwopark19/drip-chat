@@ -4,7 +4,7 @@ import type { ResolvedSpeaker } from "@/lib/cast-format";
 import type { CommandRef, PublicCommand } from "@/lib/chat-commands";
 import type { ChatBlock } from "@/lib/chat/access";
 import type { ChatStreamData, GenerationInfo } from "@/lib/chat/generation-types";
-import type { ActiveStatusWindow } from "@/lib/status-window";
+import type { StatusWindowDisplay } from "@/lib/status-window";
 
 /** 채팅 응답 스트림의 data 파트 */
 export type ChatDataParts = ChatStreamData;
@@ -67,7 +67,7 @@ export type ChatCharacter = {
   /** 이 작품 단축어 (지시문 없이). retired는 지난 메시지 칩에만 쓰고 "/" 목록에는 넣지 않는다 (lib/chat-commands.ts) */
   commands: PublicCommand[];
   /** 제작자가 켠 고정 상태창 (항목 이름·시작 값의 {{user}}·{{char}}는 이름으로 바꾼 것). 없거나 꺼져 있으면 null */
-  statusWindow: ActiveStatusWindow | null;
+  statusWindow: StatusWindowDisplay | null;
 };
 
 export type MessageExtras = {

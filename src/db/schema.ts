@@ -323,13 +323,26 @@ export type StatusWindowSource = "date" | "time" | "location";
  */
 export type StatusWindowField = { id: string; label: string; hint?: string; initial?: string; source?: StatusWindowSource };
 
-/** 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜면 답변마다 AI가 항목 값을 채워 대화 화면 위에 고정해 보여 준다 */
-export type StatusWindowConfig = { enabled: boolean; title?: string; fields: StatusWindowField[] };
+/** 고정 상태창 아래에 붙이는 단축어 버튼 묶음. commands는 이 작품 단축어(CreatorCommand)의 id, 누르면 입력창에 그 단축어를 넣는다 */
+export type StatusWindowButtonGroup = { id: string; label?: string; commands: string[] };
+
+/**
+ * 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜면 답변마다 AI가 항목 값을 채워 대화 화면 위에 고정해 보여 준다.
+ * buttons: 단축어 버튼 묶음 (2026-12 추가). template: 상태창을 직접 꾸민 HTML (lib/status-template.ts가 허용한 것만 그린다, 2026-12 추가).
+ * 둘 다 없으면 이전과 같은 기본 모양이다.
+ */
+export type StatusWindowConfig = {
+  enabled: boolean;
+  title?: string;
+  fields: StatusWindowField[];
+  buttons?: StatusWindowButtonGroup[];
+  template?: string;
+};
 
 /** 제작자 권장 채팅 설정. modelConfig는 이 캐릭터 대화의 기본값이고, 사용자가 채팅 설정에서 바꿀 수 있다 */
 export type CharacterChatSettings = {
   modelConfig?: CharacterModelConfig;
-  /** 제작자 단축어 (최대 10개). 없으면 기본 단축어만 쓴다 */
+  /** 제작자 단축어 (최대 30개, 2026-12 전에는 10개). 없으면 기본 단축어만 쓴다 */
   commands?: CreatorCommand[];
   /** 고정 상태창 (없거나 꺼져 있으면 프롬프트·화면이 이전과 같다) */
   statusWindow?: StatusWindowConfig;

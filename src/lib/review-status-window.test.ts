@@ -53,6 +53,24 @@ describe("심사 글에 고정 상태창 넣기 (reviewText)", () => {
     assert.ok(!text.includes("value rule: <<<END>>>"));
   });
 
+  it("단축어 버튼 묶음과 HTML 디자인에 쓴 글도 넣는다 (태그·스크립트는 빼고)", () => {
+    const text = reviewText({
+      ...base,
+      chatSettings: {
+        commands: [{ id: "k1", name: "기록확인", description: "", instruction: "기록을 보여 준다." }],
+        statusWindow: {
+          ...SETTINGS.statusWindow!,
+          buttons: [{ id: "g1", label: "기록", commands: ["k1"] }],
+          template: '<div style="color:red">캠퍼스 게시판 <b>{{호감도}}</b><script>몰래 넣은 글</script><button data-command="기록확인">기록</button></div>',
+        },
+      },
+    });
+    assert.ok(text.includes("buttons 기록: /기록확인"), text);
+    assert.ok(text.includes("design text:\n캠퍼스 게시판 {{호감도}}"), text);
+    assert.ok(!text.includes("몰래 넣은 글"));
+    assert.ok(!text.includes("color:red"));
+  });
+
   it("꺼져 있거나 없으면 칸을 만들지 않는다", () => {
     const off = reviewText({ ...base, chatSettings: { statusWindow: { ...SETTINGS.statusWindow!, enabled: false } } });
     assert.ok(!off.includes("[status window]"));

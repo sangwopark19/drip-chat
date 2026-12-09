@@ -1,8 +1,10 @@
 "use client";
 
-import { useId, useState, useSyncExternalStore } from "react";
-import { ChevronDown, ChevronUp, ClipboardList } from "lucide-react";
-import type { ActiveStatusWindow, StatusWindowValues } from "@/lib/status-window";
+import { useCallback, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { ChevronDown, ChevronUp, ClipboardList, Slash } from "lucide-react";
+import { StatusTemplateView } from "@/components/chat/status-template-view";
+import { commandByName, type PublicCommand } from "@/lib/chat-commands";
+import { statusWindowKey, statusWindowKeyId, type StatusWindowDisplay, type StatusWindowValues } from "@/lib/status-window";
 import { cn } from "@/lib/utils";
 
 /*
@@ -10,6 +12,8 @@ import { cn } from "@/lib/utils";
  * - 접으면 한 줄(휴대폰·좁은 채팅 테스트 패널은 두 줄)로 줄여 보여 주고, 펼치면 모든 항목을 격자로 보여 준다.
  * - 접힘 상태는 방마다 이 기기에 기억한다(localStorage). 고른 적이 없으면 휴대폰은 접고 넓은 화면은 펼친다.
  * - 값은 글자로만 구분한다(색으로만 뜻을 전하지 않는다). 접혀 있어도 모든 항목이 목록(dl)에 있어 화면 낭독기가 끝까지 읽는다.
+ * - 제작자가 HTML로 꾸몄으면(design) 펼친 모양 대신 그 디자인을 그린다(components/chat/status-template-view.tsx). 접힌 한 줄은 그대로다.
+ * - 단축어 버튼 묶음(buttons)과 디자인 안의 단축어 버튼은 누르면 입력창에 그 단축어를 넣는다(onCommand). 바로 보내지 않는다.
  */
 
 const STORAGE_KEY = "areun.statusWindow";
@@ -85,15 +89,21 @@ export function StatusWindowPanel({
   values,
   storageKey,
   defaultOpen,
+  commands = [],
+  onCommand,
   className,
 }: {
-  statusWindow: ActiveStatusWindow;
+  statusWindow: StatusWindowDisplay;
   /** 항목 ID → 지금 값 (lib/status-window.ts의 currentStatusWindow) */
   values: StatusWindowValues;
   /** 접힘 상태를 기억할 키 (대화방 ID). 없으면 이 화면에서만 기억한다 */
   storageKey?: string;
   /** 고른 적이 없을 때의 상태 (기본: 휴대폰은 접고 넓은 화면은 펼친다) */
   defaultOpen?: boolean;
+  /** 이 작품 단축어 (디자인의 data-command 이름을 찾는다) */
+  commands?: readonly PublicCommand[];
+  /** 단축어 버튼을 누르면 입력창에 넣을 명령(/기록확인)을 받는다. 없으면 버튼이 눌리지 않는다 (미리보기·읽기 전용) */
+  onCommand?: (command: string) => void;
   className?: string;
 }) {
   const raw = useSyncExternalStore(subscribe, readRaw, () => null);
@@ -104,7 +114,17 @@ export function StatusWindowPanel({
   const chosen = storageKey ? (raw === null ? undefined : parse(raw)[storageKey]) : (local ?? undefined);
   const open = chosen ?? defaultOpen ?? wide;
   const toggle = () => (storageKey ? remember(storageKey, !open) : setLocal(!open));
-  const { title, fields } = statusWindow;
+  const { title, fields, design, buttons } = statusWindow;
+
+  // 디자인의 {{항목 이름}} → 지금 값 (상태창 태그와 같은 규칙으로 띄어쓰기·대소문자를 맞춘다)
+  const lookup = useMemo(() => {
+    const byKey = new Map(fields.map((field) => [statusWindowKeyId(field.key), field.id]));
+    return (name: string) => {
+      const id = byKey.get(statusWindowKeyId(statusWindowKey(name)));
+      return id ? values[id] : undefined;
+    };
+  }, [fields, values]);
+  const resolveCommand = useCallback((name: string) => commandByName(name, commands), [commands]);
 
   return (
     <section
@@ -118,34 +138,45 @@ export function StatusWindowPanel({
             <ClipboardList className="size-3.5 shrink-0" aria-hidden />
             <span className={cn(!open && "max-w-28 truncate")}>{title}</span>
           </h2>
-          <dl
-            id={listId}
-            className={
-              open
-                ? "grid max-h-[40dvh] grid-cols-2 gap-x-4 gap-y-1.5 overflow-y-auto @lg:grid-cols-3"
-                : "line-clamp-2 min-w-0 flex-1 text-xs leading-5 @lg:line-clamp-1"
-            }
-          >
-            {fields.map((field, index) => {
-              const value = values[field.id] ?? "";
-              return open ? (
-                <div key={field.id} className={cn("min-w-0", [...value].length > LONG_VALUE && "col-span-full")}>
-                  <dt className="text-[11px] leading-4 text-muted-foreground">{field.label}</dt>
-                  <dd className="break-words text-sm leading-5">{value || <Empty />}</dd>
-                </div>
+          {open && (design || buttons) ? (
+            <div id={listId} className="flex max-h-[50dvh] min-w-0 flex-col gap-2.5 overflow-y-auto overscroll-contain pr-1">
+              {design ? (
+                <StatusTemplateView nodes={design} lookup={lookup} resolveCommand={resolveCommand} onCommand={onCommand} />
               ) : (
-                <div key={field.id} className="inline">
-                  <dt className="inline whitespace-nowrap text-muted-foreground">{field.label}</dt>{" "}
-                  <dd className="inline font-medium">{value || <Empty />}</dd>
-                  {index < fields.length - 1 && (
-                    <span aria-hidden className="mx-1.5 text-muted-foreground/60">
-                      ·
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </dl>
+                <FieldGrid fields={fields} values={values} />
+              )}
+              {buttons && <ButtonGroups groups={buttons} onCommand={onCommand} />}
+            </div>
+          ) : (
+            <dl
+              id={listId}
+              className={
+                open
+                  ? "grid max-h-[40dvh] grid-cols-2 gap-x-4 gap-y-1.5 overflow-y-auto @lg:grid-cols-3"
+                  : "line-clamp-2 min-w-0 flex-1 text-xs leading-5 @lg:line-clamp-1"
+              }
+            >
+              {fields.map((field, index) => {
+                const value = values[field.id] ?? "";
+                return open ? (
+                  <div key={field.id} className={cn("min-w-0", [...value].length > LONG_VALUE && "col-span-full")}>
+                    <dt className="text-[11px] leading-4 text-muted-foreground">{field.label}</dt>
+                    <dd className="break-words text-sm leading-5">{value || <Empty />}</dd>
+                  </div>
+                ) : (
+                  <div key={field.id} className="inline">
+                    <dt className="inline whitespace-nowrap text-muted-foreground">{field.label}</dt>{" "}
+                    <dd className="inline font-medium">{value || <Empty />}</dd>
+                    {index < fields.length - 1 && (
+                      <span aria-hidden className="mx-1.5 text-muted-foreground/60">
+                        ·
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </dl>
+          )}
         </div>
         <button
           type="button"
@@ -159,5 +190,48 @@ export function StatusWindowPanel({
         </button>
       </div>
     </section>
+  );
+}
+
+/** 펼친 기본 모양 (항목 이름 · 값 격자). 단축어 버튼 묶음과 함께 그릴 때 쓴다 */
+function FieldGrid({ fields, values }: { fields: StatusWindowDisplay["fields"]; values: StatusWindowValues }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 @lg:grid-cols-3">
+      {fields.map((field) => {
+        const value = values[field.id] ?? "";
+        return (
+          <div key={field.id} className={cn("min-w-0", [...value].length > LONG_VALUE && "col-span-full")}>
+            <dt className="text-[11px] leading-4 text-muted-foreground">{field.label}</dt>
+            <dd className="break-words text-sm leading-5">{value || <Empty />}</dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+/** 단축어 버튼 묶음: 누르면 입력창에 그 단축어를 넣는다 */
+function ButtonGroups({ groups, onCommand }: { groups: NonNullable<StatusWindowDisplay["buttons"]>; onCommand?: (command: string) => void }) {
+  return (
+    <div className="flex flex-col gap-2">
+      {groups.map((group) => (
+        <div key={group.id} role="group" aria-label={group.label || "단축어"} className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {group.label && <span className="mr-0.5 shrink-0 text-[11px] font-semibold text-muted-foreground">{group.label}</span>}
+          {group.commands.map((command) => (
+            <button
+              key={command.id}
+              type="button"
+              disabled={!onCommand}
+              onClick={() => onCommand?.(`/${command.name}`)}
+              title={command.description || `/${command.name} 단축어를 입력창에 넣어요`}
+              className="inline-flex h-7 items-center gap-0.5 rounded-full border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors enabled:hover:border-primary/50 enabled:hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
+            >
+              <Slash className="size-3 text-primary" aria-hidden />
+              {command.name}
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
   );
 }

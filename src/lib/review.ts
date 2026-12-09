@@ -9,7 +9,8 @@ import { creatorCommands } from "@/lib/chat-commands";
 import { notify, type NotifyInput } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
-import { activeStatusWindow } from "@/lib/status-window";
+import { statusWindowDisplay } from "@/lib/status-window";
+import { templateText } from "@/lib/status-template";
 
 /*
  * 캐릭터 등록 심사.
@@ -102,12 +103,18 @@ export function reviewText(c: ReviewTarget) {
     .map((cmd, i) => [`#${i + 1} /${cmd.name}`, cmd.description && `description: ${cmd.description}`, `instruction: ${cmd.instruction}`].filter(Boolean).join("\n"))
     .join("\n\n");
   // 고정 상태창: 제목·항목 이름은 독자 화면에 고정해 보이고, 값 규칙은 답변마다 지시로 들어가며 시작 값은 첫 장면에 보인다.
-  const hud = activeStatusWindow(c.chatSettings.statusWindow);
+  // 단축어 버튼 묶음 이름과 HTML 디자인에 쓴 글도 독자 화면에 보이므로 함께 본다(디자인은 화면이 그리는 글만, 태그는 뺀다).
+  const hud = statusWindowDisplay(c.chatSettings.statusWindow, { commands: creatorCommands(c.chatSettings) });
+  const designText = hud?.design ? templateText(hud.design) : "";
   const statusWindow = hud
     ? [
         `title: ${hud.title}`,
         ...hud.fields.map((f) => [`- ${f.label}`, f.hint && `value rule: ${f.hint}`, f.initial && `initial: ${f.initial}`].filter(Boolean).join(" | ")),
-      ].join("\n")
+        ...(hud.buttons ?? []).map((g) => `buttons${g.label ? ` ${g.label}` : ""}: ${g.commands.map((cmd) => `/${cmd.name}`).join(", ")}`),
+        designText ? `design text:\n${designText}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
     : "";
   const body = [
     `[name] ${c.name}`,
