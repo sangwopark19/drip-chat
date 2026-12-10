@@ -48,7 +48,8 @@ export async function startChat(formData: FormData) {
   const current = await getCurrentUser();
   if (!current) {
     const next = await chatReturnPath({ characterId, scenarioId, scenarioIndex: Number.isSafeInteger(scenarioIndex) && scenarioIndex >= 0 ? scenarioIndex : 0 });
-    redirect(`/login?next=${encodeURIComponent(next)}`);
+    // 처음 온 사람이 대부분이라 가입 탭으로 연다. 기존 회원은 위쪽 전환으로 로그인한다 (components/auth/auth-shell.tsx).
+    redirect(`/signup?next=${encodeURIComponent(next)}`);
   }
 
   const character = await getCharacter(characterId);

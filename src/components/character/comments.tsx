@@ -66,8 +66,8 @@ export function Comments({
 
       {!viewer ? (
         <p className="rounded-xl bg-muted/50 p-4 text-sm text-muted-foreground">
-          <Link href={`/login?next=${encodeURIComponent(base)}`} className="font-medium text-primary">
-            로그인
+          <Link href={`/signup?next=${encodeURIComponent(base)}`} className="font-medium text-primary">
+            가입하거나 로그인
           </Link>
           하고 댓글을 남겨 보세요.
         </p>
