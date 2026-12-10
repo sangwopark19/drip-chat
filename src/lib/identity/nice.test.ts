@@ -213,6 +213,26 @@ describe("niceProvider.start", () => {
       globalThis.fetch = original;
     }
   });
+
+  it("중계 주소의 비밀 경로 뒤에 API 경로를 잇는다(scripts/ops/nice-relay)", async () => {
+    const secretPath = "0123456789abcdef0123456789abcdef0123456789abcdef";
+    process.env.NICE_API_URL = `https://nice-relay.example.com/${secretPath}/`;
+    const original = globalThis.fetch;
+    const urls: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      urls.push(String(input));
+      return Response.json(urls.length === 1 ? tokenResponse() : urlResponse(1));
+    }) as typeof fetch;
+    try {
+      await niceProvider.start({ requestId: REQUEST_ID, returnUrl });
+      assert.deepEqual(urls, [
+        `https://nice-relay.example.com/${secretPath}/ido/intc/v1.0/auth/token`,
+        `https://nice-relay.example.com/${secretPath}/ido/intc/v1.0/auth/url`,
+      ]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
 });
 
 describe("niceProvider.complete", () => {
