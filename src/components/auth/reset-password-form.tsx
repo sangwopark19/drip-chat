@@ -81,8 +81,8 @@ export function ResetPasswordForm({ token, linkError }: { token: string | null; 
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1.5 text-center">
-        <h1 className="text-xl font-bold">새 비밀번호 설정</h1>
+      <div className="flex flex-col gap-1.5">
+        <h1 className="text-2xl font-bold tracking-tight">새 비밀번호 설정</h1>
         <p className="text-sm text-muted-foreground">앞으로 로그인할 때 쓸 비밀번호를 입력해 주세요.</p>
       </div>
       <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
