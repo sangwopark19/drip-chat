@@ -1,22 +1,15 @@
-import Form from "next/form";
-import { Search } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Suspense } from "react";
+import { HeaderSearchField, SearchFieldForm } from "@/components/layout/header-search-field";
 
-/** 데스크톱 상단바 검색창. 검색 화면(/search?q=)으로 클라이언트 이동한다. 길이는 검색 화면과 같게 50자로 자른다 */
+/**
+ * 데스크톱 상단바 검색창. 검색 화면(/search?q=)으로 클라이언트 이동한다. 길이는 검색 화면과 같게 50자로 자른다.
+ * 검색 화면에서는 지금 검색어를 채운다 (데스크톱 검색 화면은 화면 안 검색창 없이 이 창을 쓴다).
+ * 주소의 검색어를 읽는 부분은 Suspense 안에 두어 앱 틀의 정적 껍데기를 막지 않는다.
+ */
 export function HeaderSearch({ className }: { className?: string }) {
   return (
-    <Form action="/search" role="search" className={cn("relative", className)}>
-      <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-      <input
-        name="q"
-        type="search"
-        maxLength={50}
-        enterKeyHint="search"
-        autoComplete="off"
-        aria-label="캐릭터·제작자 검색"
-        placeholder="캐릭터 이름, 태그, 제작자 검색"
-        className="h-10 w-full rounded-full border border-border/70 bg-card pl-10 pr-4 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.03)] outline-none transition placeholder:text-muted-foreground/80 hover:border-border focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
-      />
-    </Form>
+    <Suspense fallback={<SearchFieldForm className={className} />}>
+      <HeaderSearchField className={className} />
+    </Suspense>
   );
 }

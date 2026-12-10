@@ -2,7 +2,8 @@
 
 import { useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Clock, X } from "lucide-react";
+import { X } from "lucide-react";
+import { SearchSection } from "@/components/discover/search-section";
 
 const STORAGE_KEY = "drip.recentSearches";
 const MAX_RECENT = 10;
@@ -54,38 +55,41 @@ export function RememberSearch({ query }: { query: string }) {
   return null;
 }
 
-/** 최근 검색어 (이 기기에만 저장) */
+/** 최근 검색어 (이 기기에만 저장). 검색 화면 묶음 모양(SearchSection)에 흰 테두리 칩으로 보여 준다 */
 export function RecentSearches() {
   const raw = useSyncExternalStore(subscribe, readRaw, () => null);
   const list = raw === null ? [] : parse(raw);
 
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-muted-foreground">최근 검색어</h2>
-        {list.length > 0 && (
-          <button type="button" onClick={() => write([])} className="text-xs text-muted-foreground hover:text-foreground">
+    <SearchSection
+      title="최근 검색어"
+      aside={
+        list.length > 0 && (
+          <button type="button" onClick={() => write([])} className="shrink-0 text-xs text-muted-foreground hover:text-foreground lg:text-sm">
             전체 삭제
           </button>
-        )}
-      </div>
+        )
+      }
+    >
       {raw === null ? (
-        <div className="h-8" />
+        <div className="h-9" />
       ) : list.length === 0 ? (
         <p className="text-sm text-muted-foreground/80">최근 검색한 기록이 없어요.</p>
       ) : (
         <ul className="flex flex-wrap gap-2">
           {list.map((q) => (
-            <li key={q} className="flex items-center rounded-full border border-border/70 bg-card pl-3 text-sm">
-              <Link href={`/search?q=${encodeURIComponent(q)}`} prefetch={false} className="flex items-center gap-1.5 py-1.5">
-                <Clock className="size-3.5 text-muted-foreground" />
-                <span className="max-w-40 truncate">{q}</span>
+            <li
+              key={q}
+              className="flex items-center rounded-full border border-border/70 bg-card pl-3.5 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.03)] transition hover:border-border"
+            >
+              <Link href={`/search?q=${encodeURIComponent(q)}`} prefetch={false} className="max-w-40 truncate py-1.5 hover:text-primary">
+                {q}
               </Link>
               <button
                 type="button"
                 onClick={() => write(parse(readRaw()).filter((v) => v !== q))}
                 aria-label={`${q} 삭제`}
-                className="flex size-7 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+                className="ml-0.5 flex size-8 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
               >
                 <X className="size-3.5" />
               </button>
@@ -93,6 +97,6 @@ export function RecentSearches() {
           ))}
         </ul>
       )}
-    </section>
+    </SearchSection>
   );
 }
