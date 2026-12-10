@@ -2,14 +2,16 @@ import type { NotificationType } from "@/lib/notifications";
 
 /* 알림 센터·공지 화면이 함께 쓰는 상수 (클라이언트에서도 import 가능) */
 
-/** 알림 센터 유형 필터 */
+/**
+ * 알림 센터 유형 필터. 공지는 위쪽 '공지' 탭이 맡으므로 칩을 두지 않는다
+ * (공지 유형 알림은 '전체'에 나온다. 예전 ?filter=notice 주소는 '전체'로 열린다).
+ */
 export const NOTIFICATION_FILTERS = [
   { value: "all", label: "전체", types: null },
   { value: "creator", label: "소식", types: ["creator"] },
   { value: "reaction", label: "반응", types: ["like", "comment", "follow", "donation"] },
   { value: "reward", label: "보상", types: ["reward"] },
   { value: "system", label: "계정", types: ["system"] },
-  { value: "notice", label: "공지", types: ["notice"] },
 ] as const satisfies readonly { value: string; label: string; types: readonly NotificationType[] | null }[];
 
 export type NotificationFilter = (typeof NOTIFICATION_FILTERS)[number]["value"];
