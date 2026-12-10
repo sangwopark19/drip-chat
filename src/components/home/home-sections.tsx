@@ -71,7 +71,7 @@ function Thumb({ src, className }: { src: string | null; className?: string }) {
 }
 
 /** 이름 옆 작은 표시 (공식·온리·19) */
-function Marks({ c }: { c: Pick<CharacterCardData, "isOfficial" | "isExclusive" | "isAdult"> }) {
+export function Marks({ c }: { c: Pick<CharacterCardData, "isOfficial" | "isExclusive" | "isAdult"> }) {
   const mark = "flex h-4 shrink-0 items-center rounded px-1 text-[10px] font-bold leading-none";
   return (
     <>
@@ -82,7 +82,7 @@ function Marks({ c }: { c: Pick<CharacterCardData, "isOfficial" | "isExclusive" 
   );
 }
 
-function Pairings({ pairing }: { pairing: string }) {
+export function Pairings({ pairing }: { pairing: string }) {
   return pairingBadges(pairing).map((b) => <PairingBadge key={b} label={b} />);
 }
 
