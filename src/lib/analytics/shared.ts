@@ -2,16 +2,16 @@
  * 방문 분석의 브라우저·서버 공용 값과 순수 함수. (브라우저 번들에도 들어가므로 무거운 의존성을 넣지 않는다)
  */
 
-/** 쿠키 동의 저장 키 (components/legal/cookie-consent.tsx) */
+/** 방문 분석 켜짐·꺼짐 저장 키. 옛 쿠키 동의와 같은 키를 그대로 쓴다 (components/legal/analytics-settings.tsx) */
 export const COOKIE_CONSENT_KEY = "drip.cookieConsent";
 
 /**
  * 쿠키 동의 문구 버전. 방문 분석을 도입하며(2026-11) 2로 올렸다.
- * 이전 버전에서 '모두 허용'을 고른 사람은 분석 내용을 알리기 전이었으므로 배너를 다시 보여 주고 다시 고르게 한다.
+ * 2026-12-10에 배너를 없애고 방문 분석을 기본으로 켜면서, 고르지 않은 값(옛 버전의 '모두 허용' 포함)은 켠 것으로 본다(isAnalyticsAllowed).
  */
 export const COOKIE_CONSENT_VERSION = 2;
 
-/** 같은 탭에서 동의를 바꿨을 때 수집기에 알리는 이벤트 이름 */
+/** 같은 탭에서 방문 분석을 켜고 껐을 때 수집기에 알리는 이벤트 이름 */
 export const CONSENT_CHANGE_EVENT = "drip:cookie-consent";
 
 export type CookieConsentChoice = "essential" | "all";
@@ -29,7 +29,16 @@ export function parseCookieConsent(raw: string | null): CookieConsentChoice | nu
   }
 }
 
-/** 방문자 ID(동의한 경우만), 세션 저장 키 (브라우저 저장소) */
+/**
+ * 이 브라우저에서 방문자를 구분하는 방문 분석을 할지.
+ * 2026-12-10부터 기본으로 켜고(개인정보처리방침의 정당한 이익 근거), 설정 > 방문 분석이나 쿠키 정책 페이지에서 끈('essential') 브라우저만 뺀다.
+ * 그 전에 배너에서 '필수만 허용'을 고른 사람도 끈 것으로 그대로 둔다.
+ */
+export function isAnalyticsAllowed(raw: string | null): boolean {
+  return parseCookieConsent(raw) !== "essential";
+}
+
+/** 방문자 ID(방문 분석을 끄지 않은 경우만), 세션 저장 키 (브라우저 저장소) */
 export const VISITOR_KEY = "drip.analytics.visitor";
 export const SESSION_KEY = "drip.analytics.session";
 

@@ -16,14 +16,13 @@ const FRAME_WIDTH: Record<HeatmapDevice, number> = { mobile: 390, tablet: 820, d
 const MAX_HEIGHT = 8000;
 const RADIUS = 18;
 
-/** 미리보기에서 숨기는 화면 덮개 (대화상자·시트·쿠키 배너·알림) */
+/** 미리보기에서 숨기는 화면 덮개 (대화상자·시트·알림) */
 const PREVIEW_HIDDEN = [
   '[role="dialog"]',
   '[role="alertdialog"]',
   '[data-slot="dialog-overlay"]',
   '[data-slot="alert-dialog-overlay"]',
   '[data-slot="sheet-overlay"]',
-  '[aria-label="쿠키 사용 안내"]',
   "[data-sonner-toaster]",
 ].join(",");
 
@@ -142,7 +141,7 @@ export function HeatmapViewer({ path, device, points }: { path: string; device: 
     try {
       const doc = frameRef.current?.contentDocument;
       if (!doc || doc.location.href === "about:blank") return;
-      // 미리보기 안에서 링크를 눌러 다른 페이지로 가지 않게 막고, 화면을 가리는 팝업·쿠키 배너·알림은 숨긴다.
+      // 미리보기 안에서 링크를 눌러 다른 페이지로 가지 않게 막고, 화면을 가리는 팝업·알림은 숨긴다.
       doc.addEventListener("click", (e) => e.preventDefault(), true);
       if (!doc.getElementById("heatmap-preview-style")) {
         const style = doc.createElement("style");

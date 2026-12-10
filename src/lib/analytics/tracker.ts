@@ -3,10 +3,10 @@ import {
   COLLECT_PATH,
   CONSENT_CHANGE_EVENT,
   COOKIE_CONSENT_KEY,
+  isAnalyticsAllowed,
   isSamePress,
   isUntrackedPath,
   MAX_BATCH,
-  parseCookieConsent,
   SESSION_IDLE_MS,
   SESSION_KEY,
   UTM_KEYS,
@@ -16,8 +16,8 @@ import {
 /*
  * 브라우저 방문 분석 수집기. instrumentation-client.ts가 하이드레이션 전에 한 번 켠다.
  *
- * - 쿠키 동의 '모두 허용': 방문자 ID(브라우저 저장소)로 방문을 이어 보고, 페이지 조회·체류 시간·스크롤 깊이·클릭 위치·이름 있는 이벤트를 보낸다.
- * - 그 밖(필수만 허용, 아직 고르지 않음): 탭 메모리에만 있는 임시 ID로 페이지 조회·체류 시간만 보낸다. 브라우저에 아무것도 저장하지 않는다.
+ * - 기본(2026-12-10부터, 방문 분석을 끄지 않은 브라우저): 방문자 ID(브라우저 저장소)로 방문을 이어 보고, 페이지 조회·체류 시간·스크롤 깊이·클릭 위치·이름 있는 이벤트를 보낸다.
+ * - 방문 분석을 끈 브라우저(설정 > 방문 분석, 쿠키 정책 페이지, 옛 배너의 '필수만 허용'): 탭 메모리에만 있는 임시 ID로 페이지 조회·체류 시간만 보낸다. 브라우저에 아무것도 저장하지 않는다.
  * - 입력창 값, 대화 내용, 비밀번호는 읽지 않는다. 클릭 대상 글자는 버튼·링크의 이름만 짧게 남기고, 대화 화면에서는 고정된 aria-label만 쓴다.
  * - 관리자 화면·iframe(히트맵 미리보기) 안에서는 아무것도 보내지 않는다.
  */
@@ -76,9 +76,10 @@ function storageRemove(key: string) {
   }
 }
 
-const hasConsent = () => parseCookieConsent(storageGet(COOKIE_CONSENT_KEY)) === "all";
+/** 방문자를 구분해도 되는지 (state.consent, 서버로는 c=1). 끈 브라우저만 false */
+const hasConsent = () => isAnalyticsAllowed(storageGet(COOKIE_CONSENT_KEY));
 
-/** 동의한 방문자의 세션: 30분 넘게 쉬면 새로 연다. */
+/** 방문자를 구분하는 세션: 30분 넘게 쉬면 새로 연다. */
 function persistentSession(): string {
   const now = Date.now();
   try {
@@ -389,17 +390,17 @@ export function startTracker() {
     { capture: true, passive: true },
   );
 
-  // 동의를 바꾸면(같은 탭: 배너·쿠키 정책 페이지, 다른 탭: storage 이벤트) 바로 반영한다.
+  // 방문 분석을 켜고 끄면(같은 탭: 설정·쿠키 정책 페이지, 다른 탭: storage 이벤트) 바로 반영한다.
   const onConsentChange = () => {
     const next = hasConsent();
     if (next === state.consent) return;
     if (next) {
-      // 동의하면 지금 탭의 임시 세션을 그대로 이어 쓴다(이미 센 페이지 조회도 그대로 둔다).
+      // 다시 켜면 지금 탭의 임시 세션을 그대로 이어 쓴다(이미 센 페이지 조회도 그대로 둔다).
       send(false);
       applyConsent(state, true, false);
       return;
     }
-    // 철회하면 저장한 ID를 지우고 새 임시 세션에서 지금 페이지를 다시 센다.
+    // 끄면 저장한 ID를 지우고 새 임시 세션에서 지금 페이지를 다시 센다.
     reportLeave();
     send(false);
     applyConsent(state, false, false);
@@ -419,8 +420,8 @@ export function startTracker() {
 }
 
 /**
- * 동의 상태를 세션 ID·방문자 ID에 반영한다.
- * 동의하면 지금 탭의 임시 세션 ID를 저장해 그대로 이어 쓰고(서버가 방문자 ID를 채운다), 철회하면 저장한 ID를 지우고 새 임시 ID로 바꾼다.
+ * 방문 분석 켜짐·꺼짐을 세션 ID·방문자 ID에 반영한다.
+ * 켜면 지금 탭의 임시 세션 ID를 저장해 그대로 이어 쓰고(서버가 방문자 ID를 채운다), 끄면 저장한 ID를 지우고 새 임시 ID로 바꾼다.
  */
 function applyConsent(state: State, consent: boolean, initial: boolean) {
   state.consent = consent;
