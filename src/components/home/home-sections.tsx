@@ -29,11 +29,14 @@ export function SectionHead({
   title,
   description,
   href,
+  linkLabel = "전체보기",
   mark,
 }: {
   title: string;
   description?: string;
   href?: string;
+  /** href 링크 글자 (마이페이지 페르소나는 '관리') */
+  linkLabel?: string;
   /** 제목 옆 작은 표시 (순위 섹션의 불꽃) */
   mark?: ReactNode;
 }) {
@@ -48,7 +51,7 @@ export function SectionHead({
       </div>
       {href && (
         <Link href={href} className="flex shrink-0 items-center text-xs text-muted-foreground hover:text-foreground lg:text-sm">
-          전체보기 <ChevronRight className="size-4" />
+          {linkLabel} <ChevronRight className="size-4" />
         </Link>
       )}
     </div>
@@ -104,12 +107,12 @@ function LikeCount({ count }: { count: number }) {
 
 // ── 최근 대화한 캐릭터: 이어하기 카드 ───────────────────────────────────
 
-/** 누르면 그 대화방으로 바로 돌아간다. 마지막 대사와 시각으로 어디까지 했는지 떠올리게 한다 */
-export function ResumeRow({ items }: { items: ResumeItem[] }) {
+/** 누르면 그 대화방으로 바로 돌아간다. 마지막 대사와 시각으로 어디까지 했는지 떠올리게 한다. 마이페이지는 제목만 바꿔 쓴다 */
+export function ResumeRow({ items, title = "최근 대화한 캐릭터" }: { items: ResumeItem[]; title?: string }) {
   if (!items.length) return null;
   return (
     <section className="flex flex-col gap-3 lg:gap-5">
-      <SectionHead title="최근 대화한 캐릭터" href="/chats" />
+      <SectionHead title={title} href="/chats" />
       <HScroll className={cn(ROW, "-my-2 py-2")}>
         {items.map((r) => (
           <Link
