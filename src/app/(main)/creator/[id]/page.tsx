@@ -2,23 +2,33 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Ban } from "lucide-react";
-import { CharacterCard, CharacterCardSkeleton } from "@/components/character/character-card";
-import { CreatorHeader } from "@/components/creator/creator-header";
+import { CharacterCardSkeleton } from "@/components/character/character-card";
+import { CreatorHeader, CreatorHeaderSkeleton } from "@/components/creator/creator-header";
+import { FeaturedWork, FeaturedWorkSkeleton } from "@/components/creator/featured-work";
 import { LinkTabs } from "@/components/creator/link-tabs";
 import { UnblockButton } from "@/components/creator/unblock-button";
 import { PostCard } from "@/components/posts/post-card";
 import { PostComposer } from "@/components/posts/post-composer";
+import { CoverGrid } from "@/components/discover/tab-board";
 import { Skeleton } from "@/components/ui/skeleton";
+import { homeSerif } from "@/lib/fonts";
 import { listCharacters } from "@/lib/queries/characters";
 import { countCreatorPosts, getCreatorProfile, listCreatorPosts } from "@/lib/queries/creator";
+import { withOpeningLines } from "@/lib/queries/home";
 import { getCurrentUser } from "@/lib/session";
 import { isAdultContentVisible } from "@/lib/settings";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "제작자" };
 
+/*
+ * 제작자 프로필. 머리(사진·이름·소개·수치·팔로우) 아래 '캐릭터 · 게시글' 탭을 둔다.
+ * 캐릭터 탭은 대화 수 1위를 대표작 대사 카드로 세우고 나머지를 홈 표지 카드 격자로 보여 준다.
+ * 게시글 탭은 알림(?tab=posts)으로 바로 들어오므로 대표작 없이 글부터 보여 준다.
+ */
 export default function CreatorPage({ params, searchParams }: PageProps<"/creator/[id]">) {
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-7 px-4 py-6 sm:px-6 sm:py-8 lg:gap-9")}>
       <Suspense fallback={<CreatorSkeleton />}>
         <Creator params={params} searchParams={searchParams} />
       </Suspense>
@@ -60,11 +70,14 @@ async function Creator({
     tab === "characters" ? listCharacters({ viewer, creatorId: id, sort: "popular", limit: 60 }) : Promise.resolve([]),
     tab === "posts" && !relation.blockedMe ? listCreatorPosts(id, viewer) : Promise.resolve([]),
   ]);
+  // 대표작은 대화 수 1위 (listCharacters popular = 대화 수 순). 대사 한 줄은 소개 글이나 첫 대사에서 고른다.
+  const [featured] = characters.length ? await withOpeningLines(characters.slice(0, 1)) : [];
+  const others = characters.slice(1);
 
   return (
     <>
       <CreatorHeader creator={profile} relation={relation} />
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-5">
         <LinkTabs
           active={tab}
           tabs={[
@@ -74,13 +87,12 @@ async function Creator({
         />
 
         {tab === "characters" ? (
-          characters.length === 0 ? (
+          !featured ? (
             <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">아직 공개된 캐릭터가 없어요.</p>
           ) : (
-            <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-              {characters.map((c) => (
-                <CharacterCard key={c.id} c={c} />
-              ))}
+            <div className="flex flex-col gap-8 pt-2 lg:gap-10">
+              <FeaturedWork c={featured} />
+              {others.length > 0 && <CoverGrid items={others} showCreator={false} />}
             </div>
           )
         ) : relation.blockedMe ? (
@@ -116,12 +128,17 @@ async function Creator({
 function CreatorSkeleton() {
   return (
     <>
-      <Skeleton className="h-80 w-full rounded-3xl" />
-      <Skeleton className="h-10 w-48" />
-      <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
-        {Array.from({ length: 6 }, (_, i) => (
-          <CharacterCardSkeleton key={i} />
-        ))}
+      <CreatorHeaderSkeleton />
+      <div className="flex flex-col gap-5">
+        <Skeleton className="h-10 w-48" />
+        <div className="flex flex-col gap-8 pt-2 lg:gap-10">
+          <FeaturedWorkSkeleton />
+          <div className="grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 lg:gap-x-5">
+            {Array.from({ length: 6 }, (_, i) => (
+              <CharacterCardSkeleton key={i} />
+            ))}
+          </div>
+        </div>
       </div>
     </>
   );
