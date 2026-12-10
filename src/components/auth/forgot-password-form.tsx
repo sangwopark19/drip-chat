@@ -50,8 +50,8 @@ export function ForgotPasswordForm({ devMailNotice }: { devMailNotice: boolean }
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1.5 text-center">
-        <h1 className="text-xl font-bold">비밀번호 찾기</h1>
+      <div className="flex flex-col gap-1.5">
+        <h1 className="text-2xl font-bold tracking-tight">비밀번호 찾기</h1>
         <p className="text-sm text-muted-foreground">가입한 이메일로 비밀번호를 다시 설정할 수 있는 링크를 보내 드려요.</p>
       </div>
 
