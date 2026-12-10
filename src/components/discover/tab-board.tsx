@@ -79,12 +79,12 @@ export function RankBoard({ items, extras }: { items: QuotedCard[]; extras?: Ran
   );
 }
 
-/** 순위 없는 목록: 표지 격자. 넓은 화면은 한 줄에 여섯 장 (홈 표지 줄과 같은 크기) */
-export function CoverGrid({ items }: { items: CharacterCardData[] }) {
+/** 순위 없는 목록: 표지 격자. 넓은 화면은 한 줄에 여섯 장 (홈 표지 줄과 같은 크기). 제작자 프로필은 showCreator를 끈다 */
+export function CoverGrid({ items, showCreator }: { items: CharacterCardData[]; showCreator?: boolean }) {
   return (
     <div className="grid grid-cols-2 gap-x-3 gap-y-7 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 lg:gap-x-5 lg:gap-y-10">
       {items.map((c) => (
-        <CoverCard key={c.id} c={c} />
+        <CoverCard key={c.id} c={c} showCreator={showCreator} />
       ))}
     </div>
   );
