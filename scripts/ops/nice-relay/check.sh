@@ -26,21 +26,21 @@ ng() { echo "실패: $*"; FAIL=1; }
 # expect <기대 상태> <설명> <실제 상태>
 expect() { if [[ $3 == "$1" ]]; then ok "$2 → $1"; else ng "$2 → $3(기대 $1)"; fi; }
 
-RESULT="$(curl -sS --max-time 15 "${@}" -X POST "$API_URL$PATH_API/token" -H 'Content-Type: application/json' \
+RESULT="$(curl -sS --max-time 15 ${@+"$@"} -X POST "$API_URL$PATH_API/token" -H 'Content-Type: application/json' \
   -H 'Authorization: Basic ZmFrZTpmYWtl' -H 'X-Intc-DevLang: macOS/curl' -d "$BODY" || true)"
 CODE="$(printf '%s' "$RESULT" | sed -n 's/.*"result_code":"\([0-9]*\)".*/\1/p')"
 if [[ -n $CODE ]]; then ok "token POST가 NICE까지 닿음(응답 코드 $CODE)"; else ng "token POST 응답이 NICE 형식이 아님: $(printf '%s' "$RESULT" | head -c 200)"; fi
 
-S="$(status "${@}" "$API_URL$PATH_API/token")"
+S="$(status ${@+"$@"} "$API_URL$PATH_API/token")"
 expect 405 "GET" "$S"
 
-S="$(status "${@}" -X POST "$BASE/$(printf '0%.0s' {1..48})$PATH_API/token" -H 'Content-Type: application/json' -d "$BODY")"
+S="$(status ${@+"$@"} -X POST "$BASE/$(printf '0%.0s' {1..48})$PATH_API/token" -H 'Content-Type: application/json' -d "$BODY")"
 expect 404 "틀린 비밀 경로" "$S"
 
-S="$(status "${@}" -X POST "$API_URL$PATH_API/other" -H 'Content-Type: application/json' -d "$BODY")"
+S="$(status ${@+"$@"} -X POST "$API_URL$PATH_API/other" -H 'Content-Type: application/json' -d "$BODY")"
 expect 404 "세 API 밖 경로" "$S"
 
-S="$(status "${@}" -X POST "$BASE/ido/intc/v1.0/auth/token" -H 'Content-Type: application/json' -d "$BODY")"
+S="$(status ${@+"$@"} -X POST "$BASE/ido/intc/v1.0/auth/token" -H 'Content-Type: application/json' -d "$BODY")"
 expect 404 "비밀 경로 없는 요청" "$S"
 
 exit "$FAIL"

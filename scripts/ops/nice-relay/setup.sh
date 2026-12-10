@@ -35,8 +35,23 @@ step() { echo; echo "== $*"; }
 
 step "패키지 설치"
 export DEBIAN_FRONTEND=noninteractive
+# nginx 기본 사이트는 [::]:80도 듣는다. IPv6를 끈 이미지(네이버클라우드 Ubuntu 등)에서는 설치 직후 시작이 실패해
+# dpkg가 멈추므로, 설치하는 동안 서비스를 띄우지 않고 기본 사이트를 지운 뒤 아래에서 직접 띄운다.
+HOLD_SERVICES=0
+if [[ ! -e /usr/sbin/policy-rc.d ]]; then
+  printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d
+  chmod 755 /usr/sbin/policy-rc.d
+  HOLD_SERVICES=1
+  trap 'rm -f /usr/sbin/policy-rc.d' EXIT
+fi
 apt-get update -q
 apt-get install -yq nginx certbot unattended-upgrades ufw curl openssl ca-certificates
+rm -f /etc/nginx/sites-enabled/default
+dpkg --configure -a
+if [[ $HOLD_SERVICES == 1 ]]; then
+  rm -f /usr/sbin/policy-rc.d
+  trap - EXIT
+fi
 
 step "자동 보안 업데이트"
 cat >/etc/apt/apt.conf.d/20auto-upgrades <<'EOF'
