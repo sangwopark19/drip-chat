@@ -55,7 +55,7 @@
 :root {
   --radius: 0.75rem;
   --header-height: 3.5rem;
-  --sidebar-width: 14.5rem;
+  --sidebar-width: 15rem;
   color-scheme: light;
   --background: #faf9f7;
   --foreground: #26232b;
@@ -82,7 +82,7 @@
   --chart-3: #24717f;
   --chart-4: #916219;
   --chart-5: #347051;
-  --sidebar: #f4f1f3;
+  --sidebar: #ffffff;
   --sidebar-foreground: var(--foreground);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
