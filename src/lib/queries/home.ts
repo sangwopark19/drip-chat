@@ -287,6 +287,22 @@ export async function withOpeningLines(cards: CharacterCardData[]): Promise<Quot
   return quoted.map((c) => (c.quote ? c : { ...c, quote: openingLine({ ...c, firstMessage: firstMessages.get(c.id) }) }));
 }
 
+/** 채팅 목록 빈 화면에서 첫 대화로 권하는 캐릭터 수 */
+const FIRST_CHAT_PICKS = 3;
+
+/**
+ * 대화가 하나도 없는 사람에게 채팅 목록에서 권할 캐릭터 (대사 한 줄 포함).
+ * '당신을 위한 추천'(recommendForUser)은 대화 기록이 있어야 고를 수 있으므로, 공식 작품을 인기순으로 먼저 고르고
+ * 모자라면 인기 작품으로 채운다. 관계 장르 선호·노출 조건(성인 필터 포함)은 홈 섹션과 같다.
+ */
+export async function firstChatPicks(viewer: CurrentUser, pairing: string, limit = FIRST_CHAT_PICKS): Promise<QuotedCard[]> {
+  const base = { viewer, preferPairing: pairing, sort: "popular" } as const;
+  const official = await listCharacters({ ...base, officialOnly: true, limit });
+  const rest =
+    official.length < limit ? await listCharacters({ ...base, excludeIds: official.map((c) => c.id), limit: limit - official.length }) : [];
+  return withOpeningLines([...official, ...rest]);
+}
+
 /** 홈의 개인화 섹션: 최근 대화는 이어하기 카드로, 추천은 대사 카드로 읽는다 */
 export async function homePersonal(viewer: CurrentUser, pairing: string) {
   const [resumes, recommended, liked, following] = await Promise.all([

@@ -81,6 +81,7 @@ export async function listRooms(userId: string) {
       characterId: characters.id,
       characterName: characters.name,
       characterImage,
+      characterPairing: characters.pairing,
       characterStatus: characters.status,
       characterModeration: characters.moderation,
       characterVisibility: characters.visibility,
@@ -88,6 +89,12 @@ export async function listRooms(userId: string) {
       characterCreatorId: characters.creatorId,
       characterReviewStatus: characters.reviewStatus,
       ...roomPreviewColumns,
+      // 마지막 메시지를 누가 썼는지 (내 메시지면 목록에 '나' 표시를 붙이고 대사를 고르지 않는다)
+      lastRole: sql<string | null>`(
+        select ${messages.role} from ${messages}
+        where ${messages.roomId} = ${chatRooms.id}
+        order by ${messages.createdAt} desc limit 1
+      )`,
       lastMessageAt: chatRooms.lastMessageAt,
       messageCount: chatRooms.messageCount,
       personaName: personas.name,
