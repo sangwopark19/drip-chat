@@ -5,6 +5,9 @@ import { formatDate, isNew } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { noticeCategory } from "./constants";
 
+/** 흰 카드 바탕 (홈·마이페이지·알림 목록과 같은 값) */
+const CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]";
+
 export type NoticeListItem = { id: string; category: string; title: string; pinned: boolean; publishedAt: Date };
 
 export function NoticeCategoryBadge({ category, className }: { category: string; className?: string }) {
@@ -37,8 +40,8 @@ export function NoticeList({
 }) {
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-16 text-center">
-        <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
+      <div className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-border/80 px-6 py-16 text-center">
+        <span className="flex size-12 items-center justify-center rounded-full bg-muted text-foreground/60">
           <Megaphone className="size-6" />
         </span>
         <div className="flex flex-col gap-1">
@@ -50,7 +53,7 @@ export function NoticeList({
   }
   return (
     <div className="flex flex-col gap-3">
-      <ul className="flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card">
+      <ul className={cn("flex flex-col overflow-hidden rounded-3xl", CARD)}>
         {items.map((n) => {
           const fresh = lastReadAt === undefined ? false : lastReadAt ? n.publishedAt > lastReadAt : isNew(n.publishedAt);
           return (
@@ -58,7 +61,7 @@ export function NoticeList({
               <Link
                 href={`/notices/${n.id}`}
                 className={cn(
-                  "flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/40",
+                  "flex items-center gap-3 px-4 py-3.5 transition-colors hover:bg-muted/40 sm:px-5",
                   n.pinned && "bg-primary/[0.04]",
                 )}
               >
@@ -78,7 +81,7 @@ export function NoticeList({
         })}
       </ul>
       {hasMore && (
-        <Button asChild variant="outline" className="h-10 rounded-xl">
+        <Button asChild variant="outline" className="h-10 rounded-full">
           <Link href={moreHref} scroll={false}>
             더 보기
           </Link>
