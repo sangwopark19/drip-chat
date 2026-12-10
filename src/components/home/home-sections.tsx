@@ -19,8 +19,8 @@ import { cn } from "@/lib/utils";
  * 탐색 탭(components/discover/tab-board.tsx)도 같은 카드·줄(QuoteCard·RankRow·CoverCard)을 쓴다.
  */
 
-/** 흰 카드 바탕 (이어하기·대사·찜 카드) */
-const CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]";
+/** 흰 카드 바탕 (이어하기·대사·찜 카드, 제작자 프로필의 대표작 카드) */
+export const CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]";
 
 /** 가로 줄의 첫 카드가 화면 가장자리에 붙지 않도록, 스냅 위치를 줄의 안쪽 여백만큼 들인다 */
 const ROW = "scroll-px-4 sm:scroll-px-6";
@@ -59,7 +59,7 @@ export function SectionHead({
 }
 
 /** 표지 그림 조각. 표지는 아래쪽에 제목 글자가 있어서 작은 칸에는 위쪽(얼굴)을 맞춘다 */
-function Thumb({ src, className }: { src: string | null; className?: string }) {
+export function Thumb({ src, className }: { src: string | null; className?: string }) {
   return (
     <span className={cn("block shrink-0 overflow-hidden bg-muted", className)}>
       {src && (
@@ -356,7 +356,8 @@ export function CoverRow({ title, description, href, items }: { title: string; d
   );
 }
 
-export function CoverCard({ c, className }: { c: CharacterCardData; className?: string }) {
+/** showCreator를 끄면 맨 아래 줄의 제작자 이름을 뺀다 (한 제작자의 작품만 모인 제작자 프로필) */
+export function CoverCard({ c, showCreator = true, className }: { c: CharacterCardData; showCreator?: boolean; className?: string }) {
   const mark = "flex h-5 items-center rounded-md px-1.5 text-[10px] font-bold text-white";
   return (
     <Link href={`/character/${c.id}`} prefetch={false} className={cn("group flex min-w-0 flex-col", className)}>
@@ -386,7 +387,7 @@ export function CoverCard({ c, className }: { c: CharacterCardData; className?: 
         </p>
       )}
       <p className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground/70 lg:text-xs">
-        <span className="truncate">{c.creatorName}</span>
+        {showCreator && <span className="truncate">{c.creatorName}</span>}
         <ChatCount count={c.chatCount} />
       </p>
     </Link>
