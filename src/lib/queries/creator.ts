@@ -3,6 +3,7 @@ import { and, asc, count, countDistinct, desc, eq, gte, inArray, isNull, ne, sql
 import { connection } from "next/server";
 import { db } from "@/db";
 import {
+  characterDrafts,
   characters,
   creatorEarnings,
   donations,
@@ -307,6 +308,22 @@ export async function listOfficialCreators(viewer: CurrentUser | null, limit = 3
     followers: r.followers,
     characters: works[i] ?? [],
   }));
+}
+
+/**
+ * 마이페이지 제작자 묶음용: 지우지 않은 내 캐릭터 수(내 캐릭터 화면 '전체'와 같은 기준)와 임시 저장 수.
+ * 보일지 말지는 lib/me-menu.ts showsCreatorTools가 정한다.
+ */
+export async function countMyWork(userId: string) {
+  await connection();
+  const [[made], [drafts]] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(characters)
+      .where(and(eq(characters.creatorId, userId), ne(characters.status, "deleted"))),
+    db.select({ value: count() }).from(characterDrafts).where(eq(characterDrafts.userId, userId)),
+  ]);
+  return { characters: made?.value ?? 0, drafts: drafts?.value ?? 0 };
 }
 
 // ── 수익 (스타) ────────────────────────────────────────────────────────
