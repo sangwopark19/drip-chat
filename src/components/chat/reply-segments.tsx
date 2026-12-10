@@ -32,7 +32,8 @@ export function Face({ url, name, caption, className }: { url?: string; name: st
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label={`${name} 이미지 크게 보기`}
+        // 분석 수집은 대화 화면에서 aria-label만 라벨로 쓴다. 캐릭터 이름이 수집되지 않게 고정 문구로 둔다.
+        aria-label="캐릭터 이미지 크게 보기"
         className="shrink-0 self-start rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <AvatarImg src={url} name={name} className={className} />
