@@ -81,7 +81,8 @@ async function MeContent() {
 
       <div className="mt-3 flex flex-col gap-10 lg:mt-4 lg:gap-12">
         <ResumeRow title="최근 대화" items={resumes} />
-        <div className="grid gap-10 lg:grid-cols-[3fr_2fr] lg:gap-12">
+        {/* 관심 캐릭터가 없으면 페르소나가 한 줄을 다 쓴다 (두 칸으로 두면 '관리'가 화면 가운데에 뜬다) */}
+        <div className={cn("grid gap-10 lg:gap-12", liked.length > 0 && "lg:grid-cols-[3fr_2fr]")}>
           {liked.length > 0 && <LikedCovers items={liked} />}
           <PersonaChips personas={personas} />
         </div>
