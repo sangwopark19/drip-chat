@@ -20,6 +20,13 @@ test("방문 분석: 고르지 않았거나 켰으면 하고, 직접 끈 브라�
   assert.equal(isAnalyticsAllowed(JSON.stringify({ choice: "essential", v: COOKIE_CONSENT_VERSION })), false);
 });
 
+test("방문 분석: 저장소를 못 쓰면 끈 선택을 지킬 수 없어 처음부터 끄고, 그 탭에서 켠 경우만 한다", () => {
+  assert.equal(isAnalyticsAllowed(null, false), false);
+  assert.equal(isAnalyticsAllowed(JSON.stringify({ choice: "essential", v: COOKIE_CONSENT_VERSION }), false), false);
+  assert.equal(isAnalyticsAllowed(JSON.stringify({ choice: "all", v: COOKIE_CONSENT_VERSION }), false), true);
+  assert.equal(isAnalyticsAllowed(null, true), true);
+});
+
 test("쿼리는 화면 구분 값만 남기고 토큰·이메일·UTM은 버린다", () => {
   assert.equal(sanitizeSearch("?tab=charge&token=abc&email=a%40b.com"), "?tab=charge");
   assert.equal(sanitizeSearch("?utm_source=x&orderId=ord_1"), "");

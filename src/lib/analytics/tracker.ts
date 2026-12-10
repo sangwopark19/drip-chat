@@ -1,4 +1,5 @@
 import {
+  canUseLocalStorage,
   clickLabel,
   COLLECT_PATH,
   CONSENT_CHANGE_EVENT,
@@ -82,8 +83,11 @@ function storageRemove(key: string) {
  */
 let consentFallback: string | null = null;
 
-/** 방문자를 구분해도 되는지 (state.consent, 서버로는 c=1). 끈 브라우저만 false */
-const hasConsent = () => isAnalyticsAllowed(storageGet(COOKIE_CONSENT_KEY) ?? consentFallback);
+/**
+ * 방문자를 구분해도 되는지 (state.consent, 서버로는 c=1). 끈 브라우저만 false.
+ * 저장소를 못 쓰는 브라우저는 끈 선택을 새로고침 뒤까지 지킬 수 없어 처음부터 false이고, 그 탭에서 스위치로 켠 동안만 true다.
+ */
+const hasConsent = () => isAnalyticsAllowed(storageGet(COOKIE_CONSENT_KEY) ?? consentFallback, canUseLocalStorage());
 
 /** 방문자를 구분하는 세션: 30분 넘게 쉬면 새로 연다. */
 function persistentSession(): string {

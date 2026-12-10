@@ -3,6 +3,7 @@
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import {
+  canUseLocalStorage,
   CONSENT_CHANGE_EVENT,
   COOKIE_CONSENT_KEY,
   COOKIE_CONSENT_VERSION,
@@ -29,7 +30,8 @@ function saveAnalyticsChoice(choice: CookieConsentChoice) {
 export function AnalyticsSettings({ className }: { className?: string }) {
   const stored = useLocalFlag(COOKIE_CONSENT_KEY);
   const pending = stored === "pending";
-  const allowed = pending ? true : isAnalyticsAllowed(stored);
+  // 저장소를 못 쓰는 브라우저는 수집기(lib/analytics/tracker.ts)와 같이 처음부터 꺼진 것으로 보여 준다.
+  const allowed = pending ? true : isAnalyticsAllowed(stored, canUseLocalStorage());
 
   return (
     <div className={cn("flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-4", className)}>

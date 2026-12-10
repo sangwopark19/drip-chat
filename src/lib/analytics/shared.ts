@@ -33,9 +33,29 @@ export function parseCookieConsent(raw: string | null): CookieConsentChoice | nu
  * 이 브라우저에서 방문자를 구분하는 방문 분석을 할지.
  * 2026-12-10부터 기본으로 켜고(개인정보처리방침의 정당한 이익 근거), 설정 > 방문 분석이나 쿠키 정책 페이지에서 끈('essential') 브라우저만 뺀다.
  * 그 전에 배너에서 '필수만 허용'을 고른 사람도 끈 것으로 그대로 둔다.
+ * 브라우저 저장소를 쓸 수 없으면(canPersist=false) 끈 선택을 새로고침 뒤까지 지킬 수 없으므로 처음부터 끈 것으로 보고,
+ * 그 탭에서 직접 켠 경우('all', 메모리에만 있는 값)에만 한다.
  */
-export function isAnalyticsAllowed(raw: string | null): boolean {
-  return parseCookieConsent(raw) !== "essential";
+export function isAnalyticsAllowed(raw: string | null, canPersist = true): boolean {
+  const choice = parseCookieConsent(raw);
+  return canPersist ? choice !== "essential" : choice === "all";
+}
+
+let localStorageWorks: boolean | undefined;
+
+/** 브라우저 저장소(localStorage)에 쓰고 지울 수 있는지. 브라우저에서만 부르고, 한 번 확인한 값을 이 페이지 동안 쓴다 */
+export function canUseLocalStorage(): boolean {
+  if (localStorageWorks === undefined) {
+    try {
+      const key = "drip.storageCheck";
+      window.localStorage.setItem(key, "1");
+      window.localStorage.removeItem(key);
+      localStorageWorks = true;
+    } catch {
+      localStorageWorks = false;
+    }
+  }
+  return localStorageWorks;
 }
 
 /** 방문자 ID(방문 분석을 끄지 않은 경우만), 세션 저장 키 (브라우저 저장소) */
