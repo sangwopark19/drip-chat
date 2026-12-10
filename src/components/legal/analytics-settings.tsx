@@ -20,8 +20,10 @@ import { useLocalFlag, writeLocalFlag } from "./local-flag";
  */
 
 function saveAnalyticsChoice(choice: CookieConsentChoice) {
-  writeLocalFlag(COOKIE_CONSENT_KEY, JSON.stringify({ choice, v: COOKIE_CONSENT_VERSION, at: new Date().toISOString() }));
-  window.dispatchEvent(new Event(CONSENT_CHANGE_EVENT));
+  const raw = JSON.stringify({ choice, v: COOKIE_CONSENT_VERSION, at: new Date().toISOString() });
+  writeLocalFlag(COOKIE_CONSENT_KEY, raw);
+  // 저장소를 못 쓰는 브라우저(사파리 비공개 모드 등)에서는 저장값이 메모리에만 남으므로 수집기에 값을 함께 넘긴다.
+  window.dispatchEvent(new CustomEvent<string>(CONSENT_CHANGE_EVENT, { detail: raw }));
 }
 
 export function AnalyticsSettings({ className }: { className?: string }) {

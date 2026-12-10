@@ -76,8 +76,14 @@ function storageRemove(key: string) {
   }
 }
 
+/**
+ * 같은 탭의 설정 스위치가 알려 준 저장값. 저장소를 못 쓰면 설정 화면은 이 값을 메모리에만 두므로(components/legal/local-flag.ts)
+ * 수집기도 저장소 값이 없을 때 이 값을 읽어 스위치와 같은 상태를 따른다.
+ */
+let consentFallback: string | null = null;
+
 /** 방문자를 구분해도 되는지 (state.consent, 서버로는 c=1). 끈 브라우저만 false */
-const hasConsent = () => isAnalyticsAllowed(storageGet(COOKIE_CONSENT_KEY));
+const hasConsent = () => isAnalyticsAllowed(storageGet(COOKIE_CONSENT_KEY) ?? consentFallback);
 
 /** 방문자를 구분하는 세션: 30분 넘게 쉬면 새로 연다. */
 function persistentSession(): string {
@@ -408,7 +414,10 @@ export function startTracker() {
     state.page = null;
     if (!isUntrackedPath(path)) registerPage(path, search, url);
   };
-  window.addEventListener(CONSENT_CHANGE_EVENT, onConsentChange);
+  window.addEventListener(CONSENT_CHANGE_EVENT, (event) => {
+    if (event instanceof CustomEvent && typeof event.detail === "string") consentFallback = event.detail;
+    onConsentChange();
+  });
   window.addEventListener("storage", (e) => {
     if (e.key === COOKIE_CONSENT_KEY) onConsentChange();
   });
