@@ -10,8 +10,8 @@ import { kstDay, shiftDay } from "@/lib/points";
  * 권한 확인은 호출하는 페이지에서 requireAdmin()으로 먼저 한다. 날짜는 한국 시간 기준이다.
  *
  * 숫자 읽는 법
- * - 페이지 조회·체류 시간·기기·지역·유입: 동의와 관계없이 모든 방문(봇 제외)
- * - 방문자·재방문·클릭·이벤트·방문자별 기록·전환: 쿠키 '모두 허용'에 동의한 방문만 (동의 안 한 방문은 방문자를 구분할 수 없다)
+ * - 페이지 조회·체류 시간·기기·지역·유입: 방문 분석을 껐는지와 관계없이 모든 방문(봇 제외)
+ * - 방문자·재방문·클릭·이벤트·방문자별 기록·전환: consent=true 방문만 (2026-12-10부터 기본, 그 전에는 쿠키 '모두 허용'. 끈 방문은 방문자를 구분할 수 없다)
  */
 
 export const ANALYTICS_PERIODS = ["1", "7", "30", "90"] as const;
@@ -124,7 +124,7 @@ export async function analyticsOverview(period: AnalyticsPeriod) {
         from analytics_events where type = 'event' and created_at >= ${s}
         group by 1 order by 2 desc limit 30
       `),
-      // 전환: 동의한 방문자 중 이 기간에 가입하고 로그인해 방문 기록과 이어진 회원 → 대화 → 결제
+      // 전환: 구분한 방문자(consent=true) 중 이 기간에 가입하고 로그인해 방문 기록과 이어진 회원 → 대화 → 결제
       rows<{ visitors: number; signups: number; chatted: number; paid: number; allSignups: number }>(sql`
         with members as (
           select distinct s.user_id from analytics_sessions s join "user" u on u.id = s.user_id
@@ -201,7 +201,7 @@ export type VisitorRow = {
 
 const VISITOR_PAGE_SIZE = 30;
 
-/** 동의한 방문자 목록 (마지막 방문 순). user를 주면 그 회원과 이어진 방문자만, q는 회원 이름·이메일·방문자 ID 검색 */
+/** 구분한 방문자(consent=true) 목록 (마지막 방문 순). user를 주면 그 회원과 이어진 방문자만, q는 회원 이름·이메일·방문자 ID 검색 */
 export async function analyticsVisitors(opts: { filter: VisitorFilter; q: string; userId: string; page: number }) {
   await connection();
   const conds: SQL[] = [sql`consent`, sql`visitor_id is not null`];

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clickLabel, COOKIE_CONSENT_VERSION, isConversationPath, isSamePress, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
+import { clickLabel, COOKIE_CONSENT_VERSION, isAnalyticsAllowed, isConversationPath, isSamePress, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
 
 test("쿠키 동의: 옛 버전 '모두 허용'은 다시 묻고, '필수만 허용'은 그대로 둔다", () => {
   assert.equal(parseCookieConsent(null), null);
@@ -9,6 +9,22 @@ test("쿠키 동의: 옛 버전 '모두 허용'은 다시 묻고, '필수만 허
   assert.equal(parseCookieConsent(JSON.stringify({ choice: "all", v: COOKIE_CONSENT_VERSION - 1 })), null);
   assert.equal(parseCookieConsent(JSON.stringify({ choice: "all", v: COOKIE_CONSENT_VERSION })), "all");
   assert.equal(parseCookieConsent(JSON.stringify({ choice: "essential" })), "essential");
+});
+
+test("방문 분석: 고르지 않았거나 켰으면 하고, 직접 끈 브라우저만 뺀다", () => {
+  assert.equal(isAnalyticsAllowed(null), true);
+  assert.equal(isAnalyticsAllowed("깨진 값"), true);
+  assert.equal(isAnalyticsAllowed(JSON.stringify({ choice: "all", v: COOKIE_CONSENT_VERSION - 1 })), true);
+  assert.equal(isAnalyticsAllowed(JSON.stringify({ choice: "all", v: COOKIE_CONSENT_VERSION })), true);
+  assert.equal(isAnalyticsAllowed(JSON.stringify({ choice: "essential" })), false);
+  assert.equal(isAnalyticsAllowed(JSON.stringify({ choice: "essential", v: COOKIE_CONSENT_VERSION })), false);
+});
+
+test("방문 분석: 저장소를 못 쓰면 끈 선택을 지킬 수 없어 처음부터 끄고, 그 탭에서 켠 경우만 한다", () => {
+  assert.equal(isAnalyticsAllowed(null, false), false);
+  assert.equal(isAnalyticsAllowed(JSON.stringify({ choice: "essential", v: COOKIE_CONSENT_VERSION }), false), false);
+  assert.equal(isAnalyticsAllowed(JSON.stringify({ choice: "all", v: COOKIE_CONSENT_VERSION }), false), true);
+  assert.equal(isAnalyticsAllowed(null, true), true);
 });
 
 test("쿼리는 화면 구분 값만 남기고 토큰·이메일·UTM은 버린다", () => {

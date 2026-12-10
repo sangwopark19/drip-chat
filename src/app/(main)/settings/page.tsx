@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   Ban,
   Bell,
+  ChartNoAxesColumn,
   ChevronRight,
   FileText,
   Info,
@@ -86,6 +87,7 @@ async function SettingsHub() {
       <SettingsGroup title="알림·개인정보">
         <SettingsLink href="/settings/notifications" icon={Bell} label="알림 설정" hint="받을 알림과 광고성 정보 수신" />
         <SettingsLink href="/settings/blocks" icon={Ban} label="차단 목록" hint="차단한 제작자·캐릭터·태그" />
+        <SettingsLink href="/settings/analytics" icon={ChartNoAxesColumn} label="방문 분석" hint="화면 개선용 이용 기록 수집 켜기·끄기" />
         <SettingsLink
           href="/settings/account"
           icon={UserRoundCog}
