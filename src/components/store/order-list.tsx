@@ -18,11 +18,11 @@ const STATUS: Record<string, { label: string; className: string }> = {
 
 export function OrderList({ items }: { items: OrderRow[] }) {
   if (items.length === 0) {
-    return <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">아직 결제 내역이 없어요.</p>;
+    return <p className="rounded-2xl bg-muted/50 p-6 text-center text-sm text-muted-foreground">아직 결제 내역이 없어요.</p>;
   }
   const contactEmail = companyEmail();
   return (
-    <ul className="divide-y divide-border/70 rounded-2xl border border-border/70">
+    <ul className="-my-1 divide-y divide-border/60">
       {items.map((o) => {
         // 결제창을 닫고 떠난 주문은 오래 대기 상태로 남는다.
         const status = o.stale ? { label: "미완료", className: "bg-muted text-muted-foreground" } : (STATUS[o.status === "paid" && o.refundedAmount > 0 ? "partial" : o.status] ?? STATUS.pending);
@@ -33,7 +33,7 @@ export function OrderList({ items }: { items: OrderRow[] }) {
         const requested = refundable && request?.status === "requested" ? request : null;
         const rejected = refundable && request?.status === "rejected" ? request : null;
         return (
-          <li key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
+          <li key={o.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                 <span className="truncate">{o.orderName}</span>

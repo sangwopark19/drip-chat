@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { CalendarCheck, Disc3, MailCheck, Ticket, UserPlus } from "lucide-react";
+import { CalendarCheck, ChevronRight, Crown, Disc3, MailCheck, Ticket, UserPlus } from "lucide-react";
+import { CARD } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
 import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_REWARD } from "@/lib/config";
 import { compactNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { getCheckinStatus, getReferralInfo, getSpinStatus } from "@/lib/queries/wallet";
 import { CheckinCard } from "./checkin-card";
 import { CouponForm } from "./coupon-form";
@@ -25,7 +27,14 @@ export async function RewardsTab({ userId, needsVerify }: { userId: string; need
 
   return (
     <div className="flex flex-col gap-5">
-      <Link className="text-sm font-medium text-primary underline" href="/beta/creator">클로즈베타 제작자 30,000크라운 받기</Link>
+      {/* 클로즈베타 제작자 지원 신청으로 가는 줄. 문구는 그대로 두고 다른 카드와 같은 한 줄 카드로 보여 준다. */}
+      <Link href="/beta/creator" className={cn("group flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-shadow hover:shadow-md", CARD)}>
+        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <Crown aria-hidden className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1 text-sm font-semibold">클로즈베타 제작자 30,000크라운 받기</span>
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
+      </Link>
       {needsVerify && (
         <div role="status" className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5">
           <MailCheck className="mt-0.5 size-4 shrink-0 text-amber-400" />

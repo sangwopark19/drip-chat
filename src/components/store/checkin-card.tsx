@@ -27,7 +27,7 @@ export function CheckinCard({ status }: { status: Status }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-4 rounded-2xl border border-border/70 bg-background/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-4 rounded-2xl bg-muted/50 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-3">
           <span className="bg-brand flex size-12 shrink-0 flex-col items-center justify-center rounded-2xl text-white shadow-lg shadow-primary/20">
             <Flame className="size-4" />

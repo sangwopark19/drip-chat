@@ -12,14 +12,14 @@ const STATE: Record<PassState, { label: string; className: string }> = {
 
 export function PassHistoryList({ items }: { items: PassHistoryItem[] }) {
   if (items.length === 0) {
-    return <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">아직 이용권을 구매한 적이 없어요.</p>;
+    return <p className="rounded-2xl bg-muted/50 p-5 text-center text-sm text-muted-foreground">아직 이용권을 구매한 적이 없어요.</p>;
   }
   return (
-    <ul className="divide-y divide-border/70 rounded-2xl border border-border/70">
+    <ul className="-my-1 divide-y divide-border/60">
       {items.map((item) => {
         const state = STATE[item.state];
         return (
-          <li key={item.id} className="flex items-center gap-3 px-4 py-3">
+          <li key={item.id} className="flex items-center gap-3 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                 {item.name}

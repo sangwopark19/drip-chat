@@ -25,7 +25,7 @@ export async function PaidValidity({ userId }: { userId: string }) {
       description={`충전 ${POINT_NAME}은 유효기간이 가까운 것부터 쓰여요. 끝나기 ${PAID_EXPIRY_NOTICE_DAYS}일 전부터 여기서 1년씩 늘릴 수 있어요(충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년까지).`}
       action={summary.extendable > 0 ? <ExtendPaidButton amount={summary.extendable} /> : undefined}
     >
-      <ul className="divide-y divide-border/70 rounded-xl border border-border/70 text-sm">
+      <ul className="divide-y divide-border/60 rounded-2xl border border-border/60 text-sm">
         {lots.map((lot) => {
           const live = lot.state === "live";
           return (
