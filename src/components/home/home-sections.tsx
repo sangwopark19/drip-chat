@@ -358,16 +358,31 @@ export function CoverRow({ title, description, href, items }: { title: string; d
 }
 
 /** showCreator를 끄면 맨 아래 줄의 제작자 이름을 뺀다 (한 제작자의 작품만 모인 제작자 프로필) */
-export function CoverCard({ c, showCreator = true, className }: { c: CharacterCardData; showCreator?: boolean; className?: string }) {
+/**
+ * 표지 카드. liked를 넘기면(true/false) 표지 오른쪽 위에 좋아요 토글을 띄운다 (관심 캐릭터 화면).
+ * 토글은 카드 링크와 겹치지 않도록 링크 바깥에 둔다.
+ */
+export function CoverCard({
+  c,
+  showCreator = true,
+  liked,
+  className,
+}: {
+  c: CharacterCardData;
+  showCreator?: boolean;
+  liked?: boolean;
+  className?: string;
+}) {
   const mark = "flex h-5 items-center rounded-md px-1.5 text-[10px] font-bold text-white";
-  return (
-    <Link href={`/character/${c.id}`} prefetch={false} className={cn("group flex min-w-0 flex-col", className)}>
+  const toggle = liked !== undefined;
+  const card = (
+    <Link href={`/character/${c.id}`} prefetch={false} className={cn("group flex min-w-0 flex-col", !toggle && className)}>
       <div className="relative aspect-[3/4] overflow-hidden rounded-xl border border-black/5 bg-muted shadow-sm transition group-hover:shadow-md lg:rounded-[20px]">
         {c.imageUrl && (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={c.imageUrl} alt="" loading="lazy" className="size-full object-cover transition duration-300 group-hover:scale-[1.04]" />
         )}
-        <div className="absolute inset-x-2 top-2 flex flex-wrap gap-1 lg:inset-x-3 lg:top-3">
+        <div className={cn("absolute top-2 left-2 flex flex-wrap gap-1 lg:top-3 lg:left-3", toggle ? "right-11 lg:right-12" : "right-2 lg:right-3")}>
           {isNew(c.publishedAt) && <span className={cn(mark, "bg-primary")}>NEW</span>}
           {c.isOfficial && <span className={cn(mark, "bg-black/50 backdrop-blur")}>공식</span>}
           {c.isExclusive && <span className={cn(mark, "bg-violet-600")}>온리</span>}
@@ -392,6 +407,13 @@ export function CoverCard({ c, showCreator = true, className }: { c: CharacterCa
         <ChatCount count={c.chatCount} />
       </p>
     </Link>
+  );
+  if (liked === undefined) return card;
+  return (
+    <div className={cn("relative min-w-0", className)}>
+      {card}
+      <CardLikeToggle characterId={c.id} initialLiked={liked} className="absolute right-1.5 top-1.5 lg:right-2 lg:top-2" />
+    </div>
   );
 }
 
