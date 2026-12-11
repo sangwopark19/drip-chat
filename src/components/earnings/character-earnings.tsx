@@ -83,7 +83,7 @@ export function CharacterEarnings({ items }: { items: CharacterEarning[] }) {
                   <span className="ml-0.5 font-sans text-[11px] font-normal text-muted-foreground">{STAR_NAME}</span>
                 </span>
                 {c.yesterday > 0 && (
-                  <span className="text-[11px] font-medium text-emerald-600 dark:text-emerald-400">어제 +{c.yesterday.toLocaleString()}</span>
+                  <span className="text-[11px] font-medium text-emerald-400">어제 +{c.yesterday.toLocaleString()}</span>
                 )}
               </span>
               <ChevronRight aria-hidden className="hidden size-4 shrink-0 text-muted-foreground/60 group-hover:text-foreground sm:block" />

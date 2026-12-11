@@ -41,7 +41,7 @@ function SnapshotRow({ item }: { item: DraftSnapshotRow }) {
         <p className="truncate font-serif text-sm font-bold tracking-tight">{item.name.trim() || "이름 없는 캐릭터"}</p>
         <p className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           <span>{relativeTime(item.updatedAt)}</span>
-          {item.revision && <span className="font-medium text-sky-600 dark:text-sky-400">수정 초안</span>}
+          {item.revision && <span className="font-medium text-sky-400">수정 초안</span>}
           {item.characterStatus === "deleted" && <span className="font-medium">삭제된 캐릭터</span>}
         </p>
       </div>

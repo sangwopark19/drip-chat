@@ -32,11 +32,11 @@ export type MyCharacterItem = {
   updatedAt: Date;
 };
 
-/** 상태 글자 색. 칩 대신 글자색으로만 나눠 줄이 조용하게 보이게 한다 */
+/** 상태 글자 색. 칩 대신 글자색으로만 나눠 줄이 조용하게 보이게 한다 (라이트 모드의 -400 글자는 globals.css가 -800으로 바꾼다) */
 const TONE = {
-  amber: "text-amber-600 dark:text-amber-400",
-  green: "text-emerald-600 dark:text-emerald-400",
-  sky: "text-sky-600 dark:text-sky-400",
+  amber: "text-amber-400",
+  green: "text-emerald-400",
+  sky: "text-sky-400",
   muted: "text-muted-foreground",
   red: "text-destructive",
 } as const;

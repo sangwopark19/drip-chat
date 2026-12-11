@@ -46,7 +46,7 @@ export function StarHistory({ items }: { items: StarHistoryItem[] }) {
             <span
               className={cn(
                 "flex size-9 shrink-0 items-center justify-center rounded-full",
-                positive ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400" : "bg-rose-500/12 text-rose-600 dark:text-rose-400",
+                positive ? "bg-emerald-500/12 text-emerald-400" : "bg-rose-500/12 text-rose-400",
               )}
             >
               <Icon className="size-4" />
@@ -59,7 +59,7 @@ export function StarHistory({ items }: { items: StarHistoryItem[] }) {
               <p className="text-xs tabular-nums text-muted-foreground">{dateFormat.format(tx.createdAt)}</p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
-              <span className={cn("font-serif text-[15px] font-bold", positive ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
+              <span className={cn("font-serif text-[15px] font-bold", positive ? "text-emerald-400" : "text-rose-400")}>
                 {positive ? "+" : ""}
                 {tx.amount.toLocaleString()}
               </span>
@@ -76,9 +76,9 @@ export function StarHistory({ items }: { items: StarHistoryItem[] }) {
 }
 
 const PAYOUT_STATUS: Record<string, { label: string; className: string }> = {
-  requested: { label: "검토 중", className: "bg-sky-500/15 text-sky-700 dark:text-sky-300" },
-  paid: { label: "지급 완료", className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
-  rejected: { label: "반려 · 환급", className: "bg-rose-500/15 text-rose-700 dark:text-rose-300" },
+  requested: { label: "검토 중", className: "bg-sky-500/15 text-sky-300" },
+  paid: { label: "지급 완료", className: "bg-emerald-500/15 text-emerald-300" },
+  rejected: { label: "반려 · 환급", className: "bg-rose-500/15 text-rose-300" },
 };
 
 export function PayoutHistory({
