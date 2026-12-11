@@ -202,8 +202,13 @@ export function PreviewChat({
     start,
     commands,
   });
+  // 모델이 그대로 쓴 {{user}}·{{char}}는 실제 채팅처럼 화면에서 이름으로 바꾼다.
   const statusValues = statusWindow
-    ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))
+    ? Object.fromEntries(
+        Object.entries(currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))).map(
+          ([id, value]) => [id, fillPlaceholders(value, names)],
+        ),
+      )
     : null;
 
   useEffect(() => {
@@ -404,7 +409,7 @@ export function PreviewChat({
               </div>
             );
           }
-          const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow) });
+          const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow), names });
           // 실제 채팅과 같은 얼굴 규칙(emotionFace)과 같은 지문·대사 나누기(segmentReply)
           const image = emotionFace(ownFaces, meta.emotion);
           const segments = body

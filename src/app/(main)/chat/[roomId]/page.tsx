@@ -93,6 +93,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
 
   const scenario = character.scenarios[room.scenarioIndex] ?? character.scenarios[0] ?? null;
   const names = { user: persona.name, char: character.name };
+  const fill = (text: string) => fillPlaceholders(text, names);
   const initialModelId =
     [room.modelId, character.recommendedModel].find((id) => id && models.some((m) => m.id === id)) ??
     models.find((m) => m.isDefault)?.id ??
@@ -152,25 +153,40 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         systemTemplate: character.systemTemplate,
         lorebookCount: lorebookEntryCount(character.keywordBooks, world),
         lorebookMax,
-        commands: hideContent ? [] : roomCommands(creatorCommands(character.chatSettings), rows.map((m) => m.meta.command)),
+        commands: hideContent
+          ? []
+          : roomCommands(creatorCommands(character.chatSettings), rows.map((m) => m.meta.command)).map((c) => ({
+              ...c,
+              description: fill(c.description),
+            })),
         // 시작 값 출처를 정한 항목은 이 방의 시작 설정 날짜·시간·장소로 시작한다 (모델에 보내는 첫 장면 태그와 같다).
         statusWindow: hideContent
           ? null
           : statusWindowDisplay(character.chatSettings?.statusWindow, {
-              fill: (t) => fillPlaceholders(t, names),
+              fill,
               start: scenario,
               commands: creatorCommands(character.chatSettings),
             }),
       }}
-      scenario={hideContent ? null : scenario}
+      // 화면에 보이는 시작 설정 글(날짜·장소·제작자 답변 고르기)은 이름 자리를 채워 보낸다.
+      scenario={
+        hideContent || !scenario
+          ? null
+          : {
+              ...scenario,
+              date: fill(scenario.date ?? ""),
+              location: fill(scenario.location ?? ""),
+              ...(scenario.replySuggestions ? { replySuggestions: scenario.replySuggestions.map(fill) } : {}),
+            }
+      }
       opening={
         hideContent
           ? { situation: "", firstMessage: "", playGuide: "" }
           : {
               // 오래된 메시지를 생략해 보여 줄 때는 첫 장면을 맨 위에 붙이지 않는다.
-              situation: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillPlaceholders(scenario.situation, names) : "",
-              firstMessage: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillPlaceholders(scenario.firstMessage, names) : "",
-              playGuide: scenario?.playGuide ?? "",
+              situation: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fill(scenario.situation) : "",
+              firstMessage: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fill(scenario.firstMessage) : "",
+              playGuide: fill(scenario?.playGuide ?? ""),
               ...(firstSpeaker ? { speaker: resolveCastSpeaker(firstSpeaker.name, character.cast, visibleImages) } : {}),
             }
       }

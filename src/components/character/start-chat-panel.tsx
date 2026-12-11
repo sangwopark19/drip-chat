@@ -273,7 +273,7 @@ export function ScenarioScene({ scenarios, names }: { scenarios: StartingScenari
 
   if (!scenario) return null;
   const fill = (t: string) => fillPlaceholders(t, names);
-  const meta = [scenario.date, scenario.location].filter(Boolean).join(" · ");
+  const meta = [scenario.date, scenario.location].filter(Boolean).map(fill).join(" · ");
   const collapsed = !open;
   return (
     <section className="flex flex-col gap-3" aria-label="첫 장면">
