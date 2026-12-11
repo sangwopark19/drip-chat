@@ -1,6 +1,6 @@
 "use client";
 
-import { useSyncExternalStore, useTransition, type ReactNode } from "react";
+import { useId, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import {
   BookOpen,
@@ -15,9 +15,11 @@ import {
   NotebookPen,
   PencilLine,
   Settings2,
+  SunMoon,
   Trash2,
   type LucideIcon,
 } from "lucide-react";
+import { useTheme } from "next-themes";
 import { startChat } from "@/app/(main)/chat/actions";
 import { cn } from "@/lib/utils";
 import type { MenuPanel } from "./chat-menu";
@@ -151,6 +153,11 @@ export function RoomInfo({
         <Row icon={Info} label="캐릭터 정보" href={`/character/${character.id}`} onClick={onDone} />
       </Group>
 
+      {/* 좁은 화면의 대화방은 앱 상단 바(테마 버튼)를 숨기므로 여기서도 바꿀 수 있게 둔다 */}
+      <Group title="화면">
+        <ThemeRow />
+      </Group>
+
       <Group title="관리">
         <Row icon={Eraser} label="대화 초기화" onClick={open("reset")} disabled={readOnly} />
         <Row icon={Trash2} label="대화방 삭제" onClick={open("delete")} destructive />
@@ -207,6 +214,46 @@ function Row({
           {body}
         </button>
       )}
+    </li>
+  );
+}
+
+const THEMES = [
+  { value: "system", label: "기기" },
+  { value: "light", label: "라이트" },
+  { value: "dark", label: "다크" },
+] as const;
+
+const noSubscribe = () => () => {};
+
+/** 화면 테마 (앱 상단 바의 테마 메뉴와 같은 값). 서버 그림에는 고른 값을 표시하지 않는다(저장된 테마는 브라우저만 안다) */
+function ThemeRow() {
+  const { theme, setTheme } = useTheme();
+  const mounted = useSyncExternalStore(noSubscribe, () => true, () => false);
+  const current = mounted ? (theme ?? "system") : null;
+  const labelId = useId();
+  return (
+    <li className="flex h-11 items-center gap-3 px-1">
+      <SunMoon aria-hidden className="size-[18px] shrink-0 text-muted-foreground" />
+      <span id={labelId} className="min-w-0 flex-1 truncate text-sm">
+        테마
+      </span>
+      <div role="group" aria-labelledby={labelId} className="flex shrink-0 gap-0.5 rounded-full bg-muted/60 p-0.5">
+        {THEMES.map(({ value, label }) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={current === value}
+            onClick={() => setTheme(value)}
+            className={cn(
+              "h-8 rounded-full px-2.5 text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+              current === value && "bg-background text-foreground shadow-sm",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
     </li>
   );
 }

@@ -69,6 +69,16 @@ export const roomPreviewColumns = {
   )`,
   // 고정 상태창 설정 (켠 작품만 미리보기에서 상태창 태그를 뺀다)
   characterStatusWindow: sql<StatusWindowConfig | null>`${characters.chatSettings}->'statusWindow'`,
+  /**
+   * 미리보기의 {{user}}를 채울 이름: 방에 고른 페르소나 → 기본 페르소나 (lib/chat/context.ts resolvePersona와 같은 순서).
+   * 둘 다 없으면 null이고, 화면이 이용자 이름으로 채운다.
+   */
+  previewUserName: sql<string | null>`coalesce(
+    (select ${personas.name} from ${personas}
+      where ${personas.id} = ${chatRooms.personaId} and ${personas.userId} = ${chatRooms.userId}),
+    (select ${personas.name} from ${personas}
+      where ${personas.userId} = ${chatRooms.userId} and ${personas.isDefault} limit 1)
+  )`,
 };
 
 /** 채팅 목록: 방마다 마지막 메시지 미리보기, 적용 페르소나·유저노트, 캐릭터 상태 포함 */

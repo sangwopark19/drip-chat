@@ -65,6 +65,7 @@ async function Rooms() {
           cast: r.characterSpeakers?.map((m) => ({ name: String(m.name ?? ""), aliases: Array.isArray(m.aliases) ? m.aliases : [] })),
           characterName: r.characterName,
           statusWindow: Boolean(activeStatusWindow(r.characterStatusWindow)),
+          names: { user: r.previewUserName || me.name || "나", char: r.characterName },
         });
     return {
       id: r.id,
