@@ -4,7 +4,6 @@ import { Search } from "lucide-react";
 import { ThemeMenu } from "@/components/layout/theme-menu";
 import { Logo } from "@/components/brand/logo";
 import { DevNoteNavBadge } from "@/components/dev-notes/dev-note-nav-badge";
-import { CookieConsent } from "@/components/legal/cookie-consent";
 import { SiteFooter } from "@/components/legal/site-footer";
 import { BottomNav } from "@/components/layout/bottom-nav";
 import { FooterGate } from "@/components/layout/footer-gate";
@@ -92,7 +91,6 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
           <SiteFooter />
         </FooterGate>
         <BottomNav />
-        <CookieConsent className="bottom-[calc(4.25rem+env(safe-area-inset-bottom))] lg:bottom-5" />
         <SessionKeepAlive />
       </div>
     </div>
