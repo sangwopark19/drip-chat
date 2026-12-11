@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
  * 고정 상태창 HTML 디자인 그리기 (lib/status-template.ts가 정리한 트리를 React 요소로 다시 그린다).
  * - 제작자 HTML을 innerHTML로 넣지 않는다. 트리의 태그·속성은 이미 허용 목록으로 걸렀고, 글은 React가 글자로만 넣는다.
  * - 디자인은 contain·overflow로 이 상자 안에 가둔다. 절대 위치·큰 그림자·변형도 상자 밖(대화 화면)으로 그리지 못한다.
+ *   폭을 고정한 디자인이 상자보다 넓으면(휴대폰·제작 화면 채팅 테스트) 자르지 않고 가로로 밀어 보게 한다.
  * - 서버에서는 그리지 않는다. 제작자가 쓴 잘못된 중첩(표 밖 tr …)을 브라우저 파서가 고쳐 하이드레이션이 어긋나지 않게,
  *   처음부터 브라우저에서만 만든다.
  * - 단축어 버튼(data-command)은 그 이름이 이 작품 단축어나 기본 단축어일 때만 누를 수 있고, 누르면 입력창에 명령을 넣는다(onCommand).
@@ -40,8 +41,9 @@ export function StatusTemplateView({ className, ...props }: ViewProps) {
   return (
     <div
       className={cn("relative w-full min-w-0 text-sm leading-normal [overflow-wrap:anywhere]", className)}
-      // 디자인을 이 상자 안에 가둔다: 그리기·배치 격리, 넘치는 몫은 자른다, z-index는 이 안에서만 겹친다.
-      style={{ contain: "content", overflow: "hidden", isolation: "isolate" }}
+      // 디자인을 이 상자 안에 가둔다: 그리기·배치 격리, 가로로 넘치는 몫은 밀어 보고 세로로 삐져나온 몫은 자른다,
+      // z-index는 이 안에서만 겹친다.
+      style={{ contain: "content", overflowX: "auto", overflowY: "hidden", isolation: "isolate" }}
     >
       <Nodes list={props.nodes} ctx={props} />
     </div>

@@ -34,6 +34,12 @@ describe("방의 마지막 한 줄 (roomLine)", () => {
     assert.deepEqual(roomLine(text, "assistant"), { line: "우산은 또 어디 두고 왔어?", quoted: true, mine: false });
   });
 
+  it("내 메시지와 캐릭터 답 모두 이름 자리를 채운다", () => {
+    const names = { user: "하늘", char: "재윤" };
+    assert.deepEqual(roomLine("{{char}}, 같이 가자", "user", { names }), { line: "재윤, 같이 가자", quoted: false, mine: true });
+    assert.deepEqual(roomLine('"{{user}}, 늦었네."', "assistant", { names }), { line: "하늘, 늦었네.", quoted: true, mine: false });
+  });
+
   it("대사가 없는 답은 본문 앞부분을 그대로", () => {
     assert.deepEqual(roomLine("*서한의 귀가 움찔한다.* 대답 대신 코트를 벗어 준다.", "assistant"), {
       line: "서한의 귀가 움찔한다. 대답 대신 코트를 벗어 준다.",

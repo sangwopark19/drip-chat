@@ -413,7 +413,7 @@ export function AssetTab({
           <div
             role="toolbar"
             aria-label="에셋 일괄 편집"
-            className="sticky top-[calc(var(--header-height)+6.25rem)] z-10 flex flex-col gap-2 rounded-xl border border-border bg-background/95 p-2 backdrop-blur-md"
+            className="sticky top-[calc(var(--header-height)+7rem)] z-10 lg:top-[calc(var(--header-height)+7.5rem)] flex flex-col gap-2 rounded-xl border border-border bg-background/95 p-2 backdrop-blur-md"
           >
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="asset-select-all" className="flex min-h-11 cursor-pointer items-center gap-2.5 px-2 text-sm font-medium">
