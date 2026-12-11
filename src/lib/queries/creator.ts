@@ -368,6 +368,8 @@ export type CharacterEarning = {
   name: string;
   imageUrl: string | null;
   isExclusive: boolean;
+  /** 삭제한 캐릭터 (적립 기록은 남는다). 통계 화면이 없으므로 수익 화면에서 링크를 걸지 않는다 */
+  deleted: boolean;
   total: number;
   yesterday: number;
   chats: number;
@@ -383,6 +385,7 @@ export async function listCharacterEarnings(userId: string): Promise<CharacterEa
       name: characters.name,
       imageUrl: coverImageUrl,
       isExclusive: characters.isExclusive,
+      deleted: sql<boolean>`${characters.status} = 'deleted'`,
       total: sql<number>`coalesce(sum(${creatorEarnings.stars}), 0)::int`,
       yesterday: sql<number>`coalesce(sum(${creatorEarnings.stars}) filter (where ${creatorEarnings.day} = ${yesterday}), 0)::int`,
       chats: sql<number>`coalesce(sum(${creatorEarnings.chats}), 0)::int`,
@@ -391,7 +394,7 @@ export async function listCharacterEarnings(userId: string): Promise<CharacterEa
     .from(creatorEarnings)
     .innerJoin(characters, eq(characters.id, creatorEarnings.characterId))
     .where(eq(creatorEarnings.creatorId, userId))
-    .groupBy(characters.id, characters.name, characters.images, characters.isExclusive)
+    .groupBy(characters.id, characters.name, characters.images, characters.isExclusive, characters.status)
     .orderBy(desc(sql`sum(${creatorEarnings.stars})`))
     .limit(100);
 }
