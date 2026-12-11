@@ -33,20 +33,20 @@ const dateFormat = new Intl.DateTimeFormat("ko-KR", {
 
 export function StarHistory({ items }: { items: StarHistoryItem[] }) {
   if (!items.length) {
-    return <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">아직 {STAR_NAME} 내역이 없어요.</p>;
+    return <p className="rounded-2xl bg-muted/40 px-4 py-6 text-center text-sm text-muted-foreground">아직 {STAR_NAME} 내역이 없어요.</p>;
   }
   return (
-    <ul className="divide-y rounded-2xl border">
+    <ul className="-my-3 flex flex-col divide-y divide-border/60">
       {items.map((tx) => {
         const meta = TYPES[tx.type] ?? { label: tx.type, icon: Wallet };
         const Icon = meta.icon;
         const positive = tx.amount > 0;
         return (
-          <li key={tx.id} className="flex items-center gap-3 px-4 py-3">
+          <li key={tx.id} className="flex items-center gap-3 py-3">
             <span
               className={cn(
                 "flex size-9 shrink-0 items-center justify-center rounded-full",
-                positive ? "bg-emerald-500/12 text-emerald-400" : "bg-rose-500/12 text-rose-400",
+                positive ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400" : "bg-rose-500/12 text-rose-600 dark:text-rose-400",
               )}
             >
               <Icon className="size-4" />
@@ -59,7 +59,7 @@ export function StarHistory({ items }: { items: StarHistoryItem[] }) {
               <p className="text-xs tabular-nums text-muted-foreground">{dateFormat.format(tx.createdAt)}</p>
             </div>
             <div className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
-              <span className={cn("text-sm font-semibold", positive ? "text-emerald-400" : "text-rose-400")}>
+              <span className={cn("font-serif text-[15px] font-bold", positive ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400")}>
                 {positive ? "+" : ""}
                 {tx.amount.toLocaleString()}
               </span>
@@ -76,9 +76,9 @@ export function StarHistory({ items }: { items: StarHistoryItem[] }) {
 }
 
 const PAYOUT_STATUS: Record<string, { label: string; className: string }> = {
-  requested: { label: "검토 중", className: "bg-sky-500/15 text-sky-300" },
-  paid: { label: "지급 완료", className: "bg-emerald-500/15 text-emerald-300" },
-  rejected: { label: "반려 · 환급", className: "bg-rose-500/15 text-rose-300" },
+  requested: { label: "검토 중", className: "bg-sky-500/15 text-sky-700 dark:text-sky-300" },
+  paid: { label: "지급 완료", className: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
+  rejected: { label: "반려 · 환급", className: "bg-rose-500/15 text-rose-700 dark:text-rose-300" },
 };
 
 export function PayoutHistory({
@@ -88,13 +88,13 @@ export function PayoutHistory({
 }) {
   if (!items.length) return <p className="text-sm text-muted-foreground">아직 정산 신청 내역이 없어요.</p>;
   return (
-    <ul className="divide-y rounded-2xl border">
+    <ul className="flex flex-col divide-y divide-border/60 rounded-2xl bg-muted/40">
       {items.map((p) => {
         const status = PAYOUT_STATUS[p.status] ?? { label: p.status, className: "bg-muted text-muted-foreground" };
         return (
           <li key={p.id} className="flex items-center gap-3 px-4 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <p className="text-sm font-semibold tabular-nums">
+              <p className="font-serif text-[15px] font-bold tabular-nums">
                 {p.stars.toLocaleString()}
                 {STAR_NAME}
               </p>

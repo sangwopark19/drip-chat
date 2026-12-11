@@ -3,23 +3,31 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { and, eq, gte, sql } from "drizzle-orm";
-import { ArrowLeft, Heart, MessageCircle, MessagesSquare, Star, Users } from "lucide-react";
+import { ArrowLeft, Eye, Heart, MessageCircle, MessagesSquare, Pencil, Star, Users } from "lucide-react";
+import { CARD } from "@/components/home/home-sections";
 import { DailyBarChart, type DailyPoint } from "@/components/my-characters/daily-bar-chart";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { characters, chatRooms, comments, creatorEarnings, likes, messages } from "@/db/schema";
 import { STAR_NAME } from "@/lib/config";
+import { homeSerif } from "@/lib/fonts";
 import { compactNumber } from "@/lib/format";
 import { kstDay, shiftDay } from "@/lib/points";
 import { requireUser } from "@/lib/session";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "캐릭터 통계" };
 
 const DAYS = 30;
 
+/*
+ * 캐릭터 통계. 요약 카드(작품·기간·바로 가기·숫자 다섯 개) → 일별 막대 차트 세 개 순서다.
+ * 1024px 이상은 대화 수 차트를 넓게, 나머지 둘을 나란히 둔다. 홈·상점과 같은 흰 카드 결이고 이름·숫자는 명조로 세운다.
+ */
 export default function CharacterStatsPage({ params }: PageProps<"/my/characters/[id]/stats">) {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8")}>
       <Suspense fallback={<StatsSkeleton />}>
         <CharacterStats params={params} />
       </Suspense>
@@ -114,45 +122,76 @@ async function CharacterStats({ params }: Pick<PageProps<"/my/characters/[id]/st
     { icon: Star, label: `30일 ${STAR_NAME}`, value: compactNumber(sum(stars)), sub: "전날 대화분을 매일 정산해요" },
   ];
 
+  const owner = character.creatorId === me.id;
+
   return (
     <>
-      <div className="flex items-center gap-3">
-        <Link
-          href="/my/characters"
-          className="flex size-9 shrink-0 items-center justify-center rounded-full hover:bg-muted"
-          aria-label="내 캐릭터로 돌아가기"
-        >
-          <ArrowLeft className="size-5" />
-        </Link>
-        <span className="size-11 shrink-0 overflow-hidden rounded-xl bg-muted">
-          {character.imageUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={character.imageUrl} alt="" className="size-full object-cover" />
-          ) : null}
-        </span>
-        <div className="flex min-w-0 flex-col">
-          <h1 className="truncate text-lg font-bold">{name}</h1>
-          <p className="text-xs text-muted-foreground">
-            캐릭터 통계 · 최근 {DAYS}일 ({days[0]} ~ {days[days.length - 1]}, 한국 시간)
-          </p>
-        </div>
-      </div>
-
-      <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-        {tiles.map((t) => (
-          <li key={t.label} className="flex flex-col gap-1 rounded-2xl border border-border/70 bg-card p-3.5">
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <t.icon className="size-3.5" /> {t.label}
+      <section className={cn("flex flex-col gap-5 rounded-3xl p-4 sm:p-6", CARD)}>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link
+              href="/my/characters"
+              className="-ml-1.5 flex size-9 shrink-0 items-center justify-center rounded-full hover:bg-muted"
+              aria-label="내 캐릭터로 돌아가기"
+            >
+              <ArrowLeft className="size-5" />
+            </Link>
+            <span className="aspect-[3/4] w-12 shrink-0 overflow-hidden rounded-lg bg-muted">
+              {character.imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={character.imageUrl} alt="" className="size-full object-cover object-top" />
+              ) : null}
             </span>
-            <span className="text-xl font-bold tabular-nums">{t.value}</span>
-            <span className="text-[11px] text-muted-foreground">{t.sub}</span>
-          </li>
-        ))}
-      </ul>
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <h1 className="truncate font-serif text-lg font-bold tracking-tight lg:text-2xl">{name}</h1>
+              <p className="text-xs text-muted-foreground">
+                캐릭터 통계 · 최근 {DAYS}일 <span className="inline-block">({days[0]} ~ {days[days.length - 1]}, 한국 시간)</span>
+              </p>
+            </div>
+          </div>
+          {/* 숫자를 보고 바로 고치거나, 작품을 보거나, 수익으로 넘어간다. 수정·수익은 제작자 본인에게만 보인다(관리자는 보기만) */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {owner && (
+              <Button asChild variant="outline" size="sm" className="rounded-lg">
+                <Link href={`/character/${character.id}/edit`} prefetch={false}>
+                  <Pencil /> 수정
+                </Link>
+              </Button>
+            )}
+            <Button asChild variant="outline" size="sm" className="rounded-lg">
+              <Link href={`/character/${character.id}`} prefetch={false}>
+                <Eye /> 작품 보기
+              </Link>
+            </Button>
+            {owner && (
+              <Button asChild variant="outline" size="sm" className="rounded-lg">
+                <Link href="/me/earnings">
+                  <Star /> 수익
+                </Link>
+              </Button>
+            )}
+          </div>
+        </div>
 
-      <DailyBarChart title="일별 대화 수" unit="회" points={chats} total={sum(chats)} />
-      <DailyBarChart title="일별 대화한 사용자" unit="명" points={users} total={uniqueUsers?.value ?? 0} />
-      <DailyBarChart title={`일별 ${STAR_NAME} 적립`} unit={STAR_NAME} points={stars} total={sum(stars)} />
+        {/* 휴대폰은 위 두 칸·아래 세 칸, 1024px 이상은 한 줄 다섯 칸 */}
+        <ul className="grid grid-cols-6 gap-y-4 border-t border-border/60 pt-5 lg:grid-cols-5 lg:divide-x lg:divide-border/60">
+          {tiles.map((t, i) => (
+            <li key={t.label} className={cn("flex min-w-0 flex-col gap-1 pr-2 lg:col-span-1 lg:px-5 lg:first:pl-0", i < 2 ? "col-span-3" : "col-span-2")}>
+              <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                <t.icon aria-hidden className="size-3.5 shrink-0" /> <span className="truncate">{t.label}</span>
+              </span>
+              <span className="font-serif text-2xl font-bold tracking-tight tabular-nums lg:text-[28px]">{t.value}</span>
+              <span className="text-[11px] leading-snug text-muted-foreground">{t.sub}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <div className="grid gap-5 lg:grid-cols-2">
+        <DailyBarChart title="일별 대화 수" unit="회" points={chats} total={sum(chats)} className="lg:col-span-2" />
+        <DailyBarChart title="일별 대화한 사용자" unit="명" points={users} total={uniqueUsers?.value ?? 0} />
+        <DailyBarChart title={`일별 ${STAR_NAME} 적립`} unit={STAR_NAME} points={stars} total={sum(stars)} />
+      </div>
       <p className="text-xs leading-relaxed text-muted-foreground">
         대화 수는 사용자가 보낸 메시지 수예요. &lsquo;대화한 사용자&rsquo; 합계는 30일 동안 한 번 이상 대화한 사람 수라 일별 값을 더한
         것과 다를 수 있어요. {STAR_NAME}은 다음 날 정산되어 오늘 값은 아직 0일 수 있어요.
@@ -164,14 +203,25 @@ async function CharacterStats({ params }: Pick<PageProps<"/my/characters/[id]/st
 function StatsSkeleton() {
   return (
     <div className="flex flex-col gap-5">
-      <Skeleton className="h-12 w-64 rounded-xl" />
-      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
-        {Array.from({ length: 5 }, (_, i) => (
-          <Skeleton key={i} className="h-24 rounded-2xl" />
-        ))}
+      <div className={cn("flex flex-col gap-5 rounded-3xl p-4 sm:p-6", CARD)}>
+        <div className="flex items-center gap-3">
+          <Skeleton className="aspect-[3/4] w-12 rounded-lg" />
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-3 w-56" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-4 border-t border-border/60 pt-5 lg:grid-cols-5">
+          {Array.from({ length: 5 }, (_, i) => (
+            <Skeleton key={i} className="h-16 rounded-xl" />
+          ))}
+        </div>
       </div>
-      <Skeleton className="h-56 rounded-2xl" />
-      <Skeleton className="h-56 rounded-2xl" />
+      <Skeleton className="h-64 rounded-3xl" />
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Skeleton className="h-64 rounded-3xl" />
+        <Skeleton className="h-64 rounded-3xl" />
+      </div>
     </div>
   );
 }
