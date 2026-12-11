@@ -41,8 +41,8 @@ export function PlaceholderNotice({
   };
 
   return (
-    <div role="status" className="mb-4 flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-xs leading-relaxed text-amber-100">
-      <p className="flex items-start gap-1.5 font-semibold text-amber-200">
+    <div role="status" className="mb-4 flex flex-col gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-xs leading-relaxed text-amber-900 dark:text-amber-100">
+      <p className="flex items-start gap-1.5 font-semibold text-amber-800 dark:text-amber-200">
         <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
         이름 자리 표기를 확인해 주세요
       </p>
@@ -56,7 +56,7 @@ export function PlaceholderNotice({
             <button type="button" className="text-left underline-offset-2 hover:underline" onClick={() => onOpenTab(spot.tab)}>
               {tabLabel(spot.tab)} › {spot.where}
             </button>{" "}
-            <span className="text-amber-100/70">
+            <span className="text-amber-900/70 dark:text-amber-100/70">
               {spot.slips
                 .slice(0, 3)
                 .map((slip) => `${slip.written} → ${slip.fixed}`)
@@ -65,7 +65,7 @@ export function PlaceholderNotice({
             </span>
           </li>
         ))}
-        {spots.length > SHOWN && <li className="text-amber-100/70">외 {spots.length - SHOWN}곳</li>}
+        {spots.length > SHOWN && <li className="text-amber-900/70 dark:text-amber-100/70">외 {spots.length - SHOWN}곳</li>}
       </ul>
       <div className="flex flex-wrap gap-2 pt-0.5">
         <Button type="button" size="sm" onClick={fixAll}>
