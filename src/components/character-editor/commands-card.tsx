@@ -78,7 +78,7 @@ export function CommandsCard({ draft, update, problems }: TabProps) {
           </p>
         )}
 
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3" data-track-mask>
           {commands.map((c, index) => {
             const nameProblem = c.name ? commandNameProblem(c.name, commands.slice(0, index).map((o) => o.name)) : null;
             const nameInvalid = Boolean(nameProblem) || hasProblem(problems, "commandName", index);

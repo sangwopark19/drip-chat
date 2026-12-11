@@ -5,7 +5,7 @@ import { useChat, type Chat } from "@ai-sdk/react";
 import type { UIMessage } from "ai";
 import { CAST_REASON_LABELS, type CastTrace } from "@/lib/ai/cast";
 import type { LorebookTrace } from "@/lib/ai/prompt";
-import { ArrowUp, Asterisk, Loader2, MapPin, Megaphone, PenLine, Pencil, RotateCcw, Smile, X } from "lucide-react";
+import { ArrowUp, Asterisk, Loader2, MapPin, MessageCircle, PenLine, Pencil, RotateCcw, Smile, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandChip, CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
@@ -321,11 +321,11 @@ export function PreviewChat({
     <div data-track-mask className={cn("flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card", className)}>
       <div className="flex items-start gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="flex items-center gap-1.5 text-sm font-semibold">
-            <Megaphone className="size-4 text-primary" />
+          <p className="flex items-center gap-1.5 font-serif text-base font-bold tracking-tight">
+            <MessageCircle className="size-4 text-primary" />
             채팅 테스트
           </p>
-          <p className="text-xs leading-relaxed text-muted-foreground">
+          <p className="text-xs leading-relaxed text-balance text-muted-foreground">
             내가 제작한 AI 캐릭터와 먼저 이야기해보세요. (최대 {PREVIEW_CHAT_LIMIT}회 가능)
           </p>
         </div>

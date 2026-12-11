@@ -174,7 +174,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
           「인물 추가」로 직접 쓰거나, 상세 프롬프트에 적어 둔 인물을 「프롬프트에서 가져오기」로 옮겨 보세요.
         </p>
       ) : (
-        <div ref={listRef} className="flex flex-col gap-3">
+        <div ref={listRef} className="flex flex-col gap-3" data-track-mask>
           {cast.map((member, i) => {
             const empty = isEmptyCastMember(member, imageIds);
             const nameInvalid = !empty && invalidAt(i, "name");

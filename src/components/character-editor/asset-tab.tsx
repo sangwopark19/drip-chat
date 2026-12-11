@@ -473,7 +473,7 @@ export function AssetTab({
       ) : images.length === 1 ? (
         <EmptyState description={"에셋을 등록하고, 감정/상황을 선택하면\nAI가 자동으로 에셋을 띄워드려요"} />
       ) : (
-        <ul className="grid grid-cols-2 gap-2.5">
+        <ul className="grid grid-cols-2 gap-2.5" data-track-mask>
           {filtered && shown.length === 0 && (
             <li className="col-span-2 rounded-xl bg-muted/40 px-4 py-8 text-center text-xs text-muted-foreground">조건에 맞는 에셋이 없어요</li>
           )}

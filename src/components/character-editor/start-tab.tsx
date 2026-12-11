@@ -85,7 +85,7 @@ export function StartTab({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="시작 설정 목록">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="시작 설정 목록" data-track-mask>
         {draft.scenarios.map((s, i) => {
           const selected = i === index;
           const invalid = problems.some((p) => p.tab === "start" && p.index === i);
