@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 /**
  * 검색 화면(app/(main)/search/page.tsx) 묶음. 제목은 명조(바깥 요소에 homeSerif.variable)로 세우고,
  * 개수·설명은 제목 옆에 작은 고딕으로, 오른쪽 끝에는 보조 동작(전체 삭제 등)을 둔다.
- * 최근 검색어(클라이언트)도 같은 모양을 쓰므로 "use client" 없는 파일에 둔다.
+ * 최근 검색어(클라이언트)도 같은 모양을 쓰므로 "use client" 없는 파일에 둔다. 태그로 찾기(/tags)의 태그 묶음도 이 모양을 쓴다.
  */
 export function SearchSection({
   title,
