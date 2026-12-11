@@ -30,6 +30,7 @@ import {
   type EditorTab,
 } from "@/lib/validation/character";
 import { AssetTab, dismissAssetUndo } from "./asset-tab";
+import { PlaceholderNotice } from "./placeholder-notice";
 import { CastTab } from "./cast-tab";
 import { ConfirmDialog } from "./confirm-dialog";
 import { DetailsTab } from "./details-tab";
@@ -532,6 +533,7 @@ export function CharacterEditor({
                 ))}
               </ul>
             )}
+            <PlaceholderNotice draft={draft} update={update} tabLabel={tabLabel} onOpenTab={changeTab} />
             <TabsContent value="profile">
               <ProfileTab
                 draft={draft}
