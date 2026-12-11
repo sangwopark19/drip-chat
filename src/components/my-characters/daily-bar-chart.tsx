@@ -1,3 +1,4 @@
+import { CARD } from "@/components/home/home-sections";
 import { cn } from "@/lib/utils";
 
 export type DailyPoint = { day: string; value: number };
@@ -27,21 +28,21 @@ export function DailyBarChart({
   const max = Math.max(...points.map((p) => p.value), 0);
   const peak = points.reduce<DailyPoint | null>((best, p) => (p.value > 0 && (!best || p.value > best.value) ? p : best), null);
   return (
-    <section className={cn("flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-4 sm:p-5", className)}>
+    <section className={cn("flex min-w-0 flex-col gap-3 rounded-3xl p-4 sm:p-6", CARD, className)}>
       <div className="flex items-baseline justify-between gap-3">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        <p className="text-xs text-muted-foreground">
-          30일 합계 <b className="text-sm tabular-nums text-foreground">{total.toLocaleString()}</b>
+        <h2 className="font-serif text-base font-bold tracking-tight">{title}</h2>
+        <p className="shrink-0 text-xs text-muted-foreground">
+          30일 합계 <b className="font-serif text-sm tabular-nums text-foreground">{total.toLocaleString()}</b>
           {unit}
         </p>
       </div>
       {max === 0 ? (
-        <p className="flex h-32 items-center justify-center rounded-xl bg-muted/40 text-xs text-muted-foreground">
+        <p className="flex h-32 items-center justify-center rounded-2xl bg-muted/40 text-xs text-muted-foreground">
           최근 30일 동안 기록이 없어요
         </p>
       ) : (
         <div className="flex flex-col gap-1.5">
-          <div className="relative h-32 border-b border-border/70" role="img" aria-label={`${title}: 최대 ${max.toLocaleString()}${unit}`}>
+          <div className="relative h-32 border-b border-border/70 lg:h-40" role="img" aria-label={`${title}: 최대 ${max.toLocaleString()}${unit}`}>
             <div className="absolute inset-x-0 top-0 border-t border-dashed border-border/50" aria-hidden />
             <span className="absolute -top-2 right-0 bg-card pl-1 text-[10px] tabular-nums text-muted-foreground" aria-hidden>
               {max.toLocaleString()}

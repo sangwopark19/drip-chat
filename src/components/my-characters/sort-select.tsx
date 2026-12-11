@@ -8,7 +8,12 @@ export function SortSelect({ tab, sort }: { tab: MyCharacterTab; sort: MyCharact
   const router = useRouter();
   return (
     <Select value={sort} onValueChange={(v) => router.replace(myCharactersHref(tab, parseSort(v)), { scroll: false })}>
-      <SelectTrigger size="sm" className="w-28 rounded-lg" aria-label="정렬">
+      {/* 목록 위 조용한 글자 선택 (상자 테두리 없이) */}
+      <SelectTrigger
+        size="sm"
+        className="gap-1 border-transparent px-2 text-[13px] font-medium text-muted-foreground shadow-none hover:text-foreground dark:bg-transparent dark:hover:bg-transparent"
+        aria-label="정렬"
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent position="popper" align="end">
