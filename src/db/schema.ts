@@ -1907,7 +1907,7 @@ export const appSettings = pgTable("app_settings", {
 /**
  * 방문 세션. 방문 분석을 끄지 않은 방문자는 브라우저에 저장한 방문자 ID로 방문을 이어 보고(consent=true),
  * 끈 방문은 탭을 닫으면 사라지는 임시 ID로 페이지 조회만 센다(consent=false, visitorId 없음, 클릭·이벤트 없음).
- * 2026-12-10 전에는 쿠키 배너에서 '모두 허용'을 고른 방문만 consent=true였고, 그 뒤로는 기본이 true다(설정 > 방문 분석에서 끄면 false).
+ * 2026-12-11 전에는 쿠키 배너에서 '모두 허용'을 고른 방문만 consent=true였고, 그 뒤로는 기본이 true다(설정 > 방문 분석에서 끄면 false).
  * userId는 consent=true인 방문자가 로그인했을 때만 채운다. 1년이 지나면 지운다(cron, lib/analytics/retention.ts).
  */
 export const analyticsSessions = pgTable(

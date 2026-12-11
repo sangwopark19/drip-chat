@@ -7,7 +7,7 @@ export const COOKIE_CONSENT_KEY = "drip.cookieConsent";
 
 /**
  * 쿠키 동의 문구 버전. 방문 분석을 도입하며(2026-11) 2로 올렸다.
- * 2026-12-10에 배너를 없애고 방문 분석을 기본으로 켜면서, 고르지 않은 값(옛 버전의 '모두 허용' 포함)은 켠 것으로 본다(isAnalyticsAllowed).
+ * 2026-12-11에 배너를 없애고 방문 분석을 기본으로 켜면서, 고르지 않은 값(옛 버전의 '모두 허용' 포함)은 켠 것으로 본다(isAnalyticsAllowed).
  */
 export const COOKIE_CONSENT_VERSION = 2;
 
@@ -31,7 +31,7 @@ export function parseCookieConsent(raw: string | null): CookieConsentChoice | nu
 
 /**
  * 이 브라우저에서 방문자를 구분하는 방문 분석을 할지.
- * 2026-12-10부터 기본으로 켜고(개인정보처리방침의 정당한 이익 근거), 설정 > 방문 분석이나 쿠키 정책 페이지에서 끈('essential') 브라우저만 뺀다.
+ * 2026-12-11부터 기본으로 켜고(개인정보처리방침의 정당한 이익 근거), 설정 > 방문 분석이나 쿠키 정책 페이지에서 끈('essential') 브라우저만 뺀다.
  * 그 전에 배너에서 '필수만 허용'을 고른 사람도 끈 것으로 그대로 둔다.
  * 브라우저 저장소를 쓸 수 없으면(canPersist=false) 끈 선택을 새로고침 뒤까지 지킬 수 없으므로 처음부터 끈 것으로 보고,
  * 그 탭에서 직접 켠 경우('all', 메모리에만 있는 값)에만 한다.

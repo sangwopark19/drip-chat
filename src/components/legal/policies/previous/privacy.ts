@@ -1,5 +1,5 @@
 /*
- * 개정 전 문서(보존본): 2026-12-10 방문 분석 기본 켜짐 개정 전까지 적용된 내용(2026-12-07 시행본, 같은 날 더한 네이버클라우드 위탁 포함)이다.
+ * 개정 전 문서(보존본): 2026-12-11 방문 분석 기본 켜짐 개정 전까지 적용된 내용(2026-12-07 시행본, 2026-12-10에 더한 네이버클라우드 위탁 포함)이다.
  * 문장을 고치지 않는다. /policy/{slug}/previous 에서 보여 준다(previous/index.ts).
  */
 import { ANALYTICS_EVENT_RETENTION_DAYS, ANALYTICS_SESSION_RETENTION_DAYS } from "@/lib/analytics/retention-days";

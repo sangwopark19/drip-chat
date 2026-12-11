@@ -66,7 +66,7 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/admin/anal
           <StatCard label="클릭 (구분)" value={num(t.clicks)} href={adminHref("/admin/analytics/heatmap", { period })} sub="히트맵에서 위치 보기" />
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          2026년 12월 10일부터 방문 분석은 기본으로 켜져 있어 방문자를 구분하고 클릭·이벤트·로그인 연결을 남겨요(그 전에는 쿠키 배너에서
+          2026년 12월 11일부터 방문 분석은 기본으로 켜져 있어 방문자를 구분하고 클릭·이벤트·로그인 연결을 남겨요(그 전에는 쿠키 배너에서
           &lsquo;모두 허용&rsquo;을 고른 방문만). 설정이나 쿠키 정책 페이지에서 끈 브라우저는 아무것도 저장하지 않고 페이지 조회·체류 시간·기기·유입만
           세요(탭마다 세션 1개). 관리자 화면과 봇은 세지 않아요.
         </p>
