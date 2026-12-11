@@ -18,7 +18,7 @@ export default function AdminVisitorsPage(props: PageProps<"/admin/analytics/vis
     <>
       <AdminHeader
         title="방문자"
-        description="방문 분석을 끄지 않은 방문자(브라우저 단위, 2026-12-10 전에는 쿠키 '모두 허용'을 고른 방문자)를 마지막 방문 순으로 보여 줘요. 같은 사람이라도 기기·브라우저가 다르면 따로 세요."
+        description="방문 분석을 끄지 않은 방문자(브라우저 단위, 2026-12-11 전에는 쿠키 '모두 허용'을 고른 방문자)를 마지막 방문 순으로 보여 줘요. 같은 사람이라도 기기·브라우저가 다르면 따로 세요."
       />
       <AnalyticsTabs active="/admin/analytics/visitors" />
       <Suspense fallback={<AdminSkeleton rows={1} />}>

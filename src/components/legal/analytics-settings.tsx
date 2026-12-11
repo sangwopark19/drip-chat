@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { useLocalFlag, writeLocalFlag } from "./local-flag";
 
 /*
- * 방문 분석 켜기·끄기. 2026-12-10부터 처음 오는 브라우저는 묻지 않고 켜고(쿠키 배너 없음),
+ * 방문 분석 켜기·끄기. 2026-12-11부터 처음 오는 브라우저는 묻지 않고 켜고(쿠키 배너 없음),
  * 설정 > 방문 분석(/settings/analytics)과 쿠키 정책 페이지 아래에서 끌 수 있다.
  * 값은 브라우저마다 저장한다(lib/analytics/tracker.ts가 읽는다). 저장 형식은 옛 쿠키 동의와 같아서
  * 그 전에 '필수만 허용'을 고른 브라우저는 꺼진 채로 남는다.
