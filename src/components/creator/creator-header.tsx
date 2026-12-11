@@ -68,7 +68,7 @@ export function CreatorHeader({ creator, relation }: { creator: CreatorProfileDa
           {relation.isSelf ? (
             <>
               <Button asChild variant="outline" size="lg" className="h-10 flex-1 rounded-full px-5 md:flex-none">
-                <Link href="/me">
+                <Link href="/settings/profile">
                   <Pencil /> 프로필 수정
                 </Link>
               </Button>

@@ -19,6 +19,12 @@ describe("채팅 목록 미리보기 (chatPreview)", () => {
     assert.equal(chatPreview(text, { cast, characterName: "한별" }), '창밖을 본다. "응." "가자."');
   });
 
+  it("이름을 넘기면 이름 자리를 대화방 화면처럼 채운다 (조사도 맞춘다)", () => {
+    const names = { user: "하늘", char: "도재윤" };
+    assert.equal(chatPreview('{{char}}이 {{user}}를 본다. "{{user}}, 왔어?"', { names }), '도재윤이 하늘을 본다. "하늘, 왔어?"');
+    assert.equal(chatPreview("{{user}}를 본다."), "{{user}}를 본다.");
+  });
+
   it("인물 카드가 없는 작품은 본문의 골뱅이를 그대로 둔다", () => {
     assert.equal(chatPreview("@민재@ 고개를 든다", { cast: [], characterName: "한별" }), "@민재@ 고개를 든다");
     assert.equal(chatPreview("메일은 help@areun.ai 로", { cast, characterName: "한별" }), "메일은 help@areun.ai 로");

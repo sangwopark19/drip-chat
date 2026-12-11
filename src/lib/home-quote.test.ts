@@ -94,6 +94,13 @@ describe("최근 대화 한 줄 (resumeLine)", () => {
     assert.deepEqual(resumeLine('@민재@ "나도 갈래."', { cast, characterName: "한별" }), { line: "나도 갈래.", quoted: true });
   });
 
+  it("이름 자리를 채운 뒤 대사를 고른다", () => {
+    assert.deepEqual(resumeLine('*{{char}}가 웃는다.* "{{user}}, 내일 봐."', { names: { user: "하늘", char: "서한" } }), {
+      line: "하늘, 내일 봐.",
+      quoted: true,
+    });
+  });
+
   it("빈 메시지는 빈 줄", () => {
     assert.deepEqual(resumeLine(null), { line: "", quoted: false });
   });

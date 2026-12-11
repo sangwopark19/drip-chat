@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Activity, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
@@ -306,7 +306,7 @@ export function ChatView(props: ChatViewProps) {
   const lockedRef = useRef(character.lockedImages);
   useEffect(() => {
     if (character.lockedImages < lockedRef.current) {
-      toast.success("새 이미지를 해금했어요", { description: "메뉴의 이미지 앨범에서 다시 볼 수 있어요." });
+      toast.success("새 이미지를 해금했어요", { description: "대화방 정보의 앨범에서 다시 볼 수 있어요." });
     }
     lockedRef.current = character.lockedImages;
   }, [character.lockedImages]);
@@ -736,15 +736,19 @@ export function ChatView(props: ChatViewProps) {
   // 맨 아래 따라가기는 마지막 답변 아래의 고정 상태창 카드 끝까지 내려가지 않는다(followTop).
   // 답변이 끝나 카드가 나타날 때 읽던 답변 끝을 화면에 남기고, 카드는 윗부분만 보인다. 나머지는 이용자가 내려서 본다.
   const statusRef = useRef<HTMLElement>(null);
-  // 추천 답장을 받는 중이거나 받았으면 카드 아래의 추천까지 내려 보여 준다 (ResizeObserver 안에서도 읽도록 ref로 둔다).
+  // 추천 답장을 받는 중이거나 받았으면, 또 첫 턴에 제작자가 정한 답변 고르기가 있으면 카드 아래의 고르기까지 내려 보여 준다
+  // (ResizeObserver 안에서도 읽도록 ref로 둔다).
   const toPickerRef = useRef(false);
+  const firstTurnReplies =
+    userTurns === 0 && !readOnly && !hideContent && (props.scenario?.replySuggestions ?? []).some((s) => s.trim());
   useEffect(() => {
-    toPickerRef.current = suggestions.length > 0 || helping === "suggest";
-  }, [suggestions, helping]);
+    toPickerRef.current = suggestions.length > 0 || helping === "suggest" || firstTurnReplies;
+  }, [suggestions, helping, firstTurnReplies]);
   const followTop = (el: HTMLDivElement) => {
     const bottom = el.scrollHeight - el.clientHeight;
     const card = statusRef.current;
-    if (!card || toPickerRef.current) return bottom;
+    // 답변을 쓰는 동안 숨긴 카드(높이 0)는 없는 것으로 본다.
+    if (!card || !card.offsetHeight || toPickerRef.current) return bottom;
     const cardTop = card.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
     const height = card.offsetHeight;
     const peek = height <= el.clientHeight * STATUS_FULL_SHARE ? height : Math.min(height, Math.max(STATUS_PEEK_MIN, el.clientHeight * STATUS_PEEK_SHARE));
@@ -1297,16 +1301,19 @@ export function ChatView(props: ChatViewProps) {
                 />
               )}
               {/* 고정 상태창: 답변을 다 읽은 자리(마지막 답변 바로 아래)에 지금 값을 보여 준다.
-                  값 태그는 답변 맨 끝에 오므로, 답변을 쓰는 동안에는 숨겼다가 끝나면 새 값으로 다시 보인다. */}
-              {statusWindow && statusValues && !busy && (
-                <StatusWindowPanel
-                  ref={statusRef}
-                  statusWindow={statusWindow}
-                  values={statusValues}
-                  storageKey={room.id}
-                  commands={character.commands}
-                  onCommand={readOnly ? undefined : insertCommand}
-                />
+                  값 태그는 답변 맨 끝에 오므로, 답변을 쓰는 동안에는 숨겼다가 끝나면 새 값으로 다시 보인다.
+                  지우지 않고 Activity로 숨겨 HTML 디자인에서 고른 탭·펼친 칸이 답변마다 처음으로 돌아가지 않게 한다. */}
+              {statusWindow && statusValues && (
+                <Activity mode={busy ? "hidden" : "visible"}>
+                  <StatusWindowPanel
+                    ref={statusRef}
+                    statusWindow={statusWindow}
+                    values={statusValues}
+                    storageKey={room.id}
+                    commands={character.commands}
+                    onCommand={readOnly ? undefined : insertCommand}
+                  />
+                </Activity>
               )}
               {showPicker && (
                 <ReplyPicker

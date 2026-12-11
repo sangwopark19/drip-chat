@@ -253,13 +253,14 @@ export async function recentResumes(viewer: CurrentUser, limit = 8): Promise<Res
     );
   return rows
     .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime())
-    .map(({ lastMessage, lastCommandName, characterSpeakers, characterStatusWindow, ...r }) => ({
+    .map(({ lastMessage, lastCommandName, characterSpeakers, characterStatusWindow, previewUserName, ...r }) => ({
       ...r,
       ...resumeLine(lastMessage, {
         commandName: lastCommandName,
         cast: characterSpeakers?.map((m) => ({ name: String(m.name ?? ""), aliases: Array.isArray(m.aliases) ? m.aliases : [] })),
         characterName: r.name,
         statusWindow: Boolean(activeStatusWindow(characterStatusWindow)),
+        names: { user: previewUserName || viewer.name || "나", char: r.name },
       }),
     }));
 }
