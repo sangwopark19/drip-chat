@@ -57,7 +57,12 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
         </p>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-[var(--header-height)] items-center gap-2 border-b border-border/60 bg-background/90 px-3 backdrop-blur-md sm:px-5 lg:px-8">
+        {/* 대화방(chat-view.tsx의 HideAppHeader)이 보이는 동안 1024px 미만에서는 이 바(data-app-header)를 숨기고 대화방 머리 하나만 쓴다.
+            --header-height 값은 그대로라 다른 화면의 높이 계산은 바뀌지 않는다. */}
+        <header
+          data-app-header
+          className="sticky top-0 z-30 flex h-[var(--header-height)] items-center gap-2 border-b border-border/60 bg-background/90 px-3 backdrop-blur-md sm:px-5 lg:px-8"
+        >
           <MobileNav recent={recent} badges={badges} />
           <Logo className="shrink-0 max-[420px]:[&>svg:last-child]:hidden lg:hidden" />
           <HeaderSearch className="hidden w-full max-w-sm lg:block" />

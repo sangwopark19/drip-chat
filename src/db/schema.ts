@@ -327,7 +327,7 @@ export type StatusWindowField = { id: string; label: string; hint?: string; init
 export type StatusWindowButtonGroup = { id: string; label?: string; commands: string[] };
 
 /**
- * 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜면 답변마다 AI가 항목 값을 채워 대화 화면 위에 고정해 보여 준다.
+ * 제작자가 정한 고정 상태창 (lib/status-window.ts). 켜면 답변마다 AI가 항목 값을 채워 대화 화면의 마지막 답변 아래에 보여 준다.
  * buttons: 단축어 버튼 묶음 (2026-12 추가). template: 상태창을 직접 꾸민 HTML (lib/status-template.ts가 허용한 것만 그린다, 2026-12 추가).
  * 둘 다 없으면 이전과 같은 기본 모양이다.
  */

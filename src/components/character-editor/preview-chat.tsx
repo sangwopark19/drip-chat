@@ -340,16 +340,6 @@ export function PreviewChat({
         )}
       </div>
 
-      {statusWindow && statusValues && (
-        <StatusWindowPanel
-          statusWindow={statusWindow}
-          values={statusValues}
-          commands={commands}
-          onCommand={(command) => setInput((prev) => inputWithCommand(prev, command, commands))}
-          className="bg-card"
-        />
-      )}
-
       <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
         <div className="flex flex-col gap-0.5 text-center text-[11px] leading-relaxed text-muted-foreground">
           <p>캐릭터가 답변하는 내용은 AI기술을 통해 생성되었습니다.</p>
@@ -468,6 +458,16 @@ export function PreviewChat({
               <Loader2 className="size-4 animate-spin text-muted-foreground" />
             </div>
           </div>
+        )}
+
+        {/* 본 채팅처럼 마지막 답변 바로 아래에 보여 주고, 답변을 쓰는 동안에는 숨긴다 */}
+        {statusWindow && statusValues && !busy && (
+          <StatusWindowPanel
+            statusWindow={statusWindow}
+            values={statusValues}
+            commands={commands}
+            onCommand={(command) => setInput((prev) => inputWithCommand(prev, command, commands))}
+          />
         )}
 
         {error && (

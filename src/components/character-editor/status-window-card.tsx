@@ -37,7 +37,7 @@ import { StatusButtonGroupsEditor, StatusTemplateEditor } from "./status-window-
 import type { TabProps } from "./types";
 
 /*
- * 「고정 상태창」 카드 (캐릭터 설정 탭): 대화 화면 위에 늘 보여 줄 항목(날짜·시간·호감도 …)을 제작자가 정한다.
+ * 「고정 상태창」 카드 (캐릭터 설정 탭): 대화 화면의 마지막 답변 아래에 보여 줄 항목(날짜·시간·호감도 …)을 제작자가 정한다.
  * 켜 두면 AI가 답변마다 값을 채우고(lib/status-window.ts), 값은 답변 하나에 모두 합쳐 300자까지다.
  * 설정은 초안의 chatSettings.statusWindow에 둔다. 꺼져 있고 내용이 없으면 키를 아예 두지 않는다.
  * 항목마다 시작 값을 직접 적거나, 대화를 시작한 시작 설정의 날짜·시간·장소에서 가져오게 고른다(source). 가져오게 고른 항목의
@@ -163,7 +163,7 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
             </InfoTip>
           </span>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            날짜·시간·호감도처럼 이야기에 따라 바뀌는 값을 대화 화면 위에 늘 보여 줘요. {STATUS_WINDOW_NOTE}
+            날짜·시간·호감도처럼 이야기에 따라 바뀌는 값을 대화 화면의 마지막 답변 아래에 보여 줘요. {STATUS_WINDOW_NOTE}
           </p>
         </div>
         <Switch id="status-window-enabled" checked={enabled} onCheckedChange={toggle} />
@@ -340,9 +340,9 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
             <span className="text-sm font-semibold">미리보기</span>
             <div className={cn("overflow-hidden rounded-xl border border-border", !preview && "px-3.5 py-3")}>
               {preview ? (
-                <StatusWindowPanel statusWindow={preview} values={previewValues} commands={commands} defaultOpen className="border-b-0 bg-transparent" />
+                <StatusWindowPanel statusWindow={preview} values={previewValues} commands={commands} defaultOpen className="rounded-none border-0 bg-transparent" />
               ) : (
-                <p className="text-xs text-muted-foreground">항목 이름을 입력하면 대화 화면 위에 보일 모습을 여기서 볼 수 있어요.</p>
+                <p className="text-xs text-muted-foreground">항목 이름을 입력하면 대화 화면에 보일 모습을 여기서 볼 수 있어요.</p>
               )}
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">

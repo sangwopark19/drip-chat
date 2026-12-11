@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { createIdGenerator, DefaultChatTransport } from "ai";
-import { AlertTriangle, ChevronLeft, Coins, Lock, Sparkles } from "lucide-react";
+import { AlertTriangle, ChevronLeft, Coins, Lock, MoreVertical, PanelRightClose, PanelRightOpen, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { ReportDialog } from "@/components/common/report-dialog";
 import { AvatarImg } from "@/components/common/avatar-img";
@@ -20,6 +20,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import {
   branchRoom,
   deleteMessage,
@@ -47,12 +48,13 @@ import { templateShowsImages } from "@/lib/system-template";
 import { cn } from "@/lib/utils";
 import { BranchDialog, DirectionDialog, FeedbackDialog, ModelRegenerateDialog, SceneImageConfirm } from "./chat-dialogs";
 import { ChatInput, type CostBreakdown } from "./chat-input";
-import { ChatMenu } from "./chat-menu";
+import { ChatMenu, type MenuPanel } from "./chat-menu";
 import { ImageViewer } from "./image-viewer";
 import { SituationBody } from "./situation-body";
 import { MessageItem, type MessageActions, type RegenerateMode } from "./message-item";
 import { ReplyPicker } from "./reply-picker";
 import { OpeningReply } from "./reply-segments";
+import { RoomInfo, useRoomInfoPanel } from "./room-info";
 import { applyRoomSyncs } from "./room-sync";
 import { TEXT_SIZE_CLASS, useChatSettings, type TextSize } from "./settings-store";
 import { StatusWindowPanel } from "./status-window-panel";
@@ -160,6 +162,29 @@ export function ChatView(props: ChatViewProps) {
   /** 입력창 이미지 토글 (보내면 꺼진다) */
   const [imageNext, setImageNext] = useState(false);
   const [headerHidden, setHeaderHidden] = useState(false);
+  // 대화방 정보: 넓은 화면은 옆 패널(열림 상태를 기기에 기억), 좁은 화면은 서랍. 둘 다 같은 메뉴 패널·대화창(menuPanel)을 연다.
+  const [infoOpen, toggleInfo] = useRoomInfoPanel();
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [menuPanel, setMenuPanel] = useState<MenuPanel | null>(null);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  // 메뉴 패널·대화창은 여는 버튼(trigger) 없이 열려서, 닫히면 초점이 문서 처음으로 간다.
+  // 연 항목을 기억했다가 닫히는 효과가 끝난 뒤 돌려준다. 서랍 안 항목은 서랍과 함께 사라지므로 메뉴 버튼으로 돌려준다.
+  const menuOpener = useRef<HTMLElement | null>(null);
+  const openMenuPanel = (panel: MenuPanel) => {
+    const active = document.activeElement;
+    menuOpener.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    setMenuPanel(panel);
+  };
+  const onMenuPanelChange = (panel: MenuPanel | null) => {
+    setMenuPanel(panel);
+    if (panel !== null) return;
+    const opener = menuOpener.current;
+    menuOpener.current = null;
+    window.setTimeout(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      (opener?.isConnected ? opener : menuButtonRef.current)?.focus();
+    }, 300);
+  };
   const [pending, startTransition] = useTransition();
 
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -721,7 +746,7 @@ export function ChatView(props: ChatViewProps) {
       el.scrollTop = el.scrollHeight;
       lastScrollTop.current = el.scrollTop;
     });
-    // 내용이 길어질 때와, 위의 고정 상태창이 펼쳐져 보이는 칸이 줄어들 때 모두 맞춘다.
+    // 내용이 길어질 때와, 보이는 칸이 줄어들 때(머리가 다시 보이거나 창 크기가 바뀔 때) 모두 맞춘다.
     observer.observe(content);
     observer.observe(el);
     return () => observer.disconnect();
@@ -1047,66 +1072,80 @@ export function ChatView(props: ChatViewProps) {
   const sceneCost = props.sceneImageCost ?? 0;
 
   return (
-    <div className="flex h-[calc(100dvh-var(--header-height))] flex-col overflow-hidden">
-      {/* 대화방 상단 바 (모바일에서 아래로 스크롤하면 숨김) */}
-      <div
-        className={cn(
-          "z-10 flex h-14 shrink-0 items-center gap-2 border-b border-border/60 bg-background px-2 transition-[margin] duration-200 sm:px-4",
-          headerHidden && "max-sm:-mt-14",
-        )}
-      >
-        <Button variant="ghost" size="icon" asChild aria-label="캐릭터로 돌아가기">
-          <Link href={`/character/${character.id}`}>
-            <ChevronLeft className="size-5" />
-          </Link>
-        </Button>
-        <AvatarImg src={avatar} name={character.name} className="size-8" />
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 truncate text-sm font-semibold">
-            <span className="truncate">{room.title || character.name}</span>
-            {character.isAdult && <span className="shrink-0 rounded bg-rose-500/15 px-1 text-[10px] font-bold text-rose-300">19</span>}
-          </p>
-          {(latestMeta.date || latestMeta.location) && !hideContent && (
-            <p className="truncate text-[11px] text-muted-foreground">{[latestMeta.date, latestMeta.location].filter(Boolean).join(" · ")}</p>
-          )}
-        </div>
-        <Link
-          href="/store"
-          className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 text-xs font-semibold"
-          aria-label={`보유 ${POINT_NAME}`}
-        >
-          <Coins className="size-3.5 text-primary" />
-          {points.toLocaleString()}
-        </Link>
-        <ChatMenu
-          room={room}
-          patchRoom={patchRoom}
-          character={character}
-          personas={props.personas}
-          rooms={props.rooms}
-          notes={notes}
-          setNotes={(updater) => setNotes(updater)}
-          model={selectedModel}
-          sceneImageCost={props.sceneImageCost}
-          explicitScene={props.explicitScene}
-          hasMemoryPass={hasMemoryPass}
-          readOnly={readOnly}
-          imageRatings={imageRatings}
-          onImageRated={onImageRated}
-          onReset={onReset}
-          onSaveText={saveText}
-        />
-      </div>
-
-      {statusWindow && statusValues && (
-        <StatusWindowPanel
-          statusWindow={statusWindow}
-          values={statusValues}
-          storageKey={room.id}
-          commands={character.commands}
-          onCommand={readOnly ? undefined : insertCommand}
-        />
+    // 1024px 미만에서는 앱 상단 바를 숨기고(HideAppHeader) 이 화면이 창 높이를 다 쓴다.
+    // 넓은 화면에서 대화방 정보 패널을 열면 머리·대화·입력창 오른쪽에 패널 칸을 둔다.
+    <div
+      className={cn(
+        "flex h-dvh flex-col overflow-hidden lg:h-[calc(100dvh-var(--header-height))]",
+        infoOpen && "xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_minmax(0,1fr)_auto]",
       )}
+    >
+      <HideAppHeader />
+      {/* 대화방 머리 (휴대폰에서 아래로 스크롤하면 숨기고, 위로 스크롤하거나 대화를 누르면 다시 보인다) */}
+      <div className={cn("z-10 grid shrink-0 grid-rows-[1fr] transition-[grid-template-rows] duration-200", headerHidden && "max-sm:grid-rows-[0fr]")}>
+        <div className="min-h-0 overflow-hidden">
+          <div className="flex h-14 items-center gap-2 border-b border-border/60 bg-background px-2 sm:px-4">
+            <Button variant="ghost" size="icon" asChild aria-label="캐릭터로 돌아가기">
+              <Link href={`/character/${character.id}`}>
+                <ChevronLeft className="size-5" />
+              </Link>
+            </Button>
+            <AvatarImg src={avatar} name={character.name} className="size-8" />
+            <div className="min-w-0 flex-1">
+              <p className="flex items-center gap-1.5 truncate">
+                <span className="truncate font-serif text-[15px] font-bold tracking-tight">{room.title || character.name}</span>
+                {character.isAdult && <span className="shrink-0 rounded bg-rose-500/15 px-1 text-[10px] font-bold text-rose-300">19</span>}
+              </p>
+              {(latestMeta.date || latestMeta.location) && !hideContent && (
+                <p className="truncate text-[11px] text-muted-foreground">{[latestMeta.date, latestMeta.location].filter(Boolean).join(" · ")}</p>
+              )}
+            </div>
+            {/* 넓은 화면(lg 이상)은 앱 상단 바에 보유 크라운이 있다 */}
+            <Link
+              href="/store"
+              className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 text-xs font-semibold lg:hidden"
+              aria-label={`보유 ${POINT_NAME}`}
+            >
+              <Coins className="size-3.5 text-primary" />
+              {points.toLocaleString()}
+            </Link>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="hidden xl:inline-flex"
+              aria-label={infoOpen ? "대화방 정보 닫기" : "대화방 정보 열기"}
+              aria-expanded={infoOpen}
+              aria-controls="room-info-panel"
+              onClick={toggleInfo}
+            >
+              {infoOpen ? <PanelRightClose className="size-5" /> : <PanelRightOpen className="size-5" />}
+            </Button>
+            <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
+              <SheetTrigger asChild>
+                <Button ref={menuButtonRef} variant="ghost" size="icon" className="xl:hidden" aria-label="대화방 메뉴">
+                  <MoreVertical className="size-5" />
+                </Button>
+              </SheetTrigger>
+              <SheetContent className="w-full overflow-y-auto sm:max-w-sm">
+                <SheetHeader>
+                  <SheetTitle>대화방 정보</SheetTitle>
+                  <SheetDescription className="sr-only">이 대화방의 기억·설정·관리 메뉴예요.</SheetDescription>
+                </SheetHeader>
+                <RoomInfo
+                  room={room}
+                  character={character}
+                  roomCount={props.rooms.length}
+                  readOnly={readOnly}
+                  onOpen={openMenuPanel}
+                  onSaveText={saveText}
+                  onDone={() => setDrawerOpen(false)}
+                  className="px-4 pb-8"
+                />
+              </SheetContent>
+            </Sheet>
+          </div>
+        </div>
+      </div>
 
       {/* 메시지 영역 */}
       <div
@@ -1219,6 +1258,17 @@ export function ChatView(props: ChatViewProps) {
                   actions={actions}
                 />
               )}
+              {/* 고정 상태창: 답변을 다 읽은 자리(마지막 답변 바로 아래)에 지금 값을 보여 준다.
+                  값 태그는 답변 맨 끝에 오므로, 답변을 쓰는 동안에는 숨겼다가 끝나면 새 값으로 다시 보인다. */}
+              {statusWindow && statusValues && !busy && (
+                <StatusWindowPanel
+                  statusWindow={statusWindow}
+                  values={statusValues}
+                  storageKey={room.id}
+                  commands={character.commands}
+                  onCommand={readOnly ? undefined : insertCommand}
+                />
+              )}
               {showPicker && (
                 <ReplyPicker
                   items={pickerSource === "helper" ? suggestions : creatorReplies}
@@ -1282,6 +1332,48 @@ export function ChatView(props: ChatViewProps) {
           commands={character.commands}
         />
       )}
+
+      {/* 대화방 정보 옆 패널 (1280px 이상, 머리의 버튼으로 열고 닫는다) */}
+      <aside
+        id="room-info-panel"
+        aria-labelledby="room-info-title"
+        className={cn(
+          "hidden flex-col gap-5 overflow-y-auto overscroll-contain border-l border-border/60 bg-background px-4 pb-8 pt-5 xl:col-start-2 xl:row-[1/-1]",
+          infoOpen && "xl:flex",
+        )}
+      >
+        <h2 id="room-info-title" className="px-1 font-serif text-lg font-bold tracking-tight">
+          대화방 정보
+        </h2>
+        <RoomInfo
+          room={room}
+          character={character}
+          roomCount={props.rooms.length}
+          readOnly={readOnly}
+          onOpen={openMenuPanel}
+          onSaveText={saveText}
+        />
+      </aside>
+
+      <ChatMenu
+        panel={menuPanel}
+        onPanelChange={onMenuPanelChange}
+        room={room}
+        patchRoom={patchRoom}
+        character={character}
+        personas={props.personas}
+        rooms={props.rooms}
+        notes={notes}
+        setNotes={(updater) => setNotes(updater)}
+        model={selectedModel}
+        sceneImageCost={props.sceneImageCost}
+        explicitScene={props.explicitScene}
+        hasMemoryPass={hasMemoryPass}
+        readOnly={readOnly}
+        imageRatings={imageRatings}
+        onImageRated={onImageRated}
+        onReset={onReset}
+      />
 
       {/* ── 다이얼로그 ── */}
       <AlertDialog open={pointsDialog !== null} onOpenChange={(o) => !o && setPointsDialog(null)}>
@@ -1456,6 +1548,27 @@ const WIDE_TEXT_SIZE_CLASS: Record<TextSize, string> = {
  * 첫 상황: 대화 앞의 장면 설명. 말풍선·지문과 섞이지 않게 가운데 명조로, 위아래에 짧은 선을 둔다.
  * 길면(여러 문단) 가운데 정렬이 읽기 어려워 왼쪽 정렬로 둔다.
  */
+/*
+ * 대화방이 보이는 동안 1024px 미만에서 앱 상단 바(app/(main)/layout.tsx의 data-app-header)를 숨긴다.
+ * cacheComponents는 떠난 화면을 지우지 않고 <Activity>로 숨겨 DOM에 남겨 두므로, 대화방 DOM이 있는지(:has)로 정하면
+ * 대화방에서 다른 화면으로 가도 바가 계속 숨는다. 그래서 규칙을 이 화면의 <style>에 두고, 숨겨지면 ref 정리에서 끈다
+ * (node_modules/next/dist/docs/01-app/02-guides/preserving-ui-state.md의 Global styles). 서버 HTML에도 들어가 첫 화면부터 숨는다.
+ * <style>은 상자를 만들지 않아 바깥 칸(xl grid)의 자리 배치에 끼지 않는다.
+ */
+const HIDE_APP_HEADER = "@media not all and (min-width: 64rem) { [data-app-header] { display: none; } }";
+
+function enableWhileVisible(style: HTMLStyleElement | null) {
+  if (!style) return;
+  style.media = "";
+  return () => {
+    style.media = "not all";
+  };
+}
+
+function HideAppHeader() {
+  return <style ref={enableWhileVisible}>{HIDE_APP_HEADER}</style>;
+}
+
 function OpeningSituation({ text, textSize, images }: { text: string; textSize: string; images: Parameters<typeof SituationBody>[0]["images"] }) {
   const long = text.length > 160 || text.trim().split("\n").length > 3;
   return (

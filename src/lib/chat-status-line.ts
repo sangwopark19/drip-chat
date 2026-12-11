@@ -11,7 +11,7 @@ import type { MdInline } from "@/lib/chat-markdown";
  * 상태 줄로 보는 줄 (글자만 있는 줄, 지문·대사·굵게 표시가 섞인 줄은 아니다)
  * - `|`(또는 `｜`)로 나눈 칸이 둘 이상이고, 칸마다 STATUS_PART_MAX자 이하
  * - 또는 그림 문자로 시작하는 STATUS_PART_MAX자 이하 한 칸
- * 고정 상태창(<hud …/> 태그, lib/status-window.ts)과는 다르다. 그건 본문에서 빼서 대화 위에 따로 보여 준다.
+ * 고정 상태창(<hud …/> 태그, lib/status-window.ts)과는 다르다. 그건 본문에서 빼서 마지막 답변 아래에 따로 보여 준다.
  */
 
 /** 상태 줄 칸 하나의 최대 글자 수 (넘으면 문장으로 본다) */
