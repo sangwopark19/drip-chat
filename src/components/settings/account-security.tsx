@@ -86,7 +86,7 @@ export function EmailVerification({
         )}
       </div>
       {!verified && (
-        <div className="flex flex-col gap-2 rounded-xl border bg-muted/30 p-3.5">
+        <div className="flex flex-col gap-2.5 border-t border-border/60 pt-3">
           <p className="text-xs leading-relaxed text-muted-foreground">
             이메일을 인증하면 비밀번호를 잊었을 때 계정을 되찾고, 결제·정책 안내를 정확히 받을 수 있어요.
             {sent && " 메일의 링크는 1시간 동안 유효해요. 메일이 없으면 스팸함도 확인해 주세요."}
@@ -250,13 +250,13 @@ export function SignOutEverywhere() {
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="min-w-0 flex-1 text-sm leading-relaxed text-muted-foreground">
+    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+      <p className="min-w-0 text-sm leading-relaxed text-muted-foreground sm:flex-1">
         다른 사람이 내 계정을 쓰는 것 같다면 모든 기기에서 로그아웃한 뒤 비밀번호를 바꿔 주세요.
       </p>
       <AlertDialog>
         <AlertDialogTrigger asChild>
-          <Button type="button" variant="outline" className="h-9 rounded-xl" disabled={pending}>
+          <Button type="button" variant="outline" className="h-9 w-fit shrink-0 rounded-xl" disabled={pending}>
             {pending ? <Loader2 className="size-4 animate-spin" /> : <LogOut />}
             모든 기기에서 로그아웃
           </Button>
