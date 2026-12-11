@@ -88,6 +88,14 @@ const ROOM_FIELDS = [
 
 /** 메모 컴포넌트에 넘길 빈 배열 (렌더마다 새 배열을 만들지 않도록) */
 const EMPTY: never[] = [];
+/*
+ * 답변이 끝나 고정 상태창 카드가 나타날 때 따라가기가 보여 주는 카드 높이.
+ * 대화 칸 높이의 STATUS_FULL_SHARE 안에 드는 짧은 카드는 다 보여 주고, 그보다 큰 카드(HTML 디자인 등)는
+ * 윗부분만 대화 칸 높이의 STATUS_PEEK_SHARE(최소 STATUS_PEEK_MIN px)만큼 보여 준다.
+ */
+const STATUS_FULL_SHARE = 0.35;
+const STATUS_PEEK_SHARE = 0.25;
+const STATUS_PEEK_MIN = 96;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -722,13 +730,37 @@ export function ChatView(props: ChatViewProps) {
   }, [selectedModel, notes, room, character, settings.outputMultiplier, settings.thinkingEffort, props.passes, hasMemoryPass]);
 
   // ── 스크롤 · 상단 바 자동 숨김(모바일) ─────────────────────────────────
+  // 맨 아래 따라가기는 마지막 답변 아래의 고정 상태창 카드 끝까지 내려가지 않는다(followTop).
+  // 답변이 끝나 카드가 나타날 때 읽던 답변 끝을 화면에 남기고, 카드는 윗부분만 보인다. 나머지는 이용자가 내려서 본다.
+  const statusRef = useRef<HTMLElement>(null);
+  // 추천 답장을 받는 중이거나 받았으면 카드 아래의 추천까지 내려 보여 준다 (ResizeObserver 안에서도 읽도록 ref로 둔다).
+  const toPickerRef = useRef(false);
+  useEffect(() => {
+    toPickerRef.current = suggestions.length > 0 || helping === "suggest";
+  }, [suggestions, helping]);
+  const followTop = (el: HTMLDivElement) => {
+    const bottom = el.scrollHeight - el.clientHeight;
+    const card = statusRef.current;
+    if (!card || toPickerRef.current) return bottom;
+    const cardTop = card.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
+    const height = card.offsetHeight;
+    const peek = height <= el.clientHeight * STATUS_FULL_SHARE ? height : Math.min(height, Math.max(STATUS_PEEK_MIN, el.clientHeight * STATUS_PEEK_SHARE));
+    return Math.max(0, Math.min(bottom, cardTop + peek - el.clientHeight));
+  };
+  /** 따라가는 화면을 멈출 위치까지 내린다. 이용자가 그보다 더 내려 둔 화면은 끌어올리지 않는다 */
+  const follow = (el: HTMLDivElement) => {
+    const top = followTop(el);
+    if (el.scrollTop < top) el.scrollTop = top;
+    lastScrollTop.current = el.scrollTop;
+  };
+  const followRefFn = useRef(follow);
+  useEffect(() => {
+    followRefFn.current = follow;
+  });
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    if (stickToBottom.current && (settings.autoScroll || status !== "streaming")) {
-      el.scrollTop = el.scrollHeight;
-      lastScrollTop.current = el.scrollTop;
-    }
+    if (stickToBottom.current && (settings.autoScroll || status !== "streaming")) followRefFn.current(el);
   }, [messages, status, settings.autoScroll, extras, suggestions, helping]);
 
   // 글꼴·그림이 늦게 불러와져 내용이 길어져도, 맨 아래를 보던 화면은 맨 아래에 붙여 둔다 (마지막의 답변 고르기가 잘리지 않게).
@@ -743,8 +775,7 @@ export function ChatView(props: ChatViewProps) {
     if (!el || !content) return;
     const observer = new ResizeObserver(() => {
       if (!stickToBottom.current || !followRef.current) return;
-      el.scrollTop = el.scrollHeight;
-      lastScrollTop.current = el.scrollTop;
+      followRefFn.current(el);
     });
     // 내용이 길어질 때와, 보이는 칸이 줄어들 때(머리가 다시 보이거나 창 크기가 바뀔 때) 모두 맞춘다.
     observer.observe(content);
@@ -755,7 +786,8 @@ export function ChatView(props: ChatViewProps) {
   const onScroll = () => {
     const el = scrollRef.current;
     if (!el) return;
-    stickToBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    // 멈출 위치 근처이거나 그보다 아래(상태창 카드를 내려 보는 중)면 계속 따라간다.
+    stickToBottom.current = followTop(el) - el.scrollTop < 120;
     const delta = el.scrollTop - lastScrollTop.current;
     // 사용자가 직접 스크롤할 때만 상단 바를 숨기거나 보인다.
     if (Date.now() - lastUserScroll.current < 400 && Math.abs(delta) > 12) {
@@ -1262,6 +1294,7 @@ export function ChatView(props: ChatViewProps) {
                   값 태그는 답변 맨 끝에 오므로, 답변을 쓰는 동안에는 숨겼다가 끝나면 새 값으로 다시 보인다. */}
               {statusWindow && statusValues && !busy && (
                 <StatusWindowPanel
+                  ref={statusRef}
                   statusWindow={statusWindow}
                   values={statusValues}
                   storageKey={room.id}
