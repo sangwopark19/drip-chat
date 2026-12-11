@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 import { CardLikeToggle } from "@/components/discover/card-like-toggle";
+import { publicIntro } from "@/lib/character-intro";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import { compactNumber, isNew } from "@/lib/format";
 import { pairingBadges, type PairingBadgeLabel } from "@/lib/pairing";
@@ -64,7 +65,7 @@ export function CharacterCard({
             )}
             <span className="truncate">{c.name}</span>
           </p>
-          <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{c.description}</p>
+          <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{publicIntro(c.description, c.name)}</p>
           {(badges.length > 0 || c.tags.length > 0) && (
             <p className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground/80">
               {badges.map((b) => (

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { MessageCircle, MessageCircleDashed } from "lucide-react";
 import { Marks, Pairings } from "@/components/home/home-sections";
+import { publicIntro } from "@/lib/character-intro";
 import type { QuotedCard } from "@/lib/queries/home";
 import { cn } from "@/lib/utils";
 
@@ -68,7 +69,7 @@ function StartCard({ c, primary }: { c: QuotedCard; primary: boolean }) {
             <Marks c={c} />
           </p>
           <p className={cn("line-clamp-2", c.quote ? "font-serif text-[15px] leading-snug tracking-tight" : "text-sm text-muted-foreground")}>
-            {c.quote ? `“${c.quote}”` : c.description}
+            {c.quote ? `“${c.quote}”` : publicIntro(c.description, c.name)}
           </p>
         </div>
       </div>

@@ -64,6 +64,13 @@ describe("캐릭터 소개 대사 (openingLine)", () => {
     );
   });
 
+  it("소개 글에서 고른 대사의 캐릭터 이름 자리도 채운다", () => {
+    assert.equal(
+      openingLine({ name: "윤하빈", description: "'{{char}}는 이번 주말만 네 거야.' 헤어진 지 석 달." }),
+      "윤하빈은 이번 주말만 네 거야.",
+    );
+  });
+
   it("고를 대사가 없으면 null", () => {
     assert.equal(openingLine({ name: "가", description: "소개만 있는 작품", firstMessage: "*말없이 창밖을 본다.*" }), null);
     assert.equal(openingLine({ name: "가", description: "소개만 있는 작품" }), null);

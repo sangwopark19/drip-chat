@@ -59,7 +59,7 @@ export function pullQuote(text: string | null | undefined, opts: { single?: bool
  */
 export function openingLine(c: { name: string; description: string; firstMessage?: string | null }): string | null {
   const fromDescription = pullQuote(c.description, { single: true });
-  if (fromDescription) return fromDescription;
+  if (fromDescription) return fillPlaceholders(fromDescription, { user: "", char: c.name });
   if (!c.firstMessage) return null;
   // 화면과 같은 규칙으로 상태 태그·마크다운·이미지를 걷어낸 뒤 큰따옴표 대사만 본다 (작은따옴표는 속마음 표기라 뺀다).
   const body = plainText(parseAssistantText(c.firstMessage).body);
