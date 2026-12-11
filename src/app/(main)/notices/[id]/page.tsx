@@ -2,14 +2,18 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronLeft, Pin } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { MarkNoticesSeen } from "@/components/notifications/mark-notices-seen";
-import { NoticeCategoryBadge } from "@/components/notifications/notice-list";
+import { NOTICE_CARD, NoticeMeta } from "@/components/notifications/notice-list";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { formatDate } from "@/lib/format";
+import { homeSerif } from "@/lib/fonts";
 import { hasUnreadNotice } from "@/lib/notifications";
 import { getNotice } from "@/lib/queries/notifications";
 import { getCurrentUser } from "@/lib/session";
+import { cn } from "@/lib/utils";
+
+/* 공지 상세. 흰 카드 안에 분류 · 날짜, 명조 제목, 선, 본문을 둔다. */
 
 export async function generateMetadata({ params }: PageProps<"/notices/[id]">): Promise<Metadata> {
   const { id } = await params;
@@ -19,8 +23,8 @@ export async function generateMetadata({ params }: PageProps<"/notices/[id]">): 
 
 export default function NoticePage({ params }: PageProps<"/notices/[id]">) {
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
-      <Link href="/notices" className="flex w-fit items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground">
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8")}>
+      <Link href="/notices" className="flex w-fit items-center gap-0.5 px-1 text-xs text-muted-foreground hover:text-foreground">
         <ChevronLeft className="size-3.5" /> 공지사항
       </Link>
       <Suspense fallback={<NoticeSkeleton />}>
@@ -36,34 +40,28 @@ async function NoticeContent({ params }: { params: PageProps<"/notices/[id]">["p
   if (!notice) notFound();
   const newNotice = me ? await hasUnreadNotice(me.lastNoticeReadAt) : false;
   return (
-    <article className="flex flex-col gap-5">
+    <>
       {newNotice && <MarkNoticesSeen />}
-      <header className="flex flex-col gap-2.5 border-b border-border/70 pb-5">
-        <div className="flex items-center gap-1.5">
-          {notice.pinned && <Pin className="size-3.5 fill-current text-primary" aria-label="고정" />}
-          <NoticeCategoryBadge category={notice.category} />
-        </div>
-        <h1 className="text-xl font-bold leading-snug">{notice.title}</h1>
-        <p className="text-xs text-muted-foreground">{formatDate(notice.publishedAt)}</p>
-      </header>
-      <div className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-foreground/90">{notice.body}</div>
-      <Link
-        href="/notices"
-        className="mt-4 flex h-10 items-center justify-center rounded-xl border text-sm font-medium hover:bg-muted"
-      >
-        목록으로
-      </Link>
-    </article>
+      <article className={cn("flex flex-col rounded-3xl px-5 py-6 sm:px-8 sm:py-8", NOTICE_CARD)}>
+        <header className="flex flex-col gap-2 border-b border-border/60 pb-5">
+          <NoticeMeta category={notice.category} pinned={notice.pinned} publishedAt={notice.publishedAt} className="text-xs" />
+          <h1 className="break-keep font-serif text-xl font-semibold leading-snug tracking-tight [overflow-wrap:anywhere] sm:text-2xl">{notice.title}</h1>
+        </header>
+        <div className="whitespace-pre-wrap break-words pt-5 text-[15px] leading-relaxed text-foreground/90">{notice.body}</div>
+      </article>
+      <Button asChild variant="outline" className="h-10 rounded-full bg-card">
+        <Link href="/notices">목록으로</Link>
+      </Button>
+    </>
   );
 }
 
 function NoticeSkeleton() {
   return (
-    <div className="flex flex-col gap-4">
-      <Skeleton className="h-5 w-16 rounded-md" />
+    <div className={cn("flex flex-col gap-3 rounded-3xl px-5 py-6 sm:px-8 sm:py-8", NOTICE_CARD)}>
+      <Skeleton className="h-4 w-28" />
       <Skeleton className="h-7 w-3/4" />
-      <Skeleton className="h-4 w-24" />
-      <Skeleton className="h-64 w-full rounded-2xl" />
+      <Skeleton className="mt-4 h-56 w-full rounded-2xl" />
     </div>
   );
 }
