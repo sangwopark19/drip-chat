@@ -340,7 +340,7 @@ export function PreviewChat({
         )}
       </div>
 
-      <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
+      <div ref={scrollRef} className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
         <div className="flex flex-col gap-0.5 text-center text-[11px] leading-relaxed text-muted-foreground">
           <p>캐릭터가 답변하는 내용은 AI기술을 통해 생성되었습니다.</p>
           <p>일반 채팅을 기준으로 진행되며, 필수정보를 모두 채워야 대화를 시작할 수 있어요.</p>

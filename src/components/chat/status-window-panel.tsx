@@ -126,7 +126,9 @@ export function StatusWindowPanel({
       ref={ref}
       aria-label={`고정 상태창: ${title}`}
       data-state={open ? "open" : "closed"}
-      className={cn("@container shrink-0 overflow-hidden rounded-2xl border border-border/60 bg-card", className)}
+      // relative: 접기 단추의 sr-only 이름(절대 위치)을 이 카드 안에 가둔다. 없으면 기준이 페이지가 되어,
+      // 긴 대화의 스크롤 칸 맨 아래에 있는 카드에서 그 이름이 페이지 끝을 늘려 화면 전체가 아래로 스크롤된다.
+      className={cn("@container relative shrink-0 overflow-hidden rounded-2xl border border-border/60 bg-card", className)}
     >
       <div className="flex w-full items-start gap-1 py-1 pl-4 pr-2">
         <div className={cn("min-w-0 flex-1 py-1.5", open ? "flex flex-col gap-1.5" : "flex items-start gap-2")}>

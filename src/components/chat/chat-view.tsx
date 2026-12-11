@@ -1186,7 +1186,8 @@ export function ChatView(props: ChatViewProps) {
         onWheel={markUserScroll}
         onTouchMove={markUserScroll}
         onClick={() => headerHidden && setHeaderHidden(false)}
-        className="min-h-0 flex-1 overflow-y-auto"
+        // relative: 대화 안의 절대 위치 요소(sr-only 이름 등)가 이 스크롤 칸을 기준으로 삼게 해 페이지 높이를 늘리지 않게 한다.
+        className="relative min-h-0 flex-1 overflow-y-auto"
       >
         <div ref={contentRef} className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-6">
           {hideContent ? (
