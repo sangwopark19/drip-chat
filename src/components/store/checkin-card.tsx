@@ -26,8 +26,9 @@ export function CheckinCard({ status }: { status: Status }) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-4 rounded-2xl border border-border/70 bg-background/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+    // 화면 폭이 아니라 카드 폭(@container)으로 나눈다. 상점 데스크톱은 지갑 칸 때문에 화면이 넓어도 카드가 좁을 수 있다.
+    <div className="@container flex flex-col gap-4">
+      <div className="flex flex-col gap-4 rounded-2xl bg-muted/50 p-4 @md:flex-row @md:items-center @md:justify-between">
         <div className="flex items-center gap-3">
           <span className="bg-brand flex size-12 shrink-0 flex-col items-center justify-center rounded-2xl text-white shadow-lg shadow-primary/20">
             <Flame className="size-4" />
@@ -91,7 +92,7 @@ export function CheckinCard({ status }: { status: Status }) {
             {status.board.filter((d) => d.attended).length}일 출석
           </span>
         </div>
-        <ol className="grid grid-cols-6 gap-1.5 sm:grid-cols-10">
+        <ol className="grid grid-cols-6 gap-1.5 @md:grid-cols-10">
           {status.board.map((d, i) => {
             const dayOfMonth = Number(d.day.slice(8));
             const label = i === 0 || dayOfMonth === 1 ? `${Number(d.day.slice(5, 7))}/${dayOfMonth}` : String(dayOfMonth);

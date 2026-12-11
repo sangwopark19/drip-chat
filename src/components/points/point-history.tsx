@@ -76,17 +76,17 @@ function splitLabel(tx: PointHistoryItem) {
 
 export function PointHistory({ items }: { items: PointHistoryItem[] }) {
   if (items.length === 0) {
-    return <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">아직 이용 내역이 없어요.</p>;
+    return <p className="rounded-2xl bg-muted/50 p-6 text-center text-sm text-muted-foreground">아직 이용 내역이 없어요.</p>;
   }
   return (
-    <ul className="divide-y divide-border/70 rounded-2xl border border-border/70">
+    <ul className="-my-1 divide-y divide-border/60">
       {items.map((tx) => {
         const meta = typeMeta(tx.type);
         const Icon = meta.icon;
         const positive = tx.amount > 0;
         const split = splitLabel(tx);
         return (
-          <li key={tx.id} className="flex items-center gap-3 px-4 py-3">
+          <li key={tx.id} className="flex items-center gap-3 py-3">
             <span
               className={cn(
                 "flex size-9 shrink-0 items-center justify-center rounded-full",
