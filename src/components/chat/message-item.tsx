@@ -85,6 +85,8 @@ type Props = {
   storyMode: boolean;
   /** 이 작품이 고정 상태창을 켰는가. 켰을 때만 답변 끝의 상태창 태그(<hud …/>)를 본문에서 뺀다 */
   statusWindow: boolean;
+  /** 모델이 그대로 쓴 {{user}}·{{char}}를 화면에서 바꿀 이름 */
+  names?: { user: string; char: string };
   streaming: boolean;
   busy: boolean;
   isLast: boolean;
@@ -185,7 +187,7 @@ function MessageItemInner(props: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
-  const parsed = role === "assistant" ? parseAssistantText(text, { statusWindow: props.statusWindow }) : { meta: {}, body: text };
+  const parsed = role === "assistant" ? parseAssistantText(text, { statusWindow: props.statusWindow, names: props.names }) : { meta: {}, body: text };
   // 인물 카드가 있는 작품: 대사 앞 화자 표시(@이름@)를 읽어 말풍선마다 화자를 붙이고, 말풍선 밖으로 나가는 글에는 표시를 남기지 않는다.
   // speakers: 화자 표시를 읽을 명단 (인물 카드가 없는 작품·사용자 메시지는 null)
   const speakers = role === "assistant" && props.resolveSpeaker ? (props.speakerRoster ?? []) : null;

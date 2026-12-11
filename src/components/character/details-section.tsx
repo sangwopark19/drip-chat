@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { CharacterDetails } from "@/db/schema";
+import { publicText } from "@/lib/character-intro";
 import { cn } from "@/lib/utils";
 
 /*
@@ -46,9 +47,16 @@ function detailRows(d: CharacterDetails): Row[] {
   ].filter((row): row is Row => Boolean(row));
 }
 
-export function DetailsSection({ details, creatorComment }: { details: CharacterDetails; creatorComment: string }) {
+/** 공개 화면이라 이름 자리({{user}}·{{char}})는 '당신'·캐릭터 이름으로 채운다 (lib/character-intro.ts) */
+function filledRows(rows: Row[], name: string): Row[] {
+  const fill = (value: string) => publicText(value, name);
+  return rows.map((row) => ({ ...row, ...(row.text ? { text: fill(row.text) } : {}), ...(row.chips ? { chips: row.chips.map(fill) } : {}) }));
+}
+
+export function DetailsSection({ name, details, creatorComment: comment }: { name: string; details: CharacterDetails; creatorComment: string }) {
   const [open, setOpen] = useState(false);
-  const rows = detailRows(details);
+  const rows = filledRows(detailRows(details), name);
+  const creatorComment = comment ? publicText(comment, name) : "";
   if (!rows.length && !creatorComment) return null;
   return (
     <div className="flex flex-col">

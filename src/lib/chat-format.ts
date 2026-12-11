@@ -38,10 +38,29 @@ export type AssistantTextOptions = {
   statusWindow?: boolean;
   /** 차감 정산용: 다 쓴 상태창 태그만 뺀다. 쓰는 중이거나 형식이 깨진 태그 줄은 본문으로 센다 */
   completeTagsOnly?: boolean;
+  /**
+   * 화면용: 넘기면 모델이 본문·날짜·장소에 그대로 쓴 {{user}}·{{char}}를 이름으로 바꿔 보여 준다 (저장된 원문은 그대로).
+   * 프롬프트는 이미 이름을 채워 보내므로 드물지만, 대화 예시를 흉내 내다 자리표시를 그대로 쓰는 모델이 있다.
+   */
+  names?: { user: string; char: string };
 };
 
 /** 답변 원문을 상태(meta)·본문으로 나눈다. 고정 상태창 태그를 (켠 작품만) 먼저 걷어낸 뒤 상태 태그의 cast를 읽는다. */
 export function parseAssistantText(raw: string, options: AssistantTextOptions = {}): { meta: MessageMeta; body: string; image?: InlineImage } {
+  const parsed = splitAssistantText(raw, options);
+  const names = options.names;
+  if (!names) return parsed;
+  const fill = (t: string) => fillPlaceholders(t, names);
+  const meta: MessageMeta = { ...parsed.meta };
+  if (meta.date) meta.date = fill(meta.date);
+  if (meta.location) meta.location = fill(meta.location);
+  if (!parsed.image) return { meta, body: fill(parsed.body) };
+  // 본문 속 그림 자리(at)는 글자 위치라, 그 앞뒤를 따로 채워 위치를 다시 잰다.
+  const head = fill(parsed.body.slice(0, parsed.image.at));
+  return { meta, body: head + fill(parsed.body.slice(parsed.image.at)), image: { ...parsed.image, at: head.length } };
+}
+
+function splitAssistantText(raw: string, options: AssistantTextOptions): { meta: MessageMeta; body: string; image?: InlineImage } {
   // 상태창을 켠 작품이면 답변 끝의 고정 상태창 태그(<hud …/>, lib/status-window.ts)를 본문에서 뺀다. 값은 화면이 원문에서 따로 읽는다.
   // 상태창이 없는 작품은 같은 모양의 글(제작자 프롬프트가 쓰게 한 <HUD HP=30> 등)도 본문 그대로 둔다.
   const unthought = raw.replace(THINK_RE, "");
