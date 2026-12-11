@@ -35,6 +35,7 @@ import { characterUpdates, type StartingScenario } from "@/db/schema";
 import { publicCast } from "@/lib/cast-format";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { chatPlainText } from "@/lib/chat-preview";
+import { publicIntro } from "@/lib/character-intro";
 import { publicUpdates } from "@/lib/character-updates";
 import { POINT_NAME } from "@/lib/config";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
@@ -70,7 +71,7 @@ export async function generateMetadata(props: PageProps<"/character/[id]">) {
   if (!c || characterAccess(c, null) !== "ok" || c.visibility !== "public" || c.moderation !== "ok") {
     return { title: "캐릭터", robots: { index: false } };
   }
-  return { title: c.name, description: c.description.slice(0, 140) };
+  return { title: c.name, description: publicIntro(c.description, c.name).slice(0, 140) };
 }
 
 export default function CharacterPage(props: PageProps<"/character/[id]">) {
@@ -306,7 +307,7 @@ async function CharacterProfile({
               <>
                 {scenarios.length > 0 && <ScenarioScene scenarios={scenarios} names={names} />}
 
-                <CharacterIntro description={character.description} info={character.details.info} />
+                <CharacterIntro name={character.name} description={character.description} info={character.details.info} />
 
                 <DetailsSection details={character.details} creatorComment={character.creatorComment} />
 

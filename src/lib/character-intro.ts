@@ -1,10 +1,25 @@
+import { fillPlaceholders } from "@/lib/chat-format";
+
 /*
  * 캐릭터 페이지의 「작품 소개」: 소개(description, AI에 보내는 글)와 상세 정보의 캐릭터 정보(info, AI에 보내지 않는 글)를
  * 한 덩어리로 이어 보여 준다. 소개가 먼저, 캐릭터 정보가 다음이다.
  */
 
-/** 보여 줄 문단 (빈 글은 뺀다) */
-export function introSections(description: string, info: unknown): string[] {
+/** 공개 화면에서 독자를 가리키는 말 (대화에서는 독자가 정한 이름으로 바뀐다) */
+export const READER_WORD = "당신";
+
+/**
+ * 공개 화면(상세·카드·검색 미리보기)에 보일 소개 글: {{user}}는 '당신', {{char}}는 캐릭터 이름으로 바꾼다.
+ * 소개는 AI에 보낼 때 독자 이름으로 바뀌지만(lib/ai/prompt.ts), 공개 화면은 누가 볼지 모르니 '당신'으로 부른다.
+ * 바로 뒤의 조사는 '당신'·이름 받침에 맞춘다 ("{{user}}가" → "당신이").
+ */
+export function publicIntro(text: string, name: string) {
+  return fillPlaceholders(text, { user: READER_WORD, char: name });
+}
+
+/** 보여 줄 문단 (빈 글은 뺀다). name을 넘기면 이름 자리({{user}}·{{char}})를 채운다 */
+export function introSections(description: string, info: unknown, name?: string): string[] {
   const extra = typeof info === "string" ? info.trim() : "";
-  return [description.trim(), extra].filter(Boolean);
+  const sections = [description.trim(), extra].filter(Boolean);
+  return name === undefined ? sections : sections.map((section) => publicIntro(section, name));
 }

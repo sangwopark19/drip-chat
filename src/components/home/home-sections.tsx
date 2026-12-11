@@ -6,6 +6,7 @@ import { AvatarImg } from "@/components/common/avatar-img";
 import { HScroll } from "@/components/common/h-scroll";
 import { CardLikeToggle } from "@/components/discover/card-like-toggle";
 import { MobileFold } from "@/components/home/mobile-fold";
+import { publicIntro } from "@/lib/character-intro";
 import { compactNumber, isNew, relativeTime } from "@/lib/format";
 import { pairingBadges } from "@/lib/pairing";
 import type { CharacterCardData } from "@/lib/queries/characters";
@@ -201,7 +202,7 @@ export function QuoteCard({ c, rank, primary, className }: { c: QuotedCard; rank
             c.quote ? "line-clamp-3 text-[21px] leading-[1.4] lg:text-[22px]" : "line-clamp-4 text-[15px] leading-relaxed text-foreground/80",
           )}
         >
-          {c.quote ? `“${c.quote}”` : c.description}
+          {c.quote ? `“${c.quote}”` : publicIntro(c.description, c.name)}
         </p>
       </div>
       <div className="relative flex items-center gap-4">
@@ -315,7 +316,7 @@ export function RankRow({ c, rank, extras = {} }: { c: QuotedCard; rank: number;
           <Marks c={c} />
         </p>
         <p className={cn("truncate text-xs text-muted-foreground lg:text-sm", c.quote && "font-serif tracking-tight")}>
-          {c.quote ? `“${c.quote}”` : c.description}
+          {c.quote ? `“${c.quote}”` : publicIntro(c.description, c.name)}
         </p>
         <p className="flex items-center gap-2 text-[11px] text-muted-foreground/80 lg:text-xs">
           <span className="truncate">
@@ -377,7 +378,7 @@ export function CoverCard({ c, showCreator = true, className }: { c: CharacterCa
         <span className="truncate font-serif text-sm font-bold transition group-hover:text-primary lg:text-base">{c.name}</span>
         <Pairings pairing={c.pairing} />
       </p>
-      <p className="mt-1 line-clamp-2 text-xs leading-snug text-muted-foreground lg:text-[13px]">{c.description}</p>
+      <p className="mt-1 line-clamp-2 text-xs leading-snug text-muted-foreground lg:text-[13px]">{publicIntro(c.description, c.name)}</p>
       {c.tags.length > 0 && (
         <p className="mt-1.5 truncate text-[11px] text-muted-foreground/80 lg:text-xs">
           {c.tags
