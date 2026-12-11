@@ -233,7 +233,7 @@ export function KeywordTab({ draft, update, problems, characterId, scope = "work
       </div>}
       {books.length > 0 && <Input type="search" aria-label="로어북 검색" placeholder="제목·키워드·본문 검색" value={search} onChange={e => setSearch(e.target.value)} />}
       {books.length > 0 && (
-        <div ref={listRef} className="flex flex-col gap-3">
+        <div ref={listRef} className="flex flex-col gap-3" data-track-mask>
           {query && !visible.length && <p className="text-sm text-muted-foreground">검색 결과가 없어요.</p>}
           {visible.map(({ book, index: i }) => {
             const titleInvalid = hasProblem(problems, "lorebookTitle", i);

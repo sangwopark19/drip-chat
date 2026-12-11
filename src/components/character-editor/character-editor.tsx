@@ -11,8 +11,9 @@ import { releaseEditorUploads } from "@/lib/actions/uploads";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
+import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 import {
   changedFields,
@@ -35,6 +36,7 @@ import { CastTab } from "./cast-tab";
 import { ConfirmDialog } from "./confirm-dialog";
 import { DetailsTab } from "./details-tab";
 import { DraftHistoryDialog } from "./draft-history-dialog";
+import { EditorTabBar } from "./editor-tab-bar";
 import { KeywordTab } from "./keyword-tab";
 import { LeaveDialog } from "./leave-dialog";
 import { LoadCharacterDialog } from "./my-character-dialogs";
@@ -47,6 +49,9 @@ import { RestoreDialog, RevisionDialog } from "./restore-dialogs";
 import { StartTab } from "./start-tab";
 import type { DraftUpdate, EditorCategory, EditorImageConfig, EditorModel, EditorReview, EditorViewer } from "./types";
 import { UpdateVersionDialog, type UpdateNote } from "./update-version-dialog";
+
+/** 아래 고정 「다음」·「완료」 (앱의 다른 주 버튼과 같은 브랜드 색, 막대는 얇게) */
+const NEXT_BUTTON = "bg-brand h-11 w-full rounded-xl text-[15px] font-semibold text-white hover:brightness-110";
 
 export type EditorRevision = { draftId: string; updatedAt: string; draft: CharacterDraft };
 export type EditorRestore = { href: string; name: string; updatedAt: string };
@@ -449,7 +454,7 @@ export function CharacterEditor({
     ? null
     : published
       ? review.status === "pending"
-        ? { label: "심사 중", className: "bg-amber-500/15 text-amber-400" }
+        ? { label: "심사 중", className: "bg-amber-500/15 text-amber-700 dark:text-amber-400" }
         : review.status === "rejected"
           ? { label: "반려됨", className: "bg-destructive/15 text-destructive" }
           : { label: "등록됨", className: "bg-primary/15 text-primary" }
@@ -457,30 +462,47 @@ export function CharacterEditor({
   const tabLabel = (t: EditorTab) => (t === "other" && published ? EDIT_LAST_TAB_LABEL : EDITOR_TAB_LABELS[t]);
 
   return (
-    <Tabs value={tab} onValueChange={(v) => changeTab(v as EditorTab)} className="flex flex-1 flex-col gap-0">
+    // 제목·채팅 테스트 이름은 다른 개편 화면과 같은 명조(font-serif)로 세운다.
+    <Tabs value={tab} onValueChange={(v) => changeTab(v as EditorTab)} className={cn(homeSerif.variable, "flex flex-1 flex-col gap-0")}>
+      {/* 머리: 앱 상단 바 아래에 붙는다. 휴대폰은 제목 아래 상태 배지, 넓은 화면은 한 줄 */}
       <div className="sticky top-[var(--header-height)] z-30 border-b border-border/60 bg-background/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-1.5 px-2 sm:px-5">
-          <Button type="button" variant="ghost" size="icon" onClick={() => (dirty ? setLeaveOpen(true) : leave())} aria-label="뒤로 가기">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-1 px-2 sm:gap-2 sm:px-5 lg:h-16 lg:px-8">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => (dirty ? setLeaveOpen(true) : leave())}
+            aria-label="뒤로 가기"
+            className="shrink-0 lg:-ml-2.5"
+          >
             <ArrowLeft className="size-5" />
           </Button>
-          <h1 className="truncate text-base font-semibold">{published ? "캐릭터 수정" : "캐릭터 제작"}</h1>
-          {statusBadge && (
-            <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium", statusBadge.className)}>
-              {statusBadge.label}
-            </span>
-          )}
-          {published && hasRevision && (
-            <span className="hidden shrink-0 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-400 sm:inline">
-              수정 초안
-            </span>
-          )}
-          <div className="ml-auto flex items-center gap-1">
-            <Button type="button" variant="outline" size="sm" onClick={() => setPreviewOpen(true)} className="lg:hidden">
-              <MessageCircle /> <span className="hidden sm:inline">채팅 테스트</span>
+          <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2.5">
+            <h1 className="max-w-full truncate font-serif text-[17px] font-bold leading-tight tracking-tight sm:text-xl lg:text-[22px]">
+              {published ? "캐릭터 수정" : "캐릭터 제작"}
+            </h1>
+            {(statusBadge || (published && hasRevision)) && (
+              <div className="flex shrink-0 items-center gap-1">
+                {statusBadge && (
+                  <span className={cn("rounded-full px-2 py-px text-[10px] font-medium sm:py-0.5 sm:text-[11px]", statusBadge.className)}>
+                    {statusBadge.label}
+                  </span>
+                )}
+                {published && hasRevision && (
+                  <span className="hidden rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 sm:inline dark:text-sky-400">
+                    수정 초안
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <Button type="button" variant="outline" size="sm" onClick={() => setPreviewOpen(true)} className="h-8 lg:hidden">
+              <MessageCircle /> 채팅 테스트
             </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button type="button" variant="ghost" size="icon-sm" aria-label="더보기">
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="더보기" className="size-8">
                   <EllipsisVertical />
                 </Button>
               </DropdownMenuTrigger>
@@ -493,7 +515,7 @@ export function CharacterEditor({
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button type="button" variant="outline" size="sm" onClick={() => void save(false)} disabled={saving !== null}>
+            <Button type="button" variant="outline" size="sm" onClick={() => void save(false)} disabled={saving !== null} className="h-8">
               {saving === "draft" && <Loader2 className="animate-spin" />}
               임시 저장
             </Button>
@@ -501,24 +523,16 @@ export function CharacterEditor({
         </div>
       </div>
 
-      <div className="mx-auto grid w-full max-w-6xl flex-1 items-start lg:grid-cols-[440px_minmax(0,1fr)] lg:gap-6 lg:px-5">
-        <div className="mx-auto flex min-h-[calc(100dvh-var(--header-height)-3.5rem)] w-full max-w-xl min-w-0 flex-col lg:max-w-none lg:border-x lg:border-border/60">
-          <div className="sticky top-[calc(var(--header-height)+3.5rem)] z-20 border-b border-border/60 bg-background/95 backdrop-blur-md">
-            <div className="overflow-x-auto px-3 scrollbar-none">
-              <TabsList variant="line" className="h-11 w-max gap-2.5 group-data-horizontal/tabs:h-11 sm:gap-4 lg:gap-2.5">
-                {EDITOR_TABS.map((t) => (
-                  <TabsTrigger key={t} value={t} className="flex-none px-0.5 text-[13px] group-data-horizontal/tabs:after:bottom-0 sm:text-sm lg:text-[13px]">
-                    {tabLabel(t)}
-                    {problemTabs.has(t) && <span className="size-1.5 rounded-full bg-destructive" aria-label="필수 항목을 확인해 주세요" />}
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </div>
+      {/* 넓은 화면: 폼(남는 폭 전부) + 채팅 테스트(18~25rem). 폼이 더 넓어 긴 프롬프트를 쓰기 편하고, 1440px에서 탭 7개가 한 줄에 든다 */}
+      <div className="mx-auto grid w-full max-w-6xl flex-1 items-start lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-6 lg:px-8 xl:grid-cols-[minmax(0,1fr)_23rem] xl:gap-8 2xl:grid-cols-[minmax(0,1fr)_25rem]">
+        <div className="mx-auto flex min-h-[calc(100dvh-var(--header-height)-3.5rem)] w-full max-w-xl min-w-0 flex-col lg:min-h-[calc(100dvh-var(--header-height)-4rem)] lg:max-w-none">
+          <div className="sticky top-[calc(var(--header-height)+3.5rem)] z-20 border-b border-border/60 bg-background/95 backdrop-blur-md lg:top-[calc(var(--header-height)+4rem)]">
+            <EditorTabBar tabs={EDITOR_TABS} active={tab} label={tabLabel} problemTabs={problemTabs} />
           </div>
 
-          <div className="flex-1 px-4 pb-8 pt-5">
+          <div className="flex-1 px-4 pb-10 pt-6 lg:px-0">
             {published && hasRevision && (
-              <p className="mb-4 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-sky-200">
+              <p className="mb-4 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-sky-800 dark:text-sky-200">
                 공개 중인 캐릭터라 임시 저장은 수정 초안으로만 남아요. 다른 사람에게 보이는 내용은 「{EDIT_LAST_TAB_LABEL}」에서
                 「완료」를 눌러야 바뀌어요.
               </p>
@@ -588,18 +602,13 @@ export function CharacterEditor({
             </TabsContent>
           </div>
 
-          <div className="sticky bottom-0 z-20 border-t border-border/60 bg-background/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 backdrop-blur-md">
+          <div className="sticky bottom-0 z-20 border-t border-border/60 bg-background/90 px-4 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-2.5 backdrop-blur-md lg:px-0 lg:pb-4 lg:pt-3">
             {nextTab ? (
-              <Button type="button" onClick={() => changeTab(nextTab)} className="bg-brand h-12 w-full text-base font-semibold text-white hover:brightness-110">
+              <Button type="button" onClick={() => changeTab(nextTab)} className={NEXT_BUTTON}>
                 다음
               </Button>
             ) : (
-              <Button
-                type="button"
-                onClick={complete}
-                disabled={saving !== null}
-                className="bg-brand h-12 w-full text-base font-semibold text-white hover:brightness-110"
-              >
+              <Button type="button" onClick={complete} disabled={saving !== null} className={NEXT_BUTTON}>
                 {saving === "publish" && <Loader2 className="animate-spin" />}
                 완료
               </Button>
@@ -607,7 +616,7 @@ export function CharacterEditor({
           </div>
         </div>
 
-        <aside className="sticky top-[calc(var(--header-height)+4.5rem)] mt-4 hidden h-[calc(100dvh-var(--header-height)-6rem)] min-h-[26rem] lg:block">
+        <aside className="sticky top-[calc(var(--header-height)+5.25rem)] mt-5 hidden h-[calc(100dvh-var(--header-height)-6.5rem)] min-h-[26rem] lg:block">
           {preview()}
         </aside>
       </div>
@@ -617,7 +626,8 @@ export function CharacterEditor({
           side="bottom"
           showCloseButton={false}
           aria-describedby={undefined}
-          className="h-[88dvh] gap-0 rounded-t-2xl border-none bg-transparent p-0 lg:hidden"
+          // 시트 기본값 data-[side=bottom]:h-auto보다 우선하도록 같은 변형으로 높이를 건다 (그냥 h-[88dvh]면 첫 상황이 긴 작품에서 시트가 화면보다 길어져 머리가 가려진다).
+          className={cn(homeSerif.variable, "gap-0 rounded-t-2xl border-none bg-transparent p-0 data-[side=bottom]:h-[88dvh] lg:hidden")}
         >
           <SheetTitle className="sr-only">채팅 테스트</SheetTitle>
           {preview(() => setPreviewOpen(false))}
