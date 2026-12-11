@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useId, useMemo, useState, useSyncExternalStore, type Ref } from "react";
 import { ChevronDown, ChevronUp, ClipboardList, Slash } from "lucide-react";
 import { StatusTemplateView } from "@/components/chat/status-template-view";
 import { commandByName, type PublicCommand } from "@/lib/chat-commands";
@@ -77,6 +77,7 @@ function Empty() {
 }
 
 export function StatusWindowPanel({
+  ref,
   statusWindow,
   values,
   storageKey,
@@ -85,6 +86,8 @@ export function StatusWindowPanel({
   onCommand,
   className,
 }: {
+  /** 카드(section) 요소 (대화방이 따라가기 멈출 위치를 잴 때 쓴다) */
+  ref?: Ref<HTMLElement>;
   statusWindow: StatusWindowDisplay;
   /** 항목 ID → 지금 값 (lib/status-window.ts의 currentStatusWindow) */
   values: StatusWindowValues;
@@ -120,6 +123,7 @@ export function StatusWindowPanel({
 
   return (
     <section
+      ref={ref}
       aria-label={`고정 상태창: ${title}`}
       data-state={open ? "open" : "closed"}
       className={cn("@container shrink-0 overflow-hidden rounded-2xl border border-border/60 bg-card", className)}
