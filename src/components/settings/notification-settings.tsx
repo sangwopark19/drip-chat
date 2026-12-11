@@ -94,8 +94,8 @@ export function MarketingConsent({ initial }: { initial: Consent }) {
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
+    <div className="flex flex-col">
+      <div className="flex items-start justify-between gap-4 pb-3.5">
         <div className="flex min-w-0 flex-col gap-0.5">
           <Label htmlFor="consent-marketing" className="text-sm font-medium">
             이벤트·혜택 정보 수신
@@ -117,7 +117,8 @@ export function MarketingConsent({ initial }: { initial: Consent }) {
           onCheckedChange={(v) => save({ marketing: v, night: v ? consent.night : false })}
         />
       </div>
-      <div className="flex items-start justify-between gap-4 rounded-xl border bg-muted/30 p-3.5">
+      {/* 야간 수신은 이벤트·혜택 수신에 딸린 항목이라 상자 대신 가는 선 아래 한 칸 들여 둔다 */}
+      <div className="flex items-start justify-between gap-4 border-t border-border/60 py-3.5 pl-3">
         <div className="flex min-w-0 flex-col gap-0.5">
           <Label htmlFor="consent-night" className="text-sm font-medium">
             야간 혜택 알림 수신
@@ -133,12 +134,11 @@ export function MarketingConsent({ initial }: { initial: Consent }) {
           onCheckedChange={(v) => save({ marketing: consent.marketing, night: v })}
         />
       </div>
-      <Link
-        href="/policy/marketing"
-        className="flex w-fit items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground"
-      >
-        마케팅 정보 수신 동의 전문 보기 <ChevronRight className="size-3.5" />
-      </Link>
+      <div className="border-t border-border/60 pt-3.5">
+        <Link href="/policy/marketing" className="flex w-fit items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground">
+          마케팅 정보 수신 동의 전문 보기 <ChevronRight className="size-3.5" />
+        </Link>
+      </div>
     </div>
   );
 }

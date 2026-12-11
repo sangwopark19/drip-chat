@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { safeNext } from "@/components/auth/safe-next";
 import { AdultToggle, AdultVerification } from "@/components/settings/safety-settings";
-import { SettingsCard, SettingsPage, SettingsSkeleton } from "@/components/settings/settings-shell";
+import { SETTINGS_FRAME, SettingsCard, SettingsPage, SettingsSkeleton } from "@/components/settings/settings-shell";
 import { HIDDEN_ADULT_PAGE_TITLE } from "@/lib/adult-content";
 import { canStartAdultVerification, VERIFY_RESULTS, type VerifyResult } from "@/lib/identity/policy";
 import { activeIdentityProvider } from "@/lib/identity/providers";
@@ -23,7 +23,7 @@ export default function SafetySettingsPage(props: PageProps<"/settings/safety">)
   return (
     <Suspense
       fallback={
-        <div className="mx-auto w-full max-w-2xl px-4 py-6 sm:px-6 sm:py-8">
+        <div className={SETTINGS_FRAME}>
           <SettingsSkeleton />
         </div>
       }
@@ -52,9 +52,7 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
       title="세이프티 필터"
       description="세이프티 필터가 켜져 있으면 성인 캐릭터와 민감한 콘텐츠가 목록과 검색에 보이지 않아요."
     >
-      <SettingsCard title="성인작 보기">
-        <AdultToggle initial={me.showAdult} adultVerified={me.adultVerified} />
-      </SettingsCard>
+      <AdultToggle initial={me.showAdult} adultVerified={me.adultVerified} />
       <SettingsCard title="성인 인증" description="성인 캐릭터와 대화하려면 휴대폰 본인확인으로 만 19세 이상임을 확인해야 해요. 1년마다 다시 확인해요.">
         <AdultVerification
           verified={me.adultVerified}
@@ -68,11 +66,11 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
           returnTo={backTo ? `/settings/safety?next=${encodeURIComponent(backTo)}` : "/settings/safety"}
         />
       </SettingsCard>
-      <p className="rounded-xl border border-border/70 bg-muted/20 p-3.5 text-[11px] leading-relaxed text-muted-foreground">
+      <p className="px-1 text-[11px] leading-relaxed text-muted-foreground">
         성인 캐릭터는 청소년유해매체물로서 「정보통신망 이용촉진 및 정보보호 등에 관한 법률」 및 「청소년 보호법」에 따라 19세
         미만의 청소년이 이용할 수 없어요. 성인 인증은 휴대폰 본인확인으로 하며, 회사는 본인확인 결과로 만 19세 이상인지와
         다른 계정의 중복 인증 여부만 확인하고 이름·생년월일·휴대폰 번호는 저장하지 않아요. 자세한 내용은{" "}
-        <Link href="/policy/youth" className="underline hover:text-foreground">
+        <Link href="/policy/youth" className="underline underline-offset-2 hover:text-foreground">
           청소년 보호 정책
         </Link>
         에서 확인할 수 있어요.

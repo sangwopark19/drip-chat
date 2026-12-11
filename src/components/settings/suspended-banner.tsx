@@ -26,10 +26,12 @@ function untilLabel(until: Date) {
 export function SuspendedNotice({ until, reason }: { until: Date; reason: string }) {
   const email = companyEmail();
   return (
-    <div role="alert" className="border-b border-destructive/30 bg-destructive/10 px-4 py-3 text-sm sm:px-5">
+    <div role="alert" className="border-b border-destructive/20 bg-destructive/[0.06] px-4 py-3 text-sm sm:px-6">
       <div className="mx-auto flex max-w-5xl items-start gap-3">
-        <Ban className="mt-0.5 size-4 shrink-0 text-destructive" />
-        <div className="flex min-w-0 flex-col gap-0.5">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-destructive/12">
+          <Ban aria-hidden className="size-4 text-destructive" />
+        </span>
+        <div className="flex min-w-0 flex-col gap-0.5 pt-1">
           <p className="font-semibold text-destructive">
             이용이 제한된 계정이에요 <span className="font-normal text-foreground/80">· {untilLabel(until)}</span>
           </p>
