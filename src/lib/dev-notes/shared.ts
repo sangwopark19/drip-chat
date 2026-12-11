@@ -97,3 +97,23 @@ export const devNoteHref = (id: string) => `/dev-notes?note=${id}#note-${id}`;
 export function requestedCount(items: readonly DevNoteItem[]) {
   return items.filter((i) => i.requested).length;
 }
+
+/** 노트가 몇 년 몇 월 묶음인지 (서버·브라우저에서 같게 서울 날짜로 센다). */
+export function devNoteMonth(date: Date) {
+  const kst = new Date(date.getTime() + 9 * 3_600_000);
+  const year = kst.getUTCFullYear();
+  const month = kst.getUTCMonth() + 1;
+  return { key: `${year}-${String(month).padStart(2, "0")}`, label: `${year}년 ${month}월` };
+}
+
+/** 최신순 노트를 순서를 지킨 채 이어진 월 묶음으로 나눈다. 빈 묶음은 만들지 않는다. */
+export function splitByMonth<T extends { publishedAt: Date }>(notes: readonly T[]) {
+  const groups: { key: string; label: string; items: T[] }[] = [];
+  for (const note of notes) {
+    const { key, label } = devNoteMonth(note.publishedAt);
+    const last = groups.at(-1);
+    if (last?.key === key) last.items.push(note);
+    else groups.push({ key, label, items: [note] });
+  }
+  return groups;
+}

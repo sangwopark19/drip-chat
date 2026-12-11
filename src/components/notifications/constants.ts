@@ -21,11 +21,12 @@ export function parseNotificationFilter(value: string | string[] | undefined): N
   return NOTIFICATION_FILTERS.some((f) => f.value === raw) ? (raw as NotificationFilter) : "all";
 }
 
-export const NOTICE_CATEGORIES: Record<string, { label: string; className: string }> = {
-  notice: { label: "공지", className: "bg-primary/15 text-primary" },
-  event: { label: "이벤트", className: "bg-pink-500/15 text-pink-300" },
-  update: { label: "업데이트", className: "bg-sky-500/15 text-sky-300" },
-  policy: { label: "정책", className: "bg-amber-500/15 text-amber-300" },
+/** 공지 분류. 목록·상세에서는 색 배지 대신 회색 아이콘과 글자로 보인다 (notice-list.tsx). */
+export const NOTICE_CATEGORIES: Record<string, { label: string }> = {
+  notice: { label: "공지" },
+  event: { label: "이벤트" },
+  update: { label: "업데이트" },
+  policy: { label: "정책" },
 };
 
 export function noticeCategory(value: string) {
