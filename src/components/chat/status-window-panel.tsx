@@ -8,9 +8,10 @@ import { statusWindowKey, statusWindowKeyId, type StatusWindowDisplay, type Stat
 import { cn } from "@/lib/utils";
 
 /*
- * 고정 상태창: 제작자가 정한 항목(날짜·시간·호감도 …)의 지금 값을 대화 위에 붙여 보여 준다 (lib/status-window.ts).
+ * 고정 상태창: 제작자가 정한 항목(날짜·시간·호감도 …)의 지금 값을 마지막 답변 바로 아래에 카드로 보여 준다 (lib/status-window.ts).
+ *   답변을 다 읽은 자리에서 상태를 보게 하는 다른 플랫폼의 익숙한 순서다. 대화와 함께 스크롤되어 읽는 칸을 차지하지 않는다.
  * - 접으면 한 줄(휴대폰·좁은 채팅 테스트 패널은 두 줄)로 줄여 보여 주고, 펼치면 모든 항목을 격자로 보여 준다.
- * - 접힘 상태는 방마다 이 기기에 기억한다(localStorage). 고른 적이 없으면 휴대폰은 접고 넓은 화면은 펼친다.
+ * - 접힘 상태는 방마다 이 기기에 기억한다(localStorage). 고른 적이 없으면 펼친다.
  * - 값은 글자로만 구분한다(색으로만 뜻을 전하지 않는다). 접혀 있어도 모든 항목이 목록(dl)에 있어 화면 낭독기가 끝까지 읽는다.
  * - 제작자가 HTML로 꾸몄으면(design) 펼친 모양 대신 그 디자인을 그린다(components/chat/status-template-view.tsx). 접힌 한 줄은 그대로다.
  * - 단축어 버튼 묶음(buttons)과 디자인 안의 단축어 버튼은 누르면 입력창에 그 단축어를 넣는다(onCommand). 바로 보내지 않는다.
@@ -19,7 +20,6 @@ import { cn } from "@/lib/utils";
 const STORAGE_KEY = "areun.statusWindow";
 /** 기억해 두는 방 수 (넘으면 오래된 방부터 지운다) */
 const MAX_ROOMS = 200;
-const WIDE_QUERY = "(min-width: 640px)";
 /** 펼친 격자에서 이보다 긴 값은 한 줄을 다 쓴다 */
 const LONG_VALUE = 24;
 
@@ -67,14 +67,6 @@ function subscribe(onChange: () => void) {
   };
 }
 
-function subscribeWide(onChange: () => void) {
-  const query = window.matchMedia(WIDE_QUERY);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
-const isWide = () => window.matchMedia(WIDE_QUERY).matches;
-
 function Empty() {
   return (
     <span className="text-muted-foreground">
@@ -98,7 +90,7 @@ export function StatusWindowPanel({
   values: StatusWindowValues;
   /** 접힘 상태를 기억할 키 (대화방 ID). 없으면 이 화면에서만 기억한다 */
   storageKey?: string;
-  /** 고른 적이 없을 때의 상태 (기본: 휴대폰은 접고 넓은 화면은 펼친다) */
+  /** 고른 적이 없을 때의 상태 (기본: 펼친다) */
   defaultOpen?: boolean;
   /** 이 작품 단축어 (디자인의 data-command 이름을 찾는다) */
   commands?: readonly PublicCommand[];
@@ -107,12 +99,11 @@ export function StatusWindowPanel({
   className?: string;
 }) {
   const raw = useSyncExternalStore(subscribe, readRaw, () => null);
-  const wide = useSyncExternalStore(subscribeWide, isWide, () => false);
   const [local, setLocal] = useState<boolean | null>(null);
   const listId = useId();
 
   const chosen = storageKey ? (raw === null ? undefined : parse(raw)[storageKey]) : (local ?? undefined);
-  const open = chosen ?? defaultOpen ?? wide;
+  const open = chosen ?? defaultOpen ?? true;
   const toggle = () => (storageKey ? remember(storageKey, !open) : setLocal(!open));
   const { title, fields, design, buttons } = statusWindow;
 
@@ -131,16 +122,16 @@ export function StatusWindowPanel({
     <section
       aria-label={`고정 상태창: ${title}`}
       data-state={open ? "open" : "closed"}
-      className={cn("@container shrink-0 border-b border-border/60 bg-background", className)}
+      className={cn("@container shrink-0 overflow-hidden rounded-2xl border border-border/60 bg-card", className)}
     >
-      <div className="mx-auto flex w-full max-w-3xl items-start gap-1 py-1 pl-4 pr-2">
+      <div className="flex w-full items-start gap-1 py-1 pl-4 pr-2">
         <div className={cn("min-w-0 flex-1 py-1.5", open ? "flex flex-col gap-1.5" : "flex items-start gap-2")}>
           <h2 className="flex shrink-0 items-center gap-1 text-xs font-semibold leading-5 text-foreground/80">
             <ClipboardList className="size-3.5 shrink-0" aria-hidden />
             <span className={cn(!open && "max-w-28 truncate")}>{title}</span>
           </h2>
           {open && (design || buttons) ? (
-            <div id={listId} className="flex max-h-[50dvh] min-w-0 flex-col gap-2.5 overflow-y-auto overscroll-contain pr-1">
+            <div id={listId} className="flex min-w-0 flex-col gap-2.5">
               {design ? (
                 <StatusTemplateView nodes={design} lookup={lookup} resolveCommand={resolveCommand} onCommand={onCommand} />
               ) : (
@@ -153,7 +144,7 @@ export function StatusWindowPanel({
               id={listId}
               className={
                 open
-                  ? "grid max-h-[40dvh] grid-cols-2 gap-x-4 gap-y-1.5 overflow-y-auto @lg:grid-cols-3"
+                  ? "grid grid-cols-2 gap-x-4 gap-y-1.5 @lg:grid-cols-3"
                   : "line-clamp-2 min-w-0 flex-1 text-xs leading-5 @lg:line-clamp-1"
               }
             >

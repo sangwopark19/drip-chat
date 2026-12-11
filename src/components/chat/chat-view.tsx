@@ -746,7 +746,7 @@ export function ChatView(props: ChatViewProps) {
       el.scrollTop = el.scrollHeight;
       lastScrollTop.current = el.scrollTop;
     });
-    // 내용이 길어질 때와, 위의 고정 상태창이 펼쳐져 보이는 칸이 줄어들 때 모두 맞춘다.
+    // 내용이 길어질 때와, 보이는 칸이 줄어들 때(머리가 다시 보이거나 창 크기가 바뀔 때) 모두 맞춘다.
     observer.observe(content);
     observer.observe(el);
     return () => observer.disconnect();
@@ -1081,7 +1081,7 @@ export function ChatView(props: ChatViewProps) {
         infoOpen && "xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_minmax(0,1fr)_auto]",
       )}
     >
-      {/* 대화방 머리 + 고정 상태창 (휴대폰에서 아래로 스크롤하면 함께 숨기고, 위로 스크롤하거나 대화를 누르면 다시 보인다) */}
+      {/* 대화방 머리 (휴대폰에서 아래로 스크롤하면 숨기고, 위로 스크롤하거나 대화를 누르면 다시 보인다) */}
       <div className={cn("z-10 grid shrink-0 grid-rows-[1fr] transition-[grid-template-rows] duration-200", headerHidden && "max-sm:grid-rows-[0fr]")}>
         <div className="min-h-0 overflow-hidden">
           <div className="flex h-14 items-center gap-2 border-b border-border/60 bg-background px-2 sm:px-4">
@@ -1144,18 +1144,6 @@ export function ChatView(props: ChatViewProps) {
               </SheetContent>
             </Sheet>
           </div>
-
-          {statusWindow && statusValues && (
-            <StatusWindowPanel
-              statusWindow={statusWindow}
-              values={statusValues}
-              storageKey={room.id}
-              commands={character.commands}
-              onCommand={readOnly ? undefined : insertCommand}
-              // 넓은 화면에서 옆 패널을 열어 두면 상태창은 패널에서 보여 준다.
-              className={cn(infoOpen && "xl:hidden")}
-            />
-          )}
         </div>
       </div>
 
@@ -1270,6 +1258,17 @@ export function ChatView(props: ChatViewProps) {
                   actions={actions}
                 />
               )}
+              {/* 고정 상태창: 답변을 다 읽은 자리(마지막 답변 바로 아래)에 지금 값을 보여 준다.
+                  값 태그는 답변 맨 끝에 오므로, 답변을 쓰는 동안에는 숨겼다가 끝나면 새 값으로 다시 보인다. */}
+              {statusWindow && statusValues && !busy && (
+                <StatusWindowPanel
+                  statusWindow={statusWindow}
+                  values={statusValues}
+                  storageKey={room.id}
+                  commands={character.commands}
+                  onCommand={readOnly ? undefined : insertCommand}
+                />
+              )}
               {showPicker && (
                 <ReplyPicker
                   items={pickerSource === "helper" ? suggestions : creatorReplies}
@@ -1346,16 +1345,6 @@ export function ChatView(props: ChatViewProps) {
         <h2 id="room-info-title" className="px-1 font-serif text-lg font-bold tracking-tight">
           대화방 정보
         </h2>
-        {statusWindow && statusValues && (
-          <StatusWindowPanel
-            statusWindow={statusWindow}
-            values={statusValues}
-            defaultOpen
-            commands={character.commands}
-            onCommand={readOnly ? undefined : insertCommand}
-            className="overflow-hidden rounded-2xl border border-border/60 bg-card"
-          />
-        )}
         <RoomInfo
           room={room}
           character={character}
