@@ -27,30 +27,39 @@ export function ExchangeShop({ stars }: { stars: number }) {
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {STAR_EXCHANGE_PRODUCTS.map((p) => {
-          const bonus = Math.round(((p.drip - p.stars) / p.stars) * 100);
-          const enough = stars >= p.stars;
-          return (
-            <div key={p.id} className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-4">
-              <div className="flex flex-col gap-1">
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  {p.stars.toLocaleString()} {STAR_NAME}
-                </p>
-                <p className="flex items-center gap-1 text-lg font-bold tabular-nums">
-                  <ArrowRight className="size-4 text-muted-foreground" />
-                  {p.drip.toLocaleString()}
-                  <span className="text-sm font-medium">{POINT_NAME}</span>
-                </p>
-                {bonus > 0 && <span className="w-fit rounded-full bg-primary/15 px-2 py-px text-[11px] font-semibold text-primary">+{bonus}% 더</span>}
+      {/* 카드 폭(@container)으로 나눈다: 좁으면 두 칸, 넉넉하면 네 칸. 금액은 한 줄로 둔다 */}
+      <div className="@container">
+        <div className="grid grid-cols-2 gap-3 @2xl:grid-cols-4">
+          {STAR_EXCHANGE_PRODUCTS.map((p) => {
+            const bonus = Math.round(((p.drip - p.stars) / p.stars) * 100);
+            const enough = stars >= p.stars;
+            return (
+              <div key={p.id} className="flex flex-col gap-3 rounded-2xl border border-border/60 p-3.5">
+                <div className="flex flex-col gap-0.5">
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {p.stars.toLocaleString()} {STAR_NAME}
+                  </p>
+                  <p className="flex items-center gap-1 whitespace-nowrap tabular-nums">
+                    <ArrowRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+                    <span className="font-serif text-[17px] font-bold tracking-tight">{p.drip.toLocaleString()}</span>
+                    <span className="text-xs font-medium">{POINT_NAME}</span>
+                  </p>
+                  {bonus > 0 && <span className="w-fit rounded-full bg-primary/15 px-2 py-px text-[11px] font-semibold text-primary">+{bonus}% 더</span>}
+                </div>
+                <Button
+                  size="sm"
+                  variant={enough ? "default" : "outline"}
+                  disabled={!enough || pending}
+                  onClick={() => setTarget(p)}
+                  className="mt-auto rounded-lg"
+                >
+                  {pending && target?.id === p.id && <Loader2 className="animate-spin" />}
+                  {enough ? "교환하기" : `${STAR_NAME} 부족`}
+                </Button>
               </div>
-              <Button size="sm" variant={enough ? "default" : "outline"} disabled={!enough || pending} onClick={() => setTarget(p)} className="mt-auto">
-                {pending && target?.id === p.id && <Loader2 className="animate-spin" />}
-                {enough ? "교환하기" : `${STAR_NAME} 부족`}
-              </Button>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
       <ConfirmAction
         open={target !== null}

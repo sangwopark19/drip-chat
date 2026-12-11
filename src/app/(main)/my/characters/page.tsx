@@ -2,7 +2,9 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
-import { Globe, Plus } from "lucide-react";
+import { ChevronRight, FileClock, Globe, Plus, Star } from "lucide-react";
+import { CARD } from "@/components/home/home-sections";
+import { Section } from "@/components/me/section";
 import { DraftSnapshotList } from "@/components/my-characters/draft-snapshot-list";
 import { MyCharacterList, MyCharacterTabs } from "@/components/my-characters/my-character-list";
 import { parseSort, parseTab, type MyCharacterTab } from "@/components/my-characters/options";
@@ -10,15 +12,22 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { characterDrafts, characters } from "@/db/schema";
+import { STAR_NAME } from "@/lib/config";
+import { homeSerif } from "@/lib/fonts";
 import { requireUser } from "@/lib/session";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "내 캐릭터" };
 
+/*
+ * 내 캐릭터. 머리(만들기·세계관) → 보유 플로린과 수익 바로 가기 → 분류 밑줄 탭·정렬 → 작품 줄 카드 순서다.
+ * 홈·상점과 같은 흰 카드 결이고, 캐릭터 이름은 명조(font-serif, homeSerif.variable)로 세운다.
+ */
 export default function MyCharactersPage({ searchParams }: PageProps<"/my/characters">) {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8")}>
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-bold">내 캐릭터</h1>
+        <h1 className="text-xl font-bold lg:text-2xl">내 캐릭터</h1>
         <div className="flex items-center gap-2">
           <Button asChild variant="outline" className="h-9 rounded-xl px-3.5 font-semibold">
             <Link href="/my/worlds">
@@ -106,10 +115,36 @@ async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/cha
 
   return (
     <div className="flex flex-col gap-4">
+      {(rows.length > 0 || me.stars > 0) && (
+        // 작품을 고치다 수익을 보러 가는 길. 상점 지갑의 '보유 플로린 · 제작자 수익' 줄과 같은 모양이다.
+        <Link
+          href="/me/earnings"
+          className={cn("group flex w-fit max-w-full items-center gap-2 rounded-full py-2 pl-3.5 pr-2.5 text-[13px]", CARD)}
+        >
+          <Star aria-hidden className="size-4 shrink-0 fill-amber-400 text-amber-400" />
+          <span className="truncate">
+            보유 {STAR_NAME}
+            <span className="ml-1.5 font-serif font-bold tabular-nums">{me.stars.toLocaleString()}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-0.5 border-l border-border/70 pl-2 text-xs text-muted-foreground group-hover:text-foreground">
+            제작자 수익 <ChevronRight aria-hidden className="size-4" />
+          </span>
+        </Link>
+      )}
       <MyCharacterTabs tab={tab} sort={sort} counts={counts} />
       <MyCharacterList items={items} tab={tab} />
       {tab === "draft" && (
-        <DraftSnapshotList items={snapshots.map((s) => ({ ...s, updatedAt: s.updatedAt.toISOString() }))} />
+        <Section
+          title={
+            <>
+              <FileClock aria-hidden className="size-4" /> 임시 저장 내역
+            </>
+          }
+          description="임시 저장할 때마다 남는 기록이에요. 최대 50개, 저장한 날부터 1년 동안 보관해요."
+          action={<span className="shrink-0 text-xs tabular-nums text-muted-foreground">{snapshots.length} / 50</span>}
+        >
+          <DraftSnapshotList items={snapshots.map((s) => ({ ...s, updatedAt: s.updatedAt.toISOString() }))} />
+        </Section>
       )}
     </div>
   );
@@ -118,10 +153,19 @@ async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/cha
 function MyCharactersSkeleton() {
   return (
     <div className="flex flex-col gap-4">
-      <Skeleton className="h-8 w-full rounded-full" />
-      {Array.from({ length: 3 }, (_, i) => (
-        <Skeleton key={i} className="h-36 w-full rounded-2xl" />
-      ))}
+      <Skeleton className="h-9 w-56 rounded-full" />
+      <Skeleton className="h-11 w-full rounded-lg" />
+      <div className={cn("flex flex-col divide-y divide-border/60 rounded-3xl", CARD)}>
+        {Array.from({ length: 4 }, (_, i) => (
+          <div key={i} className="flex items-center gap-3 px-4 py-3.5 sm:px-5">
+            <Skeleton className="aspect-[3/4] w-12 rounded-lg" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-3 w-24" />
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
