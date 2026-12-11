@@ -36,7 +36,7 @@ import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
 import { speakerResolver, speakerRoster, speakerTranscript } from "@/lib/cast-format";
 import { inputWithCommand } from "@/lib/chat-commands";
-import { parseAssistantText } from "@/lib/chat-format";
+import { fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import type { GenerationEnd, GenerationInfo, ReplyReceipt, StopResult } from "@/lib/chat/generation-types";
 import type { RoomSync } from "@/lib/chat/room-event-types";
@@ -682,15 +682,17 @@ export function ChatView(props: ChatViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 모델이 답변·상태창 값에 그대로 쓴 {{user}}·{{char}}는 화면에서 이름으로 바꾼다 (저장된 답변은 그대로).
+  const names = useMemo(() => ({ user: props.persona.name, char: character.name }), [props.persona.name, character.name]);
   const latestMeta = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
       if (messages[i].role === "assistant") {
-        const { meta } = parseAssistantText(textOf(messages[i]), { statusWindow: statusWindowOn });
+        const { meta } = parseAssistantText(textOf(messages[i]), { statusWindow: statusWindowOn, names });
         if (meta.date || meta.location) return meta;
       }
     }
     return props.scenario ? { date: props.scenario.date, location: props.scenario.location } : {};
-  }, [messages, props.scenario, statusWindowOn]);
+  }, [messages, props.scenario, statusWindowOn, names]);
 
   // 고정 상태창: 지금 보이는 답변들의 원문에서 값을 읽는다. 후보 바꾸기·다시 생성·분기·수정을 그대로 따라가고,
   // 스트리밍 중에는 태그의 값이 하나씩 닫히는 대로 바뀐다. 답변이 빼먹은 항목은 앞 답변(없으면 시작 값)을 이어 보여 준다.
@@ -698,10 +700,11 @@ export function ChatView(props: ChatViewProps) {
   // 상태창 단축어 버튼: 입력창에 그 단축어를 넣는다(이미 쓴 단축어는 바꿔 끼우고 쓰던 글은 남긴다). 바로 보내지 않는다.
   const insertCommand = (command: string) =>
     setInput((prev) => inputWithCommand(prev, command, character.commands.filter((c) => !c.retired)));
-  const statusValues = useMemo(
-    () => (statusWindow ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(textOf)) : null),
-    [statusWindow, messages],
-  );
+  const statusValues = useMemo(() => {
+    if (!statusWindow) return null;
+    const values = currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(textOf));
+    return Object.fromEntries(Object.entries(values).map(([id, value]) => [id, fillPlaceholders(value, names)]));
+  }, [statusWindow, messages, names]);
 
   // ── 예상 차감 ────────────────────────────────────────────────────────
   const hasMemoryPass = props.passes.some((p) => p.kind === "memory_plus");
@@ -1059,7 +1062,7 @@ export function ChatView(props: ChatViewProps) {
     for (const m of messages) {
       const t = textOf(m);
       lines.push(
-        m.role === "user" ? `${userName}: ${t}` : transcriptOf(parseAssistantText(t, { statusWindow: statusWindowOn }).body, character.name),
+        m.role === "user" ? `${userName}: ${t}` : transcriptOf(parseAssistantText(t, { statusWindow: statusWindowOn, names }).body, character.name),
         "",
       );
     }
@@ -1186,7 +1189,8 @@ export function ChatView(props: ChatViewProps) {
         onWheel={markUserScroll}
         onTouchMove={markUserScroll}
         onClick={() => headerHidden && setHeaderHidden(false)}
-        className="min-h-0 flex-1 overflow-y-auto"
+        // relative: 대화 안의 절대 위치 요소(sr-only 이름 등)가 이 스크롤 칸을 기준으로 삼게 해 페이지 높이를 늘리지 않게 한다.
+        className="relative min-h-0 flex-1 overflow-y-auto"
       >
         <div ref={contentRef} className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-6">
           {hideContent ? (
@@ -1243,6 +1247,7 @@ export function ChatView(props: ChatViewProps) {
                     bubbleClass={bubbleClass}
                     storyMode={storyMode}
                   statusWindow={statusWindowOn}
+                  names={names}
                     streaming={isLast && busy && m.role === "assistant"}
                     busy={busy}
                     isLast={isLast && m.id === lastAssistantId}
@@ -1277,6 +1282,7 @@ export function ChatView(props: ChatViewProps) {
                   bubbleClass={bubbleClass}
                   storyMode={storyMode}
                   statusWindow={statusWindowOn}
+                  names={names}
                   streaming
                   busy
                   isLast={false}

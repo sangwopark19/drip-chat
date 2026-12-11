@@ -561,6 +561,8 @@ export function statusWindowDisplay(
 ): StatusWindowDisplay | null {
   const window = activeStatusWindow(config, options.fill, options.start);
   if (!window || !config) return null;
+  // 화면에 보이는 제작자 글(제목·버튼 묶음 이름·단축어 설명)도 이름 자리를 채운다. 항목 이름은 {} 를 못 써 그대로다.
+  const fill = options.fill ?? ((value: string) => value);
   const byId = new Map((options.commands ?? []).map((c) => [c.id, c]));
   const buttons: StatusWindowButtons = [];
   for (const group of Array.isArray(config.buttons) ? config.buttons.slice(0, STATUS_WINDOW_BUTTON_LIMITS.groups) : []) {
@@ -570,14 +572,15 @@ export function statusWindowDisplay(
       const found = typeof id === "string" && !seen.has(id) ? byId.get(id) : undefined;
       if (!found) return [];
       seen.add(id);
-      return [{ id: found.id, name: found.name, description: found.description ?? "" }];
+      return [{ id: found.id, name: found.name, description: fill(found.description ?? "") }];
     });
-    if (commands.length) buttons.push({ id: group.id, label: text(group.label).trim().slice(0, STATUS_WINDOW_BUTTON_LIMITS.label), commands });
+    if (commands.length) buttons.push({ id: group.id, label: fill(text(group.label).trim().slice(0, STATUS_WINDOW_BUTTON_LIMITS.label)), commands });
   }
   const template = text(config.template).trim();
   const design = template ? parseStatusTemplate(template).nodes : [];
   return {
     ...window,
+    title: fill(window.title),
     ...(buttons.length ? { buttons } : {}),
     ...(design.length ? { design: options.fill ? fillNames(design, options.fill) : design } : {}),
   };

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { StatusWindowConfig } from "@/db/schema";
-import { bodyChars, parseAssistantText } from "@/lib/chat-format";
+import { bodyChars, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import {
   activeStatusWindow,
   carryStatusWindow,
@@ -452,6 +452,15 @@ describe("화면용 상태창 (statusWindowDisplay)", () => {
       { fill: (t) => t.replaceAll("{{char}}", "<b>서린</b>").replaceAll("{{user}}", "민재") },
     );
     assert.deepEqual(display?.design, [{ t: "div", a: { title: "민재의 기록" }, c: ["<b>서린</b> · {{호감도}}"] }]);
+  });
+
+  it("제목·버튼 묶음 이름·단축어 설명의 이름 자리도 채운다", () => {
+    const display = statusWindowDisplay(
+      { ...config, title: "{{user}}의 하루", buttons: [{ id: "g1", label: "{{char}}에게", commands: ["k1"] }] },
+      { commands: [{ id: "k1", name: "묻기", description: "{{char}}가 {{user}}에게 묻는다" }], fill: (t) => fillPlaceholders(t, { user: "민재", char: "서린" }) },
+    );
+    assert.equal(display?.title, "민재의 하루");
+    assert.deepEqual(display?.buttons, [{ id: "g1", label: "서린에게", commands: [{ id: "k1", name: "묻기", description: "서린이 민재에게 묻는다" }] }]);
   });
 
   it("허용한 것이 하나도 없는 디자인은 없는 것으로 본다", () => {

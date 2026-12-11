@@ -202,8 +202,13 @@ export function PreviewChat({
     start,
     commands,
   });
+  // 모델이 그대로 쓴 {{user}}·{{char}}는 실제 채팅처럼 화면에서 이름으로 바꾼다.
   const statusValues = statusWindow
-    ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))
+    ? Object.fromEntries(
+        Object.entries(currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))).map(
+          ([id, value]) => [id, fillPlaceholders(value, names)],
+        ),
+      )
     : null;
 
   useEffect(() => {
@@ -340,7 +345,7 @@ export function PreviewChat({
         )}
       </div>
 
-      <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
+      <div ref={scrollRef} className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
         <div className="flex flex-col gap-0.5 text-center text-[11px] leading-relaxed text-muted-foreground">
           <p>캐릭터가 답변하는 내용은 AI기술을 통해 생성되었습니다.</p>
           <p>일반 채팅을 기준으로 진행되며, 필수정보를 모두 채워야 대화를 시작할 수 있어요.</p>
@@ -404,7 +409,7 @@ export function PreviewChat({
               </div>
             );
           }
-          const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow) });
+          const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow), names });
           // 실제 채팅과 같은 얼굴 규칙(emotionFace)과 같은 지문·대사 나누기(segmentReply)
           const image = emotionFace(ownFaces, meta.emotion);
           const segments = body

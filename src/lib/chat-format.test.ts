@@ -215,3 +215,26 @@ describe("답변 얼굴 (emotionFace)", () => {
     assert.equal(emotionFace([], "웃음"), undefined);
   });
 });
+
+describe("parseAssistantText 이름 자리 (names)", () => {
+  const names = { user: "민준", char: "서하" };
+
+  test("모델이 그대로 쓴 {{user}}·{{char}}를 본문·날짜·장소에서 이름으로 바꾸고 조사를 맞춘다", () => {
+    const raw = '<status date="{{user}}의 생일" location="{{char}}의 방"/>\n{{char}}가 {{user}}를 본다.';
+    const { meta, body } = parseAssistantText(raw, { names });
+    assert.equal(meta.date, "민준의 생일");
+    assert.equal(meta.location, "서하의 방");
+    assert.equal(body, "서하가 민준을 본다.");
+  });
+
+  test("본문 속 그림 자리는 바뀐 글 길이에 맞춰 옮긴다", () => {
+    const raw = '{{user}}가 웃었다.<image scene="smile"/>{{char}}도 웃었다.';
+    const { body, image } = parseAssistantText(raw, { names });
+    assert.equal(body, "민준이 웃었다.서하도 웃었다.");
+    assert.equal(image?.at, "민준이 웃었다.".length);
+  });
+
+  test("names를 넘기지 않으면 원문 그대로다 (저장·차감용)", () => {
+    assert.equal(parseAssistantText("{{user}}가 웃었다.").body, "{{user}}가 웃었다.");
+  });
+});
