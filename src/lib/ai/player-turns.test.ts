@@ -12,7 +12,10 @@ it("12장면 × 채팅·소설 × 사칭 설정의 변화를 비교한다", () =
     assert.doesNotMatch(before.instructions, /@이름@|반응할 차례/);
     assert.doesNotMatch(previous.instructions, /반응할 차례/);
     assert.equal(previous.instructions.includes("짧은 맞장구"), !c.impersonation && !c.storyMode);
-    assert.deepEqual(request.messages, previous.messages);
+    const reminder = (messages: typeof request.messages) => messages.some(m => m.content.includes("지문·침묵을 발화로 바꾸지"));
+    assert.deepEqual(request.messages[0], { role: "user", content: "(대화를 시작합니다)" });
+    assert.equal(reminder(request.messages), !c.impersonation);
+    assert.equal(reminder(previous.messages), false);
     assert.ok(request.messages.some((m) => m.content.includes(c.user)));
     assert.equal(request.instructions.includes("@이름@"), !c.storyMode);
     assert.equal(request.instructions.includes("@이용자@"), !c.storyMode && c.impersonation);

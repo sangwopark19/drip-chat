@@ -539,6 +539,10 @@ export function withFormatReminder(
     /** 목표 본문 글자 수 (buildSystemPrompt의 replyChars와 같은 값) */
     replyChars?: number;
     shortReply?: boolean;
+    /** 독자의 다음 행동을 정하지 않도록 최근 입력 바로 뒤에서 역할을 구분한다. */
+    protectPlayerTurn?: boolean;
+    /** 단축어 문서를 제외한 일반 대화의 실제 출력 배수. */
+    dialogueMultiplier?: number;
     /** 작품의 더 짧은 응답 상한을 시스템 프롬프트와 일치시킨다. */
     characterPrompt?: string;
     /** 고정 상태창 (buildSystemPrompt의 statusWindow와 같은 값) */
@@ -569,6 +573,14 @@ export function withFormatReminder(
     options.replyChars
       ? `본문은 공백 포함 ${limit ?? lengthRange(options.replyChars)}${limit ? " (상한이며 최소 분량이 아님)" : ""}`
       : "",
+    options.protectPlayerTurn
+      ? "이전 답변의 질문·대사는 그 인물이 한 말이다. 이번 사용자 입력의 지문·침묵을 발화로 바꾸지 말고, 사용자가 직접 쓴 행동까지만 사실로 둔다. 이후에는 상대 인물 쪽만 묘사하고 사용자의 답이나 반응 직전에 멈춘다"
+      : "",
+    options.dialogueMultiplier === 0.5
+      ? "아주 짧은 한 번의 반응만 쓴다. 핵심 대사와 꼭 필요한 행동만 한두 문장 정도로 간결히 마치며 작품의 더 짧은 제한을 우선한다"
+      : options.dialogueMultiplier === 0.75
+        ? "짧은 한 장면 안에서 상대의 반응과 그 이유를 간결히 보여 주고 다음 전개로 넘어가지 않는다"
+        : "",
     statusWindowReminder(options.statusWindow),
   ].filter(Boolean);
   const context = options.context?.trim() ? `${CONTEXT_OPEN}\n${options.context.trim()}\n${CONTEXT_CLOSE}` : "";

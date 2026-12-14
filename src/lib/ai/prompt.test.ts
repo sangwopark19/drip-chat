@@ -534,3 +534,17 @@ describe("상세 정보", () => {
     assert.doesNotMatch(system, /좋아하는 것|홍차|키:|185cm/);
   });
 });
+
+it("대화의 짧은 두 단계는 분량 외에도 묘사 범위를 구분하고, 사칭을 켜면 이용자 역할을 허용한다", () => {
+  const render = (multiplier: number, protectPlayerTurn: boolean) => {
+    const messages = withFormatReminder([{ role: "user", content: "가만히 서 있는다." }], [], {
+      dialogueMultiplier: multiplier, shortReply: multiplier < 1, replyChars: multiplier === 0.5 ? 850 : 1300,
+      protectPlayerTurn, characterPrompt: "답변은 300자 이내",
+    });
+    return messages.map(m => m.content).join("\n");
+  };
+  assert.match(render(0.5, true), /300자 이내.*침묵을 발화로 바꾸지.*한두 문장/);
+  assert.match(render(0.75, true), /300자 이내.*짧은 한 장면/);
+  assert.doesNotMatch(render(1, false), /아주 짧은|짧은 한 장면|침묵을 발화로 바꾸지/);
+  assert.doesNotMatch(render(0.5, false), /침묵을 발화로 바꾸지/);
+});

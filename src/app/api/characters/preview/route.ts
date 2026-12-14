@@ -148,6 +148,8 @@ export async function POST(req: Request) {
     statusWindow,
     cast,
     speakerMarkers: !shortcut.format,
+    protectPlayerTurn: !shortcut.format,
+    dialogueMultiplier: shortcut.format ? undefined : multiplier,
   }).map((t) => ({ role: t.role, content: t.content }));
   // 일부 모델은 첫 메시지가 user여야 하므로 본 채팅(lib/chat/context.ts)과 같은 시작 신호를 넣는다.
   if (modelMessages[0]?.role === "assistant") modelMessages.unshift({ role: "user", content: "(대화를 시작합니다)" });

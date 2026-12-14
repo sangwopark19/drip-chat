@@ -45,8 +45,8 @@ export function playerRequest(c: Case, model: string, version: Version) {
   }
   if (version === "before01") instructions = instructions.replace(/^- 큰따옴표 대사 앞에는 .*\n/m, "");
   const opening = scenarioOpening(scenario, { char: character.name, user: persona.name }, [], { mainSpeaker: character.name, speakerMarkers });
-  const messages = withFormatReminder([{ role: "assistant", content: opening }, { role: "user", content: c.user }], [], {
-    placement: contextPlacement(model), replyChars, speakerMarkers,
+  const messages = withFormatReminder([{ role: "user", content: "(대화를 시작합니다)" }, { role: "assistant", content: opening }, { role: "user", content: c.user }], [], {
+    placement: contextPlacement(model), replyChars, speakerMarkers, protectPlayerTurn: version === "07" && !c.impersonation,
   });
   return { instructions, messages };
 }

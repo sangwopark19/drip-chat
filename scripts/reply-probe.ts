@@ -194,7 +194,7 @@ async function conversation(modelId: string, multiplier: OutputMultiplier, c: Ca
         const result = await generateText({
           model: languageModel(modelId),
           instructions: system,
-          messages: withFormatReminder(turns, images, { context, placement: contextPlacement(modelId), replyChars, shortReply: multiplier < 1, characterPrompt: character.systemPrompt }),
+          messages: withFormatReminder(turns, images, { context, placement: contextPlacement(modelId), replyChars, shortReply: multiplier < 1, dialogueMultiplier: multiplier, protectPlayerTurn: true, speakerMarkers: true, characterPrompt: character.systemPrompt }),
           allowSystemInMessages: true,
           temperature: 0.9,
           maxOutputTokens,

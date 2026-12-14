@@ -415,6 +415,8 @@ export async function POST(req: Request) {
         statusWindow,
         cast: character.cast,
         speakerMarkers: format === "chat" && !room.storyMode,
+        protectPlayerTurn: format === "chat" && !room.impersonation,
+        dialogueMultiplier: format === "chat" ? output.multiplier : undefined,
       }),
       // 턴 문맥을 따로 보내는 모델은 서버가 만든 system 메시지가 들어간다. 저장된 메시지는 user·assistant로만 들어간다.
       allowSystemInMessages: true,
