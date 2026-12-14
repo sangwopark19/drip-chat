@@ -159,7 +159,7 @@ export function LorebookLoadDialog({
                   불러올 수 있는 캐릭터가 없어요
                 </p>
               ) : (
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2" data-track-mask>
                   {shown.map((c) => {
                     const active = source?.id === c.id;
                     return (
@@ -228,6 +228,7 @@ export function LorebookLoadDialog({
                       <button
                         key={b.id}
                         type="button"
+                        data-track-mask
                         onClick={() => toggle(b.id)}
                         aria-pressed={checked}
                         className={cn(

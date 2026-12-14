@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: PageProps<"/notices/[id]">): 
 export default function NoticePage({ params }: PageProps<"/notices/[id]">) {
   return (
     <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8")}>
-      <Link href="/notices" className="flex w-fit items-center gap-0.5 px-1 text-xs text-muted-foreground hover:text-foreground">
+      <Link href="/notices" className="-my-3 flex w-fit items-center gap-0.5 px-1 py-3 text-xs text-muted-foreground hover:text-foreground">
         <ChevronLeft className="size-3.5" /> 공지사항
       </Link>
       <Suspense fallback={<NoticeSkeleton />}>

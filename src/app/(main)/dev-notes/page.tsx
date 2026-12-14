@@ -4,6 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { ArrowUpRight, Hammer, PenLine } from "lucide-react";
 import { DevNoteList, RoadmapBoard } from "@/components/dev-notes/dev-notes";
+import { CARD } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { devNoteStats, getDevNote, listDevNotes, listRoadmap } from "@/lib/dev-notes/data";
@@ -162,8 +163,8 @@ async function DevNotesContent({ searchParams }: { searchParams: PageProps<"/dev
             <DevNoteList notes={[newest]} continues={months[0]?.key === newestMonth.key} />
           </>
         ) : (
-          <div className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-border/80 px-6 py-14 text-center">
-            <span className="flex size-12 items-center justify-center rounded-full bg-muted text-foreground/60">
+          <div className={cn("flex flex-col items-center gap-3 rounded-3xl px-6 py-14 text-center", CARD)}>
+            <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
               <Hammer aria-hidden className="size-6" />
             </span>
             <p className="text-sm text-muted-foreground">첫 개발자 노트를 준비하고 있어요.</p>

@@ -29,7 +29,7 @@ export function SiteFooter({ className }: { className?: string }) {
             <Link
               key={l.href}
               href={l.href}
-              className={cn("hover:text-foreground hover:underline", l.strong && "font-semibold text-foreground/80")}
+              className={cn("-my-1 py-1 hover:text-foreground hover:underline", l.strong && "font-semibold text-foreground/80")}
             >
               {l.label}
             </Link>
@@ -38,12 +38,12 @@ export function SiteFooter({ className }: { className?: string }) {
         <dl className="flex flex-wrap gap-x-3 gap-y-1">
           {companyRows().map((row) => (
             <div key={row.field} className="flex gap-1">
-              <dt className="text-muted-foreground/70">{row.label}</dt>
-              <dd className="break-all">{row.value}</dd>
+              <dt className="text-muted-foreground">{row.label}</dt>
+              <dd className="break-all text-foreground/80">{row.value}</dd>
             </div>
           ))}
         </dl>
-        <p className="text-muted-foreground/70">캐릭터의 답변은 AI가 생성한 창작물이며 사실과 다를 수 있어요. © {APP_NAME}</p>
+        <p className="text-muted-foreground">캐릭터의 답변은 AI가 생성한 창작물이며 사실과 다를 수 있어요. © {APP_NAME}</p>
       </div>
     </footer>
   );

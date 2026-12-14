@@ -20,7 +20,7 @@ export type DraftSnapshotRow = {
 /** 임시 저장 탭의 "임시 저장 내역" (character_drafts) 목록. 제목·설명 카드는 페이지(my/characters/page.tsx)가 둘러싼다 */
 export function DraftSnapshotList({ items }: { items: DraftSnapshotRow[] }) {
   if (items.length === 0) {
-    return <p className="rounded-2xl bg-muted/40 px-4 py-6 text-center text-sm text-muted-foreground">아직 임시 저장 내역이 없어요.</p>;
+    return <p className="py-6 text-center text-sm text-muted-foreground">아직 임시 저장 내역이 없어요.</p>;
   }
   return (
     <ul className="-my-2.5 flex flex-col divide-y divide-border/60">

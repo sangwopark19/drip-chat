@@ -65,10 +65,14 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
         <PopularSearches items={popular} />
         {tags.length > 0 && (
           <SearchSection title="인기 태그">
-            <ul className="flex flex-wrap gap-x-4 gap-y-2.5">
+            {/* 태그로 찾기(/tags)의 태그 칩과 같은 알약 모양 */}
+            <ul className="flex flex-wrap gap-2">
               {tags.map((t) => (
                 <li key={t.name}>
-                  <Link href={`/tags/${encodeURIComponent(t.name)}`} className="text-sm text-muted-foreground transition hover:text-primary lg:text-[15px]">
+                  <Link
+                    href={`/tags/${encodeURIComponent(t.name)}`}
+                    className="block rounded-full border border-border/70 bg-card px-3.5 py-1.5 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.03)] transition hover:border-primary/40 hover:text-primary"
+                  >
                     #{t.name}
                   </Link>
                 </li>

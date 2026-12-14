@@ -98,7 +98,7 @@ export function ChatRoomList({ rooms }: { rooms: ChatRoomItem[] }) {
   return (
     <>
       <div className="flex items-center justify-between gap-2 px-1">
-        <h1 className="text-xl font-bold">채팅 목록</h1>
+        <h1 className="text-xl font-bold lg:text-2xl">채팅 목록</h1>
         {editing ? (
           <Button
             variant="ghost"
