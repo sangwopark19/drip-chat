@@ -16,7 +16,7 @@ import {
 } from "@/lib/firstpay";
 import { notify } from "@/lib/notifications";
 import { findPassProduct, grantPass } from "@/lib/passes";
-import { applyChargeGift, chargeGiftAmount, pendingChargeGift } from "@/lib/coupon-gifts";
+import { claimChargeGift, chargeGiftAmount, pendingChargeGift } from "@/lib/coupon-gifts";
 import { grantPoints, kstDay, type Executor } from "@/lib/points";
 import { rewardFanOnPayment, rewardReferralOnPayment } from "@/lib/referrals";
 import { stepUpRateFor, type StepUpRate } from "@/lib/rewards-config";
@@ -108,6 +108,8 @@ export function findChargeProduct(id: string) {
   return CHARGE_PRODUCTS.find((p) => p.id === id);
 }
 
+const giftOrderName = (base: number, gift: number) => `${POINT_NAME} ${base.toLocaleString()} (+선물 ${gift.toLocaleString()})`;
+
 function describe(kind: OrderKind, productId: string) {
   if (kind === "charge") {
     const p = findChargeProduct(productId);
@@ -129,7 +131,7 @@ export async function createOrder(userId: string, kind: OrderKind, productId: st
   // 충전 2배 쿠폰을 등록한 계정은 상품 보너스 대신 선물이 붙으므로 주문 이름도 그렇게 적는다.
   const product = kind === "charge" ? findChargeProduct(productId) : undefined;
   const gift = product ? await pendingChargeGift(userId) : null;
-  if (product && gift) info.name = `${POINT_NAME} ${product.amount.toLocaleString()} (+선물 ${chargeGiftAmount(gift, product.amount).toLocaleString()})`;
+  if (product && gift) info.name = giftOrderName(product.amount, chargeGiftAmount(gift, product.amount));
   const [order] = await db
     .insert(orders)
     .values({
@@ -153,9 +155,7 @@ export async function createOrder(userId: string, kind: OrderKind, productId: st
 export async function fulfillOrder(orderId: string, payment: { paymentKey?: string; method?: string } = {}) {
   // 운영 설정은 트랜잭션 밖에서 읽는다(트랜잭션 안에서 다른 연결을 쓰면 연결이 하나인 PGlite에서 멈춘다).
   const { stepUpRates } = await rewardSettings();
-  let gift: Awaited<ReturnType<typeof applyChargeGift>> = null;
-  const order = await db.transaction(async (tx) => {
-    gift = null;
+  const result = await db.transaction(async (tx) => {
     const [claimed] = await tx
       .update(orders)
       .set({ status: "paid", paidAt: new Date(), paymentKey: payment.paymentKey, method: payment.method })
@@ -164,24 +164,33 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
     if (!claimed) return null;
     const userId = claimed.userId;
     // 탈퇴한 사용자의 주문(연결이 끊긴 주문)은 지급하지 않는다.
-    if (!userId) return claimed;
+    if (!userId) return { order: claimed, gift: null };
 
     if (claimed.kind === "charge") {
       const product = findChargeProduct(claimed.productId);
       if (!product) throw new PaymentError("상품 정보를 찾을 수 없습니다");
       // 청구되지 않은 테스트 결제(퍼스트페이 개발계·운영 모의 결제)는 개발용으로 넣어 후원·제작자 수익·정산에 들어가지 않게 한다.
       const real = countsAsRealPayment(claimed.provider);
+      // 기간과 등록 여부는 주문 시각 기준이다. 동시 주문·관리자 중지로 예상과 달라진 경우 실제 지급 내역으로 이름도 맞춘다.
+      const gift = await claimChargeGift(tx, { userId, orderId: claimed.id, baseAmount: product.amount, validAt: claimed.createdAt });
+      const orderName = gift
+        ? giftOrderName(product.amount, gift.amount)
+        : claimed.orderName.includes("(+선물 ") ? describe("charge", product.id)!.name : claimed.orderName;
+      if (claimed.orderName !== orderName) {
+        await tx.update(orders).set({ orderName }).where(eq(orders.id, claimed.id));
+        claimed.orderName = orderName;
+      }
       if (real) {
         await grantPoints(userId, product.amount, "charge", `${claimed.orderName} 충전`, { kind: "paid", orderId: claimed.id }, tx);
       } else {
         await grantPoints(userId, product.amount, "charge", `${claimed.orderName} 충전 (테스트 결제)`, { kind: "dev", expiresInDays: null, orderId: claimed.id }, tx);
       }
-      // 충전 2배 쿠폰을 등록했으면 그 선물만 붙이고 상품 보너스와 스텝업은 붙이지 않는다(lib/coupon-gifts.ts).
-      // 기간은 주문을 만든 때로 본다(끝나기 직전에 시작한 결제가 끝난 뒤 확정돼도 선물을 받는다).
-      gift = await applyChargeGift(tx, { userId, orderId: claimed.id, baseAmount: product.amount, real, validAt: claimed.createdAt });
+      // 선물은 상품·스텝업 보너스를 대신하며 25% 상한 계산용 orders.bonusAmount와 별도로 기록한다.
       if (gift) {
-        await tx.update(orders).set({ bonusAmount: gift.amount }).where(eq(orders.id, claimed.id));
-        return claimed;
+        await grantPoints(userId, gift.amount, "coupon", `${gift.title} (충전 2배)`, {
+          kind: real ? "bonus" : "dev", expiresInDays: gift.bonusDays, rewardOrderId: claimed.id,
+        }, tx);
+        return { order: claimed, gift };
       }
       const bonusOpts = { kind: "bonus" as const, expiresInDays: null, orderId: claimed.id };
       if (product.bonus > 0) {
@@ -196,9 +205,11 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
     } else {
       await grantPass(userId, claimed.productId, claimed.id, tx);
     }
-    return claimed;
+    return { order: claimed, gift: null };
   });
-  if (!order?.userId) return order;
+  if (!result) return null;
+  const { order, gift: given } = result;
+  if (!order.userId) return order;
   if (countsAsRealPayment(order.provider)) {
     // 초대 보상은 결제 지급과 따로 처리한다(실패해도 결제는 끝났고, 다음 결제 때 다시 시도한다).
     await rewardReferralOnPayment(order.userId, order.id).catch((err) => console.error("[referral:payment]", order.id, err));
@@ -206,7 +217,6 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
     // 아른 클럽 등급은 결제하면 바로 오른다(lib/club.ts).
     await refreshClubTier(order.userId).catch((err) => console.error("[club:payment]", order.id, err));
   }
-  const given = gift as Awaited<ReturnType<typeof applyChargeGift>>;
   if (given) {
     await notify(order.userId, {
       type: "reward",

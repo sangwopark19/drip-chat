@@ -1,6 +1,7 @@
 import type { CastMember, MessageMeta } from "@/db/schema";
 import { canonicalCastNames, castAttr, splitCastAttr, stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
-import { plainText, type BodyImages } from "@/lib/chat-markdown";
+import { documentText, type ReplyLayout } from "@/lib/reply-layout";
+import { NO_BODY_IMAGES, plainText, type BodyImages } from "@/lib/chat-markdown";
 import { fixJosaAfter } from "@/lib/josa";
 import { stripStatusWindow } from "@/lib/status-window";
 
@@ -96,10 +97,13 @@ function splitAssistantText(raw: string, options: AssistantTextOptions): { meta:
 export function bodyChars(
   raw: string,
   images?: BodyImages,
-  options: boolean | { statusWindow?: boolean; speakerMarkers?: boolean; speakerRoster?: SpeakerRoster | null } = false,
+  options: boolean | { layout?: ReplyLayout; statusWindow?: boolean; speakerMarkers?: boolean; speakerRoster?: SpeakerRoster | null } = false,
 ) {
   const { statusWindow = false, speakerMarkers = false, speakerRoster } = typeof options === "boolean" ? { statusWindow: options } : options;
   const { body } = parseAssistantText(raw, { statusWindow, completeTagsOnly: true });
+  if (typeof options !== "boolean" && options.layout && options.layout.format !== "chat") {
+    return [...documentText(options.layout, body, images ?? NO_BODY_IMAGES)].length;
+  }
   return [...plainText(speakerMarkers ? stripSpeakerMarkers(body, speakerRoster) : body, images)].length;
 }
 

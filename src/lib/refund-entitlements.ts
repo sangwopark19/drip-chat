@@ -120,9 +120,9 @@ export async function adjustRefundLots(tx: Executor, order: Order, lots: OrderRe
 }
 
 /**
- * 결제 환불이 끝날 때 그 결제로 남에게 준 보상을 되돌린다(호출자는 주문자 지갑을 잠근 상태).
+ * 결제 환불이 끝날 때 그 결제로 지급한 보상을 되돌린다(호출자는 주문자 지갑을 잠근 상태).
  * - 추천 제작자의 팬 유입 플로린: 누적 환불액 비율만큼. 이미 교환·정산해 모자라면 잔액이 음수가 되고, 이후 적립에서 메워질 때까지 교환·정산을 못 한다.
- * - 친구 초대 첫 결제 보상(양쪽 크라운): 전액 환불일 때 남은 만큼. 이미 쓴 보너스는 현금 가치가 없어 되돌리지 않는다.
+ * - 친구 초대 첫 결제 보상(양쪽 크라운)과 충전 2배 선물: 전액 환불일 때 남은 만큼. 이미 쓴 보너스는 현금 가치가 없어 되돌리지 않는다.
  */
 export async function revokeOrderRewards(tx: Executor, order: Order, refunded: number) {
   const fans = await tx
@@ -163,7 +163,7 @@ export async function revokeOrderRewards(tx: Executor, order: Order, refunded: n
   for (const owner of owners) {
     await lockWallet(tx, owner.userId);
     const lots = await tx
-      .select({ id: pointLots.id, remaining: pointLots.remaining })
+      .select({ id: pointLots.id, remaining: pointLots.remaining, source: pointLots.source })
       .from(pointLots)
       .where(and(eq(pointLots.rewardOrderId, order.id), eq(pointLots.userId, owner.userId), gt(pointLots.remaining, 0)))
       .for("update");
@@ -181,7 +181,11 @@ export async function revokeOrderRewards(tx: Executor, order: Order, refunded: n
       amount: -take,
       bonusAmount: -take,
       balanceAfter: wallet.balance,
-      description: "친구 초대 보상 · " + order.orderName,
+      description: [
+        ...(lots.some((lot) => lot.source === "coupon") ? ["충전 2배 선물"] : []),
+        ...(lots.some((lot) => lot.source !== "coupon") ? ["친구 초대 보상"] : []),
+        order.orderName,
+      ].join(" · "),
     });
   }
 }

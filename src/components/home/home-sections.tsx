@@ -374,10 +374,32 @@ export function CoverCard({
   liked?: boolean;
   className?: string;
 }) {
-  const mark = "flex h-5 items-center rounded-md px-1.5 text-[10px] font-bold text-white";
   const toggle = liked !== undefined;
   const card = (
     <Link href={`/character/${c.id}`} prefetch={false} className={cn("group flex min-w-0 flex-col", !toggle && className)}>
+      <CoverCardContent c={c} showCreator={showCreator} toggle={toggle} />
+    </Link>
+  );
+  if (liked === undefined) return card;
+  return (
+    <div className={cn("relative min-w-0", className)}>
+      {card}
+      <CardLikeToggle characterId={c.id} initialLiked={liked} className="absolute right-1.5 top-1.5 lg:right-2 lg:top-2" />
+    </div>
+  );
+}
+
+/** 링크·좋아요 동작을 제외한 실제 목록 카드. 저장 전에도 같은 배치와 글을 사용한다. */
+export function CoverCardContent({
+  c, showCreator = true, toggle = false,
+}: {
+  c: Omit<CharacterCardData, "id" | "creatorId" | "likeCount">;
+  showCreator?: boolean;
+  toggle?: boolean;
+}) {
+  const mark = "flex h-5 items-center rounded-md px-1.5 text-[10px] font-bold text-white";
+  return (
+    <>
       <div className="relative aspect-[3/4] overflow-hidden rounded-xl border border-black/5 bg-muted shadow-sm transition group-hover:shadow-md lg:rounded-[20px]">
         {c.imageUrl && (
           // eslint-disable-next-line @next/next/no-img-element
@@ -407,14 +429,7 @@ export function CoverCard({
         {showCreator && <span className="truncate">{c.creatorName}</span>}
         <ChatCount count={c.chatCount} />
       </p>
-    </Link>
-  );
-  if (liked === undefined) return card;
-  return (
-    <div className={cn("relative min-w-0", className)}>
-      {card}
-      <CardLikeToggle characterId={c.id} initialLiked={liked} className="absolute right-1.5 top-1.5 lg:right-2 lg:top-2" />
-    </div>
+    </>
   );
 }
 

@@ -1,6 +1,7 @@
 import { readLocalFile } from "@/lib/storage";
 
 const TYPES: Record<string, string> = {
+  mp3: "audio/mpeg",
   png: "image/png",
   jpg: "image/jpeg",
   jpeg: "image/jpeg",

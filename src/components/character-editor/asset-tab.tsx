@@ -36,12 +36,14 @@ import { Switch } from "@/components/ui/switch";
 import { ALL_ASSETS, assignSelected, filterAssets, imageOwner, MAIN_CAST_ID, ownerCounts, UNCLASSIFIED } from "@/lib/cast-assets";
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { cn } from "@/lib/utils";
-import type { DraftImage } from "@/lib/validation/character";
+import { newDraftId, type DraftImage } from "@/lib/validation/character";
 import { AiImageOverlay } from "./ai-image-overlay";
 import { AiLibraryDialog } from "./ai-library-dialog";
 import { pruneSelection, removeSelected, selectionState, setSelectedHidden, toggleAll, toggleSelection } from "./asset-selection";
 import { UploadSourceDialog } from "./asset-upload-dialog";
 import { ConfirmDialog } from "./confirm-dialog";
+import { FilenameDialog } from "./filename-dialog";
+import { availableUploads, type DeviceUpload } from "./filename-suggestions";
 import { EmotionDrawer } from "./emotion-drawer";
 import { InfoTip, RequiredMark } from "./field";
 import { appendImages, moveImage, promoteToMain, replaceImageUrl } from "./main-image";
@@ -77,7 +79,10 @@ export function AssetTab({
   problems,
   imageConfig,
   characterId,
-}: TabProps & { imageConfig: EditorImageConfig; characterId?: string }) {
+  uploads,
+  onUpload,
+}: TabProps & { imageConfig: EditorImageConfig; characterId?: string; uploads: DeviceUpload[]; onUpload: (file: DeviceUpload) => void }) {
+  const [suggesting, setSuggesting] = useState(false);
   const addFileRef = useRef<HTMLInputElement>(null);
   const replaceFileRef = useRef<HTMLInputElement>(null);
   const [target, setTarget] = useState<Target>({ kind: "add" });
@@ -96,6 +101,7 @@ export function AssetTab({
   const [query, setQuery] = useState("");
 
   const images = draft.images;
+  const candidates = availableUploads(images, uploads);
   // 인물 카드가 있는 작품만 인물 분류를 쓴다 (이름이 있는 카드).
   const cast = useMemo(() => draft.cast.filter((m) => m.name.trim()), [draft.cast]);
   const castIds = useMemo(() => new Set(cast.map((m) => m.id)), [cast]);
@@ -164,9 +170,12 @@ export function AssetTab({
     setProgress({ done: 0, total: batch.length });
     for (const [i, file] of batch.entries()) {
       try {
-        append([{ url: await uploadImage(file), emotion: "" }]);
+        const url = await uploadImage(file);
+        const id = newDraftId();
+        update(d => ({ images: appendImages(d.images, [{ id, url, emotion: "" }]).images }));
+        onUpload({ id, url, filename: file.name });
       } catch (error) {
-        toast.error(`${file.name}: ${error instanceof Error ? error.message : "이미지를 올리지 못했어요"}`);
+        toast.error(`${i + 1}번째 그림 · ${error instanceof Error ? error.message : "이미지를 올리지 못했어요"}`);
       }
       setProgress({ done: i + 1, total: batch.length });
     }
@@ -328,7 +337,7 @@ export function AssetTab({
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <Button type="button" variant="outline" disabled={busy} onClick={() => openAdd("source")} className="h-12 text-sm">
+        <Button id="transfer-asset" type="button" variant="outline" disabled={busy} onClick={() => openAdd("source")} className="h-12 text-sm">
           {progress ? <Loader2 className="animate-spin" /> : <Plus />}
           {progress ? `업로드 중 ${progress.done}/${progress.total}` : "업로드"}
         </Button>
@@ -336,6 +345,13 @@ export function AssetTab({
           <Sparkles /> AI 생성
         </Button>
       </div>
+
+      {candidates.length > 0 && (
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setSuggesting(true)}>
+          파일명으로 상황 채우기 · {candidates.length}장
+        </Button>
+      )}
+      {suggesting && <FilenameDialog images={images} uploads={candidates} update={update} onClose={() => setSuggesting(false)} />}
 
       <div className="flex items-center justify-between gap-2">
         <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-muted-foreground">

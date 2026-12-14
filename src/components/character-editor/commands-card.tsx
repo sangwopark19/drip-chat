@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CommandList, commandOptions } from "@/components/chat/command-palette";
 import { commandNameProblem, CREATOR_COMMAND_LIMITS, creatorCommands, normalizeCommandName, publicCommands } from "@/lib/chat-commands";
+import { FORMAT_LABEL, REPLY_FORMATS, commandFormat } from "@/lib/reply-layout";
 import { cn } from "@/lib/utils";
 import { newDraftId, type DraftCommand } from "@/lib/validation/character";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -61,7 +62,7 @@ export function CommandsCard({ draft, update, problems }: TabProps) {
   }
 
   return (
-    <div className="flex flex-col gap-4 rounded-2xl border border-border bg-card/60 p-4">
+    <div id="transfer-command" tabIndex={-1} className="flex flex-col gap-4 rounded-2xl border border-border bg-card/60 p-4">
       <Field
         label="단축어"
         info={INFO}
@@ -172,6 +173,22 @@ export function CommandsCard({ draft, update, problems }: TabProps) {
                 </div>
 
                 <div className="flex flex-col gap-1.5">
+                  <label className="flex items-center gap-3 text-sm">
+                    출력 양식
+                    <select
+                      value={c.format ?? "chat"}
+                      onChange={(e) => patch(c.id, { format: commandFormat(e.target.value) })}
+                      className="min-h-10 rounded-lg border border-border bg-background px-3"
+                    >
+                      {REPLY_FORMATS.map((f) => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
+                    </select>
+                  </label>
+                  {c.format && c.format !== "chat" && (
+                    <p className="mb-2 text-xs leading-relaxed text-muted-foreground">
+                      {c.format === "board" ? "게시글과 SNS를 제목·본문·댓글로 나눠요." : c.format === "messenger" ? "보낸 사람과 내용을 한 줄씩 보여 줘요." : "일기·편지에 표와 인용문을 쓸 수 있어요."}
+                      {" "}인용문은 말풍선이나 음성으로 바꾸지 않아요. 양식이 맞지 않으면 문서로 보여 줘요.
+                    </p>
+                  )}
                   <label htmlFor={`command-instruction-${c.id}`} className="text-xs font-medium">
                     AI 지시 <span className="text-primary">*</span>{" "}
                     <span className="font-normal text-muted-foreground">(독자에게 보이지 않아요)</span>

@@ -1,3 +1,4 @@
+import type { VoiceChoice } from "@/lib/voices";
 import type { UIMessage } from "ai";
 import type { CastMember, CharacterChatSettings, CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
 import type { ResolvedSpeaker } from "@/lib/cast-format";
@@ -24,6 +25,8 @@ export type RoomState = {
   imagesEnabled: boolean;
   /** 멀티 이미지: 끄면 답변 본문 이미지는 첫 장만 보여준다 */
   multiImage: boolean;
+  statusTop: boolean;
+  voice: VoiceChoice;
   autoImage: boolean;
   /** 성인 장면 모드의 본문 장면 이미지 (답변 중 이미지 자리에 확인 없이 그린다) */
   inlineImages: boolean;
@@ -71,6 +74,7 @@ export type ChatCharacter = {
 };
 
 export type MessageExtras = {
+  layouts?: import("@/lib/reply-layout").ReplyLayouts;
   attachments: MessageAttachment[];
   rating?: "like" | "dislike";
   /**
@@ -111,7 +115,7 @@ export type UserNoteItem = {
 export type ChatViewProps = {
   room: RoomState;
   character: ChatCharacter;
-  scenario: StartingScenario | null;
+  scenario: Pick<StartingScenario, "date" | "location" | "replySuggestions"> | null;
   /** speaker: 시작 설정이 정한 첫 대사 화자 (인물 카드). 없으면 캐릭터 본인의 말풍선이다 */
   opening: { situation: string; firstMessage: string; playGuide: string; speaker?: ResolvedSpeaker };
   initialMessages: ChatUIMessage[];

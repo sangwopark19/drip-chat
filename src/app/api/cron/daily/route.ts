@@ -18,6 +18,7 @@ import { pruneAnalytics } from "@/lib/analytics/retention";
 import { recoverStaleFirstPayOrders } from "@/lib/payments";
 import { pruneRateLimits } from "@/lib/rate-limit";
 import { purgeStorageDeletions } from "@/lib/storage-cleanup";
+import { recoverExpiredSpeech } from "@/lib/chat/speech";
 import { purgeWithdrawnAccounts } from "@/lib/withdrawal";
 
 export const maxDuration = 300;
@@ -132,6 +133,10 @@ export async function GET(req: Request) {
     console.error("[cron] 자동 충전 카드 정리 실패", err);
     return null;
   });
+  const speechRefunds = await recoverExpiredSpeech().catch((err: unknown) => {
+    console.error("[cron] 중단된 음성 합성 환불 실패", err);
+    return null;
+  });
   // 탈퇴 계정·지운 대화방·삭제하거나 바꾼 이미지의 저장소 파일을 지운다. 아직 다른 곳이 쓰는 파일은 남기고, 실패하면 다음 날 다시 지운다 (lib/storage-cleanup.ts).
   const storageFiles = await purgeStorageDeletions().catch((err: unknown) => {
     console.error("[cron] 저장소 파일 정리 실패", err);
@@ -144,5 +149,5 @@ export async function GET(req: Request) {
     return null;
   });
 
-  return Response.json({ ok: true, day: yesterday, expiredUsers, paidExpiry, earnings, gradeChecks, adultReminders, founding, creatorGrants: creatorGrantsResult, club, withdrawals, analytics, firstPayRecovered, billingCardsPurged, storageFiles, prices });
+  return Response.json({ ok: true, day: yesterday, expiredUsers, paidExpiry, earnings, gradeChecks, adultReminders, founding, creatorGrants: creatorGrantsResult, club, withdrawals, analytics, firstPayRecovered, billingCardsPurged, speechRefunds, storageFiles, prices });
 }

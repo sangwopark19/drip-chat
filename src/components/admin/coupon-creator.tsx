@@ -62,7 +62,7 @@ export function CouponCreator() {
           <Plus /> 쿠폰 만들기
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>새 쿠폰</DialogTitle>
           <DialogDescription>사용자당 한 번만 쓸 수 있고, 보상은 보너스 {POINT_NAME}으로 지급돼요.</DialogDescription>
@@ -137,7 +137,7 @@ export function CouponCreator() {
                 min={1}
                 value={form.expiresDays}
                 onChange={(e) => set("expiresDays", e.target.value)}
-                placeholder="비우면 만료 없음"
+                placeholder={form.kind === "charge_double" ? "비우면 30일" : "비우면 만료 없음"}
               />
             </div>
             <div className="flex flex-col gap-1.5">

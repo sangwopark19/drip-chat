@@ -2,7 +2,7 @@ import "server-only";
 import { and, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { couponRedemptions, coupons } from "@/db/schema";
-import { grantPoints, type Executor } from "@/lib/points";
+import type { Executor } from "@/lib/points";
 
 /*
  * 충전 2배 쿠폰(coupons.kind = charge_double). 기획: drip-chat-planning 30_planning/36_크리스마스_신년_캠페인 §5.2,
@@ -43,8 +43,8 @@ export async function pendingChargeGift(userId: string, now = new Date(), execut
     .select({ code: coupons.code, title: coupons.title, maxBonus: coupons.maxBonus, bonusDays: coupons.bonusExpiresDays, endsAt: coupons.endsAt })
     .from(couponRedemptions)
     .innerJoin(coupons, eq(coupons.code, couponRedemptions.code))
-    .where(and(eq(couponRedemptions.userId, userId), isNull(couponRedemptions.usedAt), validAt(now)))
-    .orderBy(couponRedemptions.createdAt)
+    .where(and(eq(couponRedemptions.userId, userId), isNull(couponRedemptions.usedAt), lte(couponRedemptions.createdAt, now), validAt(now)))
+    .orderBy(couponRedemptions.createdAt, couponRedemptions.code)
     .limit(1);
   return row ? { ...row, bonusDays: row.bonusDays ?? CHARGE_GIFT_DEFAULT_DAYS } : null;
 }
@@ -55,16 +55,15 @@ export function chargeGiftAmount(gift: Pick<ChargeGift, "maxBonus">, baseAmount:
 }
 
 /**
- * 결제 확정 트랜잭션 안에서 부른다. 쓸 수 있는 쿠폰이 있으면 조건부 UPDATE로 '씀'을 먼저 차지한 뒤 보너스를 넣는다.
+ * 결제 확정 트랜잭션 안에서 부른다. 쓸 수 있는 쿠폰이 있으면 조건부 UPDATE로 '씀'을 먼저 차지한다. 호출자가 같은 트랜잭션에서 기본 충전과 선물을 지급한다.
  * validAt: 쿠폰 기간을 볼 때(보통 주문을 만든 때). 같은 계정의 결제 두 건이 동시에 확정돼도 UPDATE ... WHERE used_at IS NULL 이 한 건만 통과한다.
- * real이 아니면(테스트 결제) 기본 크라운처럼 개발용으로 넣는다.
  */
-export async function applyChargeGift(
+export async function claimChargeGift(
   tx: Executor,
-  input: { userId: string; orderId: string; baseAmount: number; real: boolean; validAt?: Date },
+  input: { userId: string; orderId: string; baseAmount: number; validAt: Date },
 ): Promise<{ title: string; amount: number; bonusDays: number } | null> {
   const now = new Date();
-  const gift = await pendingChargeGift(input.userId, input.validAt ?? now, tx);
+  const gift = await pendingChargeGift(input.userId, input.validAt, tx);
   if (!gift) return null;
   const amount = chargeGiftAmount(gift, input.baseAmount);
   if (amount <= 0) return null;
@@ -74,14 +73,6 @@ export async function applyChargeGift(
     .where(and(eq(couponRedemptions.code, gift.code), eq(couponRedemptions.userId, input.userId), isNull(couponRedemptions.usedAt)))
     .returning({ code: couponRedemptions.code });
   if (!claimed) return null;
-  await grantPoints(
-    input.userId,
-    amount,
-    "coupon",
-    `${gift.title} (충전 2배)`,
-    { kind: input.real ? "bonus" : "dev", expiresInDays: gift.bonusDays, rewardOrderId: input.orderId },
-    tx,
-  );
   return { title: gift.title, amount, bonusDays: gift.bonusDays };
 }
 
@@ -92,7 +83,7 @@ export async function chargeGiftStats(codes: string[]) {
     .select({
       code: couponRedemptions.code,
       used: sql<number>`count(${couponRedemptions.usedAt})::int`,
-      bonus: sql<number>`coalesce(sum(${couponRedemptions.bonus}), 0)::int`,
+      bonus: sql`coalesce(sum(${couponRedemptions.bonus}), 0)`.mapWith(Number),
     })
     .from(couponRedemptions)
     .where(sql`${couponRedemptions.code} in ${codes}`)

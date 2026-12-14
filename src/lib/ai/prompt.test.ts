@@ -21,6 +21,19 @@ import { CHARACTERS } from "../../../scripts/seed-data";
 
 const LORE = "도서관 3층 열람실은 밤 10시에 문을 닫는다.";
 
+it("문서형 단축어는 상태 태그를 유지하되 일반 대화와 소설의 서술·화자 규칙을 요구하지 않는다", () => {
+  for (const replyFormat of ["board", "messenger", "document"] as const) {
+    for (const storyMode of [false, true]) {
+      const prompt = buildSystemPrompt({
+        character: { ...character, systemTemplate: "roleplay" }, storyMode, replyFormat, adultLevel: null, replyChars: 1700,
+      });
+      assert.match(prompt, /단축어 결과만/);
+      assert.match(prompt, /<status/);
+      assert.doesNotMatch(prompt, /대사 앞에는|대화 롤플레이|둘째 줄부터 소설|분량을 채운다/);
+    }
+  }
+});
+
 const character: PromptCharacter = {
   name: "서하",
   description: "{{user}}의 오랜 친구",
@@ -520,4 +533,18 @@ describe("상세 정보", () => {
     assert.ok(system.includes("- 성별: 남성\n- 나이: 27\n- 성격: 차분함"));
     assert.doesNotMatch(system, /좋아하는 것|홍차|키:|185cm/);
   });
+});
+
+it("대화의 짧은 두 단계는 분량 외에도 묘사 범위를 구분하고, 사칭을 켜면 이용자 역할을 허용한다", () => {
+  const render = (multiplier: number, protectPlayerTurn: boolean) => {
+    const messages = withFormatReminder([{ role: "user", content: "가만히 서 있는다." }], [], {
+      dialogueMultiplier: multiplier, shortReply: multiplier < 1, replyChars: multiplier === 0.5 ? 850 : 1300,
+      protectPlayerTurn, characterPrompt: "답변은 300자 이내",
+    });
+    return messages.map(m => m.content).join("\n");
+  };
+  assert.match(render(0.5, true), /300자 이내.*침묵을 발화로 바꾸지.*한두 문장/);
+  assert.match(render(0.75, true), /300자 이내.*짧은 한 장면/);
+  assert.doesNotMatch(render(1, false), /아주 짧은|짧은 한 장면|침묵을 발화로 바꾸지/);
+  assert.doesNotMatch(render(0.5, false), /침묵을 발화로 바꾸지/);
 });

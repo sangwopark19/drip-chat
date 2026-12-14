@@ -5,7 +5,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { banners, coupons, homeSections, notices } from "@/db/schema";
-import { COUPON_KINDS } from "@/lib/coupon-gifts";
+import { CHARGE_GIFT_DEFAULT_DAYS, COUPON_KINDS } from "@/lib/coupon-gifts";
 import { isSeedImagePath } from "@/lib/seed-images";
 import { normalizeTag } from "@/lib/validation/character";
 import { currentAdmin, firstIssue, NOT_ADMIN } from "./admin-guard";
@@ -227,7 +227,7 @@ const couponSchema = z
   .refine((v) => v.kind !== "grant" || v.reward >= 1, "보상은 1 이상이어야 해요")
   // 충전 2배는 기간 안의 충전에만 붙으므로 끝나는 때가 있어야 한다.
   .refine((v) => v.kind !== "charge_double" || Boolean(v.endsAt), "충전 2배 쿠폰은 종료 시각을 넣어야 해요")
-  .transform((v) => (v.kind === "charge_double" ? { ...v, reward: 0 } : { ...v, maxBonus: null }));
+  .transform((v) => (v.kind === "charge_double" ? { ...v, reward: 0, bonusExpiresDays: v.bonusExpiresDays ?? CHARGE_GIFT_DEFAULT_DAYS } : { ...v, maxBonus: null }));
 
 export async function createCoupon(input: z.input<typeof couponSchema>): Promise<ActionResult<{ code: string }>> {
   if (!(await currentAdmin())) return fail(NOT_ADMIN);

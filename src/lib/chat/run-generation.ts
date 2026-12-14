@@ -128,7 +128,8 @@ export function runGeneration(opts: {
           const receipt = await opts.save(tx, text, end);
           if (receipt) settled.receipt = receipt;
         };
-        if (await finishGeneration(generation.id, { status, text, refunded: false }, save, endEvent)) {
+        const layout = generation.layout && (status === "stopped" || end.truncated) ? { ...generation.layout, incomplete: true } : generation.layout;
+        if (await finishGeneration(generation.id, { status, text, refunded: false, layout }, save, endEvent)) {
           return { ...extra, ...settled, status, text, saved: true, refunded: false, note: stoppedNote ?? "" };
         }
         // 이미 다른 곳에서 끝난 것으로 정리됐다 (서버가 죽은 것으로 판단됨). 저장하지 못했으니 돌려준다.

@@ -5,7 +5,8 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { couponRedemptions, coupons, notifications, orders, pointLots, pointTransactions, user } from "@/db/schema";
-import { getWallet, spendPoints } from "@/lib/points";
+import { orderRefundDetails } from "@/lib/order-refunds";
+import { getWallet, refundPoints, spendPoints } from "@/lib/points";
 import { revokeOrderRewards } from "@/lib/refund-entitlements";
 import { chargeGiftAmount, chargeGiftStats, pendingChargeGift } from "./coupon-gifts";
 import { fulfillOrder } from "./payments";
@@ -50,8 +51,8 @@ async function newCoupon(opts: { startsAt?: Date; endsAt?: Date; maxBonus?: numb
   return code;
 }
 
-async function register(code: string, userId: string) {
-  await db.insert(couponRedemptions).values({ code, userId });
+async function register(code: string, userId: string, createdAt?: Date) {
+  await db.insert(couponRedemptions).values({ code, userId, createdAt });
   await db.update(coupons).set({ redeemedCount: 1 }).where(eq(coupons.code, code));
 }
 
@@ -81,7 +82,7 @@ describe("충전 2배 쿠폰", () => {
   test("기간은 시작 시각부터 끝 시각 직전까지다", async () => {
     const id = await newUser();
     const code = await newCoupon({ startsAt: KST("2026-12-24T00:00:00"), endsAt: KST("2027-01-04T00:00:00") });
-    await register(code, id);
+    await register(code, id, KST("2026-12-24T00:00:00"));
     assert.equal(await pendingChargeGift(id, KST("2026-12-23T23:59:59")), null);
     assert.equal((await pendingChargeGift(id, KST("2026-12-24T00:00:00")))?.code, code);
     assert.equal((await pendingChargeGift(id, KST("2027-01-03T23:59:59")))?.code, code);
@@ -125,7 +126,9 @@ describe("충전 2배 쿠폰", () => {
     assert.equal(lot.orderId, null, "선물은 결제 묶음이 아니라 보상 묶음이다");
     assert.ok(lot.expiresAt && Math.abs(lot.expiresAt.getTime() - (Date.now() + 30 * DAY)) < 60_000, "30일 뒤 만료");
     const [order] = await db.select().from(orders).where(eq(orders.id, first));
-    assert.equal(order.bonusAmount, 50_000);
+    assert.equal(order.bonusAmount, 0, "25% 상한 계산용 상품·스텝업 보너스에는 선물을 넣지 않는다");
+    const { rewards } = (await orderRefundDetails(first))!;
+    assert.deepEqual([rewards.invite, rewards.gift, rewards.giftLeft], [0, 50_000, 50_000]);
     const [row] = await db.select().from(couponRedemptions).where(and(eq(couponRedemptions.code, code), eq(couponRedemptions.userId, id)));
     assert.deepEqual([row.orderId, row.bonus, Boolean(row.usedAt)], [first, 50_000, true]);
     const [tx] = await db
@@ -150,12 +153,27 @@ describe("충전 2배 쿠폰", () => {
     assert.deepEqual(await byOrder(order), { base: 30_000, productBonus: 0, gift: 20_000, giftKind: "bonus" });
   });
 
+  test("등록 전에 시작한 주문은 선물을 쓰지 않고 다음 충전에 남긴다", async () => {
+    const id = await newUser();
+    const early = await pendingCharge(id, "drip-1000", 1_000);
+    await db.update(orders).set({ createdAt: new Date(Date.now() - 60_000) }).where(eq(orders.id, early));
+    const code = await newCoupon();
+    await register(code, id);
+    await fulfillOrder(early);
+    assert.equal((await byOrder(early)).gift, 0);
+    assert.equal((await pendingChargeGift(id))?.code, code);
+  });
+
   test("두 결제가 함께 확정돼도 선물은 한 번만 붙는다", async () => {
     const id = await newUser();
     await register(await newCoupon(), id);
     const a = await pendingCharge(id, "drip-10000", 10_000);
     const b = await pendingCharge(id, "drip-10000", 10_000);
-    await Promise.all([fulfillOrder(a), fulfillOrder(b)]);
+    await db.update(orders).set({ orderName: "크라운 10,000 (+선물 10,000)" }).where(eq(orders.userId, id));
+    const results = await Promise.all([fulfillOrder(a), fulfillOrder(b)]);
+    assert.equal(results.filter((r) => r?.orderName.includes("+선물")).length, 1);
+    const notes = await db.select().from(notifications).where(and(eq(notifications.userId, id), eq(notifications.type, "system")));
+    assert.equal(notes.filter((n) => n.body?.includes("+선물")).length, 1);
     const both = [await byOrder(a), await byOrder(b)];
     assert.equal(both.reduce((s, o) => s + o.gift, 0), 10_000, "선물은 한 건에만");
     assert.equal(both.reduce((s, o) => s + o.productBonus, 0), 600, "다른 한 건은 상품 보너스");
@@ -164,7 +182,7 @@ describe("충전 2배 쿠폰", () => {
 
   test("끝나기 전에 만든 주문은 끝난 뒤 확정돼도 선물을 받고, 시작 전에 만든 주문은 받지 않는다", async () => {
     const id = await newUser();
-    await register(await newCoupon({ startsAt: new Date(Date.now() - 2 * DAY), endsAt: new Date(Date.now() - 60_000) }), id);
+    await register(await newCoupon({ startsAt: new Date(Date.now() - 2 * DAY), endsAt: new Date(Date.now() - 60_000) }), id, new Date(Date.now() - DAY));
     const late = await pendingCharge(id, "drip-1000", 1_000);
     await db.update(orders).set({ createdAt: new Date(Date.now() - 120_000) }).where(eq(orders.id, late));
     await fulfillOrder(late);
@@ -206,5 +224,21 @@ describe("충전 2배 쿠폰", () => {
       .from(pointTransactions)
       .where(and(eq(pointTransactions.userId, id), eq(pointTransactions.type, "order_refund")));
     assert.equal(clawback.amount, -(10_000 - spentFromGift));
+    assert.match(clawback.description, /충전 2배/);
+  });
+
+  test("뒤늦은 사용 취소는 부분 환불 때만 선물을 복구한다", async () => {
+    for (const full of [false, true]) {
+      const id = await newUser();
+      await register(await newCoupon(), id);
+      const orderId = await pendingCharge(id, "drip-1000", 1_000);
+      await fulfillOrder(orderId);
+      const spent = await spendPoints(id, 300, "image", "생성");
+      const refundedAmount = full ? 1_000 : 500;
+      const [order] = await db.update(orders).set({ status: full ? "canceled" : "paid", refundedAmount }).where(eq(orders.id, orderId)).returning();
+      await db.transaction((tx) => revokeOrderRewards(tx, order, refundedAmount));
+      await refundPoints(id, spent, "생성 실패");
+      assert.equal((await giftLots(id))[0].remaining, full ? 0 : 1_000);
+    }
   });
 });

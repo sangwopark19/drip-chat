@@ -69,11 +69,15 @@ export const coverImageUrl = sql<string | null>`case
   when ${characters.coverImage} <> '' and not (${characters.images} @> jsonb_build_array(jsonb_build_object('url', ${characters.coverImage}, 'hidden', true)))
   then ${characters.coverImage} else ${faceImageUrl} end`;
 
+/** 기존 작품의 공개 소개도 편집기가 합치는 순서로 읽는다. 요약은 조회·검색에 쓰지 않는다. */
+export const publicDescription = sql<string>`concat_ws(chr(10) || chr(10),
+  nullif(trim(${characters.description}), ''), nullif(trim(${characters.details}->>'info'), ''))`;
+
 /** 카드 데이터 select 컬럼 (characters ⨝ user) */
 export const cardColumns = {
   id: characters.id,
   name: characters.name,
-  description: characters.description,
+  description: publicDescription,
   tagline: characters.tagline,
   imageUrl: coverImageUrl,
   chatCount: characters.chatCount,
@@ -202,6 +206,7 @@ export type ListOptions = {
   exclusiveOnly?: boolean;
   /** 신작 런칭 부스트 기간(characters.boost_until)인 캐릭터만 */
   boostedOnly?: boolean;
+  contestBoostIds?: string[];
   adultOnly?: boolean;
   query?: string;
   /** 최근 N일 안에 공개된 캐릭터만 */
@@ -220,7 +225,10 @@ export async function listCharacters(opts: ListOptions): Promise<CharacterCardDa
   if (opts.creatorId) where.push(eq(characters.creatorId, opts.creatorId));
   if (opts.officialOnly) where.push(eq(characters.isOfficial, true));
   if (opts.exclusiveOnly) where.push(eq(characters.isExclusive, true));
-  if (opts.boostedOnly) where.push(gt(characters.boostUntil, new Date()));
+  if (opts.boostedOnly) {
+    const regular = gt(characters.boostUntil, new Date());
+    where.push(opts.contestBoostIds?.length ? or(regular, inArray(characters.id, opts.contestBoostIds)) : regular);
+  }
   if (opts.adultOnly) where.push(eq(characters.isAdult, true));
   if (opts.publishedWithinDays) {
     where.push(gte(characters.publishedAt, new Date(Date.now() - opts.publishedWithinDays * 86_400_000)));
@@ -237,7 +245,7 @@ export async function listCharacters(opts: ListOptions): Promise<CharacterCardDa
       or(
         ilike(characters.name, pattern),
         ilike(characters.tagline, pattern),
-        ilike(characters.description, pattern),
+        ilike(publicDescription, pattern),
         inArray(
           characters.id,
           db

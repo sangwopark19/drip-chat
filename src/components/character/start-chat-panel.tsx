@@ -5,6 +5,7 @@ import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { Check, ChevronDown, MessageCircle, Plus, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { RecommendedPersonas, type Reader } from "./recommended-personas";
 import { startChat } from "@/app/(main)/chat/actions";
 import { ReplySegments } from "@/components/chat/reply-segments";
 import type { publicScene } from "@/lib/opening-scene";
@@ -24,6 +25,7 @@ export type ScenarioCardData = {
   meta: string;
   /** 첫 상황(없으면 첫 대사) 앞부분 */
   preview: string;
+  recommendedPersonas?: { name: string; description: string }[];
 };
 
 type StartState = {
@@ -56,7 +58,7 @@ export function StartChatProvider({
 }
 
 /** 시작 설정 카드. 둘 이상이면 고를 수 있고, 하나면 그 설정의 요약만 보여 준다 */
-export function ScenarioPicker({ cards, personaHint }: { cards: ScenarioCardData[]; personaHint?: "male" | "female" | null }) {
+export function ScenarioPicker({ cards, personaHint, compact, reader }: { reader?: Reader; cards: ScenarioCardData[]; compact?: boolean; personaHint?: "male" | "female" | null }) {
   const { index, setIndex, roomIndexes } = useStart();
   const headingId = useId();
   const listRef = useRef<HTMLDivElement>(null);
@@ -85,7 +87,7 @@ export function ScenarioPicker({ cards, personaHint }: { cards: ScenarioCardData
         aria-labelledby={many ? headingId : undefined}
         className={cn(
           "-mx-4 flex snap-x gap-2.5 overflow-x-auto scroll-px-4 px-4 pb-1 scrollbar-none sm:-mx-6 sm:scroll-px-6 sm:px-6",
-          "lg:mx-0 lg:grid lg:overflow-visible lg:px-0 lg:pb-0",
+          compact ? "sm:-mx-4 sm:scroll-px-4 sm:px-4" : "lg:mx-0 lg:grid lg:overflow-visible lg:px-0 lg:pb-0",
           cards.length === 2 ? "lg:grid-cols-2" : cards.length >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-1",
         )}
       >
@@ -96,10 +98,15 @@ export function ScenarioPicker({ cards, personaHint }: { cards: ScenarioCardData
             selected={i === index}
             ongoing={roomIndexes.includes(i)}
             onSelect={many ? () => setIndex(i) : undefined}
+            compact={compact}
             fill={!many}
           />
         ))}
       </div>
+      {!!cards[index]?.recommendedPersonas?.length && (
+        <RecommendedPersonas key={cards[index].id} scene={cards[index].id} items={cards[index].recommendedPersonas!}
+          reader={initialIndex === index ? reader : reader && { ...reader, resume: undefined }} />
+      )}
       {personaHint && (
         <p className="flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/[0.06] px-3 py-2.5 text-xs leading-relaxed text-foreground/90">
           <UserRound aria-hidden className="mt-px size-3.5 shrink-0 text-primary" />
@@ -123,6 +130,7 @@ function ScenarioCard({
   ongoing,
   onSelect,
   fill,
+  compact,
 }: {
   card: ScenarioCardData;
   selected: boolean;
@@ -131,6 +139,7 @@ function ScenarioCard({
   onSelect?: () => void;
   /** 하나뿐이라 줄 전체를 쓴다 */
   fill: boolean;
+  compact?: boolean;
 }) {
   const body = (
     <>
@@ -153,7 +162,7 @@ function ScenarioCard({
       {card.preview && <span className="line-clamp-2 text-xs leading-relaxed text-foreground/75">{card.preview}</span>}
     </>
   );
-  const base = "flex min-w-0 shrink-0 snap-start flex-col gap-1 rounded-2xl border p-3.5 text-left lg:w-auto";
+  const base = cn("flex min-w-0 shrink-0 snap-start flex-col gap-1 rounded-2xl border p-3.5 text-left", !compact && "lg:w-auto");
   if (!onSelect) return <div className={cn(base, "border-border/70 bg-card", fill ? "w-full" : "w-[78%] sm:w-[240px]")}>{body}</div>;
   return (
     <button
@@ -265,7 +274,12 @@ export function ScenarioScene({ scenarios }: { scenarios: ReturnType<typeof publ
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
+    // 접힌 상자의 크기는 그대로여도 늦게 불러온 에셋 때문에 내용이 길어질 수 있다.
+    el.addEventListener("load", measure, true);
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("load", measure, true);
+    };
   }, [index]);
 
   if (!scenario) return null;

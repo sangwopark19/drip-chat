@@ -45,6 +45,8 @@ function blockText(b: MdBlock): string {
     case "paragraph":
     case "heading":
       return inlineText(b.children);
+    case "list":
+      return b.items.map(inlineText).join("");
     case "quote":
       return b.children.map(blockText).join("");
     case "code":

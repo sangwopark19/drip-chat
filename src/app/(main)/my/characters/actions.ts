@@ -59,6 +59,8 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
         creatorId: current.id,
         name,
         description: src.description,
+        aiSummary: src.aiSummary,
+        introDesign: src.introDesign,
         tagline: src.tagline,
         coverImage: src.coverImage,
         systemTemplate: src.systemTemplate,
@@ -90,7 +92,7 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
       .from(characterTags)
       .where(eq(characterTags.characterId, id));
     if (tagLinks.length) {
-      await tx.insert(characterTags).values(tagLinks.map((t) => ({ ...t, characterId: row.id })));
+      await tx.insert(characterTags).values(tagLinks.map((t) => ({ ...t, characterId: row.id, taggedAt: new Date() })));
     }
     return row.id;
   });

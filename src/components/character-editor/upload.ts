@@ -85,7 +85,8 @@ export async function uploadImage(file: File): Promise<string> {
   const precheck = imageFileError(prepared);
   if (precheck) throw new Error(precheck);
   const form = new FormData();
-  form.append("file", prepared);
+  // 원본 파일명은 기기 안에서만 상황 후보로 쓴다. 저장소 키는 서버에서 MIME 유형으로 만든다.
+  form.append("file", prepared, "image." + prepared.type.split("/")[1]);
   const res = await fetch("/api/upload", { method: "POST", body: form });
   const data = (await res.json().catch(() => ({}))) as { url?: unknown; error?: unknown };
   if (!res.ok || typeof data.url !== "string") {

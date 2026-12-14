@@ -18,6 +18,7 @@ import {
   type KeywordBook,
 } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { saveCharacterTags } from "@/lib/contest-entries";
 import { checkBadges } from "@/lib/badges";
 import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
 import { refreshCreatorGrade } from "@/lib/creator";
@@ -48,6 +49,7 @@ import {
   type DraftProblem,
 } from "@/lib/validation/character";
 import { contentVersion } from "./new/editor-data";
+import { publicAssetText, storedIntroduction } from "@/lib/intro-design";
 import { comparableDraft, storedCast, storedChatSettings, storedDetails, storedImages, storedKeywordBooks, storedScenarios } from "./stored-draft";
 
 const uuid = z.uuid();
@@ -234,8 +236,9 @@ export async function saveCharacter(
   const scenarios = storedScenarios(draft.scenarios, draft.details);
   const values = {
     name: draft.name,
-    description: draft.description,
-    tagline: draft.tagline,
+    ...storedIntroduction(draft),
+    aiSummary: draft.aiSummary,
+    tagline: publicAssetText(draft.tagline, draft.images),
     coverImage: draft.coverImage,
     systemTemplate: draft.systemTemplate,
     systemPrompt: draft.systemPrompt,
@@ -312,21 +315,12 @@ export async function saveCharacter(
         version = await contentVersion(row, tx);
       }
 
-      // 태그는 이름 기준으로 공유하고, 캐릭터와의 연결은 매번 새로 만든다.
-      await tx.delete(characterTags).where(eq(characterTags.characterId, characterId));
-      if (draft.tags.length) {
-        await tx
-          .insert(tags)
-          .values(draft.tags.map((name) => ({ name })))
-          .onConflictDoNothing();
-        const rows = await tx.select({ id: tags.id, name: tags.name }).from(tags).where(inArray(tags.name, draft.tags));
-        const idByName = new Map(rows.map((r) => [r.name, r.id]));
-        const links = draft.tags.flatMap((name, sortOrder) => {
-          const tagId = idByName.get(name);
-          return tagId ? [{ characterId, tagId, sortOrder }] : [];
-        });
-        if (links.length) await tx.insert(characterTags).values(links);
-      }
+      await saveCharacterTags(tx, characterId, draft.tags, {
+        publishedAt,
+        public: publish && visibility === "public",
+        isExclusive: draft.isExclusive,
+        scenarioCount: scenarios.length,
+      }, now);
 
       // 수정 등록을 마치면 남아 있던 수정 초안은 반영된 것으로 본다.
       if (publish) {

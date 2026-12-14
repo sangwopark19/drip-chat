@@ -46,14 +46,16 @@ async function RefundDetail({ params }: Pick<PageProps<"/admin/orders/[id]">, "p
         <p className="mt-2 text-sm">
           원 결제 {won(order.amount)} · 누적 환불 {won(order.refundedAmount)} · 남은 결제 금액 {won(order.amount - order.refundedAmount)}
         </p>
-        {(rewards.fanStars > 0 || rewards.invite > 0) && (
+        {(rewards.fanStars > 0 || rewards.invite > 0 || rewards.gift > 0) && (
           <p className="mt-2 text-sm text-muted-foreground">
             이 결제로 준 보상:
             {rewards.fanStars > 0 &&
               ` 추천 제작자 팬 유입 ${rewards.fanStars.toLocaleString("ko-KR")}${STAR_NAME}(회수 ${rewards.fanRevoked.toLocaleString("ko-KR")})`}
             {rewards.invite > 0 &&
               ` 친구 초대 보상 ${rewards.invite.toLocaleString("ko-KR")}${POINT_NAME}(남은 ${rewards.inviteLeft.toLocaleString("ko-KR")})`}
-            . 환불하면 팬 유입은 환불 비율만큼, 친구 초대 보상은 전액 환불 때 남은 만큼 회수해요. 이미 교환한 {STAR_NAME}은 잔액이 음수가 될 수 있어요.
+            {rewards.gift > 0 &&
+              ` 충전 2배 선물 ${rewards.gift.toLocaleString("ko-KR")}${POINT_NAME}(남은 ${rewards.giftLeft.toLocaleString("ko-KR")})`}
+            . 환불하면 팬 유입은 환불 비율만큼, 친구 초대 보상과 충전 2배 선물은 전액 환불 때 남은 만큼 회수해요. 이미 교환한 {STAR_NAME}은 잔액이 음수가 될 수 있어요.
           </p>
         )}
         {buyer ? (

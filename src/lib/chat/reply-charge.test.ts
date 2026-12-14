@@ -50,6 +50,7 @@ async function settle(
     multiplier: number;
     thinking?: "low" | "mid" | "high";
     chars: number;
+    document?: boolean;
     usage?: { outputTokens: number; reasoningTokens: number };
     truncated?: boolean;
     bonusOnly?: boolean;
@@ -64,7 +65,8 @@ async function settle(
       multiplier: opts.multiplier,
       thinking: opts.thinking ?? "low",
       usage: opts.usage,
-      text: reply(opts.chars),
+      text: opts.document ? "- " + "가".repeat(opts.chars) : reply(opts.chars),
+      layout: opts.document ? { format: "document", incomplete: true } : undefined,
       truncated: opts.truncated ?? false,
       prepaid: { total: opts.base, spent },
       bonusOnly: opts.bonusOnly ?? false,
@@ -134,6 +136,14 @@ describe("답변 뒤 차감 정산", () => {
     const gemini = await settle(who, { base: 60, multiplier: 2, thinking: "high", chars: 2500, usage: used(1500, 700) });
     assert.deepEqual([gemini.receipt.output, gemini.receipt.reasoningTokens, gemini.receipt.thinking, gemini.cost], [8, 0, 0, 68]);
     assert.deepEqual((await ledger(who.userId)).at(1)?.description, "캐릭터 · 모델 · 출력 1,700토큰 · 생각 700토큰");
+  });
+
+  test("잘린 문서는 목록 기호를 빼고 화면에 보인 글자 수로 환불한다", async () => {
+    const who = await seed({ paid: 1000 });
+    for (const chars of [999, 1000]) {
+      const cut = await settle(who, { base: 60, multiplier: 1, chars, truncated: true, document: true });
+      assert.deepEqual([cut.receipt.chars, cut.receipt.refunded], [chars, chars < 1000 ? 60 : 0]);
+    }
   });
 
   test("잘린 답변은 추가 차감이 없고, 본문이 1,000자 미만이면 기본 차감도 같은 묶음으로 돌려준다", async () => {

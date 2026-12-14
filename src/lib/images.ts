@@ -157,9 +157,9 @@ export function tagPromptModel(id: string) {
  * 성인 장면 이미지를 그리면 안 되는 캐릭터인지. 성인 캐릭터로 등록됐어도 나이·설정에 미성년 표현이 있거나
  * 나이가 만 19세 미만으로 적혀 있으면 노골적 장면을 그리지 않는다 (오탐은 일반 장면 규칙으로 돌아갈 뿐이다).
  */
-export function looksUnderage(character: { description: string; systemPrompt?: string; details: CharacterDetails }) {
+export function looksUnderage(character: { description: string; aiSummary?: string | null; systemPrompt?: string; details: CharacterDetails }) {
   const { age = "", job = "", appearance = "" } = character.details;
-  if (MINOR_TERMS.test([age, job, appearance, character.description, character.systemPrompt ?? ""].join("\n"))) return true;
+  if (MINOR_TERMS.test([age, job, appearance, character.description, character.aiSummary, character.systemPrompt ?? ""].join("\n"))) return true;
   const years = age.match(/\d+/)?.[0];
   return years !== undefined && Number(years) < 19;
 }
@@ -285,6 +285,7 @@ export async function generateImages(input: GenerateImagesInput) {
   try {
     spent = await spendPoints(input.userId, unit * total, "image", input.description ?? `AI 이미지 ${total}장 · ${model.name}`, {
       paidOnly: true,
+      sceneImage: Boolean(input.roomId),
     });
   } catch (err) {
     await releaseRateLimit(quotaKey, total);

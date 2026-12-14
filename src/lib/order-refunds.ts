@@ -113,12 +113,12 @@ export async function orderRefundDetails(orderId: string) {
     .where(eq(orders.id, orderId));
   if (!detail) return null;
   const { order, buyer } = detail;
-  const [{ terms }, history, requests, [fan], [invite]] = await Promise.all([
+  const [{ terms }, history, requests, [fan], rewardLots] = await Promise.all([
     refundTerms(order, db),
     db.select().from(orderRefunds).where(eq(orderRefunds.orderId, orderId)).orderBy(desc(orderRefunds.createdAt)),
     // 회원이 앱에서 낸 환불 신청(최근 것부터). 열린 신청은 주문마다 하나다.
     db.select().from(refundRequests).where(eq(refundRequests.orderId, orderId)).orderBy(desc(refundRequests.createdAt)),
-    // 이 결제로 남에게 준 보상(환불 때 revokeOrderRewards가 회수한다)
+    // 이 결제로 지급한 보상(환불 때 revokeOrderRewards가 회수한다)
     db
       .select({
         granted: sql<number>`coalesce(sum(${starTransactions.amount}) filter (where ${starTransactions.amount} > 0), 0)::int`,
@@ -127,14 +127,21 @@ export async function orderRefundDetails(orderId: string) {
       .from(starTransactions)
       .where(and(eq(starTransactions.orderId, orderId), eq(starTransactions.type, "fan"))),
     db
-      .select({ granted: sql<number>`coalesce(sum(${pointLots.amount}), 0)::int`, left: sql<number>`coalesce(sum(${pointLots.remaining}), 0)::int` })
+      .select({ source: pointLots.source, granted: sql<number>`sum(${pointLots.amount})::int`, left: sql<number>`sum(${pointLots.remaining})::int` })
       .from(pointLots)
-      .where(eq(pointLots.rewardOrderId, orderId)),
+      .where(eq(pointLots.rewardOrderId, orderId))
+      .groupBy(pointLots.source),
   ]);
   // 환불할 수 있거나 결과를 기다리는 주문만 결제사 기록을 함께 보여 준다(조회가 안 되면 직접 확인 경로를 연다).
   const open = order.status === "paid" || history.some((r) => r.status === "pending");
   const gateway = open && !refundGatewayIssue(order) ? await checkGateway(order) : null;
-  const rewards = { fanStars: fan?.granted ?? 0, fanRevoked: fan?.revoked ?? 0, invite: invite?.granted ?? 0, inviteLeft: invite?.left ?? 0 };
+  const invite = rewardLots.find((lot) => lot.source === "referral");
+  const gift = rewardLots.find((lot) => lot.source === "coupon");
+  const rewards = {
+    fanStars: fan?.granted ?? 0, fanRevoked: fan?.revoked ?? 0,
+    invite: invite?.granted ?? 0, inviteLeft: invite?.left ?? 0,
+    gift: gift?.granted ?? 0, giftLeft: gift?.left ?? 0,
+  };
   return { order, buyer, terms, history, requests, gateway, rewards };
 }
 

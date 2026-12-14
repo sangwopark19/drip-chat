@@ -118,10 +118,12 @@ export async function POST(req: Request) {
   });
   const system = buildSystemPrompt({
     character,
+    replyFormat: shortcut.format,
     world,
     scenario,
     persona: { name: userName, description: "" },
     replyChars,
+    shortReply: !!shortcut.format || multiplier < 1,
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
     statusWindow,
     castPlacement: settings.castPlacement,
@@ -141,10 +143,13 @@ export async function POST(req: Request) {
     context,
     placement: contextPlacement(model.id),
     replyChars,
+    shortReply: !!shortcut.format || multiplier < 1,
     characterPrompt: character.systemPrompt,
     statusWindow,
     cast,
-    speakerMarkers: true,
+    speakerMarkers: !shortcut.format,
+    protectPlayerTurn: !shortcut.format,
+    dialogueMultiplier: shortcut.format ? undefined : multiplier,
   }).map((t) => ({ role: t.role, content: t.content }));
   // 일부 모델은 첫 메시지가 user여야 하므로 본 채팅(lib/chat/context.ts)과 같은 시작 신호를 넣는다.
   if (modelMessages[0]?.role === "assistant") modelMessages.unshift({ role: "user", content: "(대화를 시작합니다)" });
@@ -179,7 +184,7 @@ export async function POST(req: Request) {
     stream: toUIMessageStream({
       stream: result.stream,
       // 제작자에게 이번 답변에 적용한 로어북과 불러온 인물 카드(예산 때문에 빠진 인물 포함)를 보여 준다.
-      messageMetadata: ({ part }) => (part.type === "start" ? { lorebook: settings.loreTrace, cast: settings.castTrace } : undefined),
+      messageMetadata: ({ part }) => (part.type === "start" ? { format: shortcut.format, lorebook: settings.loreTrace, cast: settings.castTrace } : undefined),
       onError: (error) => {
         console.error("[characters/preview]", error);
         return "응답을 만들지 못했어요. 잠시 후 다시 시도해 주세요";

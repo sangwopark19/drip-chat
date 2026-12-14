@@ -148,13 +148,15 @@ export function affordableOutput(
   budget: number,
 ): { multiplier: OutputMultiplier; thinking: ThinkingEffort } {
   const efforts = THINKING_EFFORTS.map((t) => t.value).filter((_, i, all) => i <= all.indexOf(requested.thinking)).reverse();
-  const multipliers = OUTPUT_MULTIPLIERS.filter((m) => m <= requested.multiplier).reverse();
+  const multipliers = requested.multiplier < 1
+    ? [requested.multiplier]
+    : OUTPUT_MULTIPLIERS.filter((m) => m >= 1 && m <= requested.multiplier).reverse();
   for (const thinking of efforts) {
     for (const multiplier of multipliers) {
       if (replyExtraMax(model, multiplier, thinking).total <= Math.max(0, budget)) return { multiplier, thinking };
     }
   }
-  return { multiplier: OUTPUT_MULTIPLIERS[0], thinking: THINKING_EFFORTS[0].value };
+  return { multiplier: requested.multiplier < 1 ? requested.multiplier : 1, thinking: THINKING_EFFORTS[0].value };
 }
 
 export function messageCost(input: PricingInput) {
