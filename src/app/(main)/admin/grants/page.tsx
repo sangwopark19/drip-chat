@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { BulkGrantForm } from "@/components/admin/bulk-grant-form";
 import { BetaCreatorRecipientsForm } from "@/components/admin/beta-creator-recipients-form";
 import { formatDateTime } from "@/components/admin/format";
@@ -60,32 +61,22 @@ async function RecentGrants() {
 /** 이벤트 페이지에서 계정당 한 번 받는 혜택 (lib/events.ts). 승인 단계 없이 누르면 바로 지급되고, 여기서는 명단만 본다 */
 async function EventRewards() {
   await requireAdmin();
-  const reports = await eventRewardReport();
+  const reports = await eventRewardReport(0);
   if (reports.length === 0) return null;
   return (
-    <>
-      {reports.map((r) => (
-        <AdminSection
-          key={r.reward.id}
-          title={`이벤트 혜택 · ${r.reward.label}`}
-          description={`${r.event.title} 페이지에서 받은 계정 ${r.total.toLocaleString()} / ${r.reward.cap.toLocaleString()}. ${r.reward.amount.toLocaleString()}${POINT_NAME}씩, ${formatDateTime(r.reward.closesAt)}까지 받을 수 있어요.`}
-        >
-          <p className="text-sm text-muted-foreground">{r.byChoice.map((c) => `${c.label} ${c.count}`).join(" · ")}</p>
-          {r.recent.length === 0 ? (
-            <EmptyState>아직 받은 계정이 없어요.</EmptyState>
-          ) : (
-            <ul className="flex flex-col divide-y rounded-2xl border border-border/70 bg-card text-sm">
-              {r.recent.map((c) => (
-                <li key={c.userId} className="flex flex-col gap-0.5 px-4 py-2.5 sm:flex-row sm:items-center sm:gap-3">
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{formatDateTime(c.at)}</span>
-                  <span className="min-w-0 flex-1 break-words">{c.name ?? "탈퇴한 계정"}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{c.choice ?? "고른 항목 없음"}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </AdminSection>
-      ))}
-    </>
+    <AdminSection title="이벤트 혜택" description="이벤트 페이지에서 누르면 바로 들어가는 혜택이에요. 명단과 응모작은 이벤트 화면에서 봐요.">
+      <ul className="flex flex-col divide-y rounded-2xl border border-border/70 bg-card text-sm">
+        {reports.map((r) => (
+          <li key={r.reward.id}>
+            <Link href={`/admin/events/${r.event.slug}`} className="flex flex-col gap-0.5 px-4 py-2.5 hover:bg-muted/40 sm:flex-row sm:items-center sm:gap-3">
+              <span className="min-w-0 flex-1 break-words font-medium">{r.reward.label}</span>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                받은 계정 {r.total.toLocaleString()} / {r.reward.cap.toLocaleString()}, {formatDateTime(r.reward.closesAt)}까지
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </AdminSection>
   );
 }
