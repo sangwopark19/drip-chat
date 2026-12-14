@@ -6,8 +6,8 @@ import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, storageDeletions, user } from "@/db/schema";
 import { WITHDRAWAL_GRACE_DAYS } from "@/lib/config";
+import { characterFileUrls } from "./character-files";
 import {
-  characterFileUrls,
   draftFileUrls,
   droppedUrls,
   purgeStorageDeletions,
@@ -260,6 +260,7 @@ describe("탈퇴 계정", () => {
     const reader = await makeUser();
     // 다른 이용자의 대화방이 걸려 설정을 비워 남기는 캐릭터와 계정과 함께 지워지는 캐릭터
     const kept = await makeCharacter(leaving, [upload(`u/${leaving}/cover.png`)]);
+    await db.update(characters).set({ coverImage: upload(`u/${leaving}/thumbnail.webp`) }).where(eq(characters.id, kept));
     await makeRoom(reader, kept);
     const own = await makeCharacter(leaving, [upload(`gen/${leaving}/own.webp`)]);
     const ownRoom = await makeRoom(leaving, own);
@@ -276,7 +277,7 @@ describe("탈퇴 계정", () => {
     assert.deepEqual(await queued(), [`gen/${leaving}/`, `tts/${ownRoom}/`, `u/${leaving}/`]);
     assert.deepEqual((await db.select({ images: characters.images }).from(characters).where(eq(characters.id, kept)))[0].images, []);
 
-    assert.deepEqual(await purgeStorageDeletions(), { removed: 123, kept: 1, failed: 0 });
+    assert.deepEqual(await purgeStorageDeletions(), { removed: 124, kept: 1, failed: 0 });
     assert.deepEqual([...bucket].sort(), [`u/${leaving}/banner.png`, ...untouched.map((u) => u.slice(url("").length))].sort());
     assert.deepEqual(await queued(), []);
   });
