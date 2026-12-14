@@ -1,6 +1,6 @@
 import type { CastMember, CharacterImage, StartingScenario } from "@/db/schema";
-import { chatRoster, openingCast, resolveCastSpeaker, speakerResolver, type ResolvedSpeaker } from "./cast-format";
-import { fillPlaceholders } from "./chat-format";
+import { chatSpeakers, openingCast, resolveCastSpeaker, type ResolvedSpeaker } from "./cast-format";
+import { fillOpening, fillPlaceholders } from "./chat-format";
 import { NO_BODY_IMAGES } from "./chat-markdown";
 import { segmentReply, type ChatSegment } from "./chat-segments";
 
@@ -13,17 +13,16 @@ export function publicScene(
 ) {
   const visible = images.filter((image) => !image.hidden);
   const main: ResolvedSpeaker = { name: names.char, imageUrl: images[0]?.hidden ? undefined : images[0]?.url };
-  const resolve = speakerResolver({ mainName: names.char, userName: names.user, cast, images: visible });
-  const speakers = chatRoster(cast, names.char, names.user);
+  const { speakers, resolveOpening } = chatSpeakers(names.char, names.user, cast, visible);
   const faces = new Map<string, { name: string; imageUrl?: string; player?: boolean }>();
   const first = openingCast(scenario, cast).speaker;
   const fill = (text: string) => fillPlaceholders(text, names);
 
   function read(text: string, source: "situation" | "opening"): ChatSegment[] {
-    const parts = segmentReply(fill(text), { source, speakers, images: NO_BODY_IMAGES }) ?? [];
+    const parts = segmentReply(fillOpening(text, names), { source, speakers, images: NO_BODY_IMAGES }) ?? [];
     return parts.map((part) => {
       if (part.type !== "dialogue" || !part.speaker) return part;
-      const { name, imageUrl, player } = resolve(part.speaker) ?? main;
+      const { name, imageUrl, player } = resolveOpening(part.speaker) ?? main;
       faces.set(name, { name, imageUrl, player });
       return { ...part, speaker: name };
     });

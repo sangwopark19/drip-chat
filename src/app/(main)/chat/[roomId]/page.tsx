@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
 import { openingCast, resolveCastSpeaker } from "@/lib/cast-format";
 import { creatorCommands, roomCommands } from "@/lib/chat-commands";
-import { fillPlaceholders } from "@/lib/chat-format";
+import { fillOpening, fillPlaceholders } from "@/lib/chat-format";
 import { chatBlock, hidesChatContent } from "@/lib/chat/access";
 import { resolvePersona } from "@/lib/chat/context";
 import { activeGeneration, generationInfo } from "@/lib/chat/generation";
@@ -184,8 +184,8 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
           ? { situation: "", firstMessage: "", playGuide: "" }
           : {
               // 오래된 메시지를 생략해 보여 줄 때는 첫 장면을 맨 위에 붙이지 않는다.
-              situation: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fill(scenario.situation) : "",
-              firstMessage: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fill(scenario.firstMessage) : "",
+              situation: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillOpening(scenario.situation, names) : "",
+              firstMessage: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillOpening(scenario.firstMessage, names) : "",
               playGuide: fill(scenario?.playGuide ?? ""),
               ...(firstSpeaker ? { speaker: resolveCastSpeaker(firstSpeaker.name, character.cast, visibleImages) } : {}),
             }

@@ -46,11 +46,6 @@ export function draftFileUrls(row: { images: unknown; cover?: unknown }): string
   return [...draftImageUrls(row.images), ...(typeof row.cover === "string" && row.cover ? [row.cover] : [])];
 }
 
-/** 캐릭터(또는 제작 화면 초안)가 쓰는 파일 주소: 이미지(대표·에셋)와 목록 표지(썸네일) */
-export function characterFileUrls(c: { images: readonly { url: string }[]; coverImage?: string | null }): string[] {
-  return [...c.images.map((i) => i.url), ...(c.coverImage ? [c.coverImage] : [])];
-}
-
 /** 행이 놓은 파일 주소를 지울 대기열에 쌓는다. 저장소 파일이 아닌 주소는 건너뛴다 */
 export async function queueStorageDeletion(tx: Executor, urls: Iterable<string | null | undefined>) {
   const keys = new Set<string>();

@@ -32,7 +32,8 @@ import { pairingFromTaxonomy } from "@/lib/pairing";
 import { rateLimit } from "@/lib/rate-limit";
 import { announceUpdate, reviewCharacter } from "@/lib/review";
 import { getCurrentUser } from "@/lib/session";
-import { characterFileUrls, draftFileUrls, droppedUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
+import { characterFileUrls } from "@/lib/character-files";
+import { draftFileUrls, droppedUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
 import { lockOwnedWorld, ownsWorld } from "@/lib/worlds/linked";
 import {
   changedFields,
@@ -179,12 +180,12 @@ export async function saveCharacter(
   if (adultHidden && !draft.isAdult && savedAdult && !adultLocked) return fail("지금은 이용 대상을 바꿀 수 없어요");
   const isAdult = adultLocked || (adultHidden ? savedAdult : draft.isAdult && current.adultVerified);
 
-  // 관리자가 아니면 이미지 주소의 출처(내 업로드·내 AI 이미지)와 성인 여부를 확인한다.
-  if (current.role !== "admin") {
+  // 성인 작품을 전체 이용가로 바꿀 때는 관리자 수정도 기존 썸네일과 에셋의 등급을 확인한다.
+  if (current.role !== "admin" || (savedAdult && !isAdult)) {
     const imageError = await checkImageUrls(
       ownerId,
       characterFileUrls(draft),
-      { adult: isAdult, existing: existing ? characterFileUrls(existing) : undefined },
+      { adult: isAdult, wasAdult: savedAdult, existing: existing ? characterFileUrls(existing) : undefined },
     );
     if (imageError) return fail(imageError);
   }
