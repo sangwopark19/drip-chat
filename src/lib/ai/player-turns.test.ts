@@ -16,6 +16,7 @@ it("12장면 × 채팅·소설 × 사칭 설정의 변화를 비교한다", () =
     assert.deepEqual(request.messages[0], { role: "user", content: "(대화를 시작합니다)" });
     assert.equal(reminder(request.messages), !c.impersonation);
     assert.equal(reminder(previous.messages), false);
+    assert.equal(request.messages.some(m => m.content.includes("위치·시선·자세·표정")), !c.impersonation);
     assert.ok(request.messages.some((m) => m.content.includes(c.user)));
     assert.equal(request.instructions.includes("@이름@"), !c.storyMode);
     assert.equal(request.instructions.includes("@이용자@"), !c.storyMode && c.impersonation);
