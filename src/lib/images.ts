@@ -285,6 +285,7 @@ export async function generateImages(input: GenerateImagesInput) {
   try {
     spent = await spendPoints(input.userId, unit * total, "image", input.description ?? `AI 이미지 ${total}장 · ${model.name}`, {
       paidOnly: true,
+      sceneImage: Boolean(input.roomId),
     });
   } catch (err) {
     await releaseRateLimit(quotaKey, total);
