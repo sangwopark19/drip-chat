@@ -24,6 +24,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { AiImageLabel } from "@/components/common/ai-image-notice";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { Button } from "@/components/ui/button";
 import {
@@ -46,6 +47,8 @@ import type { ReplyReceipt } from "@/lib/chat/generation-types";
 import { POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { CommandChip } from "./command-palette";
+import { layoutIndex, selectedLayout, type ReplyLayout, type ReplyLayouts } from "@/lib/reply-layout";
+import { CommandDocument } from "./command-document";
 import { MessageBody } from "./message-body";
 import { Face, ReplySegments, type ResolveSpeaker } from "./reply-segments";
 
@@ -84,10 +87,14 @@ type Props = {
   storyMode: boolean;
   /** 이 작품이 고정 상태창을 켰는가. 켰을 때만 답변 끝의 상태창 태그(<hud …/>)를 본문에서 뺀다 */
   statusWindow: boolean;
+  /** 모델이 그대로 쓴 {{user}}·{{char}}를 화면에서 바꿀 이름 */
+  names?: { user: string; char: string };
   streaming: boolean;
   busy: boolean;
   isLast: boolean;
   variants: string[];
+  layouts?: ReplyLayouts;
+  pendingLayout?: ReplyLayout;
   readOnly: boolean;
   imagesEnabled: boolean;
   canSceneImage: boolean;
@@ -184,10 +191,12 @@ function MessageItemInner(props: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
-  const parsed = role === "assistant" ? parseAssistantText(text, { statusWindow: props.statusWindow }) : { meta: {}, body: text };
-  // 인물 카드가 있는 작품: 대사 앞 화자 표시(@이름@)를 읽어 말풍선마다 화자를 붙이고, 말풍선 밖으로 나가는 글에는 표시를 남기지 않는다.
-  // speakers: 화자 표시를 읽을 명단 (인물 카드가 없는 작품·사용자 메시지는 null)
-  const speakers = role === "assistant" && props.resolveSpeaker ? (props.speakerRoster ?? []) : null;
+  const layout = props.pendingLayout ?? selectedLayout(props.layouts);
+  const isDocument = role === "assistant" && layout.format !== "chat";
+  const parsed = role === "assistant" ? parseAssistantText(text, { statusWindow: props.statusWindow, names: props.names }) : { meta: {}, body: text };
+  // 대사 앞 화자 표시(@이름@)를 읽어 말풍선마다 화자를 붙이고, 말풍선 밖으로 나가는 글에는 표시를 남기지 않는다.
+  // speakers: 화자 표시를 읽을 명단 (사용자 메시지는 null)
+  const speakers = role === "assistant" && !isDocument && props.resolveSpeaker ? (props.speakerRoster ?? []) : null;
   // 캐릭터 본인의 얼굴·감정 이미지는 인물 카드에 분류한 이미지를 빼고 찾는다 (본인 대사 옆에 다른 인물 얼굴이 뜨지 않게).
   const own = ownImages(props.images);
   const emotionMatch = role === "assistant" && props.imagesEnabled ? findEmotionImage(own, parsed.meta.emotion) : undefined;
@@ -199,7 +208,7 @@ function MessageItemInner(props: Props) {
   const face = role === "assistant" && props.imagesEnabled ? emotionFace(own, parsed.meta.emotion) : undefined;
   const faceUrl = face?.url ?? props.avatarUrl;
   const faceCaption = face?.emotion.trim() || props.characterName;
-  const variantIndex = variants.lastIndexOf(text);
+  const variantIndex = layoutIndex(props.layouts, variants, text);
   const attachment = props.imagesEnabled ? props.attachments[0] : undefined;
 
   const startEdit = () => {
@@ -313,7 +322,7 @@ function MessageItemInner(props: Props) {
           <IconAction label="아쉬워요" active={props.rating === "dislike"} disabled={busy} onClick={() => actions.rate(id, "dislike")}>
             <ThumbsDown className={cn("size-3.5", props.rating === "dislike" && "fill-current")} />
           </IconAction>
-          <IconAction
+          {!isDocument && <IconAction
             label={props.audio === "playing" ? "그만 듣기" : "듣기"}
             active={props.audio === "playing"}
             disabled={props.audio === "loading"}
@@ -326,7 +335,7 @@ function MessageItemInner(props: Props) {
             ) : (
               <Volume2 className="size-3.5" />
             )}
-          </IconAction>
+          </IconAction>}
           {props.imagesEnabled && props.canSceneImage && (
             <IconAction
               label={attachment ? "장면 이미지 다시 만들기" : "장면 이미지 만들기"}
@@ -349,7 +358,7 @@ function MessageItemInner(props: Props) {
       {speakers && hasSpeakerMarker(draft, speakers) && (
         // 수정 창은 저장된 원문 그대로다. 표시를 이름표로 바꿔 보여 주면 저장할 때 되돌리다 사용자가 쓴 글을 표시로 잘못 바꿀 수 있다.
         <p className="text-xs leading-relaxed text-muted-foreground">
-          @이름@은 말하는 인물 표시예요. 지우면 그 대사는 캐릭터 본인의 말풍선으로 보여요.
+          @이름@은 말하는 인물 표시예요. 표시가 없으면 이름과 얼굴 없이 보여요.
         </p>
       )}
       <div className="flex justify-end gap-2">
@@ -414,17 +423,20 @@ function MessageItemInner(props: Props) {
           장면을 그리는 중이에요
         </div>
       ) : attachment ? (
-        <button type="button" onClick={() => actions.openImage(id, attachment)} className="block w-full overflow-hidden rounded-xl ring-1 ring-border">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={attachment.url} alt="장면 이미지" loading="lazy" className="aspect-[3/4] w-full object-cover" />
-        </button>
+        <>
+          <button type="button" onClick={() => actions.openImage(id, attachment)} className="block w-full overflow-hidden rounded-xl ring-1 ring-border">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={attachment.url} alt="AI가 만든 장면 이미지" loading="lazy" className="aspect-[3/4] w-full object-cover" />
+          </button>
+          <AiImageLabel className="mt-1 flex px-0.5" />
+        </>
       ) : null}
     </div>
   );
 
   // 성인 장면 모드: 대화 모델이 고른 본문 자리(<image scene/>)에 장면 이미지를 끼워 넣는다.
   const inlineSplit = parsed.image && sceneImage ? { at: parsed.image.at, node: sceneImage } : undefined;
-  // 말풍선으로 나누지 않는 본문(소설 모드·표시 없는 답변)은 화자 표시를 지운다. 장면 이미지 자리는 지운 글자만큼 앞당긴다.
+  // 말풍선으로 나누지 않는 본문(소설 모드)은 화자 표시를 지운다. 장면 이미지 자리는 지운 글자만큼 앞당긴다.
   const shownAt = inlineSplit && speakers ? stripSpeakerMarkers(parsed.body.slice(0, inlineSplit.at), speakers).length : inlineSplit?.at;
   // 쓰는 중인 표시(@민)도 글자로 깜빡이지 않게 뗀다.
   const unmarked = (t: string) => stripSpeakerMarkers(streaming ? dropPartialSpeakerMarker(t) : t, speakers);
@@ -460,10 +472,23 @@ function MessageItemInner(props: Props) {
     </button>
   );
 
-  // 채팅 모드는 지문과 대사를 나눠 대사만 얼굴 달린 말풍선으로 그린다. 지문·대사 표시가 없는 답변은 아래처럼 말풍선 하나.
+  if (isDocument) {
+    return (
+      <div className="group flex min-w-0 flex-col gap-2">
+        {editing ? editor : parsed.body
+          ? <CommandDocument layout={layout} text={parsed.body} images={props.bodyImages} className={props.textSizeClass} />
+          : typing}
+        {sceneImage}
+        {photoCard}
+        {!editing && assistantActions}
+      </div>
+    );
+  }
+
+  // 채팅 모드는 지문과 대사를 나눠 대사만 얼굴 달린 말풍선으로 그린다. 화자를 알 수 없으면 얼굴을 붙이지 않는다.
   const segments =
     !props.storyMode && !editing && parsed.body
-      ? segmentReply(parsed.body, { images: props.bodyImages, slotAt: inlineSplit?.at, streaming, speakers })
+      ? segmentReply(parsed.body, { source: "assistant", images: props.bodyImages, slotAt: inlineSplit?.at, streaming, speakers })
       : null;
 
   if (props.storyMode) {

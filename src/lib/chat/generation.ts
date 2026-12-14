@@ -35,7 +35,7 @@ const isStreaming = eq(chatGenerations.status, "streaming");
 const staleSql = sql`${chatGenerations.createdAt} < now() - (${STALE_AFTER_MS}::int * interval '1 millisecond')`;
 
 export function generationInfo(row: GenerationRow): GenerationInfo {
-  return { id: row.id, kind: row.kind as GenerationKind, messageId: row.messageId, withImage: row.withImage };
+  return { id: row.id, kind: row.kind as GenerationKind, messageId: row.messageId, withImage: row.withImage, ...(row.layout && { layout: row.layout }) };
 }
 
 /** 앱 서버 시계로 본 대략적인 판단 (정리는 DB 시계로 한다) */
@@ -55,6 +55,7 @@ export async function claimGeneration(input: {
   roomId: string;
   messageId: string;
   kind: GenerationKind;
+  layout?: GenerationInfo["layout"];
   withImage: boolean;
 }): Promise<ClaimResult> {
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -165,7 +166,7 @@ export function trackGeneration(id: string, opts: { onStopRequested: () => void;
  */
 export async function finishGeneration(
   id: string,
-  end: { status: "done" | "stopped" | "failed"; text: string; refunded: boolean },
+  end: { layout?: GenerationInfo["layout"]; status: "done" | "stopped" | "failed"; text: string; refunded: boolean },
   save?: (tx: Executor) => Promise<void>,
   /** 끝 이벤트에 함께 실을 사용자 메시지 (시작 이벤트를 남기지 못했어도 다른 화면이 질문을 받는다) */
   event?: { userMessageId?: string },
@@ -173,7 +174,7 @@ export async function finishGeneration(
   return db.transaction(async (tx) => {
     const [row] = await tx
       .update(chatGenerations)
-      .set({ status: end.status, text: end.text, refunded: end.refunded, finishedAt: new Date() })
+      .set({ layout: end.layout, status: end.status, text: end.text, refunded: end.refunded, finishedAt: new Date() })
       .where(and(eq(chatGenerations.id, id), isStreaming))
       .returning({ roomId: chatGenerations.roomId, messageId: chatGenerations.messageId });
     if (!row) return false;
@@ -280,7 +281,7 @@ export function replayGeneration(
     const chunks: ChatStreamChunk[] = textStarted ? [{ type: "text-end", id: textId }] : [];
     // 실패는 화면에서 오류로 처리한다 (차감은 생성하던 서버가 이미 돌려줬다).
     if (current.status === "failed") return [...chunks, { type: "error", errorText: FAILED_MESSAGE }];
-    const end: GenerationEnd = { status: current.status as GenerationEnd["status"], refunded: current.refunded };
+    const end: GenerationEnd = { status: current.status as GenerationEnd["status"], refunded: current.refunded, ...(current.layout && { layout: current.layout }) };
     return [...chunks, { type: "data-end", data: end, transient: true }, { type: "finish" }];
   };
 

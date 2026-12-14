@@ -16,7 +16,7 @@ export default function PersonasPage() {
         <Link href="/me" className="flex w-fit items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground">
           <ChevronLeft className="size-3.5" /> 마이페이지
         </Link>
-        <h1 className="text-xl font-bold">페르소나 관리</h1>
+        <h1 className="text-xl font-bold lg:text-2xl">페르소나 관리</h1>
       </div>
 
       <div className="flex gap-3 rounded-2xl border border-primary/25 bg-primary/[0.07] p-4 text-sm leading-relaxed">

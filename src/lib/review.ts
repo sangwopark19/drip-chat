@@ -2,14 +2,19 @@ import "server-only";
 import { and, eq, exists, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { characterUpdates, characters, follows, user, worlds, type CharacterChatSettings, type CharacterDetails } from "@/db/schema";
+import { characterUpdates, characters, follows, user, worlds, type CharacterChatSettings, type CharacterDetails, type CharacterImage } from "@/db/schema";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
 import { creatorCommands } from "@/lib/chat-commands";
 import { notify, type NotifyInput } from "@/lib/notifications";
+import { introMarkdown, type IntroDesign } from "@/lib/intro-design";
+import { sceneImages } from "@/lib/opening-scene";
+import { parseMarkdown, collectImages } from "@/lib/chat-markdown";
+import { characterCoverUrl } from "@/lib/character-intro";
 import { allowFeature } from "@/lib/rate-limit";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
-import { activeStatusWindow } from "@/lib/status-window";
+import { statusWindowDisplay } from "@/lib/status-window";
+import { templateText } from "@/lib/status-template";
 
 /*
  * 캐릭터 등록 심사.
@@ -60,10 +65,15 @@ const REVIEW_INSTRUCTIONS = [
 
 type ReviewTarget = {
   name: string;
+  /** 한 줄 소개 (목록 카드·검색에 보이는 글, 2026-12) */
+  tagline?: string;
   description: string;
+  aiSummary?: string | null;
+  introDesign?: IntroDesign | null;
+  images?: CharacterImage[];
   systemPrompt: string;
   details: CharacterDetails;
-  scenarios: { title: string; situation: string; firstMessage: string; playGuide?: string; replySuggestions?: string[] }[];
+  scenarios: { title: string; situation: string; firstMessage: string; playGuide?: string; recommendedPersonas?: { name: string; description: string }[]; replySuggestions?: string[] }[];
   keywordBooks: { title?: string; keywords: string[]; content: string }[];
   /** 인물 카드 (메인 프롬프트와 따로 저장하지만 같은 심사를 받는다. 별명·키워드도 제작자가 쓴 글이라 함께 본다) */
   cast?: { name: string; aliases: string[]; keywords?: string[]; role: string; profile: string; speech: string; relations: string }[] | null;
@@ -86,7 +96,7 @@ export function reviewText(c: ReviewTarget) {
     .map(([k, v]) => `${k}: ${v}`)
     .join("\n");
   const scenarios = c.scenarios
-    .map((s, i) => [`#${i + 1} ${s.title}`, s.situation, s.firstMessage, s.playGuide, ...(s.replySuggestions ?? [])].filter(Boolean).join("\n"))
+    .map((s, i) => [`#${i + 1} ${s.title}`, s.situation, s.firstMessage, s.playGuide, ...(s.recommendedPersonas ?? []).flatMap(p => [p.name, p.description]), ...(s.replySuggestions ?? [])].filter(Boolean).join("\n"))
     .join("\n\n");
   const lore = loreText(c.keywordBooks);
   const worldLore = c.world ? loreText(c.world.keywordBooks) : "";
@@ -102,20 +112,38 @@ export function reviewText(c: ReviewTarget) {
     .map((cmd, i) => [`#${i + 1} /${cmd.name}`, cmd.description && `description: ${cmd.description}`, `instruction: ${cmd.instruction}`].filter(Boolean).join("\n"))
     .join("\n\n");
   // 고정 상태창: 제목·항목 이름은 독자 화면에 고정해 보이고, 값 규칙은 답변마다 지시로 들어가며 시작 값은 첫 장면에 보인다.
-  const hud = activeStatusWindow(c.chatSettings.statusWindow);
+  // 단축어 버튼 묶음 이름과 HTML 디자인에 쓴 글도 독자 화면에 보이므로 함께 본다(디자인은 화면이 그리는 글만, 태그는 뺀다).
+  // 디자인 글은 자르지 않고 전부 넣는다(숨긴 덩어리로 앞을 채워 뒤의 글을 심사에서 빼는 것을 막는다).
+  const hud = statusWindowDisplay(c.chatSettings.statusWindow, { commands: creatorCommands(c.chatSettings) });
+  const designText = hud?.design ? templateText(hud.design) : "";
   const statusWindow = hud
     ? [
         `title: ${hud.title}`,
         ...hud.fields.map((f) => [`- ${f.label}`, f.hint && `value rule: ${f.hint}`, f.initial && `initial: ${f.initial}`].filter(Boolean).join(" | ")),
-      ].join("\n")
+        ...(hud.buttons ?? []).map((g) => `buttons${g.label ? ` ${g.label}` : ""}: ${g.commands.map((cmd) => `/${cmd.name}`).join(", ")}`),
+        designText ? `design text:\n${designText}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
     : "";
+  // description은 저장 시 접힌 부분까지 전부 추출한 일반 글. 이미지 대체 글도 같은 공개 트리에서 읽는다.
+  const introLabels = c.introDesign?.format === "markdown"
+    ? collectImages(introMarkdown(c.introDesign.source, c.images ?? [])).map(i => i.alt).filter(Boolean)
+    : [];
+  const visible = sceneImages(c.images ?? []);
+  const sceneLabels = c.scenarios.flatMap(s => [s.situation, s.firstMessage])
+    .flatMap(text => collectImages(parseMarkdown(text, { images: visible }))).map(i => i.alt).filter(Boolean);
   const body = [
     `[name] ${c.name}`,
     `[adult-only] ${c.isAdult ? "yes" : "no"}`,
+    c.tagline?.trim() ? `[tagline]\n${c.tagline}` : "",
     `[description]\n${c.description}`,
+    introLabels.length ? `[intro image labels]\n${introLabels.join("\n")}` : "",
+    c.aiSummary?.trim() ? `[private character summary]\n${c.aiSummary}` : "",
     details ? `[details]\n${details}` : "",
     c.world?.prompt.trim() ? `[shared world setting: ${c.world.name}]\n${c.world.prompt}` : "",
     `[character prompt]\n${c.systemPrompt}`,
+    sceneLabels.length ? `[starting image labels]\n${sceneLabels.join("\n")}` : "",
     scenarios ? `[starting scenarios]\n${scenarios}` : "",
     lore ? `[lorebook]\n${lore}` : "",
     worldLore ? `[shared world lorebook: ${c.world?.name ?? ""}]\n${worldLore}` : "",
@@ -214,7 +242,10 @@ export async function reviewCharacter(
   const sameSubmission = and(
     eq(characters.id, characterId), eq(characters.status, "published"), eq(characters.reviewStatus, "pending"),
     eq(characters.visibility, c.visibility), eq(characters.isAdult, c.isAdult), eq(characters.name, c.name),
-    eq(characters.description, c.description), eq(characters.systemPrompt, c.systemPrompt), eq(characters.details, c.details),
+    c.introDesign === null ? isNull(characters.introDesign) : eq(characters.introDesign, c.introDesign),
+    eq(characters.images, c.images),
+    c.aiSummary === null ? isNull(characters.aiSummary) : eq(characters.aiSummary, c.aiSummary),
+    eq(characters.tagline, c.tagline), eq(characters.coverImage, c.coverImage), eq(characters.description, c.description), eq(characters.systemPrompt, c.systemPrompt), eq(characters.details, c.details),
     eq(characters.scenarios, c.scenarios), eq(characters.keywordBooks, c.keywordBooks), eq(characters.cast, c.cast),
     eq(characters.creatorComment, c.creatorComment), eq(characters.chatSettings, c.chatSettings),
     c.worldId ? eq(characters.worldId, c.worldId) : isNull(characters.worldId), sameWorld,
@@ -231,7 +262,7 @@ export async function reviewCharacter(
       title: "등록이 승인됐어요",
       body: `'${c.name}' 캐릭터를 이제 다른 사람도 만날 수 있어요.`,
       href: `/character/${c.id}`,
-      imageUrl: c.images.find((i) => !i.hidden)?.url ?? null,
+      imageUrl: characterCoverUrl(c),
     });
     if (opts.announce) await announceCharacter(characterId);
     return "approved";
@@ -264,6 +295,7 @@ export async function announceCharacter(characterId: string) {
       reviewStatus: characters.reviewStatus,
       moderation: characters.moderation,
       images: characters.images,
+      coverImage: characters.coverImage,
       creatorName: user.name,
     })
     .from(characters)
@@ -277,7 +309,7 @@ export async function announceCharacter(characterId: string) {
     title: `${c.creatorName}님이 새 캐릭터를 공개했어요`,
     body: c.name,
     href: `/character/${c.id}`,
-    imageUrl: c.images.find((i) => !i.hidden)?.url ?? null,
+    imageUrl: characterCoverUrl(c),
   });
 }
 
@@ -308,6 +340,7 @@ export async function announceUpdate(updateId: string) {
       reviewStatus: characters.reviewStatus,
       moderation: characters.moderation,
       images: characters.images,
+      coverImage: characters.coverImage,
       creatorName: user.name,
     })
     .from(characterUpdates)
@@ -329,6 +362,6 @@ export async function announceUpdate(updateId: string) {
     title: `${u.creatorName}님이 '${u.name}' 캐릭터를 업데이트했어요`,
     body: u.comment || "새로운 내용이 반영됐어요. 지금 확인해 보세요.",
     href: `/character/${u.characterId}`,
-    imageUrl: u.images.find((i) => !i.hidden)?.url ?? null,
+    imageUrl: characterCoverUrl(u),
   });
 }

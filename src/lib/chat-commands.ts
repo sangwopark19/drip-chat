@@ -1,5 +1,6 @@
 import type { CharacterChatSettings, CreatorCommand } from "@/db/schema";
 import { countShortcuts, parseShortcut, SHORTCUTS, type Shortcut } from "@/lib/chat-format";
+import { commandFormat } from "@/lib/reply-layout";
 import { withJosa } from "@/lib/josa";
 
 /*
@@ -16,7 +17,8 @@ import { withJosa } from "@/lib/josa";
 
 export type { CreatorCommand };
 
-export const CREATOR_COMMAND_LIMITS = { count: 10, name: 12, description: 40, instruction: 500 } as const;
+/** 2026-12: 상태창 단축어 버튼·HTML 디자인과 함께 10개·지시 500자에서 30개·2,000자로 늘렸다 (지시는 쓴 답변에만 들어가 원가 영향이 작다) */
+export const CREATOR_COMMAND_LIMITS = { count: 30, name: 12, description: 40, instruction: 2_000 } as const;
 
 /** 독자 화면에 보내는 단축어 (지시문은 보내지 않는다). retired: 지금은 없지만 이 방의 지난 메시지에 쓰인 단축어 */
 export type PublicCommand = { id: string; name: string; description: string; retired?: boolean };
@@ -75,6 +77,7 @@ export function creatorCommands(settings: Pick<CharacterChatSettings, "commands"
       name,
       description: typeof description === "string" ? description.trim().slice(0, CREATOR_COMMAND_LIMITS.description) : "",
       instruction: clean,
+      ...(raw.format ? { format: commandFormat(raw.format) } : {}),
     });
   }
   return out;
@@ -145,6 +148,30 @@ export function parseCommand<T extends CommandRef>(
     if (match) return { command: { kind: "creator", command, label: command.name }, rest: trimmed.slice(match[0].length).trim(), multiple };
   }
   return { command: null, rest: text, multiple };
+}
+
+/**
+ * 입력창 글에 단축어를 넣은 결과. 한 메시지에 단축어는 하나만이라, 이미 쓴 단축어나 입력 중인 "/..."는 바꿔 끼우고 나머지 글은 남긴다.
+ * "/" 목록에서 고를 때와 상태창 단축어 버튼을 누를 때가 같이 쓴다. active는 지금 쓸 수 있는 이 작품 단축어(retired 제외).
+ */
+export function inputWithCommand(input: string, command: string, active: readonly CommandRef[]) {
+  const typed = input.trimStart();
+  const parsed = parseCommand(input, active);
+  const body = parsed.command ? parsed.rest : typed.startsWith("/") && !/\s/.test(typed) ? "" : input.trim();
+  return `${command} ${body}`.trimEnd() + " ";
+}
+
+/**
+ * 단축어 이름 → 입력창에 넣을 명령 (상태창 HTML 디자인의 data-command). 기본 단축어(띄어쓰기 없이, /시간경과)를 먼저 보고,
+ * 다음으로 이 작품 단축어(retired 제외)를 본다. 띄어쓰기·대소문자는 가리지 않는다. 없으면 null.
+ */
+export function commandByName(name: string, commands: readonly (CommandRef & { retired?: boolean })[]): string | null {
+  const key = nameKey(name.replace(/^[/／\s]+/, ""));
+  if (!key) return null;
+  const builtin = SHORTCUTS.find((s) => nameKey(s.label) === key);
+  if (builtin) return builtin.command;
+  const found = commands.find((c) => !c.retired && nameKey(c.name) === key);
+  return found ? `/${found.name}` : null;
 }
 
 /** 모델·요약에 쓰는 사용자 메시지: 명령을 빼고, 단축어만 보냈으면 "(시간 경과)"·"(챕터2)"처럼 이름만 남긴다 */

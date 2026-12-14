@@ -10,6 +10,7 @@ describe("공개 업데이트 기록 (publicUpdates)", () => {
   it("세계관 연결만 바꾸고 코멘트가 없는 기록은 독자에게 보이지 않는다", () => {
     const updates = [
       { id: "a", fields: ["world"], comment: "", createdAt: at },
+      { id: "c", fields: ["aiSummary"], comment: "", createdAt: at },
       { id: "b", fields: ["name"], comment: "", createdAt: at },
     ];
     assert.deepEqual(
@@ -39,6 +40,6 @@ describe("공개 업데이트 기록 (publicUpdates)", () => {
   });
 
   it("모르는 키와 세계관 연결은 이름에서 뺀다", () => {
-    assert.deepEqual(publicUpdateFieldNames(["world", "unknown", "tags"]), ["해시태그"]);
+    assert.deepEqual(publicUpdateFieldNames(["world", "aiSummary", "unknown", "tags"]), ["해시태그"]);
   });
 });

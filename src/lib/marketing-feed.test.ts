@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
+import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
@@ -158,7 +159,7 @@ async function publish(creatorId: string, day: string | null, time = "12:00:00")
   return row.id;
 }
 
-describe("작가 줄", () => {
+describe("제작자 줄", () => {
   test("첫 작품과 둘째 작품을 공개한 날에 제작자의 유입 코드로 센다", async () => {
     const one = await newUser("2026-08-01", "fan-a");
     await publish(one, null);
@@ -179,6 +180,16 @@ describe("작가 줄", () => {
         ["2026-08-05", "fan-b", 0, 1],
       ],
     );
+  });
+
+  test("삭제한 작품은 공개 순위와 지원금 작품 수에서 뺀다", async () => {
+    const maker = await newUser("2026-08-10", "removed");
+    const removed = await publish(maker, "2026-08-11");
+    await publish(maker, "2026-08-12");
+    await db.insert(creatorGrants).values({ creatorId: maker, characterId: removed, kind: "first", stars: 100, createdAt: kst("2026-08-12") });
+    await db.update(characters).set({ status: "deleted" }).where(eq(characters.id, removed));
+    const rows = await marketingDaily("2026-08-11", "2026-08-12");
+    assert.deepEqual(rows.map((r) => [r.day, r.newCreators, r.secondWorks, r.grants]), [["2026-08-12", 1, 0, 0]]);
   });
 
   test("첫 공개 지원금은 준 날에 작품 수로 세고 성과 지원금은 뺀다", async () => {

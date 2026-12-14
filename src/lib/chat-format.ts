@@ -1,6 +1,7 @@
 import type { CastMember, MessageMeta } from "@/db/schema";
 import { canonicalCastNames, castAttr, splitCastAttr, stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
-import { plainText, type BodyImages } from "@/lib/chat-markdown";
+import { documentText, type ReplyLayout } from "@/lib/reply-layout";
+import { NO_BODY_IMAGES, plainText, type BodyImages } from "@/lib/chat-markdown";
 import { fixJosaAfter } from "@/lib/josa";
 import { stripStatusWindow } from "@/lib/status-window";
 
@@ -12,7 +13,7 @@ import { stripStatusWindow } from "@/lib/status-window";
  *
  * 첫 줄의 status 태그는 상단 상태바·감정 이미지에 쓰고 본문에서는 숨긴다.
  * 캐릭터가 사진을 보여 주는 장면이면 photo="사진 내용" 속성이 붙고, 답변에 '사진 보기' 버튼이 뜬다.
- * 인물 카드가 있는 작품은 cast="민재,서윤"(지금 장면에 있는 인물)이 붙고, 대사 앞에 @이름@ 화자 표시가 온다(lib/cast-format.ts).
+ * 인물 카드가 있는 작품은 cast="민재,서윤"(지금 장면에 있는 인물)이 붙는다. 모든 채팅 대사 앞에 @이름@ 화자 표시가 올 수 있다(lib/cast-format.ts).
  */
 
 const STATUS_RE = /^\s*<status\b([^>]*?)\/?>[ \t]*\r?\n?/i;
@@ -38,10 +39,29 @@ export type AssistantTextOptions = {
   statusWindow?: boolean;
   /** 차감 정산용: 다 쓴 상태창 태그만 뺀다. 쓰는 중이거나 형식이 깨진 태그 줄은 본문으로 센다 */
   completeTagsOnly?: boolean;
+  /**
+   * 화면용: 넘기면 모델이 본문·날짜·장소에 그대로 쓴 {{user}}·{{char}}를 이름으로 바꿔 보여 준다 (저장된 원문은 그대로).
+   * 프롬프트는 이미 이름을 채워 보내므로 드물지만, 대화 예시를 흉내 내다 자리표시를 그대로 쓰는 모델이 있다.
+   */
+  names?: { user: string; char: string };
 };
 
 /** 답변 원문을 상태(meta)·본문으로 나눈다. 고정 상태창 태그를 (켠 작품만) 먼저 걷어낸 뒤 상태 태그의 cast를 읽는다. */
 export function parseAssistantText(raw: string, options: AssistantTextOptions = {}): { meta: MessageMeta; body: string; image?: InlineImage } {
+  const parsed = splitAssistantText(raw, options);
+  const names = options.names;
+  if (!names) return parsed;
+  const fill = (t: string) => fillPlaceholders(t, names);
+  const meta: MessageMeta = { ...parsed.meta };
+  if (meta.date) meta.date = fill(meta.date);
+  if (meta.location) meta.location = fill(meta.location);
+  if (!parsed.image) return { meta, body: fill(parsed.body) };
+  // 본문 속 그림 자리(at)는 글자 위치라, 그 앞뒤를 따로 채워 위치를 다시 잰다.
+  const head = fill(parsed.body.slice(0, parsed.image.at));
+  return { meta, body: head + fill(parsed.body.slice(parsed.image.at)), image: { ...parsed.image, at: head.length } };
+}
+
+function splitAssistantText(raw: string, options: AssistantTextOptions): { meta: MessageMeta; body: string; image?: InlineImage } {
   // 상태창을 켠 작품이면 답변 끝의 고정 상태창 태그(<hud …/>, lib/status-window.ts)를 본문에서 뺀다. 값은 화면이 원문에서 따로 읽는다.
   // 상태창이 없는 작품은 같은 모양의 글(제작자 프롬프트가 쓰게 한 <HUD HP=30> 등)도 본문 그대로 둔다.
   const unthought = raw.replace(THINK_RE, "");
@@ -70,17 +90,20 @@ export function parseAssistantText(raw: string, options: AssistantTextOptions = 
  * 상태 태그·생각·장면 이미지 자리를 빼고, 본문은 화면과 같은 규칙(plainText)으로 읽어 줄 어디에 있든 이미지(img:코드·![](주소))와
  * 마크다운 기호·링크 주소는 세지 않는다. images는 화면이 쓰는 본문 이미지 설정이다.
  * statusWindow: 상태창을 켠 작품이면 다 쓴 상태창 태그를 뺀다 (형식이 깨진 태그 줄은 본문으로 센다).
- * speakerMarkers: 인물 카드가 있는 작품은 대사 앞 화자 표시(@이름@)도 세지 않는다 (화면이 이름표로 바꿔 보여 주는 표시다).
+ * speakerMarkers: 대사 앞 화자 표시(@이름@)도 세지 않는다 (화면이 이름표로 바꿔 보여 주는 표시다).
  * speakerRoster: 그 작품의 화자 명단(인물 카드·캐릭터 본인). 화면과 같은 규칙으로 표시를 읽는다.
  * 셋째 인자는 상태창 여부(boolean)만 넘겨도 되고, 함께 넘길 때는 객체로 넘긴다.
  */
 export function bodyChars(
   raw: string,
   images?: BodyImages,
-  options: boolean | { statusWindow?: boolean; speakerMarkers?: boolean; speakerRoster?: SpeakerRoster | null } = false,
+  options: boolean | { layout?: ReplyLayout; statusWindow?: boolean; speakerMarkers?: boolean; speakerRoster?: SpeakerRoster | null } = false,
 ) {
   const { statusWindow = false, speakerMarkers = false, speakerRoster } = typeof options === "boolean" ? { statusWindow: options } : options;
   const { body } = parseAssistantText(raw, { statusWindow, completeTagsOnly: true });
+  if (typeof options !== "boolean" && options.layout && options.layout.format !== "chat") {
+    return [...documentText(options.layout, body, images ?? NO_BODY_IMAGES)].length;
+  }
   return [...plainText(speakerMarkers ? stripSpeakerMarkers(body, speakerRoster) : body, images)].length;
 }
 
@@ -245,4 +268,9 @@ export function fillPlaceholders(text: string, names: { user: string; char: stri
     filled += name + fixJosaAfter(name, parts[i + 1]);
   }
   return filled;
+}
+
+/** 제작자가 쓴 이용자 표식은 실명과 구분해 둔다. 일반 본문에 쓴 이름 자리는 평소처럼 채운다. */
+export function fillOpening(text: string, names: { user: string; char: string }) {
+  return fillPlaceholders(text.replace(/@\{\{\s*user\s*\}\}@/gi, "@이용자@"), names);
 }

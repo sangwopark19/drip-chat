@@ -42,8 +42,8 @@ export function SocialSignupForm({ signup, provider, email, next }: { signup: st
 
   return (
     <form className="flex flex-col gap-5" onSubmit={(event) => { event.preventDefault(); void finish(); }}>
-      <div className="flex flex-col gap-1.5 text-center">
-        <h1 className="text-xl font-bold">아른에 처음 오셨네요</h1>
+      <div className="flex flex-col gap-1.5">
+        <h1 className="text-2xl font-bold tracking-tight">아른에 처음 오셨네요</h1>
         <p className="break-all text-sm font-medium">{email}</p>
         <p className="text-sm text-muted-foreground">{SOCIAL_PROVIDER_LABELS[provider]} 계정으로 가입하려면 아래 항목을 확인해 주세요.</p>
       </div>

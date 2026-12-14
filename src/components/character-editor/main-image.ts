@@ -58,7 +58,7 @@ export function moveImage(images: DraftImage[], from: number, to: number): Draft
  * 새 에셋을 뒤에 붙인다. 이미 있는 주소는 건너뛰고, 한도(CHARACTER_IMAGES_MAX)를 넘는 것은 버리며, 코드가 없으면 자동으로 붙인다.
  * 넣은 개수를 함께 돌려준다.
  */
-export function appendImages(images: DraftImage[], added: Omit<DraftImage, "id">[]): { images: DraftImage[]; added: number } {
+export function appendImages(images: DraftImage[], added: (Omit<DraftImage, "id"> & { id?: string })[]): { images: DraftImage[]; added: number } {
   const urls = new Set(images.map((i) => i.url));
   const room = CHARACTER_IMAGES_MAX - images.length;
   const fresh = added
@@ -68,7 +68,7 @@ export function appendImages(images: DraftImage[], added: Omit<DraftImage, "id">
       return true;
     })
     .slice(0, Math.max(room, 0))
-    .map((a) => ({ id: newDraftId(), ...a }));
+    .map((a) => ({ ...a, id: a.id ?? newDraftId() }));
   if (!fresh.length) return { images, added: 0 };
   return { images: withImageCodes([...images, ...fresh]), added: fresh.length };
 }

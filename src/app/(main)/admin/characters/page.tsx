@@ -123,18 +123,29 @@ function CharacterRow({ c }: { c: AdminCharacterRow }) {
     <TableRow className="align-top">
       <TableCell className="max-w-80 px-4 py-3">
         <div className="flex min-w-0 gap-3">
-          <div className="size-12 shrink-0 overflow-hidden rounded-xl bg-muted">
-            {c.imageUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={c.imageUrl} alt="" loading="lazy" className="size-full object-cover" />
-            ) : (
-              <ImageOff className="m-auto mt-3.5 size-5 text-muted-foreground" />
+          <div className="flex shrink-0 flex-col gap-1">
+            <div className="size-12 overflow-hidden rounded-xl bg-muted">
+              {c.imageUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={c.imageUrl} alt="" loading="lazy" className="size-full object-cover" />
+              ) : (
+                <ImageOff className="m-auto mt-3.5 size-5 text-muted-foreground" />
+              )}
+            </div>
+            {/* 제작자가 따로 넣은 목록 썸네일도 심사 대상이라 함께 보인다 */}
+            {c.coverImage && (
+              <div className="relative h-16 w-12 overflow-hidden rounded-lg bg-muted" title="목록 썸네일">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={c.coverImage} alt="목록 썸네일" loading="lazy" className="size-full object-cover" />
+                <span className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[9px] text-white">썸네일</span>
+              </div>
             )}
           </div>
           <div className="flex min-w-0 flex-col gap-0.5">
             <Link href={`/character/${c.id}`} className="truncate font-medium hover:underline" target="_blank">
               {c.name || "(이름 없음)"}
             </Link>
+            {c.tagline && <p className="whitespace-normal text-xs font-medium">{c.tagline}</p>}
             <p className="line-clamp-2 whitespace-normal text-xs text-muted-foreground">{c.description || "소개 없음"}</p>
             {latestLog && (
               <details className="whitespace-normal text-[11px] text-muted-foreground">

@@ -97,7 +97,7 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
         <SignOutEverywhere />
       </SettingsCard>
 
-      <SettingsCard title="회원 탈퇴" className="border-destructive/25">
+      <SettingsCard title="회원 탈퇴" tone="danger">
         <DeleteAccount hasPassword={hasPassword} points={me.points} stars={me.stars} characterCount={characterCount} />
       </SettingsCard>
     </>
@@ -110,8 +110,8 @@ function Banner({ tone, children }: { tone: "ok" | "warn"; children: ReactNode }
       role="status"
       className={
         tone === "ok"
-          ? "flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-sm text-emerald-300"
-          : "flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200"
+          ? "flex items-center gap-2 rounded-2xl bg-emerald-500/10 p-3.5 text-sm text-emerald-300"
+          : "flex items-center gap-2 rounded-2xl bg-amber-500/10 p-3.5 text-sm text-amber-200"
       }
     >
       {tone === "ok" ? <CircleCheck className="size-4 shrink-0" /> : <TriangleAlert className="size-4 shrink-0" />}

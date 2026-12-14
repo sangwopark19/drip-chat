@@ -1,6 +1,6 @@
 "use server";
 
-import { and, count, eq, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
@@ -13,12 +13,10 @@ import {
   MIN_SIGNUP_AGE,
   NICKNAME_MAX,
   PERSONA_AGE_MAX,
-  PERSONA_DESCRIPTION_MAX,
-  PERSONA_NAME_MAX,
-  PERSONAS_MAX,
   PROFILE_DETAIL_MAX,
 } from "@/components/me/limits";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { personaFields, personaForStart } from "@/lib/chat/start-persona";
 import { checkBadges } from "@/lib/badges";
 import { PAIRING_FILTERS } from "@/lib/pairing";
 import { kstDay } from "@/lib/points";
@@ -129,9 +127,7 @@ export async function updateShowAdult(showAdult: boolean): Promise<ActionResult>
 
 const uuid = z.string().uuid();
 
-const personaSchema = z.object({
-  name: z.string().trim().min(1, "이름을 입력하세요").max(PERSONA_NAME_MAX, `이름은 ${PERSONA_NAME_MAX}자 이하로 입력하세요`),
-  description: z.string().trim().max(PERSONA_DESCRIPTION_MAX, `설정은 ${PERSONA_DESCRIPTION_MAX}자 이하로 입력하세요`),
+const personaSchema = personaFields.extend({
   gender: genderSchema.default(""),
   age: z.string().trim().max(PERSONA_AGE_MAX, `나이는 ${PERSONA_AGE_MAX}자 이하로 입력하세요`).default(""),
   isDefault: z.boolean().optional(),
@@ -143,22 +139,14 @@ export async function createPersona(input: z.input<typeof personaSchema>): Promi
   const parsed = personaSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
 
-  const [{ value: existing }] = await db.select({ value: count() }).from(personas).where(eq(personas.userId, current.id));
-  if (existing >= PERSONAS_MAX) return fail(`페르소나는 최대 ${PERSONAS_MAX}개까지 만들 수 있어요`);
-
-  const { name, description, gender, age, isDefault = false } = parsed.data;
   const created = await db.transaction(async (tx) => {
-    if (isDefault) await tx.update(personas).set({ isDefault: false }).where(eq(personas.userId, current.id));
-    const [row] = await tx
-      .insert(personas)
-      .values({ userId: current.id, name, description, gender, age, isDefault })
-      .returning({ id: personas.id });
-    return row;
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, current.id)).for("update");
+    return personaForStart(tx, current.id, parsed.data);
   });
-  // 페르소나 3개째부터 '멀티 페르소나' 배지 조건을 확인한다.
-  if (existing + 1 >= 3) after(() => checkBadges(current.id, "persona"));
+  if (!created.ok) return created;
+  if (created.data.checkBadge) after(() => checkBadges(current.id, "persona"));
   refresh();
-  return ok({ id: created.id });
+  return ok({ id: created.data.id });
 }
 
 const updatePersonaSchema = personaSchema.extend({ id: uuid });

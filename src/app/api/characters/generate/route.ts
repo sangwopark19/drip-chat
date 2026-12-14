@@ -193,7 +193,8 @@ function parseProfile(json: Record<string, unknown>) {
 function parseDetails(json: Record<string, unknown>): GenerateDetails | null {
   const details: GenerateDetails = {};
   for (const key of Object.keys(DETAIL_TEXT_LABELS) as (keyof typeof DETAIL_TEXT_LABELS)[]) {
-    const value = text(json[key], key === "info" ? DRAFT_LIMITS.detailInfo : DRAFT_LIMITS.detailShort);
+    if (key === "info") continue;
+    const value = text(json[key], DRAFT_LIMITS.detailShort);
     if (value) details[key] = value;
   }
   for (const key of Object.keys(DETAIL_TAG_LABELS) as (keyof typeof DETAIL_TAG_LABELS)[]) {
@@ -208,8 +209,8 @@ function parseDetails(json: Record<string, unknown>): GenerateDetails | null {
 }
 
 function parseScenario(json: Record<string, unknown>) {
-  const situation = text(json.situation, DRAFT_LIMITS.situation);
-  const firstMessage = text(json.firstMessage, DRAFT_LIMITS.firstMessage);
+  const situation = typeof json.situation === "string" ? json.situation.trim() : "";
+  const firstMessage = typeof json.firstMessage === "string" ? json.firstMessage.trim() : "";
   return situation && firstMessage ? { situation, firstMessage } : null;
 }
 
@@ -227,7 +228,6 @@ function mockResult(input: GenerateInput) {
   }
   if (input.kind === "details") {
     const details: GenerateDetails = {
-      info: `바닷가 마을 골목 끝에서 오래된 서점을 지키는 ${name}. 말수는 적지만 손님이 고른 책으로 그날의 기분을 알아챈다.`,
       height: "184cm",
       weight: "보통",
       jobs: ["📚 서점 주인"],

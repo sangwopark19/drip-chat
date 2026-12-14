@@ -13,14 +13,14 @@ import { DIALOGUE_QUOTES, parseMarkdown, type BodyImages, type MdBlock, type MdI
  * 대사(채팅식)로 본다. 지문 표시도 대사 표시도 없는 답변은 null을 돌려주고, 화면은 지금처럼 말풍선 하나로 그린다.
  * 조각은 파서가 만든 인라인 노드를 그대로 나눠 담으므로 글자를 빼거나 겹치지 않는다 (앞뒤 공백만 다듬는다).
  *
- * 인물 카드가 있는 작품(SegmentOptions.speakers)은 대사 앞 화자 표시를 읽는다 (lib/cast-format.ts와 같은 줄 규칙).
+ * 화자 명단(SegmentOptions.speakers)을 받은 경우 대사 앞 화자 표시를 읽는다 (lib/cast-format.ts와 같은 줄 규칙).
  *
  *   *문을 연다.* @민재@ "어디 가?" "빨리 와."   →  지문 "문을 연다."  ·  민재 "어디 가?"  ·  민재 "빨리 와."
  *   @서윤@                                       →  (표시만 있는 줄은 다음 줄에 적용)
  *   "매점."                                      →  서윤 "매점."
  *
- * 표시는 그 줄 끝까지(같은 줄의 다음 표시 전까지) 적용하고, 표시만 있는 줄이면 다음 줄에 적용한다. 표시 글자는 어디서도 그리지 않는다:
- * 대사로 이어지지 않는 표시는 지우고, 표·목록·인용 안의 표시는 `이름: ` 으로 바꾼다. 표시가 없는 답변은 끈 것과 같은 조각이다.
+ * 제작자가 작성한 표시는 그 줄 끝까지(같은 줄의 다음 표시 전까지) 적용하고, 표시만 있는 줄이면 다음 줄에 적용한다. 표시 글자는 어디서도 그리지 않는다:
+ * AI 답변은 한 표시를 한 대사에만 쓴다. 대사로 이어지지 않는 표시는 지우고, 표·목록·인용 안의 표시는 `이름: ` 으로 바꾼다. 표시가 없는 답변은 끈 것과 같은 조각이다.
  */
 
 export type NarrationSegment = { type: "narration"; children: MdInline[] };
@@ -29,7 +29,7 @@ export type DialogueSegment = {
   type: "dialogue";
   /** 말풍선 글. 따옴표 대사면 여는·닫는 따옴표 글자를 포함한다 (화면은 bubbleInlines로 뗀다) */
   children: MdInline[];
-  /** 화자 표시에 쓴 이름(모델이 쓴 그대로). 없으면 주인공(이 대화방의 캐릭터). SegmentOptions.speakers를 켰을 때만 읽는다 */
+  /** 화자 표시에 쓴 이름(모델이 쓴 그대로). 없으면 미상(제작자가 쓴 첫 대사는 설정 화자). SegmentOptions.speakers를 켰을 때만 읽는다 */
   speaker?: string;
   /** 따옴표로 감싼 대사인지 (표시 없는 글을 대사로 본 경우 false) */
   quoted: boolean;
@@ -50,12 +50,14 @@ export type SegmentOptions = {
   /** 이 위치(본문 글자 인덱스)에 장면 이미지 자리 조각을 넣는다 (MessageBody slot과 같은 규칙) */
   slotAt?: number;
   /**
-   * 인물 카드가 있는 작품의 화자 명단(speakerRoster(cast, 캐릭터 이름)): 대사 앞 화자 표시(@이름@)를 읽어 대사 조각의 speaker로 두고
+   * 채팅 화자 명단(chatRoster): 대사 앞 화자 표시(@이름@)를 읽어 대사 조각의 speaker로 두고
    * 표시 글자는 그리지 않는다. 어떤 골뱅이가 표시인지는 parseSpeakerMarkers와 같은 규칙으로 줄 전체를 보고 정한다
    * (명단에 있는 이름은 뒤에 지문이 와도·공백이 있어도 읽고, 메일 주소·@아이디는 글자로 둔다).
-   * 넘기지 않으면(인물 카드가 없는 작품) 표시를 읽지 않아 조각이 화자 표시를 넣기 전과 글자 그대로 같다.
+   * 넘기지 않으면 표시를 읽지 않아 조각이 화자 표시를 넣기 전과 글자 그대로 같다.
    */
   speakers?: SpeakerRoster | null;
+  /** AI 답변은 대사마다 명시한 화자만 신뢰한다. 첫 상황의 일반 글은 지문으로 남긴다. */
+  source?: "assistant" | "situation" | "opening";
   /** 스트리밍 중이면 본문 끝에 막 연 빈 따옴표를 아직 그리지 않는다 (다음 글자가 오면 말풍선이 된다) */
   streaming?: boolean;
 };
@@ -66,7 +68,7 @@ const WORD_EDGE_RE = /[\p{L}\p{N}]/u;
 
 type Mode = "narration" | "dialogue";
 
-/** 답변 본문 → 채팅 모드 조각. 지문·대사 표시가 하나도 없으면 null (말풍선 하나로 그린다) */
+/** 답변 본문 → 채팅 모드 조각. source가 없고 표시도 없으면 이전 호출 규약에 따라 null을 반환한다 */
 export function segmentReply(body: string, opts: SegmentOptions = {}): ChatSegment[] | null {
   const options = { images: opts.images };
   // 쓰는 중인 화자 표시(@민)는 아직 그리지 않는다.
@@ -87,7 +89,7 @@ export function segmentReply(body: string, opts: SegmentOptions = {}): ChatSegme
   const hasNarration = paragraphs.some((ps) => ps.some((p) => p.kind === "inline" && isNarrationNode(p.node)));
   // 화자 표시가 있으면 지문·대사 표시가 없어도 나눈다 (말풍선 하나로 그리면 표시 글자가 그대로 보인다).
   const marked = Boolean(roster) && hasSpeakerMarker(text, roster);
-  if (!hasDialogue && !hasNarration && !marked) return null;
+  if (!hasDialogue && !hasNarration && !marked && !opts.source) return null;
   const mode: Mode = hasDialogue ? "narration" : "dialogue";
 
   const out: ChatSegment[] = [];
@@ -96,7 +98,7 @@ export function segmentReply(body: string, opts: SegmentOptions = {}): ChatSegme
     if (i > 0) out.push({ type: "slot" });
     for (const block of blocks) {
       if (isProse(block)) {
-        segmentParagraph(pieces(block.children), mode, !!opts.streaming, out, line);
+        segmentParagraph(pieces(block.children), mode, !!opts.streaming, out, line, opts.source);
         line?.newline();
       } else {
         line?.interrupt();
@@ -174,22 +176,29 @@ function isNarrationNode(node: MdInline): boolean {
   return node.type === "narration" || (node.type === "strong" && node.children.length === 1 && isNarrationNode(node.children[0]));
 }
 
-function segmentParagraph(ps: Piece[], mode: Mode, streaming: boolean, out: ChatSegment[], line: SpeakerLine | null) {
+function segmentParagraph(ps: Piece[], mode: Mode, streaming: boolean, out: ChatSegment[], line: SpeakerLine | null, source: SegmentOptions["source"]) {
   // 묶음은 readText가 같은 배열에 이어 붙이므로 새 배열로 바꾸지 않고 비운다 (pushRun은 노드만 옮겨 담는다).
   const run: MdInline[] = [];
   /**
    * 채팅식 답변에서 지금 묶음(표시 없는 글 → 대사 말풍선)의 화자. 앞 문단이 표시만 남기고 끝났으면(`@민재@` 뒤 빈 줄)
    * 그 화자로 시작한다. 이 문단 첫 글 앞에는 follow()가 불리지 않아 여기서 이어받지 않으면 본인 대사로 그려진다.
    */
-  let runSpeaker = mode === "dialogue" ? line?.current : undefined;
-  const flush = () => {
-    pushRun(run, mode, out, runSpeaker);
+  // 같은 장면에 따옴표 대사와 @이름@만 쓴 대사가 섞여도 표시를 잃지 않는다.
+  let runSpeaker = line?.current;
+  const flush = (nextMarker = false) => {
+    const runMode = source && runSpeaker ? "dialogue" : source === "situation" ? "narration" : mode;
+    const spoke = pushRun(run, runMode, out, runSpeaker, source === "assistant");
+    // 따옴표 없는 첫 대사도 표시 하나를 소비한다. 방금 읽은 다음 표시는 보존한다.
+    if (source === "assistant" && spoke && !nextMarker) {
+      line?.interrupt();
+      runSpeaker = undefined;
+    }
     run.length = 0;
   };
   // 채팅식 답변은 화자가 바뀌는 자리에서 묶음을 끊는다 (소설식은 대사가 따로 조각이라 끊을 필요가 없다).
-  const follow = () => {
-    if (!line || mode !== "dialogue" || line.current === runSpeaker) return;
-    flush();
+  const follow = (marked = false) => {
+    if (!line || (!source && mode !== "dialogue") || (line.current === runSpeaker && !(marked && source === "assistant"))) return;
+    flush(marked);
     runSpeaker = line.current;
   };
   for (const p of ps) {
@@ -226,17 +235,20 @@ function segmentParagraph(ps: Piece[], mode: Mode, streaming: boolean, out: Chat
       const speaker = inner?.speaker ?? line.current;
       out.push({ ...segment, children: inner?.children ?? segment.children.map(withoutMarks), ...(speaker ? { speaker } : {}) });
       line.content();
+      // 따옴표 뒤에 이어지는 일반 문장은 지문으로 남긴다.
+      runSpeaker = undefined;
+      if (source === "assistant") line.interrupt();
     }
   }
   flush();
 }
 
 /** 문단의 글 노드를 화자 표시·줄바꿈 단위로 읽어 묶음에 붙인다. 표시 글자는 붙이지 않는다 */
-function readText(text: string, run: MdInline[], line: SpeakerLine, follow: () => void) {
+function readText(text: string, run: MdInline[], line: SpeakerLine, follow: (marked?: boolean) => void) {
   for (const token of splitSpeakerMarks(text)) {
     if (typeof token !== "string") {
       line.mark(token.speaker);
-      follow();
+      follow(true);
       continue;
     }
     token.split("\n").forEach((part, i) => {
@@ -328,7 +340,7 @@ function dialogueSegment(node: MdInline, streaming: boolean): DialogueSegment | 
  * 대사 사이 글 묶음을 조각으로. 소설식(따옴표 대사가 있는 답변)이면 통째로 지문,
  * 채팅식(따옴표 없이 *지문*만 있는 답변)이면 *지문* 은 지문, 표시 없는 글은 대사 말풍선이 된다.
  */
-function pushRun(run: MdInline[], mode: Mode, out: ChatSegment[], speaker?: string) {
+function pushRun(run: MdInline[], mode: Mode, out: ChatSegment[], speaker?: string, single = false) {
   if (mode === "narration") {
     const children = trimInlines(run);
     if (children.length) out.push({ type: "narration", children });
@@ -343,13 +355,19 @@ function pushRun(run: MdInline[], mode: Mode, out: ChatSegment[], speaker?: stri
     if (last && last.narration === narration) last.nodes.push(node);
     else groups.push({ narration, nodes: [node] });
   }
+  let spoke = false;
   for (const g of groups) {
     const children = trimInlines(g.nodes);
     if (!children.length) continue;
     out.push(
       g.narration ? { type: "narration", children } : { type: "dialogue", children, quoted: false, open: false, ...(speaker ? { speaker } : {}) },
     );
+    if (!g.narration) {
+      spoke = true;
+      if (single) speaker = undefined;
+    }
   }
+  return spoke;
 }
 
 /** 앞뒤 공백 글을 다듬은 새 배열 (파서 노드는 건드리지 않는다). 글자가 하나도 없으면 빈 배열 */

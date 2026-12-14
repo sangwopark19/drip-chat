@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Hash, Loader2, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { AvatarImg } from "@/components/common/avatar-img";
+import { SettingsCard } from "@/components/settings/settings-shell";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toggleContentBlock, toggleUserBlock } from "@/lib/actions/blocks";
@@ -61,7 +62,7 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <>
       <Group
         title="제작자"
         count={visibleUsers.length}
@@ -100,65 +101,65 @@ export function BlockList({ users, characters, tags }: { users: BlockedUser[]; c
         ))}
       </Group>
 
-      <section className="flex flex-col gap-2">
-        <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-          태그 <span className="text-xs font-normal tabular-nums text-muted-foreground">{visibleTags.length}</span>
-        </h3>
-        <form onSubmit={addTag} className="flex gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Hash className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              value={tagInput}
-              onChange={(e) => setTagInput(e.target.value)}
-              maxLength={TAG_MAX + 1}
-              placeholder="숨기고 싶은 태그"
-              aria-label="차단할 태그"
-              className="h-10 rounded-xl pl-9 pr-3"
-            />
-          </div>
-          <Button type="submit" variant="outline" disabled={pending || !normalizeTag(tagInput)} className="h-10 rounded-xl">
-            <Plus /> 추가
-          </Button>
-        </form>
-        {visibleTags.length === 0 ? (
-          <p className="text-xs text-muted-foreground">
-            차단한 태그가 없어요. 태그를 추가하면 그 태그가 붙은 캐릭터가 목록에서 빠져요.
-          </p>
-        ) : (
-          <ul className="flex flex-wrap gap-1.5">
-            {visibleTags.map((t) => (
-              <li key={t}>
-                <button
-                  type="button"
-                  disabled={pending}
-                  onClick={() => unblock(`tag:${t}`, () => toggleContentBlock({ kind: "tag", value: t }), `#${t}`)}
-                  className="flex h-8 items-center gap-1 rounded-full border bg-muted/40 pl-3 pr-2 text-xs font-medium hover:border-destructive/50 hover:text-destructive disabled:opacity-60"
-                  aria-label={`#${t} 차단 해제`}
-                >
-                  #{t}
-                  {busy === `tag:${t}` ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </div>
+      <SettingsCard title={<Title label="태그" count={visibleTags.length} />}>
+        <div className="flex flex-col gap-3">
+          <form onSubmit={addTag} className="flex gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Hash className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                value={tagInput}
+                onChange={(e) => setTagInput(e.target.value)}
+                maxLength={TAG_MAX + 1}
+                placeholder="숨기고 싶은 태그"
+                aria-label="차단할 태그"
+                className="h-10 rounded-xl pl-9 pr-3"
+              />
+            </div>
+            <Button type="submit" variant="outline" disabled={pending || !normalizeTag(tagInput)} className="h-10 rounded-xl">
+              <Plus /> 추가
+            </Button>
+          </form>
+          {visibleTags.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              차단한 태그가 없어요. 태그를 추가하면 그 태그가 붙은 캐릭터가 목록에서 빠져요.
+            </p>
+          ) : (
+            <ul className="flex flex-wrap gap-1.5">
+              {visibleTags.map((t) => (
+                <li key={t}>
+                  <button
+                    type="button"
+                    disabled={pending}
+                    onClick={() => unblock(`tag:${t}`, () => toggleContentBlock({ kind: "tag", value: t }), `#${t}`)}
+                    className="flex h-8 items-center gap-1 rounded-full border bg-muted/40 pl-3 pr-2 text-xs font-medium hover:border-destructive/50 hover:text-destructive disabled:opacity-60"
+                    aria-label={`#${t} 차단 해제`}
+                  >
+                    #{t}
+                    {busy === `tag:${t}` ? <Loader2 className="size-3.5 animate-spin" /> : <X className="size-3.5" />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </SettingsCard>
+    </>
+  );
+}
+
+function Title({ label, count }: { label: string; count: number }) {
+  return (
+    <>
+      {label} <span className="font-sans text-xs font-normal tabular-nums text-muted-foreground">{count}</span>
+    </>
   );
 }
 
 function Group({ title, count, empty, children }: { title: string; count: number; empty: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-2">
-      <h3 className="flex items-center gap-1.5 text-sm font-semibold">
-        {title} <span className="text-xs font-normal tabular-nums text-muted-foreground">{count}</span>
-      </h3>
-      {count === 0 ? (
-        <p className="text-xs text-muted-foreground">{empty}</p>
-      ) : (
-        <ul className="flex flex-col overflow-hidden rounded-xl border">{children}</ul>
-      )}
-    </section>
+    <SettingsCard title={<Title label={title} count={count} />}>
+      {count === 0 ? <p className="text-xs text-muted-foreground">{empty}</p> : <ul className="flex flex-col">{children}</ul>}
+    </SettingsCard>
   );
 }
 
@@ -184,7 +185,7 @@ function Row({
     </>
   );
   return (
-    <li className="flex items-center gap-3 border-b px-3 py-2.5 last:border-b-0">
+    <li className="flex items-center gap-3 border-b border-border/60 py-3 first:pt-0 last:border-b-0 last:pb-0">
       {href ? (
         <Link href={href} className="flex min-w-0 flex-1 items-center gap-3 hover:underline">
           {body}

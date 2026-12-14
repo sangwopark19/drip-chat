@@ -1,0 +1,70 @@
+import type { CastMember, CharacterImage, StartingScenario } from "@/db/schema";
+import { chatSpeakers, openingCast, resolveCastSpeaker, type ResolvedSpeaker } from "./cast-format";
+import { fillOpening, fillPlaceholders } from "./chat-format";
+import { imageAssets, MULTI_IMAGE_MAX, parseMarkdown, type BodyImages, type ParseState } from "./chat-markdown";
+import { segmentReply, type ChatSegment } from "./chat-segments";
+import { publicAssetText, publicBodyAssets, publicImages } from "./intro-design";
+
+export function sceneImages(images: readonly CharacterImage[]): BodyImages {
+  return { ...publicBodyAssets(images), max: MULTI_IMAGE_MAX, codesOnly: true };
+}
+
+/** 편집기에서만 사용한다. 코드 블록 안의 예시와 본문 이미지 자리를 같은 파서로 구별한다. */
+export function sceneImageIssues(text: string, images: readonly CharacterImage[]) {
+  const state: ParseState = { images: 0 };
+  parseMarkdown(text, { images: sceneImages(images) }, state);
+  const all: ParseState = { images: 0 };
+  parseMarkdown(text, { images: { assets: imageAssets(images), allowedPrefixes: [], max: Infinity, codesOnly: true } }, all);
+  return { privateCount: (state.missing ?? 0) - (all.missing ?? 0), missing: all.missing ?? 0, overflow: state.overflow ?? 0 };
+}
+
+/** 코드가 아닌 글·코드 예시에 직접 붙인 비공개 파일 주소도 공개용 문자열에서 제외한다. */
+export function publicScenario<T extends Pick<StartingScenario, "title" | "situation" | "firstMessage" | "playGuide" | "recommendedPersonas" | "date" | "location">>(
+  scenario: T, images: readonly CharacterImage[],
+) {
+  const clean = (text: string) => publicAssetText(text, images);
+  return {
+    ...scenario, title: clean(scenario.title), situation: clean(scenario.situation), firstMessage: clean(scenario.firstMessage),
+    ...(scenario.recommendedPersonas ? { recommendedPersonas: scenario.recommendedPersonas.map(p => ({ name: clean(p.name), description: clean(p.description) })) } : {}),
+    playGuide: clean(scenario.playGuide ?? ""), date: clean(scenario.date ?? ""), location: clean(scenario.location ?? ""),
+  };
+}
+
+
+/** 상세 화면에 보낼 조각. 별명은 서버에서만 해석하고 설정·에셋 목록·추천 답변을 넘기지 않는다. */
+export function publicScene(
+  raw: StartingScenario,
+  names: { user: string; char: string },
+  cast: CastMember[],
+  images: CharacterImage[],
+) {
+  const scenario = publicScenario(raw, images);
+  const visible = publicImages(images);
+  const bodyImages = sceneImages(images);
+  const main: ResolvedSpeaker = { name: names.char, imageUrl: visible.includes(images[0]) ? images[0].url : undefined };
+  const { speakers, resolveOpening } = chatSpeakers(names.char, names.user, cast, visible);
+  const faces = new Map<string, { name: string; imageUrl?: string; player?: boolean }>();
+  const first = openingCast(scenario, cast).speaker;
+  const fill = (text: string) => fillPlaceholders(text, names);
+
+  function read(text: string, source: "situation" | "opening"): ChatSegment[] {
+    const parts = segmentReply(fillOpening(text.trim(), names), { source, speakers, images: bodyImages }) ?? [];
+    return parts.map((part) => {
+      if (part.type !== "dialogue" || !part.speaker) return part;
+      const { name, imageUrl, player } = resolveOpening(part.speaker) ?? main;
+      faces.set(name, { name, imageUrl, player });
+      return { ...part, speaker: name };
+    });
+  }
+
+  const firstFace = first ? resolveCastSpeaker(first.name, cast, visible) : main;
+  return {
+    title: fill(scenario.title),
+    meta: [scenario.date, scenario.location].filter(Boolean).map(fill).join(" · "),
+    playGuide: fill(scenario.playGuide),
+    situation: read(scenario.situation, "situation"),
+    opening: read(scenario.firstMessage, "opening"),
+    first: { name: firstFace.name, imageUrl: firstFace.imageUrl },
+    faces: [...faces.values()],
+  };
+}

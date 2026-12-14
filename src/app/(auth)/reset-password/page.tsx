@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { AuthFormSkeleton } from "@/components/auth/auth-gate";
+import { AuthShell } from "@/components/auth/auth-shell";
 import { ResetPasswordForm } from "@/components/auth/reset-password-form";
 
 export const metadata: Metadata = { title: "새 비밀번호 설정" };
@@ -8,9 +9,11 @@ export const metadata: Metadata = { title: "새 비밀번호 설정" };
 /** 재설정 메일 링크(/api/auth/reset-password/:token)가 ?token= 또는 ?error= 를 붙여 이곳으로 보낸다. */
 export default function ResetPasswordPage({ searchParams }: PageProps<"/reset-password">) {
   return (
-    <Suspense fallback={<AuthFormSkeleton />}>
-      <ResetPasswordContent searchParams={searchParams} />
-    </Suspense>
+    <AuthShell>
+      <Suspense fallback={<AuthFormSkeleton />}>
+        <ResetPasswordContent searchParams={searchParams} />
+      </Suspense>
+    </AuthShell>
   );
 }
 

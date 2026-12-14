@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { storedIntroduction } from "@/lib/intro-design";
 import type { CharacterDraft, DraftDetails } from "@/lib/validation/character";
+import { generationTargetUnchanged } from "./generation-target";
 import { ConfirmDialog } from "./confirm-dialog";
 
 /**
@@ -23,11 +25,23 @@ export type GenerateResult = {
   firstMessage?: string;
 };
 
+const CurrentDraft = createContext<() => CharacterDraft | null>(() => null);
+
+/** 탭이 바뀌어 버튼이 사라져도 응답이 도착할 때 편집 중인 값을 확인한다. */
+export function GenerationGuard({ draft, children }: { draft: CharacterDraft; children: ReactNode }) {
+  const current = useRef<CharacterDraft | null>(draft);
+  useLayoutEffect(() => {
+    current.current = draft;
+    return () => { current.current = null; };
+  }, [draft]);
+  return <CurrentDraft value={() => current.current}>{children}</CurrentDraft>;
+}
+
 /** 생성에 필요한 정보만 보낸다 (이미지·로어북 제외). */
 function generationContext(draft: CharacterDraft) {
   return {
     name: draft.name,
-    description: draft.description,
+    description: storedIntroduction(draft).description,
     systemTemplate: draft.systemTemplate,
     systemPrompt: draft.systemPrompt,
     details: draft.details,
@@ -65,6 +79,7 @@ export function AiGenerateButton({
   className?: string;
   children?: ReactNode;
 }) {
+  const readDraft = useContext(CurrentDraft);
   const [pending, setPending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
@@ -78,6 +93,12 @@ export function AiGenerateButton({
       });
       const data = (await res.json().catch(() => ({}))) as GenerateResult & { error?: string };
       if (!res.ok) throw new Error(data.error ?? "자동 생성에 실패했어요");
+      const latest = readDraft();
+      if (!latest) return;
+      if (!generationTargetUnchanged(draft, latest, kind, scenarioIndex)) {
+        toast.info("생성 중에 내용이 바뀌어 직접 입력한 내용을 유지했어요.");
+        return;
+      }
       onResult(data);
       toast.success(successMessage);
     } catch (error) {

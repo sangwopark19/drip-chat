@@ -1,5 +1,4 @@
-import { Gift } from "lucide-react";
-import { DripMark } from "@/components/brand/logo";
+import { CARD } from "@/components/home/home-sections";
 import { paidPointValidity } from "@/components/legal/policies/paid-validity";
 import { listEnabledModels } from "@/lib/ai/models";
 import { sceneEditModels } from "@/lib/chat/scene-image";
@@ -39,39 +38,46 @@ export async function ChargeTab({ userId }: { userId: string }) {
     <div className="flex flex-col gap-5">
       <ProviderBanner provider={provider} test={firstPayTestMode()} />
 
-      <StoreSection title={`${POINT_NAME} 충전`} description={`1${POINT_NAME}은 약 1원이에요. 충전한 ${POINT_NAME}은 ${validity.long} 쓸 수 있고(요청하면 연장), 충전 보너스는 유효기간이 없어요.`}>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+      {/* 상품은 한 줄에 하나: 왼쪽에 받는 크라운 총량(충전 + 보너스), 오른쪽에 결제 금액 버튼. 누르면 결제 확인 창이 뜬다. */}
+      <section aria-labelledby="charge-title" className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 id="charge-title" className="font-serif text-lg font-bold tracking-tight lg:text-xl">
+            {POINT_NAME} 충전
+          </h2>
+          <p className="text-[13px] leading-relaxed text-muted-foreground">
+            1{POINT_NAME}은 약 1원이에요. 충전한 {POINT_NAME}은 {validity.long} 쓸 수 있고(요청하면 연장), 충전 보너스는 유효기간이 없어요.
+          </p>
+        </div>
+        <ul className="flex flex-col gap-2.5">
           {CHARGE_PRODUCTS.map((p) => {
             const isBest = p.id === best.id && p.bonus > 0;
             const rate = Math.round((p.bonus / p.amount) * 100);
             return (
-              <div
+              <li
                 key={p.id}
                 className={cn(
-                  "relative flex flex-col gap-3 rounded-2xl border border-border/70 bg-background/40 p-4 transition-colors hover:border-primary/40",
-                  isBest && "border-primary/50",
+                  "flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-shadow hover:shadow-md lg:px-5",
+                  CARD,
+                  isBest && "border-primary/40 ring-1 ring-primary/15",
                 )}
               >
-                {isBest && (
-                  <span className="bg-brand absolute -top-2.5 right-3 rounded-full px-2 py-0.5 text-[10px] font-bold text-white">최고 혜택</span>
-                )}
-                <div className="flex items-center gap-1.5">
-                  <DripMark className="size-5" />
-                  <span className="text-lg font-bold tabular-nums">{p.amount.toLocaleString()}</span>
-                </div>
-                <p className="flex min-h-5 flex-wrap items-center gap-1 text-xs font-medium text-primary">
-                  {p.bonus > 0 ? (
-                    <>
-                      <Gift className="size-3.5" />+{p.bonus.toLocaleString()} 보너스
-                      <span className="rounded bg-primary/15 px-1 text-[10px] font-bold">{rate}%</span>
-                    </>
-                  ) : (
-                    <span className="text-muted-foreground">기본 상품</span>
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  {isBest && (
+                    <span className="bg-brand mb-1 self-start rounded px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">최고 혜택</span>
                   )}
-                </p>
+                  <p className="flex items-baseline gap-0.5">
+                    <span className="font-serif text-xl font-bold tracking-tight tabular-nums lg:text-[22px]">{(p.amount + p.bonus).toLocaleString()}</span>
+                    <span className="text-sm font-medium">{POINT_NAME}</span>
+                  </p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {p.amount.toLocaleString()} + 보너스 {p.bonus.toLocaleString()}
+                    {p.bonus > 0 && ` (${rate}%)`}
+                  </p>
+                </div>
                 <PurchaseButton
                   provider={provider}
-                  className="mt-auto"
+                  emphasis={isBest}
+                  className="min-w-[6.5rem] shrink-0"
                   item={{
                     kind: "charge",
                     productId: p.id,
@@ -86,12 +92,12 @@ export async function ChargeTab({ userId }: { userId: string }) {
                 >
                   {won(p.price)}
                 </PurchaseButton>
-              </div>
+              </li>
             );
           })}
-        </div>
-        <PaymentNotice className="mt-4" />
-      </StoreSection>
+        </ul>
+        <PaymentNotice />
+      </section>
 
       <PaidValidity userId={userId} />
 

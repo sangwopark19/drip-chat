@@ -31,6 +31,25 @@ const COMMANDS: CharacterChatSettings = {
 };
 const base = { name: "작품", details: {}, description: "", scenarios: [], keywordBooks: [], systemPrompt: "설정", creatorComment: "", isAdult: false };
 
+it("첫 장면에 실제로 나오는 공개 이미지의 설명만 심사 글에 더한다", () => {
+  const images = [
+    { id: "a", code: "shop", url: "/files/shop.png", emotion: "비 오는 서점" },
+    { id: "b", code: "b", url: "/files/hidden.png", emotion: "비밀 그림", hidden: true },
+  ];
+  const scenarios = [{ title: "장면", situation: "img:shop", firstMessage: "img:[b] 안녕" }];
+  const text = reviewText({ ...base, images, scenarios, chatSettings: {} });
+  assert.match(text, /비 오는 서점/);
+  assert.doesNotMatch(text, /비밀 그림|hidden.png/);
+});
+
+it("시작 설정 3개의 긴 상황과 첫 대사를 끝까지 심사한다", () => {
+  const scenarios = [1, 2, 3].map((n) => ({
+    title: "시작" + n, situation: "가".repeat(1999) + n, firstMessage: "나".repeat(499) + n,
+  }));
+  const prompt = reviewText({ ...base, scenarios, chatSettings: {} });
+  for (const s of scenarios) assert.ok(prompt.includes(s.situation + "\n" + s.firstMessage));
+});
+
 describe("심사 글에 제작자 단축어 넣기 (reviewText)", () => {
   it("단축어 이름·설명·지시를 [creator commands]에 넣고, 경계 표시 흉내는 바꾼다", () => {
     const text = reviewText({ ...base, chatSettings: COMMANDS });
@@ -50,6 +69,13 @@ describe("심사 글에 제작자 단축어 넣기 (reviewText)", () => {
   });
 });
 
+describe("심사 글에 한 줄 소개 넣기 (reviewText)", () => {
+  it("한 줄 소개는 목록·검색에 보이므로 [tagline]으로 넣고, 비어 있으면 칸을 만들지 않는다", () => {
+    assert.ok(reviewText({ ...base, chatSettings: {}, tagline: "계약 결혼 3년 차" }).includes("[tagline]\n계약 결혼 3년 차"));
+    assert.ok(!reviewText({ ...base, chatSettings: {}, tagline: " " }).includes("[tagline]"));
+  });
+});
+
 describe("심사 중 채팅 설정이 바뀌면 판정을 버린다 (reviewCharacter)", () => {
   async function seed(chatSettings: CharacterChatSettings) {
     const userId = `u_${nanoid(10)}`;
@@ -61,6 +87,36 @@ describe("심사 중 채팅 설정이 바뀌면 판정을 버린다 (reviewChara
     return { userId, id: c.id };
   }
   const statusOf = async (id: string) => (await db.select({ s: characters.reviewStatus }).from(characters).where(eq(characters.id, id)))[0].s;
+
+  it("공개 소개와 비공개 요약을 모두 심사하고 요약만 바뀌어도 지난 판정을 버린다", async () => {
+    const { id } = await seed({});
+    await db.update(characters).set({ description: "독자에게 공개", aiSummary: "공개하지 않는 설정" }).where(eq(characters.id, id));
+    const result = await reviewCharacter(id, { judge: async (target) => {
+      assert.match(reviewText(target), /독자에게 공개[\s\S]*\[private character summary\]\n공개하지 않는 설정/);
+      await db.update(characters).set({ aiSummary: "" }).where(eq(characters.id, id));
+      return { pass: true, flags: [], reason: "" };
+    } });
+    assert.equal(result, "pending");
+    assert.equal(await statusOf(id), "pending");
+  });
+
+  it("서식 안쪽 글과 공개 그림 대체 글을 심사하고, 서식·공개 여부 변경 시 지난 판정을 쓰지 않는다", async () => {
+    const { storedIntroduction } = await import("./intro-design");
+    const images = [{ id: "a", code: "img", url: "/files/a.png", emotion: "공개 그림" }];
+    for (const introFormat of ["html", "markdown"] as const) {
+      const { id } = await seed({});
+      const description = introFormat === "html" ? "<details><summary>더보기</summary>접힌 문장</details>" : "**본문** img:[img]";
+      await db.update(characters).set({ ...storedIntroduction({ description, introFormat, images }), images }).where(eq(characters.id, id));
+      const result = await reviewCharacter(id, { judge: async target => {
+        const text = reviewText(target);
+        assert.match(text, introFormat === "html" ? /접힌 문장/ : /공개 그림/);
+        assert.doesNotMatch(text, /details>|img:\[img\]|\*\*본문/);
+        await db.update(characters).set(introFormat === "html" ? { introDesign: null } : { images: [{ ...images[0], hidden: true }] }).where(eq(characters.id, id));
+        return { pass: true, flags: [], reason: "" };
+      } });
+      assert.equal(result, "pending");
+    }
+  });
 
   it("그대로면 (모의 모드) 승인한다", async () => {
     const { id } = await seed(COMMANDS);
@@ -91,4 +147,13 @@ describe("심사 중 채팅 설정이 바뀌면 판정을 버린다 (reviewChara
       await db.execute(sql.raw("drop function test_change_commands()"));
     }
   });
+});
+
+it("세 시작 설정의 추천 페르소나 이름과 마지막 글자까지 심사한다", () => {
+  const scenarios = [1, 2, 3].map(n => ({
+    title: "장면", situation: "비", firstMessage: "안녕",
+    recommendedPersonas: [1, 2, 3].map(i => ({ name: `역할${n}-${i}`, description: "가".repeat(998) + n + i })),
+  }));
+  const text = reviewText({ ...base, scenarios, chatSettings: {} });
+  for (const s of scenarios) for (const p of s.recommendedPersonas) assert.ok(text.includes(p.name + "\n" + p.description));
 });

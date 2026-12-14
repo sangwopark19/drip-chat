@@ -15,6 +15,7 @@ import {
   type BannerArt,
   type CharacterArt,
 } from "./art/manifest";
+import { markAiImage } from "./art/mark";
 
 /**
  * 시드 이미지(public/seed/)와 앱 화면 이미지(public/images/)를 Venice로 만들어 저장한다.
@@ -27,6 +28,7 @@ import {
  * gpt-image-2의 $0.26·$0.34보다 싸다). 검열(위반·블러)되면 무검열 모델(grok)로 다시 만든다.
  * 성인 캐릭터의 선정적 연출(spicy)은 gpt-image-2가 막으므로 처음부터 무검열 모델을 쓴다.
  * 감정 변형과 표지는 기본 그림을 편집해 같은 인물로 유지한다.
+ * 저장하는 파일에는 'AI 생성' 메타데이터를 넣는다(scripts/art/mark.ts, 앱이 만드는 AI 이미지와 같은 표시).
  */
 
 const PUBLIC_DIR = path.resolve("public");
@@ -287,10 +289,11 @@ async function main() {
       });
       const out = fileOf(job.id);
       await mkdir(path.dirname(out), { recursive: true });
-      await sharp(bytes)
+      const webp = await sharp(bytes)
         .resize(job.size[0], job.size[1], { fit: "inside", withoutEnlargement: true })
         .webp({ quality: 84 })
-        .toFile(out);
+        .toBuffer();
+      await writeFile(out, markAiImage(webp));
       log[job.id] = { model, at: new Date().toISOString() };
       console.log(`[art] ✓ ${job.id} · ${model} · ${((Date.now() - started) / 1000).toFixed(0)}초`);
     })().catch((err: Error) => {

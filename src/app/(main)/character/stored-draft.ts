@@ -1,4 +1,5 @@
 import type { CastMember, CharacterChatSettings, CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
+import { splitIntroduction } from "@/lib/character-intro";
 import { COVER_LABEL } from "@/lib/chat-format";
 import {
   DEFAULT_MODEL_CONFIG,
@@ -15,7 +16,7 @@ import {
   type DraftModelConfig,
   type DraftScenario,
 } from "@/lib/validation/character";
-import { storedStatusWindow } from "@/lib/validation/status-window";
+import { storedStatusWindow, withKnownCommands } from "@/lib/validation/status-window";
 
 /*
  * 제작 화면 초안(CharacterDraft)을 characters 컬럼 값으로 바꾼다 (saveCharacter). DB·세션 없이 테스트한다.
@@ -72,6 +73,7 @@ export function storedScenarios(scenarios: DraftScenario[], details: DraftDetail
     firstMessage: s.firstMessage,
     ...scenarioStart(s, details),
     playGuide: s.playGuide,
+    ...(s.recommendedPersonas?.length ? { recommendedPersonas: s.recommendedPersonas } : {}),
     replySuggestions: s.replySuggestions.filter((r) => r.trim()),
     ...scenarioCast(s),
   }));
@@ -118,13 +120,14 @@ function canonicalModelConfig(config: DraftModelConfig): DraftModelConfig {
 /** 단축어는 같은 키 순서로 다시 만든다. 없으면 키를 두지 않는다(이전 작품과 같은 값) */
 function storedCommands(commands: DraftCommand[] | undefined): CreatorCommand[] | undefined {
   if (!commands?.length) return undefined;
-  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description, instruction: c.instruction }));
+  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description, instruction: c.instruction, ...(c.format ? { format: c.format } : {}) }));
 }
 
 /** 권장 출력량·로어북 적용 개수·단축어·고정 상태창만 남긴다 (이전 답변 길이·생각 수준·소설 모드 키는 지운다) */
 export function storedChatSettings(settings: DraftChatSettings): CharacterChatSettings {
   const commands = storedCommands(settings.commands);
-  const statusWindow = storedStatusWindow(settings.statusWindow);
+  // 상태창 단축어 버튼은 지금 있는 단축어만 남긴다.
+  const statusWindow = withKnownCommands(storedStatusWindow(settings.statusWindow), new Set((commands ?? []).map((c) => c.id)));
   return {
     ...(settings.modelConfig ? { modelConfig: canonicalModelConfig(settings.modelConfig) } : {}),
     ...(settings.prioritizeUserKeywords ? { prioritizeUserKeywords: true } : {}),
@@ -136,8 +139,11 @@ export function storedChatSettings(settings: DraftChatSettings): CharacterChatSe
 
 /** 수정 등록의 바뀐 항목(changedFields) 비교용: 저장할 때와 같은 정리를 거친 초안 */
 export function comparableDraft(draft: CharacterDraft): CharacterDraft {
-  const pruned = pruneDraft(draft);
-  const statusWindow = storedStatusWindow(pruned.chatSettings.statusWindow);
+  const pruned = pruneDraft({ ...draft, ...splitIntroduction(draft) });
+  const statusWindow = withKnownCommands(
+    storedStatusWindow(pruned.chatSettings.statusWindow),
+    new Set((storedCommands(pruned.chatSettings.commands) ?? []).map((c) => c.id)),
+  );
   return {
     ...pruned,
     // 날짜·장소는 시작 설정에서 비교한다(상세 정보의 값은 기본 시작 설정을 따라 바뀐다).
@@ -157,6 +163,7 @@ export function comparableDraft(draft: CharacterDraft): CharacterDraft {
       situation: s.situation,
       firstMessage: s.firstMessage,
       playGuide: s.playGuide,
+      ...(s.recommendedPersonas?.length ? { recommendedPersonas: s.recommendedPersonas } : {}),
       replySuggestions: s.replySuggestions.filter((r) => r.trim()),
       ...scenarioCast(s),
     })),

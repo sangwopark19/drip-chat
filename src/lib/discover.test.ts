@@ -1,6 +1,24 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { activeTabHref, discoverTabs, kstDayStart, MAX_SELECTED_TAGS, parseSelectedTags, pickRising, pinnedTagOf, tagsHref } from "@/lib/discover";
+import {
+  activeTabHref,
+  countsTowardStats,
+  discoverTabs,
+  kstDayStart,
+  MAX_SELECTED_TAGS,
+  parseSelectedTags,
+  pickRising,
+  pinnedTagOf,
+  tagsHref,
+} from "@/lib/discover";
+
+describe("대화·좋아요 수에 세는 사람", () => {
+  it("다른 이용자의 대화·좋아요만 세고, 제작자 본인과 운영 계정은 세지 않는다", () => {
+    assert.equal(countsTowardStats({ id: "u1", role: "user" }, "creator"), true);
+    assert.equal(countsTowardStats({ id: "creator", role: "user" }, "creator"), false);
+    assert.equal(countsTowardStats({ id: "admin1", role: "admin" }, "creator"), false);
+  });
+});
 
 describe("오늘(한국 시간) 집계 시작", () => {
   it("한국 시간 0시로 자른다", () => {

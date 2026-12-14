@@ -7,7 +7,7 @@ import { UPDATE_FIELD_LABELS, type UpdateField } from "@/lib/validation/characte
  */
 
 /** 독자에게 보이지 않는 바뀐 항목 */
-const PRIVATE_UPDATE_FIELDS: ReadonlySet<string> = new Set<UpdateField>(["world"]);
+const PRIVATE_UPDATE_FIELDS: ReadonlySet<string> = new Set<UpdateField>(["world", "aiSummary"]);
 
 export type CharacterUpdateItem = { id: string; fields: string[]; comment: string; createdAt: Date };
 

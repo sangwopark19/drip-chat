@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { StatusWindowConfig } from "@/db/schema";
-import { bodyChars, parseAssistantText } from "@/lib/chat-format";
+import { bodyChars, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import {
   activeStatusWindow,
   carryStatusWindow,
@@ -15,6 +15,7 @@ import {
   statusWindowReserveChars,
   statusWindowTag,
   STATUS_WINDOW_LIMITS,
+  statusWindowDisplay,
   stripStatusWindow,
   suggestedStatusSource,
   withStatusWindowOpening,
@@ -53,19 +54,20 @@ describe("고정 상태창 설정", () => {
     assert.equal(statusWindowKey('소지금"=<>(원)'), "소지금(원)");
   });
 
-  it("이름이나 ID가 겹치는 항목, 9번째부터의 항목은 버린다", () => {
+  it("이름이나 ID가 겹치는 항목, 17번째부터의 항목은 버린다", () => {
     const active = activeStatusWindow({
       enabled: true,
       fields: [
         { id: "a", label: "현재 위치" },
         { id: "b", label: "현재위치" },
         { id: "a", label: "시간" },
-        ...Array.from({ length: 10 }, (_, i) => ({ id: `f${i}`, label: `항목${i}` })),
+        ...Array.from({ length: 20 }, (_, i) => ({ id: `f${i}`, label: `항목${i}` })),
       ],
     })!;
+    assert.equal(STATUS_WINDOW_LIMITS.fields, 16);
     assert.deepEqual(
       active.fields.map((f) => f.id),
-      ["a", "f0", "f1", "f2", "f3", "f4"],
+      ["a", ...Array.from({ length: 13 }, (_, i) => `f${i}`)],
     );
   });
 
@@ -416,5 +418,52 @@ describe("시작 값 출처 (시작 설정의 날짜·시간·장소)", () => {
     assert.equal(suggestedStatusSource("시간"), "time");
     assert.equal(suggestedStatusSource("현재 위치"), "location");
     assert.equal(suggestedStatusSource("호감도"), undefined);
+  });
+});
+
+describe("화면용 상태창 (statusWindowDisplay)", () => {
+  const commands = [
+    { id: "k1", name: "기록확인", description: "기록" },
+    { id: "k2", name: "다음날", description: "" },
+  ];
+
+  it("버튼·디자인이 없으면 activeStatusWindow와 같다", () => {
+    assert.deepEqual(statusWindowDisplay(config), activeStatusWindow(config));
+    assert.equal(statusWindowDisplay({ ...config, enabled: false }), null);
+  });
+
+  it("묶음의 단축어 id를 지금 단축어로 풀고, 지운 단축어·빈 묶음은 뺀다", () => {
+    const display = statusWindowDisplay(
+      {
+        ...config,
+        buttons: [
+          { id: "g1", label: "기록", commands: ["k1", "gone", "k1"] },
+          { id: "g2", label: "빈", commands: ["gone"] },
+        ],
+      },
+      { commands },
+    );
+    assert.deepEqual(display?.buttons, [{ id: "g1", label: "기록", commands: [{ id: "k1", name: "기록확인", description: "기록" }] }]);
+  });
+
+  it("디자인은 정리한 트리로 보내고, {{char}}·{{user}}만 이름으로 바꾼다 (이름의 꺾쇠는 글자로 남는다)", () => {
+    const display = statusWindowDisplay(
+      { ...config, template: '<div title="{{user}}의 기록">{{char}} · {{호감도}}<script>alert(1)</script></div>' },
+      { fill: (t) => t.replaceAll("{{char}}", "<b>서린</b>").replaceAll("{{user}}", "민재") },
+    );
+    assert.deepEqual(display?.design, [{ t: "div", a: { title: "민재의 기록" }, c: ["<b>서린</b> · {{호감도}}"] }]);
+  });
+
+  it("제목·버튼 묶음 이름·단축어 설명의 이름 자리도 채운다", () => {
+    const display = statusWindowDisplay(
+      { ...config, title: "{{user}}의 하루", buttons: [{ id: "g1", label: "{{char}}에게", commands: ["k1"] }] },
+      { commands: [{ id: "k1", name: "묻기", description: "{{char}}가 {{user}}에게 묻는다" }], fill: (t) => fillPlaceholders(t, { user: "민재", char: "서린" }) },
+    );
+    assert.equal(display?.title, "민재의 하루");
+    assert.deepEqual(display?.buttons, [{ id: "g1", label: "서린에게", commands: [{ id: "k1", name: "묻기", description: "서린이 민재에게 묻는다" }] }]);
+  });
+
+  it("허용한 것이 하나도 없는 디자인은 없는 것으로 본다", () => {
+    assert.equal(statusWindowDisplay({ ...config, template: "<script>alert(1)</script>" })?.design, undefined);
   });
 });

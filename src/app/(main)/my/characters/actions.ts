@@ -8,7 +8,7 @@ import { characterDrafts, characters, characterTags } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { CHARACTER_NAME_MAX } from "@/lib/config";
 import { getCurrentUser } from "@/lib/session";
-import { draftImageUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
+import { draftFileUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
 import { lockOwnedWorld } from "@/lib/worlds/linked";
 
 const uuid = z.uuid();
@@ -59,6 +59,10 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
         creatorId: current.id,
         name,
         description: src.description,
+        aiSummary: src.aiSummary,
+        introDesign: src.introDesign,
+        tagline: src.tagline,
+        coverImage: src.coverImage,
         systemTemplate: src.systemTemplate,
         systemPrompt: src.systemPrompt,
         details: src.details,
@@ -88,7 +92,7 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
       .from(characterTags)
       .where(eq(characterTags.characterId, id));
     if (tagLinks.length) {
-      await tx.insert(characterTags).values(tagLinks.map((t) => ({ ...t, characterId: row.id })));
+      await tx.insert(characterTags).values(tagLinks.map((t) => ({ ...t, characterId: row.id, taggedAt: new Date() })));
     }
     return row.id;
   });
@@ -105,10 +109,10 @@ export async function deleteMyDraftSnapshot(id: string): Promise<ActionResult> {
   const removed = await db
     .delete(characterDrafts)
     .where(and(eq(characterDrafts.id, id), eq(characterDrafts.userId, current.id)))
-    .returning({ images: sql<unknown>`${characterDrafts.data}->'images'` });
+    .returning({ images: sql<unknown>`${characterDrafts.data}->'images'`, cover: sql<unknown>`${characterDrafts.data}->'coverImage'` });
   if (!removed.length) return fail("임시 저장 내역을 찾을 수 없어요");
-  // 이 내역에만 있던 이미지는 정기 작업이 저장소에서 지운다.
-  await queueStorageDeletion(db, draftImageUrls(removed[0].images));
+  // 이 내역에만 있던 이미지·썸네일은 정기 작업이 저장소에서 지운다.
+  await queueStorageDeletion(db, draftFileUrls(removed[0]));
   refresh();
   return ok(undefined);
 }

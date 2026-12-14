@@ -38,14 +38,14 @@ import { WorkbenchResults, type ResultState } from "./workbench";
 
 /**
  * 어디서 열었는지에 따라 「넣기」가 하는 일:
- * - editor: 캐릭터 제작 화면 위에 연 창. 고른 그림을 초안의 대표 이미지(main)나 에셋(asset)으로 넣고 창을 닫는다.
+ * - editor: 캐릭터 제작 화면 위에 연 창. 고른 그림을 초안의 대표 이미지(main)·목록 썸네일(cover)·에셋(asset)으로 넣고 창을 닫는다.
  * - character: 내 캐릭터 목록의 「에셋 만들기」(?from=character-asset). 그 캐릭터 에셋에 바로 넣고 돌아간다.
  * - 없으면 AI 이미지 화면: 넣을 캐릭터와 감정 라벨을 고른다.
  */
 export type WorkspaceTarget =
   | {
       kind: "editor";
-      mode: "main" | "asset";
+      mode: "main" | "cover" | "asset";
       /** 장면 자동 작성에 쓸 저장 전 초안 정보 */
       character: NonNullable<SuggestBody["character"]>;
       /** 에셋 자리의 감정·상황 (자동 작성 장면 힌트) */
@@ -142,7 +142,15 @@ export function AiImageWorkspace({
   const sceneDone = mode === "pro" ? form.prompt.trim().length > 0 : form.keywords.length > 0;
   const writeLabel = target ? "캐릭터 정보로 쓰기" : "대신 써 주기";
   const addLabel =
-    target?.kind === "editor" ? (target.mode === "main" ? "대표 이미지로" : "에셋으로 넣기") : target ? "에셋으로 넣기" : "캐릭터에 넣기";
+    target?.kind === "editor"
+      ? target.mode === "main"
+        ? "대표 이미지로"
+        : target.mode === "cover"
+          ? "썸네일로"
+          : "에셋으로 넣기"
+      : target
+        ? "에셋으로 넣기"
+        : "캐릭터에 넣기";
 
   // 제작 화면에서 열면 지난 작업과 잔액을 불러온다. 충전 화면(새 탭)에서 돌아오면 잔액을 다시 읽는다.
   useEffect(() => {
@@ -202,7 +210,14 @@ export function AiImageWorkspace({
 
   function sceneHint() {
     if (target?.kind === "editor") {
-      const scene = target.mode === "main" ? "캐릭터 프로필 대표 이미지" : target.emotion ? `표정·상황: ${target.emotion}` : "캐릭터 감정 이미지";
+      const scene =
+        target.mode === "main"
+          ? "캐릭터 프로필 대표 이미지"
+          : target.mode === "cover"
+            ? "작품 목록 썸네일(세로 표지 그림, 작품 분위기가 한눈에 보이게)"
+            : target.emotion
+              ? `표정·상황: ${target.emotion}`
+              : "캐릭터 감정 이미지";
       return `${scene}, ${styleLabel} 그림체`;
     }
     return `${styleLabel} 그림체의 매력적인 인물 일러스트`;

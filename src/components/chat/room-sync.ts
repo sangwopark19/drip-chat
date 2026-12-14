@@ -83,6 +83,10 @@ export function applyRoomSyncs(initial: SyncState, syncs: RoomSync[], handled: (
     setVariants(id, shownVariants(m.variants));
     setAttachments(id, m.attachments);
     setCommand(id, m.command);
+    if (JSON.stringify(extras[id]?.layouts) !== JSON.stringify(m.layouts)) {
+      extras = { ...extras, [id]: { ...extras[id], attachments: m.attachments, layouts: m.layouts } };
+      changed.extras = true;
+    }
   };
 
   for (const sync of syncs) {
@@ -94,10 +98,10 @@ export function applyRoomSyncs(initial: SyncState, syncs: RoomSync[], handled: (
       variants = Object.fromEntries(list.filter((m) => m.variants.length > 1).map((m) => [m.id, m.variants]));
       extras = Object.fromEntries(
         list
-          .filter((m) => m.attachments.length || extras[m.id]?.rating || m.command !== undefined)
+          .filter((m) => m.attachments.length || m.layouts || extras[m.id]?.rating || m.command !== undefined)
           .map((m) => [
             m.id,
-            { attachments: m.attachments, rating: extras[m.id]?.rating, ...(m.command !== undefined ? { command: m.command } : {}) },
+            { attachments: m.attachments, rating: extras[m.id]?.rating, ...(m.layouts && { layouts: m.layouts }), ...(m.command !== undefined ? { command: m.command } : {}) },
           ]),
       );
       changed.messages = changed.variants = changed.extras = true;

@@ -1,5 +1,5 @@
 import "server-only";
-import { and, count, eq, getTableName, gte, isNotNull, lt, lte, sql, sum, type AnyColumn } from "drizzle-orm";
+import { and, count, eq, getTableName, gte, isNotNull, lt, lte, ne, sql, sum, type AnyColumn } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, checkIns, chatRooms, creatorGrants, messages, orders, referrals, session, user } from "@/db/schema";
 import { realPaidOrder } from "@/lib/club";
@@ -150,7 +150,7 @@ async function creatorRows(from: string, to: string) {
       nth: sql<number>`row_number() over (partition by ${characters.creatorId} order by ${characters.publishedAt}, ${characters.id})`.as("nth"),
     })
     .from(characters)
-    .where(isNotNull(characters.publishedAt))
+    .where(and(isNotNull(characters.publishedAt), ne(characters.status, "deleted")))
     .as("ranked");
   const day = sql<string>`to_char(${ranked.publishedAt} at time zone 'Asia/Seoul', 'YYYY-MM-DD')`;
   return db
@@ -173,7 +173,8 @@ async function grantRows(from: string, to: string) {
     .select({ day, ref: user.signupRef, grants: count() })
     .from(creatorGrants)
     .innerJoin(user, eq(user.id, creatorGrants.creatorId))
-    .where(and(eq(creatorGrants.kind, "first"), between(creatorGrants.createdAt, from, to)))
+    .innerJoin(characters, eq(characters.id, creatorGrants.characterId))
+    .where(and(eq(creatorGrants.kind, "first"), ne(characters.status, "deleted"), between(creatorGrants.createdAt, from, to)))
     .groupBy(day, user.signupRef);
 }
 

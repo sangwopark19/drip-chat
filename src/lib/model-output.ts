@@ -15,7 +15,7 @@ import {
 /*
  * 출력량·생각 과금의 모델별 값 (투킷 모델표 방식, 2026-10-30). 서버·클라이언트 공용 순수 함수.
  * 투킷은 Gemini 계열 기본 출력 1,300토큰, Claude·GPT 1,500토큰이고 Claude·GPT는 생각을 지원하지 않는다고 안내한다.
- * 드립챗은 실측에서 생각 수준대로 생각하지 않은 Gemini 3.8 Flash·Qwen 3.7 Plus·Kimi K2.6도 생각 미지원으로 둔다(THINKING_UNCONTROLLED).
+ * 드립챗은 실측에서 생각 수준대로 생각하지 않은 Gemini 3.8 Flash·Gemini 4(Argon·Carbon·Hydrogen)·Qwen 3.7 Plus·Kimi K2.6도 생각 미지원으로 둔다(THINKING_UNCONTROLLED).
  */
 
 type ModelLike = { id: string; cost: number; supportsReasoning?: boolean };
@@ -44,12 +44,21 @@ export function outputTokenPrice(cost: number) {
  *   9,200토큰 넘게 생각하다 빈 답변으로 잘렸다. 초당 약 30토큰이라 여유분을 늘리면 채팅 제한 시간(280초)에 걸린다.
  * - Gemini 4 Argon(2026-11-02 출력량 2x): 보통은 4회 모두 추론 0으로 빠름과 같았고, 깊음은 추론을 reasoning_tokens 없이 출력에 섞어
  *   보냈다(본문 2,937자에 출력 3,262토큰, 빠름은 같은 길이에 약 1,800토큰).
+ * - Gemini 4 Carbon·Hydrogen(2026-12-07 출력량 1x, 보통 각 4회): Carbon은 추론이 162·479·5,047·8,997토큰으로 흩어져 1회가 빈 답변이었고,
+ *   Hydrogen은 평균 5,439토큰으로 보통 여유분(2,000)을 크게 넘었다. 두 모델 모두 빠름에는 생각 수준 low를 보낸다(lib/ai/venice-options.ts).
  * Gemini 3.8 Flash·Gemini 4 Argon·Qwen 3.7 Plus는 Venice 모델 정보도 생각 수준 조절 미지원(supportsReasoningEffort: false)이다.
  */
-const THINKING_UNCONTROLLED = new Set(["gemini-3-8-flash", "gemini-4-argon", "qwen-3-7-plus", "kimi-k2-6"]);
+const THINKING_UNCONTROLLED = new Set([
+  "gemini-3-8-flash",
+  "gemini-4-argon",
+  "gemini-4-carbon",
+  "gemini-4-hydrogen",
+  "qwen-3-7-plus",
+  "kimi-k2-6",
+]);
 
 /** 생각을 고를 수 없는 모델 안내 (투킷 문구 'Claude / GPT 모델은 …'에 생각 수준을 듣지 않는 모델 중 사용자 목록에 있는 것을 더했다) */
-export const THINKING_UNSUPPORTED_NOTE = "Claude / GPT · Gemini 3.8 Flash · Gemini 4 Argon 모델은 생각을 지원하지 않아, 조절해도 적용되지 않아요";
+export const THINKING_UNSUPPORTED_NOTE = "Claude / GPT · Gemini 3.8 Flash · Gemini 4 모델은 생각을 지원하지 않아, 조절해도 적용되지 않아요";
 
 /** 생각(추론) 수준을 고를 수 있는 모델. Claude·GPT는 투킷처럼 지원하지 않는 것으로 보고, 생각 수준대로 생각하지 않는 모델도 뺀다 */
 export function thinkingSupported(model: Pick<ModelLike, "id" | "supportsReasoning">) {
@@ -80,6 +89,8 @@ export function veniceThinking(effort: ThinkingEffort, model: Pick<ModelLike, "i
 
 /** 화면 표시: 1.25x */
 export function multiplierLabel(multiplier: number) {
+  if (multiplier === 0.5) return "아주 짧게 0.5배";
+  if (multiplier === 0.75) return "짧게 0.75배";
   return `${multiplier}x`;
 }
 

@@ -75,26 +75,43 @@ export function CastImportDialog({
   onImport: (candidates: CastCandidate[], removeRanges: Range[], sourcePrompt: string) => void;
   onClose: () => void;
 }) {
-  // 창이 떠 있는 동안 편집기는 가려져 있어 프롬프트가 바뀌지 않는다.
-  const sourcePrompt = draft.systemPrompt;
+  // 삭제 범위는 창을 열 때 읽은 원문 기준이다. 대기 중인 자동 생성으로 원문이 바뀌면 삭제를 건너뛴다.
+  const [sourcePrompt] = useState(draft.systemPrompt);
   const existing = useMemo(() => {
     const imageIds = new Set(draft.images.map((img) => img.id));
     return draft.cast.filter((m) => !isEmptyCastMember(m, imageIds));
   }, [draft.cast, draft.images]);
-  const [rows, setRows] = useState<Row[]>(() => {
+  const [external, setExternal] = useState("");
+  function promptRows(source: string): Row[] {
     const taken = castCardKeys(existing);
-    return parseCastBlocks(sourcePrompt).map(({ range, ...candidate }, i) => {
+    const seen = new Set<string>();
+    return parseCastBlocks(source).map(({ range, ...candidate }, i) => {
       // 이미 카드가 있는 인물은 「이미 카드가 있어요」로 보여 주고 고를 수 없게 둔다 (같은 인물 카드가 두 장 생기지 않게).
       const exists = hasCastCard(candidate, taken);
-      return { ...candidate, key: `prompt-${i}`, checked: !exists, origin: "prompt" as const, range, ...(exists ? { exists } : {}) };
+      const issues = castProblems([...existing, { ...candidate, id: String(i) }], draft.name);
+      const checked = !exists && !issues.some(p => p.index === existing.length) && !seen.has(castKey(candidate.name));
+      if (checked) seen.add(castKey(candidate.name));
+      return { ...candidate, key: `prompt-${i}`, checked, origin: "prompt" as const, range, ...(exists ? { exists } : {}) };
     });
-  });
+  }
+  const [rows, setRows] = useState<Row[]>(() => promptRows(sourcePrompt));
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [removeBlocks, setRemoveBlocks] = useState(false);
   const [finding, setFinding] = useState(false);
   const [searched, setSearched] = useState(false);
 
   const picked = rows.filter((r) => r.checked && !r.exists);
+  const unparsed = useMemo(() => {
+    if (!external) return "";
+    let pos = 0;
+    const parts: string[] = [];
+    for (const row of rows) {
+      if (!row.range) continue;
+      parts.push(external.slice(pos, row.range.start));
+      pos = row.range.end;
+    }
+    return [...parts, external.slice(pos)].join("").trim();
+  }, [external, rows]);
   const allExist = rows.length > 0 && rows.every((r) => r.exists);
   // 이미 있는 카드와 함께 검사해 이름·별명 겹침까지 잡는다 (저장 검사와 같은 함수).
   const problems = useMemo(() => {
@@ -162,7 +179,7 @@ export function CastImportDialog({
       speech: speech.trim(),
       relations: relations.trim(),
     }));
-    onImport(candidates, removeBlocks ? pickedRanges : [], sourcePrompt);
+    onImport(candidates, !external && removeBlocks ? pickedRanges : [], sourcePrompt);
   }
 
   return (
@@ -180,8 +197,22 @@ export function CastImportDialog({
           </DialogDescription>
         </DialogHeader>
 
+        <label className="flex flex-col gap-1.5 text-sm font-semibold">
+          다른 작품의 등장인물 붙여넣기
+          <textarea className="min-h-24 rounded-xl border p-3 text-base font-normal" data-track-mask
+            value={external} disabled={finding} placeholder={"### 등장인물 · 수현\n- 역할: 서점 주인\n### 등장인물 · 지수\n- 말투: 존댓말"}
+            onChange={e => {
+              const source = e.target.value;
+              setExternal(source);
+              setRows(promptRows(source || sourcePrompt));
+              setRemoveBlocks(false);
+              setOpenKey(null);
+              setSearched(false);
+            }} />
+          <span className="text-xs font-normal text-muted-foreground">인물마다 ‘### 등장인물 · 이름’으로 시작하세요. 붙여넣은 글은 원래 상세 프롬프트를 바꾸지 않아요.</span>
+        </label>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <Button type="button" variant="outline" size="lg" onClick={() => void findWithAi()} disabled={finding}>
+          <Button type="button" variant="outline" size="lg" onClick={() => void findWithAi()} disabled={finding || !!external}>
             {finding ? <Loader2 className="animate-spin" /> : <Sparkles />}
             AI로 후보 찾기
           </Button>
@@ -190,9 +221,15 @@ export function CastImportDialog({
           </span>
         </div>
 
+        {unparsed && rows.length > 0 && (
+          <details className="rounded-lg bg-muted p-3 text-xs" data-track-mask>
+            <summary className="cursor-pointer font-medium">확인 필요 · 인물 카드에 들어가지 않는 부분 {unparsed.length}자</summary>
+            <p className="mt-2 whitespace-pre-wrap break-words">{unparsed}</p>
+          </details>
+        )}
         {rows.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm leading-relaxed text-muted-foreground">
-            {searched ? (
+            {external ? "확인 필요 · 인물마다 제목 줄을 확인해 주세요." : searched ? (
               "가져올 인물을 찾지 못했어요. 등장인물 탭에서 「인물 추가」로 직접 써 주세요."
             ) : (
               <>
@@ -203,9 +240,13 @@ export function CastImportDialog({
             )}
           </p>
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className="flex min-w-0 flex-col gap-2 break-words" data-track-mask>
             {rows.map((row) => {
               const rowProblems = problems.get(row.key) ?? [];
+              const issues = row.checked ? rowProblems : castProblems([...existing, { ...row, id: row.key }], draft.name)
+                .filter(p => p.index === existing.length).map(p => p.message);
+              const duplicate = row.exists || (!row.checked && picked.some(p => castKey(p.name) === castKey(row.name))) || issues.some(m => /겹쳐|같은 이름/.test(m));
+              const status = duplicate ? "중복" : issues.some(m => /자.*(초과|까지)/.test(m)) ? "길이 초과" : issues.length ? "확인 필요" : "가져올 수 있음";
               const open = openKey === row.key;
               const chars = castCardChars(row);
               const id = `cast-candidate-${row.key}`;
@@ -234,7 +275,7 @@ export function CastImportDialog({
                             row.origin === "ai" ? "bg-primary/15 text-primary" : "bg-secondary text-muted-foreground",
                           )}
                         >
-                          {row.origin === "ai" ? "AI가 찾음" : "프롬프트 블록"}
+                          {row.origin === "ai" ? "AI가 찾음 · " : ""}{status}
                         </span>
                         {row.exists && (
                           <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
@@ -245,7 +286,7 @@ export function CastImportDialog({
                       <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                         {[row.role, row.profile, row.speech, row.relations].map((v) => v.trim()).filter(Boolean).join(" · ") || "적힌 내용이 없어요"}
                       </p>
-                      {rowProblems.map((message) => (
+                      {issues.map((message) => (
                         <p key={message} role="alert" className="text-xs leading-relaxed text-destructive">
                           {message}
                         </p>
@@ -305,7 +346,7 @@ export function CastImportDialog({
           </ul>
         )}
 
-        {allExist && (
+        {allExist && !external && (
           <p className="text-xs leading-relaxed text-muted-foreground">
             상세 프롬프트의 인물은 모두 카드로 옮겼어요. 다른 인물은 「AI로 후보 찾기」나 등장인물 탭의 「인물 추가」로 더할 수 있어요.
           </p>
@@ -317,7 +358,7 @@ export function CastImportDialog({
           </p>
         )}
 
-        {pickedRanges.length > 0 && (
+        {!external && pickedRanges.length > 0 && (
           <div className="flex items-start gap-2.5 rounded-xl border border-border px-3.5 py-3">
             <Checkbox id="cast-remove-blocks" checked={removeBlocks} onCheckedChange={(v) => setRemoveBlocks(v === true)} className="mt-0.5" />
             <div className="flex min-w-0 flex-col gap-1">

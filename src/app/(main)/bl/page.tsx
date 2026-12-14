@@ -3,15 +3,17 @@ import type { Metadata } from "next";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { pickParams } from "@/components/discover/filter-chips";
 import { RankingView } from "@/components/discover/ranking-view";
-import { GridSkeleton } from "@/components/discover/section";
+import { RankBoardSkeleton } from "@/components/discover/tab-board";
+import { homeSerif } from "@/lib/fonts";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "BL", description: "BL 캐릭터와 나누는 남자와 남자의 이야기" };
 
 export default function BlPage(props: PageProps<"/bl">) {
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6">
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6")}>
       <DiscoverTabs />
-      <Suspense fallback={<GridSkeleton />}>
+      <Suspense fallback={<RankBoardSkeleton />}>
         <BlRanking searchParams={props.searchParams} />
       </Suspense>
     </div>

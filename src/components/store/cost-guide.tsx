@@ -1,4 +1,5 @@
-import { Infinity as InfinityIcon } from "lucide-react";
+import { ChevronDown, Infinity as InfinityIcon } from "lucide-react";
+import { CARD } from "@/components/home/home-sections";
 import { ModelCostTable } from "@/components/points/model-cost-table";
 import type { PublicModel } from "@/lib/ai/models";
 import { autoImageCost } from "@/lib/chat/pricing";
@@ -23,7 +24,7 @@ import {
   USER_NOTE_MAX,
 } from "@/lib/config";
 import { PASS_KIND_INFO } from "@/lib/passes";
-import { StoreSection } from "./section";
+import { cn } from "@/lib/utils";
 
 type Row = { name: string; hint?: string; cost: string };
 
@@ -71,7 +72,7 @@ export function CostGuide({
     },
   ];
   const mediaRows: Row[] = [
-    { name: "음성 듣기", hint: "같은 답변을 다시 들으면 무료", cost: `100자당 ${TTS_COST_PER_100}${p}` },
+    { name: "음성 듣기", hint: "같은 답변·모델·목소리로 다시 들으면 무료", cost: `100자당 ${TTS_COST_PER_100}${p}` },
     ...(sceneEditCost !== null
       ? [
           {
@@ -87,12 +88,21 @@ export function CostGuide({
       : []),
   ];
 
+  // 상품을 먼저 보이도록 접어 두고, 제목 줄을 누르면 펼친다(결제 유의사항과 같은 방식). 안의 문장은 그대로다.
   return (
-    <StoreSection
-      title="차감 안내"
-      description={`캐릭터가 답변할 때마다 모델별 기본 ${p}에 켜 둔 옵션의 추가 ${p}을 더해 차감하고, 기본 출력량을 넘은 답변은 끝난 뒤 실제 토큰 수로 더 받아요. 답변 생성에 실패하면 자동으로 돌려드려요.`}
-    >
-      <div className="flex flex-col gap-5">
+    <details className={cn("group scroll-mt-20 rounded-3xl", CARD)}>
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-3xl p-4 sm:p-6 [&::-webkit-details-marker]:hidden">
+        <span className="flex min-w-0 flex-col gap-1">
+          <span className="font-serif text-base font-bold tracking-tight lg:text-lg">차감 안내</span>
+          <span className="text-[13px] text-muted-foreground">모델별 메시지당 {p}과 옵션 추가 차감</span>
+        </span>
+        <ChevronDown aria-hidden className="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="flex flex-col gap-5 border-t border-border/60 px-4 pb-5 pt-4 sm:px-6 sm:pb-6">
+        <p className="text-[13px] leading-relaxed text-muted-foreground">
+          캐릭터가 답변할 때마다 모델별 기본 {p}에 켜 둔 옵션의 추가 {p}을 더해 차감하고, 기본 출력량을 넘은 답변은 끝난 뒤 실제 토큰 수로 더 받아요. 답변
+          생성에 실패하면 자동으로 돌려드려요.
+        </p>
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-semibold">모델별 기본 차감</h3>
           <ModelCostTable models={models} lengthUnit />
@@ -105,7 +115,7 @@ export function CostGuide({
             출력량 추가 차감은 답변이 끝난 뒤 실제 출력 토큰 수로 받아요. 기본 차감에 모델 기본 출력 토큰(1x, 모델표의 &apos;기본&apos;)이
             들어 있고, 출력량을 높여 넘친 {OUTPUT_TOKEN_UNIT}토큰마다 모델 가격의 {Math.round(OUTPUT_TOKEN_RATE * 100)}%(최소 1{p})를 더해요. 생각을
             &apos;보통&apos;·&apos;깊음&apos;으로 높이면 {THINKING_BASE_TOKENS}토큰을 넘은 추론 {OUTPUT_TOKEN_UNIT}토큰마다 모델 가격의{" "}
-            {Math.round(THINKING_TOKEN_RATE * 100)}%를 더해요(Claude·GPT·Gemini 3.8 Flash·Gemini 4 Argon은 생각 미지원). 출력 상한·제한 시간에 끊긴 답변은 추가 차감이 없고,
+            {Math.round(THINKING_TOKEN_RATE * 100)}%를 더해요(Claude·GPT·Gemini 3.8 Flash·Gemini 4는 생각 미지원). 출력 상한·제한 시간에 끊긴 답변은 추가 차감이 없고,
             본문이 {TRUNCATED_REFUND_CHARS.toLocaleString()}자보다 짧으면 기본 차감도 돌려드려요.
           </p>
         </div>
@@ -131,7 +141,7 @@ export function CostGuide({
           </div>
         </div>
       </div>
-    </StoreSection>
+    </details>
   );
 }
 

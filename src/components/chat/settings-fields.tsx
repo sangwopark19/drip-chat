@@ -1,7 +1,7 @@
 "use client";
 
+import { StepSlider } from "@/components/character-editor/form-parts";
 import { Label } from "@/components/ui/label";
-import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { replyExtraMax } from "@/lib/chat/pricing";
 import {
@@ -189,30 +189,14 @@ export function DeviceSettingsFields({
         hint={outputHint}
       >
         <div className={cn("flex flex-col gap-2 px-1", freeModel && "opacity-60")}>
-          <Slider
-            aria-label="출력량 배수"
-            min={0}
-            max={OUTPUT_MULTIPLIERS.length - 1}
-            step={1}
-            value={[Math.max(0, OUTPUT_MULTIPLIERS.indexOf(multiplier))]}
+          {!freeModel && <p className="text-xs text-muted-foreground">1배 미만은 답변을 짧게 요청해요. 기본 차감액은 같아요.</p>}
+          <StepSlider
+            label="출력량"
+            value={multiplier}
+            options={OUTPUT_MULTIPLIERS.map(value => ({ value, label: multiplierLabel(value) }))}
+            onChange={outputMultiplier => settings.set({ outputMultiplier })}
             disabled={freeModel}
-            onValueChange={([index]) => settings.set({ outputMultiplier: OUTPUT_MULTIPLIERS[index] ?? DEFAULT_OUTPUT_MULTIPLIER })}
           />
-          <div className="flex justify-between text-[11px] tabular-nums text-muted-foreground">
-            {OUTPUT_MULTIPLIERS.map((m) => (
-              <button
-                key={m}
-                type="button"
-                disabled={freeModel}
-                aria-label={`출력량 ${multiplierLabel(m)}`}
-                aria-pressed={m === multiplier}
-                onClick={() => settings.set({ outputMultiplier: m })}
-                className={cn("rounded px-1 disabled:cursor-not-allowed", m === multiplier && "font-semibold text-foreground")}
-              >
-                {multiplierLabel(m)}
-              </button>
-            ))}
-          </div>
         </div>
       </SettingRow>
 

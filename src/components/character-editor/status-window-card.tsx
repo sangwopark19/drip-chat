@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { StatusWindowPanel } from "@/components/chat/status-window-panel";
+import { creatorCommands, publicCommands } from "@/lib/chat-commands";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,7 +11,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { fillPlaceholders } from "@/lib/chat-format";
 import {
-  activeStatusWindow,
   initialStatusWindow,
   STATUS_WINDOW_DEFAULT_TITLE,
   STATUS_WINDOW_LABEL_FORBIDDEN,
@@ -21,6 +21,7 @@ import {
   isStatusWindowSource,
   statusWindowKey,
   statusWindowKeyId,
+  statusWindowDisplay,
   statusWindowStartValue,
 } from "@/lib/status-window";
 import { cn } from "@/lib/utils";
@@ -32,14 +33,16 @@ import {
   type DraftStatusWindow,
 } from "@/lib/validation/status-window";
 import { InfoTip } from "./field";
+import { StatusButtonGroupsEditor, StatusTemplateEditor } from "./status-window-design";
 import type { TabProps } from "./types";
 
 /*
- * 「고정 상태창」 카드 (캐릭터 설정 탭): 대화 화면 위에 늘 보여 줄 항목(날짜·시간·호감도 …)을 제작자가 정한다.
+ * 「고정 상태창」 카드 (캐릭터 설정 탭): 대화 화면의 마지막 답변 아래에 보여 줄 항목(날짜·시간·호감도 …)을 제작자가 정한다.
  * 켜 두면 AI가 답변마다 값을 채우고(lib/status-window.ts), 값은 답변 하나에 모두 합쳐 300자까지다.
  * 설정은 초안의 chatSettings.statusWindow에 둔다. 꺼져 있고 내용이 없으면 키를 아예 두지 않는다.
  * 항목마다 시작 값을 직접 적거나, 대화를 시작한 시작 설정의 날짜·시간·장소에서 가져오게 고른다(source). 가져오게 고른 항목의
  * 적은 값은 그 시작 설정에 값이 없을 때만 쓴다. 미리보기는 기본 시작 설정(첫 번째)으로 보여 준다.
+ * 아래에 단축어 버튼 묶음과 HTML로 꾸미기 칸이 있다(status-window-design.tsx). 둘 다 화면에만 쓰고 AI 지시는 바뀌지 않는다.
  */
 
 type DraftField = DraftStatusWindow["fields"][number];
@@ -52,7 +55,7 @@ const EMPTY: DraftStatusWindow = { enabled: false, fields: [] };
 /** Radix Select는 빈 값을 받지 않는다 */
 const MANUAL = "manual";
 
-/** 늘 같은 키 순서로, 빈 제목·값 규칙·시작 값은 빼고 만든다. 꺼져 있고 내용이 없으면 undefined */
+/** 늘 같은 키 순서로, 빈 제목·값 규칙·시작 값은 빼고 만든다. 꺼져 있고 내용이 없으면 undefined (쓰다 만 빈 버튼 묶음은 남긴다) */
 function tidy(window: DraftStatusWindow): DraftStatusWindow | undefined {
   const fields = window.fields.map((field) => ({
     id: field.id,
@@ -61,8 +64,16 @@ function tidy(window: DraftStatusWindow): DraftStatusWindow | undefined {
     ...(field.initial ? { initial: field.initial } : {}),
     ...(field.source ? { source: field.source } : {}),
   }));
-  if (!window.enabled && !window.title && !fields.length) return undefined;
-  return { enabled: window.enabled, ...(window.title ? { title: window.title } : {}), fields };
+  const buttons = window.buttons?.length ? window.buttons : undefined;
+  const template = window.template ? window.template : undefined;
+  if (!window.enabled && !window.title && !fields.length && !buttons && !template) return undefined;
+  return {
+    enabled: window.enabled,
+    ...(window.title ? { title: window.title } : {}),
+    fields,
+    ...(buttons ? { buttons } : {}),
+    ...(template ? { template } : {}),
+  };
 }
 
 export function StatusWindowCard({ draft, update, problems }: TabProps) {
@@ -117,9 +128,15 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
     [firstScenario, draft.details],
   );
   const usesStart = fields.some((field) => field.source);
+  // 이 작품 단축어: 미리보기·버튼 묶음은 대화와 같은 기준(이름·AI 지시를 채운 것)으로 고른다.
+  const commands = useMemo(() => publicCommands(creatorCommands(draft.chatSettings)), [draft.chatSettings]);
   const preview = useMemo(
-    () => activeStatusWindow({ ...config, enabled: true }, (t) => fillPlaceholders(t, { user: "유저", char: charName }), defaultStart),
-    [config, charName, defaultStart],
+    () =>
+      statusWindowDisplay(
+        { ...config, enabled: true },
+        { fill: (t) => fillPlaceholders(t, { user: "유저", char: charName }), start: defaultStart, commands },
+      ),
+    [config, charName, defaultStart, commands],
   );
   const previewValues = useMemo(() => (preview ? initialStatusWindow(preview) : {}), [preview]);
 
@@ -146,7 +163,7 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
             </InfoTip>
           </span>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            날짜·시간·호감도처럼 이야기에 따라 바뀌는 값을 대화 화면 위에 늘 보여 줘요. {STATUS_WINDOW_NOTE}
+            날짜·시간·호감도처럼 이야기에 따라 바뀌는 값을 기본으로 마지막 답변 아래에 보여 줘요. 독자가 방마다 상단에 고정할 수도 있어요. {STATUS_WINDOW_NOTE}
           </p>
         </div>
         <Switch id="status-window-enabled" checked={enabled} onCheckedChange={toggle} />
@@ -310,17 +327,27 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
             )}
           </div>
 
+          <StatusButtonGroupsEditor groups={config.buttons ?? []} commands={commands} patch={patch} />
+
+          <StatusTemplateEditor
+            template={config.template ?? ""}
+            fields={fields}
+            commands={commands}
+            patch={patch}
+          />
+
           <div className="flex flex-col gap-2">
             <span className="text-sm font-semibold">미리보기</span>
             <div className={cn("overflow-hidden rounded-xl border border-border", !preview && "px-3.5 py-3")}>
               {preview ? (
-                <StatusWindowPanel statusWindow={preview} values={previewValues} defaultOpen className="border-b-0 bg-transparent" />
+                <StatusWindowPanel statusWindow={preview} values={previewValues} commands={commands} defaultOpen className="rounded-none border-0 bg-transparent" />
               ) : (
-                <p className="text-xs text-muted-foreground">항목 이름을 입력하면 대화 화면 위에 보일 모습을 여기서 볼 수 있어요.</p>
+                <p className="text-xs text-muted-foreground">항목 이름을 입력하면 대화 화면에 보일 모습을 여기서 볼 수 있어요.</p>
               )}
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
               {usesStart ? "시작 설정에서 가져오는 값은 기본 시작 설정으로 보여 줘요. " : ""}
+              {preview?.buttons || preview?.design ? "단축어 버튼은 채팅 테스트에서 눌러 볼 수 있어요. " : ""}
               저장하지 않아도 채팅 테스트에서 바로 확인해 볼 수 있어요.
             </p>
           </div>

@@ -131,7 +131,7 @@ export function LoadCharacterDialog({
             불러올 수 있는 다른 캐릭터가 없어요.
           </p>
         ) : (
-          <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1">
+          <div className="-mx-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1" data-track-mask>
             {items.map((c) => (
               <CharacterRow
                 key={c.id}

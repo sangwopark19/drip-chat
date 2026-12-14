@@ -6,10 +6,10 @@ import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, mes
 import { canUseEarlyModel } from "@/lib/club";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
-import { coverImageUrl } from "@/lib/queries/characters";
+import { faceImageUrl } from "@/lib/queries/characters";
 
-/** 비공개 에셋을 건너뛴 첫 공개 이미지 */
-const characterImage = coverImageUrl;
+/** 대화 목록의 캐릭터 얼굴: 비공개 에셋을 건너뛴 첫 공개 이미지 (목록 표지가 아니라 대표 이미지) */
+const characterImage = faceImageUrl;
 
 /**
  * 사이드바 '최근 대화'. 위반·삭제 캐릭터와 볼 수 없는 성인 캐릭터는 이미지·이름을 가린다.
@@ -43,20 +43,59 @@ export async function getRecentRooms(userId: string, limit = 20, opts: { allowAd
   });
 }
 
+/**
+ * 방의 마지막 메시지를 미리보기로 읽는 데 필요한 컬럼 (chat_rooms ⨝ characters, lib/chat-preview.ts 입력).
+ * 채팅 목록과 홈의 '최근 대화한 캐릭터'가 같은 규칙으로 읽는다.
+ */
+export const roomPreviewColumns = {
+  // 마지막 메시지를 누가 썼는지 (내 메시지면 목록에 '나' 표시를 붙이고 대사를 고르지 않는다)
+  lastRole: sql<string | null>`(
+    select ${messages.role} from ${messages}
+    where ${messages.roomId} = ${chatRooms.id}
+    order by ${messages.createdAt} desc, ${messages.id} desc limit 1
+  )`,
+  // 게시글·일기·메신저의 인용문은 최근 대화 카드에서도 캐릭터 대사로 뽑지 않는다.
+  lastFormat: sql<string | null>`(
+    select ${messages.meta}->'layouts'->'items'->((${messages.meta}->'layouts'->>'selected')::integer)->>'format'
+    from ${messages} where ${messages.roomId} = ${chatRooms.id}
+    order by ${messages.createdAt} desc, ${messages.id} desc limit 1
+  )`,
+  lastMessage: sql<string | null>`(
+    select ${messages.content} from ${messages}
+    where ${messages.roomId} = ${chatRooms.id}
+    order by ${messages.createdAt} desc, ${messages.id} desc limit 1
+  )`,
+  // 마지막 메시지가 제작자 단축어를 쓴 사용자 메시지면 그 이름 (미리보기에서 명령 대신 "(이름)"으로 보인다)
+  lastCommandName: sql<string | null>`(
+    select ${messages.meta}->'command'->>'name' from ${messages}
+    where ${messages.roomId} = ${chatRooms.id}
+    order by ${messages.createdAt} desc, ${messages.id} desc limit 1
+  )`,
+  /**
+   * 인물 카드의 이름·별명만 (미리보기에서 화자 표시 @이름@ 을 말풍선과 같은 명단으로 걷어낸다). 카드가 없으면 null.
+   * 카드 본문(인물 설정·말투 …)은 읽지 않는다.
+   */
+  characterSpeakers: sql<{ name: string; aliases: string[] | null }[] | null>`(
+    select jsonb_agg(jsonb_build_object('name', c->'name', 'aliases', c->'aliases'))
+    from jsonb_array_elements(${characters.cast}) as c
+  )`,
+  // 고정 상태창 설정 (켠 작품만 미리보기에서 상태창 태그를 뺀다)
+  characterStatusWindow: sql<StatusWindowConfig | null>`${characters.chatSettings}->'statusWindow'`,
+  /**
+   * 미리보기의 {{user}}를 채울 이름: 방에 고른 페르소나 → 기본 페르소나 (lib/chat/context.ts resolvePersona와 같은 순서).
+   * 둘 다 없으면 null이고, 화면이 이용자 이름으로 채운다.
+   */
+  previewUserName: sql<string | null>`coalesce(
+    (select ${personas.name} from ${personas}
+      where ${personas.id} = ${chatRooms.personaId} and ${personas.userId} = ${chatRooms.userId}),
+    (select ${personas.name} from ${personas}
+      where ${personas.userId} = ${chatRooms.userId} and ${personas.isDefault} limit 1)
+  )`,
+};
+
 /** 채팅 목록: 방마다 마지막 메시지 미리보기, 적용 페르소나·유저노트, 캐릭터 상태 포함 */
 export async function listRooms(userId: string) {
   await connection();
-  const lastMessage = sql<string | null>`(
-    select ${messages.content} from ${messages}
-    where ${messages.roomId} = ${chatRooms.id}
-    order by ${messages.createdAt} desc limit 1
-  )`;
-  // 마지막 메시지가 제작자 단축어를 쓴 사용자 메시지면 그 이름 (미리보기에서 명령 대신 "(이름)"으로 보인다)
-  const lastCommandName = sql<string | null>`(
-    select ${messages.meta}->'command'->>'name' from ${messages}
-    where ${messages.roomId} = ${chatRooms.id}
-    order by ${messages.createdAt} desc limit 1
-  )`;
   return db
     .select({
       id: chatRooms.id,
@@ -64,26 +103,16 @@ export async function listRooms(userId: string) {
       characterId: characters.id,
       characterName: characters.name,
       characterImage,
+      characterPairing: characters.pairing,
       characterStatus: characters.status,
       characterModeration: characters.moderation,
       characterVisibility: characters.visibility,
       characterIsAdult: characters.isAdult,
       characterCreatorId: characters.creatorId,
       characterReviewStatus: characters.reviewStatus,
-      /**
-       * 인물 카드의 이름·별명만 (미리보기에서 화자 표시 @이름@ 을 말풍선과 같은 명단으로 걷어낸다). 카드가 없으면 null.
-       * 카드 본문(인물 설정·말투 …)은 읽지 않는다.
-       */
-      characterSpeakers: sql<{ name: string; aliases: string[] | null }[] | null>`(
-        select jsonb_agg(jsonb_build_object('name', c->'name', 'aliases', c->'aliases'))
-        from jsonb_array_elements(${characters.cast}) as c
-      )`,
-      // 고정 상태창 설정 (켠 작품만 미리보기에서 상태창 태그를 뺀다)
-      characterStatusWindow: sql<StatusWindowConfig | null>`${characters.chatSettings}->'statusWindow'`,
+      ...roomPreviewColumns,
       lastMessageAt: chatRooms.lastMessageAt,
       messageCount: chatRooms.messageCount,
-      lastMessage,
-      lastCommandName,
       personaName: personas.name,
       noteTitle: userNotes.title,
       hasRoomMemo: sql<boolean>`length(${chatRooms.userNote}) > 0`,

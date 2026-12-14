@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { StatusWindowConfig } from "@/db/schema";
 import {
+  STATUS_WINDOW_BUTTON_LIMITS,
   STATUS_WINDOW_LABEL_FORBIDDEN,
   STATUS_WINDOW_LIMITS,
   STATUS_WINDOW_SOURCES,
@@ -8,6 +9,8 @@ import {
   statusWindowKeyId,
   suggestedStatusSource,
 } from "@/lib/status-window";
+import { CREATOR_COMMAND_LIMITS } from "@/lib/chat-commands";
+import { STATUS_TEMPLATE_LIMITS } from "@/lib/status-template";
 
 /*
  * 고정 상태창 설정 검증 (캐릭터 초안 chatSettings.statusWindow). 제작 화면과 서버 저장이 같은 규칙을 쓴다.
@@ -15,6 +18,8 @@ import {
  * - 등록할 때만(statusWindowRequirements): 켜 두었으면 이름 있는 항목이 하나 이상, 내용을 쓴 줄에는 이름이 있어야 한다.
  * 이름·값 규칙·시작 값이 모두 빈 줄은 저장할 때 버린다(로어북의 빈 항목과 같다). 시작 값 출처만 고른 줄도 내용이 있는 줄로 본다.
  * 시작 값 출처(source)는 없으면 직접 입력이다. 모르는 값은 직접 입력으로 읽는다(저장된 설정을 통째로 버리지 않게).
+ * 단축어 버튼 묶음(buttons)은 이름·단축어 id만 보고(지운 단축어는 화면이 뺀다, statusWindowDisplay), 단축어를 하나도 고르지 않은 묶음은 저장할 때 버린다.
+ * HTML 디자인(template)은 글자 수만 본다. 무엇을 그릴지는 화면이 허용 목록으로 다시 거른다(lib/status-template.ts).
  */
 
 const LIMITS = STATUS_WINDOW_LIMITS;
@@ -39,11 +44,25 @@ const fieldSchema = z.object({
 const isBlankRow = (field: { label: string; hint?: string; initial?: string; source?: string }) =>
   !field.label && !field.hint && !field.initial && !field.source;
 
+const buttonGroupSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9]{1,16}$/, "단축어 버튼 묶음을 지우고 다시 추가해 주세요"),
+  label: z.string().trim().max(STATUS_WINDOW_BUTTON_LIMITS.label, tooLong("단축어 버튼 묶음 이름", STATUS_WINDOW_BUTTON_LIMITS.label)).optional(),
+  commands: z.array(z.string().min(1).max(64)).max(CREATOR_COMMAND_LIMITS.count, `묶음마다 단축어는 ${CREATOR_COMMAND_LIMITS.count}개까지 넣을 수 있어요`),
+});
+
 export const statusWindowSchema = z
   .object({
     enabled: z.boolean(),
     title: z.string().trim().max(LIMITS.title, tooLong("상태창 제목", LIMITS.title)).optional(),
     fields: z.array(fieldSchema).max(LIMITS.fields, `상태창 항목은 ${LIMITS.fields}개까지 만들 수 있어요`),
+    buttons: z
+      .array(buttonGroupSchema)
+      .max(STATUS_WINDOW_BUTTON_LIMITS.groups, `단축어 버튼 묶음은 ${STATUS_WINDOW_BUTTON_LIMITS.groups}개까지 만들 수 있어요`)
+      .optional(),
+    template: z
+      .string()
+      .max(STATUS_TEMPLATE_LIMITS.chars, `상태창 HTML은 ${STATUS_TEMPLATE_LIMITS.chars.toLocaleString()}자까지 입력할 수 있어요`)
+      .optional(),
   })
   .superRefine((window, ctx) => {
     const keys = new Set<string>();
@@ -64,6 +83,17 @@ export const statusWindowSchema = z
     }
   })
   .transform((window) => ({ ...window, fields: window.fields.filter((field) => !isBlankRow(field)) }));
+
+/** 저장할 단축어 버튼 묶음: 단축어를 고른 묶음만, 겹친 단축어는 한 번만 */
+function storedButtons(groups: DraftStatusWindow["buttons"]) {
+  const out = (groups ?? []).flatMap((group) => {
+    const commands = [...new Set(group.commands)];
+    if (!commands.length) return [];
+    const label = group.label?.trim();
+    return [{ id: group.id, ...(label ? { label } : {}), commands }];
+  });
+  return out.length ? out : undefined;
+}
 
 export type DraftStatusWindow = z.infer<typeof statusWindowSchema>;
 
@@ -91,8 +121,27 @@ export function storedStatusWindow(window: DraftStatusWindow | null | undefined)
       ...(field.initial ? { initial: field.initial } : {}),
       ...(field.source ? { source: field.source } : {}),
     }));
-  if (!window.enabled && !fields.length) return undefined;
-  return { enabled: window.enabled, ...(window.title ? { title: window.title } : {}), fields };
+  const buttons = storedButtons(window.buttons);
+  const template = window.template?.trim() ? window.template : undefined;
+  if (!window.enabled && !fields.length && !buttons && !template) return undefined;
+  return {
+    enabled: window.enabled,
+    ...(window.title ? { title: window.title } : {}),
+    fields,
+    ...(buttons ? { buttons } : {}),
+    ...(template ? { template } : {}),
+  };
+}
+
+/** 단축어 버튼 묶음에서 지금 없는 단축어 id를 뺀다 (저장할 때, 단축어를 지운 뒤 남은 id를 버린다). 비게 된 묶음도 뺀다 */
+export function withKnownCommands(window: StatusWindowConfig | undefined, commandIds: ReadonlySet<string>): StatusWindowConfig | undefined {
+  if (!window?.buttons) return window;
+  const buttons = window.buttons
+    .map((group) => ({ ...group, commands: group.commands.filter((id) => commandIds.has(id)) }))
+    .filter((group) => group.commands.length);
+  const rest = { ...window };
+  delete rest.buttons;
+  return buttons.length ? { ...rest, buttons } : rest;
 }
 
 /** 저장된 값·불러온 값(형식이 오래됐거나 깨졌을 수 있다)을 초안으로. 읽을 수 없으면 undefined */

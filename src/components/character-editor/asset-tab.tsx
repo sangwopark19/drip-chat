@@ -36,12 +36,14 @@ import { Switch } from "@/components/ui/switch";
 import { ALL_ASSETS, assignSelected, filterAssets, imageOwner, MAIN_CAST_ID, ownerCounts, UNCLASSIFIED } from "@/lib/cast-assets";
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { cn } from "@/lib/utils";
-import type { DraftImage } from "@/lib/validation/character";
+import { newDraftId, type DraftImage } from "@/lib/validation/character";
 import { AiImageOverlay } from "./ai-image-overlay";
 import { AiLibraryDialog } from "./ai-library-dialog";
 import { pruneSelection, removeSelected, selectionState, setSelectedHidden, toggleAll, toggleSelection } from "./asset-selection";
 import { UploadSourceDialog } from "./asset-upload-dialog";
 import { ConfirmDialog } from "./confirm-dialog";
+import { FilenameDialog } from "./filename-dialog";
+import { availableUploads, type DeviceUpload } from "./filename-suggestions";
 import { EmotionDrawer } from "./emotion-drawer";
 import { InfoTip, RequiredMark } from "./field";
 import { appendImages, moveImage, promoteToMain, replaceImageUrl } from "./main-image";
@@ -56,9 +58,12 @@ export function dismissAssetUndo() {
   undoToasts.clear();
 }
 
-/** 지운 이미지 중 남은 목록에 없는 주소: 오늘 올렸고 어디서도 쓰지 않으면 서버가 파일을 지우고 업로드 한도를 돌려준다 */
-function releaseRemoved(removed: readonly DraftImage[], remaining: readonly DraftImage[]) {
-  const kept = new Set(remaining.map((i) => i.url));
+/**
+ * 지운 이미지 중 남은 목록에 없는 주소: 오늘 올렸고 어디서도 쓰지 않으면 서버가 파일을 지우고 업로드 한도를 돌려준다.
+ * 같은 그림을 썸네일로도 쓰고 있으면 남긴다(아직 저장하지 않은 초안의 썸네일은 서버가 모른다).
+ */
+function releaseRemoved(removed: readonly DraftImage[], remaining: readonly DraftImage[], coverImage = "") {
+  const kept = new Set([...remaining.map((i) => i.url), coverImage]);
   const urls = [...new Set(removed.map((i) => i.url))].filter((url) => !kept.has(url));
   if (urls.length) void releaseEditorUploads(urls).catch(() => undefined);
 }
@@ -74,7 +79,10 @@ export function AssetTab({
   problems,
   imageConfig,
   characterId,
-}: TabProps & { imageConfig: EditorImageConfig; characterId?: string }) {
+  uploads,
+  onUpload,
+}: TabProps & { imageConfig: EditorImageConfig; characterId?: string; uploads: DeviceUpload[]; onUpload: (file: DeviceUpload) => void }) {
+  const [suggesting, setSuggesting] = useState(false);
   const addFileRef = useRef<HTMLInputElement>(null);
   const replaceFileRef = useRef<HTMLInputElement>(null);
   const [target, setTarget] = useState<Target>({ kind: "add" });
@@ -93,6 +101,7 @@ export function AssetTab({
   const [query, setQuery] = useState("");
 
   const images = draft.images;
+  const candidates = availableUploads(images, uploads);
   // 인물 카드가 있는 작품만 인물 분류를 쓴다 (이름이 있는 카드).
   const cast = useMemo(() => draft.cast.filter((m) => m.name.trim()), [draft.cast]);
   const castIds = useMemo(() => new Set(cast.map((m) => m.id)), [cast]);
@@ -161,9 +170,12 @@ export function AssetTab({
     setProgress({ done: 0, total: batch.length });
     for (const [i, file] of batch.entries()) {
       try {
-        append([{ url: await uploadImage(file), emotion: "" }]);
+        const url = await uploadImage(file);
+        const id = newDraftId();
+        update(d => ({ images: appendImages(d.images, [{ id, url, emotion: "" }]).images }));
+        onUpload({ id, url, filename: file.name });
       } catch (error) {
-        toast.error(`${file.name}: ${error instanceof Error ? error.message : "이미지를 올리지 못했어요"}`);
+        toast.error(`${i + 1}번째 그림 · ${error instanceof Error ? error.message : "이미지를 올리지 못했어요"}`);
       }
       setProgress({ done: i + 1, total: batch.length });
     }
@@ -237,7 +249,7 @@ export function AssetTab({
   function bulkRemove() {
     const result = removeSelected(images, selected);
     update((d) => ({ images: removeSelected(d.images, selected).images }));
-    releaseRemoved(result.removed, result.images);
+    releaseRemoved(result.removed, result.images, draft.coverImage);
     setPicked(new Set());
     if (result.removed.length) toast.success(`에셋 ${result.removed.length}장을 삭제했어요`);
     if (result.skippedCover) toast.info("대표 이미지는 지우지 않았어요");
@@ -325,7 +337,7 @@ export function AssetTab({
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <Button type="button" variant="outline" disabled={busy} onClick={() => openAdd("source")} className="h-12 text-sm">
+        <Button id="transfer-asset" type="button" variant="outline" disabled={busy} onClick={() => openAdd("source")} className="h-12 text-sm">
           {progress ? <Loader2 className="animate-spin" /> : <Plus />}
           {progress ? `업로드 중 ${progress.done}/${progress.total}` : "업로드"}
         </Button>
@@ -333,6 +345,13 @@ export function AssetTab({
           <Sparkles /> AI 생성
         </Button>
       </div>
+
+      {candidates.length > 0 && (
+        <Button type="button" variant="outline" disabled={busy} onClick={() => setSuggesting(true)}>
+          파일명으로 상황 채우기 · {candidates.length}장
+        </Button>
+      )}
+      {suggesting && <FilenameDialog images={images} uploads={candidates} update={update} onClose={() => setSuggesting(false)} />}
 
       <div className="flex items-center justify-between gap-2">
         <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-muted-foreground">
@@ -413,7 +432,7 @@ export function AssetTab({
           <div
             role="toolbar"
             aria-label="에셋 일괄 편집"
-            className="sticky top-[calc(var(--header-height)+6.25rem)] z-10 flex flex-col gap-2 rounded-xl border border-border bg-background/95 p-2 backdrop-blur-md"
+            className="sticky top-[calc(var(--header-height)+7rem)] z-10 lg:top-[calc(var(--header-height)+7.5rem)] flex flex-col gap-2 rounded-xl border border-border bg-background/95 p-2 backdrop-blur-md"
           >
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="asset-select-all" className="flex min-h-11 cursor-pointer items-center gap-2.5 px-2 text-sm font-medium">
@@ -473,7 +492,7 @@ export function AssetTab({
       ) : images.length === 1 ? (
         <EmptyState description={"에셋을 등록하고, 감정/상황을 선택하면\nAI가 자동으로 에셋을 띄워드려요"} />
       ) : (
-        <ul className="grid grid-cols-2 gap-2.5">
+        <ul className="grid grid-cols-2 gap-2.5" data-track-mask>
           {filtered && shown.length === 0 && (
             <li className="col-span-2 rounded-xl bg-muted/40 px-4 py-8 text-center text-xs text-muted-foreground">조건에 맞는 에셋이 없어요</li>
           )}

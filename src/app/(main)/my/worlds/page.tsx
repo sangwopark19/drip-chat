@@ -2,12 +2,14 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { BookOpen, ChevronLeft, Globe, Link2, Plus } from "lucide-react";
+import { CARD } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate } from "@/lib/format";
 import { requireUser } from "@/lib/session";
 import { WORLD_REVIEW_LABEL, WORLDS_MAX } from "@/lib/worlds/shared";
 import { listWorlds } from "@/lib/worlds/store";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "내 세계관" };
 
@@ -19,7 +21,7 @@ export default function MyWorldsPage() {
         <Link href="/my/characters" className="flex w-fit items-center gap-0.5 text-sm text-muted-foreground hover:text-foreground">
           <ChevronLeft className="size-4" /> 내 캐릭터
         </Link>
-        <h1 className="text-xl font-bold">내 세계관</h1>
+        <h1 className="text-xl font-bold lg:text-2xl">내 세계관</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
           세계관 설정과 로어북을 한 번 만들어 여러 작품에 연결해요. 세계관을 고치면 연결한 모든 작품에 반영돼요. 공개한 작품에 연결한
           세계관은 고친 내용이 심사를 통과한 뒤에 반영돼요.
@@ -55,7 +57,7 @@ async function MyWorlds() {
       </div>
 
       {worlds.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-16 text-center">
+        <div className={cn("flex flex-col items-center gap-3 rounded-3xl px-6 py-16 text-center", CARD)}>
           <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
             <Globe className="size-6" />
           </span>

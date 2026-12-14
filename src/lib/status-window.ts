@@ -1,6 +1,7 @@
 import type { StatusWindowConfig, StatusWindowSource } from "@/db/schema";
+import { parseStatusTemplate, type StatusTemplateNode } from "@/lib/status-template";
 
-export type { StatusWindowConfig, StatusWindowField, StatusWindowSource } from "@/db/schema";
+export type { StatusWindowButtonGroup, StatusWindowConfig, StatusWindowField, StatusWindowSource } from "@/db/schema";
 
 /*
  * 고정 상태창 (서버·클라이언트 공용, 순수 함수)
@@ -21,6 +22,8 @@ export type { StatusWindowConfig, StatusWindowField, StatusWindowSource } from "
  * - 속성 이름을 항목 이름으로 써서 값의 뜻이 태그 안에 드러난다. 기록에 남은 지난 태그만 보고도 모델이 값을 이어 간다.
  * - 속성 하나가 닫힐 때마다 값이 완성되므로, 스트리밍 중에도 끝난 값부터 읽을 수 있고 출력 상한에 잘려도 앞의 값은 남는다.
  *
+ * 단축어 버튼 묶음(buttons)과 HTML 디자인(template, lib/status-template.ts)은 화면에만 쓰고 프롬프트에는 넣지 않는다.
+ *
  * 값은 답변 하나에 모두 합쳐 300자까지만 읽는다(넘는 몫은 자른다). 다 쓴 태그는 본문 글자 수·추가 차감에 들어가지 않는다
  * (차감에서 빼는 토큰은 출력 상한에 더 열어 둔 몫까지만, lib/ai/status-window-budget.ts). 형식이 깨진 태그 줄은 화면에서는 가리고 차감에는 본문으로 센다.
  */
@@ -30,7 +33,8 @@ export const STATUS_WINDOW_TAG = "hud";
 
 export const STATUS_WINDOW_LIMITS = {
   title: 20,
-  fields: 8,
+  /** 항목 수. 2026-12 HTML 디자인과 함께 8개에서 16개로 늘렸다 (값 합계 300자는 그대로라 답변당 원가는 거의 같다) */
+  fields: 16,
   label: 12,
   hint: 60,
   initial: 40,
@@ -39,6 +43,9 @@ export const STATUS_WINDOW_LIMITS = {
 } as const;
 
 export const STATUS_WINDOW_DEFAULT_TITLE = "상태창";
+
+/** 단축어 버튼 묶음 한도 (묶음 수·묶음 이름 글자 수). 묶음마다 넣을 수 있는 단축어는 작품 단축어 수까지다 */
+export const STATUS_WINDOW_BUTTON_LIMITS = { groups: 6, label: 12 } as const;
 
 /** 제작 화면·안내에 쓰는 문구 */
 export const STATUS_WINDOW_NOTE = `답변마다 AI가 값을 채워요. 값은 모두 합쳐 ${STATUS_WINDOW_LIMITS.values}자까지예요.`;
@@ -507,4 +514,74 @@ export function statusWindowReserveChars(config: StatusWindowConfig | null | und
   const window = activeStatusWindow(config);
   if (!window) return 0;
   return STATUS_WINDOW_LIMITS.values + window.fields.reduce((sum, field) => sum + field.key.length + 4, 0) + STATUS_WINDOW_TAG.length + 4;
+}
+
+/* ── 화면: 단축어 버튼·HTML 디자인 ─────────────────────────────────────── */
+
+/** 화면에 보여 줄 단축어 버튼 묶음 (지금 있는 이 작품 단축어만) */
+export type StatusWindowButtons = { id: string; label: string; commands: { id: string; name: string; description: string }[] }[];
+
+/** 대화 화면·채팅 테스트·제작 화면 미리보기가 그리는 상태창: 항목에 단축어 버튼 묶음과 정리한 HTML 디자인을 더한 것 */
+export type StatusWindowDisplay = ActiveStatusWindow & {
+  buttons?: StatusWindowButtons;
+  /** 허용한 것만 남긴 디자인 트리 ({{char}}·{{user}}는 이미 이름으로 바꿨고, 항목 값 자리는 그릴 때 채운다) */
+  design?: StatusTemplateNode[];
+};
+
+/** 트리의 글·속성에서 {{char}}·{{user}}만 바꾼다 (트리를 다시 읽지 않으므로 이름에 든 꺾쇠는 글자 그대로다) */
+function fillNames(nodes: StatusTemplateNode[], fill: (value: string) => string): StatusTemplateNode[] {
+  const NAME_RE = /\{\{\s*(?:char|user)\s*\}\}/i;
+  const one = (value: string) => (NAME_RE.test(value) ? fill(value) : value);
+  return nodes.map((node) => {
+    if (typeof node === "string") return one(node);
+    const a = node.a
+      ? {
+          ...node.a,
+          ...(node.a.title ? { title: one(node.a.title) } : {}),
+          ...(node.a.label ? { label: one(node.a.label) } : {}),
+          ...(node.a.tab ? { tab: one(node.a.tab) } : {}),
+        }
+      : undefined;
+    return { ...node, ...(a ? { a } : {}), ...(node.c ? { c: fillNames(node.c, fill) } : {}) };
+  });
+}
+
+/**
+ * 화면에 그릴 상태창 (activeStatusWindow + 단축어 버튼 + HTML 디자인). 꺼져 있거나 항목이 없으면 null.
+ * commands: 이 작품의 지금 단축어 (creatorCommands). 묶음에 넣었다가 지운 단축어는 빼고, 비게 된 묶음도 뺀다.
+ * 디자인은 여기서 한 번 읽어 트리로 보낸다(브라우저는 정리한 트리만 받는다).
+ */
+export function statusWindowDisplay(
+  config: StatusWindowConfig | null | undefined,
+  options: {
+    fill?: (value: string) => string;
+    start?: StatusWindowStart | null;
+    commands?: readonly { id: string; name: string; description?: string }[];
+  } = {},
+): StatusWindowDisplay | null {
+  const window = activeStatusWindow(config, options.fill, options.start);
+  if (!window || !config) return null;
+  // 화면에 보이는 제작자 글(제목·버튼 묶음 이름·단축어 설명)도 이름 자리를 채운다. 항목 이름은 {} 를 못 써 그대로다.
+  const fill = options.fill ?? ((value: string) => value);
+  const byId = new Map((options.commands ?? []).map((c) => [c.id, c]));
+  const buttons: StatusWindowButtons = [];
+  for (const group of Array.isArray(config.buttons) ? config.buttons.slice(0, STATUS_WINDOW_BUTTON_LIMITS.groups) : []) {
+    if (!group || typeof group.id !== "string" || !Array.isArray(group.commands)) continue;
+    const seen = new Set<string>();
+    const commands = group.commands.flatMap((id) => {
+      const found = typeof id === "string" && !seen.has(id) ? byId.get(id) : undefined;
+      if (!found) return [];
+      seen.add(id);
+      return [{ id: found.id, name: found.name, description: fill(found.description ?? "") }];
+    });
+    if (commands.length) buttons.push({ id: group.id, label: fill(text(group.label).trim().slice(0, STATUS_WINDOW_BUTTON_LIMITS.label)), commands });
+  }
+  const template = text(config.template).trim();
+  const design = template ? parseStatusTemplate(template).nodes : [];
+  return {
+    ...window,
+    title: fill(window.title),
+    ...(buttons.length ? { buttons } : {}),
+    ...(design.length ? { design: options.fill ? fillNames(design, options.fill) : design } : {}),
+  };
 }

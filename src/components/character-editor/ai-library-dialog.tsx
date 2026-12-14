@@ -18,7 +18,7 @@ type Sort = "latest" | "oldest";
 
 /**
  * 투킷 「AI 라이브러리」: 내가 AI로 만든 이미지를 골라 에셋으로 넣는다.
- * mode="main"이면 한 장만 골라 대표 이미지로 정하고, "replace"면 한 장만 골라 에셋 그림을 바꾼다.
+ * mode="main"이면 한 장만 골라 대표 이미지로 정하고, "cover"면 목록 썸네일로, "replace"면 한 장만 골라 에셋 그림을 바꾼다.
  * "reference"는 AI 이미지 생성 화면의 레퍼런스 이미지 한 장을 고른다.
  */
 export function AiLibraryDialog({
@@ -33,11 +33,11 @@ export function AiLibraryDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  mode?: "asset" | "main" | "replace" | "reference";
+  mode?: "asset" | "main" | "cover" | "replace" | "reference";
   remaining: number;
   /** 성인 캐릭터면 성인 이미지도 고를 수 있다 */
   allowAdult: boolean;
-  /** 고를 수 없는 이미지 (에셋: 이미 넣은 이미지, 대표: 지금 대표 이미지) */
+  /** 고를 수 없는 이미지 (에셋: 이미 넣은 이미지, 대표·썸네일: 지금 그 자리의 이미지) */
   existingUrls: string[];
   onAdd: (urls: string[]) => void;
   /** 비었을 때 「AI 이미지 생성하기」: 주면 제작 화면의 AI 생성 창을 연다 (없으면 AI 이미지 화면을 새 탭으로) */
@@ -75,7 +75,7 @@ export function AiLibraryDialog({
   function toggle(img: LibraryImage) {
     if (img.isAdult && !allowAdult) return void toast.info("성인 이미지는 성인 캐릭터에만 넣을 수 있어요");
     if (existing.has(img.url)) {
-      return void toast.info(isMain ? "지금 대표 이미지예요" : "이미 에셋에 들어 있는 이미지예요");
+      return void toast.info(isMain ? "지금 대표 이미지예요" : mode === "cover" ? "지금 썸네일이에요" : "이미 에셋에 들어 있는 이미지예요");
     }
     setSelected((prev) => {
       if (prev.includes(img.url)) return prev.filter((u) => u !== img.url);
@@ -105,7 +105,9 @@ export function AiLibraryDialog({
           <DialogDescription className="sr-only">
             {isMain
               ? "AI로 만든 이미지 한 장을 대표 이미지로 정해요."
-              : mode === "reference"
+              : mode === "cover"
+                ? "AI로 만든 이미지 한 장을 목록 썸네일로 정해요."
+                : mode === "reference"
                 ? "AI로 만든 이미지 한 장을 레퍼런스 이미지로 골라요."
                 : "AI로 만든 이미지를 골라 에셋으로 넣어요."}
           </DialogDescription>

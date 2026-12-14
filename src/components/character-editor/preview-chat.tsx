@@ -5,26 +5,28 @@ import { useChat, type Chat } from "@ai-sdk/react";
 import type { UIMessage } from "ai";
 import { CAST_REASON_LABELS, type CastTrace } from "@/lib/ai/cast";
 import type { LorebookTrace } from "@/lib/ai/prompt";
-import { ArrowUp, Asterisk, Loader2, MapPin, Megaphone, PenLine, Pencil, RotateCcw, Smile, X } from "lucide-react";
+import { ArrowUp, Asterisk, Loader2, MapPin, MessageCircle, PenLine, Pencil, RotateCcw, Smile, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandChip, CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
+import { CommandDocument } from "@/components/chat/command-document";
+import type { ReplyFormat } from "@/lib/reply-layout";
 import { MessageBody } from "@/components/chat/message-body";
 import { SituationBody } from "@/components/chat/situation-body";
 import { Face, ReplySegments } from "@/components/chat/reply-segments";
 import { StatusWindowPanel } from "@/components/chat/status-window-panel";
 import { ownImages } from "@/lib/cast-assets";
-import { openingCast, resolveCastSpeaker, speakerResolver, speakerRoster, stripSpeakerMarkers } from "@/lib/cast-format";
-import { creatorCommands, parseCommand, publicCommands } from "@/lib/chat-commands";
-import { emotionFace, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
+import { chatSpeakers, openingCast, resolveCastSpeaker, stripSpeakerMarkers } from "@/lib/cast-format";
+import { creatorCommands, inputWithCommand, parseCommand, publicCommands } from "@/lib/chat-commands";
+import { emotionFace, fillOpening, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { segmentReply } from "@/lib/chat-segments";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
-import { activeStatusWindow, currentStatusWindow } from "@/lib/status-window";
+import { currentStatusWindow, statusWindowDisplay } from "@/lib/status-window";
 import { canPreview, scenarioStart, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 
-export type PreviewMessage = UIMessage<{ lorebook: LorebookTrace[]; cast?: CastTrace[] }>;
+export type PreviewMessage = UIMessage<{ format?: ReplyFormat; lorebook: LorebookTrace[]; cast?: CastTrace[] }>;
 
 /** 한도 때문에 카드를 불러오지 못한 까닭 */
 const CAST_DROP_LABELS = { count: "인원 한도", chars: "글자 수 한도" } as const;
@@ -169,14 +171,11 @@ export function PreviewChat({
   const firstSpeaker = openingCast(scenario, draft.cast).speaker;
   // 얼굴은 카드에 고른 얼굴, 없으면 그 인물로 분류한 에셋 (본 채팅과 같은 resolveCastSpeaker). 제작자 화면이라 비공개 에셋도 보여 준다.
   const firstSpeakerImage = firstSpeaker ? resolveCastSpeaker(firstSpeaker.name, draft.cast, draft.images).imageUrl : undefined;
-  // 인물 카드가 있으면 답변의 화자 표시(@이름@)를 본 채팅처럼 말풍선마다 이름·얼굴로 읽는다.
   const castNames = draft.cast.filter((m) => m.name.trim());
-  const resolveSpeaker = castNames.length ? speakerResolver({ mainName: names.char, cast: castNames, images: draft.images }) : undefined;
-  // 화자 표시를 읽을 명단 (인물 카드의 이름·별명과 캐릭터 본인, 본 채팅과 같다). 인물 카드가 없으면 null
-  const speakers = resolveSpeaker ? speakerRoster(castNames, names.char) : null;
+  const { speakers, resolveSpeaker, resolveOpening } = chatSpeakers(names.char, names.user, castNames, draft.images);
   // 첫 대사: 첫 대사 화자가 정해져 있으면 표시 없는 대사는 그 인물, 본인 이름 표시는 본인 얼굴이다.
   const openingResolve =
-    resolveSpeaker && firstSpeaker ? (name: string) => resolveSpeaker(name) ?? { name: names.char, imageUrl: mainImage } : resolveSpeaker;
+    firstSpeaker ? (name: string) => resolveOpening(name) ?? { name: names.char, imageUrl: mainImage } : resolveOpening;
   // 본인 얼굴은 인물 카드에 분류한 에셋을 빼고 고른다 (본 채팅과 같다).
   const ownFaces = ownImages(draft.images);
   const shownSuggestions =
@@ -187,7 +186,7 @@ export function PreviewChat({
     [draft.images],
   );
   // 첫 대사도 채팅 화면처럼 지문·대사를 나눈다. 표시 없는 글이면 말풍선 하나.
-  const firstSegments = firstMessage ? segmentReply(fillPlaceholders(firstMessage, names), { images: bodyImages, speakers }) : null;
+  const firstSegments = firstMessage ? segmentReply(fillOpening(firstMessage, names), { source: "opening", images: bodyImages, speakers }) : null;
   // 본 채팅처럼 "/"로 기본·이 작품 단축어를 고른다 (이름·지시를 채운 단축어만, 서버도 같은 기준으로 푼다).
   const commands = useMemo(() => publicCommands(creatorCommands(draft.chatSettings)), [draft.chatSettings]);
   const palette = useCommandPalette({ input, setInput, commands, disabled: !ready || limitReached, textareaRef: inputRef });
@@ -196,9 +195,19 @@ export function PreviewChat({
   const statusConfig = draft.chatSettings.statusWindow;
   // 채팅 테스트는 메시지가 PREVIEW_CHAT_LIMIT개 안이라 렌더마다 계산해도 가볍다 (React Compiler가 알아서 기억한다).
   // 시작 값 출처를 정한 항목은 고른 시작 설정의 날짜·시간·장소로 시작한다 (서버가 모델에 보내는 첫 장면 태그와 같다).
-  const statusWindow = activeStatusWindow(statusConfig, (t) => fillPlaceholders(t, { user: names.user, char: names.char }), start);
+  // HTML 디자인도 여기서 읽는다(설정·이름·시작 설정이 그대로면 React Compiler가 이전 결과를 쓴다).
+  const statusWindow = statusWindowDisplay(statusConfig, {
+    fill: (t) => fillPlaceholders(t, { user: names.user, char: names.char }),
+    start,
+    commands,
+  });
+  // 모델이 그대로 쓴 {{user}}·{{char}}는 실제 채팅처럼 화면에서 이름으로 바꾼다.
   const statusValues = statusWindow
-    ? currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))
+    ? Object.fromEntries(
+        Object.entries(currentStatusWindow(statusWindow, messages.filter((m) => m.role === "assistant").map(messageText))).map(
+          ([id, value]) => [id, fillPlaceholders(value, names)],
+        ),
+      )
     : null;
 
   useEffect(() => {
@@ -311,11 +320,11 @@ export function PreviewChat({
     <div data-track-mask className={cn("flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card", className)}>
       <div className="flex items-start gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="flex items-center gap-1.5 text-sm font-semibold">
-            <Megaphone className="size-4 text-primary" />
+          <p className="flex items-center gap-1.5 font-serif text-base font-bold tracking-tight">
+            <MessageCircle className="size-4 text-primary" />
             채팅 테스트
           </p>
-          <p className="text-xs leading-relaxed text-muted-foreground">
+          <p className="text-xs leading-relaxed text-balance text-muted-foreground">
             내가 제작한 AI 캐릭터와 먼저 이야기해보세요. (최대 {PREVIEW_CHAT_LIMIT}회 가능)
           </p>
         </div>
@@ -335,9 +344,7 @@ export function PreviewChat({
         )}
       </div>
 
-      {statusWindow && statusValues && <StatusWindowPanel statusWindow={statusWindow} values={statusValues} className="bg-card" />}
-
-      <div ref={scrollRef} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
+      <div ref={scrollRef} className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
         <div className="flex flex-col gap-0.5 text-center text-[11px] leading-relaxed text-muted-foreground">
           <p>캐릭터가 답변하는 내용은 AI기술을 통해 생성되었습니다.</p>
           <p>일반 채팅을 기준으로 진행되며, 필수정보를 모두 채워야 대화를 시작할 수 있어요.</p>
@@ -354,7 +361,15 @@ export function PreviewChat({
 
         <div className="rounded-xl bg-muted/70 px-3.5 py-3 text-sm leading-relaxed">
           {situation ? (
-            <SituationBody text={fillPlaceholders(situation, names)} images={bodyImages} className="gap-2 text-sm leading-relaxed" />
+            <SituationBody
+              speakers={speakers}
+              resolveSpeaker={resolveOpening}
+              character={{ name: names.char, imageUrl: mainImage }}
+              text={fillOpening(situation, names)}
+              images={bodyImages}
+              className="gap-2 text-sm leading-relaxed"
+              textClassName="text-sm leading-relaxed"
+            />
           ) : (
             <p className="text-muted-foreground">첫 상황</p>
           )}
@@ -364,6 +379,7 @@ export function PreviewChat({
           {firstSegments ? (
             <div className="min-w-0 flex-1">
               <ReplySegments
+                source="opening"
                 segments={firstSegments}
                 character={{ name: firstSpeaker?.name.trim() || names.char, imageUrl: firstSpeaker ? firstSpeakerImage : mainImage }}
                 resolveSpeaker={openingResolve}
@@ -379,7 +395,7 @@ export function PreviewChat({
                 </span>
                 <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
                   {firstMessage ? (
-                    <Body text={speakers ? stripSpeakerMarkers(fillPlaceholders(firstMessage, names), speakers) : fillPlaceholders(firstMessage, names)} images={bodyImages} />
+                    <Body text={speakers ? stripSpeakerMarkers(fillOpening(firstMessage, names), speakers) : fillOpening(firstMessage, names)} images={bodyImages} />
                   ) : (
                     <p className="text-sm text-muted-foreground">첫 대사</p>
                   )}
@@ -401,11 +417,15 @@ export function PreviewChat({
               </div>
             );
           }
-          const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow) });
+          const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow), names });
+          const format = m.metadata?.format;
+          if (format && format !== "chat") {
+            return <CommandDocument key={m.id} layout={{ format }} text={body} images={bodyImages} className="text-sm" />;
+          }
           // 실제 채팅과 같은 얼굴 규칙(emotionFace)과 같은 지문·대사 나누기(segmentReply)
           const image = emotionFace(ownFaces, meta.emotion);
           const segments = body
-            ? segmentReply(body, { images: bodyImages, streaming: status === "streaming" && m.id === messages.at(-1)?.id, speakers })
+            ? segmentReply(body, { source: "assistant", images: bodyImages, streaming: status === "streaming" && m.id === messages.at(-1)?.id, speakers })
             : null;
           const faceCaption = image?.emotion.trim() || names.char;
           return (
@@ -455,6 +475,16 @@ export function PreviewChat({
               <Loader2 className="size-4 animate-spin text-muted-foreground" />
             </div>
           </div>
+        )}
+
+        {/* 본 채팅처럼 마지막 답변 바로 아래에 보여 주고, 답변을 쓰는 동안에는 숨긴다 */}
+        {statusWindow && statusValues && !busy && (
+          <StatusWindowPanel
+            statusWindow={statusWindow}
+            values={statusValues}
+            commands={commands}
+            onCommand={(command) => setInput((prev) => inputWithCommand(prev, command, commands))}
+          />
         )}
 
         {error && (

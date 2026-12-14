@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { characters, type CharacterDetails } from "@/db/schema";
+import { CHARACTER_DESCRIPTION_MAX } from "@/lib/config";
 import { suggestImagePrompt } from "@/lib/images";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
@@ -20,7 +21,7 @@ const requestSchema = z.object({
   character: z
     .object({
       name: loose(40),
-      description: loose(500),
+      description: loose(CHARACTER_DESCRIPTION_MAX),
       // 새 상세 정보(칩 목록)와 이전 형식(문자열)을 모두 받는다.
       details: z
         .record(z.string(), z.union([z.string().max(DRAFT_LIMITS.detailInfo * 2), z.array(z.string().max(DRAFT_LIMITS.detailTag * 2)).max(20)]))

@@ -140,7 +140,10 @@ export const ROOM_MESSAGES_LIMIT = 400;
  * 프롬프트 및 로어북 저장 한도는 모든 작품에 공통이다.
  */
 export const CHARACTER_NAME_MAX = 20;
-export const CHARACTER_DESCRIPTION_MAX = 500;
+export const CHARACTER_DESCRIPTION_MAX = 3000;
+export const CHARACTER_AI_SUMMARY_MAX = 500;
+/** 한 줄 소개: 휴대폰 목록 카드(표지 아래 두 줄)에 다 보이는 길이 */
+export const CHARACTER_TAGLINE_MAX = 40;
 /** 모든 시스템 템플릿에 공통으로 적용하는 제작자 프롬프트 한도 */
 export const CHARACTER_PROMPT_MAX = 10_000;
 /** 해시태그: 최소 1개, 최대 10개 */
@@ -263,7 +266,7 @@ export const OUTPUT_LEVELS = [
  * - 생각: 빠름·보통·깊음. 생각을 지원하는 모델에서 THINKING_BASE_TOKENS를 넘은 추론 토큰을 100개마다 모델 가격 × THINKING_TOKEN_RATE씩 받는다.
  * 비율은 투킷 모델표(초과 100토큰당 정가의 약 6%, 생각 약 3%)를 따랐다(docs/tookit-character-editor.md 9장).
  */
-export const OUTPUT_MULTIPLIERS = [1, 1.25, 1.5, 2, 3, 4] as const;
+export const OUTPUT_MULTIPLIERS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
 export type OutputMultiplier = (typeof OUTPUT_MULTIPLIERS)[number];
 export const DEFAULT_OUTPUT_MULTIPLIER: OutputMultiplier = 1;
 export const OUTPUT_TOKEN_UNIT = 100;

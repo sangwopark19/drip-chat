@@ -112,6 +112,7 @@ type BuildOptions = {
   memoryLimit: number;
   /** 목표 본문 글자 수 (replyTargetChars). 보조 작업(추천 답장)은 넘기지 않아 분량 지시를 넣지 않는다 */
   replyChars?: number;
+  shortReply?: boolean;
   /** 성인 대화의 수위 (adultContentLevelFor). 성인 대화가 아니면 null */
   adultLevel: AdultContentLevel | null;
   language?: OutputLanguage;
@@ -167,8 +168,14 @@ export async function buildChatContext(opts: BuildOptions) {
 
   // 단축어는 명령을 빼고 마지막 사용자 메시지 것만 이번 답변 지시로 전달한다. 제작자 단축어는 저장된 작품 설정에서만 찾고,
   // 메시지마다 보낼 때 남긴 기록(meta.command)이 있을 때만 푼다(나중에 생긴 같은 이름 단축어로 지난 글을 바꾸지 않는다).
+  // 지난 대화에 남은 {{user}}·{{char}}(모델이 그대로 쓴 답변, 예전에 고른 제작자 답변 고르기)도 이름으로 바꿔 보낸다.
+  // 없으면 글이 그대로라 프롬프트 캐시는 바뀌지 않는다.
   const shortcut = applyShortcut(
-    windowed.map((r) => ({ role: r.role === "user" ? "user" : "assistant", content: r.content, command: r.meta?.command })),
+    windowed.map((r) => ({
+      role: r.role === "user" ? "user" : "assistant",
+      content: fillPlaceholders(r.content, names),
+      command: r.meta?.command,
+    })),
     creatorCommands(opts.character.chatSettings),
     { recorded: true },
   );
@@ -233,11 +240,13 @@ export async function buildChatContext(opts: BuildOptions) {
   });
   const system = buildSystemPrompt({
     character: opts.character,
+    replyFormat: shortcut.format,
     world,
     scenario,
     persona: opts.persona,
     userNote: note.content,
     replyChars: opts.replyChars,
+    shortReply: opts.shortReply,
     adultLevel: opts.adultLevel,
     // 소설 모드는 방에서 사용자가 고른 값이다 (2026-10-30부터 이전 제작자 고정 값 chatSettings.storyMode는 쓰지 않는다).
     storyMode: opts.room.storyMode,

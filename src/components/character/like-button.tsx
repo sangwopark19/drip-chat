@@ -26,7 +26,7 @@ export function LikeButton({
   const [pending, startTransition] = useTransition();
 
   const onClick = () => {
-    if (!loggedIn) return router.push(`/login?next=/character/${characterId}`);
+    if (!loggedIn) return router.push(`/signup?next=/character/${characterId}`);
     const next = !liked;
     setLiked(next);
     setCount((c) => c + (next ? 1 : -1));

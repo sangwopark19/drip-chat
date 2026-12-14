@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
 import { openingCast, resolveCastSpeaker } from "@/lib/cast-format";
 import { creatorCommands, roomCommands } from "@/lib/chat-commands";
-import { fillPlaceholders } from "@/lib/chat-format";
+import { fillOpening, fillPlaceholders } from "@/lib/chat-format";
 import { chatBlock, hidesChatContent } from "@/lib/chat/access";
 import { resolvePersona } from "@/lib/chat/context";
 import { activeGeneration, generationInfo } from "@/lib/chat/generation";
@@ -16,8 +16,9 @@ import { memoryCount } from "@/lib/chat/memory";
 import { referenceEditCost, resolveSceneImage } from "@/lib/chat/scene-image";
 import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT, ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { activePasses } from "@/lib/passes";
-import { activeStatusWindow } from "@/lib/status-window";
-import { getWallet } from "@/lib/points";
+import { statusWindowDisplay } from "@/lib/status-window";
+import { spendableBalance } from "@/lib/points";
+import { homeSerif } from "@/lib/fonts";
 import { getCharacter } from "@/lib/queries/characters";
 import {
   getRoomFeedback,
@@ -36,10 +37,13 @@ import { lorebookEntryCount } from "@/lib/worlds/prompt";
 export const metadata: Metadata = { title: "대화" };
 
 export default function ChatPage(props: PageProps<"/chat/[roomId]">) {
+  // 첫 상황을 홈과 같은 명조로 그린다 (font-serif가 이 글꼴을 쓰게 변수만 건다).
   return (
-    <Suspense fallback={<ChatSkeleton />}>
-      <ChatLoader params={props.params} />
-    </Suspense>
+    <div className={`${homeSerif.variable} contents`}>
+      <Suspense fallback={<ChatSkeleton />}>
+        <ChatLoader params={props.params} />
+      </Suspense>
+    </div>
   );
 }
 
@@ -59,7 +63,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
   // 메시지를 먼저 읽으면 그 뒤에 끝난 답변은 메시지에도 생성 중 목록에도 없게 된다.
   const generating = hideContent ? null : await activeGeneration(room.id);
 
-  const [rows, models, personas, rooms, persona, passes, notes, feedback, sceneModel, memories, wallet, world] = await Promise.all([
+  const [rows, models, personas, rooms, persona, passes, notes, feedback, sceneModel, memories, bonusPoints, world] = await Promise.all([
     hideContent ? Promise.resolve([]) : getRoomMessages(room.id),
     listChatModels(current.clubTier),
     listPersonas(current.id),
@@ -70,7 +74,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
     getRoomFeedback(room.id, current.id),
     resolveSceneImage(character, allowAdult),
     memoryCount(room.id),
-    character.nonCommercial ? getWallet(current.id) : Promise.resolve(null),
+    character.nonCommercial ? spendableBalance(current.id, { bonusOnly: true, characterId: character.id }) : Promise.resolve(null),
     // 세계관 로어북도 적용 개수에 함께 세므로 개수만 쓴다(세계관 글·로어북 내용은 화면에 내려보내지 않는다).
     loadLinkedWorld(character),
   ]);
@@ -89,6 +93,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
 
   const scenario = character.scenarios[room.scenarioIndex] ?? character.scenarios[0] ?? null;
   const names = { user: persona.name, char: character.name };
+  const fill = (text: string) => fillPlaceholders(text, names);
   const initialModelId =
     [room.modelId, character.recommendedModel].find((id) => id && models.some((m) => m.id === id)) ??
     models.find((m) => m.isDefault)?.id ??
@@ -115,6 +120,8 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         storyMode: room.storyMode,
         impersonation: room.impersonation,
         imagesEnabled: room.imagesEnabled,
+        voice: room.style.voice ?? "default",
+        statusTop: room.style.statusTop === true,
         multiImage: room.style.multiImage !== false,
         autoImage: room.autoImage,
         inlineImages: room.inlineImages,
@@ -148,21 +155,39 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         systemTemplate: character.systemTemplate,
         lorebookCount: lorebookEntryCount(character.keywordBooks, world),
         lorebookMax,
-        commands: hideContent ? [] : roomCommands(creatorCommands(character.chatSettings), rows.map((m) => m.meta.command)),
+        commands: hideContent
+          ? []
+          : roomCommands(creatorCommands(character.chatSettings), rows.map((m) => m.meta.command)).map((c) => ({
+              ...c,
+              description: fill(c.description),
+            })),
         // 시작 값 출처를 정한 항목은 이 방의 시작 설정 날짜·시간·장소로 시작한다 (모델에 보내는 첫 장면 태그와 같다).
         statusWindow: hideContent
           ? null
-          : activeStatusWindow(character.chatSettings?.statusWindow, (t) => fillPlaceholders(t, names), scenario),
+          : statusWindowDisplay(character.chatSettings?.statusWindow, {
+              fill,
+              start: scenario,
+              commands: creatorCommands(character.chatSettings),
+            }),
       }}
-      scenario={hideContent ? null : scenario}
+      // 화면에 보이는 시작 설정 글(날짜·장소·제작자 답변 고르기)은 이름 자리를 채워 보낸다.
+      scenario={
+        hideContent || !scenario
+          ? null
+          : {
+              date: fill(scenario.date ?? ""),
+              location: fill(scenario.location ?? ""),
+              replySuggestions: (scenario.replySuggestions ?? []).map(fill),
+            }
+      }
       opening={
         hideContent
           ? { situation: "", firstMessage: "", playGuide: "" }
           : {
               // 오래된 메시지를 생략해 보여 줄 때는 첫 장면을 맨 위에 붙이지 않는다.
-              situation: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillPlaceholders(scenario.situation, names) : "",
-              firstMessage: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillPlaceholders(scenario.firstMessage, names) : "",
-              playGuide: scenario?.playGuide ?? "",
+              situation: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillOpening(scenario.situation, names) : "",
+              firstMessage: scenario && rows.length < ROOM_MESSAGES_LIMIT ? fillOpening(scenario.firstMessage, names) : "",
+              playGuide: fill(scenario?.playGuide ?? ""),
               ...(firstSpeaker ? { speaker: resolveCastSpeaker(firstSpeaker.name, character.cast, visibleImages) } : {}),
             }
       }
@@ -174,11 +199,12 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       initialVariants={Object.fromEntries(rows.filter((m) => m.variants.length > 1).map((m) => [m.id, m.variants]))}
       initialExtras={Object.fromEntries(
         rows
-          .filter((m) => m.attachments.length || feedback[m.id] || m.role === "user")
+          .filter((m) => m.attachments.length || m.meta.layouts || feedback[m.id] || m.role === "user")
           .map((m) => [
             m.id,
             {
               attachments: m.attachments,
+              layouts: m.meta.layouts,
               rating: feedback[m.id],
               // 저장된 사용자 메시지는 보낼 때 남긴 단축어 기록으로만 칩을 만든다 (기록이 없으면 평범한 글).
               ...(m.role === "user" ? { command: hideContent ? null : (m.meta.command ?? null) } : {}),
@@ -201,7 +227,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       }))}
       passes={passes.filter((p) => p.startsAt <= now).map((p) => ({ kind: p.kind, expiresAt: p.expiresAt.toISOString() }))}
       points={current.points}
-      bonusPoints={wallet ? wallet.bonus + wallet.dev : null}
+      bonusPoints={bonusPoints}
       sceneImageCost={sceneModel.model ? (editCost ?? sceneModel.model.cost) : null}
       explicitScene={sceneModel.explicit}
       imagePrefixes={publicImagePrefixes()}
@@ -215,7 +241,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
 
 function ChatSkeleton() {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-4 py-8">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-8">
       <Skeleton className="h-16 w-full rounded-xl" />
       <Skeleton className="h-28 w-3/4 rounded-2xl" />
       <Skeleton className="ml-auto h-12 w-1/2 rounded-2xl" />

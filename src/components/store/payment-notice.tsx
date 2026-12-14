@@ -1,4 +1,5 @@
 import { ChevronDown, Info } from "lucide-react";
+import { CARD } from "@/components/home/home-sections";
 import { companyEmail } from "@/components/legal/company";
 import { legacyPaidPointNote } from "@/components/legal/policies/paid-validity";
 import { APP_NAME, PAID_POINT_CLAIM_YEARS, PAID_POINT_VALID_YEARS, POINT_NAME } from "@/lib/config";
@@ -24,15 +25,15 @@ const NOTES = [
 /** 결제 유의사항 (접기) */
 export function PaymentNotice({ className }: { className?: string }) {
   return (
-    <details className={cn("group rounded-xl border border-border/70 bg-muted/20", className)}>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-3 text-sm font-medium [&::-webkit-details-marker]:hidden">
+    <details className={cn("group rounded-2xl", CARD, className)}>
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-2xl px-4 py-3.5 text-sm font-medium [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-1.5">
           <Info className="size-4 text-muted-foreground" />
           결제 유의사항
         </span>
         <ChevronDown className="size-4 text-muted-foreground transition-transform group-open:rotate-180" />
       </summary>
-      <ul className="flex flex-col gap-1.5 border-t border-border/70 px-3.5 py-3 text-xs leading-relaxed text-muted-foreground">
+      <ul className="flex flex-col gap-1.5 border-t border-border/60 px-4 py-3.5 text-xs leading-relaxed text-muted-foreground">
         {NOTES.map((note) => (
           <li key={note} className="flex gap-1.5">
             <span aria-hidden>·</span>

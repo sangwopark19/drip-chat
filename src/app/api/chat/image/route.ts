@@ -5,6 +5,7 @@ import { messages, type MessageAttachment } from "@/db/schema";
 import { castNamedText } from "@/lib/cast-format";
 import { parseAssistantText } from "@/lib/chat-format";
 import { plainText } from "@/lib/chat-markdown";
+import { resolvePersona } from "@/lib/chat/context";
 import { chatBlock } from "@/lib/chat/access";
 import { claimReplyImage } from "@/lib/chat/generation";
 import { GENERATION_ID_PATTERN } from "@/lib/chat/generation-types";
@@ -91,14 +92,15 @@ export async function POST(req: Request) {
     // 성인 장면은 참조 편집 모델(노출을 검열한다)을 거치지 않고 성인 장면 모델로 바로 그린다.
     const editModels = explicit ? [] : await sceneEditModels();
     const reference = editModels.length ? pickReferenceImage(character.images, meta.emotion) : null;
+    const persona = scene.includes("@") ? (await resolvePersona(room, current.name)).name : "";
     const [prompt, referenceBytes] = await Promise.all([
       suggestImagePrompt({
         name: character.name,
-        description: character.description,
+        description: character.aiSummary ?? character.description,
         details: character.details,
         // 본문 이미지 코드·표 기호는 그림 묘사에 필요 없다.
         // 대사 앞 화자 표시는 `이름: ` 으로 바꿔 누가 말하는 장면인지 남긴다.
-        scene: plainText(castNamedText(scene, character.cast, character.name)),
+        scene: plainText(castNamedText(scene, character.cast, character.name, persona)),
         photo: meta.photo,
         gender: character.details.gender,
         explicit,
