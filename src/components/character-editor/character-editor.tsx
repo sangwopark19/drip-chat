@@ -1,5 +1,6 @@
 "use client";
 
+import { GenerationGuard } from "./ai-generate-button";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
@@ -598,6 +599,7 @@ export function CharacterEditor({
 
   return (
     // 제목·채팅 테스트 이름은 다른 개편 화면과 같은 명조(font-serif)로 세운다.
+    <GenerationGuard draft={draft}>
     <Tabs value={tab} onValueChange={(v) => changeTab(v as EditorTab)} className={cn(homeSerif.variable, "flex flex-1 flex-col gap-0")}>
       {/* 1024px 미만에서는 대화방처럼 앱 상단 바를 숨기고 이 머리 하나만 쓴다(바 높이를 0으로 둬 아래 sticky 위치도 맨 위로). */}
       <HideAppHeader zeroHeight />
@@ -871,5 +873,6 @@ export function CharacterEditor({
 
       <PolicyDialog />
     </Tabs>
+    </GenerationGuard>
   );
 }

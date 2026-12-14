@@ -75,8 +75,8 @@ export function CastImportDialog({
   onImport: (candidates: CastCandidate[], removeRanges: Range[], sourcePrompt: string) => void;
   onClose: () => void;
 }) {
-  // 창이 떠 있는 동안 편집기는 가려져 있어 프롬프트가 바뀌지 않는다.
-  const sourcePrompt = draft.systemPrompt;
+  // 삭제 범위는 창을 열 때 읽은 원문 기준이다. 대기 중인 자동 생성으로 원문이 바뀌면 삭제를 건너뛴다.
+  const [sourcePrompt] = useState(draft.systemPrompt);
   const existing = useMemo(() => {
     const imageIds = new Set(draft.images.map((img) => img.id));
     return draft.cast.filter((m) => !isEmptyCastMember(m, imageIds));
