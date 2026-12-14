@@ -226,7 +226,7 @@ export async function POST(req: Request) {
       excludeMessageId: regenerateTarget?.id,
       memoryLimit: memoryLimitFor(model, body.memoryLimit),
       replyChars,
-      shortReply: output.multiplier < 1,
+      shortReply: format !== "chat" || output.multiplier < 1,
       adultLevel,
       photos: sceneImages,
       inlineImages,
@@ -312,13 +312,6 @@ export async function POST(req: Request) {
     const parsed = parseAssistantText(text, { cast: character.cast, statusWindow: statusWindowOn });
     const answer = parsed.body;
     const meta = character.cast.length ? { ...parsed.meta, castLoaded } : parsed.meta;
-    const count = regenerateTarget ? regenerateTarget.variants.length || 1 : 0;
-    if (count || format !== "chat") {
-      meta.layouts = appendLayout(regenerateTarget?.meta.layouts, count, {
-        format,
-        ...(format !== "chat" && (end.truncated || end.status === "stopped") && { incomplete: true }),
-      });
-    }
     // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
     // 프롬프트 확장 캐릭터는 본문 이미지 코드를 바꾸지 않아 글자로 센다.
     const bodyImages = showImages
@@ -345,9 +338,16 @@ export async function POST(req: Request) {
     settled = reply;
     // 고정 상태창: 이 답변이 쓴 값만 남긴다 (정해 둔 항목만, 합쳐 300자까지). 태그를 빼먹은 답변은 값을 지어내지 않고 화면이 이전 값을 이어 보여 준다.
     const state = readStatusWindow(text, activeStatusWindow(statusWindow));
+    const layout = { format, ...(format !== "chat" && (end.truncated || end.status === "stopped") && { incomplete: true }) };
     const charge = { meta: state ? { ...meta, state } : meta, modelId: model.id, cost: reply.cost, paidCost: reply.paid, appliedMemoryIds };
     if (regenerateTarget) {
-      const previous = regenerateTarget.variants.length ? regenerateTarget.variants : [regenerateTarget.content];
+      // 생성하는 사이 다른 탭에서 편집한 후보와 표시 형식을 함께 보존한다.
+      const target = and(eq(messages.id, regenerateTarget.id), eq(messages.roomId, room.id));
+      const [latest] = await tx.select({ content: messages.content, variants: messages.variants, meta: messages.meta })
+        .from(messages).where(target).for("update");
+      if (!latest) throw new Error("다시 생성할 답변이 삭제됐어요.");
+      const previous = latest.variants.length ? latest.variants : [latest.content];
+      charge.meta.layouts = appendLayout(latest.meta.layouts, previous.length, layout);
       // 이전 답변에 붙은 장면 이미지는 대화에서만 빼고 앨범에는 남긴다.
       await tx
         .update(messages)
@@ -361,8 +361,9 @@ export async function POST(req: Request) {
           cost: sql`${messages.cost} + ${reply.cost}`,
           paidCost: sql`${messages.paidCost} + ${reply.paid}`,
         })
-        .where(eq(messages.id, regenerateTarget.id));
+        .where(target);
     } else {
+      if (format !== "chat") charge.meta.layouts = appendLayout(undefined, 0, layout);
       await tx.insert(messages).values({ id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge });
     }
     // 비공개 에셋의 감정이 답변에 나오거나 본문 이미지 코드(img:코드)로 등장하면 이 방에서 해금한다.
@@ -409,7 +410,7 @@ export async function POST(req: Request) {
         context,
         placement: contextPlacement(model.id),
         replyChars,
-        shortReply: output.multiplier < 1,
+        shortReply: format !== "chat" || output.multiplier < 1,
         characterPrompt: character.systemPrompt,
         statusWindow,
         cast: character.cast,

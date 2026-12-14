@@ -14,6 +14,17 @@ const images = [
 const md = '## **재회**\n> “다시 만나는 날을 기다렸어.”\n- 골목\n- 가로등\n---\n| 이름 | 성격 |\n| --- | --- |\n| {{char}} | 다정 |\nimg:[rain]\nimg:rain2\n![](https://example.test/tracker)';
 const draft = { ...emptyDraft(), name: "해솔", images, description: md, introFormat: "markdown" as const, aiSummary: "비밀 요약" };
 
+it("지문·코드·인용문에 직접 붙인 비공개 주소도 공개 소개와 검색용 글에서 제거한다", () => {
+  const description = '사진 /files/secret.png\n“여기 /files/secret.png 맞아?”\n`/files/secret.png`';
+  for (const introFormat of ["markdown", "plain"] as const) {
+    const input = { ...draft, description, introFormat, tagline: "표지 /files/secret.png" };
+    const stored = storedIntroduction(input);
+    assert.doesNotMatch(stored.description, /secret/);
+    assert.doesNotMatch(JSON.stringify(publicPreviewData(input, "나")), /secret/);
+    if (introFormat === "markdown") assert.equal(stored.introDesign?.source, description);
+  }
+});
+
 it("일반 글은 그대로 유지한다. 형식만 변경해도 수정이며 서식 원문은 재편집·복사·복원된다", () => {
   const plain = { ...draft, introFormat: "plain" as const };
   assert.deepEqual(storedIntroduction(plain), { description: md, introDesign: null });

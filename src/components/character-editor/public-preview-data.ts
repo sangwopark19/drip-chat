@@ -1,5 +1,5 @@
 import { storedCast, storedDetails, storedScenarios } from "@/app/(main)/character/stored-draft";
-import { introContent, storedIntroduction } from "@/lib/intro-design";
+import { introContent, publicAssetText, storedIntroduction } from "@/lib/intro-design";
 import { openingLine } from "@/lib/home-quote";
 import { publicScene, publicScenario } from "@/lib/opening-scene";
 import { pairingFromTaxonomy } from "@/lib/pairing";
@@ -14,7 +14,7 @@ export function publicPreviewData(draft: CharacterDraft, user: string, meta?: Pr
   const name = d.name.trim() || "미입력";
   const names = { char: name, user: user || "당신" };
   const { description, introDesign } = storedIntroduction(d);
-  const tagline = d.tagline.trim().replace(/\s+/g, " ");
+  const tagline = publicAssetText(d.tagline, d.images).trim().replace(/\s+/g, " ");
   const { galleryImages, visibleImages, coverUrl } = publicGallery(d);
   const actors = storedCast(d.cast, visibleImages).map((m) => ({ ...m, name: m.name.trim(), role: m.role.trim() }));
   // 빈 추가 설정도 작성 중에는 현재 번호 그대로 미리볼 수 있다.

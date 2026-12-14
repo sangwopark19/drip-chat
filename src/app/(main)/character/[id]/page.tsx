@@ -7,7 +7,7 @@ import { Heart, Info, MessageCircle, MessageSquareText, Pencil } from "lucide-re
 import { GradeBadge, UserBadge } from "@/components/badges/user-badge";
 import { CharacterActions } from "@/components/character/character-actions";
 import { PAIRING_BADGE_TONE } from "@/components/character/character-card";
-import { introContent } from "@/lib/intro-design";
+import { introContent, publicAssetText } from "@/lib/intro-design";
 import { CharacterIntro } from "@/components/character/character-intro";
 import { CharacterUnavailable, type UnavailableReason } from "@/components/character/character-unavailable";
 import { Comments } from "@/components/character/comments";
@@ -71,7 +71,7 @@ export async function generateMetadata(props: PageProps<"/character/[id]">) {
   if (!c || characterAccess(c, null) !== "ok" || c.visibility !== "public" || c.moderation !== "ok") {
     return { title: "캐릭터", robots: { index: false } };
   }
-  const description = cardBlurb(c).slice(0, 140);
+  const description = publicAssetText(cardBlurb(c), c.images).slice(0, 140);
   // 공유 미리보기 그림은 목록 썸네일(없으면 대표 이미지)로 한다. 성인 작품은 미리보기에 그림을 싣지 않고 사이트 기본 그림을 둔다.
   // openGraph는 레이아웃 값을 통째로 바꾸므로(얕은 병합) 사이트 이름·언어를 다시 넣는다.
   const cover = c.isAdult ? null : characterCoverUrl(c);
@@ -167,7 +167,8 @@ async function CharacterProfile({
 
   const scenarios = character.scenarios.map(s => publicScenario(s, character.images));
   const names = { user: viewer?.name ?? "당신", char: character.name };
-  const quote = openingLine({ name: character.name, description: publicIntroText(character), firstMessage: scenarios[0]?.firstMessage });
+  const publicDescription = publicAssetText(publicIntroText(character), character.images);
+  const quote = openingLine({ name: character.name, description: publicDescription, firstMessage: scenarios[0]?.firstMessage });
   // 방은 시작 설정 번호로 이어진다(chat/actions.ts startChat). 목록은 최근 대화 순이라 첫 방의 설정을 처음에 고른다.
   const roomIndexes = [...new Set(rooms.map((r) => r.scenarioIndex))].filter((i) => i >= 0 && i < scenarios.length);
   const returning = scenarios.findIndex(s => s.id === query.scene);
@@ -232,7 +233,7 @@ async function CharacterProfile({
                   />
                 </div>
               </div>
-              <WorkLead name={character.name} tagline={character.tagline} quote={quote} />
+              <WorkLead name={character.name} tagline={publicAssetText(character.tagline ?? "", character.images)} quote={quote} />
               {character.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {character.tags.map((t) => (
@@ -316,7 +317,7 @@ async function CharacterProfile({
               <>
                 {scenarios.length > 0 && <ScenarioScene scenarios={scenarios.map((s) => publicScene(s, names, character.cast, character.images))} />}
 
-                <CharacterIntro name={character.name} description={character.description} info={character.details.info} content={introContent(character.introDesign, character.images)} />
+                <CharacterIntro name={character.name} description={publicAssetText(character.description, character.images)} info={publicAssetText(character.details.info ?? "", character.images)} content={introContent(character.introDesign, character.images)} />
 
                 <DetailsSection name={character.name} details={character.details} creatorComment={character.creatorComment} />
 

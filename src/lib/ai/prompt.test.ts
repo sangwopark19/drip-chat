@@ -21,6 +21,19 @@ import { CHARACTERS } from "../../../scripts/seed-data";
 
 const LORE = "도서관 3층 열람실은 밤 10시에 문을 닫는다.";
 
+it("문서형 단축어는 상태 태그를 유지하되 일반 대화와 소설의 서술·화자 규칙을 요구하지 않는다", () => {
+  for (const replyFormat of ["board", "messenger", "document"] as const) {
+    for (const storyMode of [false, true]) {
+      const prompt = buildSystemPrompt({
+        character: { ...character, systemTemplate: "roleplay" }, storyMode, replyFormat, adultLevel: null, replyChars: 1700,
+      });
+      assert.match(prompt, /단축어 결과만/);
+      assert.match(prompt, /<status/);
+      assert.doesNotMatch(prompt, /대사 앞에는|대화 롤플레이|둘째 줄부터 소설|분량을 채운다/);
+    }
+  }
+});
+
 const character: PromptCharacter = {
   name: "서하",
   description: "{{user}}의 오랜 친구",

@@ -71,7 +71,7 @@ export async function saveSpeech(job: SpeechJob, synthesize = synthesizeSpeech) 
       if (!row || row.content !== msg.content || selectedLayout(row.meta.layouts).format !== "chat" || Date.now() >= until) {
         throw new SpeechConflict(changed);
       }
-      await tx.update(messages).set({ audio: { url, hash, source: sourceHash(row.content), others: audioFiles(row.audio) }, ttsJob: null }).where(mine);
+      await tx.update(messages).set({ audio: { url, hash, source: sourceHash(speech.input), others: audioFiles(row.audio) }, ttsJob: null }).where(mine);
       await tx.delete(storageDeletions).where(eq(storageDeletions.key, key));
       return charge;
     });

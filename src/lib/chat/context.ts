@@ -240,6 +240,7 @@ export async function buildChatContext(opts: BuildOptions) {
   });
   const system = buildSystemPrompt({
     character: opts.character,
+    replyFormat: shortcut.format,
     world,
     scenario,
     persona: opts.persona,

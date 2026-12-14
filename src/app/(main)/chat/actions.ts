@@ -34,6 +34,9 @@ import { getRoomForUser } from "@/lib/queries/chats";
 import { getCurrentUser } from "@/lib/session";
 import { publicImagePrefixes } from "@/lib/storage";
 import { audioAfterEdit, audioFiles } from "@/lib/chat/audio-files";
+import { chatRoster } from "@/lib/cast-format";
+import { resolvePersona } from "@/lib/chat/context";
+import { activeStatusWindow } from "@/lib/status-window";
 import { queueRoomFiles, queueStorageDeletion } from "@/lib/storage-cleanup";
 import { isBlockedBy, isSuspended } from "@/lib/moderation";
 
@@ -214,7 +217,6 @@ export async function deleteChatRoom(roomId: string) {
   redirect(`/character/${owned.room.characterId}`);
 }
 
-/** 메시지 내용 수정 (사용자·캐릭터 메시지 모두) */
 /**
  * 메시지 본문을 고친다. 사용자 메시지는 단축어 기록(meta.command)도 고친 글에 맞춘다: 맨 앞 명령이 그대로면 기록을 두고,
  * 명령을 넣거나 바꿨으면 지금 작품 단축어로 다시 푼다. 그래야 다시 생성할 때 화면의 칩과 같은 지시가 들어간다.
@@ -229,8 +231,11 @@ export async function editMessage(
   if ("error" in owned) return fail(owned.error!);
   const text = content.trim();
   if (!messageId.safeParse(id).success || !text || text.length > 8000) return fail("잘못된 입력입니다");
-  const [msg] = await db.select().from(messages).where(and(eq(messages.id, id), eq(messages.roomId, roomId)));
+  const target = and(eq(messages.id, id), eq(messages.roomId, roomId));
+  const [msg] = await db.select().from(messages).where(target);
   if (!msg) return fail("메시지를 찾을 수 없습니다");
+  const character = msg.audio ? await getCharacter(owned.room.characterId) : null;
+  const reader = character ? (await resolvePersona(owned.room, owned.current.name)).name : "";
   const selected = layoutIndex(msg.meta.layouts, msg.variants, msg.content);
   const variants = msg.variants.map((v, i) => (i === selected ? text : v));
   let command: CommandRef | null | undefined;
@@ -245,17 +250,23 @@ export async function editMessage(
     if (command) meta.command = command;
     else delete meta.command;
   }
-  await db.transaction(async (tx) => {
-    const [latest] = await tx.select({ audio: messages.audio, content: messages.content }).from(messages)
-      .where(and(eq(messages.id, id), eq(messages.roomId, roomId))).for("update");
-    const files = latest && latest.content !== text ? audioAfterEdit(latest.audio, variants) : null;
+  return db.transaction(async (tx) => {
+    const [latest] = await tx.select().from(messages).where(target).for("update");
+    if (!latest || latest.content !== msg.content || JSON.stringify(latest.variants) !== JSON.stringify(msg.variants)
+      || JSON.stringify(latest.meta) !== JSON.stringify(msg.meta) || (!msg.audio && latest.audio)) {
+      return fail("다른 화면에서 답변이 바뀌었어요. 새로고침 후 다시 수정해 주세요.");
+    }
+    const files = latest.audio && character && latest.content !== text
+      ? audioAfterEdit(latest.audio, variants.length ? variants : [text], chatRoster(character.cast, character.name, reader),
+        Boolean(activeStatusWindow(character.chatSettings?.statusWindow)))
+      : null;
     if (files) await queueStorageDeletion(tx, files.dropped);
     await tx.update(messages).set({
-      content: text, variants, meta, ...(files ? { audio: files.audio, ttsJob: null } : {}), editedAt: new Date(),
-    }).where(eq(messages.id, id));
+      content: text, variants, meta, ...(files && { audio: files.audio }), ...(latest.content !== text && { ttsJob: null }), editedAt: new Date(),
+    }).where(target);
     await recordRoomEvent(tx, roomId, { type: "message_edit", messageId: id });
+    return ok({ command });
   });
-  return ok({ command });
 }
 
 /** 메시지 하나만 지운다. 이후 대화는 그대로 두고, 차감한 드립은 돌려주지 않는다. 장면 이미지는 앨범에 남는다. */
@@ -320,16 +331,17 @@ export async function resetChat(roomId: string, clearMemory: boolean): Promise<A
 export async function selectVariant(roomId: string, id: string, index: number): Promise<ActionResult<{ content: string }>> {
   const owned = await ownedRoom(roomId);
   if ("error" in owned) return fail(owned.error!);
-  const [msg] = await db.select().from(messages).where(and(eq(messages.id, id), eq(messages.roomId, roomId)));
-  if (!msg || msg.role !== "assistant") return fail("메시지를 찾을 수 없습니다");
   if (!Number.isInteger(index)) return fail("잘못된 요청입니다");
-  const content = msg.variants[index];
-  if (content === undefined) return fail("잘못된 요청입니다");
-  await db.transaction(async (tx) => {
-    await tx.update(messages).set({ content, ttsJob: null, meta: { ...msg.meta, layouts: selectLayout(msg.meta.layouts, msg.variants.length, index) } }).where(eq(messages.id, id));
+  return db.transaction(async (tx) => {
+    const target = and(eq(messages.id, id), eq(messages.roomId, roomId));
+    const [msg] = await tx.select().from(messages).where(target).for("update");
+    if (!msg || msg.role !== "assistant") return fail("메시지를 찾을 수 없습니다");
+    const content = msg.variants[index];
+    if (content === undefined) return fail("잘못된 요청입니다");
+    await tx.update(messages).set({ content, ttsJob: null, meta: { ...msg.meta, layouts: selectLayout(msg.meta.layouts, msg.variants.length, index) } }).where(target);
     await recordRoomEvent(tx, roomId, { type: "variant_switch", messageId: id });
+    return ok({ content });
   });
-  return ok({ content });
 }
 
 /**

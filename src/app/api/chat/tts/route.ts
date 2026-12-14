@@ -8,8 +8,8 @@ import { db } from "@/db";
 import { messages } from "@/db/schema";
 import { isMockMode } from "@/lib/ai/provider";
 import { VeniceMediaError } from "@/lib/ai/venice-media";
-import { chatRoster, stripSpeakerMarkers } from "@/lib/cast-format";
-import { extractDialogue, parseAssistantText } from "@/lib/chat-format";
+import { chatRoster } from "@/lib/cast-format";
+import { speechInput } from "@/lib/chat/audio-files";
 import { resolvePersona } from "@/lib/chat/context";
 import { chatBlock } from "@/lib/chat/access";
 import { POINT_NAME } from "@/lib/config";
@@ -63,9 +63,8 @@ export async function POST(req: Request) {
   if (selectedLayout(msg.meta.layouts).format !== "chat") return errorResponse(400, "문서·게시판·메신저는 음성으로 읽지 않아요");
 
   const statusWindow = Boolean(activeStatusWindow(character.chatSettings?.statusWindow));
-  const body = parseAssistantText(msg.content, { statusWindow }).body;
-  const persona = body.includes("@") ? (await resolvePersona(room, current.name)).name : "";
-  const text = extractDialogue(stripSpeakerMarkers(body, chatRoster(character.cast, character.name, persona))).slice(0, 4000);
+  const persona = msg.content.includes("@") ? (await resolvePersona(room, current.name)).name : "";
+  const text = speechInput(msg.content, chatRoster(character.cast, character.name, persona), statusWindow);
   if (!text) return errorResponse(400, "읽을 대사가 없어요");
 
   const [ttsModel, female, male] = await Promise.all([getSetting("ttsModel"), getSetting("ttsVoiceFemale"), getSetting("ttsVoiceMale")]);

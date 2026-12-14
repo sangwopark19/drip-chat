@@ -7,6 +7,7 @@ import { banners, characters, characterTags, chatRooms, homeSections } from "@/d
 import { HOME_PICK_SIZE, HOME_SECTION_MIN_ITEMS, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
 import { roomLine } from "@/lib/chat-list";
 import { openingLine } from "@/lib/home-quote";
+import { publicAssetText } from "@/lib/intro-design";
 import { roomPreviewColumns } from "@/lib/queries/chats";
 import {
   accessibleWhere,
@@ -284,10 +285,17 @@ export async function withOpeningLines(cards: CharacterCardData[]): Promise<Quot
   if (!missing.length) return quoted;
   await connection();
   const rows = await db
-    .select({ id: characters.id, firstMessage: sql<string | null>`left(${characters.scenarios}->0->>'firstMessage', ${FIRST_MESSAGE_HEAD})` })
+    .select({
+      id: characters.id,
+      firstMessage: sql<string | null>`left(${characters.scenarios}->0->>'firstMessage', ${FIRST_MESSAGE_HEAD})`,
+      hiddenUrls: sql<string[]>`array(select img->>'url' from jsonb_array_elements(${characters.images}) img
+        where img->>'hidden' = 'true')`,
+    })
     .from(characters)
     .where(inArray(characters.id, missing));
-  const firstMessages = new Map(rows.map((r) => [r.id, r.firstMessage]));
+  const firstMessages = new Map(rows.map((r) => [
+    r.id, publicAssetText(r.firstMessage ?? "", r.hiddenUrls.map(url => ({ url, hidden: true }))),
+  ]));
   return quoted.map((c) => (c.quote ? c : { ...c, quote: openingLine({ ...c, firstMessage: firstMessages.get(c.id) }) }));
 }
 

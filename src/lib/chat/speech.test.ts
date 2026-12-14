@@ -11,7 +11,7 @@ import { getBalance, grantPoints, InsufficientPointsError } from "@/lib/points";
 import { storage } from "@/lib/storage";
 import { purgeStorageDeletions, queueRoomFiles } from "@/lib/storage-cleanup";
 import { personaChoice, personaForStart } from "./start-persona";
-import { audioAfterEdit, audioFiles, sourceHash } from "./audio-files";
+import { audioAfterEdit, audioFiles, sourceHash, speechInput } from "./audio-files";
 import { saveSpeech, SpeechConflict, speechHash, speechQuote } from "./speech";
 
 process.env.PGLITE_DIR = "memory://";
@@ -111,6 +111,21 @@ it("추천 저장은 타인 항목과 11번째를 거절하고 기본 설정을 
   assert.equal((await db.transaction(tx => personaForStart(tx, "다른계정", { id: mine[1].id }))).ok, false);
   const rows = await db.select().from(personas).where(eq(personas.userId, userId));
   assert.deepEqual(rows.filter(p => p.isDefault).map(p => p.id), [mine[0].id]);
+});
+
+it("지문만 바꾸거나 같은 대사가 다른 후보에 남으면 구형·신형 음성 모두 무료로 다시 듣는다", () => {
+  const line = speechInput('*웃으며* @서하@ "안녕!"', [{ name: "서하" }]);
+  assert.equal(line, "안녕!");
+  const speech = { ...a, input: line };
+  const old = { hash: speechHash(speech), url: "old" };
+  for (const file of [old, { ...old, source: sourceHash(line) }]) {
+    for (const variants of [['*잠시 후* "안녕!"'], ['"또 봐!"', '*돌아보며* "안녕!"']]) {
+      const edited = audioAfterEdit(file, variants);
+      assert.deepEqual(edited.dropped, []);
+      assert.equal(speechQuote(edited.audio, speech).cost, 0);
+      assert.equal(speechQuote(edited.audio, { ...speech, input: "다른 말" }).url, undefined);
+    }
+  }
 });
 
 it("후보 하나를 고쳐도 다른 후보의 음성과 두 목소리를 유지하고 바뀐 본문만 정리한다", () => {

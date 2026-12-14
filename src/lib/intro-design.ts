@@ -54,12 +54,21 @@ export function publicImages(images: readonly CharacterImage[]) {
   return images.filter(i => !i.hidden && !hidden.has(i.url));
 }
 
+/** 소개·장면·목록 대사에 직접 붙인 주소도 비공개 에셋이면 공개 텍스트에서 가린다. */
+export function publicAssetText(text: string, images: readonly Pick<CharacterImage, "url" | "hidden">[]) {
+  let value = text;
+  for (const image of images) {
+    if (image.hidden && image.url) value = value.replaceAll(image.url, "");
+  }
+  return value === text ? text : value.replace(/!\[[^\]\n]*\]\(\s*\)/g, "");
+}
+
 export function introAssets(images: readonly CharacterImage[]) {
   return imageAssets(publicImages(images));
 }
 
 export function introMarkdown(source: string, images: readonly CharacterImage[], state?: ParseState) {
-  return parseMarkdown(source, {
+  return parseMarkdown(publicAssetText(source, images), {
     introduction: true,
     images: { assets: introAssets(images), max: INTRO_IMAGES_MAX, allowedPrefixes: [] },
   }, state);
@@ -68,7 +77,7 @@ export function introMarkdown(source: string, images: readonly CharacterImage[],
 /** 상세 응답에는 서버가 다시 검사한 표시 트리만 전달한다. 원문·비공개 코드·전체 에셋은 넣지 않는다. */
 export function introContent(design: IntroDesign | null, images: readonly CharacterImage[]): IntroContent | undefined {
   if (!design) return;
-  if (design.format === "html") return { format: "html", nodes: introHtml(design.source).nodes };
+  if (design.format === "html") return { format: "html", nodes: introHtml(publicAssetText(design.source, images)).nodes };
   return { format: "markdown", blocks: introMarkdown(design.source, images) };
 }
 
@@ -76,8 +85,8 @@ type IntroInput = { description: string; introFormat?: IntroFormat; images: read
 
 export function storedIntroduction({ description, introFormat, images }: IntroInput) {
   const source = description.trim();
-  if (!introFormat || introFormat === "plain") return { description: source, introDesign: null };
+  if (!introFormat || introFormat === "plain") return { description: publicAssetText(source, images), introDesign: null };
   const introDesign = { format: introFormat, source };
   const text = introFormat === "html" ? introHtml(source).text : markdownText(introMarkdown(source, images));
-  return { description: text, introDesign };
+  return { description: publicAssetText(text, images), introDesign };
 }

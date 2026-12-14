@@ -3,7 +3,7 @@ import { chatSpeakers, openingCast, resolveCastSpeaker, type ResolvedSpeaker } f
 import { fillOpening, fillPlaceholders } from "./chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, parseMarkdown, type BodyImages, type ParseState } from "./chat-markdown";
 import { segmentReply, type ChatSegment } from "./chat-segments";
-import { publicImages } from "./intro-design";
+import { publicAssetText, publicImages } from "./intro-design";
 
 export function sceneImages(images: readonly CharacterImage[]): BodyImages {
   return { assets: imageAssets(publicImages(images)), max: MULTI_IMAGE_MAX, allowedPrefixes: [], codesOnly: true };
@@ -22,9 +22,7 @@ export function sceneImageIssues(text: string, images: readonly CharacterImage[]
 export function publicScenario<T extends Pick<StartingScenario, "title" | "situation" | "firstMessage" | "playGuide" | "recommendedPersonas" | "date" | "location">>(
   scenario: T, images: readonly CharacterImage[],
 ) {
-  const hidden = images.filter(i => i.hidden && i.url);
-  const clean = (text: string) => hidden.reduce((s, image) => s.replaceAll(image.url, ""), text)
-    .replace(/!\[[^\]\n]*\]\(\s*\)/g, "");
+  const clean = (text: string) => publicAssetText(text, images);
   return {
     ...scenario, title: clean(scenario.title), situation: clean(scenario.situation), firstMessage: clean(scenario.firstMessage),
     ...(scenario.recommendedPersonas ? { recommendedPersonas: scenario.recommendedPersonas.map(p => ({ name: clean(p.name), description: clean(p.description) })) } : {}),

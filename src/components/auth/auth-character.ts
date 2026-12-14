@@ -2,6 +2,8 @@ import "server-only";
 import { readChatStart } from "@/lib/chat/start-intent";
 import { publicIntroText } from "@/lib/character-intro";
 import { openingLine } from "@/lib/home-quote";
+import { publicScenario } from "@/lib/opening-scene";
+import { publicAssetText } from "@/lib/intro-design";
 import { characterAccess, getCharacter } from "@/lib/queries/characters";
 import { nextTarget } from "./next-target";
 
@@ -33,7 +35,7 @@ export async function authCharacter(next: string): Promise<AuthCharacter | null>
   const character = await getCharacter(characterId);
   if (!character || characterAccess(character, null) !== "ok") return null;
 
-  const scenarios = character.scenarios;
+  const scenarios = character.scenarios.map(s => publicScenario(s, character.images));
   const picked = start
     ? (start.scenarioId ? scenarios.find((s) => s.id === start.scenarioId) : scenarios[start.scenarioIndex]) ?? scenarios[0]
     : scenarios[0];
@@ -41,7 +43,7 @@ export async function authCharacter(next: string): Promise<AuthCharacter | null>
     id: character.id,
     name: character.name,
     imageUrl: character.images.find((image) => !image.hidden)?.url ?? null,
-    quote: openingLine({ name: character.name, description: publicIntroText(character), firstMessage: picked?.firstMessage }),
+    quote: openingLine({ name: character.name, description: publicAssetText(publicIntroText(character), character.images), firstMessage: picked?.firstMessage }),
     pairing: character.pairing,
     isOfficial: character.isOfficial,
     creatorName: character.creator.name,
