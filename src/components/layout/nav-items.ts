@@ -2,6 +2,7 @@ import {
   Coins,
   Crown,
   Gem,
+  Globe,
   Hammer,
   Heart,
   House,
@@ -41,6 +42,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     title: "제작",
     items: [
       { href: "/my/characters", label: "내 캐릭터", icon: Sparkles },
+      { href: "/my/worlds", label: "내 세계관", icon: Globe },
       { href: "/ai-image", label: "AI 이미지", icon: ImagePlus },
       { href: "/creator-club", label: "제작자 클럽", icon: Crown },
     ],
