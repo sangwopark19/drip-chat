@@ -45,7 +45,7 @@ export function isPairing(value: string): value is Pairing {
   return (PAIRINGS as readonly string[]).includes(value);
 }
 
-/** BL·GL 카테고리 id (투킷 카테고리 12종, scripts/seed-data.ts) */
+/** BL·GL 카테고리 id (scripts/seed-data.ts) */
 export const BL_CATEGORY_ID = "bl";
 export const GL_CATEGORY_ID = "gl";
 

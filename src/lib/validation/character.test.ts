@@ -16,6 +16,7 @@ import {
   migrateLegacyDetails,
   newImageCode,
   pruneDraft,
+  rofanTags,
   publishRequirements,
   scenarioStart,
   tabForPath,
@@ -493,6 +494,13 @@ describe("기존 캐릭터를 편집 초안으로 (draftFromCharacter)", () => {
     chatSettings: {},
     isExclusive: false,
   };
+
+  it("로판 전환은 카테고리로만 정해진 관계 장르를 태그로 보존하고 기존 태그를 중복 추가하지 않는다", () => {
+    assert.deepEqual(rofanTags("gl", ["계약결혼"]), ["GL", "계약결혼"]);
+    assert.deepEqual(rofanTags("bl", ["HL"]), ["BL", "HL"]);
+    assert.deepEqual(rofanTags("bl", ["bl", "로판"]), ["bl", "로판"]);
+    assert.deepEqual(rofanTags("fantasy", ["로판"]), ["로판"]);
+  });
 
   it("표지 수정 초안을 불러올 때 코드가 없던 에셋의 새 코드를 비교 기준에도 쓴다", () => {
     const images = [{ id: "m", url: "/files/main.png", emotion: "표지" }, { id: "e", url: "/files/e.png", emotion: "평온" }];
