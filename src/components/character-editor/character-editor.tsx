@@ -598,6 +598,7 @@ export function CharacterEditor({
                 draft={draft}
                 update={update}
                 problems={tabProblems("other")}
+                savedCategory={published ? baseline.categoryId : null}
                 categories={categories}
                 models={models}
                 primaryTags={primaryTags}

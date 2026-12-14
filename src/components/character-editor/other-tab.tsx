@@ -8,7 +8,8 @@ import { Switch } from "@/components/ui/switch";
 import { CHARACTER_TAGS_MAX, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { CharacterDraft } from "@/lib/validation/character";
+import { toast } from "sonner";
+import { rofanTags, type CharacterDraft } from "@/lib/validation/character";
 import { CommandsCard } from "./commands-card";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ExclusiveNoticeDialog, ExclusiveReleaseDialog } from "./exclusive-dialogs";
@@ -46,6 +47,7 @@ export function OtherTab({
   update,
   problems,
   categories,
+  savedCategory,
   models,
   primaryTags,
   viewer,
@@ -56,6 +58,7 @@ export function OtherTab({
   status,
 }: TabProps & {
   categories: EditorCategory[];
+  savedCategory: string | null;
   models: EditorModel[];
   primaryTags: string[];
   viewer: EditorViewer;
@@ -89,6 +92,18 @@ export function OtherTab({
     const id = defaultModel.id;
     update((d) => (d.recommendedModel && models.some((m) => m.id === d.recommendedModel) ? {} : { recommendedModel: id }));
   }, [modelMissing, defaultModel, models, update]);
+
+  function chooseCategory(value: string) {
+    if (value === "rofan" && savedCategory) {
+      const tags = rofanTags(savedCategory, draft.tags);
+      if (tags.length > draft.tags.length) {
+        toast.info(`기존 관계 장르를 유지하려고 #${tags[0]} 태그를 넣었어요. 아래에서 뺄 수 있어요.`);
+        update({ categoryId: value, tags });
+        return;
+      }
+    }
+    update({ categoryId: value || null });
+  }
 
   function changeExclusive(next: boolean) {
     if (next) return setExclusiveNotice(true);
@@ -178,7 +193,7 @@ export function OtherTab({
       )}
 
       <Field label="카테고리" htmlFor="character-category" required description="캐릭터와 잘 어울리는 카테고리를 선택해 주세요">
-        <Select value={draft.categoryId ?? ""} onValueChange={(v) => update({ categoryId: v || null })}>
+        <Select value={draft.categoryId ?? ""} onValueChange={chooseCategory}>
           <SelectTrigger
             id="character-category"
             aria-invalid={categoryInvalid || undefined}

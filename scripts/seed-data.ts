@@ -3,7 +3,7 @@ import type { Pairing } from "../src/lib/pairing";
 
 /**
  * 카테고리: 투킷 제작 화면의 12종 (2026-10-30, docs/research/tookit-character-create-2026-10-30 2-6).
- * 이전 14종은 CATEGORY_RENAMES로 옮기고 지운다(운영 DB는 scripts/ops/2026-10-30-tookit-categories.sql).
+ * 2026-12-14 로맨스판타지를 추가했다. 운영에서는 2026-12-14-rofan.sql로 추가만 하고 기존 작품 분류는 유지한다.
  */
 export const CATEGORIES = [
   { id: "simulation", name: "시뮬레이션" },
@@ -18,6 +18,7 @@ export const CATEGORIES = [
   { id: "comic", name: "코믹/일상" },
   { id: "sports", name: "스포츠/학원" },
   { id: "other", name: "기타" },
+  { id: "rofan", name: "로맨스판타지" },
 ];
 
 export { CATEGORY_RENAMES } from "../src/lib/category-renames";

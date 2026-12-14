@@ -28,7 +28,7 @@ async function CategoryList(props: Pick<PageProps<"/category/[id]">, "params" | 
   const params = pickParams(await props.searchParams, ["sort", "pairing"]);
   const category = (await listCategories()).find((c) => c.id === id);
   if (!category) {
-    // 2026-10-30 전 카테고리 주소(/category/rofan 등)는 옮겨 간 카테고리로 보낸다.
+    // 2026-10-30 전 카테고리 주소(/category/office 등)는 옮겨 간 카테고리로 보낸다.
     const renamed = CATEGORY_RENAMES[id];
     if (renamed && renamed !== id) redirect(`/category/${renamed}`);
     notFound();

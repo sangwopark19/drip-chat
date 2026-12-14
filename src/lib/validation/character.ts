@@ -18,6 +18,7 @@ import {
   SCENARIOS_MAX,
   THINKING_EFFORTS,
 } from "@/lib/config";
+import { pairingFromTaxonomy } from "@/lib/pairing";
 import { MAIN_CAST_ID, pruneImageCast } from "@/lib/cast-assets";
 import { COVER_LABEL } from "@/lib/chat-format";
 import { commandNameProblem, CREATOR_COMMAND_LIMITS, normalizeCommandName } from "@/lib/chat-commands";
@@ -777,6 +778,11 @@ export function migrateLegacyDetails(details: CharacterDetails, systemPrompt: st
 /** 저장된 단축어를 편집용으로 (키 순서를 맞춰 다시 만든다) */
 function draftCommands(commands: { id: string; name: string; description?: string; instruction: string }[]): DraftCommand[] {
   return commands.map((c) => ({ id: c.id, name: c.name, description: c.description ?? "", instruction: c.instruction }));
+}
+
+/** 기존 작품을 로판으로 옮길 때 카테고리에만 있던 관계 장르를 편집 가능한 태그로 남긴다. */
+export function rofanTags(savedCategory: string | null, tags: string[]) {
+  return withPairingTags(tags, pairingFromTaxonomy(savedCategory, tags), "rofan");
 }
 
 /** DB 캐릭터를 편집용 초안으로 바꾼다. 시작 설정이 없으면 기본 설정 하나를 둔다. */
