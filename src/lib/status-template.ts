@@ -7,6 +7,7 @@
  * 보안: 제작자 HTML은 화면에 그대로 넣지 않는다(innerHTML·dangerouslySetInnerHTML을 쓰지 않는다).
  * 이 파일이 허용한 태그·속성·스타일만 골라 트리(StatusTemplateNode)로 만들고, 화면(components/chat/status-template-view.tsx)은
  * 그 트리를 React 요소로 다시 그린다. 글자는 React가 글자로만 넣으므로 스크립트가 들어갈 자리가 없다.
+ * - style 태그는 @keyframes 숫자만 따로 읽고 스타일시트 자체는 버린다(lib/status-motion.ts).
  * - 태그: 글·목록·표·접기(details)·막대(meter·progress)·단축어 버튼만. script·style·img·a·iframe·form·input·svg …는 버린다.
  *   비밀번호를 받을 입력칸·밖으로 나가는 링크·외부 이미지가 없어 가짜 로그인 창이나 정보 유출 통로가 되지 않는다.
  * - 속성: style·title·aria-label·data-tab·data-command(버튼)·open(접기)·colspan·rowspan·막대 숫자 속성만. class·id·on…은 버린다
@@ -22,6 +23,8 @@
  * - data-tab="이름": 이어 붙은 형제 요소들을 탭으로 묶는다.
  * - <details><summary>: 접고 펼치기.
  */
+
+import { MOTION_LIMITS, readKeyframes, resolveMotion, type StatusMotion } from "./status-motion";
 
 export const STATUS_TEMPLATE_LIMITS = {
   /** 디자인 HTML 글자 수 */
@@ -48,6 +51,7 @@ export type StatusTemplateNode = string | StatusTemplateElement;
 export type StatusTemplateAttrs = {
   /** 정리한 스타일 선언 [속성 이름, 값] (값의 {{…}}는 그릴 때 숫자로 채운다) */
   style?: [string, string][];
+  motion?: StatusMotion;
   title?: string;
   label?: string;
   tab?: string;
@@ -327,6 +331,7 @@ export type StatusTemplateIssue =
   | { kind: "style"; name: string }
   | { kind: "style-value"; name: string }
   | { kind: "limit"; name: "nodes" | "depth" }
+  | { kind: "motion" }
   | { kind: "nested-button" };
 
 export type ParsedStatusTemplate = { nodes: StatusTemplateNode[]; issues: StatusTemplateIssue[] };
@@ -391,7 +396,7 @@ export function decodeEntities(text: string) {
 
 /** style 속성 하나를 허용한 선언만 남긴 목록으로. 버린 속성 이름은 dropped에 넣는다 */
 /** dropped(name, 값 때문인지): 속성은 되지만 값(url() 등)이 막혀 뺀 것이면 두 번째 인자가 true */
-export function parseStyle(raw: string, dropped: (name: string, badValue?: boolean) => void): [string, string][] {
+export function parseStyle(raw: string, dropped: (name: string, badValue?: boolean) => void, motion?: (value: string) => void): [string, string][] {
   const out: [string, string][] = [];
   for (const piece of decodeEntities(raw).split(";")) {
     const colon = piece.indexOf(":");
@@ -402,6 +407,10 @@ export function parseStyle(raw: string, dropped: (name: string, badValue?: boole
     const name = piece.slice(0, colon).trim().toLowerCase();
     let value = piece.slice(colon + 1).trim();
     if (!name || !value) continue;
+    if (name === "animation" && motion) {
+      motion(value);
+      continue;
+    }
     const important = /!\s*important\s*$/i.test(value);
     if (important) value = value.replace(/!\s*important\s*$/i, "").trim();
     if (!(STYLE_PROPS.has(name) || CUSTOM_PROP.test(name))) {
@@ -472,7 +481,7 @@ type Open = { tag: string; el: StatusTemplateElement | null; parent: Open | null
 
 /**
  * 디자인 HTML을 허용한 것만 남긴 트리로 읽는다. 브라우저 파서처럼 너그럽게 읽되(닫지 않은 태그는 부모가 닫힐 때 닫는다),
- * 모르는 것은 모두 버린다: 내용째 버리는 태그(script·style·svg …), 껍데기만 버리고 안의 글은 남기는 태그(a·font·form …).
+ * 모르는 것은 모두 버린다: 내용째 버리는 태그(script·svg …), 껍데기만 버리고 안의 글은 남기는 태그(a·font·form …).
  * 글자 수 한도를 넘는 몫은 읽지 않는다.
  */
 export function parseStatusTemplate(html: string): ParsedStatusTemplate {
@@ -486,6 +495,9 @@ export function parseStatusTemplate(html: string): ParsedStatusTemplate {
     issues.push(item);
   };
 
+  const definitions = new Map<string, StatusMotion["frames"]>();
+  // 앞에 나온 요소도 뒤에 정의된 @keyframes를 쓸 수 있게 트리 완성 뒤 연결한다.
+  const pending = new Map<StatusTemplateElement, string>();
   const roots: StatusTemplateNode[] = [];
   const root: Open = { tag: "#root", el: null, parent: null, depth: 0, inButton: false };
   let current = root;
@@ -581,19 +593,29 @@ export function parseStatusTemplate(html: string): ParsedStatusTemplate {
     i = end;
 
     if (DROP_WITH_CONTENT.has(name) || VOID.has(name) && !DRAWN.has(name)) {
-      issue({ kind: "tag", name });
+      if (name !== "style" || selfClosing) issue({ kind: "tag", name });
       if (VOID.has(name) || selfClosing) continue;
       // 닫는 태그까지 내용을 통째로 건너뛴다 (같은 태그가 안에 겹쳐 있으면 짝을 맞춘다).
       const closeRe = new RegExp(`<(/?)${name}(?=[\\s/>])[^>]*>`, "gi");
       closeRe.lastIndex = i;
       let depth = 1;
       let found = -1;
+      let contentEnd = -1;
       for (let m = closeRe.exec(source); m; m = closeRe.exec(source)) {
         if (RAW_TEXT.has(name) && !m[1]) continue;
         depth += m[1] ? -1 : 1;
         if (depth === 0) {
+          contentEnd = m.index;
           found = m.index + m[0].length;
           break;
+        }
+      }
+      if (name === "style") {
+        const rules = !attrs.length && found > 0 ? readKeyframes(source.slice(i, contentEnd)) : null;
+        if (!rules || definitions.size + rules.size > MOTION_LIMITS.definitions || [...rules.keys()].some((key) => definitions.has(key))) {
+          issue({ kind: "motion" });
+        } else {
+          for (const [key, frames] of rules) definitions.set(key, frames);
         }
       }
       i = found < 0 ? n : found;
@@ -625,7 +647,7 @@ export function parseStatusTemplate(html: string): ParsedStatusTemplate {
     }
 
     const el: StatusTemplateElement = { t: drawnTag };
-    const cleaned = cleanAttrs(drawnTag, attrs, (item) => issue(item));
+    const cleaned = cleanAttrs(drawnTag, attrs, issue, (value) => pending.set(el, value));
     if (cleaned) el.a = cleaned;
 
     // 표 안에 바로 쓴 tr은 tbody로 감싼다 (브라우저 파서와 같은 모양).
@@ -646,17 +668,27 @@ export function parseStatusTemplate(html: string): ParsedStatusTemplate {
     current = { tag: name, el, parent: current, depth: current.depth + 1, inButton: current.inButton || drawnTag === "button" };
   }
 
+  let animated = 0;
+  for (const [el, value] of pending) {
+    const motion = resolveMotion(value, definitions);
+    if (!motion || animated >= MOTION_LIMITS.elements) {
+      issue({ kind: "motion" });
+      continue;
+    }
+    (el.a ??= {}).motion = motion;
+    animated++;
+  }
   return { nodes: roots, issues };
 }
 
 /** 태그마다 허용한 속성만 남긴다 */
-function cleanAttrs(tag: StatusTemplateTag, attrs: RawAttr[], issue: (item: StatusTemplateIssue) => void): StatusTemplateAttrs | undefined {
+function cleanAttrs(tag: StatusTemplateTag, attrs: RawAttr[], issue: (item: StatusTemplateIssue) => void, motion: (value: string) => void): StatusTemplateAttrs | undefined {
   const out: StatusTemplateAttrs = {};
   for (const [name, rawValue] of attrs) {
     const value = decodeEntities(rawValue);
     switch (name) {
       case "style": {
-        const style = parseStyle(rawValue, (prop, badValue) => issue({ kind: badValue ? "style-value" : "style", name: prop }));
+        const style = parseStyle(rawValue, (prop, badValue) => issue({ kind: badValue ? "style-value" : "style", name: prop }), motion);
         if (style.length) out.style = style;
         break;
       }
@@ -826,6 +858,8 @@ export function templateIssueText(item: StatusTemplateIssue): string {
       return item.name === "nodes"
         ? `요소가 너무 많아 ${STATUS_TEMPLATE_LIMITS.nodes.toLocaleString()}개 뒤는 보이지 않아요`
         : `${STATUS_TEMPLATE_LIMITS.depth}단계보다 깊게 겹친 요소는 보이지 않아요`;
+    case "motion":
+      return "지원하지 않는 움직임을 뺐어요. style 태그에는 @keyframes만 넣고, 효과 이름과 시간·속성은 쓰는 법을 확인해 주세요.";
     case "nested-button":
       return "버튼 안에 넣은 버튼은 글로만 보여요";
   }

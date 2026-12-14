@@ -149,6 +149,9 @@ const GUIDE = [
   ["<details><summary>", "접고 펼치기"],
   ['<meter value="{{호감도}}" max="100">', "게이지"],
   ["{{char}} · {{user}}", "캐릭터 · 독자 이름"],
+  ["<style>@keyframes …</style>", "영문으로 시작하는 효과 이름을 정하고 from·to 또는 0%~100%로 적어요. 최대 8가지 효과, 효과마다 8단계, 단계 간격은 0.5초 이상이에요."],
+  ["opacity · transform", "투명도 0~1, 좌우·상하 이동 translateX/Y(±12px), 확대 scale(0.85~1.15), 회전 rotate(±15deg) 중 변형은 단계마다 하나만 써요."],
+  ["animation: wave 2s ease-in-out infinite", "한 요소에 하나씩 최대 12곳에 적용해요. 시간은 1~30초, 반복은 1~10회 또는 infinite예요. 기기에서 동작 줄이기를 켜면 멈춰요."],
 ] as const;
 
 /** 처음 꾸밀 때 넣어 주는 예시: 캐릭터 이름 띠 아래 지금 항목으로 카드 하나(숫자 규칙 항목은 막대), 단축어가 있으면 단축어 탭.
@@ -171,8 +174,9 @@ export function sampleStatusTemplate(fields: readonly { label: string; hint?: st
   };
   const tabs = commands.length > 0;
   return [
+    `<style>@keyframes wave { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-3px) } }</style>`,
     `<div style="border:1px solid #e0cdb8;border-radius:12px;overflow:hidden;background:#fdf8f0;color:#3a2418;line-height:1.5">`,
-    `  <div style="background:#7a3b2e;color:#fff6ec;padding:8px 14px;font-weight:700;letter-spacing:.04em">{{char}}</div>`,
+    `  <div style="background:#7a3b2e;color:#fff6ec;padding:8px 14px;font-weight:700;letter-spacing:.04em"><span style="display:inline-block;animation:wave 2s ease-in-out infinite">✦</span> {{char}}</div>`,
     `  <div${tabs ? ' data-tab="상태"' : ""} style="padding:10px 14px;display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">`,
     ...named.map(cell),
     `  </div>`,
@@ -226,7 +230,7 @@ export function StatusTemplateEditor({
           HTML로 꾸미기 (선택)
           <InfoTip>
             {
-              "펼친 상태창을 직접 만든 HTML 모양으로 보여 줘요. 비워 두면 기본 모양이에요.\n모양은 style 속성으로 적어요. script·style 태그, class, 이미지·링크·입력칸, url()은 쓸 수 없어서 빼고 보여 줘요.\nAI는 지금처럼 항목 값만 채우고, 꾸미는 데 추가 차감은 없어요."
+              "펼친 상태창을 직접 만든 HTML 모양으로 보여 줘요. 비워 두면 기본 모양이에요.\n모양은 style 속성으로 적어요. style 태그에는 @keyframes만 쓸 수 있어요. script 태그, class, 이미지·링크·입력칸, url()은 쓸 수 없어서 빼고 보여 줘요.\nAI는 지금처럼 항목 값만 채우고, 꾸미는 데 추가 차감은 없어요."
             }
           </InfoTip>
         </Label>
