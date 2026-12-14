@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { CharacterImage } from "@/db/schema";
-import { speakerRoster, stripSpeakerMarkers } from "@/lib/cast-format";
+import { chatRoster, speakerResolver, speakerRoster, stripSpeakerMarkers } from "@/lib/cast-format";
 import { imageAssets, MULTI_IMAGE_MAX, parseMarkdown, plainText, type BodyImages, type MdBlock, type MdInline } from "./chat-markdown";
 import {
   bubbleInlines,
@@ -399,5 +399,28 @@ describe("화자 표시 (@이름@, 인물 카드가 있는 작품)", () => {
       groupSegments(segments, (s) => (s === "재" ? "민재" : (s ?? ""))).map((r) => (r.type === "dialogue" ? r.lines.length : r.type)),
       [2, 1],
     );
+  });
+});
+
+describe("AI가 쓴 이용자 역과 화자 미상", () => {
+  const speakers = chatRoster([], "현", "한 지우");
+  const opts = { speakers, source: "assistant" } as const;
+  test("카드 없는 방, 기존 대화와 스트리밍에서 앞 대사의 얼굴을 다음 인용에 넘기지 않는다", () => {
+    assert.deepEqual(seg('@현@ "뭐 해?" *지우가 웃는다.* "그냥." @한 지우@ "응."', opts),
+      ['D@현:"뭐 해?"', "N:지우가 웃는다.", 'D:"그냥."', 'D@한 지우:"응."']);
+    assert.deepEqual(seg('@이용자@ "응" @현', { ...opts, streaming: true }), ['D@이용자:"응"']);
+    assert.deepEqual(seg('@현@ "누구야?"\n@한 지우@ 나야.', opts), ['D@현:"누구야?"', "D~@한 지우:나야."]);
+    assert.deepEqual(seg("내가 놀라서 돌아봤다.", opts), ["D~:내가 놀라서 돌아봤다."]);
+  });
+  test("따옴표 없는 AI 대사도 화자 표식을 한 번만 쓰고 다음 표식은 보존한다", () => {
+    for (const [tail, expected] of [['"그냥."', 'D:"그냥."'], ['그냥.', 'D~:그냥.']]) {
+      assert.deepEqual(seg('@현@ 뭐 해? *지우가 웃었다.* ' + tail, opts), ["D~@현:뭐 해?", "N:지우가 웃었다.", expected]);
+    }
+    assert.deepEqual(seg('@현@ 뭐 해? @현@ "거기 있어?" @이용자@ 응.', opts), ["D~@현:뭐 해?", 'D@현:"거기 있어?"', "D~@이용자:응."]);
+  });
+  test("명단·페르소나·주인공이 겹쳐도 이용자 역에 캐릭터 얼굴을 붙이지 않는다", () => {
+    const resolve = speakerResolver({ mainName: "현", userName: "현", cast: [], images: [] });
+    for (const name of ["현", "이용자", "user", "유저"]) assert.equal(resolve(name)?.player, true);
+    assert.deepEqual(resolve("점원"), { name: "점원" });
   });
 });

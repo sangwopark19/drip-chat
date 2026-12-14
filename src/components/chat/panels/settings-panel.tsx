@@ -68,7 +68,7 @@ export function SettingsPanel({
           <SwitchRow
             id="impersonation"
             label="유저 사칭 모드"
-            hint="캐릭터가 내 행동·대사까지 이야기 흐름에 맞게 함께 써요. 내가 보낸 의도는 바꾸지 않아요."
+            hint="AI가 내 행동과 대사도 함께 써요. 채팅 모드에서 이용자 역으로 표시된 대사는 AI가 쓴 말이에요."
             checked={room.impersonation}
             onCheckedChange={(v) => patchRoom({ impersonation: v })}
           />

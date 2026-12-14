@@ -80,6 +80,18 @@ describe("인물 카드가 있는 작품의 시스템 프롬프트", () => {
     assert.match(prompt, /시스템이 덧붙인 자료\(이번 장면 인물·관련 설정·떠올린 기억·특별 지시\)다/);
   });
 
+  it("카드가 없어도 채팅 대사는 화자를 지정하고 이용자 몫은 사칭을 켰을 때만 허용한다", () => {
+    const single = { ...input, character: { ...character, cast: [] } };
+    const off = buildSystemPrompt(single);
+    assert.match(off, /@이름@/);
+    assert.match(off, /작품 제목 대신 실제로 말하는 인물/);
+    assert.match(off, /표정·몸짓·짧은 맞장구도 지어내지 않는다/);
+    assert.doesNotMatch(off, /@이용자@/);
+    const on = buildSystemPrompt({ ...single, impersonation: true });
+    assert.match(on, /@이용자@/);
+    assert.doesNotMatch(on, /이용자 몫은 쓰지 않는다/);
+  });
+
   it("소설 모드는 화자 표시를 지시하지 않는다 (cast는 그대로 쓴다)", () => {
     const prompt = buildSystemPrompt({ ...input, storyMode: true });
     assert.doesNotMatch(prompt, /@이름@/);
@@ -139,8 +151,7 @@ describe("인물 카드가 있는 작품의 턴 문맥·형식 리마인더", ()
     );
     // 소설 모드: cast만.
     assert.doesNotMatch(withFormatReminder(turns, [], { cast, speakerMarkers: false })[0].content, /@/);
-    // 인물 카드가 없으면 화자 표시를 켜도 지금과 같다.
-    assert.equal(withFormatReminder(turns, [], { cast: [], speakerMarkers: true })[0].content, withFormatReminder(turns, [])[0].content);
+    assert.match(withFormatReminder(turns, [], { cast: [], speakerMarkers: true })[0].content, /@말하는 인물 이름@/);
   });
 });
 
@@ -178,5 +189,6 @@ describe("인물 카드가 있는 작품의 첫 장면", () => {
     assert.equal(scenarioOpening(scenario, names, base.images), before);
     assert.equal(scenarioOpening(scenario, names, base.images, { cast: [], mainSpeaker: "서하" }), before);
     assert.doesNotMatch(before, /cast=|@/);
+    assert.match(scenarioOpening(scenario, names, [], { cast: [], mainSpeaker: "서하", speakerMarkers: true }), /@서하@ "왔어/);
   });
 });

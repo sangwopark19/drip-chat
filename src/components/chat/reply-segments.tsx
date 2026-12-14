@@ -12,7 +12,7 @@ import { Blocks, Inlines, MessageBody } from "./message-body";
 import type { ImageRating } from "./types";
 
 /** 말풍선 옆에 보여 줄 인물 (이름과 얼굴 이미지) */
-export type SpeakerInfo = { name: string; imageUrl?: string };
+export type SpeakerInfo = { name: string; imageUrl?: string; player?: boolean };
 
 /**
  * 대사 조각의 화자 이름(화자 표시에 쓴 그대로) → 보여 줄 인물. null이면 주인공으로 그린다.
@@ -94,10 +94,12 @@ export function ReplySegments({
   textClassName,
   bubbleClassName = "bg-card px-4 py-2.5 ring-1 ring-border",
   nameClassName = "text-sm font-semibold",
+  source = "assistant",
   avatarClassName = "mt-0.5 size-9",
   slot,
 }: {
   segments: ChatSegment[];
+  source?: "assistant" | "situation" | "opening";
   /** 주인공 이름과 이 답변의 얼굴 (감정 이미지, 없으면 대표 이미지) */
   character: SpeakerInfo & { imageCaption?: string };
   resolveSpeaker?: ResolveSpeaker;
@@ -113,7 +115,12 @@ export function ReplySegments({
   const id = useId();
   const who = (speaker?: string) => (speaker && resolveSpeaker?.(speaker)) || null;
   // 같은 인물이 이어서 말하면 얼굴·이름을 한 번만 보여 준다 (별명으로 불러도 같은 인물이면 한 묶음).
-  const runs = groupSegments(segments, (speaker) => who(speaker)?.name ?? character.name);
+  const runs = groupSegments(segments, (speaker) => {
+    const other = who(speaker);
+    if (other?.player) return "player";
+    if (!speaker && source !== "opening") return "unknown";
+    return "speaker:" + (other?.name ?? character.name);
+  });
   return (
     <div className="flex flex-col gap-2.5 break-words">
       {runs.map((run, i) => {
@@ -148,13 +155,15 @@ export function ReplySegments({
             return <div key={i}>{slot}</div>;
           case "dialogue": {
             const other = who(run.speaker);
-            const name = other?.name ?? character.name;
+            const unknown = !run.speaker && source !== "opening";
+            const neutral = unknown || other?.player;
+            const name = unknown ? "화자 미상" : other?.player && source === "assistant" ? "이용자 역 · AI 작성" : other?.name ?? character.name;
             const url = other ? other.imageUrl : character.imageUrl;
             return (
-              <div key={i} role="group" aria-labelledby={`${id}-${i}`} className="flex gap-3">
-                <Face url={url} name={name} caption={other ? name : character.imageCaption} className={avatarClassName} />
+              <div key={i} role="group" aria-labelledby={`${id}-${i}`} className="relative flex gap-3">
+                {!neutral && <Face url={url} name={name} caption={other ? name : character.imageCaption} className={avatarClassName} />}
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-                  <span id={`${id}-${i}`} className={nameClassName}>
+                  <span id={`${id}-${i}`} className={cn(nameClassName, neutral && "text-xs text-muted-foreground", unknown && "sr-only")}>
                     {name}
                   </span>
                   {run.lines.map((line, j) => {
@@ -166,11 +175,11 @@ export function ReplySegments({
                         className={cn(
                           "max-w-full whitespace-pre-wrap rounded-2xl text-foreground",
                           j === 0 && "rounded-tl-md",
-                          bubbleClassName,
+                          unknown ? "px-1 py-0.5" : neutral ? "rounded-none border-l-2 border-border px-3 py-1 text-foreground/85" : bubbleClassName,
                           textClassName,
                         )}
                       >
-                        <Inlines nodes={bubbleInlines(line)} />
+                        <Inlines nodes={unknown ? line.children : bubbleInlines(line)} />
                       </div>
                     );
                   })}
@@ -186,7 +195,7 @@ export function ReplySegments({
 
 /**
  * 대화방 첫 대사 (첫 메시지). 채팅 모드면 답변과 같이 지문·대사를 나누고, 소설 모드나 표시 없는 글이면 말풍선 하나(소설 모드는 말풍선 없이).
- * resolveSpeaker·speakerRoster를 넘기면(인물 카드가 있는 작품) 제작자가 첫 대사에 적은 화자 표시를 답변처럼 읽고, 소설 모드에서는 표시를 지운다.
+ * resolveSpeaker·speakerRoster를 넘기면 제작자가 첫 대사에 적은 화자 표시를 답변처럼 읽고, 소설 모드에서는 표시를 지운다.
  * 표시 없는 대사는 name·avatarUrl(시작 설정의 첫 대사 화자, 없으면 캐릭터 본인)로 그린다.
  */
 export function OpeningReply({
@@ -210,9 +219,9 @@ export function OpeningReply({
   speakerRoster?: SpeakerRoster;
 }) {
   const speakers = resolveSpeaker ? (speakerRoster ?? []) : null;
-  const segments = storyMode ? null : segmentReply(text, { images, speakers });
+  const segments = storyMode ? null : segmentReply(text, { source: "opening", images, speakers });
   if (segments)
-    return <ReplySegments segments={segments} character={{ name, imageUrl: avatarUrl }} resolveSpeaker={resolveSpeaker} textClassName={textClassName} />;
+    return <ReplySegments source="opening" segments={segments} character={{ name, imageUrl: avatarUrl }} resolveSpeaker={resolveSpeaker} textClassName={textClassName} />;
   return (
     <div className="flex gap-3">
       <Face url={avatarUrl} name={name} className="mt-0.5 size-9" />

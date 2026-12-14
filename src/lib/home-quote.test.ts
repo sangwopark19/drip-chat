@@ -39,6 +39,12 @@ describe("대사 하나 고르기 (pullQuote)", () => {
 });
 
 describe("캐릭터 소개 대사 (openingLine)", () => {
+  it("이용자 역은 건너뛰고 따옴표 안의 화자 표식도 제거한다", () => {
+    const firstMessage = '@이용자@ "오늘 어디로 갈까?"\n"@민재@ 서점으로 가자."';
+    assert.equal(openingLine({ name: "한별", description: "", firstMessage }), "서점으로 가자.");
+    assert.equal(openingLine({ name: "한별", description: "", firstMessage: '@{{user}}@ "오늘 어디로 갈까?"' }), null);
+  });
+
   it("소개 글의 대사를 먼저 쓴다", () => {
     const line = openingLine({
       name: "정은재",
@@ -78,6 +84,11 @@ describe("캐릭터 소개 대사 (openingLine)", () => {
 });
 
 describe("최근 대화 한 줄 (resumeLine)", () => {
+  it("AI가 대신 쓴 마지막 대사는 캐릭터 사진에 인용하지 않는다", () => {
+    assert.deepEqual(resumeLine('@민재@ "뭐 해?" @이용자@ "그냥 있어."'), { line: "뭐 해?", quoted: true });
+    assert.equal(resumeLine('@김 민수@ "그냥 있어."', { names: { user: "김 민수", char: "현" } }).quoted, false);
+  });
+
   it("마지막 메시지의 마지막 대사를 고른다", () => {
     assert.deepEqual(resumeLine('*넥타이를 푼다.* "오늘은 여기까지 하죠." 그가 돌아선다. "내일 봐요."'), {
       line: "내일 봐요.",

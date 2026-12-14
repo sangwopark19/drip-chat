@@ -32,7 +32,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { characterUpdates, type StartingScenario } from "@/db/schema";
-import { publicCast } from "@/lib/cast-format";
+import { publicScene } from "@/lib/opening-scene";
+import { publicCast, type SpeakerRoster } from "@/lib/cast-format";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { chatPlainText } from "@/lib/chat-preview";
 import { publicText } from "@/lib/character-intro";
@@ -274,7 +275,7 @@ async function CharacterProfile({
             {scenarios.length > 0 ? (
               <>
                 <ScenarioPicker
-                  cards={scenarios.map((s, i) => scenarioCard(s, i, names))}
+                  cards={scenarios.map((s, i) => scenarioCard(s, i, names, character.cast))}
                   personaHint={personaPick && !personaPick.matched ? personaPick.wanted : null}
                 />
                 <StartActions
@@ -305,7 +306,7 @@ async function CharacterProfile({
 
             {tab === "profile" ? (
               <>
-                {scenarios.length > 0 && <ScenarioScene scenarios={scenarios} names={names} />}
+                {scenarios.length > 0 && <ScenarioScene scenarios={scenarios.map((s) => publicScene(s, names, character.cast, character.images))} />}
 
                 <CharacterIntro name={character.name} description={character.description} info={character.details.info} />
 
@@ -366,12 +367,12 @@ async function CharacterProfile({
 }
 
 /** 시작 설정 카드의 요약: 날짜·장소와 첫 상황(없으면 첫 대사) 앞부분. 화면과 같은 규칙으로 이름 자리를 채우고 마크다운·태그를 걷어 낸다 */
-function scenarioCard(s: StartingScenario, index: number, names: { user: string; char: string }): ScenarioCardData {
+function scenarioCard(s: StartingScenario, index: number, names: { user: string; char: string }, cast: SpeakerRoster): ScenarioCardData {
   const source = s.situation.trim() ? s.situation : s.firstMessage;
-  const preview = chatPlainText(fillPlaceholders(source, names)).replace(/\s+/g, " ").trim().slice(0, 160);
+  const preview = chatPlainText(source, { names, cast, characterName: names.char }).replace(/\s+/g, " ").trim().slice(0, 160);
   return {
     id: s.id,
-    title: s.title.trim() || `시작 상황 ${index + 1}`,
+    title: fillPlaceholders(s.title.trim(), names) || `시작 상황 ${index + 1}`,
     meta: [s.date, s.location].filter(Boolean).map((t) => fillPlaceholders(t, names)).join(" · "),
     preview,
   };

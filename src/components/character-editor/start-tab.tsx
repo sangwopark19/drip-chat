@@ -152,7 +152,7 @@ export function StartTab({
       <ScenarioStartFields scenario={scenario} onChange={(patch) => patchScenario(scenarioId, patch)} />
 
       <div className="flex flex-col gap-5 rounded-2xl border border-border bg-card/60 p-4">
-        <Field label="첫 상황" htmlFor="scenario-situation" required description="캐릭터와 유저의 첫 상황을 설정해 주세요">
+        <Field label="첫 상황" htmlFor="scenario-situation" required description={'첫 상황은 지문으로 보여요. 대사는 @이름@ "어서 와."처럼 적으면 상세와 대화방에 화자가 표시돼요.'}>
           <InputBox count={scenario.situation.length} max={DRAFT_LIMITS.situation} invalid={situationInvalid}>
             <BoxedTextarea
               id="scenario-situation"
@@ -169,7 +169,7 @@ export function StartTab({
           label="첫 대사"
           htmlFor="scenario-first-message"
           required
-          description="캐릭터가 보내는 첫 메시지의 대사를 입력해 주세요"
+          description="첫 대사 화자가 말해요. 다른 인물이 말할 때는 그 대사 앞에 @이름@을 붙여 주세요."
         >
           <InputBox count={scenario.firstMessage.length} max={DRAFT_LIMITS.firstMessage} invalid={firstMessageInvalid}>
             <BoxedTextarea

@@ -191,6 +191,7 @@ describe("화자 표시(@이름@)", () => {
     assert.equal(withSpeaker('@서윤@ "먼저 왔네."\n"그러게."', "민재"), '@서윤@ "먼저 왔네."\n@민재@ "그러게."');
     assert.equal(withSpeaker("서버 패치 하느라 좀 늦었습니다.", "민재"), "@민재@ 서버 패치 하느라 좀 늦었습니다.");
     assert.equal(withSpeaker("", "민재"), "");
+    assert.equal(withSpeaker('@서윤@\n\n"어서 와."\n「앉아.」', "민재"), '@서윤@\n\n"어서 와."\n@민재@ 「앉아.」');
     // 붙인 표시는 다시 붙이지 않는다 (붙이는 이름은 늘 명단에 있는 것으로 본다).
     const once = withSpeaker("서버 패치 하느라 좀 늦었습니다.", "민재");
     assert.equal(withSpeaker(once, "민재"), once);
@@ -309,6 +310,7 @@ describe("말풍선 밖으로 나가는 글 (복사·저장·요약)", () => {
     );
     // 별명은 공식 이름으로 (명단에 없는 조연은 쓴 그대로), 인물 카드가 없는 작품은 글 그대로다.
     assert.equal(castNamedText('@재@ "가자." @행인@ "비켜요."', cast), '민재: "가자." 행인: "비켜요."');
+    assert.equal(castNamedText('@김 민수@ "응."', [], "서하", "김 민수"), '김 민수: "응."');
     assert.equal(castNamedText('@재@ "가자."', []), '@재@ "가자."');
     assert.equal(speakerMarkersToNames("메일은 a@b.com 이에요"), "메일은 a@b.com 이에요");
   });

@@ -5,7 +5,7 @@ import { characterReplyLimits } from "@/lib/ai/reply-limits";
 import { ownImages } from "@/lib/cast-assets";
 import { openingCast, speakerMarker, speakerRoster, withSpeaker } from "@/lib/cast-format";
 import { resolveTurnCommands, type CommandTurn, type ResolveCommandOptions } from "@/lib/chat-commands";
-import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
+import { COVER_LABEL, fillOpening, fillPlaceholders, statusTag } from "@/lib/chat-format";
 import {
   CAST_CARD_PLACEMENT,
   LOREBOOK_MAX_ENTRIES,
@@ -47,8 +47,7 @@ export type ModelTurn = PromptTurn | { role: "system"; content: string };
  *   캐시 경계 뒤에 둔다. 다음 턴에는 그 메시지가 문맥 없이 원문으로 기록에 들어간다.
  *   경계 위치가 공급사마다 달라 붙이는 곳도 모델별로 고른다(contextPlacement).
  *
- * 인물 카드(character.cast)가 없는 작품은 이 파일의 출력이 인물 카드를 넣기 전과 글자 그대로 같아야 한다
- * (castless-snapshot.test.ts). 인물 카드 문구는 모두 cast.length > 0 일 때만 더한다.
+ * 인물 카드 유무와 관계없이 채팅 모드에만 화자 표시를 요구한다. 변경 시 두 프롬프트 스냅숏을 확인한다.
  */
 
 /**
@@ -312,8 +311,8 @@ export function buildSystemPrompt(input: PromptInput): string {
   // 성인 장면 이미지 자리는 노출 장면을 고르는 지시라 노골적 수위에서만 넣는다.
   const inlineImages = Boolean(input.inlineImages) && adultLevel === "explicit";
   const genderRule = personaGenderRule(userName, persona?.gender);
-  // 인물 카드가 없는 작품은 아래의 cast 분기를 하나도 타지 않는다 (출력이 글자 그대로 같아야 한다).
   const cast = character.cast ?? [];
+  const mainSpeaker = mainSpeakerName(character);
   const castPlacement = input.castPlacement ?? CAST_CARD_PLACEMENT;
 
   const sections: string[] = [];
@@ -325,7 +324,7 @@ export function buildSystemPrompt(input: PromptInput): string {
       `- 사용자가 OOC(이야기 밖 대화)를 명시적으로 요청하지 않는 한 ${template === "simulation" ? "서술자 역할" : "캐릭터"}에서 벗어나거나 AI임을 언급하지 않는다.`,
       input.impersonation
         ? `- 유저 사칭 모드: ${userName}의 행동·대사도 이야기 흐름에 맞게 함께 서술해도 된다. 다만 ${withJosa(userName, "가")} 남긴 입력의 의도는 바꾸지 않는다.`
-        : `- ${userName}의 대사·행동·생각을 대신 정하지 않는다. ${userName}의 반응을 기다리는 지점에서 응답을 끝낸다.`,
+        : `- ${userName}의 대사·행동·생각을 대신 정하지 않는다. ${input.storyMode ? "" : "이미 입력한 말을 다시 대사로 쓰거나 표정·몸짓·짧은 맞장구도 지어내지 않는다. "}${userName}의 반응을 기다리는 지점에서 응답을 끝낸다.`,
       SAME_SEX_RULE,
       // 성별 지시는 상대 정보 절보다 이 절에 둘 때 더 잘 지켰다(personaGenderRule 실측).
       ...(genderRule ? [`- ${genderRule}`] : []),
@@ -427,8 +426,8 @@ export function buildSystemPrompt(input: PromptInput): string {
         ? "- 여러 등장인물이 나오는 이야기다. 서술자로서 캐릭터 상세 설정의 세계관과 등장인물을 활용해 장면을 진행하고, 장면에 나오는 여러 인물의 대사와 행동을 함께 서술한다. 대사마다 누가 말하는지 드러나게 쓴다."
         : "",
       // 화자 표시는 화면이 대사 옆에 그 인물의 이름·얼굴을 붙이는 데 쓴다. 소설 모드는 지문이 화자를 밝히므로 쓰지 않는다.
-      cast.length && !input.storyMode
-        ? `- 큰따옴표 대사 앞에는 누가 말하는지 @이름@ 으로 표시한다 (예: ${speakerMarker(cast[0].name)} "…"). 등장인물 목록의 인물은 목록의 이름을 그대로 쓰고, 목록에 없는 인물도 같은 방식으로 이름을 적는다. 표시는 대사 바로 앞에만 쓰고 지문에는 쓰지 않는다.`
+      !input.storyMode
+        ? `- 큰따옴표 대사 앞에는 누가 말하는지 @이름@ 으로 표시한다 (예: ${speakerMarker(cast[0]?.name ?? mainSpeaker ?? "점원")} "…"). ${mainSpeaker ? `주인공은 ${speakerMarker(mainSpeaker)}, 다른 인물은 각자 이름을 매 대사 바로 앞에 쓴다.` : "작품 제목 대신 실제로 말하는 인물의 이름을 매 대사 바로 앞에 쓴다."} 지문에는 붙이지 않는다. ${input.impersonation ? `이용자(${userName})의 대사는 반드시 @이용자@ 로 표시하고, 반응은 이름을 밝힌 지문으로 쓴다.` : "이용자 몫은 쓰지 않는다."}`
         : "",
       replyChars ? lengthRule(replyChars, template, character.systemPrompt) : "",
       // 고정 상태창을 켠 캐릭터만 (꺼져 있으면 빈 문자열이라 프롬프트가 글자 그대로 같다)
@@ -531,7 +530,7 @@ export function withFormatReminder(
     statusWindow?: StatusWindowConfig | null;
     /** 작품의 인물 카드(명단). 있으면 상태 태그의 cast를 매 턴 다시 알린다 */
     cast?: readonly CastMember[] | null;
-    /** 대사 앞 화자 표시(@이름@)도 다시 알린다 (인물 카드가 있고 소설 모드가 아닐 때) */
+    /** 대사 앞 화자 표시(@이름@)도 다시 알린다 (채팅 모드일 때) */
     speakerMarkers?: boolean;
   } = {},
 ): ModelTurn[] {
@@ -546,7 +545,7 @@ export function withFormatReminder(
       : '답변 첫 줄에 <status date="…" location="…" emotion="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문',
     emotions.length > 1 ? `emotion은 ${emotions.join("·")} 중 하나를 그대로` : "",
     castNames.length ? `cast는 지금 장면에 있는 인물만 ${castNames.join("·")} 중에서 쉼표로 구분(없으면 비움)` : "",
-    castNames.length && options.speakerMarkers ? "대사 앞에 @말하는 인물 이름@" : "",
+    options.speakerMarkers ? "대사 앞에 @말하는 인물 이름@" : "",
     options.inlineImages
       ? '본문 중 가장 강렬한 순간 바로 뒤에 <image scene="영어 장면 묘사"/> 한 줄'
       : options.photos
@@ -589,10 +588,10 @@ export function scenarioOpening(
   if (!scenario) return "";
   const cast = options.cast ?? [];
   const opening = openingCast(scenario, cast);
-  const speaker = cast.length && options.speakerMarkers !== false ? (opening.speaker?.name ?? options.mainSpeaker) : undefined;
-  const firstMessage = fillPlaceholders(scenario.firstMessage.trim(), names);
+  const speaker = (options.speakerMarkers ?? cast.length > 0) ? (opening.speaker?.name ?? options.mainSpeaker) : undefined;
+  const firstMessage = fillOpening(scenario.firstMessage.trim(), names);
   const parts = [
-    fillPlaceholders(scenario.situation.trim(), names),
+    fillOpening(scenario.situation.trim(), names),
     speaker ? withSpeaker(firstMessage, speaker, speakerRoster(cast, options.mainSpeaker ?? names.char)) : firstMessage,
   ].filter(Boolean);
   if (!parts.length) return "";
