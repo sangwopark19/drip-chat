@@ -17,7 +17,7 @@ import { IMAGE_ACCEPT, uploadImage } from "./upload";
 
 type PickerDialog = "source" | "library" | "ai";
 
-/** 프로필 탭의 「대표 이미지 *」: 정사각 썸네일 + 「업로드」(기기·AI 라이브러리) + 「AI 생성」 (투킷과 같다) */
+/** 프로필 탭의 「대표 이미지 *」: 미리보기 + 「업로드」(기기·AI 라이브러리) + 「AI 생성」. 대화방 얼굴로 쓰며 썸네일이 없으면 목록과 상세 첫 장에도 보인다 */
 export function MainImageField({
   draft,
   update,
@@ -62,12 +62,14 @@ export function MainImageField({
           대표 이미지
           <RequiredMark />
         </span>
-        <p className="text-xs leading-relaxed text-muted-foreground">작품을 대표하는 이미지를 등록해 주세요 (1:1 이미지 비율 권장)</p>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          캐릭터를 대표하는 이미지예요. 대화방 얼굴로 쓰이고, 썸네일을 따로 넣지 않으면 목록에도 보여요 (세로 3:4 비율 권장)
+        </p>
       </div>
       <div className="flex items-start gap-4">
         <div
           className={cn(
-            "relative flex size-28 shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-muted/50",
+            "relative flex aspect-[3/4] w-[84px] shrink-0 items-center justify-center overflow-hidden rounded-xl border bg-muted/50",
             invalid ? "border-destructive ring-3 ring-destructive/20" : "border-border",
           )}
         >
@@ -100,7 +102,7 @@ export function MainImageField({
           </div>
           <ul className="flex flex-col gap-0.5 text-[11px] leading-relaxed text-muted-foreground">
             <li>· PNG, JPG, Webp 이미지 파일만 올릴 수 있어요</li>
-            <li>· 1:1 비율을 권장하며, 용량은 5MB 이하만 가능해요</li>
+            <li>· 세로 3:4 비율을 권장하며, 용량은 5MB 이하만 가능해요</li>
             <li>
               · 부적절한 이미지는 제한될 수 있으며, 자세한 내용은{" "}
               <Link href="/policy/character-creation" target="_blank" className="underline underline-offset-2 hover:text-foreground">

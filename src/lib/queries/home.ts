@@ -10,7 +10,7 @@ import { openingLine } from "@/lib/home-quote";
 import { roomPreviewColumns } from "@/lib/queries/chats";
 import {
   accessibleWhere,
-  coverImageUrl,
+  faceImageUrl,
   listableWhere,
   listCharacters,
   listFollowingCharacters,
@@ -239,7 +239,8 @@ export async function recentResumes(viewer: CurrentUser, limit = 8): Promise<Res
       roomId: chatRooms.id,
       characterId: characters.id,
       name: characters.name,
-      imageUrl: coverImageUrl,
+      // 이어하기 카드는 마지막 대사를 말한 캐릭터를 보여 주므로 목록 표지가 아니라 대표 이미지(얼굴)를 쓴다.
+      imageUrl: faceImageUrl,
       pairing: characters.pairing,
       lastMessageAt: chatRooms.lastMessageAt,
       ...roomPreviewColumns,

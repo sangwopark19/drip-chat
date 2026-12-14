@@ -50,6 +50,13 @@ describe("심사 글에 제작자 단축어 넣기 (reviewText)", () => {
   });
 });
 
+describe("심사 글에 한 줄 소개 넣기 (reviewText)", () => {
+  it("한 줄 소개는 목록·검색에 보이므로 [tagline]으로 넣고, 비어 있으면 칸을 만들지 않는다", () => {
+    assert.ok(reviewText({ ...base, chatSettings: {}, tagline: "계약 결혼 3년 차" }).includes("[tagline]\n계약 결혼 3년 차"));
+    assert.ok(!reviewText({ ...base, chatSettings: {}, tagline: " " }).includes("[tagline]"));
+  });
+});
+
 describe("심사 중 채팅 설정이 바뀌면 판정을 버린다 (reviewCharacter)", () => {
   async function seed(chatSettings: CharacterChatSettings) {
     const userId = `u_${nanoid(10)}`;

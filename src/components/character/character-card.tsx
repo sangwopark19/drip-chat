@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { MessageCircle } from "lucide-react";
 import { CardLikeToggle } from "@/components/discover/card-like-toggle";
-import { publicText } from "@/lib/character-intro";
+import { cardBlurb } from "@/lib/character-intro";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import { compactNumber, isNew } from "@/lib/format";
 import { pairingBadges, type PairingBadgeLabel } from "@/lib/pairing";
@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * 캐릭터 카드. liked를 넘기면(true/false) 이미지 오른쪽 위에 좋아요 토글을 띄운다.
- * 대표 이미지는 조회 단계에서 비공개 에셋을 건너뛴 첫 이미지다 (lib/queries/characters.ts coverImageUrl).
+ * 표지가 없으면 비공개 에셋을 건너뛴 첫 이미지를 쓴다 (lib/queries/characters.ts coverImageUrl).
  */
 export function CharacterCard({
   c,
@@ -65,7 +65,7 @@ export function CharacterCard({
             )}
             <span className="truncate">{c.name}</span>
           </p>
-          <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{publicText(c.description, c.name)}</p>
+          <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{cardBlurb(c)}</p>
           {(badges.length > 0 || c.tags.length > 0) && (
             <p className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground/80">
               {badges.map((b) => (

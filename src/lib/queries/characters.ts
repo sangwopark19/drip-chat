@@ -25,6 +25,8 @@ export type CharacterCardData = {
   id: string;
   name: string;
   description: string;
+  /** 한 줄 소개 (비어 있으면 카드는 소개를 쓴다, cardBlurb) */
+  tagline: string;
   imageUrl: string | null;
   chatCount: number;
   likeCount: number;
@@ -50,20 +52,29 @@ const tagNames = sql<string[]>`coalesce((
 ), '{}')`;
 
 /**
- * 대표 이미지: images 배열에서 비공개(hidden) 에셋을 건너뛴 첫 번째 이미지.
- * 비공개 에셋은 대화 중에만 해금되므로 목록·카드에 쓰지 않는다.
+ * 대표 이미지(캐릭터 얼굴): images 배열에서 비공개(hidden) 에셋을 건너뛴 첫 번째 이미지.
+ * 비공개 에셋은 대화 중에만 해금되므로 목록·카드에 쓰지 않는다. 대화 목록·최근 대화처럼 캐릭터를 가리키는 자리에 쓴다.
  */
-export const coverImageUrl = sql<string | null>`(
+export const faceImageUrl = sql<string | null>`(
   select img->>'url' from jsonb_array_elements(${characters.images}) with ordinality as cover(img, pos)
   where (img->>'hidden') is distinct from 'true'
   order by pos limit 1
 )`;
+
+/**
+ * 목록 표지: 제작자가 넣은 표지(썸네일)가 있으면 그 그림, 없으면 대표 이미지. 홈·검색·랭킹 카드처럼 작품을 고르는 자리에 쓴다.
+ * 표지는 캐릭터가 아닌 그림(제목·장면)일 수 있어 대화방 얼굴로는 쓰지 않는다(faceImageUrl).
+ */
+export const coverImageUrl = sql<string | null>`case
+  when ${characters.coverImage} <> '' and not (${characters.images} @> jsonb_build_array(jsonb_build_object('url', ${characters.coverImage}, 'hidden', true)))
+  then ${characters.coverImage} else ${faceImageUrl} end`;
 
 /** 카드 데이터 select 컬럼 (characters ⨝ user) */
 export const cardColumns = {
   id: characters.id,
   name: characters.name,
   description: characters.description,
+  tagline: characters.tagline,
   imageUrl: coverImageUrl,
   chatCount: characters.chatCount,
   likeCount: characters.likeCount,
@@ -225,6 +236,7 @@ export async function listCharacters(opts: ListOptions): Promise<CharacterCardDa
     where.push(
       or(
         ilike(characters.name, pattern),
+        ilike(characters.tagline, pattern),
         ilike(characters.description, pattern),
         inArray(
           characters.id,

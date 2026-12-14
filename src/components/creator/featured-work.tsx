@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { MessageCircle, Quote } from "lucide-react";
 import { CARD, Marks, Pairings, SectionHead, Thumb } from "@/components/home/home-sections";
-import { publicText } from "@/lib/character-intro";
+import { cardBlurb } from "@/lib/character-intro";
 import { compactNumber } from "@/lib/format";
 import type { QuotedCard } from "@/lib/queries/home";
 import { cn } from "@/lib/utils";
@@ -37,7 +37,7 @@ export function FeaturedWork({ c }: { c: QuotedCard }) {
               c.quote ? "line-clamp-3 text-[21px] leading-[1.4] lg:text-2xl" : "line-clamp-3 text-[15px] leading-relaxed text-foreground/80",
             )}
           >
-            {c.quote ? `“${c.quote}”` : publicText(c.description, c.name)}
+            {c.quote ? `“${c.quote}”` : cardBlurb(c)}
           </p>
         </div>
         <Thumb

@@ -204,6 +204,13 @@
       "when": 1796630399800,
       "tag": "0028_paid_crown_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796979376196,
+      "tag": "0029_cover_tagline",
+      "breakpoints": true
     }
   ]
 }

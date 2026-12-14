@@ -36,7 +36,7 @@ import { publicScene } from "@/lib/opening-scene";
 import { publicCast, type SpeakerRoster } from "@/lib/cast-format";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { chatPlainText } from "@/lib/chat-preview";
-import { publicText } from "@/lib/character-intro";
+import { cardBlurb, characterCoverUrl, publicText } from "@/lib/character-intro";
 import { publicUpdates } from "@/lib/character-updates";
 import { POINT_NAME } from "@/lib/config";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
@@ -72,7 +72,18 @@ export async function generateMetadata(props: PageProps<"/character/[id]">) {
   if (!c || characterAccess(c, null) !== "ok" || c.visibility !== "public" || c.moderation !== "ok") {
     return { title: "캐릭터", robots: { index: false } };
   }
-  return { title: c.name, description: publicText(c.description, c.name).slice(0, 140) };
+  const description = cardBlurb(c).slice(0, 140);
+  // 공유 미리보기 그림은 목록 썸네일(없으면 대표 이미지)로 한다. 성인 작품은 미리보기에 그림을 싣지 않고 사이트 기본 그림을 둔다.
+  // openGraph는 레이아웃 값을 통째로 바꾸므로(얕은 병합) 사이트 이름·언어를 다시 넣는다.
+  const cover = c.isAdult ? null : characterCoverUrl(c);
+  return {
+    title: c.name,
+    description,
+    ...(cover && {
+      openGraph: { type: "website", siteName: "아른", locale: "ko_KR", title: c.name, description, images: [{ url: cover }] },
+      twitter: { card: "summary_large_image", title: c.name, description, images: [cover] },
+    }),
+  };
 }
 
 export default function CharacterPage(props: PageProps<"/character/[id]">) {
@@ -116,6 +127,12 @@ async function CharacterProfile({
   const path = `/character/${character.id}`;
   const visibleImages = character.images.filter((img) => !img.hidden);
   const hiddenCount = character.images.length - visibleImages.length;
+  // 목록 썸네일을 따로 넣었으면 갤러리 맨 앞에 둔다: 목록에서 누른 그림이 상세 첫 화면에도 그대로 보이게.
+  const coverUrl = characterCoverUrl(character);
+  const galleryImages = character.coverImage && coverUrl
+    ? [visibleImages.find((img) => img.url === coverUrl) ?? { id: "cover", url: coverUrl, emotion: "썸네일" },
+       ...visibleImages.filter((img) => img.url !== coverUrl)]
+    : visibleImages;
   const blockedByCreator = Boolean(blocks?.blockedByCreator);
 
   const [liked, following, rooms, creatorInfo, comments, others, recommended, personaPick, updates] = await Promise.all([
@@ -168,7 +185,7 @@ async function CharacterProfile({
     <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 pb-6 pt-4 sm:px-6 lg:gap-14 lg:pb-10 lg:pt-8")}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)] xl:gap-12">
         <div className="min-w-0 lg:sticky lg:top-[calc(var(--header-height)+2rem)] lg:self-start">
-          <ProfileGallery images={visibleImages} hiddenCount={hiddenCount} name={character.name} />
+          <ProfileGallery images={galleryImages} hiddenCount={hiddenCount} name={character.name} />
         </div>
 
         <StartChatProvider initialIndex={initialIndex} roomIndexes={roomIndexes}>
@@ -221,6 +238,9 @@ async function CharacterProfile({
                   />
                 </div>
               </div>
+              {character.tagline && (
+                <p className="-mt-1.5 break-words text-[15px] leading-relaxed text-muted-foreground lg:text-base">{publicText(character.tagline, character.name)}</p>
+              )}
               {quote && (
                 <blockquote className="relative pt-4 lg:pt-5">
                   <Quote aria-hidden className="absolute -left-1.5 -top-1 size-11 fill-muted text-muted lg:size-14" />

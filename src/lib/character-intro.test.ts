@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { introSections, publicText } from "./character-intro";
+import { cardBlurb, characterCoverUrl, introSections, publicText } from "./character-intro";
 
 /* 캐릭터 페이지 작품 소개. 실행: pnpm test */
 
@@ -30,5 +30,24 @@ describe("공개 소개 글 (publicText)", () => {
     assert.equal(publicText("{{user}}님, 즐겁게 놀아 주세요. {{user}} 님과 함께", "윤하빈"), "당신, 즐겁게 놀아 주세요. 당신과 함께");
     assert.equal(publicText("[user] 미정", "윤하빈"), "[user] 미정");
     assert.equal(publicText("골목 끝 서점 주인", "윤하빈"), "골목 끝 서점 주인");
+  });
+});
+
+describe("목록 카드 글·표지 (cardBlurb·characterCoverUrl)", () => {
+  it("한 줄 소개가 있으면 그것을, 없거나 빈칸뿐이면 캐릭터 소개를 이름 자리를 채워 보인다", () => {
+    assert.equal(cardBlurb({ name: "도재윤", description: "{{user}}의 소꿉친구", tagline: "{{char}}가 고백했다" }), "도재윤이 고백했다");
+    assert.equal(cardBlurb({ name: "도재윤", description: "{{user}}의 소꿉친구", tagline: "  " }), "당신의 소꿉친구");
+    assert.equal(cardBlurb({ name: "도재윤", description: "소개" }), "소개");
+  });
+
+  it("표지는 썸네일, 없으면 비공개 에셋을 건너뛴 첫 이미지다", () => {
+    const images = [
+      { url: "/files/hidden.png", hidden: true },
+      { url: "/files/face.png" },
+    ];
+    assert.equal(characterCoverUrl({ coverImage: "/files/cover.png", images }), "/files/cover.png");
+    assert.equal(characterCoverUrl({ coverImage: images[0].url, images }), "/files/face.png");
+    assert.equal(characterCoverUrl({ coverImage: "", images }), "/files/face.png");
+    assert.equal(characterCoverUrl({ images: [] }), null);
   });
 });

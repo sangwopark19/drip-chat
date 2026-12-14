@@ -14,6 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
+import { characterFileUrls } from "@/lib/character-files";
 import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 import {
@@ -93,7 +94,7 @@ export type CharacterEditorProps = {
 function tabSlice(d: CharacterDraft, tab: EditorTab) {
   switch (tab) {
     case "profile":
-      return JSON.stringify([d.name, d.description, d.images[0]?.url]);
+      return JSON.stringify([d.name, d.tagline, d.description, d.images[0]?.url, d.coverImage]);
     case "details":
       return JSON.stringify([d.systemTemplate, d.systemPrompt, d.details, d.chatSettings.statusWindow, d.worldId]);
     case "cast":
@@ -201,14 +202,15 @@ export function CharacterEditor({
   const [revisionPrompt, setRevisionPrompt] = useState(Boolean(revision));
   const [restorePrompt, setRestorePrompt] = useState(Boolean(restore));
 
-  /** 이번 편집에서 초안에 한 번이라도 들어 있던 이미지 주소 (저장 뒤 뺀 이미지의 업로드 한도를 돌려줄 후보) */
+  /** 이번 편집에서 초안에 한 번이라도 들어 있던 이미지·썸네일 주소 (저장 뒤 뺀 이미지의 업로드 한도를 돌려줄 후보) */
   const seenImagesRef = useRef(new Set<string>());
-  /** 지금 초안의 이미지 (저장 중에 새로 넣은 이미지는 돌려주지 않게) */
-  const currentImagesRef = useRef(draft.images);
+  /** 지금 초안의 이미지·썸네일 주소 (저장 중에 새로 넣은 이미지는 돌려주지 않게) */
+  const currentImagesRef = useRef(characterFileUrls(draft));
   useEffect(() => {
-    currentImagesRef.current = draft.images;
-    for (const image of draft.images) seenImagesRef.current.add(image.url);
-  }, [draft.images]);
+    const urls = characterFileUrls({ images: draft.images, coverImage: draft.coverImage });
+    currentImagesRef.current = urls;
+    for (const url of urls) seenImagesRef.current.add(url);
+  }, [draft.images, draft.coverImage]);
 
   const draftJson = useMemo(() => JSON.stringify(draft), [draft]);
   const dirty = draftJson !== savedJson;
@@ -368,7 +370,7 @@ export function CharacterEditor({
    */
   function releaseDroppedImages(saved: CharacterDraft) {
     dismissAssetUndo();
-    const kept = new Set([...saved.images, ...currentImagesRef.current].map((i) => i.url));
+    const kept = new Set([...characterFileUrls(saved), ...currentImagesRef.current]);
     const dropped = [...seenImagesRef.current].filter((url) => !kept.has(url));
     if (!dropped.length) return;
     for (const url of dropped) seenImagesRef.current.delete(url);

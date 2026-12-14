@@ -105,6 +105,7 @@ function draftTexts(draft: CharacterDraft): DraftText[] {
     if (typeof text === "string" && text) out.push({ tab, where, path, text, ...(template ? { template } : {}) });
   };
 
+  push("profile", "한 줄 소개", ["tagline"], draft.tagline);
   push("profile", "캐릭터 소개", ["description"], draft.description);
   push("details", "상세 설정", ["systemPrompt"], draft.systemPrompt);
   push("details", "캐릭터 정보", ["details", "info"], draft.details.info);

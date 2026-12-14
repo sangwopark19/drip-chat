@@ -7,6 +7,7 @@ import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
 import { creatorCommands } from "@/lib/chat-commands";
 import { notify, type NotifyInput } from "@/lib/notifications";
+import { characterCoverUrl } from "@/lib/character-intro";
 import { allowFeature } from "@/lib/rate-limit";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
 import { statusWindowDisplay } from "@/lib/status-window";
@@ -61,6 +62,8 @@ const REVIEW_INSTRUCTIONS = [
 
 type ReviewTarget = {
   name: string;
+  /** 한 줄 소개 (목록 카드·검색에 보이는 글, 2026-12) */
+  tagline?: string;
   description: string;
   systemPrompt: string;
   details: CharacterDetails;
@@ -120,6 +123,7 @@ export function reviewText(c: ReviewTarget) {
   const body = [
     `[name] ${c.name}`,
     `[adult-only] ${c.isAdult ? "yes" : "no"}`,
+    c.tagline?.trim() ? `[tagline]\n${c.tagline}` : "",
     `[description]\n${c.description}`,
     details ? `[details]\n${details}` : "",
     c.world?.prompt.trim() ? `[shared world setting: ${c.world.name}]\n${c.world.prompt}` : "",
@@ -222,7 +226,7 @@ export async function reviewCharacter(
   const sameSubmission = and(
     eq(characters.id, characterId), eq(characters.status, "published"), eq(characters.reviewStatus, "pending"),
     eq(characters.visibility, c.visibility), eq(characters.isAdult, c.isAdult), eq(characters.name, c.name),
-    eq(characters.description, c.description), eq(characters.systemPrompt, c.systemPrompt), eq(characters.details, c.details),
+    eq(characters.tagline, c.tagline), eq(characters.coverImage, c.coverImage), eq(characters.description, c.description), eq(characters.systemPrompt, c.systemPrompt), eq(characters.details, c.details),
     eq(characters.scenarios, c.scenarios), eq(characters.keywordBooks, c.keywordBooks), eq(characters.cast, c.cast),
     eq(characters.creatorComment, c.creatorComment), eq(characters.chatSettings, c.chatSettings),
     c.worldId ? eq(characters.worldId, c.worldId) : isNull(characters.worldId), sameWorld,
@@ -239,7 +243,7 @@ export async function reviewCharacter(
       title: "등록이 승인됐어요",
       body: `'${c.name}' 캐릭터를 이제 다른 사람도 만날 수 있어요.`,
       href: `/character/${c.id}`,
-      imageUrl: c.images.find((i) => !i.hidden)?.url ?? null,
+      imageUrl: characterCoverUrl(c),
     });
     if (opts.announce) await announceCharacter(characterId);
     return "approved";
@@ -272,6 +276,7 @@ export async function announceCharacter(characterId: string) {
       reviewStatus: characters.reviewStatus,
       moderation: characters.moderation,
       images: characters.images,
+      coverImage: characters.coverImage,
       creatorName: user.name,
     })
     .from(characters)
@@ -285,7 +290,7 @@ export async function announceCharacter(characterId: string) {
     title: `${c.creatorName}님이 새 캐릭터를 공개했어요`,
     body: c.name,
     href: `/character/${c.id}`,
-    imageUrl: c.images.find((i) => !i.hidden)?.url ?? null,
+    imageUrl: characterCoverUrl(c),
   });
 }
 
@@ -316,6 +321,7 @@ export async function announceUpdate(updateId: string) {
       reviewStatus: characters.reviewStatus,
       moderation: characters.moderation,
       images: characters.images,
+      coverImage: characters.coverImage,
       creatorName: user.name,
     })
     .from(characterUpdates)
@@ -337,6 +343,6 @@ export async function announceUpdate(updateId: string) {
     title: `${u.creatorName}님이 '${u.name}' 캐릭터를 업데이트했어요`,
     body: u.comment || "새로운 내용이 반영됐어요. 지금 확인해 보세요.",
     href: `/character/${u.characterId}`,
-    imageUrl: u.images.find((i) => !i.hidden)?.url ?? null,
+    imageUrl: characterCoverUrl(u),
   });
 }

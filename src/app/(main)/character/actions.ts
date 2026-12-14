@@ -25,13 +25,15 @@ import { firstPublicAt } from "@/lib/creator-rates";
 import { maybeEnrollFounding } from "@/lib/founding";
 import { safeNext } from "@/components/auth/safe-next";
 import { formatDate } from "@/lib/format";
+import { coverImageUrl } from "@/lib/queries/characters";
 import { checkImageUrls } from "@/lib/media-ownership";
 import { isSuspended } from "@/lib/moderation";
 import { pairingFromTaxonomy } from "@/lib/pairing";
 import { rateLimit } from "@/lib/rate-limit";
 import { announceUpdate, reviewCharacter } from "@/lib/review";
 import { getCurrentUser } from "@/lib/session";
-import { draftImageUrls, droppedUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
+import { characterFileUrls } from "@/lib/character-files";
+import { draftFileUrls, droppedUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
 import { lockOwnedWorld, ownsWorld } from "@/lib/worlds/linked";
 import {
   changedFields,
@@ -56,8 +58,11 @@ const DRAFT_HISTORY_DAYS = 365;
 /** 공개 중인 캐릭터의 수정 초안 표시 (character_drafts.data 안의 메타 키) */
 const REVISION_KEY = "_revision";
 const REVISION_SQL = sql.raw(`'${REVISION_KEY}'`);
-/** 임시 저장 내역(에디터 폼)의 이미지 목록 */
-const DRAFT_IMAGES = sql<unknown>`${characterDrafts.data}->'images'`;
+/** 임시 저장 내역(에디터 폼)의 이미지 목록과 목록 표지 주소 (지운 내역의 파일을 저장소 정리 대기열에 쌓는다) */
+const DRAFT_FILES = {
+  images: sql<unknown>`${characterDrafts.data}->'images'`,
+  cover: sql<unknown>`${characterDrafts.data}->'coverImage'`,
+};
 
 const CONFLICT_MESSAGE = "다른 곳에서 먼저 수정됐어요\n새로고침 후 다시 시도해 주세요";
 
@@ -175,12 +180,12 @@ export async function saveCharacter(
   if (adultHidden && !draft.isAdult && savedAdult && !adultLocked) return fail("지금은 이용 대상을 바꿀 수 없어요");
   const isAdult = adultLocked || (adultHidden ? savedAdult : draft.isAdult && current.adultVerified);
 
-  // 관리자가 아니면 이미지 주소의 출처(내 업로드·내 AI 이미지)와 성인 여부를 확인한다.
-  if (current.role !== "admin") {
+  // 성인 작품을 전체 이용가로 바꿀 때는 관리자 수정도 기존 썸네일과 에셋의 등급을 확인한다.
+  if (current.role !== "admin" || (savedAdult && !isAdult)) {
     const imageError = await checkImageUrls(
       ownerId,
-      draft.images.map((i) => i.url),
-      { adult: isAdult, existing: existing?.images.map((i) => i.url) },
+      characterFileUrls(draft),
+      { adult: isAdult, wasAdult: savedAdult, existing: existing ? characterFileUrls(existing) : undefined },
     );
     if (imageError) return fail(imageError);
   }
@@ -206,13 +211,7 @@ export async function saveCharacter(
       .innerJoin(tags, eq(tags.id, characterTags.tagId))
       .where(eq(characterTags.characterId, existing.id))
       .orderBy(characterTags.sortOrder);
-    // 코드 없이 저장된 이미지는 초안이 붙인 코드와 같게 맞춰 비교한다 (코드는 새로 붙일 때마다 달라진다).
-    const codeById = new Map(draft.images.map((i) => [i.id, i.code]));
-    const before = draftFromCharacter({
-      ...existing,
-      images: existing.images.map((i) => (i.code || !codeById.get(i.id) ? i : { ...i, code: codeById.get(i.id) })),
-      tags: tagRows.map((t) => t.name),
-    });
+    const before = draftFromCharacter({ ...existing, tags: tagRows.map((t) => t.name) }, draft.images);
     const afterDraft: CharacterDraft = {
       ...draft,
       visibility: (visibility ?? before.visibility) as CharacterDraft["visibility"],
@@ -236,6 +235,8 @@ export async function saveCharacter(
   const values = {
     name: draft.name,
     description: draft.description,
+    tagline: draft.tagline,
+    coverImage: draft.coverImage,
     systemTemplate: draft.systemTemplate,
     systemPrompt: draft.systemPrompt,
     details: storedDetails(draft.details, scenarios[0] ?? { date: "", location: "" }),
@@ -286,7 +287,7 @@ export async function saveCharacter(
           .returning({ id: characters.id, status: characters.status, publishedAt: characters.publishedAt, createdAt: characters.createdAt, updatedAt: characters.updatedAt });
         characterId = row.id;
         // 바꾸거나 뺀 이미지는 정기 작업이 저장소에서 지운다(임시 저장 내역·다른 캐릭터·앨범이 아직 쓰면 남긴다).
-        await queueStorageDeletion(tx, droppedUrls(existing.images.map((i) => i.url), values.images.map((i) => i.url)));
+        await queueStorageDeletion(tx, droppedUrls(characterFileUrls(existing), characterFileUrls(values)));
         if (isUpdate) {
           const [update] = await tx
             .insert(characterUpdates)
@@ -382,7 +383,7 @@ async function saveSnapshot(userId: string, characterId: string | null, draft: C
   const expired = await db
     .delete(characterDrafts)
     .where(and(eq(characterDrafts.userId, userId), lt(characterDrafts.updatedAt, cutoff)))
-    .returning({ images: DRAFT_IMAGES });
+    .returning(DRAFT_FILES);
   const overflow = await db
     .select({ id: characterDrafts.id })
     .from(characterDrafts)
@@ -393,10 +394,10 @@ async function saveSnapshot(userId: string, characterId: string | null, draft: C
     ? await db
         .delete(characterDrafts)
         .where(inArray(characterDrafts.id, overflow.map((r) => r.id)))
-        .returning({ images: DRAFT_IMAGES })
+        .returning(DRAFT_FILES)
     : [];
   // 지운 내역에만 있던 이미지(편집 중 올렸다 뺀 그림 등)는 정기 작업이 저장소에서 지운다.
-  await queueStorageDeletion(db, [...expired, ...trimmed].flatMap((r) => draftImageUrls(r.images)));
+  await queueStorageDeletion(db, [...expired, ...trimmed].flatMap(draftFileUrls));
 }
 
 export type DraftSnapshotItem = {
@@ -424,7 +425,7 @@ export async function listDraftSnapshots(): Promise<ActionResult<DraftSnapshotIt
       characterStatus: characters.status,
       revision: sql<boolean>`coalesce((${characterDrafts.data}->>${REVISION_SQL})::boolean, false)`,
       updatedAt: characterDrafts.updatedAt,
-      imageUrl: sql<string | null>`coalesce(${characterDrafts.data}->'images'->0->>'url', ${characters.images}->0->>'url')`,
+      imageUrl: sql<string | null>`coalesce(nullif(${characterDrafts.data}->>'coverImage', ''), ${characterDrafts.data}->'images'->0->>'url', ${coverImageUrl})`,
     })
     .from(characterDrafts)
     .leftJoin(characters, eq(characters.id, characterDrafts.characterId))
@@ -460,9 +461,9 @@ export async function deleteDraftSnapshot(id: string): Promise<ActionResult> {
   const removed = await db
     .delete(characterDrafts)
     .where(and(eq(characterDrafts.id, id), eq(characterDrafts.userId, current.id)))
-    .returning({ images: DRAFT_IMAGES });
+    .returning(DRAFT_FILES);
   if (!removed.length) return fail("임시 저장 내역을 찾을 수 없어요");
-  await queueStorageDeletion(db, draftImageUrls(removed[0].images));
+  await queueStorageDeletion(db, draftFileUrls(removed[0]));
   refresh();
   return ok(undefined);
 }
@@ -503,7 +504,7 @@ export async function listMyCharacterOptions(): Promise<ActionResult<MyCharacter
     .select({
       id: characters.id,
       name: characters.name,
-      imageUrl: sql<string | null>`${characters.images}->0->>'url'`,
+      imageUrl: coverImageUrl,
       status: characters.status,
       lorebookCount: sql<number>`jsonb_array_length(${characters.keywordBooks})::int`,
       updatedAt: characters.updatedAt,
