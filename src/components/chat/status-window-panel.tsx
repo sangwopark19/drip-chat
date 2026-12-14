@@ -103,6 +103,8 @@ export function StatusWindowPanel({
 }) {
   const raw = useSyncExternalStore(subscribe, readRaw, () => null);
   const [local, setLocal] = useState<boolean | null>(null);
+  // 접었다 다시 펼쳐도 독자가 끈 효과가 자동 재생되지 않게 패널에서 기억한다.
+  const [motionStopped, setMotionStopped] = useState(false);
   const listId = useId();
 
   const chosen = storageKey ? (raw === null ? undefined : parse(raw)[storageKey]) : (local ?? undefined);
@@ -139,7 +141,14 @@ export function StatusWindowPanel({
           {open && (design || buttons) ? (
             <div id={listId} className="flex min-w-0 flex-col gap-2.5">
               {design ? (
-                <StatusTemplateView nodes={design} lookup={lookup} resolveCommand={resolveCommand} onCommand={onCommand} />
+                <StatusTemplateView
+                  nodes={design}
+                  lookup={lookup}
+                  resolveCommand={resolveCommand}
+                  onCommand={onCommand}
+                  stopped={motionStopped}
+                  onStopChange={setMotionStopped}
+                />
               ) : (
                 <FieldGrid fields={fields} values={values} />
               )}

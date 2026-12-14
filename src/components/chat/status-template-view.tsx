@@ -1,6 +1,6 @@
 "use client";
 
-import { createElement, useId, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { createElement, useCallback, useId, useMemo, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import {
   fillTemplateNumber,
   fillTemplateText,
@@ -33,24 +33,50 @@ type ViewProps = {
   /** 단축어 버튼을 누르면 (없으면 버튼은 눌리지 않는다: 제작 화면 미리보기·읽기 전용 방) */
   onCommand?: (command: string) => void;
   className?: string;
+  stopped: boolean;
+  onStopChange: (stopped: boolean) => void;
 };
 
-export function StatusTemplateView({ className, ...props }: ViewProps) {
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)");
+function listenMotion(callback: () => void) {
+  const query = reducedMotion();
+  query.addEventListener("change", callback);
+  return () => query.removeEventListener("change", callback);
+}
+
+function hasMotion(nodes: readonly StatusTemplateNode[]): boolean {
+  return nodes.some((node) => typeof node !== "string" && (!!node.a?.motion || (!!node.c && hasMotion(node.c))));
+}
+
+export function StatusTemplateView({ className, stopped, onStopChange, ...props }: ViewProps) {
+  const reduce = useSyncExternalStore(listenMotion, () => reducedMotion().matches, () => true);
+  const animated = useMemo(() => hasMotion(props.nodes), [props.nodes]);
   const mounted = useSyncExternalStore(noop, () => true, () => false);
   if (!mounted) return null;
   return (
-    <div
-      className={cn("relative w-full min-w-0 text-sm leading-normal [overflow-wrap:anywhere]", className)}
-      // 디자인을 이 상자 안에 가둔다: 그리기·배치 격리, 가로로 넘치는 몫은 밀어 보고 세로로 삐져나온 몫은 자른다,
-      // z-index는 이 안에서만 겹친다.
-      style={{ contain: "content", overflowX: "auto", overflowY: "hidden", isolation: "isolate" }}
-    >
-      <Nodes list={props.nodes} ctx={props} />
-    </div>
+    <>
+      {animated && !reduce && (
+        <button
+          type="button"
+          className="inline-flex min-h-8 items-center self-start rounded-lg px-2 text-xs text-muted-foreground hover:bg-muted focus-visible:outline-2"
+          onClick={() => onStopChange(!stopped)}
+        >
+          {stopped ? "움직임 재생" : "움직임 끄기"}
+        </button>
+      )}
+      <div
+        className={cn("relative w-full min-w-0 text-sm leading-normal [overflow-wrap:anywhere]", className)}
+        // 디자인을 이 상자 안에 가둔다: 그리기·배치 격리, 가로로 넘치는 몫은 밀어 보고 세로로 삐져나온 몫은 자른다,
+        // z-index는 이 안에서만 겹친다.
+        style={{ contain: "content", overflowX: "auto", overflowY: "hidden", isolation: "isolate" }}
+      >
+        <Nodes list={props.nodes} ctx={{ ...props, play: !reduce && !stopped }} />
+      </div>
+    </>
   );
 }
 
-type Ctx = Omit<ViewProps, "className">;
+type Ctx = Omit<ViewProps, "className" | "stopped" | "onStopChange"> & { play: boolean };
 
 /** 자식 목록. 이어 붙은 data-tab 요소(사이의 공백 글은 건너뛴다)는 탭 하나로 묶는다 */
 function Nodes({ list, ctx }: { list: readonly StatusTemplateNode[]; ctx: Ctx }) {
@@ -121,10 +147,19 @@ function styleOf(element: StatusTemplateElement, lookup: StatusTemplateLookup): 
 }
 
 function Node({ node, ctx }: { node: StatusTemplateNode; ctx: Ctx }) {
+  // CSS 이름이나 제작자 원문을 DOM에 넣지 않는다. 탭 전환·정지·동작 줄이기 때는 원래 모습으로 되돌린다.
+  const motion = ctx.play && typeof node !== "string" ? node.a?.motion : undefined;
+  const animate = useCallback((el: HTMLElement | null) => {
+    if (!el?.animate || !motion) return;
+    const { frames, iterations, ...timing } = motion;
+    const animation = el.animate(frames, { ...timing, iterations: iterations === "infinite" ? Infinity : iterations });
+    return () => animation.cancel();
+  }, [motion]);
   if (typeof node === "string") return <>{fillTemplateText(node, ctx.lookup)}</>;
   const { t: tag, a = {} } = node;
   const children = node.c?.length ? <Nodes list={node.c} ctx={ctx} /> : null;
   const props: Record<string, unknown> = {
+    ref: motion ? animate : undefined,
     style: styleOf(node, ctx.lookup),
     title: a.title ? fillTemplateText(a.title, ctx.lookup) : undefined,
     "aria-label": a.label ? fillTemplateText(a.label, ctx.lookup) : undefined,

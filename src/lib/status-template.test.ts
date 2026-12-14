@@ -315,3 +315,44 @@ describe("심사용 글 (templateText)", () => {
     assert.equal(templateText(parseStatusTemplate('<span aria-label="보조기기 글">보이는 글</span>').nodes), "보조기기 글 보이는 글");
   });
 });
+
+describe("상태창 안에서만 재생하는 움직임", () => {
+  const frames = "@keyframes float { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-4px); opacity: .65 } }";
+  const badge = '<span style="color:red;animation:float 2s ease-in-out infinite alternate">별</span>';
+  it("이름을 템플릿 안에서만 찾아 숫자와 허용된 동작으로 변환한다", () => {
+    const { nodes, issues } = parseStatusTemplate(badge + "<style>" + frames + "</style>");
+    assert.deepEqual(issues, []);
+    assert.deepEqual(el(nodes[0]).a, {
+      style: [["color", "red"]],
+      motion: {
+        duration: 2000, easing: "ease-in-out", iterations: "infinite", direction: "alternate",
+        frames: [{ offset: 0, transform: "translateY(0px)" }, { offset: 0.5, opacity: 0.65, transform: "translateY(-4px)" }, { offset: 1, transform: "translateY(0px)" }],
+      },
+    });
+    assert.equal(templateText(nodes), "별");
+    assert.deepEqual(el(parse(badge)[0]).a, { style: [["color", "red"]] });
+  });
+
+  it("일반 선택자·외부 주소·변수·위치·큰 이동·미완성 정의를 허용하지 않는다", () => {
+    for (const css of [
+      frames + " body{color:red}", "@import 'evil';" + frames, frames + frames, frames.slice(0, -1),
+      ...["color:red", "background:url(https://evil)", "opacity:var(--x)", "opacity:{{숫자}}", "position:fixed", "transform:translateY(-99px)", "transform:scale(10)", "opacity:.4!important"].map((value) => frames.replace("opacity: .65", value)),
+    ]) {
+      const { nodes, issues } = parseStatusTemplate("<style>" + css + "</style>" + badge);
+      assert.deepEqual(el(nodes[0]).a, { style: [["color", "red"]] }, css);
+      assert.ok(issues.some((i) => i.kind === "motion"));
+    }
+  });
+
+  it("시간·간격·반복·대상 수 제한과 기존 탭·버튼 허용 목록을 같이 지킨다", () => {
+    const style = "<style>" + frames + "</style>";
+    for (const animation of ["float .1s", "float 31s", "float 2s 11", "float 2s, float 2s", "spin 2s", "float 2s var(--x)", "float {{시간}}s"]) {
+      assert.equal(el(parse(style + '<div style="animation:' + animation + '">별</div>')[0]).a?.motion, undefined);
+    }
+    assert.equal(el(parse(style.replace("50%", "99%") + badge)[0]).a?.motion, undefined);
+    const { nodes, issues } = parseStatusTemplate(style + badge.repeat(13) + '<button data-tab="탭" data-command="기록" onclick="evil()">보기</button>');
+    assert.equal(nodes.filter((n) => el(n).a?.motion).length, 12);
+    assert.ok(issues.some((i) => i.kind === "motion"));
+    assert.deepEqual(el(nodes.at(-1)).a, { tab: "탭", command: "기록" });
+  });
+});
