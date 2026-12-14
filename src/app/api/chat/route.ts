@@ -7,7 +7,8 @@ import { db } from "@/db";
 import { characters, chatRooms, messages } from "@/db/schema";
 import { resolveModel } from "@/lib/ai/models";
 import { canUseEarlyModel, touchActivity } from "@/lib/club";
-import { contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
+import { appendLayout, commandFormat, displayedReplyAssets } from "@/lib/reply-layout";
+import { applyShortcut, contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
 import { statusWindowReserveTokens, usageWithoutStatusWindow } from "@/lib/ai/status-window-budget";
@@ -17,7 +18,7 @@ import { commandRefOf, creatorCommands, parseCommand } from "@/lib/chat-commands
 import { ownImages } from "@/lib/cast-assets";
 import { chatRoster } from "@/lib/cast-format";
 import { findEmotionImage, parseAssistantText } from "@/lib/chat-format";
-import { bodyImageOptions, NO_BODY_IMAGES, shownAssetIds } from "@/lib/chat-markdown";
+import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import { countsTowardStats } from "@/lib/discover";
 import { chatBlock } from "@/lib/chat/access";
 import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/context";
@@ -104,7 +105,9 @@ export async function POST(req: Request) {
     return errorResponse(403, "제작자의 요청으로 이 캐릭터와 대화할 수 없어요", "CHAT_DISABLED");
   }
   // 단축어는 기본·이 작품 단축어를 통틀어 한 메시지에 하나만 쓴다. 제작자 단축어는 저장된 작품 설정에서만 찾는다.
-  const sentCommand = body.message ? parseCommand(body.message.text, creatorCommands(character.chatSettings)) : null;
+  const commands = creatorCommands(character.chatSettings);
+  const sentCommand = body.message ? parseCommand(body.message.text, commands) : null;
+  let format = commandFormat(sentCommand?.command?.kind === "creator" ? sentCommand.command.command.format : null);
   if (sentCommand?.multiple) {
     return errorResponse(400, "단축어는 한 메시지에 하나만 쓸 수 있어요");
   }
@@ -130,12 +133,16 @@ export async function POST(req: Request) {
   // 재생성: 방의 마지막 메시지가 캐릭터 답변이어야 한다.
   let regenerateTarget: typeof messages.$inferSelect | undefined;
   if (body.trigger === "regenerate-message") {
-    const [last] = await db
+    const [last, previous] = await db
       .select()
       .from(messages)
       .where(eq(messages.roomId, room.id))
       .orderBy(desc(messages.createdAt), desc(messages.id))
-      .limit(1);
+      .limit(2);
+    // 재생성은 직전 사용자 메시지에 기록된 ID와 현재 설정으로 푼다. 지난 후보의 모양은 바꾸지 않는다.
+    format = previous?.role === "user"
+      ? applyShortcut([{ role: "user", content: previous.content, command: previous.meta.command }], commands, { recorded: true }).format ?? "chat"
+      : "chat";
     if (last?.role === "assistant") regenerateTarget = last;
     // 다시 만들 답변이 없으면 과금하지 않고 거절한다.
     if (!regenerateTarget) return errorResponse(400, "다시 생성할 답변이 없어요");
@@ -157,6 +164,7 @@ export async function POST(req: Request) {
     kind: regenerateTarget ? "regenerate" : body.message ? "submit" : "continue",
     messageId: assistantId,
     withImage: Boolean(body.withImage),
+    ...(format !== "chat" && { layout: { format } }),
   };
   const claim = await claimGeneration({ ...generation, roomId: room.id });
   if (!claim.ok) {
@@ -218,6 +226,7 @@ export async function POST(req: Request) {
       excludeMessageId: regenerateTarget?.id,
       memoryLimit: memoryLimitFor(model, body.memoryLimit),
       replyChars,
+      shortReply: format !== "chat" || output.multiplier < 1,
       adultLevel,
       photos: sceneImages,
       inlineImages,
@@ -303,6 +312,7 @@ export async function POST(req: Request) {
     const parsed = parseAssistantText(text, { cast: character.cast, statusWindow: statusWindowOn });
     const answer = parsed.body;
     const meta = character.cast.length ? { ...parsed.meta, castLoaded } : parsed.meta;
+    const layout = { format, ...(format !== "chat" && (end.truncated || end.status === "stopped") && { incomplete: true }) };
     // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
     // 프롬프트 확장 캐릭터는 본문 이미지 코드를 바꾸지 않아 글자로 센다.
     const bodyImages = showImages
@@ -318,7 +328,8 @@ export async function POST(req: Request) {
       usage: usageWithoutStatusWindow(end.usage, text, model.id, statusWindow),
       text,
       images: bodyImages,
-      speakerMarkers: true,
+      layout,
+      speakerMarkers: format === "chat",
       statusWindow: statusWindowOn,
       speakerRoster: chatRoster(character.cast, character.name, names.user),
       truncated: end.truncated,
@@ -331,30 +342,35 @@ export async function POST(req: Request) {
     const state = readStatusWindow(text, activeStatusWindow(statusWindow));
     const charge = { meta: state ? { ...meta, state } : meta, modelId: model.id, cost: reply.cost, paidCost: reply.paid, appliedMemoryIds };
     if (regenerateTarget) {
-      const previous = regenerateTarget.variants.length ? regenerateTarget.variants : [regenerateTarget.content];
+      // 생성하는 사이 다른 탭에서 편집한 후보와 표시 형식을 함께 보존한다.
+      const target = and(eq(messages.id, regenerateTarget.id), eq(messages.roomId, room.id));
+      const [latest] = await tx.select({ content: messages.content, variants: messages.variants, meta: messages.meta })
+        .from(messages).where(target).for("update");
+      if (!latest) throw new Error("다시 생성할 답변이 삭제됐어요.");
+      const previous = latest.variants.length ? latest.variants : [latest.content];
+      charge.meta.layouts = appendLayout(latest.meta.layouts, previous.length, layout);
       // 이전 답변에 붙은 장면 이미지는 대화에서만 빼고 앨범에는 남긴다.
       await tx
         .update(messages)
         .set({
           content: text,
           variants: [...previous, text],
-          audio: null,
           attachments: [],
           ...charge,
           // 재생성 비용도 제작자 정산에 들어가도록 누적한다.
           cost: sql`${messages.cost} + ${reply.cost}`,
           paidCost: sql`${messages.paidCost} + ${reply.paid}`,
         })
-        .where(eq(messages.id, regenerateTarget.id));
+        .where(target);
     } else {
+      if (format !== "chat") charge.meta.layouts = appendLayout(undefined, 0, layout);
       await tx.insert(messages).values({ id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge });
     }
     // 비공개 에셋의 감정이 답변에 나오거나 본문 이미지 코드(img:코드)로 등장하면 이 방에서 해금한다.
     // 감정은 캐릭터 본인의 것이라 인물 카드에 분류한 에셋은 감정으로 해금하지 않는다 (본문 이미지 코드로는 해금된다).
-    const appeared = new Set([
+    const appeared = displayedReplyAssets(layout, answer, bodyImages,
       showImages ? findEmotionImage(ownImages(character.images), meta.emotion)?.id : undefined,
-      ...shownAssetIds(answer, bodyImages),
-    ]);
+    );
     const unlockIds = character.images.filter((i) => i.hidden && appeared.has(i.id) && !room.unlockedImages.includes(i.id)).map((i) => i.id);
     const unlock = unlockIds.length ? JSON.stringify(unlockIds) : null;
     await tx
@@ -393,10 +409,13 @@ export async function POST(req: Request) {
         context,
         placement: contextPlacement(model.id),
         replyChars,
+        shortReply: format !== "chat" || output.multiplier < 1,
         characterPrompt: character.systemPrompt,
         statusWindow,
         cast: character.cast,
-        speakerMarkers: !room.storyMode,
+        speakerMarkers: format === "chat" && !room.storyMode,
+        protectPlayerTurn: format === "chat" && !room.impersonation,
+        dialogueMultiplier: format === "chat" ? output.multiplier : undefined,
       }),
       // 턴 문맥을 따로 보내는 모델은 서버가 만든 system 메시지가 들어간다. 저장된 메시지는 user·assistant로만 들어간다.
       allowSystemInMessages: true,

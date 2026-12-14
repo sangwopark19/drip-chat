@@ -1,5 +1,6 @@
 import "server-only";
 import { and, asc, eq, inArray, isNotNull, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { audioFiles } from "@/lib/chat/audio-files";
 import { db } from "@/db";
 import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, storageDeletions, user } from "@/db/schema";
 import type { Executor } from "@/lib/points";
@@ -77,7 +78,7 @@ export async function queueRoomFiles(tx: Executor, userId: string, roomIds: stri
     .select({ attachments: messages.attachments, audio: messages.audio })
     .from(messages)
     .where(and(inArray(messages.roomId, ids), or(sql`${messages.attachments} <> '[]'::jsonb`, isNotNull(messages.audio))));
-  await queueStorageDeletion(tx, media.flatMap((m) => [...m.attachments.map((a) => a.url), m.audio?.url]));
+  await queueStorageDeletion(tx, media.flatMap((m) => [...m.attachments.map((a) => a.url), ...audioFiles(m.audio).map(file => file.url)]));
   await queueStorageFolders(tx, ids.map(roomStorageFolder));
 }
 
@@ -159,10 +160,13 @@ export async function usedKeys(keys: string[]): Promise<Set<string>> {
   const ttsUrls = keys.filter((k) => k.startsWith("tts/")).map((k) => driver.url(k));
   if (ttsUrls.length) {
     const voiced = await db
-      .select({ url: MESSAGE_AUDIO_URL })
+      .select({ audio: messages.audio })
       .from(messages)
-      .where(and(isNotNull(messages.audio), inArray(MESSAGE_AUDIO_URL, ttsUrls)));
-    for (const r of voiced) mark(r.url);
+      .where(and(isNotNull(messages.audio), or(
+        inArray(MESSAGE_AUDIO_URL, ttsUrls),
+        containsAny(sql`${messages.audio}->'others'`, ttsUrls.map(url => ({ url }))),
+      )));
+    for (const r of voiced) for (const file of audioFiles(r.audio)) mark(file.url);
   }
   return used;
 }
@@ -189,6 +193,7 @@ export async function purgeStorageDeletions(limit = PURGE_ROWS) {
   const rows = await db
     .select({ key: storageDeletions.key })
     .from(storageDeletions)
+    .where(sql`${storageDeletions.createdAt} <= now()`)
     .orderBy(asc(storageDeletions.attempts), asc(storageDeletions.createdAt))
     .limit(limit);
   const files = rows.map((r) => r.key).filter((k) => !k.endsWith("/"));

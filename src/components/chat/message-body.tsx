@@ -61,6 +61,14 @@ function Block({ block }: { block: MdBlock }) {
       );
     case "hr":
       return <hr className="border-border" />;
+    case "list": {
+      const List = block.ordered ? "ol" : "ul";
+      return (
+        <List className={cn("space-y-1 pl-6", block.ordered ? "list-decimal" : "list-disc")}>
+          {block.items.map((item, i) => <li key={i}><Inlines nodes={item} /></li>)}
+        </List>
+      );
+    }
     case "quote":
       return (
         <blockquote className="flex flex-col gap-2 border-l-2 border-primary/40 bg-muted/40 py-1.5 pl-3 pr-2 text-[0.95em]">

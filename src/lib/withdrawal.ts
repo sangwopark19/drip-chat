@@ -88,6 +88,8 @@ const TOMBSTONE = {
   creatorId: WITHDRAWN_CREATOR_ID,
   status: "deleted",
   description: "",
+  aiSummary: null,
+  introDesign: null,
   tagline: "",
   coverImage: "",
   systemPrompt: "",

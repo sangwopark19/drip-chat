@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
+import { WorldPrivacyBadge } from "@/components/worlds/world-privacy";
 import { WorldEditorScreen } from "@/components/worlds/world-editor";
 import { requireUser } from "@/lib/session";
 
@@ -15,7 +16,10 @@ export default function NewWorldPage() {
         <Link href="/my/worlds" className="flex w-fit items-center gap-0.5 text-sm text-muted-foreground hover:text-foreground">
           <ChevronLeft className="size-4" /> 내 세계관
         </Link>
-        <h1 className="text-xl font-bold">세계관 만들기</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <h1 className="text-xl font-bold">세계관 만들기</h1>
+          <WorldPrivacyBadge />
+        </div>
       </div>
       <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
         <NewWorld />

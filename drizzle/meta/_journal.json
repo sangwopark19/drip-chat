@@ -218,6 +218,41 @@
       "when": 1797227879203,
       "tag": "0030_contest_entry_time",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797228537083,
+      "tag": "0031_character_ai_summary",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797228537544,
+      "tag": "0032_character_intro_design",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797228538009,
+      "tag": "0033_reply_layout",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797228538470,
+      "tag": "0034_message_tts_job",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797228538940,
+      "tag": "0035_speech_reservations",
+      "breakpoints": true
     }
   ]
 }

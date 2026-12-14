@@ -10,7 +10,7 @@ import type { PublicCastMember } from "@/lib/cast-format";
  * 대화 화면과 같은 순서로 고른다(castFaceImage): 카드에 고른 얼굴 → 그 인물로 분류한 첫 공개 에셋 → 이름 첫 글자.
  */
 
-export function CastSection({ cast, images }: { cast: PublicCastMember[]; /** 공개 에셋 */ images: Pick<CharacterImage, "id" | "url" | "castId">[] }) {
+export function CastSection({ cast, images, compact }: { compact?: boolean; cast: PublicCastMember[]; /** 공개 에셋 */ images: Pick<CharacterImage, "id" | "url" | "castId">[] }) {
   if (!cast.length) return null;
   return (
     <section className="flex flex-col gap-2.5">
@@ -18,7 +18,7 @@ export function CastSection({ cast, images }: { cast: PublicCastMember[]; /** �
         등장인물
         <span className="text-xs font-normal tabular-nums text-muted-foreground">{cast.length}</span>
       </h2>
-      <ul className="grid gap-2 sm:grid-cols-2">
+      <ul className={compact ? "grid gap-2" : "grid gap-2 sm:grid-cols-2"}>
         {cast.map((m) => (
           <li key={m.id} className="flex min-w-0 items-center gap-2.5 rounded-xl border border-border px-3 py-2.5">
             <AvatarImg src={castFaceImage(m, images)?.url} name={m.name} className="size-10" />

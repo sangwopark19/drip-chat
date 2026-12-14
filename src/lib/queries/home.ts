@@ -8,6 +8,7 @@ import { HOME_PICK_SIZE, HOME_SECTION_MIN_ITEMS, kstDayStart, pickRising, RISING
 import { contestPicks } from "@/lib/contest-entries";
 import { roomLine } from "@/lib/chat-list";
 import { openingLine } from "@/lib/home-quote";
+import { publicAssetText } from "@/lib/intro-design";
 import { roomPreviewColumns } from "@/lib/queries/chats";
 import {
   accessibleWhere,
@@ -269,8 +270,9 @@ export async function recentResumes(viewer: CurrentUser, limit = 8): Promise<Res
     );
   return rows
     .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime())
-    .map(({ lastMessage, lastRole, lastCommandName, characterSpeakers, characterStatusWindow, previewUserName, ...r }) => {
+    .map(({ lastMessage, lastRole, lastFormat, lastCommandName, characterSpeakers, characterStatusWindow, previewUserName, ...r }) => {
       const { mine, quoted, line } = roomLine(lastMessage, lastRole, {
+        format: lastFormat,
         commandName: lastCommandName,
         cast: characterSpeakers?.map((m) => ({ name: String(m.name ?? ""), aliases: Array.isArray(m.aliases) ? m.aliases : [] })),
         characterName: r.name,
@@ -297,10 +299,17 @@ export async function withOpeningLines(cards: CharacterCardData[]): Promise<Quot
   if (!missing.length) return quoted;
   await connection();
   const rows = await db
-    .select({ id: characters.id, firstMessage: sql<string | null>`left(${characters.scenarios}->0->>'firstMessage', ${FIRST_MESSAGE_HEAD})` })
+    .select({
+      id: characters.id,
+      firstMessage: sql<string | null>`left(${characters.scenarios}->0->>'firstMessage', ${FIRST_MESSAGE_HEAD})`,
+      hiddenUrls: sql<string[]>`array(select img->>'url' from jsonb_array_elements(${characters.images}) img
+        where img->>'hidden' = 'true')`,
+    })
     .from(characters)
     .where(inArray(characters.id, missing));
-  const firstMessages = new Map(rows.map((r) => [r.id, r.firstMessage]));
+  const firstMessages = new Map(rows.map((r) => [
+    r.id, publicAssetText(r.firstMessage ?? "", r.hiddenUrls.map(url => ({ url, hidden: true }))),
+  ]));
   return quoted.map((c) => (c.quote ? c : { ...c, quote: openingLine({ ...c, firstMessage: firstMessages.get(c.id) }) }));
 }
 

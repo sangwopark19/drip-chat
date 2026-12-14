@@ -53,6 +53,7 @@ export function previewSetup(draft: CharacterDraft, scenarioIndex: number, names
   const character: PromptCharacter = {
     name: draft.name,
     description: draft.description,
+    aiSummary: draft.aiSummary,
     systemTemplate: draft.systemTemplate,
     systemPrompt: draft.systemPrompt,
     details: draft.details,
@@ -60,6 +61,6 @@ export function previewSetup(draft: CharacterDraft, scenarioIndex: number, names
     keywordBooks: draft.keywordBooks,
     cast,
   };
-  const opening = scenarioOpening(scenario, names, images, { cast, mainSpeaker: mainSpeakerName(character) });
+  const opening = scenarioOpening(scenario, names, images, { cast, mainSpeaker: mainSpeakerName(character), speakerMarkers: true });
   return { scenario, images, character, cast, opening };
 }

@@ -86,12 +86,14 @@ async function start(
   roomId: string,
   model: MockLanguageModelV4,
   opts: {
+    layout?: GenerationInfo["layout"];
     refund?: () => Promise<boolean>;
     save?: (tx: Executor, text: string, end: SaveEnd) => Promise<ReplyReceipt | void>;
     timeoutMs?: number;
   } = {},
 ) {
   const generation = newGeneration();
+  if (opts.layout) generation.layout = opts.layout;
   assert.deepEqual(await claimGeneration({ ...generation, roomId }), { ok: true });
   const calls = { saved: [] as string[], ends: [] as SaveEnd[], refunds: 0 };
   const run = runGeneration({
@@ -142,6 +144,18 @@ const savedMessage = async (id: string) => (await db.select().from(messages).whe
 // ── 생성·저장 ─────────────────────────────────────────────────────────
 
 describe("답변 생성", () => {
+  test("양식은 첫 조각보다 먼저 전송하고 다시 연결해도 유지한다", async () => {
+    const { roomId } = await seedRoom();
+    const run = await start(roomId, mockModel(pieces(3)), { layout: { format: "board" } });
+    const chunks = await readAll(run.stream);
+    const row = await getGeneration(roomId, run.generation.id);
+    assert.deepEqual(row?.layout, { format: "board" });
+    const replay = await readAll(replayGeneration(row!));
+    assert.deepEqual(chunks[0], { type: "data-generation", data: run.generation, transient: true });
+    assert.deepEqual(replay[0], chunks[0]);
+    assert.equal(textOf(replay), joined(3));
+  });
+
   test("끝까지 만들면 답변을 저장하고 결과(data-end)와 finish를 보낸다", async () => {
     const { roomId } = await seedRoom();
     const run = await start(roomId, mockModel(pieces(5)));

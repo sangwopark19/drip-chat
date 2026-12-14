@@ -27,8 +27,9 @@ export function splitRooms<T extends { status: string }>(rooms: readonly T[], li
 export function roomLine(
   text: string | null | undefined,
   role: string | null | undefined,
-  opts: Parameters<typeof chatPreview>[1] = {},
+  opts: Parameters<typeof chatPreview>[1] & { format?: string | null } = {},
 ): { line: string; quoted: boolean; mine: boolean } {
   if (role === "user") return { line: chatPreview(text, { ...opts, userMessage: true }), quoted: false, mine: true };
+  if (opts.format && opts.format !== "chat") return { line: chatPreview(text, { ...opts, userMessage: true }), quoted: false, mine: false };
   return { ...resumeLine(text, opts), mine: false };
 }

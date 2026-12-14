@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { isCustomTemplate, templateLabel, type SystemTemplate } from "@/lib/system-template";
-import { CHARACTER_PROMPT_MAX } from "@/lib/config";
+import { CHARACTER_AI_SUMMARY_MAX, CHARACTER_PROMPT_MAX } from "@/lib/config";
 import { WorldLinkField } from "@/components/worlds/world-link-field";
 import { pendingCastBlocks } from "@/lib/cast-import";
 import { cn } from "@/lib/utils";
@@ -58,8 +58,6 @@ function sanitizeDetails(raw: DraftDetails | undefined): Partial<DraftDetails> {
           .filter(Boolean)
           .slice(0, DRAFT_LIMITS.detailTags)
       : undefined;
-  const info = str(raw.info, DRAFT_LIMITS.detailInfo);
-  if (info) out.info = info;
   for (const key of ["height", "weight", "date", "location"] as const) {
     const value = str(raw[key], DRAFT_LIMITS.detailShort);
     if (value) out[key] = value;
@@ -171,6 +169,31 @@ export function DetailsTab({ draft, update, problems, onOpenCast, characterId }:
         )}
       </div>
 
+      <details className="group rounded-xl border border-border" open={hasProblem(problems, "aiSummary") || undefined}>
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3.5 text-[15px] font-semibold">
+          AI용 인물 요약
+          <span className="text-xs font-normal text-muted-foreground">비공개 · 선택</span>
+          <ChevronDown className="ml-auto size-4 text-muted-foreground group-open:rotate-180" />
+        </summary>
+        <div className="flex flex-col gap-2 px-4 pb-4">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {custom
+              ? "커스텀 템플릿에서는 이 요약을 보관만 해요. 대화할 때는 위 프롬프트를 사용해요."
+              : "대화할 때 AI가 참고하는 인물 설정이에요. 상세 프롬프트로 충분하면 비워 두세요."}
+          </p>
+          <InputBox count={draft.aiSummary.length} max={CHARACTER_AI_SUMMARY_MAX} invalid={hasProblem(problems, "aiSummary")}>
+            <BoxedTextarea
+              aria-label="AI용 인물 요약"
+              value={draft.aiSummary}
+              onChange={(e) => update({ aiSummary: e.target.value })}
+              aria-invalid={draft.aiSummary.length > CHARACTER_AI_SUMMARY_MAX || undefined}
+              placeholder="인물의 성격과 관계를 짧게 정리해 주세요"
+              className="max-h-64"
+            />
+          </InputBox>
+        </div>
+      </details>
+
       <button
         type="button"
         onClick={onOpenCast}
@@ -226,7 +249,7 @@ function DetailsCard({ draft, update }: TabProps) {
   const [open, setOpen] = useState(false);
   const details = draft.details;
 
-  function setText(key: "info" | TextKey, value: string) {
+  function setText(key: TextKey, value: string) {
     update((d) => ({ details: { ...d.details, [key]: value || undefined } }));
   }
 
@@ -243,31 +266,13 @@ function DetailsCard({ draft, update }: TabProps) {
           <span className="flex min-w-0 flex-col gap-1">
             <span className="text-[15px] font-semibold">상세 정보</span>
             <span className="whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
-              {"캐릭터 소개 화면에서 유저에게 보여 주는 정보예요.\nAI에는 전달되지 않고, 입력하지 않은 항목은 보이지 않아요"}
+              {"작품 상세에서 독자에게 보여 주는 정보예요.\nAI에는 전달되지 않고, 입력하지 않은 항목은 보이지 않아요"}
             </span>
           </span>
           <ChevronDown className={cn("mt-1 size-5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
         </button>
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-5 border-t border-border px-4 pb-4 pt-4">
-        <div className="flex flex-col gap-2">
-          <div className="flex flex-col gap-0.5">
-            <Label htmlFor="detail-info" className="text-sm font-semibold">
-              캐릭터 정보
-            </Label>
-            <p className="text-xs text-muted-foreground">캐릭터 페이지의 작품 소개에서 소개 글 아래에 이어서 보여요</p>
-          </div>
-          <InputBox count={details.info?.length ?? 0} max={DRAFT_LIMITS.detailInfo}>
-            <BoxedTextarea
-              id="detail-info"
-              value={details.info ?? ""}
-              maxLength={DRAFT_LIMITS.detailInfo}
-              onChange={(e) => setText("info", e.target.value)}
-              placeholder="캐릭터 정보를 입력해 주세요"
-            />
-          </InputBox>
-        </div>
-
         <div className="grid grid-cols-2 gap-3">
           <TextField id="detail-height" label="키" value={details.height} placeholder="키를 입력해 주세요" onChange={(v) => setText("height", v)} />
           <TextField

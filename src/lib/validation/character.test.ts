@@ -21,6 +21,7 @@ import {
   scenarioStart,
   tabForPath,
   withImageCodes,
+  withFreshIds,
   type CharacterDraft,
 } from "@/lib/validation/character";
 
@@ -69,10 +70,12 @@ describe("제작 단계 (투킷 탭)", () => {
 });
 
 describe("투킷 한도", () => {
-  it("이름 20자·소개 500자", () => {
+  it("이름 20자·작품 소개 3,000자·AI용 인물 요약 500자", () => {
     assert.equal(checkDraft(fullDraft({ name: "가".repeat(20) }), { publish: false }).ok, true);
     assert.equal(issue(fullDraft({ name: "가".repeat(21) }))?.message, "이름은 20자를 초과할 수 없습니다.");
-    assert.equal(issue(fullDraft({ description: "가".repeat(501) }))?.tab, "profile");
+    assert.ok(checkDraft(fullDraft({ description: "가".repeat(3000), aiSummary: "나".repeat(500) }), { publish: true }).ok);
+    assert.equal(issue(fullDraft({ description: "가".repeat(3001) }))?.field, "description");
+    assert.equal(issue(fullDraft({ aiSummary: "나".repeat(501) }))?.field, "aiSummary");
   });
 
   it("상세 프롬프트는 모든 템플릿에서 10,000자", () => {
@@ -102,10 +105,33 @@ describe("투킷 한도", () => {
     assert.equal(issue(fullDraft({ tags: Array.from({ length: 11 }, (_, i) => `태그${i}`) }))?.message, "해시태그는 최대 10개까지만 추가할 수 있습니다.");
   });
 
-  it("시작 상황은 이름 15자·첫 상황 1,000자·첫 대사 500자·추천 답변 3개×200자, 로어북은 제목 20자·키워드 5개·내용 500자", () => {
+  it("첫 상황과 대사를 독립적으로 저장하고 복원·가져오기·채팅 테스트까지 유지한다", () => {
+    const scenarios = [[1400, 250], [2000, 500], [2000, 500]].map(([n, m], i) => ({
+      ...emptyScenario("장면" + i), situation: "가".repeat(n - 1) + i, firstMessage: "나".repeat(m - 1) + i,
+      date: "오늘", location: "문 앞",
+    }));
+    for (const publish of [false, true]) {
+      const checked = checkDraft(fullDraft({ scenarios }), { publish });
+      assert.ok(checked.ok);
+      const draft = draftFromUnknown(checked.data);
+      assert.deepEqual(draft.scenarios, scenarios);
+      withFreshIds(draft).scenarios.forEach((s, i) => {
+        assert.ok(canPreview(draft, i));
+        assert.deepEqual({ ...s, id: scenarios[i].id }, scenarios[i]);
+      });
+    }
+    scenarios[2].situation += "초과";
+    scenarios[2].firstMessage += "초과";
+    const over = draftFromUnknown(fullDraft({ scenarios }));
+    assert.deepEqual(over.scenarios, scenarios);
+    assert.equal(canPreview(over, 2), false);
+    assert.deepEqual(issue(over)?.problems.map(({ index, field }) => [index, field]), [[2, "situation"], [2, "firstMessage"]]);
+  });
+
+  it("시작 상황은 이름 15자·첫 상황 2,000자·첫 대사 500자·추천 답변 3개×200자, 로어북은 제목 20자·키워드 5개·내용 500자", () => {
     const s = fullDraft().scenarios[0];
     assert.equal(issue(fullDraft({ scenarios: [{ ...s, title: "가".repeat(16) }] }))?.index, 0);
-    assert.equal(issue(fullDraft({ scenarios: [{ ...s, situation: "가".repeat(1001) }] }))?.message, "첫 상황은 1,000자를 초과할 수 없습니다.");
+    assert.equal(issue(fullDraft({ scenarios: [{ ...s, situation: "가".repeat(2001) }] }))?.message, "첫 상황은 2,000자를 초과할 수 없습니다.");
     assert.equal(issue(fullDraft({ scenarios: [{ ...s, firstMessage: "가".repeat(501) }] }))?.message, "첫 대사는 500자를 초과할 수 없습니다.");
     assert.equal(issue(fullDraft({ scenarios: [{ ...s, replySuggestions: ["가".repeat(201)] }] }))?.message, "추천 답변은 200자를 초과할 수 없습니다.");
     const book = { ...emptyKeywordBook(1), keywords: ["키"], content: "내용" };

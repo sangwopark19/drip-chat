@@ -120,6 +120,8 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         storyMode: room.storyMode,
         impersonation: room.impersonation,
         imagesEnabled: room.imagesEnabled,
+        voice: room.style.voice ?? "default",
+        statusTop: room.style.statusTop === true,
         multiImage: room.style.multiImage !== false,
         autoImage: room.autoImage,
         inlineImages: room.inlineImages,
@@ -173,10 +175,9 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         hideContent || !scenario
           ? null
           : {
-              ...scenario,
               date: fill(scenario.date ?? ""),
               location: fill(scenario.location ?? ""),
-              ...(scenario.replySuggestions ? { replySuggestions: scenario.replySuggestions.map(fill) } : {}),
+              replySuggestions: (scenario.replySuggestions ?? []).map(fill),
             }
       }
       opening={
@@ -198,11 +199,12 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       initialVariants={Object.fromEntries(rows.filter((m) => m.variants.length > 1).map((m) => [m.id, m.variants]))}
       initialExtras={Object.fromEntries(
         rows
-          .filter((m) => m.attachments.length || feedback[m.id] || m.role === "user")
+          .filter((m) => m.attachments.length || m.meta.layouts || feedback[m.id] || m.role === "user")
           .map((m) => [
             m.id,
             {
               attachments: m.attachments,
+              layouts: m.meta.layouts,
               rating: feedback[m.id],
               // 저장된 사용자 메시지는 보낼 때 남긴 단축어 기록으로만 칩을 만든다 (기록이 없으면 평범한 글).
               ...(m.role === "user" ? { command: hideContent ? null : (m.meta.command ?? null) } : {}),

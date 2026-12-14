@@ -65,6 +65,14 @@ export function SettingsPanel({
             />
           </SettingRow>
 
+          {character.statusWindow && (
+            <SettingRow label="상태창 위치" hint="첫 장면에 직접 쓴 표는 한 번만 보여요. 고정 상태창은 답변에 따라 값이 바뀌어요.">
+              <Segmented label="상태창 위치" value={room.statusTop ? "top" : "below"}
+                options={[{ value: "below", label: "마지막 답변 아래" }, { value: "top", label: "상단 고정" }]}
+                onChange={v => patchRoom({ statusTop: v === "top" })} />
+            </SettingRow>
+          )}
+
           <SwitchRow
             id="impersonation"
             label="유저 사칭 모드"

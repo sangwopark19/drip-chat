@@ -47,6 +47,8 @@ import type { ReplyReceipt } from "@/lib/chat/generation-types";
 import { POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { CommandChip } from "./command-palette";
+import { layoutIndex, selectedLayout, type ReplyLayout, type ReplyLayouts } from "@/lib/reply-layout";
+import { CommandDocument } from "./command-document";
 import { MessageBody } from "./message-body";
 import { Face, ReplySegments, type ResolveSpeaker } from "./reply-segments";
 
@@ -91,6 +93,8 @@ type Props = {
   busy: boolean;
   isLast: boolean;
   variants: string[];
+  layouts?: ReplyLayouts;
+  pendingLayout?: ReplyLayout;
   readOnly: boolean;
   imagesEnabled: boolean;
   canSceneImage: boolean;
@@ -187,10 +191,12 @@ function MessageItemInner(props: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
+  const layout = props.pendingLayout ?? selectedLayout(props.layouts);
+  const isDocument = role === "assistant" && layout.format !== "chat";
   const parsed = role === "assistant" ? parseAssistantText(text, { statusWindow: props.statusWindow, names: props.names }) : { meta: {}, body: text };
   // 대사 앞 화자 표시(@이름@)를 읽어 말풍선마다 화자를 붙이고, 말풍선 밖으로 나가는 글에는 표시를 남기지 않는다.
   // speakers: 화자 표시를 읽을 명단 (사용자 메시지는 null)
-  const speakers = role === "assistant" && props.resolveSpeaker ? (props.speakerRoster ?? []) : null;
+  const speakers = role === "assistant" && !isDocument && props.resolveSpeaker ? (props.speakerRoster ?? []) : null;
   // 캐릭터 본인의 얼굴·감정 이미지는 인물 카드에 분류한 이미지를 빼고 찾는다 (본인 대사 옆에 다른 인물 얼굴이 뜨지 않게).
   const own = ownImages(props.images);
   const emotionMatch = role === "assistant" && props.imagesEnabled ? findEmotionImage(own, parsed.meta.emotion) : undefined;
@@ -202,7 +208,7 @@ function MessageItemInner(props: Props) {
   const face = role === "assistant" && props.imagesEnabled ? emotionFace(own, parsed.meta.emotion) : undefined;
   const faceUrl = face?.url ?? props.avatarUrl;
   const faceCaption = face?.emotion.trim() || props.characterName;
-  const variantIndex = variants.lastIndexOf(text);
+  const variantIndex = layoutIndex(props.layouts, variants, text);
   const attachment = props.imagesEnabled ? props.attachments[0] : undefined;
 
   const startEdit = () => {
@@ -316,7 +322,7 @@ function MessageItemInner(props: Props) {
           <IconAction label="아쉬워요" active={props.rating === "dislike"} disabled={busy} onClick={() => actions.rate(id, "dislike")}>
             <ThumbsDown className={cn("size-3.5", props.rating === "dislike" && "fill-current")} />
           </IconAction>
-          <IconAction
+          {!isDocument && <IconAction
             label={props.audio === "playing" ? "그만 듣기" : "듣기"}
             active={props.audio === "playing"}
             disabled={props.audio === "loading"}
@@ -329,7 +335,7 @@ function MessageItemInner(props: Props) {
             ) : (
               <Volume2 className="size-3.5" />
             )}
-          </IconAction>
+          </IconAction>}
           {props.imagesEnabled && props.canSceneImage && (
             <IconAction
               label={attachment ? "장면 이미지 다시 만들기" : "장면 이미지 만들기"}
@@ -465,6 +471,19 @@ function MessageItemInner(props: Props) {
       </span>
     </button>
   );
+
+  if (isDocument) {
+    return (
+      <div className="group flex min-w-0 flex-col gap-2">
+        {editing ? editor : parsed.body
+          ? <CommandDocument layout={layout} text={parsed.body} images={props.bodyImages} className={props.textSizeClass} />
+          : typing}
+        {sceneImage}
+        {photoCard}
+        {!editing && assistantActions}
+      </div>
+    );
+  }
 
   // 채팅 모드는 지문과 대사를 나눠 대사만 얼굴 달린 말풍선으로 그린다. 화자를 알 수 없으면 얼굴을 붙이지 않는다.
   const segments =

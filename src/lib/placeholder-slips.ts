@@ -106,9 +106,9 @@ function draftTexts(draft: CharacterDraft): DraftText[] {
   };
 
   push("profile", "한 줄 소개", ["tagline"], draft.tagline);
-  push("profile", "캐릭터 소개", ["description"], draft.description);
+  push("profile", "작품 소개", ["description"], draft.description);
   push("details", "상세 설정", ["systemPrompt"], draft.systemPrompt);
-  push("details", "캐릭터 정보", ["details", "info"], draft.details.info);
+  push("details", "AI용 인물 요약", ["aiSummary"], draft.aiSummary);
 
   const status = draft.chatSettings.statusWindow;
   if (status) {

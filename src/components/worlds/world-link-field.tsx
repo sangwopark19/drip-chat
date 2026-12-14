@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { WORLD_PROMPT_MAX, type WorldDetail } from "@/lib/worlds/shared";
+import { WorldPrivacyBadge, WorldPrivacyNote } from "./world-privacy";
 import { useWorldReviewResult } from "./use-world-review";
 import { WorldEditor } from "./world-editor";
 
@@ -106,12 +107,13 @@ export function WorldLinkField({
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div id="transfer-world" tabIndex={-1} className="flex flex-col gap-2">
       <div className="flex flex-col gap-1">
-        <div className="flex min-h-7 items-center justify-between gap-2">
+        <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-1">
             <span className="text-[15px] font-semibold">세계관 연결</span>
             <InfoTip>{TIP}</InfoTip>
+            <WorldPrivacyBadge />
           </span>
           {editable && (
             <Link href="/my/worlds" target="_blank" className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
@@ -119,9 +121,7 @@ export function WorldLinkField({
             </Link>
           )}
         </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          여러 작품이 함께 쓰는 세계관 설정과 로어북을 연결해요. 세계관은 이 작품의 프롬프트와 로어북 위에 더해져요
-        </p>
+        <WorldPrivacyNote pending={world?.reviewStatus === "pending"} />
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -187,7 +187,7 @@ export function WorldLinkField({
                   className={
                     world.reviewStatus === "rejected"
                       ? "flex items-start gap-1.5 text-xs leading-relaxed text-destructive"
-                      : "flex items-start gap-1.5 text-xs leading-relaxed text-amber-400"
+                      : "flex items-start gap-1.5 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
                   }
                 >
                   <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
@@ -221,7 +221,7 @@ export function WorldLinkField({
       >
         <DialogContent className="flex max-h-[90dvh] flex-col gap-5 overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{dialog.mode === "edit" ? "세계관 수정" : "새 세계관 만들기"}</DialogTitle>
+            <DialogTitle className="flex flex-wrap items-center gap-2">{dialog.mode === "edit" ? "세계관 수정" : "새 세계관 만들기"} <WorldPrivacyBadge /></DialogTitle>
             <DialogDescription>
               {dialog.mode === "edit"
                 ? "고친 내용은 이 세계관을 연결한 모든 작품에 반영돼요(공개 작품에 연결돼 있으면 심사를 통과한 뒤). 작품의 임시 저장과 따로 저장돼요"
