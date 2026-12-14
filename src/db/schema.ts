@@ -1208,7 +1208,15 @@ export const coupons = pgTable("coupons", {
   /** 대문자 쿠폰 코드 */
   code: text("code").primaryKey(),
   title: text("title").notNull(),
+  /**
+   * grant: 등록하면 reward만큼 보너스를 바로 준다.
+   * charge_double: 등록만 하고, 기간 안의 첫 충전에 기본 크라운만큼(maxBonus까지) 보너스를 더 준다(lib/coupon-gifts.ts).
+   */
+  kind: text("kind").notNull().default("grant"),
+  /** grant: 주는 보너스. charge_double: 쓰지 않는다(0) */
   reward: integer("reward").notNull(),
+  /** charge_double: 한 번에 더 주는 보너스 상한 */
+  maxBonus: integer("max_bonus"),
   /** 지급한 보너스 드립 유효기간(일). 없으면 만료 없음 */
   bonusExpiresDays: integer("bonus_expires_days"),
   maxRedemptions: integer("max_redemptions"),
@@ -1229,8 +1237,13 @@ export const couponRedemptions = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    /** charge_double: 선물을 붙인 충전. 비어 있으면 등록만 하고 아직 쓰지 않았다 */
+    usedAt: timestamp("used_at", { withTimezone: true, precision: 3 }),
+    orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
+    /** charge_double: 더 준 보너스 */
+    bonus: integer("bonus").notNull().default(0),
   },
-  (t) => [primaryKey({ columns: [t.code, t.userId] })],
+  (t) => [primaryKey({ columns: [t.code, t.userId] }), index("coupon_redemptions_user_idx").on(t.userId, t.usedAt)],
 ).enableRLS();
 
 /**

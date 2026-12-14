@@ -3,7 +3,9 @@ import { paidPointValidity } from "@/components/legal/policies/paid-validity";
 import { listEnabledModels } from "@/lib/ai/models";
 import { sceneEditModels } from "@/lib/chat/scene-image";
 import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
+import { chargeGiftAmount, pendingChargeGift } from "@/lib/coupon-gifts";
 import { imageTierPrices } from "@/lib/images";
+import { withJosa } from "@/lib/josa";
 import { firstPayTestMode, paymentProviderFor } from "@/lib/payments";
 import { getAutoRecharge, getBillingCardSummary } from "@/lib/queries/wallet";
 import { getCurrentUser } from "@/lib/session";
@@ -11,6 +13,7 @@ import { kstDay } from "@/lib/points";
 import { getSetting } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { AutoRechargeForm } from "./auto-recharge-form";
+import { ChargeGiftBanner } from "./charge-gift";
 import { CostGuide } from "./cost-guide";
 import { won } from "./format";
 import { PaidValidity } from "./paid-validity";
@@ -22,13 +25,14 @@ import { StoreSection } from "./section";
 export async function ChargeTab({ userId }: { userId: string }) {
   const viewer = await getCurrentUser();
   const provider = paymentProviderFor(viewer);
-  const [autoRecharge, card, models, imagePrices, editModels, editCost] = await Promise.all([
+  const [autoRecharge, card, models, imagePrices, editModels, editCost, gift] = await Promise.all([
     getAutoRecharge(userId),
     provider === "firstpay" ? getBillingCardSummary(userId) : null,
     listEnabledModels(),
     imageTierPrices(),
     sceneEditModels(),
     getSetting("chatImageEditCost"),
+    pendingChargeGift(userId),
   ]);
   // 약관 시행일 전에 충전하면 시행일부터 유효기간을 세므로(부칙), 지금 충전하는 분의 유효기간을 날짜에 맞게 보여 준다.
   const validity = paidPointValidity(kstDay());
@@ -37,6 +41,7 @@ export async function ChargeTab({ userId }: { userId: string }) {
   return (
     <div className="flex flex-col gap-5">
       <ProviderBanner provider={provider} test={firstPayTestMode()} />
+      {gift && <ChargeGiftBanner gift={gift} />}
 
       {/* 상품은 한 줄에 하나: 왼쪽에 받는 크라운 총량(충전 + 보너스), 오른쪽에 결제 금액 버튼. 누르면 결제 확인 창이 뜬다. */}
       <section aria-labelledby="charge-title" className="flex flex-col gap-3">
@@ -50,7 +55,9 @@ export async function ChargeTab({ userId }: { userId: string }) {
         </div>
         <ul className="flex flex-col gap-2.5">
           {CHARGE_PRODUCTS.map((p) => {
-            const isBest = p.id === best.id && p.bonus > 0;
+            // 충전 2배 쿠폰을 등록했으면 상품 보너스 대신 선물을 보여 준다(lib/coupon-gifts.ts).
+            const present = gift ? chargeGiftAmount(gift, p.amount) : 0;
+            const isBest = !gift && p.id === best.id && p.bonus > 0;
             const rate = Math.round((p.bonus / p.amount) * 100);
             return (
               <li
@@ -66,13 +73,21 @@ export async function ChargeTab({ userId }: { userId: string }) {
                     <span className="bg-brand mb-1 self-start rounded px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">최고 혜택</span>
                   )}
                   <p className="flex items-baseline gap-0.5">
-                    <span className="font-serif text-xl font-bold tracking-tight tabular-nums lg:text-[22px]">{(p.amount + p.bonus).toLocaleString()}</span>
+                    <span className="font-serif text-xl font-bold tracking-tight tabular-nums lg:text-[22px]">
+                      {(p.amount + (gift ? present : p.bonus)).toLocaleString()}
+                    </span>
                     <span className="text-sm font-medium">{POINT_NAME}</span>
                   </p>
-                  <p className="text-xs text-muted-foreground tabular-nums">
-                    {p.amount.toLocaleString()} + 보너스 {p.bonus.toLocaleString()}
-                    {p.bonus > 0 && ` (${rate}%)`}
-                  </p>
+                  {gift ? (
+                    <p className="text-xs tabular-nums text-muted-foreground">
+                      {p.amount.toLocaleString()} + <span className="font-semibold text-primary">선물 {present.toLocaleString()}</span>
+                    </p>
+                  ) : (
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {p.amount.toLocaleString()} + 보너스 {p.bonus.toLocaleString()}
+                      {p.bonus > 0 && ` (${rate}%)`}
+                    </p>
+                  )}
                 </div>
                 <PurchaseButton
                   provider={provider}
@@ -81,11 +96,20 @@ export async function ChargeTab({ userId }: { userId: string }) {
                   item={{
                     kind: "charge",
                     productId: p.id,
-                    title: `${POINT_NAME} ${p.amount.toLocaleString()}${p.bonus ? ` + 보너스 ${p.bonus.toLocaleString()}` : ""}`,
+                    title: gift
+                      ? `${POINT_NAME} ${p.amount.toLocaleString()} + 선물 ${present.toLocaleString()}`
+                      : `${POINT_NAME} ${p.amount.toLocaleString()}${p.bonus ? ` + 보너스 ${p.bonus.toLocaleString()}` : ""}`,
                     price: p.price,
                     details: [
                       `충전 ${POINT_NAME} ${p.amount.toLocaleString()}개가 바로 들어와요. (유효기간: ${validity.short}, 요청하면 연장)`,
-                      ...(p.bonus > 0 ? [`보너스 ${POINT_NAME} ${p.bonus.toLocaleString()}개를 함께 드려요. (유효기간 없음, 환불 불가)`] : []),
+                      ...(gift
+                        ? [
+                            `${withJosa(gift.title, "로")} 보너스 ${POINT_NAME} ${present.toLocaleString()}개를 더 드려요. (받은 날부터 ${gift.bonusDays}일, 환불 불가)`,
+                            "이 충전에는 상품 보너스가 붙지 않아요. 결제를 모두 환불하면 남은 선물도 사라져요.",
+                          ]
+                        : p.bonus > 0
+                          ? [`보너스 ${POINT_NAME} ${p.bonus.toLocaleString()}개를 함께 드려요. (유효기간 없음, 환불 불가)`]
+                          : []),
                       "결제 후 7일 안에, 사용하지 않은 충전분만 청약철회할 수 있어요.",
                     ],
                   }}

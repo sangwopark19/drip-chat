@@ -7,8 +7,10 @@ import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_REWARD } fr
 import { compactNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { hasBetaCreatorGrant } from "@/lib/beta-creator-crowns";
+import { pendingChargeGift } from "@/lib/coupon-gifts";
 import { getCheckinStatus, getReferralInfo, getSpinStatus } from "@/lib/queries/wallet";
 import { CheckinCard } from "./checkin-card";
+import { ChargeGiftNotice } from "./charge-gift";
 import { CouponForm } from "./coupon-form";
 import { ReferralCard } from "./referral-card";
 import { REFERRAL_CODE_PATTERN, REFERRAL_COOKIE } from "./referral-cookie";
@@ -16,13 +18,15 @@ import { Roulette } from "./roulette";
 import { StoreSection } from "./section";
 
 /** needsVerify: 메일 인증을 쓰는 환경에서 아직 이메일을 인증하지 않아 보상을 받을 수 없음 */
-export async function RewardsTab({ userId, needsVerify }: { userId: string; needsVerify: boolean }) {
-  const [checkin, spin, referral, cookieStore, betaGranted] = await Promise.all([
+/** coupon: 링크의 ?coupon= 값. 쿠폰 칸을 미리 채운다 */
+export async function RewardsTab({ userId, needsVerify, coupon }: { userId: string; needsVerify: boolean; coupon?: string }) {
+  const [checkin, spin, referral, cookieStore, betaGranted, gift] = await Promise.all([
     getCheckinStatus(userId),
     getSpinStatus(userId),
     getReferralInfo(userId),
     cookies(),
     hasBetaCreatorGrant(userId),
+    pendingChargeGift(userId),
   ]);
   const invited = cookieStore.get(REFERRAL_COOKIE)?.value?.toUpperCase() ?? "";
   const pendingCode = REFERRAL_CODE_PATTERN.test(invited) && invited !== referral.code ? invited : "";
@@ -93,7 +97,8 @@ export async function RewardsTab({ userId, needsVerify }: { userId: string; need
         }
         description="이벤트로 받은 쿠폰 코드를 입력해 주세요. 쿠폰은 계정당 한 번만 쓸 수 있어요."
       >
-        <CouponForm />
+        {gift && <ChargeGiftNotice gift={gift} />}
+        <CouponForm initialCode={coupon} />
       </StoreSection>
 
       <StoreSection

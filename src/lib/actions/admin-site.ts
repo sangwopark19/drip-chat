@@ -5,6 +5,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { banners, coupons, homeSections, notices } from "@/db/schema";
+import { COUPON_KINDS } from "@/lib/coupon-gifts";
 import { isSeedImagePath } from "@/lib/seed-images";
 import { normalizeTag } from "@/lib/validation/character";
 import { currentAdmin, firstIssue, NOT_ADMIN } from "./admin-guard";
@@ -214,13 +215,19 @@ const couponSchema = z
       .toUpperCase()
       .regex(/^[A-Z0-9_-]{4,32}$/, "쿠폰 코드는 영문 대문자·숫자·-·_ 4~32자로 입력하세요"),
     title: z.string().trim().min(1, "쿠폰 이름을 입력하세요").max(60, "쿠폰 이름은 60자 이하로 입력하세요"),
-    reward: z.number().int("보상은 정수여야 해요").min(1, "보상은 1 이상이어야 해요").max(10_000_000),
+    kind: z.enum(COUPON_KINDS).default("grant"),
+    reward: z.number().int("보상은 정수여야 해요").min(0).max(10_000_000),
+    maxBonus: z.number().int("최대 선물은 정수여야 해요").min(1, "최대 선물은 1 이상이어야 해요").max(1_000_000).nullable().default(null),
     bonusExpiresDays: z.number().int().min(1, "유효기간은 1일 이상이어야 해요").max(3650).nullable(),
     maxRedemptions: z.number().int().min(1, "최대 사용 수는 1 이상이어야 해요").max(10_000_000).nullable(),
     startsAt: isoDate,
     endsAt: isoDate,
   })
-  .refine((v) => !v.startsAt || !v.endsAt || new Date(v.startsAt) < new Date(v.endsAt), "종료 시각은 시작 시각보다 뒤여야 해요");
+  .refine((v) => !v.startsAt || !v.endsAt || new Date(v.startsAt) < new Date(v.endsAt), "종료 시각은 시작 시각보다 뒤여야 해요")
+  .refine((v) => v.kind !== "grant" || v.reward >= 1, "보상은 1 이상이어야 해요")
+  // 충전 2배는 기간 안의 충전에만 붙으므로 끝나는 때가 있어야 한다.
+  .refine((v) => v.kind !== "charge_double" || Boolean(v.endsAt), "충전 2배 쿠폰은 종료 시각을 넣어야 해요")
+  .transform((v) => (v.kind === "charge_double" ? { ...v, reward: 0 } : { ...v, maxBonus: null }));
 
 export async function createCoupon(input: z.input<typeof couponSchema>): Promise<ActionResult<{ code: string }>> {
   if (!(await currentAdmin())) return fail(NOT_ADMIN);

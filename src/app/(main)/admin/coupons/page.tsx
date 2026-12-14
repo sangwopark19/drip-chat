@@ -9,6 +9,7 @@ import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { setCouponActive } from "@/lib/actions/admin-site";
 import { POINT_NAME } from "@/lib/config";
+import { chargeGiftStats } from "@/lib/coupon-gifts";
 import { adminCoupons, parsePage } from "@/lib/queries/admin";
 import { requireAdmin } from "@/lib/session";
 
@@ -17,7 +18,7 @@ export const metadata: Metadata = { title: "쿠폰 관리" };
 export default function AdminCouponsPage(props: PageProps<"/admin/coupons">) {
   return (
     <>
-      <AdminHeader title="쿠폰" description={`코드를 입력하면 보너스 ${POINT_NAME}을 주는 쿠폰을 만들고 사용 현황을 봐요.`} action={<CouponCreator />} />
+      <AdminHeader title="쿠폰" description={`코드를 입력하면 보너스 ${POINT_NAME}을 주거나, 다음 충전에 충전한 만큼 더 주는 쿠폰을 만들고 사용 현황을 봐요.`} action={<CouponCreator />} />
       <Suspense fallback={<AdminSkeleton rows={2} />}>
         <CouponList searchParams={props.searchParams} />
       </Suspense>
@@ -29,6 +30,7 @@ async function CouponList({ searchParams }: { searchParams: PageProps<"/admin/co
   await requireAdmin();
   const page = parsePage((await searchParams).page);
   const { items, hasNext, recent } = await adminCoupons(page);
+  const gifts = await chargeGiftStats(items.filter((c) => c.kind === "charge_double").map((c) => c.code));
 
   return (
     <>
@@ -53,12 +55,15 @@ async function CouponList({ searchParams }: { searchParams: PageProps<"/admin/co
                   <TableRow key={c.code}>
                     <TableCell className="px-4">
                       <div className="flex flex-col">
-                        <code className="font-mono text-sm font-semibold">{c.code}</code>
+                        <span className="flex items-center gap-1.5">
+                          <code className="font-mono text-sm font-semibold">{c.code}</code>
+                          {c.kind === "charge_double" && <Pill tone="primary">충전 2배</Pill>}
+                        </span>
                         <span className="text-xs text-muted-foreground">{c.title}</span>
                       </div>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {num(c.reward)}
+                      {c.kind === "charge_double" ? (c.maxBonus === null ? "충전한 만큼" : `최대 ${num(c.maxBonus)}`) : num(c.reward)}
                       <span className="block text-[11px] text-muted-foreground">
                         {c.bonusExpiresDays ? `${c.bonusExpiresDays}일 유효` : "만료 없음"}
                       </span>
@@ -70,6 +75,11 @@ async function CouponList({ searchParams }: { searchParams: PageProps<"/admin/co
                           <span className="text-muted-foreground"> / {c.maxRedemptions === null ? "무제한" : num(c.maxRedemptions)}</span>
                         </span>
                         {c.maxRedemptions !== null && <Progress value={Math.min(100, (c.redeemedCount / c.maxRedemptions) * 100)} className="h-1.5" />}
+                        {c.kind === "charge_double" && (
+                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                            등록 {num(c.redeemedCount)}, 충전에 씀 {num(gifts.get(c.code)?.used ?? 0)}, 더 준 {POINT_NAME} {num(gifts.get(c.code)?.bonus ?? 0)}
+                          </span>
+                        )}
                       </div>
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
