@@ -1,0 +1,261 @@
+/*
+ * 이벤트 목록(/events)과 이벤트 페이지(/events/[slug])의 내용.
+ * 이벤트마다 기간, 안내 글, 버튼, 계정당 한 번 받는 혜택(reward)을 둔다. 혜택 지급은 lib/event-rewards.ts.
+ * 문구는 기획 저장소의 승인된 공지 문안을 옮긴다(drip-chat-planning 30_planning/36_크리스마스_신년_캠페인/sns_문안.md).
+ * 크라운·쿠폰·돈 같은 혜택은 로그인한 계정만 받는다. 안내 페이지는 누구나 본다.
+ */
+
+/** 한국 시각 날짜·시각을 Date로 ("2026-12-31T23:59:59") */
+export function kst(local: string) {
+  return new Date(`${local}+09:00`);
+}
+
+export type EventAudience = "작가" | "이용자" | "모두";
+
+export type EventBlock = { heading: string; lines: readonly string[] };
+
+export type EventAction = {
+  href: string;
+  label: string;
+  primary?: boolean;
+  /** 이 시각이 지나면 버튼을 숨긴다 */
+  until?: Date;
+};
+
+export type EventReward = {
+  /** 바꾸지 않는다. 거래 설명 앞머리(label)와 함께 받은 사람을 찾는 열쇠다 */
+  id: string;
+  /** 거래 설명 앞머리. 크라운 내역에 그대로 보인다 */
+  label: string;
+  amount: number;
+  /** dev: 내 캐릭터 시험 대화와 AI 이미지에만 쓴다(후원·정산 불가). bonus: 보너스 크라운 */
+  kind: "dev" | "bonus";
+  expiresAt: Date;
+  opensAt: Date;
+  closesAt: Date;
+  /** 받을 수 있는 계정 수. 차면 닫힌다 */
+  cap: number;
+  question: string;
+  choices: readonly { value: string; label: string }[];
+  /** 혜택 카드 안의 설명 줄 */
+  notes: readonly string[];
+  done: { message: string; action: EventAction; hint?: string };
+  notify: { title: string; body: string; href: string };
+};
+
+export type SiteEvent = {
+  slug: string;
+  title: string;
+  summary: string;
+  audience: EventAudience;
+  image: { src: string; alt: string; width: number; height: number };
+  /** 목록과 페이지에 나타나는 때. 공개 전 이벤트를 미리 드러내지 않는다 */
+  listedFrom: Date;
+  startsAt: Date;
+  endsAt: Date;
+  periodLabel: string;
+  /** 시각이 지나면 맨 위에 띄우는 안내. 가장 늦은 것 하나만 보인다 */
+  updates?: readonly { from: Date; text: string }[];
+  blocks: readonly EventBlock[];
+  actions: readonly EventAction[];
+  reward?: EventReward;
+};
+
+const CHRISTMAS_TAG = "크리스마스공모전";
+
+export const EVENTS: readonly SiteEvent[] = [
+  {
+    slug: "christmas",
+    title: "크리스마스 공모전",
+    summary: "크리스마스를 배경으로 한 이야기를 두 부문으로 받아요. 총상금 100만 원",
+    audience: "작가",
+    image: { src: "/images/events/christmas-contest.jpg", alt: "크리스마스 공모전, 총상금 100만 원", width: 1200, height: 675 },
+    listedFrom: kst("2026-12-11T00:00:00"),
+    startsAt: kst("2026-12-11T00:00:00"),
+    endsAt: kst("2027-01-10T23:59:59"),
+    periodLabel: "12월 31일(목)까지 · 발표 1월 10일(일)",
+    updates: [
+      { from: kst("2026-12-25T00:00:00"), text: "크리스마스 이야기 더하기는 마감됐어요. 크리스마스 신작은 12월 31일까지 받아요." },
+      { from: kst("2027-01-01T00:00:00"), text: "응모가 끝났어요. 1월 10일에 발표해요." },
+      { from: kst("2027-01-10T00:00:00"), text: "수상작을 발표했어요. 공지사항에서 확인해 주세요." },
+    ],
+    blocks: [
+      {
+        heading: "크리스마스 신작",
+        lines: [
+          "크리스마스가 이야기 안에서 뜻을 갖는 새 캐릭터",
+          "기간: 12월 14일(월) ~ 31일(목) 공개",
+          `응모: '기타 설정 및 등록' 탭에서 아른 온리를 켜고, 해시태그 등록에 ${CHRISTMAS_TAG} 입력`,
+          "상금: 대상 25만 원 1편, 최우수상 15만 원 2편, 우수상 5만 원 5편",
+        ],
+      },
+      {
+        heading: "크리스마스 이야기 더하기",
+        lines: [
+          "공개 중인 캐릭터에 크리스마스 시작 상황 추가",
+          "기간: 12월 24일(목)까지 등록",
+          `응모: '시작 상황' 탭에서 추가 설정을 만들고, '수정 및 등록' 탭의 해시태그 등록에 ${CHRISTMAS_TAG} 입력`,
+          "상금: 우수상 5만 원 4편",
+        ],
+      },
+      {
+        heading: "참여만 해도",
+        lines: [
+          "12월 20일부터 1월 10일까지 홈 화면 크리스마스 기획전에 올라가요",
+          "크리스마스 신작은 홈 '신작 부스트'에 14일 동안 올라가요",
+          // 작품 지원금 줄은 지원금 공지(기획 33 §13.1)가 나간 뒤에 더한다.
+          "조건에 맞게 참여하신 작가님께 올리브영 1만 원 상품권을 드려요(한 분께 한 번)",
+        ],
+      },
+      {
+        heading: "이렇게 골라요",
+        lines: [
+          "인물이 무엇을 원하고 무엇이 그것을 막는지 읽히는가",
+          "첫 장면이 결론이 아니라 긴장에서 시작하는가",
+          "대화가 끝난 뒤 다시 말하고 싶은 장면이 남는가",
+          "크리스마스가 배경에 머물지 않고 이야기 안에서 뜻을 갖는가",
+        ],
+      },
+      {
+        heading: "발표: 1월 10일(일)",
+        lines: [
+          "수상작은 1월 첫 '아른이 고른 이야기'로 소개하고 홈 배너에 올려요.",
+          "상금은 수상하신 분께만 계좌를 따로 여쭤 1월 중에 보내 드려요.",
+          "올리브영 상품권은 발표 뒤 받으실 휴대폰 번호를 여쭤 모바일 상품권으로 보내 드려요.",
+        ],
+      },
+      {
+        heading: "알아 두세요",
+        lines: [
+          "심사와 기획전은 일반 수위 장면으로 해요. 성인 수위 장면을 함께 두셔도 돼요.",
+          "부문마다 한 분 두 편까지예요.",
+          "캐럴 가사나 다른 작품의 캐릭터와 장면은 쓸 수 없어요.",
+          "공개 중인 캐릭터를 고쳐 등록하면 심사가 끝날 때까지 다른 분께 보이지 않아요. 공모전 참여 캐릭터는 하루 안에 심사해요.",
+          "참여하시면 공식 SNS에서 캐릭터 이미지와 장면을 소개하는 데 동의하신 것으로 봐요. 원하지 않으시면 고객센터로 알려 주세요.",
+          "응모작의 저작권은 작가님께 있어요.",
+        ],
+      },
+    ],
+    actions: [
+      { href: "/character/new", label: "크리스마스 캐릭터 만들기", primary: true, until: kst("2026-12-31T23:59:59") },
+      { href: `/tags/${encodeURIComponent(CHRISTMAS_TAG)}`, label: "크리스마스 기획전 보기" },
+    ],
+    reward: {
+      id: "christmas-2026-credit",
+      label: "크리스마스 공모전 제작 크레딧",
+      amount: 10_000,
+      kind: "dev",
+      expiresAt: kst("2027-01-10T23:59:59"),
+      opensAt: kst("2026-12-11T00:00:00"),
+      closesAt: kst("2026-12-31T23:59:59"),
+      cap: 100,
+      question: "어느 부문에 내실 건가요?",
+      choices: [
+        { value: "new", label: "크리스마스 신작" },
+        { value: "addon", label: "크리스마스 이야기 더하기" },
+        { value: "both", label: "둘 다" },
+      ],
+      notes: [
+        "내 캐릭터와 시험 대화, AI 이미지 만들기에 쓸 수 있어요. 후원과 정산에는 쓸 수 없어요.",
+        "1월 10일까지 쓸 수 있고, 한 분께 한 번 드려요.",
+      ],
+      done: {
+        message: "제작 크레딧 10,000크라운을 받았어요. 1월 10일까지 쓸 수 있어요.",
+        action: { href: "/character/new", label: "크리스마스 캐릭터 만들기", primary: true },
+        hint: `올리실 때 해시태그에 ${CHRISTMAS_TAG}를 꼭 넣어 주세요.`,
+      },
+      notify: {
+        title: "제작 크레딧 10,000크라운이 들어왔어요",
+        body: "1월 10일까지 내 캐릭터를 만들고 시험할 때 쓸 수 있어요.",
+        href: "/events/christmas",
+      },
+    },
+  },
+  {
+    slug: "christmas-gift",
+    title: "아른이 준비한 크리스마스 선물",
+    summary: "쿠폰 코드 AREUNXMAS를 등록하고 충전하시면, 충전하신 만큼 크라운을 한 번 더 드려요.",
+    audience: "이용자",
+    image: { src: "/images/events/christmas-gift.jpg", alt: "아른이 준비한 크리스마스 선물, 충전 2배 쿠폰", width: 1200, height: 675 },
+    listedFrom: kst("2026-12-24T00:00:00"),
+    startsAt: kst("2026-12-24T00:00:00"),
+    endsAt: kst("2027-01-03T23:59:59"),
+    periodLabel: "12월 24일(목) ~ 1월 3일(일)",
+    blocks: [
+      {
+        heading: "충전 2배 쿠폰",
+        lines: [
+          "쿠폰 코드 AREUNXMAS를 등록하고 충전하시면, 충전하신 만큼 크라운을 한 번 더 드려요.",
+          "예를 들어 1만 원을 충전하시면 2만 크라운이 들어와요.",
+        ],
+      },
+      {
+        heading: "알아 두세요",
+        lines: [
+          "'크라운 충전'의 '리워드' 탭, '쿠폰 등록'에서 입력한 뒤 충전해 주세요.",
+          "모든 충전 상품에 쓸 수 있어요. 더 드리는 크라운은 5만까지예요.",
+          "상품에 붙은 보너스 대신 2배로 드려요.",
+          "이메일 인증을 마친 계정에서 한 번 쓸 수 있어요.",
+          "더 드린 크라운은 30일 동안 쓸 수 있어요. 결제를 모두 취소하시면 더 드린 크라운 가운데 남은 만큼은 돌려받아요.",
+        ],
+      },
+    ],
+    actions: [
+      { href: "/store?tab=rewards", label: "쿠폰 등록하러 가기", primary: true, until: kst("2027-01-03T23:59:59") },
+      { href: `/tags/${encodeURIComponent(CHRISTMAS_TAG)}`, label: "크리스마스 기획전 보기" },
+    ],
+  },
+];
+
+export type EventPhase = "upcoming" | "open" | "ended";
+
+export function eventPhase(event: SiteEvent, now: Date): EventPhase {
+  if (now < event.startsAt) return "upcoming";
+  if (now > event.endsAt) return "ended";
+  return "open";
+}
+
+export function rewardPhase(reward: EventReward, now: Date): EventPhase {
+  if (now < reward.opensAt) return "upcoming";
+  if (now > reward.closesAt) return "ended";
+  return "open";
+}
+
+/** 목록: 지금 보이는 이벤트를 진행 중, 곧 열림, 끝남 순으로. 같은 묶음 안에서는 늦게 시작한 것이 먼저 */
+export function listedEvents(now: Date, events: readonly SiteEvent[] = EVENTS) {
+  const order: Record<EventPhase, number> = { open: 0, upcoming: 1, ended: 2 };
+  return events
+    .filter((e) => now >= e.listedFrom)
+    .map((e) => ({ event: e, phase: eventPhase(e, now) }))
+    .sort((a, b) => order[a.phase] - order[b.phase] || b.event.startsAt.getTime() - a.event.startsAt.getTime());
+}
+
+/** 페이지: 아직 목록에 오르지 않은 이벤트는 없는 것으로 본다 */
+export function findEvent(slug: string, now: Date, events: readonly SiteEvent[] = EVENTS) {
+  const event = events.find((e) => e.slug === slug);
+  return event && now >= event.listedFrom ? event : null;
+}
+
+export function currentUpdate(event: SiteEvent, now: Date) {
+  return [...(event.updates ?? [])].filter((u) => now >= u.from).sort((a, b) => b.from.getTime() - a.from.getTime())[0]?.text ?? null;
+}
+
+export function visibleActions(event: SiteEvent, now: Date) {
+  return event.actions.filter((a) => !a.until || now <= a.until);
+}
+
+/** 거래 설명. 크라운 내역에 보이고, 받은 사람을 찾을 때 앞머리로 쓴다 */
+export function rewardDescription(reward: EventReward, choice: string) {
+  const picked = reward.choices.find((c) => c.value === choice)?.label;
+  const kind = reward.kind === "dev" ? "개발용" : "보너스";
+  return `${reward.label} (${kind}${picked ? `, ${picked}` : ""})`;
+}
+
+/** 위 설명에서 고른 항목 이름을 되찾는다 (관리자 명단) */
+export function choiceFromDescription(reward: EventReward, description: string) {
+  return reward.choices.find((c) => description.includes(`, ${c.label})`))?.label ?? null;
+}
+
+export function rewardsOf(events: readonly SiteEvent[] = EVENTS) {
+  return events.flatMap((e) => (e.reward ? [{ event: e, reward: e.reward }] : []));
+}

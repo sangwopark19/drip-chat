@@ -38,7 +38,9 @@ export type PointTxType =
   | "image"
   | "tts"
   | "pass"
-  | "event";
+  | "event"
+  /** 이벤트 페이지에서 계정당 한 번 받는 혜택 (lib/events.ts, lib/event-rewards.ts) */
+  | "event_reward";
 
 export type LotKind = "paid" | "bonus" | "dev";
 
@@ -65,15 +67,18 @@ export type GrantOptions = {
   kind?: LotKind;
   /** bonus 유효기간(일). null이면 만료 없음. 기본값: 출석·룰렛 등 이벤트 보너스 기간 */
   expiresInDays?: number | null;
+  /** 정해진 시각에 끝나는 혜택(이벤트 크레딧 등). 있으면 expiresInDays보다 먼저 쓴다. 유료 크라운에는 쓰지 않는다 */
+  expiresAt?: Date;
   /** 캐릭터 대화와 관련된 거래면 그 캐릭터 (정산 기준) */
   characterId?: string | null;
 };
 
 const DAY_MS = 86_400_000;
 
-function expiry(kind: LotKind, days: number | null | undefined) {
+function expiry(kind: LotKind, days: number | null | undefined, at?: Date) {
   // 유료 크라운은 지급 경로(결제·자동 충전·운영자 지급·사용 취소로 새로 만든 묶음)와 관계없이 만든 날부터 약관의 유효기간을 따른다.
   if (kind === "paid") return paidExpiresAt(new Date());
+  if (at) return at;
   if (days === null) return null;
   return new Date(Date.now() + (days ?? EVENT_BONUS_DAYS) * DAY_MS);
 }
@@ -104,7 +109,7 @@ export async function grantPoints(
       source: type,
       orderId: opts.orderId,
       rewardOrderId: opts.rewardOrderId,
-      expiresAt: expiry(kind, opts.expiresInDays),
+      expiresAt: expiry(kind, opts.expiresInDays, opts.expiresAt),
     });
     await tx.insert(pointTransactions).values({
       userId,
