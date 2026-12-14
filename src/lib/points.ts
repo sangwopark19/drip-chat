@@ -358,11 +358,11 @@ export async function refundPoints(
       await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
       const lotIds = lots.map((l) => l.id);
       const sources = await tx
-        .select({ id: pointLots.id, kind: pointLots.kind, order: orders })
+        .select({ id: pointLots.id, kind: pointLots.kind, rewardOrderId: pointLots.rewardOrderId, order: orders })
         .from(pointLots)
-        .leftJoin(orders, eq(orders.id, pointLots.orderId))
+        .leftJoin(orders, eq(orders.id, sql`coalesce(${pointLots.orderId}, ${pointLots.rewardOrderId})`))
         .where(and(inArray(pointLots.id, lotIds), eq(pointLots.userId, userId)));
-      const orderIds = [...new Set(sources.flatMap((s) => (s.order ? [s.order.id] : [])))];
+      const orderIds = [...new Set(sources.flatMap((s) => (s.order && !s.rewardOrderId ? [s.order.id] : [])))];
       const pending = orderIds.length
         ? await tx
             .select()
@@ -382,10 +382,11 @@ export async function refundPoints(
         if (!source) continue;
         const kind = source.kind;
         const order = source.order;
-        const request = order && pending.find((r) => r.orderId === order.id);
+        // 쿠폰·초대 보상은 전액 환불 완료 때만 회수한다. 처리 중에 복구한 몫도 완료 시 revokeOrderRewards가 회수한다.
+        const request = !source.rewardOrderId && order && pending.find((r) => r.orderId === order.id);
         // 결제 환불이 끝났거나(전액 취소·보너스 회수) 끝나면 회수될 몫(전액 환불·보너스)은 지갑에 돌려주지 않는다.
         // 결과 확인 중이면 그 환불 요청에 묶어 두고, 환불이 거절되면 보류 해제 때 함께 돌려준다.
-        const reclaimed = !!order && (order.status === "canceled" || (order.refundedAmount > 0 && kind === "bonus"));
+        const reclaimed = !!order && (order.status === "canceled" || (!source.rewardOrderId && order.refundedAmount > 0 && kind === "bonus"));
         const held = !!order && !!request && (request.previousAmount + request.amount === order.amount || kind === "bonus");
         if (order && (reclaimed || held)) {
           withheldOrders.add(order.orderName);

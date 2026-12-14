@@ -1,15 +1,19 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { redeemCoupon } from "@/lib/actions/rewards";
 import { POINT_NAME } from "@/lib/config";
+import { withJosa } from "@/lib/josa";
 
-export function CouponForm() {
-  const [code, setCode] = useState("");
+/** initialCode: 배너, 공지 링크의 ?coupon=CODE 로 미리 채운다. 등록은 사람이 누른다 */
+export function CouponForm({ initialCode = "" }: { initialCode?: string }) {
+  const router = useRouter();
+  const [code, setCode] = useState(initialCode.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 32));
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -21,9 +25,18 @@ export function CouponForm() {
       if (!result.ok) return void setError(result.error);
       setError(null);
       setCode("");
-      const { title, reward, expiresDays } = result.data;
-      toast.success(`'${title}' 쿠폰으로 ${reward.toLocaleString()}${POINT_NAME}을 받았어요`, {
-        description: expiresDays ? `받은 날부터 ${expiresDays}일 동안 쓸 수 있어요.` : "유효기간 없이 쓸 수 있어요.",
+      const data = result.data;
+      if (data.kind === "charge_double") {
+        const max = data.maxBonus ? `(최대 ${data.maxBonus.toLocaleString()}${POINT_NAME})` : "";
+        toast.success(`${withJosa(data.title, "을")} 받았어요`, {
+          description: `${data.until ? `${data.until}까지 ` : ""}충전하면 충전한 만큼 더 드려요${max}.`,
+          action: { label: "충전하러 가기", onClick: () => router.push("/store") },
+          duration: 10_000,
+        });
+        return;
+      }
+      toast.success(`'${data.title}' 쿠폰으로 ${data.reward.toLocaleString()}${POINT_NAME}을 받았어요`, {
+        description: data.expiresDays ? `받은 날부터 ${data.expiresDays}일 동안 쓸 수 있어요.` : "유효기간 없이 쓸 수 있어요.",
       });
     });
   }

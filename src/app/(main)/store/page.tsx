@@ -58,8 +58,11 @@ function pick(value: string | string[] | undefined) {
 
 async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
   const sp = await searchParams;
-  const tab = parseStoreTab(pick(sp.tab));
-  const me = await requireUser(tab === "charge" ? "/store" : `/store?tab=${tab}`);
+  // 쿠폰 링크(?coupon=CODE)는 리워드 탭으로 연다. 예전 안내의 tab=reward도 받는다.
+  const rawTab = pick(sp.tab) === "reward" ? "rewards" : (pick(sp.tab) ?? (pick(sp.coupon) ? "rewards" : undefined));
+  const tab = parseStoreTab(rawTab);
+  const coupon = pick(sp.coupon)?.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 32);
+  const me = await requireUser(tab === "charge" ? "/store" : `/store?tab=${tab}${coupon ? `&coupon=${coupon}` : ""}`);
   return (
     <div className={GRID}>
       <div className={ASIDE}>
@@ -92,7 +95,7 @@ function TabBody({
     case "pass":
       return <PassTab userId={userId} />;
     case "rewards":
-      return <RewardsTab userId={userId} needsVerify={needsVerify} />;
+      return <RewardsTab userId={userId} needsVerify={needsVerify} coupon={pick(sp.coupon)} />;
     case "history":
       return <HistoryTab userId={userId} view={pick(sp.view)} filter={pick(sp.f)} />;
     default:

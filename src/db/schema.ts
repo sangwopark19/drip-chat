@@ -1186,7 +1186,7 @@ export const pointLots = pgTable(
     remaining: integer("remaining").notNull(),
     source: text("source").notNull().default(""),
     orderId: text("order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
-    /** 이 결제로 준 보상(친구 초대 첫 결제 보상)의 주문. 그 주문을 전액 환불하면 남은 만큼 회수한다. order_id와 달리 그 주문의 환불 묶음에는 넣지 않는다 */
+    /** 이 결제로 준 보상(친구 초대·충전 2배 선물)의 주문. 그 주문을 전액 환불하면 남은 만큼 회수한다. order_id와 달리 그 주문의 환불 묶음에는 넣지 않는다 */
     rewardOrderId: text("reward_order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
     /** 유효기간이 끝나는 때. 유료(paid)는 충전한 날부터 1년(lib/paid-expiry.ts), 보너스는 지급할 때 정한 기간, 없으면 만료 없음 */
     expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }),
@@ -1239,8 +1239,16 @@ export const coupons = pgTable("coupons", {
   /** 대문자 쿠폰 코드 */
   code: text("code").primaryKey(),
   title: text("title").notNull(),
+  /**
+   * grant: 등록하면 reward만큼 보너스를 바로 준다.
+   * charge_double: 등록만 하고, 기간 안의 첫 충전에 기본 크라운만큼(maxBonus까지) 보너스를 더 준다(lib/coupon-gifts.ts).
+   */
+  kind: text("kind").notNull().default("grant"),
+  /** grant: 주는 보너스. charge_double: 쓰지 않는다(0) */
   reward: integer("reward").notNull(),
-  /** 지급한 보너스 드립 유효기간(일). 없으면 만료 없음 */
+  /** charge_double: 한 번에 더 주는 보너스 상한 */
+  maxBonus: integer("max_bonus"),
+  /** 보너스 크라운 유효기간(일). 비우면 일반 지급은 만료 없음, 충전 2배는 30일 */
   bonusExpiresDays: integer("bonus_expires_days"),
   maxRedemptions: integer("max_redemptions"),
   redeemedCount: integer("redeemed_count").notNull().default(0),
@@ -1260,8 +1268,13 @@ export const couponRedemptions = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+    /** charge_double: 선물을 붙인 충전. 비어 있으면 등록만 하고 아직 쓰지 않았다 */
+    usedAt: timestamp("used_at", { withTimezone: true, precision: 3 }),
+    orderId: text("order_id").references(() => orders.id, { onDelete: "set null" }),
+    /** charge_double: 더 준 보너스 */
+    bonus: integer("bonus").notNull().default(0),
   },
-  (t) => [primaryKey({ columns: [t.code, t.userId] })],
+  (t) => [primaryKey({ columns: [t.code, t.userId] }), index("coupon_redemptions_user_idx").on(t.userId, t.usedAt)],
 ).enableRLS();
 
 /**

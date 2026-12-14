@@ -8,6 +8,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
 import { checkIns, couponRedemptions, coupons, referrals, spins, user } from "@/db/schema";
+import { CHARGE_GIFT_DEFAULT_DAYS, kstMonthDay } from "@/lib/coupon-gifts";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { checkBadges } from "@/lib/badges";
 import { clubCheckinBonus, touchActivity, welcomeBackMultiplier } from "@/lib/club";
@@ -165,7 +166,12 @@ const couponSchema = z
 
 class CouponError extends Error {}
 
-export async function redeemCoupon(rawCode: string): Promise<ActionResult<{ title: string; reward: number; balance: number; expiresDays: number | null }>> {
+export type RedeemedCoupon =
+  | { kind: "grant"; title: string; reward: number; balance: number; expiresDays: number | null }
+  /** 충전 2배: 등록만 했고, until까지 충전하면 maxBonus까지 더 준다 */
+  | { kind: "charge_double"; title: string; maxBonus: number | null; until: string | null; expiresDays: number };
+
+export async function redeemCoupon(rawCode: string): Promise<ActionResult<RedeemedCoupon>> {
   const auth = await rewardUser();
   if (!auth.current) return fail(auth.error);
   const { current } = auth;
@@ -185,10 +191,15 @@ export async function redeemCoupon(rawCode: string): Promise<ActionResult<{ titl
     return fail(`${from}부터 사용할 수 있는 쿠폰이에요`);
   }
   if (coupon.endsAt && coupon.endsAt <= now) return fail("사용 기간이 끝난 쿠폰이에요");
+  const double = coupon.kind === "charge_double";
+  const until = double && coupon.endsAt ? kstMonthDay(new Date(coupon.endsAt.getTime() - 1)) : null;
   const [mine] = await db
-    .select({ code: couponRedemptions.code })
+    .select({ code: couponRedemptions.code, usedAt: couponRedemptions.usedAt })
     .from(couponRedemptions)
     .where(and(eq(couponRedemptions.code, code), eq(couponRedemptions.userId, current.id)));
+  if (mine && double) {
+    return fail(mine.usedAt ? "이미 받은 선물이에요. 한 계정에 한 번 받을 수 있어요." : `이미 등록한 쿠폰이에요. ${until ? `${until}까지 ` : ""}충전하면 선물이 함께 들어와요.`);
+  }
   if (mine) return fail("이미 등록한 쿠폰이에요");
   if (coupon.maxRedemptions !== null && coupon.redeemedCount >= coupon.maxRedemptions) return fail("준비된 수량이 모두 소진된 쿠폰이에요");
 
@@ -222,13 +233,19 @@ export async function redeemCoupon(rawCode: string): Promise<ActionResult<{ titl
     return fail("쿠폰을 등록하지 못했어요. 잠시 후 다시 시도해 주세요");
   }
 
+  // 충전 2배는 등록만 한다. 선물은 다음 충전이 확정될 때 붙는다(lib/coupon-gifts.ts).
+  if (double) {
+    refresh();
+    return ok({ kind: "charge_double", title: coupon.title, maxBonus: coupon.maxBonus, until, expiresDays: coupon.bonusExpiresDays ?? CHARGE_GIFT_DEFAULT_DAYS });
+  }
+
   try {
     const balance = await grantPoints(current.id, coupon.reward, "coupon", `쿠폰 '${coupon.title}'`, {
       kind: "bonus",
       expiresInDays: coupon.bonusExpiresDays ?? null,
     });
     refresh();
-    return ok({ title: coupon.title, reward: coupon.reward, balance, expiresDays: coupon.bonusExpiresDays });
+    return ok({ kind: "grant", title: coupon.title, reward: coupon.reward, balance, expiresDays: coupon.bonusExpiresDays });
   } catch (err) {
     console.error("[coupon:grant]", err);
     // 지급에 실패하면 등록을 되돌려 다시 시도할 수 있게 한다.
