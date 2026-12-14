@@ -133,6 +133,11 @@ export type SpeakerRoster = readonly { name: string; aliases?: readonly string[]
 
 const PLAYER_NAMES = ["이용자", "사용자", "유저", "user"];
 
+export function isPlayerSpeaker(speaker: string, userName?: string) {
+  const key = castKey(speaker);
+  return PLAYER_NAMES.includes(key) || (!!userName && key === castKey(userName));
+}
+
 /** 대화방의 명단은 인물 카드가 없어도 캐릭터·페르소나·고정 이용자 표식을 포함한다. */
 export function chatRoster(cast: SpeakerRoster | null | undefined, mainName: string, userName: string): SpeakerRoster {
   return [...speakerRoster(cast, mainName), { name: userName, aliases: PLAYER_NAMES }];
@@ -461,9 +466,9 @@ export function speakerTranscript(
  * 인물 카드가 있는 작품의 답변 글을 모델·요약에 넘길 글로: 화자 표시를 `공식 이름: ` 으로 바꾼다.
  * 카드가 없는 작품도 대화방 이름이 있으면 화자 표시를 처리한다.
  */
-export function castNamedText(text: string, cast: readonly Named[] | null | undefined, mainName?: string | null) {
+export function castNamedText(text: string, cast: readonly Named[] | null | undefined, mainName?: string | null, userName = "") {
   if (!cast?.length && !mainName) return text;
-  return speakerMarkersToNames(text, (name) => findCastMember(cast ?? [], name)?.name ?? name.trim(), chatRoster(cast, mainName ?? "", ""));
+  return speakerMarkersToNames(text, (name) => findCastMember(cast ?? [], name)?.name ?? name.trim(), chatRoster(cast, mainName ?? "", userName));
 }
 
 export type ResolvedSpeaker = {
@@ -495,17 +500,29 @@ export function resolveCastSpeaker(speaker: string, cast: SpeakerCast, images: S
  * 대화 화면의 화자 찾기: 캐릭터 본인 이름이면 null(본인 말풍선: 감정 얼굴), 인물 카드면 그 인물, 명단에 없는 조연은 이름만.
  * 같은 이름을 여러 번 찾으므로 결과를 기억한다.
  */
-export function speakerResolver(input: { mainName: string; cast: SpeakerCast; images: SpeakerImages; userName?: string }) {
+export function speakerResolver(input: { mainName: string; cast: SpeakerCast; images: SpeakerImages; userName?: string; authored?: boolean }) {
   const main = castKey(input.mainName);
   const memo = new Map<string, ResolvedSpeaker | null>();
   return (speaker: string): ResolvedSpeaker | null => {
     const key = castKey(speaker);
     if (!memo.has(key)) {
-      const player = input.userName && (key === castKey(input.userName) || PLAYER_NAMES.includes(key));
+      // 제작자가 쓴 고정 인물 이름은 독자의 계정명·페르소나가 같더라도 바뀌지 않는다.
+      const namedActor = input.authored && (key === main || findCastMember(input.cast, speaker));
+      const player = !namedActor && input.userName && isPlayerSpeaker(speaker, input.userName);
       // 동명이면 캐릭터 얼굴로 단정하지 않는다. 고정 표식은 페르소나 이름이 바뀐 뒤에도 읽힌다.
       if (player) memo.set(key, { player: true, name: "이용자 역" });
       else memo.set(key, !key || key === main ? null : resolveCastSpeaker(speaker, input.cast, input.images));
     }
     return memo.get(key)!;
+  };
+}
+
+/** 화자 명단과 같은 정보로 AI 답변과 제작자가 쓴 첫 장면을 구분해서 읽는다. */
+export function chatSpeakers(mainName: string, userName: string, cast: SpeakerCast, images: SpeakerImages) {
+  const input = { mainName, userName, cast, images };
+  return {
+    speakers: chatRoster(cast, mainName, userName),
+    resolveSpeaker: speakerResolver(input),
+    resolveOpening: speakerResolver({ ...input, authored: true }),
   };
 }

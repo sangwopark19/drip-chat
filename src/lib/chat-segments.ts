@@ -185,15 +185,20 @@ function segmentParagraph(ps: Piece[], mode: Mode, streaming: boolean, out: Chat
    */
   // 같은 장면에 따옴표 대사와 @이름@만 쓴 대사가 섞여도 표시를 잃지 않는다.
   let runSpeaker = line?.current;
-  const flush = () => {
+  const flush = (nextMarker = false) => {
     const runMode = source && runSpeaker ? "dialogue" : source === "situation" ? "narration" : mode;
-    pushRun(run, runMode, out, runSpeaker);
+    const spoke = pushRun(run, runMode, out, runSpeaker, source === "assistant");
+    // 따옴표 없는 첫 대사도 표시 하나를 소비한다. 방금 읽은 다음 표시는 보존한다.
+    if (source === "assistant" && spoke && !nextMarker) {
+      line?.interrupt();
+      runSpeaker = undefined;
+    }
     run.length = 0;
   };
   // 채팅식 답변은 화자가 바뀌는 자리에서 묶음을 끊는다 (소설식은 대사가 따로 조각이라 끊을 필요가 없다).
-  const follow = () => {
-    if (!line || (!source && mode !== "dialogue") || line.current === runSpeaker) return;
-    flush();
+  const follow = (marked = false) => {
+    if (!line || (!source && mode !== "dialogue") || (line.current === runSpeaker && !(marked && source === "assistant"))) return;
+    flush(marked);
     runSpeaker = line.current;
   };
   for (const p of ps) {
@@ -239,11 +244,11 @@ function segmentParagraph(ps: Piece[], mode: Mode, streaming: boolean, out: Chat
 }
 
 /** 문단의 글 노드를 화자 표시·줄바꿈 단위로 읽어 묶음에 붙인다. 표시 글자는 붙이지 않는다 */
-function readText(text: string, run: MdInline[], line: SpeakerLine, follow: () => void) {
+function readText(text: string, run: MdInline[], line: SpeakerLine, follow: (marked?: boolean) => void) {
   for (const token of splitSpeakerMarks(text)) {
     if (typeof token !== "string") {
       line.mark(token.speaker);
-      follow();
+      follow(true);
       continue;
     }
     token.split("\n").forEach((part, i) => {
@@ -335,7 +340,7 @@ function dialogueSegment(node: MdInline, streaming: boolean): DialogueSegment | 
  * 대사 사이 글 묶음을 조각으로. 소설식(따옴표 대사가 있는 답변)이면 통째로 지문,
  * 채팅식(따옴표 없이 *지문*만 있는 답변)이면 *지문* 은 지문, 표시 없는 글은 대사 말풍선이 된다.
  */
-function pushRun(run: MdInline[], mode: Mode, out: ChatSegment[], speaker?: string) {
+function pushRun(run: MdInline[], mode: Mode, out: ChatSegment[], speaker?: string, single = false) {
   if (mode === "narration") {
     const children = trimInlines(run);
     if (children.length) out.push({ type: "narration", children });
@@ -350,13 +355,19 @@ function pushRun(run: MdInline[], mode: Mode, out: ChatSegment[], speaker?: stri
     if (last && last.narration === narration) last.nodes.push(node);
     else groups.push({ narration, nodes: [node] });
   }
+  let spoke = false;
   for (const g of groups) {
     const children = trimInlines(g.nodes);
     if (!children.length) continue;
     out.push(
       g.narration ? { type: "narration", children } : { type: "dialogue", children, quoted: false, open: false, ...(speaker ? { speaker } : {}) },
     );
+    if (!g.narration) {
+      spoke = true;
+      if (single) speaker = undefined;
+    }
   }
+  return spoke;
 }
 
 /** 앞뒤 공백 글을 다듬은 새 배열 (파서 노드는 건드리지 않는다). 글자가 하나도 없으면 빈 배열 */

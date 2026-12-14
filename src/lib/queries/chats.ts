@@ -48,16 +48,22 @@ export async function getRecentRooms(userId: string, limit = 20, opts: { allowAd
  * 채팅 목록과 홈의 '최근 대화한 캐릭터'가 같은 규칙으로 읽는다.
  */
 export const roomPreviewColumns = {
+  // 마지막 메시지를 누가 썼는지 (내 메시지면 목록에 '나' 표시를 붙이고 대사를 고르지 않는다)
+  lastRole: sql<string | null>`(
+    select ${messages.role} from ${messages}
+    where ${messages.roomId} = ${chatRooms.id}
+    order by ${messages.createdAt} desc, ${messages.id} desc limit 1
+  )`,
   lastMessage: sql<string | null>`(
     select ${messages.content} from ${messages}
     where ${messages.roomId} = ${chatRooms.id}
-    order by ${messages.createdAt} desc limit 1
+    order by ${messages.createdAt} desc, ${messages.id} desc limit 1
   )`,
   // 마지막 메시지가 제작자 단축어를 쓴 사용자 메시지면 그 이름 (미리보기에서 명령 대신 "(이름)"으로 보인다)
   lastCommandName: sql<string | null>`(
     select ${messages.meta}->'command'->>'name' from ${messages}
     where ${messages.roomId} = ${chatRooms.id}
-    order by ${messages.createdAt} desc limit 1
+    order by ${messages.createdAt} desc, ${messages.id} desc limit 1
   )`,
   /**
    * 인물 카드의 이름·별명만 (미리보기에서 화자 표시 @이름@ 을 말풍선과 같은 명단으로 걷어낸다). 카드가 없으면 null.
@@ -99,12 +105,6 @@ export async function listRooms(userId: string) {
       characterCreatorId: characters.creatorId,
       characterReviewStatus: characters.reviewStatus,
       ...roomPreviewColumns,
-      // 마지막 메시지를 누가 썼는지 (내 메시지면 목록에 '나' 표시를 붙이고 대사를 고르지 않는다)
-      lastRole: sql<string | null>`(
-        select ${messages.role} from ${messages}
-        where ${messages.roomId} = ${chatRooms.id}
-        order by ${messages.createdAt} desc limit 1
-      )`,
       lastMessageAt: chatRooms.lastMessageAt,
       messageCount: chatRooms.messageCount,
       personaName: personas.name,
