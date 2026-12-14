@@ -259,3 +259,86 @@ export function choiceFromDescription(reward: EventReward, description: string) 
 export function rewardsOf(events: readonly SiteEvent[] = EVENTS) {
   return events.flatMap((e) => (e.reward ? [{ event: e, reward: e.reward }] : []));
 }
+
+/*
+ * 등록 규칙. 기획 저장소 30_planning/44_이벤트_등록_규칙.md 와 같다. 숫자를 바꾸면 그 문서도 고친다.
+ * 설정을 잘못 적으면 시험(lib/event-rewards.test.ts)이 배포 전에 막는다.
+ */
+export const EVENT_RULES = {
+  /** 목록과 상세 그림: 16:9, 가로 1200 이상(권장 1600 × 900), 파일 300KB 이하 */
+  imageRatio: 16 / 9,
+  imageMinWidth: 1200,
+  imageMaxBytes: 300_000,
+  imageDir: "/images/events/",
+  /** 한 이벤트에서 한 계정이 받는 크라운 */
+  rewardMaxAmount: 50_000,
+  /** 한 혜택에서 나가는 크라운 합계(양 × 인원 상한) */
+  rewardMaxTotal: 2_000_000,
+  rewardMaxCap: 10_000,
+  /** 보너스 크라운은 신청 마감 뒤 이 날수 안에 끝난다 */
+  bonusMaxDays: 30,
+} as const;
+
+const DAY_MS = 86_400_000;
+const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+/** 한국어 문장에 쓰지 않는 줄표 */
+const DASH = /[—–]/;
+
+function texts(e: SiteEvent) {
+  const r = e.reward;
+  return [
+    e.title, e.summary, e.periodLabel, e.image.alt,
+    ...(e.updates ?? []).map((u) => u.text),
+    ...e.blocks.flatMap((b) => [b.heading, ...b.lines]),
+    ...e.actions.map((a) => a.label),
+    ...(r ? [r.label, r.question, ...r.notes, ...r.choices.map((c) => c.label), r.done.message, r.done.action.label, r.done.hint ?? "", r.notify.title, r.notify.body] : []),
+  ];
+}
+
+/** 이벤트 하나의 규칙 위반을 사람이 읽을 문장으로 돌려준다. 빈 배열이면 통과 */
+export function validateEvent(e: SiteEvent): string[] {
+  const errors: string[] = [];
+  const at = (d: Date) => d.getTime();
+  const R = EVENT_RULES;
+  if (!SLUG.test(e.slug)) errors.push(`${e.slug}: 주소는 영문 소문자, 숫자, 하이픈만 쓴다`);
+  if (at(e.listedFrom) > at(e.startsAt)) errors.push(`${e.slug}: 목록에 보이는 때가 시작보다 늦다`);
+  if (at(e.startsAt) >= at(e.endsAt)) errors.push(`${e.slug}: 시작이 끝보다 늦거나 같다`);
+  for (const u of e.updates ?? []) {
+    if (at(u.from) < at(e.startsAt) || at(u.from) > at(e.endsAt)) errors.push(`${e.slug}: 안내 '${u.text}'의 때가 이벤트 기간 밖이다`);
+  }
+  for (const a of e.actions) {
+    if (a.until && (at(a.until) < at(e.startsAt) || at(a.until) > at(e.endsAt))) errors.push(`${e.slug}: 버튼 '${a.label}'의 끝이 이벤트 기간 밖이다`);
+  }
+  if (!e.image.src.startsWith(R.imageDir)) errors.push(`${e.slug}: 그림은 public${R.imageDir} 아래에 둔다`);
+  if (e.image.width < R.imageMinWidth) errors.push(`${e.slug}: 그림 가로가 ${R.imageMinWidth}보다 작다`);
+  if (Math.abs(e.image.width / e.image.height - R.imageRatio) > 0.01) errors.push(`${e.slug}: 그림 비율이 16:9가 아니다`);
+  if (!e.image.alt.trim()) errors.push(`${e.slug}: 그림 설명(alt)이 비었다`);
+  if (e.blocks.length === 0) errors.push(`${e.slug}: 안내 묶음이 없다`);
+  for (const t of texts(e)) if (DASH.test(t)) errors.push(`${e.slug}: 문장에 줄표가 있다: ${t}`);
+  const r = e.reward;
+  if (r) {
+    if (at(r.opensAt) < at(e.startsAt) || at(r.closesAt) > at(e.endsAt)) errors.push(`${e.slug}: 혜택 신청 기간이 이벤트 기간 밖이다`);
+    if (at(r.opensAt) >= at(r.closesAt)) errors.push(`${e.slug}: 혜택 신청 시작이 마감보다 늦거나 같다`);
+    if (at(r.expiresAt) < at(r.closesAt)) errors.push(`${e.slug}: 크라운이 신청 마감 전에 끝난다`);
+    if (r.kind === "bonus" && at(r.expiresAt) - at(r.closesAt) > R.bonusMaxDays * DAY_MS) errors.push(`${e.slug}: 보너스 크라운은 신청 마감 뒤 ${R.bonusMaxDays}일 안에 끝나야 한다`);
+    if (r.kind === "dev" && at(r.expiresAt) > at(e.endsAt)) errors.push(`${e.slug}: 개발용 크라운은 이벤트가 끝날 때 함께 끝나야 한다`);
+    if (r.kind !== "dev" && r.kind !== "bonus") errors.push(`${e.slug}: 혜택 크라운은 개발용이나 보너스만 준다(유료 크라운 금지)`);
+    if (!Number.isInteger(r.amount) || r.amount < 1 || r.amount > R.rewardMaxAmount) errors.push(`${e.slug}: 한 계정 크라운은 1 ~ ${R.rewardMaxAmount.toLocaleString()}`);
+    if (!Number.isInteger(r.cap) || r.cap < 1 || r.cap > R.rewardMaxCap) errors.push(`${e.slug}: 인원 상한은 1 ~ ${R.rewardMaxCap.toLocaleString()}`);
+    if (r.amount * r.cap > R.rewardMaxTotal) errors.push(`${e.slug}: 혜택 합계(양 × 인원)가 ${R.rewardMaxTotal.toLocaleString()}를 넘는다`);
+    if (r.choices.length === 0 || new Set(r.choices.map((c) => c.value)).size !== r.choices.length) errors.push(`${e.slug}: 고를 항목이 없거나 값이 겹친다`);
+    if (r.choices.some((c) => !/^[a-z0-9-]{1,40}$/.test(c.value))) errors.push(`${e.slug}: 고를 항목 값은 영문 소문자, 숫자, 하이픈 40자까지`);
+    if (r.label.includes("(")) errors.push(`${e.slug}: 혜택 이름에 괄호를 쓰지 않는다(거래 설명으로 받은 사람을 찾는다)`);
+  }
+  return errors;
+}
+
+/** 전체 설정: 이벤트마다 규칙, 그리고 주소, 혜택 id, 혜택 이름이 겹치지 않는지 */
+export function validateEvents(events: readonly SiteEvent[] = EVENTS): string[] {
+  const errors = events.flatMap(validateEvent);
+  const dup = (values: string[], what: string) => values.filter((v, i) => values.indexOf(v) !== i).forEach((v) => errors.push(`${what} '${v}'가 겹친다`));
+  dup(events.map((e) => e.slug), "이벤트 주소");
+  dup(rewardsOf(events).map(({ reward }) => reward.id), "혜택 id");
+  dup(rewardsOf(events).map(({ reward }) => reward.label), "혜택 이름");
+  return errors;
+}

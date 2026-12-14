@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
 import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
 import { notifications, pointLots, pointTransactions, user } from "@/db/schema";
 import { claimEventReward, eventRewardReport, rewardClaimCount, rewardClaimedAt } from "@/lib/event-rewards";
-import { EVENTS, findEvent, kst, listedEvents } from "@/lib/events";
+import { EVENT_RULES, EVENTS, findEvent, kst, listedEvents, validateEvent, validateEvents, type SiteEvent } from "@/lib/events";
 import { getBalance } from "@/lib/points";
 
 /*
@@ -112,5 +113,60 @@ describe("이벤트 목록", () => {
   test("끝난 이벤트는 진행 중 이벤트 뒤에 남는다", () => {
     const items = listedEvents(kst("2027-01-05T00:00:00"));
     assert.deepEqual(items.map((i) => [i.event.slug, i.phase]), [["christmas", "open"], ["christmas-gift", "ended"]]);
+  });
+});
+
+/** JPEG의 SOF 표시에서 가로·세로를 읽는다 */
+function jpegSize(buf: Buffer) {
+  let i = 2;
+  while (i < buf.length) {
+    const marker = buf[i + 1];
+    const length = buf.readUInt16BE(i + 2);
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { height: buf.readUInt16BE(i + 5), width: buf.readUInt16BE(i + 7) };
+    i += 2 + length;
+  }
+  throw new Error("JPEG 크기를 찾지 못했다");
+}
+
+describe("이벤트 등록 규칙 (기획 44)", () => {
+  test("지금 설정은 규칙을 모두 지킨다", () => {
+    assert.deepEqual(validateEvents(), []);
+  });
+
+  test("그림 파일이 있고, 적은 크기와 실제 크기가 같고, 300KB 이하다", () => {
+    for (const e of EVENTS) {
+      const path = `public${e.image.src}`;
+      assert.ok(statSync(path).size <= EVENT_RULES.imageMaxBytes, `${path} 파일 크기`);
+      if (/\.jpe?g$/.test(path)) assert.deepEqual(jpegSize(readFileSync(path)), { width: e.image.width, height: e.image.height }, path);
+    }
+  });
+
+  const base = EVENTS.find((e) => e.slug === "christmas")!;
+  const broken = (patch: (e: SiteEvent) => SiteEvent) => validateEvent(patch(base)).join("\n");
+
+  test("기간 순서가 어긋나면 막는다", () => {
+    assert.match(broken((e) => ({ ...e, endsAt: e.startsAt })), /시작이 끝보다/);
+    assert.match(broken((e) => ({ ...e, reward: { ...e.reward!, closesAt: kst("2027-02-01T00:00:00") } })), /신청 기간이 이벤트 기간 밖/);
+    assert.match(broken((e) => ({ ...e, reward: { ...e.reward!, expiresAt: kst("2026-12-20T00:00:00") } })), /신청 마감 전에 끝난다/);
+  });
+
+  test("크라운 규칙: 한 계정 5만, 합계 200만, 보너스는 마감 뒤 30일 안, 유료 크라운 금지", () => {
+    assert.match(broken((e) => ({ ...e, reward: { ...e.reward!, amount: 60_000 } })), /한 계정 크라운/);
+    assert.match(broken((e) => ({ ...e, reward: { ...e.reward!, cap: 300 } })), /혜택 합계/);
+    assert.match(
+      broken((e) => ({ ...e, endsAt: kst("2027-03-01T00:00:00"), reward: { ...e.reward!, kind: "bonus", expiresAt: kst("2027-02-15T00:00:00") } })),
+      /30일 안에/,
+    );
+    assert.match(broken((e) => ({ ...e, reward: { ...e.reward!, kind: "paid" as "dev" } })), /유료 크라운 금지/);
+  });
+
+  test("그림 규격과 문장 규칙", () => {
+    assert.match(broken((e) => ({ ...e, image: { ...e.image, width: 1080, height: 1350 } })), /가로가 1200보다|비율이 16:9/);
+    assert.match(broken((e) => ({ ...e, summary: "공모전 \u2014 총상금" })), /줄표/);
+    assert.match(broken((e) => ({ ...e, slug: "Christmas Event" })), /주소는/);
+  });
+
+  test("주소와 혜택 이름이 겹치면 막는다", () => {
+    assert.match(validateEvents([base, { ...base }]).join("\n"), /이벤트 주소 'christmas'가 겹친다/);
   });
 });

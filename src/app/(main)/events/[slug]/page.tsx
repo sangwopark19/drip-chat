@@ -21,7 +21,9 @@ import { RewardCard, type RewardState } from "./reward-card";
 export async function generateMetadata({ params }: PageProps<"/events/[slug]">): Promise<Metadata> {
   const { slug } = await params;
   const event = EVENTS.find((e) => e.slug === slug);
-  return { title: event ? event.title : "이벤트" };
+  if (!event) return { title: "이벤트" };
+  // 공유 미리보기. 따로 만든 1200 × 630 그림이 생기면 그것을 쓴다(기획 44 §4).
+  return { title: event.title, description: event.summary, openGraph: { title: event.title, description: event.summary, images: [event.image.src] } };
 }
 
 export default function EventPage({ params }: PageProps<"/events/[slug]">) {
