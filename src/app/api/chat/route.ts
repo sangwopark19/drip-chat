@@ -215,7 +215,7 @@ export async function POST(req: Request) {
     let output = requestedOutput;
     const estimate = priceFor(output);
     if (estimate.extraMax > 0) {
-      const budget = (await spendableBalance(current.id, { bonusOnly: character.nonCommercial })) - estimate.total;
+      const budget = (await spendableBalance(current.id, { characterId: character.id, bonusOnly: character.nonCommercial })) - estimate.total;
       output = affordableOutput(model, output, budget);
     }
     const replyChars = replyTargetChars(model.id, output.multiplier);

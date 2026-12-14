@@ -8,6 +8,7 @@ import {
   House,
   ImagePlus,
   Megaphone,
+  PartyPopper,
   MessageCircle,
   MessagesSquare,
   Plus,
@@ -50,6 +51,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
   {
     title: "소식",
     items: [
+      { href: "/events", label: "이벤트", icon: PartyPopper },
       { href: "/dev-notes", label: "개발자 노트", icon: Hammer },
       { href: "/notices", label: "공지사항", icon: Megaphone },
       { href: "/feedback", label: "피드백함", icon: MessagesSquare },

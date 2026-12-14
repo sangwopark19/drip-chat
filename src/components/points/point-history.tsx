@@ -58,6 +58,7 @@ export const POINT_TX_TYPES: Record<PointTxType, { label: string; icon: LucideIc
   tts: { label: "음성 듣기", icon: Volume2 },
   pass: { label: "이용권", icon: Ticket },
   event: { label: "이벤트", icon: PartyPopper },
+  event_reward: { label: "이벤트 혜택", icon: Gift },
 };
 
 function typeMeta(type: string) {
@@ -67,6 +68,8 @@ function typeMeta(type: string) {
 /** 이 거래의 보너스·충전 몫 설명 */
 function splitLabel(tx: PointHistoryItem) {
   if (tx.type === "beta_creator") return "개발용";
+  // 이벤트 혜택은 종류(개발용·보너스)를 설명에 적는다 (lib/event-rewards.ts)
+  if (tx.type === "event_reward") return null;
   const bonus = Math.abs(tx.bonusAmount);
   const total = Math.abs(tx.amount);
   if (bonus === 0) return tx.amount > 0 ? null : `충전 ${total.toLocaleString()}`;
