@@ -264,15 +264,14 @@ export const EVENTS: readonly SiteEvent[] = [
   },
   {
     slug: "christmas-gift",
-    unpublished: true, // 충전 2배 지급과 결제 취소 처리를 함께 배포할 때 해제
     title: "아른이 준비한 크리스마스 선물",
     summary: "쿠폰 코드 AREUNXMAS를 등록하고 충전하시면, 충전하신 만큼 크라운을 한 번 더 드려요.",
     audience: "이용자",
     image: { src: "/images/events/christmas-gift.jpg", alt: "아른이 준비한 크리스마스 선물, 충전 2배 쿠폰", width: 1200, height: 675 },
-    listedFrom: kst("2026-12-24T00:00:00"),
-    startsAt: kst("2026-12-24T00:00:00"),
+    listedFrom: kst("2026-12-14T00:00:00"),
+    startsAt: kst("2026-12-14T00:00:00"),
     endsAt: kst("2027-01-03T23:59:59"),
-    periodLabel: "12월 24일(목) ~ 1월 3일(일)",
+    periodLabel: "12월 14일(월) ~ 1월 3일(일)",
     blocks: [
       {
         heading: "충전 2배 쿠폰",

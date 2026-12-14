@@ -84,17 +84,16 @@ describe("이벤트 저장", () => {
     assert.ok(logs.some((l) => l.action === "이벤트 수정"));
   });
 
-  test("공개 보류인 선물은 저장, 복구, 공개 요청으로도 목록과 공유 정보에 노출되지 않는다", async () => {
+  test("공개 보류는 배포 코드가 정하므로 관리 화면 저장과 복구로 걸 수 없다", async () => {
     const gift = eventToJson(EVENTS.find((e) => e.slug === "christmas-gift")!);
     const date = kst("2026-12-25T12:00:00");
-    assert.equal((await saveEvent({ ...gift, unpublished: false, title: "선물" }, admin, { create: false })).ok, true);
-    assert.equal(await setEventHidden(gift.slug, false, admin), false);
+    assert.equal((await saveEvent({ ...gift, unpublished: true, title: "선물" }, admin, { create: false })).ok, true);
     const [revision] = await eventRevisions(gift.slug);
     assert.ok((await restoreEventRevision(gift.slug, revision.id, admin)).ok);
-    assert.equal((await storedEvent(gift.slug))?.event.unpublished, true);
+    assert.ok(!(await storedEvent(gift.slug))?.event.unpublished);
     const events = await liveEvents();
-    assert.equal(findEvent(gift.slug, date, events), null);
-    assert.ok(!listedEvents(date, events).some((i) => i.event.slug === gift.slug));
+    assert.equal(findEvent(gift.slug, date, events)?.title, "선물");
+    assert.ok(listedEvents(date, events).some((i) => i.event.slug === gift.slug));
   });
 
   test("문구만 저장한 뒤에도 선택지 마감, 공모전, 지급 묶음의 ID를 보존한다", async () => {
