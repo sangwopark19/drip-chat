@@ -60,6 +60,12 @@ it("첫 장면은 사용한 공개 그림만 전송하고 비공개·삭제 코�
   assert.deepEqual(images, before);
   assert.deepEqual(sceneImageIssues(s.situation, images), { privateCount: 1, missing: 1, overflow: 0 });
   assert.ok(shownAssetIds(s.firstMessage, bodyImageOptions(images, [], { imagesEnabled: true, multiImage: true })).includes("b"));
+  const adjacent = JSON.stringify(publicScene({ ...s, situation: "img:book책이 펼쳐졌다. img:books이후 문장", firstMessage: "안녕" },
+    { char: "수현", user: "독자" }, [], images));
+  assert.match(adjacent, /책이 펼쳐졌다/);
+  assert.match(adjacent, /이후 문장/);
+  assert.equal(adjacent.match(/open\.jpg/g)?.length, 1);
+  assert.doesNotMatch(adjacent, /secret|비밀|books/);
   assert.equal(sceneImageIssues("img:book ".repeat(11), images).overflow, 1);
   assert.equal(sceneImageIssues("```\nimg:books\n```", images).privateCount, 0);
   assert.doesNotMatch(JSON.stringify(publicScene(s, { char: "이름", user: "독자" }, [], [...images, { ...images[1], hidden: true }])), /open\.jpg/);

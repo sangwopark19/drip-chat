@@ -84,3 +84,10 @@ it("HTML 시험은 접힌 문장까지 읽고 서식·색·접기 이외의 동�
   assert.equal(checkDraft({ ...html, description: html.description + "초" }, { publish: false }).ok, false);
   assert.ok(storedIntroduction(html).description.endsWith("끝"));
 });
+
+it("이미지 코드와 이어진 소개 문장을 보존하고 숨김 코드의 짧은 접두사로 그림을 바꾸지 않는다", () => {
+  const blocks = introMarkdown("img:rain빗소리 img:rain2다음 장면", images);
+  assert.deepEqual(collectImages(blocks).map(i => i.assetId), ["a"]);
+  assert.match(JSON.stringify(blocks), /빗소리.*다음 장면/);
+  assert.doesNotMatch(JSON.stringify(blocks), /rain2|잠긴 원문|secret/);
+});

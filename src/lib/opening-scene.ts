@@ -3,10 +3,10 @@ import { chatSpeakers, openingCast, resolveCastSpeaker, type ResolvedSpeaker } f
 import { fillOpening, fillPlaceholders } from "./chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, parseMarkdown, type BodyImages, type ParseState } from "./chat-markdown";
 import { segmentReply, type ChatSegment } from "./chat-segments";
-import { publicAssetText, publicImages } from "./intro-design";
+import { publicAssetText, publicBodyAssets, publicImages } from "./intro-design";
 
 export function sceneImages(images: readonly CharacterImage[]): BodyImages {
-  return { assets: imageAssets(publicImages(images)), max: MULTI_IMAGE_MAX, allowedPrefixes: [], codesOnly: true };
+  return { ...publicBodyAssets(images), max: MULTI_IMAGE_MAX, codesOnly: true };
 }
 
 /** 편집기에서만 사용한다. 코드 블록 안의 예시와 본문 이미지 자리를 같은 파서로 구별한다. */

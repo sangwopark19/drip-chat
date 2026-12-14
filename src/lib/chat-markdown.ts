@@ -38,8 +38,10 @@ export type ImageAsset = { id: string; code: string; url: string; alt: string };
 
 /** 본문 이미지 설정 */
 export type BodyImages = {
-  /** 공개 첫 장면은 완전히 일치하는 에셋 코드만 허용한다. */
+  /** 공개 첫 장면은 주소 대신 에셋 코드만 허용한다. */
   codesOnly?: boolean;
+  /** 비공개 코드를 포함한 경계 판정용 목록. 표시 대상은 assets로만 확인한다. */
+  codeBoundaries?: readonly string[];
   assets: readonly ImageAsset[];
   /** ![](주소) 허용 목록: 이 문자열로 시작하는 주소만 보여 준다 (에셋 주소는 늘 허용) */
   allowedPrefixes: readonly string[];
@@ -398,10 +400,10 @@ function parseLine(line: string, ctx: Ctx): MdInline[] {
       if (bare) {
         // 코드 뒤에 글자가 붙어 오면(img:웃음그녀가) 아는 코드 중 가장 긴 앞부분만 코드로 본다.
         const run = bare[1];
-        const asset = findAsset(images.assets, run) ?? (ctx.options.introduction || images.codesOnly ? null : longestPrefixAsset(images.assets, run));
-        addImage(out, ctx, assetImage(asset));
+        const code = longestPrefixCode(images, run);
+        addImage(out, ctx, assetImage(code ? findAsset(images.assets, code) : null));
         i += bare[0].length;
-        if (asset && asset.code.length < run.length) pushText(out, run.slice(asset.code.length));
+        if (code && code.length < run.length) pushText(out, run.slice(code.length));
         continue;
       }
     }
@@ -488,12 +490,12 @@ function findAsset(assets: readonly ImageAsset[], code: string) {
   return assets.find((a) => a.code.toLowerCase() === key) ?? null;
 }
 
-function longestPrefixAsset(assets: readonly ImageAsset[], run: string) {
+function longestPrefixCode(images: BodyImages, run: string) {
   const key = run.toLowerCase();
-  let best: ImageAsset | null = null;
-  for (const a of assets) {
-    const code = a.code.toLowerCase();
-    if (key.startsWith(code) && code.length > (best?.code.length ?? 0)) best = a;
+  let best = "";
+  for (const item of images.codeBoundaries ?? images.assets) {
+    const code = typeof item === "string" ? item : item.code;
+    if (code.length > best.length && key.startsWith(code.toLowerCase())) best = code;
   }
   return best;
 }

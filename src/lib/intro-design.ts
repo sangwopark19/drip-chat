@@ -67,10 +67,15 @@ export function introAssets(images: readonly CharacterImage[]) {
   return imageAssets(publicImages(images));
 }
 
+/** 비공개 이미지 주소·설명은 빼고, 코드 뒤에 붙은 본문을 나눌 때만 전체 코드 목록을 쓴다. */
+export function publicBodyAssets(images: readonly CharacterImage[]) {
+  return { assets: introAssets(images), codeBoundaries: imageAssets(images).map(item => item.code), allowedPrefixes: [] };
+}
+
 export function introMarkdown(source: string, images: readonly CharacterImage[], state?: ParseState) {
   return parseMarkdown(publicAssetText(source, images), {
     introduction: true,
-    images: { assets: introAssets(images), max: INTRO_IMAGES_MAX, allowedPrefixes: [] },
+    images: { ...publicBodyAssets(images), max: INTRO_IMAGES_MAX },
   }, state);
 }
 
