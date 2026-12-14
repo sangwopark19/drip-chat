@@ -1,8 +1,8 @@
 import "server-only";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { characters, characterTags, pointTransactions, tags, user } from "@/db/schema";
-import { choiceFromDescription, classifyEntry, type EventReward, type SiteEvent } from "@/lib/events";
+import { characters, characterTags, pointLots, tags, user } from "@/db/schema";
+import { choiceFromSource, classifyEntry, type EventReward, type SiteEvent } from "@/lib/events";
 import { ofReward } from "@/lib/event-rewards";
 
 /*
@@ -62,12 +62,12 @@ export type EventAdminData = {
 
 async function rewardClaims(reward: EventReward) {
   const rows = await db
-    .select({ userId: pointTransactions.userId, name: user.name, email: user.email, description: pointTransactions.description, at: pointTransactions.createdAt })
-    .from(pointTransactions)
-    .innerJoin(user, eq(user.id, pointTransactions.userId))
+    .select({ userId: pointLots.userId, name: user.name, email: user.email, source: pointLots.source, at: pointLots.createdAt })
+    .from(pointLots)
+    .innerJoin(user, eq(user.id, pointLots.userId))
     .where(ofReward(reward))
-    .orderBy(desc(pointTransactions.createdAt));
-  // 계정당 한 번이지만, 운영자가 손으로 같은 설명을 넣었을 때를 대비해 첫 줄만 둔다
+    .orderBy(desc(pointLots.createdAt));
+  // 계정당 한 번이지만, 이전 지급 묶음이 겹쳐도 최신 기록만 센다
   const seen = new Set<string>();
   return rows.filter((r) => !seen.has(r.userId) && seen.add(r.userId));
 }
@@ -141,7 +141,7 @@ export async function eventAdminData(event: SiteEvent): Promise<EventAdminData> 
     userId: r.userId,
     name: r.name,
     email: r.email,
-    choice: (reward && choiceFromDescription(reward, r.description)) || "",
+    choice: (reward && choiceFromSource(reward, r.source)) || "",
     at: r.at,
     entries: byCreator.get(r.userId)?.all ?? 0,
     validEntries: byCreator.get(r.userId)?.valid ?? 0,

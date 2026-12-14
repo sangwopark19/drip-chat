@@ -2,13 +2,14 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { CARD } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { rewardClaimCount, rewardClaimedAt } from "@/lib/event-rewards";
-import { currentUpdate, EVENTS, eventPhase, findEvent, rewardPhase, visibleActions, type SiteEvent } from "@/lib/events";
+import { currentUpdate, openChoices, eventPhase, findEvent, rewardPhase, visibleActions, type SiteEvent } from "@/lib/events";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { RewardCard, type RewardState } from "./reward-card";
@@ -20,7 +21,8 @@ import { RewardCard, type RewardState } from "./reward-card";
 
 export async function generateMetadata({ params }: PageProps<"/events/[slug]">): Promise<Metadata> {
   const { slug } = await params;
-  const event = EVENTS.find((e) => e.slug === slug);
+  await connection();
+  const event = findEvent(slug, new Date());
   if (!event) return { title: "이벤트" };
   // 공유 미리보기. 따로 만든 1200 × 630 그림이 생기면 그것을 쓴다(기획 44 §4).
   return { title: event.title, description: event.summary, openGraph: { title: event.title, description: event.summary, images: [event.image.src] } };
@@ -98,8 +100,7 @@ async function RewardSection({ event, userId, now }: { event: SiteEvent; userId:
         : userId
           ? "open"
           : "guest";
-  // 신청이 끝난 혜택은 받은 계정에만 카드를 남긴다.
-  if (state === "closed" && now > reward.expiresAt) return null;
+  if (now > reward.expiresAt) return null;
   return (
     <RewardCard
       slug={event.slug}
@@ -107,7 +108,7 @@ async function RewardSection({ event, userId, now }: { event: SiteEvent; userId:
       title={reward.label}
       amount={reward.amount}
       question={reward.question}
-      choices={reward.choices}
+      choices={openChoices(reward, now)}
       notes={reward.notes}
       done={reward.done}
       loginHref={`/login?next=${encodeURIComponent(`/events/${event.slug}`)}`}
