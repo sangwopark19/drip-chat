@@ -38,13 +38,21 @@ async function EventList() {
   }
   return (
     <ul className="flex flex-col gap-4">
-      {items.map(({ event, phase }) => (
+      {items.map(({ event, phase }, index) => (
         <li key={event.slug}>
           <Link
             href={`/events/${event.slug}`}
             className={cn("group flex flex-col overflow-hidden rounded-3xl outline-none focus-visible:ring-2 focus-visible:ring-ring", CARD, phase === "ended" && "opacity-70")}
           >
-            <Image unoptimized={!event.image.src.startsWith("/images/events/")} src={event.image.src} alt={event.image.alt} width={event.image.width} height={event.image.height} className="aspect-[16/9] w-full object-cover" />
+            <Image
+              src={event.image.src}
+              alt={event.image.alt}
+              width={event.image.width}
+              height={event.image.height}
+              loading={index < 2 ? "eager" : "lazy"}
+              unoptimized={!event.image.src.startsWith("/images/events/")}
+              className="aspect-[16/9] w-full object-cover"
+            />
             <div className="flex flex-col gap-1.5 px-5 py-4">
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className={cn("rounded-full px-2 py-0.5 font-semibold", phase === "open" ? "bg-primary/10 text-primary" : "bg-muted")}>{PHASE_LABEL[phase]}</span>

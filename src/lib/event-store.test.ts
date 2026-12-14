@@ -195,6 +195,21 @@ describe("이벤트 저장", () => {
     assert.ok((await liveEvents()).some((e) => e.slug === "christmas"));
   });
 
+  test("첫 지급 뒤 원본 복원으로 금액을 바꿀 수 없고 내린 상태가 유지된다", async () => {
+    const edit = christmas();
+    edit.reward!.amount = 5000;
+    assert.ok((await saveEvent(edit, admin, { create: false })).ok);
+    const [, original] = await eventRevisions(edit.slug);
+    assert.equal(await claimEventReward(await newUser(), edit.slug, "new", during), "granted");
+    await setEventHidden(edit.slug, true, admin);
+    const result = await restoreEventRevision(edit.slug, original.id, admin);
+    assert.ok(!result.ok && result.errors.some((error) => error.includes("크라운 양")));
+    const saved = await storedEvent(edit.slug);
+    assert.equal(saved?.event.reward?.amount, 5000);
+    assert.equal(saved?.hidden, true);
+    assert.equal((await eventRevisions(edit.slug)).length, 2);
+  });
+
   test("예전 판으로 되돌린다", async () => {
     await saveEvent({ ...christmas(), title: "첫 제목" }, admin, { create: false });
     await saveEvent({ ...christmas(), title: "둘째 제목" }, admin, { create: false });
