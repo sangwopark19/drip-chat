@@ -1,6 +1,6 @@
 {
-  "id": "25fc37df-13fe-4dc0-bb7d-44eee78ae62c",
-  "prevId": "433a5899-12c5-4581-82b6-37caa3dca4a7",
+  "id": "5481eeb3-92b4-4b44-bf02-ccfaf70618cb",
+  "prevId": "a5c9dc9f-04ac-4fbe-8cb2-b10c5afc3a65",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1744,6 +1744,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "tagged_at": {
+          "name": "tagged_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "entered_at": {
+          "name": "entered_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sort_order": {
           "name": "sort_order",
           "type": "integer",
@@ -1941,12 +1953,6 @@
         "ai_summary": {
           "name": "ai_summary",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "intro_design": {
-          "name": "intro_design",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },

@@ -517,6 +517,10 @@ export const characterTags = pgTable(
     tagId: uuid("tag_id")
       .notNull()
       .references(() => tags.id, { onDelete: "cascade" }),
+    /** 태그 연결 시작 시각. 기록 도입 전의 연결은 추측하지 않는다. */
+    taggedAt: timestamp("tagged_at", { withTimezone: true, precision: 3 }),
+    /** 공모전 태그를 달고 부문 요건을 갖춰 전체 공개 등록한 시각. 심사 대기는 포함한다. */
+    enteredAt: timestamp("entered_at", { withTimezone: true, precision: 3 }),
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.characterId, t.tagId] }), index("character_tags_tag_idx").on(t.tagId)],

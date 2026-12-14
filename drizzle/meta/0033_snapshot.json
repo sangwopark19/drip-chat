@@ -1,6 +1,6 @@
 {
-  "id": "b81fffc5-e999-4681-93fd-954c829dbc73",
-  "prevId": "71f2a873-7ef0-490d-bbd9-7df7d1084270",
+  "id": "a83650c1-2e61-46a4-8efc-3bead2cc4a1a",
+  "prevId": "fa6e309f-0fc4-4b11-aefb-6496c81e380f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1743,6 +1743,18 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "tagged_at": {
+          "name": "tagged_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "entered_at": {
+          "name": "entered_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
         },
         "sort_order": {
           "name": "sort_order",
@@ -5219,12 +5231,6 @@
         },
         "audio": {
           "name": "audio",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "tts_job": {
-          "name": "tts_job",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

@@ -206,6 +206,7 @@ export type ListOptions = {
   exclusiveOnly?: boolean;
   /** 신작 런칭 부스트 기간(characters.boost_until)인 캐릭터만 */
   boostedOnly?: boolean;
+  contestBoostIds?: string[];
   adultOnly?: boolean;
   query?: string;
   /** 최근 N일 안에 공개된 캐릭터만 */
@@ -224,7 +225,10 @@ export async function listCharacters(opts: ListOptions): Promise<CharacterCardDa
   if (opts.creatorId) where.push(eq(characters.creatorId, opts.creatorId));
   if (opts.officialOnly) where.push(eq(characters.isOfficial, true));
   if (opts.exclusiveOnly) where.push(eq(characters.isExclusive, true));
-  if (opts.boostedOnly) where.push(gt(characters.boostUntil, new Date()));
+  if (opts.boostedOnly) {
+    const regular = gt(characters.boostUntil, new Date());
+    where.push(opts.contestBoostIds?.length ? or(regular, inArray(characters.id, opts.contestBoostIds)) : regular);
+  }
   if (opts.adultOnly) where.push(eq(characters.isAdult, true));
   if (opts.publishedWithinDays) {
     where.push(gte(characters.publishedAt, new Date(Date.now() - opts.publishedWithinDays * 86_400_000)));

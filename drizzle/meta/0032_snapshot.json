@@ -1,6 +1,6 @@
 {
-  "id": "71f2a873-7ef0-490d-bbd9-7df7d1084270",
-  "prevId": "25fc37df-13fe-4dc0-bb7d-44eee78ae62c",
+  "id": "fa6e309f-0fc4-4b11-aefb-6496c81e380f",
+  "prevId": "5481eeb3-92b4-4b44-bf02-ccfaf70618cb",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1744,6 +1744,18 @@
           "primaryKey": false,
           "notNull": true
         },
+        "tagged_at": {
+          "name": "tagged_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "entered_at": {
+          "name": "entered_at",
+          "type": "timestamp (3) with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "sort_order": {
           "name": "sort_order",
           "type": "integer",
@@ -2331,12 +2343,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'streaming'"
-        },
-        "layout": {
-          "name": "layout",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
         },
         "text": {
           "name": "text",
