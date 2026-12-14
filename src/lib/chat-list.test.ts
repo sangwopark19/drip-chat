@@ -60,3 +60,10 @@ describe("방의 마지막 한 줄 (roomLine)", () => {
     assert.deepEqual(roomLine(null, null), { line: "", quoted: false, mine: false });
   });
 });
+
+it("최근 대화에서도 댓글을 대표 대사로 뽑지 않는다", () => {
+  const line = roomLine('# 제목\n본문\n## 댓글\n서하: “나도 봤어”', "assistant", { format: "board" });
+  assert.match(line.line, /^제목/);
+  assert.equal(line.quoted, false);
+  assert.equal(line.mine, false);
+});

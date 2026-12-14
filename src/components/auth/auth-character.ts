@@ -1,5 +1,6 @@
 import "server-only";
 import { readChatStart } from "@/lib/chat/start-intent";
+import { publicIntroText } from "@/lib/character-intro";
 import { openingLine } from "@/lib/home-quote";
 import { characterAccess, getCharacter } from "@/lib/queries/characters";
 import { nextTarget } from "./next-target";
@@ -40,7 +41,7 @@ export async function authCharacter(next: string): Promise<AuthCharacter | null>
     id: character.id,
     name: character.name,
     imageUrl: character.images.find((image) => !image.hidden)?.url ?? null,
-    quote: openingLine({ name: character.name, description: character.description, firstMessage: picked?.firstMessage }),
+    quote: openingLine({ name: character.name, description: publicIntroText(character), firstMessage: picked?.firstMessage }),
     pairing: character.pairing,
     isOfficial: character.isOfficial,
     creatorName: character.creator.name,

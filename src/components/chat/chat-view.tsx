@@ -1,6 +1,7 @@
 "use client";
 
-import { Activity, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
+import { useLayoutEffect, useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
@@ -35,6 +36,7 @@ import {
 } from "@/app/(main)/chat/actions";
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
+import { appendLayout, layoutIndex, selectLayout, selectedLayout } from "@/lib/reply-layout";
 import { chatSpeakers, speakerTranscript } from "@/lib/cast-format";
 import { inputWithCommand } from "@/lib/chat-commands";
 import { fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
@@ -58,6 +60,8 @@ import { OpeningReply } from "./reply-segments";
 import { RoomInfo, useRoomInfoPanel } from "./room-info";
 import { applyRoomSyncs } from "./room-sync";
 import { TEXT_SIZE_CLASS, useChatSettings, type TextSize } from "./settings-store";
+import { ListenDialog, type ListenEstimate } from "./listen-dialog";
+import type { VoiceQuote } from "@/lib/voices";
 import { StatusWindowPanel } from "./status-window-panel";
 import { textOf, type ChatUIMessage, type ChatViewProps, type ImageRating, type MessageExtras, type RoomState } from "./types";
 import { useRoomEvents } from "./use-room-events";
@@ -79,6 +83,8 @@ const ROOM_FIELDS = [
   "impersonation",
   "imagesEnabled",
   "multiImage",
+  "statusTop",
+  "voice",
   "autoImage",
   "inlineImages",
   "bubble",
@@ -143,6 +149,8 @@ function parseError(err: Error): ApiError | null {
   }
 }
 
+const noSubscribe = () => () => {};
+
 export function ChatView(props: ChatViewProps) {
   const { character } = props;
   // 고정 상태창을 켠 작품만 답변 끝의 상태창 태그를 본문에서 뺀다 (끈 작품은 같은 모양의 글도 본문 그대로).
@@ -164,6 +172,7 @@ export function ChatView(props: ChatViewProps) {
   const [dialog, setDialog] = useState<DialogState>(null);
   const [viewer, setViewer] = useState<{ messageId: string; attachment: MessageAttachment } | null>(null);
   const [imageLoading, setImageLoading] = useState<string[]>([]);
+  const [estimate, setEstimate] = useState<ListenEstimate | null>(null);
   const [audio, setAudio] = useState<{ id: string; state: "loading" | "playing" } | null>(null);
   const [helping, setHelping] = useState<"suggest" | "impersonate" | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -202,6 +211,7 @@ export function ChatView(props: ChatViewProps) {
   const lastUserScroll = useRef(0);
   const lastTrigger = useRef<Trigger>("submit");
   /** 이 화면이 받고 있는 생성 (보낸 것 또는 이어 받는 것). 중단·이어보기·답변 뒤 이미지에 쓴다 */
+  const [streamInfo, setStreamInfo] = useState<GenerationInfo | null>(null);
   const generationRef = useRef<GenerationInfo | null>(props.activeGeneration);
   /** 서버가 알려 준 생성 결과 (스트림 끝 data-end) */
   const endRef = useRef<GenerationEnd | null>(null);
@@ -392,6 +402,7 @@ export function ChatView(props: ChatViewProps) {
       if (part.type === "data-generation") {
         // 서버가 정한 답변 ID·종류 (이어 받을 때는 여기서 처음 안다)
         generationRef.current = part.data;
+        setStreamInfo(part.data);
         handledGenerations.current.add(part.data.id);
         lastTrigger.current = part.data.kind;
         setTrigger(part.data.kind);
@@ -401,6 +412,7 @@ export function ChatView(props: ChatViewProps) {
     onError: (err) => {
       // 연결만 끊겼다: 서버는 계속 만들고 있으니 onFinish에서 이어 받는다.
       if (isDisconnect(err) && generationRef.current) return;
+      setStreamInfo(null);
       const info = parseError(err);
       const busyElsewhere = info?.code === "GENERATING";
       generationRef.current = null;
@@ -436,6 +448,7 @@ export function ChatView(props: ChatViewProps) {
 
   /** 답변이 끝난 뒤 화면 정리: 후보 목록, 메시지 수, 답변 뒤 장면 이미지. 빈 답변이면 되돌린다. */
   const finishReply = (id: string, text: string, gen: GenerationInfo | null, end: GenerationEnd | null) => {
+    setStreamInfo(null);
     const kind = gen?.kind ?? lastTrigger.current;
     const stopped = end?.status === "stopped";
     if (!text.trim()) {
@@ -459,6 +472,21 @@ export function ChatView(props: ChatViewProps) {
     // 이어쓰기 응답은 직전 답변 뒤에 이어 붙어 오므로 이번 단계만 남긴다.
     if (kind === "continue") {
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, parts: [{ type: "text", text }] } : m)));
+    }
+    const count = kind === "regenerate" ? regenerateBase.current.length : 0;
+    const layout = end?.layout ?? gen?.layout ?? { format: "chat" as const };
+    if (count || layout.format !== "chat") {
+      setExtras((e) => ({
+        ...e,
+        [id]: {
+          ...e[id],
+          attachments: e[id]?.attachments ?? [],
+          layouts: appendLayout(e[id]?.layouts, count, {
+            ...layout,
+            ...(layout.format !== "chat" && (stopped || end?.receipt?.truncated) && { incomplete: true }),
+          }),
+        },
+      }));
     }
     setVariants((v) => ({ ...v, [id]: kind === "regenerate" ? [...regenerateBase.current, text] : [text] }));
     // 답변 뒤 이미지는 여러 화면이 같이 보고 있어도 한 번만 만든다 (생성 ID로 서버가 확인).
@@ -558,6 +586,7 @@ export function ChatView(props: ChatViewProps) {
     const res = await postJson<StopResult>(`/api/chat/${encodeURIComponent(props.room.id)}/stop`, { generationId: gen.id }, 0);
     generationRef.current = null;
     endRef.current = null;
+    setStreamInfo(null);
     if (!res.ok) return void toast.error(res.data.error ?? "멈추지 못했어요. 새로고침해 주세요.");
     const result = res.data;
     setPoints(result.balance);
@@ -572,7 +601,7 @@ export function ChatView(props: ChatViewProps) {
       setMessages((prev) =>
         prev.some((m) => m.id === id) ? prev.map((m) => (m.id === id ? { ...m, parts } : m)) : [...prev, { id, role: "assistant", parts }],
       );
-      return finishReply(id, result.text, { ...gen, messageId: id }, { status: result.status === "done" ? "done" : "stopped", refunded: false });
+      return finishReply(id, result.text, { ...gen, layout: result.layout ?? gen.layout, messageId: id }, { status: result.status === "done" ? "done" : "stopped", refunded: false });
     }
     if (result.status === "cancelled") {
       // 서버에 닿기 전에 멈췄다: 아무것도 저장·차감되지 않았다.
@@ -728,6 +757,17 @@ export function ChatView(props: ChatViewProps) {
   // 맨 아래 따라가기는 마지막 답변 아래의 고정 상태창 카드 끝까지 내려가지 않는다(followTop).
   // 답변이 끝나 카드가 나타날 때 읽던 답변 끝을 화면에 남기고, 카드는 윗부분만 보인다. 나머지는 이용자가 내려서 본다.
   const statusRef = useRef<HTMLElement>(null);
+  // 포털의 대상은 그대로 두고 그 상자만 이동한다. 위치를 바꿔도 탭·펼침·움직임 상태가 유지된다.
+  const hydrated = useSyncExternalStore(noSubscribe, () => true, () => false);
+  const [statusHost] = useState(() => typeof document === "undefined" ? null : document.createElement("div"));
+  const topSlot = useRef<HTMLDivElement>(null);
+  const bottomSlot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const slot = room.statusTop ? topSlot.current : bottomSlot.current;
+    if (!slot || !statusHost || !statusWindow) return;
+    slot.appendChild(statusHost);
+    return () => statusHost.remove();
+  }, [room.statusTop, statusWindow, statusHost]);
   // 추천 답장을 받는 중이거나 받았으면, 또 첫 턴에 제작자가 정한 답변 고르기가 있으면 카드 아래의 고르기까지 내려 보여 준다
   // (ResizeObserver 안에서도 읽도록 ref로 둔다).
   const toPickerRef = useRef(false);
@@ -740,7 +780,7 @@ export function ChatView(props: ChatViewProps) {
     const bottom = el.scrollHeight - el.clientHeight;
     const card = statusRef.current;
     // 답변을 쓰는 동안 숨긴 카드(높이 0)는 없는 것으로 본다.
-    if (!card || !card.offsetHeight || toPickerRef.current) return bottom;
+    if (!card || !el.contains(card) || !card.offsetHeight || toPickerRef.current) return bottom;
     const cardTop = card.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop;
     const height = card.offsetHeight;
     const peek = height <= el.clientHeight * STATUS_FULL_SHARE ? height : Math.min(height, Math.max(STATUS_PEEK_MIN, el.clientHeight * STATUS_PEEK_SHARE));
@@ -920,16 +960,26 @@ export function ChatView(props: ChatViewProps) {
 
   // ── 음성 듣기 ────────────────────────────────────────────────────────
   const listen = async (id: string) => {
+    if (audio?.state === "loading") return;
     if (audio?.id === id && audio.state === "playing") {
       audioRef.current?.pause();
       return setAudio(null);
     }
     audioRef.current?.pause();
+    setAudio({ id, state: "loading" });
+    const res = await postJson<Omit<ListenEstimate, "messageId">>("/api/chat/tts", { roomId: room.id, messageId: id });
+    setAudio(null);
+    if (!res.ok) return handleApiError(res.data, "예상 차감액을 확인하지 못했어요.");
+    setEstimate({ messageId: id, ...res.data });
+  };
+
+  const confirmSpeech = async (id: string, confirm: VoiceQuote) => {
+    setEstimate(null);
     // 오디오 요소 하나를 재사용한다.
     const el = audioRef.current ?? new Audio();
     audioRef.current = el;
     setAudio({ id, state: "loading" });
-    const res = await postJson<{ url: string; cost: number; balance?: number }>("/api/chat/tts", { roomId: room.id, messageId: id });
+    const res = await postJson<{ url: string; cost: number; balance?: number }>("/api/chat/tts", { roomId: room.id, messageId: id, confirm }, 0);
     if (!res.ok) {
       setAudio(null);
       return handleApiError(res.data, "음성을 만들지 못했어요");
@@ -954,12 +1004,12 @@ export function ChatView(props: ChatViewProps) {
   const rate = (id: string, rating: "like" | "dislike") => {
     const current = extras[id]?.rating;
     if (current === rating) {
-      setExtras((e) => ({ ...e, [id]: { attachments: e[id]?.attachments ?? [], rating: undefined } }));
+      setExtras((e) => ({ ...e, [id]: { ...e[id], attachments: e[id]?.attachments ?? [], rating: undefined } }));
       void rateMessage(room.id, id, { rating: null });
       return;
     }
     if (rating === "dislike") return setDialog({ kind: "feedback", id });
-    setExtras((e) => ({ ...e, [id]: { attachments: e[id]?.attachments ?? [], rating: "like" } }));
+    setExtras((e) => ({ ...e, [id]: { ...e[id], attachments: e[id]?.attachments ?? [], rating: "like" } }));
     void rateMessage(room.id, id, { rating: "like" }).then((res) => !res.ok && toast.error(res.error));
   };
 
@@ -973,10 +1023,12 @@ export function ChatView(props: ChatViewProps) {
       const res = await editMessage(room.id, id, text);
       if (!res.ok) return void toast.error(res.error);
       // 고친 사용자 메시지의 단축어 기록을 받아 칩도 서버가 다시 생성할 때 쓰는 지시와 맞춘다.
+      if (audio?.id === id) { audioRef.current?.pause(); setAudio(null); }
       const command = res.data.command;
       if (command !== undefined) setExtras((e) => ({ ...e, [id]: { ...e[id], attachments: e[id]?.attachments ?? [], command } }));
       setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, parts: [{ type: "text", text }] } : m)));
-      setVariants((v) => (v[id] ? { ...v, [id]: v[id].map((t) => (t === before ? text : t)) } : v));
+      const selected = layoutIndex(extras[id]?.layouts, variants[id] ?? [], before);
+      setVariants((v) => (v[id] ? { ...v, [id]: v[id].map((t, i) => (i === selected ? text : t)) } : v));
     },
     deleteFrom: (id: string) => setDialog({ kind: "deleteFrom", id }),
     deleteOne: (id: string) => setDialog({ kind: "deleteOne", id }),
@@ -985,6 +1037,8 @@ export function ChatView(props: ChatViewProps) {
       startTransition(async () => {
         const res = await selectVariant(room.id, id, index);
         if (!res.ok) return void toast.error(res.error);
+        if (audio?.id === id) { audioRef.current?.pause(); setAudio(null); }
+        setExtras((e) => ({ ...e, [id]: { ...e[id], attachments: e[id]?.attachments ?? [], layouts: selectLayout(e[id]?.layouts, variants[id].length, index) } }));
         setMessages((prev) => prev.map((m) => (m.id === id ? { ...m, parts: [{ type: "text", text: res.data.content }] } : m)));
       }),
     rate,
@@ -1057,6 +1111,10 @@ export function ChatView(props: ChatViewProps) {
     if (props.opening.firstMessage) lines.push(transcriptOf(props.opening.firstMessage, props.opening.speaker?.name ?? character.name), "");
     for (const m of messages) {
       const t = textOf(m);
+      if (m.role === "assistant" && selectedLayout(extras[m.id]?.layouts).format !== "chat") {
+        lines.push(parseAssistantText(t, { statusWindow: statusWindowOn, names }).body, "");
+        continue;
+      }
       lines.push(
         m.role === "user" ? `${userName}: ${t}` : transcriptOf(parseAssistantText(t, { statusWindow: statusWindowOn, names }).body, "AI"),
         "",
@@ -1178,6 +1236,22 @@ export function ChatView(props: ChatViewProps) {
         </div>
       </div>
 
+      {/* 상단 고정은 입력창·머리를 제외한 대화 칸 안에서만 높이를 쓴다. */}
+      <div className="flex min-h-0 flex-1 flex-col">
+      <div ref={topSlot} hidden={!room.statusTop || !statusWindow}
+        className="mx-auto max-h-[35%] w-full max-w-2xl shrink-0 overflow-y-auto overscroll-contain px-4" />
+      {hydrated && statusHost && statusWindow && statusValues && createPortal(
+        <StatusWindowPanel
+          ref={statusRef}
+          statusWindow={statusWindow}
+          values={statusValues}
+          pinned={room.statusTop}
+          defaultOpen={!room.statusTop}
+          storageKey={room.statusTop ? `${room.id}/top` : room.id}
+          commands={character.commands}
+          onCommand={readOnly ? undefined : insertCommand}
+        />, statusHost,
+      )}
       {/* 메시지 영역 */}
       <div
         ref={scrollRef}
@@ -1258,6 +1332,8 @@ export function ChatView(props: ChatViewProps) {
                     busy={busy}
                     isLast={isLast && m.id === lastAssistantId}
                     variants={variants[m.id] ?? EMPTY}
+                    layouts={extra?.layouts}
+                    pendingLayout={streamInfo?.messageId === m.id ? (streamInfo.layout ?? { format: "chat" }) : undefined}
                     readOnly={readOnly}
                     imagesEnabled={room.imagesEnabled}
                     canSceneImage={props.sceneImageCost !== null}
@@ -1302,21 +1378,7 @@ export function ChatView(props: ChatViewProps) {
                   actions={actions}
                 />
               )}
-              {/* 고정 상태창: 답변을 다 읽은 자리(마지막 답변 바로 아래)에 지금 값을 보여 준다.
-                  값 태그는 답변 맨 끝에 오므로, 답변을 쓰는 동안에는 숨겼다가 끝나면 새 값으로 다시 보인다.
-                  지우지 않고 Activity로 숨겨 HTML 디자인에서 고른 탭·펼친 칸이 답변마다 처음으로 돌아가지 않게 한다. */}
-              {statusWindow && statusValues && (
-                <Activity mode={busy ? "hidden" : "visible"}>
-                  <StatusWindowPanel
-                    ref={statusRef}
-                    statusWindow={statusWindow}
-                    values={statusValues}
-                    storageKey={room.id}
-                    commands={character.commands}
-                    onCommand={readOnly ? undefined : insertCommand}
-                  />
-                </Activity>
-              )}
+              <div ref={bottomSlot} hidden={room.statusTop || !statusWindow || busy} />
               {showPicker && (
                 <ReplyPicker
                   items={pickerSource === "helper" ? suggestions : creatorReplies}
@@ -1332,6 +1394,8 @@ export function ChatView(props: ChatViewProps) {
             </>
           )}
         </div>
+      </div>
+
       </div>
 
       {/* 입력 영역 · 대화 불가 안내 */}
@@ -1424,6 +1488,8 @@ export function ChatView(props: ChatViewProps) {
       />
 
       {/* ── 다이얼로그 ── */}
+      {estimate && <ListenDialog estimate={estimate} voice={room.voice} onChoose={voice => patchRoom({ voice })}
+        onClose={() => setEstimate(null)} onListen={choice => void confirmSpeech(estimate.messageId, choice)} />}
       <AlertDialog open={pointsDialog !== null} onOpenChange={(o) => !o && setPointsDialog(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -1529,7 +1595,7 @@ export function ChatView(props: ChatViewProps) {
         onSubmit={(reason, detail) => {
           const id = dialogId;
           setDialog(null);
-          setExtras((e) => ({ ...e, [id]: { attachments: e[id]?.attachments ?? [], rating: "dislike" } }));
+          setExtras((e) => ({ ...e, [id]: { ...e[id], attachments: e[id]?.attachments ?? [], rating: "dislike" } }));
           void rateMessage(room.id, id, { rating: "dislike", reason, detail }).then((res) =>
             res.ok ? toast.success("의견을 보냈어요. 고마워요!") : toast.error(res.error),
           );

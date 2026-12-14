@@ -5,6 +5,7 @@ import { Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { storedIntroduction } from "@/lib/intro-design";
 import type { CharacterDraft, DraftDetails } from "@/lib/validation/character";
 import { ConfirmDialog } from "./confirm-dialog";
 
@@ -27,7 +28,7 @@ export type GenerateResult = {
 function generationContext(draft: CharacterDraft) {
   return {
     name: draft.name,
-    description: draft.description,
+    description: storedIntroduction(draft).description,
     systemTemplate: draft.systemTemplate,
     systemPrompt: draft.systemPrompt,
     details: draft.details,

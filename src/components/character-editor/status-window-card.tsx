@@ -163,7 +163,7 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
             </InfoTip>
           </span>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            날짜·시간·호감도처럼 이야기에 따라 바뀌는 값을 대화 화면의 마지막 답변 아래에 보여 줘요. {STATUS_WINDOW_NOTE}
+            날짜·시간·호감도처럼 이야기에 따라 바뀌는 값을 기본으로 마지막 답변 아래에 보여 줘요. 독자가 방마다 상단에 고정할 수도 있어요. {STATUS_WINDOW_NOTE}
           </p>
         </div>
         <Switch id="status-window-enabled" checked={enabled} onCheckedChange={toggle} />

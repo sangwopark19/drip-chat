@@ -3,13 +3,15 @@
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { introSections } from "@/lib/character-intro";
+import type { IntroContent } from "@/lib/intro-design";
+import { IntroBody } from "./intro-body";
 import { cn } from "@/lib/utils";
 
 /** 접어 둘 때 보여 줄 높이 (본문 약 6줄) */
 const COLLAPSED_CLASS = "max-h-[9.75rem]";
 
 /** 작품 소개: 소개 + 캐릭터 정보를 한 덩어리로, 길면 접어 두고 「더보기」로 펼친다. {{user}}는 '당신', {{char}}는 name으로 바꿔 보여 준다 */
-export function CharacterIntro({ name, description, info }: { name: string; description: string; info?: unknown }) {
+export function CharacterIntro({ name, description, info, content }: { name: string; description: string; info?: unknown; content?: IntroContent }) {
   const sections = introSections(description, info, name);
   const bodyId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -25,13 +27,14 @@ export function CharacterIntro({ name, description, info }: { name: string; desc
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
     return () => observer.disconnect();
-  }, [text]);
+  }, [text, content]);
 
-  if (!sections.length) return null;
+  if (!sections.length && !content) return null;
   const collapsed = !open;
   return (
-    <section className="flex flex-col gap-2.5" aria-labelledby={`${bodyId}-title`}>
+    <section className="flex min-w-0 max-w-full flex-col gap-2.5 [overflow-wrap:anywhere]" aria-labelledby={`${bodyId}-title`}>
       <h2 id={`${bodyId}-title`} className="text-base font-bold tracking-tight">
         작품 소개
       </h2>
@@ -44,11 +47,13 @@ export function CharacterIntro({ name, description, info }: { name: string; desc
             collapsed && cn(COLLAPSED_CLASS, "overflow-hidden"),
           )}
         >
-          {sections.map((section, i) => (
-            <p key={i} className="whitespace-pre-wrap break-words">
-              {section}
-            </p>
-          ))}
+          <div className="flex min-w-0 shrink-0 flex-col gap-3 [&_img]:max-w-full [&_td]:min-w-20 [&_th]:min-w-20">
+            {content ? <IntroBody content={content} name={name} /> : sections.map((section, i) => (
+              <p key={i} className="whitespace-pre-wrap break-words">
+                {section}
+              </p>
+            ))}
+          </div>
         </div>
         {collapsed && overflows && (
           <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-background to-transparent" />

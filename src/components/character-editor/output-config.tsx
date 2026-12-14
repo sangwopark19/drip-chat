@@ -68,7 +68,7 @@ export function OutputConfig({
   const picked =
     models.find((m) => m.id === pickedId) ?? models.find((m) => m.id === recommendedModel) ?? models[0] ?? null;
   const own = picked ? config.models.find((m) => m.model === picked.id) : undefined;
-  const pickedOutput = own?.outputLevel ?? config.outputLevel;
+  const pickedOutput = picked?.cost === 0 ? 1 : own?.outputLevel ?? config.outputLevel;
   const pickedThinking = own?.thinkingLevel ?? config.thinkingLevel;
 
   function patch(next: Partial<DraftModelConfig>) {
@@ -90,7 +90,7 @@ export function OutputConfig({
     <Field
       label="권장 최대 출력량"
       info={TOKEN_TOOLTIP}
-      description="설정한 권장 출력량은 해당 캐릭터의 기본 대화 설정으로 적용됩니다"
+      description="독자가 직접 고른 값이 우선이에요. 1배 미만은 답변을 짧게 요청해요. 기본 차감액은 같아요."
     >
       <div className="grid grid-cols-2 gap-2">
         <OptionButton selected={config.mode === "bulk"} onClick={() => patch({ mode: "bulk" })}>
@@ -145,11 +145,12 @@ export function OutputConfig({
             <>
               <Field
                 label={`출력량 조절 (예상 ${outputTokenLimit(picked.id, pickedOutput).toLocaleString()} 토큰)`}
-                action={<span className="shrink-0 text-xs text-muted-foreground">{priceLabel(outputTokenPrice(picked.cost))}</span>}
+                action={<span className="shrink-0 text-xs text-muted-foreground">{picked.cost === 0 ? "무료 모델은 1배 고정" : priceLabel(outputTokenPrice(picked.cost))}</span>}
               >
                 <StepSlider
                   options={MULTIPLIER_OPTIONS}
                   value={pickedOutput}
+                  disabled={picked.cost === 0}
                   onChange={(outputLevel) => patchPicked({ outputLevel })}
                   label={`${picked.name} 출력량`}
                 />

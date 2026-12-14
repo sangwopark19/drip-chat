@@ -14,7 +14,8 @@ import { CHARACTERS } from "./seed-data";
  * 모델별·출력량 배수별 실제 답변 길이·출력 토큰과 페르소나 성별 표기를 실제 요청으로 잰다 (DB를 쓰지 않는 합성 대화방).
  *   pnpm tsx --conditions=react-server scripts/reply-probe.ts [--models a,b] [--multipliers 1,2,3,4] [--thinking medium] [--template default] [--cases han-doyoon] [--repeat 1]
  *     [--out 결과.jsonl] [--resume] [--max-tokens 9000] [--venice '{"reasoningEffort":"low"}'] [--note '답변은 최대한 길게 써 줘.'] [--suffix ' (이번 답변은 길게)']
- * --multipliers: 출력량 배수(1·1.25·1.5·2·3·4). 배수마다 목표 글자 수(replyTargetChars)를 지시하고 출력 상한(replyMaxTokens)을 정한다.
+ * --mock: 외부 호출 없이 고정 모의 응답으로 요청 경로만 점검한다. 길이·품질 실측에는 쓰지 않는다.
+ * --multipliers: 출력량 배수(0.5·0.75·1·1.25·1.5·2·3·4). 배수마다 목표 글자 수(replyTargetChars)를 지시하고 출력 상한(replyMaxTokens)을 정한다.
  * --thinking: 보낼 Venice 생각 수준(none = 생각 빠름, medium = 보통, high = 깊음; lib/model-output.ts의 veniceThinking). 기본 none.
  *   생각을 지원하지 않는 모델(Claude·GPT)은 앱처럼 none으로 보낸다.
  * --template: 시스템 템플릿(default·roleplay·simulation·custom·custom_plus, lib/system-template.ts).
@@ -53,6 +54,8 @@ function arg(name: string) {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : undefined;
 }
+const MOCK = process.argv.includes("--mock");
+if (MOCK) delete process.env.VENICE_API_KEY;
 const MODELS = arg("models")?.split(",") ?? DEFAULT_MODELS;
 const MULTIPLIERS = (arg("multipliers")?.split(",").map(Number) ?? [1, 2, 3, 4]).filter(isOutputMultiplier);
 const THINKING = (arg("thinking") ?? "none") as ThinkingLevel;
@@ -157,6 +160,7 @@ async function conversation(modelId: string, multiplier: OutputMultiplier, c: Ca
     persona: { name: c.persona.name, description: describe(c.persona), gender: c.persona.gender },
     userNote: NOTE,
     replyChars,
+    shortReply: multiplier < 1,
     adultLevel: null,
   });
   const history: PromptTurn[] = [{ role: "assistant", content: scenarioOpening(scenario, names, images) }];
@@ -174,6 +178,7 @@ async function conversation(modelId: string, multiplier: OutputMultiplier, c: Ca
     if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "(대화를 시작합니다)" });
     const started = Date.now();
     let record: Record<string, unknown> = {
+      mock: MOCK,
       modelId,
       multiplier,
       thinking: thinkingFor(modelId),
@@ -189,7 +194,7 @@ async function conversation(modelId: string, multiplier: OutputMultiplier, c: Ca
         const result = await generateText({
           model: languageModel(modelId),
           instructions: system,
-          messages: withFormatReminder(turns, images, { context, placement: contextPlacement(modelId), replyChars, characterPrompt: character.systemPrompt }),
+          messages: withFormatReminder(turns, images, { context, placement: contextPlacement(modelId), replyChars, shortReply: multiplier < 1, characterPrompt: character.systemPrompt }),
           allowSystemInMessages: true,
           temperature: 0.9,
           maxOutputTokens,
@@ -245,8 +250,9 @@ function finishedConversations() {
     ? readFileSync(OUT, "utf8")
         .split("\n")
         .filter(Boolean)
-        .map((l) => JSON.parse(l) as { modelId: string; multiplier: number; slug: string; rep?: number; error?: string })
+        .map((l) => JSON.parse(l) as { modelId: string; multiplier: number; slug: string; rep?: number; error?: string; mock?: boolean })
     : [];
+  if (rows.some(r => Boolean(r.mock) !== MOCK)) throw new Error("모의 응답과 실측 응답은 별도 파일을 사용해 주세요.");
   const turns = new Map<string, number>();
   for (const r of rows) if (!r.error) turns.set(key(r), (turns.get(key(r)) ?? 0) + 1);
   const done = new Set([...turns].filter(([, n]) => n >= TURNS).map(([k]) => k));
@@ -255,7 +261,7 @@ function finishedConversations() {
 }
 
 async function main() {
-  if (isMockMode()) throw new Error("VENICE_API_KEY가 없어 실제 요청을 보낼 수 없습니다");
+  if (!MOCK && isMockMode()) throw new Error("VENICE_API_KEY가 없어 실제 요청을 보낼 수 없습니다");
   const done = RESUME ? finishedConversations() : new Set<string>();
   if (!RESUME) writeFileSync(OUT, "");
   const cases = CASES.filter((c) => !CASE_FILTER || CASE_FILTER.includes(c.slug));

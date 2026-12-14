@@ -60,6 +60,18 @@ describe("다른 화면의 생성", () => {
     assert.deepEqual(texts(result.state), ["user:안녕", "assistant:반가워", "user:다음", "assistant:다음 답변"]);
   });
 
+  test("내용이 같아도 다른 화면의 후보 양식 전환을 반영한다", () => {
+    const m = msg("a1", "assistant", "반가워", {
+      variants: ["반가워", "반가워"],
+      layouts: { selected: 1, items: [{ format: "chat" }, { format: "board" }] },
+    });
+    const change = batch([{ type: "variant_switch", messageId: "a1" }], [m]);
+    const result = applyRoomSyncs(state(before), [change], none);
+    assert.equal(result.changed.messages, false);
+    assert.deepEqual(result.state.extras.a1.layouts, m.layouts);
+    assert.equal(applyRoomSyncs(result.state, [change], none).changed.extras, false);
+  });
+
   test("다른 화면이 시작한 답변은 사용자 메시지를 붙이고 이어 받는다", () => {
     const g = gen("submit", "a2");
     const result = applyRoomSyncs(state(before), [batch([{ type: "generation_start", generation: g, userMessageId: "u2" }], [msg("u2", "user", "다음")])], none);

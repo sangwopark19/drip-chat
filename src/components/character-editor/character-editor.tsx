@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Chat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
-import { AlertCircle, ArrowLeft, EllipsisVertical, FileClock, FolderInput, Loader2, MessageCircle } from "lucide-react";
+import { AlertCircle, ArrowLeft, EllipsisVertical, Eye, FileClock, FolderInput, Loader2, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { discardRevision, saveCharacter } from "@/app/(main)/character/actions";
 import { releaseEditorUploads } from "@/lib/actions/uploads";
@@ -13,7 +14,9 @@ import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
-import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
+import { CREATOR_COMMAND_LIMITS } from "@/lib/chat-commands";
+import { introLimit, storedIntroduction } from "@/lib/intro-design";
+import { CHARACTER_AI_SUMMARY_MAX, EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
 import { characterFileUrls } from "@/lib/character-files";
 import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
@@ -24,6 +27,8 @@ import {
   EDITOR_TAB_LABELS,
   EDITOR_TABS,
   isEditorTab,
+  isEmptyCommand,
+  newDraftId,
   isEmptyKeywordBook,
   isEmptyScenario,
   publishRequirements,
@@ -32,6 +37,7 @@ import {
   type DraftProblem,
   type EditorTab,
 } from "@/lib/validation/character";
+import type { DeviceUpload } from "./filename-suggestions";
 import { AssetTab, dismissAssetUndo } from "./asset-tab";
 import { PlaceholderNotice } from "./placeholder-notice";
 import { CastTab } from "./cast-tab";
@@ -44,13 +50,19 @@ import { LeaveDialog } from "./leave-dialog";
 import { LoadCharacterDialog } from "./my-character-dialogs";
 import { OtherTab, type ExclusiveInfo } from "./other-tab";
 import { PolicyDialog } from "./policy-dialog";
+import type { PreviewMeta } from "./public-preview-data";
 import { PreviewChat, type PreviewMessage } from "./preview-chat";
 import { ProfileTab } from "./profile-tab";
 import { RegisterReviewDialog } from "./register-review-dialog";
 import { RestoreDialog, RevisionDialog } from "./restore-dialogs";
+import { TransferGuide, rememberTransfer } from "./transfer-guide";
 import { StartTab } from "./start-tab";
 import type { DraftUpdate, EditorCategory, EditorImageConfig, EditorModel, EditorReview, EditorViewer } from "./types";
 import { UpdateVersionDialog, type UpdateNote } from "./update-version-dialog";
+
+const PublicPreview = dynamic(() => import("./public-preview"), {
+  loading: () => <p className="p-4 text-sm text-muted-foreground">미리보기 준비 중…</p>,
+});
 
 /** 아래 고정 「다음」·「완료」 (앱의 다른 주 버튼과 같은 브랜드 색, 막대는 얇게) */
 const NEXT_BUTTON = "bg-brand h-11 w-full rounded-xl text-[15px] font-semibold text-white hover:brightness-110";
@@ -69,6 +81,7 @@ export type CharacterEditorProps = {
   /** draft | published */
   status?: string;
   initialDraft: CharacterDraft;
+  previewMeta?: PreviewMeta;
   /** initialDraft가 저장된 내용과 다르면(임시 저장 내역에서 불러옴 등) 저장된 내용 */
   savedDraft?: CharacterDraft;
   initialTab?: EditorTab;
@@ -94,9 +107,9 @@ export type CharacterEditorProps = {
 function tabSlice(d: CharacterDraft, tab: EditorTab) {
   switch (tab) {
     case "profile":
-      return JSON.stringify([d.name, d.tagline, d.description, d.images[0]?.url, d.coverImage]);
+      return JSON.stringify([d.name, d.tagline, d.description, d.introFormat, d.images[0]?.url, d.coverImage]);
     case "details":
-      return JSON.stringify([d.systemTemplate, d.systemPrompt, d.details, d.chatSettings.statusWindow, d.worldId]);
+      return JSON.stringify([d.systemTemplate, d.systemPrompt, d.aiSummary, d.details, d.chatSettings.statusWindow, d.worldId]);
     case "cast":
       // 이름·별명은 캐릭터 이름과 겹치면 안 되므로 캐릭터 이름도 함께 본다.
       return JSON.stringify([d.cast, d.name]);
@@ -157,6 +170,7 @@ export function CharacterEditor({
   characterId: initialId,
   status: initialStatus = "draft",
   initialDraft,
+  previewMeta,
   savedDraft,
   initialTab = EDITOR_TABS[0],
   updatedAt,
@@ -175,6 +189,7 @@ export function CharacterEditor({
   const router = useRouter();
   const [draft, setDraft] = useState(initialDraft);
   const [tab, setTab] = useState<EditorTab>(initialTab);
+  const [keywordVisited, setKeywordVisited] = useState(initialTab === "keyword");
   const [characterId, setCharacterId] = useState(initialId);
   const [status, setStatus] = useState(initialStatus);
   const [review, setReview] = useState(initialReview);
@@ -193,6 +208,35 @@ export function CharacterEditor({
   /** 임시 저장 검사·서버가 돌려준 문제. 해당 탭 내용이 바뀌면 사라진다 */
   const [pinned, setPinned] = useState<{ problems: DraftProblem[]; slices: Record<EditorTab, string> } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [publicOpen, setPublicOpen] = useState(false);
+  // 브라우저 메모리에서만 파일명을 보관한다. 초안·저장 내역·채팅 테스트에 넣지 않는다.
+  const [deviceUploads, setDeviceUploads] = useState<DeviceUpload[]>([]);
+  const [publicSheet, setPublicSheet] = useState(false);
+  const [shortcut, setShortcut] = useState<{
+    from: EditorTab; scroll: number; created?: string; restore: (() => void) | null;
+  } | null>(null);
+  const returnTo = useRef<(() => void) | null>(null);
+
+  // 포인터가 버튼으로 초점을 옮기기 전에 선택 영역과 입력칸 내부 스크롤을 기억한다.
+  function rememberSelection() {
+    const field = document.activeElement;
+    returnTo.current = null;
+    if (!(field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement)) return;
+    const { selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft, value } = field;
+    returnTo.current = () => {
+      if (!field.isConnected || field.value !== value || selectionStart === null || selectionEnd === null) return;
+      field.focus({ preventScroll: true });
+      field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+      field.scrollTop = scrollTop;
+      field.scrollLeft = scrollLeft;
+    };
+  }
+
+  function closePanel() {
+    setPublicOpen(false);
+    returnTo.current?.();
+    returnTo.current = null;
+  }
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [loadOpen, setLoadOpen] = useState(false);
@@ -211,6 +255,19 @@ export function CharacterEditor({
     currentImagesRef.current = urls;
     for (const url of urls) seenImagesRef.current.add(url);
   }, [draft.images, draft.coverImage]);
+
+  const migrationId = initialId ?? initialDraft.scenarios[0]?.id;
+  useEffect(() => {
+    if (!draft.introMigrated || revisionPrompt) return;
+    const key = "areun:intro-split:" + migrationId;
+    try {
+      if (localStorage.getItem(key)) return;
+      localStorage.setItem(key, "1");
+    } catch {
+      // 저장소가 차단된 브라우저에서도 편집은 계속한다.
+    }
+    toast.info("기존 소개를 두 용도에 복사했어요. 이후에는 각각 수정할 수 있어요.", { id: key });
+  }, [draft.introMigrated, migrationId, revisionPrompt]);
 
   const draftJson = useMemo(() => JSON.stringify(draft), [draft]);
   const dirty = draftJson !== savedJson;
@@ -264,13 +321,57 @@ export function CharacterEditor({
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty]);
 
-  function changeTab(next: EditorTab) {
+  function showTab(next: EditorTab) {
+    if (next === "keyword") setKeywordVisited(true);
     setTab(next);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next);
     url.searchParams.delete("draft");
     window.history.replaceState(null, "", url);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function changeTab(next: EditorTab) {
+    if (shortcut?.created) {
+      // 안내만 둘러본 경우 새로 만든 빈 행만 거둔다. 원래 있던 미완성 행은 그대로 둔다.
+      update(d => {
+        const settings = d.chatSettings;
+        const commands = d.chatSettings.commands ?? [];
+        if (!commands.some(c => c.id === shortcut.created && isEmptyCommand(c))) return {};
+        const kept = commands.filter(c => c.id !== shortcut.created);
+        const chatSettings: CharacterDraft["chatSettings"] = { ...settings, commands: kept };
+        if (!kept.length) delete chatSettings.commands;
+        return { chatSettings };
+      });
+    }
+    setShortcut(null);
+    showTab(next);
+    if (shortcut?.from === next) {
+      requestAnimationFrame(() => {
+        shortcut.restore?.();
+        window.scrollTo({ top: shortcut.scroll, behavior: "instant" });
+      });
+    } else window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function jumpToCommand() {
+    const commands = draft.chatSettings.commands ?? [];
+    const blank = commands.find(isEmptyCommand);
+    const full = commands.length >= CREATOR_COMMAND_LIMITS.count;
+    const created = !blank && !full ? newDraftId() : undefined;
+    const id = created ?? blank?.id ?? commands[0].id;
+    if (created) {
+      update(d => ({ chatSettings: { ...d.chatSettings, commands: [
+        ...(d.chatSettings.commands ?? []), { id: created, name: "", description: "", instruction: "" },
+      ] } }));
+    } else if (full && !blank) toast.info(`단축어는 최대 ${CREATOR_COMMAND_LIMITS.count}개까지 만들 수 있어요`);
+    setShortcut({ from: tab, scroll: window.scrollY, restore: returnTo.current, created });
+    returnTo.current = null;
+    showTab("other");
+    requestAnimationFrame(() => {
+      const input = document.getElementById("command-name-" + id);
+      input?.focus({ preventScroll: true });
+      input?.scrollIntoView({ block: "center", behavior: "instant" });
+    });
   }
 
   /** 문제가 있는 첫 탭(탭 순서)으로 가고, 시작 상황이면 그 설정을 고른다 */
@@ -323,6 +424,7 @@ export function CharacterEditor({
       const { id, mode: savedMode, reviewStatus, exclusiveSince, updatedAt: nextVersion } = res.data;
       releaseDroppedImages(sent);
       setBaseUpdatedAt(nextVersion);
+      rememberTransfer(id, Boolean(document.getElementById("transfer-guide")?.hasAttribute("open")));
       setCharacterId(id);
       setSavedJson(sentJson);
       setPinned(null);
@@ -433,8 +535,9 @@ export function CharacterEditor({
 
   /** 채팅 테스트에 필요한 항목이 빠졌을 때 그 탭으로 */
   function openPreviewRequirement() {
-    const profileMissing = !draft.images[0] || !draft.name.trim() || !draft.description.trim();
-    changeTab(profileMissing ? "profile" : !draft.systemPrompt.trim() ? "details" : "start");
+    const profileMissing = !draft.images[0] || !draft.name.trim() || draft.description.length > introLimit(draft.introFormat) || !storedIntroduction(draft).description.trim();
+    const detailsInvalid = !draft.systemPrompt.trim() || draft.aiSummary.length > CHARACTER_AI_SUMMARY_MAX;
+    changeTab(profileMissing ? "profile" : detailsInvalid ? "details" : "start");
   }
 
   const preview = (onClose?: () => void) => (
@@ -451,6 +554,35 @@ export function CharacterEditor({
       onClose={onClose}
       className={onClose ? "h-full rounded-b-none" : "h-full"}
     />
+  );
+
+  const previewButtons = (mobile: boolean) => (
+    <div className="flex shrink-0 gap-2">
+      <Button
+        type="button" variant={mobile || publicOpen ? "outline" : "secondary"} size="sm"
+        className="h-9 min-w-0 flex-1 px-2" aria-pressed={mobile ? undefined : !publicOpen}
+        onClick={() => mobile ? setPreviewOpen(true) : closePanel()}
+      >
+        <MessageCircle /> 채팅 테스트
+      </Button>
+      <Button
+        type="button" variant={!mobile && publicOpen ? "secondary" : "outline"} size="sm"
+        className="h-9 min-w-0 flex-1 px-2" aria-pressed={mobile ? undefined : publicOpen}
+        onPointerDown={rememberSelection}
+        onClick={() => mobile ? setPublicSheet(true) : setPublicOpen(true)}
+      >
+        <Eye /> 공개 미리보기
+      </Button>
+    </div>
+  );
+
+  const commandGuide = (
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 px-3.5 py-2.5">
+      <p className="min-w-0 flex-1 basis-56 text-xs leading-relaxed text-muted-foreground">
+        특정 단어가 나오면 설정을 불러오려면 로어북, 독자가 /일기처럼 직접 실행하려면 단축어를 쓰세요.
+      </p>
+      <Button type="button" size="sm" variant="outline" onPointerDown={rememberSelection} onClick={jumpToCommand}>단축어 만들기</Button>
+    </div>
   );
 
   const statusBadge = !characterId
@@ -502,9 +634,6 @@ export function CharacterEditor({
             )}
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
-            <Button type="button" variant="outline" size="sm" onClick={() => setPreviewOpen(true)} className="h-8 lg:hidden">
-              <MessageCircle /> 채팅 테스트
-            </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button type="button" variant="ghost" size="icon-sm" aria-label="더보기" className="size-8">
@@ -532,6 +661,7 @@ export function CharacterEditor({
       <div className="mx-auto grid w-full max-w-6xl flex-1 items-start lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-6 lg:px-8 xl:grid-cols-[minmax(0,1fr)_23rem] xl:gap-8 2xl:grid-cols-[minmax(0,1fr)_25rem]">
         <div className="mx-auto flex min-h-[calc(100dvh-var(--header-height)-3.5rem)] w-full max-w-xl min-w-0 flex-col lg:min-h-[calc(100dvh-var(--header-height)-4rem)] lg:max-w-none">
           <div className="sticky top-[calc(var(--header-height)+3.5rem)] z-20 border-b border-border/60 bg-background/95 backdrop-blur-md lg:top-[calc(var(--header-height)+4rem)]">
+            <div className="px-4 pt-1.5 lg:hidden">{previewButtons(true)}</div>
             <EditorTabBar tabs={EDITOR_TABS} active={tab} label={tabLabel} problemTabs={problemTabs} />
           </div>
 
@@ -552,8 +682,10 @@ export function CharacterEditor({
                 ))}
               </ul>
             )}
+            <TransferGuide draft={draft} characterId={characterId} onTab={changeTab} />
             <PlaceholderNotice draft={draft} update={update} tabLabel={tabLabel} onOpenTab={changeTab} />
-            <TabsContent value="profile">
+            <TabsContent value="profile" forceMount={shortcut?.from === "profile" || undefined} className="data-[state=inactive]:hidden">
+              {commandGuide}
               <ProfileTab
                 draft={draft}
                 update={update}
@@ -575,7 +707,8 @@ export function CharacterEditor({
               <CastTab draft={draft} update={update} problems={tabProblems("cast")} />
             </TabsContent>
             <TabsContent value="asset">
-              <AssetTab draft={draft} update={update} problems={tabProblems("asset")} imageConfig={imageConfig} characterId={characterId} />
+              <AssetTab draft={draft} update={update} problems={tabProblems("asset")} imageConfig={imageConfig} characterId={characterId}
+                uploads={deviceUploads} onUpload={file => setDeviceUploads(prev => [...prev, file])} />
             </TabsContent>
             <TabsContent value="start">
               <StartTab
@@ -586,10 +719,18 @@ export function CharacterEditor({
                 onActiveChange={setScenarioIndex}
               />
             </TabsContent>
-            <TabsContent value="keyword">
+            <TabsContent value="keyword" forceMount={keywordVisited || undefined} className="data-[state=inactive]:hidden">
+              {commandGuide}
               <KeywordTab draft={draft} update={update} problems={tabProblems("keyword")} characterId={characterId} />
             </TabsContent>
             <TabsContent value="other">
+              {shortcut && (
+                <div className="sticky top-[calc(var(--header-height)+10rem)] z-10 mb-3 flex justify-end lg:top-[calc(var(--header-height)+7.5rem)]">
+                  <Button type="button" variant="outline" className="shadow-sm" onClick={() => changeTab(shortcut.from)}>
+                    <ArrowLeft /> {tabLabel(shortcut.from)} 돌아가기
+                  </Button>
+                </div>
+              )}
               <OtherTab
                 draft={draft}
                 update={update}
@@ -622,10 +763,30 @@ export function CharacterEditor({
           </div>
         </div>
 
-        <aside className="sticky top-[calc(var(--header-height)+5.25rem)] mt-5 hidden h-[calc(100dvh-var(--header-height)-6.5rem)] min-h-[26rem] lg:block">
-          {preview()}
+        <aside className="sticky top-[calc(var(--header-height)+5.25rem)] mt-5 hidden h-[calc(100dvh-var(--header-height)-6.5rem)] min-h-[26rem] flex-col gap-3 lg:flex">
+          {previewButtons(false)}
+          <div className="min-h-0 flex-1" hidden={publicOpen}>{preview()}</div>
+          {publicOpen && <div className="min-h-0 flex-1"><PublicPreview draft={draft} userName={viewer.name} meta={previewMeta} scenarioIndex={previewIndex} onClose={closePanel} /></div>}
         </aside>
       </div>
+
+      <Sheet open={publicSheet} onOpenChange={setPublicSheet}>
+        <SheetContent
+          side="bottom"
+          showCloseButton={false}
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            if (!returnTo.current) return;
+            event.preventDefault();
+            returnTo.current();
+            returnTo.current = null;
+          }}
+          className={cn(homeSerif.variable, "gap-0 border-none p-0 pt-[env(safe-area-inset-top)] data-[side=bottom]:h-dvh")}
+        >
+          <SheetTitle className="sr-only">공개 미리보기</SheetTitle>
+          <PublicPreview draft={draft} userName={viewer.name} meta={previewMeta} scenarioIndex={previewIndex} onClose={() => setPublicSheet(false)} />
+        </SheetContent>
+      </Sheet>
 
       <Sheet open={previewOpen} onOpenChange={setPreviewOpen}>
         <SheetContent

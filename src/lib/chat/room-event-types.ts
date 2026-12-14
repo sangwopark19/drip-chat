@@ -25,6 +25,7 @@ export type RoomEventInput = WithoutSeq<RoomEvent>;
 
 /** 화면에 맞출 메시지의 지금 상태 */
 export type SyncMessage = {
+  layouts?: import("@/lib/reply-layout").ReplyLayouts;
   id: string;
   role: "user" | "assistant";
   content: string;

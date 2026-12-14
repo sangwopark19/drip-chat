@@ -1,6 +1,7 @@
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, characterTags, tags } from "@/db/schema";
+import { splitIntroduction } from "@/lib/character-intro";
 import { APP_NAME } from "@/lib/config";
 import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
 import { loadLinkedWorldDraft } from "@/lib/worlds/linked";
@@ -11,7 +12,7 @@ import { loadLinkedWorldDraft } from "@/lib/worlds/linked";
  */
 
 const EXPORT_FORMAT = "areun-character";
-const EXPORT_VERSION = 1;
+const EXPORT_VERSION = 2;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -39,10 +40,9 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/characters/[id]
     character: {
       name: c.name,
       tagline: c.tagline,
-      description: c.description,
+      ...splitIntroduction(c),
       systemTemplate: c.systemTemplate,
       systemPrompt: c.systemPrompt,
-      details: c.details,
       scenarios: c.scenarios,
       keywordBooks: c.keywordBooks,
       cast: c.cast,

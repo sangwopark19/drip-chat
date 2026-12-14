@@ -1,0 +1,66 @@
+import { parseMarkdown, type BodyImages } from "@/lib/chat-markdown";
+
+export const REPLY_FORMATS = ["chat", "document", "board", "messenger"] as const;
+export type ReplyFormat = (typeof REPLY_FORMATS)[number];
+export const FORMAT_LABEL = { chat: "일반 대화", document: "문서", board: "게시판", messenger: "메신저" } as const;
+
+export function commandFormat(value: unknown): ReplyFormat {
+  return REPLY_FORMATS.find((key) => key === value) ?? "chat";
+}
+
+export const FORMAT_INSTRUCTION = {
+  chat: "",
+  document: "일기나 문서 본문만 마크다운으로 작성한다.",
+  board: "게시판 글이나 SNS 게시물로 작성한다. 첫 줄은 '# 제목', 다음은 본문, '## 댓글' 줄 다음에 '이름: 내용'을 댓글마다 한 줄씩 쓴다.",
+  messenger: "메신저 기록으로 작성한다. 모든 줄을 '보낸 사람: 내용'으로 쓰고 한 줄에 한 메시지만 넣는다.",
+};
+
+// 형식과 중단 여부는 생성 당시 후보에 고정한다. 문자열이 같은 후보도 인덱스로 구별한다.
+export type ReplyLayout = { format: ReplyFormat; incomplete?: boolean };
+export type ReplyLayouts = { selected: number; items: ReplyLayout[] };
+
+export function appendLayout(before: ReplyLayouts | undefined, count: number, layout: ReplyLayout): ReplyLayouts {
+  const items = Array.from({ length: count }, (_, i): ReplyLayout => before?.items[i] ?? { format: "chat" });
+  return { selected: count, items: [...items, layout] };
+}
+
+export function selectedLayout(layouts?: ReplyLayouts): ReplyLayout {
+  return layouts?.items[layouts.selected] ?? { format: "chat" };
+}
+
+export function selectLayout(layouts: ReplyLayouts | undefined, count: number, selected: number): ReplyLayouts {
+  return { selected, items: layouts?.items ?? Array.from({ length: count }, () => ({ format: "chat" })) };
+}
+
+export function layoutIndex(layouts: ReplyLayouts | undefined, variants: string[], text: string) {
+  return layouts && variants[layouts.selected] === text ? layouts.selected : variants.lastIndexOf(text);
+}
+
+/** 양식이 맞지 않아도 원문은 자르지 않는다. 표·코드·인용은 블록 단위로 보존한다. */
+export function documentParts(layout: ReplyLayout, body: string, images: BodyImages) {
+  const options = { images, document: true };
+  const state = { images: 0 };
+  const parse = (s: string) => parseMarkdown(s, options, state);
+  if (!layout.incomplete && layout.format === "messenger") {
+    const rows = body.split(/\r?\n/).filter((s) => s.trim()).map((line) => /^([^:：|>`]{1,40})[:：]\s*(\S.*)$/.exec(line));
+    if (rows.length && rows.every((r) => r && r[1].trim())) {
+      return { format: "messenger" as const, rows: rows.map((r) => ({ name: r![1], blocks: parse(r![2]) })) };
+    }
+  }
+  if (!layout.incomplete && layout.format === "board") {
+    const lines = body.split(/\r?\n/);
+    const title = /^#\s+(\S.*)$/.exec(lines[0]);
+    let fence = 0;
+    const split = lines.findIndex((line) => {
+      const ticks = /^ {0,3}(`{3,})/.exec(line)?.[1].length;
+      if (ticks && (!fence || ticks >= fence)) fence = fence ? 0 : ticks;
+      return !fence && /^##\s+댓글\s*$/.test(line);
+    });
+    const post = lines.slice(1, split).join("\n");
+    const comments = lines.slice(split + 1).join("\n");
+    if (title && split > 1 && post.trim() && comments.trim()) {
+      return { format: "board" as const, title: title[1], post: parse(post), comments: parse(comments) };
+    }
+  }
+  return { format: "document" as const, blocks: parse(body) };
+}

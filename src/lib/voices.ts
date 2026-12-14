@@ -128,3 +128,13 @@ export function voiceDisplayName(model: string, voice: string) {
   if (!m || !v) return voice;
   return `${v.id} · ${VOICE_GENDER_LABEL[v.gender]} · ${v.tone}`;
 }
+
+export const VOICE_CHOICES = ["default", "a", "b"] as const;
+export type VoiceChoice = (typeof VOICE_CHOICES)[number];
+export type VoiceQuote = {
+  id: VoiceChoice;
+  label: string;
+  sample?: string;
+  hash: string;
+  cost: number;
+};

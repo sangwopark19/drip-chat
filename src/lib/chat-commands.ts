@@ -1,5 +1,6 @@
 import type { CharacterChatSettings, CreatorCommand } from "@/db/schema";
 import { countShortcuts, parseShortcut, SHORTCUTS, type Shortcut } from "@/lib/chat-format";
+import { commandFormat } from "@/lib/reply-layout";
 import { withJosa } from "@/lib/josa";
 
 /*
@@ -76,6 +77,7 @@ export function creatorCommands(settings: Pick<CharacterChatSettings, "commands"
       name,
       description: typeof description === "string" ? description.trim().slice(0, CREATOR_COMMAND_LIMITS.description) : "",
       instruction: clean,
+      ...(raw.format ? { format: commandFormat(raw.format) } : {}),
     });
   }
   return out;

@@ -89,6 +89,8 @@ export function veniceThinking(effort: ThinkingEffort, model: Pick<ModelLike, "i
 
 /** 화면 표시: 1.25x */
 export function multiplierLabel(multiplier: number) {
+  if (multiplier === 0.5) return "아주 짧게 0.5배";
+  if (multiplier === 0.75) return "짧게 0.75배";
   return `${multiplier}x`;
 }
 

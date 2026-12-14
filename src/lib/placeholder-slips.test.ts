@@ -57,7 +57,7 @@ describe("초안 전체 점검 (placeholderSpots·fixDraftPlaceholders)", () => 
     assert.deepEqual(
       placeholderSpots(draft()).map((s) => [s.tab, s.where, s.slips.map((x) => x.written)]),
       [
-        ["profile", "캐릭터 소개", ["[user]"]],
+        ["profile", "작품 소개", ["[user]"]],
         ["start", "시작 설정 클럽 · 첫 상황", ["[user]"]],
         ["start", "시작 설정 클럽 · 추천 답변", ["{user}"]],
       ],

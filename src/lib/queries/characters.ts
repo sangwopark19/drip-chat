@@ -69,11 +69,15 @@ export const coverImageUrl = sql<string | null>`case
   when ${characters.coverImage} <> '' and not (${characters.images} @> jsonb_build_array(jsonb_build_object('url', ${characters.coverImage}, 'hidden', true)))
   then ${characters.coverImage} else ${faceImageUrl} end`;
 
+/** 기존 작품의 공개 소개도 편집기가 합치는 순서로 읽는다. 요약은 조회·검색에 쓰지 않는다. */
+export const publicDescription = sql<string>`concat_ws(chr(10) || chr(10),
+  nullif(trim(${characters.description}), ''), nullif(trim(${characters.details}->>'info'), ''))`;
+
 /** 카드 데이터 select 컬럼 (characters ⨝ user) */
 export const cardColumns = {
   id: characters.id,
   name: characters.name,
-  description: characters.description,
+  description: publicDescription,
   tagline: characters.tagline,
   imageUrl: coverImageUrl,
   chatCount: characters.chatCount,
@@ -237,7 +241,7 @@ export async function listCharacters(opts: ListOptions): Promise<CharacterCardDa
       or(
         ilike(characters.name, pattern),
         ilike(characters.tagline, pattern),
-        ilike(characters.description, pattern),
+        ilike(publicDescription, pattern),
         inArray(
           characters.id,
           db

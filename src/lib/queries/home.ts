@@ -255,8 +255,9 @@ export async function recentResumes(viewer: CurrentUser, limit = 8): Promise<Res
     );
   return rows
     .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime())
-    .map(({ lastMessage, lastRole, lastCommandName, characterSpeakers, characterStatusWindow, previewUserName, ...r }) => {
+    .map(({ lastMessage, lastRole, lastFormat, lastCommandName, characterSpeakers, characterStatusWindow, previewUserName, ...r }) => {
       const { mine, quoted, line } = roomLine(lastMessage, lastRole, {
+        format: lastFormat,
         commandName: lastCommandName,
         cast: characterSpeakers?.map((m) => ({ name: String(m.name ?? ""), aliases: Array.isArray(m.aliases) ? m.aliases : [] })),
         characterName: r.name,
