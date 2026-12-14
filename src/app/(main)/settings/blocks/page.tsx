@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { BlockList } from "@/components/settings/block-list";
-import { SettingsCard, SettingsPage, SettingsSkeleton } from "@/components/settings/settings-shell";
+import { SettingsPage, SettingsSkeleton } from "@/components/settings/settings-shell";
 import { db } from "@/db";
 import { characters, contentBlocks, user, userBlocks } from "@/db/schema";
 import { requireUser } from "@/lib/session";
@@ -15,7 +15,7 @@ export default function BlocksSettingsPage() {
       title="차단 목록"
       description="차단한 제작자의 캐릭터·댓글·게시글과 차단한 캐릭터·태그는 목록과 검색에 보이지 않아요."
     >
-      <Suspense fallback={<SettingsSkeleton blocks={1} />}>
+      <Suspense fallback={<SettingsSkeleton blocks={3} />}>
         <BlocksContent />
       </Suspense>
     </SettingsPage>
@@ -50,17 +50,15 @@ async function BlocksContent() {
   ]);
 
   return (
-    <SettingsCard>
-      <BlockList
-        users={users}
-        characters={chars.map((c) => ({
-          id: c.id,
-          name: c.name ?? "",
-          image: c.found ? c.image : null,
-          available: Boolean(c.found),
-        }))}
-        tags={tags.map((t) => t.value)}
-      />
-    </SettingsCard>
+    <BlockList
+      users={users}
+      characters={chars.map((c) => ({
+        id: c.id,
+        name: c.name ?? "",
+        image: c.found ? c.image : null,
+        available: Boolean(c.found),
+      }))}
+      tags={tags.map((t) => t.value)}
+    />
   );
 }
