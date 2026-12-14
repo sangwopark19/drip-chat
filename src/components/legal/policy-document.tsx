@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { companyRows } from "./company";
-import { effectiveDateLabel, POLICIES, type Policy, type PolicyBlock } from "./policies";
+import { PendingEffectiveNotice } from "./pending-effective-notice";
+import { effectiveDateLabel, findPreviousPolicy, POLICIES, type Policy, type PolicyBlock } from "./policies";
 
 function sectionHeading(policy: Policy, index: number, title: string) {
   return policy.numbering === "article" ? `제${index + 1}조 (${title})` : `${index + 1}. ${title}`;
@@ -46,15 +47,50 @@ function Block({ block }: { block: PolicyBlock }) {
   );
 }
 
-/** 정책 문서 본문 (정적 데이터만 쓰므로 프리렌더된다) */
-export function PolicyDocument({ policy }: { policy: Policy }) {
+/**
+ * 정책 문서 본문 (정적 데이터만 쓰므로 프리렌더된다).
+ * replacedBy를 주면 policy를 개정 전 문서로 보여 준다(replacedBy는 그 문서를 대신하는 지금 문서).
+ */
+export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replacedBy?: Policy }) {
+  const previousHref = !replacedBy && findPreviousPolicy(policy.slug) ? `/policy/${policy.slug}/previous` : undefined;
   return (
     <article className="flex flex-col gap-6">
       <header className="flex flex-col gap-2 border-b border-border/70 pb-5">
-        <h1 className="text-2xl font-bold">{policy.title}</h1>
+        <h1 className="text-2xl font-bold">
+          {policy.title}
+          {replacedBy && " (개정 전)"}
+        </h1>
         <p className="text-sm text-muted-foreground">{policy.summary}</p>
-        <p className="text-xs text-muted-foreground">시행일 {effectiveDateLabel(policy.effectiveDate)}</p>
+        <p className="text-xs text-muted-foreground">
+          시행일 {effectiveDateLabel(policy.effectiveDate)}
+          {previousHref && (
+            <>
+              {" · "}
+              <Link href={previousHref} className="underline underline-offset-2 hover:text-foreground">
+                개정 전 내용 보기
+              </Link>
+            </>
+          )}
+        </p>
       </header>
+
+      {replacedBy ? (
+        <p role="note" className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm leading-relaxed text-foreground/90">
+          이 문서는 개정 전 내용이에요. {effectiveDateLabel(replacedBy.effectiveDate)}부터는{" "}
+          <Link href={`/policy/${policy.slug}`} className="font-medium underline underline-offset-2">
+            개정본
+          </Link>
+          을 적용해요.
+        </p>
+      ) : (
+        policy.effectiveDate && (
+          <PendingEffectiveNotice
+            date={policy.effectiveDate}
+            label={effectiveDateLabel(policy.effectiveDate)}
+            previousHref={previousHref}
+          />
+        )
+      )}
 
       {policy.intro && <p className="text-[15px] leading-relaxed text-foreground/90">{policy.intro}</p>}
 
@@ -89,6 +125,11 @@ export function PolicyDocument({ policy }: { policy: Policy }) {
         <p className="text-[15px] leading-relaxed text-foreground/85">
           이 {policy.numbering === "article" ? "약관" : "정책"}은 {effectiveDateLabel(policy.effectiveDate)}부터 시행해요.
         </p>
+        {policy.addenda?.map((line) => (
+          <p key={line} className="text-[15px] leading-relaxed text-foreground/85">
+            {line}
+          </p>
+        ))}
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-xl bg-muted/30 p-4 text-xs">
           {companyRows().map((row) => (
             <div key={row.field} className="contents">
@@ -99,7 +140,7 @@ export function PolicyDocument({ policy }: { policy: Policy }) {
         </dl>
       </section>
 
-      <PolicyNav current={policy.slug} />
+      <PolicyNav current={replacedBy ? undefined : policy.slug} />
     </article>
   );
 }

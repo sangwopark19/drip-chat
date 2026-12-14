@@ -7,6 +7,19 @@ export const STAR_NAME = "플로린";
 /** 파운딩 제작자(클로즈베타 제작자 + 출시 뒤 선착순)의 화면 이름 (2026-11-05 '파운딩' → '베타 크리에이터', 2026-11-18 '크리에이터'·'작가' 호칭을 '제작자'로 통일. 코드·DB의 founding·creator 이름은 그대로) */
 export const FOUNDING_NAME = "베타 제작자";
 
+/**
+ * 유료(충전) 크라운 유효기간(년). 충전한 날부터 센다.
+ * 1년으로 둔 이유: 결제대행사·카드사는 충전형 재화를 환금성·선불 상품으로 보고 오래 쌓아 두는 구조를 꺼린다
+ * (토스페이먼츠 심사 안내: 비실물 상품은 제공기간 표기, 카카오페이: 비실물 12개월 초과 서비스 제한, 웹 결제를 쓰는 경쟁 서비스도 1년).
+ * 이용약관·결제 화면 안내와 유료 묶음(point_lots)의 만료일 계산(lib/paid-expiry.ts)이 이 값을 쓴다(docs/ARCHITECTURE.md 재화).
+ */
+export const PAID_POINT_VALID_YEARS = 1;
+/**
+ * 유효기간이 지난 유료 크라운도 연장·환불을 청구할 수 있는 기간(년, 충전한 날부터). 상사 소멸시효(상법 제64조)와 같은 5년.
+ * 유효기간을 5년보다 짧게 두는 대신 이 기간에는 환불받을 길을 열어 둔다(신유형 상품권 표준약관과 같은 구조).
+ */
+export const PAID_POINT_CLAIM_YEARS = 5;
+
 /** 가입 축하 드립 (출시 조건 2026-10: 1,000드립) */
 export const SIGNUP_BONUS = 1000;
 /** 가입 보너스 드립 유효기간(일) */
@@ -127,7 +140,10 @@ export const ROOM_MESSAGES_LIMIT = 400;
  * 프롬프트 및 로어북 저장 한도는 모든 작품에 공통이다.
  */
 export const CHARACTER_NAME_MAX = 20;
-export const CHARACTER_DESCRIPTION_MAX = 500;
+export const CHARACTER_DESCRIPTION_MAX = 3000;
+export const CHARACTER_AI_SUMMARY_MAX = 500;
+/** 한 줄 소개: 휴대폰 목록 카드(표지 아래 두 줄)에 다 보이는 길이 */
+export const CHARACTER_TAGLINE_MAX = 40;
 /** 모든 시스템 템플릿에 공통으로 적용하는 제작자 프롬프트 한도 */
 export const CHARACTER_PROMPT_MAX = 10_000;
 /** 해시태그: 최소 1개, 최대 10개 */
@@ -143,9 +159,60 @@ export const PREVIEW_CHAT_LIMIT = 10;
 export const LOREBOOK_SCAN_MESSAGES = 5;
 export const LOREBOOK_MAX_ENTRIES = 5;
 
+/*
+ * 인물 카드 (다인캐·시뮬레이션의 등장인물, 2026-12). 메인 프롬프트(CHARACTER_PROMPT_MAX)와 따로 저장하고 따로 센다.
+ * 로어북과 합치지 않는다: 적용 개수(lorebookApplied)에 세지 않고 추가 차감도 없다.
+ */
+/**
+ * 한 작품의 인물 카드 수. 10장이던 것을 2026-12 다인캐 제작자 요청(17명 작품 이식)으로 20장으로 늘렸다.
+ * 카드 수가 늘어도 한 턴에 불러오는 본문은 CAST_TURN_MAX_*로 묶이고, 늘 들어가는 명단(이름·별명·한 줄 역할)은 시스템 프롬프트 캐시 안에 있다.
+ */
+export const CAST_MAX = 20;
+/** 카드 한 장의 긴 설정(인물 설정·말투·관계와 호칭) 합계 글자 수 */
+export const CAST_CARD_MAX_CHARS = 3_000;
+/** 별명: 최대 개수와 한 개의 길이 */
+export const CAST_ALIASES_MAX = 3;
+export const CAST_ALIAS_MAX = 15;
+/** 카드를 불러올 키워드: 최대 개수와 한 개의 길이 */
+export const CAST_KEYWORDS_MAX = 5;
+export const CAST_KEYWORD_MAX = 15;
+/** 한 줄 역할 (명단에 늘 들어간다) */
+export const CAST_ROLE_MAX = 60;
+/**
+ * 한 턴에 불러오는 인물 카드 예산. 명단(이름·별명·한 줄 역할)은 예산과 관계없이 늘 보내고, 카드 본문만 이 안에서 고른다.
+ * 실측 전 초기값이다: 3·5·10·20명 작품으로 답변 품질·원가를 재고 조정한다 (예산이 커지면 매 턴 캐시 밖 입력이 그만큼 는다).
+ */
+export const CAST_TURN_MAX_CARDS = 4;
+export const CAST_TURN_MAX_CHARS = 6_000;
+/**
+ * 불러온 카드를 두는 곳.
+ * - context: 마지막 사용자 턴 뒤의 턴 문맥(캐시 경계 뒤). 장면이 바뀌어도 시스템 프롬프트·대화 기록 캐시가 그대로다.
+ * - system: 시스템 프롬프트 맨 끝. 모델이 더 강하게 따르지만 장면 인물이 바뀌는 턴마다 대화 기록 캐시를 새로 쓴다.
+ */
+export type CastCardPlacement = "context" | "system";
+export const CAST_CARD_PLACEMENT: CastCardPlacement = "context";
+/**
+ * 불러올 인물을 고르는 순서 (앞이 먼저, lib/ai/cast.ts selectCast).
+ * pinned 항상 불러오기 → opening 시작 장면 인물(첫 CAST_OPENING_TURNS턴) → user 방금 사용자 메시지에 나온 이름·별명
+ * → scene 직전 답변이 밝힌 장면 인물 → recent 최근 LOREBOOK_SCAN_MESSAGES개 메시지에 나온 이름·별명 → keyword 키워드
+ * user가 scene보다 앞이다: 장면에 인물이 많아 예산(CAST_TURN_MAX_CARDS·CAST_TURN_MAX_CHARS)이 차도, 사용자가 이번 턴에 직접 부른
+ * 장면 밖 인물의 카드는 들어간다. 밀려난 장면 인물은 명단 한 줄과 최근 대화가 남는다.
+ */
+export const CAST_PRIORITY = ["pinned", "opening", "user", "scene", "recent", "keyword"] as const;
+/** 시작 설정의 '시작 장면 등장인물'을 불러오는 사용자 턴 수 (그 뒤로는 답변이 밝힌 장면 인물을 따른다) */
+export const CAST_OPENING_TURNS = 2;
+/** 답변의 상태 태그에 cast가 빠졌을 때 거슬러 올라가 볼 답변 수 */
+export const CAST_SCENE_LOOKBACK = 3;
+/** 제작 화면 'AI로 후보 찾기': 사용자당 하루 횟수 (차감 없음) */
+export const CAST_CANDIDATES_DAILY_LIMIT = 10;
+
 export const UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
-/** 사용자당 하루 업로드 총량 (저장소 고갈 방지) */
+/** 사용자당 하루 업로드 총량 (저장소 고갈 방지). 제작자 계정은 UPLOAD_DAILY_BYTES_CREATOR (lib/upload-limits.ts) */
 export const UPLOAD_DAILY_BYTES = 50 * 1024 * 1024;
+/** 제작자 계정의 하루 업로드 총량 (에셋을 한꺼번에 올리는 제작 화면) */
+export const UPLOAD_DAILY_BYTES_CREATOR = 200 * 1024 * 1024;
+/** 피드백 첨부의 하루 총량. 업로드 한도와 따로 센다 */
+export const FEEDBACK_DAILY_BYTES = 20 * 1024 * 1024;
 export const UPLOAD_IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
 
 /**
@@ -199,7 +266,7 @@ export const OUTPUT_LEVELS = [
  * - 생각: 빠름·보통·깊음. 생각을 지원하는 모델에서 THINKING_BASE_TOKENS를 넘은 추론 토큰을 100개마다 모델 가격 × THINKING_TOKEN_RATE씩 받는다.
  * 비율은 투킷 모델표(초과 100토큰당 정가의 약 6%, 생각 약 3%)를 따랐다(docs/tookit-character-editor.md 9장).
  */
-export const OUTPUT_MULTIPLIERS = [1, 1.25, 1.5, 2, 3, 4] as const;
+export const OUTPUT_MULTIPLIERS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
 export type OutputMultiplier = (typeof OUTPUT_MULTIPLIERS)[number];
 export const DEFAULT_OUTPUT_MULTIPLIER: OutputMultiplier = 1;
 export const OUTPUT_TOKEN_UNIT = 100;

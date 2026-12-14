@@ -1,7 +1,11 @@
+import type { VoiceChoice } from "@/lib/voices";
 import type { UIMessage } from "ai";
-import type { CharacterChatSettings, CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
+import type { CastMember, CharacterChatSettings, CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
+import type { ResolvedSpeaker } from "@/lib/cast-format";
+import type { CommandRef, PublicCommand } from "@/lib/chat-commands";
 import type { ChatBlock } from "@/lib/chat/access";
 import type { ChatStreamData, GenerationInfo } from "@/lib/chat/generation-types";
+import type { StatusWindowDisplay } from "@/lib/status-window";
 
 /** 채팅 응답 스트림의 data 파트 */
 export type ChatDataParts = ChatStreamData;
@@ -21,6 +25,8 @@ export type RoomState = {
   imagesEnabled: boolean;
   /** 멀티 이미지: 끄면 답변 본문 이미지는 첫 장만 보여준다 */
   multiImage: boolean;
+  statusTop: boolean;
+  voice: VoiceChoice;
   autoImage: boolean;
   /** 성인 장면 모드의 본문 장면 이미지 (답변 중 이미지 자리에 확인 없이 그린다) */
   inlineImages: boolean;
@@ -37,11 +43,16 @@ export type RoomState = {
   branchedFrom: string | null;
 };
 
+/** 인물 카드 중 대화 화면이 쓰는 항목 (화자 이름·얼굴 찾기: lib/cast-format.ts resolveCastSpeaker). 카드 본문은 내려보내지 않는다 */
+export type ChatCastMember = Pick<CastMember, "id" | "name" | "aliases" | "imageId">;
+
 export type ChatCharacter = {
   id: string;
   name: string;
   /** 공개 에셋 + 이 방에서 해금된 비공개 에셋 */
   images: CharacterImage[];
+  /** 인물 카드 명단 (없는 작품은 빈 배열) */
+  cast: ChatCastMember[];
   /** 아직 해금하지 않은 비공개 에셋 수 */
   lockedImages: number;
   isAdult: boolean;
@@ -56,9 +67,22 @@ export type ChatCharacter = {
   systemTemplate: string;
   lorebookCount: number;
   lorebookMax: number;
+  /** 이 작품 단축어 (지시문 없이). retired는 지난 메시지 칩에만 쓰고 "/" 목록에는 넣지 않는다 (lib/chat-commands.ts) */
+  commands: PublicCommand[];
+  /** 제작자가 켠 고정 상태창 (항목 이름·시작 값의 {{user}}·{{char}}는 이름으로 바꾼 것). 없거나 꺼져 있으면 null */
+  statusWindow: StatusWindowDisplay | null;
 };
 
-export type MessageExtras = { attachments: MessageAttachment[]; rating?: "like" | "dislike" };
+export type MessageExtras = {
+  layouts?: import("@/lib/reply-layout").ReplyLayouts;
+  attachments: MessageAttachment[];
+  rating?: "like" | "dislike";
+  /**
+   * 사용자 메시지의 제작자 단축어 기록 (messages.meta.command). 저장된 메시지는 기록(없으면 null)으로만 칩을 만들고,
+   * undefined는 이 화면에서 방금 보내 아직 기록을 모르는 메시지다 (lib/chat-commands.ts displayCommands).
+   */
+  command?: CommandRef | null;
+};
 
 export type ImageRating = { rating: number | null; feedback: string };
 
@@ -91,8 +115,9 @@ export type UserNoteItem = {
 export type ChatViewProps = {
   room: RoomState;
   character: ChatCharacter;
-  scenario: StartingScenario | null;
-  opening: { situation: string; firstMessage: string; playGuide: string };
+  scenario: Pick<StartingScenario, "date" | "location" | "replySuggestions"> | null;
+  /** speaker: 시작 설정이 정한 첫 대사 화자 (인물 카드). 없으면 캐릭터 본인의 말풍선이다 */
+  opening: { situation: string; firstMessage: string; playGuide: string; speaker?: ResolvedSpeaker };
   initialMessages: ChatUIMessage[];
   initialVariants: Record<string, string[]>;
   initialExtras: Record<string, MessageExtras>;

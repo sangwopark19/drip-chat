@@ -20,12 +20,14 @@ import {
 import { GradeBadge } from "@/components/badges/user-badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { revokeUserSessions, suspendUser, unsuspendUser } from "@/lib/actions/admin-users";
+import { extendUserPaidCrowns, revokeUserSessions, suspendUser, unsuspendUser } from "@/lib/actions/admin-users";
 import { REPORT_STATUS_LABEL } from "@/lib/actions/admin-options";
 import { FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { CREATOR_GRADES, gradeInfo } from "@/lib/creator";
+import { CLOSED_BETA_COHORT } from "@/lib/creator-rates";
 import { adultVerificationExpiresAt, isAdultVerificationValid } from "@/lib/identity/policy";
 import { isSuspended, REPORT_TARGET_LABEL, reportReasonLabel, type ReportTarget } from "@/lib/moderation";
+import { listPaidLots } from "@/lib/paid-crowns";
 import { adminUserDetail } from "@/lib/queries/admin";
 import { realPaymentsOpen } from "@/lib/payments";
 import { analyticsUserSummary } from "@/lib/queries/analytics";
@@ -85,6 +87,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
   if (!detail) notFound();
   const { user: u, wallet, stats } = detail;
   const visits = await analyticsUserSummary(u.id);
+  const paidLots = await listPaidLots(u.id, { includeLapsed: true });
   const suspended = isSuspended(u);
   const adultValid = isAdultVerificationValid(u.adultVerifiedAt);
   const isSelf = u.id === admin.id;
@@ -175,11 +178,17 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
             </FieldRow>
             <FieldRow
               label={FOUNDING_NAME}
-              hint={u.foundingStatus === "active" || u.foundingStatus === "resting" ? `활동 조건 미충족 ${u.foundingMissMonths}개월째` : "일반·아른 온리 작품 배분율 +3%p"}
+              hint={
+                u.foundingCohort === CLOSED_BETA_COHORT && u.foundingStatus !== "revoked" && u.foundingStatus !== ""
+                  ? "클로즈베타 기수 · 유지 조건 없이 배분율 +3%p"
+                  : u.foundingStatus === "active" || u.foundingStatus === "resting"
+                    ? `활동 조건 미충족 ${u.foundingMissMonths}개월째`
+                    : "일반·아른 온리 작품 배분율 +3%p"
+              }
             >
               <FoundingSelect userId={u.id} status={u.foundingStatus} cohort={u.foundingCohort} />
             </FieldRow>
-            <FieldRow label="이용 정지" hint={suspended ? `${formatDateTime(u.suspendedUntil)}까지` : "정지 시 모든 기기에서 로그아웃돼요"}>
+            <FieldRow label="이용 정지" hint={suspended ? `${formatDateTime(u.suspendedUntil)}까지` : "정지하면 모든 기기에서 로그아웃되고, 사유는 회원에게 메일로 전달돼요"}>
               {suspended ? (
                 <ActionButton
                   action={unsuspendUser.bind(null, u.id)}
@@ -232,6 +241,79 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
           </div>
         </Panel>
       </div>
+
+      {paidLots.length > 0 && (
+        <AdminSection
+          title={`유료 ${POINT_NAME} 유효기간`}
+          description="충전한 날부터 1년(약관 시행일 전 충전분은 2027.12.07까지), 요청하면 1년씩 충전한 날부터 5년까지 늘려요. 유효기간이 지난 만료분은 환불 신청 기한까지 주문 화면에서 90%로 환불하거나, 되살려 다시 쓰게 할 수 있어요."
+        >
+          <TableFrame>
+            <Table className="min-w-[760px]">
+              <TableHeader>
+                <TableRow>
+                  <TableHead className="px-4">충전</TableHead>
+                  <TableHead className="text-right">남은 수량</TableHead>
+                  <TableHead className="text-right">만료분</TableHead>
+                  <TableHead>유효기간</TableHead>
+                  <TableHead>환불 신청 기한</TableHead>
+                  <TableHead>주문</TableHead>
+                  <TableHead className="pr-4 text-right">조치</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {paidLots.map((lot) => (
+                  <TableRow key={lot.id}>
+                    <TableCell className="px-4 tabular-nums">
+                      {formatDay(lot.chargedAt)} · {num(lot.amount)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{num(lot.remaining)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{num(lot.expired)}</TableCell>
+                    <TableCell className="tabular-nums">
+                      {formatDay(lot.expiresAt)}{" "}
+                      {lot.state === "live" ? (
+                        lot.inNoticeWindow && <Pill tone="warn">30일 안</Pill>
+                      ) : (
+                        <Pill tone={lot.state === "lapsed" ? "default" : "danger"}>{lot.state === "lapsed" ? "소멸" : "만료"}</Pill>
+                      )}
+                    </TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">{formatDay(lot.claimUntil)}</TableCell>
+                    <TableCell>
+                      {lot.orderId ? (
+                        <Link href={`/admin/orders/${lot.orderId}`} className="text-primary hover:underline">
+                          환불 관리
+                        </Link>
+                      ) : (
+                        <span className="text-muted-foreground">없음(운영자 지급 등)</span>
+                      )}
+                    </TableCell>
+                    <TableCell className="pr-4 text-right">
+                      {lot.nextExpiry && lot.state !== "lapsed" ? (
+                        <ActionButton
+                          action={extendUserPaidCrowns.bind(null, u.id, lot.id)}
+                          confirm={{
+                            title: lot.state === "live" ? "유효기간을 1년 늘릴까요?" : "만료분을 되살려 유효기간을 늘릴까요?",
+                            description:
+                              lot.state === "live"
+                                ? `${formatDay(lot.expiresAt)} → ${formatDay(lot.nextExpiry)}. 회원에게 알림이 가요.`
+                                : `만료분 ${num(lot.expired)}개를 잔액으로 되돌리고 ${formatDay(lot.nextExpiry)}까지 쓸 수 있게 해요. 끝나기 전에 요청했거나 이의신청이 받아들여진 경우에만 쓰세요.`,
+                            confirmLabel: lot.state === "live" ? "1년 연장" : "되살리기",
+                          }}
+                          note={{ label: "사유 (운영 기록에 남아요)", required: true, maxLength: 100 }}
+                          success="유효기간을 늘렸어요"
+                        >
+                          {lot.state === "live" ? "1년 연장" : "되살려 연장"}
+                        </ActionButton>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">{lot.state === "lapsed" ? "-" : "상한(5년)"}</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </AdminSection>
+      )}
 
       <AdminSection title="받은 신고" description="이 사용자 본인과 작성한 캐릭터·댓글·게시글·이미지에 들어온 최근 신고예요.">
         {detail.reports.length === 0 ? (

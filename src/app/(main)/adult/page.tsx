@@ -168,7 +168,7 @@ function AdultLock({ icon, title, description, action }: { icon: ReactNode; titl
         <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
       </div>
       {action}
-      <p className="text-[11px] text-muted-foreground/70">만 19세 미만은 이용할 수 없어요.</p>
+      <p className="text-[11px] text-muted-foreground">만 19세 미만은 이용할 수 없어요.</p>
     </div>
   );
 }

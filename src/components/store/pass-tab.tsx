@@ -1,4 +1,5 @@
 import { CalendarPlus, Clock, Infinity as InfinityIcon, Sparkles, Ticket, type LucideIcon } from "lucide-react";
+import { CARD } from "@/components/home/home-sections";
 import { CHECKIN_PLUS_BONUS, MEMORY_CHUNKS_BASE, POINT_NAME } from "@/lib/config";
 import { PASS_KIND_INFO, PASS_PRODUCTS, type PassKind } from "@/lib/passes";
 import { firstPayTestMode, paymentProviderFor } from "@/lib/payments";
@@ -32,7 +33,7 @@ export async function PassTab({ userId }: { userId: string }) {
 
       <StoreSection title="보유 이용권">
         {owned.length === 0 ? (
-          <p className="rounded-xl border border-dashed p-5 text-center text-sm text-muted-foreground">지금 쓰고 있는 이용권이 없어요.</p>
+          <p className="rounded-2xl bg-muted/50 p-5 text-center text-sm text-muted-foreground">지금 쓰고 있는 이용권이 없어요.</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {owned.map((o) => (
@@ -42,43 +43,45 @@ export async function PassTab({ userId }: { userId: string }) {
         )}
       </StoreSection>
 
+      {/* 상품은 충전 탭과 같은 한 줄 카드: 왼쪽에 이용권 이름과 기간, 오른쪽에 결제 금액 버튼. */}
       {kinds.map((kind) => {
         const Icon = KIND_ICON[kind];
         const products = PASS_PRODUCTS.filter((p) => p.kind === kind && p.onSale);
         if (products.length === 0) return null;
         const mine = ownedByKind.get(kind);
         return (
-          <StoreSection
-            key={kind}
-            title={
-              <>
-                <Icon className="size-4 text-primary" />
+          <section key={kind} aria-labelledby={`pass-${kind}`} className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <h2 id={`pass-${kind}`} className="flex items-center gap-1.5 font-serif text-lg font-bold tracking-tight lg:text-xl">
+                <Icon aria-hidden className="size-4 text-primary" />
                 {PASS_KIND_INFO[kind].label}
-              </>
-            }
-            description={PASS_KIND_INFO[kind].description}
-          >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              </h2>
+              <p className="text-[13px] leading-relaxed text-muted-foreground">{PASS_KIND_INFO[kind].description}</p>
+            </div>
+            <ul className="flex flex-col gap-2.5">
               {products.map((p) => (
-                <div
+                <li
                   key={p.id}
                   className={cn(
-                    "relative flex flex-col gap-3 rounded-2xl border border-border/70 bg-background/40 p-4 transition-colors hover:border-primary/40",
-                    p.highlight && "border-primary/50",
+                    "flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-shadow hover:shadow-md lg:px-5",
+                    CARD,
+                    p.highlight && "border-primary/40 ring-1 ring-primary/15",
                   )}
                 >
-                  {p.highlight && (
-                    <span className="bg-brand absolute -top-2.5 right-3 rounded-full px-2 py-0.5 text-[10px] font-bold text-white">추천</span>
-                  )}
-                  <div className="flex flex-col gap-0.5">
-                    <span className="font-semibold">{p.name}</span>
-                    <span className="text-xs text-muted-foreground tabular-nums">
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    {p.highlight && (
+                      <span className="bg-brand mb-1 self-start rounded px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">추천</span>
+                    )}
+                    <p className="font-serif text-lg font-bold tracking-tight lg:text-xl">{p.name}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
                       {p.days}일 · 하루 약 {won(Math.round(p.price / p.days))}
-                    </span>
+                    </p>
                   </div>
                   <PurchaseButton
                     provider={provider}
-                    className="mt-auto"
+                    // 상품이 하나뿐이면 그 버튼이 이 칸의 할 일이라 강조한다.
+                    emphasis={p.highlight || products.length === 1}
+                    className="min-w-[6.5rem] shrink-0"
                     item={{
                       kind: "pass",
                       productId: p.id,
@@ -95,10 +98,10 @@ export async function PassTab({ userId }: { userId: string }) {
                   >
                     {won(p.price)}
                   </PurchaseButton>
-                </div>
+                </li>
               ))}
-            </div>
-          </StoreSection>
+            </ul>
+          </section>
         );
       })}
 
@@ -115,7 +118,7 @@ function OwnedPassRow({ pass }: { pass: OwnedPass }) {
   const Icon = KIND_ICON[pass.kind];
   const next = pass.queued[0];
   return (
-    <li className="flex items-start gap-3 rounded-xl border border-primary/25 bg-primary/5 p-3.5">
+    <li className="flex items-start gap-3 rounded-2xl bg-primary/5 p-3.5">
       <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
         <Icon className="size-4" />
       </span>

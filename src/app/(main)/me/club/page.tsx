@@ -19,7 +19,7 @@ export default function ClubPage() {
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-6 sm:px-6 sm:py-8">
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold">아른 클럽</h1>
+        <h1 className="text-xl font-bold lg:text-2xl">아른 클럽</h1>
         <p className="text-sm text-muted-foreground">
           최근 {CLUB_WINDOW_DAYS}일 결제액으로 등급이 정해지고, 등급에 따라 페이백·출석 가산·무료 장면 이미지를 받아요. 등급은 나에게만 보여요.
         </p>

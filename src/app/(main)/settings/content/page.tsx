@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "콘텐츠 기본 설정" };
 
 export default function ContentSettingsPage() {
   return (
-    <SettingsPage title="콘텐츠 기본 설정" description="홈과 랭킹에서 먼저 보여 줄 캐릭터를 정할 수 있어요.">
+    <SettingsPage title="콘텐츠 기본 설정" description="홈 추천에서 먼저 보여 줄 캐릭터를 정할 수 있어요.">
       <Suspense fallback={<SettingsSkeleton blocks={1} />}>
         <ContentSettingsContent />
       </Suspense>

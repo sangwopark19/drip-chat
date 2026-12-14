@@ -2,12 +2,16 @@ import { z } from "zod";
 import { buildSystemPrompt } from "@/lib/ai/prompt";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage } from "@/lib/ai/usage";
+import { castNamedText } from "@/lib/cast-format";
+import { withoutCommand } from "@/lib/chat-commands";
 import { withJosa } from "@/lib/josa";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
+import { activeStatusWindow, withoutStatusWindow } from "@/lib/status-window";
 import { canPreview, checkDraft, DRAFT_LIMITS } from "@/lib/validation/character";
-import { previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "../preview-draft";
+import { loadPreviewWorld } from "@/lib/worlds/linked";
+import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "../preview-draft";
 
 /*
  * 채팅 테스트의 "추천답변" (투킷: AI가 사용자 답변 3개를 만들고, 채팅 테스트 횟수는 줄지 않는다).
@@ -64,13 +68,21 @@ export async function POST(req: Request) {
   const { scenario, character, opening } = previewSetup(draft, scenarioIndex, names);
   const system = buildSystemPrompt({
     character,
+    world: await loadPreviewWorld(draft.worldId, current),
     scenario,
     persona: { name: userName, description: "" },
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
   });
-  const turns = previewTurns(parsed.data.messages);
+  // 단축어 명령은 채팅 테스트처럼 빼고 본다.
+  const commands = previewCommands(draft);
+  const turns = previewTurns(parsed.data.messages).map((t) => (t.role === "user" ? { ...t, content: withoutCommand(t.content, commands) } : t));
+  const statusWindow = Boolean(activeStatusWindow(draft.chatSettings.statusWindow));
   const transcript = [...(opening ? [{ role: "assistant" as const, content: opening }] : []), ...turns]
-    .map((t) => `${t.role === "user" ? userName : draft.name}: ${t.content.replace(/<status[^>]*>/g, "").trim()}`)
+    .map((t) => {
+      const content = withoutStatusWindow(t.content.replace(/<status[^>]*>/g, ""), statusWindow).trim();
+      // 화자 표시는 본 채팅 추천 답장처럼 `이름: ` 으로 바꿔 넘긴다.
+      return t.role === "user" ? `${userName}: ${content}` : `${draft.name}: ${castNamedText(content, draft.cast, draft.name, userName)}`;
+    })
     .join("\n\n");
   const instruction = [
     `위 대화에서 ${withJosa(userName, "가")} 다음에 보낼 법한 답변 3개를 서로 다른 방향(호응/질문/돌발 행동)으로 만들어라.`,
@@ -83,7 +95,7 @@ export async function POST(req: Request) {
     const { text } = await generateTextWithUsage(
       {
         model,
-        instructions: `${system}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${userName}의 입력을 돕는 작가다. status 태그를 쓰지 않는다.`,
+        instructions: `${system}\n\n# 보조 작업\n너는 지금 캐릭터가 아니라 ${userName}의 입력을 돕는 작가다. status 태그를 쓰지 않는다. 화자 표시(@이름@)도 쓰지 않는다.`,
         prompt: `${transcript}\n\n${instruction}`,
         temperature: 1,
         maxOutputTokens: 600,

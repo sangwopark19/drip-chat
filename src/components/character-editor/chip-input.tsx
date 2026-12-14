@@ -69,7 +69,9 @@ export function ChipInput({
   }
 
   return (
+    // 칩(제작자가 쓴 키워드)과 그 삭제 버튼 이름이 방문 분석 클릭 라벨로 모이지 않게 가린다 (lib/analytics/tracker.ts)
     <div
+      data-track-mask
       className={cn(
         "flex min-h-10 w-full flex-wrap items-center gap-1.5 rounded-lg border border-input bg-input/30 px-2 py-1.5 focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50",
         disabled && "pointer-events-none opacity-50",

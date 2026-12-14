@@ -1,11 +1,16 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
-import { CalendarCheck, Disc3, MailCheck, Ticket, UserPlus } from "lucide-react";
+import { CalendarCheck, ChevronRight, Crown, Disc3, MailCheck, Ticket, UserPlus } from "lucide-react";
+import { CARD } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
 import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_REWARD } from "@/lib/config";
 import { compactNumber } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { hasBetaCreatorGrant } from "@/lib/beta-creator-crowns";
+import { pendingChargeGift } from "@/lib/coupon-gifts";
 import { getCheckinStatus, getReferralInfo, getSpinStatus } from "@/lib/queries/wallet";
 import { CheckinCard } from "./checkin-card";
+import { ChargeGiftNotice } from "./charge-gift";
 import { CouponForm } from "./coupon-form";
 import { ReferralCard } from "./referral-card";
 import { REFERRAL_CODE_PATTERN, REFERRAL_COOKIE } from "./referral-cookie";
@@ -13,19 +18,31 @@ import { Roulette } from "./roulette";
 import { StoreSection } from "./section";
 
 /** needsVerify: 메일 인증을 쓰는 환경에서 아직 이메일을 인증하지 않아 보상을 받을 수 없음 */
-export async function RewardsTab({ userId, needsVerify }: { userId: string; needsVerify: boolean }) {
-  const [checkin, spin, referral, cookieStore] = await Promise.all([
+/** coupon: 링크의 ?coupon= 값. 쿠폰 칸을 미리 채운다 */
+export async function RewardsTab({ userId, needsVerify, coupon }: { userId: string; needsVerify: boolean; coupon?: string }) {
+  const [checkin, spin, referral, cookieStore, betaGranted, gift] = await Promise.all([
     getCheckinStatus(userId),
     getSpinStatus(userId),
     getReferralInfo(userId),
     cookies(),
+    hasBetaCreatorGrant(userId),
+    pendingChargeGift(userId),
   ]);
   const invited = cookieStore.get(REFERRAL_COOKIE)?.value?.toUpperCase() ?? "";
   const pendingCode = REFERRAL_CODE_PATTERN.test(invited) && invited !== referral.code ? invited : "";
 
   return (
     <div className="flex flex-col gap-5">
-      <Link className="text-sm font-medium text-primary underline" href="/beta/creator">클로즈베타 제작자 30,000크라운 받기</Link>
+      {/* 클로즈베타 제작자 지원금 수령으로 가는 줄. 이미 받은 계정에는 보이지 않는다(선정 여부는 회원 화면에 드러내지 않는다). */}
+      {!betaGranted && (
+        <Link href="/beta/creator" className={cn("group flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-shadow hover:shadow-md", CARD)}>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <Crown aria-hidden className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1 text-sm font-semibold">클로즈베타 제작자 30,000크라운 받기</span>
+          <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
+        </Link>
+      )}
       {needsVerify && (
         <div role="status" className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5">
           <MailCheck className="mt-0.5 size-4 shrink-0 text-amber-400" />
@@ -80,7 +97,8 @@ export async function RewardsTab({ userId, needsVerify }: { userId: string; need
         }
         description="이벤트로 받은 쿠폰 코드를 입력해 주세요. 쿠폰은 계정당 한 번만 쓸 수 있어요."
       >
-        <CouponForm />
+        {gift && <ChargeGiftNotice gift={gift} />}
+        <CouponForm initialCode={coupon} />
       </StoreSection>
 
       <StoreSection

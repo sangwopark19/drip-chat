@@ -12,19 +12,22 @@ import { settleCreatorGrants } from "@/lib/creator-grants";
 import { getSettings } from "@/lib/settings";
 import { checkFoundingMonthly } from "@/lib/founding";
 import { pruneIdentityVerifications, remindAdultVerificationExpiry } from "@/lib/identity/verify";
+import { backfillPaidExpiry, lapseExpiredPaidLots, notifyPaidExpiry } from "@/lib/paid-crowns";
 import { expirePointLots, kstDay, shiftDay } from "@/lib/points";
-import { pruneAnalytics } from "@/lib/analytics/retention";
 import { pruneAxReadLog } from "@/lib/ax-export/read";
+import { pruneAnalytics } from "@/lib/analytics/retention";
 import { recoverStaleFirstPayOrders } from "@/lib/payments";
 import { pruneRateLimits } from "@/lib/rate-limit";
 import { purgeStorageDeletions } from "@/lib/storage-cleanup";
+import { recoverExpiredSpeech } from "@/lib/chat/speech";
 import { purgeWithdrawnAccounts } from "@/lib/withdrawal";
 
 export const maxDuration = 300;
 
 /**
  * 매일 09:00 KST(00:00 UTC) 실행 (vercel.json crons).
- * 보너스 드립 만료 → 전날 제작자 수익 정산 → 제작자 등급 갱신 → 성인 인증 만료 알림(30일·7일 전) → (매월 1일) 파운딩 제작자 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(월간 심사·페이백·생일·웰컴백·기념일)
+ * 크라운 만료(보너스는 사라지고, 유료는 만료분으로 옮겨 환불 대상으로 남김) → 유료 크라운 유효기간 30일 전 안내·환불 신청 기간이 끝난 만료분 소멸
+ * → 전날 제작자 수익 정산 → 제작자 등급 갱신 → 성인 인증 만료 알림(30일·7일 전) → (매월 1일) 파운딩 제작자 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(월간 심사·페이백·생일·웰컴백·기념일)
  * → 탈퇴 대기가 끝난 계정 삭제 → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트·본인확인 요청·방문 분석·AX 읽기 기록) 정리
  * → 승인 도중 멈춘 퍼스트페이 주문 취소 → 삭제·교체·탈퇴한 자동 충전 카드의 빌키 삭제 → 지운 행·바꾼 이미지가 놓은 저장소 파일 삭제
  * → AI 원가 계산용 Venice 단가 갱신.
@@ -37,7 +40,21 @@ export async function GET(req: Request) {
   }
 
   const yesterday = shiftDay(kstDay(), -1);
+  // 이전 코드가 만든 유료 묶음에 유효기간을 채운 뒤 만료를 정리한다(실패해도 만료 정리는 이미 유효기간이 있는 묶음으로 진행한다).
+  const paidBackfilled = await backfillPaidExpiry().catch((err: unknown) => {
+    console.error("[cron] 유료 크라운 유효기간 채우기 실패", err);
+    return null;
+  });
   const expiredUsers = await expirePointLots();
+  // 유료 크라운: 환불 신청 기간(충전한 날부터 5년)이 끝난 만료분 소멸, 유효기간 30일 전 안내(앱 알림·메일, 묶음마다 한 번) (lib/paid-crowns.ts)
+  const paidExpiry = await (async () => {
+    const lapsed = await lapseExpiredPaidLots();
+    const notices = await notifyPaidExpiry();
+    return { backfilled: paidBackfilled, lapsed, notices };
+  })().catch((err: unknown) => {
+    console.error("[cron] 유료 크라운 유효기간 처리 실패", err);
+    return null;
+  });
   const earnings = await settleCreatorEarnings(yesterday);
 
   const creators = await db
@@ -84,7 +101,7 @@ export async function GET(req: Request) {
   });
 
   await pruneRateLimits();
-  await pruneAxReadLog();
+  await pruneAxReadLog().catch(() => console.error("[cron] AX 읽기 기록 정리 실패"));
   // 끝난 지 하루 지난 답변 생성 기록(이어보기용)과 방 이벤트(다른 화면 동기화용)는 지운다.
   await pruneGenerations();
   await pruneRoomEvents();
@@ -118,6 +135,10 @@ export async function GET(req: Request) {
     console.error("[cron] 자동 충전 카드 정리 실패", err);
     return null;
   });
+  const speechRefunds = await recoverExpiredSpeech().catch((err: unknown) => {
+    console.error("[cron] 중단된 음성 합성 환불 실패", err);
+    return null;
+  });
   // 탈퇴 계정·지운 대화방·삭제하거나 바꾼 이미지의 저장소 파일을 지운다. 아직 다른 곳이 쓰는 파일은 남기고, 실패하면 다음 날 다시 지운다 (lib/storage-cleanup.ts).
   const storageFiles = await purgeStorageDeletions().catch((err: unknown) => {
     console.error("[cron] 저장소 파일 정리 실패", err);
@@ -130,5 +151,5 @@ export async function GET(req: Request) {
     return null;
   });
 
-  return Response.json({ ok: true, day: yesterday, expiredUsers, earnings, gradeChecks, adultReminders, founding, creatorGrants: creatorGrantsResult, club, withdrawals, analytics, firstPayRecovered, billingCardsPurged, storageFiles, prices });
+  return Response.json({ ok: true, day: yesterday, expiredUsers, paidExpiry, earnings, gradeChecks, adultReminders, founding, creatorGrants: creatorGrantsResult, club, withdrawals, analytics, firstPayRecovered, billingCardsPurged, speechRefunds, storageFiles, prices });
 }

@@ -1,20 +1,22 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, UsersRound } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { isCustomTemplate, templateLabel, type SystemTemplate } from "@/lib/system-template";
-import { CHARACTER_PROMPT_MAX } from "@/lib/config";
-import { CastCardDialog } from "./cast-card-dialog";
+import { CHARACTER_AI_SUMMARY_MAX, CHARACTER_PROMPT_MAX } from "@/lib/config";
+import { WorldLinkField } from "@/components/worlds/world-link-field";
+import { pendingCastBlocks } from "@/lib/cast-import";
 import { cn } from "@/lib/utils";
 import { DRAFT_LIMITS, type DraftDetails } from "@/lib/validation/character";
 import { AiGenerateButton } from "./ai-generate-button";
 import { ChipInput } from "./chip-input";
 import { BoxedTextarea, InfoTip, InputBox, RequiredMark } from "./field";
+import { StatusWindowCard } from "./status-window-card";
 import { SystemTemplateDialog } from "./system-template-dialog";
 import { hasProblem, type TabProps } from "./types";
 
@@ -36,7 +38,7 @@ function GuidelineLink() {
 }
 
 type TagKey = "jobs" | "interestTags" | "likeTags" | "dislikeTags";
-type TextKey = "height" | "weight" | "date" | "location";
+type TextKey = "height" | "weight";
 
 const TAG_FIELDS: { key: TagKey; label: string; placeholder: string }[] = [
   { key: "jobs", label: "직업", placeholder: "직업을 입력해 주세요" },
@@ -45,7 +47,7 @@ const TAG_FIELDS: { key: TagKey; label: string; placeholder: string }[] = [
   { key: "dislikeTags", label: "싫어하는 것", placeholder: "싫어하는 것을 입력해 주세요" },
 ];
 
-/** 자동 생성 결과를 입력 한도에 맞춘다 */
+/** 자동 생성 결과를 입력 한도에 맞춘다. 날짜·장소는 시작 상황 탭의 값이라 따로 돌려준다 */
 function sanitizeDetails(raw: DraftDetails | undefined): Partial<DraftDetails> {
   if (!raw || typeof raw !== "object") return {};
   const out: Partial<DraftDetails> = {};
@@ -56,8 +58,6 @@ function sanitizeDetails(raw: DraftDetails | undefined): Partial<DraftDetails> {
           .filter(Boolean)
           .slice(0, DRAFT_LIMITS.detailTags)
       : undefined;
-  const info = str(raw.info, DRAFT_LIMITS.detailInfo);
-  if (info) out.info = info;
   for (const key of ["height", "weight", "date", "location"] as const) {
     const value = str(raw[key], DRAFT_LIMITS.detailShort);
     if (value) out[key] = value;
@@ -70,8 +70,10 @@ function sanitizeDetails(raw: DraftDetails | undefined): Partial<DraftDetails> {
 }
 
 /** 2. 캐릭터 설정: 시스템 템플릿 + 상세 프롬프트 + 상세 정보 (투킷과 같다) */
-export function DetailsTab({ draft, update, problems }: TabProps) {
+export function DetailsTab({ draft, update, problems, onOpenCast, characterId }: TabProps & { onOpenCast: () => void; characterId?: string }) {
   const [templateOpen, setTemplateOpen] = useState(false);
+  // 예전 '등장인물 카드 추가' 도우미가 상세 프롬프트 끝에 붙여 둔 블록 중 아직 카드가 없는 인물 (등장인물 탭에서 카드로 옮길 수 있다).
+  const legacyCast = useMemo(() => pendingCastBlocks(draft.systemPrompt, draft.cast).length, [draft.systemPrompt, draft.cast]);
   const template = draft.systemTemplate;
   const custom = isCustomTemplate(template);
   const max = CHARACTER_PROMPT_MAX;
@@ -119,6 +121,8 @@ export function DetailsTab({ draft, update, problems }: TabProps) {
         </button>
       </div>
 
+      <WorldLinkField worldId={draft.worldId} onChange={(worldId) => update({ worldId })} characterId={characterId} />
+
       <div className="flex flex-col gap-2">
         <div className="flex flex-col gap-1">
           <span className="flex items-center gap-1">
@@ -165,7 +169,47 @@ export function DetailsTab({ draft, update, problems }: TabProps) {
         )}
       </div>
 
-      {template === "simulation" && <CastCardDialog prompt={draft.systemPrompt} onAppend={(text) => update({ systemPrompt: text })} />}
+      <details className="group rounded-xl border border-border" open={hasProblem(problems, "aiSummary") || undefined}>
+        <summary className="flex cursor-pointer list-none items-center gap-2 px-4 py-3.5 text-[15px] font-semibold">
+          AI용 인물 요약
+          <span className="text-xs font-normal text-muted-foreground">비공개 · 선택</span>
+          <ChevronDown className="ml-auto size-4 text-muted-foreground group-open:rotate-180" />
+        </summary>
+        <div className="flex flex-col gap-2 px-4 pb-4">
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {custom
+              ? "커스텀 템플릿에서는 이 요약을 보관만 해요. 대화할 때는 위 프롬프트를 사용해요."
+              : "대화할 때 AI가 참고하는 인물 설정이에요. 상세 프롬프트로 충분하면 비워 두세요."}
+          </p>
+          <InputBox count={draft.aiSummary.length} max={CHARACTER_AI_SUMMARY_MAX} invalid={hasProblem(problems, "aiSummary")}>
+            <BoxedTextarea
+              aria-label="AI용 인물 요약"
+              value={draft.aiSummary}
+              onChange={(e) => update({ aiSummary: e.target.value })}
+              aria-invalid={draft.aiSummary.length > CHARACTER_AI_SUMMARY_MAX || undefined}
+              placeholder="인물의 성격과 관계를 짧게 정리해 주세요"
+              className="max-h-64"
+            />
+          </InputBox>
+        </div>
+      </details>
+
+      <button
+        type="button"
+        onClick={onOpenCast}
+        className="flex items-center gap-3 rounded-xl border border-border px-4 py-3.5 text-left transition-colors hover:bg-accent/50"
+      >
+        <UsersRound className="size-5 shrink-0 text-primary" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="text-[15px] font-semibold">여러 인물이 나오는 작품인가요?</span>
+          <span className="text-xs leading-relaxed text-muted-foreground">
+            {legacyCast > 0
+              ? `상세 프롬프트에 적어 둔 등장인물 ${legacyCast}명을 「등장인물」 탭에서 인물 카드로 옮길 수 있어요. 옮기기 전에는 프롬프트를 바꾸지 않아요.`
+              : "인물별 설정은 「등장인물」 탭의 인물 카드에 따로 적어 주세요. 상세 프롬프트 글자 수를 쓰지 않고, 장면에 있는 인물 것만 불러와요."}
+          </span>
+        </span>
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+      </button>
 
       {custom && (
         <div className="flex items-start justify-between gap-4 rounded-xl border border-border px-4 py-3.5">
@@ -183,6 +227,8 @@ export function DetailsTab({ draft, update, problems }: TabProps) {
         </div>
       )}
 
+      <StatusWindowCard draft={draft} update={update} problems={problems} />
+
       <DetailsCard draft={draft} update={update} problems={problems} />
 
       <SystemTemplateDialog
@@ -195,12 +241,15 @@ export function DetailsTab({ draft, update, problems }: TabProps) {
   );
 }
 
-/** 「상세 정보」 접힘 카드: AI 답변에 쓰지 않는 프로필 정보 */
+/**
+ * 「상세 정보」 접힘 카드: 작품 소개에 보이는 프로필 정보. AI에는 보내지 않는다.
+ * 날짜·장소는 AI에 전달되는 값이라 2026-12부터 시작 상황 탭에서 시작 설정마다 받는다(scenario-start-fields.tsx).
+ */
 function DetailsCard({ draft, update }: TabProps) {
   const [open, setOpen] = useState(false);
   const details = draft.details;
 
-  function setText(key: "info" | TextKey, value: string) {
+  function setText(key: TextKey, value: string) {
     update((d) => ({ details: { ...d.details, [key]: value || undefined } }));
   }
 
@@ -217,28 +266,13 @@ function DetailsCard({ draft, update }: TabProps) {
           <span className="flex min-w-0 flex-col gap-1">
             <span className="text-[15px] font-semibold">상세 정보</span>
             <span className="whitespace-pre-line text-xs leading-relaxed text-muted-foreground">
-              {"캐릭터의 상세 정보는 AI 답변에 영향을 끼치지 않으며,\n입력하지 않은 정보는 빈칸으로 보여져요"}
+              {"작품 상세에서 독자에게 보여 주는 정보예요.\nAI에는 전달되지 않고, 입력하지 않은 항목은 보이지 않아요"}
             </span>
           </span>
           <ChevronDown className={cn("mt-1 size-5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
         </button>
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-5 border-t border-border px-4 pb-4 pt-4">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="detail-info" className="text-sm font-semibold">
-            캐릭터 정보
-          </Label>
-          <InputBox count={details.info?.length ?? 0} max={DRAFT_LIMITS.detailInfo}>
-            <BoxedTextarea
-              id="detail-info"
-              value={details.info ?? ""}
-              maxLength={DRAFT_LIMITS.detailInfo}
-              onChange={(e) => setText("info", e.target.value)}
-              placeholder="캐릭터 정보를 입력해 주세요"
-            />
-          </InputBox>
-        </div>
-
         <div className="grid grid-cols-2 gap-3">
           <TextField id="detail-height" label="키" value={details.height} placeholder="키를 입력해 주세요" onChange={(v) => setText("height", v)} />
           <TextField
@@ -270,23 +304,20 @@ function DetailsCard({ draft, update }: TabProps) {
           </div>
         ))}
 
-        <TextField id="detail-date" label="날짜" value={details.date} placeholder="날짜를 입력해 주세요" onChange={(v) => setText("date", v)} />
-        <TextField
-          id="detail-location"
-          label="장소"
-          value={details.location}
-          placeholder="장소를 입력해 주세요"
-          onChange={(v) => setText("location", v)}
-        />
-
         <AiGenerateButton
           kind="details"
           draft={draft}
           disabledReason={blankBasics ? "이름·소개·프롬프트를 먼저 입력해 주세요" : undefined}
           successMessage="상세 정보를 자동 생성했어요"
           onResult={({ details: generated }) => {
-            const next = sanitizeDetails(generated);
-            if (Object.keys(next).length) update((d) => ({ details: { ...d.details, ...next } }));
+            const { date, location, ...next } = sanitizeDetails(generated);
+            update((d) => ({
+              details: { ...d.details, ...next },
+              // 자동 생성한 첫 대화 날짜·장소는 비어 있는 기본 시작 설정에만 넣는다.
+              scenarios: d.scenarios.map((s, i) =>
+                i === 0 ? { ...s, date: s.date?.trim() ? s.date : (date ?? s.date), location: s.location?.trim() ? s.location : (location ?? s.location) } : s,
+              ),
+            }));
           }}
           className="h-10 w-full"
         />

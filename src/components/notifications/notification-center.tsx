@@ -40,6 +40,7 @@ import {
   markNotificationRead,
 } from "@/lib/actions/notifications";
 import { relativeTime } from "@/lib/format";
+import { splitByGroup, type NotificationGroupKey } from "@/lib/notification-groups";
 import { cn } from "@/lib/utils";
 
 export type NotificationItem = {
@@ -51,18 +52,24 @@ export type NotificationItem = {
   imageUrl: string | null;
   read: boolean;
   createdAt: string;
+  /** 날짜 묶음 (서버에서 서울 날짜로 정한다, lib/notification-groups.ts) */
+  group: NotificationGroupKey;
 };
 
-const TYPE_ICONS: Record<string, { icon: LucideIcon; className: string }> = {
-  follow: { icon: UserPlus, className: "bg-sky-500/15 text-sky-300" },
-  like: { icon: Heart, className: "bg-pink-500/15 text-pink-300" },
-  comment: { icon: MessageSquare, className: "bg-violet-500/15 text-violet-300" },
-  donation: { icon: Gift, className: "bg-amber-500/15 text-amber-300" },
-  creator: { icon: Sparkles, className: "bg-primary/15 text-primary" },
-  reward: { icon: Award, className: "bg-emerald-500/15 text-emerald-300" },
-  notice: { icon: Megaphone, className: "bg-primary/15 text-primary" },
-  system: { icon: Info, className: "bg-muted text-muted-foreground" },
+/** 유형 아이콘은 한 가지 회색 결로 둔다. 강조색은 안 읽은 표시에만 쓴다. */
+const TYPE_ICONS: Record<string, LucideIcon> = {
+  follow: UserPlus,
+  like: Heart,
+  comment: MessageSquare,
+  donation: Gift,
+  creator: Sparkles,
+  reward: Award,
+  notice: Megaphone,
+  system: Info,
 };
+
+/** 흰 카드 바탕 (홈 home-sections.tsx·마이페이지 me-sections.tsx CARD와 같은 값) */
+const CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]";
 
 /** 알림에 저장된 이동 경로는 같은 사이트의 절대 경로만 따른다. */
 function safeHref(href: string | null) {
@@ -146,7 +153,7 @@ export function NotificationCenter({
 
   if (visible.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-16 text-center">
+      <div className={cn("flex flex-col items-center gap-3 rounded-3xl px-6 py-16 text-center", CARD)}>
         <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
           <Bell className="size-6" />
         </span>
@@ -217,61 +224,75 @@ export function NotificationCenter({
         )}
       </div>
 
-      <ul className="flex flex-col overflow-hidden rounded-2xl border border-border/70 bg-card">
-        {visible.map((n) => {
-          const meta = TYPE_ICONS[n.type] ?? TYPE_ICONS.system;
-          const Icon = meta.icon;
-          const read = isRead(n);
-          return (
-            <li key={n.id} className="border-b border-border/60 last:border-b-0">
-              <button
-                type="button"
-                onClick={() => open(n)}
-                aria-pressed={editing ? selected.has(n.id) : undefined}
-                className={cn(
-                  "flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/40",
-                  !read && "bg-primary/[0.05]",
-                  editing && selected.has(n.id) && "bg-primary/10",
-                )}
-              >
-                {editing && (
-                  // 버튼 안에 버튼(Checkbox)을 둘 수 없어 모양만 그린다.
-                  <span
-                    aria-hidden
-                    className={cn(
-                      "mt-3 flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-input",
-                      selected.has(n.id) && "border-primary bg-primary text-primary-foreground",
-                    )}
-                  >
-                    {selected.has(n.id) && <Check className="size-3" />}
-                  </span>
-                )}
-                {n.imageUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={n.imageUrl} alt="" className="size-10 shrink-0 rounded-full bg-muted object-cover" />
-                ) : (
-                  <span className={cn("flex size-10 shrink-0 items-center justify-center rounded-full", meta.className)}>
-                    <Icon className="size-[18px]" />
-                  </span>
-                )}
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className={cn("text-sm leading-snug", read ? "text-muted-foreground" : "font-semibold text-foreground")}>
-                    {n.title}
-                  </span>
-                  {n.body && <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{n.body}</span>}
-                  <span className="text-[11px] text-muted-foreground/80" suppressHydrationWarning>
-                    {relativeTime(n.createdAt)}
-                  </span>
-                </span>
-                {!read && !editing && <span aria-label="안 읽음" className="mt-1.5 size-2 shrink-0 rounded-full bg-primary" />}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      <div className="flex flex-col gap-5">
+        {splitByGroup(visible).map((g) => (
+          <section key={g.key} aria-labelledby={`notification-group-${g.key}`} className="flex flex-col gap-2">
+            <h2 id={`notification-group-${g.key}`} className="px-1 font-serif text-[15px] font-semibold tracking-tight lg:text-base">
+              {g.label}
+            </h2>
+            <ul className={cn("flex flex-col overflow-hidden rounded-3xl", CARD)}>
+              {g.items.map((n) => {
+                const Icon = TYPE_ICONS[n.type] ?? TYPE_ICONS.system;
+                const read = isRead(n);
+                const time = relativeTime(n.createdAt);
+                return (
+                  <li key={n.id} className="border-b border-border/60 last:border-b-0">
+                    <button
+                      type="button"
+                      onClick={() => open(n)}
+                      aria-pressed={editing ? selected.has(n.id) : undefined}
+                      className={cn(
+                        "flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/40 sm:px-5",
+                        editing && selected.has(n.id) && "bg-primary/10",
+                      )}
+                    >
+                      {editing && (
+                        // 버튼 안에 버튼(Checkbox)을 둘 수 없어 모양만 그린다.
+                        <span
+                          aria-hidden
+                          className={cn(
+                            "mt-3 flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-input",
+                            selected.has(n.id) && "border-primary bg-primary text-primary-foreground",
+                          )}
+                        >
+                          {selected.has(n.id) && <Check className="size-3" />}
+                        </span>
+                      )}
+                      {n.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={n.imageUrl} alt="" className="size-10 shrink-0 rounded-full bg-muted object-cover" />
+                      ) : (
+                        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-muted text-foreground/60">
+                          <Icon className="size-[18px]" />
+                        </span>
+                      )}
+                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <span className={cn("text-sm leading-snug", read ? "text-muted-foreground" : "font-semibold text-foreground")}>
+                          {n.title}
+                        </span>
+                        {n.body && <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground lg:text-[13px]">{n.body}</span>}
+                        {/* 모바일은 본문 아래, sm 이상은 오른쪽 위에 시각을 둔다 */}
+                        <span className="text-[11px] text-muted-foreground/80 sm:hidden" suppressHydrationWarning>
+                          {time}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 flex-col items-end gap-2 pt-1.5 sm:pt-0.5">
+                        <span className="hidden text-xs text-muted-foreground/80 sm:block" suppressHydrationWarning>
+                          {time}
+                        </span>
+                        {!read && !editing && <span aria-label="안 읽음" className="size-2 rounded-full bg-primary" />}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ))}
+      </div>
 
       {hasMore && (
-        <Button asChild variant="outline" className="h-10 rounded-xl">
+        <Button asChild variant="outline" className="h-10 rounded-full">
           <Link href={moreHref} scroll={false}>
             더 보기
           </Link>

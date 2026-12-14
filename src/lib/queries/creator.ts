@@ -3,6 +3,7 @@ import { and, asc, count, countDistinct, desc, eq, gte, inArray, isNull, ne, sql
 import { connection } from "next/server";
 import { db } from "@/db";
 import {
+  characterDrafts,
   characters,
   creatorEarnings,
   donations,
@@ -309,6 +310,22 @@ export async function listOfficialCreators(viewer: CurrentUser | null, limit = 3
   }));
 }
 
+/**
+ * 마이페이지 제작자 묶음용: 지우지 않은 내 캐릭터 수(내 캐릭터 화면 '전체'와 같은 기준)와 임시 저장 수.
+ * 보일지 말지는 lib/me-menu.ts showsCreatorTools가 정한다.
+ */
+export async function countMyWork(userId: string) {
+  await connection();
+  const [[made], [drafts]] = await Promise.all([
+    db
+      .select({ value: count() })
+      .from(characters)
+      .where(and(eq(characters.creatorId, userId), ne(characters.status, "deleted"))),
+    db.select({ value: count() }).from(characterDrafts).where(eq(characterDrafts.userId, userId)),
+  ]);
+  return { characters: made?.value ?? 0, drafts: drafts?.value ?? 0 };
+}
+
 // ── 수익 (스타) ────────────────────────────────────────────────────────
 
 export async function getEarningsSummary(userId: string) {
@@ -351,6 +368,8 @@ export type CharacterEarning = {
   name: string;
   imageUrl: string | null;
   isExclusive: boolean;
+  /** 삭제한 캐릭터 (적립 기록은 남는다). 통계 화면이 없으므로 수익 화면에서 링크를 걸지 않는다 */
+  deleted: boolean;
   total: number;
   yesterday: number;
   chats: number;
@@ -366,6 +385,7 @@ export async function listCharacterEarnings(userId: string): Promise<CharacterEa
       name: characters.name,
       imageUrl: coverImageUrl,
       isExclusive: characters.isExclusive,
+      deleted: sql<boolean>`${characters.status} = 'deleted'`,
       total: sql<number>`coalesce(sum(${creatorEarnings.stars}), 0)::int`,
       yesterday: sql<number>`coalesce(sum(${creatorEarnings.stars}) filter (where ${creatorEarnings.day} = ${yesterday}), 0)::int`,
       chats: sql<number>`coalesce(sum(${creatorEarnings.chats}), 0)::int`,
@@ -374,7 +394,7 @@ export async function listCharacterEarnings(userId: string): Promise<CharacterEa
     .from(creatorEarnings)
     .innerJoin(characters, eq(characters.id, creatorEarnings.characterId))
     .where(eq(creatorEarnings.creatorId, userId))
-    .groupBy(characters.id, characters.name, characters.images, characters.isExclusive)
+    .groupBy(characters.id, characters.name, characters.images, characters.isExclusive, characters.status)
     .orderBy(desc(sql`sum(${creatorEarnings.stars})`))
     .limit(100);
 }

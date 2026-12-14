@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { CookieSettings } from "@/components/legal/cookie-consent";
+import { AnalyticsSettings } from "@/components/legal/analytics-settings";
 import { findPolicy, POLICY_SLUGS } from "@/components/legal/policies";
 import { PolicyDocument } from "@/components/legal/policy-document";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -34,7 +34,7 @@ async function PolicyContent({ params }: { params: PageProps<"/policy/[slug]">["
       <PolicyDocument policy={policy} />
       {policy.slug === "cookies" && (
         <div className="mt-6">
-          <CookieSettings />
+          <AnalyticsSettings />
         </div>
       )}
     </>

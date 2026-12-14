@@ -423,8 +423,10 @@ export function ManualJobs({ yesterday }: { yesterday: string }) {
       </div>
       <div className="flex flex-col gap-3 rounded-xl border border-border/70 p-4">
         <div className="flex flex-col gap-0.5">
-          <p className="text-sm font-semibold">보너스 {POINT_NAME} 만료 처리</p>
-          <p className="text-xs text-muted-foreground">유효기간이 지난 보너스 {POINT_NAME}을 잔액에서 빼고 내역을 남겨요.</p>
+          <p className="text-sm font-semibold">{POINT_NAME} 만료 처리</p>
+          <p className="text-xs text-muted-foreground">
+            유효기간이 지난 보너스 {POINT_NAME}은 잔액에서 빼고, 충전 {POINT_NAME}은 잔액에서 빼 만료분(환불 대상)으로 옮긴 뒤 내역을 남겨요.
+          </p>
         </div>
         <Button
           type="button"
@@ -435,7 +437,7 @@ export function ManualJobs({ yesterday }: { yesterday: string }) {
             startExpire(async () => {
               const result = await runExpirePointLots();
               if (!result.ok) return void toast.error(result.error);
-              toast.success(result.data.users ? `${result.data.users}명의 만료 ${POINT_NAME}을 정리했어요` : "만료할 보너스가 없어요");
+              toast.success(result.data.users ? `${result.data.users}명의 만료 ${POINT_NAME}을 정리했어요` : `만료할 ${POINT_NAME}이 없어요`);
             })
           }
         >

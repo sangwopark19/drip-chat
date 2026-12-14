@@ -22,10 +22,10 @@ export function storeHref(tab: StoreTab, extra: Record<string, string> = {}) {
   return qs ? `/store?${qs}` : "/store";
 }
 
-/** 상점 탭 (쿼리스트링 ?tab=) */
+/** 상점 탭 (쿼리스트링 ?tab=). 제작자 프로필·상세의 밑줄 탭(creator/link-tabs.tsx)과 같은 모양을 네 칸에 나눠 쓴다 */
 export function StoreTabs({ active }: { active: StoreTab }) {
   return (
-    <nav aria-label="상점 메뉴" className="grid grid-cols-4 gap-1 rounded-xl border border-border/70 bg-card p-1">
+    <nav aria-label="상점 메뉴" className="grid grid-cols-4 border-b border-border/70">
       {STORE_TABS.map((tab) => {
         const { label, icon: Icon } = TAB_META[tab];
         const current = tab === active;
@@ -36,11 +36,11 @@ export function StoreTabs({ active }: { active: StoreTab }) {
             scroll={false}
             aria-current={current ? "page" : undefined}
             className={cn(
-              "flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold text-muted-foreground transition-colors hover:text-foreground sm:text-sm",
-              current && "bg-primary/15 text-primary hover:text-primary",
+              "-mb-px flex h-11 items-center justify-center gap-1.5 border-b-2 text-sm font-medium transition-colors",
+              current ? "border-primary font-semibold text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
-            <Icon className="hidden size-4 sm:block" />
+            <Icon aria-hidden className={cn("hidden size-4 sm:block", current ? "text-primary" : "text-muted-foreground")} />
             {label}
           </Link>
         );

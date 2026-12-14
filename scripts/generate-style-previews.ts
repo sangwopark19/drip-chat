@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { IMAGE_GENDERS, IMAGE_STYLES, imageStylePreview, type ImageGender, type ImageStyleId } from "../src/lib/image-styles";
+import { markAiImage } from "./art/mark";
 
 /**
  * AI 이미지 화면의 스타일 견본(public/images/ai-style/{성별}/{스타일}.webp)을 프로 생성과 같은 모델로 만든다.
@@ -11,6 +12,7 @@ import { IMAGE_GENDERS, IMAGE_STYLES, imageStylePreview, type ImageGender, type 
  *   pnpm art:styles --only male/pure 경로에 그 글자가 들어간 견본만 다시 만든다 (쉼표로 여러 개)
  *   pnpm art:styles --force          전부 다시 만든다
  * 모델은 프로 생성과 같은 GPT Image 2.5 Flare medium(장당 $0.04)이라 견본이 실제 결과와 같은 그림체를 보여 준다.
+ * 저장하는 파일에는 'AI 생성' 메타데이터를 넣는다(scripts/art/mark.ts, 앱이 만드는 AI 이미지와 같은 표시).
  */
 
 const MODEL = "gpt-image-2-5-flare";
@@ -96,7 +98,7 @@ async function main() {
               return null;
             });
           }
-          const out = await sharp(raw).resize(SIZE[0], SIZE[1], { fit: "cover" }).webp({ quality: 82 }).toBuffer();
+          const out = markAiImage(await sharp(raw).resize(SIZE[0], SIZE[1], { fit: "cover" }).webp({ quality: 82 }).toBuffer());
           await mkdir(path.dirname(job.file), { recursive: true });
           await writeFile(job.file, out);
           console.log(`✓ ${job.gender}/${job.style.id} (${Math.round(out.length / 1024)}KB)`);

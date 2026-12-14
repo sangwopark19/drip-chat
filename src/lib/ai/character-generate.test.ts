@@ -105,18 +105,20 @@ describe("상세 프롬프트 자동 생성", () => {
 describe("상세 정보 자동 생성", () => {
   it("새 상세 정보 키로 JSON을 받고, 칩은 이모지를 앞에 붙인 짧은 단어로 쓴다", () => {
     const { prompt } = build("details");
-    for (const key of ["info", "height", "weight", "jobs", "interestTags", "likeTags", "dislikeTags", "date", "location"]) {
+    assert.ok(!prompt.includes('"info"'));
+    for (const key of ["height", "weight", "jobs", "interestTags", "likeTags", "dislikeTags", "date", "location"]) {
       assert.ok(prompt.includes(`"${key}":`), key);
     }
     assert.match(prompt, /항목마다 이모지 1개 \+ 공백 \+ 짧은 단어\(20자 이내\)/);
     assert.ok(!prompt.includes('"gender"'));
   });
 
-  it("지금 상세 정보는 캐릭터 정보에 그대로 넣는다", () => {
-    const { prompt } = build("scenario", { details: { jobs: ["⚖️ 변호사"], date: "3월 2일", info: "법무팀 에이스" } });
+  it("지금 상세 정보는 캐릭터 정보에 그대로 넣고, 날짜·장소는 캐릭터 정보에 넣지 않는다", () => {
+    const { prompt } = build("systemPrompt", { details: { jobs: ["⚖️ 변호사"], date: "3월 2일", location: "법원", info: "법무팀 에이스" } });
     assert.ok(prompt.includes("\n- 캐릭터 정보: 법무팀 에이스\n"));
-    assert.ok(prompt.includes("\n- 날짜: 3월 2일\n"));
     assert.ok(prompt.includes("\n- 직업: ⚖️ 변호사\n"));
+    assert.ok(!prompt.includes("3월 2일"));
+    assert.ok(!prompt.includes("법원"));
   });
 
   it("소개나 상세 프롬프트가 없으면 먼저 입력하게 한다", () => {
@@ -137,5 +139,28 @@ describe("시작 상황 자동 생성", () => {
     assert.ok(prompt.includes("- 시작 설정 이름(힌트): 야근"));
     assert.ok(prompt.includes("· 기본 설정: 회사 엘리베이터에서 마주친다."));
     assert.match(prompt, /500자 이내로 쓴다/);
+  });
+
+  it("고른 시작 설정의 날짜·장소에서 시작하고, 예전 상세 정보의 날짜·장소는 덮어쓰지 않는다", () => {
+    const scenarios = [
+      { title: "기본 설정", situation: "", firstMessage: "", date: "3월 2일 오전", location: "회사 로비" },
+      { title: "야근", situation: "", firstMessage: "", date: "금요일 밤 11시", location: "법무팀 사무실" },
+    ];
+    const details = { date: "예전 날짜", location: "예전 장소" };
+    const { prompt } = build("scenario", { scenarios, details }, 1);
+    assert.ok(prompt.includes("- 시작 날짜·시간: 금요일 밤 11시"));
+    assert.ok(prompt.includes("- 시작 장소: 법무팀 사무실"));
+    assert.ok(!prompt.includes("3월 2일 오전"));
+    assert.ok(!prompt.includes("예전 날짜"));
+    // 날짜를 비워 둔 시작 설정은 예전 값으로 채우지 않는다.
+    const blank = build("scenario", { scenarios: [{ title: "", situation: "", firstMessage: "", date: "", location: "" }], details }, 0).prompt;
+    assert.ok(!blank.includes("예전 날짜"));
+    assert.ok(!blank.includes("- 시작 날짜·시간:"));
+  });
+
+  it("날짜·장소를 보내지 않는 이전 화면은 상세 정보의 날짜·장소를 쓴다", () => {
+    const { prompt } = build("scenario", { scenarios: [{ title: "", situation: "", firstMessage: "" }], details: { date: "3월 2일", location: "법원" } }, 0);
+    assert.ok(prompt.includes("- 시작 날짜·시간: 3월 2일"));
+    assert.ok(prompt.includes("- 시작 장소: 법원"));
   });
 });

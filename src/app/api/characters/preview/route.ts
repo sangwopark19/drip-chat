@@ -1,17 +1,23 @@
 import { createUIMessageStreamResponse, streamText, toUIMessageStream, type ModelMessage } from "ai";
 import { z } from "zod";
 import { findUtilityChatModel } from "@/lib/ai/models";
-import { buildSystemPrompt, buildTurnContext, contextPlacement, selectLorebook, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
+import { applyShortcut, buildSystemPrompt, buildTurnContext, contextPlacement, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
+import { statusWindowReserveTokens } from "@/lib/ai/status-window-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
-import { DEFAULT_OUTPUT_MULTIPLIER, LOREBOOK_FREE_ENTRIES, PREVIEW_CHAT_LIMIT } from "@/lib/config";
+import { parseCommand } from "@/lib/chat-commands";
+import { fillPlaceholders } from "@/lib/chat-format";
+import { previewLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection";
+import { DEFAULT_OUTPUT_MULTIPLIER, PREVIEW_CHAT_LIMIT } from "@/lib/config";
 import { characterOutputFor } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
+import { activeStatusWindow, withStatusWindowOpening } from "@/lib/status-window";
 import { canPreview, checkDraft } from "@/lib/validation/character";
-import { previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
+import { loadPreviewWorld } from "@/lib/worlds/linked";
+import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
 
 /*
  * 캐릭터 제작 화면의 "채팅 테스트".
@@ -78,33 +84,72 @@ export async function POST(req: Request) {
 
   const userName = current.name.trim() || "사용자";
   const names = { user: userName, char: draft.name };
-  const { scenario, images, character, opening } = previewSetup(draft, scenarioIndex, names);
-  const history: PromptTurn[] = opening ? [{ role: "assistant", content: opening }, ...turns] : turns;
+  const setup = previewSetup(draft, scenarioIndex, names);
+  const { scenario, images, character, cast } = setup;
+  // 고정 상태창도 본 채팅처럼 적용한다: 첫 장면 끝의 시작 값 태그, 답변 끝 태그 지시, 태그 몫의 출력 여유.
+  const statusWindow = draft.chatSettings.statusWindow;
+  // 시작 값 출처를 정한 항목은 고른 시작 설정의 날짜·시간·장소를 쓴다 (본 채팅과 같다).
+  const opening = withStatusWindowOpening(setup.opening, statusWindow, (t) => fillPlaceholders(t, names), scenario);
+  // 단축어는 본 채팅과 같은 함수로 푼다: 명령을 빼고 마지막 메시지의 지시를 특별 지시로 붙인다 (제작자 단축어는 이 초안의 것).
+  const commands = previewCommands(draft);
+  if (last && parseCommand(last.content, commands).multiple) return errorResponse("단축어는 한 메시지에 하나만 쓸 수 있어요");
+  const shortcut = applyShortcut(opening ? [{ role: "assistant", content: opening }, ...turns] : turns, commands);
+  const history: PromptTurn[] = shortcut.turns;
 
   // 제작자 권장 출력량이 있으면 실제 대화처럼 적용해 본다 (테스트 모델 기준, 생각은 끈다).
   const multiplier = characterOutputFor(draft.chatSettings.modelConfig, model.id)?.outputLevel ?? DEFAULT_OUTPUT_MULTIPLIER;
   const replyChars = replyTargetChars(model.id, multiplier);
+  // 연결한 세계관(저장된 내용)도 본 채팅과 같은 자리에 넣어, 세계관이 답변에 주는 영향을 미리 본다.
+  const world = await loadPreviewWorld(draft.worldId, current);
+  // 로어북과 인물 카드는 본 채팅(lib/chat/context.ts)과 같은 함수로 고른다. 테스트는 늘 대화 시작점부터라 fromStart다.
+  // 로어북 적용 개수는 제작자가 정한 상한까지 본다 (이용자가 방에서 올릴 수 있는 최대치). 세계관 로어북도 그 안에서 작품 로어북 뒤에 이어 고른다.
+  const settings = selectTurnSettings({
+    keywordBooks: draft.keywordBooks,
+    world,
+    cast,
+    history,
+    lorebookLimit: previewLorebookLimit(draft.chatSettings.lorebookMax),
+    prioritizeUserKeywords: draft.chatSettings.prioritizeUserKeywords,
+    scenario,
+    fromStart: true,
+    mainName: draft.name,
+    // 상태창을 켠 작품은 캐릭터 답변에서 태그를 뺀 글로 로어북 키워드를 찾는다 (본 채팅과 같다).
+    statusWindow: Boolean(activeStatusWindow(statusWindow)),
+  });
   const system = buildSystemPrompt({
     character,
+    replyFormat: shortcut.format,
+    world,
     scenario,
     persona: { name: userName, description: "" },
     replyChars,
+    shortReply: !!shortcut.format || multiplier < 1,
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
+    statusWindow,
+    castPlacement: settings.castPlacement,
+    castCards: settings.systemCards,
   });
-  // 본 채팅처럼 로어북은 마지막 사용자 턴 뒤에 붙인다.
-  const lore = selectLorebook(draft.keywordBooks, history, LOREBOOK_FREE_ENTRIES, draft.chatSettings.prioritizeUserKeywords);
+  // 본 채팅처럼 인물 카드 본문과 로어북은 마지막 사용자 턴 뒤에 붙인다.
   const context = buildTurnContext({
-    keywordBooks: draft.keywordBooks,
+    keywordBooks: settings.keywordBooks,
     names,
     history,
-    appliedLore: lore.applied,
+    appliedLore: settings.appliedLore,
+    castCards: settings.contextCards,
+    turnInstruction: shortcut.instruction,
   });
 
   const modelMessages: ModelMessage[] = withFormatReminder(history, images, {
     context,
     placement: contextPlacement(model.id),
     replyChars,
+    shortReply: !!shortcut.format || multiplier < 1,
     characterPrompt: character.systemPrompt,
+    statusWindow,
+    cast,
+    speakerMarkers: !shortcut.format,
+    protectPlayerTurn: !shortcut.format,
+    dialogueMultiplier: shortcut.format ? undefined : multiplier,
   }).map((t) => ({ role: t.role, content: t.content }));
   // 일부 모델은 첫 메시지가 user여야 하므로 본 채팅(lib/chat/context.ts)과 같은 시작 신호를 넣는다.
   if (modelMessages[0]?.role === "assistant") modelMessages.unshift({ role: "user", content: "(대화를 시작합니다)" });
@@ -118,7 +163,7 @@ export async function POST(req: Request) {
     // 요청 본문의 메시지는 user·assistant만 받으므로 system은 서버가 만든 턴 문맥뿐이다.
     allowSystemInMessages: true,
     providerOptions: veniceOptions({ thinking: "none", model }),
-    maxOutputTokens: replyMaxTokens({ model, multiplier, thinking: "none" }),
+    maxOutputTokens: replyMaxTokens({ model, multiplier, thinking: "none", reserve: statusWindowReserveTokens(model.id, statusWindow) }),
     temperature: 0.9,
     abortSignal: req.signal,
     // 스트림 중간 오류면 onError 뒤 사용량 없는 onEnd가 다시 온다. 원가는 한 번만 남긴다.
@@ -138,7 +183,8 @@ export async function POST(req: Request) {
   return createUIMessageStreamResponse({
     stream: toUIMessageStream({
       stream: result.stream,
-      messageMetadata: ({ part }) => part.type === "start" ? { lorebook: lore.trace } : undefined,
+      // 제작자에게 이번 답변에 적용한 로어북과 불러온 인물 카드(예산 때문에 빠진 인물 포함)를 보여 준다.
+      messageMetadata: ({ part }) => (part.type === "start" ? { format: shortcut.format, lorebook: settings.loreTrace, cast: settings.castTrace } : undefined),
       onError: (error) => {
         console.error("[characters/preview]", error);
         return "응답을 만들지 못했어요. 잠시 후 다시 시도해 주세요";

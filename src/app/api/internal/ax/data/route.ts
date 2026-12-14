@@ -32,7 +32,9 @@ async function run(input: Record<string, unknown> | null) {
       await noteAxRead("rejected", input);
       return respond({ error: "invalid_request" }, 400);
     }
-    console.error("[ax-data] 읽기 실패", error instanceof Error ? error.message : error);
+    // 드라이버 오류의 메시지에는 쿼리와 필터 값이 포함될 수 있다.
+    const reason = error instanceof Error && error.message === "ax_read_horizon_unavailable" ? "ax_read_horizon_unavailable" : "read_failed";
+    console.error("[ax-data] 읽기 실패", reason);
     await noteAxRead("failed", input);
     return respond({ error: "read_failed" }, 502);
   }

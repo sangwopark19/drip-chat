@@ -72,29 +72,37 @@ export async function lockWallet(tx: Executor, id: string | null) {
   if (id) await tx.select({ id: user.id }).from(user).where(eq(user.id, id)).for("update");
 }
 
-/** 호출자는 사용자 행을 잠근다. 실제로 해당 주문에서 지급한 묶음만 조정한다. */
+/**
+ * 호출자는 사용자 행을 잠근다. 실제로 해당 주문에서 지급한 묶음만 조정한다.
+ * expired 몫(유효기간이 지난 유료 크라운)은 만료분에서 빼고 되돌린다. 잔액에는 만료 때 이미 빠져 있어 지갑 합계와 원장은 건드리지 않는다.
+ */
 export async function adjustRefundLots(tx: Executor, order: Order, lots: OrderRefund["lots"], restore: boolean) {
   if (!lots.length || !order.userId) return;
   let total = 0;
   let bonus = 0;
   for (const lot of lots) {
     const delta = restore ? lot.take : -lot.take;
+    const column = lot.expired ? pointLots.expiredRemaining : pointLots.remaining;
     const [changed] = await tx
       .update(pointLots)
-      .set({ remaining: sql`${pointLots.remaining} + ${delta}` })
+      .set(lot.expired ? { expiredRemaining: sql`${column} + ${delta}` } : { remaining: sql`${column} + ${delta}` })
       .where(
         and(
           eq(pointLots.id, lot.id),
           eq(pointLots.userId, order.userId),
           eq(pointLots.orderId, order.id),
-          restore ? undefined : gte(pointLots.remaining, lot.take),
+          restore ? undefined : gte(column, lot.take),
+          // 환불 신청 기간이 끝나 소멸한 만료분은 환불하지 않는다.
+          lot.expired && !restore ? isNull(pointLots.lapsedAt) : undefined,
         ),
       )
       .returning({ id: pointLots.id });
     if (!changed) throw new RefundError("충전 내역이 달라졌어요. 환불 금액을 다시 확인하세요.");
+    if (lot.expired) continue;
     total += delta;
     if (lot.kind !== "paid") bonus += delta;
   }
+  if (!total) return;
   const [wallet] = await tx
     .update(user)
     .set({ points: sql`${user.points} + ${total}` })
@@ -112,9 +120,9 @@ export async function adjustRefundLots(tx: Executor, order: Order, lots: OrderRe
 }
 
 /**
- * 결제 환불이 끝날 때 그 결제로 남에게 준 보상을 되돌린다(호출자는 주문자 지갑을 잠근 상태).
+ * 결제 환불이 끝날 때 그 결제로 지급한 보상을 되돌린다(호출자는 주문자 지갑을 잠근 상태).
  * - 추천 제작자의 팬 유입 플로린: 누적 환불액 비율만큼. 이미 교환·정산해 모자라면 잔액이 음수가 되고, 이후 적립에서 메워질 때까지 교환·정산을 못 한다.
- * - 친구 초대 첫 결제 보상(양쪽 크라운): 전액 환불일 때 남은 만큼. 이미 쓴 보너스는 현금 가치가 없어 되돌리지 않는다.
+ * - 친구 초대 첫 결제 보상(양쪽 크라운)과 충전 2배 선물: 전액 환불일 때 남은 만큼. 이미 쓴 보너스는 현금 가치가 없어 되돌리지 않는다.
  */
 export async function revokeOrderRewards(tx: Executor, order: Order, refunded: number) {
   const fans = await tx
@@ -155,7 +163,7 @@ export async function revokeOrderRewards(tx: Executor, order: Order, refunded: n
   for (const owner of owners) {
     await lockWallet(tx, owner.userId);
     const lots = await tx
-      .select({ id: pointLots.id, remaining: pointLots.remaining })
+      .select({ id: pointLots.id, remaining: pointLots.remaining, source: pointLots.source })
       .from(pointLots)
       .where(and(eq(pointLots.rewardOrderId, order.id), eq(pointLots.userId, owner.userId), gt(pointLots.remaining, 0)))
       .for("update");
@@ -173,7 +181,11 @@ export async function revokeOrderRewards(tx: Executor, order: Order, refunded: n
       amount: -take,
       bonusAmount: -take,
       balanceAfter: wallet.balance,
-      description: "친구 초대 보상 · " + order.orderName,
+      description: [
+        ...(lots.some((lot) => lot.source === "coupon") ? ["충전 2배 선물"] : []),
+        ...(lots.some((lot) => lot.source !== "coupon") ? ["친구 초대 보상"] : []),
+        order.orderName,
+      ].join(" · "),
     });
   }
 }

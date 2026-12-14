@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { CharacterImage } from "@/db/schema";
 import { buildSystemPrompt, publicImageCodes } from "@/lib/ai/prompt";
-import { bodyChars, extractDialogue, parseAssistantText, parseShortcut, SHORTCUTS, withoutShortcut } from "@/lib/chat-format";
+import { bodyChars, emotionFace, extractDialogue, parseAssistantText, parseShortcut, SHORTCUTS, withoutShortcut } from "@/lib/chat-format";
 import { collectImages, imageAssets, parseMarkdown, SITE_IMAGE_PREFIXES } from "@/lib/chat-markdown";
 import { checkDraft, emptyDraft } from "@/lib/validation/character";
 
@@ -187,5 +187,54 @@ describe("채팅 단축어 읽기", () => {
     assert.equal(withoutShortcut("/새로운사건   "), "(새로운 사건)");
     assert.equal(withoutShortcut("/새로운사건 문 두드리는 소리"), "문 두드리는 소리");
     assert.equal(withoutShortcut("평범한 메시지"), "평범한 메시지");
+  });
+});
+
+describe("답변 얼굴 (emotionFace)", () => {
+  const faces = [
+    { id: "cover", emotion: "표지" },
+    { id: "smile", emotion: "웃음" },
+    { id: "angry", emotion: "화남" },
+  ];
+
+  test("감정에 맞는 이미지", () => {
+    assert.equal(emotionFace(faces, "웃음")?.id, "smile");
+    assert.equal(emotionFace(faces, "화난")?.id, "angry");
+  });
+
+  test("맞는 감정이 없거나 감정이 없으면 대표 이미지(첫 장)", () => {
+    assert.equal(emotionFace(faces, "슬픔")?.id, "cover");
+    assert.equal(emotionFace(faces)?.id, "cover");
+  });
+
+  test("표지 말고 이미지가 한 장뿐이면 감정 이미지를 쓰지 않고 대표 이미지", () => {
+    assert.equal(emotionFace(faces.slice(0, 2), "웃음")?.id, "cover");
+  });
+
+  test("이미지가 없으면 없음", () => {
+    assert.equal(emotionFace([], "웃음"), undefined);
+  });
+});
+
+describe("parseAssistantText 이름 자리 (names)", () => {
+  const names = { user: "민준", char: "서하" };
+
+  test("모델이 그대로 쓴 {{user}}·{{char}}를 본문·날짜·장소에서 이름으로 바꾸고 조사를 맞춘다", () => {
+    const raw = '<status date="{{user}}의 생일" location="{{char}}의 방"/>\n{{char}}가 {{user}}를 본다.';
+    const { meta, body } = parseAssistantText(raw, { names });
+    assert.equal(meta.date, "민준의 생일");
+    assert.equal(meta.location, "서하의 방");
+    assert.equal(body, "서하가 민준을 본다.");
+  });
+
+  test("본문 속 그림 자리는 바뀐 글 길이에 맞춰 옮긴다", () => {
+    const raw = '{{user}}가 웃었다.<image scene="smile"/>{{char}}도 웃었다.';
+    const { body, image } = parseAssistantText(raw, { names });
+    assert.equal(body, "민준이 웃었다.서하도 웃었다.");
+    assert.equal(image?.at, "민준이 웃었다.".length);
+  });
+
+  test("names를 넘기지 않으면 원문 그대로다 (저장·차감용)", () => {
+    assert.equal(parseAssistantText("{{user}}가 웃었다.").body, "{{user}}가 웃었다.");
   });
 });

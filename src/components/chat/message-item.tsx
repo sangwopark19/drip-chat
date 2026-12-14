@@ -17,7 +17,6 @@ import {
   Pause,
   Pencil,
   RefreshCw,
-  Slash,
   ThumbsDown,
   ThumbsUp,
   Trash2,
@@ -25,6 +24,7 @@ import {
   Volume2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { AiImageLabel } from "@/components/common/ai-image-notice";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,12 +37,20 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CharacterImage, MessageAttachment } from "@/db/schema";
-import { findEmotionImage, parseAssistantText, parseShortcut, statusLineOf } from "@/lib/chat-format";
+import { ownImages } from "@/lib/cast-assets";
+import { dropPartialSpeakerMarker, hasSpeakerMarker, speakerMarkersToNames, stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
+import { displayCommands, parseCommand, type CommandRef, type PublicCommand } from "@/lib/chat-commands";
+import { emotionFace, findEmotionImage, parseAssistantText, statusLineOf } from "@/lib/chat-format";
 import { shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
+import { segmentReply } from "@/lib/chat-segments";
 import type { ReplyReceipt } from "@/lib/chat/generation-types";
 import { POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
+import { CommandChip } from "./command-palette";
+import { layoutIndex, selectedLayout, type ReplyLayout, type ReplyLayouts } from "@/lib/reply-layout";
+import { CommandDocument } from "./command-document";
 import { MessageBody } from "./message-body";
+import { Face, ReplySegments, type ResolveSpeaker } from "./reply-segments";
 
 export { findEmotionImage };
 
@@ -77,10 +85,16 @@ type Props = {
   /** 내 말풍선 색 클래스 (BUBBLE_COLORS) */
   bubbleClass: string;
   storyMode: boolean;
+  /** 이 작품이 고정 상태창을 켰는가. 켰을 때만 답변 끝의 상태창 태그(<hud …/>)를 본문에서 뺀다 */
+  statusWindow: boolean;
+  /** 모델이 그대로 쓴 {{user}}·{{char}}를 화면에서 바꿀 이름 */
+  names?: { user: string; char: string };
   streaming: boolean;
   busy: boolean;
   isLast: boolean;
   variants: string[];
+  layouts?: ReplyLayouts;
+  pendingLayout?: ReplyLayout;
   readOnly: boolean;
   imagesEnabled: boolean;
   canSceneImage: boolean;
@@ -91,6 +105,14 @@ type Props = {
   actions: MessageActions;
   /** 이 화면이 방금 받은 답변의 실제 차감 내역 (지금 보이는 답변일 때만) */
   receipt?: ReplyReceipt;
+  /** 이 작품 단축어 (지난 메시지에 쓰인 바뀐·지운 단축어 포함). 사용자 메시지의 명령을 칩으로 보여 준다 */
+  commands?: readonly PublicCommand[];
+  /** 사용자 메시지에 남은 단축어 기록 (저장된 메시지는 기록이 있을 때만 제작자 단축어 칩을 만든다, MessageExtras.command) */
+  recordedCommand?: CommandRef | null;
+  /** 채팅 모드 대사 조각의 화자 이름 → 인물 (인물 카드). 없으면 모든 대사를 이 캐릭터로 그린다 */
+  resolveSpeaker?: ResolveSpeaker;
+  /** 화자 표시를 읽을 명단(speakerRoster(cast, 캐릭터 이름)). resolveSpeaker와 함께 넘긴다 */
+  speakerRoster?: SpeakerRoster;
 };
 
 /** 답변 아래 차감 내역: 본문 글자 수·토큰 수와 이번 답변으로 실제 차감된 드립 */
@@ -169,12 +191,24 @@ function MessageItemInner(props: Props) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
 
-  const parsed = role === "assistant" ? parseAssistantText(text) : { meta: {}, body: text };
-  const emotionMatch = role === "assistant" && props.imagesEnabled ? findEmotionImage(props.images, parsed.meta.emotion) : undefined;
-  // 같은 에셋을 본문에서 보여 주면 말풍선 위 감정 이미지는 생략한다 (한 답변에 같은 그림 두 번 방지).
+  const layout = props.pendingLayout ?? selectedLayout(props.layouts);
+  const isDocument = role === "assistant" && layout.format !== "chat";
+  const parsed = role === "assistant" ? parseAssistantText(text, { statusWindow: props.statusWindow, names: props.names }) : { meta: {}, body: text };
+  // 대사 앞 화자 표시(@이름@)를 읽어 말풍선마다 화자를 붙이고, 말풍선 밖으로 나가는 글에는 표시를 남기지 않는다.
+  // speakers: 화자 표시를 읽을 명단 (사용자 메시지는 null)
+  const speakers = role === "assistant" && !isDocument && props.resolveSpeaker ? (props.speakerRoster ?? []) : null;
+  // 캐릭터 본인의 얼굴·감정 이미지는 인물 카드에 분류한 이미지를 빼고 찾는다 (본인 대사 옆에 다른 인물 얼굴이 뜨지 않게).
+  const own = ownImages(props.images);
+  const emotionMatch = role === "assistant" && props.imagesEnabled ? findEmotionImage(own, parsed.meta.emotion) : undefined;
+  // 소설 모드의 큰 감정 이미지. 같은 에셋을 본문에서 보여 주면 생략한다 (한 답변에 같은 그림 두 번 방지).
+  // 채팅 모드는 큰 이미지 대신 얼굴(아바타)이 감정을 따라 바뀐다.
   const emotionImage =
-    emotionMatch && !shownAssetIds(parsed.body, props.bodyImages).includes(emotionMatch.id) ? emotionMatch : undefined;
-  const variantIndex = variants.lastIndexOf(text);
+    props.storyMode && emotionMatch && !shownAssetIds(parsed.body, props.bodyImages).includes(emotionMatch.id) ? emotionMatch : undefined;
+  // 채팅 모드 얼굴: 감정 이미지(채팅 이미지를 켰을 때), 없으면 대표 이미지. 채팅 테스트와 같은 규칙(emotionFace).
+  const face = role === "assistant" && props.imagesEnabled ? emotionFace(own, parsed.meta.emotion) : undefined;
+  const faceUrl = face?.url ?? props.avatarUrl;
+  const faceCaption = face?.emotion.trim() || props.characterName;
+  const variantIndex = layoutIndex(props.layouts, variants, text);
   const attachment = props.imagesEnabled ? props.attachments[0] : undefined;
 
   const startEdit = () => {
@@ -187,7 +221,11 @@ function MessageItemInner(props: Props) {
     await actions.edit(id, `${statusLine}${draft.trim()}`);
     setEditing(false);
   };
-  const copy = () => navigator.clipboard.writeText(parsed.body).then(() => toast.success("복사했어요"));
+  // 복사는 화자 표시를 `이름: ` 으로 바꾼다 (붙여 넣은 곳에서도 누가 한 말인지 읽히게, 별명은 공식 이름으로).
+  const copyText = speakers
+    ? speakerMarkersToNames(parsed.body, (name) => props.resolveSpeaker?.(name)?.name ?? props.characterName, speakers)
+    : parsed.body;
+  const copy = () => navigator.clipboard.writeText(copyText).then(() => toast.success("복사했어요"));
 
   const menu = (
     <DropdownMenu>
@@ -284,7 +322,7 @@ function MessageItemInner(props: Props) {
           <IconAction label="아쉬워요" active={props.rating === "dislike"} disabled={busy} onClick={() => actions.rate(id, "dislike")}>
             <ThumbsDown className={cn("size-3.5", props.rating === "dislike" && "fill-current")} />
           </IconAction>
-          <IconAction
+          {!isDocument && <IconAction
             label={props.audio === "playing" ? "그만 듣기" : "듣기"}
             active={props.audio === "playing"}
             disabled={props.audio === "loading"}
@@ -297,7 +335,7 @@ function MessageItemInner(props: Props) {
             ) : (
               <Volume2 className="size-3.5" />
             )}
-          </IconAction>
+          </IconAction>}
           {props.imagesEnabled && props.canSceneImage && (
             <IconAction
               label={attachment ? "장면 이미지 다시 만들기" : "장면 이미지 만들기"}
@@ -317,6 +355,12 @@ function MessageItemInner(props: Props) {
   const editor = (
     <div className="flex w-full flex-col gap-2">
       <Textarea value={draft} onChange={(e) => setDraft(e.target.value)} className="min-h-32 text-sm" autoFocus />
+      {speakers && hasSpeakerMarker(draft, speakers) && (
+        // 수정 창은 저장된 원문 그대로다. 표시를 이름표로 바꿔 보여 주면 저장할 때 되돌리다 사용자가 쓴 글을 표시로 잘못 바꿀 수 있다.
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          @이름@은 말하는 인물 표시예요. 표시가 없으면 이름과 얼굴 없이 보여요.
+        </p>
+      )}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
           취소
@@ -330,14 +374,9 @@ function MessageItemInner(props: Props) {
 
   if (role === "user") {
     // 단축어는 명령 대신 칩으로 보여 준다. 수정 창에는 명령째 원문이 들어가 지우면 다시 생성할 때 지시도 빠진다.
-    const { shortcut, rest } = parseShortcut(text);
-    const userBody = shortcut ? rest : text;
-    const shortcutChip = shortcut && (
-      <span className="inline-flex w-fit items-center gap-1 rounded-full bg-background/70 px-2 py-0.5 text-[11px] font-medium text-primary">
-        <Slash className="size-3" />
-        {shortcut.label}
-      </span>
-    );
+    const { command, rest } = parseCommand(text, displayCommands(props.commands ?? [], props.recordedCommand));
+    const userBody = command ? rest : text;
+    const shortcutChip = command && <CommandChip label={command.label} />;
     return (
       <div className={cn("group flex flex-col gap-1", props.storyMode ? "items-stretch" : "items-end")}>
         {editing ? (
@@ -384,18 +423,35 @@ function MessageItemInner(props: Props) {
           장면을 그리는 중이에요
         </div>
       ) : attachment ? (
-        <button type="button" onClick={() => actions.openImage(id, attachment)} className="block w-full overflow-hidden rounded-xl ring-1 ring-border">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={attachment.url} alt="장면 이미지" loading="lazy" className="aspect-[3/4] w-full object-cover" />
-        </button>
+        <>
+          <button type="button" onClick={() => actions.openImage(id, attachment)} className="block w-full overflow-hidden rounded-xl ring-1 ring-border">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={attachment.url} alt="AI가 만든 장면 이미지" loading="lazy" className="aspect-[3/4] w-full object-cover" />
+          </button>
+          <AiImageLabel className="mt-1 flex px-0.5" />
+        </>
       ) : null}
     </div>
   );
 
   // 성인 장면 모드: 대화 모델이 고른 본문 자리(<image scene/>)에 장면 이미지를 끼워 넣는다.
   const inlineSplit = parsed.image && sceneImage ? { at: parsed.image.at, node: sceneImage } : undefined;
+  // 말풍선으로 나누지 않는 본문(소설 모드)은 화자 표시를 지운다. 장면 이미지 자리는 지운 글자만큼 앞당긴다.
+  const shownAt = inlineSplit && speakers ? stripSpeakerMarkers(parsed.body.slice(0, inlineSplit.at), speakers).length : inlineSplit?.at;
+  // 쓰는 중인 표시(@민)도 글자로 깜빡이지 않게 뗀다.
+  const unmarked = (t: string) => stripSpeakerMarkers(streaming ? dropPartialSpeakerMarker(t) : t, speakers);
+  const shownBody = speakers
+    ? inlineSplit
+      ? stripSpeakerMarkers(parsed.body.slice(0, inlineSplit.at), speakers) + unmarked(parsed.body.slice(inlineSplit.at))
+      : unmarked(parsed.body)
+    : parsed.body;
   const renderBody = (className: string) => (
-    <MessageBody text={parsed.body} className={className} images={props.bodyImages} slot={inlineSplit} />
+    <MessageBody
+      text={shownBody}
+      className={className}
+      images={props.bodyImages}
+      slot={inlineSplit && shownAt !== undefined ? { at: shownAt, node: inlineSplit.node } : undefined}
+    />
   );
 
   // 캐릭터가 사진을 보여 주는 답변(status photo)이면 눌러서 장면 이미지를 만드는 카드를 띄운다. 생성·차감은 누른 뒤에만.
@@ -415,6 +471,25 @@ function MessageItemInner(props: Props) {
       </span>
     </button>
   );
+
+  if (isDocument) {
+    return (
+      <div className="group flex min-w-0 flex-col gap-2">
+        {editing ? editor : parsed.body
+          ? <CommandDocument layout={layout} text={parsed.body} images={props.bodyImages} className={props.textSizeClass} />
+          : typing}
+        {sceneImage}
+        {photoCard}
+        {!editing && assistantActions}
+      </div>
+    );
+  }
+
+  // 채팅 모드는 지문과 대사를 나눠 대사만 얼굴 달린 말풍선으로 그린다. 화자를 알 수 없으면 얼굴을 붙이지 않는다.
+  const segments =
+    !props.storyMode && !editing && parsed.body
+      ? segmentReply(parsed.body, { source: "assistant", images: props.bodyImages, slotAt: inlineSplit?.at, streaming, speakers })
+      : null;
 
   if (props.storyMode) {
     return (
@@ -436,18 +511,32 @@ function MessageItemInner(props: Props) {
     );
   }
 
+  if (segments) {
+    return (
+      <div className="group flex flex-col gap-1.5">
+        {metaChip && <div className="flex flex-wrap items-center gap-2">{metaChip}</div>}
+        <ReplySegments
+          segments={segments}
+          character={{ name: props.characterName, imageUrl: faceUrl, imageCaption: faceCaption }}
+          resolveSpeaker={props.resolveSpeaker}
+          textClassName={props.textSizeClass}
+          slot={inlineSplit?.node}
+        />
+        {!inlineSplit && sceneImage}
+        {photoCard}
+        <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{assistantActions}</div>
+      </div>
+    );
+  }
+
   return (
     <div className="group flex gap-3">
-      <AvatarImg src={props.avatarUrl} name={props.characterName} className="mt-0.5 size-9" />
+      <Face url={faceUrl} name={props.characterName} caption={faceCaption} className="mt-0.5 size-9" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">{props.characterName}</span>
           {metaChip}
         </div>
-        {emotionImage && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={emotionImage.url} alt={emotionImage.emotion} className="w-44 rounded-xl object-cover sm:w-56" />
-        )}
         {editing ? (
           editor
         ) : (

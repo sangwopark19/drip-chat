@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import dynamic from "next/dynamic";
 import { ChevronDown, Download, FileInput, GripVertical, Minus, Plus, X } from "lucide-react";
 import { toast } from "sonner";
@@ -19,25 +19,56 @@ import { LorebookLoadDialog } from "./lorebook-load-dialog";
 import { hasProblem, type TabProps } from "./types";
 
 const LorebookImportDialog = dynamic(() => import("./lorebook-import-dialog").then(module => module.LorebookImportDialog));
+const FULL_REASON = `로어북은 최대 ${KEYWORD_BOOKS_MAX}개까지 추가할 수 있어요`;
 const LIMIT_MIN = DRAFT_LIMITS.lorebookLimitMin;
 const COUNT_TOOLTIP = `작품에 최대 ${KEYWORD_BOOKS_MAX}개를 보관해요. 답변에는 키워드가 일치한 항목을 기본 ${LIMIT_MIN}개까지 적용해요. 이용자가 개수를 늘릴 수 있는 범위를 정해 주세요.`;
 
-export function KeywordTab({ draft, update, problems, characterId }: TabProps & { characterId?: string }) {
+/**
+ * scope="world": 세계관 로어북 편집(components/worlds/world-editor.tsx). 항목 편집·검색·불러오기는 같고,
+ * 작품마다 정하는 설정(답변당 적용 상한·이번 사용자 메시지 우선)은 보여 주지 않는다.
+ */
+export function KeywordTab({ draft, update, problems, characterId, scope = "work" }: TabProps & { characterId?: string; scope?: "work" | "world" }) {
+  const world = scope === "world";
   const books = draft.keywordBooks;
   const full = books.length >= KEYWORD_BOOKS_MAX;
   const lorebookMax = Math.min(LOREBOOK_MAX_LIMIT, Math.max(LIMIT_MIN, draft.chatSettings.lorebookMax ?? LIMIT_MIN));
   const [loadOpen, setLoadOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [previousSearch, setPreviousSearch] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLInputElement>(null);
   const query = search.trim().toLowerCase();
   const [collapsed, setCollapsed] = useState(() => new Set(books.length > 10 ? books.map(book => book.id) : []));
-  const [editing, setEditing] = useState<{ id: string; value: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; original: string } | null>(null);
+  // 검색·접기 때문에 행이 잠시 사라져도 아직 엔터를 누르지 않은 키워드를 보존한다.
+  const [pendingWords, setPendingWords] = useState<Record<string, string>>({});
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [dragId, setDragId] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
+  // 제목을 먼저 선택해 기본 제목 위에 바로 쓸 수 있게 한다. 키보드가 열린 뒤에도 보이는 곳으로 옮긴다.
+  useLayoutEffect(() => {
+    const input = titleRef.current;
+    if (!input || !editing?.id) return;
+    input.focus({ preventScroll: true });
+    input.select();
+    const reveal = () => {
+      if (document.activeElement !== input) return;
+      input.scrollIntoView({ block: "center", behavior: "instant" });
+      const viewport = window.visualViewport;
+      if (viewport && viewport.height < window.innerHeight) {
+        const top = input.getBoundingClientRect().top;
+        window.scrollBy(0, top - viewport.offsetTop - viewport.height / 2);
+      }
+    };
+    reveal();
+    window.visualViewport?.addEventListener("resize", reveal);
+    return () => window.visualViewport?.removeEventListener("resize", reveal);
+  }, [editing?.id]);
+
   const visible = books.map((book, index) => ({ book, index })).filter(({ book }) =>
-    !query || [book.title, ...book.keywords, book.content].some(value => value.toLowerCase().includes(query)));
+    !query || editing?.id === book.id || [book.title, ...book.keywords, book.content].some(value => value.toLowerCase().includes(query)));
 
   function patchBook(id: string, patch: Partial<DraftKeywordBook>) {
     update((d) => ({ keywordBooks: d.keywordBooks.map((b) => (b.id === id ? { ...b, ...patch } : b)) }));
@@ -45,12 +76,21 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
 
   function addBook() {
     if (full) return;
+    const book = emptyKeywordBook(books.length + 1);
+    if (query) setPreviousSearch(search);
     setSearch("");
-    update((d) =>
-      d.keywordBooks.length >= KEYWORD_BOOKS_MAX ? {} : { keywordBooks: [...d.keywordBooks, emptyKeywordBook(d.keywordBooks.length + 1)] },
-    );
-    // 새 항목이 화면 밖에 생기면 그 자리로 내려 준다.
-    requestAnimationFrame(() => listRef.current?.lastElementChild?.scrollIntoView({ behavior: "smooth", block: "center" }));
+    update(d => d.keywordBooks.length >= KEYWORD_BOOKS_MAX ? {} : { keywordBooks: [...d.keywordBooks, book] });
+    setEditing({ id: book.id, original: book.title });
+  }
+
+  function restoreSearch() {
+    setSearch(previousSearch);
+    setPreviousSearch("");
+    setEditing(null);
+    requestAnimationFrame(() => {
+      searchRef.current?.focus({ preventScroll: true });
+      searchRef.current?.scrollIntoView({ block: "center" });
+    });
   }
 
   function removeBook(id: string) {
@@ -136,9 +176,14 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
 
   function confirmTitle() {
     if (!editing) return;
-    const title = editing.value.trim();
+    const title = books.find(b => b.id === editing.id)?.title.trim();
     if (!title) return void toast.error("로어북 제목을 입력해 주세요.");
     patchBook(editing.id, { title: title.slice(0, DRAFT_LIMITS.lorebookTitle) });
+    setEditing(null);
+  }
+
+  function cancelTitle() {
+    if (editing) patchBook(editing.id, { title: editing.original });
     setEditing(null);
   }
 
@@ -155,13 +200,15 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-[15px] font-semibold">로어북</h2>
+          <h2 className="text-[15px] font-semibold">{world ? "세계관 로어북" : "로어북"}</h2>
           <span className="text-xs tabular-nums text-muted-foreground">
             {books.length}/{KEYWORD_BOOKS_MAX}
           </span>
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          세계관 또는 추가 내용을 기록해 두면 캐릭터나 이용자가 특정 키워드를 언급 시, 자동으로 관련 내용을 제공해요
+          {world
+            ? "이 세계관을 연결한 모든 작품에서 키워드가 나오면 함께 불러와요. 작품 로어북 뒤에 이어서, 작품의 적용 개수 안에서 골라요"
+            : "세계관 또는 추가 내용을 기록해 두면 캐릭터나 이용자가 특정 키워드를 언급 시, 자동으로 관련 내용을 제공해요"}
         </p>
       </div>
 
@@ -169,15 +216,17 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
         <Button type="button" variant="outline" onClick={() => setLoadOpen(true)} disabled={full} className="h-12 text-sm">
           <Download /> 내 작품에서
         </Button>
-        <Button type="button" variant="outline" onClick={() => setImportOpen(true)} disabled={full} className="h-12 text-sm">
+        <Button id="transfer-lorebook" type="button" variant="outline" onClick={() => setImportOpen(true)} disabled={full} className="h-12 text-sm">
           <FileInput /> 일괄 가져오기
         </Button>
-        <Button type="button" variant="outline" onClick={addBook} disabled={full} className="h-12 text-sm">
+        <Button type="button" variant="outline" onClick={addBook} disabled={full} title={full ? FULL_REASON : undefined} className="h-12 text-sm">
           <Plus /> 추가
         </Button>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card/60 p-4">
+      {full && <p className="text-xs text-muted-foreground">{FULL_REASON}</p>}
+
+      {!world && <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card/60 p-4">
         <Field
           label="답변당 적용 상한"
           info={COUNT_TOOLTIP}
@@ -217,16 +266,19 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
             </Button>
           </div>
         </Field>
-      </div>
+      </div>}
 
-      <div className="flex items-center justify-between gap-3">
+      {!world && <div className="flex items-center justify-between gap-3">
         <Label htmlFor="lore-direct">이번 사용자 메시지의 키워드 우선</Label>
         <Switch id="lore-direct" checked={Boolean(draft.chatSettings.prioritizeUserKeywords)}
           onCheckedChange={on => update(d => ({ chatSettings: { ...d.chatSettings, prioritizeUserKeywords: on } }))} />
-      </div>
-      {books.length > 0 && <Input type="search" aria-label="로어북 검색" placeholder="제목·키워드·본문 검색" value={search} onChange={e => setSearch(e.target.value)} />}
+      </div>}
       {books.length > 0 && (
-        <div ref={listRef} className="flex flex-col gap-3">
+        <Input ref={searchRef} type="search" aria-label="로어북 검색" placeholder="제목·키워드·본문 검색"
+          value={search} onChange={e => { setSearch(e.target.value); setPreviousSearch(""); setEditing(null); }} />
+      )}
+      {books.length > 0 && (
+        <div ref={listRef} className="flex flex-col gap-3" data-track-mask>
           {query && !visible.length && <p className="text-sm text-muted-foreground">검색 결과가 없어요.</p>}
           {visible.map(({ book, index: i }) => {
             const titleInvalid = hasProblem(problems, "lorebookTitle", i);
@@ -269,10 +321,10 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
                       <div className="flex h-9 min-w-0 flex-1 items-center rounded-lg border border-input transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
                         <input
-                          autoFocus
-                          value={editing.value}
+                          ref={titleRef}
+                          value={book.title}
                           maxLength={DRAFT_LIMITS.lorebookTitle}
-                          onChange={(e) => setEditing({ id: book.id, value: e.target.value })}
+                          onChange={e => patchBook(book.id, { title: e.target.value })}
                           onKeyDown={(e) => {
                             if (e.nativeEvent.isComposing) return;
                             if (e.key === "Enter") {
@@ -280,18 +332,18 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
                               confirmTitle();
                             } else if (e.key === "Escape") {
                               e.preventDefault();
-                              setEditing(null);
+                              cancelTitle();
                             }
                           }}
                           aria-label="로어북 제목"
                           className={boxedInputClass("h-full pt-0")}
                         />
-                        <CharCount count={editing.value.length} max={DRAFT_LIMITS.lorebookTitle} className="pr-2.5" />
+                        <CharCount count={book.title.length} max={DRAFT_LIMITS.lorebookTitle} className="pr-2.5" />
                       </div>
                       <Button type="button" size="sm" onClick={confirmTitle}>
                         확인
                       </Button>
-                      <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                      <Button type="button" size="sm" variant="ghost" onClick={cancelTitle}>
                         취소
                       </Button>
                     </div>
@@ -307,7 +359,7 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={() => setEditing({ id: book.id, value: book.title })}
+                        onClick={() => setEditing({ id: book.id, original: book.title })}
                         className="text-muted-foreground"
                       >
                         수정
@@ -363,6 +415,8 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
                     >
                       <KeywordInput
                         id={`lore-keyword-${book.id}`}
+                        text={pendingWords[book.id] ?? ""}
+                        setText={word => setPendingWords(prev => ({ ...prev, [book.id]: word }))}
                         value={book.keywords}
                         onChange={(keywords) => patchBook(book.id, { keywords })}
                         invalid={keywordInvalid}
@@ -375,6 +429,18 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
           })}
         </div>
       )}
+
+      <div className="flex flex-col items-stretch gap-2">
+        <Button type="button" variant="outline" onClick={addBook} disabled={full} title={full ? FULL_REASON : undefined} className="min-h-12">
+          <Plus /> 다음 로어북 추가 · {books.length}/{KEYWORD_BOOKS_MAX}
+        </Button>
+        {full && <p className="text-xs text-muted-foreground">{FULL_REASON}</p>}
+        {previousSearch && (
+          <Button type="button" variant="ghost" onClick={restoreSearch}>
+            <span className="truncate">‘{previousSearch}’ 검색으로 돌아가기</span>
+          </Button>
+        )}
+      </div>
 
       <ConfirmDialog
         open={deleteId !== null}
@@ -391,7 +457,7 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
         destructive
         onConfirm={() => deleteId && removeBook(deleteId)}
       />
-      {importOpen && <LorebookImportDialog remaining={KEYWORD_BOOKS_MAX - books.length} onClose={() => setImportOpen(false)}
+      {importOpen && <LorebookImportDialog existing={books} remaining={KEYWORD_BOOKS_MAX - books.length} onClose={() => setImportOpen(false)}
         onImport={items => { if (appendBooks(items)) setImportOpen(false); }} />}
       <LorebookLoadDialog
         open={loadOpen}
@@ -406,17 +472,20 @@ export function KeywordTab({ draft, update, problems, characterId }: TabProps & 
 
 /** 키워드 입력: 엔터(또는 추가)로 칩을 하나씩 더한다. 최대 5개, 키워드당 20자 */
 function KeywordInput({
+  text,
+  setText,
   id,
   value,
   onChange,
   invalid,
 }: {
+  text: string;
+  setText: (word: string) => void;
   id: string;
   value: string[];
   onChange: (next: string[]) => void;
   invalid: boolean;
 }) {
-  const [text, setText] = useState("");
   const full = value.length >= DRAFT_LIMITS.lorebookKeywords;
 
   function commit() {

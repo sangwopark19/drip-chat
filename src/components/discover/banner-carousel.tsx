@@ -31,7 +31,7 @@ export function BannerCarousel({ banners }: { banners: BannerData[] }) {
 
   return (
     <div
-      className="relative overflow-hidden rounded-2xl"
+      className="relative overflow-hidden rounded-2xl lg:rounded-3xl"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       aria-roledescription="carousel"
@@ -41,7 +41,7 @@ export function BannerCarousel({ banners }: { banners: BannerData[] }) {
           <Link
             key={b.id}
             href={b.href}
-            className="relative block aspect-[2.4/1] w-full shrink-0 sm:aspect-[3.2/1]"
+            className="relative block aspect-[2.2/1] w-full shrink-0 sm:aspect-[3.2/1]"
             aria-hidden={i !== index}
             tabIndex={i === index ? 0 : -1}
           >
@@ -56,9 +56,10 @@ export function BannerCarousel({ banners }: { banners: BannerData[] }) {
                   {b.label}
                 </span>
               )}
-              <p className="text-lg font-bold leading-tight text-white sm:text-3xl">{b.title}</p>
-              {b.subtitle && <p className="line-clamp-1 text-xs text-white/85 sm:text-sm">{b.subtitle}</p>}
-              {b.tags.length > 0 && <p className="hidden text-xs text-white/70 sm:block">{b.tags.join(" ")}</p>}
+              {/* 제목은 홈의 명조(font-serif)로 세운다. 이 글꼴은 홈 화면 바깥 요소가 건다 (lib/fonts.ts) */}
+              <p className="font-serif text-lg font-bold leading-tight tracking-tight text-white sm:text-3xl lg:text-4xl">{b.title}</p>
+              {b.subtitle && <p className="line-clamp-1 text-xs text-white/85 sm:text-sm lg:text-base">{b.subtitle}</p>}
+              {b.tags.length > 0 && <p className="text-[11px] text-white/70 sm:text-xs">{b.tags.join(" ")}</p>}
             </div>
           </Link>
         ))}

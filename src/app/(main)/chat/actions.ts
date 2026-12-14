@@ -1,12 +1,18 @@
 "use server";
 
 import { and, asc, count, desc, eq, gte, lte, sql } from "drizzle-orm";
+import { after } from "next/server";
+import { VOICE_CHOICES } from "@/lib/voices";
+import { personaChoice, personaForStart } from "@/lib/chat/start-persona";
+import { checkBadges } from "@/lib/badges";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/db";
-import { chatRooms, messageFeedback, messages, personas, roomMemories, user, userNotes } from "@/db/schema";
+import { characters, chatRooms, messageFeedback, messages, personas, roomMemories, user, userNotes } from "@/db/schema";
+import { layoutIndex, selectLayout } from "@/lib/reply-layout";
+import { creatorCommands, editedCommandRef, type CommandRef } from "@/lib/chat-commands";
 import { bodyImageOptions, shownAssetIds } from "@/lib/chat-markdown";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { MESSAGE_FEEDBACK_REASONS } from "@/lib/chat/options";
@@ -27,7 +33,11 @@ import { characterAccess, getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { getCurrentUser } from "@/lib/session";
 import { publicImagePrefixes } from "@/lib/storage";
-import { queueRoomFiles } from "@/lib/storage-cleanup";
+import { audioAfterEdit, audioFiles } from "@/lib/chat/audio-files";
+import { chatRoster } from "@/lib/cast-format";
+import { resolvePersona } from "@/lib/chat/context";
+import { activeStatusWindow } from "@/lib/status-window";
+import { queueRoomFiles, queueStorageDeletion } from "@/lib/storage-cleanup";
 import { isBlockedBy, isSuspended } from "@/lib/moderation";
 
 const uuid = z.string().uuid();
@@ -39,6 +49,20 @@ const messageId = z.string().regex(/^[\w-]{1,64}$/);
  * - newRoom=1: 항상 새 방
  */
 export async function startChat(formData: FormData) {
+  await openRoom(formData);
+}
+
+export async function startWithPersona(characterId: string, scenarioId: string, input: z.input<typeof personaChoice>) {
+  const choice = personaChoice.safeParse(input);
+  if (!choice.success || !scenarioId) return fail("페르소나 이름과 설정을 다시 확인해 주세요.");
+  const formData = new FormData();
+  formData.set("characterId", characterId);
+  formData.set("scenarioId", scenarioId);
+  formData.set("newRoom", "1");
+  return openRoom(formData, choice.data);
+}
+
+async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoice>) {
   const characterId = String(formData.get("characterId") ?? "");
   const scenarioIndex = Number(formData.get("scenarioIndex") ?? 0);
   const scenarioId = String(formData.get("scenarioId") ?? "");
@@ -46,8 +70,10 @@ export async function startChat(formData: FormData) {
   const newRoom = formData.get("newRoom") === "1";
   const current = await getCurrentUser();
   if (!current) {
+    if (choice) return fail("로그인 후 다시 시도해 주세요.");
     const next = await chatReturnPath({ characterId, scenarioId, scenarioIndex: Number.isSafeInteger(scenarioIndex) && scenarioIndex >= 0 ? scenarioIndex : 0 });
-    redirect(`/login?next=${encodeURIComponent(next)}`);
+    // 처음 온 사람이 대부분이라 가입 탭으로 연다. 기존 회원은 위쪽 전환으로 로그인한다 (components/auth/auth-shell.tsx).
+    redirect(`/signup?next=${encodeURIComponent(next)}`);
   }
 
   const character = await getCharacter(characterId);
@@ -65,16 +91,19 @@ export async function startChat(formData: FormData) {
     : null;
   const unlockedImages = shown ? character.images.filter((i) => i.hidden && shown.has(i.id)).map((i) => i.id) : [];
   // BL은 남성, HL은 여성 페르소나로 시작한다 (맞는 페르소나가 없으면 기본 페르소나·프로필을 따른다).
-  const { personaId } = await pickPersonaForPairing(current.id, character.pairing);
-  const roomId = await db.transaction(async (tx) => {
+  const automatic = choice ? null : await pickPersonaForPairing(current.id, character.pairing);
+  const result = await db.transaction(async (tx) => {
     // 로그인 복귀나 재시도가 겹쳐도 같은 장면의 방을 한 번만 연다.
     await tx.select({ id: user.id }).from(user).where(eq(user.id, current.id)).for("update");
     const rooms = and(eq(chatRooms.userId, current.id), eq(chatRooms.characterId, character.id));
     if (!newRoom) {
       const [existing] = await tx.select({ id: chatRooms.id }).from(chatRooms)
         .where(and(rooms, eq(chatRooms.scenarioIndex, index))).orderBy(desc(chatRooms.lastMessageAt)).limit(1);
-      if (existing) return existing.id;
+      if (existing) return ok({ id: existing.id, checkBadge: false });
     }
+    const selected = choice ? await personaForStart(tx, current.id, choice) : null;
+    if (selected && !selected.ok) return selected;
+    const personaId = selected?.data.id ?? automatic?.personaId ?? null;
     const [{ value: roomCount }] = await tx.select({ value: count() }).from(chatRooms).where(rooms);
     const [room] = await tx.insert(chatRooms).values({
       userId: current.id, characterId: character.id, scenarioIndex: index,
@@ -82,9 +111,11 @@ export async function startChat(formData: FormData) {
       modelId: character.recommendedModel, personaId,
       ...(unlockedImages.length ? { unlockedImages } : {}),
     }).returning({ id: chatRooms.id });
-    return room.id;
+    return ok({ id: room.id, checkBadge: selected?.data.checkBadge ?? false });
   });
-  redirect(`/chat/${roomId}`);
+  if (!result.ok) return result;
+  if (result.data.checkBadge) after(() => checkBadges(current.id, "persona"));
+  redirect(`/chat/${result.data.id}`);
 }
 
 async function ownedRoom(roomId: string) {
@@ -114,6 +145,8 @@ const settingsSchema = z.object({
   impersonation: z.boolean().optional(),
   imagesEnabled: z.boolean().optional(),
   multiImage: z.boolean().optional(),
+  statusTop: z.boolean().optional(),
+  voice: z.enum(VOICE_CHOICES).optional(),
   autoImage: z.boolean().optional(),
   inlineImages: z.boolean().optional(),
   bubble: z.enum(bubbleValues).optional(),
@@ -130,7 +163,7 @@ export async function updateRoomSettings(roomId: string, input: RoomSettingsInpu
   if ("error" in owned) return fail(owned.error!);
   const parsed = settingsSchema.safeParse(input);
   if (!parsed.success) return fail("설정 값을 다시 확인해 주세요");
-  const { bubble, multiImage, ...data } = parsed.data;
+  const { bubble, multiImage, statusTop, voice, ...data } = parsed.data;
   const userId = owned.current.id;
   if (bubble && BUBBLE_COLORS.find((b) => b.value === bubble)?.club && !atLeast(owned.current.clubTier, "baron")) {
     return fail("아른 클럽 남작 등급부터 쓸 수 있는 말풍선이에요");
@@ -155,8 +188,13 @@ export async function updateRoomSettings(roomId: string, input: RoomSettingsInpu
     const max = Math.min(character?.chatSettings?.lorebookMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
     data.lorebookLimit = Math.max(1, Math.min(data.lorebookLimit, max));
   }
-  // 말풍선 색·멀티 이미지는 style JSON 한 칸에 함께 둔다. 바꾼 키만 DB에서 합쳐, 거의 동시에 온 다른 설정 저장을 덮어쓰지 않는다.
-  const stylePatch = { ...(bubble !== undefined ? { bubble } : {}), ...(multiImage !== undefined ? { multiImage } : {}) };
+  // 바꾼 키만 DB에서 합쳐 동시에 온 다른 방 설정을 덮어쓰지 않는다.
+  const stylePatch = {
+    ...(voice ? { voice } : {}),
+    ...(statusTop !== undefined ? { statusTop } : {}),
+    ...(bubble !== undefined ? { bubble } : {}),
+    ...(multiImage !== undefined ? { multiImage } : {}),
+  };
   const style = Object.keys(stylePatch).length
     ? sql`coalesce(${chatRooms.style}, '{}'::jsonb) || ${JSON.stringify(stylePatch)}::jsonb`
     : undefined;
@@ -179,20 +217,59 @@ export async function deleteChatRoom(roomId: string) {
   redirect(`/character/${owned.room.characterId}`);
 }
 
-/** 메시지 내용 수정 (사용자·캐릭터 메시지 모두) */
-export async function editMessage(roomId: string, id: string, content: string): Promise<ActionResult> {
+/**
+ * 메시지 본문을 고친다. 사용자 메시지는 단축어 기록(meta.command)도 고친 글에 맞춘다: 맨 앞 명령이 그대로면 기록을 두고,
+ * 명령을 넣거나 바꿨으면 지금 작품 단축어로 다시 푼다. 그래야 다시 생성할 때 화면의 칩과 같은 지시가 들어간다.
+ * command: 고친 사용자 메시지의 단축어 기록 (제작자 단축어가 없으면 null, 캐릭터 답변이면 undefined)
+ */
+export async function editMessage(
+  roomId: string,
+  id: string,
+  content: string,
+): Promise<ActionResult<{ command?: CommandRef | null }>> {
   const owned = await ownedRoom(roomId);
   if ("error" in owned) return fail(owned.error!);
   const text = content.trim();
   if (!messageId.safeParse(id).success || !text || text.length > 8000) return fail("잘못된 입력입니다");
-  const [msg] = await db.select().from(messages).where(and(eq(messages.id, id), eq(messages.roomId, roomId)));
+  const target = and(eq(messages.id, id), eq(messages.roomId, roomId));
+  const [msg] = await db.select().from(messages).where(target);
   if (!msg) return fail("메시지를 찾을 수 없습니다");
-  const variants = msg.variants.length ? msg.variants.map((v) => (v === msg.content ? text : v)) : [];
-  await db.transaction(async (tx) => {
-    await tx.update(messages).set({ content: text, variants, audio: null, editedAt: new Date() }).where(eq(messages.id, id));
+  const character = msg.audio ? await getCharacter(owned.room.characterId) : null;
+  const reader = character ? (await resolvePersona(owned.room, owned.current.name)).name : "";
+  const selected = layoutIndex(msg.meta.layouts, msg.variants, msg.content);
+  const variants = msg.variants.map((v, i) => (i === selected ? text : v));
+  let command: CommandRef | null | undefined;
+  let meta = msg.meta;
+  if (msg.role === "user") {
+    const [character] = await db
+      .select({ chatSettings: characters.chatSettings })
+      .from(characters)
+      .where(eq(characters.id, owned.room.characterId));
+    command = editedCommandRef(text, creatorCommands(character?.chatSettings), msg.meta.command) ?? null;
+    meta = { ...msg.meta };
+    if (command) meta.command = command;
+    else delete meta.command;
+  }
+  return db.transaction(async (tx) => {
+    const [latest] = await tx.select().from(messages).where(target).for("update");
+    if (!latest || latest.content !== msg.content || JSON.stringify(latest.variants) !== JSON.stringify(msg.variants)
+      || JSON.stringify(latest.meta) !== JSON.stringify(msg.meta) || (!msg.audio && latest.audio)) {
+      return fail("다른 화면에서 답변이 바뀌었어요. 새로고침 후 다시 수정해 주세요.");
+    }
+    if (latest.ttsJob && latest.ttsJob.until > Date.now()) {
+      return fail("음성을 만드는 중이에요. 완성된 뒤에 수정해 주세요.");
+    }
+    const files = latest.audio && character && latest.content !== text
+      ? audioAfterEdit(latest.audio, variants.length ? variants : [text], chatRoster(character.cast, character.name, reader),
+        Boolean(activeStatusWindow(character.chatSettings?.statusWindow)))
+      : null;
+    if (files) await queueStorageDeletion(tx, files.dropped);
+    await tx.update(messages).set({
+      content: text, variants, meta, ...(files && { audio: files.audio }), editedAt: new Date(),
+    }).where(target);
     await recordRoomEvent(tx, roomId, { type: "message_edit", messageId: id });
+    return ok({ command });
   });
-  return ok(undefined);
 }
 
 /** 메시지 하나만 지운다. 이후 대화는 그대로 두고, 차감한 드립은 돌려주지 않는다. 장면 이미지는 앨범에 남는다. */
@@ -204,7 +281,8 @@ export async function deleteMessage(roomId: string, id: string): Promise<ActionR
     const rows = await tx
       .delete(messages)
       .where(and(eq(messages.id, id), eq(messages.roomId, roomId)))
-      .returning({ id: messages.id });
+      .returning({ id: messages.id, audio: messages.audio });
+    await queueStorageDeletion(tx, rows.flatMap(r => audioFiles(r.audio).map(file => file.url)));
     if (!rows.length) return false;
     await recount(tx, roomId);
     await recordRoomEvent(tx, roomId, deletedEvent([id]));
@@ -225,7 +303,8 @@ export async function deleteMessagesFrom(roomId: string, id: string): Promise<Ac
     const removed = await tx
       .delete(messages)
       .where(and(eq(messages.roomId, roomId), gte(messages.createdAt, msg.createdAt)))
-      .returning({ id: messages.id });
+      .returning({ id: messages.id, audio: messages.audio });
+    await queueStorageDeletion(tx, removed.flatMap(r => audioFiles(r.audio).map(file => file.url)));
     await tx.delete(roomMemories).where(and(eq(roomMemories.roomId, roomId), gte(roomMemories.startAt, msg.createdAt)));
     await recount(tx, roomId);
     await recordRoomEvent(tx, roomId, deletedEvent(removed.map((r) => r.id)));
@@ -238,7 +317,8 @@ export async function resetChat(roomId: string, clearMemory: boolean): Promise<A
   const owned = await ownedRoom(roomId);
   if ("error" in owned) return fail(owned.error!);
   await db.transaction(async (tx) => {
-    await tx.delete(messages).where(eq(messages.roomId, roomId));
+    const removed = await tx.delete(messages).where(eq(messages.roomId, roomId)).returning({ audio: messages.audio });
+    await queueStorageDeletion(tx, removed.flatMap(r => audioFiles(r.audio).map(file => file.url)));
     if (clearMemory) await tx.delete(roomMemories).where(eq(roomMemories.roomId, roomId));
     await tx
       .update(chatRooms)
@@ -254,15 +334,17 @@ export async function resetChat(roomId: string, clearMemory: boolean): Promise<A
 export async function selectVariant(roomId: string, id: string, index: number): Promise<ActionResult<{ content: string }>> {
   const owned = await ownedRoom(roomId);
   if ("error" in owned) return fail(owned.error!);
-  const [msg] = await db.select().from(messages).where(and(eq(messages.id, id), eq(messages.roomId, roomId)));
-  if (!msg || msg.role !== "assistant") return fail("메시지를 찾을 수 없습니다");
-  const content = msg.variants[index];
-  if (content === undefined) return fail("잘못된 요청입니다");
-  await db.transaction(async (tx) => {
-    await tx.update(messages).set({ content, audio: null }).where(eq(messages.id, id));
+  if (!Number.isInteger(index)) return fail("잘못된 요청입니다");
+  return db.transaction(async (tx) => {
+    const target = and(eq(messages.id, id), eq(messages.roomId, roomId));
+    const [msg] = await tx.select().from(messages).where(target).for("update");
+    if (!msg || msg.role !== "assistant") return fail("메시지를 찾을 수 없습니다");
+    const content = msg.variants[index];
+    if (content === undefined) return fail("잘못된 요청입니다");
+    await tx.update(messages).set({ content, meta: { ...msg.meta, layouts: selectLayout(msg.meta.layouts, msg.variants.length, index) } }).where(target);
     await recordRoomEvent(tx, roomId, { type: "variant_switch", messageId: id });
+    return ok({ content });
   });
-  return ok({ content });
 }
 
 /**

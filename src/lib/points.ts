@@ -1,11 +1,14 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { db, type Database } from "@/db";
-import { orderRefunds, orders, pointLots, pointTransactions, user, type OrderRefund } from "@/db/schema";
-import { EVENT_BONUS_DAYS } from "@/lib/config";
+import { characters, notifications, orderRefunds, orders, pointLots, pointTransactions, user, type OrderRefund } from "@/db/schema";
+import { EVENT_BONUS_DAYS, PAID_POINT_CLAIM_YEARS, POINT_NAME } from "@/lib/config";
+import { paidClaimUntil, paidExpiresAt } from "@/lib/paid-expiry";
+import { EXPIRED_REFUND_RATE } from "@/lib/refund-policy";
 
 /*
  * 드립 지갑. 잔액은 묶음(point_lots) 단위로 관리한다.
- * - paid: 충전한 드립. 만료 없음. 제작자 수익 정산 기준.
+ * - paid: 충전한 드립. 충전한 날부터 PAID_POINT_VALID_YEARS년 동안 쓸 수 있다(lib/paid-expiry.ts). 유효기간이 지나면 남은 수량을 지우지 않고
+ *   만료분(expired_remaining)으로 옮겨, 충전한 날부터 PAID_POINT_CLAIM_YEARS년 안에는 환불 대상으로 남긴다(연장·알림·소멸은 lib/paid-crowns.ts). 제작자 수익 정산 기준.
  * - bonus: 출석·이벤트·쿠폰 등으로 받은 드립. 만료될 수 있다.
  * - dev: 운영자가 제작자에게 주는 개발용 드립(2026-11 클로즈베타 1기 3만)과 청구되지 않은 테스트 결제로 받은 드립. 보너스처럼 정산·등급에서 빠지고 후원에 못 쓰지만,
  *   제작에 필요한 AI 이미지에는 쓸 수 있다. 거래 내역에는 보너스 몫(bonusAmount)으로 남는다.
@@ -35,7 +38,9 @@ export type PointTxType =
   | "image"
   | "tts"
   | "pass"
-  | "event";
+  | "event"
+  /** 이벤트 페이지에서 계정당 한 번 받는 혜택 (lib/events.ts, lib/event-rewards.ts) */
+  | "event_reward";
 
 export type LotKind = "paid" | "bonus" | "dev";
 
@@ -55,6 +60,8 @@ export class InsufficientPointsError extends Error {
 }
 
 export type GrantOptions = {
+  /** 이벤트 신청의 고정 혜택 ID와 선택지 */
+  eventSource?: `event_reward:${string}:${string}`;
   orderId?: string;
   /** 결제로 준 보상이면 그 주문(전액 환불 때 남은 만큼 회수, schema pointLots.rewardOrderId) */
   rewardOrderId?: string;
@@ -62,14 +69,19 @@ export type GrantOptions = {
   kind?: LotKind;
   /** bonus 유효기간(일). null이면 만료 없음. 기본값: 출석·룰렛 등 이벤트 보너스 기간 */
   expiresInDays?: number | null;
+  /** 정해진 시각에 끝나는 혜택(이벤트 크레딧 등). 있으면 expiresInDays보다 먼저 쓴다. 유료 크라운에는 쓰지 않는다 */
+  expiresAt?: Date;
   /** 캐릭터 대화와 관련된 거래면 그 캐릭터 (정산 기준) */
   characterId?: string | null;
 };
 
 const DAY_MS = 86_400_000;
 
-function expiry(kind: LotKind, days: number | null | undefined) {
-  if (kind === "paid" || days === null) return null;
+function expiry(kind: LotKind, days: number | null | undefined, at?: Date) {
+  // 유료 크라운은 지급 경로(결제·자동 충전·운영자 지급·사용 취소로 새로 만든 묶음)와 관계없이 만든 날부터 약관의 유효기간을 따른다.
+  if (kind === "paid") return paidExpiresAt(new Date());
+  if (at) return at;
+  if (days === null) return null;
   return new Date(Date.now() + (days ?? EVENT_BONUS_DAYS) * DAY_MS);
 }
 
@@ -96,10 +108,10 @@ export async function grantPoints(
       kind,
       amount,
       remaining: amount,
-      source: type,
+      source: opts.eventSource ?? type,
       orderId: opts.orderId,
       rewardOrderId: opts.rewardOrderId,
-      expiresAt: expiry(kind, opts.expiresInDays),
+      expiresAt: expiry(kind, opts.expiresInDays, opts.expiresAt),
     });
     await tx.insert(pointTransactions).values({
       userId,
@@ -127,42 +139,83 @@ const liveLot = (now: Date) => or(isNull(pointLots.expiresAt), gt(pointLots.expi
 /**
  * 한 사용자의 만료된 묶음을 정리하고 user.points에서 뺀다 (사용자 행을 잠근 트랜잭션 안에서 호출).
  * 실제로 0으로 만든 양만큼만 빼서 동시 차감·환불과 어긋나지 않게 한다.
+ * 유료 크라운은 남은 수량을 만료분(expired_remaining)으로 옮겨 환불 대상으로 남기고, 원장에 보너스와 따로 적는다.
+ * 만료 뒤에 실패한 답변의 사용 취소가 같은 묶음으로 돌아와도 다음 정리 때 다시 만료분으로 옮겨진다.
  */
-async function expireUserLots(tx: Executor, userId: string, now: Date) {
+export async function expireUserLots(tx: Executor, userId: string, now: Date) {
   const expired = await tx
-    .select({ id: pointLots.id, remaining: pointLots.remaining })
+    .select({ id: pointLots.id, kind: pointLots.kind, remaining: pointLots.remaining, createdAt: pointLots.createdAt })
     .from(pointLots)
     .where(
       and(eq(pointLots.userId, userId), gt(pointLots.remaining, 0), isNotNull(pointLots.expiresAt), lte(pointLots.expiresAt, now)),
     )
     .for("update");
   if (!expired.length) return 0;
-  let amount = 0;
+  let free = 0;
+  let paid = 0;
+  /** 유료 만료분 중 환불 신청 기간(충전한 날부터 5년)까지 함께 끝난 몫. 유효기간을 상한까지 늘린 묶음이 여기에 해당한다 */
+  let lapsed = 0;
   for (const lot of expired) {
+    const isPaid = lot.kind === "paid";
+    const gone = isPaid && paidClaimUntil(lot.createdAt).getTime() <= now.getTime();
     const [done] = await tx
       .update(pointLots)
-      .set({ remaining: 0 })
+      .set(
+        isPaid
+          ? { remaining: 0, expiredRemaining: sql`${pointLots.expiredRemaining} + ${lot.remaining}`, ...(gone && { lapsedAt: now }) }
+          : { remaining: 0 },
+      )
       .where(and(eq(pointLots.id, lot.id), gt(pointLots.remaining, 0)))
       .returning({ id: pointLots.id });
-    if (done) amount += lot.remaining;
+    if (!done) continue;
+    if (isPaid) paid += lot.remaining;
+    else free += lot.remaining;
+    if (gone) lapsed += lot.remaining;
   }
-  if (amount <= 0) return 0;
-  const [row] = await tx
-    .update(user)
-    .set({ points: sql`greatest(${user.points} - ${amount}, 0)` })
-    .where(eq(user.id, userId))
-    .returning({ points: user.points });
-  if (row) {
+  // 보너스·개발용 → 유료 순으로 한 줄씩 적어 원장의 잔액이 이어지게 한다.
+  for (const part of [
+    { amount: free, bonus: free, description: `보너스 ${POINT_NAME} 유효기간 만료` },
+    { amount: paid, bonus: 0, description: `충전 ${POINT_NAME} 유효기간 만료` },
+  ]) {
+    if (part.amount <= 0) continue;
+    const [row] = await tx
+      .update(user)
+      .set({ points: sql`greatest(${user.points} - ${part.amount}, 0)` })
+      .where(eq(user.id, userId))
+      .returning({ points: user.points });
+    if (!row) continue;
     await tx.insert(pointTransactions).values({
       userId,
-      amount: -amount,
-      bonusAmount: -amount,
+      amount: -part.amount,
+      bonusAmount: -part.bonus,
       balanceAfter: row.points,
       type: "expire",
-      description: "보너스 크라운 유효기간 만료",
+      description: part.description,
     });
   }
-  return amount;
+  if (paid > 0) {
+    await tx.insert(notifications).values({
+      userId,
+      type: "system",
+      title: `충전 ${POINT_NAME} ${paid.toLocaleString("ko-KR")}개의 유효기간이 끝났어요`,
+      body:
+        lapsed === paid
+          ? `충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년이 지나 환불 신청 기간도 함께 끝났어요.`
+          : `충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년 안에는 남은 금액의 ${Math.round(EXPIRED_REFUND_RATE * 100)}%를 환불받을 수 있어요. 상점에서 확인해 주세요.`,
+      href: "/store#paid-validity",
+    });
+  }
+  return free + paid;
+}
+
+// 기존 베타 지원금과 테스트 충전에는 적용하지 않는다. 잔액 확인과 실제 차감에 같은 조건을 쓴다.
+function eventCreditFilter(userId: string, type: PointTxType, characterId?: string | null, sceneImage?: boolean) {
+  if (type === "admin" || (type === "image" && !sceneImage)) return undefined;
+  const ordinary = sql`not (${pointLots.kind} = 'dev' and starts_with(${pointLots.source}, 'event_reward:'))`;
+  if ((type === "chat" || type === "length") && characterId) {
+    return or(ordinary, sql`exists (select 1 from ${characters} where ${characters.id} = ${characterId} and ${characters.creatorId} = ${userId})`);
+  }
+  return ordinary;
 }
 
 /** spendPoints·spendableBalance가 쓸 수 있는 묶음 종류 */
@@ -187,7 +240,7 @@ export async function spendPoints(
   amount: number,
   type: PointTxType,
   description = "",
-  opts: { bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: boolean; onlyKind?: LotKind; characterId?: string | null; upTo?: boolean } = {},
+  opts: { bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: boolean; onlyKind?: LotKind; sceneImage?: boolean; characterId?: string | null; upTo?: boolean } = {},
   executor: Executor = db,
 ): Promise<SpendResult> {
   if (amount <= 0) return { balance: await getBalance(userId, executor), paid: 0, bonus: 0, lots: [] };
@@ -208,6 +261,7 @@ export async function spendPoints(
           gt(pointLots.remaining, 0),
           liveLot(now),
           lotFilter(opts),
+          eventCreditFilter(userId, type, opts.characterId, opts.sceneImage),
         ),
       )
       // 보너스 → 개발용 → 충전, 같은 종류는 만료 임박 → 오래된 순
@@ -304,11 +358,11 @@ export async function refundPoints(
       await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
       const lotIds = lots.map((l) => l.id);
       const sources = await tx
-        .select({ id: pointLots.id, kind: pointLots.kind, order: orders })
+        .select({ id: pointLots.id, kind: pointLots.kind, rewardOrderId: pointLots.rewardOrderId, order: orders })
         .from(pointLots)
-        .leftJoin(orders, eq(orders.id, pointLots.orderId))
+        .leftJoin(orders, eq(orders.id, sql`coalesce(${pointLots.orderId}, ${pointLots.rewardOrderId})`))
         .where(and(inArray(pointLots.id, lotIds), eq(pointLots.userId, userId)));
-      const orderIds = [...new Set(sources.flatMap((s) => (s.order ? [s.order.id] : [])))];
+      const orderIds = [...new Set(sources.flatMap((s) => (s.order && !s.rewardOrderId ? [s.order.id] : [])))];
       const pending = orderIds.length
         ? await tx
             .select()
@@ -328,10 +382,11 @@ export async function refundPoints(
         if (!source) continue;
         const kind = source.kind;
         const order = source.order;
-        const request = order && pending.find((r) => r.orderId === order.id);
+        // 쿠폰·초대 보상은 전액 환불 완료 때만 회수한다. 처리 중에 복구한 몫도 완료 시 revokeOrderRewards가 회수한다.
+        const request = !source.rewardOrderId && order && pending.find((r) => r.orderId === order.id);
         // 결제 환불이 끝났거나(전액 취소·보너스 회수) 끝나면 회수될 몫(전액 환불·보너스)은 지갑에 돌려주지 않는다.
         // 결과 확인 중이면 그 환불 요청에 묶어 두고, 환불이 거절되면 보류 해제 때 함께 돌려준다.
-        const reclaimed = !!order && (order.status === "canceled" || (order.refundedAmount > 0 && kind === "bonus"));
+        const reclaimed = !!order && (order.status === "canceled" || (!source.rewardOrderId && order.refundedAmount > 0 && kind === "bonus"));
         const held = !!order && !!request && (request.previousAmount + request.amount === order.amount || kind === "bonus");
         if (order && (reclaimed || held)) {
           withheldOrders.add(order.orderName);
@@ -397,7 +452,7 @@ export async function getBalance(userId: string, executor: Executor = db) {
 }
 
 /** 지금 쓸 수 있는 드립 (만료되지 않은 묶음 합계). bonusOnly는 spendPoints와 같다 */
-export async function spendableBalance(userId: string, opts: { bonusOnly?: boolean } = {}) {
+export async function spendableBalance(userId: string, opts: { bonusOnly?: boolean; characterId?: string } = {}) {
   const now = new Date();
   const [row] = await db
     .select({ value: sql<number>`coalesce(sum(${pointLots.remaining}), 0)::int` })
@@ -408,6 +463,7 @@ export async function spendableBalance(userId: string, opts: { bonusOnly?: boole
         gt(pointLots.remaining, 0),
         liveLot(now),
         lotFilter(opts),
+        eventCreditFilter(userId, "chat", opts.characterId),
       ),
     );
   return row?.value ?? 0;

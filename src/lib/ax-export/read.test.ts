@@ -6,7 +6,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import * as schema from "@/db/schema";
-import { axReadLog, characters, chatRooms, likes, messages, orders, user } from "@/db/schema";
+import { axReadLog, characters, chatRooms, likes, messages, notices, orders, user } from "@/db/schema";
 import { GET, POST } from "@/app/api/internal/ax/data/route";
 import { AxReadInvalid, axCatalog, axRead, axTables, parseAxRead, pruneAxReadLog, type AxPage } from "./read";
 import { AX_EXPORT, AX_SECRET_COLUMN, AX_WITHHELD } from "./tables";
@@ -71,7 +71,7 @@ describe("허용 목록", () => {
       const rule = AX_EXPORT[config.name];
       if (!rule) continue;
       const columns = config.columns.map((c) => c.name);
-      const missing = [...(rule.omit ?? []), ...(rule.personal ?? [])].filter((c) => !columns.includes(c));
+      const missing = [...rule.columns, ...(rule.personal ?? [])].filter((c) => !columns.includes(c));
       assert.deepEqual(missing, [], `${config.name}에 없는 칸: ${missing.join(", ")}`);
       assert.deepEqual(Object.keys(rule.derive ?? {}).filter((c) => columns.includes(c)), []);
     }
@@ -82,10 +82,11 @@ describe("허용 목록", () => {
     for (const table of axTables(true)) assert.ok(table.key.length > 0 && table.key.every((k) => table.columns.some((c) => c.name === k)));
   });
 
-  test("비밀 칸·뺀 칸은 어떤 설정에서도 나가지 않는다", () => {
+  test("비밀 칸과 허용하지 않은 칸은 어떤 설정에서도 나가지 않는다", () => {
     for (const table of axTables(true)) {
       const rule = AX_EXPORT[table.name.slice("public.".length)];
-      const leaked = table.columns.filter((c) => AX_SECRET_COLUMN.test(c.name) || rule.omit?.includes(c.name));
+      const allowed = new Set([...rule.columns, ...(rule.personal ?? []), ...Object.keys(rule.derive ?? {})]);
+      const leaked = table.columns.filter((c) => AX_SECRET_COLUMN.test(c.name) || !allowed.has(c.name));
       assert.deepEqual(leaked, [], `${table.name}`);
     }
     const names = (table: string) => axTables(true).find((t) => t.name === table)!.columns.map((c) => c.name);
@@ -93,6 +94,23 @@ describe("허용 목록", () => {
     assert.ok(!names("public.billing_cards").includes("bill_key"));
     assert.ok(!names("public.user").includes("identity_hash"));
     assert.ok(!names("public.messages").includes("content"));
+  });
+
+  test("작품 설정·비공개 에셋·합성 토큰·이름이 들어간 거래 설명과 관리자 기록은 항상 제외한다", () => {
+    const blocked: Record<string, string[]> = {
+      characters: ["ai_summary", "cast", "images", "intro_design", "system_prompt", "keyword_books"],
+      messages: ["tts_job", "content", "variants", "audio", "meta"],
+      chat_rooms: ["user_note", "memory_book", "unlocked_images"],
+      point_transactions: ["description"],
+      star_transactions: ["description"],
+      admin_actions: ["action", "note", "target_id"],
+      ai_usage: ["note"],
+      order_refunds: ["reason", "result", "lots"],
+    };
+    for (const table of axTables(true)) {
+      const hidden = blocked[table.name.slice("public.".length)] ?? [];
+      assert.deepEqual(table.columns.filter((column) => hidden.includes(column.name)), [], table.name);
+    }
   });
 
   test("개인정보 칸은 켰을 때만 나간다", () => {
@@ -145,6 +163,20 @@ describe("읽기", () => {
     assert.equal(new Set(rows.map((r) => r.id)).size, 7);
   });
 
+  test("한 응답은 다음 위치까지 포함해 2MiB 안에 들고, 잘린 행을 다음 쪽에서 빠짐없이 준다", async () => {
+    const body = "가".repeat(360_000);
+    await db.insert(notices).values(["첫 공지", "둘째 공지"].map((title) => ({ title, body, updatedAt: past(10) })));
+    const first = await read("public.notices");
+    assert.ok(Buffer.byteLength(JSON.stringify(first)) <= 2 * 1024 * 1024);
+    assert.equal(first.rows.length, 1);
+    assert.ok(first.next);
+    const second = await read("public.notices", { after: first.next });
+    assert.equal(second.rows.length, 1);
+    assert.notEqual(first.rows[0].id, second.rows[0].id);
+    assert.equal(second.rows[0].body, body);
+    assert.equal(second.next, null);
+  });
+
   test("묶음 기본 키 표도 이어 읽는다", async () => {
     const userId = await newUser();
     const made = await Promise.all([1, 2, 3].map(() => newRoom(userId)));
@@ -171,6 +203,8 @@ describe("읽기", () => {
   });
 
   test("잘못된 요청은 거절한다", async () => {
+    await assert.rejects(read("public.user", { columns: ["email"] }), AxReadInvalid);
+    await assert.rejects(read("public.messages", { columns: ["tts_job"] }), AxReadInvalid);
     await assert.rejects(read("public.session"), AxReadInvalid);
     await assert.rejects(read("public.nope"), AxReadInvalid);
     await assert.rejects(read("public.user", { where: { email: ["a@b.c"] } }), AxReadInvalid);
@@ -189,7 +223,7 @@ describe("읽기", () => {
     await read("public.user", { where: { id: [userId] }, columns: ["role"] });
     const [log] = await db.select().from(axReadLog);
     assert.equal(log.tableName, "public.user");
-    assert.deepEqual(log.columnNames, ["role"]);
+    assert.deepEqual(log.columnNames?.toSorted(), ["id", "role", "updated_at"]);
     assert.deepEqual(log.filterColumns, ["id"]);
     assert.equal(log.rowCount, 1);
     assert.ok(!JSON.stringify(log).includes(userId));

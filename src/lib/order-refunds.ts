@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   adminActions,
@@ -7,6 +7,7 @@ import {
   orderRefunds,
   orders,
   pointLots,
+  refundRequests,
   starTransactions,
   user,
   userPasses,
@@ -14,7 +15,8 @@ import {
   type OrderRefund,
 } from "@/db/schema";
 import { FirstPayError } from "@/lib/firstpay";
-import type { Executor } from "@/lib/points";
+import { paidClaimUntil, paidExpiresAt } from "@/lib/paid-expiry";
+import { expireUserLots, type Executor } from "@/lib/points";
 import { adjustRefundLots, lockWallet, refundLots, revokeOrderRewards, settleRefundPass } from "@/lib/refund-entitlements";
 import { cancelAtGateway, gatewayRefundedAmount, refundGatewayIssue } from "@/lib/refund-gateway";
 import { RefundError, quoteRefund, type RefundMode, type RefundQuote, type RefundTerms } from "@/lib/refund-policy";
@@ -52,8 +54,18 @@ async function readOrder(id: string) {
   return row;
 }
 
-async function entitlements(order: Order, tx: Executor) {
+/**
+ * 주문의 환불 조건(남은 충전 크라운·보너스, 7일 이내 여부, 막힌 이유)과 회수할 묶음·이용권.
+ * 관리자 환불과 회원의 앱 안 환불 신청(lib/refund-requests.ts)이 같은 계산을 쓴다.
+ */
+export async function refundTerms(order: Order, tx: Executor) {
   const lots = order.kind === "charge" && order.userId ? await refundLots(order, tx) : [];
+  // 회원이 앱에서 환불을 신청해 둔 주문은 신청한 때를 기준으로 7일 이내인지 본다.
+  const [requested] = await tx
+    .select({ at: refundRequests.createdAt })
+    .from(refundRequests)
+    .where(and(eq(refundRequests.orderId, order.id), eq(refundRequests.status, "requested")))
+    .limit(1);
   const [pass] =
     order.kind === "pass" && order.userId
       ? await tx
@@ -64,6 +76,11 @@ async function entitlements(order: Order, tx: Executor) {
       : [];
   const crowns = lots.filter((l) => l.kind !== "bonus");
   const now = Date.now();
+  // 유효기간이 지난 유료 크라운(만료분). 일일 정리 전이라 남은 수량에 그대로 있어도 유효기간이 지났으면 만료분으로 센다.
+  // 환불 신청 기간(충전한 날부터 5년)이 끝났으면 환불 대상이 아니다.
+  const paidLot = crowns[0]?.kind === "paid" ? crowns[0] : null;
+  const lotExpired = !!paidLot && +(paidLot.expiresAt ?? paidExpiresAt(paidLot.createdAt)) <= now;
+  const claimOpen = !!paidLot && !paidLot.lapsedAt && +paidClaimUntil(paidLot.createdAt) > now;
   const blocked =
     order.status !== "paid"
       ? "결제 완료 주문만 새로 환불할 수 있어요."
@@ -78,11 +95,12 @@ async function entitlements(order: Order, tx: Executor) {
     amount: order.amount,
     refunded: order.refundedAmount,
     originalCrowns: crowns[0]?.amount ?? 0,
-    crownsLeft: crowns[0]?.remaining ?? 0,
+    crownsLeft: lotExpired ? 0 : (crowns[0]?.remaining ?? 0),
     bonusLeft: lots.filter((l) => l.kind === "bonus").reduce((sum, l) => sum + l.remaining, 0),
-    withinWeek: !!order.paidAt && now <= +order.paidAt + 7 * 86_400_000,
+    withinWeek: !!order.paidAt && (requested ? +requested.at : now) <= +order.paidAt + 7 * 86_400_000,
     passStarted: order.kind === "pass" && (!pass || +pass.startsAt <= now),
     blocked,
+    expiredLeft: paidLot && claimOpen ? paidLot.expiredRemaining + (lotExpired ? paidLot.remaining : 0) : 0,
   };
   return { terms, lots, pass };
 }
@@ -95,10 +113,12 @@ export async function orderRefundDetails(orderId: string) {
     .where(eq(orders.id, orderId));
   if (!detail) return null;
   const { order, buyer } = detail;
-  const [{ terms }, history, [fan], [invite]] = await Promise.all([
-    entitlements(order, db),
+  const [{ terms }, history, requests, [fan], rewardLots] = await Promise.all([
+    refundTerms(order, db),
     db.select().from(orderRefunds).where(eq(orderRefunds.orderId, orderId)).orderBy(desc(orderRefunds.createdAt)),
-    // 이 결제로 남에게 준 보상(환불 때 revokeOrderRewards가 회수한다)
+    // 회원이 앱에서 낸 환불 신청(최근 것부터). 열린 신청은 주문마다 하나다.
+    db.select().from(refundRequests).where(eq(refundRequests.orderId, orderId)).orderBy(desc(refundRequests.createdAt)),
+    // 이 결제로 지급한 보상(환불 때 revokeOrderRewards가 회수한다)
     db
       .select({
         granted: sql<number>`coalesce(sum(${starTransactions.amount}) filter (where ${starTransactions.amount} > 0), 0)::int`,
@@ -107,15 +127,22 @@ export async function orderRefundDetails(orderId: string) {
       .from(starTransactions)
       .where(and(eq(starTransactions.orderId, orderId), eq(starTransactions.type, "fan"))),
     db
-      .select({ granted: sql<number>`coalesce(sum(${pointLots.amount}), 0)::int`, left: sql<number>`coalesce(sum(${pointLots.remaining}), 0)::int` })
+      .select({ source: pointLots.source, granted: sql<number>`sum(${pointLots.amount})::int`, left: sql<number>`sum(${pointLots.remaining})::int` })
       .from(pointLots)
-      .where(eq(pointLots.rewardOrderId, orderId)),
+      .where(eq(pointLots.rewardOrderId, orderId))
+      .groupBy(pointLots.source),
   ]);
   // 환불할 수 있거나 결과를 기다리는 주문만 결제사 기록을 함께 보여 준다(조회가 안 되면 직접 확인 경로를 연다).
   const open = order.status === "paid" || history.some((r) => r.status === "pending");
   const gateway = open && !refundGatewayIssue(order) ? await checkGateway(order) : null;
-  const rewards = { fanStars: fan?.granted ?? 0, fanRevoked: fan?.revoked ?? 0, invite: invite?.granted ?? 0, inviteLeft: invite?.left ?? 0 };
-  return { order, buyer, terms, history, gateway, rewards };
+  const invite = rewardLots.find((lot) => lot.source === "referral");
+  const gift = rewardLots.find((lot) => lot.source === "coupon");
+  const rewards = {
+    fanStars: fan?.granted ?? 0, fanRevoked: fan?.revoked ?? 0,
+    invite: invite?.granted ?? 0, inviteLeft: invite?.left ?? 0,
+    gift: gift?.granted ?? 0, giftLeft: gift?.left ?? 0,
+  };
+  return { order, buyer, terms, history, requests, gateway, rewards };
 }
 
 async function finish(id: string, completed: boolean, message: string, actor: string) {
@@ -150,7 +177,15 @@ async function finish(id: string, completed: boolean, message: string, actor: st
           false,
         );
       }
+      // 전액 환불로 주문이 취소되면 이 결제의 만료분도 더는 환불 대상이 아니다.
+      if (total === order.amount)
+        await tx.update(pointLots).set({ expiredRemaining: 0 }).where(and(eq(pointLots.orderId, order.id), gt(pointLots.expiredRemaining, 0)));
       await revokeOrderRewards(tx, order, total);
+      // 회원이 앱에서 낸 환불 신청이 열려 있으면 이 환불로 처리한 것으로 닫는다.
+      await tx
+        .update(refundRequests)
+        .set({ status: "completed", refundId: request.id, handledBy: actor, handledAt: new Date() })
+        .where(and(eq(refundRequests.orderId, order.id), eq(refundRequests.status, "requested")));
       if (order.userId)
         await tx.insert(notifications).values({
           userId: order.userId,
@@ -232,6 +267,8 @@ export async function submitOrderRefund(input: SubmitRefund, actor: string): Pro
     // 지갑 → 주문 순으로 잠근다. 생성 실패 환불(refundPoints)·환불 정리도 지갑을 먼저 잠그므로,
     // 이 예약이 끝나기 전에 돌아온 크라운은 예약이 커밋된 뒤 이 요청을 보고 묶인다.
     await lockWallet(tx, original.userId);
+    // 유효기간이 지난 묶음을 먼저 만료분으로 옮겨, 남은 수량(일반 환불)과 만료분(90% 환불)이 섞이지 않게 한다.
+    if (original.userId) await expireUserLots(tx, original.userId, new Date());
     const [order] = await tx.select().from(orders).where(eq(orders.id, input.orderId)).for("update");
     if (order.userId !== original.userId) throw new RefundError("주문의 회원 정보가 바뀌었어요. 새로고침하세요.");
     const [duplicate] = await tx.select().from(orderRefunds).where(eq(orderRefunds.id, input.id));
@@ -241,7 +278,7 @@ export async function submitOrderRefund(input: SubmitRefund, actor: string): Pro
       .from(orderRefunds)
       .where(and(eq(orderRefunds.orderId, order.id), eq(orderRefunds.status, "pending")));
     if (active) throw new RefundError("처리 중인 환불이 있어요. 먼저 결제사 결과를 확인하세요.");
-    const { terms, lots, pass } = await entitlements(order, tx);
+    const { terms, lots, pass } = await refundTerms(order, tx);
     const quote = quoteRefund(terms, input.mode, input.expected.crowns);
     if (typeof quote === "string") throw new RefundError(quote);
     if (order.refundedAmount !== input.previousAmount || !sameQuote(quote, input.expected))
@@ -263,8 +300,14 @@ export async function submitOrderRefund(input: SubmitRefund, actor: string): Pro
             unlinked.map((l) => l.id),
           ),
         );
+    // 만료분 환불은 유료 묶음의 남은 수량이 아니라 만료분에서 뺀다(잔액에는 이미 없다). 남은 충전 보너스는 일반 환불처럼 회수한다.
     const debits = lots
-      .map((l) => ({ id: l.id, kind: l.kind, take: l.kind === "bonus" ? l.remaining : quote.crowns }))
+      .map((l) => ({
+        id: l.id,
+        kind: l.kind,
+        take: l.kind === "bonus" ? l.remaining : quote.crowns,
+        ...(input.mode === "expired" && l.kind !== "bonus" && { expired: true }),
+      }))
       .filter((l) => l.take > 0);
     const [request] = await tx
       .insert(orderRefunds)

@@ -3,7 +3,7 @@ import type { Pairing } from "../src/lib/pairing";
 
 /**
  * 카테고리: 투킷 제작 화면의 12종 (2026-10-30, docs/research/tookit-character-create-2026-10-30 2-6).
- * 이전 14종은 CATEGORY_RENAMES로 옮기고 지운다(운영 DB는 scripts/ops/2026-10-30-tookit-categories.sql).
+ * 2026-12-14 로맨스판타지를 추가했다. 운영에서는 2026-12-14-rofan.sql로 추가만 하고 기존 작품 분류는 유지한다.
  */
 export const CATEGORIES = [
   { id: "simulation", name: "시뮬레이션" },
@@ -18,6 +18,7 @@ export const CATEGORIES = [
   { id: "comic", name: "코믹/일상" },
   { id: "sports", name: "스포츠/학원" },
   { id: "other", name: "기타" },
+  { id: "rofan", name: "로맨스판타지" },
 ];
 
 export { CATEGORY_RENAMES } from "../src/lib/category-renames";
@@ -28,28 +29,56 @@ export { CATEGORY_RENAMES } from "../src/lib/category-renames";
  * cost·tier는 바꾸지 않는다 (`--add-missing` 으로 추가되는 모델만 가격 기반 추천 cost를 받는다).
  * 2026-11-02 정책안 v2.8(docs/benefit-creator-policy.md): 무료 채팅을 없애고 메이저 모델 7개만 켠다. 기본 모델은 Gemini 3.8 Flash다.
  * DeepSeek V4 Flash는 사용자 목록에서 끄지만 요약·추천 답변·채팅 테스트의 내부 보조 모델(lib/ai/provider.ts utilityModelId)로 남긴다.
- * Gemini 4 Argon은 Google 할인(~2026-11-30) 동안 120드립(정가 240 표시), 12-01부터 240드립이다(scripts/ops/2026-12-01-argon-price.sql).
+ * Gemini 4 Carbon·Hydrogen(2026-12-07 실측, 근거는 scripts/ops/2026-12-07-gemini-4-carbon-hydrogen.sql 머리말): Google이 2026-12-15에 Argon을
+ * 끝내고 Carbon으로 이어 Argon은 끄고 Carbon 240·Hydrogen 150을 켠다. Hydrogen은 끌 수 없는 추론이 있어 최대 출력(maxOutputTokens)을
+ * Venice 값으로 넣는다(스키마 기본값 4096이면 추론 여유분까지 연 출력 상한이 잘린다).
  * GPT-6.1 Terra는 Venice 단가가 GPT-6 Sol의 절반이라 35드립이다(2026-11-02 실측, 근거는 운영 SQL 머리말).
  * 시드는 이미 있는 행을 덮어쓰지 않으므로, 운영 DB에는 scripts/ops/2026-11-02-major-models.sql로 같은 값을 넣는다.
  * enabled: false는 목록에는 넣되 사용자에게 보이지 않게 만든다(관리자 화면에서 켤 수 있다).
  */
-export const MODELS = [
+type SeedModel = {
+  id: string;
+  name: string;
+  tier: "free" | "standard" | "premium";
+  cost: number;
+  description: string;
+  isDefault?: boolean;
+  enabled?: boolean;
+  /** 모델 선택 화면 표시: new | hot | best | sale */
+  badge?: string;
+  /** 할인 전 차감액 (badge가 sale일 때) */
+  listCost?: number;
+  /** Venice 모델 정보의 최대 출력. 비우면 스키마 기본값(4096)이고 `pnpm models:sync`가 맞춘다 */
+  maxOutputTokens?: number;
+};
+
+export const MODELS: SeedModel[] = [
   { id: "gemini-3-8-flash", name: "Gemini 3.8 Flash", tier: "standard", cost: 60, isDefault: true, description: "풍부한 묘사와 빠른 응답" },
   { id: "openai-gpt-6-luna", name: "GPT-6 Luna", tier: "standard", cost: 10, description: "가성비 좋은 범용 모델" },
   { id: "openai-gpt-61-terra", name: "GPT-6.1 Terra", tier: "standard", cost: 35, description: "가볍고 자연스러운 문장" },
   { id: "openai-gpt-6-sol", name: "GPT-6 Sol", tier: "premium", cost: 70, description: "정교한 지시 이행" },
+  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tier: "premium", cost: 120, description: "섬세한 감정선과 문장력" },
   {
-    id: "gemini-4-argon",
-    name: "Gemini 4 Argon",
+    id: "gemini-4-hydrogen",
+    name: "Gemini 4 Hydrogen",
     tier: "premium",
-    cost: 120,
-    listCost: 240,
-    badge: "sale",
+    cost: 150,
+    badge: "new",
+    maxOutputTokens: 65536,
+    description: "응답이 빠른 Gemini 4",
+  },
+  {
+    id: "gemini-4-carbon",
+    name: "Gemini 4 Carbon",
+    tier: "premium",
+    cost: 240,
+    badge: "new",
+    maxOutputTokens: 65536,
     description: "긴 맥락을 놓치지 않는 최신 Gemini",
   },
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tier: "premium", cost: 120, description: "섬세한 감정선과 문장력" },
   { id: "claude-opus-5-5", name: "Claude Opus 5.5", tier: "premium", cost: 240, description: "최상급 몰입감" },
-  // ── 사용자 목록에서 끈 모델 (2026-11-02) ──
+  // ── 사용자 목록에서 끈 모델 (2026-11-02, Argon은 2026-12-07) ──
+  { id: "gemini-4-argon", name: "Gemini 4 Argon", tier: "premium", cost: 240, enabled: false, description: "Gemini 4 Carbon으로 이어진 모델" },
   { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", tier: "free", cost: 0, enabled: false, description: "짧고 담백한 답변의 무료 모델" },
   { id: "z-ai-glm-5-3-flash", name: "GLM 5.3 Flash", tier: "free", cost: 0, enabled: false, description: "빠르고 묘사가 풍부한 무료 모델" },
   { id: "claude-haiku-5-5", name: "Claude Haiku 5.5", tier: "standard", cost: 10, enabled: false, description: "빠르고 자연스러운 문장" },

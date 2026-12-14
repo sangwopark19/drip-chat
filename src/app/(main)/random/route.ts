@@ -8,7 +8,7 @@ import { getCurrentUser } from "@/lib/session";
 export async function GET(request: NextRequest) {
   const [viewer, cookieStore] = await Promise.all([getCurrentUser(), cookies()]);
   const pairing = resolvePairingFilter(cookieStore.get(PAIRING_COOKIE)?.value, viewer?.preferredPairing);
-  // 관계 장르에 맞는 캐릭터가 없으면 전체에서 고른다.
+  // 고른 관계 장르와 다른 커플링 작품은 빼고 고른다. 고를 캐릭터가 없으면 전체에서 고른다.
   const id = (await randomCharacterId(viewer, pairing)) ?? (pairing !== "all" ? await randomCharacterId(viewer) : null);
   const target = request.nextUrl.clone();
   target.pathname = id ? `/character/${id}` : "/";

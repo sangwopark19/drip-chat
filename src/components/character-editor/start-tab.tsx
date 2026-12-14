@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronDown, Plus, X } from "lucide-react";
+import { PERSONA_DESCRIPTION_MAX, PERSONA_NAME_MAX } from "@/components/me/limits";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { SCENARIOS_MAX } from "@/lib/config";
@@ -10,6 +11,10 @@ import { DEFAULT_SCENARIO_TITLE, DRAFT_LIMITS, emptyScenario, type DraftScenario
 import { AiGenerateButton } from "./ai-generate-button";
 import { ConfirmDialog } from "./confirm-dialog";
 import { BoxedTextarea, boxedInputClass, Field, InputBox } from "./field";
+import { OpeningDialog, type OpeningFields } from "./opening-dialog";
+import { SceneAssetButton, SceneAssetNotice } from "./scene-asset";
+import { ScenarioCastField } from "./scenario-cast-field";
+import { ScenarioStartFields } from "./scenario-start-fields";
 import { hasProblem, type TabProps } from "./types";
 
 /*
@@ -34,6 +39,10 @@ export function StartTab({
   active,
   onActiveChange,
 }: TabProps & { active: number; onActiveChange: (index: number) => void }) {
+  const situationRef = useRef<HTMLTextAreaElement>(null);
+  const firstMessageRef = useRef<HTMLTextAreaElement>(null);
+  const [pasting, setPasting] = useState(false);
+  const [undo, setUndo] = useState<{ id: string; before: OpeningFields; after: OpeningFields } | null>(null);
   const [deleteIndex, setDeleteIndex] = useState<number | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(() =>
     draft.scenarios.some((s) => s.playGuide.trim() || s.replySuggestions.some((r) => r.trim())),
@@ -77,16 +86,17 @@ export function StartTab({
   }
 
   const scenarioId = scenario.id;
+  const recommendations = scenario.recommendedPersonas ?? [];
   const titleInvalid = hasProblem(problems, "scenarioTitle", index);
-  const situationInvalid = hasProblem(problems, "situation", index);
-  const firstMessageInvalid = hasProblem(problems, "firstMessage", index);
+  const situationInvalid = scenario.situation.length > DRAFT_LIMITS.situation || hasProblem(problems, "situation", index);
+  const firstMessageInvalid = scenario.firstMessage.length > DRAFT_LIMITS.firstMessage || hasProblem(problems, "firstMessage", index);
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="시작 설정 목록">
+      <div className="flex flex-wrap gap-2" role="group" aria-label="시작 설정 목록" data-track-mask>
         {draft.scenarios.map((s, i) => {
           const selected = i === index;
-          const invalid = problems.some((p) => p.tab === "start" && p.index === i);
+          const invalid = s.situation.length > DRAFT_LIMITS.situation || s.firstMessage.length > DRAFT_LIMITS.firstMessage || problems.some((p) => p.tab === "start" && p.index === i);
           return (
             <div
               key={s.id}
@@ -147,54 +157,113 @@ export function StartTab({
         </InputBox>
       </Field>
 
+      <ScenarioStartFields scenario={scenario} onChange={(patch) => patchScenario(scenarioId, patch)} />
+
       <div className="flex flex-col gap-5 rounded-2xl border border-border bg-card/60 p-4">
-        <Field label="첫 상황" htmlFor="scenario-situation" required description="캐릭터와 유저의 첫 상황을 설정해 주세요">
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" id="transfer-opening" onClick={() => setPasting(true)}>전문 붙여넣기</Button>
+          {undo?.id === scenario.id && undo.after.situation === scenario.situation && undo.after.firstMessage === scenario.firstMessage &&
+            undo.after.firstSpeakerId === scenario.firstSpeakerId && undo.after.castIds === scenario.castIds && (
+            <Button type="button" variant="ghost" onClick={() => { patchScenario(scenarioId, undo.before); setUndo(null); }}>적용 되돌리기</Button>
+          )}
+        </div>
+        {pasting && <OpeningDialog key={scenario.id} draft={draft} scenario={scenario} onClose={() => setPasting(false)}
+          onApply={after => {
+            const { situation, firstMessage, firstSpeakerId, castIds } = scenario;
+            setUndo({ id: scenarioId, before: { situation, firstMessage, firstSpeakerId, castIds }, after });
+            patchScenario(scenarioId, after);
+            setPasting(false);
+          }} />}
+        <Field
+          label="첫 상황"
+          action={<SceneAssetButton label="첫 상황" field={situationRef} images={draft.images}
+            onChange={situation => patchScenario(scenarioId, { situation })} />}
+          htmlFor="scenario-situation"
+          required
+          description={'대사는 @이름@ "어서 와."처럼 적으면 상세와 대화방에 화자가 표시돼요.'}
+          hint="배경과 장면을 적어 주세요. 마지막 말풍선은 첫 대사에 적어요."
+        >
           <InputBox count={scenario.situation.length} max={DRAFT_LIMITS.situation} invalid={situationInvalid}>
             <BoxedTextarea
+              ref={situationRef}
               id="scenario-situation"
               value={scenario.situation}
-              maxLength={DRAFT_LIMITS.situation}
               onChange={(e) => patchScenario(scenarioId, { situation: e.target.value })}
               placeholder={SITUATION_PLACEHOLDER}
               aria-invalid={situationInvalid || undefined}
               className="max-h-80 min-h-32"
             />
           </InputBox>
+          <SceneAssetNotice value={scenario.situation} images={draft.images} />
         </Field>
         <Field
           label="첫 대사"
+          action={<SceneAssetButton label="첫 대사" field={firstMessageRef} images={draft.images}
+            onChange={firstMessage => patchScenario(scenarioId, { firstMessage })} />}
           htmlFor="scenario-first-message"
           required
-          description="캐릭터가 보내는 첫 메시지의 대사를 입력해 주세요"
+          description="첫 대사 화자가 말해요. 다른 인물이 말할 때는 그 대사 앞에 @이름@을 붙여 주세요."
         >
           <InputBox count={scenario.firstMessage.length} max={DRAFT_LIMITS.firstMessage} invalid={firstMessageInvalid}>
             <BoxedTextarea
+              ref={firstMessageRef}
               id="scenario-first-message"
               value={scenario.firstMessage}
-              maxLength={DRAFT_LIMITS.firstMessage}
               onChange={(e) => patchScenario(scenarioId, { firstMessage: e.target.value })}
               placeholder={FIRST_MESSAGE_PLACEHOLDER}
               aria-invalid={firstMessageInvalid || undefined}
               className="max-h-60"
             />
           </InputBox>
+          <SceneAssetNotice value={scenario.firstMessage} images={draft.images} />
         </Field>
         <div className="flex justify-end">
           <AiGenerateButton
             kind="scenario"
+            overwrite={Boolean(scenario.situation.trim() || scenario.firstMessage.trim())}
             draft={draft}
             scenarioIndex={index}
             successMessage="첫 상황과 첫 대사를 자동 생성했어요"
             // 기다리는 사이 다른 칩으로 옮겨도 요청한 시작 설정에 넣도록 ID로 적용한다.
             onResult={({ situation, firstMessage }) =>
               patchScenario(scenarioId, {
-                ...(situation ? { situation: situation.slice(0, DRAFT_LIMITS.situation) } : {}),
-                ...(firstMessage ? { firstMessage: firstMessage.slice(0, DRAFT_LIMITS.firstMessage) } : {}),
+                ...(situation ? { situation } : {}),
+                ...(firstMessage ? { firstMessage } : {}),
               })
             }
           />
         </div>
       </div>
+
+      <ScenarioCastField draft={draft} scenario={scenario} onChange={(patch) => patchScenario(scenarioId, patch)} />
+
+      <section className="space-y-3 rounded-2xl border bg-card p-4" data-track-mask>
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold">추천 페르소나 · {recommendations.length}/{DRAFT_LIMITS.recommendedPersonas}</h3>
+          <Button type="button" size="sm" variant="outline" disabled={recommendations.length >= DRAFT_LIMITS.recommendedPersonas}
+            onClick={() => patchScenario(scenarioId, { recommendedPersonas: [...recommendations, { name: "", description: "" }] })}>
+            <Plus /> 추가
+          </Button>
+        </div>
+        <p className="text-xs leading-relaxed text-muted-foreground">선택 사항이에요. 이름과 설정은 작품 상세에 공개되며 심사에 포함돼요. 독자가 복사하거나 수정해 새 대화를 시작할 수 있어요.</p>
+        {recommendations.map((p, i) => {
+          const change = (value: Partial<typeof p>) => patchScenario(scenarioId, { recommendedPersonas: recommendations.map((row, n) => i === n ? { ...row, ...value } : row) });
+          return (
+            <div className="space-y-2 border-t pt-3" key={i}>
+              <div className="flex items-center gap-2">
+                <input aria-label={`추천 페르소나 ${i + 1} 이름`} className="h-10 min-w-0 flex-1 rounded-lg border px-3 text-sm" value={p.name}
+                  maxLength={PERSONA_NAME_MAX} placeholder="이름 (카드 제목)" onChange={e => change({ name: e.target.value })} />
+                <Button size="icon" type="button" variant="ghost" aria-label={`추천 페르소나 ${i + 1} 삭제`}
+                  onClick={() => patchScenario(scenarioId, { recommendedPersonas: recommendations.filter((_, n) => i !== n) })}><X /></Button>
+              </div>
+              <InputBox count={p.description.length} max={PERSONA_DESCRIPTION_MAX} invalid={hasProblem(problems, "recommendedPersonas", index) && (!p.name.trim() || !p.description.trim())}>
+                <BoxedTextarea aria-label={`추천 페르소나 ${i + 1} 설정`} maxLength={PERSONA_DESCRIPTION_MAX} value={p.description}
+                  placeholder="독자가 맡을 역할이나 관계를 적어 주세요" onChange={e => change({ description: e.target.value })} />
+              </InputBox>
+            </div>
+          );
+        })}
+      </section>
 
       <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="rounded-2xl border border-border bg-card/60">
         <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left">

@@ -1,7 +1,7 @@
 import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX } from "@/lib/config";
 import { CHARACTER_PROMPT_MAX } from "@/lib/config";
 import { isCustomTemplate, type SystemTemplate } from "@/lib/system-template";
-import { DRAFT_LIMITS } from "@/lib/validation/character";
+import { DRAFT_LIMITS, scenarioStart } from "@/lib/validation/character";
 
 /*
  * 캐릭터 제작 화면 "AI 자동 생성"(api/characters/generate)의 프롬프트.
@@ -38,7 +38,8 @@ export type GenerateDraft = {
   /** 카테고리·해시태그로 계산한 관계 장르 (lib/pairing.ts pairingFromTaxonomy) */
   pairing: string;
   isAdult: boolean;
-  scenarios: { title: string; situation: string; firstMessage: string }[];
+  /** date·location: 시작 설정마다 정한 시작 날짜·장소 (없으면 예전 상세 정보 값, lib/validation/character.ts scenarioStart) */
+  scenarios: { title: string; situation: string; firstMessage: string; date?: string; location?: string }[];
 };
 
 export type GenerateInput = { kind: GenerateKind; scenarioIndex?: number; draft: GenerateDraft };
@@ -86,12 +87,16 @@ export function generateBlocker(input: GenerateInput): string | null {
     if (isCustomTemplate(d.systemTemplate)) return "커스텀 템플릿은 자동 생성을 지원하지 않아요";
     return d.name.trim() || d.description.trim() ? null : "프로필의 이름이나 소개를 먼저 입력해 주세요";
   }
-  return d.description.trim() || d.systemPrompt.trim() ? null : "캐릭터 소개나 상세 프롬프트를 먼저 입력해 주세요";
+  return d.description.trim() || d.systemPrompt.trim() ? null : "작품 소개나 상세 프롬프트를 먼저 입력해 주세요";
 }
+
+/** 날짜·장소는 시작 설정마다 정한다. 캐릭터 정보에 넣지 않고, 시작 상황 생성이 고른 시작 설정의 값을 쓴다 */
+const START_KEYS: ReadonlySet<string> = new Set(["date", "location"]);
 
 function detailLines(details: GenerateDetails) {
   const lines: string[] = [];
   for (const [key, label] of Object.entries(DETAIL_TEXT_LABELS) as [keyof typeof DETAIL_TEXT_LABELS, string][]) {
+    if (START_KEYS.has(key)) continue;
     const value = textOf(details[key]);
     if (value) lines.push(`- ${label}: ${value}`);
   }
@@ -161,7 +166,7 @@ export function buildGeneratePrompt(input: GenerateInput, allowAdult: boolean) {
           ? "다음 캐릭터 정보를 바탕으로 캐릭터의 이름과 소개를 새로 써라. 상세 프롬프트에 이름이 정해져 있으면 그 이름을 쓴다."
           : "독창적인 캐릭터를 새로 지어내 이름과 소개를 써라. 아래 카테고리·해시태그가 있으면 그에 어울리게 짓는다.",
         "반드시 아래 형태의 JSON 객체 하나만 출력한다. 코드 블록이나 다른 문장은 쓰지 않는다.",
-        `{"name": "캐릭터 이름(${CHARACTER_NAME_MAX}자 이내, 별명·수식어를 붙여도 된다)", "description": "캐릭터 소개"}`,
+        `{"name": "캐릭터 이름(${CHARACTER_NAME_MAX}자 이내, 별명·수식어를 붙여도 된다)", "description": "작품 소개"}`,
         `- 소개는 3~5문장, 150~${Math.min(400, CHARACTER_DESCRIPTION_MAX)}자의 담백한 서술체로, 캐릭터의 매력과 대화하면 어떤 이야기가 펼쳐지는지 드러나게 쓴다.`,
         "- 소개에는 따옴표·마크다운·해시태그를 쓰지 않는다. 상대(사용자)는 {{user}}로 쓴다.",
         "",
@@ -207,7 +212,7 @@ export function buildGeneratePrompt(input: GenerateInput, allowAdult: boolean) {
       prompt: [
         "다음 캐릭터 정보를 바탕으로 프로필에 보여 줄 캐릭터의 상세 정보를 채워라.",
         "반드시 아래 형태의 JSON 객체 하나만 출력한다. 코드 블록이나 다른 문장은 쓰지 않는다.",
-        `{"info": "캐릭터 정보(${DRAFT_LIMITS.detailInfo}자 이내, 2~4문장)", "height": "키(예: 187cm)", "weight": "몸무게(예: 72kg, 보통)", "jobs": ["🎮 아르바이트생"], "interestTags": ["📷 필름 카메라"], "likeTags": ["☕ 블랙커피"], "dislikeTags": ["📢 시끄러운 곳"], "date": "이야기 속 첫 대화 날짜·시간(예: 3월 2일 오후 4시)", "location": "첫 대화 장소"}`,
+        `{"height": "키(예: 187cm)", "weight": "몸무게(예: 72kg, 보통)", "jobs": ["🎮 아르바이트생"], "interestTags": ["📷 필름 카메라"], "likeTags": ["☕ 블랙커피"], "dislikeTags": ["📢 시끄러운 곳"], "date": "이야기 속 첫 대화 날짜·시간(예: 3월 2일 오후 4시)", "location": "첫 대화 장소"}`,
         `- jobs·interestTags·likeTags·dislikeTags는 항목마다 이모지 1개 + 공백 + 짧은 단어(${tag})로 쓰고, 목록마다 1~4개를 쓴다.`,
         `- height·weight·date·location은 ${DRAFT_LIMITS.detailShort}자 이내의 짧은 말로 쓴다.`,
         "- 상세 프롬프트·소개에 정해진 사실은 그대로 따르고, 알 수 없는 항목은 캐릭터에 어울리게 지어낸다.",
@@ -224,12 +229,14 @@ export function buildGeneratePrompt(input: GenerateInput, allowAdult: boolean) {
   const others = draft.scenarios
     .filter((s, i) => i !== index && s.situation.trim())
     .map((s) => `${s.title.trim() || "시작 설정"}: ${s.situation.trim().slice(0, 200)}`);
-  const hint = target
-    ? [
-        target.title.trim() ? `- 시작 설정 이름(힌트): ${target.title.trim()}` : "",
-        target.situation.trim() ? `- 지금 쓴 첫 상황(살려서 다듬는다): ${target.situation.trim().slice(0, 600)}` : "",
-      ].filter(Boolean)
-    : [];
+  // 고른 시작 설정의 날짜·장소 (예전 작품은 상세 정보의 날짜·장소를 쓴다, 실제 채팅과 같은 규칙)
+  const start = scenarioStart(target ?? {}, draft.details);
+  const hint = [
+    target?.title.trim() ? `- 시작 설정 이름(힌트): ${target.title.trim()}` : "",
+    start.date ? `- 시작 날짜·시간: ${start.date}` : "",
+    start.location ? `- 시작 장소: ${start.location}` : "",
+    target?.situation.trim() ? `- 지금 쓴 첫 상황(살려서 다듬는다): ${target.situation.trim()}` : "",
+  ].filter(Boolean);
   return {
     system: common,
     prompt: [
@@ -238,7 +245,7 @@ export function buildGeneratePrompt(input: GenerateInput, allowAdult: boolean) {
       '{"situation": "첫 상황 지문", "firstMessage": "{{char}}의 첫 대사"}',
       `- situation은 {{user}}와 {{char}}가 만나는 장면을 3인칭 지문으로 250~600자(최대 ${DRAFT_LIMITS.situation.toLocaleString()}자) 쓴다.`,
       `- firstMessage는 *행동 묘사*와 "대사" 형식으로 1~3문장, ${DRAFT_LIMITS.firstMessage}자 이내로 쓴다.`,
-      "- 상세 정보에 날짜·장소가 있으면 그 시간과 장소에서 시작한다.",
+      "- 시작 날짜·시간이나 시작 장소가 있으면 그 시간과 장소에서 시작한다.",
       others.length ? `- 이미 있는 시작 상황과 겹치지 않게 쓴다:\n${others.map((o) => `  · ${o}`).join("\n")}` : "",
       ...hint,
       "",

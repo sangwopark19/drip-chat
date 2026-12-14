@@ -6,6 +6,7 @@ import type { CharacterImage } from "@/db/schema";
  * 화면은 이 구조로 React 요소를 만들고 HTML 문자열을 쓰지 않으므로, 본문에 든 HTML은 글자 그대로 보인다.
  *
  *   **굵게**  *지문*  "대사"  `코드`  ```코드 블록```  > 인용  | 표 |  ---(구분선)  # 제목
+ *   대사 따옴표는 "…"·“…”·「…」·『…』 를 모두 받는다.
  *   img:코드 · img:[코드]   캐릭터 에셋 이미지 (characters.images[].code)
  *   ![설명](주소)           허용 목록 주소만 보여 주고 나머지는 숨긴다
  *
@@ -28,6 +29,7 @@ export type MdBlock =
   | { type: "heading"; level: number; children: MdInline[] }
   | { type: "hr" }
   | { type: "quote"; children: MdBlock[] }
+  | { type: "list"; ordered: boolean; items: MdInline[][] }
   | { type: "code"; text: string }
   | { type: "table"; align: TableAlign[]; head: MdInline[][]; rows: MdInline[][][] };
 
@@ -36,6 +38,10 @@ export type ImageAsset = { id: string; code: string; url: string; alt: string };
 
 /** 본문 이미지 설정 */
 export type BodyImages = {
+  /** 공개 첫 장면은 주소 대신 에셋 코드만 허용한다. */
+  codesOnly?: boolean;
+  /** 비공개 코드를 포함한 경계 판정용 목록. 표시 대상은 assets로만 확인한다. */
+  codeBoundaries?: readonly string[];
   assets: readonly ImageAsset[];
   /** ![](주소) 허용 목록: 이 문자열로 시작하는 주소만 보여 준다 (에셋 주소는 늘 허용) */
   allowedPrefixes: readonly string[];
@@ -44,12 +50,15 @@ export type BodyImages = {
 };
 
 export type MarkdownOptions = {
+  document?: boolean;
+  /** 작품 소개는 목록과 정확한 이미지 코드 비교를 함께 쓴다. */
+  introduction?: boolean;
   /** 없으면 이미지·링크 문법을 글자 그대로 둔다 (사용자가 쓴 메시지) */
   images?: BodyImages;
 };
 
 /** 한 답변을 여러 조각으로 나눠 읽을 때(본문 사이 장면 이미지) 이미지 장수를 이어서 센다. */
-export type ParseState = { images: number };
+export type ParseState = { images: number; missing?: number; overflow?: number };
 
 /** 이미지 코드: 글자·숫자·_·- 최대 30자. 대소문자는 구분하지 않는다. */
 export const IMAGE_CODE_MAX = 30;
@@ -124,11 +133,13 @@ const DELIMITER_CELL_RE = /^:?-+:?$/;
 const MAX_DEPTH = 6;
 
 export function parseMarkdown(text: string, options: MarkdownOptions = {}, state: ParseState = { images: 0 }): MdBlock[] {
-  const source = options.images ? dropIncompleteTail(text) : text;
+  const source = options.images && !options.images.codesOnly && !options.introduction && !options.document ? dropIncompleteTail(text) : text;
   return parseBlocks(source.split(/\r?\n/), { options, state, depth: 0 });
 }
 
 type Ctx = { options: MarkdownOptions; state: ParseState; depth: number; noDialogue?: boolean };
+
+const LIST_RE = /^ {0,3}([-+*]|\d+\.)[ \t]+(.+)$/;
 
 function parseBlocks(lines: string[], ctx: Ctx): MdBlock[] {
   const blocks: MdBlock[] = [];
@@ -176,28 +187,49 @@ function parseBlocks(lines: string[], ctx: Ctx): MdBlock[] {
       );
       continue;
     }
+    const bullet = (ctx.options.introduction || ctx.options.document) && LIST_RE.exec(line);
+    if (bullet) {
+      const ordered = bullet[1].endsWith(".");
+      const items = [];
+      while (i < lines.length) {
+        const item = LIST_RE.exec(lines[i]);
+        if (!item || item[1].endsWith(".") !== ordered || HR_RE.test(lines[i])) break;
+        items.push(parseInline(item[2], ctx));
+        i++;
+      }
+      blocks.push({ type: "list", ordered, items });
+      continue;
+    }
     const table = tableAt(lines, i);
     if (table) {
       const rows: MdInline[][][] = [];
       i += 2;
-      while (i < lines.length && lines[i].includes("|") && !startsBlock(lines, i)) {
+      const parseHead = () => table.head.map((cell) => parseInline(cell, ctx));
+      const head = ctx.options.introduction ? parseHead() : null;
+      while (i < lines.length && lines[i].includes("|") && !startsBlock(lines, i, ctx)) {
         const cells = splitRow(lines[i++]);
+        // 문서·소개에서 머리글보다 긴 행은 남는 내용을 마지막 칸에 붙여 원문을 보존한다.
+        if ((ctx.options.document || ctx.options.introduction) && cells.length > table.align.length) {
+          const last = table.align.length - 1;
+          cells[last] = cells.slice(last).join(" | ");
+        }
         rows.push(table.align.map((_, c) => parseInline(cells[c] ?? "", ctx)));
       }
-      blocks.push({ type: "table", align: table.align, head: table.head.map((cell) => parseInline(cell, ctx)), rows });
+      blocks.push({ type: "table", align: table.align, head: head ?? parseHead(), rows });
       continue;
     }
     const para: string[] = [line];
     i++;
-    while (i < lines.length && lines[i].trim() && !startsBlock(lines, i)) para.push(lines[i++]);
+    while (i < lines.length && lines[i].trim() && !startsBlock(lines, i, ctx)) para.push(lines[i++]);
     blocks.push({ type: "paragraph", children: parseInline(para.join("\n"), ctx) });
   }
   return blocks;
 }
 
 /** 문단을 끊고 새 블록을 시작하는 줄인지 */
-function startsBlock(lines: string[], i: number) {
+function startsBlock(lines: string[], i: number, ctx: Ctx) {
   const line = lines[i];
+  if ((ctx.options.introduction || ctx.options.document) && LIST_RE.test(line)) return true;
   return FENCE_OPEN_RE.test(line) || HR_RE.test(line) || HEADING_RE.test(line) || QUOTE_RE.test(line) || tableAt(lines, i) !== null;
 }
 
@@ -253,6 +285,8 @@ const MD_LINK_RE = /\[([^\]\n]+)\]\(\s*<?[^\s)>]*>?(?:\s+(?:"[^"\n]*"|'[^'\n]*')
 const IMG_BRACKET_RE = /img:\[([^\]\n]{1,40})\]/iy;
 const IMG_BARE_RE = /img:([\p{L}\p{N}_-]{1,40})/iuy;
 const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
+/** 대사 여는 따옴표 → 닫는 따옴표 */
+export const DIALOGUE_QUOTES: Readonly<Record<string, string>> = { '"': '"', "“": "”", "「": "」", "『": "』" };
 const BR_RE = /<br\s*\/?>/iy;
 
 function parseInline(text: string, ctx: Ctx): MdInline[] {
@@ -335,8 +369,8 @@ function parseLine(line: string, ctx: Ctx): MdInline[] {
         // ![](img:코드)는 에셋, 에셋 주소는 그대로, 나머지 주소는 허용 목록에 있을 때만 보여 준다.
         const src = m[2];
         const code = /^img:\[?([^\]]+)\]?$/i.exec(src)?.[1];
-        const asset = code ? findAsset(images.assets, code) : images.assets.find((a) => a.url === src);
-        const url = asset || code ? null : allowedImageUrl(src, images.allowedPrefixes);
+        const asset = code ? findAsset(images.assets, code) : !images.codesOnly && images.assets.find((a) => a.url === src);
+        const url = asset || code || images.codesOnly ? null : allowedImageUrl(src, images.allowedPrefixes);
         addImage(out, ctx, asset ? assetImage(asset) : url ? { type: "image", src: url, alt: m[1].trim() } : null);
         i += m[0].length;
         continue;
@@ -366,10 +400,10 @@ function parseLine(line: string, ctx: Ctx): MdInline[] {
       if (bare) {
         // 코드 뒤에 글자가 붙어 오면(img:웃음그녀가) 아는 코드 중 가장 긴 앞부분만 코드로 본다.
         const run = bare[1];
-        const asset = findAsset(images.assets, run) ?? longestPrefixAsset(images.assets, run);
-        addImage(out, ctx, assetImage(asset));
+        const code = longestPrefixCode(images, run);
+        addImage(out, ctx, assetImage(code ? findAsset(images.assets, code) : null));
         i += bare[0].length;
-        if (asset && asset.code.length < run.length) pushText(out, run.slice(asset.code.length));
+        if (code && code.length < run.length) pushText(out, run.slice(code.length));
         continue;
       }
     }
@@ -407,8 +441,8 @@ function parseLine(line: string, ctx: Ctx): MdInline[] {
       continue;
     }
 
-    if (!ctx.noDialogue && (c === '"' || c === "“")) {
-      const closeChar = c === '"' ? '"' : "”";
+    if (!ctx.options.document && !ctx.noDialogue && DIALOGUE_QUOTES[c]) {
+      const closeChar = DIALOGUE_QUOTES[c];
       const end = line.indexOf(closeChar, i + 1);
       const close = end > 0 ? end : line.length;
       const children: MdInline[] = [{ type: "text", text: c }];
@@ -456,12 +490,12 @@ function findAsset(assets: readonly ImageAsset[], code: string) {
   return assets.find((a) => a.code.toLowerCase() === key) ?? null;
 }
 
-function longestPrefixAsset(assets: readonly ImageAsset[], run: string) {
+function longestPrefixCode(images: BodyImages, run: string) {
   const key = run.toLowerCase();
-  let best: ImageAsset | null = null;
-  for (const a of assets) {
-    const code = a.code.toLowerCase();
-    if (key.startsWith(code) && code.length > (best?.code.length ?? 0)) best = a;
+  let best = "";
+  for (const item of images.codeBoundaries ?? images.assets) {
+    const code = typeof item === "string" ? item : item.code;
+    if (code.length > best.length && key.startsWith(code.toLowerCase())) best = code;
   }
   return best;
 }
@@ -473,7 +507,13 @@ function assetImage(asset: ImageAsset | null): MdImage | null {
 /** 찾은 이미지를 장수 제한 안에서만 넣는다. 못 찾았거나 넘친 이미지는 숨긴다. */
 function addImage(out: MdInline[], ctx: Ctx, image: MdImage | null) {
   const limit = ctx.options.images?.max ?? 0;
-  if (!image || ctx.state.images >= limit) return;
+  if (!image || ctx.state.images >= limit) {
+    if (ctx.options.introduction || ctx.options.images?.codesOnly) {
+      const field = image ? "overflow" : "missing";
+      ctx.state[field] = (ctx.state[field] ?? 0) + 1;
+    }
+    return;
+  }
   ctx.state.images++;
   out.push(image);
 }
@@ -492,6 +532,7 @@ export function collectImages(blocks: readonly MdBlock[]): MdImage[] {
   for (const b of blocks) {
     if (b.type === "paragraph" || b.type === "heading") inline(b.children);
     else if (b.type === "quote") found.push(...collectImages(b.children));
+    else if (b.type === "list") b.items.forEach(inline);
     else if (b.type === "table") [b.head, ...b.rows].forEach((row) => row.forEach(inline));
   }
   return found;
@@ -507,6 +548,10 @@ export function shownAssetIds(body: string, images: BodyImages): string[] {
  * images를 주면 코드 뒤에 붙은 글자(img:웃음그녀가)를 화면처럼 아는 코드만큼만 이미지로 본다.
  */
 export function plainText(body: string, images: BodyImages = NO_BODY_IMAGES): string {
+  return markdownText(parseMarkdown(body, { images }));
+}
+
+export function markdownText(blocks: readonly MdBlock[]): string {
   const inline = (nodes: readonly MdInline[]): string =>
     nodes.map((n) => (n.type === "text" || n.type === "code" ? n.text : n.type === "image" ? "" : inline(n.children))).join("");
   const block = (b: MdBlock): string => {
@@ -516,6 +561,8 @@ export function plainText(body: string, images: BodyImages = NO_BODY_IMAGES): st
         return inline(b.children);
       case "quote":
         return b.children.map(block).join("\n");
+      case "list":
+        return b.items.map(inline).join("\n");
       case "code":
         return b.text;
       case "table":
@@ -524,7 +571,7 @@ export function plainText(body: string, images: BodyImages = NO_BODY_IMAGES): st
         return "";
     }
   };
-  return parseMarkdown(body, { images })
+  return blocks
     .map((b) => block(b).replace(/[ \t]+\n/g, "\n").replace(/\n{2,}/g, "\n").trim())
     .filter(Boolean)
     .join("\n\n");

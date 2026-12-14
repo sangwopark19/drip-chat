@@ -1,4 +1,6 @@
 import "server-only";
+import type { SpeakerRoster } from "@/lib/cast-format";
+import type { ReplyLayout } from "@/lib/reply-layout";
 import { bodyChars } from "@/lib/chat-format";
 import type { BodyImages } from "@/lib/chat-markdown";
 import { TRUNCATED_REFUND_CHARS, type ThinkingEffort } from "@/lib/config";
@@ -39,6 +41,13 @@ export async function settleReplyCharge(
     text: string;
     /** 화면이 쓰는 본문 이미지 설정 (글자 수를 화면과 같게 센다) */
     images?: BodyImages;
+    layout?: ReplyLayout;
+    /** 대사 앞 화자 표시(@이름@)를 글자 수에서 뺀다 */
+    speakerMarkers?: boolean;
+    /** 고정 상태창을 켠 작품이면 다 쓴 상태창 태그를 본문 글자 수에서 뺀다 */
+    statusWindow?: boolean;
+    /** 그 작품의 화자 명단 (인물 카드·캐릭터 본인) */
+    speakerRoster?: SpeakerRoster | null;
     truncated: boolean;
     /** 보내기 전에 받은 몫 */
     prepaid: { total: number; spent: SpendResult };
@@ -48,7 +57,12 @@ export async function settleReplyCharge(
     label: string;
   },
 ): Promise<ReplySettlement> {
-  const chars = bodyChars(input.text, input.images);
+  const chars = bodyChars(input.text, input.images, {
+    statusWindow: input.statusWindow,
+    layout: input.layout,
+    speakerMarkers: input.speakerMarkers,
+    speakerRoster: input.speakerRoster,
+  });
   const { prepaid, model } = input;
   const tokens = replyTokens(model.id, chars, input.usage);
   const extra = replyExtraCharge({ model, multiplier: input.multiplier, thinking: input.thinking, ...tokens, truncated: input.truncated });

@@ -287,7 +287,7 @@ export async function reportSuspendAuthor(
   targetId: string,
   days: number,
   reason: string,
-): Promise<ActionResult<{ count: number }>> {
+): Promise<ActionResult<{ count: number; mailed: boolean }>> {
   const admin = await currentAdmin();
   if (!admin) return fail(NOT_ADMIN);
   const target = targetSchema.safeParse({ targetType, targetId });
@@ -298,7 +298,7 @@ export async function reportSuspendAuthor(
   if (!suspended.ok) return suspended;
   const n = await closeReports(admin, target.data.targetType, target.data.targetId, "resolved", `작성자 이용 정지 ${days}일: ${reason}`);
   refresh();
-  return ok({ count: n });
+  return ok({ count: n, mailed: suspended.data.mailed });
 }
 
 // ── 태그 ────────────────────────────────────────────────────────────────

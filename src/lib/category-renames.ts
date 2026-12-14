@@ -4,7 +4,7 @@
  */
 export const CATEGORY_RENAMES: Record<string, string> = {
   romance: "romance",
-  rofan: "fantasy",
+  // rofan은 2026-12-14 독립 카테고리로 복원했다. 시드 재실행 시에도 판타지로 옮기지 않는다.
   office: "romance",
   school: "sports",
   idol: "drama",

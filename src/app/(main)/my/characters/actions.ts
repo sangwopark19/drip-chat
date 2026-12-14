@@ -8,7 +8,8 @@ import { characterDrafts, characters, characterTags } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { CHARACTER_NAME_MAX } from "@/lib/config";
 import { getCurrentUser } from "@/lib/session";
-import { draftImageUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
+import { draftFileUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
+import { lockOwnedWorld } from "@/lib/worlds/linked";
 
 const uuid = z.uuid();
 
@@ -50,18 +51,27 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
   const name = base.length + suffix.length > CHARACTER_NAME_MAX ? base.slice(0, CHARACTER_NAME_MAX - suffix.length) + suffix : base + suffix;
 
   const newId = await db.transaction(async (tx) => {
+    // 원본을 읽은 뒤 세계관이 지워졌으면 연결 없이 복사한다(잠가 두어 복사가 끝날 때까지는 지우지 못한다).
+    const worldId = src.worldId && (await lockOwnedWorld(tx, current.id, src.worldId)) ? src.worldId : null;
     const [row] = await tx
       .insert(characters)
       .values({
         creatorId: current.id,
         name,
         description: src.description,
+        aiSummary: src.aiSummary,
+        introDesign: src.introDesign,
+        tagline: src.tagline,
+        coverImage: src.coverImage,
         systemTemplate: src.systemTemplate,
         systemPrompt: src.systemPrompt,
         details: src.details,
         images: src.images,
         scenarios: src.scenarios,
         keywordBooks: src.keywordBooks,
+        cast: src.cast,
+        // 같은 제작자의 세계관이라 연결도 그대로 복사한다.
+        worldId,
         creatorComment: src.creatorComment,
         categoryId: src.categoryId,
         status: "draft",
@@ -82,7 +92,7 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
       .from(characterTags)
       .where(eq(characterTags.characterId, id));
     if (tagLinks.length) {
-      await tx.insert(characterTags).values(tagLinks.map((t) => ({ ...t, characterId: row.id })));
+      await tx.insert(characterTags).values(tagLinks.map((t) => ({ ...t, characterId: row.id, taggedAt: new Date() })));
     }
     return row.id;
   });
@@ -99,10 +109,10 @@ export async function deleteMyDraftSnapshot(id: string): Promise<ActionResult> {
   const removed = await db
     .delete(characterDrafts)
     .where(and(eq(characterDrafts.id, id), eq(characterDrafts.userId, current.id)))
-    .returning({ images: sql<unknown>`${characterDrafts.data}->'images'` });
+    .returning({ images: sql<unknown>`${characterDrafts.data}->'images'`, cover: sql<unknown>`${characterDrafts.data}->'coverImage'` });
   if (!removed.length) return fail("임시 저장 내역을 찾을 수 없어요");
-  // 이 내역에만 있던 이미지는 정기 작업이 저장소에서 지운다.
-  await queueStorageDeletion(db, draftImageUrls(removed[0].images));
+  // 이 내역에만 있던 이미지·썸네일은 정기 작업이 저장소에서 지운다.
+  await queueStorageDeletion(db, draftFileUrls(removed[0]));
   refresh();
   return ok(undefined);
 }

@@ -52,7 +52,7 @@ export function DeviceSettingsCard() {
       </SettingsCard>
 
       <p className="px-1 text-xs leading-relaxed text-muted-foreground">
-        대화 모드·말풍선 색·유저 사칭·이미지·로어북 개수처럼 대화방마다 다른 설정은 대화방 메뉴의 &lsquo;채팅방 설정&rsquo;에서 바꿀 수 있어요.
+        대화 모드·말풍선 색·유저 사칭·이미지·로어북 개수처럼 대화방마다 다른 설정은 대화방 정보의 &lsquo;설정&rsquo;에서 바꿀 수 있어요.
       </p>
     </div>
   );

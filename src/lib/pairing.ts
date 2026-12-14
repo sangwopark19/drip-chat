@@ -45,7 +45,7 @@ export function isPairing(value: string): value is Pairing {
   return (PAIRINGS as readonly string[]).includes(value);
 }
 
-/** BL·GL 카테고리 id (투킷 카테고리 12종, scripts/seed-data.ts) */
+/** BL·GL 카테고리 id (scripts/seed-data.ts) */
 export const BL_CATEGORY_ID = "bl";
 export const GL_CATEGORY_ID = "gl";
 
@@ -82,6 +82,22 @@ export function pairingsFor(filter: string | undefined): Pairing[] | null {
   if (filter === "bl") return ["bl", "both"];
   if (filter === "hl") return ["hl", "both"];
   if (filter === "gl") return ["gl"];
+  return null;
+}
+
+/**
+ * 홈·추천·랜덤에서 고른 관계 장르(선호). 탐색 탭의 장르 필터(pairingsFor)와 달리 거르지 않고 순서로 쓴다.
+ * - preferred: 먼저 보여 줄 관계 장르
+ * - excluded: 보여 주지 않을 관계 장르. 다른 커플링이 분명한 작품만 뺀다
+ * 커플링 표시가 없는 작품(none, 제작자가 #BL·#HL·#GL을 달지 않은 작품 포함)은 고른 장르 작품 뒤에 보인다.
+ * 2026-12 정식 오픈 전 확인: 제작자 작품이 모두 none이라 장르를 고른 사람의 홈에 하나도 보이지 않았다.
+ * all이거나 모르는 값이면 null(거르지도 순서를 바꾸지도 않는다).
+ */
+export function pairingPreferenceOf(filter: string | undefined): { preferred: Pairing[]; excluded: Pairing[] } | null {
+  if (filter === "bl") return { preferred: ["bl", "both"], excluded: ["hl", "gl"] };
+  if (filter === "hl") return { preferred: ["hl", "both"], excluded: ["bl", "gl"] };
+  // GL을 고른 사람은 여성 페르소나라 BL·HL 모두 작품도 HL로 그려진다
+  if (filter === "gl") return { preferred: ["gl"], excluded: ["bl", "hl", "both"] };
   return null;
 }
 

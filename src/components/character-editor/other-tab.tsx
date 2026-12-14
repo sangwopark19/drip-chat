@@ -8,7 +8,9 @@ import { Switch } from "@/components/ui/switch";
 import { CHARACTER_TAGS_MAX, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { CharacterDraft } from "@/lib/validation/character";
+import { toast } from "sonner";
+import { rofanTags, type CharacterDraft } from "@/lib/validation/character";
+import { CommandsCard } from "./commands-card";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ExclusiveNoticeDialog, ExclusiveReleaseDialog } from "./exclusive-dialogs";
 import { Field } from "./field";
@@ -18,7 +20,7 @@ import { OutputConfig } from "./output-config";
 import { hasProblem, type EditorCategory, type EditorModel, type EditorReview, type EditorViewer, type TabProps } from "./types";
 
 /*
- * 6. 기타 설정 및 등록 (투킷 제작 화면 2-6): 드립 온리 → 공개 여부 → 이용 대상 → 카테고리 → 해시태그 → 권장 모델 → 권장 최대 출력량.
+ * 6. 기타 설정 및 등록 (투킷 제작 화면 2-6): 드립 온리 → 공개 여부 → 이용 대상 → 카테고리 → 해시태그 → 권장 모델 → 권장 최대 출력량 → 단축어(아른 추가).
  * 투킷에 없는 드립챗 항목(관계 장르·음성·소설 모드·답변 길이·비상업·제작자 코멘트·캐릭터 삭제)은 이 화면에서 뺐다.
  */
 
@@ -45,6 +47,7 @@ export function OtherTab({
   update,
   problems,
   categories,
+  savedCategory,
   models,
   primaryTags,
   viewer,
@@ -55,6 +58,7 @@ export function OtherTab({
   status,
 }: TabProps & {
   categories: EditorCategory[];
+  savedCategory: string | null;
   models: EditorModel[];
   primaryTags: string[];
   viewer: EditorViewer;
@@ -88,6 +92,18 @@ export function OtherTab({
     const id = defaultModel.id;
     update((d) => (d.recommendedModel && models.some((m) => m.id === d.recommendedModel) ? {} : { recommendedModel: id }));
   }, [modelMissing, defaultModel, models, update]);
+
+  function chooseCategory(value: string) {
+    if (value === "rofan" && savedCategory) {
+      const tags = rofanTags(savedCategory, draft.tags);
+      if (tags.length > draft.tags.length) {
+        toast.info(`기존 관계 장르를 유지하려고 #${tags[0]} 태그를 넣었어요. 아래에서 뺄 수 있어요.`);
+        update({ categoryId: value, tags });
+        return;
+      }
+    }
+    update({ categoryId: value || null });
+  }
 
   function changeExclusive(next: boolean) {
     if (next) return setExclusiveNotice(true);
@@ -177,7 +193,7 @@ export function OtherTab({
       )}
 
       <Field label="카테고리" htmlFor="character-category" required description="캐릭터와 잘 어울리는 카테고리를 선택해 주세요">
-        <Select value={draft.categoryId ?? ""} onValueChange={(v) => update({ categoryId: v || null })}>
+        <Select value={draft.categoryId ?? ""} onValueChange={chooseCategory}>
           <SelectTrigger
             id="character-category"
             aria-invalid={categoryInvalid || undefined}
@@ -267,6 +283,8 @@ export function OtherTab({
         models={models}
         recommendedModel={draft.recommendedModel}
       />
+
+      <CommandsCard draft={draft} update={update} problems={problems} />
 
       <ExclusiveNoticeDialog
         open={exclusiveNotice}

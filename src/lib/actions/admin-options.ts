@@ -55,8 +55,8 @@ export const HOME_SECTION_KIND_LABEL: Record<HomeSectionKind, string> = {
 /** 편집 창에서 기준 아래에 보이는 목록 규칙 (lib/queries/home.ts) */
 export const HOME_SECTION_KIND_HINT: Record<HomeSectionKind, string> = {
   trending: "공개 30일 안의 신작을 누적 대화순으로 보여 줘요.",
-  rising: "공개 96시간 안의 신작 중 최근 하루 대화량 상위 30개를 섞어 10개를 보여 줘요. 대화가 있는 신작이 없으면 섹션이 숨겨져요.",
-  male_today: "한국 시간 오늘 0시부터의 대화량순으로 남자 캐릭터 10개에 순위를 붙여요. 오늘 대화가 같으면 누적 대화순이에요.",
+  rising: "공개 96시간 안의 신작 중 최근 하루 대화량 상위 30개를 섞어 10개를 보여 줘요. 대화가 있는 신작이 3개보다 적으면 섹션이 숨겨져요.",
+  male_today: "한국 시간 오늘 0시부터의 대화량순으로 남자 캐릭터 10개에 순위를 붙여요. 오늘 대화가 같으면 누적 대화순이에요. GL을 고른 사용자에게는 보이지 않아요.",
   popular: "모든 캐릭터를 누적 대화순으로 보여 줘요.",
   new: "가장 최근에 공개된 순서로 보여 줘요.",
   official: "공식 캐릭터를 누적 대화순으로 보여 줘요.",
@@ -84,9 +84,11 @@ export const VISIBILITY_LABEL: Record<string, string> = { public: "전체 공개
 export const REVIEW_LABEL: Record<string, string> = { pending: "심사 대기", approved: "승인", rejected: "반려" };
 export const CHARACTER_STATUS_LABEL: Record<string, string> = { draft: "임시 저장", published: "공개됨", withdrawn: "제작자 탈퇴 대기", deleted: "삭제됨" };
 
-/** 이용 정지 기간(일). 36500은 영구 정지로 표시한다 */
-export const SUSPEND_DAYS = [1, 3, 7, 30, 90, 365, 36_500] as const;
-export const suspendDaysLabel = (days: number) => (days >= 36_500 ? "영구" : `${days}일`);
+/** 영구 정지로 취급하는 기간(일) */
+export const PERMANENT_SUSPEND_DAYS = 36_500;
+/** 이용 정지 기간(일). 마지막 값은 영구 정지로 표시한다 */
+export const SUSPEND_DAYS = [1, 3, 7, 30, 90, 365, PERMANENT_SUSPEND_DAYS] as const;
+export const suspendDaysLabel = (days: number) => (days >= PERMANENT_SUSPEND_DAYS ? "영구" : `${days}일`);
 
 /** 이용 정지 사유 유형 */
 export const SUSPEND_REASONS = [
@@ -104,7 +106,7 @@ const FEEDBACK_REASON_LABEL: Record<string, string> = {
 };
 export const feedbackReasonLabel = (code: string) => FEEDBACK_REASON_LABEL[code] ?? code;
 
-export const ORDER_STATUS_LABEL: Record<string, string> = { pending: "결제 대기", paid: "결제 완료", partial: "부분 환불", refund_pending: "환불 확인 중", failed: "실패", canceled: "취소" };
+export const ORDER_STATUS_LABEL: Record<string, string> = { pending: "결제 대기", paid: "결제 완료", partial: "부분 환불", refund_requested: "환불 신청", refund_pending: "환불 확인 중", failed: "실패", canceled: "취소" };
 export const ORDER_PROVIDER_LABEL: Record<string, string> = {
   firstpay: "KPN 퍼스트페이",
   firstpay_test: "KPN 퍼스트페이(테스트)",

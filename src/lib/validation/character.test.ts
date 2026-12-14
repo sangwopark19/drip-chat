@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { CHARACTER_TAGLINE_MAX } from "@/lib/config";
 import {
   canPreview,
   changedFields,
@@ -11,12 +12,16 @@ import {
   emptyDraft,
   emptyKeywordBook,
   emptyScenario,
+  isEmptyScenario,
   migrateLegacyDetails,
   newImageCode,
   pruneDraft,
+  rofanTags,
   publishRequirements,
+  scenarioStart,
   tabForPath,
   withImageCodes,
+  withFreshIds,
   type CharacterDraft,
 } from "@/lib/validation/character";
 
@@ -44,8 +49,8 @@ const issue = (input: unknown) => {
 };
 
 describe("제작 단계 (투킷 탭)", () => {
-  it("프로필 → 캐릭터 설정 → 에셋 → 시작 상황 → 로어북 → 기타 설정 순서다", () => {
-    assert.deepEqual(EDITOR_TABS, ["profile", "details", "asset", "start", "keyword", "other"]);
+  it("프로필 → 캐릭터 설정 → 등장인물 → 에셋 → 시작 상황 → 로어북 → 기타 설정 순서다", () => {
+    assert.deepEqual(EDITOR_TABS, ["profile", "details", "cast", "asset", "start", "keyword", "other"]);
   });
 
   it("입력 오류는 그 입력이 있는 탭으로 보낸다", () => {
@@ -55,6 +60,7 @@ describe("제작 단계 (투킷 탭)", () => {
     assert.equal(tabForPath(["images", 1]), "asset");
     assert.equal(tabForPath(["systemPrompt"]), "details");
     assert.equal(tabForPath(["details", "jobs"]), "details");
+    assert.equal(tabForPath(["cast", 1, "name"]), "cast");
     assert.equal(tabForPath(["scenarios", 2, "title"]), "start");
     assert.equal(tabForPath(["keywordBooks", 0]), "keyword");
     assert.equal(tabForPath(["chatSettings", "lorebookMax"]), "keyword");
@@ -64,10 +70,12 @@ describe("제작 단계 (투킷 탭)", () => {
 });
 
 describe("투킷 한도", () => {
-  it("이름 20자·소개 500자", () => {
+  it("이름 20자·작품 소개 3,000자·AI용 인물 요약 500자", () => {
     assert.equal(checkDraft(fullDraft({ name: "가".repeat(20) }), { publish: false }).ok, true);
     assert.equal(issue(fullDraft({ name: "가".repeat(21) }))?.message, "이름은 20자를 초과할 수 없습니다.");
-    assert.equal(issue(fullDraft({ description: "가".repeat(501) }))?.tab, "profile");
+    assert.ok(checkDraft(fullDraft({ description: "가".repeat(3000), aiSummary: "나".repeat(500) }), { publish: true }).ok);
+    assert.equal(issue(fullDraft({ description: "가".repeat(3001) }))?.field, "description");
+    assert.equal(issue(fullDraft({ aiSummary: "나".repeat(501) }))?.field, "aiSummary");
   });
 
   it("상세 프롬프트는 모든 템플릿에서 10,000자", () => {
@@ -97,10 +105,33 @@ describe("투킷 한도", () => {
     assert.equal(issue(fullDraft({ tags: Array.from({ length: 11 }, (_, i) => `태그${i}`) }))?.message, "해시태그는 최대 10개까지만 추가할 수 있습니다.");
   });
 
-  it("시작 상황은 이름 15자·첫 상황 1,000자·첫 대사 500자·추천 답변 3개×200자, 로어북은 제목 20자·키워드 5개·내용 500자", () => {
+  it("첫 상황과 대사를 독립적으로 저장하고 복원·가져오기·채팅 테스트까지 유지한다", () => {
+    const scenarios = [[1400, 250], [2000, 500], [2000, 500]].map(([n, m], i) => ({
+      ...emptyScenario("장면" + i), situation: "가".repeat(n - 1) + i, firstMessage: "나".repeat(m - 1) + i,
+      date: "오늘", location: "문 앞",
+    }));
+    for (const publish of [false, true]) {
+      const checked = checkDraft(fullDraft({ scenarios }), { publish });
+      assert.ok(checked.ok);
+      const draft = draftFromUnknown(checked.data);
+      assert.deepEqual(draft.scenarios, scenarios);
+      withFreshIds(draft).scenarios.forEach((s, i) => {
+        assert.ok(canPreview(draft, i));
+        assert.deepEqual({ ...s, id: scenarios[i].id }, scenarios[i]);
+      });
+    }
+    scenarios[2].situation += "초과";
+    scenarios[2].firstMessage += "초과";
+    const over = draftFromUnknown(fullDraft({ scenarios }));
+    assert.deepEqual(over.scenarios, scenarios);
+    assert.equal(canPreview(over, 2), false);
+    assert.deepEqual(issue(over)?.problems.map(({ index, field }) => [index, field]), [[2, "situation"], [2, "firstMessage"]]);
+  });
+
+  it("시작 상황은 이름 15자·첫 상황 2,000자·첫 대사 500자·추천 답변 3개×200자, 로어북은 제목 20자·키워드 5개·내용 500자", () => {
     const s = fullDraft().scenarios[0];
     assert.equal(issue(fullDraft({ scenarios: [{ ...s, title: "가".repeat(16) }] }))?.index, 0);
-    assert.equal(issue(fullDraft({ scenarios: [{ ...s, situation: "가".repeat(1001) }] }))?.message, "첫 상황은 1,000자를 초과할 수 없습니다.");
+    assert.equal(issue(fullDraft({ scenarios: [{ ...s, situation: "가".repeat(2001) }] }))?.message, "첫 상황은 2,000자를 초과할 수 없습니다.");
     assert.equal(issue(fullDraft({ scenarios: [{ ...s, firstMessage: "가".repeat(501) }] }))?.message, "첫 대사는 500자를 초과할 수 없습니다.");
     assert.equal(issue(fullDraft({ scenarios: [{ ...s, replySuggestions: ["가".repeat(201)] }] }))?.message, "추천 답변은 200자를 초과할 수 없습니다.");
     const book = { ...emptyKeywordBook(1), keywords: ["키"], content: "내용" };
@@ -109,10 +140,20 @@ describe("투킷 한도", () => {
     assert.equal(issue(fullDraft({ keywordBooks: [{ ...book, content: "가".repeat(501) }] }))?.message, "로어북 내용은 최대 500자까지만 입력할 수 있습니다.");
   });
 
-  it("상세 정보: 캐릭터 정보 300자, 칩은 목록마다 10개·칩당 20자", () => {
+  it("상세 정보: 캐릭터 정보 1,000자, 칩은 목록마다 10개·칩당 20자", () => {
+    assert.equal(DRAFT_LIMITS.detailInfo, 1000);
+    assert.equal(checkDraft(fullDraft({ details: { info: "가".repeat(1000) } }), { publish: true }).ok, true);
     assert.equal(issue(fullDraft({ details: { info: "가".repeat(DRAFT_LIMITS.detailInfo + 1) } }))?.tab, "details");
     assert.equal(issue(fullDraft({ details: { jobs: Array.from({ length: 11 }, (_, i) => `직업${i}`) } }))?.tab, "details");
     assert.equal(issue(fullDraft({ details: { likeTags: ["가".repeat(21)] } }))?.tab, "details");
+  });
+
+  it("시작 설정의 날짜·장소는 각 50자, 넘으면 시작 상황 탭 문제다", () => {
+    const scenario = fullDraft().scenarios[0];
+    assert.equal(checkDraft(fullDraft({ scenarios: [{ ...scenario, date: "가".repeat(50), location: "나".repeat(50) }] }), { publish: true }).ok, true);
+    const problem = issue(fullDraft({ scenarios: [{ ...scenario, date: "가".repeat(51) }] }));
+    assert.equal(problem?.tab, "start");
+    assert.equal(problem?.index, 0);
   });
 
   it("이미지 코드는 캐릭터 안에서 겹치면 안 된다(대소문자 무시)", () => {
@@ -303,6 +344,8 @@ describe("이전 형식 스냅샷 되살리기 (draftFromUnknown)", () => {
     assert.deepEqual(draft.scenarios[0], {
       id: "s1",
       title: "첫 만남",
+      date: "6월",
+      location: "카페",
       situation: "카페",
       firstMessage: "어서 와",
       playGuide: "",
@@ -341,6 +384,86 @@ describe("이전 형식 스냅샷 되살리기 (draftFromUnknown)", () => {
     assert.equal(draft.description, "소개");
     assert.equal(draft.scenarios.length, 1);
     assert.equal(draftFromUnknown(null).scenarios[0].title, "기본 설정");
+  });
+});
+
+describe("시작 설정의 날짜·장소 (scenarioStart)", () => {
+  it("시작 설정에 키가 있으면 그 값을(빈 글 포함), 없으면 상세 정보의 예전 값을 쓴다", () => {
+    assert.deepEqual(scenarioStart({ date: " 3월 ", location: "" }, { date: "예전", location: "예전 장소" }), { date: "3월", location: "" });
+    assert.deepEqual(scenarioStart({}, { date: " 6월 ", location: "카페" }), { date: "6월", location: "카페" });
+    assert.deepEqual(scenarioStart({}, null), { date: "", location: "" });
+  });
+
+  it("2026-10-30~12 형식 스냅샷(날짜·장소가 상세 정보에만 있음)은 시작 설정마다 그 값으로 채운다", () => {
+    const draft = draftFromUnknown({
+      name: "윤재",
+      details: { info: "정보", date: "3월 2일 오후", location: "회의실" },
+      scenarios: [
+        { id: "a", title: "기본", situation: "s", firstMessage: "f", playGuide: "", replySuggestions: [] },
+        { id: "b", title: "추가", situation: "s", firstMessage: "f", playGuide: "", replySuggestions: [] },
+      ],
+    });
+    assert.deepEqual(
+      draft.scenarios.map((s) => [s.id, s.date, s.location]),
+      [
+        ["a", "3월 2일 오후", "회의실"],
+        ["b", "3월 2일 오후", "회의실"],
+      ],
+    );
+    // 상세 정보의 예전 키는 지우지 않는다.
+    assert.equal(draft.details.date, "3월 2일 오후");
+  });
+
+  it("새 형식 스냅샷은 시작 설정마다 다른 값과 비워 둔 칸을 그대로 둔다", () => {
+    const draft = draftFromUnknown({
+      details: { date: "예전" },
+      scenarios: [
+        { id: "a", title: "기본", date: "밤", location: "옥상", situation: "s", firstMessage: "f", playGuide: "", replySuggestions: [] },
+        { id: "b", title: "추가", date: "", location: "", situation: "s", firstMessage: "f", playGuide: "", replySuggestions: [] },
+      ],
+    });
+    assert.deepEqual(
+      draft.scenarios.map((s) => [s.date, s.location]),
+      [
+        ["밤", "옥상"],
+        ["", ""],
+      ],
+    );
+  });
+
+  it("저장된 캐릭터는 시작 설정에 저장된 날짜·장소를 쓴다", () => {
+    const draft = draftFromCharacter({
+      name: "윤재",
+      description: "소개",
+      systemTemplate: "default",
+      systemPrompt: "설정",
+      details: { date: "기본 날짜", location: "기본 장소" },
+      images: [],
+      scenarios: [
+        { id: "a", title: "기본", situation: "s", firstMessage: "f", date: "기본 날짜", location: "기본 장소", playGuide: "", replySuggestions: [] },
+        { id: "b", title: "추가", situation: "s", firstMessage: "f", date: "", location: "다른 장소", playGuide: "", replySuggestions: [] },
+      ],
+      keywordBooks: [],
+      categoryId: "romance",
+      visibility: "public",
+      isAdult: false,
+      recommendedModel: null,
+      chatSettings: {},
+      isExclusive: false,
+      tags: [],
+    });
+    assert.deepEqual(
+      draft.scenarios.map((s) => [s.date, s.location]),
+      [
+        ["기본 날짜", "기본 장소"],
+        ["", "다른 장소"],
+      ],
+    );
+  });
+
+  it("날짜·장소만 적은 추가 시작 설정은 빈 설정이 아니다", () => {
+    assert.equal(isEmptyScenario(emptyScenario()), true);
+    assert.equal(isEmptyScenario({ ...emptyScenario(), date: "밤" }), false);
   });
 });
 
@@ -398,6 +521,21 @@ describe("기존 캐릭터를 편집 초안으로 (draftFromCharacter)", () => {
     isExclusive: false,
   };
 
+  it("로판 전환은 카테고리로만 정해진 관계 장르를 태그로 보존하고 기존 태그를 중복 추가하지 않는다", () => {
+    assert.deepEqual(rofanTags("gl", ["계약결혼"]), ["GL", "계약결혼"]);
+    assert.deepEqual(rofanTags("bl", ["HL"]), ["BL", "HL"]);
+    assert.deepEqual(rofanTags("bl", ["bl", "로판"]), ["bl", "로판"]);
+    assert.deepEqual(rofanTags("fantasy", ["로판"]), ["로판"]);
+  });
+
+  it("표지 수정 초안을 불러올 때 코드가 없던 에셋의 새 코드를 비교 기준에도 쓴다", () => {
+    const images = [{ id: "m", url: "/files/main.png", emotion: "표지" }, { id: "e", url: "/files/e.png", emotion: "평온" }];
+    const source = { ...saved, tags: [], images };
+    const draft = { ...draftFromCharacter(source), coverImage: "/files/other.png" };
+    const live = draftFromCharacter(source, draft.images);
+    assert.deepEqual(changedFields(live, { ...draft, scenarios: live.scenarios }), ["coverImage"]);
+  });
+
   it("예전 관계 장르 태그는 태그가 이미 10개여도 잘라 내지 않는다 (저장 검사가 하나를 지우게 한다)", () => {
     const tags = Array.from({ length: 10 }, (_, i) => `태그${i}`);
     const hl = draftFromCharacter({ ...saved, tags, pairing: "hl" });
@@ -419,5 +557,48 @@ describe("기존 캐릭터를 편집 초안으로 (draftFromCharacter)", () => {
     assert.deepEqual(old.chatSettings.modelConfig, { mode: "bulk", outputLevel: 3, thinkingLevel: "low", models: [] });
     const plain = draftFromCharacter({ ...saved, tags: [] });
     assert.deepEqual(plain.chatSettings.modelConfig, { mode: "bulk", outputLevel: 1, thinkingLevel: "low", models: [] });
+  });
+});
+
+describe("한 줄 소개·썸네일 (2026-12)", () => {
+  it("한 줄 소개는 앞뒤 빈칸을 빼고 줄바꿈·연속 빈칸을 한 칸으로 줄이며, 한도를 넘으면 그 칸 문제로 알린다", () => {
+    const checked = checkDraft({ ...fullDraft(), tagline: "  계약 결혼\n\n3년 차,   남편이  " }, { publish: false });
+    assert.ok(checked.ok);
+    assert.equal(checked.ok && checked.data.tagline, "계약 결혼 3년 차, 남편이");
+    const tooLong = issue({ ...fullDraft(), tagline: "가".repeat(CHARACTER_TAGLINE_MAX + 1) });
+    assert.equal(tooLong?.field, "tagline");
+    assert.equal(tooLong?.tab, "profile");
+  });
+
+  it("비공개 에셋과 같은 파일로 썸네일을 지정하면 저장하지 않는다", () => {
+    const hidden = { id: "h", url: "/files/hidden.png", emotion: "놀람", hidden: true };
+    assert.equal(issue(fullDraft({ images: [...fullDraft().images, hidden], coverImage: hidden.url }))?.field, "coverImage");
+  });
+
+  it("썸네일은 비우거나 허용된 이미지 주소만 받는다", () => {
+    for (const coverImage of ["", "/files/u/me/cover.png", "https://cdn.example/cover.webp"]) {
+      assert.ok(checkDraft({ ...fullDraft(), coverImage }, { publish: false }).ok, coverImage);
+    }
+    const bad = issue({ ...fullDraft(), coverImage: "javascript:alert(1)" });
+    assert.equal(bad?.field, "coverImage");
+    assert.equal(bad?.tab, "profile");
+  });
+
+  it("예전 초안·캐릭터에는 두 칸이 없어도 빈 글로 채운다", () => {
+    assert.equal(emptyDraft().tagline, "");
+    assert.equal(emptyDraft().coverImage, "");
+    const legacy: Record<string, unknown> = { ...fullDraft() };
+    delete legacy.tagline;
+    delete legacy.coverImage;
+    const checked = checkDraft(legacy, { publish: false });
+    assert.ok(checked.ok);
+    assert.equal(checked.ok && checked.data.tagline, "");
+    assert.equal(checked.ok && checked.data.coverImage, "");
+  });
+
+  it("수정 등록의 바뀐 항목에 한 줄 소개·썸네일이 업데이트 항목 순서로 들어간다", () => {
+    const before = fullDraft();
+    const after = fullDraft({ tagline: "새 한 줄", coverImage: "/files/u/me/cover.png", description: "새 소개" });
+    assert.deepEqual(changedFields(before, after), ["tagline", "description", "coverImage"]);
   });
 });

@@ -4,9 +4,11 @@ import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, storageDeletions, user } from "@/db/schema";
+import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, siteEvents, siteEventRevisions, storageDeletions, user } from "@/db/schema";
 import { WITHDRAWAL_GRACE_DAYS } from "@/lib/config";
+import { characterFileUrls } from "./character-files";
 import {
+  draftFileUrls,
   droppedUrls,
   purgeStorageDeletions,
   queueRoomFiles,
@@ -128,6 +130,17 @@ describe("대기열 쌓기", () => {
 });
 
 describe("정기 작업 파일 삭제", () => {
+  test("관리자 이벤트와 이전 판에서 사용하는 그림을 보존한다", async () => {
+    const current = upload("u/editor/current.jpg");
+    const old = upload("u/editor/previous.jpg");
+    await db.insert(siteEvents).values({ slug: "winter", data: { image: { src: current } } });
+    await db.insert(siteEventRevisions).values({ slug: "winter", data: { image: { src: old } } });
+    await queueStorageDeletion(db, [current, old]);
+    await purgeStorageDeletions();
+    assert.ok(bucket.has("u/editor/current.jpg"));
+    assert.ok(bucket.has("u/editor/previous.jpg"));
+  });
+
   test("다른 행이 아직 쓰는 파일은 남기고 대기열에서만 빼며, 쓰는 곳이 없는 파일만 지운다", async () => {
     const me = await makeUser();
     const shared = upload(`u/${me}/shared.png`);
@@ -159,6 +172,29 @@ describe("정기 작업 파일 삭제", () => {
       [`gen/${me}/album.webp`, ...["banner", "deleted", "draft", "post", "profile", "shared"].map((n) => `u/${me}/${n}.png`)].sort(),
     );
     assert.deepEqual(await queued(), [], "남긴 파일도 대기열에서 뺀다(쓰는 행이 주소를 놓을 때 다시 쌓인다)");
+  });
+
+  test("목록 썸네일은 캐릭터·편집 초안이 쓰는 동안 남기고, 아무도 쓰지 않으면 지운다", async () => {
+    const me = await makeUser();
+    const cover = upload(`u/${me}/cover.png`);
+    const draftCover = upload(`u/${me}/draft-cover.png`);
+    const dropped = upload(`u/${me}/old-cover.png`);
+    const id = await makeCharacter(me, [upload(`u/${me}/face.png`)]);
+    await db.update(characters).set({ coverImage: cover }).where(eq(characters.id, id));
+    await db.insert(characterDrafts).values({ userId: me, data: { name: "초안", images: [], coverImage: draftCover } });
+
+    await queueStorageDeletion(db, [cover, draftCover, dropped]);
+    assert.deepEqual(await purgeStorageDeletions(), { removed: 1, kept: 2, failed: 0 });
+    assert.ok(bucket.has(`u/${me}/cover.png`) && bucket.has(`u/${me}/draft-cover.png`));
+    assert.ok(!bucket.has(`u/${me}/old-cover.png`));
+  });
+
+  test("캐릭터·초안의 파일 주소에 썸네일을 함께 넣는다", () => {
+    const images = [{ url: "a" }, { url: "b" }];
+    assert.deepEqual(characterFileUrls({ images, coverImage: "c" }), ["a", "b", "c"]);
+    assert.deepEqual(characterFileUrls({ images, coverImage: "" }), ["a", "b"]);
+    assert.deepEqual(draftFileUrls({ images: [{ id: "x", url: "a", emotion: "" }], cover: "c" }), ["a", "c"]);
+    assert.deepEqual(draftFileUrls({ images: null, cover: null }), []);
   });
 
   test("장면 이미지·음성은 그 사용자 대화방(분기한 방 포함)이 쓰는 동안 남기고, 방을 지우면 지운다", async () => {
@@ -235,6 +271,7 @@ describe("탈퇴 계정", () => {
     const reader = await makeUser();
     // 다른 이용자의 대화방이 걸려 설정을 비워 남기는 캐릭터와 계정과 함께 지워지는 캐릭터
     const kept = await makeCharacter(leaving, [upload(`u/${leaving}/cover.png`)]);
+    await db.update(characters).set({ coverImage: upload(`u/${leaving}/thumbnail.webp`) }).where(eq(characters.id, kept));
     await makeRoom(reader, kept);
     const own = await makeCharacter(leaving, [upload(`gen/${leaving}/own.webp`)]);
     const ownRoom = await makeRoom(leaving, own);
@@ -251,7 +288,7 @@ describe("탈퇴 계정", () => {
     assert.deepEqual(await queued(), [`gen/${leaving}/`, `tts/${ownRoom}/`, `u/${leaving}/`]);
     assert.deepEqual((await db.select({ images: characters.images }).from(characters).where(eq(characters.id, kept)))[0].images, []);
 
-    assert.deepEqual(await purgeStorageDeletions(), { removed: 123, kept: 1, failed: 0 });
+    assert.deepEqual(await purgeStorageDeletions(), { removed: 124, kept: 1, failed: 0 });
     assert.deepEqual([...bucket].sort(), [`u/${leaving}/banner.png`, ...untouched.map((u) => u.slice(url("").length))].sort());
     assert.deepEqual(await queued(), []);
   });

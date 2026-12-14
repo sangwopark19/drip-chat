@@ -1,12 +1,15 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { BadgeCheck, Clock, Crown, Gem, Link2, Sparkles } from "lucide-react";
+import { BadgeCheck, Check, ChevronRight, Clock, Crown, Gem } from "lucide-react";
 import { GradeBadge, UserBadge } from "@/components/badges/user-badge";
-import { CharacterCard, CharacterCardSkeleton } from "@/components/character/character-card";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { LinkTabs } from "@/components/creator/link-tabs";
 import { ShareButton } from "@/components/creator/share-button";
+import { EmptyState } from "@/components/discover/section";
+import { CoverGrid } from "@/components/discover/tab-board";
+import { CARD, CoverCard } from "@/components/home/home-sections";
+import { Section } from "@/components/me/section";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,6 +35,8 @@ import {
   nextGrade,
   refreshCreatorGrade,
 } from "@/lib/creator";
+import { CLOSED_BETA_COHORT, hasFoundingRateBonus } from "@/lib/creator-rates";
+import { homeSerif } from "@/lib/fonts";
 import { FOUNDING_ACTIVITY_DAYS, FOUNDING_LABEL, FOUNDING_REST_AFTER } from "@/lib/founding";
 import { compactNumber } from "@/lib/format";
 import { listCharacters } from "@/lib/queries/characters";
@@ -39,6 +44,7 @@ import { getFanStats, getFoundingInfo, IP_TRACK_GOALS, listIpTrackProgress, list
 import { ensureReferralCode } from "@/lib/queries/wallet";
 import { gradeView } from "@/lib/queries/social";
 import { getCurrentUser } from "@/lib/session";
+import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "제작자 클럽" };
 
@@ -47,12 +53,20 @@ type Tab = (typeof TABS)[number];
 
 const percent = (rate: number) => `${Math.round(rate * 1000) / 10}%`;
 
+/*
+ * 제작자 클럽. 수익 화면(me/earnings)과 같은 배치·흰 카드 결이다:
+ * 휴대폰은 내 등급 → 내용 한 줄, 1024px 이상은 왼쪽에 내용(베타 제작자·팬 유입·IP 트랙·등급표), 오른쪽에 내 등급 카드를 따라오게 고정한다.
+ * 등급 이름·숫자·섹션 제목은 명조(font-serif, homeSerif.variable)로 세운다.
+ * 왼쪽 칸은 1024~1280px에서 좁아지므로 칸 안 부품(등급표·IP 트랙)은 화면 폭이 아니라 카드 폭(@container)으로 나눈다.
+ */
 export default function CreatorClubPage({ searchParams }: PageProps<"/creator-club">) {
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6")}>
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold">제작자 클럽</h1>
-        <p className="text-sm text-muted-foreground">캐릭터를 만들고 사랑받을수록 등급이 오르고, 대화 수익 배분율도 함께 올라가요.</p>
+        <h1 className="text-xl font-bold tracking-tight lg:text-[26px]">제작자 클럽</h1>
+        <p className="text-xs leading-relaxed text-muted-foreground lg:text-sm">
+          캐릭터를 만들고 사랑받을수록 등급이 오르고, 대화 수익 배분율도 함께 올라가요.
+        </p>
       </div>
       <Suspense fallback={<ClubSkeleton />}>
         <ClubContent searchParams={searchParams} />
@@ -79,39 +93,59 @@ async function ClubContent({ searchParams }: { searchParams: PageProps<"/creator
   );
 }
 
-function ClubTab({ viewerId }: { viewerId: string | null }) {
+const GRID = "grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-8";
+/** 내 등급: 휴대폰은 맨 위, 넓은 화면은 오른쪽 칸에 머리 아래로 따라온다 */
+const ASIDE = "lg:sticky lg:top-[calc(var(--header-height)+1.5rem)] lg:col-start-2 lg:row-start-1";
+const MAIN = "flex min-w-0 flex-col gap-5 lg:col-start-1 lg:row-start-1";
+
+async function ClubTab({ viewerId }: { viewerId: string | null }) {
+  const grade = viewerId ? await refreshCreatorGrade(viewerId) : null;
   return (
-    <div className="flex flex-col gap-5">
-      {viewerId ? (
-        <>
-          <MyGradeCard userId={viewerId} />
-          <FoundingCard userId={viewerId} />
-          <FanLinkCard userId={viewerId} />
-          <IpTrackCard userId={viewerId} />
-        </>
-      ) : (
-        <section className="flex flex-col items-start gap-3 rounded-2xl border border-border/70 bg-card p-5">
-          <p className="font-semibold">로그인하고 내 제작자 등급을 확인해 보세요</p>
-          <Button asChild className="bg-brand rounded-full px-5 text-white">
-            <Link href="/login?next=/creator-club">로그인</Link>
-          </Button>
-        </section>
-      )}
-      <GradeTable />
-      <p className="flex items-start gap-2 rounded-xl bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
-        <Clock className="mt-0.5 size-3.5 shrink-0" />
-        등급은 매일 오전 9시(한국 시간)에 전날까지의 기록으로 갱신되고, 이 화면을 열 때도 다시 확인해요. 한 번 오른 등급은 내려가지 않아요.
-        오리지널 제작자는 운영팀이 따로 선정해요. 배분율을 낮추는 변경은 60일 전에 알리고 6개월 동안 미뤄 적용해요.
-      </p>
+    <div className={GRID}>
+      <div className={ASIDE}>{viewerId && grade ? <MyGradeCard userId={viewerId} grade={grade} /> : <LoginCard />}</div>
+      <div className={MAIN}>
+        {viewerId && (
+          <>
+            <FoundingCard userId={viewerId} />
+            <FanLinkCard userId={viewerId} />
+            <IpTrackCard userId={viewerId} />
+          </>
+        )}
+        <GradeTable current={grade} />
+        <p className="flex items-start gap-2 px-1 text-xs leading-relaxed text-muted-foreground">
+          <Clock aria-hidden className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            등급은 매일 오전 9시(한국 시간)에 전날까지의 기록으로 갱신되고, 이 화면을 열 때도 다시 확인해요. 한 번 오른 등급은 내려가지 않아요.
+            오리지널 제작자는 운영팀이 따로 선정해요. 배분율을 낮추는 변경은 60일 전에 알리고 6개월 동안 미뤄 적용해요.
+          </span>
+        </p>
+      </div>
     </div>
   );
 }
 
-async function MyGradeCard({ userId }: { userId: string }) {
-  const grade = await refreshCreatorGrade(userId);
+const CARD_HEAD = "flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground";
+
+function LoginCard() {
+  return (
+    <section aria-label="나의 등급" className={cn("flex flex-col gap-4 rounded-3xl p-5 lg:p-6", CARD)}>
+      <p className={CARD_HEAD}>
+        <Crown aria-hidden className="size-4 text-amber-400" />
+        나의 등급
+      </p>
+      <p className="font-serif text-lg font-bold leading-snug tracking-tight">로그인하고 내 제작자 등급을 확인해 보세요</p>
+      <Button asChild className="bg-brand h-10 rounded-xl font-semibold text-white">
+        <Link href="/login?next=/creator-club">로그인</Link>
+      </Button>
+    </section>
+  );
+}
+
+async function MyGradeCard({ userId, grade }: { userId: string; grade: string }) {
   const stats = await creatorStats(userId);
   const info = gradeInfo(grade);
   const next = nextGrade(grade);
+  const none = info.id === "none";
   const metrics = next
     ? [
         { label: "공개 캐릭터", value: stats.characters, goal: next.characters, unit: "개" },
@@ -121,109 +155,150 @@ async function MyGradeCard({ userId }: { userId: string }) {
     : [];
 
   return (
-    <section className="bg-brand relative overflow-hidden rounded-3xl p-5 text-white shadow-xl shadow-primary/15 sm:p-7">
-      <div aria-hidden className="absolute -right-10 -top-16 size-56 rounded-full bg-white/10 blur-2xl" />
-      <div className="relative flex flex-col gap-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div className="flex flex-col gap-1">
-            <p className="text-sm font-medium text-white/80">나의 등급</p>
-            <p className="flex items-center gap-2 text-3xl font-extrabold tracking-tight">
-              <Crown className="size-7" />
-              {info.id === "none" ? "아직 등급이 없어요" : info.label}
-            </p>
-            <p className="text-xs text-white/80">
-              {info.id === "none" ? `캐릭터를 하나 공개하면 ${CREATOR_GRADES[1].label} 등급이 돼요.` : `대화 수익 배분율 ${percent(info.rate)}`}
-            </p>
-          </div>
-          <Button asChild variant="secondary" className="rounded-full bg-white/15 px-4 text-white hover:bg-white/25">
+    <section aria-label="나의 등급" className={cn("flex flex-col gap-5 rounded-3xl p-5 lg:p-6", CARD)}>
+      <div className="flex flex-col gap-1">
+        <div className="flex items-center justify-between gap-3">
+          <p className={CARD_HEAD}>
+            <Crown aria-hidden className="size-4 text-amber-400" />
+            나의 등급
+          </p>
+          <Button asChild variant="outline" size="sm" className="shrink-0 rounded-full px-3.5">
             <Link href="/me/earnings">수익 보기</Link>
           </Button>
         </div>
-        {next ? (
-          <div className="flex flex-col gap-3 rounded-2xl bg-black/15 p-4">
-            <p className="text-sm font-semibold">{next.label} 등급까지</p>
-            {metrics.map((m) => {
-              const done = m.value >= m.goal;
-              return (
-                <div key={m.label} className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-white/85">{m.label}</span>
-                    <span className="tabular-nums">
-                      {done ? "달성" : `${m.value.toLocaleString()} / ${m.goal.toLocaleString()}${m.unit}`}
-                    </span>
-                  </div>
-                  <Progress
-                    value={m.goal === 0 ? 100 : Math.min(100, (m.value / m.goal) * 100)}
-                    className="h-1.5 bg-white/20 [&>[data-slot=progress-indicator]]:bg-white"
-                    aria-label={`${m.label} 진행률`}
-                  />
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="rounded-2xl bg-black/15 p-4 text-sm">
-            {info.id === "official" ? "오리지널 제작자로 활동 중이에요." : "최고 등급에 도달했어요. 멋진 활동 고마워요!"}
-          </p>
-        )}
+        <p className={cn("font-serif font-bold leading-tight tracking-tight", none ? "text-2xl" : "text-[34px] lg:text-[40px]")}>
+          {none ? "아직 등급이 없어요" : info.label}
+        </p>
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {none ? (
+            `캐릭터를 하나 공개하면 ${CREATOR_GRADES[1].label} 등급이 돼요.`
+          ) : (
+            <>
+              대화 수익 배분율 <span className="font-semibold text-primary">{percent(info.rate)}</span>
+            </>
+          )}
+        </p>
       </div>
+      {next ? (
+        <div className="flex flex-col gap-3.5 border-t border-border/60 pt-4">
+          <p className="text-sm font-semibold">{next.label} 등급까지</p>
+          {metrics.map((m) => {
+            const done = m.value >= m.goal;
+            return (
+              <div key={m.label} className="flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-muted-foreground">{m.label}</span>
+                  {done ? (
+                    <span className="flex items-center gap-0.5 font-semibold text-primary">
+                      <Check aria-hidden className="size-3.5" />
+                      달성
+                    </span>
+                  ) : (
+                    <span className="tabular-nums">
+                      <span className="font-semibold">{m.value.toLocaleString()}</span>
+                      <span className="text-muted-foreground">
+                        {" "}
+                        / {m.goal.toLocaleString()}
+                        {m.unit}
+                      </span>
+                    </span>
+                  )}
+                </div>
+                <Progress
+                  value={m.goal === 0 ? 100 : Math.min(100, (m.value / m.goal) * 100)}
+                  className="h-1.5"
+                  aria-label={`${m.label} 진행률`}
+                />
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="rounded-2xl bg-muted/50 p-4 text-sm">
+          {info.id === "official" ? "오리지널 제작자로 활동 중이에요." : "최고 등급에 도달했어요. 멋진 활동 고마워요!"}
+        </p>
+      )}
+      <a href="#grades" className="-mt-1 flex items-center justify-center text-xs text-muted-foreground hover:text-foreground">
+        등급별 조건과 혜택 <ChevronRight aria-hidden className="size-3.5" />
+      </a>
     </section>
   );
 }
+
+const STATUS_STYLE: Record<string, string> = {
+  active: "bg-emerald-500/10 text-emerald-400",
+  resting: "bg-muted text-muted-foreground",
+  revoked: "bg-destructive/10 text-destructive",
+};
 
 /** 베타 제작자(코드 이름 founding) 상태와 유지 조건 (lib/founding.ts). 대상이 아니면 그리지 않는다 */
 async function FoundingCard({ userId }: { userId: string }) {
   const info = await getFoundingInfo(userId);
   if (!info) return null;
-  const active = info.status === "active";
+  const closedBeta = info.cohort === CLOSED_BETA_COHORT;
+  const bonus = hasFoundingRateBonus(info.status, info.cohort);
   return (
-    <section className="flex flex-col gap-2 rounded-2xl border border-sky-500/30 bg-sky-500/[0.06] p-5">
-      <p className="flex items-center gap-2 font-semibold">
-        <Gem className="size-4 text-sky-300" />
-        {FOUNDING_NAME}
-        {info.cohort ? ` ${info.cohort}기` : ""} · {FOUNDING_LABEL[info.status]}
-      </p>
+    <section className={cn("flex flex-col gap-2 rounded-3xl p-4 sm:p-6", CARD)}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h2 className="flex items-center gap-1.5 font-serif text-base font-bold tracking-tight lg:text-lg">
+          <Gem aria-hidden className="size-4 text-sky-400" />
+          {FOUNDING_NAME}
+          {info.cohort ? ` ${info.cohort}기` : ""}
+        </h2>
+        <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", STATUS_STYLE[info.status] ?? STATUS_STYLE.resting)}>
+          {FOUNDING_LABEL[info.status]}
+        </span>
+      </div>
       {info.status === "revoked" ? (
-        <p className="text-sm text-muted-foreground">운영 정책 위반으로 {FOUNDING_NAME} 혜택이 끝났어요.</p>
+        <p className="text-[13px] leading-relaxed text-muted-foreground">운영 정책 위반으로 {FOUNDING_NAME} 혜택이 끝났어요.</p>
       ) : (
         <>
-          <p className="text-sm text-muted-foreground">
-            {active
+          <p className="text-sm leading-relaxed">
+            {bonus
               ? `일반·아른 온리 작품 모두 배분율 ${percent(FOUNDING_BONUS_RATE)}p 가산, ${FOUNDING_NAME} 배지를 서비스 운영 기간 동안 받아요.`
               : "혜택이 잠시 멈춰 있어요. 공개 캐릭터를 업데이트하거나 신작을 공개하면 다음 달 1일에 자동으로 다시 시작해요."}
           </p>
-          <p className="text-xs text-muted-foreground">
-            유지 조건: 매월 1일, 최근 {FOUNDING_ACTIVITY_DAYS}일 안에 전체 공개 캐릭터 수정 등록 또는 신작 공개 1회 이상 ·{" "}
-            {info.activeRecently
-              ? "지금 조건을 채우고 있어요"
-              : `지금은 조건을 채우지 못했어요(연속 ${info.missMonths}개월, ${FOUNDING_REST_AFTER}개월이면 휴식 중)`}
-          </p>
+          {closedBeta ? (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              클로즈베타 제작자는 유지 조건이 없어요. 작품 업데이트를 쉬어도 기존 작품과 앞으로 공개할 작품 모두 계속 받아요.
+            </p>
+          ) : (
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              유지 조건: 매월 1일, 최근 {FOUNDING_ACTIVITY_DAYS}일 안에 전체 공개 캐릭터 수정 등록 또는 신작 공개 1회 이상 ·{" "}
+              {info.activeRecently
+                ? "지금 조건을 채우고 있어요"
+                : `지금은 조건을 채우지 못했어요(연속 ${info.missMonths}개월, ${FOUNDING_REST_AFTER}개월이면 휴식 중)`}
+            </p>
+          )}
         </>
       )}
     </section>
   );
 }
 
-/** 팬 유입 링크: 내 초대 링크로 가입한 사람이 결제하면 첫 결제부터 6개월 동안 결제액의 5%를 스타로 받는다 (lib/referrals.ts) */
+/** 팬 유입 링크: 내 초대 링크로 가입한 사람이 결제하면 첫 결제부터 6개월 동안 결제액의 5%를 플로린으로 받는다 (lib/referrals.ts) */
 async function FanLinkCard({ userId }: { userId: string }) {
   const [code, stats] = await Promise.all([ensureReferralCode(userId), getFanStats(userId)]);
+  const cells = [
+    { label: "가입", value: `${stats.joined.toLocaleString()}명` },
+    { label: "보상 기간 중", value: `${stats.active.toLocaleString()}명` },
+    { label: "이번 달 팬 유입", value: `${stats.monthStars.toLocaleString()}${STAR_NAME}` },
+  ];
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="flex items-center gap-2 font-semibold">
-          <Link2 className="size-4 text-primary" /> 팬 유입 링크
-        </p>
-        <ShareButton path={`/invite/${code}`} title="아른 초대" text="내 캐릭터를 만나러 와 주세요" />
-      </div>
-      <p className="text-sm text-muted-foreground">
-        이 링크로 가입한 팬이 결제하면 첫 결제부터 {FAN_REWARD_MONTHS}개월 동안 결제액의 {Math.round(FAN_REWARD_RATE * 100)}%를 {STAR_NAME}으로
-        드려요(제작자 등급이 있을 때). 친구 초대 보상도 함께 받아요.
-      </p>
-      <p className="text-xs text-muted-foreground tabular-nums">
-        가입 {stats.joined.toLocaleString()}명 · 보상 기간 중 {stats.active.toLocaleString()}명 · 이번 달 팬 유입 {stats.monthStars.toLocaleString()}
-        {STAR_NAME}
-      </p>
-    </section>
+    <Section
+      title="팬 유입 링크"
+      description={`이 링크로 가입한 팬이 결제하면 첫 결제부터 ${FAN_REWARD_MONTHS}개월 동안 결제액의 ${Math.round(FAN_REWARD_RATE * 100)}%를 ${STAR_NAME}으로 드려요(제작자 등급이 있을 때). 친구 초대 보상도 함께 받아요.`}
+      action={<ShareButton path={`/invite/${code}`} title="아른 초대" text="내 캐릭터를 만나러 와 주세요" className="h-9 shrink-0" />}
+    >
+      <dl className="grid grid-cols-3 divide-x divide-border/60 border-y border-border/60 py-3">
+        {cells.map((c) => (
+          <div key={c.label} className="flex flex-col-reverse items-center gap-0.5 px-1 text-center">
+            <dt className="text-[11px] text-muted-foreground">{c.label}</dt>
+            <dd className="font-serif text-base font-bold tabular-nums">{c.value}</dd>
+          </div>
+        ))}
+      </dl>
+    </Section>
   );
 }
 
@@ -237,35 +312,29 @@ async function IpTrackCard({ userId }: { userId: string }) {
     { key: "monthChatUsers", label: "이번 달 대화한 사람", goal: IP_TRACK_GOALS.chatUsers, unit: "명" },
   ] as const;
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-5">
-      <div className="flex flex-col gap-1">
-        <p className="flex items-center gap-2 font-semibold">
-          <Sparkles className="size-4 text-amber-300" /> IP 사업화 트랙 진행도
-        </p>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          세 조건을 3개월 연속 모두 채우고 최근 6개월 제재가 없는 창작 캐릭터(2차 창작·실존 인물 제외)는 분기마다 굿즈 사업화를 검토해요. 저작권은
-          제작자에게 있어요.
-        </p>
-      </div>
-      <ul className="flex flex-col divide-y">
+    <Section
+      title="IP 사업화 트랙 진행도"
+      description="세 조건을 3개월 연속 모두 채우고 최근 6개월 제재가 없는 창작 캐릭터(2차 창작·실존 인물 제외)는 분기마다 굿즈 사업화를 검토해요. 저작권은 제작자에게 있어요."
+    >
+      <ul className="@container flex flex-col divide-y divide-border/60 border-t border-border/60">
         {items.slice(0, 10).map((c) => (
-          <li key={c.id} className="flex flex-col gap-2 py-3">
-            <Link href={`/character/${c.id}`} className="truncate text-sm font-medium hover:underline">
+          <li key={c.id} className="flex flex-col gap-2.5 py-3.5 last:pb-0">
+            <Link href={`/character/${c.id}`} className="w-fit max-w-full truncate font-serif text-sm font-bold hover:text-primary">
               {c.name}
             </Link>
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid gap-2.5 @[30rem]:grid-cols-3 @[30rem]:gap-4">
               {goals.map((g) => {
                 const value = c[g.key];
                 return (
                   <div key={g.key} className="flex flex-col gap-1">
-                    <div className="flex justify-between text-[11px] text-muted-foreground tabular-nums">
+                    <div className="flex justify-between gap-2 text-[11px] text-muted-foreground tabular-nums">
                       <span>{g.label}</span>
                       <span>
-                        {compactNumber(value)} / {compactNumber(g.goal)}
+                        <span className="font-semibold text-foreground">{compactNumber(value)}</span> / {compactNumber(g.goal)}
                         {g.unit}
                       </span>
                     </div>
-                    <Progress value={Math.min(100, (value / g.goal) * 100)} className="h-1.5" aria-label={`${g.label} 진행률`} />
+                    <Progress value={Math.min(100, (value / g.goal) * 100)} className="h-1.5" aria-label={`${c.name} ${g.label} 진행률`} />
                   </div>
                 );
               })}
@@ -273,78 +342,122 @@ async function IpTrackCard({ userId }: { userId: string }) {
           </li>
         ))}
       </ul>
-    </section>
+    </Section>
   );
 }
 
-function GradeTable() {
+type Grade = (typeof CREATOR_GRADES)[number];
+
+/**
+ * 등급별 조건과 배분율. 카드 폭이 넉넉하면 표로, 좁으면(휴대폰) 등급마다 같은 항목을 적은 카드로 보여 준다.
+ * 로그인했으면 지금 내 등급 줄을 옅게 칠한다.
+ */
+function GradeTable({ current }: { current: string | null }) {
   const grades = CREATOR_GRADES.filter((g) => g.id !== "none");
+  const condition = (g: Grade) =>
+    g.id === "official" ? "운영팀 지정" : `공개 캐릭터 ${g.characters.toLocaleString()}개 · 유료 대화 ${compactNumber(g.paidChats)}회 · 팔로워 ${compactNumber(g.followers)}명`;
+  const groups = (g: Grade) => [
+    { label: "일반 작품", base: g.rate, tone: "" },
+    { label: "아른 온리 작품", base: g.rate + EXCLUSIVE_BONUS_RATE, tone: "text-amber-400" },
+  ];
   return (
-    <section className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-5 sm:p-6">
-      <div className="flex flex-col gap-1">
-        <h2 className="text-base font-semibold">등급별 조건과 혜택</h2>
-        <p className="text-sm text-muted-foreground">
-          세 가지 조건을 모두 채우면 다음 등급으로 올라가요. 배분율은 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 {POINT_NAME}에 적용돼요.
-          적립한 {STAR_NAME}은 {POINT_NAME}으로 1:1 교환하거나, 1{STAR_NAME} = {STAR_WON}원으로 현금 정산할 수 있어요.
-        </p>
-      </div>
-      <div className="-mx-5 overflow-x-auto px-5 sm:mx-0 sm:px-0">
-        <table className="w-full min-w-[42rem] text-sm">
+    <Section
+      id="grades"
+      title="등급별 조건과 혜택"
+      description={`세 가지 조건을 모두 채우면 다음 등급으로 올라가요. 배분율은 다른 사용자가 내 캐릭터와 대화하며 쓴 충전 ${POINT_NAME}에 적용돼요. 적립한 ${STAR_NAME}은 ${POINT_NAME}으로 1:1 교환하거나, 1${STAR_NAME} = ${STAR_WON}원으로 현금 정산할 수 있어요.`}
+    >
+      <div className="@container">
+        <table className="hidden w-full text-[13px] @[34rem]:table">
           <thead>
             <tr className="text-left text-xs text-muted-foreground">
-              <th rowSpan={2} className="border-b py-2 pr-3 align-bottom font-medium">
+              <th rowSpan={2} className="border-b border-border/60 py-2 pr-2 align-bottom font-medium">
                 등급
               </th>
-              <th rowSpan={2} className="border-b py-2 pr-3 align-bottom font-medium">
+              <th rowSpan={2} className="border-b border-border/60 py-2 pr-2 align-bottom font-medium">
                 공개 캐릭터
               </th>
-              <th rowSpan={2} className="border-b py-2 pr-3 align-bottom font-medium">
+              <th rowSpan={2} className="border-b border-border/60 py-2 pr-2 align-bottom font-medium">
                 유료 대화
               </th>
-              <th rowSpan={2} className="border-b py-2 pr-3 align-bottom font-medium">
+              <th rowSpan={2} className="border-b border-border/60 py-2 pr-2 align-bottom font-medium">
                 팔로워
               </th>
-              <th colSpan={2} className="pt-2 pr-3 font-medium">
+              <th colSpan={2} className="pt-2 pr-2 font-medium">
                 일반 작품
               </th>
-              <th colSpan={2} className="pt-2 font-medium text-amber-300/80">
+              <th colSpan={2} className="pt-2 font-medium text-amber-400">
                 아른 온리 작품
               </th>
             </tr>
-            <tr className="border-b text-left text-[11px] text-muted-foreground">
-              <th className="pb-2 pr-3 font-normal">기본</th>
-              <th className="pb-2 pr-3 font-normal text-sky-300/80">{FOUNDING_NAME}</th>
-              <th className="pb-2 pr-3 font-normal">기본</th>
-              <th className="pb-2 font-normal text-sky-300/80">{FOUNDING_NAME}</th>
+            <tr className="border-b border-border/60 text-left text-[11px] text-muted-foreground">
+              <th className="pb-2 pr-2 font-normal">기본</th>
+              <th className="pb-2 pr-2 font-normal text-sky-400">{FOUNDING_NAME}</th>
+              <th className="pb-2 pr-2 font-normal">기본</th>
+              <th className="pb-2 font-normal text-sky-400">{FOUNDING_NAME}</th>
             </tr>
           </thead>
           <tbody>
             {grades.map((g) => (
-              <tr key={g.id} className="border-b border-border/60 last:border-0">
-                <td className="py-2.5 pr-3">
+              <tr
+                key={g.id}
+                aria-current={g.id === current ? "true" : undefined}
+                className={cn("border-b border-border/60 last:border-0", g.id === current && "bg-primary/[0.05]")}
+              >
+                <td className="py-2.5 pr-2 pl-1">
                   <GradeBadge grade={{ id: g.id, label: g.label }} />
                 </td>
                 {g.id === "official" ? (
-                  <td colSpan={3} className="py-2.5 pr-3 text-xs text-muted-foreground">
+                  <td colSpan={3} className="py-2.5 pr-2 text-xs text-muted-foreground">
                     운영팀 지정
                   </td>
                 ) : (
                   <>
-                    <td className="py-2.5 pr-3 tabular-nums">{g.characters.toLocaleString()}개</td>
-                    <td className="py-2.5 pr-3 tabular-nums">{compactNumber(g.paidChats)}회</td>
-                    <td className="py-2.5 pr-3 tabular-nums">{compactNumber(g.followers)}명</td>
+                    <td className="py-2.5 pr-2 tabular-nums">{g.characters.toLocaleString()}개</td>
+                    <td className="py-2.5 pr-2 tabular-nums">{compactNumber(g.paidChats)}회</td>
+                    <td className="py-2.5 pr-2 tabular-nums">{compactNumber(g.followers)}명</td>
                   </>
                 )}
-                <td className="py-2.5 pr-3 font-semibold tabular-nums">{percent(g.rate)}</td>
-                <td className="py-2.5 pr-3 tabular-nums text-sky-300">{percent(g.rate + FOUNDING_BONUS_RATE)}</td>
-                <td className="py-2.5 pr-3 tabular-nums text-amber-300">{percent(g.rate + EXCLUSIVE_BONUS_RATE)}</td>
-                <td className="py-2.5 tabular-nums text-sky-300">{percent(g.rate + EXCLUSIVE_BONUS_RATE + FOUNDING_BONUS_RATE)}</td>
+                <td className="py-2.5 pr-2 font-serif font-bold tabular-nums">{percent(g.rate)}</td>
+                <td className="py-2.5 pr-2 tabular-nums text-sky-400">{percent(g.rate + FOUNDING_BONUS_RATE)}</td>
+                <td className="py-2.5 pr-2 font-serif font-bold tabular-nums text-amber-400">{percent(g.rate + EXCLUSIVE_BONUS_RATE)}</td>
+                <td className="py-2.5 tabular-nums text-sky-400">{percent(g.rate + EXCLUSIVE_BONUS_RATE + FOUNDING_BONUS_RATE)}</td>
               </tr>
             ))}
           </tbody>
         </table>
+
+        <ul className="flex flex-col gap-2 @[34rem]:hidden">
+          {grades.map((g) => (
+            <li
+              key={g.id}
+              aria-current={g.id === current ? "true" : undefined}
+              className={cn(
+                "flex flex-col gap-2.5 rounded-2xl border border-border/60 p-3.5",
+                g.id === current && "border-primary/40 bg-primary/[0.04]",
+              )}
+            >
+              <div className="flex flex-col gap-1">
+                <GradeBadge grade={{ id: g.id, label: g.label }} className="w-fit" />
+                <p className="text-[11px] text-muted-foreground tabular-nums">{condition(g)}</p>
+              </div>
+              <dl className="grid grid-cols-2 gap-2">
+                {groups(g).map((x) => (
+                  <div key={x.label} className="flex flex-col gap-0.5 rounded-xl bg-muted/40 px-3 py-2">
+                    <dt className={cn("text-[11px] text-muted-foreground", x.tone)}>{x.label}</dt>
+                    <dd className="flex flex-wrap items-baseline gap-x-1.5 tabular-nums">
+                      <span className={cn("font-serif text-base font-bold", x.tone)}>{percent(x.base)}</span>
+                      <span className="text-[11px] text-sky-400">
+                        {FOUNDING_NAME} {percent(x.base + FOUNDING_BONUS_RATE)}
+                      </span>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </li>
+          ))}
+        </ul>
       </div>
-      <ul className="flex flex-col gap-1 text-xs leading-relaxed text-muted-foreground">
+      <ul className="mt-4 flex flex-col gap-1 border-t border-border/60 pt-4 text-xs leading-relaxed text-muted-foreground">
         <li>
           · 유료 대화는 다른 사용자가 전체 공개 중인 내 캐릭터와 대화하며 충전 {POINT_NAME}을 쓴 횟수예요. 내가 나눈 대화, 보너스 {POINT_NAME}만
           쓴 대화, 무제한 이용권처럼 {POINT_NAME}을 쓰지 않은 대화는 세지 않아요.
@@ -354,39 +467,37 @@ function GradeTable() {
           {percent(EXCLUSIVE_NEW_BONUS_RATE)}p를 더 받아요. 다른 플랫폼에 공지하라고 요구하지 않아요.
         </li>
         <li>
-          · {FOUNDING_NAME}(클로즈베타 참여 제작자와 출시 초기 선착순 제작자)는 활동 중인 동안 일반·아른 온리 작품 모두 배분율이{" "}
-          {percent(FOUNDING_BONUS_RATE)}p 더해져요.
+          · {FOUNDING_NAME}는 일반·아른 온리 작품 모두 배분율이 {percent(FOUNDING_BONUS_RATE)}p 더해져요. 클로즈베타 참여 제작자는 서비스 운영
+          기간 동안 계속, 출시 초기 선착순 제작자는 활동 중인 동안 받아요.
         </li>
         <li>
           · 후원은 후원액의 {percent(DONATION_STAR_RATE)}(베스트 등급 이상 {percent(DONATION_STAR_RATE_HIGH)})가 {STAR_NAME}으로 적립돼요.
         </li>
         <li>· 내가 만든 캐릭터와 내가 나눈 대화, 보너스·개발용 {POINT_NAME}으로 나눈 대화, 이미지에 쓴 {POINT_NAME}은 수익에서 빠져요.</li>
       </ul>
-    </section>
+    </Section>
   );
 }
 
 async function OfficialTab() {
   const viewer = await getCurrentUser();
   const creators = await listOfficialCreators(viewer);
-  if (!creators.length) {
-    return <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">아직 오리지널 제작자가 없어요.</p>;
-  }
+  if (!creators.length) return <EmptyState title="아직 오리지널 제작자가 없어요." />;
   const official = gradeView("official");
   return (
     <div className="flex flex-col gap-4">
-      <p className="flex items-start gap-2 text-sm text-muted-foreground">
-        <BadgeCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+      <p className="flex items-start gap-2 text-[13px] leading-relaxed text-muted-foreground">
+        <BadgeCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
         아른과 함께하는 오리지널 제작자예요. 정산 우대와 전담 지원을 받으며 꾸준히 작품을 선보여요.
       </p>
-      <ul className="flex flex-col gap-3">
+      <ul className="flex flex-col gap-4">
         {creators.map((c) => (
-          <li key={c.id} className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-4">
-            <Link href={`/creator/${c.id}`} className="flex min-w-0 items-center gap-3">
+          <li key={c.id} className={cn("flex flex-col gap-4 rounded-3xl p-4 sm:p-6", CARD)}>
+            <Link href={`/creator/${c.id}`} className="group flex min-w-0 items-center gap-3">
               <AvatarImg src={c.image} name={c.name} className="size-11" />
               <div className="flex min-w-0 flex-col gap-0.5">
-                <p className="flex min-w-0 items-center gap-1.5 font-semibold">
-                  <span className="truncate">{c.name}</span>
+                <p className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate font-serif text-base font-bold group-hover:text-primary">{c.name}</span>
                   <UserBadge badge={c.badge} />
                   <GradeBadge grade={official} />
                 </p>
@@ -397,9 +508,9 @@ async function OfficialTab() {
               </div>
             </Link>
             {c.characters.length > 0 && (
-              <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <div className="grid grid-cols-3 gap-x-3 gap-y-5 lg:gap-x-5">
                 {c.characters.map((ch) => (
-                  <CharacterCard key={ch.id} c={ch} />
+                  <CoverCard key={ch.id} c={ch} showCreator={false} />
                 ))}
               </div>
             )}
@@ -414,26 +525,15 @@ async function ExclusiveTab() {
   const viewer = await getCurrentUser();
   const list = await listCharacters({ viewer, exclusiveOnly: true, sort: "popular", limit: 60 });
   return (
-    <div className="flex flex-col gap-4">
-      <section className="flex flex-col gap-1.5 rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] p-4">
-        <p className="flex items-center gap-2 text-sm font-semibold">
-          <Sparkles className="size-4 text-amber-300" /> 아른 온리란?
-        </p>
-        <p className="text-xs leading-relaxed text-muted-foreground">
+    <div className="flex flex-col gap-6 lg:gap-8">
+      <Section title="아른 온리란?">
+        <p className="text-[13px] leading-relaxed text-muted-foreground">
           아른에서만 만날 수 있는 단독 공개 작품이에요. 제작자는 배분율을 {percent(EXCLUSIVE_BONUS_RATE)}p(공개 후 {EXCLUSIVE_NEW_DAYS}일은{" "}
           {percent(EXCLUSIVE_BONUS_RATE + EXCLUSIVE_NEW_BONUS_RATE)}p) 더 받고, 단독 공개를 켠 뒤{" "}
           {EXCLUSIVE_LOCK_DAYS}일 동안은 해제할 수 없어요. 캐릭터 편집의 공개 설정에서 켤 수 있어요.
         </p>
-      </section>
-      {list.length === 0 ? (
-        <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">아직 아른 온리 작품이 없어요.</p>
-      ) : (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
-          {list.map((c) => (
-            <CharacterCard key={c.id} c={c} />
-          ))}
-        </div>
-      )}
+      </Section>
+      {list.length === 0 ? <EmptyState title="아직 아른 온리 작품이 없어요." /> : <CoverGrid items={list} />}
     </div>
   );
 }
@@ -442,11 +542,12 @@ function ClubSkeleton() {
   return (
     <>
       <Skeleton className="h-10 w-72" />
-      <Skeleton className="h-64 w-full rounded-3xl" />
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => (
-          <CharacterCardSkeleton key={i} />
-        ))}
+      <div className={GRID}>
+        <Skeleton className={cn("h-72 rounded-3xl", ASIDE)} />
+        <div className={MAIN}>
+          <Skeleton className="h-36 rounded-3xl" />
+          <Skeleton className="h-80 rounded-3xl" />
+        </div>
       </div>
     </>
   );

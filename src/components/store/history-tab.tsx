@@ -23,7 +23,8 @@ export async function HistoryTab({ userId, view, filter }: { userId: string; vie
 
   return (
     <div className="flex flex-col gap-4">
-      <nav className="flex flex-wrap gap-1.5" aria-label="이용 내역 종류">
+      {/* 내역 종류·필터는 탐색 화면(filter-chips segmented)과 같은 회색 바탕 알약 묶음이다. */}
+      <nav className="scrollbar-none flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-1" aria-label="이용 내역 종류">
         {VIEWS.map((v) => (
           <Chip key={v.value} href={storeHref("history", v.value === "points" ? {} : { view: v.value })} active={current === v.value}>
             {v.label}
@@ -44,7 +45,7 @@ async function PointsView({ userId, filter }: { userId: string; filter: HistoryF
       title={`${POINT_NAME} 내역`}
       description={`쓸 때는 유효기간이 가까운 보너스 ${POINT_NAME}부터 차감돼요(이미지·후원은 충전 ${POINT_NAME}만). 만료된 보너스는 '만료'에서 볼 수 있어요.`}
     >
-      <div className="mb-3 flex flex-wrap gap-1.5">
+      <div role="group" aria-label="내역 필터" className="mb-3 flex w-fit max-w-full gap-0.5 rounded-full bg-muted p-1">
         {HISTORY_FILTERS.map((value) => (
           <Chip key={value} small href={storeHref("history", value === "all" ? {} : { f: value })} active={filter === value}>
             {FILTER_LABEL[value]}
@@ -59,7 +60,7 @@ async function PointsView({ userId, filter }: { userId: string; filter: HistoryF
 async function OrdersView({ userId }: { userId: string }) {
   const items = await getOrders(userId, 50);
   return (
-    <StoreSection title="결제 내역" description="최근 50건 · 충전과 이용권 결제를 모두 보여 드려요.">
+    <StoreSection title="결제 내역" description="최근 50건 · 충전과 이용권 결제를 모두 보여 드려요. 남은 충전분은 결제마다 환불을 신청할 수 있어요.">
       <OrderList items={items} />
     </StoreSection>
   );
@@ -81,9 +82,9 @@ function Chip({ href, active, small, children }: { href: string; active: boolean
       scroll={false}
       aria-current={active ? "page" : undefined}
       className={cn(
-        "rounded-full border border-border font-medium text-muted-foreground transition-colors hover:text-foreground",
-        small ? "px-3 py-1 text-xs" : "px-3.5 py-1.5 text-sm",
-        active && "border-primary bg-primary/10 text-primary hover:text-primary",
+        "shrink-0 rounded-full font-medium text-muted-foreground transition hover:text-foreground",
+        small ? "px-3 py-1 text-xs" : "px-3.5 py-1.5 text-[13px]",
+        active && "bg-background text-foreground shadow-sm",
       )}
     >
       {children}

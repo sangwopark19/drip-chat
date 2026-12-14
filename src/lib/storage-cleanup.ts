@@ -1,7 +1,8 @@
 import "server-only";
 import { and, asc, eq, inArray, isNotNull, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
+import { audioFiles } from "@/lib/chat/audio-files";
 import { db } from "@/db";
-import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, storageDeletions, user } from "@/db/schema";
+import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, siteEvents, siteEventRevisions, storageDeletions, user } from "@/db/schema";
 import type { Executor } from "@/lib/points";
 import { storage, storageKeyOf } from "@/lib/storage";
 
@@ -41,6 +42,11 @@ export function draftImageUrls(images: unknown): string[] {
   return images.flatMap((i) => (i && typeof i === "object" && typeof (i as { url?: unknown }).url === "string" ? [(i as { url: string }).url] : []));
 }
 
+/** 임시 저장 내역의 이미지와 목록 표지 주소 (character_drafts.data의 images·coverImage를 따로 읽은 행) */
+export function draftFileUrls(row: { images: unknown; cover?: unknown }): string[] {
+  return [...draftImageUrls(row.images), ...(typeof row.cover === "string" && row.cover ? [row.cover] : [])];
+}
+
 /** 행이 놓은 파일 주소를 지울 대기열에 쌓는다. 저장소 파일이 아닌 주소는 건너뛴다 */
 export async function queueStorageDeletion(tx: Executor, urls: Iterable<string | null | undefined>) {
   const keys = new Set<string>();
@@ -72,7 +78,7 @@ export async function queueRoomFiles(tx: Executor, userId: string, roomIds: stri
     .select({ attachments: messages.attachments, audio: messages.audio })
     .from(messages)
     .where(and(inArray(messages.roomId, ids), or(sql`${messages.attachments} <> '[]'::jsonb`, isNotNull(messages.audio))));
-  await queueStorageDeletion(tx, media.flatMap((m) => [...m.attachments.map((a) => a.url), m.audio?.url]));
+  await queueStorageDeletion(tx, media.flatMap((m) => [...m.attachments.map((a) => a.url), ...audioFiles(m.audio).map(file => file.url)]));
   await queueStorageFolders(tx, ids.map(roomStorageFolder));
 }
 
@@ -92,7 +98,7 @@ const containsAny = (column: SQLWrapper, items: unknown[]): SQL | undefined =>
   or(...items.map((item) => sql`${column} @> ${JSON.stringify([item])}::jsonb`));
 
 /**
- * 아직 쓰는 곳이 있는 파일 키: 프로필 이미지, 캐릭터 이미지(삭제한 캐릭터 포함), 게시글 이미지, AI 이미지 앨범, 임시 저장 내역, 배너,
+ * 아직 쓰는 곳이 있는 파일 키: 프로필 이미지, 캐릭터 이미지·목록 표지(삭제한 캐릭터 포함), 게시글 이미지, AI 이미지 앨범, 임시 저장 내역(표지 포함), 배너,
  * 그 사용자 대화방의 장면 이미지(gen/<사용자>/), 메시지 음성(tts/<방>/).
  */
 export async function usedKeys(keys: string[]): Promise<Set<string>> {
@@ -107,24 +113,35 @@ export async function usedKeys(keys: string[]): Promise<Set<string>> {
   };
   const imageItems = urls.map((url) => ({ url }));
   const draftImages = sql<unknown>`${characterDrafts.data}->'images'`;
+  const draftCover = sql<string>`${characterDrafts.data}->>'coverImage'`;
 
-  const [profiles, characterRows, postRows, generated, drafts, bannerRows] = await Promise.all([
+  const eventImage = sql<string>`${siteEvents.data} #>> '{image,src}'`;
+  const revisionImage = sql<string>`${siteEventRevisions.data} #>> '{image,src}'`;
+  const [profiles, characterRows, coverRows, postRows, generated, drafts, draftCovers, eventRows, revisionRows, bannerRows] = await Promise.all([
     db.select({ url: user.image }).from(user).where(inArray(user.image, urls)),
     db.select({ images: characters.images }).from(characters).where(containsAny(characters.images, imageItems)),
+    db.select({ url: characters.coverImage }).from(characters).where(inArray(characters.coverImage, urls)),
     db.select({ images: posts.images }).from(posts).where(containsAny(posts.images, urls)),
     db.select({ url: imageGenerations.url }).from(imageGenerations).where(inArray(imageGenerations.url, urls)),
     db
       .select({ images: draftImages })
       .from(characterDrafts)
       .where(and(sql`jsonb_typeof(${draftImages}) = 'array'`, containsAny(draftImages, imageItems))),
+    db.select({ url: draftCover }).from(characterDrafts).where(inArray(draftCover, urls)),
+    db.select({ url: eventImage }).from(siteEvents).where(inArray(eventImage, urls)),
+    db.select({ url: revisionImage }).from(siteEventRevisions).where(inArray(revisionImage, urls)),
     db.select({ url: banners.imageUrl }).from(banners).where(inArray(banners.imageUrl, urls)),
   ]);
   for (const r of profiles) mark(r.url);
   for (const r of characterRows) for (const i of r.images) mark(i.url);
+  for (const r of coverRows) mark(r.url);
+  for (const r of draftCovers) mark(r.url);
   for (const r of postRows) for (const url of r.images) mark(url);
   for (const r of generated) mark(r.url);
   for (const r of drafts) for (const url of draftImageUrls(r.images)) mark(url);
   for (const r of bannerRows) mark(r.url);
+  for (const r of eventRows) mark(r.url);
+  for (const r of revisionRows) mark(r.url);
 
   // 장면 이미지는 그린 사용자의 대화방 메시지(분기한 방 포함)에만 붙는다.
   const genKeys = keys.filter((k) => k.startsWith("gen/"));
@@ -149,10 +166,13 @@ export async function usedKeys(keys: string[]): Promise<Set<string>> {
   const ttsUrls = keys.filter((k) => k.startsWith("tts/")).map((k) => driver.url(k));
   if (ttsUrls.length) {
     const voiced = await db
-      .select({ url: MESSAGE_AUDIO_URL })
+      .select({ audio: messages.audio })
       .from(messages)
-      .where(and(isNotNull(messages.audio), inArray(MESSAGE_AUDIO_URL, ttsUrls)));
-    for (const r of voiced) mark(r.url);
+      .where(and(isNotNull(messages.audio), or(
+        inArray(MESSAGE_AUDIO_URL, ttsUrls),
+        containsAny(sql`${messages.audio}->'others'`, ttsUrls.map(url => ({ url }))),
+      )));
+    for (const r of voiced) for (const file of audioFiles(r.audio)) mark(file.url);
   }
   return used;
 }
@@ -179,6 +199,7 @@ export async function purgeStorageDeletions(limit = PURGE_ROWS) {
   const rows = await db
     .select({ key: storageDeletions.key })
     .from(storageDeletions)
+    .where(sql`${storageDeletions.createdAt} <= now()`)
     .orderBy(asc(storageDeletions.attempts), asc(storageDeletions.createdAt))
     .limit(limit);
   const files = rows.map((r) => r.key).filter((k) => !k.endsWith("/"));

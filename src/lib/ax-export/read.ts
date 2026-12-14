@@ -59,9 +59,9 @@ const castType = (type: string) => (type === "serial" ? "integer" : type === "bi
 function sourceOf(config: ReturnType<typeof getTableConfig>, personal: boolean): Source | null {
   const rule = AX_EXPORT[config.name];
   if (!rule) return null;
-  const hidden = new Set([...(rule.omit ?? []), ...(personal ? [] : (rule.personal ?? []))]);
+  const allowed = new Set([...rule.columns, ...(personal ? (rule.personal ?? []) : [])]);
   const columns = config.columns
-    .filter((c) => !hidden.has(c.name) && !AX_SECRET_COLUMN.test(c.name))
+    .filter((c) => allowed.has(c.name) && !AX_SECRET_COLUMN.test(c.name))
     .map((c) => ({ name: c.name, type: castType(c.getSQLType()) }));
   const own = config.columns.filter((c) => c.primary).map((c) => c.name);
   const key = own.length ? own : (config.primaryKeys[0]?.columns.map((c) => c.name) ?? []);
@@ -100,7 +100,7 @@ const isScalar = (value: unknown): value is string | number | boolean => ["strin
 export function parseAxRead(input: Record<string, unknown>): AxRead | null {
   const { table = null, columns = null, after = null, where = null, limit = 500, settled = null } = input;
   if (table !== null && (typeof table !== "string" || !TABLE_PATTERN.test(table))) return null;
-  if (columns !== null && (!Array.isArray(columns) || !columns.every((c) => typeof c === "string" && COLUMN_PATTERN.test(c)))) return null;
+  if (columns !== null && (!Array.isArray(columns) || columns.length > 200 || !columns.every((c) => typeof c === "string" && COLUMN_PATTERN.test(c)))) return null;
   if (after !== null && !isObject(after)) return null;
   if (where !== null && (!isObject(where) || !Object.values(where).every(Array.isArray))) return null;
   if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 1000) return null;
@@ -164,18 +164,31 @@ async function settledBefore(): Promise<string> {
   return row.at;
 }
 
-/** 한 응답에 담을 줄만 남긴다. 한 줄이 한도를 넘으면 순서 칸만 담은 자리표시 줄로 바꾼다 */
-function trimRows(rows: Record<string, unknown>[], order: string[]): Record<string, unknown>[] {
-  const kept: Record<string, unknown>[] = [];
+/** 행 사이의 쉼표와 다음 위치까지 직렬화한 크기로 제한한다. 너무 큰 단일 행은 순서 칸만 남겨 다음 행으로 진행한다. */
+function pageOf(source: Source, settled: string | null, found: { doc: Record<string, unknown> }[], limit: number): AxPage {
+  const { name: table, key, cursor } = source;
+  const page: AxPage = { table, key, cursor, rows: [], settled_before: settled, next: null };
   let bytes = 0;
-  for (const row of rows) {
-    if (bytes >= MAX_BYTES) break;
-    const size = Buffer.byteLength(JSON.stringify(row));
-    const doc = size > MAX_BYTES ? { ...Object.fromEntries(order.map((k) => [k, row[k]])), _ax_read_omitted: "oversize_row" } : row;
-    kept.push(doc);
-    bytes += Math.min(size, MAX_BYTES);
+  for (const { doc } of found) {
+    const keys = Object.fromEntries(key.map((k) => [k, doc[k]]));
+    const at = cursor ? doc[cursor] : null;
+    const next = { at, key: keys };
+    const header = Buffer.byteLength(JSON.stringify({ ...page, rows: [], next }));
+    let row = doc;
+    let size = Buffer.byteLength(JSON.stringify(row));
+    if (header + size > MAX_BYTES) {
+      row = { ...keys, ...(cursor ? { [cursor]: at } : {}), _ax_read_omitted: "oversize_row" };
+      size = Buffer.byteLength(JSON.stringify(row));
+      if (header + size > MAX_BYTES) throw new Error("ax_key_too_large");
+    }
+    if (page.rows.length) bytes += 1;
+    if (header + bytes + size > MAX_BYTES) break;
+    page.rows.push(row);
+    page.next = next;
+    bytes += size;
   }
-  return kept;
+  if (found.length < limit && page.rows.length === found.length) page.next = null;
+  return page;
 }
 
 async function logRead(values: typeof axReadLog.$inferInsert) {
@@ -207,6 +220,7 @@ export async function axRead(read: AxRead & { table: string }): Promise<AxPage> 
   const source = sources().find((s) => s.name === read.table);
   if (!source) throw new AxReadInvalid("unknown_table");
   const order = source.cursor ? [source.cursor, ...source.key] : source.key;
+  if (read.columns?.some((name) => !source.columns.some((c) => c.name === name))) throw new AxReadInvalid("unknown_column");
   const wanted = source.columns.filter((c) => !read.columns || read.columns.includes(c.name) || order.includes(c.name));
   const conditions: SQL[] = [];
   if (read.after) conditions.push(afterCondition(source, order, read.after));
@@ -228,20 +242,17 @@ export async function axRead(read: AxRead & { table: string }): Promise<AxPage> 
     if (pgCode(error).startsWith("22")) throw new AxReadInvalid("invalid_value");
     throw error;
   });
-  const rows = trimRows(found.map((r) => r.doc), order);
-  const last = rows.at(-1);
-  const done = found.length < read.limit && rows.length === found.length;
-  if (rows.length > 0 || read.where) {
-    await logRead({ outcome: "ok", tableName: source.name, columnNames: read.columns, filterColumns: read.where ? Object.keys(read.where).sort() : null, rowCount: rows.length });
+  const page = pageOf(source, settled, found, read.limit);
+  if (page.rows.length > 0 || read.where) {
+    await logRead({
+      outcome: "ok",
+      tableName: source.name,
+      columnNames: wanted.map((column) => column.name),
+      filterColumns: read.where ? Object.keys(read.where).sort() : null,
+      rowCount: page.rows.length,
+    });
   }
-  return {
-    table: source.name,
-    key: source.key,
-    cursor: source.cursor,
-    rows,
-    settled_before: settled,
-    next: done || !last ? null : { at: source.cursor ? last[source.cursor] : null, key: Object.fromEntries(source.key.map((k) => [k, last[k]])) },
-  };
+  return page;
 }
 
 /** 보관 기간(2년)이 지난 접근 기록을 지운다 (cron) */

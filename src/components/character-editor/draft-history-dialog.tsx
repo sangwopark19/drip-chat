@@ -160,7 +160,7 @@ export function DraftHistoryDialog({
                 </Button>
               )}
             </div>
-            <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1">
+            <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1" data-track-mask>
               {items.map((item) => {
                 const active = editing ? checked.has(item.id) : picked === item.id;
                 const thumb = thumbnailOf(item);
@@ -201,7 +201,7 @@ export function DraftHistoryDialog({
                           {item.characterId && item.characterId === characterId && (
                             <span className="rounded-full bg-primary/15 px-1.5 text-[10px] text-primary">이 캐릭터</span>
                           )}
-                          {item.revision && <span className="rounded-full bg-sky-500/15 px-1.5 text-[10px] text-sky-400">수정 초안</span>}
+                          {item.revision && <span className="rounded-full bg-sky-500/15 px-1.5 text-[10px] text-sky-700 dark:text-sky-400">수정 초안</span>}
                           {item.characterStatus === "deleted" && (
                             <span className="rounded-full bg-zinc-500/20 px-1.5 text-[10px]">삭제된 캐릭터</span>
                           )}

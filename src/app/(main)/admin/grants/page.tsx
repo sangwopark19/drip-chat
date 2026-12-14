@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import Link from "next/link";
 import { BulkGrantForm } from "@/components/admin/bulk-grant-form";
 import { BetaCreatorRecipientsForm } from "@/components/admin/beta-creator-recipients-form";
 import { formatDateTime } from "@/components/admin/format";
@@ -7,6 +8,7 @@ import { AdminHeader, AdminSection, AdminSkeleton, EmptyState } from "@/componen
 import { POINT_NAME } from "@/lib/config";
 import { realPaymentsOpen } from "@/lib/payments";
 import { adminBulkGrants } from "@/lib/queries/admin";
+import { eventRewardReport } from "@/lib/event-rewards";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "일괄 지급" };
@@ -24,6 +26,9 @@ export default function AdminGrantsPage() {
       <AdminSection title="일회성 수동 지급">
         <BulkGrantForm paidGrantOpen={realPaymentsOpen()} />
       </AdminSection>
+      <Suspense fallback={<AdminSkeleton rows={2} />}>
+        <EventRewards />
+      </Suspense>
       <Suspense fallback={<AdminSkeleton rows={2} />}>
         <RecentGrants />
       </Suspense>
@@ -49,6 +54,29 @@ async function RecentGrants() {
           ))}
         </ul>
       )}
+    </AdminSection>
+  );
+}
+
+/** 이벤트 페이지에서 계정당 한 번 받는 혜택 (lib/events.ts). 승인 단계 없이 누르면 바로 지급되고, 여기서는 명단만 본다 */
+async function EventRewards() {
+  await requireAdmin();
+  const reports = await eventRewardReport(0);
+  if (reports.length === 0) return null;
+  return (
+    <AdminSection title="이벤트 혜택" description="이벤트 페이지에서 누르면 바로 들어가는 혜택이에요. 명단과 응모작은 이벤트 화면에서 봐요.">
+      <ul className="flex flex-col divide-y rounded-2xl border border-border/70 bg-card text-sm">
+        {reports.map((r) => (
+          <li key={r.reward.id}>
+            <Link href={`/admin/events/${r.event.slug}`} className="flex flex-col gap-0.5 px-4 py-2.5 hover:bg-muted/40 sm:flex-row sm:items-center sm:gap-3">
+              <span className="min-w-0 flex-1 break-words font-medium">{r.reward.label}</span>
+              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                받은 계정 {r.total.toLocaleString()} / {r.reward.cap.toLocaleString()}, {formatDateTime(r.reward.closesAt)}까지
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </AdminSection>
   );
 }

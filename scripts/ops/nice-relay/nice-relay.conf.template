@@ -1,0 +1,75 @@
+# NICE 통합인증 API 고정 IP 중계(nginx 사이트 설정 틀).
+# setup.sh가 __DOMAIN__·__SECRET__·__RESOLVER__를 채워 /etc/nginx/sites-available/nice-relay로 둔다.
+# 앱은 NICE_API_URL=https://__DOMAIN__/__SECRET__ 로 부르고, 이 서버는 NICE의 세 API(token·url·result) POST만
+# auth.niceid.co.kr로 넘긴다. 그 밖의 주소·메서드는 모두 거절한다(열린 중계 금지).
+
+limit_req_zone $binary_remote_addr zone=nice_relay:1m rate=10r/s;
+
+server {
+    listen 80;
+    server_name __DOMAIN__;
+    server_tokens off;
+    access_log off;
+
+    # Let's Encrypt 인증서 발급·갱신(HTTP-01)만 받는다
+    location /.well-known/acme-challenge/ {
+        root /var/www/letsencrypt;
+    }
+    location / {
+        return 404;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name __DOMAIN__;
+    server_tokens off;
+
+    ssl_certificate     /etc/letsencrypt/live/__DOMAIN__/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/__DOMAIN__/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    # 비밀 경로와 Authorization(Client Secret)이 지나가므로 요청 기록을 남기지 않는다
+    access_log off;
+    error_log /var/log/nginx/nice-relay.error.log warn;
+
+    client_max_body_size 16k;
+
+    # NICE 주소를 시작 때 한 번만 풀면 NICE가 IP를 바꿀 때 장애가 난다 → 변수 + resolver로 주기적으로 다시 푼다
+    resolver __RESOLVER__ valid=60s ipv6=off;
+    resolver_timeout 5s;
+
+    location ~ ^/__SECRET__(?<nice_path>/ido/intc/v1\.0/auth/(?:token|url|result))$ {
+        if ($request_method != POST) {
+            return 405;
+        }
+        limit_req zone=nice_relay burst=20 nodelay;
+
+        set $nice_host auth.niceid.co.kr;
+        proxy_pass https://$nice_host$nice_path;
+
+        proxy_http_version 1.1;
+        proxy_set_header Host auth.niceid.co.kr;
+        proxy_set_header Connection "";
+        # 원래 요청자 IP를 넘기지 않는다(NICE는 이 서버의 IP만 봐야 한다)
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Real-IP "";
+        proxy_set_header Forwarded "";
+
+        # NICE 쪽 TLS: 서버 이름(SNI)을 보내고 인증서를 검증한다(nginx 기본값은 둘 다 꺼짐, 검증 깊이 기본 1)
+        proxy_ssl_server_name on;
+        proxy_ssl_name auth.niceid.co.kr;
+        proxy_ssl_protocols TLSv1.2 TLSv1.3;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 3;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 10s;
+        proxy_read_timeout 10s;
+    }
+
+    location / {
+        return 404;
+    }
+}

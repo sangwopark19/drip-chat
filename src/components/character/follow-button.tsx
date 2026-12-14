@@ -28,7 +28,8 @@ export function FollowButton({
       disabled={pending}
       className={cn("h-7 rounded-full px-3 text-xs", !following && "bg-brand text-white", className)}
       onClick={() => {
-        if (!loggedIn) return router.push(`/login?next=/creator/${creatorId}`);
+        // 상세 화면에서 누르므로 가입 뒤 그 캐릭터로 돌아온다 (가입 화면이 그 캐릭터를 함께 보여 준다).
+        if (!loggedIn) return router.push(`/signup?next=${encodeURIComponent(window.location.pathname)}`);
         startTransition(async () => {
           const res = await toggleFollow(creatorId);
           if (!res.ok) return void toast.error(res.error);

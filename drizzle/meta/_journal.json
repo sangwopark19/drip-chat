@@ -173,8 +173,106 @@
     {
       "idx": 24,
       "version": "7",
-      "when": 1796374071831,
-      "tag": "0024_ax_read_log",
+      "when": 1796374492483,
+      "tag": "0024_cast_cards",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796378576603,
+      "tag": "0025_shared_worlds",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796539165054,
+      "tag": "0026_dev_notes_discord",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796626579057,
+      "tag": "0027_refund_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796630399800,
+      "tag": "0028_paid_crown_expiry",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1796979376196,
+      "tag": "0029_cover_tagline",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797227879203,
+      "tag": "0030_contest_entry_time",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797228537083,
+      "tag": "0031_character_ai_summary",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797228537544,
+      "tag": "0032_character_intro_design",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797228538009,
+      "tag": "0033_reply_layout",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797228538470,
+      "tag": "0034_message_tts_job",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797228538940,
+      "tag": "0035_speech_reservations",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797231125023,
+      "tag": "0036_site_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1797234255490,
+      "tag": "0037_charge_double_coupon",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797234439664,
+      "tag": "0038_ax_read_log",
       "breakpoints": true
     }
   ]

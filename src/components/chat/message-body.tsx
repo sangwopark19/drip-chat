@@ -38,7 +38,8 @@ export function MessageBody({
   );
 }
 
-function Blocks({ blocks }: { blocks: MdBlock[] }) {
+/** 마크다운 블록들 (채팅 모드 조각 화면도 표·코드·인용 블록을 이걸로 그린다) */
+export function Blocks({ blocks }: { blocks: MdBlock[] }) {
   return blocks.map((block, i) => <Block key={i} block={block} />);
 }
 
@@ -60,6 +61,14 @@ function Block({ block }: { block: MdBlock }) {
       );
     case "hr":
       return <hr className="border-border" />;
+    case "list": {
+      const List = block.ordered ? "ol" : "ul";
+      return (
+        <List className={cn("space-y-1 pl-6", block.ordered ? "list-decimal" : "list-disc")}>
+          {block.items.map((item, i) => <li key={i}><Inlines nodes={item} /></li>)}
+        </List>
+      );
+    }
     case "quote":
       return (
         <blockquote className="flex flex-col gap-2 border-l-2 border-primary/40 bg-muted/40 py-1.5 pl-3 pr-2 text-[0.95em]">
@@ -108,7 +117,8 @@ function Block({ block }: { block: MdBlock }) {
   }
 }
 
-function Inlines({ nodes }: { nodes: MdInline[] }) {
+/** 인라인 노드들 (채팅 모드의 지문 줄·대사 말풍선이 쓴다) */
+export function Inlines({ nodes }: { nodes: MdInline[] }) {
   return nodes.map((node, i) => <Fragment key={i}>{inline(node)}</Fragment>);
 }
 

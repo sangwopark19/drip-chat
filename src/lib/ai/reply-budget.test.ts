@@ -9,8 +9,8 @@ const MODELS = ["gemini-3-8-flash", "claude-opus-5-5", "claude-haiku-5-5", "kimi
 
 describe("답변 출력 상한", () => {
   it("본문 상한은 모델 기본 출력 토큰(Gemini 1,300·그 밖 1,500) × 배수다", () => {
-    assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => outputTokenLimit("gemini-3-8-flash", m)), [1300, 1625, 1950, 2600, 3900, 5200]);
-    assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => outputTokenLimit("claude-opus-5-5", m)), [1500, 1875, 2250, 3000, 4500, 6000]);
+    assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => outputTokenLimit("gemini-3-8-flash", m)), [650, 975, 1300, 1625, 1950, 2600, 3900, 5200]);
+    assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => outputTokenLimit("claude-opus-5-5", m)), [750, 1125, 1500, 1875, 2250, 3000, 4500, 6000]);
   });
 
   it("출력 상한 = 본문 상한 × 1.25(넘침 여유) + 상태 태그 100 + 추론 여유분이고, 배수가 오를수록 커진다", () => {
@@ -34,7 +34,16 @@ describe("답변 출력 상한", () => {
       const flash = replyMaxTokens({ model: { id: "gemini-3-8-flash" }, multiplier, thinking: "none" });
       assert.equal(pro - flash, 8000, `Gemini Pro ${multiplier}`);
       assert.equal(replyMaxTokens({ model: { id: "gemini-3-1-pro-preview" }, multiplier, thinking: "medium" }), pro);
+      // Gemini 4: Hydrogen은 low에도 생각해 여유분을 두고, low에서 추론이 0인 Carbon·Argon은 두지 않는다
+      assert.equal(replyMaxTokens({ model: { id: "gemini-4-hydrogen" }, multiplier, thinking: "none" }) - flash, 6000, `Hydrogen ${multiplier}`);
+      assert.equal(replyMaxTokens({ model: { id: "gemini-4-carbon" }, multiplier, thinking: "none" }), flash, `Carbon ${multiplier}`);
+      assert.equal(replyMaxTokens({ model: { id: "gemini-4-argon" }, multiplier, thinking: "none" }), flash, `Argon ${multiplier}`);
     }
+  });
+
+  it("Hydrogen 1x 출력 상한은 실측 최대 출력(추론 포함 4,698토큰)을 넘고, 최대 출력이 기본값 4096으로 남아 있으면 거기서 잘린다", () => {
+    assert.equal(replyMaxTokens({ model: { id: "gemini-4-hydrogen", maxOutputTokens: 65536 }, multiplier: 1, thinking: "none" }), 1625 + 100 + 6000);
+    assert.equal(replyMaxTokens({ model: { id: "gemini-4-hydrogen", maxOutputTokens: 4096 }, multiplier: 1, thinking: "none" }), 4096);
   });
 
   it("모델의 최대 출력을 넘지 않는다", () => {
@@ -44,8 +53,8 @@ describe("답변 출력 상한", () => {
 
 describe("목표 본문 글자 수", () => {
   it("본문 상한의 85%를 모델 계열의 글자당 토큰으로 바꿔 50자 단위로 지시한다", () => {
-    assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => replyTargetChars("gemini-3-8-flash", m)), [1700, 2150, 2550, 3400, 5100, 6800]);
-    assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => replyTargetChars("claude-opus-5-5", m)), [1150, 1450, 1750, 2300, 3500, 4650]);
+    assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => replyTargetChars("gemini-3-8-flash", m)), [850, 1300, 1700, 2150, 2550, 3400, 5100, 6800]);
+    assert.deepEqual(OUTPUT_MULTIPLIERS.map((m) => replyTargetChars("claude-opus-5-5", m)), [600, 850, 1150, 1450, 1750, 2300, 3500, 4650]);
   });
 
   it("지시한 범위 위쪽(+10%)까지 써도 대개 본문 상한 안에서 끝난다", () => {
@@ -53,7 +62,7 @@ describe("목표 본문 글자 수", () => {
       for (const multiplier of OUTPUT_MULTIPLIERS) {
         const chars = replyTargetChars(id, multiplier);
         assert.equal(chars % 50, 0, `${id} ${multiplier}`);
-        assert.ok(chars * 1.1 * tokensPerChar(id) <= outputTokenLimit(id, multiplier) * 0.95, `${id} ${multiplier}`);
+        assert.ok(chars * (multiplier < 1 ? 1 : 1.1) * tokensPerChar(id) <= outputTokenLimit(id, multiplier) * 0.95, `${id} ${multiplier}`);
       }
     }
     assert.ok(tokensPerChar("claude-opus-5-5") > tokensPerChar("gemini-3-8-flash"));

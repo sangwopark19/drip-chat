@@ -42,7 +42,7 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/admin/anal
   const f = d.funnel;
 
   const funnel = [
-    { label: "방문자", value: f.visitors, note: "쿠키 '모두 허용' 방문자" },
+    { label: "방문자", value: f.visitors, note: "방문자를 구분한 방문(방문 분석을 끄지 않은 브라우저)" },
     { label: "가입", value: f.signups, note: "이 기간에 가입하고 방문 기록과 이어진 회원" },
     { label: "첫 대화", value: f.chatted, note: "그중 메시지를 1개 이상 보낸 회원" },
     { label: "결제", value: f.paid, note: "그중 결제를 완료한 회원(모의·테스트 결제 제외)" },
@@ -57,29 +57,29 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/admin/anal
       <AdminSection title="요약" description={`${d.from} ~ ${d.today}`}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
           <StatCard label="지금 접속 (5분)" value={num(t.active)} sub="최근 5분 안에 기록이 있는 세션" />
-          <StatCard label="페이지 조회" value={num(t.pageviews)} sub={`동의 방문 ${percent(t.consentPageviews, t.pageviews)}`} />
-          <StatCard label="방문자 (동의)" value={num(t.visitors)} sub={`두 번 이상 온 ${num(t.returning)}명 · 회원 ${num(t.members)}명`} href="/admin/analytics/visitors" />
-          <StatCard label="세션" value={num(t.sessions)} sub={`동의 ${num(t.consentSessions)}개`} />
-          <StatCard label="이탈률 (동의 세션)" value={percent(t.bounces, t.consentSessions)} sub="한 페이지만 보고 나간 세션" />
+          <StatCard label="페이지 조회" value={num(t.pageviews)} sub={`방문자 구분 ${percent(t.consentPageviews, t.pageviews)}`} />
+          <StatCard label="방문자 (구분)" value={num(t.visitors)} sub={`두 번 이상 온 ${num(t.returning)}명 · 회원 ${num(t.members)}명`} href="/admin/analytics/visitors" />
+          <StatCard label="세션" value={num(t.sessions)} sub={`방문자 구분 ${num(t.consentSessions)}개`} />
+          <StatCard label="이탈률 (구분 세션)" value={percent(t.bounces, t.consentSessions)} sub="한 페이지만 보고 나간 세션" />
           <StatCard label="페이지당 체류 시간" value={duration(t.medianMs)} sub={`중앙값 · 평균 ${duration(t.avgMs)}`} />
           <StatCard label="평균 스크롤 깊이" value={t.avgScroll == null ? "-" : `${Math.round(t.avgScroll)}%`} sub="페이지에서 가장 깊이 내려간 위치" />
-          <StatCard label="클릭 (동의)" value={num(t.clicks)} href={adminHref("/admin/analytics/heatmap", { period })} sub="히트맵에서 위치 보기" />
+          <StatCard label="클릭 (구분)" value={num(t.clicks)} href={adminHref("/admin/analytics/heatmap", { period })} sub="히트맵에서 위치 보기" />
         </div>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          쿠키 배너에서 &lsquo;모두 허용&rsquo;을 고른 방문만 방문자를 구분하고 클릭·이벤트·로그인 연결을 남겨요. 고르지 않았거나 &lsquo;필수만
-          허용&rsquo;을 고른 방문은 브라우저에 아무것도 저장하지 않고 페이지 조회·체류 시간·기기·유입만 세요(탭마다 세션 1개). 관리자 화면과 봇은
-          세지 않아요.
+          2026년 12월 11일부터 방문 분석은 기본으로 켜져 있어 방문자를 구분하고 클릭·이벤트·로그인 연결을 남겨요(그 전에는 쿠키 배너에서
+          &lsquo;모두 허용&rsquo;을 고른 방문만). 설정이나 쿠키 정책 페이지에서 끈 브라우저는 아무것도 저장하지 않고 페이지 조회·체류 시간·기기·유입만
+          세요(탭마다 세션 1개). 관리자 화면과 봇은 세지 않아요.
         </p>
       </AdminSection>
 
       <AdminSection title="일별 추이">
         <div className="grid gap-3 lg:grid-cols-2">
           <DailyColumns title="페이지 조회" unit="회" data={d.daily.map((x) => ({ day: x.day, value: x.pageviews }))} />
-          <DailyColumns title="방문자 (동의)" unit="명" data={d.daily.map((x) => ({ day: x.day, value: x.visitors }))} />
+          <DailyColumns title="방문자 (구분)" unit="명" data={d.daily.map((x) => ({ day: x.day, value: x.visitors }))} />
         </div>
       </AdminSection>
 
-      <AdminSection title="전환 퍼널" description="동의한 방문자가 가입·대화·결제까지 얼마나 이어졌는지예요.">
+      <AdminSection title="전환 퍼널" description="구분한 방문자가 가입·대화·결제까지 얼마나 이어졌는지예요.">
         <div className="flex flex-col gap-2 rounded-2xl border border-border/70 bg-card p-4">
           {funnel.map((step, i) => (
             <div key={step.label} className="grid grid-cols-[4.5rem_1fr_auto] items-center gap-3 sm:grid-cols-[6rem_1fr_9rem]">
@@ -99,7 +99,7 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/admin/anal
           ))}
           <p className="pt-1 text-xs leading-relaxed text-muted-foreground">
             {funnel.map((s) => `${s.label}: ${s.note}`).join(" · ")}. 이 기간 전체 가입은 {num(f.allSignups)}명이고, 그중 {num(f.signups)}명(
-            {percent(f.signups, f.allSignups)})이 방문 기록과 이어졌어요(동의하지 않았거나 가입 뒤 로그인 상태로 다시 방문하지 않으면 이어지지 않아요).
+            {percent(f.signups, f.allSignups)})이 방문 기록과 이어졌어요(방문 분석을 껐거나 가입 뒤 로그인 상태로 다시 방문하지 않으면 이어지지 않아요).
           </p>
         </div>
       </AdminSection>
@@ -223,7 +223,7 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/admin/anal
         </div>
       </AdminSection>
 
-      <AdminSection title="이벤트" description="가입·로그인 등 이름을 붙여 남긴 행동이에요(동의 방문만). 버튼에 data-track=&quot;이름&quot;을 붙이면 여기에 더해져요.">
+      <AdminSection title="이벤트" description="가입·로그인 등 이름을 붙여 남긴 행동이에요(방문자를 구분한 방문만). 버튼에 data-track=&quot;이름&quot;을 붙이면 여기에 더해져요.">
         <ShareTable
           title="이름 있는 이벤트"
           columns={{ value: "횟수", extra: ["세션"] }}

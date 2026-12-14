@@ -45,7 +45,8 @@ export function InfoTip({ children, label = "설명 보기", className }: { chil
 export function CharCount({ count, max, className }: { count: number; max: number; className?: string }) {
   return (
     <span className={cn("shrink-0 text-xs tabular-nums text-muted-foreground", count > max && "font-semibold text-destructive", className)}>
-      {count.toLocaleString()}/{max.toLocaleString()}
+      {count.toLocaleString()} / {max.toLocaleString()}
+      {count > max && <span role="status"> · {(count - max).toLocaleString()}자 초과</span>}
     </span>
   );
 }

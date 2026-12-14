@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent, type ReactNode } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -15,10 +14,11 @@ import { POINT_NAME, SIGNUP_BONUS } from "@/lib/config";
 import { authErrorMessage } from "./auth-error";
 import { SocialAuth } from "./social-auth";
 import { ConsentList } from "./consent-list";
+import { PasswordInput } from "./password-input";
 import { REQUIRED_CONSENTS, type SignupConsents, type SocialProviderAvailability } from "@/lib/social-auth-shared";
-import { withNext } from "./safe-next";
 
-type Fields = { name: string; email: string; password: string; confirm: string; consents: SignupConsents };
+/** 비밀번호 확인 칸은 두지 않는다: 보기 버튼(PasswordInput)으로 입력한 값을 확인한다 */
+type Fields = { name: string; email: string; password: string; consents: SignupConsents };
 
 function validate(f: Fields) {
   const errors: Partial<Record<keyof Fields, string>> = {};
@@ -28,7 +28,6 @@ function validate(f: Fields) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) errors.email = "올바른 이메일을 입력해 주세요.";
   if (f.password.length < PASSWORD_MIN) errors.password = `비밀번호는 ${PASSWORD_MIN}자 이상이어야 해요.`;
   else if (f.password.length > PASSWORD_MAX) errors.password = "비밀번호가 너무 길어요.";
-  if (f.confirm !== f.password) errors.confirm = "비밀번호가 서로 달라요.";
   if (REQUIRED_CONSENTS.some((k) => !f.consents[k])) errors.consents = "필수 항목에 모두 동의해야 가입할 수 있어요.";
   return errors;
 }
@@ -49,7 +48,6 @@ export function SignupForm({
     name: "",
     email: "",
     password: "",
-    confirm: "",
     consents: { age: false, terms: false, privacy: false, marketing: false, night: false },
   });
   const [submitted, setSubmitted] = useState(false);
@@ -89,8 +87,8 @@ export function SignupForm({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1.5 text-center">
-        <h1 className="text-xl font-bold">아른 시작하기</h1>
+      <div className="flex flex-col gap-1.5">
+        <h1 className="text-2xl font-bold tracking-tight">아른 시작하기</h1>
         {bonusEnabled && (
           <p className="text-sm text-muted-foreground">
             지금 가입하면 <span className="font-semibold text-primary">{SIGNUP_BONUS.toLocaleString()}{POINT_NAME}</span>을 바로 드려요.
@@ -127,29 +125,14 @@ export function SignupForm({
           />
         </Field>
         <Field id="signup-password" label="비밀번호" error={shown.password}>
-          <Input
+          <PasswordInput
             id="signup-password"
-            type="password"
             autoComplete="new-password"
             placeholder={`${PASSWORD_MIN}자 이상`}
             maxLength={PASSWORD_MAX}
             value={fields.password}
             onChange={(e) => set("password", e.target.value)}
             aria-invalid={Boolean(shown.password)}
-            className="h-11 rounded-xl px-3.5"
-          />
-        </Field>
-        <Field id="signup-confirm" label="비밀번호 확인" error={shown.confirm}>
-          <Input
-            id="signup-confirm"
-            type="password"
-            autoComplete="new-password"
-            placeholder="비밀번호를 한 번 더 입력"
-            maxLength={PASSWORD_MAX}
-            value={fields.confirm}
-            onChange={(e) => set("confirm", e.target.value)}
-            aria-invalid={Boolean(shown.confirm)}
-            className="h-11 rounded-xl px-3.5"
           />
         </Field>
 
@@ -160,13 +143,6 @@ export function SignupForm({
           가입하기
         </Button>
       </form>
-
-      <p className="text-center text-sm text-muted-foreground">
-        이미 계정이 있나요?{" "}
-        <Link href={withNext("/login", next)} className="font-semibold text-primary hover:underline">
-          로그인
-        </Link>
-      </p>
     </div>
   );
 }

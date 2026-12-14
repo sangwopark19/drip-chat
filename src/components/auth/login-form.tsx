@@ -13,8 +13,8 @@ import { authClient } from "@/lib/auth-client";
 import { authErrorMessage } from "./auth-error";
 import type { SocialProviderAvailability } from "@/lib/social-auth-shared";
 import { SocialAuth } from "./social-auth";
-import { withNext } from "./safe-next";
 
+/** 이메일 로그인. 가입 화면과는 위쪽 전환(AuthSwitch, auth-gate.tsx)으로 오간다 */
 export function LoginForm({ next, providers, authOrigin }: { next: string; providers: SocialProviderAvailability; authOrigin?: string }) {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -41,8 +41,8 @@ export function LoginForm({ next, providers, authOrigin }: { next: string; provi
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1.5 text-center">
-        <h1 className="text-xl font-bold">아른에서 계속하기</h1>
+      <div className="flex flex-col gap-1.5">
+        <h1 className="text-2xl font-bold tracking-tight">아른에서 계속하기</h1>
         <p className="text-sm text-muted-foreground">로그인하고 이어서 대화를 나눠 보세요.</p>
       </div>
 
@@ -96,13 +96,6 @@ export function LoginForm({ next, providers, authOrigin }: { next: string; provi
           로그인
         </Button>
       </form>
-
-      <p className="text-center text-sm text-muted-foreground">
-        아직 계정이 없나요?{" "}
-        <Link href={withNext("/signup", next)} className="font-semibold text-primary hover:underline">
-          회원가입
-        </Link>
-      </p>
     </div>
   );
 }

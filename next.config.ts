@@ -7,6 +7,13 @@ const nextConfig: NextConfig = {
   // PGlite는 WASM 파일을 런타임에 읽으므로 번들링하지 않는다.
   serverExternalPackages: ["@electric-sql/pglite"],
   partialPrefetching: true,
+  // 공지와 SNS 글에 쓰는 짧은 주소 (이벤트 내용은 lib/events.ts)
+  async redirects() {
+    return [
+      { source: "/christmas", destination: "/events/christmas", permanent: false },
+      { source: "/christmas/credit", destination: "/events/christmas#reward", permanent: false },
+    ];
+  },
   // 클릭재킹 방지 등 기본 보안 헤더 (결제창은 리다이렉트 방식이라 프레임 허용이 필요 없다).
   async headers() {
     return [

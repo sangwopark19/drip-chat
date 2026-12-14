@@ -7,13 +7,19 @@ import { db } from "@/db";
 import { characters, chatRooms, messages } from "@/db/schema";
 import { resolveModel } from "@/lib/ai/models";
 import { canUseEarlyModel, touchActivity } from "@/lib/club";
-import { contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
+import { appendLayout, commandFormat, displayedReplyAssets } from "@/lib/reply-layout";
+import { applyShortcut, contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
+import { statusWindowReserveTokens, usageWithoutStatusWindow } from "@/lib/ai/status-window-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
-import { findEmotionImage, parseAssistantText, parseShortcut } from "@/lib/chat-format";
-import { bodyImageOptions, NO_BODY_IMAGES, shownAssetIds } from "@/lib/chat-markdown";
+import { commandRefOf, creatorCommands, parseCommand } from "@/lib/chat-commands";
+import { ownImages } from "@/lib/cast-assets";
+import { chatRoster } from "@/lib/cast-format";
+import { findEmotionImage, parseAssistantText } from "@/lib/chat-format";
+import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
+import { countsTowardStats } from "@/lib/discover";
 import { chatBlock } from "@/lib/chat/access";
 import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/context";
 import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
@@ -42,6 +48,7 @@ import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
+import { activeStatusWindow, readStatusWindow } from "@/lib/status-window";
 import { publicImagePrefixes } from "@/lib/storage";
 import { templateShowsImages } from "@/lib/system-template";
 import { isBlockedBy } from "@/lib/moderation";
@@ -97,7 +104,11 @@ export async function POST(req: Request) {
   if (character.creatorId !== current.id && (await isBlockedBy(character.creatorId, current.id))) {
     return errorResponse(403, "제작자의 요청으로 이 캐릭터와 대화할 수 없어요", "CHAT_DISABLED");
   }
-  if (body.message && parseShortcut(body.message.text).multiple) {
+  // 단축어는 기본·이 작품 단축어를 통틀어 한 메시지에 하나만 쓴다. 제작자 단축어는 저장된 작품 설정에서만 찾는다.
+  const commands = creatorCommands(character.chatSettings);
+  const sentCommand = body.message ? parseCommand(body.message.text, commands) : null;
+  let format = commandFormat(sentCommand?.command?.kind === "creator" ? sentCommand.command.command.format : null);
+  if (sentCommand?.multiple) {
     return errorResponse(400, "단축어는 한 메시지에 하나만 쓸 수 있어요");
   }
 
@@ -122,12 +133,16 @@ export async function POST(req: Request) {
   // 재생성: 방의 마지막 메시지가 캐릭터 답변이어야 한다.
   let regenerateTarget: typeof messages.$inferSelect | undefined;
   if (body.trigger === "regenerate-message") {
-    const [last] = await db
+    const [last, previous] = await db
       .select()
       .from(messages)
       .where(eq(messages.roomId, room.id))
       .orderBy(desc(messages.createdAt), desc(messages.id))
-      .limit(1);
+      .limit(2);
+    // 재생성은 직전 사용자 메시지에 기록된 ID와 현재 설정으로 푼다. 지난 후보의 모양은 바꾸지 않는다.
+    format = previous?.role === "user"
+      ? applyShortcut([{ role: "user", content: previous.content, command: previous.meta.command }], commands, { recorded: true }).format ?? "chat"
+      : "chat";
     if (last?.role === "assistant") regenerateTarget = last;
     // 다시 만들 답변이 없으면 과금하지 않고 거절한다.
     if (!regenerateTarget) return errorResponse(400, "다시 생성할 답변이 없어요");
@@ -149,6 +164,7 @@ export async function POST(req: Request) {
     kind: regenerateTarget ? "regenerate" : body.message ? "submit" : "continue",
     messageId: assistantId,
     withImage: Boolean(body.withImage),
+    ...(format !== "chat" && { layout: { format } }),
   };
   const claim = await claimGeneration({ ...generation, roomId: room.id });
   if (!claim.ok) {
@@ -158,7 +174,11 @@ export async function POST(req: Request) {
   }
 
   if (body.message) {
-    await db.insert(messages).values({ id: body.message.id, roomId: room.id, role: "user", content: body.message.text });
+    // 제작자 단축어는 이름이 바뀌거나 지워져도 기록·칩이 남도록 단축어 기록을 함께 남긴다.
+    const command = commandRefOf(sentCommand?.command ?? null);
+    await db
+      .insert(messages)
+      .values({ id: body.message.id, roomId: room.id, role: "user", content: body.message.text, ...(command ? { meta: { command } } : {}) });
   }
   // 차감 전에 실패하면 방금 저장한 사용자 메시지와 생성 기록을 되돌린다.
   const rollback = async () => {
@@ -168,6 +188,9 @@ export async function POST(req: Request) {
 
   // 장면 이미지를 만들 수 있는 방에서만 사진 장면(photo)·이미지 토글 지시를 넣는다 (2차 창작 캐릭터는 만들 수 없다).
   const sceneImages = room.imagesEnabled && !character.nonCommercial;
+  // 제작자가 켠 고정 상태창 (없거나 꺼져 있으면 프롬프트·출력 상한·저장이 모두 이전과 같다)
+  const statusWindow = character.chatSettings?.statusWindow;
+  const statusWindowOn = Boolean(activeStatusWindow(statusWindow));
 
   /** 출력량 확인 → 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
   const prepareReply = async () => {
@@ -192,7 +215,7 @@ export async function POST(req: Request) {
     let output = requestedOutput;
     const estimate = priceFor(output);
     if (estimate.extraMax > 0) {
-      const budget = (await spendableBalance(current.id, { bonusOnly: character.nonCommercial })) - estimate.total;
+      const budget = (await spendableBalance(current.id, { characterId: character.id, bonusOnly: character.nonCommercial })) - estimate.total;
       output = affordableOutput(model, output, budget);
     }
     const replyChars = replyTargetChars(model.id, output.multiplier);
@@ -203,9 +226,11 @@ export async function POST(req: Request) {
       excludeMessageId: regenerateTarget?.id,
       memoryLimit: memoryLimitFor(model, body.memoryLimit),
       replyChars,
+      shortReply: format !== "chat" || output.multiplier < 1,
       adultLevel,
       photos: sceneImages,
       inlineImages,
+      statusWindow,
       language: body.language,
       memoryChunks,
       continueStory,
@@ -252,7 +277,7 @@ export async function POST(req: Request) {
     await rollback();
     return prepared;
   }
-  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, inlineImages, output, replyChars, price, spent } = prepared;
+  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, castLoaded, inlineImages, output, replyChars, price, spent } = prepared;
   // 생각 단계를 Venice 생각 수준으로 (생각을 지원하지 않는 모델은 끈다).
   const thinking = veniceThinking(output.thinking, model);
 
@@ -283,7 +308,11 @@ export async function POST(req: Request) {
 
   /** 답변 저장과 답변 뒤 차감 정산 (생성 기록을 끝내는 트랜잭션 안에서). 차감 내역을 돌려준다 */
   const persist = async (tx: Executor, text: string, end: SaveEnd) => {
-    const { meta, body: answer } = parseAssistantText(text);
+    // 인물 카드가 있는 작품만 상태 태그의 장면 인물(cast)과 이번에 불러온 카드(castLoaded)를 남긴다. 없는 작품의 meta는 지금과 같다.
+    const parsed = parseAssistantText(text, { cast: character.cast, statusWindow: statusWindowOn });
+    const answer = parsed.body;
+    const meta = character.cast.length ? { ...parsed.meta, castLoaded } : parsed.meta;
+    const layout = { format, ...(format !== "chat" && (end.truncated || end.status === "stopped") && { incomplete: true }) };
     // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
     // 프롬프트 확장 캐릭터는 본문 이미지 코드를 바꾸지 않아 글자로 센다.
     const bodyImages = showImages
@@ -295,37 +324,53 @@ export async function POST(req: Request) {
       model,
       multiplier: output.multiplier,
       thinking: output.thinking,
-      usage: end.usage,
+      // 상태창을 켠 작품이면 다 쓴 고정 상태창 태그 몫은 받지 않는다 (출력 상한에 더 열어 둔 몫까지, 본문 글자 수에도 들어가지 않는다).
+      usage: usageWithoutStatusWindow(end.usage, text, model.id, statusWindow),
       text,
       images: bodyImages,
+      layout,
+      speakerMarkers: format === "chat",
+      statusWindow: statusWindowOn,
+      speakerRoster: chatRoster(character.cast, character.name, names.user),
       truncated: end.truncated,
       prepaid: { total: price.total, spent },
       bonusOnly: character.nonCommercial,
       label: `${character.name} · ${model.name}`,
     });
     settled = reply;
-    const charge = { meta, modelId: model.id, cost: reply.cost, paidCost: reply.paid, appliedMemoryIds };
+    // 고정 상태창: 이 답변이 쓴 값만 남긴다 (정해 둔 항목만, 합쳐 300자까지). 태그를 빼먹은 답변은 값을 지어내지 않고 화면이 이전 값을 이어 보여 준다.
+    const state = readStatusWindow(text, activeStatusWindow(statusWindow));
+    const charge = { meta: state ? { ...meta, state } : meta, modelId: model.id, cost: reply.cost, paidCost: reply.paid, appliedMemoryIds };
     if (regenerateTarget) {
-      const previous = regenerateTarget.variants.length ? regenerateTarget.variants : [regenerateTarget.content];
+      // 생성하는 사이 다른 탭에서 편집한 후보와 표시 형식을 함께 보존한다.
+      const target = and(eq(messages.id, regenerateTarget.id), eq(messages.roomId, room.id));
+      const [latest] = await tx.select({ content: messages.content, variants: messages.variants, meta: messages.meta })
+        .from(messages).where(target).for("update");
+      if (!latest) throw new Error("다시 생성할 답변이 삭제됐어요.");
+      const previous = latest.variants.length ? latest.variants : [latest.content];
+      charge.meta.layouts = appendLayout(latest.meta.layouts, previous.length, layout);
       // 이전 답변에 붙은 장면 이미지는 대화에서만 빼고 앨범에는 남긴다.
       await tx
         .update(messages)
         .set({
           content: text,
           variants: [...previous, text],
-          audio: null,
           attachments: [],
           ...charge,
           // 재생성 비용도 제작자 정산에 들어가도록 누적한다.
           cost: sql`${messages.cost} + ${reply.cost}`,
           paidCost: sql`${messages.paidCost} + ${reply.paid}`,
         })
-        .where(eq(messages.id, regenerateTarget.id));
+        .where(target);
     } else {
+      if (format !== "chat") charge.meta.layouts = appendLayout(undefined, 0, layout);
       await tx.insert(messages).values({ id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge });
     }
     // 비공개 에셋의 감정이 답변에 나오거나 본문 이미지 코드(img:코드)로 등장하면 이 방에서 해금한다.
-    const appeared = new Set([showImages ? findEmotionImage(character.images, meta.emotion)?.id : undefined, ...shownAssetIds(answer, bodyImages)]);
+    // 감정은 캐릭터 본인의 것이라 인물 카드에 분류한 에셋은 감정으로 해금하지 않는다 (본문 이미지 코드로는 해금된다).
+    const appeared = displayedReplyAssets(layout, answer, bodyImages,
+      showImages ? findEmotionImage(ownImages(character.images), meta.emotion)?.id : undefined,
+    );
     const unlockIds = character.images.filter((i) => i.hidden && appeared.has(i.id) && !room.unlockedImages.includes(i.id)).map((i) => i.id);
     const unlock = unlockIds.length ? JSON.stringify(unlockIds) : null;
     await tx
@@ -342,7 +387,8 @@ export async function POST(req: Request) {
           : {}),
       })
       .where(and(eq(chatRooms.id, room.id), eq(chatRooms.userId, current.id)));
-    if (body.message) {
+    // 홈·랭킹의 대화 수에는 다른 이용자의 대화만 센다 (제작자 본인·운영 계정 제외)
+    if (body.message && countsTowardStats(current, character.creatorId)) {
       await tx
         .update(characters)
         .set({ chatCount: sql`${characters.chatCount} + 1` })
@@ -363,12 +409,18 @@ export async function POST(req: Request) {
         context,
         placement: contextPlacement(model.id),
         replyChars,
+        shortReply: format !== "chat" || output.multiplier < 1,
         characterPrompt: character.systemPrompt,
+        statusWindow,
+        cast: character.cast,
+        speakerMarkers: format === "chat" && !room.storyMode,
+        protectPlayerTurn: format === "chat" && !room.impersonation,
+        dialogueMultiplier: format === "chat" ? output.multiplier : undefined,
       }),
       // 턴 문맥을 따로 보내는 모델은 서버가 만든 system 메시지가 들어간다. 저장된 메시지는 user·assistant로만 들어간다.
       allowSystemInMessages: true,
       temperature: 0.9,
-      maxOutputTokens: replyMaxTokens({ model, multiplier: output.multiplier, thinking }),
+      maxOutputTokens: replyMaxTokens({ model, multiplier: output.multiplier, thinking, reserve: statusWindowReserveTokens(model.id, statusWindow) }),
       providerOptions: veniceOptions({ thinking, model }),
     },
     head: [
@@ -410,8 +462,10 @@ export async function POST(req: Request) {
     if (!outcome.saved) return;
     try {
       const [fresh] = await db.select().from(chatRooms).where(eq(chatRooms.id, room.id));
-      if (fresh) await refreshMemoryBook(fresh, names);
-      if (memoryChunks > 0) await buildMemoryChunks(room.id, names);
+      // 답변의 화자 표시를 이름으로 바꿔 요약한다 (누가 한 말인지 남게).
+      const memoryNames = { ...names, cast: character.cast };
+      if (fresh) await refreshMemoryBook(fresh, memoryNames);
+      if (memoryChunks > 0) await buildMemoryChunks(room.id, memoryNames);
     } catch (err) {
       console.error("[chat] memory update failed", err);
     }

@@ -43,10 +43,14 @@ export const STATUS_TOKENS = 100;
  * - Claude Opus 5.5: 생각 수준 low를 보낸다(venice-options.ts). 숨은 출력은 reasoning_tokens 없이 출력 토큰에 섞여 오고, 대개 100~350토큰이지만
  *   가끔 튄다. 2026-10-26 4단계 × 6회 최대 651토큰, 2026-10-30 1x 16회 중 2회가 약 1,300·1,550토큰으로 그때 여유분(1,000)을 넘겨 잘렸다.
  * - Gemini 3.1 Pro: 가장 낮은 수준(low)도 생각하고 minimal·reasoning 끄기로도 줄지 않는다. 보고된 추론은 단계별 평균 1,783~3,323·최대 6,517토큰이었다.
+ * - Gemini 4 Hydrogen: 생각 수준 low를 보내도(venice-options.ts) 생각한다. 2026-12-07 1x 16회의 보고된 추론은 평균 2,284·최대 3,693토큰이고
+ *   여유분 없는 상한(1,725)으로는 16회 중 13회가 넘쳤다. 2x 4회는 최대 1,700, minimal 8회는 평균 3,324토큰이었다. 초당 약 148토큰이라
+ *   여유분을 다 써도 1분 안에 끝난다. 추론은 reasoning_tokens로 보고돼 본문 추가 차감에 섞이지 않는다.
  */
 const HIDDEN_REASONING: Record<string, number> = {
   "claude-opus-5-5": 2500,
   "gemini-3-1-pro-preview": 8000,
+  "gemini-4-hydrogen": 6000,
 };
 /**
  * 생각 수준을 켰을 때 더하는 추론 여유분 (생각 단계 보통 = medium, 깊음 = high). 생각 추가 차감도 이 값까지만 센다.
@@ -76,9 +80,16 @@ export function reasoningReserve(modelId: string, thinking: ThinkingLevel): numb
  * 답변 출력 상한 = 본문 상한(outputTokenLimit) + 넘침 여유(본문 상한의 25%) + 상태 태그 + 추론 여유분.
  * model.maxOutputTokens(ai_models, Venice 모델 정보의 최대 출력)를 넘지 않는다.
  * thinking: 실제로 보내는 생각 수준(lib/model-output.ts의 veniceThinking, 생각을 지원하지 않는 모델은 none).
+ * reserve: 본문 밖에 더 열어 둘 토큰(고정 상태창 태그, lib/ai/status-window-budget.ts). 추가 차감에 세지 않는다.
  */
-export function replyMaxTokens(opts: { model: { id: string; maxOutputTokens?: number }; multiplier: number; thinking: ThinkingLevel }): number {
+export function replyMaxTokens(opts: {
+  model: { id: string; maxOutputTokens?: number };
+  multiplier: number;
+  thinking: ThinkingLevel;
+  reserve?: number;
+}): number {
   const body = outputTokenLimit(opts.model.id, opts.multiplier);
-  const tokens = Math.ceil(body * (1 + OVERRUN_SHARE)) + STATUS_TOKENS + reasoningReserve(opts.model.id, opts.thinking);
+  const reserve = Math.max(0, Math.ceil(opts.reserve ?? 0));
+  const tokens = Math.ceil(body * (1 + OVERRUN_SHARE)) + STATUS_TOKENS + reasoningReserve(opts.model.id, opts.thinking) + reserve;
   return opts.model.maxOutputTokens ? Math.min(tokens, opts.model.maxOutputTokens) : tokens;
 }

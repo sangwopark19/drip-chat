@@ -49,11 +49,14 @@ export function PurchaseButton({
   item,
   children,
   className,
+  emphasis = false,
 }: {
   provider: PaymentProvider;
   item: PurchaseItem;
   children: ReactNode;
   className?: string;
+  /** 강조색 버튼 (상품 목록에서 한 개만: 최고 혜택·추천 상품) */
+  emphasis?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [agreed, setAgreed] = useState(false);
@@ -110,10 +113,10 @@ export function PurchaseButton({
     <>
       <Button
         type="button"
-        variant="secondary"
+        variant={emphasis ? "default" : "outline"}
         disabled={provider === "none" || pending}
         onClick={() => setOpen(true)}
-        className={cn("h-9 rounded-xl font-semibold", className)}
+        className={cn("h-10 rounded-xl font-semibold tabular-nums", emphasis && "bg-brand text-white shadow-sm shadow-primary/20 hover:brightness-110", className)}
       >
         {pending && !open && <Loader2 className="animate-spin" />}
         {children}

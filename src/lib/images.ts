@@ -4,6 +4,7 @@ import { nanoid } from "nanoid";
 import sharp from "sharp";
 import { db } from "@/db";
 import { imageGenerations, imageModels, type CharacterDetails, type ImageModel } from "@/db/schema";
+import { embedAiImageMetadata } from "@/lib/ai-image-metadata";
 import { adultTagModelId, adultUtilityModelId, isMockMode, utilityModel, utilityModelId } from "@/lib/ai/provider";
 import { failureNote, generateTextWithUsage, recordUsage, type UsageScope } from "@/lib/ai/usage";
 import { editImage, generateImage, PIXEL_SIZES, VeniceMediaError, type GeneratedImage, type ImageRequest } from "@/lib/ai/venice-media";
@@ -18,6 +19,7 @@ import { storage } from "@/lib/storage";
 /*
  * AI 이미지 생성 공통 로직 (AI 이미지 화면·캐릭터 제작·대화 중 장면 이미지).
  * 충전한(유료) 드립만 먼저 차감하고(무료로 지급한 보너스 드립으로는 만들 수 없다), 실패한 장수만큼 충전 드립으로 돌려준다.
+ * 저장하는 파일마다 'AI 생성' 메타데이터를 넣는다(lib/ai-image-metadata.ts). 그림 위 워터마크는 찍지 않는다.
  */
 
 export { IMAGE_MAX_COUNT };
@@ -155,9 +157,9 @@ export function tagPromptModel(id: string) {
  * 성인 장면 이미지를 그리면 안 되는 캐릭터인지. 성인 캐릭터로 등록됐어도 나이·설정에 미성년 표현이 있거나
  * 나이가 만 19세 미만으로 적혀 있으면 노골적 장면을 그리지 않는다 (오탐은 일반 장면 규칙으로 돌아갈 뿐이다).
  */
-export function looksUnderage(character: { description: string; systemPrompt?: string; details: CharacterDetails }) {
+export function looksUnderage(character: { description: string; aiSummary?: string | null; systemPrompt?: string; details: CharacterDetails }) {
   const { age = "", job = "", appearance = "" } = character.details;
-  if (MINOR_TERMS.test([age, job, appearance, character.description, character.systemPrompt ?? ""].join("\n"))) return true;
+  if (MINOR_TERMS.test([age, job, appearance, character.description, character.aiSummary, character.systemPrompt ?? ""].join("\n"))) return true;
   const years = age.match(/\d+/)?.[0];
   return years !== undefined && Number(years) < 19;
 }
@@ -283,6 +285,7 @@ export async function generateImages(input: GenerateImagesInput) {
   try {
     spent = await spendPoints(input.userId, unit * total, "image", input.description ?? `AI 이미지 ${total}장 · ${model.name}`, {
       paidOnly: true,
+      sceneImage: Boolean(input.roomId),
     });
   } catch (err) {
     await releaseRateLimit(quotaKey, total);
@@ -356,7 +359,10 @@ export async function generateImages(input: GenerateImagesInput) {
       produced = drawn.model ? { kind: "image_edit", modelId: drawn.model } : { kind: "image", modelId: model.id };
       const image = aspect.crop ? { ...(await cropToAspect(drawn, aspect.crop)), model: drawn.model } : drawn;
       const ext = image.contentType === "image/svg+xml" ? "svg" : "webp";
-      const { url } = await storage().put(`gen/${input.userId}/${batchId}-${i}-${nanoid(6)}.${ext}`, image.bytes, image.contentType);
+      // 저장하는 파일에 'AI 생성' 메타데이터를 넣는다 (자르기까지 끝낸 마지막 바이트에, 그림은 그대로).
+      const marked = embedAiImageMetadata(image.bytes);
+      if (!marked) console.error(`[images] AI 생성 메타데이터를 넣지 못했어요 (${image.contentType}, ${image.bytes.length}바이트)`);
+      const { url } = await storage().put(`gen/${input.userId}/${batchId}-${i}-${nanoid(6)}.${ext}`, marked ?? image.bytes, image.contentType);
       const [row] = await db
         .insert(imageGenerations)
         .values({
@@ -376,7 +382,8 @@ export async function generateImages(input: GenerateImagesInput) {
         })
         .returning({ id: imageGenerations.id, url: imageGenerations.url });
       results.push(row);
-      succeeded.push({ ...produced, note: image.blurred ? "blurred" : "" });
+      // 메타데이터를 넣지 못한 장은 원가 기록에 남겨 나중에 찾을 수 있게 한다 (모르는 형식·깨진 파일).
+      succeeded.push({ ...produced, note: [image.blurred ? "blurred" : "", marked ? "" : "unmarked"].filter(Boolean).join(",") });
     } catch (err) {
       lastError = err;
       console.error("[images] generation failed", err);

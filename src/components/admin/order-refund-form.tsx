@@ -8,8 +8,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { submitAdminRefund, checkAdminRefund } from "@/lib/actions/admin-refunds";
-import { quoteRefund, type RefundMode, type RefundTerms } from "@/lib/refund-policy";
+import { submitAdminRefund, checkAdminRefund, rejectAdminRefundRequest } from "@/lib/actions/admin-refunds";
+import { EXPIRED_REFUND_RATE, quoteRefund, type RefundMode, type RefundTerms } from "@/lib/refund-policy";
 import { won } from "@/components/store/format";
 
 /** 결제사 원거래 조회 결과. canceled가 null이면 조회가 안 된 것이다(error에 이유) */
@@ -20,21 +20,26 @@ export function OrderRefundForm({
   terms,
   provider,
   gateway,
+  requestedCrowns,
 }: {
   orderId: string;
   terms: RefundTerms;
   provider: string;
   gateway: GatewayState;
+  /** 회원이 앱에서 환불을 신청한 충전 크라운 수. 있으면 수량을 이 값(남은 수량 이하)으로 채워 둔다 */
+  requestedCrowns?: number;
 }) {
   const test = provider === "mock" || provider === "firstpay_test";
-  const [mode, setMode] = useState<RefundMode>("withdrawal");
-  const [quantity, setQuantity] = useState(String(terms.crownsLeft));
+  // 쓸 수 있는 충전 크라운은 없고 만료분만 남은 주문은 만료분 환불부터 보여 준다.
+  const [mode, setMode] = useState<RefundMode>(terms.expiredLeft > 0 && terms.crownsLeft === 0 ? "expired" : "withdrawal");
+  const [quantity, setQuantity] = useState(String(requestedCrowns ? Math.min(requestedCrowns, terms.crownsLeft) : terms.crownsLeft));
+  const [expiredQuantity, setExpiredQuantity] = useState(String(terms.expiredLeft));
   const [passConfirmed, setPassConfirmed] = useState(false);
   const [external, setExternal] = useState(false);
   const [manualConfirmed, setManualConfirmed] = useState(false);
   const [open, setOpen] = useState(false);
   const requestId = useRef<string | null>(null);
-  const quote = quoteRefund(terms, mode, Number(quantity));
+  const quote = quoteRefund(terms, mode, Number(mode === "expired" ? expiredQuantity : quantity));
   const requiresPassCheck = mode === "withdrawal" && terms.passStarted;
   // 조회가 안 되면 가맹점 관리자에서 먼저 취소한 금액과 대조할 수 없어 직접 확인을 받는다(중복 환불 방지).
   const requiresManualCheck = provider !== "mock" && gateway?.canceled === null;
@@ -51,8 +56,31 @@ export function OrderRefundForm({
           <Label>
             <RadioGroupItem value="service_error" /> 전액 환불(결제 오류·회사 귀책·미성년자 취소)
           </Label>
+          {terms.expiredLeft > 0 && (
+            <Label>
+              <RadioGroupItem value="expired" /> 유효기간 만료분 환불({Math.round(EXPIRED_REFUND_RATE * 100)}%)
+            </Label>
+          )}
         </RadioGroup>
       </fieldset>
+      {mode === "expired" && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="refund-expired-quantity">환불할 만료분 (유효기간이 지난 충전 크라운)</Label>
+          <Input
+            id="refund-expired-quantity"
+            type="number"
+            min={1}
+            max={terms.expiredLeft}
+            step={1}
+            value={expiredQuantity}
+            onChange={(e) => setExpiredQuantity(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            이 주문의 만료분 {terms.expiredLeft.toLocaleString()}개 중 환불할 수량을 입력하세요. 환불 대상 금액의 {Math.round(EXPIRED_REFUND_RATE * 100)}%를
+            돌려주고(최소 수수료 없음), 결제 후 7일 이내 여부와는 관계없어요.
+          </p>
+        </div>
+      )}
       {mode === "withdrawal" && terms.kind === "charge" && (
         <div className="flex flex-col gap-2">
           <Label htmlFor="refund-quantity">회수할 충전 크라운</Label>
@@ -65,7 +93,10 @@ export function OrderRefundForm({
             value={quantity}
             onChange={(e) => setQuantity(e.target.value)}
           />
-          <p className="text-xs text-muted-foreground">이 주문에 남은 {terms.crownsLeft.toLocaleString()}개 중 환불할 수량을 입력하세요.</p>
+          <p className="text-xs text-muted-foreground">
+            이 주문에 남은 {terms.crownsLeft.toLocaleString()}개 중 환불할 수량을 입력하세요.
+            {requestedCrowns !== undefined && ` 회원이 신청한 수량은 ${requestedCrowns.toLocaleString()}개예요.`}
+          </p>
         </div>
       )}
       {mode === "withdrawal" && terms.kind === "charge" && !terms.withinWeek && (
@@ -95,7 +126,9 @@ export function OrderRefundForm({
             공제 수수료 {won(quote.fee)} ·{" "}
             {terms.kind === "pass"
               ? "이용권 1건 회수"
-              : `충전 ${quote.crowns.toLocaleString()}개와 이 주문의 남은 보너스 ${quote.bonus.toLocaleString()}개 회수`}
+              : mode === "expired"
+                ? `만료분 ${quote.crowns.toLocaleString()}개 환불 처리, 이 주문의 남은 보너스 ${quote.bonus.toLocaleString()}개 회수`
+                : `충전 ${quote.crowns.toLocaleString()}개와 이 주문의 남은 보너스 ${quote.bonus.toLocaleString()}개 회수`}
           </span>
         </div>
       )}
@@ -169,6 +202,38 @@ export function OrderRefundForm({
         />
       )}
     </div>
+  );
+}
+
+/** 회원이 앱에서 낸 환불 신청을 반려한다. 사유는 회원에게 알림으로 간다 */
+export function RejectRefundRequestButton({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+        신청 반려
+      </Button>
+      {open && (
+        <ReasonDialog
+          open
+          onOpenChange={setOpen}
+          title="환불 신청을 반려할까요?"
+          description="환불하지 않고 신청을 닫아요. 아래 사유가 회원에게 알림으로 전달되고, 회원은 다시 신청할 수 있어요."
+          note={{ label: "반려 사유 (회원에게 보여요)", required: true, maxLength: 200 }}
+          confirmLabel="반려"
+          destructive
+          onConfirm={async (reply) => {
+            const result = await rejectAdminRefundRequest({ id, reply });
+            if (!result.ok) {
+              toast.error(result.error);
+              return false;
+            }
+            toast.success("환불 신청을 반려하고 회원에게 알렸어요.");
+            return true;
+          }}
+        />
+      )}
+    </>
   );
 }
 

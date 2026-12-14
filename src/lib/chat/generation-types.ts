@@ -12,6 +12,7 @@ export type GenerationStatus = "streaming" | "done" | "stopped" | "failed" | "ca
 
 /** 화면이 이어보기·중단에 쓰는 생성 정보 */
 export type GenerationInfo = {
+  layout?: import("@/lib/reply-layout").ReplyLayout;
   id: string;
   kind: GenerationKind;
   /** 답변 메시지 ID (재생성이면 기존 답변) */
@@ -50,10 +51,11 @@ export type ReplyReceipt = {
 };
 
 /** 생성이 끝난 결과 (스트림 마지막 data 파트). 답변을 저장했으면 차감 내역(receipt)이 붙는다 */
-export type GenerationEnd = { status: Exclude<GenerationStatus, "streaming">; refunded: boolean; receipt?: ReplyReceipt };
+export type GenerationEnd = { layout?: GenerationInfo["layout"]; status: Exclude<GenerationStatus, "streaming">; refunded: boolean; receipt?: ReplyReceipt };
 
 /** 중단 요청 결과 */
 export type StopResult = {
+  layout?: GenerationInfo["layout"];
   status: GenerationStatus;
   /** 저장된 답변 본문 (없으면 빈 문자열) */
   text: string;

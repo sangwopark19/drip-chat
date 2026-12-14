@@ -1,5 +1,5 @@
 {
-  "id": "315538e3-e637-445e-a134-9a9f30953ee7",
+  "id": "bfff2a44-ae59-49d0-b6e8-9a842e57e705",
   "prevId": "31502675-f70f-420d-aca2-ff3592a15225",
   "version": "7",
   "dialect": "postgresql",
@@ -1240,79 +1240,6 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
-    "public.ax_read_log": {
-      "name": "ax_read_log",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "table_name": {
-          "name": "table_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "column_names": {
-          "name": "column_names",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "filter_columns": {
-          "name": "filter_columns",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "row_count": {
-          "name": "row_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "ax_read_log_created_idx": {
-          "name": "ax_read_log_created_idx",
-          "columns": [
-            {
-              "expression": "created_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
     "public.banners": {
       "name": "banners",
       "schema": "",
@@ -2042,6 +1969,13 @@
         },
         "keyword_books": {
           "name": "keyword_books",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "cast": {
+          "name": "cast",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,

@@ -57,17 +57,19 @@ describe("출력·생각 단가 (투킷 모델표 비율)", () => {
     assert.deepEqual([outputTokenPrice(50), thinkingTokenPrice(pro), thinkingTokenPrice({ ...pro, cost: 10 })], [3, 2, 1]);
   });
 
-  it("Claude·GPT, 생각 수준대로 생각하지 않는 모델(Gemini 3.8 Flash·Gemini 4 Argon·Qwen 3.7 Plus·Kimi K2.6), 추론 미지원 모델은 생각 단가가 0이고, 무료 모델은 둘 다 0이다", () => {
+  it("Claude·GPT, 생각 수준대로 생각하지 않는 모델(Gemini 3.8 Flash·Gemini 4 Argon·Carbon·Hydrogen·Qwen 3.7 Plus·Kimi K2.6), 추론 미지원 모델은 생각 단가가 0이고, 무료 모델은 둘 다 0이다", () => {
     assert.equal(thinkingTokenPrice(opus), 0);
     assert.equal(thinkingTokenPrice({ id: "openai-gpt-6-sol", cost: 200, supportsReasoning: true }), 0);
     assert.equal(thinkingTokenPrice({ id: "openai-gpt-61-terra", cost: 35, supportsReasoning: true }), 0);
     const uncontrolled = [
       flash,
       { id: "gemini-4-argon", cost: 120, supportsReasoning: true },
+      { id: "gemini-4-carbon", cost: 240, supportsReasoning: true },
+      { id: "gemini-4-hydrogen", cost: 150, supportsReasoning: true },
       { id: "qwen-3-7-plus", cost: 15, supportsReasoning: true },
       { id: "kimi-k2-6", cost: 40, supportsReasoning: true },
     ];
-    assert.deepEqual(uncontrolled.map(thinkingTokenPrice), [0, 0, 0, 0]);
+    assert.deepEqual(uncontrolled.map(thinkingTokenPrice), [0, 0, 0, 0, 0, 0]);
     assert.equal(thinkingTokenPrice({ id: "zai-org-glm-5-2", cost: 50, supportsReasoning: true }), 2);
     assert.equal(thinkingTokenPrice({ ...pro, supportsReasoning: false }), 0);
     assert.deepEqual([outputTokenPrice(0), thinkingTokenPrice(free)], [0, 0]);
@@ -245,4 +247,19 @@ describe("이번 답변의 출력량·생각", () => {
       thinking: "low",
     });
   });
+});
+
+it("짧은 출력은 명시적으로 고른 경우만 적용하고 기본액·기억·생각·부족액 처리와 무료 고정은 유지한다", () => {
+  const input = { model: { ...pro, tier: "standard" }, unlimitedPass: false, noteExtended: true, memoryChunks: 12, thinking: "mid" as const };
+  const normal = messageCost({ ...input, multiplier: 1 });
+  for (const multiplier of [0.5, 0.75] as const) {
+    const settings = { modelConfig: { mode: "bulk" as const, outputLevel: multiplier, thinkingLevel: "low", models: [] } };
+    assert.equal(chatOutputSettings({ model: flash, settings }).multiplier, multiplier);
+    assert.equal(chatOutputSettings({ model: flash, settings, requested: { multiplier: 1 } }).multiplier, 1);
+    assert.equal(chatOutputSettings({ model: free, settings, requested: { multiplier } }).multiplier, 1);
+    assert.deepEqual(messageCost({ ...input, multiplier }), normal);
+    assert.equal(replyExtraCharge({ ...input, multiplier, outputTokens: 3000, reasoningTokens: 5000 }).drips, normal.extraMax);
+    assert.deepEqual(affordableOutput(pro, { multiplier, thinking: "high" }, 0), { multiplier, thinking: "low" });
+  }
+  assert.deepEqual(affordableOutput(pro, { multiplier: 4, thinking: "high" }, 0), { multiplier: 1, thinking: "low" });
 });
