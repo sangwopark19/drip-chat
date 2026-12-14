@@ -7,7 +7,7 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
 import { characters, notifications, pointLots, pointTransactions, user } from "@/db/schema";
 import { claimEventReward, eventRewardReport, rewardClaimCount, rewardClaimedAt } from "@/lib/event-rewards";
-import { EVENT_RULES, EVENTS, findEvent, kst, listedEvents, openChoices, validateEvent, validateEvents, type SiteEvent } from "@/lib/events";
+import { EVENT_RULES, EVENTS, findEvent, kst, listedEvents, openChoices, validateEvent, validateEvents, visibleActions, type SiteEvent } from "@/lib/events";
 import { expirePointLots, getBalance, grantPoints, InsufficientPointsError, spendableBalance, spendPoints } from "@/lib/points";
 
 /*
@@ -145,17 +145,33 @@ describe("크리스마스 공모전 제작 크레딧", () => {
 
 describe("이벤트 목록", () => {
   test("공개 전 이벤트는 목록과 페이지에 나오지 않는다", () => {
-    assert.deepEqual(listedEvents(during).map((i) => i.event.slug), ["christmas"]);
-    assert.equal(findEvent("christmas-gift", during), null);
-    const date = kst("2026-12-24T09:00:00");
-    assert.equal(findEvent("christmas-gift", date), null);
-    assert.deepEqual(listedEvents(date).map((i) => i.event.slug), ["christmas"]);
-    const onGift = listedEvents(date, EVENTS.map((e) => ({ ...e, unpublished: false })));
-    assert.deepEqual(onGift.map((i) => [i.event.slug, i.phase]), [["christmas-gift", "open"], ["christmas", "open"]]);
+    const before = kst("2026-12-13T23:59:59");
+    assert.equal(findEvent("christmas-gift", before), null);
+    assert.ok(!listedEvents(before).some((i) => i.event.slug === "christmas-gift"));
+    assert.equal(findEvent("christmas-gift", during)?.slug, "christmas-gift");
+    assert.deepEqual(listedEvents(during).map((i) => [i.event.slug, i.phase]), [["christmas-gift", "open"], ["christmas", "open"]]);
+  });
+
+  test("선물은 14일 자정부터 1월 3일 마지막 순간까지 열리고 쿠폰 등록 화면으로 연결된다", () => {
+    const start = kst("2026-12-14T00:00:00");
+    const last = kst("2027-01-03T23:59:59.999");
+    const end = kst("2027-01-04T00:00:00");
+    const gift = findEvent("christmas-gift", start)!;
+    const phase = (at: Date) => listedEvents(at).find((i) => i.event.slug === gift.slug)?.phase;
+    assert.deepEqual([phase(start), phase(last), phase(end)], ["open", "open", "ended"]);
+    assert.equal(visibleActions(gift, last).find((a) => a.primary)?.href, "/store?coupon=AREUNXMAS");
+    assert.equal(visibleActions(gift, end).some((a) => a.primary), false);
+  });
+
+  test("공개 보류인 이벤트는 공개일이 지나도 목록과 페이지에 나오지 않는다", () => {
+    const date = during;
+    const held = EVENTS.map((e) => (e.slug === "christmas-gift" ? { ...e, unpublished: true } : e));
+    assert.equal(findEvent("christmas-gift", date, held), null);
+    assert.deepEqual(listedEvents(date, held).map((i) => i.event.slug), ["christmas"]);
   });
 
   test("끝난 이벤트는 진행 중 이벤트 뒤에 남는다", () => {
-    const items = listedEvents(kst("2027-01-05T00:00:00"), EVENTS.map((e) => ({ ...e, unpublished: false })));
+    const items = listedEvents(kst("2027-01-05T00:00:00"));
     assert.deepEqual(items.map((i) => [i.event.slug, i.phase]), [["christmas", "open"], ["christmas-gift", "ended"]]);
   });
 });
