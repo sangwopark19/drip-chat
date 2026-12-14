@@ -41,6 +41,16 @@ export function draftImageUrls(images: unknown): string[] {
   return images.flatMap((i) => (i && typeof i === "object" && typeof (i as { url?: unknown }).url === "string" ? [(i as { url: string }).url] : []));
 }
 
+/** 임시 저장 내역의 이미지와 목록 표지 주소 (character_drafts.data의 images·coverImage를 따로 읽은 행) */
+export function draftFileUrls(row: { images: unknown; cover?: unknown }): string[] {
+  return [...draftImageUrls(row.images), ...(typeof row.cover === "string" && row.cover ? [row.cover] : [])];
+}
+
+/** 캐릭터(또는 제작 화면 초안)가 쓰는 파일 주소: 이미지(대표·에셋)와 목록 표지(썸네일) */
+export function characterFileUrls(c: { images: readonly { url: string }[]; coverImage?: string | null }): string[] {
+  return [...c.images.map((i) => i.url), ...(c.coverImage ? [c.coverImage] : [])];
+}
+
 /** 행이 놓은 파일 주소를 지울 대기열에 쌓는다. 저장소 파일이 아닌 주소는 건너뛴다 */
 export async function queueStorageDeletion(tx: Executor, urls: Iterable<string | null | undefined>) {
   const keys = new Set<string>();
@@ -92,7 +102,7 @@ const containsAny = (column: SQLWrapper, items: unknown[]): SQL | undefined =>
   or(...items.map((item) => sql`${column} @> ${JSON.stringify([item])}::jsonb`));
 
 /**
- * 아직 쓰는 곳이 있는 파일 키: 프로필 이미지, 캐릭터 이미지(삭제한 캐릭터 포함), 게시글 이미지, AI 이미지 앨범, 임시 저장 내역, 배너,
+ * 아직 쓰는 곳이 있는 파일 키: 프로필 이미지, 캐릭터 이미지·목록 표지(삭제한 캐릭터 포함), 게시글 이미지, AI 이미지 앨범, 임시 저장 내역(표지 포함), 배너,
  * 그 사용자 대화방의 장면 이미지(gen/<사용자>/), 메시지 음성(tts/<방>/).
  */
 export async function usedKeys(keys: string[]): Promise<Set<string>> {
@@ -107,20 +117,25 @@ export async function usedKeys(keys: string[]): Promise<Set<string>> {
   };
   const imageItems = urls.map((url) => ({ url }));
   const draftImages = sql<unknown>`${characterDrafts.data}->'images'`;
+  const draftCover = sql<string>`${characterDrafts.data}->>'coverImage'`;
 
-  const [profiles, characterRows, postRows, generated, drafts, bannerRows] = await Promise.all([
+  const [profiles, characterRows, coverRows, postRows, generated, drafts, draftCovers, bannerRows] = await Promise.all([
     db.select({ url: user.image }).from(user).where(inArray(user.image, urls)),
     db.select({ images: characters.images }).from(characters).where(containsAny(characters.images, imageItems)),
+    db.select({ url: characters.coverImage }).from(characters).where(inArray(characters.coverImage, urls)),
     db.select({ images: posts.images }).from(posts).where(containsAny(posts.images, urls)),
     db.select({ url: imageGenerations.url }).from(imageGenerations).where(inArray(imageGenerations.url, urls)),
     db
       .select({ images: draftImages })
       .from(characterDrafts)
       .where(and(sql`jsonb_typeof(${draftImages}) = 'array'`, containsAny(draftImages, imageItems))),
+    db.select({ url: draftCover }).from(characterDrafts).where(inArray(draftCover, urls)),
     db.select({ url: banners.imageUrl }).from(banners).where(inArray(banners.imageUrl, urls)),
   ]);
   for (const r of profiles) mark(r.url);
   for (const r of characterRows) for (const i of r.images) mark(i.url);
+  for (const r of coverRows) mark(r.url);
+  for (const r of draftCovers) mark(r.url);
   for (const r of postRows) for (const url of r.images) mark(url);
   for (const r of generated) mark(r.url);
   for (const r of drafts) for (const url of draftImageUrls(r.images)) mark(url);

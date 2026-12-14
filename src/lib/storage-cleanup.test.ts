@@ -7,6 +7,8 @@ import { closeDb, db, getDb } from "@/db";
 import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, storageDeletions, user } from "@/db/schema";
 import { WITHDRAWAL_GRACE_DAYS } from "@/lib/config";
 import {
+  characterFileUrls,
+  draftFileUrls,
   droppedUrls,
   purgeStorageDeletions,
   queueRoomFiles,
@@ -159,6 +161,29 @@ describe("정기 작업 파일 삭제", () => {
       [`gen/${me}/album.webp`, ...["banner", "deleted", "draft", "post", "profile", "shared"].map((n) => `u/${me}/${n}.png`)].sort(),
     );
     assert.deepEqual(await queued(), [], "남긴 파일도 대기열에서 뺀다(쓰는 행이 주소를 놓을 때 다시 쌓인다)");
+  });
+
+  test("목록 썸네일은 캐릭터·편집 초안이 쓰는 동안 남기고, 아무도 쓰지 않으면 지운다", async () => {
+    const me = await makeUser();
+    const cover = upload(`u/${me}/cover.png`);
+    const draftCover = upload(`u/${me}/draft-cover.png`);
+    const dropped = upload(`u/${me}/old-cover.png`);
+    const id = await makeCharacter(me, [upload(`u/${me}/face.png`)]);
+    await db.update(characters).set({ coverImage: cover }).where(eq(characters.id, id));
+    await db.insert(characterDrafts).values({ userId: me, data: { name: "초안", images: [], coverImage: draftCover } });
+
+    await queueStorageDeletion(db, [cover, draftCover, dropped]);
+    assert.deepEqual(await purgeStorageDeletions(), { removed: 1, kept: 2, failed: 0 });
+    assert.ok(bucket.has(`u/${me}/cover.png`) && bucket.has(`u/${me}/draft-cover.png`));
+    assert.ok(!bucket.has(`u/${me}/old-cover.png`));
+  });
+
+  test("캐릭터·초안의 파일 주소에 썸네일을 함께 넣는다", () => {
+    const images = [{ url: "a" }, { url: "b" }];
+    assert.deepEqual(characterFileUrls({ images, coverImage: "c" }), ["a", "b", "c"]);
+    assert.deepEqual(characterFileUrls({ images, coverImage: "" }), ["a", "b"]);
+    assert.deepEqual(draftFileUrls({ images: [{ id: "x", url: "a", emotion: "" }], cover: "c" }), ["a", "c"]);
+    assert.deepEqual(draftFileUrls({ images: null, cover: null }), []);
   });
 
   test("장면 이미지·음성은 그 사용자 대화방(분기한 방 포함)이 쓰는 동안 남기고, 방을 지우면 지운다", async () => {

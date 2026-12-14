@@ -33,7 +33,7 @@ async function EditCharacterEditor({ params, searchParams }: PageProps<"/charact
     published && !query.draft ? pendingRevision(character.id) : null,
     contentVersion(character),
   ]);
-  const live = draftFromCharacter(character);
+  const live = draftFromCharacter(character, snapshot?.draft.images ?? revision?.draft.images);
 
   return (
     <CharacterEditorSession

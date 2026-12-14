@@ -6,10 +6,10 @@ import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, mes
 import { canUseEarlyModel } from "@/lib/club";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
-import { coverImageUrl } from "@/lib/queries/characters";
+import { faceImageUrl } from "@/lib/queries/characters";
 
-/** 비공개 에셋을 건너뛴 첫 공개 이미지 */
-const characterImage = coverImageUrl;
+/** 대화 목록의 캐릭터 얼굴: 비공개 에셋을 건너뛴 첫 공개 이미지 (목록 표지가 아니라 대표 이미지) */
+const characterImage = faceImageUrl;
 
 /**
  * 사이드바 '최근 대화'. 위반·삭제 캐릭터와 볼 수 없는 성인 캐릭터는 이미지·이름을 가린다.

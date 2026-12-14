@@ -25,3 +25,17 @@ export function introSections(description: string, info: unknown, name?: string)
   const sections = [description.trim(), extra].filter(Boolean);
   return name === undefined ? sections : sections.map((section) => publicText(section, name));
 }
+
+/** 목록 카드에 보일 소개 한 줄: 한 줄 소개가 있으면 그것, 없으면 캐릭터 소개 (이름 자리는 publicText로 채운다) */
+export function cardBlurb(c: { name: string; description: string; tagline?: string | null }) {
+  return publicText(c.tagline?.trim() || c.description, c.name);
+}
+
+/**
+ * 작품 표지 주소: 제작자가 넣은 썸네일, 없으면 대표 이미지(비공개 에셋을 건너뛴 첫 이미지).
+ * SQL의 coverImageUrl(lib/queries/characters.ts)과 같은 규칙이다. 대화방 얼굴은 표지가 아니라 대표 이미지를 쓴다.
+ */
+export function characterCoverUrl(c: { coverImage?: string | null; images: readonly { url: string; hidden?: boolean }[] }) {
+  if (c.coverImage && !c.images.some((i) => i.hidden && i.url === c.coverImage)) return c.coverImage;
+  return c.images.find((i) => !i.hidden)?.url ?? null;
+}

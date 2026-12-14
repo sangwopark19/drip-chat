@@ -66,7 +66,8 @@ async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/cha
       .select({
         id: characters.id,
         name: characters.name,
-        imageUrl: sql<string | null>`${characters.images}->0->>'url'`,
+        // 목록에는 독자 목록과 같이 썸네일(없으면 대표 이미지)을 보인다.
+        imageUrl: sql<string | null>`coalesce(nullif(${characters.coverImage}, ''), ${characters.images}->0->>'url')`,
         status: characters.status,
         visibility: characters.visibility,
         isAdult: characters.isAdult,

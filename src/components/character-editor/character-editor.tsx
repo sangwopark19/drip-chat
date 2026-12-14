@@ -89,11 +89,16 @@ export type CharacterEditorProps = {
   restore?: EditorRestore | null;
 };
 
+/** 초안이 쓰는 파일 주소: 이미지(대표·에셋)와 썸네일 */
+function draftFileUrls(d: Pick<CharacterDraft, "images" | "coverImage">) {
+  return [...d.images.map((i) => i.url), ...(d.coverImage ? [d.coverImage] : [])];
+}
+
 /** 탭마다 입력 내용을 문자열로 묶는다. 저장 실패로 남겨 둔 문제는 그 탭 내용이 바뀌면 지운다 */
 function tabSlice(d: CharacterDraft, tab: EditorTab) {
   switch (tab) {
     case "profile":
-      return JSON.stringify([d.name, d.description, d.images[0]?.url]);
+      return JSON.stringify([d.name, d.tagline, d.description, d.images[0]?.url, d.coverImage]);
     case "details":
       return JSON.stringify([d.systemTemplate, d.systemPrompt, d.details, d.chatSettings.statusWindow, d.worldId]);
     case "cast":
@@ -201,14 +206,15 @@ export function CharacterEditor({
   const [revisionPrompt, setRevisionPrompt] = useState(Boolean(revision));
   const [restorePrompt, setRestorePrompt] = useState(Boolean(restore));
 
-  /** 이번 편집에서 초안에 한 번이라도 들어 있던 이미지 주소 (저장 뒤 뺀 이미지의 업로드 한도를 돌려줄 후보) */
+  /** 이번 편집에서 초안에 한 번이라도 들어 있던 이미지·썸네일 주소 (저장 뒤 뺀 이미지의 업로드 한도를 돌려줄 후보) */
   const seenImagesRef = useRef(new Set<string>());
-  /** 지금 초안의 이미지 (저장 중에 새로 넣은 이미지는 돌려주지 않게) */
-  const currentImagesRef = useRef(draft.images);
+  /** 지금 초안의 이미지·썸네일 주소 (저장 중에 새로 넣은 이미지는 돌려주지 않게) */
+  const currentImagesRef = useRef(draftFileUrls(draft));
   useEffect(() => {
-    currentImagesRef.current = draft.images;
-    for (const image of draft.images) seenImagesRef.current.add(image.url);
-  }, [draft.images]);
+    const urls = draftFileUrls({ images: draft.images, coverImage: draft.coverImage });
+    currentImagesRef.current = urls;
+    for (const url of urls) seenImagesRef.current.add(url);
+  }, [draft.images, draft.coverImage]);
 
   const draftJson = useMemo(() => JSON.stringify(draft), [draft]);
   const dirty = draftJson !== savedJson;
@@ -368,7 +374,7 @@ export function CharacterEditor({
    */
   function releaseDroppedImages(saved: CharacterDraft) {
     dismissAssetUndo();
-    const kept = new Set([...saved.images, ...currentImagesRef.current].map((i) => i.url));
+    const kept = new Set([...draftFileUrls(saved), ...currentImagesRef.current]);
     const dropped = [...seenImagesRef.current].filter((url) => !kept.has(url));
     if (!dropped.length) return;
     for (const url of dropped) seenImagesRef.current.delete(url);

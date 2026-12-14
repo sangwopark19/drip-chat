@@ -141,6 +141,8 @@ export const ROOM_MESSAGES_LIMIT = 400;
  */
 export const CHARACTER_NAME_MAX = 20;
 export const CHARACTER_DESCRIPTION_MAX = 500;
+/** 한 줄 소개: 휴대폰 목록 카드(표지 아래 두 줄)에 다 보이는 길이 */
+export const CHARACTER_TAGLINE_MAX = 40;
 /** 모든 시스템 템플릿에 공통으로 적용하는 제작자 프롬프트 한도 */
 export const CHARACTER_PROMPT_MAX = 10_000;
 /** 해시태그: 최소 1개, 최대 10개 */

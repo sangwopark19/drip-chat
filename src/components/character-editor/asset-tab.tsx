@@ -56,9 +56,12 @@ export function dismissAssetUndo() {
   undoToasts.clear();
 }
 
-/** 지운 이미지 중 남은 목록에 없는 주소: 오늘 올렸고 어디서도 쓰지 않으면 서버가 파일을 지우고 업로드 한도를 돌려준다 */
-function releaseRemoved(removed: readonly DraftImage[], remaining: readonly DraftImage[]) {
-  const kept = new Set(remaining.map((i) => i.url));
+/**
+ * 지운 이미지 중 남은 목록에 없는 주소: 오늘 올렸고 어디서도 쓰지 않으면 서버가 파일을 지우고 업로드 한도를 돌려준다.
+ * 같은 그림을 썸네일로도 쓰고 있으면 남긴다(아직 저장하지 않은 초안의 썸네일은 서버가 모른다).
+ */
+function releaseRemoved(removed: readonly DraftImage[], remaining: readonly DraftImage[], coverImage = "") {
+  const kept = new Set([...remaining.map((i) => i.url), coverImage]);
   const urls = [...new Set(removed.map((i) => i.url))].filter((url) => !kept.has(url));
   if (urls.length) void releaseEditorUploads(urls).catch(() => undefined);
 }
@@ -237,7 +240,7 @@ export function AssetTab({
   function bulkRemove() {
     const result = removeSelected(images, selected);
     update((d) => ({ images: removeSelected(d.images, selected).images }));
-    releaseRemoved(result.removed, result.images);
+    releaseRemoved(result.removed, result.images, draft.coverImage);
     setPicked(new Set());
     if (result.removed.length) toast.success(`에셋 ${result.removed.length}장을 삭제했어요`);
     if (result.skippedCover) toast.info("대표 이미지는 지우지 않았어요");

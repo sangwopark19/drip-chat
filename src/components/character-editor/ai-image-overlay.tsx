@@ -23,7 +23,7 @@ function suggestDetails(details: DraftDetails, systemPrompt: string): Record<str
 
 /**
  * 제작 화면의 「AI 생성」: 투킷처럼 AI 이미지 생성 화면을 연다. 제작 화면을 떠나지 않도록 그 위에 전체 화면으로 덮고,
- * 결과의 「에셋 추가」로 고른 이미지를 대표 이미지(main)나 에셋(asset)으로 넣은 뒤 닫는다. 만든 이미지는 생성 기록·AI 라이브러리에 남는다.
+ * 결과의 「에셋 추가」로 고른 이미지를 대표 이미지(main)·목록 썸네일(cover)·에셋(asset)으로 넣은 뒤 닫는다. 만든 이미지는 생성 기록·AI 라이브러리에 남는다.
  */
 export function AiImageOverlay({
   mode,
@@ -34,7 +34,7 @@ export function AiImageOverlay({
   onPick,
   onClose,
 }: {
-  mode: "main" | "asset";
+  mode: "main" | "cover" | "asset";
   draft: CharacterDraft;
   characterId?: string;
   config: EditorImageConfig;

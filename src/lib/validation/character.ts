@@ -7,6 +7,7 @@ import {
   CHARACTER_IMAGES_MAX,
   CHARACTER_NAME_MAX,
   CHARACTER_PROMPT_MAX,
+  CHARACTER_TAGLINE_MAX,
   CHARACTER_TAGS_MAX,
   DEFAULT_OUTPUT_MULTIPLIER,
   DEFAULT_THINKING_EFFORT,
@@ -316,6 +317,15 @@ export const characterDraftSchema = z
   .object({
     name: z.string().trim().max(CHARACTER_NAME_MAX, "이름은 20자를 초과할 수 없습니다."),
     description: z.string().trim().max(CHARACTER_DESCRIPTION_MAX, "설명이 너무 깁니다."),
+    /** 한 줄 소개 (선택): 목록 카드·검색·공유 미리보기에 소개 대신 보인다. 한 줄이라 줄바꿈은 띄어쓰기로 바꾼다. 2026-12 전 초안에는 없다 */
+    tagline: z
+      .string()
+      .trim()
+      .max(CHARACTER_TAGLINE_MAX, tooLong("한 줄 소개", CHARACTER_TAGLINE_MAX))
+      .transform((line) => line.replace(/\s+/g, " "))
+      .default(""),
+    /** 목록 표지(썸네일) 주소 (선택). 비우면 대표 이미지가 표지가 된다. 2026-12 전 초안에는 없다 */
+    coverImage: z.union([z.literal(""), imageUrl]).default(""),
     systemTemplate: z.enum(SYSTEM_TEMPLATES).default(DEFAULT_SYSTEM_TEMPLATE),
     /** 캐릭터 상세 프롬프트 (글자 수 한도는 아래 superRefine) */
     systemPrompt: z.string().trim(),
@@ -340,6 +350,9 @@ export const characterDraftSchema = z
     worldId: z.uuid("세계관을 다시 골라 주세요").nullable().default(null),
   })
   .superRefine((draft, ctx) => {
+    if (draft.coverImage && draft.images.some((i) => i.hidden && i.url === draft.coverImage)) {
+      ctx.addIssue({ code: "custom", path: ["coverImage"], message: "비공개 에셋은 썸네일로 쓸 수 없어요. 다른 그림을 골라 주세요." });
+    }
     if (draft.systemPrompt.length > CHARACTER_PROMPT_MAX) {
       ctx.addIssue({ code: "custom", path: ["systemPrompt"], message: "캐릭터 상세 설정 최대 길이를 초과했어요" });
     }
@@ -359,7 +372,9 @@ export type DraftCommand = NonNullable<DraftChatSettings["commands"]>[number];
 /** 등록 검사에서 입력칸을 빨갛게 표시할 위치 */
 export type DraftField =
   | "image"
+  | "coverImage"
   | "name"
+  | "tagline"
   | "description"
   | "systemPrompt"
   | "emotion"
@@ -394,7 +409,9 @@ export function tabForPath(path: readonly PropertyKey[]): EditorTab {
   const [head, index] = path;
   switch (head) {
     case "name":
+    case "tagline":
     case "description":
+    case "coverImage":
       return "profile";
     case "images":
       return index === 0 ? "profile" : "asset";
@@ -431,6 +448,7 @@ const CAST_FIELDS: Record<string, DraftField> = {
 function problemFromIssue(issue: z.ZodError["issues"][number]): DraftProblem {
   const [head, index, key, field] = issue.path;
   const problem: DraftProblem = { tab: tabForPath(issue.path), message: issue.message };
+  if (head === "tagline" || head === "coverImage") problem.field = head;
   if ((head === "scenarios" || head === "keywordBooks" || head === "images" || head === "cast") && typeof index === "number") problem.index = index;
   if (head === "cast" && typeof key === "string" && CAST_FIELDS[key]) problem.field = CAST_FIELDS[key];
   // 단축어: chatSettings.commands[i].name·instruction
@@ -644,6 +662,8 @@ export function emptyDraft(): CharacterDraft {
   return {
     name: "",
     description: "",
+    tagline: "",
+    coverImage: "",
     systemTemplate: DEFAULT_SYSTEM_TEMPLATE,
     systemPrompt: "",
     details: {},
@@ -678,7 +698,15 @@ type CharacterSource = Pick<
   | "recommendedModel"
   | "chatSettings"
   | "isExclusive"
-> & { tags: string[]; pairing?: string; cast?: CastMember[] | null; worldId?: string | null };
+> & {
+  tags: string[];
+  pairing?: string;
+  cast?: CastMember[] | null;
+  worldId?: string | null;
+  /** 2026-12 한 줄 소개·목록 표지 (없으면 빈 글) */
+  tagline?: string | null;
+  coverImage?: string | null;
+};
 
 /**
  * 2026-10-30 전에 관계 장르를 직접 고른 캐릭터는 저장할 때 카테고리·해시태그로 다시 계산되므로(lib/pairing.ts pairingFromTaxonomy),
@@ -752,7 +780,9 @@ function draftCommands(commands: { id: string; name: string; description?: strin
 }
 
 /** DB 캐릭터를 편집용 초안으로 바꾼다. 시작 설정이 없으면 기본 설정 하나를 둔다. */
-export function draftFromCharacter(c: CharacterSource): CharacterDraft {
+export function draftFromCharacter(c: CharacterSource, revisionImages?: readonly DraftImage[]): CharacterDraft {
+  // 코드가 없던 에셋에 초안이 부여한 코드를 재사용한다. 썸네일만 바꿨을 때 에셋 변경으로 보이지 않게 한다.
+  const draftCodes = new Map(revisionImages?.map((image) => [image.id, image.code]));
   const first = c.scenarios[0];
   const migrated = migrateLegacyDetails(c.details, c.systemPrompt, first?.date ?? "", first?.location ?? "");
   const lorebookMax = c.chatSettings.lorebookMax;
@@ -760,6 +790,8 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
   return {
     name: c.name,
     description: c.description,
+    tagline: c.tagline ?? "",
+    coverImage: c.coverImage ?? "",
     systemTemplate: isSystemTemplate(c.systemTemplate) ? c.systemTemplate : DEFAULT_SYSTEM_TEMPLATE,
     systemPrompt: migrated.systemPrompt,
     details: migrated.details,
@@ -769,7 +801,7 @@ export function draftFromCharacter(c: CharacterSource): CharacterDraft {
         url: i.url,
         emotion: index === 0 ? i.emotion || COVER_LABEL : i.emotion,
         ...(i.hidden ? { hidden: true } : {}),
-        ...(i.code ? { code: i.code } : {}),
+        code: i.code || draftCodes.get(i.id),
         ...(i.castId ? { castId: i.castId } : {}),
       })),
     ),
@@ -969,8 +1001,10 @@ export function withFreshIds(draft: CharacterDraft): CharacterDraft {
  */
 export const UPDATE_FIELD_LABELS = {
   name: "캐릭터 이름",
+  tagline: "한 줄 소개",
   description: "캐릭터 소개",
   image: "대표 이미지",
+  coverImage: "썸네일",
   systemPrompt: "캐릭터 상세 프롬프트",
   details: "상세 정보",
   statusWindow: "고정 상태창",
@@ -1006,8 +1040,10 @@ export function changedFields(before: CharacterDraft, after: CharacterDraft): Up
   const [b0, a0] = [before.scenarios[0], after.scenarios[0]];
   const checks: Record<UpdateField, boolean> = {
     name: before.name !== after.name,
+    tagline: before.tagline !== after.tagline,
     description: before.description !== after.description,
     image: before.images[0]?.url !== after.images[0]?.url,
+    coverImage: before.coverImage !== after.coverImage,
     systemPrompt: before.systemPrompt !== after.systemPrompt,
     details: !same(before.details, after.details),
     statusWindow: !same(storedStatusWindow(before.chatSettings.statusWindow) ?? null, storedStatusWindow(after.chatSettings.statusWindow) ?? null),

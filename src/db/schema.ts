@@ -407,14 +407,21 @@ export const characters = pgTable(
     /** 연결한 세계관 (같은 제작자의 것만, lib/worlds). 세계관을 지우면 연결만 풀린다 */
     worldId: uuid("world_id").references(() => worlds.id, { onDelete: "set null" }),
     name: text("name").notNull().default(""),
-    /** 캐릭터 소개 (목록·프로필에 노출) */
+    /** 캐릭터 소개 (프로필 「작품 소개」에 보이고 AI 프롬프트에도 들어간다). 한 줄 소개가 없으면 목록 카드 글로도 쓴다 */
     description: text("description").notNull().default(""),
+    /** 한 줄 소개: 목록 카드의 표지 아래·검색·공유 미리보기에 소개 대신 보인다. AI에는 보내지 않는다 (2026-12, 비우면 소개 앞부분) */
+    tagline: text("tagline").notNull().default(""),
     /** 캐릭터 상세 프롬프트 (시스템 프롬프트 본문) */
     systemPrompt: text("system_prompt").notNull().default(""),
     /** 시스템 템플릿: default | roleplay | simulation | custom | custom_plus (lib/system-template.ts) */
     systemTemplate: text("system_template").notNull().default("default"),
     details: jsonb("details").$type<CharacterDetails>().notNull().default({}),
     images: jsonb("images").$type<CharacterImage[]>().notNull().default([]),
+    /**
+     * 목록 표지(썸네일) 주소: 홈·검색·랭킹 카드와 캐릭터 페이지 첫 그림. 캐릭터가 아닌 그림(제목·장면)도 된다.
+     * 비어 있으면 대표 이미지(비공개를 건너뛴 첫 이미지)를 쓴다. 대화방 얼굴은 표지와 상관없이 대표 이미지다 (lib/queries/characters.ts)
+     */
+    coverImage: text("cover_image").notNull().default(""),
     scenarios: jsonb("scenarios").$type<StartingScenario[]>().notNull().default([]),
     keywordBooks: jsonb("keyword_books").$type<KeywordBook[]>().notNull().default([]),
     /** 인물 카드 (메인 프롬프트와 따로 저장, 최대 CAST_MAX명) */

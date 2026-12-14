@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { CHARACTER_TAGLINE_MAX } from "@/lib/config";
 import {
   canPreview,
   changedFields,
@@ -493,6 +494,14 @@ describe("기존 캐릭터를 편집 초안으로 (draftFromCharacter)", () => {
     isExclusive: false,
   };
 
+  it("표지 수정 초안을 불러올 때 코드가 없던 에셋의 새 코드를 비교 기준에도 쓴다", () => {
+    const images = [{ id: "m", url: "/files/main.png", emotion: "표지" }, { id: "e", url: "/files/e.png", emotion: "평온" }];
+    const source = { ...saved, tags: [], images };
+    const draft = { ...draftFromCharacter(source), coverImage: "/files/other.png" };
+    const live = draftFromCharacter(source, draft.images);
+    assert.deepEqual(changedFields(live, { ...draft, scenarios: live.scenarios }), ["coverImage"]);
+  });
+
   it("예전 관계 장르 태그는 태그가 이미 10개여도 잘라 내지 않는다 (저장 검사가 하나를 지우게 한다)", () => {
     const tags = Array.from({ length: 10 }, (_, i) => `태그${i}`);
     const hl = draftFromCharacter({ ...saved, tags, pairing: "hl" });
@@ -514,5 +523,48 @@ describe("기존 캐릭터를 편집 초안으로 (draftFromCharacter)", () => {
     assert.deepEqual(old.chatSettings.modelConfig, { mode: "bulk", outputLevel: 3, thinkingLevel: "low", models: [] });
     const plain = draftFromCharacter({ ...saved, tags: [] });
     assert.deepEqual(plain.chatSettings.modelConfig, { mode: "bulk", outputLevel: 1, thinkingLevel: "low", models: [] });
+  });
+});
+
+describe("한 줄 소개·썸네일 (2026-12)", () => {
+  it("한 줄 소개는 앞뒤 빈칸을 빼고 줄바꿈·연속 빈칸을 한 칸으로 줄이며, 한도를 넘으면 그 칸 문제로 알린다", () => {
+    const checked = checkDraft({ ...fullDraft(), tagline: "  계약 결혼\n\n3년 차,   남편이  " }, { publish: false });
+    assert.ok(checked.ok);
+    assert.equal(checked.ok && checked.data.tagline, "계약 결혼 3년 차, 남편이");
+    const tooLong = issue({ ...fullDraft(), tagline: "가".repeat(CHARACTER_TAGLINE_MAX + 1) });
+    assert.equal(tooLong?.field, "tagline");
+    assert.equal(tooLong?.tab, "profile");
+  });
+
+  it("비공개 에셋과 같은 파일로 썸네일을 지정하면 저장하지 않는다", () => {
+    const hidden = { id: "h", url: "/files/hidden.png", emotion: "놀람", hidden: true };
+    assert.equal(issue(fullDraft({ images: [...fullDraft().images, hidden], coverImage: hidden.url }))?.field, "coverImage");
+  });
+
+  it("썸네일은 비우거나 허용된 이미지 주소만 받는다", () => {
+    for (const coverImage of ["", "/files/u/me/cover.png", "https://cdn.example/cover.webp"]) {
+      assert.ok(checkDraft({ ...fullDraft(), coverImage }, { publish: false }).ok, coverImage);
+    }
+    const bad = issue({ ...fullDraft(), coverImage: "javascript:alert(1)" });
+    assert.equal(bad?.field, "coverImage");
+    assert.equal(bad?.tab, "profile");
+  });
+
+  it("예전 초안·캐릭터에는 두 칸이 없어도 빈 글로 채운다", () => {
+    assert.equal(emptyDraft().tagline, "");
+    assert.equal(emptyDraft().coverImage, "");
+    const legacy: Record<string, unknown> = { ...fullDraft() };
+    delete legacy.tagline;
+    delete legacy.coverImage;
+    const checked = checkDraft(legacy, { publish: false });
+    assert.ok(checked.ok);
+    assert.equal(checked.ok && checked.data.tagline, "");
+    assert.equal(checked.ok && checked.data.coverImage, "");
+  });
+
+  it("수정 등록의 바뀐 항목에 한 줄 소개·썸네일이 업데이트 항목 순서로 들어간다", () => {
+    const before = fullDraft();
+    const after = fullDraft({ tagline: "새 한 줄", coverImage: "/files/u/me/cover.png", description: "새 소개" });
+    assert.deepEqual(changedFields(before, after), ["tagline", "description", "coverImage"]);
   });
 });
