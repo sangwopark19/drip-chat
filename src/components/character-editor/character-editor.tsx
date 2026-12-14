@@ -14,6 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
+import { characterFileUrls } from "@/lib/character-files";
 import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 import {
@@ -88,11 +89,6 @@ export type CharacterEditorProps = {
   /** 새로 만들기 진입 시 이어서 만들 수 있는 최근 임시 저장 */
   restore?: EditorRestore | null;
 };
-
-/** 초안이 쓰는 파일 주소: 이미지(대표·에셋)와 썸네일 */
-function draftFileUrls(d: Pick<CharacterDraft, "images" | "coverImage">) {
-  return [...d.images.map((i) => i.url), ...(d.coverImage ? [d.coverImage] : [])];
-}
 
 /** 탭마다 입력 내용을 문자열로 묶는다. 저장 실패로 남겨 둔 문제는 그 탭 내용이 바뀌면 지운다 */
 function tabSlice(d: CharacterDraft, tab: EditorTab) {
@@ -209,9 +205,9 @@ export function CharacterEditor({
   /** 이번 편집에서 초안에 한 번이라도 들어 있던 이미지·썸네일 주소 (저장 뒤 뺀 이미지의 업로드 한도를 돌려줄 후보) */
   const seenImagesRef = useRef(new Set<string>());
   /** 지금 초안의 이미지·썸네일 주소 (저장 중에 새로 넣은 이미지는 돌려주지 않게) */
-  const currentImagesRef = useRef(draftFileUrls(draft));
+  const currentImagesRef = useRef(characterFileUrls(draft));
   useEffect(() => {
-    const urls = draftFileUrls({ images: draft.images, coverImage: draft.coverImage });
+    const urls = characterFileUrls({ images: draft.images, coverImage: draft.coverImage });
     currentImagesRef.current = urls;
     for (const url of urls) seenImagesRef.current.add(url);
   }, [draft.images, draft.coverImage]);
@@ -374,7 +370,7 @@ export function CharacterEditor({
    */
   function releaseDroppedImages(saved: CharacterDraft) {
     dismissAssetUndo();
-    const kept = new Set([...draftFileUrls(saved), ...currentImagesRef.current]);
+    const kept = new Set([...characterFileUrls(saved), ...currentImagesRef.current]);
     const dropped = [...seenImagesRef.current].filter((url) => !kept.has(url));
     if (!dropped.length) return;
     for (const url of dropped) seenImagesRef.current.delete(url);

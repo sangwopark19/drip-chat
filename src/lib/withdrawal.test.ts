@@ -39,6 +39,8 @@ async function makeCharacter(creatorId: string, status = "published") {
       creatorId,
       name: "윤서진",
       description: "소개",
+      tagline: "한 줄 소개",
+      coverImage: "/files/u/cover.webp",
       systemPrompt: "비밀 프롬프트",
       status,
       images: [{ url: "/seed/a.webp" }] as never,
@@ -122,6 +124,8 @@ describe("대기 기간 뒤 삭제", () => {
     assert.equal(tomb.status, "deleted");
     assert.equal(tomb.systemPrompt, "");
     assert.equal(tomb.description, "");
+    assert.equal(tomb.tagline, "");
+    assert.equal(tomb.coverImage, "");
     assert.deepEqual(tomb.images, []);
     assert.equal(tomb.name, "윤서진", "다른 이용자의 대화방에 보일 이름은 남긴다");
     assert.equal((await characterOf(earned)).creatorId, WITHDRAWN_CREATOR_ID, "정산 기록이 걸린 캐릭터도 남긴다");

@@ -310,6 +310,7 @@ describe("말풍선 밖으로 나가는 글 (복사·저장·요약)", () => {
     );
     // 별명은 공식 이름으로 (명단에 없는 조연은 쓴 그대로), 인물 카드가 없는 작품은 글 그대로다.
     assert.equal(castNamedText('@재@ "가자." @행인@ "비켜요."', cast), '민재: "가자." 행인: "비켜요."');
+    assert.equal(castNamedText('@김 민수@ "응."', [], "서하", "김 민수"), '김 민수: "응."');
     assert.equal(castNamedText('@재@ "가자."', []), '@재@ "가자."');
     assert.equal(speakerMarkersToNames("메일은 a@b.com 이에요"), "메일은 a@b.com 이에요");
   });

@@ -35,7 +35,7 @@ import {
 } from "@/app/(main)/chat/actions";
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
-import { chatRoster, speakerResolver, speakerTranscript } from "@/lib/cast-format";
+import { chatSpeakers, speakerTranscript } from "@/lib/cast-format";
 import { inputWithCommand } from "@/lib/chat-commands";
 import { fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
@@ -245,18 +245,17 @@ export function ChatView(props: ChatViewProps) {
   );
 
   // 잠긴 비공개 에셋은 제외한 얼굴만 사용한다. 사칭 설정을 바꿔도 지난 답변은 같은 기준으로 읽는다.
-  const resolveSpeaker = useMemo(
-    () => speakerResolver({ mainName: character.name, userName: props.persona.name, cast: character.cast, images: character.images }),
+  const { speakers: roster, resolveSpeaker, resolveOpening } = useMemo(
+    () => chatSpeakers(character.name, props.persona.name, character.cast, character.images),
     [character.cast, character.name, character.images, props.persona.name],
   );
-  const roster = useMemo(() => chatRoster(character.cast, character.name, props.persona.name), [character.cast, character.name, props.persona.name]);
   // 첫 대사: 시작 설정이 첫 대사 화자를 정했으면 표시 없는 대사는 그 인물이고, 본인 이름 표시는 본인 얼굴로 그린다.
   const openingSpeaker = props.opening.speaker;
   const openingResolve = useMemo(() => {
-    if (!openingSpeaker) return resolveSpeaker;
+    if (!openingSpeaker) return resolveOpening;
     const main = { name: character.name, imageUrl: character.images[0]?.url };
-    return (name: string) => resolveSpeaker(name) ?? main;
-  }, [resolveSpeaker, openingSpeaker, character.name, character.images]);
+    return (name: string) => resolveOpening(name) ?? main;
+  }, [resolveOpening, openingSpeaker, character.name, character.images]);
   const transcriptOf = (text: string, fallbackName: string) =>
     speakerTranscript(text, fallbackName, (name) => resolveSpeaker(name)?.name ?? character.name, roster);
 
@@ -1217,7 +1216,7 @@ export function ChatView(props: ChatViewProps) {
                   images={bodyImages}
                   character={{ name: character.name, imageUrl: avatar }}
                   speakers={roster}
-                  resolveSpeaker={resolveSpeaker}
+                  resolveSpeaker={resolveOpening}
                   storyMode={storyMode}
                 />
               )}
@@ -1605,6 +1604,7 @@ function OpeningSituation({ text, textSize, ...props }: Parameters<typeof Situat
       <SituationBody
         text={text}
         {...props}
+        textClassName={textSize}
         className={cn(textSize, "font-serif not-italic text-foreground/80 [text-wrap:pretty]", long ? "w-full text-left" : "text-center")}
       />
       <span aria-hidden className="h-px w-10 bg-border" />

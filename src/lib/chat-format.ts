@@ -265,3 +265,8 @@ export function fillPlaceholders(text: string, names: { user: string; char: stri
   }
   return filled;
 }
+
+/** 제작자가 쓴 이용자 표식은 실명과 구분해 둔다. 일반 본문에 쓴 이름 자리는 평소처럼 채운다. */
+export function fillOpening(text: string, names: { user: string; char: string }) {
+  return fillPlaceholders(text.replace(/@\{\{\s*user\s*\}\}@/gi, "@이용자@"), names);
+}

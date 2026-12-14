@@ -10,11 +10,12 @@ import { MessageBody } from "./message-body";
  * HTML 문자열을 쓰지 않으므로 첫 대사와 같은 방식으로 안전하다.
  */
 export function SituationBody({
-  text, images, className, character, speakers, resolveSpeaker, storyMode,
+  text, images, className, textClassName, character, speakers, resolveSpeaker, storyMode,
 }: {
   text: string;
   images?: BodyImages;
   className?: string;
+  textClassName?: string;
   character: SpeakerInfo;
   speakers: SpeakerRoster;
   resolveSpeaker: ResolveSpeaker;
@@ -24,7 +25,7 @@ export function SituationBody({
   if (segments?.some((part) => part.type === "dialogue")) {
     return (
       <div className="w-full">
-        <ReplySegments source="situation" segments={segments} character={character} resolveSpeaker={resolveSpeaker} />
+        <ReplySegments source="situation" segments={segments} character={character} resolveSpeaker={resolveSpeaker} textClassName={textClassName} />
       </div>
     );
   }
