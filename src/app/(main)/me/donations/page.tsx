@@ -13,7 +13,7 @@ export const metadata: Metadata = { title: "후원 내역" };
 export default function DonationsPage({ searchParams }: PageProps<"/me/donations">) {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="text-xl font-bold">후원 내역</h1>
+      <h1 className="text-xl font-bold lg:text-2xl">후원 내역</h1>
       <Suspense fallback={<DonationsSkeleton />}>
         <DonationsContent searchParams={searchParams} />
       </Suspense>

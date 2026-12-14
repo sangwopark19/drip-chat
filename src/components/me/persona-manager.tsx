@@ -34,6 +34,9 @@ import {
   type GenderValue,
 } from "./limits";
 
+/** 빈 상태 흰 카드. 홈 CARD와 같은 값인데, 클라이언트 부품이라 홈 섹션 파일을 끌어오지 않게 따로 둔다(settings-shell SETTINGS_CARD와 같은 이유). */
+const CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]";
+
 export type PersonaItem = {
   id: string;
   name: string;
@@ -67,7 +70,7 @@ export function PersonaManager({ personas }: { personas: PersonaItem[] }) {
       </div>
 
       {personas.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-14 text-center">
+        <div className={cn("flex flex-col items-center gap-3 rounded-3xl px-6 py-14 text-center", CARD)}>
           <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
             <UserRoundPlus className="size-6" />
           </span>

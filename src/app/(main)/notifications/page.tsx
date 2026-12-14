@@ -41,7 +41,7 @@ export default function NotificationsPage({ searchParams }: PageProps<"/notifica
         <h1 className="text-xl font-bold lg:text-2xl">알림</h1>
         <Link
           href="/settings/notifications"
-          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          className="-my-3 flex items-center gap-1 py-3 text-xs text-muted-foreground hover:text-foreground"
         >
           <Settings className="size-3.5" /> 알림 설정
         </Link>

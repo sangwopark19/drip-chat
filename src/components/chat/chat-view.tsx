@@ -9,6 +9,7 @@ import { AlertTriangle, ChevronLeft, Coins, Lock, MoreVertical, PanelRightClose,
 import { toast } from "sonner";
 import { ReportDialog } from "@/components/common/report-dialog";
 import { AvatarImg } from "@/components/common/avatar-img";
+import { HideAppHeader } from "@/components/layout/hide-app-header";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -1111,7 +1112,7 @@ export function ChatView(props: ChatViewProps) {
   const sceneCost = props.sceneImageCost ?? 0;
 
   return (
-    // 1024px 미만에서는 앱 상단 바를 숨기고(HideAppHeader) 이 화면이 창 높이를 다 쓴다.
+    // 1024px 미만에서는 앱 상단 바를 숨기고(layout/hide-app-header.tsx) 이 화면이 창 높이를 다 쓴다.
     // 넓은 화면에서 대화방 정보 패널을 열면 머리·대화·입력창 오른쪽에 패널 칸을 둔다.
     <div
       className={cn(
@@ -1594,27 +1595,6 @@ const WIDE_TEXT_SIZE_CLASS: Record<TextSize, string> = {
  * 첫 상황: 대화 앞의 장면 설명. 말풍선·지문과 섞이지 않게 가운데 명조로, 위아래에 짧은 선을 둔다.
  * 길면(여러 문단) 가운데 정렬이 읽기 어려워 왼쪽 정렬로 둔다.
  */
-/*
- * 대화방이 보이는 동안 1024px 미만에서 앱 상단 바(app/(main)/layout.tsx의 data-app-header)를 숨긴다.
- * cacheComponents는 떠난 화면을 지우지 않고 <Activity>로 숨겨 DOM에 남겨 두므로, 대화방 DOM이 있는지(:has)로 정하면
- * 대화방에서 다른 화면으로 가도 바가 계속 숨는다. 그래서 규칙을 이 화면의 <style>에 두고, 숨겨지면 ref 정리에서 끈다
- * (node_modules/next/dist/docs/01-app/02-guides/preserving-ui-state.md의 Global styles). 서버 HTML에도 들어가 첫 화면부터 숨는다.
- * <style>은 상자를 만들지 않아 바깥 칸(xl grid)의 자리 배치에 끼지 않는다.
- */
-const HIDE_APP_HEADER = "@media not all and (min-width: 64rem) { [data-app-header] { display: none; } }";
-
-function enableWhileVisible(style: HTMLStyleElement | null) {
-  if (!style) return;
-  style.media = "";
-  return () => {
-    style.media = "not all";
-  };
-}
-
-function HideAppHeader() {
-  return <style ref={enableWhileVisible}>{HIDE_APP_HEADER}</style>;
-}
-
 function OpeningSituation({ text, textSize, images }: { text: string; textSize: string; images: Parameters<typeof SituationBody>[0]["images"] }) {
   const long = text.length > 160 || text.trim().split("\n").length > 3;
   return (
@@ -1640,7 +1620,7 @@ function PlayGuide({ text }: { text: string }) {
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className={cn("whitespace-pre-wrap", long && !open && "line-clamp-3")}>{text}</p>
         {long && (
-          <button type="button" className="w-fit text-primary hover:underline" onClick={() => setOpen((o) => !o)}>
+          <button type="button" className="-my-3 w-fit py-3 text-primary hover:underline" onClick={() => setOpen((o) => !o)}>
             {open ? "접기" : "더보기"}
           </button>
         )}

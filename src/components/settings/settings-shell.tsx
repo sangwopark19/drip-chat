@@ -34,7 +34,7 @@ export function SettingsPage({
   return (
     <div className={SETTINGS_FRAME}>
       <div className="flex flex-col gap-1.5">
-        <Link href={back.href} className="-ml-0.5 flex w-fit items-center gap-0.5 text-[13px] text-muted-foreground hover:text-foreground">
+        <Link href={back.href} className="-my-2.5 -ml-0.5 flex w-fit items-center gap-0.5 py-2.5 text-[13px] text-muted-foreground hover:text-foreground">
           <ChevronLeft aria-hidden className="size-4" /> {back.label}
         </Link>
         <h1 className="text-xl font-bold lg:text-2xl">{title}</h1>

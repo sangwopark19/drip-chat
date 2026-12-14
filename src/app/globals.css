@@ -77,6 +77,9 @@
   --ring: #934574;
   --brand-from: #a62a69;
   --brand-to: #7042a6;
+  /* 흰 글자를 얹는 브랜드 버튼 바탕(.bg-brand). 라이트는 글자색 브랜드와 같다. */
+  --brand-fill-from: #a62a69;
+  --brand-fill-to: #7042a6;
   --chart-1: #a42e6f;
   --chart-2: #784aa5;
   --chart-3: #24717f;
@@ -100,7 +103,8 @@
   --popover: oklch(0.215 0.008 285);
   --popover-foreground: oklch(0.97 0.004 286);
   --primary: oklch(0.7 0.19 350);
-  --primary-foreground: oklch(0.99 0 0);
+  /* 밝은 분홍 바탕에는 짙은 글자를 얹어야 4.5:1을 넘는다(흰 글자는 2.9:1). */
+  --primary-foreground: oklch(0.18 0.012 350);
   --secondary: oklch(0.255 0.008 285);
   --secondary-foreground: oklch(0.97 0.004 286);
   --muted: oklch(0.245 0.007 285);
@@ -113,6 +117,9 @@
   --ring: oklch(0.7 0.19 350 / 60%);
   --brand-from: oklch(0.72 0.19 350);
   --brand-to: oklch(0.62 0.21 295);
+  /* 어두운 바탕 위 글자색(--brand-from)은 밝게 두고, 흰 글자를 얹는 버튼 바탕만 짙게 한다(흰 글자 4.8:1 이상). */
+  --brand-fill-from: oklch(0.58 0.2 350);
+  --brand-fill-to: oklch(0.55 0.21 295);
   --chart-1: oklch(0.7 0.19 350);
   --chart-2: oklch(0.62 0.21 295);
   --chart-3: oklch(0.75 0.14 200);
@@ -121,7 +128,7 @@
   --sidebar: oklch(0.15 0.006 285);
   --sidebar-foreground: oklch(0.92 0.004 286);
   --sidebar-primary: oklch(0.7 0.19 350);
-  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-primary-foreground: oklch(0.18 0.012 350);
   --sidebar-accent: oklch(0.24 0.008 285);
   --sidebar-accent-foreground: oklch(0.97 0.004 286);
   --sidebar-border: oklch(1 0 0 / 7%);
@@ -159,7 +166,7 @@
 
 @layer components {
   .bg-brand {
-    background-image: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+    background-image: linear-gradient(135deg, var(--brand-fill-from), var(--brand-fill-to));
   }
   .text-brand {
     background-image: linear-gradient(135deg, var(--brand-from), var(--brand-to));

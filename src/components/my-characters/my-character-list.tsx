@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { CharacterRowMenu } from "./character-row-menu";
 import { MY_CHARACTER_TABS, myCharactersHref, type MyCharacterSort, type MyCharacterTab } from "./options";
 import { SortSelect } from "./sort-select";
-import { TabScroller } from "./tab-scroller";
+import { TabScroller } from "@/components/layout/tab-scroller";
 
 /*
  * 내 캐릭터 목록. 흰 카드 하나에 작품을 한 줄씩 세우고(관리 줄), 자주 쓰는 수정·통계만 줄에 버튼으로 둔다.
@@ -81,7 +81,7 @@ export function MyCharacterTabs({
                   )}
                 >
                   {t.label}
-                  <span className={cn("text-xs tabular-nums", active ? "text-primary" : "text-muted-foreground/70")}>{counts[t.value]}</span>
+                  <span className={cn("text-xs tabular-nums", active ? "text-primary" : "text-muted-foreground")}>{counts[t.value]}</span>
                 </Link>
               );
             })}

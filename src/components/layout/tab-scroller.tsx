@@ -9,6 +9,7 @@ const FADE = "1.75rem";
 /**
  * 분류 탭 줄. 좁은 화면에서 한 줄에 다 들어가지 않으면 옆으로 넘기고, 가려진 쪽 끝을 흐리게 해서 탭이 더 있다는 걸 보여 준다.
  * 고른 탭(aria-current="page")이 보이게 가운데로 옮긴다. 제작 화면 탭 줄(character-editor/editor-tab-bar.tsx)과 같은 방식이다.
+ * 내 캐릭터 분류 탭(my-characters/my-character-list.tsx)과 탐색 탭 줄(discover/discover-tab-list.tsx)이 쓴다.
  */
 export function TabScroller({ active, className, children }: { active: string; className?: string; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);

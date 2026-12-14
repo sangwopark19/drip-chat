@@ -160,7 +160,7 @@ export function DraftHistoryDialog({
                 </Button>
               )}
             </div>
-            <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1">
+            <ul className="-mx-1 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-1" data-track-mask>
               {items.map((item) => {
                 const active = editing ? checked.has(item.id) : picked === item.id;
                 const thumb = thumbnailOf(item);

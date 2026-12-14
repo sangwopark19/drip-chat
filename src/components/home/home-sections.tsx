@@ -51,7 +51,7 @@ export function SectionHead({
         {description && <p className="truncate text-xs text-muted-foreground lg:text-sm">{description}</p>}
       </div>
       {href && (
-        <Link href={href} className="flex shrink-0 items-center text-xs text-muted-foreground hover:text-foreground lg:text-sm">
+        <Link href={href} className="-my-3 flex shrink-0 items-center py-3 text-xs text-muted-foreground hover:text-foreground lg:text-sm">
           {linkLabel} <ChevronRight className="size-4" />
         </Link>
       )}
@@ -137,7 +137,7 @@ export function ResumeRow({ items, title = "최근 대화한 캐릭터" }: { ite
                   {r.quoted ? `“${r.line}”` : r.line}
                 </p>
               )}
-              <time dateTime={r.lastMessageAt.toISOString()} className="text-[11px] text-muted-foreground/70">
+              <time dateTime={r.lastMessageAt.toISOString()} className="text-[11px] text-muted-foreground">
                 {relativeTime(r.lastMessageAt)}
               </time>
             </div>
@@ -244,7 +244,7 @@ export function RankNumber({ rank, className }: { rank: number; className?: stri
       className={cn(
         "font-serif font-bold leading-none",
         rank <= 3 && "italic",
-        rank === 1 ? "text-primary" : rank === 2 ? "text-muted-foreground" : rank === 3 ? "text-muted-foreground/70" : "text-muted-foreground/40",
+        rank === 1 ? "text-primary" : rank === 2 ? "text-muted-foreground" : rank === 3 ? "text-muted-foreground/80" : "text-muted-foreground/70",
         className,
       )}
     >
@@ -311,7 +311,7 @@ export function RankRow({ c, rank, extras = {} }: { c: QuotedCard; rank: number;
           <span className="truncate font-serif text-sm font-bold transition group-hover:text-primary lg:text-base">{c.name}</span>
           <Pairings pairing={c.pairing} />
           {extras.fresh && isNew(c.publishedAt) && (
-            <span className="flex h-4 shrink-0 items-center rounded bg-primary px-1 text-[10px] font-bold leading-none text-white">NEW</span>
+            <span className="flex h-4 shrink-0 items-center rounded bg-primary px-1 text-[10px] font-bold leading-none text-primary-foreground">NEW</span>
           )}
           <Marks c={c} />
         </p>
@@ -383,7 +383,7 @@ export function CoverCard({
           <img src={c.imageUrl} alt="" loading="lazy" className="size-full object-cover transition duration-300 group-hover:scale-[1.04]" />
         )}
         <div className={cn("absolute top-2 left-2 flex flex-wrap gap-1 lg:top-3 lg:left-3", toggle ? "right-11 lg:right-12" : "right-2 lg:right-3")}>
-          {isNew(c.publishedAt) && <span className={cn(mark, "bg-primary")}>NEW</span>}
+          {isNew(c.publishedAt) && <span className={cn(mark, "bg-primary text-primary-foreground")}>NEW</span>}
           {c.isOfficial && <span className={cn(mark, "bg-black/50 backdrop-blur")}>공식</span>}
           {c.isExclusive && <span className={cn(mark, "bg-violet-600")}>온리</span>}
           {c.isAdult && <span className={cn(mark, "bg-red-600")}>19</span>}
@@ -402,7 +402,7 @@ export function CoverCard({
             .join(" ")}
         </p>
       )}
-      <p className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground/70 lg:text-xs">
+      <p className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground lg:text-xs">
         {showCreator && <span className="truncate">{c.creatorName}</span>}
         <ChatCount count={c.chatCount} />
       </p>

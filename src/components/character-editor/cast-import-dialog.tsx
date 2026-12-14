@@ -203,7 +203,7 @@ export function CastImportDialog({
             )}
           </p>
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ul className="flex flex-col gap-2" data-track-mask>
             {rows.map((row) => {
               const rowProblems = problems.get(row.key) ?? [];
               const open = openKey === row.key;

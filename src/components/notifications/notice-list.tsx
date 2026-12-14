@@ -59,8 +59,8 @@ export function NoticeList({
 }) {
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-border/80 px-6 py-16 text-center">
-        <span className="flex size-12 items-center justify-center rounded-full bg-muted text-foreground/60">
+      <div className={cn("flex flex-col items-center gap-3 rounded-3xl px-6 py-16 text-center", NOTICE_CARD)}>
+        <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
           <Megaphone className="size-6" />
         </span>
         <div className="flex flex-col gap-1">

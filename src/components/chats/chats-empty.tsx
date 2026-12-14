@@ -15,7 +15,7 @@ const CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)
 export function ChatsEmpty({ picks }: { picks: QuotedCard[] }) {
   return (
     <>
-      <h1 className="px-1 text-xl font-bold">채팅 목록</h1>
+      <h1 className="px-1 text-xl font-bold lg:text-2xl">채팅 목록</h1>
       <div className="flex flex-col items-center gap-3 pt-6 text-center lg:pt-10">
         <span className="flex size-12 items-center justify-center rounded-full bg-primary/10 text-primary">
           <MessageCircleDashed className="size-6" />

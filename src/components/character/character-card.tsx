@@ -44,7 +44,7 @@ export function CharacterCard({
                 {rank}
               </span>
             )}
-            {c.isOfficial && <Badge className="bg-brand">공식</Badge>}
+            {c.isOfficial && <Badge className="bg-brand text-white">공식</Badge>}
             {c.isExclusive && <Badge className="bg-violet-600">온리</Badge>}
             {c.isAdult && <Badge className="bg-red-600">19</Badge>}
           </div>
@@ -57,7 +57,7 @@ export function CharacterCard({
           <p className="flex items-center gap-1 truncate text-sm font-semibold">
             {fresh && (
               <span
-                className="flex size-4 shrink-0 items-center justify-center rounded bg-primary text-[10px] font-bold text-white"
+                className="flex size-4 shrink-0 items-center justify-center rounded bg-primary text-[10px] font-bold text-primary-foreground"
                 title="신작"
               >
                 N
@@ -74,7 +74,7 @@ export function CharacterCard({
               <span className="truncate">{c.tags.slice(0, 4).map((t) => `#${t}`).join(" ")}</span>
             </p>
           )}
-          <p className="truncate text-[11px] text-muted-foreground/70">{c.creatorName}</p>
+          <p className="truncate text-[11px] text-muted-foreground">{c.creatorName}</p>
         </div>
       </Link>
       {liked !== undefined && <CardLikeToggle characterId={c.id} initialLiked={liked} className="absolute right-1.5 top-1.5" />}

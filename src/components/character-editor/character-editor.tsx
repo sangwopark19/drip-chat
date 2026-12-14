@@ -8,6 +8,7 @@ import { AlertCircle, ArrowLeft, EllipsisVertical, FileClock, FolderInput, Loade
 import { toast } from "sonner";
 import { discardRevision, saveCharacter } from "@/app/(main)/character/actions";
 import { releaseEditorUploads } from "@/lib/actions/uploads";
+import { HideAppHeader } from "@/components/layout/hide-app-header";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -464,7 +465,9 @@ export function CharacterEditor({
   return (
     // 제목·채팅 테스트 이름은 다른 개편 화면과 같은 명조(font-serif)로 세운다.
     <Tabs value={tab} onValueChange={(v) => changeTab(v as EditorTab)} className={cn(homeSerif.variable, "flex flex-1 flex-col gap-0")}>
-      {/* 머리: 앱 상단 바 아래에 붙는다. 휴대폰은 제목 아래 상태 배지, 넓은 화면은 한 줄 */}
+      {/* 1024px 미만에서는 대화방처럼 앱 상단 바를 숨기고 이 머리 하나만 쓴다(바 높이를 0으로 둬 아래 sticky 위치도 맨 위로). */}
+      <HideAppHeader zeroHeight />
+      {/* 머리: 넓은 화면에서는 앱 상단 바 아래에 붙는다. 휴대폰은 제목 아래 상태 배지, 넓은 화면은 한 줄 */}
       <div className="sticky top-[var(--header-height)] z-30 border-b border-border/60 bg-background/90 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-1 px-2 sm:gap-2 sm:px-5 lg:h-16 lg:px-8">
           <Button
