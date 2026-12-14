@@ -5,12 +5,13 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { CARD } from "@/components/home/home-sections";
 import { Skeleton } from "@/components/ui/skeleton";
+import { liveEvents } from "@/lib/event-store";
 import { listedEvents, type EventPhase } from "@/lib/events";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "이벤트" };
 
-/* 이벤트 목록. 진행 중, 곧 열림, 끝남 순으로 카드(그림, 대상, 제목, 기간)를 쌓는다. 내용은 lib/events.ts */
+/* 이벤트 목록. 진행 중, 곧 열림, 끝남 순으로 카드(그림, 대상, 제목, 기간)를 쌓는다. 내용은 lib/event-store.ts */
 
 export default function EventsPage() {
   return (
@@ -31,19 +32,27 @@ const PHASE_LABEL: Record<EventPhase, string> = { open: "진행 중", upcoming: 
 async function EventList() {
   // 기간 판정은 요청 시각으로 한다.
   await connection();
-  const items = listedEvents(new Date());
+  const items = listedEvents(new Date(), await liveEvents());
   if (items.length === 0) {
     return <p className="rounded-2xl bg-muted/50 p-6 text-center text-sm text-muted-foreground">지금 열린 이벤트가 없어요.</p>;
   }
   return (
     <ul className="flex flex-col gap-4">
-      {items.map(({ event, phase }) => (
+      {items.map(({ event, phase }, index) => (
         <li key={event.slug}>
           <Link
             href={`/events/${event.slug}`}
             className={cn("group flex flex-col overflow-hidden rounded-3xl outline-none focus-visible:ring-2 focus-visible:ring-ring", CARD, phase === "ended" && "opacity-70")}
           >
-            <Image src={event.image.src} alt={event.image.alt} width={event.image.width} height={event.image.height} className="aspect-[16/9] w-full object-cover" />
+            <Image
+              src={event.image.src}
+              alt={event.image.alt}
+              width={event.image.width}
+              height={event.image.height}
+              loading={index < 2 ? "eager" : "lazy"}
+              unoptimized={!event.image.src.startsWith("/images/events/")}
+              className="aspect-[16/9] w-full object-cover"
+            />
             <div className="flex flex-col gap-1.5 px-5 py-4">
               <p className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className={cn("rounded-full px-2 py-0.5 font-semibold", phase === "open" ? "bg-primary/10 text-primary" : "bg-muted")}>{PHASE_LABEL[phase]}</span>

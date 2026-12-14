@@ -1,17 +1,15 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
-import { CARD } from "@/components/home/home-sections";
-import { Button } from "@/components/ui/button";
+import { EventBody } from "@/components/events/event-body";
 import { Skeleton } from "@/components/ui/skeleton";
 import { rewardClaimCount, rewardClaimedAt } from "@/lib/event-rewards";
-import { currentUpdate, openChoices, eventPhase, findEvent, rewardPhase, visibleActions, type SiteEvent } from "@/lib/events";
+import { liveEvents } from "@/lib/event-store";
+import { findEvent, openChoices, rewardPhase, type SiteEvent } from "@/lib/events";
 import { getCurrentUser } from "@/lib/session";
-import { cn } from "@/lib/utils";
 import { RewardCard, type RewardState } from "./reward-card";
 
 /*
@@ -22,7 +20,7 @@ import { RewardCard, type RewardState } from "./reward-card";
 export async function generateMetadata({ params }: PageProps<"/events/[slug]">): Promise<Metadata> {
   const { slug } = await params;
   await connection();
-  const event = findEvent(slug, new Date());
+  const event = findEvent(slug, new Date(), await liveEvents());
   if (!event) return { title: "이벤트" };
   // 공유 미리보기. 따로 만든 1200 × 630 그림이 생기면 그것을 쓴다(기획 44 §4).
   return { title: event.title, description: event.summary, openGraph: { title: event.title, description: event.summary, images: [event.image.src] } };
@@ -45,57 +43,21 @@ async function EventContent({ params }: { params: PageProps<"/events/[slug]">["p
   const [{ slug }, me] = await Promise.all([params, getCurrentUser()]);
   // 로그인 확인(쿠키) 뒤라 요청 시각으로 판정한다.
   const now = new Date();
-  const event = findEvent(slug, now);
+  const event = findEvent(slug, now, await liveEvents());
   if (!event) notFound();
-  const update = currentUpdate(event, now);
-  const actions = visibleActions(event, now);
-  return (
-    <>
-      <header className={cn("flex flex-col overflow-hidden rounded-3xl", CARD)}>
-        <Image src={event.image.src} alt={event.image.alt} width={event.image.width} height={event.image.height} priority className="aspect-[16/9] w-full object-cover" />
-        <div className="flex flex-col gap-1.5 px-5 py-5">
-          <h1 className="text-xl font-bold tracking-tight">{event.title}</h1>
-          <p className="text-sm text-muted-foreground">{event.periodLabel}</p>
-          <p className="pt-1 text-[15px] leading-relaxed">{event.summary}</p>
-        </div>
-      </header>
-      {update && <p role="status" className="rounded-2xl bg-primary/[0.08] px-4 py-3 text-sm font-medium text-primary">{update}</p>}
-      {event.reward && <RewardSection event={event} userId={me?.id ?? null} now={now} />}
-      {event.blocks.map((block) => (
-        <section key={block.heading} className={cn("flex flex-col gap-2 rounded-3xl px-5 py-5", CARD)}>
-          <h2 className="text-[15px] font-semibold">{block.heading}</h2>
-          <ul className="flex flex-col gap-1.5 text-sm leading-relaxed text-foreground/85">
-            {block.lines.map((line) => (
-              <li key={line} className="flex gap-2">
-                <span aria-hidden className="text-muted-foreground">·</span>
-                <span className="min-w-0 break-keep">{line}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-      {eventPhase(event, now) !== "ended" && actions.length > 0 && (
-        <div className="flex flex-col gap-2">
-          {actions.map((a) => (
-            <Button key={a.href} asChild variant={a.primary ? "default" : "outline"} className={cn("h-11 rounded-xl font-semibold", a.primary && "bg-brand text-white")}>
-              <Link href={a.href}>{a.label}</Link>
-            </Button>
-          ))}
-        </div>
-      )}
-    </>
-  );
+  return <EventBody event={event} now={now} priority reward={event.reward && <RewardSection event={event} userId={me?.id ?? null} now={now} />} />;
 }
 
 async function RewardSection({ event, userId, now }: { event: SiteEvent; userId: string | null; now: Date }) {
   const reward = event.reward!;
   const [claimedAt, count] = await Promise.all([userId ? rewardClaimedAt(userId, reward) : null, rewardClaimCount(reward)]);
   const phase = rewardPhase(reward, now);
+  const choices = openChoices(reward, now);
   const state: RewardState = claimedAt
     ? "claimed"
     : phase === "upcoming"
       ? "upcoming"
-      : phase === "ended" || count >= reward.cap
+      : phase === "ended" || count >= reward.cap || choices.length === 0
         ? "closed"
         : userId
           ? "open"
@@ -108,7 +70,7 @@ async function RewardSection({ event, userId, now }: { event: SiteEvent; userId:
       title={reward.label}
       amount={reward.amount}
       question={reward.question}
-      choices={openChoices(reward, now)}
+      choices={choices}
       notes={reward.notes}
       done={reward.done}
       loginHref={`/login?next=${encodeURIComponent(`/events/${event.slug}`)}`}

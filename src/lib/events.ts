@@ -10,7 +10,8 @@ export function kst(local: string) {
   return new Date(`${local}+09:00`);
 }
 
-export type EventAudience = "제작자" | "이용자" | "모두";
+export const EVENT_AUDIENCES = ["모두", "제작자", "이용자"] as const;
+export type EventAudience = (typeof EVENT_AUDIENCES)[number];
 
 export type EventBlock = { heading: string; lines: readonly string[] };
 
@@ -395,10 +396,11 @@ function texts(e: SiteEvent) {
 }
 
 /** 이벤트 하나의 규칙 위반을 사람이 읽을 문장으로 돌려준다. 빈 배열이면 통과 */
-export function validateEvent(e: SiteEvent): string[] {
+export function validateEvent(e: SiteEvent, isUpload: (src: string) => boolean = () => false): string[] {
   const errors: string[] = [];
   const at = (d: Date) => d.getTime();
   const R = EVENT_RULES;
+  if (e.slug === "new") errors.push("new는 새 이벤트 화면에서 사용하는 주소예요");
   if (!SLUG.test(e.slug)) errors.push(`${e.slug}: 주소는 영문 소문자, 숫자, 하이픈만 쓴다`);
   if (at(e.listedFrom) > at(e.startsAt)) errors.push(`${e.slug}: 목록에 보이는 때가 시작보다 늦다`);
   if (at(e.startsAt) >= at(e.endsAt)) errors.push(`${e.slug}: 시작이 끝보다 늦거나 같다`);
@@ -408,7 +410,7 @@ export function validateEvent(e: SiteEvent): string[] {
   for (const a of e.actions) {
     if (a.until && (at(a.until) < at(e.startsAt) || at(a.until) > at(e.endsAt))) errors.push(`${e.slug}: 버튼 '${a.label}'의 끝이 이벤트 기간 밖이다`);
   }
-  if (!e.image.src.startsWith(R.imageDir)) errors.push(`${e.slug}: 그림은 public${R.imageDir} 아래에 둔다`);
+  if (!e.image.src.startsWith(R.imageDir) && !isUpload(e.image.src)) errors.push(`${e.slug}: 그림은 관리 화면에서 올리거나 public${R.imageDir} 아래에 둔다`);
   if (e.image.width < R.imageMinWidth) errors.push(`${e.slug}: 그림 가로가 ${R.imageMinWidth}보다 작다`);
   if (Math.abs(e.image.width / e.image.height - R.imageRatio) > 0.01) errors.push(`${e.slug}: 그림 비율이 16:9가 아니다`);
   if (!e.image.alt.trim()) errors.push(`${e.slug}: 그림 설명(alt)이 비었다`);
@@ -416,9 +418,11 @@ export function validateEvent(e: SiteEvent): string[] {
   for (const t of texts(e)) if (DASH.test(t)) errors.push(`${e.slug}: 문장에 줄표가 있다: ${t}`);
   const c = e.contest;
   if (c) {
-    if (!c.tag.trim() || /\s|#/.test(c.tag)) errors.push(`${e.slug}: 공모전 태그는 # 없이 띄어쓰기 없이 쓴다`);
+    if (!c.tag.trim() || /[\s#＃]/.test(c.tag)) errors.push(`${e.slug}: 공모전 태그는 # 없이 띄어쓰기 없이 쓴다`);
     if (!Number.isInteger(c.limitPerDivision) || c.limitPerDivision < 1) errors.push(`${e.slug}: 부문별 작품 수를 확인한다`);
     if (c.featureFrom < e.startsAt || c.featureFrom > e.endsAt) errors.push(`${e.slug}: 기획전 시작이 이벤트 기간 밖이다`);
+    if (new Set(c.divisions.map((d) => d.value)).size !== c.divisions.length) errors.push("공모전 부문 값이 겹쳐요");
+    if (new Set(c.divisions.map((d) => d.label)).size !== c.divisions.length) errors.push("공모전 부문 이름이 겹쳐요");
     if (c.divisions.length === 0) errors.push(`${e.slug}: 공모전 부문이 없다`);
     for (const d of c.divisions) {
       if (d.publishedFrom && at(d.publishedFrom) > at(d.publishedUntil)) errors.push(`${e.slug}: 부문 '${d.label}'의 공개 기간 순서가 어긋난다`);
@@ -441,6 +445,7 @@ export function validateEvent(e: SiteEvent): string[] {
     if (!Number.isInteger(r.cap) || r.cap < 1 || r.cap > R.rewardMaxCap) errors.push(`${e.slug}: 인원 상한은 1 ~ ${R.rewardMaxCap.toLocaleString()}`);
     if (r.amount * r.cap > R.rewardMaxTotal) errors.push(`${e.slug}: 혜택 합계(양 × 인원)가 ${R.rewardMaxTotal.toLocaleString()}를 넘는다`);
     if (r.choices.length === 0 || new Set(r.choices.map((c) => c.value)).size !== r.choices.length) errors.push(`${e.slug}: 고를 항목이 없거나 값이 겹친다`);
+    if (new Set(r.choices.map((c) => c.label)).size !== r.choices.length) errors.push("고를 항목 이름이 겹쳐요");
     if (r.choices.some((c) => !/^[a-z0-9-]{1,40}$/.test(c.value))) errors.push(`${e.slug}: 고를 항목 값은 영문 소문자, 숫자, 하이픈 40자까지`);
     if (!SLUG.test(r.id)) errors.push(`${e.slug}: 혜택 id는 영문 소문자, 숫자, 하이픈만 쓴다`);
     if (r.choices.some((c) => c.until && (c.until < r.opensAt || c.until > r.closesAt))) errors.push(`${e.slug}: 선택지 마감이 신청 기간 밖이다`);
@@ -449,8 +454,8 @@ export function validateEvent(e: SiteEvent): string[] {
 }
 
 /** 전체 설정: 이벤트마다 규칙, 그리고 주소, 혜택 id, 혜택 이름이 겹치지 않는지 */
-export function validateEvents(events: readonly SiteEvent[] = EVENTS): string[] {
-  const errors = events.flatMap(validateEvent);
+export function validateEvents(events: readonly SiteEvent[] = EVENTS, isUpload?: (src: string) => boolean): string[] {
+  const errors = events.flatMap((e) => validateEvent(e, isUpload));
   const dup = (values: string[], what: string) => values.filter((v, i) => values.indexOf(v) !== i).forEach((v) => errors.push(`${what} '${v}'가 겹친다`));
   dup(events.flatMap((e) => e.contest ? [e.contest.tag] : []), "응모 태그");
   dup(events.map((e) => e.slug), "이벤트 주소");

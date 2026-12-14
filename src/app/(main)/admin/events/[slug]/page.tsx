@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { ChevronLeft, Download, ExternalLink, ImageOff } from "lucide-react";
+import { ChevronLeft, Download, ExternalLink, ImageOff, Pencil } from "lucide-react";
 import { EVENT_PHASE } from "@/components/admin/event-phase";
 import { formatDateTime, formatDay, num } from "@/components/admin/format";
 import {
@@ -22,7 +22,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { eventAdminData, type EventAdminData, type EventClaim, type EventEntry } from "@/lib/event-admin";
-import { EVENTS, eventPhase, type SiteEvent } from "@/lib/events";
+import { storedEvent } from "@/lib/event-store";
+import { eventPhase, type SiteEvent } from "@/lib/events";
+import { EventVisibilityButton } from "@/components/admin/event-visibility-button";
 import { param, pick } from "@/lib/queries/admin";
 import { requireAdmin } from "@/lib/session";
 
@@ -49,14 +51,15 @@ async function EventDetail({
   await requireAdmin();
   await connection();
   const { slug } = await params;
-  const event = EVENTS.find((e) => e.slug === slug);
-  if (!event) notFound();
+  const stored = await storedEvent(slug);
+  if (!stored) notFound();
+  const { event, hidden } = stored;
   const sp = await searchParams;
   const q = param(sp.q).toLowerCase();
   const fallback: Tab = event.contest ? "entries" : "claims";
   const tab = pick(sp.tab, TABS, fallback);
   const data = await eventAdminData(event);
-  const phase = EVENT_PHASE[eventPhase(event, new Date())];
+  const phase = event.unpublished ? { label: "공개 보류", tone: "default" as const } : EVENT_PHASE[eventPhase(event, new Date())];
   const path = `/admin/events/${event.slug}`;
   const s = data.summary;
 
@@ -76,17 +79,23 @@ async function EventDetail({
         title={event.title}
         description={
           <span className="flex flex-wrap items-center gap-1.5">
-            <Pill tone={phase.tone}>{phase.label}</Pill>
+            {hidden ? <Pill tone="warn">내림</Pill> : <Pill tone={phase.tone}>{phase.label}</Pill>}
             <span className="tabular-nums">
               {formatDay(event.startsAt)} ~ {formatDay(event.endsAt)}
             </span>
-            {!event.unpublished && <Link href={`/events/${event.slug}`} target="_blank" className="inline-flex items-center gap-0.5 hover:text-foreground">
+            {!hidden && !event.unpublished && new Date() >= event.listedFrom && <Link href={`/events/${event.slug}`} target="_blank" className="inline-flex items-center gap-0.5 hover:text-foreground">
               이벤트 페이지 <ExternalLink className="size-3" />
             </Link>}
           </span>
         }
         action={
           <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" className="h-9 rounded-xl">
+              <Link href={`${path}/edit`}>
+                <Pencil /> 내용 고치기
+              </Link>
+            </Button>
+            {!event.unpublished && <EventVisibilityButton slug={event.slug} hidden={hidden} />}
             {event.reward && <CsvButton path={path} kind="claims" label="받은 사람 CSV" />}
             {event.contest && <CsvButton path={path} kind="entries" label="응모작 CSV" />}
           </div>
@@ -279,7 +288,7 @@ function ContestNotes({ event }: { event: SiteEvent }) {
           </li>
         ))}
         <li>태그와 부문 조건을 갖춰 전체 공개로 등록한 순서대로 한 분당 부문별 {contest.limitPerDivision}편까지 세요. 응모 시각이 없는 이전 작품은 직접 확인해 주세요.</li>
-        <li>공개 상태와 심사 결과, 추가 시작 상황 수는 자동으로 확인해요. 상품권을 보내기 전에 크리스마스 내용과 실제로 추가한 장면을 직접 확인해 주세요.</li>
+        <li>공개 상태와 심사 결과, 추가 시작 상황 수는 자동으로 확인해요. 상품권을 보내기 전에 공모전 주제와 실제로 추가한 장면을 직접 확인해 주세요.</li>
       </ul>
     </AdminSection>
   );

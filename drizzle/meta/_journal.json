@@ -253,6 +253,13 @@
       "when": 1797228538940,
       "tag": "0035_speech_reservations",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797231125023,
+      "tag": "0036_site_events",
+      "breakpoints": true
     }
   ]
 }

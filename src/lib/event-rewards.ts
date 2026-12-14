@@ -6,7 +6,8 @@ import { choiceFromSource, findEvent, openChoices, rewardSource, rewardDescripti
 import { mailEnabled } from "@/lib/mail";
 import { isSuspended } from "@/lib/moderation-options";
 import { notify } from "@/lib/notifications";
-import { grantPoints } from "@/lib/points";
+import { liveEvents, lockEvents } from "@/lib/event-catalog";
+import { grantPoints, type Executor } from "@/lib/points";
 
 /*
  * 이벤트 페이지에서 계정당 한 번 받는 혜택 (lib/events.ts의 reward).
@@ -30,15 +31,16 @@ export async function rewardClaimedAt(userId: string, reward: EventReward) {
   return row?.at ?? null;
 }
 
-export async function rewardClaimCount(reward: EventReward) {
-  const [row] = await db.select({ n: sql<number>`count(distinct ${pointLots.userId})::int` }).from(pointLots).where(ofReward(reward));
+export async function rewardClaimCount(reward: EventReward, tx: Executor = db) {
+  const [row] = await tx.select({ n: sql<number>`count(distinct ${pointLots.userId})::int` }).from(pointLots).where(ofReward(reward));
   return row?.n ?? 0;
 }
 
 export async function claimEventReward(userId: string, slug: string, choice: string, at?: Date): Promise<ClaimResult> {
-  const reward = findEvent(slug, at ?? new Date())?.reward;
-  if (!reward || !reward.choices.some((c) => c.value === choice)) return "invalid";
-  const result = await db.transaction(async (tx): Promise<ClaimResult> => {
+  const result = await db.transaction(async (tx): Promise<Exclude<ClaimResult, "granted"> | EventReward> => {
+    await lockEvents(tx, "claim");
+    const reward = findEvent(slug, at ?? new Date(), await liveEvents(tx))?.reward;
+    if (!reward || !reward.choices.some((c) => c.value === choice)) return "invalid";
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`areun.event-reward.${reward.id}`}))`);
     const [owner] = await tx
       .select({ verified: user.emailVerified, suspendedUntil: user.suspendedUntil })
@@ -52,19 +54,19 @@ export async function claimEventReward(userId: string, slug: string, choice: str
     if (mailEnabled() && !owner.verified) return "unverified";
     const [mine] = await tx.select({ id: pointLots.id }).from(pointLots).where(and(eq(pointLots.userId, userId), ofReward(reward))).limit(1);
     if (mine) return "claimed";
-    const [count] = await tx.select({ n: sql<number>`count(distinct ${pointLots.userId})::int` }).from(pointLots).where(ofReward(reward));
-    if ((count?.n ?? 0) >= reward.cap) return "full";
+    if ((await rewardClaimCount(reward, tx)) >= reward.cap) return "full";
     await grantPoints(userId, reward.amount, TX_TYPE, rewardDescription(reward, choice), { kind: reward.kind, expiresAt: reward.expiresAt, eventSource: rewardSource(reward, choice) }, tx);
-    return "granted";
+    return reward;
   });
-  if (result === "granted") await notify(userId, { type: "reward", ...reward.notify });
-  return result;
+  if (typeof result === "string") return result;
+  await notify(userId, { type: "reward", ...result.notify });
+  return "granted";
 }
 
 /** 관리자: 혜택마다 받은 계정 수, 고른 항목별 수, 최근 받은 사람 */
 export async function eventRewardReport(limit = 200) {
   return Promise.all(
-    rewardsOf().map(async ({ event, reward }) => {
+    rewardsOf(await liveEvents()).map(async ({ event, reward }) => {
       const rows = await db
         .select({ userId: pointLots.userId, name: user.name, source: pointLots.source, at: pointLots.createdAt })
         .from(pointLots)

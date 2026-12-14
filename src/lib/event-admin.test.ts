@@ -7,6 +7,8 @@ import { closeDb, db, getDb } from "@/db";
 import { characters, characterTags, characterUpdates, tags, user } from "@/db/schema";
 import { contestPicks, saveCharacterTags } from "@/lib/contest-entries";
 import { claimsCsv, entriesCsv, eventAdminData } from "@/lib/event-admin";
+import { saveEvent, setEventHidden } from "@/lib/event-store";
+import { eventToJson } from "@/lib/event-schema";
 import { claimEventReward } from "@/lib/event-rewards";
 import { classifyEntry, EVENTS, kst, validateEvent, type ContestCandidate, type SiteEvent } from "@/lib/events";
 
@@ -149,6 +151,29 @@ describe("이벤트 명단과 대조", () => {
 });
 
 describe("응모 시각과 홈 노출", () => {
+  test("관리 화면에서 추가한 공모전의 응모와 홈 노출은 내림 상태를 따른다", async () => {
+    const uid = await newUser("응모");
+    const entry = eventToJson({ ...event, slug: "winter", reward: undefined, contest: { ...contest, tag: "겨울응모", featureTitle: "겨울 기획전" } });
+    assert.ok((await saveEvent(entry, uid, { create: true })).ok);
+    const now = kst("2026-12-22T00:00:00");
+    const publishedAt = during;
+    const work = { public: true, isExclusive: true, publishedAt, scenarioCount: 1 };
+    const id = await newCharacter(uid, work, null);
+    const save = (date: Date) => db.transaction((tx) => saveCharacterTags(tx, id, ["겨울응모"], work, date));
+    const picks = async () => (await contestPicks(now)).featured.find((f) => f.tag === "겨울응모");
+    await save(during);
+    assert.deepEqual(await picks(), { tag: "겨울응모", title: "겨울 기획전", ids: [id] });
+    await setEventHidden("winter", true, uid);
+    await save(now);
+    assert.equal(await picks(), undefined);
+    assert.ok(!(await contestPicks(now)).boosted.includes(id));
+    const [link] = await db.select().from(characterTags).where(eq(characterTags.characterId, id));
+    assert.deepEqual(link.enteredAt, during);
+    await setEventHidden("winter", false, uid);
+    assert.ok((await picks())?.ids.includes(id));
+    await setEventHidden("winter", true, uid);
+  });
+
   test("편집과 태그 정렬은 시각을 보존하고 제거 후 재등록은 마감 뒤로 판정한다", async () => {
     const uid = await newUser("응모자");
     const work = { publishedAt: kst("2026-12-10T00:00:00"), public: true, isExclusive: false, scenarioCount: 2 };

@@ -2,7 +2,8 @@ import "server-only";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, characterTags, tags } from "@/db/schema";
-import { classifyEntry, divisionFor, EVENTS, type ContestCandidate, type EventContest } from "@/lib/events";
+import { liveEvents, storedEvents } from "@/lib/event-catalog";
+import { classifyEntry, divisionFor, type ContestCandidate, type EventContest } from "@/lib/events";
 import type { Executor } from "@/lib/points";
 
 /** 태그 순서 변경과 작품의 일반 수정은 응모 시각을 바꾸지 않는다. 제거했다가 다시 붙이면 새 신청이다. */
@@ -17,15 +18,18 @@ export async function saveCharacterTags(
   if (!names.length) return;
   await tx.insert(tags).values(names.map((name) => ({ name }))).onConflictDoNothing();
   const rows = await tx.select({ id: tags.id, name: tags.name }).from(tags).where(inArray(tags.name, names));
+  const events = await storedEvents(tx);
   const links = rows.map(({ id: tagId, name }) => {
     const previous = old.find((r) => r.tagId === tagId);
     // 예전 초안은 이번에 처음 전체 공개되는 순간부터 실제 응모가 가능하다.
     const firstPublication = work.public && work.publishedAt?.getTime() === now.getTime();
     const taggedAt = previous ? previous.taggedAt : now;
-    const contest = EVENTS.find((e) => !e.unpublished && e.contest?.tag === name)?.contest;
+    const entry = events.find(({ event }) => event.contest?.tag === name);
+    const contest = entry?.event.contest;
+    const accepting = entry && !entry.hidden && !entry.event.unpublished && now >= entry.event.startsAt;
     const d = contest && divisionFor(contest, work.publishedAt);
     const eligible = d && work.public && (!d.exclusiveOnly || work.isExclusive) && work.scenarioCount >= (d.minScenarios ?? 0);
-    const enteredAt = eligible ? previous?.enteredAt ?? (taggedAt || firstPublication ? now : null) : null;
+    const enteredAt = eligible ? previous?.enteredAt ?? (accepting && (taggedAt || firstPublication) ? now : null) : null;
     return { characterId, tagId, sortOrder: names.indexOf(name), taggedAt, enteredAt };
   });
   if (links.length) await tx.insert(characterTags).values(links);
@@ -64,7 +68,7 @@ export function judgeEntries<T extends ContestCandidate & { id: string; creatorI
 export async function contestPicks(now: Date) {
   const featured: { tag: string; title: string; ids: string[] }[] = [];
   const boosted: string[] = [];
-  for (const event of EVENTS) {
+  for (const event of await liveEvents()) {
     const contest = event.contest;
     if (!contest || event.unpublished || now < event.startsAt) continue;
     const lastBoost = Math.max(...contest.divisions.map((d) => d.entryUntil.getTime() + (d.boostDays ?? 0) * 86_400_000));
