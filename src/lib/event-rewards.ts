@@ -16,7 +16,7 @@ import { grantPoints } from "@/lib/points";
 
 const TX_TYPE = "event_reward";
 
-const ofReward = (reward: EventReward) =>
+export const ofReward = (reward: EventReward) =>
   and(eq(pointTransactions.type, TX_TYPE), like(pointTransactions.description, `${reward.label} (%`));
 
 export type ClaimResult = "granted" | "claimed" | "closed" | "full" | "unverified" | "unavailable" | "invalid";

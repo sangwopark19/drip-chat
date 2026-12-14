@@ -59,7 +59,55 @@ export type SiteEvent = {
   blocks: readonly EventBlock[];
   actions: readonly EventAction[];
   reward?: EventReward;
+  /** 해시태그로 받는 공모전. 관리자 '이벤트' 화면이 응모작을 모으고 부문을 나눈다(lib/event-admin.ts) */
+  contest?: EventContest;
 };
+
+/**
+ * 공모전 부문. 캐릭터를 처음 전체 공개한 때(publishedAt)로 나눈다.
+ * 해시태그를 단 때는 기록되지 않아 '이야기 더하기' 마감(entryUntil)은 사람이 확인한다.
+ */
+export type ContestDivision = {
+  value: string;
+  label: string;
+  /** 이 때부터 (없으면 처음부터) */
+  publishedFrom?: Date;
+  /** 이 때까지 처음 공개한 캐릭터 */
+  publishedUntil: Date;
+  /** 응모 마감 (관리 화면에 보이는 기준) */
+  entryUntil: Date;
+  /** 아른 온리(단독 공개)를 켜야 한다 */
+  exclusiveOnly?: boolean;
+};
+
+export type EventContest = { tag: string; divisions: readonly ContestDivision[] };
+
+/** 응모작 판정에 쓰는 캐릭터 값 */
+export type ContestCandidate = {
+  publishedAt: Date | null;
+  isExclusive: boolean;
+  status: string;
+  visibility: string;
+  moderation: string;
+  reviewStatus: string;
+};
+
+/** 부문(없으면 null)과 확인할 점. 확인할 점이 없으면 조건에 맞는 응모작이다 */
+export function classifyEntry(contest: EventContest, c: ContestCandidate) {
+  const at = c.publishedAt?.getTime();
+  const division =
+    at === undefined
+      ? null
+      : (contest.divisions.find((d) => (d.publishedFrom ? at >= d.publishedFrom.getTime() : true) && at <= d.publishedUntil.getTime()) ?? null);
+  const issues: string[] = [];
+  if (!division) issues.push(at === undefined ? "아직 전체 공개 전" : "기간 밖에 공개");
+  if (division?.exclusiveOnly && !c.isExclusive) issues.push("아른 온리 꺼짐");
+  if (c.status !== "published") issues.push(c.status === "deleted" ? "삭제됨" : "공개 중 아님");
+  else if (c.visibility !== "public") issues.push(c.visibility === "link" ? "링크 공개" : "비공개");
+  if (c.reviewStatus !== "approved") issues.push(c.reviewStatus === "pending" ? "심사 중" : "심사 반려");
+  if (c.moderation !== "ok") issues.push(c.moderation === "hidden" ? "운영자 숨김" : "정책 위반");
+  return { division, issues };
+}
 
 const CHRISTMAS_TAG = "크리스마스공모전";
 
@@ -169,6 +217,25 @@ export const EVENTS: readonly SiteEvent[] = [
         body: "1월 10일까지 내 캐릭터를 만들고 시험할 때 쓸 수 있어요.",
         href: "/events/christmas",
       },
+    },
+    contest: {
+      tag: CHRISTMAS_TAG,
+      divisions: [
+        {
+          value: "new",
+          label: "크리스마스 신작",
+          publishedFrom: kst("2026-12-14T00:00:00"),
+          publishedUntil: kst("2026-12-31T23:59:59"),
+          entryUntil: kst("2026-12-31T23:59:59"),
+          exclusiveOnly: true,
+        },
+        {
+          value: "addon",
+          label: "크리스마스 이야기 더하기",
+          publishedUntil: kst("2026-12-13T23:59:59"),
+          entryUntil: kst("2026-12-24T23:59:59"),
+        },
+      ],
     },
   },
   {
@@ -315,6 +382,19 @@ export function validateEvent(e: SiteEvent): string[] {
   if (!e.image.alt.trim()) errors.push(`${e.slug}: 그림 설명(alt)이 비었다`);
   if (e.blocks.length === 0) errors.push(`${e.slug}: 안내 묶음이 없다`);
   for (const t of texts(e)) if (DASH.test(t)) errors.push(`${e.slug}: 문장에 줄표가 있다: ${t}`);
+  const c = e.contest;
+  if (c) {
+    if (!c.tag.trim() || /\s|#/.test(c.tag)) errors.push(`${e.slug}: 공모전 태그는 # 없이 띄어쓰기 없이 쓴다`);
+    if (c.divisions.length === 0) errors.push(`${e.slug}: 공모전 부문이 없다`);
+    for (const d of c.divisions) {
+      if (d.publishedFrom && at(d.publishedFrom) > at(d.publishedUntil)) errors.push(`${e.slug}: 부문 '${d.label}'의 공개 기간 순서가 어긋난다`);
+      if (at(d.entryUntil) > at(e.endsAt)) errors.push(`${e.slug}: 부문 '${d.label}'의 마감이 이벤트 끝보다 늦다`);
+    }
+    const sorted = [...c.divisions].sort((a, b) => at(a.publishedUntil) - at(b.publishedUntil));
+    sorted.slice(1).forEach((d, i) => {
+      if (!d.publishedFrom || at(d.publishedFrom) <= at(sorted[i].publishedUntil)) errors.push(`${e.slug}: 부문 '${d.label}'의 공개 기간이 다른 부문과 겹친다`);
+    });
+  }
   const r = e.reward;
   if (r) {
     if (at(r.opensAt) < at(e.startsAt) || at(r.closesAt) > at(e.endsAt)) errors.push(`${e.slug}: 혜택 신청 기간이 이벤트 기간 밖이다`);
