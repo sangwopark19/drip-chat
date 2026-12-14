@@ -14,9 +14,9 @@ import { SituationBody } from "@/components/chat/situation-body";
 import { Face, ReplySegments } from "@/components/chat/reply-segments";
 import { StatusWindowPanel } from "@/components/chat/status-window-panel";
 import { ownImages } from "@/lib/cast-assets";
-import { chatRoster, openingCast, resolveCastSpeaker, speakerResolver, stripSpeakerMarkers } from "@/lib/cast-format";
+import { chatSpeakers, openingCast, resolveCastSpeaker, stripSpeakerMarkers } from "@/lib/cast-format";
 import { creatorCommands, inputWithCommand, parseCommand, publicCommands } from "@/lib/chat-commands";
-import { emotionFace, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
+import { emotionFace, fillOpening, fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } from "@/lib/chat-markdown";
 import { segmentReply } from "@/lib/chat-segments";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
@@ -170,11 +170,10 @@ export function PreviewChat({
   // 얼굴은 카드에 고른 얼굴, 없으면 그 인물로 분류한 에셋 (본 채팅과 같은 resolveCastSpeaker). 제작자 화면이라 비공개 에셋도 보여 준다.
   const firstSpeakerImage = firstSpeaker ? resolveCastSpeaker(firstSpeaker.name, draft.cast, draft.images).imageUrl : undefined;
   const castNames = draft.cast.filter((m) => m.name.trim());
-  const resolveSpeaker = speakerResolver({ mainName: names.char, userName: names.user, cast: castNames, images: draft.images });
-  const speakers = chatRoster(castNames, names.char, names.user);
+  const { speakers, resolveSpeaker, resolveOpening } = chatSpeakers(names.char, names.user, castNames, draft.images);
   // 첫 대사: 첫 대사 화자가 정해져 있으면 표시 없는 대사는 그 인물, 본인 이름 표시는 본인 얼굴이다.
   const openingResolve =
-    firstSpeaker ? (name: string) => resolveSpeaker(name) ?? { name: names.char, imageUrl: mainImage } : resolveSpeaker;
+    firstSpeaker ? (name: string) => resolveOpening(name) ?? { name: names.char, imageUrl: mainImage } : resolveOpening;
   // 본인 얼굴은 인물 카드에 분류한 에셋을 빼고 고른다 (본 채팅과 같다).
   const ownFaces = ownImages(draft.images);
   const shownSuggestions =
@@ -185,7 +184,7 @@ export function PreviewChat({
     [draft.images],
   );
   // 첫 대사도 채팅 화면처럼 지문·대사를 나눈다. 표시 없는 글이면 말풍선 하나.
-  const firstSegments = firstMessage ? segmentReply(fillPlaceholders(firstMessage, names), { source: "opening", images: bodyImages, speakers }) : null;
+  const firstSegments = firstMessage ? segmentReply(fillOpening(firstMessage, names), { source: "opening", images: bodyImages, speakers }) : null;
   // 본 채팅처럼 "/"로 기본·이 작품 단축어를 고른다 (이름·지시를 채운 단축어만, 서버도 같은 기준으로 푼다).
   const commands = useMemo(() => publicCommands(creatorCommands(draft.chatSettings)), [draft.chatSettings]);
   const palette = useCommandPalette({ input, setInput, commands, disabled: !ready || limitReached, textareaRef: inputRef });
@@ -362,11 +361,12 @@ export function PreviewChat({
           {situation ? (
             <SituationBody
               speakers={speakers}
-              resolveSpeaker={resolveSpeaker}
+              resolveSpeaker={resolveOpening}
               character={{ name: names.char, imageUrl: mainImage }}
-              text={fillPlaceholders(situation, names)}
+              text={fillOpening(situation, names)}
               images={bodyImages}
               className="gap-2 text-sm leading-relaxed"
+              textClassName="text-sm leading-relaxed"
             />
           ) : (
             <p className="text-muted-foreground">첫 상황</p>
@@ -393,7 +393,7 @@ export function PreviewChat({
                 </span>
                 <div className="rounded-2xl rounded-tl-sm bg-secondary px-3 py-2">
                   {firstMessage ? (
-                    <Body text={speakers ? stripSpeakerMarkers(fillPlaceholders(firstMessage, names), speakers) : fillPlaceholders(firstMessage, names)} images={bodyImages} />
+                    <Body text={speakers ? stripSpeakerMarkers(fillOpening(firstMessage, names), speakers) : fillOpening(firstMessage, names)} images={bodyImages} />
                   ) : (
                     <p className="text-sm text-muted-foreground">첫 대사</p>
                   )}

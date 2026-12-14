@@ -5,7 +5,7 @@ import { characterReplyLimits } from "@/lib/ai/reply-limits";
 import { ownImages } from "@/lib/cast-assets";
 import { openingCast, speakerMarker, speakerRoster, withSpeaker } from "@/lib/cast-format";
 import { resolveTurnCommands, type CommandTurn, type ResolveCommandOptions } from "@/lib/chat-commands";
-import { COVER_LABEL, fillPlaceholders, statusTag } from "@/lib/chat-format";
+import { COVER_LABEL, fillOpening, fillPlaceholders, statusTag } from "@/lib/chat-format";
 import {
   CAST_CARD_PLACEMENT,
   LOREBOOK_MAX_ENTRIES,
@@ -589,9 +589,9 @@ export function scenarioOpening(
   const cast = options.cast ?? [];
   const opening = openingCast(scenario, cast);
   const speaker = (options.speakerMarkers ?? cast.length > 0) ? (opening.speaker?.name ?? options.mainSpeaker) : undefined;
-  const firstMessage = fillPlaceholders(scenario.firstMessage.trim(), names);
+  const firstMessage = fillOpening(scenario.firstMessage.trim(), names);
   const parts = [
-    fillPlaceholders(scenario.situation.trim(), names),
+    fillOpening(scenario.situation.trim(), names),
     speaker ? withSpeaker(firstMessage, speaker, speakerRoster(cast, options.mainSpeaker ?? names.char)) : firstMessage,
   ].filter(Boolean);
   if (!parts.length) return "";

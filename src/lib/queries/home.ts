@@ -5,7 +5,8 @@ import { cache } from "react";
 import { db } from "@/db";
 import { banners, characters, characterTags, chatRooms, homeSections } from "@/db/schema";
 import { HOME_PICK_SIZE, HOME_SECTION_MIN_ITEMS, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
-import { openingLine, resumeLine } from "@/lib/home-quote";
+import { roomLine } from "@/lib/chat-list";
+import { openingLine } from "@/lib/home-quote";
 import { roomPreviewColumns } from "@/lib/queries/chats";
 import {
   accessibleWhere,
@@ -254,16 +255,16 @@ export async function recentResumes(viewer: CurrentUser, limit = 8): Promise<Res
     );
   return rows
     .sort((a, b) => b.lastMessageAt.getTime() - a.lastMessageAt.getTime())
-    .map(({ lastMessage, lastCommandName, characterSpeakers, characterStatusWindow, previewUserName, ...r }) => ({
-      ...r,
-      ...resumeLine(lastMessage, {
+    .map(({ lastMessage, lastRole, lastCommandName, characterSpeakers, characterStatusWindow, previewUserName, ...r }) => {
+      const { mine, quoted, line } = roomLine(lastMessage, lastRole, {
         commandName: lastCommandName,
         cast: characterSpeakers?.map((m) => ({ name: String(m.name ?? ""), aliases: Array.isArray(m.aliases) ? m.aliases : [] })),
         characterName: r.name,
         statusWindow: Boolean(activeStatusWindow(characterStatusWindow)),
         names: { user: previewUserName || viewer.name || "나", char: r.name },
-      }),
-    }));
+      });
+      return { ...r, line: mine ? `나 · ${line}` : line, quoted };
+    });
 }
 
 /** 홈에서 대사 한 줄을 크게 세우는 카드 (추천·순위 목록). quote가 없으면 화면이 소개 글을 보여 준다 */
