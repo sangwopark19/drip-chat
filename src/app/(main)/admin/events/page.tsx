@@ -14,7 +14,6 @@ import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "이벤트" };
 
-
 export default function AdminEventsPage() {
   return (
     <>
@@ -44,7 +43,7 @@ async function EventCards() {
   return (
     <ul className="grid gap-3 sm:grid-cols-2">
       {rows.map(({ event, data, hidden }) => {
-        const phase = EVENT_PHASE[eventPhase(event, now)];
+        const phase = event.unpublished ? { label: "공개 보류", tone: "default" as const } : EVENT_PHASE[eventPhase(event, now)];
         const s = data.summary;
         return (
           <li key={event.slug}>

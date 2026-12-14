@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { db, type Database } from "@/db";
-import { notifications, orderRefunds, orders, pointLots, pointTransactions, user, type OrderRefund } from "@/db/schema";
+import { characters, notifications, orderRefunds, orders, pointLots, pointTransactions, user, type OrderRefund } from "@/db/schema";
 import { EVENT_BONUS_DAYS, PAID_POINT_CLAIM_YEARS, POINT_NAME } from "@/lib/config";
 import { paidClaimUntil, paidExpiresAt } from "@/lib/paid-expiry";
 import { EXPIRED_REFUND_RATE } from "@/lib/refund-policy";
@@ -60,6 +60,8 @@ export class InsufficientPointsError extends Error {
 }
 
 export type GrantOptions = {
+  /** 이벤트 신청의 고정 혜택 ID와 선택지 */
+  eventSource?: `event_reward:${string}:${string}`;
   orderId?: string;
   /** 결제로 준 보상이면 그 주문(전액 환불 때 남은 만큼 회수, schema pointLots.rewardOrderId) */
   rewardOrderId?: string;
@@ -106,7 +108,7 @@ export async function grantPoints(
       kind,
       amount,
       remaining: amount,
-      source: type,
+      source: opts.eventSource ?? type,
       orderId: opts.orderId,
       rewardOrderId: opts.rewardOrderId,
       expiresAt: expiry(kind, opts.expiresInDays, opts.expiresAt),
@@ -206,6 +208,16 @@ export async function expireUserLots(tx: Executor, userId: string, now: Date) {
   return free + paid;
 }
 
+// 기존 베타 지원금과 테스트 충전에는 적용하지 않는다. 잔액 확인과 실제 차감에 같은 조건을 쓴다.
+function eventCreditFilter(userId: string, type: PointTxType, characterId?: string | null, sceneImage?: boolean) {
+  if (type === "admin" || (type === "image" && !sceneImage)) return undefined;
+  const ordinary = sql`not (${pointLots.kind} = 'dev' and starts_with(${pointLots.source}, 'event_reward:'))`;
+  if ((type === "chat" || type === "length") && characterId) {
+    return or(ordinary, sql`exists (select 1 from ${characters} where ${characters.id} = ${characterId} and ${characters.creatorId} = ${userId})`);
+  }
+  return ordinary;
+}
+
 /** spendPoints·spendableBalance가 쓸 수 있는 묶음 종류 */
 function lotFilter(opts: { bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: boolean; onlyKind?: LotKind }) {
   if (opts.onlyKind) return eq(pointLots.kind, opts.onlyKind);
@@ -228,7 +240,7 @@ export async function spendPoints(
   amount: number,
   type: PointTxType,
   description = "",
-  opts: { bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: boolean; onlyKind?: LotKind; characterId?: string | null; upTo?: boolean } = {},
+  opts: { bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: boolean; onlyKind?: LotKind; sceneImage?: boolean; characterId?: string | null; upTo?: boolean } = {},
   executor: Executor = db,
 ): Promise<SpendResult> {
   if (amount <= 0) return { balance: await getBalance(userId, executor), paid: 0, bonus: 0, lots: [] };
@@ -249,6 +261,7 @@ export async function spendPoints(
           gt(pointLots.remaining, 0),
           liveLot(now),
           lotFilter(opts),
+          eventCreditFilter(userId, type, opts.characterId, opts.sceneImage),
         ),
       )
       // 보너스 → 개발용 → 충전, 같은 종류는 만료 임박 → 오래된 순
@@ -438,7 +451,7 @@ export async function getBalance(userId: string, executor: Executor = db) {
 }
 
 /** 지금 쓸 수 있는 드립 (만료되지 않은 묶음 합계). bonusOnly는 spendPoints와 같다 */
-export async function spendableBalance(userId: string, opts: { bonusOnly?: boolean } = {}) {
+export async function spendableBalance(userId: string, opts: { bonusOnly?: boolean; characterId?: string } = {}) {
   const now = new Date();
   const [row] = await db
     .select({ value: sql<number>`coalesce(sum(${pointLots.remaining}), 0)::int` })
@@ -449,6 +462,7 @@ export async function spendableBalance(userId: string, opts: { bonusOnly?: boole
         gt(pointLots.remaining, 0),
         liveLot(now),
         lotFilter(opts),
+        eventCreditFilter(userId, "chat", opts.characterId),
       ),
     );
   return row?.value ?? 0;

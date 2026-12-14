@@ -1,9 +1,11 @@
+import { PERSONA_DESCRIPTION_MAX, PERSONA_NAME_MAX } from "@/components/me/limits";
+import { REPLY_FORMATS } from "@/lib/reply-layout";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import type { CastMember, Character, CharacterDetails } from "@/db/schema";
 import {
   CAST_MAX,
-  CHARACTER_DESCRIPTION_MAX,
+  CHARACTER_AI_SUMMARY_MAX,
   CHARACTER_IMAGES_MAX,
   CHARACTER_NAME_MAX,
   CHARACTER_PROMPT_MAX,
@@ -18,6 +20,8 @@ import {
   SCENARIOS_MAX,
   THINKING_EFFORTS,
 } from "@/lib/config";
+import { INTRO_HTML_MAX, INTRO_HTML_TRIAL, INTRO_IMAGES_MAX, introLimit, introMarkdown, storedIntroduction } from "@/lib/intro-design";
+import { splitIntroduction } from "@/lib/character-intro";
 import { pairingFromTaxonomy } from "@/lib/pairing";
 import { MAIN_CAST_ID, pruneImageCast } from "@/lib/cast-assets";
 import { COVER_LABEL } from "@/lib/chat-format";
@@ -65,7 +69,7 @@ export function isAdultLocked(saved: { isAdult: boolean; status: string } | unde
 
 /** 화면 입력 제한값 (config.ts에 없는 세부 항목). 투킷 화면 값 */
 export const DRAFT_LIMITS = {
-  /** 캐릭터 정보: 공개 프로필의 작품 소개에 소개와 이어 보인다 (AI에는 보내지 않는다) */
+  /** 분리 전 캐릭터 정보의 복원 한도 */
   detailInfo: 1000,
   detailShort: 50,
   detailTag: 20,
@@ -74,9 +78,10 @@ export const DRAFT_LIMITS = {
   /** 시작 설정 이름: 입력칸은 10자, 저장 검증은 15자 (투킷과 같다) */
   scenarioTitleInput: 10,
   scenarioTitle: 15,
-  situation: 1000,
+  situation: 2000,
   firstMessage: 500,
   playGuide: 500,
+  recommendedPersonas: 3,
   replySuggestion: 200,
   replySuggestions: 3,
   lorebookKeywords: 5,
@@ -190,8 +195,13 @@ const scenarioSchema = z.object({
   /** 시작 날짜·시간, 시작 장소: AI 프롬프트의 시작 시점·장소와 첫 답변의 날짜·장소 칩이 된다. 없으면 상세 정보의 예전 값을 쓴다 */
   date: text("시작 날짜·시간", DRAFT_LIMITS.detailShort).optional(),
   location: text("시작 장소", DRAFT_LIMITS.detailShort).optional(),
-  situation: z.string().trim().max(DRAFT_LIMITS.situation, "첫 상황은 1,000자를 초과할 수 없습니다."),
-  firstMessage: z.string().trim().max(DRAFT_LIMITS.firstMessage, "첫 대사는 500자를 초과할 수 없습니다."),
+  // 전문을 두 칸에 나눠 저장한다. 경계의 줄바꿈과 공백도 원문의 일부다.
+  situation: z.string().max(DRAFT_LIMITS.situation, "첫 상황은 2,000자를 초과할 수 없습니다."),
+  firstMessage: z.string().max(DRAFT_LIMITS.firstMessage, "첫 대사는 500자를 초과할 수 없습니다."),
+  recommendedPersonas: z.array(z.object({
+    name: text("추천 페르소나 이름", PERSONA_NAME_MAX),
+    description: text("추천 페르소나 설정", PERSONA_DESCRIPTION_MAX),
+  })).max(DRAFT_LIMITS.recommendedPersonas, "추천 페르소나는 시작 설정마다 3개까지 추가할 수 있어요.").optional(),
   playGuide: z.string().trim().max(DRAFT_LIMITS.playGuide, "플레이 가이드는 500자를 초과할 수 없습니다."),
   replySuggestions: z
     .array(z.string().trim().max(DRAFT_LIMITS.replySuggestion, "추천 답변은 200자를 초과할 수 없습니다."))
@@ -284,6 +294,7 @@ export function modelConfigFrom(settings: { modelConfig?: unknown; outputLevel?:
  * 이름·지시가 빈 항목은 등록할 때 막는다(publishRequirements). 이름 규칙·겹침은 언제나 검사한다.
  */
 const commandSchema = z.object({
+  format: z.enum(REPLY_FORMATS).optional(),
   id: idSchema,
   name: z.string().max(100, "단축어 이름이 너무 길어요").transform(normalizeCommandName),
   description: text("단축어 설명", CREATOR_COMMAND_LIMITS.description).default(""),
@@ -317,7 +328,9 @@ const chatSettingsSchema = z
 export const characterDraftSchema = z
   .object({
     name: z.string().trim().max(CHARACTER_NAME_MAX, "이름은 20자를 초과할 수 없습니다."),
-    description: z.string().trim().max(CHARACTER_DESCRIPTION_MAX, "설명이 너무 깁니다."),
+    description: z.string().max(INTRO_HTML_MAX, tooLong("작품 소개", INTRO_HTML_MAX)),
+    introFormat: z.enum(["plain", "markdown", "html"]).default("plain"),
+    aiSummary: z.string().max(CHARACTER_AI_SUMMARY_MAX, tooLong("AI용 인물 요약", CHARACTER_AI_SUMMARY_MAX)).trim(),
     /** 한 줄 소개 (선택): 목록 카드·검색·공유 미리보기에 소개 대신 보인다. 한 줄이라 줄바꿈은 띄어쓰기로 바꾼다. 2026-12 전 초안에는 없다 */
     tagline: z
       .string()
@@ -351,6 +364,17 @@ export const characterDraftSchema = z
     worldId: z.uuid("세계관을 다시 골라 주세요").nullable().default(null),
   })
   .superRefine((draft, ctx) => {
+    const limit = introLimit(draft.introFormat);
+    const source = draft.details.info ? splitIntroduction(draft).description : draft.description;
+    if (Math.max(source.length, draft.description.length) > limit) {
+      ctx.addIssue({ code: "custom", path: ["description"], message: tooLong("작품 소개", limit) });
+    } else if (draft.introFormat === "html" && !INTRO_HTML_TRIAL) {
+      ctx.addIssue({ code: "custom", path: ["description"], message: "HTML 소개는 시험 중이에요. 일반 글이나 마크다운을 선택해 주세요." });
+    } else if (draft.introFormat === "markdown") {
+      const state = { images: 0, overflow: 0 };
+      introMarkdown(source.trim(), draft.images, state);
+      if (state.overflow) ctx.addIssue({ code: "custom", path: ["description"], message: `작품 소개에는 공개 에셋을 ${INTRO_IMAGES_MAX}장까지 넣을 수 있어요.` });
+    }
     if (draft.coverImage && draft.images.some((i) => i.hidden && i.url === draft.coverImage)) {
       ctx.addIssue({ code: "custom", path: ["coverImage"], message: "비공개 에셋은 썸네일로 쓸 수 없어요. 다른 그림을 골라 주세요." });
     }
@@ -362,7 +386,8 @@ export const characterDraftSchema = z
     }
   });
 
-export type CharacterDraft = z.infer<typeof characterDraftSchema>;
+/** 이전 소개를 복사했다는 표시는 편집기에서만 쓰고 저장 검사에서 제거한다. */
+export type CharacterDraft = z.infer<typeof characterDraftSchema> & { introMigrated?: boolean };
 export type DraftCastMember = CharacterDraft["cast"][number];
 export type DraftScenario = CharacterDraft["scenarios"][number];
 export type DraftImage = CharacterDraft["images"][number];
@@ -372,6 +397,7 @@ export type DraftCommand = NonNullable<DraftChatSettings["commands"]>[number];
 
 /** 등록 검사에서 입력칸을 빨갛게 표시할 위치 */
 export type DraftField =
+  | "aiSummary"
   | "image"
   | "coverImage"
   | "name"
@@ -379,6 +405,7 @@ export type DraftField =
   | "description"
   | "systemPrompt"
   | "emotion"
+  | "recommendedPersonas"
   | "scenarioTitle"
   | "situation"
   | "firstMessage"
@@ -416,6 +443,7 @@ export function tabForPath(path: readonly PropertyKey[]): EditorTab {
       return "profile";
     case "images":
       return index === 0 ? "profile" : "asset";
+    case "aiSummary":
     case "systemTemplate":
     case "systemPrompt":
     case "details":
@@ -449,8 +477,9 @@ const CAST_FIELDS: Record<string, DraftField> = {
 function problemFromIssue(issue: z.ZodError["issues"][number]): DraftProblem {
   const [head, index, key, field] = issue.path;
   const problem: DraftProblem = { tab: tabForPath(issue.path), message: issue.message };
-  if (head === "tagline" || head === "coverImage") problem.field = head;
+  if (head === "tagline" || head === "coverImage" || head === "description" || head === "aiSummary") problem.field = head;
   if ((head === "scenarios" || head === "keywordBooks" || head === "images" || head === "cast") && typeof index === "number") problem.index = index;
+  if (head === "scenarios" && (key === "situation" || key === "firstMessage")) problem.field = key;
   if (head === "cast" && typeof key === "string" && CAST_FIELDS[key]) problem.field = CAST_FIELDS[key];
   // 단축어: chatSettings.commands[i].name·instruction
   if (head === "chatSettings" && index === "commands" && typeof key === "number") {
@@ -470,6 +499,7 @@ export function isEmptyScenario(s: DraftScenario) {
     isBlank(s.situation) &&
     isBlank(s.firstMessage) &&
     isBlank(s.playGuide) &&
+    !s.recommendedPersonas?.some(p => !isBlank(p.name) || !isBlank(p.description)) &&
     isBlank(s.date) &&
     isBlank(s.location) &&
     s.replySuggestions.every(isBlank)
@@ -514,10 +544,12 @@ export function pruneDraft(draft: CharacterDraft): CharacterDraft {
   const scenarios = draft.scenarios
     .filter((s, i) => i === 0 || !isEmptyScenario(s))
     .map((s) => {
-      const { castIds: present, firstSpeakerId: speaker, ...rest } = s;
+      const { castIds: present, firstSpeakerId: speaker, recommendedPersonas, ...rest } = s;
+      const recommendations = recommendedPersonas?.filter(p => !isBlank(p.name) || !isBlank(p.description));
       const kept = (present ?? []).filter((id) => castIds.has(id));
       return {
         ...rest,
+        ...(recommendations?.length ? { recommendedPersonas: recommendations } : {}),
         replySuggestions: s.replySuggestions.filter((r) => !isBlank(r)),
         // 인물 카드를 쓰지 않는 시작 설정에는 키를 남기지 않는다 (저장되는 모양이 인물 카드를 넣기 전과 같다).
         ...(kept.length ? { castIds: kept } : {}),
@@ -538,6 +570,9 @@ export function pruneDraft(draft: CharacterDraft): CharacterDraft {
 /** 시작 설정 하나의 필수 항목 (이름·첫 상황·첫 대사) */
 function scenarioProblems(s: DraftScenario, index: number): DraftProblem[] {
   const problems: DraftProblem[] = [];
+  if (s.recommendedPersonas?.some(p => isBlank(p.name) !== isBlank(p.description))) {
+    problems.push({ tab: "start", index, field: "recommendedPersonas", message: "추천 페르소나의 이름과 설정을 모두 입력해 주세요." });
+  }
   if (isBlank(s.title)) problems.push({ tab: "start", index, field: "scenarioTitle", message: "시작 설정 이름을 입력해 주세요." });
   if (isBlank(s.situation)) problems.push({ tab: "start", index, field: "situation", message: "첫 상황을 입력해 주세요." });
   if (isBlank(s.firstMessage)) problems.push({ tab: "start", index, field: "firstMessage", message: "첫 대사를 입력해 주세요." });
@@ -549,16 +584,20 @@ function scenarioProblems(s: DraftScenario, index: number): DraftProblem[] {
  * 프로필(대표 이미지·이름·소개)·상세 프롬프트·고른 시작 설정이 모두 있어야 한다. 기타 설정(공개 여부·카테고리 등)은 보지 않는다.
  */
 export function canPreview(
-  draft: Pick<CharacterDraft, "name" | "description" | "systemPrompt" | "images" | "scenarios">,
+  draft: Pick<CharacterDraft, "name" | "description" | "systemPrompt" | "images" | "scenarios"> & Partial<Pick<CharacterDraft, "aiSummary" | "introFormat">>,
   scenarioIndex = 0,
 ) {
   const scenario = draft.scenarios[scenarioIndex] ?? draft.scenarios[0];
   return Boolean(
     draft.images[0] &&
       !isBlank(draft.name) &&
-      !isBlank(draft.description) &&
+      draft.description.length <= introLimit(draft.introFormat) &&
+      !isBlank(storedIntroduction(draft).description) &&
+      (draft.aiSummary?.length ?? 0) <= CHARACTER_AI_SUMMARY_MAX &&
       !isBlank(draft.systemPrompt) &&
       scenario &&
+      scenario.situation.length <= DRAFT_LIMITS.situation &&
+      scenario.firstMessage.length <= DRAFT_LIMITS.firstMessage &&
       scenarioProblems(scenario, scenarioIndex).length === 0,
   );
 }
@@ -568,7 +607,7 @@ export function publishRequirements(draft: CharacterDraft): DraftProblem[] {
   const problems: DraftProblem[] = [];
   if (!draft.images[0]) problems.push({ tab: "profile", field: "image", message: "기본 이미지를 반드시 등록해주세요." });
   if (isBlank(draft.name)) problems.push({ tab: "profile", field: "name", message: "캐릭터 이름을 입력해 주세요." });
-  if (isBlank(draft.description)) problems.push({ tab: "profile", field: "description", message: "설명을 입력해 주세요." });
+  if (isBlank(storedIntroduction(draft).description)) problems.push({ tab: "profile", field: "description", message: "작품 소개를 입력해 주세요." });
   if (isBlank(draft.systemPrompt)) problems.push({ tab: "details", field: "systemPrompt", message: "캐릭터 상세 정보를 입력해 주세요." });
   draft.images.forEach((image, index) => {
     if (index > 0 && isBlank(image.emotion)) problems.push({ tab: "asset", index, field: "emotion", message: "감정/상황을 선택해주세요." });
@@ -603,6 +642,11 @@ export type DraftCheck = { ok: true; data: CharacterDraft } | ({ ok: false; prob
 
 /** 스키마 검증 + 정리 + (등록 시) 필수 항목 확인. 첫 문제를 앞에 두고 등록 문제는 모두 돌려준다. */
 export function checkDraft(input: unknown, opts: { publish: boolean }): DraftCheck {
+  // 분리 전 화면에서 보낸 입력도 같은 경로로 옮긴다. 잘못된 필드 타입은 스키마가 그대로 검사한다.
+  if (input && typeof input === "object" && "description" in input && typeof input.description === "string") {
+    const source = input as Record<string, unknown>;
+    if (source.aiSummary == null) input = { ...source, aiSummary: source.introFormat && source.introFormat !== "plain" ? "" : input.description };
+  }
   const parsed = characterDraftSchema.safeParse(input);
   if (!parsed.success) {
     const problems = parsed.error.issues.map(problemFromIssue);
@@ -610,6 +654,11 @@ export function checkDraft(input: unknown, opts: { publish: boolean }): DraftChe
     return { ok: false, ...first, problems: problems.length ? problems : [first] };
   }
   const data = pruneDraft(parsed.data);
+  data.description = data.description.trim();
+  if (data.details.info) {
+    const { description, details } = splitIntroduction(data);
+    Object.assign(data, { description, details });
+  }
   if (opts.publish) {
     const problems = publishRequirements(data);
     if (problems.length) return { ok: false, ...problems[0], message: requiredTabsMessage(problems), problems };
@@ -663,6 +712,8 @@ export function emptyDraft(): CharacterDraft {
   return {
     name: "",
     description: "",
+    aiSummary: "",
+    introFormat: "plain",
     tagline: "",
     coverImage: "",
     systemTemplate: DEFAULT_SYSTEM_TEMPLATE,
@@ -702,6 +753,8 @@ type CharacterSource = Pick<
 > & {
   tags: string[];
   pairing?: string;
+  aiSummary?: string | null;
+  introDesign?: Character["introDesign"];
   cast?: CastMember[] | null;
   worldId?: string | null;
   /** 2026-12 한 줄 소개·목록 표지 (없으면 빈 글) */
@@ -776,8 +829,8 @@ export function migrateLegacyDetails(details: CharacterDetails, systemPrompt: st
 }
 
 /** 저장된 단축어를 편집용으로 (키 순서를 맞춰 다시 만든다) */
-function draftCommands(commands: { id: string; name: string; description?: string; instruction: string }[]): DraftCommand[] {
-  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description ?? "", instruction: c.instruction }));
+function draftCommands(commands: { format?: DraftCommand["format"]; id: string; name: string; description?: string; instruction: string }[]): DraftCommand[] {
+  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description ?? "", instruction: c.instruction, ...(c.format ? { format: c.format } : {}) }));
 }
 
 /** 기존 작품을 로판으로 옮길 때 카테고리에만 있던 관계 장르를 편집 가능한 태그로 남긴다. */
@@ -795,12 +848,12 @@ export function draftFromCharacter(c: CharacterSource, revisionImages?: readonly
   const statusWindow = statusWindowFrom(c.chatSettings.statusWindow);
   return {
     name: c.name,
-    description: c.description,
+    ...splitIntroduction({ ...c, details: migrated.details }),
+    ...(c.aiSummary == null && c.description.trim() ? { introMigrated: true } : {}),
     tagline: c.tagline ?? "",
     coverImage: c.coverImage ?? "",
     systemTemplate: isSystemTemplate(c.systemTemplate) ? c.systemTemplate : DEFAULT_SYSTEM_TEMPLATE,
     systemPrompt: migrated.systemPrompt,
-    details: migrated.details,
     images: withImageCodes(
       c.images.map((i, index) => ({
         id: i.id,
@@ -819,6 +872,7 @@ export function draftFromCharacter(c: CharacterSource, revisionImages?: readonly
           situation: s.situation,
           firstMessage: s.firstMessage,
           playGuide: s.playGuide ?? "",
+          ...(s.recommendedPersonas?.length ? { recommendedPersonas: s.recommendedPersonas } : {}),
           replySuggestions: [0, 1, 2].map((n) => s.replySuggestions?.[n] ?? ""),
           ...(s.castIds?.length ? { castIds: [...s.castIds] } : {}),
           ...(s.firstSpeakerId ? { firstSpeakerId: s.firstSpeakerId } : {}),
@@ -883,13 +937,13 @@ const LEGACY_RECOVERY: Record<string, z.ZodType> = {
   }),
   scenarios: z
     .array(
-      z.object({
-        id: idSchema,
+      scenarioSchema.extend({
         title: legacyString(40),
         date: legacyString(200).optional(),
         location: legacyString(200).optional(),
-        situation: legacyString(2000),
-        firstMessage: legacyString(2000),
+        // 가져온 긴 원문도 편집기에 살려 두고 저장할 때만 한도를 검사한다.
+        situation: z.string(),
+        firstMessage: z.string(),
         playGuide: legacyString(1000),
         replySuggestions: z.array(legacyString(DRAFT_LIMITS.replySuggestion)).max(DRAFT_LIMITS.replySuggestions),
       }),
@@ -920,7 +974,14 @@ export function draftFromUnknown(data: unknown): CharacterDraft {
     legacyText(rawScenarios[0]?.date),
     legacyText(rawScenarios[0]?.location),
   );
-  source.details = migrated.details;
+  const formatted = source.introFormat === "markdown" || source.introFormat === "html";
+  const introMigrated = !formatted && source.aiSummary == null && Boolean(legacyText(source.description));
+  const intro = splitIntroduction({
+    description: legacyText(source.description),
+    aiSummary: typeof source.aiSummary === "string" ? source.aiSummary : formatted ? "" : undefined,
+    details: migrated.details,
+  });
+  Object.assign(source, { ...intro, introFormat: source.introFormat ?? "plain" });
   source.systemPrompt = migrated.systemPrompt;
   if (rawScenarios.length) {
     source.scenarios = rawScenarios.map((s) => ({
@@ -928,9 +989,10 @@ export function draftFromUnknown(data: unknown): CharacterDraft {
       title: legacyText(s.title),
       // 2026-10-30~12 초안은 날짜·장소가 상세 정보에만 있다. 키가 없는 시작 설정은 그 값으로 채운다.
       ...scenarioStart(s, rawDetails),
-      situation: legacyText(s.situation),
-      firstMessage: legacyText(s.firstMessage),
+      situation: typeof s.situation === "string" ? s.situation : "",
+      firstMessage: typeof s.firstMessage === "string" ? s.firstMessage : "",
       playGuide: legacyText(s.playGuide),
+      ...(s.recommendedPersonas ? { recommendedPersonas: s.recommendedPersonas } : {}),
       replySuggestions: [0, 1, 2].map((n) => legacyText((s.replySuggestions as unknown[] | undefined)?.[n])),
       ...(Array.isArray(s.castIds) ? { castIds: s.castIds.filter((id): id is string => typeof id === "string" && Boolean(id)) } : {}),
       ...(typeof s.firstSpeakerId === "string" && s.firstSpeakerId ? { firstSpeakerId: s.firstSpeakerId } : {}),
@@ -949,7 +1011,8 @@ export function draftFromUnknown(data: unknown): CharacterDraft {
   }
 
   const parsed = characterDraftSchema.safeParse(source);
-  if (parsed.success) return withScenario(parsed.data);
+  const notice = introMigrated ? { introMigrated: true } : {};
+  if (parsed.success) return withScenario({ ...parsed.data, ...notice });
   // 항목별로 검증해 읽을 수 있는 값만 살린다.
   const recovered: Record<string, unknown> = {};
   for (const [key, field] of Object.entries(characterDraftSchema.shape as Record<string, z.ZodType>)) {
@@ -962,7 +1025,7 @@ export function draftFromUnknown(data: unknown): CharacterDraft {
       if (legacy?.success) recovered[key] = legacy.data;
     }
   }
-  return withScenario({ ...base, ...(recovered as Partial<CharacterDraft>) });
+  return withScenario({ ...base, description: intro.description, aiSummary: intro.aiSummary, ...(recovered as Partial<CharacterDraft>), ...notice });
 }
 
 function withScenario(draft: CharacterDraft): CharacterDraft {
@@ -1008,7 +1071,8 @@ export function withFreshIds(draft: CharacterDraft): CharacterDraft {
 export const UPDATE_FIELD_LABELS = {
   name: "캐릭터 이름",
   tagline: "한 줄 소개",
-  description: "캐릭터 소개",
+  description: "작품 소개",
+  aiSummary: "AI용 인물 요약",
   image: "대표 이미지",
   coverImage: "썸네일",
   systemPrompt: "캐릭터 상세 프롬프트",
@@ -1021,6 +1085,7 @@ export const UPDATE_FIELD_LABELS = {
   initialAction: "첫 상황",
   initialMessage: "첫 대사",
   playGuide: "플레이 가이드",
+  recommendedPersonas: "추천 페르소나",
   replySuggestions: "추천 답변",
   initialCast: "시작 장면 등장인물",
   startingScenarios: "추가 시작 설정",
@@ -1047,7 +1112,8 @@ export function changedFields(before: CharacterDraft, after: CharacterDraft): Up
   const checks: Record<UpdateField, boolean> = {
     name: before.name !== after.name,
     tagline: before.tagline !== after.tagline,
-    description: before.description !== after.description,
+    description: before.description !== after.description || before.introFormat !== after.introFormat,
+    aiSummary: before.aiSummary !== after.aiSummary,
     image: before.images[0]?.url !== after.images[0]?.url,
     coverImage: before.coverImage !== after.coverImage,
     systemPrompt: before.systemPrompt !== after.systemPrompt,
@@ -1059,6 +1125,7 @@ export function changedFields(before: CharacterDraft, after: CharacterDraft): Up
     initialStart: (b0?.date ?? "") !== (a0?.date ?? "") || (b0?.location ?? "") !== (a0?.location ?? ""),
     initialAction: b0?.situation !== a0?.situation,
     initialMessage: b0?.firstMessage !== a0?.firstMessage,
+    recommendedPersonas: !same(b0?.recommendedPersonas ?? [], a0?.recommendedPersonas ?? []),
     playGuide: b0?.playGuide !== a0?.playGuide,
     replySuggestions: !same(b0?.replySuggestions.filter(Boolean), a0?.replySuggestions.filter(Boolean)),
     initialCast: !same([b0?.castIds ?? [], b0?.firstSpeakerId ?? ""], [a0?.castIds ?? [], a0?.firstSpeakerId ?? ""]),

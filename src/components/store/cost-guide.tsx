@@ -72,7 +72,7 @@ export function CostGuide({
     },
   ];
   const mediaRows: Row[] = [
-    { name: "음성 듣기", hint: "같은 답변을 다시 들으면 무료", cost: `100자당 ${TTS_COST_PER_100}${p}` },
+    { name: "음성 듣기", hint: "같은 답변·모델·목소리로 다시 들으면 무료", cost: `100자당 ${TTS_COST_PER_100}${p}` },
     ...(sceneEditCost !== null
       ? [
           {

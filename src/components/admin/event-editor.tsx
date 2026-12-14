@@ -11,8 +11,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { saveEventAction } from "@/lib/actions/admin-events";
+import { SCENARIOS_MAX } from "@/lib/config";
 import { previewEvent, type EventJson } from "@/lib/event-schema";
-import { EVENT_RULES, type SiteEvent } from "@/lib/events";
+import { EVENT_AUDIENCES, EVENT_RULES, openChoices, type SiteEvent } from "@/lib/events";
 import { cn } from "@/lib/utils";
 
 /*
@@ -60,7 +61,7 @@ function blankReward(e: EventJson): Reward {
 }
 
 function blankContest(e: EventJson): Contest {
-  return { tag: "", divisions: [{ value: "new", label: "신작", publishedFrom: e.startsAt, publishedUntil: e.endsAt, entryUntil: e.endsAt }] };
+  return { tag: "", limitPerDivision: 2, featureFrom: e.startsAt, featureTitle: e.title, divisions: [{ value: "new", label: "신작", publishedFrom: e.startsAt, publishedUntil: e.endsAt, entryUntil: e.endsAt }] };
 }
 
 /** 저장 전 정리: 빈 줄을 빼고 빈 선택값을 지운다 */
@@ -140,6 +141,7 @@ export function EventEditor({ initial, create, claimed }: { initial: EventJson; 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-start">
       <div className="flex min-w-0 flex-col gap-5">
+        {draft.unpublished && <p className="text-sm font-medium">공개 보류 중인 이벤트예요. 저장해도 이용자에게 보이지 않아요.</p>}
         <Section title="기본">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="주소" hint={create ? "영문 소문자, 숫자, 하이픈. 만든 뒤에는 바꿀 수 없어요" : "바꿀 수 없어요"}>
@@ -150,7 +152,7 @@ export function EventEditor({ initial, create, claimed }: { initial: EventJson; 
             </Field>
             <Field label="대상">
               <select value={draft.audience} onChange={(e) => patch({ audience: e.target.value as EventJson["audience"] })} className="h-9 rounded-md border border-input bg-transparent px-3 text-sm">
-                {(["모두", "작가", "이용자"] as const).map((a) => (
+                {EVENT_AUDIENCES.map((a) => (
                   <option key={a}>{a}</option>
                 ))}
               </select>
@@ -172,7 +174,7 @@ export function EventEditor({ initial, create, claimed }: { initial: EventJson; 
           </div>
         </Section>
 
-        <Section title="그림" description={`16:9, 가로 ${EVENT_RULES.imageMinWidth} 이상(권장 1600 × 900). 올리면 자동으로 줄여요.`}>
+        <Section title="그림" description={`16:9, 가로 ${EVENT_RULES.imageMinWidth} 이상(권장 1600 × 900). 저장할 수 있는 크기는 300KB까지예요.`}>
           <div className="flex flex-wrap items-start gap-4">
             {draft.image.src ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -274,7 +276,6 @@ export function EventEditor({ initial, create, claimed }: { initial: EventJson; 
               patch={patchReward}
               locked={locked}
               claimed={claimed}
-              create={create}
             />
           )}
         </Section>
@@ -291,8 +292,17 @@ export function EventEditor({ initial, create, claimed }: { initial: EventJson; 
           {draft.contest && (
             <>
               <Field label="태그" hint="# 없이, 띄어쓰기 없이">
-                <Input value={draft.contest.tag} onChange={(e) => patchContest({ tag: e.target.value.replace(/[#\s]/g, "") })} maxLength={30} />
+                <Input value={draft.contest.tag} onChange={(e) => patchContest({ tag: e.target.value.replace(/[#＃\s]/g, "") })} maxLength={20} />
               </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="제작자당 부문별 작품 수">
+                  <Input type="number" min={1} value={draft.contest.limitPerDivision} onChange={(e) => patchContest({ limitPerDivision: Number(e.target.value) })} />
+                </Field>
+                <TimeField label="홈 기획전 시작" value={draft.contest.featureFrom} onChange={(featureFrom) => patchContest({ featureFrom })} />
+                <Field label="홈 기획전 제목">
+                  <Input value={draft.contest.featureTitle} maxLength={60} onChange={(e) => patchContest({ featureTitle: e.target.value })} />
+                </Field>
+              </div>
               <ListEditor
                 items={draft.contest.divisions}
                 onChange={(divisions) => patchContest({ divisions })}
@@ -309,6 +319,12 @@ export function EventEditor({ initial, create, claimed }: { initial: EventJson; 
                     </Field>
                     <TimeField label="이때부터 공개한 캐릭터(비우면 처음부터)" value={v.publishedFrom ?? ""} onChange={(x) => set({ ...v, publishedFrom: x || undefined })} optional />
                     <TimeField label="이때까지 공개한 캐릭터" value={v.publishedUntil} onChange={(x) => set({ ...v, publishedUntil: x })} />
+                    <Field label="최소 시작 상황 수" hint="조건이 없으면 비워 두세요">
+                      <Input type="number" min={0} max={SCENARIOS_MAX} value={v.minScenarios ?? ""} onChange={(e) => set({ ...v, minScenarios: e.target.value ? Number(e.target.value) : undefined })} />
+                    </Field>
+                    <Field label="신작 부스트 일수" hint="부스트가 없으면 비워 두세요">
+                      <Input type="number" min={0} value={v.boostDays ?? ""} onChange={(e) => set({ ...v, boostDays: e.target.value ? Number(e.target.value) : undefined })} />
+                    </Field>
                     <TimeField label="응모 마감" value={v.entryUntil} onChange={(x) => set({ ...v, entryUntil: x })} />
                     <label className="flex items-center gap-2 self-end pb-2 text-sm">
                       <input type="checkbox" checked={Boolean(v.exclusiveOnly)} onChange={(e) => set({ ...v, exclusiveOnly: e.target.checked || undefined })} /> 아른 온리만
@@ -343,23 +359,23 @@ export function EventEditor({ initial, create, claimed }: { initial: EventJson; 
         </Section>
       </div>
 
-      <aside className="flex flex-col gap-3 xl:sticky xl:top-[calc(var(--header-height)+1rem)]">
-        <div className="flex items-center justify-between gap-2">
+      <aside className="flex min-w-0 flex-col gap-3 xl:sticky xl:top-[calc(var(--header-height)+1rem)]">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm font-semibold">미리 보기</p>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <label className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
             이 시각으로 보기
             <Input type="datetime-local" step={1} value={previewAt} onChange={(e) => setPreviewAt(e.target.value)} className="h-8 w-[200px] text-xs" />
           </label>
         </div>
         <div className="flex max-h-[calc(100vh-10rem)] flex-col gap-4 overflow-y-auto rounded-3xl border border-border/70 bg-background p-4 [&>*]:shrink-0">
-          <EventBody event={preview} now={previewNow} reward={preview.reward && <RewardPreview reward={preview.reward} />} />
+          <EventBody event={preview} now={previewNow} reward={preview.reward && previewNow <= preview.reward.expiresAt && <RewardPreview reward={preview.reward} now={previewNow} />} />
         </div>
       </aside>
     </div>
   );
 }
 
-function RewardFields({ reward, patch, locked, claimed, create }: { reward: Reward; patch: (p: Partial<Reward>) => void; locked: boolean; claimed: number; create: boolean }) {
+function RewardFields({ reward, patch, locked, claimed }: { reward: Reward; patch: (p: Partial<Reward>) => void; locked: boolean; claimed: number }) {
   return (
     <div className="flex flex-col gap-3">
       {locked && (
@@ -371,8 +387,8 @@ function RewardFields({ reward, patch, locked, claimed, create }: { reward: Rewa
         <Field label="혜택 이름" hint="크라운 내역에 그대로 보여요. 괄호는 쓰지 않아요">
           <Input value={reward.label} disabled={locked} onChange={(e) => patch({ label: e.target.value })} maxLength={40} />
         </Field>
-        <Field label="혜택 id" hint={create ? "영문 소문자, 숫자, 하이픈. 저장 뒤 바꾸지 않아요" : "바꿀 수 없어요"}>
-          <Input value={reward.id} disabled={!create} onChange={(e) => patch({ id: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })} className="font-mono" />
+        <Field label="혜택 id" hint="영문 소문자, 숫자, 하이픈. 첫 지급 후에는 바꿀 수 없어요">
+          <Input value={reward.id} disabled={locked} onChange={(e) => patch({ id: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })} className="font-mono" />
         </Field>
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
@@ -397,25 +413,30 @@ function RewardFields({ reward, patch, locked, claimed, create }: { reward: Rewa
       <Field label="질문">
         <Input value={reward.question} onChange={(e) => patch({ question: e.target.value })} maxLength={80} />
       </Field>
-      <Field label="고를 항목" hint="줄마다 '값 = 보이는 이름'. 값은 영문 소문자, 숫자, 하이픈">
-        <Textarea
-          value={reward.choices.map((c) => `${c.value} = ${c.label}`).join("\n")}
-          disabled={locked}
-          rows={Math.max(2, reward.choices.length + 1)}
-          onChange={(e) =>
-            patch({
-              choices: e.target.value
-                .split("\n")
-                .filter((l) => l.trim())
-                .map((l) => {
-                  const [value, ...rest] = l.split("=");
-                  return { value: value.trim(), label: rest.join("=").trim() };
-                }),
-            })
-          }
-          className="font-mono text-xs"
+      {locked ? (
+        <ul className="text-sm">
+          {reward.choices.map((c) => <li key={c.value}>{c.label} ({c.value}){c.until && " · " + toKst(c.until).replace("T", " ") + " 마감"}</li>)}
+        </ul>
+      ) : (
+        <ListEditor
+          items={reward.choices}
+          onChange={(choices) => patch({ choices })}
+          add={(): Reward["choices"][number] => ({ value: "", label: "" })}
+          addLabel="고를 항목 더하기"
+          max={8}
+          render={(c, set) => (
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Field label="항목 이름">
+                <Input value={c.label} maxLength={40} onChange={(e) => set({ ...c, label: e.target.value })} />
+              </Field>
+              <Field label="항목 값" hint="영문 소문자, 숫자, 하이픈">
+                <Input value={c.value} maxLength={40} onChange={(e) => set({ ...c, value: e.target.value })} />
+              </Field>
+              <TimeField label="항목 마감(비우면 받기 마감까지)" value={c.until ?? ""} onChange={(until) => set({ ...c, until: until || undefined })} optional />
+            </div>
+          )}
         />
-      </Field>
+      )}
       <Field label="받기 카드 설명 줄">
         <Textarea value={reward.notes.join("\n")} onChange={(e) => patch({ notes: e.target.value.split("\n") })} rows={Math.max(2, reward.notes.length + 1)} />
       </Field>
@@ -432,6 +453,9 @@ function RewardFields({ reward, patch, locked, claimed, create }: { reward: Rewa
         <Field label="받은 뒤 버튼 주소">
           <Input value={reward.done.action.href} onChange={(e) => patch({ done: { ...reward.done, action: { ...reward.done.action, href: e.target.value } } })} />
         </Field>
+        <Field label="알림을 누르면 열릴 주소">
+          <Input value={reward.notify.href} onChange={(e) => patch({ notify: { ...reward.notify, href: e.target.value } })} />
+        </Field>
         <Field label="알림 제목">
           <Input value={reward.notify.title} onChange={(e) => patch({ notify: { ...reward.notify, title: e.target.value } })} maxLength={60} />
         </Field>
@@ -444,20 +468,23 @@ function RewardFields({ reward, patch, locked, claimed, create }: { reward: Rewa
 }
 
 /** 미리 보기의 받기 카드: 고르기 전 모습만 */
-function RewardPreview({ reward }: { reward: NonNullable<SiteEvent["reward"]> }) {
+function RewardPreview({ reward, now }: { reward: NonNullable<SiteEvent["reward"]>; now: Date }) {
+  const choices = openChoices(reward, now);
   return (
     <section className="flex flex-col gap-3 rounded-3xl border border-primary/30 bg-primary/[0.05] px-5 py-5">
       <p className="text-[15px] font-semibold">
         {reward.label} {reward.amount.toLocaleString()}크라운
       </p>
+      {now < reward.opensAt ? <p>아직 신청을 받지 않아요.</p> : now > reward.closesAt || !choices.length ? <p>신청이 마감됐어요.</p> : <>
       <p className="text-sm">{reward.question}</p>
       <div className="flex flex-wrap gap-2">
-        {reward.choices.map((c) => (
-          <span key={c.value} className="rounded-xl border px-3 py-1.5 text-sm">
+        {choices.map((c, i) => (
+          <span key={i} className="rounded-xl border px-3 py-1.5 text-sm">
             {c.label}
           </span>
         ))}
       </div>
+      </>}
       <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
         {reward.notes.map((n, i) => (
           <li key={i}>· {n}</li>

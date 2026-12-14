@@ -112,6 +112,7 @@ type BuildOptions = {
   memoryLimit: number;
   /** 목표 본문 글자 수 (replyTargetChars). 보조 작업(추천 답장)은 넘기지 않아 분량 지시를 넣지 않는다 */
   replyChars?: number;
+  shortReply?: boolean;
   /** 성인 대화의 수위 (adultContentLevelFor). 성인 대화가 아니면 null */
   adultLevel: AdultContentLevel | null;
   language?: OutputLanguage;
@@ -239,11 +240,13 @@ export async function buildChatContext(opts: BuildOptions) {
   });
   const system = buildSystemPrompt({
     character: opts.character,
+    replyFormat: shortcut.format,
     world,
     scenario,
     persona: opts.persona,
     userNote: note.content,
     replyChars: opts.replyChars,
+    shortReply: opts.shortReply,
     adultLevel: opts.adultLevel,
     // 소설 모드는 방에서 사용자가 고른 값이다 (2026-10-30부터 이전 제작자 고정 값 chatSettings.storyMode는 쓰지 않는다).
     storyMode: opts.room.storyMode,

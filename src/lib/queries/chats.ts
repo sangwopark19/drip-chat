@@ -54,6 +54,12 @@ export const roomPreviewColumns = {
     where ${messages.roomId} = ${chatRooms.id}
     order by ${messages.createdAt} desc, ${messages.id} desc limit 1
   )`,
+  // 게시글·일기·메신저의 인용문은 최근 대화 카드에서도 캐릭터 대사로 뽑지 않는다.
+  lastFormat: sql<string | null>`(
+    select ${messages.meta}->'layouts'->'items'->((${messages.meta}->'layouts'->>'selected')::integer)->>'format'
+    from ${messages} where ${messages.roomId} = ${chatRooms.id}
+    order by ${messages.createdAt} desc, ${messages.id} desc limit 1
+  )`,
   lastMessage: sql<string | null>`(
     select ${messages.content} from ${messages}
     where ${messages.roomId} = ${chatRooms.id}

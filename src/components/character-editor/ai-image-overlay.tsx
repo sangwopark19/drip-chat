@@ -3,6 +3,7 @@
 import { createPortal } from "react-dom";
 import { AiImageWorkspace } from "@/components/ai-image/workspace";
 import { pairingFromTaxonomy } from "@/lib/pairing";
+import { storedIntroduction } from "@/lib/intro-design";
 import type { CharacterDraft, DraftDetails } from "@/lib/validation/character";
 import type { EditorImageConfig } from "./types";
 
@@ -51,7 +52,7 @@ export function AiImageOverlay({
       target={{
         kind: "editor",
         mode,
-        character: { name: draft.name, description: draft.description, details: suggestDetails(draft.details, draft.systemPrompt) },
+        character: { name: draft.name, description: storedIntroduction(draft).description, details: suggestDetails(draft.details, draft.systemPrompt) },
         emotion,
         characterId,
         allowAdult: draft.isAdult,

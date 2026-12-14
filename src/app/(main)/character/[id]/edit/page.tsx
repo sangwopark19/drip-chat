@@ -41,6 +41,7 @@ async function EditCharacterEditor({ params, searchParams }: PageProps<"/charact
       sessionKey={snapshot && typeof query.draft === "string" ? query.draft : ""}
       mode="edit"
       characterId={character.id}
+      previewMeta={{ creatorName: character.creator.name, chatCount: character.chatCount, isOfficial: character.isOfficial, publishedAt: character.publishedAt }}
       status={character.status}
       initialDraft={snapshot?.draft ?? live}
       savedDraft={snapshot ? live : undefined}

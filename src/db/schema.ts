@@ -1,3 +1,5 @@
+import type { ReplyFormat, ReplyLayout, ReplyLayouts } from "@/lib/reply-layout";
+import type { SpendResult } from "@/lib/points";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -202,7 +204,7 @@ export type CharacterImage = {
  * 칩 목록은 이전 문자열 항목(job·likes·dislikes·interests)과 키를 나눠, 이전 코드로 되돌려도 깨지지 않게 했다.
  */
 export type CharacterDetails = {
-  /** 캐릭터 정보 (1,000자). 캐릭터 페이지 작품 소개에 소개와 이어 보인다. AI에는 보내지 않는다 */
+  /** 이전 캐릭터 정보 (1,000자). 편집기에 불러올 때 작품 소개로 합친다 */
   info?: string;
   height?: string;
   weight?: string;
@@ -244,6 +246,7 @@ export type StartingScenario = {
   location: string;
   /** 사용자에게 보여주는 플레이 가이드 */
   playGuide: string;
+  recommendedPersonas?: { name: string; description: string }[];
   /** 첫 턴에 보여줄 추천 답변 */
   replySuggestions: string[];
   /** 시작 장면에 나오는 인물 카드 ID (characters.cast). 없으면 저장하지 않는다 */
@@ -310,7 +313,7 @@ export type CharacterModelConfig = {
  * 제작자 단축어 (lib/chat-commands.ts). 독자가 메시지 맨 앞에 /name을 붙여 보내면 그 답변에만 instruction을 특별 지시로 더한다.
  * description은 독자의 "/" 목록에 보이고, instruction은 독자에게 보내지 않는다.
  */
-export type CreatorCommand = { id: string; name: string; description: string; instruction: string };
+export type CreatorCommand = { format?: ReplyFormat; id: string; name: string; description: string; instruction: string };
 /**
  * 고정 상태창 항목 시작 값의 출처: 시작 설정(StartingScenario)의 날짜·시간에서 날짜 부분 · 시간 부분 · 장소.
  * 없으면 직접 입력(initial)이다. 2026-12 전에 저장한 항목에는 키가 없다.
@@ -407,8 +410,12 @@ export const characters = pgTable(
     /** 연결한 세계관 (같은 제작자의 것만, lib/worlds). 세계관을 지우면 연결만 풀린다 */
     worldId: uuid("world_id").references(() => worlds.id, { onDelete: "set null" }),
     name: text("name").notNull().default(""),
-    /** 캐릭터 소개 (프로필 「작품 소개」에 보이고 AI 프롬프트에도 들어간다). 한 줄 소개가 없으면 목록 카드 글로도 쓴다 */
+    /** 공개 작품 소개. 한 줄 소개가 없으면 목록 카드 글로도 쓴다 */
     description: text("description").notNull().default(""),
+    /** 비공개 인물 요약. null은 분리 전 작품에만 쓰며 이때 대화에는 이전 description을 보낸다. 빈 문자열은 의도한 생략이다. */
+    aiSummary: text("ai_summary"),
+    /** 서식 원문은 편집용. description에는 검색·카드·공유용 일반 글만 저장한다. */
+    introDesign: jsonb("intro_design").$type<{ format: "markdown" | "html"; source: string }>(),
     /** 한 줄 소개: 목록 카드의 표지 아래·검색·공유 미리보기에 소개 대신 보인다. AI에는 보내지 않는다 (2026-12, 비우면 소개 앞부분) */
     tagline: text("tagline").notNull().default(""),
     /** 캐릭터 상세 프롬프트 (시스템 프롬프트 본문) */
@@ -510,6 +517,10 @@ export const characterTags = pgTable(
     tagId: uuid("tag_id")
       .notNull()
       .references(() => tags.id, { onDelete: "cascade" }),
+    /** 태그 연결 시작 시각. 기록 도입 전의 연결은 추측하지 않는다. */
+    taggedAt: timestamp("tagged_at", { withTimezone: true, precision: 3 }),
+    /** 공모전 태그를 달고 부문 요건을 갖춰 전체 공개 등록한 시각. 심사 대기는 포함한다. */
+    enteredAt: timestamp("entered_at", { withTimezone: true, precision: 3 }),
     sortOrder: integer("sort_order").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.characterId, t.tagId] }), index("character_tags_tag_idx").on(t.tagId)],
@@ -766,7 +777,7 @@ export const chatRooms = pgTable(
     /** 소설 모드: 지문 중심의 서술형 응답 */
     storyMode: boolean("story_mode").notNull().default(false),
     /** 채팅방 표시 설정: 말풍선 색, 멀티 이미지(false면 답변 본문 이미지를 첫 장만, 없으면 켬) */
-    style: jsonb("style").$type<{ bubble?: string; multiImage?: boolean }>().notNull().default({}),
+    style: jsonb("style").$type<{ bubble?: string; multiImage?: boolean; statusTop?: boolean; voice?: "default" | "a" | "b" }>().notNull().default({}),
     /** 유저 사칭 모드: AI가 사용자 쪽 행동·대사도 함께 서술한다 */
     impersonation: boolean("impersonation").notNull().default(false),
     /** 채팅 이미지(감정·장면 이미지) 표시 */
@@ -798,6 +809,7 @@ export const chatRooms = pgTable(
 ).enableRLS();
 
 export type MessageMeta = {
+  layouts?: ReplyLayouts;
   date?: string;
   location?: string;
   emotion?: string;
@@ -818,6 +830,21 @@ export type MessageMeta = {
 
 export type MessageAttachment = { type: "image"; url: string; prompt: string; generationId: string };
 
+export type MessageAudioFile = { url: string; hash: string; source?: string };
+
+/** 합성 중 메시지나 방을 삭제해도 정산·장애 환불에 필요한 묶음 내역은 남긴다. */
+export const speechReservations = pgTable(
+  "speech_reservations",
+  {
+    token: uuid("token").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    messageId: text("message_id").notNull(),
+    spent: jsonb("spent").$type<SpendResult>().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }).notNull(),
+  },
+  (t) => [index("speech_reservations_expiry_idx").on(t.expiresAt)],
+).enableRLS();
+
 export const messages = pgTable(
   "messages",
   {
@@ -836,8 +863,10 @@ export const messages = pgTable(
     attachments: jsonb("attachments").$type<MessageAttachment[]>().notNull().default([]),
     /** 이 답변을 만들 때 불러온 세부기억 조각 ID */
     appliedMemoryIds: jsonb("applied_memory_ids").$type<string[]>().notNull().default([]),
-    /** 음성 듣기 캐시: content 해시가 같을 때만 재사용 */
-    audio: jsonb("audio").$type<{ url: string; hash: string } | null>(),
+    /** 직전 음성은 기존 형식을 유지한다. 그 외 목소리·재생성 후보는 others에 둔다. */
+    audio: jsonb("audio").$type<(MessageAudioFile & { others?: MessageAudioFile[] }) | null>(),
+    /** 외부 합성 중 DB 연결을 점유하지 않는 기한부 단일 요청. 분기할 때 복사하지 않는다. */
+    ttsJob: jsonb("tts_job").$type<{ token: string; until: number } | null>(),
     modelId: text("model_id"),
     cost: integer("cost").notNull().default(0),
     /** cost 중 유료 드립으로 결제된 몫 (제작자 수익 정산 기준) */
@@ -874,6 +903,8 @@ export const chatGenerations = pgTable(
     kind: text("kind").notNull(),
     /** streaming | done | stopped | failed | cancelled(시작 전에 중단) */
     status: text("status").notNull().default("streaming"),
+    /** 끊긴 스트림을 이어 받을 때도 이번 생성의 출력 양식을 유지한다. */
+    layout: jsonb("layout").$type<ReplyLayout>(),
     /** 지금까지 만든 본문 (생성 중에는 주기적으로, 끝나면 최종본) */
     text: text("text").notNull().default(""),
     /** 사용자가 중단을 눌렀다. 생성 중인 서버가 다음 저장 때 확인하고 멈춘다 */

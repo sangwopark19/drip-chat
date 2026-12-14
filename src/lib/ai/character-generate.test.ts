@@ -105,7 +105,8 @@ describe("상세 프롬프트 자동 생성", () => {
 describe("상세 정보 자동 생성", () => {
   it("새 상세 정보 키로 JSON을 받고, 칩은 이모지를 앞에 붙인 짧은 단어로 쓴다", () => {
     const { prompt } = build("details");
-    for (const key of ["info", "height", "weight", "jobs", "interestTags", "likeTags", "dislikeTags", "date", "location"]) {
+    assert.ok(!prompt.includes('"info"'));
+    for (const key of ["height", "weight", "jobs", "interestTags", "likeTags", "dislikeTags", "date", "location"]) {
       assert.ok(prompt.includes(`"${key}":`), key);
     }
     assert.match(prompt, /항목마다 이모지 1개 \+ 공백 \+ 짧은 단어\(20자 이내\)/);

@@ -9,6 +9,8 @@ import { ArrowUp, Asterisk, Loader2, MapPin, MessageCircle, PenLine, Pencil, Rot
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { CommandChip, CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
+import { CommandDocument } from "@/components/chat/command-document";
+import type { ReplyFormat } from "@/lib/reply-layout";
 import { MessageBody } from "@/components/chat/message-body";
 import { SituationBody } from "@/components/chat/situation-body";
 import { Face, ReplySegments } from "@/components/chat/reply-segments";
@@ -24,7 +26,7 @@ import { currentStatusWindow, statusWindowDisplay } from "@/lib/status-window";
 import { canPreview, scenarioStart, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 
-export type PreviewMessage = UIMessage<{ lorebook: LorebookTrace[]; cast?: CastTrace[] }>;
+export type PreviewMessage = UIMessage<{ format?: ReplyFormat; lorebook: LorebookTrace[]; cast?: CastTrace[] }>;
 
 /** 한도 때문에 카드를 불러오지 못한 까닭 */
 const CAST_DROP_LABELS = { count: "인원 한도", chars: "글자 수 한도" } as const;
@@ -416,6 +418,10 @@ export function PreviewChat({
             );
           }
           const { meta, body } = parseAssistantText(text, { statusWindow: Boolean(statusWindow), names });
+          const format = m.metadata?.format;
+          if (format && format !== "chat") {
+            return <CommandDocument key={m.id} layout={{ format }} text={body} images={bodyImages} className="text-sm" />;
+          }
           // 실제 채팅과 같은 얼굴 규칙(emotionFace)과 같은 지문·대사 나누기(segmentReply)
           const image = emotionFace(ownFaces, meta.emotion);
           const segments = body

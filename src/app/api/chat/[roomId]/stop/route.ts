@@ -35,6 +35,7 @@ export async function POST(req: Request, ctx: RouteContext<"/api/chat/[roomId]/s
   const status = row?.status ?? "cancelled";
   const saved = status === "done" || (status === "stopped" && !row?.refunded && Boolean(row?.text));
   const result: StopResult = {
+    layout: row?.layout ?? undefined,
     status: status as StopResult["status"],
     text: saved ? row!.text : "",
     messageId: row?.messageId ?? "",

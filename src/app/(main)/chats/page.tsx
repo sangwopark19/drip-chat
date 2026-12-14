@@ -61,6 +61,7 @@ async function Rooms() {
     const last = hidden
       ? { line: "", quoted: false, mine: false }
       : roomLine(r.lastMessage, r.lastRole, {
+          format: r.lastFormat,
           commandName: r.lastCommandName,
           cast: r.characterSpeakers?.map((m) => ({ name: String(m.name ?? ""), aliases: Array.isArray(m.aliases) ? m.aliases : [] })),
           characterName: r.characterName,

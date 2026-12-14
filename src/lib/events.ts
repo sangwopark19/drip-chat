@@ -10,7 +10,8 @@ export function kst(local: string) {
   return new Date(`${local}+09:00`);
 }
 
-export type EventAudience = "작가" | "이용자" | "모두";
+export const EVENT_AUDIENCES = ["모두", "제작자", "이용자"] as const;
+export type EventAudience = (typeof EVENT_AUDIENCES)[number];
 
 export type EventBlock = { heading: string; lines: readonly string[] };
 
@@ -23,7 +24,7 @@ export type EventAction = {
 };
 
 export type EventReward = {
-  /** 바꾸지 않는다. 거래 설명 앞머리(label)와 함께 받은 사람을 찾는 열쇠다 */
+  /** 지급 묶음에 기록하는 고정 식별자. 지급 뒤 바꾸지 않는다 */
   id: string;
   /** 거래 설명 앞머리. 크라운 내역에 그대로 보인다 */
   label: string;
@@ -36,7 +37,7 @@ export type EventReward = {
   /** 받을 수 있는 계정 수. 차면 닫힌다 */
   cap: number;
   question: string;
-  choices: readonly { value: string; label: string }[];
+  choices: readonly { value: string; label: string; until?: Date }[];
   /** 혜택 카드 안의 설명 줄 */
   notes: readonly string[];
   done: { message: string; action: EventAction; hint?: string };
@@ -48,6 +49,8 @@ export type SiteEvent = {
   title: string;
   summary: string;
   audience: EventAudience;
+  /** 지급 기능을 준비하는 동안 외부에 공개하지 않는다 */
+  unpublished?: boolean;
   image: { src: string; alt: string; width: number; height: number };
   /** 목록과 페이지에 나타나는 때. 공개 전 이벤트를 미리 드러내지 않는다 */
   listedFrom: Date;
@@ -65,7 +68,7 @@ export type SiteEvent = {
 
 /**
  * 공모전 부문. 캐릭터를 처음 전체 공개한 때(publishedAt)로 나눈다.
- * 해시태그를 단 때는 기록되지 않아 '이야기 더하기' 마감(entryUntil)은 사람이 확인한다.
+ * 마감은 태그와 부문 조건을 갖춰 공개 등록한 시각으로 판정한다.
  */
 export type ContestDivision = {
   value: string;
@@ -78,12 +81,23 @@ export type ContestDivision = {
   entryUntil: Date;
   /** 아른 온리(단독 공개)를 켜야 한다 */
   exclusiveOnly?: boolean;
+  minScenarios?: number;
+  boostDays?: number;
 };
 
-export type EventContest = { tag: string; divisions: readonly ContestDivision[] };
+export type EventContest = {
+  tag: string;
+  divisions: readonly ContestDivision[];
+  limitPerDivision: number;
+  featureFrom: Date;
+  featureTitle: string;
+};
 
 /** 응모작 판정에 쓰는 캐릭터 값 */
 export type ContestCandidate = {
+  taggedAt: Date | null;
+  enteredAt: Date | null;
+  scenarioCount: number;
   publishedAt: Date | null;
   isExclusive: boolean;
   status: string;
@@ -92,23 +106,28 @@ export type ContestCandidate = {
   reviewStatus: string;
 };
 
-/** 부문(없으면 null)과 확인할 점. 확인할 점이 없으면 조건에 맞는 응모작이다 */
+export function divisionFor(contest: EventContest, publishedAt: Date | null) {
+  if (!publishedAt) return null;
+  return contest.divisions.find((d) => (!d.publishedFrom || publishedAt >= d.publishedFrom) && publishedAt <= d.publishedUntil) ?? null;
+}
+
 export function classifyEntry(contest: EventContest, c: ContestCandidate) {
-  const at = c.publishedAt?.getTime();
-  const division =
-    at === undefined
-      ? null
-      : (contest.divisions.find((d) => (d.publishedFrom ? at >= d.publishedFrom.getTime() : true) && at <= d.publishedUntil.getTime()) ?? null);
+  const division = divisionFor(contest, c.publishedAt);
   const issues: string[] = [];
-  if (!division) issues.push(at === undefined ? "아직 전체 공개 전" : "기간 밖에 공개");
+  if (!division) issues.push(!c.publishedAt ? "아직 전체 공개 전" : "기간 밖에 공개");
   if (division?.exclusiveOnly && !c.isExclusive) issues.push("아른 온리 꺼짐");
   if (c.status !== "published") issues.push(c.status === "deleted" ? "삭제됨" : "공개 중 아님");
   else if (c.visibility !== "public") issues.push(c.visibility === "link" ? "링크 공개" : "비공개");
   if (c.reviewStatus !== "approved") issues.push(c.reviewStatus === "pending" ? "심사 중" : "심사 반려");
   if (c.moderation !== "ok") issues.push(c.moderation === "hidden" ? "운영자 숨김" : "정책 위반");
+  if (division && c.scenarioCount < (division.minScenarios ?? 0)) issues.push("추가 시작 상황 없음");
+  if (division && ((c.enteredAt && c.enteredAt > division.entryUntil) || (c.taggedAt && c.taggedAt > division.entryUntil))) issues.push("응모 마감 후 등록");
+  if (division && !issues.length && !c.enteredAt) issues.push("응모 시각 확인 필요");
   return { division, issues };
 }
 
+export const ADDON_DEADLINE = kst("2026-12-24T23:59:59.999");
+export const NEW_DEADLINE = kst("2026-12-31T23:59:59.999");
 const CHRISTMAS_TAG = "크리스마스공모전";
 
 export const EVENTS: readonly SiteEvent[] = [
@@ -116,11 +135,11 @@ export const EVENTS: readonly SiteEvent[] = [
     slug: "christmas",
     title: "크리스마스 공모전",
     summary: "크리스마스를 배경으로 한 이야기를 두 부문으로 받아요. 총상금 100만 원",
-    audience: "작가",
+    audience: "제작자",
     image: { src: "/images/events/christmas-contest.jpg", alt: "크리스마스 공모전, 총상금 100만 원", width: 1200, height: 675 },
     listedFrom: kst("2026-12-11T00:00:00"),
     startsAt: kst("2026-12-11T00:00:00"),
-    endsAt: kst("2027-01-10T23:59:59"),
+    endsAt: kst("2027-01-10T23:59:59.999"),
     periodLabel: "12월 31일(목)까지 · 발표 1월 10일(일)",
     updates: [
       { from: kst("2026-12-25T00:00:00"), text: "크리스마스 이야기 더하기는 마감됐어요. 크리스마스 신작은 12월 31일까지 받아요." },
@@ -140,7 +159,7 @@ export const EVENTS: readonly SiteEvent[] = [
       {
         heading: "크리스마스 이야기 더하기",
         lines: [
-          "공개 중인 캐릭터에 크리스마스 시작 상황 추가",
+          "12월 13일까지 처음 전체 공개한 캐릭터에 크리스마스 시작 상황 추가",
           "기간: 12월 24일(목)까지 등록",
           `응모: '시작 상황' 탭에서 추가 설정을 만들고, '수정 및 등록' 탭의 해시태그 등록에 ${CHRISTMAS_TAG} 입력`,
           "상금: 우수상 5만 원 4편",
@@ -152,7 +171,7 @@ export const EVENTS: readonly SiteEvent[] = [
           "12월 20일부터 1월 10일까지 홈 화면 크리스마스 기획전에 올라가요",
           "크리스마스 신작은 홈 '신작 부스트'에 14일 동안 올라가요",
           // 작품 지원금 줄은 지원금 공지(기획 33 §13.1)가 나간 뒤에 더한다.
-          "조건에 맞게 참여하신 작가님께 올리브영 1만 원 상품권을 드려요(한 분께 한 번)",
+          "조건에 맞게 참여하신 제작자님께 올리브영 1만 원 상품권을 드려요(한 분께 한 번)",
         ],
       },
       {
@@ -176,16 +195,16 @@ export const EVENTS: readonly SiteEvent[] = [
         heading: "알아 두세요",
         lines: [
           "심사와 기획전은 일반 수위 장면으로 해요. 성인 수위 장면을 함께 두셔도 돼요.",
-          "부문마다 한 분 두 편까지예요.",
+          "부문마다 한 분 두 편까지예요. 조건을 갖춰 전체 공개로 등록한 순서로 세요. 태그를 뺐다가 다시 붙이면 새로 응모한 시각이 적용돼요.",
           "캐럴 가사나 다른 작품의 캐릭터와 장면은 쓸 수 없어요.",
           "공개 중인 캐릭터를 고쳐 등록하면 심사가 끝날 때까지 다른 분께 보이지 않아요. 공모전 참여 캐릭터는 하루 안에 심사해요.",
           "참여하시면 공식 SNS에서 캐릭터 이미지와 장면을 소개하는 데 동의하신 것으로 봐요. 원하지 않으시면 고객센터로 알려 주세요.",
-          "응모작의 저작권은 작가님께 있어요.",
+          "응모작의 저작권은 제작자님께 있어요.",
         ],
       },
     ],
     actions: [
-      { href: "/character/new", label: "크리스마스 캐릭터 만들기", primary: true, until: kst("2026-12-31T23:59:59") },
+      { href: "/character/new", label: "크리스마스 캐릭터 만들기", primary: true, until: NEW_DEADLINE },
       { href: `/tags/${encodeURIComponent(CHRISTMAS_TAG)}`, label: "크리스마스 기획전 보기" },
     ],
     reward: {
@@ -193,19 +212,19 @@ export const EVENTS: readonly SiteEvent[] = [
       label: "크리스마스 공모전 제작 크레딧",
       amount: 10_000,
       kind: "dev",
-      expiresAt: kst("2027-01-10T23:59:59"),
+      expiresAt: kst("2027-01-10T23:59:59.999"),
       opensAt: kst("2026-12-11T00:00:00"),
-      closesAt: kst("2026-12-31T23:59:59"),
+      closesAt: NEW_DEADLINE,
       cap: 100,
       question: "어느 부문에 내실 건가요?",
       choices: [
         { value: "new", label: "크리스마스 신작" },
-        { value: "addon", label: "크리스마스 이야기 더하기" },
-        { value: "both", label: "둘 다" },
+        { value: "addon", label: "크리스마스 이야기 더하기", until: ADDON_DEADLINE },
+        { value: "both", label: "둘 다", until: ADDON_DEADLINE },
       ],
       notes: [
-        "내 캐릭터와 시험 대화, AI 이미지 만들기에 쓸 수 있어요. 후원과 정산에는 쓸 수 없어요.",
-        "1월 10일까지 쓸 수 있고, 한 분께 한 번 드려요.",
+        "내 캐릭터와 시험 대화하거나 AI 이미지 제작 화면에서 쓸 수 있어요. 음성 듣기, 대화 장면 이미지, 후원과 정산에는 쓸 수 없어요.",
+        "1월 10일까지 쓸 수 있고, 선착순 100계정에 한 번씩 드려요.",
       ],
       done: {
         message: "제작 크레딧 10,000크라운을 받았어요. 1월 10일까지 쓸 수 있어요.",
@@ -220,26 +239,32 @@ export const EVENTS: readonly SiteEvent[] = [
     },
     contest: {
       tag: CHRISTMAS_TAG,
+      limitPerDivision: 2,
+      featureFrom: kst("2026-12-20T00:00:00"),
+      featureTitle: "크리스마스 기획전",
       divisions: [
         {
           value: "new",
           label: "크리스마스 신작",
           publishedFrom: kst("2026-12-14T00:00:00"),
-          publishedUntil: kst("2026-12-31T23:59:59"),
-          entryUntil: kst("2026-12-31T23:59:59"),
+          publishedUntil: NEW_DEADLINE,
+          entryUntil: NEW_DEADLINE,
           exclusiveOnly: true,
+          boostDays: 14,
         },
         {
           value: "addon",
           label: "크리스마스 이야기 더하기",
-          publishedUntil: kst("2026-12-13T23:59:59"),
-          entryUntil: kst("2026-12-24T23:59:59"),
+          publishedUntil: kst("2026-12-13T23:59:59.999"),
+          entryUntil: ADDON_DEADLINE,
+          minScenarios: 2,
         },
       ],
     },
   },
   {
     slug: "christmas-gift",
+    unpublished: true, // 충전 2배 지급과 결제 취소 처리를 함께 배포할 때 해제
     title: "아른이 준비한 크리스마스 선물",
     summary: "쿠폰 코드 AREUNXMAS를 등록하고 충전하시면, 충전하신 만큼 크라운을 한 번 더 드려요.",
     audience: "이용자",
@@ -292,7 +317,7 @@ export function rewardPhase(reward: EventReward, now: Date): EventPhase {
 export function listedEvents(now: Date, events: readonly SiteEvent[] = EVENTS) {
   const order: Record<EventPhase, number> = { open: 0, upcoming: 1, ended: 2 };
   return events
-    .filter((e) => now >= e.listedFrom)
+    .filter((e) => !e.unpublished && now >= e.listedFrom)
     .map((e) => ({ event: e, phase: eventPhase(e, now) }))
     .sort((a, b) => order[a.phase] - order[b.phase] || b.event.startsAt.getTime() - a.event.startsAt.getTime());
 }
@@ -300,7 +325,7 @@ export function listedEvents(now: Date, events: readonly SiteEvent[] = EVENTS) {
 /** 페이지: 아직 목록에 오르지 않은 이벤트는 없는 것으로 본다 */
 export function findEvent(slug: string, now: Date, events: readonly SiteEvent[] = EVENTS) {
   const event = events.find((e) => e.slug === slug);
-  return event && now >= event.listedFrom ? event : null;
+  return event && !event.unpublished && now >= event.listedFrom ? event : null;
 }
 
 export function currentUpdate(event: SiteEvent, now: Date) {
@@ -311,16 +336,24 @@ export function visibleActions(event: SiteEvent, now: Date) {
   return event.actions.filter((a) => !a.until || now <= a.until);
 }
 
-/** 거래 설명. 크라운 내역에 보이고, 받은 사람을 찾을 때 앞머리로 쓴다 */
+export function openChoices(reward: EventReward, now: Date) {
+  return reward.choices.filter((c) => !c.until || now <= c.until);
+}
+
+/** 크라운 내역에 표시할 설명. 지급 판정과 독립적이다. */
 export function rewardDescription(reward: EventReward, choice: string) {
   const picked = reward.choices.find((c) => c.value === choice)?.label;
   const kind = reward.kind === "dev" ? "개발용" : "보너스";
   return `${reward.label} (${kind}${picked ? `, ${picked}` : ""})`;
 }
 
-/** 위 설명에서 고른 항목 이름을 되찾는다 (관리자 명단) */
-export function choiceFromDescription(reward: EventReward, description: string) {
-  return reward.choices.find((c) => description.includes(`, ${c.label})`))?.label ?? null;
+/** 고정 ID와 선택 값을 지급 묶음에 보관한다. 표시 문구가 바뀌어도 같은 지급이다. */
+export function rewardSource(reward: EventReward, choice = "") {
+  return `event_reward:${reward.id}:${choice}` as const;
+}
+
+export function choiceFromSource(reward: EventReward, source: string) {
+  return reward.choices.find((c) => source === rewardSource(reward, c.value))?.label ?? null;
 }
 
 export function rewardsOf(events: readonly SiteEvent[] = EVENTS) {
@@ -363,10 +396,11 @@ function texts(e: SiteEvent) {
 }
 
 /** 이벤트 하나의 규칙 위반을 사람이 읽을 문장으로 돌려준다. 빈 배열이면 통과 */
-export function validateEvent(e: SiteEvent): string[] {
+export function validateEvent(e: SiteEvent, isUpload: (src: string) => boolean = () => false): string[] {
   const errors: string[] = [];
   const at = (d: Date) => d.getTime();
   const R = EVENT_RULES;
+  if (e.slug === "new") errors.push("new는 새 이벤트 화면에서 사용하는 주소예요");
   if (!SLUG.test(e.slug)) errors.push(`${e.slug}: 주소는 영문 소문자, 숫자, 하이픈만 쓴다`);
   if (at(e.listedFrom) > at(e.startsAt)) errors.push(`${e.slug}: 목록에 보이는 때가 시작보다 늦다`);
   if (at(e.startsAt) >= at(e.endsAt)) errors.push(`${e.slug}: 시작이 끝보다 늦거나 같다`);
@@ -376,8 +410,7 @@ export function validateEvent(e: SiteEvent): string[] {
   for (const a of e.actions) {
     if (a.until && (at(a.until) < at(e.startsAt) || at(a.until) > at(e.endsAt))) errors.push(`${e.slug}: 버튼 '${a.label}'의 끝이 이벤트 기간 밖이다`);
   }
-  // 코드에 둔 그림(public/images/events/)이나 관리 화면에서 올린 그림(/files/)만 쓴다.
-  if (!e.image.src.startsWith(R.imageDir) && !e.image.src.startsWith("/files/")) errors.push(`${e.slug}: 그림은 관리 화면에서 올리거나 public${R.imageDir} 아래에 둔다`);
+  if (!e.image.src.startsWith(R.imageDir) && !isUpload(e.image.src)) errors.push(`${e.slug}: 그림은 관리 화면에서 올리거나 public${R.imageDir} 아래에 둔다`);
   if (e.image.width < R.imageMinWidth) errors.push(`${e.slug}: 그림 가로가 ${R.imageMinWidth}보다 작다`);
   if (Math.abs(e.image.width / e.image.height - R.imageRatio) > 0.01) errors.push(`${e.slug}: 그림 비율이 16:9가 아니다`);
   if (!e.image.alt.trim()) errors.push(`${e.slug}: 그림 설명(alt)이 비었다`);
@@ -385,7 +418,11 @@ export function validateEvent(e: SiteEvent): string[] {
   for (const t of texts(e)) if (DASH.test(t)) errors.push(`${e.slug}: 문장에 줄표가 있다: ${t}`);
   const c = e.contest;
   if (c) {
-    if (!c.tag.trim() || /\s|#/.test(c.tag)) errors.push(`${e.slug}: 공모전 태그는 # 없이 띄어쓰기 없이 쓴다`);
+    if (!c.tag.trim() || /[\s#＃]/.test(c.tag)) errors.push(`${e.slug}: 공모전 태그는 # 없이 띄어쓰기 없이 쓴다`);
+    if (!Number.isInteger(c.limitPerDivision) || c.limitPerDivision < 1) errors.push(`${e.slug}: 부문별 작품 수를 확인한다`);
+    if (c.featureFrom < e.startsAt || c.featureFrom > e.endsAt) errors.push(`${e.slug}: 기획전 시작이 이벤트 기간 밖이다`);
+    if (new Set(c.divisions.map((d) => d.value)).size !== c.divisions.length) errors.push("공모전 부문 값이 겹쳐요");
+    if (new Set(c.divisions.map((d) => d.label)).size !== c.divisions.length) errors.push("공모전 부문 이름이 겹쳐요");
     if (c.divisions.length === 0) errors.push(`${e.slug}: 공모전 부문이 없다`);
     for (const d of c.divisions) {
       if (d.publishedFrom && at(d.publishedFrom) > at(d.publishedUntil)) errors.push(`${e.slug}: 부문 '${d.label}'의 공개 기간 순서가 어긋난다`);
@@ -408,16 +445,19 @@ export function validateEvent(e: SiteEvent): string[] {
     if (!Number.isInteger(r.cap) || r.cap < 1 || r.cap > R.rewardMaxCap) errors.push(`${e.slug}: 인원 상한은 1 ~ ${R.rewardMaxCap.toLocaleString()}`);
     if (r.amount * r.cap > R.rewardMaxTotal) errors.push(`${e.slug}: 혜택 합계(양 × 인원)가 ${R.rewardMaxTotal.toLocaleString()}를 넘는다`);
     if (r.choices.length === 0 || new Set(r.choices.map((c) => c.value)).size !== r.choices.length) errors.push(`${e.slug}: 고를 항목이 없거나 값이 겹친다`);
+    if (new Set(r.choices.map((c) => c.label)).size !== r.choices.length) errors.push("고를 항목 이름이 겹쳐요");
     if (r.choices.some((c) => !/^[a-z0-9-]{1,40}$/.test(c.value))) errors.push(`${e.slug}: 고를 항목 값은 영문 소문자, 숫자, 하이픈 40자까지`);
-    if (r.label.includes("(")) errors.push(`${e.slug}: 혜택 이름에 괄호를 쓰지 않는다(거래 설명으로 받은 사람을 찾는다)`);
+    if (!SLUG.test(r.id)) errors.push(`${e.slug}: 혜택 id는 영문 소문자, 숫자, 하이픈만 쓴다`);
+    if (r.choices.some((c) => c.until && (c.until < r.opensAt || c.until > r.closesAt))) errors.push(`${e.slug}: 선택지 마감이 신청 기간 밖이다`);
   }
   return errors;
 }
 
 /** 전체 설정: 이벤트마다 규칙, 그리고 주소, 혜택 id, 혜택 이름이 겹치지 않는지 */
-export function validateEvents(events: readonly SiteEvent[] = EVENTS): string[] {
-  const errors = events.flatMap(validateEvent);
+export function validateEvents(events: readonly SiteEvent[] = EVENTS, isUpload?: (src: string) => boolean): string[] {
+  const errors = events.flatMap((e) => validateEvent(e, isUpload));
   const dup = (values: string[], what: string) => values.filter((v, i) => values.indexOf(v) !== i).forEach((v) => errors.push(`${what} '${v}'가 겹친다`));
+  dup(events.flatMap((e) => e.contest ? [e.contest.tag] : []), "응모 태그");
   dup(events.map((e) => e.slug), "이벤트 주소");
   dup(rewardsOf(events).map(({ reward }) => reward.id), "혜택 id");
   dup(rewardsOf(events).map(({ reward }) => reward.label), "혜택 이름");

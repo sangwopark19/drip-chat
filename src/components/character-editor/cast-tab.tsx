@@ -159,7 +159,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
       </InfoBox>
 
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" onClick={() => setImportOpen(true)} disabled={filled >= CAST_MAX} className="h-12 text-sm">
+        <Button id="transfer-cast" type="button" variant="outline" onClick={() => setImportOpen(true)} disabled={filled >= CAST_MAX} className="h-12 text-sm">
           <FileInput /> 프롬프트에서 가져오기
         </Button>
         <Button type="button" variant="outline" onClick={add} disabled={full} className="h-12 text-sm">

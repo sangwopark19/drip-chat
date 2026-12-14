@@ -74,7 +74,7 @@ export function ValueSlider({
   );
 }
 
-/** 정해진 단계 중 하나를 고르는 슬라이더 + 단계 이름 (출력량 1x~4x, 생각 빠름~깊음) */
+/** 정해진 단계 중 하나를 고르는 슬라이더 + 단계 이름 (출력량 0.5x~4x, 생각 빠름~깊음) */
 export function StepSlider<T extends string | number>({
   options,
   value,
@@ -107,27 +107,38 @@ export function StepSlider<T extends string | number>({
         valueText={options[index]?.label}
         disabled={disabled}
       />
-      <div className="relative h-5 text-[11px]">
-        {options.map((o, i) => (
-          <button
-            key={String(o.value)}
-            type="button"
-            disabled={disabled}
-            onClick={() => onChange(o.value)}
-            tabIndex={-1}
-            className={cn(
-              "absolute top-0 whitespace-nowrap tabular-nums text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none",
-              i === index && "font-semibold text-primary hover:text-primary",
-            )}
-            style={{
-              left: `${(i / last) * 100}%`,
-              transform: i === 0 ? undefined : i === options.length - 1 ? "translateX(-100%)" : "translateX(-50%)",
-            }}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+      {options.length > 6 ? (
+        <div role="group" aria-label={label} className="grid grid-cols-4 gap-1">
+          {options.map(o => (
+            <button key={o.value} type="button" disabled={disabled} aria-pressed={value === o.value}
+              aria-label={`${label} ${o.label}`}
+              className="min-h-11 rounded-lg border px-1 text-xs font-medium break-keep disabled:cursor-not-allowed aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
+              onClick={() => onChange(o.value)}>{o.label}</button>
+          ))}
+        </div>
+      ) : (
+        <div className="relative h-5 text-[11px]">
+          {options.map((o, i) => (
+            <button
+              key={String(o.value)}
+              type="button"
+              disabled={disabled}
+              onClick={() => onChange(o.value)}
+              tabIndex={-1}
+              className={cn(
+                "absolute top-0 whitespace-nowrap tabular-nums text-muted-foreground transition-colors hover:text-foreground disabled:pointer-events-none",
+                i === index && "font-semibold text-primary hover:text-primary",
+              )}
+              style={{
+                left: `${(i / last) * 100}%`,
+                transform: i === 0 ? undefined : i === options.length - 1 ? "translateX(-100%)" : "translateX(-50%)",
+              }}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

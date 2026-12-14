@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { emptyDraft, type DraftKeywordBook, type DraftProblem } from "@/lib/validation/character";
 import { checkWorldInput, sharesWorldPublicly, WORLD_NAME_MAX, WORLD_PROMPT_MAX, type LinkedWork, type WorldDetail } from "@/lib/worlds/shared";
+import { WorldPrivacyNote } from "./world-privacy";
 import { useWorldReviewResult } from "./use-world-review";
 
 /*
@@ -186,7 +187,7 @@ export function WorldEditor({
 
   return (
     <div className="flex flex-col gap-6">
-      <Field label="세계관 이름" htmlFor="world-name" required description="내 세계관 목록과 작품의 「세계관 연결」에 보여요. AI에게는 세계관 설정의 제목으로 전달돼요">
+      <Field label="세계관 이름" htmlFor="world-name" required description={<WorldPrivacyNote pending={saved?.reviewStatus === "pending"} />} info="내 세계관 목록과 작품의 「세계관 연결」에 보여요. AI에게는 세계관 설정의 제목으로 전달돼요">
         <InputBox count={form.name.length} max={WORLD_NAME_MAX} invalid={nameInvalid}>
           <input
             id="world-name"
@@ -238,7 +239,6 @@ export function WorldEditor({
         세계관을 저장하면 연결한 작품의 다음 답변부터 반영돼요. 공개·링크 공개로 등록한 작품에 연결한 세계관은 고친 내용을 세계관만 한 번
         심사하고, 통과한 뒤에 대화에 반영해요. 심사하는 동안에도 연결한 작품은 그대로 공개돼 있고 대화에는 이전 내용이 쓰여요(채팅
         테스트에는 고친 내용이 바로 쓰여요). 심사를 통과하지 못하면 그 작품들은 운영자 확인을 받을 때까지 다른 사람에게 보이지 않아요.
-        세계관 설정과 로어북은 이용자에게 공개되지 않아요.
       </InfoBox>
 
       {messages.length > 0 && (
@@ -315,7 +315,7 @@ function ReviewNotice({
       role="status"
       className={cn(
         "flex flex-col gap-2 rounded-xl border px-3.5 py-3 text-xs leading-relaxed",
-        rejected ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-amber-500/40 bg-amber-500/10 text-amber-200",
+        rejected ? "border-destructive/40 bg-destructive/10 text-destructive" : "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200",
       )}
     >
       <p className="flex items-start gap-1.5 font-semibold">

@@ -3,10 +3,11 @@ import { desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { Heart, Info, MessageCircle, MessageSquareText, Pencil, Quote } from "lucide-react";
+import { Heart, Info, MessageCircle, MessageSquareText, Pencil } from "lucide-react";
 import { GradeBadge, UserBadge } from "@/components/badges/user-badge";
 import { CharacterActions } from "@/components/character/character-actions";
 import { PAIRING_BADGE_TONE } from "@/components/character/character-card";
+import { introContent, publicAssetText } from "@/lib/intro-design";
 import { CharacterIntro } from "@/components/character/character-intro";
 import { CharacterUnavailable, type UnavailableReason } from "@/components/character/character-unavailable";
 import { Comments } from "@/components/character/comments";
@@ -20,7 +21,6 @@ import {
   ScenarioScene,
   StartActions,
   StartChatProvider,
-  type ScenarioCardData,
 } from "@/components/character/start-chat-panel";
 import { UpdateHistory, type CharacterUpdateItem } from "@/components/character/update-history";
 import { AvatarImg } from "@/components/common/avatar-img";
@@ -31,12 +31,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
-import { characterUpdates, type StartingScenario } from "@/db/schema";
-import { publicScene } from "@/lib/opening-scene";
-import { publicCast, type SpeakerRoster } from "@/lib/cast-format";
-import { fillPlaceholders } from "@/lib/chat-format";
-import { chatPlainText } from "@/lib/chat-preview";
-import { cardBlurb, characterCoverUrl, publicText } from "@/lib/character-intro";
+import { characterUpdates } from "@/db/schema";
+import { publicScene, publicScenario } from "@/lib/opening-scene";
+import { publicGallery, publicRoles, scenarioCard } from "@/lib/public-character";
+import { WorkLead } from "@/components/character/work-lead";
+import { cardBlurb, characterCoverUrl, publicIntroText } from "@/lib/character-intro";
 import { publicUpdates } from "@/lib/character-updates";
 import { POINT_NAME } from "@/lib/config";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
@@ -45,7 +44,7 @@ import { compactNumber, formatDate } from "@/lib/format";
 import { openingLine } from "@/lib/home-quote";
 import { PAIRING_BADGE_HREF, pairingBadges } from "@/lib/pairing";
 import { characterAccess, getCharacter, hasLiked, isFollowing } from "@/lib/queries/characters";
-import { listCharacterRooms } from "@/lib/queries/chats";
+import { listCharacterRooms, listPersonas } from "@/lib/queries/chats";
 import {
   characterBlockState,
   creatorOtherCharacters,
@@ -72,7 +71,7 @@ export async function generateMetadata(props: PageProps<"/character/[id]">) {
   if (!c || characterAccess(c, null) !== "ok" || c.visibility !== "public" || c.moderation !== "ok") {
     return { title: "캐릭터", robots: { index: false } };
   }
-  const description = cardBlurb(c).slice(0, 140);
+  const description = publicAssetText(cardBlurb(c), c.images).slice(0, 140);
   // 공유 미리보기 그림은 목록 썸네일(없으면 대표 이미지)로 한다. 성인 작품은 미리보기에 그림을 싣지 않고 사이트 기본 그림을 둔다.
   // openGraph는 레이아웃 값을 통째로 바꾸므로(얕은 병합) 사이트 이름·언어를 다시 넣는다.
   const cover = c.isAdult ? null : characterCoverUrl(c);
@@ -125,17 +124,10 @@ async function CharacterProfile({
   const tab = query.tab === "comments" ? "comments" : "profile";
   const sort = query.sort === "likes" ? "likes" : "new";
   const path = `/character/${character.id}`;
-  const visibleImages = character.images.filter((img) => !img.hidden);
-  const hiddenCount = character.images.length - visibleImages.length;
-  // 목록 썸네일을 따로 넣었으면 갤러리 맨 앞에 둔다: 목록에서 누른 그림이 상세 첫 화면에도 그대로 보이게.
-  const coverUrl = characterCoverUrl(character);
-  const galleryImages = character.coverImage && coverUrl
-    ? [visibleImages.find((img) => img.url === coverUrl) ?? { id: "cover", url: coverUrl, emotion: "썸네일" },
-       ...visibleImages.filter((img) => img.url !== coverUrl)]
-    : visibleImages;
+  const { visibleImages, hiddenCount, galleryImages } = publicGallery(character);
   const blockedByCreator = Boolean(blocks?.blockedByCreator);
 
-  const [liked, following, rooms, creatorInfo, comments, others, recommended, personaPick, updates] = await Promise.all([
+  const [liked, following, rooms, creatorInfo, comments, others, recommended, personaPick, updates, myPersonas] = await Promise.all([
     viewer ? hasLiked(viewer.id, character.id) : false,
     viewer && !isOwner ? isFollowing(viewer.id, character.creatorId) : false,
     viewer ? listCharacterRooms(viewer.id, character.id) : [],
@@ -157,6 +149,7 @@ async function CharacterProfile({
     // 시작 영역은 두 탭 모두 위에 보이므로 페르소나 안내도 탭과 상관없이 읽는다.
     viewer ? pickPersonaForPairing(viewer.id, character.pairing) : null,
     tab === "profile" ? recentUpdates(character.id) : Promise.resolve([]),
+    viewer && character.scenarios.some(s => s.recommendedPersonas?.length) ? listPersonas(viewer.id) : [],
   ]);
 
   const ownerNotice =
@@ -172,12 +165,14 @@ async function CharacterProfile({
               : null
       : null;
 
-  const scenarios = character.scenarios;
+  const scenarios = character.scenarios.map(s => publicScenario(s, character.images));
   const names = { user: viewer?.name ?? "당신", char: character.name };
-  const quote = openingLine({ name: character.name, description: character.description, firstMessage: scenarios[0]?.firstMessage });
+  const publicDescription = publicAssetText(publicIntroText(character), character.images);
+  const quote = openingLine({ name: character.name, description: publicDescription, firstMessage: scenarios[0]?.firstMessage });
   // 방은 시작 설정 번호로 이어진다(chat/actions.ts startChat). 목록은 최근 대화 순이라 첫 방의 설정을 처음에 고른다.
   const roomIndexes = [...new Set(rooms.map((r) => r.scenarioIndex))].filter((i) => i >= 0 && i < scenarios.length);
-  const initialIndex = roomIndexes[0] ?? 0;
+  const returning = scenarios.findIndex(s => s.id === query.scene);
+  const initialIndex = returning >= 0 ? returning : roomIndexes[0] ?? 0;
   // 카테고리 이름이 관계 장르와 같으면(예: 카테고리 'BL') 배지를 한 번만 보인다.
   const pairings = pairingBadges(character.pairing).filter((b) => b !== character.category?.name);
 
@@ -188,7 +183,7 @@ async function CharacterProfile({
           <ProfileGallery images={galleryImages} hiddenCount={hiddenCount} name={character.name} />
         </div>
 
-        <StartChatProvider initialIndex={initialIndex} roomIndexes={roomIndexes}>
+        <StartChatProvider key={`${viewer?.id ?? "guest"}-${returning}-${query.recommendation ?? ""}`} initialIndex={initialIndex} roomIndexes={roomIndexes}>
           <div className="flex min-w-0 flex-col gap-6 lg:gap-7">
             {ownerNotice && (
               <p className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-200">
@@ -238,15 +233,7 @@ async function CharacterProfile({
                   />
                 </div>
               </div>
-              {character.tagline && (
-                <p className="-mt-1.5 break-words text-[15px] leading-relaxed text-muted-foreground lg:text-base">{publicText(character.tagline, character.name)}</p>
-              )}
-              {quote && (
-                <blockquote className="relative pt-4 lg:pt-5">
-                  <Quote aria-hidden className="absolute -left-1.5 -top-1 size-11 fill-muted text-muted lg:size-14" />
-                  <p className="relative font-serif text-[19px] leading-[1.5] tracking-tight text-foreground/90 lg:text-[22px]">“{quote}”</p>
-                </blockquote>
-              )}
+              <WorkLead name={character.name} tagline={publicAssetText(character.tagline ?? "", character.images)} quote={quote} />
               {character.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {character.tags.map((t) => (
@@ -296,6 +283,8 @@ async function CharacterProfile({
               <>
                 <ScenarioPicker
                   cards={scenarios.map((s, i) => scenarioCard(s, i, names, character.cast))}
+                  reader={{ characterId: character.id, mine: viewer ? myPersonas.map(({ id, name }) => ({ id, name })) : null,
+                    resume: returning >= 0 && typeof query.recommendation === "string" ? Number(query.recommendation) : undefined }}
                   personaHint={personaPick && !personaPick.matched ? personaPick.wanted : null}
                 />
                 <StartActions
@@ -328,12 +317,12 @@ async function CharacterProfile({
               <>
                 {scenarios.length > 0 && <ScenarioScene scenarios={scenarios.map((s) => publicScene(s, names, character.cast, character.images))} />}
 
-                <CharacterIntro name={character.name} description={character.description} info={character.details.info} />
+                <CharacterIntro name={character.name} description={publicAssetText(character.description, character.images)} info={publicAssetText(character.details.info ?? "", character.images)} content={introContent(character.introDesign, character.images)} />
 
                 <DetailsSection name={character.name} details={character.details} creatorComment={character.creatorComment} />
 
                 <CastSection
-                  cast={publicCast(character.cast).map((m) => ({ ...m, role: publicText(m.role, character.name) }))}
+                  cast={publicRoles(character.cast, character.name)}
                   images={visibleImages}
                 />
 
@@ -384,18 +373,6 @@ async function CharacterProfile({
       )}
     </div>
   );
-}
-
-/** 시작 설정 카드의 요약: 날짜·장소와 첫 상황(없으면 첫 대사) 앞부분. 화면과 같은 규칙으로 이름 자리를 채우고 마크다운·태그를 걷어 낸다 */
-function scenarioCard(s: StartingScenario, index: number, names: { user: string; char: string }, cast: SpeakerRoster): ScenarioCardData {
-  const source = s.situation.trim() ? s.situation : s.firstMessage;
-  const preview = chatPlainText(source, { names, cast, characterName: names.char }).replace(/\s+/g, " ").trim().slice(0, 160);
-  return {
-    id: s.id,
-    title: fillPlaceholders(s.title.trim(), names) || `시작 상황 ${index + 1}`,
-    meta: [s.date, s.location].filter(Boolean).map((t) => fillPlaceholders(t, names)).join(" · "),
-    preview,
-  };
 }
 
 /** 최근 수정 등록 기록 (투킷 '업데이트 버전 확인'의 제작자 코멘트). 세계관 연결만 바꾼 기록은 독자에게 보이지 않는다(publicUpdates) */

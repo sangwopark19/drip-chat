@@ -5,10 +5,10 @@ import { after, afterEach, before, beforeEach, describe, test } from "node:test"
 import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { notifications, pointLots, pointTransactions, user } from "@/db/schema";
+import { characters, notifications, pointLots, pointTransactions, user } from "@/db/schema";
 import { claimEventReward, eventRewardReport, rewardClaimCount, rewardClaimedAt } from "@/lib/event-rewards";
-import { EVENT_RULES, EVENTS, findEvent, kst, listedEvents, validateEvent, validateEvents, type SiteEvent } from "@/lib/events";
-import { getBalance } from "@/lib/points";
+import { EVENT_RULES, EVENTS, findEvent, kst, listedEvents, openChoices, validateEvent, validateEvents, type SiteEvent } from "@/lib/events";
+import { expirePointLots, getBalance, grantPoints, InsufficientPointsError, spendableBalance, spendPoints } from "@/lib/points";
 
 /*
  * 이벤트 혜택: 계정당 한 번, 기간, 인원 상한, 개발용 크라운과 끝나는 날, 알림, 목록에 드러나는 때.
@@ -37,7 +37,7 @@ after(() => closeDb());
 
 async function newUser(values: Partial<typeof user.$inferInsert> = {}) {
   const id = randomUUID();
-  await db.insert(user).values({ id, name: `작가 ${id.slice(0, 4)}`, email: `${id}@test.local`, emailVerified: true, ...values });
+  await db.insert(user).values({ id, name: `제작자 ${id.slice(0, 4)}`, email: `${id}@test.local`, emailVerified: true, ...values });
   return id;
 }
 
@@ -48,13 +48,54 @@ describe("크리스마스 공모전 제작 크레딧", () => {
     assert.equal(await getBalance(uid), 10_000);
     const [lot] = await db.select().from(pointLots).where(eq(pointLots.userId, uid));
     assert.equal(lot.kind, "dev");
-    assert.equal(lot.expiresAt?.getTime(), kst("2027-01-10T23:59:59").getTime());
+    assert.equal(lot.expiresAt?.getTime(), kst("2027-01-10T23:59:59.999").getTime());
     const [tx] = await db.select().from(pointTransactions).where(eq(pointTransactions.userId, uid));
     assert.equal(tx.type, "event_reward");
     assert.equal(tx.description, "크리스마스 공모전 제작 크레딧 (개발용, 크리스마스 신작)");
     const notes = await db.select().from(notifications).where(and(eq(notifications.userId, uid), eq(notifications.type, "reward")));
     assert.equal(notes.length, 1);
     assert.ok(await rewardClaimedAt(uid, reward));
+  });
+
+  test("제작 크레딧은 본인 대화와 제작 이미지에만 쓰고 베타 지원금은 그대로 쓴다", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: during.getTime() });
+    const uid = await newUser();
+    const other = await newUser();
+    const [mine, theirs] = await db.insert(characters).values([
+      { creatorId: uid, name: "내 작품" },
+      { creatorId: other, name: "다른 작품" },
+    ]).returning({ id: characters.id });
+    assert.equal(await claimEventReward(uid, "christmas", "new", during), "granted");
+    assert.equal(await spendableBalance(uid, { characterId: mine.id }), 10_000);
+    assert.equal(await spendableBalance(uid, { characterId: theirs.id }), 0);
+    for (const type of ["chat", "length", "tts", "donation"] as const) {
+      await assert.rejects(spendPoints(uid, 10, type, "", { characterId: theirs.id }), InsufficientPointsError);
+    }
+    await assert.rejects(spendPoints(uid, 10, "image", "", { paidOnly: true, sceneImage: true }), InsufficientPointsError);
+    await spendPoints(uid, 100, "chat", "", { characterId: mine.id, bonusOnly: true });
+    await spendPoints(uid, 10, "length", "", { characterId: mine.id });
+    await spendPoints(uid, 130, "image", "", { paidOnly: true });
+    assert.equal(await getBalance(uid), 9760);
+    await grantPoints(uid, 100, "beta_creator", "", { kind: "dev", expiresInDays: null });
+    await spendPoints(uid, 90, "chat", "", { characterId: theirs.id });
+    assert.equal(await spendableBalance(uid, { characterId: theirs.id }), 10);
+    await expirePointLots(kst("2027-01-11T00:00:00"));
+    assert.equal(await getBalance(uid), 10);
+    const renamed = { ...reward, label: "바뀐 이름" };
+    assert.equal(await rewardClaimCount(renamed), 1);
+    assert.ok(await rewardClaimedAt(uid, renamed));
+  });
+
+  test("이야기 더하기와 둘 다는 24일 자정 직전까지만 선택·신청할 수 있다", async () => {
+    const last = kst("2026-12-24T23:59:59.999");
+    const next = kst("2026-12-25T00:00:00");
+    assert.equal(openChoices(reward, last).length, 3);
+    assert.deepEqual(openChoices(reward, next).map((c) => c.value), ["new"]);
+    for (const choice of ["addon", "both"]) {
+      assert.equal(await claimEventReward(await newUser(), "christmas", choice, last), "granted");
+      assert.equal(await claimEventReward(await newUser(), "christmas", choice, next), "closed");
+    }
+    assert.equal(await claimEventReward(await newUser(), "christmas", "new", next), "granted");
   });
 
   test("같은 계정은 한 번만 받는다. 동시에 눌러도 한 번이다", async () => {
@@ -71,7 +112,7 @@ describe("크리스마스 공모전 제작 크레딧", () => {
     assert.equal(await claimEventReward(await newUser(), "christmas", "addon", during), "full");
     const [report] = await eventRewardReport(5);
     assert.equal(report.total, reward.cap);
-    assert.equal(report.byChoice.find((c) => c.label === "크리스마스 이야기 더하기")?.count, 5);
+    assert.equal(report.byChoice.find((c) => c.label === "크리스마스 이야기 더하기")?.count, 100);
     assert.equal(report.recent.length, 5);
   });
 
@@ -106,12 +147,15 @@ describe("이벤트 목록", () => {
   test("공개 전 이벤트는 목록과 페이지에 나오지 않는다", () => {
     assert.deepEqual(listedEvents(during).map((i) => i.event.slug), ["christmas"]);
     assert.equal(findEvent("christmas-gift", during), null);
-    const onGift = listedEvents(kst("2026-12-24T09:00:00"));
+    const date = kst("2026-12-24T09:00:00");
+    assert.equal(findEvent("christmas-gift", date), null);
+    assert.deepEqual(listedEvents(date).map((i) => i.event.slug), ["christmas"]);
+    const onGift = listedEvents(date, EVENTS.map((e) => ({ ...e, unpublished: false })));
     assert.deepEqual(onGift.map((i) => [i.event.slug, i.phase]), [["christmas-gift", "open"], ["christmas", "open"]]);
   });
 
   test("끝난 이벤트는 진행 중 이벤트 뒤에 남는다", () => {
-    const items = listedEvents(kst("2027-01-05T00:00:00"));
+    const items = listedEvents(kst("2027-01-05T00:00:00"), EVENTS.map((e) => ({ ...e, unpublished: false })));
     assert.deepEqual(items.map((i) => [i.event.slug, i.phase]), [["christmas", "open"], ["christmas-gift", "ended"]]);
   });
 });

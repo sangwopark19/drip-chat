@@ -1,19 +1,20 @@
 import { z } from "zod";
-import type { SiteEvent } from "@/lib/events";
+import { SCENARIOS_MAX } from "@/lib/config";
+import { EVENT_AUDIENCES, type SiteEvent } from "@/lib/events";
 
 /*
  * 이벤트를 DB(site_events.data)와 관리 화면 편집 양식에 담는 JSON 꼴. 시각은 ISO 문자열이다.
  * 모양만 여기서 보고, 기간 순서나 크라운 상한 같은 등록 규칙은 lib/events.ts validateEvent가 본다.
  */
 
-const when = z.iso.datetime({ offset: true, message: "날짜를 넣어 주세요" });
+const when = z.iso.datetime({ offset: true, message: "날짜를 넣어 주세요" }).transform((v) => new Date(v)).pipe(z.date());
 const text = (max: number, what: string) => z.string().trim().min(1, `${what}을(를) 넣어 주세요`).max(max, `${what}이(가) 너무 길어요`);
 const href = z
   .string()
   .trim()
   .min(1, "버튼 주소를 넣어 주세요")
   .max(500)
-  .refine((v) => (v.startsWith("/") && !v.startsWith("//")) || v.startsWith("https://"), "버튼 주소는 /로 시작하는 경로나 https:// 주소여야 해요");
+  .refine((v) => !/[\\\s]/.test(v) && ((v.startsWith("/") && !v.startsWith("//")) || (v.startsWith("https://") && URL.canParse(v))), "버튼 주소는 /로 시작하는 경로나 https:// 주소여야 해요");
 
 const action = z.object({
   href,
@@ -26,7 +27,8 @@ export const eventJsonSchema = z.object({
   slug: z.string().trim().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "주소는 영문 소문자, 숫자, 하이픈만 써요").max(60),
   title: text(60, "제목"),
   summary: text(200, "한 줄 소개"),
-  audience: z.enum(["작가", "이용자", "모두"]),
+  audience: z.enum(EVENT_AUDIENCES),
+  unpublished: z.boolean().optional(),
   image: z.object({
     src: z.string().trim().min(1, "그림을 올려 주세요").max(1000),
     alt: text(120, "그림 설명"),
@@ -51,7 +53,7 @@ export const eventJsonSchema = z.object({
       closesAt: when,
       cap: z.number().int(),
       question: text(80, "질문"),
-      choices: z.array(z.object({ value: z.string().trim(), label: text(40, "고를 항목") })).max(8),
+      choices: z.array(z.object({ value: z.string().trim(), label: text(40, "고를 항목"), until: when.optional() })).max(8),
       notes: z.array(text(200, "설명 줄")).max(8),
       done: z.object({ message: text(200, "받은 뒤 문구"), action, hint: z.string().trim().max(200).optional() }),
       notify: z.object({ title: text(60, "알림 제목"), body: text(200, "알림 본문"), href }),
@@ -59,7 +61,10 @@ export const eventJsonSchema = z.object({
     .optional(),
   contest: z
     .object({
-      tag: text(30, "공모전 태그"),
+      tag: text(20, "공모전 태그"),
+      limitPerDivision: z.number().int().positive(),
+      featureFrom: when,
+      featureTitle: text(60, "기획전 제목"),
       divisions: z
         .array(
           z.object({
@@ -69,6 +74,8 @@ export const eventJsonSchema = z.object({
             publishedUntil: when,
             entryUntil: when,
             exclusiveOnly: z.boolean().optional(),
+            minScenarios: z.number().int().min(0).max(SCENARIOS_MAX).optional(),
+            boostDays: z.number().int().nonnegative().optional(),
           }),
         )
         .max(6),
@@ -76,86 +83,23 @@ export const eventJsonSchema = z.object({
     .optional(),
 });
 
-export type EventJson = z.infer<typeof eventJsonSchema>;
+export type EventJson = z.input<typeof eventJsonSchema>;
 
-const d = (s: string) => new Date(s);
-const dOpt = (s: string | undefined) => (s ? new Date(s) : undefined);
-const iso = (x: Date) => x.toISOString();
-const isoOpt = (x: Date | undefined) => (x ? x.toISOString() : undefined);
-
-/** JSON → 이벤트. 모양이 틀리면 첫 문제를 문장으로 던진다 */
 export function eventFromJson(input: unknown): SiteEvent {
   const parsed = eventJsonSchema.safeParse(input);
   if (!parsed.success) throw new EventShapeError(parsed.error.issues[0]?.message ?? "이벤트 내용이 올바르지 않아요");
-  const j = parsed.data;
-  return {
-    ...j,
-    listedFrom: d(j.listedFrom),
-    startsAt: d(j.startsAt),
-    endsAt: d(j.endsAt),
-    updates: j.updates?.map((u) => ({ from: d(u.from), text: u.text })),
-    actions: j.actions.map((a) => ({ ...a, until: dOpt(a.until) })),
-    reward: j.reward && {
-      ...j.reward,
-      expiresAt: d(j.reward.expiresAt),
-      opensAt: d(j.reward.opensAt),
-      closesAt: d(j.reward.closesAt),
-      done: { ...j.reward.done, action: { ...j.reward.done.action, until: dOpt(j.reward.done.action.until) }, hint: j.reward.done.hint || undefined },
-    },
-    contest: j.contest && {
-      tag: j.contest.tag,
-      divisions: j.contest.divisions.map((v) => ({ ...v, publishedFrom: dOpt(v.publishedFrom), publishedUntil: d(v.publishedUntil), entryUntil: d(v.entryUntil) })),
-    },
-  };
+  return parsed.data;
 }
 
-/** 이벤트 → JSON (DB에 넣고 편집 양식에 채운다) */
-export function eventToJson(e: SiteEvent): EventJson {
-  return {
-    slug: e.slug,
-    title: e.title,
-    summary: e.summary,
-    audience: e.audience,
-    image: { ...e.image },
-    listedFrom: iso(e.listedFrom),
-    startsAt: iso(e.startsAt),
-    endsAt: iso(e.endsAt),
-    periodLabel: e.periodLabel,
-    updates: e.updates?.map((u) => ({ from: iso(u.from), text: u.text })),
-    blocks: e.blocks.map((b) => ({ heading: b.heading, lines: [...b.lines] })),
-    actions: e.actions.map((a) => ({ href: a.href, label: a.label, primary: a.primary, until: isoOpt(a.until) })),
-    reward: e.reward && {
-      ...e.reward,
-      expiresAt: iso(e.reward.expiresAt),
-      opensAt: iso(e.reward.opensAt),
-      closesAt: iso(e.reward.closesAt),
-      choices: e.reward.choices.map((c) => ({ ...c })),
-      notes: [...e.reward.notes],
-      done: {
-        message: e.reward.done.message,
-        hint: e.reward.done.hint,
-        action: { href: e.reward.done.action.href, label: e.reward.done.action.label, primary: e.reward.done.action.primary, until: isoOpt(e.reward.done.action.until) },
-      },
-      notify: { ...e.reward.notify },
-    },
-    contest: e.contest && {
-      tag: e.contest.tag,
-      divisions: e.contest.divisions.map((v) => ({
-        value: v.value,
-        label: v.label,
-        publishedFrom: isoOpt(v.publishedFrom),
-        publishedUntil: iso(v.publishedUntil),
-        entryUntil: iso(v.entryUntil),
-        exclusiveOnly: v.exclusiveOnly,
-      })),
-    },
-  };
+/** Date는 중첩 위치와 무관하게 ISO로 직렬화한다. 편집기와 DB가 같은 형식을 쓴다. */
+export function eventToJson(event: SiteEvent): EventJson {
+  return JSON.parse(JSON.stringify(event));
 }
 
 export class EventShapeError extends Error {}
 
 /**
- * 받은 사람이 생긴 혜택에서 바꾸면 안 되는 것. 거래 설명 앞머리(label)로 받은 사람을 찾고,
+ * 받은 사람이 생긴 혜택에서 바꾸면 안 되는 것. 고정 ID로 지급 이력을 찾고,
  * 이미 받은 분과 같은 양·종류·항목을 받아야 공정하다. 인원 상한은 줄여도 받은 수보다 적을 수 없다.
  */
 export function lockedRewardChanges(before: SiteEvent, after: SiteEvent, claimed: number): string[] {
@@ -169,8 +113,11 @@ export function lockedRewardChanges(before: SiteEvent, after: SiteEvent, claimed
   if (a.amount !== b.amount) errors.push("받은 분이 있어 크라운 양을 바꿀 수 없어요");
   if (a.kind !== b.kind) errors.push("받은 분이 있어 크라운 종류를 바꿀 수 없어요");
   if (a.expiresAt.getTime() !== b.expiresAt.getTime()) errors.push("받은 분이 있어 크라운 유효기간을 바꿀 수 없어요");
-  const pairs = (r: typeof a) => r.choices.map((c) => `${c.value}:${c.label}`).join("|");
-  if (pairs(a) !== pairs(b)) errors.push("받은 분이 있어 고를 항목을 바꿀 수 없어요");
+  const sameChoices = a.choices.length === b.choices.length && a.choices.every((c, i) => {
+    const next = b.choices[i];
+    return c.value === next.value && c.label === next.label && c.until?.getTime() === next.until?.getTime();
+  });
+  if (!sameChoices) errors.push("받은 분이 있어 고를 항목을 바꿀 수 없어요");
   if (b.cap < claimed) errors.push(`인원 상한은 이미 받은 ${claimed.toLocaleString()}명보다 적을 수 없어요`);
   return errors;
 }
@@ -225,6 +172,7 @@ export function previewEvent(j: EventJson): SiteEvent {
     actions: j.actions.map((a) => ({ href: a.href || "#", label: a.label || "버튼", primary: a.primary, until: opt(a.until) })),
     reward: j.reward && {
       ...j.reward,
+      choices: j.reward.choices.map((c) => ({ ...c, until: opt(c.until) })),
       label: j.reward.label || "혜택",
       expiresAt: date(j.reward.expiresAt),
       opensAt: date(j.reward.opensAt),

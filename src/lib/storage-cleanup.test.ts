@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, storageDeletions, user } from "@/db/schema";
+import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, siteEvents, siteEventRevisions, storageDeletions, user } from "@/db/schema";
 import { WITHDRAWAL_GRACE_DAYS } from "@/lib/config";
 import { characterFileUrls } from "./character-files";
 import {
@@ -130,6 +130,17 @@ describe("대기열 쌓기", () => {
 });
 
 describe("정기 작업 파일 삭제", () => {
+  test("관리자 이벤트와 이전 판에서 사용하는 그림을 보존한다", async () => {
+    const current = upload("u/editor/current.jpg");
+    const old = upload("u/editor/previous.jpg");
+    await db.insert(siteEvents).values({ slug: "winter", data: { image: { src: current } } });
+    await db.insert(siteEventRevisions).values({ slug: "winter", data: { image: { src: old } } });
+    await queueStorageDeletion(db, [current, old]);
+    await purgeStorageDeletions();
+    assert.ok(bucket.has("u/editor/current.jpg"));
+    assert.ok(bucket.has("u/editor/previous.jpg"));
+  });
+
   test("다른 행이 아직 쓰는 파일은 남기고 대기열에서만 빼며, 쓰는 곳이 없는 파일만 지운다", async () => {
     const me = await makeUser();
     const shared = upload(`u/${me}/shared.png`);

@@ -45,13 +45,13 @@ async function EditEvent({ params }: { params: PageProps<"/admin/events/[slug]/e
             ? "아직 코드에 적힌 처음 내용이에요. 저장하면 이때부터 관리 화면 내용이 쓰여요."
             : `${stored.updatedBy ?? "관리자"}님이 ${formatDateTime(stored.updatedAt)}에 마지막으로 고쳤어요. 저장하면 바로 반영돼요.`
         }
-        action={
+        action={!event.unpublished && (
           <Button asChild variant="outline" size="sm" className="h-9 rounded-xl">
             <Link href={`/admin/events/new?from=${slug}`}>
               <Copy /> 복사해서 새로 만들기
             </Link>
           </Button>
-        }
+        )}
       />
       <EventEditor key={stored.updatedAt?.getTime() ?? "code"} initial={eventToJson(event)} create={false} claimed={claimed} />
       <AdminSection

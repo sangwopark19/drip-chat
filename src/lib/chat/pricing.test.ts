@@ -248,3 +248,18 @@ describe("이번 답변의 출력량·생각", () => {
     });
   });
 });
+
+it("짧은 출력은 명시적으로 고른 경우만 적용하고 기본액·기억·생각·부족액 처리와 무료 고정은 유지한다", () => {
+  const input = { model: { ...pro, tier: "standard" }, unlimitedPass: false, noteExtended: true, memoryChunks: 12, thinking: "mid" as const };
+  const normal = messageCost({ ...input, multiplier: 1 });
+  for (const multiplier of [0.5, 0.75] as const) {
+    const settings = { modelConfig: { mode: "bulk" as const, outputLevel: multiplier, thinkingLevel: "low", models: [] } };
+    assert.equal(chatOutputSettings({ model: flash, settings }).multiplier, multiplier);
+    assert.equal(chatOutputSettings({ model: flash, settings, requested: { multiplier: 1 } }).multiplier, 1);
+    assert.equal(chatOutputSettings({ model: free, settings, requested: { multiplier } }).multiplier, 1);
+    assert.deepEqual(messageCost({ ...input, multiplier }), normal);
+    assert.equal(replyExtraCharge({ ...input, multiplier, outputTokens: 3000, reasoningTokens: 5000 }).drips, normal.extraMax);
+    assert.deepEqual(affordableOutput(pro, { multiplier, thinking: "high" }, 0), { multiplier, thinking: "low" });
+  }
+  assert.deepEqual(affordableOutput(pro, { multiplier: 4, thinking: "high" }, 0), { multiplier: 1, thinking: "low" });
+});

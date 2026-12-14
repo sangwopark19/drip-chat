@@ -32,11 +32,16 @@ async function NewEventForm({ searchParams }: { searchParams: PageProps<"/admin/
   await connection();
   const from = param((await searchParams).from);
   const source = from ? await storedEvent(from) : null;
-  const initial = source ? eventToJson(source.event) : blankEvent();
-  if (source) {
+  const initial = source && !source.event.unpublished ? eventToJson(source.event) : blankEvent();
+  if (source && !source.event.unpublished) {
     initial.slug = "";
     initial.title = `${initial.title} (복사)`;
-    if (initial.reward) initial.reward = { ...initial.reward, id: "", label: "" };
+    if (initial.contest) initial.contest.tag = "";
+    if (initial.reward) {
+      initial.reward.id = "";
+      initial.reward.label = "";
+      initial.reward.notify.href = "/events";
+    }
   }
   return <EventEditor initial={initial} create claimed={0} />;
 }

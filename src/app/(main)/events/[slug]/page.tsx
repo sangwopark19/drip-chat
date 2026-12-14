@@ -1,13 +1,14 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { EventBody } from "@/components/events/event-body";
 import { Skeleton } from "@/components/ui/skeleton";
 import { rewardClaimCount, rewardClaimedAt } from "@/lib/event-rewards";
 import { liveEvents } from "@/lib/event-store";
-import { findEvent, rewardPhase, type SiteEvent } from "@/lib/events";
+import { findEvent, openChoices, rewardPhase, type SiteEvent } from "@/lib/events";
 import { getCurrentUser } from "@/lib/session";
 import { RewardCard, type RewardState } from "./reward-card";
 
@@ -18,7 +19,8 @@ import { RewardCard, type RewardState } from "./reward-card";
 
 export async function generateMetadata({ params }: PageProps<"/events/[slug]">): Promise<Metadata> {
   const { slug } = await params;
-  const event = (await liveEvents()).find((e) => e.slug === slug);
+  await connection();
+  const event = findEvent(slug, new Date(), await liveEvents());
   if (!event) return { title: "이벤트" };
   // 공유 미리보기. 따로 만든 1200 × 630 그림이 생기면 그것을 쓴다(기획 44 §4).
   return { title: event.title, description: event.summary, openGraph: { title: event.title, description: event.summary, images: [event.image.src] } };
@@ -50,17 +52,17 @@ async function RewardSection({ event, userId, now }: { event: SiteEvent; userId:
   const reward = event.reward!;
   const [claimedAt, count] = await Promise.all([userId ? rewardClaimedAt(userId, reward) : null, rewardClaimCount(reward)]);
   const phase = rewardPhase(reward, now);
+  const choices = openChoices(reward, now);
   const state: RewardState = claimedAt
     ? "claimed"
     : phase === "upcoming"
       ? "upcoming"
-      : phase === "ended" || count >= reward.cap
+      : phase === "ended" || count >= reward.cap || choices.length === 0
         ? "closed"
         : userId
           ? "open"
           : "guest";
-  // 신청이 끝난 혜택은 받은 계정에만 카드를 남긴다.
-  if (state === "closed" && now > reward.expiresAt) return null;
+  if (now > reward.expiresAt) return null;
   return (
     <RewardCard
       slug={event.slug}
@@ -68,7 +70,7 @@ async function RewardSection({ event, userId, now }: { event: SiteEvent; userId:
       title={reward.label}
       amount={reward.amount}
       question={reward.question}
-      choices={reward.choices}
+      choices={choices}
       notes={reward.notes}
       done={reward.done}
       loginHref={`/login?next=${encodeURIComponent(`/events/${event.slug}`)}`}

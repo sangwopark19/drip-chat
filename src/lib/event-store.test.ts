@@ -8,7 +8,9 @@ import { adminActions, pointLots, pointTransactions, siteEventRevisions, siteEve
 import { claimEventReward } from "@/lib/event-rewards";
 import { blankEvent, eventFromJson, eventToJson, lockedRewardChanges, type EventJson } from "@/lib/event-schema";
 import { eventRevisions, liveEvents, restoreEventRevision, saveEvent, setEventHidden, storedEvent, storedEvents } from "@/lib/event-store";
-import { EVENTS, kst } from "@/lib/events";
+import { readFileSync } from "node:fs";
+import { storage } from "@/lib/storage";
+import { EVENTS, findEvent, kst, listedEvents, openChoices } from "@/lib/events";
 
 /*
  * 관리자 이벤트 편집(lib/event-store.ts): 코드 값 위에 DB 값을 덮고, 저장할 때 모양, 등록 규칙, 겹침, 받은 분이 있는 혜택 잠금을 막는다.
@@ -18,6 +20,9 @@ import { EVENTS, kst } from "@/lib/events";
 process.env.PGLITE_DIR = "memory://";
 delete process.env.DATABASE_URL;
 delete process.env.RESEND_API_KEY;
+process.env.STORAGE_DRIVER = "supabase";
+process.env.SUPABASE_URL = "https://test.supabase.co";
+process.env.SUPABASE_STORAGE_BUCKET = "uploads";
 
 const during = kst("2026-12-15T10:00:00");
 /** 규칙이 막아야 하는 줄표(U+2014) */
@@ -42,13 +47,13 @@ const christmas = () => eventToJson(EVENTS.find((e) => e.slug === "christmas")!)
 
 async function newUser() {
   const id = randomUUID();
-  await db.insert(user).values({ id, name: "작가", email: `${id}@test.local`, emailVerified: true });
+  await db.insert(user).values({ id, name: "제작자", email: `${id}@test.local`, emailVerified: true });
   return id;
 }
 
 describe("이벤트 JSON", () => {
   test("코드의 이벤트는 JSON으로 갔다 와도 같다", () => {
-    for (const e of EVENTS) assert.deepEqual(eventToJson(eventFromJson(eventToJson(e))), eventToJson(e));
+    for (const e of EVENTS) assert.deepEqual(eventFromJson(eventToJson(e)), e);
   });
 
   test("받은 분이 없으면 잠그지 않고, 있으면 이름, 양, 종류, 유효기간, 항목, 상한 아래로 줄이기를 막는다", () => {
@@ -74,9 +79,66 @@ describe("이벤트 저장", () => {
     assert.equal(stored?.updatedBy, "운영자");
     assert.equal((await storedEvents()).length, EVENTS.length, "같은 주소는 하나로 합친다");
     const revs = await eventRevisions("christmas");
-    assert.deepEqual([revs.length, revs[0].note], [1, "기간 글 고침"]);
+    assert.deepEqual([revs.length, revs[0].note], [2, "기간 글 고침"]);
     const logs = await db.select().from(adminActions).where(eq(adminActions.targetId, "christmas"));
     assert.ok(logs.some((l) => l.action === "이벤트 수정"));
+  });
+
+  test("공개 보류인 선물은 저장, 복구, 공개 요청으로도 목록과 공유 정보에 노출되지 않는다", async () => {
+    const gift = eventToJson(EVENTS.find((e) => e.slug === "christmas-gift")!);
+    const date = kst("2026-12-25T12:00:00");
+    assert.equal((await saveEvent({ ...gift, unpublished: false, title: "선물" }, admin, { create: false })).ok, true);
+    assert.equal(await setEventHidden(gift.slug, false, admin), false);
+    const [revision] = await eventRevisions(gift.slug);
+    assert.ok((await restoreEventRevision(gift.slug, revision.id, admin)).ok);
+    assert.equal((await storedEvent(gift.slug))?.event.unpublished, true);
+    const events = await liveEvents();
+    assert.equal(findEvent(gift.slug, date, events), null);
+    assert.ok(!listedEvents(date, events).some((i) => i.event.slug === gift.slug));
+  });
+
+  test("문구만 저장한 뒤에도 선택지 마감, 공모전, 지급 묶음의 ID를 보존한다", async () => {
+    const edit = { ...christmas(), title: "새 제목" };
+    assert.ok((await saveEvent(edit, admin, { create: false })).ok);
+    const loaded = (await storedEvent(edit.slug))!.event;
+    assert.deepEqual(loaded.contest, EVENTS[0].contest);
+    const day = kst("2026-12-25T00:00:00");
+    assert.deepEqual(openChoices(loaded.reward!, day).map((c) => c.value), ["new"]);
+    const id = await newUser();
+    assert.equal(await claimEventReward(id, edit.slug, "both", day), "closed");
+    assert.equal(await claimEventReward(id, edit.slug, "new", day), "granted");
+    delete edit.reward!.choices[1].until;
+    assert.equal((await saveEvent(edit, admin, { create: false })).ok, false);
+    assert.equal(await claimEventReward(id, edit.slug, "new", day), "claimed");
+    assert.equal((await db.select().from(pointLots))[0].source, "event_reward:christmas-2026-credit:new");
+  });
+
+  test("관리자 업로드는 설정된 저장소의 실제 파일 크기와 치수를 확인한다", async (t) => {
+    const data = christmas();
+    const bytes = readFileSync("public" + data.image.src);
+    const src = storage().url("u/editor/card.jpg");
+    const upload = t.mock.method(storage(), "get", async () => ({ bytes, contentType: "image/jpeg" }));
+    data.image.src = src;
+    assert.ok((await saveEvent(data, admin, { create: false })).ok);
+    data.image.src = "https://elsewhere.example/u/editor/card.jpg";
+    assert.equal((await saveEvent(data, admin, { create: false })).ok, false);
+    assert.equal(upload.mock.callCount(), 1);
+    data.image.src = src;
+    data.image.width += 1;
+    assert.equal((await saveEvent(data, admin, { create: false })).ok, false);
+    data.image.width -= 1;
+    upload.mock.mockImplementation(async () => ({ bytes: Buffer.alloc(300001), contentType: "image/jpeg" }));
+    assert.equal((await saveEvent(data, admin, { create: false })).ok, false);
+  });
+
+  test("같은 주소의 동시 생성과 같은 혜택 ID의 동시 등록은 한 건만 저장한다", async () => {
+    const fresh = { ...christmas(), slug: "test-one", reward: undefined, contest: undefined };
+    const same = await Promise.all([1, 2].map(() => saveEvent(fresh, admin, { create: true })));
+    assert.equal(same.filter((r) => r.ok).length, 1);
+    assert.equal((await saveEvent({ ...fresh, slug: "new" }, admin, { create: true })).ok, false);
+    const dup = await Promise.all(["first", "second"].map((slug) =>
+      saveEvent({ ...fresh, slug, reward: { ...christmas().reward!, id: "shared", label: slug } }, admin, { create: true })));
+    assert.equal(dup.filter((r) => r.ok).length, 1);
   });
 
   test("모양, 등록 규칙, 줄표, 다른 이벤트와 겹치는 혜택을 막는다", async () => {
@@ -90,6 +152,16 @@ describe("이벤트 저장", () => {
     assert.equal((await storedEvent("christmas"))?.source, "code", "막힌 저장은 아무것도 바꾸지 않는다");
   });
 
+  test("표시 이름으로 집계하는 부문과 혜택 항목은 값이 달라도 이름을 중복할 수 없다", async () => {
+    const edit = christmas();
+    edit.contest!.divisions[1].label = edit.contest!.divisions[0].label;
+    edit.reward!.choices[1].label = edit.reward!.choices[0].label;
+    const result = await saveEvent(edit, admin, { create: false });
+    assert.ok(!result.ok);
+    assert.match(result.errors.join(" "), /부문 이름/);
+    assert.match(result.errors.join(" "), /항목 이름/);
+  });
+
   test("만들기는 없는 주소만, 고치기는 있는 주소만 받는다", async () => {
     const fresh: EventJson = {
       ...blankEvent(),
@@ -97,7 +169,7 @@ describe("이벤트 저장", () => {
       title: "새해 이벤트",
       summary: "새해 인사",
       periodLabel: "1월 한 달",
-      image: { src: "/files/a.jpg", alt: "새해", width: 1600, height: 900 },
+      image: { ...christmas().image, alt: "새해" },
       blocks: [{ heading: "알아 두세요", lines: ["한 계정에 한 번이에요."] }],
     };
     assert.equal((await saveEvent(fresh, admin, { create: false })).ok, false);
@@ -129,11 +201,17 @@ describe("이벤트 저장", () => {
     const [, first] = await eventRevisions("christmas");
     assert.equal((await restoreEventRevision("christmas", first.id, admin)).ok, true);
     assert.equal((await storedEvent("christmas"))?.event.title, "첫 제목");
-    assert.equal((await eventRevisions("christmas")).length, 3);
+    const restored = await eventRevisions("christmas");
+    assert.equal(restored.length, 4);
+    assert.equal(restored[3].note, "첫 수정 전 원본");
+    assert.ok((await restoreEventRevision("christmas", restored[3].id, admin)).ok);
+    assert.equal((await storedEvent("christmas"))?.event.title, christmas().title);
   });
 
   test("DB 행이 읽히지 않으면 그 행을 건너뛰고 코드 값을 쓴다", async () => {
     await db.insert(siteEvents).values({ slug: "christmas", data: { broken: true } });
     assert.equal((await storedEvent("christmas"))?.source, "code");
+    await db.update(siteEvents).set({ hidden: true }).where(eq(siteEvents.slug, "christmas"));
+    assert.ok(!(await liveEvents()).some((e) => e.slug === "christmas"));
   });
 });
