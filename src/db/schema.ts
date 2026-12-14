@@ -1,4 +1,5 @@
 import type { ReplyFormat, ReplyLayout, ReplyLayouts } from "@/lib/reply-layout";
+import type { SpendResult } from "@/lib/points";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -826,6 +827,19 @@ export type MessageMeta = {
 export type MessageAttachment = { type: "image"; url: string; prompt: string; generationId: string };
 
 export type MessageAudioFile = { url: string; hash: string; source?: string };
+
+/** 합성 중 메시지나 방을 삭제해도 정산·장애 환불에 필요한 묶음 내역은 남긴다. */
+export const speechReservations = pgTable(
+  "speech_reservations",
+  {
+    token: uuid("token").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    messageId: text("message_id").notNull(),
+    spent: jsonb("spent").$type<SpendResult>().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }).notNull(),
+  },
+  (t) => [index("speech_reservations_expiry_idx").on(t.expiresAt)],
+).enableRLS();
 
 export const messages = pgTable(
   "messages",

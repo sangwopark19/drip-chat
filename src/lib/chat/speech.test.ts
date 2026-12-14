@@ -6,13 +6,13 @@ import { join } from "node:path";
 import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { characters, chatRooms, messages, personas, pointTransactions, storageDeletions, user } from "@/db/schema";
+import { characters, chatRooms, messages, personas, pointTransactions, speechReservations, storageDeletions, user } from "@/db/schema";
 import { getBalance, grantPoints, InsufficientPointsError } from "@/lib/points";
 import { storage } from "@/lib/storage";
 import { purgeStorageDeletions, queueRoomFiles } from "@/lib/storage-cleanup";
 import { personaChoice, personaForStart } from "./start-persona";
 import { audioAfterEdit, audioFiles, sourceHash, speechInput } from "./audio-files";
-import { saveSpeech, SpeechConflict, speechHash, speechQuote } from "./speech";
+import { recoverExpiredSpeech, saveSpeech, SpeechConflict, speechHash, speechQuote } from "./speech";
 
 process.env.PGLITE_DIR = "memory://";
 delete process.env.DATABASE_URL;
@@ -73,25 +73,74 @@ it("180자 견적과 옛 캐시, 동시 요청·A→B→A, 분기 참조와 마�
   assert.equal((await storage().list(folder)).length, 0);
 });
 
-it("합성·저장 실패와 도중 본문 변경은 차감·잠금·파일을 남기지 않는다", async () => {
+it("합성·저장 실패는 예약한 금액을 한 번만 돌려주고 잠금·파일을 남기지 않는다", async () => {
   const job = await fixture("failed");
   await assert.rejects(saveSpeech(job, async () => { throw Error("모의 합성 실패"); }), /모의 합성 실패/);
   const driver = storage();
   const put = driver.put;
   driver.put = async () => { throw Error("모의 저장 실패"); };
   try { await assert.rejects(saveSpeech(job, sample), /모의 저장 실패/); } finally { driver.put = put; }
-  await assert.rejects(saveSpeech(job, async () => {
-    await db.update(messages).set({ content: "수정됨" }).where(eq(messages.id, job.msg.id));
-    return sample();
-  }), SpeechConflict);
   const [msg] = await db.select().from(messages).where(eq(messages.id, job.msg.id));
   assert.equal(msg.ttsJob, null);
   assert.equal(msg.audio, null);
   assert.equal(await getBalance(job.userId), 100);
-  assert.equal((await db.select().from(pointTransactions).where(eq(pointTransactions.userId, job.userId))).length, 1);
+  const ledger = await db.select().from(pointTransactions).where(eq(pointTransactions.userId, job.userId));
+  assert.deepEqual(ledger.map(t => t.amount).sort((a,b) => a-b), [-20, -20, 20, 20, 100]);
+  assert.equal(await recoverExpiredSpeech(job.userId), 0);
+  assert.equal((await db.select().from(speechReservations)).length, 0);
   await db.update(storageDeletions).set({ createdAt: new Date(0) });
   await purgeStorageDeletions();
   assert.equal((await storage().list(`tts/${msg.roomId}/`)).length, 0);
+});
+
+it("합성 전에 잔액을 확보해 다른 메시지가 동시에 쓰지 못하고, 후보를 바꿔도 원래 음성을 받는다", async () => {
+  const job = await fixture("one-balance", 20);
+  const [other] = await db.insert(messages).values({ roomId: job.msg.roomId, id: "second-message", role: "assistant", content: a.input }).returning();
+  let calls = 0;
+  const result = await saveSpeech(job, async () => {
+    calls++;
+    assert.equal(await getBalance(job.userId), 0);
+    await assert.rejects(saveSpeech({ ...job, msg: other }, async () => { calls++; return sample(); }), InsufficientPointsError);
+    await db.update(messages).set({ content: "새 후보", variants: [a.input, "새 후보"] }).where(eq(messages.id, job.msg.id));
+    return sample();
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.cost, 20);
+  const [msg] = await db.select().from(messages).where(eq(messages.id, job.msg.id));
+  assert.equal(msg.content, "새 후보");
+  assert.equal(msg.ttsJob, null);
+  assert.equal(speechQuote(msg.audio, a).url, result.url);
+  assert.equal(await getBalance(job.userId), 0);
+});
+
+it("합성 중 원문을 지워도 합성한 음성을 반환하고 비용은 유지한다", async () => {
+  const job = await fixture("removed", 20);
+  const result = await saveSpeech(job, async () => {
+    await db.delete(messages).where(eq(messages.id, job.msg.id));
+    return sample();
+  });
+  assert.ok(result.url);
+  assert.equal(await getBalance(job.userId), 0);
+  assert.equal((await db.select().from(speechReservations)).length, 0);
+  const folder = `tts/${job.msg.roomId}/`;
+  assert.equal((await storage().list(folder)).length, 1);
+  await db.update(storageDeletions).set({ createdAt: new Date(0) });
+  await purgeStorageDeletions();
+  assert.equal((await storage().list(folder)).length, 0);
+});
+
+it("중단된 결제는 메시지가 사라져도 환불하고 뒤늦은 합성 실패 때 중복 환불하지 않는다", async () => {
+  const job = await fixture("expired", 20, true);
+  await assert.rejects(saveSpeech(job, async () => {
+    assert.equal(await recoverExpiredSpeech(job.userId), 0);
+    await db.delete(messages).where(eq(messages.id, job.msg.id));
+    await db.update(speechReservations).set({ expiresAt: new Date(0) }).where(eq(speechReservations.userId, job.userId));
+    assert.equal(await recoverExpiredSpeech(), 1);
+    assert.equal(await recoverExpiredSpeech(), 0);
+    return sample();
+  }), SpeechConflict);
+  assert.equal(await getBalance(job.userId), 20);
+  assert.equal((await db.select().from(pointTransactions).where(eq(pointTransactions.userId, job.userId))).length, 3);
 });
 
 it("비상업 보너스 제한과 부족액은 합성 전에 검사한다", async () => {

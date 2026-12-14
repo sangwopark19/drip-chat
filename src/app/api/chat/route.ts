@@ -355,7 +355,6 @@ export async function POST(req: Request) {
         .set({
           content: text,
           variants: [...previous, text],
-          ttsJob: null,
           attachments: [],
           ...charge,
           // 재생성 비용도 제작자 정산에 들어가도록 누적한다.

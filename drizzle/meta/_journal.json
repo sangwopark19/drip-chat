@@ -239,6 +239,13 @@
       "when": 1797221679273,
       "tag": "0033_message_tts_job",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797227706149,
+      "tag": "0034_speech_reservations",
+      "breakpoints": true
     }
   ]
 }

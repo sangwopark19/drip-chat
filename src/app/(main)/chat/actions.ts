@@ -256,13 +256,16 @@ export async function editMessage(
       || JSON.stringify(latest.meta) !== JSON.stringify(msg.meta) || (!msg.audio && latest.audio)) {
       return fail("다른 화면에서 답변이 바뀌었어요. 새로고침 후 다시 수정해 주세요.");
     }
+    if (latest.ttsJob && latest.ttsJob.until > Date.now()) {
+      return fail("음성을 만드는 중이에요. 완성된 뒤에 수정해 주세요.");
+    }
     const files = latest.audio && character && latest.content !== text
       ? audioAfterEdit(latest.audio, variants.length ? variants : [text], chatRoster(character.cast, character.name, reader),
         Boolean(activeStatusWindow(character.chatSettings?.statusWindow)))
       : null;
     if (files) await queueStorageDeletion(tx, files.dropped);
     await tx.update(messages).set({
-      content: text, variants, meta, ...(files && { audio: files.audio }), ...(latest.content !== text && { ttsJob: null }), editedAt: new Date(),
+      content: text, variants, meta, ...(files && { audio: files.audio }), editedAt: new Date(),
     }).where(target);
     await recordRoomEvent(tx, roomId, { type: "message_edit", messageId: id });
     return ok({ command });
@@ -338,7 +341,7 @@ export async function selectVariant(roomId: string, id: string, index: number): 
     if (!msg || msg.role !== "assistant") return fail("메시지를 찾을 수 없습니다");
     const content = msg.variants[index];
     if (content === undefined) return fail("잘못된 요청입니다");
-    await tx.update(messages).set({ content, ttsJob: null, meta: { ...msg.meta, layouts: selectLayout(msg.meta.layouts, msg.variants.length, index) } }).where(target);
+    await tx.update(messages).set({ content, meta: { ...msg.meta, layouts: selectLayout(msg.meta.layouts, msg.variants.length, index) } }).where(target);
     await recordRoomEvent(tx, roomId, { type: "variant_switch", messageId: id });
     return ok({ content });
   });
