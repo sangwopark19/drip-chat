@@ -1,7 +1,7 @@
 import { db } from "@/db";
 import { adminActions } from "@/db/schema";
 import { claimsCsv, entriesCsv, eventAdminData } from "@/lib/event-admin";
-import { EVENTS } from "@/lib/events";
+import { storedEvent } from "@/lib/event-store";
 import { getCurrentUser } from "@/lib/session";
 
 /*
@@ -15,7 +15,7 @@ export async function GET(req: Request, ctx: RouteContext<"/admin/events/[slug]/
   const current = await getCurrentUser();
   if (!current || current.role !== "admin") return Response.json({ error: "권한이 없어요" }, { status: 403 });
   const { slug } = await ctx.params;
-  const event = EVENTS.find((e) => e.slug === slug);
+  const event = (await storedEvent(slug))?.event;
   const url = new URL(req.url);
   const kind = url.searchParams.get("kind");
   if (!event || (kind !== "claims" && kind !== "entries")) return Response.json({ error: "찾을 수 없어요" }, { status: 404 });

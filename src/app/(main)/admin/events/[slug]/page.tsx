@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
-import { ChevronLeft, Download, ExternalLink, ImageOff } from "lucide-react";
+import { ChevronLeft, Download, ExternalLink, ImageOff, Pencil } from "lucide-react";
 import { EVENT_PHASE } from "@/components/admin/event-phase";
 import { formatDateTime, formatDay, num } from "@/components/admin/format";
 import {
@@ -22,7 +22,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { eventAdminData, type EventAdminData, type EventClaim, type EventEntry } from "@/lib/event-admin";
-import { EVENTS, eventPhase, type SiteEvent } from "@/lib/events";
+import { storedEvent } from "@/lib/event-store";
+import { eventPhase, type SiteEvent } from "@/lib/events";
+import { EventVisibilityButton } from "@/components/admin/event-visibility-button";
 import { param, pick } from "@/lib/queries/admin";
 import { requireAdmin } from "@/lib/session";
 
@@ -49,8 +51,9 @@ async function EventDetail({
   await requireAdmin();
   await connection();
   const { slug } = await params;
-  const event = EVENTS.find((e) => e.slug === slug);
-  if (!event) notFound();
+  const stored = await storedEvent(slug);
+  if (!stored) notFound();
+  const { event, hidden } = stored;
   const sp = await searchParams;
   const q = param(sp.q).toLowerCase();
   const fallback: Tab = event.contest ? "entries" : "claims";
@@ -76,7 +79,7 @@ async function EventDetail({
         title={event.title}
         description={
           <span className="flex flex-wrap items-center gap-1.5">
-            <Pill tone={phase.tone}>{phase.label}</Pill>
+            {hidden ? <Pill tone="warn">내림</Pill> : <Pill tone={phase.tone}>{phase.label}</Pill>}
             <span className="tabular-nums">
               {formatDay(event.startsAt)} ~ {formatDay(event.endsAt)}
             </span>
@@ -87,6 +90,12 @@ async function EventDetail({
         }
         action={
           <div className="flex flex-wrap gap-2">
+            <Button asChild size="sm" className="h-9 rounded-xl">
+              <Link href={`${path}/edit`}>
+                <Pencil /> 내용 고치기
+              </Link>
+            </Button>
+            <EventVisibilityButton slug={event.slug} hidden={hidden} />
             {event.reward && <CsvButton path={path} kind="claims" label="받은 사람 CSV" />}
             {event.contest && <CsvButton path={path} kind="entries" label="응모작 CSV" />}
           </div>

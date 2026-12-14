@@ -3,6 +3,7 @@ import { and, desc, eq, isNull, like, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { pointTransactions, user } from "@/db/schema";
 import { choiceFromDescription, findEvent, rewardDescription, rewardPhase, rewardsOf, type EventReward } from "@/lib/events";
+import { liveEvents } from "@/lib/event-store";
 import { mailEnabled } from "@/lib/mail";
 import { isSuspended } from "@/lib/moderation-options";
 import { notify } from "@/lib/notifications";
@@ -37,7 +38,7 @@ export async function rewardClaimCount(reward: EventReward) {
 }
 
 export async function claimEventReward(userId: string, slug: string, choice: string, now = new Date()): Promise<ClaimResult> {
-  const reward = findEvent(slug, now)?.reward;
+  const reward = findEvent(slug, now, await liveEvents())?.reward;
   if (!reward || !reward.choices.some((c) => c.value === choice)) return "invalid";
   if (rewardPhase(reward, now) !== "open") return "closed";
   const result = await db.transaction(async (tx): Promise<ClaimResult> => {
@@ -64,7 +65,7 @@ export async function claimEventReward(userId: string, slug: string, choice: str
 /** 관리자: 혜택마다 받은 계정 수, 고른 항목별 수, 최근 받은 사람 */
 export async function eventRewardReport(limit = 200) {
   return Promise.all(
-    rewardsOf().map(async ({ event, reward }) => {
+    rewardsOf(await liveEvents()).map(async ({ event, reward }) => {
       const rows = await db
         .select({ userId: pointTransactions.userId, name: user.name, description: pointTransactions.description, at: pointTransactions.createdAt })
         .from(pointTransactions)

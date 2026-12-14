@@ -2011,3 +2011,30 @@ export type Notice = typeof notices.$inferSelect;
 export type Notification = typeof notifications.$inferSelect;
 export type Post = typeof posts.$inferSelect;
 export type ImageGeneration = typeof imageGenerations.$inferSelect;
+
+/**
+ * 관리자가 고친 이벤트(lib/event-store.ts). data는 lib/events.ts의 SiteEvent를 JSON으로(시각은 ISO 문자열).
+ * 행이 없는 이벤트는 코드의 EVENTS를 그대로 쓴다. 주소(slug)는 바꾸지 않는다.
+ */
+export const siteEvents = pgTable("site_events", {
+  slug: text("slug").primaryKey(),
+  data: jsonb("data").notNull(),
+  /** 바로 내리기. 켜면 목록과 페이지에서 사라지고 받기도 막힌다 */
+  hidden: boolean("hidden").notNull().default(false),
+  updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+}).enableRLS();
+
+/** 저장할 때마다 남기는 판. 관리 화면에서 예전 판으로 되돌린다 */
+export const siteEventRevisions = pgTable(
+  "site_event_revisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    slug: text("slug").notNull(),
+    data: jsonb("data").notNull(),
+    editorId: text("editor_id").references(() => user.id, { onDelete: "set null" }),
+    note: text("note").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [index("site_event_revisions_slug_idx").on(t.slug, t.createdAt)],
+).enableRLS();

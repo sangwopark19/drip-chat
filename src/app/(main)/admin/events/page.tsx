@@ -4,9 +4,12 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { EVENT_PHASE } from "@/components/admin/event-phase";
 import { formatDay, num } from "@/components/admin/format";
+import { Plus } from "lucide-react";
 import { AdminHeader, AdminSkeleton, Pill } from "@/components/admin/ui";
+import { Button } from "@/components/ui/button";
 import { eventAdminData } from "@/lib/event-admin";
-import { EVENTS, eventPhase } from "@/lib/events";
+import { storedEvents } from "@/lib/event-store";
+import { eventPhase } from "@/lib/events";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "이벤트" };
@@ -17,7 +20,14 @@ export default function AdminEventsPage() {
     <>
       <AdminHeader
         title="이벤트"
-        description="이벤트별로 혜택 받은 사람과 공모전 응모작을 보고, 명단을 내려받아요. 회수나 정지는 이름을 눌러 사용자 화면에서 해요."
+        description="이벤트를 만들고 고치며, 혜택 받은 사람과 공모전 응모작을 보고 명단을 내려받아요. 회수나 정지는 이름을 눌러 사용자 화면에서 해요."
+        action={
+          <Button asChild className="h-9 rounded-xl px-3.5">
+            <Link href="/admin/events/new">
+              <Plus /> 새 이벤트
+            </Link>
+          </Button>
+        }
       />
       <Suspense fallback={<AdminSkeleton rows={2} />}>
         <EventCards />
@@ -30,10 +40,10 @@ async function EventCards() {
   await requireAdmin();
   await connection();
   const now = new Date();
-  const rows = await Promise.all(EVENTS.map(async (event) => ({ event, data: await eventAdminData(event) })));
+  const rows = await Promise.all((await storedEvents()).map(async (s) => ({ ...s, data: await eventAdminData(s.event) })));
   return (
     <ul className="grid gap-3 sm:grid-cols-2">
-      {rows.map(({ event, data }) => {
+      {rows.map(({ event, data, hidden }) => {
         const phase = EVENT_PHASE[eventPhase(event, now)];
         const s = data.summary;
         return (
@@ -46,7 +56,7 @@ async function EventCards() {
               <img src={event.image.src} alt="" className="aspect-video w-28 shrink-0 rounded-lg object-cover" />
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <Pill tone={phase.tone}>{phase.label}</Pill>
+                  {hidden ? <Pill tone="warn">내림</Pill> : <Pill tone={phase.tone}>{phase.label}</Pill>}
                   <Pill>{event.audience}</Pill>
                 </div>
                 <p className="truncate font-semibold">{event.title}</p>

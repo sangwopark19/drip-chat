@@ -5,6 +5,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { CARD } from "@/components/home/home-sections";
 import { Skeleton } from "@/components/ui/skeleton";
+import { liveEvents } from "@/lib/event-store";
 import { listedEvents, type EventPhase } from "@/lib/events";
 import { cn } from "@/lib/utils";
 
@@ -31,7 +32,7 @@ const PHASE_LABEL: Record<EventPhase, string> = { open: "진행 중", upcoming: 
 async function EventList() {
   // 기간 판정은 요청 시각으로 한다.
   await connection();
-  const items = listedEvents(new Date());
+  const items = listedEvents(new Date(), await liveEvents());
   if (items.length === 0) {
     return <p className="rounded-2xl bg-muted/50 p-6 text-center text-sm text-muted-foreground">지금 열린 이벤트가 없어요.</p>;
   }

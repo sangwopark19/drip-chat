@@ -376,7 +376,8 @@ export function validateEvent(e: SiteEvent): string[] {
   for (const a of e.actions) {
     if (a.until && (at(a.until) < at(e.startsAt) || at(a.until) > at(e.endsAt))) errors.push(`${e.slug}: 버튼 '${a.label}'의 끝이 이벤트 기간 밖이다`);
   }
-  if (!e.image.src.startsWith(R.imageDir)) errors.push(`${e.slug}: 그림은 public${R.imageDir} 아래에 둔다`);
+  // 코드에 둔 그림(public/images/events/)이나 관리 화면에서 올린 그림(/files/)만 쓴다.
+  if (!e.image.src.startsWith(R.imageDir) && !e.image.src.startsWith("/files/")) errors.push(`${e.slug}: 그림은 관리 화면에서 올리거나 public${R.imageDir} 아래에 둔다`);
   if (e.image.width < R.imageMinWidth) errors.push(`${e.slug}: 그림 가로가 ${R.imageMinWidth}보다 작다`);
   if (Math.abs(e.image.width / e.image.height - R.imageRatio) > 0.01) errors.push(`${e.slug}: 그림 비율이 16:9가 아니다`);
   if (!e.image.alt.trim()) errors.push(`${e.slug}: 그림 설명(alt)이 비었다`);
