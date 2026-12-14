@@ -6,11 +6,8 @@ import Link from "next/link";
 import { Check, ChevronDown, MessageCircle, Plus, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { startChat } from "@/app/(main)/chat/actions";
-import type { StartingScenario } from "@/db/schema";
-import { MessageBody } from "@/components/chat/message-body";
-import { SituationBody } from "@/components/chat/situation-body";
-import { fillPlaceholders } from "@/lib/chat-format";
-import { NO_BODY_IMAGES } from "@/lib/chat-markdown";
+import { ReplySegments } from "@/components/chat/reply-segments";
+import type { publicScene } from "@/lib/opening-scene";
 import { cn } from "@/lib/utils";
 
 /*
@@ -253,7 +250,7 @@ export function StartActions({
 const SCENE_COLLAPSED = "max-h-[18rem]";
 
 /** 고른 시작 설정의 첫 장면 전체 (날짜·장소, 첫 상황, 첫 대사, 플레이 가이드). 길면 접어 두고 「전체 보기」로 펼친다 */
-export function ScenarioScene({ scenarios, names }: { scenarios: StartingScenario[]; names: { user: string; char: string } }) {
+export function ScenarioScene({ scenarios }: { scenarios: ReturnType<typeof publicScene>[] }) {
   const { index } = useStart();
   const scenario = scenarios[index];
   const bodyId = useId();
@@ -272,8 +269,7 @@ export function ScenarioScene({ scenarios, names }: { scenarios: StartingScenari
   }, [index]);
 
   if (!scenario) return null;
-  const fill = (t: string) => fillPlaceholders(t, names);
-  const meta = [scenario.date, scenario.location].filter(Boolean).map(fill).join(" · ");
+  const resolveSpeaker = (name: string) => scenario.faces.find((face) => face.name === name) ?? null;
   const collapsed = !open;
   return (
     <section className="flex flex-col gap-3" aria-label="첫 장면">
@@ -283,10 +279,14 @@ export function ScenarioScene({ scenarios, names }: { scenarios: StartingScenari
       </h2>
       <div className="relative rounded-2xl border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]">
         <div id={bodyId} ref={ref} className={cn("flex flex-col gap-3 p-4 text-sm lg:p-5", collapsed && cn(SCENE_COLLAPSED, "overflow-hidden"))}>
-          {meta && <p className="text-xs text-muted-foreground">{meta}</p>}
-          {scenario.situation && <SituationBody text={fill(scenario.situation)} images={NO_BODY_IMAGES} className="leading-relaxed" />}
-          {scenario.firstMessage && <MessageBody text={fill(scenario.firstMessage)} images={NO_BODY_IMAGES} className="leading-relaxed" />}
-          {scenario.playGuide && <p className="whitespace-pre-wrap break-words rounded-xl bg-muted/60 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">💡 {fill(scenario.playGuide)}</p>}
+          {scenario.meta && <p className="text-xs text-muted-foreground">{scenario.meta}</p>}
+          {scenario.situation.length > 0 && (
+            <ReplySegments source="situation" segments={scenario.situation} character={scenario.first} resolveSpeaker={resolveSpeaker} textClassName="leading-relaxed" />
+          )}
+          {scenario.opening.length > 0 && (
+            <ReplySegments source="opening" segments={scenario.opening} character={scenario.first} resolveSpeaker={resolveSpeaker} textClassName="leading-relaxed" />
+          )}
+          {scenario.playGuide && <p className="whitespace-pre-wrap break-words rounded-xl bg-muted/60 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">💡 {scenario.playGuide}</p>}
         </div>
         {collapsed && overflows && (
           <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-16 rounded-b-2xl bg-gradient-to-t from-card to-transparent" />

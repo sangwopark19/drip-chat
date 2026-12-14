@@ -40,7 +40,7 @@ export async function settleReplyCharge(
     text: string;
     /** 화면이 쓰는 본문 이미지 설정 (글자 수를 화면과 같게 센다) */
     images?: BodyImages;
-    /** 인물 카드가 있는 작품: 대사 앞 화자 표시(@이름@)를 글자 수에서 뺀다 */
+    /** 대사 앞 화자 표시(@이름@)를 글자 수에서 뺀다 */
     speakerMarkers?: boolean;
     /** 고정 상태창을 켠 작품이면 다 쓴 상태창 태그를 본문 글자 수에서 뺀다 */
     statusWindow?: boolean;

@@ -60,7 +60,7 @@ export async function POST(req: Request) {
   const statusWindow = Boolean(activeStatusWindow(character.chatSettings?.statusWindow));
   const body = parseAssistantText(msg.content, { statusWindow }).body;
   // 인물 카드가 있는 작품은 대사 앞 화자 표시(@이름@)를 읽지 않는다.
-  const text = extractDialogue(character.cast.length ? stripSpeakerMarkers(body, speakerRoster(character.cast, character.name)) : body).slice(0, 4000);
+  const text = extractDialogue(stripSpeakerMarkers(body, speakerRoster(character.cast, character.name))).slice(0, 4000);
   if (!text) return errorResponse(400, "읽을 대사가 없어요");
 
   const [ttsModel, female, male] = await Promise.all([getSetting("ttsModel"), getSetting("ttsVoiceFemale"), getSetting("ttsVoiceMale")]);

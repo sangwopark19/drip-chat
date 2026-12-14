@@ -15,7 +15,7 @@ import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { checkBadges } from "@/lib/badges";
 import { commandRefOf, creatorCommands, parseCommand } from "@/lib/chat-commands";
 import { ownImages } from "@/lib/cast-assets";
-import { speakerRoster } from "@/lib/cast-format";
+import { chatRoster } from "@/lib/cast-format";
 import { findEmotionImage, parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES, shownAssetIds } from "@/lib/chat-markdown";
 import { countsTowardStats } from "@/lib/discover";
@@ -318,9 +318,9 @@ export async function POST(req: Request) {
       usage: usageWithoutStatusWindow(end.usage, text, model.id, statusWindow),
       text,
       images: bodyImages,
-      speakerMarkers: character.cast.length > 0,
+      speakerMarkers: true,
       statusWindow: statusWindowOn,
-      speakerRoster: speakerRoster(character.cast, character.name),
+      speakerRoster: chatRoster(character.cast, character.name, names.user),
       truncated: end.truncated,
       prepaid: { total: price.total, spent },
       bonusOnly: character.nonCommercial,
@@ -443,7 +443,7 @@ export async function POST(req: Request) {
     if (!outcome.saved) return;
     try {
       const [fresh] = await db.select().from(chatRooms).where(eq(chatRooms.id, room.id));
-      // 인물 카드가 있으면 답변의 화자 표시를 이름으로 바꿔 요약한다 (누가 한 말인지 남게).
+      // 답변의 화자 표시를 이름으로 바꿔 요약한다 (누가 한 말인지 남게).
       const memoryNames = { ...names, cast: character.cast };
       if (fresh) await refreshMemoryBook(fresh, memoryNames);
       if (memoryChunks > 0) await buildMemoryChunks(room.id, memoryNames);

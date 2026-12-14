@@ -13,7 +13,7 @@ import { castFaceImage } from "@/lib/cast-assets";
  * - @이름@ 은 본문에 거의 나오지 않는 글자 한 쌍이라 대사 바로 앞에 쓰면 이름 목록 없이도 읽히고(조연 포함), 줄 앞이든 지문 뒤든
  *   같은 규칙으로 읽으며, 대사마다 붙여도 두세 토큰이다. 제니트 다인캐 작품이 쓰는 표기와 같아 옮겨 오는 제작자가 프롬프트를 고치지 않아도 된다.
  *   본문의 다른 골뱅이(@아이디, 메일 주소)와 헷갈리지 않게 읽는 조건은 marksIn에 적었다.
- * 표시가 없는 글은 화자 없는 조각으로 돌려주므로, 표시를 쓰지 않는 작품·소설 모드는 지금처럼 보인다.
+ * 표시가 없는 글은 화자 없는 조각으로 돌려준다. AI 답변과 제작자가 쓴 첫 대사는 기본 화자 규칙이 다르다.
  */
 
 type Named = Pick<CastMember, "name" | "aliases">;
@@ -131,6 +131,13 @@ const FENCE_RE = /^\s*(```|~~~)/;
  */
 export type SpeakerRoster = readonly { name: string; aliases?: readonly string[] }[];
 
+const PLAYER_NAMES = ["이용자", "사용자", "유저", "user"];
+
+/** 대화방의 명단은 인물 카드가 없어도 캐릭터·페르소나·고정 이용자 표식을 포함한다. */
+export function chatRoster(cast: SpeakerRoster | null | undefined, mainName: string, userName: string): SpeakerRoster {
+  return [...speakerRoster(cast, mainName), { name: userName, aliases: PLAYER_NAMES }];
+}
+
 /** 작품의 화자 명단: 인물 카드와 캐릭터 본인 */
 export function speakerRoster(cast: SpeakerRoster | null | undefined, mainName?: string | null): SpeakerRoster {
   return [...(cast ?? []), ...(mainName?.trim() ? [{ name: mainName }] : [])];
@@ -179,7 +186,7 @@ export function speakerMarker(name: string) {
 }
 
 export type SpeakerSegment = {
-  /** 이 조각을 말한 인물 이름(모델이 쓴 그대로). 표시가 없는 글이면 없다 → 화면은 지금처럼 캐릭터 본인의 말풍선으로 그린다 */
+  /** 이 조각을 말한 인물 이름(모델이 쓴 그대로). 표시가 없는 글이면 없다 */
   speaker?: string;
   /** 화자 표시를 뺀 글 */
   text: string;
@@ -265,7 +272,7 @@ export function stripSpeakerMarkers(text: string, roster?: SpeakerRoster | null)
   return lines.join("\n");
 }
 
-const QUOTE_RE = /["“]/;
+const QUOTE_RE = /["“「『]/;
 
 /**
  * 글의 대사에 화자 표시를 붙인다 (시작 설정의 '첫 대사 화자').
@@ -282,10 +289,22 @@ export function withSpeaker(text: string, name: string, roster?: SpeakerRoster |
     if (first < 0 || marksIn(lines[first], known).length) return text;
     return lines.map((line, i) => (i === first ? `${marker} ${line.trimStart()}` : line)).join("\n");
   }
+  let pending = false;
+  let fenced = false;
   return lines
     .map((line) => {
+      if (FENCE_RE.test(line)) {
+        fenced = !fenced;
+        pending = false;
+        return line;
+      }
+      if (fenced || !line.trim()) return line;
+      const previous = pending;
+      const marks = marksIn(line, known);
+      const last = marks.at(-1);
+      pending = !!last && !line.slice(last.end).trim();
       const at = line.search(QUOTE_RE);
-      if (at < 0 || marksIn(line, known).length) return line;
+      if (previous || at < 0 || marks.length) return line;
       return `${line.slice(0, at)}${marker} ${line.slice(at)}`;
     })
     .join("\n");
@@ -440,14 +459,16 @@ export function speakerTranscript(
 
 /**
  * 인물 카드가 있는 작품의 답변 글을 모델·요약에 넘길 글로: 화자 표시를 `공식 이름: ` 으로 바꾼다.
- * 인물 카드가 없는 작품(빈 명단)은 글을 그대로 돌려준다.
+ * 카드가 없는 작품도 대화방 이름이 있으면 화자 표시를 처리한다.
  */
 export function castNamedText(text: string, cast: readonly Named[] | null | undefined, mainName?: string | null) {
-  if (!cast?.length) return text;
-  return speakerMarkersToNames(text, (name) => findCastMember(cast, name)?.name ?? name.trim(), speakerRoster(cast, mainName));
+  if (!cast?.length && !mainName) return text;
+  return speakerMarkersToNames(text, (name) => findCastMember(cast ?? [], name)?.name ?? name.trim(), chatRoster(cast, mainName ?? "", ""));
 }
 
 export type ResolvedSpeaker = {
+  /** AI가 대신 쓴 이용자 몫. 실제 이용자 메시지와 구분하며 캐릭터 얼굴을 붙이지 않는다. */
+  player?: boolean;
   /** 화면에 보일 이름. 카드가 있는 인물은 별명으로 불려도 늘 공식 이름이다 */
   name: string;
   /** 인물 카드 ID (카드에 없는 조연·캐릭터 본인은 없다) */
@@ -474,12 +495,17 @@ export function resolveCastSpeaker(speaker: string, cast: SpeakerCast, images: S
  * 대화 화면의 화자 찾기: 캐릭터 본인 이름이면 null(본인 말풍선: 감정 얼굴), 인물 카드면 그 인물, 명단에 없는 조연은 이름만.
  * 같은 이름을 여러 번 찾으므로 결과를 기억한다.
  */
-export function speakerResolver(input: { mainName: string; cast: SpeakerCast; images: SpeakerImages }) {
+export function speakerResolver(input: { mainName: string; cast: SpeakerCast; images: SpeakerImages; userName?: string }) {
   const main = castKey(input.mainName);
   const memo = new Map<string, ResolvedSpeaker | null>();
   return (speaker: string): ResolvedSpeaker | null => {
     const key = castKey(speaker);
-    if (!memo.has(key)) memo.set(key, !key || key === main ? null : resolveCastSpeaker(speaker, input.cast, input.images));
+    if (!memo.has(key)) {
+      const player = input.userName && (key === castKey(input.userName) || PLAYER_NAMES.includes(key));
+      // 동명이면 캐릭터 얼굴로 단정하지 않는다. 고정 표식은 페르소나 이름이 바뀐 뒤에도 읽힌다.
+      if (player) memo.set(key, { player: true, name: "이용자 역" });
+      else memo.set(key, !key || key === main ? null : resolveCastSpeaker(speaker, input.cast, input.images));
+    }
     return memo.get(key)!;
   };
 }

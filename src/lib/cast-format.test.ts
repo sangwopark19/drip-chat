@@ -191,6 +191,7 @@ describe("화자 표시(@이름@)", () => {
     assert.equal(withSpeaker('@서윤@ "먼저 왔네."\n"그러게."', "민재"), '@서윤@ "먼저 왔네."\n@민재@ "그러게."');
     assert.equal(withSpeaker("서버 패치 하느라 좀 늦었습니다.", "민재"), "@민재@ 서버 패치 하느라 좀 늦었습니다.");
     assert.equal(withSpeaker("", "민재"), "");
+    assert.equal(withSpeaker('@서윤@\n\n"어서 와."\n「앉아.」', "민재"), '@서윤@\n\n"어서 와."\n@민재@ 「앉아.」');
     // 붙인 표시는 다시 붙이지 않는다 (붙이는 이름은 늘 명단에 있는 것으로 본다).
     const once = withSpeaker("서버 패치 하느라 좀 늦었습니다.", "민재");
     assert.equal(withSpeaker(once, "민재"), once);

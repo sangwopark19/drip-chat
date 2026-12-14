@@ -12,7 +12,7 @@ import { stripStatusWindow } from "@/lib/status-window";
  *
  * 첫 줄의 status 태그는 상단 상태바·감정 이미지에 쓰고 본문에서는 숨긴다.
  * 캐릭터가 사진을 보여 주는 장면이면 photo="사진 내용" 속성이 붙고, 답변에 '사진 보기' 버튼이 뜬다.
- * 인물 카드가 있는 작품은 cast="민재,서윤"(지금 장면에 있는 인물)이 붙고, 대사 앞에 @이름@ 화자 표시가 온다(lib/cast-format.ts).
+ * 인물 카드가 있는 작품은 cast="민재,서윤"(지금 장면에 있는 인물)이 붙는다. 모든 채팅 대사 앞에 @이름@ 화자 표시가 올 수 있다(lib/cast-format.ts).
  */
 
 const STATUS_RE = /^\s*<status\b([^>]*?)\/?>[ \t]*\r?\n?/i;
@@ -89,7 +89,7 @@ function splitAssistantText(raw: string, options: AssistantTextOptions): { meta:
  * 상태 태그·생각·장면 이미지 자리를 빼고, 본문은 화면과 같은 규칙(plainText)으로 읽어 줄 어디에 있든 이미지(img:코드·![](주소))와
  * 마크다운 기호·링크 주소는 세지 않는다. images는 화면이 쓰는 본문 이미지 설정이다.
  * statusWindow: 상태창을 켠 작품이면 다 쓴 상태창 태그를 뺀다 (형식이 깨진 태그 줄은 본문으로 센다).
- * speakerMarkers: 인물 카드가 있는 작품은 대사 앞 화자 표시(@이름@)도 세지 않는다 (화면이 이름표로 바꿔 보여 주는 표시다).
+ * speakerMarkers: 대사 앞 화자 표시(@이름@)도 세지 않는다 (화면이 이름표로 바꿔 보여 주는 표시다).
  * speakerRoster: 그 작품의 화자 명단(인물 카드·캐릭터 본인). 화면과 같은 규칙으로 표시를 읽는다.
  * 셋째 인자는 상태창 여부(boolean)만 넘겨도 되고, 함께 넘길 때는 객체로 넘긴다.
  */

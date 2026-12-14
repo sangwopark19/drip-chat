@@ -35,7 +35,7 @@ import {
 } from "@/app/(main)/chat/actions";
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
-import { speakerResolver, speakerRoster, speakerTranscript } from "@/lib/cast-format";
+import { chatRoster, speakerResolver, speakerTranscript } from "@/lib/cast-format";
 import { inputWithCommand } from "@/lib/chat-commands";
 import { fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
@@ -244,29 +244,21 @@ export function ChatView(props: ChatViewProps) {
     [showImages, character.images, props.imagePrefixes, imagesEnabled, multiImage],
   );
 
-  // 인물 카드가 있는 작품: 말풍선마다 화자 표시를 읽어 이름·얼굴을 붙인다 (본인 이름이면 본인 말풍선, 명단에 없는 조연은 이름만).
-  // 얼굴은 이 방에서 볼 수 있는 에셋(잠긴 비공개 에셋 제외)만 쓴다. 인물 카드가 없는 작품은 넘기지 않아 화면이 이전과 같다.
+  // 잠긴 비공개 에셋은 제외한 얼굴만 사용한다. 사칭 설정을 바꿔도 지난 답변은 같은 기준으로 읽는다.
   const resolveSpeaker = useMemo(
-    () => (character.cast.length ? speakerResolver({ mainName: character.name, cast: character.cast, images: character.images }) : undefined),
-    [character.cast, character.name, character.images],
+    () => speakerResolver({ mainName: character.name, userName: props.persona.name, cast: character.cast, images: character.images }),
+    [character.cast, character.name, character.images, props.persona.name],
   );
-  // 화자 표시를 읽을 명단 (인물 카드의 이름·별명과 캐릭터 본인). 말풍선·복사·대화 저장이 같은 명단으로 읽는다.
-  const roster = useMemo(() => speakerRoster(character.cast, character.name), [character.cast, character.name]);
+  const roster = useMemo(() => chatRoster(character.cast, character.name, props.persona.name), [character.cast, character.name, props.persona.name]);
   // 첫 대사: 시작 설정이 첫 대사 화자를 정했으면 표시 없는 대사는 그 인물이고, 본인 이름 표시는 본인 얼굴로 그린다.
   const openingSpeaker = props.opening.speaker;
   const openingResolve = useMemo(() => {
-    if (!resolveSpeaker || !openingSpeaker) return resolveSpeaker;
+    if (!openingSpeaker) return resolveSpeaker;
     const main = { name: character.name, imageUrl: character.images[0]?.url };
     return (name: string) => resolveSpeaker(name) ?? main;
   }, [resolveSpeaker, openingSpeaker, character.name, character.images]);
-  /**
-   * 대화 저장의 캐릭터 쪽 메시지 한 덩어리: 화자 표시가 있으면 조각마다 `이름: 대사`(메시지 앞에 이름을 다시 붙이지 않는다),
-   * 없으면 `기본 이름: 본문`. 인물 카드가 없는 작품은 이전과 같다.
-   */
   const transcriptOf = (text: string, fallbackName: string) =>
-    resolveSpeaker
-      ? speakerTranscript(text, fallbackName, (name) => resolveSpeaker(name)?.name ?? character.name, roster)
-      : `${fallbackName}: ${text}`;
+    speakerTranscript(text, fallbackName, (name) => resolveSpeaker(name)?.name ?? character.name, roster);
 
   // ── 채팅방 설정 (낙관적 반영 → 서버 저장, 실패하면 되돌린다) ──────────
   const patchRoom = useCallback((patch: Partial<RoomState>, opts?: { local?: boolean }) => {
@@ -1062,12 +1054,12 @@ export function ChatView(props: ChatViewProps) {
     if (!messages.length) return void toast.message("아직 저장할 대화가 없어요");
     const userName = props.persona.name || "나";
     const lines = [`${character.name}${room.title ? ` · ${room.title}` : ""}`, `저장한 날: ${new Date().toLocaleString("ko-KR")}`, ""];
-    if (props.opening.situation) lines.push(`[시작 상황]\n${props.opening.situation}`, "");
+    if (props.opening.situation) lines.push(`[시작 상황]\n${transcriptOf(props.opening.situation, "지문")}`, "");
     if (props.opening.firstMessage) lines.push(transcriptOf(props.opening.firstMessage, props.opening.speaker?.name ?? character.name), "");
     for (const m of messages) {
       const t = textOf(m);
       lines.push(
-        m.role === "user" ? `${userName}: ${t}` : transcriptOf(parseAssistantText(t, { statusWindow: statusWindowOn, names }).body, character.name),
+        m.role === "user" ? `${userName}: ${t}` : transcriptOf(parseAssistantText(t, { statusWindow: statusWindowOn, names }).body, "AI"),
         "",
       );
     }
@@ -1218,7 +1210,17 @@ export function ChatView(props: ChatViewProps) {
                 <p className="text-center text-[11px] text-muted-foreground">다른 대화방에서 분기한 대화예요.</p>
               )}
               {props.opening.playGuide && <PlayGuide text={props.opening.playGuide} />}
-              {props.opening.situation && <OpeningSituation text={props.opening.situation} textSize={textSize} images={bodyImages} />}
+              {props.opening.situation && (
+                <OpeningSituation
+                  text={props.opening.situation}
+                  textSize={textSize}
+                  images={bodyImages}
+                  character={{ name: character.name, imageUrl: avatar }}
+                  speakers={roster}
+                  resolveSpeaker={resolveSpeaker}
+                  storyMode={storyMode}
+                />
+              )}
               {props.opening.firstMessage && (
                 <OpeningReply
                   text={props.opening.firstMessage}
@@ -1595,14 +1597,14 @@ const WIDE_TEXT_SIZE_CLASS: Record<TextSize, string> = {
  * 첫 상황: 대화 앞의 장면 설명. 말풍선·지문과 섞이지 않게 가운데 명조로, 위아래에 짧은 선을 둔다.
  * 길면(여러 문단) 가운데 정렬이 읽기 어려워 왼쪽 정렬로 둔다.
  */
-function OpeningSituation({ text, textSize, images }: { text: string; textSize: string; images: Parameters<typeof SituationBody>[0]["images"] }) {
+function OpeningSituation({ text, textSize, ...props }: Parameters<typeof SituationBody>[0] & { textSize: string }) {
   const long = text.length > 160 || text.trim().split("\n").length > 3;
   return (
     <div className="flex flex-col items-center gap-3 py-1">
       <span aria-hidden className="h-px w-10 bg-border" />
       <SituationBody
         text={text}
-        images={images}
+        {...props}
         className={cn(textSize, "font-serif not-italic text-foreground/80 [text-wrap:pretty]", long ? "w-full text-left" : "text-center")}
       />
       <span aria-hidden className="h-px w-10 bg-border" />
