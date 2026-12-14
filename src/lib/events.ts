@@ -270,7 +270,7 @@ export const EVENTS: readonly SiteEvent[] = [
     image: { src: "/images/events/christmas-gift.jpg", alt: "아른이 준비한 크리스마스 선물, 충전 2배 쿠폰", width: 1200, height: 675 },
     listedFrom: kst("2026-12-14T00:00:00"),
     startsAt: kst("2026-12-14T00:00:00"),
-    endsAt: kst("2027-01-03T23:59:59"),
+    endsAt: kst("2027-01-03T23:59:59.999"),
     periodLabel: "12월 14일(월) ~ 1월 3일(일)",
     blocks: [
       {
@@ -292,7 +292,7 @@ export const EVENTS: readonly SiteEvent[] = [
       },
     ],
     actions: [
-      { href: "/store?tab=rewards", label: "쿠폰 등록하러 가기", primary: true, until: kst("2027-01-03T23:59:59") },
+      { href: "/store?coupon=AREUNXMAS", label: "쿠폰 등록하러 가기", primary: true, until: kst("2027-01-03T23:59:59.999") },
       { href: `/tags/${encodeURIComponent(CHRISTMAS_TAG)}`, label: "크리스마스 기획전 보기" },
     ],
   },
