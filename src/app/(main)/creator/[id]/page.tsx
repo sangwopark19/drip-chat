@@ -7,6 +7,7 @@ import { CreatorHeader, CreatorHeaderSkeleton } from "@/components/creator/creat
 import { FeaturedWork, FeaturedWorkSkeleton } from "@/components/creator/featured-work";
 import { LinkTabs } from "@/components/creator/link-tabs";
 import { UnblockButton } from "@/components/creator/unblock-button";
+import { CARD } from "@/components/home/home-sections";
 import { PostCard } from "@/components/posts/post-card";
 import { PostComposer } from "@/components/posts/post-composer";
 import { CoverGrid } from "@/components/discover/tab-board";
@@ -54,8 +55,10 @@ async function Creator({
     return (
       <>
         <CreatorHeader creator={profile} relation={relation} />
-        <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed p-10 text-center">
-          <Ban className="size-8 text-muted-foreground" />
+        <div className={cn("flex flex-col items-center gap-3 rounded-3xl p-10 text-center", CARD)}>
+          <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
+            <Ban aria-hidden className="size-6" />
+          </span>
           <p className="font-semibold">차단한 사용자예요</p>
           <p className="text-sm text-muted-foreground">차단을 해제하면 이 사용자의 캐릭터와 게시글을 다시 볼 수 있어요.</p>
           <UnblockButton kind="user" id={id} />
@@ -88,7 +91,7 @@ async function Creator({
 
         {tab === "characters" ? (
           !featured ? (
-            <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">아직 공개된 캐릭터가 없어요.</p>
+            <p className={cn("rounded-3xl p-10 text-center text-sm text-muted-foreground", CARD)}>아직 공개된 캐릭터가 없어요.</p>
           ) : (
             <div className="flex flex-col gap-8 pt-2 lg:gap-10">
               <FeaturedWork c={featured} />
@@ -96,12 +99,12 @@ async function Creator({
             </div>
           )
         ) : relation.blockedMe ? (
-          <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">이 사용자의 게시글을 볼 수 없어요.</p>
+          <p className={cn("rounded-3xl p-10 text-center text-sm text-muted-foreground", CARD)}>이 사용자의 게시글을 볼 수 없어요.</p>
         ) : (
           <div className="mx-auto flex w-full max-w-2xl flex-col gap-3">
             {relation.isSelf && viewer && <PostComposer adultVerified={viewer.adultVerified} adultOption={adultVisible} />}
             {posts.length === 0 ? (
-              <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">
+              <p className={cn("rounded-3xl p-10 text-center text-sm text-muted-foreground", CARD)}>
                 {relation.isSelf ? "첫 게시글로 팔로워에게 인사를 건네 보세요." : "아직 올린 게시글이 없어요."}
               </p>
             ) : (

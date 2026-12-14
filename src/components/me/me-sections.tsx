@@ -228,7 +228,7 @@ export function PersonaChips({ personas }: { personas: { id: string; name: strin
             )}
           >
             <span className="truncate">{p.name}</span>
-            {p.isDefault && <span className="shrink-0 rounded bg-primary px-1 text-[10px] font-bold leading-4 text-white">기본</span>}
+            {p.isDefault && <span className="shrink-0 rounded bg-primary px-1 text-[10px] font-bold leading-4 text-primary-foreground">기본</span>}
           </Link>
         ))}
         <Link

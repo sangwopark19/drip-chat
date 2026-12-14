@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { CharacterCard, CharacterCardSkeleton } from "@/components/character/character-card";
+import { CARD } from "@/components/home/home-sections";
 import type { CharacterCardData } from "@/lib/queries/characters";
+import { cn } from "@/lib/utils";
 
 export function CharacterGrid({
   items,
@@ -39,8 +41,8 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-border/70 px-6 py-14 text-center">
-      {icon && <div className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">{icon}</div>}
+    <div className={cn("flex flex-col items-center gap-3 rounded-3xl px-6 py-14 text-center", CARD)}>
+      {icon && <div className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">{icon}</div>}
       <div className="flex flex-col gap-1">
         <p className="font-semibold">{title}</p>
         {description && <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>}

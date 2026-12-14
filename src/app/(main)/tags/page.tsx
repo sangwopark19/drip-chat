@@ -6,6 +6,7 @@ import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { FilterChips } from "@/components/discover/filter-chips";
 import { SearchSection } from "@/components/discover/search-section";
 import { CoverGrid, TabHeader } from "@/components/discover/tab-board";
+import { CARD } from "@/components/home/home-sections";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MAX_SELECTED_TAGS, parseSelectedTags, tagsHref } from "@/lib/discover";
 import { homeSerif } from "@/lib/fonts";
@@ -17,7 +18,7 @@ export const metadata: Metadata = { title: "태그" };
 
 /*
  * 태그로 찾기. 탐색 탭 머리 아래에 대표 태그 → (고른 태그와 결과) → 인기 태그 순서로 두고,
- * 묶음 제목은 검색 화면처럼 명조(SearchSection), 결과는 탐색 탭의 표지 격자를 쓴다.
+ * 묶음 제목은 검색·홈 화면처럼 고딕(SearchSection), 결과는 탐색 탭의 표지 격자를 쓴다.
  * 태그 조합 주소(/tags?selected=…)로 가는 링크에는 모두 rel="nofollow"를 단다 (lib/discover.ts tagsHref, app/robots.ts).
  */
 
@@ -75,7 +76,7 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
       {items && (
         <section className="flex flex-col gap-4 lg:gap-5">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="mr-1 font-serif text-lg font-bold tracking-tight lg:text-xl">선택한 태그</h2>
+            <h2 className="mr-1 text-base font-bold tracking-tight lg:text-xl">선택한 태그</h2>
             {selected.map((t) => (
               <Link
                 key={t}
@@ -110,7 +111,7 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
           {items.length ? (
             <CoverGrid items={items} />
           ) : (
-            <p className="rounded-2xl border border-dashed border-border/70 px-6 py-14 text-center text-sm text-muted-foreground">
+            <p className={cn("rounded-3xl px-6 py-14 text-center text-sm text-muted-foreground", CARD)}>
               고른 태그를 모두 가진 캐릭터가 없어요. 태그를 하나씩 빼 보세요.
             </p>
           )}
