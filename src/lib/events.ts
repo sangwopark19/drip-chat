@@ -67,7 +67,7 @@ export type SiteEvent = {
 
 /**
  * 공모전 부문. 캐릭터를 처음 전체 공개한 때(publishedAt)로 나눈다.
- * 해시태그를 단 때는 기록되지 않아 '이야기 더하기' 마감(entryUntil)은 사람이 확인한다.
+ * 마감은 태그와 부문 조건을 갖춰 공개 등록한 시각으로 판정한다.
  */
 export type ContestDivision = {
   value: string;
@@ -80,12 +80,23 @@ export type ContestDivision = {
   entryUntil: Date;
   /** 아른 온리(단독 공개)를 켜야 한다 */
   exclusiveOnly?: boolean;
+  minScenarios?: number;
+  boostDays?: number;
 };
 
-export type EventContest = { tag: string; divisions: readonly ContestDivision[] };
+export type EventContest = {
+  tag: string;
+  divisions: readonly ContestDivision[];
+  limitPerDivision: number;
+  featureFrom: Date;
+  featureTitle: string;
+};
 
 /** 응모작 판정에 쓰는 캐릭터 값 */
 export type ContestCandidate = {
+  taggedAt: Date | null;
+  enteredAt: Date | null;
+  scenarioCount: number;
   publishedAt: Date | null;
   isExclusive: boolean;
   status: string;
@@ -94,20 +105,23 @@ export type ContestCandidate = {
   reviewStatus: string;
 };
 
-/** 부문(없으면 null)과 확인할 점. 확인할 점이 없으면 조건에 맞는 응모작이다 */
+export function divisionFor(contest: EventContest, publishedAt: Date | null) {
+  if (!publishedAt) return null;
+  return contest.divisions.find((d) => (!d.publishedFrom || publishedAt >= d.publishedFrom) && publishedAt <= d.publishedUntil) ?? null;
+}
+
 export function classifyEntry(contest: EventContest, c: ContestCandidate) {
-  const at = c.publishedAt?.getTime();
-  const division =
-    at === undefined
-      ? null
-      : (contest.divisions.find((d) => (d.publishedFrom ? at >= d.publishedFrom.getTime() : true) && at <= d.publishedUntil.getTime()) ?? null);
+  const division = divisionFor(contest, c.publishedAt);
   const issues: string[] = [];
-  if (!division) issues.push(at === undefined ? "아직 전체 공개 전" : "기간 밖에 공개");
+  if (!division) issues.push(!c.publishedAt ? "아직 전체 공개 전" : "기간 밖에 공개");
   if (division?.exclusiveOnly && !c.isExclusive) issues.push("아른 온리 꺼짐");
   if (c.status !== "published") issues.push(c.status === "deleted" ? "삭제됨" : "공개 중 아님");
   else if (c.visibility !== "public") issues.push(c.visibility === "link" ? "링크 공개" : "비공개");
   if (c.reviewStatus !== "approved") issues.push(c.reviewStatus === "pending" ? "심사 중" : "심사 반려");
   if (c.moderation !== "ok") issues.push(c.moderation === "hidden" ? "운영자 숨김" : "정책 위반");
+  if (division && c.scenarioCount < (division.minScenarios ?? 0)) issues.push("추가 시작 상황 없음");
+  if (division && ((c.enteredAt && c.enteredAt > division.entryUntil) || (c.taggedAt && c.taggedAt > division.entryUntil))) issues.push("응모 마감 후 등록");
+  if (division && !issues.length && !c.enteredAt) issues.push("응모 시각 확인 필요");
   return { division, issues };
 }
 
@@ -144,7 +158,7 @@ export const EVENTS: readonly SiteEvent[] = [
       {
         heading: "크리스마스 이야기 더하기",
         lines: [
-          "공개 중인 캐릭터에 크리스마스 시작 상황 추가",
+          "12월 13일까지 처음 전체 공개한 캐릭터에 크리스마스 시작 상황 추가",
           "기간: 12월 24일(목)까지 등록",
           `응모: '시작 상황' 탭에서 추가 설정을 만들고, '수정 및 등록' 탭의 해시태그 등록에 ${CHRISTMAS_TAG} 입력`,
           "상금: 우수상 5만 원 4편",
@@ -180,7 +194,7 @@ export const EVENTS: readonly SiteEvent[] = [
         heading: "알아 두세요",
         lines: [
           "심사와 기획전은 일반 수위 장면으로 해요. 성인 수위 장면을 함께 두셔도 돼요.",
-          "부문마다 한 분 두 편까지예요.",
+          "부문마다 한 분 두 편까지예요. 조건을 갖춰 전체 공개로 등록한 순서로 세요. 태그를 뺐다가 다시 붙이면 새로 응모한 시각이 적용돼요.",
           "캐럴 가사나 다른 작품의 캐릭터와 장면은 쓸 수 없어요.",
           "공개 중인 캐릭터를 고쳐 등록하면 심사가 끝날 때까지 다른 분께 보이지 않아요. 공모전 참여 캐릭터는 하루 안에 심사해요.",
           "참여하시면 공식 SNS에서 캐릭터 이미지와 장면을 소개하는 데 동의하신 것으로 봐요. 원하지 않으시면 고객센터로 알려 주세요.",
@@ -224,20 +238,25 @@ export const EVENTS: readonly SiteEvent[] = [
     },
     contest: {
       tag: CHRISTMAS_TAG,
+      limitPerDivision: 2,
+      featureFrom: kst("2026-12-20T00:00:00"),
+      featureTitle: "크리스마스 기획전",
       divisions: [
         {
           value: "new",
           label: "크리스마스 신작",
           publishedFrom: kst("2026-12-14T00:00:00"),
-          publishedUntil: kst("2026-12-31T23:59:59"),
-          entryUntil: kst("2026-12-31T23:59:59"),
+          publishedUntil: NEW_DEADLINE,
+          entryUntil: NEW_DEADLINE,
           exclusiveOnly: true,
+          boostDays: 14,
         },
         {
           value: "addon",
           label: "크리스마스 이야기 더하기",
-          publishedUntil: kst("2026-12-13T23:59:59"),
-          entryUntil: kst("2026-12-24T23:59:59"),
+          publishedUntil: kst("2026-12-13T23:59:59.999"),
+          entryUntil: ADDON_DEADLINE,
+          minScenarios: 2,
         },
       ],
     },
@@ -398,6 +417,8 @@ export function validateEvent(e: SiteEvent): string[] {
   const c = e.contest;
   if (c) {
     if (!c.tag.trim() || /\s|#/.test(c.tag)) errors.push(`${e.slug}: 공모전 태그는 # 없이 띄어쓰기 없이 쓴다`);
+    if (!Number.isInteger(c.limitPerDivision) || c.limitPerDivision < 1) errors.push(`${e.slug}: 부문별 작품 수를 확인한다`);
+    if (c.featureFrom < e.startsAt || c.featureFrom > e.endsAt) errors.push(`${e.slug}: 기획전 시작이 이벤트 기간 밖이다`);
     if (c.divisions.length === 0) errors.push(`${e.slug}: 공모전 부문이 없다`);
     for (const d of c.divisions) {
       if (d.publishedFrom && at(d.publishedFrom) > at(d.publishedUntil)) errors.push(`${e.slug}: 부문 '${d.label}'의 공개 기간 순서가 어긋난다`);
@@ -431,6 +452,7 @@ export function validateEvent(e: SiteEvent): string[] {
 export function validateEvents(events: readonly SiteEvent[] = EVENTS): string[] {
   const errors = events.flatMap(validateEvent);
   const dup = (values: string[], what: string) => values.filter((v, i) => values.indexOf(v) !== i).forEach((v) => errors.push(`${what} '${v}'가 겹친다`));
+  dup(events.flatMap((e) => e.contest ? [e.contest.tag] : []), "응모 태그");
   dup(events.map((e) => e.slug), "이벤트 주소");
   dup(rewardsOf(events).map(({ reward }) => reward.id), "혜택 id");
   dup(rewardsOf(events).map(({ reward }) => reward.label), "혜택 이름");

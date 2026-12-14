@@ -80,9 +80,9 @@ async function EventDetail({
             <span className="tabular-nums">
               {formatDay(event.startsAt)} ~ {formatDay(event.endsAt)}
             </span>
-            <Link href={`/events/${event.slug}`} target="_blank" className="inline-flex items-center gap-0.5 hover:text-foreground">
+            {!event.unpublished && <Link href={`/events/${event.slug}`} target="_blank" className="inline-flex items-center gap-0.5 hover:text-foreground">
               이벤트 페이지 <ExternalLink className="size-3" />
-            </Link>
+            </Link>}
           </span>
         }
         action={
@@ -137,12 +137,12 @@ function Summary({ event, data, path }: { event: SiteEvent; data: EventAdminData
       {event.contest && (
         <StatCard label="응모작" value={num(s.entries)} sub={split(s.byDivision)} href={adminHref(path, { tab: "entries" })} />
       )}
-      {event.contest && <StatCard label="조건에 맞게 참여한 작가" value={num(s.qualifiedCreators)} sub="참여 상품권 대상" />}
+      {event.contest && <StatCard label="자동 조건을 통과한 제작자" value={num(s.qualifiedCreators)} sub="상품권 후보 · 내용 확인 후 확정" />}
       {event.reward && event.contest && (
         <StatCard
           label="받기만 한 계정"
           value={num(s.claimOnly)}
-          sub={`응모만 한 작가 ${num(s.entryOnly)}`}
+          sub={`응모만 한 제작자 ${num(s.entryOnly)}`}
           href={adminHref(path, { tab: "claim-only" })}
           tone={s.claimOnly > 0 ? "warn" : "default"}
         />
@@ -183,7 +183,7 @@ function Claims({ rows, contest }: { rows: EventClaim[]; contest: boolean }) {
                     ) : (
                       <span>
                         {num(c.entries)}
-                        {c.validEntries < c.entries && <span className="text-xs text-amber-400"> (조건 맞음 {num(c.validEntries)})</span>}
+                        {c.validEntries < c.entries && <span className="text-xs text-amber-400"> (자동 조건 통과 {num(c.validEntries)})</span>}
                       </span>
                     )}
                   </TableCell>
@@ -206,9 +206,10 @@ function Entries({ rows }: { rows: EventEntry[] }) {
           <TableHeader>
             <TableRow>
               <TableHead className="px-4">캐릭터</TableHead>
-              <TableHead>작가</TableHead>
+              <TableHead>제작자</TableHead>
               <TableHead>부문</TableHead>
               <TableHead>처음 공개</TableHead>
+              <TableHead>응모 등록</TableHead>
               <TableHead className="text-right">대화</TableHead>
               <TableHead className="text-right">좋아요</TableHead>
               <TableHead className="pr-4">크레딧</TableHead>
@@ -249,6 +250,7 @@ function Entries({ rows }: { rows: EventEntry[] }) {
                 </TableCell>
                 <TableCell className="py-2.5">{e.division ? <Pill tone="primary">{e.division}</Pill> : <Pill>부문 밖</Pill>}</TableCell>
                 <TableCell className="py-2.5 text-xs text-muted-foreground tabular-nums">{e.publishedAt ? formatDateTime(e.publishedAt) : "공개 전"}</TableCell>
+                <TableCell className="py-2.5 text-xs text-muted-foreground tabular-nums">{e.enteredAt ? formatDateTime(e.enteredAt) : "확인 필요"}</TableCell>
                 <TableCell className="py-2.5 text-right tabular-nums">{num(e.chatCount)}</TableCell>
                 <TableCell className="py-2.5 text-right tabular-nums">{num(e.likeCount)}</TableCell>
                 <TableCell className="py-2.5 pr-4">{e.creditClaimed ? <Pill tone="success">받음</Pill> : <Pill>안 받음</Pill>}</TableCell>
@@ -276,8 +278,8 @@ function ContestNotes({ event }: { event: SiteEvent }) {
             {d.exclusiveOnly ? ". 아른 온리를 켜야 해요" : ""}
           </li>
         ))}
-        <li>해시태그를 단 때는 기록되지 않아요. 이야기 더하기는 마감 뒤에 태그를 달았는지, 크리스마스 시작 상황이 있는지 직접 봐 주세요.</li>
-        <li>전체 공개, 심사 통과, 운영자 숨김 없음까지 맞아야 조건에 맞는 응모작으로 세요.</li>
+        <li>태그와 부문 조건을 갖춰 전체 공개로 등록한 순서대로 한 분당 부문별 {contest.limitPerDivision}편까지 세요. 응모 시각이 없는 이전 작품은 직접 확인해 주세요.</li>
+        <li>공개 상태와 심사 결과, 추가 시작 상황 수는 자동으로 확인해요. 상품권을 보내기 전에 크리스마스 내용과 실제로 추가한 장면을 직접 확인해 주세요.</li>
       </ul>
     </AdminSection>
   );

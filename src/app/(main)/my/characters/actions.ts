@@ -90,7 +90,7 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
       .from(characterTags)
       .where(eq(characterTags.characterId, id));
     if (tagLinks.length) {
-      await tx.insert(characterTags).values(tagLinks.map((t) => ({ ...t, characterId: row.id })));
+      await tx.insert(characterTags).values(tagLinks.map((t) => ({ ...t, characterId: row.id, taggedAt: new Date() })));
     }
     return row.id;
   });
