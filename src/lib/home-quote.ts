@@ -9,8 +9,8 @@ import { chatPlainText } from "@/lib/chat-preview";
  */
 
 /** 대사로 쓰기에 알맞은 길이 (글자 수) */
-const QUOTE_MIN = 6;
-const QUOTE_MAX = 64;
+export const QUOTE_MIN = 6;
+export const QUOTE_MAX = 64;
 
 const DOUBLE_RE = /["“”]([^"“”\n]+)["“”]|「([^「」\n]+)」|『([^『』\n]+)』/g;
 /** 소개 글은 작은따옴표로 대사를 적는 일이 많다. 줄임표 뒤 아포스트로피(don't)를 대사로 읽지 않게 앞뒤가 글자가 아닐 때만 읽는다 */

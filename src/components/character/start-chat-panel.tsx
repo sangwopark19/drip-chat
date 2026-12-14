@@ -286,7 +286,7 @@ export function ScenarioScene({ scenarios, names }: { scenarios: StartingScenari
           {meta && <p className="text-xs text-muted-foreground">{meta}</p>}
           {scenario.situation && <SituationBody text={fill(scenario.situation)} images={NO_BODY_IMAGES} className="leading-relaxed" />}
           {scenario.firstMessage && <MessageBody text={fill(scenario.firstMessage)} images={NO_BODY_IMAGES} className="leading-relaxed" />}
-          {scenario.playGuide && <p className="rounded-xl bg-muted/60 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">💡 {fill(scenario.playGuide)}</p>}
+          {scenario.playGuide && <p className="whitespace-pre-wrap break-words rounded-xl bg-muted/60 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">💡 {fill(scenario.playGuide)}</p>}
         </div>
         {collapsed && overflows && (
           <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-16 rounded-b-2xl bg-gradient-to-t from-card to-transparent" />
