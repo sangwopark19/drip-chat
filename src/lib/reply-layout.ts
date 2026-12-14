@@ -1,4 +1,4 @@
-import { parseMarkdown, type BodyImages } from "@/lib/chat-markdown";
+import { collectImages, markdownText, parseMarkdown, shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
 
 export const REPLY_FORMATS = ["chat", "document", "board", "messenger"] as const;
 export type ReplyFormat = (typeof REPLY_FORMATS)[number];
@@ -63,4 +63,21 @@ export function documentParts(layout: ReplyLayout, body: string, images: BodyIma
     }
   }
   return { format: "document" as const, blocks: parse(body) };
+}
+
+/** 게시판 제목과 메신저 발신자는 글자로만 표시한다. 본문과 댓글은 같은 이미지 한도를 나눠 쓴다. */
+export function displayedReplyAssets(layout: ReplyLayout, body: string, images: BodyImages, emotionId?: string) {
+  if (layout.format === "chat") return new Set([emotionId, ...shownAssetIds(body, images)]);
+  const parts = documentParts(layout, body, images);
+  const blocks = parts.format === "board" ? [...parts.post, ...parts.comments]
+    : parts.format === "messenger" ? parts.rows.flatMap(row => row.blocks) : parts.blocks;
+  return new Set(collectImages(blocks).flatMap(image => image.assetId ? [image.assetId] : []));
+}
+
+/** 화면이 글자로 그리는 제목과 발신자는 그대로 세고, 목록 기호와 장식용 제목은 세지 않는다. */
+export function documentText(layout: ReplyLayout, body: string, images: BodyImages) {
+  const parts = documentParts(layout, body, images);
+  if (parts.format === "board") return [parts.title, markdownText(parts.post), markdownText(parts.comments)].filter(Boolean).join("\n");
+  if (parts.format === "messenger") return parts.rows.flatMap(row => [row.name, markdownText(row.blocks)]).filter(Boolean).join("\n");
+  return markdownText(parts.blocks);
 }

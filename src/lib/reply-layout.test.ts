@@ -3,8 +3,8 @@ import { it } from "node:test";
 import { storedChatSettings } from "@/app/(main)/character/stored-draft";
 import { applyShortcut } from "./ai/prompt";
 import { creatorCommands, publicCommands } from "./chat-commands";
-import { NO_BODY_IMAGES } from "./chat-markdown";
-import { appendLayout, documentParts, layoutIndex, selectedLayout, selectLayout } from "./reply-layout";
+import { bodyImageOptions, NO_BODY_IMAGES } from "./chat-markdown";
+import { appendLayout, displayedReplyAssets, documentParts, documentText, layoutIndex, selectedLayout, selectLayout } from "./reply-layout";
 import { emptyDraft, checkDraft } from "./validation/character";
 
 it("단축어의 출력 형식은 선택한 턴에만 적용하고 기존 단축어와 공개 목록에는 지시를 추가하지 않는다", () => {
@@ -48,4 +48,21 @@ it("같은 본문의 후보·기존 후보·분기 복사에 서로 다른 양�
   assert.equal(selectedLayout(previous).format, "chat");
   assert.equal(selectedLayout(copy).format, "messenger");
   assert.equal(selectedLayout(undefined).format, "chat");
+});
+
+it("문서에선 실제로 그리는 그림만 해금하며 제목·발신자·감정이 본문 표시 한도를 쓰지 않는다", () => {
+  const images = bodyImageOptions(["secret", "shown", "next"].map(code => ({
+    hidden: true, id: code, code, emotion: code, url: "/files/" + code + ".webp",
+  })), ["/files/"], { imagesEnabled: true, multiImage: false });
+  const board = "# img:[secret]\nimg:[shown]\n## 댓글\n누리: img:[next]";
+  assert.deepEqual([...displayedReplyAssets({ format: "board" }, board, images, "face")], ["shown"]);
+  assert.deepEqual([...displayedReplyAssets({ format: "messenger" }, "누리: img:[shown]\n다정: img:[next]", images, "face")], ["shown"]);
+  assert.deepEqual([...displayedReplyAssets({ format: "document" }, "일기", images, "face")], []);
+  assert.deepEqual([...displayedReplyAssets({ format: "chat" }, "img:[shown]", images, "face")], ["face", "shown"]);
+  assert.deepEqual([...displayedReplyAssets({ format: "board", incomplete: true }, board, images)], ["secret"]);
+});
+
+it("문서의 표에서 머리글보다 긴 행의 마지막 내용도 보존한다", () => {
+  const body = "표 | 예\n---|---\n앞 | 중간 | 뒤도 보존해야";
+  assert.match(documentText({ format: "document" }, body, NO_BODY_IMAGES), /중간 \| 뒤도 보존해야/);
 });

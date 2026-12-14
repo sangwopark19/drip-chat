@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { characters, chatRooms, messages } from "@/db/schema";
 import { resolveModel } from "@/lib/ai/models";
 import { canUseEarlyModel, touchActivity } from "@/lib/club";
-import { appendLayout, commandFormat } from "@/lib/reply-layout";
+import { appendLayout, commandFormat, displayedReplyAssets } from "@/lib/reply-layout";
 import { applyShortcut, contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
@@ -18,7 +18,7 @@ import { commandRefOf, creatorCommands, parseCommand } from "@/lib/chat-commands
 import { ownImages } from "@/lib/cast-assets";
 import { chatRoster } from "@/lib/cast-format";
 import { findEmotionImage, parseAssistantText } from "@/lib/chat-format";
-import { bodyImageOptions, NO_BODY_IMAGES, shownAssetIds } from "@/lib/chat-markdown";
+import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import { countsTowardStats } from "@/lib/discover";
 import { chatBlock } from "@/lib/chat/access";
 import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/context";
@@ -312,6 +312,7 @@ export async function POST(req: Request) {
     const parsed = parseAssistantText(text, { cast: character.cast, statusWindow: statusWindowOn });
     const answer = parsed.body;
     const meta = character.cast.length ? { ...parsed.meta, castLoaded } : parsed.meta;
+    const layout = { format, ...(format !== "chat" && (end.truncated || end.status === "stopped") && { incomplete: true }) };
     // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
     // 프롬프트 확장 캐릭터는 본문 이미지 코드를 바꾸지 않아 글자로 센다.
     const bodyImages = showImages
@@ -327,6 +328,7 @@ export async function POST(req: Request) {
       usage: usageWithoutStatusWindow(end.usage, text, model.id, statusWindow),
       text,
       images: bodyImages,
+      layout,
       speakerMarkers: format === "chat",
       statusWindow: statusWindowOn,
       speakerRoster: chatRoster(character.cast, character.name, names.user),
@@ -338,7 +340,6 @@ export async function POST(req: Request) {
     settled = reply;
     // 고정 상태창: 이 답변이 쓴 값만 남긴다 (정해 둔 항목만, 합쳐 300자까지). 태그를 빼먹은 답변은 값을 지어내지 않고 화면이 이전 값을 이어 보여 준다.
     const state = readStatusWindow(text, activeStatusWindow(statusWindow));
-    const layout = { format, ...(format !== "chat" && (end.truncated || end.status === "stopped") && { incomplete: true }) };
     const charge = { meta: state ? { ...meta, state } : meta, modelId: model.id, cost: reply.cost, paidCost: reply.paid, appliedMemoryIds };
     if (regenerateTarget) {
       // 생성하는 사이 다른 탭에서 편집한 후보와 표시 형식을 함께 보존한다.
@@ -368,10 +369,9 @@ export async function POST(req: Request) {
     }
     // 비공개 에셋의 감정이 답변에 나오거나 본문 이미지 코드(img:코드)로 등장하면 이 방에서 해금한다.
     // 감정은 캐릭터 본인의 것이라 인물 카드에 분류한 에셋은 감정으로 해금하지 않는다 (본문 이미지 코드로는 해금된다).
-    const appeared = new Set([
+    const appeared = displayedReplyAssets(layout, answer, bodyImages,
       showImages ? findEmotionImage(ownImages(character.images), meta.emotion)?.id : undefined,
-      ...shownAssetIds(answer, bodyImages),
-    ]);
+    );
     const unlockIds = character.images.filter((i) => i.hidden && appeared.has(i.id) && !room.unlockedImages.includes(i.id)).map((i) => i.id);
     const unlock = unlockIds.length ? JSON.stringify(unlockIds) : null;
     await tx

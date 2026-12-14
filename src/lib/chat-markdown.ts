@@ -206,6 +206,11 @@ function parseBlocks(lines: string[], ctx: Ctx): MdBlock[] {
       const head = ctx.options.introduction ? parseHead() : null;
       while (i < lines.length && lines[i].includes("|") && !startsBlock(lines, i, ctx)) {
         const cells = splitRow(lines[i++]);
+        // 문서·소개에서 머리글보다 긴 행은 남는 내용을 마지막 칸에 붙여 원문을 보존한다.
+        if ((ctx.options.document || ctx.options.introduction) && cells.length > table.align.length) {
+          const last = table.align.length - 1;
+          cells[last] = cells.slice(last).join(" | ");
+        }
         rows.push(table.align.map((_, c) => parseInline(cells[c] ?? "", ctx)));
       }
       blocks.push({ type: "table", align: table.align, head: head ?? parseHead(), rows });
