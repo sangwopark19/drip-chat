@@ -7,6 +7,7 @@ import { MockLanguageModelV4 } from "ai/test";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { characters, chatGenerations, chatRooms, messages, pointTransactions, user } from "@/db/schema";
+import { commandLayout } from "@/lib/reply-layout";
 import { getBalance, grantPoints, refundPoints, spendPoints, type Executor } from "@/lib/points";
 import {
   claimGeneration,
@@ -154,6 +155,19 @@ describe("답변 생성", () => {
     assert.deepEqual(chunks[0], { type: "data-generation", data: run.generation, transient: true });
     assert.deepEqual(replay[0], chunks[0]);
     assert.equal(textOf(replay), joined(3));
+  });
+
+  test("맞춤 양식은 스트림과 재접속에 같은 허용 트리를 보내며 잘리면 미완료로 남긴다", async () => {
+    const { roomId } = await seedRoom();
+    const layout = commandLayout({ format: "custom", template: "<div>{{본문}}</div><script>제거</script>" });
+    const run = await start(roomId, mockModel(pieces(5), { finishReason: "length" }), { layout });
+    const stream = await readAll(run.stream);
+    const row = await getGeneration(roomId, run.generation.id);
+    assert.deepEqual(row?.layout, { ...layout, incomplete: true });
+    const replay = await readAll(replayGeneration(row!));
+    assert.doesNotMatch(JSON.stringify(replay), /제거|script/);
+    assert.deepEqual(stream[0], { type: "data-generation", data: run.generation, transient: true });
+    assert.equal(textOf(replay), joined(5));
   });
 
   test("끝까지 만들면 답변을 저장하고 결과(data-end)와 finish를 보낸다", async () => {
@@ -396,7 +410,8 @@ describe("중복 방지", () => {
 describe("중단", () => {
   test("본문이 나온 뒤 멈추면 받은 부분까지 저장하고 돌려주지 않는다", async () => {
     const { roomId } = await seedRoom();
-    const run = await start(roomId, mockModel(pieces(200), { chunkDelayMs: 10 }));
+    const layout = commandLayout({ format: "custom", template: "<b>{{본문}}</b>" });
+    const run = await start(roomId, mockModel(pieces(200), { chunkDelayMs: 10 }), { layout });
     void readAll(run.stream);
     await waitFor(async () => ((await getGeneration(roomId, run.generation.id))?.text.length ?? 0) > 10);
 
@@ -406,6 +421,7 @@ describe("중단", () => {
 
     assert.equal(outcome.status, "stopped");
     assert.equal(row?.status, "stopped");
+    assert.deepEqual(row?.layout, { ...layout, incomplete: true });
     assert.equal(row?.refunded, false);
     assert.equal(run.calls.refunds, 0);
     assert.equal(run.calls.saved.length, 1);

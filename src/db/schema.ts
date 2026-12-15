@@ -315,7 +315,7 @@ export type CharacterModelConfig = {
  * 제작자 단축어 (lib/chat-commands.ts). 독자가 메시지 맨 앞에 /name을 붙여 보내면 그 답변에만 instruction을 특별 지시로 더한다.
  * description은 독자의 "/" 목록에 보이고, instruction은 독자에게 보내지 않는다.
  */
-export type CreatorCommand = { format?: ReplyFormat; id: string; name: string; description: string; instruction: string };
+export type CreatorCommand = { template?: string; format?: ReplyFormat; id: string; name: string; description: string; instruction: string };
 /**
  * 고정 상태창 항목 시작 값의 출처: 시작 설정(StartingScenario)의 날짜·시간에서 날짜 부분 · 시간 부분 · 장소.
  * 없으면 직접 입력(initial)이다. 2026-12 전에 저장한 항목에는 키가 없다.

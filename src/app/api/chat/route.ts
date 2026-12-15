@@ -7,7 +7,7 @@ import { db } from "@/db";
 import { characters, chatRooms, messages } from "@/db/schema";
 import { resolveModel } from "@/lib/ai/models";
 import { canUseEarlyModel, touchActivity } from "@/lib/club";
-import { appendLayout, commandFormat, displayedReplyAssets } from "@/lib/reply-layout";
+import { appendLayout, commandLayout, displayedReplyAssets } from "@/lib/reply-layout";
 import { applyShortcut, contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
@@ -107,7 +107,7 @@ export async function POST(req: Request) {
   // 단축어는 기본·이 작품 단축어를 통틀어 한 메시지에 하나만 쓴다. 제작자 단축어는 저장된 작품 설정에서만 찾는다.
   const commands = creatorCommands(character.chatSettings);
   const sentCommand = body.message ? parseCommand(body.message.text, commands) : null;
-  let format = commandFormat(sentCommand?.command?.kind === "creator" ? sentCommand.command.command.format : null);
+  let plan = commandLayout(sentCommand?.command?.kind === "creator" ? sentCommand.command.command : undefined);
   if (sentCommand?.multiple) {
     return errorResponse(400, "단축어는 한 메시지에 하나만 쓸 수 있어요");
   }
@@ -140,9 +140,10 @@ export async function POST(req: Request) {
       .orderBy(desc(messages.createdAt), desc(messages.id))
       .limit(2);
     // 재생성은 직전 사용자 메시지에 기록된 ID와 현재 설정으로 푼다. 지난 후보의 모양은 바꾸지 않는다.
-    format = previous?.role === "user"
-      ? applyShortcut([{ role: "user", content: previous.content, command: previous.meta.command }], commands, { recorded: true }).format ?? "chat"
-      : "chat";
+    const shortcut = previous?.role === "user"
+      ? applyShortcut([{ role: "user", content: previous.content, command: previous.meta.command }], commands, { recorded: true })
+      : undefined;
+    plan = { format: shortcut?.format ?? "chat", ...(shortcut?.template && { template: shortcut.template }) };
     if (last?.role === "assistant") regenerateTarget = last;
     // 다시 만들 답변이 없으면 과금하지 않고 거절한다.
     if (!regenerateTarget) return errorResponse(400, "다시 생성할 답변이 없어요");
@@ -159,12 +160,13 @@ export async function POST(req: Request) {
 
   // 차감 전에 생성 작업을 맡는다. 같은 방에 생성 중인 답변이 있으면(다른 탭·기기) 거절해 중복 차감을 막는다.
   const assistantId = regenerateTarget?.id ?? `m_${nanoid(18)}`;
+  const { format } = plan;
   const generation: GenerationInfo = {
     id: body.generationId ?? `g-${nanoid(18)}`,
     kind: regenerateTarget ? "regenerate" : body.message ? "submit" : "continue",
     messageId: assistantId,
     withImage: Boolean(body.withImage),
-    ...(format !== "chat" && { layout: { format } }),
+    ...(format !== "chat" && { layout: plan }),
   };
   const claim = await claimGeneration({ ...generation, roomId: room.id });
   if (!claim.ok) {
@@ -312,7 +314,7 @@ export async function POST(req: Request) {
     const parsed = parseAssistantText(text, { cast: character.cast, statusWindow: statusWindowOn });
     const answer = parsed.body;
     const meta = character.cast.length ? { ...parsed.meta, castLoaded } : parsed.meta;
-    const layout = { format, ...(format !== "chat" && (end.truncated || end.status === "stopped") && { incomplete: true }) };
+    const layout = { ...plan, ...(format !== "chat" && (end.truncated || end.status === "stopped") && { incomplete: true }) };
     // 본문 이미지는 멀티 이미지 설정대로 화면에 보여 줄 것만 센다 (채팅 이미지 표시 여부와는 무관, 감정 이미지와 같음).
     // 프롬프트 확장 캐릭터는 본문 이미지 코드를 바꾸지 않아 글자로 센다.
     const bodyImages = showImages

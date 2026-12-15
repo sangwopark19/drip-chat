@@ -1,4 +1,5 @@
 import { PERSONA_DESCRIPTION_MAX, PERSONA_NAME_MAX } from "@/components/me/limits";
+import { COMMAND_TEMPLATE_MAX, COMMAND_TEMPLATES_TOTAL, compileCommand } from "@/lib/command-template";
 import { REPLY_FORMATS } from "@/lib/reply-layout";
 import { nanoid } from "nanoid";
 import { z } from "zod";
@@ -302,6 +303,7 @@ export function modelConfigFrom(settings: { modelConfig?: unknown; outputLevel?:
  */
 const commandSchema = z.object({
   format: z.enum(REPLY_FORMATS).optional(),
+  template: z.string().max(COMMAND_TEMPLATE_MAX, tooLong("단축어 양식", COMMAND_TEMPLATE_MAX)).optional(),
   id: idSchema,
   name: z.string().max(100, "단축어 이름이 너무 길어요").transform(normalizeCommandName),
   description: text("단축어 설명", CREATOR_COMMAND_LIMITS.description).default(""),
@@ -312,6 +314,9 @@ const commandsSchema = z
   .array(commandSchema)
   .max(CREATOR_COMMAND_LIMITS.count, `단축어는 최대 ${CREATOR_COMMAND_LIMITS.count}개까지 만들 수 있어요`)
   .superRefine((commands, ctx) => {
+    if (commands.reduce((sum, c) => sum + (c.template?.length ?? 0), 0) > COMMAND_TEMPLATES_TOTAL) {
+      ctx.addIssue({ code: "custom", message: "단축어 HTML 양식은 모두 합쳐 30,000자까지 쓸 수 있어요." });
+    }
     commands.forEach((command, index) => {
       if (!command.name) return;
       const problem = commandNameProblem(command.name, commands.slice(0, index).map((c) => c.name));
@@ -542,7 +547,7 @@ export function isEmptyKeywordBook(b: DraftKeywordBook) {
 
 /** 이름·설명·지시가 모두 빈 단축어 (저장할 때 버린다) */
 export function isEmptyCommand(c: DraftCommand) {
-  return isBlank(c.name) && isBlank(c.description) && isBlank(c.instruction);
+  return isBlank(c.name) && isBlank(c.description) && isBlank(c.instruction) && !c.template?.trim();
 }
 
 /**
@@ -639,6 +644,11 @@ export function publishRequirements(draft: CharacterDraft): DraftProblem[] {
     }
   });
   (draft.chatSettings.commands ?? []).forEach((c, index) => {
+    if (c.format === "custom") {
+      const { error, text } = compileCommand(c.template ?? "");
+      const privateUrl = draft.images.some(i => i.hidden && i.url && text.includes(i.url));
+      if (error || privateUrl) problems.push({ tab: "other", index, message: error || "단축어 양식에서 비공개 에셋 주소를 빼 주세요." });
+    }
     if (isBlank(c.name)) problems.push({ tab: "other", index, field: "commandName", message: "단축어 이름을 입력해 주세요." });
     if (isBlank(c.instruction)) problems.push({ tab: "other", index, field: "commandInstruction", message: "단축어 지시를 입력해 주세요." });
   });
@@ -847,8 +857,8 @@ export function migrateLegacyDetails(details: CharacterDetails, systemPrompt: st
 }
 
 /** 저장된 단축어를 편집용으로 (키 순서를 맞춰 다시 만든다) */
-function draftCommands(commands: { format?: DraftCommand["format"]; id: string; name: string; description?: string; instruction: string }[]): DraftCommand[] {
-  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description ?? "", instruction: c.instruction, ...(c.format ? { format: c.format } : {}) }));
+function draftCommands(commands: { template?: string; format?: DraftCommand["format"]; id: string; name: string; description?: string; instruction: string }[]): DraftCommand[] {
+  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description ?? "", instruction: c.instruction, ...(c.format ? { format: c.format } : {}), ...(c.template ? { template: c.template } : {}) }));
 }
 
 /** 기존 작품을 로판으로 옮길 때 카테고리에만 있던 관계 장르를 편집 가능한 태그로 남긴다. */

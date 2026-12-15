@@ -1,3 +1,6 @@
+import { Fragment } from "react";
+import { DesignView } from "@/components/character/design-view";
+import { SLOT } from "@/lib/command-template";
 import { type BodyImages } from "@/lib/chat-markdown";
 import { documentParts, FORMAT_LABEL, type ReplyLayout } from "@/lib/reply-layout";
 import { cn } from "@/lib/utils";
@@ -15,7 +18,14 @@ export function CommandDocument({ layout, text, images, className }: {
       <header className="text-xs font-semibold text-muted-foreground">
         {FORMAT_LABEL[content.format]}{layout.incomplete && " · 중단된 답변"}
       </header>
-      {content.format === "board" ? (
+      {content.format === "custom" ? (
+        <DesignView nodes={content.template.nodes} rows={content.rows.length} text={(s, index) => s.split(SLOT).map((part, i) => {
+          const row = index === undefined ? undefined : content.rows[index];
+          if (part === "{{본문}}") return <Blocks key={i} blocks={content.post} />;
+          if (part === "{{내용}}" && row) return <Blocks key={i} blocks={row.blocks} />;
+          return <Fragment key={i}>{part === "{{제목}}" ? content.title : part === "{{이름}}" ? row?.name : part}</Fragment>;
+        })} />
+      ) : content.format === "board" ? (
         <>
           <h3 className="text-lg font-bold">{content.title}</h3>
           <Blocks blocks={content.post} />
@@ -32,7 +42,7 @@ export function CommandDocument({ layout, text, images, className }: {
           ))}
         </ol>
       ) : <Blocks blocks={content.blocks} />}
-      {(layout.incomplete || content.format !== layout.format) && text && (
+      {(layout.incomplete || content.format !== layout.format || layout.format === "custom") && text && (
         <details className="text-sm"><summary className="cursor-pointer text-muted-foreground">원문 보기</summary>
           <pre className="mt-2 whitespace-pre-wrap break-words">{text}</pre>
         </details>
