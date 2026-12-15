@@ -281,6 +281,13 @@
       "when": 1797298096629,
       "tag": "0039_character_image_crops",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797300079936,
+      "tag": "0040_creator_identity",
+      "breakpoints": true
     }
   ]
 }

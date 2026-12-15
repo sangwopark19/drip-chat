@@ -26,6 +26,7 @@ import { firstPublicAt } from "@/lib/creator-rates";
 import { maybeEnrollFounding } from "@/lib/founding";
 import { safeNext } from "@/components/auth/safe-next";
 import { formatDate } from "@/lib/format";
+import { CREATOR_IDENTITY_REQUIRED } from "@/lib/identity/policy";
 import { coverImageUrl } from "@/lib/queries/characters";
 import { checkImageUrls } from "@/lib/media-ownership";
 import { isSuspended } from "@/lib/moderation";
@@ -131,6 +132,8 @@ export async function saveCharacter(
   const opts = parsedOpts.data;
   const publish = opts.publish;
   const targetId = opts.id;
+  // 임시 저장도 새 characters 행을 만든다. 기존 작품의 수정·수정 초안은 그대로 허용한다.
+  if (!targetId && !current.canCreateCharacter) return fail(CREATOR_IDENTITY_REQUIRED);
 
   const [existing] = targetId ? await db.select().from(characters).where(eq(characters.id, targetId)) : [];
   if (targetId) {

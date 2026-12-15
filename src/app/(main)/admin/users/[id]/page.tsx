@@ -25,7 +25,7 @@ import { REPORT_STATUS_LABEL } from "@/lib/actions/admin-options";
 import { FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { CREATOR_GRADES, gradeInfo } from "@/lib/creator";
 import { CLOSED_BETA_COHORT } from "@/lib/creator-rates";
-import { adultVerificationExpiresAt, isAdultVerificationValid } from "@/lib/identity/policy";
+import { adultVerificationExpiresAt, creatorAccess, isAdultVerificationValid } from "@/lib/identity/policy";
 import { isSuspended, REPORT_TARGET_LABEL, reportReasonLabel, type ReportTarget } from "@/lib/moderation";
 import { listPaidLots } from "@/lib/paid-crowns";
 import { adminUserDetail } from "@/lib/queries/admin";
@@ -90,6 +90,7 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
   const paidLots = await listPaidLots(u.id, { includeLapsed: true });
   const suspended = isSuspended(u);
   const adultValid = isAdultVerificationValid(u.adultVerifiedAt);
+  const access = creatorAccess(u);
   const isSelf = u.id === admin.id;
 
   return (
@@ -165,10 +166,16 @@ async function UserDetail({ params }: { params: PageProps<"/admin/users/[id]">["
                     ? `만료됨 (${formatDateTime(adultVerificationExpiresAt(u.adultVerifiedAt))})`
                     : detail.identityRequest
                       ? `최근 본인확인 요청: ${formatDateTime(detail.identityRequest.createdAt)} · ${detail.identityRequest.status}`
-                      : "본인확인 내역 없음"
+                      : "성인 인증 내역 없음"
               }
             >
               <AdultRevokeButton userId={u.id} verified={adultValid} />
+            </FieldRow>
+            <FieldRow
+              label="제작자 본인인증"
+              hint={access.identityVerified ? "휴대폰 본인확인 완료" : access.canCreateCharacter ? "기존 제작자 · 제작 가능, 현금 정산 보류" : "첫 작품 제작 전 인증 필요"}
+            >
+              <Pill tone={access.identityVerified ? "success" : "default"}>{access.identityVerified ? "인증 완료" : "미인증"}</Pill>
             </FieldRow>
             <FieldRow label="제작자 등급" hint="오리지널 등급은 자동 갱신으로 바뀌지 않아요">
               <GradeSelect userId={u.id} grade={u.creatorGrade} grades={CREATOR_GRADES.map((g) => ({ id: g.id, label: g.label }))} />

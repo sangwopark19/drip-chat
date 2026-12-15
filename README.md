@@ -66,9 +66,9 @@ pnpm dev
 | `STORAGE_DRIVER` |  | `local`(기본) / `supabase` / `s3` |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET` | supabase | Supabase Storage (공개 버킷, 기본 `uploads`) |
 | `S3_ENDPOINT`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_URL`, `S3_REGION` | s3 | S3 호환 저장소 |
-| `IDENTITY_PROVIDER` |  | 성인 인증 본인확인 업체: `nice`(NICE평가정보 본인확인 표준창, 휴대폰) / `mock`(로컬 개발 전용 모의 화면). 없으면 성인 인증 버튼이 '준비 중' |
+| `IDENTITY_PROVIDER` |  | 제작자 본인인증·성인 인증 업체: `nice`(NICE평가정보 본인확인 표준창, 휴대폰) / `mock`(로컬 개발 전용 모의 화면). 없으면 새 인증을 시작할 수 없음 |
 | `NICE_CLIENT_ID`, `NICE_CLIENT_SECRET` | nice | NICE 통합인증 API 키(계약 후 개발 안내 메일로 받음). NICE는 포털에 등록한 서버 IP에서만 호출을 받는다(아니면 1007). `NICE_API_URL`(기본 `https://auth.niceid.co.kr`)로 고정 IP 중계 주소를 쓸 수 있다 |
-| `IDENTITY_HASH_SECRET` | nice ✓ | 본인확인 중복가입확인정보(DI)를 해시하는 비밀값. 운영 중 바꾸면 기존 성인 인증 계정과 대조할 수 없다 |
+| `IDENTITY_HASH_SECRET` | nice ✓ | 본인확인 중복가입확인정보(DI)를 해시하는 비밀값. 운영 중 바꾸면 기존 본인확인 계정과 대조할 수 없다 |
 | `FIRSTPAY_MX_ID`, `FIRSTPAY_PASS_KEY` |  | 한국결제네트웍스(KPN) 퍼스트페이 결제창(신용카드)과 자동 충전 정기결제(빌키). 토스 심사 계정 외 회원의 기본 결제사 |
 | `FIRSTPAY_ENV` |  | `product`면 운영계(실결제), 그 외는 개발계(가상 승인, 공개 테스트 MID `testcorp`) |
 | `FIRSTPAY_TEST_EMAILS` |  | 운영 빌드에서 개발계로 결제할 수 있는 계정(쉼표 구분). 관리자는 항상 가능, 나머지는 결제 준비 중 |
@@ -117,7 +117,8 @@ PR과 `main` 푸시마다 GitHub Actions CI가 `lint`·`typecheck`·`test`·`bui
 ## 운영 전 남은 작업
 
 - **실결제 계약**: 한국결제네트웍스(KPN) 퍼스트페이와 계약 중입니다(카드사 서브몰 심사 후 실 MID 발급). 발급받은 `FIRSTPAY_MX_ID`·`FIRSTPAY_PASS_KEY`와 `FIRSTPAY_ENV=product`를 넣으면 실결제가 열리고, 그 전에는 개발계로 관리자·`FIRSTPAY_TEST_EMAILS` 계정만 결제를 시험할 수 있습니다. 자동 충전은 KPN 정기결제(빌키)로 연동돼 있어 카드사 심사에서 정기결제도 함께 신청합니다(개발계에서는 같은 계정 제한으로 카드 등록·자동 결제를 시험). 고객센터로 접수한 환불은 관리자 → 주문 → 환불 관리에서 처리합니다. 취소 결과 확인과 기존 결제사 취소 반영 절차는 [결제 환불 운영](docs/DEPLOYMENT.md#결제-환불-운영)을 따릅니다.
-- **본인인증**: 성인 인증은 휴대폰 본인확인(NICE평가정보)으로만 하고 1년마다 다시 확인합니다. NICE 키를 넣고 `IDENTITY_PROVIDER=nice`로 켭니다. 어댑터(`src/lib/identity/nice.ts`)는 NICE 통합인증 API v1.0(공식 가이드 <https://auth-guide.niceid.co.kr/>)을 따르고, 2026-11-11 실제 키와 휴대폰으로 인증 성공·취소·같은 명의 중복 거절을 확인했습니다. NICE는 등록한 서버 IP에서만 호출을 받으므로 로컬에서 실제로 확인하려면 그 맥의 공인 IP를 NICE 포털에 먼저 등록합니다([DEPLOYMENT](docs/DEPLOYMENT.md#성인-인증휴대폰-본인확인-켜기)). 키 없이 흐름만 볼 때는 `IDENTITY_PROVIDER=mock`을 씁니다.
+- **제작자 본인인증**은 첫 작품을 만들기 전에 휴대폰으로 한 번 진행합니다. 도입 전에 작품을 저장한 제작자는 비공개·임시 저장도 포함해 인증 전에도 계속 제작할 수 있습니다. 현금 정산은 신청과 지급 모두 본인인증이 필요합니다. 이미 휴대폰으로 성인 인증을 했다면 그 본인확인을 인정합니다. 로컬에서는 `IDENTITY_PROVIDER=mock`으로 모의 인증을 할 수 있습니다. [운영 전환과 알림](docs/DEPLOYMENT.md#제작자-본인인증-적용)을 참고하세요.
+- **성인 인증**은 휴대폰 본인확인(NICE평가정보)으로만 하고 1년마다 다시 확인합니다. NICE 키를 넣고 `IDENTITY_PROVIDER=nice`로 켭니다. 어댑터(`src/lib/identity/nice.ts`)는 NICE 통합인증 API v1.0(공식 가이드 <https://auth-guide.niceid.co.kr/>)을 따르고, 2026-11-11 실제 키와 휴대폰으로 인증 성공·취소·같은 명의 중복 거절을 확인했습니다. NICE는 등록한 서버 IP에서만 호출을 받으므로 로컬에서 실제로 확인하려면 그 맥의 공인 IP를 NICE 포털에 먼저 등록합니다([DEPLOYMENT](docs/DEPLOYMENT.md#성인-인증휴대폰-본인확인-켜기)). 키 없이 흐름만 볼 때는 `IDENTITY_PROVIDER=mock`을 씁니다.
 - **메일 발송**: `RESEND_API_KEY`와 발신 도메인(SPF·DKIM)을 설정해야 비밀번호 재설정·이메일 인증 메일이 실제로 나갑니다.
 - **법무 검토**: 정책 8종(`/policy/*`)과 푸터 사업자 정보는 초안입니다. 서비스 전에 검토하세요. 운영 사업자 정보는 통신판매업 신고번호(`_ECOMMERCE_NO`)만 비어 있습니다(신고 뒤 넣고 다시 배포).
 - **콘텐츠 모더레이션 고도화**: 캐릭터 자동 심사는 텍스트만 봅니다. 이미지 분류·출력 필터링은 추가 과제입니다.

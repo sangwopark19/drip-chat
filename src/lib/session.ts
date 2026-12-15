@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { user } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { auth } from "@/lib/auth";
-import { adultVerificationExpiresAt, isAdultVerificationValid } from "@/lib/identity/policy";
+import { adultVerificationExpiresAt, creatorAccess, isAdultVerificationValid } from "@/lib/identity/policy";
 import { getAdultContentLevel, isAdultContentVisible } from "@/lib/settings";
 import { withdrawalDeadline } from "@/lib/withdrawal";
 
@@ -20,6 +20,10 @@ export type CurrentUser = {
   role: string;
   bio: string;
   points: number;
+  /** 현금 정산에 필요한 휴대폰 본인확인 여부 */
+  identityVerified: boolean;
+  /** 도입 전 저장한 제작자에게만 미인증 제작 허용 */
+  canCreateCharacter: boolean;
   /** 지금 성인으로 볼 수 있는지: 휴대폰 본인확인 후 1년 안 (lib/identity/policy.ts) */
   adultVerified: boolean;
   /** 마지막 성인 인증(휴대폰 본인확인) 시각. 만료됐어도 남아 있다 */
@@ -72,6 +76,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
     role: row.role,
     bio: row.bio,
     points: row.points,
+    ...creatorAccess(row),
     // 예전 관리자 승인(row.adultVerified)은 법정 확인 수단이 아니라 보지 않는다.
     adultVerified: isAdultVerificationValid(row.adultVerifiedAt),
     adultVerifiedAt: row.adultVerifiedAt,

@@ -68,8 +68,8 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
       </SettingsCard>
       <p className="px-1 text-[11px] leading-relaxed text-muted-foreground">
         성인 캐릭터는 청소년유해매체물로서 「정보통신망 이용촉진 및 정보보호 등에 관한 법률」 및 「청소년 보호법」에 따라 19세
-        미만의 청소년이 이용할 수 없어요. 성인 인증은 휴대폰 본인확인으로 하며, 회사는 본인확인 결과로 만 19세 이상인지와
-        다른 계정의 중복 인증 여부만 확인하고 이름·생년월일·휴대폰 번호는 저장하지 않아요. 자세한 내용은{" "}
+        미만의 청소년이 이용할 수 없어요. 휴대폰으로 만 19세 이상인지와 중복 인증 여부를 확인해요. 성인 인증을 마치면
+        작품 제작과 현금 정산을 위한 본인인증도 인정해요. 인증에 사용한 이름·생년월일·휴대폰 번호는 저장하지 않아요. 자세한 내용은{" "}
         <Link href="/policy/youth" className="underline underline-offset-2 hover:text-foreground">
           청소년 보호 정책
         </Link>

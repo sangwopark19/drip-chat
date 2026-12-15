@@ -28,7 +28,7 @@ const FILTER_LABEL: Record<IdentityFilter, string> = { all: "전체", verified: 
 
 const STATUS: Record<string, { label: string; tone: PillTone }> = {
   verified: { label: "인증", tone: "success" },
-  minor: { label: "미성년", tone: "danger" },
+  minor: { label: "나이 기준 미달", tone: "danger" },
   duplicate: { label: "다른 계정에서 인증", tone: "warn" },
   mismatch: { label: "명의 다름", tone: "warn" },
   cancelled: { label: "취소", tone: "default" },
@@ -107,10 +107,12 @@ async function IdentityRecords({ searchParams }: { searchParams: PageProps<"/adm
                         <Pill tone={status.tone}>{status.label}</Pill>
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
-                        {r.purpose === "reverify" ? "재확인" : "처음 인증"} · {r.provider}
+                        {r.purpose === "creator" ? "제작자 본인인증" : r.purpose === "reverify" ? "성인 재확인" : "성인 인증"} · {r.provider}
                       </TableCell>
                       <TableCell className="text-muted-foreground">{formatDateTime(r.createdAt)}</TableCell>
-                      <TableCell className="pr-4">{r.adultValid ? <Pill tone="success">성인 인증 유효</Pill> : <Pill>미인증</Pill>}</TableCell>
+                      <TableCell className="pr-4">
+                        {r.adultValid ? <Pill tone="success">성인 인증 유효</Pill> : r.identityVerified ? <Pill>본인인증 완료</Pill> : <Pill>미인증</Pill>}
+                      </TableCell>
                     </TableRow>
                   );
                 })}

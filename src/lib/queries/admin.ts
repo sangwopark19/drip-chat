@@ -40,7 +40,7 @@ import {
 import { WITHDRAWN_CREATOR_ID } from "@/lib/config";
 import { creatorStats } from "@/lib/creator";
 import { pinnedTagOf } from "@/lib/discover";
-import { adultExpiresAtSql, adultValidSql } from "@/lib/identity/sql";
+import { adultExpiresAtSql, adultValidSql, identityVerifiedSql } from "@/lib/identity/sql";
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
 import { TEST_ORDER_PROVIDERS } from "@/lib/payments";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
@@ -429,7 +429,7 @@ export async function adminUserDetail(id: string) {
         createdAt: identityVerifications.createdAt,
       })
       .from(identityVerifications)
-      .where(eq(identityVerifications.userId, id))
+      .where(and(eq(identityVerifications.userId, id), ne(identityVerifications.purpose, "creator")))
       .orderBy(desc(identityVerifications.createdAt))
       .limit(1),
     db
@@ -1030,6 +1030,7 @@ export async function adminIdentityVerifications(filter: IdentityFilter, page: n
         createdAt: identityVerifications.createdAt,
         completedAt: identityVerifications.completedAt,
         adultValid: sql<boolean>`coalesce(${adultValidSql}, false)`,
+        identityVerified: identityVerifiedSql,
       })
       .from(identityVerifications)
       .innerJoin(user, eq(user.id, identityVerifications.userId))
@@ -1080,6 +1081,7 @@ export async function adminPayouts(status: PayoutStatus, page: number) {
     .select({
       id: payoutRequests.id,
       userId: payoutRequests.userId,
+      identityVerified: identityVerifiedSql,
       userName: user.name,
       userEmail: user.email,
       balance: user.stars,

@@ -1,10 +1,8 @@
 "use server";
 
-import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { payoutRequests } from "@/db/schema";
 import {
   ADULT_CONTENT_LEVEL_INFO,
   ADULT_CONTENT_LEVELS,
@@ -12,9 +10,10 @@ import {
   type AdultContentLevel,
 } from "@/lib/adult-content";
 import { STAR_NAME } from "@/lib/config";
-import { grantStars, settleCreatorEarnings } from "@/lib/creator";
+import { settleCreatorEarnings } from "@/lib/creator";
 import { withJosa } from "@/lib/josa";
 import { notify } from "@/lib/notifications";
+import { recordPayoutDecision } from "@/lib/payout-requests";
 import { expirePointLots, kstDay } from "@/lib/points";
 import {
   formatAttendanceBonuses,
@@ -45,12 +44,8 @@ export async function processPayout(id: string, decision: "paid" | "rejected", a
     .safeParse({ id, decision, adminNote });
   if (!parsed.success) return fail(firstIssue(parsed.error));
 
-  const [row] = await db
-    .update(payoutRequests)
-    .set({ status: parsed.data.decision, adminNote: parsed.data.adminNote, processedAt: new Date() })
-    .where(and(eq(payoutRequests.id, parsed.data.id), eq(payoutRequests.status, "requested")))
-    .returning({ userId: payoutRequests.userId, stars: payoutRequests.stars, net: payoutRequests.net });
-  if (!row) return fail("이미 처리된 신청이에요");
+  const row = await recordPayoutDecision(parsed.data);
+  if (!row) return fail(decision === "paid" ? "이미 처리됐거나 제작자의 본인인증을 확인할 수 없는 신청이에요" : "이미 처리된 신청이에요");
 
   // 탈퇴로 계정이 지워진 신청은 돌려줄 곳·알릴 곳이 없어 상태만 바꾼다.
   if (!row.userId) {
@@ -59,7 +54,6 @@ export async function processPayout(id: string, decision: "paid" | "rejected", a
   }
   const amount = `${row.stars.toLocaleString()} ${STAR_NAME}`;
   if (parsed.data.decision === "rejected") {
-    await grantStars(row.userId, row.stars, "refund", `정산 신청 반려 환급: ${parsed.data.adminNote}`);
     await notify(row.userId, {
       type: "system",
       title: `${amount} 정산 신청이 반려되었어요`,

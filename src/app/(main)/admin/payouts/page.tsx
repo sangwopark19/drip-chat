@@ -19,7 +19,7 @@ export default function AdminPayoutsPage(props: PageProps<"/admin/payouts">) {
     <>
       <AdminHeader
         title="정산"
-        description={`제작자의 ${STAR_NAME} 정산 신청을 처리해요. 신청 시 ${STAR_NAME}은 이미 차감되어 있고, 반려하면 그대로 돌려줘요.`}
+        description={`본인인증을 마친 제작자에게만 송금해 주세요. 신청 시 차감한 ${STAR_NAME}은 반려하면 그대로 돌려줘요.`}
       />
       <Suspense fallback={<AdminSkeleton rows={1} />}>
         <PayoutList searchParams={props.searchParams} />
@@ -71,6 +71,9 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
                     ) : (
                       <span className="text-muted-foreground">탈퇴한 회원</span>
                     )}
+                    {status === "requested" && (
+                      <Pill tone={p.identityVerified ? "success" : "warn"}>{p.identityVerified ? "본인인증 완료" : "본인인증 미확인 · 송금 보류"}</Pill>
+                    )}
                   </TableCell>
                   <TableCell className="text-right font-semibold tabular-nums">{num(p.stars)}</TableCell>
                   <TableCell className="text-right tabular-nums">
@@ -87,6 +90,7 @@ async function PayoutList({ searchParams }: { searchParams: PageProps<"/admin/pa
                       <div className="flex justify-end gap-1.5">
                         <ActionButton
                           action={processPayout.bind(null, p.id, "paid")}
+                          disabled={!p.identityVerified}
                           variant="default"
                           confirm={{
                             title: "지급 완료 처리",

@@ -59,7 +59,11 @@ export const user = pgTable("user", {
    * (청소년보호법 시행령 제17조제2항, lib/identity/policy.ts)
    */
   adultVerifiedAt: timestamp("adult_verified_at", { withTimezone: true, precision: 3 }),
-  /** 본인확인 중복가입확인정보(DI)를 서버 비밀값으로 해시한 값. 한 사람이 여러 계정을 성인 인증하지 못하게 한다 */
+  /** 제작용 휴대폰 본인확인 시각. 성인 인증으로 이미 본인확인한 계정은 adultVerifiedAt으로도 인정한다. */
+  creatorVerifiedAt: timestamp("creator_verified_at", { withTimezone: true, precision: 3 }),
+  /** 도입 전에 작품을 저장했던 계정. 제작만 유예하고 현금 정산에는 적용하지 않는다. */
+  creatorVerificationDeferred: boolean("creator_verification_deferred").notNull().default(false),
+  /** 본인확인 중복가입확인정보(DI)를 서버 비밀값으로 해시한 값. 인증 목적과 관계없이 한 명의는 한 계정에만 연결한다. */
   identityHash: text("identity_hash").unique(),
   /** identityHash를 만든 본인확인 업체. DI는 업체(사이트 계약)마다 달라 같은 업체끼리만 대조한다 */
   identityProvider: text("identity_provider"),
@@ -1852,7 +1856,7 @@ export const identityVerifications = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     /** 본인확인 업체 (lib/identity/providers.ts) */
     provider: text("provider").notNull(),
-    /** adult(처음 성인 인증) | reverify(1년 재확인) */
+    /** adult(처음 성인 인증) | reverify(1년 재확인) | creator(작품 제작·정산) */
     purpose: text("purpose").notNull(),
     /** requested | verified | minor | duplicate | mismatch | cancelled | failed | expired */
     status: text("status").notNull().default("requested"),

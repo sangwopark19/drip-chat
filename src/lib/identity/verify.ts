@@ -14,6 +14,7 @@ import {
   decideVerificationOutcome,
   EXPIRY_REMINDER_DAYS,
   IDENTITY_REQUEST_TTL_MS,
+  type IdentityPurpose,
   type VerifyResult,
 } from "./policy";
 import { activeIdentityProvider, siteOrigin } from "./providers";
@@ -34,10 +35,17 @@ const REQUEST_ID = /^[0-9a-f]{30}$/;
 export type StartResult = { ok: true; form: ProviderForm } | { ok: false; error: string };
 
 /** 본인확인 요청을 만들고 업체 창을 열 폼을 돌려준다 */
-export async function startIdentityVerification(current: { id: string; adultVerifiedAt: Date | null }, returnTo: string): Promise<StartResult> {
+export async function startIdentityVerification(
+  current: { id: string; adultVerifiedAt: Date | null; identityVerified: boolean },
+  purpose: IdentityPurpose,
+  returnTo: string,
+): Promise<StartResult> {
   const provider = activeIdentityProvider();
   if (!provider) return { ok: false, error: "휴대폰 본인확인을 준비하고 있어요. 조금만 기다려 주세요" };
-  if (!canStartAdultVerification(current.adultVerifiedAt)) {
+  if (purpose === "creator" && current.identityVerified) {
+    return { ok: false, error: "이미 본인인증을 마쳤어요. 화면을 새로고침해 주세요" };
+  }
+  if (purpose === "adult" && !canStartAdultVerification(current.adultVerifiedAt)) {
     return { ok: false, error: "이미 성인 인증을 마쳤어요. 만료 30일 전부터 다시 인증할 수 있어요" };
   }
 
@@ -47,8 +55,8 @@ export async function startIdentityVerification(current: { id: string; adultVeri
     id,
     userId: current.id,
     provider: provider.id,
-    purpose: current.adultVerifiedAt ? "reverify" : "adult",
-    returnTo: back === "/" ? IDENTITY_DEFAULT_RETURN : back,
+    purpose: purpose === "creator" ? "creator" : current.adultVerifiedAt ? "reverify" : "adult",
+    returnTo: back === "/" ? (purpose === "creator" ? "/character/new" : IDENTITY_DEFAULT_RETURN) : back,
   });
   try {
     // 결과 주소에 요청 번호를 넣는다: 업체는 결과 쿼리(web_transaction_id 등)만 붙여 돌려보낸다.
@@ -117,6 +125,8 @@ export async function completeIdentityVerification(
   }
 
   const identityHash = identityHashOf(provider.id, outcome.di);
+  // 인증 목적은 시작할 때 저장한 요청 행에서만 읽는다. 제작자 본인인증은 성인 권한을 바꾸지 않는다.
+  const purpose = request.purpose === "creator" ? "creator" : "adult";
   let result: VerifyResult;
   try {
     result = await db.transaction(async (tx) => {
@@ -138,6 +148,7 @@ export async function completeIdentityVerification(
         .where(and(eq(user.identityHash, identityHash), ne(user.id, request.userId)))
         .limit(1);
       const decided = decideVerificationOutcome({
+        purpose,
         birthDate: outcome.birthDate,
         today: kstDay(),
         identityHash,
@@ -148,7 +159,11 @@ export async function completeIdentityVerification(
       if (decided === "verified") {
         await tx
           .update(user)
-          .set({ adultVerifiedAt: new Date(), identityHash, identityProvider: provider.id })
+          .set({
+            ...(purpose === "creator" ? { creatorVerifiedAt: new Date() } : { adultVerifiedAt: new Date() }),
+            identityHash,
+            identityProvider: provider.id,
+          })
           .where(eq(user.id, request.userId));
       }
       await tx
@@ -166,7 +181,7 @@ export async function completeIdentityVerification(
     throw err;
   }
 
-  if (result === "verified") {
+  if (result === "verified" && purpose === "adult") {
     await notify(request.userId, {
       type: "system",
       title: "성인 인증을 마쳤어요",
