@@ -41,6 +41,7 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     assert.notEqual(sent[0].s, "old-visit");
     assert.equal(sent[0].v, "same-visitor");
     assert.equal(sent[0].m.u.utm_source, "x");
+    assert.equal(window.__dripAnalytics!.campaign?.(), undefined);
     page("?ticket=privateIgnored&coupon=privateIgnored");
     const oldTab = window.__dripAnalytics!;
     oldTab.track("auth_social_complete");
@@ -54,6 +55,13 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     assert.equal(sent[3].e.at(-1)?.n, "auth_google_start");
     oldTab.track("sign_up");
     assert.equal(JSON.parse(saved.get(SESSION_KEY)!).id, sent[2].s);
+    page("?utm_source=tiktok&utm_medium=paid_social&utm_campaign=xmas26_carousel&utm_content=unknown&ttclid=sensitive");
+    assert.deepEqual(window.__dripAnalytics!.campaign?.(), {
+      utm_source: "tiktok", utm_medium: "paid_social", utm_campaign: "xmas26_carousel",
+    });
+    window.__dripAnalytics!.track("auth_browser_guide");
+    window.__dripAnalytics!.track("auth_chrome_open");
+    assert.deepEqual(sent.at(-1)!.e.map(item => item.n), ["auth_browser_guide", "auth_chrome_open"]);
   } finally {
     for (const [name, descriptor] of initial) {
       if (descriptor) Object.defineProperty(globalThis, name, descriptor);

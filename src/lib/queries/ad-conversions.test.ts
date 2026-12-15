@@ -90,3 +90,18 @@ test("캠페인별 방문은 브라우저 기준, 가입과 주문은 각각 최
   assert.equal(rows.reduce((sum, r) => sum + r.amount, 0), 3800);
   assert.deepEqual(await adConversions(at(31)), []);
 });
+
+test("인앱 Chrome 전환 시도·링크 도착을 Google 인증 시작과 구분한다", async () => {
+  await visit("in-app", 40);
+  await visit("chrome", 41, { utmContent: "browser_switch", landingPath: "/signup" });
+  await db.insert(analyticsEvents).values([
+    { id: "guide", sessionId: "in-app", type: "event", path: "/signup", name: "auth_browser_guide" },
+    { id: "intent", sessionId: "in-app", type: "event", path: "/signup", name: "auth_chrome_open" },
+    { id: "actual", sessionId: "chrome", type: "event", path: "/signup", name: "auth_google_start" },
+  ]);
+  const rows = await adConversions(at(39));
+  const app = rows.find(r => r.placement === "틱톡")!;
+  const external = rows.find(r => r.placement === "브라우저 전환 링크")!;
+  assert.deepEqual([app.browserGuide, app.chromeOpen, app.googleStart], [1, 1, 0]);
+  assert.deepEqual([external.browserGuide, external.chromeOpen, external.googleStart], [0, 0, 1]);
+});

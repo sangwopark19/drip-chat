@@ -44,14 +44,14 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
         <h2 className="text-sm font-semibold text-foreground">집계 기준</h2>
         <p>유입 주소에 utm_medium=paid_social과 매체·캠페인 값이 있고 방문 분석을 켠 브라우저만 포함해요. 로그인한 관리자는 제외해요. 틱톡과 제휴 앱은 직전 사이트로 구분한 추정치예요. 한 브라우저가 여러 항목에 들어갈 수 있어요.</p>
         <p>각 가입과 충전은 같은 계정에 연결된 직전 24시간의 마지막 광고 방문 한 곳에만 반영해요. 첫 대화는 가입 24시간 안에 직접 메시지를 보낸 신규 회원이에요. 기존 회원의 충전도 포함하며 자동 충전, 이용권, 시험 결제와 환불액은 제외해요.</p>
-        <p>인증 중 브라우저를 바꾸거나 기록이 끊기면 실제 실적과 차이가 나요. 간편 가입은 로그인 화면에서도 시작해요. 새 버튼과 인증 단계는 측정을 시작한 시점부터 집계돼요.</p>
+        <p>브라우저 전환 링크는 새 브라우저에서 열린 가입·로그인 주소를 별도로 집계해요. 같은 사람이 두 번 잡힐 수 있어요. 앱 메뉴에서 직접 연 방문이나 끊긴 기록은 빠질 수 있어요. 간편 가입은 로그인 화면에서도 시작해요. 새 버튼과 인증 단계는 측정을 시작한 시점부터 집계돼요.</p>
       </section>
     </>
   );
 }
 
 function Result({ row: r }: { row: AdRow }) {
-  const source = r.source === "tiktok" ? `틱톡 광고 · ${r.placement}` : r.source === "x" ? "X 광고" : r.source;
+  const source = r.source === "tiktok" ? `틱톡 광고 · ${r.placement}` : r.source === "x" ? (r.placement ? `X 광고 · ${r.placement}` : "X 광고") : r.source;
   const landing = r.landing === "/" ? "홈" : r.landing === "/events/christmas-gift" ? "크리스마스 선물" : r.landing;
   const metrics = [
     ["방문 브라우저", num(r.browsers), `세션 ${num(r.sessions)}개`],
@@ -65,7 +65,7 @@ function Result({ row: r }: { row: AdRow }) {
     ["홈 작품 카드 노출", r.cardView], ["작품 상세", r.detail], ["홈 대화 버튼", r.chatClick], ["행사 쿠폰 선택", r.giftClick],
     ["로그인 화면", r.login], ["가입 화면", r.signupPage], ["이메일 가입 제출", r.emailAttempt],
     ["Google 시작", r.googleStart], ["카카오 시작", r.kakaoStart], ["간편 가입 동의 화면", r.consentPage],
-    ["인증 오류 표시", r.authError], ["외부용 주소 복사", r.copied],
+    ["인증 오류 표시", r.authError], ["Google 브라우저 안내", r.browserGuide], ["Chrome 열기 시도", r.chromeOpen], ["외부용 주소 복사", r.copied],
   ] as const;
   return (
     <article className="min-w-0 rounded-2xl border border-border/70 bg-card p-4 sm:p-5">

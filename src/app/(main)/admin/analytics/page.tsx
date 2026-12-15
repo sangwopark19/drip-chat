@@ -31,6 +31,8 @@ const EVENT_LABEL: Record<string, string> = {
   auth_social_error: "간편 인증 오류",
   auth_social_consent: "간편 가입 동의 화면",
   auth_social_complete: "간편 가입 완료",
+  auth_browser_guide: "Google 브라우저 안내 선택",
+  auth_chrome_open: "Chrome 열기 시도",
   auth_browser_copy: "외부 브라우저용 주소 복사",
 };
 

@@ -11,7 +11,7 @@ import { mailEnabled } from "@/lib/mail";
 import { getSetting } from "@/lib/settings";
 import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
 import { authCharacter } from "./auth-character";
-import { couponTarget, isInAppBrowser } from "./auth-entry";
+import { couponTarget, embeddedPlatform } from "./auth-entry";
 import { authErrorMessage } from "./auth-error";
 import { AuthShell, AuthSwitch } from "./auth-shell";
 import { LoginForm } from "./login-form";
@@ -25,9 +25,9 @@ type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 /** 동의 화면에서도 주소에 임의로 붙인 next보다 서버가 확인한 복귀 경로를 우선한다. */
 export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup"; searchParams: SearchParams }) {
   const params = await searchParams;
-  const next = safeNext(params.next);
+  const destinationPath = safeNext(params.next);
   if (await getPendingWithdrawal()) redirect("/withdrawal");
-  if (await getCurrentUser()) redirect(next);
+  if (await getCurrentUser()) redirect(destinationPath);
   let error = Array.isArray(params.error) ? params.error[0] : params.error;
   if (mode === "login" && typeof params.signup === "string") {
     const signup = params.signup;
@@ -45,8 +45,9 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
     error = "SOCIAL_SIGNUP_EXPIRED";
   }
   const authOrigin = process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : undefined;
-  const embedded = authProviders.google && isInAppBrowser((await headers()).get("user-agent"));
-  const character = await authCharacter(next);
+  const embedded = authProviders.google ? embeddedPlatform((await headers()).get("user-agent")) : undefined;
+  const character = await authCharacter(destinationPath, params.scene);
+  const next = character?.resumedChatPath ?? destinationPath;
   const signupHref = withNext("/signup", next);
   const loginHref = withNext("/login", next);
   return (
@@ -61,6 +62,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
           authOrigin={authOrigin}
           embedded={embedded}
           officialId={character?.publicOfficialId}
+          scene={character?.publicScene}
           callbackError={error ? authErrorMessage({ code: error }) : undefined}
         >
           {mode === "login" ? <LoginForm next={next} /> : <SignupForm next={next} />}

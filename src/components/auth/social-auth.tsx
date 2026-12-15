@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Copy, Loader2, Mail } from "lucide-react";
+import { Copy, ExternalLink, Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { trackEvent } from "@/lib/analytics/track";
@@ -9,7 +9,7 @@ import { authClient } from "@/lib/auth-client";
 import {
   SOCIAL_PROVIDERS, SOCIAL_PROVIDER_LABELS, type SocialProvider, type SocialProviderAvailability,
 } from "@/lib/social-auth-shared";
-import { browserEntryPath } from "./auth-entry";
+import { browserEntryPath, chromeIntent, type embeddedPlatform } from "./auth-entry";
 import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
 import { withNext } from "./safe-next";
 
@@ -19,16 +19,18 @@ type Props = {
   providers: SocialProviderAvailability;
   authOrigin?: string;
   connected?: string[];
-  embedded?: boolean;
+  embedded?: ReturnType<typeof embeddedPlatform>;
+  scene?: number;
   officialId?: string;
   callbackError?: string;
   children?: ReactNode;
 };
 
 /** 같은 브라우저 안에서 시작부터 콜백까지 처리한다. 설정의 계정 연결은 가입 통계에서 제외한다. */
-export function SocialAuth({ mode, next, providers, authOrigin, connected = [], embedded, officialId, callbackError, children }: Props) {
+export function SocialAuth({ mode, next, providers, authOrigin, connected = [], embedded, scene, officialId, callbackError, children }: Props) {
   const [pending, setPending] = useState<SocialProvider | null>(null);
   const [failure, setFailure] = useState(callbackError);
+  const [guide, setGuide] = useState(false);
   const [emailOpen, setEmailOpen] = useState(false);
   const inFlight = useRef(false);
   const redirectTimer = useRef<number | undefined>(undefined);
@@ -56,7 +58,22 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   const linking = mode === "link";
   const offerEmail = mode === "signup" && available.length > 0;
   const googleHelp = !linking && providers.google;
-  const showHelp = googleHelp && (embedded || failure);
+  const browserPath = googleHelp ? browserEntryPath(mode, next, officialId, scene) : "/login";
+
+  function openBrowser() {
+    setGuide(true);
+    trackEvent("auth_browser_guide");
+    const url = browserUrl(browserPath, authOrigin);
+    // 앱 메뉴도 현재 주소를 연다. 공개 복귀 경로가 있는 경우에만 같은 화면의 안전한 주소로 바꾼다.
+    if (url.origin === location.origin && (officialId || next === "/" || next === "/store?coupon=AREUNXMAS")) {
+      try { window.history.replaceState(null, "", url); } catch { /* 앱에서 주소 변경을 막아도 메뉴 안내를 유지한다. */ }
+    }
+    if (embedded !== "android") return;
+    const intent = chromeIntent(url);
+    if (!intent) return;
+    trackEvent("auth_chrome_open");
+    try { window.location.assign(intent); } catch { /* 웹뷰가 인텐트를 거부하면 앱 메뉴를 쓴다. */ }
+  }
 
   function failed(message: string) {
     if (!linking) trackEvent("auth_social_error");
@@ -102,7 +119,24 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
         <div className="flex flex-col gap-2.5" aria-label={linking ? "간편 로그인 연결" : "간편 로그인"}>
           {failure && <p role="alert" className="break-keep text-sm text-destructive">{failure}</p>}
           {available.map((provider) => {
-            if (provider === "google" && embedded && !linking) return null;
+            if (provider === "google" && embedded && !linking) {
+              return (
+                <div key={provider} className="grid gap-2">
+                  <Button
+                    type="button" variant="google" className="h-11 w-full gap-2 rounded-xl"
+                    disabled={pending !== null} onClick={openBrowser}
+                    aria-expanded={guide} aria-controls="google-browser-help"
+                  >
+                    <ProviderIcon provider="google" />
+                    {embedded === "android" ? "Chrome에서 Google 로그인" : "Google 로그인 방법"}
+                    <ExternalLink className="size-4" />
+                  </Button>
+                  <div id="google-browser-help" hidden={!guide} className="rounded-xl bg-muted/60 p-3 text-[13px]">
+                    <BrowserHelp path={browserPath} authOrigin={authOrigin} embedded={embedded} />
+                  </div>
+                </div>
+              );
+            }
             const linked = connected.includes(provider);
             return (
               <Button
@@ -119,12 +153,12 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
               </Button>
             );
           })}
-          {googleHelp && (
-            <details open={Boolean(showHelp)} className="group text-[13px] text-muted-foreground open:rounded-xl open:bg-muted/60 open:px-3 open:pb-3">
+          {googleHelp && !embedded && (
+            <details open={Boolean(failure)} className="group text-[13px] text-muted-foreground open:rounded-xl open:bg-muted/60 open:px-3 open:pb-3">
               <summary className="cursor-pointer py-2 text-center group-open:font-medium group-open:text-foreground">
-                {embedded ? "Google은 외부 브라우저에서 계속해 주세요" : "Google 로그인이 안 되나요?"}
+                Google 로그인이 안 되나요?
               </summary>
-              <BrowserHelp path={browserEntryPath(mode, next, officialId)} authOrigin={authOrigin} />
+              <BrowserHelp path={browserPath} authOrigin={authOrigin} />
             </details>
           )}
           {offerEmail && (
@@ -164,11 +198,21 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   );
 }
 
-function BrowserHelp({ path, authOrigin }: { path: string; authOrigin?: string }) {
+function browserUrl(path: string, authOrigin?: string) {
+  const url = new URL(path, authOrigin ?? window.location.origin);
+  const campaign = window.__dripAnalytics?.campaign?.();
+  if (campaign) {
+    for (const [key, value] of Object.entries(campaign)) url.searchParams.set(key, value);
+    url.searchParams.set("utm_content", "browser_switch");
+  }
+  return url;
+}
+
+function BrowserHelp({ path, authOrigin, embedded }: { path: string; authOrigin?: string; embedded?: Props["embedded"] }) {
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState("");
   async function copy() {
-    const url = new URL(path, authOrigin ?? window.location.origin).href;
+    const url = browserUrl(path, authOrigin).href;
     try {
       await navigator.clipboard.writeText(url);
       setManual("");
@@ -181,12 +225,17 @@ function BrowserHelp({ path, authOrigin }: { path: string; authOrigin?: string }
   }
   return (
     <div className="flex flex-col gap-2 break-keep">
-      <p>앱에서는 Google 로그인이 제한될 수 있어요. 아래 주소를 복사해 Chrome이나 Safari에 붙여 넣어 주세요. 여기서는 이메일로 계속할 수 있어요.</p>
+      <p role="status" className="leading-relaxed text-foreground">
+        {embedded === "android" && "Chrome이 열리지 않으면 "}
+        {embedded === "ios" ? <>상단 <strong>··· → Safari에서 열기</strong> 또는 <strong>브라우저에서 열기</strong>를 선택해 주세요.</>
+          : <>앱 메뉴 <strong>··· → 브라우저에서 열기</strong>를 선택해 주세요.</>}
+        {" "}열린 화면에서 <strong>Google로 계속하기</strong>를 누르면 돼요.
+      </p>
       <Button type="button" variant="outline" className="h-10 rounded-lg text-foreground" onClick={() => void copy()}>
-        <Copy /> 아른 주소 복사
+        <Copy /> 메뉴가 없으면 주소 복사
       </Button>
       <div role="status" className="empty:hidden">
-        {copied && "복사했어요. 외부 브라우저에서 열어 주세요."}
+        {copied && "복사했어요. Chrome이나 Safari 주소창에 붙여 넣어 주세요."}
         {manual && (
           <label className="flex flex-col gap-1" data-track-mask>
             자동 복사가 안 돼요. 주소를 길게 눌러 복사해 주세요.

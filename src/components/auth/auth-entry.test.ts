@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getSocialProviderAvailability } from "@/lib/social-auth-shared";
-import { browserEntryPath, couponTarget, isInAppBrowser, publicOfficialId } from "./auth-entry";
+import { browserEntryPath, chromeIntent, couponTarget, embeddedPlatform, isInAppBrowser, publicOfficialId } from "./auth-entry";
 import { authErrorMessage, socialErrorCode } from "./auth-error";
 import { safeNext, withNext } from "./safe-next";
 
-test("TikTok·제휴 광고·X·일반 웹뷰에는 Google 외부 브라우저 안내를 우선한다", () => {
+test("TikTok·제휴 광고·X·일반 웹뷰에는 Google 인증 전에 브라우저 열기를 제공한다", () => {
   for (const ua of [
     "TikTok/40", "musical_ly_39.0.1", "trill/41", "BytedanceWebview/d8a", "PangleSDK/6.5", "Pangolin/5.4",
     "Twitter for iPhone/10.5", "TwitterAndroid", "X for Android", "KAKAOTALK", "Instagram", "FBAN/FBIOS",
@@ -76,5 +76,20 @@ test("외부 브라우저에는 서버에서 확인한 전체 이용가 공개 �
   assert.equal(browserEntryPath("login", ticket, id + "?secret=true"), "/login");
   for (const overrides of [{ isOfficial: false }, { isAdult: true }, { visibility: "link" }, { visibility: "private" }, { moderation: "hidden" }] as const) {
     assert.equal(browserEntryPath("signup", ticket, publicOfficialId({ ...character, ...overrides })), "/signup");
+  }
+});
+
+test("Android Chrome 전환은 같은 인증 화면의 공개 작품·장면만 전달하고 iPhone은 메뉴를 안내한다", () => {
+  const id = "0b2d91b2-754e-4b88-a5d5-daf75629fc0e";
+  const path = browserEntryPath("signup", "/chat/start?ticket=private#secret", id, 0);
+  const url = new URL(path, "https://areun.ai");
+  assert.equal(path, "/signup?next=%2Fcharacter%2F" + id + "&scene=0");
+  assert.equal(chromeIntent(url), "intent://areun.ai" + path + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent(url.href) + ";end");
+  assert.equal(embeddedPlatform("Android 14; wv) musical_ly/40"), "android");
+  assert.equal(embeddedPlatform("iPhone AppleWebKit Mobile/15E148 TikTok"), "ios");
+  assert.equal(embeddedPlatform("Android 14 AppleWebKit Chrome/145 Mobile Safari/537.36"), undefined);
+  assert.equal(browserEntryPath("login", "/chat/start?ticket=private", undefined, 0), "/login");
+  for (const raw of ["https://areun.ai/api/auth", "https://areun.ai/login#Intent;end", "http://areun.ai/login", "https://name@areun.ai/signup"]) {
+    assert.equal(chromeIntent(new URL(raw)), undefined);
   }
 });

@@ -22,6 +22,8 @@ export type AdRow = {
   kakaoStart: number;
   consentPage: number;
   authError: number;
+  browserGuide: number;
+  chromeOpen: number;
   copied: number;
   signups: number;
   chatted: number;
@@ -42,6 +44,7 @@ export async function adConversions(since: Date) {
       select s.id, s.visitor_id, s.user_id, s.started_at, s.landing_path,
         s.utm_source as source, s.utm_campaign as campaign, u.created_at as joined_at,
         case
+          when s.utm_content = 'browser_switch' and s.landing_path in ('/login', '/signup') then '브라우저 전환 링크'
           when s.utm_source <> 'tiktok' then ''
           when s.referrer_host = 'pangleglobal.com' or s.referrer_host like '%.pangleglobal.com' then '제휴 앱'
           when s.referrer_host = 'tiktok.com' or s.referrer_host like '%.tiktok.com' then '틱톡'
@@ -67,6 +70,8 @@ export async function adConversions(since: Date) {
         bool_or(e.type = 'event' and e.name = 'auth_kakao_start') as kakao_start,
         bool_or(e.type = 'event' and e.name = 'auth_social_consent') as consent_page,
         bool_or(e.type = 'event' and e.name in ('auth_email_error','auth_social_error')) as auth_error,
+        bool_or(e.type = 'event' and e.name = 'auth_browser_guide') as browser_guide,
+        bool_or(e.type = 'event' and e.name = 'auth_chrome_open') as chrome_open,
         bool_or(e.type = 'event' and e.name = 'auth_browser_copy') as copied
       from visits v join analytics_events e on e.session_id = v.id
       group by v.id
@@ -107,6 +112,8 @@ export async function adConversions(since: Date) {
       count(distinct v.visitor_id) filter(where a.kakao_start)::int as "kakaoStart",
       count(distinct v.visitor_id) filter(where a.consent_page)::int as "consentPage",
       count(distinct v.visitor_id) filter(where a.auth_error)::int as "authError",
+      count(distinct v.visitor_id) filter(where a.browser_guide)::int as "browserGuide",
+      count(distinct v.visitor_id) filter(where a.chrome_open)::int as "chromeOpen",
       count(distinct v.visitor_id) filter(where a.copied)::int as copied,
       count(m.id)::int as signups, count(m.id) filter(where m.chatted)::int as chatted,
       count(distinct v.user_id) filter(where c.amount > 0)::int as payers,

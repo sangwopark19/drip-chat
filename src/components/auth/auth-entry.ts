@@ -3,7 +3,7 @@ import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { couponCode, couponHref } from "@/components/store/coupon-link";
 import { safeNext, withNext } from "./safe-next";
 
-/** 유입 출처만으로 일반 브라우저의 Google 버튼을 가리지 않는다. UA는 화면 안내에만 쓴다. */
+/** 광고 매개변수나 유입 출처로 판단하지 않는다. UA는 화면 안내에만 쓴다. */
 export function isInAppBrowser(userAgent: string | null) {
   if (!userAgent) return false;
   if (/TikTok|musical_ly|\btrill[\/_]|BytedanceWebview|Pangle|Pangolin|Twitter(?:Android| for |\/)|\bX(?:Android| for |\/\d)/i.test(userAgent)) return true;
@@ -28,10 +28,25 @@ export function publicOfficialId(character: Pick<CharacterWithMeta, "id" | "visi
   return character.id;
 }
 
-/** 검증된 공개 작품의 상세 주소만 새로 만든다. 원래 next의 쿼리·해시·대화 시작 표는 옮기지 않는다. */
-export function browserEntryPath(mode: "login" | "signup", next: string, officialId?: string) {
+/** 검증된 공개 작품과 선택한 장면 순번만 사용한다. 원래 next의 쿼리·해시·대화 시작 표는 옮기지 않는다. */
+export function browserEntryPath(mode: "login" | "signup", next: string, officialId?: string, scene?: number) {
   const path = mode === "signup" ? "/signup" : "/login";
   const code = couponTarget(next);
   if (code) return withNext(path, code === "AREUNXMAS" ? couponHref(code) : "/store?tab=rewards");
-  return officialId && regexes.uuid().test(officialId) ? withNext(path, `/character/${officialId}`) : path;
+  if (!officialId || !regexes.uuid().test(officialId)) return path;
+  const entry = withNext(path, `/character/${officialId}`);
+  return scene !== undefined && Number.isSafeInteger(scene) && scene >= 0 ? `${entry}&scene=${scene}` : entry;
+}
+
+export function embeddedPlatform(ua: string | null) {
+  if (!ua || !isInAppBrowser(ua)) return;
+  if (/Android/i.test(ua)) return "android";
+  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  return "other";
+}
+
+/** 사용자가 누른 시점에만 호출한다. Chrome을 못 열면 같은 HTTPS 화면에서 메뉴 안내를 계속 보여 준다. */
+export function chromeIntent(url: URL) {
+  if (url.protocol !== "https:" || url.username || url.password || url.hash || !/^\/(login|signup)$/.test(url.pathname)) return;
+  return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url.href)};end`;
 }

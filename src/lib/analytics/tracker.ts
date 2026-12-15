@@ -1,3 +1,4 @@
+import { isChristmasAd } from "../ad-home";
 import {
   canUseLocalStorage,
   clickLabel,
@@ -42,7 +43,10 @@ type State = {
 
 declare global {
   interface Window {
-    __dripAnalytics?: { track: (name: string, props?: Record<string, string | number | boolean>) => void };
+    __dripAnalytics?: {
+      track: (name: string, props?: Record<string, string | number | boolean>) => void;
+      campaign?: () => Record<string, string> | undefined;
+    };
     __dripAnalyticsQueue?: [string, Record<string, string | number | boolean> | undefined][];
   }
 }
@@ -322,9 +326,16 @@ export function startTracker() {
     // 인증 직후의 쿠키로 방문과 가입자를 연결한다. 결제·가입 성공 여부 자체는 DB 기록으로 판정한다.
     if (name === "sign_up" || name === "auth_social_complete") send(true);
     // 외부 인증 창으로 이동하기 전에 보낸다. 복귀하지 못한 시도도 성공과 구분할 수 있다.
-    if (name === "auth_google_start" || name === "auth_kakao_start") send(false);
+    if (name === "auth_google_start" || name === "auth_kakao_start" || name === "auth_chrome_open") send(false);
   };
-  window.__dripAnalytics = { track };
+  // 다른 브라우저에는 공개된 광고명만 넘긴다. 클릭·방문자·세션 식별자나 임의 쿼리는 포함하지 않는다.
+  const campaign = () => {
+    const utm = state.meta.u as Record<string, string>;
+    if (!state.consent || !isChristmasAd(utm)) return;
+    const { utm_source, utm_medium, utm_campaign } = utm;
+    return { utm_source, utm_medium, utm_campaign };
+  };
+  window.__dripAnalytics = { track, campaign };
 
   // 앱 라우터 이동은 history.pushState/replaceState로 주소를 바꾼다.
   for (const method of ["pushState", "replaceState"] as const) {
