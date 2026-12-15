@@ -5,12 +5,14 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { banners, coupons, homeSections, notices } from "@/db/schema";
+import { bannerTitleIssue } from "@/lib/banner-text";
 import { CHARGE_GIFT_DEFAULT_DAYS, COUPON_KINDS } from "@/lib/coupon-gifts";
 import { isSeedImagePath } from "@/lib/seed-images";
 import { normalizeTag } from "@/lib/validation/character";
 import { currentAdmin, firstIssue, NOT_ADMIN } from "./admin-guard";
 import { BANNER_TYPES, HOME_SECTION_KINDS, NOTICE_CATEGORIES } from "./admin-options";
 import { fail, ok, type ActionResult } from "./result";
+
 
 const uuid = z.string().uuid();
 /** 클라이언트가 보낸 ISO 시각 (빈 값은 null) */
@@ -81,7 +83,7 @@ const bannerSchema = z
     id: uuid.optional(),
     type: z.enum(BANNER_TYPES),
     label: z.string().trim().max(20, "라벨은 20자 이하로 입력하세요"),
-    title: z.string().trim().min(1, "제목을 입력하세요").max(80, "제목은 80자 이하로 입력하세요"),
+    title: z.string().trim().max(80, "제목은 80자 이하로 입력하세요"),
     subtitle: z.string().trim().max(120, "부제는 120자 이하로 입력하세요"),
     imageUrl: imageUrl.nullable(),
     href,
@@ -90,6 +92,10 @@ const bannerSchema = z
     endsAt: isoDate,
     sortOrder,
     active: z.boolean(),
+  })
+  .superRefine((v, ctx) => {
+    const issue = bannerTitleIssue(v);
+    if (issue) ctx.addIssue({ code: "custom", path: ["title"], message: issue });
   })
   .refine((v) => !v.startsAt || !v.endsAt || new Date(v.startsAt) < new Date(v.endsAt), "종료 시각은 시작 시각보다 뒤여야 해요");
 

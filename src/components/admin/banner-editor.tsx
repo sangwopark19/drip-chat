@@ -129,8 +129,8 @@ export function BannerEditor({ banner, trigger }: { banner?: BannerDraft; trigge
               <Input id="banner-label" value={draft.label} onChange={(e) => set("label", e.target.value)} maxLength={20} />
             </Field>
           </div>
-          <Field id="banner-title" label="제목">
-            <Input id="banner-title" value={draft.title} onChange={(e) => set("title", e.target.value)} maxLength={80} required />
+          <Field id="banner-title" label="제목" hint="상단 캐러셀은 그림에 글자가 들어 있으면 라벨, 제목, 부제, 태그를 모두 비워 두세요. 그림만 보여요">
+            <Input id="banner-title" value={draft.title} onChange={(e) => set("title", e.target.value)} maxLength={80} required={draft.type !== "hero"} />
           </Field>
           <Field id="banner-subtitle" label="부제">
             <Input id="banner-subtitle" value={draft.subtitle} onChange={(e) => set("subtitle", e.target.value)} maxLength={120} />

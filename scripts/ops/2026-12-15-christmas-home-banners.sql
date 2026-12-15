@@ -5,15 +5,13 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL statement_timeout = '15s';
 
-WITH posters(title, image_url, href, sort_order, ends_at) AS (
+WITH posters(image_url, href, sort_order, ends_at) AS (
   VALUES
-    ('아른이 준비한 크리스마스 선물 · AREUNXMAS 충전 2배, 최대 5만 크라운 추가 · 1월 3일까지',
-     '/seed/banners/posters/christmas-gift.webp', '/events/christmas-gift', -2, timestamptz '2027-01-04 00:00+09'),
-    ('크리스마스 공모전 · 총상금 100만 원 · 12월 31일까지 #크리스마스공모전 태그로 응모',
-     '/seed/banners/posters/christmas-contest.webp', '/events/christmas', -1, timestamptz '2027-01-01 00:00+09')
+    ('/seed/banners/posters/christmas-gift.webp', '/events/christmas-gift', -2, timestamptz '2027-01-04 00:00+09'),
+    ('/seed/banners/posters/christmas-contest.webp', '/events/christmas', -1, timestamptz '2027-01-01 00:00+09')
 )
 INSERT INTO public.banners (type, title, image_url, href, sort_order, ends_at)
-SELECT 'hero', p.title, p.image_url, p.href, p.sort_order, p.ends_at
+SELECT 'hero', '', p.image_url, p.href, p.sort_order, p.ends_at
 FROM posters p
 WHERE now() < p.ends_at AND NOT EXISTS (
   SELECT 1 FROM public.banners b

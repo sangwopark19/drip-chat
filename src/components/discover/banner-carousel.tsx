@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { bannerHasText } from "@/lib/banner-text";
 import { cn } from "@/lib/utils";
 
 export type BannerData = {
@@ -15,10 +16,10 @@ export type BannerData = {
   tags: string[];
 };
 
-/** 문구까지 포함해 제작한 1600×686 배너는 제목을 대체 텍스트로만 쓴다. */
-function isPoster(banner: BannerData) {
-  return banner.imageUrl?.startsWith("/seed/banners/posters/");
-}
+const posterAlt: Record<string, string> = {
+  "/seed/banners/posters/christmas-gift.webp": "아른이 준비한 크리스마스 선물 · AREUNXMAS 충전 2배, 최대 5만 크라운 추가 · 1월 3일까지",
+  "/seed/banners/posters/christmas-contest.webp": "크리스마스 공모전 · 총상금 100만 원 · 12월 31일까지 #크리스마스공모전 태그로 응모",
+};
 
 export function BannerCarousel({ banners }: { banners: BannerData[] }) {
   const carousel = useRef<HTMLDivElement>(null);
@@ -44,7 +45,7 @@ export function BannerCarousel({ banners }: { banners: BannerData[] }) {
       ref={carousel}
       className={cn(
         "relative overflow-hidden rounded-2xl lg:rounded-3xl",
-        banners.some(isPoster) ? "aspect-[1600/686]" : "aspect-[2.2/1] sm:aspect-[3.2/1]",
+        banners.some((b) => !bannerHasText(b)) ? "aspect-[1600/686]" : "aspect-[2.2/1] sm:aspect-[3.2/1]",
       )}
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
@@ -59,11 +60,30 @@ export function BannerCarousel({ banners }: { banners: BannerData[] }) {
             aria-hidden={i !== index}
             tabIndex={i === index ? 0 : -1}
           >
-            {b.imageUrl && isPoster(b) ? (
+            {b.imageUrl && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={b.imageUrl} alt={b.title} className="size-full object-contain" />
-            ) : (
-              <CaptionedBanner banner={b} />
+              <img
+                src={b.imageUrl}
+                alt={bannerHasText(b) ? "" : posterAlt[b.imageUrl] ?? `${i + 1}번 배너`}
+                className={cn("absolute inset-0 size-full", bannerHasText(b) ? "object-cover" : "object-contain")}
+              />
+            )}
+            {/* 그림에 글자가 든 배너(라벨, 제목, 부제, 태그가 모두 빈 배너)는 그림만 보여 준다 (lib/banner-text.ts) */}
+            {bannerHasText(b) && (
+              <>
+                <div className="absolute inset-0 bg-gradient-to-r from-black/60 via-black/20 to-transparent" />
+                <div className="absolute inset-y-0 left-0 flex max-w-[75%] flex-col justify-end gap-1.5 p-5 sm:p-8">
+                  {b.label && (
+                    <span className="w-fit rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-bold tracking-wide text-white backdrop-blur">
+                      {b.label}
+                    </span>
+                  )}
+                  {/* 제목은 홈의 명조(font-serif)로 세운다. 이 글꼴은 홈 화면 바깥 요소가 건다 (lib/fonts.ts) */}
+                  <p className="font-serif text-lg font-bold leading-tight tracking-tight text-white sm:text-3xl lg:text-4xl">{b.title}</p>
+                  {b.subtitle && <p className="line-clamp-1 text-xs text-white/85 sm:text-sm lg:text-base">{b.subtitle}</p>}
+                  {b.tags.length > 0 && <p className="text-[11px] text-white/70 sm:text-xs">{b.tags.join(" ")}</p>}
+                </div>
+              </>
             )}
           </Link>
         ))}
@@ -103,27 +123,5 @@ export function BannerCarousel({ banners }: { banners: BannerData[] }) {
         </>
       )}
     </div>
-  );
-}
-
-function CaptionedBanner({ banner: b }: { banner: BannerData }) {
-  return (
-    <>
-      {b.imageUrl && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={b.imageUrl} alt="" className="absolute inset-0 size-full object-cover" />
-      )}
-      <div className="absolute inset-0 bg-gradient-to-r from-black/60 via-black/20 to-transparent" />
-      <div className="absolute inset-y-0 left-0 flex max-w-[75%] flex-col justify-end gap-1.5 p-5 sm:p-8">
-        {b.label && (
-          <span className="w-fit rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-bold tracking-wide text-white backdrop-blur">
-            {b.label}
-          </span>
-        )}
-        <p className="font-serif text-lg font-bold leading-tight tracking-tight text-white sm:text-3xl lg:text-4xl">{b.title}</p>
-        {b.subtitle && <p className="line-clamp-1 text-xs text-white/85 sm:text-sm lg:text-base">{b.subtitle}</p>}
-        {b.tags.length > 0 && <p className="text-[11px] text-white/70 sm:text-xs">{b.tags.join(" ")}</p>}
-      </div>
-    </>
   );
 }
