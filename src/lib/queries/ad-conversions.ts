@@ -11,6 +11,7 @@ export type AdRow = {
   sessions: number;
   browsers: number;
   continued: number;
+  recovered: number;
   detail: number;
   cardView: number;
   chatClick: number;
@@ -56,7 +57,10 @@ export async function adConversions(since: Date) {
         and s.consent and s.visitor_id is not null and (s.user_id is null or u.role = 'user')
     ), actions as (
       select v.id,
-        bool_or(e.type = 'pageview' and e.path <> v.landing_path) as continued,
+        bool_or(e.type = 'event' and e.name = 'ad_home_recovery') as recovered,
+        bool_or(e.type = 'pageview' and e.path <> v.landing_path and e.path <> '/') or
+          (bool_or(e.type = 'pageview' and e.path <> v.landing_path and e.path = '/') and
+           not bool_or(e.type = 'event' and e.name = 'ad_home_recovery')) as continued,
         bool_or(e.type = 'pageview' and e.path like '/character/%') as detail,
         bool_or(e.type = 'pageview' and e.path = '/login') as login,
         bool_or(e.type = 'pageview' and e.path = '/signup') as signup_page,
@@ -100,6 +104,7 @@ export async function adConversions(since: Date) {
     )
     select v.source, v.campaign, v.placement, v.landing_path as landing,
       count(*)::int as sessions, count(distinct v.visitor_id)::int as browsers,
+      count(distinct v.visitor_id) filter(where a.recovered)::int as recovered,
       count(distinct v.visitor_id) filter(where a.continued)::int as continued,
       count(distinct v.visitor_id) filter(where a.detail)::int as detail,
       count(distinct v.visitor_id) filter(where a.card_view)::int as "cardView",

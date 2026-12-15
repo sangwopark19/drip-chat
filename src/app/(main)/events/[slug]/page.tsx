@@ -4,6 +4,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
+import { AdHomeRecovery } from "@/components/events/ad-home-recovery";
 import { EventBody } from "@/components/events/event-body";
 import { christmasCoupon, giftOffer } from "@/components/events/gift-offer";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -32,6 +33,7 @@ export async function generateMetadata({ params }: PageProps<"/events/[slug]">):
 export default function EventPage({ params }: PageProps<"/events/[slug]">) {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+      <AdHomeRecovery />
       <Link href="/events" className="-my-3 flex w-fit items-center gap-0.5 px-1 py-3 text-xs text-muted-foreground hover:text-foreground">
         <ChevronLeft className="size-3.5" /> 이벤트
       </Link>

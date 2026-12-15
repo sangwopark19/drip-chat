@@ -62,7 +62,7 @@ function Result({ row: r }: { row: AdRow }) {
     ["충전액", `${num(r.amount)}원`, "환불 반영"],
   ];
   const actions = [
-    ["홈 작품 카드 노출", r.cardView], ["작품 상세", r.detail], ["홈 대화 버튼", r.chatClick], ["행사 쿠폰 선택", r.giftClick],
+    ["광고 홈 자동 이동 시도", r.recovered], ["홈 작품 카드 노출", r.cardView], ["작품 상세", r.detail], ["홈 대화 버튼", r.chatClick], ["행사 쿠폰 선택", r.giftClick],
     ["로그인 화면", r.login], ["가입 화면", r.signupPage], ["이메일 가입 제출", r.emailAttempt],
     ["Google 시작", r.googleStart], ["카카오 시작", r.kakaoStart], ["간편 가입 동의 화면", r.consentPage],
     ["인증 오류 표시", r.authError], ["Google 브라우저 안내", r.browserGuide], ["Chrome 열기 시도", r.chromeOpen], ["외부용 주소 복사", r.copied],

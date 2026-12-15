@@ -41,6 +41,8 @@ test("캠페인별 방문은 브라우저 기준, 가입과 주문은 각각 최
   await visit("return", 6, { userId: "new", utmSource: "x", landingPath: "/events/christmas-gift" });
   await visit("spoof", 1, { referrerHost: "nottiktok.com" });
   await db.insert(analyticsEvents).values([
+    { id: "auto-home", sessionId: "guest", type: "event", path: "/events/christmas-gift", name: "ad_home_recovery" },
+    { id: "auto-home-pv", sessionId: "guest", type: "pageview", path: "/" },
     { id: "pv", sessionId: "first", type: "pageview", path: "/" },
     { id: "pv2", sessionId: "first", type: "pageview", path: "/" },
     { id: "pv3", sessionId: "x", type: "pageview", path: "/signup" },
@@ -61,7 +63,8 @@ test("캠페인별 방문은 브라우저 기준, 가입과 주문은 각각 최
   assert.equal(before.length, 5);
   const tk = before.find((r) => r.placement === "틱톡")!;
   assert.deepEqual([tk.sessions, tk.browsers, tk.cardView, tk.chatClick, tk.continued, tk.signups], [4, 3, 1, 1, 0, 0]);
-  assert.equal(before.find((r) => r.placement === "제휴 앱")?.browsers, 1);
+  const affiliate = before.find((r) => r.placement === "제휴 앱")!;
+  assert.deepEqual([affiliate.browsers, affiliate.recovered, affiliate.continued], [1, 1, 0]);
   const x = before.find((r) => r.source === "x" && r.landing === "/")!;
   assert.deepEqual([x.signupPage, x.continued, x.googleStart, x.signups, x.chatted], [1, 1, 1, 1, 0]);
   await db.insert(messages).values({ id: "real", roomId: room.id, content: "답장", role: "user", createdAt: at(6) });

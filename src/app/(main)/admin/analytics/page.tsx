@@ -16,6 +16,7 @@ const EVENT_LABEL: Record<string, string> = {
   sign_up: "이메일 가입 완료",
   login: "이메일 로그인",
   google_start: "Google 로그인·가입 시작",
+  ad_home_recovery: "행사에서 광고 홈으로 자동 이동 시도",
   ad_home_view: "광고 홈 작품 카드 노출",
   ad_home_chat: "광고 홈에서 대화 시작 선택",
   ad_home_browse: "광고 홈에서 다른 작품 탐색",
