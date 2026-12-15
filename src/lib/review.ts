@@ -7,7 +7,7 @@ import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
 import { creatorCommands } from "@/lib/chat-commands";
 import { notify, type NotifyInput } from "@/lib/notifications";
-import { introMarkdown, type IntroDesign } from "@/lib/intro-design";
+import { introHtml, introMarkdown, type IntroDesign } from "@/lib/intro-design";
 import { sceneImages } from "@/lib/opening-scene";
 import { parseMarkdown, collectImages } from "@/lib/chat-markdown";
 import { characterCoverUrl } from "@/lib/character-intro";
@@ -129,7 +129,7 @@ export function reviewText(c: ReviewTarget) {
   // description은 저장 시 접힌 부분까지 전부 추출한 일반 글. 이미지 대체 글도 같은 공개 트리에서 읽는다.
   const introLabels = c.introDesign?.format === "markdown"
     ? collectImages(introMarkdown(c.introDesign.source, c.images ?? [])).map(i => i.alt).filter(Boolean)
-    : [];
+    : c.introDesign?.format === "html" ? introHtml(c.introDesign.source, c.images ?? []).labels : [];
   const visible = sceneImages(c.images ?? []);
   const sceneLabels = c.scenarios.flatMap(s => [s.situation, s.firstMessage])
     .flatMap(text => collectImages(parseMarkdown(text, { images: visible }))).map(i => i.alt).filter(Boolean);

@@ -70,7 +70,7 @@ it("마크다운은 글 필수·3,000자·공개 이미지 5장까지이며 직�
   assert.ok(publishRequirements({ ...draft, description: "---\nimg:[rain]" }).some(p => p.field === "description"));
 });
 
-it("HTML 시험은 접힌 문장까지 읽고 서식·색·접기 이외의 동작과 주소를 제거한다", () => {
+it("HTML은 접힌 문장까지 읽고 서식·색·접기 이외의 동작과 주소를 제거한다", () => {
   const source = '<div style="color:#123456;position:fixed;background:url(https://example.test)">' +
     '<details><summary>보기</summary><span onclick="bad()" style="color:var(--test)">접힌 글</span></details>' +
     '<button data-command="실행">표시 글</button><script>bad()</script><img src="https://example.test" /></div>';
@@ -79,7 +79,7 @@ it("HTML 시험은 접힌 문장까지 읽고 서식·색·접기 이외의 동�
   assert.ok(issues.length >= 4);
   assert.match(JSON.stringify(nodes), /#123456/);
   assert.doesNotMatch(JSON.stringify(nodes), /bad|fixed|var\(|command|example|button|script|onclick/);
-  const html = { ...draft, introFormat: "html" as const, description: source.padEnd(15000, "끝") };
+  const html = { ...draft, introFormat: "html" as const, description: source.padEnd(30000, "끝") };
   assert.ok(checkDraft(html, { publish: false }).ok);
   assert.equal(checkDraft({ ...html, description: html.description + "초" }, { publish: false }).ok, false);
   assert.ok(storedIntroduction(html).description.endsWith("끝"));
@@ -90,4 +90,23 @@ it("이미지 코드와 이어진 소개 문장을 보존하고 숨김 코드의
   assert.deepEqual(collectImages(blocks).map(i => i.assetId), ["a"]);
   assert.match(JSON.stringify(blocks), /빗소리.*다음 장면/);
   assert.doesNotMatch(JSON.stringify(blocks), /rain2|잠긴 원문|secret/);
+});
+
+it("3만 자 원문·접기·공개 그림을 복원하고, 관리자·독자 응답용 글에 비공개 코드와 원문을 남기지 않는다", () => {
+  const prefix = '<div style="border:1px solid #aabbcc;background:#ffeedd;display:flex;position:fixed">소개img:[rain]img:[rain2]&#47;files/secret.png</div>';
+  const last = "<details><summary>후기</summary>마지막 문장</details>";
+  const description = prefix.padEnd(30000 - last.length, "가") + last;
+  const input = { ...draft, description, introFormat: "html" as const };
+  const checked = checkDraft(input, { publish: false });
+  assert.ok(checked.ok);
+  const stored = storedIntroduction(checked.data);
+  assert.match(stored.description, /마지막 문장$/);
+  assert.equal(draftFromCharacter({ ...input, ...stored, scenarios: [] }).description, description);
+  const content = introContent(stored.introDesign, images);
+  assert.deepEqual(content, publicPreviewData(input, "독자").intro);
+  assert.match(JSON.stringify(content), /border.*rain.png/);
+  assert.doesNotMatch(JSON.stringify(content), /secret|rain2|잠긴 원문|비밀 요약|fixed|source/);
+  assert.ok(!checkDraft({ ...input, description: "소개" + "img:[rain]".repeat(6) }, { publish: false }).ok);
+  assert.ok(!checkDraft({ ...input, description: "<div>".repeat(25) + "끝" }, { publish: false }).ok);
+  assert.ok(!checkDraft({ ...input, description: Array.from({ length: 50 }, (_, i) => "<x" + i + "/>").join("") + "<br>".repeat(3001) + "끝" }, { publish: false }).ok);
 });

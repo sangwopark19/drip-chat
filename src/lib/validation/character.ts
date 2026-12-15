@@ -20,7 +20,7 @@ import {
   SCENARIOS_MAX,
   THINKING_EFFORTS,
 } from "@/lib/config";
-import { INTRO_HTML_MAX, INTRO_HTML_TRIAL, INTRO_IMAGES_MAX, introLimit, introMarkdown, storedIntroduction } from "@/lib/intro-design";
+import { INTRO_HTML_MAX, introHtml, INTRO_IMAGES_MAX, introLimit, introMarkdown, storedIntroduction } from "@/lib/intro-design";
 import { splitIntroduction } from "@/lib/character-intro";
 import { pairingFromTaxonomy } from "@/lib/pairing";
 import { MAIN_CAST_ID, pruneImageCast } from "@/lib/cast-assets";
@@ -376,8 +376,9 @@ export const characterDraftSchema = z
     const source = draft.details.info ? splitIntroduction(draft).description : draft.description;
     if (Math.max(source.length, draft.description.length) > limit) {
       ctx.addIssue({ code: "custom", path: ["description"], message: tooLong("작품 소개", limit) });
-    } else if (draft.introFormat === "html" && !INTRO_HTML_TRIAL) {
-      ctx.addIssue({ code: "custom", path: ["description"], message: "HTML 소개는 시험 중이에요. 일반 글이나 마크다운을 선택해 주세요." });
+    } else if (draft.introFormat === "html") {
+      const { error } = introHtml(source, draft.images);
+      if (error) ctx.addIssue({ code: "custom", path: ["description"], message: error });
     } else if (draft.introFormat === "markdown") {
       const state = { images: 0, overflow: 0 };
       introMarkdown(source.trim(), draft.images, state);

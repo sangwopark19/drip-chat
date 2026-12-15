@@ -1,11 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Bold, Heading2, ImagePlus, List, Minus, Quote, Table2 } from "lucide-react";
 import { IntroBody } from "@/components/character/intro-body";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { INTRO_HTML_TRIAL, INTRO_IMAGES_MAX, introAssets, introHtml, introLimit, introMarkdown, type IntroFormat } from "@/lib/intro-design";
+import { INTRO_IMAGES_MAX, introAssets, introHtml, introLimit, introMarkdown, type IntroFormat } from "@/lib/intro-design";
+import { designHtml } from "@/lib/design-html";
+import { RichIntro, escapedText } from "./rich-intro";
 import { BoxedTextarea, InputBox } from "./field";
 import { hasProblem, type TabProps } from "./types";
 
@@ -21,6 +23,10 @@ const tools = [
 
 export function IntroField({ draft, problems, update }: TabProps) {
   const field = useRef<HTMLTextAreaElement>(null);
+  const insertRef = useRef<((code: string) => void) | null>(null);
+  const [richMode, setRichMode] = useState(false);
+  const [backup, setBackup] = useState<{ description: string; introFormat: IntroFormat }>();
+  const [view, setView] = useState<"모바일" | "PC" | null>(null);
   const [pick, setPick] = useState(false);
   const { description: source, introFormat: format, images } = draft;
   const limit = introLimit(format);
@@ -28,7 +34,24 @@ export function IntroField({ draft, problems, update }: TabProps) {
   const counts = { images: 0, missing: 0, overflow: 0 };
   if (format === "markdown" && source.length <= limit) introMarkdown(source.trim(), images, counts);
   const assets = introAssets(images);
-  const html = format === "html" ? introHtml(source.trim()) : null;
+  const html = useMemo(() => format === "html" ? introHtml(source.trim(), images) : null, [format, source, images]);
+  const rich = richMode && format === "html";
+  const imageCount = html?.labels.length ?? counts.images;
+
+  function switchMode(mode: IntroFormat | "rich") {
+    if (mode === "rich") {
+      if (rich) return;
+      const text = format === "html" ? source : escapedText(source);
+      const parsed = designHtml(text);
+      if (text.length > introLimit("html") || parsed.error) return;
+      if (parsed.issues.length && !window.confirm("꾸미기에서 글을 수정하면 지원하지 않는 서식은 빠져요. 계속할까요?")) return;
+      setBackup({ description: source, introFormat: format });
+      update({ description: text, introFormat: "html" });
+    } else {
+      update({ introFormat: mode });
+    }
+    setRichMode(mode === "rich");
+  }
 
   function apply(wrap: (s: string) => string, block: boolean, insert = false) {
     const input = field.current;
@@ -52,24 +75,32 @@ export function IntroField({ draft, problems, update }: TabProps) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <div className="flex flex-wrap gap-1">
-        {(["plain", "markdown", ...(INTRO_HTML_TRIAL || format === "html" ? ["html"] : [])] as IntroFormat[]).map(value => (
-          <Button type="button" key={value} size="sm" variant={format === value ? "secondary" : "ghost"}
-            aria-pressed={format === value} onClick={() => update({ introFormat: value })}>
-            {{ plain: "일반 글", markdown: "마크다운", html: "HTML 시험" }[value]}
+        {(["plain", "markdown", "rich", "html"] as const).map(value => (
+          <Button type="button" key={value} size="sm" variant={(rich ? "rich" : format) === value ? "secondary" : "ghost"}
+            aria-pressed={(rich ? "rich" : format) === value} disabled={value === "rich" && (invalid && format === "html" || !!html?.error)} onClick={() => switchMode(value)}>
+            {{ plain: "일반 글", markdown: "마크다운", rich: "바로 꾸미기", html: "HTML" }[value]}
           </Button>
         ))}
       </div>
-      {format === "markdown" && (
+      {backup && backup.description !== source && (
+        <Button type="button" size="sm" className="self-start" variant="ghost" onClick={() => {
+          if (!window.confirm("꾸미기 전 원문으로 되돌릴까요? 이후에 쓴 내용은 사라져요.")) return;
+          update(backup);
+          setBackup(undefined);
+          setRichMode(false);
+        }}>꾸미기 전 원문 복원</Button>
+      )}
+      {format !== "plain" && (
         <>
           <div role="group" aria-label="작품 소개 서식" className="flex flex-wrap items-center gap-0.5">
-            {tools.map(({ title, Icon, wrap, insert }) => (
+            {format === "markdown" && tools.map(({ title, Icon, wrap, insert }) => (
               <Button key={title} type="button" size="icon-sm" variant="ghost" aria-label={title} title={title}
                 onMouseDown={e => e.preventDefault()} onClick={() => apply(wrap, title !== "굵게", insert)}>
                 <Icon />
               </Button>
             ))}
-            <Button type="button" size="sm" variant="outline" disabled={counts.images >= INTRO_IMAGES_MAX} onClick={() => setPick(true)}>
-              <ImagePlus /> 공개 에셋 {counts.images}/{INTRO_IMAGES_MAX}
+            <Button type="button" size="sm" variant="outline" disabled={imageCount >= INTRO_IMAGES_MAX} onClick={() => setPick(true)}>
+              <ImagePlus /> 공개 에셋 {imageCount}/{INTRO_IMAGES_MAX}
             </Button>
           </div>
           <p className="text-xs leading-relaxed text-muted-foreground">글을 선택해 꾸미고 ‘공개 미리보기’에서 확인하세요. 비공개·삭제된 에셋과 외부 이미지는 보이지 않아요.</p>
@@ -86,7 +117,8 @@ export function IntroField({ draft, problems, update }: TabProps) {
                 {assets.map(asset => (
                   <button key={asset.id} type="button" className="min-w-0 rounded-lg p-1 text-xs hover:bg-accent" onClick={() => {
                     setPick(false);
-                    apply(() => "img:[" + asset.code + "]", true, true);
+                    if (rich) insertRef.current?.(asset.code);
+                    else apply(() => "img:[" + asset.code + "]", true, true);
                   }}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={asset.url} alt="" className="mb-1 aspect-square w-full rounded-md object-cover" />
@@ -98,19 +130,36 @@ export function IntroField({ draft, problems, update }: TabProps) {
           </Dialog>
         </>
       )}
+      {rich ? <RichIntro source={source} change={description => update({ description })} invalid={invalid || !!html?.error} insertRef={insertRef} /> :
       <InputBox count={source.length} max={limit} invalid={invalid || !!counts.overflow}>
         <BoxedTextarea id="character-description" ref={field} value={source} onChange={e => update({ description: e.target.value })}
           placeholder="독자가 만날 인물과 이야기를 소개해 주세요" aria-invalid={invalid || !!counts.overflow || undefined}
           className="max-h-[55vh] min-h-40 overflow-y-auto" />
-      </InputBox>
+      </InputBox>}
       {html && (
         <div className="flex min-w-0 flex-col gap-2 text-xs leading-relaxed text-muted-foreground" data-track-mask>
-          <p>로컬 시험용이에요. 구획·정렬·글자색·접기를 확인하세요. 단축어와 상태창 변수는 작동하지 않아요.</p>
-          {html.issues.length > 0 && <ul className="list-disc pl-4" aria-label="제외되는 서식">{html.issues.map(i => <li key={i}>{i}</li>)}</ul>}
-          <p className="font-medium text-foreground">저장 후 표시 결과</p>
-          <div className="rounded-lg border p-3 text-sm text-foreground [overflow-wrap:anywhere]">
-            <IntroBody name={draft.name.trim() || "미입력"} content={{ format: "html", nodes: html.nodes }} />
+          <p>HTML 포함 30,000자까지 쓸 수 있어요. 그림은 img:[코드] 자리에 공개 에셋으로 표시돼요.</p>
+          {!rich && <p>구획·색·테두리·정렬·접기·flex 배치를 지원해요. 외부 이미지·링크·스크립트는 제외해요.</p>}
+          {html.error && <p role="alert" className="text-destructive">{html.error}</p>}
+          {html.issues.length > 0 && <ul className="list-disc pl-4" aria-label="제외되는 서식">{html.issues.slice(0, 8).map(i => <li key={i}>{i}</li>)}</ul>}
+          <div className="flex flex-wrap gap-2">
+            {(["모바일", "PC"] as const).map(label => (
+              <Button type="button" key={label} variant="outline" size="sm" onClick={() => setView(label)}>{label} 미리보기</Button>
+            ))}
           </div>
+          <Dialog open={!!view} onOpenChange={open => !open && setView(null)}>
+            <DialogContent className="max-h-[90dvh] min-w-0 overflow-y-auto sm:max-w-3xl" data-track-mask>
+              <DialogHeader>
+                <DialogTitle>작품 소개 · {view}</DialogTitle>
+                <DialogDescription>공개 화면에 표시할 내용이에요. 좁은 화면에서는 옆으로 밀어 확인하세요.</DialogDescription>
+              </DialogHeader>
+              <div className="min-w-0 overflow-x-auto">
+                <div className="mx-auto rounded-xl border p-4 text-[15px] leading-relaxed" style={{ width: view === "PC" ? 680 : 350 }}>
+                  <IntroBody name={draft.name.trim() || "미입력"} content={{ format: "html", nodes: html.nodes }} />
+                </div>
+              </div>
+            </DialogContent>
+          </Dialog>
         </div>
       )}
     </div>
