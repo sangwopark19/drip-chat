@@ -4,7 +4,9 @@ import { won, formatDateTime } from "@/components/store/format";
 import { PaymentResult, PaymentResultSkeleton, ResultRows } from "@/components/store/payment-result";
 import { RefreshOnMount } from "@/components/store/refresh-on-mount";
 import { POINT_NAME } from "@/lib/config";
-import { confirmTossPayment, PaymentError, recoverStaleFirstPayOrder } from "@/lib/payments";
+import { confirmTossPayment } from "@/lib/toss-approval";
+import { isTossOrder } from "@/lib/toss-review";
+import { PaymentError, recoverStaleFirstPayOrder } from "@/lib/payments";
 import { getOrder, getWalletSummary } from "@/lib/queries/wallet";
 import { requireUser } from "@/lib/session";
 
@@ -45,25 +47,33 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
   }
 
   let error: string | null = null;
-  if (order.status === "pending" && order.provider !== "toss") {
+  if (order.status === "pending" && !isTossOrder(order.provider)) {
     // 퍼스트페이 승인을 맡은 요청이 멈춘 채 오래 지났으면 망취소로 정리하고 실패로 보여 준다.
     if (await recoverStaleFirstPayOrder(order)) order = (await getOrder(me.id, order.id)) ?? order;
     else error = "결제를 확인하는 중이에요. 잠시 뒤 이 화면을 새로고침하거나 결제 내역에서 확인해 주세요.";
   } else if (order.status === "pending") {
-    if (!paymentKey || !Number.isSafeInteger(amount)) {
+    if (!order.paymentKey && (!paymentKey || !Number.isSafeInteger(amount))) {
       error = "결제 정보가 올바르지 않아요.";
     } else {
       try {
-        await confirmTossPayment(me.id, { orderId: order.id, paymentKey, amount });
+        await confirmTossPayment(me, { orderId: order.id, paymentKey, amount });
       } catch (err) {
         error =
           err instanceof PaymentError
             ? err.message
             : "결제 확인이 늦어지고 있어요. 잠시 뒤 이 화면을 새로고침하거나 이용 내역에서 확인해 주세요.";
-        if (!(err instanceof PaymentError)) console.error("[payment:confirm]", err);
+        if (!(err instanceof PaymentError)) console.error("[payment:confirm] 승인·지급 확인 필요", order.id);
       }
       order = (await getOrder(me.id, order.id)) ?? order;
     }
+  }
+
+  if (order.status === "pending" && isTossOrder(order.provider) && order.paymentKey) {
+    return (
+      <PaymentResult ok={false} title="승인 결과를 확인하고 있어요"
+        description="추가 결제는 잠시 기다려 주세요. 결제 내역에서 이 주문의 결과를 다시 확인할 수 있어요."
+        actions={[{ href: "/store?tab=history&view=orders", label: "결제 내역", primary: true }]} />
+    );
   }
 
   if (order.refundedAmount > 0) {
@@ -102,8 +112,8 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
       <RefreshOnMount />
       <PaymentResult
         ok
-        title="결제가 완료됐어요"
-        description={order.kind === "pass" ? "이용권이 바로 적용돼요." : `충전한 ${POINT_NAME}을 바로 쓸 수 있어요.`}
+        title={order.provider === "toss_test" ? "테스트 결제가 완료됐어요" : "결제가 완료됐어요"}
+        description={order.provider === "toss_test" ? "실제 청구 없이 테스트 상품이 지급됐어요." : order.kind === "pass" ? "이용권이 바로 적용돼요." : `충전한 ${POINT_NAME}을 바로 쓸 수 있어요.`}
         actions={[
           { href: order.kind === "pass" ? "/store?tab=pass" : "/", label: order.kind === "pass" ? "이용권 확인" : "대화하러 가기", primary: true },
           { href: "/store?tab=history&view=orders", label: "결제 내역" },

@@ -29,7 +29,7 @@ export function OrderRefundForm({
   /** 회원이 앱에서 환불을 신청한 충전 크라운 수. 있으면 수량을 이 값(남은 수량 이하)으로 채워 둔다 */
   requestedCrowns?: number;
 }) {
-  const test = provider === "mock" || provider === "firstpay_test";
+  const test = provider === "mock" || provider === "firstpay_test" || provider === "toss_test";
   // 쓸 수 있는 충전 크라운은 없고 만료분만 남은 주문은 만료분 환불부터 보여 준다.
   const [mode, setMode] = useState<RefundMode>(terms.expiredLeft > 0 && terms.crownsLeft === 0 ? "expired" : "withdrawal");
   const [quantity, setQuantity] = useState(String(requestedCrowns ? Math.min(requestedCrowns, terms.crownsLeft) : terms.crownsLeft));

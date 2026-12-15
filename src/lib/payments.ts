@@ -1,10 +1,12 @@
 import "server-only";
-import { and, count, eq, gt, gte, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, count, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sum } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { autoRecharges, orders, type Order } from "@/db/schema";
+import { countsAsRealPayment, TEST_ORDER_PROVIDERS, type PaymentProvider } from "@/lib/payment-types";
+import { isTossReviewer, tossReviewConfig, TOSS_CHARGE_LIMIT, type Buyer } from "@/lib/toss-review";
 import { getActiveBillingCard } from "@/lib/billing-cards";
-import { refreshClubTier } from "@/lib/club";
+import { realPaidOrder, refreshClubTier } from "@/lib/club";
 import { BONUS_TOTAL_CAP, CHARGE_PRODUCTS, MOCK_PAYMENTS_ENABLED, POINT_NAME } from "@/lib/config";
 import {
   approveFirstPay,
@@ -28,30 +30,17 @@ import { AUTO_RECHARGE_INTERVAL_MS, AUTO_RECHARGE_MAX_FAILS } from "@/components
  * - firstpay: FIRSTPAY_MX_ID + FIRSTPAY_PASS_KEY 가 있으면 한국결제네트웍스(KPN) 퍼스트페이 결제창 (lib/firstpay.ts)
  *   자동 충전은 등록한 카드의 정기결제 빌키로 승인한다(lib/billing-cards.ts).
  *   FIRSTPAY_ENV=product가 아니면 개발계(가상 승인)라, 운영 빌드에서는 관리자와 FIRSTPAY_TEST_EMAILS 계정만 결제할 수 있다.
- * - toss: NEXT_PUBLIC_TOSS_CLIENT_KEY + TOSS_SECRET_KEY 가 있으면 토스페이먼츠 결제창(v2)
+ * - toss: 지정된 심사 회원만 별도 테스트 키로 토스 일반결제를 사용한다. 기본 결제사로 선택하지 않는다.
  *   https://docs.tosspayments.com/guides/v2/payment-window/integration
  * - mock: 개발 환경(또는 ENABLE_MOCK_PAYMENTS=true)에서 결제 없이 바로 지급
  * 금액은 항상 서버의 상품 정의로 정하고, 승인 시 주문 금액과 대조한다.
  */
 
-export type PaymentProvider = "firstpay" | "toss" | "mock" | "none";
+export { countsAsRealPayment, TEST_ORDER_PROVIDERS, type PaymentProvider };
 export type OrderKind = "charge" | "pass";
-
-/** 매출로 세지 않는 주문의 결제사 값: 모의 결제, 퍼스트페이 개발계(가상 승인) */
-export const TEST_ORDER_PROVIDERS = ["mock", "firstpay_test"] as const;
-
-/**
- * 실결제로 보는 주문인지(친구 초대 보상·아른 클럽 실결제액의 기준). 퍼스트페이 개발계는 청구되지 않아 빼고,
- * 모의 결제는 개발 환경에서만 로컬 확인용으로 실결제처럼 센다(운영의 모의 결제는 관리자 확인용).
- */
-export function countsAsRealPayment(provider: string) {
-  if (provider === "mock") return process.env.NODE_ENV !== "production";
-  return !(TEST_ORDER_PROVIDERS as readonly string[]).includes(provider);
-}
 
 export function paymentProvider(): PaymentProvider {
   if (firstPayConfig()) return "firstpay";
-  if (process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY && process.env.TOSS_SECRET_KEY) return "toss";
   if (MOCK_PAYMENTS_ENABLED) return "mock";
   return "none";
 }
@@ -75,15 +64,18 @@ function firstPayTesters() {
  * 이 사용자가 쓸 수 있는 결제사. 운영 빌드에서 퍼스트페이 개발계는 결제 없이 재화를 받을 수 있어,
  * 실 MID 발급 전 심사·검수용으로 관리자와 FIRSTPAY_TEST_EMAILS 계정에만 연다. 나머지는 결제 준비 중으로 본다.
  */
-export function paymentProviderFor(user: { email: string; role: string } | null): PaymentProvider {
+export function paymentProviderFor(user: Buyer | null): PaymentProvider {
+  // 키 누락·오설정 때도 심사 계정이 KPN 실결제나 모의 결제로 넘어가면 안 된다.
+  if (isTossReviewer(user)) return tossReviewConfig() ? "toss" : "none";
   const provider = paymentProvider();
   if (provider !== "firstpay" || !firstPayTestMode() || process.env.NODE_ENV !== "production") return provider;
   if (user && (user.role === "admin" || firstPayTesters().has(user.email.toLowerCase()))) return provider;
   return "none";
 }
 
-/** 주문에 남기는 결제사 값. 퍼스트페이 개발계 주문은 매출에서 빼도록 따로 적는다 */
+/** 결제사별 테스트 주문은 원래 결제 환경을 보존하고 매출에서 뺀다. */
 function orderProviderValue(provider: Exclude<PaymentProvider, "none">) {
+  if (provider === "toss") return "toss_test";
   return provider === "firstpay" && firstPayTestMode() ? "firstpay_test" : provider;
 }
 
@@ -123,11 +115,29 @@ function describe(kind: OrderKind, productId: string) {
 
 export class PaymentError extends Error {}
 
-export async function createOrder(userId: string, kind: OrderKind, productId: string, opts: { auto?: boolean } = {}) {
-  const provider = paymentProvider();
-  if (provider === "none") throw new PaymentError("현재 결제를 이용할 수 없어요");
+/** 한도는 승인 직전 사용자 행을 잠근 상태에서 다시 검사한다. 결과 미확인 건도 합산한다. */
+export async function checkTossChargeLimit(userId: string, amount: number, tx: Executor = db) {
+  const today = new Date(kstDay() + "T00:00:00+09:00");
+  const [row] = await tx.select({ total: sum(orders.amount) }).from(orders).where(and(
+    eq(orders.userId, userId), eq(orders.provider, "toss_test"), eq(orders.kind, "charge"),
+    or(
+      and(eq(orders.status, "paid"), gte(orders.paidAt, today)),
+      and(eq(orders.status, "pending"), isNotNull(orders.paymentKey)),
+    ),
+  ));
+  if (Number(row?.total ?? 0) + amount >= TOSS_CHARGE_LIMIT) {
+    throw new PaymentError("토스 충전은 승인 확인 중인 금액을 포함해 하루 5만 원 미만까지 가능해요.");
+  }
+}
+
+/** 서버가 선택한 결제사가 호출 경로와 일치해야 주문을 만든다. */
+export async function createOrder(buyer: Buyer, kind: OrderKind, productId: string, expected: Exclude<PaymentProvider, "none">, auto = false) {
+  const provider = paymentProviderFor(buyer);
+  if (provider !== expected || (auto && provider === "toss")) throw new PaymentError("현재 결제를 이용할 수 없어요");
+  const userId = buyer.id;
   const info = describe(kind, productId);
   if (!info) throw new PaymentError("존재하지 않는 상품입니다");
+  if (provider === "toss" && kind === "charge") await checkTossChargeLimit(userId, info.price);
   // 충전 2배 쿠폰을 등록한 계정은 상품 보너스 대신 선물이 붙으므로 주문 이름도 그렇게 적는다.
   const product = kind === "charge" ? findChargeProduct(productId) : undefined;
   const gift = product ? await pendingChargeGift(userId) : null;
@@ -142,7 +152,7 @@ export async function createOrder(userId: string, kind: OrderKind, productId: st
       orderName: info.name,
       amount: info.price,
       provider: orderProviderValue(provider),
-      auto: Boolean(opts.auto),
+      auto,
     })
     .returning();
   return order;
@@ -169,7 +179,7 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
     if (claimed.kind === "charge") {
       const product = findChargeProduct(claimed.productId);
       if (!product) throw new PaymentError("상품 정보를 찾을 수 없습니다");
-      // 청구되지 않은 테스트 결제(퍼스트페이 개발계·운영 모의 결제)는 개발용으로 넣어 후원·제작자 수익·정산에 들어가지 않게 한다.
+      // 청구되지 않은 테스트 결제(토스 심사·퍼스트페이 개발계·운영 모의 결제)는 개발용으로 넣어 후원·제작자 수익·정산에 들어가지 않게 한다.
       const real = countsAsRealPayment(claimed.provider);
       // 기간과 등록 여부는 주문 시각 기준이다. 동시 주문·관리자 중지로 예상과 달라진 경우 실제 지급 내역으로 이름도 맞춘다.
       const gift = await claimChargeGift(tx, { userId, orderId: claimed.id, baseAmount: product.amount, validAt: claimed.createdAt });
@@ -196,7 +206,7 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
       if (product.bonus > 0) {
         await grantPoints(userId, product.bonus, "charge", `충전 보너스 ${product.bonus.toLocaleString()}${POINT_NAME}`, bonusOpts, tx);
       }
-      const stepUp = await chargeStepUp(tx, userId, claimed, product.bonus, stepUpRates);
+      const stepUp = await chargeStepUp(tx, userId, claimed, product.bonus, real ? stepUpRates : []);
       if (stepUp.bonus > 0) {
         await grantPoints(userId, stepUp.bonus, "charge", `충전 스텝업 (이달 ${stepUp.nth}번째 충전, +${stepUp.rate}%)`, bonusOpts, tx);
       }
@@ -227,7 +237,7 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
   }
   await notify(order.userId, {
     type: "system",
-    title: order.auto ? "자동 충전이 완료됐어요" : "결제가 완료됐어요",
+    title: order.provider === "toss_test" ? "테스트 결제가 완료됐어요" : order.auto ? "자동 충전이 완료됐어요" : "결제가 완료됐어요",
     body: order.orderName,
     href: order.kind === "pass" ? "/store?tab=pass" : "/store?tab=history&view=orders",
   });
@@ -244,18 +254,22 @@ async function chargeStepUp(tx: Executor, userId: string, order: Order, productB
   const [row] = await tx
     .select({ value: count() })
     .from(orders)
-    .where(and(eq(orders.userId, userId), eq(orders.kind, "charge"), eq(orders.status, "paid"), gte(orders.paidAt, monthStart)));
+    .where(and(eq(orders.userId, userId), eq(orders.kind, "charge"), realPaidOrder(), gte(orders.paidAt, monthStart)));
   const nth = row?.value ?? 1;
   const rate = stepUpRateFor(nth, stepUpRates);
   const cap = Math.max(0, Math.floor(order.amount * BONUS_TOTAL_CAP) - productBonus);
   return { bonus: Math.min(Math.floor((order.amount * rate) / 100), cap), nth, rate };
 }
 
-export async function failOrder(orderId: string, userId: string, reason: string) {
+export async function failOrder(orderId: string, userId: string, reason: string, gateway: "toss" | "firstpay") {
   await db
     .update(orders)
     .set({ status: "failed", failReason: reason.slice(0, 300) })
-    .where(and(eq(orders.id, orderId), eq(orders.userId, userId), eq(orders.status, "pending")));
+    .where(and(
+      eq(orders.id, orderId), eq(orders.userId, userId), eq(orders.status, "pending"),
+      isNull(orders.paymentKey), eq(orders.auto, false),
+      gateway === "toss" ? eq(orders.provider, "toss_test") : inArray(orders.provider, [...FIRSTPAY_ORDER_PROVIDERS]),
+    ));
 }
 
 /** 결제사 콜백처럼 로그인 세션이 없는 요청에서 주문을 실패로 표시한다 (대기 중인 주문만) */
@@ -264,32 +278,6 @@ async function failPendingOrder(orderId: string, reason: string) {
     .update(orders)
     .set({ status: "failed", failReason: reason.slice(0, 300) })
     .where(and(eq(orders.id, orderId), eq(orders.status, "pending")));
-}
-
-/** 토스페이먼츠 결제 승인. successUrl의 amount를 주문 금액과 대조한 뒤 승인 API를 호출한다. */
-export async function confirmTossPayment(userId: string, input: { orderId: string; paymentKey: string; amount: number }) {
-  const [order] = await db.select().from(orders).where(and(eq(orders.id, input.orderId), eq(orders.userId, userId)));
-  if (!order) throw new PaymentError("주문을 찾을 수 없습니다");
-  if (order.status === "paid") return order;
-  if (order.status !== "pending" || order.provider !== "toss") throw new PaymentError("처리할 수 없는 주문입니다");
-  if (order.amount !== input.amount) {
-    await failOrder(order.id, userId, "결제 금액 불일치");
-    throw new PaymentError("결제 금액이 주문과 달라요");
-  }
-
-  const auth = Buffer.from(`${process.env.TOSS_SECRET_KEY}:`).toString("base64");
-  const res = await fetch("https://api.tosspayments.com/v1/payments/confirm", {
-    method: "POST",
-    headers: { authorization: `Basic ${auth}`, "content-type": "application/json", "idempotency-key": order.id },
-    body: JSON.stringify({ paymentKey: input.paymentKey, orderId: order.id, amount: order.amount }),
-    signal: AbortSignal.timeout(30_000),
-  });
-  const body = (await res.json().catch(() => ({}))) as { status?: string; method?: string; message?: string; code?: string };
-  if (!res.ok || body.status !== "DONE") {
-    await failOrder(order.id, userId, body.message ?? `HTTP ${res.status}`);
-    throw new PaymentError(body.message ?? "결제를 승인하지 못했어요");
-  }
-  return (await fulfillOrder(order.id, { paymentKey: input.paymentKey, method: body.method })) ?? order;
 }
 
 /** 퍼스트페이 결제창이 returnUrl로 보낸 인증 결과 (폼 필드) */
@@ -432,9 +420,9 @@ async function netCancel(order: Order, tid: string | undefined, reason: string) 
 }
 
 /** 모의 결제: 주문을 만들자마자 지급한다. */
-export async function payMock(userId: string, kind: OrderKind, productId: string, opts: { auto?: boolean } = {}): Promise<Order> {
+export async function payMock(buyer: Buyer, kind: OrderKind, productId: string, opts: { auto?: boolean } = {}): Promise<Order> {
   if (paymentProvider() !== "mock") throw new PaymentError("모의 결제를 쓸 수 없는 환경이에요");
-  const order = await createOrder(userId, kind, productId, opts);
+  const order = await createOrder(buyer, kind, productId, "mock", opts.auto);
   return (await fulfillOrder(order.id, { method: "모의 결제" })) ?? order;
 }
 
@@ -470,7 +458,7 @@ export async function maybeAutoRecharge(user: AutoRechargeUser, balance: number)
   try {
     result = card
       ? await payWithBillingCard(user, card.billKey, setting.productId)
-      : { ok: true, orderId: (await payMock(user.id, "charge", setting.productId, { auto: true })).id };
+      : { ok: true, orderId: (await payMock(user, "charge", setting.productId, { auto: true })).id };
   } catch (err) {
     console.error("[auto-recharge]", err);
     result = {
@@ -502,7 +490,7 @@ export async function maybeAutoRecharge(user: AutoRechargeUser, balance: number)
  * 함수가 승인 도중 멈추면 매일 정기 작업이 승인 취소로 정리한다(recoverStaleFirstPayOrder).
  */
 async function payWithBillingCard(user: AutoRechargeUser, billKey: string, productId: string): Promise<FirstPayResult> {
-  const order = await createOrder(user.id, "charge", productId, { auto: true });
+  const order = await createOrder(user, "charge", productId, "firstpay", true);
   const approval = await approveFirstPayBilling({
     orderId: order.id,
     createdAt: order.createdAt,

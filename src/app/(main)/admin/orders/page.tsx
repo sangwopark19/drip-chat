@@ -159,7 +159,7 @@ async function OrderList({ searchParams }: { searchParams: PageProps<"/admin/ord
           items={ORDER_PROVIDERS.map((p) => ({ label: p === "all" ? "전체 결제사" : ORDER_PROVIDER_LABEL[p], href: href({ provider: p }), active: p === provider }))}
         />
         <p className="text-sm text-muted-foreground">
-          조건에 맞는 주문 {num(totals.count)}건 · 결제 완료 {num(totals.paidCount)}건 {num(totals.paidAmount)}원 · 현재 결제사{" "}
+          조건에 맞는 주문 {num(totals.count)}건 · 결제 완료(토스 심사 제외) {num(totals.paidCount)}건 {num(totals.paidAmount)}원 · 현재 결제사{" "}
           <span className="font-medium text-foreground">
             {current === "none" ? "없음(결제 꺼짐)" : (ORDER_PROVIDER_LABEL[current] ?? current)}
           </span>

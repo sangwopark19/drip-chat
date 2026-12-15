@@ -1,27 +1,30 @@
 import "server-only";
+import { isTossOrder, tossSecret } from "@/lib/toss-review";
 import { RefundError } from "@/lib/refund-policy";
 import type { Order, OrderRefund } from "@/db/schema";
 import { cancelFirstPay, cancelFirstPayBilling, firstPayConfig, firstPayIssueDate, firstPayRefundedAmount } from "@/lib/firstpay";
 
 export function refundGatewayIssue(order: Order) {
   if (order.provider === "mock") return null;
-  if (order.provider === "toss") return process.env.TOSS_SECRET_KEY && order.paymentKey ? null : "토스 결제 키 또는 원거래 키가 없어요.";
+  if (isTossOrder(order.provider)) return tossSecret(order.provider) && order.paymentKey ? null : "토스 결제 키 또는 원거래 키가 없어요.";
   if (order.provider !== "firstpay" && order.provider !== "firstpay_test") return "이 결제사는 관리자 환불을 지원하지 않아요.";
   const config = firstPayConfig();
   return config && config.live === (order.provider === "firstpay") ? null : "이 주문의 퍼스트페이 환경과 현재 가맹점 설정이 달라요.";
 }
 
 function tossRequest(order: Order, refund?: OrderRefund) {
+  const secret = tossSecret(order.provider);
+  if (!secret) throw new RefundError("주문과 일치하는 토스 키가 없어요.");
   const base = "https://api.tosspayments.com/v1/payments/" + encodeURIComponent(order.paymentKey!);
   return fetch(refund ? base + "/cancel" : base, {
     method: refund ? "POST" : "GET",
     headers: {
-      authorization: "Basic " + Buffer.from(process.env.TOSS_SECRET_KEY + ":").toString("base64"),
+      authorization: "Basic " + Buffer.from(secret + ":").toString("base64"),
       ...(refund && { "content-type": "application/json", "idempotency-key": refund.id }),
     },
     body: refund ? JSON.stringify({ cancelReason: refund.reason, cancelAmount: refund.amount }) : undefined,
     cache: "no-store",
-    signal: AbortSignal.timeout(30_000),
+    signal: AbortSignal.timeout(60_000),
   });
 }
 
@@ -48,7 +51,7 @@ export async function gatewayRefundedAmount(order: Order) {
   const issue = refundGatewayIssue(order);
   if (issue) throw new RefundError(issue);
   if (order.provider === "mock") return order.refundedAmount;
-  if (order.provider !== "toss") return firstPayRefundedAmount(order);
+  if (!isTossOrder(order.provider)) return firstPayRefundedAmount(order);
   const response = await tossRequest(order);
   if (!response.ok) throw new RefundError("토스페이먼츠에서 원거래를 조회하지 못했어요.");
   return tossCanceled(order, await response.json());
@@ -62,7 +65,7 @@ type CancelResult = { state: "completed" | "declined" | "unknown"; message: stri
 
 export async function cancelAtGateway(order: Order, refund: OrderRefund): Promise<CancelResult> {
   if (order.provider === "mock") return { state: "completed", message: "모의 결제 취소" };
-  if (order.provider === "toss") {
+  if (isTossOrder(order.provider)) {
     const res = await tossRequest(order, refund);
     const body = await res.json();
     if (res.ok && tossCanceled(order, body) === refund.previousAmount + refund.amount)

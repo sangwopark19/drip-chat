@@ -32,7 +32,7 @@ export function prefersMobileCheckout() {
 
 const DESCRIPTION: Record<PaymentProvider, string> = {
   firstpay: "한국결제네트웍스(KPN) 결제창에서 신용카드로 결제해요.",
-  toss: "토스페이먼츠 결제창에서 카드로 결제해요.",
+  toss: "토스페이먼츠 테스트 결제창이 열려요. 실제 청구되지 않아요.",
   mock: "테스트 환경이에요. 실제 결제 없이 바로 지급돼요.",
   none: "지금은 결제할 수 없어요.",
 };
@@ -161,7 +161,7 @@ export function PurchaseButton({
             </Button>
             <Button type="button" onClick={onConfirm} disabled={!agreed || pending} className="bg-brand font-semibold text-white">
               {pending && <Loader2 className="animate-spin" />}
-              {won(item.price)} {mock ? "모의 결제하기" : "결제하기"}
+              {won(item.price)} {mock ? "모의 결제하기" : provider === "toss" ? "테스트 결제하기" : "결제하기"}
             </Button>
           </DialogFooter>
         </DialogContent>
