@@ -12,6 +12,20 @@ const nextConfig: NextConfig = {
     return [
       { source: "/christmas", destination: "/events/christmas", permanent: false },
       { source: "/christmas/credit", destination: "/events/christmas#reward", permanent: false },
+      // 집행 중인 두 광고만 홈으로 보낸다. 일반 공유 링크와 홈 배너는 이벤트 상세로 간다.
+      ...[
+        { source: "x", campaign: "xmas26_card" },
+        { source: "tiktok", campaign: "xmas26_carousel" },
+      ].map(({ source, campaign }) => ({
+        source: "/events/christmas-gift",
+        has: [
+          { type: "query" as const, key: "utm_source", value: source },
+          { type: "query" as const, key: "utm_medium", value: "paid_social" },
+          { type: "query" as const, key: "utm_campaign", value: campaign },
+        ],
+        destination: "/",
+        permanent: false as const,
+      })),
     ];
   },
   // 클릭재킹 방지 등 기본 보안 헤더 (결제창은 리다이렉트 방식이라 프레임 허용이 필요 없다).
