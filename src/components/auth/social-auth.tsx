@@ -11,6 +11,7 @@ import {
 } from "@/lib/social-auth-shared";
 import { browserEntryPath, chromeIntent, type embeddedPlatform } from "./auth-entry";
 import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
+import { startKakaoLogin } from "./kakao-login";
 import { withNext } from "./safe-next";
 
 type Props = {
@@ -21,16 +22,18 @@ type Props = {
   connected?: string[];
   embedded?: ReturnType<typeof embeddedPlatform>;
   scene?: number;
+  showBrowserGuide?: boolean;
   officialId?: string;
   callbackError?: string;
   children?: ReactNode;
 };
 
 /** 같은 브라우저 안에서 시작부터 콜백까지 처리한다. 설정의 계정 연결은 가입 통계에서 제외한다. */
-export function SocialAuth({ mode, next, providers, authOrigin, connected = [], embedded, scene, officialId, callbackError, children }: Props) {
+export function SocialAuth({ mode, next, providers, authOrigin, connected = [], embedded, scene, showBrowserGuide, officialId, callbackError, children }: Props) {
   const [pending, setPending] = useState<SocialProvider | null>(null);
   const [failure, setFailure] = useState(callbackError);
-  const [guide, setGuide] = useState(false);
+  const [kakaoWeb, setKakaoWeb] = useState<string | null>(null);
+  const [guide, setGuide] = useState(Boolean(showBrowserGuide));
   const [emailOpen, setEmailOpen] = useState(false);
   const inFlight = useRef(false);
   const redirectTimer = useRef<number | undefined>(undefined);
@@ -43,6 +46,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted && inFlight.current) {
         window.clearTimeout(redirectTimer.current);
+        setKakaoWeb(null);
         inFlight.current = false;
         setPending(null);
         setFailure("간편 로그인을 마치지 않았어요. 다시 시도해 주세요.");
@@ -61,7 +65,8 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   const browserPath = googleHelp ? browserEntryPath(mode, next, officialId, scene) : "/login";
 
   function openBrowser() {
-    setGuide(true);
+    setGuide(embedded === "android" || !guide);
+    if (guide && embedded !== "android") return;
     trackEvent("auth_browser_guide");
     const url = browserUrl(browserPath, authOrigin);
     // 앱 메뉴도 현재 주소를 연다. 공개 복귀 경로가 있는 경우에만 같은 화면의 안전한 주소로 바꾼다.
@@ -78,6 +83,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   function failed(message: string) {
     if (!linking) trackEvent("auth_social_error");
     setFailure(message);
+    setKakaoWeb(null);
     inFlight.current = false;
     setPending(null);
   }
@@ -97,14 +103,23 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
     if (!linking && provider === "kakao") trackEvent("auth_kakao_start");
     try {
       const options = { timeout: AUTH_TIMEOUT_MS };
+      const request = { provider, errorCallbackURL: returnURL, disableRedirect: provider === "kakao" };
       const result = linking
-        ? await authClient.linkSocial({ provider, callbackURL: "/settings/account?linked=done", errorCallbackURL: returnURL }, options)
-        : await authClient.signIn.social({ provider, callbackURL: next, errorCallbackURL: returnURL }, options);
+        ? await authClient.linkSocial({ ...request, callbackURL: "/settings/account?linked=done" }, options)
+        : await authClient.signIn.social({ ...request, callbackURL: next }, options);
       if (!inFlight.current) return;
       if (result.error || !result.data?.url) {
         return failed(authErrorMessage({ code: result.error?.code, status: result.error?.status }));
       }
-      // Better Auth가 이동을 맡는다. 웹뷰가 이동을 무시해도 이 화면에 잠긴 채 남지 않게 한다.
+      if (provider === "kakao") {
+        const fallback = await startKakaoLogin(result.data.url);
+        if (fallback) {
+          // 카카오톡 호출 이후에는 사용자가 웹 전환·취소를 고를 수 있다. 같은 state를 자동 재사용하지 않는다.
+          setKakaoWeb(fallback);
+          return;
+        }
+      }
+      // Google·Apple은 Better Auth가, 카카오 웹 로그인은 startKakaoLogin이 이동을 맡는다. 웹뷰가 이동을 무시해도 이 화면에 잠긴 채 남지 않게 한다.
       redirectTimer.current = window.setTimeout(() => {
         if (inFlight.current) failed("로그인 화면을 열지 못했어요. 다시 시도해 주세요.");
       }, 12_000);
@@ -149,10 +164,22 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
                 onClick={() => void start(provider)}
               >
                 {pending === provider ? <Loader2 data-icon="inline-start" className="animate-spin" /> : <ProviderIcon provider={provider} />}
-                {SOCIAL_PROVIDER_LABELS[provider]}{linked ? " 연결됨" : linking ? " 연결하기" : "로 계속하기"}
+                {SOCIAL_PROVIDER_LABELS[provider]}{linked ? " 연결됨" : linking ? " 연결하기" : provider === "kakao" ? " 로그인" : "로 계속하기"}
               </Button>
             );
           })}
+          {kakaoWeb && (
+            <div className="flex items-center justify-center gap-4 text-sm">
+              <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => window.location.assign(kakaoWeb)}>
+                카카오계정으로 웹에서 계속하기
+              </button>
+              <button type="button" className="min-h-11" onClick={() => {
+                inFlight.current = false;
+                setPending(null);
+                setKakaoWeb(null);
+              }}>취소</button>
+            </div>
+          )}
           {googleHelp && !embedded && (
             <details open={Boolean(failure)} className="group text-[13px] text-muted-foreground open:rounded-xl open:bg-muted/60 open:px-3 open:pb-3">
               <summary className="cursor-pointer py-2 text-center group-open:font-medium group-open:text-foreground">
@@ -200,6 +227,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
 
 function browserUrl(path: string, authOrigin?: string) {
   const url = new URL(path, authOrigin ?? window.location.origin);
+  url.searchParams.set("open", "google");
   const campaign = window.__dripAnalytics?.campaign?.();
   if (campaign) {
     for (const [key, value] of Object.entries(campaign)) url.searchParams.set(key, value);

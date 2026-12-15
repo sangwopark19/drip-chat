@@ -75,7 +75,11 @@ function rememberVerifiedAccount(provider: OAuthProvider): OAuthProvider {
 }
 
 export const validateSocialSignup: ValidateUser = async ({ source, user }) => {
-  if (source.method !== "oauth" || source.action !== "create-user") return;
+  if (source.method !== "oauth") return;
+  if (source.oauth?.providerId === "kakao" && source.action !== "sign-in" && user.emailVerified !== true) {
+    return { error: "KAKAO_EMAIL_UNVERIFIED", errorDescription: "카카오계정의 이메일 인증을 확인해 주세요." };
+  }
+  if (source.action !== "create-user") return;
   const state = await getOAuthState();
   const signup = completingSignup.getStore() ?? state?.serverContext;
   if (parseSignupConsents(signup?.signupConsents)) return;

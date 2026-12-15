@@ -45,7 +45,7 @@
 
 `BETTER_AUTH_URL`은 운영 주소(인증 콜백·메일 링크 기준)입니다. 도메인을 바꾸면 이 값도 바꾸고 다시 배포합니다.
 
-Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_LOGIN.md)의 공식계정·콜백·동의 권한 조건을 먼저 확인한다. 제공자별 필수 환경 변수가 모두 있을 때만 버튼을 표시한다. Google은 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, 카카오는 `KAKAO_CLIENT_ID`·`KAKAO_CLIENT_SECRET`, Apple은 `APPLE_CLIENT_ID`·`APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY`를 사용한다. secret·private key는 사용자가 Production 민감 값으로 직접 넣는다. Supabase Auth 설정·DB 마이그레이션은 필요하지 않다.
+Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_LOGIN.md)의 공식계정·콜백·동의 권한 조건을 먼저 확인한다. 제공자별 필수 환경 변수가 모두 있을 때만 버튼을 표시한다. Google은 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, 카카오는 `KAKAO_CLIENT_ID`·`KAKAO_CLIENT_SECRET`, Apple은 `APPLE_CLIENT_ID`·`APPLE_TEAM_ID`·`APPLE_KEY_ID`·`APPLE_PRIVATE_KEY`를 사용한다. 모바일 카카오톡 간편로그인에는 같은 앱의 공개 JavaScript 키를 `NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY`로 추가하고 다시 빌드한다. 이 키가 없으면 카카오계정 웹 로그인을 사용한다. secret·private key는 사용자가 Production 민감 값으로 직접 넣는다. Supabase Auth 설정·DB 마이그레이션은 필요하지 않다.
 
 ## 도메인 (areun.ai, 2026-10-29 연결)
 

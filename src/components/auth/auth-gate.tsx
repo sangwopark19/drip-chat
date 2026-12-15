@@ -61,6 +61,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
           providers={authProviders}
           authOrigin={authOrigin}
           embedded={embedded}
+          showBrowserGuide={params.open === "google"}
           officialId={character?.publicOfficialId}
           scene={character?.publicScene}
           callbackError={error ? authErrorMessage({ code: error }) : undefined}

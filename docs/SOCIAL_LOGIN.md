@@ -4,7 +4,7 @@
 
 ## 활성화 조건
 
-각 제공자의 필수 환경 변수가 모두 있을 때 로그인·회원가입·설정 → 계정에 해당 버튼을 표시한다. 값은 서버에서만 읽으며 브라우저에는 활성화 여부만 전달한다. 콘솔 등록·동의 권한 설정을 끝낸 후 운영 값을 넣고 재배포한다. 운영 반영 절차는 [DEPLOYMENT.md](./DEPLOYMENT.md#배포-절차)를 따른다.
+각 제공자의 필수 환경 변수가 모두 있을 때 로그인·회원가입·설정 → 계정에 해당 버튼을 표시한다. 시크릿과 개인 키는 서버에서만 읽는다. 콘솔 등록·동의 권한 설정을 끝낸 후 운영 값을 넣고 재배포한다. 운영 반영 절차는 [DEPLOYMENT.md](./DEPLOYMENT.md#배포-절차)를 따른다.
 
 | 제공자 | 필수 환경 변수 | 운영 Redirect / Return URL |
 | --- | --- | --- |
@@ -26,11 +26,13 @@
 
 ## 카카오
 
-1. 아른 공식 카카오 계정으로 전용 앱을 만든다. 회사명·앱 대표 도메인은 실제 아른 사업자 정보와 `https://areun.ai`를 사용한다.
-2. [카카오 로그인 설정](https://developers.kakao.com/docs/ko/kakaologin/prerequisite)에서 로그인을 활성화한다. [REST API 인가 코드 요청](https://developers.kakao.com/docs/ko/kakaologin/rest-api)에 맞춰 앱 → 플랫폼 키 → REST API 키에 위 Redirect URI를 정확히 등록한다. `KAKAO_CLIENT_ID`에는 REST API 키, `KAKAO_CLIENT_SECRET`에는 해당 키에 활성화한 클라이언트 시크릿을 쓴다. 두 값 중 하나라도 없거나 공백이면 가입·로그인·계정 연결 화면 모두 버튼을 숨긴다.
-3. 코드가 요청하는 범위는 `account_email`, `profile_nickname`이다. 이메일 권한에는 비즈 앱 및 필요한 동의 항목 승인이 선행돼야 한다. 프로필 사진·전화번호·생일은 요청하지 않는다.
-4. 이메일이 제공되지 않으면 가입을 만들지 않고 이메일 제공 동의 안내로 돌아온다. 가짜 이메일을 생성하거나 이메일 인증 여부를 임의로 참으로 바꾸지 않는다.
-5. 운영에 켜기 전 별도 개발 앱에서 신규 계정, 이메일 제공 거부, 미인증 주소, 취소 후 재시도, 재로그인, 기존 회원 연결을 확인한다. 카카오의 scope는 `account_email,profile_nickname`으로 보낸다. 실제 앱의 동의 화면에서 두 항목을 모두 확인한다. `invalid_scope`가 나오면 앱의 동의항목 권한과 전송 형식을 함께 확인한다. 요청 주소 전체나 토큰을 로그에 남기지 않는다.
+1. 아른 공식 카카오계정으로 [앱 목록](https://developers.kakao.com/console/app)에서 전용 앱을 확인하고, 없을 때만 만든다. 회사명·앱 대표 도메인은 실제 아른 사업자 정보와 `https://areun.ai`를 사용한다.
+2. 카카오 로그인을 켠다. 앱 → 플랫폼 키 → REST API 키에서 카카오 로그인 리다이렉트 URI를 `https://areun.ai/api/auth/callback/kakao`로 등록한다. 클라이언트 시크릿을 활성화하고 REST API 키를 `KAKAO_CLIENT_ID`, 같은 키의 카카오 로그인 시크릿을 `KAKAO_CLIENT_SECRET`으로 설정한다. 시크릿은 소유자가 Vercel Production 민감 값으로 직접 입력한다.
+3. 카카오 로그인 → 동의항목에서 카카오계정 이메일과 닉네임만 설정한다. 비즈 앱 전환과 필요한 권한 승인을 먼저 확인한다. 앱이 요청하는 범위는 `account_email,profile_nickname`이다. 프로필 사진·전화번호·생일은 요청하지 않는다. 이메일을 제공하지 않으면 동의를 안내하고, 이메일이 유효하고 인증된 경우에만 새 회원을 만들거나 기존 계정에 연결한다.
+4. 모바일에서 카카오톡으로 인증하려면 같은 앱의 플랫폼 키 → JavaScript 키에 JavaScript SDK 도메인 `https://areun.ai`와 카카오 로그인 리다이렉트 URI를 등록한다. 공개 JavaScript 키만 `NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY`로 설정한다. 이 값은 빌드에 포함되므로 변경하면 다시 빌드한다.
+5. 모바일에서 버튼을 누르면 Better Auth가 발급한 일회용 state와 콜백을 JavaScript SDK에 전달한다. PC, JavaScript 키 미설정, SDK 로딩·초기화 실패 시에는 웹으로 로그인한다. 토큰 교환은 두 경로 모두 서버에서 수행한다. SDK 버전을 바꿀 때는 `src/components/auth/kakao-login.ts`의 버전과 SHA-384 무결성 값을 [공식 다운로드](https://developers.kakao.com/docs/ko/javascript/download)와 함께 대조한다.
+
+실기기에서는 iOS Safari와 Android Chrome에서 카카오톡 인증 후 원래 브라우저로 돌아오는지, 앱을 열 수 없을 때 웹으로 이어지는지 확인한다. 카카오톡 인앱에서도 취소 후 재시도와 설정 → 계정 연결을 확인한다. `KOE006`은 사용한 플랫폼 키의 리다이렉트 URI를, `KOE205`는 동의항목 설정과 권한을 확인한다.
 
 ## Apple
 
@@ -54,9 +56,10 @@
 
 ## 인앱 브라우저와 인증 복구
 
-- [Google OAuth 정책](https://developers.google.com/identity/protocols/oauth2/policies)에 따라 앱 안에서 인증을 우회하지 않는다. 로그인·가입 화면에서 TikTok·Pangle·X 등 앱 이름, Android 웹뷰 표식과 iOS 웹뷰 특성을 확인하면 Google 직접 이동 대신 주소 복사와 이메일 경로를 제시한다. 출처나 광고 매개변수만으로 판단하지 않는다. Chrome·Safari 등은 기존 Google 버튼과 ‘Google 로그인이 안 되나요?’ 도움말을 함께 제공한다.
-- 복사할 때는 인증 도메인의 로그인 또는 가입 주소를 새로 만든다. 공개 쿠폰 `AREUNXMAS`만 코드까지 유지하고 다른 쿠폰은 리워드 탭으로 연결한다. 서버가 비로그인 접근과 공개 상태를 확인한 전체 이용가 공식 작품만 `/character/{id}` 상세로 보낸다. 원본 대화 시작 표, 이메일, 인증 코드, 임의 경로·쿼리, OAuth 인가 주소는 복사하지 않는다. 복사 권한이 없으면 직접 선택할 주소를 표시한다.
-- 복사한 주소를 Chrome 또는 Safari에서 열고 그 브라우저에서 처음부터 인증한다. 인앱 브라우저의 세션·동의 대기 상태·광고 방문 식별자는 옮기지 않는다. 취소나 만료 시 원래 인증 화면에서 다시 시작한다. 뒤로 가기로 이전 문서가 복구되면 진행 표시를 해제한다. 요청은 20초, 간편 인증 응답 뒤 화면 이동 대기는 12초로 제한한다.
+- [Google의 지원 브라우저](https://developers.google.com/identity/gsi/web/guides/supported-browsers)와 [OAuth 정책](https://developers.google.com/identity/protocols/oauth2/policies)을 따른다. TikTok·Pangle·X와 Android·iOS 웹뷰 표식은 전환 안내를 고르는 데만 사용한다. Chrome·Safari 등 일반 브라우저에서는 Google 인증을 직접 시작한다.
+- [AetherWave](https://aetherwavestudio.com/kb/troubleshooting/sign-in-from-facebook-instagram.html), [한컴독스](https://support.hancomdocs.com/df0964f8-f827-48ed-96ed-b2f4b79c6053), [Bevy](https://help.bevy.com/hc/en-us/articles/27325430022039-Open-Bevy-in-a-browser-when-Google-shows-403-disallowed-useragent)의 안내처럼 같은 페이지를 지원 브라우저에서 연다. Android에서는 직접 누를 때만 [Chrome 인텐트](https://developer.chrome.com/docs/android/intents)를 요청한다. iPhone과 외부 앱 이동을 막는 웹뷰에서는 메뉴로 열도록 안내한다. 메뉴를 쓸 수 없으면 주소를 복사한다. 이메일과 설정된 카카오는 앱에서 바로 선택할 수 있다.
+- 인증 도메인의 주소를 재구성한다. 공개 쿠폰 `AREUNXMAS`는 코드까지 유지하고 다른 쿠폰은 리워드 탭으로 보낸다. 비로그인 접근을 허용하는 전체 이용가 공개 공식 작품만 ID와 선택한 장면 순번을 보낸다. 새 브라우저에서 노출 조건과 장면을 재확인하고 로그인 전이면 새 대화 시작 표를 발급한다. 이미 로그인된 브라우저는 작품 상세로 이동한다. 원본 대화 시작 표, 이메일, 인증 코드, 임의 쿼리, 방문자·클릭 식별자를 전환 링크에 넣지 않는다.
+- Google 인증과 동의, 가입, 작품 또는 쿠폰 이용은 열린 브라우저에서 마친다. 웹뷰에 로그인 세션을 전송하지 않는다. 취소나 만료 시 원래 인증 화면에서 다시 시작한다. 뒤로 가기로 이전 문서가 복구되면 진행 표시를 해제한다. 요청은 20초, 간편 인증 응답 뒤 이동 대기는 12초로 제한하며 카카오톡 호출 시 웹 전환과 취소를 제공한다.
 - 쿠폰 화면으로 돌아가는 경로에서는 상점에서 등록하는 단계와 가입 선물을 구분한다. 메일 발송 설정이 켜져 있으면 쿠폰 등록에 이메일 인증이 필요하다. 신규 가입 선물은 지급 설정이 켜진 경우에만 표시한다. 크리스마스 쿠폰은 공개 행사와 버튼이 유효할 때만 충전 조건을 안내한다.
 
 ## 인증 행동 집계
@@ -69,6 +72,7 @@
 | `auth_google_start` / `auth_kakao_start` | 해당 서비스 인증 요청 직전 |
 | `auth_social_error` | 간편 인증 요청·이동 실패, 취소 등 오류 화면 표시, 가입 처리 실패 |
 | `auth_social_consent` / `auth_social_complete` | 신규 간편 가입 동의 화면 표시 / 동의 후 완료 응답 수신 |
+| `auth_browser_guide` / `auth_chrome_open` | 앱에서 Google 안내 선택 / Android Chrome 열기 시도 |
 | `auth_browser_copy` | 주소 쓰기 성공 |
 
 기존 이메일 가입 완료 `sign_up`과 로그인 `login` 이벤트는 그대로 둔다. 단순 뒤로 가기나 복사만으로 Google 차단이나 가입 성공을 판단하지 않는다. 신규 회원 수는 실제 계정 생성 기록으로 확인한다.
@@ -83,6 +87,9 @@
 
 - [Better Auth Google](https://www.better-auth.com/docs/authentication/google)
 - [Better Auth Kakao](https://www.better-auth.com/docs/authentication/kakao)
+- [카카오 로그인 설정](https://developers.kakao.com/docs/ko/kakaologin/prerequisite)
+- [카카오톡 간편로그인](https://developers.kakao.com/docs/ko/kakaologin/js)
+- [카카오 로그인 REST API](https://developers.kakao.com/docs/ko/kakaologin/rest-api)
 - [Better Auth Apple](https://www.better-auth.com/docs/authentication/apple)
 - [Better Auth 계정 연결](https://www.better-auth.com/docs/concepts/users-accounts#account-linking)
 - [Apple 웹 로그인 구성](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web/)
