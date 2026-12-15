@@ -96,8 +96,18 @@ let consentFallback: string | null = null;
 const hasConsent = () => isAnalyticsAllowed(storageGet(COOKIE_CONSENT_KEY) ?? consentFallback, canUseLocalStorage());
 
 /** 방문자를 구분하는 세션: 30분 넘게 쉬면 새로 연다. */
-function persistentSession(paidEntry: boolean): string {
+function persistentSession(paidEntry: boolean, visitor: string): string {
   const now = Date.now();
+  // 인증 중 다른 탭에서 새 광고를 열어도 원래 탭의 방문으로 돌아온다. 방문자 변경·만료 시에는 사용하지 않는다.
+  if (!paidEntry) {
+    try {
+      const tab = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) ?? "null");
+      if (tab?.visitor === visitor && typeof tab.id === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(tab.id)
+        && typeof tab.last === "number" && tab.last <= now && now - tab.last < SESSION_IDLE_MS) return tab.id;
+    } catch {
+      // 탭 저장소가 막혀 있으면 브라우저 저장소를 쓴다.
+    }
+  }
   try {
     const saved = JSON.parse(storageGet(SESSION_KEY) ?? "null") as { id?: string; last?: number } | null;
     if (!paidEntry && saved?.id && /^[A-Za-z0-9_-]{8,40}$/.test(saved.id) && typeof saved.last === "number" && now - saved.last < SESSION_IDLE_MS) {
@@ -114,6 +124,11 @@ function persistentSession(paidEntry: boolean): string {
 
 function touchSession(state: State) {
   if (!state.consent) return;
+  try {
+    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now(), visitor: state.visitorId }));
+  } catch {
+    // 웹뷰에서 탭 저장소만 막혀 있을 수 있다.
+  }
   // 이전 탭의 pagehide가 뒤늦게 도착해도 새 광고 탭이 저장한 세션을 덮지 않는다.
   try {
     const saved = JSON.parse(storageGet(SESSION_KEY) ?? "null");
@@ -474,11 +489,12 @@ function applyConsent(state: State, consent: boolean, initial: boolean, paidEntr
       storageSet(VISITOR_KEY, visitor);
     }
     state.visitorId = visitor;
-    if (initial) state.sessionId = persistentSession(paidEntry);
+    if (initial) state.sessionId = persistentSession(paidEntry, visitor);
     else storageSet(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now() }));
   } else {
     storageRemove(VISITOR_KEY);
     storageRemove(SESSION_KEY);
+    try { window.sessionStorage.removeItem(SESSION_KEY); } catch { /* 저장소 사용 불가 */ }
     state.visitorId = null;
     state.sessionId = randomId();
     if (!initial) state.meta = { ...state.meta, l: location.pathname, r: "", u: {} };

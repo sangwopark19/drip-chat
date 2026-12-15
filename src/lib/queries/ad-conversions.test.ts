@@ -1,13 +1,27 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
 import { analyticsEvents, analyticsSessions, characters, chatRooms, couponRedemptions, coupons, messages, orders, user } from "@/db/schema";
-import { adConversions } from "./ad-conversions";
+export async function connection() {}
+let adConversions: typeof import("./ad-conversions").adConversions;
 
 process.env.PGLITE_DIR = "memory://";
 delete process.env.DATABASE_URL;
 before(async () => {
+  const hooks = registerHooks({
+    resolve(id, context, next) {
+      if (id === "next/server") return { shortCircuit: true, url: pathToFileURL(__filename).href };
+      return next(id, context);
+    },
+  });
+  try {
+    ({ adConversions } = await import("./ad-conversions"));
+  } finally {
+    hooks.deregister();
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await migrate(getDb() as any, { migrationsFolder: "./drizzle" });
 });
@@ -88,7 +102,8 @@ test("캠페인별 방문은 브라우저 기준, 가입과 주문은 각각 최
   const rows = await adConversions(at(0));
   const gift = rows.find((r) => r.source === "x" && r.landing === "/events/christmas-gift")!;
   assert.deepEqual([gift.signups, gift.payers, gift.couponPayers, gift.amount], [0, 1, 1, 1800]);
-  assert.equal(rows.find((r) => r.source === "x" && r.landing === "/")?.chatted, 1);
+  const direct = rows.find((r) => r.source === "x" && r.landing === "/")!;
+  assert.deepEqual([direct.chatted, direct.matureChats, direct.matureSignups], [1, 1, 1]);
   assert.equal(rows.find((r) => r.placement === "틱톡")?.amount, 1000);
   assert.equal(rows.reduce((sum, r) => sum + r.amount, 0), 3800);
   assert.deepEqual(await adConversions(at(31)), []);
@@ -107,4 +122,22 @@ test("인앱 Chrome 전환 시도·링크 도착을 Google 인증 시작과 구�
   const external = rows.find(r => r.placement === "브라우저 전환 링크")!;
   assert.deepEqual([app.browserGuide, app.chromeOpen, app.googleStart], [1, 1, 0]);
   assert.deepEqual([external.browserGuide, external.chromeOpen, external.googleStart], [0, 0, 1]);
+});
+
+test("자동 이동 이후 다시 선택한 행사, 실제 로그인 폼과 24시간 미경과 가입을 구분한다", async () => {
+  await db.insert(user).values({ id: "recent", name: "테스트", email: "recent@example.test", createdAt: at(95) });
+  await visit("again", 94, { landingPath: "/events/christmas-gift", userId: "recent" });
+  await visit("consents", 94, { utmSource: "x" });
+  await db.insert(analyticsEvents).values([
+    { id: "recovery", sessionId: "again", type: "event", path: "/events/christmas-gift", name: "ad_home_recovery", createdAt: at(94) },
+    { id: "recovered", sessionId: "again", type: "pageview", path: "/", createdAt: at(94.1) },
+    { id: "returned", sessionId: "again", type: "pageview", path: "/events/christmas-gift", createdAt: at(94.2) },
+    { id: "login", sessionId: "consents", type: "pageview", path: "/login" },
+    { id: "consent", sessionId: "consents", type: "event", path: "/login", name: "auth_social_consent" },
+  ]);
+  const rows = await adConversions(at(93));
+  const back = rows.find(r => r.source === "tiktok")!;
+  const consent = rows.find(r => r.source === "x")!;
+  assert.deepEqual([back.continued, back.recovered, back.signups, back.matureSignups], [1, 1, 1, 0]);
+  assert.deepEqual([consent.login, consent.loginForm, consent.consentPage], [1, 0, 1]);
 });

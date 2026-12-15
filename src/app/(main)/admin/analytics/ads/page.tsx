@@ -43,7 +43,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
       <section className="space-y-2 text-xs leading-relaxed text-muted-foreground">
         <h2 className="text-sm font-semibold text-foreground">집계 기준</h2>
         <p>유입 주소에 utm_medium=paid_social과 매체·캠페인 값이 있고 방문 분석을 켠 브라우저만 포함해요. 로그인한 관리자는 제외해요. 틱톡과 제휴 앱은 직전 사이트로 구분한 추정치예요. 한 브라우저가 여러 항목에 들어갈 수 있어요.</p>
-        <p>각 가입과 충전은 같은 계정에 연결된 직전 24시간의 마지막 광고 방문 한 곳에만 반영해요. 첫 대화는 가입 24시간 안에 직접 메시지를 보낸 신규 회원이에요. 기존 회원의 충전도 포함하며 자동 충전, 이용권, 시험 결제와 환불액은 제외해요.</p>
+        <p>각 가입과 충전은 같은 계정에 연결된 직전 24시간의 마지막 광고 방문 한 곳에만 반영해요. 첫 대화는 가입 24시간 안에 직접 메시지를 보낸 신규 회원이에요. 비율은 가입 후 24시간이 지난 회원만으로 계산해요. 기존 회원의 충전도 포함하며 자동 충전, 이용권, 시험 결제와 환불액은 제외해요.</p>
         <p>브라우저 전환 링크에서 시작한 가입·로그인 방문을 따로 세요. 실제로 앱이 전환됐는지는 알 수 없어요. 같은 사람이 두 번 잡힐 수 있어요. 앱 메뉴에서 직접 연 방문이나 끊긴 기록은 빠질 수 있어요. 간편 가입은 로그인 화면에서도 시작해요. 새 버튼과 인증 단계는 측정을 시작한 시점부터 집계돼요.</p>
       </section>
     </>
@@ -57,13 +57,13 @@ function Result({ row: r }: { row: AdRow }) {
     ["방문 브라우저", num(r.browsers), `세션 ${num(r.sessions)}개`],
     ["다른 화면 이동", num(r.continued), `방문 대비 ${(100 * r.continued / r.browsers).toFixed(1)}%`],
     ["신규 가입", `${num(r.signups)}명`, `방문 대비 ${(100 * r.signups / r.browsers).toFixed(2)}%`],
-    ["첫 대화", `${num(r.chatted)}명`, r.signups ? `가입 대비 ${(100 * r.chatted / r.signups).toFixed(1)}%` : "가입 집계 전"],
+    ["첫 대화", `${num(r.chatted)}명`, r.matureSignups ? `24시간 경과 ${r.matureChats}/${r.matureSignups}명 · ${(100 * r.matureChats / r.matureSignups).toFixed(1)}%` : r.signups ? "가입 후 24시간 관찰 중" : "가입 집계 전"],
     ["유료 충전", `${num(r.payers)}명`, `쿠폰 사용 ${num(r.couponPayers)}명`],
     ["충전액", `${num(r.amount)}원`, "환불 반영"],
   ];
   const actions = [
     ["광고 홈 자동 이동 시도", r.recovered], ["홈 작품 카드 노출", r.cardView], ["작품 상세", r.detail], ["홈 대화 버튼", r.chatClick], ["행사 쿠폰 선택", r.giftClick],
-    ["로그인 화면", r.login], ["가입 화면", r.signupPage], ["이메일 가입 제출", r.emailAttempt],
+    ["로그인 경로 (가입 동의 포함)", r.login], ["로그인 폼 표시", r.loginForm], ["가입 화면", r.signupPage], ["이메일 가입 제출", r.emailAttempt],
     ["Google 시작", r.googleStart], ["카카오 시작", r.kakaoStart], ["간편 가입 동의 화면", r.consentPage],
     ["인증 오류 표시", r.authError], ["Google 브라우저 안내", r.browserGuide], ["Chrome 열기 시도", r.chromeOpen], ["외부용 주소 복사", r.copied],
   ] as const;

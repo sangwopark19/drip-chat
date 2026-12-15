@@ -1,4 +1,5 @@
 import "server-only";
+import { connection } from "next/server";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { TEST_ORDER_PROVIDERS } from "@/lib/payment-types";
@@ -17,6 +18,7 @@ export type AdRow = {
   chatClick: number;
   giftClick: number;
   login: number;
+  loginForm: number;
   signupPage: number;
   emailAttempt: number;
   googleStart: number;
@@ -28,6 +30,8 @@ export type AdRow = {
   copied: number;
   signups: number;
   chatted: number;
+  matureSignups: number;
+  matureChats: number;
   payers: number;
   couponPayers: number;
   amount: number;
@@ -39,6 +43,7 @@ export type AdRow = {
  * 같은 브라우저를 쓴 다른 계정의 행동을 짐작해서 합치지 않는다.
  */
 export async function adConversions(since: Date) {
+  await connection();
   const testProviders = sql.join(TEST_ORDER_PROVIDERS.map((p) => sql`${p}`), sql`,`);
   const result: unknown = await db.execute(sql`
     with visits as (
@@ -60,9 +65,12 @@ export async function adConversions(since: Date) {
         bool_or(e.type = 'event' and e.name = 'ad_home_recovery') as recovered,
         bool_or(e.type = 'pageview' and e.path <> v.landing_path and e.path <> '/') or
           (bool_or(e.type = 'pageview' and e.path <> v.landing_path and e.path = '/') and
-           not bool_or(e.type = 'event' and e.name = 'ad_home_recovery')) as continued,
+           (not bool_or(e.type = 'event' and e.name = 'ad_home_recovery') or
+            max(e.created_at) filter(where e.type = 'pageview' and e.path = v.landing_path) >
+            min(e.created_at) filter(where e.type = 'pageview' and e.path = '/'))) as continued,
         bool_or(e.type = 'pageview' and e.path like '/character/%') as detail,
         bool_or(e.type = 'pageview' and e.path = '/login') as login,
+        bool_or(e.type = 'event' and e.name = 'auth_login_form') as login_form,
         bool_or(e.type = 'pageview' and e.path = '/signup') as signup_page,
         bool_or(e.type = 'event' and e.name = 'ad_home_view') as card_view,
         bool_or(e.type = 'event' and e.name = 'ad_home_chat') as chat_click,
@@ -84,7 +92,7 @@ export async function adConversions(since: Date) {
       from visits where joined_at >= started_at and joined_at < started_at + interval '24 hours'
       order by user_id, started_at desc, id desc
     ), members as (
-      select a.id, exists (
+      select a.id, a.joined_at <= now() - interval '24 hours' as mature, exists (
         select 1 from chat_rooms r join messages m on m.room_id = r.id
         where r.user_id = a.user_id and m.role = 'user' and m.created_at >= r.created_at
           and m.created_at >= a.joined_at and m.created_at < a.joined_at + interval '24 hours'
@@ -111,6 +119,7 @@ export async function adConversions(since: Date) {
       count(distinct v.visitor_id) filter(where a.chat_click)::int as "chatClick",
       count(distinct v.visitor_id) filter(where a.gift_click)::int as "giftClick",
       count(distinct v.visitor_id) filter(where a.login)::int as login,
+      count(distinct v.visitor_id) filter(where a.login_form)::int as "loginForm",
       count(distinct v.visitor_id) filter(where a.signup_page)::int as "signupPage",
       count(distinct v.visitor_id) filter(where a.email_attempt)::int as "emailAttempt",
       count(distinct v.visitor_id) filter(where a.google_start)::int as "googleStart",
@@ -120,6 +129,8 @@ export async function adConversions(since: Date) {
       count(distinct v.visitor_id) filter(where a.browser_guide)::int as "browserGuide",
       count(distinct v.visitor_id) filter(where a.chrome_open)::int as "chromeOpen",
       count(distinct v.visitor_id) filter(where a.copied)::int as copied,
+      count(m.id) filter(where m.mature)::int as "matureSignups",
+      count(m.id) filter(where m.mature and m.chatted)::int as "matureChats",
       count(m.id)::int as signups, count(m.id) filter(where m.chatted)::int as chatted,
       count(distinct v.user_id) filter(where c.amount > 0)::int as payers,
       count(distinct v.user_id) filter(where c.used_coupon)::int as "couponPayers",

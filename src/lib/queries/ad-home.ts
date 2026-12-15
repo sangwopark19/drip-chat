@@ -1,4 +1,5 @@
 import "server-only";
+import { connection } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { characters } from "@/db/schema";
@@ -13,6 +14,7 @@ import { getSetting } from "@/lib/settings";
 
 /** 광고의 원래 공개 기간을 넘기지 않으며, 운영자가 먼저 내리거나 단축한 기간도 지킨다. */
 export async function getAdHome(now: Date) {
+  await connection();
   const campaign = findEvent("christmas-gift", now);
   if (!campaign || eventPhase(campaign, now) !== "open") return null;
 

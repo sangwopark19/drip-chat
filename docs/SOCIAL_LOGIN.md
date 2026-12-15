@@ -57,7 +57,7 @@
 ## 인앱 브라우저와 인증 복구
 
 - [Google의 지원 브라우저](https://developers.google.com/identity/gsi/web/guides/supported-browsers)와 [OAuth 정책](https://developers.google.com/identity/protocols/oauth2/policies)을 따른다. TikTok·Pangle·X와 Android·iOS 웹뷰 표식은 전환 안내를 고르는 데만 사용한다. Chrome·Safari 등 일반 브라우저에서는 Google 인증을 직접 시작한다.
-- [AetherWave](https://aetherwavestudio.com/kb/troubleshooting/sign-in-from-facebook-instagram.html), [한컴독스](https://support.hancomdocs.com/df0964f8-f827-48ed-96ed-b2f4b79c6053), [Bevy](https://help.bevy.com/hc/en-us/articles/27325430022039-Open-Bevy-in-a-browser-when-Google-shows-403-disallowed-useragent)의 안내처럼 같은 페이지를 지원 브라우저에서 연다. Android에서는 직접 누를 때만 [Chrome 인텐트](https://developer.chrome.com/docs/android/intents)를 요청한다. iPhone과 외부 앱 이동을 막는 웹뷰에서는 메뉴로 열도록 안내한다. 메뉴를 쓸 수 없으면 주소를 복사한다. 이메일과 설정된 카카오는 앱에서 바로 선택할 수 있다.
+- [AetherWave](https://aetherwavestudio.com/kb/troubleshooting/sign-in-from-facebook-instagram.html), [한컴독스](https://support.hancomdocs.com/df0964f8-f827-48ed-96ed-b2f4b79c6053), [Bevy](https://help.bevy.com/hc/en-us/articles/27325430022039-Open-Bevy-in-a-browser-when-Google-shows-403-disallowed-useragent)의 안내처럼 같은 페이지를 지원 브라우저에서 연다. Android에서는 직접 누를 때만 [Chrome 인텐트](https://developer.chrome.com/docs/android/intents)를 요청한다. iPhone과 외부 앱 이동을 막는 웹뷰에서는 메뉴로 열도록 안내한다. 현재 주소가 정리한 주소와 일치할 때만 메뉴를 안내한다. 메뉴를 쓸 수 없거나 주소 변경이 반영되지 않으면 정리한 주소만 복사한다. 이메일과 설정된 카카오는 앱에서 바로 선택할 수 있다.
 - 인증 도메인의 주소를 재구성한다. 공개 쿠폰 `AREUNXMAS`는 코드까지 유지하고 다른 쿠폰은 리워드 탭으로 보낸다. 비로그인 접근을 허용하는 전체 이용가 공개 공식 작품만 ID와 선택한 장면 순번을 보낸다. 새 브라우저에서 노출 조건과 장면을 재확인하고 로그인 전이면 새 대화 시작 표를 발급한다. 이미 로그인된 브라우저는 작품 상세로 이동한다. 원본 대화 시작 표, 이메일, 인증 코드, 임의 쿼리, 방문자·클릭 식별자를 전환 링크에 넣지 않는다.
 - Google 인증과 동의, 가입, 작품 또는 쿠폰 이용은 열린 브라우저에서 마친다. 웹뷰에 로그인 세션을 전송하지 않는다. 취소나 만료 시 원래 인증 화면에서 다시 시작한다. 뒤로 가기로 이전 문서가 복구되면 진행 표시를 해제한다. 요청은 20초, 간편 인증 응답 뒤 이동 대기는 12초로 제한하며 카카오톡 호출 시 웹 전환과 취소를 제공한다.
 - 쿠폰 화면으로 돌아가는 경로에서는 상점에서 등록하는 단계와 가입 선물을 구분한다. 메일 발송 설정이 켜져 있으면 쿠폰 등록에 이메일 인증이 필요하다. 신규 가입 선물은 지급 설정이 켜진 경우에만 표시한다. 크리스마스 쿠폰은 공개 행사와 버튼이 유효할 때만 충전 조건을 안내한다.
@@ -68,6 +68,7 @@
 
 | 이벤트 | 시점 |
 | --- | --- |
+| `auth_login_form` | 소셜 가입 동의 화면과 구분한 로그인 폼 표시 |
 | `auth_email_attempt` / `auth_email_error` | 필수 동의와 입력 검사를 통과한 이메일 가입 제출 / 요청 실패 |
 | `auth_google_start` / `auth_kakao_start` | 해당 서비스 인증 요청 직전 |
 | `auth_social_error` | 간편 인증 요청·이동 실패, 취소 등 오류 화면 표시, 가입 처리 실패 |

@@ -50,3 +50,14 @@ export function chromeIntent(url: URL) {
   if (url.protocol !== "https:" || url.username || url.password || url.hash || !/^\/(login|signup)$/.test(url.pathname)) return;
   return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url.href)};end`;
 }
+
+/** 앱 메뉴는 현재 주소를 그대로 연다. 주소 교체가 거부되거나 무시되면 정리한 링크 복사만 안내한다. */
+export function prepareBrowserMenu(url: URL, current: Pick<Location, "href" | "origin">, history: Pick<History, "replaceState">) {
+  if (url.origin !== current.origin) return false;
+  try {
+    if (current.href !== url.href) history.replaceState(null, "", url.href);
+    return current.href === url.href;
+  } catch {
+    return false;
+  }
+}

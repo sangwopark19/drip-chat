@@ -9,7 +9,7 @@ import { authClient } from "@/lib/auth-client";
 import {
   SOCIAL_PROVIDERS, SOCIAL_PROVIDER_LABELS, type SocialProvider, type SocialProviderAvailability,
 } from "@/lib/social-auth-shared";
-import { browserEntryPath, chromeIntent, type embeddedPlatform } from "./auth-entry";
+import { browserEntryPath, chromeIntent, couponTarget, prepareBrowserMenu, type embeddedPlatform } from "./auth-entry";
 import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
 import { startKakaoLogin } from "./kakao-login";
 import { withNext } from "./safe-next";
@@ -33,6 +33,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   const [pending, setPending] = useState<SocialProvider | null>(null);
   const [failure, setFailure] = useState(callbackError);
   const [kakaoWeb, setKakaoWeb] = useState<string | null>(null);
+  const [menuPath, setMenuPath] = useState("");
   const [guide, setGuide] = useState(Boolean(showBrowserGuide));
   const [emailOpen, setEmailOpen] = useState(false);
   const inFlight = useRef(false);
@@ -70,9 +71,8 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
     trackEvent("auth_browser_guide");
     const url = browserUrl(browserPath, authOrigin);
     // 앱 메뉴도 현재 주소를 연다. 공개 복귀 경로가 있는 경우에만 같은 화면의 안전한 주소로 바꾼다.
-    if (url.origin === location.origin && (officialId || next === "/" || next === "/store?coupon=AREUNXMAS")) {
-      try { window.history.replaceState(null, "", url); } catch { /* 앱에서 주소 변경을 막아도 메뉴 안내를 유지한다. */ }
-    }
+    const transferable = officialId || next === "/" || couponTarget(next) === "AREUNXMAS";
+    setMenuPath(transferable && prepareBrowserMenu(url, window.location, window.history) ? browserPath : "");
     if (embedded !== "android") return;
     const intent = chromeIntent(url);
     if (!intent) return;
@@ -147,7 +147,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
                     <ExternalLink className="size-4" />
                   </Button>
                   <div id="google-browser-help" hidden={!guide} className="rounded-xl bg-muted/60 p-3 text-[13px]">
-                    <BrowserHelp path={browserPath} authOrigin={authOrigin} embedded={embedded} />
+                    <BrowserHelp path={browserPath} authOrigin={authOrigin} embedded={embedded} menuReady={menuPath === browserPath} />
                   </div>
                 </div>
               );
@@ -236,7 +236,9 @@ function browserUrl(path: string, authOrigin?: string) {
   return url;
 }
 
-function BrowserHelp({ path, authOrigin, embedded }: { path: string; authOrigin?: string; embedded?: Props["embedded"] }) {
+function BrowserHelp({ path, authOrigin, embedded, menuReady }: {
+  path: string; authOrigin?: string; embedded?: Props["embedded"]; menuReady?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState("");
   async function copy() {
@@ -254,14 +256,14 @@ function BrowserHelp({ path, authOrigin, embedded }: { path: string; authOrigin?
   return (
     <div className="flex flex-col gap-2 break-keep">
       <p role="status" className="leading-relaxed text-foreground">
-        {!embedded && "앱에서 로그인 중이라면 "}
         {embedded === "android" && "Chrome이 열리지 않으면 "}
-        {embedded === "ios" ? <>상단 <strong>··· → Safari에서 열기</strong> 또는 <strong>브라우저에서 열기</strong>를 선택해 주세요.</>
+        {!menuReady ? <>아래 주소를 복사해 Safari나 Chrome에서 열어 주세요.</>
+          : embedded === "ios" ? <>상단 <strong>··· → Safari에서 열기</strong> 또는 <strong>브라우저에서 열기</strong>를 선택해 주세요.</>
           : <>앱 메뉴 <strong>··· → 브라우저에서 열기</strong>를 선택해 주세요.</>}
         {" "}열린 화면에서 <strong>Google로 계속하기</strong>를 누르면 돼요.
       </p>
       <Button type="button" variant="outline" className="h-10 rounded-lg text-foreground" onClick={() => void copy()}>
-        <Copy /> 메뉴가 없으면 주소 복사
+        <Copy /> {menuReady ? "메뉴가 없으면 주소 복사" : "로그인 주소 복사"}
       </Button>
       <div role="status" className="empty:hidden">
         {copied && "복사했어요. Chrome이나 Safari 주소창에 붙여 넣어 주세요."}

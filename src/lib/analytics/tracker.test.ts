@@ -13,9 +13,15 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     if (!initial.has(key)) initial.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { value, configurable: true });
   };
-  const page = (search: string) => {
+  const tabA = new Map<string, string>();
+  const page = (search: string, tab = tabA) => {
     stub("location", { pathname: "/", search });
     const w = {
+      sessionStorage: {
+        getItem: (k: string) => tab.get(k) ?? null,
+        setItem: (k: string, value: string) => tab.set(k, value),
+        removeItem: (k: string) => tab.delete(k),
+      },
       localStorage: {
         getItem: (k: string) => saved.get(k) ?? null,
         setItem: (k: string, value: string) => saved.set(k, value),
@@ -48,12 +54,16 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     assert.ok(!JSON.stringify(sent).includes("privateIgnored"));
     assert.equal(sent[1].s, sent[0].s);
     assert.equal(sent[1].e.at(-1)?.n, "auth_social_complete");
-    page("?utm_source=tiktok&utm_medium=paid_social&utm_campaign=second");
+    page("?utm_source=tiktok&utm_medium=paid_social&utm_campaign=second", new Map());
     assert.notEqual(sent[2].s, sent[0].s);
     assert.equal(sent[2].v, sent[0].v);
     window.__dripAnalytics!.track("auth_google_start");
     assert.equal(sent[3].e.at(-1)?.n, "auth_google_start");
     oldTab.track("sign_up");
+    assert.equal(JSON.parse(saved.get(SESSION_KEY)!).id, sent[2].s);
+    page("?signup=privateIgnored", tabA);
+    window.__dripAnalytics!.track("auth_social_complete");
+    assert.equal(sent.at(-1)?.s, sent[0].s);
     assert.equal(JSON.parse(saved.get(SESSION_KEY)!).id, sent[2].s);
     page("?utm_source=tiktok&utm_medium=paid_social&utm_campaign=xmas26_carousel&utm_content=unknown&ttclid=sensitive");
     assert.deepEqual(window.__dripAnalytics!.campaign?.(), {
@@ -62,6 +72,12 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     window.__dripAnalytics!.track("auth_browser_guide");
     window.__dripAnalytics!.track("auth_chrome_open");
     assert.deepEqual(sent.at(-1)!.e.map(item => item.n), ["auth_browser_guide", "auth_chrome_open"]);
+    assert.notEqual(sent.at(-1)?.s, sent[0].s);
+    saved.set("drip.cookieConsent", JSON.stringify({ v: 2, choice: "essential" }));
+    page("");
+    assert.equal(tabA.has(SESSION_KEY), false);
+    assert.equal(saved.has(SESSION_KEY), false);
+    assert.equal(window.__dripAnalytics!.campaign?.(), undefined);
   } finally {
     for (const [name, descriptor] of initial) {
       if (descriptor) Object.defineProperty(globalThis, name, descriptor);

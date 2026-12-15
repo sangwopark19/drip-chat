@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getSocialProviderAvailability } from "@/lib/social-auth-shared";
-import { browserEntryPath, chromeIntent, couponTarget, embeddedPlatform, isInAppBrowser, publicOfficialId } from "./auth-entry";
+import { browserEntryPath, chromeIntent, couponTarget, embeddedPlatform, isInAppBrowser, prepareBrowserMenu, publicOfficialId } from "./auth-entry";
 import { authErrorMessage, socialErrorCode } from "./auth-error";
 import { safeNext, withNext } from "./safe-next";
 
@@ -92,4 +92,15 @@ test("Android Chrome 전환은 같은 인증 화면의 공개 작품·장면만 
   for (const raw of ["https://areun.ai/api/auth", "https://areun.ai/login#Intent;end", "http://areun.ai/login", "https://name@areun.ai/signup"]) {
     assert.equal(chromeIntent(new URL(raw)), undefined);
   }
+});
+
+test("메뉴 안내는 같은 출처의 정리된 주소가 실제 반영됐을 때만 허용한다", () => {
+  const current = { origin: "https://areun.ai", href: "https://areun.ai/signup?next=private&signup=secret" };
+  const url = new URL("/signup?open=google", current.origin);
+  assert.equal(prepareBrowserMenu(url, current, { replaceState() {} }), false);
+  assert.equal(prepareBrowserMenu(url, current, { replaceState() { throw new Error(); } }), false);
+  const history = { replaceState(_: unknown, __: string, value?: string | URL | null) { current.href = String(value); } };
+  assert.equal(prepareBrowserMenu(new URL("https://other.test/signup"), current, history), false);
+  assert.equal(prepareBrowserMenu(url, current, history), true);
+  assert.equal(current.href, url.href);
 });

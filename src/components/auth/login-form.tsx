@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
@@ -14,6 +14,8 @@ import { PasswordInput } from "./password-input";
 
 export function LoginForm({ next }: { next: string }) {
   const router = useRouter();
+  // 소셜 가입 동의도 /login을 사용하므로 로그인 폼 표시는 별도로 센다.
+  useEffect(() => { trackEvent("auth_login_form"); }, []);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [failure, setFailure] = useState("");

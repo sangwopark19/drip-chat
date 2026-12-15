@@ -27,6 +27,7 @@ const EVENT_LABEL: Record<string, string> = {
   coupon_redeemed: "쿠폰 등록 완료",
   auth_email_attempt: "이메일 가입 시도",
   auth_email_error: "이메일 가입 오류",
+  auth_login_form: "로그인 폼 표시",
   auth_google_start: "Google 인증 시작",
   auth_kakao_start: "카카오 인증 시작",
   auth_social_error: "간편 인증 오류",
