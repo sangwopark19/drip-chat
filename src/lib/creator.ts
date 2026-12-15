@@ -1,6 +1,7 @@
-import { and, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
-import { characters, creatorEarnings, follows, pointTransactions, starTransactions, user } from "@/db/schema";
+import { characters, chatChargeReservations, creatorEarnings, follows, pointTransactions, starTransactions, user } from "@/db/schema";
+import { prepareChatSettlement } from "@/lib/chat/charge-recovery";
 import { CREATOR_GRADES, creatorRate, gradeInfo, hasFoundingRateBonus, type CreatorGradeId } from "@/lib/creator-rates";
 import { notify } from "@/lib/notifications";
 import { shiftDay, type Executor } from "@/lib/points";
@@ -29,6 +30,33 @@ export {
 /** 거래 한 건의 유료 드립 몫 (차감은 음수, 환불은 양수) */
 const paidPart = sql`(${pointTransactions.amount} - ${pointTransactions.bonusAmount})`;
 
+/** 제작자 집계는 선차감 시각 기준이다. 연결 정보가 없는 기존 거래는 거래 시각을 그대로 쓴다. */
+export const chatUsageAt = sql`coalesce(${pointTransactions.chatChargedAt}, ${pointTransactions.createdAt})`;
+
+/**
+ * 작품·이용자별로 먼저 상계한다. 기간 안에 환불만 있는 옛 거래가 다른 이용자나 새 대화의 사용분을 깎지 않게
+ * 원거래 연결 여부도 구분한다. 등급과 지원금은 조회 순간의 미확정 차감을 제외하고, 일일 정산은 집계 전에 복구까지 마쳐야 한다.
+ */
+export function chatUsageByUser(filter: SQL | undefined) {
+  return db
+    .select({
+      characterId: pointTransactions.characterId,
+      userId: pointTransactions.userId,
+      paidSpent: sql<number>`greatest(-sum(${paidPart}), 0)`.as("paid_spent"),
+      bonusSpent: sql<number>`greatest(-sum(${pointTransactions.bonusAmount}), 0)`.as("bonus_spent"),
+      chats: sql<number>`count(*) filter (where ${pointTransactions.type} = 'chat')`.as("chats"),
+      netChats: sql<number>`count(*) filter (where ${pointTransactions.type} = 'chat')
+        - count(*) filter (where ${pointTransactions.type} = 'refund')`.as("net_chats"),
+      paidChats: sql<number>`greatest(count(*) filter (where ${pointTransactions.type} = 'chat' and ${paidPart} < 0)
+        - count(*) filter (where ${pointTransactions.type} = 'refund' and ${paidPart} > 0), 0)`.as("paid_chats"),
+    })
+    .from(pointTransactions)
+    .leftJoin(chatChargeReservations, eq(chatChargeReservations.transactionId, pointTransactions.id))
+    .where(and(inArray(pointTransactions.type, ["chat", "length", "refund"]), isNull(chatChargeReservations.transactionId), filter))
+    .groupBy(pointTransactions.characterId, pointTransactions.userId, isNull(pointTransactions.chatChargeId))
+    .as("chat_usage");
+}
+
 /**
  * 등급 기준이 되는 유료 대화 수: 다른 사용자가 전체 공개 중인 내 캐릭터와 대화하며 유료 드립을 쓴 횟수.
  * 수익 정산과 같은 거래 원장을 쓴다. 등급의 공개 캐릭터 수와 같이 링크 공개·비공개 캐릭터는 세지 않는다.
@@ -36,23 +64,11 @@ const paidPart = sql`(${pointTransactions.amount} - ${pointTransactions.bonusAmo
  * 응답 실패로 유료 드립을 돌려받은 대화도 뺀다. (characters.chatCount는 이 모두를 세는 단순 대화 수다)
  */
 async function countPaidChats(userId: string) {
-  const [row] = await db
-    .select({
-      value: sql<number>`(count(*) filter (where ${pointTransactions.type} = 'chat' and ${paidPart} < 0)
-        - count(*) filter (where ${pointTransactions.type} = 'refund' and ${paidPart} > 0))::int`,
-    })
-    .from(pointTransactions)
-    .innerJoin(characters, eq(characters.id, pointTransactions.characterId))
-    .where(
-      and(
-        eq(characters.creatorId, userId),
-        eq(characters.status, "published"),
-        eq(characters.visibility, "public"),
-        inArray(pointTransactions.type, ["chat", "refund"]),
-        ne(pointTransactions.userId, userId),
-      ),
-    );
-  return Math.max(0, row?.value ?? 0);
+  const works = db.select({ id: characters.id }).from(characters)
+    .where(and(eq(characters.creatorId, userId), eq(characters.status, "published"), eq(characters.visibility, "public")));
+  const usage = chatUsageByUser(and(inArray(pointTransactions.characterId, works), ne(pointTransactions.userId, userId)));
+  const [row] = await db.select({ value: sql<number>`coalesce(sum(${usage.paidChats}), 0)::int` }).from(usage);
+  return row.value;
 }
 
 export async function creatorStats(userId: string) {
@@ -150,13 +166,15 @@ export async function spendStars(userId: string, amount: number, type: StarTxTyp
 // ── 일일 정산 ───────────────────────────────────────────────────────────
 
 /**
- * KST day 하루 동안 다른 사용자가 캐릭터 대화에 쓴 유료 드립(답변 길이 추가 차감 포함, 환불 차감)을 거래 원장으로 집계해 스타를 적립한다.
- * 메시지를 지우거나 지난 답변을 재생성해도 실제로 쓴 날짜·금액 기준으로 정산된다. 대화 수(chats)는 대화 차감 건만 센다.
+ * 다른 이용자가 쓴 유료 크라운을 선차감일(KST)에 모아 플로린을 적립한다. 자정 뒤의 추가 차감과 환불도 같은 날에 합산한다.
+ * 대화 수(chats)는 기존대로 기본 차감 건만 센다.
  * (day, characterId) 기본키로 같은 날을 두 번 정산하지 않고, 기록과 적립을 한 트랜잭션으로 묶는다.
  */
 export async function settleCreatorEarnings(day: string) {
   const start = new Date(`${day}T00:00:00+09:00`);
   const end = new Date(`${shiftDay(day, 1)}T00:00:00+09:00`);
+  await prepareChatSettlement(end);
+  const usage = chatUsageByUser(and(gte(chatUsageAt, start.toISOString()), lt(chatUsageAt, end.toISOString())));
   const rows = await db
     .select({
       characterId: characters.id,
@@ -167,22 +185,14 @@ export async function settleCreatorEarnings(day: string) {
       grade: user.creatorGrade,
       foundingStatus: user.foundingStatus,
       foundingCohort: user.foundingCohort,
-      // 차감은 amount<0, 환불은 amount>0. 유료 몫 = 전체 - 보너스 몫(보너스·개발용)
-      paidSpent: sql<number>`coalesce(sum(-(${pointTransactions.amount} - ${pointTransactions.bonusAmount})), 0)::int`,
-      bonusSpent: sql<number>`coalesce(sum(-${pointTransactions.bonusAmount}), 0)::int`,
-      chats: sql<number>`count(*) filter (where ${pointTransactions.type} = 'chat')::int`,
+      paidSpent: sql<number>`sum(${usage.paidSpent})::int`,
+      bonusSpent: sql<number>`sum(${usage.bonusSpent})::int`,
+      chats: sql<number>`sum(${usage.chats})::int`,
     })
-    .from(pointTransactions)
-    .innerJoin(characters, eq(characters.id, pointTransactions.characterId))
+    .from(usage)
+    .innerJoin(characters, eq(characters.id, usage.characterId))
     .innerJoin(user, eq(user.id, characters.creatorId))
-    .where(
-      and(
-        gte(pointTransactions.createdAt, start),
-        lt(pointTransactions.createdAt, end),
-        inArray(pointTransactions.type, ["chat", "length", "refund"]),
-        ne(pointTransactions.userId, characters.creatorId),
-      ),
-    )
+    .where(ne(usage.userId, characters.creatorId))
     .groupBy(
       characters.id, characters.creatorId, characters.name, characters.isExclusive, characters.publishedAt,
       user.creatorGrade, user.foundingStatus, user.foundingCohort,
@@ -190,7 +200,7 @@ export async function settleCreatorEarnings(day: string) {
 
   let settled = 0;
   for (const r of rows) {
-    const paidSpent = Math.max(0, r.paidSpent);
+    const paidSpent = r.paidSpent;
     if (paidSpent <= 0 && r.chats === 0) continue;
     const founding = hasFoundingRateBonus(r.foundingStatus, r.foundingCohort);
     const rate = creatorRate({ grade: r.grade, isExclusive: r.isExclusive, publishedAt: r.publishedAt, founding, day });
@@ -203,7 +213,7 @@ export async function settleCreatorEarnings(day: string) {
           characterId: r.characterId,
           creatorId: r.creatorId,
           paidSpent,
-          bonusSpent: Math.max(0, r.bonusSpent),
+          bonusSpent: r.bonusSpent,
           rateBp: Math.round(rate * 10_000),
           chats: r.chats,
           stars,

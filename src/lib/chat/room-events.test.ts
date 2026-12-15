@@ -6,7 +6,9 @@ import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { characters, chatGenerations, chatRoomEvents, chatRooms, messages, user } from "@/db/schema";
+import { characters, chatGenerations, chatRoomEvents, chatRooms, messages, pointLots, user } from "@/db/schema";
+import { grantPoints } from "@/lib/points";
+import { reserveChatCharge } from "./charge-recovery";
 import { claimGeneration } from "./generation";
 import type { GenerationInfo } from "./generation-types";
 import { DELETE_IDS_MAX, type RoomSync } from "./room-event-types";
@@ -36,6 +38,12 @@ async function seedRoom() {
   const [character] = await db.insert(characters).values({ creatorId: userId, name: "캐릭터" }).returning({ id: characters.id });
   const [room] = await db.insert(chatRooms).values({ userId, characterId: character.id }).returning({ id: chatRooms.id });
   return room.id;
+}
+
+async function reserve(roomId: string, generationId: string, total = 0) {
+  const [room] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId));
+  if (total) await grantPoints(room.userId, total, "charge");
+  return reserveChatCharge({ generationId, roomId, userId: room.userId, characterId: room.characterId, total, label: "테스트", bonusOnly: false });
 }
 
 let clock = Date.now();
@@ -289,7 +297,7 @@ describe("답변 생성 이벤트", () => {
       save: async (tx, text) => {
         await tx.insert(messages).values({ id: generation.messageId, roomId, role: "assistant", content: text, variants: [text] });
       },
-      refund: async () => true,
+      charge: await reserve(roomId, generation.id),
       flushMs: 20,
     });
     await run.stream.pipeTo(new WritableStream());
@@ -314,7 +322,7 @@ describe("답변 생성 이벤트", () => {
       save: async (tx, text) => {
         await tx.insert(messages).values({ id: generation.messageId, roomId, role: "assistant", content: text, variants: [text] });
       },
-      refund: async () => true,
+      charge: await reserve(roomId, generation.id),
       flushMs: 20,
     });
     await run.stream.pipeTo(new WritableStream());
@@ -331,15 +339,16 @@ describe("답변 생성 이벤트", () => {
     const roomId = await seedRoom();
     const generation = newGeneration();
     assert.deepEqual(await claimGeneration({ ...generation, roomId }), { ok: true });
+    const charge = await reserve(roomId, generation.id, 60);
+    // 원래 묶음을 찾지 못하면 환불을 완료 처리하지 않고 재시도할 수 있게 예약이 남는다.
+    await db.delete(pointLots).where(eq(pointLots.userId, charge.userId));
     const run = runGeneration({
       generation,
       call: { model: mockModel(["안녕"]), instructions: "테스트", messages: [{ role: "user", content: "안녕" }] },
       save: async () => {
         throw new Error("저장 실패");
       },
-      refund: async () => {
-        throw new Error("환불 실패");
-      },
+      charge,
       flushMs: 20,
     });
     await run.stream.pipeTo(new WritableStream());
@@ -347,7 +356,7 @@ describe("답변 생성 이벤트", () => {
     assert.equal(outcome.status, "failed");
     assert.equal(outcome.refunded, false);
     const [row] = await db.select({ status: chatGenerations.status, refunded: chatGenerations.refunded }).from(chatGenerations).where(eq(chatGenerations.id, generation.id));
-    assert.deepEqual(row, { status: "failed", refunded: false });
+    assert.deepEqual(row, { status: "streaming", refunded: false });
   });
 
   test("답변 저장이 실패하면 저장 이벤트는 되돌리고 실패로 한 번만 남긴다", async () => {
@@ -360,7 +369,7 @@ describe("답변 생성 이벤트", () => {
       save: async () => {
         throw new Error("저장 실패");
       },
-      refund: async () => true,
+      charge: await reserve(roomId, generation.id),
       flushMs: 20,
     });
     await run.stream.pipeTo(new WritableStream());

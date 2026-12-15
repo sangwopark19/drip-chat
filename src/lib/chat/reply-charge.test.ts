@@ -136,7 +136,12 @@ describe("답변 뒤 차감 정산", () => {
     assert.deepEqual([claude.receipt.baseTokens, claude.receipt.thinking, claude.cost], [1500, 0, 240]);
     const gemini = await settle(who, { base: 60, multiplier: 2, thinking: "high", chars: 2500, usage: used(1500, 700) });
     assert.deepEqual([gemini.receipt.output, gemini.receipt.reasoningTokens, gemini.receipt.thinking, gemini.cost], [8, 0, 0, 68]);
-    assert.deepEqual((await ledger(who.userId)).at(1)?.description, "캐릭터 · 모델 · 출력 1,700토큰 · 생각 700토큰");
+    // 다음 대화의 기본 차감이 같은 밀리초에 기록될 수 있어 추가 차감 두 건을 직접 대조한다.
+    const extras = (await ledger(who.userId)).filter((t) => t.type === "length").sort((a, b) => a.amount - b.amount);
+    assert.deepEqual(extras.map((t) => [t.amount, t.description]), [
+      [-16, "캐릭터 · 모델 · 출력 1,700토큰 · 생각 700토큰"],
+      [-8, "캐릭터 · 모델 · 출력 1,500토큰"],
+    ]);
   });
 
   test("잘린 문서는 목록 기호를 빼고 화면에 보인 글자 수로 환불한다", async () => {

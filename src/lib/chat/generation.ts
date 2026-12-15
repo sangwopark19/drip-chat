@@ -1,11 +1,11 @@
 import "server-only";
-import { and, eq, lt, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, lt, ne, notExists, sql } from "drizzle-orm";
 import type { UIMessage, UIMessageChunk } from "ai";
 import { db } from "@/db";
-import { chatGenerations } from "@/db/schema";
-import type { Executor } from "@/lib/points";
+import { chatChargeReservations, chatGenerations } from "@/db/schema";
+import { recoverChatCharges, staleGeneration, STALE_AFTER_MS, type ChatCharge } from "./charge-recovery";
 import type { ChatStreamData, GenerationEnd, GenerationInfo, GenerationKind } from "./generation-types";
-import { recordRoomEvent } from "./room-events";
+export { STALE_AFTER_MS };
 
 /*
  * 답변 생성 작업 (chat_generations).
@@ -22,17 +22,14 @@ export type ChatStreamChunk = UIMessageChunk<never, ChatStreamData>;
 
 /** 생성 하나에 허용하는 시간. 채팅 라우트 maxDuration(300초)보다 먼저 스스로 멈춰 받은 부분을 정리한다. */
 export const GENERATION_TIMEOUT_MS = 280_000;
-/** 시작한 지 이만큼 지나도 생성 중이면 서버가 중간에 죽은 것으로 본다 (maxDuration + 여유) */
-export const STALE_AFTER_MS = 330_000;
 /** 생성 중 본문 저장·중단 확인 주기 */
 export const FLUSH_INTERVAL_MS = 700;
 /** 이어보기가 저장된 본문을 다시 읽는 주기 */
 export const REPLAY_POLL_MS = 500;
 
-export const FAILED_MESSAGE = "응답을 만들지 못했어요. 차감한 크라운은 돌려드렸어요. 잠시 후 다시 시도해 주세요.";
+export const FAILED_MESSAGE = "응답을 만들지 못했어요. 잠시 후 다시 시도해 주세요.";
 
 const isStreaming = eq(chatGenerations.status, "streaming");
-const staleSql = sql`${chatGenerations.createdAt} < now() - (${STALE_AFTER_MS}::int * interval '1 millisecond')`;
 
 export function generationInfo(row: GenerationRow): GenerationInfo {
   return { id: row.id, kind: row.kind as GenerationKind, messageId: row.messageId, withImage: row.withImage, ...(row.layout && { layout: row.layout }) };
@@ -77,22 +74,21 @@ export async function claimGeneration(input: {
 }
 
 /** 차감 전에 실패한 요청의 생성 기록을 지워 다음 요청을 막지 않게 한다. */
-export async function releaseGeneration(id: string) {
-  await db.delete(chatGenerations).where(and(eq(chatGenerations.id, id), isStreaming));
+export async function releaseGeneration(id: string, roomId: string) {
+  await db.delete(chatGenerations).where(and(
+    eq(chatGenerations.id, id), eq(chatGenerations.roomId, roomId), isStreaming, isNull(chatGenerations.chargeId),
+  ));
 }
 
-/**
- * 서버가 중간에 죽어(시간 초과·배포 등) 끝나지 못한 생성을 실패로 정리한다. 정리한 개수를 돌려준다.
- * 차감은 생성하던 서버만 알고 있어 여기서는 돌려주지 않는다 (정상 경로는 280초 제한에서 스스로 정리한다).
- */
+/** 유료·보너스 선차감은 예약부터 정리한다. 무료·구버전 생성에는 추측으로 환불을 만들지 않는다. */
 export async function expireStaleGenerations(roomId?: string) {
+  const recovered = await recoverChatCharges({ roomId });
   const rows = await db
     .update(chatGenerations)
     .set({ status: "failed", finishedAt: new Date() })
-    .where(and(isStreaming, roomId ? eq(chatGenerations.roomId, roomId) : undefined, staleSql))
+    .where(and(isStreaming, isNull(chatGenerations.chargeId), roomId ? eq(chatGenerations.roomId, roomId) : undefined, staleGeneration))
     .returning({ id: chatGenerations.id });
-  if (rows.length) console.error("[chat] 끝나지 못한 생성을 정리했어요", rows.map((r) => r.id).join(","));
-  return rows.length;
+  return recovered + rows.length;
 }
 
 /** 이 방에서 생성 중인 작업 */
@@ -115,7 +111,7 @@ export async function getGeneration(roomId: string, id: string): Promise<Generat
  * 생성 중인 본문을 모아 주기적으로 저장하고, 그때마다 사용자가 중단을 눌렀는지 확인한다.
  * 저장은 모델 스트림을 늦추지 않도록 따로 돈다 (한 번에 하나씩).
  */
-export function trackGeneration(id: string, opts: { onStopRequested: () => void; intervalMs?: number }) {
+export function trackGeneration(charge: ChatCharge, opts: { onStopRequested: () => void; intervalMs?: number }) {
   let text = "";
   let saved = "";
   let stopSeen = false;
@@ -124,7 +120,8 @@ export function trackGeneration(id: string, opts: { onStopRequested: () => void;
   const tick = async () => {
     try {
       const next = text;
-      const where = and(eq(chatGenerations.id, id), isStreaming);
+      const where = and(eq(chatGenerations.id, charge.generationId), eq(chatGenerations.roomId, charge.roomId), isStreaming,
+        charge.chargeId ? eq(chatGenerations.chargeId, charge.chargeId) : isNull(chatGenerations.chargeId));
       const [row] =
         next !== saved
           ? await db.update(chatGenerations).set({ text: next }).where(where).returning({ stop: chatGenerations.stopRequested })
@@ -157,37 +154,6 @@ export function trackGeneration(id: string, opts: { onStopRequested: () => void;
       await running;
     },
   };
-}
-
-/**
- * 생성을 끝낸다. '생성 중 → 끝 상태' 변경과 답변 저장(save), 방 이벤트(generation_end)를 한 트랜잭션으로 묶어
- * 이어보기·다른 화면이 끝남을 보면 답변도 이미 저장돼 있게 하고, 이미 끝난 생성(다른 곳에서 정리됨)은 건드리지 않는다.
- * 이 호출이 끝냈으면 true.
- */
-export async function finishGeneration(
-  id: string,
-  end: { layout?: GenerationInfo["layout"]; status: "done" | "stopped" | "failed"; text: string; refunded: boolean },
-  save?: (tx: Executor) => Promise<void>,
-  /** 끝 이벤트에 함께 실을 사용자 메시지 (시작 이벤트를 남기지 못했어도 다른 화면이 질문을 받는다) */
-  event?: { userMessageId?: string },
-) {
-  return db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(chatGenerations)
-      .set({ layout: end.layout, status: end.status, text: end.text, refunded: end.refunded, finishedAt: new Date() })
-      .where(and(eq(chatGenerations.id, id), isStreaming))
-      .returning({ roomId: chatGenerations.roomId, messageId: chatGenerations.messageId });
-    if (!row) return false;
-    if (save) await save(tx);
-    await recordRoomEvent(tx, row.roomId, {
-      type: "generation_end",
-      generationId: id,
-      messageId: row.messageId,
-      status: end.status,
-      ...(event?.userMessageId ? { userMessageId: event.userMessageId } : {}),
-    });
-    return true;
-  });
 }
 
 /**
@@ -247,7 +213,11 @@ export async function pruneGenerations() {
   await expireStaleGenerations();
   await db
     .delete(chatGenerations)
-    .where(and(ne(chatGenerations.status, "streaming"), lt(chatGenerations.createdAt, sql`now() - interval '1 day'`)));
+    .where(and(
+      ne(chatGenerations.status, "streaming"), lt(chatGenerations.createdAt, sql`now() - interval '1 day'`),
+      notExists(db.select({ id: chatChargeReservations.transactionId }).from(chatChargeReservations)
+        .where(eq(chatChargeReservations.transactionId, chatGenerations.chargeId))),
+    ));
 }
 
 /**
@@ -258,7 +228,7 @@ export async function pruneGenerations() {
  */
 export function replayGeneration(
   row: GenerationRow,
-  opts: { pollMs?: number; deadlineMs?: number } = {},
+  opts: { pollMs?: number; deadlineMs?: number; readBalance?: () => Promise<number> } = {},
 ): ReadableStream<ChatStreamChunk> {
   const pollMs = opts.pollMs ?? REPLAY_POLL_MS;
   const deadline = Date.now() + (opts.deadlineMs ?? STALE_AFTER_MS);
@@ -279,7 +249,7 @@ export function replayGeneration(
 
   const endChunks = (): ChatStreamChunk[] => {
     const chunks: ChatStreamChunk[] = textStarted ? [{ type: "text-end", id: textId }] : [];
-    // 실패는 화면에서 오류로 처리한다 (차감은 생성하던 서버가 이미 돌려줬다).
+    // 구버전 실패·방 삭제 등 사용 취소 여부가 확인되지 않은 경우도 있다.
     if (current.status === "failed") return [...chunks, { type: "error", errorText: FAILED_MESSAGE }];
     const end: GenerationEnd = { status: current.status as GenerationEnd["status"], refunded: current.refunded, ...(current.layout && { layout: current.layout }) };
     return [...chunks, { type: "data-end", data: end, transient: true }, { type: "finish" }];
@@ -300,15 +270,21 @@ export function replayGeneration(
         }
         await sleep(pollMs);
         if (cancelled) return;
-        const [next] = await db.select().from(chatGenerations).where(eq(chatGenerations.id, row.id));
+        const next = await getGeneration(row.roomId, row.id);
         // 방이 지워졌으면 실패로 끝낸다.
         current = next ?? { ...current, status: "failed" };
-        if (looksStale(current) && (await expireStaleGenerations(current.roomId)) > 0) current = { ...current, status: "failed" };
+        if (looksStale(current)) {
+          await expireStaleGenerations(current.roomId);
+          current = (await getGeneration(row.roomId, row.id)) ?? { ...current, status: "failed" };
+        }
         const chunks = textChunks(current.text);
         if (chunks.length) {
           for (const chunk of chunks) controller.enqueue(chunk);
           if (current.status === "streaming") return;
         }
+      }
+      if (current.refunded && opts.readBalance) {
+        controller.enqueue({ type: "data-balance", data: await opts.readBalance(), transient: true });
       }
       for (const chunk of endChunks()) controller.enqueue(chunk);
       controller.close();

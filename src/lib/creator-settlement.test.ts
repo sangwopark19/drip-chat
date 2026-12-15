@@ -1,0 +1,265 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { registerHooks } from "node:module";
+import { after, before, test } from "node:test";
+import { and, eq, sql } from "drizzle-orm";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { nanoid } from "nanoid";
+import nextServer from "next/server";
+import { closeDb, db, getDb } from "@/db";
+import { characters, chatGenerations, chatRooms, creatorEarnings, creatorGrants, pointTransactions, starTransactions, user } from "@/db/schema";
+import { finishGeneration, reserveChatCharge } from "@/lib/chat/charge-recovery";
+import { claimGeneration } from "@/lib/chat/generation";
+import { settleReplyCharge } from "@/lib/chat/reply-charge";
+import { creatorStats, settleCreatorEarnings } from "@/lib/creator";
+import { settleCreatorGrants } from "@/lib/creator-grants";
+import { getBalance, grantPoints } from "@/lib/points";
+import { setSetting } from "@/lib/settings";
+
+process.env.PGLITE_DIR = "memory://";
+delete process.env.DATABASE_URL;
+
+before(async () => {
+  await migrate(getDb() as Parameters<typeof migrate>[0], { migrationsFolder: "./drizzle" });
+});
+after(() => closeDb());
+
+const lastDay = "2026-11-30";
+const nextDay = "2026-12-01";
+const beforeMidnight = new Date(lastDay + "T23:59:52+09:00");
+const afterMidnight = new Date(nextDay + "T00:00:05+09:00");
+
+async function newUser(patch: Partial<typeof user.$inferInsert> = {}) {
+  const id = nanoid();
+  await db.insert(user).values({ id, name: "테스터", email: `${id}@example.invalid`, ...patch });
+  return id;
+}
+
+async function fixture(patch: Partial<typeof characters.$inferInsert> = {}) {
+  const creatorId = await newUser({ creatorGrade: "sprout", foundingStatus: "active", foundingCohort: 1 });
+  const [work] = await db.insert(characters).values({
+    creatorId, name: "테스트 작품", status: "published", visibility: "public", publishedAt: new Date("2026-11-01T00:00:00+09:00"), ...patch,
+  }).returning({ id: characters.id });
+  return { creatorId, characterId: work.id, userId: await newUser() };
+}
+
+// 실제 대화 경로를 호출하고 메모리 DB의 거래 시각만 경계 양쪽에 배치한다. 후속 거래의 원거래 연결은 직접 만들지 않는다.
+async function reserve(userId: string, characterId: string, at = beforeMidnight) {
+  const [room] = await db.insert(chatRooms).values({ userId, characterId }).returning({ id: chatRooms.id });
+  const generationId = nanoid();
+  const roomId = room.id;
+  assert.ok((await claimGeneration({ id: generationId, roomId, messageId: nanoid(), kind: "submit", withImage: false })).ok);
+  const charge = await reserveChatCharge({ generationId, roomId, userId, characterId, total: 60, label: "대화", bonusOnly: false });
+  const { chargeId } = charge;
+  assert.ok(chargeId);
+  await db.update(pointTransactions).set({ createdAt: at, chatChargedAt: at }).where(eq(pointTransactions.id, chargeId));
+  return { ...charge, chargeId, characterId };
+}
+
+async function moveFollowUp(chargeId: string, type: "length" | "refund") {
+  const rows = await db.update(pointTransactions).set({ createdAt: afterMidnight })
+    .where(and(eq(pointTransactions.chatChargeId, chargeId), eq(pointTransactions.type, type)))
+    .returning({ at: pointTransactions.chatChargedAt });
+  assert.deepEqual(rows, [{ at: beforeMidnight }]);
+}
+
+async function reply(charge: Awaited<ReturnType<typeof reserve>>, kind: "truncated" | "extra" | "basic") {
+  const text = kind === "extra" ? "가".repeat(3360) : "짧은 답변";
+  return finishGeneration(charge, { status: "done", text }, async (tx, prepaid) => {
+    const result = await settleReplyCharge(tx, {
+      userId: charge.userId, characterId: charge.characterId, model: { id: "gemini-3-8-flash", cost: 60, supportsReasoning: true },
+      multiplier: 2, thinking: "low", usage: { outputTokens: kind === "extra" ? 2016 : 8, reasoningTokens: 0 },
+      text, truncated: kind === "truncated", prepaid, bonusOnly: false, label: "대화",
+    });
+    return result.receipt;
+  });
+}
+
+// tsx에는 Next 요청 문맥과 서버용 navigation 별칭이 없다. 조회 함수와 DB는 그대로 사용한다.
+async function creatorQueries() {
+  const hooks = registerHooks({
+    resolve(id, context, next) {
+      return next(id === "next/navigation" ? "next/dist/client/components/navigation.react-server" : id, context);
+    },
+  });
+  try {
+    return await import("@/lib/queries/creator");
+  } finally {
+    hooks.deregister();
+  }
+}
+
+test("월말 23:59:52 선차감을 다음 달 00:00:05 전액 환불하면 양일 수익은 0이다", async () => {
+  const { creatorId, characterId, userId } = await fixture();
+  await grantPoints(userId, 1000, "charge");
+  const charge = await reserve(userId, characterId);
+  assert.equal(charge.balance, 940);
+  assert.ok((await finishGeneration(charge, { status: "failed", text: "" }))?.refunded);
+  await moveFollowUp(charge.chargeId, "refund");
+
+  await settleCreatorEarnings(lastDay);
+  await settleCreatorEarnings(nextDay);
+
+  assert.equal(await getBalance(userId), 1000);
+  const ledger = await db.select().from(pointTransactions).where(eq(pointTransactions.chatChargeId, charge.chargeId)).orderBy(pointTransactions.createdAt);
+  assert.deepEqual(ledger.map((tx) => [tx.type, tx.amount, tx.createdAt]), [["chat", -60, beforeMidnight], ["refund", 60, afterMidnight]]);
+  const [creator] = await db.select().from(user).where(eq(user.id, creatorId));
+  assert.equal(creator.stars, 0);
+  assert.deepEqual(await db.select().from(starTransactions).where(eq(starTransactions.userId, creatorId)), []);
+  const earnings = await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, characterId));
+  assert.deepEqual(earnings.map((e) => [e.day, e.paidSpent, e.bonusSpent, e.stars]), [[lastDay, 0, 0, 0]]);
+});
+
+test("미완료 선차감은 실적과 정산에 넣지 않고 만료 뒤 다시 정산하면 한 번만 복구한다", async () => {
+  const { creatorId, characterId, userId } = await fixture();
+  await grantPoints(userId, 1000, "charge");
+  const charge = await reserve(userId, characterId);
+  await assert.rejects(settleCreatorEarnings(lastDay), /확정/);
+  assert.deepEqual(await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, characterId)), []);
+  const inProgress = await creatorStats(creatorId);
+  await db.update(chatGenerations).set({ createdAt: sql`now() - interval '7 minutes'` }).where(eq(chatGenerations.id, charge.generationId));
+  for (const day of [lastDay, lastDay, nextDay]) await settleCreatorEarnings(day);
+  assert.equal(await getBalance(userId), 1000);
+  const [entry] = await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, characterId));
+  assert.deepEqual([entry.paidSpent, entry.bonusSpent, entry.stars], [0, 0, 0]);
+  assert.equal(inProgress.paidChats, 0);
+});
+
+test("같은 이용자가 같은 시각에 60씩 두 번 차감해 한 건만 환불하면 정상분을 작품별로 합쳐 한 번만 버림한다", async () => {
+  const { creatorId, characterId, userId } = await fixture();
+  const other = await newUser();
+  await grantPoints(userId, 120, "charge");
+  await grantPoints(other, 60, "charge");
+  const first = await reserve(userId, characterId);
+  const second = await reserve(userId, characterId);
+  await reply(second, "basic");
+  await finishGeneration(first, { status: "failed", text: "" });
+  await moveFollowUp(first.chargeId, "refund");
+  await reply(await reserve(other, characterId), "basic");
+  for (const day of [nextDay, lastDay, lastDay]) await settleCreatorEarnings(day);
+
+  assert.equal(await getBalance(userId), 60);
+  assert.equal((await creatorStats(creatorId)).paidChats, 2);
+  const entries = await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, characterId));
+  // 120 × 13% = 15.6. 이용자별로 따로 버리면 7 + 7로 줄어든다.
+  assert.deepEqual(entries.map((e) => [e.day, e.paidSpent, e.stars]), [[lastDay, 120, 15]]);
+  const txs = await db.select().from(starTransactions).where(eq(starTransactions.userId, creatorId));
+  assert.deepEqual(txs.map((tx) => tx.amount), [15]);
+});
+
+test("기존 원장은 거래일과 확정 명세를 보존하고 한 이용자의 초과 환불로 다른 이용자의 수익을 깎지 않는다", async () => {
+  const { creatorId, characterId, userId } = await fixture();
+  const other = await newUser();
+  const original = { characterId, userId, balanceAfter: 0 };
+  await db.insert(pointTransactions).values([
+    { ...original, type: "chat", amount: -60, createdAt: beforeMidnight },
+    { ...original, type: "refund", amount: 60, createdAt: afterMidnight },
+    { ...original, userId: other, type: "chat", amount: -60, createdAt: afterMidnight },
+    { ...original, userId: creatorId, type: "chat", amount: -60, createdAt: afterMidnight },
+  ]);
+  const fixed = { day: lastDay, creatorId, characterId, paidSpent: 60, stars: 6, chats: 1, rateBp: 1000 };
+  await db.insert(creatorEarnings).values(fixed);
+  for (const day of [nextDay, lastDay, nextDay]) await settleCreatorEarnings(day);
+
+  const rows = await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, characterId)).orderBy(creatorEarnings.day);
+  assert.deepEqual(rows.map((e) => [e.day, e.paidSpent, e.rateBp, e.stars, e.chats]), [
+    [lastDay, 60, 1000, 6, 1],
+    [nextDay, 60, 1300, 7, 1],
+  ]);
+  const txs = await db.select().from(starTransactions).where(eq(starTransactions.userId, creatorId));
+  assert.deepEqual(txs.map((tx) => tx.amount), [7]);
+});
+
+test("첫 공개 14일 마지막 유료 대화가 기한 뒤에 환불되면 지원금과 등급 실적에서 빠진다", async () => {
+  const { creatorId, characterId, userId } = await fixture({ publishedAt: new Date("2026-11-17T00:00:00+09:00") });
+  const fans = await Promise.all(Array.from({ length: 9 }, () => newUser()));
+  const base = { characterId, type: "chat", amount: -60, createdAt: beforeMidnight, balanceAfter: 0 };
+  await db.insert(pointTransactions).values(Array.from({ length: 299 }, (_, i) => ({ ...base, userId: fans[i % fans.length] })));
+  await grantPoints(userId, 60, "charge");
+  const charge = await reserve(userId, characterId);
+  await setSetting("firstPublishGrantFrom", "2026-11-17");
+  await setSetting("firstPublishGrantUntil", "2026-11-17");
+  const now = new Date("2026-12-01T09:00:00+09:00");
+  assert.equal((await settleCreatorGrants(now))?.granted, 0, "미확정 선차감은 지원금 조건에 포함하지 않는다");
+  await finishGeneration(charge, { status: "failed", text: "" });
+  await moveFollowUp(charge.chargeId, "refund");
+  assert.equal((await creatorStats(creatorId)).paidChats, 299);
+  assert.equal((await settleCreatorGrants(now))?.granted, 0);
+  await db.insert(pointTransactions).values({ ...base, userId, createdAt: new Date("2026-12-01T00:00:00+09:00") });
+  assert.equal((await settleCreatorGrants(now))?.granted, 1, "기존 14일 종료 시각은 포함한다");
+  assert.equal((await settleCreatorGrants(now))?.granted, 0);
+});
+
+test("성과 지원금 60일 마지막 선차감에 연결된 환불은 빼고 출력 추가 차감은 더한다", async () => {
+  const publishedAt = new Date("2026-10-02T00:00:00+09:00");
+  const refunded = await fixture({ publishedAt });
+  const extra = await fixture({ publishedAt });
+  for (const { characterId, creatorId, userId } of [refunded, extra]) {
+    await db.insert(creatorGrants).values({ characterId, creatorId, kind: "first", stars: 20_000 });
+    const base = { characterId, userId, type: "chat", balanceAfter: 0, createdAt: beforeMidnight };
+    const chat = { ...base, chatChargeId: randomUUID(), chatChargedAt: beforeMidnight };
+    const failed = characterId === refunded.characterId;
+    await db.insert(pointTransactions).values([
+      { ...base, amount: failed ? -499_940 : -499_908 },
+      { ...chat, id: chat.chatChargeId, amount: -60 },
+      { ...chat, type: failed ? "refund" : "length", amount: failed ? 60 : -32, createdAt: afterMidnight },
+    ]);
+  }
+  await setSetting("firstPublishGrantFrom", "2026-10-02");
+  await setSetting("firstPublishGrantUntil", "2026-10-02");
+  const now = new Date("2026-12-01T09:00:00+09:00");
+  await settleCreatorGrants(now);
+  await settleCreatorGrants(now);
+  const rows = await db.select().from(creatorGrants).where(eq(creatorGrants.kind, "perf_1"));
+  assert.deepEqual(rows.map((r) => [r.characterId, r.stars]), [[extra.characterId, 50_000]]);
+});
+
+test("잘림 환불과 출력 추가 차감은 선차감 월에 합산하고 다음 달 같은 작품의 정상 대화와 분리한다", async (t) => {
+  const { creatorId, characterId, userId } = await fixture({ isExclusive: true });
+  const other = await newUser();
+  await grantPoints(userId, 980, "charge");
+  await grantPoints(userId, 20, "event");
+  await grantPoints(other, 1000, "charge");
+
+  const cut = await reserve(userId, characterId);
+  assert.ok((await reply(cut, "truncated"))?.refunded);
+  await moveFollowUp(cut.chargeId, "refund");
+  assert.equal(await getBalance(userId), 1000);
+
+  const success = await reserve(other, characterId);
+  assert.equal((await reply(success, "extra"))?.receipt?.output, 32);
+  await moveFollowUp(success.chargeId, "length");
+  const midnight = new Date(nextDay + "T00:00:00+09:00");
+  await grantPoints(other, 20, "event");
+  const december = await reserve(other, characterId, midnight);
+  // 정각의 미완료 거래는 전날 정산을 막지 않는다.
+  await settleCreatorEarnings(lastDay);
+  assert.equal((await reply(december, "basic"))?.receipt?.base, 60);
+  for (const day of [nextDay, lastDay, nextDay]) await settleCreatorEarnings(day);
+
+  const entries = await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, characterId)).orderBy(creatorEarnings.day);
+  // 11월은 신작 가산 마지막 날(24%), 12월은 19%. 출력 32개는 유료 대화 수를 늘리지 않는다.
+  assert.deepEqual(entries.map((e) => [e.day, e.paidSpent, e.bonusSpent, e.rateBp, e.stars, e.chats]), [
+    [lastDay, 92, 0, 2400, 22, 2],
+    [nextDay, 40, 20, 1900, 7, 1],
+  ]);
+  assert.equal((await creatorStats(creatorId)).paidChats, 2);
+
+  t.mock.method(nextServer, "connection", async () => {});
+  const { listIpTrackProgress, listMonthlyStatements, getEarningsSummary, listCharacterEarnings } = await creatorQueries();
+  t.mock.timers.enable({ apis: ["Date"], now: afterMidnight });
+  const summary = await getEarningsSummary(creatorId);
+  assert.deepEqual([summary.stars, summary.yesterday, summary.month, summary.total], [29, 22, 7, 29]);
+  const [work] = await listCharacterEarnings(creatorId);
+  assert.deepEqual([work.total, work.yesterday, work.lastDay], [29, 22, nextDay]);
+  const statements = await listMonthlyStatements(creatorId, 2);
+  assert.deepEqual(statements.map((m) => [m.month, m.paidSpent, m.bonusSpent, m.chatStars]), [
+    ["2026-12", 40, 20, 7],
+    ["2026-11", 92, 0, 22],
+  ]);
+  const [dec] = await listIpTrackProgress(creatorId);
+  assert.deepEqual([dec.monthPaidSpent, dec.monthChatUsers], [40, 1]);
+  t.mock.timers.setTime(beforeMidnight.getTime());
+  const [nov] = await listIpTrackProgress(creatorId);
+  assert.deepEqual([nov.monthPaidSpent, nov.monthChatUsers], [92, 1]);
+});

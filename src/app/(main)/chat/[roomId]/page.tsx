@@ -17,7 +17,7 @@ import { referenceEditCost, resolveSceneImage } from "@/lib/chat/scene-image";
 import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT, ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { activePasses } from "@/lib/passes";
 import { statusWindowDisplay } from "@/lib/status-window";
-import { spendableBalance } from "@/lib/points";
+import { getBalance, spendableBalance } from "@/lib/points";
 import { homeSerif } from "@/lib/fonts";
 import { getCharacter } from "@/lib/queries/characters";
 import {
@@ -63,7 +63,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
   // 메시지를 먼저 읽으면 그 뒤에 끝난 답변은 메시지에도 생성 중 목록에도 없게 된다.
   const generating = hideContent ? null : await activeGeneration(room.id);
 
-  const [rows, models, personas, rooms, persona, passes, notes, feedback, sceneModel, memories, bonusPoints, world] = await Promise.all([
+  const [rows, models, personas, rooms, persona, passes, notes, feedback, sceneModel, memories, points, bonusPoints, world] = await Promise.all([
     hideContent ? Promise.resolve([]) : getRoomMessages(room.id),
     listChatModels(current.clubTier),
     listPersonas(current.id),
@@ -74,6 +74,8 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
     getRoomFeedback(room.id, current.id),
     resolveSceneImage(character, allowAdult),
     memoryCount(room.id),
+    // 세션을 읽은 뒤 activeGeneration이 만료된 선차감을 복구했을 수 있다.
+    getBalance(current.id),
     character.nonCommercial ? spendableBalance(current.id, { bonusOnly: true, characterId: character.id }) : Promise.resolve(null),
     // 세계관 로어북도 적용 개수에 함께 세므로 개수만 쓴다(세계관 글·로어북 내용은 화면에 내려보내지 않는다).
     loadLinkedWorld(character),
@@ -226,7 +228,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         updatedAt: n.updatedAt.toISOString(),
       }))}
       passes={passes.filter((p) => p.startsAt <= now).map((p) => ({ kind: p.kind, expiresAt: p.expiresAt.toISOString() }))}
-      points={current.points}
+      points={points}
       bonusPoints={bonusPoints}
       sceneImageCost={sceneModel.model ? (editCost ?? sceneModel.model.cost) : null}
       explicitScene={sceneModel.explicit}

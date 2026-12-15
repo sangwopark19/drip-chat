@@ -126,6 +126,9 @@ export async function grantPoints(
   });
 }
 
+/** 생성이 확정될 때 원장에서 읽은 최초 차감. 거래 시각과 정산 날짜를 구분한다. */
+export type ChatChargeSource = { chatChargeId: string; chatChargedAt: Date };
+
 export type SpendResult = {
   balance: number;
   paid: number;
@@ -240,7 +243,13 @@ export async function spendPoints(
   amount: number,
   type: PointTxType,
   description = "",
-  opts: { bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: boolean; onlyKind?: LotKind; sceneImage?: boolean; characterId?: string | null; upTo?: boolean } = {},
+  opts: {
+    bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: boolean; onlyKind?: LotKind;
+    sceneImage?: boolean; characterId?: string | null; upTo?: boolean;
+    /** 선차감 자체는 서버가 만든 원장 ID, 추가 차감은 해당 원거래를 받는다. */
+    newChatChargeId?: string;
+    chatSource?: ChatChargeSource;
+  } = {},
   executor: Executor = db,
 ): Promise<SpendResult> {
   if (amount <= 0) return { balance: await getBalance(userId, executor), paid: 0, bonus: 0, lots: [] };
@@ -298,7 +307,13 @@ export async function spendPoints(
       .set({ points: sql`${user.points} - ${take}` })
       .where(eq(user.id, userId))
       .returning({ points: user.points });
+    // 지갑 잠금을 기다리다가 자정을 지날 수 있다. 선차감 시각은 트랜잭션 시작이 아닌 실제 삽입 시각이다.
+    const at = sql`statement_timestamp()`;
     await tx.insert(pointTransactions).values({
+      ...(opts.newChatChargeId
+        ? { id: opts.newChatChargeId, chatChargeId: opts.newChatChargeId, chatChargedAt: at, createdAt: at }
+        : opts.chatSource),
+      ...(type === "length" && { createdAt: at }),
       userId,
       amount: -take,
       bonusAmount: -bonus,
@@ -344,24 +359,32 @@ export async function refundPoints(
   userId: string,
   spent: SpendResult | { paid: number; bonus: number },
   description: string,
-  opts: { characterId?: string | null } = {},
+  opts: { characterId?: string | null; chatSource?: ChatChargeSource } = {},
   executor: Executor = db,
 ) {
   const amount = spent.paid + spent.bonus;
   if (amount <= 0) return getBalance(userId, executor);
   const characterId = opts.characterId ?? null;
   const lots = "lots" in spent ? spent.lots : undefined;
-  if (lots?.length && lots.reduce((s, l) => s + l.take, 0) === amount) {
+  // 예약을 소진하면서 일부만 복원하거나 새 묶음을 만들면 다시 복구할 수 없다.
+  const exact = lots?.length && lots.reduce((s, l) => s + l.take, 0) === amount;
+  if (opts.chatSource && (!exact || lots.some(l => !Number.isSafeInteger(l.take) || l.take <= 0))) {
+    throw new Error("대화 차감 묶음이 원장과 일치하지 않습니다.");
+  }
+  if (exact) {
     return executor.transaction(async (tx) => {
       // 지갑을 가장 먼저 잠근다. 결제 환불 예약·정리(order-refunds)도 같은 지갑 잠금을 먼저 잡으므로,
       // 잠근 뒤 읽는 묶음의 주문 연결과 결과 확인 중인 환불 요청은 최신이고 서로 엇갈려 멈추지 않는다.
       await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
       const lotIds = lots.map((l) => l.id);
       const sources = await tx
-        .select({ id: pointLots.id, kind: pointLots.kind, rewardOrderId: pointLots.rewardOrderId, order: orders })
+        .select({ id: pointLots.id, kind: pointLots.kind, expiresAt: pointLots.expiresAt, rewardOrderId: pointLots.rewardOrderId, order: orders })
         .from(pointLots)
         .leftJoin(orders, eq(orders.id, sql`coalesce(${pointLots.orderId}, ${pointLots.rewardOrderId})`))
         .where(and(inArray(pointLots.id, lotIds), eq(pointLots.userId, userId)));
+      if (opts.chatSource && (sources.length !== lots.length || lots.some(l => !sources.some(s => s.id === l.id && s.kind === l.kind)))) {
+        throw new Error("대화 차감 묶음을 찾을 수 없거나 종류가 바뀌었습니다.");
+      }
       const orderIds = [...new Set(sources.flatMap((s) => (s.order && !s.rewardOrderId ? [s.order.id] : [])))];
       const pending = orderIds.length
         ? await tx
@@ -414,6 +437,9 @@ export async function refundPoints(
       }
       const [before] = await tx.select({ points: user.points }).from(user).where(eq(user.id, userId));
       if (!before) throw new Error("사용자를 찾을 수 없습니다");
+      if (opts.chatSource && (restored + withheld !== amount || restoredBonus + withheldBonus !== spent.bonus)) {
+        throw new Error("대화 차감 복구 수량이 원장과 일치하지 않습니다.");
+      }
       if (!restored && !withheld) return before.points;
       const balance = before.points + restored;
       if (restored) await tx.update(user).set({ points: sql`${user.points} + ${restored}` }).where(eq(user.id, userId));
@@ -424,6 +450,7 @@ export async function refundPoints(
         bonusAmount: restoredBonus + withheldBonus,
         balanceAfter: balance + withheld,
         type: "refund",
+        ...opts.chatSource,
         description,
         characterId,
       });
@@ -436,6 +463,11 @@ export async function refundPoints(
           type: "order_refund",
           description: [...withheldOrders].join(", "),
         });
+      }
+      // 복구 전 이미 만료된 묶음은 즉시 만료분으로 옮긴 뒤 실제 잔액을 돌려준다.
+      const now = new Date();
+      if (opts.chatSource && restored && sources.some(s => s.expiresAt && s.expiresAt <= now)) {
+        return balance - await expireUserLots(tx, userId, now);
       }
       return balance;
     });

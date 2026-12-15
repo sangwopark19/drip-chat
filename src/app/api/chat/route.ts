@@ -23,6 +23,7 @@ import { countsTowardStats } from "@/lib/discover";
 import { chatBlock } from "@/lib/chat/access";
 import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/context";
 import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
+import { recoverChatCharges, reserveChatCharge, type PrepaidReply } from "@/lib/chat/charge-recovery";
 import { claimGeneration, releaseGeneration } from "@/lib/chat/generation";
 import { GENERATION_ID_PATTERN, type GenerationInfo } from "@/lib/chat/generation-types";
 import { affordableOutput, memoryLimitFor, messageCost } from "@/lib/chat/pricing";
@@ -38,11 +39,8 @@ import { maybeAutoRecharge } from "@/lib/payments";
 import {
   InsufficientPointsError,
   kstDay,
-  refundPoints,
   spendableBalance,
-  spendPoints,
   type Executor,
-  type SpendResult,
 } from "@/lib/points";
 import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
@@ -168,6 +166,8 @@ export async function POST(req: Request) {
     withImage: Boolean(body.withImage),
     ...(format !== "chat" && { layout: plan }),
   };
+  // 삭제된 방의 미완료 차감도 다음 대화의 잔액 확인 전에 복구한다.
+  await recoverChatCharges({ userId: current.id });
   const claim = await claimGeneration({ ...generation, roomId: room.id });
   if (!claim.ok) {
     if (claim.reason === "busy") return errorResponse(409, "다른 화면에서 답변을 만들고 있어요. 끝나면 다시 보내 주세요.", "GENERATING");
@@ -185,7 +185,7 @@ export async function POST(req: Request) {
   // 차감 전에 실패하면 방금 저장한 사용자 메시지와 생성 기록을 되돌린다.
   const rollback = async () => {
     if (body.message) await db.delete(messages).where(and(eq(messages.id, body.message.id), eq(messages.roomId, room.id)));
-    await releaseGeneration(generation.id);
+    await releaseGeneration(generation.id, room.id);
   };
 
   // 장면 이미지를 만들 수 있는 방에서만 사진 장면(photo)·이미지 토글 지시를 넣는다 (2차 창작 캐릭터는 만들 수 없다).
@@ -247,9 +247,11 @@ export async function POST(req: Request) {
       return errorResponse(429, `무료 모델은 하루 ${FREE_DAILY_LIMIT}회까지 쓸 수 있어요. 다른 모델을 골라 주세요.`, "FREE_LIMIT");
     }
 
-    let spent: SpendResult;
+    let charge;
     try {
-      spent = await spendPoints(current.id, price.total, "chat", `${character.name} · ${model.name}`, {
+      charge = await reserveChatCharge({
+        generationId: generation.id, roomId: room.id, userId: current.id,
+        total: price.total, label: `${character.name} · ${model.name}`,
         bonusOnly: character.nonCommercial,
         characterId: character.id,
       });
@@ -265,7 +267,7 @@ export async function POST(req: Request) {
       }
       throw err;
     }
-    return { ...built, inlineImages, output, replyChars, price, spent };
+    return { ...built, inlineImages, output, replyChars, price, charge };
   };
 
   let prepared: Awaited<ReturnType<typeof prepareReply>>;
@@ -279,7 +281,7 @@ export async function POST(req: Request) {
     await rollback();
     return prepared;
   }
-  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, castLoaded, inlineImages, output, replyChars, price, spent } = prepared;
+  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, castLoaded, inlineImages, output, replyChars, price, charge } = prepared;
   // 생각 단계를 Venice 생각 수준으로 (생각을 지원하지 않는 모델은 끈다).
   const thinking = veniceThinking(output.thinking, model);
 
@@ -287,14 +289,6 @@ export async function POST(req: Request) {
   await emitRoomEvent(room.id, { type: "generation_start", generation, ...(body.message ? { userMessageId: body.message.id } : {}) }).catch(
     (err) => console.error("[chat] 방 이벤트를 남기지 못했어요", err),
   );
-
-  let refunded = false;
-  const refund = async () => {
-    if (refunded || price.total === 0) return false;
-    refunded = true;
-    await refundPoints(current.id, spent, `응답 실패 환불 · ${model.name}`, { characterId: character.id });
-    return true;
-  };
 
   const usageTag = {
     kind: regenerateTarget ? "regenerate" : "chat",
@@ -309,7 +303,7 @@ export async function POST(req: Request) {
   let settled: ReplySettlement | null = null;
 
   /** 답변 저장과 답변 뒤 차감 정산 (생성 기록을 끝내는 트랜잭션 안에서). 차감 내역을 돌려준다 */
-  const persist = async (tx: Executor, text: string, end: SaveEnd) => {
+  const persist = async (tx: Executor, text: string, end: SaveEnd, prepaid: PrepaidReply) => {
     // 인물 카드가 있는 작품만 상태 태그의 장면 인물(cast)과 이번에 불러온 카드(castLoaded)를 남긴다. 없는 작품의 meta는 지금과 같다.
     const parsed = parseAssistantText(text, { cast: character.cast, statusWindow: statusWindowOn });
     const answer = parsed.body;
@@ -335,7 +329,7 @@ export async function POST(req: Request) {
       statusWindow: statusWindowOn,
       speakerRoster: chatRoster(character.cast, character.name, names.user),
       truncated: end.truncated,
-      prepaid: { total: price.total, spent },
+      prepaid,
       bonusOnly: character.nonCommercial,
       label: `${character.name} · ${model.name}`,
     });
@@ -429,7 +423,7 @@ export async function POST(req: Request) {
       {
         type: "data-points",
         data: {
-          balance: spent.balance,
+          balance: charge.balance,
           cost: price.total,
           extraMax: price.extraMax,
           outputMultiplier: output.multiplier,
@@ -442,7 +436,7 @@ export async function POST(req: Request) {
       },
     ],
     save: persist,
-    refund,
+    charge,
   });
 
   // 응답이 끝난 뒤: 원가 기록, 장기 기억 갱신, 배지 확인, 자동 충전

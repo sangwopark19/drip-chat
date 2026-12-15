@@ -5,7 +5,8 @@ import { bodyChars } from "@/lib/chat-format";
 import type { BodyImages } from "@/lib/chat-markdown";
 import { TRUNCATED_REFUND_CHARS, type ThinkingEffort } from "@/lib/config";
 import { outputBaseTokens } from "@/lib/model-output";
-import { getBalance, refundPoints, spendPoints, type Executor, type SpendResult } from "@/lib/points";
+import { getBalance, refundPoints, spendPoints, type Executor } from "@/lib/points";
+import type { PrepaidReply } from "./charge-recovery";
 import type { ReplyReceipt } from "./generation-types";
 import { replyExtraCharge, replyTokens, type PricedModel } from "./pricing";
 
@@ -50,7 +51,7 @@ export async function settleReplyCharge(
     speakerRoster?: SpeakerRoster | null;
     truncated: boolean;
     /** 보내기 전에 받은 몫 */
-    prepaid: { total: number; spent: SpendResult };
+    prepaid: PrepaidReply;
     /** 보너스 드립만 쓸 수 있는 캐릭터 (2차 창작) */
     bonusOnly: boolean;
     /** 거래 내역 설명 (캐릭터 · 모델) */
@@ -82,7 +83,7 @@ export async function settleReplyCharge(
 
   if (input.truncated && chars < TRUNCATED_REFUND_CHARS && prepaid.total > 0) {
     receipt.refunded = prepaid.total;
-    receipt.balance = await refundPoints(input.userId, prepaid.spent, `잘린 답변 환불 · ${input.label}`, { characterId: input.characterId }, tx);
+    receipt.balance = await refundPoints(input.userId, prepaid.spent, `잘린 답변 환불 · ${input.label}`, { characterId: input.characterId, chatSource: prepaid.source }, tx);
     return { receipt, cost: 0, paid: 0 };
   }
 
@@ -102,7 +103,7 @@ export async function settleReplyCharge(
     extra.drips,
     "length",
     `${input.label} · ${detail}`,
-    { bonusOnly: input.bonusOnly, characterId: input.characterId, upTo: true },
+    { bonusOnly: input.bonusOnly, characterId: input.characterId, upTo: true, chatSource: prepaid.source },
     tx,
   );
   const got = spent.paid + spent.bonus;
