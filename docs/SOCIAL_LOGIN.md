@@ -4,7 +4,7 @@
 
 ## 활성화 조건
 
-각 제공자의 필수 환경 변수가 모두 있을 때 로그인·회원가입·설정 → 계정에 해당 버튼을 표시한다. 값은 서버에서만 읽으며 브라우저에는 활성화 여부만 전달한다. 콘솔 등록·동의 권한 설정을 끝낸 후 운영 값을 넣고 재배포한다. 운영 반영 절차는 [DEPLOYMENT.md](./DEPLOYMENT.md#배포-절차)를 따른다.
+각 제공자의 필수 환경 변수가 모두 있을 때 로그인·회원가입·설정 → 계정에 해당 버튼을 표시한다. 시크릿과 개인 키는 서버에서만 읽는다. 콘솔 등록·동의 권한 설정을 끝낸 후 운영 값을 넣고 재배포한다. 운영 반영 절차는 [DEPLOYMENT.md](./DEPLOYMENT.md#배포-절차)를 따른다.
 
 | 제공자 | 필수 환경 변수 | 운영 Redirect / Return URL |
 | --- | --- | --- |
@@ -26,10 +26,13 @@
 
 ## 카카오
 
-1. 아른 공식 카카오 계정으로 전용 앱을 만든다. 회사명·앱 대표 도메인은 실제 아른 사업자 정보와 `https://areun.ai`를 사용한다.
-2. 카카오 로그인 활성화, Web 도메인과 위 Redirect URI 등록, Client Secret 생성 및 활성화를 마친다. `KAKAO_CLIENT_ID`에는 REST API 키를 넣는다(JavaScript 키가 아님).
-3. 코드가 요청하는 범위는 `account_email`, `profile_nickname`이다. 이메일 권한에는 비즈 앱 및 필요한 동의 항목 승인이 선행돼야 한다. 프로필 사진·전화번호·생일은 요청하지 않는다.
-4. 이메일이 제공되지 않으면 가입을 만들지 않고 이메일 제공 동의 안내로 돌아온다. 가짜 이메일을 생성하거나 이메일 인증 여부를 임의로 참으로 바꾸지 않는다.
+1. 아른 공식 카카오계정으로 [앱 목록](https://developers.kakao.com/console/app)에서 전용 앱을 확인하고, 없을 때만 만든다. 회사명·앱 대표 도메인은 실제 아른 사업자 정보와 `https://areun.ai`를 사용한다.
+2. 카카오 로그인을 켠다. 앱 → 플랫폼 키 → REST API 키에서 카카오 로그인 리다이렉트 URI를 `https://areun.ai/api/auth/callback/kakao`로 등록한다. 클라이언트 시크릿을 활성화하고 REST API 키를 `KAKAO_CLIENT_ID`, 같은 키의 카카오 로그인 시크릿을 `KAKAO_CLIENT_SECRET`으로 설정한다. 시크릿은 소유자가 Vercel Production 민감 값으로 직접 입력한다.
+3. 카카오 로그인 → 동의항목에서 카카오계정 이메일과 닉네임만 설정한다. 비즈 앱 전환과 필요한 권한 승인을 먼저 확인한다. 앱이 요청하는 범위는 `account_email,profile_nickname`이다. 프로필 사진·전화번호·생일은 요청하지 않는다. 이메일을 제공하지 않으면 동의를 안내하고, 이메일이 유효하고 인증된 경우에만 새 회원을 만들거나 기존 계정에 연결한다.
+4. 모바일에서 카카오톡으로 인증하려면 같은 앱의 플랫폼 키 → JavaScript 키에 JavaScript SDK 도메인 `https://areun.ai`와 카카오 로그인 리다이렉트 URI를 등록한다. 공개 JavaScript 키만 `NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY`로 설정한다. 이 값은 빌드에 포함되므로 변경하면 다시 빌드한다.
+5. 모바일에서 버튼을 누르면 Better Auth가 발급한 일회용 state와 콜백을 JavaScript SDK에 전달한다. PC, JavaScript 키 미설정, SDK 로딩·초기화 실패 시에는 웹으로 로그인한다. 토큰 교환은 두 경로 모두 서버에서 수행한다. SDK 버전을 바꿀 때는 `src/components/auth/kakao-login.ts`의 버전과 SHA-384 무결성 값을 [공식 다운로드](https://developers.kakao.com/docs/ko/javascript/download)와 함께 대조한다.
+
+실기기에서는 iOS Safari와 Android Chrome에서 카카오톡 인증 후 원래 브라우저로 돌아오는지, 앱을 열 수 없을 때 웹으로 이어지는지 확인한다. 카카오톡 인앱에서도 취소 후 재시도와 설정 → 계정 연결을 확인한다. `KOE006`은 사용한 플랫폼 키의 리다이렉트 URI를, `KOE205`는 동의항목 설정과 권한을 확인한다.
 
 ## Apple
 
@@ -61,6 +64,9 @@
 
 - [Better Auth Google](https://www.better-auth.com/docs/authentication/google)
 - [Better Auth Kakao](https://www.better-auth.com/docs/authentication/kakao)
+- [카카오 로그인 설정](https://developers.kakao.com/docs/ko/kakaologin/prerequisite)
+- [카카오톡 간편로그인](https://developers.kakao.com/docs/ko/kakaologin/js)
+- [카카오 로그인 REST API](https://developers.kakao.com/docs/ko/kakaologin/rest-api)
 - [Better Auth Apple](https://www.better-auth.com/docs/authentication/apple)
 - [Better Auth 계정 연결](https://www.better-auth.com/docs/concepts/users-accounts#account-linking)
 - [Apple 웹 로그인 구성](https://developer.apple.com/help/account/capabilities/configure-sign-in-with-apple-for-the-web/)

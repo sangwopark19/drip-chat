@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from "jose";
+import { kakaoSettings } from "@/components/auth/kakao-login";
 import { closeDb, db, getDb } from "@/db";
 import { account, deletedAccounts, pointTransactions, user, verification } from "@/db/schema";
 import { emailHash } from "./email-hash";
@@ -27,7 +28,7 @@ process.env.APPLE_KEY_ID = "TESTKEY";
 const origin = process.env.BETTER_AUTH_URL;
 const required = { age: true, terms: true, privacy: true, marketing: false, night: false };
 const realFetch = globalThis.fetch;
-type Identity = { provider: SocialProvider; sub: string; email?: string; name?: string; verified?: boolean; nonce?: string; badAudience?: boolean };
+type Identity = { provider: SocialProvider; sub: string; email?: string; name?: string; verified?: boolean; valid?: boolean; nonce?: string; badAudience?: boolean };
 const identities = new Map<string, Identity>();
 let auth: (typeof import("./auth"))["auth"];
 let issueIdToken: (identity: Identity) => Promise<string>;
@@ -54,7 +55,7 @@ before(async () => {
       const code = new Headers(init?.headers).get("authorization")?.replace(/^Bearer /, "") ?? "";
       const identity = identities.get(code)!;
       assert.ok(identity, "카카오 사용자 요청은 발급한 access token을 사용해야 한다");
-      return Response.json({ id: Number(identity.sub), kakao_account: { email: identity.email, is_email_valid: identity.verified !== false, is_email_verified: identity.verified !== false, profile: { nickname: identity.name } } });
+      return Response.json({ id: Number(identity.sub), kakao_account: { email: identity.email, is_email_valid: identity.valid !== false, is_email_verified: identity.verified !== false, profile: { nickname: identity.name, profile_image_url: "https://example.test/private.png" } } });
     }
     if (["https://oauth2.googleapis.com/token", "https://kauth.kakao.com/oauth/token", "https://appleid.apple.com/auth/token"].includes(url)) {
       const params = new URLSearchParams(String(init?.body));
@@ -62,7 +63,13 @@ before(async () => {
       const identity = identities.get(code)!;
       assert.ok(identity, "토큰 교환은 해당 테스트의 인가 코드를 사용해야 한다");
       assert.equal(params.get("redirect_uri"), `${origin}/api/auth/callback/${identity.provider}`);
-      if (identity.provider === "kakao") return Response.json({ access_token: code, token_type: "Bearer", expires_in: 3600 });
+      if (identity.provider === "kakao") {
+        assert.equal(url, "https://kauth.kakao.com/oauth/token");
+        assert.equal(params.get("grant_type"), "authorization_code");
+        assert.equal(params.get("client_id"), "test-kakao-client");
+        assert.equal(params.get("client_secret"), "test-kakao-secret");
+        return Response.json({ access_token: code, token_type: "Bearer", expires_in: 3600 });
+      }
       const token = await issueIdToken(identity);
       return Response.json({ access_token: code, token_type: "Bearer", expires_in: 3600, id_token: token });
     }
@@ -85,6 +92,10 @@ async function begin(provider: SocialProvider, signup = true, extra: Record<stri
   const response = await post(path, { provider, callbackURL: "/store?tab=history", errorCallbackURL: "/login?next=%2Fstore", requestSignUp: signup, ...(signup && { additionalData: { consents: required } }), ...extra }, cookie);
   assert.equal(response.status, 200, await response.clone().text());
   const data = await response.json();
+  if (extra.disableRedirect) {
+    assert.equal(data.redirect, false);
+    assert.equal(response.headers.get("location"), null);
+  }
   const url = new URL(data.url);
   assert.equal(url.searchParams.get("redirect_uri"), `${origin}/api/auth/callback/${provider}`);
   return { url, cookie: cookies(response) };
@@ -235,12 +246,87 @@ test("동의 대기 중 같은 이메일 계정이 생기면 기존 계정 연�
 
 test("Kakao는 이메일·닉네임만 요청하고 검증된 이메일로 가입한다", async () => {
   const flow = await begin("kakao");
-  assert.deepEqual(flow.url.searchParams.get("scope")?.split(" ").sort(), ["account_email", "profile_nickname"]);
+  assert.equal(flow.url.searchParams.get("client_id"), "test-kakao-client");
+  assert.ok(!flow.url.searchParams.has("client_secret"));
+  assert.deepEqual(kakaoSettings(flow.url, origin), {
+    state: flow.url.searchParams.get("state"), redirectUri: origin + "/api/auth/callback/kakao",
+    scope: "account_email,profile_nickname", throughTalk: true,
+  });
   const member = await sessionUser(await finish(flow, { provider: "kakao", sub: "101", email: "kakao@example.test", name: "카카오친구" }));
   assert.equal(member.emailVerified, true);
   assert.equal(member.marketingConsent, false);
   assert.equal(member.nightConsent, false);
   assert.equal(member.image, null);
+});
+
+test("Kakao SDK는 카카오 인가 주소, 같은 사이트 콜백, state, 동의항목을 확인한다", async () => {
+  const { url } = await begin("kakao", false, { disableRedirect: true });
+  const otherHost = new URL(url);
+  otherHost.hostname = "evil.test";
+  assert.throws(() => kakaoSettings(otherHost, origin));
+  for (const [key, value] of [["state", ""], ["redirect_uri", "https://evil.test/api/auth/callback/kakao"], ["scope", "profile_image"]]) {
+    const invalid = new URL(url);
+    invalid.searchParams.set(key, value);
+    assert.throws(() => kakaoSettings(invalid, origin));
+  }
+});
+
+test("Kakao의 이메일이 유효하지 않거나 인증되지 않으면 동의·가입으로 진행하지 않는다", async () => {
+  for (const signup of [true, false]) {
+    for (const key of ["valid", "verified"] as const) {
+      const email = `unverified-${key}-${signup}@example.test`;
+      const res = await finish(await begin("kakao", signup), { provider: "kakao", sub: "103", email, [key]: false });
+      assert.equal(errorCode(res), "KAKAO_EMAIL_UNVERIFIED");
+      assert.doesNotMatch(cookies(res), /session_token|social_signup/);
+      assert.equal((await db.select().from(user).where(eq(user.email, email))).length, 0);
+    }
+  }
+});
+
+test("Kakao는 기존 미인증 회원이 직접 연결할 때 같은 인증 이메일을 요구하고 기존 닉네임을 유지한다", async () => {
+  const email = "existing-kakao@example.test";
+  const signup = await post("/sign-up/email", { name: "기존닉네임", email, password: "test-only-password-1234" });
+  const identity: Identity = { provider: "kakao", sub: "104", email, name: "새이름" };
+  const options = { disableRedirect: true };
+  const link = () => begin("kakao", false, options, cookies(signup), "/link-social");
+  const invalid = await finish(await link(), { ...identity, verified: false });
+  assert.equal(errorCode(invalid), "KAKAO_EMAIL_UNVERIFIED");
+  assert.equal(errorCode(await finish(await begin("kakao", false), identity)), "account_not_linked");
+  assert.equal(errorCode(await finish(await link(), { ...identity, email: "different@example.test" })), "email_does_not_match");
+  const flow = await link();
+  assert.equal(kakaoSettings(flow.url, origin).scope, "account_email,profile_nickname");
+  assert.equal((await finish(flow, identity)).headers.get("location"), "/store?tab=history");
+  const existing = await sessionUser(await finish(await begin("kakao", false, options), identity));
+  assert.equal(existing.id, (await signup.json()).user.id);
+  assert.equal(existing.name, "기존닉네임");
+});
+
+test("양쪽에서 인증한 이메일에만 Kakao를 자동 연결하고 닉네임·가입 보상을 보존한다", async () => {
+  const email = "verified-kakao@example.test";
+  const original = await sessionUser(await finish(await begin("google"), { provider: "google", sub: "google-owner", email, name: "기존회원" }));
+  const identity: Identity = { provider: "kakao", sub: "109", email, name: "다른이름" };
+  const invalid = await finish(await begin("kakao", false), { ...identity, valid: false });
+  assert.equal(errorCode(invalid), "account_not_linked");
+  assert.doesNotMatch(cookies(invalid), /session_token/);
+  const member = await sessionUser(await finish(await begin("kakao", false), identity));
+  assert.equal(member.id, original.id);
+  assert.equal(member.name, original.name);
+  assert.equal(member.points, original.points);
+});
+
+test("Kakao 로그인·연결은 추가 권한을 거부하며 취소하면 원래 화면으로 돌아간다", async () => {
+  const user = await post("/sign-up/email", { name: "연결취소", email: "cancel-link@example.test", password: "test-only-password-1234" });
+  for (const path of ["/sign-in/social", "/link-social"]) {
+    const response = await post(path, { provider: "kakao", scopes: ["profile_image"] }, cookies(user));
+    assert.equal(response.status, 400);
+    const errorCallbackURL = path === "/link-social" ? "/settings/account" : "/signup?next=%2Fstore";
+    const flow = await begin("kakao", false, { errorCallbackURL, disableRedirect: true }, cookies(user), path);
+    const { state } = kakaoSettings(flow.url, origin);
+    const cancelled = await auth.handler(new Request(`${origin}/api/auth/callback/kakao?state=${state}&error=access_denied`, { headers: { cookie: flow.cookie } }));
+    assert.equal(errorCode(cancelled), "access_denied");
+    assert.ok(cancelled.headers.get("location")?.startsWith(errorCallbackURL));
+    assert.doesNotMatch(cookies(cancelled), /session_token|social_signup/);
+  }
 });
 
 test("Kakao 이메일 미제공은 가짜 이메일을 만들지 않고 안내한다", async () => {

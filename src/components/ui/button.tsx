@@ -19,7 +19,7 @@ const buttonVariants = cva(
           "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20 dark:bg-destructive/20 dark:hover:bg-destructive/30 dark:focus-visible:ring-destructive/40",
         link: "text-primary underline-offset-4 hover:underline",
         // 제공자 공식 로그인 버튼의 브랜드 색. 사이트 테마와 관계없이 같은 대비를 유지한다.
-        kakao: "bg-[#fee500] text-[#191919] hover:bg-[#f4dc00]",
+        kakao: "bg-[#fee500] text-black/85 hover:shadow-sm",
         google: "border-[#747775] bg-white text-[#1f1f1f] hover:bg-[#f2f2f2]",
         apple: "border-white/30 bg-black text-white hover:bg-[#222]",
       },
