@@ -92,6 +92,7 @@ const TOMBSTONE = {
   introDesign: null,
   tagline: "",
   coverImage: "",
+  imageCrops: null,
   systemPrompt: "",
   systemTemplate: "default",
   details: {},

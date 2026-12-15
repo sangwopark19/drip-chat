@@ -1,4 +1,5 @@
 import "server-only";
+import { cropSources } from "@/lib/character-files";
 import { and, asc, eq, inArray, isNotNull, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { audioFiles } from "@/lib/chat/audio-files";
 import { db } from "@/db";
@@ -43,8 +44,8 @@ export function draftImageUrls(images: unknown): string[] {
 }
 
 /** 임시 저장 내역의 이미지와 목록 표지 주소 (character_drafts.data의 images·coverImage를 따로 읽은 행) */
-export function draftFileUrls(row: { images: unknown; cover?: unknown }): string[] {
-  return [...draftImageUrls(row.images), ...(typeof row.cover === "string" && row.cover ? [row.cover] : [])];
+export function draftFileUrls(row: { images: unknown; cover?: unknown; imageCrops?: unknown }): string[] {
+  return [...draftImageUrls(row.images), ...(typeof row.cover === "string" && row.cover ? [row.cover] : []), ...cropSources(row.imageCrops)];
 }
 
 /** 행이 놓은 파일 주소를 지울 대기열에 쌓는다. 저장소 파일이 아닌 주소는 건너뛴다 */
@@ -115,9 +116,12 @@ export async function usedKeys(keys: string[]): Promise<Set<string>> {
   const draftImages = sql<unknown>`${characterDrafts.data}->'images'`;
   const draftCover = sql<string>`${characterDrafts.data}->>'coverImage'`;
 
+  const draftCrops = sql`${characterDrafts.data}->'imageCrops'`;
+  const cropMatch = (field: SQLWrapper) => or(...["main", "cover"].map(key =>
+    inArray(sql<string>`${field}->${key}::text->>'source'`, urls)));
   const eventImage = sql<string>`${siteEvents.data} #>> '{image,src}'`;
   const revisionImage = sql<string>`${siteEventRevisions.data} #>> '{image,src}'`;
-  const [profiles, characterRows, coverRows, postRows, generated, drafts, draftCovers, eventRows, revisionRows, bannerRows] = await Promise.all([
+  const [profiles, characterRows, coverRows, postRows, generated, drafts, draftCovers, eventRows, revisionRows, bannerRows, crops, savedCrops] = await Promise.all([
     db.select({ url: user.image }).from(user).where(inArray(user.image, urls)),
     db.select({ images: characters.images }).from(characters).where(containsAny(characters.images, imageItems)),
     db.select({ url: characters.coverImage }).from(characters).where(inArray(characters.coverImage, urls)),
@@ -131,7 +135,10 @@ export async function usedKeys(keys: string[]): Promise<Set<string>> {
     db.select({ url: eventImage }).from(siteEvents).where(inArray(eventImage, urls)),
     db.select({ url: revisionImage }).from(siteEventRevisions).where(inArray(revisionImage, urls)),
     db.select({ url: banners.imageUrl }).from(banners).where(inArray(banners.imageUrl, urls)),
+    db.select({ data: characters.imageCrops }).from(characters).where(cropMatch(characters.imageCrops)),
+    db.select({ data: draftCrops }).from(characterDrafts).where(cropMatch(draftCrops)),
   ]);
+  for (const r of [...crops, ...savedCrops]) for (const source of cropSources(r.data)) mark(source);
   for (const r of profiles) mark(r.url);
   for (const r of characterRows) for (const i of r.images) mark(i.url);
   for (const r of coverRows) mark(r.url);

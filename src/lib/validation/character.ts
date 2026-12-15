@@ -157,6 +157,12 @@ const detailsSchema = z.object({
 });
 export type DraftDetails = z.infer<typeof detailsSchema>;
 
+const cropSchema = z.object({
+  source: imageUrl, url: imageUrl,
+  x: z.number().min(0).max(1), y: z.number().min(0).max(1),
+  zoom: z.number().min(1).max(4), turn: z.number().int().min(0).max(3),
+});
+
 const imageSchema = z.object({
   id: idSchema,
   url: imageUrl,
@@ -341,6 +347,7 @@ export const characterDraftSchema = z
       .default(""),
     /** 목록 표지(썸네일) 주소 (선택). 비우면 대표 이미지가 표지가 된다. 2026-12 전 초안에는 없다 */
     coverImage: z.union([z.literal(""), imageUrl]).default(""),
+    imageCrops: z.object({ main: cropSchema.optional(), cover: cropSchema.optional() }).optional(),
     systemTemplate: z.enum(SYSTEM_TEMPLATES).default(DEFAULT_SYSTEM_TEMPLATE),
     /** 캐릭터 상세 프롬프트 (글자 수 한도는 아래 superRefine) */
     systemPrompt: z.string().trim(),
@@ -375,6 +382,14 @@ export const characterDraftSchema = z
       const state = { images: 0, overflow: 0 };
       introMarkdown(source.trim(), draft.images, state);
       if (state.overflow) ctx.addIssue({ code: "custom", path: ["description"], message: `작품 소개에는 공개 에셋을 ${INTRO_IMAGES_MAX}장까지 넣을 수 있어요.` });
+    }
+    for (const key of ["main", "cover"] as const) {
+      const crop = draft.imageCrops?.[key];
+      if (!crop) continue;
+      const url = key === "main" ? draft.images[0]?.url : draft.coverImage;
+      if (crop.url !== url || draft.images.some(i => i.hidden && (i.url === crop.source || i.url === crop.url))) {
+        ctx.addIssue({ code: "custom", path: [key === "main" ? "images" : "coverImage"], message: "조정한 그림이나 원본이 비공개이거나 교체됐어요. 이미지를 다시 골라 주세요." });
+      }
     }
     if (draft.coverImage && draft.images.some((i) => i.hidden && i.url === draft.coverImage)) {
       ctx.addIssue({ code: "custom", path: ["coverImage"], message: "비공개 에셋은 썸네일로 쓸 수 없어요. 다른 그림을 골라 주세요." });
@@ -761,6 +776,7 @@ type CharacterSource = Pick<
   /** 2026-12 한 줄 소개·목록 표지 (없으면 빈 글) */
   tagline?: string | null;
   coverImage?: string | null;
+  imageCrops?: Character["imageCrops"];
 };
 
 /**
@@ -853,6 +869,7 @@ export function draftFromCharacter(c: CharacterSource, revisionImages?: readonly
     ...(c.aiSummary == null && c.description.trim() ? { introMigrated: true } : {}),
     tagline: c.tagline ?? "",
     coverImage: c.coverImage ?? "",
+    ...(c.imageCrops ? { imageCrops: c.imageCrops } : {}),
     systemTemplate: isSystemTemplate(c.systemTemplate) ? c.systemTemplate : DEFAULT_SYSTEM_TEMPLATE,
     systemPrompt: migrated.systemPrompt,
     images: withImageCodes(

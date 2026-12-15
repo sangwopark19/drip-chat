@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { storedCast } from "@/app/(main)/character/stored-draft";
+import { storedCast, storedScenarios } from "@/app/(main)/character/stored-draft";
 import { publicPreviewData } from "@/components/character-editor/public-preview-data";
 import { openingCast, publicCast, resolveCastSpeaker } from "./cast-format";
 import { checkDraft, draftFromCharacter, emptyDraft, withFreshIds } from "./validation/character";
@@ -19,7 +19,7 @@ it("인물 공개 여부는 소개에만 적용한다. 첫 장면의 자동 화�
   assert.equal(openingCast(draft.scenarios[0], cast).speaker?.role, "경비원");
   assert.equal(resolveCastSpeaker("부장", cast, draft.images).imageUrl, "/files/spoiler");
   assert.equal(publicCast([member]).length, 1);
-  for (const d of [draft, withFreshIds(saved.data), draftFromCharacter({ ...draft, cast })]) {
+  for (const d of [draft, withFreshIds(saved.data), draftFromCharacter({ ...draft, cast, scenarios: storedScenarios(draft.scenarios, {}) })]) {
     const preview = publicPreviewData(d, "나");
     assert.equal(preview.scenes[0].scene.first.name, "등장인물");
     assert.doesNotMatch(JSON.stringify(preview), /도연|부장|경비원|과거|비밀|spoiler|pose|npc/);

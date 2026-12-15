@@ -431,6 +431,8 @@ export const characters = pgTable(
      * 비어 있으면 대표 이미지(비공개를 건너뛴 첫 이미지)를 쓴다. 대화방 얼굴은 표지와 상관없이 대표 이미지다 (lib/queries/characters.ts)
      */
     coverImage: text("cover_image").notNull().default(""),
+    /** 편집 전용 원본 주소와 조정값. 공개 화면은 images[0]·coverImage 결과만 읽는다. */
+    imageCrops: jsonb("image_crops").$type<import("@/lib/image-crop").ImageCrops>(),
     scenarios: jsonb("scenarios").$type<StartingScenario[]>().notNull().default([]),
     keywordBooks: jsonb("keyword_books").$type<KeywordBook[]>().notNull().default([]),
     /** 인물 카드 (메인 프롬프트와 따로 저장, 최대 CAST_MAX명) */

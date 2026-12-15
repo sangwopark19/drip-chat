@@ -48,6 +48,7 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/characters/[id]
       cast: c.cast,
       images: c.images,
       coverImage: c.coverImage,
+      ...(c.imageCrops ? { imageCrops: c.imageCrops } : {}),
       creatorComment: c.creatorComment,
       categoryId: c.categoryId,
       pairing: c.pairing,

@@ -189,6 +189,22 @@ describe("정기 작업 파일 삭제", () => {
     assert.ok(!bucket.has(`u/${me}/old-cover.png`));
   });
 
+  test("캐릭터와 수정 초안의 조정 전 원본에 업로드 한도 반환이나 삭제를 적용하지 않는다", async () => {
+    const me = await makeUser();
+    const source = upload(`u/${me}/main.png`);
+    const other = upload(`u/${me}/draft.png`);
+    const url = upload(`u/${me}/crop.png`);
+    const main = { source, url, turn: 1, zoom: 2, x: 0.4, y: 0.5 };
+    const id = await makeCharacter(me, [url]);
+    await db.update(characters).set({ imageCrops: { main } }).where(eq(characters.id, id));
+    const data = { images: [], imageCrops: { cover: { ...main, source: other } } };
+    await db.insert(characterDrafts).values({ userId: me, data });
+    assert.deepEqual(draftFileUrls(data), [other]);
+    assert.deepEqual(characterFileUrls({ images: [{ url }], imageCrops: { main } }), [url, source]);
+    await queueStorageDeletion(db, [source, other]);
+    assert.deepEqual(await purgeStorageDeletions(), { removed: 0, kept: 2, failed: 0 });
+  });
+
   test("캐릭터·초안의 파일 주소에 썸네일을 함께 넣는다", () => {
     const images = [{ url: "a" }, { url: "b" }];
     assert.deepEqual(characterFileUrls({ images, coverImage: "c" }), ["a", "b", "c"]);

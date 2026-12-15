@@ -18,6 +18,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { CREATOR_COMMAND_LIMITS } from "@/lib/chat-commands";
 import { introLimit, storedIntroduction } from "@/lib/intro-design";
 import { CHARACTER_AI_SUMMARY_MAX, EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
+import { currentCrops } from "@/lib/image-crop";
 import { characterFileUrls } from "@/lib/character-files";
 import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
@@ -252,10 +253,10 @@ export function CharacterEditor({
   /** 지금 초안의 이미지·썸네일 주소 (저장 중에 새로 넣은 이미지는 돌려주지 않게) */
   const currentImagesRef = useRef(characterFileUrls(draft));
   useEffect(() => {
-    const urls = characterFileUrls({ images: draft.images, coverImage: draft.coverImage });
+    const urls = characterFileUrls({ images: draft.images, coverImage: draft.coverImage, imageCrops: draft.imageCrops });
     currentImagesRef.current = urls;
     for (const url of urls) seenImagesRef.current.add(url);
-  }, [draft.images, draft.coverImage]);
+  }, [draft.images, draft.coverImage, draft.imageCrops]);
 
   const migrationId = initialId ?? initialDraft.scenarios[0]?.id;
   useEffect(() => {
@@ -298,7 +299,11 @@ export function CharacterEditor({
   );
 
   const update = useCallback((u: DraftUpdate) => {
-    setDraft((d) => ({ ...d, ...(typeof u === "function" ? u(d) : u) }));
+    setDraft((d) => {
+      const next = { ...d, ...(typeof u === "function" ? u(d) : u) };
+      if (next.imageCrops) next.imageCrops = currentCrops(next);
+      return next;
+    });
   }, []);
 
   // 채팅 테스트: 최신 초안은 PreviewChat이 보낼 때마다 요청 body로 넘긴다.

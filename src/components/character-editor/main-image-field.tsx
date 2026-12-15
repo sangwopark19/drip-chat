@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { AreunMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { CropButton } from "./image-crop-dialog";
 import { AiImageOverlay } from "./ai-image-overlay";
 import { AiLibraryDialog } from "./ai-library-dialog";
 import { UploadSourceDialog } from "./asset-upload-dialog";
@@ -100,6 +101,7 @@ export function MainImageField({
               <Sparkles /> AI 생성
             </Button>
           </div>
+          {!uploading && <CropButton target="main" draft={draft} update={update} />}
           <ul className="flex flex-col gap-0.5 text-[11px] leading-relaxed text-muted-foreground">
             <li>· PNG, JPG, Webp 이미지 파일만 올릴 수 있어요</li>
             <li>· 세로 3:4 비율을 권장하며, 용량은 5MB 이하만 가능해요</li>
