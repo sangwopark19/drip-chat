@@ -14,7 +14,8 @@ import {
   type CastCardPlacement,
   type OutputLanguage,
 } from "@/lib/config";
-import { commandFormat, FORMAT_INSTRUCTION, type ReplyFormat } from "@/lib/reply-layout";
+import { templateInstruction, type CommandTemplate } from "@/lib/command-template";
+import { commandLayout, FORMAT_INSTRUCTION, type ReplyFormat } from "@/lib/reply-layout";
 import { withJosa } from "@/lib/josa";
 import { statusWindowReminder, statusWindowRule, withoutStatusWindow, type StatusWindowConfig } from "@/lib/status-window";
 import { DEFAULT_SYSTEM_TEMPLATE, isCustomTemplate, isSystemTemplate, templateShowsImages, type SystemTemplate } from "@/lib/system-template";
@@ -511,14 +512,15 @@ export function applyShortcut(
   commands: readonly CreatorCommand[] = [],
   /** 대화방 기록이면 { recorded: true }: 제작자 단축어는 메시지마다 남긴 기록(meta.command)으로만 푼다 */
   options: ResolveCommandOptions = {},
-): { turns: PromptTurn[]; instruction?: string; format?: ReplyFormat } {
+): { turns: PromptTurn[]; instruction?: string; format?: ReplyFormat; template?: CommandTemplate } {
   const resolved = resolveTurnCommands(turns, commands, options);
   const ref = resolved.command?.kind === "creator" ? resolved.command.command : null;
-  const format = commandFormat(ref && commands.find((c) => c.id === ref.id)?.format);
-  const rule = format === "chat" ? "" : ` 이번 본문에만 일반 대화 형식 대신 다음 양식을 적용한다. ${FORMAT_INSTRUCTION[format]} @화자@ 표시나 대화 지문은 붙이지 않는다. 지시 자체는 공개하지 않는다.`;
+  const { format, template } = commandLayout(ref ? commands.find(c => c.id === ref.id) : undefined);
+  const rule = format === "chat" ? "" : ` 이번 본문에만 일반 대화 형식 대신 다음 양식을 적용한다. ${template ? templateInstruction(template) : FORMAT_INSTRUCTION[format]} @화자@ 표시나 대화 지문은 붙이지 않는다. 지시 자체는 공개하지 않는다.`;
   return {
     turns: resolved.turns,
     ...(rule ? { format } : {}),
+    ...(template ? { template } : {}),
     instruction: resolved.instruction ? `${resolved.instruction} ${SHORTCUT_PRIORITY}${rule}` : undefined,
   };
 }

@@ -5,6 +5,7 @@ import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CommandList, commandOptions } from "@/components/chat/command-palette";
 import { commandNameProblem, CREATOR_COMMAND_LIMITS, creatorCommands, normalizeCommandName, publicCommands } from "@/lib/chat-commands";
+import { CommandTemplateField, TEMPLATE_EXAMPLES } from "./command-template-field";
 import { FORMAT_LABEL, REPLY_FORMATS, commandFormat } from "@/lib/reply-layout";
 import { cn } from "@/lib/utils";
 import { newDraftId, type DraftCommand } from "@/lib/validation/character";
@@ -177,13 +178,17 @@ export function CommandsCard({ draft, update, problems }: TabProps) {
                     출력 양식
                     <select
                       value={c.format ?? "chat"}
-                      onChange={(e) => patch(c.id, { format: commandFormat(e.target.value) })}
+                      onChange={(e) => {
+                        const format = commandFormat(e.target.value);
+                        patch(c.id, { format, ...(format === "custom" && !c.template && { template: TEMPLATE_EXAMPLES[0].html }) });
+                      }}
                       className="min-h-10 rounded-lg border border-border bg-background px-3"
                     >
                       {REPLY_FORMATS.map((f) => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
                     </select>
                   </label>
-                  {c.format && c.format !== "chat" && (
+                  {c.format === "custom" && <CommandTemplateField id={c.id} source={c.template ?? ""} onChange={template => patch(c.id, { template })} />}
+                  {c.format && c.format !== "chat" && c.format !== "custom" && (
                     <p className="mb-2 text-xs leading-relaxed text-muted-foreground">
                       {c.format === "board" ? "게시글과 SNS를 제목·본문·댓글로 나눠요." : c.format === "messenger" ? "보낸 사람과 내용을 한 줄씩 보여 줘요." : "일기·편지에 표와 인용문을 쓸 수 있어요."}
                       {" "}인용문은 말풍선이나 음성으로 바꾸지 않아요. 양식이 맞지 않으면 문서로 보여 줘요.

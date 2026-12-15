@@ -51,6 +51,7 @@ async function settle(
     thinking?: "low" | "mid" | "high";
     chars: number;
     document?: boolean;
+    custom?: boolean;
     usage?: { outputTokens: number; reasoningTokens: number };
     truncated?: boolean;
     bonusOnly?: boolean;
@@ -66,7 +67,7 @@ async function settle(
       thinking: opts.thinking ?? "low",
       usage: opts.usage,
       text: opts.document ? "- " + "가".repeat(opts.chars) : reply(opts.chars),
-      layout: opts.document ? { format: "document", incomplete: true } : undefined,
+      layout: opts.document ? { format: opts.custom ? "custom" : "document", incomplete: true } : undefined,
       truncated: opts.truncated ?? false,
       prepaid: { total: opts.base, spent },
       bonusOnly: opts.bonusOnly ?? false,
@@ -140,8 +141,8 @@ describe("답변 뒤 차감 정산", () => {
 
   test("잘린 문서는 목록 기호를 빼고 화면에 보인 글자 수로 환불한다", async () => {
     const who = await seed({ paid: 1000 });
-    for (const chars of [999, 1000]) {
-      const cut = await settle(who, { base: 60, multiplier: 1, chars, truncated: true, document: true });
+    for (const custom of [true, false]) for (const chars of [999, 1000]) {
+      const cut = await settle(who, { base: 60, multiplier: 1, chars, truncated: true, document: true, custom });
       assert.deepEqual([cut.receipt.chars, cut.receipt.refunded], [chars, chars < 1000 ? 60 : 0]);
     }
   });

@@ -1,4 +1,6 @@
 import { PERSONA_DESCRIPTION_MAX, PERSONA_NAME_MAX } from "@/components/me/limits";
+import { canCropUpload } from "@/lib/image-crop";
+import { COMMAND_TEMPLATE_MAX, COMMAND_TEMPLATES_TOTAL, compileCommand } from "@/lib/command-template";
 import { REPLY_FORMATS } from "@/lib/reply-layout";
 import { nanoid } from "nanoid";
 import { z } from "zod";
@@ -20,7 +22,7 @@ import {
   SCENARIOS_MAX,
   THINKING_EFFORTS,
 } from "@/lib/config";
-import { INTRO_HTML_MAX, INTRO_HTML_TRIAL, INTRO_IMAGES_MAX, introLimit, introMarkdown, storedIntroduction } from "@/lib/intro-design";
+import { INTRO_HTML_MAX, introHtml, INTRO_IMAGES_MAX, introLimit, introMarkdown, storedIntroduction } from "@/lib/intro-design";
 import { splitIntroduction } from "@/lib/character-intro";
 import { pairingFromTaxonomy } from "@/lib/pairing";
 import { MAIN_CAST_ID, pruneImageCast } from "@/lib/cast-assets";
@@ -157,6 +159,12 @@ const detailsSchema = z.object({
 });
 export type DraftDetails = z.infer<typeof detailsSchema>;
 
+const cropSchema = z.object({
+  source: imageUrl, url: imageUrl,
+  x: z.number().min(0).max(1), y: z.number().min(0).max(1),
+  zoom: z.number().min(1).max(4), turn: z.number().int().min(0).max(3),
+});
+
 const imageSchema = z.object({
   id: idSchema,
   url: imageUrl,
@@ -218,6 +226,7 @@ const scenarioSchema = z.object({
  */
 const castText = (max: number) => z.string().trim().max(max, "입력한 내용이 너무 길어요");
 const castMemberSchema = z.object({
+  hideOnProfile: z.boolean().optional(),
   id: idSchema,
   name: castText(200),
   aliases: z.array(castText(200)).max(20).transform(uniqueNonEmpty).default([]),
@@ -295,6 +304,7 @@ export function modelConfigFrom(settings: { modelConfig?: unknown; outputLevel?:
  */
 const commandSchema = z.object({
   format: z.enum(REPLY_FORMATS).optional(),
+  template: z.string().max(COMMAND_TEMPLATE_MAX, tooLong("단축어 양식", COMMAND_TEMPLATE_MAX)).optional(),
   id: idSchema,
   name: z.string().max(100, "단축어 이름이 너무 길어요").transform(normalizeCommandName),
   description: text("단축어 설명", CREATOR_COMMAND_LIMITS.description).default(""),
@@ -305,6 +315,9 @@ const commandsSchema = z
   .array(commandSchema)
   .max(CREATOR_COMMAND_LIMITS.count, `단축어는 최대 ${CREATOR_COMMAND_LIMITS.count}개까지 만들 수 있어요`)
   .superRefine((commands, ctx) => {
+    if (commands.reduce((sum, c) => sum + (c.template?.length ?? 0), 0) > COMMAND_TEMPLATES_TOTAL) {
+      ctx.addIssue({ code: "custom", message: "단축어 HTML 양식은 모두 합쳐 30,000자까지 쓸 수 있어요." });
+    }
     commands.forEach((command, index) => {
       if (!command.name) return;
       const problem = commandNameProblem(command.name, commands.slice(0, index).map((c) => c.name));
@@ -340,6 +353,7 @@ export const characterDraftSchema = z
       .default(""),
     /** 목록 표지(썸네일) 주소 (선택). 비우면 대표 이미지가 표지가 된다. 2026-12 전 초안에는 없다 */
     coverImage: z.union([z.literal(""), imageUrl]).default(""),
+    imageCrops: z.object({ main: cropSchema.optional(), cover: cropSchema.optional(), assets: z.array(cropSchema).max(CHARACTER_IMAGES_MAX).optional() }).optional(),
     systemTemplate: z.enum(SYSTEM_TEMPLATES).default(DEFAULT_SYSTEM_TEMPLATE),
     /** 캐릭터 상세 프롬프트 (글자 수 한도는 아래 superRefine) */
     systemPrompt: z.string().trim(),
@@ -368,12 +382,28 @@ export const characterDraftSchema = z
     const source = draft.details.info ? splitIntroduction(draft).description : draft.description;
     if (Math.max(source.length, draft.description.length) > limit) {
       ctx.addIssue({ code: "custom", path: ["description"], message: tooLong("작품 소개", limit) });
-    } else if (draft.introFormat === "html" && !INTRO_HTML_TRIAL) {
-      ctx.addIssue({ code: "custom", path: ["description"], message: "HTML 소개는 시험 중이에요. 일반 글이나 마크다운을 선택해 주세요." });
+    } else if (draft.introFormat === "html") {
+      const { error } = introHtml(source, draft.images);
+      if (error) ctx.addIssue({ code: "custom", path: ["description"], message: error });
     } else if (draft.introFormat === "markdown") {
       const state = { images: 0, overflow: 0 };
       introMarkdown(source.trim(), draft.images, state);
       if (state.overflow) ctx.addIssue({ code: "custom", path: ["description"], message: `작품 소개에는 공개 에셋을 ${INTRO_IMAGES_MAX}장까지 넣을 수 있어요.` });
+    }
+    for (const key of ["main", "cover"] as const) {
+      const crop = draft.imageCrops?.[key];
+      if (!crop) continue;
+      const url = key === "main" ? draft.images[0]?.url : draft.coverImage;
+      if (!canCropUpload(crop.source) || !canCropUpload(crop.url) || crop.url !== url || draft.images.some(i => i.hidden && (i.url === crop.source || i.url === crop.url))) {
+        ctx.addIssue({ code: "custom", path: [key === "main" ? "images" : "coverImage"], message: "조정한 그림이나 원본이 비공개이거나 교체됐어요. 이미지를 다시 골라 주세요." });
+      }
+    }
+    for (const crop of draft.imageCrops?.assets ?? []) {
+      const asset = draft.images.find(i => i.url === crop.url);
+      if (!asset || !canCropUpload(crop.source) || !canCropUpload(crop.url) ||
+          (!asset.hidden && draft.images.some(i => i.hidden && i.url === crop.source))) {
+        ctx.addIssue({ code: "custom", path: ["images"], message: "조정한 에셋과 원본의 공개 설정을 확인해 주세요." });
+      }
     }
     if (draft.coverImage && draft.images.some((i) => i.hidden && i.url === draft.coverImage)) {
       ctx.addIssue({ code: "custom", path: ["coverImage"], message: "비공개 에셋은 썸네일로 쓸 수 없어요. 다른 그림을 골라 주세요." });
@@ -525,7 +555,7 @@ export function isEmptyKeywordBook(b: DraftKeywordBook) {
 
 /** 이름·설명·지시가 모두 빈 단축어 (저장할 때 버린다) */
 export function isEmptyCommand(c: DraftCommand) {
-  return isBlank(c.name) && isBlank(c.description) && isBlank(c.instruction);
+  return isBlank(c.name) && isBlank(c.description) && isBlank(c.instruction) && !c.template?.trim();
 }
 
 /**
@@ -622,6 +652,11 @@ export function publishRequirements(draft: CharacterDraft): DraftProblem[] {
     }
   });
   (draft.chatSettings.commands ?? []).forEach((c, index) => {
+    if (c.format === "custom") {
+      const { error, text } = compileCommand(c.template ?? "");
+      const privateUrl = draft.images.some(i => i.hidden && i.url && text.includes(i.url));
+      if (error || privateUrl) problems.push({ tab: "other", index, message: error || "단축어 양식에서 비공개 에셋 주소를 빼 주세요." });
+    }
     if (isBlank(c.name)) problems.push({ tab: "other", index, field: "commandName", message: "단축어 이름을 입력해 주세요." });
     if (isBlank(c.instruction)) problems.push({ tab: "other", index, field: "commandInstruction", message: "단축어 지시를 입력해 주세요." });
   });
@@ -760,6 +795,7 @@ type CharacterSource = Pick<
   /** 2026-12 한 줄 소개·목록 표지 (없으면 빈 글) */
   tagline?: string | null;
   coverImage?: string | null;
+  imageCrops?: Character["imageCrops"];
 };
 
 /**
@@ -829,8 +865,8 @@ export function migrateLegacyDetails(details: CharacterDetails, systemPrompt: st
 }
 
 /** 저장된 단축어를 편집용으로 (키 순서를 맞춰 다시 만든다) */
-function draftCommands(commands: { format?: DraftCommand["format"]; id: string; name: string; description?: string; instruction: string }[]): DraftCommand[] {
-  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description ?? "", instruction: c.instruction, ...(c.format ? { format: c.format } : {}) }));
+function draftCommands(commands: { template?: string; format?: DraftCommand["format"]; id: string; name: string; description?: string; instruction: string }[]): DraftCommand[] {
+  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description ?? "", instruction: c.instruction, ...(c.format ? { format: c.format } : {}), ...(c.template ? { template: c.template } : {}) }));
 }
 
 /** 기존 작품을 로판으로 옮길 때 카테고리에만 있던 관계 장르를 편집 가능한 태그로 남긴다. */
@@ -852,6 +888,7 @@ export function draftFromCharacter(c: CharacterSource, revisionImages?: readonly
     ...(c.aiSummary == null && c.description.trim() ? { introMigrated: true } : {}),
     tagline: c.tagline ?? "",
     coverImage: c.coverImage ?? "",
+    ...(c.imageCrops ? { imageCrops: c.imageCrops } : {}),
     systemTemplate: isSystemTemplate(c.systemTemplate) ? c.systemTemplate : DEFAULT_SYSTEM_TEMPLATE,
     systemPrompt: migrated.systemPrompt,
     images: withImageCodes(
@@ -895,6 +932,7 @@ export function draftFromCharacter(c: CharacterSource, revisionImages?: readonly
       relations: m.relations ?? "",
       ...(m.imageId ? { imageId: m.imageId } : {}),
       ...(m.pinned ? { pinned: true } : {}),
+      ...(m.hideOnProfile ? { hideOnProfile: true } : {}),
     })),
     categoryId: c.categoryId,
     tags: withPairingTags([...c.tags], c.pairing, c.categoryId),

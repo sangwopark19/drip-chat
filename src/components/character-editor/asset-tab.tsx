@@ -34,6 +34,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { ALL_ASSETS, assignSelected, filterAssets, imageOwner, MAIN_CAST_ID, ownerCounts, UNCLASSIFIED } from "@/lib/cast-assets";
+import { characterFileUrls } from "@/lib/character-files";
 import { CHARACTER_IMAGES_MAX } from "@/lib/config";
 import { cn } from "@/lib/utils";
 import { newDraftId, type DraftImage } from "@/lib/validation/character";
@@ -62,8 +63,8 @@ export function dismissAssetUndo() {
  * 지운 이미지 중 남은 목록에 없는 주소: 오늘 올렸고 어디서도 쓰지 않으면 서버가 파일을 지우고 업로드 한도를 돌려준다.
  * 같은 그림을 썸네일로도 쓰고 있으면 남긴다(아직 저장하지 않은 초안의 썸네일은 서버가 모른다).
  */
-function releaseRemoved(removed: readonly DraftImage[], remaining: readonly DraftImage[], coverImage = "") {
-  const kept = new Set([...remaining.map((i) => i.url), coverImage]);
+function releaseRemoved(removed: readonly DraftImage[], remaining: TabProps["draft"]) {
+  const kept = new Set(characterFileUrls(remaining));
   const urls = [...new Set(removed.map((i) => i.url))].filter((url) => !kept.has(url));
   if (urls.length) void releaseEditorUploads(urls).catch(() => undefined);
 }
@@ -215,6 +216,7 @@ export function AssetTab({
 
   function remove(index: number) {
     const removed = images[index];
+    const crop = draft.imageCrops?.assets?.find(c => c.url === removed?.url);
     if (index < 1 || !removed) return;
     update((d) => ({ images: d.images.filter((_, i) => i !== index) }));
     const toastId = toast("에셋을 삭제했어요", {
@@ -226,7 +228,10 @@ export function AssetTab({
           update((d) =>
             d.images.some((i) => i.id === removed.id)
               ? {}
-              : { images: [...d.images.slice(0, index), removed, ...d.images.slice(index)].slice(0, CHARACTER_IMAGES_MAX) },
+              : {
+                  images: [...d.images.slice(0, index), removed, ...d.images.slice(index)].slice(0, CHARACTER_IMAGES_MAX),
+                  ...(crop && { imageCrops: { ...d.imageCrops, assets: [...d.imageCrops?.assets ?? [], crop] } }),
+                },
           ),
       },
     });
@@ -249,7 +254,7 @@ export function AssetTab({
   function bulkRemove() {
     const result = removeSelected(images, selected);
     update((d) => ({ images: removeSelected(d.images, selected).images }));
-    releaseRemoved(result.removed, result.images, draft.coverImage);
+    releaseRemoved(result.removed, { ...draft, images: result.images });
     setPicked(new Set());
     if (result.removed.length) toast.success(`에셋 ${result.removed.length}장을 삭제했어요`);
     if (result.skippedCover) toast.info("대표 이미지는 지우지 않았어요");

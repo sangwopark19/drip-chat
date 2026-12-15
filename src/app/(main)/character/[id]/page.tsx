@@ -322,7 +322,7 @@ async function CharacterProfile({
                 <DetailsSection name={character.name} details={character.details} creatorComment={character.creatorComment} />
 
                 <CastSection
-                  cast={publicRoles(character.cast, character.name)}
+                  cast={publicRoles(character.cast, character.name, visibleImages)}
                   images={visibleImages}
                 />
 

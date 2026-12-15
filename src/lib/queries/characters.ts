@@ -77,7 +77,7 @@ export const publicDescription = sql<string>`concat_ws(chr(10) || chr(10),
 export const cardColumns = {
   id: characters.id,
   name: characters.name,
-  description: publicDescription,
+  description: sql<string>`left(${publicDescription}, 320)`,
   tagline: characters.tagline,
   imageUrl: coverImageUrl,
   chatCount: characters.chatCount,

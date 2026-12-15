@@ -101,6 +101,7 @@ export function storedCast(cast: DraftCastMember[], images: { id: string }[]): C
     relations: m.relations,
     ...(m.imageId && imageIds.has(m.imageId) ? { imageId: m.imageId } : {}),
     ...(m.pinned ? { pinned: true } : {}),
+    ...(m.hideOnProfile ? { hideOnProfile: true } : {}),
   }));
 }
 
@@ -120,7 +121,7 @@ function canonicalModelConfig(config: DraftModelConfig): DraftModelConfig {
 /** 단축어는 같은 키 순서로 다시 만든다. 없으면 키를 두지 않는다(이전 작품과 같은 값) */
 function storedCommands(commands: DraftCommand[] | undefined): CreatorCommand[] | undefined {
   if (!commands?.length) return undefined;
-  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description, instruction: c.instruction, ...(c.format ? { format: c.format } : {}) }));
+  return commands.map((c) => ({ id: c.id, name: c.name, description: c.description, instruction: c.instruction, ...(c.format ? { format: c.format } : {}), ...(c.template ? { template: c.template } : {}) }));
 }
 
 /** 권장 출력량·로어북 적용 개수·단축어·고정 상태창만 남긴다 (이전 답변 길이·생각 수준·소설 모드 키는 지운다) */

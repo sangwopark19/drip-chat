@@ -63,6 +63,7 @@ export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: st
         introDesign: src.introDesign,
         tagline: src.tagline,
         coverImage: src.coverImage,
+        imageCrops: src.imageCrops,
         systemTemplate: src.systemTemplate,
         systemPrompt: src.systemPrompt,
         details: src.details,
@@ -109,7 +110,7 @@ export async function deleteMyDraftSnapshot(id: string): Promise<ActionResult> {
   const removed = await db
     .delete(characterDrafts)
     .where(and(eq(characterDrafts.id, id), eq(characterDrafts.userId, current.id)))
-    .returning({ images: sql<unknown>`${characterDrafts.data}->'images'`, cover: sql<unknown>`${characterDrafts.data}->'coverImage'` });
+    .returning({ imageCrops: sql<unknown>`${characterDrafts.data}->'imageCrops'`, images: sql<unknown>`${characterDrafts.data}->'images'`, cover: sql<unknown>`${characterDrafts.data}->'coverImage'` });
   if (!removed.length) return fail("임시 저장 내역을 찾을 수 없어요");
   // 이 내역에만 있던 이미지·썸네일은 정기 작업이 저장소에서 지운다.
   await queueStorageDeletion(db, draftFileUrls(removed[0]));

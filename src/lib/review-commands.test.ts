@@ -157,3 +157,21 @@ it("세 시작 설정의 추천 페르소나 이름과 마지막 글자까지 �
   const text = reviewText({ ...base, scenarios, chatSettings: {} });
   for (const s of scenarios) for (const p of s.recommendedPersonas) assert.ok(text.includes(p.name + "\n" + p.description));
 });
+
+it("HTML 소개의 3만 자 끝에 접은 문장과 공개 이미지 설명도 전부 심사한다", async () => {
+  const { storedIntroduction } = await import("./intro-design");
+  const images = [{ id: "a", code: "face", url: "/files/face", emotion: "여름 밤" }];
+  const tail = "<details><summary>접기</summary>마지막 문장img:[face]</details>";
+  const description = "앞".repeat(30000 - tail.length) + tail;
+  const intro = storedIntroduction({ description, introFormat: "html", images });
+  const text = reviewText({ ...base, ...intro, images, chatSettings: {} });
+  assert.match(text, /마지막 문장[\s\S]*여름 밤/);
+  assert.doesNotMatch(text, /<details>|img:\[face\]/);
+});
+
+it("단축어의 공개 양식 문구는 접힌 부분까지 심사하며 제거된 스크립트나 스타일은 넣지 않는다", () => {
+  const template = '<details style="color:red"><summary>필독</summary>마지막 안내{{본문}}</details><script>제외문구</script>';
+  const text = reviewText({ ...base, chatSettings: { commands: [{ ...COMMANDS.commands![0], format: "custom", template }] } });
+  assert.match(text, /필독[\s\S]*마지막 안내/);
+  assert.doesNotMatch(text, /color:red|제외문구|<details/);
+});

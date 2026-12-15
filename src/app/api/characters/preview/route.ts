@@ -184,7 +184,7 @@ export async function POST(req: Request) {
     stream: toUIMessageStream({
       stream: result.stream,
       // 제작자에게 이번 답변에 적용한 로어북과 불러온 인물 카드(예산 때문에 빠진 인물 포함)를 보여 준다.
-      messageMetadata: ({ part }) => (part.type === "start" ? { format: shortcut.format, lorebook: settings.loreTrace, cast: settings.castTrace } : undefined),
+      messageMetadata: ({ part }) => (part.type === "start" ? { format: shortcut.format, template: shortcut.template, lorebook: settings.loreTrace, cast: settings.castTrace } : undefined),
       onError: (error) => {
         console.error("[characters/preview]", error);
         return "응답을 만들지 못했어요. 잠시 후 다시 시도해 주세요";

@@ -262,6 +262,8 @@ export type StartingScenario = {
  * 한도는 lib/config.ts CAST_*.
  */
 export type CastMember = {
+  /** 작품 소개에서만 카드를 숨긴다. 대화 명단·프롬프트는 유지한다. */
+  hideOnProfile?: boolean;
   id: string;
   /** 공식 이름. 대사 화자 표시·상태 태그 cast 값에 이 이름을 쓴다 (작품 안에서 겹치지 않는다) */
   name: string;
@@ -269,7 +271,7 @@ export type CastMember = {
   aliases: string[];
   /** 대화에 나오면 이 인물의 카드를 불러올 키워드 (이름·별명이 직접 나오지 않을 때) */
   keywords: string[];
-  /** 한 줄 역할. 명단에 늘 들어가고 프로필에도 보인다 */
+  /** 한 줄 역할. 명단에 늘 들어가고 공개 카드에 보인다 */
   role: string;
   /** 인물 설정 (외모·성격·배경·이 인물만 아는 사실) */
   profile: string;
@@ -313,7 +315,7 @@ export type CharacterModelConfig = {
  * 제작자 단축어 (lib/chat-commands.ts). 독자가 메시지 맨 앞에 /name을 붙여 보내면 그 답변에만 instruction을 특별 지시로 더한다.
  * description은 독자의 "/" 목록에 보이고, instruction은 독자에게 보내지 않는다.
  */
-export type CreatorCommand = { format?: ReplyFormat; id: string; name: string; description: string; instruction: string };
+export type CreatorCommand = { template?: string; format?: ReplyFormat; id: string; name: string; description: string; instruction: string };
 /**
  * 고정 상태창 항목 시작 값의 출처: 시작 설정(StartingScenario)의 날짜·시간에서 날짜 부분 · 시간 부분 · 장소.
  * 없으면 직접 입력(initial)이다. 2026-12 전에 저장한 항목에는 키가 없다.
@@ -429,6 +431,8 @@ export const characters = pgTable(
      * 비어 있으면 대표 이미지(비공개를 건너뛴 첫 이미지)를 쓴다. 대화방 얼굴은 표지와 상관없이 대표 이미지다 (lib/queries/characters.ts)
      */
     coverImage: text("cover_image").notNull().default(""),
+    /** 편집 전용 원본 주소와 조정값. 공개 화면은 images[0]·coverImage 결과만 읽는다. */
+    imageCrops: jsonb("image_crops").$type<import("@/lib/image-crop").ImageCrops>(),
     scenarios: jsonb("scenarios").$type<StartingScenario[]>().notNull().default([]),
     keywordBooks: jsonb("keyword_books").$type<KeywordBook[]>().notNull().default([]),
     /** 인물 카드 (메인 프롬프트와 따로 저장, 최대 CAST_MAX명) */

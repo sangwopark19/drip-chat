@@ -5,9 +5,21 @@ import { characterCoverUrl, publicText } from "@/lib/character-intro";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { chatPlainText } from "@/lib/chat-preview";
 
-export function publicGallery(character: { images: CharacterImage[]; coverImage?: string | null }) {
-  const visibleImages = publicImages(character.images).map(({ id, url, emotion, castId }) => ({ id, url, emotion, castId }));
-  const hiddenCount = character.images.length - visibleImages.length;
+export function profileImages(images: CharacterImage[], cast: CastMember[] = []) {
+  const publicList = publicImages(images);
+  const omitted = cast.filter(m => m.hideOnProfile);
+  const ids = new Set(omitted.map(m => m.id));
+  const faces = new Set(omitted.map(m => m.imageId).filter(Boolean));
+  // 숨긴 인물의 얼굴·분류·감정명은 자동으로 소개에 싣지 않는다. 명시적으로 지정한 표지는 별도다.
+  const excluded = new Set(images.filter(img => faces.has(img.id) || img.castId && ids.has(img.castId)).map(i => i.url));
+  const visibleImages = publicList
+    .filter(img => img === images[0] || !excluded.has(img.url))
+    .map(({ id, url, emotion, castId }) => ({ id, url, emotion, castId: castId && ids.has(castId) ? undefined : castId }));
+  return { visibleImages, hiddenCount: images.length - publicList.length };
+}
+
+export function publicGallery(character: { images: CharacterImage[]; coverImage?: string | null; cast?: CastMember[] }) {
+  const { visibleImages, hiddenCount } = profileImages(character.images, character.cast);
   // 목록 썸네일을 따로 넣었으면 갤러리 맨 앞에 둔다: 목록에서 누른 그림이 상세 첫 화면에도 그대로 보이게.
   const coverUrl = characterCoverUrl({ images: visibleImages, coverImage: character.images.some(i => i.hidden && i.url === character.coverImage) ? null : character.coverImage });
   const galleryImages = character.coverImage && coverUrl
@@ -17,8 +29,9 @@ export function publicGallery(character: { images: CharacterImage[]; coverImage?
   return { visibleImages, hiddenCount, galleryImages, coverUrl };
 }
 
-export function publicRoles(cast: CastMember[], name: string) {
-  return publicCast(cast).map((m) => ({ ...m, role: publicText(m.role, name) }));
+export function publicRoles(cast: CastMember[], name: string, visible: { id: string }[]) {
+  const ids = new Set(visible.map(i => i.id));
+  return publicCast(cast).map(({ imageId, ...m }) => ({ ...m, role: publicText(m.role, name), ...(imageId && ids.has(imageId) && { imageId }) }));
 }
 
 /** 시작 설정 카드의 요약: 날짜·장소와 첫 상황(없으면 첫 대사) 앞부분. 화면과 같은 규칙으로 이름 자리를 채우고 마크다운·태그를 걷어 낸다 */

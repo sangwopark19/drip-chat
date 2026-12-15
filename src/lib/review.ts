@@ -5,9 +5,10 @@ import { db } from "@/db";
 import { characterUpdates, characters, follows, user, worlds, type CharacterChatSettings, type CharacterDetails, type CharacterImage } from "@/db/schema";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage, type UsageScope } from "@/lib/ai/usage";
+import { compileCommand } from "@/lib/command-template";
 import { creatorCommands } from "@/lib/chat-commands";
 import { notify, type NotifyInput } from "@/lib/notifications";
-import { introMarkdown, type IntroDesign } from "@/lib/intro-design";
+import { introHtml, introMarkdown, type IntroDesign } from "@/lib/intro-design";
 import { sceneImages } from "@/lib/opening-scene";
 import { parseMarkdown, collectImages } from "@/lib/chat-markdown";
 import { characterCoverUrl } from "@/lib/character-intro";
@@ -109,7 +110,7 @@ export function reviewText(c: ReviewTarget) {
     .join("\n\n");
   // 제작자 단축어: 설명은 독자의 "/" 목록에 보이고, 지시는 그 답변의 특별 지시로 모델에 들어간다. 대화에 쓰이는 정리된 값으로 본다.
   const commands = creatorCommands(c.chatSettings)
-    .map((cmd, i) => [`#${i + 1} /${cmd.name}`, cmd.description && `description: ${cmd.description}`, `instruction: ${cmd.instruction}`].filter(Boolean).join("\n"))
+    .map((cmd, i) => [`#${i + 1} /${cmd.name}`, cmd.description && `description: ${cmd.description}`, `instruction: ${cmd.instruction}`, cmd.template && compileCommand(cmd.template).text].filter(Boolean).join("\n"))
     .join("\n\n");
   // 고정 상태창: 제목·항목 이름은 독자 화면에 고정해 보이고, 값 규칙은 답변마다 지시로 들어가며 시작 값은 첫 장면에 보인다.
   // 단축어 버튼 묶음 이름과 HTML 디자인에 쓴 글도 독자 화면에 보이므로 함께 본다(디자인은 화면이 그리는 글만, 태그는 뺀다).
@@ -129,7 +130,7 @@ export function reviewText(c: ReviewTarget) {
   // description은 저장 시 접힌 부분까지 전부 추출한 일반 글. 이미지 대체 글도 같은 공개 트리에서 읽는다.
   const introLabels = c.introDesign?.format === "markdown"
     ? collectImages(introMarkdown(c.introDesign.source, c.images ?? [])).map(i => i.alt).filter(Boolean)
-    : [];
+    : c.introDesign?.format === "html" ? introHtml(c.introDesign.source, c.images ?? []).labels : [];
   const visible = sceneImages(c.images ?? []);
   const sceneLabels = c.scenarios.flatMap(s => [s.situation, s.firstMessage])
     .flatMap(text => collectImages(parseMarkdown(text, { images: visible }))).map(i => i.alt).filter(Boolean);

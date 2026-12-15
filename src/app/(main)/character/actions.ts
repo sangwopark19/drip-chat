@@ -64,6 +64,7 @@ const REVISION_SQL = sql.raw(`'${REVISION_KEY}'`);
 const DRAFT_FILES = {
   images: sql<unknown>`${characterDrafts.data}->'images'`,
   cover: sql<unknown>`${characterDrafts.data}->'coverImage'`,
+  imageCrops: sql<unknown>`${characterDrafts.data}->'imageCrops'`,
 };
 
 const CONFLICT_MESSAGE = "다른 곳에서 먼저 수정됐어요\n새로고침 후 다시 시도해 주세요";
@@ -240,6 +241,7 @@ export async function saveCharacter(
     aiSummary: draft.aiSummary,
     tagline: publicAssetText(draft.tagline, draft.images),
     coverImage: draft.coverImage,
+    imageCrops: draft.imageCrops ?? null,
     systemTemplate: draft.systemTemplate,
     systemPrompt: draft.systemPrompt,
     details: storedDetails(draft.details, scenarios[0] ?? { date: "", location: "" }),

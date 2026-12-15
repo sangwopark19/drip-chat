@@ -57,6 +57,8 @@ export type StatusTemplateAttrs = {
   tab?: string;
   command?: string;
   open?: true;
+  /** 단축어 양식에서만 사용한다. */
+  repeat?: true;
   colSpan?: number;
   rowSpan?: number;
   /** meter·progress 숫자 속성 (값의 {{…}}는 그릴 때 숫자로 채운다) */
@@ -484,13 +486,13 @@ type Open = { tag: string; el: StatusTemplateElement | null; parent: Open | null
  * 모르는 것은 모두 버린다: 내용째 버리는 태그(script·svg …), 껍데기만 버리고 안의 글은 남기는 태그(a·font·form …).
  * 글자 수 한도를 넘는 몫은 읽지 않는다.
  */
-export function parseStatusTemplate(html: string): ParsedStatusTemplate {
+export function parseStatusTemplate(html: string, allowRepeat = false): ParsedStatusTemplate {
   const source = html.slice(0, STATUS_TEMPLATE_LIMITS.chars);
   const issues: StatusTemplateIssue[] = [];
   const seen = new Set<string>();
   const issue = (item: StatusTemplateIssue) => {
     const key = `${item.kind}:${"name" in item ? item.name : ""}`;
-    if (seen.has(key) || seen.size >= 40) return;
+    if (seen.has(key) || (item.kind !== "limit" && seen.size >= 40)) return;
     seen.add(key);
     issues.push(item);
   };
@@ -647,7 +649,7 @@ export function parseStatusTemplate(html: string): ParsedStatusTemplate {
     }
 
     const el: StatusTemplateElement = { t: drawnTag };
-    const cleaned = cleanAttrs(drawnTag, attrs, issue, (value) => pending.set(el, value));
+    const cleaned = cleanAttrs(drawnTag, attrs, issue, (value) => pending.set(el, value), allowRepeat);
     if (cleaned) el.a = cleaned;
 
     // 표 안에 바로 쓴 tr은 tbody로 감싼다 (브라우저 파서와 같은 모양).
@@ -682,7 +684,7 @@ export function parseStatusTemplate(html: string): ParsedStatusTemplate {
 }
 
 /** 태그마다 허용한 속성만 남긴다 */
-function cleanAttrs(tag: StatusTemplateTag, attrs: RawAttr[], issue: (item: StatusTemplateIssue) => void, motion: (value: string) => void): StatusTemplateAttrs | undefined {
+function cleanAttrs(tag: StatusTemplateTag, attrs: RawAttr[], issue: (item: StatusTemplateIssue) => void, motion: (value: string) => void, allowRepeat: boolean): StatusTemplateAttrs | undefined {
   const out: StatusTemplateAttrs = {};
   for (const [name, rawValue] of attrs) {
     const value = decodeEntities(rawValue);
@@ -697,6 +699,10 @@ function cleanAttrs(tag: StatusTemplateTag, attrs: RawAttr[], issue: (item: Stat
         break;
       case "aria-label":
         if (value.trim()) out.label = value.trim().slice(0, 200);
+        break;
+      case "data-repeat":
+        if (allowRepeat && tag === "div") out.repeat = true;
+        else issue({ kind: "attr", name });
         break;
       case "data-tab":
         if (value.trim()) out.tab = value.trim().slice(0, STATUS_TEMPLATE_LIMITS.tab);

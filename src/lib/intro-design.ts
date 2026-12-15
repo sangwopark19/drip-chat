@@ -1,52 +1,76 @@
 import type { Character, CharacterImage } from "@/db/schema";
 import { imageAssets, markdownText, parseMarkdown, type MdBlock, type ParseState } from "@/lib/chat-markdown";
 import { CHARACTER_DESCRIPTION_MAX } from "@/lib/config";
-import { parseStatusTemplate, templateIssueText, templateText, type StatusTemplateNode } from "@/lib/status-template";
+import { designHtml } from "@/lib/design-html";
+import { STATUS_TEMPLATE_LIMITS, templateText, type StatusTemplateNode, type StatusTemplateElement } from "@/lib/status-template";
 
 export type IntroDesign = NonNullable<Character["introDesign"]>;
 export type IntroFormat = "plain" | IntroDesign["format"];
 export const INTRO_IMAGES_MAX = 5;
-export const INTRO_HTML_MAX = 15_000;
-// 실제 이식 자료와 심사 결과를 확인하기 전에는 운영의 새 HTML 저장을 열지 않는다.
-export const INTRO_HTML_TRIAL = process.env.NODE_ENV !== "production";
+export const INTRO_HTML_MAX = STATUS_TEMPLATE_LIMITS.chars;
 export const introLimit = (format?: IntroFormat) => format === "html" ? INTRO_HTML_MAX : CHARACTER_DESCRIPTION_MAX;
-export type IntroContent = { format: "markdown"; blocks: MdBlock[] } | { format: "html"; nodes: StatusTemplateNode[] };
+export type IntroContent = { format: "markdown"; blocks: MdBlock[] } | { format: "html"; nodes: IntroNode[] };
 
-const COLORS = /^(?:#[a-f\d]{3}|#[a-f\d]{6}|[a-z]{3,20}|rgb\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*\))$/i;
-const SPACING = /^(?:0|(?:[1-9]|[1-3]\d|4[0-8])px)$/;
-const STYLES = new Map([
-  ["color", COLORS], ["background-color", COLORS], ["text-align", /^(left|center|right|start|end)$/],
-  ["display", /^(block|inline|inline-block|flex)$/], ["flex-direction", /^(row|column)$/],
-  ["flex-wrap", /^wrap$/], ["justify-content", /^(center|space-between|space-around|flex-start|flex-end)$/],
-  ["align-items", /^(center|stretch|flex-start|flex-end)$/], ["padding", SPACING], ["gap", SPACING],
-  ["border-radius", SPACING], ["margin-top", SPACING], ["margin-bottom", SPACING],
-]);
+export type IntroNode = string | (Omit<StatusTemplateElement, "c"> & { c?: IntroNode[]; asset?: { url: string; alt: string } });
+const INTRO_IMAGE_TOKEN = /img:(?:\[([^\]\n]{1,40})\]|([\p{L}\p{N}_-]{1,40}))/giu;
 
-/** 상태창 파서의 정리된 트리를 더 좁힌다. 속성은 명시적으로 다시 만들고 표·버튼 등은 글만 남긴다. */
-export function introHtml(source: string) {
-  const parsed = parseStatusTemplate(source.slice(0, INTRO_HTML_MAX));
-  const issues = new Set(parsed.issues.map(i => i.kind === "motion" ? "움직임과 style 태그는 제외해요" : templateIssueText(i)));
-  if (/<style\b/i.test(source)) issues.add("움직임과 style 태그는 제외해요");
-  const clean = (nodes: StatusTemplateNode[]): StatusTemplateNode[] => nodes.flatMap((node): StatusTemplateNode[] => {
-    if (typeof node === "string") return [node];
-    const children = clean(node.c ?? []);
-    if (!["div", "span", "br", "hr", "b", "strong", "i", "em", "u", "small", "details", "summary", "ul", "ol", "li"].includes(node.t)) {
-      issues.add("<" + node.t + "> 태그는 글만 남겨요");
-      return children;
-    }
-    for (const attr of Object.keys(node.a ?? {})) {
-      if (attr !== "style" && attr !== "open") issues.add(attr + " 속성은 제외해요");
-    }
-    const style = node.a?.style?.filter(([key, value]) => {
-      if (STYLES.get(key)?.test(value)) return true;
-      issues.add(key + " 스타일은 제외해요");
-      return false;
+// 여러 서식에 나눠 쓴 주소도 디코딩된 글 전체에서 위치를 찾고 해당 글자만 가린다.
+function redactHiddenUrls(nodes: StatusTemplateNode[], images: readonly CharacterImage[]) {
+  const hidden = images.filter(i => i.hidden && i.url);
+  if (!hidden.length) return;
+  let text = "";
+  function visit(list: StatusTemplateNode[], replace: (s: string) => string) {
+    list.forEach((node, i) => {
+      if (typeof node === "string") list[i] = replace(node);
+      else if (node.c) visit(node.c, replace);
     });
-    const open = node.t === "details" && node.a?.open;
-    return [{ t: node.t, a: { ...(style?.length ? { style } : {}), ...(open ? { open: true } : {}) }, c: children }];
+  }
+  visit(nodes, s => { text += s; return s; });
+  const mask = new Uint8Array(text.length);
+  for (const { url } of hidden) {
+    for (let i = text.indexOf(url); i >= 0; i = text.indexOf(url, i + url.length)) mask.fill(1, i, i + url.length);
+  }
+  let at = 0;
+  visit(nodes, s => s.replace(/[\s\S]/g, c => mask[at++] ? "" : c));
+}
+
+/** HTML도 주소 대신 공개 에셋 코드를 쓴다. 원문은 편집 전용이며, 공개 트리에는 사용한 그림만 남긴다. */
+export function introHtml(source: string, images: readonly CharacterImage[] = []) {
+  const parsed = designHtml(source);
+  redactHiddenUrls(parsed.nodes, images);
+  const codes = imageAssets(images).map(a => a.code.toLowerCase()).sort((a, b) => b.length - a.length);
+  const assets = new Map(introAssets(images).map(a => [a.code.toLowerCase(), a]));
+  const labels: string[] = [];
+  let missing = 0;
+  let overflow = false;
+  const expand = (nodes: StatusTemplateNode[]): IntroNode[] => nodes.flatMap((n): IntroNode[] => {
+    if (typeof n !== "string") return [{ ...n, c: expand(n.c ?? []) }];
+    const text = n;
+    const out: IntroNode[] = [];
+    let start = 0;
+    for (const match of text.matchAll(INTRO_IMAGE_TOKEN)) {
+      if (start < match.index) out.push(text.slice(start, match.index));
+      start = match.index + match[0].length;
+      const bare = match[2]?.toLowerCase();
+      const code = bare ? codes.find(c => bare.startsWith(c)) : match[1].trim().toLowerCase();
+      if (bare && code) start -= bare.length - code.length;
+      const asset = code && assets.get(code);
+      if (!asset) missing++;
+      else if (labels.length >= INTRO_IMAGES_MAX) overflow = true;
+      else {
+        const alt = publicAssetText(asset.alt, images);
+        labels.push(alt);
+        out.push({ t: "span", asset: { url: asset.url, alt } });
+      }
+    }
+    if (start < text.length) out.push(text.slice(start));
+    return out;
   });
-  const nodes = clean(parsed.nodes);
-  return { nodes, issues: [...issues], text: templateText(nodes) };
+  const nodes = expand(parsed.nodes);
+  const issues = [...parsed.issues];
+  if (missing) issues.push("표시할 수 없는 그림이 " + missing + "장 있어요. 에셋 코드와 공개 여부를 확인하세요.");
+  const error = parsed.error || (overflow ? "작품 소개에는 공개 에셋을 5장까지 넣을 수 있어요." : undefined);
+  return { nodes, issues, error, labels, text: templateText(nodes) };
 }
 
 export function publicImages(images: readonly CharacterImage[]) {
@@ -82,7 +106,7 @@ export function introMarkdown(source: string, images: readonly CharacterImage[],
 /** 상세 응답에는 서버가 다시 검사한 표시 트리만 전달한다. 원문·비공개 코드·전체 에셋은 넣지 않는다. */
 export function introContent(design: IntroDesign | null, images: readonly CharacterImage[]): IntroContent | undefined {
   if (!design) return;
-  if (design.format === "html") return { format: "html", nodes: introHtml(publicAssetText(design.source, images)).nodes };
+  if (design.format === "html") return { format: "html", nodes: introHtml(design.source, images).nodes };
   return { format: "markdown", blocks: introMarkdown(design.source, images) };
 }
 
@@ -92,6 +116,6 @@ export function storedIntroduction({ description, introFormat, images }: IntroIn
   const source = description.trim();
   if (!introFormat || introFormat === "plain") return { description: publicAssetText(source, images), introDesign: null };
   const introDesign = { format: introFormat, source };
-  const text = introFormat === "html" ? introHtml(source).text : markdownText(introMarkdown(source, images));
+  const text = introFormat === "html" ? introHtml(source, images).text : markdownText(introMarkdown(source, images));
   return { description: publicAssetText(text, images), introDesign };
 }

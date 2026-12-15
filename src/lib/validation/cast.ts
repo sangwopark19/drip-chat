@@ -27,6 +27,7 @@ export type CastDraftMember = {
   relations: string;
   imageId?: string;
   pinned?: boolean;
+  hideOnProfile?: boolean;
 };
 
 /** 문제가 난 입력칸. 긴 설정 세 칸(인물 설정·말투·관계와 호칭)의 합계 한도는 profile로 알린다 */
@@ -53,7 +54,8 @@ export function isEmptyCastMember(m: CastDraftMember, imageIds?: ReadonlySet<str
     !m.aliases.some((a) => a.trim()) &&
     !m.keywords.some((k) => k.trim()) &&
     !hasImage &&
-    !m.pinned
+    !m.pinned &&
+    !m.hideOnProfile
   );
 }
 

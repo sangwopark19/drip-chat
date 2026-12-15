@@ -22,7 +22,7 @@ import { CHARACTERS } from "../../../scripts/seed-data";
 const LORE = "도서관 3층 열람실은 밤 10시에 문을 닫는다.";
 
 it("문서형 단축어는 상태 태그를 유지하되 일반 대화와 소설의 서술·화자 규칙을 요구하지 않는다", () => {
-  for (const replyFormat of ["board", "messenger", "document"] as const) {
+  for (const replyFormat of ["board", "messenger", "document", "custom"] as const) {
     for (const storyMode of [false, true]) {
       const prompt = buildSystemPrompt({
         character: { ...character, systemTemplate: "roleplay" }, storyMode, replyFormat, adultLevel: null, replyChars: 1700,
