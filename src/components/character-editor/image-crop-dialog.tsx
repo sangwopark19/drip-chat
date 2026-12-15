@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Crop, RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { CENTER, cropRect, pan, type Frame, type ImageCrops } from "@/lib/image-crop";
+import { canCropUpload, CENTER, cropRect, pan, type Frame } from "@/lib/image-crop";
 import { isAnimatedImage } from "@/lib/image-compress";
 import type { TabProps } from "./types";
 import { uploadImage } from "./upload";
@@ -33,7 +33,7 @@ async function renderCrop(image: HTMLImageElement, frame: Frame) {
   return uploadImage(new File([blob], "crop." + blob.type.split("/")[1], { type: blob.type }));
 }
 
-type Props = Pick<TabProps, "draft" | "update"> & { target: keyof ImageCrops };
+type Props = Pick<TabProps, "draft" | "update"> & { target: "main" | "cover" };
 
 export function CropButton({ draft, update, target }: Props) {
   const [open, setOpen] = useState(false);
@@ -44,6 +44,7 @@ export function CropButton({ draft, update, target }: Props) {
   // 썸네일이 없다면 대표 이미지의 원본으로 별도 표지를 만들 수 있다.
   const source = crop?.source || url || draft.imageCrops?.main?.source || draft.images[0]?.url;
   if (!source) return null;
+  if (!canCropUpload(source)) return url ? <p className="text-xs leading-relaxed text-muted-foreground">위치 조정은 기기에서 올린 정지 그림에만 쓸 수 있어요.</p> : null;
   const blocked = draft.images.some(i => i.hidden && (i.url === source || i.url === url));
   return (
     <>
@@ -59,7 +60,7 @@ export function CropButton({ draft, update, target }: Props) {
               if (frame) imageCrops[target] = { source, url: result, ...frame };
               else delete imageCrops[target];
               return {
-                imageCrops: imageCrops.main || imageCrops.cover ? imageCrops : undefined,
+                imageCrops: imageCrops.main || imageCrops.cover || imageCrops.assets?.length ? imageCrops : undefined,
                 ...(main ? { images: d.images.map((img, index) => index === 0 ? { ...img, url: result } : img) } : { coverImage: result }),
               };
             });

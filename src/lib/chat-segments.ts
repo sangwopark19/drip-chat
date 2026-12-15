@@ -45,6 +45,8 @@ export type SlotSegment = { type: "slot" };
 export type ChatSegment = NarrationSegment | DialogueSegment | BlockSegment | ImageSegment | SlotSegment;
 
 export type SegmentOptions = {
+  /** 표·인용 안에서 말풍선 대신 쓸 공개용 이름 */
+  blockSpeaker?: (speaker: string) => string;
   /** 본문 이미지 설정 (MessageBody와 같음). 없으면 이미지 문법을 글자 그대로 둔다 */
   images?: BodyImages;
   /** 이 위치(본문 글자 인덱스)에 장면 이미지 자리 조각을 넣는다 (MessageBody slot과 같은 규칙) */
@@ -102,7 +104,7 @@ export function segmentReply(body: string, opts: SegmentOptions = {}): ChatSegme
         line?.newline();
       } else {
         line?.interrupt();
-        out.push({ type: "block", block: line ? namedBlock(block) : block });
+        out.push({ type: "block", block: line ? namedBlock(block, opts.blockSpeaker) : block });
       }
     }
     line?.newline();
@@ -295,10 +297,10 @@ function withoutMarks(node: MdInline): MdInline {
  * 표·목록·인용·제목 안의 화자 표시는 `이름: ` 으로 바꾼다 (말풍선으로 나누지 않는 블록이라 누가 한 말인지 글로 남긴다).
  * 파서가 대사를 따로 노드로 떼므로 줄 단위가 아니라 표시 자리마다 바꾼다.
  */
-function namedBlock(block: MdBlock): MdBlock {
+function namedBlock(block: MdBlock, label?: SegmentOptions["blockSpeaker"]): MdBlock {
   const named = (text: string) =>
     splitSpeakerMarks(text)
-      .map((t) => (typeof t === "string" ? t : `${t.speaker}: `))
+      .map((t) => (typeof t === "string" ? t : `${label?.(t.speaker) ?? t.speaker}: `))
       .join("");
   const inline = (nodes: MdInline[]): MdInline[] =>
     nodes.map((n) =>
@@ -313,7 +315,9 @@ function namedBlock(block: MdBlock): MdBlock {
     case "heading":
       return { ...block, children: inline(block.children) };
     case "quote":
-      return { ...block, children: block.children.map(namedBlock) };
+      return { ...block, children: block.children.map(child => namedBlock(child, label)) };
+    case "list":
+      return { ...block, items: block.items.map(inline) };
     case "table":
       return { ...block, head: block.head.map(inline), rows: block.rows.map((row) => row.map(inline)) };
     default:

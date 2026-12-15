@@ -25,7 +25,7 @@ export function IntroField({ draft, problems, update }: TabProps) {
   const field = useRef<HTMLTextAreaElement>(null);
   const insertRef = useRef<((code: string) => void) | null>(null);
   const [richMode, setRichMode] = useState(false);
-  const [backup, setBackup] = useState<{ description: string; introFormat: IntroFormat }>();
+  const [backup, setBackup] = useState<{ description: string; introFormat: IntroFormat; converted: string }>();
   const [view, setView] = useState<"모바일" | "PC" | null>(null);
   const [pick, setPick] = useState(false);
   const { description: source, introFormat: format, images } = draft;
@@ -39,17 +39,32 @@ export function IntroField({ draft, problems, update }: TabProps) {
   const imageCount = html?.labels.length ?? counts.images;
 
   function switchMode(mode: IntroFormat | "rich") {
-    if (mode === "rich") {
-      if (rich) return;
-      const text = format === "html" ? source : escapedText(source);
-      const parsed = designHtml(text);
-      if (text.length > introLimit("html") || parsed.error) return;
-      if (parsed.issues.length && !window.confirm("꾸미기에서 글을 수정하면 지원하지 않는 서식은 빠져요. 계속할까요?")) return;
-      setBackup({ description: source, introFormat: format });
-      update({ description: text, introFormat: "html" });
-    } else {
-      update({ introFormat: mode });
+    const target = mode === "rich" ? "html" : mode;
+    if (mode === (rich ? "rich" : format)) return;
+    const previous = backup?.introFormat === target && backup.converted === source ? backup : null;
+    let next = previous?.description ?? source;
+    if (!previous && mode === "rich" && format !== "html") next = escapedText(source);
+    if (!previous && target !== "html" && html && /<[^>]+>|&(?:#|\w)/.test(source)) {
+      // 서식을 벗길 때도 그림 코드는 남긴다. 입력 한도를 넘으면 잘라내지 않고 편집기에서 알린다.
+      const plain = designHtml(source).text;
+      if (html.error || !plain && source.trim()) {
+        window.alert("원문을 보존하려면 먼저 HTML에서 지원하지 않는 부분을 확인해 주세요.");
+        return;
+      }
+      if (!window.confirm("서식을 빼고 글과 그림 코드만 옮길까요? 저장 전 이 화면에서 원문을 복원할 수 있어요.\n\n" + plain.slice(0, 160))) return;
+      next = plain;
     }
+    if (mode === "rich") {
+      const parsed = designHtml(next);
+      if (next.length > introLimit("html") || parsed.error) {
+        window.alert(parsed.error || "HTML로 바꾸면 30,000자가 넘어요. 먼저 원문을 줄여 주세요.");
+        return;
+      }
+      if (parsed.issues.length && !window.confirm("꾸미기에서 글을 수정하면 지원하지 않는 서식은 빠져요. 계속할까요?")) return;
+    }
+    if (previous) setBackup(undefined);
+    else if (next !== source || (mode === "rich" && !backup)) setBackup({ description: source, introFormat: format, converted: next });
+    update({ description: next, introFormat: target });
     setRichMode(mode === "rich");
   }
 
@@ -84,11 +99,11 @@ export function IntroField({ draft, problems, update }: TabProps) {
       </div>
       {backup && backup.description !== source && (
         <Button type="button" size="sm" className="self-start" variant="ghost" onClick={() => {
-          if (!window.confirm("꾸미기 전 원문으로 되돌릴까요? 이후에 쓴 내용은 사라져요.")) return;
-          update(backup);
+          if (!window.confirm("변환 전 원문으로 되돌릴까요? 이후에 쓴 내용은 사라져요.")) return;
+          update({ description: backup.description, introFormat: backup.introFormat });
           setBackup(undefined);
           setRichMode(false);
-        }}>꾸미기 전 원문 복원</Button>
+        }}>변환 전 원문 복원</Button>
       )}
       {format !== "plain" && (
         <>
@@ -130,7 +145,7 @@ export function IntroField({ draft, problems, update }: TabProps) {
           </Dialog>
         </>
       )}
-      {rich ? <RichIntro source={source} change={description => update({ description })} invalid={invalid || !!html?.error} insertRef={insertRef} /> :
+      {rich ? <RichIntro assets={assets} source={source} change={description => update({ description })} invalid={invalid || !!html?.error} insertRef={insertRef} /> :
       <InputBox count={source.length} max={limit} invalid={invalid || !!counts.overflow}>
         <BoxedTextarea id="character-description" ref={field} value={source} onChange={e => update({ description: e.target.value })}
           placeholder="독자가 만날 인물과 이야기를 소개해 주세요" aria-invalid={invalid || !!counts.overflow || undefined}
@@ -154,7 +169,7 @@ export function IntroField({ draft, problems, update }: TabProps) {
                 <DialogDescription>공개 화면에 표시할 내용이에요. 좁은 화면에서는 옆으로 밀어 확인하세요.</DialogDescription>
               </DialogHeader>
               <div className="min-w-0 overflow-x-auto">
-                <div className="mx-auto rounded-xl border p-4 text-[15px] leading-relaxed" style={{ width: view === "PC" ? 680 : 350 }}>
+                <div className="mx-auto rounded-xl border p-4 text-[15px] leading-relaxed" style={{ width: view === "PC" ? 680 : "min(100%, 350px)" }}>
                   <IntroBody name={draft.name.trim() || "미입력"} content={{ format: "html", nodes: html.nodes }} />
                 </div>
               </div>

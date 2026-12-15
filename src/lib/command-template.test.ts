@@ -58,6 +58,9 @@ it("중단·양식 오류·반복 한도 초과는 원문 문서로 보존한다
   const images = bodyImageOptions(["제목", "본문", "댓글"].map(code => ({
     hidden: true, id: code, code, emotion: code, url: "/files/" + code + ".webp",
   })), [], { imagesEnabled: true, multiImage: false });
+  for (const mode of [commandLayout({ format: "custom", template: repeat }), commandLayout({ format: "messenger" })]) {
+    assert.deepEqual([...displayedReplyAssets(mode, "윤: 메시지\nimg:본문", images)], ["본문"]);
+  }
   const body = "# img:[제목]\nimg:[본문]\n## 댓글\n윤: img:[댓글]";
   assert.deepEqual([...displayedReplyAssets(layout, body, images, "face")], ["본문"]);
   assert.deepEqual([...displayedReplyAssets({ ...layout, incomplete: true }, body, images, "face")], ["제목"]);

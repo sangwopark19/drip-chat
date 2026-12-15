@@ -12,24 +12,49 @@ export const introLimit = (format?: IntroFormat) => format === "html" ? INTRO_HT
 export type IntroContent = { format: "markdown"; blocks: MdBlock[] } | { format: "html"; nodes: IntroNode[] };
 
 export type IntroNode = string | (Omit<StatusTemplateElement, "c"> & { c?: IntroNode[]; asset?: { url: string; alt: string } });
-export const INTRO_IMAGE_TOKEN = /img:\[([^\]\n]{1,40})\]/gi;
+const INTRO_IMAGE_TOKEN = /img:(?:\[([^\]\n]{1,40})\]|([\p{L}\p{N}_-]{1,40}))/giu;
+
+// 여러 서식에 나눠 쓴 주소도 디코딩된 글 전체에서 위치를 찾고 해당 글자만 가린다.
+function redactHiddenUrls(nodes: StatusTemplateNode[], images: readonly CharacterImage[]) {
+  const hidden = images.filter(i => i.hidden && i.url);
+  if (!hidden.length) return;
+  let text = "";
+  function visit(list: StatusTemplateNode[], replace: (s: string) => string) {
+    list.forEach((node, i) => {
+      if (typeof node === "string") list[i] = replace(node);
+      else if (node.c) visit(node.c, replace);
+    });
+  }
+  visit(nodes, s => { text += s; return s; });
+  const mask = new Uint8Array(text.length);
+  for (const { url } of hidden) {
+    for (let i = text.indexOf(url); i >= 0; i = text.indexOf(url, i + url.length)) mask.fill(1, i, i + url.length);
+  }
+  let at = 0;
+  visit(nodes, s => s.replace(/[\s\S]/g, c => mask[at++] ? "" : c));
+}
 
 /** HTML도 주소 대신 공개 에셋 코드를 쓴다. 원문은 편집 전용이며, 공개 트리에는 사용한 그림만 남긴다. */
 export function introHtml(source: string, images: readonly CharacterImage[] = []) {
   const parsed = designHtml(source);
+  redactHiddenUrls(parsed.nodes, images);
+  const codes = imageAssets(images).map(a => a.code.toLowerCase()).sort((a, b) => b.length - a.length);
   const assets = new Map(introAssets(images).map(a => [a.code.toLowerCase(), a]));
   const labels: string[] = [];
   let missing = 0;
   let overflow = false;
   const expand = (nodes: StatusTemplateNode[]): IntroNode[] => nodes.flatMap((n): IntroNode[] => {
     if (typeof n !== "string") return [{ ...n, c: expand(n.c ?? []) }];
-    const text = publicAssetText(n, images);
+    const text = n;
     const out: IntroNode[] = [];
     let start = 0;
     for (const match of text.matchAll(INTRO_IMAGE_TOKEN)) {
       if (start < match.index) out.push(text.slice(start, match.index));
       start = match.index + match[0].length;
-      const asset = assets.get(match[1].toLowerCase());
+      const bare = match[2]?.toLowerCase();
+      const code = bare ? codes.find(c => bare.startsWith(c)) : match[1].trim().toLowerCase();
+      if (bare && code) start -= bare.length - code.length;
+      const asset = code && assets.get(code);
       if (!asset) missing++;
       else if (labels.length >= INTRO_IMAGES_MAX) overflow = true;
       else {

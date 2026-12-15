@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { AlignCenter, Bold, FoldVertical, Italic, Square, Underline } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { designClass } from "@/components/character/design-view";
+import type { ImageAsset } from "@/lib/chat-markdown";
 import { designHtml } from "@/lib/design-html";
 import { INTRO_HTML_MAX } from "@/lib/intro-design";
 import type { StatusTemplateNode } from "@/lib/status-template";
@@ -15,15 +16,30 @@ export function escapedText(text: string) {
 }
 
 // 클립보드·저장 원문을 브라우저에 그대로 파싱시키지 않는다. 허용한 요소로만 편집 DOM을 만든다.
-function fragment(nodes: StatusTemplateNode[]): DocumentFragment {
+function picture(asset: ImageAsset) {
+  const img = document.createElement("img");
+  img.dataset.introCode = asset.code;
+  img.alt = asset.alt;
+  img.src = asset.url;
+  img.draggable = false;
+  img.className = "my-2 max-w-full rounded-lg";
+  return img;
+}
+
+function fragment(nodes: StatusTemplateNode[], assets: ImageAsset[] = []): DocumentFragment {
   const part = document.createDocumentFragment();
   for (const n of nodes) {
-    if (typeof n === "string") part.append(n);
-    else {
+    if (typeof n === "string") {
+      for (const item of n.split(/(img:\[[^\]\n]{1,40}\])/gi)) {
+        const code = /^img:\[(.+)\]$/i.exec(item)?.[1]?.toLowerCase();
+        const asset = code && assets.find(a => a.code.toLowerCase() === code);
+        if (item) part.append(asset ? picture(asset) : item);
+      }
+    } else {
       const el = document.createElement(n.t);
       for (const [prop, value] of n.a?.style ?? []) el.style.setProperty(prop, value);
       if (n.a?.open) el.setAttribute("open", "");
-      if (n.c) el.append(fragment(n.c));
+      if (n.c) el.append(fragment(n.c, assets));
       part.append(el);
     }
   }
@@ -39,7 +55,8 @@ const marks = [
   { name: "접기", tag: "details", icon: FoldVertical },
 ];
 
-export function RichIntro({ source, change, invalid, insertRef }: {
+export function RichIntro({ assets, source, change, invalid, insertRef }: {
+  assets: ImageAsset[];
   source: string; change: (s: string) => void; invalid: boolean;
   insertRef: React.RefObject<((code: string) => void) | null>;
 }) {
@@ -53,10 +70,10 @@ export function RichIntro({ source, change, invalid, insertRef }: {
   // 본인이 친 글을 매번 덮어쓰면 한글 조합·선택·실행 취소가 깨진다.
   useLayoutEffect(() => {
     if (!field.current || written.current === source) return;
-    field.current.replaceChildren(fragment(designHtml(source).nodes));
+    field.current.replaceChildren(fragment(designHtml(source).nodes, assets));
     selection.current = null;
     written.current = source;
-  }, [source]);
+  }, [source, assets]);
 
   function remember() {
     const s = window.getSelection();
@@ -66,7 +83,12 @@ export function RichIntro({ source, change, invalid, insertRef }: {
   }
 
   function sync() {
-    const value = field.current!.innerHTML;
+    const root = field.current!;
+    const copy = root.querySelector("img") ? root.cloneNode(true) as HTMLDivElement : root;
+    for (const image of copy.querySelectorAll("img")) {
+      image.replaceWith(image.dataset.introCode ? "img:[" + image.dataset.introCode + "]" : "");
+    }
+    const value = copy.innerHTML;
     written.current = value;
     change(value);
     remember();
@@ -93,7 +115,10 @@ export function RichIntro({ source, change, invalid, insertRef }: {
   }
 
   useLayoutEffect(() => {
-    insertRef.current = (code) => insert(() => document.createTextNode("img:[" + code + "]"), true);
+    insertRef.current = code => {
+      const asset = assets.find(a => a.code === code);
+      if (asset) insert(() => picture(asset));
+    };
     return () => { insertRef.current = null; };
   });
 

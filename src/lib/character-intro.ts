@@ -46,7 +46,7 @@ export function splitIntroduction<T extends { info?: string }>(c: { description:
 
 /** 목록 카드에 보일 소개 한 줄: 한 줄 소개가 있으면 그것, 없으면 작품 소개 (이름 자리는 publicText로 채운다) */
 export function cardBlurb(c: { name: string; description: string; tagline?: string | null; details?: { info?: string } }) {
-  return publicText(c.tagline?.trim() || publicIntroText(c), c.name);
+  return publicText(c.tagline?.trim() || publicIntroText(c), c.name).slice(0, 320);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { compileCommand, templateValues, type CommandTemplate } from "./command-template";
+import { compileCommand, messageRow, templateValues, type CommandTemplate } from "./command-template";
 import { collectImages, markdownText, parseMarkdown, shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
 
 export const REPLY_FORMATS = ["chat", "document", "board", "messenger", "custom"] as const;
@@ -61,9 +61,9 @@ export function documentParts(layout: ReplyLayout, body: string, images: BodyIma
     }
   }
   if (!layout.incomplete && layout.format === "messenger") {
-    const rows = body.split(/\r?\n/).filter((s) => s.trim()).map((line) => /^([^:：|>`]{1,40})[:：]\s*(\S.*)$/.exec(line));
-    if (rows.length && rows.every((r) => r && r[1].trim())) {
-      return { format: "messenger" as const, rows: rows.map((r) => ({ name: r![1], blocks: parse(r![2]) })) };
+    const rows = body.split(/\r?\n/).filter((s) => s.trim()).map(messageRow);
+    if (rows.length && rows.every(r => r !== undefined)) {
+      return { format: "messenger" as const, rows: rows.map(r => ({ name: r.name, blocks: parse(r.content) })) };
     }
   }
   if (!layout.incomplete && layout.format === "board") {

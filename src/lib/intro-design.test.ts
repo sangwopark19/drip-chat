@@ -93,14 +93,14 @@ it("이미지 코드와 이어진 소개 문장을 보존하고 숨김 코드의
 });
 
 it("3만 자 원문·접기·공개 그림을 복원하고, 관리자·독자 응답용 글에 비공개 코드와 원문을 남기지 않는다", () => {
-  const prefix = '<div style="border:1px solid #aabbcc;background:#ffeedd;display:flex;position:fixed">소개img:[rain]img:[rain2]&#47;files/secret.png</div>';
+  const prefix = '<div style="border:1px solid #aabbcc;background:#ffeedd;display:flex;position:fixed">소개img:[rain]img:[rain2]img:rain2다음&#47;files/secret.png<span>/files/</span>secret.png</div>';
   const last = "<details><summary>후기</summary>마지막 문장</details>";
   const description = prefix.padEnd(30000 - last.length, "가") + last;
   const input = { ...draft, description, introFormat: "html" as const };
   const checked = checkDraft(input, { publish: false });
   assert.ok(checked.ok);
   const stored = storedIntroduction(checked.data);
-  assert.match(stored.description, /마지막 문장$/);
+  assert.match(stored.description, /소개다음[\s\S]*마지막 문장$/);
   assert.equal(draftFromCharacter({ ...input, ...stored, scenarios: [] }).description, description);
   const content = introContent(stored.introDesign, images);
   assert.deepEqual(content, publicPreviewData(input, "독자").intro);

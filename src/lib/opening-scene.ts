@@ -3,7 +3,8 @@ import { chatSpeakers, findCastMember, openingCast, resolveCastSpeaker, type Res
 import { fillOpening, fillPlaceholders } from "./chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, parseMarkdown, type BodyImages, type ParseState } from "./chat-markdown";
 import { segmentReply, type ChatSegment } from "./chat-segments";
-import { publicAssetText, publicBodyAssets, publicImages } from "./intro-design";
+import { profileImages } from "./public-character";
+import { publicAssetText, publicBodyAssets } from "./intro-design";
 
 export function sceneImages(images: readonly CharacterImage[]): BodyImages {
   return { ...publicBodyAssets(images), max: MULTI_IMAGE_MAX, codesOnly: true };
@@ -39,22 +40,25 @@ export function publicScene(
   images: CharacterImage[],
 ) {
   const scenario = publicScenario(raw, images);
-  const visible = publicImages(images);
+  const { visibleImages: visible } = profileImages(images, cast);
   const bodyImages = sceneImages(images);
-  const main: ResolvedSpeaker = { name: names.char, imageUrl: visible.includes(images[0]) ? images[0].url : undefined };
+  const main: ResolvedSpeaker = { name: names.char, imageUrl: visible.find(i => i.id === images[0]?.id)?.url };
   const { speakers, resolveOpening } = chatSpeakers(names.char, names.user, cast, visible);
   const faces = new Map<string, { name: string; imageUrl?: string; player?: boolean }>();
   const first = openingCast(scenario, cast).speaker;
   // 전체 명단으로 별명·화자 표시를 인식한 뒤 공개용 이름만 남긴다. 본문 문장은 바꾸지 않는다.
   const unnamed: ResolvedSpeaker = { name: "등장인물" };
+  const publicSpeaker = (speaker: string) => {
+    const resolved = resolveOpening(speaker) ?? main;
+    return !resolved.player && findCastMember(cast, resolved.name)?.hideOnProfile ? unnamed : resolved;
+  };
   const fill = (text: string) => fillPlaceholders(text, names);
 
   function read(text: string, source: "situation" | "opening"): ChatSegment[] {
-    const parts = segmentReply(fillOpening(text.trim(), names), { source, speakers, images: bodyImages }) ?? [];
+    const parts = segmentReply(fillOpening(text.trim(), names), { source, speakers, images: bodyImages, blockSpeaker: name => publicSpeaker(name).name }) ?? [];
     return parts.map((part) => {
       if (part.type !== "dialogue" || !part.speaker) return part;
-      const resolved = resolveOpening(part.speaker) ?? main;
-      const { name, imageUrl, player } = !resolved.player && findCastMember(cast, resolved.name)?.hideOnProfile ? unnamed : resolved;
+      const { name, imageUrl, player } = publicSpeaker(part.speaker);
       faces.set(name, { name, imageUrl, player });
       return { ...part, speaker: name };
     });

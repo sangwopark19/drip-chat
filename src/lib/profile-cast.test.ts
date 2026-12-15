@@ -12,7 +12,7 @@ it("인물 공개 여부는 소개에만 적용한다. 첫 장면의 자동 화�
   draft.cast = [{ ...member, hideOnProfile: true }];
   draft.images = [{ id: "main", url: "/files/main", emotion: "기본" }, { id: "face", url: "/files/spoiler", emotion: "비밀" },
     { id: "pose", url: "/files/pose", emotion: "비밀", castId: "npc" }];
-  draft.scenarios[0] = { ...draft.scenarios[0], situation: '@부장@ "어서 와."', firstSpeakerId: "npc", firstMessage: '"여기야."' };
+  draft.scenarios[0] = { ...draft.scenarios[0], situation: '@부장@ "어서 와."\n> @부장@ "이쪽이야"\n## @도연@ "안녕"', firstSpeakerId: "npc", firstMessage: '"여기야."' };
   const saved = checkDraft(draft, { publish: false });
   assert.ok(saved.ok);
   const cast = storedCast(saved.data.cast, draft.images);
@@ -25,6 +25,11 @@ it("인물 공개 여부는 소개에만 적용한다. 첫 장면의 자동 화�
     assert.doesNotMatch(JSON.stringify(preview), /도연|부장|경비원|과거|비밀|spoiler|pose|npc/);
     assert.match(JSON.stringify(preview), /어서 와/);
   }
+  draft.cast.push({ ...member, id: "guest", name: "서윤", aliases: [], role: "친구" });
+  draft.scenarios[0].firstSpeakerId = "guest";
+  const shared = publicPreviewData(draft, "나");
+  assert.equal(shared.scenes[0].scene.first.imageUrl, undefined);
+  assert.equal(shared.cast[0].imageId, undefined);
   draft.description = "도연과 만난다";
   assert.match(publicPreviewData(draft, "나").card.description, /도연/);
 });

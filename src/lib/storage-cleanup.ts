@@ -117,8 +117,10 @@ export async function usedKeys(keys: string[]): Promise<Set<string>> {
   const draftCover = sql<string>`${characterDrafts.data}->>'coverImage'`;
 
   const draftCrops = sql`${characterDrafts.data}->'imageCrops'`;
-  const cropMatch = (field: SQLWrapper) => or(...["main", "cover"].map(key =>
-    inArray(sql<string>`${field}->${key}::text->>'source'`, urls)));
+  const cropMatch = (field: SQLWrapper) => or(
+    ...["main", "cover"].map(key => inArray(sql<string>`${field}->${key}::text->>'source'`, urls)),
+    containsAny(sql`${field}->'assets'`, urls.map(source => ({ source }))),
+  );
   const eventImage = sql<string>`${siteEvents.data} #>> '{image,src}'`;
   const revisionImage = sql<string>`${siteEventRevisions.data} #>> '{image,src}'`;
   const [profiles, characterRows, coverRows, postRows, generated, drafts, draftCovers, eventRows, revisionRows, bannerRows, crops, savedCrops] = await Promise.all([

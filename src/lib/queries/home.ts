@@ -21,6 +21,7 @@ import {
   pairingPreferenceOrder,
   pairingPreferenceWhere,
   rankCharacters,
+  publicDescription,
   type CharacterCardData,
 } from "@/lib/queries/characters";
 import type { CurrentUser } from "@/lib/session";
@@ -301,16 +302,19 @@ export async function withOpeningLines(cards: CharacterCardData[]): Promise<Quot
   const rows = await db
     .select({
       id: characters.id,
+      description: publicDescription,
       firstMessage: sql<string | null>`left(${characters.scenarios}->0->>'firstMessage', ${FIRST_MESSAGE_HEAD})`,
       hiddenUrls: sql<string[]>`array(select img->>'url' from jsonb_array_elements(${characters.images}) img
         where img->>'hidden' = 'true')`,
     })
     .from(characters)
     .where(inArray(characters.id, missing));
-  const firstMessages = new Map(rows.map((r) => [
-    r.id, publicAssetText(r.firstMessage ?? "", r.hiddenUrls.map(url => ({ url, hidden: true }))),
-  ]));
-  return quoted.map((c) => (c.quote ? c : { ...c, quote: openingLine({ ...c, firstMessage: firstMessages.get(c.id) }) }));
+  // 목록에는 짧은 소개만 보낸다. 뒤쪽 인용문이 있으면 상세와 같은 대사를 고른다.
+  const full = new Map(rows.map(r => [r.id, {
+    description: r.description,
+    firstMessage: publicAssetText(r.firstMessage ?? "", r.hiddenUrls.map(url => ({ url, hidden: true }))),
+  }]));
+  return quoted.map(c => c.quote ? c : { ...c, quote: openingLine({ ...c, ...full.get(c.id) }) });
 }
 
 /** 채팅 목록 빈 화면에서 첫 대화로 권하는 캐릭터 수 */

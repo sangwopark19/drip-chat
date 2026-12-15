@@ -67,6 +67,13 @@ export function templateInstruction(plan: CommandTemplate) {
   ].filter(Boolean).join(" ");
 }
 
+/** 이미지 코드 한 줄은 발신자가 아니다. 행으로 읽을 수 없으면 문서 파서가 원문을 처리한다. */
+export function messageRow(line: string) {
+  if (/^\s*img:/i.test(line)) return;
+  const match = /^([^:：|\x60>]{1,40})[:：]\s*(\S.*)$/.exec(line);
+  if (match?.[1].trim()) return { name: match[1].trim(), content: match[2] };
+}
+
 /** 제목·본문·반복 영역을 전부 읽을 수 없으면 호출자가 원문 전체를 문서로 보여 준다. */
 export function templateValues(plan: CommandTemplate, source: string) {
   const lines = source.trim().split(/\r?\n/);
@@ -80,9 +87,9 @@ export function templateValues(plan: CommandTemplate, source: string) {
   if (plan.repeat) {
     for (const line of lines.slice(plan.body ? split + 1 : 0)) {
       if (!line.trim()) continue;
-      const match = /^([^:：|\x60>]{1,40})[:：]\s*(\S.*)$/.exec(line);
-      if (!match || !match[1].trim()) return;
-      rows.push({ name: match[1].trim(), content: match[2] });
+      const row = messageRow(line);
+      if (!row) return;
+      rows.push(row);
     }
     if (!rows.length || rows.length > 50 || rows.length * plan.rowSize > 2000) return;
   }

@@ -1,4 +1,5 @@
 import { PERSONA_DESCRIPTION_MAX, PERSONA_NAME_MAX } from "@/components/me/limits";
+import { canCropUpload } from "@/lib/image-crop";
 import { COMMAND_TEMPLATE_MAX, COMMAND_TEMPLATES_TOTAL, compileCommand } from "@/lib/command-template";
 import { REPLY_FORMATS } from "@/lib/reply-layout";
 import { nanoid } from "nanoid";
@@ -352,7 +353,7 @@ export const characterDraftSchema = z
       .default(""),
     /** 목록 표지(썸네일) 주소 (선택). 비우면 대표 이미지가 표지가 된다. 2026-12 전 초안에는 없다 */
     coverImage: z.union([z.literal(""), imageUrl]).default(""),
-    imageCrops: z.object({ main: cropSchema.optional(), cover: cropSchema.optional() }).optional(),
+    imageCrops: z.object({ main: cropSchema.optional(), cover: cropSchema.optional(), assets: z.array(cropSchema).max(CHARACTER_IMAGES_MAX).optional() }).optional(),
     systemTemplate: z.enum(SYSTEM_TEMPLATES).default(DEFAULT_SYSTEM_TEMPLATE),
     /** 캐릭터 상세 프롬프트 (글자 수 한도는 아래 superRefine) */
     systemPrompt: z.string().trim(),
@@ -393,8 +394,15 @@ export const characterDraftSchema = z
       const crop = draft.imageCrops?.[key];
       if (!crop) continue;
       const url = key === "main" ? draft.images[0]?.url : draft.coverImage;
-      if (crop.url !== url || draft.images.some(i => i.hidden && (i.url === crop.source || i.url === crop.url))) {
+      if (!canCropUpload(crop.source) || !canCropUpload(crop.url) || crop.url !== url || draft.images.some(i => i.hidden && (i.url === crop.source || i.url === crop.url))) {
         ctx.addIssue({ code: "custom", path: [key === "main" ? "images" : "coverImage"], message: "조정한 그림이나 원본이 비공개이거나 교체됐어요. 이미지를 다시 골라 주세요." });
+      }
+    }
+    for (const crop of draft.imageCrops?.assets ?? []) {
+      const asset = draft.images.find(i => i.url === crop.url);
+      if (!asset || !canCropUpload(crop.source) || !canCropUpload(crop.url) ||
+          (!asset.hidden && draft.images.some(i => i.hidden && i.url === crop.source))) {
+        ctx.addIssue({ code: "custom", path: ["images"], message: "조정한 에셋과 원본의 공개 설정을 확인해 주세요." });
       }
     }
     if (draft.coverImage && draft.images.some((i) => i.hidden && i.url === draft.coverImage)) {
