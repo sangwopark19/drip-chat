@@ -266,6 +266,33 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 - Workspace 설정 화면의 「Cloudflare에 로그인」(자동 DNS 설정)은 브라우저에 Google 계정이 여럿 로그인돼 있으면 돌아오는 주소(`www.google.com/a/autodns/registrar`)에서 401로 끝납니다. 「다른 인증 옵션」 → 도메인 호스트 「기타」를 고르면 나오는 레코드를 직접 넣고 「확인」을 누릅니다.
 - 확인: `dig +short MX areun.ai`, `dig +short TXT areun.ai`, `dig +short TXT google._domainkey.areun.ai`, `dig +short TXT _dmarc.areun.ai`
 
+## 운영자 테스트 크라운 지급과 2026년 12월 5일 잔여분 정정
+
+테스트에는 관리자 사용자 상세 또는 일괄 지급에서 **개발용**을 선택한다. 실결제 누락·정정 건은 대상별 결제 내역과 수량을 대조하고 유료 지급 확인창에서 확인한다. 테스트 사유의 유료 지급은 서버에서도 거절한다.
+
+아래 정정은 배포·자동 마이그레이션과 별개다. **운영 실행과 되돌리기는 각각 명시 승인 후** 진행한다. 원지급 5,000개 중 사용한 1,640개와 이미 적립한 213플로린은 유지한다. KPN 카드 주문과 토스 심사 계정은 정정 대상이 아니다.
+
+1. 아른 DB의 승인된 비공개 세션에서 아래 읽기 전용 조회로 원지급 묶음을 찾는다. 정확히 한 행인지, 거래·관리자 기록이 당시 점검 건과 같은지 확인한다. 식별자나 연결 문자열을 저장소와 보고서에 남기지 않는다.
+
+   ```sql
+   SELECT l.id, l.created_at, l.remaining, l.expires_at
+   FROM point_lots l
+   JOIN point_transactions t ON t.user_id = l.user_id AND t.created_at = l.created_at
+   JOIN admin_actions a ON a.target_type = 'user' AND a.target_id = l.user_id AND a.created_at = l.created_at
+   WHERE l.created_at >= '2026-12-05 00:00+09' AND l.created_at < '2026-12-06 00:00+09'
+     AND l.source = 'admin' AND l.kind = 'paid' AND l.amount = 5000
+     AND l.order_id IS NULL AND l.reward_order_id IS NULL
+     AND t.type = 'admin' AND t.amount = 5000 AND t.bonus_amount = 0 AND t.description = '운영자 지급(유료): test'
+     AND a.action = 'point_grant' AND a.note = '유료 5,000 · test';
+   ```
+
+2. 전용 환경 변수 `AREUN_CREDIT_DATABASE_URL`에 아른 공유 풀러의 세션 연결 주소, `AREUN_CREDIT_LOT`에 확인한 묶음 UUID를 전달한다. 도구는 앱의 `DATABASE_URL`과 `.env`를 읽지 않는다. `pnpm exec tsx scripts/ops/2026-12-15-admin-test-credits.ts preview`는 읽기 전용이며 모드를 생략해도 같다. 처음에는 `converted`와 `restored`가 모두 false여야 한다. 12월 10~11일 타 제작자 사용 7건 총 1,680개 중 유료 1,640개, 잔여 3,360개, 만료일 2027년 12월 7일(한국 시간), 지갑과 원장 합계를 검사한다. 과거 거래에는 묶음 ID가 없다. 다른 유료 거래, 중복·불일치, 잔량 또는 만료 정보 변경이 있으면 중단하고 다시 대조한다.
+3. 승인받은 미리보기의 `state`를 `AREUN_CREDIT_STATE`에, 실제 실행 관리자의 사용자 ID를 `AREUN_CREDIT_OPERATOR`에 전달한다. `pnpm exec tsx scripts/ops/2026-12-15-admin-test-credits.ts apply`는 지갑을 먼저 잠그고 묶음·거래·원지급 감사 기록을 재검증한다. 원지급의 잔량만 0으로 만들고 만료일을 유지한 개발용 묶음에 3,360개를 넣는다. 사용자 이용 내역에 운영 조정 두 건(유료 차감과 개발용 지급), `admin_actions`에 `admin_test_credit_to_dev` 한 건이 남는다. 같은 트랜잭션에서 합계와 종류별 증감을 검사한다.
+4. `preview`로 `converted=true`, 총액 유지, 유료 −3,360개, 개발용 +3,360개와 적용 직후 `state` 일치를 확인한다. 접속이 끊기거나 결과가 불명확할 때도 먼저 조회한다. 쓰기 재시도와 지문 자동 갱신은 하지 않는다.
+5. 되돌리면 후원·현금 정산에 쓸 수 있는 유료 잔액이 다시 생긴다. 별도 승인 후 `AREUN_CREDIT_STATE`에 적용 직후의 지문을 전달하고 `pnpm exec tsx scripts/ops/2026-12-15-admin-test-credits.ts rollback`을 실행한다. 전환 이후 지갑이나 거래가 바뀌면 거절한다. 개발용 잔량을 원래 묶음으로 복원하며 반대 방향 거래 두 건과 `admin_test_credit_restore`를 추가한다. `preview`에서 `restored=true`와 원래 잔액을 확인한다. 다시 전환할 수 없다. 사용 후 전용 환경 변수를 해제한다.
+
+격리 리허설은 로컬에서 `initdb`와 `pg_ctl`을 사용할 수 있을 때 `pnpm exec tsx --conditions=react-server --test scripts/ops/2026-12-15-admin-test-credits.test.ts`로 실행한다. 매번 새 PostgreSQL을 전용 소켓으로 띄워 가상 거래만 사용하고 종료 후 제거한다.
+
 ## 결제 환불 운영
 
 2026-12-14 크리스마스 선물 공개는 충전 2배 기능(#169, 0037)이 운영에 반영된 뒤, 이벤트 공개(#171) 승격 전에 `scripts/ops/2026-12-14-christmas-gift.sql`을 실행한다. 기존 관리자 저장본이 코드 일정을 덮어쓰므로 쿠폰과 함께 일정을 맞춘다. 한국 시간 12월 14일 0시부터 1월 3일 끝까지, 계정당 한 번, 최대 50,000크라운, 지급 후 30일이다. 승격 후 `/events/christmas-gift`의 일정과 등록 링크를 확인한다. 중단할 때는 이벤트를 내리고 관리자 → 쿠폰에서 `AREUNXMAS`도 비활성화한다. 코드만 되돌려도 쿠폰은 남는다.

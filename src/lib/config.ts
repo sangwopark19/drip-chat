@@ -32,9 +32,6 @@ export const EVENT_BONUS_DAYS = 7;
 export const CHECKIN_PLUS_BONUS = 1500;
 /* 연속 출석 보너스·룰렛 칸은 관리자 운영 설정(리워드)에서 켜고 금액을 정한다(settings.ts, 기본은 꺼짐). */
 
-/** 개발용 드립(제작자 지원) 안내: 운영자 지급 화면에 쓴다 */
-export const DEV_POINTS_NOTE = `개발용 ${POINT_NAME}은 대화·AI 이미지에 쓸 수 있고, 후원·정산·제작자 수익에는 들어가지 않아요. 클로즈베타 제작자 지원용이에요.`;
-
 /** 친구 초대 보상: 친구가 첫 실결제를 하면 추천한 사람·가입한 사람 각각 (2026-11 정책안 v2.8: 양쪽 합 2,000, lib/referrals.ts) */
 export const REFERRAL_REWARD = 1000;
 /**
