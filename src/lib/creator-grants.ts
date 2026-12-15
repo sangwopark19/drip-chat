@@ -1,9 +1,9 @@
 import "server-only";
-import { and, count, eq, gte, inArray, lt, lte, ne, sql } from "drizzle-orm";
+import { and, count, countDistinct, eq, gt, gte, inArray, lt, lte, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, creatorGrants, pointTransactions } from "@/db/schema";
 import { STAR_NAME } from "@/lib/config";
-import { grantStars } from "@/lib/creator";
+import { chatUsageAt, chatUsageByUser, grantStars } from "@/lib/creator";
 import { notify } from "@/lib/notifications";
 import { kstDay } from "@/lib/points";
 import { getSettings } from "@/lib/settings";
@@ -26,7 +26,6 @@ export const PERFORMANCE_DAYS = 60;
 export const GRANT_QUARTER_CAP = 20_000_000;
 
 const DAY_MS = 86_400_000;
-const paidPart = sql`(${pointTransactions.amount} - ${pointTransactions.bonusAmount})`;
 
 /** KST 분기 시작 시각 */
 function quarterStart(now: Date) {
@@ -75,13 +74,14 @@ export async function settleCreatorGrants(now = new Date()) {
   for (const c of candidates) {
     if (!c.publishedAt || budget <= 0) break;
     const published = c.publishedAt.getTime();
-    const usage = (days: number) =>
+    const usage = (days: number) => chatUsageByUser(
       and(
         eq(pointTransactions.characterId, c.id),
         ne(pointTransactions.userId, c.creatorId),
-        gte(pointTransactions.createdAt, c.publishedAt!),
-        lte(pointTransactions.createdAt, new Date(published + days * DAY_MS)),
-      );
+        gte(chatUsageAt, new Date(published).toISOString()),
+        lte(chatUsageAt, new Date(published + days * DAY_MS).toISOString()),
+      ),
+    );
     if (!has(c.id, "first")) {
       if (now.getTime() > published + FIRST_PUBLISH_RULE.days * DAY_MS + DAY_MS) continue; // 14일 안에 못 채움
       const [{ value: perCreator }] = await db
@@ -89,22 +89,14 @@ export async function settleCreatorGrants(now = new Date()) {
         .from(creatorGrants)
         .where(and(eq(creatorGrants.creatorId, c.creatorId), eq(creatorGrants.kind, "first")));
       if (perCreator >= FIRST_PUBLISH_RULE.perCreator) continue;
-      // 이용자마다 유료 대화 수에서 유료 몫을 돌려받은 대화(실패·잘린 답변 환불)를 뺀다(lib/creator.ts countPaidChats와 같은 기준).
-      const perUser = db
-        .select({
-          net: sql<number>`(count(*) filter (where ${pointTransactions.type} = 'chat' and ${paidPart} < 0)
-            - count(*) filter (where ${pointTransactions.type} = 'refund' and ${paidPart} > 0))::int`.as("net"),
-        })
-        .from(pointTransactions)
-        .where(and(usage(FIRST_PUBLISH_RULE.days), inArray(pointTransactions.type, ["chat", "refund"])))
-        .groupBy(pointTransactions.userId)
-        .as("per_user");
+      const perUser = usage(FIRST_PUBLISH_RULE.days);
       const [row] = await db
         .select({
-          chats: sql<number>`coalesce(sum(greatest(${perUser.net}, 0)), 0)::int`,
-          users: sql<number>`(count(*) filter (where ${perUser.net} > 0))::int`,
+          chats: sql<number>`coalesce(sum(${perUser.paidChats}), 0)::int`,
+          users: countDistinct(perUser.userId),
         })
-        .from(perUser);
+        .from(perUser)
+        .where(gt(perUser.paidChats, 0));
       if ((row?.chats ?? 0) < FIRST_PUBLISH_RULE.paidChats || (row?.users ?? 0) < FIRST_PUBLISH_RULE.users) continue;
       const stars = Math.min(c.isExclusive ? FIRST_PUBLISH_GRANT.exclusive : FIRST_PUBLISH_GRANT.general, budget);
       if (await give(c, "first", stars, `'${c.name}' 첫 공개 지원금`)) {
@@ -114,10 +106,10 @@ export async function settleCreatorGrants(now = new Date()) {
       continue;
     }
     // 성과 지원금: 첫 공개 지원금을 받은 작품만, 공개 후 60일 동안
+    const perUser = usage(PERFORMANCE_DAYS);
     const [spent] = await db
-      .select({ value: sql<number>`coalesce(sum(-${paidPart}), 0)::int` })
-      .from(pointTransactions)
-      .where(and(usage(PERFORMANCE_DAYS), inArray(pointTransactions.type, ["chat", "length", "refund"])));
+      .select({ value: sql<number>`coalesce(sum(${perUser.paidSpent}), 0)::int` })
+      .from(perUser);
     let paidBefore = given.filter((g) => g.characterId === c.id && g.kind.startsWith("perf")).reduce((s, g) => s + g.stars, 0);
     for (const step of PERFORMANCE_GRANTS) {
       if (has(c.id, step.kind) || (spent?.value ?? 0) < step.paidSpent || budget <= 0) continue;

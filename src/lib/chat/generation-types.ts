@@ -7,7 +7,7 @@ import type { ThinkingEffort } from "@/lib/config";
 
 export type GenerationKind = "submit" | "continue" | "regenerate";
 
-/** streaming → done(저장) | stopped(중단, 받은 부분 저장 또는 환불) | failed(환불) | cancelled(시작 전에 중단) */
+/** streaming → done(저장) | stopped(중단, 받은 부분 저장 또는 환불) | failed(실패, 사용 취소 여부는 refunded로 확인) | cancelled(시작 전에 중단) */
 export type GenerationStatus = "streaming" | "done" | "stopped" | "failed" | "cancelled";
 
 /** 화면이 이어보기·중단에 쓰는 생성 정보 */
@@ -66,6 +66,8 @@ export type StopResult = {
 
 /** 대화 응답 스트림의 data 파트 (서버 → useChat) */
 export type ChatStreamData = {
+  /** 사용 취소 뒤 잔액 (보류·회수 반영) */
+  balance: number;
   /**
    * 보내기 전 차감 결과. cost는 보내기 전에 받은 몫, extraMax는 답변 뒤 더 받을 수 있는 출력·생각 추가 차감의 최대.
    * outputMultiplier·thinkingEffort는 실제로 쓴 출력량·생각 (잔액이 '최대'에 못 미치면 요청보다 낮다)

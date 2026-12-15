@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
@@ -8,7 +8,7 @@ import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { characters, chatGenerations, chatRooms, messages, pointTransactions, user } from "@/db/schema";
 import { commandLayout } from "@/lib/reply-layout";
-import { getBalance, grantPoints, refundPoints, spendPoints, type Executor } from "@/lib/points";
+import { getBalance, grantPoints, type Executor } from "@/lib/points";
 import {
   claimGeneration,
   claimReplyImage,
@@ -19,6 +19,7 @@ import {
   type ChatStreamChunk,
 } from "./generation";
 import type { GenerationInfo, ReplyReceipt } from "./generation-types";
+import { reserveChatCharge } from "./charge-recovery";
 import { runGeneration, type SaveEnd } from "./run-generation";
 
 /*
@@ -88,7 +89,6 @@ async function start(
   model: MockLanguageModelV4,
   opts: {
     layout?: GenerationInfo["layout"];
-    refund?: () => Promise<boolean>;
     save?: (tx: Executor, text: string, end: SaveEnd) => Promise<ReplyReceipt | void>;
     timeoutMs?: number;
   } = {},
@@ -96,7 +96,16 @@ async function start(
   const generation = newGeneration();
   if (opts.layout) generation.layout = opts.layout;
   assert.deepEqual(await claimGeneration({ ...generation, roomId }), { ok: true });
-  const calls = { saved: [] as string[], ends: [] as SaveEnd[], refunds: 0 };
+  const [room] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId));
+  await grantPoints(room.userId, 100, "admin", "테스트 지급");
+  const charge = await reserveChatCharge({
+    generationId: generation.id, roomId, characterId: room.characterId, userId: room.userId,
+    total: 30, label: "테스트 대화", bonusOnly: false,
+  });
+  const calls = { saved: [] as string[], ends: [] as SaveEnd[] };
+  const refunds = async () => (await db.select().from(pointTransactions).where(and(
+    eq(pointTransactions.chatChargeId, charge.chargeId!), eq(pointTransactions.type, "refund"),
+  ))).length;
   const run = runGeneration({
     generation,
     call: { model, instructions: "테스트", messages: [{ role: "user", content: "안녕" }] },
@@ -106,14 +115,11 @@ async function start(
       calls.saved.push(text);
       await tx.insert(messages).values({ id: generation.messageId, roomId, role: "assistant", content: text });
     },
-    refund: async () => {
-      calls.refunds++;
-      return opts.refund ? opts.refund() : true;
-    },
+    charge,
     flushMs: 20,
     timeoutMs: opts.timeoutMs,
   });
-  return { generation, calls, ...run };
+  return { generation, calls, refunds, ...run };
 }
 
 async function readAll(stream: ReadableStream<ChatStreamChunk>) {
@@ -190,7 +196,7 @@ describe("답변 생성", () => {
     assert.deepEqual(run.calls.saved, [joined(5)]);
     // 정상 종료는 모델 출력 사용량을 정산에 넘긴다 (본문 + 추론).
     assert.deepEqual(run.calls.ends, [{ status: "done", truncated: false, usage: { outputTokens: 10, reasoningTokens: 0 } }]);
-    assert.equal(run.calls.refunds, 0);
+    assert.equal(await run.refunds(), 0);
     const row = await getGeneration(roomId, run.generation.id);
     assert.equal(row?.status, "done");
     assert.equal(row?.text, joined(5));
@@ -222,7 +228,7 @@ describe("답변 생성", () => {
     const outcome = await run.done;
     assert.deepEqual(run.calls.ends, [{ status: "done", truncated: true, usage: { outputTokens: 10, reasoningTokens: 0 } }]);
     assert.deepEqual(outcome.receipt, receipt);
-    assert.deepEqual(chunks.at(-2), { type: "data-end", data: { status: "done", refunded: false, receipt }, transient: true });
+    assert.deepEqual(chunks.at(-2), { type: "data-end", data: { status: "done", refunded: true, receipt }, transient: true });
   });
 
   test("추론 토큰이 있으면 전체 출력과 그중 추론을 함께 넘긴다 (생각 추가 차감용)", async () => {
@@ -241,8 +247,9 @@ describe("답변 생성", () => {
     const outcome = await run.done;
     assert.equal(outcome.status, "failed");
     assert.equal(outcome.note, "empty");
-    assert.equal(run.calls.refunds, 1);
+    assert.equal(await run.refunds(), 1);
     assert.deepEqual(run.calls.saved, []);
+    assert.deepEqual(chunks.at(-3), { type: "data-balance", data: 100, transient: true });
     assert.deepEqual(chunks.at(-2), { type: "data-end", data: { status: "failed", refunded: true }, transient: true });
   });
 
@@ -254,9 +261,10 @@ describe("답변 생성", () => {
     // SDK가 onError 뒤 onEnd를 다시 불러도 정리는 한 번이다.
     await new Promise((r) => setTimeout(r, 50));
     assert.equal(outcome.status, "failed");
-    assert.equal(run.calls.refunds, 1);
+    assert.equal(await run.refunds(), 1);
     assert.deepEqual(run.calls.saved, []);
-    assert.ok(chunks.some((c) => c.type === "error"));
+    assert.deepEqual(chunks.at(-2), { type: "data-balance", data: 100, transient: true });
+    assert.equal(chunks.at(-1)?.type, "error");
     assert.ok(!chunks.some((c) => c.type === "finish"));
     assert.equal((await getGeneration(roomId, run.generation.id))?.status, "failed");
     assert.equal(await savedMessage(run.generation.messageId), undefined);
@@ -273,7 +281,7 @@ describe("답변 생성", () => {
     const outcome = await run.done;
     assert.equal(outcome.status, "failed");
     assert.equal(outcome.note, "save_failed");
-    assert.equal(run.calls.refunds, 1);
+    assert.equal(await run.refunds(), 1);
     assert.ok(chunks.some((c) => c.type === "error"));
     const row = await getGeneration(roomId, run.generation.id);
     assert.equal(row?.status, "failed");
@@ -302,7 +310,7 @@ describe("이어보기", () => {
 
     assert.equal(outcome.status, "done");
     assert.deepEqual(run.calls.saved, [joined(30)]);
-    assert.equal(run.calls.refunds, 0);
+    assert.equal(await run.refunds(), 0);
     // 재생은 생성 정보 → start(같은 답변 ID) → 본문 → 결과 → finish 순서다.
     assert.deepEqual(replay[0], { type: "data-generation", data: run.generation, transient: true });
     assert.deepEqual(replay[1], { type: "start", messageId: run.generation.messageId });
@@ -384,14 +392,8 @@ describe("중복 방지", () => {
 
   test("전송 중 연결이 끊겨도 차감은 한 번이다 (이어보기는 차감하지 않는다)", async () => {
     const { roomId, userId } = await seedRoom();
-    await grantPoints(userId, 100, "admin", "테스트 지급");
-    const spent = await spendPoints(userId, 30, "chat", "테스트 대화");
-    const run = await start(roomId, mockModel(pieces(10), { chunkDelayMs: 5 }), {
-      refund: async () => {
-        await refundPoints(userId, spent, "환불");
-        return true;
-      },
-    });
+    const run = await start(roomId, mockModel(pieces(10), { chunkDelayMs: 5 }));
+
     const reader = run.stream.getReader();
     await reader.read();
     await reader.cancel();
@@ -423,7 +425,7 @@ describe("중단", () => {
     assert.equal(row?.status, "stopped");
     assert.deepEqual(row?.layout, { ...layout, incomplete: true });
     assert.equal(row?.refunded, false);
-    assert.equal(run.calls.refunds, 0);
+    assert.equal(await run.refunds(), 0);
     assert.equal(run.calls.saved.length, 1);
     const partial = run.calls.saved[0];
     assert.ok(partial.length > 0 && partial.length < joined(200).length, "모델 호출을 중간에 멈췄다");
@@ -436,21 +438,15 @@ describe("중단", () => {
 
   test("본문이 나오기 전에 멈추면 저장하지 않고 차감한 드립을 돌려준다", async () => {
     const { roomId, userId } = await seedRoom();
-    await grantPoints(userId, 100, "admin", "테스트 지급");
-    const spent = await spendPoints(userId, 30, "chat", "테스트 대화");
-    const run = await start(roomId, mockModel(pieces(5), { initialDelayMs: 5000 }), {
-      refund: async () => {
-        await refundPoints(userId, spent, "환불");
-        return true;
-      },
-    });
+    const run = await start(roomId, mockModel(pieces(5), { initialDelayMs: 5000 }));
+
     const chunks = readAll(run.stream);
     await requestStop(roomId, run.generation.id);
     const outcome = await run.done;
 
     assert.equal(outcome.status, "stopped");
     assert.equal(outcome.refunded, true);
-    assert.equal(run.calls.refunds, 1);
+    assert.equal(await run.refunds(), 1);
     assert.deepEqual(run.calls.saved, []);
     assert.equal(await getBalance(userId), 100);
     assert.deepEqual((await chunks).at(-2), { type: "data-end", data: { status: "stopped", refunded: true }, transient: true });
@@ -487,6 +483,6 @@ describe("중단", () => {
     assert.equal(outcome.note, "timeout");
     assert.equal(outcome.saved, true);
     assert.deepEqual(run.calls.ends, [{ status: "stopped", truncated: true }]);
-    assert.equal(run.calls.refunds, 0);
+    assert.equal(await run.refunds(), 0);
   });
 });

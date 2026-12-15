@@ -199,6 +199,7 @@ export const AX_WITHHELD: Readonly<Record<string, string>> = {
   room_memories: "대화 기억 본문",
   user_notes: "이용자 노트 본문",
   chat_generations: "답변 생성 중간 기록(본문)",
+  chat_charge_reservations: "미확정 대화의 차감 묶음과 복구 정보",
   chat_room_events: "방 이벤트(본문)",
   notifications: "개인 알림 본문",
   feedback_attachments: "문의 첨부 파일",

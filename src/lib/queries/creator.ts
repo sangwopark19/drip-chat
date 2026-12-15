@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, count, countDistinct, desc, eq, gte, inArray, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, count, countDistinct, desc, eq, gt, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import {
@@ -21,6 +21,7 @@ import {
 import type { BadgeView, GradeView } from "@/components/badges/user-badge";
 import { atLeast } from "@/lib/club-tiers";
 import { WITHDRAWN_CREATOR_ID } from "@/lib/config";
+import { chatUsageAt, chatUsageByUser } from "@/lib/creator";
 import { activeCreatorIds, type FoundingStatus } from "@/lib/founding";
 import { blockedUserIds } from "@/lib/moderation";
 import { kstDay, shiftDay } from "@/lib/points";
@@ -661,13 +662,15 @@ export async function getFanStats(userId: string) {
 export const IP_TRACK_GOALS = { likes: 10_000, paidSpent: 10_000_000, chatUsers: 500 } as const;
 
 /**
- * 전체 공개 캐릭터별 IP 트랙 진행도: 누적 좋아요, 이번 달(KST) 유료 드립 사용, 이번 달 대화한 고유 이용자(본인 제외).
+ * 전체 공개 캐릭터별 IP 트랙 진행도: 누적 좋아요, 이번 달(KST) 유료 크라운 사용, 이번 달 대화한 고유 이용자.
+ * 본인과 미확정·전액 환불 대화는 빼고, 보너스만 쓴 이용자도 센다.
  * 정책안의 좋아요는 본인인증 계정 기준이지만 본인인증 연동 전이라 모든 좋아요를 센다.
  */
 export async function listIpTrackProgress(userId: string) {
   await connection();
   const today = kstDay();
   const monthStart = `${today.slice(0, 7)}-01`;
+  const nextMonth = `${shiftMonth(today.slice(0, 7), 1)}-01`;
   const mine = await db
     .select({ id: characters.id, name: characters.name, likes: characters.likeCount, imageUrl: coverImageUrl })
     .from(characters)
@@ -676,24 +679,23 @@ export async function listIpTrackProgress(userId: string) {
     .limit(30);
   if (!mine.length) return [];
   const ids = mine.map((c) => c.id);
+  const usage = chatUsageByUser(and(
+    inArray(pointTransactions.characterId, ids),
+    ne(pointTransactions.userId, userId),
+    gte(chatUsageAt, kstStart(monthStart).toISOString()),
+    lt(chatUsageAt, kstStart(nextMonth).toISOString()),
+  ));
   const [spent, users] = await Promise.all([
     db
       .select({ characterId: creatorEarnings.characterId, value: sql<number>`coalesce(sum(${creatorEarnings.paidSpent}), 0)::int` })
       .from(creatorEarnings)
-      .where(and(inArray(creatorEarnings.characterId, ids), gte(creatorEarnings.day, monthStart)))
+      .where(and(inArray(creatorEarnings.characterId, ids), gte(creatorEarnings.day, monthStart), lt(creatorEarnings.day, nextMonth)))
       .groupBy(creatorEarnings.characterId),
     db
-      .select({ characterId: pointTransactions.characterId, value: countDistinct(pointTransactions.userId) })
-      .from(pointTransactions)
-      .where(
-        and(
-          inArray(pointTransactions.characterId, ids),
-          eq(pointTransactions.type, "chat"),
-          ne(pointTransactions.userId, userId),
-          gte(pointTransactions.createdAt, kstStart(monthStart)),
-        ),
-      )
-      .groupBy(pointTransactions.characterId),
+      .select({ characterId: usage.characterId, value: countDistinct(usage.userId) })
+      .from(usage)
+      .where(gt(usage.netChats, 0))
+      .groupBy(usage.characterId),
   ]);
   const spentBy = new Map(spent.map((r) => [r.characterId, r.value]));
   const usersBy = new Map(users.map((r) => [r.characterId, r.value]));

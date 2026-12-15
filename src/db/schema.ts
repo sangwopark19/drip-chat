@@ -921,12 +921,15 @@ export const chatGenerations = pgTable(
     withImage: boolean("with_image").notNull().default(false),
     /** 답변 뒤 장면 이미지를 이미 한 화면이 요청했다 (여러 화면이 같이 보고 있어도 한 번만 만든다) */
     imageClaimed: boolean("image_claimed").notNull().default(false),
+    /** 서버가 만든 선차감 원장 ID. 무료·구버전 생성은 비어 있다. */
+    chargeId: uuid("charge_id"),
     /** 차감한 드립을 돌려줬다 */
     refunded: boolean("refunded").notNull().default(false),
     finishedAt: timestamp("finished_at", { withTimezone: true, precision: 3 }),
     ...timestamps,
   },
   (t) => [
+    uniqueIndex("chat_generations_charge_idx").on(t.chargeId).where(sql`${t.chargeId} is not null`),
     uniqueIndex("chat_generations_streaming_idx").on(t.roomId).where(sql`${t.status} = 'streaming'`),
     index("chat_generations_room_idx").on(t.roomId, t.createdAt),
   ],
@@ -1151,10 +1154,24 @@ export const pointTransactions = pgTable(
     description: text("description").notNull().default(""),
     /** 캐릭터 대화에 쓰거나 돌려받은 드립이면 그 캐릭터 (제작자 수익 정산 기준) */
     characterId: uuid("character_id").references((): AnyPgColumn => characters.id, { onDelete: "set null" }),
+    /** 대화 선차감 원장의 ID와 거래 시각. 연결된 추가 차감·환불에도 기록하고 createdAt은 각 거래 시각으로 둔다. */
+    chatChargeId: uuid("chat_charge_id"),
+    chatChargedAt: timestamp("chat_charged_at", { withTimezone: true, precision: 3 }),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
-  (t) => [index("point_tx_user_idx").on(t.userId, t.createdAt), index("point_tx_character_idx").on(t.characterId, t.createdAt)],
+  (t) => [
+    index("point_tx_user_idx").on(t.userId, t.createdAt),
+    index("point_tx_character_idx").on(t.characterId, t.createdAt),
+    // 선차감 하나에 기본 차감·추가 차감·사용 취소는 각각 한 번만 허용한다.
+    uniqueIndex("point_tx_chat_charge_idx").on(t.chatChargeId, t.type).where(sql`${t.chatChargeId} is not null`),
+  ],
 ).enableRLS();
+
+/** 방이나 생성 기록을 지워도 미확정 차감은 남긴다. 저장·환불 시 원자적으로 제거한다. */
+export const chatChargeReservations = pgTable("chat_charge_reservations", {
+  transactionId: uuid("transaction_id").primaryKey().references(() => pointTransactions.id, { onDelete: "cascade" }),
+  spent: jsonb("spent").$type<SpendResult>().notNull(),
+}).enableRLS();
 
 /** 고객용 거래 명세의 정정. 잔액이 null이면 상계한 두 거래를 숨기고, 그 사이 거래에는 정정된 표시 잔액을 쓴다. */
 export const pointHistoryCorrections = pgTable("point_history_corrections", {

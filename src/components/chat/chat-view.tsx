@@ -380,6 +380,7 @@ export function ChatView(props: ChatViewProps) {
     transport,
     generateId: createIdGenerator({ prefix: "u", size: 18 }),
     onData: (part) => {
+      if (part.type === "data-balance") setPoints(part.data);
       if (part.type === "data-points") {
         setPoints(part.data.balance);
         // 잔액이 '최대' 추가 차감에 못 미치면 서버가 낮은 출력량·생각으로 만든다.
@@ -454,8 +455,8 @@ export function ChatView(props: ChatViewProps) {
     if (!text.trim()) {
       if (kind === "regenerate") restorePrevious();
       else setMessages((prev) => prev.filter((m) => m.id !== id));
-      if (!stopped) toast.error(`빈 응답이 와서 ${POINT_NAME}을 돌려드렸어요.`);
-      else if (end.refunded) toast.message(`답변이 나오기 전에 멈춰서 ${POINT_NAME}을 돌려드렸어요.`);
+      if (!stopped) toast.error(end?.refunded ? "빈 응답이 와서 대화 차감을 취소했어요." : "빈 응답이 왔어요. 잠시 후 다시 시도해 주세요.");
+      else if (end.refunded) toast.message("답변이 나오기 전에 멈춰서 대화 차감을 취소했어요.");
       return;
     }
     // 답변 뒤 정산(출력·생각 추가 차감·끊긴 짧은 답변 환불)이 끝난 차감 내역
@@ -464,7 +465,7 @@ export function ChatView(props: ChatViewProps) {
       setPoints(r.balance);
       setReceipt({ messageId: id, text, receipt: r });
       if (r.refunded > 0) {
-        toast.message(`답변이 중간에 끊겨 ${r.refunded.toLocaleString()}${POINT_NAME}을 돌려드렸어요`, {
+        toast.message(`답변이 중간에 끊겨 ${r.refunded.toLocaleString()}${POINT_NAME} 차감을 취소했어요`, {
           description: `본문이 ${TRUNCATED_REFUND_CHARS.toLocaleString()}자보다 짧게 끊긴 답변은 차감하지 않아요. 답변은 그대로 남겨 둘게요.`,
         });
       }
@@ -616,8 +617,8 @@ export function ChatView(props: ChatViewProps) {
       return;
     }
     discardReply(id, gen.kind);
-    if (result.status === "failed") toast.error(`응답을 만들지 못했어요. 차감한 ${POINT_NAME}은 돌려드렸어요.`);
-    else if (result.refunded) toast.message(`답변이 나오기 전에 멈춰서 ${POINT_NAME}을 돌려드렸어요.`);
+    if (result.status === "failed") toast.error(result.refunded ? "응답을 만들지 못해 대화 차감을 취소했어요." : "응답을 만들지 못했어요. 잠시 후 다시 시도해 주세요.");
+    else if (result.refunded) toast.message("답변이 나오기 전에 멈춰서 대화 차감을 취소했어요.");
   };
 
   const restorePrevious = () => {
