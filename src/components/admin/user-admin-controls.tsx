@@ -11,7 +11,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { DEV_POINTS_NOTE, FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
+import { GRANT_NOTE, isTestGrantReason, TEST_GRANT_ERROR } from "@/lib/admin-point-grant";
+import { FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 
 const EXPIRY_OPTIONS = [
   { value: "7", label: "7일" },
@@ -24,25 +25,29 @@ const EXPIRY_OPTIONS = [
 /** 드립 지급·회수 (유료/보너스/개발용 선택, 보너스·개발용 지급은 유효기간 선택) */
 export function PointAdjustForm({ userId, paidGrantOpen }: { userId: string; paidGrantOpen: boolean }) {
   const [direction, setDirection] = useState<"grant" | "revoke">("grant");
-  const [pickedKind, setKind] = useState<"paid" | "bonus" | "dev">("bonus");
-  // 실제 청구가 없는 동안에는 유료 지급을 막는다(회수는 가능). 회수에서 유료를 고른 채 지급으로 돌아오면 보너스로 본다.
-  const paidHidden = direction === "grant" && !paidGrantOpen;
-  const kind = paidHidden && pickedKind === "paid" ? "bonus" : pickedKind;
+  const [pickedKind, setKind] = useState<keyof typeof GRANT_NOTE>("bonus");
   const [amount, setAmount] = useState("");
   const [expiry, setExpiry] = useState<string>("30");
   const [reason, setReason] = useState("");
   const [pending, startTransition] = useTransition();
+  const paidHidden = direction === "grant" && !paidGrantOpen;
+  const kind = paidHidden && pickedKind === "paid" ? "bonus" : pickedKind;
+  const paidGrant = direction === "grant" && kind === "paid";
+  const blocked = paidGrant && isTestGrantReason(reason);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const n = Number(amount);
     if (!Number.isInteger(n) || n <= 0) return void toast.error("수량은 1 이상의 정수로 입력하세요");
     if (!reason.trim()) return void toast.error("사유를 입력하세요");
+    if (blocked) return void toast.error(TEST_GRANT_ERROR);
+    if (paidGrant && !window.confirm(`실결제 내역을 확인했나요? 유료 ${POINT_NAME} ${n.toLocaleString()}개를 지급하면 후원과 제작자 현금 정산에 쓰여요.`)) return;
     startTransition(async () => {
       const result = await adjustUserPoints({
         userId,
         direction,
         kind,
+        paidConfirmed: paidGrant,
         amount: n,
         expiresInDays: expiry === "none" ? null : Number(expiry),
         reason,
@@ -51,6 +56,7 @@ export function PointAdjustForm({ userId, paidGrantOpen }: { userId: string; pai
       toast.success(`${n.toLocaleString()} ${POINT_NAME} ${direction === "grant" ? "지급" : "회수"} 완료 · 잔액 ${result.data.balance.toLocaleString()}`);
       setAmount("");
       setReason("");
+      if (paidGrant) setKind("bonus");
     });
   }
 
@@ -62,7 +68,12 @@ export function PointAdjustForm({ userId, paidGrantOpen }: { userId: string; pai
           variant="outline"
           size="sm"
           value={direction}
-          onValueChange={(v) => v && setDirection(v as "grant" | "revoke")}
+          onValueChange={(v) => {
+            if (v !== "grant" && v !== "revoke") return;
+            // 회수할 때 고른 유료가 다음 지급에 남지 않게 한다.
+            if (v === "grant" && pickedKind === "paid") setKind("bonus");
+            setDirection(v);
+          }}
         >
           <ToggleGroupItem value="grant" className="px-3">
             <Plus /> 지급
@@ -71,7 +82,7 @@ export function PointAdjustForm({ userId, paidGrantOpen }: { userId: string; pai
             <Minus /> 회수
           </ToggleGroupItem>
         </ToggleGroup>
-        <ToggleGroup type="single" variant="outline" size="sm" value={kind} onValueChange={(v) => v && setKind(v as "paid" | "bonus" | "dev")}>
+        <ToggleGroup type="single" variant="outline" size="sm" value={kind} onValueChange={(v) => v && setKind(v as keyof typeof GRANT_NOTE)}>
           <ToggleGroupItem value="bonus" className="px-3">
             보너스
           </ToggleGroupItem>
@@ -120,15 +131,13 @@ export function PointAdjustForm({ userId, paidGrantOpen }: { userId: string; pai
           aria-label="사유"
           className="h-9 flex-1 rounded-xl"
         />
-        <Button type="submit" disabled={pending} variant={direction === "revoke" ? "destructive" : "default"} className="h-9 rounded-xl px-3.5">
+        <Button type="submit" disabled={pending || blocked} variant={direction === "revoke" ? "destructive" : "default"} className="h-9 rounded-xl px-3.5">
           {pending && <Loader2 className="animate-spin" />}
           {direction === "grant" ? "지급" : "회수"}
         </Button>
       </div>
-      {direction === "grant" && kind === "paid" && (
-        <p className="text-xs text-muted-foreground">유료 {POINT_NAME}은 만료되지 않고 제작자 수익 정산 대상이 돼요. 결제 보상 등에만 쓰세요.</p>
-      )}
-      {direction === "grant" && kind === "dev" && <p className="text-xs text-muted-foreground">{DEV_POINTS_NOTE}</p>}
+      {direction === "grant" && <p className={paidGrant ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>{GRANT_NOTE[kind]}</p>}
+      {blocked && <p role="alert" className="text-xs text-destructive">{TEST_GRANT_ERROR}</p>}
     </form>
   );
 }

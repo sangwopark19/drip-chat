@@ -5,6 +5,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { session, user } from "@/db/schema";
+import { isTestGrantReason, TEST_GRANT_ERROR } from "@/lib/admin-point-grant";
 import { CREATOR_GRADES, gradeInfo, grantStars, InsufficientStarsError, spendStars } from "@/lib/creator";
 import { FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { FOUNDING_BONUS_RATE } from "@/lib/creator-rates";
@@ -31,13 +32,18 @@ async function userExists(id: string) {
 
 // ── 드립 ────────────────────────────────────────────────────────────────
 
-/** 유료 크라운은 제작자 수익·현금 정산으로 이어지므로, 실제 청구가 없는 동안에는 운영자도 지급하지 못하게 한다(회수는 가능) */
-const PAID_GRANT_CLOSED = `실결제가 열리기 전에는 유료 ${POINT_NAME}을 지급할 수 없어요. 개발용이나 보너스로 지급하세요`;
+/** 확인창을 거치지 않은 요청과 확인값을 직접 보낸 테스트 지급도 차단한다. 유료 회수는 별도다. */
+function paidGrantError(reason: string, confirmed?: boolean) {
+  if (!realPaymentsOpen()) return `실결제가 열리기 전에는 유료 ${POINT_NAME}을 지급할 수 없어요. 개발용이나 보너스로 지급하세요`;
+  if (isTestGrantReason(reason)) return TEST_GRANT_ERROR;
+  if (!confirmed) return "유료 지급 전 실제 결제 내역과 지급 수량을 확인하세요";
+}
 
 const pointSchema = z.object({
   userId,
   direction: z.enum(["grant", "revoke"]),
   kind: z.enum(["paid", "bonus", "dev"]),
+  paidConfirmed: z.boolean().optional(),
   amount: z.number().int("정수로 입력하세요").min(1, "1 이상 입력하세요").max(10_000_000, "한 번에 1,000만까지 처리할 수 있어요"),
   /** 보너스·개발용 지급 유효기간(일). null이면 만료 없음 */
   expiresInDays: z.number().int().min(1).max(3650).nullable(),
@@ -50,7 +56,10 @@ export async function adjustUserPoints(input: z.input<typeof pointSchema>): Prom
   const parsed = pointSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const { direction, kind, amount, expiresInDays, reason: why } = parsed.data;
-  if (direction === "grant" && kind === "paid" && !realPaymentsOpen()) return fail(PAID_GRANT_CLOSED);
+  if (direction === "grant" && kind === "paid") {
+    const error = paidGrantError(why, parsed.data.paidConfirmed);
+    if (error) return fail(error);
+  }
   if (!(await userExists(parsed.data.userId))) return fail("사용자를 찾을 수 없어요");
 
   const kindLabel = LOT_KIND_LABEL[kind];
@@ -151,6 +160,7 @@ const bulkSchema = z.object({
   /** 이메일 또는 사용자 ID. 줄바꿈·쉼표·공백으로 구분 */
   recipients: z.string().trim().min(1, "받을 사람을 입력하세요").max(100_000),
   kind: z.enum(["paid", "bonus", "dev"]),
+  paidConfirmed: z.boolean().optional(),
   amount: z.number().int("정수로 입력하세요").min(1, "1 이상 입력하세요").max(1_000_000, "1명에게 한 번에 100만까지 줄 수 있어요"),
   expiresInDays: z.number().int().min(1).max(3650).nullable(),
   reason,
@@ -170,7 +180,10 @@ export async function grantPointsBulk(
   const parsed = bulkSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const { kind, amount, expiresInDays, reason: why, foundingCohort } = parsed.data;
-  if (kind === "paid" && !realPaymentsOpen()) return fail(PAID_GRANT_CLOSED);
+  if (kind === "paid") {
+    const error = paidGrantError(why, parsed.data.paidConfirmed);
+    if (error) return fail(error);
+  }
   const { items, emails, ids } = parseRecipients(parsed.data.recipients);
   if (items.length > BULK_GRANT_MAX) return fail(`한 번에 ${BULK_GRANT_MAX.toLocaleString()}명까지 지급할 수 있어요`);
 

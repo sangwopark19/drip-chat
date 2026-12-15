@@ -12,9 +12,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { grantPointsBulk } from "@/lib/actions/admin-users";
 import { BULK_GRANT_MAX, parseRecipients } from "@/lib/bulk-recipients";
-import { DEV_POINTS_NOTE, FOUNDING_NAME, POINT_NAME } from "@/lib/config";
+import { GRANT_NOTE, isTestGrantReason, TEST_GRANT_ERROR } from "@/lib/admin-point-grant";
+import { FOUNDING_NAME, POINT_NAME } from "@/lib/config";
 
-type Kind = "dev" | "bonus" | "paid";
+type Kind = keyof typeof GRANT_NOTE;
 
 const EXPIRY_OPTIONS = [
   { value: "30", label: "30일" },
@@ -23,12 +24,6 @@ const EXPIRY_OPTIONS = [
   { value: "365", label: "1년" },
   { value: "none", label: "만료 없음" },
 ] as const;
-
-const KIND_NOTE: Record<Kind, string> = {
-  dev: DEV_POINTS_NOTE,
-  bonus: `보너스 ${POINT_NAME}은 대화에만 쓸 수 있고 AI 이미지·후원에는 못 써요.`,
-  paid: `유료 ${POINT_NAME}은 만료되지 않고 제작자 수익 정산 대상이 돼요. 결제 보상 등에만 쓰세요.`,
-};
 
 /** 여러 사용자에게 같은 드립을 한 번에 지급한다 (lib/actions/admin-users.ts grantPointsBulk) */
 export function BulkGrantForm({ paidGrantOpen }: { paidGrantOpen: boolean }) {
@@ -42,6 +37,7 @@ export function BulkGrantForm({ paidGrantOpen }: { paidGrantOpen: boolean }) {
   const [result, setResult] = useState<{ granted: number; notFound: string[]; failed: string[] } | null>(null);
   const [pending, startTransition] = useTransition();
   const count = useMemo(() => parseRecipients(recipients).items.length, [recipients]);
+  const blocked = kind === "paid" && isTestGrantReason(reason);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -50,13 +46,16 @@ export function BulkGrantForm({ paidGrantOpen }: { paidGrantOpen: boolean }) {
     if (!count) return void toast.error("받을 사람을 입력하세요");
     if (count > BULK_GRANT_MAX) return void toast.error(`한 번에 ${BULK_GRANT_MAX.toLocaleString()}명까지 지급할 수 있어요`);
     if (!reason.trim()) return void toast.error("사유를 입력하세요");
+    if (blocked) return void toast.error(TEST_GRANT_ERROR);
     const cohortNumber = founding ? Number(cohort) : null;
     if (founding && !(Number.isInteger(cohortNumber) && cohortNumber! > 0)) return void toast.error(`${FOUNDING_NAME} 기수는 1 이상의 정수로 입력하세요`);
-    if (!window.confirm(`${count.toLocaleString()}명에게 ${n.toLocaleString()} ${POINT_NAME}씩 지급할까요?`)) return;
+    const warning = kind === "paid" ? "모두의 실결제 내역을 확인했나요? 유료 지급분은 후원과 제작자 현금 정산에 쓰여요.\n" : "";
+    if (!window.confirm(`${warning}${count.toLocaleString()}명에게 ${n.toLocaleString()} ${POINT_NAME}씩 지급할까요?`)) return;
     startTransition(async () => {
       const res = await grantPointsBulk({
         recipients,
         kind,
+        paidConfirmed: kind === "paid",
         amount: n,
         expiresInDays: expiry === "none" ? null : Number(expiry),
         reason,
@@ -65,7 +64,10 @@ export function BulkGrantForm({ paidGrantOpen }: { paidGrantOpen: boolean }) {
       if (!res.ok) return void toast.error(res.error);
       setResult(res.data);
       toast.success(`${res.data.granted.toLocaleString()}명에게 지급했어요`);
-      if (!res.data.notFound.length && !res.data.failed.length) setRecipients("");
+      if (!res.data.notFound.length && !res.data.failed.length) {
+        setRecipients("");
+        if (kind === "paid") setKind("dev");
+      }
     });
   }
 
@@ -119,7 +121,7 @@ export function BulkGrantForm({ paidGrantOpen }: { paidGrantOpen: boolean }) {
           </Select>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">{KIND_NOTE[kind]}</p>
+      <p className={kind === "paid" ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>{GRANT_NOTE[kind]}</p>
       <label className="flex flex-wrap items-center gap-2 text-sm">
         <Checkbox checked={founding} onCheckedChange={(v) => setFounding(v === true)} />
         받은 사람을 {FOUNDING_NAME}로 지정
@@ -144,11 +146,12 @@ export function BulkGrantForm({ paidGrantOpen }: { paidGrantOpen: boolean }) {
           aria-label="사유"
           className="h-9 flex-1 rounded-xl"
         />
-        <Button type="submit" disabled={pending} className="h-9 rounded-xl px-3.5">
+        <Button type="submit" disabled={pending || blocked} className="h-9 rounded-xl px-3.5">
           {pending ? <Loader2 className="animate-spin" /> : <Send />}
           지급
         </Button>
       </div>
+      {blocked && <p role="alert" className="text-xs text-destructive">{TEST_GRANT_ERROR}</p>}
       {result && (
         <div className="flex flex-col gap-1 rounded-xl border bg-muted/40 p-3 text-xs">
           <p>지급 {result.granted.toLocaleString()}명</p>
