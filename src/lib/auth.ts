@@ -55,7 +55,7 @@ export const auth = betterAuth({
   hooks: {
     // 프로필은 검증을 거치는 앱 서버 액션(설정 화면)으로만 바꾼다.
     before: createAuthMiddleware(async (ctx) => {
-      // Better Auth는 요청의 scopes를 서버 설정에 더한다. 카카오는 동의 항목 두 개만 사용한다.
+      // 카카오 로그인·연결 시 클라이언트가 콘솔 설정 외의 추가 동의를 요구하지 못하게 한다.
       if ((ctx.path === "/sign-in/social" || ctx.path === "/link-social") && ctx.body?.provider === "kakao" && ctx.body.scopes?.length) {
         throw new APIError("BAD_REQUEST", { message: "카카오 로그인에 추가 권한을 요청할 수 없어요." });
       }

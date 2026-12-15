@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { account, user } from "@/db/schema";
 import { generateAppleClientSecret } from "./apple-client-secret";
-import { getSocialProviderAvailability, KAKAO_LOGIN_SCOPE, socialNickname } from "./social-auth-shared";
+import { getSocialProviderAvailability, socialNickname } from "./social-auth-shared";
 
 export const authProviders = getSocialProviderAvailability(process.env);
 
@@ -22,9 +22,9 @@ export const socialProviders = {
       clientId: process.env.KAKAO_CLIENT_ID!.trim(),
       clientSecret: process.env.KAKAO_CLIENT_SECRET!.trim(),
       disableImplicitSignUp: true,
-      // Better Auth는 배열을 공백으로 잇는다. 카카오 REST와 SDK는 쉼표로 구분한 한 문자열을 사용한다.
+      // scope는 카카오의 추가 동의 요청이다. 닉네임을 거절한 회원이 재로그인할 때
+      // 필수로 바뀌지 않도록 콘솔에서 지정한 이메일 필수·닉네임 선택만 사용한다.
       disableDefaultScope: true,
-      scope: [KAKAO_LOGIN_SCOPE],
       mapProfileToUser: ({ kakao_account: account }) => ({
         name: socialNickname(account?.profile?.nickname),
         image: undefined,
