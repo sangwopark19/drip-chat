@@ -34,3 +34,11 @@ test("검색 수집기·미리보기·자동화 브라우저는 봇으로 거른
   }
   assert.equal(parseUserAgent("Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0 Mobile Safari/537.36 DaumApps/6.0").bot, false);
 });
+
+test("앱 이름이 있는 틱톡만 따로 표시하고 일반 웹뷰나 크롬은 추정하지 않는다", () => {
+  const base = "Mozilla/5.0 (Linux; Android 14; SM-A546S; wv) AppleWebKit/537.36 Version/4.0 Chrome/141.0.0.0 Mobile Safari/537.36";
+  for (const suffix of ["TikTok/40", "musical_ly_40", "trill/41"]) {
+    assert.equal(parseUserAgent(base + " " + suffix).browser, "틱톡 인앱");
+  }
+  assert.notEqual(parseUserAgent(base).browser, "틱톡 인앱");
+});

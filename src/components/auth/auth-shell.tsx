@@ -37,7 +37,7 @@ export function AuthShell({ character, children }: { character?: AuthCharacter |
           </div>
         </header>
         {character && <CharacterStrip character={character} className="mx-auto mt-1 w-full max-w-[25rem] lg:hidden" />}
-        <main className={cn("mx-auto flex w-full max-w-[25rem] flex-1 flex-col justify-center py-6", character ? "lg:pb-8 lg:pt-16" : "lg:py-8")}>{children}</main>
+        <main className={cn("mx-auto flex w-full max-w-[25rem] flex-1 flex-col justify-center py-3 sm:py-6", character ? "lg:pb-8 lg:pt-16" : "lg:py-8")}>{children}</main>
         <AuthFooter />
       </div>
     </div>
@@ -146,9 +146,9 @@ function CharacterStrip({ character, className }: { character: AuthCharacter; cl
 
 /** 회원가입 ↔ 로그인 전환. 두 화면 주소(/signup·/login)는 그대로 두고 돌아갈 곳(next)을 이어 준다 */
 export function AuthSwitch({ mode, signupHref, loginHref }: { mode: "login" | "signup"; signupHref: string; loginHref: string }) {
-  const item = "flex h-9 flex-1 items-center justify-center rounded-[10px] text-sm font-semibold transition outline-none focus-visible:ring-2 focus-visible:ring-ring";
-  const on = "bg-card text-foreground shadow-sm";
-  const off = "text-muted-foreground hover:text-foreground";
+  const item = "flex h-11 flex-1 items-center justify-center rounded-[10px] text-sm font-semibold transition outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const on = "bg-foreground text-background shadow-sm";
+  const off = "text-foreground hover:bg-card";
   return (
     <nav aria-label="회원가입·로그인 전환" className="flex gap-1 rounded-xl border border-border/60 bg-muted/60 p-1">
       <Link href={signupHref} replace scroll={false} aria-current={mode === "signup" ? "page" : undefined} className={cn(item, mode === "signup" ? on : off)}>

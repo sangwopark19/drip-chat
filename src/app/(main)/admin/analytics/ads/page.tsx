@@ -1,0 +1,95 @@
+import { Suspense } from "react";
+import type { Metadata } from "next";
+import { AnalyticsTabs, PERIOD_LABEL } from "@/components/admin/analytics/parts";
+import { AdCost } from "@/components/admin/analytics/ad-cost";
+import { num } from "@/components/admin/format";
+import { AdminHeader, AdminSection, AdminSkeleton, adminHref, EmptyState, FilterChips } from "@/components/admin/ui";
+import { adConversions, type AdRow } from "@/lib/queries/ad-conversions";
+import { pick } from "@/lib/queries/admin";
+import { ANALYTICS_PERIODS, periodRange } from "@/lib/queries/analytics";
+import { requireAdmin } from "@/lib/session";
+
+export const metadata: Metadata = { title: "광고 전환" };
+const path = "/admin/analytics/ads";
+
+export default function AdConversionsPage({ searchParams }: PageProps<typeof path>) {
+  return (
+    <>
+      <AdminHeader title="광고 전환" description="광고를 보고 들어온 뒤 가입과 첫 대화, 충전까지 얼마나 이어졌는지 확인해요." />
+      <AnalyticsTabs active={path} />
+      <Suspense fallback={<AdminSkeleton rows={3} />}>
+        <Report searchParams={searchParams} />
+      </Suspense>
+    </>
+  );
+}
+
+async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchParams">) {
+  await requireAdmin();
+  const period = pick((await searchParams).period, ANALYTICS_PERIODS, "1");
+  const { since, today, from } = periodRange(period);
+  const rows = await adConversions(since);
+  return (
+    <>
+      <FilterChips items={ANALYTICS_PERIODS.map((p) => ({
+        label: PERIOD_LABEL[p], href: adminHref(path, { period: p }), active: period === p,
+      }))} />
+      <AdminSection title="캠페인과 첫 화면" description={`${from} ~ ${today} · 한국 시간 · 방문 브라우저가 많은 순으로 최대 50개`}>
+        {!rows.length && <EmptyState>이 기간에 방문 분석과 연결된 유료 소셜 광고 방문이 없어요.</EmptyState>}
+        {rows.map((row) => (
+          <Result key={JSON.stringify([period, row.source, row.campaign, row.placement, row.landing])} row={row} />
+        ))}
+      </AdminSection>
+      <section className="space-y-2 text-xs leading-relaxed text-muted-foreground">
+        <h2 className="text-sm font-semibold text-foreground">집계 기준</h2>
+        <p>유입 주소에 utm_medium=paid_social과 매체·캠페인 값이 있고 방문 분석을 켠 브라우저만 포함해요. 로그인한 관리자는 제외해요. 틱톡과 제휴 앱은 직전 사이트로 구분한 추정치예요. 한 브라우저가 여러 항목에 들어갈 수 있어요.</p>
+        <p>각 가입과 충전은 같은 계정에 연결된 직전 24시간의 마지막 광고 방문 한 곳에만 반영해요. 첫 대화는 가입 24시간 안에 직접 메시지를 보낸 신규 회원이에요. 기존 회원의 충전도 포함하며 자동 충전, 이용권, 시험 결제와 환불액은 제외해요.</p>
+        <p>인증 중 브라우저를 바꾸거나 기록이 끊기면 실제 실적과 차이가 나요. 간편 가입은 로그인 화면에서도 시작해요. 새 버튼과 인증 단계는 측정을 시작한 시점부터 집계돼요.</p>
+      </section>
+    </>
+  );
+}
+
+function Result({ row: r }: { row: AdRow }) {
+  const source = r.source === "tiktok" ? `틱톡 광고 · ${r.placement}` : r.source === "x" ? "X 광고" : r.source;
+  const landing = r.landing === "/" ? "홈" : r.landing === "/events/christmas-gift" ? "크리스마스 선물" : r.landing;
+  const metrics = [
+    ["방문 브라우저", num(r.browsers), `세션 ${num(r.sessions)}개`],
+    ["다른 화면 이동", num(r.continued), `방문 대비 ${(100 * r.continued / r.browsers).toFixed(1)}%`],
+    ["신규 가입", `${num(r.signups)}명`, `방문 대비 ${(100 * r.signups / r.browsers).toFixed(2)}%`],
+    ["첫 대화", `${num(r.chatted)}명`, r.signups ? `가입 대비 ${(100 * r.chatted / r.signups).toFixed(1)}%` : "가입 집계 전"],
+    ["유료 충전", `${num(r.payers)}명`, `쿠폰 사용 ${num(r.couponPayers)}명`],
+    ["충전액", `${num(r.amount)}원`, "환불 반영"],
+  ];
+  const actions = [
+    ["홈 작품 카드 노출", r.cardView], ["작품 상세", r.detail], ["홈 대화 버튼", r.chatClick], ["행사 쿠폰 선택", r.giftClick],
+    ["로그인 화면", r.login], ["가입 화면", r.signupPage], ["이메일 가입 제출", r.emailAttempt],
+    ["Google 시작", r.googleStart], ["카카오 시작", r.kakaoStart], ["간편 가입 동의 화면", r.consentPage],
+    ["인증 오류 표시", r.authError], ["외부용 주소 복사", r.copied],
+  ] as const;
+  return (
+    <article className="min-w-0 rounded-2xl border border-border/70 bg-card p-4 sm:p-5">
+      <h3 className="text-base font-semibold [overflow-wrap:anywhere]">{source} <span className="text-muted-foreground">→</span> {landing}</h3>
+      <p className="mt-0.5 break-all text-xs text-muted-foreground">{r.campaign}</p>
+      <dl className="my-5 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
+        {metrics.map(([label, value, detail]) => (
+          <div key={label}>
+            <dt className="text-xs text-muted-foreground">{label}</dt>
+            <dd className="my-1 break-all text-lg font-semibold tabular-nums">{value}</dd>
+            <dd className="text-xs text-muted-foreground">{detail}</dd>
+          </div>
+        ))}
+      </dl>
+      <details className="border-t border-border/60 pt-3">
+        <summary className="cursor-pointer text-sm font-medium">가입 전 행동과 비용 계산</summary>
+        <p className="my-3 text-xs text-muted-foreground">이 캠페인에서 각 행동을 한 브라우저 수예요. 여러 행동을 하면 각각 세요.</p>
+        <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+          {actions.map(([label, count]) => (
+            <div key={label} className="flex justify-between gap-2"><dt>{label}</dt><dd className="font-medium tabular-nums">{num(count)}</dd></div>
+          ))}
+        </dl>
+        <AdCost signups={r.signups} chats={r.chatted} payers={r.payers} />
+      </details>
+    </article>
+  );
+}

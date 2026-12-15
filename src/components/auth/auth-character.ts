@@ -5,6 +5,7 @@ import { openingLine } from "@/lib/home-quote";
 import { publicScenario } from "@/lib/opening-scene";
 import { publicAssetText } from "@/lib/intro-design";
 import { characterAccess, getCharacter } from "@/lib/queries/characters";
+import { publicOfficialId } from "./auth-entry";
 import { nextTarget } from "./next-target";
 
 /** 로그인·가입 화면에 '이 캐릭터와 이어서 대화한다'로 보여 줄 정보 */
@@ -15,6 +16,7 @@ export type AuthCharacter = {
   quote: string | null;
   pairing: string;
   isOfficial: boolean;
+  publicOfficialId?: string;
   creatorName: string;
   /** 대화 시작 표로 왔을 때 고른 시작 설정 이름 */
   scenarioTitle: string | null;
@@ -46,6 +48,7 @@ export async function authCharacter(next: string): Promise<AuthCharacter | null>
     quote: openingLine({ name: character.name, description: publicAssetText(publicIntroText(character), character.images), firstMessage: picked?.firstMessage }),
     pairing: character.pairing,
     isOfficial: character.isOfficial,
+    publicOfficialId: publicOfficialId(character),
     creatorName: character.creator.name,
     scenarioTitle: start && picked?.title ? picked.title : null,
     intent: start ? "chat" : "character",

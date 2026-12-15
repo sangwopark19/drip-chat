@@ -10,60 +10,50 @@ import { Label } from "@/components/ui/label";
 import { NICKNAME_MAX, PASSWORD_MAX, PASSWORD_MIN } from "@/components/me/limits";
 import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
-import { POINT_NAME, SIGNUP_BONUS } from "@/lib/config";
-import { authErrorMessage } from "./auth-error";
-import { SocialAuth } from "./social-auth";
-import { ConsentList } from "./consent-list";
+import { EMPTY_CONSENTS } from "@/lib/social-auth-shared";
+import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
+import { ConsentList, focusMissingConsent } from "./consent-list";
 import { PasswordInput } from "./password-input";
-import { REQUIRED_CONSENTS, type SignupConsents, type SocialProviderAvailability } from "@/lib/social-auth-shared";
+import { validateSignup, type SignupFields } from "./signup-fields";
 
-/** 비밀번호 확인 칸은 두지 않는다: 보기 버튼(PasswordInput)으로 입력한 값을 확인한다 */
-type Fields = { name: string; email: string; password: string; consents: SignupConsents };
-
-function validate(f: Fields) {
-  const errors: Partial<Record<keyof Fields, string>> = {};
-  const name = f.name.trim();
-  if (!name) errors.name = "닉네임을 입력해 주세요.";
-  else if (name.length > NICKNAME_MAX) errors.name = `닉네임은 ${NICKNAME_MAX}자까지 쓸 수 있어요.`;
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) errors.email = "올바른 이메일을 입력해 주세요.";
-  if (f.password.length < PASSWORD_MIN) errors.password = `비밀번호는 ${PASSWORD_MIN}자 이상이어야 해요.`;
-  else if (f.password.length > PASSWORD_MAX) errors.password = "비밀번호가 너무 길어요.";
-  if (REQUIRED_CONSENTS.some((k) => !f.consents[k])) errors.consents = "필수 항목에 모두 동의해야 가입할 수 있어요.";
-  return errors;
-}
-
-export function SignupForm({
-  next,
-  providers,
-  authOrigin,
-  bonusEnabled,
-}: {
-  next: string;
-  providers: SocialProviderAvailability;
-  authOrigin?: string;
-  bonusEnabled: boolean;
-}) {
+export function SignupForm({ next }: { next: string }) {
   const router = useRouter();
-  const [fields, setFields] = useState<Fields>({
-    name: "",
-    email: "",
-    password: "",
-    consents: { age: false, terms: false, privacy: false, marketing: false, night: false },
-  });
+  const [fields, setFields] = useState<SignupFields>({ name: "", email: "", password: "", consents: EMPTY_CONSENTS });
   const [submitted, setSubmitted] = useState(false);
+  const [touched, setTouched] = useState<Partial<Record<keyof SignupFields, boolean>>>({});
   const [pending, setPending] = useState(false);
-  const errors = validate(fields);
-  const shown = submitted ? errors : {};
+  const [failure, setFailure] = useState("");
+  const errors = validateSignup(fields);
+  const shown = (key: keyof SignupFields) => submitted || touched[key] ? errors[key] : undefined;
 
-  const set = <K extends keyof Fields>(key: K, value: Fields[K]) => setFields((f) => ({ ...f, [key]: value }));
+  function field(key: "name" | "email" | "password") {
+    return {
+      id: `signup-${key}`,
+      value: fields[key],
+      required: true,
+      "aria-invalid": Boolean(shown(key)),
+      "aria-describedby": shown(key) ? `signup-${key}-error` : undefined,
+      onBlur: () => setTouched((previous) => ({ ...previous, [key]: true })),
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
+        setFailure("");
+        setFields({ ...fields, [key]: e.target.value });
+      },
+    };
+  }
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (pending) return;
     setSubmitted(true);
-    if (pending || Object.keys(errors).length > 0) return;
+    setFailure("");
+    const first = Object.keys(errors)[0];
+    if (first) {
+      if (first === "consents") focusMissingConsent(e.currentTarget);
+      else e.currentTarget.querySelector<HTMLInputElement>(`#signup-${first}`)?.focus();
+      return;
+    }
+
     setPending(true);
-    // marketingConsent·nightConsent는 서버(auth.ts)에서 input: true로 연 추가 필드다.
-    // 클라이언트 타입에는 추가 필드 추론 플러그인이 없어 변수로 넘긴다.
     const body = {
       name: fields.name.trim(),
       email: fields.email.trim(),
@@ -71,79 +61,65 @@ export function SignupForm({
       marketingConsent: fields.consents.marketing,
       nightConsent: fields.consents.marketing && fields.consents.night,
     };
-    const { error } = await authClient.signUp.email(body);
-    if (error) {
-      toast.error(authErrorMessage(error));
+    trackEvent("auth_email_attempt");
+    const result = await authClient.signUp.email(body, { timeout: AUTH_TIMEOUT_MS }).catch(() => null);
+    if (!result?.data?.user) {
+      trackEvent("auth_email_error");
+      setFailure(result?.error ? authErrorMessage(result.error) : NETWORK_ERROR);
       setPending(false);
       return;
     }
     trackEvent("sign_up", { method: "email" });
-    toast.success(bonusEnabled
-      ? `가입을 환영해요! 첫 선물로 ${SIGNUP_BONUS.toLocaleString()}${POINT_NAME}을 드렸어요.`
-      : "가입을 환영해요!");
-    router.push(next);
+    toast.success("가입을 환영해요!");
+    if (next.startsWith("/api/")) return window.location.assign(next);
+    router.replace(next);
     router.refresh();
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-2xl font-bold tracking-tight">아른 시작하기</h1>
-        {bonusEnabled && (
-          <p className="text-sm text-muted-foreground">
-            지금 가입하면 <span className="font-semibold text-primary">{SIGNUP_BONUS.toLocaleString()}{POINT_NAME}</span>을 바로 드려요.
-          </p>
-        )}
-      </div>
-
-      <SocialAuth mode="signup" next={next} providers={providers} authOrigin={authOrigin} />
-
-      <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
-        <Field id="signup-name" label="닉네임" error={shown.name} hint={`${fields.name.trim().length}/${NICKNAME_MAX}`}>
-          <Input
-            id="signup-name"
-            autoComplete="nickname"
-            placeholder="대화에서 불릴 이름"
-            maxLength={NICKNAME_MAX}
-            value={fields.name}
-            onChange={(e) => set("name", e.target.value)}
-            aria-invalid={Boolean(shown.name)}
-            className="h-11 rounded-xl px-3.5"
-          />
-        </Field>
-        <Field id="signup-email" label="이메일" error={shown.email}>
-          <Input
-            id="signup-email"
-            type="email"
-            autoComplete="email"
-            inputMode="email"
-            placeholder="you@example.com"
-            value={fields.email}
-            onChange={(e) => set("email", e.target.value)}
-            aria-invalid={Boolean(shown.email)}
-            className="h-11 rounded-xl px-3.5"
-          />
-        </Field>
-        <Field id="signup-password" label="비밀번호" error={shown.password}>
-          <PasswordInput
-            id="signup-password"
-            autoComplete="new-password"
-            placeholder={`${PASSWORD_MIN}자 이상`}
-            maxLength={PASSWORD_MAX}
-            value={fields.password}
-            onChange={(e) => set("password", e.target.value)}
-            aria-invalid={Boolean(shown.password)}
-          />
-        </Field>
-
-        <ConsentList consents={fields.consents} onChange={(consents) => set("consents", consents)} error={shown.consents} />
-
-        <Button type="submit" disabled={pending} className="bg-brand mt-1 h-11 rounded-xl text-sm font-semibold text-white">
-          {pending && <Loader2 className="size-4 animate-spin" />}
-          가입하기
-        </Button>
-      </form>
-    </div>
+    <form onSubmit={onSubmit} className="flex flex-col gap-3.5" noValidate aria-busy={pending}>
+      <Field id="signup-name" label="닉네임" error={shown("name")} hint={`${fields.name.trim().length}/${NICKNAME_MAX}`}>
+        <Input
+          {...field("name")}
+          autoComplete="nickname"
+          placeholder="대화에서 불릴 이름"
+          maxLength={NICKNAME_MAX}
+          className="h-11 rounded-xl px-3.5"
+        />
+      </Field>
+      <Field id="signup-email" label="이메일" error={shown("email")}>
+        <Input
+          {...field("email")}
+          type="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          inputMode="email"
+          placeholder="you@example.com"
+          className="h-11 rounded-xl px-3.5"
+        />
+      </Field>
+      <Field id="signup-password" label="비밀번호" error={shown("password")}>
+        <PasswordInput
+          {...field("password")}
+          autoComplete="new-password"
+          placeholder={`${PASSWORD_MIN}자 이상`}
+          minLength={PASSWORD_MIN}
+          maxLength={PASSWORD_MAX}
+        />
+      </Field>
+      <ConsentList
+        consents={fields.consents}
+        onChange={(consents) => setFields({ ...fields, consents })}
+        error={shown("consents")}
+        disabled={pending}
+      />
+      {failure && <p role="alert" data-track-mask className="break-keep text-sm text-destructive">{failure}</p>}
+      <Button type="submit" disabled={pending} className="bg-brand h-12 rounded-xl text-sm font-semibold text-white">
+        {pending && <Loader2 className="size-4 animate-spin" />}
+        {pending ? "가입하는 중…" : "가입하기"}
+      </Button>
+    </form>
   );
 }
 
@@ -161,13 +137,13 @@ function Field({
   children: ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between">
         <Label htmlFor={id}>{label}</Label>
         {hint && <span className="text-xs tabular-nums text-muted-foreground">{hint}</span>}
       </div>
       {children}
-      {error && <p className="text-xs text-destructive">{error}</p>}
+      {error && <p id={`${id}-error`} role="alert" className="text-xs text-destructive">{error}</p>}
     </div>
   );
 }

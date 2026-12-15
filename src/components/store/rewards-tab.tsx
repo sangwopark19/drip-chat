@@ -1,8 +1,12 @@
 import Link from "next/link";
+import { and, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { CalendarCheck, ChevronRight, Crown, Disc3, MailCheck, Ticket, UserPlus } from "lucide-react";
+import { authErrorMessage } from "@/components/auth/auth-error";
 import { CARD } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
+import { db } from "@/db";
+import { couponRedemptions } from "@/db/schema";
 import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_REWARD } from "@/lib/config";
 import { compactNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -12,27 +16,74 @@ import { getCheckinStatus, getReferralInfo, getSpinStatus } from "@/lib/queries/
 import { CheckinCard } from "./checkin-card";
 import { ChargeGiftNotice } from "./charge-gift";
 import { CouponForm } from "./coupon-form";
+import type { CouponVerification } from "./coupon-link";
 import { ReferralCard } from "./referral-card";
 import { REFERRAL_CODE_PATTERN, REFERRAL_COOKIE } from "./referral-cookie";
 import { Roulette } from "./roulette";
 import { StoreSection } from "./section";
 
-/** needsVerify: 메일 인증을 쓰는 환경에서 아직 이메일을 인증하지 않아 보상을 받을 수 없음 */
-/** coupon: 링크의 ?coupon= 값. 쿠폰 칸을 미리 채운다 */
-export async function RewardsTab({ userId, needsVerify, coupon }: { userId: string; needsVerify: boolean; coupon?: string }) {
-  const [checkin, spin, referral, cookieStore, betaGranted, gift] = await Promise.all([
+/** 본인의 등록 내역만 확인한다. 미등록 코드의 유효 여부는 등록 시 서버에서 판정한다. */
+async function registration(userId: string, code: string) {
+  const [row] = await db.select({ usedAt: couponRedemptions.usedAt }).from(couponRedemptions)
+    .where(and(eq(couponRedemptions.userId, userId), eq(couponRedemptions.code, code)));
+  return row;
+}
+
+export async function RewardsTab({ userId, verifyEmail, coupon, verification }: {
+  userId: string;
+  verifyEmail?: string;
+  coupon?: string;
+  verification?: CouponVerification;
+}) {
+  const [checkin, spin, referral, cookieStore, betaGranted, gift, registered] = await Promise.all([
     getCheckinStatus(userId),
     getSpinStatus(userId),
     getReferralInfo(userId),
     cookies(),
     hasBetaCreatorGrant(userId),
     pendingChargeGift(userId),
+    coupon ? registration(userId, coupon) : null,
   ]);
   const invited = cookieStore.get(REFERRAL_COOKIE)?.value?.toUpperCase() ?? "";
   const pendingCode = REFERRAL_CODE_PATTERN.test(invited) && invited !== referral.code ? invited : "";
 
+  // 다른 창에서 먼저 등록한 뒤 돌아와도 입력칸에서 같은 코드를 다시 권하지 않는다.
+  const initialCode = registered ? undefined : coupon;
+  const instructions = verifyEmail
+    ? "쿠폰을 등록하려면 먼저 이메일을 인증해 주세요."
+    : initialCode
+      ? "미리 입력된 코드를 확인하고 등록을 눌러 주세요."
+      : "이벤트로 받은 쿠폰 코드를 입력해 주세요. 쿠폰은 계정당 한 번만 쓸 수 있어요.";
+  const couponSection = (
+    <StoreSection
+      id="coupon"
+      title={
+        <>
+          <Ticket className="size-4 text-primary" />
+          쿠폰 등록
+        </>
+      }
+      description={registered ? undefined : instructions}
+    >
+      {verification && !registered && (
+        <p role="status" className="mb-3 text-sm font-medium">
+          {verifyEmail ? authErrorMessage({ code: verification }) : "이메일 인증 완료"}
+        </p>
+      )}
+      {registered && gift?.code !== coupon && (
+        <p role="status" className="mb-3 text-sm">
+          {registered.usedAt ? "이미 충전에 사용한 쿠폰이에요." : "이미 등록한 쿠폰이에요."}{" "}
+          <Link href="/store?tab=history" className="font-medium underline underline-offset-4">이용 내역 보기</Link>
+        </p>
+      )}
+      {gift && <ChargeGiftNotice gift={gift} />}
+      <CouponForm key={initialCode} initialCode={initialCode} verifyEmail={verifyEmail} />
+    </StoreSection>
+  );
+
   return (
     <div className="flex flex-col gap-5">
+      {coupon && couponSection}
       {/* 클로즈베타 제작자 지원금 수령으로 가는 줄. 이미 받은 계정에는 보이지 않는다(선정 여부는 회원 화면에 드러내지 않는다). */}
       {!betaGranted && (
         <Link href="/beta/creator" className={cn("group flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-shadow hover:shadow-md", CARD)}>
@@ -43,7 +94,7 @@ export async function RewardsTab({ userId, needsVerify, coupon }: { userId: stri
           <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
         </Link>
       )}
-      {needsVerify && (
+      {verifyEmail && (
         <div role="status" className="flex items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 sm:p-5">
           <MailCheck className="mt-0.5 size-4 shrink-0 text-amber-400" />
           <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -53,9 +104,11 @@ export async function RewardsTab({ userId, needsVerify, coupon }: { userId: stri
               보상을 받는 것을 막기 위해서예요.
             </p>
           </div>
-          <Button asChild size="sm" className="shrink-0 rounded-full">
-            <Link href="/settings/account">인증하기</Link>
-          </Button>
+          {!coupon && (
+            <Button asChild size="sm" className="shrink-0 rounded-full">
+              <Link href="/settings/account">인증하기</Link>
+            </Button>
+          )}
         </div>
       )}
       <StoreSection
@@ -88,18 +141,7 @@ export async function RewardsTab({ userId, needsVerify, coupon }: { userId: stri
         </StoreSection>
       )}
 
-      <StoreSection
-        title={
-          <>
-            <Ticket className="size-4 text-primary" />
-            쿠폰 등록
-          </>
-        }
-        description="이벤트로 받은 쿠폰 코드를 입력해 주세요. 쿠폰은 계정당 한 번만 쓸 수 있어요."
-      >
-        {gift && <ChargeGiftNotice gift={gift} />}
-        <CouponForm initialCode={coupon} />
-      </StoreSection>
+      {!coupon && couponSection}
 
       <StoreSection
         title={

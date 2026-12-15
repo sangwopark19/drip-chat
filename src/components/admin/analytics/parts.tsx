@@ -14,13 +14,14 @@ export const PERIOD_LABEL: Record<AnalyticsPeriod, string> = { "1": "오늘", "7
 
 const TABS = [
   { href: "/admin/analytics", label: "개요" },
+  { href: "/admin/analytics/ads", label: "광고 전환" },
   { href: "/admin/analytics/visitors", label: "방문자" },
   { href: "/admin/analytics/heatmap", label: "클릭 히트맵" },
 ] as const;
 
 export function AnalyticsTabs({ active }: { active: (typeof TABS)[number]["href"] }) {
   return (
-    <nav aria-label="방문 분석 화면" className="flex gap-1 rounded-xl border border-border/70 bg-card p-1 sm:self-start">
+    <nav aria-label="방문 분석 화면" className="grid grid-cols-2 gap-1 rounded-xl border border-border/70 bg-card p-1 sm:flex sm:self-start">
       {TABS.map((tab) => (
         <Link
           key={tab.href}

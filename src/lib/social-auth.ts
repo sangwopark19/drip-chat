@@ -24,7 +24,8 @@ export const socialProviders = {
       disableImplicitSignUp: true,
       // 카카오 콘솔에서 이메일·닉네임 동의 권한을 먼저 설정한다. 사진 권한은 요청하지 않는다.
       disableDefaultScope: true,
-      scope: ["account_email", "profile_nickname"],
+      // Better Auth는 배열을 공백으로 잇는다. 카카오 인가 요청에는 쉼표로 구분한 목록을 전달한다.
+      scope: ["account_email,profile_nickname"],
       mapProfileToUser: (profile) => ({ name: socialNickname(profile.kakao_account?.profile?.nickname), image: undefined }),
     },
   }),

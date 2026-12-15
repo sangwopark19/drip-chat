@@ -41,6 +41,7 @@ export function parseUserAgent(ua: string | null | undefined): ParsedAgent {
   let browser = parsed.browser.name ?? "";
   // X(트위터) 인앱은 파서가 WebKit으로만 읽는다.
   if (/Twitter for (iPhone|iPad|Android)|TwitterAndroid/i.test(raw)) browser = "X 인앱";
+  else if (/\b(?:TikTok|musical_ly|trill)[\/_]/i.test(raw)) browser = "틱톡 인앱";
   else if (/NAVER\(inapp/i.test(raw)) browser = "네이버 앱";
   else if (/DaumApps/i.test(raw)) browser = "다음 앱";
   else if (browser === "WebKit" && /iPhone|iPad/.test(raw)) browser = "iOS 인앱";

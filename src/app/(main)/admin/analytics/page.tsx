@@ -16,6 +16,22 @@ const EVENT_LABEL: Record<string, string> = {
   sign_up: "이메일 가입 완료",
   login: "이메일 로그인",
   google_start: "Google 로그인·가입 시작",
+  ad_home_view: "광고 홈 작품 카드 노출",
+  ad_home_chat: "광고 홈에서 대화 시작 선택",
+  ad_home_browse: "광고 홈에서 다른 작품 탐색",
+  ad_home_offer: "광고 홈에서 행사 보기",
+  ad_gift_coupon: "행사에서 쿠폰 선택",
+  ad_gift_exhibit: "행사에서 기획전 선택",
+  coupon_verify: "쿠폰 이메일 인증 요청",
+  coupon_redeemed: "쿠폰 등록 완료",
+  auth_email_attempt: "이메일 가입 시도",
+  auth_email_error: "이메일 가입 오류",
+  auth_google_start: "Google 인증 시작",
+  auth_kakao_start: "카카오 인증 시작",
+  auth_social_error: "간편 인증 오류",
+  auth_social_consent: "간편 가입 동의 화면",
+  auth_social_complete: "간편 가입 완료",
+  auth_browser_copy: "외부 브라우저용 주소 복사",
 };
 
 export default function AdminAnalyticsPage(props: PageProps<"/admin/analytics">) {

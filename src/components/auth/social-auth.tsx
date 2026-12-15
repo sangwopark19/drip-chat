@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Copy, Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
 import {
   SOCIAL_PROVIDERS, SOCIAL_PROVIDER_LABELS, type SocialProvider, type SocialProviderAvailability,
 } from "@/lib/social-auth-shared";
-import { authErrorMessage } from "./auth-error";
+import { browserEntryPath } from "./auth-entry";
+import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
 import { withNext } from "./safe-next";
 
 type Props = {
@@ -18,88 +19,182 @@ type Props = {
   providers: SocialProviderAvailability;
   authOrigin?: string;
   connected?: string[];
+  embedded?: boolean;
+  officialId?: string;
+  callbackError?: string;
+  children?: ReactNode;
 };
 
-/** 세 제공자의 시작·실패·취소 처리를 같이 유지한다. 비밀값은 이 컴포넌트에 전달하지 않는다. */
-export function SocialAuth({ mode, next, providers, authOrigin, connected = [] }: Props) {
+/** 같은 브라우저 안에서 시작부터 콜백까지 처리한다. 설정의 계정 연결은 가입 통계에서 제외한다. */
+export function SocialAuth({ mode, next, providers, authOrigin, connected = [], embedded, officialId, callbackError, children }: Props) {
   const [pending, setPending] = useState<SocialProvider | null>(null);
+  const [failure, setFailure] = useState(callbackError);
+  const [emailOpen, setEmailOpen] = useState(false);
   const inFlight = useRef(false);
+  const redirectTimer = useRef<number | undefined>(undefined);
+  const reported = useRef(false);
   useEffect(() => {
+    if (callbackError && !reported.current) {
+      reported.current = true;
+      trackEvent("auth_social_error");
+    }
     const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) {
+      if (event.persisted && inFlight.current) {
+        window.clearTimeout(redirectTimer.current);
         inFlight.current = false;
         setPending(null);
+        setFailure("간편 로그인을 마치지 않았어요. 다시 시도해 주세요.");
       }
     };
     window.addEventListener("pageshow", restore);
-    return () => window.removeEventListener("pageshow", restore);
-  }, []);
+    return () => {
+      window.removeEventListener("pageshow", restore);
+      window.clearTimeout(redirectTimer.current);
+    };
+  }, [callbackError]);
   const available = SOCIAL_PROVIDERS.filter((provider) => providers[provider]);
-  if (available.length === 0) return null;
+  const linking = mode === "link";
+  const offerEmail = mode === "signup" && available.length > 0;
+  const googleHelp = !linking && providers.google;
+  const showHelp = googleHelp && (embedded || failure);
+
+  function failed(message: string) {
+    if (!linking) trackEvent("auth_social_error");
+    setFailure(message);
+    inFlight.current = false;
+    setPending(null);
+  }
 
   async function start(provider: SocialProvider) {
     if (inFlight.current) return;
-    inFlight.current = true;
-    setPending(provider);
-    const returnURL = mode === "link" ? "/settings/account" : withNext(mode === "signup" ? "/signup" : "/login", next);
-    try {
-      const result = mode === "link"
-        ? await authClient.linkSocial({ provider, callbackURL: "/settings/account?linked=done", errorCallbackURL: returnURL })
-        : await authClient.signIn.social({
-            provider,
-            callbackURL: next,
-            errorCallbackURL: returnURL,
-          });
-      if (result.error) {
-        toast.error(authErrorMessage(result.error));
-        inFlight.current = false;
-        setPending(null);
-      }
-      // 성공하면 제공자의 로그인 화면으로 이동한다. 다른 버튼의 중복 요청도 막는다.
-    } catch {
-      toast.error("로그인 서비스에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.");
-      inFlight.current = false;
-      setPending(null);
-    }
-  }
-
-  function choose(provider: SocialProvider) {
+    const returnURL = linking ? "/settings/account" : withNext(mode === "signup" ? "/signup" : "/login", next);
     if (authOrigin && window.location.origin !== authOrigin) {
-      // OAuth state 쿠키를 발급한 도메인과 콜백 도메인이 같아야 한다 (이전 Vercel 주소 포함).
-      const path = mode === "link" ? "/settings/account" : withNext(mode === "signup" ? "/signup" : "/login", next);
-      window.location.assign(new URL(path, authOrigin));
+      // OAuth state 쿠키 발급 도메인과 콜백 도메인을 맞춘 뒤 그 브라우저에서 새로 시작한다.
+      window.location.assign(new URL(returnURL, authOrigin));
       return;
     }
-    void start(provider);
+    inFlight.current = true;
+    setPending(provider);
+    setFailure(undefined);
+    if (!linking && provider === "google") trackEvent("auth_google_start");
+    if (!linking && provider === "kakao") trackEvent("auth_kakao_start");
+    try {
+      const options = { timeout: AUTH_TIMEOUT_MS };
+      const result = linking
+        ? await authClient.linkSocial({ provider, callbackURL: "/settings/account?linked=done", errorCallbackURL: returnURL }, options)
+        : await authClient.signIn.social({ provider, callbackURL: next, errorCallbackURL: returnURL }, options);
+      if (!inFlight.current) return;
+      if (result.error || !result.data?.url) {
+        return failed(authErrorMessage({ code: result.error?.code, status: result.error?.status }));
+      }
+      // Better Auth가 이동을 맡는다. 웹뷰가 이동을 무시해도 이 화면에 잠긴 채 남지 않게 한다.
+      redirectTimer.current = window.setTimeout(() => {
+        if (inFlight.current) failed("로그인 화면을 열지 못했어요. 다시 시도해 주세요.");
+      }, 12_000);
+    } catch {
+      failed(NETWORK_ERROR);
+    }
   }
 
   return (
     <>
-      <div className="flex flex-col gap-2.5" aria-label={mode === "link" ? "간편 로그인 연결" : "간편 로그인"}>
-        {available.map((provider) => {
-          const linked = connected.includes(provider);
-          return (
+      <div hidden={offerEmail && emailOpen}>
+        <div className="flex flex-col gap-2.5" aria-label={linking ? "간편 로그인 연결" : "간편 로그인"}>
+          {failure && <p role="alert" className="break-keep text-sm text-destructive">{failure}</p>}
+          {available.map((provider) => {
+            if (provider === "google" && embedded && !linking) return null;
+            const linked = connected.includes(provider);
+            return (
+              <Button
+                key={provider}
+                type="button"
+                variant={provider}
+                className="h-11 w-full gap-2 rounded-xl"
+                disabled={pending !== null || linked}
+                aria-busy={pending === provider}
+                onClick={() => void start(provider)}
+              >
+                {pending === provider ? <Loader2 data-icon="inline-start" className="animate-spin" /> : <ProviderIcon provider={provider} />}
+                {SOCIAL_PROVIDER_LABELS[provider]}{linked ? " 연결됨" : linking ? " 연결하기" : "로 계속하기"}
+              </Button>
+            );
+          })}
+          {googleHelp && (
+            <details open={Boolean(showHelp)} className="group text-[13px] text-muted-foreground open:rounded-xl open:bg-muted/60 open:px-3 open:pb-3">
+              <summary className="cursor-pointer py-2 text-center group-open:font-medium group-open:text-foreground">
+                {embedded ? "Google은 외부 브라우저에서 계속해 주세요" : "Google 로그인이 안 되나요?"}
+              </summary>
+              <BrowserHelp path={browserEntryPath(mode, next, officialId)} authOrigin={authOrigin} />
+            </details>
+          )}
+          {offerEmail && (
             <Button
-              key={provider}
               type="button"
-              variant={provider}
-              className="h-11 w-full gap-2 rounded-xl"
-              disabled={pending !== null || linked}
-              aria-busy={pending === provider}
-              onClick={() => choose(provider)}
+              className="bg-brand h-11 w-full gap-2 rounded-xl font-semibold text-white"
+              disabled={pending !== null}
+              onClick={() => {
+                setEmailOpen(true);
+                requestAnimationFrame(() => document.getElementById("signup-name")?.focus());
+              }}
             >
-              {pending === provider ? <Loader2 data-icon="inline-start" className="animate-spin" /> : <ProviderIcon provider={provider} />}
-              {SOCIAL_PROVIDER_LABELS[provider]}{linked ? " 연결됨" : mode === "link" ? " 연결하기" : "로 계속하기"}
+              <Mail /> 이메일로 가입하기
             </Button>
-          );
-        })}
+          )}
+        </div>
       </div>
-      {mode !== "link" && (
+      {mode === "login" && available.length > 0 && (
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <Separator className="flex-1" />또는<Separator className="flex-1" />
+          <Separator className="flex-1" />이메일로 로그인<Separator className="flex-1" />
         </div>
       )}
+      {children && (
+        <fieldset className="min-w-0" hidden={offerEmail && !emailOpen} disabled={pending !== null}>
+          {offerEmail && (
+            <div className="mb-3 flex items-center justify-between text-sm">
+              <strong>이메일로 가입하기</strong>
+              <button type="button" className="min-h-10 text-primary underline underline-offset-4" onClick={() => setEmailOpen(false)}>
+                다른 가입 방법
+              </button>
+            </div>
+          )}
+          {children}
+        </fieldset>
+      )}
     </>
+  );
+}
+
+function BrowserHelp({ path, authOrigin }: { path: string; authOrigin?: string }) {
+  const [copied, setCopied] = useState(false);
+  const [manual, setManual] = useState("");
+  async function copy() {
+    const url = new URL(path, authOrigin ?? window.location.origin).href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setManual("");
+      setCopied(true);
+      trackEvent("auth_browser_copy");
+    } catch {
+      setCopied(false);
+      setManual(url);
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2 break-keep">
+      <p>앱에서는 Google 로그인이 제한될 수 있어요. 아래 주소를 복사해 Chrome이나 Safari에 붙여 넣어 주세요. 여기서는 이메일로 계속할 수 있어요.</p>
+      <Button type="button" variant="outline" className="h-10 rounded-lg text-foreground" onClick={() => void copy()}>
+        <Copy /> 아른 주소 복사
+      </Button>
+      <div role="status" className="empty:hidden">
+        {copied && "복사했어요. 외부 브라우저에서 열어 주세요."}
+        {manual && (
+          <label className="flex flex-col gap-1" data-track-mask>
+            자동 복사가 안 돼요. 주소를 길게 눌러 복사해 주세요.
+            <input readOnly value={manual} onFocus={(event) => event.target.select()} className="h-10 w-full min-w-0 rounded-md border bg-background px-2 text-base text-foreground" />
+          </label>
+        )}
+      </div>
+    </div>
   );
 }
 

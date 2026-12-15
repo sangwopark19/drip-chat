@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { getSocialProviderAvailability } from "@/lib/social-auth-shared";
+import { browserEntryPath, couponTarget, isInAppBrowser, publicOfficialId } from "./auth-entry";
+import { authErrorMessage, socialErrorCode } from "./auth-error";
+import { safeNext, withNext } from "./safe-next";
+
+test("TikTok·제휴 광고·X·일반 웹뷰에는 Google 외부 브라우저 안내를 우선한다", () => {
+  for (const ua of [
+    "TikTok/40", "musical_ly_39.0.1", "trill/41", "BytedanceWebview/d8a", "PangleSDK/6.5", "Pangolin/5.4",
+    "Twitter for iPhone/10.5", "TwitterAndroid", "X for Android", "KAKAOTALK", "Instagram", "FBAN/FBIOS",
+    "Mozilla/5.0 (Linux; Android 13; SM-G998N; wv) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
+  ]) assert.equal(isInAppBrowser(ua), true, ua);
+});
+
+test("일반 브라우저와 정보 부족 시 Google 직접 인증을 유지한다", () => {
+  for (const ua of [
+    null, "", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15",
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/142.0 Mobile Safari/537.36",
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 SamsungBrowser/25.0 Chrome/121.0 Mobile Safari/537.36",
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1",
+    "Mozilla/5.0 (iPad) AppleWebKit/605.1.15 CriOS/140.0 Mobile/15E148",
+  ]) assert.equal(isInAppBrowser(ua), false, ua ?? "");
+});
+
+test("상점 리워드의 정확한 쿠폰만 인식하고 인증 화면 전환은 원래 목적지를 보존한다", () => {
+  for (const next of ["/store?coupon=areunxmas", "/store?tab=rewards&coupon=AREUNXMAS", "/store?coupon=AREUNXMAS&verify=done"]) {
+    assert.equal(couponTarget(next), "AREUNXMAS");
+    for (const path of ["/login", "/signup"] as const) {
+      const url = new URL(withNext(path, next), "https://example.test");
+      assert.equal(url.pathname, path);
+      assert.equal(safeNext(url.searchParams.get("next")), next);
+    }
+  }
+  for (const next of [
+    "/store?coupon=AREUNXMAS&coupon=X", "/store?coupon=abc%40test", "/store?tab=history&coupon=AREUNXMAS",
+    "/store?coupon=A", "/store?coupon=AREUNXMAS&tab=reward&tab=rewards", "/chat?coupon=AREUNXMAS",
+    "//elsewhere.test/store?coupon=AREUNXMAS", "https://example.test/store?coupon=AREUNXMAS",
+  ]) assert.equal(couponTarget(next), undefined, next);
+});
+
+test("복사 주소는 공개 행사 경로만 재구성하고 서명·쿼리·개인 코드를 옮기지 않는다", () => {
+  assert.equal(browserEntryPath("signup", "/store?coupon=AREUNXMAS&verify=done&token=secret#email"),
+    "/signup?next=%2Fstore%3Fcoupon%3DAREUNXMAS");
+  assert.equal(browserEntryPath("login", "/store?coupon=PRIVATE123"), "/login?next=%2Fstore%3Ftab%3Drewards");
+  for (const next of [
+    "/login?signup=secret&error=anything", "/api/auth/callback/google?code=secret&state=secret",
+    "/chat/start?ticket=secret", "/settings/account?email=user@example.test", "/secret#token",
+    "/api/identity/result?token=secret", "/store?coupon=AREUNXMAS&coupon=PRIVATE123", "/\t/elsewhere.test",
+  ]) assert.equal(browserEntryPath("signup", next), "/signup");
+});
+
+test("카카오는 REST API 키와 시크릿이 모두 있을 때만 활성화한다", () => {
+  for (const empty of ["", " ", undefined]) {
+    assert.equal(getSocialProviderAvailability({ KAKAO_CLIENT_ID: empty, KAKAO_CLIENT_SECRET: "fixture" }).kakao, false);
+    assert.equal(getSocialProviderAvailability({ KAKAO_CLIENT_ID: "fixture", KAKAO_CLIENT_SECRET: empty }).kakao, false);
+  }
+  assert.deepEqual(getSocialProviderAvailability({ KAKAO_CLIENT_ID: "fixture", KAKAO_CLIENT_SECRET: "fixture" }),
+    { kakao: true, apple: false, google: false });
+});
+
+test("OAuth 오류 화면에는 등록한 코드 외의 상세 메시지·링크를 넘기지 않는다", () => {
+  assert.match(authErrorMessage({ code: "disallowed_useragent" }), /외부 브라우저/);
+  assert.equal(socialErrorCode("account_not_linked"), "ACCOUNT_NOT_LINKED");
+  assert.equal(socialErrorCode("user@example.test?token=private"), "SOCIAL_SIGNUP_RETRY");
+});
+
+test("외부 브라우저에는 서버에서 확인한 전체 이용가 공개 공식 작품의 상세 주소만 이어 준다", () => {
+  const id = "0b2d91b2-754e-4b88-a5d5-daf75629fc0e";
+  const character = { id, isOfficial: true, isAdult: false, visibility: "public", moderation: "ok" } as const;
+  const ticket = "/chat/start?ticket=private&name=reader#secret";
+  assert.equal(browserEntryPath("signup", ticket, publicOfficialId(character)), "/signup?next=%2Fcharacter%2F" + id);
+  assert.equal(browserEntryPath("login", "/character/" + id + "?private=1", publicOfficialId(character)), "/login?next=%2Fcharacter%2F" + id);
+  assert.equal(browserEntryPath("signup", "/character/" + id), "/signup");
+  assert.equal(browserEntryPath("login", ticket, id + "?secret=true"), "/login");
+  for (const overrides of [{ isOfficial: false }, { isAdult: true }, { visibility: "link" }, { visibility: "private" }, { moderation: "hidden" }] as const) {
+    assert.equal(browserEntryPath("signup", ticket, publicOfficialId({ ...character, ...overrides })), "/signup");
+  }
+});

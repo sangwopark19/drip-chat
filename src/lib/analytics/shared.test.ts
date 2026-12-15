@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clickLabel, COOKIE_CONSENT_VERSION, isAnalyticsAllowed, isConversationPath, isSamePress, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
+import { clickLabel, COOKIE_CONSENT_VERSION, isAnalyticsAllowed, isPaidEntry, isConversationPath, isSamePress, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
 
 test("쿠키 동의: 옛 버전 '모두 허용'은 다시 묻고, '필수만 허용'은 그대로 둔다", () => {
   assert.equal(parseCookieConsent(null), null);
@@ -82,4 +82,14 @@ test("클릭은 거의 같은 자리에서 3초 안에 뗀 앞선 누름과 한 
   assert.equal(isSamePress(down, { x: 140, y: 200, at: 1200 }), false);
   assert.equal(isSamePress(down, { x: 100, y: 240, at: 1200 }), false);
   assert.equal(isSamePress(down, { x: 100, y: 200, at: 4001 }), false);
+});
+
+test("완전한 유료 광고 진입만 새 방문을 시작하고 다시 열거나 인증에서 돌아올 때는 이어 간다", () => {
+  const query = "?utm_source=x&utm_campaign=winter&utm_medium=paid_social&twclid=ignored";
+  assert.equal(isPaidEntry(query, "navigate"), true);
+  assert.equal(isPaidEntry(query, "reload"), false);
+  assert.equal(isPaidEntry(query, "back_forward"), false);
+  assert.equal(isPaidEntry("?utm_medium=paid_social"), false);
+  assert.equal(isPaidEntry("?next=%2F&signup=temporary"), false);
+  assert.equal(isPaidEntry(query.replace("paid_social", "organic")), false);
 });

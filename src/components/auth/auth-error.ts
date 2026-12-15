@@ -1,3 +1,7 @@
+/** 응답이 없을 때에도 입력을 유지하고 같은 화면에서 다시 제출할 수 있어야 한다. */
+export const AUTH_TIMEOUT_MS = 20_000;
+export const NETWORK_ERROR = "요청 결과를 확인하지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.";
+
 /** Better Auth 오류 코드를 사용자 문구로 바꾼다. */
 const MESSAGES: Record<string, string> = {
   INVALID_EMAIL_OR_PASSWORD: "이메일 또는 비밀번호가 올바르지 않아요.",
@@ -22,11 +26,13 @@ const MESSAGES: Record<string, string> = {
   SESSION_NOT_FRESH: "보안을 위해 다시 로그인한 뒤 시도해 주세요.",
   UNAUTHORIZED: "로그인이 필요해요.",
   INVALID_ORIGIN: "허용되지 않은 요청이에요. 페이지를 새로고침해 주세요.",
+  DISALLOWED_USERAGENT: "이 앱에서는 Google 로그인을 사용할 수 없어요. 외부 브라우저에서 열거나 이메일로 계속해 주세요.",
   ACCESS_DENIED: "간편 로그인을 취소했어요. 원할 때 다시 시도해 주세요.",
   STATE_MISMATCH: "로그인 요청이 만료됐거나 다른 창에서 시작됐어요. 여기서 다시 시도해 주세요.",
   STATE_NOT_FOUND: "로그인 요청을 확인하지 못했어요. 여기서 다시 시도해 주세요.",
   STATE_INVALID: "로그인 요청이 만료됐어요. 다시 시도해 주세요.",
   SIGNUP_DISABLED: "간편로그인을 다시 시작해 주세요.",
+  SOCIAL_SIGNUP_RETRY: "가입을 마치지 못했어요. 간편 로그인을 다시 시작해 주세요.",
   SOCIAL_SIGNUP_EXPIRED: "가입을 이어갈 시간이 지났어요. 간편로그인을 다시 시작해 주세요.",
   SOCIAL_CONSENT_REQUIRED: "필수 항목에 모두 동의한 뒤 간편 가입을 진행해 주세요.",
   ACCOUNT_NOT_LINKED: "같은 이메일의 계정이 있어요. 기존 방식으로 로그인한 뒤 설정 → 계정에서 간편 로그인을 연결해 주세요.",
@@ -39,10 +45,16 @@ const MESSAGES: Record<string, string> = {
   UNABLE_TO_LINK_ACCOUNT: "계정을 연결하지 못했어요. 기존 방식으로 다시 로그인한 뒤 시도해 주세요.",
 };
 
+/** 간편가입 오류를 주소로 넘길 때에는 알려진 코드만 허용한다. */
+export function socialErrorCode(value?: string) {
+  const code = value?.toUpperCase();
+  return code && Object.hasOwn(MESSAGES, code) ? code : "SOCIAL_SIGNUP_RETRY";
+}
+
 const HANGUL = /[가-힣]/;
 
 export function authErrorMessage(error: { code?: string; message?: string; status?: number } | null | undefined) {
-  if (!error) return "알 수 없는 오류가 발생했어요.";
+  if (!error) return NETWORK_ERROR;
   // 이메일 로그인에서는 서버가 준 정지 기간·사유를 유지한다. OAuth URL에서는 코드만 넘긴다.
   if (["ACCOUNT_SUSPENDED", "REJOIN_BLOCKED"].includes(error.code ?? "") && error.message && HANGUL.test(error.message)) return error.message;
   if (error.code && MESSAGES[error.code.toUpperCase()]) return MESSAGES[error.code.toUpperCase()];
