@@ -1,5 +1,5 @@
 import type { CastMember, CharacterImage, StartingScenario } from "@/db/schema";
-import { chatSpeakers, openingCast, resolveCastSpeaker, type ResolvedSpeaker } from "./cast-format";
+import { chatSpeakers, findCastMember, openingCast, resolveCastSpeaker, type ResolvedSpeaker } from "./cast-format";
 import { fillOpening, fillPlaceholders } from "./chat-format";
 import { imageAssets, MULTI_IMAGE_MAX, parseMarkdown, type BodyImages, type ParseState } from "./chat-markdown";
 import { segmentReply, type ChatSegment } from "./chat-segments";
@@ -45,19 +45,22 @@ export function publicScene(
   const { speakers, resolveOpening } = chatSpeakers(names.char, names.user, cast, visible);
   const faces = new Map<string, { name: string; imageUrl?: string; player?: boolean }>();
   const first = openingCast(scenario, cast).speaker;
+  // 전체 명단으로 별명·화자 표시를 인식한 뒤 공개용 이름만 남긴다. 본문 문장은 바꾸지 않는다.
+  const unnamed: ResolvedSpeaker = { name: "등장인물" };
   const fill = (text: string) => fillPlaceholders(text, names);
 
   function read(text: string, source: "situation" | "opening"): ChatSegment[] {
     const parts = segmentReply(fillOpening(text.trim(), names), { source, speakers, images: bodyImages }) ?? [];
     return parts.map((part) => {
       if (part.type !== "dialogue" || !part.speaker) return part;
-      const { name, imageUrl, player } = resolveOpening(part.speaker) ?? main;
+      const resolved = resolveOpening(part.speaker) ?? main;
+      const { name, imageUrl, player } = !resolved.player && findCastMember(cast, resolved.name)?.hideOnProfile ? unnamed : resolved;
       faces.set(name, { name, imageUrl, player });
       return { ...part, speaker: name };
     });
   }
 
-  const firstFace = first ? resolveCastSpeaker(first.name, cast, visible) : main;
+  const firstFace = first?.hideOnProfile ? unnamed : first ? resolveCastSpeaker(first.name, cast, visible) : main;
   return {
     title: fill(scenario.title),
     meta: [scenario.date, scenario.location].filter(Boolean).map(fill).join(" · "),

@@ -5,9 +5,16 @@ import { characterCoverUrl, publicText } from "@/lib/character-intro";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { chatPlainText } from "@/lib/chat-preview";
 
-export function publicGallery(character: { images: CharacterImage[]; coverImage?: string | null }) {
-  const visibleImages = publicImages(character.images).map(({ id, url, emotion, castId }) => ({ id, url, emotion, castId }));
-  const hiddenCount = character.images.length - visibleImages.length;
+export function publicGallery(character: { images: CharacterImage[]; coverImage?: string | null; cast?: CastMember[] }) {
+  const publicList = publicImages(character.images);
+  const omitted = character.cast?.filter(m => m.hideOnProfile) ?? [];
+  const ids = new Set(omitted.map(m => m.id));
+  const faces = new Set(omitted.map(m => m.imageId).filter(Boolean));
+  // 숨긴 인물의 얼굴·분류·감정명은 자동으로 소개에 싣지 않는다. 명시적으로 지정한 표지는 별도다.
+  const visibleImages = publicList
+    .filter(img => img === character.images[0] || (!faces.has(img.id) && !(img.castId && ids.has(img.castId))))
+    .map(({ id, url, emotion, castId }) => ({ id, url, emotion, castId: castId && ids.has(castId) ? undefined : castId }));
+  const hiddenCount = character.images.length - publicList.length;
   // 목록 썸네일을 따로 넣었으면 갤러리 맨 앞에 둔다: 목록에서 누른 그림이 상세 첫 화면에도 그대로 보이게.
   const coverUrl = characterCoverUrl({ images: visibleImages, coverImage: character.images.some(i => i.hidden && i.url === character.coverImage) ? null : character.coverImage });
   const galleryImages = character.coverImage && coverUrl

@@ -262,6 +262,8 @@ export type StartingScenario = {
  * 한도는 lib/config.ts CAST_*.
  */
 export type CastMember = {
+  /** 작품 소개에서만 카드를 숨긴다. 대화 명단·프롬프트는 유지한다. */
+  hideOnProfile?: boolean;
   id: string;
   /** 공식 이름. 대사 화자 표시·상태 태그 cast 값에 이 이름을 쓴다 (작품 안에서 겹치지 않는다) */
   name: string;
@@ -269,7 +271,7 @@ export type CastMember = {
   aliases: string[];
   /** 대화에 나오면 이 인물의 카드를 불러올 키워드 (이름·별명이 직접 나오지 않을 때) */
   keywords: string[];
-  /** 한 줄 역할. 명단에 늘 들어가고 프로필에도 보인다 */
+  /** 한 줄 역할. 명단에 늘 들어가고 공개 카드에 보인다 */
   role: string;
   /** 인물 설정 (외모·성격·배경·이 인물만 아는 사실) */
   profile: string;

@@ -218,6 +218,7 @@ const scenarioSchema = z.object({
  */
 const castText = (max: number) => z.string().trim().max(max, "입력한 내용이 너무 길어요");
 const castMemberSchema = z.object({
+  hideOnProfile: z.boolean().optional(),
   id: idSchema,
   name: castText(200),
   aliases: z.array(castText(200)).max(20).transform(uniqueNonEmpty).default([]),
@@ -895,6 +896,7 @@ export function draftFromCharacter(c: CharacterSource, revisionImages?: readonly
       relations: m.relations ?? "",
       ...(m.imageId ? { imageId: m.imageId } : {}),
       ...(m.pinned ? { pinned: true } : {}),
+      ...(m.hideOnProfile ? { hideOnProfile: true } : {}),
     })),
     categoryId: c.categoryId,
     tags: withPairingTags([...c.tags], c.pairing, c.categoryId),

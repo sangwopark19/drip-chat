@@ -110,7 +110,7 @@ export type PublicCastMember = Pick<CastMember, "id" | "name" | "role" | "imageI
 
 export function publicCast(cast: readonly CastMember[] | null | undefined): PublicCastMember[] {
   return (cast ?? [])
-    .filter((m) => m.name.trim())
+    .filter((m) => !m.hideOnProfile && m.name.trim())
     .map(({ id, name, role, imageId }) => ({ id, name, role, ...(imageId ? { imageId } : {}) }));
 }
 

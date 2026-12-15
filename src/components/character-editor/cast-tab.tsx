@@ -221,6 +221,7 @@ export function CastTab({ draft, update, problems }: TabProps) {
                   <button type="button" onClick={() => toggle(member.id)} className="flex min-w-0 flex-1 flex-col text-left">
                     <span className={cn("truncate text-sm font-semibold", !member.name.trim() && "text-muted-foreground")}>
                       {member.name.trim() || "이름 없음"}
+                      {member.hideOnProfile && <span className="ml-1.5 text-[11px] text-muted-foreground">소개에서 숨김</span>}
                       {member.pinned && <span className="ml-1.5 text-[11px] font-medium text-primary">항상 불러오기</span>}
                     </span>
                     <span className="truncate text-xs text-muted-foreground">
@@ -288,10 +289,22 @@ export function CastTab({ draft, update, problems }: TabProps) {
                       />
                     </Field>
 
+                    <div className="flex items-start justify-between gap-4 rounded-xl border px-4 py-3">
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <Label htmlFor={`cast-show-${member.id}`}>작품 소개에 공개</Label>
+                        <p className="text-xs leading-relaxed text-muted-foreground">
+                          끄면 인물 카드와 연결된 갤러리 그림을 숨기고 첫 장면의 화자를 ‘등장인물’로 표시해요.
+                          대화에서는 그대로 등장해요. 소개·첫 장면에 직접 쓴 이름이나 삽입한 공개 그림, 표지는 그대로 보여요.
+                        </p>
+                      </div>
+                      <Switch id={`cast-show-${member.id}`} checked={!member.hideOnProfile}
+                        onCheckedChange={on => patch(member.id, { hideOnProfile: !on || undefined })} />
+                    </div>
+
                     <Field
                       label="한 줄 역할"
                       htmlFor={`cast-role-${member.id}`}
-                      description="매 답변에 이름과 함께 전달돼요. 캐릭터 소개 화면의 등장인물에도 보여요"
+                      description="매 답변에 이름과 함께 전달돼요. 소개에 공개한 인물만 역할이 보여요."
                       hint={problemHint(empty ? [] : messagesOf(i, "role"))}
                     >
                       <InputBox count={member.role.length} max={CAST_ROLE_MAX} invalid={roleInvalid}>

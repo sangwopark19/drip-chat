@@ -101,6 +101,7 @@ export function storedCast(cast: DraftCastMember[], images: { id: string }[]): C
     relations: m.relations,
     ...(m.imageId && imageIds.has(m.imageId) ? { imageId: m.imageId } : {}),
     ...(m.pinned ? { pinned: true } : {}),
+    ...(m.hideOnProfile ? { hideOnProfile: true } : {}),
   }));
 }
 
