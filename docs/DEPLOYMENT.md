@@ -293,6 +293,12 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 
 격리 리허설은 로컬에서 `initdb`와 `pg_ctl`을 사용할 수 있을 때 `pnpm exec tsx --conditions=react-server --test scripts/ops/2026-12-15-admin-test-credits.test.ts`로 실행한다. 매번 새 PostgreSQL을 전용 소켓으로 띄워 가상 거래만 사용하고 종료 후 제거한다.
 
+## 크리스마스 광고와 홈 배너
+
+2026-12-15 배포 후 `/seed/banners/posters/`의 두 그림과 이벤트 상세가 열리는지 확인하고 `scripts/ops/2026-12-15-christmas-home-banners.sql`을 한 번 실행한다. 이 폴더는 문구를 포함한 1600×686 홈 배너용이다. 관리자에서 라벨, 제목, 부제, 태그를 비워 두면 그림만 보인다. 두 그림의 대체 텍스트는 `banner-carousel.tsx`에 있다. 충전은 1월 3일까지, 공모전은 응모 마감일인 12월 31일까지 한국 시간 기준으로 노출한다. 조기 종료하거나 이전 코드로 되돌릴 때는 먼저 `/admin/banners`에서 해당 배너를 끈다.
+
+기존 광고 주소 `/events/christmas-gift`에서 `utm_medium=paid_social`이고 매체와 캠페인이 `x / xmas26_card` 또는 `tiktok / xmas26_carousel`이면 홈으로 임시 이동한다. 추적 파라미터는 유지한다. 배너와 일반 공유 링크에는 광고 파라미터를 붙이지 않는다. 광고 도착지를 원래대로 돌리려면 `next.config.ts`에서 이 두 리디렉션을 제거하고 배포한다.
+
 ## 결제 환불 운영
 
 2026-12-14 크리스마스 선물 공개는 충전 2배 기능(#169, 0037)이 운영에 반영된 뒤, 이벤트 공개(#171) 승격 전에 `scripts/ops/2026-12-14-christmas-gift.sql`을 실행한다. 기존 관리자 저장본이 코드 일정을 덮어쓰므로 쿠폰과 함께 일정을 맞춘다. 한국 시간 12월 14일 0시부터 1월 3일 끝까지, 계정당 한 번, 최대 50,000크라운, 지급 후 30일이다. 승격 후 `/events/christmas-gift`의 일정과 등록 링크를 확인한다. 중단할 때는 이벤트를 내리고 관리자 → 쿠폰에서 `AREUNXMAS`도 비활성화한다. 코드만 되돌려도 쿠폰은 남는다.
