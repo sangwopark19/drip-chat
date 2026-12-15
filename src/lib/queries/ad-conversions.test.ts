@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
+import { pathToFileURL } from "node:url";
+import { after, before, test } from "node:test";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { closeDb, db, getDb } from "@/db";
+import { analyticsEvents, analyticsSessions, characters, chatRooms, couponRedemptions, coupons, messages, orders, user } from "@/db/schema";
+export async function connection() {}
+let adConversions: typeof import("./ad-conversions").adConversions;
+
+process.env.PGLITE_DIR = "memory://";
+delete process.env.DATABASE_URL;
+before(async () => {
+  const hooks = registerHooks({
+    resolve(id, context, next) {
+      if (id === "next/server") return { shortCircuit: true, url: pathToFileURL(__filename).href };
+      return next(id, context);
+    },
+  });
+  try {
+    ({ adConversions } = await import("./ad-conversions"));
+  } finally {
+    hooks.deregister();
+  }
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await migrate(getDb() as any, { migrationsFolder: "./drizzle" });
+});
+after(closeDb);
+
+const epoch = Date.now() - 4 * 86_400_000;
+const at = (hour: number) => new Date(epoch + hour * 3_600_000);
+
+async function visit(id: string, hour: number, patch: Partial<typeof analyticsSessions.$inferInsert> = {}) {
+  await db.insert(analyticsSessions).values({
+    id, visitorId: id, consent: true, startedAt: at(hour), landingPath: "/", utmMedium: "paid_social",
+    utmSource: "tiktok", utmCampaign: "winter", referrerHost: "tiktok.com", ...patch,
+  });
+}
+
+test("캠페인별 방문은 브라우저 기준, 가입과 주문은 각각 최근 광고 한 곳에만 귀속한다", async () => {
+  await db.insert(user).values(["new", "old", "later", "admin"].map((id) => ({
+    id, name: id, email: id + "@example.test", role: id === "admin" ? "admin" : "user",
+    createdAt: at(id === "new" ? 4 : id === "later" ? 25 : -1),
+  })));
+  await visit("guest", 1, { referrerHost: "www.pangleglobal.com", landingPath: "/events/christmas-gift" });
+  await visit("optout", 2, { consent: false });
+  await visit("anonymous", 1, { visitorId: null });
+  await visit("admin", 2, { userId: "admin" });
+  await visit("organic", 2, { utmMedium: "organic" });
+  await visit("first", 1, { userId: "new", visitorId: "same" });
+  await visit("second", 2, { userId: "new", visitorId: "same" });
+  await visit("x", 3, { userId: "new", utmSource: "x" });
+  await visit("old", 4, { userId: "old" });
+  await visit("later", 1, { userId: "later" });
+  await visit("return", 6, { userId: "new", utmSource: "x", landingPath: "/events/christmas-gift" });
+  await visit("spoof", 1, { referrerHost: "nottiktok.com" });
+  await db.insert(analyticsEvents).values([
+    { id: "auto-home", sessionId: "guest", type: "event", path: "/events/christmas-gift", name: "ad_home_recovery" },
+    { id: "auto-home-pv", sessionId: "guest", type: "pageview", path: "/" },
+    { id: "pv", sessionId: "first", type: "pageview", path: "/" },
+    { id: "pv2", sessionId: "first", type: "pageview", path: "/" },
+    { id: "pv3", sessionId: "x", type: "pageview", path: "/signup" },
+    { id: "seen", sessionId: "first", type: "event", path: "/", name: "ad_home_view" },
+    { id: "cta", sessionId: "first", type: "event", path: "/", name: "ad_home_chat" },
+    { id: "cta2", sessionId: "second", type: "event", path: "/", name: "ad_home_chat" },
+    { id: "social", sessionId: "x", type: "event", path: "/signup", name: "auth_google_start" },
+    { id: "click", sessionId: "x", type: "click", path: "/signup", props: { tx: "Google로 계속하기" } },
+  ]);
+  const [work] = await db.insert(characters).values({ creatorId: "old", name: "공개 작품" }).returning();
+  const [room] = await db.insert(chatRooms).values({ userId: "new", characterId: work.id, createdAt: at(5) }).returning();
+  await db.insert(messages).values([
+    { id: "intro", roomId: room.id, content: "첫 장면", role: "assistant", createdAt: at(5) },
+    { id: "copy", roomId: room.id, content: "분기 복사", role: "user", createdAt: at(4.5) },
+    { id: "late", roomId: room.id, content: "다음 날", role: "user", createdAt: at(28) },
+  ]);
+  const before = await adConversions(at(0));
+  assert.equal(before.length, 5);
+  const tk = before.find((r) => r.placement === "틱톡")!;
+  assert.deepEqual([tk.sessions, tk.browsers, tk.cardView, tk.chatClick, tk.continued, tk.signups], [4, 3, 1, 1, 0, 0]);
+  const affiliate = before.find((r) => r.placement === "제휴 앱")!;
+  assert.deepEqual([affiliate.browsers, affiliate.recovered, affiliate.continued], [1, 1, 0]);
+  const x = before.find((r) => r.source === "x" && r.landing === "/")!;
+  assert.deepEqual([x.signupPage, x.continued, x.googleStart, x.signups, x.chatted], [1, 1, 1, 1, 0]);
+  await db.insert(messages).values({ id: "real", roomId: room.id, content: "답장", role: "user", createdAt: at(6) });
+  async function pay(id: string, patch: Partial<typeof orders.$inferInsert>) {
+    await db.insert(orders).values({
+      id, userId: "new", kind: "charge", productId: "p", orderName: "충전", status: "paid",
+      amount: 1000, paidAt: at(7), provider: "firstpay", ...patch,
+    });
+  }
+  await pay("first", { paidAt: at(5) });
+  await pay("partial", { refundedAmount: 200 });
+  await pay("second", {});
+  await pay("full", { refundedAmount: 1000 });
+  await pay("outside", { paidAt: at(30) });
+  await pay("existing", { userId: "old" });
+  await pay("auto", { auto: true });
+  await pay("pass", { kind: "pass" });
+  for (const provider of ["firstpay_test", "mock", "toss_test"]) await pay(provider, { provider });
+  await db.insert(coupons).values({ code: "BONUS", title: "쿠폰", reward: 0 });
+  await db.insert(couponRedemptions).values({ code: "BONUS", userId: "new", usedAt: at(7), orderId: "partial" });
+  const rows = await adConversions(at(0));
+  const gift = rows.find((r) => r.source === "x" && r.landing === "/events/christmas-gift")!;
+  assert.deepEqual([gift.signups, gift.payers, gift.couponPayers, gift.amount], [0, 1, 1, 1800]);
+  const direct = rows.find((r) => r.source === "x" && r.landing === "/")!;
+  assert.deepEqual([direct.chatted, direct.matureChats, direct.matureSignups], [1, 1, 1]);
+  assert.equal(rows.find((r) => r.placement === "틱톡")?.amount, 1000);
+  assert.equal(rows.reduce((sum, r) => sum + r.amount, 0), 3800);
+  assert.deepEqual(await adConversions(at(31)), []);
+});
+
+test("인앱 Chrome 전환 시도·링크 도착을 Google 인증 시작과 구분한다", async () => {
+  await visit("in-app", 40);
+  await visit("chrome", 41, { utmContent: "browser_switch", landingPath: "/signup" });
+  await db.insert(analyticsEvents).values([
+    { id: "guide", sessionId: "in-app", type: "event", path: "/signup", name: "auth_browser_guide" },
+    { id: "intent", sessionId: "in-app", type: "event", path: "/signup", name: "auth_chrome_open" },
+    { id: "actual", sessionId: "chrome", type: "event", path: "/signup", name: "auth_google_start" },
+  ]);
+  const rows = await adConversions(at(39));
+  const app = rows.find(r => r.placement === "틱톡")!;
+  const external = rows.find(r => r.placement === "브라우저 전환 링크")!;
+  assert.deepEqual([app.browserGuide, app.chromeOpen, app.googleStart], [1, 1, 0]);
+  assert.deepEqual([external.browserGuide, external.chromeOpen, external.googleStart], [0, 0, 1]);
+});
+
+test("자동 이동 이후 다시 선택한 행사, 실제 로그인 폼과 24시간 미경과 가입을 구분한다", async () => {
+  await db.insert(user).values({ id: "recent", name: "테스트", email: "recent@example.test", createdAt: at(95) });
+  await visit("again", 94, { landingPath: "/events/christmas-gift", userId: "recent" });
+  await visit("consents", 94, { utmSource: "x" });
+  await db.insert(analyticsEvents).values([
+    { id: "recovery", sessionId: "again", type: "event", path: "/events/christmas-gift", name: "ad_home_recovery", createdAt: at(94) },
+    { id: "recovered", sessionId: "again", type: "pageview", path: "/", createdAt: at(94.1) },
+    { id: "returned", sessionId: "again", type: "pageview", path: "/events/christmas-gift", createdAt: at(94.2) },
+    { id: "login", sessionId: "consents", type: "pageview", path: "/login" },
+    { id: "consent", sessionId: "consents", type: "event", path: "/login", name: "auth_social_consent" },
+  ]);
+  const rows = await adConversions(at(93));
+  const back = rows.find(r => r.source === "tiktok")!;
+  const consent = rows.find(r => r.source === "x")!;
+  assert.deepEqual([back.continued, back.recovered, back.signups, back.matureSignups], [1, 1, 1, 0]);
+  assert.deepEqual([consent.login, consent.loginForm, consent.consentPage], [1, 0, 1]);
+});

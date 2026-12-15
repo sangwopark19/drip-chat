@@ -1,0 +1,63 @@
+import { regexes } from "zod/mini";
+import type { CharacterWithMeta } from "@/lib/queries/characters";
+import { couponCode, couponHref } from "@/components/store/coupon-link";
+import { safeNext, withNext } from "./safe-next";
+
+/** 광고 매개변수나 유입 출처로 판단하지 않는다. UA는 화면 안내에만 쓴다. */
+export function isInAppBrowser(userAgent: string | null) {
+  if (!userAgent) return false;
+  if (/TikTok|musical_ly|\btrill[\/_]|BytedanceWebview|Pangle|Pangolin|Twitter(?:Android| for |\/)|\bX(?:Android| for |\/\d)/i.test(userAgent)) return true;
+  if (/KAKAOTALK|Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|\bLine\//i.test(userAgent)) return true;
+  if (/;\s*wv\b|\bWebView\b/i.test(userAgent)) return true;
+  return /iPhone|iPad|iPod/.test(userAgent) && /AppleWebKit/.test(userAgent)
+    && !/Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\//.test(userAgent);
+}
+
+export function couponTarget(next: string) {
+  const url = new URL(safeNext(next), "https://drip.invalid");
+  const tabs = url.searchParams.getAll("tab");
+  const codes = url.searchParams.getAll("coupon");
+  if (url.pathname !== "/store" || codes.length !== 1 || tabs.length > 1) return;
+  if (tabs.length && tabs[0] !== "rewards" && tabs[0] !== "reward") return;
+  return couponCode(codes[0]);
+}
+
+/** authCharacter의 비로그인 접근 확인에 더해, 링크 공개·숨김·비공식 작품은 외부 주소에서 뺀다. */
+export function publicOfficialId(character: Pick<CharacterWithMeta, "id" | "visibility" | "moderation" | "isOfficial" | "isAdult">) {
+  if (!character.isOfficial || character.isAdult || character.visibility !== "public" || character.moderation !== "ok") return;
+  return character.id;
+}
+
+/** 검증된 공개 작품과 선택한 장면 순번만 사용한다. 원래 next의 쿼리·해시·대화 시작 표는 옮기지 않는다. */
+export function browserEntryPath(mode: "login" | "signup", next: string, officialId?: string, scene?: number) {
+  const path = mode === "signup" ? "/signup" : "/login";
+  const code = couponTarget(next);
+  if (code) return withNext(path, code === "AREUNXMAS" ? couponHref(code) : "/store?tab=rewards");
+  if (!officialId || !regexes.uuid().test(officialId)) return path;
+  const entry = withNext(path, `/character/${officialId}`);
+  return scene !== undefined && Number.isSafeInteger(scene) && scene >= 0 ? `${entry}&scene=${scene}` : entry;
+}
+
+export function embeddedPlatform(ua: string | null) {
+  if (!ua || !isInAppBrowser(ua)) return;
+  if (/Android/i.test(ua)) return "android";
+  if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
+  return "other";
+}
+
+/** 사용자가 누른 시점에만 호출한다. Chrome을 못 열면 같은 HTTPS 화면에서 메뉴 안내를 계속 보여 준다. */
+export function chromeIntent(url: URL) {
+  if (url.protocol !== "https:" || url.username || url.password || url.hash || !/^\/(login|signup)$/.test(url.pathname)) return;
+  return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url.href)};end`;
+}
+
+/** 앱 메뉴는 현재 주소를 그대로 연다. 주소 교체가 거부되거나 무시되면 정리한 링크 복사만 안내한다. */
+export function prepareBrowserMenu(url: URL, current: Pick<Location, "href" | "origin">, history: Pick<History, "replaceState">) {
+  if (url.origin !== current.origin) return false;
+  try {
+    if (current.href !== url.href) history.replaceState(null, "", url.href);
+    return current.href === url.href;
+  } catch {
+    return false;
+  }
+}

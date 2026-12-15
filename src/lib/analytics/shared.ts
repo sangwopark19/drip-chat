@@ -136,3 +136,10 @@ export function sanitizeReferrer(referrer: string, ownHost: string) {
 
 export const UTM_KEYS = ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content"] as const;
 export type UtmKey = (typeof UTM_KEYS)[number];
+
+/** 외부 광고를 새로 열면 앞선 일반 방문·다른 광고에 섞지 않는다. 새로고침과 뒤로 가기는 유지한다. */
+export function isPaidEntry(search: string, navigation?: string) {
+  if (navigation === "reload" || navigation === "back_forward") return false;
+  const params = new URLSearchParams(search);
+  return params.get("utm_medium") === "paid_social" && !!params.get("utm_campaign") && !!params.get("utm_source");
+}

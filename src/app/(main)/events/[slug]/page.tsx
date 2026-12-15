@@ -4,12 +4,16 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
+import { AdHomeRecovery } from "@/components/events/ad-home-recovery";
 import { EventBody } from "@/components/events/event-body";
+import { christmasCoupon, giftOffer } from "@/components/events/gift-offer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { rewardClaimCount, rewardClaimedAt } from "@/lib/event-rewards";
 import { liveEvents } from "@/lib/event-store";
 import { findEvent, openChoices, rewardPhase, type SiteEvent } from "@/lib/events";
+import { mailEnabled } from "@/lib/mail";
 import { getCurrentUser } from "@/lib/session";
+import { getSetting } from "@/lib/settings";
 import { RewardCard, type RewardState } from "./reward-card";
 
 /*
@@ -29,6 +33,7 @@ export async function generateMetadata({ params }: PageProps<"/events/[slug]">):
 export default function EventPage({ params }: PageProps<"/events/[slug]">) {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+      <AdHomeRecovery />
       <Link href="/events" className="-my-3 flex w-fit items-center gap-0.5 px-1 py-3 text-xs text-muted-foreground hover:text-foreground">
         <ChevronLeft className="size-3.5" /> 이벤트
       </Link>
@@ -45,7 +50,23 @@ async function EventContent({ params }: { params: PageProps<"/events/[slug]">["p
   const now = new Date();
   const event = findEvent(slug, now, await liveEvents());
   if (!event) notFound();
-  return <EventBody event={event} now={now} priority reward={event.reward && <RewardSection event={event} userId={me?.id ?? null} now={now} />} />;
+  const coupon = christmasCoupon(event, now);
+  const gift = coupon
+    ? giftOffer(coupon, {
+        signedIn: !!me,
+        needsVerify: mailEnabled() && !me?.emailVerified,
+        signupBonus: !me && (await getSetting("signupBonusEnabled")),
+      })
+    : undefined;
+  return (
+    <EventBody
+      event={event}
+      now={now}
+      priority
+      gift={gift}
+      reward={event.reward && <RewardSection event={event} userId={me?.id ?? null} now={now} />}
+    />
+  );
 }
 
 async function RewardSection({ event, userId, now }: { event: SiteEvent; userId: string | null; now: Date }) {

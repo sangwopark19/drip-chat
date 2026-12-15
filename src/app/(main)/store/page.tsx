@@ -1,6 +1,9 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
+import { withNext } from "@/components/auth/safe-next";
 import { ChargeTab } from "@/components/store/charge-tab";
+import { couponAuthHref, couponCode, couponVerification, type CouponVerification } from "@/components/store/coupon-link";
 import { HistoryTab } from "@/components/store/history-tab";
 import { PassTab } from "@/components/store/pass-tab";
 import { RewardsTab } from "@/components/store/rewards-tab";
@@ -11,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { POINT_NAME } from "@/lib/config";
 import { homeSerif } from "@/lib/fonts";
 import { mailEnabled } from "@/lib/mail";
-import { requireUser } from "@/lib/session";
+import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "상점", description: `${POINT_NAME} 충전, 이용권, 출석 체크 등 리워드` };
@@ -61,11 +64,20 @@ async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
   // 쿠폰 링크(?coupon=CODE)는 리워드 탭으로 연다. 예전 안내의 tab=reward도 받는다.
   const rawTab = pick(sp.tab) === "reward" ? "rewards" : (pick(sp.tab) ?? (pick(sp.coupon) ? "rewards" : undefined));
   const tab = parseStoreTab(rawTab);
-  const coupon = pick(sp.coupon)?.toUpperCase().replace(/[^A-Z0-9_-]/g, "").slice(0, 32);
-  const me = await requireUser(tab === "charge" ? "/store" : `/store?tab=${tab}${coupon ? `&coupon=${coupon}` : ""}`);
+  const coupon = tab === "rewards" ? couponCode(sp.coupon) : undefined;
+  const verification = coupon ? couponVerification(sp.verify, sp.error) : undefined;
+  const me = await getCurrentUser();
+  if (!me) {
+    if (coupon) redirect(couponAuthHref(coupon, verification));
+    redirect(withNext("/login", tab === "charge" ? "/store" : `/store?tab=${tab}`));
+  }
+  const verifyEmail = mailEnabled() && !me.emailVerified ? me.email : undefined;
+  // 쿼리만으로 인증 완료를 표시하지 않는다. 이미 인증한 회원에게는 만료된 메일을 다시 요청시키지 않는다.
+  const notice = me.emailVerified && verification ? "done" : verifyEmail && verification !== "done" ? verification : undefined;
   return (
     <div className={GRID}>
-      <div className={ASIDE}>
+      {/* 쿠폰을 열었을 때만 휴대폰에서 지갑보다 등록 칸을 먼저 보여 준다. */}
+      <div className={cn(ASIDE, coupon && "max-lg:order-last")}>
         <Suspense fallback={<WalletSkeleton />}>
           <WalletCard userId={me.id} />
         </Suspense>
@@ -73,7 +85,14 @@ async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
       <div className={MAIN}>
         <StoreTabs active={tab} />
         <Suspense key={tab} fallback={<TabSkeleton />}>
-          <TabBody tab={tab} userId={me.id} needsVerify={mailEnabled() && !me.emailVerified} sp={sp} />
+          <TabBody
+            tab={tab}
+            userId={me.id}
+            verifyEmail={verifyEmail}
+            coupon={coupon}
+            verification={notice}
+            sp={sp}
+          />
         </Suspense>
       </div>
     </div>
@@ -83,19 +102,23 @@ async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
 function TabBody({
   tab,
   userId,
-  needsVerify,
+  verifyEmail,
+  coupon,
+  verification,
   sp,
 }: {
   tab: StoreTab;
   userId: string;
-  needsVerify: boolean;
+  verifyEmail?: string;
+  coupon?: string;
+  verification?: CouponVerification;
   sp: Awaited<SearchParams>;
 }) {
   switch (tab) {
     case "pass":
       return <PassTab userId={userId} />;
     case "rewards":
-      return <RewardsTab userId={userId} needsVerify={needsVerify} coupon={pick(sp.coupon)} />;
+      return <RewardsTab userId={userId} verifyEmail={verifyEmail} coupon={coupon} verification={verification} />;
     case "history":
       return <HistoryTab userId={userId} view={pick(sp.view)} filter={pick(sp.f)} />;
     default:

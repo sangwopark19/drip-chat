@@ -1,4 +1,4 @@
-import { Suspense, type ReactNode } from "react";
+import { cache, Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
@@ -11,13 +11,16 @@ import { PairingSwitch } from "@/components/discover/pairing-preference";
 import { PopupBanner } from "@/components/discover/popup-banner";
 import { RowSkeleton } from "@/components/discover/section";
 import { StripBanners } from "@/components/discover/strip-banner";
+import { AdHome } from "@/components/home/ad-home";
 import { CoverRow, LikedRow, QuotePicks, RankList, ResumeRow } from "@/components/home/home-sections";
 import { Skeleton } from "@/components/ui/skeleton";
+import { isChristmasAd } from "@/lib/ad-home";
 import { latestDevNoteMemo } from "@/lib/dev-notes/data";
 import { DEV_NOTE_STATS_DAYS } from "@/lib/dev-notes/shared";
 import { homeSerif } from "@/lib/fonts";
 import { isNew } from "@/lib/format";
 import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
+import { getAdHome } from "@/lib/queries/ad-home";
 import { getBanners, getHomeSections, homePersonal, withOpeningLines, type HomeSection } from "@/lib/queries/home";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
 import { isAdultContentVisible } from "@/lib/settings";
@@ -28,7 +31,7 @@ import { cn } from "@/lib/utils";
  * 최근 대화 = 이어하기 카드, 추천 = 대사 카드, 순위 = 세로 목록, 그 밖의 섹션 = 표지 줄, 찜 = 작은 칩.
  * 탐색 탭은 다른 탭 화면(BL·랭킹 …)과 같은 자리에 오도록 배너 위에 둔다.
  */
-export default function HomePage() {
+export default function HomePage({ searchParams }: PageProps<"/">) {
   return (
     <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pb-5 sm:gap-5 sm:px-6 sm:pt-5")}>
       <Suspense fallback={null}>
@@ -36,7 +39,7 @@ export default function HomePage() {
       </Suspense>
       <DiscoverTabs />
       <Suspense fallback={<Skeleton className="aspect-[2.2/1] w-full rounded-2xl sm:aspect-[3.2/1] lg:rounded-3xl" />}>
-        <HeroBanners />
+        <HeroBanners searchParams={searchParams} />
       </Suspense>
       <Suspense
         fallback={
@@ -46,15 +49,28 @@ export default function HomePage() {
           </div>
         }
       >
-        <HomeContent />
+        <HomeContent searchParams={searchParams} />
       </Suspense>
     </div>
   );
 }
 
-async function HeroBanners() {
-  const rows = await getBanners("hero");
-  return <BannerCarousel banners={rows} />;
+type HomeQuery = Pick<PageProps<"/">, "searchParams">;
+
+// 홈 상단과 첫 방문 안내는 요청 안에서만 같은 결과를 쓴다. 광고 외에는 작품·행사·보너스를 따로 읽지 않는다.
+const adForGuest = cache(async (searchParams: HomeQuery["searchParams"]) => {
+  if (!isChristmasAd(await searchParams) || await getCurrentUser()) return null;
+  return getAdHome(new Date());
+});
+
+async function HeroBanners({ searchParams }: HomeQuery) {
+  const [rows, ad] = await Promise.all([getBanners("hero"), adForGuest(searchParams)]);
+  return (
+    <>
+      {ad && <AdHome ad={ad} />}
+      <BannerCarousel banners={rows} />
+    </>
+  );
 }
 
 /** 최근 개발자 노트 한 줄. 업데이트가 한 달 넘게 없거나 노트를 못 읽으면 띄우지 않는다. */
@@ -65,16 +81,17 @@ async function LatestDevNote() {
   return <DevNoteStrip note={note} />;
 }
 
-async function HomeContent() {
+async function HomeContent({ searchParams }: HomeQuery) {
   const [viewer, cookieStore, adultVisible] = await Promise.all([getCurrentUser(), cookies(), isAdultContentVisible()]);
   const saved = cookieStore.get(PAIRING_COOKIE)?.value;
   const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
 
-  const [sections, personal, strips, popups] = await Promise.all([
+  const [sections, personal, strips, popups, ad] = await Promise.all([
     getHomeSections(viewer, pairing),
     viewer ? homePersonal(viewer, pairing) : Promise.resolve(null),
     getBanners("strip"),
     getBanners("popup"),
+    adForGuest(searchParams),
   ]);
   // 순위 섹션은 소개 글 대신 대사 한 줄을 보여 준다. 대사는 순위 섹션의 카드에만 붙인다.
   const sectionRows = await Promise.all(sections.map(sectionRow));
@@ -108,9 +125,9 @@ async function HomeContent() {
 
   return (
     <div className="flex flex-col gap-10 pb-6 lg:gap-14">
-      <HomeIntro askPairing={!saved} />
-      {/* 첫 방문(관계 장르 선택 중)에는 팝업을 띄우지 않는다 */}
-      <PopupBanner banners={popups} enabled={Boolean(saved)} />
+      {/* 광고 첫 장면을 가리지 않는다. 일반 홈의 첫 방문 안내와 장르 설정은 그대로 남겨 둔다. */}
+      {!ad && <HomeIntro askPairing={!saved} />}
+      {!ad && <PopupBanner banners={popups} enabled={Boolean(saved)} />}
       {/* 좁은 화면: 랜덤 캐릭터와 장르 전환이 한 줄, 세이프티 배지는 그 아랫줄. 넓은 화면: 배지가 랜덤 캐릭터 옆으로 올라온다 */}
       <div className="-mb-4 flex flex-wrap items-center gap-2 lg:-mb-6">
         {/* 라우트 핸들러로 리다이렉트하므로 전체 페이지 이동을 쓴다 */}

@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { authErrorMessage } from "@/components/auth/auth-error";
 import { PasswordInput } from "@/components/auth/password-input";
 import { PASSWORD_MAX, PASSWORD_MIN } from "@/components/me/limits";
+import { couponCode, couponHref } from "@/components/store/coupon-link";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -54,20 +55,6 @@ export function EmailVerification({
   verified: boolean;
   devMailNotice: boolean;
 }) {
-  const [pending, setPending] = useState(false);
-  const [sent, setSent] = useState(false);
-  const [cooldown, startCooldown] = useCooldown();
-
-  async function send() {
-    setPending(true);
-    const { error } = await authClient.sendVerificationEmail({ email, callbackURL: "/settings/account?verify=done" });
-    setPending(false);
-    if (error) return void toast.error(authErrorMessage(error));
-    setSent(true);
-    startCooldown();
-    toast.success("인증 메일을 보냈어요. 메일함을 확인해 주세요");
-  }
-
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -87,24 +74,74 @@ export function EmailVerification({
       </div>
       {!verified && (
         <div className="flex flex-col gap-2.5 border-t border-border/60 pt-3">
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            이메일을 인증하면 비밀번호를 잊었을 때 계정을 되찾고, 결제·정책 안내를 정확히 받을 수 있어요.
-            {sent && " 메일의 링크는 1시간 동안 유효해요. 메일이 없으면 스팸함도 확인해 주세요."}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-9 w-fit rounded-xl"
-            onClick={send}
-            disabled={pending || cooldown > 0}
-          >
-            {pending && <Loader2 className="size-4 animate-spin" />}
-            {cooldown > 0 ? `${cooldown}초 후 다시 보낼 수 있어요` : sent ? "인증 메일 다시 보내기" : "인증 메일 보내기"}
-          </Button>
+          <VerificationRequest email={email} />
           {devMailNotice && <DevMailNotice />}
         </div>
       )}
     </div>
+  );
+}
+
+/** 계정 설정은 기존 화면, 쿠폰에서 요청한 메일은 코드가 채워진 상점으로 돌아간다. */
+export function VerificationRequest({ email, coupon }: { email: string; coupon?: string }) {
+  const router = useRouter();
+  const [pending, setPending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState("");
+  const [cooldown, startCooldown] = useCooldown();
+  const forCoupon = coupon !== undefined;
+  const disabled = pending || cooldown > 0 || (forCoupon && !couponCode(coupon));
+
+  async function send() {
+    if (disabled) return;
+    setPending(true);
+    setError("");
+    try {
+      const callbackURL = forCoupon ? couponHref(coupon, "done") : "/settings/account?verify=done";
+      const result = await authClient.sendVerificationEmail({ email, callbackURL });
+      if (result.error) {
+        if (result.error.code === "EMAIL_ALREADY_VERIFIED") router.refresh();
+        setError(authErrorMessage(result.error));
+        return;
+      }
+      setSent(true);
+      startCooldown();
+      toast.success("인증 메일을 보냈어요. 메일함을 확인해 주세요");
+    } catch {
+      setError("메일 발송을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <>
+      <p className="break-keep text-[13px] leading-relaxed text-muted-foreground">
+        {forCoupon ? (
+          <>
+            <span data-track-mask className="break-all font-medium text-foreground">{email}</span> 주소로 받은 메일에서 인증하면 쿠폰 등록 화면으로 돌아와요.
+          </>
+        ) : "이메일을 인증하면 비밀번호를 잊었을 때 계정을 되찾고, 결제·정책 안내를 정확히 받을 수 있어요."}
+        {sent && " 메일의 링크는 1시간 동안 유효해요. 메일이 없으면 스팸함도 확인해 주세요."}
+      </p>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      <Button
+        type="button"
+        variant={forCoupon ? "default" : "outline"}
+        className={forCoupon ? "h-11 rounded-xl font-semibold" : "h-9 w-fit rounded-xl"}
+        onClick={send}
+        data-track={forCoupon ? "coupon_verify" : undefined}
+        disabled={disabled}
+      >
+        {pending && <Loader2 className="size-4 animate-spin" />}
+        {cooldown > 0 ? `${cooldown}초 후 다시 보낼 수 있어요` : sent ? "인증 메일 다시 보내기" : "인증 메일 보내기"}
+      </Button>
+      {sent && forCoupon && (
+        <Button type="button" variant="outline" className="h-11 rounded-xl" onClick={() => router.refresh()}>
+          다른 창에서 인증했다면 다시 확인
+        </Button>
+      )}
+    </>
   );
 }
 

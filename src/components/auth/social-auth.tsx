@@ -1,15 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Copy, ExternalLink, Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
 import {
   SOCIAL_PROVIDERS, SOCIAL_PROVIDER_LABELS, type SocialProvider, type SocialProviderAvailability,
 } from "@/lib/social-auth-shared";
-import { authErrorMessage } from "./auth-error";
+import { browserEntryPath, chromeIntent, couponTarget, prepareBrowserMenu, type embeddedPlatform } from "./auth-entry";
+import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
 import { startKakaoLogin } from "./kakao-login";
 import { withNext } from "./safe-next";
 
@@ -19,103 +20,267 @@ type Props = {
   providers: SocialProviderAvailability;
   authOrigin?: string;
   connected?: string[];
+  embedded?: ReturnType<typeof embeddedPlatform>;
+  scene?: number;
+  showBrowserGuide?: boolean;
+  officialId?: string;
+  callbackError?: string;
+  children?: ReactNode;
 };
 
-/** 세 제공자의 시작·실패·취소 처리를 같이 유지한다. 비밀값은 이 컴포넌트에 전달하지 않는다. */
-export function SocialAuth({ mode, next, providers, authOrigin, connected = [] }: Props) {
+/** 같은 브라우저 안에서 시작부터 콜백까지 처리한다. 설정의 계정 연결은 가입 통계에서 제외한다. */
+export function SocialAuth({ mode, next, providers, authOrigin, connected = [], embedded, scene, showBrowserGuide, officialId, callbackError, children }: Props) {
   const [pending, setPending] = useState<SocialProvider | null>(null);
+  const [failure, setFailure] = useState(callbackError);
   const [kakaoWeb, setKakaoWeb] = useState<string | null>(null);
+  const [menuPath, setMenuPath] = useState("");
+  const [guide, setGuide] = useState(Boolean(showBrowserGuide));
+  const [emailOpen, setEmailOpen] = useState(false);
   const inFlight = useRef(false);
+  const redirectTimer = useRef<number | undefined>(undefined);
+  const reported = useRef(false);
   useEffect(() => {
+    if (callbackError && !reported.current) {
+      reported.current = true;
+      trackEvent("auth_social_error");
+    }
     const restore = (event: PageTransitionEvent) => {
-      if (event.persisted) {
+      if (event.persisted && inFlight.current) {
+        window.clearTimeout(redirectTimer.current);
         setKakaoWeb(null);
         inFlight.current = false;
         setPending(null);
+        setFailure("간편 로그인을 마치지 않았어요. 다시 시도해 주세요.");
       }
     };
     window.addEventListener("pageshow", restore);
-    return () => window.removeEventListener("pageshow", restore);
-  }, []);
+    return () => {
+      window.removeEventListener("pageshow", restore);
+      window.clearTimeout(redirectTimer.current);
+    };
+  }, [callbackError]);
   const available = SOCIAL_PROVIDERS.filter((provider) => providers[provider]);
-  if (available.length === 0) return null;
+  const linking = mode === "link";
+  const offerEmail = mode === "signup" && available.length > 0;
+  const googleHelp = !linking && providers.google;
+  const browserPath = googleHelp ? browserEntryPath(mode, next, officialId, scene) : "/login";
+
+  function openBrowser() {
+    setGuide(embedded === "android" || !guide);
+    if (guide && embedded !== "android") return;
+    trackEvent("auth_browser_guide");
+    const url = browserUrl(browserPath, authOrigin);
+    // 앱 메뉴도 현재 주소를 연다. 공개 복귀 경로가 있는 경우에만 같은 화면의 안전한 주소로 바꾼다.
+    const transferable = officialId || next === "/" || couponTarget(next) === "AREUNXMAS";
+    setMenuPath(transferable && prepareBrowserMenu(url, window.location, window.history) ? browserPath : "");
+    if (embedded !== "android") return;
+    const intent = chromeIntent(url);
+    if (!intent) return;
+    trackEvent("auth_chrome_open");
+    try { window.location.assign(intent); } catch { /* 웹뷰가 인텐트를 거부하면 앱 메뉴를 쓴다. */ }
+  }
+
+  function failed(message: string) {
+    if (!linking) trackEvent("auth_social_error");
+    setFailure(message);
+    setKakaoWeb(null);
+    inFlight.current = false;
+    setPending(null);
+  }
 
   async function start(provider: SocialProvider) {
     if (inFlight.current) return;
-    inFlight.current = true;
-    setPending(provider);
-    const returnURL = mode === "link" ? "/settings/account" : withNext(mode === "signup" ? "/signup" : "/login", next);
-    try {
-      const options = { provider, errorCallbackURL: returnURL, disableRedirect: provider === "kakao" };
-      const result = mode === "link"
-        ? await authClient.linkSocial({ ...options, callbackURL: "/settings/account?linked=done" })
-        : await authClient.signIn.social({ ...options, callbackURL: next });
-      if (result.error) {
-        toast.error(authErrorMessage(result.error));
-        inFlight.current = false;
-        setPending(null);
-      } else if (provider === "kakao") {
-        if (!result.data?.url) throw new Error("카카오 인가 주소가 없어요.");
-        setKakaoWeb(await startKakaoLogin(result.data.url));
-      }
-    } catch {
-      toast.error("로그인 서비스에 연결하지 못했어요. 잠시 후 다시 시도해 주세요.");
-      inFlight.current = false;
-      setPending(null);
-    }
-  }
-
-  function choose(provider: SocialProvider) {
+    const returnURL = linking ? "/settings/account" : withNext(mode === "signup" ? "/signup" : "/login", next);
     if (authOrigin && window.location.origin !== authOrigin) {
-      // OAuth state 쿠키를 발급한 도메인과 콜백 도메인이 같아야 한다 (이전 Vercel 주소 포함).
-      const path = mode === "link" ? "/settings/account" : withNext(mode === "signup" ? "/signup" : "/login", next);
-      window.location.assign(new URL(path, authOrigin));
+      // OAuth state 쿠키 발급 도메인과 콜백 도메인을 맞춘 뒤 그 브라우저에서 새로 시작한다.
+      window.location.assign(new URL(returnURL, authOrigin));
       return;
     }
-    void start(provider);
+    inFlight.current = true;
+    setPending(provider);
+    setFailure(undefined);
+    if (!linking && provider === "google") trackEvent("auth_google_start");
+    if (!linking && provider === "kakao") trackEvent("auth_kakao_start");
+    try {
+      const options = { timeout: AUTH_TIMEOUT_MS };
+      const request = { provider, errorCallbackURL: returnURL, disableRedirect: provider === "kakao" };
+      const result = linking
+        ? await authClient.linkSocial({ ...request, callbackURL: "/settings/account?linked=done" }, options)
+        : await authClient.signIn.social({ ...request, callbackURL: next }, options);
+      if (!inFlight.current) return;
+      if (result.error || !result.data?.url) {
+        return failed(authErrorMessage({ code: result.error?.code, status: result.error?.status }));
+      }
+      if (provider === "kakao") {
+        const fallback = await startKakaoLogin(result.data.url);
+        if (fallback) {
+          // 카카오톡 호출 이후에는 사용자가 웹 전환·취소를 고를 수 있다. 같은 state를 자동 재사용하지 않는다.
+          setKakaoWeb(fallback);
+          return;
+        }
+      }
+      // Google·Apple은 Better Auth가, 카카오 웹 로그인은 startKakaoLogin이 이동을 맡는다. 웹뷰가 이동을 무시해도 이 화면에 잠긴 채 남지 않게 한다.
+      redirectTimer.current = window.setTimeout(() => {
+        if (inFlight.current) failed("로그인 화면을 열지 못했어요. 다시 시도해 주세요.");
+      }, 12_000);
+    } catch {
+      failed(NETWORK_ERROR);
+    }
   }
 
   return (
     <>
-      <div className="flex flex-col gap-2.5" aria-label={mode === "link" ? "간편 로그인 연결" : "간편 로그인"}>
-        {available.map((provider) => {
-          const linked = connected.includes(provider);
-          return (
+      <div hidden={offerEmail && emailOpen}>
+        <div className="flex flex-col gap-2.5" aria-label={linking ? "간편 로그인 연결" : "간편 로그인"}>
+          {failure && <p role="alert" className="break-keep text-sm text-destructive">{failure}</p>}
+          {available.map((provider) => {
+            if (provider === "google" && embedded && !linking) {
+              return (
+                <div key={provider} className="grid gap-2">
+                  <Button
+                    type="button" variant="google" className="h-11 w-full gap-2 rounded-xl"
+                    disabled={pending !== null} onClick={openBrowser}
+                    aria-expanded={guide} aria-controls="google-browser-help"
+                  >
+                    <ProviderIcon provider="google" />
+                    {embedded === "android" ? "Chrome에서 Google 로그인" : "Google 로그인 방법"}
+                    <ExternalLink className="size-4" />
+                  </Button>
+                  <div id="google-browser-help" hidden={!guide} className="rounded-xl bg-muted/60 p-3 text-[13px]">
+                    <BrowserHelp path={browserPath} authOrigin={authOrigin} embedded={embedded} menuReady={menuPath === browserPath} />
+                  </div>
+                </div>
+              );
+            }
+            const linked = connected.includes(provider);
+            return (
+              <Button
+                key={provider}
+                type="button"
+                variant={provider}
+                className="h-11 w-full gap-2 rounded-xl"
+                disabled={pending !== null || linked}
+                aria-busy={pending === provider}
+                onClick={() => void start(provider)}
+              >
+                {pending === provider ? <Loader2 data-icon="inline-start" className="animate-spin" /> : <ProviderIcon provider={provider} />}
+                {SOCIAL_PROVIDER_LABELS[provider]}{linked ? " 연결됨" : linking ? " 연결하기" : provider === "kakao" ? " 로그인" : "로 계속하기"}
+              </Button>
+            );
+          })}
+          {kakaoWeb && (
+            <div className="flex items-center justify-center gap-4 text-sm">
+              <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => window.location.assign(kakaoWeb)}>
+                카카오계정으로 웹에서 계속하기
+              </button>
+              <button type="button" className="min-h-11" onClick={() => {
+                inFlight.current = false;
+                setPending(null);
+                setKakaoWeb(null);
+              }}>취소</button>
+            </div>
+          )}
+          {googleHelp && !embedded && (
+            <details open={Boolean(showBrowserGuide && failure)} className="group text-[13px] text-muted-foreground open:rounded-xl open:bg-muted/60 open:px-3 open:pb-3">
+              <summary className="cursor-pointer py-2 text-center group-open:font-medium group-open:text-foreground">
+                Google 로그인이 안 되나요?
+              </summary>
+              <BrowserHelp path={browserPath} authOrigin={authOrigin} />
+            </details>
+          )}
+          {offerEmail && (
             <Button
-              key={provider}
               type="button"
-              variant={provider}
-              className="h-11 w-full gap-2 rounded-xl"
-              disabled={pending !== null || linked}
-              aria-busy={pending === provider}
-              onClick={() => choose(provider)}
+              className="bg-brand h-11 w-full gap-2 rounded-xl font-semibold text-white"
+              disabled={pending !== null}
+              onClick={() => {
+                setEmailOpen(true);
+                requestAnimationFrame(() => document.getElementById("signup-name")?.focus());
+              }}
             >
-              {pending === provider ? <Loader2 data-icon="inline-start" className="animate-spin" /> : <ProviderIcon provider={provider} />}
-              {SOCIAL_PROVIDER_LABELS[provider]}{linked ? " 연결됨" : mode === "link" ? " 연결하기" : provider === "kakao" ? " 로그인" : "로 계속하기"}
+              <Mail /> 이메일로 가입하기
             </Button>
-          );
-        })}
+          )}
+        </div>
       </div>
-      {kakaoWeb && (
-        <div className="flex items-center justify-center gap-4 text-sm">
-          <button type="button" className="underline underline-offset-4" onClick={() => window.location.assign(kakaoWeb)}>
-            카카오계정으로 웹에서 계속하기
-          </button>
-          <button type="button" onClick={() => window.location.reload()}>취소</button>
+      {mode === "login" && available.length > 0 && (
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
+          <Separator className="flex-1" />이메일로 로그인<Separator className="flex-1" />
         </div>
       )}
-      {mode !== "link" && (
-        <div className="flex items-center gap-3 text-xs text-muted-foreground">
-          <Separator className="flex-1" />또는<Separator className="flex-1" />
-        </div>
+      {children && (
+        <fieldset className="min-w-0" hidden={offerEmail && !emailOpen} disabled={pending !== null}>
+          {offerEmail && (
+            <div className="mb-3 flex items-center justify-between text-sm">
+              <strong>이메일로 가입하기</strong>
+              <button type="button" className="min-h-10 text-primary underline underline-offset-4" onClick={() => setEmailOpen(false)}>
+                다른 가입 방법
+              </button>
+            </div>
+          )}
+          {children}
+        </fieldset>
       )}
     </>
   );
 }
 
+function browserUrl(path: string, authOrigin?: string) {
+  const url = new URL(path, authOrigin ?? window.location.origin);
+  url.searchParams.set("open", "google");
+  const campaign = window.__dripAnalytics?.campaign?.();
+  if (campaign) {
+    for (const [key, value] of Object.entries(campaign)) url.searchParams.set(key, value);
+    url.searchParams.set("utm_content", "browser_switch");
+  }
+  return url;
+}
+
+function BrowserHelp({ path, authOrigin, embedded, menuReady }: {
+  path: string; authOrigin?: string; embedded?: Props["embedded"]; menuReady?: boolean;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [manual, setManual] = useState("");
+  async function copy() {
+    const url = browserUrl(path, authOrigin).href;
+    try {
+      await navigator.clipboard.writeText(url);
+      setManual("");
+      setCopied(true);
+      trackEvent("auth_browser_copy");
+    } catch {
+      setCopied(false);
+      setManual(url);
+    }
+  }
+  return (
+    <div className="flex flex-col gap-2 break-keep">
+      <p role="status" className="leading-relaxed text-foreground">
+        {embedded === "android" && "Chrome이 열리지 않으면 "}
+        {!menuReady ? <>아래 주소를 복사해 Safari나 Chrome에서 열어 주세요.</>
+          : embedded === "ios" ? <>상단 <strong>··· → Safari에서 열기</strong> 또는 <strong>브라우저에서 열기</strong>를 선택해 주세요.</>
+          : <>앱 메뉴 <strong>··· → 브라우저에서 열기</strong>를 선택해 주세요.</>}
+        {" "}열린 화면에서 <strong>Google로 계속하기</strong>를 누르면 돼요.
+      </p>
+      <Button type="button" variant="outline" className="h-10 rounded-lg text-foreground" onClick={() => void copy()}>
+        <Copy /> {menuReady ? "메뉴가 없으면 주소 복사" : "로그인 주소 복사"}
+      </Button>
+      <div role="status" className="empty:hidden">
+        {copied && "복사했어요. Chrome이나 Safari 주소창에 붙여 넣어 주세요."}
+        {manual && (
+          <label className="flex flex-col gap-1" data-track-mask>
+            자동 복사가 안 돼요. 주소를 길게 눌러 복사해 주세요.
+            <input readOnly value={manual} onFocus={(event) => event.target.select()} className="h-10 w-full min-w-0 rounded-md border bg-background px-2 text-base text-foreground" />
+          </label>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function ProviderIcon({ provider }: { provider: SocialProvider }) {
   if (provider === "kakao") return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" data-icon="inline-start" className="size-[18px] text-black">
+    <svg viewBox="0 0 24 24" aria-hidden="true" data-icon="inline-start">
       <path fill="currentColor" d="M12 3C5.93 3 1 6.82 1 11.53c0 3.03 2.05 5.69 5.13 7.2-.23.83-.82 3.01-.94 3.48-.15.58.21.57.44.42l4.17-2.77c.72.12 1.46.18 2.2.18 6.07 0 11-3.82 11-8.51S18.07 3 12 3Z" />
     </svg>
   );

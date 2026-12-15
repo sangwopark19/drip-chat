@@ -436,3 +436,30 @@ test("메일 키가 설정돼도 직접 가입 직후 세션과 1,000크라운�
     delete process.env.RESEND_API_KEY;
   }
 });
+
+test("쿠폰으로 시작한 간편 가입에서 취소·재시도·필수만 동의 후 복귀 경로를 유지한다", async () => {
+  const next = "/store?coupon=AREUNXMAS";
+  const callback = { callbackURL: next, errorCallbackURL: "/signup?next=" + encodeURIComponent(next) };
+  const first = await begin("google", false, callback);
+  const params = new URLSearchParams({ state: first.url.searchParams.get("state")!, error: "access_denied" });
+  const cancelled = await auth.handler(new Request(`${origin}/api/auth/callback/google?${params}`, { headers: { cookie: first.cookie } }));
+  const returned = new URL(cancelled.headers.get("location")!, origin);
+  assert.equal(returned.pathname, "/signup");
+  assert.equal(returned.searchParams.get("next"), next);
+  assert.equal(returned.searchParams.get("error"), "access_denied");
+  assert.ok(!cookies(cancelled).includes("session_token"));
+
+  const retry = await begin("kakao", false, callback);
+  const pending = pendingSignup(await finish(retry, { provider: "kakao", sub: "305", email: "coupon@example.test", verified: true }));
+  assert.equal(pending.next, next);
+  const completed = await post("/social-signup/complete", { signup: pending.signup, consents: required }, pending.cookie);
+  assert.equal(completed.status, 200);
+  assert.equal((await completed.json()).next, next);
+  const session = await auth.api.getSession({ headers: new Headers({ cookie: cookies(completed) }) });
+  assert.ok(session);
+  const [member] = await db.select().from(user).where(eq(user.id, session.user.id));
+  assert.equal(member.emailVerified, true);
+  assert.equal(member.marketingConsent, false);
+  assert.equal(member.nightConsent, false);
+  assert.equal(member.points, 1000);
+});

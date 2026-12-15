@@ -1,3 +1,4 @@
+import { isChristmasAd } from "../ad-home";
 import {
   canUseLocalStorage,
   clickLabel,
@@ -5,9 +6,11 @@ import {
   CONSENT_CHANGE_EVENT,
   COOKIE_CONSENT_KEY,
   isAnalyticsAllowed,
+  isPaidEntry,
   isSamePress,
   isUntrackedPath,
   MAX_BATCH,
+  sanitizeSearch,
   SESSION_IDLE_MS,
   SESSION_KEY,
   UTM_KEYS,
@@ -40,7 +43,10 @@ type State = {
 
 declare global {
   interface Window {
-    __dripAnalytics?: { track: (name: string, props?: Record<string, string | number | boolean>) => void };
+    __dripAnalytics?: {
+      track: (name: string, props?: Record<string, string | number | boolean>) => void;
+      campaign?: () => Record<string, string> | undefined;
+    };
     __dripAnalyticsQueue?: [string, Record<string, string | number | boolean> | undefined][];
   }
 }
@@ -90,11 +96,21 @@ let consentFallback: string | null = null;
 const hasConsent = () => isAnalyticsAllowed(storageGet(COOKIE_CONSENT_KEY) ?? consentFallback, canUseLocalStorage());
 
 /** 방문자를 구분하는 세션: 30분 넘게 쉬면 새로 연다. */
-function persistentSession(): string {
+function persistentSession(paidEntry: boolean, visitor: string): string {
   const now = Date.now();
+  // 인증 중 다른 탭에서 새 광고를 열어도 원래 탭의 방문으로 돌아온다. 방문자 변경·만료 시에는 사용하지 않는다.
+  if (!paidEntry) {
+    try {
+      const tab = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) ?? "null");
+      if (tab?.visitor === visitor && typeof tab.id === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(tab.id)
+        && typeof tab.last === "number" && tab.last <= now && now - tab.last < SESSION_IDLE_MS) return tab.id;
+    } catch {
+      // 탭 저장소가 막혀 있으면 브라우저 저장소를 쓴다.
+    }
+  }
   try {
     const saved = JSON.parse(storageGet(SESSION_KEY) ?? "null") as { id?: string; last?: number } | null;
-    if (saved?.id && typeof saved.last === "number" && now - saved.last < SESSION_IDLE_MS) {
+    if (!paidEntry && saved?.id && /^[A-Za-z0-9_-]{8,40}$/.test(saved.id) && typeof saved.last === "number" && now - saved.last < SESSION_IDLE_MS) {
       storageSet(SESSION_KEY, JSON.stringify({ id: saved.id, last: now }));
       return saved.id;
     }
@@ -107,7 +123,20 @@ function persistentSession(): string {
 }
 
 function touchSession(state: State) {
-  if (state.consent) storageSet(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now() }));
+  if (!state.consent) return;
+  try {
+    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now(), visitor: state.visitorId }));
+  } catch {
+    // 웹뷰에서 탭 저장소만 막혀 있을 수 있다.
+  }
+  // 이전 탭의 pagehide가 뒤늦게 도착해도 새 광고 탭이 저장한 세션을 덮지 않는다.
+  try {
+    const saved = JSON.parse(storageGet(SESSION_KEY) ?? "null");
+    if (saved?.id && saved.id !== state.sessionId) return;
+  } catch {
+    // 읽을 수 없는 값은 현재 세션으로 고친다.
+  }
+  storageSet(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now() }));
 }
 
 function currentUrl() {
@@ -129,7 +158,7 @@ function landingMeta(): Record<string, unknown> {
   }
   return {
     l: location.pathname,
-    r: document.referrer,
+    r: document.referrer.split(/[?#]/)[0],
     u: utm,
     sw: window.screen?.width,
     sh: window.screen?.height,
@@ -206,6 +235,8 @@ export function startTracker() {
   // 히트맵 미리보기 등 iframe 안에서는 수집하지 않는다.
   if (window.self !== window.top) return;
 
+  const navigation = performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+  const paidEntry = isPaidEntry(location.search, navigation?.type);
   const consent = hasConsent();
   const state: State = {
     consent,
@@ -217,7 +248,7 @@ export function startTracker() {
     meta: landingMeta(),
     lastActivity: Date.now(),
   };
-  applyConsent(state, consent, true);
+  applyConsent(state, consent, true, paidEntry);
 
   const send = (useBeacon: boolean) => {
     if (state.timer) {
@@ -269,7 +300,7 @@ export function startTracker() {
   const registerPage = (path: string, search: string, url: string) => {
     const id = randomId();
     state.page = { id, url, path, visibleSince: document.visibilityState === "visible" ? Date.now() : null, activeMs: 0, maxScroll: 0 };
-    const item: Item = { k: "pv", i: id, p: path, q: search, t: "", ts: Date.now(), vw: viewportWidth() };
+    const item: Item = { k: "pv", i: id, p: path, q: sanitizeSearch(search), t: "", ts: Date.now(), vw: viewportWidth() };
     enqueue(item);
     // 제목은 메타데이터가 스트리밍된 뒤에 정해지고 화면 너비도 첫 화면 뒤에야 확실하므로 조금 기다렸다 읽는다(보내기 전이면 묶음에 반영된다).
     setTimeout(() => {
@@ -305,10 +336,21 @@ export function startTracker() {
   };
 
   const track = (name: string, props?: Record<string, string | number | boolean>) => {
-    if (!state.consent || !/^[a-z][a-z0-9_]{1,39}$/.test(name)) return;
-    enqueue({ k: "ev", i: randomId(), p: state.page?.path ?? location.pathname, ts: Date.now(), n: name, pr: props ?? {} });
+    if (!state.consent || !state.page || !/^[a-z][a-z0-9_]{1,39}$/.test(name)) return;
+    enqueue({ k: "ev", i: randomId(), p: state.page.path, ts: Date.now(), n: name, pr: props ?? {} });
+    // 인증 직후의 쿠키로 방문과 가입자를 연결한다. 결제·가입 성공 여부 자체는 DB 기록으로 판정한다.
+    if (name === "sign_up" || name === "auth_social_complete") send(true);
+    // 외부 인증 창으로 이동하기 전에 보낸다. 복귀하지 못한 시도도 성공과 구분할 수 있다.
+    if (name === "auth_google_start" || name === "auth_kakao_start" || name === "auth_chrome_open") send(false);
   };
-  window.__dripAnalytics = { track };
+  // 다른 브라우저에는 공개된 광고명만 넘긴다. 클릭·방문자·세션 식별자나 임의 쿼리는 포함하지 않는다.
+  const campaign = () => {
+    const utm = state.meta.u as Record<string, string>;
+    if (!state.consent || !isChristmasAd(utm)) return;
+    const { utm_source, utm_medium, utm_campaign } = utm;
+    return { utm_source, utm_medium, utm_campaign };
+  };
+  window.__dripAnalytics = { track, campaign };
 
   // 앱 라우터 이동은 history.pushState/replaceState로 주소를 바꾼다.
   for (const method of ["pushState", "replaceState"] as const) {
@@ -380,7 +422,7 @@ export function startTracker() {
         k: "click",
         i: randomId(),
         p: state.page.path,
-        q: location.search,
+        q: sanitizeSearch(location.search),
         ts: Date.now(),
         x: Math.round(event.pageX),
         y: Math.round(event.pageY),
@@ -427,6 +469,8 @@ export function startTracker() {
   });
 
   startPage();
+  // 가입보다 방문이 늦게 기록되거나 간편인증으로 이동하면서 첫 유입값이 사라지는 것을 방지한다.
+  if (consent && paidEntry) send(false);
 
   // 수집기를 켜기 전에 쌓인 이벤트
   for (const [name, props] of window.__dripAnalyticsQueue?.splice(0) ?? []) track(name, props);
@@ -436,7 +480,7 @@ export function startTracker() {
  * 방문 분석 켜짐·꺼짐을 세션 ID·방문자 ID에 반영한다.
  * 켜면 지금 탭의 임시 세션 ID를 저장해 그대로 이어 쓰고(서버가 방문자 ID를 채운다), 끄면 저장한 ID를 지우고 새 임시 ID로 바꾼다.
  */
-function applyConsent(state: State, consent: boolean, initial: boolean) {
+function applyConsent(state: State, consent: boolean, initial: boolean, paidEntry = false) {
   state.consent = consent;
   if (consent) {
     let visitor = storageGet(VISITOR_KEY);
@@ -445,11 +489,12 @@ function applyConsent(state: State, consent: boolean, initial: boolean) {
       storageSet(VISITOR_KEY, visitor);
     }
     state.visitorId = visitor;
-    if (initial) state.sessionId = persistentSession();
+    if (initial) state.sessionId = persistentSession(paidEntry, visitor);
     else storageSet(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now() }));
   } else {
     storageRemove(VISITOR_KEY);
     storageRemove(SESSION_KEY);
+    try { window.sessionStorage.removeItem(SESSION_KEY); } catch { /* 저장소 사용 불가 */ }
     state.visitorId = null;
     state.sessionId = randomId();
     if (!initial) state.meta = { ...state.meta, l: location.pathname, r: "", u: {} };

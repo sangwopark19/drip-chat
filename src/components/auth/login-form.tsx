@@ -1,101 +1,83 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
-import { toast } from "sonner";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
-import { authErrorMessage } from "./auth-error";
-import type { SocialProviderAvailability } from "@/lib/social-auth-shared";
-import { SocialAuth } from "./social-auth";
+import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
+import { PasswordInput } from "./password-input";
 
-/** 이메일 로그인. 가입 화면과는 위쪽 전환(AuthSwitch, auth-gate.tsx)으로 오간다 */
-export function LoginForm({ next, providers, authOrigin }: { next: string; providers: SocialProviderAvailability; authOrigin?: string }) {
+export function LoginForm({ next }: { next: string }) {
   const router = useRouter();
+  // 소셜 가입 동의도 /login을 사용하므로 로그인 폼 표시는 별도로 센다.
+  useEffect(() => { trackEvent("auth_login_form"); }, []);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [failure, setFailure] = useState("");
   const [pending, setPending] = useState(false);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (pending) return;
     setPending(true);
-    const { error } = await authClient.signIn.email({ email: email.trim(), password });
-    if (error) {
-      toast.error(authErrorMessage(error));
+    setFailure("");
+    const result = await authClient.signIn.email({ email: email.trim(), password }, { timeout: AUTH_TIMEOUT_MS }).catch(() => null);
+    if (!result?.data?.user) {
+      setFailure(result?.error ? authErrorMessage(result.error) : NETWORK_ERROR);
       setPending(false);
       return;
     }
     trackEvent("login", { method: "email" });
     // 본인확인 결과 주소(/api/…)처럼 화면이 아닌 곳은 전체 이동으로 연다.
     if (next.startsWith("/api/")) return void window.location.assign(next);
-    router.push(next);
+    router.replace(next);
     router.refresh();
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-2xl font-bold tracking-tight">아른에서 계속하기</h1>
-        <p className="text-sm text-muted-foreground">로그인하고 이어서 대화를 나눠 보세요.</p>
+    <form onSubmit={onSubmit} className="flex flex-col gap-4" aria-busy={pending} onChange={() => setFailure("")}>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor="login-email">이메일</Label>
+        <Input
+          id="login-email"
+          type="email"
+          autoComplete="email"
+          autoCapitalize="none"
+          spellCheck={false}
+          inputMode="email"
+          placeholder="you@example.com"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className="h-11 rounded-xl px-3.5"
+        />
       </div>
-
-      <SocialAuth mode="login" next={next} providers={providers} authOrigin={authOrigin} />
-
-      <form onSubmit={onSubmit} className="flex flex-col gap-4">
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="login-email">이메일</Label>
-          <Input
-            id="login-email"
-            type="email"
-            autoComplete="email"
-            inputMode="email"
-            placeholder="you@example.com"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="h-11 rounded-xl px-3.5"
-          />
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center justify-between">
+          <Label htmlFor="login-password">비밀번호</Label>
+          <Link href="/forgot-password" className="text-xs text-muted-foreground hover:text-foreground hover:underline">
+            비밀번호를 잊으셨나요?
+          </Link>
         </div>
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="login-password">비밀번호</Label>
-            <Link href="/forgot-password" className="text-xs text-muted-foreground hover:text-foreground hover:underline">
-              비밀번호를 잊으셨나요?
-            </Link>
-          </div>
-          <div className="relative">
-            <Input
-              id="login-password"
-              type={showPassword ? "text" : "password"}
-              autoComplete="current-password"
-              placeholder="비밀번호"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="h-11 rounded-xl pl-3.5 pr-11"
-            />
-            <button
-              type="button"
-              onClick={() => setShowPassword((v) => !v)}
-              className="absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
-              aria-label={showPassword ? "비밀번호 숨기기" : "비밀번호 보기"}
-            >
-              {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-            </button>
-          </div>
-        </div>
-        <Button type="submit" disabled={pending} className="bg-brand mt-1 h-11 rounded-xl text-sm font-semibold text-white">
-          {pending && <Loader2 className="size-4 animate-spin" />}
-          로그인
-        </Button>
-      </form>
-    </div>
+        <PasswordInput
+          id="login-password"
+          autoComplete="current-password"
+          placeholder="비밀번호"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </div>
+      {failure && <p role="alert" data-track-mask className="break-keep text-sm text-destructive">{failure}</p>}
+      <Button type="submit" disabled={pending} className="bg-brand mt-1 h-11 rounded-xl text-sm font-semibold text-white">
+        {pending && <Loader2 className="size-4 animate-spin" />}
+        {pending ? "로그인하는 중…" : "로그인"}
+      </Button>
+    </form>
   );
 }

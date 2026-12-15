@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { SESSION_KEY, VISITOR_KEY } from "./shared";
+import { startTracker } from "./tracker";
+
+test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 인증 복귀가 그 방문으로 연결된다", () => {
+  const sent: { s: string; v: string; m: { u: { utm_source?: string } }; e: { n?: string }[] }[] = [];
+  const saved = new Map<string, string>([
+    [SESSION_KEY, JSON.stringify({ id: "old-visit", last: Date.now() })], [VISITOR_KEY, "same-visitor"],
+  ]);
+  const initial = new Map<string, PropertyDescriptor | undefined>();
+  const stub = (key: string, value: unknown) => {
+    if (!initial.has(key)) initial.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true });
+  };
+  const tabA = new Map<string, string>();
+  const page = (search: string, tab = tabA) => {
+    stub("location", { pathname: "/", search });
+    const w = {
+      sessionStorage: {
+        getItem: (k: string) => tab.get(k) ?? null,
+        setItem: (k: string, value: string) => tab.set(k, value),
+        removeItem: (k: string) => tab.delete(k),
+      },
+      localStorage: {
+        getItem: (k: string) => saved.get(k) ?? null,
+        setItem: (k: string, value: string) => saved.set(k, value),
+        removeItem: (k: string) => saved.delete(k),
+      },
+      addEventListener() {}, innerWidth: 360,
+    };
+    stub("window", w);
+    startTracker();
+  };
+  try {
+    stub("history", {});
+    stub("document", { referrer: "https://accounts.google.com/?privateIgnored", addEventListener() {} });
+    stub("navigator", { language: "ko" });
+    stub("setTimeout", () => 1);
+    stub("fetch", (_: string, options: { body: string }) => {
+      sent.push(JSON.parse(options.body));
+      return Promise.resolve();
+    });
+    page("?utm_source=x&utm_medium=paid_social&utm_campaign=first");
+    assert.equal(sent.length, 1);
+    assert.match(sent[0].s, /^[A-Za-z0-9_-]{8,40}$/);
+    assert.notEqual(sent[0].s, "old-visit");
+    assert.equal(sent[0].v, "same-visitor");
+    assert.equal(sent[0].m.u.utm_source, "x");
+    assert.equal(window.__dripAnalytics!.campaign?.(), undefined);
+    page("?ticket=privateIgnored&coupon=privateIgnored");
+    const oldTab = window.__dripAnalytics!;
+    oldTab.track("auth_social_complete");
+    assert.ok(!JSON.stringify(sent).includes("privateIgnored"));
+    assert.equal(sent[1].s, sent[0].s);
+    assert.equal(sent[1].e.at(-1)?.n, "auth_social_complete");
+    page("?utm_source=tiktok&utm_medium=paid_social&utm_campaign=second", new Map());
+    assert.notEqual(sent[2].s, sent[0].s);
+    assert.equal(sent[2].v, sent[0].v);
+    window.__dripAnalytics!.track("auth_google_start");
+    assert.equal(sent[3].e.at(-1)?.n, "auth_google_start");
+    oldTab.track("sign_up");
+    assert.equal(JSON.parse(saved.get(SESSION_KEY)!).id, sent[2].s);
+    page("?signup=privateIgnored", tabA);
+    window.__dripAnalytics!.track("auth_social_complete");
+    assert.equal(sent.at(-1)?.s, sent[0].s);
+    assert.equal(JSON.parse(saved.get(SESSION_KEY)!).id, sent[2].s);
+    page("?utm_source=tiktok&utm_medium=paid_social&utm_campaign=xmas26_carousel&utm_content=unknown&ttclid=sensitive");
+    assert.deepEqual(window.__dripAnalytics!.campaign?.(), {
+      utm_source: "tiktok", utm_medium: "paid_social", utm_campaign: "xmas26_carousel",
+    });
+    window.__dripAnalytics!.track("auth_browser_guide");
+    window.__dripAnalytics!.track("auth_chrome_open");
+    assert.deepEqual(sent.at(-1)!.e.map(item => item.n), ["auth_browser_guide", "auth_chrome_open"]);
+    assert.notEqual(sent.at(-1)?.s, sent[0].s);
+    saved.set("drip.cookieConsent", JSON.stringify({ v: 2, choice: "essential" }));
+    page("");
+    assert.equal(tabA.has(SESSION_KEY), false);
+    assert.equal(saved.has(SESSION_KEY), false);
+    assert.equal(window.__dripAnalytics!.campaign?.(), undefined);
+  } finally {
+    for (const [name, descriptor] of initial) {
+      if (descriptor) Object.defineProperty(globalThis, name, descriptor);
+      else Reflect.deleteProperty(globalThis, name);
+    }
+  }
+});

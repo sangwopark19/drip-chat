@@ -34,14 +34,22 @@ export function ChargeGiftBanner({ gift }: { gift: ChargeGift }) {
 
 export function ChargeGiftNotice({ gift, className }: { gift: ChargeGift; className?: string }) {
   return (
-    <div className={cn("mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-primary/[0.07] px-3.5 py-2.5 text-[13px]", className)}>
-      <Gift aria-hidden className="size-4 shrink-0 text-primary" />
-      <span className="min-w-0 flex-1">
-        등록한 {withJosa(gift.title, "이")} 있어요. {untilText(gift)} 충전하면 충전한 만큼 더 드려요{gift.maxBonus ? `(${maxText(gift)})` : ""}.
-      </span>
-      <Button asChild size="sm" className="h-8 rounded-lg">
-        <Link href="/store">충전하러 가기</Link>
-      </Button>
+    <div className={cn("mb-4 flex flex-col gap-2 rounded-xl bg-primary/[0.07] px-3.5 py-3 text-[13px]", className)}>
+      <p role="status" className="flex items-center gap-1.5 font-semibold">
+        <Gift aria-hidden className="size-4 shrink-0 text-primary" />
+        {withJosa(gift.title, "을")} 등록했어요
+      </p>
+      <p className="break-keep leading-relaxed">
+        {untilText(gift)} 충전하면 한 번, 상품 보너스 대신 충전한 만큼 더 드려요{gift.maxBonus ? `(${maxText(gift)})` : ""}.
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild size="sm" className="h-10 rounded-lg">
+          <Link href="/store">충전 상품 보기</Link>
+        </Button>
+        <Button asChild variant="outline" size="sm" className="h-10 rounded-lg">
+          <Link href="/">캐릭터 둘러보기</Link>
+        </Button>
+      </div>
     </div>
   );
 }
