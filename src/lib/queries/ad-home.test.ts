@@ -5,6 +5,7 @@ import { after, before, beforeEach, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { CHARACTERS } from "../../../scripts/seed-data";
+import { browserEntryPath } from "@/components/auth/auth-entry";
 import { nextTarget } from "@/components/auth/next-target";
 import { safeNext, withNext } from "@/components/auth/safe-next";
 import { closeDb, db, getDb } from "@/db";
@@ -15,7 +16,9 @@ import { EVENTS, kst } from "@/lib/events";
 import { setSetting } from "@/lib/settings";
 
 // 요청 컨텍스트와 서명 키만 대체한다. 실제 목록 노출 조건·관리자 저장본·대화 시작 표를 확인한다.
+export async function connection() {}
 export const auth = { $context: Promise.resolve({ secret: randomUUID() }) };
+let authCharacter: typeof import("@/components/auth/auth-character").authCharacter;
 let getAdHome: typeof import("./ad-home").getAdHome;
 let readChatStart: typeof import("@/lib/chat/start-intent").readChatStart;
 
@@ -35,11 +38,12 @@ before(async () => {
   process.env.PGLITE_DIR = "memory://";
   const hooks = registerHooks({
     resolve(id, context, next) {
-      if (id === "next/navigation" || id === "@/lib/auth") return { shortCircuit: true, url: pathToFileURL(__filename).href };
+      if (id === "next/navigation" || id === "next/server" || id === "@/lib/auth") return { shortCircuit: true, url: pathToFileURL(__filename).href };
       return next(id, context);
     },
   });
   try {
+    ({ authCharacter } = await import("@/components/auth/auth-character"));
     ({ getAdHome } = await import("./ad-home"));
     ({ readChatStart } = await import("@/lib/chat/start-intent"));
   } finally {
@@ -135,4 +139,33 @@ test("행사 시작·마감 시각과 관리자 조기 종료·숨김을 따른�
   assert.equal(await getAdHome(now), null);
   await db.update(siteEvents).set({ data: eventToJson(gift), hidden: true });
   assert.equal(await getAdHome(now), null);
+});
+
+test("앱에서 옮긴 공개 작품은 새 브라우저에서 노출 조건과 장면을 재확인한 뒤에만 대화로 이어진다", async () => {
+  const [row] = await db.insert(characters).values(work).returning({ id: characters.id });
+  const ad = await getAdHome(now);
+  assert.ok(ad);
+  const source = await authCharacter(ad.next);
+  assert.ok(source);
+  const link = new URL(browserEntryPath("signup", ad.next, source.publicOfficialId, source.publicScene), "https://areun.ai");
+  assert.ok(!link.href.includes("ticket"));
+  const next = safeNext(link.searchParams.get("next"));
+  const scene = link.searchParams.get("scene")!;
+  assert.equal(scene, "0");
+  const external = await authCharacter(next, scene);
+  assert.ok(external?.resumedChatPath);
+  const target = nextTarget(external.resumedChatPath);
+  assert.equal(target?.kind, "chat-start");
+  assert.deepEqual(await readChatStart(target.ticket), { characterId: row.id, scenarioId: scenes[0].id, scenarioIndex: 0 });
+  for (const bad of [undefined, ["0", "0"], "00", "-1", "0.1", "99999"]) {
+    assert.equal((await authCharacter(next, bad))?.resumedChatPath, undefined);
+  }
+  for (const patch of [
+    { visibility: "link" }, { visibility: "private" }, { status: "deleted" }, { isAdult: true },
+    { moderation: "hidden" }, { isOfficial: false }, { reviewStatus: "pending" }, { scenarios: [] },
+  ]) {
+    await db.update(characters).set({ visibility: "public", status: "published", isAdult: false, moderation: "ok",
+      isOfficial: true, reviewStatus: "approved", ...patch });
+    assert.equal((await authCharacter(next, scene))?.resumedChatPath, undefined);
+  }
 });

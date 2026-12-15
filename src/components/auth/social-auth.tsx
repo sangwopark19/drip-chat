@@ -181,7 +181,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
             </div>
           )}
           {googleHelp && !embedded && (
-            <details open={Boolean(failure)} className="group text-[13px] text-muted-foreground open:rounded-xl open:bg-muted/60 open:px-3 open:pb-3">
+            <details open={Boolean(showBrowserGuide && failure)} className="group text-[13px] text-muted-foreground open:rounded-xl open:bg-muted/60 open:px-3 open:pb-3">
               <summary className="cursor-pointer py-2 text-center group-open:font-medium group-open:text-foreground">
                 Google 로그인이 안 되나요?
               </summary>
@@ -254,6 +254,7 @@ function BrowserHelp({ path, authOrigin, embedded }: { path: string; authOrigin?
   return (
     <div className="flex flex-col gap-2 break-keep">
       <p role="status" className="leading-relaxed text-foreground">
+        {!embedded && "앱에서 로그인 중이라면 "}
         {embedded === "android" && "Chrome이 열리지 않으면 "}
         {embedded === "ios" ? <>상단 <strong>··· → Safari에서 열기</strong> 또는 <strong>브라우저에서 열기</strong>를 선택해 주세요.</>
           : <>앱 메뉴 <strong>··· → 브라우저에서 열기</strong>를 선택해 주세요.</>}
