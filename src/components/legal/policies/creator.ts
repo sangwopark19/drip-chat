@@ -82,6 +82,7 @@ export const creator: Policy = {
       title: "정산",
       blocks: [
         [
+          "현금 정산을 신청하거나 정산금을 받으려면 기존 제작자도 휴대폰 본인인증을 마쳐야 해요. 작품 제작이나 성인 인증을 위해 이미 이 계정에서 휴대폰 본인확인을 마쳤다면 다시 인증할 필요가 없어요.",
           `${PAYOUT_MIN_STARS.toLocaleString()}${STAR_NAME}(${starsToWon(PAYOUT_MIN_STARS).toLocaleString()}원)부터 현금 정산을 신청할 수 있어요. 적립한 ${STAR_NAME}에는 유효기간이 없어요.`,
           `현금 정산은 1${STAR_NAME}당 ${STAR_WON}원으로 계산해요. 출금 수수료는 없어요.`,
           `${POINT_NAME}으로 바꾸면 1${STAR_NAME}당 1${POINT_NAME}이에요. 교환한 ${POINT_NAME}은 보너스 ${POINT_NAME}이라 ${STAR_EXCHANGE_POINT_DAYS}일 안에 써야 하고, 후원과 제작자 수익 배분 기준에는 쓰이지 않아요.`,

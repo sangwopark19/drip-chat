@@ -12,3 +12,6 @@ export const adultExpiresAtSql = sql`((${user.adultVerifiedAt} at time zone 'UTC
 
 /** 지금 성인 인증이 유효한지 */
 export const adultValidSql = sql`${adultExpiresAtSql} > now()`;
+
+/** creatorAccess와 같은 본인확인 기준. 제작 유예는 정산 자격을 주지 않는다. */
+export const identityVerifiedSql = sql<boolean>`(${user.creatorVerifiedAt} is not null or ${user.adultVerifiedAt} is not null)`;

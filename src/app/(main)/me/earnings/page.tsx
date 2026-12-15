@@ -4,10 +4,11 @@ import Link from "next/link";
 import { ChevronRight, Info, Star } from "lucide-react";
 import { CharacterEarnings } from "@/components/earnings/character-earnings";
 import { ExchangeShop } from "@/components/earnings/exchange-shop";
-import { PayoutForm } from "@/components/earnings/payout-form";
+import { PayoutAnchor, PayoutForm } from "@/components/earnings/payout-form";
 import { PayoutHistory, StarHistory } from "@/components/earnings/star-history";
 import { CARD } from "@/components/home/home-sections";
 import { Section } from "@/components/me/section";
+import { CreatorVerification } from "@/components/settings/creator-verification";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, FOUNDING_NAME, PAYOUT_DAYS, PAYOUT_MIN_STARS, POINT_NAME, STAR_EXCHANGE_POINT_DAYS, STAR_NAME, STAR_WON } from "@/lib/config";
@@ -25,12 +26,12 @@ export const metadata: Metadata = { title: "제작자 수익" };
  * 상점(store/page.tsx)과 같은 배치·흰 카드 결이고, 플로린 숫자와 섹션 제목은 명조(font-serif, homeSerif.variable)로 세운다.
  * 왼쪽 칸은 1024~1280px에서 좁아지므로 칸 안 부품은 화면 폭이 아니라 카드 폭(@container)으로 나눈다.
  */
-export default function EarningsPage() {
+export default function EarningsPage({ searchParams }: PageProps<"/me/earnings">) {
   return (
     <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6")}>
       <h1 className="text-xl font-bold lg:text-2xl">제작자 수익</h1>
       <Suspense fallback={<EarningsSkeleton />}>
-        <EarningsContent />
+        <EarningsContent searchParams={searchParams} />
       </Suspense>
     </div>
   );
@@ -41,7 +42,7 @@ const GRID = "grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:ga
 const ASIDE = "lg:sticky lg:top-[calc(var(--header-height)+1.5rem)] lg:col-start-2 lg:row-start-1";
 const MAIN = "flex min-w-0 flex-col gap-5 lg:col-start-1 lg:row-start-1";
 
-async function EarningsContent() {
+async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">, "searchParams">) {
   const me = await requireUser("/me/earnings");
   const [summary, characters, history, payouts, statements] = await Promise.all([
     getEarningsSummary(me.id),
@@ -117,23 +118,34 @@ async function EarningsContent() {
         <Section
           id="payout"
           title="정산 신청"
+          action={me.identityVerified && <span className="shrink-0 text-xs font-semibold text-primary">본인인증 완료</span>}
           description={`${minimum.toLocaleString()}${STAR_NAME}부터 현금 정산을 신청할 수 있어요. 매월 ${payDays}에 그 전날까지 신청한 몫을 사업소득 원천징수(3.3%)를 빼고 지급해요. 신청하면 ${STAR_NAME}이 바로 차감되고, 반려되면 운영자가 돌려드려요.`}
         >
+          <PayoutAnchor />
           <div className="flex flex-col gap-5">
-            <PayoutForm
-              stars={summary.stars}
-              eligible={summary.grade !== "none"}
-              hasPending={hasPending}
-              minimum={minimum}
-              payDay={nextPayoutDay()}
-            />
+            {me.identityVerified ? (
+              <PayoutForm
+                stars={summary.stars}
+                eligible={summary.grade !== "none"}
+                hasPending={hasPending}
+                minimum={minimum}
+                payDay={nextPayoutDay()}
+              />
+            ) : (
+              <div className="flex flex-col gap-2">
+                <p className="text-sm font-semibold">
+                  {hasPending ? "신청한 정산금을 받으려면 본인인증이 필요해요." : "현금 정산을 신청하려면 본인인증이 필요해요."}
+                </p>
+                <CreatorVerification returnTo="/me/earnings#payout" result={(await searchParams).verify} />
+              </div>
+            )}
             <div className="flex flex-col gap-2 border-t border-border/60 pt-4">
               <p className="text-sm font-semibold">신청 내역</p>
               <PayoutHistory items={payouts} />
             </div>
             <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
               <Info className="mt-0.5 size-3.5 shrink-0" />
-              지급 전 본인 확인과 세금 신고에 필요한 정보를 운영팀이 등록한 이메일로 따로 요청해요.
+              지급 전 계좌 명의 확인과 세금 신고에 필요한 정보를 운영팀이 등록한 이메일로 따로 요청해요.
             </p>
           </div>
         </Section>

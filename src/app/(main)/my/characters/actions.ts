@@ -7,6 +7,7 @@ import { db } from "@/db";
 import { characterDrafts, characters, characterTags } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { CHARACTER_NAME_MAX } from "@/lib/config";
+import { CREATOR_IDENTITY_REQUIRED } from "@/lib/identity/policy";
 import { getCurrentUser } from "@/lib/session";
 import { draftFileUrls, queueStorageDeletion } from "@/lib/storage-cleanup";
 import { lockOwnedWorld } from "@/lib/worlds/linked";
@@ -36,6 +37,7 @@ export async function deleteMyCharacter(id: string): Promise<ActionResult> {
 export async function copyMyCharacter(id: string): Promise<ActionResult<{ id: string }>> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
+  if (!current.canCreateCharacter) return fail(CREATOR_IDENTITY_REQUIRED);
   if (!uuid.safeParse(id).success) return fail("잘못된 요청입니다");
 
   const [src] = await db

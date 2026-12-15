@@ -6,7 +6,8 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { identityVerifications, notifications, user } from "@/db/schema";
-import { completeIdentityVerification, remindAdultVerificationExpiry } from "./verify";
+import { creatorAccess } from "./policy";
+import { completeIdentityVerification, remindAdultVerificationExpiry, startIdentityVerification } from "./verify";
 
 /*
  * 성인 인증 결과 반영과 만료 알림 테스트. 결과 반영은 모의 업체(IDENTITY_PROVIDER=mock)로
@@ -16,6 +17,7 @@ import { completeIdentityVerification, remindAdultVerificationExpiry } from "./v
 
 process.env.PGLITE_DIR = "memory://";
 process.env.IDENTITY_PROVIDER = "mock";
+process.env.BETTER_AUTH_URL = "http://localhost:3000";
 delete process.env.DATABASE_URL;
 
 before(async () => {
@@ -64,6 +66,52 @@ const statusOf = async (requestId: string) =>
   (await db.select({ status: identityVerifications.status }).from(identityVerifications).where(eq(identityVerifications.id, requestId)))[0]?.status;
 const accountOf = async (userId: string) =>
   (await db.select({ at: user.adultVerifiedAt, hash: user.identityHash, provider: user.identityProvider }).from(user).where(eq(user.id, userId)))[0];
+
+async function startCreatorRequest(id: string, returnTo = "/character/new?tab=profile") {
+  const started = await startIdentityVerification({ id, adultVerifiedAt: null, identityVerified: false }, "creator", returnTo);
+  assert.ok(started.ok);
+  return started.form.fields.request;
+}
+
+describe("제작자 본인인증", () => {
+  test("인증 뒤 제작 화면으로 돌아온다. 콜백 쿼리로 목적을 바꿀 수 없고 성인 권한·설정에는 영향이 없다", async () => {
+    const id = await makeUser();
+    const request = await startCreatorRequest(id);
+    const params = mockResult("1990-01-01", "di-creator");
+    params.set("purpose", "adult");
+    const done = await completeIdentityVerification("mock", request, params, id);
+    assert.deepEqual(done, { result: "verified", returnTo: "/character/new?tab=profile" });
+    const [row] = await db.select().from(user).where(eq(user.id, id));
+    assert.ok(row.creatorVerifiedAt);
+    assert.ok(row.identityHash);
+    assert.equal(row.adultVerifiedAt, null);
+    assert.equal(row.showAdult, false);
+    assert.deepEqual(creatorAccess(row), { canCreateCharacter: true, identityVerified: true });
+    assert.deepEqual(await titlesOf(id), []);
+    assert.equal((await startIdentityVerification({ ...row, ...creatorAccess(row) }, "creator", "/character/new")).ok, false);
+    assert.equal((await completeIdentityVerification("mock", request, params, id)).result, "failed");
+    const other = await makeUser();
+    assert.equal((await completeIdentityVerification("mock", await makeRequest(other), params, other)).result, "duplicate");
+    assert.equal((await completeIdentityVerification("mock", await makeRequest(id), mockResult("1990-01-01", "di-change"), id)).result, "mismatch");
+    assert.equal((await completeIdentityVerification("mock", await makeRequest(id), params, id)).result, "verified");
+    assert.ok((await accountOf(id)).at);
+  });
+
+  test("정산 화면에서 취소하거나 다른 계정과 명의가 겹치면 인증하지 않는다", async () => {
+    const id = await makeUser();
+    const returnTo = "/me/earnings#payout";
+    const cancelled = await completeIdentityVerification("mock", await startCreatorRequest(id, returnTo), new URLSearchParams(), id);
+    assert.deepEqual(cancelled, { result: "cancelled", returnTo });
+    const other = await makeUser();
+    const params = mockResult("1991-04-23", "di-used");
+    await completeIdentityVerification("mock", await makeRequest(other), params, other);
+    const duplicate = await completeIdentityVerification("mock", await startCreatorRequest(id, returnTo), params, id);
+    assert.deepEqual(duplicate, { result: "duplicate", returnTo });
+    const [row] = await db.select().from(user).where(eq(user.id, id));
+    assert.equal(row.identityHash, null);
+    assert.equal(creatorAccess(row).identityVerified, false);
+  });
+});
 
 describe("본인확인 결과 반영", () => {
   test("만 19세 이상이면 인증 시각·명의 해시를 저장하고, 같은 요청은 다시 반영하지 않는다", async () => {

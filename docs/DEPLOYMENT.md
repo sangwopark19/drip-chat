@@ -20,7 +20,7 @@
 
 - 비밀: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `VENICE_API_KEY`, `FIRSTPAY_PASS_KEY`, `TOSS_TEST_SECRET_KEY`(심사 전용)
 - 일반: `BETTER_AUTH_URL=https://areun.ai`, `BETTER_AUTH_TRUSTED_ORIGINS`(인증을 받을 다른 운영 주소), `DATABASE_POOL_MAX=5`(인스턴스당 연결 수), `DATABASE_IDLE_TIMEOUT`(선택, 쉬는 연결을 닫을 초, 기본 5), `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다), `FIRSTPAY_MX_ID`(KPN 실 MID), `FIRSTPAY_ENV=product`, `FIRSTPAY_TEST_EMAILS`(KPN 개발계에만 적용), `TOSS_TEST_CLIENT_KEY`(심사 전용), `NEXT_PUBLIC_COMPANY_NAME`·`_CEO`·`_REG_NO`·`_ADDRESS`(사업자등록증 기준)·`_PHONE`(대표전화)·`_EMAIL`(`support@areun.ai`, 마이페이지 고객센터·정책 문의처로도 쓴다)·`_ECOMMERCE_NO`(통신판매업 신고번호 `2026-서울마포-2775`. 없으면 하단·정책에서 그 칸을 숨긴다)
-- 성인 인증: `IDENTITY_PROVIDER=nice`, 비밀 `NICE_CLIENT_ID`·`NICE_CLIENT_SECRET`·`IDENTITY_HASH_SECRET`(`openssl rand -base64 32`, 한 번 정하면 바꾸지 않음), 운영은 고정 IP 중계 주소 `NICE_API_URL`(비밀)도. 없으면 이용자 화면의 성인 인증 버튼이 '준비 중'이고 아무도 새로 성인 인증할 수 없습니다. 운영 서버의 나가는 IP를 NICE에 등록하기 전에는 켜지 않습니다. 아래 '성인 인증(휴대폰 본인확인) 켜기' 참고
+- 제작자 본인인증·성인 인증: `IDENTITY_PROVIDER=nice`, 비밀 `NICE_CLIENT_ID`·`NICE_CLIENT_SECRET`·`IDENTITY_HASH_SECRET`(`openssl rand -base64 32`, 한 번 정하면 바꾸지 않음), 운영은 고정 IP 중계 주소 `NICE_API_URL`(비밀)도. 설정이 없으면 첫 제작과 미인증자의 정산 신청, 새 성인 인증이 막힙니다. 운영 서버의 나가는 IP를 NICE에 등록하기 전에는 켜지 않습니다. 아래 '성인 인증(휴대폰 본인확인) 켜기' 참고
 - 마케팅 일 집계: 비밀 `MARKETING_FEED_SECRET`(`openssl rand -base64 32`). 사내 마케팅 판(AX)이 `GET /api/marketing/daily?from=&to=`를 `Authorization: Bearer <값>`으로 하루 한 번 부릅니다. 날짜(한국 시간) × 유입 코드(`?ref=<코드>`로 들어와 가입한 계정의 `user.signup_ref`)의 숫자(가입·3일 활성·7일 잔존·첫 결제·결제액·파운딩 선정·첫 작품을 공개한 제작자·둘째 작품을 공개한 제작자·첫 공개 지원금 작품·추천인 등록)만 내고 사람 단위 정보는 내지 않습니다(`src/lib/marketing-feed.ts`). 값이 없으면 닫혀 있습니다(401). 같은 값을 AX 서버의 `AREUN_MKT_SECRET`에, 주소 `https://areun.ai/api/marketing/daily`를 `AREUN_MKT_URL`에 넣습니다
 - 사내 업무 플랫폼(AX) 데이터 읽기: 비밀 `AX_SYNC_SECRET`(`openssl rand -hex 32`, 영문·숫자·`_`·`-` 16~128자). AX 서버가 `POST /api/internal/ax/data`를 `Authorization: Bearer <값>`으로 10분마다 불러 업무 표의 사본을 만듭니다(읽기 전용). 값이 없으면 닫혀 있습니다(401). 0038 적용 후 사용할 수 있습니다. 내보내는 표와 칸은 `src/lib/ax-export/tables.ts`의 허용 목록이 정하고, 대화 본문·프롬프트·메모·결제 키·토큰은 나가지 않습니다. 쿠폰 코드와 계정 식별자는 기본 목록에 포함됩니다. 새 표와 칸은 명시적으로 허용해야 합니다. 개인정보 칸(이름·메일·생일 등)은 `AX_SYNC_PERSONAL=on`일 때만 나갑니다(처리 근거를 확인하기 전에는 넣지 않습니다). 같은 값을 AX 서버의 `AREUN_DATA_SECRET`에, 주소 `https://areun.ai`를 `AREUN_DATA_URL`에 넣습니다. 이어 읽기의 안전 경계가 `pg_stat_activity`를 보므로 DB 접속 역할에 `pg_read_all_stats`가 있어야 합니다(없으면 502 `read_failed`, 로그에 `ax_read_horizon_unavailable`). 접근 기록은 `ax_read_log`에 이름과 줄 수만 남고 2년 뒤 지웁니다
 - 개발자 노트 디스코드 게시: 비밀 `DISCORD_DEV_NOTES_WEBHOOK_URL`. 아른 디스코드 '개발자-노트' 포럼 채널의 웹후크 주소(채널 편집 → 연동 → 웹후크 → 새 웹후크 → 웹후크 URL 복사)를 `pbpaste | vercel env add DISCORD_DEV_NOTES_WEBHOOK_URL production --force --sensitive --yes`로 넣습니다. 주소에 토큰이 들어 있으니 저장소·채팅·로그에 남기지 않습니다. 값이 있으면 `/admin/dev-notes`에서 노트를 처음 공개로 저장할 때 그 포럼에 글을 한 번 올립니다(`src/lib/dev-notes/discord.ts`). 값이 없으면 올리지 않고 저장 뒤 경고만 띄우며, 값을 넣고 다시 배포한 뒤 그 노트를 다시 저장하면 올라갑니다. 마이그레이션 0026 전에 공개된 노트는 올리지 않습니다
@@ -193,6 +193,14 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
    - 이후 가격 조정은 `/admin/models`·`/admin/image-models`에서 합니다.
 
 4. 확인: 홈·로그인·가입·채팅 응답, `/admin` 접근, Vercel 대시보드의 Cron 등록. `0003` 이후 첫 배포라면 `/admin/costs`에서 'Venice 단가 동기화'를 한 번 눌러 단가를 받습니다(이후에는 일일 cron이 갱신합니다).
+
+### 제작자 본인인증 적용
+
+- 현재 NICE 설정을 함께 씁니다. 첫 제작과 정산은 성인 콘텐츠 노출을 꺼도 인증할 수 있어야 합니다. 운영 반영 전 NICE 설정과 중계를 확인합니다. 로컬 모의 인증은 `IDENTITY_PROVIDER=mock`인 개발 서버에서만 동작합니다.
+- `0040_creator_identity`를 적용하는 순간이 전환 기준입니다. 기수와 관계없이 이때 작품 또는 임시 저장 기록이 있는 계정(비공개·삭제 후 남은 기록 포함)은 인증 전에도 제작을 계속할 수 있습니다. 시스템 계정은 제외합니다.
+- **이 마이그레이션은 코드 승격 전에 앱 알림까지 저장합니다.** 탈퇴 대기와 이미 휴대폰으로 인증한 계정은 발송에서 제외합니다. 각 대상자에게 한 건씩 들어가며 별도 발송 SQL은 없습니다. 코드만 되돌려도 제작 예외와 알림은 남습니다. 승격이 지연되면 알림의 기존 주소 `/me/earnings#payout`에 새 인증 버튼이 보이지 않으므로 승격 상태를 확인합니다.
+- 승격 후 신규 계정에서 `/character/new`의 본인인증과 인증 후 제작 화면 복귀를, 기존 제작자 계정에서 신작 제작과 정산의 인증 버튼을 확인합니다. 제작자 본인인증만으로 성인 인증 상태가 바뀌지 않아야 합니다.
+- **송금 전** `/admin/payouts`에서 본인인증 완료를 확인합니다. 도입 전 신청도 미인증이면 송금을 보류합니다. 인증을 마치면 기존 신청으로 지급 처리할 수 있습니다. 은행 송금은 운영자가 별도로 진행하므로 계좌 명의, 미성년자 동의, 세금 신고에 필요한 확인 절차는 그대로 진행합니다.
 
 ### 성인 인증(휴대폰 본인확인) 켜기
 

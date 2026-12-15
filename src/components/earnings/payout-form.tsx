@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmAction } from "@/components/creator/confirm-action";
@@ -10,6 +10,16 @@ import { Label } from "@/components/ui/label";
 import { requestPayout } from "@/lib/actions/earnings";
 import { STAR_NAME, STAR_WON } from "@/lib/config";
 import { payoutWithholding } from "@/lib/payouts";
+
+/** 알림·인증에서 돌아올 때는 Next가 해시 위치를 찾은 뒤에 정산 섹션이 도착할 수 있다. */
+export function PayoutAnchor() {
+  useEffect(() => {
+    if (window.location.hash !== "#payout") return;
+    const frame = requestAnimationFrame(() => document.getElementById("payout")?.scrollIntoView());
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return null;
+}
 
 /** 정산 신청: 신청 즉시 스타가 차감되고, 반려되면 운영자가 돌려준다. minimum은 최소 신청액(PAYOUT_MIN_STARS), payDay는 지급 예정일 */
 export function PayoutForm({
@@ -85,7 +95,7 @@ export function PayoutForm({
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="payout-note">메모 (선택)</Label>
         <Input id="payout-note" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder="운영팀에 전할 말이 있으면 적어 주세요" />
-        <p className="text-xs text-muted-foreground">계좌번호 등 금융 정보는 여기에 적지 마세요. 운영팀이 본인 확인 후 따로 안내해요.</p>
+        <p className="text-xs text-muted-foreground">계좌번호 등 금융 정보는 여기에 적지 마세요. 운영팀이 이메일로 따로 안내해요.</p>
       </div>
       <Button className="bg-brand self-start text-white" disabled={!valid || pending} onClick={() => setConfirmOpen(true)}>
         {pending && <Loader2 className="animate-spin" />}

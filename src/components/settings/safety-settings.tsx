@@ -2,17 +2,15 @@
 
 import { useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { BadgeCheck, Clock, Loader2, ShieldAlert, Smartphone } from "lucide-react";
+import { BadgeCheck, Clock, Loader2, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { updateShowAdult } from "@/app/(main)/me/actions";
-import { Button } from "@/components/ui/button";
+import { PhoneVerificationButton } from "@/components/settings/phone-verification-button";
 import { SettingsCard } from "@/components/settings/settings-shell";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { startAdultVerification } from "@/lib/actions/identity";
 import { formatDate } from "@/lib/format";
 import { VERIFY_RESULT_MESSAGES, type VerifyResult } from "@/lib/identity/policy";
-import type { ProviderForm } from "@/lib/identity/types";
 
 /** 성인작 보기 토글. 성인 인증 전에는 켤 수 없다. */
 export function AdultToggle({ initial, adultVerified }: { initial: boolean; adultVerified: boolean }) {
@@ -52,29 +50,6 @@ export function AdultToggle({ initial, adultVerified }: { initial: boolean; adul
   );
 }
 
-/** 업체 본인확인 창으로 간다(같은 창에서 이동). GET은 주소로 이동하고 POST는 폼을 보낸다 */
-function submitProviderForm(form: ProviderForm) {
-  if (form.method === "GET") {
-    // GET 폼은 action의 기존 쿼리를 지우므로 주소에 직접 붙여 이동한다.
-    const url = new URL(form.action, window.location.href);
-    for (const [name, value] of Object.entries(form.fields)) url.searchParams.set(name, value);
-    window.location.assign(url.toString());
-    return;
-  }
-  const el = document.createElement("form");
-  el.method = form.method.toLowerCase();
-  el.action = form.action;
-  for (const [name, value] of Object.entries(form.fields)) {
-    const input = document.createElement("input");
-    input.type = "hidden";
-    input.name = name;
-    input.value = value;
-    el.appendChild(input);
-  }
-  document.body.appendChild(el);
-  el.submit();
-}
-
 /** 성인 인증 상태와 휴대폰 본인확인 시작 버튼 */
 export function AdultVerification({
   verified,
@@ -101,19 +76,8 @@ export function AdultVerification({
   backTo: string | null;
   returnTo: string;
 }) {
-  const [pending, startTransition] = useTransition();
-  const [leaving, setLeaving] = useState(false);
   const expired = !verified && Boolean(verifiedAt);
-  const message = result ? VERIFY_RESULT_MESSAGES[result] : null;
-
-  function start() {
-    startTransition(async () => {
-      const res = await startAdultVerification({ returnTo });
-      if (!res.ok) return void toast.error(res.error);
-      setLeaving(true);
-      submitProviderForm(res.data);
-    });
-  }
+  const message = result && (result !== "verified" || verified) ? VERIFY_RESULT_MESSAGES[result] : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -160,19 +124,13 @@ export function AdultVerification({
               미만의 청소년이 이용할 수 없습니다.
             </p>
           </div>
-          <Button
-            type="button"
-            onClick={start}
-            disabled={!available || pending || leaving}
-            className="bg-brand h-11 w-full rounded-xl font-semibold text-white"
-          >
-            {pending || leaving ? <Loader2 className="size-4 animate-spin" /> : <Smartphone className="size-4" />}
+          <PhoneVerificationButton purpose="adult" returnTo={returnTo} available={available}>
             {verified || expired ? "휴대폰 본인확인 다시 하기" : "휴대폰 본인확인"}
-          </Button>
+          </PhoneVerificationButton>
           <p className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
             <ShieldAlert className="mt-0.5 size-3.5 shrink-0 text-amber-400" />
             {available
-              ? `${providerLabel ?? "본인확인"} 창에서 본인 명의 휴대폰(PASS 앱 또는 문자)으로 인증해요. 한 사람은 한 계정만 성인 인증할 수 있어요.`
+              ? `${providerLabel ?? "본인확인"} 창에서 본인 명의 휴대폰(PASS 앱 또는 문자)으로 인증해요. 제작자 본인인증과 성인 인증은 같은 계정에서 해 주세요.`
               : "휴대폰 본인확인을 준비하고 있어요. 준비가 끝나면 공지로 알려 드릴게요."}
           </p>
         </>

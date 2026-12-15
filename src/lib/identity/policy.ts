@@ -1,8 +1,8 @@
-import { fullAge, isValidDate } from "@/components/me/limits";
+import { fullAge, isValidDate, MIN_SIGNUP_AGE } from "@/components/me/limits";
 
 /*
- * 성인 인증(휴대폰 본인확인) 규칙. 서버·화면이 함께 쓰는 순수 함수만 둔다.
- * 근거: 청소년보호법 제16조(나이·본인 확인), 시행령 제17조제1항(확인 수단)·제2항(확인 후 1년까지 회원 확인으로 갈음).
+ * 제작자 본인인증과 성인 인증에 쓰는 휴대폰 본인확인 규칙.
+ * 성인 인증 근거: 청소년보호법 제16조(나이·본인 확인), 시행령 제17조제1항(확인 수단)·제2항(확인 후 1년까지 회원 확인으로 갈음).
  */
 
 /** 성인 판정 나이(만 나이, 생일 기준). 민법 성년과 같아 미성년자 결제 취소 문제도 함께 피한다 */
@@ -21,6 +21,20 @@ export const IDENTITY_REQUEST_TTL_MS = 10 * 60 * 1000;
 export const EXPIRY_REMINDER_DAYS = [30, 7] as const;
 
 const DAY_MS = 86_400_000;
+
+export type IdentityPurpose = "adult" | "creator";
+export const CREATOR_IDENTITY_REQUIRED = "첫 작품을 만들기 전에 휴대폰 본인인증을 해 주세요";
+export const PAYOUT_IDENTITY_REQUIRED = "현금 정산을 신청하려면 먼저 휴대폰 본인인증을 해 주세요";
+
+/** 휴대폰으로 한 번 확인한 명의는 성인 콘텐츠의 1년 유효기간과 별개다. 옛 관리자 승인·해제 후 남은 해시는 쓰지 않는다. */
+export function creatorAccess(account: {
+  creatorVerifiedAt: Date | null;
+  adultVerifiedAt: Date | null;
+  creatorVerificationDeferred: boolean;
+}) {
+  const identityVerified = Boolean(account.creatorVerifiedAt || account.adultVerifiedAt);
+  return { identityVerified, canCreateCharacter: identityVerified || account.creatorVerificationDeferred };
+}
 
 /**
  * 성인 인증이 끝나는 시각: 확인 시각 + 12개월(UTC). 다음 해에 그날이 없으면 그달 말일로 맞춘다
@@ -63,11 +77,12 @@ export type VerificationOutcome = "verified" | "minor" | "duplicate" | "mismatch
 
 /**
  * 본인확인 결과를 이 계정에 반영할지 정한다.
- * - minor: 만 19세 미만
+ * - minor: 제작자 본인인증은 가입 가능 나이 미만, 성인 인증은 만 19세 미만
  * - mismatch: 이 계정이 예전에 같은 업체로 인증한 명의와 다름(계정 대여·양도 차단)
- * - duplicate: 같은 명의로 성인 인증한 다른 계정이 있음(한 사람 한 계정)
+ * - duplicate: 같은 명의로 본인확인한 다른 계정이 있음(한 사람 한 계정)
  */
 export function decideVerificationOutcome(input: {
+  purpose: IdentityPurpose;
   birthDate: string;
   today: string;
   identityHash: string;
@@ -76,7 +91,10 @@ export function decideVerificationOutcome(input: {
   /** 같은 identityHash를 가진 다른 계정이 있는지 */
   takenByOther: boolean;
 }): VerificationOutcome {
-  if (!isAdultByBirthDate(input.birthDate, input.today)) return "minor";
+  const oldEnough = input.purpose === "creator"
+    ? fullAge(input.birthDate, input.today) >= MIN_SIGNUP_AGE
+    : isAdultByBirthDate(input.birthDate, input.today);
+  if (!oldEnough) return "minor";
   const { account } = input;
   if (account.identityHash && account.identityProvider === input.provider && account.identityHash !== input.identityHash) {
     return "mismatch";
@@ -93,16 +111,16 @@ export const VERIFY_RESULT_MESSAGES: Record<VerifyResult, { title: string; body:
   verified: { title: "성인 인증을 마쳤어요", body: "1년 동안 성인 콘텐츠를 이용할 수 있어요. 만료 전에 알림으로 알려 드릴게요.", tone: "success" },
   minor: { title: "만 19세 이상만 성인 인증을 할 수 있어요", body: "본인확인 결과 만 19세 미만으로 확인됐어요.", tone: "error" },
   duplicate: {
-    title: "같은 명의로 성인 인증한 다른 계정이 있어요",
-    body: "한 사람은 한 계정만 성인 인증할 수 있어요. 예전에 쓰던 계정으로 로그인해 주세요.",
+    title: "같은 명의로 본인확인한 다른 계정이 있어요",
+    body: "한 사람은 한 계정만 인증할 수 있어요. 예전에 쓰던 계정으로 로그인해 주세요.",
     tone: "error",
   },
   mismatch: {
     title: "처음 인증한 명의와 달라요",
-    body: "이 계정은 처음 성인 인증한 본인 명의로만 다시 인증할 수 있어요.",
+    body: "이 계정은 처음 본인확인한 명의로만 다시 인증할 수 있어요.",
     tone: "error",
   },
-  cancelled: { title: "본인확인을 취소했어요", body: "성인 인증을 하려면 휴대폰 본인확인을 처음부터 다시 해 주세요.", tone: "error" },
+  cancelled: { title: "본인확인을 취소했어요", body: "인증하려면 휴대폰 본인확인을 처음부터 다시 해 주세요.", tone: "error" },
   failed: { title: "본인확인을 마치지 못했어요", body: "본인확인 창에서 끝까지 진행했는지 확인한 뒤 다시 시도해 주세요.", tone: "error" },
   expired: { title: "본인확인 시간이 지났어요", body: "10분 안에 끝내야 해요. 처음부터 다시 시도해 주세요.", tone: "error" },
 };

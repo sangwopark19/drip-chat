@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   adultVerificationExpiresAt,
   canStartAdultVerification,
+  creatorAccess,
   decideVerificationOutcome,
   isAdultByBirthDate,
   isAdultVerificationValid,
@@ -69,6 +70,7 @@ describe("성인 인증 유효 기간", () => {
 
 describe("decideVerificationOutcome", () => {
   const base = {
+    purpose: "adult" as const,
     birthDate: "1995-03-24",
     today: "2026-10-23",
     identityHash: "hash-a",
@@ -79,6 +81,13 @@ describe("decideVerificationOutcome", () => {
 
   it("처음 인증하는 성인은 인증한다", () => {
     assert.equal(decideVerificationOutcome(base), "verified");
+  });
+
+  it("제작자 본인인증은 만 14세 생일부터 가능하고 성인 인증과 구분한다", () => {
+    const teen = { ...base, birthDate: "2012-10-23" };
+    assert.equal(decideVerificationOutcome({ ...teen, purpose: "creator" }), "verified");
+    assert.equal(decideVerificationOutcome({ ...teen, purpose: "creator", today: "2026-10-22" }), "minor");
+    assert.equal(decideVerificationOutcome(teen), "minor");
   });
 
   it("만 19세 미만은 다른 조건보다 먼저 거절한다", () => {
@@ -97,5 +106,18 @@ describe("decideVerificationOutcome", () => {
 
   it("같은 명의로 인증한 다른 계정이 있으면 거절한다", () => {
     assert.equal(decideVerificationOutcome({ ...base, takenByOther: true }), "duplicate");
+  });
+});
+
+describe("첫 작품과 정산에 필요한 본인확인", () => {
+  const fresh = { adultVerifiedAt: null, creatorVerifiedAt: null, creatorVerificationDeferred: false };
+  it("신규 미인증 계정은 제작·정산 모두 막고 도입 전 저장한 계정은 제작만 연다", () => {
+    assert.deepEqual(creatorAccess(fresh), { canCreateCharacter: false, identityVerified: false });
+    assert.deepEqual(creatorAccess({ ...fresh, creatorVerificationDeferred: true }), { canCreateCharacter: true, identityVerified: false });
+  });
+  it("성인 콘텐츠 유효기간이 끝나도 이전 휴대폰 본인확인을 인정한다", () => {
+    const adultVerifiedAt = new Date("2020-01-01");
+    assert.equal(isAdultVerificationValid(adultVerifiedAt, new Date("2026-01-01")), false);
+    assert.deepEqual(creatorAccess({ ...fresh, adultVerifiedAt }), { canCreateCharacter: true, identityVerified: true });
   });
 });
