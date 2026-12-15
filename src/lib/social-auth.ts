@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { account, user } from "@/db/schema";
 import { generateAppleClientSecret } from "./apple-client-secret";
-import { getSocialProviderAvailability, socialNickname } from "./social-auth-shared";
+import { getSocialProviderAvailability, KAKAO_LOGIN_SCOPE, socialNickname } from "./social-auth-shared";
 
 export const authProviders = getSocialProviderAvailability(process.env);
 
@@ -19,13 +19,17 @@ export const socialProviders = {
   }),
   ...(authProviders.kakao && {
     kakao: {
-      clientId: process.env.KAKAO_CLIENT_ID!,
-      clientSecret: process.env.KAKAO_CLIENT_SECRET!,
+      clientId: process.env.KAKAO_CLIENT_ID!.trim(),
+      clientSecret: process.env.KAKAO_CLIENT_SECRET!.trim(),
       disableImplicitSignUp: true,
-      // 카카오 콘솔에서 이메일·닉네임 동의 권한을 먼저 설정한다. 사진 권한은 요청하지 않는다.
+      // Better Auth는 배열을 공백으로 잇는다. 카카오 REST와 SDK는 쉼표로 구분한 한 문자열을 사용한다.
       disableDefaultScope: true,
-      scope: ["account_email", "profile_nickname"],
-      mapProfileToUser: (profile) => ({ name: socialNickname(profile.kakao_account?.profile?.nickname), image: undefined }),
+      scope: [KAKAO_LOGIN_SCOPE],
+      mapProfileToUser: ({ kakao_account: account }) => ({
+        name: socialNickname(account?.profile?.nickname),
+        image: undefined,
+        emailVerified: account?.is_email_valid === true && account?.is_email_verified === true,
+      }),
     },
   }),
   ...(authProviders.apple && {

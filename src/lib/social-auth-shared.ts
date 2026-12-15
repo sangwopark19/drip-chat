@@ -1,5 +1,6 @@
 import { NICKNAME_MAX } from "./config";
 
+export const KAKAO_LOGIN_SCOPE = "account_email,profile_nickname";
 export const SOCIAL_PROVIDERS = ["kakao", "google", "apple"] as const;
 export type SocialProvider = (typeof SOCIAL_PROVIDERS)[number];
 export type SocialProviderAvailability = Record<SocialProvider, boolean>;
