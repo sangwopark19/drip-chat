@@ -26,9 +26,9 @@
 
 ## 카카오
 
-1. 아른 공식 카카오계정으로 [앱 목록](https://developers.kakao.com/console/app)에서 전용 앱을 확인하고, 없을 때만 만든다. 회사명·앱 대표 도메인은 실제 아른 사업자 정보와 `https://areun.ai`를 사용한다.
-2. 카카오 로그인을 켠다. 앱 → 플랫폼 키 → REST API 키에서 카카오 로그인 리다이렉트 URI를 `https://areun.ai/api/auth/callback/kakao`로 등록한다. 클라이언트 시크릿을 활성화하고 REST API 키를 `KAKAO_CLIENT_ID`, 같은 키의 카카오 로그인 시크릿을 `KAKAO_CLIENT_SECRET`으로 설정한다. 시크릿은 소유자가 Vercel Production 민감 값으로 직접 입력한다.
-3. 카카오 로그인 → 동의항목에서 카카오계정 이메일과 닉네임만 설정한다. 비즈 앱 전환과 필요한 권한 승인을 먼저 확인한다. 앱이 요청하는 범위는 `account_email,profile_nickname`이다. 프로필 사진·전화번호·생일은 요청하지 않는다. 이메일을 제공하지 않으면 동의를 안내하고, 이메일이 유효하고 인증된 경우에만 새 회원을 만들거나 기존 계정에 연결한다.
+1. 아른 공식 카카오계정의 [아른 비즈 앱(1695739)](https://developers.kakao.com/console/app/1695739)을 사용한다. 앱 대표 도메인은 `https://areun.ai`다. 회원번호가 앱별로 다르므로 기존 앱을 그대로 유지한다.
+2. 카카오 로그인을 켠다. 앱 → 플랫폼 키 → REST API 키에서 카카오 로그인 리다이렉트 URI를 `https://areun.ai/api/auth/callback/kakao`로 등록한다. 클라이언트 시크릿을 활성화하고 REST API 키를 `KAKAO_CLIENT_ID`, 같은 키의 카카오 로그인 시크릿을 `KAKAO_CLIENT_SECRET`으로 설정한다. REST API 키와 시크릿은 Vercel Production의 Secret으로 저장한다.
+3. 카카오 로그인 → 동의항목에서 이메일(`account_email`)은 필수 동의와 미등록 시 수집, 닉네임(`profile_nickname`)은 선택 동의로 설정한다. 일반 로그인과 계정 연결에서는 [추가 동의용 scope](https://devtalk.kakao.com/t/topic/117991)를 생략한다. 닉네임을 거절하면 `아른친구`로 가입하고 다음 로그인에도 닉네임 동의를 강제하지 않는다. 프로필 사진·전화번호·생일은 요청하지 않는다. 이메일을 제공하지 않으면 동의를 안내하고, 이메일이 유효하고 인증된 경우에만 새 회원을 만들거나 기존 계정에 연결한다.
 4. 모바일에서 카카오톡으로 인증하려면 같은 앱의 플랫폼 키 → JavaScript 키에 JavaScript SDK 도메인 `https://areun.ai`와 카카오 로그인 리다이렉트 URI를 등록한다. 공개 JavaScript 키만 `NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY`로 설정한다. 이 값은 빌드에 포함되므로 변경하면 다시 빌드한다.
 5. 모바일에서 버튼을 누르면 Better Auth가 발급한 일회용 state와 콜백을 JavaScript SDK에 전달한다. PC, JavaScript 키 미설정, SDK 로딩·초기화 실패 시에는 웹으로 로그인한다. 토큰 교환은 두 경로 모두 서버에서 수행한다. SDK 버전을 바꿀 때는 `src/components/auth/kakao-login.ts`의 버전과 SHA-384 무결성 값을 [공식 다운로드](https://developers.kakao.com/docs/ko/javascript/download)와 함께 대조한다.
 
