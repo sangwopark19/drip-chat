@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { bannerHasText } from "@/lib/banner-text";
 import { cn } from "@/lib/utils";
 
 export type BannerData = {
@@ -42,6 +43,7 @@ export function BannerCarousel({ banners }: { banners: BannerData[] }) {
             key={b.id}
             href={b.href}
             className="relative block aspect-[2.2/1] w-full shrink-0 sm:aspect-[3.2/1]"
+            aria-label={bannerHasText(b) ? undefined : `${i + 1}번 배너`}
             aria-hidden={i !== index}
             tabIndex={i === index ? 0 : -1}
           >
@@ -49,18 +51,23 @@ export function BannerCarousel({ banners }: { banners: BannerData[] }) {
               // eslint-disable-next-line @next/next/no-img-element
               <img src={b.imageUrl} alt="" className="absolute inset-0 size-full object-cover" />
             )}
-            <div className="absolute inset-0 bg-gradient-to-r from-black/60 via-black/20 to-transparent" />
-            <div className="absolute inset-y-0 left-0 flex max-w-[75%] flex-col justify-end gap-1.5 p-5 sm:p-8">
-              {b.label && (
-                <span className="w-fit rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-bold tracking-wide text-white backdrop-blur">
-                  {b.label}
-                </span>
-              )}
-              {/* 제목은 홈의 명조(font-serif)로 세운다. 이 글꼴은 홈 화면 바깥 요소가 건다 (lib/fonts.ts) */}
-              <p className="font-serif text-lg font-bold leading-tight tracking-tight text-white sm:text-3xl lg:text-4xl">{b.title}</p>
-              {b.subtitle && <p className="line-clamp-1 text-xs text-white/85 sm:text-sm lg:text-base">{b.subtitle}</p>}
-              {b.tags.length > 0 && <p className="text-[11px] text-white/70 sm:text-xs">{b.tags.join(" ")}</p>}
-            </div>
+            {/* 그림에 글자가 든 배너(라벨, 제목, 부제, 태그가 모두 빈 배너)는 그림만 보여 준다 (lib/banner-text.ts) */}
+            {bannerHasText(b) && (
+              <>
+                <div className="absolute inset-0 bg-gradient-to-r from-black/60 via-black/20 to-transparent" />
+                <div className="absolute inset-y-0 left-0 flex max-w-[75%] flex-col justify-end gap-1.5 p-5 sm:p-8">
+                  {b.label && (
+                    <span className="w-fit rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-bold tracking-wide text-white backdrop-blur">
+                      {b.label}
+                    </span>
+                  )}
+                  {/* 제목은 홈의 명조(font-serif)로 세운다. 이 글꼴은 홈 화면 바깥 요소가 건다 (lib/fonts.ts) */}
+                  <p className="font-serif text-lg font-bold leading-tight tracking-tight text-white sm:text-3xl lg:text-4xl">{b.title}</p>
+                  {b.subtitle && <p className="line-clamp-1 text-xs text-white/85 sm:text-sm lg:text-base">{b.subtitle}</p>}
+                  {b.tags.length > 0 && <p className="text-[11px] text-white/70 sm:text-xs">{b.tags.join(" ")}</p>}
+                </div>
+              </>
+            )}
           </Link>
         ))}
       </div>

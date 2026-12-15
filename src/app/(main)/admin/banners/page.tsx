@@ -75,7 +75,7 @@ async function BannerList() {
                             </div>
                             <div className="flex min-w-0 flex-col">
                               {b.label && <span className="text-[11px] font-semibold text-primary">{b.label}</span>}
-                              <span className="truncate font-medium">{b.title}</span>
+                              <span className="truncate font-medium">{b.title || "(그림만)"}</span>
                               {b.subtitle && <span className="truncate text-xs text-muted-foreground">{b.subtitle}</span>}
                               {b.tags.length > 0 && <span className="truncate text-[11px] text-muted-foreground">{b.tags.map((t) => `#${t}`).join(" ")}</span>}
                             </div>
@@ -129,7 +129,7 @@ async function BannerList() {
                             />
                             <ActionButton
                               action={deleteBanner.bind(null, b.id)}
-                              confirm={{ title: `'${b.title}' 배너를 삭제할까요?`, description: "삭제하면 되돌릴 수 없어요.", confirmLabel: "삭제" }}
+                              confirm={{ title: `'${b.title || "그림만 있는"}' 배너를 삭제할까요?`, description: "삭제하면 되돌릴 수 없어요.", confirmLabel: "삭제" }}
                               destructive
                               variant="ghost"
                               success="배너를 삭제했어요"
