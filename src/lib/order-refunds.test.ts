@@ -293,7 +293,7 @@ test("이전 주문은 일치하는 충전 원장만 연결하며 겹치는 원�
 
 test("토스 원거래의 조회·취소는 paymentKey와 멱등키로 대조한다", async () => {
   const { order, uid } = await paid({ provider: "toss" });
-  process.env.TOSS_SECRET_KEY = "test-fixture";
+  process.env.TOSS_SECRET_KEY = "live_sk_fixture";
   let sent = 0;
   const input = await request(order.id, 1250);
   globalThis.fetch = async (url, init) => {
@@ -332,7 +332,7 @@ test("환불하면 추천 제작자의 팬 유입 플로린을 환불 비율만�
   // 제작자가 보상 일부를 이미 쓰고 교환했다.
   await spendPoints(creator, 400, "image", "사용");
   await spendStars(creator, 200, "exchange", "교환");
-  process.env.TOSS_SECRET_KEY = "test-fixture";
+  process.env.TOSS_SECRET_KEY = "live_sk_fixture";
   let canceled = 0;
   globalThis.fetch = async (_url, init) => {
     if (init?.method === "POST") canceled += JSON.parse(String(init.body)).cancelAmount;
@@ -517,4 +517,36 @@ test("원거래 조회가 안 되면 관리자 직접 확인으로만 환불·�
   await assert.rejects(reconcileOrderRefund(third.id, admin, "manual_release", "미취소"), /보류를 풀 수 없어요/);
   assert.equal((await reconcileOrderRefund(third.id, admin, "check")).status, "completed");
   assert.equal((await orderRefundDetails(order.id))!.order.refundedAmount, 1300);
+});
+
+test("토스 심사 주문은 KPN 운영 중에도 테스트 시크릿으로만 조회하고 부분·전액 환불한다", async (t) => {
+  const { order, uid } = await paid({ provider: "toss_test" });
+  process.env.TOSS_TEST_SECRET_KEY = "test_sk_fixture";
+  process.env.TOSS_SECRET_KEY = "live_sk_legacy_fixture";
+  t.after(() => {
+    delete process.env.TOSS_TEST_SECRET_KEY;
+    delete process.env.TOSS_SECRET_KEY;
+  });
+  let balance = order.amount;
+  const cancellations: number[] = [];
+  globalThis.fetch = async (url, init) => {
+    assert.equal(new Headers(init?.headers).get("authorization"), "Basic " + Buffer.from("test_sk_fixture:").toString("base64"));
+    const cancel = init?.method === "POST";
+    assert.equal(String(url), "https://api.tosspayments.com/v1/payments/test-payment-key" + (cancel ? "/cancel" : ""));
+    if (cancel) {
+      const { cancelAmount } = JSON.parse(String(init?.body));
+      balance -= cancelAmount;
+      cancellations.push(cancelAmount);
+    }
+    return Response.json({
+      orderId: order.id, paymentKey: "test-payment-key", totalAmount: order.amount,
+      balanceAmount: balance, status: balance === 0 ? "CANCELED" : balance === order.amount ? "DONE" : "PARTIAL_CANCELED",
+    });
+  };
+  const half = await request(order.id, 2500);
+  assert.equal((await submitOrderRefund(half, admin)).status, "completed");
+  assert.equal((await submitOrderRefund(half, admin)).status, "completed");
+  assert.equal((await submitOrderRefund(await request(order.id), admin)).status, "completed");
+  assert.deepEqual(cancellations, [2500, 2500]);
+  assert.equal(await getBalance(uid), 0);
 });

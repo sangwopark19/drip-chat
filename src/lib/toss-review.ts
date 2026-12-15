@@ -1,0 +1,35 @@
+import "server-only";
+import { createHash } from "node:crypto";
+
+// 토스에 제출한 계정의 SHA-256(회원 ID + ":" + 소문자 이메일). 재가입·별칭·관리자 권한으로는 일치하지 않는다.
+// 운영 회원 정보나 비밀번호를 소스와 브라우저에 넣지 않는다.
+const REVIEWER = "d7633cd893f6a8771efa525032eff1e4709fd696e4ccb48a437ed95050a12ac1";
+export const TOSS_CHARGE_LIMIT = 50_000; // 한국 시간 하루 충전 합계는 이 값 미만
+export type Buyer = { id: string; email: string; role: string };
+
+export function isTossReviewer(buyer: Buyer | null) {
+  if (!buyer) return false;
+  const local = process.env.NODE_ENV !== "production" && !process.env.VERCEL && process.env.TOSS_LOCAL_REVIEW_HASH;
+  return createHash("sha256").update(buyer.id + ":" + buyer.email.toLowerCase()).digest("hex") === (local || REVIEWER);
+}
+
+/** 일반결제 MID의 API 개별 연동 키만 사용한다. 위젯·라이브 키나 일부만 있는 설정은 닫는다. */
+export function tossReviewConfig() {
+  const clientKey = process.env.TOSS_TEST_CLIENT_KEY?.trim();
+  const secretKey = tossSecret("toss_test");
+  if (!clientKey || !/^test_ck_[A-Za-z0-9_-]+$/.test(clientKey) || !secretKey) return null;
+  return { clientKey, secretKey };
+}
+
+/** 주문 생성 당시의 환경을 따른다. 테스트 주문에 실키를 쓰거나 그 반대로 쓰지 않는다. */
+export function tossSecret(provider: string) {
+  // 새 결제창을 닫아도 승인 조회와 환불에는 원래 시크릿만 있으면 된다.
+  if (provider === "toss_test") {
+    const key = process.env.TOSS_TEST_SECRET_KEY?.trim();
+    return key && /^test_sk_[A-Za-z0-9_-]+$/.test(key) ? key : undefined;
+  }
+  const legacy = process.env.TOSS_SECRET_KEY?.trim();
+  return provider === "toss" && legacy?.startsWith("live_sk_") ? legacy : undefined;
+}
+
+export const isTossOrder = (provider: string) => provider === "toss" || provider === "toss_test";

@@ -17,6 +17,7 @@ import {
   type ClubTierId,
 } from "@/lib/club-tiers";
 import { withJosa } from "@/lib/josa";
+import { countsAsRealPayment, TEST_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { sendMail } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
 import { grantPoints, kstDay, shiftDay } from "@/lib/points";
@@ -25,7 +26,7 @@ import { claimMonthlyRun, getSettings, MONTHLY_RUN_DAYS } from "@/lib/settings";
 
 /*
  * 아른 클럽(정책안 v2.8 2.4~2.7) 지급·심사. 등급표는 lib/club-tiers.ts.
- * - 등급: 최근 90일 실결제액(퍼스트페이 개발계 제외, 모의 결제는 개발 환경만, 환불·취소 주문 제외). 결제하면 바로 오른다(refreshClubTier).
+ * - 등급: 최근 90일 실결제액(토스 심사·퍼스트페이 개발계 제외, 모의 결제는 개발 환경만, 환불·취소 주문 제외). 결제하면 바로 오른다(refreshClubTier).
  * - 월 1회 심사(매월 1일): 기준에 못 미치면 1개월 유예, 다음 심사에서도 못 미치면 한 단계씩 내려간다. 대공은 초청제라 심사하지 않는다.
  * - 보상은 모두 보너스 드립이고 club_rewards key로 한 번만 준다(승급 축하·월간 페이백·생일·웰컴백).
  * - 이벤트: 페이백 위크(E2, 자작 이상 그 기간 결제분 페이백 2배, 결제 1건 보너스 합산 25% 이하), 웰컴백(E6), 기념일(E8).
@@ -35,7 +36,7 @@ const DAY_MS = 86_400_000;
 
 /** 실결제 주문 조건 (lib/payments.ts countsAsRealPayment와 같은 기준) */
 export function realPaidOrder(): SQL {
-  const test = process.env.NODE_ENV === "production" ? ["mock", "firstpay_test"] : ["firstpay_test"];
+  const test = TEST_ORDER_PROVIDERS.filter((p) => !countsAsRealPayment(p));
   return and(eq(orders.status, "paid"), notInArray(orders.provider, test))!;
 }
 

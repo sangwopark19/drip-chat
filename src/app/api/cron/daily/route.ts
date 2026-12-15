@@ -17,6 +17,7 @@ import { expirePointLots, kstDay, shiftDay } from "@/lib/points";
 import { pruneAxReadLog } from "@/lib/ax-export/read";
 import { pruneAnalytics } from "@/lib/analytics/retention";
 import { recoverStaleFirstPayOrders } from "@/lib/payments";
+import { recoverTossOrders } from "@/lib/toss-approval";
 import { pruneRateLimits } from "@/lib/rate-limit";
 import { purgeStorageDeletions } from "@/lib/storage-cleanup";
 import { recoverExpiredSpeech } from "@/lib/chat/speech";
@@ -130,6 +131,10 @@ export async function GET(req: Request) {
     console.error("[cron] 퍼스트페이 멈춘 주문 정리 실패", err);
     return null;
   });
+  const tossRecovered = await recoverTossOrders().catch(() => {
+    console.error("[cron] 토스 승인 확인 실패");
+    return null;
+  });
   // 결제사 삭제가 실패해 남은 자동 충전 카드(삭제·교체·탈퇴)의 빌키를 다시 지운다.
   const billingCardsPurged = await purgeRemovedBillingCards().catch((err: unknown) => {
     console.error("[cron] 자동 충전 카드 정리 실패", err);
@@ -151,5 +156,5 @@ export async function GET(req: Request) {
     return null;
   });
 
-  return Response.json({ ok: true, day: yesterday, expiredUsers, paidExpiry, earnings, gradeChecks, adultReminders, founding, creatorGrants: creatorGrantsResult, club, withdrawals, analytics, firstPayRecovered, billingCardsPurged, speechRefunds, storageFiles, prices });
+  return Response.json({ ok: true, day: yesterday, expiredUsers, paidExpiry, earnings, gradeChecks, adultReminders, founding, creatorGrants: creatorGrantsResult, club, withdrawals, analytics, firstPayRecovered, tossRecovered, billingCardsPurged, speechRefunds, storageFiles, prices });
 }

@@ -19,7 +19,7 @@ export function ProviderBanner({ provider, test = false }: { provider: PaymentPr
     return (
       <p className="flex items-center gap-2 rounded-xl border border-border/70 bg-card px-3.5 py-2.5 text-xs text-muted-foreground">
         <CreditCard className="size-3.5 shrink-0 text-primary" />
-        결제는 토스페이먼츠 결제창에서 안전하게 진행돼요. 카드 정보는 {APP_NAME}에 저장되지 않아요.
+        토스페이먼츠 심사용 테스트 결제예요. 실제 청구되지 않으며 충전한 크라운은 개발용으로 지급돼요.
       </p>
     );
   }
