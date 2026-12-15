@@ -244,19 +244,36 @@ test("동의 대기 중 같은 이메일 계정이 생기면 기존 계정 연�
   assert.equal(linked.name, "이메일가입");
 });
 
-test("Kakao는 이메일·닉네임만 요청하고 검증된 이메일로 가입한다", async () => {
+test("Kakao는 콘솔의 동의 설정을 그대로 쓰고 검증된 이메일로 가입한다", async () => {
   const flow = await begin("kakao");
   assert.equal(flow.url.searchParams.get("client_id"), "test-kakao-client");
   assert.ok(!flow.url.searchParams.has("client_secret"));
   assert.deepEqual(kakaoSettings(flow.url, origin), {
     state: flow.url.searchParams.get("state"), redirectUri: origin + "/api/auth/callback/kakao",
-    scope: "account_email,profile_nickname", throughTalk: true,
+    throughTalk: true,
   });
   const member = await sessionUser(await finish(flow, { provider: "kakao", sub: "101", email: "kakao@example.test", name: "카카오친구" }));
   assert.equal(member.emailVerified, true);
   assert.equal(member.marketingConsent, false);
   assert.equal(member.nightConsent, false);
   assert.equal(member.image, null);
+});
+
+test("카카오 닉네임을 거절해도 신규 가입과 재로그인에 추가 동의가 없다", async () => {
+  const identity: Identity = { provider: "kakao", sub: "110", email: "no-nickname@example.test" };
+  const flow = await begin("kakao", false, { disableRedirect: true });
+  assert.equal(flow.url.searchParams.has("scope"), false);
+  assert.ok(!("scope" in kakaoSettings(flow.url, origin)));
+  const { signup, cookie } = pendingSignup(await finish(flow, identity));
+  const completed = await post("/social-signup/complete", { signup, consents: required }, cookie);
+  assert.ok(completed.ok);
+  const session = await auth.api.getSession({ headers: new Headers({ cookie: cookies(completed) }) });
+  assert.equal(session?.user.name, "아른친구");
+  const again = await begin("kakao", false);
+  assert.equal(again.url.searchParams.has("scope"), false);
+  assert.ok(!("scope" in kakaoSettings(again.url, origin)));
+  const member = await sessionUser(await finish(again, identity));
+  assert.equal(member.id, session.user.id);
 });
 
 test("Kakao SDK는 카카오 인가 주소, 같은 사이트 콜백, state, 동의항목을 확인한다", async () => {
@@ -294,7 +311,7 @@ test("Kakao는 기존 미인증 회원이 직접 연결할 때 같은 인증 이
   assert.equal(errorCode(await finish(await begin("kakao", false), identity)), "account_not_linked");
   assert.equal(errorCode(await finish(await link(), { ...identity, email: "different@example.test" })), "email_does_not_match");
   const flow = await link();
-  assert.equal(kakaoSettings(flow.url, origin).scope, "account_email,profile_nickname");
+  assert.equal(flow.url.searchParams.has("scope"), false);
   assert.equal((await finish(flow, identity)).headers.get("location"), "/store?tab=history");
   const existing = await sessionUser(await finish(await begin("kakao", false, options), identity));
   assert.equal(existing.id, (await signup.json()).user.id);

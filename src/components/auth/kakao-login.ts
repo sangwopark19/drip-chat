@@ -1,6 +1,4 @@
-import { KAKAO_LOGIN_SCOPE } from "@/lib/social-auth-shared";
-
-type KakaoSettings = { redirectUri: string; state: string; scope: string; throughTalk: boolean };
+type KakaoSettings = { redirectUri: string; state: string; throughTalk: boolean };
 type KakaoSdk = {
   init(key: string): void;
   isInitialized(): boolean;
@@ -15,12 +13,11 @@ declare global {
 export function kakaoSettings(url: URL, origin: string): KakaoSettings {
   const state = url.searchParams.get("state");
   const redirectUri = url.searchParams.get("redirect_uri");
-  const scope = url.searchParams.get("scope");
   if (url.origin !== "https://kauth.kakao.com" || url.pathname !== "/oauth/authorize" ||
-      !state || redirectUri !== origin + "/api/auth/callback/kakao" || scope !== KAKAO_LOGIN_SCOPE) {
+      !state || redirectUri !== origin + "/api/auth/callback/kakao" || url.searchParams.has("scope")) {
     throw new Error("카카오 로그인 요청을 확인하지 못했어요.");
   }
-  return { redirectUri, state, scope, throughTalk: true };
+  return { redirectUri, state, throughTalk: true };
 }
 
 // 카카오를 선택한 모바일에서만 불러온다. CDN 장애가 계정 로그인을 막지 않게 대기 시간을 제한한다.
