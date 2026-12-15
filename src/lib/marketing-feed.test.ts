@@ -124,6 +124,7 @@ describe("결제한 날 줄", () => {
     await pay(first, "2026-06-11", 3000);
     const second = await newUser("2026-06-01", "pay");
     await pay(second, "2026-06-09", 1000, { provider: "firstpay_test" });
+    await pay(second, "2026-06-09", 5000, { provider: "toss_test" });
     await pay(second, "2026-06-09", 2000, { status: "canceled" });
     await pay(second, "2026-06-11", 7000);
     await pay(null, "2026-06-11", 4000);

@@ -127,7 +127,7 @@ export async function adminDashboard() {
       .where(and(eq(messages.role, "user"), gte(messages.createdAt, weekStart), notBranchCopy)),
     db
       .select({
-        // 모의 결제·퍼스트페이 개발계(가상 승인)는 매출에서 빼고 따로 보여 준다
+        // 모의 결제·토스 심사·퍼스트페이 개발계(가상 승인)는 매출에서 빼고 따로 보여 준다
         today: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${orders.paidAt} >= ${t}::timestamptz and not ${testOrder}), 0)::bigint`.mapWith(Number),
         week: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where not ${testOrder}), 0)::bigint`.mapWith(Number),
         weekOrders: sql<number>`count(*) filter (where not ${testOrder})::int`,
@@ -435,7 +435,7 @@ export async function adminUserDetail(id: string) {
     db
       .select({ value: count(), amount: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}), 0)::bigint`.mapWith(Number) })
       .from(orders)
-      .where(and(eq(orders.userId, id), eq(orders.status, "paid"))),
+      .where(and(eq(orders.userId, id), eq(orders.status, "paid"), ne(orders.provider, "toss_test"))),
     db
       .select({ value: count() })
       .from(characters)
@@ -1107,7 +1107,7 @@ export async function adminPayouts(status: PayoutStatus, page: number) {
 
 export const ORDER_STATUSES = ["all", "pending", "paid", "partial", "refund_requested", "refund_pending", "failed", "canceled"] as const;
 export type OrderStatusFilter = (typeof ORDER_STATUSES)[number];
-export const ORDER_PROVIDERS = ["all", "firstpay", "firstpay_test", "toss", "mock"] as const;
+export const ORDER_PROVIDERS = ["all", "firstpay", "firstpay_test", "toss", "toss_test", "mock"] as const;
 export type OrderProviderFilter = (typeof ORDER_PROVIDERS)[number];
 
 export async function adminOrders(opts: { q: string; status: OrderStatusFilter; provider: OrderProviderFilter; page: number }) {
@@ -1166,8 +1166,8 @@ export async function adminOrders(opts: { q: string; status: OrderStatusFilter; 
     db
       .select({
         count: sql<number>`count(*)::int`,
-        paidAmount: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${orders.status} = 'paid'), 0)::bigint`.mapWith(Number),
-        paidCount: sql<number>`count(*) filter (where ${orders.status} = 'paid')::int`,
+        paidAmount: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${orders.status} = 'paid' and ${orders.provider} <> 'toss_test'), 0)::bigint`.mapWith(Number),
+        paidCount: sql<number>`count(*) filter (where ${orders.status} = 'paid' and ${orders.provider} <> 'toss_test')::int`,
       })
       .from(orders)
       .leftJoin(user, eq(user.id, orders.userId))

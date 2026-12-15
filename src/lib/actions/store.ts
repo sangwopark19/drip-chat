@@ -1,6 +1,6 @@
 "use server";
 
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { refresh } from "next/cache";
 import { headers } from "next/headers";
 import { z } from "zod";
@@ -24,6 +24,8 @@ import {
 import { getBalance } from "@/lib/points";
 import { HISTORY_FILTERS, listPointHistory } from "@/lib/queries/wallet";
 import { rateLimit } from "@/lib/rate-limit";
+import { abandonTossOrder } from "@/lib/toss-approval";
+import { tossReviewConfig, type Buyer } from "@/lib/toss-review";
 import { getCurrentUser } from "@/lib/session";
 import { AUTO_RECHARGE_THRESHOLDS } from "@/components/store/auto-recharge-options";
 
@@ -60,7 +62,7 @@ export async function purchaseMock(input: { kind: OrderKind; productId: string }
   if (!auth.current) return fail(auth.error);
 
   try {
-    const order = await payMock(auth.current.id, parsed.data.kind, parsed.data.productId);
+    const order = await payMock(auth.current, parsed.data.kind, parsed.data.productId);
     if (order.status !== "paid") return fail("결제를 완료하지 못했어요");
     const balance = await getBalance(auth.current.id);
     refresh();
@@ -78,37 +80,25 @@ export type TossCheckout = {
   orderName: string;
   clientKey: string;
   customerKey: string;
-  customerEmail: string;
-  customerName: string;
 };
-
-/**
- * 토스페이먼츠 결제창용 구매자 키. 공개된 사용자 ID를 그대로 쓰지 않고 시크릿 키로 해시해
- * 추측할 수 없게 만든다. (영문·숫자·-_=.@ 2~50자)
- */
-function tossCustomerKey(userId: string) {
-  const digest = createHash("sha256").update(`${process.env.TOSS_SECRET_KEY ?? ""}:${userId}`).digest("hex");
-  return `cus_${digest.slice(0, 40)}`;
-}
 
 /** 토스페이먼츠: 주문을 먼저 저장하고 결제창에 넘길 값을 돌려준다. 승인은 successUrl에서 서버가 한다. */
 export async function startTossCheckout(input: { kind: OrderKind; productId: string }): Promise<ActionResult<TossCheckout>> {
   const parsed = productSchema.safeParse(input);
   if (!parsed.success || !productExists(parsed.data.kind, parsed.data.productId)) return fail("존재하지 않는 상품입니다");
-  if (paymentProvider() !== "toss") return fail("지금은 카드 결제를 이용할 수 없어요");
   const auth = await buyer();
   if (!auth.current) return fail(auth.error);
 
+  const config = tossReviewConfig();
+  if (!config || paymentProviderFor(auth.current) !== "toss") return fail("지금은 토스 결제를 이용할 수 없어요");
   try {
-    const order = await createOrder(auth.current.id, parsed.data.kind, parsed.data.productId);
+    const order = await createOrder(auth.current, parsed.data.kind, parsed.data.productId, "toss");
     return ok({
       orderId: order.id,
       amount: order.amount,
       orderName: order.orderName,
-      clientKey: process.env.NEXT_PUBLIC_TOSS_CLIENT_KEY ?? "",
-      customerKey: tossCustomerKey(auth.current.id),
-      customerEmail: auth.current.email,
-      customerName: auth.current.name,
+      clientKey: config.clientKey,
+      customerKey: "cus_" + createHmac("sha256", config.secretKey).update(auth.current.id).digest("hex").slice(0, 40),
     });
   } catch (err) {
     if (err instanceof PaymentError) return fail(err.message);
@@ -124,7 +114,7 @@ export async function abandonTossCheckout(input: { orderId: string; code?: strin
   const orderId = z.string().regex(/^ord_[A-Za-z0-9_-]{6,60}$/).safeParse(input.orderId);
   if (!orderId.success) return fail("주문을 찾을 수 없습니다");
   const reason = [input.code, input.message].filter(Boolean).join(": ").slice(0, 300) || "결제 취소";
-  await failOrder(orderId.data, current.id, reason);
+  await abandonTossOrder(current, orderId.data, reason);
   return ok(undefined);
 }
 
@@ -152,7 +142,7 @@ export async function startFirstPayCheckout(input: { kind: OrderKind; productId:
 
   let orderId: string | null = null;
   try {
-    const order = await createOrder(auth.current.id, parsed.data.kind, parsed.data.productId);
+    const order = await createOrder(auth.current, parsed.data.kind, parsed.data.productId, "firstpay");
     orderId = order.id;
     const urls = await requestFirstPayWindow({
       orderId: order.id,
@@ -165,7 +155,7 @@ export async function startFirstPayCheckout(input: { kind: OrderKind; productId:
     });
     return ok({ orderId: order.id, ...urls });
   } catch (err) {
-    if (orderId) await failOrder(orderId, auth.current.id, err instanceof Error ? err.message : "결제창 호출 실패");
+    if (orderId) await failOrder(orderId, auth.current.id, err instanceof Error ? err.message : "결제창 호출 실패", "firstpay");
     if (err instanceof PaymentError || err instanceof FirstPayError) return fail(err.message);
     console.error("[store:firstpay]", err);
     return fail("결제창을 열지 못했어요. 잠시 후 다시 시도해 주세요");
@@ -181,7 +171,7 @@ const autoRechargeSchema = z.object({
 });
 
 /** 자동 충전을 쓸 수 있는 결제사: 퍼스트페이(등록 카드 정기결제)와 모의 결제 */
-function autoRechargeProvider(user: { email: string; role: string }) {
+function autoRechargeProvider(user: Buyer) {
   const provider = paymentProviderFor(user);
   return provider === "firstpay" || provider === "mock" ? provider : null;
 }

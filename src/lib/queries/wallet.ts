@@ -310,6 +310,7 @@ export async function getOrders(userId: string, limit = 30) {
       method: orders.method,
       auto: orders.auto,
       failReason: orders.failReason,
+      confirming: sql<boolean>`${orders.paymentKey} is not null`,
       paidAt: orders.paidAt,
       createdAt: orders.createdAt,
     })
@@ -336,7 +337,7 @@ export async function getOrders(userId: string, limit = 30) {
   const now = Date.now();
   return rows.map((r) => ({
     ...r,
-    stale: r.status === "pending" && now - r.createdAt.getTime() > PENDING_STALE_MS,
+    stale: r.status === "pending" && !(r.provider === "toss_test" && r.confirming) && now - r.createdAt.getTime() > PENDING_STALE_MS,
     refundRequest: latest.get(r.id) ?? null,
   }));
 }

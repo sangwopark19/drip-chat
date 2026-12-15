@@ -111,6 +111,7 @@ export const ORDER_PROVIDER_LABEL: Record<string, string> = {
   firstpay: "KPN 퍼스트페이",
   firstpay_test: "KPN 퍼스트페이(테스트)",
   toss: "토스페이먼츠",
+  toss_test: "토스페이먼츠(심사 테스트)",
   mock: "모의 결제",
 };
 export const ORDER_KIND_LABEL: Record<string, string> = { charge: "충전", pass: "패스" };

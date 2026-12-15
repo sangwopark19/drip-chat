@@ -12,20 +12,30 @@
 | Data API 차단 | 앱은 Supabase Data API(REST·GraphQL)를 쓰지 않고 `postgres` 역할(RLS 우회)로만 접속한다. 그래서 public 테이블 전부에 RLS를 켜고 정책은 두지 않으며, `anon`·`authenticated`·`service_role`의 테이블 권한과 새 객체 자동 권한도 지웠다(`0009_supabase_rls`, 2026-10-29 Supabase 보안 경고 `rls_disabled_in_public`·`sensitive_columns_exposed` 대응). 새 테이블에도 `pgTable(...).enableRLS()`를 붙인다(`src/db/schema.test.ts`와 CI 리허설이 확인). 확인: `supabase db advisors --linked --type security` |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
 | 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily` |
-| 결제 | KPN 퍼스트페이 개발계(카드사 심사용, 2026-10-28~): `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_ENV` 없음 → 관리자와 `FIRSTPAY_TEST_EMAILS` 계정만 KPN 결제창·자동 충전 카드 등록(정기결제 빌키)과 자동 충전(가상 승인, 실제 청구 없음), 나머지는 "결제 준비 중". 개발계 충전 크라운은 개발용으로 들어가 후원·제작자 수익·정산에 쓰이지 않고, 운영자의 유료 크라운 지급과 제작자 현금 정산 신청도 막힌다. 실 MID 발급 후 운영계로 바꾼다(개발계에서 등록한 카드는 가맹점 ID가 달라 쓰지 않으므로 다시 등록) |
+| 결제 | 일반 회원은 KPN 퍼스트페이로 단건 결제와 카드 등록·자동 충전을 사용합니다. 토스에 전달한 심사 계정 한 개만 [토스 일반결제 테스트](#토스페이먼츠-일반결제-심사)를 사용합니다. |
 
 ## Vercel 환경 변수 (Production)
 
 비밀값은 Vercel에만 저장하고 저장소에 넣지 않습니다. `vercel env ls production`으로 목록을 확인할 수 있습니다.
 
-- 비밀: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `VENICE_API_KEY`, `FIRSTPAY_PASS_KEY`(지금은 개발자센터 공개 테스트 값)
-- 일반: `BETTER_AUTH_URL=https://areun.ai`, `BETTER_AUTH_TRUSTED_ORIGINS`(인증을 받을 다른 운영 주소), `DATABASE_POOL_MAX=5`(인스턴스당 연결 수), `DATABASE_IDLE_TIMEOUT`(선택, 쉬는 연결을 닫을 초, 기본 5), `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다), `FIRSTPAY_MX_ID=testcorp`, `FIRSTPAY_TEST_EMAILS`(KPN에 준 심사용 TEST 계정), `NEXT_PUBLIC_COMPANY_NAME`·`_CEO`·`_REG_NO`·`_ADDRESS`(사업자등록증 기준)·`_PHONE`(대표전화)·`_EMAIL`(`support@areun.ai`, 마이페이지 고객센터·정책 문의처로도 쓴다)·`_ECOMMERCE_NO`(통신판매업 신고번호 `2026-서울마포-2775`. 없으면 하단·정책에서 그 칸을 숨긴다)
+- 비밀: `DATABASE_URL`, `BETTER_AUTH_SECRET`, `SUPABASE_SERVICE_ROLE_KEY`, `CRON_SECRET`, `VENICE_API_KEY`, `FIRSTPAY_PASS_KEY`, `TOSS_TEST_SECRET_KEY`(심사 전용)
+- 일반: `BETTER_AUTH_URL=https://areun.ai`, `BETTER_AUTH_TRUSTED_ORIGINS`(인증을 받을 다른 운영 주소), `DATABASE_POOL_MAX=5`(인스턴스당 연결 수), `DATABASE_IDLE_TIMEOUT`(선택, 쉬는 연결을 닫을 초, 기본 5), `STORAGE_DRIVER=supabase`, `SUPABASE_URL`, `SUPABASE_STORAGE_BUCKET=uploads`, `ENABLE_MOCK_PAYMENTS=false`, `VENICE_UTILITY_MODEL=deepseek-v4-flash`(2026-10 출시 때 GLM 5.3 Flash에서 바꿈. 값이 없으면 코드 기본값도 같다), `FIRSTPAY_MX_ID`(KPN 실 MID), `FIRSTPAY_ENV=product`, `FIRSTPAY_TEST_EMAILS`(KPN 개발계에만 적용), `TOSS_TEST_CLIENT_KEY`(심사 전용), `NEXT_PUBLIC_COMPANY_NAME`·`_CEO`·`_REG_NO`·`_ADDRESS`(사업자등록증 기준)·`_PHONE`(대표전화)·`_EMAIL`(`support@areun.ai`, 마이페이지 고객센터·정책 문의처로도 쓴다)·`_ECOMMERCE_NO`(통신판매업 신고번호 `2026-서울마포-2775`. 없으면 하단·정책에서 그 칸을 숨긴다)
 - 성인 인증: `IDENTITY_PROVIDER=nice`, 비밀 `NICE_CLIENT_ID`·`NICE_CLIENT_SECRET`·`IDENTITY_HASH_SECRET`(`openssl rand -base64 32`, 한 번 정하면 바꾸지 않음), 운영은 고정 IP 중계 주소 `NICE_API_URL`(비밀)도. 없으면 이용자 화면의 성인 인증 버튼이 '준비 중'이고 아무도 새로 성인 인증할 수 없습니다. 운영 서버의 나가는 IP를 NICE에 등록하기 전에는 켜지 않습니다. 아래 '성인 인증(휴대폰 본인확인) 켜기' 참고
 - 마케팅 일 집계: 비밀 `MARKETING_FEED_SECRET`(`openssl rand -base64 32`). 사내 마케팅 판(AX)이 `GET /api/marketing/daily?from=&to=`를 `Authorization: Bearer <값>`으로 하루 한 번 부릅니다. 날짜(한국 시간) × 유입 코드(`?ref=<코드>`로 들어와 가입한 계정의 `user.signup_ref`)의 숫자(가입·3일 활성·7일 잔존·첫 결제·결제액·파운딩 선정·첫 작품을 공개한 제작자·둘째 작품을 공개한 제작자·첫 공개 지원금 작품·추천인 등록)만 내고 사람 단위 정보는 내지 않습니다(`src/lib/marketing-feed.ts`). 값이 없으면 닫혀 있습니다(401). 같은 값을 AX 서버의 `AREUN_MKT_SECRET`에, 주소 `https://areun.ai/api/marketing/daily`를 `AREUN_MKT_URL`에 넣습니다
 - 사내 업무 플랫폼(AX) 데이터 읽기: 비밀 `AX_SYNC_SECRET`(`openssl rand -hex 32`, 영문·숫자·`_`·`-` 16~128자). AX 서버가 `POST /api/internal/ax/data`를 `Authorization: Bearer <값>`으로 10분마다 불러 업무 표의 사본을 만듭니다(읽기 전용). 값이 없으면 닫혀 있습니다(401). 0038 적용 후 사용할 수 있습니다. 내보내는 표와 칸은 `src/lib/ax-export/tables.ts`의 허용 목록이 정하고, 대화 본문·프롬프트·메모·결제 키·토큰은 나가지 않습니다. 쿠폰 코드와 계정 식별자는 기본 목록에 포함됩니다. 새 표와 칸은 명시적으로 허용해야 합니다. 개인정보 칸(이름·메일·생일 등)은 `AX_SYNC_PERSONAL=on`일 때만 나갑니다(처리 근거를 확인하기 전에는 넣지 않습니다). 같은 값을 AX 서버의 `AREUN_DATA_SECRET`에, 주소 `https://areun.ai`를 `AREUN_DATA_URL`에 넣습니다. 이어 읽기의 안전 경계가 `pg_stat_activity`를 보므로 DB 접속 역할에 `pg_read_all_stats`가 있어야 합니다(없으면 502 `read_failed`, 로그에 `ax_read_horizon_unavailable`). 접근 기록은 `ax_read_log`에 이름과 줄 수만 남고 2년 뒤 지웁니다
 - 개발자 노트 디스코드 게시: 비밀 `DISCORD_DEV_NOTES_WEBHOOK_URL`. 아른 디스코드 '개발자-노트' 포럼 채널의 웹후크 주소(채널 편집 → 연동 → 웹후크 → 새 웹후크 → 웹후크 URL 복사)를 `pbpaste | vercel env add DISCORD_DEV_NOTES_WEBHOOK_URL production --force --sensitive --yes`로 넣습니다. 주소에 토큰이 들어 있으니 저장소·채팅·로그에 남기지 않습니다. 값이 있으면 `/admin/dev-notes`에서 노트를 처음 공개로 저장할 때 그 포럼에 글을 한 번 올립니다(`src/lib/dev-notes/discord.ts`). 값이 없으면 올리지 않고 저장 뒤 경고만 띄우며, 값을 넣고 다시 배포한 뒤 그 노트를 다시 저장하면 올라갑니다. 마이그레이션 0026 전에 공개된 노트는 올리지 않습니다
-- 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `FIRSTPAY_ENV=product`(실 MID·passKey로 바꿀 때), `NEXT_PUBLIC_TOSS_CLIENT_KEY`·`TOSS_SECRET_KEY`(결제), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_SUPPORT_EMAIL`(고객센터만 다른 주소로 둘 때)
+- 선택(나중에): `RESEND_API_KEY`·`MAIL_FROM`(메일), `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET`, `NEXT_PUBLIC_SUPPORT_EMAIL`(고객센터만 다른 주소로 둘 때)
 - KPN 심사 기간(실 MID 발급 전)에는 개발계 테스트 값(`FIRSTPAY_MX_ID=testcorp`, 개발자센터 공개 passKey, `FIRSTPAY_ENV` 비움)과 `FIRSTPAY_TEST_EMAILS`(심사용 TEST 계정)를 넣으면 그 계정과 관리자만 KPN 결제창을 볼 수 있고 실제로 청구되지 않습니다. 실 MID를 받으면 값을 바꾸고 `FIRSTPAY_ENV=product`로 둡니다. 카드사 심사는 사이트 하단 사업자 정보(상호·대표자·사업자등록번호·주소·유선 대표전화)도 확인하므로 `NEXT_PUBLIC_COMPANY_*`를 함께 채웁니다(빌드 때 들어가므로 다시 배포). 하단에는 전자상거래법이 요구하는 호스팅서비스 제공자 상호(시행령 제11조의4, `company.ts` 상수 `Vercel Inc.`)도 함께 나옵니다. 공정위 사업자정보 공개페이지 링크(시행규칙 제7조 제2항)는 대표자 개인 정보가 보여 2026-11-02에 뺐습니다.
+
+### 토스페이먼츠 일반결제 심사
+
+1. 기존 KPN 운영 설정은 유지합니다. 토스 개발자센터의 **테스트** 탭에서 기본 결제 MID `areunzwr5n`의 **API 개별 연동 키**를 선택합니다. 서버에 `TOSS_TEST_CLIENT_KEY`와 `TOSS_TEST_SECRET_KEY`를 한 쌍으로 설정합니다. 주문서형 키, 외화 상점 키, 라이브 키를 섞지 않습니다. 시크릿은 민감한 환경 변수로 등록하고 코드나 로그에 남기지 않습니다.
+2. 서버가 심사 계정의 회원 ID와 소문자 이메일을 함께 대조합니다. 운영 계정의 해시만 `src/lib/toss-review.ts`에 두었습니다. 관리자나 같은 이메일로 재가입한 다른 회원에게는 심사 경로가 열리지 않습니다. 키가 없거나 형식이 잘못되면 심사 회원의 결제는 닫힙니다. KPN으로 넘어가지 않습니다.
+3. 반영 후 일반 회원의 상점에서 KPN과 카드 등록이 유지되는지, 심사 회원에게만 테스트 안내와 토스 일반결제 창이 열리는지 확인합니다. 심사 회원은 크라운 충전(하루 5만 원 미만, 한국 시간)과 메모리+ 이용권만 테스트합니다. 빌링과 외화 결제는 대상에서 제외합니다. 관리자 → 설정은 키 형식만 확인합니다. 실제 서비스 개통 여부는 상점관리자 → 이용정보에서 확인합니다.
+4. 승인 응답이 불분명하면 같은 주문의 결제 내역 → 승인 결과 확인으로 조회합니다. 지급 전 중단된 주문은 매일 09시 작업에서도 5분 이상 지난 건을 최대 10건 확인합니다. 조회 결과가 맞지 않으면 대기로 남습니다. 이 경우 관리자 주문에서 `토스페이먼츠(심사 테스트)`와 결제 대기를 선택해 토스 개발자센터의 **테스트 결제내역**과 대조합니다. 재결제나 수동 지급을 먼저 하지 않습니다.
+5. 심사 경로를 닫을 때는 클라이언트 키만 제거하고 미확인 승인·환불을 정리할 때까지 테스트 시크릿을 유지합니다. 기존 `toss` 주문의 조회·환불은 별도 실키 `TOSS_SECRET_KEY`를 사용합니다. 일반 회원의 실결제 전환은 이 기능에 없습니다.
+
+로컬 브라우저 검증은 격리 DB에 가상 회원을 만든 뒤 `TOSS_LOCAL_REVIEW_HASH`에 `회원ID:소문자이메일`의 UTF-8 SHA-256 소문자 16진수 값을 넣습니다. 프로덕션 빌드와 Vercel에서는 이 값을 무시합니다. 테스트 키 없이 실행하는 자동 검사는 `pnpm exec tsx --conditions=react-server --test src/lib/toss-approval.test.ts src/lib/order-refunds.test.ts`입니다.
 
 값을 바꾼 뒤에는 다시 배포해야 반영됩니다([배포 절차](#배포-절차)의 '환경 변수를 바꾼 뒤').
 

@@ -2,7 +2,8 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { won } from "@/components/store/format";
 import { PaymentResult, PaymentResultSkeleton, ResultRows } from "@/components/store/payment-result";
-import { failOrder } from "@/lib/payments";
+import { redirect } from "next/navigation";
+import { abandonTossOrder } from "@/lib/toss-approval";
 import { getOrder } from "@/lib/queries/wallet";
 import { requireUser } from "@/lib/session";
 
@@ -47,10 +48,14 @@ async function FailContent({ searchParams }: { searchParams: PageProps<"/store/p
   const orderId = pick(sp.orderId).slice(0, 80);
   const me = await requireUser("/store");
 
-  const order = orderId ? await getOrder(me.id, orderId) : null;
+  let order = orderId ? await getOrder(me.id, orderId) : null;
   // 퍼스트페이 주문은 returnUrl에서 이미 정리했고, 대기 중이면 승인이 진행 중일 수 있어 여기서 바꾸지 않는다.
-  if (order?.status === "pending" && order.provider === "toss") {
-    await failOrder(order.id, me.id, [code, message].filter(Boolean).join(": ") || "결제 실패");
+  if (order?.provider === "toss_test") {
+    if (order.status === "pending" && !order.paymentKey) {
+      await abandonTossOrder(me, order.id, [code, message].filter(Boolean).join(": ") || "결제 실패");
+      order = await getOrder(me.id, order.id);
+    }
+    if (order?.paymentKey) redirect("/store/payment/success?orderId=" + encodeURIComponent(order.id));
   }
 
   const known = KNOWN_CODES[code];

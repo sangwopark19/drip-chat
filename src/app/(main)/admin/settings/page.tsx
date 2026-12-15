@@ -12,6 +12,7 @@ import { mailEnabled } from "@/lib/mail";
 import { firstPayTestMode, paymentProvider } from "@/lib/payments";
 import { kstDay, shiftDay } from "@/lib/points";
 import { adminImageModels, adminSettingHistory } from "@/lib/queries/admin";
+import { tossReviewConfig } from "@/lib/toss-review";
 import { requireAdmin } from "@/lib/session";
 import { getAllSettings } from "@/lib/settings";
 
@@ -20,7 +21,6 @@ export const metadata: Metadata = { title: "운영 설정" };
 const PAYMENT_HINT: Record<string, string> = {
   firstpay: "KPN 퍼스트페이 운영계 실결제",
   firstpay_test: "KPN 개발계라 가상 승인이에요. 운영에서는 관리자와 FIRSTPAY_TEST_EMAILS 계정만 결제해요",
-  toss: "토스페이먼츠 실결제",
   mock: "실제 결제 없이 바로 지급돼요",
   none: "충전·패스 구매를 할 수 없어요",
 };
@@ -46,6 +46,7 @@ async function Settings() {
   ]);
   const provider = paymentProvider();
   const firstPayTest = provider === "firstpay" && firstPayTestMode();
+  const reviewEnabled = Boolean(tossReviewConfig());
   const mock = isMockMode();
   const mail = mailEnabled();
 
@@ -68,10 +69,16 @@ async function Settings() {
       <AdminSection title="연동 상태" description="환경 변수로 정해지는 값이에요. 바꾸려면 서버 설정을 고친 뒤 다시 배포하세요.">
         <Panel className="grid gap-3 sm:grid-cols-3">
           <Status
-            label="결제"
+            label="기본 결제"
             value={provider === "none" ? "꺼짐" : (ORDER_PROVIDER_LABEL[firstPayTest ? "firstpay_test" : provider] ?? provider)}
             tone={provider === "none" ? "danger" : provider === "mock" || firstPayTest ? "warn" : "success"}
             hint={PAYMENT_HINT[firstPayTest ? "firstpay_test" : provider]}
+          />
+          <Status
+            label="토스페이먼츠 심사"
+            value={reviewEnabled ? "테스트 키 설정됨" : "꺼짐"}
+            tone={reviewEnabled ? "success" : "warn"}
+            hint="지정한 한 계정에서만 테스트 결제창을 열어요. 결제사 승인 여부는 별도로 확인해 주세요."
           />
           <Status
             label="AI 응답"

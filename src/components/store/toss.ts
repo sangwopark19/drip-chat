@@ -1,3 +1,5 @@
+import type { TossCheckout } from "@/lib/actions/store";
+
 /*
  * 토스페이먼츠 결제창 SDK(v2 standard) 로더. 클라이언트에서만 호출한다.
  * https://docs.tosspayments.com/guides/v2/payment-window/integration
@@ -12,8 +14,6 @@ type TossPaymentRequest = {
   orderName: string;
   successUrl: string;
   failUrl: string;
-  customerEmail?: string;
-  customerName?: string;
   card?: { flowMode?: "DEFAULT" | "DIRECT"; useEscrow?: boolean; useCardPoint?: boolean; useAppCardOnly?: boolean };
 };
 
@@ -49,18 +49,8 @@ export function loadTossPayments(): Promise<TossPaymentsFactory> {
   return loading;
 }
 
-export type TossCheckoutInput = {
-  orderId: string;
-  amount: number;
-  orderName: string;
-  clientKey: string;
-  customerKey: string;
-  customerEmail: string;
-  customerName: string;
-};
-
 /** 결제창을 연다. 성공·실패 시 결제창이 successUrl/failUrl로 이동시킨다. 창을 닫으면 오류(code)로 끝난다. */
-export async function openTossPayment(input: TossCheckoutInput) {
+export async function openTossPayment(input: TossCheckout) {
   const TossPayments = await loadTossPayments();
   const payment = TossPayments(input.clientKey).payment({ customerKey: input.customerKey });
   const origin = window.location.origin;
@@ -71,8 +61,6 @@ export async function openTossPayment(input: TossCheckoutInput) {
     orderName: input.orderName,
     successUrl: `${origin}/store/payment/success`,
     failUrl: `${origin}/store/payment/fail`,
-    customerEmail: input.customerEmail || undefined,
-    customerName: input.customerName || undefined,
     card: { flowMode: "DEFAULT", useEscrow: false, useCardPoint: false, useAppCardOnly: false },
   });
 }

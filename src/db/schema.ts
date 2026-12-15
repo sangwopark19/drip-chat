@@ -1299,7 +1299,7 @@ export const referrals = pgTable(
   (t) => [index("referrals_referrer_idx").on(t.referrerId)],
 ).enableRLS();
 
-/** 결제 주문 (충전·패스). provider: firstpay | firstpay_test | toss | mock */
+/** 결제 주문 (충전·패스). provider: firstpay | firstpay_test | toss | toss_test | mock */
 export const orders = pgTable(
   "orders",
   {

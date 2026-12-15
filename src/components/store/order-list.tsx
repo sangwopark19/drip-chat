@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { companyEmail } from "@/components/legal/company";
 import type { getOrders } from "@/lib/queries/wallet";
@@ -26,7 +27,7 @@ export function OrderList({ items }: { items: OrderRow[] }) {
       {items.map((o) => {
         // 결제창을 닫고 떠난 주문은 오래 대기 상태로 남는다.
         const status = o.stale ? { label: "미완료", className: "bg-muted text-muted-foreground" } : (STATUS[o.status === "paid" && o.refundedAmount > 0 ? "partial" : o.status] ?? STATUS.pending);
-        const method = o.provider === "mock" ? "모의 결제" : (o.method ?? "카드");
+        const method = o.provider === "toss_test" ? "토스 테스트 결제" : o.provider === "mock" ? "모의 결제" : (o.method ?? "카드");
         // 환불 신청: 결제가 끝났고 돌려받을 금액이 남은 주문에서만 받는다. 신청해 둔 주문은 접수 상태와 처리 기한을 보여 준다.
         const refundable = o.status === "paid" && o.amount > o.refundedAmount;
         const request = o.refundRequest;
@@ -59,6 +60,9 @@ export function OrderList({ items }: { items: OrderRow[] }) {
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
               <span className="text-sm font-semibold tabular-nums">{won(o.amount)}</span>
+              {o.status === "pending" && o.provider === "toss_test" && o.confirming && (
+                <Link prefetch={false} className="text-xs text-primary underline" href={"/store/payment/success?orderId=" + encodeURIComponent(o.id)}>승인 결과 확인</Link>
+              )}
               {requested ? (
                 <CancelRefundRequestButton id={requested.id} />
               ) : (

@@ -8,6 +8,7 @@ import { imageTierPrices } from "@/lib/images";
 import { withJosa } from "@/lib/josa";
 import { firstPayTestMode, paymentProviderFor } from "@/lib/payments";
 import { getAutoRecharge, getBillingCardSummary } from "@/lib/queries/wallet";
+import { TOSS_CHARGE_LIMIT } from "@/lib/toss-review";
 import { getCurrentUser } from "@/lib/session";
 import { kstDay } from "@/lib/points";
 import { getSetting } from "@/lib/settings";
@@ -36,11 +37,13 @@ export async function ChargeTab({ userId }: { userId: string }) {
   ]);
   // 약관 시행일 전에 충전하면 시행일부터 유효기간을 세므로(부칙), 지금 충전하는 분의 유효기간을 날짜에 맞게 보여 준다.
   const validity = paidPointValidity(kstDay());
-  const best = CHARGE_PRODUCTS.reduce((a, b) => (b.bonus / b.amount > a.bonus / a.amount ? b : a));
+  const products = CHARGE_PRODUCTS.filter((p) => provider !== "toss" || p.price < TOSS_CHARGE_LIMIT);
+  const best = products.reduce((a, b) => (b.bonus / b.amount > a.bonus / a.amount ? b : a));
 
   return (
     <div className="flex flex-col gap-5">
       <ProviderBanner provider={provider} test={firstPayTestMode()} />
+      {provider === "toss" && <p className="text-xs text-muted-foreground">하루 충전 한도는 한국 시간 기준 5만 원 미만이에요. 자동 충전은 지원하지 않아요.</p>}
       {gift && <ChargeGiftBanner gift={gift} />}
 
       {/* 상품은 한 줄에 하나: 왼쪽에 받는 크라운 총량(충전 + 보너스), 오른쪽에 결제 금액 버튼. 누르면 결제 확인 창이 뜬다. */}
@@ -54,7 +57,7 @@ export async function ChargeTab({ userId }: { userId: string }) {
           </p>
         </div>
         <ul className="flex flex-col gap-2.5">
-          {CHARGE_PRODUCTS.map((p) => {
+          {products.map((p) => {
             // 충전 2배 쿠폰을 등록했으면 상품 보너스 대신 선물을 보여 준다(lib/coupon-gifts.ts).
             const present = gift ? chargeGiftAmount(gift, p.amount) : 0;
             const isBest = !gift && p.id === best.id && p.bonus > 0;
@@ -125,29 +128,31 @@ export async function ChargeTab({ userId }: { userId: string }) {
 
       <PaidValidity userId={userId} />
 
-      <StoreSection
-        id="auto-recharge"
-        title="자동 충전"
-        description={`잔액이 기준보다 적어지면 고른 상품을 자동으로 충전해요. 대화 중에 ${POINT_NAME}이 떨어져 흐름이 끊기지 않아요.`}
-      >
-        <AutoRechargeForm
-          // 카드 삭제(자동 충전도 꺼짐)·등록처럼 서버 값이 바뀌면 입력 상태를 서버 값으로 다시 시작한다.
-          key={[card?.registeredAt.getTime() ?? "none", autoRecharge?.enabled, autoRecharge?.threshold, autoRecharge?.productId].join(":")}
-          provider={provider}
-          card={card}
-          initial={
-            autoRecharge
-              ? {
-                  enabled: autoRecharge.enabled,
-                  threshold: autoRecharge.threshold,
-                  productId: autoRecharge.productId,
-                  failCount: autoRecharge.failCount,
-                  lastChargedAt: autoRecharge.lastChargedAt,
-                }
-              : null
-          }
-        />
-      </StoreSection>
+      {provider !== "toss" && (
+        <StoreSection
+          id="auto-recharge"
+          title="자동 충전"
+          description={`잔액이 기준보다 적어지면 고른 상품을 자동으로 충전해요. 대화 중에 ${POINT_NAME}이 떨어져 흐름이 끊기지 않아요.`}
+        >
+          <AutoRechargeForm
+            // 카드 삭제(자동 충전도 꺼짐)·등록처럼 서버 값이 바뀌면 입력 상태를 서버 값으로 다시 시작한다.
+            key={[card?.registeredAt.getTime() ?? "none", autoRecharge?.enabled, autoRecharge?.threshold, autoRecharge?.productId].join(":")}
+            provider={provider}
+            card={card}
+            initial={
+              autoRecharge
+                ? {
+                    enabled: autoRecharge.enabled,
+                    threshold: autoRecharge.threshold,
+                    productId: autoRecharge.productId,
+                    failCount: autoRecharge.failCount,
+                    lastChargedAt: autoRecharge.lastChargedAt,
+                  }
+                : null
+            }
+          />
+        </StoreSection>
+      )}
 
       <CostGuide models={models} imagePrices={imagePrices} sceneEditCost={editModels.length ? editCost : null} />
     </div>
