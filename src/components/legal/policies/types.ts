@@ -28,6 +28,9 @@ export const POLICY_EFFECTIVE_DATE = "2026-11-03";
  */
 export const OVERHAUL_EFFECTIVE_DATE = "2026-12-07";
 
+/** 외부 홍보 개정안의 예정일. 배포 전에 공지와 제작자 개별 통지를 모두 마친 날부터 60일 이상인지 확인한다. */
+export const PROMOTION_EFFECTIVE_DATE = "2027-02-15";
+
 /** "2026년 11월 3일" (시간대와 무관하게 문자열에서 바로 만든다) */
 export function effectiveDateLabel(date = POLICY_EFFECTIVE_DATE) {
   const [y, m, d] = date.split("-").map(Number);
