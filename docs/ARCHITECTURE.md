@@ -8,7 +8,7 @@ AI 캐릭터 롤플레이 채팅 서비스. 배포·운영 절차는 [DEPLOYMENT
 | --- | --- | --- |
 | 프레임워크 | Next.js 16 App Router (`cacheComponents`, Turbopack) | 문서: `node_modules/next/dist/docs/` |
 | UI | Tailwind CSS v4 + shadcn/ui(Radix) + lucide-react | 기기 설정·라이트·다크, 브라우저에 선택 저장, 브랜드 그라디언트 `bg-brand`/`text-brand` |
-| DB | Drizzle ORM, Postgres 방언 | 로컬: PGlite(`.data/pglite`), 운영: `DATABASE_URL`(Supabase Transaction pooler, postgres.js). 풀러가 겹쳐 보낸 쿼리 응답을 잃으므로 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`). 쉬는 연결은 5초 뒤 닫고, Vercel에서는 연결을 돌려줄 때 그 시간만큼 요청을 붙잡아 실제로 닫히게 한다(`src/db/idle-keeper.ts`) |
+| DB | Drizzle ORM, Postgres 방언 | 로컬은 PGlite(`.data/pglite`), `DATABASE_URL`이 있으면 `pg.Pool`을 쓴다. Supavisor 트랜잭션 모드에서는 쿼리 파이프라이닝과 이름 있는 prepared statement를 사용하지 않는다. 연결 대기·쿼리 응답 제한과 반납은 `src/db/postgres.ts`, 유휴 연결 정리는 Vercel `attachDatabasePool`이 맡는다. [장애 대응](./DEPLOYMENT.md#db-연결과-시간-초과) |
 | 인증 | Better Auth (이메일/비밀번호, 선택적 Google) | 비밀번호 재설정·이메일 인증 메일, 회원 탈퇴(30일 탈퇴 대기·철회, 7일 재가입 제한) |
 | LLM | Vercel AI SDK v7 + `@ai-sdk/openai-compatible` → Venice.ai | 키가 없으면 Mock 모델 |
 | 이미지·음성 | Venice `/image/generate`, `/audio/speech` (`lib/ai/venice-media.ts`) | 키가 없으면 모의 이미지(SVG), 음성은 비활성 |
@@ -69,6 +69,7 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 
 - **Cache Components**: 요청 데이터(`cookies()`, `headers()`, DB 조회)를 읽는 async 컴포넌트는 반드시 `<Suspense>` 안에서 렌더한다. 페이지는 동기 컴포넌트로 두고 `params`/`searchParams` Promise를 Suspense 안의 async 컴포넌트로 넘긴다. DB 조회에 `"use cache"`는 쓰지 않는다(빌드 시 DB 접근 방지).
 - **요청 시점 실행**: PGlite·postgres 조회와 `Date.now()`는 프리렌더 중 실행되면 안 된다. `lib/queries/*`, `lib/ai/models.ts`의 조회 함수와 `getCurrentUser()`는 시작부에서 `await connection()`을 호출한다. 컴포넌트에서 `db`를 직접 읽을 때는 그 전에 `getCurrentUser()`/`requireUser()`를 먼저 await 하거나 `await connection()`을 호출한다.
+- **태그 탐색**에서는 `discoverSettings`가 요청 안에서만 노출 설정과 고정 태그 조회를 공유한다. 대표·인기 태그는 차단과 공개 조건을 따로 적용해 한 SQL로 조회한다. 고른 태그가 있으면 이어서 작품 목록을 조회하며 다른 회원과 결과를 공유하지 않는다.
 - **URL 훅**: 레이아웃 등 Suspense 밖에서 `usePathname()`/`useSearchParams()`를 쓰지 않는다. 필요하면 `SidebarNav`처럼 Suspense로 감싸고 활성 표시 없는 fallback을 둔다.
 - **세션**: `getCurrentUser()`(요청당 1회 캐시) / `requireUser(path)` / `requireAdmin()`. 포인트 등 최신값은 DB에서 읽는다. 이용 정지는 `isSuspended(user)`로 확인한다.
 - **서버 액션**: `src/lib/actions/*.ts` 또는 라우트 옆 `actions.ts`, 첫 줄 `"use server"`. 입력은 zod로 검증, 반환은 `ActionResult`(`ok()`/`fail()`). 권한은 액션 안에서 다시 확인한다. 화면 갱신은 `refresh()`(`next/cache`). 응답과 무관한 후속 처리(알림·배지·기억 갱신)는 `after()`(`next/server`).
@@ -361,6 +362,7 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 - 켜짐·꺼짐: 2026-12-11부터 방문 분석은 기본으로 켜져 있고 쿠키 배너는 없다(처리 근거는 개인정보처리방침의 정당한 이익). 브라우저 저장소 `drip.cookieConsent`가 '필수만 허용'(`essential`)인 브라우저만 끈 것으로 보고(`isAnalyticsAllowed`), 그 전에 배너에서 '필수만 허용'을 고른 브라우저도 꺼진 채로 둔다. 켜져 있으면 브라우저 저장소에 방문자 ID(`drip.analytics.visitor`)와 30분 세션(`drip.analytics.session`)을 두고 페이지 조회·체류 시간·스크롤 깊이·클릭(좌표·CSS 경로·버튼/링크 이름·이동 주소)·이름 있는 이벤트를 보낸다. 꺼져 있으면 아무것도 저장하지 않고 탭 메모리 ID로 페이지 조회·체류 시간만 보낸다. 같은 탭에서 다시 켜면 그 임시 세션을 이어 쓰고(서버가 방문자 ID를 채움), 끄면 저장한 ID를 지운다. 끄는 곳은 설정 > 방문 분석(`/settings/analytics`, 로그인 없이 열림)과 쿠키 정책 페이지 아래이고 둘 다 `AnalyticsSettings` 스위치다. 값은 브라우저마다 따로라 회원 계정 전체에 적용되지 않는다. 브라우저 저장소를 쓸 수 없으면 끈 선택을 새로고침 뒤까지 지킬 수 없으므로 처음부터 끈 것으로 보고, 그 탭에서 스위치로 켠 동안만 켠다(스위치가 `CONSENT_CHANGE_EVENT`의 `detail`로 저장값을 넘기고 `isAnalyticsAllowed(raw, canUseLocalStorage())`로 판단). 수집 묶음의 `c`와 `analytics_sessions.consent`는 이 켜짐 여부다(2026-12-11 전 행은 '모두 허용' 동의).
 - 클릭은 사람이 마우스·터치로 누른 것만(`isTrusted`, `detail > 0`) 남긴다. 드롭다운 메뉴는 pointerdown에서 열리며 body의 포인터 입력을 막아 click 대상이 `html`로 잡히므로, 같은 자리의 앞선 pointerdown 요소를 대상으로 쓴다. 입력창·편집 영역·`data-track-mask` 안의 글자는 읽지 않고, 대화 화면(`/chat`, `/chats`)에서는 대화에서 나온 글자가 섞이지 않게 코드에 고정된 `aria-label`만 쓴다(`clickLabel`). `data-track="이름"`을 붙인 요소를 누르면 이름 있는 이벤트로도 센다. 코드에서는 `trackEvent(name, props)`(`lib/analytics/track.ts`, 가입·로그인과 인증 단계의 고정 이름)를 부른다.
 - 서버(`lib/analytics/collect.ts`): 같은 출처만 받고, 봇(Next `isBot` + 추가 패턴, UA에 'bot'이 없는 GoogleOther 등 구글 수집기 포함)·관리자 경로를 버리고, IP당 분당 600묶음으로 제한한다. 항목을 하나씩 검사해 잘못된 항목만 버린다. 동의한 묶음은 로그인 세션을 읽어 `user_id`를 잇는다(회원 삭제 시 cascade). 쿼리는 화면 구분 값(`q`·`tab`·`page` 등)만 남기고, 이전 페이지 주소는 외부 사이트만 쿼리 없이 남긴다. 기기·브라우저는 Next `userAgent` 파서에 국내 인앱 브라우저(카카오톡·인스타그램·X·네이버) 이름을 더하고, 지역은 Vercel 위치 헤더(`x-vercel-ip-country`·`-country-region`·`-city`)를 쓴다.
+- 수집 본문 수신이 10초를 넘기면 읽기를 취소하고 408을 반환한다. 유효한 묶음은 요청 제한·회원 확인 후 세션 집계, 이벤트, 체류 기록을 같은 트랜잭션에서 저장한다. 체류 기록은 페이지별 최댓값으로 모아 한 번에 갱신한다. 저장 오류는 500을 반환하며 서버에서 자동 재시도하지 않는다.
 - 보관: 일일 cron이 이벤트 180일, 세션 1년(마지막 방문 기준)이 지나면 지운다(`lib/analytics/retention.ts`, 기간은 `retention-days.ts`를 개인정보처리방침·쿠키 정책도 읽는다).
 - 히트맵: 고른 페이지를 `?__heatmap=1`로 iframe에 띄운다(`next.config.ts`가 이 쿼리일 때만 같은 출처 프레임 허용). 클릭마다 남긴 CSS 경로로 지금 화면의 같은 요소를 찾아 그 안의 같은 위치에 찍고, 못 찾으면 문서 좌표를 화면 너비 비율로 보정한다. 미리보기 안의 대화상자·알림은 숨긴다. 조회당 클릭은 페이지 조회에 함께 남긴 화면 너비로 같은 기기 구간끼리 계산한다.
 

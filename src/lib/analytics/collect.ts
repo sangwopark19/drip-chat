@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { analyticsEvents, analyticsSessions } from "@/db/schema";
@@ -142,51 +142,6 @@ export async function collect(req: Request, raw: string): Promise<CollectResult>
   const landing = items.find((e) => e.k === "pv");
   const landingPath = batch.m.l || (landing?.k === "pv" ? landing.p : "/");
 
-  const [own] = await db
-    .insert(analyticsSessions)
-    .values({
-      id: batch.s,
-      visitorId: consent ? batch.v : null,
-      userId,
-      consent,
-      landingPath: sanitizePath(landingPath),
-      referrer: ref.referrer,
-      referrerHost: ref.host,
-      utmSource: utm("utm_source"),
-      utmMedium: utm("utm_medium"),
-      utmCampaign: utm("utm_campaign"),
-      utmTerm: utm("utm_term"),
-      utmContent: utm("utm_content"),
-      device: agent.device,
-      browser: agent.browser,
-      os: agent.os,
-      screenWidth: batch.m.sw ?? null,
-      screenHeight: batch.m.sh ?? null,
-      language: batch.m.lang,
-      timezone: batch.m.tz,
-      country: header(req, "x-vercel-ip-country"),
-      region: header(req, "x-vercel-ip-country-region"),
-      city: header(req, "x-vercel-ip-city"),
-      pageviews,
-      events: others,
-    })
-    .onConflictDoUpdate({
-      target: analyticsSessions.id,
-      set: {
-        lastSeenAt: sql`now()`,
-        pageviews: sql`${analyticsSessions.pageviews} + ${pageviews}`,
-        events: sql`${analyticsSessions.events} + ${others}`,
-        // 동의 전 임시 세션을 동의 뒤에 이어 쓰면 방문자 ID·동의를 채운다. 로그인하면 회원을 잇는다.
-        visitorId: sql`coalesce(${analyticsSessions.visitorId}, excluded.visitor_id)`,
-        consent: sql`${analyticsSessions.consent} or excluded.consent`,
-        userId: sql`coalesce(excluded.user_id, ${analyticsSessions.userId})`,
-      },
-      // 다른 방문자의 세션 ID로는 이어 쓸 수 없다.
-      setWhere: sql`${analyticsSessions.visitorId} is null or ${analyticsSessions.visitorId} = excluded.visitor_id`,
-    })
-    .returning({ id: analyticsSessions.id });
-  if (!own) return { status: 409, stored: 0 };
-
   const now = Date.now();
   const rows: (typeof analyticsEvents.$inferInsert)[] = [];
   for (const e of items) {
@@ -207,18 +162,70 @@ export async function collect(req: Request, raw: string): Promise<CollectResult>
       rows.push({ id: e.i, sessionId: batch.s, type: "event", name: e.n, path: sanitizePath(e.p), props: e.pr, createdAt: eventTime(e.ts, now) });
     }
   }
-  if (rows.length) await db.insert(analyticsEvents).values(rows).onConflictDoNothing();
 
-  // 페이지를 나갈 때 보낸 체류 시간·스크롤 깊이 (여러 번 와도 큰 값만 남긴다)
-  for (const e of items) {
-    if (e.k !== "end") continue;
-    await db
-      .update(analyticsEvents)
-      .set({
-        durationMs: sql`greatest(coalesce(${analyticsEvents.durationMs}, 0), ${e.d})`,
-        scrollDepth: sql`greatest(coalesce(${analyticsEvents.scrollDepth}, 0), ${e.sd})`,
+  // 여러 번 온 체류 기록은 항목별 최대치를 반영한다. 항목 수에 따라 연결을 반복해서 빌리지 않는다.
+  const leaves = items.filter(e => e.k === "end").map(e => sql`(${e.i}::text, ${e.d}::int, ${e.sd}::int)`);
+  // 요청 제한과 회원 확인은 앞에서 끝낸다. 세션 집계와 상세 기록은 전부 함께 반영한다.
+  return db.transaction(async (tx) => {
+    const [own] = await tx
+      .insert(analyticsSessions)
+      .values({
+        id: batch.s,
+        visitorId: consent ? batch.v : null,
+        userId,
+        consent,
+        landingPath: sanitizePath(landingPath),
+        referrer: ref.referrer,
+        referrerHost: ref.host,
+        utmSource: utm("utm_source"),
+        utmMedium: utm("utm_medium"),
+        utmCampaign: utm("utm_campaign"),
+        utmTerm: utm("utm_term"),
+        utmContent: utm("utm_content"),
+        device: agent.device,
+        browser: agent.browser,
+        os: agent.os,
+        screenWidth: batch.m.sw ?? null,
+        screenHeight: batch.m.sh ?? null,
+        language: batch.m.lang,
+        timezone: batch.m.tz,
+        country: header(req, "x-vercel-ip-country"),
+        region: header(req, "x-vercel-ip-country-region"),
+        city: header(req, "x-vercel-ip-city"),
+        pageviews,
+        events: others,
       })
-      .where(and(eq(analyticsEvents.id, e.i), eq(analyticsEvents.sessionId, batch.s), eq(analyticsEvents.type, "pageview")));
-  }
-  return { status: 204, stored: rows.length };
+      .onConflictDoUpdate({
+        target: analyticsSessions.id,
+        set: {
+          lastSeenAt: sql`now()`,
+          pageviews: sql`${analyticsSessions.pageviews} + ${pageviews}`,
+          events: sql`${analyticsSessions.events} + ${others}`,
+          // 동의 전 임시 세션을 동의 뒤에 이어 쓰면 방문자 ID·동의를 채운다. 로그인하면 회원을 잇는다.
+          visitorId: sql`coalesce(${analyticsSessions.visitorId}, excluded.visitor_id)`,
+          consent: sql`${analyticsSessions.consent} or excluded.consent`,
+          userId: sql`coalesce(excluded.user_id, ${analyticsSessions.userId})`,
+        },
+        // 다른 방문자의 세션 ID로는 이어 쓸 수 없다.
+        setWhere: sql`${analyticsSessions.visitorId} is null or ${analyticsSessions.visitorId} = excluded.visitor_id`,
+      })
+      .returning({ id: analyticsSessions.id });
+    if (!own) return { status: 409, stored: 0 };
+
+    if (rows.length) await tx.insert(analyticsEvents).values(rows).onConflictDoNothing();
+    if (leaves.length) {
+      await tx.execute(sql`
+        update ${analyticsEvents} as e
+        set duration_ms = greatest(coalesce(e.duration_ms, 0), v.duration),
+            scroll_depth = greatest(coalesce(e.scroll_depth, 0), v.depth)
+        from (
+          select id, max(duration) as duration, max(depth) as depth
+          from (values ${sql.join(leaves, sql`, `)}) as input(id, duration, depth)
+          group by id
+        ) v
+        where e.id = v.id and e.session_id = ${batch.s} and e.type = 'pageview'
+      `);
+    }
+    return { status: 204, stored: rows.length };
+  });
 }

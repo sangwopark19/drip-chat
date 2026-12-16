@@ -1,9 +1,11 @@
 import "./env";
 import { sql } from "drizzle-orm";
 import { migrate as migratePglite } from "drizzle-orm/pglite/migrator";
-import { migrate as migratePostgres } from "drizzle-orm/postgres-js/migrator";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate as migratePostgres } from "drizzle-orm/node-postgres/migrator";
+import { Client } from "pg";
 import { mkdirSync, readFileSync } from "node:fs";
-import { closeDb, dbDriver, getDb, type Database } from "../src/db";
+import { closeDb, getDb, type Database } from "../src/db";
 
 // --dry: 적용하지 않고 대기 중인 마이그레이션만 출력한다 (운영 반영 워크플로가 읽는다).
 const dry = process.argv.includes("--dry");
@@ -28,25 +30,31 @@ async function pendingMigrations(db: Database): Promise<string[]> {
 }
 
 async function main() {
-  if (!process.env.DATABASE_URL) mkdirSync(process.env.PGLITE_DIR ?? ".data/pglite", { recursive: true });
-  const db = getDb();
-  const driver = dbDriver();
-  console.log(`[migrate] driver=${driver}`);
-  const pending = await pendingMigrations(db);
-  console.log(`[migrate] pending=${pending.length}`);
-  for (const tag of pending) console.log(`[migrate] - ${tag}`);
-  if (!dry) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const run = driver === "pglite" ? migratePglite : (migratePostgres as any);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await run(db as any, { migrationsFolder: "./drizzle" });
-    console.log("[migrate] done");
+  // 마이그레이션은 앱 요청의 쿼리 제한을 적용하지 않고 전용 세션 하나만 사용한다.
+  const url = process.env.DATABASE_URL;
+  if (!url) mkdirSync(process.env.PGLITE_DIR ?? ".data/pglite", { recursive: true });
+  const client = url ? new Client({ connectionString: url, connectionTimeoutMillis: 30_000 }) : null;
+  try {
+    await client?.connect();
+    const pg = client ? drizzle(client) : null;
+    const db = pg ?? getDb();
+    console.log(`[migrate] driver=${pg ? "postgres" : "pglite"}`);
+    const pending = await pendingMigrations(db as Database);
+    console.log(`[migrate] pending=${pending.length}`);
+    for (const tag of pending) console.log(`[migrate] - ${tag}`);
+    if (!dry) {
+      const config = { migrationsFolder: "./drizzle" };
+      if (pg) await migratePostgres(pg, config);
+      else await migratePglite(db as Parameters<typeof migratePglite>[0], config);
+      console.log("[migrate] done");
+    }
+  } finally {
+    if (client) await client.end();
+    else await closeDb();
   }
-  await closeDb();
 }
 
-main().catch(async (err) => {
+main().catch((err) => {
   console.error(err);
-  await closeDb();
-  process.exit(1);
+  process.exitCode = 1;
 });

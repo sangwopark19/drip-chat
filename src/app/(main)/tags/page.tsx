@@ -10,7 +10,7 @@ import { CARD } from "@/components/home/home-sections";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MAX_SELECTED_TAGS, parseSelectedTags, tagsHref } from "@/lib/discover";
 import { homeSerif } from "@/lib/fonts";
-import { listCharacters, popularTags, primaryTags, type CharacterSort } from "@/lib/queries/characters";
+import { explorerTags, listCharacters, type CharacterSort } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -46,11 +46,9 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
   const sortKey = typeof sp.sort === "string" && sp.sort in SORTS ? sp.sort : "popular";
   const viewer = await getCurrentUser();
 
-  const [primary, popular, items] = await Promise.all([
-    primaryTags(viewer),
-    popularTags(80, viewer),
-    selected.length ? listCharacters({ viewer, tagsAll: selected, sort: SORTS[sortKey], limit: 60 }) : Promise.resolve(null),
-  ]);
+  // 조합 주소가 몰려도 이 화면이 쿼리 세 개의 연결을 동시에 점유하지 않게 한다.
+  const { primary, popular } = await explorerTags(viewer);
+  const items = selected.length ? await listCharacters({ viewer, tagsAll: selected, sort: SORTS[sortKey], limit: 60 }) : null;
 
   const toggle = (name: string) => {
     const next = selected.includes(name) ? selected.filter((t) => t !== name) : [...selected, name].slice(-MAX_SELECTED_TAGS);
