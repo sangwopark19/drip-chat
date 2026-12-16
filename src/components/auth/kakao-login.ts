@@ -1,3 +1,5 @@
+import { isInAppBrowser, verifyAuthorization } from "./auth-entry";
+
 type KakaoSettings = { redirectUri: string; state: string; throughTalk: boolean };
 type KakaoSdk = {
   init(key: string): void;
@@ -11,13 +13,7 @@ declare global {
 
 // SDK도 Better Auth의 일회용 state와 콜백을 그대로 사용한다. 토큰 교환은 서버에서만 한다.
 export function kakaoSettings(url: URL, origin: string): KakaoSettings {
-  const state = url.searchParams.get("state");
-  const redirectUri = url.searchParams.get("redirect_uri");
-  if (url.origin !== "https://kauth.kakao.com" || url.pathname !== "/oauth/authorize" ||
-      !state || redirectUri !== origin + "/api/auth/callback/kakao" || url.searchParams.has("scope")) {
-    throw new Error("카카오 로그인 요청을 확인하지 못했어요.");
-  }
-  return { redirectUri, state, throughTalk: true };
+  return { ...verifyAuthorization("kakao", url, origin), throughTalk: true };
 }
 
 // 카카오를 선택한 모바일에서만 불러온다. CDN 장애가 계정 로그인을 막지 않게 대기 시간을 제한한다.
@@ -36,23 +32,15 @@ function loadKakao(): Promise<KakaoSdk | undefined> {
   });
 }
 
-export async function startKakaoLogin(href: string) {
-  const url = new URL(href);
-  const settings = kakaoSettings(url, window.location.origin);
+/** SDK 실행 전까지만 웹으로 자동 전환한다. 호출 후 재시도에는 새 요청이 필요하다. */
+export async function prepareKakaoTalk(settings: KakaoSettings, userAgent: string) {
   const key = process.env.NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY?.trim();
-  if (key && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) {
-    try {
-      const sdk = await loadKakao();
-      if (sdk && !sdk.isInitialized()) sdk.init(key);
-      if (sdk?.Auth.getAppKey() === key) {
-        // SDK는 취소·시간 초과도 직접 콜백으로 보낸다. 같은 state로 자동 재시도하지 않는다.
-        sdk.Auth.authorize(settings)?.catch(() => {});
-        return url.href;
-      }
-    } catch {
-      // 초기화나 앱 실행 요청 자체가 실패한 경우 아래의 웹 인가 요청으로 이어간다.
-    }
+  if (!key || !/Android|iPhone|iPad|iPod/i.test(userAgent) || isInAppBrowser(userAgent)) return;
+  try {
+    const sdk = await loadKakao();
+    if (sdk && !sdk.isInitialized()) sdk.init(key);
+    if (sdk?.Auth.getAppKey() === key) return () => sdk.Auth.authorize(settings);
+  } catch {
+    // SDK 로드·초기화 실패 시 웹 인가로 계속한다.
   }
-  window.location.assign(url.href);
-  return null;
 }

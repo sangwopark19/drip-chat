@@ -6,6 +6,7 @@ import { exportJWK, exportPKCS8, generateKeyPair, SignJWT } from "jose";
 import { kakaoSettings } from "@/components/auth/kakao-login";
 import { closeDb, db, getDb } from "@/db";
 import { account, deletedAccounts, pointTransactions, user, verification } from "@/db/schema";
+import { callbackOutcome } from "./social-callback";
 import { emailHash } from "./email-hash";
 import { NICKNAME_MAX } from "./config";
 import type { SocialProvider } from "./social-auth-shared";
@@ -462,4 +463,23 @@ test("쿠폰으로 시작한 간편 가입에서 취소·재시도·필수만 �
   assert.equal(member.marketingConsent, false);
   assert.equal(member.nightConsent, false);
   assert.equal(member.points, 1000);
+});
+
+test("서버 콜백은 302 안에서 동의와 세션 발급·취소를 구분하고 원문을 기록하지 않는다", async () => {
+  const path = origin + "/api/auth/callback/google";
+  const request = new Request(path + "?state=private&code=private");
+  const identity: Identity = { provider: "google", sub: "telemetry", email: "metrics@example.test" };
+  const first = await finish(await begin("google", false), identity);
+  assert.deepEqual(callbackOutcome(request, first), { provider: "google", outcome: "consent" });
+  const { signup, cookie } = pendingSignup(first);
+  assert.equal((await post("/social-signup/complete", { signup, consents: required }, cookie)).status, 200);
+  const signedIn = await finish(await begin("google", false), identity);
+  assert.deepEqual(callbackOutcome(request, signedIn), { provider: "google", outcome: "session" });
+  for (const [error, outcome] of [["access_denied", "denied"], ["state_mismatch", "state"], ["private@invalid.test", "provider_error"]]) {
+    const response = Response.redirect(origin + "/signup?error=" + error + "&error_description=private");
+    assert.deepEqual(callbackOutcome(request, response), { provider: "google", outcome });
+  }
+  assert.equal(callbackOutcome(new Request(origin + "/api/auth/callback/other"), signedIn), undefined);
+  const apple = origin + "/api/auth/callback/apple";
+  assert.equal(callbackOutcome(new Request(apple, { method: "POST" }), Response.redirect(apple + "?code=private")), undefined);
 });
