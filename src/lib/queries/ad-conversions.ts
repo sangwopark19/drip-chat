@@ -2,12 +2,16 @@ import "server-only";
 import { connection } from "next/server";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
+import { TIKTOK_ONLY, TIKTOK_ONLY_SWITCH } from "@/lib/ad-home";
+import { SOCIAL_STEP_NAMES, type SOCIAL_STEPS } from "@/lib/analytics/social-steps";
 import { TEST_ORDER_PROVIDERS } from "@/lib/payment-types";
 
 export type AdRow = {
   source: string;
   campaign: string;
   placement: string;
+  tiktokOnly: boolean;
+  steps: Partial<Record<keyof typeof SOCIAL_STEPS, number>>;
   landing: string;
   sessions: number;
   browsers: number;
@@ -44,13 +48,16 @@ export type AdRow = {
  */
 export async function adConversions(since: Date) {
   await connection();
+  const stepNames = sql.join(SOCIAL_STEP_NAMES.map((name) => sql`${name}`), sql`,`);
   const testProviders = sql.join(TEST_ORDER_PROVIDERS.map((p) => sql`${p}`), sql`,`);
   const result: unknown = await db.execute(sql`
     with visits as (
       select s.id, s.visitor_id, s.user_id, s.started_at, s.landing_path,
         s.utm_source as source, s.utm_campaign as campaign, u.created_at as joined_at,
+        (s.utm_source = 'tiktok' and s.utm_campaign = 'xmas26_carousel'
+          and s.utm_content in (${TIKTOK_ONLY}, ${TIKTOK_ONLY_SWITCH})) as tiktok_only,
         case
-          when s.utm_content = 'browser_switch' and s.landing_path in ('/login', '/signup') then '브라우저 전환 링크'
+          when s.utm_content in ('browser_switch', ${TIKTOK_ONLY_SWITCH}) and s.landing_path in ('/login', '/signup') then '브라우저 전환 링크'
           when s.utm_source <> 'tiktok' then ''
           when s.referrer_host = 'pangleglobal.com' or s.referrer_host like '%.pangleglobal.com' then '제휴 앱'
           when s.referrer_host = 'tiktok.com' or s.referrer_host like '%.tiktok.com' then '틱톡'
@@ -87,6 +94,16 @@ export async function adConversions(since: Date) {
         bool_or(e.type = 'event' and e.name = 'auth_browser_copy') as copied
       from visits v join analytics_events e on e.session_id = v.id
       group by v.id
+    ), steps as (
+      select source, campaign, placement, landing_path, tiktok_only, jsonb_object_agg(name, browsers) as counts
+      from (
+        select v.source, v.campaign, v.placement, v.landing_path, v.tiktok_only, e.name,
+          count(distinct v.visitor_id)::int as browsers
+        from visits v join analytics_events e on e.session_id = v.id
+        where e.type = 'event' and e.name in (${stepNames})
+        group by v.source, v.campaign, v.placement, v.landing_path, v.tiktok_only, e.name
+      ) stage_counts
+      group by source, campaign, placement, landing_path, tiktok_only
     ), acquired as (
       select distinct on (user_id) user_id, id, joined_at
       from visits where joined_at >= started_at and joined_at < started_at + interval '24 hours'
@@ -110,7 +127,8 @@ export async function adConversions(since: Date) {
       )) as used_coupon
       from attributed_orders a group by a.id
     )
-    select v.source, v.campaign, v.placement, v.landing_path as landing,
+    select v.source, v.campaign, v.placement, v.landing_path as landing, v.tiktok_only as "tiktokOnly",
+      coalesce(st.counts, '{}'::jsonb) as steps,
       count(*)::int as sessions, count(distinct v.visitor_id)::int as browsers,
       count(distinct v.visitor_id) filter(where a.recovered)::int as recovered,
       count(distinct v.visitor_id) filter(where a.continued)::int as continued,
@@ -136,7 +154,8 @@ export async function adConversions(since: Date) {
       count(distinct v.user_id) filter(where c.used_coupon)::int as "couponPayers",
       coalesce(sum(c.amount), 0)::float8 as amount
     from visits v left join actions a on v.id = a.id left join members m on v.id = m.id left join charges c on v.id = c.id
-    group by v.source, v.campaign, v.placement, v.landing_path
+    left join steps st using (source, campaign, placement, landing_path, tiktok_only)
+    group by v.source, v.campaign, v.placement, v.landing_path, v.tiktok_only, st.counts
     order by browsers desc, v.source, v.campaign, v.placement, v.landing_path
     limit 50
   `);

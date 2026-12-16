@@ -1,9 +1,10 @@
 import { regexes } from "zod/mini";
+import type { SocialProvider } from "@/lib/social-auth-shared";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { couponCode, couponHref } from "@/components/store/coupon-link";
 import { safeNext, withNext } from "./safe-next";
 
-/** 광고 매개변수나 유입 출처로 판단하지 않는다. UA는 화면 안내에만 쓴다. */
+/** 광고 매개변수나 유입 출처로 판단하지 않는다. UA는 브라우저 안내와 SDK 실행 여부만 고른다. */
 export function isInAppBrowser(userAgent: string | null) {
   if (!userAgent) return false;
   if (/TikTok|musical_ly|\btrill[\/_]|BytedanceWebview|Pangle|Pangolin|Twitter(?:Android| for |\/)|\bX(?:Android| for |\/\d)/i.test(userAgent)) return true;
@@ -11,6 +12,24 @@ export function isInAppBrowser(userAgent: string | null) {
   if (/;\s*wv\b|\bWebView\b/i.test(userAgent)) return true;
   return /iPhone|iPad|iPod/.test(userAgent) && /AppleWebKit/.test(userAgent)
     && !/Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\//.test(userAgent);
+}
+
+const authorizationEndpoints = {
+  kakao: "https://kauth.kakao.com/oauth/authorize",
+  google: "https://accounts.google.com/o/oauth2/v2/auth",
+  apple: "https://appleid.apple.com/auth/authorize",
+};
+
+/** 제공자·콜백은 현재 서비스가 사용하는 값으로 제한하고, state와 콜백은 하나씩만 허용한다. */
+export function verifyAuthorization(provider: SocialProvider, url: URL, origin: string) {
+  const state = url.searchParams.get("state");
+  const redirectUri = url.searchParams.get("redirect_uri");
+  if (url.origin + url.pathname !== authorizationEndpoints[provider] || url.username || url.password || url.hash ||
+      !state || url.searchParams.getAll("state").length !== 1 || url.searchParams.getAll("redirect_uri").length !== 1 ||
+      redirectUri !== origin + "/api/auth/callback/" + provider || (provider === "kakao" && url.searchParams.has("scope"))) {
+    throw new Error("로그인 요청을 확인하지 못했어요.");
+  }
+  return { state, redirectUri };
 }
 
 export function couponTarget(next: string) {

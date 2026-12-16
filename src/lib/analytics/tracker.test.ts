@@ -73,6 +73,14 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     window.__dripAnalytics!.track("auth_chrome_open");
     assert.deepEqual(sent.at(-1)!.e.map(item => item.n), ["auth_browser_guide", "auth_chrome_open"]);
     assert.notEqual(sent.at(-1)?.s, sent[0].s);
+    page("?utm_source=tiktok&utm_medium=paid_social&utm_campaign=xmas26_carousel&utm_content=tiktok_only_1216&ttclid=private");
+    assert.deepEqual(window.__dripAnalytics!.campaign?.(), {
+      utm_source: "tiktok", utm_medium: "paid_social", utm_campaign: "xmas26_carousel", utm_content: "tiktok_only_1216_browser_switch",
+    });
+    for (const step of ["auth_kakao_web", "auth_kakao_talk", "auth_google_redirect", "auth_apple_redirect"]) {
+      window.__dripAnalytics!.track(step);
+      assert.equal(sent.at(-1)!.e.at(-1)?.n, step);
+    }
     saved.set("drip.cookieConsent", JSON.stringify({ v: 2, choice: "essential" }));
     page("");
     assert.equal(tabA.has(SESSION_KEY), false);

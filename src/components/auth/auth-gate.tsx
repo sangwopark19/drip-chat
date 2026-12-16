@@ -45,7 +45,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
     error = "SOCIAL_SIGNUP_EXPIRED";
   }
   const authOrigin = process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : undefined;
-  const embedded = authProviders.google ? embeddedPlatform((await headers()).get("user-agent")) : undefined;
+  const embedded = authProviders.google || authProviders.kakao ? embeddedPlatform((await headers()).get("user-agent")) : undefined;
   const character = await authCharacter(destinationPath, params.scene);
   const next = character?.resumedChatPath ?? destinationPath;
   const signupHref = withNext("/signup", next);
@@ -61,6 +61,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
           providers={authProviders}
           authOrigin={authOrigin}
           embedded={embedded}
+          resumeGoogle={params.open === "google" && !embedded && !error && authProviders.google}
           showBrowserGuide={error?.toUpperCase() === "DISALLOWED_USERAGENT" || Boolean(embedded && params.open === "google")}
           officialId={character?.publicOfficialId}
           scene={character?.publicScene}

@@ -1,3 +1,7 @@
+/** 같은 캠페인 내 지면 교체 전후를 구분하는 공개 표식이다. 실제 매체 지면은 광고 관리자에서 확인한다. */
+export const TIKTOK_ONLY = "tiktok_only_1216";
+export const TIKTOK_ONLY_SWITCH = "tiktok_only_1216_browser_switch";
+
 /** next.config.ts에서 홈으로 연결하는 두 광고. 중복된 UTM(배열)은 어느 쪽으로도 해석하지 않는다. */
 export function isChristmasAd(query: Record<string, string | string[] | undefined>) {
   return query.utm_medium === "paid_social" && (

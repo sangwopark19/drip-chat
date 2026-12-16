@@ -299,6 +299,8 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 
 기존 광고 주소 `/events/christmas-gift`에서 `utm_medium=paid_social`이고 매체와 캠페인이 `x / xmas26_card` 또는 `tiktok / xmas26_carousel`이면 홈으로 임시 이동한다. 추적 파라미터는 유지한다. 배너와 일반 공유 링크에는 광고 파라미터를 붙이지 않는다. 두 광고의 매개변수가 그대로 남아 있는데 행사 문서가 열린 경우에는 `AdHomeRecovery`가 홈으로 한 번 이동한다. 광고 도착지를 원래대로 돌리려면 `next.config.ts`의 두 리디렉션과 행사 화면의 `AdHomeRecovery`를 함께 제거하고 배포한다.
 
+12월 16일 교체하는 틱톡 광고는 `https://areun.ai/?utm_source=tiktok&utm_medium=paid_social&utm_campaign=xmas26_carousel&utm_id=__CAMPAIGN_ID__&utm_content=tiktok_only_1216`로 직접 연결한다. 자동 UTM이 설정돼 있으면 같은 키가 두 번 붙지 않는지 확인한다. 단독 링크와 기존 광고를 구분해 집계하며 실제 지면·지출은 TikTok Ads Manager의 Placement 보고서를 확인한다. 한국의 [TikTok Lite](https://ads.tiktok.com/resources/help/article/about-tiktok-lite-japan-and-korea)는 TikTok 지면에 포함될 수 있다.
+
 이 두 광고의 비로그인 방문자에게는 홈 상단에 도재윤의 첫 장면, 가입하기, 기존 회원 로그인, 다른 작품과 행사 링크를 표시한다. 전체 이용가·전체 공개·심사 승인 상태인 공식 도재윤 BL 작품이 정확히 한 편이고 첫 장면과 공개 표지가 있어야 한다. 기본 행사와 관리자가 게시한 선물 행사의 공통 기간만 적용한다. 작품이 내려가거나 행사 기간이 끝나면 일반 홈으로 돌아온다. 홈 주소 연결과 기존 배너 설정은 유지한다. 이 변경으로 기존 배너 SQL이나 쿠폰 SQL을 다시 실행하지 않는다.
 
 - 반영 후 두 광고 링크의 홈 카드와 일반 홈, 크리스마스 배너 두 건을 확인한다. 비로그인 상태에서 대화 버튼을 누르면 작품과 가입 화면, 일반 선물 안내에서 그림이나 쿠폰 버튼을 누르면 쿠폰 등록용 가입 화면이 열린다. 이메일로 인증할 때는 상점에서 메일을 보내고 인증 후 해당 쿠폰 등록으로 돌아간다. 계정 설정에서 보낸 메일은 계정 설정으로 돌아온다. 인증만으로 쿠폰을 등록하거나 결제하지 않는다.

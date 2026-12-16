@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AnalyticsTabs, DailyColumns, deviceLabel, duration, krRegionLabel, PERIOD_LABEL, ShareTable } from "@/components/admin/analytics/parts";
+import { SOCIAL_STEPS } from "@/lib/analytics/social-steps";
 import { num, percent } from "@/components/admin/format";
 import { AdminHeader, AdminSection, AdminSkeleton, adminHref, EmptyState, FilterChips, StatCard, TableFrame } from "@/components/admin/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -13,6 +14,7 @@ export const metadata: Metadata = { title: "방문 분석" };
 
 /** 이름 있는 이벤트 → 화면에 보이는 이름 (lib/analytics/track.ts, data-track) */
 const EVENT_LABEL: Record<string, string> = {
+  ...SOCIAL_STEPS,
   sign_up: "이메일 가입 완료",
   login: "이메일 로그인",
   google_start: "Google 로그인·가입 시작",
@@ -32,7 +34,6 @@ const EVENT_LABEL: Record<string, string> = {
   auth_kakao_start: "카카오 인증 시작",
   auth_social_error: "간편 인증 오류",
   auth_social_consent: "간편 가입 동의 화면",
-  auth_social_complete: "간편 가입 완료",
   auth_browser_guide: "Google 브라우저 안내 선택",
   auth_chrome_open: "Chrome 열기 시도",
   auth_browser_copy: "외부 브라우저용 주소 복사",
