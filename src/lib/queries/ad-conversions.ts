@@ -156,7 +156,7 @@ export async function adConversions(since: Date) {
     from visits v left join actions a on v.id = a.id left join members m on v.id = m.id left join charges c on v.id = c.id
     left join steps st using (source, campaign, placement, landing_path, tiktok_only)
     group by v.source, v.campaign, v.placement, v.landing_path, v.tiktok_only, st.counts
-    order by browsers desc, v.source, v.campaign, v.placement, v.landing_path
+    order by browsers desc, v.source, v.campaign, v.placement, v.landing_path, v.tiktok_only
     limit 50
   `);
   return (Array.isArray(result) ? result : (result as { rows: AdRow[] }).rows) as AdRow[];

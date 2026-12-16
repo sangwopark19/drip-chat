@@ -342,7 +342,7 @@ export function startTracker() {
     // 인증 직후의 쿠키로 방문과 가입자를 연결한다. 결제·가입 성공 여부 자체는 DB 기록으로 판정한다.
     if (name === "sign_up" || name === "auth_social_complete") send(true);
     // 외부 인증 창으로 이동하기 전에 보낸다. 복귀하지 못한 시도도 성공과 구분할 수 있다.
-    if (AUTH_DEPARTURES.has(name)) send(false);
+    if (AUTH_DEPARTURES.has(name)) send(true);
   };
   // 다른 브라우저에는 공개된 광고명만 넘긴다. 클릭·방문자·세션 식별자나 임의 쿼리는 포함하지 않는다.
   const campaign = () => {

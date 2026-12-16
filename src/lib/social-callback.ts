@@ -6,7 +6,7 @@ export function callbackOutcome(request: Request, response: Response) {
   const url = new URL(request.url);
   const provider = /^\/api\/auth\/callback\/([^/]+)\/?$/.exec(url.pathname)?.[1];
   if (!isSocialProvider(provider)) return;
-  const cookies = response.headers.getSetCookie();
+  const cookies = response.headers.getSetCookie?.() ?? [];
   const result = (outcome: "session" | "consent" | "denied" | "state" | "provider_error" | "server_error" | "other") =>
     ({ provider, outcome });
   if (response.status >= 500) return result("server_error");

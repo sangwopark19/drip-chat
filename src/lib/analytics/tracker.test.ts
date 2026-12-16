@@ -81,6 +81,11 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
       window.__dripAnalytics!.track(step);
       assert.equal(sent.at(-1)!.e.at(-1)?.n, step);
     }
+    let beacons = 0;
+    stub("navigator", { language: "ko", sendBeacon: () => { beacons++; return false; } });
+    window.__dripAnalytics!.track("auth_kakao_web");
+    assert.equal(beacons, 1);
+    assert.equal(sent.at(-1)!.e.at(-1)?.n, "auth_kakao_web");
     saved.set("drip.cookieConsent", JSON.stringify({ v: 2, choice: "essential" }));
     page("");
     assert.equal(tabA.has(SESSION_KEY), false);
