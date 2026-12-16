@@ -22,12 +22,15 @@ import { companyValue } from "../company";
 import {
   APPEAL_DAYS,
   APPEAL_REPLY_DAYS,
+  effectiveDateLabel,
   OVERHAUL_EFFECTIVE_DATE,
+  PROMOTION_EFFECTIVE_DATE,
   SERVICE_END_NOTICE_DAYS,
   SERVICE_END_REFUND_DAYS,
   type Policy,
 } from "./types";
 
+const paidBaseDate = effectiveDateLabel(OVERHAUL_EFFECTIVE_DATE);
 const company = companyValue("name");
 const email = companyValue("email");
 const feePct = `${Math.round(REFUND_FEE_RATE * 100)}%`;
@@ -50,9 +53,9 @@ export const terms: Policy = {
   // 신청 방법을 늘리고 통지 방법을 구체화한 것이라 시행일은 옮기지 않았다(2026-12-07 결정). 전면 개정 안내 공지에 함께 적는다.
   // AI 이미지의 표시 방법(파일 메타데이터, 내려받을 때 안내)은 약관에 적지 않는다(2026-12-09 결정). 법이 요구하는 것은 표시 자체이고,
   // 방법을 약관에 못 박으면 표시 방식을 바꿀 때마다 약관을 고쳐야 한다. '서비스의 제공'의 "서비스 화면에 표시해요" 문장만 둔다.
-  effectiveDate: OVERHAUL_EFFECTIVE_DATE,
+  effectiveDate: PROMOTION_EFFECTIVE_DATE,
   addenda: [
-    `이 약관 시행일 전에 충전한 유료 ${POINT_NAME}은 시행일에 충전한 것으로 보고 유효기간과 환불을 신청할 수 있는 기간을 계산해요.`,
+    `${paidBaseDate} 전에 충전한 유료 ${POINT_NAME}은 ${paidBaseDate}에 충전한 것으로 보고 유효기간과 환불을 신청할 수 있는 기간을 계산해요.`,
   ],
   sections: [
     {
@@ -242,7 +245,9 @@ export const terms: Policy = {
     {
       title: "게시물과 AI 생성물의 권리",
       blocks: [
-        "회원이 만든 게시물의 저작권은 그 회원에게 있어요. 다만 회원은 회사가 서비스를 운영·개선·홍보하는 데 필요한 범위에서 게시물을 서비스 안에 노출하고, 검색 결과와 공유 미리보기에 보여 주고, 화면에 맞게 편집·복제할 수 있도록 무상으로 허락해요. 홍보 목적으로 서비스 밖에서 쓸 때는 미리 동의를 받아요.",
+        "회원이 만든 게시물의 저작권은 그 회원에게 있어요. 다만 회원은 회사가 서비스를 운영·개선·홍보하는 데 필요한 범위에서 게시물을 서비스 안에 노출하고, 검색 결과와 공유 미리보기에 보여 주고, 화면에 맞게 편집·복제할 수 있도록 무상으로 허락해요.",
+        `회사는 회원이 전체 공개한 작품을 ${APP_NAME} 홍보 목적으로 서비스 밖에서 쓸 수 있습니다. 작품이 전체 공개된 동안 회사는 별도 동의 없이 작품명, 공개 이미지, 소개 글과 도입부 대사 일부를 SNS 게시물과 유료 광고에 무상으로 실을 수 있어요. 매체에 맞게 이미지 크기와 비율을 조정하고 홍보 문구를 덧붙일 수 있어요.`,
+        "링크로만 공개한 작품, 비공개 작품과 설정, 이용자가 나눈 대화는 외부 홍보에 쓰지 않아요. 게시글이나 댓글 등 그 밖의 게시물을 외부 홍보에 쓸 때는 미리 동의를 받아요.",
         "이 허락은 게시물이 서비스에 올라와 있는 동안만 유효해요. 회원이 게시물을 지우거나 탈퇴하면 끝나며, 다른 이용자가 이미 나눈 대화방의 기록은 '계약 해지(회원 탈퇴)' 조항에 따라 남아요.",
         "이 허락에 AI 모델 학습은 들어가지 않아요. 회사는 게시물과 대화 내용을 AI 모델 학습에 쓰거나 학습용으로 제3자에게 제공하지 않아요.",
         "회사는 회원이 서비스에서 만든 AI 생성물에 대해 권리를 주장하지 않아요. 회원은 법령과 이 약관, 운영 정책이 허용하는 범위에서 AI 생성물을 쓸 수 있어요. 다만 AI 생성물은 저작권법의 보호를 받지 못할 수 있고 다른 사람의 저작물과 비슷할 수 있어서, 서비스 밖에서 쓸 때 생기는 책임은 쓰는 회원에게 있어요. AI가 만든 이미지·음성을 서비스 밖에 올리거나 나눌 때에는 AI가 만든 것임을 알 수 있게 밝혀 주세요.",

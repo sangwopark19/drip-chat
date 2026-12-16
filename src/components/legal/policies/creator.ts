@@ -16,7 +16,7 @@ import {
 } from "@/lib/config";
 import { CREATOR_GRADES, EXCLUSIVE_BONUS_RATE, EXCLUSIVE_NEW_BONUS_RATE, EXCLUSIVE_NEW_DAYS, FOUNDING_BONUS_RATE } from "@/lib/creator-rates";
 import { starsToWon } from "@/lib/payouts";
-import { APPEAL_DAYS, APPEAL_REPLY_DAYS, OVERHAUL_EFFECTIVE_DATE, type Policy } from "./types";
+import { APPEAL_DAYS, APPEAL_REPLY_DAYS, PROMOTION_EFFECTIVE_DATE, type Policy } from "./types";
 
 const pct = (rate: number) => `${Math.round(rate * 1000) / 10}%`;
 const pp = (rate: number) => `${Math.round(rate * 1000) / 10}%p`;
@@ -36,7 +36,7 @@ export const creator: Policy = {
   // 2026-12 회사의 약속에 심사 기준 변경 30일 전 공지, 출력량·크라운 사전 공지를 더했다(전면 개정과 함께 시행).
   // 2026-12 전면 개정(OVERHAUL_EFFECTIVE_DATE): 계약 구조(판매자는 회사), 환불과 수익, 부정 이용 회수 전 통지·소명, 지급 보류 사유·기간 상한,
   // 조건 변경 비소급·해지권, 미성년 제작자 정산, 제재·탈퇴·서비스 종료 때 정산, 이의신청을 더했다. 오픈 베타 전이라 공지 기간 없이 2026-12-07에 바로 시행한다.
-  effectiveDate: OVERHAUL_EFFECTIVE_DATE,
+  effectiveDate: PROMOTION_EFFECTIVE_DATE,
   intro: `${APP_NAME}의 캐릭터는 제작자가 만들어요. 유료 서비스는 회사가 이용자에게 직접 판매하고, 제작자 수익은 회사가 이 정책에 따라 제작자에게 나누어 주는 배분금이에요. 이 정책은 제작자 수익의 계산 방법과 정산, 그리고 회사가 제작자에게 지키는 약속을 정해요. 여기 적은 약속은 제작자 계약서에도 같은 문장으로 들어가요.`,
   sections: [
     {
@@ -108,7 +108,8 @@ export const creator: Policy = {
           `제재로 이용이 정지되더라도 부정한 이용과 관계없이 정당하게 쌓인 ${STAR_NAME}은 이메일로 신청하면 정산해 드려요.`,
           `회사가 서비스를 종료할 때에는 남은 ${STAR_NAME}을 최소 정산액과 관계없이 정산해요.`,
           `수익 회수, 등급, 캐릭터 조치에 이의가 있으면 통지받은 날부터 ${APPEAL_DAYS}일 이내에 이메일로 이의를 신청할 수 있고, 회사는 ${APPEAL_REPLY_DAYS}일 이내에 검토 결과를 알려 드려요.`,
-          "캐릭터의 저작권은 제작자에게 있어요. 회사는 서비스 안에서 노출·홍보하는 범위에서만 쓰고, 캐릭터를 바탕으로 다른 작품이나 상품을 만들거나 서비스 밖에서 사업에 쓰려면 제작자와 따로 합의해요.",
+          `캐릭터의 저작권은 제작자에게 있어요. 회사는 서비스 안에서 캐릭터를 소개하고, 이용약관 제17조에 따라 작품이 전체 공개된 동안 별도 동의 없이 작품명, 공개 이미지, 소개 글과 도입부 대사 일부를 ${APP_NAME} 홍보용 SNS 게시물과 유료 광고에 무상으로 쓸 수 있어요.`,
+          "캐릭터를 바탕으로 다른 작품이나 상품을 만들거나 위 홍보 범위를 넘어 서비스 밖에서 사업에 쓰려면 제작자와 따로 합의해요.",
           "AI 학습 미사용: 회사는 제작자의 캐릭터 설정·프롬프트·시작 상황·로어북·이미지와 그 캐릭터로 나눈 대화를 AI 모델 학습에 쓰지 않고, 학습용으로 다른 회사에 제공하거나 팔지 않아요. 대화와 이미지를 만들 때는 거기에 필요한 내용만 AI 모델 제공사에 보내요(개인정보처리방침 '개인정보의 국외 이전').",
           "ICONS IP 사업화 트랙으로 굿즈를 만들 때도 저작권은 제작자가 갖고, 회사와 제휴사는 기간을 정한 상품화 이용권만 받아요. 조건과 로열티는 별도 계약으로 정해요.",
         ],
