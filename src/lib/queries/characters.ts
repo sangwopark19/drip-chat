@@ -582,10 +582,14 @@ export async function hasLiked(userId: string, characterId: string) {
 /** 노출 가능한 캐릭터에 많이 쓰인 태그 (viewer가 차단한 태그는 집계에서 빠진다) */
 export async function popularTags(limit = 40, viewer: CurrentUser | null = null, opts: { adultOnly?: boolean } = {}) {
   await connection();
+  return popularTagQuery(limit, viewer, opts.adultOnly);
+}
+
+function popularTagQuery(limit: number, viewer: CurrentUser | null, adultOnly = false) {
   const where: SQL[] = [listableWhere(viewer)];
-  if (opts.adultOnly) where.push(eq(characters.isAdult, true));
+  if (adultOnly) where.push(eq(characters.isAdult, true));
   return db
-    .select({ name: tags.name, count: sql<number>`count(*)::int` })
+    .select({ name: tags.name, count: sql<number>`count(*)::int`.as("uses") })
     .from(characterTags)
     .innerJoin(tags, eq(tags.id, characterTags.tagId))
     .innerJoin(characters, eq(characters.id, characterTags.characterId))
@@ -595,8 +599,8 @@ export async function popularTags(limit = 40, viewer: CurrentUser | null = null,
     .limit(limit);
 }
 
-/** 운영자가 고른 대표 태그 (viewer가 차단한 태그 제외) */
-export async function primaryTags(viewer: CurrentUser | null = null) {
+/** 대표 태그와 인기 상위 목록은 서로 겹칠 수 있다. 제한과 정렬을 각각 유지하면서 한 번만 조회한다. */
+export async function explorerTags(viewer: CurrentUser | null) {
   await connection();
   const where: SQL[] = [eq(tags.isPrimary, true)];
   if (viewer) {
@@ -607,11 +611,29 @@ export async function primaryTags(viewer: CurrentUser | null = null) {
       )`,
     );
   }
-  return db
-    .select({ name: tags.name })
+  const ranked = popularTagQuery(80, viewer).as("ranked");
+  const rows = await db
+    .select({
+      name: tags.name,
+      priority: sql<number | null>`${tags.sortOrder}`.as("priority"),
+      count: sql<number | null>`null::int`.as("uses"),
+    })
     .from(tags)
     .where(and(...where))
-    .orderBy(tags.sortOrder, tags.name);
+    .unionAll(db.select({
+      name: ranked.name,
+      priority: sql<number | null>`null::int`,
+      count: ranked.count,
+    }).from(ranked))
+    .orderBy(sql`priority asc nulls last, uses desc, name asc`);
+
+  const primary: { name: string }[] = [];
+  const popular: { name: string; count: number }[] = [];
+  for (const { name, count } of rows) {
+    if (count === null) primary.push({ name });
+    else popular.push({ name, count });
+  }
+  return { primary, popular };
 }
 
 export async function listCategories() {

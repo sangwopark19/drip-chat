@@ -59,7 +59,8 @@ pnpm dev
 | `BETTER_AUTH_SECRET` | ✓ | 세션 서명 키 |
 | `BETTER_AUTH_URL` | 운영 ✓ | 서비스 주소 (인증 콜백·메일 링크) |
 | `DATABASE_URL` | 운영 ✓ | Postgres 연결 문자열. 없으면 로컬 PGlite(`PGLITE_DIR`, 기본 `.data/pglite`) |
-| `DATABASE_POOL_MAX` |  | 인스턴스당 DB 연결 수 (기본 10, 서버리스는 5 권장) |
+| `DATABASE_POOL_MAX` |  | 인스턴스당 DB 연결 상한 (기본 5) |
+| `DATABASE_IDLE_TIMEOUT` |  | 쉬는 DB 연결을 닫을 시간 (초, 기본 5) |
 | `VENICE_API_KEY` |  | Venice.ai API 키. 없으면 모의 모드 |
 | `VENICE_UTILITY_MODEL`, `VENICE_EMBEDDING_MODEL`, `VENICE_BASE_URL` |  | 보조 모델·임베딩 모델·API 주소 |
 | `VENICE_ADULT_UTILITY_MODEL`, `VENICE_ADULT_TAG_MODEL` |  | 성인 장면 이미지 프롬프트·태그를 쓰는 무검열 모델 |
@@ -94,6 +95,7 @@ pnpm dev
 | `pnpm build` / `pnpm start` | 프로덕션 빌드 / 실행 |
 | `pnpm typecheck` | 라우트 타입 생성 후 `tsc` |
 | `pnpm lint` | ESLint |
+| `pnpm exec tsx --conditions=react-server --test scripts/server-stability.test.ts` | 임시 PostgreSQL에서 연결 포화·응답 유실·복구 검증 (`initdb`·`pg_ctl` 필요) |
 | `pnpm test` | 단위·통합 테스트 (`node:test` + 메모리 PGlite, `src/**/*.test.ts`) |
 | `pnpm tsx --conditions=react-server scripts/cache-probe.ts [모델]` | 대화 프롬프트의 Venice 캐시 재사용을 실제 요청으로 측정 (기본 `claude-haiku-5-5`, 실행 1회 약 1센트, `openai-gpt-6-sol`은 약 10센트) |
 | `pnpm db:generate` | 스키마 변경 후 마이그레이션 SQL 생성 |

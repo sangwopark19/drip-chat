@@ -172,14 +172,15 @@ export async function claimMonthlyRun(key: "foundingCheckedMonth" | "clubChecked
   return rows.length > 0;
 }
 
-/**
- * 성인 콘텐츠 노출 여부. 화면 곳곳(탐색 탭·세션·목록)이 같은 요청에서 여러 번 읽으므로 요청마다 한 번만 조회한다.
- * 다른 요청 시점 값(세션·쿠키)과 나란히 부르는 곳이 많아, 빌드 때 미리 렌더링하면서 DB를 읽지 않도록 먼저 요청 시점을 기다린다.
- */
-export const isAdultContentVisible = cache(async (): Promise<boolean> => {
+/** 탐색 탭과 회원 조회가 요청 안에서 같은 노출 설정을 한 번만 읽는다. 요청 간에는 공유하지 않는다. */
+export const discoverSettings = cache(async () => {
   await connection();
-  return getSetting("adultContentVisible");
+  return getSettings(["pinnedTag", "adultContentVisible"]);
 });
+
+export async function isAdultContentVisible(): Promise<boolean> {
+  return (await discoverSettings()).adultContentVisible;
+}
 
 /** 성인 콘텐츠 수위. 저장된 값이 없거나 알 수 없는 값이면 기본값(노골적 수위)이다. */
 export async function getAdultContentLevel(): Promise<AdultContentLevel> {

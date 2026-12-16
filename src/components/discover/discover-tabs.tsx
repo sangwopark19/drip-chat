@@ -1,8 +1,7 @@
 import { Suspense } from "react";
-import { connection } from "next/server";
 import { ActiveTabList, TabList } from "@/components/discover/discover-tab-list";
 import { pinnedTagOf } from "@/lib/discover";
-import { getSettings } from "@/lib/settings";
+import { discoverSettings } from "@/lib/settings";
 
 /**
  * 탐색 탭. 운영자가 고정한 태그 탭(사이트 설정 pinnedTag)과 성인 탭(adultContentVisible)은 요청 때 읽어 맨 끝에 붙인다.
@@ -17,7 +16,6 @@ export function DiscoverTabs() {
 }
 
 async function PinnedTabs() {
-  await connection();
-  const settings = await getSettings(["pinnedTag", "adultContentVisible"]);
+  const settings = await discoverSettings();
   return <ActiveTabList pinnedTag={pinnedTagOf(settings.pinnedTag)} adult={settings.adultContentVisible} />;
 }

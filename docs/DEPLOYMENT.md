@@ -7,12 +7,20 @@
 | 운영 주소 | https://areun.ai (서비스 이름 아른, `www`는 308로 이동). 같은 운영 배포가 https://drip-chat.vercel.app 에도 붙어 있다 |
 | Vercel 프로젝트 | `drip-chat` (팀 `sangwopark19icons-1055s-projects`) |
 | Supabase 프로젝트 | `drip-chat` (ref `utgemtckjvoozibmttai`, 서울 `ap-northeast-2`, Micro) |
-| DB 연결 | Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543` (prepared statement 사용 안 함). postgres.js가 한 연결에 쿼리를 겹쳐 보내면(pipelining) 풀러가 응답을 잃어 요청이 멈추므로, 트랜잭션 밖 쿼리는 연결을 하나씩 예약해 보낸다(`src/db/index.ts` `withoutPipelining`). `max_pipeline: 0`은 postgres.js 3.4.9에서 모든 트랜잭션을 깨뜨리므로 쓰지 않는다. 풀러의 클라이언트 연결 한도는 200이다. 쉬는 연결은 `DATABASE_IDLE_TIMEOUT`(기본 5초) 뒤 닫는다. Vercel은 요청이 끝나면 인스턴스를 멈춰 이 타이머가 돌지 않으므로, 연결을 돌려줄 때마다 그만큼 요청을 `waitUntil`로 붙잡는다(`src/db/idle-keeper.ts`, `@vercel/functions` `attachDatabasePool`과 같은 방식이고, 그 함수는 postgres.js를 받지 않는다). 2026-12-02 이전에는 쉬는 연결이 인스턴스가 사라질 때까지 남아, 승격할 때마다 옛·새 인스턴스 연결이 겹쳐 `EMAXCONN`(max client connections reached, limit: 200)이 났다 |
+| DB 연결 | 앱은 공유 Transaction pooler `aws-0-ap-northeast-2.pooler.supabase.com:6543`와 `pg.Pool`을 사용한다. 인스턴스당 기본 5개, 유휴 5초. [DB 연결과 시간 초과](#db-연결과-시간-초과) 참조 |
 | 파일 저장 | 캐릭터 등 공개 미디어는 Supabase Storage 버킷 `uploads`에 저장합니다(`STORAGE_DRIVER=supabase`). 비공개 피드백 첨부 원본은 Postgres `feedback_attachments`에 저장하고, 앱이 작성자·관리자 권한을 확인한 뒤 제공합니다. |
 | Data API 차단 | 앱은 Supabase Data API(REST·GraphQL)를 쓰지 않고 `postgres` 역할(RLS 우회)로만 접속한다. 그래서 public 테이블 전부에 RLS를 켜고 정책은 두지 않으며, `anon`·`authenticated`·`service_role`의 테이블 권한과 새 객체 자동 권한도 지웠다(`0009_supabase_rls`, 2026-10-29 Supabase 보안 경고 `rls_disabled_in_public`·`sensitive_columns_exposed` 대응). 새 테이블에도 `pgTable(...).enableRLS()`를 붙인다(`src/db/schema.test.ts`와 CI 리허설이 확인). 확인: `supabase db advisors --linked --type security` |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
 | 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily` |
 | 결제 | 일반 회원은 KPN 퍼스트페이로 단건 결제와 카드 등록·자동 충전을 사용합니다. 토스에 전달한 심사 계정 한 개만 [토스 일반결제 테스트](#토스페이먼츠-일반결제-심사)를 사용합니다. |
+
+## DB 연결과 시간 초과
+
+- 앱은 인스턴스 안에서 풀 하나를 공유한다. `DATABASE_POOL_MAX`와 `DATABASE_IDLE_TIMEOUT`은 양의 정수이며 비었거나 잘못된 값이면 각각 5개, 5초다. 인스턴스 수에 따라 전체 연결이 늘어난다. 승격 때는 신·구 배포와 다른 클라이언트가 풀러의 한도를 함께 사용하므로 인스턴스당 값을 올리기 전에 전체 연결을 본다. [Supabase 연결 방식](https://supabase.com/docs/guides/database/connecting-to-postgres)에 맞춰 파이프라이닝을 끄고 이름 있는 prepared statement를 쓰지 않는다.
+- `pg`는 연결 획득 대기와 새 연결 수립에 각각 5초, SQL 한 건의 응답 대기에 15초를 둔다. 전체 요청이나 PostgreSQL 서버의 실행 시간 제한과는 다르다. 풀 대기 만료 시 해당 작업은 큐에서 빠진다. 읽기 제한에 걸린 연결은 버린다. 트랜잭션은 BEGIN 전에 연결을 빌리고 종료 상태를 확인한 뒤 돌려준다. [pg 풀 반납 규칙](https://node-postgres.com/apis/pool)과 [클라이언트 설정](https://node-postgres.com/apis/client) 참고. 마이그레이션은 5432 전용 세션 하나에서 실행하며 앱의 15초 제한을 쓰지 않는다.
+- 유휴 연결 타이머는 [Vercel attachDatabasePool](https://vercel.com/docs/functions/functions-api-reference/vercel-functions-package#attachdatabasepool)이 요청에 연결한다. 함수 실행 시간과 응답 완료 시간을 따로 확인한다. 응답을 시작한 화면은 200이어도 동적 내용이 실패할 수 있다. `/tags`에서는 실제 태그·작품 표시도 확인한다.
+- `[db]`의 `phase`와 `kind`, 인스턴스 내 전체·유휴·대기 수를 확인한다. `[analytics] 수집 실패`에는 단계와 오류 종류만 기록한다. 응답 유실 시 자동 재실행하지 않는다. 특히 `commit` 단계와 단독 쓰기는 반영 여부가 불확실할 수 있다. 결제·지갑·정산은 원주문, 거래 기록, 공급자 승인 결과를 대조한 뒤 기존 복구 절차를 따른다.
+- 재현 방법, 관측 기준과 중단 조건은 [2026-12-16 서버 안정성 점검](./SERVER_STABILITY_2026-12-16.md)에 있다.
 
 ## Vercel 환경 변수 (Production)
 
