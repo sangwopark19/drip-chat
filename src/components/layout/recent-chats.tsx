@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { AvatarImg } from "@/components/common/avatar-img";
+import { FaceImg } from "@/components/common/face-img";
 import { getRecentRooms } from "@/lib/queries/chats";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,7 @@ export async function RecentChats() {
       </p>
       {rooms.map((r) => (
         <Link data-track-mask key={r.id} href={`/chat/${r.id}`} className={cn(NAV_ROW, "gap-2.5 text-[13px] text-foreground/75")}>
-          <AvatarImg src={r.characterImage} name={r.characterName} className="size-6 shrink-0" />
+          <FaceImg src={r.characterImage} name={r.characterName} className="size-6 shrink-0" />
           <span className="min-w-0">
             <span className="block truncate font-medium">{r.characterName}</span>
             {r.title && r.title !== r.characterName && <span className="block truncate text-xs text-muted-foreground">{r.title}</span>}

@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ArrowDown, ArrowUp, ChevronDown, FileInput, Info, Lock, Plus, UserRound } from "lucide-react";
 import { toast } from "sonner";
+import { FaceImg } from "@/components/common/face-img";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -22,12 +23,13 @@ import {
   CHARACTER_NAME_MAX,
   CHARACTER_PROMPT_MAX,
 } from "@/lib/config";
-import { faceOwnerLabel, imagesForMember } from "@/lib/cast-assets";
+import { castFaceImage, faceOwnerLabel, imagesForMember } from "@/lib/cast-assets";
 import { cn } from "@/lib/utils";
 import { castOverlapNotes, castProblems, isEmptyCastMember, type CastNote, type CastProblemField } from "@/lib/validation/cast";
 import { emptyCastMember, newDraftId, type DraftCastMember } from "@/lib/validation/character";
 import { ChipInput } from "./chip-input";
 import { ConfirmDialog } from "./confirm-dialog";
+import { FaceFocusRow } from "./face-focus-dialog";
 import { BoxedTextarea, boxedInputClass, CharCount, Field, InfoBox, InputBox } from "./field";
 import { hasProblem, type TabProps } from "./types";
 
@@ -187,6 +189,8 @@ export function CastTab({ draft, update, problems }: TabProps) {
             const open = !collapsed.has(member.id) || invalid;
             const chars = castCardChars(member);
             const image = member.imageId ? draft.images.find((img) => img.id === member.imageId) : undefined;
+            // 대화에서 실제로 쓰는 얼굴: 카드에 고른 얼굴, 없으면 이 인물로 분류한 첫 에셋 (대화 화면과 같은 castFaceImage)
+            const face = castFaceImage(member, draft.images);
             const title = member.name.trim() || `인물 ${i + 1}`;
             return (
               <div
@@ -214,10 +218,13 @@ export function CastTab({ draft, update, problems }: TabProps) {
                       <ArrowDown className="size-3.5" />
                     </button>
                   </div>
-                  <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-muted-foreground">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {image ? <img src={image.url} alt="" className="size-full object-cover" /> : <UserRound className="size-4" />}
-                  </span>
+                  {face ? (
+                    <FaceImg src={face.url} face={face.face} name={title} className="size-9" />
+                  ) : (
+                    <span className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-muted-foreground">
+                      <UserRound className="size-4" />
+                    </span>
+                  )}
                   <button type="button" onClick={() => toggle(member.id)} className="flex min-w-0 flex-1 flex-col text-left">
                     <span className={cn("truncate text-sm font-semibold", !member.name.trim() && "text-muted-foreground")}>
                       {member.name.trim() || "이름 없음"}
@@ -441,6 +448,14 @@ export function CastTab({ draft, update, problems }: TabProps) {
                         <p className="text-xs leading-relaxed text-muted-foreground">
                           비공개 에셋이라 캐릭터 소개 화면에는 보이지 않고, 대화에서 이 에셋이 해금된 뒤부터 보여요.
                         </p>
+                      )}
+                      {face && (
+                        <FaceFocusRow
+                          image={face}
+                          label={title}
+                          update={update}
+                          note={image ? "원 안이 대화에서 이 인물 이름 옆에 보여요" : "에셋 탭에서 이 인물로 지정한 첫 이미지예요. 원 안이 이름 옆에 보여요"}
+                        />
                       )}
                     </Field>
 

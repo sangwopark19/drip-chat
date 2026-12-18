@@ -8,6 +8,7 @@ import { AreunMark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CropButton } from "./image-crop-dialog";
+import { FaceFocusRow } from "./face-focus-dialog";
 import { AiImageOverlay } from "./ai-image-overlay";
 import { AiLibraryDialog } from "./ai-library-dialog";
 import { UploadSourceDialog } from "./asset-upload-dialog";
@@ -102,6 +103,7 @@ export function MainImageField({
             </Button>
           </div>
           {!uploading && <CropButton target="main" draft={draft} update={update} />}
+          {!uploading && main && <FaceFocusRow image={main} label="대표 이미지" update={update} note="감정 이미지가 없을 때 대화방 이름 옆에 보여요" />}
           <ul className="flex flex-col gap-0.5 text-xs leading-relaxed text-muted-foreground">
             <li>PNG · JPG · WebP</li>
             <li>세로 3:4 권장 · 5MB 이하</li>

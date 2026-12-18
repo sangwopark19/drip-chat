@@ -2,17 +2,19 @@
 
 import { Fragment, useId, useState, type ReactNode } from "react";
 import { AvatarImg } from "@/components/common/avatar-img";
+import { FaceImg } from "@/components/common/face-img";
 import { stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
 import type { BodyImages } from "@/lib/chat-markdown";
 import { bubbleInlines, groupSegments, inlineText, segmentReply, type ChatSegment, type DialogueSegment } from "@/lib/chat-segments";
 import { splitStatusLines, statusLineParts } from "@/lib/chat-status-line";
+import type { FaceFrame } from "@/lib/face-frame";
 import { cn } from "@/lib/utils";
 import { ImageViewer } from "./image-viewer";
 import { Blocks, Inlines, MessageBody } from "./message-body";
 import type { ImageRating } from "./types";
 
-/** 말풍선 옆에 보여 줄 인물 (이름과 얼굴 이미지) */
-export type SpeakerInfo = { name: string; imageUrl?: string; player?: boolean };
+/** 말풍선 옆에 보여 줄 인물 (이름과 얼굴 이미지, 원 안에 보일 부분) */
+export type SpeakerInfo = { name: string; imageUrl?: string; imageFace?: FaceFrame; player?: boolean };
 
 /**
  * 대사 조각의 화자 이름(화자 표시에 쓴 그대로) → 보여 줄 인물. null이면 주인공으로 그린다.
@@ -23,8 +25,8 @@ export type ResolveSpeaker = (name: string) => SpeakerInfo | null;
 const NO_RATINGS: Record<string, ImageRating> = {};
 const noop = () => {};
 
-/** 누르면 이미지를 크게 보여 주는 얼굴. 이미지가 없으면 이름 첫 글자 원. */
-export function Face({ url, name, caption, className, children }: { url?: string; name: string; caption?: string; className?: string; children?: ReactNode }) {
+/** 누르면 이미지를 크게 보여 주는 얼굴. 원 안은 그림의 얼굴 위치(face)대로 보인다. 이미지가 없으면 이름 첫 글자 원. */
+export function Face({ url, face, name, caption, className, children }: { url?: string; face?: FaceFrame; name: string; caption?: string; className?: string; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const faceId = useId();
   if (!url) return children ?? <AvatarImg name={name} className={className} />;
@@ -39,7 +41,7 @@ export function Face({ url, name, caption, className, children }: { url?: string
         aria-labelledby={children ? `${faceId}-name ${faceId}` : undefined}
         className="shrink-0 self-start rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {children ? <span id={`${faceId}-name`}>{children}</span> : <AvatarImg src={url} name={name} className={className} />}
+        {children ? <span id={`${faceId}-name`}>{children}</span> : <FaceImg src={url} face={face} name={name} className={className} />}
       </button>
       {open && (
         <ImageViewer
@@ -177,13 +179,19 @@ export function ReplySegments({
             const neutral = unknown || other?.player;
             const name = unknown ? "화자 미상" : other?.player && source === "assistant" ? "이용자 역 · AI 작성" : other?.name ?? character.name;
             const url = other ? other.imageUrl : character.imageUrl;
+            const face = other ? other.imageFace : character.imageFace;
             if (reading) {
               const speaker = <span id={`${id}-${i}`} className={cn("text-sm font-semibold", neutral ? "text-muted-foreground" : "text-primary", unknown && "sr-only")}>{name}</span>;
               return (
                 <div key={i} role="group" aria-labelledby={`${id}-${i}`} className={cn("flex min-w-0 flex-col items-start gap-1 border-l-2 pl-[15px]", !neutral && "border-primary")}>
                   {neutral ? speaker : (
-                    <Face url={url} name={name} caption={other ? name : character.imageCaption}>
-                      <span className="inline-flex min-h-6 items-center hover:underline">{speaker}</span>
+                    // 다인물 작품에서 누가 말하는지 얼굴로도 알아보게 이름 앞에 작은 얼굴을 둔다. 그림이 없으면 이름 첫 글자 원.
+                    // 원 안은 그림의 얼굴 위치(face)대로 보이고, 얼굴이나 이름을 누르면 그림을 크게 본다.
+                    <Face url={url} face={face} name={name} caption={other ? name : character.imageCaption}>
+                      <span className="group/face inline-flex min-h-7 items-center gap-2">
+                        <FaceImg src={url} face={face} name={name} className="size-7 text-[11px]" />
+                        <span className={cn(url && "group-hover/face:underline")}>{speaker}</span>
+                      </span>
                     </Face>
                   )}
                   {run.lines.map((line, j) => {
@@ -199,7 +207,7 @@ export function ReplySegments({
             }
             return (
               <div key={i} role="group" aria-labelledby={`${id}-${i}`} className="relative flex gap-3">
-                {!neutral && <Face url={url} name={name} caption={other ? name : character.imageCaption} className={avatarClassName} />}
+                {!neutral && <Face url={url} face={face} name={name} caption={other ? name : character.imageCaption} className={avatarClassName} />}
                 <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
                   <span id={`${id}-${i}`} className={cn(nameClassName, neutral && "text-xs text-muted-foreground", unknown && "sr-only")}>
                     {name}
@@ -240,6 +248,7 @@ export function OpeningReply({
   text,
   name,
   avatarUrl,
+  avatarFace,
   storyMode,
   textClassName,
   images,
@@ -249,6 +258,8 @@ export function OpeningReply({
   text: string;
   name: string;
   avatarUrl?: string;
+  /** 얼굴 원 안에 보일 부분 (그림의 face) */
+  avatarFace?: FaceFrame;
   storyMode: boolean;
   textClassName?: string;
   images?: BodyImages;
@@ -259,10 +270,10 @@ export function OpeningReply({
   const speakers = resolveSpeaker ? (speakerRoster ?? []) : null;
   const segments = storyMode ? null : segmentReply(text, { source: "opening", images, speakers });
   if (segments)
-    return <ReplySegments source="opening" segments={segments} character={{ name, imageUrl: avatarUrl }} resolveSpeaker={resolveSpeaker} textClassName={textClassName} />;
+    return <ReplySegments source="opening" segments={segments} character={{ name, imageUrl: avatarUrl, imageFace: avatarFace }} resolveSpeaker={resolveSpeaker} textClassName={textClassName} />;
   return (
     <div className="flex gap-3">
-      <Face url={avatarUrl} name={name} className="mt-0.5 size-9" />
+      <Face url={avatarUrl} face={avatarFace} name={name} className="mt-0.5 size-9" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <span className="text-sm font-semibold">{name}</span>
         <div className={cn(!storyMode && "rounded-2xl rounded-tl-md bg-card px-4 py-3 ring-1 ring-border")}>
