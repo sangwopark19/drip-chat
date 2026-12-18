@@ -285,7 +285,7 @@ export async function setUserRole(targetId: string, role: "user" | "admin"): Pro
       .set({ role: parsed.data.role })
       .where(eq(user.id, parsed.data.targetId))
       .returning({ id: user.id });
-    // 관리자 좋아요는 좋아요 수에 세지 않으므로, 권한이 바뀌면 이 사람이 좋아요한 캐릭터의 좋아요 수를 같은 기준으로 다시 센다.
+    // 권한 변경과 타인 좋아요 재집계를 함께 반영한다. 본인 좋아요는 조회 시 현재 권한으로 판정한다.
     if (updated) await recountLikesBy(updated.id, tx);
     return updated;
   });

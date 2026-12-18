@@ -29,17 +29,16 @@ export function LikeButton({
     if (!loggedIn) return router.push(`/signup?next=/character/${characterId}`);
     const next = !liked;
     setLiked(next);
-    setCount((c) => c + (next ? 1 : -1));
     startTransition(async () => {
       const res = await toggleLike(characterId);
       if (!res.ok) {
         setLiked(!next);
-        setCount((c) => c + (next ? -1 : 1));
         toast.error(res.error);
         return;
       }
       setLiked(res.data.liked);
       setCount(res.data.likeCount);
+      router.refresh();
     });
   };
 

@@ -1,23 +1,37 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import { after, before, describe, test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { characters, likes, user } from "@/db/schema";
-import { recountLikesBy } from "@/lib/like-counts";
+import { publicLikeCount, recountLikesBy, toggleCharacterLike } from "@/lib/like-counts";
 
-/*
- * 좋아요 수 다시 세기: 제작자 본인·관리자의 좋아요는 세지 않고, 권한이 바뀐 사람이 좋아요한 캐릭터만 다시 센다.
- * 메모리 PGlite에 실제 마이그레이션을 적용한다. 실행: pnpm test
- */
+// 메모리 PGlite에 실제 마이그레이션을 적용한다. 실행: pnpm test
 
 process.env.PGLITE_DIR = "memory://";
 delete process.env.DATABASE_URL;
 
+export async function connection() {}
+let rankCharacters: typeof import("@/lib/queries/characters").rankCharacters;
+
 before(async () => {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  await migrate(getDb() as any, { migrationsFolder: "./drizzle" });
+  const hooks = registerHooks({
+    resolve(id, context, next) {
+      if (["next/server", "next/navigation", "@/lib/auth"].includes(id)) {
+        return { shortCircuit: true, url: pathToFileURL(__filename).href };
+      }
+      return next(id, context);
+    },
+  });
+  try {
+    ({ rankCharacters } = await import("@/lib/queries/characters"));
+  } finally {
+    hooks.deregister();
+  }
+  await migrate(getDb() as Parameters<typeof migrate>[0], { migrationsFolder: "./drizzle" });
 });
 after(() => closeDb());
 
@@ -35,41 +49,84 @@ async function newCharacter(creatorId: string, likeCount: number) {
   return row.id;
 }
 
-const likeCountOf = async (id: string) => (await db.select({ n: characters.likeCount }).from(characters).where(eq(characters.id, id)))[0].n;
+async function likeCountOf(id: string) {
+  const [row] = await db
+    .select({ stored: characters.likeCount, public: publicLikeCount })
+    .from(characters)
+    .where(eq(characters.id, id));
+  return row;
+}
 
-describe("좋아요 수 다시 세기 (recountLikesBy)", () => {
-  test("관리자에서 일반으로 바뀐 사람의 좋아요가 세는 대상에 들어간다 (해제할 때 다른 사람 몫을 빼지 않도록)", async () => {
+async function changeRole(id: string, role: "user" | "admin") {
+  return db.transaction(async (tx) => {
+    await tx.update(user).set({ role }).where(eq(user.id, id));
+    return recountLikesBy(id, tx);
+  });
+}
+
+describe("캐릭터 좋아요 공개 집계", () => {
+  test("기간 랭킹에는 기간 내 제작자 본인 좋아요만 보태고 관리자 좋아요는 제외한다", async () => {
     const creator = await newUser();
-    const admin = await newUser("admin");
     const fan = await newUser();
-    // 토글 규칙대로 쌓인 값: 제작자 본인·관리자 좋아요는 세지 않아 팬 1명만 센다
+    const admin = await newUser("admin");
+    const recent = await newCharacter(creator, 0);
+    const older = await newCharacter(fan, 1);
+    await db.insert(likes).values([
+      { userId: creator, characterId: recent, createdAt: new Date("2026-12-18T01:00:00Z") },
+      { userId: admin, characterId: recent, createdAt: new Date("2026-12-18T01:00:00Z") },
+      { userId: fan, characterId: older, createdAt: new Date("2026-12-16T01:00:00Z") },
+      { userId: creator, characterId: older, createdAt: new Date("2026-12-16T01:00:00Z") },
+    ]);
+
+    const options = { viewer: null, hours: null, sort: "likes" } as const;
+    const totals = await rankCharacters(options);
+    assert.deepEqual(totals.map(({ id, score }) => [id, score]), [[older, 2], [recent, 1]]);
+
+    const period = await rankCharacters({ ...options, since: new Date("2026-12-18T00:00:00Z") });
+    assert.deepEqual(period.map(({ id, score }) => [id, score]), [[recent, 1], [older, 0]]);
+  });
+
+  test("이미 저장된 제작자 본인의 좋아요를 세고, 누르기와 취소를 공개 수치에 반영한다", async () => {
+    const creator = await newUser();
+    const fan = await newUser();
+    const admin = await newUser("admin");
     const character = await newCharacter(creator, 1);
     await db.insert(likes).values([
       { userId: creator, characterId: character },
-      { userId: admin, characterId: character },
       { userId: fan, characterId: character },
+      { userId: admin, characterId: character },
     ]);
 
-    await db.update(user).set({ role: "user" }).where(eq(user.id, admin));
-    assert.equal(await recountLikesBy(admin), 1);
-    assert.equal(await likeCountOf(character), 2, "이제 일반 이용자인 사람과 팬을 세고 제작자 본인은 세지 않는다");
+    assert.deepEqual(await likeCountOf(character), { stored: 1, public: 2 });
+    assert.deepEqual(await toggleCharacterLike(creator, character), { liked: false, likeCount: 1 });
+    assert.deepEqual(await toggleCharacterLike(creator, character), { liked: true, likeCount: 2 });
+    assert.deepEqual(await toggleCharacterLike(fan, character), { liked: false, likeCount: 1 });
+    assert.deepEqual(await toggleCharacterLike(fan, character), { liked: true, likeCount: 2 });
+    assert.deepEqual(await toggleCharacterLike(admin, character), { liked: false, likeCount: 2 });
+    assert.deepEqual(await toggleCharacterLike(admin, character), { liked: true, likeCount: 2 });
+    assert.deepEqual(await likeCountOf(character), { stored: 1, public: 2 });
   });
 
-  test("일반에서 관리자로 바뀐 사람의 좋아요는 빠지고, 그 사람이 좋아요하지 않은 캐릭터는 건드리지 않는다", async () => {
+  test("제작자가 관리자로 바뀌면 본인 작품과 타인의 작품에서 좋아요가 빠지고 일반 권한으로 돌아오면 복구된다", async () => {
     const creator = await newUser();
-    const promoted = await newUser();
     const fan = await newUser();
-    const liked = await newCharacter(creator, 2);
-    const untouched = await newCharacter(creator, 7);
+    const own = await newCharacter(creator, 1);
+    const another = await newCharacter(fan, 1);
+    const untouched = await newCharacter(fan, 7);
     await db.insert(likes).values([
-      { userId: promoted, characterId: liked },
-      { userId: fan, characterId: liked },
-      { userId: fan, characterId: untouched },
+      { userId: creator, characterId: own },
+      { userId: fan, characterId: own },
+      { userId: creator, characterId: another },
     ]);
 
-    await db.update(user).set({ role: "admin" }).where(eq(user.id, promoted));
-    assert.equal(await recountLikesBy(promoted), 1);
-    assert.equal(await likeCountOf(liked), 1);
-    assert.equal(await likeCountOf(untouched), 7);
+    assert.equal(await changeRole(creator, "admin"), 2);
+    assert.deepEqual(await likeCountOf(own), { stored: 1, public: 1 });
+    assert.deepEqual(await likeCountOf(another), { stored: 0, public: 0 });
+    assert.deepEqual(await likeCountOf(untouched), { stored: 7, public: 7 });
+
+    assert.equal(await changeRole(creator, "user"), 2);
+    assert.deepEqual(await likeCountOf(own), { stored: 1, public: 2 });
+    assert.deepEqual(await likeCountOf(another), { stored: 1, public: 1 });
+    assert.deepEqual(await toggleCharacterLike(creator, another), { liked: false, likeCount: 0 });
   });
 });

@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { characterDrafts, characters } from "@/db/schema";
+import { publicLikeCount } from "@/lib/like-counts";
 import { STAR_NAME } from "@/lib/config";
 import { homeSerif } from "@/lib/fonts";
 import { requireUser } from "@/lib/session";
@@ -74,7 +75,7 @@ async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/cha
         isExclusive: characters.isExclusive,
         reviewStatus: characters.reviewStatus,
         chatCount: characters.chatCount,
-        likeCount: characters.likeCount,
+        likeCount: publicLikeCount,
         updatedAt: characters.updatedAt,
         // 단일 테이블 조회에서는 drizzle이 컬럼 테이블명을 생략하므로 하위 쿼리는 이름을 직접 쓴다.
         hasRevision: sql<boolean>`exists (

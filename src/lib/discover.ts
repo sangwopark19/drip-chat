@@ -14,10 +14,10 @@ export const HOME_PICK_SIZE = 10;
 export const HOME_SECTION_MIN_ITEMS = 3;
 
 /**
- * 대화 수·좋아요 수(홈·랭킹 순서와 카드 수치)에 세는 사람인지. 제작자 본인과 운영 계정(관리자)은 세지 않는다.
+ * 대화 수(홈·랭킹 순서와 카드 수치)에 세는 사람인지. 제작자 본인과 운영 계정(관리자)은 세지 않는다.
  * 2026-12 정식 오픈 전 확인: 표시 대화 수 대부분이 제작자 본인·운영 계정의 대화였다(서도윤 39회 중 37회가 제작자).
  */
-export function countsTowardStats(actor: { id: string; role: string }, creatorId: string) {
+export function countsTowardChatStats(actor: { id: string; role: string }, creatorId: string) {
   return actor.id !== creatorId && actor.role !== "admin";
 }
 

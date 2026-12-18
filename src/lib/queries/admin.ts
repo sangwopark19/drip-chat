@@ -38,6 +38,7 @@ import {
   user,
   venicePrices,
 } from "@/db/schema";
+import { publicLikeCount } from "@/lib/like-counts";
 import { WITHDRAWN_CREATOR_ID } from "@/lib/config";
 import { creatorStats } from "@/lib/creator";
 import { pinnedTagOf } from "@/lib/discover";
@@ -528,7 +529,7 @@ export async function adminCharacters(opts: { q: string; filter: CharacterFilter
         ) recent
       ), '')`,
       chatCount: characters.chatCount,
-      likeCount: characters.likeCount,
+      likeCount: publicLikeCount,
       createdAt: characters.createdAt,
       updatedAt: characters.updatedAt,
       publishedAt: characters.publishedAt,
