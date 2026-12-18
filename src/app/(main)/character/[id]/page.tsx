@@ -46,6 +46,7 @@ import { homeSerif } from "@/lib/fonts";
 import { compactNumber, formatDate } from "@/lib/format";
 import { openingLine } from "@/lib/home-quote";
 import { PAIRING_BADGE_HREF, pairingBadges } from "@/lib/pairing";
+import { SHOW_PUBLIC_POPULARITY } from "@/lib/public-stats";
 import { characterAccess, getCharacter, hasLiked, isFollowing } from "@/lib/queries/characters";
 import { listCharacterRooms, listPersonas } from "@/lib/queries/chats";
 import {
@@ -289,9 +290,13 @@ async function CharacterProfile({
                   {!isOwner && !blockedByCreator && <FollowButton creatorId={character.creatorId} initialFollowing={following} loggedIn={Boolean(viewer)} className="h-9" />}
                 </div>
                 <div className="flex flex-wrap items-center gap-3.5 text-sm text-muted-foreground">
-                  <span className="flex items-center gap-1"><MessageCircle aria-label="대화" className="size-4" />{compactNumber(character.chatCount)}</span>
-                  <span className="flex items-center gap-1"><Heart aria-label="찜" className="size-4" />{compactNumber(character.likeCount)}</span>
-                  <span className="flex items-center gap-1"><MessageSquareText aria-label="댓글" className="size-4" />{compactNumber(character.commentCount)}</span>
+                  {SHOW_PUBLIC_POPULARITY && (
+                    <>
+                      <span className="flex items-center gap-1"><MessageCircle aria-label="대화" className="size-4" />{compactNumber(character.chatCount)}</span>
+                      <span className="flex items-center gap-1"><Heart aria-label="찜" className="size-4" />{compactNumber(character.likeCount)}</span>
+                      <span className="flex items-center gap-1"><MessageSquareText aria-label="댓글" className="size-4" />{compactNumber(character.commentCount)}</span>
+                    </>
+                  )}
                   <span className="lg:hidden">공개 이미지 {galleryImages.length}장</span>
                   {hiddenCount > 0 && <span className="inline-flex items-center gap-1 lg:hidden"><LockKeyhole className="size-3.5" />비공개 {hiddenCount}장</span>}
                 </div>
