@@ -144,3 +144,59 @@ test("잠금·문서 종료 뒤에는 이미 요청한 응답과 대기 중인 �
     assert.equal(view.calls.length, 2);
   }
 });
+
+test("전송 후 승인된 중간 답변을 입력란 앞에 표시하고 실패 시 비운다", async () => {
+  const handlers = new Map<string, EventHandler>();
+  const listen = (name: string, fn: EventHandler) => handlers.set(name, fn);
+  const window = { top: {} as unknown, addEventListener: listen, ReactNativeWebView: { postMessage() {} } };
+  window.top = window;
+  class Element {
+    children: Element[] = [];
+    textContent = "";
+    value = "";
+    hidden = false;
+    onsubmit?: (event: { preventDefault(): void }) => Promise<void>;
+    constructor(readonly tag: string) {}
+    append(...nodes: Element[]) { this.children.push(...nodes); }
+    replaceChildren(...nodes: Element[]) { this.children = nodes; }
+    setAttribute() {}
+    before() {}
+  }
+  const root = new Element("main");
+  let generation: string | undefined, clear = false, poll: (() => void) | undefined;
+  const document = {
+    querySelector: () => root, querySelectorAll: () => [], getElementById: () => ({}),
+    addEventListener: listen, createElement: (name: string) => new Element(name),
+    documentElement: { scrollHeight: 100 }, body: { scrollHeight: 100 },
+  };
+  runInNewContext(script, {
+    window, document, crypto, AbortController, addEventListener: listen, innerHeight: 600, scrollY: 0, scrollTo() {},
+    setInterval() {}, setTimeout(fn: () => void, ms: number) { if (ms === 500) poll = fn; }, clearTimeout() {},
+    async fetch(path: string, options: { body: string }) {
+      if (path.endsWith("/turns")) generation = JSON.parse(options.body).generationId;
+      const data = path.endsWith("/redeem")
+        ? { screen: "room", params: { roomId: "room" }, csrf: "test", epoch: 7, expiresAt: new Date(Date.now() + 600000).toISOString() }
+        : path.includes("/turns/")
+          ? { text: "검사한 문장", status: clear ? "failed" : "streaming", clear }
+          : { base: 60, title: "일반 작품", messages: [], seq: 1, activeGeneration: generation };
+      return { ok: true, json: async () => ({ v: 1, data }) };
+    },
+  });
+  for (const type of ["HELLO", "INIT"]) await handlers.get("message")!({
+    data: JSON.stringify({ type, nonce: "random-session-nonce", epoch: 1, sessionEpoch: 7, guest: false, ticket: "test" }),
+  });
+  const form = root.children.at(-1)!;
+  const pending = root.children.at(-2)!;
+  assert.equal(form.tag, "form");
+  assert.equal(pending.tag, "p");
+  assert.equal(pending.hidden, true);
+  form.children[0].value = "안녕";
+  await form.onsubmit!({ preventDefault() {} });
+  assert.equal(pending.hidden, false);
+  assert.equal(pending.textContent, "검사한 문장");
+  clear = true;
+  poll!();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(pending.textContent, "");
+  assert.equal(pending.hidden, true);
+});

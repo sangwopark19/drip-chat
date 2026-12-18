@@ -245,7 +245,7 @@
     const lines = new Map();
     const pending = node("p");
     pending.setAttribute("aria-live", "polite");
-    form.before(pending);
+    pending.hidden = true;
     input.placeholder = "메시지 입력";
     input.maxLength = 2000;
     submit.type = "submit";
@@ -256,7 +256,7 @@
       composing = false;
     };
     form.append(input, submit);
-    root.replaceChildren(header, hint, log, form);
+    root.replaceChildren(header, hint, log, pending, form);
     async function position(foreground = true) {
       if (!data || !active) return;
       if (writing) {
@@ -366,10 +366,18 @@
       }
       submit.textContent = data.activeGeneration ? "중단" : "전송";
       hint.textContent = data.activeGeneration ? "AI가 답변을 쓰고 있어요." : data.base === null ? "지금은 기존 대화만 읽을 수 있어요." : "AI 대화 · 한 번에 " + data.base + "크라운";
-      pending.textContent = "";
       if (next.activeGeneration && next.activeGeneration === lastTurn) {
         const partial = await api(path + "/turns/" + lastTurn);
-        if (partial.text && version === revision) pending.textContent = partial.text;
+        if (!active || version !== revision) return;
+        const visible = partial.status === "streaming" && !partial.clear ? partial.text || "" : "";
+        if (pending.textContent !== visible) {
+          pending.textContent = visible;
+          pending.hidden = !visible;
+          if (follow && visible) scrollTo(0, document.body.scrollHeight);
+        }
+      } else {
+        pending.hidden = true;
+        pending.textContent = "";
       }
       if (lastTurn && !next.activeGeneration) {
         const status = await api(path + "/turns/" + lastTurn);
