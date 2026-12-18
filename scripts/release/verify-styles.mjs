@@ -103,6 +103,7 @@ export async function checkLayout(sheets) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { digest, sheets } = await localStyles();
+  console.log(`[styles] 독립 빌드 공통 CSS sha256=${digest}`);
   const id = process.argv[2];
   const styles = id === "--local" ? sheets : await checkDeployment(await deploymentReader(id), digest);
   await checkLayout(styles);

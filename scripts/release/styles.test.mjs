@@ -58,9 +58,9 @@ test("보호 인증값은 검증한 프로젝트·커밋·운영 배포의 고�
 });
 
 test("CLI로 실행하면 빌드 산출물이 없을 때 두 검사 모두 실패한다", () => {
-  for (const script of ["styles.mjs", "verify-styles.mjs"]) {
-    const file = fileURLToPath(new URL(script, import.meta.url));
-    const run = spawnSync(process.execPath, [file, "dpl_test"], {
+  const file = fileURLToPath(new URL("verify-styles.mjs", import.meta.url));
+  for (const target of ["--local", "dpl_test"]) {
+    const run = spawnSync(process.execPath, [file, target], {
       encoding: "utf8", env: { ...process.env, NEXT_DIST_DIR: file + ".missing" },
     });
     assert.equal(run.status, 1);
