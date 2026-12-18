@@ -3,5 +3,5 @@
   "framework": "nextjs",
   "regions": ["icn1"],
   "git": { "deploymentEnabled": { "**": false, "main": true } },
-  "crons": [{ "path": "/api/cron/daily", "schedule": "0 0 * * *" }]
+  "crons": [{ "path": "/api/cron/daily", "schedule": "0 0 * * *" }, { "path": "/api/cron/mobile", "schedule": "*/5 * * * *" }]
 }

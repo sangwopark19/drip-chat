@@ -1,5 +1,6 @@
 import { and, count, eq, gt, isNull } from "drizzle-orm";
 import { db } from "@/db";
+import { visibleNotification } from "@/lib/access/blocks";
 import { notices, notifications, user } from "@/db/schema";
 
 /*
@@ -32,7 +33,9 @@ export type NotifyInput = {
 export async function notify(userId: string, input: NotifyInput) {
   try {
     if (NOTIFICATION_TYPES[input.type].optional) {
-      const [row] = await db.select({ prefs: user.notificationPrefs }).from(user).where(eq(user.id, userId));
+      const [row] = await db.select({ prefs: user.notificationPrefs }).from(user).where(and(
+        eq(user.id, userId), input.href ? visibleNotification(userId, input.href) : undefined,
+      ));
       if (!row || row.prefs[input.type] === false) return;
     }
     await db.insert(notifications).values({
@@ -52,7 +55,7 @@ export async function unreadNotificationCount(userId: string) {
   const [row] = await db
     .select({ value: count() })
     .from(notifications)
-    .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
+    .where(and(eq(notifications.userId, userId), visibleNotification(userId), isNull(notifications.readAt)));
   return row?.value ?? 0;
 }
 

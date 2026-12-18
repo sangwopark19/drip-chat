@@ -39,8 +39,8 @@ async function ownedRoom(roomId: string) {
   return { room, current } as const;
 }
 
-async function roomNames(room: NonNullable<Awaited<ReturnType<typeof getRoomForUser>>>, fallbackName: string) {
-  const [persona, character] = await Promise.all([resolvePersona(room, fallbackName), getCharacter(room.characterId)]);
+async function roomNames(room: NonNullable<Awaited<ReturnType<typeof getRoomForUser>>>) {
+  const [persona, character] = await Promise.all([resolvePersona(room), getCharacter(room.characterId)]);
   return { user: persona.name, char: character?.name ?? "캐릭터", cast: character?.cast ?? [] };
 }
 
@@ -81,7 +81,7 @@ export async function summarizeMemoryBookNow(roomId: string): Promise<ActionResu
   const owned = await ownedRoom(roomId);
   if ("error" in owned) return fail(owned.error!);
   try {
-    const names = await roomNames(owned.room, owned.current.name);
+    const names = await roomNames(owned.room);
     const updated = await refreshMemoryBook(owned.room, names, true);
     const [fresh] = await db.select({ memoryBook: chatRooms.memoryBook }).from(chatRooms).where(eq(chatRooms.id, roomId));
     return ok({ memoryBook: fresh?.memoryBook ?? owned.room.memoryBook, updated });
@@ -102,7 +102,7 @@ export async function setDetailedMemory(roomId: string, enabled: boolean): Promi
   }
   await db.update(chatRooms).set({ detailedMemory: enabled }).where(eq(chatRooms.id, roomId));
   if (!enabled) return ok({ backfilling: false });
-  const names = await roomNames(owned.room, owned.current.name);
+  const names = await roomNames(owned.room);
   after(async () => {
     try {
       await backfillMemoryChunks(roomId, names);
@@ -176,7 +176,7 @@ export async function resummarizeMemoryItem(roomId: string, id: string): Promise
   if (!(await allowFeature(owned.current.id, "summarize"))) return fail("재요약을 너무 자주 쓰고 있어요. 잠시 후 다시 시도해 주세요");
   if (!uuid.safeParse(id).success) return fail("잘못된 요청입니다");
   try {
-    const names = await roomNames(owned.room, owned.current.name);
+    const names = await roomNames(owned.room);
     const content = await resummarizeMemory(roomId, id, names);
     if (!content) return fail("이 구간의 대화가 남아 있지 않아 다시 요약할 수 없어요");
     return ok({ content });

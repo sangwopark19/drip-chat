@@ -19,6 +19,8 @@ import { pruneAxReadLog } from "@/lib/ax-export/read";
 import { pruneAnalytics } from "@/lib/analytics/retention";
 import { recoverStaleFirstPayOrders } from "@/lib/payments";
 import { recoverTossOrders } from "@/lib/toss-approval";
+import { pruneIntents } from "@/lib/access/start";
+import { pruneMobileAuth } from "@/lib/mobile/auth/session";
 import { pruneRateLimits } from "@/lib/rate-limit";
 import { purgeStorageDeletions } from "@/lib/storage-cleanup";
 import { recoverExpiredSpeech } from "@/lib/chat/speech";
@@ -105,6 +107,8 @@ export async function GET(req: Request) {
   });
 
   await pruneRateLimits();
+  await pruneMobileAuth(db);
+  await pruneIntents(db);
   await pruneAxReadLog().catch(() => console.error("[cron] AX 읽기 기록 정리 실패"));
   // 끝난 지 하루 지난 답변 생성 기록(이어보기용)과 방 이벤트(다른 화면 동기화용)는 지운다.
   await pruneGenerations();

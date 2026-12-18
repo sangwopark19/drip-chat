@@ -1,4 +1,6 @@
 import "server-only";
+import { recordLots } from "@/lib/store/ledger";
+import { storeOrders } from "@/db/mobile-commerce";
 import { RefundError } from "@/lib/refund-policy";
 import { and, asc, between, eq, gt, gte, inArray, isNull, ne, sql } from "drizzle-orm";
 import {
@@ -108,7 +110,7 @@ export async function adjustRefundLots(tx: Executor, order: Order, lots: OrderRe
     .set({ points: sql`${user.points} + ${total}` })
     .where(eq(user.id, order.userId))
     .returning({ balance: user.points });
-  await tx.insert(pointTransactions).values({
+  const [entry] = await tx.insert(pointTransactions).values({
     userId: order.userId,
     type: restore ? "order_refund_release" : "order_refund",
     amount: total,
@@ -116,7 +118,12 @@ export async function adjustRefundLots(tx: Executor, order: Order, lots: OrderRe
     balanceAfter: wallet.balance,
     // 내역 화면은 종류 이름(결제 환불 회수·환불 보류 해제) 뒤에 이 설명을 붙인다. 주문은 상품명으로 알아보게 한다.
     description: order.orderName,
-  });
+  }).returning({ id: pointTransactions.id });
+  await recordLots(tx, "adjust", entry.id, lots.map(lot => {
+    const delta = restore ? lot.take : -lot.take;
+    return { lotRef: lot.id, orderId: order.id, available: lot.expired ? 0 : delta,
+      expired: lot.expired ? delta : 0, revoked: -delta };
+  }));
 }
 
 /**
@@ -153,7 +160,10 @@ export async function revokeOrderRewards(tx: Executor, order: Order, refunded: n
       description: `결제 환불로 팬 유입 보상 회수 (${order.id.slice(-6)})`,
     });
   }
-  if (refunded !== order.amount) return;
+  if (refunded === order.amount) await revokeUnusedRewards(tx, order);
+}
+
+export async function revokeUnusedRewards(tx: Executor, order: Order) {
   // 차감·만료 정리와 같은 순서(지갑 → 묶음)로 잠근다.
   const owners = await tx
     .selectDistinct({ userId: pointLots.userId })
@@ -213,6 +223,11 @@ export async function settleRefundPass(tx: Executor, pass: UserPass, completed: 
   let nextStart = +pass.expiresAt;
   for (const next of queued) {
     if (+next.startsAt !== nextStart) break;
+    if (next.orderId) {
+      const [fixed] = await tx.select({ id: storeOrders.orderId }).from(storeOrders)
+        .where(and(eq(storeOrders.orderId, next.orderId), eq(storeOrders.store, "play")));
+      if (fixed) break;
+    }
     await tx
       .update(userPasses)
       .set({ startsAt: new Date(+next.startsAt - removed), expiresAt: new Date(+next.expiresAt - removed) })

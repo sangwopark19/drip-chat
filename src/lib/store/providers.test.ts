@@ -1,0 +1,420 @@
+import assert from "node:assert/strict";
+import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
+import { test, after, before } from "node:test";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { eq } from "drizzle-orm";
+import { closeDb, db, getDb } from "@/db";
+import { mobileAccounts, mobileEnvironment, orders, referrals, storeInbox, storeTransactions, user } from "@/db/schema";
+import { getWallet } from "@/lib/points";
+import { validateMobile } from "@/lib/mobile/environment";
+import { app, appleTransaction, playTransaction, skus, storeCatalog } from "./providers";
+import { assertReviewMarker, reviewUrl } from "./review";
+import { playNotice } from "./notices";
+import { createStoreOrder, mockStoreContext, listStoreProducts, reconcileStorePurchase } from "./orders";
+import { drainStoreInbox, enqueueStore, liveContext, processNativeReceipt, readStoreJob, sealStoreJob } from "./inbox";
+
+delete process.env.DATABASE_URL;
+process.env.PGLITE_DIR = "memory://";
+process.env.MOBILE_REVIEW_USER_IDS = "[]";
+process.env.MOBILE_STORE_HMAC_KEY = randomBytes(32).toString("hex");
+process.env.MOBILE_STORE_INBOX_KEY = randomBytes(32).toString("hex");
+const sku = skus[0];
+const token = "fixtureToken-123456";
+const config = validateMobile({
+  realm: "prod",
+  host: "m.areun.ai",
+  appId: app,
+  paymentMode: "live",
+  bucket: "mobile-private",
+  dbId: "babe5a79-c252-4ea2-b060-124a12894d11",
+  authIssuer: "areun-v1",
+  pushProject: "areun-mobile",
+  emailMode: "live",
+  aiPool: "live",
+});
+const catalog = {
+  version: 2,
+  sharedBalanceAndGiftsApproved: true,
+  purchaseEligibility: "verified-adult",
+  prices: Object.fromEntries(skus.map((k, i) => [k, (i + 1) * 1100])),
+};
+const playCatalog = { ...catalog, purchaseOptions: Object.fromEntries(skus.map((k) => [k, "option"])) };
+process.env.MOBILE_PLAY_CATALOG = JSON.stringify(playCatalog);
+process.env.MOBILE_APPLE_CATALOG = JSON.stringify(catalog);
+
+const money = (units: number) => ({ units: String(units), currencyCode: "KRW" });
+const option = { quantity: 1, purchaseOptionId: "option" };
+function playPair(binding: string) {
+  const purchase = {
+    purchaseCompletionTime: new Date().toISOString(),
+    regionCode: "KR",
+    orderId: "GPA.111-222-333",
+    obfuscatedExternalAccountId: binding,
+    acknowledgementState: "ACKNOWLEDGEMENT_STATE_PENDING",
+    productLineItem: [
+      { productId: sku, productOfferDetails: { ...option, consumptionState: "CONSUMPTION_STATE_YET_TO_BE_CONSUMED" } },
+    ],
+    purchaseStateContext: { purchaseState: "PURCHASED" },
+  };
+  const order = {
+    orderId: purchase.orderId,
+    purchaseToken: token,
+    state: "PROCESSED",
+    total: money(1100),
+    lineItems: [
+      {
+        productId: sku,
+        oneTimePurchaseDetails: option,
+      },
+    ],
+    orderHistory: {},
+  };
+  return { purchase, order };
+}
+before(async () => {
+  await migrate(getDb() as unknown as Parameters<typeof migrate>[0], { migrationsFolder: "./drizzle" });
+  await db.insert(mobileEnvironment).values({ realm: config.realm, dbId: config.dbId });
+});
+after(closeDb);
+async function owner() {
+  const id = randomUUID();
+  await db.insert(user).values({ id, name: "심사 합성", email: id + "@example.invalid" });
+  await db
+    .insert(mobileAccounts)
+    .values({ userId: id, ageSource: "verified", ageBand: "19_plus", checkedAt: new Date() });
+  return id;
+}
+
+test("정식 가격·구매 자격·후원 승인이 모두 있어야 견적을 낸다", () => {
+  const ctx = liveContext(config);
+  assert.throws(() => mockStoreContext(config, ctx.secret));
+  assert.deepEqual(
+    listStoreProducts(ctx, "apple").map((p) => p.won),
+    [1100, 2200, 3300, 4400, 5500, 6600],
+  );
+  try {
+    delete process.env.MOBILE_APPLE_CATALOG;
+    assert.throws(() => listStoreProducts(ctx, "apple"));
+    process.env.MOBILE_PLAY_CATALOG = JSON.stringify({ ...playCatalog, prices: { [sku]: 1100 } });
+    assert.throws(() => storeCatalog("play"));
+    process.env.MOBILE_PLAY_CATALOG = JSON.stringify({ ...playCatalog, sharedBalanceAndGiftsApproved: false });
+    assert.throws(() => storeCatalog("play"));
+  } finally {
+    process.env.MOBILE_APPLE_CATALOG = JSON.stringify(catalog);
+    process.env.MOBILE_PLAY_CATALOG = JSON.stringify(playCatalog);
+  }
+});
+
+test("검증된 Apple 사실에서만 한국 가격·종류·환불 백분율을 원 단위로 변환한다", () => {
+  const row = {
+    transactionId: "123",
+    productId: sku,
+    bundleId: app,
+    environment: "Production",
+    type: "Consumable",
+    quantity: 1,
+    inAppOwnershipType: "PURCHASED",
+    storefront: "KOR",
+    currency: "KRW",
+    purchaseDate: Date.now(),
+    price: 1_100_000,
+    appAccountToken: randomUUID(),
+  };
+  assert.equal(appleTransaction(row, "123", false).won, 1100);
+  for (const bad of [
+    { environment: "Sandbox" },
+    { bundleId: app + ".dev" },
+    { quantity: 2 },
+    { price: 1_100_001 },
+    { storefront: "USA" },
+    { type: "Non-Renewing Subscription" },
+    { appAccountToken: null },
+    { revocationDate: Date.now() },
+    { transactionId: "321" },
+  ]) {
+    assert.throws(() => appleTransaction({ ...row, ...bad } as typeof row, "123", false));
+  }
+  const refund = { ...row, revocationDate: Date.now(), revocationType: "REFUND_PRORATED", revocationPercentage: 40000 };
+  assert.equal(appleTransaction(refund, "123", false).refunded, 440);
+  assert.throws(() => appleTransaction({ ...refund, revocationPercentage: 1 }, "123", false));
+});
+
+test("Play 구매와 주문의 시험 여부·토큰·옵션·총액·환불 이력을 교차 검증한다", () => {
+  const { purchase, order } = playPair("a".repeat(64));
+  assert.equal(playTransaction(purchase, order, token, false).won, 1100);
+  const sandbox = { ...purchase, testPurchaseContext: {} };
+  assert.throws(() => playTransaction(sandbox, order, token, false));
+  assert.throws(() => playTransaction(purchase, order, token, true));
+  assert.equal(playTransaction(sandbox, order, token, true).binding, purchase.obfuscatedExternalAccountId);
+  assert.throws(() => playTransaction(purchase, order, token + "x", false));
+  for (const bad of [
+    { state: "PENDING" },
+    { orderId: "GPA.0" },
+    { total: { ...money(1100), nanos: 1 } },
+    { state: "REFUNDED" },
+    { lineItems: [{ productId: sku, oneTimePurchaseDetails: { ...option, purchaseOptionId: "other" } }] },
+  ]) {
+    assert.throws(() => playTransaction(purchase, { ...order, ...bad }, token, false));
+  }
+  assert.equal(
+    playTransaction(
+      purchase,
+      {
+        ...order,
+        state: "PARTIALLY_REFUNDED",
+        orderHistory: {
+          partialRefundEvents: [{ state: "PROCESSED_SUCCESSFULLY", refundDetails: { total: money(300) } }],
+        },
+      },
+      token,
+      false,
+    ).refunded,
+    300,
+  );
+});
+
+test("심사 DB·통지 경로를 구분하고 암호문을 다른 사건으로 옮겨도 풀 수 없다", () => {
+  const url = "postgres://postgres.aaaaaaaaaaaaaaaaaaaa:test@aws-0-ap-northeast-2.pooler.supabase.com:6543/postgres";
+  assert.throws(() => reviewUrl(url, url));
+  assert.throws(() => reviewUrl(url + "?sslmode=disable", url.replace("aaaa", "bbbb")));
+  assert.match(reviewUrl(url, url.replace("aaaa", "bbbb")), /verify-full/);
+  assert.throws(() => assertReviewMarker(config));
+  const sealed = sealStoreJob(token, "one");
+  assert.ok(!sealed.includes(token));
+  assert.equal(readStoreJob(sealed, "one"), token);
+  assert.throws(() => readStoreJob(sealed, "two"));
+  const message = (pkg: string) => ({
+    subscription: "expected",
+    message: {
+      messageId: "42",
+      data: Buffer.from(
+        JSON.stringify({
+          packageName: pkg,
+          oneTimeProductNotification: { notificationType: 1, purchaseToken: token },
+        }),
+      ).toString("base64"),
+    },
+  });
+  assert.equal(playNotice(message(app), "expected").proof, token);
+  assert.throws(() => playNotice(message(app), "wrong"));
+  assert.throws(() => playNotice(message("other"), "expected"));
+});
+
+test("Play 서버-주문-원장 연동 · 소비 응답 유실 뒤 재조회, 환불 통지 중복과 제작자 보상", async (t) => {
+  const buyer = await owner(),
+    creator = await owner();
+  await db.update(user).set({ creatorGrade: "star" }).where(eq(user.id, creator));
+  await db.insert(referrals).values({ refereeId: buyer, referrerId: creator });
+  const ctx = liveContext(config);
+  ctx.now = () => new Date(Date.now() - 120_000);
+  const item = await createStoreOrder(ctx, {
+    userId: buyer,
+    commandId: randomUUID(),
+    store: "play",
+    sku,
+    won: 1100,
+    version: 2,
+  });
+  ctx.now = () => new Date();
+  const { purchase, order } = playPair(item.binding);
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  process.env.MOBILE_PLAY_PUBLISHER = JSON.stringify({
+    client_email: "fake@example.invalid",
+    private_key: privateKey.export({ type: "pkcs8", format: "pem" }),
+  });
+  let consumed = 0;
+  let pages = 0;
+  let refunded = false;
+  t.mock.method(globalThis, "fetch", async (input: string) => {
+    const url = new URL(input);
+    if (url.hostname === "oauth2.googleapis.com") return Response.json({ access_token: "synthetic" });
+    assert.equal(url.hostname, "androidpublisher.googleapis.com");
+    if (url.pathname.endsWith("/voidedpurchases")) {
+      pages++;
+      return Response.json(url.searchParams.has("token") ? {} : { tokenPagination: { nextPageToken: "second" } });
+    }
+    if (input.endsWith(":consume")) {
+      assert.equal((await getWallet(buyer)).paid, 1000);
+      consumed++;
+      purchase.productLineItem[0].productOfferDetails.consumptionState = "CONSUMPTION_STATE_CONSUMED";
+      throw Error("response_lost");
+    }
+    if (input.includes("/orders/"))
+      return Response.json(
+        refunded
+          ? { ...order, state: "REFUNDED", orderHistory: { refundEvent: { refundDetails: { total: order.total } } } }
+          : order,
+      );
+    assert.ok(input.endsWith("/purchases/productsv2/tokens/" + token));
+    return Response.json(purchase);
+  });
+  await assert.rejects(processNativeReceipt(ctx, "play", buyer, item.orderId, token), /response_lost/);
+  assert.equal((await getWallet(buyer)).paid, 1000);
+  assert.equal((await db.select().from(user).where(eq(user.id, creator)))[0].stars, 55);
+  await db.update(storeInbox).set({ availableAt: new Date(0) });
+  assert.equal((await drainStoreInbox(config)).failed, 0);
+  assert.equal(consumed, 1);
+  assert.equal(pages, 2);
+  assert.equal(
+    (await db.select().from(storeTransactions).where(eq(storeTransactions.orderId, item.orderId)))[0].finish,
+    "done",
+  );
+  refunded = true;
+  assert.ok(await enqueueStore(ctx, "play", "VOIDED", "push-1", token));
+  assert.equal(await enqueueStore(ctx, "play", "VOIDED", "push-1", token), undefined);
+  assert.equal((await drainStoreInbox(config)).failed, 0);
+  assert.equal((await getWallet(buyer)).paid, 0);
+  assert.equal((await db.select().from(user).where(eq(user.id, creator)))[0].stars, 0);
+  assert.equal((await db.select().from(orders).where(eq(orders.id, item.orderId)))[0].status, "canceled");
+  assert.ok((await db.select().from(storeInbox)).every((x) => x.state === "done" && !x.sealed));
+});
+
+test("실거래가 저장되는 사이 과거 응답이 도착해도 이전 상태로 덮지 않는다", async () => {
+  const uid = await owner();
+  const ctx = liveContext(config);
+  const { orderId, binding } = await createStoreOrder(ctx, {
+    userId: uid,
+    commandId: randomUUID(),
+    store: "apple",
+    sku,
+    won: 1100,
+    version: 2,
+  });
+  const facts = {
+    store: "apple",
+    app,
+    realm: "prod",
+    externalId: "456",
+    purchasedAt: new Date(),
+    binding,
+    sku,
+    won: 1100,
+    quantity: 1,
+    country: "KR",
+    currency: "KRW",
+    eventId: "event-1",
+    refunded: 1100,
+    status: "refunded",
+    revision: 1,
+  } as const;
+  const request = { userId: uid, orderId, proof: "synthetic" };
+  await reconcileStorePurchase({ ...ctx, verify: async () => facts }, request);
+  await assert.rejects(
+    reconcileStorePurchase(
+      { ...ctx, verify: async () => ({ ...facts, eventId: "event-2", status: "purchased", refunded: 0 }) },
+      request,
+    ),
+    /store_race/,
+  );
+  assert.equal((await getWallet(uid)).paid, 0);
+  const reversal = { ...facts, eventId: "reversal", refunded: 0, revision: 2 };
+  await reconcileStorePurchase({ ...ctx, verify: async () => ({ ...reversal, status: "reversed" }) }, request);
+  await reconcileStorePurchase(
+    { ...ctx, verify: async () => ({ ...reversal, status: "purchased", revision: 3 }) },
+    request,
+  );
+  assert.equal((await getWallet(uid)).paid, 1000);
+});
+
+test("동일한 사용자 ID도 심사 지갑·주문·정산 신청은 별도 프로젝트에만 기록한다", async () => {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { drizzle } = await import("drizzle-orm/pglite");
+  const { schema, runReview } = await import("@/db");
+  const { handleStore } = await import("./handler");
+  const { issueGuest, mobilePrincipal, upgradeGuest, opaque, digest } = await import("@/lib/mobile/auth/session");
+  const { commitPayout, confirmIntent } = await import("./confirm");
+  const client = new PGlite();
+  const review = drizzle(client, { schema });
+  const ctx = { ...liveContext(config), db: review as unknown as typeof db, mode: "review" as const };
+  const userId = await owner();
+  try {
+    await migrate(review, { migrationsFolder: "./drizzle" });
+    await review.insert(mobileEnvironment).values({ realm: "review", dbId: "6d2ac19e-6ddb-47b8-b834-f9d653ded41d" });
+    await review.insert(user).values({
+      id: userId,
+      name: "합성 계정",
+      email: userId + "@example.invalid",
+      creatorVerifiedAt: new Date(),
+      creatorGrade: "star",
+      stars: 50000,
+    });
+    await review
+      .insert(mobileAccounts)
+      .values({ userId, ageSource: "verified", ageBand: "19_plus", checkedAt: new Date() });
+    const request = { userId, commandId: randomUUID(), store: "apple" as const, sku, won: 1100, version: 2 };
+    await assert.rejects(createStoreOrder({ ...ctx, db }, request), /store_disabled/);
+    await assert.rejects(createStoreOrder({ ...ctx, mode: "live" }, request), /dbId/);
+    const item = await createStoreOrder(ctx, request);
+    await reconcileStorePurchase(
+      {
+        ...ctx,
+        verify: async () => ({
+          realm: "review",
+          app,
+          store: "apple",
+          externalId: "555",
+          eventId: "review-synthetic",
+          status: "purchased",
+          revision: 1,
+          binding: item.binding,
+          sku,
+          quantity: 1,
+          currency: "KRW",
+          country: "KR",
+          won: 1100,
+          refunded: 0,
+          purchasedAt: new Date(),
+        }),
+      },
+      { userId, orderId: item.orderId, proof: "synthetic" },
+    );
+    assert.equal((await getWallet(userId, ctx.db)).paid, 1000);
+    assert.equal((await getWallet(userId)).paid, 0);
+    assert.equal(await db.$count(orders, eq(orders.userId, userId)), 0);
+    const guest = await issueGuest(ctx.db, "prod", {
+      platform: "ios",
+      build: 2,
+      nonce: randomUUID(),
+      bridgeVersions: [1],
+    });
+    assert.ok(guest);
+    const session = (access: string) =>
+      mobilePrincipal(
+        new Request("https://m.areun.ai/", { headers: { authorization: "Bearer " + access } }),
+        ctx.db,
+        "prod",
+      );
+    const p = await session(guest.access);
+    assert.ok(p);
+    const member = await ctx.db.transaction((tx) => upgradeGuest(tx, p, userId));
+    assert.ok(member);
+    const principal = await session(member.access);
+    assert.ok(principal);
+    process.env.MOBILE_REVIEW_USER_IDS = JSON.stringify([userId]);
+    const read = () =>
+      handleStore(new Request("https://m.areun.ai/api/mobile/v1/earnings"), "/earnings", config, ctx.secret, principal);
+    assert.equal((await read())?.status, 403);
+    const response = await runReview(ctx.db, read);
+    assert.equal(response?.status, 200);
+    assert.equal((await response?.json()).data.stars, 50000);
+    process.env.MOBILE_REVIEW_USER_IDS = "[]";
+    assert.equal((await runReview(ctx.db, read))?.status, 403);
+    const draft = { type: "payout", stars: 50000 };
+    const { confirmRef, reason } = await confirmIntent(principal, draft, ctx);
+    const reauth = opaque();
+    await review.insert(schema.mobileTickets).values({
+      userId,
+      family: principal.familyId,
+      purpose: "reauth",
+      digest: digest(reauth),
+      payload: {},
+      challenge: digest(JSON.stringify(["payout", reason])),
+      expiresAt: new Date(Date.now() + 300000),
+    });
+    await commitPayout(principal, randomUUID(), { ...draft, confirmRef, reauth }, ctx);
+    assert.equal(await review.$count(schema.payoutRequests), 1);
+    assert.equal(await db.$count(schema.payoutRequests), 0);
+  } finally {
+    await client.close();
+  }
+});

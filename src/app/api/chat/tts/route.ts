@@ -1,3 +1,4 @@
+import { consentError, trialConsent } from "@/lib/mobile/auth/trial";
 import { VOICE_CHOICES } from "@/lib/voices";
 import { saveSpeech, speechQuote, SpeechConflict } from "@/lib/chat/speech";
 import { voiceOptions } from "@/lib/chat/voice-options";
@@ -63,7 +64,7 @@ export async function POST(req: Request) {
   if (selectedLayout(msg.meta.layouts).format !== "chat") return errorResponse(400, "문서·게시판·메신저는 음성으로 읽지 않아요");
 
   const statusWindow = Boolean(activeStatusWindow(character.chatSettings?.statusWindow));
-  const persona = msg.content.includes("@") ? (await resolvePersona(room, current.name)).name : "";
+  const persona = msg.content.includes("@") ? (await resolvePersona(room)).name : "";
   const text = speechInput(msg.content, chatRoster(character.cast, character.name, persona), statusWindow);
   if (!text) return errorResponse(400, "읽을 대사가 없어요");
 
@@ -88,6 +89,7 @@ export async function POST(req: Request) {
     return errorResponse(409, "대사나 차감액이 바뀌었어요. 듣기를 다시 열어 주세요.");
   }
   if (quote.url) return Response.json({ url: quote.url, cost: 0, cached: true });
+  if (process.env.MOBILE_CONFIG && (!(await trialConsent(current.id, "voice")))) return consentError();
   if (isMockMode()) return errorResponse(503, "모의 모드에서는 새 음성을 만들 수 없어요.", "MOCK_MODE");
   if (!(await rateLimit(`tts:${current.id}`, 10, 60))) {
     return errorResponse(429, "음성 요청이 너무 많아요. 잠시 후 다시 시도해 주세요.", "RATE_LIMIT");

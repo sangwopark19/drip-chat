@@ -3,6 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { worlds, type WorldSnapshot } from "@/db/schema";
 import type { UsageScope } from "@/lib/ai/usage";
+import { resubmitLinkedWorks } from "@/lib/access/works";
 import { notify } from "@/lib/notifications";
 import { allowFeature } from "@/lib/rate-limit";
 import { judgeReviewText, REVIEW_FLAGS, type ReviewVerdict } from "@/lib/review";
@@ -112,7 +113,9 @@ export async function reviewWorld(worldId: string, opts: { judge?: WorldJudge } 
       if (!verdict || (adultOnly && now.some((c) => !c.isAdult))) return { status: "again" };
       if (verdict.pass) {
         await tx.update(worlds).set({ approved: draft, reviewStatus: "approved", reviewNote: "", ...keepUpdatedAt }).where(eq(worlds.id, worldId));
-        return { status: "approved", reviewed: true, released: await releaseHeldWorks(tx, worldId) };
+        const released = await releaseHeldWorks(tx, worldId);
+        await resubmitLinkedWorks(tx, worldId, locked.creatorId);
+        return { status: "approved", reviewed: true, released };
       }
       const reason = `${verdict.flags.map((f) => REVIEW_FLAGS[f]).join(", ") || "정책 확인 필요"}${verdict.reason ? ` — ${verdict.reason}` : ""}`;
       const note = `자동 심사 반려: ${reason}`.slice(0, 300);

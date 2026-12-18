@@ -68,7 +68,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
     listChatModels(current.clubTier),
     listPersonas(current.id),
     listCharacterRooms(current.id, character.id),
-    resolvePersona(room, current.name),
+    resolvePersona(room),
     activePasses(current.id),
     listUserNotes(current.id, character.id),
     getRoomFeedback(room.id, current.id),

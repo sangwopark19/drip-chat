@@ -1,9 +1,16 @@
 import "server-only";
+import { approveMemory, projectedText, readRoom } from "@/lib/access/rooms";
+import { mobileGate } from "@/lib/mobile/auth/consent";
+import { lockFamily, type Principal } from "@/lib/mobile/auth/session";
+import { classify } from "@/lib/mobile/safety";
+import type { Executor } from "@/lib/points";
+import { trialMemoryConsent } from "@/lib/mobile/auth/trial";
 import { and, asc, count, desc, eq, gt, gte, inArray, lte, sql } from "drizzle-orm";
 import { embed, embedMany } from "ai";
 import { db } from "@/db";
 import {
   characters,
+  consentHeads,
   chatRooms,
   messages,
   roomMemories,
@@ -89,7 +96,9 @@ async function summarize(
   maxChars: number,
   usage: UsageScope,
   fit: (text: string, maxChars: number) => string = clipToChars,
+  revalidate?: () => Promise<void>,
 ) {
+  if (process.env.MOBILE_CONFIG && !(await trialMemoryConsent(usage.roomId))) return "";
   if (isMockMode()) return `(모의 요약) ${body.replace(/\s+/g, " ").slice(0, Math.min(maxChars, 200))}`;
   const { model, providerOptions } = utilityModel();
   const result = await generateTextWithUsage(
@@ -99,9 +108,11 @@ async function summarize(
       prompt: `${instruction}\n\n${body}`,
       temperature: 0.3,
       maxOutputTokens: summaryMaxTokens(maxChars),
+      ...(revalidate ? { abortSignal: AbortSignal.timeout(22_000) } : {}),
       providerOptions,
     },
     { kind: "memory", ...usage },
+    revalidate,
   );
   let text = result.text.trim();
   if (result.finishReason === "length") {
@@ -114,29 +125,58 @@ async function summarize(
 // ── 메모리북 ────────────────────────────────────────────────────────────
 
 /** 새 메시지가 충분히 쌓였으면 메모리북을 갱신한다. 갱신했으면 true. */
-export async function refreshMemoryBook(room: ChatRoom, names: MemoryNames, force = false) {
+export async function refreshMemoryBook(room: ChatRoom, names: MemoryNames, force = false,
+  mobile?: { principal: Principal; versionId: string; consentSeq: number }) {
   if (!force && !room.memoryBookAuto) return false;
   const rows = await db
-    .select({ role: messages.role, content: messages.content, meta: messages.meta, createdAt: messages.createdAt })
+    .select({ id: messages.id, role: messages.role, content: messages.content, meta: messages.meta, createdAt: messages.createdAt })
     .from(messages)
     .where(and(eq(messages.roomId, room.id), room.memoryBookUntil ? gt(messages.createdAt, room.memoryBookUntil) : undefined))
     .orderBy(asc(messages.createdAt), asc(messages.id))
     .limit(120);
   if (!rows.length || (!force && rows.length < MEMORY_BOOK_INTERVAL)) return false;
 
+  const eligible = async (tx: Executor) => {
+    const allowed = await readRoom(tx, room.userId, room.id);
+    if (!allowed || allowed.activeGeneration || allowed.seq !== room.eventSeq || allowed.memory !== room.memoryBook) return false;
+    if (mobile) {
+      const [head] = await tx.select().from(consentHeads).where(and(eq(consentHeads.userId, room.userId),
+        eq(consentHeads.topic, "chat_memory")));
+      if (allowed.versionId !== mobile.versionId || mobile.consentSeq !== head?.seq ||
+        await mobileGate(tx, room.userId, "chat_memory") || !await lockFamily(tx, mobile.principal)) return false;
+    }
+    const byId = new Map(allowed.messages.map(m => [m.id, m]));
+    return rows.every(row => byId.get(row.id)?.text === projectedText(row.role, row.content));
+  };
+  const safe = !!process.env.MOBILE_CONFIG && await db.transaction(eligible);
+  if (mobile && !safe) return false;
+  const lines = mobile ? rows.map(row => ({ role: row.role, content: projectedText(row.role, row.content) })) : rows;
   const summary = await summarize(
     memoryBookInstruction(room.memoryBook, MEMORY_BOOK_MAX),
-    `[발화자 구분]\n사용자: ${names.user}\n캐릭터: ${names.char}${castLine(names)}\n\n[새 대화]\n${transcript(rows, names, await roomStatusWindowOn(room.id))}`,
+    `[발화자 구분]\n사용자: ${names.user}\n캐릭터: ${names.char}${castLine(names)}\n\n[새 대화]\n${transcript(lines, names, await roomStatusWindowOn(room.id))}`,
     MEMORY_BOOK_MAX,
     { roomId: room.id, userId: room.userId, characterId: room.characterId },
     fitMemoryBook,
+    mobile ? async () => {
+      if (!(await db.transaction(eligible))) throw Error("restricted");
+    } : undefined,
   );
-  if (!summary) return false;
-  await db
-    .update(chatRooms)
-    .set({ memoryBook: summary, memoryBookUntil: rows[rows.length - 1].createdAt })
-    .where(eq(chatRooms.id, room.id));
-  return true;
+  if (!summary || (mobile && classify(summary) !== "allow")) return false;
+  const next = { memoryBook: summary, memoryBookUntil: rows[rows.length - 1].createdAt };
+  if (!process.env.MOBILE_CONFIG) {
+    await db.update(chatRooms).set(next).where(eq(chatRooms.id, room.id));
+    return true;
+  }
+  return db.transaction(async tx => {
+    const [current] = await tx.select().from(chatRooms).where(eq(chatRooms.id, room.id)).for("update");
+    if (!current || current.eventSeq !== room.eventSeq || current.memoryBook !== room.memoryBook ||
+      current.memoryBookUntil?.getTime() !== room.memoryBookUntil?.getTime() || (!force && !current.memoryBookAuto)) return false;
+    const share = safe && await eligible(tx);
+    if (mobile && !share) return false;
+    await tx.update(chatRooms).set(next).where(eq(chatRooms.id, room.id));
+    if (share && !await approveMemory(tx, room.id, summary) && mobile) throw Error("memory_source");
+    return true;
+  });
 }
 
 // ── 세부기억 ────────────────────────────────────────────────────────────
@@ -195,7 +235,7 @@ export async function buildMemoryChunks(roomId: string, names: MemoryNames, maxC
 }
 
 async function embedTexts(values: string[], roomId: string): Promise<number[][] | null> {
-  if (isMockMode() || !values.length) return null;
+  if (isMockMode() || !values.length || process.env.MOBILE_CONFIG) return null;
   try {
     const { embeddings, usage } = await embedMany({ model: embeddingModel(), values });
     await recordUsage({ kind: "embedding", roomId, modelId: embeddingModelId(), promptTokens: usage.tokens });
@@ -237,7 +277,7 @@ function keywordScore(query: string, text: string) {
 async function scoreMemories(roomId: string, candidates: RoomMemory[], query: string): Promise<{ m: RoomMemory; score: number }[]> {
   const withVectors = candidates.filter((m) => Array.isArray(m.embedding) && m.embedding.length);
   let queryVector: number[] | null = null;
-  if (withVectors.length && !isMockMode() && query.trim()) {
+  if (withVectors.length && !process.env.MOBILE_CONFIG && !isMockMode() && query.trim()) {
     try {
       const result = await embed({ model: embeddingModel(), value: query.slice(0, 2000) });
       queryVector = result.embedding;

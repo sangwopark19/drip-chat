@@ -1,0 +1,10 @@
+{
+  "name": "@areun/mobile-contracts",
+  "private": true,
+  "version": "1.0.0",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "check": "tsc --noEmit && tsx --test src/*.test.ts"
+  },
+  "dependencies": { "zod": "^4.6.7" }
+}

@@ -1,7 +1,7 @@
 import "server-only";
 import { and, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { chatRooms, messages, personas, user, userNotes, type ChatRoom } from "@/db/schema";
+import { chatRooms, messages, personas, roomClassifications, userNotes, type ChatRoom } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { applyShortcut, buildSystemPrompt, buildTurnContext, mainSpeakerName, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
 import { creatorCommands } from "@/lib/chat-commands";
@@ -19,15 +19,6 @@ import { loadLinkedWorld } from "@/lib/worlds/linked";
 
 const GENDER_LABEL: Record<string, string> = { female: "여성", male: "남성" };
 
-function ageFromBirth(birthDate: string | null) {
-  if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) return "";
-  const [y, m, d] = birthDate.split("-").map(Number);
-  const now = new Date();
-  let age = now.getFullYear() - y;
-  if (now.getMonth() + 1 < m || (now.getMonth() + 1 === m && now.getDate() < d)) age--;
-  return age > 0 && age < 130 ? `${age}세` : "";
-}
-
 /** 성별·나이를 설명 앞에 붙여 캐릭터가 함께 인식하게 한다. */
 function describe(p: { description: string; gender?: string; age?: string }) {
   const facts = [
@@ -42,12 +33,12 @@ export type ResolvedPersona = {
   description: string;
   /** male · female · ""(정하지 않음). 정하면 프롬프트가 그 성별로만 부르고 묘사하게 한다 */
   gender: string;
-  /** persona: 방에 고른 페르소나, default: 기본 페르소나, profile: 기본 프로필 */
-  source: "persona" | "default" | "profile";
+  /** persona: 방에 고른 페르소나, default: 기본 페르소나, alias: 방 호칭 */
+  source: "persona" | "default" | "alias";
 };
 
-/** 방에 연결된 페르소나 → 기본 페르소나 → 기본 프로필(닉네임·상세정보) 순으로 사용자 정체성을 정한다. */
-export async function resolvePersona(room: Pick<ChatRoom, "personaId" | "userId">, fallbackName: string): Promise<ResolvedPersona> {
+/** 방에 연결된 페르소나 → 기본 페르소나 → 방별 호칭 순으로 사용자 정체성을 정한다. */
+export async function resolvePersona(room: Pick<ChatRoom, "personaId" | "userId" | "id">): Promise<ResolvedPersona> {
   if (room.personaId) {
     const [p] = await db
       .select()
@@ -60,16 +51,10 @@ export async function resolvePersona(room: Pick<ChatRoom, "personaId" | "userId"
     .from(personas)
     .where(and(eq(personas.userId, room.userId), eq(personas.isDefault, true)));
   if (def) return { name: def.name, description: describe(def), gender: def.gender, source: "default" };
-  const [profile] = await db
-    .select({ name: user.name, gender: user.gender, birthDate: user.birthDate, profileDetail: user.profileDetail })
-    .from(user)
-    .where(eq(user.id, room.userId));
-  return {
-    name: fallbackName || profile?.name || "나",
-    description: profile ? describe({ description: profile.profileDetail, gender: profile.gender, age: ageFromBirth(profile.birthDate) }) : "",
-    gender: profile?.gender ?? "",
-    source: "profile",
-  };
+  const [choice] = await db.select({ alias: roomClassifications.alias }).from(roomClassifications)
+    .innerJoin(chatRooms, eq(chatRooms.id, roomClassifications.roomId))
+    .where(and(eq(chatRooms.id, room.id), eq(chatRooms.userId, room.userId)));
+  return { name: choice?.alias?.trim() || "나", description: "", gender: "", source: "alias" };
 }
 
 /** 방에 적용할 유저노트: 라이브러리에서 고른 노트 → 방 전용 메모 순 */

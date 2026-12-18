@@ -157,7 +157,7 @@ export function runGeneration(opts: {
       else await settle("done", event.text, { event });
     },
     onError: async ({ error }) => {
-      console.error("[chat] stream error", error);
+      console.error("[chat] stream error", error instanceof Error ? error.name : "error");
       await settle("failed", tracker.text, { error });
     },
     onAbort: async () => {
@@ -201,7 +201,7 @@ export function runGeneration(opts: {
       writer.write({ type: "finish" });
     },
     onError: (error) => {
-      console.error("[chat]", error);
+      console.error("[chat]", error instanceof Error ? error.name : "error");
       void settle("failed", tracker.text, { error });
       return FAILED_MESSAGE;
     },

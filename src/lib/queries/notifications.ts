@@ -3,12 +3,13 @@ import { and, count, desc, eq, inArray, isNull, lte } from "drizzle-orm";
 import { connection } from "next/server";
 import { cache } from "react";
 import { db } from "@/db";
+import { visibleNotification } from "@/lib/access/blocks";
 import { notices, notifications } from "@/db/schema";
 import { NOTIFICATION_FILTERS, type NotificationFilter } from "@/components/notifications/constants";
 
 function filterWhere(userId: string, filter: NotificationFilter) {
   const types = NOTIFICATION_FILTERS.find((f) => f.value === filter)?.types;
-  return and(eq(notifications.userId, userId), types ? inArray(notifications.type, [...types]) : undefined);
+  return and(eq(notifications.userId, userId), visibleNotification(userId), types ? inArray(notifications.type, [...types]) : undefined);
 }
 
 export type NotificationRow = {
@@ -48,7 +49,7 @@ export async function countUnreadNotifications(userId: string) {
   const [row] = await db
     .select({ value: count() })
     .from(notifications)
-    .where(and(eq(notifications.userId, userId), isNull(notifications.readAt)));
+    .where(and(eq(notifications.userId, userId), visibleNotification(userId), isNull(notifications.readAt)));
   return row?.value ?? 0;
 }
 

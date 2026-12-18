@@ -1,0 +1,27 @@
+import { NextResponse, type NextRequest } from "next/server";
+
+export function proxy(request: NextRequest) {
+  const host = request.headers.get("host");
+  const path = request.nextUrl.pathname;
+  const local = host === "127.0.0.1:3817";
+  const prod = host === "m.areun.ai";
+  const mobile = /^\/(m|api\/(mobile|store))(\/|$)/.test(path);
+  const reject = () => new NextResponse(null, { status: 404, headers: { "Cache-Control": "no-store" } });
+  if (!local && !prod) return mobile ? reject() : NextResponse.next();
+  if (prod && (process.env.VERCEL_ENV !== "production" || request.headers.get("x-forwarded-proto") !== "https")) return reject();
+  if (request.headers.has("next-action") || request.headers.has("rsc") || path.includes("%") || path.includes("//")) return reject();
+  const get = request.method === "GET";
+  if (prod && get && !request.nextUrl.search &&
+      ["/.well-known/assetlinks.json", "/.well-known/apple-app-site-association"].includes(path)) return NextResponse.next();
+  if (!process.env.MOBILE_CONFIG || (local && process.env.NODE_ENV === "production")) return reject();
+  if (prod && get && /^\/api\/mobile\/browser\/(callback\/(google|kakao)|nice\/[\w-]+)$/.test(path))
+    return NextResponse.next();
+  if (request.nextUrl.search) return reject();
+  if (prod && request.method === "POST" &&
+      ["/api/store/apple/v2", "/api/store/play/rtdn", "/api/mobile/browser/callback/apple"].includes(path)) return NextResponse.next();
+  if (prod && get && (/^\/api\/mobile\/browser\/start\/[\w-]+$/.test(path) || path === "/return")) return NextResponse.next();
+  if (prod && ["/api/mobile/v1/auth/simulate", "/api/mobile/v1/purchases/mock"].includes(path)) return reject();
+  if (path.startsWith("/api/mobile/v1/") || (get && /^\/m\/(bootstrap|(view|studio|media|community)\.js)$/.test(path)))
+    return NextResponse.next();
+  return reject();
+}

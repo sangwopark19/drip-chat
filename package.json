@@ -17,11 +17,22 @@
     "db:studio": "drizzle-kit studio",
     "models:sync": "tsx --conditions=react-server scripts/sync-models.ts",
     "art:generate": "tsx scripts/generate-art.ts",
-    "art:styles": "tsx scripts/generate-style-previews.ts"
+    "art:styles": "tsx scripts/generate-style-previews.ts",
+    "mobile:check": "pnpm --filter @areun/mobile-contracts check && pnpm --filter @areun/mobile check && node scripts/mobile/boundary.mjs",
+    "mobile:bundle": "pnpm --filter @areun/mobile bundle",
+    "mobile:postgres": "tsx --conditions=react-server --test scripts/mobile/postgres.test.ts",
+    "mobile:dev": "tsx --conditions=react-server scripts/mobile/dev.ts",
+    "mobile:continuity": "tsx --conditions=react-server scripts/mobile/continuity.ts",
+    "mobile:development": "tsx scripts/mobile/development.ts",
+    "mobile:internal": "tsx scripts/mobile/internal.ts",
+    "mobile:direct": "node scripts/mobile/direct.mjs",
+    "mobile:readiness": "tsx scripts/mobile/readiness.ts"
   },
   "dependencies": {
     "@ai-sdk/openai-compatible": "^3.0.68",
     "@ai-sdk/react": "^4.0.143",
+    "@apple/app-store-server-library": "3.1.0",
+    "@areun/mobile-contracts": "workspace:*",
     "@aws-sdk/client-s3": "^3.1151.0",
     "@electric-sql/pglite": "^0.5.9",
     "@vercel/functions": "^3.12.0",

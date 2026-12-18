@@ -1,19 +1,14 @@
 "use server";
 
-import { eq, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { refresh } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
-import { db } from "@/db";
-import { characters, comments, donations, user } from "@/db/schema";
 import { checkBadges } from "@/lib/badges";
 import { DONATION_MAX, DONATION_MESSAGE_MAX, DONATION_MIN, POINT_NAME } from "@/lib/config";
-import { donationRate, grantStars } from "@/lib/creator";
-import { withJosa } from "@/lib/josa";
-import { isBlockedBetween, isSuspended } from "@/lib/moderation";
-import { notify } from "@/lib/notifications";
-import { getWallet, InsufficientPointsError, refundPoints, spendPoints } from "@/lib/points";
-import { rateLimit } from "@/lib/rate-limit";
+import { isSuspended } from "@/lib/moderation";
+import { getWallet, InsufficientPointsError } from "@/lib/points";
+import { donateOnce, DonationError } from "@/lib/store/donations";
 import { getCurrentUser } from "@/lib/session";
 import { fail, ok, type ActionResult } from "./result";
 
@@ -26,6 +21,7 @@ export async function donationWallet(): Promise<ActionResult<{ paid: number }>> 
 }
 
 const donateSchema = z.object({
+  commandId: z.uuid().optional(),
   toUserId: z.string().min(1).max(64),
   characterId: z.string().uuid().optional(),
   amount: z
@@ -50,83 +46,20 @@ export async function donate(input: z.input<typeof donateSchema>): Promise<Actio
   if (isSuspended(current)) return fail("이용이 제한된 계정은 후원할 수 없어요");
   const parsed = donateSchema.safeParse(input);
   if (!parsed.success) return fail(parsed.error.issues[0]?.message ?? "잘못된 입력입니다");
-  const { toUserId, characterId, amount, message } = parsed.data;
-  if (toUserId === current.id) return fail("자기 자신에게는 후원할 수 없어요");
-
-  const [target] = await db.select({ id: user.id, name: user.name, grade: user.creatorGrade }).from(user).where(eq(user.id, toUserId));
-  if (!target) return fail("탈퇴했거나 찾을 수 없는 제작자예요");
-
-  let character: { id: string; name: string } | null = null;
-  if (characterId) {
-    const [row] = await db
-      .select({ id: characters.id, name: characters.name, creatorId: characters.creatorId, status: characters.status, moderation: characters.moderation })
-      .from(characters)
-      .where(eq(characters.id, characterId));
-    if (!row || row.creatorId !== toUserId || row.status !== "published") return fail("후원할 캐릭터를 찾을 수 없어요");
-    if (row.moderation === "violated") return fail("운영 정책에 따라 후원할 수 없는 캐릭터예요");
-    character = { id: row.id, name: row.name };
-  }
-  if (await isBlockedBetween(current.id, toUserId)) return fail("차단 관계인 제작자에게는 후원할 수 없어요");
-  if (!(await rateLimit(`donation:${current.id}`, 1, 10))) return fail("후원은 10초에 한 번만 할 수 있어요. 잠시 후 다시 시도해 주세요");
-
-  const label = character ? `'${character.name}' 후원` : `${target.name}님 후원`;
-  let spent;
+  const { toUserId, characterId, amount, message, commandId } = parsed.data;
   try {
-    spent = await spendPoints(current.id, amount, "donation", label, { cashOnly: true });
+    const result = await donateOnce({
+      from: current.id, to: toUserId, workId: characterId, amount, message, commandId: commandId ?? randomUUID(),
+    });
+    if (!result.duplicate) after(async () => { await checkBadges(current.id, "donation"); });
+    refresh();
+    return ok({ balance: result.balance, paid: (await getWallet(current.id)).paid });
   } catch (err) {
     if (err instanceof InsufficientPointsError) {
       return fail(`충전한 ${POINT_NAME}이 부족해요 (보유 ${err.balance.toLocaleString()}${POINT_NAME}). 보너스 ${POINT_NAME}으로는 후원할 수 없어요`);
     }
-    throw err;
+    if (err instanceof DonationError) return fail(err.message === "key_conflict" ? "후원 내용을 다시 확인해 주세요" : err.message);
+    // COMMIT 응답이 사라졌을 수 있다. 같은 명령 키로 기존 결과를 재조회한다.
+    return fail("처리 결과를 확인하지 못했어요. 같은 내용으로 다시 시도해 주세요");
   }
-
-  const stars = Math.floor(amount * donationRate(target.grade));
-  try {
-    await db.transaction(async (tx) => {
-      await tx.insert(donations).values({
-        fromUserId: current.id,
-        toUserId,
-        characterId: character?.id ?? null,
-        amount,
-        stars,
-        message,
-      });
-      if (character) {
-        await tx.insert(comments).values({
-          characterId: character.id,
-          userId: current.id,
-          content: message || "이 캐릭터를 응원해요!",
-          donationAmount: amount,
-        });
-        await tx
-          .update(characters)
-          .set({ commentCount: sql`${characters.commentCount} + 1` })
-          .where(eq(characters.id, character.id));
-      }
-    });
-  } catch (err) {
-    console.error("[donate]", err);
-    await refundPoints(current.id, spent, "후원 처리 실패 환불");
-    return fail("후원을 처리하지 못했어요. 차감된 크라운은 돌려드렸어요");
-  }
-
-  try {
-    await grantStars(toUserId, stars, "donation", `${current.name}님의 ${character ? `'${character.name}' ` : ""}후원`, character?.id);
-  } catch (err) {
-    // 후원 기록은 남았으므로 운영자가 donations 기준으로 스타를 보정할 수 있다.
-    console.error("[donate] grantStars", err);
-  }
-
-  after(async () => {
-    await notify(toUserId, {
-      type: "donation",
-      title: `${current.name}님이 ${amount.toLocaleString()}${POINT_NAME}을 후원했어요`,
-      body: message || (character ? `${withJosa(`'${character.name}'`, "을")} 응원해요` : "제작자님을 응원해요"),
-      href: "/me/donations",
-      imageUrl: current.image,
-    });
-    await checkBadges(current.id, "donation");
-  });
-  refresh();
-  return ok({ balance: spent.balance, paid: (await getWallet(current.id)).paid });
 }

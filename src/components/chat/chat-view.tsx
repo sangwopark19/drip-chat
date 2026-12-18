@@ -1156,6 +1156,7 @@ export function ChatView(props: ChatViewProps) {
   const storyMode = room.storyMode;
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
   const dialogId = dialog && "id" in dialog ? dialog.id : "";
+  const reportIndex = dialog?.kind === "report" ? messages.findIndex(m => m.id === dialogId) : -1;
   const dialogMessage = dialog?.kind === "image" ? messages.find((m) => m.id === dialogId) : undefined;
   const dialogPhoto = dialogMessage ? parseAssistantText(textOf(dialogMessage), { statusWindow: statusWindowOn }).meta.photo : undefined;
   const freeModel = props.models.find((m) => m.cost === 0);
@@ -1603,7 +1604,17 @@ export function ChatView(props: ChatViewProps) {
         }}
       />
 
-      <ReportDialog targetType="message" targetId={dialogId || "-"} open={dialog?.kind === "report"} onOpenChange={(o) => !o && setDialog(null)} />
+      {reportIndex >= 0 && (
+        <ReportDialog
+          key={dialogId}
+          targetType="message"
+          targetId={dialogId}
+          context={messages.slice(Math.max(0, reportIndex - 2), reportIndex + 3)
+            .filter(m => m.id !== dialogId).map(m => ({ id: m.id, text: textOf(m), role: m.role }))}
+          open
+          onOpenChange={o => !o && setDialog(null)}
+        />
+      )}
 
       <SceneImageConfirm
         open={dialog?.kind === "image"}

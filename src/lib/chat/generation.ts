@@ -228,7 +228,7 @@ export async function pruneGenerations() {
  */
 export function replayGeneration(
   row: GenerationRow,
-  opts: { pollMs?: number; deadlineMs?: number; readBalance?: () => Promise<number> } = {},
+  opts: { pollMs?: number; deadlineMs?: number; canReplay?: () => Promise<boolean>; readBalance?: () => Promise<number> } = {},
 ): ReadableStream<ChatStreamChunk> {
   const pollMs = opts.pollMs ?? REPLAY_POLL_MS;
   const deadline = Date.now() + (opts.deadlineMs ?? STALE_AFTER_MS);
@@ -271,6 +271,10 @@ export function replayGeneration(
         await sleep(pollMs);
         if (cancelled) return;
         const next = await getGeneration(row.roomId, row.id);
+        if (opts.canReplay && !(await opts.canReplay())) {
+          if (!cancelled) controller.close();
+          return;
+        }
         // 방이 지워졌으면 실패로 끝낸다.
         current = next ?? { ...current, status: "failed" };
         if (looksStale(current)) {

@@ -10,6 +10,9 @@ import { checkBadges } from "@/lib/badges";
 import { claimBetaCreatorCrowns } from "@/lib/beta-creator-crowns";
 import { APP_NAME, NICKNAME_MAX, POINT_NAME, REJOIN_BLOCK_DAYS, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { emailHash } from "@/lib/email-hash";
+import { revokeMobileSessions } from "@/lib/mobile/auth/session";
+import { isReviewEmail } from "@/lib/mobile/auth/review-domain";
+import { resetSink } from "@/lib/mobile/auth/mail";
 import { sendMail } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
 import { grantPoints } from "@/lib/points";
@@ -53,8 +56,19 @@ export const auth = betterAuth({
   trustedOrigins: authProviders.apple ? ["https://appleid.apple.com"] : [],
   onAPIError: { errorURL: "/login" },
   hooks: {
+    after: createAuthMiddleware(async (ctx) => {
+      const revokeOthers = ctx.path === "/revoke-sessions" || ctx.path === "/revoke-other-sessions" ||
+        (ctx.path === "/change-password" && ctx.body?.revokeOtherSessions === true);
+      if (revokeOthers && ctx.context.session && !(ctx.context.returned instanceof APIError)) {
+        await revokeMobileSessions(db, ctx.context.session.user.id);
+      }
+    }),
     // 프로필은 검증을 거치는 앱 서버 액션(설정 화면)으로만 바꾼다.
     before: createAuthMiddleware(async (ctx) => {
+      if (typeof ctx.body?.email === "string" && isReviewEmail(ctx.body.email) &&
+        ["/sign-up/email", "/request-password-reset"].includes(ctx.path)) {
+        throw new APIError("FORBIDDEN", { message: "이 주소로는 가입하거나 비밀번호를 재설정할 수 없어요." });
+      }
       // 카카오 로그인·연결 시 클라이언트가 콘솔 설정 외의 추가 동의를 요구하지 못하게 한다.
       if ((ctx.path === "/sign-in/social" || ctx.path === "/link-social") && ctx.body?.provider === "kakao" && ctx.body.scopes?.length) {
         throw new APIError("BAD_REQUEST", { message: "카카오 로그인에 추가 권한을 요청할 수 없어요." });
@@ -69,7 +83,10 @@ export const auth = betterAuth({
     minPasswordLength: 8,
     autoSignIn: true,
     revokeSessionsOnPasswordReset: true,
-    sendResetPassword: async ({ user, url }) => {
+    onPasswordReset: async ({ user }) => { await revokeMobileSessions(db, user.id); },
+    sendResetPassword: async ({ user, url, token }) => {
+      const sink = resetSink.getStore();
+      if (sink) return sink(token);
       await sendMail({
         to: user.email,
         subject: `[${APP_NAME}] 비밀번호 재설정 안내`,

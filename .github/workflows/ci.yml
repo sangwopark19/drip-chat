@@ -112,3 +112,24 @@ jobs:
             exit 1
           fi
           echo "public 테이블 $(psql "$DATABASE_URL" -tAc "select count(*) from pg_tables where schemaname = 'public'")개 모두 RLS 켜짐"
+
+      - name: 모바일 구버전 데이터와 차감 경합 확인
+        run: pnpm mobile:postgres
+
+  mobile:
+    name: 모바일 계약·검사
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      EXPO_NO_TELEMETRY: "1"
+      EXPO_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm mobile:check
+      - run: pnpm mobile:bundle

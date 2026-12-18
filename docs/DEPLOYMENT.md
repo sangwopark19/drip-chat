@@ -87,19 +87,23 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
 
 ## CI (GitHub Actions)
 
-`.github/workflows/ci.yml`이 PR과 `main` 푸시마다 두 작업을 돌립니다. 운영 DB 마이그레이션과 승격은 하지 않습니다. 그 일은 손으로 실행하는 `운영 반영` 워크플로가 맡습니다(아래 배포 절차).
+`.github/workflows/ci.yml`이 PR과 `main` 푸시마다 세 작업을 돌립니다. 운영 DB 마이그레이션과 승격은 하지 않습니다. 그 일은 손으로 실행하는 `운영 반영` 워크플로가 맡습니다(아래 배포 절차).
 
 - **린트·타입·테스트·빌드**: `pnpm install --frozen-lockfile` 후 `pnpm lint`·`pnpm typecheck`·`pnpm test`·`pnpm build`. Node.js 24(Vercel 프로젝트와 같음), pnpm은 `package.json`의 `packageManager` 버전입니다. 빌드는 DB 없이 돌고, Better Auth 비밀값은 CI 전용 자리값입니다.
 - **마이그레이션 리허설 (Postgres 17)**: 운영 Supabase와 같은 메이저 버전의 빈 DB에서 확인합니다.
   - `src/db/schema.ts`와 `drizzle/`이 맞는지(`drizzle-kit generate`가 "No schema changes"여야 함). 스키마만 바꾸고 `pnpm db:generate`를 빠뜨리면 실패합니다. 컬럼 이름 변경처럼 drizzle-kit이 물어봐야 하는 변경도 여기서 실패하니 로컬에서 생성해 커밋합니다.
   - `drizzle-kit check`로 스냅숏 충돌 확인. 두 브랜치가 같은 번호(예: `0007`)를 따로 만들면 실패하니, 나중에 병합하는 쪽이 번호를 다시 만듭니다.
   - `pnpm db:migrate`로 `0000`부터 적용하고, 한 번 더 실행해 바뀌는 것이 없는지와 적용 기록 수가 `drizzle/meta/_journal.json` 항목 수와 같은지 확인합니다.
+  - `pnpm mobile:postgres`는 별도 로컬 컨테이너에서 구버전 데이터 이행과 차감·비용·발송 경합을 시험합니다.
+- **모바일 계약·검사**에서 공유 계약, 앱 타입·린트·단위 시험, Expo 설정과 양 플랫폼 번들을 확인합니다. 배포 워크플로도 이 결과를 확인합니다.
+
+모바일 개발은 [격리된 로컬 서버](MOBILE_IMPLEMENTATION.md)에서만 실행합니다. Vercel의 STAGED 빌드는 모바일 시험 환경으로 사용하지 않습니다. [Mac에서 직접 빌드 및 서명](../scripts/mobile/release.md)과 스토어 업로드는 웹 배포와 별도로 실행합니다.
 
 ### main 브랜치 보호
 
-저장소 설정의 `main` 브랜치 보호(비공개 저장소라 GitHub Pro 필요)가 위 두 검사를 필수로 겁니다.
+저장소 설정의 `main` 브랜치 보호(비공개 저장소라 GitHub Pro 필요)가 기존 웹 검사와 Postgres 17 검사를 필수로 겁니다.
 
-- 두 검사가 GitHub Actions에서 통과해야 병합할 수 있습니다. 같은 이름이라도 다른 앱이 보낸 결과는 인정하지 않습니다.
+- 기존 브랜치 보호는 두 검사를 요구합니다. 모바일 반영 시에는 모바일 계약·검사까지 통과한 뒤 병합합니다. 같은 이름이라도 다른 앱이 보낸 결과는 인정하지 않습니다.
 - PR이 최신 `main`을 포함해야 병합됩니다(엄격 모드). 다른 PR이 먼저 병합돼 뒤처지면(`BEHIND`) `main`을 받아 다시 푸시하고 CI를 다시 통과시킵니다. 같은 번호 마이그레이션 충돌은 이때 `drizzle-kit check`로 드러납니다.
 - 강제 푸시와 브랜치 삭제는 관리자를 포함해 모두 막혀 있습니다.
 - 관리자(저장소 소유자)만 검사를 건너뛰고 병합하거나 `main`에 직접 푸시할 수 있습니다(`enforce_admins` 꺼짐). 긴급할 때만 쓰고, 에이전트는 `gh pr merge --admin`을 쓰지 않습니다.
@@ -114,7 +118,7 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
 2. GitHub → Actions → **운영 반영** → Run workflow(브랜치 `main`)를 누릅니다. 터미널에서는 `gh workflow run deploy.yml --ref main`입니다. `-f dry_run=true`는 확인만 하고, `-f sha=<main 커밋>`은 그 커밋을 반영합니다. 에이전트는 사용자가 운영 반영을 요청했을 때만 실행합니다.
 3. 워크플로가 아래를 차례로 합니다. 한 단계라도 실패하면 거기서 멈추고, 승격 전이면 운영은 그대로입니다.
    - 커밋이 `main`에 있는지 확인합니다.
-   - 그 커밋의 필수 검사 두 개가 통과했는지 확인합니다(진행 중이면 최대 15분 기다림).
+   - 그 커밋의 웹·Postgres 17·모바일 검사 세 개가 통과했는지 확인합니다(진행 중이면 최대 15분 기다림).
    - Vercel Git 연동이 그 커밋으로 만든 운영 빌드(`source=git`)가 준비됐는지 확인합니다(최대 15분). CLI 배포는 작업 폴더를 그대로 올려 커밋과 내용이 다를 수 있으므로 고르지 않습니다.
    - 대기 중인 마이그레이션을 `pnpm db:migrate --dry`로 확인하고 적용합니다. 코드보다 먼저 적용하는 규칙([CLI 배포](#cli-배포-긴급용) 1단계)은 그대로입니다. 앱은 `DATABASE_URL`이 없으면 로컬 PGlite를 쓰므로, 비밀값이 비었거나 운영 Postgres에 연결하지 않으면 여기서 멈춥니다(운영 DB를 건너뛴 채 승격하지 않음).
    - `vercel promote`로 승격합니다. 대기 중인 운영 빌드를 승격할 때는 다시 빌드하지 않습니다.
@@ -375,3 +379,13 @@ AI 이미지의 표시 방법(파일 메타데이터, 내려받을 때 안내)�
 - **제작자 수익 정산**은 매일 09:00(KST)에 전날분을 처리합니다. 자정을 넘긴 대화의 추가 차감과 환불은 선차감일에 반영합니다. 정기·수동 실행 모두 대상일 다음 날 0시 전에 발생한 미완료 차감을 확인합니다. 복구 실패나 미확정 건으로 중단되면 원인을 확인하고 해당 대화가 종료되거나 복구될 수 있는 상태에서 `/admin/settings`의 수익 정산을 원래 날짜로 다시 실행합니다. 이미 확정된 작품 명세와 적립액은 재실행해도 바뀌지 않습니다.
 - **백업**: Supabase 대시보드의 Database → Backups(Pro 플랜 일일 백업)를 사용합니다.
 - **키 교체**: Venice 키를 바꾸면 `vercel env rm VENICE_API_KEY production` 후 새 값을 추가하고 다시 배포합니다.
+
+## 앱 호스트와 운영 전환
+
+기존 웹과 같은 프로젝트에서 `m.areun.ai`를 DNS 전용 별칭으로 연결한다. 별칭을 붙이기 전에 운영에 호스트별 경로 제한을 먼저 배포한다. 앱 서버가 꺼져 있어도 웹의 차단·신고·탈퇴와 원장 기록은 동작한다. `/delete-account`는 로그인 전에도 볼 수 있다. 앱 서명 연결 파일은 다른 호스트와 서명 설정 누락 시 404다. Android는 Play 배포 인증서 지문을 콜론이 있는 대문자 SHA-256으로 `MOBILE_PLAY_SIGNING_SHA256`에 넣고 iOS는 `MOBILE_APPLE_TEAM_ID`를 사용한다.
+
+1. 0042~0051 스키마를 먼저 적용한다. 기존 방·작품·메시지 판정을 일괄 승인하거나 회원 잔액을 일괄 계산하지 않는다. [일반 작품 검토](MOBILE_CONTENT.md), [세션·콜백과 심사 계정](SOCIAL_LOGIN.md), [스토어 설정과 별도 심사 DB](MOBILE_COMMERCE.md)의 공급자와 동의, 결제 조건을 확인한다. 심사 DB는 동일 스키마에 별도 표식을 둔다. 운영 사용자를 복제하지 않는다.
+2. [환경 검사](../src/lib/mobile/environment.ts)의 prod 구성과 일치하는 운영 표식을 별도 확인한다. 표식 누락 시 접근은 거부된다. `MOBILE_STORAGE_BUCKET=mobile-private`, `MOBILE_MIN_AGE`는 확정된 제한에 맞는 15 또는 19, `MOBILE_AUTH_ENABLED=true`, `ENABLE_MOCK_PAYMENTS=false`를 확인한다. 실제 표지·미디어·신고 원문은 비공개 암호화 테이블에 둔다. `MOBILE_REVIEW_USER_IDS`를 명시한다. 심사자 로그인 후 서버가 태그를 검증한 세션으로만 DB를 선택한다.
+3. 푸시 활성화에는 32바이트 난수의 소문자 hex `MOBILE_PUSH_KEY`와 `MOBILE_PUSH_ENABLED`에 쉼표로 구분한 `ios`, `android`가 필요하다. APNs는 위 팀과 `APNS_KEY_ID`, `APNS_PRIVATE_KEY`, FCM은 전용 프로젝트 서비스 계정 `FCM_SERVICE_ACCOUNT`를 사용한다. 키와 기기 토큰은 로그로 남기지 않는다. 광고는 플랫폼별 기본 중지다. 5분마다 `/api/cron/mobile`이 기존 Cron 인증으로 발송·결제·차감·미디어·철회 대기를 처리한다. 모바일 미설정 시 204로 끝난다. 응답 유실 건은 재발송하지 않고 관리자에서 확인한다. 오류 로그는 `[mobile/cron]`, `[mobile/push]`와 스토어 대조 경보를 확인한다.
+4. 모든 준비와 승인 뒤에만 `MOBILE_CONFIG`에 prod 객체 전체를 JSON으로 추가하고 다시 빌드한다. 이 설정으로 웹의 AI 전송 동의도 바뀐다. 설정 변경 뒤 이전 빌드를 그대로 승격하면 이전 설정이 적용된다. 운영 시스템 로그인·대화·결제·발송을 합성 DB 시험으로 대체하지 않는다.
+5. 장애 시 먼저 관리자에서 OS별 구매·생성·광고를 멈춘다. 알림 전체 중지는 해당 OS를 발송 설정에서 뺀 후 재배포한다. 거래 대사·계정 삭제·신고는 유지한다. 코드 복귀는 위 워크플로 요약에 기록된 직전 배포를 사용하며 원장과 스키마는 되돌리지 않는다.

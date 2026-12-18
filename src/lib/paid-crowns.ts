@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications, orderRefunds, pointLots, pointTransactions, user } from "@/db/schema";
 import { companyEmail } from "@/components/legal/company";
@@ -14,6 +14,7 @@ import {
   paidExpiresAt,
 } from "@/lib/paid-expiry";
 import { expireUserLots, type Executor } from "@/lib/points";
+import { STORE_SOURCES, recordLots } from "@/lib/store/ledger";
 import { EXPIRED_REFUND_RATE } from "@/lib/refund-policy";
 
 /*
@@ -22,6 +23,8 @@ import { EXPIRED_REFUND_RATE } from "@/lib/refund-policy";
  * 날짜 계산은 lib/paid-expiry.ts, 만료분 환불 금액은 lib/refund-policy.ts(quoteRefund의 expired).
  */
 
+// 웹의 이전 주문은 출처가 비었어도 보정한다. 스토어 유료분은 연장·만료 대상으로 분류하지 않는다.
+const webPaid = and(eq(pointLots.kind, "paid"), notInArray(pointLots.source, [...STORE_SOURCES]));
 const DAY_MS = 86_400_000;
 const expiredPct = `${Math.round(EXPIRED_REFUND_RATE * 100)}%`;
 const count = (n: number) => n.toLocaleString("ko-KR");
@@ -34,12 +37,12 @@ export async function backfillPaidExpiry() {
   const rows = await db
     .select({ id: pointLots.id, createdAt: pointLots.createdAt })
     .from(pointLots)
-    .where(and(eq(pointLots.kind, "paid"), isNull(pointLots.expiresAt)));
+    .where(and(webPaid, isNull(pointLots.expiresAt)));
   for (const row of rows) {
     await db
       .update(pointLots)
       .set({ expiresAt: paidExpiresAt(row.createdAt) })
-      .where(and(eq(pointLots.id, row.id), isNull(pointLots.expiresAt)));
+      .where(and(eq(pointLots.id, row.id), webPaid, isNull(pointLots.expiresAt)));
   }
   return rows.length;
 }
@@ -47,7 +50,7 @@ export async function backfillPaidExpiry() {
 /** 30일 전 안내 대상: 쓸 수 있는 유료 묶음 중 아직 알리지 않았고, 유효기간이 until 안에 끝나는 것 */
 const noticeDue = (now: Date, until: Date) =>
   and(
-    eq(pointLots.kind, "paid"),
+    webPaid,
     gt(pointLots.remaining, 0),
     isNull(pointLots.expiryNotifiedAt),
     gt(pointLots.expiresAt, now),
@@ -136,7 +139,7 @@ export async function lapseExpiredPaidLots(now = new Date()) {
   const rows = await db
     .select({ id: pointLots.id, userId: pointLots.userId, createdAt: pointLots.createdAt })
     .from(pointLots)
-    .where(and(gt(pointLots.expiredRemaining, 0), isNull(pointLots.lapsedAt)));
+    .where(and(webPaid, gt(pointLots.expiredRemaining, 0), isNull(pointLots.lapsedAt)));
   const byUser = new Map<string, string[]>();
   for (const lot of rows) {
     if (paidClaimUntil(lot.createdAt).getTime() > now.getTime()) continue;
@@ -200,7 +203,7 @@ export async function extendPaidLots(
       .where(
         and(
           eq(pointLots.userId, userId),
-          eq(pointLots.kind, "paid"),
+          webPaid,
           isNull(pointLots.lapsedAt),
           opts.lotId ? eq(pointLots.id, opts.lotId) : undefined,
           or(gt(pointLots.remaining, 0), gt(pointLots.expiredRemaining, 0)),
@@ -252,14 +255,17 @@ export async function extendPaidLots(
         .where(eq(user.id, userId))
         .returning({ points: user.points });
       // 만료 때 뺀 것을 되돌리는 거래라 같은 종류(기간 만료)에 더하기로 적는다.
-      await tx.insert(pointTransactions).values({
+      const [entry] = await tx.insert(pointTransactions).values({
         userId,
         amount: restored,
         bonusAmount: 0,
         balanceAfter: wallet.points,
         type: "expire",
         description: `유효기간 연장으로 충전 ${POINT_NAME} 복구`,
-      });
+      }).returning({ id: pointTransactions.id });
+      await recordLots(tx, "restore", entry.id, done.filter(d => d.restored).map(d => ({
+        lotRef: d.id, orderId: lots.find(l => l.id === d.id)?.orderId, available: d.amount, expired: -d.amount,
+      })));
     }
     return done;
   });
@@ -297,7 +303,7 @@ export async function listPaidLots(userId: string, opts: { includeLapsed?: boole
     .where(
       and(
         eq(pointLots.userId, userId),
-        eq(pointLots.kind, "paid"),
+        webPaid,
         or(gt(pointLots.remaining, 0), gt(pointLots.expiredRemaining, 0)),
         opts.includeLapsed ? undefined : isNull(pointLots.lapsedAt),
       ),

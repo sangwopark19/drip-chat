@@ -1,4 +1,6 @@
 import "server-only";
+import { inReview } from "@/db";
+import { guardedVenice } from "@/lib/mobile/ai-transport";
 import { createOpenAICompatible, type MetadataExtractor, type OpenAICompatibleProviderSettings } from "@ai-sdk/openai-compatible";
 import { simulateReadableStream, type LanguageModel } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
@@ -66,18 +68,30 @@ const veniceCostExtractor: MetadataExtractor = {
   },
 };
 
-const venice = createOpenAICompatible({
-  name: "venice",
-  apiKey: process.env.VENICE_API_KEY,
-  baseURL: process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1",
-  includeUsage: true,
-  convertUsage: convertVeniceUsage,
-  metadataExtractor: veniceCostExtractor,
-  transformRequestBody: developerTurnContext,
-});
+function makeVenice(beforeSend?: () => Promise<void>, kind: "chat" | "check" = "chat") {
+  const review = beforeSend ? inReview() : false;
+  return createOpenAICompatible({
+    ...(beforeSend && { fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+      return guardedVenice(kind, input, init ?? {}, beforeSend, review);
+    } }),
+    name: "venice",
+    apiKey: process.env.VENICE_API_KEY,
+    baseURL: process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1",
+    includeUsage: true,
+    convertUsage: convertVeniceUsage,
+    metadataExtractor: veniceCostExtractor,
+    transformRequestBody: developerTurnContext,
+  });
+}
+const venice = makeVenice();
 
 /** Venice 모델 ID로 언어 모델을 만든다. API 키가 없으면 개발용 모의 모델을 돌려준다. */
-export function languageModel(modelId: string): LanguageModel {
+export function languageModel(modelId: string, beforeSend?: () => Promise<void>, kind: "chat" | "check" = "chat"): LanguageModel {
+  if (beforeSend) {
+    if (isMockMode()) throw Error("provider");
+    return makeVenice(beforeSend, kind)(modelId);
+  }
+  if (inReview()) return makeVenice(async () => { throw Error("unscoped_ai"); })(modelId);
   if (isMockMode()) return mockModel(modelId);
   return venice(modelId);
 }
@@ -111,6 +125,7 @@ export function embeddingModelId() {
 
 /** 세부기억 검색용 임베딩 모델 (모의 모드에서는 쓰지 않는다) */
 export function embeddingModel() {
+  if (inReview()) throw Error("review_disabled");
   return venice.embeddingModel(embeddingModelId());
 }
 
@@ -190,6 +205,7 @@ function mockReply(userText: string, json: boolean) {
   // 채팅 라우트가 덧붙인 턴 문맥·형식 리마인더(withFormatReminder)는 빼고 사용자 입력만 본다.
   const said = userText.replace(/\n\n(?:<context>|\(형식:)[\s\S]*$/, "");
   const echo = said.replace(/\s+/g, " ").trim().slice(0, 40);
+  if (process.env.MOBILE_CONFIG) return "그날의 약속을 기억해. 우리 다음 토요일에도 여기서 만날까?";
   const photo = /사진|셀카|selfie|photo/i.test(said) ? ' photo="테스트 공간에서 찍은 셀카"' : "";
   return [
     `<status date="모의 시간" location="테스트 공간" emotion="기본"${photo}/>`,

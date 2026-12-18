@@ -4,7 +4,8 @@ import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
-import { characters, notifications, rateLimits, user, worlds } from "@/db/schema";
+import { characters, notifications, rateLimits, user, worlds, workVersions } from "@/db/schema";
+import { reviewWork, submitWork, readWork } from "@/lib/access/works";
 import { loadLinkedWorld, loadPreviewWorld } from "./linked";
 import { reviewWorld, worldReviewText, type WorldJudge } from "./review";
 import { WORLD_HOLD_NOTE_PREFIX } from "./shared";
@@ -89,6 +90,25 @@ async function edit(ownerId: string, worldId: string, input: unknown = EDITED) {
 }
 
 describe("세계관 저장 한 번 = 세계관 심사 한 번", () => {
+  test("세계관 승인본이 바뀌면 앱은 기존 승인본을 유지하며 새 판을 검토한다", async () => {
+    const me = await makeUser();
+    const world = await makeWorld(me);
+    const work = await makeWork(me, world.id, "첫 작품");
+    const version = await submitWork(db, me, work);
+    assert.ok(await reviewWork(db, version.id, "approved"));
+    await edit(me, world.id);
+    assert.equal(await reviewWorld(world.id, { judge: passJudge }), "approved");
+    const versions = await db.select().from(workVersions).where(eq(workVersions.workId, work)).orderBy(workVersions.number);
+    assert.equal(versions.length, 2);
+    assert.equal(versions[0].active, true);
+    assert.equal(versions[1].source.world?.prompt, EDITED.prompt);
+    assert.equal(versions[1].state, "pending");
+    assert.equal((await readWork(db, undefined, work))?.version, 1);
+    assert.ok(await reviewWork(db, version.id, "limited", "운영 중단"));
+    assert.equal(await reviewWork(db, versions[1].id, "approved"), false);
+    assert.equal(await readWork(db, undefined, work), null);
+  });
+
   test("공개 작품 25개에 연결한 세계관을 고쳐도 하루 심사 한도는 한 번만 쓰고, 작품은 내내 승인 상태로 보인다", async () => {
     const me = await makeUser();
     const world = await makeWorld(me);

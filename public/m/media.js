@@ -1,0 +1,188 @@
+"use strict";
+
+window.openMedia = function openMedia(dialog, api, roomId, msg) {
+  const notice = document.createElement("p");
+  const preview = document.createElement("div");
+  const keys = new Map(),
+    quotes = new Map();
+  let url;
+  function clear() {
+    if (url) URL.revokeObjectURL(url);
+    url = undefined;
+    preview.replaceChildren();
+  }
+  dialog.addEventListener("close", clear, { once: true });
+  notice.textContent = "장면과 음성은 사용 전 차감액을 확인할 수 있어요.";
+  notice.setAttribute("role", "status");
+  dialog.append(notice);
+  function reportImage(blob, ref) {
+    const panel = document.createElement("div");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "이미지 신고";
+    panel.append(button);
+    preview.append(panel);
+    button.onclick = async () => {
+      const select = document.createElement("select");
+      select.setAttribute("aria-label", "이미지 신고 사유");
+      for (const [id, label] of Object.entries({
+        sexual: "음란·선정적 내용",
+        minor_sexual: "미성년자 성적 묘사",
+        violence: "폭력·자해 조장",
+        hate: "혐오·차별·괴롭힘",
+        copyright: "저작권·초상권 침해",
+        personal_info: "개인정보 노출",
+        spam: "스팸·광고",
+      })) {
+        const option = document.createElement("option");
+        option.value = id;
+        option.textContent = label;
+        select.append(option);
+      }
+      const review = document.createElement("button");
+      review.type = "button";
+      review.textContent = "신고 내용 확인";
+      panel.replaceChildren(select, review);
+      review.onclick = async () => {
+        review.disabled = true;
+        select.disabled = true;
+        try {
+          const hash = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+          const version = Array.from(new Uint8Array(hash), (n) => n.toString(16).padStart(2, "0")).join("");
+          const body = { target: { kind: "image", id: ref, version }, reason: select.value, selectedIds: [] };
+          const { previewProof } = await api("/reports/preview", body);
+          if (!panel.isConnected || !dialog.open) return;
+          const summary = document.createElement("p");
+          summary.textContent = "이 이미지 사본과 신고 사유만 전달해요. 대화나 다른 장면은 포함되지 않아요.";
+          const confirm = document.createElement("button");
+          confirm.type = "button";
+          confirm.textContent = "신고 접수";
+          panel.replaceChildren(select, summary, confirm);
+          confirm.onclick = async () => {
+            confirm.disabled = true;
+            try {
+              const result = await api("/reports", { ...body, previewProof });
+              if (!panel.isConnected || !dialog.open) return;
+              panel.remove();
+              notice.textContent = result.duplicated ? "이미 접수한 이미지예요." : "이미지 신고를 접수했어요.";
+            } catch {
+              if (panel.isConnected) panel.replaceChildren("다시 확인해 주세요.", button);
+            }
+          };
+        } catch {
+          if (panel.isConnected) panel.replaceChildren("다시 확인해 주세요.", button);
+        }
+      };
+    };
+  }
+  const options = [
+    ["scene", "장면 보기"],
+    ["voice", "대사 듣기"],
+    ["suggest", "답변 추천"],
+  ];
+  const buttons = options.map(([type, label]) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.onclick = async () => {
+      buttons.forEach((control) => (control.disabled = true));
+      clear();
+      notice.textContent = "확인하고 있어요.";
+      try {
+        if (!keys.has(type)) keys.set(type, crypto.randomUUID());
+        const { jobId, quote, cost } = await api(
+          "/rooms/" + roomId + "/media",
+          {
+            type,
+            quote: quotes.get(type),
+            messageId: msg.id,
+            version: msg.version,
+          },
+          "POST",
+          keys.get(type),
+        );
+        if (quote) {
+          quotes.set(type, quote);
+          keys.delete(type);
+          button.textContent = label + " · " + cost + "크라운 사용";
+          notice.textContent = cost
+            ? "차감액을 확인한 뒤 같은 버튼을 다시 눌러 주세요."
+            : "이번에는 무료예요. 한 번 더 눌러 주세요.";
+          return;
+        }
+        quotes.delete(type);
+        button.textContent = label;
+        let result;
+        for (let i = 0; i < 150; i++) {
+          if (!dialog.open || !dialog.isConnected) return;
+          result = await api("/jobs/" + jobId);
+          if (result.status !== "pending") break;
+          notice.textContent = "AI가 만들고 있어요.";
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
+        if (!dialog.open || !dialog.isConnected) return;
+        if (result.status === "rejected") keys.delete(type);
+        if (result.status !== "done") throw Error("restricted");
+        if (type === "suggest") {
+          notice.textContent = "추천 답변이에요.";
+          for (const text of result.suggestions) {
+            const p = document.createElement("p");
+            p.textContent = text;
+            preview.append(p);
+          }
+          return;
+        }
+        const audio = type === "voice";
+        const res = await fetch("/api/mobile/v1/media/" + encodeURIComponent(result.mediaRef), {
+          headers: {
+            "X-Contract": "1",
+            "X-App-Build": document.documentElement.dataset.build ?? "1",
+            "X-App-Id": "ai.areun.mobile",
+          },
+          cache: "no-store",
+          credentials: "same-origin",
+          redirect: "error",
+        });
+        if (
+          !res.ok ||
+          !(audio ? ["audio/wav", "audio/mpeg"] : ["image/png", "image/webp"]).includes(res.headers.get("content-type"))
+        )
+          throw Error("restricted");
+        const blob = await res.blob();
+        if (!dialog.open || !dialog.isConnected) return;
+        url = URL.createObjectURL(blob);
+        const media = document.createElement(audio ? "audio" : "img");
+        media.src = url;
+        if (audio) media.controls = true;
+        else {
+          media.width = 220;
+          media.alt = "AI로 만든 장면";
+        }
+        preview.append(media);
+        if (!audio) reportImage(blob, result.mediaRef);
+        notice.textContent = audio ? "AI로 합성한 대사예요." : "AI로 만든 장면이에요.";
+      } catch (error) {
+        if (["stale", "insufficient_balance", "consent_required"].includes(error.message)) {
+          quotes.delete(type);
+          keys.delete(type);
+          button.textContent = label;
+        }
+        notice.textContent =
+          error.message === "insufficient_balance"
+            ? "이 기능에 쓸 수 있는 크라운이 부족해요."
+            : error.message === "consent_required"
+              ? "마이에서 선택한 기능의 AI 전송 동의를 확인해 주세요."
+              : "지금은 이 답변의 자료를 열 수 없어요.";
+      } finally {
+        buttons.forEach((control) => (control.disabled = false));
+      }
+    };
+    dialog.append(button);
+    return button;
+  });
+  const close = document.createElement("button");
+  close.type = "button";
+  close.textContent = "닫기";
+  close.onclick = () => dialog.close();
+  dialog.append(preview, close);
+};

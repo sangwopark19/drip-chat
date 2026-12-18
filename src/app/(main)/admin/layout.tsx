@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense } from "react";
 import { AdminNav } from "@/components/admin/admin-nav";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -20,6 +21,8 @@ async function AdminNavGate() {
   await requireAdmin();
   const counts = await adminPendingCounts();
   return (
+    <>
+    {process.env.MOBILE_CONFIG && <Link className="font-semibold text-primary" href="/admin/mobile">앱 운영</Link>}
     <AdminNav
       counts={{
         reports: counts.reportTargets,
@@ -31,6 +34,7 @@ async function AdminNavGate() {
         refunds: counts.refunds + counts.refundRequests,
       }}
     />
+    </>
   );
 }
 

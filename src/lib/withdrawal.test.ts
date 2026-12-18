@@ -90,7 +90,8 @@ describe("대기 기간 뒤 삭제", () => {
     const restored = await makeUser();
     await requestWithdrawal(waiting.id, "", t0);
     await requestWithdrawal(restored.id, "", t0);
-    await restoreWithdrawal(restored.id);
+    assert.equal(await restoreWithdrawal(restored.id, new Date(withdrawalDeadline(t0).getTime() - 1)), true);
+    assert.equal(await restoreWithdrawal(waiting.id, withdrawalDeadline(t0)), false);
 
     const almost = new Date(withdrawalDeadline(t0).getTime() - 1);
     assert.equal(await purgeWithdrawnAccounts(almost), 0);

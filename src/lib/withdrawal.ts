@@ -1,7 +1,9 @@
 import "server-only";
-import { and, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  autoRecharges,
+  billingCards,
   characterDrafts,
   characterTags,
   characterUpdates,
@@ -9,11 +11,17 @@ import {
   chatRooms,
   creatorEarnings,
   deletedAccounts,
+  oauthRevocations,
   session,
   user,
+  workVersions,
 } from "@/db/schema";
 import { removeBillingCards } from "@/lib/billing-cards";
 import { WITHDRAWAL_GRACE_DAYS, WITHDRAWN_CREATOR_ID } from "@/lib/config";
+import { queueRevocations } from "@/lib/mobile/auth/revocations";
+import { revokePushConsent } from "@/lib/mobile/auth/consent";
+import { revokeMobileSessions } from "@/lib/mobile/auth/session";
+import type { Executor } from "@/lib/points";
 import { emailHash } from "@/lib/email-hash";
 import { queueStorageFolders, roomStorageFolder, userStorageFolders } from "@/lib/storage-cleanup";
 
@@ -34,45 +42,48 @@ export function withdrawalDeadline(requestedAt: Date) {
   return new Date(requestedAt.getTime() + WITHDRAWAL_GRACE_DAYS * DAY_MS);
 }
 
-/**
- * 탈퇴를 신청한다: 대기 시작, 공개 캐릭터 숨김, 모든 기기 로그아웃, 자동 충전 카드 삭제.
- * 이미 대기 중이면 아무것도 바꾸지 않고 false를 돌려준다.
- */
+/** 사용자·기기·자동충전의 상태를 함께 바꾼다. 실제 결제사 요청은 이 트랜잭션 밖에서만 한다. */
+export async function beginWithdrawal(tx: Executor, userId: string, reason: string, now: Date) {
+  const [row] = await tx.update(user)
+    .set({ deletionRequestedAt: now, deletionReason: reason, marketingConsent: false, nightConsent: false })
+    .where(and(eq(user.id, userId), isNull(user.deletionRequestedAt)))
+    .returning({ id: user.id });
+  if (!row) return false;
+  await tx.update(characters).set({ status: "withdrawn" })
+    .where(and(eq(characters.creatorId, userId), eq(characters.status, "published")));
+  await tx.delete(session).where(eq(session.userId, userId));
+  await revokeMobileSessions(tx, userId);
+  await revokePushConsent(tx, userId);
+  if (process.env.MOBILE_AUTH_ENABLED === "true") await queueRevocations(tx, userId, now);
+  await tx.update(billingCards).set({ status: "removed" }).where(and(
+    eq(billingCards.userId, userId), inArray(billingCards.status, ["active", "pending"])));
+  await tx.update(autoRecharges).set({ enabled: false }).where(eq(autoRecharges.userId, userId));
+  return true;
+}
+
 export async function requestWithdrawal(userId: string, reason: string, now = new Date()) {
-  const started = await db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(user)
-      .set({ deletionRequestedAt: now, deletionReason: reason })
-      .where(and(eq(user.id, userId), isNull(user.deletionRequestedAt)))
-      .returning({ id: user.id });
-    if (!row) return false;
-    await tx
-      .update(characters)
-      .set({ status: "withdrawn" })
-      .where(and(eq(characters.creatorId, userId), eq(characters.status, "published")));
-    await tx.delete(session).where(eq(session.userId, userId));
-    return true;
-  });
+  const started = await db.transaction(tx => beginWithdrawal(tx, userId, reason, now));
   // 결제사에서 빌키를 지운다. 실패해도 탈퇴 신청은 막지 않고, 매일 정기 작업이 다시 지운다.
   if (started) await removeBillingCards(userId).catch((err: unknown) => console.error("[withdrawal] 자동 충전 카드 삭제", err));
   return started;
 }
 
-/** 탈퇴를 철회한다: 대기를 풀고 숨긴 캐릭터를 다시 공개한다. 대기 중이 아니면 false */
-export async function restoreWithdrawal(userId: string) {
-  return db.transaction(async (tx) => {
-    const [row] = await tx
-      .update(user)
-      .set({ deletionRequestedAt: null, deletionReason: "" })
-      .where(and(eq(user.id, userId), isNotNull(user.deletionRequestedAt)))
-      .returning({ id: user.id });
-    if (!row) return false;
-    await tx
-      .update(characters)
-      .set({ status: "published" })
-      .where(and(eq(characters.creatorId, userId), eq(characters.status, "withdrawn")));
-    return true;
-  });
+/** 대기 종료 시각에는 정기 삭제가 아직 실행되지 않았어도 철회할 수 없다. */
+export async function undoWithdrawal(tx: Executor, userId: string, now: Date) {
+  const limit = new Date(now.getTime() - WITHDRAWAL_GRACE_DAYS * DAY_MS);
+  const [row] = await tx.update(user).set({ deletionRequestedAt: null, deletionReason: "" })
+    .where(and(eq(user.id, userId), gt(user.deletionRequestedAt, limit)))
+    .returning({ id: user.id });
+  if (!row) return false;
+  await tx.delete(oauthRevocations).where(eq(oauthRevocations.userId, userId));
+  await tx.update(characters).set({ status: "published" })
+    .where(and(eq(characters.creatorId, userId), eq(characters.status, "withdrawn")));
+  await revokeMobileSessions(tx, userId);
+  return true;
+}
+
+export async function restoreWithdrawal(userId: string, now = new Date()) {
+  return db.transaction(tx => undoWithdrawal(tx, userId, now));
 }
 
 /** 탈퇴한 제작자의 캐릭터를 넘겨받는 시스템 계정 (로그인 수단이 없다) */
@@ -126,6 +137,9 @@ export async function purgeWithdrawnAccount(userId: string, now = new Date()) {
       .for("update");
     if (!me?.requestedAt || withdrawalDeadline(me.requestedAt) > now) return false;
 
+    // 다른 회원의 방 때문에 원본을 표식으로 남겨도 이전 승인본과 파일 참조는 제거한다.
+    await tx.delete(workVersions).where(inArray(workVersions.workId,
+      tx.select({ id: characters.id }).from(characters).where(eq(characters.creatorId, userId))));
     const kept = await tx
       .select({ id: characters.id })
       .from(characters)

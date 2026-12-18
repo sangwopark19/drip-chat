@@ -2,6 +2,7 @@ import "server-only";
 import { and, count, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
+import { revokeMobileSessions } from "@/lib/mobile/auth/session";
 import { characters, comments, imageGenerations, postComments, posts, reports, session, user } from "@/db/schema";
 import { REPORT_TARGET_LABEL, type ReportTarget } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
@@ -47,6 +48,7 @@ export async function suspendAccount(adminId: string, input: z.input<typeof susp
     await tx.update(user).set({ suspendedUntil: until, suspendReason: reason }).where(eq(user.id, targetId));
     // Better Auth 세션을 지워 모든 기기에서 즉시 로그아웃시킨다.
     await tx.delete(session).where(eq(session.userId, targetId));
+    await revokeMobileSessions(tx, targetId);
   });
   const mailed = await sendSuspensionNotice(adminId, { targetId, email: target.email, days, reason, until });
   return ok({ until, mailed });

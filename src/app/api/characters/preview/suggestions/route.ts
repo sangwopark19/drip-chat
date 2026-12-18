@@ -63,7 +63,7 @@ export async function POST(req: Request) {
 
   if (isMockMode()) return Response.json({ suggestions: MOCK_SUGGESTIONS });
 
-  const userName = current.name.trim() || "사용자";
+  const userName = "나";
   const names = { user: userName, char: draft.name };
   const { scenario, character, opening } = previewSetup(draft, scenarioIndex, names);
   const system = buildSystemPrompt({

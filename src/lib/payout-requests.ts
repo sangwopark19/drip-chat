@@ -1,7 +1,7 @@
 import "server-only";
-import { and, eq, exists } from "drizzle-orm";
+import { and, eq, exists, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { payoutRequests, user } from "@/db/schema";
+import { payoutAllocations, payoutRequests, user } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { PAYOUT_MIN_STARS, STAR_NAME } from "@/lib/config";
 import { grantStars, spendStars } from "@/lib/creator";
@@ -9,11 +9,13 @@ import { PAYOUT_IDENTITY_REQUIRED } from "@/lib/identity/policy";
 import { identityVerifiedSql } from "@/lib/identity/sql";
 import { isSuspended } from "@/lib/moderation-options";
 import { payoutWithholding } from "@/lib/payouts";
+import { allocatePayout } from "@/lib/store/earnings";
+import type { Executor } from "@/lib/points";
 import { rateLimit } from "@/lib/rate-limit";
 
 /** 서버 액션에서 실결제 여부와 입력을 검사한 뒤 호출한다. 본인확인부터 차감·신청까지 같은 회원 행을 잠근다. */
-export async function createPayoutRequest(userId: string, amount: number, note: string): Promise<ActionResult<{ stars: number }>> {
-  return db.transaction(async (tx) => {
+export async function createPayoutRequest(userId: string, amount: number, note: string, executor: Executor = db, requestId?: string): Promise<ActionResult<{ stars: number }>> {
+  return executor.transaction(async (tx) => {
     const [me] = await tx
       .select({
         identityVerified: identityVerifiedSql,
@@ -41,7 +43,9 @@ export async function createPayoutRequest(userId: string, amount: number, note: 
 
     const stars = await spendStars(userId, amount, "payout", `정산 신청 ${amount.toLocaleString()}${STAR_NAME}`, tx);
     const { total, net } = payoutWithholding(amount);
-    await tx.insert(payoutRequests).values({ userId, stars: amount, withholding: total, net, note });
+    const [payout] = await tx.insert(payoutRequests).values({ id: requestId, userId, stars: amount, withholding: total, net, note })
+      .returning({ id: payoutRequests.id });
+    await allocatePayout(tx, userId, payout.id, amount, me.stars);
     return ok({ stars });
   });
 }
@@ -49,6 +53,8 @@ export async function createPayoutRequest(userId: string, amount: number, note: 
 /** 기존 대기 신청도 실제 지급 처리 시점에 다시 확인한다. 반려와 환급은 미인증이어도 가능하다. */
 export async function recordPayoutDecision({ id, decision, adminNote }: { id: string; decision: "paid" | "rejected"; adminNote: string }) {
   return db.transaction(async (tx) => {
+    const [owner] = await tx.select({ userId: payoutRequests.userId }).from(payoutRequests).where(eq(payoutRequests.id, id));
+    if (owner?.userId) await tx.select({ id: user.id }).from(user).where(eq(user.id, owner.userId)).for("update");
     const verified = tx.select({ id: user.id }).from(user).where(and(eq(user.id, payoutRequests.userId), identityVerifiedSql)).for("share");
     const [row] = await tx
       .update(payoutRequests)
@@ -56,6 +62,8 @@ export async function recordPayoutDecision({ id, decision, adminNote }: { id: st
       .where(and(eq(payoutRequests.id, id), eq(payoutRequests.status, "requested"), decision === "paid" ? exists(verified) : undefined))
       .returning({ userId: payoutRequests.userId, stars: payoutRequests.stars, net: payoutRequests.net });
     if (row?.userId && decision === "rejected") {
+      await tx.update(payoutAllocations).set({ releasedAt: new Date() })
+        .where(and(eq(payoutAllocations.payout, id), isNull(payoutAllocations.releasedAt)));
       await grantStars(row.userId, row.stars, "refund", `정산 신청 반려 환급: ${adminNote}`, null, tx);
     }
     return row;

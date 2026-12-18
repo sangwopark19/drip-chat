@@ -47,3 +47,27 @@ next-env.d.ts
 
 # supabase cli link metadata
 /supabase/.temp/
+
+**/node_modules/
+apps/mobile/.expo/
+apps/mobile/android/
+apps/mobile/ios/
+apps/mobile/dist/
+apps/mobile/*.keystore
+apps/mobile/*.p8
+apps/mobile/*.mobileprovision
+apps/mobile/*.p12
+apps/mobile/vendor/
+apps/mobile/modules/*/android/build/
+apps/mobile/modules/*/android/.gradle/
+
+*.jks
+*.keystore
+*.p8
+*.mobileprovision
+*.p12
+*.aab
+*.ipa
+**/google-services.json
+**/GoogleService-Info.plist
+**/fastlane/report.xml
