@@ -75,7 +75,7 @@
 2. 카카오 로그인을 켠다. 앱 → 플랫폼 키 → REST API 키에서 카카오 로그인 리다이렉트 URI를 `https://areun.ai/api/auth/callback/kakao`로 등록한다. 클라이언트 시크릿을 활성화하고 REST API 키를 `KAKAO_CLIENT_ID`, 같은 키의 카카오 로그인 시크릿을 `KAKAO_CLIENT_SECRET`으로 설정한다. REST API 키와 시크릿은 Vercel Production의 Secret으로 저장한다.
 3. 카카오 로그인 → 동의항목에서 이메일(`account_email`)은 필수 동의와 미등록 시 수집, 닉네임(`profile_nickname`)은 선택 동의로 설정한다. 일반 로그인과 계정 연결에서는 [추가 동의용 scope](https://devtalk.kakao.com/t/topic/117991)를 생략한다. 닉네임을 거절하면 `아른친구`로 가입하고 다음 로그인에도 닉네임 동의를 강제하지 않는다. 프로필 사진·전화번호·생일은 요청하지 않는다. 이메일을 제공하지 않으면 동의를 안내하고, 이메일이 유효하고 인증된 경우에만 새 회원을 만들거나 기존 계정에 연결한다.
 4. 모바일에서 카카오톡으로 인증하려면 같은 앱의 플랫폼 키 → JavaScript 키에 JavaScript SDK 도메인 `https://areun.ai`와 카카오 로그인 리다이렉트 URI를 등록한다. 공개 JavaScript 키만 `NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY`로 설정한다. 이 값은 빌드에 포함되므로 변경하면 다시 빌드한다.
-5. 일반 모바일 브라우저에서는 Better Auth가 발급한 일회용 state와 콜백을 JavaScript SDK에 전달한다. [카카오 웹뷰 연동 문서](https://developers.kakao.com/docs/ko/javascript/hybrid)에 따르면 앱 실행에 호스트 앱의 처리가 필요할 수 있다. TikTok·Pangle 등 감지된 인앱 브라우저에서는 SDK를 불러오지 않고 [카카오계정 웹 인가](https://developers.kakao.com/docs/ko/kakaologin/rest-api)로 바로 이동한다. PC, JavaScript 키 미설정, SDK 로딩·초기화 실패 시에도 웹으로 로그인한다. 토큰 교환은 두 경로 모두 서버에서 수행한다. SDK 버전을 바꿀 때는 `src/components/auth/kakao-login.ts`의 버전과 SHA-384 무결성 값을 [공식 다운로드](https://developers.kakao.com/docs/ko/javascript/download)와 함께 대조한다.
+5. 일반 모바일 브라우저에서는 Better Auth가 발급한 일회용 state와 콜백을 JavaScript SDK에 전달한다. [카카오 웹뷰 연동 문서](https://developers.kakao.com/docs/ko/javascript/hybrid)에 따르면 앱 실행에 호스트 앱의 처리가 필요할 수 있다. 틱톡에서 로그인·가입을 시작할 때는 외부 브라우저를 먼저 연다. 다른 인앱 브라우저, 틱톡의 대체 로그인, 설정의 계정 연결은 인앱에서 SDK를 실행하지 않고 [카카오계정 웹 인가](https://developers.kakao.com/docs/ko/kakaologin/rest-api)를 쓴다. PC, JavaScript 키 미설정, SDK 로딩·초기화 실패 시에도 웹으로 로그인한다. 토큰 교환은 두 경로 모두 서버에서 수행한다. SDK 버전을 바꿀 때는 `src/components/auth/kakao-login.ts`의 버전과 SHA-384 무결성 값을 [공식 다운로드](https://developers.kakao.com/docs/ko/javascript/download)와 함께 대조한다.
 
 실기기에서는 iOS Safari와 Android Chrome에서 카카오톡 인증 후 원래 브라우저로 돌아오는지, 앱을 열 수 없을 때 웹으로 이어지는지 확인한다. 카카오톡 인앱에서도 취소 후 재시도와 설정 → 계정 연결을 확인한다. `KOE006`은 사용한 플랫폼 키의 리다이렉트 URI를, `KOE205`는 동의항목 설정과 권한을 확인한다.
 
@@ -102,9 +102,11 @@
 ## 인앱 브라우저와 인증 복구
 
 - [Google의 지원 브라우저](https://developers.google.com/identity/gsi/web/guides/supported-browsers)와 [OAuth 정책](https://developers.google.com/identity/protocols/oauth2/policies)을 따른다. TikTok·Pangle·X와 Android·iOS 웹뷰 표식은 Google 전환 안내와 카카오톡 SDK 실행 여부를 판단할 때 사용한다. 광고 출처로 웹뷰 여부를 추정하지 않는다. Chrome·Safari 등 일반 브라우저에서는 Google 인증을 직접 시작한다.
-- [AetherWave](https://aetherwavestudio.com/kb/troubleshooting/sign-in-from-facebook-instagram.html), [한컴독스](https://support.hancomdocs.com/df0964f8-f827-48ed-96ed-b2f4b79c6053), [Bevy](https://help.bevy.com/hc/en-us/articles/27325430022039-Open-Bevy-in-a-browser-when-Google-shows-403-disallowed-useragent)의 안내처럼 같은 페이지를 지원 브라우저에서 연다. Android에서는 직접 누를 때만 [Chrome 인텐트](https://developer.chrome.com/docs/android/intents)를 요청한다. iPhone과 외부 앱 이동을 막는 웹뷰에서는 메뉴로 열도록 안내한다. 현재 주소가 정리한 주소와 일치할 때만 메뉴를 안내한다. 메뉴를 쓸 수 없거나 주소 변경이 반영되지 않으면 정리한 주소만 복사한다. 이메일과 설정된 카카오는 앱에서 바로 선택할 수 있다.
+- [AetherWave](https://aetherwavestudio.com/kb/troubleshooting/sign-in-from-facebook-instagram.html), [한컴독스](https://support.hancomdocs.com/df0964f8-f827-48ed-96ed-b2f4b79c6053), [Bevy](https://help.bevy.com/hc/en-us/articles/27325430022039-Open-Bevy-in-a-browser-when-Google-shows-403-disallowed-useragent)의 안내처럼 같은 페이지를 지원 브라우저에서 연다. Android에서는 직접 누를 때만 [Chrome 인텐트](https://developer.chrome.com/docs/android/intents)를 요청한다. iPhone과 외부 앱 이동을 막는 웹뷰에서는 메뉴로 열도록 안내한다. 현재 주소가 정리한 주소와 일치할 때만 메뉴를 안내한다. 메뉴를 쓸 수 없거나 주소 변경이 반영되지 않으면 정리한 주소만 복사한다. 이메일은 앱에서 그대로 선택할 수 있다.
 - 인증 도메인의 주소를 재구성한다. 공개 쿠폰 `AREUNXMAS`는 코드까지 유지하고 다른 쿠폰은 리워드 탭으로 보낸다. 비로그인 접근을 허용하는 전체 이용가 공개 공식 작품만 ID와 선택한 장면 순번을 보낸다. 새 브라우저에서 노출 조건과 장면을 재확인하고 로그인 전이면 새 대화 시작 표를 발급한다. 이미 로그인된 브라우저는 작품 상세로 이동한다. 원본 대화 시작 표, 이메일, 인증 코드, 임의 쿼리, 방문자·클릭 식별자를 전환 링크에 넣지 않는다.
-- Google 전환 링크의 `open=google`은 안내용이다. 일반 브라우저에서 Google 버튼을 맨 위에 놓고 사용자가 누르면 그 브라우저에서 새 인증을 시작한다. 웹뷰에서 다시 열린 경우에는 외부 브라우저 안내를 유지한다. 인증과 동의, 가입, 작품 또는 쿠폰 이용은 열린 브라우저에서 마친다. 웹뷰에 로그인 세션을 전송하지 않는다.
+- 틱톡 앱 표식이 있는 로그인·가입 화면에서 카카오를 누르면 Android는 Chrome 열기를 시도하고 iOS는 브라우저로 여는 방법을 안내한다. Google 사용 설정과 독립적으로 동작한다. 이동이 막히거나 틱톡 안에서 다시 열리면 메뉴·주소 복사 또는 ‘이 화면에서 카카오계정으로 로그인’을 이용할 수 있다. 이 단계까지는 외부 인증용 state와 쿠키를 만들지 않는다.
+- 전환 링크의 `open=kakao`와 `open=google`은 해당 버튼을 맨 위에 보여 주는 표식이다. [카카오 SDK 안내](https://devtalk.kakao.com/t/sdk/141471)에 따라 화면 로드만으로 앱을 실행하지 않는다. 일반 모바일 브라우저에서 ‘카카오톡으로 로그인’을 누르면 새 인증을 요청하고 카카오톡을 호출한다. 앱 호출에 실패하면 카카오계정 웹 로그인으로 재시도할 수 있다. 인증, 신규 동의, 가입, 작품 또는 쿠폰 이용은 열린 브라우저에서 마치며 웹뷰에 로그인 세션을 전송하지 않는다.
+- 분석이 켜진 틱톡 크리스마스 캠페인의 선물상자 소재는 카카오와 Google 모두 `utm_content=ugc_box_a` 또는 `ugc_box_b`를 유지하고 `utm_term=browser_switch`로 전환을 구분한다. 원본 검색어, 클릭 ID, 브라우저 ID는 옮기지 않는다. 분석을 끈 경우 전환 주소에 광고 표식을 붙이지 않는다.
 - 모든 제공자에서 Better Auth로 인가 주소를 발급받은 뒤 제공자별 HTTPS 주소, 현재 출처의 콜백, 하나의 state를 검사하고 이동한다. 앱이 웹 이동을 무시하거나 카카오톡이 열리지 않으면 취소할 수 있다. 카카오톡 호출 이후에는 웹으로 계속할 수 있으며, 선택 시 새 state를 발급받는다. SDK 거절·무응답을 이유로 같은 인가 주소를 자동으로 다시 호출하지 않는다.
 - 요청은 20초, SDK 로드 대기는 3초, 제공자 이동 시도 후 원 화면이 계속 보일 때의 대기는 12초로 제한한다. 앱 전환 시 숨겨진 시간은 세지 않는다. 화면이 다시 보이면 콜백이 이동할 수 있도록 2초 기다리고 뒤로 가기 캐시로 돌아오면 즉시 진행 표시를 해제한다. 이전 시도의 늦은 응답은 새 시도의 화면을 바꾸지 않는다.
 - 쿠폰 화면으로 돌아가는 경로에서는 상점에서 등록하는 단계와 가입 선물을 구분한다. 메일 발송 설정이 켜져 있으면 쿠폰 등록에 이메일 인증이 필요하다. 신규 가입 선물은 지급 설정이 켜진 경우에만 표시한다. 크리스마스 쿠폰은 공개 행사와 버튼이 유효할 때만 충전 조건을 안내한다.
@@ -124,7 +126,8 @@
 | `auth_social_redirect_error` / `auth_kakao_talk_error` | 웹 이동 / SDK 호출 예외 또는 화면에 남아 대기 제한 도달 |
 | `auth_social_cancel` / `auth_social_return` | 아른 화면에서 명시적 취소 / 이전 화면 복구·앱 전환 후 원 화면 대기 해제 |
 | `auth_kakao_web_retry` | 카카오톡 시도 후 웹 재시도 선택. 새 인증 요청도 집계 |
-| `auth_google_resume` | 일반 브라우저에서 전환 링크의 Google 우선 버튼 표시 |
+| `auth_google_resume` / `auth_kakao_resume` | 일반 브라우저에서 전환 링크의 Google / 카카오 우선 버튼 표시 |
+| `auth_kakao_browser_guide` / `auth_kakao_chrome_open` | 카카오 외부 브라우저 안내 선택 / Android Chrome 열기 시도 |
 | `auth_social_error` | 간편 인증 요청·이동 실패, 취소 등 오류 화면 표시, 가입 처리 실패 |
 | `auth_social_consent` / `auth_social_complete` | 신규 간편 가입 동의 화면 표시 / 동의 후 완료 응답 수신 |
 | `auth_browser_guide` / `auth_chrome_open` | 앱에서 Google 안내 선택 / Android Chrome 열기 시도 |
@@ -141,6 +144,8 @@
 ## 검증
 
 `pnpm test`에는 메모리 PGlite와 실제 Better Auth handler를 사용한 간편 로그인 통합 테스트가 포함된다. 제공자의 토큰·프로필 응답만 모의 처리하므로 실제 공식계정 콘솔 승인이나 외부 로그인 성공을 대신하지 않는다.
+
+틱톡 실기기 점검에서는 Android의 Chrome 전환과 iOS의 메뉴 열기, 앱 안에서 다시 열리는 경우의 대체 로그인, 카카오톡 인증 후 같은 브라우저 복귀를 확인한다. 관리자 광고 전환에서 선물상자 A·B의 전환 링크와 실제 가입을 구분하고 과거 공통 링크에 소재를 소급하지 않는다.
 
 운영 활성화 후에는 제공자별로 로그인 화면에서 첫 인증 → 가입 동의 → 원래 페이지 복귀 → 로그아웃 → 재로그인을 확인한다. 가입 동의 취소와 기존 이메일 계정 연결도 실제 브라우저로 확인한다. Apple은 HTTPS의 POST 콜백과 이메일 가리기·재로그인도 확인한다. 운영 검증에서 생긴 실제 회원이나 로그인 연결은 소유자 동의 없이 삭제하지 않는다.
 

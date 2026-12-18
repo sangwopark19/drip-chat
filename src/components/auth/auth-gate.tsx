@@ -11,7 +11,7 @@ import { mailEnabled } from "@/lib/mail";
 import { getSetting } from "@/lib/settings";
 import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
 import { authCharacter } from "./auth-character";
-import { couponTarget, embeddedPlatform } from "./auth-entry";
+import { authBrowser, couponTarget } from "./auth-entry";
 import { authErrorMessage } from "./auth-error";
 import { AuthShell, AuthSwitch } from "./auth-shell";
 import { LoginForm } from "./login-form";
@@ -45,7 +45,8 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
     error = "SOCIAL_SIGNUP_EXPIRED";
   }
   const authOrigin = process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : undefined;
-  const embedded = authProviders.google || authProviders.kakao ? embeddedPlatform((await headers()).get("user-agent")) : undefined;
+  const ua = authProviders.google || authProviders.kakao ? (await headers()).get("user-agent") : null;
+  const browser = authBrowser(ua, error ? undefined : params.open, authProviders);
   const character = await authCharacter(destinationPath, params.scene);
   const next = character?.resumedChatPath ?? destinationPath;
   const signupHref = withNext("/signup", next);
@@ -60,9 +61,8 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
           next={next}
           providers={authProviders}
           authOrigin={authOrigin}
-          embedded={embedded}
-          resumeGoogle={params.open === "google" && !embedded && !error && authProviders.google}
-          showBrowserGuide={error?.toUpperCase() === "DISALLOWED_USERAGENT" || Boolean(embedded && params.open === "google")}
+          browser={browser}
+          showBrowserGuide={error?.toUpperCase() === "DISALLOWED_USERAGENT"}
           officialId={character?.publicOfficialId}
           scene={character?.publicScene}
           callbackError={error ? authErrorMessage({ code: error }) : undefined}

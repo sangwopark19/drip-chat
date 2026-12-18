@@ -164,3 +164,38 @@ test("교체 전후 같은 캠페인과 브라우저 전환을 나누고 인증 
   assert.deepEqual(rows.find(row => !row.tiktokOnly)?.steps, { auth_kakao_talk: 1 });
   assert.deepEqual(rows.find(row => row.tiktokOnly && row.placement === "브라우저 전환 링크")?.steps, { auth_google_resume: 1 });
 });
+
+test("같은 전환 화면에서 선물상자 A·B의 시작과 가입을 분리하고 마지막 소재에만 귀속한다", async () => {
+  const campaign = { utmCampaign: "xmas26_carousel" };
+  const external = { ...campaign, utmTerm: "browser_switch", landingPath: "/signup", referrerHost: "" };
+  await db.insert(user).values(["box-new", "box-second"].map(id => ({
+    id, name: id, email: id + "@example.test", createdAt: at(93),
+  })));
+  await visit("app-a", 89, { ...campaign, utmContent: "ugc_box_a" });
+  await visit("app-b", 89, { ...campaign, utmContent: "ugc_box_b" });
+  await visit("outside-a", 90, { ...external, utmContent: "ugc_box_a", userId: "box-new" });
+  await visit("outside-b", 91, { ...external, utmContent: "ugc_box_b", userId: "box-new" });
+  await visit("outside-a2", 92, { ...external, utmContent: "ugc_box_a", userId: "box-second" });
+  await visit("unlisted", 90, { ...external, utmContent: "private" });
+  await visit("no-consent", 90, { ...external, utmContent: "ugc_box_b", consent: false });
+  await db.insert(analyticsEvents).values([
+    { id: "k-guide", sessionId: "app-a", name: "auth_kakao_browser_guide" },
+    { id: "k-intent", sessionId: "app-a", name: "auth_kakao_chrome_open" },
+    { id: "k-resume", sessionId: "outside-b", name: "auth_kakao_resume" },
+    { id: "k-start", sessionId: "outside-b", name: "auth_kakao_start" },
+    { id: "k-talk", sessionId: "outside-b", name: "auth_kakao_talk" },
+    { id: "g-start", sessionId: "outside-a2", name: "auth_google_start" },
+  ].map(event => ({ ...event, type: "event", path: "/signup" })));
+  const rows = (await adConversions(at(89))).filter(row => row.campaign === campaign.utmCampaign);
+  const appA = rows.find(r => r.creative === "ugc_box_a" && r.placement === "틱톡")!;
+  assert.deepEqual(appA?.steps, { auth_kakao_browser_guide: 1, auth_kakao_chrome_open: 1 });
+  assert.deepEqual([appA.kakaoStart, appA.browserGuide, appA.signups], [0, 0, 0]);
+  const switched = rows.filter(r => r.placement === "브라우저 전환 링크");
+  const a = switched.find(r => r.creative === "ugc_box_a")!;
+  const b = switched.find(r => r.creative === "ugc_box_b")!;
+  assert.deepEqual([a.sessions, a.signups, a.googleStart, a.kakaoStart, a.steps], [2, 1, 1, 0, {}]);
+  assert.deepEqual([b.sessions, b.signups, b.googleStart, b.kakaoStart], [1, 1, 0, 1]);
+  assert.deepEqual(b.steps, { auth_kakao_resume: 1, auth_kakao_talk: 1 });
+  assert.equal(rows.reduce((n, r) => n + r.signups, 0), 2);
+  assert.equal(JSON.stringify(rows).includes("private"), false);
+});

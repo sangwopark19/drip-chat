@@ -1,6 +1,12 @@
 /** 같은 캠페인 내 지면 교체 전후를 구분하는 공개 표식이다. 실제 매체 지면은 광고 관리자에서 확인한다. */
 export const TIKTOK_ONLY = "tiktok_only_1216";
 export const TIKTOK_ONLY_SWITCH = "tiktok_only_1216_browser_switch";
+export const TIKTOK_CREATIVES = {
+  ugc_box_a: "선물상자 A · 배송",
+  ugc_box_b: "선물상자 B · 반품",
+} as const;
+export type TikTokCreative = keyof typeof TIKTOK_CREATIVES;
+export const BROWSER_SWITCH = "browser_switch";
 
 /** next.config.ts에서 홈으로 연결하는 두 광고. 중복된 UTM(배열)은 어느 쪽으로도 해석하지 않는다. */
 export function isChristmasAd(query: Record<string, string | string[] | undefined>) {
@@ -8,6 +14,22 @@ export function isChristmasAd(query: Record<string, string | string[] | undefine
     (query.utm_source === "x" && query.utm_campaign === "xmas26_card") ||
     (query.utm_source === "tiktok" && query.utm_campaign === "xmas26_carousel")
   );
+}
+
+/** 전환 주소에는 공개 캠페인과 등록된 소재만 넣는다. 원본 검색어·클릭 ID는 옮기지 않는다. */
+export function browserCampaign(utm?: Record<string, string>) {
+  if (!utm || !isChristmasAd(utm)) return;
+  const { utm_source, utm_medium, utm_campaign, utm_content } = utm;
+  const result: Record<string, string> = { utm_source, utm_medium, utm_campaign };
+  if (utm_source === "tiktok") {
+    if (utm_content === TIKTOK_ONLY || utm_content === TIKTOK_ONLY_SWITCH) {
+      result.utm_content = TIKTOK_ONLY_SWITCH;
+    } else if (typeof utm_content === "string" && Object.hasOwn(TIKTOK_CREATIVES, utm_content)) {
+      result.utm_content = utm_content;
+      result.utm_term = BROWSER_SWITCH;
+    }
+  }
+  return result;
 }
 
 /** 웹뷰에서 서버 이동이 반영되지 않고 행사 문서를 열었을 때만 사용한다. 목적지는 항상 같은 사이트 홈이다. */

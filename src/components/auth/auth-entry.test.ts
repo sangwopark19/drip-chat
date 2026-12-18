@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getSocialProviderAvailability } from "@/lib/social-auth-shared";
-import { browserEntryPath, chromeIntent, couponTarget, embeddedPlatform, isInAppBrowser, prepareBrowserMenu, publicOfficialId } from "./auth-entry";
+import { authBrowser, browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, embeddedPlatform, isInAppBrowser, prepareBrowserMenu, publicOfficialId } from "./auth-entry";
 import { authErrorMessage, socialErrorCode } from "./auth-error";
 import { safeNext, withNext } from "./safe-next";
 
@@ -12,6 +12,48 @@ test("TikTok·제휴 광고·X·일반 웹뷰에는 Google 인증 전에 브라�
     "Mozilla/5.0 (Linux; Android 13; SM-G998N; wv) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36",
     "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
   ]) assert.equal(isInAppBrowser(ua), true, ua);
+});
+
+test("틱톡은 Google 설정과 무관하게 카카오를 외부로 넘기며 외부에서는 다시 앱 전환을 요구하지 않는다", () => {
+  const providers = { kakao: true, google: false, apple: false };
+  for (const ua of ["Android; wv) musical_ly/40", "Android TikTokLite/40", "iPhone AppleWebKit Mobile TikTok/41", "iPhone trill/41"]) {
+    assert.ok(authBrowser(ua, undefined, providers).externalKakao);
+    assert.equal(authBrowser(ua, "kakao", providers).provider, "kakao");
+  }
+  for (const ua of ["Android; wv) Instagram", "Android PangleSDK/6.5", "iPhone KAKAOTALK", "Android; wv)", null]) {
+    assert.equal(authBrowser(ua, undefined, providers).externalKakao, false);
+  }
+  const chrome = "Android Chrome/140 Mobile Safari/537";
+  const external = authBrowser(chrome, "kakao", providers);
+  assert.equal(external.provider, "kakao");
+  assert.equal(external.externalKakao, false);
+  assert.equal(external.talkBrowser, true);
+  assert.equal(authBrowser("Macintosh AppleWebKit Safari/605", "kakao", providers).talkBrowser, false);
+  assert.equal(authBrowser("Android; wv)", "kakao", providers).externalKakao, true);
+  for (const invalid of [["kakao","google"], "google", "apple", "unknown"]) {
+    assert.equal(authBrowser(chrome, invalid, providers).provider, undefined);
+  }
+  assert.equal(authBrowser(chrome, "google", { ...providers, google: true }).provider, "google");
+});
+
+test("외부 인증 링크와 Chrome 대체 주소는 공급자와 공개 소재만 보존한다", () => {
+  const path = browserEntryPath("signup", "/chat/start?ticket=private");
+  for (const provider of ["google", "kakao"] as const) {
+    const url = browserEntryUrl(path, "https://areun.ai", provider, {
+      utm_source: "tiktok", utm_medium: "paid_social", utm_campaign: "xmas26_carousel", utm_content: "ugc_box_b",
+      utm_term: "private", ttclid: "private", visitor: "private", state: "private", open: "other",
+    });
+    assert.deepEqual(Object.fromEntries(url.searchParams), {
+      open: provider, utm_source: "tiktok", utm_medium: "paid_social", utm_campaign: "xmas26_carousel",
+      utm_content: "ugc_box_b", utm_term: "browser_switch",
+    });
+    assert.ok(chromeIntent(url)?.includes(encodeURIComponent(url.href)));
+    assert.doesNotMatch(url.href, /private/);
+    assert.equal(browserEntryUrl(path, url.origin, provider).search, "?open=" + provider);
+    assert.equal(browserEntryUrl(path, url.origin, provider, {
+      utm_source: "tiktok", utm_medium: "paid_social", utm_campaign: "xmas26_carousel", utm_content: "unknown",
+    }).searchParams.get("utm_content"), "browser_switch");
+  }
 });
 
 test("일반 브라우저와 정보 부족 시 Google 직접 인증을 유지한다", () => {

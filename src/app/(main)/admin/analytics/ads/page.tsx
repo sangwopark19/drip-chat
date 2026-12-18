@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { AnalyticsTabs, PERIOD_LABEL } from "@/components/admin/analytics/parts";
 import { AdCost } from "@/components/admin/analytics/ad-cost";
+import { TIKTOK_CREATIVES } from "@/lib/ad-home";
 import { SOCIAL_STEP_NAMES, SOCIAL_STEPS } from "@/lib/analytics/social-steps";
 import { num } from "@/components/admin/format";
 import { AdminHeader, AdminSection, AdminSkeleton, adminHref, EmptyState, FilterChips } from "@/components/admin/ui";
@@ -38,7 +39,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
       <AdminSection title="캠페인과 첫 화면" description={`${from} ~ ${today} · 한국 시간 · 방문 브라우저가 많은 순으로 최대 50개`}>
         {!rows.length && <EmptyState>이 기간에 방문 분석과 연결된 유료 소셜 광고 방문이 없어요.</EmptyState>}
         {rows.map((row) => (
-          <Result key={JSON.stringify([period, row.source, row.campaign, row.placement, row.landing, row.tiktokOnly])} row={row} />
+          <Result key={JSON.stringify([period, row.source, row.campaign, row.creative, row.placement, row.landing, row.tiktokOnly])} row={row} />
         ))}
       </AdminSection>
       <section className="space-y-2 text-xs leading-relaxed text-muted-foreground">
@@ -46,7 +47,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
         <p>유입 주소에 utm_medium=paid_social과 매체·캠페인 값이 있고 방문 분석을 켠 브라우저만 포함해요. 로그인한 관리자는 제외해요. 틱톡과 제휴 앱은 직전 사이트로 구분한 추정치예요. 한 브라우저가 여러 항목에 들어갈 수 있어요.</p>
         <p>각 가입과 충전은 같은 계정에 연결된 직전 24시간의 마지막 광고 방문 한 곳에만 반영해요. 첫 대화는 가입 24시간 안에 직접 메시지를 보낸 신규 회원이에요. 비율은 가입 후 24시간이 지난 회원만으로 계산해요. 기존 회원의 충전도 포함하며 자동 충전, 이용권, 시험 결제와 환불액은 제외해요.</p>
         <p>틱톡 단독 링크는 수정된 주소의 표식으로 구분해요. 실제 지면과 비용은 광고 관리자에서 확인하세요. 웹 이동과 카카오톡 호출은 브라우저별로 한 번만 세요. 신규 가입은 회원 생성 기록으로, 기존 회원의 세션 발급은 서버 콜백 로그에서 확인해요.</p>
-        <p>브라우저 전환 링크에서 시작한 가입·로그인 방문을 따로 세요. 실제로 앱이 전환됐는지는 알 수 없어요. 같은 사람이 두 번 잡힐 수 있어요. 앱 메뉴에서 직접 연 방문이나 끊긴 기록은 빠질 수 있어요. 간편 가입은 로그인 화면에서도 시작해요. 새 버튼과 인증 단계는 측정을 시작한 시점부터 집계돼요.</p>
+        <p>선물상자 A·B는 브라우저를 옮겨도 소재를 유지해요. 전환 링크에서 시작한 방문과 가입은 같은 소재의 ‘브라우저 전환 링크’ 항목에서 확인하세요. 전환 전후 브라우저는 별도로 세며, 예전에 소재 없이 기록된 전환은 구분할 수 없어요.</p>
       </section>
     </>
   );
@@ -67,11 +68,11 @@ function Result({ row: r }: { row: AdRow }) {
     ["광고 홈 자동 이동 시도", r.recovered], ["홈 작품 카드 노출", r.cardView], ["작품 상세", r.detail], ["홈 대화 버튼", r.chatClick], ["행사 쿠폰 선택", r.giftClick],
     ["로그인 경로 (가입 동의 포함)", r.login], ["로그인 폼 표시", r.loginForm], ["가입 화면", r.signupPage], ["이메일 가입 제출", r.emailAttempt],
     ["Google 시작", r.googleStart], ["카카오 시작", r.kakaoStart], ["간편 가입 동의 화면", r.consentPage],
-    ["인증 오류 표시", r.authError], ["Google 브라우저 안내", r.browserGuide], ["Chrome 열기 시도", r.chromeOpen], ["외부용 주소 복사", r.copied],
+    ["인증 오류 표시", r.authError], ["Google 브라우저 안내", r.browserGuide], ["Google Chrome 열기 시도", r.chromeOpen], ["외부용 주소 복사", r.copied],
   ] as const;
   return (
     <article className="min-w-0 rounded-2xl border border-border/70 bg-card p-4 sm:p-5">
-      <h3 className="text-base font-semibold [overflow-wrap:anywhere]">{source} <span className="text-muted-foreground">→</span> {landing}</h3>
+      <h3 className="text-base font-semibold [overflow-wrap:anywhere]">{r.creative && <span className="mr-2 text-primary">{TIKTOK_CREATIVES[r.creative]}</span>}{source} <span className="text-muted-foreground">→</span> {landing}</h3>
       <p className="mt-0.5 break-all text-xs text-muted-foreground">{r.campaign}{r.tiktokOnly && <strong className="ml-2 text-primary">틱톡 단독 링크</strong>}</p>
       <dl className="my-5 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
         {metrics.map(([label, value, detail]) => (
