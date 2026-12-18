@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { characters, chatRooms, comments, creatorEarnings, likes, messages } from "@/db/schema";
+import { publicLikeCount } from "@/lib/like-counts";
 import { STAR_NAME } from "@/lib/config";
 import { homeSerif } from "@/lib/fonts";
 import { compactNumber } from "@/lib/format";
@@ -60,7 +61,7 @@ async function CharacterStats({ params }: Pick<PageProps<"/my/characters/[id]/st
       creatorId: characters.creatorId,
       status: characters.status,
       chatCount: characters.chatCount,
-      likeCount: characters.likeCount,
+      likeCount: publicLikeCount,
       commentCount: characters.commentCount,
     })
     .from(characters)

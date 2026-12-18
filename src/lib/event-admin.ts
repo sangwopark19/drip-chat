@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, characterTags, characterUpdates, pointLots, tags, user } from "@/db/schema";
+import { publicLikeCount } from "@/lib/like-counts";
 import { choiceFromSource, type EventReward, type SiteEvent } from "@/lib/events";
 import { candidateColumns, judgeEntries } from "@/lib/contest-entries";
 import { ofReward } from "@/lib/event-rewards";
@@ -87,7 +88,7 @@ async function taggedCharacters(tag: string) {
       updatedAt: sql`(select max(${characterUpdates.createdAt}) from ${characterUpdates}
         where ${characterUpdates.characterId} = ${characters.id})`.mapWith(characterUpdates.createdAt),
       chatCount: characters.chatCount,
-      likeCount: characters.likeCount,
+      likeCount: publicLikeCount,
     })
     .from(characterTags)
     .innerJoin(tags, eq(tags.id, characterTags.tagId))

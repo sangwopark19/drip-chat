@@ -665,7 +665,7 @@ export const IP_TRACK_GOALS = { likes: 10_000, paidSpent: 10_000_000, chatUsers:
 /**
  * 전체 공개 캐릭터별 IP 트랙 진행도: 누적 좋아요, 이번 달(KST) 유료 크라운 사용, 이번 달 대화한 고유 이용자.
  * 본인과 미확정·전액 환불 대화는 빼고, 보너스만 쓴 이용자도 센다.
- * 정책안의 좋아요는 본인인증 계정 기준이지만 본인인증 연동 전이라 모든 좋아요를 센다.
+ * 좋아요 진행도는 타인의 일반 계정 좋아요 수를 쓴다. 휴대폰 본인확인 여부는 조회하지 않는다.
  */
 export async function listIpTrackProgress(userId: string) {
   await connection();

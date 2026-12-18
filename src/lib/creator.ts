@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, chatChargeReservations, creatorEarnings, follows, pointTransactions, starTransactions, user } from "@/db/schema";
+import { publicLikeCount } from "@/lib/like-counts";
 import { recordChatEffects } from "@/lib/store/earnings";
 import { prepareChatSettlement } from "@/lib/chat/charge-recovery";
 import { CREATOR_GRADES, creatorRate, gradeInfo, hasFoundingRateBonus, type CreatorGradeId } from "@/lib/creator-rates";
@@ -78,7 +79,7 @@ export async function creatorStats(userId: string) {
       .select({
         characters: sql<number>`count(*) filter (where ${characters.status} = 'published' and ${characters.visibility} = 'public')::int`,
         chats: sql<number>`coalesce(sum(${characters.chatCount}) filter (where ${characters.status} = 'published'), 0)::int`,
-        likes: sql<number>`coalesce(sum(${characters.likeCount}), 0)::int`,
+        likes: sql<number>`coalesce(sum(${publicLikeCount}), 0)::int`,
       })
       .from(characters)
       .where(eq(characters.creatorId, userId)),

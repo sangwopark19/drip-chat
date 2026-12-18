@@ -1,30 +1,77 @@
-/*
- * 캐릭터 좋아요 수(characters.like_count) 다시 세기.
- * 좋아요 수에는 제작자 본인과 관리자 계정의 좋아요를 세지 않는다(lib/discover.ts countsTowardStats, 토글은 lib/actions/social.ts).
- * 좋아요 토글은 누른 사람의 지금 권한으로 더하거나 빼므로, 권한이 바뀐 사람이 예전에 누른 좋아요를 그대로 두면
- * 해제할 때 세지 않은 좋아요를 빼거나(관리자 → 일반) 센 좋아요를 빼지 못한다(일반 → 관리자).
- * 그래서 권한을 바꿀 때 그 사람이 좋아요한 캐릭터를 같은 기준으로 다시 센다(lib/actions/admin-users.ts setUserRole).
- */
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, likes, user } from "@/db/schema";
 import type { Executor } from "@/lib/points";
 
-/** 그 캐릭터의 좋아요 중 좋아요 수에 세는 것 (제작자 본인·관리자 제외) */
-const countedLikes = sql<number>`(
-  select count(*)::int from ${likes}
+/** 저장된 타인 좋아요 수에 현재 일반 회원인 제작자 본인의 좋아요(0 또는 1)를 더한다. */
+const creatorLiked = sql`exists (
+  select 1 from ${likes}
   inner join ${user} on ${user.id} = ${likes.userId}
   where ${likes.characterId} = ${characters.id}
-    and ${likes.userId} <> ${characters.creatorId}
+    and ${likes.userId} = ${characters.creatorId}
     and ${user.role} <> 'admin'
 )`;
 
-/** likerId가 좋아요한 캐릭터들의 좋아요 수를 다시 센다. 다시 센 캐릭터 수를 돌려준다 */
-export async function recountLikesBy(likerId: string, executor: Executor = db) {
-  const rows = await executor
+export const publicLikeCount = sql<number>`(${characters.likeCount} + (${creatorLiked})::int)`;
+
+/** 역할과 캐릭터를 잠근 상태에서 관심 목록과 타인 좋아요 수를 한 트랜잭션으로 갱신한다. */
+export async function toggleCharacterLike(likerId: string, characterId: string) {
+  return db.transaction(async (tx) => {
+    const [liker] = await tx.select({ role: user.role }).from(user).where(eq(user.id, likerId)).for("no key update");
+    const [character] = await tx
+      .select({ creatorId: characters.creatorId })
+      .from(characters)
+      .where(eq(characters.id, characterId))
+      .for("no key update");
+    if (!liker || !character) return null;
+
+    const removed = await tx
+      .delete(likes)
+      .where(and(eq(likes.userId, likerId), eq(likes.characterId, characterId)))
+      .returning({ userId: likes.userId });
+    const liked = removed.length === 0;
+    const inserted = liked
+      ? await tx.insert(likes).values({ userId: likerId, characterId }).onConflictDoNothing().returning({ userId: likes.userId })
+      : [];
+    const delta = liked ? inserted.length : -removed.length;
+    if (delta && liker.role !== "admin" && likerId !== character.creatorId) {
+      await tx
+        .update(characters)
+        .set({ likeCount: sql`greatest(${characters.likeCount} + ${delta}, 0)` })
+        .where(eq(characters.id, characterId));
+    }
+
+    const [row] = await tx.select({ likeCount: publicLikeCount }).from(characters).where(eq(characters.id, characterId));
+    return { liked, likeCount: row.likeCount };
+  });
+}
+
+/** 관리자 권한이 바뀐 회원이 좋아요한 캐릭터의 타인 좋아요 수를 다시 센다. */
+export async function recountLikesBy(likerId: string, executor: Executor) {
+  // 토글이나 다른 권한 변경을 기다렸다면, 잠금을 잡은 뒤 최신 좋아요 행으로 다시 센다.
+  const likedCharacters = inArray(
+    characters.id,
+    executor.select({ id: likes.characterId }).from(likes).where(eq(likes.userId, likerId)),
+  );
+  const works = await executor
+    .select({ id: characters.id })
+    .from(characters)
+    .where(likedCharacters)
+    .orderBy(characters.id)
+    .for("no key update");
+  if (!works.length) return 0;
+
+  await executor
     .update(characters)
-    .set({ likeCount: countedLikes })
-    .where(inArray(characters.id, executor.select({ id: likes.characterId }).from(likes).where(eq(likes.userId, likerId))))
-    .returning({ id: characters.id });
-  return rows.length;
+    .set({
+      likeCount: sql`(
+        select count(*)::int from ${likes}
+        inner join ${user} on ${user.id} = ${likes.userId}
+        where ${likes.characterId} = ${characters.id}
+          and ${likes.userId} <> ${characters.creatorId}
+          and ${user.role} <> 'admin'
+      )`,
+    })
+    .where(likedCharacters);
+  return works.length;
 }
