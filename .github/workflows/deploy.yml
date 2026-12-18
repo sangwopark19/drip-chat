@@ -1,6 +1,6 @@
 # 운영 반영. main에 병합하면 Vercel Git 연동이 운영 빌드를 만들어 대기시킨다(운영 도메인 자동 연결 끔).
 # 이 워크플로를 손으로 실행하는 것이 운영 반영 승인이다:
-# 커밋 확인 → CI 통과 확인 → 대기 중인 Vercel 운영 빌드 찾기 → 운영 DB 마이그레이션 → 승격(promote) → 운영 주소 확인.
+# 커밋 확인 → CI 통과 확인 → 대기 중인 Vercel 운영 빌드 찾기 → 대기 빌드 CSS 검증 → 운영 DB 마이그레이션 → 승격(promote) → 운영 주소 확인.
 # 설정과 되돌리는 법은 docs/DEPLOYMENT.md "운영 반영".
 name: 운영 반영
 
@@ -41,9 +41,6 @@ jobs:
     environment:
       name: production
       url: https://drip-chat.vercel.app
-    env:
-      GH_TOKEN: ${{ github.token }}
-      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -71,6 +68,7 @@ jobs:
       - name: CI 통과 확인
         env:
           SHA: ${{ steps.target.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           # 웹·마이그레이션·모바일 검사. GitHub Actions(앱 15368)가 보낸 결과만 인정한다.
           required='["린트·타입·테스트·빌드","마이그레이션 리허설 (Postgres 17)","모바일 계약·검사"]'
@@ -103,6 +101,7 @@ jobs:
         id: deployment
         env:
           SHA: ${{ steps.target.outputs.sha }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           for attempt in $(seq 1 60); do
             curl -fsS --retry 3 -H "Authorization: Bearer ${VERCEL_TOKEN}" \
@@ -139,6 +138,8 @@ jobs:
 
       - name: 지금 운영 중인 배포 기록
         id: current
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           curl -fsS --retry 3 -H "Authorization: Bearer ${VERCEL_TOKEN}" \
             "https://api.vercel.com/v4/aliases/${PRODUCTION_DOMAIN}?teamId=${VERCEL_TEAM_ID}" > "$RUNNER_TEMP/alias.json"
@@ -154,6 +155,24 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+
+      # 별도 러너의 새 체크아웃에서 같은 SHA를 빌드한다. 배포 자격 증명과 운영 DB는 전달하지 않는다.
+      - name: 비교용 CSS 빌드
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+          BETTER_AUTH_SECRET: ci-placeholder-secret-not-used-in-any-environment
+          BETTER_AUTH_URL: http://localhost:3000
+        run: pnpm build
+
+      # dry_run을 포함해 검증이 끝나기 전에는 DB 변경도 승격도 허용하지 않는다.
+      - name: 대기 빌드 CSS와 모바일·데스크톱 배치 검증
+        id: styles
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+        run: |
+          [[ "$DEPLOYMENT_ID" =~ ^dpl_[a-zA-Z0-9]+$ ]] || exit 1
+          node scripts/release/verify-styles.mjs "$DEPLOYMENT_ID"
 
       - name: 대기 중인 운영 DB 마이그레이션 확인
         id: pending
@@ -193,12 +212,14 @@ jobs:
         if: ${{ !inputs.dry_run && steps.deployment.outputs.id != steps.current.outputs.id }}
         env:
           DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: npx --yes vercel@54.14.2 promote "$DEPLOYMENT_ID" --yes --timeout 5m --token "$VERCEL_TOKEN" --scope "$VERCEL_SCOPE"
 
       - name: 운영 주소 확인
         if: ${{ !inputs.dry_run }}
         env:
           DEPLOYMENT_ID: ${{ steps.deployment.outputs.id }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
         run: |
           now=""
           for _ in $(seq 1 24); do
@@ -231,6 +252,7 @@ jobs:
           PREV_URL: ${{ steps.current.outputs.url }}
           PENDING_COUNT: ${{ steps.pending.outputs.count }}
           PENDING_TAGS: ${{ steps.pending.outputs.tags }}
+          STYLE_STATUS: ${{ steps.styles.outcome }}
           JOB_STATUS: ${{ job.status }}
         run: |
           {
@@ -241,6 +263,7 @@ jobs:
             echo "| 결과 | ${JOB_STATUS} |"
             echo "| 커밋 | \`${SHA:-?}\` |"
             echo "| 새 배포 | ${NEW_URL:-?} |"
+            echo "| CSS 일치 및 390·1440px 표지 배치 | ${STYLE_STATUS} |"
             echo "| 반영 전 운영 | ${PREV_URL:-?} |"
             echo "| 대기 중이던 마이그레이션 | ${PENDING_COUNT:-?}건 ${PENDING_TAGS} |"
             if [ -n "$PREV_URL" ] && [ "$DRY_RUN" != true ]; then
