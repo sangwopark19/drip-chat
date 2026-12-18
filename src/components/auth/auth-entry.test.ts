@@ -57,6 +57,11 @@ test("외부 인증 링크와 Chrome 대체 주소는 공급자와 공개 소재
     assert.deepEqual(Object.fromEntries(browserEntryUrl(path, url.origin, provider, work).searchParams), {
       open: provider, utm_source: "postype", utm_medium: "paid_social", utm_campaign: "chae_xmas26_pop_b", utm_content: "browser_switch",
     });
+    assert.deepEqual(Object.fromEntries(browserEntryUrl(path, url.origin, provider, {
+      utm_source: "instagram", utm_medium: "paid_social", utm_campaign: "areun_ig_dec26", utm_content: "chae_reel_a", fbclid: "private",
+    }).searchParams), {
+      open: provider, utm_source: "instagram", utm_medium: "paid_social", utm_campaign: "areun_ig_dec26", utm_content: "browser_switch",
+    });
     for (const other of [{ ...work, utm_source: "youtube" }, { ...work, utm_campaign: "unknown" }, { ...work, utm_medium: "social" }]) {
       assert.equal(browserEntryUrl(path, url.origin, provider, other).search, "?open=" + provider);
     }
