@@ -133,7 +133,7 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
 
 ### 승격 전 스타일 검증
 
-- `pnpm build`는 생성된 홈 HTML이 연결한 CSS에서 표지·목록·헤더의 필수 규칙과 변수 정의를 확인합니다. 쓰이지 않는 CSS가 빌드 폴더에 남아 있어도 통과하지 않습니다.
+- CI에서 `pnpm build` 직후 `pnpm verify:styles --local`로 홈 HTML이 연결한 CSS의 표지·목록·헤더 규칙과 변수 정의를 검사합니다. 쓰이지 않는 CSS가 빌드 폴더에 남아 있어도 통과하지 않습니다. Vercel에서는 빌드 어댑터 실행 직후 `.next/server/app/index.html`이 없을 수 있으므로 빌드 명령은 `next build`로 유지합니다. 로컬 파일 검사는 독립 빌드에만 쓰고 대기 배포는 아래 절차로 실제 응답을 검사합니다.
 - 운영 반영 시 [검사기](../scripts/release/verify-styles.mjs)는 승격할 배포 ID와 일치하는 팀·프로젝트·운영 대상·커밋·준비 상태를 확인합니다. 해당 배포의 고유 주소에서 홈과 로그인 HTML, 두 페이지가 참조하는 Next CSS를 읽습니다. 운영 도메인의 이전 버전으로 대체하지 않습니다. 공통 CSS의 SHA-256이 독립 빌드와 같아야 합니다. 경로가 환경에 따라 달라지는 폰트 전용 CSS는 응답과 형식만 확인합니다.
 - GitHub의 Ubuntu 러너에 설치된 Chrome과 개발 의존성 `playwright-core`를 사용합니다. 실제 CSS를 네트워크가 차단된 고정 표지 목록에 적용합니다. 390px에서 2열·간격 12px·표지 폭 약 150px, 1440px에서 6열·간격 16px·표지 폭 약 185px, 두 화면에서 문서 가로 넘침이 없어야 합니다. 계정·작품 수와 무관한 CSS 검사입니다. 제품의 표지 규격을 변경할 때는 근거 화면을 확인하고 검사 기준도 함께 변경합니다.
 - 보호된 배포는 기존 Vercel 프로젝트의 [자동화용 인증값](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)을 읽어서 해당 고유 주소에만 헤더로 보냅니다. 인증값을 생성하거나 외부 폰트에 보내지 않습니다. 권한 오류·리디렉션·잘못된 응답·검사기 부재도 실패로 처리합니다.
