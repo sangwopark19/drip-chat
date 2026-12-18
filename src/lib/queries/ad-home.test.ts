@@ -147,7 +147,7 @@ test("앱에서 옮긴 공개 작품은 새 브라우저에서 노출 조건과 
   assert.ok(ad);
   const source = await authCharacter(ad.next);
   assert.ok(source);
-  const link = new URL(browserEntryPath("signup", ad.next, source.publicOfficialId, source.publicScene), "https://areun.ai");
+  const link = new URL(browserEntryPath("signup", ad.next, source.publicWorkId, source.publicScene), "https://areun.ai");
   assert.ok(!link.href.includes("ticket"));
   const next = safeNext(link.searchParams.get("next"));
   const scene = link.searchParams.get("scene")!;
@@ -162,10 +162,14 @@ test("앱에서 옮긴 공개 작품은 새 브라우저에서 노출 조건과 
   }
   for (const patch of [
     { visibility: "link" }, { visibility: "private" }, { status: "deleted" }, { isAdult: true },
-    { moderation: "hidden" }, { isOfficial: false }, { reviewStatus: "pending" }, { scenarios: [] },
+    { moderation: "hidden" }, { reviewStatus: "pending" }, { scenarios: [] },
   ]) {
     await db.update(characters).set({ visibility: "public", status: "published", isAdult: false, moderation: "ok",
       isOfficial: true, reviewStatus: "approved", ...patch });
     assert.equal((await authCharacter(next, scene))?.resumedChatPath, undefined);
   }
+  // 전체 공개된 제작자 작품도 같은 조건을 통과하면 이어 준다.
+  await db.update(characters).set({ visibility: "public", status: "published", isAdult: false, moderation: "ok",
+    isOfficial: false, reviewStatus: "approved", scenarios: scenes });
+  assert.ok((await authCharacter(next, scene))?.resumedChatPath);
 });

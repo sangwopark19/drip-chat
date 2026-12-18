@@ -28,13 +28,13 @@ type Props = {
   browser?: ReturnType<typeof authBrowser>;
   scene?: number;
   showBrowserGuide?: boolean;
-  officialId?: string;
+  workId?: string;
   callbackError?: string;
   children?: ReactNode;
 };
 
 /** 같은 브라우저 안에서 시작부터 콜백까지 처리한다. 설정의 계정 연결은 가입 통계에서 제외한다. */
-export function SocialAuth({ mode, next, providers, authOrigin, connected = [], browser, scene, showBrowserGuide, officialId, callbackError, children }: Props) {
+export function SocialAuth({ mode, next, providers, authOrigin, connected = [], browser, scene, showBrowserGuide, workId, callbackError, children }: Props) {
   const linking = mode === "link";
   const embedded = browser?.embedded;
   const resume = !linking && !embedded && !callbackError ? browser?.provider : undefined;
@@ -61,7 +61,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   if (resume) available.sort((a, b) => Number(b === resume) - Number(a === resume));
   const offerEmail = mode === "signup" && available.length > 0;
   const googleHelp = !linking && providers.google;
-  const browserPath = linking ? "/login" : browserEntryPath(mode, next, officialId, scene);
+  const browserPath = linking ? "/login" : browserEntryPath(mode, next, workId, scene);
 
   function openBrowser(provider: BrowserProvider) {
     if (inFlight.current) return;
@@ -74,7 +74,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
     trackEvent(provider === "kakao" ? "auth_kakao_browser_guide" : "auth_browser_guide");
     const url = browserUrl(browserPath, provider, authOrigin);
     // 앱 메뉴도 현재 주소를 연다. 공개 복귀 경로가 있는 경우에만 같은 화면의 안전한 주소로 바꾼다.
-    const transferable = officialId || next === "/" || couponTarget(next) === "AREUNXMAS";
+    const transferable = workId || next === "/" || couponTarget(next) === "AREUNXMAS";
     setMenuPath(transferable && prepareBrowserMenu(url, window.location, window.history) ? browserPath : "");
     if (embedded !== "android") return;
     const intent = chromeIntent(url);
