@@ -20,6 +20,7 @@ export function isChristmasAd(query: Record<string, string | string[] | undefine
 const WORK_ADS: Record<string, readonly string[]> = {
   youtube: ["chae_xmas26_shorts"],
   postype: ["chae_xmas26_pop_a", "chae_xmas26_pop_b", "chae_xmas26_feed", "chae_xmas26_video"],
+  instagram: ["areun_ig_dec26"],
 };
 
 export function isWorkAd(utm: Record<string, string | string[] | undefined>) {
