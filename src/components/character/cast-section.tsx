@@ -2,6 +2,7 @@ import { AvatarImg } from "@/components/common/avatar-img";
 import type { CharacterImage } from "@/db/schema";
 import { castFaceImage } from "@/lib/cast-assets";
 import type { PublicCastMember } from "@/lib/cast-format";
+import { cn } from "@/lib/utils";
 
 /*
  * 캐릭터 소개 화면의 등장인물 (인물 카드가 있는 작품만). 얼굴·이름·한 줄 역할만 보여 준다.
@@ -10,10 +11,16 @@ import type { PublicCastMember } from "@/lib/cast-format";
  * 대화 화면과 같은 순서로 고른다(castFaceImage): 카드에 고른 얼굴 → 그 인물로 분류한 첫 공개 에셋 → 이름 첫 글자.
  */
 
-export function CastSection({ cast, images, compact }: { compact?: boolean; cast: PublicCastMember[]; /** 공개 에셋 */ images: Pick<CharacterImage, "id" | "url" | "castId">[] }) {
+export function CastSection({ cast, images, compact, className }: {
+  cast: PublicCastMember[];
+  /** 공개 에셋 */
+  images: Pick<CharacterImage, "id" | "url" | "castId">[];
+  compact?: boolean;
+  className?: string;
+}) {
   if (!cast.length) return null;
   return (
-    <section className="flex flex-col gap-2.5">
+    <section className={cn("flex flex-col gap-2.5", className)}>
       <h2 className="flex items-center gap-1.5 text-sm font-semibold">
         등장인물
         <span className="text-xs font-normal tabular-nums text-muted-foreground">{cast.length}</span>
