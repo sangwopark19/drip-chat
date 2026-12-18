@@ -45,19 +45,19 @@ export function couponTarget(next: string) {
   return couponCode(codes[0]);
 }
 
-/** authCharacter의 비로그인 접근 확인에 더해, 링크 공개·숨김·비공식 작품은 외부 주소에서 뺀다. */
-export function publicOfficialId(character: Pick<CharacterWithMeta, "id" | "visibility" | "moderation" | "isOfficial" | "isAdult">) {
-  if (!character.isOfficial || character.isAdult || character.visibility !== "public" || character.moderation !== "ok") return;
+/** authCharacter의 비로그인 접근 확인에 더해, 링크 공개·숨김·성인 작품은 외부 주소에서 뺀다. 전체 공개 작품은 제작자 작품도 포함한다. */
+export function publicWorkId(character: Pick<CharacterWithMeta, "id" | "visibility" | "moderation" | "isAdult">) {
+  if (character.isAdult || character.visibility !== "public" || character.moderation !== "ok") return;
   return character.id;
 }
 
 /** 검증된 공개 작품과 선택한 장면 순번만 사용한다. 원래 next의 쿼리·해시·대화 시작 표는 옮기지 않는다. */
-export function browserEntryPath(mode: "login" | "signup", next: string, officialId?: string, scene?: number) {
+export function browserEntryPath(mode: "login" | "signup", next: string, workId?: string, scene?: number) {
   const path = mode === "signup" ? "/signup" : "/login";
   const code = couponTarget(next);
   if (code) return withNext(path, code === "AREUNXMAS" ? couponHref(code) : "/store?tab=rewards");
-  if (!officialId || !regexes.uuid().test(officialId)) return path;
-  const entry = withNext(path, `/character/${officialId}`);
+  if (!workId || !regexes.uuid().test(workId)) return path;
+  const entry = withNext(path, `/character/${workId}`);
   return scene !== undefined && Number.isSafeInteger(scene) && scene >= 0 ? `${entry}&scene=${scene}` : entry;
 }
 

@@ -63,7 +63,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
           authOrigin={authOrigin}
           browser={browser}
           showBrowserGuide={error?.toUpperCase() === "DISALLOWED_USERAGENT"}
-          officialId={character?.publicOfficialId}
+          workId={character?.publicWorkId}
           scene={character?.publicScene}
           callbackError={error ? authErrorMessage({ code: error }) : undefined}
         >
