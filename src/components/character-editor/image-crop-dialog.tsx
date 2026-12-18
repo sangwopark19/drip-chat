@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { canCropUpload, CENTER, cropRect, pan, type Frame } from "@/lib/image-crop";
 import { isAnimatedImage } from "@/lib/image-compress";
+import { DEFAULT_FACE, faceRect } from "@/lib/face-frame";
 import type { TabProps } from "./types";
 import { uploadImage } from "./upload";
 
@@ -113,7 +114,9 @@ function CropDialog({ source, initial, main, label, onClose, onApply }: {
     if (!surface || !image) return;
     paint(surface, image, frame);
     const preview = face.current;
-    if (preview) preview.getContext("2d")?.drawImage(surface, 0, 90, 540, 540, 0, 0, 120, 120);
+    // 위치를 조정하면 그림 주소가 바뀌어 대화방 얼굴은 기본 위치가 된다 (lib/face-frame.ts). 원 미리보기도 같은 자리를 보여 준다.
+    const circle = faceRect(surface.width, surface.height, DEFAULT_FACE);
+    if (preview) preview.getContext("2d")?.drawImage(surface, circle.left, circle.top, circle.side, circle.side, 0, 0, 120, 120);
   }, [image, frame]);
 
   async function save() {

@@ -25,7 +25,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AiImageLabel } from "@/components/common/ai-image-notice";
-import { AvatarImg } from "@/components/common/avatar-img";
+import { FaceImg } from "@/components/common/face-img";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -46,6 +46,7 @@ import { shownAssetIds, type BodyImages } from "@/lib/chat-markdown";
 import { segmentReply } from "@/lib/chat-segments";
 import type { ReplyReceipt } from "@/lib/chat/generation-types";
 import { POINT_NAME } from "@/lib/config";
+import type { FaceFrame } from "@/lib/face-frame";
 import { cn } from "@/lib/utils";
 import { CommandChip } from "./command-palette";
 import { layoutIndex, selectedLayout, type ReplyLayout, type ReplyLayouts } from "@/lib/reply-layout";
@@ -79,6 +80,8 @@ type Props = {
   characterName: string;
   userName: string;
   avatarUrl?: string;
+  /** 대표 이미지의 대화방 얼굴 위치 (lib/face-frame.ts) */
+  avatarFace?: FaceFrame;
   images: CharacterImage[];
   /** 답변 본문 이미지 (img:코드·허용된 ![](주소), 멀티 이미지 설정 반영) */
   bodyImages: BodyImages;
@@ -208,6 +211,7 @@ function MessageItemInner(props: Props) {
   // 채팅 모드 얼굴: 감정 이미지(채팅 이미지를 켰을 때), 없으면 대표 이미지. 채팅 테스트와 같은 규칙(emotionFace).
   const face = role === "assistant" && props.imagesEnabled ? emotionFace(own, parsed.meta.emotion) : undefined;
   const faceUrl = face?.url ?? props.avatarUrl;
+  const faceFrame = face ? face.face : props.avatarFace;
   const faceCaption = face?.emotion.trim() || props.characterName;
   const variantIndex = layoutIndex(props.layouts, variants, text);
   const attachment = props.imagesEnabled ? props.attachments[0] : undefined;
@@ -496,7 +500,7 @@ function MessageItemInner(props: Props) {
     return (
       <div className="group flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <AvatarImg src={props.avatarUrl} name={props.characterName} className="size-6" />
+          <FaceImg src={props.avatarUrl} face={props.avatarFace} name={props.characterName} className="size-6" />
           <span className="text-sm font-semibold">{props.characterName}</span>
           {metaChip}
         </div>
@@ -518,7 +522,7 @@ function MessageItemInner(props: Props) {
         {metaChip && <div className="flex flex-wrap items-center gap-2">{metaChip}</div>}
         <ReplySegments
           segments={segments}
-          character={{ name: props.characterName, imageUrl: faceUrl, imageCaption: faceCaption }}
+          character={{ name: props.characterName, imageUrl: faceUrl, imageFace: faceFrame, imageCaption: faceCaption }}
           resolveSpeaker={props.resolveSpeaker}
           textClassName={props.textSizeClass}
           slot={inlineSplit?.node}
@@ -532,7 +536,7 @@ function MessageItemInner(props: Props) {
 
   return (
     <div className="group flex gap-3">
-      <Face url={faceUrl} name={props.characterName} caption={faceCaption} className="mt-0.5 size-9" />
+      <Face url={faceUrl} face={faceFrame} name={props.characterName} caption={faceCaption} className="mt-0.5 size-9" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-semibold">{props.characterName}</span>

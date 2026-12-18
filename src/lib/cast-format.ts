@@ -480,10 +480,12 @@ export type ResolvedSpeaker = {
   memberId?: string;
   /** 카드에 고른 얼굴 이미지 주소 (넘겨받은 이미지 목록에 있을 때만: 잠긴 비공개 에셋은 보이지 않는다) */
   imageUrl?: string;
+  /** 그 그림의 대화방 얼굴 위치 (lib/face-frame.ts). 없으면 기본 위치 */
+  imageFace?: CharacterImage["face"];
 };
 
 type SpeakerCast = readonly Pick<CastMember, "id" | "name" | "aliases" | "imageId">[];
-type SpeakerImages = readonly Pick<CharacterImage, "id" | "url" | "castId">[];
+type SpeakerImages = readonly (Pick<CharacterImage, "id" | "url" | "castId"> & Pick<Partial<CharacterImage>, "face">)[];
 
 /**
  * 화자 이름(모델이 쓴 그대로)을 인물 카드로 찾는다. 카드에 없으면 이름만 돌려준다.
@@ -492,8 +494,8 @@ type SpeakerImages = readonly Pick<CharacterImage, "id" | "url" | "castId">[];
 export function resolveCastSpeaker(speaker: string, cast: SpeakerCast, images: SpeakerImages = []): ResolvedSpeaker {
   const member = findCastMember(cast, speaker);
   if (!member) return { name: speaker.trim() };
-  const imageUrl = castFaceImage(member, images)?.url;
-  return { name: member.name, memberId: member.id, ...(imageUrl ? { imageUrl } : {}) };
+  const image = castFaceImage(member, images);
+  return { name: member.name, memberId: member.id, ...(image ? { imageUrl: image.url, ...(image.face ? { imageFace: image.face } : {}) } : {}) };
 }
 
 /**

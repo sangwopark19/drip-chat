@@ -13,6 +13,7 @@ import {
   Lock,
   LockOpen,
   Plus,
+  ScanFace,
   Search,
   Sparkles,
   Trash2,
@@ -46,6 +47,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { FilenameDialog } from "./filename-dialog";
 import { availableUploads, type DeviceUpload } from "./filename-suggestions";
 import { EmotionDrawer } from "./emotion-drawer";
+import { FaceFocusDialog, setImageFace } from "./face-focus-dialog";
 import { InfoTip, RequiredMark } from "./field";
 import { appendImages, moveImage, promoteToMain, replaceImageUrl } from "./main-image";
 import { hasProblem, type EditorImageConfig, type TabProps } from "./types";
@@ -91,6 +93,8 @@ export function AssetTab({
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [replacing, setReplacing] = useState<number | null>(null);
   const [emotionIndex, setEmotionIndex] = useState<number | null>(null);
+  /** 대화방 얼굴 위치를 조정 중인 그림 ID (순서가 바뀌어도 같은 그림을 가리키게 ID로 둔다) */
+  const [faceId, setFaceId] = useState<string | null>(null);
   const [showCodes, setShowCodes] = useState(false);
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
   /** 일괄 선택 모드와 고른 이미지 ID */
@@ -326,6 +330,7 @@ export function AssetTab({
 
   const replaceIndex = target.kind === "replace" ? target.index : null;
   const emotionImage = emotionIndex !== null ? images[emotionIndex] : undefined;
+  const faceImage = faceId ? images.find((i) => i.id === faceId) : undefined;
 
   return (
     <div className="flex flex-col gap-4">
@@ -614,7 +619,7 @@ export function AssetTab({
                         <button
                           type="button"
                           disabled={busy}
-                          aria-label={`${isMain ? "대표 이미지" : `${index}번 에셋`} 교체`}
+                          aria-label={`${isMain ? "대표 이미지" : `${index}번 에셋`} 교체·얼굴 위치`}
                           className="flex size-7 items-center justify-center rounded-md bg-black/55 text-white disabled:opacity-50"
                         >
                           <ArrowLeftRight className="size-3.5" />
@@ -627,13 +632,14 @@ export function AssetTab({
                         <DropdownMenuItem onSelect={() => openReplace(index, "ai")}>
                           <Sparkles /> AI 생성
                         </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem onSelect={() => setFaceId(image.id)}>
+                          <ScanFace /> 대화방 얼굴 위치
+                        </DropdownMenuItem>
                         {!isMain && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem onSelect={() => makeMain(index)}>
-                              <Crown /> 대표 이미지로 설정
-                            </DropdownMenuItem>
-                          </>
+                          <DropdownMenuItem onSelect={() => makeMain(index)}>
+                            <Crown /> 대표 이미지로 설정
+                          </DropdownMenuItem>
                         )}
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -766,6 +772,19 @@ export function AssetTab({
         destructive
         onConfirm={bulkRemove}
       />
+      {faceImage && (
+        <FaceFocusDialog
+          key={faceImage.url}
+          url={faceImage.url}
+          initial={faceImage.face}
+          label={faceImage === images[0] ? "대표 이미지" : faceImage.emotion.trim() || "에셋"}
+          onClose={() => setFaceId(null)}
+          onApply={(face) => {
+            setImageFace(update, faceImage.id, face);
+            setFaceId(null);
+          }}
+        />
+      )}
       <EmotionDrawer
         open={emotionImage !== undefined}
         onOpenChange={(open) => !open && setEmotionIndex(null)}

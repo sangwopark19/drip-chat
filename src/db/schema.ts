@@ -201,6 +201,11 @@ export type CharacterImage = {
    * 없으면 미분류다. 인물에 분류한 이미지는 캐릭터 본인의 감정 이미지로 쓰지 않는다. jsonb 안의 키라 마이그레이션이 없다
    */
   castId?: string;
+  /**
+   * 대화방 얼굴(원)에 보일 부분 (lib/face-frame.ts). 없으면 기본 위치(가로 가운데·세로 위 끝)다.
+   * 파일은 그대로 두고 CSS로만 자른다. jsonb 안의 키라 마이그레이션이 없고, 주소가 바뀌면 제작 화면이 지운다
+   */
+  face?: import("@/lib/face-frame").FaceFrame;
 };
 
 /**

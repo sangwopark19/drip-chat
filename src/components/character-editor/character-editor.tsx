@@ -19,6 +19,7 @@ import { CREATOR_COMMAND_LIMITS } from "@/lib/chat-commands";
 import { introLimit, storedIntroduction } from "@/lib/intro-design";
 import { CHARACTER_AI_SUMMARY_MAX, EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
 import { currentCrops } from "@/lib/image-crop";
+import { dropStaleFaces } from "@/lib/face-frame";
 import { characterFileUrls } from "@/lib/character-files";
 import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
@@ -314,6 +315,8 @@ export function CharacterEditor({
   const update = useCallback((u: DraftUpdate) => {
     setDraft((d) => {
       const next = { ...d, ...(typeof u === "function" ? u(d) : u) };
+      // 교체·위치 조정으로 주소가 바뀐 그림의 대화방 얼굴 위치는 예전 그림 기준이라 지운다.
+      if (next.images !== d.images) next.images = dropStaleFaces(d.images, next.images);
       if (next.imageCrops) next.imageCrops = currentCrops(next);
       return next;
     });

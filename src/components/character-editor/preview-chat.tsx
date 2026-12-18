@@ -14,6 +14,8 @@ import type { ReplyFormat, ReplyLayout } from "@/lib/reply-layout";
 import { MessageBody } from "@/components/chat/message-body";
 import { SituationBody } from "@/components/chat/situation-body";
 import { Face, ReplySegments } from "@/components/chat/reply-segments";
+import { FaceImg } from "@/components/common/face-img";
+import type { FaceFrame } from "@/lib/face-frame";
 import { StatusWindowPanel } from "@/components/chat/status-window-panel";
 import { ownImages } from "@/lib/cast-assets";
 import { chatSpeakers, openingCast, resolveCastSpeaker, stripSpeakerMarkers } from "@/lib/cast-format";
@@ -107,11 +109,11 @@ function MetaChips({ date, location, emotion }: { date?: string; location?: stri
   );
 }
 
-function Avatar({ url, name }: { url?: string; name: string }) {
+function Avatar({ url, face, name }: { url?: string; face?: FaceFrame; name: string }) {
+  if (url) return <FaceImg src={url} face={face} name={name} className="size-9" />;
   return (
     <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-xs font-bold text-muted-foreground">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {url ? <img src={url} alt="" className="size-full object-cover" /> : name.slice(0, 1)}
+      {name.slice(0, 1)}
     </div>
   );
 }
@@ -167,15 +169,17 @@ export function PreviewChat({
   const busy = status === "submitted" || status === "streaming";
   const canSend = ready && !limitReached && !busy;
   const mainImage = draft.images[0]?.url;
+  const mainFace = draft.images[0]?.face;
   // 시작 설정에서 고른 첫 대사 화자 (인물 카드). 없으면 캐릭터 본인의 말풍선이다.
   const firstSpeaker = openingCast(scenario, draft.cast).speaker;
   // 얼굴은 카드에 고른 얼굴, 없으면 그 인물로 분류한 에셋 (본 채팅과 같은 resolveCastSpeaker). 제작자 화면이라 비공개 에셋도 보여 준다.
-  const firstSpeakerImage = firstSpeaker ? resolveCastSpeaker(firstSpeaker.name, draft.cast, draft.images).imageUrl : undefined;
+  const firstSpeakerFace = firstSpeaker ? resolveCastSpeaker(firstSpeaker.name, draft.cast, draft.images) : undefined;
+  const firstSpeakerImage = firstSpeakerFace?.imageUrl;
   const castNames = draft.cast.filter((m) => m.name.trim());
   const { speakers, resolveSpeaker, resolveOpening } = chatSpeakers(names.char, names.user, castNames, draft.images);
   // 첫 대사: 첫 대사 화자가 정해져 있으면 표시 없는 대사는 그 인물, 본인 이름 표시는 본인 얼굴이다.
   const openingResolve =
-    firstSpeaker ? (name: string) => resolveOpening(name) ?? { name: names.char, imageUrl: mainImage } : resolveOpening;
+    firstSpeaker ? (name: string) => resolveOpening(name) ?? { name: names.char, imageUrl: mainImage, imageFace: mainFace } : resolveOpening;
   // 본인 얼굴은 인물 카드에 분류한 에셋을 빼고 고른다 (본 채팅과 같다).
   const ownFaces = ownImages(draft.images);
   const shownSuggestions =
@@ -364,7 +368,7 @@ export function PreviewChat({
             <SituationBody
               speakers={speakers}
               resolveSpeaker={resolveOpening}
-              character={{ name: names.char, imageUrl: mainImage }}
+              character={{ name: names.char, imageUrl: mainImage, imageFace: mainFace }}
               text={fillOpening(situation, names)}
               images={bodyImages}
               className="gap-2 text-sm leading-relaxed"
@@ -381,14 +385,14 @@ export function PreviewChat({
               <ReplySegments
                 source="opening"
                 segments={firstSegments}
-                character={{ name: firstSpeaker?.name.trim() || names.char, imageUrl: firstSpeaker ? firstSpeakerImage : mainImage }}
+                character={{ name: firstSpeaker?.name.trim() || names.char, imageUrl: firstSpeaker ? firstSpeakerImage : mainImage, imageFace: firstSpeaker ? firstSpeakerFace?.imageFace : mainFace }}
                 resolveSpeaker={openingResolve}
                 {...PREVIEW_REPLY_STYLE}
               />
             </div>
           ) : (
             <>
-              <Avatar url={firstSpeaker ? firstSpeakerImage : mainImage} name={firstSpeaker?.name.trim() || names.char} />
+              <Avatar url={firstSpeaker ? firstSpeakerImage : mainImage} face={firstSpeaker ? firstSpeakerFace?.imageFace : mainFace} name={firstSpeaker?.name.trim() || names.char} />
               <div className="flex min-w-0 flex-col gap-1">
                 <span className={cn("text-xs font-medium", firstSpeaker || draft.name.trim() ? "text-foreground/80" : "text-muted-foreground")}>
                   {firstSpeaker?.name.trim() || draft.name.trim() || "캐릭터 이름"}
@@ -430,14 +434,14 @@ export function PreviewChat({
           const faceCaption = image?.emotion.trim() || names.char;
           return (
             <div key={m.id} className="flex gap-2">
-              {!segments && <Face url={image?.url} name={names.char} caption={faceCaption} className="size-9" />}
+              {!segments && <Face url={image?.url} face={image?.face} name={names.char} caption={faceCaption} className="size-9" />}
               <div className={cn("flex min-w-0 flex-col gap-1", segments && "flex-1")}>
                 {!segments && <span className="text-xs font-medium text-foreground/80">{names.char}</span>}
                 <MetaChips date={meta.date} location={meta.location} emotion={meta.emotion} />
                 {segments ? (
                   <ReplySegments
                     segments={segments}
-                    character={{ name: names.char, imageUrl: image?.url, imageCaption: faceCaption }}
+                    character={{ name: names.char, imageUrl: image?.url, imageFace: image?.face, imageCaption: faceCaption }}
                     resolveSpeaker={resolveSpeaker}
                     {...PREVIEW_REPLY_STYLE}
                   />
@@ -470,7 +474,7 @@ export function PreviewChat({
 
         {status === "submitted" && (
           <div className="flex gap-2">
-            <Avatar url={mainImage} name={names.char} />
+            <Avatar url={mainImage} face={mainFace} name={names.char} />
             <div className="flex items-center rounded-2xl rounded-tl-sm bg-secondary px-3 py-2.5">
               <Loader2 className="size-4 animate-spin text-muted-foreground" />
             </div>

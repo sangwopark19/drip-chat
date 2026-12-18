@@ -62,6 +62,13 @@ export const faceImageUrl = sql<string | null>`(
   order by pos limit 1
 )`;
 
+/** faceImageUrl과 같은 그림의 얼굴 위치(lib/face-frame.ts). 읽은 쪽에서 parseFace로 정리한다. */
+export const faceImageFrame = sql<unknown>`(
+  select img->'face' from jsonb_array_elements(${characters.images}) with ordinality as cover(img, pos)
+  where (img->>'hidden') is distinct from 'true'
+  order by pos limit 1
+)`;
+
 /**
  * 목록 표지: 제작자가 넣은 표지(썸네일)가 있으면 그 그림, 없으면 대표 이미지. 홈·검색·랭킹 카드처럼 작품을 고르는 자리에 쓴다.
  * 표지는 캐릭터가 아닌 그림(제목·장면)일 수 있어 대화방 얼굴로는 쓰지 않는다(faceImageUrl).
