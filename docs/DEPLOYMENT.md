@@ -90,7 +90,7 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
 
 `.github/workflows/ci.yml`이 PR과 `main` 푸시마다 세 작업을 돌립니다. 운영 DB 마이그레이션과 승격은 하지 않습니다. 그 일은 손으로 실행하는 `운영 반영` 워크플로가 맡습니다(아래 배포 절차).
 
-- **린트·타입·테스트·빌드**: `pnpm install --frozen-lockfile` 후 `pnpm lint`·`pnpm typecheck`·`pnpm test`·`pnpm build`. Node.js 24(Vercel 프로젝트와 같음), pnpm은 `package.json`의 `packageManager` 버전입니다. 빌드는 DB 없이 돌고, Better Auth 비밀값은 CI 전용 자리값입니다.
+- **린트·타입·테스트·빌드**: `pnpm install --frozen-lockfile` 후 `pnpm lint`·`pnpm typecheck`·`pnpm test`·`pnpm build`·`pnpm verify:styles --local`. Node.js 24(Vercel 프로젝트와 같음), pnpm은 `package.json`의 `packageManager` 버전입니다. 빌드는 DB 없이 돌고, Better Auth 비밀값은 CI 전용 자리값입니다.
 - **마이그레이션 리허설 (Postgres 17)**: 운영 Supabase와 같은 메이저 버전의 빈 DB에서 확인합니다.
   - `src/db/schema.ts`와 `drizzle/`이 맞는지(`drizzle-kit generate`가 "No schema changes"여야 함). 스키마만 바꾸고 `pnpm db:generate`를 빠뜨리면 실패합니다. 컬럼 이름 변경처럼 drizzle-kit이 물어봐야 하는 변경도 여기서 실패하니 로컬에서 생성해 커밋합니다.
   - `drizzle-kit check`로 스냅숏 충돌 확인. 두 브랜치가 같은 번호(예: `0007`)를 따로 만들면 실패하니, 나중에 병합하는 쪽이 번호를 다시 만듭니다.
@@ -111,7 +111,7 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
 
 ## 배포 절차
 
-운영 반영은 GitHub Actions의 `운영 반영` 워크플로(`.github/workflows/deploy.yml`)로 합니다. Vercel Git 연동이 `main` 커밋마다 운영 빌드를 만들어 **대기(Staged)** 상태로 둡니다(운영 도메인 자동 연결 끔). 사용자가 이 워크플로를 실행해야 운영 DB 마이그레이션과 승격(promote)이 이뤄지므로, 워크플로 실행이 곧 운영 반영 승인입니다. 아래 [운영 반영 설정](#운영-반영-설정-한-번)을 마치기 전이나 워크플로를 쓸 수 없을 때는 [CLI 배포](#cli-배포-긴급용)로 배포합니다.
+운영 반영은 GitHub Actions의 `운영 반영` 워크플로(`.github/workflows/deploy.yml`)로 합니다. Vercel Git 연동이 `main` 커밋마다 운영 빌드를 만들어 **대기(Staged)** 상태로 둡니다(운영 도메인 자동 연결 끔). 사용자가 이 워크플로를 실행해야 운영 DB 마이그레이션과 승격(promote)이 이뤄지므로, `dry_run=true`를 제외한 워크플로 실행이 운영 반영 승인입니다. 아래 [운영 반영 설정](#운영-반영-설정-한-번)을 마치기 전이나 워크플로를 쓸 수 없을 때는 [CLI 배포](#cli-배포-긴급용)로 배포합니다.
 
 ### 운영 반영 워크플로 (기본)
 
@@ -121,6 +121,7 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
    - 커밋이 `main`에 있는지 확인합니다.
    - 그 커밋의 웹·Postgres 17·모바일 검사 세 개가 통과했는지 확인합니다(진행 중이면 최대 15분 기다림).
    - Vercel Git 연동이 그 커밋으로 만든 운영 빌드(`source=git`)가 준비됐는지 확인합니다(최대 15분). CLI 배포는 작업 폴더를 그대로 올려 커밋과 내용이 다를 수 있으므로 고르지 않습니다.
+   - 같은 커밋을 깨끗한 러너에서 다시 빌드하고 [대기 배포의 CSS와 표지 배치](#승격-전-스타일-검증)를 검사합니다. 확인만 하는 실행에도 적용합니다. 실패하면 DB 조회·마이그레이션·승격 단계까지 진행하지 않습니다.
    - 대기 중인 마이그레이션을 `pnpm db:migrate --dry`로 확인하고 적용합니다. 코드보다 먼저 적용하는 규칙([CLI 배포](#cli-배포-긴급용) 1단계)은 그대로입니다. 앱은 `DATABASE_URL`이 없으면 로컬 PGlite를 쓰므로, 비밀값이 비었거나 운영 Postgres에 연결하지 않으면 여기서 멈춥니다(운영 DB를 건너뛴 채 승격하지 않음).
    - `vercel promote`로 승격합니다. 대기 중인 운영 빌드를 승격할 때는 다시 빌드하지 않습니다.
    - `drip-chat.vercel.app`이 새 배포를 가리키는지, `/`·`/login`·`/signup`·`/today`·`/api/auth/get-session`이 200인지 확인합니다.
@@ -128,14 +129,36 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
 4. 운영 값 SQL이 있으면 실행하고([CLI 배포](#cli-배포-긴급용) 3단계), 화면을 확인합니다(4단계).
 
 - **되돌리기**: 실행 요약의 `vercel rollback <반영 전 배포> --scope sangwopark19icons-1055s-projects`를 실행하거나, Vercel 대시보드의 Instant Rollback을 씁니다. 코드만 돌아가고 마이그레이션은 돌아가지 않습니다. 그래서 마이그레이션은 이전 코드도 그대로 돌아가게 만듭니다(컬럼은 먼저 더하고, 지우는 것은 다음 배포에서). 배포는 만들어질 때의 환경 변수를 계속 쓰므로, 환경 변수를 바꾸기 전에 만든 배포로 되돌리면 예전 값으로 돕니다(DB 비밀번호를 바꾼 뒤라면 DB 연결이 끊김). 그때는 되돌릴 커밋의 배포를 지금 값으로 다시 빌드해 승격합니다(아래 '환경 변수를 바꾼 뒤').
-- **환경 변수를 바꾼 뒤**: Git에 새 커밋이 없으므로 Vercel 대시보드에서 지금 운영 배포를 Redeploy합니다. 새 배포가 대기 상태로 끝나면 Promote합니다. CLI로는 `vercel redeploy <지금 운영 배포> --target production` 뒤 `vercel promote <새 배포> --scope sangwopark19icons-1055s-projects`입니다.
+- **환경 변수를 바꾼 뒤**: Git에 새 커밋이 없으므로 Vercel 대시보드에서 지금 운영 배포를 Redeploy합니다. `vercel redeploy <지금 운영 배포> --target production`으로 만든 대기 빌드도 같은 커밋에서 아래 검사를 통과한 뒤에만 승격합니다.
+
+### 승격 전 스타일 검증
+
+- `pnpm build`는 생성된 홈 HTML이 연결한 CSS에서 표지·목록·헤더의 필수 규칙과 변수 정의를 확인합니다. 쓰이지 않는 CSS가 빌드 폴더에 남아 있어도 통과하지 않습니다.
+- 운영 반영 시 [검사기](../scripts/release/verify-styles.mjs)는 승격할 배포 ID와 일치하는 팀·프로젝트·운영 대상·커밋·준비 상태를 확인합니다. 해당 배포의 고유 주소에서 홈과 로그인 HTML, 두 페이지가 참조하는 Next CSS를 읽습니다. 운영 도메인의 이전 버전으로 대체하지 않습니다. 공통 CSS의 SHA-256이 독립 빌드와 같아야 합니다. 경로가 환경에 따라 달라지는 폰트 전용 CSS는 응답과 형식만 확인합니다.
+- GitHub의 Ubuntu 러너에 설치된 Chrome과 개발 의존성 `playwright-core`를 사용합니다. 실제 CSS를 네트워크가 차단된 고정 표지 목록에 적용합니다. 390px에서 2열·간격 12px·표지 폭 약 150px, 1440px에서 6열·간격 16px·표지 폭 약 185px, 두 화면에서 문서 가로 넘침이 없어야 합니다. 계정·작품 수와 무관한 CSS 검사입니다. 제품의 표지 규격을 변경할 때는 근거 화면을 확인하고 검사 기준도 함께 변경합니다.
+- 보호된 배포는 기존 Vercel 프로젝트의 [자동화용 인증값](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)을 읽어서 해당 고유 주소에만 헤더로 보냅니다. 인증값을 생성하거나 외부 폰트에 보내지 않습니다. 권한 오류·리디렉션·잘못된 응답·검사기 부재도 실패로 처리합니다.
+- 실패하면 Actions에서 누락된 규칙, 두 해시 또는 배치 수치를 확인합니다. 장애 빌드를 승격하지 않습니다. 수정한 커밋으로 CI와 확인 전용 실행을 다시 거칩니다. CLI 재빌드는 Git 빌드 선택 대상에서 제외되므로 긴급 시에는 깨끗한 동일 커밋에서 아래 CLI 검사를 실행합니다. 승인된 운영 반영만 승격하며, 즉시 되돌리기는 기존 정상 배포를 사용합니다.
+
+#### 2026-12-18 전역 CSS 누락 원인
+
+[첫 운영 반영](https://github.com/sangwopark19/drip-chat/actions/runs/50255073172)의 Git 빌드는 `8cfc509`에서 캐시를 복원했습니다. 같은 `69dd5a0`의 새 HTML에 이전 전역 스타일과 새 유틸리티가 함께 들어갔습니다. CI는 별도 빌드를 검사했고 승격 후 HTTP 200 검사도 성공해 누락을 감지하지 못했습니다.
+
+Node 24.16.0, pnpm 10.28.1, Next 16.4.6, `@tailwindcss/turbopack` 4.3.3에서 두 커밋을 같은 경로에 차례로 풀고 첫 빌드의 `.next/cache/turbopack`만 복원했습니다. 계측한 재현 빌드에서 로더에 이전 CSS 7,386바이트와 새 CSS 9,577바이트가 차례로 들어왔습니다. 두 호출 모두 이미 교체된 파일의 동일한 수정 시각을 읽었습니다. 경로·옵션으로 컴파일러를 찾고 파일 수정 시각으로 재생성을 결정하는 로더가 두 번째 입력에서도 첫 컴파일러를 재사용했습니다. 새 코드에서 탐색한 유틸리티만 갱신되고 `.poster-shelf` 등의 정의가 누락됐습니다.
+
+| 비교 조건 | 공통 CSS 바이트 | SHA-256 앞 16자리 |
+| --- | ---: | --- |
+| 직전 운영 | 220,682 | `c0daee9cec7e0620` |
+| 최초 장애 배포, 캐시 복원 재현 2회, 새 코드에 이전 globals.css만 넣은 대조군 | 217,517 | `0010a299f372f9fb` |
+| 동일 커밋 캐시 없는 재배포, 빌드용 디스크 캐시 비활성, 실험용 로더 키에 입력 해시 추가 | 218,713 | `615349bc94151d01` |
+
+표의 각 조건은 해당 배포본과 해시 전체가 일치했습니다. 패키지는 수정하지 않고 [빌드용 Turbopack 파일 시스템 캐시](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopackFileSystemCache)만 끕니다. 개발 서버·런타임·패키지 캐시는 유지합니다. 재활성화 전에는 같은 경로에서 구 빌드 캐시를 복원한 결과와 깨끗한 빌드를 반복 비교합니다.
 
 ### 운영 반영 설정 (한 번)
 
 | 위치 | 설정 | 이유 |
 | --- | --- | --- |
 | GitHub 저장소 → Settings → Environments | `production` 환경, Deployment branches는 `main`만 | 다른 브랜치·PR에서 돈 워크플로는 아래 비밀값을 읽지 못합니다 |
-| `production` 환경 비밀값 `VERCEL_TOKEN` | 이 팀 범위의 Vercel 토큰(만료일 지정) | 운영 빌드 조회와 승격 |
+| `production` 환경 비밀값 `VERCEL_TOKEN` | 이 팀 범위의 Vercel 토큰(만료일 지정) | 운영 빌드와 기존 자동화용 보호 인증값 조회, 승격 |
 | `production` 환경 비밀값 `DATABASE_URL` | 운영 DB의 Supavisor **세션 모드**(포트 5432) 연결 문자열 | GitHub 러너는 IPv4만 쓰는데 직접 연결 호스트는 IPv6라 풀러로 붙습니다. 마이그레이션은 세션 모드로 돌립니다 |
 | Vercel → Settings → Environments → Production → Branch Tracking | Auto-assign Custom Production Domains 끔 | `main` 병합 빌드가 운영 주소에 붙지 않고 대기합니다 |
 | Vercel → Settings → Git | 저장소 `sangwopark19/drip-chat` 연결, 운영 브랜치 `main` | 커밋 그대로 Vercel이 빌드합니다 |
@@ -157,11 +180,12 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
 
    처음 한 번은 시드도 넣습니다(관리자 계정 비밀번호는 `.env.local`의 `SEED_ADMIN_PASSWORD`). 시드 이미지는 `public/seed/` 정적 파일이라 배포에 함께 올라가고, Storage 업로드가 필요 없습니다.
 
-2. 배포할 커밋만 체크아웃한 깨끗한 작업 폴더에서 배포합니다. 운영 도메인 자동 연결을 끈 뒤에는 새 배포가 운영 주소에 붙었는지 확인하고, 붙지 않았으면 승격합니다.
+2. 배포할 커밋만 체크아웃한 깨끗한 작업 폴더에서 배포합니다. 운영 도메인 자동 연결을 끈 상태에서, 대상 커밋의 의존성을 설치한 Vercel 연결 폴더에서 진행합니다. 새 배포 ID를 확인하고 동일한 ID를 검사와 승격에 사용합니다. 아래 `DEPLOYMENT_ID`에는 실제 `dpl_...` 값을 넣습니다.
 
    ```bash
    vercel deploy --prod
-   vercel promote <배포 주소>
+   DEPLOYMENT_ID=dpl_...
+   pnpm build && pnpm verify:styles "$DEPLOYMENT_ID" && vercel promote "$DEPLOYMENT_ID" --scope sangwopark19icons-1055s-projects
    ```
 
 3. 운영 값 반영: 시드(`pnpm db:seed`)는 이미 있는 모델·이미지 모델·배너·공지를 덮어쓰지 않습니다. 그래서 운영 중인 DB의 가격·기본 모델·문구는 따로 바꿉니다.
