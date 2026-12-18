@@ -1,6 +1,7 @@
 import "server-only";
 import { connection } from "next/server";
 import { sql } from "drizzle-orm";
+import { analyticsScope } from "@/lib/analytics/audience";
 import { db } from "@/db";
 import { TIKTOK_ONLY, TIKTOK_ONLY_SWITCH } from "@/lib/ad-home";
 import { SOCIAL_STEP_NAMES, type SOCIAL_STEPS } from "@/lib/analytics/social-steps";
@@ -51,7 +52,7 @@ export async function adConversions(since: Date) {
   const stepNames = sql.join(SOCIAL_STEP_NAMES.map((name) => sql`${name}`), sql`,`);
   const realProviders = sql.join(REAL_ORDER_PROVIDERS.map((p) => sql`${p}`), sql`,`);
   const result: unknown = await db.execute(sql`
-    with visits as (
+    with ${analyticsScope()}, visits as (
       select s.id, s.visitor_id, s.user_id, s.started_at, s.landing_path,
         s.utm_source as source, s.utm_campaign as campaign, u.created_at as joined_at,
         (s.utm_source = 'tiktok' and s.utm_campaign = 'xmas26_carousel'
@@ -63,7 +64,7 @@ export async function adConversions(since: Date) {
           when s.referrer_host = 'tiktok.com' or s.referrer_host like '%.tiktok.com' then '틱톡'
           else '출처 미확인'
         end as placement
-      from analytics_sessions s left join "user" u on u.id = s.user_id
+      from report_sessions s left join "user" u on u.id = s.user_id
       where s.started_at >= ${since.toISOString()}::timestamptz and s.started_at <= now()
         and s.utm_medium = 'paid_social' and s.utm_source <> '' and s.utm_campaign <> ''
         and s.consent and s.visitor_id is not null and (s.user_id is null or u.role = 'user')

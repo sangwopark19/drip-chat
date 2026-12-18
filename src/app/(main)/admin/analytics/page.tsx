@@ -89,7 +89,7 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/admin/anal
         <p className="text-xs leading-relaxed text-muted-foreground">
           2026년 12월 11일부터 방문 분석은 기본으로 켜져 있어 방문자를 구분하고 클릭·이벤트·로그인 연결을 남겨요(그 전에는 쿠키 배너에서
           &lsquo;모두 허용&rsquo;을 고른 방문만). 설정이나 쿠키 정책 페이지에서 끈 브라우저는 아무것도 저장하지 않고 페이지 조회·체류 시간·기기·유입만
-          세요(탭마다 세션 1개). 관리자 화면과 봇은 세지 않아요.
+          세요(탭마다 세션 1개). 등록한 회사 IP, 관리자와 내부 계정에 연결된 브라우저, 봇으로 의심되는 접속은 제외해요.
         </p>
       </AdminSection>
 
@@ -219,12 +219,13 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/admin/anal
         )}
       </AdminSection>
 
-      <AdminSection title="기기·환경·지역" description="세션 기준이에요. 지역은 접속 IP로 추정한 시·도예요(국외는 국가 코드).">
+      <AdminSection title="기기·환경·지역" description="기기 비율은 방문자별 마지막 기기 기준이고 나머지는 세션 기준이에요. 지역은 접속 IP로 추정해요.">
         <div className="grid gap-5 xl:grid-cols-2">
           <ShareTable
-            title="기기"
-            columns={{ value: "세션", extra: ["방문자"] }}
-            rows={d.devices.map((r) => ({ key: r.label, label: deviceLabel(r.label), value: r.sessions, extra: [num(r.visitors)] }))}
+            title="기기별 순방문자"
+            precision={2}
+            columns={{ value: "방문자", extra: ["세션"] }}
+            rows={d.devices.map((r) => ({ key: r.label, label: deviceLabel(r.label), value: r.visitors, extra: [num(r.sessions)] }))}
           />
           <ShareTable
             title="브라우저"
