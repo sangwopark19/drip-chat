@@ -84,6 +84,11 @@ export function usePairingPrompt() {
 
     document.addEventListener("pointerdown", interrupt, options);
     document.addEventListener("keydown", interrupt, options);
+    // 스크롤 없이 터치·키 입력을 마치거나 검색창을 벗어난 경우에도 다시 기다린다.
+    document.addEventListener("pointerup", scheduleWhenIdle, options);
+    document.addEventListener("pointercancel", scheduleWhenIdle, options);
+    document.addEventListener("keyup", scheduleWhenIdle, options);
+    document.addEventListener("focusout", scheduleWhenIdle, options);
     document.addEventListener("wheel", () => {
       interacted = true;
       scheduleWhenIdle();
