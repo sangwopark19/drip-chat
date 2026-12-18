@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build && node scripts/release/styles.mjs",
+    "build": "next build",
     "verify:styles": "node scripts/release/verify-styles.mjs",
     "start": "next start",
     "lint": "eslint",
