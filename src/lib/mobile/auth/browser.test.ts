@@ -227,8 +227,8 @@ test("NICE 콜백은 서버 조회 전까지 미확정이고 앱 연령 확인�
 });
 
 test("탈퇴 대기 중에만 암호화된 공급자 철회 작업을 보관하고 삭제와 재시도 선점을 분리한다", async () => {
-  const { oauthRevocations } = await import("@/db/schema");
-  const { claimRevocations, revokeGrant } = await import("./revocations");
+  const { oauthRevocations, mobileEnvironment } = await import("@/db/schema");
+  const { claimRevocations, queueRevocations, revokeGrant } = await import("./revocations");
   const { purgeWithdrawnAccount, withdrawalDeadline } = await import("@/lib/withdrawal");
   const first = await guest();
   const member = await exchangeRemote(db, first, await social(first, "google", { consents }));
@@ -246,6 +246,25 @@ test("탈퇴 대기 중에만 암호화된 공급자 철회 작업을 보관하�
   assert.ok(result && "requestedAt" in result && result.requestedAt);
   const deadline = withdrawalDeadline(result.requestedAt);
   const started = result.requestedAt;
+  // MOBILE_AUTH_ENABLED만 설정된 웹·앱 공통 탈퇴 경로는 철회 작업 없이 완료된다.
+  assert.equal(await db.$count(oauthRevocations), 0);
+  const prod = {
+    realm: "prod", host: "m.areun.ai", dbId: "babe5a79-c252-4ea2-b060-124a12894d11", bucket: "mobile-private",
+    appId: "ai.areun.mobile", authIssuer: "areun-v1", paymentMode: "live", pushProject: "areun-mobile", emailMode: "live", aiPool: "live",
+  };
+  // DB 연결에 쓰지 않고 설정 판정에만 전달한다. 쓰기는 기존 메모리 DB 안에서만 수행한다.
+  const config = {
+    VERCEL_ENV: "production", VERCEL: "1", NODE_ENV: "production", BETTER_AUTH_URL: "https://areun.ai",
+    STORAGE_DRIVER: "supabase", MOBILE_STORAGE_BUCKET: prod.bucket, MOBILE_MIN_AGE: "15", MOBILE_AUTH_ENABLED: "true",
+    ENABLE_MOCK_PAYMENTS: "false", SUPABASE_URL: "https://utgemtckjvoozibmttai.supabase.co",
+    MOBILE_CONFIG: JSON.stringify(prod), BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
+    DATABASE_URL: "postgresql://postgres.utgemtckjvoozibmttai:" + "synthetic@aws-0-ap-northeast-2.pooler.supabase.com:6543/postgres",
+  };
+  const queue = () => db.transaction(tx => queueRevocations(tx, p.userId!, started, config));
+  await queue();
+  assert.equal(await db.$count(oauthRevocations), 0);
+  await db.insert(mobileEnvironment).values({ realm: prod.realm, dbId: prod.dbId });
+  await queue();
   const claims = await Promise.all([claimRevocations(started), claimRevocations(started)]);
   const jobs = claims.flat();
   assert.equal(jobs.length, 3);

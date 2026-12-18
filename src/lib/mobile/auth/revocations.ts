@@ -3,12 +3,12 @@ import { createHmac, randomUUID } from "node:crypto";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
-import { db } from "@/db";
-import { account, user, oauthRevocations as jobs } from "@/db/schema";
+import { db, inReview } from "@/db";
+import { account, user, mobileEnvironment, oauthRevocations as jobs } from "@/db/schema";
 import { generateAppleClientSecret } from "@/lib/apple-client-secret";
 import type { Executor } from "@/lib/points";
 import { isSocialProvider, SOCIAL_PROVIDERS } from "@/lib/social-auth-shared";
-import { internalConfig } from "../environment";
+import { deploymentConfig, internalConfig } from "../environment";
 
 type Job = typeof jobs.$inferSelect;
 const payload = z.strictObject({
@@ -25,7 +25,27 @@ function secret(id: string) {
 }
 
 // 탈퇴 신청과 함께 등록한다. 철회나 최종 삭제로 계정 상태가 바뀌면 대기 작업을 지운다.
-export async function queueRevocations(tx: Executor, userId: string, now: Date) {
+export async function queueRevocations(
+  tx: Executor,
+  userId: string,
+  now: Date,
+  env: Record<string, string | undefined> = process.env,
+) {
+  // 모바일 작업이 비활성인 동안 웹 탈퇴는 그대로 진행하고 공급자 토큰을 복사하지 않는다.
+  if (!env.MOBILE_CONFIG || env.MOBILE_AUTH_ENABLED !== "true" || inReview()) return;
+  let config;
+  try {
+    config = deploymentConfig(env, "m.areun.ai");
+  } catch {
+    console.error("[oauth] 철회 작업 등록 생략 · 모바일 운영 설정 확인 필요");
+    return;
+  }
+  if (config.realm !== "prod") return;
+  const [marker] = await tx.select().from(mobileEnvironment).for("share");
+  if (marker?.realm !== config.realm || marker.dbId !== config.dbId) {
+    console.error("[oauth] 철회 작업 등록 생략 · DB 표식 확인 필요");
+    return;
+  }
   const accounts = await tx
     .select({ provider: account.providerId, access: account.accessToken, refresh: account.refreshToken })
     .from(account)

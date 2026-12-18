@@ -12,6 +12,7 @@ import {
   characterDrafts,
   characters,
   chatRooms,
+  imageModels,
   messages,
   mobileEnvironment,
   mobileInstalls,
@@ -38,7 +39,8 @@ const credentials = z
     }),
   )
   .length(3);
-const model = z.strictObject({ id: z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/), cost: z.int().positive().max(100000) });
+const modelId = z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/);
+const model = z.strictObject({ id: modelId, cost: z.int().positive().max(100000) });
 
 export function reviewSeedPlan(env: Record<string, string | undefined>) {
   if (
@@ -72,7 +74,14 @@ export function reviewSeedPlan(env: Record<string, string | undefined>) {
   )
     throw Error("duplicate");
   const users = login.map((row, i) => ({ ...row, email: row.email.toLowerCase(), id: ids[i] }));
-  return { url, users, model: model.parse(JSON.parse(env.MOBILE_REVIEW_MODEL ?? "null")) };
+  // DB 시드에는 승인된 판매 단가와 비밀이 아닌 모델 ID만 필요하다. 운영 키나 원장을 읽지 않는다.
+  const policy = z.object({ chat: modelId, scene: modelId }).parse(JSON.parse(env.MOBILE_AI_POLICY ?? "null"));
+  const chat = model.parse(JSON.parse(env.MOBILE_REVIEW_MODEL ?? "null"));
+  const scene = model
+    .extend({ sizing: z.enum(["aspect", "pixel"]) })
+    .parse(JSON.parse(env.MOBILE_REVIEW_IMAGE_MODEL ?? "null"));
+  if (chat.id !== policy.chat || scene.id !== policy.scene || chat.id === scene.id) throw Error("model");
+  return { url, users, model: chat, scene };
 }
 
 // 이 함수는 접근할 DB를 인수로만 받는다. 프로젝트 생성·스키마 이행·DB 표식 등록·운영 데이터 조회를 하지 않는다.
@@ -81,7 +90,17 @@ export async function seedReviewFixtures(target: Database, plan: ReturnType<type
   return target.transaction(async (tx) => {
     const [marker] = await tx.select().from(mobileEnvironment).for("update");
     assertReviewMarker(marker);
-    for (const table of [user, account, characters, orders, pointLots, mobileInstalls, aiModels, categories]) {
+    for (const table of [
+      user,
+      account,
+      characters,
+      orders,
+      pointLots,
+      mobileInstalls,
+      aiModels,
+      imageModels,
+      categories,
+    ]) {
       if (
         (
           await tx
@@ -96,6 +115,14 @@ export async function seedReviewFixtures(target: Database, plan: ReturnType<type
     const [reader, creator] = plan.users;
     await tx.insert(categories).values({ id: "slice", name: "일상" });
     await tx.insert(aiModels).values({ ...plan.model, name: "대화", isDefault: true });
+    await tx.insert(imageModels).values({
+      ...plan.scene,
+      name: "장면",
+      enabled: true,
+      isDefault: true,
+      allowsAdult: false,
+      aspectRatios: ["1:1"],
+    });
     for (const [index, person] of plan.users.entries()) {
       const maker = index === 1;
       await tx.insert(user).values({
@@ -115,7 +142,14 @@ export async function seedReviewFixtures(target: Database, plan: ReturnType<type
         password: await hashPassword(person.password),
       });
       await saveVerifiedAge(tx, person.id, 25);
-      await grantPoints(person.id, 3000, "admin", "심사 계정 이용분", { kind: "bonus", expiresInDays: null }, tx);
+      await grantPoints(
+        person.id,
+        3000,
+        "admin",
+        "심사 계정 이용분",
+        { kind: index === 0 ? "dev" : "bonus", expiresInDays: null },
+        tx,
+      );
     }
     const story = {
       name: "비 오는 토요일",

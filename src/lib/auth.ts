@@ -182,6 +182,10 @@ export const auth = betterAuth({
       create: {
         // 닉네임 길이는 클라이언트와 별개로 서버에서 다시 강제한다.
         before: async (data, ctx) => {
+          // 소셜 신규 가입은 이메일 가입 라우트를 거치지 않는다. 전용 주소는 심사 DB에서만 생성한다.
+          if (isReviewEmail(String(data.email ?? ""))) {
+            throw new APIError("FORBIDDEN", { code: "REVIEW_EMAIL_RESERVED", message: "이 주소로는 가입할 수 없어요." });
+          }
           const name = String(data.name ?? "").trim();
           if (!name || name.length > NICKNAME_MAX) return false;
           const [left] = await db
