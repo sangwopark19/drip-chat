@@ -71,16 +71,51 @@ if (ios) {
     const team = process.env.MOBILE_APPLE_TEAM_ID;
     if (!/^[A-Z0-9]{10}$/.test(team) || !read("security", ["find-identity", "-v", "-p", "codesigning"]).split("\n")
       .some(line => line.includes("Apple Distribution:") && line.includes("(" + team + ")"))) throw Error("Apple Distribution");
+    const profile = process.env.AREUN_APP_STORE_PROFILE;
+    const signing = {};
+    if (profile) {
+      if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(profile)) throw Error("profile UUID");
+      const installed = join(env.HOME, "Library/Developer/Xcode/UserData/Provisioning Profiles", profile + ".mobileprovision");
+      const decoded = join(dest, "profile.plist");
+      run("security", ["cms", "-D", "-i", installed, "-o", decoded]);
+      const field = key => read("plutil", ["-extract", key, "raw", decoded]);
+      const signer = createHash("sha1").update(Buffer.from(field("DeveloperCertificates.0"), "base64")).digest("hex").toUpperCase();
+      if (field("UUID") !== profile || field("TeamIdentifier.0") !== team ||
+          field("Entitlements.application-identifier") !== team + "." + appId ||
+          field("Entitlements.get-task-allow") !== "false" || field("Entitlements.aps-environment") !== "production" ||
+          field("Entitlements.beta-reports-active") !== "true" || !(Date.parse(field("ExpirationDate")) > Date.now()) ||
+          /<key>(ProvisionedDevices|ProvisionsAllDevices)<\/key>/.test(readFileSync(decoded, "utf8")) ||
+          !read("security", ["find-identity", "-v", "-p", "codesigning"]).split("\n")
+            .some(line => line.includes(signer) && line.includes("Apple Distribution:") && line.includes("(" + team + ")")))
+        throw Error("App Store profile");
+      // Expo가 만든 독립 사본의 단일 앱 타깃만 변경한다. Pods에는 앱 프로파일을 지정하지 않는다.
+      run("bundle", ["exec", "ruby", "-rxcodeproj", "-e", `
+        path, team, app, profile = ARGV
+        project = Xcodeproj::Project.open(path)
+        targets = project.targets.select { |t| t.product_type == "com.apple.product-type.application" }
+        abort "application target" unless targets.size == 1
+        settings = targets.first.build_configurations.find { |c| c.name == "Release" }.build_settings
+        abort "bundle id" unless settings["PRODUCT_BUNDLE_IDENTIFIER"] == app
+        settings.merge!("CODE_SIGN_STYLE" => "Manual", "DEVELOPMENT_TEAM" => team,
+          "CODE_SIGN_IDENTITY[sdk=iphoneos*]" => "Apple Distribution", "PROVISIONING_PROFILE_SPECIFIER" => profile)
+        project.save
+      `, "ios/" + scheme + ".xcodeproj", team, appId, profile], app);
+      Object.assign(signing, { signingStyle: "manual", signingCertificate: signer, provisioningProfiles: { [appId]: profile } });
+      Object.assign(result, { profile, team, profileSha256: fingerprint(installed) });
+    }
     const archive = join(dest, "areun.xcarchive");
     run("xcodebuild", [...args, "-destination", "generic/platform=iOS", "-archivePath", archive, "DEVELOPMENT_TEAM=" + team, "archive"], app);
     const plist = join(dest, "ExportOptions.plist");
-    writeFileSync(plist, '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>teamID</key><string>' + team + '</string><key>manageAppVersionAndBuildNumber</key><false/><key>destination</key><string>export</string></dict></plist>');
+    writeFileSync(plist, JSON.stringify({ method: "app-store-connect", teamID: team, manageAppVersionAndBuildNumber: false, destination: "export", ...signing }));
+    run("plutil", ["-convert", "xml1", plist]);
     run("xcodebuild", ["-exportArchive", "-archivePath", archive, "-exportOptionsPlist", plist, "-exportPath", dest], app);
     const ipa = join(dest, readdirSync(dest).find(f => f.endsWith(".ipa")));
     run("unzip", ["-q", ipa, "-d", dest]);
     const payload = join(dest, "Payload");
     const binary = join(payload, readdirSync(payload).find(f => f.endsWith(".app")));
     run("codesign", ["--verify", "--strict", "--deep", binary]);
+    if (profile && fingerprint(join(binary, "embedded.mobileprovision")) !== result.profileSha256)
+      throw Error("embedded profile");
     if (read("plutil", ["-extract", "CFBundleIdentifier", "raw", join(binary, "Info.plist")]) !== appId ||
         read("plutil", ["-extract", "CFBundleVersion", "raw", join(binary, "Info.plist")]) !== build) throw Error("ipa");
     const entitlements = read("codesign", ["-d", "--entitlements", ":-", binary]);

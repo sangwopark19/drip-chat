@@ -82,6 +82,8 @@ pnpm mobile:readiness "$review"
 
 배포본은 두 모드 대신 `--sign`을 쓴다. 원격 main과 GitHub Actions 세 검사 성공을 확인한다. 번호는 콘솔과 보관 기록 중 최댓값보다 높게 정한다. Android는 `AREUN_GOOGLE_SERVICES`의 프로젝트·패키지와 `AREUN_UPLOAD_KEYSTORE`, `AREUN_UPLOAD_ALIAS`, `AREUN_UPLOAD_SHA256` 및 비밀 저장소에서만 읽은 `AREUN_STORE_PASS`가 필요하다. Google 설정 미제공 시 서명 검사까지만 가능하고 업로드를 거부한다. 업로드 키와 Play 배포 지문을 혼동하지 않는다. iOS는 멤버십 활성화, 정확한 팀의 Apple Distribution 인증서·프로파일, `MOBILE_APPLE_TEAM_ID`가 필요하다. IPA와 xcarchive의 dSYM 또는 AAB와 mapping을 함께 보존한다. 심사용 개인 계정이나 회사 업무 데이터를 복사하지 않는다.
 
+수동 서명이 필요한 Mac은 Xcode의 사용자 프로파일 폴더에 현재 App Store용 프로파일을 설치한 후 `AREUN_APP_STORE_PROFILE`에 해당 UUID를 지정한다. 실행기는 팀·앱 ID·배포 인증서·만료일·알림 환경과 프로파일 유형을 확인한다. 내보낸 소스의 Release 앱 타깃에만 이 프로파일을 적용한다. IPA에 포함된 프로파일의 해시까지 일치해야 완료된다. App ID의 기능이나 로그인 알림 구성을 바꾼 뒤에는 Apple Developer에서 프로파일 상태를 확인한다. 무효화된 경우 다시 발급하고 새 UUID로 서명한다. 이 변수 없이 실행하면 기존 Xcode 자동 서명 경로를 사용한다.
+
 `apps/mobile`에서 `bundle exec fastlane upload_direct artifact:<artifact.json 절대경로>`를 별도로 호출한다. iOS는 `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH`, Android는 `PLAY_PUBLISHER_PATH`가 필요하다. Apple은 처리 완료만 기다리며 테스터에게 배포하지 않는다. Play는 production 초안에만 올리고 심사 보류 설정을 해제하는 자동 재시도를 금지한다. 첫 업로드는 Play Console의 프로덕션 초안에서 진행한다. 응답 유실 시 같은 번호의 업로드와 처리 상태를 콘솔에서 대조하기 전에는 잠금을 해제하지 않는다. Apple은 직접 출시를 선택한다. Play 첫 게시처럼 심사 승인 직후 공개 가능성이 있으면 공개 결정 전에는 심사로 보내지 않는다.
 
 `pnpm --silent mobile:readiness --template direct android` 또는 `ios`로 직접 제출 양식을 생성한다. V01~25는 같은 빌드의 날짜·환경·시험 방법·결과와 재현 파일을 연결한다. V26의 자체 베타와 V27의 실물 시험은 사용자 지시로 생략하고, V27의 실제 검증은 로그인·대화·결제·제작·신고·복구별로 `V27-login.txt` 등 별도 파일에 기록한다. 운영 의무 미확인, 심사 접수 전 처리 ID 부재, 실패·증거 누락은 보류한다. 검사는 업로드나 공개를 실행하지 않는다.
