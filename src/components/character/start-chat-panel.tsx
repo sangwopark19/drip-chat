@@ -259,7 +259,7 @@ export function StartActions({
 const SCENE_COLLAPSED = "max-h-[18rem]";
 
 /** 고른 시작 설정의 첫 장면 전체 (날짜·장소, 첫 상황, 첫 대사, 플레이 가이드). 길면 접어 두고 「전체 보기」로 펼친다 */
-export function ScenarioScene({ scenarios }: { scenarios: ReturnType<typeof publicScene>[] }) {
+export function ScenarioScene({ scenarios, className }: { scenarios: ReturnType<typeof publicScene>[]; className?: string }) {
   const { index } = useStart();
   const scenario = scenarios[index];
   const bodyId = useId();
@@ -286,7 +286,7 @@ export function ScenarioScene({ scenarios }: { scenarios: ReturnType<typeof publ
   const resolveSpeaker = (name: string) => scenario.faces.find((face) => face.name === name) ?? null;
   const collapsed = !open;
   return (
-    <section className="flex flex-col gap-3" aria-label="첫 장면">
+    <section className={cn("flex flex-col gap-3", className)} aria-label="첫 장면">
       <h2 className="flex min-w-0 items-baseline gap-2 text-base font-bold tracking-tight">
         <span className="truncate">{scenario.title || `시작 상황 ${index + 1}`}</span>
         <span className="shrink-0 text-xs font-medium text-muted-foreground">첫 장면</span>

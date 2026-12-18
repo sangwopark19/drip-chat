@@ -181,7 +181,7 @@ async function CharacterProfile({
   return (
     <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 pb-6 pt-4 sm:px-6 lg:gap-14 lg:pb-10 lg:pt-8")}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)] xl:gap-12">
-        <div className="min-w-0 lg:sticky lg:top-[calc(var(--header-height)+2rem)] lg:self-start">
+        <div className="work-profile-artwork min-w-0 lg:sticky lg:top-[calc(var(--header-height)+2rem)] lg:self-start">
           <ProfileGallery images={galleryImages} hiddenCount={hiddenCount} name={character.name} />
         </div>
 
@@ -235,7 +235,7 @@ async function CharacterProfile({
                   />
                 </div>
               </div>
-              <WorkLead name={character.name} tagline={publicAssetText(character.tagline ?? "", character.images)} quote={quote} />
+              <WorkLead name={character.name} tagline={publicAssetText(character.tagline ?? "", character.images)} quote={quote} className="work-intro-text" />
               {character.tags.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {character.tags.map((t) => (
@@ -317,15 +317,22 @@ async function CharacterProfile({
 
             {tab === "profile" ? (
               <>
-                {scenarios.length > 0 && <ScenarioScene scenarios={scenarios.map((s) => publicScene(s, names, character.cast, character.images))} />}
+                {scenarios.length > 0 && <ScenarioScene scenarios={scenarios.map((s) => publicScene(s, names, character.cast, character.images))} className="work-profile-artwork" />}
 
-                <CharacterIntro name={character.name} description={publicAssetText(character.description, character.images)} info={publicAssetText(character.details.info ?? "", character.images)} content={introContent(character.introDesign, character.images)} />
+                <CharacterIntro
+                  name={character.name}
+                  description={publicAssetText(character.description, character.images)}
+                  info={publicAssetText(character.details.info ?? "", character.images)}
+                  content={introContent(character.introDesign, character.images)}
+                  bodyClassName="work-intro-text work-profile-artwork"
+                />
 
                 <DetailsSection name={character.name} details={character.details} creatorComment={character.creatorComment} />
 
                 <CastSection
                   cast={publicRoles(character.cast, character.name, visibleImages)}
                   images={visibleImages}
+                  className="work-profile-artwork"
                 />
 
                 {!isOwner && !blockedByCreator && character.status === "published" && (
