@@ -180,6 +180,25 @@
   .scrollbar-none::-webkit-scrollbar {
     display: none;
   }
+
+  @media (pointer: coarse) {
+    .work-intro-text,
+    .work-profile-artwork img,
+    .work-profile-artwork :where(:has(> img)) {
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+    .work-intro-text :where(a[href], summary) {
+      -webkit-touch-callout: default;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+    .work-profile-artwork img {
+      /* 길게 누르기의 대상이 그림 대신 썸네일 버튼이나 그림을 감싼 요소가 된다. */
+      pointer-events: none;
+    }
+  }
 }
 
 @layer base {

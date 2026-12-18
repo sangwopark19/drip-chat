@@ -11,7 +11,13 @@ import { cn } from "@/lib/utils";
 const COLLAPSED_CLASS = "max-h-[9.75rem]";
 
 /** 작품 소개: 소개 + 캐릭터 정보를 한 덩어리로, 길면 접어 두고 「더보기」로 펼친다. {{user}}는 '당신', {{char}}는 name으로 바꿔 보여 준다 */
-export function CharacterIntro({ name, description, info, content }: { name: string; description: string; info?: unknown; content?: IntroContent }) {
+export function CharacterIntro({ name, description, info, content, bodyClassName }: {
+  name: string;
+  description: string;
+  info?: unknown;
+  content?: IntroContent;
+  bodyClassName?: string;
+}) {
   const sections = introSections(description, info, name);
   const bodyId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -47,7 +53,7 @@ export function CharacterIntro({ name, description, info, content }: { name: str
             collapsed && cn(COLLAPSED_CLASS, "overflow-hidden"),
           )}
         >
-          <div className="flex min-w-0 shrink-0 flex-col gap-3 [&_img]:max-w-full [&_td]:min-w-20 [&_th]:min-w-20">
+          <div className={cn("flex min-w-0 shrink-0 flex-col gap-3 [&_img]:max-w-full [&_td]:min-w-20 [&_th]:min-w-20", bodyClassName)}>
             {content ? <IntroBody content={content} name={name} /> : sections.map((section, i) => (
               <p key={i} className="whitespace-pre-wrap break-words">
                 {section}
