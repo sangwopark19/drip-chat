@@ -3,6 +3,9 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // 같은 폴더에서 개발 서버를 따로 띄울 때 빌드 폴더를 분리할 수 있다 (기본 .next).
   distDir: process.env.NEXT_DIST_DIR || ".next",
+  // 16.4.6에서 빌드 캐시 복원 시 이전 globals.css와 새 유틸리티가 섞였다.
+  // next dev의 캐시와 런타임 데이터 캐시는 유지한다. 재현 방법은 docs/DEPLOYMENT.md 참고.
+  experimental: { turbopackFileSystemCacheForBuild: false },
   cacheComponents: true,
   // PGlite는 WASM 파일을 런타임에 읽으므로 번들링하지 않는다.
   serverExternalPackages: ["@electric-sql/pglite"],

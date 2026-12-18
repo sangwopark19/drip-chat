@@ -42,6 +42,8 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: 빌드 CSS 모바일·데스크톱 배치 확인
+        run: pnpm verify:styles --local
 
   migrations:
     name: 마이그레이션 리허설 (Postgres 17)
