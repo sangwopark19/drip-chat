@@ -9,6 +9,7 @@ import { niceProvider } from "@/lib/identity/nice";
 import { authOrigin, browserReturn, enterBrowser, exchangeRemote, startRemote } from "./browser";
 import { completeIdentity } from "./flows";
 import { digest, issueGuest, mobilePrincipal, opaque, type Principal } from "./session";
+import { handleMobileAuth } from "./index";
 import { accountCommand } from "./withdrawal";
 
 const fetchOriginal = globalThis.fetch;
@@ -180,6 +181,22 @@ test("시스템 브라우저 세 제공자 로그인과 계정 연결은 원래 
   const unknown = await social(first, "google", {}, "unknown@example.invalid");
   assert.equal(await exchangeRemote(db, first, unknown), null);
   assert.equal((await db.select().from(user).where(eq(user.email, "unknown@example.invalid"))).length, 0);
+  const challenge = { state: opaque(), challenge: opaque() };
+  const invalid: [string, object][] = [
+    ["/identity/start", { ...challenge, purpose: "payout" }],
+    ...["google", "kakao", "apple"].map((provider): [string, object] => [
+      "/auth/start", { ...challenge, provider, command: { purpose: "payout", reason: "old" } },
+    ]),
+  ];
+  const ticketCount = await db.$count(mobileTickets);
+  for (const [path, body] of invalid) {
+    const request: Request = new Request(authOrigin + "/api/mobile/v1" + path, {
+      method: "POST", headers: { authorization: "Bearer " + member.access, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    assert.equal((await handleMobileAuth(request, path, db, "prod"))?.status, 400);
+  }
+  assert.equal(await db.$count(mobileTickets), ticketCount);
   const command = { purpose: "revoke_all", reason: "" };
   const reauth = await exchangeRemote(db, m, await social(m, "google", { command }));
   assert.ok(reauth && "reauth" in reauth);

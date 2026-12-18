@@ -139,7 +139,7 @@ export function DonateDialog({
               {POINT_NAME} 사이로 입력해 주세요
             </p>
           )}
-          {valid && !enough && <p className="text-xs text-destructive">충전한 {POINT_NAME}이 부족해요</p>}
+          {valid && !enough && <p className="text-xs text-destructive">후원 가능한 {POINT_NAME}이 부족해요</p>}
         </div>
 
         <div className="flex flex-col gap-2">
@@ -157,7 +157,7 @@ export function DonateDialog({
         </div>
 
         <ul className="flex flex-col gap-1 rounded-xl border border-dashed p-3 text-xs leading-relaxed text-muted-foreground">
-          <li>· 충전한 {POINT_NAME}으로만 후원할 수 있어요. 보너스 {POINT_NAME}은 쓸 수 없어요.</li>
+          <li>· 앱에서 충전한 {POINT_NAME}과 보너스 {POINT_NAME}은 후원에 쓸 수 없어요.</li>
           <li>
             · 제작자에게는 후원액의 {Math.round(DONATION_STAR_RATE * 100)}%(베스트 등급 이상 {Math.round(DONATION_STAR_RATE_HIGH * 100)}%)인{" "}
             {valid ? `${Math.floor(value * DONATION_STAR_RATE).toLocaleString()}~${Math.floor(value * DONATION_STAR_RATE_HIGH).toLocaleString()}` : "-"}

@@ -1,3 +1,4 @@
+import { withdrawalInfo } from "@areun/mobile-contracts";
 import { randomUUID } from "expo-crypto";
 import { production } from "./client";
 import { challenge, openBrowser, socialLabels as socials, type Provider } from "./browser-auth";
@@ -7,16 +8,6 @@ import { z } from "zod";
 
 type Call = (path: string, body?: unknown, method?: string, key?: string) => Promise<unknown>;
 const flowSchema = z.object({ flow: z.string(), simulation: z.literal(true) });
-const count = z.int().nonnegative();
-const summary = z.object({
-  paid: count,
-  expired: count,
-  stars: z.int(),
-  deadline: z.iso.datetime(),
-  passes: z.array(z.object({ kind: z.string(), expiresAt: z.iso.datetime() })),
-  orders: z.array(z.object({ orderId: z.string(), state: z.string(), refundHelp: z.string() })),
-  payouts: z.array(z.object({ id: z.string(), stars: count })),
-});
 
 function dateLabel(date: string) {
   return new Date(date).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", dateStyle: "medium", timeStyle: "medium" });
@@ -100,40 +91,6 @@ function useAuthChoices(call: Call) {
     };
   }, [call]);
   return available;
-}
-
-export function PayoutLogin({
-  call,
-  ticket,
-  disabled,
-}: {
-  call: Call;
-  ticket: { amount: number; net?: number; key: string; reason: string; confirmRef: string };
-  disabled: boolean;
-}) {
-  const choices = useAuthChoices(call);
-  const { busy, run, notice } = useOperation();
-  if (!choices) return null;
-  return (
-    <View style={s.group}>
-      {choices.linked
-        .filter((key) => choices.social[key])
-        .map((provider) =>
-          button(
-            socials[provider] + "로 정산 확인",
-            () =>
-              run(() =>
-                openBrowser({
-                  provider,
-                  command: { purpose: "payout", reason: ticket.reason, ticket },
-                }),
-              ),
-            disabled || busy,
-          ),
-        )}
-      {!!notice && <Text style={s.error}>{notice}</Text>}
-    </View>
-  );
 }
 
 export function PasswordReset({ call, email }: { call: Call; email: string }) {
@@ -238,14 +195,14 @@ export function SocialLogin({
 export function Account({ call, withdrawal, logout }: { call: Call; withdrawal: boolean; logout: () => void }) {
   const { active, busy, run, notice, setNotice } = useOperation();
   const choices = useAuthChoices(call);
-  const [rights, setRights] = useState<z.infer<typeof summary>>();
+  const [rights, setRights] = useState<z.infer<typeof withdrawalInfo>>();
   const [password, setPassword] = useState("");
   const [reason, setReason] = useState("");
   function load() {
     return run(async () => {
       setPassword("");
       const next = await call(withdrawal ? "/withdrawal" : "/me/withdrawal");
-      if (active.current) setRights(summary.parse(next));
+      if (active.current) setRights(withdrawalInfo.parse(next));
     });
   }
   function close() {
@@ -419,14 +376,12 @@ export function Account({ call, withdrawal, logout }: { call: Call; withdrawal: 
           </Text>
           <View style={s.detail}>
             <Text style={s.body}>
-              유료 크라운 {rights.paid.toLocaleString()}개 · 만료 {rights.expired.toLocaleString()}개
+              유료 크라운 {rights.paid.toLocaleString()}개 · 만료된 유료 크라운 {rights.expired.toLocaleString()}개
             </Text>
-            <Text style={s.body}>제작자 수익 {rights.stars.toLocaleString()} 플로린</Text>
-            {rights.payouts.map((item) => (
-              <Text key={item.id} style={s.caption}>
-                정산 신청 중 · {item.stars.toLocaleString()} 플로린
-              </Text>
-            ))}
+            <Text style={s.caption}>
+              보너스 크라운 {rights.bonus.toLocaleString()}개
+              {rights.dev > 0 ? ` · 개발용 크라운 ${rights.dev.toLocaleString()}개` : ""}
+            </Text>
             {rights.passes.map((pass, index) => (
               <Text key={index} style={s.caption}>
                 {pass.kind === "memory_plus" ? "메모리+" : "이용권"} · {dateLabel(pass.expiresAt)}까지
@@ -442,7 +397,16 @@ export function Account({ call, withdrawal, logout }: { call: Call; withdrawal: 
           <Text style={s.caption}>
             {withdrawal
               ? "삭제 기한 전까지 철회할 수 있어요. 이전 카드와 광고 동의는 복원되지 않아요."
-              : "탈퇴하면 웹과 앱에서 로그아웃되고 공개 작품이 숨겨져요. 30일 뒤 계정·대화·보유 크라운과 수익이 사라져요. 환불과 정산은 별도로 신청해 주세요."}
+              : "탈퇴하면 웹과 앱에서 로그아웃되고 공개 작품이 숨겨져요. 30일 안에 철회할 수 있어요."}
+          </Text>
+          <Text style={s.caption} selectable>
+            삭제 기한이 지나면 계정·대화·보유 크라운과 남은 수익이 사라져요. 환불과 미지급 수익 정산은 자동으로 처리되지 않아요.
+            {withdrawal
+              ? " 수익 정산이 필요하면 삭제 기한 전에 탈퇴를 철회하고 신청해 주세요."
+              : " 수익 정산은 탈퇴 신청 전에 해 주세요. 최소 금액 미만도 이메일로 신청할 수 있어요."}
+          </Text>
+          <Text style={s.caption} selectable>
+            잔액·지급 신청 확인, 환불 문의와 이의 제기 · 아른 고객센터 {rights.contactEmail}
           </Text>
           {expired ? (
             <Text style={s.error}>철회 기한이 지났어요.</Text>

@@ -1,3 +1,4 @@
+import { checkAppLinks, inspectBundle } from "./bundle-checks.mjs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, existsSync, writeFileSync, cpSync } from "node:fs";
@@ -53,12 +54,8 @@ run("pnpm", ["install", "--frozen-lockfile", "--prod=false"], src);
 const expo = JSON.parse(read("pnpm", ["exec", "expo", "config", "--json", "--type", "public"], app));
 if (expo.name !== "아른" || expo.ios.bundleIdentifier !== appId || expo.android.package !== appId ||
     expo.ios.buildNumber !== build || String(expo.android.versionCode) !== build || expo.updates.enabled !== false) throw Error("expo");
+checkAppLinks(expo);
 run("pnpm", ["exec", "expo", "prebuild", "--no-install", "--platform", platform], app);
-function inspectBundle(bytes) {
-  const code = bytes.toString("latin1");
-  if (!code.includes("m.areun.ai") || /127\.0\.0\.1:3817|ai\.areun\.mobile\.(dev|beta)|\/purchases\/mock|\/auth\/simulate|BEGIN PRIVATE KEY|mobile\.rc\.invalid/.test(code))
-    throw Error("bundle");
-}
 const result = { platform, sha, build, version: expo.version, appId, signed: false, uploaded: false };
 if (ios) {
   const plist = read("plutil", ["-convert", "xml1", "-o", "-", join(app, "ios/app/Info.plist")]);

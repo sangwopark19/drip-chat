@@ -78,6 +78,8 @@ pnpm mobile:readiness "$review"
 
 ## 직접 제출용 빌드
 
+`pnpm mobile:check`는 앱·웹뷰 소스와 정식 Expo 설정에서 웹 전용 제작자 기능과 앱 링크 범위를 검사한다. iOS 연결 도메인은 `m.areun.ai`, Android 인증 복귀 주소는 `https://m.areun.ai/return`이다. [제출용 번들 검사](bundle-checks.mjs)는 네이티브 빌드에 포함한 Hermes 번들에서 개발 경로와 수익·후원·정산 진입점을 함께 검사한다. 탈퇴 권리 고지와 인증용 `/auth/exchange`는 유지한다. 문자열 검사는 서버 접근 제어와 [합성 회귀 시험](../../docs/MOBILE_COMMERCE.md#로컬-검사)을 보완한다.
+
 `pnpm mobile:direct --sha <40자리 SHA> --platform android --build <번호> --inspect`는 별도 `.data/direct` 하위 폴더에 해당 커밋만 내보내 의존성 잠금과 Expo 설정을 확인하고 Release AAB를 만든다. `--platform ios --simulator`는 Release 시뮬레이터 빌드다. 개발용 네이티브 폴더는 재생성하지 않는다. 공식 [bundletool 1.18.3](https://github.com/google/bundletool/releases/tag/1.18.3)의 전체 JAR을 `BUNDLETOOL_JAR` 절대경로로 제공하면 지문과 manifest까지 검사한다.
 
 배포본은 두 모드 대신 `--sign`을 쓴다. 원격 main과 GitHub Actions 세 검사 성공을 확인한다. 번호는 콘솔과 보관 기록 중 최댓값보다 높게 정한다. Android는 `AREUN_GOOGLE_SERVICES`의 프로젝트·패키지와 `AREUN_UPLOAD_KEYSTORE`, `AREUN_UPLOAD_ALIAS`, `AREUN_UPLOAD_SHA256` 및 비밀 저장소에서만 읽은 `AREUN_STORE_PASS`가 필요하다. Google 설정 미제공 시 서명 검사까지만 가능하고 업로드를 거부한다. 업로드 키와 Play 배포 지문을 혼동하지 않는다. iOS는 멤버십 활성화, 정확한 팀의 Apple Distribution 인증서·프로파일, `MOBILE_APPLE_TEAM_ID`가 필요하다. IPA와 xcarchive의 dSYM 또는 AAB와 mapping을 함께 보존한다. 심사용 개인 계정이나 회사 업무 데이터를 복사하지 않는다.

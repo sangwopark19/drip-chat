@@ -45,6 +45,19 @@ test("화면 세대·출처·재전송·임의 명령 차단", () => {
   assert.equal(receive(url, JSON.stringify(msg)), null);
 });
 
+test("웹뷰는 정산 명령과 주소를 거절하고 로그인에는 시작 장면 선택권만 허용한다", () => {
+  const origin = "https://mobile.example.invalid";
+  const doc = origin + "/m/bootstrap";
+  const nonce = "v".repeat(32);
+  const receive = bridgeReceiver(origin, nonce, 1);
+  const send = (type: string, payload: object) =>
+    receive(doc, JSON.stringify({ v: 1, id: crypto.randomUUID(), epoch: 1, nonce, type, payload }));
+  for (const type of ["OPEN_EARNINGS", "DONATE", "EXCHANGE", "PAYOUT", "CONFIRM"]) assert.equal(send(type, {}), null);
+  assert.equal(send("LOGIN", { intent: "/me/earnings" }), null);
+  assert.equal(send("OPEN_ROOM", { roomId: crypto.randomUUID(), href: "/me/donations" }), null);
+  assert.equal(send("LOGIN", { intent: "i".repeat(43) })?.type, "LOGIN");
+});
+
 test("웹뷰 갱신 요청은 현재 문서에서만 받고 자격과 계정을 입력으로 받지 않는다", () => {
   const origin = "http://127.0.0.1:3817";
   const renew = { v: 1, id: "request", epoch: 1, type: "RENEW_VIEW", nonce: "v".repeat(32), payload: {} };

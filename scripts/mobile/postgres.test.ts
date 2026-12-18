@@ -44,15 +44,18 @@ async function upgrade(observer: Client) {
   const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) as { entries: Stamp[] };
   const old = journal.entries.filter((e) => e.idx <= 41);
   assert.equal(old.at(-1)?.tag, "0041_chat_charge_recovery");
-  const dir = mkdtempSync(join(tmpdir(), "areun-pg17-"));
-  try {
-    mkdirSync(join(dir, "meta"));
-    writeFileSync(join(dir, "meta/_journal.json"), JSON.stringify({ ...journal, entries: old }));
-    for (const { tag } of old) copyFileSync(`drizzle/${tag}.sql`, join(dir, tag + ".sql"));
-    await migrate(driver, { migrationsFolder: dir });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+  async function migrateThrough(entries: Stamp[]) {
+    const dir = mkdtempSync(join(tmpdir(), "areun-pg17-"));
+    try {
+      mkdirSync(join(dir, "meta"));
+      writeFileSync(join(dir, "meta/_journal.json"), JSON.stringify({ ...journal, entries }));
+      for (const { tag } of entries) copyFileSync(`drizzle/${tag}.sql`, join(dir, tag + ".sql"));
+      await migrate(driver, { migrationsFolder: dir });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   }
+  await migrateThrough(old);
   // 구버전에는 앱 판정 행이 없다. 웹에 저장한 원본과 유료 잔액을 그대로 보존해야 한다.
   await observer.query(`
     insert into "user"(id,name,email,points) values ('a','독자','a@example.invalid',1000),('c','제작자','c@example.invalid',0);
@@ -83,8 +86,24 @@ async function upgrade(observer: Client) {
     ).rows;
   const before = await read();
   assert.equal(before.length, 1);
+  const change = journal.entries.findIndex((entry) => entry.tag.endsWith("_store_legacy_fan_award"));
+  assert.ok(change > old.length);
+  await migrateThrough(journal.entries.slice(0, change));
+  const pendingStoreOrder = async (id: string) => {
+    await observer.query(`insert into orders(id,user_id,kind,product_id,order_name,amount,provider)
+      values ($1,'a','charge','drip-1000','합성 대기 주문',1300,'apple')`, [id]);
+    await observer.query(`insert into store_orders(order_id,command_id,store,app,realm,binding,sku,version,won,paid,bonus,duration_seconds)
+      values ($1,gen_random_uuid(),'apple','ai.areun.mobile','prod',gen_random_uuid(),'crown.1000.v1',1,1300,1000,0,0)`, [id]);
+  };
+  await pendingStoreOrder("ord_before");
   for (let run = 0; run < 2; run++) {
     await migrate(driver, { migrationsFolder: "./drizzle" });
+    if (run === 0) await pendingStoreOrder("ord_after");
+    const policies = await observer.query("select order_id, legacy_fan_award from store_orders order by order_id");
+    assert.deepEqual(policies.rows, [
+      { order_id: "ord_after", legacy_fan_award: false },
+      { order_id: "ord_before", legacy_fan_award: true },
+    ]);
     assert.deepEqual(await read(), before);
     const { rows } = await observer.query(
       "select created_at::text as stamp, hash from drizzle.__drizzle_migrations order by id",

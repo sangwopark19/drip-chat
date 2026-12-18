@@ -6,13 +6,10 @@ import { browserCode } from "./policy";
 
 export const socialLabels = { kakao: "카카오", google: "Google", apple: "Apple" };
 export type Provider = keyof typeof socialLabels;
-type Payout = { amount: number; net?: number; confirmRef: string; key: string };
-type Command =
-  | { purpose: "restore" | "withdrawal" | "revoke_all"; reason: string }
-  | { purpose: "payout"; reason: string; ticket: Payout };
+type Command = { purpose: "restore" | "withdrawal" | "revoke_all"; reason: string };
 type Action =
   | { provider: Provider; link?: true; signup?: boolean; command?: Command }
-  | { identity: "app_age" | "creator" | "payout" };
+  | { identity: "app_age" | "creator" };
 type Pending = { action: Action; verifier: string; state: string; flow: string; expiresAt: string };
 let pending: Pending | undefined;
 
@@ -76,10 +73,7 @@ type BrowserResult = NonNullable<ReturnType<typeof takeReturn>>;
 function confirmCommand(command: Command) {
   let title = "모든 기기에서 로그아웃할까요?";
   let note = "다시 이용하려면 로그인해야 해요.";
-  if (command.purpose === "payout") {
-    title = command.ticket.amount.toLocaleString() + " 플로린 정산을 신청할까요?";
-    note = "예상 지급액은 " + (command.ticket.net ?? 0).toLocaleString() + "원이에요.";
-  } else if (command.purpose === "restore") {
+  if (command.purpose === "restore") {
     title = "탈퇴를 철회할까요?";
     note = "등록 카드와 광고 수신 동의는 복원되지 않아요.";
   } else if (command.purpose === "withdrawal") {
@@ -129,11 +123,6 @@ export async function finishBrowser({ action, exchange, expiresAt }: BrowserResu
   const command = action.command;
   const { reauth } = z.object({ reauth: z.string() }).parse(response);
   if (!command || !live() || !(await confirmCommand(command)) || !live()) return null;
-  if (command.purpose === "payout") {
-    const { amount, confirmRef, key } = command.ticket;
-    await call("/payouts", { type: "payout", stars: amount, confirmRef, reauth }, "POST", key);
-    return { message: "정산을 신청했어요. 신청 내역에서 확인해 주세요." };
-  }
   const { purpose, reason } = command;
   const revoke = purpose === "revoke_all";
   await call(revoke ? "/auth/revoke" : purpose === "restore" ? "/withdrawal/restore" : "/me/withdrawal", {

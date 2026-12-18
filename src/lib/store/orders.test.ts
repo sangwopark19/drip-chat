@@ -27,16 +27,15 @@ import {
   financialEffects,
   payoutAllocations,
   payoutRequests,
-  mobileTickets,
   starTransactions,
 } from "@/db/schema";
 import { submitWork, reviewWork } from "@/lib/access/works";
-import { issueGuest, mobilePrincipal, upgradeGuest, digest, opaque, type Principal } from "@/lib/mobile/auth/session";
+import { issueGuest, mobilePrincipal, upgradeGuest, type Principal } from "@/lib/mobile/auth/session";
 import { trialPurchases } from "../../../apps/mobile/src/billing.development";
 import { signFixture, fixtureFacts } from "./fixture";
 import { storeReport } from "./report";
 import { handleStore } from "./handler";
-import { recordPayoutDecision } from "@/lib/payout-requests";
+import { createPayoutRequest, recordPayoutDecision } from "@/lib/payout-requests";
 import { splitStars } from "./earnings";
 import { donateOnce } from "./donations";
 import { claimGeneration } from "@/lib/chat/generation";
@@ -44,7 +43,7 @@ import { finishGeneration, reserveChatCharge } from "@/lib/chat/charge-recovery"
 import { paidAmountSince } from "@/lib/club";
 import { backfillPaidExpiry, extendPaidLots, listPaidLots } from "@/lib/paid-crowns";
 import { countsAsRealPayment, fulfillOrder } from "@/lib/payments";
-import { getBalance, getWallet, grantPoints, spendPoints } from "@/lib/points";
+import { donationBalance, getBalance, getWallet, grantPoints, InsufficientPointsError, refundPoints, spendPoints } from "@/lib/points";
 import { perpetualAdjustment, refundTarget, revokedState } from "./ledger";
 import {
   createStoreOrder,
@@ -251,7 +250,8 @@ test("V19 13,000원 부분 환불·전액·반전, 사용 몫과 기본 보너�
   const { orderId } = await createStoreOrder(context, quote(uid, "apple", "crown.10000.v1", 13000));
   const request = receipt(uid, orderId);
   await reconcileStorePurchase(context, request);
-  await spendPoints(uid, 7000, "donation", "", { cashOnly: true });
+  await assert.rejects(spendPoints(uid, 7000, "donation", "", { cashOnly: true }), InsufficientPointsError);
+  await spendPoints(uid, 7000, "image", "", { paidOnly: true });
   const [paid] = await db
     .select()
     .from(pointLots)
@@ -265,6 +265,7 @@ test("V19 13,000원 부분 환불·전액·반전, 사용 몫과 기본 보너�
     await Promise.all([reconcileStorePurchase(change, request), reconcileStorePurchase(change, request)]);
     assert.deepEqual(await revokedState(db, paid.id), { revoked, gap });
     assert.equal(await getBalance(uid), balance);
+    assert.equal(await donationBalance(uid), 0);
   }
   assert.equal(refundTarget(650, 5200, 13000), 260);
   assert.ok(await db.$count(storeEvents));
@@ -298,6 +299,7 @@ test("V09·V19 예약 중 부분 환불과 생성 실패·중복 복구가 겹�
   const failure = () => finishGeneration(charge, { status: "failed", text: "" });
   await Promise.all([failure(), failure(), reconcileStorePurchase(change, request)]);
   assert.equal(await getBalance(uid), 100);
+  assert.equal(await donationBalance(uid), 0);
   const [paid] = await db.select().from(pointLots).where(eq(pointLots.orderId, orderId));
   assert.deepEqual(await revokedState(db, paid.id), { revoked: 900, gap: 0 });
   const rows = await db.select().from(lotEntries).where(eq(lotEntries.lotRef, paid.id));
@@ -435,10 +437,85 @@ test("V15·V17 모의 지갑에서 진행 중인 주문 재조회 → 검증·�
   assert.deepEqual([summary.paid, summary.history.length, summary.unfinished.length], [1000, 1, 0]);
 });
 
-test("V19 후원 실패 롤백·같은 확인권 재시도·분할 차감 후 환불에도 제작자 적립 보존", async () => {
+test("V19 양쪽 스토어 충전만으로 웹 후원 불가, 일반 소비는 허용", async () => {
+  const to = await account();
+  for (const store of ["apple", "play"] as const) {
+    const from = await account();
+    const { orderId } = await createStoreOrder(context, quote(from, store));
+    await reconcileStorePurchase(context, receipt(from, orderId));
+    assert.equal(await donationBalance(from), 0);
+    await assert.rejects(
+      donateOnce({ commandId: randomUUID(), from, to, amount: 1000, message: "" }),
+      (e) => e instanceof InsufficientPointsError && e.balance === 0,
+    );
+    // 차감 옵션을 생략하거나 유료 묶음을 직접 지정해도 후원은 같은 조건이다.
+    await assert.rejects(spendPoints(from, 1, "donation"), InsufficientPointsError);
+    await assert.rejects(spendPoints(from, 1, "donation", "", { onlyKind: "paid" }), InsufficientPointsError);
+    // 예전 묶음의 출처가 비어 있어도 원주문과의 연결이 남아 있으면 제외한다.
+    await db.update(pointLots).set({ source: "" }).where(eq(pointLots.orderId, orderId));
+    assert.equal(await donationBalance(from), 0);
+    await assert.rejects(spendPoints(from, 1, "donation"), InsufficientPointsError);
+    assert.equal((await spendPoints(from, 1000, "image", "", { paidOnly: true })).balance, 0);
+    assert.equal(await db.$count(donations, eq(donations.fromUserId, from)), 0);
+  }
+});
+
+test("V19 출처가 빈 과거 스토어 묶음의 무기한·사용 취소·환불과 반전을 원주문으로 보전한다", async () => {
+  for (const store of ["apple", "play"] as const) {
+    const uid = await account();
+    const { orderId } = await createStoreOrder(context, quote(uid, store, "crown.5000.v1", 6500));
+    const request = receipt(uid, orderId);
+    await reconcileStorePurchase(context, request);
+    await db.update(pointLots).set({ source: "" }).where(eq(pointLots.orderId, orderId));
+    await backfillPaidExpiry();
+    assert.deepEqual(await listPaidLots(uid), []);
+    assert.deepEqual(await extendPaidLots(uid), []);
+    assert.equal(await donationBalance(uid), 0);
+    const spent = await spendPoints(uid, 1500, "image", "", { paidOnly: true });
+    const partial = simulate({ revision: 2, eventId: randomUUID(), status: "refunded", refunded: 5200 });
+    await reconcileStorePurchase(partial, request);
+    assert.equal(await getBalance(uid), 0);
+    // 4천 회수 시 사용한 1,500 중 미회수 500을 먼저 상계한다.
+    assert.equal(await refundPoints(uid, spent, "합성 사용 취소"), 1000);
+    const reversed = simulate({ revision: 3, eventId: randomUUID(), status: "reversed", refunded: 0 });
+    await reconcileStorePurchase(reversed, request);
+    await reconcileStorePurchase(reversed, request);
+    assert.equal(await getBalance(uid), 5250);
+    assert.equal(await donationBalance(uid), 0);
+    const rows = await db.select().from(pointLots).where(eq(pointLots.orderId, orderId));
+    assert.equal(rows.length, 2);
+    assert.ok(rows.every((r) => r.source === "" && r.expiresAt === null && r.remaining === r.amount));
+    assert.equal((await storeReport(config, "all", 1, orderId)).items[0].mismatch, false);
+  }
+});
+
+test("V19 출처가 빈 과거 웹 묶음은 웹 만료를 유지하고 스토어 원주문과 충돌하는 환불은 보류한다", async () => {
+  const uid = await account();
+  await grantPoints(uid, 1000, "charge");
+  await db.update(pointLots).set({ source: "", expiresAt: null }).where(eq(pointLots.userId, uid));
+  await backfillPaidExpiry();
+  const [web] = await db.select().from(pointLots).where(eq(pointLots.userId, uid));
+  assert.ok(web.expiresAt);
+  assert.equal(await donationBalance(uid), 1000);
+  const { orderId } = await createStoreOrder(context, quote(uid, "apple"));
+  const request = receipt(uid, orderId);
+  await reconcileStorePurchase(context, request);
+  const refund = simulate({ revision: 2, eventId: randomUUID(), status: "refunded", refunded: 1300 });
+  for (const patch of [{ source: "store:play" }, { source: "charge" }, { source: "", amount: 999 }]) {
+    await db.update(pointLots).set(patch).where(eq(pointLots.orderId, orderId));
+    await assert.rejects(reconcileStorePurchase(refund, request), /store_lots/);
+    assert.equal(await donationBalance(uid), 1000);
+    assert.equal(await getBalance(uid), 2000);
+  }
+  await db.update(pointLots).set({ amount: 1000 }).where(eq(pointLots.orderId, orderId));
+  await db.insert(pointLots).values({ userId: uid, kind: "paid", amount: 1000, remaining: 0, orderId, source: "" });
+  await assert.rejects(reconcileStorePurchase(refund, request), /store_lots/);
+  assert.equal((await getStoreOrder(context, uid, orderId)).refunded, 0);
+});
+
+test("V19 웹 후원은 혼합 잔액의 웹 묶음만 분할 차감하고 실패 롤백·재시도·스토어 환불을 구분한다", async () => {
   const from = await account(),
     to = await account();
-  const principal = await member(from);
   await db.update(user).set({ creatorGrade: "star" }).where(eq(user.id, to));
   const [work] = await db
     .insert(characters)
@@ -457,81 +534,57 @@ test("V19 후원 실패 롤백·같은 확인권 재시도·분할 차감 후 �
   await reconcileStorePurchase(context, receipt(from, orderId));
   await spendPoints(from, 1000, "image", "", { paidOnly: true });
   await grantPoints(from, 1000, "charge");
-  const key = randomUUID();
-  await db.execute(sql`alter table comments add constraint fail_test_comment check (donation_amount <> 7000)`);
+  const gift = { commandId: randomUUID(), from, to, workId: work.id, amount: 6000, message: "응원해요" };
+  assert.equal(await donationBalance(from), 6000);
+  await assert.rejects(donateOnce({ ...gift, amount: 6001 }), (e) => e instanceof InsufficientPointsError && e.balance === 6000);
+  await db.execute(sql`alter table comments add constraint fail_test_comment check (donation_amount <> 6000)`);
   try {
-    await assert.rejects(donateOnce({ commandId: key, from, to, workId: work.id, amount: 7000, message: "응원해요" }));
+    await assert.rejects(donateOnce(gift), (e) => e instanceof Error && /fail_test_comment/.test(String(e.cause)));
   } finally {
     await db.execute(sql`alter table comments drop constraint fail_test_comment`);
   }
   assert.equal((await getWallet(from)).paid, 11000);
+  assert.equal(await donationBalance(from), 6000);
   assert.equal(await db.$count(donations, eq(donations.fromUserId, from)), 0);
-  const draft = { type: "donation", workId: work.id, version: 1, amount: 7000, message: "응원해요" };
-  const confirmed = await call(principal, "/confirmations", draft);
-  const body = { ...draft, confirmRef: confirmed.confirmRef };
-  await call(principal, "/donations", { ...body, amount: 7001 }, key, 410);
-  const [a, b] = await Promise.all([call(principal, "/donations", body, key), call(principal, "/donations", body, key)]);
+  const [a, b] = await Promise.all([donateOnce(gift), donateOnce(gift)]);
   assert.equal(a.donationId, b.donationId);
+  assert.notEqual(a.duplicate, b.duplicate);
+  assert.equal(await donationBalance(from), 0);
+  assert.equal((await getWallet(from)).paid, 5000);
   assert.equal(await db.$count(comments, eq(comments.characterId, work.id)), 1);
   const movements = await db.select().from(lotEntries).where(eq(lotEntries.donation, a.donationId));
-  assert.equal(
-    movements.reduce((sum, m) => sum + m.usage, 0),
-    7000,
-  );
-  assert.equal(
-    movements.filter((m) => m.orderId === orderId).reduce((sum, m) => sum + m.usage, 0),
-    1000,
-  );
+  assert.deepEqual(movements.map((m) => m.usage).sort((a, b) => a - b), [1000, 5000]);
+  assert.ok(movements.every((m) => m.orderId !== orderId));
   const change = simulate({ revision: 2, status: "refunded", refunded: 6500, eventId: randomUUID() });
   await reconcileStorePurchase(change, receipt(from, orderId));
   assert.equal(await getBalance(from), 0);
   const [effect] = await db.select().from(financialEffects).where(eq(financialEffects.donationId, a.donationId));
-  assert.equal(effect.amount, 5950);
+  assert.equal(effect.amount, 5100);
   const [record] = (await storeReport(config, "all", 1, orderId)).items;
   assert.equal(record.mismatch, false);
-  assert.deepEqual([record.events, record.adjustments, record.usage?.gap, record.usage?.donated], [2, 1, 1000, 1000]);
+  assert.deepEqual([record.events, record.adjustments, record.usage?.gap, record.usage?.donated], [2, 1, 0, 0]);
   assert.ok(!JSON.stringify(record).includes(from));
   assert.ok(!JSON.stringify(record).includes(to));
   const [maker] = await db.select().from(user).where(eq(user.id, to));
-  assert.equal(maker.stars, 5950);
+  assert.equal(maker.stars, 5100);
   assert.equal(await db.$count(starTransactions, eq(starTransactions.userId, to)), 1);
-  await db.update(characters).set({ isAdult: true }).where(eq(characters.id, work.id));
-  await call(principal, "/confirmations", draft, randomUUID(), 404);
-  assert.ok(!JSON.stringify(await call(await member(to), "/earnings")).includes(work.name));
 });
 
-test("V20 정산은 별도 재인증 필수, 배정 합 일치·중복 반려 한 번, 원천별 나머지 배정", async () => {
+test("V20 웹 정산 신청 배정 합 일치·중복 반려 한 번, 원천별 나머지 배정", async () => {
   const uid = await account();
-  const p = await member(uid);
   await db.update(user).set({ creatorVerifiedAt: new Date(), creatorGrade: "star", stars: 50000 }).where(eq(user.id, uid));
-  const draft = { type: "payout", stars: 50000 };
-  const { confirmRef, reason } = await call(p, "/confirmations", draft);
-  const reauth = opaque();
-  const body = { ...draft, confirmRef, reauth };
-  const key = randomUUID();
-  await call(p, "/payouts", body, key, 410);
-  await db.insert(mobileTickets).values({
-    userId: uid,
-    family: p.familyId,
-    purpose: "reauth",
-    digest: digest(reauth),
-    payload: {},
-    challenge: digest(JSON.stringify(["payout", reason])),
-    expiresAt: new Date(Date.now() + 300000),
-  });
-  const [first, second] = await Promise.all([call(p, "/payouts", body, key), call(p, "/payouts", body, key)]);
-  assert.equal(first.payoutId, second.payoutId);
+  const submit = () => createPayoutRequest(uid, 50000, "합성");
+  const attempts = await Promise.all([submit(), submit()]);
+  assert.equal(attempts.filter((a) => a.ok).length, 1);
+  const [first] = await db.select().from(payoutRequests).where(eq(payoutRequests.userId, uid));
   assert.equal(first.net, 48350);
   assert.equal(await db.$count(payoutRequests, eq(payoutRequests.userId, uid)), 1);
-  const allocations = () => db.select().from(payoutAllocations).where(eq(payoutAllocations.payout, first.payoutId));
-  assert.equal(
-    (await allocations()).reduce((s, a) => s + a.stars, 0),
-    50000,
-  );
-  const reject = () => recordPayoutDecision({ id: first.payoutId, decision: "rejected", adminNote: "합성" });
+  const allocations = () => db.select().from(payoutAllocations).where(eq(payoutAllocations.payout, first.id));
+  assert.equal((await allocations()).reduce((s, a) => s + a.stars, 0), 50000);
+  const reject = () => recordPayoutDecision({ id: first.id, decision: "rejected", adminNote: "합성" });
   await Promise.all([reject(), reject()]);
   assert.ok((await allocations()).every((a) => a.releasedAt));
-  assert.equal((await call(p, "/earnings")).stars, 50000);
+  assert.equal((await db.select().from(user).where(eq(user.id, uid)))[0].stars, 50000);
   const parts = splitStars(11, [
     { ref: "a", orderId: null, used: 80 },
     { ref: "b", orderId: null, used: 35 },

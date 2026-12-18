@@ -3,42 +3,19 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { characters, comments, donations, financialEffects, notifications, user, workVersions } from "@/db/schema";
+import { characters, comments, donations, financialEffects, notifications, user } from "@/db/schema";
 import { notBlockedUser, notBlockedWork } from "@/lib/access/blocks";
-import { eligibleWork } from "@/lib/access/works";
 import { DONATION_MAX, DONATION_MESSAGE_MAX, DONATION_MIN, POINT_NAME } from "@/lib/config";
 import { donationRate } from "@/lib/creator-rates";
 import { grantStars } from "@/lib/creator";
 import { withJosa } from "@/lib/josa";
-import { mobileGate } from "@/lib/mobile/auth/consent";
-import { classify } from "@/lib/mobile/safety";
 import { isSuspended } from "@/lib/moderation-options";
 import { spendPoints, type Executor } from "@/lib/points";
 import { rateLimit } from "@/lib/rate-limit";
 
-export const donationAmount = z.int().min(DONATION_MIN).max(DONATION_MAX);
-export const donationMessage = z.string().trim().max(DONATION_MESSAGE_MAX).default("");
+const donationAmount = z.int().min(DONATION_MIN).max(DONATION_MAX);
+const donationMessage = z.string().trim().max(DONATION_MESSAGE_MAX).default("");
 export class DonationError extends Error {}
-
-export async function donationTarget(tx: Executor, userId: string, workId: string, version: number) {
-  const [work] = await tx
-    .select({
-      creatorId: characters.creatorId,
-      title: sql<string>`${workVersions.source}->>'name'`,
-    })
-    .from(characters)
-    .innerJoin(workVersions, eq(workVersions.workId, characters.id))
-    .where(
-      and(
-        eligibleWork(userId),
-        eq(characters.visibility, "public"),
-        eq(characters.id, workId),
-        eq(workVersions.number, version),
-      ),
-    );
-  if (!work || work.creatorId === userId || classify(work.title) !== "allow") throw new DonationError("unavailable");
-  return work;
-}
 
 type Donation = {
   commandId: string;
@@ -47,12 +24,11 @@ type Donation = {
   workId?: string;
   amount: number;
   message: string;
-  mobile?: { version: number; consume: (tx: Executor) => Promise<void> };
 };
 
-/** 양쪽 지갑 → 작품 → 확인권 → 유료 사용·댓글·적립·알림. 오류 시 전체 롤백한다. */
+/** 웹 후원 전용. 양쪽 지갑 → 작품 → 유료 사용·댓글·적립·알림. 오류 시 전체 롤백한다. */
 export async function donateOnce(input: Donation, executor: Executor = db) {
-  const { from, to, workId, commandId, mobile } = input;
+  const { from, to, workId, commandId } = input;
   const amount = donationAmount.parse(input.amount);
   const message = donationMessage.parse(input.message);
   if (from === to) throw new DonationError("자기 자신에게는 후원할 수 없어요");
@@ -98,13 +74,6 @@ export async function donateOnce(input: Donation, executor: Executor = db) {
           .for("update")
       : [];
     if (workId && !work) throw new DonationError("후원할 캐릭터를 찾을 수 없어요");
-    if (mobile) {
-      if (!workId || !work || (await mobileGate(tx, from)) || classify(message) !== "allow")
-        throw new DonationError("restricted");
-      const approved = await donationTarget(tx, from, workId, mobile.version);
-      if (approved.creatorId !== to) throw new DonationError("unavailable");
-      work.name = approved.title;
-    }
     const [prior] = await tx
       .select({ donation: donations })
       .from(financialEffects)
@@ -123,7 +92,6 @@ export async function donateOnce(input: Donation, executor: Executor = db) {
         throw new DonationError("key_conflict");
       return { donationId: saved.id, balance: buyer.balance, duplicate: true };
     }
-    if (mobile) await mobile.consume(tx);
     if (!(await rateLimit("donation:" + from, 1, 10, 1, tx))) throw new DonationError("후원은 10초에 한 번만 할 수 있어요");
     const donationId = randomUUID();
     const label = work ? `'${work.name}' 후원` : `${target.name}님 후원`;

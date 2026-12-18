@@ -1,6 +1,6 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, eq, getTableColumns, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import { db, type Database } from "@/db";
-import { characters, notifications, orderRefunds, orders, pointLots, pointTransactions, user, type OrderRefund } from "@/db/schema";
+import { characters, notifications, orderRefunds, orders, pointLots, pointTransactions, storeOrders, user, type OrderRefund } from "@/db/schema";
 import { EVENT_BONUS_DAYS, PAID_POINT_CLAIM_YEARS, POINT_NAME } from "@/lib/config";
 import { isStoreSource, recordLots, revokedState, type LotMovement, type StoreSource } from "@/lib/store/ledger";
 import { paidClaimUntil, paidExpiresAt } from "@/lib/paid-expiry";
@@ -146,6 +146,32 @@ export type SpendResult = {
 
 const liveLot = (now: Date) => or(isNull(pointLots.expiresAt), gt(pointLots.expiresAt, now));
 
+// 출처가 비어 있는 과거 묶음도 원주문과 스냅샷 중 하나가 스토어를 가리키면 웹 만료·후원에서 제외한다.
+const storeProviders = ["apple", "play", "apple_test", "play_test"];
+const storeLinked = sql<boolean>`(
+  starts_with(${pointLots.source}, 'store:')
+  or exists (select 1 from ${storeOrders} where ${storeOrders.orderId} = ${pointLots.orderId})
+  or exists (select 1 from ${orders} where ${orders.id} = ${pointLots.orderId} and ${inArray(orders.provider, storeProviders)})
+)`;
+export const webPaid = and(eq(pointLots.kind, "paid"), sql`not ${storeLinked}`);
+
+/** 빈 출처는 원주문의 계정·구매처·금액과 동결한 지급 조건이 모두 맞을 때만 허용한다. */
+export function confirmStoreLot(
+  lot: Pick<typeof pointLots.$inferSelect, "userId" | "orderId" | "rewardOrderId" | "source" | "kind" | "amount" | "expiresAt" | "expiredRemaining" | "lapsedAt">,
+  order: typeof orders.$inferSelect | null,
+  snapshot: typeof storeOrders.$inferSelect | null,
+) {
+  if (!snapshot && !lot.source.startsWith("store:") && !(lot.orderId && order && storeProviders.includes(order.provider))) return false;
+  if (!snapshot || !order || !lot.orderId || lot.rewardOrderId || order.id !== lot.orderId ||
+      snapshot.orderId !== lot.orderId || order.userId !== lot.userId || order.kind !== "charge" ||
+      !["apple", "play"].includes(snapshot.store) || !["prod", "review", "dev"].includes(snapshot.realm) ||
+      order.provider !== snapshot.store + (snapshot.realm === "prod" ? "" : "_test") || order.amount !== snapshot.won ||
+      (lot.source !== "" && lot.source !== "store:" + snapshot.store) ||
+      (lot.kind !== "paid" && lot.kind !== "bonus") || lot.amount !== snapshot[lot.kind] ||
+      lot.expiresAt || lot.expiredRemaining || lot.lapsedAt) throw Error("store_lots");
+  return true;
+}
+
 /**
  * 한 사용자의 만료된 묶음을 정리하고 user.points에서 뺀다 (사용자 행을 잠근 트랜잭션 안에서 호출).
  * 실제로 0으로 만든 양만큼만 빼서 동시 차감·환불과 어긋나지 않게 한다.
@@ -155,7 +181,7 @@ const liveLot = (now: Date) => or(isNull(pointLots.expiresAt), gt(pointLots.expi
 export async function expireUserLots(tx: Executor, userId: string, now: Date) {
   const expired = await tx
     .select({ id: pointLots.id, kind: pointLots.kind, remaining: pointLots.remaining, createdAt: pointLots.createdAt,
-      orderId: pointLots.orderId, source: pointLots.source })
+      orderId: pointLots.orderId, storeLinked })
     .from(pointLots)
     .where(
       and(eq(pointLots.userId, userId), gt(pointLots.remaining, 0), isNotNull(pointLots.expiresAt), lte(pointLots.expiresAt, now)),
@@ -168,7 +194,7 @@ export async function expireUserLots(tx: Executor, userId: string, now: Date) {
   let lapsed = 0;
   const movements: Record<"paid" | "free", LotMovement[]> = { paid: [], free: [] };
   for (const lot of expired) {
-    if (isStoreSource(lot.source)) throw Error("스토어 묶음의 유효기간 설정을 확인하세요.");
+    if (lot.storeLinked) throw Error("스토어 묶음의 유효기간 설정을 확인하세요.");
     const isPaid = lot.kind === "paid";
     const gone = isPaid && paidClaimUntil(lot.createdAt).getTime() <= now.getTime();
     const [done] = await tx
@@ -235,6 +261,15 @@ function eventCreditFilter(userId: string, type: PointTxType, characterId?: stri
   return ordinary;
 }
 
+/** 웹 후원 창과 실제 차감은 유효기간과 구매처를 같은 기준으로 판정한다. */
+export async function donationBalance(userId: string, executor: Executor = db) {
+  const [row] = await executor
+    .select({ value: sql<number>`coalesce(sum(${pointLots.remaining}), 0)::int` })
+    .from(pointLots)
+    .where(and(eq(pointLots.userId, userId), gt(pointLots.remaining, 0), liveLot(new Date()), webPaid));
+  return row.value;
+}
+
 /** spendPoints·spendableBalance가 쓸 수 있는 묶음 종류 */
 function lotFilter(opts: { bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: boolean; onlyKind?: LotKind }) {
   if (opts.onlyKind) return eq(pointLots.kind, opts.onlyKind);
@@ -248,7 +283,7 @@ function lotFilter(opts: { bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: b
  * 잔액이 충분할 때만 원자적으로 차감한다. 부족하면 InsufficientPointsError (balance는 지금 쓸 수 있는 양).
  * bonusOnly: 비상업 캐릭터처럼 보너스 드립만 쓸 수 있는 경우(개발용 드립 포함).
  * paidOnly: AI 이미지처럼 충전한(유료) 드립만 쓸 수 있는 경우(개발용 드립 포함).
- * cashOnly: 후원처럼 충전한 드립만 쓸 수 있는 경우(개발용 드립도 안 됨).
+ * cashOnly: 충전한 유료분만 쓴다. 후원은 옵션과 관계없이 웹 유료분만 허용한다.
  * onlyKind: 운영자 회수처럼 한 종류의 묶음에서만 뺄 때.
  * upTo: 모자라면 오류 대신 쓸 수 있는 만큼만 차감한다 (답변 뒤 추가 차감처럼 이미 준 것의 값을 받을 때).
  */
@@ -284,7 +319,7 @@ export async function spendPoints(
           eq(pointLots.userId, userId),
           gt(pointLots.remaining, 0),
           liveLot(now),
-          lotFilter(opts),
+          type === "donation" ? webPaid : lotFilter(opts),
           eventCreditFilter(userId, type, opts.characterId, opts.sceneImage),
         ),
       )
@@ -398,9 +433,10 @@ export async function refundPoints(
       await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
       const lotIds = lots.map((l) => l.id);
       const sources = await tx
-        .select({ id: pointLots.id, kind: pointLots.kind, source: pointLots.source, expiresAt: pointLots.expiresAt, rewardOrderId: pointLots.rewardOrderId, order: orders })
+        .select({ ...getTableColumns(pointLots), order: orders, snapshot: storeOrders })
         .from(pointLots)
         .leftJoin(orders, eq(orders.id, sql`coalesce(${pointLots.orderId}, ${pointLots.rewardOrderId})`))
+        .leftJoin(storeOrders, eq(storeOrders.orderId, pointLots.orderId))
         .where(and(inArray(pointLots.id, lotIds), eq(pointLots.userId, userId)));
       if (opts.chatSource && (sources.length !== lots.length || lots.some(l => !sources.some(s => s.id === l.id && s.kind === l.kind)))) {
         throw new Error("대화 차감 묶음을 찾을 수 없거나 종류가 바뀌었습니다.");
@@ -432,8 +468,7 @@ export async function refundPoints(
         // 결과 확인 중이면 그 환불 요청에 묶어 두고, 환불이 거절되면 보류 해제 때 함께 돌려준다.
         const reclaimed = !!order && (order.status === "canceled" || (!source.rewardOrderId && order.refundedAmount > 0 && kind === "bonus"));
         const held = !!order && !!request && (request.previousAmount + request.amount === order.amount || kind === "bonus");
-        const store = isStoreSource(source.source);
-        if (store && !order) throw Error("스토어 원주문을 찾을 수 없습니다.");
+        const store = confirmStoreLot(source, order, source.snapshot);
         const gap = store ? (await revokedState(tx, lot.id)).gap : 0;
         const offset = store ? Math.min(lot.take, gap) : reclaimed || held ? lot.take : 0;
         const restore = lot.take - offset;

@@ -7,17 +7,16 @@ import { z } from "zod";
 import { checkBadges } from "@/lib/badges";
 import { DONATION_MAX, DONATION_MESSAGE_MAX, DONATION_MIN, POINT_NAME } from "@/lib/config";
 import { isSuspended } from "@/lib/moderation";
-import { getWallet, InsufficientPointsError } from "@/lib/points";
+import { donationBalance, InsufficientPointsError } from "@/lib/points";
 import { donateOnce, DonationError } from "@/lib/store/donations";
 import { getCurrentUser } from "@/lib/session";
 import { fail, ok, type ActionResult } from "./result";
 
-/** 후원 다이얼로그를 열 때 쓰는 유료 드립 잔액 */
+/** 후원에 쓸 수 있는 웹 유료 잔액 */
 export async function donationWallet(): Promise<ActionResult<{ paid: number }>> {
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
-  const wallet = await getWallet(current.id);
-  return ok({ paid: wallet.paid });
+  return ok({ paid: await donationBalance(current.id) });
 }
 
 const donateSchema = z.object({
@@ -53,10 +52,10 @@ export async function donate(input: z.input<typeof donateSchema>): Promise<Actio
     });
     if (!result.duplicate) after(async () => { await checkBadges(current.id, "donation"); });
     refresh();
-    return ok({ balance: result.balance, paid: (await getWallet(current.id)).paid });
+    return ok({ balance: result.balance, paid: await donationBalance(current.id) });
   } catch (err) {
     if (err instanceof InsufficientPointsError) {
-      return fail(`충전한 ${POINT_NAME}이 부족해요 (보유 ${err.balance.toLocaleString()}${POINT_NAME}). 보너스 ${POINT_NAME}으로는 후원할 수 없어요`);
+      return fail(`후원 가능한 ${POINT_NAME}이 부족해요 (보유 ${err.balance.toLocaleString()}${POINT_NAME}). 앱 충전분과 보너스는 사용할 수 없어요`);
     }
     if (err instanceof DonationError) return fail(err.message === "key_conflict" ? "후원 내용을 다시 확인해 주세요" : err.message);
     // COMMIT 응답이 사라졌을 수 있다. 같은 명령 키로 기존 결과를 재조회한다.

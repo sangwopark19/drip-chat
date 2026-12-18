@@ -1,8 +1,8 @@
 import "server-only";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { storeOrders } from "@/db/mobile-commerce";
-import { pointLots, pointTransactions, user, userPasses } from "@/db/schema";
-import { grantPoints, type Executor } from "@/lib/points";
+import { orders, pointLots, pointTransactions, user, userPasses } from "@/db/schema";
+import { confirmStoreLot, grantPoints, type Executor } from "@/lib/points";
 import { settleRefundPass } from "@/lib/refund-entitlements";
 import { perpetualAdjustment, recordLots, refundTarget, revokedState, type LotMovement } from "./ledger";
 
@@ -29,26 +29,20 @@ export async function grantCrowns(tx: Executor, uid: string, order: Snapshot) {
 /** 스토어가 확정한 누적액으로 원주문 묶음만 조정한다. 지갑과 주문 잠금 뒤에 부른다. */
 export async function adjustCrowns(tx: Executor, uid: string, order: Snapshot, refunded: number) {
   const lots = await tx
-    .select()
+    .select({ lot: pointLots, purchase: orders })
     .from(pointLots)
-    .where(and(eq(pointLots.userId, uid), eq(pointLots.orderId, order.orderId)))
+    .innerJoin(orders, eq(orders.id, pointLots.orderId))
+    .where(eq(pointLots.orderId, order.orderId))
     .orderBy(asc(pointLots.id))
     .for("update");
-  if (lots.length !== (order.bonus ? 2 : 1) || !lots.some((l) => l.kind === "paid")) throw Error("store_lots");
+  if (lots.length !== (order.bonus ? 2 : 1) || lots.filter(({ lot }) => lot.kind === "paid").length !== 1)
+    throw Error("store_lots");
   const movements: LotMovement[] = [];
   let amount = 0;
   let bonusAmount = 0;
   let unitsDelta = 0;
-  for (const lot of lots) {
-    if (
-      (lot.kind !== "paid" && lot.kind !== "bonus") ||
-      lot.source !== "store:" + order.store ||
-      lot.amount !== order[lot.kind] ||
-      lot.expiresAt ||
-      lot.expiredRemaining ||
-      lot.lapsedAt
-    )
-      throw Error("store_lots");
+  for (const { lot, purchase } of lots) {
+    if (lot.userId !== uid || !confirmStoreLot(lot, purchase, order)) throw Error("store_lots");
     const { revoked, gap } = await revokedState(tx, lot.id);
     const target = lot.kind === "paid" ? refundTarget(lot.amount, refunded, order.won) : refunded ? lot.amount : 0;
     const delta = perpetualAdjustment(lot.remaining, revoked, gap, target);

@@ -73,6 +73,38 @@ export const profile = z.object({
   rev: z.int(),
   canAct: z.boolean(),
 });
+// 앱은 독자 잔액과 주문·탈퇴에 필요한 항목만 교환한다. 웹 지갑을 통째로 전달하지 않는다.
+const count = z.int().nonnegative();
+const store = z.enum(["apple", "play"]);
+export const readerWallet = z.strictObject({
+  mock: z.boolean(),
+  paid: count,
+  bonus: count,
+  dev: count,
+  canOrder: z.boolean(),
+  memoryUntil: z.iso.datetime().nullable(),
+  bindings: z.array(z.string()),
+  history: z.array(z.strictObject({
+    orderId: z.string(), paid: count, won: count, refunded: count, store,
+    createdAt: z.iso.datetime(), status: z.string(),
+  })),
+  unfinished: z.array(z.strictObject({
+    orderId: z.string(), sku: z.string(), won: count, binding: z.string(),
+    state: z.string().nullable(), finish: z.string().nullable(),
+  })),
+});
+export const withdrawalInfo = z.strictObject({
+  paid: count,
+  bonus: count,
+  dev: count,
+  expired: count,
+  requestedAt: z.iso.datetime().nullable(),
+  deadline: z.iso.datetime(),
+  contactEmail: z.string(),
+  passes: z.array(z.strictObject({ kind: z.string(), startsAt: z.iso.datetime(), expiresAt: z.iso.datetime() })),
+  orders: z.array(z.strictObject({ orderId: z.string(), state: z.string(), refundHelp: store.or(z.literal("support")) })),
+});
+
 const base = { ...meta, id: z.string().min(1).max(64), epoch: z.int(), nonce: z.string().min(16).max(128) };
 const { id, epoch, nonce, v } = base;
 const bridge = z.discriminatedUnion("type", [
@@ -86,7 +118,7 @@ const bridge = z.discriminatedUnion("type", [
     nonce,
     v,
     type: z.literal("LOGIN"),
-    payload: z.strictObject({ intent: z.string().max(512).optional() }),
+    payload: z.strictObject({ intent: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional() }),
   }),
 ]);
 export function bridgeReceiver(origin: string, expectedNonce: string, expectedEpoch: number) {

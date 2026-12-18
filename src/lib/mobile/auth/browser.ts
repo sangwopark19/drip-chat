@@ -43,7 +43,8 @@ export const socialInput = z
     command: reauthCommand.optional(),
   })
   .refine((x) => [x.consents, x.command, x.link].filter(Boolean).length <= 1);
-export const niceInput = z.strictObject({ ...challenge, purpose: z.enum(["app_age", "creator", "payout"]) });
+export const identityPurpose = z.enum(["app_age", "creator"]);
+export const niceInput = z.strictObject({ ...challenge, purpose: identityPurpose });
 type Social = z.output<typeof socialInput>;
 type Nice = z.output<typeof niceInput>;
 type Ticket = typeof tickets.$inferSelect;
@@ -234,7 +235,8 @@ export async function enterBrowser(db: Database, key: string) {
   if (row.purpose === "identity" && row.userId) {
     const nice = activeIdentityProvider();
     if (nice?.id !== "nice") return null;
-    const input = niceInput.parse(row.payload.input);
+    const input = niceInput.safeParse(row.payload.input).data;
+    if (!input) return null;
     const requestId = randomBytes(15).toString("hex");
     await db.insert(checks).values({
       id: requestId,
@@ -249,7 +251,8 @@ export async function enterBrowser(db: Database, key: string) {
     location = started.form.action;
     data = { requestId, secret: started.secret };
   } else {
-    const input = socialInput.parse(row.payload.input);
+    const input = socialInput.safeParse(row.payload.input).data;
+    if (!input) return null;
     const [owner] =
       input.link && row.userId
         ? await db.select({ userId: user.id, email: user.email }).from(user).where(eq(user.id, row.userId))
@@ -306,7 +309,8 @@ export async function browserReturn(db: Database, request: Request, route: strin
     .where(byPhase(db, key, "return"));
   if (!row) return null;
   const data = await open(row);
-  const input = row.purpose === "identity" ? niceInput.parse(row.payload.input) : socialInput.parse(row.payload.input);
+  const input = (row.purpose === "identity" ? niceInput : socialInput).safeParse(row.payload.input).data;
+  if (!input) return null;
   const url = new URL(request.url);
   if (url.search.length > 8192) return null;
   const params = url.searchParams;
@@ -377,8 +381,8 @@ export async function takeRemote(db: Database, p: Principal, input: Exchange, pu
       )
       .for("update");
     if (!row || row.userId !== p.userId || row.payload.flowHash !== digest(input.flow)) return null;
-    const sent = purpose === "login" ? socialInput.parse(row.payload.input) : niceInput.parse(row.payload.input);
-    if (sent.state !== input.state || !allowed(p, sent)) return null;
+    const sent = (purpose === "login" ? socialInput : niceInput).safeParse(row.payload.input).data;
+    if (!sent || sent.state !== input.state || !allowed(p, sent)) return null;
     const data = await open(row);
     if (purpose === "identity") {
       const [claimed] = await tx
