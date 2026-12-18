@@ -16,9 +16,20 @@ export function isChristmasAd(query: Record<string, string | string[] | undefine
   );
 }
 
+/** 작품 상세로 바로 연결하는 유료 광고. 매체별로 공개한 캠페인 이름만 등록한다. */
+const WORK_ADS: Record<string, readonly string[]> = {
+  youtube: ["chae_xmas26_shorts"],
+  postype: ["chae_xmas26_pop_a", "chae_xmas26_pop_b", "chae_xmas26_feed", "chae_xmas26_video"],
+};
+
+export function isWorkAd(utm: Record<string, string | string[] | undefined>) {
+  return utm.utm_medium === "paid_social" && typeof utm.utm_source === "string" && typeof utm.utm_campaign === "string"
+    && Object.hasOwn(WORK_ADS, utm.utm_source) && WORK_ADS[utm.utm_source].includes(utm.utm_campaign);
+}
+
 /** 전환 주소에는 공개 캠페인과 등록된 소재만 넣는다. 원본 검색어·클릭 ID는 옮기지 않는다. */
 export function browserCampaign(utm?: Record<string, string>) {
-  if (!utm || !isChristmasAd(utm)) return;
+  if (!utm || !(isChristmasAd(utm) || isWorkAd(utm))) return;
   const { utm_source, utm_medium, utm_campaign, utm_content } = utm;
   const result: Record<string, string> = { utm_source, utm_medium, utm_campaign };
   if (utm_source === "tiktok") {

@@ -6,7 +6,7 @@ import { openingLine } from "@/lib/home-quote";
 import { publicScenario } from "@/lib/opening-scene";
 import { publicAssetText } from "@/lib/intro-design";
 import { characterAccess, getCharacter } from "@/lib/queries/characters";
-import { publicOfficialId } from "./auth-entry";
+import { publicWorkId } from "./auth-entry";
 import { nextTarget } from "./next-target";
 
 /** 로그인·가입 화면에 '이 캐릭터와 이어서 대화한다'로 보여 줄 정보 */
@@ -17,7 +17,7 @@ export type AuthCharacter = {
   quote: string | null;
   pairing: string;
   isOfficial: boolean;
-  publicOfficialId?: string;
+  publicWorkId?: string;
   publicScene?: number;
   resumedChatPath?: string;
   resumedDetailPath?: string;
@@ -43,9 +43,9 @@ export async function authCharacter(next: string, scene?: string | string[]): Pr
 
   const scenarios = character.scenarios.map(s => publicScenario(s, character.images));
   // Chrome에서 같은 공개 장면을 열 때도 현재 노출 조건을 다시 검사하고 이 브라우저용 대화 시작 표를 만든다.
-  const officialId = publicOfficialId(character);
+  const workId = publicWorkId(character);
   const index = typeof scene === "string" && /^(0|[1-9]\d{0,4})$/.test(scene) ? Number(scene) : -1;
-  const resume = officialId && next === `/character/${officialId}` ? scenarios[index] : undefined;
+  const resume = workId && next === `/character/${workId}` ? scenarios[index] : undefined;
   const resumedChatPath = resume?.id && resume.id.length <= 200
     ? await chatReturnPath({ characterId, scenarioId: resume.id, scenarioIndex: index })
     : undefined;
@@ -65,8 +65,8 @@ export async function authCharacter(next: string, scene?: string | string[]): Pr
     }),
     pairing: character.pairing,
     isOfficial: character.isOfficial,
-    publicOfficialId: officialId,
-    publicScene: chat && officialId && picked ? scenarios.indexOf(picked) : undefined,
+    publicWorkId: workId,
+    publicScene: chat && workId && picked ? scenarios.indexOf(picked) : undefined,
     resumedChatPath,
     resumedDetailPath: resumedChatPath && resume ? `/character/${character.id}?scene=${encodeURIComponent(resume.id)}` : undefined,
     creatorName: character.creator.name,

@@ -148,7 +148,7 @@ test("앱에서 옮긴 공개 작품은 새 브라우저에서 노출 조건과 
   assert.ok(ad);
   const source = await authCharacter(ad.next);
   assert.ok(source);
-  const link = new URL(browserEntryPath("signup", ad.next, source.publicOfficialId, source.publicScene), "https://areun.ai");
+  const link = new URL(browserEntryPath("signup", ad.next, source.publicWorkId, source.publicScene), "https://areun.ai");
   assert.ok(!link.href.includes("ticket"));
   const next = safeNext(link.searchParams.get("next"));
   const scene = link.searchParams.get("scene")!;
@@ -163,12 +163,16 @@ test("앱에서 옮긴 공개 작품은 새 브라우저에서 노출 조건과 
   }
   for (const patch of [
     { visibility: "link" }, { visibility: "private" }, { status: "deleted" }, { isAdult: true },
-    { moderation: "hidden" }, { isOfficial: false }, { reviewStatus: "pending" }, { scenarios: [] },
+    { moderation: "hidden" }, { reviewStatus: "pending" }, { scenarios: [] },
   ]) {
     await db.update(characters).set({ visibility: "public", status: "published", isAdult: false, moderation: "ok",
       isOfficial: true, reviewStatus: "approved", ...patch });
     assert.equal((await authCharacter(next, scene))?.resumedChatPath, undefined);
   }
+  // 전체 공개된 제작자 작품도 같은 조건을 통과하면 이어 준다.
+  await db.update(characters).set({ visibility: "public", status: "published", isAdult: false, moderation: "ok",
+    isOfficial: false, reviewStatus: "approved", scenarios: scenes });
+  assert.ok((await authCharacter(next, scene))?.resumedChatPath);
 });
 
 test("두 번째 설정과 목록 표지가 가입과 외부 브라우저에서 유지되고, 제거된 장면을 첫 장면으로 바꾸지 않는다", async () => {
@@ -178,7 +182,7 @@ test("두 번째 설정과 목록 표지가 가입과 외부 브라우저에서 
   const source = await authCharacter(next);
   assert.equal(source?.imageUrl, visible);
   assert.equal(source?.scenarioTitle, scenes[1].title);
-  const link = new URL(browserEntryPath("login", next, source?.publicOfficialId, source?.publicScene), "https://areun.ai");
+  const link = new URL(browserEntryPath("login", next, source?.publicWorkId, source?.publicScene), "https://areun.ai");
   assert.equal(link.searchParams.get("scene"), "1");
   assert.ok(!link.href.includes("ticket"));
   const external = await authCharacter(safeNext(link.searchParams.get("next")), link.searchParams.get("scene")!);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { getSocialProviderAvailability } from "@/lib/social-auth-shared";
-import { authBrowser, browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, embeddedPlatform, isInAppBrowser, prepareBrowserMenu, publicOfficialId } from "./auth-entry";
+import { authBrowser, browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, embeddedPlatform, isInAppBrowser, prepareBrowserMenu, publicWorkId } from "./auth-entry";
 import { authErrorMessage, socialErrorCode } from "./auth-error";
 import { safeNext, withNext } from "./safe-next";
 
@@ -53,6 +53,13 @@ test("외부 인증 링크와 Chrome 대체 주소는 공급자와 공개 소재
     assert.equal(browserEntryUrl(path, url.origin, provider, {
       utm_source: "tiktok", utm_medium: "paid_social", utm_campaign: "xmas26_carousel", utm_content: "unknown",
     }).searchParams.get("utm_content"), "browser_switch");
+    const work = { utm_source: "postype", utm_medium: "paid_social", utm_campaign: "chae_xmas26_pop_b", utm_content: "wish_question", utm_term: "private" };
+    assert.deepEqual(Object.fromEntries(browserEntryUrl(path, url.origin, provider, work).searchParams), {
+      open: provider, utm_source: "postype", utm_medium: "paid_social", utm_campaign: "chae_xmas26_pop_b", utm_content: "browser_switch",
+    });
+    for (const other of [{ ...work, utm_source: "youtube" }, { ...work, utm_campaign: "unknown" }, { ...work, utm_medium: "social" }]) {
+      assert.equal(browserEntryUrl(path, url.origin, provider, other).search, "?open=" + provider);
+    }
   }
 });
 
@@ -108,16 +115,16 @@ test("OAuth 오류 화면에는 등록한 코드 외의 상세 메시지·링크
   assert.equal(socialErrorCode("user@example.test?token=private"), "SOCIAL_SIGNUP_RETRY");
 });
 
-test("외부 브라우저에는 서버에서 확인한 전체 이용가 공개 공식 작품의 상세 주소만 이어 준다", () => {
+test("외부 브라우저에는 서버에서 확인한 전체 이용가 공개 작품의 상세 주소만 이어 준다", () => {
   const id = "0b2d91b2-754e-4b88-a5d5-daf75629fc0e";
-  const character = { id, isOfficial: true, isAdult: false, visibility: "public", moderation: "ok" } as const;
+  const character = { id, isAdult: false, visibility: "public", moderation: "ok" } as const;
   const ticket = "/chat/start?ticket=private&name=reader#secret";
-  assert.equal(browserEntryPath("signup", ticket, publicOfficialId(character)), "/signup?next=%2Fcharacter%2F" + id);
-  assert.equal(browserEntryPath("login", "/character/" + id + "?private=1", publicOfficialId(character)), "/login?next=%2Fcharacter%2F" + id);
+  assert.equal(browserEntryPath("signup", ticket, publicWorkId(character)), "/signup?next=%2Fcharacter%2F" + id);
+  assert.equal(browserEntryPath("login", "/character/" + id + "?private=1", publicWorkId(character)), "/login?next=%2Fcharacter%2F" + id);
   assert.equal(browserEntryPath("signup", "/character/" + id), "/signup");
   assert.equal(browserEntryPath("login", ticket, id + "?secret=true"), "/login");
-  for (const overrides of [{ isOfficial: false }, { isAdult: true }, { visibility: "link" }, { visibility: "private" }, { moderation: "hidden" }] as const) {
-    assert.equal(browserEntryPath("signup", ticket, publicOfficialId({ ...character, ...overrides })), "/signup");
+  for (const overrides of [{ isAdult: true }, { visibility: "link" }, { visibility: "private" }, { moderation: "hidden" }] as const) {
+    assert.equal(browserEntryPath("signup", ticket, publicWorkId({ ...character, ...overrides })), "/signup");
   }
 });
 
