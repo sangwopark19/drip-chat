@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { bannerHasText, bannerTitleIssue } from "./banner-text";
+import { bannerHasText, bannerTitleIssue, isRetiredBanner } from "./banner-text";
+
+describe("홈에서 내린 배너", () => {
+  it("기존 진입 팝업과 가입 보상 배너만 제외한다", () => {
+    assert.equal(isRetiredBanner({ type: "popup", imageUrl: null }), true);
+    assert.equal(isRetiredBanner({ type: "popup", imageUrl: "/seed/banners/attendance.webp" }), true);
+    assert.equal(isRetiredBanner({ type: "hero", imageUrl: "/seed/banners/welcome.webp" }), true);
+    assert.equal(isRetiredBanner({ type: "hero", imageUrl: "/seed/banners/posters/christmas-gift.webp" }), false);
+    assert.equal(isRetiredBanner({ type: "strip", imageUrl: null }), false);
+  });
+});
 
 describe("bannerHasText", () => {
   it("모든 글자 칸이 비면 그림만 보여 준다", () => {
@@ -42,7 +52,7 @@ describe("bannerHasText", () => {
 describe("bannerTitleIssue", () => {
   const img = "https://example.com/a.jpg";
   it("제목이 있으면 종류와 상관없이 통과", () => {
-    for (const type of ["hero", "strip", "popup"])
+    for (const type of ["hero", "strip"])
       assert.equal(
         bannerTitleIssue({ type, title: "제목", imageUrl: null }),
         null,
@@ -60,13 +70,9 @@ describe("bannerTitleIssue", () => {
       /그림/,
     );
   });
-  it("띠 배너와 진입 팝업은 제목이 있어야 한다", () => {
+  it("띠 배너는 제목이 있어야 한다", () => {
     assert.equal(
       bannerTitleIssue({ type: "strip", title: "", imageUrl: img }),
-      "제목을 입력하세요",
-    );
-    assert.equal(
-      bannerTitleIssue({ type: "popup", title: "", imageUrl: img }),
       "제목을 입력하세요",
     );
   });

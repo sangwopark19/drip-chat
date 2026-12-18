@@ -10,6 +10,7 @@ import {
   pairingsFor,
   personaGenderFor,
   resolvePairingFilter,
+  shouldAskPairing,
 } from "@/lib/pairing";
 
 describe("카테고리·해시태그로 관계 장르 계산", () => {
@@ -41,6 +42,18 @@ describe("카테고리·해시태그로 관계 장르 계산", () => {
 });
 
 describe("관계 장르 필터", () => {
+  it("처음에만 취향을 묻고, 둘 다(전체)와 기존 GL 선택도 기억한다", () => {
+    assert.equal(shouldAskPairing(undefined, undefined), true);
+    assert.equal(shouldAskPairing(undefined, "all"), true);
+    assert.equal(shouldAskPairing("invalid", "all"), true);
+    for (const value of ["bl", "hl", "gl", "all"]) {
+      assert.equal(shouldAskPairing(value, undefined), false);
+    }
+    for (const preferred of ["bl", "hl", "gl"]) {
+      assert.equal(shouldAskPairing(undefined, preferred), false);
+    }
+  });
+
   it("BL·HL 필터는 BL·HL 모두 캐릭터를 함께 보여 주고, 전체는 거르지 않는다", () => {
     assert.deepEqual(pairingsFor("bl"), ["bl", "both"]);
     assert.deepEqual(pairingsFor("hl"), ["hl", "both"]);

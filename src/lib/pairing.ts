@@ -68,13 +68,22 @@ export function pairingFromTaxonomy(categoryId: string | null | undefined, tags:
   return "none";
 }
 
+function isPairingFilter(value: string | null | undefined): value is PairingFilter {
+  return PAIRING_FILTERS.some((filter) => filter === value);
+}
+
 export function pairingFilterOf(value: string | null | undefined): PairingFilter {
-  return (PAIRING_FILTERS as readonly string[]).includes(value ?? "") ? (value as PairingFilter) : "all";
+  return isPairingFilter(value) ? value : "all";
 }
 
 /** 홈·랜덤의 추천 관계 장르: 쿠키에 고른 값이 있으면 그것, 없으면 계정 설정 */
 export function resolvePairingFilter(cookieValue: string | undefined, preferred: string | undefined): PairingFilter {
-  return (PAIRING_FILTERS as readonly string[]).includes(cookieValue ?? "") ? (cookieValue as PairingFilter) : pairingFilterOf(preferred);
+  return isPairingFilter(cookieValue) ? cookieValue : pairingFilterOf(preferred);
+}
+
+/** 쿠키의 '전체'는 직접 선택한 값이다. 쿠키가 없어도 계정에 특정 장르를 설정했다면 다시 묻지 않는다. */
+export function shouldAskPairing(cookieValue: string | undefined, preferred: string | undefined): boolean {
+  return !isPairingFilter(cookieValue) && pairingFilterOf(preferred) === "all";
 }
 
 /** 이 필터에 보일 캐릭터 관계 장르. all이면 거르지 않는다(null) */
