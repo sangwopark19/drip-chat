@@ -90,7 +90,7 @@ export async function mobileRequest(request: Request, background: Background) {
       if (p?.userId && config.realm === "prod" && inReview() !== isReviewAccount(p.userId)) return unavailable();
       if (p) {
         const flags = await controls(p.platform);
-        if (versionGate(p.build, flags.minBuild, flags.availableBuild, path)) return response(426, "upgrade_required");
+        if (versionGate(Number(request.headers.get("x-app-build")), flags.minBuild, flags.availableBuild, path)) return response(426, "upgrade_required");
         if (
           (!flags.turns && method === "POST" && path.endsWith("/turns")) ||
           (!flags.store && path === "/orders" && method === "POST")

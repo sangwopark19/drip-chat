@@ -61,6 +61,19 @@ async function upgrade(observer: Client) {
     insert into characters(creator_id,name,status) values ('c','책방','published');
     insert into chat_rooms(user_id,character_id,memory_book) select 'a', id, '기억' from characters where creator_id='c';
     insert into messages(id,room_id,role,content) select 'legacy', id, 'assistant', '예전 대화' from chat_rooms where user_id='a';
+    -- 0041에서 승인된 선차감은 0044의 lot_entries에 보류 행이 없다.
+    update "user" set points=940 where id='a';
+    update point_lots set remaining=940 where user_id='a';
+    insert into chat_generations(id,room_id,message_id,kind,charge_id,created_at)
+      select 'legacy-pending', id, 'legacy-answer', 'submit', gen_random_uuid(), now()-interval '331 seconds'
+      from chat_rooms where user_id='a';
+    insert into point_transactions(id,user_id,type,amount,balance_after,character_id,chat_charge_id,chat_charged_at,created_at)
+      select g.charge_id, 'a', 'chat', -60, 940, r.character_id, g.charge_id, g.created_at, g.created_at
+      from chat_generations g join chat_rooms r on g.room_id=r.id where g.id='legacy-pending';
+    insert into chat_charge_reservations(transaction_id,spent)
+      select g.charge_id, jsonb_build_object('balance',940,'paid',60,'bonus',0,
+        'lots',jsonb_build_array(jsonb_build_object('id',l.id,'kind',l.kind,'take',60)))
+      from chat_generations g cross join point_lots l where g.id='legacy-pending' and l.user_id='a';
   `);
   const read = async () =>
     (
@@ -250,6 +263,18 @@ test("모바일 호환 이행과 두 연결의 경합 · Docker Postgres 17", { 
   assert.ok(address && typeof address === "object");
   process.env.DATABASE_URL = `postgresql://postgres:${password}@127.0.0.1:${address.port}/mobile_test?sslmode=disable`;
   process.env.DATABASE_POOL_MAX = "2";
+
+  await t.test("V09 · 0041 미결 예약 실패 복구는 지갑만 한 번 돌려주고 새 원장에 음수 보류를 만들지 않는다", async () => {
+    assert.equal(await recoverChatCharges({ userId: "a" }), 1);
+    assert.equal(await recoverChatCharges({ userId: "a" }), 0);
+    const { rows } = await direct.query(`select g.refunded,
+      (select points from "user" where id='a') as wallet,
+      (select remaining from point_lots where user_id='a') as remaining,
+      (select sum(amount)::int from point_transactions where chat_charge_id=g.charge_id) as net,
+      (select count(*)::int from lot_entries where charge=g.charge_id) as entries
+      from chat_generations g where g.id='legacy-pending'`);
+    assert.deepEqual(rows, [{ refunded: true, wallet: 1000, remaining: 1000, net: 0, entries: 0 }]);
+  });
 
   let balance = 1000;
   for (const saveFirst of [true, false]) {

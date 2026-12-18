@@ -33,7 +33,7 @@ export default function AdminReportsPage(props: PageProps<"/admin/reports">) {
     <>
       <AdminHeader
         title="신고"
-        description="답변 신고는 담당자가 제출한 대화만 확인해요. 기존 신고는 같은 대상끼리 묶어서 처리해요."
+        description="담당자는 신고자가 제출한 대화 또는 장면 사본만 확인해요. 기존 신고는 같은 대상끼리 묶어서 처리해요."
       />
       <Suspense fallback={<AdminSkeleton rows={2} />}>
         <ReportList searchParams={props.searchParams} />
@@ -50,9 +50,10 @@ async function ReportList({ searchParams }: { searchParams: PageProps<"/admin/re
   const page = parsePage(sp.page);
   const [{ items, hasNext }, counts, cases] = await Promise.all([
     adminReportGroups({ status, type, page }), adminPendingCounts(),
-    page === 1 && status === "open" && (type === "all" || type === "message") ? openCases(db, admin.id) : [],
+    page === 1 && status === "open" && (type === "all" || type === "message" || type === "image") ? openCases(db, admin.id) : [],
   ]);
 
+  const visibleCases = cases.filter(row => type === "all" || (row.image ? type === "image" : type === "message"));
   const href = (patch: { status?: ReportStatus; type?: (typeof TYPE_FILTERS)[number]; page?: number }) => {
     const s = patch.status ?? status;
     const t = patch.type ?? type;
@@ -83,10 +84,10 @@ async function ReportList({ searchParams }: { searchParams: PageProps<"/admin/re
           <button className="rounded-xl border px-4 py-2 text-sm">미종결 사본 최대 50건을 현재 키로 다시 암호화</button>
         </form>
       )}
-      {cases.map(row => (
+      {visibleCases.map(row => (
         <article key={row.id} className="grid gap-3 rounded-2xl border border-border/70 bg-card p-4 text-sm">
           <header className="flex flex-wrap items-center gap-2">
-            <Pill tone="primary">답변 신고</Pill>
+            <Pill tone="primary">{row.image ? "장면 이미지 신고" : "답변 신고"}</Pill>
             <strong>{reportReasonLabel(row.reason)}</strong>
             <span>{formatDateTime(row.createdAt)}</span>
           </header>
@@ -95,7 +96,7 @@ async function ReportList({ searchParams }: { searchParams: PageProps<"/admin/re
           ) : <MessageCase id={row.id} mine={row.assigned === admin.id} />}
         </article>
       ))}
-      {items.length === 0 && cases.length === 0 ? (
+      {items.length === 0 && visibleCases.length === 0 ? (
         <EmptyState>{status === "open" ? "처리할 신고가 없어요." : "해당하는 신고가 없어요."}</EmptyState>
       ) : (
         <div className="flex flex-col gap-4">

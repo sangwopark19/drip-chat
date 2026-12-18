@@ -575,3 +575,131 @@ test("기존 자료는 검토 대기에 한 번만 들어가고 미판정 방과
   assert.ok(await reviewWork(db, version.id, "approved"));
   assert.equal(await readRoom(db, "A", room.id), null);
 });
+
+test("이미지 신고는 본인 화면의 장면 한 장에 묶이고 원본 삭제 후에도 담당자만 보며 종결 시 파기한다", async (t) => {
+  const { reportInput, reviewMessageReport, manageCase, openCases } = await import("./reports");
+  const { mediaJobs, mediaPayloads, messageCases, evidenceAudit } = await import("@/db/schema");
+  const { sealMedia } = await import("./media-live");
+  const { MOBILE_POLICY } = await import("./works");
+  const { default: sharp } = await import("sharp");
+  const { createHash, randomBytes } = await import("node:crypto");
+  const original = process.env.MOBILE_MEDIA_KEYS;
+  process.env.MOBILE_MEDIA_KEYS = JSON.stringify({ active: "k", keys: { k: randomBytes(32).toString("hex") } });
+  process.env.BETTER_AUTH_SECRET ??= randomUUID();
+  t.after(() => {
+    if (original) process.env.MOBILE_MEDIA_KEYS = original;
+    else delete process.env.MOBILE_MEDIA_KEYS;
+  });
+  const { roomId, messageId, workId } = await seed();
+  await classifyRoom(db, roomId, false);
+  await approveMessage(db, roomId, messageId, "책갈피");
+  const room = await readRoom(db, "A", roomId);
+  assert.ok(room);
+  const ref = randomUUID();
+  const [job] = await db
+    .insert(mediaJobs)
+    .values({
+      roomId,
+      messageId,
+      userId: "A",
+      kind: "scene",
+      state: "done",
+      mediaRef: ref,
+      workVersion: room.versionId,
+      version: room.messages[0].version,
+      policy: MOBILE_POLICY,
+    })
+    .returning();
+  const bytes = await sharp({ create: { width: 320, height: 240, channels: 3, background: "#316593" } })
+    .webp()
+    .toBuffer();
+  await db.insert(mediaPayloads).values({ jobId: job.id, sealed: sealMedia(job, bytes) });
+  const target = { kind: "image" as const, id: ref, version: createHash("sha256").update(bytes).digest("hex") };
+  const input = { target, selectedIds: [], reason: "copyright" as const };
+  const app = { kind: "app" as const };
+  assert.equal(reportInput.safeParse({ ...input, selectedIds: [messageId] }).success, false);
+  assert.equal(await reviewMessageReport(db, "A", input, { kind: "web", canSeeAdult: true }), null);
+  assert.equal(await reviewMessageReport(db, "B", input, app), null);
+  assert.equal(
+    await reviewMessageReport(db, "A", { ...input, target: { ...target, version: "0".repeat(64) } }, app),
+    null,
+  );
+  const preview = await reviewMessageReport(db, "A", input, app);
+  assert.ok(preview && "previewProof" in preview);
+  assert.deepEqual(preview.items, []);
+  const send = { ...input, previewProof: preview.previewProof };
+  await setBlock(db, "A", "character", workId, true);
+  assert.equal(await reviewMessageReport(db, "A", send, app), null);
+  await setBlock(db, "A", "character", workId, false);
+  assert.equal(await reviewMessageReport(db, "A", { ...send, reason: "spam" }, app), null);
+  const first = await reviewMessageReport(db, "A", send, app);
+  assert.ok(first && "reportId" in first && !first.duplicated);
+  assert.deepEqual(await reviewMessageReport(db, "A", send, app), { ...first, duplicated: true });
+  const id = first.reportId;
+  assert.equal((await openCases(db, "B")).find((v) => v.id === id)?.image, true);
+  await db.delete(messages).where(eq(messages.id, messageId));
+  assert.equal(await reviewMessageReport(db, "A", send, app), null);
+  assert.equal(await db.$count(mediaPayloads, eq(mediaPayloads.jobId, job.id)), 0);
+  assert.equal(await manageCase(db, "B", id, "read"), null);
+  assert.equal(await manageCase(db, "B", id, "claim"), true);
+  assert.equal(await manageCase(db, "A", id, "read"), null);
+  const evidence = await manageCase(db, "B", id, "read");
+  assert.ok(evidence && evidence !== true);
+  assert.deepEqual(evidence.items, []);
+  assert.deepEqual(evidence.image, { format: "webp", bytes: bytes.toString("base64") });
+  assert.ok(!JSON.stringify(evidence).includes("책갈피"));
+  assert.equal(await manageCase(db, "B", id, "close"), true);
+  assert.equal((await db.select().from(messageCases).where(eq(messageCases.id, id)))[0].sealed, null);
+  assert.equal(await db.$count(evidenceAudit, eq(evidenceAudit.caseRef, id)), 3);
+});
+
+test("웹 복합 작품은 승인본에서 공개 소개만 수정하고 서식·장면·설정과 웹 수정 초안을 보호한다", async () => {
+  const { handleStudio } = await import("./studio");
+  const { saveVerifiedAge } = await import("@/lib/mobile/auth/consent");
+  const { characterDrafts, characterUpdates } = await import("@/db/schema");
+  await saveVerifiedAge(db, "C", 20);
+  await db.update(user).set({ creatorVerifiedAt: new Date() }).where(eq(user.id, "C"));
+  const principal = { userId: "C", install, realm: "dev" };
+  const [work] = await db
+    .insert(characters)
+    .values({
+      creatorId: "C",
+      status: "published",
+      name: "복합 작품",
+      systemPrompt: "절대 반환하지 않는 비공개 설정",
+      introDesign: { format: "html", source: "<p>서식 소개</p>" },
+      description: "서식 소개",
+      aiSummary: "요약",
+      scenarios: [scenario, { ...scenario, id: "other" }],
+      chatSettings: { prioritizeUserKeywords: true },
+    })
+    .returning();
+  const v = await submitWork(db, "C", work.id);
+  assert.ok(await reviewWork(db, v.id, "approved"));
+  const list = await handleStudio(new Request("https://example.invalid/studio"), "/studio", db, principal);
+  const item = (await list!.json()).data.webItems.find((r: { id: string }) => r.id === work.id);
+  assert.equal(item.description, null);
+  assert.doesNotMatch(JSON.stringify(item), /비공개 설정|서식 소개/);
+  const path = "/studio/copy/" + work.id;
+  const patch = async (extra = {}) => {
+    const req = new Request("https://example.invalid" + path, {
+      method: "PUT",
+      body: JSON.stringify({ version: item.version, rev: item.rev, tagline: "두 번째 만남", ...extra }),
+    });
+    return (await handleStudio(req, path, db, principal))!.status;
+  };
+  assert.equal(await patch({ description: "덮어쓰기" }), 400);
+  assert.equal(await patch({ scenarios: [] }), 400);
+  const [draft] = await db
+    .insert(characterDrafts)
+    .values({ userId: "C", characterId: work.id, data: { _revision: true } })
+    .returning();
+  assert.equal(await patch(), 409);
+  await db.delete(characterDrafts).where(eq(characterDrafts.id, draft.id));
+  assert.equal(await patch(), 200);
+  assert.equal(await patch(), 409);
+  const [after] = await db.select().from(characters).where(eq(characters.id, work.id));
+  assert.deepEqual(after, { ...work, tagline: "두 번째 만남", reviewStatus: "pending", updatedAt: after.updatedAt });
+  const [update] = await db.select().from(characterUpdates).where(eq(characterUpdates.characterId, work.id));
+  assert.deepEqual(update.fields, ["tagline"]);
+});

@@ -23,6 +23,12 @@ export async function recordLots(
   refs: { donation?: string; charge?: string } = {},
 ) {
   if (!rows.length) return;
+  if (kind === "refund" && refs.charge) {
+    // 0041의 예약은 지갑과 point_transactions에서만 복구한다. 없는 보류를 새 원장에서 빼지 않는다.
+    const [hold] = await tx.select({ id: lotEntries.id }).from(lotEntries)
+      .where(and(eq(lotEntries.charge, refs.charge), eq(lotEntries.kind, "hold"))).limit(1);
+    if (!hold) return;
+  }
   await tx.insert(lotEntries).values(
     rows.map((row, seq) => ({
       ...row,

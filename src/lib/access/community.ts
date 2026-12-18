@@ -20,10 +20,10 @@ const post = z.strictObject({
 });
 const report = z.strictObject({
   version: z.int().positive(),
-  kind: z.enum(["character","creator","comment","commenter","block"]),
+  kind: z.enum(["character", "creator", "comment", "commenter", "block"]),
   commentId: z.uuid().optional(),
   content: z.string().max(500).optional(),
-  reason: z.enum(REPORT_REASONS.map(r => r.value)).optional(),
+  reason: z.enum(REPORT_REASONS.map((r) => r.value)).optional(),
   detail: z.string().trim().max(500).optional(),
 });
 const unavailable = () => response(404, "unavailable");
@@ -115,15 +115,24 @@ export async function handleCommunity(
     if (!work || !(await readWork(tx, uid, workId))) return unavailable();
     if (safety) {
       const item = report.safeParse(body).data;
-      if (!item || !key.success || (item.kind !== "block" && (!item.reason || (item.reason === "other" && !item.detail)))) return invalid();
+      if (
+        !item ||
+        !key.success ||
+        (item.kind !== "block" && (!item.reason || (item.reason === "other" && !item.detail)))
+      )
+        return invalid();
       if (item.version !== work.version) return stale();
       let owner = work.creator;
       const isComment = ["comment", "commenter", "block"].includes(item.kind);
       if (isComment) {
         if (!item.commentId || !item.content) return invalid();
-        const [comment] = await tx.select().from(comments).where(and(eq(comments.characterId, workId),
-          eq(comments.id, item.commentId))).for("share");
-        if (!comment || !(await list(tx, workId, work.creator, uid)).some(row => row.id === comment.id)) return unavailable();
+        const [comment] = await tx
+          .select()
+          .from(comments)
+          .where(and(eq(comments.characterId, workId), eq(comments.id, item.commentId)))
+          .for("share");
+        if (!comment || !(await list(tx, workId, work.creator, uid)).some((row) => row.id === comment.id))
+          return unavailable();
         if (comment.content !== item.content) return stale();
         owner = comment.userId;
       } else if (item.commentId || item.content) return invalid();
@@ -135,9 +144,17 @@ export async function handleCommunity(
       if (!(await rateLimit("report:" + uid, 20, 3600, 1, tx))) return response(429, "rate_limited");
       const targetType = item.kind === "character" || item.kind === "comment" ? item.kind : "user";
       const targetId = targetType === "user" ? owner : targetType === "character" ? workId : item.commentId!;
-      const [created] = await tx.insert(reports).values({
-        reporterId: uid, targetType, targetId, reason: item.reason!, detail: item.detail ?? "",
-      }).onConflictDoNothing().returning({ id: reports.id });
+      const [created] = await tx
+        .insert(reports)
+        .values({
+          reporterId: uid,
+          targetType,
+          targetId,
+          reason: item.reason!,
+          detail: item.detail ?? "",
+        })
+        .onConflictDoNothing()
+        .returning({ id: reports.id });
       return response(200, { duplicated: !created });
     }
     const relation = and(eq(follows.followerId, uid), eq(follows.followingId, work.creator));
@@ -171,7 +188,14 @@ export async function handleCommunity(
       const following = canFollow && !!(await tx.$count(follows, relation));
       const latest = await readWork(tx, uid, workId);
       if (latest?.version !== work.version) return unavailable();
-      return response(200, { items, version: work.version, following, canFollow, canReport: uid !== work.creator, canComment: !gate });
+      return response(200, {
+        items,
+        version: work.version,
+        following,
+        canFollow,
+        canReport: uid !== work.creator,
+        canComment: !gate,
+      });
     }
     if (gate) return response(403, gate);
     if (!submitted?.success || !key.success) return invalid();

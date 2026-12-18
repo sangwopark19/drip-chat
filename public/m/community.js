@@ -78,34 +78,58 @@ window.openCommunity = async function openCommunity(dialog, api, workId) {
     if (!dialog.open) return;
     controls.replaceChildren();
     function report(kind, label, row) {
-      const pane = node("div"), reason = node("select"), detail = node("textarea");
+      const pane = node("div"),
+        reason = node("select"),
+        detail = node("textarea");
       reason.setAttribute("aria-label", "신고 사유");
-      for (const [value, text] of Object.entries({ minor_sexual: "미성년자 성적 묘사", sexual: "음란·선정적 내용",
-        violence: "폭력·자해 조장", hate: "혐오·차별·괴롭힘", copyright: "저작권·초상권 침해",
-        personal_info: "개인정보 노출", spam: "스팸·광고", other: "기타" })) {
+      for (const [value, text] of Object.entries({
+        minor_sexual: "미성년자 성적 묘사",
+        sexual: "음란·선정적 내용",
+        violence: "폭력·자해 조장",
+        hate: "혐오·차별·괴롭힘",
+        copyright: "저작권·초상권 침해",
+        personal_info: "개인정보 노출",
+        spam: "스팸·광고",
+        other: "기타",
+      })) {
         const option = node("option", text);
         option.value = value;
         reason.append(option);
       }
       detail.maxLength = 500;
       detail.placeholder = "설명 (기타 선택 시 필수)";
-      pane.append(node("h2", label + " 신고"), reason, detail,
+      pane.append(
+        node("h2", label + " 신고"),
+        reason,
+        detail,
         button("취소", () => pane.remove()),
-        button("신고 접수", () => run(async () => {
-          if (reason.value === "other" && !detail.value.trim()) {
-            status.textContent = "기타 사유를 적어 주세요.";
-            return;
-          }
-          const res = await api(root + "/reports", { kind, version: data.version,
-            commentId: row?.id, content: row?.content, reason: reason.value, detail: detail.value.trim() });
-          pane.remove();
-          status.textContent = res.duplicated ? "이미 접수한 신고예요." : "신고를 접수했어요.";
-        })));
-      controls.replaceChildren(...[...controls.children].filter(el => el.tagName === "BUTTON"), pane);
+        button("신고 접수", () =>
+          run(async () => {
+            if (reason.value === "other" && !detail.value.trim()) {
+              status.textContent = "기타 사유를 적어 주세요.";
+              return;
+            }
+            const res = await api(root + "/reports", {
+              kind,
+              version: data.version,
+              commentId: row?.id,
+              content: row?.content,
+              reason: reason.value,
+              detail: detail.value.trim(),
+            });
+            pane.remove();
+            status.textContent = res.duplicated ? "이미 접수한 신고예요." : "신고를 접수했어요.";
+          }),
+        ),
+      );
+      controls.replaceChildren(...[...controls.children].filter((el) => el.tagName === "BUTTON"), pane);
       reason.focus();
     }
-    if (data.canReport) controls.append(button("작품 신고", () => report("character", "작품")),
-      button("제작자 신고", () => report("creator", "제작자")));
+    if (data.canReport)
+      controls.append(
+        button("작품 신고", () => report("character", "작품")),
+        button("제작자 신고", () => report("creator", "제작자")),
+      );
     if (data.canFollow) {
       const toggle = node("button");
       let following = data.following;
@@ -134,7 +158,10 @@ window.openCommunity = async function openCommunity(dialog, api, workId) {
       const item = node("article");
       const author = row.mine ? "나" : row.creator ? "제작자" : "독자";
       item.append(
-        node("small", (row.parentId ? "↳ " : "") + author + " · " + new Date(row.createdAt).toLocaleDateString("ko-KR")),
+        node(
+          "small",
+          (row.parentId ? "↳ " : "") + author + " · " + new Date(row.createdAt).toLocaleDateString("ko-KR"),
+        ),
         node("p", row.content),
       );
       if (data.canComment && !row.parentId)
@@ -146,16 +173,24 @@ window.openCommunity = async function openCommunity(dialog, api, workId) {
             }
           }),
         );
-      if (!row.mine) item.append(
-        button("댓글 신고", () => report("comment", "댓글", row)),
-        button("사용자 신고", () => report("commenter", "사용자", row)),
-        button("사용자 차단", () => run(async () => {
-          await api(root + "/reports", { version: data.version, kind: "block", commentId: row.id, content: row.content });
-          reply();
-          await load();
-          status.textContent = "사용자를 차단했어요.";
-        })),
-      );
+      if (!row.mine)
+        item.append(
+          button("댓글 신고", () => report("comment", "댓글", row)),
+          button("사용자 신고", () => report("commenter", "사용자", row)),
+          button("사용자 차단", () =>
+            run(async () => {
+              await api(root + "/reports", {
+                version: data.version,
+                kind: "block",
+                commentId: row.id,
+                content: row.content,
+              });
+              reply();
+              await load();
+              status.textContent = "사용자를 차단했어요.";
+            }),
+          ),
+        );
       list.append(item);
     }
     if (!data.canComment) {

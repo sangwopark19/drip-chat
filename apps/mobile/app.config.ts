@@ -43,6 +43,7 @@ const config: ExpoConfig = {
   plugins: [
     "./plugins/shield",
     ...(release ? ["./plugins/distribution"] : []),
+    ["expo-dev-client", { addGeneratedScheme: !release }],
     "expo-router",
     ["expo-splash-screen", { image: "./assets/icon.png", imageWidth: 128, backgroundColor: "#ffffff" }],
     "expo-secure-store",

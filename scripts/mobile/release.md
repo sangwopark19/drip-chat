@@ -42,7 +42,7 @@ FASTLANE_SKIP_UPDATE_CHECK=true FASTLANE_OPT_OUT_USAGE=true FASTLANE_SKIP_DOCS=t
   bundle exec fastlane rehearse mode:dry-run os:ios sha:"$sha" profile:beta version:1.0.0
 ```
 
-`rehearse`는 동일한 로컬 실행기를 호출한다. 전송 작업은 등록하지 않았다. 실제 배포를 지원하려면 별도의 승인과 함께 선택한 SHA의 필수 CI 세 건, 서명과 만료, 콘솔 빌드 번호, 고정된 내부 그룹과 트랙, 실제 파일의 식별자 및 해시를 검증하고 복구 조회를 연결해야 한다.
+`rehearse`는 동일한 로컬 실행기를 호출한다. 직접 제출 경로와 독립적으로 동작한다.
 
 ## 개발용 앱 빌드
 
@@ -75,3 +75,13 @@ pnpm mobile:readiness "$review"
 - 베타는 격리된 시험 데이터, 목표 인원 10~20명, 모의 결제, 실제 구매창과 운영 변경이 없음을 확인한다. 출시 후보는 한국 판매, 등급·가격·동의문과 여섯 실기기 경로를 확인한다. 베타 파일의 재사용, 개별 또는 공통 중대 결함이 있으면 보류한다.
 - 같은 폴더에 V01~V25와 베타 V26 또는 출시 후보 V27의 검토 기록을 `V01.txt` 식으로 둔다. 파일마다 환경·빌드·기기·계약 버전, 합성 자료, 재현 방법과 판정을 담고 개인정보와 비밀값은 제외한다. `reports`에는 각 파일의 SHA-256 소문자 64자리를 적는다. 1 MiB 이하의 일반 파일만 읽는다.
 - 종료 코드 0은 입력과 해시가 일치한다는 뜻이다. 파일의 내용·진위, 서명과 콘솔 기록은 담당자가 확인한다. 누락·불일치 시 코드 1로 종료한다. 이 명령은 스토어에 접속하거나 제출·공개하지 않는다.
+
+## 직접 제출용 빌드
+
+`pnpm mobile:direct --sha <40자리 SHA> --platform android --build <번호> --inspect`는 별도 `.data/direct` 하위 폴더에 해당 커밋만 내보내 의존성 잠금과 Expo 설정을 확인하고 Release AAB를 만든다. `--platform ios --simulator`는 Release 시뮬레이터 빌드다. 개발용 네이티브 폴더는 재생성하지 않는다. 공식 [bundletool 1.18.3](https://github.com/google/bundletool/releases/tag/1.18.3)의 전체 JAR을 `BUNDLETOOL_JAR` 절대경로로 제공하면 지문과 manifest까지 검사한다.
+
+배포본은 두 모드 대신 `--sign`을 쓴다. 원격 main과 GitHub Actions 세 검사 성공을 확인한다. 번호는 콘솔과 보관 기록 중 최댓값보다 높게 정한다. Android는 `AREUN_GOOGLE_SERVICES`의 프로젝트·패키지와 `AREUN_UPLOAD_KEYSTORE`, `AREUN_UPLOAD_ALIAS`, `AREUN_UPLOAD_SHA256` 및 비밀 저장소에서만 읽은 `AREUN_STORE_PASS`가 필요하다. Google 설정 미제공 시 서명 검사까지만 가능하고 업로드를 거부한다. 업로드 키와 Play 배포 지문을 혼동하지 않는다. iOS는 멤버십 활성화, 정확한 팀의 Apple Distribution 인증서·프로파일, `MOBILE_APPLE_TEAM_ID`가 필요하다. IPA와 xcarchive의 dSYM 또는 AAB와 mapping을 함께 보존한다. 심사용 개인 계정이나 회사 업무 데이터를 복사하지 않는다.
+
+`apps/mobile`에서 `bundle exec fastlane upload_direct artifact:<artifact.json 절대경로>`를 별도로 호출한다. iOS는 `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH`, Android는 `PLAY_PUBLISHER_PATH`가 필요하다. Apple은 처리 완료만 기다리며 테스터에게 배포하지 않는다. Play는 production 초안에만 올리고 심사 보류 설정을 해제하는 자동 재시도를 금지한다. 첫 업로드는 Play Console의 프로덕션 초안에서 진행한다. 응답 유실 시 같은 번호의 업로드와 처리 상태를 콘솔에서 대조하기 전에는 잠금을 해제하지 않는다. Apple은 직접 출시를 선택한다. Play 첫 게시처럼 심사 승인 직후 공개 가능성이 있으면 공개 결정 전에는 심사로 보내지 않는다.
+
+`pnpm --silent mobile:readiness --template direct android` 또는 `ios`로 직접 제출 양식을 생성한다. V01~25는 같은 빌드의 날짜·환경·시험 방법·결과와 재현 파일을 연결한다. V26의 자체 베타와 V27의 실물 시험은 사용자 지시로 생략하고, V27의 실제 검증은 로그인·대화·결제·제작·신고·복구별로 `V27-login.txt` 등 별도 파일에 기록한다. 운영 의무 미확인, 심사 접수 전 처리 ID 부재, 실패·증거 누락은 보류한다. 검사는 업로드나 공개를 실행하지 않는다.

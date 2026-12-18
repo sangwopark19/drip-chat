@@ -188,13 +188,22 @@ test("팔로우 목표값을 웹과 공유하고 해제하면 선택한 제작�
 test("신고는 승인된 작품과 보이는 댓글에 묶이고 댓글 작성자를 ID 전달 없이 차단한다", async () => {
   const { reports } = await import("@/db/schema");
   const work = await seed();
-  const [row] = await db.insert(comments).values({ characterId: work, userId: "third", content: "공개 댓글" }).returning();
+  const [row] = await db
+    .insert(comments)
+    .values({ characterId: work, userId: "third", content: "공개 댓글" })
+    .returning();
   const path = "/works/" + work + "/reports";
   async function send(kind: string, content?: string) {
-    const result = await handleCommunity(new Request("https://example.invalid" + path, {
-      method: "POST", headers: { "idempotency-key": randomUUID() },
-      body: JSON.stringify({ version: 1, kind, reason: "spam", commentId: content ? row.id : undefined, content }),
-    }), path, db, { scope: "member", userId: "reader" });
+    const result = await handleCommunity(
+      new Request("https://example.invalid" + path, {
+        method: "POST",
+        headers: { "idempotency-key": randomUUID() },
+        body: JSON.stringify({ version: 1, kind, reason: "spam", commentId: content ? row.id : undefined, content }),
+      }),
+      path,
+      db,
+      { scope: "member", userId: "reader" },
+    );
     assert.ok(result);
     return result.status;
   }

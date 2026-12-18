@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,11 @@ import { manageMessageReport } from "./message-case-actions";
 
 export function MessageCase({ id, mine }: { id: string; mine: boolean }) {
   const [pending, run] = useTransition();
-  const [evidence, show] = useState<{ items: { id: string; text: string; role: string }[]; detail: string }>();
+  const [evidence, show] = useState<{
+    items: { id: string; text: string; role: string }[];
+    detail: string;
+    image?: { format: "png" | "webp"; bytes: string };
+  }>();
   function act(action: "claim" | "read" | "close") {
     run(async () => {
       const result = await manageMessageReport(id, action);
@@ -25,6 +30,16 @@ export function MessageCase({ id, mine }: { id: string; mine: boolean }) {
     );
   return evidence ? (
     <div className="grid gap-3">
+      {evidence.image && (
+        <Image
+          unoptimized
+          width={600}
+          height={600}
+          className="h-auto max-w-full rounded-xl"
+          alt="신고자가 제출한 장면 사본"
+          src={`data:image/${evidence.image.format};base64,${evidence.image.bytes}`}
+        />
+      )}
       {evidence.items.map((item, i) => (
         <div key={item.id} className="rounded-xl bg-muted p-3">
           <strong>{i === 0 ? "신고한 답변" : item.role === "user" ? "선택한 사용자 메시지" : "선택한 AI 답변"}</strong>

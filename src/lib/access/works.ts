@@ -77,6 +77,12 @@ async function currentSource(db: Executor, workId: string, creatorId?: string) {
   return { source, approved: c.reviewStatus === "approved", digest: digest(JSON.stringify(source)) };
 }
 
+/** 웹 제작 화면과 같은 잠금 순서에서 현재 세계관과 원본을 승인된 판에 대조한다. */
+export async function lockApprovedSource(db: Executor, workId: string, owner: string, expected: string) {
+  const current = await currentSource(db, workId, owner);
+  return !!current?.approved && current.digest === expected;
+}
+
 async function releaseVersions(db: Executor, workId: string, pending: boolean) {
   const stale = await db
     .update(workVersions)

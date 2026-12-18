@@ -3,6 +3,7 @@ import {
   createCipheriv,
   createDecipheriv,
   createHmac,
+  createHash,
   hkdfSync,
   randomBytes,
   randomUUID,
@@ -12,12 +13,13 @@ import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "@/db";
 import { evidenceAudit, messageCases } from "@/db/mobile-access";
-import { characters, chatRooms, messages, user } from "@/db/schema";
+import { characters, chatRooms, mediaJobs, messages, user } from "@/db/schema";
 import { REPORT_REASONS } from "@/lib/moderation-options";
 import type { Executor } from "@/lib/points";
 import { notBlockedWork } from "./blocks";
 import { projectedText, readRoom } from "./rooms";
-import { activeAccount } from "./works";
+import { openPayload } from "./media-live";
+import { activeAccount, MOBILE_POLICY } from "./works";
 
 export function reportKey(purpose: "seal" | "proof" | "block" = "seal") {
   const secret = process.env.BETTER_AUTH_SECRET;
@@ -28,7 +30,7 @@ export function reportKey(purpose: "seal" | "proof" | "block" = "seal") {
 export const reportInput = z
   .strictObject({
     target: z.strictObject({
-      kind: z.literal("message"),
+      kind: z.enum(["message", "image"]),
       id: z.string().min(1).max(128),
       version: z.string().min(1).max(128),
     }),
@@ -42,24 +44,30 @@ export const reportInput = z
   })
   .refine(
     ({ target, selectedIds, reason, detail }) =>
+      (target.kind !== "image" ||
+        (!selectedIds.length && z.uuid().safeParse(target.id).success && /^[a-f0-9]{64}$/.test(target.version))) &&
       (reason !== "other" || !!detail) &&
       !selectedIds.includes(target.id) &&
       selectedIds.length === new Set(selectedIds).size,
   );
 
 type Input = z.infer<typeof reportInput>;
-type Channel = { kind: "app" } | { kind: "web"; canSeeAdult: boolean };
+type Channel = { kind: "app"; local?: boolean } | { kind: "web"; canSeeAdult: boolean };
 type Item = { id: string; role: string; text: string };
 type ReportResult = { items: Item[]; previewProof: string } | { reportId: string; duplicated: boolean } | null;
-type Evidence = { items: Item[]; detail: string };
+type Evidence = { items: Item[]; detail: string; image?: { format: "webp" | "png"; bytes: string } };
 const signature = (data: unknown) =>
   createHmac("sha256", reportKey("proof")).update(JSON.stringify(data)).digest("base64url");
 
 function evidenceKey(version?: string) {
   const raw = process.env.MOBILE_EVIDENCE_KEYS;
   if (version === "v1" || (!raw && !version)) return { version: "v1", key: reportKey() };
-  const name = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/).refine(v => v !== "v1");
-  const ring = z.strictObject({ active: name, keys: z.record(name, z.string().regex(/^[a-f0-9]{64}$/i)) })
+  const name = z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,32}$/)
+    .refine((v) => v !== "v1");
+  const ring = z
+    .strictObject({ active: name, keys: z.record(name, z.string().regex(/^[a-f0-9]{64}$/i)) })
     .parse(JSON.parse(raw ?? "{}"));
   const selected = version ?? ring.active;
   if (!Object.hasOwn(ring.keys, selected)) throw Error("unknown_evidence_key");
@@ -84,7 +92,45 @@ function unseal(id: string, data: string): Evidence {
   return JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8"));
 }
 
+// 클라이언트는 이미지 바이트나 주소를 제출하지 않는다. 화면에서 본 바이트와 서버 보관본을 대조한다.
+async function selectedImage(db: Executor, userId: string, input: Input, channel: Channel) {
+  if (channel.kind !== "app") return null;
+  const [job] = await db
+    .select()
+    .from(mediaJobs)
+    .where(
+      and(
+        eq(mediaJobs.userId, userId),
+        eq(mediaJobs.mediaRef, input.target.id),
+        eq(mediaJobs.kind, "scene"),
+        eq(mediaJobs.state, "done"),
+        eq(mediaJobs.policy, MOBILE_POLICY),
+      ),
+    )
+    .for("share");
+  if (!job) return null;
+  const room = await readRoom(db, userId, job.roomId);
+  if (
+    !room ||
+    room.versionId !== job.workVersion ||
+    !room.messages.some((m) => m.role === "assistant" && m.id === job.messageId && m.version === job.version)
+  )
+    return null;
+  const local = channel.local && process.env.NODE_ENV !== "production";
+  const bytes = local ? await (await import("./media")).trialScene() : await openPayload(db, job);
+  if (!bytes || bytes.length > 2_800_000 || createHash("sha256").update(bytes).digest("hex") !== input.target.version)
+    return null;
+  const version = signature(["scene", job.id, job.version, job.workVersion, input.target.version]);
+  const evidence: Evidence = {
+    items: [],
+    detail: input.detail ?? "",
+    image: { format: local ? "png" : "webp", bytes: bytes.toString("base64") },
+  };
+  return { version, binding: version, evidence };
+}
+
 async function selected(db: Executor, userId: string, input: Input, channel: Channel) {
+  if (input.target.kind === "image") return selectedImage(db, userId, input, channel);
   const ids = [input.target.id, ...input.selectedIds];
   const matches = await db
     .select({
@@ -155,12 +201,13 @@ export function reviewMessageReport(
     )
       return null;
     const id = randomUUID();
+    const targetKey = target.kind === "image" ? "scene:" + target.id : target.id;
     const [created] = await tx
       .insert(messageCases)
       .values({
         id,
         userId,
-        target: target.id,
+        target: targetKey,
         reason,
         version: shown.version,
         sealed: seal(id, shown.evidence),
@@ -174,7 +221,7 @@ export function reviewMessageReport(
       .where(
         and(
           eq(messageCases.userId, userId),
-          eq(messageCases.target, target.id),
+          eq(messageCases.target, targetKey),
           eq(messageCases.version, shown.version),
         ),
       );
@@ -196,6 +243,7 @@ export async function openCases(db: Database, actor: string) {
     .select({
       id: messageCases.id,
       reason: messageCases.reason,
+      image: sql<boolean>`${messageCases.target} like 'scene:%'`,
       assigned: messageCases.assignee,
       createdAt: messageCases.createdAt,
     })
@@ -224,11 +272,15 @@ export function manageCase(db: Database, actor: string, caseRef: string, action:
 
 // 종결·이관과 같은 행을 잠그고, 복호화한 내용은 관리 화면이나 감사 기록에 싣지 않는다.
 export async function rotateEvidence(db: Database, actor: string) {
-  return db.transaction(async tx => {
-    if (!await admin(tx, actor) || !process.env.MOBILE_EVIDENCE_KEYS) return 0;
+  return db.transaction(async (tx) => {
+    if (!(await admin(tx, actor)) || !process.env.MOBILE_EVIDENCE_KEYS) return 0;
     const { version } = evidenceKey();
-    const rows = await tx.select().from(messageCases).where(and(isNull(messageCases.closedAt),
-      sql`split_part(${messageCases.sealed}, '.', 1) <> ${version}`)).limit(50).for("update", { skipLocked: true });
+    const rows = await tx
+      .select()
+      .from(messageCases)
+      .where(and(isNull(messageCases.closedAt), sql`split_part(${messageCases.sealed}, '.', 1) <> ${version}`))
+      .limit(50)
+      .for("update", { skipLocked: true });
     for (const row of rows) {
       if (!row.sealed) throw Error("missing_evidence");
       const sealed = seal(row.id, unseal(row.id, row.sealed));

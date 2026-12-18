@@ -171,6 +171,7 @@ export async function generateTextWithUsage(options: GenerateTextOptions, usage:
     return result;
   } catch (err) {
     await recordUsage({ ...usage, modelId, ok: false, billed: false, note: failureNote(err) });
+    if (process.env.MOBILE_CONFIG) throw Error("provider_failure");
     throw err;
   }
 }

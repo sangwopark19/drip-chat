@@ -71,16 +71,16 @@ const veniceCostExtractor: MetadataExtractor = {
 function makeVenice(beforeSend?: () => Promise<void>, kind: "chat" | "check" = "chat") {
   const review = beforeSend ? inReview() : false;
   return createOpenAICompatible({
-  ...(beforeSend && { fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
-    return guardedVenice(kind, input, init ?? {}, beforeSend, review);
-  } }),
-  name: "venice",
-  apiKey: process.env.VENICE_API_KEY,
-  baseURL: process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1",
-  includeUsage: true,
-  convertUsage: convertVeniceUsage,
-  metadataExtractor: veniceCostExtractor,
-  transformRequestBody: developerTurnContext,
+    ...(beforeSend && { fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+      return guardedVenice(kind, input, init ?? {}, beforeSend, review);
+    } }),
+    name: "venice",
+    apiKey: process.env.VENICE_API_KEY,
+    baseURL: process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1",
+    includeUsage: true,
+    convertUsage: convertVeniceUsage,
+    metadataExtractor: veniceCostExtractor,
+    transformRequestBody: developerTurnContext,
   });
 }
 const venice = makeVenice();

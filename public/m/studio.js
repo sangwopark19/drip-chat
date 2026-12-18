@@ -39,6 +39,7 @@ window.openStudio = async function openStudio(root, api) {
   };
   const explain = (error) =>
     ({
+      unchanged: "수정한 내용이 없어요.",
       stale: "다른 곳에서 수정했어요. 목록에서 최신 내용을 다시 열어 주세요.",
       identity_required: "제작자 본인확인이 필요해요.",
       age_required: "제작 전 연령 확인이 필요해요.",
@@ -70,6 +71,10 @@ window.openStudio = async function openStudio(root, api) {
         : "제작을 시작하려면 연령과 제작자 본인확인을 마쳐 주세요.";
       if (catalog.canCreate)
         button("새 작품 만들기", () => edit({ draftId: crypto.randomUUID(), rev: 0, data: {}, editable: true }), view);
+      if (catalog.webItems?.length) {
+        element("h2", "기존 작품 소개 수정", view);
+        for (const item of catalog.webItems) button(item.name, () => copy(item), view);
+      }
       if (catalog.items.length) element("h2", "내 작품", view);
       for (const item of catalog.items) {
         button(
@@ -89,6 +94,52 @@ window.openStudio = async function openStudio(root, api) {
       note.textContent = explain(error);
       button("다시 불러오기", list, view);
     }
+  }
+
+  function copy(item) {
+    const view = element("div");
+    page.replaceChildren(view);
+    button("내 작품", list, view);
+    element("h1", item.name, view);
+    element(
+      "p",
+      "보이는 소개만 수정해요. 표지·세계관·장면·서식과 기존 공개 범위는 유지돼요. 수정하면 다시 검토해요.",
+      view,
+    );
+    const tagline = element("input", "", element("label", "한 줄 소개", view));
+    tagline.value = item.tagline;
+    tagline.maxLength = 40;
+    let description;
+    if (item.description !== null) {
+      description = element("textarea", "", element("label", "작품 소개", view));
+      description.rows = 6;
+      description.value = item.description;
+      description.maxLength = 3000;
+    }
+    const notice = element("p", "", view);
+    notice.setAttribute("role", "status");
+    const send = button(
+      "수정 및 검토 요청",
+      async () => {
+        send.disabled = true;
+        try {
+          await api(
+            "/studio/copy/" + item.id,
+            { version: item.version, rev: item.rev, tagline: tagline.value, description: description?.value },
+            "PUT",
+          );
+          if (view.isConnected) {
+            view.replaceChildren();
+            element("p", "소개를 수정하고 검토를 요청했어요.", view);
+            button("내 작품", list, view);
+          }
+        } catch (error) {
+          notice.textContent = explain(error);
+          send.disabled = false;
+        }
+      },
+      view,
+    );
   }
 
   function edit(draft) {

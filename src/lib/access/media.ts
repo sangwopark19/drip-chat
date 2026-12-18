@@ -249,7 +249,12 @@ export async function handleMedia(
   }
   if (job.state !== "done" || !job.mediaRef) return unavailable();
   const sound = job.kind === "voice";
-  const bytes = sound ? testSound() : await sharp("public/seed/mobile-trial.svg").resize(300).png().toBuffer();
+  const bytes = sound ? testSound() : await trialScene();
   if (!(await visible(db, userId, job))) return unavailable();
   return stream(bytes, sound ? "audio/wav" : "image/png", request.headers.get("range"));
+}
+
+export function trialScene() {
+  if (process.env.NODE_ENV === "production") throw Error("restricted");
+  return sharp("public/seed/mobile-trial.svg").resize(300).png().toBuffer();
 }

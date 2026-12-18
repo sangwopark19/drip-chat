@@ -72,7 +72,11 @@ export async function handleSafety(
   }
   if (request.method !== "POST" || (path !== "/reports" && path !== "/reports/preview")) return null;
   const parsed = reportInput.safeParse(await request.json().catch(() => null));
-  if (!parsed.success || Boolean(parsed.data.previewProof) !== (path === "/reports")) return response(400, "invalid_input");
-  const result = await reviewMessageReport(db, userId, parsed.data, { kind: "app" });
+  if (!parsed.success || Boolean(parsed.data.previewProof) !== (path === "/reports"))
+    return response(400, "invalid_input");
+  const result = await reviewMessageReport(db, userId, parsed.data, {
+    kind: "app",
+    local: "realm" in principal && principal.realm === "dev",
+  });
   return result ? response(200, result) : response(409, "preview_changed");
 }

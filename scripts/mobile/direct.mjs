@@ -64,7 +64,7 @@ if (ios) {
   run("bundle", ["exec", "pod", "install", "--project-directory=ios"], app);
   const scheme = readdirSync(join(app, "ios")).find(x => x.endsWith(".xcodeproj")).split(".")[0];
   const args = ["-workspace", "ios/" + scheme + ".xcworkspace", "-scheme", scheme, "-configuration", "Release",
-    "-derivedDataPath", join(dest, "Derived"), "-jobs", "5"];
+    "-derivedDataPath", join(dest, "Derived"), "-jobs", "6"];
   if (opt.sign) {
     const team = process.env.MOBILE_APPLE_TEAM_ID;
     if (!/^[A-Z0-9]{10}$/.test(team) || !read("security", ["find-identity", "-v", "-p", "codesigning"]).split("\n")
@@ -87,7 +87,7 @@ if (ios) {
     inspectBundle(readFileSync(join(binary, "main.jsbundle")));
     Object.assign(result, { sha256: fingerprint(ipa), signed: true, file: ipa });
   } else {
-    run("xcodebuild", [...args, "-sdk", "iphonesimulator", "-destination", "generic/platform=iOS Simulator", "CODE_SIGN_IDENTITY=-", "DEVELOPMENT_TEAM=", "build"], app);
+    run("xcodebuild", [...args, "-sdk", "iphonesimulator", "ARCHS=arm64", "-destination", "generic/platform=iOS Simulator", "CODE_SIGN_IDENTITY=-", "DEVELOPMENT_TEAM=", "build"], app);
     const folder = join(dest, "Derived/Build/Products/Release-iphonesimulator");
     const binary = join(folder, readdirSync(folder).find(f => f.endsWith(".app")));
     inspectBundle(readFileSync(join(binary, "main.jsbundle")));
@@ -103,12 +103,13 @@ if (ios) {
   if (entries.some(x => /^META-INF\/[^/]+\.(RSA|EC|DSA|SF)$/i.test(x) || /debug.keystore/.test(x))) throw Error("unexpected signer");
   inspectBundle(execFileSync("unzip", ["-p", file, "base/assets/index.android.bundle"], { maxBuffer: 24 << 20 }));
   const tool = process.env.BUNDLETOOL_JAR;
+  if (tool && fingerprint(tool) !== "a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29") throw Error("bundletool 1.18.3");
   if (tool) {
     run("java", ["-jar", tool, "validate", "--bundle=" + file]);
     const manifest = read("java", ["-jar", tool, "dump", "manifest", "--bundle=" + file]);
     writeFileSync(join(dest, "manifest.xml"), manifest);
     if (!manifest.includes('package="' + appId + '"') || !manifest.includes('android:versionCode="' + build + '"') ||
-        !manifest.includes("com.android.vending.BILLING") || /android:(?:debuggable|usesCleartextTraffic)="true"|SYSTEM_ALERT_WINDOW|RECORD_AUDIO|permission.AD_ID/.test(manifest)) throw Error("manifest");
+        !manifest.includes("com.android.vending.BILLING") || /android:(?:debuggable|usesCleartextTraffic)="true"|SYSTEM_ALERT_WINDOW|RECORD_AUDIO|permission.AD_ID|exp\+areun|expo.modules.devlauncher/.test(manifest)) throw Error("manifest");
   }
   if (opt.sign) {
     const { AREUN_UPLOAD_KEYSTORE: store, AREUN_UPLOAD_ALIAS: alias, AREUN_UPLOAD_SHA256: expected, AREUN_STORE_PASS: pass } = process.env;
@@ -117,6 +118,9 @@ if (ios) {
     if (createHash("sha256").update(cert).digest("hex") !== expected) throw Error("unexpected certificate");
     execFileSync("jarsigner", ["-keystore", store, "-storepass:env", "AREUN_STORE_PASS", "-digestalg", "SHA-256", file, alias]);
     run("jarsigner", ["-verify", file]);
+    const signed = execFileSync("keytool", ["-printcert", "-jarfile", file, "-rfc"], { encoding: "utf8" });
+    const encoded = signed.split("-----BEGIN CERTIFICATE-----")[1]?.split("-----END CERTIFICATE-----")[0];
+    if (!encoded || createHash("sha256").update(Buffer.from(encoded, "base64")).digest("hex") !== expected) throw Error("signer");
     run("java", ["-jar", tool, "validate", "--bundle=" + file]);
     Object.assign(result, { signed: true, certificate: expected });
   }
