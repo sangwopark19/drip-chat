@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 import { localStyles, readStyles } from "./styles.mjs";
 
@@ -100,7 +101,7 @@ export async function checkLayout(sheets) {
   }
 }
 
-if (import.meta.main) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { digest, sheets } = await localStyles();
   const id = process.argv[2];
   const styles = id === "--local" ? sheets : await checkDeployment(await deploymentReader(id), digest);

@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { globalDigest, readStyles, stylesheetPaths } from "./styles.mjs";
 import { checkDeployment, deploymentOrigin } from "./verify-styles.mjs";
 
@@ -53,4 +55,15 @@ test("보호 인증값은 검증한 프로젝트·커밋·운영 배포의 고�
     { id: "dpl_other" }, { projectId: "other" }, { ownerId: "other" }, { target: "preview" },
     { readyState: "BUILDING" }, { meta: { githubCommitSha: "def" } }, { url: "example.vercel.app.attacker.test" },
   ]) assert.throws(() => deploymentOrigin({ ...metadata, ...delta }, expected));
+});
+
+test("CLI로 실행하면 빌드 산출물이 없을 때 두 검사 모두 실패한다", () => {
+  for (const script of ["styles.mjs", "verify-styles.mjs"]) {
+    const file = fileURLToPath(new URL(script, import.meta.url));
+    const run = spawnSync(process.execPath, [file, "dpl_test"], {
+      encoding: "utf8", env: { ...process.env, NEXT_DIST_DIR: file + ".missing" },
+    });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /ENOENT.*index\.html/);
+  }
 });

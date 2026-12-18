@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 
 // 디렉터리를 검색하면 이전 빌드의 고아 CSS를 검증할 수 있다. Next가 실제로 연결한 파일만 읽는다.
@@ -48,7 +49,7 @@ export async function localStyles(dir = process.env.NEXT_DIST_DIR || ".next") {
   return readStyles(html, path => readFile(join(dir, path.split("?")[0].slice("/_next/".length)), "utf8"));
 }
 
-if (import.meta.main) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { digest } = await localStyles();
   console.log(`[styles] 빌드 공통 CSS sha256=${digest}`);
 }
