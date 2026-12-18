@@ -448,7 +448,8 @@ export async function listMonthlyStatements(userId: string, months = 6) {
         adminStars: o?.admin ?? 0,
       };
     })
-    .filter((m) => m.paidSpent + m.bonusSpent + m.chatStars + m.donationStars + m.fanStars + m.adminStars > 0);
+    // 팬 보상 환불만 있는 달이나 다른 항목과 상계되는 달도 원장에 남는다.
+    .filter((m) => [m.paidSpent, m.bonusSpent, m.chatStars, m.donationStars, m.fanStars, m.adminStars].some((n) => n !== 0));
 }
 
 /** YYYY-MM에서 delta개월 이동 */

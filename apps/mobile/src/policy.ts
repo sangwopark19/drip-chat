@@ -1,6 +1,11 @@
 export function needsUnlock(enabled: boolean, left: number | null, now: number) {
   return enabled && (left === null || now < left || now - left >= 60000);
 }
+// 장면 선택권은 게스트 설치에 귀속된다. 로그인 응답이 새 설치 증명을 발급하면 재사용할 수 없다.
+export function sceneAfterLogin(pending: string | undefined, auth: { scope: string; installProof?: string }) {
+  return auth.scope === "member" && auth.installProof === undefined ? pending : undefined;
+}
+
 export function uuid7(bytes: Uint8Array, now = Date.now()) {
   for (let i = 5; i >= 0; i--) {
     bytes[i] = now % 256;

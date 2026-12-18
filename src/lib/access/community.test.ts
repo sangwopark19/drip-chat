@@ -132,6 +132,22 @@ test("댓글과 답글은 허용 판정·양방향 차단을 다시 검사하고
   }
 });
 
+test("웹 후원 댓글과 답글은 앱에 표시하지 않고 원문과 일반 댓글은 보존한다", async () => {
+  const work = await seed();
+  const [root] = await db.insert(comments).values({
+    characterId: work, userId: "third", content: "감사합니다", donationAmount: 1000,
+  }).returning();
+  await db.insert(comments).values({ characterId: work, userId: "maker", parentId: root.id, content: "고마워요" });
+  const draft = { content: "재미있어요", version: 1 };
+  const ordinary = await call(work, "POST", draft);
+  const { items } = await call(work);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, ordinary.id);
+  assert.ok(!("donationAmount" in items[0]));
+  await call(work, "POST", { ...draft, parentId: root.id }, { status: 404 });
+  assert.equal(await db.$count(comments, eq(comments.characterId, work)), 3);
+});
+
 test("비회원·연령 미달·미확인·작품 변경·차단·성인 전환에서는 댓글을 쓰지 않는다", async () => {
   const work = await seed();
   const draft = { content: "합성 댓글", version: 1 };

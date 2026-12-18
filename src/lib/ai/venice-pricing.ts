@@ -1,5 +1,5 @@
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
-import { db } from "@/db";
+import { db, getDb, inReview, type Database } from "@/db";
 import { aiUsage, venicePrices, type VenicePricing } from "@/db/schema";
 
 /*
@@ -96,14 +96,22 @@ function firstResolution(p: VenicePricing) {
 // ── 단가 캐시 ───────────────────────────────────────────────────────────
 
 const CACHE_TTL_MS = 10 * 60_000;
-let cache: { at: number; prices: Map<string, PriceRow> } | null = null;
+// 같은 프로세스에서 운영과 심사가 동시에 실행돼도 단가 캐시를 서로 읽지 않는다.
+const priceCache = new WeakMap<Database, { at: number; prices: Map<string, PriceRow> }>();
+
+export function invalidatePriceCache() {
+  priceCache.delete(getDb());
+}
 
 /** 단가표 (프로세스 안에서 10분간 재사용한다) */
 export async function loadPrices(): Promise<Map<string, PriceRow>> {
+  const source = getDb();
+  const cache = priceCache.get(source);
   if (cache && Date.now() - cache.at < CACHE_TTL_MS) return cache.prices;
   const rows = await db.select({ modelId: venicePrices.modelId, type: venicePrices.type, pricing: venicePrices.pricing }).from(venicePrices);
-  cache = { at: Date.now(), prices: new Map(rows.map((r) => [r.modelId, { type: r.type, pricing: r.pricing }])) };
-  return cache.prices;
+  const prices = new Map(rows.map((r) => [r.modelId, { type: r.type, pricing: r.pricing }]));
+  priceCache.set(source, { at: Date.now(), prices });
+  return prices;
 }
 
 // ── 동기화 ──────────────────────────────────────────────────────────────
@@ -117,6 +125,7 @@ export type VenicePriceSyncResult = {
 
 /** Venice 공개 모델 목록에서 단가를 받아 venice_prices에 저장하고, 원가가 비어 있던 기록을 채운다. */
 export async function syncVenicePrices(): Promise<VenicePriceSyncResult> {
+  if (inReview()) throw Error("review_pricing_required");
   const headers: Record<string, string> = { accept: "application/json" };
   if (process.env.VENICE_API_KEY) headers.authorization = `Bearer ${process.env.VENICE_API_KEY}`;
   const res = await fetch(`${veniceBaseUrl()}/models?type=all`, { headers, signal: AbortSignal.timeout(30_000) });
@@ -140,7 +149,7 @@ export async function syncVenicePrices(): Promise<VenicePriceSyncResult> {
         set: { type: sql`excluded.type`, pricing: sql`excluded.pricing`, updatedAt: new Date() },
       });
   }
-  cache = null;
+  invalidatePriceCache();
   return { synced: rows.length, filled: await fillMissingUsageCosts() };
 }
 

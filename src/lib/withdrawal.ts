@@ -54,7 +54,7 @@ export async function beginWithdrawal(tx: Executor, userId: string, reason: stri
   await tx.delete(session).where(eq(session.userId, userId));
   await revokeMobileSessions(tx, userId);
   await revokePushConsent(tx, userId);
-  if (process.env.MOBILE_AUTH_ENABLED === "true") await queueRevocations(tx, userId, now);
+  await queueRevocations(tx, userId, now);
   await tx.update(billingCards).set({ status: "removed" }).where(and(
     eq(billingCards.userId, userId), inArray(billingCards.status, ["active", "pending"])));
   await tx.update(autoRecharges).set({ enabled: false }).where(eq(autoRecharges.userId, userId));

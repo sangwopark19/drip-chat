@@ -1,6 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { AppLock, needsUnlock, SessionQueue, uuid7 } from "./policy";
+import { AppLock, needsUnlock, sceneAfterLogin, SessionQueue, uuid7 } from "./policy";
+
+test("장면 선택은 같은 설치의 일반 로그인에서만 이어지고 심사 영역 전환과 탈퇴 대기 시 폐기된다", () => {
+  const pending = "guest-selection";
+  assert.equal(sceneAfterLogin(pending, { scope: "member" }), pending);
+  assert.equal(sceneAfterLogin(pending, { scope: "member", installProof: "isolated" }), undefined);
+  assert.equal(sceneAfterLogin(pending, { scope: "withdrawal" }), undefined);
+  assert.equal(sceneAfterLogin(undefined, { scope: "member" }), undefined);
+});
+
 test("59초, 60초, 시간 역행, 첫 실행", () => {
   assert.deepEqual(
     [1, 60000, 60001, 0, null].map((t) => needsUnlock(true, t, 60000)),

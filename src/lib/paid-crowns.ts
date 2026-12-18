@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications, orderRefunds, pointLots, pointTransactions, user } from "@/db/schema";
 import { companyEmail } from "@/components/legal/company";
@@ -13,8 +13,8 @@ import {
   paidClaimUntil,
   paidExpiresAt,
 } from "@/lib/paid-expiry";
-import { expireUserLots, type Executor } from "@/lib/points";
-import { STORE_SOURCES, recordLots } from "@/lib/store/ledger";
+import { expireUserLots, webPaid, type Executor } from "@/lib/points";
+import { recordLots } from "@/lib/store/ledger";
 import { EXPIRED_REFUND_RATE } from "@/lib/refund-policy";
 
 /*
@@ -23,8 +23,6 @@ import { EXPIRED_REFUND_RATE } from "@/lib/refund-policy";
  * 날짜 계산은 lib/paid-expiry.ts, 만료분 환불 금액은 lib/refund-policy.ts(quoteRefund의 expired).
  */
 
-// 웹의 이전 주문은 출처가 비었어도 보정한다. 스토어 유료분은 연장·만료 대상으로 분류하지 않는다.
-const webPaid = and(eq(pointLots.kind, "paid"), notInArray(pointLots.source, [...STORE_SOURCES]));
 const DAY_MS = 86_400_000;
 const expiredPct = `${Math.round(EXPIRED_REFUND_RATE * 100)}%`;
 const count = (n: number) => n.toLocaleString("ko-KR");

@@ -9,6 +9,7 @@ import { niceProvider } from "@/lib/identity/nice";
 import { authOrigin, browserReturn, enterBrowser, exchangeRemote, startRemote } from "./browser";
 import { completeIdentity } from "./flows";
 import { digest, issueGuest, mobilePrincipal, opaque, type Principal } from "./session";
+import { handleMobileAuth } from "./index";
 import { accountCommand } from "./withdrawal";
 
 const fetchOriginal = globalThis.fetch;
@@ -180,6 +181,22 @@ test("시스템 브라우저 세 제공자 로그인과 계정 연결은 원래 
   const unknown = await social(first, "google", {}, "unknown@example.invalid");
   assert.equal(await exchangeRemote(db, first, unknown), null);
   assert.equal((await db.select().from(user).where(eq(user.email, "unknown@example.invalid"))).length, 0);
+  const challenge = { state: opaque(), challenge: opaque() };
+  const invalid: [string, object][] = [
+    ["/identity/start", { ...challenge, purpose: "payout" }],
+    ...["google", "kakao", "apple"].map((provider): [string, object] => [
+      "/auth/start", { ...challenge, provider, command: { purpose: "payout", reason: "old" } },
+    ]),
+  ];
+  const ticketCount = await db.$count(mobileTickets);
+  for (const [path, body] of invalid) {
+    const request: Request = new Request(authOrigin + "/api/mobile/v1" + path, {
+      method: "POST", headers: { authorization: "Bearer " + member.access, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    assert.equal((await handleMobileAuth(request, path, db, "prod"))?.status, 400);
+  }
+  assert.equal(await db.$count(mobileTickets), ticketCount);
   const command = { purpose: "revoke_all", reason: "" };
   const reauth = await exchangeRemote(db, m, await social(m, "google", { command }));
   assert.ok(reauth && "reauth" in reauth);
@@ -227,8 +244,8 @@ test("NICE 콜백은 서버 조회 전까지 미확정이고 앱 연령 확인�
 });
 
 test("탈퇴 대기 중에만 암호화된 공급자 철회 작업을 보관하고 삭제와 재시도 선점을 분리한다", async () => {
-  const { oauthRevocations } = await import("@/db/schema");
-  const { claimRevocations, revokeGrant } = await import("./revocations");
+  const { oauthRevocations, mobileEnvironment } = await import("@/db/schema");
+  const { claimRevocations, queueRevocations, revokeGrant } = await import("./revocations");
   const { purgeWithdrawnAccount, withdrawalDeadline } = await import("@/lib/withdrawal");
   const first = await guest();
   const member = await exchangeRemote(db, first, await social(first, "google", { consents }));
@@ -246,6 +263,25 @@ test("탈퇴 대기 중에만 암호화된 공급자 철회 작업을 보관하�
   assert.ok(result && "requestedAt" in result && result.requestedAt);
   const deadline = withdrawalDeadline(result.requestedAt);
   const started = result.requestedAt;
+  // MOBILE_AUTH_ENABLED만 설정된 웹·앱 공통 탈퇴 경로는 철회 작업 없이 완료된다.
+  assert.equal(await db.$count(oauthRevocations), 0);
+  const prod = {
+    realm: "prod", host: "m.areun.ai", dbId: "babe5a79-c252-4ea2-b060-124a12894d11", bucket: "mobile-private",
+    appId: "ai.areun.mobile", authIssuer: "areun-v1", paymentMode: "live", pushProject: "areun-mobile", emailMode: "live", aiPool: "live",
+  };
+  // DB 연결에 쓰지 않고 설정 판정에만 전달한다. 쓰기는 기존 메모리 DB 안에서만 수행한다.
+  const config = {
+    VERCEL_ENV: "production", VERCEL: "1", NODE_ENV: "production", BETTER_AUTH_URL: "https://areun.ai",
+    STORAGE_DRIVER: "supabase", MOBILE_STORAGE_BUCKET: prod.bucket, MOBILE_MIN_AGE: "15", MOBILE_AUTH_ENABLED: "true",
+    ENABLE_MOCK_PAYMENTS: "false", SUPABASE_URL: "https://utgemtckjvoozibmttai.supabase.co",
+    MOBILE_CONFIG: JSON.stringify(prod), BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET,
+    DATABASE_URL: "postgresql://postgres.utgemtckjvoozibmttai:" + "synthetic@aws-0-ap-northeast-2.pooler.supabase.com:6543/postgres",
+  };
+  const queue = () => db.transaction(tx => queueRevocations(tx, p.userId!, started, config));
+  await queue();
+  assert.equal(await db.$count(oauthRevocations), 0);
+  await db.insert(mobileEnvironment).values({ realm: prod.realm, dbId: prod.dbId });
+  await queue();
   const claims = await Promise.all([claimRevocations(started), claimRevocations(started)]);
   const jobs = claims.flat();
   assert.equal(jobs.length, 3);

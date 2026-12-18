@@ -10,6 +10,8 @@ test("인증 복귀는 순서와 출처, 단일 코드, 원래 요청의 state�
   assert.equal(browserCode(url, origin, state), code);
   for (const bad of [
     url + "&state=" + state,
+    url + "&next=/me/earnings",
+    url.replace("/return", "/me/donations"),
     url.replace("#", "?"),
     url.replace("https:", "http:"),
     url.replace("/return", ":443/return"),

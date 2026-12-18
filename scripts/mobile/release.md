@@ -78,9 +78,13 @@ pnpm mobile:readiness "$review"
 
 ## 직접 제출용 빌드
 
+`pnpm mobile:check`는 앱·웹뷰 소스와 정식 Expo 설정에서 웹 전용 제작자 기능과 앱 링크 범위를 검사한다. iOS 연결 도메인은 `m.areun.ai`, Android 인증 복귀 주소는 `https://m.areun.ai/return`이다. [제출용 번들 검사](bundle-checks.mjs)는 네이티브 빌드에 포함한 Hermes 번들에서 개발 경로와 수익·후원·정산 진입점을 함께 검사한다. 탈퇴 권리 고지와 인증용 `/auth/exchange`는 유지한다. 문자열 검사는 서버 접근 제어와 [합성 회귀 시험](../../docs/MOBILE_COMMERCE.md#로컬-검사)을 보완한다.
+
 `pnpm mobile:direct --sha <40자리 SHA> --platform android --build <번호> --inspect`는 별도 `.data/direct` 하위 폴더에 해당 커밋만 내보내 의존성 잠금과 Expo 설정을 확인하고 Release AAB를 만든다. `--platform ios --simulator`는 Release 시뮬레이터 빌드다. 개발용 네이티브 폴더는 재생성하지 않는다. 공식 [bundletool 1.18.3](https://github.com/google/bundletool/releases/tag/1.18.3)의 전체 JAR을 `BUNDLETOOL_JAR` 절대경로로 제공하면 지문과 manifest까지 검사한다.
 
 배포본은 두 모드 대신 `--sign`을 쓴다. 원격 main과 GitHub Actions 세 검사 성공을 확인한다. 번호는 콘솔과 보관 기록 중 최댓값보다 높게 정한다. Android는 `AREUN_GOOGLE_SERVICES`의 프로젝트·패키지와 `AREUN_UPLOAD_KEYSTORE`, `AREUN_UPLOAD_ALIAS`, `AREUN_UPLOAD_SHA256` 및 비밀 저장소에서만 읽은 `AREUN_STORE_PASS`가 필요하다. Google 설정 미제공 시 서명 검사까지만 가능하고 업로드를 거부한다. 업로드 키와 Play 배포 지문을 혼동하지 않는다. iOS는 멤버십 활성화, 정확한 팀의 Apple Distribution 인증서·프로파일, `MOBILE_APPLE_TEAM_ID`가 필요하다. IPA와 xcarchive의 dSYM 또는 AAB와 mapping을 함께 보존한다. 심사용 개인 계정이나 회사 업무 데이터를 복사하지 않는다.
+
+수동 서명이 필요한 Mac은 Xcode의 사용자 프로파일 폴더에 현재 App Store용 프로파일을 설치한 후 `AREUN_APP_STORE_PROFILE`에 해당 UUID를 지정한다. 실행기는 팀·앱 ID·배포 인증서·만료일·알림 환경과 프로파일 유형을 확인한다. 내보낸 소스의 Release 앱 타깃에만 이 프로파일을 적용한다. IPA에 포함된 프로파일의 해시까지 일치해야 완료된다. App ID의 기능이나 로그인 알림 구성을 바꾼 뒤에는 Apple Developer에서 프로파일 상태를 확인한다. 무효화된 경우 다시 발급하고 새 UUID로 서명한다. 이 변수 없이 실행하면 기존 Xcode 자동 서명 경로를 사용한다.
 
 `apps/mobile`에서 `bundle exec fastlane upload_direct artifact:<artifact.json 절대경로>`를 별도로 호출한다. iOS는 `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_PATH`, Android는 `PLAY_PUBLISHER_PATH`가 필요하다. Apple은 처리 완료만 기다리며 테스터에게 배포하지 않는다. Play는 production 초안에만 올리고 심사 보류 설정을 해제하는 자동 재시도를 금지한다. 첫 업로드는 Play Console의 프로덕션 초안에서 진행한다. 응답 유실 시 같은 번호의 업로드와 처리 상태를 콘솔에서 대조하기 전에는 잠금을 해제하지 않는다. Apple은 직접 출시를 선택한다. Play 첫 게시처럼 심사 승인 직후 공개 가능성이 있으면 공개 결정 전에는 심사로 보내지 않는다.
 

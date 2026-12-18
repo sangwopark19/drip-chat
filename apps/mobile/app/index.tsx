@@ -22,7 +22,7 @@ import * as SecureStore from "expo-secure-store";
 import { z } from "zod";
 import { consents, profile, recent } from "@areun/mobile-contracts";
 import { call, login, logout, onExpired, resumeSession, prepareInstallation } from "../src/client";
-import { AppLock } from "../src/policy";
+import { AppLock, sceneAfterLogin } from "../src/policy";
 import { SecureView } from "../src/SecureView";
 import { Wallet, useStoreRecovery } from "../src/Wallet";
 import { registerPush, usePush } from "../src/push";
@@ -257,6 +257,7 @@ export default function Home() {
   }, [screen, covered, status, load]);
   const signedIn = useCallback(async (auth: Awaited<ReturnType<typeof login>>) => {
     setPassword("");
+    setIntent((pending) => sceneAfterLogin(pending, auth));
     setStatus(auth.scope);
     if (auth.scope === "withdrawal") {
       show("계정");
@@ -516,6 +517,7 @@ export default function Home() {
                       }
                     />
                   )}
+                  {!intent && canStart && <Button title="작품 둘러보기" press={() => navigate("탐색")} />}
                   <Button quiet title="최근 대화로 이동" press={() => navigate("최근")} />
                 </>
               )}

@@ -300,8 +300,9 @@ export async function pushRoute(request: Request, path: string, p: Principal | n
       .orderBy(desc(d.reservedAt));
     const items = [];
     for (const row of rows) {
-      if (row.roomId && (await authorizeRoom(db, userId, row.roomId))) items.push({ deliveryId: row.id, kind: "reply" });
-      if (row.kind !== "reply" && row.optOutHash && row.consentSeq) {
+      if (row.kind === "reply" && row.roomId && (await authorizeRoom(db, userId, row.roomId)))
+        items.push({ deliveryId: row.id, kind: "reply" });
+      if (priority.includes(row.kind) && row.optOutHash && row.consentSeq) {
         const consent = (await getConsents(db, userId)).find((c) => c.topic === "ad");
         if (consent?.rev !== row.consentSeq || consent.action !== "allow") continue;
         if (row.workId && !(await listWorks(db, userId)).some((w) => w.workId === row.workId)) continue;
@@ -324,6 +325,7 @@ export async function pushRoute(request: Request, path: string, p: Principal | n
           eq(d.family, familyId),
           eq(d.state, "sent"),
           eq(d.id, deliveryId),
+          eq(d.kind, "reply"),
           gt(d.expires, new Date()),
         ),
       );

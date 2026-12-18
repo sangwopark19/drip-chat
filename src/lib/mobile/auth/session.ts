@@ -289,7 +289,7 @@ export async function rotate(db: Database, realm: string, input: z.infer<typeof 
 
 export const viewInput = z
   .strictObject({
-    screen: z.enum(["explore", "work", "room", "studio", "settings", "earnings", "inbox"]),
+    screen: z.enum(["explore", "work", "room", "studio", "settings", "inbox"]),
     params: z.strictObject({ roomId: z.uuid().optional(), workId: z.uuid().optional() }).default({}),
     nonce,
   })
@@ -335,6 +335,9 @@ export async function redeemView(db: Database, request: Request, realm: string, 
       )
       .returning();
     if (!grant) return null;
+    // 변경 전에 발급한 일회권도 현재 허용한 화면과 인자만 열 수 있다.
+    const view = viewInput.safeParse({ screen: grant.payload.screen, params: grant.payload.params, nonce });
+    if (!view.success) return null;
     const [family] = await tx
       .select()
       .from(sessions)
@@ -346,7 +349,7 @@ export async function redeemView(db: Database, request: Request, realm: string, 
           isNull(sessions.revokedAt),
         ),
       );
-    if (!family) return null;
+    if (!family || family.epoch !== grant.payload.epoch) return null;
     const token = opaque(),
       csrf = opaque();
     const expiresAt = new Date(Math.min(family.expiresAt.getTime(), now.getTime() + ACCESS_MS));
@@ -361,6 +364,6 @@ export async function redeemView(db: Database, request: Request, realm: string, 
     const name = cookieName(request, realm);
     const cookie =
       `${name}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=600` + (name.startsWith("__Host-") ? "; Secure" : "");
-    return { cookie, data: { ...grant.payload, csrf, expiresAt } };
+    return { cookie, data: { screen: view.data.screen, params: view.data.params, epoch: family.epoch, csrf, expiresAt } };
   });
 }

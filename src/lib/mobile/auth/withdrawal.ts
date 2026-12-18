@@ -1,15 +1,17 @@
 import "server-only";
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { withdrawalInfo } from "@areun/mobile-contracts";
+import { companyEmail } from "@/components/legal/company";
 import type { Database } from "@/db";
-import { mobileTickets, orders, payoutRequests, pointLots, session, storeOrders, user, userPasses } from "@/db/schema";
+import { mobileTickets, orders, pointLots, session, storeOrders, user, userPasses } from "@/db/schema";
 import type { Executor } from "@/lib/points";
 import { rateLimit } from "@/lib/rate-limit";
 import { beginWithdrawal, undoWithdrawal, withdrawalDeadline } from "@/lib/withdrawal";
 import { checkCredential, password } from "./email";
 import { digest, lockFamily, opaque, proof, revokeMobileSessions, type Principal } from "./session";
 
-const purpose = z.enum(["withdrawal", "restore", "revoke_all", "payout"]);
+const purpose = z.enum(["withdrawal", "restore", "revoke_all"]);
 const reason = z.string().trim().max(200).default("");
 export const reauthCommand = z.strictObject({ purpose, reason });
 export const reauth = reauthCommand.extend({ password });
@@ -57,7 +59,7 @@ export async function accountCommand(
   input: z.infer<typeof confirmed>,
 ) {
   const userId = p.userId;
-  if (command === "payout" || !userId || !allowed(p, command)) return null;
+  if (!userId || !allowed(p, command)) return null;
   return db.transaction(async (tx) => {
     const [row] = await tx
       .select({ pending: user.deletionRequestedAt, suspended: user.suspendedUntil })
@@ -95,23 +97,26 @@ export async function accountCommand(
 
 export async function withdrawalSummary(db: Executor, userId: string) {
   const [owner] = await db
-    .select({ stars: user.stars, requestedAt: user.deletionRequestedAt })
+    .select({ requestedAt: user.deletionRequestedAt })
     .from(user)
     .where(eq(user.id, userId));
   if (!owner) return null;
   const now = new Date();
+  const remaining = (kind: "paid" | "bonus" | "dev") =>
+    sql<number>`coalesce(sum(${pointLots.remaining}) filter (
+      where ${pointLots.kind} = ${kind} and (${pointLots.expiresAt} is null or ${pointLots.expiresAt} > now())
+    ),0)`.mapWith(Number);
   const [wallet] = await db
     .select({
-      paid: sql<number>`coalesce(sum(${pointLots.remaining}) filter (where ${pointLots.expiresAt} is null or ${pointLots.expiresAt} > now()),0)`.mapWith(
-        Number,
-      ),
-      expired:
-        sql<number>`coalesce(sum(${pointLots.expiredRemaining} + case when ${pointLots.expiresAt} <= now() then ${pointLots.remaining} else 0 end),0)`.mapWith(
-          Number,
-        ),
+      paid: remaining("paid"),
+      bonus: remaining("bonus"),
+      dev: remaining("dev"),
+      expired: sql<number>`coalesce(sum(
+        ${pointLots.expiredRemaining} + case when ${pointLots.expiresAt} <= now() then ${pointLots.remaining} else 0 end
+      ) filter (where ${pointLots.kind} = 'paid'),0)`.mapWith(Number),
     })
     .from(pointLots)
-    .where(and(eq(pointLots.userId, userId), eq(pointLots.kind, "paid"), isNull(pointLots.lapsedAt)));
+    .where(and(eq(pointLots.userId, userId), isNull(pointLots.lapsedAt)));
   const passes = await db
     .select({ kind: userPasses.kind, startsAt: userPasses.startsAt, expiresAt: userPasses.expiresAt })
     .from(userPasses)
@@ -122,16 +127,17 @@ export async function withdrawalSummary(db: Executor, userId: string) {
     .leftJoin(storeOrders, eq(storeOrders.orderId, orders.id))
     .where(and(eq(orders.userId, userId), inArray(orders.status, ["paid", "pending"])))
     .orderBy(desc(orders.createdAt));
-  const payouts = await db
-    .select({ id: payoutRequests.id, stars: payoutRequests.stars })
-    .from(payoutRequests)
-    .where(and(eq(payoutRequests.userId, userId), eq(payoutRequests.status, "requested")));
-  return {
-    ...owner,
-    ...wallet,
-    passes,
-    payouts,
-    deadline: withdrawalDeadline(owner.requestedAt ?? now),
+  return withdrawalInfo.parse({
+    paid: wallet.paid,
+    bonus: wallet.bonus,
+    dev: wallet.dev,
+    expired: wallet.expired,
+    requestedAt: owner.requestedAt?.toISOString() ?? null,
+    contactEmail: companyEmail() ?? "support@areun.ai",
+    passes: passes.map(({ kind, startsAt, expiresAt }) => ({
+      kind, startsAt: startsAt.toISOString(), expiresAt: expiresAt.toISOString(),
+    })),
+    deadline: withdrawalDeadline(owner.requestedAt ?? now).toISOString(),
     orders: purchases.map(({ orderId, state, store }) => ({ orderId, state, refundHelp: store ?? "support" })),
-  };
+  });
 }

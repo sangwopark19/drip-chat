@@ -21,6 +21,8 @@ const env = {
   MOBILE_REVIEW_DATABASE_URL:
     "postgres://postgres.aaaaaaaaaaaaaaaaaaaa:fixture@aws-0-ap-northeast-2.pooler.supabase.com:6543/postgres",
   MOBILE_REVIEW_MODEL: JSON.stringify({ id: "review-illustration", cost: 60 }),
+  MOBILE_REVIEW_IMAGE_MODEL: JSON.stringify({ id: "review-scene", cost: 50, sizing: "aspect" }),
+  MOBILE_AI_POLICY: JSON.stringify({ chat: "review-illustration", scene: "review-scene" }),
 };
 
 test("심사 시드는 운영 연결이나 개발 환경, 중복·실주소·짧은 자격을 받지 않는다", () => {
@@ -28,6 +30,10 @@ test("심사 시드는 운영 연결이나 개발 환경, 중복·실주소·짧
   assert.ok(!isReviewEmail("reader@review.areun.ai.invalid"));
   for (const bad of [
     { DATABASE_URL: "active" },
+    { MOBILE_REVIEW_IMAGE_MODEL: undefined },
+    { MOBILE_REVIEW_IMAGE_MODEL: JSON.stringify({ id: "review-scene", cost: 50, sizing: "other" }) },
+    { MOBILE_AI_POLICY: JSON.stringify({ chat: "other", scene: "review-scene" }) },
+    { MOBILE_AI_POLICY: JSON.stringify({ chat: "review-illustration", scene: "other" }) },
     { VERCEL: "1" },
     { CI: "true" },
     { NODE_ENV: "production" },
@@ -64,6 +70,15 @@ test("별도 메모리 DB의 표식과 계정을 대조하고 심사 이메일 �
       .values({ realm: "review", dbId: "6d2ac19e-6ddb-47b8-b834-f9d653ded41d" });
     const result = await seedReviewFixtures(source, plan);
     assert.equal(result.accounts, 3);
+    const [image] = await source.select().from(schema.imageModels);
+    assert.deepEqual(
+      [image.id, image.cost, image.sizing, image.allowsAdult, image.aspectRatios],
+      ["review-scene", 50, "aspect", false, ["1:1"]],
+    );
+    const [readerLot] = await source.select().from(schema.pointLots).where(eq(schema.pointLots.userId, ids[0]));
+    assert.equal(readerLot.kind, "dev");
+    assert.equal(readerLot.remaining, 3000);
+    assert.equal(await source.$count(schema.venicePrices), 0);
     assert.equal(await source.$count(schema.user, eq(schema.user.role, "admin")), 0);
     assert.equal(await source.$count(schema.orders), 0);
     assert.equal(await source.$count(schema.consentEvents), 0);

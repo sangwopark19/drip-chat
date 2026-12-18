@@ -13,7 +13,7 @@ import { isSuspended } from "@/lib/moderation-options";
 import type { Executor } from "@/lib/points";
 import { assertReviewMarker } from "./review";
 import { app, storeCatalog } from "./providers";
-import { adjustFanAward } from "./awards";
+import { settleStoreReferral } from "./awards";
 import { fixtureFacts, signFixture, verifyFixture } from "./fixture";
 import { adjustCrowns, cancelMemory, grantCrowns, grantMemory, remainingMemory } from "./rights";
 
@@ -245,6 +245,7 @@ export async function createStoreOrder(context: StoreContext, input: z.infer<typ
         paid: product.paid,
         bonus: product.bonus,
         durationSeconds: product.durationSeconds,
+        legacyFanAward: false,
         createdAt: now,
       })
       .returning();
@@ -459,7 +460,9 @@ export async function reconcileStorePurchase(
         bonusAmount: current.bonus,
       })
       .where(eq(orders.id, orderId));
-    if (context.mode === "live") await adjustFanAward(tx, order, notice.id, first, facts.purchasedAt, facts.refunded);
+    if (context.mode === "live") {
+      await settleStoreReferral(tx, order, notice.id, current.legacyFanAward, facts.purchasedAt, facts.refunded);
+    }
     const finish = facts.store === "apple" ? "apple_finish" : memory ? "play_acknowledge" : "play_consume";
     return update(canceled ? "revoked" : "granted", canceled ? "none" : txn.finish === "done" ? "done" : finish);
   });

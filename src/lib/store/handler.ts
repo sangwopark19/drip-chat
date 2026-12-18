@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 
+import { readerWallet } from "@areun/mobile-contracts";
 import { inReview } from "@/db";
 import { orders, storeOrders, storeTransactions, userPasses } from "@/db/schema";
 import { response } from "@/lib/access/start";
@@ -11,8 +12,6 @@ import type { MobileConfig } from "@/lib/mobile/environment";
 import { isReviewAccount } from "./review";
 import { liveContext, reviewContext, processNativeReceipt } from "./inbox";
 import { appleApi } from "./providers";
-import { DonationError } from "./donations";
-import { confirmIntent, commitDonation, commitPayout, earnings } from "./confirm";
 import { getWallet } from "@/lib/points";
 import {
   storeRealm,
@@ -40,10 +39,6 @@ const finish = z.strictObject({ orderId });
 const routes = new Set([
   "/purchases/mock",
   "/purchases/cancel",
-  "/earnings",
-  "/confirmations",
-  "/donations",
-  "/payouts",
   "/wallet",
   "/products",
   "/orders",
@@ -118,15 +113,17 @@ async function summary(userId: string, store: "apple" | "play", context: StoreCo
       .orderBy(desc(storeOrders.createdAt))
       .limit(12),
   ]);
-  return {
-    ...wallet,
+  return readerWallet.parse({
+    paid: wallet.paid,
+    bonus: wallet.bonus,
+    dev: wallet.dev,
     canOrder: age?.band === "19_plus" && age.canAct,
-    memoryUntil: memory?.end ?? null,
+    memoryUntil: memory?.end.toISOString() ?? null,
     unfinished,
-    history,
+    history: history.map((row) => ({ ...row, createdAt: row.createdAt.toISOString() })),
     mock,
     bindings: store === "play" ? [playAccount(context, userId)] : unfinished.map((x) => x.binding),
-  };
+  });
 }
 
 // 호출자는 라우팅 전에 서버 환경·DB 표식·세션을 대조한다. 인증된 플랫폼에서만 해당 구매처 주문에 접근할 수 있다.
@@ -151,7 +148,7 @@ export async function handleStore(
   const mock = config.realm === "dev";
   const userId = p.userId;
   try {
-    // 심사 계정은 운영의 주문·후원·수익·지갑에 연결하지 않는다.
+    // 심사 계정은 운영의 주문·지갑에 연결하지 않는다.
     const review = !mock && isReviewAccount(userId);
     if (review !== inReview()) return response(403, "restricted");
     const context = mock
@@ -160,14 +157,7 @@ export async function handleStore(
         ? await reviewContext(config)
         : liveContext(config);
     const { db } = context;
-    if (
-      !mock &&
-      (path === "/orders" ||
-        path === "/products" ||
-        path === "/donations" ||
-        path === "/payouts" ||
-        path === "/confirmations")
-    ) {
+    if (!mock && (path === "/orders" || path === "/products")) {
       if (!/^[a-f0-9]{64}$/.test(process.env.MOBILE_STORE_INBOX_KEY ?? "")) throw Error("store_disabled");
       if (store === "apple") appleApi(review);
       else if (
@@ -179,7 +169,6 @@ export async function handleStore(
       listStoreProducts(context, store);
     }
     if (request.method === "GET") {
-      if (path === "/earnings") return response(200, { ...(await earnings(userId, context)), mock });
       if (path === "/wallet") return response(200, await summary(userId, store, context));
       if (path === "/products") return response(200, { items: listStoreProducts(context, store), mock });
       if (path.startsWith("/orders/")) {
@@ -189,16 +178,6 @@ export async function handleStore(
     }
     if (request.method === "POST") {
       const body = await request.json();
-      if (path === "/confirmations") return response(200, await confirmIntent(p, body, context));
-      if (path === "/donations" || path === "/payouts") {
-        const key = z.uuid().parse(request.headers.get("idempotency-key"));
-        return response(
-          200,
-          path === "/donations"
-            ? await commitDonation(p, key, body, context)
-            : await commitPayout(p, key, body, context),
-        );
-      }
       if (path === "/orders") {
         const commandId = z.uuid().parse(request.headers.get("idempotency-key"));
         const { sku, version, quote } = selection.parse(body);
@@ -258,15 +237,6 @@ export async function handleStore(
     }
     return response(404, "unavailable");
   } catch (error) {
-    if (error instanceof DonationError) {
-      const code = ["expired_ticket", "key_conflict", "insufficient_balance", "unavailable"].includes(error.message)
-        ? error.message
-        : "restricted";
-      return response(
-        code === "unavailable" ? 404 : code === "expired_ticket" ? 410 : code === "key_conflict" ? 409 : 403,
-        code,
-      );
-    }
     if (error instanceof z.ZodError || error instanceof SyntaxError) return response(400, "invalid_input");
     const code = error instanceof Error ? error.message : "";
     if (code === "store_disabled") return response(403, "restricted");

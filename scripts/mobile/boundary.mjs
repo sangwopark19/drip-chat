@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { checkAppLinks, checkReaderApp } from "./bundle-checks.mjs";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 const forbidden =
@@ -14,7 +16,9 @@ for (const dir of [
   for (const file of readdirSync(dir, { recursive: true }).filter((f) =>
     /\.(?:[jt]sx?|kt|swift|xml|podspec)$/.test(f),
   )) {
-    if (forbidden.test(readFileSync(join(dir, file), "utf8"))) throw Error("모바일 번들 경계 위반 " + file);
+    const bytes = readFileSync(join(dir, file));
+    if (!file.endsWith(".test.ts")) checkReaderApp(bytes, file);
+    if (forbidden.test(bytes.toString("utf8"))) throw Error("모바일 번들 경계 위반 " + file);
   }
 }
 for (const file of [
@@ -22,5 +26,16 @@ for (const file of [
   "apps/mobile/modules/areun-store/index.ts",
   "apps/mobile/modules/areun-store/android/build.gradle",
 ]) {
+  checkReaderApp(readFileSync(file), file);
   if (forbidden.test(readFileSync(file, "utf8").replaceAll("m.areun.ai", ""))) throw Error("모바일 설정 경계 위반 " + file);
 }
+
+const release = execFileSync("pnpm", ["exec", "expo", "config", "--type", "public", "--json"], {
+  cwd: "apps/mobile",
+  env: {
+    ...process.env, EXPO_PUBLIC_AREUN_PROFILE: "production", EXPO_PUBLIC_AREUN_BUILD: "1",
+    EXPO_OFFLINE: "1", EXPO_NO_DOTENV: "1", EXPO_NO_TELEMETRY: "1",
+  },
+  encoding: "utf8",
+});
+checkAppLinks(JSON.parse(release));

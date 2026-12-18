@@ -11,16 +11,15 @@ import { SOCIAL_PROVIDERS } from "@/lib/social-auth-shared";
 import { activeIdentityProvider } from "@/lib/identity/providers";
 import type { ProviderResult } from "@/lib/identity/types";
 import { minimumAge, saveVerifiedAge } from "./consent";
-import { takeRemote } from "./browser";
+import { identityPurpose, takeRemote } from "./browser";
 import { digest, lockFamily, nonce, opaque, proof, type Principal, upgradeGuest } from "./session";
 
 const provider = z.enum(SOCIAL_PROVIDERS);
 const verifier = z.string().regex(/^[a-zA-Z0-9._~-]{43,128}$/);
-const purpose = z.enum(["creator", "payout", "app_age"]);
 export const oauthStart = z.strictObject({ provider, challenge: proof, state: nonce });
 export const oauthDecision = z.strictObject({ flow: proof, provider, decision: z.enum(["approve", "cancel"]) });
 export const oauthExchange = z.strictObject({ flow: proof, code: proof, verifier, state: nonce });
-export const identityStart = z.strictObject({ purpose, challenge: proof });
+export const identityStart = z.strictObject({ purpose: identityPurpose, challenge: proof });
 export const identityComplete = z.strictObject({
   verifier,
   decision: z.enum(["approve", "cancel"]),
@@ -264,7 +263,8 @@ export async function completeIdentity(
         .where(eq(tickets.id, ticket.id));
       return { result };
     };
-    const target = purpose.parse(remote?.target ?? ticket.payload.purpose);
+    const target = identityPurpose.safeParse(remote?.target ?? ticket.payload.purpose);
+    if (!target.success) return null;
     if (input.decision === "cancel" || (remote && !remote.verified)) return finish("cancelled");
     const verified = remote ? remote.verified : await localIdentity(tx, userId);
     if (!verified) return finish("unavailable");
@@ -296,7 +296,7 @@ export async function completeIdentity(
       .set({
         identityHash,
         identityProvider: issuer,
-        ...(target !== "app_age" && age >= minimumAge() ? { creatorVerifiedAt: new Date() } : {}),
+        ...(target.data === "creator" && age >= minimumAge() ? { creatorVerifiedAt: new Date() } : {}),
       })
       .where(eq(user.id, userId));
     return finish(age >= minimumAge() ? "verified" : "minor");

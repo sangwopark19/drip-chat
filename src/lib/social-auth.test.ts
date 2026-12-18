@@ -393,6 +393,20 @@ test("다른 이메일 계정 연결과 직접 전달한 다른 클라이언트�
   assert.equal((await db.select().from(user).where(eq(user.email, "bad@example.test"))).length, 0);
 });
 
+test("심사 전용 주소로 소셜 가입과 가입 동의 완료를 요청해도 일반 회원과 세션을 만들지 않는다", async () => {
+  const identity: Identity = { provider: "google", sub: "review-reserved", email: "reader@REVIEW.AREUN.AI" };
+  const direct = await finish(await begin("google"), identity);
+  assert.equal(errorCode(direct), "REVIEW_EMAIL_RESERVED");
+  assert.ok(!cookies(direct).includes("session_token"));
+  const { signup, cookie } = pendingSignup(await finish(await begin("google", false), identity));
+  const completed = await post("/social-signup/complete", { signup, consents: required }, cookie);
+  assert.equal(completed.status, 403);
+  assert.equal((await completed.json()).code, "REVIEW_EMAIL_RESERVED");
+  assert.ok(!cookies(completed).includes("session_token"));
+  assert.equal(await db.$count(user, eq(user.email, "reader@review.areun.ai")), 0);
+  assert.equal(await db.$count(account, eq(account.accountId, identity.sub)), 0);
+});
+
 test("이용정지와 탈퇴 후 재가입 제한은 소셜 로그인에도 적용된다", async () => {
   const identity: Identity = { provider: "google", sub: "suspended", email: "suspended@example.test" };
   const member = await sessionUser(await finish(await begin("google"), identity));

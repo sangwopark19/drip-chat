@@ -39,6 +39,7 @@ function commentId(uid: string, key: string) {
 function readableComments(workId: string, creatorId: string, uid: string) {
   return and(
     eq(comments.characterId, workId),
+    eq(comments.donationAmount, 0),
     notBlockedUser(uid, comments.userId),
     notBlockedUser(creatorId, comments.userId),
     isNull(user.deletionRequestedAt),

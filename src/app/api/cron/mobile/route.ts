@@ -4,6 +4,7 @@ import { trialAvailable } from "@/lib/mobile/auth/trial";
 import { internalConfig } from "@/lib/mobile/environment";
 import { sweepRevocations } from "@/lib/mobile/auth/revocations";
 import { drainStoreInbox } from "@/lib/store/inbox";
+import { syncReviewPrices } from "@/lib/ai/review-pricing";
 import { recoverMobileMedia } from "@/lib/access/media";
 import { expireStaleGenerations } from "@/lib/chat/generation";
 import { db, runReview } from "@/db";
@@ -39,6 +40,10 @@ export async function GET(request: Request) {
         await pruneMobileAuth(db);
         await pruneIntents(db);
       });
+    },
+    reviewPrices: async () => {
+      if (process.env.MOBILE_REVIEW_AI_ENABLED !== "true" || !reviewEnabled()) return;
+      await runReview(await reviewDb(), () => syncReviewPrices());
     },
     tokens: () => sweepRevocations(),
     turns: () => expireStaleGenerations(),

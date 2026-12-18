@@ -165,7 +165,10 @@ test("메일 발송 없이 Better Auth 비밀번호 재설정 후 다른 설치�
 
 test("탈퇴는 동일 사용자·설치·사유의 재인증을 요구하고 철회 후에도 광고와 세션을 복원하지 않는다", async () => {
   const { member, email, userId } = await register();
+  await db.update(user).set({ stars: 54000 }).where(eq(user.id, userId));
   const info = (await call("/me/withdrawal", undefined, member.access)).data;
+  assert.ok(!("stars" in info) && !("payouts" in info));
+  assert.ok(info.contactEmail);
   assert.equal(info.requestedAt, null);
   const ad = (await getConsents(db, userId)).find((a) => a.topic === "ad")!;
   await call("/consents/ad", { manifestHash: ad.manifestHash, action: "allow", rev: ad.rev }, member.access);
@@ -185,10 +188,13 @@ test("탈퇴는 동일 사용자·설치·사유의 재인증을 요구하고 �
   const { data: waiting } = await call("/auth/email", login, returning.access);
   assert.equal(waiting.scope, "withdrawal");
   await call("/me", undefined, waiting.access, 403);
-  await call("/withdrawal", undefined, waiting.access);
+  const rights = (await call("/withdrawal", undefined, waiting.access)).data;
+  assert.ok(!("stars" in rights) && !("payouts" in rights));
+  assert.equal(rights.deadline, pending.deadline);
   const { data: restore } = await call("/auth/reauth", { purpose: "restore", password }, waiting.access);
   await call("/withdrawal/restore", { reauth: restore.reauth }, waiting.access);
   await call("/me", undefined, waiting.access, 401);
+  assert.equal((await db.select().from(user).where(eq(user.id, userId)))[0].stars, 54000);
   assert.equal(await hasConsent(db, userId, "ad"), false);
 });
 

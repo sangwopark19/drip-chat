@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { donations, orders, payoutRequests, pointLots, pointTransactions, starTransactions, user } from "./schema";
 
 const at = (name: string) => timestamp(name, { withTimezone: true, precision: 3 });
@@ -25,6 +25,8 @@ export const storeOrders = pgTable(
     paid: integer("paid").notNull(),
     bonus: integer("bonus").notNull(),
     durationSeconds: integer("duration_seconds").notNull(),
+    // 변경 전 생성된 주문에만 당시 팬 유입 보상 조건을 유지한다. 결제 승인·통지 시각과 무관하다.
+    legacyFanAward: boolean("legacy_fan_award").notNull().default(false),
     createdAt: created(),
   },
   (t) => [

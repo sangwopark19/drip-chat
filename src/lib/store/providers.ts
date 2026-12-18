@@ -21,13 +21,15 @@ export const skus = [
 const memory = skus[5];
 const validSku = z.enum(skus);
 const price = z.int().positive().max(999_999_999);
+const purchaseOptions = z.record(validSku, z.string().regex(/^[a-z0-9-]{1,63}$/));
 const catalog = z.strictObject({
   version: z.int().positive(),
   prices: z.record(validSku, price),
-  sharedBalanceAndGiftsApproved: z.literal(true),
+  sharedBalanceApproved: z.literal(true),
+  creatorPayments: z.literal("web-only"),
   // 판매 지역과 승인한 구매 자격이 명시되기 전에는 결제창을 열지 않는다.
   purchaseEligibility: z.literal("verified-adult"),
-  purchaseOptions: z.record(validSku, z.string().regex(/^[a-z0-9-]{1,63}$/)).optional(),
+  purchaseOptions: purchaseOptions.optional(),
 });
 export function storeCatalog(store: "apple" | "play") {
   const value = catalog.safeParse(
@@ -263,6 +265,11 @@ const playOrder = z.object({
     cancellationEvent: z.never().optional(),
   }),
 });
+// 판매 설정을 전환하거나 신규 판매를 중지해도 기존 주문의 복구·환불에는 동결된 옵션 대조가 필요하다.
+function playOptions() {
+  return z.object({ purchaseOptions }).parse(JSON.parse(process.env.MOBILE_PLAY_CATALOG ?? "null")).purchaseOptions;
+}
+
 export function playTransaction(raw: unknown, details: unknown, token: string, sandbox: boolean): StoreCheck {
   const p = productPurchase.parse(raw);
   const order = playOrder.parse(details);
@@ -275,7 +282,7 @@ export function playTransaction(raw: unknown, details: unknown, token: string, s
     order.purchaseToken !== token ||
     sku !== line.productId ||
     offer.purchaseOptionId !== line.oneTimePurchaseDetails.purchaseOptionId ||
-    offer.purchaseOptionId !== storeCatalog("play").purchaseOptions?.[sku] ||
+    offer.purchaseOptionId !== playOptions()[sku] ||
     (sku === memory) !== !!offer.rentOfferDetails ||
     (sku === memory) !== !!line.oneTimePurchaseDetails.rentalDetails ||
     (p.purchaseStateContext.purchaseState !== "PURCHASED" &&

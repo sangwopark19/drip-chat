@@ -6,18 +6,20 @@ import type { Executor } from "@/lib/points";
 import { claimReferral } from "@/lib/referrals";
 import { revokeUnusedRewards } from "@/lib/refund-entitlements";
 
-// 팬 보상 기준액은 한 번만 동결한다. 이미 지급한 정산액은 손대지 않고 차이만 다음 잔액에 반영한다.
-export async function adjustFanAward(
+// 친구 초대 보너스는 그대로 처리한다. 팬 유입 적립은 변경 전 주문의 최초 승인과 기지급분의 조정만 허용한다.
+export async function settleStoreReferral(
   tx: Executor,
   order: Order,
   event: string,
-  first: boolean,
+  legacyFanAward: boolean,
   at: Date,
   refunded: number,
 ) {
   if (!order.userId) throw Error("store_unavailable");
+  const first = order.status === "pending";
   if (first) await claimReferral(tx, order.userId, order.id, at);
   if (refunded === order.amount && order.refundedAmount !== refunded) await revokeUnusedRewards(tx, order);
+  if (first && !legacyFanAward) return;
   if (first) {
     const [owner] = await tx
       .select({ id: referrals.referrerId })
