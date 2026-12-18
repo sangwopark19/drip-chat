@@ -7,7 +7,7 @@ const eslintConfig = defineConfig([
   ...nextTs,
   // Override default ignores of eslint-config-next.
   globalIgnores([
-    "apps/**", "packages/**",
+    "apps/**", "packages/**", ".data/**",
     // Default ignores of eslint-config-next:
     ".next/**",
     ".next-*/**",

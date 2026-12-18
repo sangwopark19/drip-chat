@@ -6,7 +6,10 @@ import { sweepRevocations } from "@/lib/mobile/auth/revocations";
 import { drainStoreInbox } from "@/lib/store/inbox";
 import { recoverMobileMedia } from "@/lib/access/media";
 import { expireStaleGenerations } from "@/lib/chat/generation";
-import { db } from "@/db";
+import { db, runReview } from "@/db";
+import { reviewEnabled, reviewDb } from "@/lib/store/review";
+import { pruneMobileAuth } from "@/lib/mobile/auth/session";
+import { pruneIntents } from "@/lib/access/start";
 import { deliveries } from "@/db/schema";
 import { and, eq, lt } from "drizzle-orm";
 
@@ -28,6 +31,15 @@ export async function GET(request: Request) {
   if (config.realm !== "prod") return new Response(null, { status: 404 });
   const tasks = {
     store: () => drainStoreInbox(config),
+    review: async () => {
+      if (!reviewEnabled()) return;
+      await runReview(await reviewDb(), async () => {
+        await expireStaleGenerations();
+        await recoverMobileMedia();
+        await pruneMobileAuth(db);
+        await pruneIntents(db);
+      });
+    },
     tokens: () => sweepRevocations(),
     turns: () => expireStaleGenerations(),
     media: () => recoverMobileMedia(),

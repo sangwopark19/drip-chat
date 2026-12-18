@@ -61,6 +61,8 @@ function inspectBundle(bytes) {
 }
 const result = { platform, sha, build, version: expo.version, appId, signed: false, uploaded: false };
 if (ios) {
+  const plist = read("plutil", ["-convert", "xml1", "-o", "-", join(app, "ios/app/Info.plist")]);
+  if (/NSBonjourServices|NSLocalNetworkUsageDescription|exp\+areun|NSAllows(?:LocalNetworking|ArbitraryLoads)<\/key>\s*<true/.test(plist)) throw Error("development networking");
   run("bundle", ["exec", "pod", "install", "--project-directory=ios"], app);
   const scheme = readdirSync(join(app, "ios")).find(x => x.endsWith(".xcodeproj")).split(".")[0];
   const args = ["-workspace", "ios/" + scheme + ".xcworkspace", "-scheme", scheme, "-configuration", "Release",
