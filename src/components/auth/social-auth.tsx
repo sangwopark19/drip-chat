@@ -15,6 +15,7 @@ import {
 } from "./auth-entry";
 import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
 import { prepareSocialRedirect, watchSocialRedirect } from "./social-redirect";
+import { nextTarget } from "./next-target";
 import { withNext } from "./safe-next";
 
 type Attempt = { stop?: () => void };
@@ -61,6 +62,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   if (resume) available.sort((a, b) => Number(b === resume) - Number(a === resume));
   const offerEmail = mode === "signup" && available.length > 0;
   const googleHelp = !linking && providers.google;
+  const reselect = scene === undefined && nextTarget(next)?.kind === "chat-start";
   const browserPath = linking ? "/login" : browserEntryPath(mode, next, officialId, scene);
 
   function openBrowser(provider: BrowserProvider) {
@@ -185,7 +187,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
                     <ExternalLink className="size-4" />
                   </Button>
                   <div id={helpId} hidden={!expanded} className="rounded-xl bg-muted/60 p-3 text-[13px]">
-                    {expanded && <BrowserHelp provider={provider} path={browserPath} authOrigin={authOrigin} embedded={embedded} menuReady={menuPath === browserPath} />}
+                    {expanded && <BrowserHelp reselect={reselect} provider={provider} path={browserPath} authOrigin={authOrigin} embedded={embedded} menuReady={menuPath === browserPath} />}
                     {provider === "kakao" && (
                       <button type="button" className="min-h-11 w-full underline underline-offset-4" onClick={() => void start("kakao")}>
                         이 화면에서 카카오계정으로 로그인
@@ -244,7 +246,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
               <summary className="cursor-pointer py-2 text-center group-open:font-medium group-open:text-foreground">
                 Google 로그인이 안 되나요?
               </summary>
-              <BrowserHelp provider="google" path={browserPath} authOrigin={authOrigin} />
+              <BrowserHelp reselect={reselect} provider="google" path={browserPath} authOrigin={authOrigin} />
             </details>
           )}
           {offerEmail && (
@@ -288,7 +290,8 @@ function browserUrl(path: string, provider: BrowserProvider, authOrigin?: string
   return browserEntryUrl(path, authOrigin ?? window.location.origin, provider, window.__dripAnalytics?.campaign?.());
 }
 
-function BrowserHelp({ path, provider, authOrigin, embedded, menuReady }: {
+function BrowserHelp({ path, provider, authOrigin, embedded, menuReady, reselect }: {
+  reselect: boolean;
   path: string; provider: BrowserProvider; authOrigin?: string; embedded?: ReturnType<typeof embeddedPlatform>; menuReady?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
@@ -313,6 +316,7 @@ function BrowserHelp({ path, provider, authOrigin, embedded, menuReady }: {
           : embedded === "ios" ? <>상단 <strong>··· → Safari에서 열기</strong> 또는 <strong>브라우저에서 열기</strong>를 선택해 주세요.</>
           : <>앱 메뉴 <strong>··· → 브라우저에서 열기</strong>를 선택해 주세요.</>}
         {" "}열린 화면에서 <strong>{SOCIAL_PROVIDER_LABELS[provider]} 버튼</strong>을 눌러 주세요.
+        {reselect && <span className="mt-1 block font-medium">외부 브라우저에서는 로그인 후 작품과 시작 설정을 다시 선택해 주세요.</span>}
       </p>
       <Button type="button" variant="outline" className="h-10 rounded-lg text-foreground" onClick={() => void copy()}>
         <Copy /> {menuReady ? "메뉴가 없으면 주소 복사" : "로그인 주소 복사"}

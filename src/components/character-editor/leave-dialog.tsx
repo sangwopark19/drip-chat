@@ -26,14 +26,14 @@ export function LeaveDialog({
         <DialogHeader>
           <DialogTitle>{mode === "new" ? "캐릭터 제작 나가기" : "캐릭터 수정 나가기"}</DialogTitle>
           <DialogDescription className="whitespace-pre-line leading-relaxed">
-            {"저장하는 시점을 기준으로 1년간 보관되며,\n최신 데이터로 임시 저장됩니다"}
+            저장하지 않은 변경이 있어요. 임시 저장한 내용은 저장 시점부터 1년간 보관돼요.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter className="grid grid-cols-2 gap-2 sm:grid-cols-2">
           <Button type="button" variant="outline" onClick={onLeave} disabled={saving} className="h-10">
-            나가기
+            저장 안 함
           </Button>
-          <Button type="button" onClick={onSaveAndLeave} disabled={saving} className="bg-brand h-10 font-semibold text-white hover:brightness-110">
+          <Button type="button" onClick={onSaveAndLeave} disabled={saving} className="h-10 font-semibold">
             {saving && <Loader2 className="animate-spin" />}
             저장 후 나가기
           </Button>

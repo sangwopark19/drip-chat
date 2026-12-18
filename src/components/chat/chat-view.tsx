@@ -1,12 +1,12 @@
 "use client";
 
 import { createPortal } from "react-dom";
-import { useLayoutEffect, useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useId, useLayoutEffect, useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useChat } from "@ai-sdk/react";
 import { createIdGenerator, DefaultChatTransport } from "ai";
-import { AlertTriangle, ChevronLeft, Coins, Lock, MoreVertical, PanelRightClose, PanelRightOpen, Sparkles } from "lucide-react";
+import { AlertTriangle, ChevronLeft, Coins, Lock, Menu, PanelRightClose, PanelRightOpen, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { ReportDialog } from "@/components/common/report-dialog";
 import { AvatarImg } from "@/components/common/avatar-img";
@@ -58,8 +58,9 @@ import { MessageItem, type MessageActions, type RegenerateMode } from "./message
 import { ReplyPicker } from "./reply-picker";
 import { OpeningReply } from "./reply-segments";
 import { RoomInfo, useRoomInfoPanel } from "./room-info";
+import { followsReply, roomReadings } from "./room-reading";
 import { applyRoomSyncs } from "./room-sync";
-import { TEXT_SIZE_CLASS, useChatSettings, type TextSize } from "./settings-store";
+import { useChatSettings, type TextSize } from "./settings-store";
 import { ListenDialog, type ListenEstimate } from "./listen-dialog";
 import type { VoiceQuote } from "@/lib/voices";
 import { StatusWindowPanel } from "./status-window-panel";
@@ -153,6 +154,7 @@ const noSubscribe = () => () => {};
 
 export function ChatView(props: ChatViewProps) {
   const { character } = props;
+  const headerId = useId();
   // 고정 상태창을 켠 작품만 답변 끝의 상태창 태그를 본문에서 뺀다 (끈 작품은 같은 모양의 글도 본문 그대로).
   const statusWindowOn = Boolean(character.statusWindow);
   const router = useRouter();
@@ -179,7 +181,16 @@ export function ChatView(props: ChatViewProps) {
   const [trigger, setTrigger] = useState<Trigger>("submit");
   /** 입력창 이미지 토글 (보내면 꺼진다) */
   const [imageNext, setImageNext] = useState(false);
-  const [headerHidden, setHeaderHidden] = useState(false);
+  const [showLatest, setShowLatest] = useState(false);
+  const [stopping, setStopping] = useState(false);
+  const stopPending = useRef(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [rejected, setRejected] = useState("");
+  // 쓰던 문장 뒤에 다음 초안을 이미 입력했을 때 실패한 요청이 이를 덮어쓰지 않는다.
+  const returnInput = (text: string) => {
+    if (inputRef.current?.value.trim()) setRejected(text);
+    else setInput(text);
+  };
   // 대화방 정보: 넓은 화면은 옆 패널(열림 상태를 기기에 기억), 좁은 화면은 서랍. 둘 다 같은 메뉴 패널·대화창(menuPanel)을 연다.
   const [infoOpen, toggleInfo] = useRoomInfoPanel();
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -205,10 +216,35 @@ export function ChatView(props: ChatViewProps) {
   };
   const [pending, startTransition] = useTransition();
 
+  // 일부 모바일 브라우저는 키보드가 열려도 dvh가 줄지 않는다. 확대 중에는 원래 레이아웃을 유지한다.
+  const frameRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = frameRef.current;
+    const viewport = window.visualViewport;
+    if (!frame || !viewport) return;
+    const resize = () => {
+      const keyboard = viewport.scale === 1 && window.innerHeight - viewport.height > 80;
+      if (keyboard) {
+        frame.style.setProperty("--room-height", `${viewport.height}px`);
+        frame.style.marginTop = `${Math.max(0, viewport.offsetTop)}px`;
+      } else {
+        frame.style.removeProperty("--room-height");
+        frame.style.removeProperty("margin-top");
+      }
+    };
+    resize();
+    viewport.addEventListener("resize", resize);
+    viewport.addEventListener("scroll", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      viewport.removeEventListener("scroll", resize);
+    };
+  }, []);
+
   const scrollRef = useRef<HTMLDivElement>(null);
-  const stickToBottom = useRef(true);
+  const stickToBottom = useRef(Boolean(props.initialMessages.length || props.activeGeneration));
   const lastScrollTop = useRef(0);
-  const lastUserScroll = useRef(0);
+  const restoreTop = useRef<number | null>(null);
   const lastTrigger = useRef<Trigger>("submit");
   /** 이 화면이 받고 있는 생성 (보낸 것 또는 이어 받는 것). 중단·이어보기·답변 뒤 이미지에 쓴다 */
   const [streamInfo, setStreamInfo] = useState<GenerationInfo | null>(null);
@@ -297,7 +333,7 @@ export function ChatView(props: ChatViewProps) {
       if (s.recommendedSeen.includes(character.id)) return;
       s.set({ recommendedSeen: [...s.recommendedSeen.slice(-199), character.id] });
       // 휴대폰에서 아래쪽 안내가 입력창을 가리지 않게 위에 띄운다 (첫 마디를 고르는 순간이다).
-      toast.message("제작자 권장 모델을 적용했어요", { description: "입력창 위 모델 선택에서 언제든 바꿀 수 있어요.", position: "top-center" });
+      toast.message("제작자 권장 모델을 적용했어요", { description: "입력창 아래 모델 선택에서 언제든 바꿀 수 있어요.", position: "top-center" });
     });
     return () => audioRef.current?.pause();
     // 대화방마다 한 번만 실행한다.
@@ -365,12 +401,12 @@ export function ChatView(props: ChatViewProps) {
         return setPointsDialog({ kind: "paid", message });
       case "SUSPENDED":
         setBlock({ code: "suspended", message });
-        return void toast.error(message);
+        return void toast.error(message, { position: "top-center" });
       case "CHAT_DISABLED":
         setBlock({ code: "private", message });
-        return void toast.error(message);
+        return void toast.error(message, { position: "top-center" });
       default:
-        toast.error(message);
+        toast.error(message, { position: "top-center" });
     }
   };
 
@@ -411,12 +447,16 @@ export function ChatView(props: ChatViewProps) {
       if (part.type === "data-end") endRef.current = part.data;
     },
     onError: (err) => {
-      // 연결만 끊겼다: 서버는 계속 만들고 있으니 onFinish에서 이어 받는다.
-      if (isDisconnect(err) && generationRef.current) return;
+      // 이어보기의 GET 자체가 실패하면 SDK는 onFinish를 부르지 않는다. 연결 오류는 여기서만 재시도한다.
+      if (isDisconnect(err) && generationRef.current) {
+        if (!stopPending.current) scheduleResume();
+        return;
+      }
       setStreamInfo(null);
       const info = parseError(err);
       const busyElsewhere = info?.code === "GENERATING";
       generationRef.current = null;
+      setReconnecting(false);
       if (busyElsewhere) toast.message(info.error ?? "다른 화면에서 답변을 만들고 있어요", { description: "만들고 있는 답변을 이어서 보여 드릴게요." });
       else handleApiError(info, "응답을 받지 못했어요. 잠시 후 다시 시도해 주세요.");
       // 서버가 요청을 거절했다면(사용자 메시지 미저장) 낙관적으로 추가한 메시지를 되돌린다.
@@ -424,7 +464,7 @@ export function ChatView(props: ChatViewProps) {
         setMessages((prev) => {
           const last = prev[prev.length - 1];
           if (last?.role !== "user") return prev;
-          setInput(textOf(last));
+          returnInput(textOf(last));
           return prev.slice(0, -1);
         });
       }
@@ -434,9 +474,10 @@ export function ChatView(props: ChatViewProps) {
       if (busyElsewhere) setTimeout(() => void resumeGeneration(null), 0);
     },
     onFinish: ({ message, isAbort, isError, isDisconnect: disconnected }) => {
-      if (disconnected && generationRef.current) return scheduleResume();
+      if (disconnected) return;
       // 사용자가 누른 중단은 stopGeneration이 서버 결과로 마무리한다.
-      if (isAbort) return;
+      if (isAbort || stopPending.current) return;
+      setReconnecting(false);
       const gen = generationRef.current;
       const end = endRef.current;
       generationRef.current = null;
@@ -456,7 +497,7 @@ export function ChatView(props: ChatViewProps) {
       if (kind === "regenerate") restorePrevious();
       else setMessages((prev) => prev.filter((m) => m.id !== id));
       if (!stopped) toast.error(end?.refunded ? "빈 응답이 와서 대화 차감을 취소했어요." : "빈 응답이 왔어요. 잠시 후 다시 시도해 주세요.");
-      else if (end.refunded) toast.message("답변이 나오기 전에 멈춰서 대화 차감을 취소했어요.");
+      else if (end.refunded) toast.message("답변이 나오기 전에 멈춰서 대화 차감을 취소했어요.", { position: "top-center" });
       return;
     }
     // 답변 뒤 정산(출력·생각 추가 차감·끊긴 짧은 답변 환불)이 끝난 차감 내역
@@ -547,11 +588,27 @@ export function ChatView(props: ChatViewProps) {
       lastTrigger.current = gen.kind;
       setTrigger(gen.kind);
     }
-    stickToBottom.current = true;
     const token = ++resumeToken.current;
+    setReconnecting(false);
     setResuming(true);
     try {
       await resumeStream(gen ? { body: { generationId: gen.id } } : undefined);
+      // GET 204(서버에 도달하지 않았거나 취소된 요청)는 SDK가 onFinish 없이 종료한다.
+      // 정상 완료·오류·중단·재시도에서는 이미 생성 ID 또는 토큰이 바뀌었다.
+      if (gen && resumeToken.current === token && generationRef.current?.id === gen.id) {
+        generationRef.current = null;
+        setStreamInfo(null);
+        resumeTries.current = 0;
+        if (gen.kind === "submit" && !gen.messageId) {
+          setMessages((prev) => {
+            const last = prev.at(-1);
+            if (last?.role !== "user") return prev;
+            returnInput(textOf(last));
+            return prev.slice(0, -1);
+          });
+        } else if (gen.kind === "regenerate") restorePrevious();
+        toast.message("이어 받을 답변이 없어요", { description: "대화를 확인하고 다시 시도해 주세요.", position: "top-center" });
+      }
     } finally {
       if (resumeToken.current === token) setResuming(false);
     }
@@ -561,9 +618,16 @@ export function ChatView(props: ChatViewProps) {
   const scheduleResume = () => {
     if (resumeTries.current >= 5) {
       generationRef.current = null;
-      return void toast.error("연결이 끊겨 답변을 받지 못했어요", { description: "새로고침하면 저장된 답변을 볼 수 있어요." });
+      setStreamInfo(null);
+      setReconnecting(false);
+      return void toast.error("연결이 끊겨 답변을 받지 못했어요", { description: "새로고침하면 저장된 답변을 볼 수 있어요.", position: "top-center" });
     }
+    const token = ++resumeToken.current;
+    const interrupted = generationRef.current?.id;
+    setReconnecting(true);
+    setResuming(false);
     const run = () => {
+      if (token !== resumeToken.current || !interrupted || generationRef.current?.id !== interrupted || stopPending.current || !scrollRef.current?.clientHeight) return;
       resumeTries.current += 1;
       void resumeGeneration();
     };
@@ -581,6 +645,21 @@ export function ChatView(props: ChatViewProps) {
    * 본문이 나온 뒤면 받은 부분까지 저장되고, 나오기 전이면 차감한 드립을 돌려받는다.
    */
   const stopGeneration = async () => {
+    if (stopPending.current) return;
+    stopPending.current = true;
+    setStopping(true);
+    setReconnecting(false);
+    resumeToken.current++;
+    setResuming(false);
+    try {
+      await requestStop();
+    } finally {
+      stopPending.current = false;
+      setStopping(false);
+    }
+  };
+
+  const requestStop = async () => {
     const gen = generationRef.current;
     void stop();
     if (!gen) return;
@@ -594,6 +673,7 @@ export function ChatView(props: ChatViewProps) {
     const id = result.messageId || gen.messageId;
     if (result.status === "streaming") {
       // 아직 멈추는 중이면 끝날 때까지 이어 본다.
+      stopPending.current = false;
       return void resumeGeneration({ ...gen, messageId: id });
     }
     if (result.text) {
@@ -610,7 +690,7 @@ export function ChatView(props: ChatViewProps) {
         setMessages((prev) => {
           const last = prev[prev.length - 1];
           if (last?.role !== "user") return prev;
-          setInput(textOf(last));
+          returnInput(textOf(last));
           return prev.slice(0, -1);
         });
       } else if (gen.kind === "regenerate") restorePrevious();
@@ -618,7 +698,7 @@ export function ChatView(props: ChatViewProps) {
     }
     discardReply(id, gen.kind);
     if (result.status === "failed") toast.error(result.refunded ? "응답을 만들지 못해 대화 차감을 취소했어요." : "응답을 만들지 못했어요. 잠시 후 다시 시도해 주세요.");
-    else if (result.refunded) toast.message("답변이 나오기 전에 멈춰서 대화 차감을 취소했어요.");
+    else if (result.refunded) toast.message("답변이 나오기 전에 멈춰서 대화 차감을 취소했어요.", { position: "top-center" });
   };
 
   const restorePrevious = () => {
@@ -632,7 +712,7 @@ export function ChatView(props: ChatViewProps) {
     regeneratePrev.current = null;
   };
 
-  const busy = status === "submitted" || status === "streaming" || resuming;
+  const busy = status === "submitted" || status === "streaming" || resuming || reconnecting || stopping;
   const userTurns = messages.filter((m) => m.role === "user").length;
   const selectedModel = props.models.find((m) => m.id === modelId) ?? props.models[0];
   const lastMessage = messages[messages.length - 1];
@@ -693,11 +773,13 @@ export function ChatView(props: ChatViewProps) {
   // useChat은 화면이 떨어질 때(다른 페이지로 이동해 숨겨질 때, 개발 모드의 StrictMode 재실행) 수신을 멈추므로,
   // 받던 답변이 남아 있으면 다시 붙을 때 이어 받는다. 서버는 그동안에도 계속 만들고 있다.
   useEffect(() => {
+    const token = resumeToken;
     if (pendingResume.current && generationRef.current) {
       pendingResume.current = false;
       void resumeGeneration();
     }
     return () => {
+      token.current++;
       if (generationRef.current) pendingResume.current = true;
     };
     // 붙고 떨어질 때만 실행한다.
@@ -754,7 +836,7 @@ export function ChatView(props: ChatViewProps) {
     };
   }, [selectedModel, notes, room, character, settings.outputMultiplier, settings.thinkingEffort, props.passes, hasMemoryPass]);
 
-  // ── 스크롤 · 상단 바 자동 숨김(모바일) ─────────────────────────────────
+  // ── 스크롤 · 읽던 위치 복원 ─────────────────────────────────
   // 맨 아래 따라가기는 마지막 답변 아래의 고정 상태창 카드 끝까지 내려가지 않는다(followTop).
   // 답변이 끝나 카드가 나타날 때 읽던 답변 끝을 화면에 남기고, 카드는 윗부분만 보인다. 나머지는 이용자가 내려서 본다.
   const statusRef = useRef<HTMLElement>(null);
@@ -777,7 +859,7 @@ export function ChatView(props: ChatViewProps) {
   useEffect(() => {
     toPickerRef.current = suggestions.length > 0 || helping === "suggest" || firstTurnReplies;
   }, [suggestions, helping, firstTurnReplies]);
-  const followTop = (el: HTMLDivElement) => {
+  const followTop = useCallback((el: HTMLDivElement) => {
     const bottom = el.scrollHeight - el.clientHeight;
     const card = statusRef.current;
     // 답변을 쓰는 동안 숨긴 카드(높이 0)는 없는 것으로 본다.
@@ -786,57 +868,80 @@ export function ChatView(props: ChatViewProps) {
     const height = card.offsetHeight;
     const peek = height <= el.clientHeight * STATUS_FULL_SHARE ? height : Math.min(height, Math.max(STATUS_PEEK_MIN, el.clientHeight * STATUS_PEEK_SHARE));
     return Math.max(0, Math.min(bottom, cardTop + peek - el.clientHeight));
-  };
-  /** 따라가는 화면을 멈출 위치까지 내린다. 이용자가 그보다 더 내려 둔 화면은 끌어올리지 않는다 */
-  const follow = (el: HTMLDivElement) => {
-    const top = followTop(el);
-    if (el.scrollTop < top) el.scrollTop = top;
-    lastScrollTop.current = el.scrollTop;
-  };
-  const followRefFn = useRef(follow);
-  useEffect(() => {
-    followRefFn.current = follow;
-  });
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    if (stickToBottom.current && (settings.autoScroll || status !== "streaming")) followRefFn.current(el);
-  }, [messages, status, settings.autoScroll, extras, suggestions, helping]);
-
-  // 글꼴·그림이 늦게 불러와져 내용이 길어져도, 맨 아래를 보던 화면은 맨 아래에 붙여 둔다 (마지막의 답변 고르기가 잘리지 않게).
+  }, []);
   const contentRef = useRef<HTMLDivElement>(null);
-  const followRef = useRef(true);
-  useEffect(() => {
-    followRef.current = settings.autoScroll || status !== "streaming";
-  }, [settings.autoScroll, status]);
+  const follow = useCallback((el: HTMLDivElement) => {
+    if (!el.clientHeight) return;
+    if (restoreTop.current !== null) {
+      el.scrollTop = restoreTop.current;
+      if (el.scrollTop >= restoreTop.current - 1) restoreTop.current = null;
+    } else if (stickToBottom.current) {
+      const target = followTop(el);
+      if (el.scrollTop < target) el.scrollTop = target;
+    }
+    lastScrollTop.current = el.scrollTop;
+    setShowLatest(followTop(el) - el.scrollTop > 36);
+  }, [followTop]);
+
+  // Activity가 숨겨지거나 경로 캐시에서 퇴출되는 두 경우 모두, 문서가 살아 있는 동안만 복원한다.
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    const field = inputRef.current;
+    if (!el || !field || readOnly) {
+      roomReadings.forget(room.id);
+      return;
+    }
+    const saved = roomReadings.take(room.id);
+    if (saved) {
+      // Activity가 DOM을 보존한 경우 이미 값이 있다. 완전 재마운트에서만 초기 초안을 채운다.
+      if (saved.draft && !field.value) queueMicrotask(() => {
+        if (inputRef.current === field && !field.value) setInput(saved.draft);
+      });
+      stickToBottom.current = saved.following;
+      restoreTop.current = saved.following ? null : saved.top;
+    }
+    follow(el);
+    return () => {
+      if (el.clientHeight) lastScrollTop.current = el.scrollTop;
+      roomReadings.put(room.id, {
+        draft: field.value,
+        top: lastScrollTop.current,
+        following: stickToBottom.current,
+      });
+    };
+  }, [room.id, readOnly, follow]);
+
   useEffect(() => {
     const el = scrollRef.current;
     const content = contentRef.current;
     if (!el || !content) return;
-    const observer = new ResizeObserver(() => {
-      if (!stickToBottom.current || !followRef.current) return;
-      followRefFn.current(el);
-    });
-    // 내용이 길어질 때와, 보이는 칸이 줄어들 때(머리가 다시 보이거나 창 크기가 바뀔 때) 모두 맞춘다.
+    const update = () => {
+      if (settings.autoScroll || status !== "streaming") follow(el);
+      else if (el.clientHeight) setShowLatest(followTop(el) - el.scrollTop > 36);
+    };
+    update();
+    const observer = new ResizeObserver(update);
     observer.observe(content);
     observer.observe(el);
     return () => observer.disconnect();
-  }, []);
+  }, [settings.autoScroll, status, follow, followTop, hideContent]);
 
   const onScroll = () => {
     const el = scrollRef.current;
-    if (!el) return;
-    // 멈출 위치 근처이거나 그보다 아래(상태창 카드를 내려 보는 중)면 계속 따라간다.
-    stickToBottom.current = followTop(el) - el.scrollTop < 120;
-    const delta = el.scrollTop - lastScrollTop.current;
-    // 사용자가 직접 스크롤할 때만 상단 바를 숨기거나 보인다.
-    if (Date.now() - lastUserScroll.current < 400 && Math.abs(delta) > 12) {
-      setHeaderHidden(delta > 0 && el.scrollTop > 80);
+    if (!el?.clientHeight) return;
+    const target = followTop(el);
+    if (restoreTop.current === null) {
+      stickToBottom.current = followsReply(el.scrollTop, lastScrollTop.current, target, stickToBottom.current);
     }
     lastScrollTop.current = el.scrollTop;
+    setShowLatest(target - el.scrollTop > 36);
   };
-  const markUserScroll = () => {
-    lastUserScroll.current = Date.now();
+  const markUserScroll = () => { restoreTop.current = null; };
+  const jumpToLatest = () => {
+    restoreTop.current = null;
+    stickToBottom.current = true;
+    const el = scrollRef.current;
+    if (el) follow(el);
   };
 
   // ── 메시지 보내기 · 이어쓰기 ─────────────────────────────────────────
@@ -852,6 +957,7 @@ export function ChatView(props: ChatViewProps) {
 
   /** 새 생성을 시작한다: 화면이 만든 생성 ID를 요청에 실어 중단·이어보기에 쓴다. */
   const beginGeneration = (kind: Trigger, withImage = false, messageId = "") => {
+    restoreTop.current = null;
     const id = newGenerationId();
     generationRef.current = { id, kind, messageId, withImage };
     handledGenerations.current.add(id);
@@ -863,7 +969,7 @@ export function ChatView(props: ChatViewProps) {
   };
 
   const send = (value: string) => {
-    if (busy || readOnly) return;
+    if (busy || readOnly || stopPending.current || generationRef.current) return;
     clearError();
     const generation = beginGeneration("submit", takeImageRequest());
     stickToBottom.current = true;
@@ -873,7 +979,7 @@ export function ChatView(props: ChatViewProps) {
   };
 
   const continueStory = () => {
-    if (busy || readOnly) return;
+    if (busy || readOnly || stopPending.current || generationRef.current) return;
     clearError();
     const generation = beginGeneration("continue", takeImageRequest());
     stickToBottom.current = true;
@@ -883,7 +989,7 @@ export function ChatView(props: ChatViewProps) {
 
   const doRegenerate = (extra: { direction?: string; modelId?: string } = {}) => {
     const last = messages[messages.length - 1];
-    if (!last || last.role !== "assistant" || busy || readOnly) return;
+    if (!last || last.role !== "assistant" || busy || readOnly || stopPending.current || generationRef.current) return;
     clearError();
     const generation = beginGeneration("regenerate", false, last.id);
     regenerateBase.current = variants[last.id] ?? [textOf(last)];
@@ -895,7 +1001,9 @@ export function ChatView(props: ChatViewProps) {
   const onModelChange = (id: string) => {
     setModelId(id);
     modelRef.current = id;
-    void updateRoomSettings(room.id, { modelId: id });
+    void updateRoomSettings(room.id, { modelId: id }).then((result) => {
+      if (!result.ok && modelRef.current === id) toast.error(result.error);
+    });
   };
 
   const askHelper = async (mode: "suggest" | "impersonate") => {
@@ -1095,6 +1203,11 @@ export function ChatView(props: ChatViewProps) {
       toast.error(res.error);
       return false;
     }
+    setInput("");
+    setRejected("");
+    restoreTop.current = null;
+    stickToBottom.current = false;
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
     setMessages([]);
     setVariants({});
     setExtras({});
@@ -1151,7 +1264,7 @@ export function ChatView(props: ChatViewProps) {
     });
   };
   const avatar = character.images[0]?.url;
-  const textSize = cn(TEXT_SIZE_CLASS[settings.textSize], WIDE_TEXT_SIZE_CLASS[settings.textSize]);
+  const textSize = cn(READER_SIZE[settings.textSize], "leading-[1.68] tracking-[-.012em] [text-wrap:pretty] [word-break:normal]");
   const bubbleClass = (BUBBLE_COLORS.find((b) => b.value === room.bubble) ?? BUBBLE_COLORS[0]).className;
   const storyMode = room.storyMode;
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
@@ -1163,47 +1276,45 @@ export function ChatView(props: ChatViewProps) {
   const sceneCost = props.sceneImageCost ?? 0;
 
   return (
-    // 1024px 미만에서는 앱 상단 바를 숨기고(layout/hide-app-header.tsx) 이 화면이 창 높이를 다 쓴다.
-    // 넓은 화면에서 대화방 정보 패널을 열면 머리·대화·입력창 오른쪽에 패널 칸을 둔다.
     <div
+      ref={frameRef}
       className={cn(
-        "flex h-dvh flex-col overflow-hidden lg:h-[calc(100dvh-var(--header-height))]",
+        "flex h-[var(--room-height,100dvh)] min-w-0 flex-col overflow-hidden bg-background",
         infoOpen && "xl:grid xl:grid-cols-[minmax(0,1fr)_22rem] xl:grid-rows-[auto_minmax(0,1fr)_auto]",
       )}
     >
-      <HideAppHeader />
-      {/* 대화방 머리 (휴대폰에서 아래로 스크롤하면 숨기고, 위로 스크롤하거나 대화를 누르면 다시 보인다) */}
-      <div className={cn("z-10 grid shrink-0 grid-rows-[1fr] transition-[grid-template-rows] duration-200", headerHidden && "max-sm:grid-rows-[0fr]")}>
-        <div className="min-h-0 overflow-hidden">
-          <div className="flex h-14 items-center gap-2 border-b border-border/60 bg-background px-2 sm:px-4">
-            <Button variant="ghost" size="icon" asChild aria-label="캐릭터로 돌아가기">
-              <Link href={`/character/${character.id}`}>
-                <ChevronLeft className="size-5" />
-              </Link>
+      <HideAppHeader desktop zeroHeight />
+      <header className="shrink-0 border-b border-border/70">
+        <div className="mx-auto flex h-[57px] w-full max-w-[978px] items-center gap-1 px-2 sm:h-[65px] sm:gap-2 sm:px-3.5">
+            <Button variant="ghost" size="icon" className="size-10" asChild aria-label="채팅 목록">
+              <Link href="/chats"><ChevronLeft className="size-5" /></Link>
             </Button>
-            <AvatarImg src={avatar} name={character.name} className="size-8" />
-            <div className="min-w-0 flex-1">
-              <p className="flex items-center gap-1.5 truncate">
-                <span className="truncate font-serif text-[15px] font-bold tracking-tight">{room.title || character.name}</span>
-                {character.isAdult && <span className="shrink-0 rounded bg-rose-500/15 px-1 text-[10px] font-bold text-rose-300">19</span>}
-              </p>
-              {(latestMeta.date || latestMeta.location) && !hideContent && (
-                <p className="truncate text-[11px] text-muted-foreground">{[latestMeta.date, latestMeta.location].filter(Boolean).join(" · ")}</p>
-              )}
-            </div>
-            {/* 넓은 화면(lg 이상)은 앱 상단 바에 보유 크라운이 있다 */}
-            <Link
-              href="/store"
-              className="flex h-7 shrink-0 items-center gap-1 rounded-full bg-muted px-2.5 text-xs font-semibold lg:hidden"
-              aria-label={`보유 ${POINT_NAME}`}
-            >
-              <Coins className="size-3.5 text-primary" />
-              {points.toLocaleString()}
+            <Link href={`/character/${character.id}`} id={headerId} aria-label="캐릭터로 돌아가기" aria-labelledby={`${headerId}-title ${headerId}`} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md focus-visible:outline-2 focus-visible:outline-primary">
+              <AvatarImg src={avatar} name={character.name} className="size-[34px] sm:size-[39px]" />
+              <div id={`${headerId}-title`} className="min-w-0">
+                <p className="flex items-center gap-1.5 text-[17px] font-bold leading-tight tracking-tight">
+                  <span className="truncate">{character.name}</span>
+                  {" "}{character.isAdult && !hideContent && <span className="shrink-0 rounded bg-rose-500/15 px-1 text-xs text-rose-700 dark:text-rose-300">19</span>}
+                </p>{" "}
+                {!hideContent && (
+                  <p className="mt-0.5 truncate text-[13px] leading-tight text-muted-foreground">
+                    {Array.from(new Set([room.title, props.scenario?.title, latestMeta.date, latestMeta.location].filter(Boolean))).join(" · ")}
+                  </p>
+                )}
+              </div>
             </Link>
+            <Link href="/store" className="hidden min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold hover:bg-muted sm:inline-flex">
+              <Coins className="size-4 text-primary" /><span className="sr-only">보유 {POINT_NAME}</span> {points.toLocaleString()}
+            </Link>
+            {!readOnly && (
+              <Button variant="ghost" size="icon" className="size-10" onClick={() => openMenuPanel("settings")} aria-label="채팅방 설정">
+                <Settings2 className="size-5" />
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="icon"
-              className="hidden xl:inline-flex"
+              className="hidden size-10 xl:inline-flex"
               aria-label={infoOpen ? "대화방 정보 닫기" : "대화방 정보 열기"}
               aria-expanded={infoOpen}
               aria-controls="room-info-panel"
@@ -1213,8 +1324,8 @@ export function ChatView(props: ChatViewProps) {
             </Button>
             <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
               <SheetTrigger asChild>
-                <Button ref={menuButtonRef} variant="ghost" size="icon" className="xl:hidden" aria-label="대화방 메뉴">
-                  <MoreVertical className="size-5" />
+                <Button ref={menuButtonRef} variant="ghost" size="icon" className="size-10 xl:hidden" aria-label="대화방 메뉴">
+                  <Menu className="size-5" />
                 </Button>
               </SheetTrigger>
               <SheetContent className="w-full overflow-y-auto sm:max-w-sm">
@@ -1222,6 +1333,9 @@ export function ChatView(props: ChatViewProps) {
                   <SheetTitle>대화방 정보</SheetTitle>
                   <SheetDescription className="sr-only">이 대화방의 기억·설정·관리 메뉴예요.</SheetDescription>
                 </SheetHeader>
+                <Link href="/store" onClick={() => setDrawerOpen(false)} className="mx-4 flex min-h-11 items-center gap-2 rounded-lg bg-muted px-3 text-sm font-semibold sm:hidden">
+                  <span className="sr-only">보유</span><Coins className="size-4 text-primary" /> {points.toLocaleString()}{POINT_NAME} · 상점
+                </Link>
                 <RoomInfo
                   room={room}
                   character={character}
@@ -1234,9 +1348,8 @@ export function ChatView(props: ChatViewProps) {
                 />
               </SheetContent>
             </Sheet>
-          </div>
         </div>
-      </div>
+      </header>
 
       {/* 상단 고정은 입력창·머리를 제외한 대화 칸 안에서만 높이를 쓴다. */}
       <div className="flex min-h-0 flex-1 flex-col">
@@ -1260,11 +1373,14 @@ export function ChatView(props: ChatViewProps) {
         onScroll={onScroll}
         onWheel={markUserScroll}
         onTouchMove={markUserScroll}
-        onClick={() => headerHidden && setHeaderHidden(false)}
+        onKeyDown={markUserScroll}
+        role="region"
+        tabIndex={0}
+        aria-label="대화 본문"
         // relative: 대화 안의 절대 위치 요소(sr-only 이름 등)가 이 스크롤 칸을 기준으로 삼게 해 페이지 높이를 늘리지 않게 한다.
-        className="relative min-h-0 flex-1 overflow-y-auto"
+        className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:[scrollbar-gutter:stable_both-edges]"
       >
-        <div ref={contentRef} className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-6">
+        <div ref={contentRef} className="mx-auto flex w-[calc(100%_-_36px)] max-w-[700px] flex-col gap-3 pt-3 pb-[18px] sm:pt-[19px] sm:pb-8">
           {hideContent ? (
             <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-16 text-center">
               <span className="flex size-12 items-center justify-center rounded-full bg-muted">
@@ -1272,30 +1388,36 @@ export function ChatView(props: ChatViewProps) {
               </span>
               <p className="font-semibold">{block?.code === "closed" ? "지금은 열 수 없는 대화예요" : "성인 콘텐츠 대화예요"}</p>
               <p className="max-w-sm text-sm text-muted-foreground">{block?.message}</p>
-              {block?.code === "adult" && (
-                <Button asChild className="bg-brand mt-1 rounded-xl text-white">
+              {block?.code === "adult" ? (
+                <Button asChild className="bg-brand mt-1 min-h-11 rounded-xl text-white">
                   <Link href="/settings/safety">성인 콘텐츠 설정</Link>
+                </Button>
+              ) : (
+                <Button asChild variant="secondary" className="mt-1 min-h-11">
+                  <Link href="/">다른 캐릭터 둘러보기</Link>
                 </Button>
               )}
             </div>
           ) : (
             <>
-              <p className="text-center text-[11px] text-muted-foreground">캐릭터의 답변은 AI가 생성한 창작물이며 사실이 아닐 수 있어요.</p>
-              {room.branchedFrom && messages.length > 0 && (
-                <p className="text-center text-[11px] text-muted-foreground">다른 대화방에서 분기한 대화예요.</p>
-              )}
-              {props.opening.playGuide && <PlayGuide text={props.opening.playGuide} />}
-              {props.opening.situation && (
-                <OpeningSituation
-                  text={props.opening.situation}
-                  textSize={textSize}
-                  images={bodyImages}
-                  character={{ name: character.name, imageUrl: avatar }}
-                  speakers={roster}
-                  resolveSpeaker={resolveOpening}
-                  storyMode={storyMode}
-                />
-              )}
+              <div className="space-y-1">
+                <p className="text-xs leading-5 text-muted-foreground">캐릭터의 답변은 AI가 생성한 창작물이며 사실이 아닐 수 있어요.</p>
+                {room.branchedFrom && messages.length > 0 && (
+                  <p className="text-xs text-muted-foreground">다른 대화방에서 분기한 대화예요.</p>
+                )}
+                {(props.opening.situation || props.opening.playGuide) && (
+                  <details open={!props.opening.firstMessage && !messages.length}>
+                    <summary className="cursor-pointer py-2 font-serif font-semibold hover:text-primary">
+                      {props.scenario?.title || "첫 장면"} <span className="ml-1.5 font-sans text-[13px] font-normal text-muted-foreground">장면과 가이드</span>
+                    </summary>
+                    {props.opening.situation && (
+                      <SituationBody text={props.opening.situation} images={bodyImages} character={{ name: character.name, imageUrl: avatar }}
+                        speakers={roster} resolveSpeaker={resolveOpening} storyMode={storyMode} textClassName={textSize} className={cn(textSize, "py-3 not-italic text-foreground")} />
+                    )}
+                    {props.opening.playGuide && <p className="whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm leading-relaxed">{props.opening.playGuide}</p>}
+                  </details>
+                )}
+              </div>
               {props.opening.firstMessage && (
                 <OpeningReply
                   text={props.opening.firstMessage}
@@ -1380,6 +1502,15 @@ export function ChatView(props: ChatViewProps) {
                   actions={actions}
                 />
               )}
+              {reconnecting && <p role="status" className="text-center text-sm text-muted-foreground">답변을 다시 연결하고 있어요. 같은 메시지를 다시 보내지 않아도 돼요.</p>}
+              {rejected && !readOnly && (
+                <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
+                  전송되지 않은 메시지가 있어요.
+                  <Button variant="outline" onClick={() => { setInput((value) => [rejected, value].filter(Boolean).join("\n")); setRejected(""); inputRef.current?.focus(); }}>
+                    초안 앞에 추가
+                  </Button>
+                </div>
+              )}
               <div ref={bottomSlot} hidden={room.statusTop || !statusWindow || busy} />
               {showPicker && (
                 <ReplyPicker
@@ -1401,18 +1532,14 @@ export function ChatView(props: ChatViewProps) {
       </div>
 
       {/* 입력 영역 · 대화 불가 안내 */}
-      {block ? (
+      {hideContent ? null : block ? (
         <div className="shrink-0 border-t border-border/60 bg-background/95 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-3 sm:px-4">
           <div className="mx-auto flex w-full max-w-2xl items-start gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-3">
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-400" />
             <div className="flex min-w-0 flex-1 flex-col gap-2">
               <p className="text-sm leading-relaxed">{block.message}</p>
               <div className="flex flex-wrap gap-2">
-                {block.code === "adult" ? (
-                  <Button size="sm" asChild>
-                    <Link href="/settings/safety">성인 콘텐츠 설정</Link>
-                  </Button>
-                ) : block.code !== "suspended" ? (
+                {block.code !== "suspended" ? (
                   <Button size="sm" variant="secondary" asChild>
                     <Link href="/">다른 캐릭터 둘러보기</Link>
                   </Button>
@@ -1431,6 +1558,9 @@ export function ChatView(props: ChatViewProps) {
           onSend={send}
           onContinue={continueStory}
           onStop={() => void stopGeneration()}
+          stopping={stopping}
+          reconnecting={reconnecting}
+          onLatest={showLatest && messages.length > 0 ? jumpToLatest : undefined}
           textareaRef={inputRef}
           models={props.models}
           modelId={modelId}
@@ -1663,48 +1793,8 @@ export function ChatView(props: ChatViewProps) {
   );
 }
 
-/** 넓은 화면(sm 이상)에서는 한 단계 크게 읽는다 (휴대폰 크기는 그대로). */
-const WIDE_TEXT_SIZE_CLASS: Record<TextSize, string> = {
-  sm: "sm:text-[14px] sm:leading-7",
-  md: "sm:text-base sm:leading-[1.85]",
-  lg: "sm:text-lg sm:leading-8",
+const READER_SIZE: Record<TextSize, string> = {
+  sm: "text-sm sm:text-[15px]",
+  md: "text-base sm:text-[17px]",
+  lg: "text-lg sm:text-[19px]",
 };
-
-/**
- * 첫 상황: 대화 앞의 장면 설명. 말풍선·지문과 섞이지 않게 가운데 명조로, 위아래에 짧은 선을 둔다.
- * 길면(여러 문단) 가운데 정렬이 읽기 어려워 왼쪽 정렬로 둔다.
- */
-function OpeningSituation({ text, textSize, ...props }: Parameters<typeof SituationBody>[0] & { textSize: string }) {
-  const long = text.length > 160 || text.trim().split("\n").length > 3;
-  return (
-    <div className="flex flex-col items-center gap-3 py-1">
-      <span aria-hidden className="h-px w-10 bg-border" />
-      <SituationBody
-        text={text}
-        {...props}
-        textClassName={textSize}
-        className={cn(textSize, "font-serif not-italic text-foreground/80 [text-wrap:pretty]", long ? "w-full text-left" : "text-center")}
-      />
-      <span aria-hidden className="h-px w-10 bg-border" />
-    </div>
-  );
-}
-
-/** 제작자 플레이 가이드: 길면 접어 두고 펼쳐 본다. */
-function PlayGuide({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const long = text.length > 140 || text.split("\n").length > 3;
-  return (
-    <div className="flex items-start gap-2 rounded-xl border border-primary/25 bg-primary/5 px-4 py-3 text-xs text-muted-foreground">
-      <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" />
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className={cn("whitespace-pre-wrap", long && !open && "line-clamp-3")}>{text}</p>
-        {long && (
-          <button type="button" className="-my-3 w-fit py-3 text-primary hover:underline" onClick={() => setOpen((o) => !o)}>
-            {open ? "접기" : "더보기"}
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}

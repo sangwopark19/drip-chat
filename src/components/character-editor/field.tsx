@@ -129,7 +129,7 @@ export function InputBox({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col rounded-lg border border-input bg-transparent transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30",
+        "flex min-w-0 flex-col rounded-xl border border-input bg-card transition-colors focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/25",
         (invalid || over) && "border-destructive ring-3 ring-destructive/20 dark:border-destructive/50 dark:ring-destructive/40",
         className,
       )}
@@ -148,7 +148,7 @@ export function InputBox({
 /** InputBox 안에 넣는 테두리 없는 한 줄 입력 */
 export function boxedInputClass(className?: string) {
   return cn(
-    "h-10 w-full min-w-0 bg-transparent px-3 pt-2 text-base outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
+    "h-10 w-full min-w-0 bg-transparent px-3 pt-2 text-base outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 md:text-[15px]",
     className,
   );
 }
@@ -159,7 +159,7 @@ export function BoxedTextarea({ className, ...props }: ComponentProps<"textarea"
     <textarea
       data-slot="textarea"
       className={cn(
-        "field-sizing-content min-h-24 w-full resize-none bg-transparent px-3 py-2.5 text-base leading-relaxed outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 md:text-sm",
+        "field-sizing-content min-h-24 w-full resize-none bg-transparent px-3 py-2.5 text-base leading-relaxed outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 md:text-[15px]",
         className,
       )}
       {...props}

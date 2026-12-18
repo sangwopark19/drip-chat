@@ -2,8 +2,9 @@
 
 import { useId, useMemo, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { BookUser, Check, Loader2, NotebookPen, Search, X } from "lucide-react";
+import { BookUser, Check, Loader2, LockKeyhole, NotebookPen, Search, X } from "lucide-react";
 import { toast } from "sonner";
+import { roomReadings } from "@/components/chat/room-reading";
 import { deleteRooms } from "@/app/(main)/chats/actions";
 import { PairingBadge } from "@/components/character/character-card";
 import {
@@ -27,7 +28,7 @@ import { RoomMenu } from "./room-menu";
 
 /*
  * 채팅 목록 본체. 위 '이어서 대화하기'는 지금 열 수 있는 최근 방(최대 3개, lib/chat-list.ts splitRooms)을
- * 홈 이어하기와 같은 대사 카드로, 아래 '지난 대화'는 나머지 방을 촘촘한 목록으로 보여 준다.
+ * 먼저 보여 주고, 지난 대화와 동일한 행을 사용한다.
  * 검색 중이거나 편집(여러 개 삭제) 중에는 묶음 없이 한 목록으로 보여 준다.
  *
  * /chats는 방문 분석이 클릭 이름으로 고정된 aria-label만 남긴다(lib/analytics/shared.ts clickLabel).
@@ -38,6 +39,7 @@ import { RoomMenu } from "./room-menu";
 export type ChatRoomItem = {
   id: string;
   title: string;
+  scenario: string;
   characterName: string;
   characterImage: string | null;
   /** 관계 장르 (lib/pairing.ts) — 위 카드에만 배지로 보인다 */
@@ -63,9 +65,6 @@ const STATUS_LABEL: Record<Exclude<ChatRoomItem["status"], "ok">, { label: strin
   adult: { label: "성인 콘텐츠", className: "bg-rose-500/15 text-rose-600 dark:text-rose-300" },
 };
 
-/** 흰 카드 바탕 (홈 home-sections.tsx와 같은 값) */
-const CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]";
-
 export function ChatRoomList({ rooms }: { rooms: ChatRoomItem[] }) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(false);
@@ -75,7 +74,7 @@ export function ChatRoomList({ rooms }: { rooms: ChatRoomItem[] }) {
 
   const q = query.trim().toLowerCase();
   const filtered = useMemo(
-    () => (q ? rooms.filter((r) => r.characterName.toLowerCase().includes(q) || r.title.toLowerCase().includes(q)) : rooms),
+    () => (q ? rooms.filter((r) => [r.characterName, r.title, r.scenario].some((name) => name.toLowerCase().includes(q))) : rooms),
     [rooms, q],
   );
 
@@ -86,6 +85,7 @@ export function ChatRoomList({ rooms }: { rooms: ChatRoomItem[] }) {
     startTransition(async () => {
       const res = await deleteRooms(selected);
       if (!res.ok) return void toast.error(res.error);
+      selected.forEach((id) => roomReadings.forget(id));
       toast.success(`대화방 ${res.data.deleted}개를 삭제했어요`);
       setSelected([]);
       setEditing(false);
@@ -98,7 +98,7 @@ export function ChatRoomList({ rooms }: { rooms: ChatRoomItem[] }) {
   return (
     <>
       <div className="flex items-center justify-between gap-2 px-1">
-        <h1 className="text-xl font-bold lg:text-2xl">채팅 목록</h1>
+        <h1 className="font-serif text-2xl font-bold lg:text-[30px]">채팅</h1>
         {editing ? (
           <Button
             variant="ghost"
@@ -122,15 +122,15 @@ export function ChatRoomList({ rooms }: { rooms: ChatRoomItem[] }) {
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="캐릭터 이름이나 대화방 이름으로 찾기"
-          className="h-11 rounded-xl bg-card pl-10"
+          placeholder="이름, 시작 설정, 대화방으로 검색"
+          className="h-12 rounded-xl bg-card px-10 text-base"
           aria-label="채팅 검색"
         />
         {query && (
           <button
             type="button"
             onClick={() => setQuery("")}
-            className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground"
+            className="absolute top-1/2 right-1 flex size-10 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
             aria-label="검색어 지우기"
           >
             <X className="size-4" />
@@ -157,16 +157,16 @@ export function ChatRoomList({ rooms }: { rooms: ChatRoomItem[] }) {
         <div className="flex flex-col gap-7 lg:gap-9">
           {resume.length > 0 && (
             <Section title="이어서 대화하기">
-              <ul className="grid gap-3 lg:grid-cols-3 lg:gap-4">
+              <ul className="divide-y divide-border/70">
                 {resume.map((r) => (
-                  <ResumeCard key={r.id} r={r} />
+                  <RoomRow key={r.id} r={r} recent />
                 ))}
               </ul>
             </Section>
           )}
           {rest.length > 0 && (
             <Section title={resume.length > 0 ? "지난 대화" : undefined}>
-              <ul className={cn("flex flex-col divide-y divide-border/50 rounded-2xl px-1.5", CARD)}>
+              <ul className="divide-y divide-border/70">
                 {rest.map((r) => (
                   <RoomRow
                     key={r.id}
@@ -203,56 +203,19 @@ export function ChatRoomList({ rooms }: { rooms: ChatRoomItem[] }) {
 function Section({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3">
-      {title && <h2 className="px-1 text-base font-bold tracking-tight lg:text-lg">{title}</h2>}
+      {title && <h2 className="px-1 text-[15px] font-semibold text-muted-foreground">{title}</h2>}
       {children}
     </section>
   );
 }
 
-// ── 이어서 대화하기: 대사 카드 ──────────────────────────────────────────
-
-/** 홈 '최근 대화한 캐릭터'처럼 마지막 대사와 시각으로 어디까지 했는지 떠올리게 한다. 좁은 화면은 가로, 넓은 화면은 세 장이 나란히 선다 */
-function ResumeCard({ r }: { r: ChatRoomItem }) {
-  return (
-    <li className="relative">
-      <Link
-        href={`/chat/${r.id}`}
-        prefetch={false}
-        className={cn(
-          "flex h-full gap-3.5 rounded-2xl p-3 pr-11 transition hover:shadow-md lg:flex-col lg:gap-0 lg:overflow-hidden lg:rounded-[20px] lg:p-0",
-          CARD,
-        )}
-      >
-        <Cover r={r} className="h-24 w-[72px] rounded-xl lg:h-36 lg:w-full lg:rounded-none" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1 lg:p-4">
-          <p className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate font-serif text-base font-semibold lg:text-lg">
-              {r.characterName}
-            </span>
-            {pairingBadges(r.pairing).map((b) => (
-              <PairingBadge key={b} label={b} />
-            ))}
-          </p>
-          {r.title && <p className="truncate text-xs text-muted-foreground">{r.title}</p>}
-          <Line r={r} className="line-clamp-2 text-sm lg:text-[15px]" />
-          <Chips r={r} />
-          <time dateTime={new Date(r.lastMessageAt).toISOString()} className="mt-auto pt-0.5 text-[11px] text-muted-foreground/80">
-            {relativeTime(r.lastMessageAt)}
-          </time>
-        </div>
-      </Link>
-      <RoomMenu
-        roomId={r.id}
-        characterName={r.characterName}
-        className="absolute top-2 right-2 lg:bg-background/80 lg:backdrop-blur-sm lg:hover:bg-background"
-      />
-    </li>
-  );
-}
-
-// ── 지난 대화: 촘촘한 목록 ──────────────────────────────────────────────
-
-function RoomRow({ r, editing, selected, onToggle }: { r: ChatRoomItem; editing: boolean; selected: boolean; onToggle: () => void }) {
+function RoomRow({ r, recent, editing, selected, onToggle }: {
+  r: ChatRoomItem;
+  recent?: boolean;
+  editing?: boolean;
+  selected?: boolean;
+  onToggle?: () => void;
+}) {
   const nameId = useId();
   const status = r.status === "ok" ? null : STATUS_LABEL[r.status];
   const content = (
@@ -269,19 +232,26 @@ function RoomRow({ r, editing, selected, onToggle }: { r: ChatRoomItem; editing:
           {selected && <Check className="size-3.5" />}
         </span>
       )}
-      <Cover r={r} className="h-16 w-12 rounded-lg" />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+      <Cover r={r} className="size-[50px] rounded-full sm:size-14" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span id={nameId} className={cn("truncate font-serif text-[15px] font-semibold", r.status !== "ok" && "text-muted-foreground")}>
+          <span id={nameId} className={cn("line-clamp-2 text-base font-semibold leading-snug [overflow-wrap:anywhere]", status && "text-muted-foreground")}>
             {r.characterName}
           </span>
-          {r.title && <span className="min-w-0 truncate text-xs text-muted-foreground">{r.title}</span>}
-          {status && <span className={cn("shrink-0 rounded px-1.5 py-px text-[10px] font-semibold", status.className)}>{status.label}</span>}
-          <time dateTime={new Date(r.lastMessageAt).toISOString()} className="ml-auto shrink-0 pl-1 text-[11px] text-muted-foreground/80">
+          {recent && pairingBadges(r.pairing).map((label) => <PairingBadge key={label} label={label} />)}
+          <time dateTime={new Date(r.lastMessageAt).toISOString()} className="ml-auto shrink-0 text-xs text-muted-foreground">
             {relativeTime(r.lastMessageAt)}
           </time>
         </div>
-        <Line r={r} className="truncate text-[13px]" />
+        <div id={`${nameId}-room`} className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm leading-snug">
+          {status && <span className={cn("rounded px-1.5 py-px text-xs font-semibold", status.className)}>{status.label}</span>}
+          {(r.title || r.scenario) && (
+            <span className="line-clamp-2 [overflow-wrap:anywhere]">
+              {Array.from(new Set([r.title, r.scenario].filter(Boolean))).join(" · ")}
+            </span>
+          )}
+        </div>
+        <Line r={r} className="truncate text-[13px] text-muted-foreground" />
         <Chips r={r} />
       </div>
     </>
@@ -293,9 +263,9 @@ function RoomRow({ r, editing, selected, onToggle }: { r: ChatRoomItem; editing:
           type="button"
           role="checkbox"
           aria-checked={selected}
-          aria-labelledby={nameId}
+          aria-labelledby={`${nameId} ${nameId}-room`}
           onClick={onToggle}
-          className="my-1 flex min-w-0 flex-1 items-center gap-3 rounded-xl px-2 py-2 text-left transition-colors hover:bg-muted/50"
+          className="my-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1 py-3 text-left transition-colors hover:bg-muted/50"
         >
           {content}
         </button>
@@ -304,11 +274,11 @@ function RoomRow({ r, editing, selected, onToggle }: { r: ChatRoomItem; editing:
           <Link
             href={`/chat/${r.id}`}
             prefetch={false}
-            className="my-1 flex min-w-0 flex-1 items-center gap-3 rounded-xl py-2 pr-10 pl-2 transition-colors hover:bg-muted/50"
+            className="my-1 flex min-w-0 flex-1 items-center gap-3 rounded-lg py-3 pr-11 pl-1 transition-colors hover:bg-muted/50"
           >
             {content}
           </Link>
-          <RoomMenu roomId={r.id} characterName={r.characterName} className="absolute top-1/2 right-1 -translate-y-1/2" />
+          <RoomMenu roomId={r.id} characterName={r.characterName} className="absolute top-1/2 right-0 size-10 -translate-y-1/2" />
         </>
       )}
     </li>
@@ -319,11 +289,13 @@ function RoomRow({ r, editing, selected, onToggle }: { r: ChatRoomItem; editing:
 
 /** 표지(위쪽 얼굴을 맞춘다). 가린 성인 대화는 '19' 칸, 표지가 없으면 이름 첫 글자. 열 수 없는 방은 흐리게 */
 function Cover({ r, className }: { r: ChatRoomItem; className?: string }) {
-  if (r.characterImage) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (r.characterImage && r.characterImage !== failed) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={r.characterImage}
+        onError={() => setFailed(r.characterImage)}
         alt=""
         loading="lazy"
         className={cn("shrink-0 bg-muted object-cover object-top", r.status !== "ok" && "opacity-50 grayscale", className)}
@@ -332,7 +304,7 @@ function Cover({ r, className }: { r: ChatRoomItem; className?: string }) {
   }
   return (
     <span aria-hidden className={cn("flex shrink-0 items-center justify-center bg-muted font-serif text-lg font-bold text-muted-foreground", className)}>
-      {r.adultHidden ? "19" : r.characterName.slice(0, 1)}
+      {r.adultHidden ? "19" : r.status === "ok" ? r.characterName.slice(0, 1) : <LockKeyhole className="size-5" />}
     </span>
   );
 }
@@ -341,7 +313,7 @@ function Cover({ r, className }: { r: ChatRoomItem; className?: string }) {
 function Line({ r, className }: { r: ChatRoomItem; className?: string }) {
   if (r.adultHidden) return <p className={cn("text-muted-foreground", className)}>성인 콘텐츠 보기가 꺼져 있어 미리보기를 숨겼어요</p>;
   if (!r.line) {
-    return <p className={cn("text-muted-foreground", className)}>{r.status === "ok" ? "대화를 시작해 보세요" : "지금은 열 수 없는 대화예요"}</p>;
+    return <p className={cn("text-muted-foreground", className)}>{r.status === "ok" ? "대화를 시작해 보세요" : "미리보기가 제한된 대화예요"}</p>;
   }
   return (
     <p className={cn(r.status === "ok" ? "text-foreground/80" : "text-muted-foreground", className)}>

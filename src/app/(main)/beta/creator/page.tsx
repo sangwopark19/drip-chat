@@ -21,7 +21,7 @@ export const metadata = { title: "클로즈베타 제작자 지원금", robots: 
 export default function CreatorInvitationPage() {
   return (
     <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-10")}>
-      <h1 className="text-xl font-bold tracking-tight lg:text-[26px]">클로즈베타 제작자 지원금</h1>
+      <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">클로즈베타 제작자 지원금</h1>
       <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">수령 정보를 확인하고 있어요.</p>}>
         <Invitation />
       </Suspense>
@@ -66,7 +66,7 @@ const bonus = `${Math.round(FOUNDING_BONUS_RATE * 100)}%p`;
 /** 1기 혜택. 3만 크라운을 크게, 배분율 가산과 유지 조건은 그 아래 줄로 */
 function Benefits() {
   return (
-    <section aria-label="클로즈베타 제작자 혜택" className={cn("flex flex-col rounded-3xl p-5 sm:p-6", CARD)}>
+    <section aria-label="클로즈베타 제작자 혜택" className={cn("flex flex-col rounded-2xl p-5 sm:p-6", CARD)}>
       <div className="flex items-start gap-3.5 pb-5">
         <BenefitIcon icon={Crown} />
         <div className="flex min-w-0 flex-col gap-1">

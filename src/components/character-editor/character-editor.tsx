@@ -1,7 +1,7 @@
 "use client";
 
 import { GenerationGuard } from "./ai-generate-button";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Chat } from "@ai-sdk/react";
@@ -46,6 +46,7 @@ import { CastTab } from "./cast-tab";
 import { ConfirmDialog } from "./confirm-dialog";
 import { DetailsTab } from "./details-tab";
 import { DraftHistoryDialog } from "./draft-history-dialog";
+import { problemTarget } from "./problem-target";
 import { EditorTabBar } from "./editor-tab-bar";
 import { KeywordTab } from "./keyword-tab";
 import { LeaveDialog } from "./leave-dialog";
@@ -54,6 +55,7 @@ import { OtherTab, type ExclusiveInfo } from "./other-tab";
 import { PolicyDialog } from "./policy-dialog";
 import type { PreviewMeta } from "./public-preview-data";
 import { PreviewChat, type PreviewMessage } from "./preview-chat";
+import { useCoverSelection } from "./cover-choices";
 import { ProfileTab } from "./profile-tab";
 import { RegisterReviewDialog } from "./register-review-dialog";
 import { RestoreDialog, RevisionDialog } from "./restore-dialogs";
@@ -67,7 +69,7 @@ const PublicPreview = dynamic(() => import("./public-preview"), {
 });
 
 /** 아래 고정 「다음」·「완료」 (앱의 다른 주 버튼과 같은 브랜드 색, 막대는 얇게) */
-const NEXT_BUTTON = "bg-brand h-11 w-full rounded-xl text-[15px] font-semibold text-white hover:brightness-110";
+const NEXT_BUTTON = "h-11 w-full rounded-xl text-[15px] font-semibold";
 
 export type EditorRevision = { draftId: string; updatedAt: string; draft: CharacterDraft };
 export type EditorRestore = { href: string; name: string; updatedAt: string };
@@ -128,6 +130,13 @@ function tabSlice(d: CharacterDraft, tab: EditorTab) {
 
 function tabSlices(d: CharacterDraft) {
   return Object.fromEntries(EDITOR_TABS.map((t) => [t, tabSlice(d, t)])) as Record<EditorTab, string>;
+}
+
+const panelQuery = "(min-width: 64rem)";
+function subscribePanel(listener: () => void) {
+  const query = window.matchMedia(panelQuery);
+  query.addEventListener("change", listener);
+  return () => query.removeEventListener("change", listener);
 }
 
 /** 감정을 고르지 않은 에셋처럼 스키마에서 난 문제에도 입력칸 표시 위치를 붙인다 */
@@ -210,7 +219,9 @@ export function CharacterEditor({
   /** 임시 저장 검사·서버가 돌려준 문제. 해당 탭 내용이 바뀌면 사라진다 */
   const [pinned, setPinned] = useState<{ problems: DraftProblem[]; slices: Record<EditorTab, string> } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [publicOpen, setPublicOpen] = useState(false);
+  const [publicOpen, setPublicOpen] = useState(initialTab === "profile");
+  const wide = useSyncExternalStore(subscribePanel, () => window.matchMedia(panelQuery).matches, () => false);
+  const form = useRef<HTMLDivElement>(null);
   // 브라우저 메모리에서만 파일명을 보관한다. 초안·저장 내역·채팅 테스트에 넣지 않는다.
   const [deviceUploads, setDeviceUploads] = useState<DeviceUpload[]>([]);
   const [publicSheet, setPublicSheet] = useState(false);
@@ -289,10 +300,12 @@ export function CharacterEditor({
       return true;
     });
   }, [attempted, pinned, draft]);
-  const problemTabs = useMemo(() => new Set(problems.map((p) => p.tab)), [problems]);
+  const problemTabs = useMemo(() => {
+    const counts = new Map<EditorTab, number>();
+    for (const { tab } of problems) counts.set(tab, (counts.get(tab) ?? 0) + 1);
+    return counts;
+  }, [problems]);
   const tabProblems = (t: EditorTab) => problems.filter((p) => p.tab === t);
-  // 입력칸으로 가리킬 수 없는 문제(길이 초과·코드 중복 등)는 탭 위에 글로 보여 준다.
-  const looseMessages = [...new Set(problems.filter((p) => p.tab === tab && !p.field).map((p) => p.message))];
   const changes = useMemo(
     () => (updateOpen ? changedFields(normalized(baseline), normalized(draft)) : []),
     [updateOpen, baseline, draft],
@@ -305,6 +318,8 @@ export function CharacterEditor({
       return next;
     });
   }, []);
+
+  const selection = useCoverSelection(draft, update);
 
   // 채팅 테스트: 최신 초안은 PreviewChat이 보낼 때마다 요청 body로 넘긴다.
   const [chat] = useState(
@@ -356,7 +371,7 @@ export function CharacterEditor({
         shortcut.restore?.();
         window.scrollTo({ top: shortcut.scroll, behavior: "instant" });
       });
-    } else window.scrollTo({ top: 0, behavior: "smooth" });
+    } else window.scrollTo({ top: 0, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
   }
 
   function jumpToCommand() {
@@ -386,7 +401,23 @@ export function CharacterEditor({
     if (!first) return;
     changeTab(first);
     const problem = list.find((p) => p.tab === first);
-    if (first === "start" && problem?.index !== undefined) setScenarioIndex(problem.index);
+    if (!problem) return;
+    if (first === "start" && problem.index !== undefined) setScenarioIndex(problem.index);
+    const id = problemTarget(problem, draft);
+    requestAnimationFrame(() => {
+      if (list.length > 1) {
+        form.current?.querySelector<HTMLElement>("[data-issues]")?.focus({ preventScroll: true });
+        window.scrollTo({ top: 0, behavior: "instant" });
+        return;
+      }
+      const field = id && form.current?.querySelector<HTMLElement>("#" + CSS.escape(id));
+      const container = field && field.closest("details");
+      if (container) container.open = true;
+      const visible = field && field.getClientRects().length ? field : form.current?.querySelector<HTMLElement>("[data-issues]");
+      const target = id === "character-visibility" ? visible?.querySelector("button") : visible;
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ behavior: "instant", block: "center" });
+    });
   }
 
   function pinProblems(list: DraftProblem[]) {
@@ -429,6 +460,7 @@ export function CharacterEditor({
       }
       const { id, mode: savedMode, reviewStatus, exclusiveSince, updatedAt: nextVersion } = res.data;
       releaseDroppedImages(sent);
+      selection.reset();
       setBaseUpdatedAt(nextVersion);
       rememberTransfer(id, Boolean(document.getElementById("transfer-guide")?.hasAttribute("open")));
       setCharacterId(id);
@@ -525,6 +557,7 @@ export function CharacterEditor({
 
   function continueRevision() {
     if (!revision) return;
+    selection.reset();
     setDraft(revision.draft);
     setSavedJson(JSON.stringify(revision.draft));
     setRevisionPrompt(false);
@@ -533,9 +566,9 @@ export function CharacterEditor({
   function discardRevisionDraft() {
     setRevisionPrompt(false);
     if (!characterId) return;
-    setHasRevision(false);
     void discardRevision(characterId).then((res) => {
       if (!res.ok) toast.error(res.error);
+      else setHasRevision(false);
     });
   }
 
@@ -562,18 +595,19 @@ export function CharacterEditor({
     />
   );
 
+  const category = categories.find(c => c.id === draft.categoryId)?.name;
   const previewButtons = (mobile: boolean) => (
     <div className="flex shrink-0 gap-2">
       <Button
         type="button" variant={mobile || publicOpen ? "outline" : "secondary"} size="sm"
-        className="h-9 min-w-0 flex-1 px-2" aria-pressed={mobile ? undefined : !publicOpen}
+        className="h-10 min-w-0 flex-1 px-2" aria-pressed={mobile ? undefined : !publicOpen}
         onClick={() => mobile ? setPreviewOpen(true) : closePanel()}
       >
         <MessageCircle /> 채팅 테스트
       </Button>
       <Button
-        type="button" variant={!mobile && publicOpen ? "secondary" : "outline"} size="sm"
-        className="h-9 min-w-0 flex-1 px-2" aria-pressed={mobile ? undefined : publicOpen}
+        type="button" variant={mobile || publicOpen ? "default" : "outline"} size="sm"
+        className="h-10 min-w-0 flex-1 px-2" aria-pressed={mobile ? undefined : publicOpen}
         onPointerDown={rememberSelection}
         onClick={() => mobile ? setPublicSheet(true) : setPublicOpen(true)}
       >
@@ -591,6 +625,7 @@ export function CharacterEditor({
     </div>
   );
 
+  const visibility = baseline.visibility === "link" ? "링크 공개" : baseline.visibility === "private" ? "비공개" : "공개";
   const statusBadge = !characterId
     ? null
     : published
@@ -598,7 +633,7 @@ export function CharacterEditor({
         ? { label: "심사 중", className: "bg-amber-500/15 text-amber-700 dark:text-amber-400" }
         : review.status === "rejected"
           ? { label: "반려됨", className: "bg-destructive/15 text-destructive" }
-          : { label: "등록됨", className: "bg-primary/15 text-primary" }
+          : { label: visibility, className: "bg-primary/15 text-primary" }
       : { label: "임시 저장", className: "bg-secondary text-muted-foreground" };
   const tabLabel = (t: EditorTab) => (t === "other" && published ? EDIT_LAST_TAB_LABEL : EDITOR_TAB_LABELS[t]);
 
@@ -610,7 +645,7 @@ export function CharacterEditor({
       <HideAppHeader zeroHeight />
       {/* 머리: 넓은 화면에서는 앱 상단 바 아래에 붙는다. 휴대폰은 제목 아래 상태 배지, 넓은 화면은 한 줄 */}
       <div className="sticky top-[var(--header-height)] z-30 border-b border-border/60 bg-background/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-1 px-2 sm:gap-2 sm:px-5 lg:h-16 lg:px-8">
+        <div className="mx-auto flex h-14 w-full max-w-[79rem] items-center gap-1 px-2 sm:gap-2 sm:px-5 lg:h-16 lg:px-8">
           <Button
             type="button"
             variant="ghost"
@@ -625,7 +660,7 @@ export function CharacterEditor({
             <h1 className="max-w-full truncate font-serif text-[17px] font-bold leading-tight tracking-tight sm:text-xl lg:text-[22px]">
               {published ? "캐릭터 수정" : "캐릭터 제작"}
             </h1>
-            {(statusBadge || (published && hasRevision)) && (
+            {(statusBadge || dirty || saving) && (
               <div className="flex shrink-0 items-center gap-1">
                 {statusBadge && (
                   <span className={cn("rounded-full px-2 py-px text-[10px] font-medium sm:py-0.5 sm:text-[11px]", statusBadge.className)}>
@@ -634,13 +669,20 @@ export function CharacterEditor({
                 )}
                 {published && hasRevision && (
                   <span className="hidden rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-700 sm:inline dark:text-sky-400">
-                    수정 초안
+                    수정 초안 있음
                   </span>
                 )}
+                <span role="status" className="text-[11px] font-medium text-primary sm:ml-1 sm:text-xs">
+                  {saving ? "저장 중" : dirty ? "저장 전" : ""}
+                </span>
               </div>
             )}
           </div>
           <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setHistoryOpen(true)}
+              aria-label="임시 저장 내역" className="h-10 px-2 text-muted-foreground sm:px-3">
+              <FileClock /><span className="hidden sm:inline">저장 내역</span>
+            </Button>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button type="button" variant="ghost" size="icon-sm" aria-label="더보기" className="size-8">
@@ -651,12 +693,9 @@ export function CharacterEditor({
                 <DropdownMenuItem onSelect={() => setLoadOpen(true)}>
                   <FolderInput /> 캐릭터 불러오기
                 </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setHistoryOpen(true)}>
-                  <FileClock /> 임시 저장 내역
-                </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button type="button" variant="outline" size="sm" onClick={() => void save(false)} disabled={saving !== null} className="h-8">
+            <Button type="button" variant="outline" size="sm" onClick={() => void save(false)} disabled={saving !== null} className="h-10">
               {saving === "draft" && <Loader2 className="animate-spin" />}
               임시 저장
             </Button>
@@ -665,41 +704,47 @@ export function CharacterEditor({
       </div>
 
       {/* 넓은 화면: 폼(남는 폭 전부) + 채팅 테스트(18~25rem). 폼이 더 넓어 긴 프롬프트를 쓰기 편하고, 1440px에서 탭 7개가 한 줄에 든다 */}
-      <div className="mx-auto grid w-full max-w-6xl flex-1 items-start lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-6 lg:px-8 xl:grid-cols-[minmax(0,1fr)_23rem] xl:gap-8 2xl:grid-cols-[minmax(0,1fr)_25rem]">
-        <div className="mx-auto flex min-h-[calc(100dvh-var(--header-height)-3.5rem)] w-full max-w-xl min-w-0 flex-col lg:min-h-[calc(100dvh-var(--header-height)-4rem)] lg:max-w-none">
+      <div className="mx-auto grid w-full max-w-[79rem] flex-1 items-start lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-6 lg:px-8 xl:grid-cols-[minmax(0,1fr)_23rem] xl:gap-8 2xl:grid-cols-[minmax(0,1fr)_25rem]">
+        <div className="mx-auto flex min-h-[calc(100dvh-var(--header-height)-3.5rem)] w-full max-w-2xl min-w-0 flex-col lg:min-h-[calc(100dvh-var(--header-height)-4rem)] lg:max-w-none">
           <div className="sticky top-[calc(var(--header-height)+3.5rem)] z-20 border-b border-border/60 bg-background/95 backdrop-blur-md lg:top-[calc(var(--header-height)+4rem)]">
             <div className="px-4 pt-1.5 lg:hidden">{previewButtons(true)}</div>
             <EditorTabBar tabs={EDITOR_TABS} active={tab} label={tabLabel} problemTabs={problemTabs} />
           </div>
 
-          <div className="flex-1 px-4 pb-10 pt-6 lg:px-0">
+          <div ref={form} className="min-w-0 flex-1 px-4 pb-10 pt-6 lg:px-0">
             {published && hasRevision && (
               <p className="mb-4 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-sky-800 dark:text-sky-200">
-                공개 중인 캐릭터라 임시 저장은 수정 초안으로만 남아요. 다른 사람에게 보이는 내용은 「{EDIT_LAST_TAB_LABEL}」에서
-                「완료」를 눌러야 바뀌어요.
+                임시 저장한 수정 초안이 있어요. 「{EDIT_LAST_TAB_LABEL}」에서 「완료」를 눌러야 등록본에 반영돼요.
               </p>
             )}
-            {looseMessages.length > 0 && (
-              <ul className="mb-4 flex flex-col gap-1 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs leading-relaxed text-destructive">
-                {looseMessages.map((m) => (
-                  <li key={m} className="flex gap-1.5">
-                    <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
-                    {m}
-                  </li>
-                ))}
-              </ul>
+            {problemTabs.has(tab) && (
+              <section id="character-issues" aria-label="확인할 항목" className="mb-5 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
+                <h2 data-issues="" tabIndex={-1} className="mb-1 flex items-center gap-1.5 font-semibold text-destructive">
+                  <AlertCircle className="size-4" /> {tabLabel(tab)}에서 {problemTabs.get(tab)}개를 확인해 주세요
+                </h2>
+                <ul className="max-h-48 overflow-y-auto">
+                  {tabProblems(tab).map((problem, i) => (
+                    <li key={i}>
+                      <button type="button" onClick={() => goToFirstProblem([problem])}
+                        className="min-h-10 py-1 text-left underline underline-offset-4 hover:text-primary">
+                        {problem.index !== undefined && (problem.index + 1) + "번 · "}{problem.message}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
-            <TransferGuide draft={draft} characterId={characterId} onTab={changeTab} />
             <PlaceholderNotice draft={draft} update={update} tabLabel={tabLabel} onOpenTab={changeTab} />
             <TabsContent value="profile" forceMount={shortcut?.from === "profile" || undefined} className="data-[state=inactive]:hidden">
-              {commandGuide}
               <ProfileTab
+                selection={selection}
                 draft={draft}
                 update={update}
                 problems={tabProblems("profile")}
                 imageConfig={imageConfig}
                 characterId={characterId}
               />
+              <div className="mt-6">{commandGuide}</div>
             </TabsContent>
             <TabsContent value="details">
               <DetailsTab
@@ -754,12 +799,13 @@ export function CharacterEditor({
                 status={status}
               />
             </TabsContent>
+            <div className="mt-4"><TransferGuide draft={draft} characterId={characterId} onTab={changeTab} /></div>
           </div>
 
           <div className="sticky bottom-0 z-20 border-t border-border/60 bg-background/90 px-4 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-2.5 backdrop-blur-md lg:px-0 lg:pb-4 lg:pt-3">
             {nextTab ? (
               <Button type="button" onClick={() => changeTab(nextTab)} className={NEXT_BUTTON}>
-                다음
+                다음 · {tabLabel(nextTab)}
               </Button>
             ) : (
               <Button type="button" onClick={complete} disabled={saving !== null} className={NEXT_BUTTON}>
@@ -773,7 +819,7 @@ export function CharacterEditor({
         <aside className="sticky top-[calc(var(--header-height)+5.25rem)] mt-5 hidden h-[calc(100dvh-var(--header-height)-6.5rem)] min-h-[26rem] flex-col gap-3 lg:flex">
           {previewButtons(false)}
           <div className="min-h-0 flex-1" hidden={publicOpen}>{preview()}</div>
-          {publicOpen && <div className="min-h-0 flex-1"><PublicPreview draft={draft} userName={viewer.name} meta={previewMeta} scenarioIndex={previewIndex} onClose={closePanel} /></div>}
+          {wide && publicOpen && <div className="min-h-0 flex-1"><PublicPreview draft={draft} selection={selection} userName={viewer.name} meta={previewMeta} category={category} scenarioIndex={previewIndex} onClose={closePanel} /></div>}
         </aside>
       </div>
 
@@ -791,7 +837,7 @@ export function CharacterEditor({
           className={cn(homeSerif.variable, "gap-0 border-none p-0 pt-[env(safe-area-inset-top)] data-[side=bottom]:h-dvh")}
         >
           <SheetTitle className="sr-only">공개 미리보기</SheetTitle>
-          <PublicPreview draft={draft} userName={viewer.name} meta={previewMeta} scenarioIndex={previewIndex} onClose={() => setPublicSheet(false)} />
+          <PublicPreview draft={draft} selection={selection} userName={viewer.name} meta={previewMeta} category={category} scenarioIndex={previewIndex} onClose={() => setPublicSheet(false)} />
         </SheetContent>
       </Sheet>
 
@@ -814,6 +860,7 @@ export function CharacterEditor({
         characterId={characterId}
         dirty={dirty}
         onLoad={(loaded) => {
+          selection.reset();
           setDraft(loaded);
           setPinned(null);
         }}
@@ -824,6 +871,7 @@ export function CharacterEditor({
         excludeId={characterId}
         // 드립 온리 잠금은 지금 캐릭터의 설정을 그대로 둔다.
         onLoad={(loaded) => {
+          selection.reset();
           setDraft((d) => ({ ...withFreshIds(loaded), isExclusive: d.isExclusive }));
           setPinned(null);
         }}

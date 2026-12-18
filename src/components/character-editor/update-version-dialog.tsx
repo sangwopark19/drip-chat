@@ -102,7 +102,7 @@ function UpdateForm({
           type="button"
           disabled={empty || saving}
           onClick={() => onComplete({ comment: comment.trim(), notify })}
-          className="bg-brand font-semibold text-white hover:brightness-110"
+          className="font-semibold"
         >
           {saving && <Loader2 className="animate-spin" />}
           완료

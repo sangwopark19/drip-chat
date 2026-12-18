@@ -1,3 +1,4 @@
+import { homeSerif } from "@/lib/fonts";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -12,8 +13,8 @@ export const metadata: Metadata = { title: "후원 내역" };
 
 export default function DonationsPage({ searchParams }: PageProps<"/me/donations">) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
-      <h1 className="text-xl font-bold lg:text-2xl">후원 내역</h1>
+    <div className={`${homeSerif.variable} mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8`}>
+      <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">후원 내역</h1>
       <Suspense fallback={<DonationsSkeleton />}>
         <DonationsContent searchParams={searchParams} />
       </Suspense>
@@ -27,6 +28,7 @@ async function DonationsContent({ searchParams }: { searchParams: PageProps<"/me
   return (
     <>
       <LinkTabs
+        className="[&>a]:min-h-11 [&>a]:px-1.5 sm:[&>a]:px-3 [&>a[aria-current]]:font-semibold [&>a[aria-current]]:text-primary"
         active={tab}
         tabs={[
           { value: "received", label: "받은 후원", href: "/me/donations" },
@@ -40,11 +42,11 @@ async function DonationsContent({ searchParams }: { searchParams: PageProps<"/me
 
 function Stats({ items }: { items: { label: string; value: string }[] }) {
   return (
-    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <dl className="grid grid-cols-2 gap-y-5 rounded-2xl border bg-card py-5 sm:grid-cols-4">
       {items.map((s) => (
-        <div key={s.label} className="flex flex-col gap-0.5 rounded-2xl border border-border/70 bg-card p-3.5">
+        <div key={s.label} className="flex min-w-0 flex-col gap-1 px-4 even:border-l sm:not-first:border-l">
           <dt className="text-xs text-muted-foreground">{s.label}</dt>
-          <dd className="text-lg font-bold tabular-nums">{s.value}</dd>
+          <dd className="text-xl font-bold tabular-nums [overflow-wrap:anywhere] sm:text-2xl">{s.value}</dd>
         </div>
       ))}
     </dl>

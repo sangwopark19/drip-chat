@@ -12,7 +12,7 @@ import { noticeCategory } from "./constants";
  */
 
 /** 흰 카드 바탕 (홈·마이페이지·알림 목록과 같은 값) */
-export const NOTICE_CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]";
+export const NOTICE_CARD = "border border-border/70 bg-card";
 
 const CATEGORY_ICON: Record<string, LucideIcon> = { notice: Megaphone, update: Sparkles, event: Gift, policy: Scale };
 
@@ -21,7 +21,7 @@ export type NoticeListItem = { id: string; category: string; title: string; pinn
 /** 분류 · 날짜 줄 (목록과 상세가 함께 쓴다). 고정 공지는 핀을 붙인다. */
 export function NoticeMeta({ category, pinned, publishedAt, className }: { category: string; pinned: boolean; publishedAt: Date; className?: string }) {
   return (
-    <span className={cn("inline-flex flex-wrap items-center gap-x-1 text-[11px] text-muted-foreground", className)}>
+    <span className={cn("inline-flex flex-wrap items-center gap-x-1 text-xs text-muted-foreground", className)}>
       {pinned && <Pin className="size-3 shrink-0 fill-current" aria-label="고정" />}
       <span>{noticeCategory(category).label}</span>
       <span aria-hidden>·</span>
@@ -59,7 +59,7 @@ export function NoticeList({
 }) {
   if (items.length === 0) {
     return (
-      <div className={cn("flex flex-col items-center gap-3 rounded-3xl px-6 py-16 text-center", NOTICE_CARD)}>
+      <div className={cn("flex flex-col items-center gap-3 rounded-2xl px-6 py-16 text-center", NOTICE_CARD)}>
         <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
           <Megaphone className="size-6" />
         </span>
@@ -76,10 +76,10 @@ export function NoticeList({
     <div className="flex flex-col gap-5">
       {groupNotices(items, now).map((g) => (
         <section key={g.key} aria-labelledby={`notice-group-${g.key}`} className="flex flex-col gap-2">
-          <h2 id={`notice-group-${g.key}`} className="px-1 font-serif text-[15px] font-semibold tracking-tight lg:text-base">
+          <h2 id={`notice-group-${g.key}`} className="px-1 text-base font-bold tracking-tight lg:text-lg">
             {g.label}
           </h2>
-          <ul className={cn("flex flex-col overflow-hidden rounded-3xl", NOTICE_CARD)}>
+          <ul className="flex flex-col border-y">
             {g.items.map((n) => {
               const fresh = lastReadAt === undefined ? false : lastReadAt ? n.publishedAt > lastReadAt : isNew(n.publishedAt);
               const Icon = CATEGORY_ICON[n.category] ?? Megaphone;

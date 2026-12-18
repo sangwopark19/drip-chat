@@ -3,7 +3,9 @@
 import { createContext, use, useId, useLayoutEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
-import { Check, ChevronDown, MessageCircle, Plus, UserRound } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { LinkTabs } from "@/components/creator/link-tabs";
+import { ArrowLeft, ChevronDown, Loader2, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { RecommendedPersonas, type Reader } from "./recommended-personas";
 import { startChat } from "@/app/(main)/chat/actions";
@@ -33,6 +35,7 @@ type StartState = {
   setIndex: (index: number) => void;
   /** 내 대화방이 있는 시작 설정 번호 (방은 시작 설정 번호로 찾는다: chat/actions.ts startChat) */
   roomIndexes: readonly number[];
+  sceneId?: string;
 };
 
 const StartContext = createContext<StartState | null>(null);
@@ -46,63 +49,84 @@ function useStart() {
 /** 처음 고를 시작 설정: 가장 최근에 대화한 방의 시작 설정, 없으면 첫 번째 */
 export function StartChatProvider({
   initialIndex,
+  sceneIds,
   roomIndexes,
   children,
 }: {
   initialIndex: number;
+  sceneIds?: string[];
   roomIndexes: readonly number[];
   children: React.ReactNode;
 }) {
   const [index, setIndex] = useState(initialIndex);
-  return <StartContext value={{ index, setIndex, roomIndexes }}>{children}</StartContext>;
+  return <StartContext value={{ index, setIndex, roomIndexes, sceneId: sceneIds?.[index] }}>{children}</StartContext>;
 }
 
-/** 시작 설정 카드. 둘 이상이면 고를 수 있고, 하나면 그 설정의 요약만 보여 준다 */
-export function ScenarioPicker({ cards, personaHint, compact, reader }: { reader?: Reader; cards: ScenarioCardData[]; compact?: boolean; personaHint?: "male" | "female" | null }) {
+/** 공개 장면만 URL에 넣고, 탭이나 댓글 정렬을 바꿔도 선택한 시작점은 유지한다. */
+export function useWorkPath(characterId: string, comments = false) {
+  const { sceneId } = useStart();
+  const query = new URLSearchParams();
+  if (comments) query.set("tab", "comments");
+  if (sceneId) query.set("scene", sceneId);
+  return `/character/${characterId}${query.size ? "?" + query.toString() : ""}`;
+}
+
+export function WorkTabs({ characterId, active, count }: { characterId: string; active: string; count: number }) {
+  const profile = useWorkPath(characterId);
+  const comments = useWorkPath(characterId, true);
+  return (
+    <LinkTabs active={active} tabs={[
+      { value: "profile", label: "프로필", href: profile },
+      { value: "comments", label: "댓글", href: comments, count },
+    ]} />
+  );
+}
+
+export function BackToWorks() {
+  const router = useRouter();
+  return (
+    <button type="button" aria-label="뒤로 가기" className="-ml-2 grid size-11 place-items-center rounded-full hover:bg-muted"
+      onClick={() => window.history.length > 1 ? router.back() : router.replace("/")}>
+      <ArrowLeft className="size-5" />
+    </button>
+  );
+}
+
+/** 카드에는 설정 이름과 장소를 남기고, 첫 상황은 선택한 설정만 아래에서 읽는다. */
+export function ScenarioPicker({ cards, personaHint, compact, reader, showSceneLink }: { showSceneLink?: boolean; reader?: Reader; cards: ScenarioCardData[]; compact?: boolean; personaHint?: "male" | "female" | null }) {
   const { index, setIndex, roomIndexes } = useStart();
   const headingId = useId();
-  const listRef = useRef<HTMLDivElement>(null);
-  const many = cards.length > 1;
-
-  // 모바일은 카드가 가로로 흐른다. 처음 고른 카드(최근 대화한 설정)가 가려져 있으면 그 카드까지 가로로만 밀어 둔다.
-  // (페이지 세로 위치는 건드리지 않는다)
   const [initialIndex] = useState(index);
-  useLayoutEffect(() => {
-    const list = listRef.current;
-    const card = list?.children[initialIndex] as HTMLElement | undefined;
-    if (!list || !card || initialIndex === 0 || list.scrollWidth <= list.clientWidth) return;
-    const padding = Number.parseFloat(getComputedStyle(list).scrollPaddingLeft) || 0;
-    list.scrollLeft += card.getBoundingClientRect().left - list.getBoundingClientRect().left - padding;
-  }, [initialIndex]);
-
   return (
-    <section className="flex min-w-0 flex-col gap-3" aria-labelledby={headingId}>
-      <h2 id={headingId} className="flex items-center gap-1.5 text-base font-bold tracking-tight">
-        시작 설정
-        {many && <span className="text-sm font-medium tabular-nums text-muted-foreground">{cards.length}</span>}
-      </h2>
-      <div
-        ref={listRef}
-        role={many ? "radiogroup" : undefined}
-        aria-labelledby={many ? headingId : undefined}
-        className={cn(
-          "-mx-4 flex snap-x gap-2.5 overflow-x-auto scroll-px-4 px-4 pb-1 scrollbar-none sm:-mx-6 sm:scroll-px-6 sm:px-6",
-          compact ? "sm:-mx-4 sm:scroll-px-4 sm:px-4" : "lg:mx-0 lg:grid lg:overflow-visible lg:px-0 lg:pb-0",
-          cards.length === 2 ? "lg:grid-cols-2" : cards.length >= 3 ? "lg:grid-cols-3" : "lg:grid-cols-1",
-        )}
-      >
+    <section className={cn("min-w-0 space-y-3 border-t pt-4", !compact && "mt-5")} aria-labelledby={headingId}>
+      <h2 id={headingId} className="text-lg font-bold tracking-tight">시작 설정</h2>
+      <div role="radiogroup" aria-labelledby={headingId} className="grid min-w-0 grid-cols-1 gap-2">
         {cards.map((card, i) => (
-          <ScenarioCard
-            key={card.id}
-            card={card}
-            selected={i === index}
-            ongoing={roomIndexes.includes(i)}
-            onSelect={many ? () => setIndex(i) : undefined}
-            compact={compact}
-            fill={!many}
-          />
+          <label key={card.id} className={cn(
+            "flex min-h-14 min-w-0 scroll-my-24 cursor-pointer items-center gap-3 rounded-[10px] border px-3.5 py-2.5 transition-colors hover:border-primary/50 has-focus-visible:ring-2 has-focus-visible:ring-ring motion-reduce:transition-none",
+            index === i && "border-primary bg-primary/[0.07]",
+          )}>
+            <input type="radio" name={headingId} checked={index === i} value={i} onChange={() => setIndex(i)}
+              className="size-4 shrink-0 cursor-pointer accent-primary" />
+            <span className="min-w-0 flex-1">
+              <span className={cn("block font-semibold", index === i && "text-primary")}>{card.title}</span>
+              {(card.meta || card.preview) && <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">
+                {card.meta || card.preview.split(/[.。]/, 1)[0]}
+              </span>}
+            </span>
+            {roomIndexes.includes(i) && <span className="shrink-0 text-xs font-semibold text-primary">대화 중</span>}
+          </label>
         ))}
       </div>
+      <div aria-live="polite" aria-atomic className="work-intro-text text-[15px] leading-[1.72] text-muted-foreground">
+        <span className="sr-only">{cards[index]?.title}</span>
+        {cards[index]?.preview}
+      </div>
+      {showSceneLink && (
+        <a href="#first-scene" className="inline-flex min-h-10 items-center gap-1 text-sm font-semibold text-primary hover:underline">
+          첫 장면과 작품 소개 보기 <ChevronDown className="size-4" />
+        </a>
+      )}
       {!!cards[index]?.recommendedPersonas?.length && (
         <RecommendedPersonas key={cards[index].id} scene={cards[index].id} items={cards[index].recommendedPersonas!}
           reader={initialIndex === index ? reader : reader && { ...reader, resume: undefined }} />
@@ -124,134 +148,33 @@ export function ScenarioPicker({ cards, personaHint, compact, reader }: { reader
   );
 }
 
-function ScenarioCard({
-  card,
-  selected,
-  ongoing,
-  onSelect,
-  fill,
-  compact,
-}: {
-  card: ScenarioCardData;
-  selected: boolean;
-  /** 이 시작 설정으로 나눈 대화가 있다 */
-  ongoing: boolean;
-  onSelect?: () => void;
-  /** 하나뿐이라 줄 전체를 쓴다 */
-  fill: boolean;
-  compact?: boolean;
-}) {
-  const body = (
-    <>
-      <span className="flex min-w-0 items-center gap-1.5">
-        <span className={cn("truncate text-sm font-bold", onSelect && selected && "text-primary")}>{card.title}</span>
-        {ongoing && <span className="shrink-0 rounded bg-accent px-1.5 py-0.5 text-[10px] font-semibold text-accent-foreground">대화 중</span>}
-        {onSelect && (
-          <span
-            aria-hidden
-            className={cn(
-              "ml-auto flex size-[18px] shrink-0 items-center justify-center rounded-full border",
-              selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background",
-            )}
-          >
-            {selected && <Check className="size-3" strokeWidth={3} />}
-          </span>
-        )}
-      </span>
-      {card.meta && <span className="truncate text-[11px] text-muted-foreground">{card.meta}</span>}
-      {card.preview && <span className="line-clamp-2 text-xs leading-relaxed text-foreground/75">{card.preview}</span>}
-    </>
-  );
-  const base = cn("flex min-w-0 shrink-0 snap-start flex-col gap-1 rounded-2xl border p-3.5 text-left", !compact && "lg:w-auto");
-  if (!onSelect) return <div className={cn(base, "border-border/70 bg-card", fill ? "w-full" : "w-[78%] sm:w-[240px]")}>{body}</div>;
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={selected}
-      onClick={onSelect}
-      className={cn(
-        base,
-        "w-[78%] transition sm:w-[240px]",
-        selected ? "border-primary/60 bg-primary/[0.05] ring-1 ring-primary/40" : "border-border/70 bg-card hover:border-border hover:bg-accent/40",
-      )}
-    >
-      {body}
-    </button>
-  );
-}
-
-function SubmitButton({ children, primary }: { children: React.ReactNode; primary?: boolean }) {
+function SubmitButtons({ ongoing }: { ongoing: boolean }) {
   const { pending } = useFormStatus();
   return (
-    <Button
-      type="submit"
-      disabled={pending}
-      variant={primary ? "default" : "outline"}
-      className={
-        primary
-          ? "bg-brand h-12 w-full rounded-xl text-base font-semibold text-white shadow-md shadow-primary/20"
-          : "h-12 rounded-xl bg-background px-3.5"
-      }
-    >
-      {children}
-    </Button>
+    <>
+      {ongoing && (
+        <Button type="submit" name="newRoom" value="1" disabled={pending} variant="outline" className="h-12 rounded-[10px] px-4 text-base lg:h-[54px]">
+          새로 시작
+        </Button>
+      )}
+      <Button type="submit" disabled={pending} className="h-12 min-w-0 flex-1 rounded-[10px] bg-primary px-2 text-base font-semibold text-primary-foreground lg:h-[54px]">
+        {pending && <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />}
+        {ongoing ? "이어서 대화하기" : "대화 시작하기"}
+      </Button>
+    </>
   );
 }
 
-function StartForm({ characterId, index, scenarioId, newRoom, className, children }: {
-  characterId: string;
-  index: number;
-  scenarioId: string;
-  newRoom?: boolean;
-  className?: string;
-  children: React.ReactNode;
-}) {
+/** 선택한 장면에 방이 있을 때에만 기존 방·새 방을 구분한다. 하나의 폼으로 양쪽 제출 상태를 함께 잠근다. */
+export function StartActions({ characterId, className }: { characterId: string; className?: string }) {
+  const { index, sceneId, roomIndexes } = useStart();
   return (
-    <form action={startChat} className={className}>
+    <form action={startChat} className={cn("flex gap-2", className)}>
       <input type="hidden" name="characterId" value={characterId} />
       <input type="hidden" name="scenarioIndex" value={index} />
-      <input type="hidden" name="scenarioId" value={scenarioId} />
-      {newRoom && <input type="hidden" name="newRoom" value="1" />}
-      {children}
+      <input type="hidden" name="scenarioId" value={sceneId ?? ""} />
+      <SubmitButtons ongoing={roomIndexes.includes(index)} />
     </form>
-  );
-}
-
-/**
- * 찜 + 대화 버튼 줄. 고른 시작 설정으로 나눈 대화가 있으면 그 방으로 이어 가고(새로 시작도 함께 보여 준다),
- * 없으면 그 설정으로 새 대화를 연다. 자리(모바일 하단 고정 등)는 놓는 쪽이 className으로 정한다.
- */
-export function StartActions({
-  characterId,
-  scenarioIds,
-  likeButton,
-  className,
-}: {
-  characterId: string;
-  scenarioIds: string[];
-  likeButton: React.ReactNode;
-  className?: string;
-}) {
-  const { index, roomIndexes } = useStart();
-  const scenarioId = scenarioIds[index] ?? "";
-  const ongoing = roomIndexes.includes(index);
-  return (
-    <div className={cn("flex gap-2", className)}>
-      {likeButton}
-      {ongoing && (
-        <StartForm characterId={characterId} index={index} scenarioId={scenarioId} newRoom>
-          <SubmitButton>
-            <Plus className="size-4" /> 새로 시작
-          </SubmitButton>
-        </StartForm>
-      )}
-      <StartForm characterId={characterId} index={index} scenarioId={scenarioId} className="flex min-w-0 flex-1">
-        <SubmitButton primary>
-          <MessageCircle className="size-5" /> {ongoing ? "이어서 대화하기" : "대화 시작하기"}
-        </SubmitButton>
-      </StartForm>
-    </div>
   );
 }
 
@@ -260,7 +183,7 @@ const SCENE_COLLAPSED = "max-h-[18rem]";
 
 /** 고른 시작 설정의 첫 장면 전체 (날짜·장소, 첫 상황, 첫 대사, 플레이 가이드). 길면 접어 두고 「전체 보기」로 펼친다 */
 export function ScenarioScene({ scenarios, className }: { scenarios: ReturnType<typeof publicScene>[]; className?: string }) {
-  const { index } = useStart();
+  const { index, sceneId } = useStart();
   const scenario = scenarios[index];
   const bodyId = useId();
   const ref = useRef<HTMLDivElement>(null);
@@ -286,7 +209,7 @@ export function ScenarioScene({ scenarios, className }: { scenarios: ReturnType<
   const resolveSpeaker = (name: string) => scenario.faces.find((face) => face.name === name) ?? null;
   const collapsed = !open;
   return (
-    <section className={cn("flex flex-col gap-3", className)} aria-label="첫 장면">
+    <section id={sceneId ? "first-scene" : undefined} tabIndex={-1} className={cn("flex scroll-mt-24 flex-col gap-3", className)} aria-label="첫 장면">
       <h2 className="flex min-w-0 items-baseline gap-2 text-base font-bold tracking-tight">
         <span className="truncate">{scenario.title || `시작 상황 ${index + 1}`}</span>
         <span className="shrink-0 text-xs font-medium text-muted-foreground">첫 장면</span>

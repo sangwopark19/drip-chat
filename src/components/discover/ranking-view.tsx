@@ -3,26 +3,9 @@ import { FilterChips } from "@/components/discover/filter-chips";
 import { EmptyState } from "@/components/discover/section";
 import { CoverGrid, RankBoard, TabHeader } from "@/components/discover/tab-board";
 import { PAIRING_FILTER_OPTIONS, type PairingFilter } from "@/lib/pairing";
-import { NEW_CHARACTER_DAYS, rankCharacters, type RankingSort } from "@/lib/queries/characters";
-import { withOpeningLines } from "@/lib/queries/home";
+import { NEW_CHARACTER_DAYS, rankCharacters } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
-
-/** 랭킹 기간 → 집계 시간(시간 단위). null은 누적 */
-const PERIOD_HOURS: Record<string, number | null> = {
-  realtime: 3,
-  day: 24,
-  week: 24 * 7,
-  month: 24 * 30,
-  all: null,
-};
-
-const PERIOD_LABEL: Record<string, string> = {
-  realtime: "실시간",
-  day: "일간",
-  week: "주간",
-  month: "월간",
-  all: "누적",
-};
+import { PERIOD_LABEL, rankingSelection } from "./ranking-options";
 
 const SORT_OPTIONS = [
   { value: "chats", label: "대화량순" },
@@ -34,7 +17,7 @@ const SORT_OPTIONS = [
  * 랭킹 목록 (랭킹·신작 랭킹·BL·HL·GL 탭 공용).
  * defaultPeriod는 기간 칩의 첫 번째(쿼리 없음) 값이다.
  * pairing을 넘기면(BL·HL·GL 탭) 그 관계 장르로 고정하고 관계 장르 칩을 숨긴다. heading은 기본 제목·설명을 바꾼다.
- * 대화량순·좋아요순은 순위 목록(1~3위 대사 카드 + 명조 숫자 줄), 최신순은 표지 격자로 보여 준다 (components/discover/tab-board.tsx).
+ * 대화량순·좋아요순은 순위를 붙인 표지 격자, 최신순은 표지 격자로 보여 준다 (components/discover/tab-board.tsx).
  */
 export async function RankingView({
   basePath,
@@ -47,26 +30,22 @@ export async function RankingView({
   basePath: string;
   params: Record<string, string>;
   newOnly: boolean;
-  defaultPeriod: keyof typeof PERIOD_HOURS;
+  defaultPeriod: keyof typeof PERIOD_LABEL;
   pairing?: PairingFilter;
   heading?: { title: string; description: string };
 }) {
-  const period = params.period && params.period in PERIOD_HOURS ? params.period : defaultPeriod;
-  const sort: RankingSort = params.sort === "likes" || params.sort === "new" ? params.sort : "chats";
-  const ranked = sort !== "new";
+  const { sort, ranked, hours } = rankingSelection(params, defaultPeriod);
   const viewer = await getCurrentUser();
   const items = await rankCharacters({
     viewer,
-    hours: PERIOD_HOURS[period],
+    hours,
     sort,
     newOnly,
     pairing: pairing ?? params.pairing,
     limit: 60,
   });
-  // 순위 목록은 소개 글 대신 대사 한 줄을 보여 준다 (홈 순위 섹션과 같다)
-  const quoted = ranked && items.length ? await withOpeningLines(items) : null;
 
-  const periodOptions = [defaultPeriod, ...Object.keys(PERIOD_HOURS).filter((p) => p !== defaultPeriod)].map((p) => ({
+  const periodOptions = [defaultPeriod, ...Object.keys(PERIOD_LABEL).filter((p) => p !== defaultPeriod)].map((p) => ({
     value: p,
     label: PERIOD_LABEL[p],
   }));
@@ -77,7 +56,7 @@ export async function RankingView({
         title={heading?.title ?? (newOnly ? "신작 랭킹" : "캐릭터 랭킹")}
         description={
           heading?.description ??
-          (newOnly ? `공개한 지 ${NEW_CHARACTER_DAYS}일이 지나지 않은 캐릭터만 모았어요` : "지금 가장 많이 사랑받는 캐릭터예요")
+          (newOnly ? `공개한 지 ${NEW_CHARACTER_DAYS}일이 지나지 않은 캐릭터만 모았어요` : sort === "new" ? "최근에 공개된 작품부터 보여 드려요" : "지금 가장 많이 사랑받는 캐릭터예요")
         }
         aside={<RankingCriteria newOnly={newOnly} />}
       >
@@ -89,8 +68,8 @@ export async function RankingView({
       </TabHeader>
       {!items.length ? (
         <EmptyState title="조건에 맞는 캐릭터가 없어요" />
-      ) : quoted ? (
-        <RankBoard items={quoted} extras={{ creator: true, metric: sort === "likes" ? "likes" : "chats", fresh: !newOnly }} />
+      ) : ranked ? (
+        <RankBoard items={items} metric={sort === "likes" ? "likes" : "chats"} />
       ) : (
         <CoverGrid items={items} />
       )}
@@ -102,7 +81,7 @@ export async function RankingView({
 function RankingCriteria({ newOnly }: { newOnly: boolean }) {
   return (
     <details className="group relative text-xs">
-      <summary className="flex h-8 cursor-pointer list-none items-center gap-1 rounded-full border border-border/70 bg-card px-3 text-muted-foreground shadow-sm transition hover:text-foreground [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-1 rounded-full border border-border/70 bg-card px-3 text-muted-foreground transition hover:text-foreground [&::-webkit-details-marker]:hidden">
         <Info className="size-3.5" />
         랭킹 기준
       </summary>
@@ -115,6 +94,7 @@ function RankingCriteria({ newOnly }: { newOnly: boolean }) {
           <li>
             <b className="text-foreground">좋아요순</b>은 같은 기간에 새로 받은 좋아요 수로 정해요.
           </li>
+          <li>표지 아래의 숫자는 누적 대화량 또는 누적 좋아요 수예요.</li>
           <li>기간 안의 기록이 같으면 누적 대화·좋아요가 많은 캐릭터가 앞에 와요.</li>
           <li>좋아요순에는 제작자 본인의 좋아요도 들어가요. 대화량순에서는 제작자 본인의 대화를 빼요.</li>
           <li>운영팀 계정의 대화와 좋아요는 집계에서 제외해요.</li>

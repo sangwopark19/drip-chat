@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "랭킹" };
 
 export default function RankingPage(props: PageProps<"/ranking">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6")}>
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
       <DiscoverTabs />
       <Suspense fallback={<RankBoardSkeleton />}>
         <Ranking searchParams={props.searchParams} />

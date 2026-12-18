@@ -1,17 +1,16 @@
-import { cache, Suspense, type ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
-import { Shuffle, ShieldCheck } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { DevNoteStrip } from "@/components/dev-notes/dev-notes";
-import { BannerCarousel } from "@/components/discover/banner-carousel";
+import { Campaigns } from "@/components/discover/banner-carousel";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { PairingPreferenceDialog, PairingSwitch } from "@/components/discover/pairing-preference";
 import { RowSkeleton } from "@/components/discover/section";
 import { StripBanners } from "@/components/discover/strip-banner";
 import { AdHome } from "@/components/home/ad-home";
-import { CoverRow, LikedRow, QuotePicks, RankList, ResumeRow } from "@/components/home/home-sections";
-import { Skeleton } from "@/components/ui/skeleton";
+import { CoverRow, ResumeRow } from "@/components/home/home-sections";
 import { isChristmasAd } from "@/lib/ad-home";
 import { latestDevNoteMemo } from "@/lib/dev-notes/data";
 import { DEV_NOTE_STATS_DAYS } from "@/lib/dev-notes/shared";
@@ -19,34 +18,15 @@ import { homeSerif } from "@/lib/fonts";
 import { isNew } from "@/lib/format";
 import { PAIRING_COOKIE, resolvePairingFilter, shouldAskPairing } from "@/lib/pairing";
 import { getAdHome } from "@/lib/queries/ad-home";
-import { getBanners, getHomeSections, homePersonal, withOpeningLines, type HomeSection } from "@/lib/queries/home";
+import { getBanners, getHomeSections, homePersonal } from "@/lib/queries/home";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
 import { isAdultContentVisible } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
-/*
- * 홈. 섹션마다 하는 일에 맞는 모양을 쓴다 (components/home/home-sections.tsx):
- * 최근 대화 = 이어하기 카드, 추천 = 대사 카드, 순위 = 세로 목록, 그 밖의 섹션 = 표지 줄, 찜 = 작은 칩.
- * 탐색 탭은 다른 탭 화면(BL·랭킹 …)과 같은 자리에 오도록 배너 위에 둔다.
- */
 export default function HomePage({ searchParams }: PageProps<"/">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pb-5 sm:gap-5 sm:px-6 sm:pt-5")}>
-      <Suspense fallback={null}>
-        <LatestDevNote />
-      </Suspense>
-      <DiscoverTabs />
-      <Suspense fallback={<Skeleton className="aspect-[2.2/1] w-full rounded-2xl sm:aspect-[3.2/1] lg:rounded-3xl" />}>
-        <HeroBanners searchParams={searchParams} />
-      </Suspense>
-      <Suspense
-        fallback={
-          <div className="flex flex-col gap-10">
-            <RowSkeleton />
-            <RowSkeleton />
-          </div>
-        }
-      >
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col pb-8")}>
+      <Suspense fallback={<div className="flex min-h-dvh flex-col gap-8"><DiscoverTabs /><RowSkeleton /><RowSkeleton /></div>}>
         <HomeContent searchParams={searchParams} />
       </Suspense>
     </div>
@@ -54,22 +34,6 @@ export default function HomePage({ searchParams }: PageProps<"/">) {
 }
 
 type HomeQuery = Pick<PageProps<"/">, "searchParams">;
-
-// 홈 상단과 취향 선택창은 요청 안에서만 같은 결과를 쓴다. 광고 외에는 작품·행사·보너스를 따로 읽지 않는다.
-const adForGuest = cache(async (searchParams: HomeQuery["searchParams"]) => {
-  if (!isChristmasAd(await searchParams) || await getCurrentUser()) return null;
-  return getAdHome(new Date());
-});
-
-async function HeroBanners({ searchParams }: HomeQuery) {
-  const [rows, ad] = await Promise.all([getBanners("hero"), adForGuest(searchParams)]);
-  return (
-    <>
-      {ad && <AdHome ad={ad} />}
-      <BannerCarousel banners={rows} />
-    </>
-  );
-}
 
 /** 최근 개발자 노트 한 줄. 업데이트가 한 달 넘게 없거나 노트를 못 읽으면 띄우지 않는다. */
 async function LatestDevNote() {
@@ -80,94 +44,67 @@ async function LatestDevNote() {
 }
 
 async function HomeContent({ searchParams }: HomeQuery) {
-  const [viewer, cookieStore, adultVisible] = await Promise.all([getCurrentUser(), cookies(), isAdultContentVisible()]);
+  const [viewer, cookieStore, adultVisible] = await Promise.all([
+    getCurrentUser(), cookies(), isAdultContentVisible(),
+  ]);
   const saved = cookieStore.get(PAIRING_COOKIE)?.value;
   const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
-
-  const [sections, personal, strips, ad] = await Promise.all([
+  const showAd = !viewer && isChristmasAd(await searchParams);
+  const [sections, personal, banners, strips, note, ad] = await Promise.all([
     getHomeSections(viewer, pairing),
-    viewer ? homePersonal(viewer, pairing) : Promise.resolve(null),
+    viewer ? homePersonal(viewer, pairing) : null,
+    getBanners("hero"),
     getBanners("strip"),
-    adForGuest(searchParams),
+    LatestDevNote(),
+    showAd ? getAdHome(new Date()) : null,
   ]);
-  // 순위 섹션은 소개 글 대신 대사 한 줄을 보여 준다. 대사는 순위 섹션의 카드에만 붙인다.
-  const sectionRows = await Promise.all(sections.map(sectionRow));
 
+  // 순서와 필터는 조회 결과를 따른다. 광고 전용 진입은 별도로 유지한다.
   const rows: ReactNode[] = [];
-  // 띠 배너는 세지 않는다: 캐릭터 섹션이 하나도 없으면 빈 화면 안내를 보여 준다.
-  let characterRows = 0;
-  const add = (row: ReactNode) => {
-    characterRows += 1;
-    rows.push(row);
-  };
-  if (personal?.resumes.length) add(<ResumeRow key="recent" items={personal.resumes} />);
+  const shelves = sections.map(s => (
+    <CoverRow key={s.id} title={s.title} description={s.description} href={s.href} items={s.items}
+      ranked={s.ranked} liked={s.liked} priority={!personal?.recommended.length && s === sections[0] && !ad} />
+  ));
   if (personal?.recommended.length) {
-    add(
-      <QuotePicks
-        key="recommend"
-        title={`${viewer!.name}님을 위한 추천`}
-        description="최근 대화한 캐릭터와 비슷한 분위기의 인기 캐릭터예요"
-        items={personal.recommended}
-      />,
-    );
+    rows.push(<CoverRow key="recommend" title="오늘의 추천" items={personal.recommended} priority />);
   }
-  sectionRows.slice(0, 2).forEach(add);
+  rows.push(...shelves.slice(0, 2));
   if (strips.length) rows.push(<StripBanners key="strip" banners={strips} />);
-  if (personal?.liked.length) add(<LikedRow key="liked" items={personal.liked} />);
-  if (personal?.following.length) {
-    add(<CoverRow key="following" title="팔로잉 제작자 신작" href="/following" items={personal.following} />);
-  }
-  sectionRows.slice(2).forEach(add);
-  const hasCharacters = characterRows > 0;
+  if (personal?.liked.length) rows.push(<CoverRow key="liked" title="내가 찜한 캐릭터" href="/likes" items={personal.liked} liked />);
+  if (personal?.following.length) rows.push(<CoverRow key="following" title="팔로잉 제작자 신작" href="/following" items={personal.following} />);
+  rows.push(...shelves.slice(2));
 
+  const recent = personal?.resumes.length ? personal.resumes : null;
+  const hasWorks = shelves.length > 0 || Boolean(personal?.recommended.length || personal?.liked.length || personal?.following.length);
   return (
-    <div data-home-works className="flex flex-col gap-10 pb-6 lg:gap-14">
-      {hasCharacters && !ad && shouldAskPairing(saved, viewer?.preferredPairing) && <PairingPreferenceDialog />}
-      {/* 좁은 화면: 랜덤 캐릭터와 장르 전환이 한 줄, 세이프티 배지는 그 아랫줄. 넓은 화면: 배지가 랜덤 캐릭터 옆으로 올라온다 */}
-      <div className="-mb-4 flex flex-wrap items-center gap-2 lg:-mb-6">
-        {/* 라우트 핸들러로 리다이렉트하므로 전체 페이지 이동을 쓴다 */}
-        <a
-          href="/random"
-          className="flex h-8 items-center gap-1.5 rounded-full border border-border/70 bg-card px-3 text-xs font-medium text-muted-foreground shadow-sm transition hover:text-foreground lg:h-9 lg:px-4 lg:text-sm"
-        >
-          <Shuffle className="size-3.5 lg:size-4" />
-          랜덤 캐릭터
-        </a>
-        <div className="order-1 ml-auto">
-          <PairingSwitch value={pairing} />
-        </div>
-        {/* 세이프티 배지는 성인 콘텐츠가 걸러지고 있음을 알리므로, 사이트가 성인 콘텐츠를 숨기는 중에는 보이지 않는다 */}
+    <div data-home-works>
+      {hasWorks && !ad && shouldAskPairing(saved, viewer?.preferredPairing) && <PairingPreferenceDialog />}
+      <div className="flex items-center gap-2 border-b border-border/70 lg:gap-5 [&>div]:border-0">
         {adultVisible && !canSeeAdult(viewer) && (
-          <div className="order-2 max-sm:basis-full sm:order-none">
-            <SafetyBadge />
+          <Link href="/settings/safety" aria-label="세이프티 적용 중" title="세이프티 필터 적용 중"
+            className="flex h-11 shrink-0 items-center gap-1.5 text-sm text-muted-foreground lg:order-last">
+            <ShieldCheck className="size-5 text-emerald-400" />
+            <span className="hidden lg:inline">세이프티 적용 중</span>
+          </Link>
+        )}
+        <DiscoverTabs />
+        <PairingSwitch value={pairing} />
+      </div>
+      {ad && <div className="pt-5"><AdHome ad={ad} /></div>}
+      {recent && <div className="pt-3.5 lg:pt-5"><ResumeRow items={recent} /></div>}
+      <div className={cn("flex flex-col gap-7 lg:gap-10", recent ? "pt-4 lg:pt-6" : "pt-5 lg:pt-[30px]")}>
+        {rows[0]}
+        {(banners.length > 0 || note) && (
+          <div className="-my-1 flex min-h-[52px] items-center justify-between gap-3 border-y border-border/75 lg:-my-2 lg:min-h-14">
+            <Campaigns banners={banners} />
+            {note}
           </div>
         )}
+        {rows.slice(1)}
+        {!recent && !hasWorks && <HomeEmpty />}
+        <p className="mt-4 border-t pt-10 text-center font-serif font-medium text-muted-foreground">자꾸 아른거린다면, 아른</p>
       </div>
-      {hasCharacters ? rows : <HomeEmpty />}
-      {hasCharacters && (
-        <p className="pt-2 text-center text-xs tracking-[0.2em] text-muted-foreground/60 lg:pt-6 lg:text-[13px]">자꾸 아른거린다면, 아른</p>
-      )}
     </div>
-  );
-}
-
-/** 운영자 섹션 하나를 모양에 맞는 줄로 그린다: 순위 섹션은 세로 목록, 나머지는 표지 줄 */
-async function sectionRow(s: HomeSection) {
-  if (s.ranked) {
-    return <RankList key={s.id} title={s.title} description={s.description} href={s.href} items={await withOpeningLines(s.items)} />;
-  }
-  return <CoverRow key={s.id} title={s.title} description={s.description} href={s.href} items={s.items} />;
-}
-
-function SafetyBadge() {
-  return (
-    <Link
-      href="/settings/safety"
-      className="inline-flex h-8 items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 text-xs font-medium text-emerald-400 transition hover:bg-emerald-500/15 lg:h-9"
-    >
-      <ShieldCheck className="size-3.5" />
-      세이프티 필터 적용 중
-    </Link>
   );
 }
 

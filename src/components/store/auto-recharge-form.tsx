@@ -121,7 +121,7 @@ export function AutoRechargeForm({
         <div className="flex flex-col gap-2">
           <span className="text-xs font-medium text-muted-foreground">이 상품을 충전해요</span>
           <Select value={productId} onValueChange={setProductId} disabled={!available || pending}>
-            <SelectTrigger className="h-9 w-full">
+            <SelectTrigger aria-label="자동 충전 상품" className="min-h-11 w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -142,7 +142,7 @@ export function AutoRechargeForm({
               ? `잔액이 ${threshold.toLocaleString()}${POINT_NAME} 아래로 내려가면 ${card ? `등록한 카드(${card.issuer})로 ` : ""}${won(product.price)}이 결제돼요.`
               : "꺼 두면 자동으로 결제되지 않아요."}
           </p>
-          <Button type="button" onClick={onSave} disabled={!available || pending || !dirty} className="h-9 rounded-xl px-4 font-semibold">
+          <Button type="button" onClick={onSave} disabled={!available || pending || !dirty} className="min-h-11 rounded-xl px-4 font-semibold">
             {pending && <Loader2 className="animate-spin" />}
             저장
           </Button>

@@ -49,12 +49,12 @@ export function CharacterActions({
     });
 
   return (
-    <div className="flex shrink-0 items-center gap-1.5">
-      <ShareButton path={path} title={characterName} text={`${withJosa(characterName, "와")} 대화해 보세요`} iconOnly className="size-8" />
+    <div className="flex shrink-0 items-center">
+      <ShareButton path={path} title={characterName} text={`${withJosa(characterName, "와")} 대화해 보세요`} iconOnly className="size-11 border-0 bg-transparent shadow-none" />
       {!isOwner && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="icon" className="rounded-full" aria-label="더보기" disabled={pending}>
+            <Button variant="ghost" size="icon" className="size-11 rounded-full" aria-label="더보기" disabled={pending}>
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>

@@ -20,7 +20,7 @@ const COVER = "aspect-[4/3] overflow-hidden rounded-xl border border-black/5 bg-
 
 export default function CategoriesPage() {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6")}>
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
       <DiscoverTabs />
       <div className="flex flex-col gap-6 pb-10 lg:gap-8">
         <TabHeader title="카테고리" />

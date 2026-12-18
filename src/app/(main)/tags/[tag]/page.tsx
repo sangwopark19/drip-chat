@@ -22,7 +22,7 @@ export async function generateMetadata(props: PageProps<"/tags/[tag]">) {
 /** 태그 하나의 캐릭터. 탐색 탭과 같은 머리·정렬 묶음·표지 격자를 쓴다 */
 export default function TagPage(props: PageProps<"/tags/[tag]">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6")}>
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
       <DiscoverTabs />
       <Suspense fallback={<CoverGridSkeleton header />}>
         <TagList params={props.params} searchParams={props.searchParams} />

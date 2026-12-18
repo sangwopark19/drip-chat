@@ -29,7 +29,7 @@ export const metadata: Metadata = { title: "제작자 수익" };
 export default function EarningsPage({ searchParams }: PageProps<"/me/earnings">) {
   return (
     <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6")}>
-      <h1 className="text-xl font-bold lg:text-2xl">제작자 수익</h1>
+      <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">제작자 수익</h1>
       <Suspense fallback={<EarningsSkeleton />}>
         <EarningsContent searchParams={searchParams} />
       </Suspense>
@@ -64,7 +64,7 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
   return (
     <div className={GRID}>
       <div className={ASIDE}>
-        <section aria-label={`보유 ${STAR_NAME}`} className={cn("flex flex-col gap-4 rounded-3xl p-5 lg:p-6", CARD)}>
+        <section aria-label={`보유 ${STAR_NAME}`} className={cn("flex flex-col gap-4 rounded-2xl p-5 lg:p-6", CARD)}>
           <div className="flex flex-col gap-1">
             <p className="flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
               <Star aria-hidden className="size-4 fill-amber-400 text-amber-400" />
@@ -74,7 +74,7 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
               {summary.stars.toLocaleString()}
             </p>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              현금 1{STAR_NAME} = {STAR_WON}원 · {POINT_NAME} 교환 1:1 · {grade.id === "none" ? "제작자 등급 없음" : `${grade.label} 등급 · 배분율 ${Math.round(grade.rate * 1000) / 10}%`}
+              현금 1{STAR_NAME} = {STAR_WON}원 · 보너스 {POINT_NAME} 교환 1:1 · {grade.id === "none" ? "제작자 등급 없음" : `${grade.label} 등급 · 배분율 ${Math.round(grade.rate * 1000) / 10}%`}
             </p>
           </div>
           <dl className="grid grid-cols-3 divide-x divide-border/60 border-y border-border/60 py-3">
@@ -85,9 +85,23 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
               </div>
             ))}
           </dl>
-          <Button asChild className="bg-brand h-10 rounded-xl font-semibold text-white">
-            <a href="#payout">정산 신청</a>
-          </Button>
+          <div className="flex flex-col gap-2">
+            <p className="text-[13px] leading-relaxed">
+              {!me.identityVerified ? "현금 정산은 본인인증이 필요해요."
+                : summary.grade === "none" ? "루키 등급부터 현금 정산을 신청할 수 있어요."
+                : hasPending ? "처리 중인 정산 신청이 있어요."
+                : summary.stars < minimum ? `현금 정산까지 ${(minimum - summary.stars).toLocaleString()}${STAR_NAME} 남았어요.`
+                : `정산 신청 가능액 ${summary.stars.toLocaleString()}${STAR_NAME}`}
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <Button asChild variant="outline" className="h-11 px-2 text-[13px]">
+                <a href="#exchange">{POINT_NAME} 교환</a>
+              </Button>
+              <Button asChild className="h-11 px-2 text-[13px]">
+                <a href="#payout">현금 정산</a>
+              </Button>
+            </div>
+          </div>
           <div className="-mt-1 flex items-center justify-center gap-4 text-xs text-muted-foreground">
             <Link href="/creator-club" className="flex items-center hover:text-foreground">
               제작자 클럽 <ChevronRight aria-hidden className="size-3.5" />
@@ -100,15 +114,16 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
       </div>
 
       <div className={MAIN}>
-        <Section title="캐릭터별 적립" description="대화 수익이 정산된 캐릭터예요.">
-          <CharacterEarnings items={characters} />
-        </Section>
-
         <Section title="정산 명세" description={`월별로 대화 수익의 기준이 된 충전 ${POINT_NAME}, 정산에서 뺀 보너스 ${POINT_NAME}, 평균 배분율과 다른 수익을 보여 줘요.`}>
           <StatementTable items={statements} />
         </Section>
 
+        <Section title="캐릭터별 적립" description="대화 수익이 정산된 캐릭터예요.">
+          <CharacterEarnings items={characters} />
+        </Section>
+
         <Section
+          id="exchange"
           title="플로린샵"
           description={`${STAR_NAME}을 보너스 ${POINT_NAME}으로 1:1 바꿔 대화에 쓸 수 있어요. 바꾼 ${POINT_NAME}은 ${STAR_EXCHANGE_POINT_DAYS}일 안에 써야 해요.`}
         >
@@ -249,12 +264,12 @@ function EarningsSkeleton() {
   return (
     <div className={GRID}>
       <div className={ASIDE}>
-        <Skeleton className="h-72 w-full rounded-3xl" />
+        <Skeleton className="h-72 w-full rounded-2xl" />
       </div>
       <div className={MAIN}>
-        <Skeleton className="h-64 w-full rounded-3xl" />
-        <Skeleton className="h-48 w-full rounded-3xl" />
-        <Skeleton className="h-48 w-full rounded-3xl" />
+        <Skeleton className="h-64 w-full rounded-2xl" />
+        <Skeleton className="h-48 w-full rounded-2xl" />
+        <Skeleton className="h-48 w-full rounded-2xl" />
       </div>
     </div>
   );

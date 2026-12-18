@@ -3,8 +3,9 @@
 import { useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Check, X } from "lucide-react";
+import { ArrowRight, Check, Shuffle, SlidersHorizontal, X } from "lucide-react";
 import { AreunMark, AreunWordmark } from "@/components/brand/logo";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { homeSerif } from "@/lib/fonts";
@@ -143,22 +144,34 @@ export function PairingPreferenceDialog() {
 
 export function PairingSwitch({ value }: { value: PairingFilter }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   return (
-    <div className="flex gap-1 rounded-full bg-muted p-1 text-xs" role="group" aria-label="추천 관계 장르">
-      {PAIRING_FILTER_OPTIONS.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          aria-pressed={value === o.value}
-          onClick={() => {
-            writePairingCookie(o.value);
-            router.refresh();
-          }}
-          className={cn("rounded-full px-3 py-1 font-medium text-muted-foreground", value === o.value && "bg-background text-foreground shadow")}
-        >
-          {o.label}
-        </button>
-      ))}
-    </div>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger aria-label={`홈 선호 장르 설정 · ${value === "all" ? "전체" : value.toUpperCase()}`}
+        className="flex min-h-11 shrink-0 items-center justify-center gap-1.5 pl-2 text-sm font-semibold hover:text-primary">
+        <SlidersHorizontal className="size-[18px]" />
+        {value === "all" ? <span className="hidden lg:inline">선호 장르</span> : <span className="text-primary">{value.toUpperCase()}</span>}
+      </PopoverTrigger>
+      <PopoverContent align="end" className="max-w-[calc(100vw-2rem)] gap-3 p-4">
+        <b>홈 선호 장르</b>
+        <p className="text-sm text-muted-foreground">홈 추천에 적용돼요. 장르별 순위는 상단 탭에서 볼 수 있어요.</p>
+        <div className="grid grid-cols-4 gap-1" role="group" aria-label="추천 관계 장르">
+          {PAIRING_FILTER_OPTIONS.map((o) => (
+            <button key={o.value} type="button" aria-pressed={value === o.value}
+              onClick={() => {
+                writePairingCookie(o.value);
+                setOpen(false);
+                router.refresh();
+              }}
+              className="h-11 rounded-lg bg-muted font-semibold aria-pressed:bg-primary aria-pressed:text-primary-foreground">
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <a href="/random" className="flex min-h-11 items-center gap-2 border-t pt-2 font-medium hover:text-primary">
+          <Shuffle className="size-4" />랜덤 캐릭터
+        </a>
+      </PopoverContent>
+    </Popover>
   );
 }

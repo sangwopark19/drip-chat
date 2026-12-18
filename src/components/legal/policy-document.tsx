@@ -20,7 +20,7 @@ function Block({ block }: { block: PolicyBlock }) {
     );
   }
   return (
-    <div className="-mx-1 overflow-x-auto px-1">
+    <div className="-mx-1 overflow-x-auto px-1" tabIndex={0} role="region" aria-label={block.head.join(" · ")}>
       <table className="w-full min-w-[32rem] border-collapse overflow-hidden rounded-xl text-left text-[13px]">
         <thead>
           <tr className="bg-muted/60">
@@ -56,7 +56,7 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
   return (
     <article className="flex flex-col gap-6">
       <header className="flex flex-col gap-2 border-b border-border/70 pb-5">
-        <h1 className="text-2xl font-bold">
+        <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">
           {policy.title}
           {replacedBy && " (개정 전)"}
         </h1>
@@ -94,8 +94,8 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
 
       {policy.intro && <p className="text-[15px] leading-relaxed text-foreground/90">{policy.intro}</p>}
 
-      <nav aria-label="목차" className="rounded-2xl border border-border/70 bg-card p-4">
-        <p className="mb-2 text-xs font-semibold text-muted-foreground">목차</p>
+      <nav aria-label="목차" className="border-y py-4">
+        <p className="mb-2 text-sm font-semibold text-muted-foreground">목차</p>
         <ol className="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
           {policy.sections.map((s, i) => (
             <li key={s.title}>

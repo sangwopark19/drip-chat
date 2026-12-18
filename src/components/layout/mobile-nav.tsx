@@ -5,16 +5,17 @@ import { Menu, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Logo } from "@/components/brand/logo";
+import { ThemeMenu } from "./theme-menu";
 import { SidebarNav, type NavBadges } from "./sidebar-nav";
 
-/** 모바일·태블릿 햄버거 메뉴. 사이드바와 같은 묶음에 크라운 충전·마이와 최근 대화까지 모두 담는다 */
+/** 공통 전체 메뉴. 사이드바와 같은 묶음에 크라운 충전·마이와 최근 대화까지 모두 담는다 */
 export function MobileNav({ recent, badges }: { recent: ReactNode; badges?: NavBadges }) {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="ghost" size="icon" className="-ml-1 size-9 rounded-full lg:hidden" aria-label="메뉴 열기">
+        <Button variant="ghost" size="icon" className="-ml-1 size-[40px] rounded-full [&_svg]:size-[20px]" aria-label="메뉴 열기">
           <Menu className="size-5" />
         </Button>
       </SheetTrigger>
@@ -30,6 +31,7 @@ export function MobileNav({ recent, badges }: { recent: ReactNode; badges?: NavB
               <Logo />
             </div>
           </SheetTitle>
+          <div className="ml-auto sm:hidden"><ThemeMenu /></div>
           <SheetClose asChild>
             <Button variant="ghost" size="icon" className="size-9 rounded-full text-muted-foreground" aria-label="메뉴 닫기">
               <X className="size-5" />
@@ -37,7 +39,7 @@ export function MobileNav({ recent, badges }: { recent: ReactNode; badges?: NavB
           </SheetClose>
         </SheetHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4 pt-4">
-          <SidebarNav onNavigate={close} badges={badges} withAccount />
+          <SidebarNav onNavigate={close} badges={badges} />
           <div onClick={close}>{recent}</div>
         </div>
         <p className="shrink-0 border-t border-border/60 px-5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 text-[11px] leading-relaxed text-muted-foreground/80">

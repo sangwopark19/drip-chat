@@ -27,7 +27,11 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
   const params = await searchParams;
   const destinationPath = safeNext(params.next);
   if (await getPendingWithdrawal()) redirect("/withdrawal");
-  if (await getCurrentUser()) redirect(destinationPath);
+  if (await getCurrentUser()) {
+    // 외부 브라우저가 이미 로그인 상태여도 방을 임의로 생성하지 않고 원래 장면을 선택해 둔다.
+    const resumed = typeof params.scene === "string" ? await authCharacter(destinationPath, params.scene) : null;
+    redirect(resumed?.resumedDetailPath ?? destinationPath);
+  }
   let error = Array.isArray(params.error) ? params.error[0] : params.error;
   if (mode === "login" && typeof params.signup === "string") {
     const signup = params.signup;

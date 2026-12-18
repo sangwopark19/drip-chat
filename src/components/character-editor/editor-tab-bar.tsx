@@ -21,7 +21,7 @@ export function EditorTabBar({
   tabs: readonly EditorTab[];
   active: EditorTab;
   label: (tab: EditorTab) => string;
-  problemTabs: Set<EditorTab>;
+  problemTabs: ReadonlyMap<EditorTab, number>;
 }) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -53,7 +53,7 @@ export function EditorTabBar({
     const trigger = scroller?.querySelector<HTMLElement>(`[data-tab="${active}"]`);
     if (!scroller || !trigger) return;
     const left = trigger.offsetLeft - (scroller.clientWidth - trigger.offsetWidth) / 2;
-    scroller.scrollTo({ left: Math.max(0, left), behavior: movedRef.current ? "smooth" : "instant" });
+    scroller.scrollTo({ left: Math.max(0, left), behavior: movedRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "instant" });
     movedRef.current = true;
   }, [active]);
 
@@ -75,12 +75,14 @@ export function EditorTabBar({
             value={t}
             data-tab={t}
             className={cn(
-              "h-full flex-none rounded-none px-0 text-sm text-muted-foreground data-active:text-foreground",
+              "h-full flex-none rounded-none px-0 text-sm text-muted-foreground data-active:font-bold data-active:text-primary dark:data-active:text-primary after:bg-primary",
               "group-data-horizontal/tabs:after:bottom-0 group-data-horizontal/tabs:after:h-[2px]",
             )}
           >
             {label(t)}
-            {problemTabs.has(t) && <span className="size-1.5 rounded-full bg-destructive" aria-label="필수 항목을 확인해 주세요" />}
+            {problemTabs.has(t) && <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-destructive/10 px-1 text-xs font-bold text-destructive">
+              <span className="sr-only">확인할 항목 </span>{problemTabs.get(t)}<span className="sr-only">개</span>
+            </span>}
           </TabsTrigger>
         ))}
       </TabsList>

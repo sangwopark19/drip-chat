@@ -12,7 +12,7 @@ export const metadata: Metadata = { title: "공식 캐릭터" };
 
 export default function OfficialPage() {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6")}>
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
       <DiscoverTabs />
       <TabHeader title="아른 공식 캐릭터" description="운영팀이 직접 만들고 다듬은 캐릭터예요." />
       <Suspense fallback={<CoverGridSkeleton />}>

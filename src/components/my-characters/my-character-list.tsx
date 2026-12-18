@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import Link from "next/link";
-import { BarChart3, Heart, MessageCircle, Pencil, Plus, Sparkles } from "lucide-react";
+import { BarChart3, Heart, MessageCircle, Pencil, Sparkles } from "lucide-react";
+import { PosterImage } from "@/components/character/poster-image";
 import { CARD, Marks } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
 import { compactNumber, formatDate } from "@/lib/format";
@@ -11,7 +12,7 @@ import { SortSelect } from "./sort-select";
 import { TabScroller } from "@/components/layout/tab-scroller";
 
 /*
- * 내 캐릭터 목록. 흰 카드 하나에 작품을 한 줄씩 세우고(관리 줄), 자주 쓰는 수정·통계만 줄에 버튼으로 둔다.
+ * 내 캐릭터 목록. 표지와 이름 옆에 공개 상태를 붙이고, 자주 쓰는 수정·통계만 줄에 버튼으로 둔다.
  * 보기·AI 에셋·복사·내보내기·삭제는 줄 끝 더보기(character-row-menu.tsx)에 있다.
  * 휴대폰은 이름·상태·숫자 아래에 버튼 줄을, 640px 이상은 버튼을 오른쪽에, 1024px 이상은 숫자도 열로 세운다.
  */
@@ -77,7 +78,7 @@ export function MyCharacterTabs({
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "flex h-11 shrink-0 items-center gap-1 border-b-2 text-sm transition-colors",
-                    active ? "border-primary font-semibold text-foreground" : "border-transparent font-medium text-muted-foreground hover:text-foreground",
+                    active ? "border-primary font-bold text-primary" : "border-transparent font-medium text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {t.label}
@@ -106,17 +107,12 @@ export function MyCharacterList({ items, tab }: { items: MyCharacterItem[]; tab:
           <p className="font-serif text-base font-bold tracking-tight">{tab === "all" ? "아직 만든 캐릭터가 없어요" : "이 분류에 해당하는 캐릭터가 없어요"}</p>
           <p className="text-sm text-muted-foreground">상상 속 인물을 직접 만들고 다른 사람과 함께 대화해 보세요.</p>
         </div>
-        <Button asChild className="bg-brand mt-1 rounded-xl px-4 font-semibold text-white">
-          <Link href="/character/new">
-            <Plus /> 캐릭터 만들기
-          </Link>
-        </Button>
       </div>
     );
   }
 
   return (
-    <ul className={cn("divide-y divide-border/60 overflow-hidden rounded-3xl", CARD)}>
+    <ul className="divide-y divide-border border-b">
       {items.map((c) => (
         <CharacterRow key={c.id} c={c} />
       ))}
@@ -143,9 +139,9 @@ function CharacterRow({ c }: { c: MyCharacterItem }) {
   return (
     <li
       className={cn(
-        "grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 px-4 py-3.5",
-        "sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:gap-x-4 sm:px-5",
-        "lg:grid-cols-[auto_minmax(0,1fr)_auto_auto] lg:gap-x-6 lg:px-6",
+        "grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 py-4",
+        "sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center sm:gap-x-4",
+        "lg:grid-cols-[auto_minmax(0,1fr)_auto_auto] lg:gap-x-6",
       )}
     >
       <Link
@@ -153,14 +149,9 @@ function CharacterRow({ c }: { c: MyCharacterItem }) {
         prefetch={false}
         tabIndex={-1}
         aria-hidden
-        className="row-span-2 aspect-[3/4] w-12 shrink-0 self-start overflow-hidden rounded-lg bg-muted sm:row-span-1 sm:self-center"
+        className="relative row-span-2 aspect-[3/4] w-[76px] shrink-0 self-start overflow-hidden rounded-[var(--poster-radius)] bg-muted sm:row-span-1 sm:w-20 sm:self-center"
       >
-        {c.imageUrl ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={c.imageUrl} alt="" loading="lazy" className="size-full object-cover object-top" />
-        ) : (
-          <span className="flex size-full items-center justify-center font-serif text-lg font-bold text-muted-foreground">{name.slice(0, 1)}</span>
-        )}
+        <PosterImage src={c.imageUrl} />
       </Link>
 
       <div className="flex min-w-0 flex-col gap-1">
@@ -168,7 +159,7 @@ function CharacterRow({ c }: { c: MyCharacterItem }) {
           <Link
             href={`/character/${c.id}`}
             prefetch={false}
-            className="truncate font-serif text-[15px] font-bold tracking-tight hover:underline lg:text-base"
+            className="line-clamp-2 text-base font-bold tracking-tight [overflow-wrap:anywhere] hover:text-primary lg:text-lg"
           >
             {name}
           </Link>
@@ -205,13 +196,13 @@ function CharacterRow({ c }: { c: MyCharacterItem }) {
 
       {/* 버튼 칸 폭을 고정해 줄마다 수정·통계·더보기 자리가 같게 한다 (임시 저장은 통계가 없다) */}
       <div className="col-start-2 mt-2.5 flex items-center gap-1.5 sm:col-start-auto sm:mt-0 sm:w-[10.75rem]">
-        <Button asChild variant="outline" size="sm" className="rounded-lg">
+        <Button asChild variant="outline" size="sm" className="h-10 rounded-lg">
           <Link href={`/character/${c.id}/edit`} prefetch={false}>
             <Pencil /> 수정
           </Link>
         </Button>
         {!draft && (
-          <Button asChild variant="outline" size="sm" className="rounded-lg">
+          <Button asChild variant="outline" size="sm" className="h-10 rounded-lg">
             <Link href={`/my/characters/${c.id}/stats`} prefetch={false}>
               <BarChart3 /> 통계
             </Link>

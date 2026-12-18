@@ -63,7 +63,7 @@ async function linkedWorks(worldId: string): Promise<LinkedWork[]> {
     .select({
       id: characters.id,
       name: characters.name,
-      imageUrl: sql<string | null>`${characters.images}->0->>'url'`,
+      imageUrl: sql<string | null>`coalesce(nullif(${characters.coverImage}, ''), ${characters.images}->0->>'url')`,
       status: characters.status,
       visibility: characters.visibility,
       reviewStatus: characters.reviewStatus,

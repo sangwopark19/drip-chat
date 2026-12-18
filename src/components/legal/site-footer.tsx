@@ -21,10 +21,10 @@ const LINKS = [
 export function SiteFooter({ className }: { className?: string }) {
   return (
     <footer
-      className={cn("border-t border-border/60 px-4 py-8 text-[11px] leading-relaxed text-muted-foreground sm:px-6", className)}
+      className={cn("border-t border-border/60 px-[var(--catalog-gutter)] py-8 text-xs leading-relaxed text-muted-foreground", className)}
     >
       <div className="mx-auto flex w-full max-w-5xl flex-col gap-4">
-        <nav aria-label="정책 및 안내" className="flex flex-wrap gap-x-3 gap-y-1.5">
+        <nav aria-label="정책 및 안내" className="flex flex-wrap gap-x-4 gap-y-2">
           {LINKS.map((l) => (
             <Link
               key={l.href}

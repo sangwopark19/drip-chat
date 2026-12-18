@@ -1,3 +1,4 @@
+import { homeSerif } from "@/lib/fonts";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -13,13 +14,13 @@ export const metadata: Metadata = { title: "세계관 수정" };
 
 export default function EditWorldPage({ params }: PageProps<"/my/worlds/[id]">) {
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+    <div className={`${homeSerif.variable} mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8`}>
       <div className="flex flex-col gap-2">
         <Link href="/my/worlds" className="flex w-fit items-center gap-0.5 text-sm text-muted-foreground hover:text-foreground">
           <ChevronLeft className="size-4" /> 내 세계관
         </Link>
         <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-xl font-bold">세계관 수정</h1>
+          <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">세계관 수정</h1>
           <WorldPrivacyBadge />
         </div>
       </div>

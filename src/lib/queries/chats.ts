@@ -7,17 +7,19 @@ import { notBlockedRoom, notBlockedWork } from "@/lib/access/blocks";
 import { canUseEarlyModel } from "@/lib/club";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
-import { faceImageUrl } from "@/lib/queries/characters";
+import { canSeeAdult, type CurrentUser } from "@/lib/session";
+import { characterAccess, faceImageUrl } from "@/lib/queries/characters";
 
 /** 대화 목록의 캐릭터 얼굴: 비공개 에셋을 건너뛴 첫 공개 이미지 (목록 표지가 아니라 대표 이미지) */
 const characterImage = faceImageUrl;
 
 /**
  * 사이드바 '최근 대화'. 위반·삭제 캐릭터와 볼 수 없는 성인 캐릭터는 이미지·이름을 가린다.
- * excludeAdult(사이트가 성인 콘텐츠를 숨기는 중)면 성인 캐릭터 대화는 '성인 캐릭터'로도 보이지 않게 아예 뺀다.
+ * 사이트가 성인 콘텐츠를 숨기는 중이면 성인 캐릭터 대화는 '성인 캐릭터'로도 보이지 않게 아예 뺀다.
  */
-export async function getRecentRooms(userId: string, limit = 20, opts: { allowAdult?: boolean; excludeAdult?: boolean } = {}) {
+export async function getRecentRooms(viewer: CurrentUser, limit = 20) {
   await connection();
+  const userId = viewer.id;
   const rows = await db
     .select({
       id: chatRooms.id,
@@ -26,6 +28,9 @@ export async function getRecentRooms(userId: string, limit = 20, opts: { allowAd
       characterName: characters.name,
       characterImage,
       status: characters.status,
+      visibility: characters.visibility,
+      creatorId: characters.creatorId,
+      reviewStatus: characters.reviewStatus,
       moderation: characters.moderation,
       isAdult: characters.isAdult,
       lastMessageAt: chatRooms.lastMessageAt,
@@ -33,20 +38,25 @@ export async function getRecentRooms(userId: string, limit = 20, opts: { allowAd
     })
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
-    .where(and(eq(chatRooms.userId, userId), notBlockedWork(userId), opts.excludeAdult ? eq(characters.isAdult, false) : undefined))
+    .where(and(eq(chatRooms.userId, userId), notBlockedWork(userId), !viewer.adultContentVisible ? eq(characters.isAdult, false) : undefined))
     .orderBy(desc(chatRooms.lastMessageAt))
     .limit(limit);
-  return rows.map(({ status, moderation, isAdult, ...r }) => {
-    const hidden = status === "deleted" || moderation === "violated" || (isAdult && !opts.allowAdult);
-    return hidden
-      ? { ...r, characterImage: null, characterName: status === "deleted" ? "삭제된 캐릭터" : isAdult ? "성인 캐릭터" : r.characterName }
-      : r;
+  return rows.map((r) => {
+    const access = characterAccess(r, viewer);
+    const hidden = access !== "ok" || r.moderation === "violated" || (r.isAdult && !canSeeAdult(viewer));
+    const unavailable = access === "deleted" ? "삭제된 캐릭터" : r.isAdult ? "성인 캐릭터" : "이용할 수 없는 작품";
+    return {
+      id: r.id,
+      title: hidden ? null : r.title,
+      characterImage: hidden ? null : r.characterImage,
+      characterName: hidden ? unavailable : r.characterName,
+    };
   });
 }
 
 /**
  * 방의 마지막 메시지를 미리보기로 읽는 데 필요한 컬럼 (chat_rooms ⨝ characters, lib/chat-preview.ts 입력).
- * 채팅 목록과 홈의 '최근 대화한 캐릭터'가 같은 규칙으로 읽는다.
+ * 홈과 메뉴는 대화 내용을 읽지 않는다.
  */
 export const roomPreviewColumns = {
   // 마지막 메시지를 누가 썼는지 (내 메시지면 목록에 '나' 표시를 붙이고 대사를 고르지 않는다)
@@ -100,6 +110,7 @@ export async function listRooms(userId: string) {
   return db
     .select({
       id: chatRooms.id,
+      scenarioTitle: sql<string | null>`${characters.scenarios} -> ${chatRooms.scenarioIndex} ->> 'title'`,
       title: chatRooms.title,
       characterId: characters.id,
       characterName: characters.name,

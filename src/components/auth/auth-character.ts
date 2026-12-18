@@ -1,6 +1,7 @@
 import "server-only";
 import { chatReturnPath, readChatStart } from "@/lib/chat/start-intent";
-import { publicIntroText } from "@/lib/character-intro";
+import { publicGallery } from "@/lib/public-character";
+import { publicIntroText, publicText } from "@/lib/character-intro";
 import { openingLine } from "@/lib/home-quote";
 import { publicScenario } from "@/lib/opening-scene";
 import { publicAssetText } from "@/lib/intro-design";
@@ -19,6 +20,7 @@ export type AuthCharacter = {
   publicOfficialId?: string;
   publicScene?: number;
   resumedChatPath?: string;
+  resumedDetailPath?: string;
   creatorName: string;
   /** 대화 시작 표로 왔을 때 고른 시작 설정 이름 */
   scenarioTitle: string | null;
@@ -28,7 +30,7 @@ export type AuthCharacter = {
 
 /**
  * next가 가리키는 캐릭터를 비로그인 방문자 기준으로 읽는다. 로그인 전에도 상세 화면에서 볼 수 있는 캐릭터만 돌려주고
- * (비공개·심사 중·성인 캐릭터는 null), 대사는 홈 대사 카드와 같은 규칙(lib/home-quote.ts)으로 고른다.
+ * (비공개·심사 중·성인 캐릭터는 null), 공개 표지와 선택한 장면을 상세 화면과 같은 기준으로 고른다.
  */
 export async function authCharacter(next: string, scene?: string | string[]): Promise<AuthCharacter | null> {
   const target = nextTarget(next);
@@ -48,21 +50,27 @@ export async function authCharacter(next: string, scene?: string | string[]): Pr
     ? await chatReturnPath({ characterId, scenarioId: resume.id, scenarioIndex: index })
     : undefined;
   const picked = start
-    ? (start.scenarioId ? scenarios.find((s) => s.id === start.scenarioId) : scenarios[start.scenarioIndex]) ?? scenarios[0]
+    ? start.scenarioId ? scenarios.find((s) => s.id === start.scenarioId) : scenarios[start.scenarioIndex]
     : resumedChatPath ? resume : scenarios[0];
-  const chat = Boolean(start || resumedChatPath);
+  // 가입 도중 삭제된 설정을 첫 번째 설정으로 바꿔 안내하거나 외부 브라우저에 넘기지 않는다.
+  const chat = Boolean(picked && (start || resumedChatPath));
   return {
     id: character.id,
     name: character.name,
-    imageUrl: character.images.find((image) => !image.hidden)?.url ?? null,
-    quote: openingLine({ name: character.name, description: publicAssetText(publicIntroText(character), character.images), firstMessage: picked?.firstMessage }),
+    imageUrl: publicGallery(character).coverUrl,
+    quote: openingLine({
+      name: character.name,
+      description: chat && picked !== scenarios[0] ? "" : publicAssetText(publicIntroText(character), character.images),
+      firstMessage: picked?.firstMessage,
+    }),
     pairing: character.pairing,
     isOfficial: character.isOfficial,
     publicOfficialId: officialId,
     publicScene: chat && officialId && picked ? scenarios.indexOf(picked) : undefined,
     resumedChatPath,
+    resumedDetailPath: resumedChatPath && resume ? `/character/${character.id}?scene=${encodeURIComponent(resume.id)}` : undefined,
     creatorName: character.creator.name,
-    scenarioTitle: chat && picked?.title ? picked.title : null,
+    scenarioTitle: chat && picked?.title ? publicText(picked.title, character.name) : null,
     intent: chat ? "chat" : "character",
   };
 }

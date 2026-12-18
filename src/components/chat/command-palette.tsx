@@ -61,7 +61,7 @@ export function CommandList({
   return (
     <div role="listbox" aria-label="단축어" className={cn("overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg", className)}>
       <p className="px-2.5 pb-1 pt-1.5 text-[11px] text-muted-foreground">단축어 · 한 메시지에 하나만 쓸 수 있어요</p>
-      <div ref={scrollRef} className="relative max-h-72 overflow-y-auto">
+      <div ref={scrollRef} className="relative max-h-[clamp(4rem,calc(var(--room-height,100dvh)_-_13rem),18rem)] overflow-y-auto">
         {options.map((o, i) => (
           <div key={o.command}>
             {grouped && options[i - 1]?.group !== o.group && (

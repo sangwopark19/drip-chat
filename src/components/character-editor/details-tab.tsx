@@ -126,13 +126,13 @@ export function DetailsTab({ draft, update, problems, onOpenCast, characterId }:
       <div className="flex flex-col gap-2">
         <div className="flex flex-col gap-1">
           <span className="flex items-center gap-1">
-            <Label htmlFor="character-prompt" className="gap-1 text-[15px] font-semibold">
+            <Label htmlFor="character-prompt" className="gap-1 text-[17px] font-bold">
               {label}
               <RequiredMark />
             </Label>
             <InfoTip>{PLACEHOLDER_TIP}</InfoTip>
           </span>
-          <p className="text-xs leading-relaxed text-muted-foreground">{description}</p>
+          <p className="text-[13px] leading-relaxed text-muted-foreground"><span className="font-semibold text-primary">AI 설정 · 비공개</span>　{description}</p>
         </div>
         <InputBox
           count={draft.systemPrompt.length}
@@ -159,7 +159,7 @@ export function DetailsTab({ draft, update, problems, onOpenCast, characterId }:
             onChange={(e) => update({ systemPrompt: e.target.value })}
             placeholder={placeholder}
             aria-invalid={promptInvalid || draft.systemPrompt.length > max || undefined}
-            className="max-h-[60vh] min-h-64 overflow-y-auto"
+            className="max-h-[75dvh] min-h-[min(50dvh,32rem)] resize-y overflow-y-auto leading-[1.75] md:text-base"
           />
         </InputBox>
         {draft.systemPrompt.length > max && (
@@ -184,6 +184,7 @@ export function DetailsTab({ draft, update, problems, onOpenCast, characterId }:
           <InputBox count={draft.aiSummary.length} max={CHARACTER_AI_SUMMARY_MAX} invalid={hasProblem(problems, "aiSummary")}>
             <BoxedTextarea
               aria-label="AI용 인물 요약"
+              id="character-ai-summary"
               value={draft.aiSummary}
               onChange={(e) => update({ aiSummary: e.target.value })}
               aria-invalid={draft.aiSummary.length > CHARACTER_AI_SUMMARY_MAX || undefined}

@@ -1,34 +1,65 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { Children, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/** 가로 스크롤 줄 + 데스크톱 좌우 버튼. className은 스크롤 줄에 붙는다 (카드 그림자가 잘리지 않게 위아래 여백을 줄 때 등) */
-export function HScroll({ children, className }: { children: ReactNode; className?: string }) {
+/** 컨테이너 폭에 맞춰 한 줄씩 넘긴다. 버튼은 그림 위에 놓지 않는다. */
+export function HScroll({ children, className, heading, label, posters = false }: {
+  children: ReactNode;
+  className?: string;
+  heading?: ReactNode;
+  label?: string;
+  posters?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
-  const scroll = (dir: number) => ref.current?.scrollBy({ left: dir * ref.current.clientWidth * 0.8, behavior: "smooth" });
+  const [edges, setEdges] = useState({ left: false, right: posters && Children.count(children) > 6 });
+  useEffect(() => {
+    const row = ref.current;
+    if (!row) return;
+    const update = () => {
+      const left = row.scrollLeft > 2;
+      const right = row.scrollLeft + row.clientWidth < row.scrollWidth - 2;
+      setEdges(last => last.left === left && last.right === right ? last : { left, right });
+    };
+    const resize = new ResizeObserver(update);
+    resize.observe(row);
+    if (row.firstElementChild) resize.observe(row.firstElementChild);
+    row.addEventListener("scroll", update, { passive: true });
+    update();
+    return () => {
+      resize.disconnect();
+      row.removeEventListener("scroll", update);
+    };
+  }, [children]);
+
+  function scroll(dir: number) {
+    const row = ref.current;
+    if (row) row.scrollBy({ left: dir * row.clientWidth * 0.88, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
+  }
+
+  const controls = (edges.left || edges.right) && (
+    <div className="hidden shrink-0 items-center gap-2 lg:flex">
+      {([-1, 1] as const).map(dir => {
+        const Icon = dir < 0 ? ChevronLeft : ChevronRight;
+        return (
+          <button key={dir} type="button" disabled={dir < 0 ? !edges.left : !edges.right} onClick={() => scroll(dir)}
+            aria-label={`${label ?? ""} ${dir < 0 ? "이전" : "다음"}`.trim()}
+            className="grid size-9 place-items-center rounded-full border hover:bg-accent disabled:opacity-40">
+            <Icon className="size-4" />
+          </button>
+        );
+      })}
+    </div>
+  );
+
   return (
-    <div className="group/scroll relative">
-      <div ref={ref} className={cn("scrollbar-none -mx-4 flex snap-x gap-3 overflow-x-auto px-4 sm:-mx-6 sm:px-6", className)}>
+    <div className={cn("min-w-0", !heading && "flex items-center gap-3")}>
+      {heading && <div className="mb-3 flex min-h-[34px] items-center gap-3 lg:mb-4 lg:min-h-9"><div className="min-w-0 flex-1">{heading}</div>{controls}</div>}
+      <div ref={ref} className={cn("min-w-0", posters ? "poster-shelf" : "scrollbar-none relative flex w-full snap-x gap-3 overflow-x-auto", className)}>
         {children}
       </div>
-      <button
-        type="button"
-        onClick={() => scroll(-1)}
-        aria-label="이전"
-        className="absolute -left-3 top-[38%] hidden size-9 items-center justify-center rounded-full border bg-popover/90 shadow-lg backdrop-blur transition group-hover/scroll:flex"
-      >
-        <ChevronLeft className="size-5" />
-      </button>
-      <button
-        type="button"
-        onClick={() => scroll(1)}
-        aria-label="다음"
-        className="absolute -right-3 top-[38%] hidden size-9 items-center justify-center rounded-full border bg-popover/90 shadow-lg backdrop-blur transition group-hover/scroll:flex"
-      >
-        <ChevronRight className="size-5" />
-      </button>
+      {!heading && controls}
     </div>
   );
 }

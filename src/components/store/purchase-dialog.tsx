@@ -116,7 +116,7 @@ export function PurchaseButton({
         variant={emphasis ? "default" : "outline"}
         disabled={provider === "none" || pending}
         onClick={() => setOpen(true)}
-        className={cn("h-10 rounded-xl font-semibold tabular-nums", emphasis && "bg-brand text-white shadow-sm shadow-primary/20 hover:brightness-110", className)}
+        className={cn("min-h-11 rounded-xl font-semibold tabular-nums", emphasis && "bg-brand text-white shadow-sm shadow-primary/20 hover:brightness-110", className)}
       >
         {pending && !open && <Loader2 className="animate-spin" />}
         {children}

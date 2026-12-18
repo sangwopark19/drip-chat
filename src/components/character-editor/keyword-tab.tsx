@@ -359,6 +359,7 @@ export function KeywordTab({ draft, update, problems, characterId, scope = "work
                         type="button"
                         variant="ghost"
                         size="sm"
+                        id={`lore-title-${book.id}`}
                         onClick={() => setEditing({ id: book.id, original: book.title })}
                         className="text-muted-foreground"
                       >

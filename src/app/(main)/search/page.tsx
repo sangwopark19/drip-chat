@@ -1,10 +1,10 @@
 import { Suspense } from "react";
-import Form from "next/form";
+import { SearchFieldForm } from "@/components/layout/header-search-field";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { after } from "next/server";
-import { ChevronRight, Search, Sparkles } from "lucide-react";
+import { ChevronRight, Sparkles } from "lucide-react";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { FilterChips } from "@/components/discover/filter-chips";
 import { RecentSearches, RememberSearch } from "@/components/discover/recent-searches";
@@ -41,7 +41,7 @@ const SORT_OPTIONS = [
 
 export default function SearchPage(props: PageProps<"/search">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6 lg:py-8")}>
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 py-5 lg:py-8")}>
       <Suspense fallback={<SearchSkeleton />}>
         <SearchResults searchParams={props.searchParams} />
       </Suspense>
@@ -101,7 +101,7 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
       <SearchForm q={q} />
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between lg:gap-6">
         <h1 className="min-w-0 break-words font-serif text-[22px] font-bold leading-snug tracking-tight lg:text-[28px]">
-          <span className="text-primary">&lsquo;{q}&rsquo;</span> 검색 결과
+          검색 결과
         </h1>
         {items.length > 1 && (
           <FilterChips variant="segmented" label="정렬" basePath="/search" params={params} name="sort" options={SORT_OPTIONS} />
@@ -114,17 +114,22 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
         </SearchSection>
       ) : creators.length > 0 ? (
         <p className="text-sm text-muted-foreground">
-          &lsquo;{q}&rsquo;에 맞는 캐릭터는 없어요. 제작자 페이지에서 작품을 둘러보세요.
+          검색어에 맞는 캐릭터는 없어요. 제작자 페이지에서 작품을 둘러보세요.
         </p>
       ) : (
         <EmptyState
           icon={<Sparkles className="size-5" />}
-          title={`'${q}'에 맞는 캐릭터를 찾지 못했어요`}
-          description="다른 검색어로 찾아보거나, 원하는 캐릭터를 직접 만들어 보세요."
+          title="검색 결과가 없어요"
+          description="캐릭터 이름이나 태그를 짧게 입력해 보세요."
           action={
-            <Button asChild className="bg-brand mt-1 h-10 rounded-full px-5 text-white">
-              <Link href="/character/new">직접 만들어 보기</Link>
-            </Button>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button asChild className="min-h-11 rounded-full px-5">
+                <Link href="/search">다시 검색하기</Link>
+              </Button>
+              <Button variant="ghost" asChild className="min-h-11">
+                <Link href="/character/new">직접 만들어 보기</Link>
+              </Button>
+            </div>
           }
         />
       )}
@@ -134,25 +139,7 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
 
 /** 좁은 화면 검색창. 상단바에는 돋보기만 있어서 이 화면 맨 위에 둔다 (데스크톱은 상단바 검색창을 쓴다) */
 function SearchForm({ q, autoFocus }: { q: string; autoFocus?: boolean }) {
-  return (
-    <Form action="/search" role="search" className="relative lg:hidden">
-      <Search aria-hidden className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-muted-foreground" />
-      {/* 검색어가 바뀌면 입력칸을 새로 그린다 (같은 자리에서 다른 검색어로 옮겨 갈 때 이전 값이 남지 않게) */}
-      <input
-        key={q}
-        name="q"
-        type="search"
-        defaultValue={q}
-        autoFocus={autoFocus}
-        maxLength={MAX_QUERY_LENGTH}
-        enterKeyHint="search"
-        autoComplete="off"
-        aria-label="검색어"
-        placeholder="캐릭터 이름, 소개, 태그, 제작자 닉네임"
-        className="h-12 w-full rounded-full border border-border/70 bg-card pl-12 pr-4 text-base shadow-[0_2px_12px_rgb(0_0_0/0.04)] outline-none transition placeholder:text-[15px] placeholder:text-muted-foreground/80 focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
-      />
-    </Form>
-  );
+  return <SearchFieldForm key={q} initial={q} autoFocus={autoFocus} className="lg:hidden" mobile />;
 }
 
 /** 최근 7일 인기 검색어. 홈 랭킹처럼 명조 순위 숫자를 세우고, 넓은 화면에서는 두 단(1~5, 6~10)으로 나눈다 */

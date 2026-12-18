@@ -9,9 +9,11 @@ import { discoverSettings } from "@/lib/settings";
  */
 export function DiscoverTabs() {
   return (
-    <Suspense fallback={<TabList pathname={null} pinnedTag={null} />}>
-      <PinnedTabs />
-    </Suspense>
+    <div className="flex min-w-0 w-full border-b border-border/70">
+      <Suspense fallback={<TabList pathname={null} pinnedTag={null} />}>
+        <PinnedTabs />
+      </Suspense>
+    </div>
   );
 }
 

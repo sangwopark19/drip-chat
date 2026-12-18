@@ -56,11 +56,11 @@ export function CoverImageField({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-col gap-1">
-        <span className="text-[15px] font-semibold">썸네일 (선택)</span>
+        <span className="text-[15px] font-semibold">표지 썸네일 (선택)</span>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          목록과 상세 화면의 첫 그림이에요. 비워 두면 대표 이미지가 보여요. 대화방 얼굴은 그대로예요.
+          목록과 상세에서 가장 먼저 보여요. 대화방 얼굴은 바뀌지 않아요.
         </p>
       </div>
       <div className="flex items-start gap-4">
@@ -89,8 +89,8 @@ export function CoverImageField({
           )}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant="outline" disabled={uploading} onClick={() => setDialog("source")} className="h-9">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2">
+            <Button type="button" id="character-cover-image" aria-describedby={invalid ? "character-issues" : undefined} variant="outline" disabled={uploading} onClick={() => setDialog("source")} className="h-10 px-2">
               <Upload /> 업로드
             </Button>
             <Button
@@ -98,7 +98,7 @@ export function CoverImageField({
               variant="secondary"
               disabled={uploading}
               onClick={() => setDialog("ai")}
-              className="h-9 text-primary"
+              className="h-10 px-2 text-primary"
             >
               <Sparkles /> AI 생성
             </Button>
@@ -110,15 +110,15 @@ export function CoverImageField({
               size="sm"
               disabled={uploading}
               onClick={() => update({ coverImage: "" })}
-              className="h-8 self-start px-2 text-muted-foreground"
+              className="min-h-9 h-auto self-start whitespace-normal px-1.5 text-muted-foreground"
             >
-              <X /> 썸네일 빼고 대표 이미지 쓰기
+              <X /> 대표 이미지로 되돌리기
             </Button>
           )}
           {!uploading && <CropButton target="cover" draft={draft} update={update} />}
-          <ul className="flex flex-col gap-0.5 text-[11px] leading-relaxed text-muted-foreground">
-            <li>· 세로 3:4 비율을 권장하며, 용량은 5MB 이하만 가능해요</li>
-            <li>· 목록 카드에서는 작게 보여요. 글자를 넣었다면 휴대폰 크기에서도 읽히는지 확인해 주세요</li>
+          <ul className="flex flex-col gap-0.5 text-xs leading-relaxed text-muted-foreground">
+            <li>세로 3:4 권장 · 5MB 이하</li>
+            <li>공개 미리보기에서 제목과 구도를 확인하세요.</li>
           </ul>
         </div>
       </div>

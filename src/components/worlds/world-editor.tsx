@@ -215,7 +215,7 @@ export function WorldEditor({
             onChange={(e) => setText({ prompt: e.target.value })}
             placeholder={PROMPT_PLACEHOLDER}
             aria-invalid={form.prompt.length > WORLD_PROMPT_MAX || undefined}
-            className="max-h-[50vh] min-h-48 overflow-y-auto"
+            className="max-h-[70dvh] min-h-[min(42dvh,28rem)] resize-y overflow-y-auto leading-[1.75] md:text-base"
           />
         </InputBox>
       </Field>
@@ -252,7 +252,8 @@ export function WorldEditor({
         </ul>
       )}
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-4">
+        <span role="status" className="mr-auto text-xs font-medium text-primary">{saving ? "저장 중" : dirty ? "저장 전" : ""}</span>
         {saved ? (
           <Button type="button" variant="ghost" onClick={() => setConfirmDelete(true)} disabled={busy} className="text-destructive hover:text-destructive">
             {deleting ? <Loader2 className="animate-spin" /> : <Trash2 />}
@@ -265,7 +266,7 @@ export function WorldEditor({
           type="button"
           onClick={submit}
           disabled={busy || (Boolean(saved) && !dirty)}
-          className="bg-brand h-10 min-w-24 rounded-xl px-4 font-semibold text-white hover:brightness-110"
+          className="h-11 min-w-24 rounded-xl px-4 font-semibold"
         >
           {saving && <Loader2 className="animate-spin" />}
           {saved ? "저장" : "세계관 만들기"}
@@ -371,7 +372,7 @@ function LinkedWorks({ linked, newTab }: { linked: LinkedWork[]; newTab?: boolea
                   {...(newTab ? { target: "_blank", rel: "noreferrer" } : {})}
                   className="flex items-center gap-3 rounded-xl border border-border/70 bg-card/60 p-2.5 transition-colors hover:bg-accent/50"
                 >
-                  <span className="relative size-11 shrink-0 overflow-hidden rounded-lg bg-muted">
+                  <span className="relative aspect-[3/4] w-14 shrink-0 overflow-hidden rounded-[var(--poster-radius)] bg-muted">
                     {work.imageUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={work.imageUrl} alt="" loading="lazy" className="size-full object-cover" />
@@ -379,7 +380,7 @@ function LinkedWorks({ linked, newTab }: { linked: LinkedWork[]; newTab?: boolea
                       <span className="flex size-full items-center justify-center text-sm font-bold text-muted-foreground">{name.slice(0, 1)}</span>
                     )}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
+                  <span className="line-clamp-2 min-w-0 flex-1 text-base font-semibold">{name}</span>
                   <span className="flex shrink-0 items-center gap-1">
                     {draft ? (
                       <Badge className="bg-amber-500/15 text-amber-400">임시 저장</Badge>

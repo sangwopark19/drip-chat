@@ -29,8 +29,8 @@ export const metadata: Metadata = { title: "마이페이지" };
  */
 export default function MePage() {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6")}>
-      <h1 className="text-xl font-bold lg:text-2xl">마이페이지</h1>
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8 lg:gap-6")}>
+      <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">마이페이지</h1>
       <Suspense fallback={<MeSkeleton />}>
         <MeContent />
       </Suspense>
@@ -81,11 +81,8 @@ async function MeContent() {
 
       <div className="mt-3 flex flex-col gap-10 lg:mt-4 lg:gap-12">
         <ResumeRow title="최근 대화" items={resumes} />
-        {/* 관심 캐릭터가 없으면 페르소나가 한 줄을 다 쓴다 (두 칸으로 두면 '관리'가 화면 가운데에 뜬다) */}
-        <div className={cn("grid gap-10 lg:gap-12", liked.length > 0 && "lg:grid-cols-[3fr_2fr]")}>
-          {liked.length > 0 && <LikedCovers items={liked} />}
-          <PersonaChips personas={personas} />
-        </div>
+        {liked.length > 0 && <LikedCovers items={liked} />}
+        <PersonaChips personas={personas} />
         <div className="grid gap-8 lg:grid-cols-2 lg:gap-12">
           <MenuGroup title="활동" links={activity} />
           <MenuGroup title="안내 및 설정" links={help} />
@@ -103,10 +100,10 @@ async function MeContent() {
 function MeSkeleton() {
   return (
     <>
-      <Skeleton className="h-32 w-full rounded-3xl sm:h-28" />
+      <Skeleton className="h-32 w-full rounded-2xl sm:h-28" />
       <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
-        <Skeleton className="h-32 rounded-3xl" />
-        <Skeleton className="h-20 rounded-3xl lg:h-32" />
+        <Skeleton className="h-32 rounded-2xl" />
+        <Skeleton className="h-20 rounded-2xl lg:h-32" />
       </div>
       <Skeleton className="mt-3 h-24 w-full rounded-2xl" />
       <Skeleton className="h-64 w-full rounded-2xl" />

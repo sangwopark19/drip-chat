@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { AreunMark, Logo } from "@/components/brand/logo";
+import { Logo } from "@/components/brand/logo";
+import { PosterImage } from "@/components/character/poster-image";
 import { PairingBadge } from "@/components/character/character-card";
 import { ThemeMenu } from "@/components/layout/theme-menu";
 import { pairingBadges } from "@/lib/pairing";
@@ -14,11 +15,11 @@ import type { AuthCharacter } from "./auth-character";
  */
 export function AuthShell({ character, children }: { character?: AuthCharacter | null; children: ReactNode }) {
   return (
-    <div className={cn("min-h-dvh", character && "lg:grid lg:grid-cols-2")}>
+    <div className={cn("min-h-dvh", character && "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]")}>
       {character && (
-        <aside className="sticky top-0 hidden h-dvh flex-col border-r border-border/60 bg-muted/40 px-10 py-5 lg:flex">
+        <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r border-border/60 px-10 py-5 lg:flex">
           <Logo className="self-start" />
-          <div className="flex min-h-0 flex-1 items-center justify-center py-8">
+          <div className="flex flex-1 items-center justify-center py-8">
             <CharacterFeature character={character} />
           </div>
         </aside>
@@ -46,7 +47,7 @@ export function AuthShell({ character, children }: { character?: AuthCharacter |
 
 function AuthFooter() {
   return (
-    <footer className="mx-auto flex w-full max-w-[25rem] flex-col items-center gap-2 pb-8 pt-4 text-center text-[11px] leading-relaxed text-muted-foreground/80">
+    <footer className="mx-auto flex w-full max-w-[25rem] flex-col items-center gap-2 pb-8 pt-4 text-center text-xs leading-relaxed text-muted-foreground">
       <p>캐릭터의 답변은 AI가 생성한 창작물입니다. 만 14세 이상만 이용할 수 있어요.</p>
       <nav aria-label="정책" className="flex gap-3">
         <Link href="/policy/terms" className="hover:text-foreground hover:underline">
@@ -65,7 +66,7 @@ function AuthFooter() {
 
 /** 대화 시작으로 왔는지, 상세 화면의 다른 동작(좋아요·팔로우·댓글)으로 왔는지에 따라 이름표를 고른다 */
 function contextLabel(character: AuthCharacter) {
-  return character.intent === "chat" ? "지금 대화하려는 캐릭터" : "지금 보던 캐릭터";
+  return character.intent === "chat" ? "선택한 시작 설정" : "보던 작품";
 }
 
 function Marks({ character, className }: { character: AuthCharacter; className?: string }) {
@@ -85,72 +86,51 @@ function Marks({ character, className }: { character: AuthCharacter; className?:
 
 function Cover({ src, className }: { src: string | null; className?: string }) {
   return (
-    <span className={cn("flex shrink-0 items-center justify-center overflow-hidden border border-black/5 bg-muted", className)}>
-      {src ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" className="size-full object-cover object-top" />
-      ) : (
-        <AreunMark className="size-1/3 opacity-30" />
-      )}
+    <span className={cn("work-profile-artwork relative block aspect-[3/4] shrink-0 overflow-hidden rounded-[10px] bg-muted", className)}>
+      <PosterImage src={src} priority />
     </span>
   );
 }
 
-/** 넓은 화면 왼쪽: 큰 표지·명조 이름·대사 */
+function Selection({ character }: { character: AuthCharacter }) {
+  return (
+    <figcaption className="flex min-w-0 flex-col gap-1 lg:items-center lg:gap-2">
+      <span className="text-xs text-muted-foreground lg:text-sm">{contextLabel(character)}</span>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:justify-center">
+        <span className="break-words font-serif text-lg font-bold tracking-tight lg:text-[28px]">{character.name}</span>
+        <Marks character={character} />
+      </span>
+      {character.scenarioTitle && <span className="text-[15px] font-semibold text-primary lg:text-lg">{character.scenarioTitle}</span>}
+      {character.quote && <p className="work-intro-text hidden font-serif text-lg leading-relaxed lg:block">“{character.quote}”</p>}
+    </figcaption>
+  );
+}
+
 function CharacterFeature({ character }: { character: AuthCharacter }) {
   return (
-    <figure className="flex w-full max-w-[22rem] flex-col items-center gap-5 text-center">
-      <span className="rounded-full border border-border/70 bg-card px-3.5 py-1.5 text-xs font-medium text-muted-foreground shadow-sm">
-        {contextLabel(character)}
-      </span>
-      <Cover src={character.imageUrl} className="aspect-[3/4] w-full max-w-[17rem] rounded-[20px] shadow-sm xl:max-w-[19rem]" />
-      <figcaption className="flex flex-col items-center gap-2">
-        <Marks character={character} />
-        <span className="font-serif text-3xl font-bold tracking-tight">{character.name}</span>
-        {character.quote && (
-          <p className="font-serif text-lg leading-relaxed tracking-tight text-foreground/80">{`“${character.quote}”`}</p>
-        )}
-        {character.scenarioTitle && (
-          <span className="mt-1 text-xs text-muted-foreground">
-            <span className="font-semibold text-foreground/80">{character.scenarioTitle}</span> 첫 장면
-          </span>
-        )}
-      </figcaption>
+    <figure className="flex w-full max-w-[25rem] flex-col items-center gap-5 text-center">
+      <Cover src={character.imageUrl} className="w-[min(21rem,44dvh)] max-w-full" />
+      <Selection character={character} />
     </figure>
   );
 }
 
-/** 좁은 화면: 폼 위 캐릭터 띠 */
 function CharacterStrip({ character, className }: { character: AuthCharacter; className?: string }) {
   return (
-    <figure className={cn("flex items-center gap-3 rounded-2xl border border-border/70 bg-card p-3 shadow-sm", className)}>
-      <Cover src={character.imageUrl} className="h-[4.5rem] w-[3.375rem] rounded-lg" />
-      <figcaption className="flex min-w-0 flex-col gap-0.5">
-        <span className="text-[11px] text-muted-foreground">{contextLabel(character)}</span>
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate font-serif text-base font-bold">{character.name}</span>
-          <Marks character={character} />
-        </span>
-        {character.quote && (
-          <p className="line-clamp-2 font-serif text-[13px] leading-snug tracking-tight text-foreground/75">{`“${character.quote}”`}</p>
-        )}
-        {character.scenarioTitle && !character.quote && (
-          <span className="truncate text-[11px] text-muted-foreground">
-            <span className="font-semibold text-foreground/80">{character.scenarioTitle}</span> 첫 장면
-          </span>
-        )}
-      </figcaption>
+    <figure className={cn("flex items-center gap-4 border-y py-3", className)}>
+      <Cover src={character.imageUrl} className="w-[60px]" />
+      <Selection character={character} />
     </figure>
   );
 }
 
 /** 회원가입 ↔ 로그인 전환. 두 화면 주소(/signup·/login)는 그대로 두고 돌아갈 곳(next)을 이어 준다 */
 export function AuthSwitch({ mode, signupHref, loginHref }: { mode: "login" | "signup"; signupHref: string; loginHref: string }) {
-  const item = "flex h-11 flex-1 items-center justify-center rounded-[10px] text-sm font-semibold transition outline-none focus-visible:ring-2 focus-visible:ring-ring";
-  const on = "bg-foreground text-background shadow-sm";
-  const off = "text-foreground hover:bg-card";
+  const item = "flex h-11 flex-1 items-center justify-center -mb-px border-b-2 text-[15px] font-semibold transition-colors motion-reduce:transition-none outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  const on = "border-primary text-primary";
+  const off = "border-transparent text-muted-foreground hover:text-foreground";
   return (
-    <nav aria-label="회원가입·로그인 전환" className="flex gap-1 rounded-xl border border-border/60 bg-muted/60 p-1">
+    <nav aria-label="회원가입·로그인 전환" className="flex border-b">
       <Link href={signupHref} replace scroll={false} aria-current={mode === "signup" ? "page" : undefined} className={cn(item, mode === "signup" ? on : off)}>
         회원가입
       </Link>

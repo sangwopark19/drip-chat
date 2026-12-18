@@ -21,12 +21,11 @@ export const metadata: Metadata = { title: "상점", description: `${POINT_NAME}
 
 /*
  * 상점. 휴대폰은 지갑 → 탭 → 탭 내용 한 줄, 1024px 이상은 왼쪽에 탭과 내용, 오른쪽에 지갑을 따라오게 고정한다.
- * 홈·마이페이지와 같은 흰 카드 결이고, 크라운 숫자는 명조(font-serif, homeSerif.variable)로 세운다.
  */
 export default function StorePage(props: PageProps<"/store">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6")}>
-      <h1 className="text-xl font-bold lg:text-2xl">상점</h1>
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-3 px-[var(--catalog-gutter)] py-4 sm:py-8 lg:gap-6")}>
+      <h1 className="text-xl font-bold tracking-tight lg:text-3xl">상점</h1>
       <Suspense fallback={<StoreSkeleton />}>
         <StoreContent searchParams={props.searchParams} />
       </Suspense>
@@ -34,10 +33,10 @@ export default function StorePage(props: PageProps<"/store">) {
   );
 }
 
-const GRID = "grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-8";
+const GRID = "grid gap-2 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-8";
 /** 지갑: 휴대폰은 탭 위, 넓은 화면은 오른쪽 칸에 머리 아래로 따라온다 */
 const ASIDE = "lg:sticky lg:top-[calc(var(--header-height)+1.5rem)] lg:col-start-2 lg:row-start-1";
-const MAIN = "flex min-w-0 flex-col gap-5 lg:col-start-1 lg:row-start-1";
+const MAIN = "flex min-w-0 flex-col gap-4 lg:col-start-1 lg:row-start-1";
 
 function StoreSkeleton() {
   return (

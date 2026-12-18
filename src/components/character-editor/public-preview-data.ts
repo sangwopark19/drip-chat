@@ -48,3 +48,16 @@ export function publicPreviewData(draft: CharacterDraft, user: string, meta?: Pr
     details: storedDetails(d.details),
   };
 }
+
+/** 숨긴 인물·중복·잠금 이미지는 후보에서도 제외한다. 기존 대표는 별도 썸네일을 해제하는 선택지다. */
+export function coverChoices(draft: CharacterDraft) {
+  const { visibleImages, galleryImages } = publicGallery(draft);
+  // 별도로 업로드한 썸네일은 모바일에서도 선택 상태를 바로 확인할 수 있게 맨 앞에 둔다.
+  const options = draft.coverImage && !draft.images.some(i => i.url === draft.coverImage) ? galleryImages : visibleImages;
+  const seen = new Set(draft.images.filter(i => i.hidden).map(i => i.url));
+  return options.filter(i => {
+    if (!i.url || seen.has(i.url)) return false;
+    seen.add(i.url);
+    return true;
+  });
+}

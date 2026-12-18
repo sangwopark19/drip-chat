@@ -1,11 +1,9 @@
 import { CalendarPlus, Clock, Infinity as InfinityIcon, Sparkles, Ticket, type LucideIcon } from "lucide-react";
-import { CARD } from "@/components/home/home-sections";
 import { CHECKIN_PLUS_BONUS, MEMORY_CHUNKS_BASE, POINT_NAME } from "@/lib/config";
 import { PASS_KIND_INFO, PASS_PRODUCTS, type PassKind } from "@/lib/passes";
 import { firstPayTestMode, paymentProviderFor } from "@/lib/payments";
 import { getOwnedPasses, getPassHistory, type OwnedPass } from "@/lib/queries/wallet";
 import { getCurrentUser } from "@/lib/session";
-import { cn } from "@/lib/utils";
 import { formatDateTime, formatDuration, won } from "./format";
 import { PassHistoryList } from "./pass-history";
 import { PaymentNotice } from "./payment-notice";
@@ -52,27 +50,23 @@ export async function PassTab({ userId }: { userId: string }) {
         return (
           <section key={kind} aria-labelledby={`pass-${kind}`} className="flex flex-col gap-3">
             <div className="flex flex-col gap-1">
-              <h2 id={`pass-${kind}`} className="flex items-center gap-1.5 font-serif text-lg font-bold tracking-tight lg:text-xl">
+              <h2 id={`pass-${kind}`} className="flex items-center gap-1.5 text-lg font-bold tracking-tight lg:text-xl">
                 <Icon aria-hidden className="size-4 text-primary" />
                 {PASS_KIND_INFO[kind].label}
               </h2>
               <p className="text-[13px] leading-relaxed text-muted-foreground">{PASS_KIND_INFO[kind].description}</p>
             </div>
-            <ul className="flex flex-col gap-2.5">
+            <ul className="flex flex-col divide-y border-y">
               {products.map((p) => (
                 <li
                   key={p.id}
-                  className={cn(
-                    "flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-shadow hover:shadow-md lg:px-5",
-                    CARD,
-                    p.highlight && "border-primary/40 ring-1 ring-primary/15",
-                  )}
+                  className="flex items-center gap-3 py-4 tabular-nums"
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     {p.highlight && (
-                      <span className="bg-brand mb-1 self-start rounded px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">추천</span>
+                      <span className="bg-brand mb-1 self-start rounded px-1.5 py-0.5 text-xs font-bold leading-none text-white">추천</span>
                     )}
-                    <p className="font-serif text-lg font-bold tracking-tight lg:text-xl">{p.name}</p>
+                    <p className="text-lg font-bold tracking-tight lg:text-xl">{p.name}</p>
                     <p className="text-xs text-muted-foreground tabular-nums">
                       {p.days}일 · 하루 약 {won(Math.round(p.price / p.days))}
                     </p>

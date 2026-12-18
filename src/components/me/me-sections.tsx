@@ -2,22 +2,11 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ChevronRight, Coins, Crown, Gift, Plus, Settings2, Sparkles, Star, TrendingUp, UserRound, type LucideIcon } from "lucide-react";
 import { AvatarImg } from "@/components/common/avatar-img";
-import { HScroll } from "@/components/common/h-scroll";
-import { SectionHead } from "@/components/home/home-sections";
+import { CARD, CoverRow, SectionHead } from "@/components/home/home-sections";
 import { Badge } from "@/components/ui/badge";
 import { POINT_NAME, STAR_NAME } from "@/lib/config";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import { cn } from "@/lib/utils";
-
-/*
- * 마이페이지(app/(main)/me/page.tsx) 조각. 홈과 같은 결로 흰 카드·얇은 테두리·옅은 그림자를 쓰고,
- * 강조색은 크라운 '충전' 하나에만 쓴다. 캐릭터 이름은 명조(font-serif, 페이지 바깥에서 homeSerif.variable).
- */
-
-/** 흰 카드 바탕 (홈 home-sections.tsx CARD와 같은 값) */
-const CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]";
-
-// ── 프로필 ──────────────────────────────────────────────────────────────
 
 export function ProfileCard({
   me,
@@ -30,9 +19,9 @@ export function ProfileCard({
   gradeLabel: string | null;
 }) {
   const button =
-    "flex h-9 items-center justify-center gap-1.5 rounded-full border border-border/70 bg-card px-3.5 text-[13px] font-medium transition hover:bg-accent";
+    "flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-border/70 bg-card px-3.5 text-[13px] font-medium transition hover:bg-accent";
   return (
-    <section className={cn("flex flex-col gap-4 rounded-3xl p-5 sm:flex-row sm:items-center sm:gap-5 lg:p-6", CARD)}>
+    <section className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-5">
       <div className="flex min-w-0 flex-1 items-center gap-4">
         <AvatarImg src={me.image} name={me.name} className="size-16 text-xl lg:size-[72px]" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -83,14 +72,14 @@ export function WalletRow({
       <Link
         href="/store"
         aria-label={`보유 ${POINT_NAME} ${points.toLocaleString()}, ${POINT_NAME} 충전`}
-        className={cn("group col-span-full flex flex-col gap-1 rounded-3xl p-5 transition hover:shadow-md lg:col-span-1 lg:p-6", CARD)}
+        className={cn("group col-span-full flex flex-col gap-1 rounded-2xl p-5 transition hover:border-primary lg:col-span-1 lg:p-6", CARD)}
       >
         <span className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
             <Coins aria-hidden className="size-4 text-primary" />
             보유 {POINT_NAME}
           </span>
-          <span className="bg-brand flex h-8 items-center rounded-full px-3.5 text-[13px] font-semibold text-white shadow-sm shadow-primary/20 transition group-hover:brightness-110">
+          <span className="bg-brand flex h-8 items-center rounded-full px-3.5 text-[13px] font-semibold text-white transition group-hover:brightness-110">
             충전
           </span>
         </span>
@@ -105,7 +94,7 @@ export function WalletRow({
       </Link>
 
       {showStars && (
-        <Link href="/me/earnings" className={cn("flex flex-col gap-1 rounded-3xl p-4 transition hover:shadow-md lg:p-6", CARD)}>
+        <Link href="/me/earnings" className={cn("flex flex-col gap-1 rounded-2xl p-4 transition hover:border-primary lg:p-6", CARD)}>
           <span className="flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
             <Star aria-hidden className="size-4 fill-amber-400 text-amber-400" />
             제작자 수익
@@ -122,7 +111,7 @@ export function WalletRow({
       <Link
         href="/me/club"
         className={cn(
-          "flex justify-between gap-2 rounded-3xl border border-amber-500/25 bg-amber-500/[0.07] p-4 transition hover:border-amber-500/50 lg:flex-col lg:p-6",
+          "flex justify-between gap-2 rounded-2xl border border-amber-500/25 bg-amber-500/[0.07] p-4 transition hover:border-amber-500/50 lg:flex-col lg:p-6",
           showStars ? "flex-col" : "col-span-full items-center lg:col-span-1 lg:items-stretch",
         )}
       >
@@ -149,12 +138,12 @@ export function CreatorTools({ characters, gradeLabel, donationsHref }: { charac
   const icon = "size-5 text-muted-foreground lg:size-6";
   const label = "truncate text-xs font-medium lg:text-[13px]";
   return (
-    <section className={cn("flex flex-col gap-3 rounded-3xl p-4 lg:gap-4 lg:p-6", CARD)}>
+    <section className={cn("flex flex-col gap-3 rounded-2xl p-4 lg:gap-4 lg:p-6", CARD)}>
       <h2 className="flex items-center gap-1.5 px-1 text-base font-bold tracking-tight lg:text-lg">
         <Sparkles aria-hidden className="size-4 text-primary" />
         제작 활동
       </h2>
-      <div className="grid grid-cols-4 gap-2 lg:gap-3">
+      <div className="grid grid-cols-2 min-[370px]:grid-cols-4 gap-2 lg:gap-3">
         <Link href="/my/characters" className={tile}>
           <span className="text-lg font-extrabold leading-5 tabular-nums lg:text-2xl lg:leading-6">
             {characters.toLocaleString()}
@@ -182,38 +171,16 @@ export function CreatorTools({ characters, gradeLabel, donationsHref }: { charac
   );
 }
 
-// ── 관심 캐릭터: 작은 표지 줄 ───────────────────────────────────────────
+// ── 관심 캐릭터: 공통 표지 줄 ───────────────────────────────────────────
 
 export function LikedCovers({ items }: { items: CharacterCardData[] }) {
-  return (
-    <section className="flex min-w-0 flex-col gap-3 lg:gap-4">
-      <SectionHead title="관심 캐릭터" href="/likes" />
-      <HScroll className="scroll-px-4 sm:scroll-px-6 lg:mx-0 lg:scroll-px-0 lg:px-0">
-        {items.map((c) => (
-          <Link
-            key={c.id}
-            href={`/character/${c.id}`}
-            prefetch={false}
-            className="group flex w-[84px] shrink-0 snap-start flex-col gap-1.5 lg:w-[96px]"
-          >
-            <span className="block aspect-[3/4] overflow-hidden rounded-xl border border-black/5 bg-muted shadow-sm transition group-hover:shadow-md">
-              {c.imageUrl && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={c.imageUrl} alt="" loading="lazy" className="size-full object-cover object-top" />
-              )}
-            </span>
-            <span className="truncate text-center font-serif text-xs font-bold transition group-hover:text-primary lg:text-[13px]">{c.name}</span>
-          </Link>
-        ))}
-      </HScroll>
-    </section>
-  );
+  return <CoverRow title="관심 캐릭터" href="/likes" items={items} />;
 }
 
 // ── 페르소나: 칩 ────────────────────────────────────────────────────────
 
 export function PersonaChips({ personas }: { personas: { id: string; name: string; isDefault: boolean }[] }) {
-  const chip = "flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3.5 text-sm transition";
+  const chip = "flex min-h-11 max-w-full items-center gap-1.5 rounded-full border px-3.5 text-sm transition";
   return (
     <section className="flex min-w-0 flex-col gap-3 lg:gap-4">
       <SectionHead title="페르소나" href="/me/personas" linkLabel="관리" />
@@ -258,7 +225,7 @@ export type MeLink = {
 export function MenuGroup({ title, links }: { title: string; links: MeLink[] }) {
   return (
     <section className="flex min-w-0 flex-col" aria-label={title}>
-      <h2 className="px-1 pb-1 text-xs font-semibold text-muted-foreground">{title}</h2>
+      <h2 className="px-1 pb-1 text-base font-bold">{title}</h2>
       <ul className="flex flex-col">
         {links.map((l) => (
           <li key={l.href} className="border-b border-border/50 last:border-b-0">
@@ -272,12 +239,12 @@ export function MenuGroup({ title, links }: { title: string; links: MeLink[] }) 
 
 function MenuRow({ href, label, icon: Icon, external, value }: MeLink) {
   const className =
-    "group flex h-12 items-center gap-3 rounded-lg px-1 outline-none transition-colors hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring";
+    "group flex min-h-14 items-center gap-3 rounded-lg px-1 outline-none transition-colors hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring";
   const body = (
     <>
       <Icon aria-hidden className="size-[18px] shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1 truncate text-[15px]">{label}</span>
-      {value && <span className="min-w-0 max-w-[50%] truncate text-xs text-muted-foreground">{value}</span>}
+      {value && <span className="min-w-0 max-w-[50%] [overflow-wrap:anywhere] text-xs text-muted-foreground">{value}</span>}
       {external ? (
         <ArrowUpRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       ) : (

@@ -16,9 +16,9 @@ export function TabList({ pathname, pinnedTag, adult = false }: { pathname: stri
   const active = pathname === null ? null : activeTabHref(tabs, pathname);
   // 좁은 화면에서는 고른 탭이 오른쪽 끝에 숨지 않게 TabScroller가 가운데로 옮긴다.
   return (
-    <div className="-mx-4 border-b border-border/60 sm:-mx-6">
+    <div className="min-w-0 flex-1">
       <TabScroller active={active ?? ""}>
-        <nav aria-label="캐릭터 탐색" className="flex w-max min-w-full gap-1 px-4 sm:px-6">
+        <nav aria-label="캐릭터 탐색" className="flex w-max min-w-full gap-3 lg:gap-5">
           {tabs.map((t) => {
             const current = t.href === active;
             return (
@@ -27,11 +27,12 @@ export function TabList({ pathname, pinnedTag, adult = false }: { pathname: stri
                 href={t.href}
                 aria-current={current ? "page" : undefined}
                 className={cn(
-                  "relative flex shrink-0 items-center gap-1 px-3 py-3 text-sm font-medium text-muted-foreground transition hover:text-foreground",
-                  current && "text-foreground after:absolute after:inset-x-3 after:bottom-0 after:h-0.5 after:rounded-full after:bg-primary",
+                  "relative flex h-11 min-w-8 shrink-0 items-center justify-center px-1 gap-1 text-base font-semibold transition hover:text-primary lg:h-14",
+                  t.href === "/ranking" && "lg:hidden",
+                  current && "text-primary after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary",
                 )}
               >
-                {t.label}
+                {t.href === "/" ? "추천" : t.label}
                 {t.adult && (
                   <span className="rounded bg-red-600/90 px-1 text-[9px] font-bold leading-4 text-white" aria-label="성인">
                     19

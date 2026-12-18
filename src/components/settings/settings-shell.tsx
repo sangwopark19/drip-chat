@@ -5,19 +5,11 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 
-/*
- * 설정 화면(/settings/*) 공통 틀. 마이페이지·상점과 같은 결로 흰 카드(얇은 테두리·옅은 그림자)에 명조 카드 제목을 쓴다.
- * 카드 안에는 상자를 다시 두지 않고, 항목은 가는 선으로 나눈 줄(SettingsItem)로 놓는다.
- */
-
-/**
- * 흰 카드 바탕 (홈 home-sections.tsx CARD와 같은 값).
- * 클라이언트 컴포넌트(채팅방 기본값 카드)도 이 파일을 불러오므로 홈 섹션 파일을 끌어오지 않게 값을 따로 둔다.
- */
-export const SETTINGS_CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]";
+/** 설정 항목의 공통 바탕. 경고 영역은 별도 테두리로 구분한다. */
+export const SETTINGS_CARD = "border border-border/70 bg-card";
 
 /** 설정 화면 바깥 틀(명조 변수 + 폭). 세이프티 필터 스켈레톤처럼 SettingsPage 밖에서도 같은 폭을 쓴다 */
-export const SETTINGS_FRAME = cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6");
+export const SETTINGS_FRAME = cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8 lg:gap-6");
 
 /** 설정 하위 화면 공통 틀: 뒤로 가기 + 제목 + 설명. (동기 컴포넌트, 데이터는 children의 Suspense 안에서 읽는다) */
 export function SettingsPage({
@@ -37,7 +29,7 @@ export function SettingsPage({
         <Link href={back.href} className="-my-2.5 -ml-0.5 flex w-fit items-center gap-0.5 py-2.5 text-[13px] text-muted-foreground hover:text-foreground">
           <ChevronLeft aria-hidden className="size-4" /> {back.label}
         </Link>
-        <h1 className="text-xl font-bold lg:text-2xl">{title}</h1>
+        <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">{title}</h1>
         {description && <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>}
       </div>
       {children}
@@ -45,7 +37,7 @@ export function SettingsPage({
   );
 }
 
-/** 설정 화면 카드 (마이페이지·상점 섹션과 같은 흰 카드 + 명조 제목) */
+/** 설정 화면 카드 */
 export function SettingsCard({
   title,
   description,
@@ -64,12 +56,12 @@ export function SettingsCard({
   children?: ReactNode;
 }) {
   return (
-    <section className={cn("rounded-3xl p-5 sm:p-6", SETTINGS_CARD, tone === "danger" && "border-destructive/25", className)}>
+    <section className={cn("rounded-2xl p-4 sm:p-6", SETTINGS_CARD, tone === "danger" && "border-destructive/25", className)}>
       {(title || action) && (
         <div className={cn("flex items-start justify-between gap-3", children != null && "mb-4")}>
           <div className="flex min-w-0 flex-col gap-1">
             {title && (
-              <h2 className={cn("font-serif text-base font-bold tracking-tight lg:text-lg", tone === "danger" && "text-destructive")}>{title}</h2>
+              <h2 className={cn("text-base font-bold tracking-tight lg:text-lg", tone === "danger" && "text-destructive")}>{title}</h2>
             )}
             {description && <p className="text-[13px] leading-relaxed text-muted-foreground">{description}</p>}
           </div>
@@ -104,7 +96,7 @@ export function SettingsItem({
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-1">
             {label}
-            {hint && <div className="text-xs leading-relaxed text-muted-foreground">{hint}</div>}
+            {hint && <div className="text-[13px] leading-relaxed text-muted-foreground">{hint}</div>}
           </div>
           {control && <div className="shrink-0 pt-0.5">{control}</div>}
         </div>
