@@ -4,6 +4,8 @@ import { connection } from "next/server";
 import { cache } from "react";
 import { db } from "@/db";
 import { banners, characters, characterTags, chatRooms, homeSections } from "@/db/schema";
+import type { BannerType } from "@/lib/actions/admin-options";
+import { isRetiredBanner } from "@/lib/banner-text";
 import { HOME_PICK_SIZE, HOME_SECTION_MIN_ITEMS, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
 import { contestPicks } from "@/lib/contest-entries";
 import { roomLine } from "@/lib/chat-list";
@@ -346,13 +348,11 @@ export async function homePersonal(viewer: CurrentUser, pairing: string) {
 
 // ── 배너 ────────────────────────────────────────────────────────────────
 
-export type BannerType = "hero" | "strip" | "popup";
-
 /** 노출 기간 안의 활성 배너 (요청당 1회 조회) */
-export const getActiveBanners = cache(async () => {
+const getActiveBanners = cache(async () => {
   await connection();
   const now = new Date();
-  return db
+  const rows = await db
     .select({
       id: banners.id,
       label: banners.label,
@@ -372,6 +372,7 @@ export const getActiveBanners = cache(async () => {
       ),
     )
     .orderBy(asc(banners.sortOrder), desc(banners.createdAt));
+  return rows.filter((b) => !isRetiredBanner(b));
 });
 
 export async function getBanners(type: BannerType) {

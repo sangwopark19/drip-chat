@@ -1,68 +1,130 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { Check } from "lucide-react";
+import { ArrowRight, Check } from "lucide-react";
+import { AreunMark, AreunWordmark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { homeSerif } from "@/lib/fonts";
 import { PAIRING_FILTER_OPTIONS, writePairingCookie, type PairingFilter } from "@/lib/pairing";
 import { cn } from "@/lib/utils";
 
-/** 카드 그림은 `pnpm art:generate`로 만든 public/images/preference/ 이미지 */
-const CAPTIONS: Record<PairingFilter, string> = { all: "다 좋아요", bl: "남자 × 남자", hl: "남자 × 여자", gl: "여자 × 여자" };
-const OPTIONS = PAIRING_FILTER_OPTIONS.map((o) => ({ ...o, caption: CAPTIONS[o.value], image: `/images/preference/${o.value}.webp` }));
+// 첫 방문에서만 세 가지로 좁힌다. 홈에서 바꿀 때는 GL을 포함한 전체 필터를 쓴다.
+const FIRST_VISIT_OPTIONS = [
+  { value: "bl", label: "BL", caption: "두 남자의 로맨스" },
+  { value: "hl", label: "HL", caption: "남녀의 로맨스" },
+  { value: "all", label: "둘 다", caption: "장르 구분 없이" },
+] as const;
 
-/** 첫 방문 시 좋아하는 관계 장르(BL·HL·GL)를 묻는다. 선택은 쿠키에 저장해 홈 섹션 구성에 쓴다. */
-export function PairingPreferenceDialog({ initialOpen }: { initialOpen: boolean }) {
+export function PairingPreferenceDialog() {
   const router = useRouter();
-  const [open, setOpen] = useState(initialOpen);
-  const [value, setValue] = useState<PairingFilter>("all");
-
-  const save = (v: PairingFilter) => {
-    writePairingCookie(v);
-    setOpen(false);
-    router.refresh();
-  };
+  const title = useRef<HTMLHeadingElement>(null);
+  const [open, setOpen] = useState(true);
+  const [value, setValue] = useState<PairingFilter | null>(null);
 
   return (
-    <Dialog open={open} onOpenChange={(o) => (!o ? save("all") : setOpen(o))}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>어떤 이야기를 좋아하세요?</DialogTitle>
-          <DialogDescription>홈 추천에 반영돼요. 나중에 홈 상단에서 바꿀 수 있어요.</DialogDescription>
-        </DialogHeader>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {OPTIONS.map((o) => (
-            <button
-              key={o.value}
-              type="button"
-              onClick={() => setValue(o.value)}
-              aria-pressed={value === o.value}
-              className={cn(
-                "relative flex aspect-[4/5] flex-col items-center justify-end overflow-hidden rounded-xl border-2 border-transparent bg-muted/40 px-1.5 pb-3 text-white transition",
-                value === o.value && "border-primary",
-              )}
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogContent
+        showCloseButton={false}
+        overlayClassName="bg-[#160f20]/80 supports-backdrop-filter:backdrop-blur-md dark:bg-[#0d0911]/70"
+        className={cn(
+          homeSerif.variable,
+          "@container block max-h-[calc(100dvh-16px)] max-w-none overflow-y-auto rounded-[24px] bg-white px-3.5 pt-5 pb-6 text-[#4c293e] shadow-2xl ring-0 sm:max-w-none",
+          "dark:bg-[#231c26] dark:text-[#fff5f9]",
+          // 가로로 긴 화면은 제목과 버튼을 왼쪽에 놓고 오른쪽에 세 장면을 유지한다.
+          "w-[min(420px,100%_-_2rem,max(260px,100dvh_-_172px))] [@media(height<650px)]:py-3",
+          "[@media(height<540px)_and_(width>=470px)]:w-[min(100%_-_2rem,max(438px,100dvh_+_148px))]",
+        )}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          title.current?.focus();
+        }}
+        onPointerDownOutside={(event) => event.preventDefault()}
+      >
+        <form
+          className="grid @min-[410px]:grid-cols-[168px_1fr] @min-[410px]:grid-rows-2 @min-[410px]:gap-x-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!value) return;
+            writePairingCookie(value);
+            setOpen(false);
+            router.refresh();
+          }}
+        >
+          <header className="flex flex-col items-center gap-4 pb-[22px] text-center [@media(height<650px)]:gap-2 [@media(height<650px)]:pb-3 @min-[410px]:self-end">
+            <div aria-hidden className="flex items-end gap-1.5">
+              <AreunMark className="size-[26px]" />
+              <AreunWordmark className="mb-0.5 h-[13px] text-[#67374f] dark:text-[#f1c7dd]" />
+            </div>
+            <DialogTitle
+              ref={title}
+              tabIndex={-1}
+              className="font-serif text-[clamp(18px,6.25cqw,22px)] leading-8 font-semibold text-balance outline-none"
             >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={o.image} alt="" className="absolute inset-0 size-full object-cover" />
-              <span aria-hidden className="absolute inset-x-0 bottom-0 h-3/5 bg-gradient-to-t from-black/85 to-transparent" />
-              <span
-                aria-hidden
+              어떤 이야기에 설레세요?
+            </DialogTitle>
+            <DialogDescription className="sr-only">취향을 고르면 홈에서 작품을 추천해 드려요. 홈 상단에서 언제든 바꿀 수 있어요.</DialogDescription>
+          </header>
+          <div
+            role="radiogroup"
+            aria-label="추천 관계 장르"
+            className="grid min-w-0 gap-2.5 [@media(height<650px)]:gap-2 @min-[410px]:col-start-2 @min-[410px]:row-span-2 @min-[410px]:row-start-1"
+          >
+            {FIRST_VISIT_OPTIONS.map((option) => (
+              <label
+                key={option.value}
                 className={cn(
-                  "absolute left-2 top-2 flex size-5 items-center justify-center rounded-md border border-white/60 bg-black/40",
-                  value === o.value && "border-primary bg-primary",
+                  "@container relative flex aspect-[3/1] w-full cursor-pointer flex-col justify-center gap-1 rounded-[14px] bg-[#251e2a] pl-[5%] text-white select-none",
+                  "has-checked:outline-2 has-checked:outline-offset-2 has-checked:outline-[#a63970] dark:has-checked:outline-[#ef94c4]",
                 )}
               >
-                {value === o.value && <Check className="size-3.5" />}
-              </span>
-              <span className="relative text-sm font-bold">{o.label}</span>
-              <span className="relative mt-0.5 text-center text-[11px] leading-tight text-white/80">{o.caption}</span>
-            </button>
-          ))}
-        </div>
-        <Button className="bg-brand h-11 text-white" onClick={() => save(value)}>
-          선택 완료
-        </Button>
+                <input
+                  type="radio"
+                  name="pairing"
+                  value={option.value}
+                  checked={value === option.value}
+                  onChange={() => setValue(option.value)}
+                  className="peer absolute inset-0 z-10 size-full cursor-pointer opacity-0"
+                />
+                <Image
+                  src={`/images/preference/${option.value}.webp`}
+                  alt=""
+                  fill
+                  unoptimized
+                  loading="eager"
+                  fetchPriority="high"
+                  className="rounded-[inherit] object-cover"
+                />
+                <span
+                  aria-hidden
+                  className="absolute inset-0 rounded-[inherit] bg-linear-to-r from-[#10091e]/55 to-transparent to-55% transition-colors peer-hover:from-[#10091e]/40 peer-focus-visible:outline-2 peer-focus-visible:-outline-offset-4 peer-focus-visible:outline-white motion-reduce:transition-none"
+                />
+                <span className="relative flex items-center gap-1.5 font-serif text-[clamp(22px,8cqw,28px)] leading-tight font-semibold text-shadow-sm">
+                  {option.label}
+                  {value === option.value && (
+                    <span aria-hidden className="grid size-[18px] place-items-center rounded-full bg-white text-[#9c3466]">
+                      <Check className="size-3.5" strokeWidth={3} />
+                    </span>
+                  )}
+                </span>
+                <span className="relative text-xs leading-4 font-medium text-shadow-md">{option.caption}</span>
+              </label>
+            ))}
+          </div>
+          <Button
+            type="submit"
+            disabled={!value}
+            className={cn(
+              "mt-[22px] h-12 w-full gap-2 rounded-[14px] border-0 bg-[#9c356a] text-base font-semibold text-white hover:bg-[#852857]",
+              "disabled:bg-[#d9b5c0] disabled:text-[#684154] disabled:opacity-100 dark:disabled:bg-[#503747] dark:disabled:text-[#d9b5c0]",
+              "[@media(height<650px)]:mt-3 @min-[410px]:self-start",
+            )}
+          >
+            추천 작품 보기 <ArrowRight aria-hidden className="size-[18px]" />
+          </Button>
+        </form>
       </DialogContent>
     </Dialog>
   );
@@ -72,7 +134,7 @@ export function PairingSwitch({ value }: { value: PairingFilter }) {
   const router = useRouter();
   return (
     <div className="flex gap-1 rounded-full bg-muted p-1 text-xs" role="group" aria-label="추천 관계 장르">
-      {OPTIONS.map((o) => (
+      {PAIRING_FILTER_OPTIONS.map((o) => (
         <button
           key={o.value}
           type="button"

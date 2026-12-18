@@ -30,7 +30,7 @@ export function BannerCarousel({ banners }: { banners: BannerData[] }) {
   useEffect(() => {
     if (count < 2 || paused) return;
     const t = setInterval(() => {
-      // 첫 방문 안내나 팝업이 홈을 가리는 동안 첫 배너가 지나가지 않게 한다.
+      // 취향 선택창이 홈을 가리는 동안 첫 배너가 지나가지 않게 한다.
       if (document.hidden || carousel.current?.closest('[aria-hidden="true"]')) return;
       setIndex((i) => (i + 1) % count);
     }, 5000);

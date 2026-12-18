@@ -130,7 +130,7 @@ function buildJobs(): Job[] {
   }
   const scenes: [string, BannerArt, [number, number]][] = [
     ...Object.entries(BANNER_ART).map(([key, b]): [string, BannerArt, [number, number]] => [bannerImagePath(key), b, b.aspect === "4:5" ? [800, 1000] : [1600, 686]]),
-    ...Object.entries(UI_ART).map(([key, b]): [string, BannerArt, [number, number]] => [uiImagePath(key), b, b.aspect === "4:5" ? [600, 750] : [1024, 576]]),
+    ...Object.entries(UI_ART).map(([key, b]): [string, BannerArt, [number, number]] => [uiImagePath(key), b, [1248, 416]]),
   ];
   for (const [id, b, size] of scenes) {
     const layout =
@@ -290,7 +290,7 @@ async function main() {
       const out = fileOf(job.id);
       await mkdir(path.dirname(out), { recursive: true });
       const webp = await sharp(bytes)
-        .resize(job.size[0], job.size[1], { fit: "inside", withoutEnlargement: true })
+        .resize(job.size[0], job.size[1], { fit: job.aspect === "3:1" ? "cover" : "inside", withoutEnlargement: true })
         .webp({ quality: 84 })
         .toBuffer();
       await writeFile(out, markAiImage(webp));

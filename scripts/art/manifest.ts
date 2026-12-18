@@ -561,14 +561,14 @@ export const CHARACTER_ART: Record<string, CharacterArt> = {
 };
 
 /**
- * 배너·팝업·온보딩 이미지. 배너 UI가 제목·부제를 왼쪽 아래에 얹으므로 그 자리는 비워 두고,
+ * 배너와 취향 선택 이미지. 배너 UI가 제목·부제를 왼쪽 아래에 얹으므로 그 자리는 비워 두고,
  * text가 있을 때만 스티커·말풍선 같은 장식 글자를 넣는다.
  * 2026-10 BL·HL 여성향 전환부터 브랜드 마스코트는 '드립 집사'(라벤더 머리·물방울 귀걸이·집사 연미복의 꼬마 남자)다.
  * welcome 배너에서 처음 그리고, 나머지는 from(편집할 원본의 public 경로)으로 편집해 같은 인물로 유지한다.
  * style을 주면 기본 그림체(웹툰풍 반실사) 대신 그 그림체로 새로 그린다.
  */
 export type BannerArt = {
-  aspect: "21:9" | "16:9" | "4:5";
+  aspect: "21:9" | "3:1" | "4:5";
   prompt: string;
   from?: string;
   text?: string;
@@ -649,60 +649,37 @@ export const BANNER_ART: Record<string, BannerArt> = {
   },
 };
 
-/**
- * 앱 화면 이미지 (public/images/). 첫 방문 소개(OnboardingDialog)와 좋아하는 관계 장르 선택(PairingPreferenceDialog)에 쓴다.
- * from이 캐릭터 경로면 그 캐릭터 그림을 다듬어 쓴다.
- */
+/** 첫 방문 취향 선택. 왼쪽은 화면에서 장르명을 얹고 오른쪽에 장면을 배치한다. */
+const PREFERENCE_STYLE = [
+  "Cinematic Korean romance manhwa for women. All characters are stylish adults in their late twenties.",
+  "Hair-thin graphite lines, loose strands over expressive half-lidded jewel eyes, angular features, delicate blush, restrained cel shading.",
+  "Panorama cropped to 3:1. Keep the left 40% a quiet dark part of the setting; place large faces in the right 60%, eyes near mid-height.",
+].join(" ");
+
 export const UI_ART: Record<string, BannerArt> = {
-  "onboarding/create": {
-    aspect: "16:9",
-    from: "/seed/banners/welcome.webp",
-    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: he waves a glowing fountain pen and conjures a new character profile card showing a handsome man's portrait out of swirling sparkles, soft pink-violet background.`,
-  },
-  "onboarding/worlds": {
-    aspect: "16:9",
-    from: "/seed/banners/welcome.webp",
-    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: he opens a giant glowing storybook from which a night office skyscraper, a romance-fantasy castle, a glowing virtual-reality game portal and an idol concert stage pop out like a pop-up book, sky-blue and indigo palette.`,
-  },
-  "onboarding/memory": {
-    aspect: "16:9",
-    from: "/seed/banners/welcome.webp",
-    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: he happily hugs a glowing memory book while floating polaroid photos, a pinky-promise heart and little keepsakes circle around him, emerald and teal palette.`,
-  },
-  "onboarding/persona": {
-    aspect: "16:9",
-    from: "/seed/banners/welcome.webp",
-    prompt: `Recompose this into a wide 16:9 illustration with ${MASCOT} in the center: he holds up a fan of persona cards with a playful wink, half of the cards showing a stylish young man and half showing a stylish young woman in different outfits, amber and rose palette.`,
-  },
-  "preference/all": {
-    aspect: "4:5",
-    prompt: [
-      "Three different strikingly handsome adult men pose together and look at the viewer: a cold CEO with slicked-back black hair in a black three-piece suit,",
-      "a silver-haired romance-fantasy duke in a dark embroidered coat, and a warm smiling idol with soft brown hair in a cream knit sweater. Upper bodies, soft pastel background.",
-    ].join(" "),
-  },
   "preference/bl": {
-    aspect: "4:5",
+    aspect: "3:1",
+    style: PREFERENCE_STYLE,
     prompt: [
-      "BL webtoon key visual: two strikingly handsome adult men, one tall with black hair in a black suit leaning in close behind the other with light brown hair in a white shirt,",
-      "intimate tender eye contact, faint blush, falling cherry blossom petals and soft backlight. Romantic and wholesome, fully clothed.",
+      "On the last train, two men share wired white earphones. A silver-haired man in a gray sweater dozes on the shoulder",
+      "of a dark-haired man in denim, who looks down at him with a secret smile. Indigo city lights reflected in the window.",
     ].join(" "),
   },
   "preference/hl": {
-    aspect: "4:5",
+    aspect: "3:1",
+    style: PREFERENCE_STYLE,
     prompt: [
-      "Romance webtoon key visual: a strikingly handsome adult man with black hair in a dark suit gently holds the hand of a woman seen from behind with long hair,",
-      "and looks down at her with a tender smile, city night lights bokeh. Romantic and wholesome, fully clothed, the woman's face not visible.",
+      "Two people catch each other's gaze mid-waltz. A copper-haired woman with jeweled hairpins and a garnet dress",
+      "smiles at a man with long champagne-blond hair tied low and a gold embroidered formal jacket. Candlelit palace ballroom.",
     ].join(" "),
   },
-  // 2026-11 GL 추가, 2026-11-11 GL 그림체(GL_DUO_STYLE)로 다시 그림. 기본 STYLE은 'handsome' 남성 묘사라 쓰지 않는다.
-  "preference/gl": {
-    aspect: "4:5",
-    style: GL_DUO_STYLE,
+  "preference/all": {
+    aspect: "3:1",
+    style: PREFERENCE_STYLE,
     prompt: [
-      "Two adult women in their late twenties: one with long straight black hair, red-tinted lips and a long black coat leans in from behind the other,",
-      "who has soft wavy chestnut hair and a cream knit cardigan and looks back up at her; their foreheads almost touch and their fingers lace together, faint blush,",
-      "rainy night window with blurred city lights behind them. Upper bodies, vertical composition.",
+      "Overhead view of two overlapping instant photographs on a plum desk with a wax-sealed letter, rose ribbon and petals.",
+      "One photo shows two men with silver and dark hair sharing earphones on a night train. The other shows a copper-haired",
+      "woman and long-haired blond man in a candlelit ballroom. Both photos are on the right, no people outside them.",
     ].join(" "),
   },
 };

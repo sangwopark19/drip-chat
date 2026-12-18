@@ -6,9 +6,7 @@ import { Shuffle, ShieldCheck } from "lucide-react";
 import { DevNoteStrip } from "@/components/dev-notes/dev-notes";
 import { BannerCarousel } from "@/components/discover/banner-carousel";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
-import { HomeIntro } from "@/components/discover/home-intro";
-import { PairingSwitch } from "@/components/discover/pairing-preference";
-import { PopupBanner } from "@/components/discover/popup-banner";
+import { PairingPreferenceDialog, PairingSwitch } from "@/components/discover/pairing-preference";
 import { RowSkeleton } from "@/components/discover/section";
 import { StripBanners } from "@/components/discover/strip-banner";
 import { AdHome } from "@/components/home/ad-home";
@@ -19,7 +17,7 @@ import { latestDevNoteMemo } from "@/lib/dev-notes/data";
 import { DEV_NOTE_STATS_DAYS } from "@/lib/dev-notes/shared";
 import { homeSerif } from "@/lib/fonts";
 import { isNew } from "@/lib/format";
-import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
+import { PAIRING_COOKIE, resolvePairingFilter, shouldAskPairing } from "@/lib/pairing";
 import { getAdHome } from "@/lib/queries/ad-home";
 import { getBanners, getHomeSections, homePersonal, withOpeningLines, type HomeSection } from "@/lib/queries/home";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
@@ -35,6 +33,9 @@ export default function HomePage({ searchParams }: PageProps<"/">) {
   return (
     <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pb-5 sm:gap-5 sm:px-6 sm:pt-5")}>
       <Suspense fallback={null}>
+        <FirstVisit searchParams={searchParams} />
+      </Suspense>
+      <Suspense fallback={null}>
         <LatestDevNote />
       </Suspense>
       <DiscoverTabs />
@@ -49,7 +50,7 @@ export default function HomePage({ searchParams }: PageProps<"/">) {
           </div>
         }
       >
-        <HomeContent searchParams={searchParams} />
+        <HomeContent />
       </Suspense>
     </div>
   );
@@ -62,6 +63,13 @@ const adForGuest = cache(async (searchParams: HomeQuery["searchParams"]) => {
   if (!isChristmasAd(await searchParams) || await getCurrentUser()) return null;
   return getAdHome(new Date());
 });
+
+/** 추천 목록을 기다리지 않고 취향을 묻는다. 광고로 들어온 비회원에게는 작품의 첫 장면을 먼저 보여 준다. */
+async function FirstVisit({ searchParams }: HomeQuery) {
+  const [cookieStore, viewer, ad] = await Promise.all([cookies(), getCurrentUser(), adForGuest(searchParams)]);
+  if (ad || !shouldAskPairing(cookieStore.get(PAIRING_COOKIE)?.value, viewer?.preferredPairing)) return null;
+  return <PairingPreferenceDialog />;
+}
 
 async function HeroBanners({ searchParams }: HomeQuery) {
   const [rows, ad] = await Promise.all([getBanners("hero"), adForGuest(searchParams)]);
@@ -81,17 +89,15 @@ async function LatestDevNote() {
   return <DevNoteStrip note={note} />;
 }
 
-async function HomeContent({ searchParams }: HomeQuery) {
+async function HomeContent() {
   const [viewer, cookieStore, adultVisible] = await Promise.all([getCurrentUser(), cookies(), isAdultContentVisible()]);
   const saved = cookieStore.get(PAIRING_COOKIE)?.value;
   const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
 
-  const [sections, personal, strips, popups, ad] = await Promise.all([
+  const [sections, personal, strips] = await Promise.all([
     getHomeSections(viewer, pairing),
     viewer ? homePersonal(viewer, pairing) : Promise.resolve(null),
     getBanners("strip"),
-    getBanners("popup"),
-    adForGuest(searchParams),
   ]);
   // 순위 섹션은 소개 글 대신 대사 한 줄을 보여 준다. 대사는 순위 섹션의 카드에만 붙인다.
   const sectionRows = await Promise.all(sections.map(sectionRow));
@@ -125,9 +131,6 @@ async function HomeContent({ searchParams }: HomeQuery) {
 
   return (
     <div className="flex flex-col gap-10 pb-6 lg:gap-14">
-      {/* 광고 첫 장면을 가리지 않는다. 일반 홈의 첫 방문 안내와 장르 설정은 그대로 남겨 둔다. */}
-      {!ad && <HomeIntro askPairing={!saved} />}
-      {!ad && <PopupBanner banners={popups} enabled={Boolean(saved)} />}
       {/* 좁은 화면: 랜덤 캐릭터와 장르 전환이 한 줄, 세이프티 배지는 그 아랫줄. 넓은 화면: 배지가 랜덤 캐릭터 옆으로 올라온다 */}
       <div className="-mb-4 flex flex-wrap items-center gap-2 lg:-mb-6">
         {/* 라우트 핸들러로 리다이렉트하므로 전체 페이지 이동을 쓴다 */}

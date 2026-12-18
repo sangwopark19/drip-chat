@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BANNER_TYPE_LABEL, BANNER_TYPES } from "@/lib/actions/admin-options";
 import { deleteBanner, setBannerActive } from "@/lib/actions/admin-site";
+import { isRetiredBanner } from "@/lib/banner-text";
 import { adminBanners } from "@/lib/queries/admin";
 import { requireAdmin } from "@/lib/session";
 
@@ -19,7 +20,7 @@ export default function AdminBannersPage() {
     <>
       <AdminHeader
         title="배너"
-        description="홈 상단 캐러셀·띠 배너·진입 팝업을 관리해요. 활성이고 기간 안인 배너만 정렬 순서대로 보여요."
+        description="홈 상단 캐러셀과 띠 배너를 관리해요. 이전 진입 팝업과 가입 보상 배너는 홈에 표시되지 않아요."
         action={
           <BannerEditor
             trigger={
@@ -44,7 +45,7 @@ async function BannerList() {
 
   return (
     <>
-      {BANNER_TYPES.map((type) => {
+      {([...BANNER_TYPES, "popup"] as const).map((type) => {
         const list = rows.filter((b) => b.type === type);
         if (list.length === 0) return null;
         return (
@@ -63,6 +64,7 @@ async function BannerList() {
                 </TableHeader>
                 <TableBody>
                   {list.map((b) => {
+                    const retired = isRetiredBanner(b);
                     return (
                       <TableRow key={b.id}>
                         <TableCell className="max-w-96 px-4">
@@ -90,7 +92,9 @@ async function BannerList() {
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{b.sortOrder}</TableCell>
                         <TableCell>
-                          {b.state === "live" ? (
+                          {retired ? (
+                            <Pill>노출 중단</Pill>
+                          ) : b.state === "live" ? (
                             <Pill tone="success">노출 중</Pill>
                           ) : b.state === "off" ? (
                             <Pill>꺼짐</Pill>
@@ -101,42 +105,46 @@ async function BannerList() {
                           )}
                         </TableCell>
                         <TableCell className="pr-4">
-                          <div className="flex justify-end gap-1.5">
-                            <ActionButton action={setBannerActive.bind(null, b.id, !b.active)} variant="ghost" success={b.active ? "배너를 껐어요" : "배너를 켰어요"}>
-                              {b.active ? <EyeOff /> : <Eye />}
-                              {b.active ? "끄기" : "켜기"}
-                            </ActionButton>
-                            <BannerEditor
-                              banner={{
-                                id: b.id,
-                                type: b.type,
-                                label: b.label,
-                                title: b.title,
-                                subtitle: b.subtitle,
-                                imageUrl: b.imageUrl,
-                                href: b.href,
-                                tags: b.tags,
-                                startsAt: b.startsAt?.toISOString() ?? null,
-                                endsAt: b.endsAt?.toISOString() ?? null,
-                                sortOrder: b.sortOrder,
-                                active: b.active,
-                              }}
-                              trigger={
-                                <Button variant="outline" size="sm">
-                                  <Pencil /> 수정
-                                </Button>
-                              }
-                            />
-                            <ActionButton
-                              action={deleteBanner.bind(null, b.id)}
-                              confirm={{ title: `'${b.title || "그림만 있는"}' 배너를 삭제할까요?`, description: "삭제하면 되돌릴 수 없어요.", confirmLabel: "삭제" }}
-                              destructive
-                              variant="ghost"
-                              success="배너를 삭제했어요"
-                            >
-                              <Trash2 /> 삭제
-                            </ActionButton>
-                          </div>
+                          {retired ? (
+                            <span className="text-xs text-muted-foreground">조회 전용</span>
+                          ) : (
+                            <div className="flex justify-end gap-1.5">
+                              <ActionButton action={setBannerActive.bind(null, b.id, !b.active)} variant="ghost" success={b.active ? "배너를 껐어요" : "배너를 켰어요"}>
+                                {b.active ? <EyeOff /> : <Eye />}
+                                {b.active ? "끄기" : "켜기"}
+                              </ActionButton>
+                              <BannerEditor
+                                banner={{
+                                  id: b.id,
+                                  type: b.type,
+                                  label: b.label,
+                                  title: b.title,
+                                  subtitle: b.subtitle,
+                                  imageUrl: b.imageUrl,
+                                  href: b.href,
+                                  tags: b.tags,
+                                  startsAt: b.startsAt?.toISOString() ?? null,
+                                  endsAt: b.endsAt?.toISOString() ?? null,
+                                  sortOrder: b.sortOrder,
+                                  active: b.active,
+                                }}
+                                trigger={
+                                  <Button variant="outline" size="sm">
+                                    <Pencil /> 수정
+                                  </Button>
+                                }
+                              />
+                              <ActionButton
+                                action={deleteBanner.bind(null, b.id)}
+                                confirm={{ title: `'${b.title || "그림만 있는"}' 배너를 삭제할까요?`, description: "삭제하면 되돌릴 수 없어요.", confirmLabel: "삭제" }}
+                                destructive
+                                variant="ghost"
+                                success="배너를 삭제했어요"
+                              >
+                                <Trash2 /> 삭제
+                              </ActionButton>
+                            </div>
+                          )}
                         </TableCell>
                       </TableRow>
                     );

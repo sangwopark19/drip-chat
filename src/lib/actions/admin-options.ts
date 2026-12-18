@@ -13,12 +13,12 @@ export const NOTICE_CATEGORY_LABEL: Record<NoticeCategory, string> = {
   policy: "정책",
 };
 
-export const BANNER_TYPES = ["hero", "strip", "popup"] as const;
+export const BANNER_TYPES = ["hero", "strip"] as const;
 export type BannerType = (typeof BANNER_TYPES)[number];
-export const BANNER_TYPE_LABEL: Record<BannerType, string> = {
+export const BANNER_TYPE_LABEL: Record<BannerType | "popup", string> = {
   hero: "상단 캐러셀",
   strip: "띠 배너",
-  popup: "진입 팝업",
+  popup: "이전 진입 팝업",
 };
 
 export const HOME_SECTION_KINDS = [

@@ -19,6 +19,7 @@ import {
   type CharacterImage,
 } from "../src/db/schema";
 import { SIGNUP_BONUS } from "../src/lib/config";
+import { isRetiredBanner } from "../src/lib/banner-text";
 import { grantPoints } from "../src/lib/points";
 import { bannerImagePath, characterImageList, creatorAvatarPath } from "./art/manifest";
 import {
@@ -194,13 +195,14 @@ async function main() {
     .where(inArray(characters.name, CHARACTERS.map((c) => c.name)));
   for (const c of CHARACTERS) if (!found.some((f) => f.name === c.name)) await insertCharacter(c);
 
-  // 5) 배너: 종류(hero/strip/popup)별로 하나도 없을 때만 넣는다.
+  // 5) 배너: 기존 이미지 교체 스크립트가 쓰는 BANNERS의 순번은 유지하고 노출 중단 항목은 건너뛴다.
   const all = await db.select({ id: characters.id, name: characters.name }).from(characters);
-  for (const type of ["hero", "strip", "popup"] as const) {
+  for (const type of ["hero", "strip"] as const) {
     const [{ value: existing }] = await db.select({ value: count() }).from(banners).where(eq(banners.type, type));
     if (existing > 0) continue;
     for (const [i, b] of BANNERS.entries()) {
-      if (b.type !== type) continue;
+      const imageUrl = bannerImagePath(b.image);
+      if (b.type !== type || isRetiredBanner({ type, imageUrl })) continue;
       const target = b.slug ? CHARACTERS.find((c) => c.slug === b.slug) : undefined;
       const characterId = target ? all.find((c) => c.name === target.name)?.id : undefined;
       await db.insert(banners).values({
@@ -208,7 +210,7 @@ async function main() {
         label: b.label,
         title: b.title,
         subtitle: b.subtitle,
-        imageUrl: bannerImagePath(b.image),
+        imageUrl,
         href: characterId ? `/character/${characterId}` : (b.href ?? "/"),
         tags: b.tags,
         sortOrder: i,
