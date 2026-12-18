@@ -5,10 +5,10 @@ import { refresh } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
-import { characters, commentLikes, comments, follows, likes, reports, user, userBlocks } from "@/db/schema";
+import { characters, commentLikes, comments, follows, reports, user, userBlocks } from "@/db/schema";
 import { checkBadges } from "@/lib/badges";
-import { countsTowardStats } from "@/lib/discover";
 import { withJosa } from "@/lib/josa";
+import { toggleCharacterLike } from "@/lib/like-counts";
 import { REPORT_REASONS, REPORT_TARGETS, isBlockedBetween, isSuspended, type ReportReason } from "@/lib/moderation";
 import { notify } from "@/lib/notifications";
 import { canViewCharacter, coverImageUrl } from "@/lib/queries/characters";
@@ -49,22 +49,10 @@ export async function toggleLike(characterId: string): Promise<ActionResult<{ li
     return fail("이 캐릭터에는 좋아요를 누를 수 없어요");
   }
 
-  const removed = await db
-    .delete(likes)
-    .where(and(eq(likes.userId, current.id), eq(likes.characterId, characterId)))
-    .returning();
-  const liked = removed.length === 0;
-  const inserted = liked ? await db.insert(likes).values({ userId: current.id, characterId }).onConflictDoNothing().returning() : [];
-  // 동시 요청에서도 실제로 바뀐 행 수만큼만 카운트를 바꾼다.
-  // 제작자 본인·운영 계정의 좋아요는 관심 목록에만 남기고 좋아요 수에는 세지 않는다.
-  const delta = !countsTowardStats(current, character.creatorId) ? 0 : liked ? inserted.length : -removed.length;
-  const [row] = await db
-    .update(characters)
-    .set({ likeCount: sql`greatest(${characters.likeCount} + ${delta}, 0)` })
-    .where(eq(characters.id, characterId))
-    .returning({ likeCount: characters.likeCount });
+  const result = await toggleCharacterLike(current.id, characterId);
+  if (!result) return fail("캐릭터를 찾을 수 없어요");
 
-  if (liked && character.creatorId !== current.id) {
+  if (result.liked && character.creatorId !== current.id) {
     after(async () => {
       // 좋아요를 껐다 켜도 하루에 한 번만 알린다.
       if (await rateLimit(`notify:like:${current.id}:${characterId}`, 1, 86_400)) {
@@ -78,7 +66,7 @@ export async function toggleLike(characterId: string): Promise<ActionResult<{ li
       await checkBadges(character.creatorId, "like");
     });
   }
-  return ok({ liked, likeCount: row?.likeCount ?? 0 });
+  return ok(result);
 }
 
 export async function toggleFollow(creatorId: string): Promise<ActionResult<{ following: boolean }>> {

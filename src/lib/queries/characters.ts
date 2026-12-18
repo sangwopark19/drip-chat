@@ -17,6 +17,7 @@ import {
   type Character,
 } from "@/db/schema";
 import { notBlockedWork } from "@/lib/access/blocks";
+import { publicLikeCount } from "@/lib/like-counts";
 import { pairingPreferenceOf, pairingsFor } from "@/lib/pairing";
 import { maleLeadWhere } from "@/lib/queries/male-lead";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
@@ -81,7 +82,7 @@ export const cardColumns = {
   tagline: characters.tagline,
   imageUrl: coverImageUrl,
   chatCount: characters.chatCount,
-  likeCount: characters.likeCount,
+  likeCount: publicLikeCount,
   isAdult: characters.isAdult,
   isOfficial: characters.isOfficial,
   isExclusive: characters.isExclusive,
@@ -252,7 +253,7 @@ export async function listCharacters(opts: ListOptions): Promise<CharacterCardDa
 
   let order: SQL[];
   if (opts.sort === "new") order = [desc(characters.publishedAt)];
-  else if (opts.sort === "likes") order = [desc(characters.likeCount), desc(characters.chatCount)];
+  else if (opts.sort === "likes") order = [desc(publicLikeCount), desc(characters.chatCount)];
   else if (opts.sort === "relevance" && q) {
     // 정확도: 이름 완전 일치 > 이름 앞부분 일치 > 이름 포함 > 태그 일치 > 소개 포함
     const prefix = `${escapeLike(q)}%`;
@@ -332,9 +333,8 @@ export type RankingSort = "chats" | "likes" | "new";
 
 /**
  * 기간 랭킹.
- * - chats: 기간 안에 사용자가 보낸 메시지 수 (없으면 누적 대화 수로 보충)
- * - likes: 기간 안에 받은 좋아요 수 (없으면 누적 좋아요 수로 보충)
- * 기간 집계·누적 값 모두 제작자 본인과 운영 계정(관리자)의 대화·좋아요는 세지 않는다 (lib/discover.ts countsTowardStats).
+ * - chats: 기간 안에 사용자가 보낸 메시지 수 (제작자 본인과 관리자 제외)
+ * - likes: 기간 안에 받은 좋아요 수 (관리자 제외, 제작자 본인 포함)
  * - new: 최근 공개순
  * hours가 null이고 since도 없으면 누적 값으로 정렬한다. 대화량순은 기록이 같으면 누적 대화 수, 최근 공개순이다.
  */
@@ -367,16 +367,14 @@ export async function rankCharacters(opts: {
 
   // 기간 집계는 캐릭터마다 상관 서브쿼리를 돌리지 않고, 한 번 group by 한 결과를 붙인다.
   const sinceDate = opts.since ?? (opts.hours ? new Date(Date.now() - opts.hours * 3_600_000) : null);
-  // 제작자 본인과 운영 계정(관리자)의 좋아요·대화는 기간 집계에서 뺀다 (누적 수치를 올리는 쪽과 같은 규칙).
   const counted = alias(characters, "counted_character");
   const counter = alias(user, "counter");
   const periodLikes = sinceDate
     ? db
         .select({ characterId: likes.characterId, n: sql<number>`count(*)::int`.as("n") })
         .from(likes)
-        .innerJoin(counted, eq(counted.id, likes.characterId))
         .innerJoin(counter, eq(counter.id, likes.userId))
-        .where(and(gte(likes.createdAt, sinceDate), ne(likes.userId, counted.creatorId), ne(counter.role, "admin")))
+        .where(and(gte(likes.createdAt, sinceDate), ne(counter.role, "admin")))
         .groupBy(likes.characterId)
         .as("period_likes")
     : null;
@@ -404,8 +402,8 @@ export async function rankCharacters(opts: {
   let score: SQL<number>;
   let order: SQL[];
   if (sort === "likes") {
-    score = periodLikes ? sql<number>`coalesce(${periodLikes.n}, 0)` : sql<number>`${characters.likeCount}`;
-    order = [desc(score), desc(characters.likeCount), desc(characters.chatCount)];
+    score = periodLikes ? sql<number>`coalesce(${periodLikes.n}, 0)` : publicLikeCount;
+    order = [desc(score), desc(publicLikeCount), desc(characters.chatCount)];
   } else if (sort === "new") {
     score = sql<number>`${characters.chatCount}`;
     order = [desc(characters.publishedAt)];
@@ -485,6 +483,7 @@ export async function getCharacter(id: string) {
   const [row] = await db
     .select({
       character: characters,
+      likeCount: publicLikeCount,
       creator: { id: user.id, name: user.name, image: user.image },
       category: { id: categories.id, name: categories.name },
     })
@@ -499,7 +498,7 @@ export async function getCharacter(id: string) {
     .innerJoin(tags, eq(tags.id, characterTags.tagId))
     .where(eq(characterTags.characterId, id))
     .orderBy(characterTags.sortOrder);
-  return { ...row.character, creator: row.creator, category: row.category?.id ? row.category : null, tags: tagRows.map((t) => t.name) };
+  return { ...row.character, likeCount: row.likeCount, creator: row.creator, category: row.category?.id ? row.category : null, tags: tagRows.map((t) => t.name) };
 }
 
 export type CharacterWithMeta = NonNullable<Awaited<ReturnType<typeof getCharacter>>>;
