@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { analyticsEvents, analyticsSessions } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { rateLimit } from "@/lib/rate-limit";
+import { isOfficeIp } from "./audience";
 import { isUntrackedPath, MAX_BATCH, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
 import { parseUserAgent } from "./user-agent";
 
@@ -119,20 +120,20 @@ export async function collect(req: Request, raw: string): Promise<CollectResult>
   }
 
   const agent = parseUserAgent(req.headers.get("user-agent"));
-  if (agent.bot) return { status: 204, stored: 0 };
+  const ip = clientIp(req);
+  if (agent.bot || isOfficeIp(ip)) return { status: 204, stored: 0 };
 
   const consent = batch.c === 1 && !!batch.v;
   const items = valid.filter((e) => (e.k === "end" ? true : !isUntrackedPath(sanitizePath(e.p))) && (consent || e.k === "pv" || e.k === "end"));
   if (items.length === 0) return { status: 204, stored: 0 };
 
-  if (!(await rateLimit(`collect:${clientIp(req)}`, 600, 60))) return { status: 429, stored: 0 };
+  if (!(await rateLimit(`collect:${ip}`, 600, 60))) return { status: 429, stored: 0 };
 
   // 동의한 방문자가 로그인해 있으면 회원과 잇는다. 탈퇴로 계정을 지우면 이은 세션도 함께 지워진다(FK cascade).
-  let userId: string | null = null;
-  if (consent) {
-    const session = await auth.api.getSession({ headers: req.headers, query: { disableRefresh: true } }).catch(() => null);
-    userId = session?.user.id ?? null;
-  }
+  const session = await auth.api.getSession({ headers: req.headers, query: { disableRefresh: true } }).catch(() => null);
+  // 분석을 끈 관리자도 익명 조회에 섞이지 않도록 한다. 켜진 경우 로그인 전 기록까지 조회 시 제외한다.
+  if (!consent && session?.user.role === "admin") return { status: 204, stored: 0 };
+  const userId = consent ? session?.user.id ?? null : null;
 
   const ownHost = new URL(req.url).hostname;
   const ref = sanitizeReferrer(batch.m.r, ownHost);
