@@ -5,6 +5,7 @@ import { PosterImage } from "./poster-image";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import { compactNumber } from "@/lib/format";
 import type { PairingBadgeLabel } from "@/lib/pairing";
+import { SHOW_PUBLIC_POPULARITY } from "@/lib/public-stats";
 import { cn } from "@/lib/utils";
 
 type PosterData = Pick<CharacterCardData, "name" | "imageUrl" | "creatorName" | "chatCount" | "isAdult">;
@@ -18,6 +19,8 @@ type PosterProps = {
 
 /** 실제 목록과 제작 중 공개 미리보기의 공통 표지. 순위와 글은 그림 밖에 둔다. */
 export function CoverCardContent({ c, rank, showCreator = true, likes, priority }: PosterProps) {
+  const creator = showCreator && c.creatorName ? c.creatorName : null;
+  const count = SHOW_PUBLIC_POPULARITY ? (likes ?? c.chatCount) : null;
   return (
     <>
       <span className="relative block aspect-[3/4] w-full overflow-hidden rounded-[var(--poster-radius)] bg-muted">
@@ -34,14 +37,19 @@ export function CoverCardContent({ c, rank, showCreator = true, likes, priority 
         )}
         <span className="min-w-0">
           <span className="line-clamp-2 text-base leading-[1.35] font-bold tracking-tight [overflow-wrap:anywhere] group-hover:text-primary lg:text-[17px]">{c.name}</span>
-          <span className="mt-0.5 flex items-center gap-1 text-[13px] leading-5 text-muted-foreground lg:text-sm">
-            {showCreator && c.creatorName && <><span className="truncate">{c.creatorName}</span><span aria-hidden>·</span></>}
-            <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
-              {likes !== undefined && <Heart aria-hidden className="size-3.5" />}
-              <span className="sr-only">{likes !== undefined ? "좋아요" : "대화"}</span>
-              {compactNumber(likes ?? c.chatCount)}
+          {(creator || count !== null) && (
+            <span className="mt-0.5 flex items-center gap-1 text-[13px] leading-5 text-muted-foreground lg:text-sm">
+              {creator && <span className="truncate">{creator}</span>}
+              {creator && count !== null && <span aria-hidden>·</span>}
+              {count !== null && (
+                <span className="inline-flex shrink-0 items-center gap-1 tabular-nums">
+                  {likes !== undefined && <Heart aria-hidden className="size-3.5" />}
+                  <span className="sr-only">{likes !== undefined ? "좋아요" : "대화"}</span>
+                  {compactNumber(count)}
+                </span>
+              )}
             </span>
-          </span>
+          )}
         </span>
       </span>
     </>
