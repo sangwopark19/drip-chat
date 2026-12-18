@@ -25,6 +25,7 @@ import {
 import { UpdateHistory, type CharacterUpdateItem } from "@/components/character/update-history";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { LinkTabs } from "@/components/creator/link-tabs";
+import { PairingWorkView } from "@/components/discover/use-pairing-prompt";
 import { DonationNudge } from "@/components/donation/donation-nudge";
 import { CoverRow } from "@/components/home/home-sections";
 import { Badge } from "@/components/ui/badge";
@@ -180,6 +181,7 @@ async function CharacterProfile({
 
   return (
     <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 pb-6 pt-4 sm:px-6 lg:gap-14 lg:pb-10 lg:pt-8")}>
+      {character.status === "published" && <PairingWorkView id={character.id} />}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)] lg:gap-10 xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)] xl:gap-12">
         <div className="work-profile-artwork min-w-0 lg:sticky lg:top-[calc(var(--header-height)+2rem)] lg:self-start">
           <ProfileGallery images={galleryImages} hiddenCount={hiddenCount} name={character.name} />

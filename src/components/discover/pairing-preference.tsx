@@ -3,15 +3,16 @@
 import { useRef, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Check } from "lucide-react";
+import { ArrowRight, Check, X } from "lucide-react";
 import { AreunMark, AreunWordmark } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { homeSerif } from "@/lib/fonts";
 import { PAIRING_FILTER_OPTIONS, writePairingCookie, type PairingFilter } from "@/lib/pairing";
 import { cn } from "@/lib/utils";
+import { usePairingPrompt } from "./use-pairing-prompt";
 
-// 첫 방문에서만 세 가지로 좁힌다. 홈에서 바꿀 때는 GL을 포함한 전체 필터를 쓴다.
+// 취향을 물을 때만 세 가지로 좁힌다. 홈에서 바꿀 때는 GL을 포함한 전체 필터를 쓴다.
 const FIRST_VISIT_OPTIONS = [
   { value: "bl", label: "BL", caption: "두 남자의 로맨스" },
   { value: "hl", label: "HL", caption: "남녀의 로맨스" },
@@ -21,7 +22,7 @@ const FIRST_VISIT_OPTIONS = [
 export function PairingPreferenceDialog() {
   const router = useRouter();
   const title = useRef<HTMLHeadingElement>(null);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = usePairingPrompt();
   const [value, setValue] = useState<PairingFilter | null>(null);
 
   return (
@@ -41,8 +42,18 @@ export function PairingPreferenceDialog() {
           event.preventDefault();
           title.current?.focus();
         }}
-        onPointerDownOutside={(event) => event.preventDefault()}
       >
+        <DialogClose asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="취향 선택 닫기"
+            className="absolute top-1.5 right-2 size-10 rounded-full text-muted-foreground @min-[410px]:top-1 @min-[410px]:right-auto @min-[410px]:left-1"
+          >
+            <X className="size-[18px]" />
+          </Button>
+        </DialogClose>
         <form
           className="grid @min-[410px]:grid-cols-[168px_1fr] @min-[410px]:grid-rows-2 @min-[410px]:gap-x-4"
           onSubmit={(event) => {

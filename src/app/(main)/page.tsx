@@ -33,9 +33,6 @@ export default function HomePage({ searchParams }: PageProps<"/">) {
   return (
     <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-4 px-4 pb-5 sm:gap-5 sm:px-6 sm:pt-5")}>
       <Suspense fallback={null}>
-        <FirstVisit searchParams={searchParams} />
-      </Suspense>
-      <Suspense fallback={null}>
         <LatestDevNote />
       </Suspense>
       <DiscoverTabs />
@@ -50,7 +47,7 @@ export default function HomePage({ searchParams }: PageProps<"/">) {
           </div>
         }
       >
-        <HomeContent />
+        <HomeContent searchParams={searchParams} />
       </Suspense>
     </div>
   );
@@ -58,18 +55,11 @@ export default function HomePage({ searchParams }: PageProps<"/">) {
 
 type HomeQuery = Pick<PageProps<"/">, "searchParams">;
 
-// 홈 상단과 첫 방문 안내는 요청 안에서만 같은 결과를 쓴다. 광고 외에는 작품·행사·보너스를 따로 읽지 않는다.
+// 홈 상단과 취향 선택창은 요청 안에서만 같은 결과를 쓴다. 광고 외에는 작품·행사·보너스를 따로 읽지 않는다.
 const adForGuest = cache(async (searchParams: HomeQuery["searchParams"]) => {
   if (!isChristmasAd(await searchParams) || await getCurrentUser()) return null;
   return getAdHome(new Date());
 });
-
-/** 추천 목록을 기다리지 않고 취향을 묻는다. 광고로 들어온 비회원에게는 작품의 첫 장면을 먼저 보여 준다. */
-async function FirstVisit({ searchParams }: HomeQuery) {
-  const [cookieStore, viewer, ad] = await Promise.all([cookies(), getCurrentUser(), adForGuest(searchParams)]);
-  if (ad || !shouldAskPairing(cookieStore.get(PAIRING_COOKIE)?.value, viewer?.preferredPairing)) return null;
-  return <PairingPreferenceDialog />;
-}
 
 async function HeroBanners({ searchParams }: HomeQuery) {
   const [rows, ad] = await Promise.all([getBanners("hero"), adForGuest(searchParams)]);
@@ -89,15 +79,16 @@ async function LatestDevNote() {
   return <DevNoteStrip note={note} />;
 }
 
-async function HomeContent() {
+async function HomeContent({ searchParams }: HomeQuery) {
   const [viewer, cookieStore, adultVisible] = await Promise.all([getCurrentUser(), cookies(), isAdultContentVisible()]);
   const saved = cookieStore.get(PAIRING_COOKIE)?.value;
   const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
 
-  const [sections, personal, strips] = await Promise.all([
+  const [sections, personal, strips, ad] = await Promise.all([
     getHomeSections(viewer, pairing),
     viewer ? homePersonal(viewer, pairing) : Promise.resolve(null),
     getBanners("strip"),
+    adForGuest(searchParams),
   ]);
   // 순위 섹션은 소개 글 대신 대사 한 줄을 보여 준다. 대사는 순위 섹션의 카드에만 붙인다.
   const sectionRows = await Promise.all(sections.map(sectionRow));
@@ -130,7 +121,8 @@ async function HomeContent() {
   const hasCharacters = characterRows > 0;
 
   return (
-    <div className="flex flex-col gap-10 pb-6 lg:gap-14">
+    <div data-home-works className="flex flex-col gap-10 pb-6 lg:gap-14">
+      {hasCharacters && !ad && shouldAskPairing(saved, viewer?.preferredPairing) && <PairingPreferenceDialog />}
       {/* 좁은 화면: 랜덤 캐릭터와 장르 전환이 한 줄, 세이프티 배지는 그 아랫줄. 넓은 화면: 배지가 랜덤 캐릭터 옆으로 올라온다 */}
       <div className="-mb-4 flex flex-wrap items-center gap-2 lg:-mb-6">
         {/* 라우트 핸들러로 리다이렉트하므로 전체 페이지 이동을 쓴다 */}

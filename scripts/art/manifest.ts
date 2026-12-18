@@ -649,7 +649,7 @@ export const BANNER_ART: Record<string, BannerArt> = {
   },
 };
 
-/** 첫 방문 취향 선택. 왼쪽은 화면에서 장르명을 얹고 오른쪽에 장면을 배치한다. */
+/** 홈 취향 선택. 왼쪽은 화면에서 장르명을 얹고 오른쪽에 장면을 배치한다. */
 const PREFERENCE_STYLE = [
   "Cinematic Korean romance manhwa for women. All characters are stylish adults in their late twenties.",
   "Hair-thin graphite lines, loose strands over expressive half-lidded jewel eyes, angular features, delicate blush, restrained cel shading.",
