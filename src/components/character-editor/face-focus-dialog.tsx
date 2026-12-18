@@ -93,7 +93,7 @@ export function FaceFocusDialog({ url, initial, label, onClose, onApply }: {
   }
 
   function onPointerDown(e: PointerEvent<HTMLDivElement>) {
-    if (!size || !e.isPrimary) return;
+    if (!size || !e.isPrimary || e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, face };
   }
@@ -106,7 +106,8 @@ export function FaceFocusDialog({ url, initial, label, onClose, onApply }: {
   }
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const step = RING * 0.04;
-    const keys: Record<string, [number, number]> = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
+    // 끌기·대표 이미지 위치 조정과 같게 방향키도 그림을 그 방향으로 옮긴다.
+    const keys: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
     if (keys[e.key]) {
       e.preventDefault();
       move(...keys[e.key]);
@@ -222,19 +223,16 @@ export function FaceFocusDialog({ url, initial, label, onClose, onApply }: {
 
 /** 무대가 화면보다 넓으면(좁은 휴대폰) 실제 폭에 맞춰 --stage-scale을 준다. 계산은 늘 원래 무대 크기로 한다 */
 function StageScaler() {
-  return (
-    <span
-      aria-hidden
-      ref={(el) => {
-        const stage = el?.parentElement;
-        if (!stage) return;
-        const apply = () => stage.style.setProperty("--stage-scale", String((stage.clientWidth || STAGE) / STAGE));
-        apply();
-        const observer = new ResizeObserver(apply);
-        observer.observe(stage);
-        return () => observer.disconnect();
-      }}
-      className="hidden"
-    />
-  );
+  return <span aria-hidden ref={scaleStage} className="hidden" />;
+}
+
+/** 모듈 함수라 참조가 바뀌지 않아, 끄는 동안 다시 그려져도 감시를 새로 걸지 않는다 */
+function scaleStage(el: HTMLSpanElement | null) {
+  const stage = el?.parentElement;
+  if (!stage) return;
+  const apply = () => stage.style.setProperty("--stage-scale", String((stage.clientWidth || STAGE) / STAGE));
+  apply();
+  const observer = new ResizeObserver(apply);
+  observer.observe(stage);
+  return () => observer.disconnect();
 }

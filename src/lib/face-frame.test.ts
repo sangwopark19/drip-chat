@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { storedImages } from "@/app/(main)/character/stored-draft";
 import { resolveCastSpeaker } from "./cast-format";
+import { publicScene } from "./opening-scene";
 import { DEFAULT_FACE, dropStaleFaces, faceRect, faceStyle, panFace, parseFace, storedFace, zoomFace, type FaceFrame } from "./face-frame";
 import { changedFields, checkDraft, draftFromCharacter, emptyDraft } from "./validation/character";
 
@@ -105,4 +106,17 @@ it("인물 화자는 얼굴 그림과 함께 그 그림의 얼굴 위치를 돌�
   const images = [{ id: "main", url: "/main.webp" }, { id: "f1", url: "/f1.webp", castId: "m1", face }];
   assert.deepEqual(resolveCastSpeaker("천시혁", cast, images), { name: "천시혁", memberId: "m1", imageUrl: "/f1.webp", imageFace: face });
   assert.deepEqual(resolveCastSpeaker("천시혁", cast, [images[0], { ...images[1], face: undefined }]), { name: "천시혁", memberId: "m1", imageUrl: "/f1.webp" });
+});
+
+it("작품 소개 첫 장면도 대표 이미지와 인물 화자의 얼굴 위치를 함께 보낸다", () => {
+  const mainFace = { x: 0.5, y: 0.2, zoom: 1.4 };
+  const castFace = { x: 0.3, y: 0.1, zoom: 2 };
+  const scene = publicScene(
+    { id: "s", title: "", situation: '@천시혁@ "야."', firstMessage: '"왔어?"', date: "", location: "", playGuide: "", replySuggestions: [] },
+    { char: "도재윤", user: "당신" },
+    [{ id: "m1", name: "천시혁", aliases: [], keywords: [], role: "", profile: "", relations: "", speech: "" }],
+    [{ id: "main", url: "/main.webp", emotion: "", face: mainFace }, { id: "f1", url: "/f1.webp", emotion: "", castId: "m1", face: castFace }],
+  );
+  assert.deepEqual(scene.first, { name: "도재윤", imageUrl: "/main.webp", imageFace: mainFace });
+  assert.deepEqual(scene.faces.find((f) => f.name === "천시혁")?.imageFace, castFace);
 });
