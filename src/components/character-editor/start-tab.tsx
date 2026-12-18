@@ -239,7 +239,7 @@ export function StartTab({
 
       <section className="space-y-3 rounded-2xl border bg-card p-4" data-track-mask>
         <div className="flex items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold">추천 페르소나 · {recommendations.length}/{DRAFT_LIMITS.recommendedPersonas}</h3>
+          <h3 id="scenario-personas" tabIndex={-1} className="text-sm font-semibold">추천 페르소나 · {recommendations.length}/{DRAFT_LIMITS.recommendedPersonas}</h3>
           <Button type="button" size="sm" variant="outline" disabled={recommendations.length >= DRAFT_LIMITS.recommendedPersonas}
             onClick={() => patchScenario(scenarioId, { recommendedPersonas: [...recommendations, { name: "", description: "" }] })}>
             <Plus /> 추가

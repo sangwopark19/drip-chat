@@ -34,15 +34,15 @@ export default function DevNotesPage({ searchParams }: PageProps<"/dev-notes">) 
     <div
       className={cn(
         homeSerif.variable,
-        "mx-auto flex w-full max-w-2xl flex-col gap-8 px-4 py-6 sm:px-6 sm:py-8",
+        "mx-auto flex w-full max-w-2xl flex-col gap-8 px-[var(--catalog-gutter)] py-6 sm:py-8",
         "xl:grid xl:max-w-6xl xl:grid-cols-[minmax(0,1fr)_20rem] xl:items-start xl:gap-x-10 xl:gap-y-0",
       )}
     >
       <div
         className={cn(
           "flex flex-col gap-6 xl:sticky xl:top-[calc(var(--header-height)+1.5rem)] xl:col-start-2 xl:row-start-1",
-          "xl:max-h-[calc(100dvh-var(--header-height)-3rem)] xl:overflow-y-auto xl:rounded-3xl xl:p-6",
-          "xl:border xl:border-border/60 xl:bg-card xl:shadow-[0_2px_12px_rgb(0_0_0/0.04)]",
+          "xl:max-h-[calc(100dvh-var(--header-height)-3rem)] xl:overflow-y-auto xl:rounded-2xl xl:p-6",
+          "xl:border xl:border-border/60 xl:bg-card",
         )}
       >
         <header className="flex flex-col items-start">
@@ -86,8 +86,8 @@ export default function DevNotesPage({ searchParams }: PageProps<"/dev-notes">) 
           fallback={
             <div className="flex flex-col gap-4">
               <Skeleton className="h-6 w-28" />
-              <Skeleton className="h-56 w-full rounded-3xl" />
-              <Skeleton className="h-40 w-full rounded-3xl" />
+              <Skeleton className="h-56 w-full rounded-2xl" />
+              <Skeleton className="h-40 w-full rounded-2xl" />
             </div>
           }
         >
@@ -163,7 +163,7 @@ async function DevNotesContent({ searchParams }: { searchParams: PageProps<"/dev
             <DevNoteList notes={[newest]} continues={months[0]?.key === newestMonth.key} />
           </>
         ) : (
-          <div className={cn("flex flex-col items-center gap-3 rounded-3xl px-6 py-14 text-center", CARD)}>
+          <div className={cn("flex flex-col items-center gap-3 rounded-2xl px-6 py-14 text-center", CARD)}>
             <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
               <Hammer aria-hidden className="size-6" />
             </span>

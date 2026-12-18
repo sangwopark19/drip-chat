@@ -1,55 +1,90 @@
 "use client";
 
 import { useState } from "react";
-import { LockKeyhole } from "lucide-react";
+import { ChevronLeft, ChevronRight, LockKeyhole, X } from "lucide-react";
 import type { CharacterImage } from "@/db/schema";
+import { AreunMark } from "@/components/brand/logo";
+import { Dialog, DialogClose, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
-/**
- * 프로필 갤러리. 비공개 에셋(hidden)은 서버에서 빼고 넘기며, 개수만 알려 준다
- * (대화 중 등장하면 그 방에서 해금된다). 비공개 이미지 주소가 클라이언트로 가지 않게 한다.
- */
-export function ProfileGallery({ images: visible, hiddenCount = 0, name }: { images: CharacterImage[]; hiddenCount?: number; name: string }) {
-  const [index, setIndex] = useState(0);
-  const current = visible[index] ?? visible[0];
+/** 공개 목록만 받는다. 원래 3:4 구도에는 글자를 얹지 않고, 열면 원본 비율로 비교한다. */
+export function ProfileGallery({ images, hiddenCount = 0, name }: { images: CharacterImage[]; hiddenCount?: number; name: string }) {
+  const [selected, setSelected] = useState<string>();
+  const index = Math.max(0, images.findIndex(img => img.id === selected));
+  const current = images[index];
+  const many = images.length > 1;
+  const step = (n: number) => setSelected(images[(index + n + images.length) % images.length].id);
+  const frame = "relative flex aspect-[3/4] w-full items-center justify-center overflow-hidden rounded-[10px] bg-muted lg:rounded-[14px]";
+  if (!current) return <div className={frame}><AreunMark className="size-1/4" /></div>;
   return (
-    <div className="flex min-w-0 flex-col gap-2.5">
-      <div className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl border border-black/5 bg-muted shadow-sm lg:rounded-3xl">
-        {current && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={current.url} alt={`${name} ${current.emotion}`} className="size-full object-cover" />
-        )}
-        {visible.length > 1 && (
-          <span className="absolute bottom-3 right-3 rounded-full bg-black/55 px-2.5 py-1 text-xs font-medium text-white backdrop-blur">
-            {current?.emotion} · {index + 1}/{visible.length}
-          </span>
-        )}
-      </div>
-      {visible.length > 1 && (
-        <div className="scrollbar-none flex gap-2 overflow-x-auto p-0.5">
-          {visible.map((img, i) => (
-            <button
-              key={img.id}
-              type="button"
-              onClick={() => setIndex(i)}
-              className={cn(
-                "size-14 shrink-0 overflow-hidden rounded-xl opacity-70 ring-2 ring-transparent transition hover:opacity-100",
-                i === index && "opacity-100 ring-primary",
-              )}
-              aria-label={`${img.emotion} 이미지 보기`}
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={img.url} alt="" className="size-full object-cover" />
-            </button>
-          ))}
+    <Dialog>
+      <DialogTrigger asChild>
+        <button
+          type="button"
+          className={cn(frame, "cursor-zoom-in focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary")}
+          aria-label={`${name} 이미지 크게 보기 · 공개 ${images.length}장`}
+        >
+          <Artwork key={current.url} image={current} name={name} />
+        </button>
+      </DialogTrigger>
+      <DialogContent
+        className="work-profile-artwork max-h-[96dvh] gap-3 overflow-y-auto p-3 sm:max-w-[min(90vw,48rem)]"
+        overlayClassName="bg-black/70"
+        showCloseButton={false}
+        aria-describedby={undefined}
+        onKeyDown={e => {
+          if (many && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+            e.preventDefault();
+            step(e.key === "ArrowLeft" ? -1 : 1);
+          }
+        }}
+      >
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <DialogTitle className="min-w-0 break-words">{name}</DialogTitle>
+          <DialogClose aria-label="이미지 닫기" className="grid size-11 shrink-0 place-items-center"><X /></DialogClose>
         </div>
-      )}
-      {hiddenCount > 0 && (
-        <p className="flex items-center justify-center gap-2 rounded-xl border border-dashed px-3 py-2.5 text-xs text-muted-foreground">
-          <LockKeyhole className="size-4 shrink-0 text-primary" />
-          비공개 이미지 {hiddenCount}장 — 대화하면서 만나 보세요
-        </p>
-      )}
-    </div>
+        <div className="flex h-[min(58dvh,44rem)] items-center justify-center overflow-hidden rounded-lg bg-muted">
+          <Artwork key={current.url} image={current} name={name} full />
+        </div>
+        <div className="flex items-center justify-center gap-3">
+          {many && <button type="button" className="grid size-11 shrink-0 place-items-center" aria-label="이전 이미지" onClick={() => step(-1)}><ChevronLeft /></button>}
+          <p aria-live="polite" aria-atomic className="min-w-0 text-center">
+            {current.emotion} <span className="ml-1 text-muted-foreground tabular-nums">{index + 1} / {images.length}</span>
+          </p>
+          {many && <button type="button" className="grid size-11 shrink-0 place-items-center" aria-label="다음 이미지" onClick={() => step(1)}><ChevronRight /></button>}
+        </div>
+        {many && (
+          <div className="flex min-w-0 gap-2 overflow-x-auto p-1">
+            {images.map((img, i) => (
+              <button
+                key={img.id}
+                type="button"
+                onClick={() => setSelected(img.id)}
+                className={cn("h-16 w-12 shrink-0 overflow-hidden rounded-md bg-muted", i === index && "ring-2 ring-primary ring-offset-2 ring-offset-popover")}
+                aria-pressed={i === index}
+                aria-label={`${i + 1}번째 ${img.emotion} 이미지 보기`}
+              >
+                <Artwork image={img} name="" />
+              </button>
+            ))}
+          </div>
+        )}
+        {hiddenCount > 0 && (
+          <p className="flex items-center justify-center gap-1.5 text-sm text-muted-foreground">
+            <LockKeyhole className="size-4 shrink-0" /> 비공개 이미지 {hiddenCount}장 · 대화하면서 만나 보세요
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function Artwork({ image, name, full }: { image: CharacterImage; name: string; full?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return <span className="grid size-full place-items-center" role="img" aria-label="이미지를 불러오지 못했어요"><AreunMark className="size-1/4" /></span>;
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={image.url} alt={name ? `${name} ${image.emotion}` : ""} draggable={false}
+      onError={() => setFailed(true)} className={cn("size-full", full ? "object-contain" : "object-cover")} />
   );
 }

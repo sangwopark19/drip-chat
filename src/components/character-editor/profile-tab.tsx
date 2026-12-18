@@ -1,12 +1,13 @@
 "use client";
 
+import { useState } from "react";
+import { ChevronDown, ImagePlus } from "lucide-react";
 import { QUOTE_MAX, QUOTE_MIN } from "@/lib/home-quote";
-import { cardBlurb, characterCoverUrl } from "@/lib/character-intro";
+import { CoverChoices, type CoverSelection } from "./cover-choices";
 import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX, CHARACTER_TAGLINE_MAX } from "@/lib/config";
 import { AiGenerateButton } from "./ai-generate-button";
 import { CoverImageField } from "./cover-image-field";
 import { IntroField } from "./intro-field";
-import { storedIntroduction } from "@/lib/intro-design";
 import { boxedInputClass, InfoTip, InputBox, RequiredMark } from "./field";
 import { MainImageField } from "./main-image-field";
 import { hasProblem, type EditorImageConfig, type TabProps } from "./types";
@@ -20,27 +21,40 @@ const QUOTE_RULE = [
   `${QUOTE_MIN}자보다 짧은 말과 {{user}}가 든 말은 건너뛰어요. ${QUOTE_MAX}자가 넘으면 앞 문장부터 ${QUOTE_MAX}자 안에 들어가는 만큼만 보여요.`,
 ].join("\n");
 
-/** 1. 프로필: 대표 이미지·썸네일 + 이름·한 줄 소개·작품 소개 카드 + 목록 카드 미리보기 */
+/** 1. 대표 이미지와 표지를 따로 편집한다. 목록 카드는 PublicPreview에서 실제 홈과 같은 폭으로 본다. */
 export function ProfileTab({
   draft,
+  selection,
   update,
   problems,
   imageConfig,
   characterId,
-}: TabProps & { imageConfig: EditorImageConfig; characterId?: string }) {
+}: TabProps & { imageConfig: EditorImageConfig; characterId?: string; selection: CoverSelection }) {
+  const [imagesOpen, setImagesOpen] = useState(!draft.images.length);
+  const imageProblem = hasProblem(problems, "image") || hasProblem(problems, "coverImage");
   return (
     <div className="flex flex-col gap-6">
-      <MainImageField draft={draft} update={update} problems={problems} imageConfig={imageConfig} characterId={characterId} />
-      <CoverImageField draft={draft} update={update} problems={problems} imageConfig={imageConfig} characterId={characterId} />
-
-      <div className="flex flex-col gap-5 rounded-2xl border border-border bg-card/60 p-4">
+      <div className="flex flex-col gap-3">
+        <CoverChoices draft={draft} selection={selection} />
+        <details className="group rounded-xl border border-border bg-card"
+          open={imagesOpen || imageProblem} onToggle={e => setImagesOpen(e.currentTarget.open)}>
+          <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold">
+            <ImagePlus className="size-4 shrink-0 text-primary" /> 이미지 업로드와 구도 조정
+            <ChevronDown className="ml-auto size-4 shrink-0 group-open:rotate-180" />
+          </summary>
+          <div className="grid gap-6 border-t p-3 sm:grid-cols-2 sm:p-4">
+            <MainImageField draft={draft} update={update} problems={problems} imageConfig={imageConfig} characterId={characterId} />
+            <CoverImageField draft={draft} update={update} problems={problems} imageConfig={imageConfig} characterId={characterId} />
+          </div>
+        </details>
+      </div>
+      <div className="flex flex-col gap-5 border-t pt-5">
         <div className="flex flex-col gap-2">
           <div className="flex flex-col gap-1">
             <label htmlFor="character-name" className="flex items-center gap-1 text-[15px] font-semibold">
-              이름
+              캐릭터 이름
               <RequiredMark />
             </label>
-            <p className="text-xs text-muted-foreground">특수문자, 이모지를 포함할 수 있어요</p>
           </div>
           <InputBox count={draft.name.length} max={CHARACTER_NAME_MAX} invalid={hasProblem(problems, "name")}>
             <input
@@ -61,7 +75,7 @@ export function ProfileTab({
               한 줄 소개 (선택)
             </label>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              목록·검색·공유 미리보기와 상세 이름 아래에 보여요. 비워 두면 목록에는 작품 소개 앞부분이 보여요.
+              상세에서 이름 아래에 보여요. 비워 두면 작품 소개 첫 문단을 사용해요.
             </p>
           </div>
           <InputBox count={draft.tagline.length} max={CHARACTER_TAGLINE_MAX} invalid={hasProblem(problems, "tagline")}>
@@ -70,7 +84,7 @@ export function ProfileTab({
               value={draft.tagline}
               maxLength={CHARACTER_TAGLINE_MAX}
               onChange={(e) => update({ tagline: e.target.value })}
-              placeholder="예) 계약 결혼 3년 차, 무심하던 남편이 갑자기 다정해졌다"
+              placeholder="예) 계약 결혼 3년 차, 남편이 달라졌다"
               aria-invalid={hasProblem(problems, "tagline") || undefined}
               className={boxedInputClass()}
             />
@@ -86,7 +100,7 @@ export function ProfileTab({
             <InfoTip>{"공개 화면에서 {{char}}는 작품 이름으로, {{user}}는 ‘당신’으로 보여요."}</InfoTip>
           </span>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            독자에게 공개되고 대화용 AI에는 전달되지 않아요. 따옴표로 묶은 대사는 상세와 홈 대사 카드에 보여요.
+            독자에게만 공개하며 대화용 AI에 전달하지 않아요. 따옴표 안의 말은 상세에서 대표 대사로 보일 수 있어요.
             <InfoTip label="대표 대사 고르는 규칙" className="-my-1 ml-0.5 align-middle">
               {QUOTE_RULE}
             </InfoTip>
@@ -108,35 +122,6 @@ export function ProfileTab({
             }}
           />
         </div>
-      </div>
-
-      <CardPreview draft={draft} />
-    </div>
-  );
-}
-
-/** 목록 카드 미리보기: 썸네일(없으면 대표 이미지)·이름·한 줄 소개(없으면 소개 앞부분)를 목록 카드와 같은 크기로 보여 준다 */
-function CardPreview({ draft }: { draft: TabProps["draft"] }) {
-  const image = characterCoverUrl(draft);
-  const name = draft.name.trim() || "캐릭터 이름";
-  const blurb = cardBlurb({ name, description: storedIntroduction(draft).description, tagline: draft.tagline }).trim();
-  return (
-    <div className="flex flex-col gap-2">
-      <span className="text-[15px] font-semibold">목록에서 이렇게 보여요</span>
-      <div className="flex items-start gap-4 rounded-2xl border border-border bg-card/60 p-4">
-        <div className="w-[148px] shrink-0">
-          <div className="aspect-[3/4] overflow-hidden rounded-xl border border-black/5 bg-muted shadow-sm">
-            {image && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={image} alt="" className="size-full object-cover" />
-            )}
-          </div>
-          <p className="mt-2.5 truncate font-serif text-sm font-bold">{name}</p>
-          <p className="mt-1 line-clamp-2 min-h-[2lh] text-xs leading-snug text-muted-foreground">{blurb || "한 줄 소개나 작품 소개가 여기에 보여요"}</p>
-        </div>
-        <p className="text-xs leading-relaxed text-muted-foreground">
-          휴대폰 목록에서는 두 줄까지만 보여요. 첫 줄에 인물의 관계나 시작 상황을 담아 보세요.
-        </p>
       </div>
     </div>
   );

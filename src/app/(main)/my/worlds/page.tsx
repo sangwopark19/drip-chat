@@ -1,3 +1,4 @@
+import { homeSerif } from "@/lib/fonts";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -16,12 +17,12 @@ export const metadata: Metadata = { title: "내 세계관" };
 /** 내 세계관: 여러 작품이 함께 쓰는 세계관 설정·로어북을 만들고 고친다. 세계관은 만든 제작자에게만 보인다 */
 export default function MyWorldsPage() {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+    <div className={`${homeSerif.variable} mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8`}>
       <div className="flex flex-col gap-2">
         <Link href="/my/characters" className="flex w-fit items-center gap-0.5 text-sm text-muted-foreground hover:text-foreground">
           <ChevronLeft className="size-4" /> 내 캐릭터
         </Link>
-        <h1 className="text-xl font-bold lg:text-2xl">내 세계관</h1>
+        <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">내 세계관</h1>
         <p className="text-sm leading-relaxed text-muted-foreground">
           세계관 설정과 로어북을 한 번 만들어 여러 작품에 연결해요. 세계관을 고치면 연결한 모든 작품에 반영돼요. 공개한 작품에 연결한
           세계관은 고친 내용이 심사를 통과한 뒤에 반영돼요.
@@ -48,7 +49,7 @@ async function MyWorlds() {
         {full ? (
           <span className="text-xs text-muted-foreground">세계관은 {WORLDS_MAX}개까지 만들 수 있어요</span>
         ) : (
-          <Button asChild className="bg-brand h-9 rounded-xl px-3.5 font-semibold text-white">
+          <Button asChild className="h-10 rounded-xl px-3.5 font-semibold">
             <Link href="/my/worlds/new">
               <Plus /> 세계관 만들기
             </Link>
@@ -57,7 +58,7 @@ async function MyWorlds() {
       </div>
 
       {worlds.length === 0 ? (
-        <div className={cn("flex flex-col items-center gap-3 rounded-3xl px-6 py-16 text-center", CARD)}>
+        <div className={cn("flex flex-col items-center gap-3 rounded-2xl px-6 py-16 text-center", CARD)}>
           <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
             <Globe className="size-6" />
           </span>

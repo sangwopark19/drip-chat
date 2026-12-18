@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { getRecentRooms } from "@/lib/queries/chats";
-import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { NAV_HEADING, NAV_ROW } from "./nav-items";
 
@@ -9,7 +9,7 @@ import { NAV_HEADING, NAV_ROW } from "./nav-items";
 export async function RecentChats() {
   const current = await getCurrentUser();
   if (!current) return null;
-  const rooms = await getRecentRooms(current.id, 12, { allowAdult: canSeeAdult(current), excludeAdult: !current.adultContentVisible });
+  const rooms = await getRecentRooms(current, 12);
   if (!rooms.length) return null;
   return (
     <div role="group" aria-label="최근 대화" className="flex flex-col gap-0.5">
@@ -17,9 +17,12 @@ export async function RecentChats() {
         최근 대화
       </p>
       {rooms.map((r) => (
-        <Link key={r.id} href={`/chat/${r.id}`} className={cn(NAV_ROW, "gap-2.5 text-[13px] text-foreground/75")}>
+        <Link data-track-mask key={r.id} href={`/chat/${r.id}`} className={cn(NAV_ROW, "gap-2.5 text-[13px] text-foreground/75")}>
           <AvatarImg src={r.characterImage} name={r.characterName} className="size-6 shrink-0" />
-          <span className="truncate">{r.title || r.characterName}</span>
+          <span className="min-w-0">
+            <span className="block truncate font-medium">{r.characterName}</span>
+            {r.title && r.title !== r.characterName && <span className="block truncate text-xs text-muted-foreground">{r.title}</span>}
+          </span>
         </Link>
       ))}
     </div>

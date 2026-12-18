@@ -63,8 +63,8 @@ export default function CreatorClubPage({ searchParams }: PageProps<"/creator-cl
   return (
     <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6")}>
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold tracking-tight lg:text-[26px]">제작자 클럽</h1>
-        <p className="text-xs leading-relaxed text-muted-foreground lg:text-sm">
+        <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">제작자 클럽</h1>
+        <p className="text-[13px] leading-relaxed text-muted-foreground lg:text-sm">
           캐릭터를 만들고 사랑받을수록 등급이 오르고, 대화 수익 배분율도 함께 올라가요.
         </p>
       </div>
@@ -81,6 +81,7 @@ async function ClubContent({ searchParams }: { searchParams: PageProps<"/creator
   return (
     <>
       <LinkTabs
+        className="[&>a]:min-h-11 [&>a]:px-1.5 sm:[&>a]:px-3 [&>a[aria-current]]:font-semibold [&>a[aria-current]]:text-primary"
         active={tab}
         tabs={[
           { value: "club", label: "제작자 클럽", href: "/creator-club" },
@@ -128,7 +129,7 @@ const CARD_HEAD = "flex items-center gap-1.5 text-[13px] font-medium text-muted-
 
 function LoginCard() {
   return (
-    <section aria-label="나의 등급" className={cn("flex flex-col gap-4 rounded-3xl p-5 lg:p-6", CARD)}>
+    <section aria-label="나의 등급" className={cn("flex flex-col gap-4 rounded-2xl p-5 lg:p-6", CARD)}>
       <p className={CARD_HEAD}>
         <Crown aria-hidden className="size-4 text-amber-400" />
         나의 등급
@@ -155,7 +156,7 @@ async function MyGradeCard({ userId, grade }: { userId: string; grade: string })
     : [];
 
   return (
-    <section aria-label="나의 등급" className={cn("flex flex-col gap-5 rounded-3xl p-5 lg:p-6", CARD)}>
+    <section aria-label="나의 등급" className={cn("flex flex-col gap-5 rounded-2xl p-5 lg:p-6", CARD)}>
       <div className="flex flex-col gap-1">
         <div className="flex items-center justify-between gap-3">
           <p className={CARD_HEAD}>
@@ -238,7 +239,7 @@ async function FoundingCard({ userId }: { userId: string }) {
   const closedBeta = info.cohort === CLOSED_BETA_COHORT;
   const bonus = hasFoundingRateBonus(info.status, info.cohort);
   return (
-    <section className={cn("flex flex-col gap-2 rounded-3xl p-4 sm:p-6", CARD)}>
+    <section className={cn("flex flex-col gap-2 rounded-2xl p-4 sm:p-6", CARD)}>
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="flex items-center gap-1.5 font-serif text-base font-bold tracking-tight lg:text-lg">
           <Gem aria-hidden className="size-4 text-sky-400" />
@@ -492,7 +493,7 @@ async function OfficialTab() {
       </p>
       <ul className="flex flex-col gap-4">
         {creators.map((c) => (
-          <li key={c.id} className={cn("flex flex-col gap-4 rounded-3xl p-4 sm:p-6", CARD)}>
+          <li key={c.id} className={cn("flex flex-col gap-4 rounded-2xl p-4 sm:p-6", CARD)}>
             <Link href={`/creator/${c.id}`} className="group flex min-w-0 items-center gap-3">
               <AvatarImg src={c.image} name={c.name} className="size-11" />
               <div className="flex min-w-0 flex-col gap-0.5">
@@ -508,7 +509,7 @@ async function OfficialTab() {
               </div>
             </Link>
             {c.characters.length > 0 && (
-              <div className="grid grid-cols-3 gap-x-3 gap-y-5 lg:gap-x-5">
+              <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3 lg:gap-x-4">
                 {c.characters.map((ch) => (
                   <CoverCard key={ch.id} c={ch} showCreator={false} />
                 ))}
@@ -543,10 +544,10 @@ function ClubSkeleton() {
     <>
       <Skeleton className="h-10 w-72" />
       <div className={GRID}>
-        <Skeleton className={cn("h-72 rounded-3xl", ASIDE)} />
+        <Skeleton className={cn("h-72 rounded-2xl", ASIDE)} />
         <div className={MAIN}>
-          <Skeleton className="h-36 rounded-3xl" />
-          <Skeleton className="h-80 rounded-3xl" />
+          <Skeleton className="h-36 rounded-2xl" />
+          <Skeleton className="h-80 rounded-2xl" />
         </div>
       </div>
     </>

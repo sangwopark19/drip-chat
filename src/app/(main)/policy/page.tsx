@@ -7,9 +7,9 @@ export const metadata: Metadata = { title: "운영 정책" };
 
 export default function PolicyIndexPage() {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-10">
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-10">
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold">운영 정책</h1>
+        <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">운영 정책</h1>
         <p className="text-sm text-muted-foreground">
           서비스를 이용할 때 알아 두어야 할 약관과 정책이에요.
         </p>

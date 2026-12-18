@@ -659,6 +659,8 @@ export function AssetTab({
                 ) : (
                   <button
                     type="button"
+                    id={`asset-emotion-${image.id}`}
+                    aria-describedby={invalid ? "character-issues" : undefined}
                     onClick={() => setEmotionIndex(index)}
                     className={cn(
                       "flex h-9 items-center justify-between gap-1 rounded-lg border px-2.5 text-xs font-medium transition-colors hover:bg-accent/50",

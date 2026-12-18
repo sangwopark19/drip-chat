@@ -1,8 +1,6 @@
 import type { ReactNode } from "react";
 import { CharacterCard, CharacterCardSkeleton } from "@/components/character/character-card";
-import { CARD } from "@/components/home/home-sections";
 import type { CharacterCardData } from "@/lib/queries/characters";
-import { cn } from "@/lib/utils";
 
 export function CharacterGrid({
   items,
@@ -20,7 +18,7 @@ export function CharacterGrid({
     return empty ?? <p className="py-20 text-center text-sm text-muted-foreground">조건에 맞는 캐릭터가 없어요.</p>;
   }
   return (
-    <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+    <div className="poster-grid">
       {items.map((c, i) => (
         <CharacterCard key={c.id} c={c} rank={ranked ? i + 1 : undefined} liked={liked} />
       ))}
@@ -41,7 +39,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className={cn("flex flex-col items-center gap-3 rounded-3xl px-6 py-14 text-center", CARD)}>
+    <div className="flex flex-col items-center gap-3 border-y px-4 py-12 text-center">
       {icon && <div className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">{icon}</div>}
       <div className="flex flex-col gap-1">
         <p className="font-semibold">{title}</p>
@@ -54,7 +52,7 @@ export function EmptyState({
 
 export function GridSkeleton({ count = 10 }: { count?: number }) {
   return (
-    <div className="grid grid-cols-2 gap-x-3 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+    <div className="poster-grid">
       {Array.from({ length: count }, (_, i) => (
         <CharacterCardSkeleton key={i} />
       ))}
@@ -66,9 +64,9 @@ export function RowSkeleton() {
   return (
     <div className="flex flex-col gap-3">
       <div className="h-6 w-40 animate-pulse rounded bg-muted" />
-      <div className="flex gap-3 overflow-hidden">
-        {Array.from({ length: 5 }, (_, i) => (
-          <div key={i} className="w-[42%] shrink-0 sm:w-[30%] md:w-[23%] lg:w-[18.5%]">
+      <div className="poster-shelf">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className="min-w-0">
             <CharacterCardSkeleton />
           </div>
         ))}

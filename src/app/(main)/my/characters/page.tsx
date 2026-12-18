@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { and, desc, eq, ne, sql } from "drizzle-orm";
-import { ChevronRight, FileClock, Globe, Plus, Star } from "lucide-react";
+import { ChevronRight, FileClock, Globe, ImagePlus, Plus, Star } from "lucide-react";
 import { CARD } from "@/components/home/home-sections";
 import { Section } from "@/components/me/section";
 import { DraftSnapshotList } from "@/components/my-characters/draft-snapshot-list";
@@ -26,21 +26,20 @@ export const metadata: Metadata = { title: "내 캐릭터" };
  */
 export default function MyCharactersPage({ searchParams }: PageProps<"/my/characters">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8")}>
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-bold lg:text-2xl">내 캐릭터</h1>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="outline" className="h-9 rounded-xl px-3.5 font-semibold">
-            <Link href="/my/worlds">
-              <Globe /> 내 세계관
-            </Link>
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8")}>
+      <div className="grid grid-cols-[1fr_auto] items-center gap-3 sm:grid-cols-[1fr_auto_auto]">
+        <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">내 캐릭터</h1>
+        <div className="col-span-2 row-start-2 flex items-center gap-2 sm:col-span-1 sm:col-start-2 sm:row-start-1">
+          <Button asChild variant="outline" className="h-10 flex-1 sm:flex-none">
+            <Link href="/my/worlds"><Globe /> 내 세계관</Link>
           </Button>
-          <Button asChild className="bg-brand h-9 rounded-xl px-3.5 font-semibold text-white">
-            <Link href="/character/new">
-              <Plus /> 캐릭터 만들기
-            </Link>
+          <Button asChild variant="outline" className="h-10 flex-1 sm:flex-none">
+            <Link href="/ai-image"><ImagePlus /> AI 이미지</Link>
           </Button>
         </div>
+        <Button asChild className="h-10">
+          <Link href="/character/new"><Plus /> 캐릭터 만들기</Link>
+        </Button>
       </div>
       <Suspense fallback={<MyCharactersSkeleton />}>
         <MyCharacters searchParams={searchParams} />
@@ -121,14 +120,14 @@ async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/cha
         // 작품을 고치다 수익을 보러 가는 길. 상점 지갑의 '보유 플로린 · 제작자 수익' 줄과 같은 모양이다.
         <Link
           href="/me/earnings"
-          className={cn("group flex w-fit max-w-full items-center gap-2 rounded-full py-2 pl-3.5 pr-2.5 text-[13px]", CARD)}
+          className={cn("group flex w-full items-center gap-2 rounded-xl px-4 py-3 text-sm", CARD)}
         >
           <Star aria-hidden className="size-4 shrink-0 fill-amber-400 text-amber-400" />
           <span className="truncate">
             보유 {STAR_NAME}
             <span className="ml-1.5 font-serif font-bold tabular-nums">{me.stars.toLocaleString()}</span>
           </span>
-          <span className="flex shrink-0 items-center gap-0.5 border-l border-border/70 pl-2 text-xs text-muted-foreground group-hover:text-foreground">
+          <span className="ml-auto flex shrink-0 items-center gap-0.5 pl-2 text-[13px] text-muted-foreground group-hover:text-foreground">
             제작자 수익 <ChevronRight aria-hidden className="size-4" />
           </span>
         </Link>

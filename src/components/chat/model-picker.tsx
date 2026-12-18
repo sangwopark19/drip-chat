@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, ChevronDown, Cpu, Infinity as InfinityIcon } from "lucide-react";
+import { useEffect, useId, useState } from "react";
+import { Check, ChevronDown, Infinity as InfinityIcon } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { FREE_DAILY_LIMIT, FREE_MEMORY_LIMIT, POINT_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
@@ -10,10 +10,10 @@ import type { ChatModelInfo, ChatPass } from "./types";
 const TIER_LABEL: Record<string, string> = { free: "무료", standard: "스탠다드", premium: "프리미엄" };
 
 const BADGE: Record<string, { label: string; className: string }> = {
-  new: { label: "NEW", className: "bg-sky-500/15 text-sky-300" },
-  hot: { label: "HOT", className: "bg-rose-500/15 text-rose-300" },
-  best: { label: "BEST", className: "bg-amber-500/15 text-amber-300" },
-  sale: { label: "할인", className: "bg-emerald-500/15 text-emerald-300" },
+  new: { label: "NEW", className: "bg-sky-500/15 text-sky-800 dark:text-sky-300" },
+  hot: { label: "HOT", className: "bg-rose-500/15 text-rose-800 dark:text-rose-300" },
+  best: { label: "BEST", className: "bg-amber-500/15 text-amber-800 dark:text-amber-300" },
+  sale: { label: "할인", className: "bg-emerald-500/15 text-emerald-800 dark:text-emerald-300" },
 };
 
 export function costLabel(cost: number) {
@@ -99,7 +99,7 @@ export function ModelList({ models, value, onChange, recommendedId, passes }: Li
                   {m.description && <p className="line-clamp-2 text-xs text-muted-foreground">{m.description}</p>}
                   {covered && <p className="mt-0.5 text-[11px] text-primary">무제한 이용권 적용 · 기본 차감 없음</p>}
                   {m.cost === 0 && (
-                    <p className="mt-0.5 text-[11px] text-emerald-400">
+                    <p className="mt-0.5 text-[11px] text-emerald-800 dark:text-emerald-300">
                       하루 {FREE_DAILY_LIMIT}회까지 무료 · 최근 대화 {FREE_MEMORY_LIMIT}개까지 기억
                     </p>
                   )}
@@ -111,7 +111,7 @@ export function ModelList({ models, value, onChange, recommendedId, passes }: Li
                   <span
                     className={cn(
                       "text-xs font-semibold",
-                      m.cost === 0 ? "text-emerald-400" : covered ? "text-muted-foreground line-through" : "text-primary",
+                      m.cost === 0 ? "text-emerald-800 dark:text-emerald-300" : covered ? "text-muted-foreground line-through" : "text-primary",
                     )}
                   >
                     {costLabel(m.cost)}
@@ -133,20 +133,22 @@ export function ModelPicker({
 }: ListProps & {
   disabled?: boolean;
 }) {
+  const pickerId = useId();
   const [open, setOpen] = useState(false);
   const selected = props.models.find((m) => m.id === props.value) ?? props.models[0];
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         disabled={disabled}
-        className="flex h-8 min-w-0 shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-2.5 text-xs font-semibold text-primary disabled:opacity-50"
+        className="flex min-h-8 min-w-0 items-center gap-1 rounded-md font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-primary disabled:opacity-60"
+        id={pickerId}
         aria-label="모델 선택"
+        aria-labelledby={`${pickerId}-value ${pickerId}`}
       >
-        <Cpu className="size-3.5 shrink-0" />
-        <span className="max-w-24 truncate sm:max-w-32">{selected?.name ?? "모델"}</span>
+        <span id={`${pickerId}-value`} className="truncate">{selected?.name ?? "모델"}</span>
         <ChevronDown className="size-3.5 shrink-0" />
       </PopoverTrigger>
-      <PopoverContent align="start" side="top" className="max-h-[60vh] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto p-2">
+      <PopoverContent align="start" side="top" className="max-h-[min(60dvh,var(--radix-popover-content-available-height))] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto p-2">
         <ModelList
           {...props}
           onChange={(id) => {

@@ -23,7 +23,7 @@ export function HeaderSearchField({ className }: { className?: string }) {
 }
 
 /** 검색어를 읽기 전(정적 껍데기)에 보이는 같은 모양의 빈 검색창 */
-export function SearchFieldForm({ className, initial = "", autoFocus }: { className?: string; initial?: string; autoFocus?: boolean }) {
+export function SearchFieldForm({ className, initial = "", autoFocus, mobile }: { className?: string; initial?: string; autoFocus?: boolean; mobile?: boolean }) {
   const [value, setValue] = useState(initial);
   const inputRef = useRef<HTMLInputElement>(null);
   return (
@@ -40,8 +40,8 @@ export function SearchFieldForm({ className, initial = "", autoFocus }: { classN
         enterKeyHint="search"
         autoComplete="off"
         aria-label="캐릭터·제작자 검색"
-        placeholder="캐릭터 이름, 태그, 제작자 검색"
-        className="h-10 w-full rounded-full border border-border/70 bg-card pl-10 pr-10 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.03)] outline-none transition placeholder:text-muted-foreground/80 hover:border-border focus:border-primary/50 focus:ring-2 focus:ring-primary/15 [&::-webkit-search-cancel-button]:appearance-none"
+        placeholder={mobile ? "캐릭터 이름, 소개, 태그, 제작자 닉네임" : "캐릭터 이름, 태그, 제작자 검색"}
+        className={cn("h-10 w-full rounded-full border border-transparent bg-muted pl-10 pr-10 text-sm outline-none transition placeholder:text-muted-foreground hover:border-border focus:border-primary/50 focus:ring-2 focus:ring-primary/15 [&::-webkit-search-cancel-button]:appearance-none", mobile && "h-12 text-base placeholder:text-[15px]")}
       />
       {value && (
         <button
@@ -51,7 +51,7 @@ export function SearchFieldForm({ className, initial = "", autoFocus }: { classN
             inputRef.current?.focus();
           }}
           aria-label="검색어 지우기"
-          className="absolute right-2 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition hover:bg-accent hover:text-foreground"
+          className="absolute right-1 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition hover:bg-accent hover:text-foreground"
         >
           <X aria-hidden className="size-4" />
         </button>

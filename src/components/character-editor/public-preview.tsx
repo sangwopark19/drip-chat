@@ -1,39 +1,46 @@
 "use client";
 
 import { useState } from "react";
-import { X } from "lucide-react";
+import { ArrowRight, X } from "lucide-react";
 import { CharacterIntro } from "@/components/character/character-intro";
 import { CastSection } from "@/components/character/cast-section";
 import { DetailsSection } from "@/components/character/details-section";
 import { ProfileGallery } from "@/components/character/profile-gallery";
 import { ScenarioPicker, ScenarioScene, StartChatProvider } from "@/components/character/start-chat-panel";
+import { PosterImage } from "@/components/character/poster-image";
 import { WorkLead } from "@/components/character/work-lead";
-import { CoverCardContent, Pairings } from "@/components/home/home-sections";
+import { pairingBadges } from "@/lib/pairing";
+import { Badge } from "@/components/ui/badge";
+import { CoverCardContent } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { CharacterDraft } from "@/lib/validation/character";
+import { CoverChoices, type CoverSelection } from "./cover-choices";
 import { publicPreviewData, type PreviewMeta } from "./public-preview-data";
 
-export default function PublicPreview({ draft, userName, meta, scenarioIndex, onClose }: {
+export default function PublicPreview({ draft, selection, userName, meta, category, scenarioIndex, onClose }: {
   draft: CharacterDraft;
+  selection: CoverSelection;
   userName: string;
   meta?: PreviewMeta;
+  category?: string;
   scenarioIndex: number;
   onClose: () => void;
 }) {
-  const [detail, setDetail] = useState(false);
+  const [view, setView] = useState(0);
   const { card, intro, galleryImages, visibleImages, quote, details, cast, scenes } = publicPreviewData(draft, userName, meta);
   const { name, description, tagline } = card;
+  const tag = (t: string) => <span key={t} className="inline-flex min-h-8 max-w-full items-center">#{t}</span>;
   return (
     <section aria-label="공개 미리보기" data-track-mask className="flex h-full min-h-0 flex-col overflow-hidden bg-background lg:rounded-2xl lg:border">
-      <div className="flex items-center gap-1 border-b px-3 py-2">
-        {["목록 카드", "작품 상세"].map((label, index) => (
+      <div className="flex items-center gap-3 border-b px-3 sm:gap-4 lg:gap-2">
+        {["목록과 상세", "작품 상세", "첫 장면"].map((label, index) => (
           <button
             type="button"
             key={label}
-            aria-pressed={detail === Boolean(index)}
-            onClick={() => setDetail(Boolean(index))}
-            className={cn("h-9 rounded-lg px-3 text-sm font-medium", detail === Boolean(index) ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent")}
+            aria-pressed={view === index}
+            onClick={() => setView(index)}
+            className={cn("h-12 border-b-2 text-sm font-semibold", view === index ? "border-primary text-primary" : "border-transparent text-muted-foreground hover:text-foreground")}
           >
             {label}
           </button>
@@ -43,46 +50,95 @@ export default function PublicPreview({ draft, userName, meta, scenarioIndex, on
         </Button>
       </div>
       <StartChatProvider key={scenes.map((s) => s.card.id).join(":") + scenarioIndex} initialIndex={scenarioIndex} roomIndexes={[]}>
-        {detail ? (
-          <div key="profile" className="flex min-w-0 flex-col gap-6 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-4 pb-12 [overflow-wrap:anywhere] [&>*]:shrink-0">
-            {galleryImages.length ? (
-              <ProfileGallery images={galleryImages} name={name} />
-            ) : (
-              <div className="grid aspect-[3/4] place-items-center rounded-2xl bg-muted text-sm text-muted-foreground">대표 이미지 미입력</div>
-            )}
-            <div className="flex flex-col gap-3">
-              <div className="flex flex-wrap items-center gap-2"><Pairings pairing={card.pairing} /></div>
-              <h2 className="font-serif text-[28px] font-bold leading-tight tracking-tight lg:text-[34px]">{name}</h2>
-              <WorkLead name={name} tagline={tagline} quote={quote} />
-              {card.tags.length > 0 && <div className="flex flex-wrap gap-1.5">
-                {card.tags.map((t) => <span key={t} className="rounded-full border border-border/80 px-2.5 py-1 text-xs text-muted-foreground">#{t}</span>)}
-              </div>}
-            </div>
+        {view === 2 ? (
+          <div key="scene" className="flex min-w-0 flex-col gap-5 overflow-y-auto overscroll-contain px-4 pt-3 pb-10 [overflow-wrap:anywhere] [&>*]:shrink-0">
             <ScenarioPicker cards={scenes.map((s) => s.card)} compact />
+            <ScenarioScene scenarios={scenes.map((s) => s.scene)} />
+          </div>
+        ) : view === 1 ? (
+          <div key="profile" className="flex min-w-0 flex-col gap-6 overflow-x-hidden overflow-y-auto overscroll-contain px-[19px] pt-[22px] pb-12 [overflow-wrap:anywhere] [&>*]:shrink-0">
+            {/* 넓은 기기에서도 편집기 옆 패널은 좁다. 실제 상세의 모바일 첫 단과 같은 구도로 보여 준다. */}
+            <div className="grid grid-cols-[min(40%,210px)_minmax(0,1fr)] gap-x-[18px]">
+              <div className="work-profile-artwork col-start-1 row-span-3 row-start-1 min-w-0 self-center">
+                <ProfileGallery images={galleryImages} name={name} />
+              </div>
+              <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 self-end">
+                <h2 className="min-w-0 break-words font-serif text-[25px] font-bold leading-tight tracking-tight">{name}</h2>
+                <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
+                  {pairingBadges(card.pairing).filter(label => label !== category).map(label => <span key={label}>{label}</span>)}
+                  {category && <span>{category}</span>}
+                  {card.isAdult ? <Badge variant="destructive">19</Badge> : <span>전체 이용가</span>}
+                  {card.isOfficial && <Badge variant="secondary">공식</Badge>}
+                  {card.isExclusive && <Badge className="bg-violet-600 text-white">아른 온리</Badge>}
+                </div>
+              </div>
+              <div className="col-start-2 flex min-h-10 min-w-0 items-center text-sm text-muted-foreground">
+                <span className="line-clamp-2">{card.creatorName}</span>
+              </div>
+              <WorkLead name={name} tagline={tagline} description={description} quote={quote} className="work-intro-text" />
+              <div className="col-span-full min-w-0">
+                {card.tags.length > 0 && <div className="mt-2 flex flex-wrap gap-x-3 text-sm text-muted-foreground">
+                  {card.tags.slice(0, 4).map(tag)}
+                  {card.tags.length > 4 && (
+                    <details className="group max-w-full open:basis-full">
+                      <summary className="inline-flex min-h-8 cursor-pointer items-center font-medium text-primary">
+                        <span className="group-open:hidden">태그 +{card.tags.length - 4}</span>
+                        <span className="hidden group-open:inline">태그 접기</span>
+                      </summary>
+                      <div className="flex flex-wrap gap-x-3">{card.tags.slice(4).map(tag)}</div>
+                    </details>
+                  )}
+                </div>}
+                <ScenarioPicker cards={scenes.map((s) => s.card)} />
+              </div>
+            </div>
             <ScenarioScene scenarios={scenes.map((s) => s.scene)} />
             <CharacterIntro name={name} description={description} content={intro} />
             <DetailsSection name={name} details={details} creatorComment="" />
             <CastSection cast={cast} images={visibleImages} compact />
           </div>
         ) : (
-          <div key="card" className="flex min-h-0 flex-col items-center gap-5 overflow-y-auto overscroll-contain p-6">
-            {/* 검색 화면의 CoverGrid 한 칸과 같은 폭. 여백과 2·3·4·6열 사이 간격을 제외한다. */}
-            <button
-              type="button"
-              aria-label="카드에서 작품 상세 보기"
-              className={cn(
-                "group flex shrink-0 flex-col text-left",
-                "w-[calc((100vw-2.75rem)/2)] sm:w-[calc((100vw-4.5rem)/3)] md:w-[calc((100vw-5.25rem)/4)]",
-                "lg:w-[calc((min(100vw-var(--sidebar-width),72rem)-9.25rem)/6)]",
-              )}
-              onClick={() => setDetail(true)}
-            >
-              <CoverCardContent c={card} />
-            </button>
-            <p className="text-center text-xs leading-relaxed text-muted-foreground">
-              {!card.imageUrl && <>대표 이미지 미입력<br /></>}
-              카드를 누르면 작품 상세와 첫 장면을 볼 수 있어요.
-            </p>
+          <div key="card" className="min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-5 pb-10">
+            <div className="mx-auto grid max-w-[452px] grid-cols-[46%_minmax(0,1fr)] items-start gap-3 lg:grid-cols-1 lg:gap-5">
+              <div className="min-w-0">
+                <h3 className="mb-3 text-sm font-bold lg:text-center">작품 목록</h3>
+                {/* 실제 홈의 열 너비·거터·간격을 쓴다. 한 행에서 카드 하나만 중앙에 보인다. */}
+                <div className="flex w-full justify-center overflow-clip py-1">
+                  <div className="w-screen shrink-0">
+                    <div className="catalog-width">
+                      <div className="poster-shelf justify-center">
+                        <button type="button" aria-label="카드에서 작품 상세 보기"
+                          className="group flex flex-col rounded-[var(--poster-radius)] text-left"
+                          onClick={() => setView(1)}>
+                          <CoverCardContent c={card} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                {!card.imageUrl && <p className="mt-2 text-xs text-muted-foreground">대표 이미지 미입력</p>}
+              </div>
+              <div className="min-w-0 lg:border-t lg:pt-4">
+                <h3 className="mb-3 text-sm font-bold">상세 첫 화면</h3>
+                <div className="lg:flex lg:items-start lg:gap-3">
+                  <div className="relative aspect-[3/4] w-full shrink-0 overflow-hidden rounded-[var(--poster-radius)] bg-muted lg:w-[35%]">
+                    <PosterImage src={card.imageUrl} />
+                  </div>
+                  <div className="mt-2 min-w-0 [overflow-wrap:anywhere] lg:mt-0">
+                    <p className="line-clamp-2 text-xs font-medium text-primary">{[...pairingBadges(card.pairing), card.creatorName].filter(Boolean).join(" · ")}</p>
+                    <h4 className="mt-1 font-serif text-xl font-bold tracking-tight">{name}</h4>
+                    <WorkLead name={name} tagline={tagline} description={description} quote={quote}
+                      className="mt-2 line-clamp-3 text-sm leading-relaxed lg:mt-2 lg:text-sm lg:leading-relaxed" />
+                    <button type="button" onClick={() => setView(1)} className="mt-1 inline-flex min-h-10 items-center gap-1 text-sm font-bold text-primary">
+                      상세 보기 <ArrowRight className="size-4" />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            {draft.images.length > 1 && <div className="mt-5 border-t pt-3 lg:hidden">
+              <CoverChoices draft={draft} selection={selection} compare />
+            </div>}
           </div>
         )}
       </StartChatProvider>

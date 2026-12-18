@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 /** guest: 로그인 전, open: 받을 수 있음, claimed: 받음, closed: 마감, upcoming: 아직 안 열림 */
 export type RewardState = "guest" | "open" | "claimed" | "closed" | "upcoming";
 
-const BOX = cn("flex scroll-mt-20 flex-col gap-4 rounded-3xl p-5 sm:p-6", CARD);
+const BOX = cn("flex scroll-mt-20 flex-col gap-4 rounded-2xl p-5 sm:p-6", CARD);
 const PRIMARY = "bg-brand h-11 rounded-xl font-semibold text-white";
 
 type Props = {

@@ -10,20 +10,20 @@ export async function HeaderAccount() {
   const current = await getCurrentUser();
   if (!current) {
     return (
-      <Button asChild size="sm" className="bg-brand h-9 rounded-full px-4 font-semibold text-white shadow-sm shadow-primary/20 hover:brightness-110">
+      <Button asChild size="sm" variant="ghost" className="h-10 px-1 font-semibold hover:text-primary">
         <Link href="/login">로그인</Link>
       </Button>
     );
   }
   return (
-    <div className="flex items-center gap-1.5 sm:gap-2">
+    <div className="flex min-w-0 items-center gap-1 sm:gap-2">
       <Link
         href="/store"
-        className="flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border/70 bg-card px-2.5 text-[13px] font-semibold tabular-nums text-foreground shadow-[0_1px_2px_rgb(0_0_0/0.03)] outline-none transition hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring sm:px-3"
+        className="flex h-9 min-w-0 items-center gap-1.5 whitespace-nowrap rounded-full px-1 text-sm font-semibold tabular-nums text-foreground hover:bg-accent outline-none transition hover:border-primary/40 focus-visible:ring-2 focus-visible:ring-ring sm:px-3"
         aria-label={`보유 ${POINT_NAME} ${current.points.toLocaleString()}, ${POINT_NAME} 충전`}
       >
-        <Coins aria-hidden className="size-4 text-primary" />
-        {current.points.toLocaleString()}
+        <Coins aria-hidden className="size-[16px] shrink-0 text-primary" />
+        <span className="max-w-[4.25rem] truncate @max-[19rem]/appbar:sr-only sm:max-w-none lg:@max-[58rem]/appbar:max-w-[4.25rem]">{current.points.toLocaleString()}</span>
       </Link>
       <UserMenu user={current} />
     </div>

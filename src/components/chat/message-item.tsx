@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState } from "react";
+import { memo, useId, useState } from "react";
 import {
   Camera,
   ChevronLeft,
@@ -35,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { CharacterImage, MessageAttachment } from "@/db/schema";
 import { ownImages } from "@/lib/cast-assets";
@@ -117,6 +118,7 @@ type Props = {
 
 /** 답변 아래 차감 내역: 본문 글자 수·토큰 수와 이번 답변으로 실제 차감된 드립 */
 function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
+  const badgeId = useId();
   const charged = receipt.base + receipt.output + receipt.thinking - receipt.refunded;
   const over = Math.max(0, receipt.outputTokens - receipt.baseTokens);
   const rows: { label: string; value: string }[] = [
@@ -131,14 +133,13 @@ function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
     ...(receipt.refunded > 0 ? [{ label: "끊긴 답변 환불", value: `−${receipt.refunded.toLocaleString()}${POINT_NAME}` }] : []),
   ];
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <span tabIndex={0} className="ml-1 shrink-0 rounded px-1 text-[11px] text-muted-foreground tabular-nums">
-          {receipt.chars.toLocaleString()}자 · {charged.toLocaleString()}
-          {POINT_NAME}
-        </span>
-      </TooltipTrigger>
-      <TooltipContent className="flex max-w-72 flex-col gap-1 text-xs">
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" id={badgeId} aria-label="이번 답변 차감 내역" aria-labelledby={`${badgeId}-value ${badgeId}`} className="ml-1 shrink-0 rounded px-1 text-[13px] text-muted-foreground tabular-nums">
+          <span id={`${badgeId}-value`}>{receipt.chars.toLocaleString()}자 · {charged.toLocaleString()}{POINT_NAME}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="flex max-w-72 flex-col gap-2 text-[13px]">
         <p className="font-semibold">이번 답변 차감</p>
         {rows.map((r, i) => (
           <p key={i} className="flex justify-between gap-4">
@@ -148,8 +149,8 @@ function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
         ))}
         {receipt.truncated && receipt.refunded === 0 && <p className="opacity-80">중간에 끊긴 답변이라 출력·생각 추가 차감은 받지 않았어요.</p>}
         {receipt.estimated && !receipt.truncated && <p className="opacity-80">멈춘 답변은 모델 사용량을 받지 못해 출력 토큰을 본문 글자 수로 추정했어요.</p>}
-      </TooltipContent>
-    </Tooltip>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -268,7 +269,7 @@ function MessageItemInner(props: Props) {
   );
 
   const assistantActions = !streaming && (
-    <div className="flex flex-wrap items-center gap-0.5">
+    <div className="flex flex-wrap items-center gap-0.5 [&_button]:min-h-9 [&_button]:min-w-9">
       {variants.length > 1 && (
         <div className="mr-1 flex items-center text-xs text-muted-foreground">
           <button
@@ -393,7 +394,7 @@ function MessageItemInner(props: Props) {
             {userBody && <MessageBody text={userBody} className={props.textSizeClass} />}
           </div>
         )}
-        <div className={cn("flex justify-end opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100", props.storyMode && "justify-start")}>
+        <div className={cn("flex justify-end opacity-100 transition [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100", props.storyMode && "justify-start")}>
           {!editing && !streaming && menu}
         </div>
       </div>
@@ -401,7 +402,7 @@ function MessageItemInner(props: Props) {
   }
 
   const typing = (
-    <span className="inline-flex gap-1 py-1">
+    <span role="status" aria-label="답변 생성 중" className="inline-flex gap-1 py-1 motion-reduce:[&>*]:animate-none">
       <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.3s]" />
       <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.15s]" />
       <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground" />
@@ -506,7 +507,7 @@ function MessageItemInner(props: Props) {
         {editing ? editor : parsed.body ? renderBody(cn("px-1", props.textSizeClass)) : typing}
         {!inlineSplit && sceneImage}
         {photoCard}
-        <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{!editing && assistantActions}</div>
+        <div className={cn("transition", !isLast && "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")}>{!editing && assistantActions}</div>
       </div>
     );
   }
@@ -524,7 +525,7 @@ function MessageItemInner(props: Props) {
         />
         {!inlineSplit && sceneImage}
         {photoCard}
-        <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{assistantActions}</div>
+        <div className={cn("transition", !isLast && "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")}>{assistantActions}</div>
       </div>
     );
   }
@@ -546,7 +547,7 @@ function MessageItemInner(props: Props) {
         )}
         {!inlineSplit && sceneImage}
         {photoCard}
-        <div className={cn("transition", !isLast && "sm:opacity-0 sm:group-hover:opacity-100")}>{!editing && assistantActions}</div>
+        <div className={cn("transition", !isLast && "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100")}>{!editing && assistantActions}</div>
       </div>
     </div>
   );

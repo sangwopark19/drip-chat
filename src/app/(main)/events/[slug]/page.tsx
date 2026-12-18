@@ -32,12 +32,12 @@ export async function generateMetadata({ params }: PageProps<"/events/[slug]">):
 
 export default function EventPage({ params }: PageProps<"/events/[slug]">) {
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+    <div className="mx-auto flex w-full max-w-xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8">
       <AdHomeRecovery />
       <Link href="/events" className="-my-3 flex w-fit items-center gap-0.5 px-1 py-3 text-xs text-muted-foreground hover:text-foreground">
         <ChevronLeft className="size-3.5" /> 이벤트
       </Link>
-      <Suspense fallback={<Skeleton className="aspect-[16/9] w-full rounded-3xl" />}>
+      <Suspense fallback={<Skeleton className="aspect-[16/9] w-full rounded-2xl" />}>
         <EventContent params={params} />
       </Suspense>
     </div>

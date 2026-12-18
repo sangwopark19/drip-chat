@@ -68,8 +68,6 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   system: Info,
 };
 
-/** 흰 카드 바탕 (홈 home-sections.tsx·마이페이지 me-sections.tsx CARD와 같은 값) */
-const CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]";
 
 /** 알림에 저장된 이동 경로는 같은 사이트의 절대 경로만 따른다. */
 function safeHref(href: string | null) {
@@ -153,7 +151,7 @@ export function NotificationCenter({
 
   if (visible.length === 0) {
     return (
-      <div className={cn("flex flex-col items-center gap-3 rounded-3xl px-6 py-16 text-center", CARD)}>
+      <div className="flex flex-col items-center gap-3 border-y px-6 py-16 text-center">
         <span className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">
           <Bell className="size-6" />
         </span>
@@ -167,18 +165,21 @@ export function NotificationCenter({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex min-h-9 items-center gap-1">
+      <div className="flex min-h-11 flex-wrap items-center gap-2">
         {editing ? (
           <>
-            <label className="flex cursor-pointer items-center gap-2 px-1 text-sm">
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 px-1 text-sm">
               <Checkbox
-                checked={selected.size > 0 && selected.size === visible.length}
+                checked={selected.size === visible.length || (selected.size > 0 && "indeterminate")}
                 onCheckedChange={(v) => setSelected(v === true ? new Set(visible.map((n) => n.id)) : new Set())}
-                aria-label="전체 선택"
+                aria-label={selected.size === visible.length ? "전체 선택 해제" : "전체 선택"}
               />
               {selected.size > 0 ? `${selected.size}개 선택` : "전체 선택"}
             </label>
-            <div className="ml-auto flex items-center gap-1">
+            {selected.size > 0 && (
+              <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(new Set())}>선택 해제</Button>
+            )}
+            <div className="ml-auto flex flex-wrap items-center gap-1">
               <ConfirmButton
                 label="선택 삭제"
                 disabled={pending || selected.size === 0}
@@ -227,10 +228,10 @@ export function NotificationCenter({
       <div className="flex flex-col gap-5">
         {splitByGroup(visible).map((g) => (
           <section key={g.key} aria-labelledby={`notification-group-${g.key}`} className="flex flex-col gap-2">
-            <h2 id={`notification-group-${g.key}`} className="px-1 font-serif text-[15px] font-semibold tracking-tight lg:text-base">
+            <h2 id={`notification-group-${g.key}`} className="px-1 text-base font-bold tracking-tight lg:text-lg">
               {g.label}
             </h2>
-            <ul className={cn("flex flex-col overflow-hidden rounded-3xl", CARD)}>
+            <ul className="flex flex-col border-y">
               {g.items.map((n) => {
                 const Icon = TYPE_ICONS[n.type] ?? TYPE_ICONS.system;
                 const read = isRead(n);
@@ -242,7 +243,7 @@ export function NotificationCenter({
                       onClick={() => open(n)}
                       aria-pressed={editing ? selected.has(n.id) : undefined}
                       className={cn(
-                        "flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/40 sm:px-5",
+                        "flex w-full items-start gap-3 px-1 py-4 text-left transition-colors hover:bg-muted/40 sm:px-5",
                         editing && selected.has(n.id) && "bg-primary/10",
                       )}
                     >
@@ -270,14 +271,14 @@ export function NotificationCenter({
                         <span className={cn("text-sm leading-snug", read ? "text-muted-foreground" : "font-semibold text-foreground")}>
                           {n.title}
                         </span>
-                        {n.body && <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground lg:text-[13px]">{n.body}</span>}
+                        {n.body && <span className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground lg:text-[13px]">{n.body}</span>}
                         {/* 모바일은 본문 아래, sm 이상은 오른쪽 위에 시각을 둔다 */}
-                        <span className="text-[11px] text-muted-foreground/80 sm:hidden" suppressHydrationWarning>
+                        <span className="text-[11px] text-muted-foreground sm:hidden" suppressHydrationWarning>
                           {time}
                         </span>
                       </span>
                       <span className="flex shrink-0 flex-col items-end gap-2 pt-1.5 sm:pt-0.5">
-                        <span className="hidden text-xs text-muted-foreground/80 sm:block" suppressHydrationWarning>
+                        <span className="hidden text-xs text-muted-foreground sm:block" suppressHydrationWarning>
                           {time}
                         </span>
                         {!read && !editing && <span aria-label="안 읽음" className="size-2 rounded-full bg-primary" />}

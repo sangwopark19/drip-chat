@@ -4,7 +4,7 @@ import { storedScenarios } from "@/app/(main)/character/stored-draft";
 import { cardBlurb } from "@/lib/character-intro";
 import { publicScene } from "@/lib/opening-scene";
 import { emptyCastMember, emptyDraft, emptyScenario } from "@/lib/validation/character";
-import { publicPreviewData } from "./public-preview-data";
+import { coverChoices, publicPreviewData } from "./public-preview-data";
 
 it("초안이 비었거나 새 시작 설정에 아무것도 쓰지 않아도 미리보기에서 각 자리를 확인한다", () => {
   const d = emptyDraft();
@@ -55,4 +55,27 @@ it("미리보기는 공개 카드와 상세의 규칙을 그대로 쓰고 잠긴
   assert.equal(fallback.card.imageUrl, d.images[0].url);
   assert.equal(cardBlurb(fallback.card), d.description);
   assert.equal(fallback.quote, "어디에서 만날까?");
+});
+
+it("표지 선택은 대표와 공개된 각 그림만 한 번씩 허용하고 잠금·숨긴 배역의 중복 URL을 거른다", () => {
+  const draft = emptyDraft();
+  draft.images = ["face", "scene", "scene", "secret", "secret", "cast", "cast"].map((name, index) => ({
+    id: String(index), code: String(index), url: "/files/" + name + ".png", emotion: name, hidden: index === 3,
+  }));
+  draft.cast = [{ ...emptyCastMember(), id: "a", name: "비공개", imageId: "5", hideOnProfile: true }];
+  const before = structuredClone(draft);
+  assert.deepEqual(coverChoices(draft).map(i => i.id), ["0", "1"]);
+  assert.deepEqual(draft, before);
+});
+
+it("별도 업로드한 썸네일과 대표 이미지를 구분하고 표지를 바꿔도 에셋 순서와 얼굴은 유지한다", () => {
+  const draft = emptyDraft();
+  draft.coverImage = "/files/poster.webp";
+  draft.images = ["face", "scene"].map(id => ({ id, url: "/files/" + id + ".webp", code: id, emotion: id }));
+  const images = structuredClone(draft.images);
+  assert.deepEqual(coverChoices(draft).map(i => i.url), [draft.coverImage, ...images.map(i => i.url)]);
+  draft.coverImage = images[1].url;
+  assert.equal(publicPreviewData(draft, "서진").galleryImages[0].url, images[1].url);
+  assert.deepEqual(coverChoices(draft).map(i => i.url), images.map(i => i.url));
+  assert.deepEqual(draft.images, images);
 });

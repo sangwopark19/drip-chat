@@ -57,14 +57,14 @@ export function MainImageField({
   }
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-col gap-1">
         <span className="flex items-center gap-1 text-[15px] font-semibold">
           대표 이미지
           <RequiredMark />
         </span>
         <p className="text-xs leading-relaxed text-muted-foreground">
-          캐릭터를 대표하는 이미지예요. 대화방 얼굴로 쓰이고, 썸네일을 따로 넣지 않으면 목록에도 보여요 (세로 3:4 비율 권장)
+          대화방에서 보이는 얼굴이에요. 썸네일이 없으면 표지로도 쓰여요.
         </p>
       </div>
       <div className="flex items-start gap-4">
@@ -87,8 +87,8 @@ export function MainImageField({
           )}
         </div>
         <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <div className="grid grid-cols-2 gap-2">
-            <Button type="button" variant="outline" disabled={uploading} onClick={() => setDialog("source")} className="h-9">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2">
+            <Button type="button" id="character-main-image" aria-describedby={invalid ? "character-issues" : undefined} variant="outline" disabled={uploading} onClick={() => setDialog("source")} className="h-10 px-2">
               <Upload /> 업로드
             </Button>
             <Button
@@ -96,17 +96,17 @@ export function MainImageField({
               variant="secondary"
               disabled={uploading}
               onClick={() => setDialog("ai")}
-              className="h-9 text-primary"
+              className="h-10 px-2 text-primary"
             >
               <Sparkles /> AI 생성
             </Button>
           </div>
           {!uploading && <CropButton target="main" draft={draft} update={update} />}
-          <ul className="flex flex-col gap-0.5 text-[11px] leading-relaxed text-muted-foreground">
-            <li>· PNG, JPG, Webp 이미지 파일만 올릴 수 있어요</li>
-            <li>· 세로 3:4 비율을 권장하며, 용량은 5MB 이하만 가능해요</li>
+          <ul className="flex flex-col gap-0.5 text-xs leading-relaxed text-muted-foreground">
+            <li>PNG · JPG · WebP</li>
+            <li>세로 3:4 권장 · 5MB 이하</li>
             <li>
-              · 부적절한 이미지는 제한될 수 있으며, 자세한 내용은{" "}
+              이미지 제한은{" "}
               <Link href="/policy/character-creation" target="_blank" className="underline underline-offset-2 hover:text-foreground">
                 제작 정책
               </Link>

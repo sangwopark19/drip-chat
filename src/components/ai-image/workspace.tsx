@@ -435,12 +435,12 @@ export function AiImageWorkspace({
         ))}
       </nav>
 
-      <div className="flex min-h-0 flex-1 gap-8 lg:px-8 lg:py-7 lg:pl-12">
+      <div className="mx-auto flex min-h-0 w-full max-w-[79rem] flex-1 gap-8 lg:px-8 lg:py-7">
         <main ref={mainRef} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-8 lg:px-0 lg:pb-0">
-          <div className="flex max-w-[820px] flex-col gap-7">
+          <div className="mx-auto flex max-w-[820px] flex-col gap-7">
             {config.mock && (
-              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200">
-                모의 모드예요. VENICE_API_KEY가 없어 실제 그림 대신 예시 그림이 만들어지고, {POINT_NAME}은 그대로 차감돼요.
+              <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+                모의 모드에서는 예시 그림을 만들어요. {POINT_NAME}은 그대로 차감돼요.
               </p>
             )}
             {short && wallet && <PaidOnlyNotice paid={wallet.paid} bonus={wallet.bonus} required={total} newTab={inEditor} />}
@@ -511,12 +511,13 @@ export function AiImageWorkspace({
           </div>
         </main>
 
-        <aside aria-label="작업대" className="hidden w-[400px] shrink-0 flex-col gap-4 rounded-3xl border border-border bg-card p-5 lg:flex">
+        <aside aria-label="작업대" className="hidden w-[400px] shrink-0 flex-col gap-4 rounded-2xl border border-border bg-card p-5 lg:flex">
           <div className="flex items-center justify-between">
             <span className="text-base font-bold">작업대</span>
             <span className="text-xs text-muted-foreground">{status}</span>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">{results}</div>
+          <p className="text-[13px] text-muted-foreground">이미지 생성에는 충전한 {POINT_NAME}만 쓸 수 있어요.</p>
           <dl className="flex flex-col gap-2 text-sm">
             <SummaryRow label="설정" value={settings} />
             <SummaryRow
@@ -548,7 +549,7 @@ export function AiImageWorkspace({
             type="button"
             onClick={() => void generate()}
             disabled={generating !== null}
-            className="bg-brand h-14 rounded-2xl text-[17px] font-bold text-white hover:brightness-110"
+            className="h-12 rounded-xl text-base font-bold"
           >
             {generating && <Loader2 className="animate-spin" />}
             {generateLabel}
@@ -557,20 +558,20 @@ export function AiImageWorkspace({
       </div>
 
       <footer className="flex shrink-0 items-center gap-3 border-t border-border bg-card px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 lg:hidden">
-        <div className="flex min-w-0 flex-col">
-          <span className="truncate text-xs text-muted-foreground">
-            {IMAGE_RATIO_LABELS[form.aspectRatio]} · {form.count}장 · 충전 {wallet ? wallet.paid.toLocaleString() : "-"}
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="text-xs text-muted-foreground">
+            <span className="hidden sm:inline">{IMAGE_RATIO_LABELS[form.aspectRatio]} · </span>
+            충전 잔액 {wallet ? wallet.paid.toLocaleString() : "-"}{short && " · 부족"}
           </span>
           <span className={cn("text-base font-bold tabular-nums", short && "text-destructive")}>
-            {total.toLocaleString()}
-            {POINT_NAME}
+            이번 비용 {total.toLocaleString()}{POINT_NAME}
           </span>
         </div>
         <Button
           type="button"
           onClick={() => void generate()}
           disabled={generating !== null}
-          className="bg-brand h-[52px] flex-1 rounded-2xl text-base font-bold text-white hover:brightness-110"
+          className="h-[52px] min-w-24 flex-1 rounded-xl px-2 text-[15px] font-bold"
         >
           {generating && <Loader2 className="animate-spin" />}
           {generateLabel}

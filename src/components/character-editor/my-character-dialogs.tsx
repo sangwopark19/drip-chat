@@ -51,7 +51,7 @@ function CharacterRow({
         selected ? "border-primary bg-primary/10" : "border-border/70 hover:bg-accent/50",
       )}
     >
-      <span className="size-11 shrink-0 overflow-hidden rounded-lg bg-muted">
+      <span className="aspect-[3/4] w-12 shrink-0 overflow-hidden rounded-lg bg-muted">
         {c.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={c.imageUrl} alt="" className="size-full object-cover" />
@@ -148,7 +148,7 @@ export function LoadCharacterDialog({
               type="button"
               disabled={!selected || pending}
               onClick={() => setConfirm(true)}
-              className="bg-brand h-11 w-full font-semibold text-white hover:brightness-110"
+              className="h-11 w-full font-semibold"
             >
               {pending && <Loader2 className="animate-spin" />}
               선택 완료
@@ -159,7 +159,7 @@ export function LoadCharacterDialog({
           open={confirm}
           onOpenChange={setConfirm}
           title="불러오기"
-          description={<span className="whitespace-pre-line">{"현재 제작하고 있는 캐릭터 내용은\n임시 저장하지 않으면 사라져요"}</span>}
+          description={<span className="whitespace-pre-line">선택한 작품의 내용으로 바꿔요. 임시 저장하지 않은 변경은 사라져요.</span>}
           confirmLabel="불러오기"
           onConfirm={load}
         />

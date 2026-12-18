@@ -1,5 +1,4 @@
 import { ChevronDown, Infinity as InfinityIcon } from "lucide-react";
-import { CARD } from "@/components/home/home-sections";
 import { ModelCostTable } from "@/components/points/model-cost-table";
 import type { PublicModel } from "@/lib/ai/models";
 import { autoImageCost } from "@/lib/chat/pricing";
@@ -24,7 +23,6 @@ import {
   USER_NOTE_MAX,
 } from "@/lib/config";
 import { PASS_KIND_INFO } from "@/lib/passes";
-import { cn } from "@/lib/utils";
 
 type Row = { name: string; hint?: string; cost: string };
 
@@ -90,13 +88,10 @@ export function CostGuide({
 
   // 상품을 먼저 보이도록 접어 두고, 제목 줄을 누르면 펼친다(결제 유의사항과 같은 방식). 안의 문장은 그대로다.
   return (
-    <details className={cn("group scroll-mt-20 rounded-3xl", CARD)}>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-3 rounded-3xl p-4 sm:p-6 [&::-webkit-details-marker]:hidden">
-        <span className="flex min-w-0 flex-col gap-1">
-          <span className="font-serif text-base font-bold tracking-tight lg:text-lg">차감 안내</span>
-          <span className="text-[13px] text-muted-foreground">모델별 메시지당 {p}과 옵션 추가 차감</span>
-        </span>
-        <ChevronDown aria-hidden className="size-5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+    <details className="group min-w-0 scroll-mt-20 open:col-span-full">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm font-semibold text-primary [&::-webkit-details-marker]:hidden">
+        모델별 단가와 차감 안내
+        <ChevronDown aria-hidden className="size-4 shrink-0 transition-transform group-open:rotate-180" />
       </summary>
       <div className="flex flex-col gap-5 border-t border-border/60 px-4 pb-5 pt-4 sm:px-6 sm:pb-6">
         <p className="text-[13px] leading-relaxed text-muted-foreground">

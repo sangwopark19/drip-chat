@@ -10,12 +10,10 @@ import { UnblockButton } from "@/components/creator/unblock-button";
 import { CARD } from "@/components/home/home-sections";
 import { PostCard } from "@/components/posts/post-card";
 import { PostComposer } from "@/components/posts/post-composer";
-import { CoverGrid } from "@/components/discover/tab-board";
 import { Skeleton } from "@/components/ui/skeleton";
 import { homeSerif } from "@/lib/fonts";
 import { listCharacters } from "@/lib/queries/characters";
 import { countCreatorPosts, getCreatorProfile, listCreatorPosts } from "@/lib/queries/creator";
-import { withOpeningLines } from "@/lib/queries/home";
 import { getCurrentUser } from "@/lib/session";
 import { isAdultContentVisible } from "@/lib/settings";
 import { cn } from "@/lib/utils";
@@ -29,7 +27,7 @@ export const metadata: Metadata = { title: "제작자" };
  */
 export default function CreatorPage({ params, searchParams }: PageProps<"/creator/[id]">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-7 px-4 py-6 sm:px-6 sm:py-8 lg:gap-9")}>
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-7 py-6 sm:py-8 lg:gap-9")}>
       <Suspense fallback={<CreatorSkeleton />}>
         <Creator params={params} searchParams={searchParams} />
       </Suspense>
@@ -73,9 +71,8 @@ async function Creator({
     tab === "characters" ? listCharacters({ viewer, creatorId: id, sort: "popular", limit: 60 }) : Promise.resolve([]),
     tab === "posts" && !relation.blockedMe ? listCreatorPosts(id, viewer) : Promise.resolve([]),
   ]);
-  // 대표작은 대화 수 1위 (listCharacters popular = 대화 수 순). 대사 한 줄은 소개 글이나 첫 대사에서 고른다.
-  const [featured] = characters.length ? await withOpeningLines(characters.slice(0, 1)) : [];
-  const others = characters.slice(1);
+  // 기존 인기순 1위를 유지하고 다른 공개작과 같은 행에서 비교한다.
+  const [featured, ...others] = characters;
 
   return (
     <>
@@ -94,8 +91,7 @@ async function Creator({
             <p className={cn("rounded-3xl p-10 text-center text-sm text-muted-foreground", CARD)}>아직 공개된 캐릭터가 없어요.</p>
           ) : (
             <div className="flex flex-col gap-8 pt-2 lg:gap-10">
-              <FeaturedWork c={featured} />
-              {others.length > 0 && <CoverGrid items={others} showCreator={false} />}
+              <FeaturedWork c={featured} others={others} />
             </div>
           )
         ) : relation.blockedMe ? (

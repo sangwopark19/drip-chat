@@ -1,4 +1,3 @@
-import { CARD } from "@/components/home/home-sections";
 import { paidPointValidity } from "@/components/legal/policies/paid-validity";
 import { listEnabledModels } from "@/lib/ai/models";
 import { sceneEditModels } from "@/lib/chat/scene-image";
@@ -12,7 +11,6 @@ import { TOSS_CHARGE_LIMIT } from "@/lib/toss-review";
 import { getCurrentUser } from "@/lib/session";
 import { kstDay } from "@/lib/points";
 import { getSetting } from "@/lib/settings";
-import { cn } from "@/lib/utils";
 import { AutoRechargeForm } from "./auto-recharge-form";
 import { ChargeGiftBanner } from "./charge-gift";
 import { CostGuide } from "./cost-guide";
@@ -41,22 +39,32 @@ export async function ChargeTab({ userId }: { userId: string }) {
   const best = products.reduce((a, b) => (b.bonus / b.amount > a.bonus / a.amount ? b : a));
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3">
       <ProviderBanner provider={provider} test={firstPayTestMode()} />
       {provider === "toss" && <p className="text-xs text-muted-foreground">하루 충전 한도는 한국 시간 기준 5만 원 미만이에요. 자동 충전은 지원하지 않아요.</p>}
       {gift && <ChargeGiftBanner gift={gift} />}
 
+      <div className="grid grid-cols-[auto_auto] items-start justify-between gap-x-2 border-y">
+        <CostGuide models={models} imagePrices={imagePrices} sceneEditCost={editModels.length ? editCost : null} />
+        {provider !== "toss" && (
+          <a href="#auto-recharge" className="inline-flex min-h-11 flex-wrap items-center justify-end gap-1 text-sm font-medium hover:text-primary">
+            자동 충전
+            <span className="text-primary">{autoRecharge?.enabled ? "사용 중" : "꺼짐"} ↓</span>
+          </a>
+        )}
+      </div>
+
       {/* 상품은 한 줄에 하나: 왼쪽에 받는 크라운 총량(충전 + 보너스), 오른쪽에 결제 금액 버튼. 누르면 결제 확인 창이 뜬다. */}
       <section aria-labelledby="charge-title" className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
-          <h2 id="charge-title" className="font-serif text-lg font-bold tracking-tight lg:text-xl">
-            {POINT_NAME} 충전
+          <h2 id="charge-title" className="text-lg font-bold tracking-tight lg:text-xl">
+            {POINT_NAME} 단건 충전
           </h2>
           <p className="text-[13px] leading-relaxed text-muted-foreground">
             1{POINT_NAME}은 약 1원이에요. 충전한 {POINT_NAME}은 {validity.long} 쓸 수 있고(요청하면 연장), 충전 보너스는 유효기간이 없어요.
           </p>
         </div>
-        <ul className="flex flex-col gap-2.5">
+        <ul className="flex flex-col divide-y border-y">
           {products.map((p) => {
             // 충전 2배 쿠폰을 등록했으면 상품 보너스 대신 선물을 보여 준다(lib/coupon-gifts.ts).
             const present = gift ? chargeGiftAmount(gift, p.amount) : 0;
@@ -65,18 +73,14 @@ export async function ChargeTab({ userId }: { userId: string }) {
             return (
               <li
                 key={p.id}
-                className={cn(
-                  "flex items-center gap-3 rounded-2xl px-4 py-3.5 transition-shadow hover:shadow-md lg:px-5",
-                  CARD,
-                  isBest && "border-primary/40 ring-1 ring-primary/15",
-                )}
+                className="flex items-center gap-3 py-3 tabular-nums"
               >
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   {isBest && (
-                    <span className="bg-brand mb-1 self-start rounded px-1.5 py-0.5 text-[10px] font-bold leading-none text-white">최고 혜택</span>
+                    <span className="bg-brand mb-1 self-start rounded px-1.5 py-0.5 text-xs font-bold leading-none text-white">최고 혜택</span>
                   )}
-                  <p className="flex items-baseline gap-0.5">
-                    <span className="font-serif text-xl font-bold tracking-tight tabular-nums lg:text-[22px]">
+                  <p className="flex flex-wrap items-baseline gap-0.5">
+                    <span className="text-xl font-bold tracking-tight tabular-nums lg:text-[22px]">
                       {(p.amount + (gift ? present : p.bonus)).toLocaleString()}
                     </span>
                     <span className="text-sm font-medium">{POINT_NAME}</span>
@@ -153,8 +157,6 @@ export async function ChargeTab({ userId }: { userId: string }) {
           />
         </StoreSection>
       )}
-
-      <CostGuide models={models} imagePrices={imagePrices} sceneEditCost={editModels.length ? editCost : null} />
     </div>
   );
 }

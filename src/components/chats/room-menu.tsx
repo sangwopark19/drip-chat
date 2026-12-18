@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { Loader2, MoreVertical, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { roomReadings } from "@/components/chat/room-reading";
 import { deleteRoom } from "@/app/(main)/chats/actions";
 import {
   AlertDialog,
@@ -31,6 +32,7 @@ export function RoomMenu({ roomId, characterName, className }: { roomId: string;
     startTransition(async () => {
       const result = await deleteRoom(roomId);
       if (!result.ok) return void toast.error(result.error);
+      roomReadings.forget(roomId);
       toast.success("대화방을 삭제했어요");
     });
   }

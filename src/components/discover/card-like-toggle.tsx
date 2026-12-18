@@ -10,10 +10,12 @@ import { cn } from "@/lib/utils";
 /** 카드 위 좋아요(관심 캐릭터) 토글. 카드 링크와 겹치지 않도록 링크 바깥에 둔다 */
 export function CardLikeToggle({
   characterId,
+  name,
   initialLiked,
   className,
 }: {
   characterId: string;
+  name?: string;
   initialLiked: boolean;
   className?: string;
 }) {
@@ -43,13 +45,13 @@ export function CardLikeToggle({
       onClick={onClick}
       disabled={pending}
       aria-pressed={liked}
-      aria-label={liked ? "관심 캐릭터에서 빼기" : "관심 캐릭터에 담기"}
+      aria-label={`${name ?? ""} ${liked ? "관심 캐릭터에서 빼기" : "관심 캐릭터에 담기"}`.trim()}
       className={cn(
-        "flex size-8 items-center justify-center rounded-full bg-black/45 text-white backdrop-blur transition hover:bg-black/60 disabled:opacity-70",
+        "flex size-10 items-center justify-center rounded-full bg-black/65 text-white backdrop-blur transition hover:bg-black/60 disabled:opacity-70",
         className,
       )}
     >
-      <Heart className={cn("size-4", liked && "fill-primary text-primary")} />
+      <Heart className={cn("size-4", liked && "fill-rose-300 text-rose-300")} />
     </button>
   );
 }

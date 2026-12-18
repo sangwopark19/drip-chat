@@ -37,7 +37,8 @@ export function publicRoles(cast: CastMember[], name: string, visible: { id: str
 /** 시작 설정 카드의 요약: 날짜·장소와 첫 상황(없으면 첫 대사) 앞부분. 화면과 같은 규칙으로 이름 자리를 채우고 마크다운·태그를 걷어 낸다 */
 export function scenarioCard(s: StartingScenario, index: number, names: { user: string; char: string }, cast: SpeakerRoster) {
   const plain = (text: string) => chatPlainText(text, { names, cast, characterName: names.char }).replace(/\s+/g, " ").trim();
-  const preview = (plain(s.situation) || plain(s.firstMessage)).slice(0, 160);
+  const source = plain(s.situation) || plain(s.firstMessage);
+  const preview = source.length > 240 ? source.slice(0, 239).trimEnd() + "…" : source;
   return {
     id: s.id,
     title: fillPlaceholders(s.title.trim(), names) || `시작 상황 ${index + 1}`,

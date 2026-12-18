@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "관심 캐릭터" };
 /** 관심 캐릭터. 탐색 탭과 같은 표지 격자에, 표지마다 좋아요 토글을 띄워 바로 빼거나 다시 담는다 */
 export default function LikesPage() {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6 lg:gap-8 lg:py-8")}>
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 py-6 lg:gap-8 lg:py-8")}>
       <TabHeader title="관심 캐릭터" description="좋아요를 누른 캐릭터를 모아 봤어요. 하트를 누르면 바로 빼거나 다시 담을 수 있어요." />
       <Suspense fallback={<CoverGridSkeleton />}>
         <LikedList />

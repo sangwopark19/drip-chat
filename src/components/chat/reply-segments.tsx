@@ -5,7 +5,7 @@ import { AvatarImg } from "@/components/common/avatar-img";
 import { stripSpeakerMarkers, type SpeakerRoster } from "@/lib/cast-format";
 import type { BodyImages } from "@/lib/chat-markdown";
 import { bubbleInlines, groupSegments, inlineText, segmentReply, type ChatSegment, type DialogueSegment } from "@/lib/chat-segments";
-import { splitStatusLines } from "@/lib/chat-status-line";
+import { splitStatusLines, statusLineParts } from "@/lib/chat-status-line";
 import { cn } from "@/lib/utils";
 import { ImageViewer } from "./image-viewer";
 import { Blocks, Inlines, MessageBody } from "./message-body";
@@ -24,19 +24,22 @@ const NO_RATINGS: Record<string, ImageRating> = {};
 const noop = () => {};
 
 /** 누르면 이미지를 크게 보여 주는 얼굴. 이미지가 없으면 이름 첫 글자 원. */
-export function Face({ url, name, caption, className }: { url?: string; name: string; caption?: string; className?: string }) {
+export function Face({ url, name, caption, className, children }: { url?: string; name: string; caption?: string; className?: string; children?: ReactNode }) {
   const [open, setOpen] = useState(false);
-  if (!url) return <AvatarImg name={name} className={className} />;
+  const faceId = useId();
+  if (!url) return children ?? <AvatarImg name={name} className={className} />;
   return (
     <>
       <button
         type="button"
         onClick={() => setOpen(true)}
         // 분석 수집은 대화 화면에서 aria-label만 라벨로 쓴다. 캐릭터 이름이 수집되지 않게 고정 문구로 둔다.
+        id={faceId}
         aria-label="캐릭터 이미지 크게 보기"
+        aria-labelledby={children ? `${faceId}-name ${faceId}` : undefined}
         className="shrink-0 self-start rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <AvatarImg src={url} name={name} className={className} />
+        {children ? <span id={`${faceId}-name`}>{children}</span> : <AvatarImg src={url} name={name} className={className} />}
       </button>
       {open && (
         <ImageViewer
@@ -83,7 +86,7 @@ function statusOnlyLine(line: DialogueSegment): string[][] | null {
 }
 
 /**
- * 채팅 모드 답변: 지문은 말풍선 밖 흐린 기울임 글, 대사는 얼굴·이름이 붙은 말풍선(같은 화자가 이어지면 한 묶음),
+ * 채팅 모드 답변. 같은 화자의 연속 대사는 한 묶음으로, 지문은 전체 폭에,
  * 표·코드·인용·제목·목록·이미지는 마크다운 그대로 읽는 순서대로 그린다. 조각은 segmentReply가 만든다.
  * 지문 사이의 상태 줄은 지문과 구분되는 작은 칸(StatusStrip)으로 그린다.
  */
@@ -92,7 +95,7 @@ export function ReplySegments({
   character,
   resolveSpeaker,
   textClassName,
-  bubbleClassName = "bg-card px-4 py-2.5 ring-1 ring-border",
+  bubbleClassName,
   nameClassName = "text-sm font-semibold",
   source = "assistant",
   avatarClassName = "mt-0.5 size-9",
@@ -113,6 +116,8 @@ export function ReplySegments({
   slot?: ReactNode;
 }) {
   const id = useId();
+  // 별도 말풍선을 지정한 소형 미리보기 이외에는 지문과 대사를 같은 본문 폭에서 읽는다.
+  const reading = !bubbleClassName;
   const who = (speaker?: string) => (speaker && resolveSpeaker?.(speaker)) || null;
   // 같은 인물이 이어서 말하면 얼굴·이름을 한 번만 보여 준다 (별명으로 불러도 같은 인물이면 한 묶음).
   const runs = groupSegments(segments, (speaker) => {
@@ -122,7 +127,7 @@ export function ReplySegments({
     return "speaker:" + (other?.name ?? character.name);
   });
   return (
-    <div className="flex flex-col gap-2.5 break-words">
+    <div className={cn("flex min-w-0 flex-col break-words", reading && source !== "opening" ? "gap-3.5" : "gap-2.5")}>
       {runs.map((run, i) => {
         switch (run.type) {
           case "narration":
@@ -132,7 +137,7 @@ export function ReplySegments({
                   piece.type === "status" ? (
                     <StatusStrip key={j} lines={piece.lines} className="px-1" />
                   ) : (
-                    <p key={j} className={cn("whitespace-pre-wrap px-1 italic text-muted-foreground", textClassName)}>
+                    <p key={j} data-prose="narration" className={cn("whitespace-pre-wrap", reading ? "[&_span]:not-italic [&_span]:text-inherit" : "px-1 italic text-muted-foreground", textClassName)}>
                       <Inlines nodes={piece.children} />
                     </p>
                   ),
@@ -140,6 +145,19 @@ export function ReplySegments({
               </Fragment>
             );
           case "block":
+            if (reading && source === "opening" && run.block.type === "code") {
+              const heading = run.block.text.split("\n")[0];
+              if (statusLineParts(heading)) {
+                return (
+                  <details key={i}>
+                    <summary className="cursor-pointer py-1.5 text-sm text-muted-foreground hover:text-primary">
+                      상태창　{heading}
+                    </summary>
+                    <Blocks blocks={[run.block]} />
+                  </details>
+                );
+              }
+            }
             return (
               <div key={i} className={cn("flex flex-col gap-3 text-foreground/90", textClassName)}>
                 <Blocks blocks={[run.block]} />
@@ -159,6 +177,26 @@ export function ReplySegments({
             const neutral = unknown || other?.player;
             const name = unknown ? "화자 미상" : other?.player && source === "assistant" ? "이용자 역 · AI 작성" : other?.name ?? character.name;
             const url = other ? other.imageUrl : character.imageUrl;
+            if (reading) {
+              const speaker = <span id={`${id}-${i}`} className={cn("text-sm font-semibold", neutral ? "text-muted-foreground" : "text-primary", unknown && "sr-only")}>{name}</span>;
+              return (
+                <div key={i} role="group" aria-labelledby={`${id}-${i}`} className={cn("flex min-w-0 flex-col items-start gap-1 border-l-2 pl-[15px]", !neutral && "border-primary")}>
+                  {neutral ? speaker : (
+                    <Face url={url} name={name} caption={other ? name : character.imageCaption}>
+                      <span className="inline-flex min-h-6 items-center hover:underline">{speaker}</span>
+                    </Face>
+                  )}
+                  {run.lines.map((line, j) => {
+                    const status = statusOnlyLine(line);
+                    return status ? <StatusStrip key={j} lines={status} /> : (
+                      <p key={j} data-prose="speech" className={cn("max-w-full whitespace-pre-wrap font-semibold", textClassName)}>
+                        <Inlines nodes={line.children} />
+                      </p>
+                    );
+                  })}
+                </div>
+              );
+            }
             return (
               <div key={i} role="group" aria-labelledby={`${id}-${i}`} className="relative flex gap-3">
                 {!neutral && <Face url={url} name={name} caption={other ? name : character.imageCaption} className={avatarClassName} />}

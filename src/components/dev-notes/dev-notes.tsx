@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { ChevronRight, Hammer, Megaphone, MessagesSquare, Sparkles, TrendingUp, Wrench, type LucideIcon } from "lucide-react";
+import { CARD } from "@/components/home/home-sections";
+import { ChevronRight, Hammer, MessagesSquare, Sparkles, TrendingUp, Wrench, type LucideIcon } from "lucide-react";
 import type { DevNoteItem } from "@/db/schema";
 import type { PublicDevNote } from "@/lib/dev-notes/data";
 import {
@@ -18,8 +19,6 @@ import { cn } from "@/lib/utils";
  * 노트 목록은 휴대폰에서 월별 묶음마다 카드 하나(노트 사이 선), 넓은 화면(xl)에서는 왼쪽 날짜·점 + 노트마다 카드인 타임라인이다.
  */
 
-/** 흰 카드 바탕 (홈 home-sections.tsx·알림 notification-center.tsx CARD와 같은 값) */
-const CARD = "border border-border/60 bg-card shadow-[0_2px_12px_rgb(0_0_0/0.04)]";
 
 const KIND_ICON: Record<DevNoteItem["kind"], LucideIcon> = { new: Sparkles, improve: TrendingUp, fix: Wrench };
 
@@ -181,22 +180,12 @@ export function DevNotesLinkCard() {
 /** 홈 맨 위 한 줄: 가장 최근 개발자 노트로 바로 간다. 좁은 화면에서는 화면 폭을 다 쓰는 얇은 띠, 넓은 화면에서는 둥근 줄이다. */
 export function DevNoteStrip({ note }: { note: PublicDevNote }) {
   return (
-    <Link
-      href={devNoteHref(note.id)}
-      className="group -mx-4 flex items-center gap-2 bg-muted px-4 py-2.5 text-xs transition-colors hover:bg-accent sm:mx-0 sm:gap-3 sm:rounded-xl sm:px-5 sm:py-3 sm:text-sm"
-    >
-      <Megaphone aria-hidden className="size-4 shrink-0 text-primary sm:size-[18px]" />
-      <p className="min-w-0 flex-1 truncate font-medium text-foreground/80">
-        <span className="font-bold text-foreground">개발자 노트</span>
-        <span aria-hidden> · </span>
-        <time dateTime={note.publishedAt.toISOString()}>{devNoteDate(note.publishedAt, false)}</time>
-        <span aria-hidden> · </span>
-        {note.title}
-      </p>
-      {isNew(note.publishedAt, DEV_NOTE_FRESH_DAYS) && (
-        <span className="shrink-0 rounded-full bg-primary px-1.5 text-[10px] font-bold leading-4 text-primary-foreground">NEW</span>
-      )}
-      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+    <Link href={devNoteHref(note.id)} title={note.title}
+      className="ml-auto flex min-h-11 shrink-0 items-center gap-1 text-[13px] font-medium text-muted-foreground hover:text-primary lg:text-sm">
+      개발자 노트
+      <span className="sr-only">{note.title}</span>
+      {isNew(note.publishedAt, DEV_NOTE_FRESH_DAYS) && <span className="size-1.5 rounded-full bg-primary"><span className="sr-only">새 글</span></span>}
+      <ChevronRight aria-hidden className="hidden size-4 sm:block" />
     </Link>
   );
 }

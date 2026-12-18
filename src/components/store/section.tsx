@@ -22,10 +22,10 @@ export function StoreSection({
   children: ReactNode;
 }) {
   return (
-    <section id={id} className={cn("scroll-mt-20 rounded-3xl p-4 sm:p-6", CARD, className)}>
+    <section id={id} className={cn("scroll-mt-20 rounded-2xl p-4 sm:p-6", CARD, className)}>
       <div className="mb-4 flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <h2 className="flex items-center gap-1.5 font-serif text-base font-bold tracking-tight lg:text-lg">{title}</h2>
+          <h2 className="flex items-center gap-1.5 text-base font-bold tracking-tight lg:text-lg">{title}</h2>
           {description && <p className="text-[13px] leading-relaxed text-muted-foreground">{description}</p>}
         </div>
         {action}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
@@ -40,16 +41,16 @@ export function RestoreDialog({
       <DialogContent showCloseButton={false} className="gap-4 sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>불러오기</DialogTitle>
-          <DialogDescription className="whitespace-pre-line leading-relaxed">{"임시저장된 데이터가 있어요.\n불러올까요?"}</DialogDescription>
+          <DialogDescription className="whitespace-pre-line leading-relaxed">저장해 둔 초안에서 계속할까요?</DialogDescription>
         </DialogHeader>
         <p className="truncate rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
           {name.trim() || "이름 없는 캐릭터"} · {formatStamp(updatedAt, false)}
         </p>
         <DialogFooter className="grid grid-cols-2 gap-2 sm:grid-cols-2">
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="h-10">
-            취소
+            새로 작성
           </Button>
-          <Button type="button" onClick={onLoad} className="bg-brand h-10 font-semibold text-white hover:brightness-110">
+          <Button type="button" onClick={onLoad} className="h-10 font-semibold">
             불러오기
           </Button>
         </DialogFooter>
@@ -59,8 +60,7 @@ export function RestoreDialog({
 }
 
 /**
- * 공개 중인 캐릭터에 수정 초안이 남아 있을 때 (투킷 CreateModal.description_version):
- * 최근 수정본으로 이어서 / 새로 만들기(수정 초안을 버리고 공개 중인 내용으로) / 취소(초안은 그대로 두고 공개 중인 내용으로).
+ * 등록한 작품의 수정 초안과 등록본을 구분한다. 수정 초안 삭제는 별도로 확인한다.
  */
 export function RevisionDialog({
   open,
@@ -75,26 +75,33 @@ export function RevisionDialog({
   onContinue: () => void;
   onDiscard: () => void;
 }) {
+  const [discard, setDiscard] = useState(false);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent showCloseButton={false} className="gap-4 sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>불러오기</DialogTitle>
-          <DialogDescription className="whitespace-pre-line leading-relaxed">
-            {"어떤 데이터를 불러올까요?\n불러온 후, 저장하지 않은 데이터는 삭제되며\n복구가 불가능해요."}
+          <DialogTitle>{discard ? "수정 초안을 삭제할까요?" : "어떤 버전으로 편집할까요?"}</DialogTitle>
+          <DialogDescription className="leading-relaxed">
+            {discard ? "수정 초안을 삭제하면 되돌릴 수 없어요. 등록본은 유지돼요." : "임시 저장한 수정 초안은 아직 등록본에 반영되지 않았어요."}
           </DialogDescription>
         </DialogHeader>
-        <div className="flex flex-col gap-2">
-          <Button type="button" onClick={onContinue} className="bg-brand h-11 font-semibold text-white hover:brightness-110">
-            최근 수정본({formatStamp(updatedAt, false)})
-          </Button>
-          <Button type="button" variant="outline" onClick={onDiscard} className="h-11">
-            새로 만들기
-          </Button>
-          <Button type="button" variant="ghost" onClick={() => onOpenChange(false)} className="h-10 text-muted-foreground">
-            취소
-          </Button>
-        </div>
+        <p className="rounded-lg bg-muted px-3 py-2 text-sm">수정 초안 · {formatStamp(updatedAt, false)}</p>
+        {discard ? (
+          <DialogFooter className="grid grid-cols-2 gap-2">
+            <Button type="button" variant="outline" onClick={() => setDiscard(false)}>취소</Button>
+            <Button type="button" variant="destructive" onClick={onDiscard}>초안 삭제</Button>
+          </DialogFooter>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <Button type="button" onClick={onContinue} className="h-11">수정 초안 이어서 편집</Button>
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)} className="h-11">
+              초안은 남겨 두고 등록본 열기
+            </Button>
+            <Button type="button" variant="ghost" onClick={() => setDiscard(true)} className="h-10 text-destructive">
+              수정 초안 삭제
+            </Button>
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   );

@@ -21,7 +21,6 @@ import { AvatarImg } from "@/components/common/avatar-img";
 import { companyEmail } from "@/components/legal/company";
 import { LogoutButton } from "@/components/me/logout-button";
 import { SettingsGroup, SettingsLink } from "@/components/settings/settings-menu";
-import { SETTINGS_CARD } from "@/components/settings/settings-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 import { homeSerif } from "@/lib/fonts";
 import { hasUnreadNotice } from "@/lib/notifications";
@@ -37,8 +36,8 @@ export const metadata: Metadata = { title: "설정" };
  */
 export default function SettingsHubPage() {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6")}>
-      <h1 className="text-xl font-bold lg:text-2xl">설정</h1>
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-4xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8 lg:gap-6")}>
+      <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">설정</h1>
       <Suspense fallback={<HubSkeleton />}>
         <SettingsHub />
       </Suspense>
@@ -60,7 +59,7 @@ async function SettingsHub() {
 
   return (
     <>
-      <section className={cn("flex items-center gap-4 rounded-3xl p-4 sm:p-5", SETTINGS_CARD)}>
+      <section className="flex items-center gap-3 border-b pb-5 sm:gap-4">
         <AvatarImg src={me.image} name={me.name} className="size-12 text-base lg:size-14 lg:text-lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <p className="truncate text-lg font-bold">{me.name}</p>
@@ -68,14 +67,14 @@ async function SettingsHub() {
         </div>
         <Link
           href="/settings/profile"
-          className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border/70 bg-card px-3.5 text-[13px] font-medium transition hover:bg-accent"
+          className="flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full border border-border/70 bg-card px-3.5 text-[13px] font-medium transition hover:bg-accent"
         >
           <PencilLine aria-hidden className="size-4" />
           프로필 수정
         </Link>
       </section>
 
-      <div className="mt-3 grid gap-8 lg:mt-4 lg:grid-cols-2 lg:gap-x-12">
+      <div className="grid gap-8 lg:grid-cols-2 lg:gap-x-12">
         <div className="flex min-w-0 flex-col gap-8">
           <SettingsGroup title="내 정보">
             <SettingsLink href="/settings/profile" icon={UserRound} label="기본 프로필" hint="닉네임·사진·생년월일·상세정보" />
@@ -131,8 +130,8 @@ async function SettingsHub() {
 function HubSkeleton() {
   return (
     <>
-      <Skeleton className="h-20 w-full rounded-3xl sm:h-[88px]" />
-      <div className="mt-3 grid gap-8 lg:mt-4 lg:grid-cols-2 lg:gap-x-12">
+      <Skeleton className="h-20 w-full rounded-2xl sm:h-[88px]" />
+      <div className="grid gap-8 lg:grid-cols-2 lg:gap-x-12">
         <Skeleton className="h-72 w-full rounded-2xl" />
         <Skeleton className="h-72 w-full rounded-2xl" />
       </div>

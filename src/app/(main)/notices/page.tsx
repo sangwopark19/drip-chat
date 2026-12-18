@@ -18,9 +18,9 @@ const MAX_LIMIT = 200;
 
 export default function NoticesPage({ searchParams }: PageProps<"/notices">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8")}>
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8")}>
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold lg:text-2xl">공지사항</h1>
+        <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">공지사항</h1>
         <p className="text-sm text-muted-foreground">서비스 소식과 이벤트, 정책 변경을 알려 드려요.</p>
       </div>
       <Suspense fallback={<NoticesSkeleton />}>
@@ -56,7 +56,7 @@ function NoticesSkeleton() {
   return (
     <div className="flex flex-col gap-2">
       <Skeleton className="h-5 w-12" />
-      <Skeleton className="h-80 w-full rounded-3xl" />
+      <Skeleton className="h-80 w-full rounded-2xl" />
     </div>
   );
 }

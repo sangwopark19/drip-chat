@@ -17,22 +17,24 @@ export function DailyBarChart({
   unit,
   points,
   total,
+  totalLabel = "30일 합계",
   className,
 }: {
   title: string;
   unit: string;
   points: DailyPoint[];
   total: number;
+  totalLabel?: string;
   className?: string;
 }) {
   const max = Math.max(...points.map((p) => p.value), 0);
   const peak = points.reduce<DailyPoint | null>((best, p) => (p.value > 0 && (!best || p.value > best.value) ? p : best), null);
   return (
-    <section className={cn("flex min-w-0 flex-col gap-3 rounded-3xl p-4 sm:p-6", CARD, className)}>
-      <div className="flex items-baseline justify-between gap-3">
+    <section className={cn("flex min-w-0 flex-col gap-3 rounded-2xl p-4 sm:p-6", CARD, className)}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="font-serif text-base font-bold tracking-tight">{title}</h2>
         <p className="shrink-0 text-xs text-muted-foreground">
-          30일 합계 <b className="font-serif text-sm tabular-nums text-foreground">{total.toLocaleString()}</b>
+          {totalLabel} <b className="font-serif text-sm tabular-nums text-foreground">{total.toLocaleString()}</b>
           {unit}
         </p>
       </div>

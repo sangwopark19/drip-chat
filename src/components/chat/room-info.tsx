@@ -38,7 +38,7 @@ import type { ChatCharacter, RoomState } from "./types";
 const PANEL_KEY = "areun.roomInfoPanel";
 const panelListeners = new Set<() => void>();
 /** 저장소를 쓸 수 없는 환경에서 이번 화면 동안만 쓰는 값 */
-let panelFallback = true;
+let panelFallback = false;
 
 function readPanel() {
   try {
@@ -68,9 +68,9 @@ function subscribePanel(onChange: () => void) {
   };
 }
 
-/** 넓은 화면의 대화방 정보 패널을 열어 둘지. 고른 적이 없으면 연다. */
+/** 넓은 화면의 대화방 정보 패널을 열어 둘지. 고른 적이 없으면 본문부터 보여 준다. */
 export function useRoomInfoPanel() {
-  const open = useSyncExternalStore(subscribePanel, readPanel, () => true);
+  const open = useSyncExternalStore(subscribePanel, readPanel, () => false);
   return [open, () => writePanel(!open)] as const;
 }
 

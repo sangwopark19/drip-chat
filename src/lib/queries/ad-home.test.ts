@@ -20,6 +20,7 @@ export async function connection() {}
 export const auth = { $context: Promise.resolve({ secret: randomUUID() }) };
 let authCharacter: typeof import("@/components/auth/auth-character").authCharacter;
 let getAdHome: typeof import("./ad-home").getAdHome;
+let chatReturnPath: typeof import("@/lib/chat/start-intent").chatReturnPath;
 let readChatStart: typeof import("@/lib/chat/start-intent").readChatStart;
 
 const seed = CHARACTERS.find((c) => c.slug === "wedding-planner-reunion")!;
@@ -45,7 +46,7 @@ before(async () => {
   try {
     ({ authCharacter } = await import("@/components/auth/auth-character"));
     ({ getAdHome } = await import("./ad-home"));
-    ({ readChatStart } = await import("@/lib/chat/start-intent"));
+    ({ chatReturnPath, readChatStart } = await import("@/lib/chat/start-intent"));
   } finally {
     hooks.deregister();
   }
@@ -172,4 +173,27 @@ test("앱에서 옮긴 공개 작품은 새 브라우저에서 노출 조건과 
   await db.update(characters).set({ visibility: "public", status: "published", isAdult: false, moderation: "ok",
     isOfficial: false, reviewStatus: "approved", scenarios: scenes });
   assert.ok((await authCharacter(next, scene))?.resumedChatPath);
+});
+
+test("두 번째 설정과 목록 표지가 가입과 외부 브라우저에서 유지되고, 제거된 장면을 첫 장면으로 바꾸지 않는다", async () => {
+  const visible = "/seed/characters/wedding-planner-reunion/title.webp";
+  const [row] = await db.insert(characters).values({ ...work, coverImage: visible }).returning({ id: characters.id });
+  const next = await chatReturnPath({ characterId: row.id, scenarioId: scenes[1].id, scenarioIndex: 1 });
+  const source = await authCharacter(next);
+  assert.equal(source?.imageUrl, visible);
+  assert.equal(source?.scenarioTitle, scenes[1].title);
+  const link = new URL(browserEntryPath("login", next, source?.publicWorkId, source?.publicScene), "https://areun.ai");
+  assert.equal(link.searchParams.get("scene"), "1");
+  assert.ok(!link.href.includes("ticket"));
+  const external = await authCharacter(safeNext(link.searchParams.get("next")), link.searchParams.get("scene")!);
+  assert.equal(external?.scenarioTitle, scenes[1].title);
+  assert.equal(external?.resumedDetailPath, `/character/${row.id}?scene=${scenes[1].id}`);
+  const target = nextTarget(external?.resumedChatPath ?? "");
+  assert.equal(target?.kind, "chat-start");
+  assert.deepEqual(await readChatStart(target.ticket), { characterId: row.id, scenarioId: scenes[1].id, scenarioIndex: 1 });
+  await db.update(characters).set({ coverImage: hidden.url, scenarios: [scenes[0]] });
+  const changed = await authCharacter(next);
+  assert.equal(changed?.imageUrl, cover.url);
+  assert.equal(changed?.scenarioTitle, null);
+  assert.equal(changed?.publicScene, undefined);
 });

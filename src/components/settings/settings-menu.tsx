@@ -5,12 +5,12 @@ import { cn } from "@/lib/utils";
 
 /*
  * 설정 메뉴(/settings) 묶음. 마이페이지 메뉴(components/me/me-sections.tsx MenuGroup)와 같은 결로,
- * 작은 회색 묶음 제목 아래 상자 없는 줄을 가는 선으로 나누고 아이콘은 회색 한 톤으로 둔다.
+ * 묶음 제목 아래 상자 없는 줄을 가는 선으로 나누고 아이콘은 회색 한 톤으로 둔다.
  */
 export function SettingsGroup({ title, children }: { title?: string; children: ReactNode }) {
   return (
     <section className="flex min-w-0 flex-col" aria-label={title}>
-      {title && <h2 className="px-1 pb-1 text-xs font-semibold text-muted-foreground">{title}</h2>}
+      {title && <h2 className="px-1 pb-1 text-base font-bold tracking-tight">{title}</h2>}
       <ul className="flex flex-col">{children}</ul>
     </section>
   );
@@ -31,18 +31,18 @@ function RowBody({ icon: Icon, label, hint, value, dot, tone = "default" }: RowP
     <>
       <Icon aria-hidden className={cn("size-[18px] shrink-0", tone === "danger" ? "text-destructive" : "text-muted-foreground")} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className={cn("flex items-center gap-1.5 truncate text-[15px] font-medium", tone === "danger" && "text-destructive")}>
+        <span className={cn("flex items-center gap-1.5 text-[15px] font-semibold", tone === "danger" && "text-destructive")}>
           {label}
           {dot && <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-label="새 소식" />}
         </span>
-        {hint && <span className="truncate text-xs text-muted-foreground">{hint}</span>}
+        {hint && <span className="text-[13px] leading-relaxed text-muted-foreground">{hint}</span>}
       </span>
-      {value && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{value}</span>}
+      {value && <span className="max-w-[38%] [overflow-wrap:anywhere] text-[13px] tabular-nums text-muted-foreground">{value}</span>}
     </>
   );
 }
 
-const rowClass = "flex min-h-14 w-full items-center gap-3 rounded-lg px-1 py-2.5 text-left";
+const rowClass = "flex min-h-14 w-full items-center gap-3 rounded-lg px-1 py-3.5 text-left";
 
 export function SettingsLink({ href, external, ...props }: RowProps & { href: string; external?: boolean }) {
   return (

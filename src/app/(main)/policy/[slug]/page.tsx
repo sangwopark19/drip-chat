@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: PageProps<"/policy/[slug]">):
 
 export default function PolicyPage({ params }: PageProps<"/policy/[slug]">) {
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-10">
+    <div className="mx-auto w-full max-w-3xl px-[var(--catalog-gutter)] py-6 sm:py-10">
       <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
         <PolicyContent params={params} />
       </Suspense>

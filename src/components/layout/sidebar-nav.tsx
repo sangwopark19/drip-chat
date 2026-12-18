@@ -13,8 +13,6 @@ export type NavBadges = Partial<Record<string, ReactNode>>;
 type NavProps = {
   onNavigate?: () => void;
   badges?: NavBadges;
-  /** 크라운 충전·마이 묶음까지 넣는다 (햄버거 메뉴) */
-  withAccount?: boolean;
 };
 
 /** usePathname()은 요청 시점 값이므로 Suspense 안에서 읽고, 프리렌더에는 활성 표시 없는 메뉴를 쓴다. */
@@ -30,14 +28,14 @@ function ActiveNav(props: NavProps) {
   return <NavList pathname={usePathname()} {...props} />;
 }
 
-function NavList({ pathname, onNavigate, badges, withAccount }: NavProps & { pathname: string | null }) {
-  const groups = withAccount ? [...NAV_GROUPS, ACCOUNT_NAV] : NAV_GROUPS;
+function NavList({ pathname, onNavigate, badges }: NavProps & { pathname: string | null }) {
+  const groups = [...NAV_GROUPS, ACCOUNT_NAV];
   return (
     <nav aria-label="주 메뉴" className="flex flex-col">
       <Link
         href={CREATE_HREF}
         onClick={onNavigate}
-        className="bg-brand mb-3 flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-white shadow-md shadow-primary/20 outline-none transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="bg-brand mb-3 flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-white outline-none transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         <Plus className="size-4" aria-hidden /> 캐릭터 제작
       </Link>
@@ -46,11 +44,6 @@ function NavList({ pathname, onNavigate, badges, withAccount }: NavProps & { pat
       ))}
     </nav>
   );
-}
-
-/** 로그아웃 상태의 데스크톱 사이드바에 붙이는 크라운 충전·마이 묶음 (로그인 여부를 읽는 Suspense 안에서 쓴다) */
-export function AccountNav() {
-  return <NavGroupList group={ACCOUNT_NAV} pathname={usePathname()} />;
 }
 
 function NavGroupList({ group, pathname, onNavigate, badges }: NavProps & { group: NavGroup; pathname: string | null }) {

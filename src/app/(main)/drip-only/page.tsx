@@ -19,7 +19,7 @@ const SORTS: Record<string, CharacterSort> = { popular: "popular", likes: "likes
 
 export default function DripOnlyPage(props: PageProps<"/drip-only">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6")}>
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
       <DiscoverTabs />
       <section className="flex flex-col gap-3 rounded-3xl border border-border/60 bg-card p-5 shadow-[0_2px_12px_rgb(0_0_0/0.04)] sm:flex-row sm:items-center sm:gap-5 sm:p-6 lg:p-7">
         <div className="bg-brand flex size-12 shrink-0 items-center justify-center rounded-2xl text-white">

@@ -1,7 +1,7 @@
 "use client";
 
 /*
- * 이 부품을 그린 화면이 보이는 동안 1024px 미만에서 앱 상단 바(app/(main)/layout.tsx의 data-app-header)를 숨긴다.
+ * 이 부품을 그린 화면이 보이는 동안 기본은 1024px 미만, desktop 옵션은 모든 너비에서 앱 상단 바(app/(main)/layout.tsx의 data-app-header)를 숨긴다.
  * 대화방(chat/chat-view.tsx)과 제작 화면(character-editor/character-editor.tsx)이 자기 머리 하나만 쓰려고 그린다.
  * cacheComponents는 떠난 화면을 지우지 않고 <Activity>로 숨겨 DOM에 남겨 두므로, 화면 DOM이 있는지(:has)로 정하면
  * 그 화면에서 다른 화면으로 가도 바가 계속 숨는다. 그래서 규칙을 이 화면의 <style>에 두고, 숨겨지면 ref 정리에서 끈다
@@ -20,7 +20,7 @@ function enableWhileVisible(style: HTMLStyleElement | null) {
   };
 }
 
-export function HideAppHeader({ zeroHeight = false }: { zeroHeight?: boolean }) {
+export function HideAppHeader({ zeroHeight = false, desktop = false }: { zeroHeight?: boolean; desktop?: boolean }) {
   const rules = zeroHeight ? `${HIDE} ${ZERO_HEIGHT}` : HIDE;
-  return <style ref={enableWhileVisible}>{`@media not all and (min-width: 64rem) { ${rules} }`}</style>;
+  return <style ref={enableWhileVisible}>{desktop ? rules : `@media not all and (min-width: 64rem) { ${rules} }`}</style>;
 }

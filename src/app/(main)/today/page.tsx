@@ -11,7 +11,6 @@ import { TODAY_NEW_HOURS } from "@/lib/discover";
 import { homeSerif } from "@/lib/fonts";
 import { PAIRING_FILTER_OPTIONS } from "@/lib/pairing";
 import { NEW_CHARACTER_DAYS, rankCharacters } from "@/lib/queries/characters";
-import { withOpeningLines } from "@/lib/queries/home";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -23,7 +22,7 @@ export const metadata: Metadata = { title: "오늘 신작" };
  */
 export default function TodayNewPage(props: PageProps<"/today">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6")}>
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
       <DiscoverTabs />
       <Suspense fallback={<RankBoardSkeleton />}>
         <TodayNewList searchParams={props.searchParams} />
@@ -44,12 +43,9 @@ async function TodayNewList({ searchParams }: { searchParams: PageProps<"/today"
     limit: 60,
   });
 
-  // 대화량순은 순위 목록이라 소개 글 대신 대사 한 줄을 보여 준다
-  const quoted = sort === "chats" && items.length ? await withOpeningLines(items) : null;
-
   return (
     <div className="flex flex-col gap-6 pb-10 lg:gap-8">
-      <TabHeader title="오늘 신작" description={`최근 ${TODAY_NEW_HOURS}시간 안에 공개된 캐릭터를 같은 기간 대화가 많은 순으로 모았어요`}>
+      <TabHeader title="오늘 신작" description={sort === "new" ? `최근 ${TODAY_NEW_HOURS}시간 안에 공개된 작품을 최신순으로 모았어요` : `최근 ${TODAY_NEW_HOURS}시간 안에 공개된 캐릭터를 같은 기간 대화가 많은 순으로 모았어요`}>
         <FilterChips
           variant="segmented"
           label="정렬"
@@ -74,8 +70,8 @@ async function TodayNewList({ searchParams }: { searchParams: PageProps<"/today"
             </Button>
           }
         />
-      ) : quoted ? (
-        <RankBoard items={quoted} extras={{ creator: true }} />
+      ) : sort === "chats" ? (
+        <RankBoard items={items} />
       ) : (
         <CoverGrid items={items} />
       )}

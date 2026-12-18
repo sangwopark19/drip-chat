@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { ChatRoomList, type ChatRoomItem } from "@/components/chats/chat-room-list";
 import { ChatsEmpty } from "@/components/chats/chats-empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { fillPlaceholders } from "@/lib/chat-format";
 import { roomLine } from "@/lib/chat-list";
 import { homeSerif } from "@/lib/fonts";
 import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
@@ -17,13 +18,13 @@ import { cn } from "@/lib/utils";
 export const metadata: Metadata = { title: "채팅 목록" };
 
 /*
- * 채팅 목록. 위 '이어서 대화하기'는 지금 열 수 있는 최근 방을 홈 이어하기와 같은 대사 카드로,
+ * 채팅 목록. 위 '이어서 대화하기'는 지금 열 수 있는 최근 방을,
  * 아래 '지난 대화'는 나머지 방을 촘촘한 목록으로 보여 준다 (components/chats/chat-room-list.tsx, lib/chat-list.ts).
- * 대화가 하나도 없으면 첫 대화로 권할 캐릭터 카드를 보여 준다 (components/chats/chats-empty.tsx).
+ * 대화가 하나도 없으면 첫 대화로 권할 작품 표지를 보여 준다 (components/chats/chats-empty.tsx).
  */
 export default function ChatsPage() {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8")}>
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-[748px] flex-col gap-4 px-[18px] py-6 sm:px-6 sm:py-8")}>
       <Suspense fallback={<ChatsSkeleton />}>
         <Rooms />
       </Suspense>
@@ -53,11 +54,11 @@ async function Rooms() {
       },
       me,
     );
-    // 성인작 보기가 꺼져 있으면 성인 캐릭터 대화의 이미지·미리보기를 가린다.
+    // 잠긴 방은 검색·RSC 응답에도 원래 이름·장르·방 제목·시작 설정·미리보기·노트를 보내지 않는다.
     // 사이트가 성인 콘텐츠를 숨기는 중(adult_closed)이면 19·성인 표시 없이 '대화 불가'로만 보인다.
     const closed = access === "adult_closed";
     const adultHidden = access.startsWith("adult") && !closed;
-    const hidden = adultHidden || closed;
+    const hidden = access !== "ok";
     const last = hidden
       ? { line: "", quoted: false, mine: false }
       : roomLine(r.lastMessage, r.lastRole, {
@@ -70,16 +71,18 @@ async function Rooms() {
         });
     return {
       id: r.id,
-      title: r.title,
-      characterName: r.characterName,
+      title: hidden ? "" : r.title,
+      scenario: !hidden && r.scenarioTitle
+        ? fillPlaceholders(r.scenarioTitle, { user: r.previewUserName || me.name || "나", char: r.characterName }) : "",
+      characterName: hidden ? "가려진 대화" : r.characterName,
       characterImage: hidden ? null : r.characterImage,
-      pairing: r.characterPairing,
+      pairing: hidden ? "" : r.characterPairing,
       lastMessageAt: r.lastMessageAt,
       ...last,
       adultHidden,
       status: access === "ok" ? "ok" : access === "deleted" ? "deleted" : access === "violated" ? "violated" : adultHidden ? "adult" : "private",
-      personaName: r.personaName,
-      noteLabel: r.noteTitle ?? (r.hasRoomMemo ? "방 전용 메모" : null),
+      personaName: hidden ? null : r.personaName,
+      noteLabel: hidden ? null : r.noteTitle ?? (r.hasRoomMemo ? "방 전용 메모" : null),
     };
   });
   return <ChatRoomList rooms={rooms} />;
@@ -90,9 +93,9 @@ function ChatsSkeleton() {
     <div className="flex flex-col gap-4">
       <Skeleton className="h-7 w-28" />
       <Skeleton className="h-10 w-full rounded-xl" />
-      <div className="grid gap-3 lg:grid-cols-3">
+      <div className="grid gap-3">
         {Array.from({ length: 3 }, (_, i) => (
-          <Skeleton key={i} className="h-28 rounded-2xl lg:h-60" />
+          <Skeleton key={i} className="h-20 rounded-xl" />
         ))}
       </div>
       <div className="flex flex-col gap-1">

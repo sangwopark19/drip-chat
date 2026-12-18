@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "팔로잉 제작자" };
 /** 팔로잉 제작자의 캐릭터. 탐색 탭과 같은 표지 격자로 보여 준다 */
 export default function FollowingPage() {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6 lg:gap-8 lg:py-8")}>
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 py-6 lg:gap-8 lg:py-8")}>
       <TabHeader title="팔로잉 제작자의 캐릭터" description="내가 팔로우한 제작자가 공개한 캐릭터를 최신순으로 보여 드려요." />
       <Suspense fallback={<CoverGridSkeleton />}>
         <FollowingList />

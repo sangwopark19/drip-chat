@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, type RefObject } from "react";
-import { ArrowUp, FastForward, ImagePlus, Lightbulb, PenLine, Slash, Square } from "lucide-react";
+import { useId, useRef, useState, type RefObject } from "react";
+import { ArrowDown, ArrowUp, Asterisk, ChevronsDown, CircleHelp, ImagePlus, Loader2, PenLine, Plus, Slash, Sparkles, Square } from "lucide-react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -56,6 +56,9 @@ type Props = {
   onSend: (text: string) => void;
   onContinue: () => void;
   onStop: () => void;
+  stopping: boolean;
+  reconnecting: boolean;
+  onLatest?: () => void;
   /** 입력창 (추천 답변을 고르면 대화 화면이 여기에 글을 넣고 커서를 옮긴다) */
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   models: ChatModelInfo[];
@@ -75,18 +78,20 @@ type Props = {
 };
 
 /**
- * 입력창: 위 도구 줄(모델·단축어·추천·대신 쓰기·이미지), 아래 입력 줄(행동 묘사·글·예상 차감·보내기).
- * 예상 차감은 보내기 버튼 바로 옆에 두고 눌러서 내역을 본다 (휴대폰에서도 열리게 툴팁 대신 팝오버).
+ * 입력과 전송을 첫 줄에 두고 모델과 예상 차감은 바로 아래에 둔다.
+ * 예상 차감은 눌러서 내역을 본다 (휴대폰에서도 열리게 툴팁 대신 팝오버).
  * 도구 버튼의 aria-label은 고정 문구다 (방문 분석이 대화 화면에서는 aria-label만 읽는다).
  */
 export function ChatInput(props: Props) {
   const { input, setInput, busy, disabled, textareaRef } = props;
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const composing = useRef(false);
   const [confirmContinue, setConfirmContinue] = useState(false);
   // 입력 맨 앞이 "/"로 시작하고 아직 단축어를 고르지 않았으면 팔레트를 연다 (이 작품 단축어 → 기본 단축어).
   const palette = useCommandPalette({ input, setInput, commands: props.commands, disabled, textareaRef });
 
   const submit = () => {
-    if (busy || disabled) return;
+    if (busy || disabled || composing.current || confirmContinue) return;
     const value = input.trim();
     if (!value) return setConfirmContinue(true);
     if (palette.multiple) return void toast.error("단축어는 한 메시지에 하나만 쓸 수 있어요");
@@ -98,154 +103,135 @@ export function ChatInput(props: Props) {
 
   const over = input.length > CHAT_MESSAGE_MAX;
 
+  const helperBusy = busy || disabled || props.helping !== null;
+  const addAction = () => {
+    const el = textareaRef.current;
+    const start = el?.selectionStart ?? input.length;
+    const end = el?.selectionEnd ?? start;
+    const before = input.slice(0, start);
+    const prefix = before && !/\s$/.test(before) ? " *" : "*";
+    setInput(before + prefix + input.slice(start, end) + "*" + input.slice(end));
+    requestAnimationFrame(() => {
+      el?.focus({ preventScroll: true });
+      el?.setSelectionRange(start + prefix.length, end + prefix.length);
+    });
+  };
   return (
-    <div className="shrink-0 border-t border-border/60 bg-background/95 px-3 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-2 sm:px-4">
-      <div className="mx-auto flex w-full max-w-[40rem] flex-col gap-2">
-        <div className="scrollbar-none -mx-1 flex min-w-0 items-center gap-1.5 overflow-x-auto px-1">
-          <ModelPicker
-            models={props.models}
-            value={props.modelId}
-            onChange={props.onModelChange}
-            recommendedId={props.recommendedModelId}
-            passes={props.passes}
-            disabled={disabled}
-          />
-          <Button
-            variant="outline"
-            size="sm"
-            className={TOOL_CLASS}
-            disabled={disabled}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={palette.openPalette}
-            aria-label="단축어"
-          >
-            <Slash className="size-3.5" />
-            <span className="hidden sm:inline">단축어</span>
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className={TOOL_CLASS}
-            disabled={busy || disabled || props.helping !== null}
-            onClick={() => props.onHelper("suggest")}
-            aria-label="추천"
-          >
-            <Lightbulb className="size-3.5" /> {props.helping === "suggest" ? "생각 중…" : "추천"}
-          </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            className={TOOL_CLASS}
-            disabled={busy || disabled || props.helping !== null}
-            onClick={() => props.onHelper("impersonate")}
-            aria-label="대신 쓰기"
-          >
-            <PenLine className="size-3.5" /> {props.helping === "impersonate" ? "쓰는 중…" : "대신 쓰기"}
-          </Button>
-          {props.image && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className={cn(
-                    TOOL_CLASS,
-                    props.image.on && "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary aria-expanded:text-primary",
-                  )}
-                  disabled={disabled}
-                  aria-pressed={props.image.on}
-                  aria-label="이번 답변 이미지"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => props.onImageChange(!props.image?.on)}
-                >
-                  <ImagePlus className="size-3.5" /> 이미지
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>
-                이번 답변 장면을 이미지로 함께 만들어요 · 충전 {costLabel(props.image.cost)}
-              </TooltipContent>
-            </Tooltip>
-          )}
-        </div>
-
-        <div className="relative flex flex-col gap-2 rounded-2xl border border-border bg-card p-2 shadow-xs focus-within:border-primary/50">
-          {palette.list}
-
-          <CommandNotice command={palette.current} />
-          {props.image?.on && (
-            <div className="flex items-center gap-1.5 px-1 text-[11px] text-primary">
-              <ImagePlus className="size-3" /> 이번 답변 장면을 이미지로 함께 만들어요 ({costLabel(props.image.cost)})
-            </div>
-          )}
-
-          <div className="flex items-end gap-1">
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-8 shrink-0 text-lg"
-                  disabled={disabled}
-                  onClick={() => setInput(`${input}${input && !input.endsWith(" ") ? " " : ""}**`)}
-                  aria-label="행동 묘사 넣기"
-                >
-                  *
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent>행동·상황은 *별표* 사이에 쓰세요</TooltipContent>
-            </Tooltip>
-            <textarea
-              ref={textareaRef}
-              value={input}
-              disabled={disabled}
-              onChange={(e) => {
-                setInput(e.target.value);
-                palette.onInputChange();
-              }}
-              onBlur={palette.onBlur}
-              onKeyDown={(e) => {
-                if (palette.onKeyDown(e)) return;
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-              rows={1}
-              aria-label="메시지 입력"
-              placeholder={disabled ? "지금은 메시지를 보낼 수 없어요" : `${props.characterName}에게 메시지 보내기 · / 단축어`}
-              className="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none bg-transparent py-1.5 text-base outline-none placeholder:truncate placeholder:text-muted-foreground disabled:cursor-not-allowed sm:text-[15px]"
-            />
-            {props.cost && !disabled && (
-              <CostButton cost={props.cost} bonusOnly={props.bonusOnly} imageCost={props.image?.on ? props.image.cost : 0} />
-            )}
-            {busy ? (
-              <Button size="icon" variant="secondary" className="size-8 shrink-0 rounded-full" onClick={props.onStop} aria-label="생성 중지">
-                <Square className="size-3.5 fill-current" />
+    <div data-chat-composer className="mx-auto w-[calc(100%_-_24px)] max-w-[750px] shrink-0 pb-[max(env(safe-area-inset-bottom),0.75rem)] pt-[5px] sm:w-[calc(100%_-_28px)] sm:pt-1.5">
+      <div className="relative rounded-[18px] border bg-card px-1.5 py-1 focus-within:border-primary sm:px-2 sm:py-[5px]">
+        {palette.list}
+        <CommandNotice command={palette.current} />
+        {props.image?.on && (
+          <button type="button" className="flex min-h-9 items-center gap-1 px-2 text-xs font-semibold text-primary" aria-label="이번 답변 이미지 끄기" onClick={() => props.onImageChange(false)}>
+            <ImagePlus className="size-4" /> 장면 이미지 · 충전 {costLabel(props.image.cost)} · 끄기
+          </button>
+        )}
+        <div className="flex items-center gap-px sm:gap-[3px]">
+          <Popover open={toolsOpen} onOpenChange={setToolsOpen}>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="icon" className="size-10 shrink-0 rounded-full" disabled={disabled} aria-label="대화 도구">
+                <Plus className="size-5" />
               </Button>
-            ) : (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    size="icon"
-                    className="bg-brand size-8 shrink-0 rounded-full text-white"
-                    disabled={disabled || over}
-                    onClick={submit}
-                    aria-label={input.trim() ? "보내기" : "이야기 이어가기"}
-                  >
-                    {input.trim() ? <ArrowUp className="size-4" /> : <FastForward className="size-4" />}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>{input.trim() ? "보내기" : "입력 없이 이야기 이어가기"}</TooltipContent>
-              </Tooltip>
-            )}
-          </div>
-          {over && (
-            <p className="px-1 text-[11px] text-destructive">
-              {(input.length - CHAT_MESSAGE_MAX).toLocaleString()}자를 줄여야 보낼 수 있어요 ({input.length.toLocaleString()} /{" "}
-              {CHAT_MESSAGE_MAX.toLocaleString()})
-            </p>
+            </PopoverTrigger>
+            <PopoverContent align="start" side="top" className="max-h-[min(65dvh,var(--radix-popover-content-available-height))] w-64 gap-1 overflow-y-auto p-2">
+              <Button variant="ghost" className={TOOL_CLASS} onClick={() => { setToolsOpen(false); palette.openPalette(); }} aria-label="단축어">
+                <Slash /> 단축어
+              </Button>
+              <Button variant="ghost" className={TOOL_CLASS} onClick={() => { setToolsOpen(false); addAction(); }} aria-label="행동 묘사 넣기">
+                <Asterisk /> 행동 묘사 넣기
+              </Button>
+              <Button variant="ghost" className={TOOL_CLASS} disabled={helperBusy}
+                onClick={() => { setToolsOpen(false); props.onHelper("impersonate"); }} aria-label="대신 쓰기">
+                <PenLine /> 대신 쓰기 <span className="ml-auto text-xs text-muted-foreground">무료</span>
+              </Button>
+              {props.image && (
+                <Button variant="ghost" className={cn(TOOL_CLASS, props.image.on && "text-primary")}
+                  disabled={busy} aria-pressed={props.image.on} aria-label="이번 답변 이미지"
+                  onClick={() => { setToolsOpen(false); props.onImageChange(!props.image?.on); }}>
+                  <ImagePlus /> 이번 답변 이미지
+                  <span className="ml-auto text-xs text-muted-foreground">{props.image.on ? "끄기" : "충전 " + costLabel(props.image.cost)}</span>
+                </Button>
+              )}
+            </PopoverContent>
+          </Popover>
+          <textarea
+            ref={textareaRef}
+            value={input}
+            disabled={disabled}
+            onChange={(e) => {
+              setInput(e.target.value);
+              palette.onInputChange();
+            }}
+            onCompositionStart={() => { composing.current = true; }}
+            onCompositionEnd={() => { composing.current = false; }}
+            onBlur={() => { composing.current = false; palette.onBlur(); }}
+            onKeyDown={(e) => {
+              if (composing.current || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+              if (e.key === "Enter" && !e.shiftKey && e.repeat) {
+                e.preventDefault();
+                return;
+              }
+              if (palette.onKeyDown(e)) return;
+              if (e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            rows={1}
+            aria-label="메시지 입력"
+            placeholder={disabled ? "지금은 메시지를 보낼 수 없어요" : "직접 답장 쓰기"}
+            className="field-sizing-content max-h-[min(calc(var(--room-height,100dvh)_/_4),10rem)] min-h-11 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-2.5 text-base leading-6 outline-none placeholder:truncate placeholder:text-muted-foreground disabled:cursor-not-allowed sm:px-2.5"
+          />
+          {props.onLatest ? (
+            <Button type="button" variant="secondary" size="sm" onClick={props.onLatest} className="h-10 shrink-0 gap-1 rounded-full px-2" aria-label="최신 답변 보기">
+              <span className="hidden min-[380px]:inline">최신{" "}<span className="hidden sm:inline">답변</span></span><ArrowDown />
+            </Button>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button variant="ghost" size="icon" className="size-10 shrink-0 rounded-full" disabled={helperBusy}
+                  onClick={() => props.onHelper("suggest")} aria-label="추천">
+                  {props.helping ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Sparkles className="size-5" />}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>답장 추천 · 무료</TooltipContent>
+            </Tooltip>
+          )}
+          {busy ? (
+            <Button size="icon" variant="secondary" className="size-10 shrink-0 rounded-full" disabled={props.stopping} onClick={props.onStop} aria-label="생성 중지">
+              {props.stopping ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Square className="size-4 fill-current" />}
+            </Button>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  className={cn("h-10 shrink-0 gap-1 rounded-full px-2.5", input.trim() && "size-10 p-0")}
+                  disabled={disabled || over}
+                  onClick={submit}
+                  aria-label={input.trim() ? "보내기" : "이야기 이어가기"}
+                >
+                  {input.trim() ? <ArrowUp className="size-5" /> : <><span className={cn("max-[349px]:sr-only", props.onLatest && "max-sm:sr-only")}>이어가기</span><ChevronsDown /></>}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent>{input.trim() ? "보내기" : "입력 없이 이야기 이어가기"}</TooltipContent>
+            </Tooltip>
           )}
         </div>
+        <div className="flex min-h-8 min-w-0 items-center justify-between gap-1 px-1.5 text-[13px] sm:min-h-[33px] sm:px-2 sm:text-sm">
+          <ModelPicker models={props.models} value={props.modelId} onChange={props.onModelChange}
+            recommendedId={props.recommendedModelId} passes={props.passes} disabled={disabled || busy} />
+          {props.cost && !disabled && (
+            <CostButton cost={props.cost} bonusOnly={props.bonusOnly} imageCost={props.image?.on ? props.image.cost : 0} />
+          )}
+        </div>
+        {over && (
+          <p role="alert" className="px-2 py-1 text-xs text-destructive">
+            {(input.length - CHAT_MESSAGE_MAX).toLocaleString()}자를 줄여야 보낼 수 있어요 ({input.length.toLocaleString()} / {CHAT_MESSAGE_MAX.toLocaleString()})
+          </p>
+        )}
+        <span role="status" className="sr-only">
+          {props.stopping ? "생성을 멈추고 있어요" : props.reconnecting ? "답변에 다시 연결하고 있어요" : busy ? "답변을 생성하고 있어요" : props.helping ? "답장을 준비하고 있어요" : ""}
+        </span>
       </div>
 
       <AlertDialog open={confirmContinue} onOpenChange={setConfirmContinue}>
@@ -266,13 +252,14 @@ export function ChatInput(props: Props) {
   );
 }
 
-const TOOL_CLASS = "h-8 shrink-0 gap-1 rounded-full px-2.5 text-xs font-medium text-foreground/80";
+const TOOL_CLASS = "min-h-11 w-full justify-start gap-2 px-2.5 text-sm";
 
 /**
- * 보내기 버튼 옆 예상 차감. 출력·생각 추가 차감이 있는 설정이면 답변 뒤에 받을 수 있는 최대까지 더해 '최대'로 보여 준다.
+ * 입력창 아래 예상 차감. 출력·생각 추가 차감이 있는 설정이면 답변 뒤에 받을 수 있는 최대까지 더해 '최대'로 보여 준다.
  * 누르면 내역을 펼친다.
  */
 function CostButton({ cost, bonusOnly, imageCost }: { cost: CostBreakdown; bonusOnly: boolean; imageCost: number }) {
+  const costId = useId();
   const rows = [
     { label: cost.coveredByPass ? "기본 (무제한 이용권 적용)" : "기본", value: costLabel(cost.base), show: true },
     { label: "유저노트 확장", value: costLabel(cost.note), show: cost.note > 0 },
@@ -288,14 +275,15 @@ function CostButton({ cost, bonusOnly, imageCost }: { cost: CostBreakdown; bonus
       <PopoverTrigger asChild>
         <button
           type="button"
+          id={costId}
           aria-label="예상 차감 내역"
-          className="flex h-8 shrink-0 flex-col items-end justify-center rounded-lg px-1.5 text-right leading-none hover:bg-muted aria-expanded:bg-muted"
+          aria-labelledby={`${costId}-value ${costId}`}
+          className="flex min-h-8 shrink-0 items-center gap-1 rounded-md font-semibold text-primary tabular-nums hover:bg-muted aria-expanded:bg-muted"
         >
-          <span className="text-[10px] text-muted-foreground">{atMost && total > 0 ? "보내면 최대" : "보내면"}</span>
-          <span className="mt-0.5 text-xs font-semibold text-primary tabular-nums">{costLabel(total)}</span>
+          <span id={`${costId}-value`}>{atMost && total > 0 ? "최대" : "예상"} {costLabel(total)}</span><CircleHelp className="size-3.5" />
         </button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-72 gap-1.5 text-xs">
+      <PopoverContent side="top" align="end" className="max-h-[min(65dvh,var(--radix-popover-content-available-height))] w-72 gap-2 overflow-y-auto text-[13px]">
         <p className="font-semibold">메시지 1회 {atMost ? "최대 " : ""}예상 차감</p>
         {rows.map((r) => (
           <p key={r.label} className="flex justify-between gap-4">

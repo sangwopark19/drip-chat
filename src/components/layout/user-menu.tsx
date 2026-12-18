@@ -22,7 +22,7 @@ export function UserMenu({ user }: { user: { id: string; name: string; email: st
         className="rounded-full outline-none ring-offset-2 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring"
         aria-label="내 메뉴"
       >
-        <Avatar className="size-9 ring-1 ring-border/70">
+        <Avatar className="size-[36px] ring-1 ring-border/70">
           <AvatarImage src={user.image ?? undefined} alt="" />
           <AvatarFallback className="bg-brand text-xs font-semibold text-white">{user.name.slice(0, 1)}</AvatarFallback>
         </Avatar>

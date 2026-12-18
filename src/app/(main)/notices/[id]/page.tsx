@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: PageProps<"/notices/[id]">): 
 
 export default function NoticePage({ params }: PageProps<"/notices/[id]">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 py-6 sm:px-6 sm:py-8")}>
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-4 px-[var(--catalog-gutter)] py-6 sm:py-8")}>
       <Link href="/notices" className="-my-3 flex w-fit items-center gap-0.5 px-1 py-3 text-xs text-muted-foreground hover:text-foreground">
         <ChevronLeft className="size-3.5" /> 공지사항
       </Link>
@@ -42,7 +42,7 @@ async function NoticeContent({ params }: { params: PageProps<"/notices/[id]">["p
   return (
     <>
       {newNotice && <MarkNoticesSeen />}
-      <article className={cn("flex flex-col rounded-3xl px-5 py-6 sm:px-8 sm:py-8", NOTICE_CARD)}>
+      <article className={cn("flex flex-col rounded-2xl px-5 py-6 sm:px-8 sm:py-8", NOTICE_CARD)}>
         <header className="flex flex-col gap-2 border-b border-border/60 pb-5">
           <NoticeMeta category={notice.category} pinned={notice.pinned} publishedAt={notice.publishedAt} className="text-xs" />
           <h1 className="break-keep font-serif text-xl font-semibold leading-snug tracking-tight [overflow-wrap:anywhere] sm:text-2xl">{notice.title}</h1>
@@ -58,7 +58,7 @@ async function NoticeContent({ params }: { params: PageProps<"/notices/[id]">["p
 
 function NoticeSkeleton() {
   return (
-    <div className={cn("flex flex-col gap-3 rounded-3xl px-5 py-6 sm:px-8 sm:py-8", NOTICE_CARD)}>
+    <div className={cn("flex flex-col gap-3 rounded-2xl px-5 py-6 sm:px-8 sm:py-8", NOTICE_CARD)}>
       <Skeleton className="h-4 w-28" />
       <Skeleton className="h-7 w-3/4" />
       <Skeleton className="mt-4 h-56 w-full rounded-2xl" />

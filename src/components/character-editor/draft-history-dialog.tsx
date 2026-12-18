@@ -18,7 +18,7 @@ function thumbnailOf(item: DraftSnapshotItem): string | null {
   return typeof url === "string" && url ? url : null;
 }
 
-/** 헤더 더보기의 「임시 저장 내역」 (투킷 DraftHistory): 한 줄 골라 불러오기, 「편집」으로 여러 개 삭제 */
+/** 상단의 「임시 저장 내역」 (투킷 DraftHistory): 한 줄 골라 불러오기, 「편집」으로 여러 개 삭제 */
 export function DraftHistoryDialog({
   open,
   onOpenChange,
@@ -101,6 +101,7 @@ export function DraftHistoryDialog({
     });
   }
 
+  const selected = items?.find(item => item.id === picked);
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="flex max-h-[88dvh] flex-col gap-3 sm:max-w-md">
@@ -186,7 +187,7 @@ export function DraftHistoryDialog({
                           {active && <Check className="size-3.5" />}
                         </span>
                       )}
-                      <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
+                      <span className="flex aspect-[3/4] w-12 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
                         {thumb ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={thumb} alt="" className="size-full object-cover" />
@@ -218,7 +219,7 @@ export function DraftHistoryDialog({
                   type="button"
                   disabled={!picked || pending}
                   onClick={() => (dirty ? setConfirm("load") : load())}
-                  className="bg-brand h-11 w-full font-semibold text-white hover:brightness-110"
+                  className="h-11 w-full font-semibold"
                 >
                   {pending && <Loader2 className="animate-spin" />}
                   임시 저장 불러오기
@@ -231,8 +232,13 @@ export function DraftHistoryDialog({
         <ConfirmDialog
           open={confirm === "load"}
           onOpenChange={(v) => !v && setConfirm(null)}
-          title="불러오기"
-          description={<span className="whitespace-pre-line">{"현재 제작하고 있는 캐릭터 내용은\n임시 저장하지 않으면 사라져요"}</span>}
+          title="이 버전을 불러올까요?"
+          description={<span className="flex flex-col gap-2">
+            {selected && <strong className="break-words text-foreground">
+              {selected.name.trim() || "이름 없는 캐릭터"} · {formatStamp(selected.updatedAt)}{selected.revision && " · 수정 초안"}
+            </strong>}
+            임시 저장하지 않은 변경은 사라져요.
+          </span>}
           confirmLabel="불러오기"
           onConfirm={load}
         />

@@ -36,9 +36,9 @@ type SearchParams = PageProps<"/notifications">["searchParams"];
 
 export default function NotificationsPage({ searchParams }: PageProps<"/notifications">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8")}>
+    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8")}>
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-xl font-bold lg:text-2xl">알림</h1>
+        <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">알림</h1>
         <Link
           href="/settings/notifications"
           className="-my-3 flex items-center gap-1 py-3 text-xs text-muted-foreground hover:text-foreground"
@@ -198,7 +198,7 @@ function NotificationsSkeleton() {
           <Skeleton key={i} className="h-8 w-14 rounded-full" />
         ))}
       </div>
-      <Skeleton className="h-80 w-full rounded-3xl" />
+      <Skeleton className="h-80 w-full rounded-2xl" />
     </div>
   );
 }

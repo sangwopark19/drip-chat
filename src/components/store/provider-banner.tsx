@@ -25,7 +25,7 @@ export function ProviderBanner({ provider, test = false }: { provider: PaymentPr
   }
   if (provider === "mock") {
     return (
-      <p className="flex items-start gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 text-xs leading-relaxed text-amber-200">
+      <p className="flex items-start gap-2 text-xs leading-relaxed text-amber-800 dark:text-amber-200">
         <FlaskConical className="mt-px size-3.5 shrink-0" />
         <span>
           <b className="font-semibold">모의 결제 (테스트)</b> — 실제 결제 수단이 연결되지 않은 환경이라 결제 없이 바로 지급돼요.

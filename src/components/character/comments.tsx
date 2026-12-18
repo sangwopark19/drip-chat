@@ -16,6 +16,7 @@ import { POINT_NAME } from "@/lib/config";
 import { relativeTime } from "@/lib/format";
 import type { CommentSort, CommentView } from "@/lib/queries/social";
 import { cn } from "@/lib/utils";
+import { useWorkPath } from "./start-chat-panel";
 
 const COMMENT_MAX = 500;
 
@@ -42,7 +43,7 @@ export function Comments({
   /** 제작자가 나를 차단했으면 댓글을 쓸 수 없다 */
   blockedByCreator: boolean;
 }) {
-  const base = `/character/${characterId}?tab=comments`;
+  const base = useWorkPath(characterId, true);
   return (
     <section className="flex flex-col gap-4">
       <div className="flex items-center justify-between gap-2">

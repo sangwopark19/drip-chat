@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "GL", description: "GL 캐릭터와 �
 
 export default function GlPage(props: PageProps<"/gl">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-5 sm:px-6")}>
+    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
       <DiscoverTabs />
       <Suspense fallback={<RankBoardSkeleton />}>
         <GlRanking searchParams={props.searchParams} />

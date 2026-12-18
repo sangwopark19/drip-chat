@@ -78,7 +78,7 @@ export function RegisterReviewDialog({
               onOpenChange(false);
               onConfirm();
             }}
-            className="bg-brand h-11 w-full font-semibold text-white hover:brightness-110"
+            className="h-11 w-full font-semibold"
           >
             확인했어요
           </Button>

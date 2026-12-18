@@ -111,11 +111,11 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
 
   return (
     <ChatView
-      key={room.id}
+      key={`${room.id}/${block?.code ?? "active"}`}
       room={{
         id: room.id,
-        title: room.title,
-        userNote: room.userNote,
+        title: hideContent ? "" : room.title,
+        userNote: hideContent ? "" : room.userNote,
         personaId: room.personaId,
         userNoteId: room.userNoteId,
         scenarioIndex: room.scenarioIndex,
@@ -140,7 +140,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       }}
       character={{
         id: character.id,
-        name: character.name,
+        name: hideContent ? "가려진 대화" : character.name,
         images: visibleImages,
         // 화자 이름·얼굴을 찾는 데 쓰는 항목만 보낸다 (카드 본문은 보내지 않는다).
         cast: hideContent ? [] : character.cast.map(({ id, name, aliases, imageId }) => ({ id, name, aliases, ...(imageId ? { imageId } : {}) })),
@@ -148,7 +148,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         // 성인 콘텐츠를 숨기는 중이면 머리글의 19 표시도 뺀다
         isAdult: character.isAdult && block?.code !== "closed",
         nonCommercial: character.nonCommercial,
-        recommendedModel: character.recommendedModel,
+        recommendedModel: hideContent ? null : character.recommendedModel,
         chatSettings: {
           modelConfig: character.chatSettings?.modelConfig,
           outputLevel: character.chatSettings?.outputLevel,
@@ -177,6 +177,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         hideContent || !scenario
           ? null
           : {
+              title: fill(scenario.title ?? ""),
               date: fill(scenario.date ?? ""),
               location: fill(scenario.location ?? ""),
               replySuggestions: (scenario.replySuggestions ?? []).map(fill),
@@ -216,10 +217,10 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       imageRatings={Object.fromEntries(imageRatings.map((r) => [r.id, { rating: r.rating, feedback: r.feedback }]))}
       models={models}
       initialModelId={initialModelId}
-      personas={personas.map((p) => ({ id: p.id, name: p.name, description: p.description, isDefault: p.isDefault }))}
-      persona={{ name: persona.name, source: persona.source }}
-      rooms={rooms}
-      notes={notes.map((n) => ({
+      personas={hideContent ? [] : personas.map((p) => ({ id: p.id, name: p.name, description: p.description, isDefault: p.isDefault }))}
+      persona={{ name: hideContent ? "" : persona.name, source: persona.source }}
+      rooms={hideContent ? [] : rooms}
+      notes={hideContent ? [] : notes.map((n) => ({
         id: n.id,
         characterId: n.characterId,
         title: n.title,

@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { CHARACTER_TAGS_MAX, POINT_NAME, STAR_NAME } from "@/lib/config";
+import { pairingBadges, pairingFromTaxonomy } from "@/lib/pairing";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -80,6 +81,10 @@ export function OtherTab({
   const isAdult = adultLocked || (draft.isAdult && viewer.adultVerified);
   const bonusPercent = Math.round(exclusiveBonusRate * 100);
 
+  const visibility = VISIBILITY_OPTIONS.find(option => option.value === draft.visibility)?.label;
+  const category = categories.find(option => option.id === draft.categoryId)?.name;
+  const genres = pairingBadges(pairingFromTaxonomy(draft.categoryId, draft.tags)).filter(label => label !== category);
+  const recommended = models.find(model => model.id === draft.recommendedModel);
   const visibilityInvalid = hasProblem(problems, "visibility");
   const categoryInvalid = hasProblem(problems, "category");
   const tagsInvalid = hasProblem(problems, "tags");
@@ -121,6 +126,17 @@ export function OtherTab({
   return (
     <div className="flex flex-col gap-8">
       {status === "published" && review.status !== "approved" && <ReviewNotice review={review} />}
+      <section aria-label="등록 설정 요약" className="rounded-xl border border-border bg-card px-4 py-3">
+        <h2 className="text-base font-bold">{status === "published" ? "수정 후 등록 설정" : "등록 설정"}</h2>
+        <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5 text-sm [overflow-wrap:anywhere]">
+          <dt className="text-muted-foreground">공개 범위</dt>
+          <dd>{visibility ?? "선택 전"} · {isAdult ? "19세 이상" : "전체 이용가"}{draft.isExclusive && " · 아른 온리"}</dd>
+          <dt className="text-muted-foreground">분류</dt>
+          <dd>{[category ?? "카테고리 선택 전", ...genres].join(" · ")}</dd>
+          <dt className="text-muted-foreground">권장 모델</dt>
+          <dd>{recommended?.name ?? "선택 전"}</dd>
+        </dl>
+      </section>
 
       <Field
         label={
@@ -144,7 +160,7 @@ export function OtherTab({
       </Field>
 
       <Field label="캐릭터 공개 여부" required>
-        <div className="grid grid-cols-3 gap-2" role="group" aria-label="캐릭터 공개 여부">
+        <div id="character-visibility" className="grid grid-cols-3 gap-2" role="group" aria-label="캐릭터 공개 여부">
           {VISIBILITY_OPTIONS.map((o) => (
             <OptionButton
               key={o.value}
@@ -215,6 +231,8 @@ export function OtherTab({
         <Field label="해시태그" required description={`최대 ${CHARACTER_TAGS_MAX}개, 최소 1개 이상의 태그를 선택해 주세요`}>
           <button
             type="button"
+            id="character-tags"
+            aria-describedby={tagsInvalid ? "character-issues" : undefined}
             onClick={() => setHashtagOpen(true)}
             className={cn(
               "flex h-11 w-full items-center justify-between gap-2 rounded-lg border border-input px-3 text-left text-sm text-muted-foreground transition-colors hover:bg-input/50 dark:bg-input/30",
@@ -256,7 +274,7 @@ export function OtherTab({
         <Separator />
       </div>
 
-      <Field label="권장 모델" htmlFor="character-model" required description="설정한 권장 모델이 적용됩니다">
+      <Field label="권장 모델" htmlFor="character-model" required description="독자가 이 작품을 처음 시작할 때 권하는 모델이에요.">
         <Select value={draft.recommendedModel ?? ""} onValueChange={(v) => update({ recommendedModel: v || null })}>
           <SelectTrigger
             id="character-model"

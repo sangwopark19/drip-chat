@@ -17,9 +17,9 @@ const BACKFILL_TRIGGERS: BadgeTrigger[] = ["signup", "chat", "character", "follo
 
 export default function BadgesPage() {
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8">
       <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-bold lg:text-2xl">활동 배지</h1>
+        <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">활동 배지</h1>
         <p className="text-sm text-muted-foreground">활동하며 모은 배지예요. 하나를 대표 배지로 고르면 닉네임 옆에 보여요.</p>
       </div>
       <Suspense fallback={<BadgesSkeleton />}>
