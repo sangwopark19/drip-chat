@@ -112,7 +112,7 @@ export function ResumeRow({ items, title }: { items: ResumeItem[]; title?: strin
   );
 }
 
-export function CoverRow({ title, description, href, items, ranked, liked, priority }: {
+export function CoverRow({ title, description, href, items, ranked, liked, priority, mobileOmit }: {
   title: string;
   description?: string;
   href?: string;
@@ -120,13 +120,21 @@ export function CoverRow({ title, description, href, items, ranked, liked, prior
   ranked?: boolean;
   liked?: boolean;
   priority?: boolean;
+  mobileOmit?: ReadonlySet<string>;
 }) {
   if (!items.length) return null;
   return (
     <section aria-label={title} className="min-w-0">
       <HScroll posters label={title} heading={<SectionHead title={title} description={description} href={href} />}>
         {items.map((c, i) => (
-          <CoverCard key={c.id} c={c} priority={priority && i < 2} rank={ranked ? i + 1 : undefined} liked={liked} />
+          <CoverCard
+            key={c.id}
+            c={c}
+            priority={priority && i < 2}
+            rank={ranked ? i + 1 : undefined}
+            liked={liked}
+            className={mobileOmit?.has(c.id) ? "max-sm:hidden" : undefined}
+          />
         ))}
       </HScroll>
     </section>

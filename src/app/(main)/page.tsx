@@ -10,6 +10,7 @@ import { PairingPreferenceDialog, PairingSwitch } from "@/components/discover/pa
 import { RowSkeleton } from "@/components/discover/section";
 import { StripBanners } from "@/components/discover/strip-banner";
 import { AdHome } from "@/components/home/ad-home";
+import { mobilePopularOmissions } from "@/components/home/first-shelves";
 import { CoverRow, ResumeRow } from "@/components/home/home-sections";
 import { isChristmasAd } from "@/lib/ad-home";
 import { latestDevNoteMemo } from "@/lib/dev-notes/data";
@@ -61,9 +62,10 @@ async function HomeContent({ searchParams }: HomeQuery) {
 
   // 순서와 필터는 조회 결과를 따른다. 광고 전용 진입은 별도로 유지한다.
   const rows: ReactNode[] = [];
-  const shelves = sections.map(s => (
+  const omit = mobilePopularOmissions(sections, { signedIn: Boolean(viewer), ad: Boolean(ad) });
+  const shelves = sections.map((s, index) => (
     <CoverRow key={s.id} title={s.title} description={s.description} href={s.href} items={s.items}
-      ranked={s.ranked} liked={s.liked} priority={!personal?.recommended.length && s === sections[0] && !ad} />
+      mobileOmit={index === 1 ? omit : undefined} ranked={s.ranked} liked={s.liked} priority={!personal?.recommended.length && s === sections[0] && !ad} />
   ));
   if (personal?.recommended.length) {
     rows.push(<CoverRow key="recommend" title="오늘의 추천" items={personal.recommended} priority />);
