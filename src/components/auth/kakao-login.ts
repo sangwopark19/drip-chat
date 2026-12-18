@@ -1,4 +1,4 @@
-import { isInAppBrowser, verifyAuthorization } from "./auth-entry";
+import { isKakaoTalkBrowser, verifyAuthorization } from "./auth-entry";
 
 type KakaoSettings = { redirectUri: string; state: string; throughTalk: boolean };
 type KakaoSdk = {
@@ -35,7 +35,7 @@ function loadKakao(): Promise<KakaoSdk | undefined> {
 /** SDK 실행 전까지만 웹으로 자동 전환한다. 호출 후 재시도에는 새 요청이 필요하다. */
 export async function prepareKakaoTalk(settings: KakaoSettings, userAgent: string) {
   const key = process.env.NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY?.trim();
-  if (!key || !/Android|iPhone|iPad|iPod/i.test(userAgent) || isInAppBrowser(userAgent)) return;
+  if (!key || !isKakaoTalkBrowser(userAgent)) return;
   try {
     const sdk = await loadKakao();
     if (sdk && !sdk.isInitialized()) sdk.init(key);

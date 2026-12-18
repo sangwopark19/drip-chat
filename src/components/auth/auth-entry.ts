@@ -1,13 +1,17 @@
 import { regexes } from "zod/mini";
-import type { SocialProvider } from "@/lib/social-auth-shared";
+import type { SocialProvider, SocialProviderAvailability } from "@/lib/social-auth-shared";
+import { BROWSER_SWITCH, browserCampaign } from "@/lib/ad-home";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { couponCode, couponHref } from "@/components/store/coupon-link";
 import { safeNext, withNext } from "./safe-next";
 
+const TIKTOK_APP = /TikTok|musical_ly|\btrill[\/_]/i;
+export type BrowserProvider = "kakao" | "google";
+
 /** 광고 매개변수나 유입 출처로 판단하지 않는다. UA는 브라우저 안내와 SDK 실행 여부만 고른다. */
 export function isInAppBrowser(userAgent: string | null) {
   if (!userAgent) return false;
-  if (/TikTok|musical_ly|\btrill[\/_]|BytedanceWebview|Pangle|Pangolin|Twitter(?:Android| for |\/)|\bX(?:Android| for |\/\d)/i.test(userAgent)) return true;
+  if (TIKTOK_APP.test(userAgent) || /BytedanceWebview|Pangle|Pangolin|Twitter(?:Android| for |\/)|\bX(?:Android| for |\/\d)/i.test(userAgent)) return true;
   if (/KAKAOTALK|Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|\bLine\//i.test(userAgent)) return true;
   if (/;\s*wv\b|\bWebView\b/i.test(userAgent)) return true;
   return /iPhone|iPad|iPod/.test(userAgent) && /AppleWebKit/.test(userAgent)
@@ -62,6 +66,30 @@ export function embeddedPlatform(ua: string | null) {
   if (/Android/i.test(ua)) return "android";
   if (/iPhone|iPad|iPod/i.test(ua)) return "ios";
   return "other";
+}
+
+export function isKakaoTalkBrowser(ua: string | null) {
+  return /Android|iPhone|iPad|iPod/i.test(ua ?? "") && !isInAppBrowser(ua);
+}
+
+/** open은 안내할 버튼만 고른다. 인증은 열린 브라우저에서 직접 눌렀을 때 시작한다. */
+export function authBrowser(ua: string | null, open: string | string[] | undefined, providers: SocialProviderAvailability) {
+  const embedded = embeddedPlatform(ua);
+  const provider: BrowserProvider | undefined = (open === "google" || open === "kakao") && providers[open] ? open : undefined;
+  const externalKakao = Boolean(embedded && providers.kakao && (TIKTOK_APP.test(ua ?? "") || provider === "kakao"));
+  return { embedded, externalKakao, provider, talkBrowser: isKakaoTalkBrowser(ua) } as const;
+}
+
+/** browserEntryPath로 정리한 화면을 메뉴·복사·Chrome 인텐트에 똑같이 사용한다. */
+export function browserEntryUrl(path: string, origin: string, provider: BrowserProvider, utm?: Record<string, string>) {
+  const url = new URL(path, origin);
+  url.searchParams.set("open", provider);
+  const campaign = browserCampaign(utm);
+  if (campaign) {
+    for (const [key, value] of Object.entries(campaign)) url.searchParams.set(key, value);
+    if (!campaign.utm_content) url.searchParams.set("utm_content", BROWSER_SWITCH);
+  }
+  return url;
 }
 
 /** 사용자가 누른 시점에만 호출한다. Chrome을 못 열면 같은 HTTPS 화면에서 메뉴 안내를 계속 보여 준다. */

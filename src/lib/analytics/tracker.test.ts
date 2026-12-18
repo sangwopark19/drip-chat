@@ -77,6 +77,34 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     assert.deepEqual(window.__dripAnalytics!.campaign?.(), {
       utm_source: "tiktok", utm_medium: "paid_social", utm_campaign: "xmas26_carousel", utm_content: "tiktok_only_1216_browser_switch",
     });
+    for (const arm of ["ugc_box_a", "ugc_box_b"]) {
+      const query = "?utm_source=tiktok&utm_medium=paid_social&utm_campaign=xmas26_carousel";
+      page(query + "&utm_content=" + arm + "&utm_term=private&ttclid=private");
+      const expected = {
+        utm_source: "tiktok", utm_medium: "paid_social", utm_campaign: "xmas26_carousel",
+        utm_content: arm, utm_term: "browser_switch",
+      };
+      assert.deepEqual(window.__dripAnalytics!.campaign?.(), expected);
+      window.__dripAnalytics!.track("auth_kakao_browser_guide");
+      window.__dripAnalytics!.track("auth_kakao_chrome_open");
+      assert.deepEqual(sent.at(-1)!.e.map(item => item.n), ["auth_kakao_browser_guide", "auth_kakao_chrome_open"]);
+      const originalSession = sent.at(-1)!.s;
+      page("?next=ignored");
+      assert.deepEqual(window.__dripAnalytics!.campaign?.(), expected);
+      const external = new Map<string, string>();
+      page("?open=kakao&" + new URLSearchParams(expected), external);
+      const switched = sent.at(-1)!;
+      assert.notEqual(switched.s, originalSession);
+      assert.deepEqual(switched.m.u, expected);
+      page("?signup=private", external);
+      window.__dripAnalytics!.track("auth_social_complete");
+      assert.equal(sent.at(-1)?.s, switched.s);
+      assert.deepEqual(window.__dripAnalytics!.campaign?.(), expected);
+      page(query + "&utm_content=" + arm + "&utm_content=other");
+      assert.equal(window.__dripAnalytics!.campaign?.()?.utm_content, undefined);
+      page("?utm_source=x&utm_medium=paid_social&utm_campaign=xmas26_card&utm_content=" + arm);
+      assert.equal(window.__dripAnalytics!.campaign?.()?.utm_content, undefined);
+    }
     for (const step of ["auth_kakao_web", "auth_kakao_talk", "auth_google_redirect", "auth_apple_redirect"]) {
       window.__dripAnalytics!.track(step);
       assert.equal(sent.at(-1)!.e.at(-1)?.n, step);
@@ -87,7 +115,7 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     assert.equal(beacons, 1);
     assert.equal(sent.at(-1)!.e.at(-1)?.n, "auth_kakao_web");
     saved.set("drip.cookieConsent", JSON.stringify({ v: 2, choice: "essential" }));
-    page("");
+    page("?utm_source=tiktok&utm_medium=paid_social&utm_campaign=xmas26_carousel&utm_content=ugc_box_a");
     assert.equal(tabA.has(SESSION_KEY), false);
     assert.equal(saved.has(SESSION_KEY), false);
     assert.equal(window.__dripAnalytics!.campaign?.(), undefined);

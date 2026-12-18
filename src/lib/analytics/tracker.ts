@@ -1,5 +1,5 @@
 import { AUTH_DEPARTURES } from "./social-steps";
-import { isChristmasAd, TIKTOK_ONLY, TIKTOK_ONLY_SWITCH } from "../ad-home";
+import { browserCampaign } from "../ad-home";
 import {
   canUseLocalStorage,
   clickLabel,
@@ -39,6 +39,7 @@ type State = {
   page: { id: string; url: string; path: string; visibleSince: number | null; activeMs: number; maxScroll: number } | null;
   /** 세션 첫 묶음에 함께 보낼 유입 정보 */
   meta: Record<string, unknown>;
+  campaign?: Record<string, string>;
   lastActivity: number;
 };
 
@@ -97,14 +98,16 @@ let consentFallback: string | null = null;
 const hasConsent = () => isAnalyticsAllowed(storageGet(COOKIE_CONSENT_KEY) ?? consentFallback, canUseLocalStorage());
 
 /** 방문자를 구분하는 세션: 30분 넘게 쉬면 새로 연다. */
-function persistentSession(paidEntry: boolean, visitor: string): string {
+function persistentSession(paidEntry: boolean, visitor: string): { id: string; campaign?: Record<string, string> } {
   const now = Date.now();
   // 인증 중 다른 탭에서 새 광고를 열어도 원래 탭의 방문으로 돌아온다. 방문자 변경·만료 시에는 사용하지 않는다.
   if (!paidEntry) {
     try {
       const tab = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) ?? "null");
       if (tab?.visitor === visitor && typeof tab.id === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(tab.id)
-        && typeof tab.last === "number" && tab.last <= now && now - tab.last < SESSION_IDLE_MS) return tab.id;
+        && typeof tab.last === "number" && tab.last <= now && now - tab.last < SESSION_IDLE_MS) {
+        return { id: tab.id, campaign: browserCampaign(tab.campaign) };
+      }
     } catch {
       // 탭 저장소가 막혀 있으면 브라우저 저장소를 쓴다.
     }
@@ -113,20 +116,22 @@ function persistentSession(paidEntry: boolean, visitor: string): string {
     const saved = JSON.parse(storageGet(SESSION_KEY) ?? "null") as { id?: string; last?: number } | null;
     if (!paidEntry && saved?.id && /^[A-Za-z0-9_-]{8,40}$/.test(saved.id) && typeof saved.last === "number" && now - saved.last < SESSION_IDLE_MS) {
       storageSet(SESSION_KEY, JSON.stringify({ id: saved.id, last: now }));
-      return saved.id;
+      return { id: saved.id };
     }
   } catch {
     // 새로 만든다
   }
   const id = randomId();
   storageSet(SESSION_KEY, JSON.stringify({ id, last: now }));
-  return id;
+  return { id };
 }
 
 function touchSession(state: State) {
   if (!state.consent) return;
   try {
-    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now(), visitor: state.visitorId }));
+    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify({
+      id: state.sessionId, last: Date.now(), visitor: state.visitorId, campaign: state.campaign,
+    }));
   } catch {
     // 웹뷰에서 탭 저장소만 막혀 있을 수 있다.
   }
@@ -148,8 +153,8 @@ function landingMeta(): Record<string, unknown> {
   const params = new URLSearchParams(location.search);
   const utm: Record<string, string> = {};
   for (const key of UTM_KEYS) {
-    const v = params.get(key);
-    if (v) utm[key] = v.slice(0, 200);
+    const values = params.getAll(key);
+    if (values.length === 1 && values[0]) utm[key] = values[0].slice(0, 200);
   }
   let tz = "";
   try {
@@ -329,6 +334,7 @@ export function startTracker() {
     reportLeave();
     send(false);
     state.sessionId = randomId();
+    state.campaign = undefined;
     if (state.consent) storageSet(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now() }));
     state.meta = { ...landingMeta(), l: location.pathname, r: "", u: {} };
     const { path, search, url } = currentUrl();
@@ -344,16 +350,10 @@ export function startTracker() {
     // 외부 인증 창으로 이동하기 전에 보낸다. 복귀하지 못한 시도도 성공과 구분할 수 있다.
     if (AUTH_DEPARTURES.has(name)) send(true);
   };
-  // 다른 브라우저에는 공개된 광고명만 넘긴다. 클릭·방문자·세션 식별자나 임의 쿼리는 포함하지 않는다.
+  // 같은 탭 안에서 전체 페이지 이동을 거쳐도 최초 유료 방문의 소재를 유지한다.
   const campaign = () => {
-    const utm = state.meta.u as Record<string, string>;
-    if (!state.consent || !isChristmasAd(utm)) return;
-    const { utm_source, utm_medium, utm_campaign } = utm;
-    const result: Record<string, string> = { utm_source, utm_medium, utm_campaign };
-    if (utm_source === "tiktok" && (utm.utm_content === TIKTOK_ONLY || utm.utm_content === TIKTOK_ONLY_SWITCH)) {
-      result.utm_content = TIKTOK_ONLY_SWITCH;
-    }
-    return result;
+    if (!state.consent || Date.now() - state.lastActivity >= SESSION_IDLE_MS) return;
+    return browserCampaign(state.campaign);
   };
   window.__dripAnalytics = { track, campaign };
 
@@ -494,13 +494,17 @@ function applyConsent(state: State, consent: boolean, initial: boolean, paidEntr
       storageSet(VISITOR_KEY, visitor);
     }
     state.visitorId = visitor;
-    if (initial) state.sessionId = persistentSession(paidEntry, visitor);
-    else storageSet(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now() }));
+    if (initial) {
+      const session = persistentSession(paidEntry, visitor);
+      state.sessionId = session.id;
+      state.campaign = browserCampaign(state.meta.u as Record<string, string>) ?? session.campaign;
+    } else storageSet(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now() }));
   } else {
     storageRemove(VISITOR_KEY);
     storageRemove(SESSION_KEY);
     try { window.sessionStorage.removeItem(SESSION_KEY); } catch { /* 저장소 사용 불가 */ }
     state.visitorId = null;
+    state.campaign = undefined;
     state.sessionId = randomId();
     if (!initial) state.meta = { ...state.meta, l: location.pathname, r: "", u: {} };
   }

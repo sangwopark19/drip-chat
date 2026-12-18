@@ -18,7 +18,7 @@ function authorization(provider: SocialProvider) {
   return url;
 }
 
-test("모바일 인앱에서는 SDK가 있어도 카카오계정 웹 인가로 직접 이동한다", async (t) => {
+test("인앱에서 웹 로그인을 선택하면 SDK가 있어도 웹 인가를 쓰고 일반 모바일에서는 카카오톡을 호출한다", async (t) => {
   const calls: string[] = [];
   const href = authorization("kakao").href;
   const previous = process.env.NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY;

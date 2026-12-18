@@ -2,6 +2,9 @@
 export const SOCIAL_STEPS = {
   auth_google_resume: "전환 후 Google 버튼 우선 표시",
   auth_google_redirect: "Google 인증 페이지 이동 시도",
+  auth_kakao_browser_guide: "카카오 외부 브라우저 안내 선택",
+  auth_kakao_chrome_open: "카카오 Chrome 열기 시도",
+  auth_kakao_resume: "전환 후 카카오 버튼 우선 표시",
   auth_kakao_web: "카카오계정 웹 이동 시도",
   auth_kakao_talk: "카카오톡 실행 시도",
   auth_kakao_web_retry: "카카오톡에서 웹으로 재시도",
@@ -20,5 +23,6 @@ export const SOCIAL_STEP_NAMES = Object.keys(SOCIAL_STEPS) as (keyof typeof SOCI
 /** 페이지를 떠나거나 앱으로 전환하기 전에 확정된 동작까지 전송한다. */
 export const AUTH_DEPARTURES = new Set([
   "auth_google_start", "auth_kakao_start", "auth_apple_start", "auth_chrome_open",
+  "auth_kakao_chrome_open",
   "auth_google_redirect", "auth_kakao_web", "auth_kakao_talk", "auth_apple_redirect",
 ]);
