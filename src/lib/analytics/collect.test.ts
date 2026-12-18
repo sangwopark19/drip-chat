@@ -75,3 +75,18 @@ test("멈춘 본문은 취소하고, 크기 초과·잘못된 JSON은 저장 전
   assert.equal((await stalled).status, 408);
   assert.ok(cancelled);
 });
+
+test("회사 IP의 비로그인·분석 끔 접속은 저장하지 않고, 비슷한 주소는 허용한다", async (t) => {
+  t.mock.property(process, "env", { ...process.env, ANALYTICS_INTERNAL_IPS: "203.0.113.1, 203.0.113.2" });
+  for (const c of [0, 1]) {
+    const body = { ...batch, c, s: "office0001", e: [{ ...pv, i: "officepage" }] };
+    const req = request(body);
+    req.headers.set("x-forwarded-for", "203.0.113.2, 192.0.2.1");
+    assert.deepEqual(await collect(req, JSON.stringify(body)), { status: 204, stored: 0 });
+  }
+  assert.equal((await db.select().from(analyticsSessions).where(eq(analyticsSessions.id, "office0001"))).length, 0);
+  const body = { ...batch, s: "outside001", e: [{ ...pv, i: "outsidepage" }] };
+  const req = request(body);
+  req.headers.set("x-forwarded-for", "203.0.113.20");
+  assert.equal((await collect(req, JSON.stringify(body))).stored, 1);
+});

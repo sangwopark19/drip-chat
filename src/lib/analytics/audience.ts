@@ -1,0 +1,49 @@
+import "server-only";
+import { isIP } from "node:net";
+import { sql } from "drizzle-orm";
+
+function entries(value: string | undefined) {
+  return (value ?? "").split(",").map((v) => v.trim()).filter(Boolean);
+}
+
+function officeIps() {
+  return entries(process.env.ANALYTICS_INTERNAL_IPS).filter((ip) => isIP(ip));
+}
+
+export function isOfficeIp(ip: string) {
+  return officeIps().includes(ip);
+}
+
+/** 운영에서 지정한 주소와 계정만 사용한다. 관리자의 집·통신사 IP로 제외 범위를 자동 확장하지 않는다. */
+export function analyticsScope() {
+  const ips = officeIps();
+  const ids = entries(process.env.ANALYTICS_INTERNAL_USER_IDS);
+  const values = (list: string[]) => sql.join(list.map((value) => sql`${value}`), sql`, `);
+  return sql`
+    internal_users as (
+      select id from "user" where role = 'admin'
+        ${ids.length ? sql`or id in (${values(ids)})` : sql``}
+      union select admin_id from admin_actions where admin_id is not null
+      ${ips.length ? sql`union select user_id from "session" where ip_address in (${values(ips)})` : sql``}
+    ),
+    internal_visitors as (
+      select distinct visitor_id from analytics_sessions
+      where user_id in (select id from internal_users) and visitor_id is not null
+    ),
+    report_sessions as (
+      select s.* from analytics_sessions s
+      where not exists (select 1 from internal_users i where i.id = s.user_id)
+        and not exists (select 1 from internal_visitors i where i.visitor_id = s.visitor_id)
+        -- 해외 Linux Chrome 수집기 패턴. 클릭·이벤트·로그인이 생기면 다시 집계한다.
+        and not (
+          s.device = 'desktop' and s.os = 'Linux' and s.browser = 'Chrome'
+          and s.country not in ('', 'KR') and s.user_id is null and s.events = 0
+          and (s.landing_path = '/tags' or s.landing_path like '/tags/%'
+            or (s.language = 'en-US' and s.timezone in ('America/New_York', 'America/Los_Angeles')
+              and coalesce(s.screen_width, 0) = 1920 and coalesce(s.screen_height, 0) = 1080))
+        )
+    ),
+    report_events as (
+      select e.* from analytics_events e where exists (select 1 from report_sessions s where s.id = e.session_id)
+    )`;
+}

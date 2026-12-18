@@ -145,7 +145,9 @@ export function ShareTable({
   rows,
   empty = "아직 기록이 없어요.",
   columns,
+  precision = 0,
 }: {
+  precision?: number;
   title: string;
   rows: { key: string; label: ReactNode; value: number; extra?: ReactNode[] }[];
   empty?: string;
@@ -187,8 +189,8 @@ export function ShareTable({
                       <div className="h-1.5 min-w-6 flex-1 overflow-hidden rounded-full bg-muted">
                         <div className="h-full rounded-full bg-primary/80" style={{ width: `${total ? (r.value / total) * 100 : 0}%` }} />
                       </div>
-                      <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">
-                        {total ? `${Math.round((r.value / total) * 100)}%` : "-"}
+                      <span className="shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+                        {total ? `${((r.value / total) * 100).toFixed(precision)}%` : "-"}
                       </span>
                     </div>
                   </TableCell>
