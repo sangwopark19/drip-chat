@@ -2127,3 +2127,9 @@ export const siteEventRevisions = pgTable(
   },
   (t) => [index("site_event_revisions_slug_idx").on(t.slug, t.createdAt)],
 ).enableRLS();
+export * from "./mobile";
+export * from "./mobile-auth";
+export * from "./mobile-access";
+export * from "./mobile-commerce";
+export * from "./mobile-runtime";
+export * from "./mobile-media";

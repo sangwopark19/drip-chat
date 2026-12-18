@@ -38,7 +38,10 @@ import { chatRoster } from "@/lib/cast-format";
 import { resolvePersona } from "@/lib/chat/context";
 import { activeStatusWindow } from "@/lib/status-window";
 import { queueRoomFiles, queueStorageDeletion } from "@/lib/storage-cleanup";
-import { isBlockedBy, isSuspended } from "@/lib/moderation";
+import { readWork } from "@/lib/access/works";
+import { classifyRoom } from "@/lib/access/rooms";
+import { canReadWork } from "@/lib/access/blocks";
+import { isSuspended } from "@/lib/moderation";
 
 const uuid = z.string().uuid();
 const messageId = z.string().regex(/^[\w-]{1,64}$/);
@@ -79,8 +82,8 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
   const character = await getCharacter(characterId);
   if (!character) redirect("/");
   if (characterAccess(character, current) !== "ok" || isSuspended(current)) redirect(`/character/${character.id}`);
-  // 제작자가 나를 차단했으면 새 대화를 시작할 수 없다.
-  if (character.creatorId !== current.id && (await isBlockedBy(character.creatorId, current.id))) redirect(`/character/${character.id}`);
+  // 작품 차단과 양방향 사용자 차단은 새 방과 이어쓰기에 함께 적용한다.
+  if (!(await canReadWork(db, current.id, character.id))) redirect(`/character/${character.id}`);
   const index = scenarioId ? character.scenarios.findIndex((scene) => scene.id === scenarioId)
     : Number.isInteger(scenarioIndex) && scenarioIndex >= 0 && scenarioIndex < character.scenarios.length ? scenarioIndex : 0;
   if (index < 0 || !character.scenarios.length) redirect(`/character/${character.id}`);
@@ -90,7 +93,7 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
     ? new Set(shownAssetIds(opening, bodyImageOptions(character.images, publicImagePrefixes(), { imagesEnabled: true, multiImage: true })))
     : null;
   const unlockedImages = shown ? character.images.filter((i) => i.hidden && shown.has(i.id)).map((i) => i.id) : [];
-  // BL은 남성, HL은 여성 페르소나로 시작한다 (맞는 페르소나가 없으면 기본 페르소나·프로필을 따른다).
+  // BL은 남성, HL·GL은 여성 페르소나로 시작한다. 맞는 항목이 없으면 기본 페르소나나 방별 호칭을 쓴다.
   const automatic = choice ? null : await pickPersonaForPairing(current.id, character.pairing);
   const result = await db.transaction(async (tx) => {
     // 로그인 복귀나 재시도가 겹쳐도 같은 장면의 방을 한 번만 연다.
@@ -111,6 +114,11 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
       modelId: character.recommendedModel, personaId,
       ...(unlockedImages.length ? { unlockedImages } : {}),
     }).returning({ id: chatRooms.id });
+    if (!character.isAdult) {
+      const approved = await readWork(tx, current.id, character.id);
+      const key = character.scenarios[index]?.id;
+      if (approved) await classifyRoom(tx, room.id, false, approved.scenes.some(scene => scene.key === key) ? key : undefined);
+    }
     return ok({ id: room.id, checkBadge: selected?.data.checkBadge ?? false });
   });
   if (!result.ok) return result;
@@ -235,7 +243,7 @@ export async function editMessage(
   const [msg] = await db.select().from(messages).where(target);
   if (!msg) return fail("메시지를 찾을 수 없습니다");
   const character = msg.audio ? await getCharacter(owned.room.characterId) : null;
-  const reader = character ? (await resolvePersona(owned.room, owned.current.name)).name : "";
+  const reader = character ? (await resolvePersona(owned.room)).name : "";
   const selected = layoutIndex(msg.meta.layouts, msg.variants, msg.content);
   const variants = msg.variants.map((v, i) => (i === selected ? text : v));
   let command: CommandRef | null | undefined;

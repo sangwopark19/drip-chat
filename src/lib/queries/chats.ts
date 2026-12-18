@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNotNull, isNull, or, sql } f
 import { connection } from "next/server";
 import { db } from "@/db";
 import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, messages, personas, userNotes, type StatusWindowConfig } from "@/db/schema";
+import { notBlockedRoom, notBlockedWork } from "@/lib/access/blocks";
 import { canUseEarlyModel } from "@/lib/club";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
@@ -32,7 +33,7 @@ export async function getRecentRooms(userId: string, limit = 20, opts: { allowAd
     })
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
-    .where(and(eq(chatRooms.userId, userId), opts.excludeAdult ? eq(characters.isAdult, false) : undefined))
+    .where(and(eq(chatRooms.userId, userId), notBlockedWork(userId), opts.excludeAdult ? eq(characters.isAdult, false) : undefined))
     .orderBy(desc(chatRooms.lastMessageAt))
     .limit(limit);
   return rows.map(({ status, moderation, isAdult, ...r }) => {
@@ -121,7 +122,7 @@ export async function listRooms(userId: string) {
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
     .leftJoin(personas, eq(personas.id, chatRooms.personaId))
     .leftJoin(userNotes, eq(userNotes.id, chatRooms.userNoteId))
-    .where(eq(chatRooms.userId, userId))
+    .where(and(eq(chatRooms.userId, userId), notBlockedWork(userId)))
     .orderBy(desc(chatRooms.lastMessageAt));
 }
 
@@ -218,7 +219,7 @@ export async function getRoomForUser(roomId: string, userId: string) {
   const [room] = await db
     .select()
     .from(chatRooms)
-    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, userId)));
+    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, userId), notBlockedRoom(userId)));
   return room ?? null;
 }
 
@@ -245,7 +246,7 @@ export async function listCharacterRooms(userId: string, characterId: string) {
       scenarioIndex: chatRooms.scenarioIndex,
     })
     .from(chatRooms)
-    .where(and(eq(chatRooms.userId, userId), eq(chatRooms.characterId, characterId)))
+    .where(and(eq(chatRooms.userId, userId), eq(chatRooms.characterId, characterId), notBlockedRoom(userId)))
     .orderBy(desc(chatRooms.lastMessageAt));
 }
 

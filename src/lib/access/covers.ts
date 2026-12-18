@@ -1,0 +1,173 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import sharp from "sharp";
+import { z } from "zod";
+import type { Database } from "@/db";
+import { characters, mobileCovers, user, workVersions } from "@/db/schema";
+import { creatorAccess } from "@/lib/identity/policy";
+import { aiPolicy } from "@/lib/mobile/ai-policy";
+import { getConsents, mobileGate } from "@/lib/mobile/auth/consent";
+import { lockFamily, type Principal } from "@/lib/mobile/auth/session";
+import { liveAiAvailable } from "@/lib/mobile/web-ai";
+import type { Executor } from "@/lib/points";
+import { rateLimit } from "@/lib/rate-limit";
+import { notBlockedWork } from "./blocks";
+import { inspectImage, sealMedia, unsealMedia } from "./media-live";
+import { response } from "./start";
+import { eligibleWork, MOBILE_POLICY } from "./works";
+
+const file = z.strictObject({ bytes: z.base64().min(100).max(2_796_204) });
+const prefix = "/files/mobile-cover/";
+export const coverUrl = (id: string) => prefix + id + ".webp";
+export function coverId(url: string | undefined) {
+  const parsed = z.uuid().safeParse(url?.slice(prefix.length, -5));
+  return parsed.success && coverUrl(parsed.data) === url ? parsed.data : null;
+}
+export async function ownedCover(tx: Executor, userId: string, id: string) {
+  const [row] = await tx
+    .select({ id: mobileCovers.id })
+    .from(mobileCovers)
+    .where(and(eq(mobileCovers.userId, userId), eq(mobileCovers.id, id), eq(mobileCovers.policy, MOBILE_POLICY)))
+    .for("share");
+  return row && coverUrl(row.id);
+}
+
+export async function normalizeCover(input: Buffer) {
+  if (input.length > 2_097_152) throw Error("size");
+  const image = sharp(input, { limitInputPixels: 20_000_000, failOn: "warning" });
+  const info = await image.metadata();
+  if (
+    !["jpeg", "png", "webp"].includes(info.format) ||
+    (info.pages ?? 1) !== 1 ||
+    info.width < 160 ||
+    info.height < 160
+  )
+    throw Error("format");
+  return image
+    .rotate()
+    .resize(1280, 1600, { fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 88 })
+    .toBuffer();
+}
+
+export async function uploadCover(req: Request, db: Database, p: Principal, userId: string) {
+  if (p.realm !== "prod" || p.scope !== "member" || !(await liveAiAvailable())) return response(404, "unavailable");
+  const policy = aiPolicy();
+  if (!policy) return response(503, "unavailable");
+  async function check(tx: Executor) {
+    const [owner] = await tx.select().from(user).where(eq(user.id, userId)).for("update");
+    if (
+      !owner ||
+      !creatorAccess(owner).canCreateCharacter ||
+      (await mobileGate(tx, userId, "image")) ||
+      !(await lockFamily(tx, p))
+    )
+      return null;
+    return (await getConsents(tx, userId)).find((v) => v.topic === "image" && v.action === "allow")?.rev ?? null;
+  }
+  const rev = await db.transaction(check);
+  if (!rev) return response(403, "consent_required");
+  if (
+    !(await rateLimit("feature:upload:" + userId, 120, 3600)) ||
+    !(await rateLimit("mobile:cover:" + userId, 20, 86400))
+  )
+    return response(429, "rate_limited");
+  const parsed = file.safeParse(await req.json());
+  if (!parsed.success) return response(400, "invalid_input");
+  const bytes = await normalizeCover(Buffer.from(parsed.data.bytes, "base64")).catch(() => null);
+  if (!bytes) return response(400, "invalid_image");
+  const id = randomUUID();
+  const sealed = sealMedia({ coverId: id, userId, policy: MOBILE_POLICY }, bytes);
+  try {
+    await inspectImage(bytes, policy, { userId }, async () => {
+      if ((await db.transaction(check)) !== rev) throw Error("restricted");
+    });
+  } catch {
+    return response(422, "image_not_approved");
+  }
+  return db.transaction(async (tx) => {
+    if ((await check(tx)) !== rev) return response(403, "consent_required");
+    await tx.insert(mobileCovers).values({ id, userId, policy: MOBILE_POLICY, sealed });
+    return response(200, { coverId: id });
+  });
+}
+
+const missing = () => new Response(null, { status: 404, headers: { "cache-control": "private, no-store" } });
+function render(row: typeof mobileCovers.$inferSelect) {
+  const bytes = unsealMedia({ coverId: row.id, userId: row.userId, policy: row.policy }, row.sealed);
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "content-type": "image/webp",
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "cross-origin-resource-policy": "same-origin",
+    },
+  });
+}
+
+// 앱은 작품의 승인본에 연결된 이미지 또는 제작자 본인이 업로드한 파일만 읽는다.
+export async function appCover(db: Database, id: string, viewer?: string, workId?: string) {
+  if (!z.uuid().safeParse(id).success || (!workId && !viewer)) return missing();
+  if (!workId && viewer) {
+    const [row] = await db
+      .select()
+      .from(mobileCovers)
+      .where(and(eq(mobileCovers.userId, viewer), eq(mobileCovers.id, id), eq(mobileCovers.policy, MOBILE_POLICY)));
+    return row ? render(row) : missing();
+  }
+  if (!workId || !z.uuid().safeParse(workId).success) return missing();
+  const [row] = await db
+    .select({ cover: mobileCovers })
+    .from(characters)
+    .innerJoin(workVersions, eq(workVersions.workId, characters.id))
+    .innerJoin(mobileCovers, eq(mobileCovers.userId, characters.creatorId))
+    .where(
+      and(
+        eligibleWork(viewer),
+        eq(characters.id, workId),
+        eq(mobileCovers.id, id),
+        eq(mobileCovers.policy, MOBILE_POLICY),
+        sql`${workVersions.source}->'images'->0->>'url' = ${coverUrl(id)}`,
+      ),
+    );
+  return row ? render(row.cover) : missing();
+}
+
+export async function webCover(db: Database, id: string, viewer: { id: string; role: string } | null) {
+  const [row] = await db
+    .select()
+    .from(mobileCovers)
+    .where(and(eq(mobileCovers.id, id), eq(mobileCovers.policy, MOBILE_POLICY)));
+  if (!row) return missing();
+  if (viewer?.role !== "admin" && viewer?.id !== row.userId) {
+    const [work] = await db
+      .select({ id: characters.id })
+      .from(characters)
+      .where(
+        and(
+          eq(characters.creatorId, row.userId),
+          eq(characters.isAdult, false),
+          eq(characters.status, "published"),
+          inArray(characters.visibility, ["public", "link"]),
+          eq(characters.moderation, "ok"),
+          eq(characters.reviewStatus, "approved"),
+          viewer ? notBlockedWork(viewer.id) : undefined,
+          sql`${characters.images}->0->>'url' = ${coverUrl(id)}`,
+        ),
+      )
+      .limit(1);
+    if (!work) return missing();
+  }
+  return render(row);
+}
+
+// 업로드 후 저장하지 않은 파일과 연결이 끊긴 파일을 소량씩 회수한다.
+export async function pruneCovers(db: Database) {
+  await db.execute(sql`delete from mobile_covers where id in (
+    select c.id from mobile_covers c where c.created_at < now() - interval '24 hours'
+      and not exists (select 1 from character_drafts d where d.user_id=c.user_id and d.data->'_mobile'->'data'->>'coverId'=c.id::text)
+      and not exists (select 1 from characters w where w.creator_id=c.user_id and w.images->0->>'url'='/files/mobile-cover/'||c.id||'.webp')
+      and not exists (select 1 from version_assets a where a.url='/files/mobile-cover/'||c.id||'.webp')
+    order by c.created_at limit 100 for update skip locked)`);
+}

@@ -1,4 +1,6 @@
 import "server-only";
+import { inReview } from "@/db";
+import { guardedVenice } from "@/lib/mobile/ai-transport";
 import { isMockMode } from "@/lib/ai/provider";
 
 /*
@@ -10,6 +12,12 @@ import { isMockMode } from "@/lib/ai/provider";
 
 function baseUrl() {
   return (process.env.VENICE_BASE_URL ?? "https://api.venice.ai/api/v1").replace(/\/+$/, "");
+}
+
+function send(kind: "image" | "edit" | "voice", guard?: () => Promise<void>) {
+  if (guard) return (url: string, init: RequestInit) => guardedVenice(kind, url, init, guard);
+  if (inReview()) throw Error("review_disabled");
+  return fetch;
 }
 
 function authHeaders() {
@@ -28,14 +36,8 @@ export class VeniceMediaError extends Error {
 }
 
 async function failure(res: Response, fallback: string): Promise<never> {
-  let detail = "";
-  try {
-    const body = (await res.json()) as { error?: string; details?: unknown };
-    detail = typeof body.error === "string" ? body.error : "";
-  } catch {
-    // 본문이 JSON이 아닐 수 있다.
-  }
-  console.error(`[venice] ${fallback} HTTP ${res.status} ${detail}`);
+  await res.body?.cancel().catch(() => undefined);
+  console.error(`[venice] ${fallback} HTTP ${res.status}`);
   if (res.status === 402) throw new VeniceMediaError("AI 서버 크레딧이 부족해요. 관리자에게 문의해 주세요.", res.status);
   if (res.status === 429) throw new VeniceMediaError("요청이 많아요. 잠시 후 다시 시도해 주세요.", res.status);
   throw new VeniceMediaError(fallback, res.status);
@@ -74,11 +76,12 @@ export const PIXEL_SIZES: Record<string, [number, number]> = {
   "16:9": [1280, 720],
 };
 
-export async function generateImage(req: ImageRequest): Promise<GeneratedImage> {
+export async function generateImage(req: ImageRequest, beforeSend?: () => Promise<void>): Promise<GeneratedImage> {
   if (isMockMode()) return mockImage(req);
   const [width, height] = PIXEL_SIZES[req.aspectRatio] ?? PIXEL_SIZES["1:1"];
-  const res = await fetch(`${baseUrl()}/image/generate`, {
+  const res = await send("image", beforeSend)(`${baseUrl()}/image/generate`, {
     method: "POST",
+    redirect: "error",
     headers: authHeaders(),
     signal: AbortSignal.timeout(req.timeoutMs ?? 110_000),
     body: JSON.stringify({
@@ -126,10 +129,11 @@ const POLICY_DETAIL = /content|policy|safety|moderat|violat|nsfw/i;
  * 참조 이미지를 편집해 같은 인물로 새 장면을 그린다 (/image/edit, 응답은 이미지 바이트).
  * 검열(위반·블러·정책 거부)은 422로 던져 호출한 쪽이 다른 모델로 넘길 수 있게 한다.
  */
-export async function editImage(req: EditRequest): Promise<GeneratedImage> {
+export async function editImage(req: EditRequest, beforeSend?: () => Promise<void>): Promise<GeneratedImage> {
   if (isMockMode()) return mockImage({ ...req, prompt: `참조 편집 · ${req.model}`, sizing: "aspect" }, "모의 참조 편집");
-  const res = await fetch(`${baseUrl()}/image/edit`, {
+  const res = await send("edit", beforeSend)(`${baseUrl()}/image/edit`, {
     method: "POST",
+    redirect: "error",
     headers: authHeaders(),
     signal: AbortSignal.timeout(req.timeoutMs ?? 150_000),
     body: JSON.stringify({
@@ -145,10 +149,10 @@ export async function editImage(req: EditRequest): Promise<GeneratedImage> {
   if (!res.ok) {
     const detail = (await res.text().catch(() => "")).slice(0, 300);
     if ([400, 403, 422].includes(res.status) && POLICY_DETAIL.test(detail)) {
-      console.error(`[venice] ${req.model} 편집 거부 HTTP ${res.status} ${detail}`);
+      console.error(`[venice] ${req.model} 편집 거부 HTTP ${res.status}`);
       throw new VeniceMediaError("이용 정책에 맞지 않는 이미지라 만들 수 없어요.", 422);
     }
-    console.error(`[venice] ${req.model} 편집 실패 HTTP ${res.status} ${detail}`);
+    console.error(`[venice] ${req.model} 편집 실패 HTTP ${res.status}`);
     if (res.status === 402) throw new VeniceMediaError("AI 서버 크레딧이 부족해요. 관리자에게 문의해 주세요.", 402);
     if (res.status === 429) throw new VeniceMediaError("요청이 많아요. 잠시 후 다시 시도해 주세요.", 429);
     throw new VeniceMediaError("이미지를 만들지 못했어요", res.status);
@@ -179,12 +183,13 @@ function mockImage(req: ImageRequest, title = "모의 이미지"): GeneratedImag
 
 export type SpeechRequest = { model: string; voice: string; input: string; speed?: number };
 
-export async function synthesizeSpeech(req: SpeechRequest): Promise<{ bytes: Uint8Array; contentType: string }> {
+export async function synthesizeSpeech(req: SpeechRequest, beforeSend?: () => Promise<void>): Promise<{ bytes: Uint8Array; contentType: string }> {
   if (isMockMode()) {
     throw new VeniceMediaError("음성 듣기는 VENICE_API_KEY를 설정해야 쓸 수 있어요", 503);
   }
-  const res = await fetch(`${baseUrl()}/audio/speech`, {
+  const res = await send("voice", beforeSend)(`${baseUrl()}/audio/speech`, {
     method: "POST",
+    redirect: "error",
     headers: authHeaders(),
     signal: AbortSignal.timeout(60_000),
     body: JSON.stringify({

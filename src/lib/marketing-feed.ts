@@ -3,7 +3,7 @@ import { and, count, eq, getTableName, gte, isNotNull, lt, lte, ne, sql, sum, ty
 import { db } from "@/db";
 import { characters, checkIns, chatRooms, creatorGrants, messages, orders, referrals, session, user } from "@/db/schema";
 import { realPaidOrder } from "@/lib/club";
-import { TEST_ORDER_PROVIDERS } from "@/lib/payments";
+import { countsAsRealPayment, REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { shiftDay } from "@/lib/points";
 
 /*
@@ -112,9 +112,9 @@ async function cohortRows(from: string, to: string) {
 
 /** 결제한 날 × 유입 코드: 첫 결제한 사람 수 · 결제액 */
 async function paymentRows(from: string, to: string) {
-  const test = process.env.NODE_ENV === "production" ? TEST_ORDER_PROVIDERS : TEST_ORDER_PROVIDERS.filter((p) => p !== "mock");
+  const real = [...REAL_ORDER_PROVIDERS, "mock"].filter(countsAsRealPayment);
   const firstOfUser = sql`not exists (select 1 from ${orders} as "earlier" where "earlier"."user_id" = ${col(orders.userId)}
-    and "earlier"."status" = 'paid' and "earlier"."provider" not in (${sql.join(test.map((p) => sql`${p}`), sql`, `)})
+    and "earlier"."status" = 'paid' and "earlier"."provider" in (${sql.join(real.map((p) => sql`${p}`), sql`, `)})
     and "earlier"."paid_at" < ${col(orders.paidAt)})`;
   const day = kstDay(orders.paidAt);
   const ref = sql<string>`coalesce(${user.signupRef}, '')`;

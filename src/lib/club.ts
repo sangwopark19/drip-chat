@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gte, isNotNull, isNull, lt, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, isNotNull, isNull, lt, ne, inArray, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { chatRooms, characters, clubRewards, orders, rateLimits, user } from "@/db/schema";
 import { APP_NAME, BONUS_TOTAL_CAP, POINT_NAME } from "@/lib/config";
@@ -17,7 +17,7 @@ import {
   type ClubTierId,
 } from "@/lib/club-tiers";
 import { withJosa } from "@/lib/josa";
-import { countsAsRealPayment, TEST_ORDER_PROVIDERS } from "@/lib/payment-types";
+import { countsAsRealPayment, REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { sendMail } from "@/lib/mail";
 import { notify } from "@/lib/notifications";
 import { grantPoints, kstDay, shiftDay } from "@/lib/points";
@@ -36,8 +36,8 @@ const DAY_MS = 86_400_000;
 
 /** 실결제 주문 조건 (lib/payments.ts countsAsRealPayment와 같은 기준) */
 export function realPaidOrder(): SQL {
-  const test = TEST_ORDER_PROVIDERS.filter((p) => !countsAsRealPayment(p));
-  return and(eq(orders.status, "paid"), notInArray(orders.provider, test))!;
+  const real = [...REAL_ORDER_PROVIDERS, "mock"].filter(countsAsRealPayment);
+  return and(eq(orders.status, "paid"), inArray(orders.provider, real))!;
 }
 
 /** since 이후 실결제 합계(원) */
@@ -305,7 +305,13 @@ export async function sendWelcomeBackMails(now = new Date(), limit = 500) {
   const base = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "";
   let sent = 0;
   for (const r of rows) {
-    await db.update(user).set({ welcomeBackNotifiedAt: now }).where(eq(user.id, r.id));
+    if (!r.last) continue;
+    // 모바일 복귀 알림과 같은 미접속 구간을 선점한다. 접속·철회·다른 채널 선점 뒤에는 보내지 않는다.
+    const [claimed] = await db.update(user).set({ welcomeBackNotifiedAt: now }).where(and(
+      eq(user.id, r.id), eq(user.lastActiveAt, r.last), eq(user.marketingConsent, true), isNull(user.deletionRequestedAt),
+      or(isNull(user.welcomeBackNotifiedAt), lt(user.welcomeBackNotifiedAt, r.last)),
+    )).returning({ id: user.id });
+    if (!claimed) continue;
     try {
       await sendMail({
         to: r.email,

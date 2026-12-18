@@ -1,11 +1,11 @@
 import "server-only";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { personas, user } from "@/db/schema";
+import { personas } from "@/db/schema";
 import { personaGenderFor } from "@/lib/pairing";
 
 export type PersonaPick = {
-  /** 새 방에 지정할 페르소나. 기본 페르소나(없으면 기본 프로필)가 이미 맞으면 null로 두어 기본을 따른다 */
+  /** 새 방에 지정할 페르소나. 기본 페르소나가 이미 맞으면 null로 두어 기본을 따른다 */
   personaId: string | null;
   /** 이 대화에 쓰일 페르소나 성별이 관계 장르와 맞는지 (상세 화면 안내용) */
   matched: boolean;
@@ -30,10 +30,5 @@ export async function pickPersonaForPairing(userId: string, pairing: string): Pr
   if (fallback?.gender === wanted) return { personaId: null, matched: true, wanted };
   const match = rows.find((p) => p.gender === wanted);
   if (match) return { personaId: match.id, matched: true, wanted };
-  if (!fallback) {
-    // 기본 페르소나가 없으면 기본 프로필 성별을 쓴다 (lib/chat/context.ts resolvePersona).
-    const [profile] = await db.select({ gender: user.gender }).from(user).where(eq(user.id, userId));
-    if (profile?.gender === wanted) return { personaId: null, matched: true, wanted };
-  }
   return { personaId: null, matched: false, wanted };
 }

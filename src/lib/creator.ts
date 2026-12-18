@@ -1,6 +1,7 @@
 import { and, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, chatChargeReservations, creatorEarnings, follows, pointTransactions, starTransactions, user } from "@/db/schema";
+import { recordChatEffects } from "@/lib/store/earnings";
 import { prepareChatSettlement } from "@/lib/chat/charge-recovery";
 import { CREATOR_GRADES, creatorRate, gradeInfo, hasFoundingRateBonus, type CreatorGradeId } from "@/lib/creator-rates";
 import { notify } from "@/lib/notifications";
@@ -137,16 +138,18 @@ export async function grantStars(
   orderId?: string,
 ) {
   if (amount <= 0) return;
-  await executor.transaction(async (tx) => {
+  return executor.transaction(async (tx) => {
     const [row] = await tx
       .update(user)
       .set({ stars: sql`${user.stars} + ${amount}` })
       .where(eq(user.id, userId))
       .returning({ stars: user.stars });
     if (!row) return;
-    await tx
+    const [entry] = await tx
       .insert(starTransactions)
-      .values({ userId, amount, balanceAfter: row.stars, type, description, characterId: characterId ?? null, orderId });
+      .values({ userId, amount, balanceAfter: row.stars, type, description, characterId: characterId ?? null, orderId })
+      .returning({ id: starTransactions.id });
+    return entry.id;
   });
 }
 
@@ -204,7 +207,7 @@ export async function settleCreatorEarnings(day: string) {
     if (paidSpent <= 0 && r.chats === 0) continue;
     const founding = hasFoundingRateBonus(r.foundingStatus, r.foundingCohort);
     const rate = creatorRate({ grade: r.grade, isExclusive: r.isExclusive, publishedAt: r.publishedAt, founding, day });
-    const stars = Math.floor(paidSpent * rate);
+    const stars = Math.floor(paidSpent * Math.round(rate * 10_000) / 10_000);
     const credited = await db.transaction(async (tx) => {
       const inserted = await tx
         .insert(creatorEarnings)
@@ -221,7 +224,9 @@ export async function settleCreatorEarnings(day: string) {
         .onConflictDoNothing()
         .returning({ day: creatorEarnings.day });
       if (!inserted.length || stars <= 0) return false;
-      await grantStars(r.creatorId, stars, "chat", `${day} ${r.name} 대화 수익`, r.characterId, tx);
+      const starTx = await grantStars(r.creatorId, stars, "chat", `${day} ${r.name} 대화 수익`, r.characterId, tx);
+      if (!starTx) throw Error("제작자 지갑을 확인할 수 없습니다.");
+      await recordChatEffects(tx, { starTx, userId: r.creatorId, characterId: r.characterId, stars, paidSpent, start, end });
       return true;
     });
     if (credited) settled++;

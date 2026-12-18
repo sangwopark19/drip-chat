@@ -19,6 +19,9 @@ import {
   type ReportStatus,
   type ReportTargetPreview,
 } from "@/lib/queries/admin";
+import { db } from "@/db";
+import { rotateEvidence, openCases } from "@/lib/access/reports";
+import { MessageCase } from "./message-case";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "신고 처리" };
@@ -30,7 +33,7 @@ export default function AdminReportsPage(props: PageProps<"/admin/reports">) {
     <>
       <AdminHeader
         title="신고"
-        description="같은 대상의 신고를 묶어 보여 줘요. 처리하면 그 대상의 열린 신고가 모두 닫히고, 신고자에게 결과 알림이 가요."
+        description="답변 신고는 담당자가 제출한 대화만 확인해요. 기존 신고는 같은 대상끼리 묶어서 처리해요."
       />
       <Suspense fallback={<AdminSkeleton rows={2} />}>
         <ReportList searchParams={props.searchParams} />
@@ -40,12 +43,15 @@ export default function AdminReportsPage(props: PageProps<"/admin/reports">) {
 }
 
 async function ReportList({ searchParams }: { searchParams: PageProps<"/admin/reports">["searchParams"] }) {
-  await requireAdmin();
+  const admin = await requireAdmin();
   const sp = await searchParams;
   const status = pick(sp.status, REPORT_STATUSES, "open");
   const type = pick(sp.type, TYPE_FILTERS, "all");
   const page = parsePage(sp.page);
-  const [{ items, hasNext }, counts] = await Promise.all([adminReportGroups({ status, type, page }), adminPendingCounts()]);
+  const [{ items, hasNext }, counts, cases] = await Promise.all([
+    adminReportGroups({ status, type, page }), adminPendingCounts(),
+    page === 1 && status === "open" && (type === "all" || type === "message") ? openCases(db, admin.id) : [],
+  ]);
 
   const href = (patch: { status?: ReportStatus; type?: (typeof TYPE_FILTERS)[number]; page?: number }) => {
     const s = patch.status ?? status;
@@ -69,7 +75,27 @@ async function ReportList({ searchParams }: { searchParams: PageProps<"/admin/re
         />
       </div>
 
-      {items.length === 0 ? (
+      {cases.length > 0 && process.env.MOBILE_EVIDENCE_KEYS && (
+        <form action={async () => {
+          "use server";
+          await rotateEvidence(db, (await requireAdmin()).id);
+        }}>
+          <button className="rounded-xl border px-4 py-2 text-sm">미종결 사본 최대 50건을 현재 키로 다시 암호화</button>
+        </form>
+      )}
+      {cases.map(row => (
+        <article key={row.id} className="grid gap-3 rounded-2xl border border-border/70 bg-card p-4 text-sm">
+          <header className="flex flex-wrap items-center gap-2">
+            <Pill tone="primary">답변 신고</Pill>
+            <strong>{reportReasonLabel(row.reason)}</strong>
+            <span>{formatDateTime(row.createdAt)}</span>
+          </header>
+          {row.assigned && row.assigned !== admin.id ? (
+            <p className="text-muted-foreground">다른 담당자가 확인 중이에요.</p>
+          ) : <MessageCase id={row.id} mine={row.assigned === admin.id} />}
+        </article>
+      ))}
+      {items.length === 0 && cases.length === 0 ? (
         <EmptyState>{status === "open" ? "처리할 신고가 없어요." : "해당하는 신고가 없어요."}</EmptyState>
       ) : (
         <div className="flex flex-col gap-4">

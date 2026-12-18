@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, isNull, lt, not, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatChargeReservations, chatGenerations, chatRooms, pointTransactions, user } from "@/db/schema";
+import { commitChatLots } from "@/lib/store/ledger";
 import { refundPoints, spendPoints, type ChatChargeSource, type Executor, type SpendResult } from "@/lib/points";
 import type { GenerationInfo, ReplyReceipt } from "./generation-types";
 import { recordRoomEvent } from "./room-events";
@@ -27,10 +28,10 @@ export async function reserveChatCharge(input: Omit<ChatCharge, "chargeId"> & {
   total: number;
   label: string;
   bonusOnly: boolean;
-}) {
+}, executor: Executor = db) {
   const { generationId, roomId, userId, characterId, total, label, bonusOnly } = input;
   const chargeId = total > 0 ? randomUUID() : null;
-  return db.transaction(async tx => {
+  return executor.transaction(async tx => {
     // 정산 직전에는 이미 시작한 선차감의 커밋을 기다린다. 선차감끼리는 서로 막지 않는다.
     if (chargeId) await tx.execute(sql`select pg_advisory_xact_lock_shared(${chargeLock})`);
     const spent = await spendPoints(userId, total, "chat", label, { characterId, bonusOnly, newChatChargeId: chargeId ?? undefined }, tx);
@@ -119,6 +120,7 @@ async function resolveCharge(
     let refundBalance: number | undefined;
     if (save) {
       receipt = await save(tx, pending?.prepaid ?? { total: 0, spent: { paid: 0, bonus: 0, balance: wallet.points, lots: [] } });
+      if (chargeId && !receipt?.refunded) await commitChatLots(tx, chargeId);
     } else if (pending) {
       const { characterId, prepaid } = pending;
       refundBalance = await refundPoints(userId, prepaid.spent, "응답 실패 환불", { characterId, chatSource: prepaid.source }, tx);

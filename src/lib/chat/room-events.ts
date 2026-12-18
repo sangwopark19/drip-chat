@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gt, inArray, lt, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
+import { notBlockedRoom } from "@/lib/access/blocks";
 import { chatGenerations, chatRoomEvents, chatRooms, messages, type MessageMeta } from "@/db/schema";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import type { Executor } from "@/lib/points";
@@ -115,11 +116,11 @@ async function roomSnapshot(roomId: string): Promise<NonNullable<RoomSync["snaps
  * after 번호 뒤에 생긴 이벤트 묶음. 새 이벤트가 없으면 null, 방이 지워졌으면 "gone".
  * 평소에는 방 행 하나만 읽는다 (SSE가 1초마다 부른다).
  */
-export async function readRoomSync(roomId: string, after: number): Promise<RoomSync | "gone" | null> {
+export async function readRoomSync(roomId: string, after: number, userId?: string): Promise<RoomSync | "gone" | null> {
   const [room] = await db
     .select({ seq: chatRooms.eventSeq, messageCount: chatRooms.messageCount })
     .from(chatRooms)
-    .where(eq(chatRooms.id, roomId));
+    .where(and(eq(chatRooms.id, roomId), userId ? and(eq(chatRooms.userId, userId), notBlockedRoom(userId)) : undefined));
   if (!room) return "gone";
   if (room.seq === after) return null;
 
@@ -163,7 +164,7 @@ export async function readRoomSync(roomId: string, after: number): Promise<RoomS
 export function roomSyncStream(
   roomId: string,
   after: number,
-  opts: { durationMs: number; pollMs?: number; pingMs?: number },
+  opts: { durationMs: number; userId?: string; pollMs?: number; pingMs?: number },
 ): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const pollMs = opts.pollMs ?? SYNC_POLL_MS;
@@ -191,7 +192,7 @@ export function roomSyncStream(
         if (Date.now() > deadline) return controller.close();
         let sync: Awaited<ReturnType<typeof readRoomSync>>;
         try {
-          sync = await readRoomSync(roomId, seq);
+          sync = await readRoomSync(roomId, seq, opts.userId);
         } catch (err) {
           // 닫으면 브라우저가 잠시 뒤 마지막 번호로 다시 붙는다.
           console.error("[chat] 방 이벤트를 읽지 못했어요", err);

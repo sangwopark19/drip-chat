@@ -1,3 +1,7 @@
+import { webAiGuard } from "@/lib/mobile/web-ai";
+import { trialConsent, consentError } from "@/lib/mobile/auth/trial";
+import { approveMessage, authorizeRoom, projectedText } from "@/lib/access/rooms";
+import { classify } from "@/lib/mobile/safety";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { after } from "next/server";
 import { createUIMessageStreamResponse } from "ai";
@@ -84,6 +88,7 @@ const errorResponse = (status: number, error: string, code?: string) => Response
 export async function POST(req: Request) {
   const current = await getCurrentUser();
   if (!current) return errorResponse(401, "로그인이 필요합니다", "UNAUTHORIZED");
+  if (process.env.MOBILE_CONFIG && !await trialConsent(current.id,"chat_memory")) return consentError();
   if (isSuspended(current)) return errorResponse(403, "이용이 정지된 계정이라 지금은 대화할 수 없어요. 고객센터에 문의해 주세요.", "SUSPENDED");
   if (!(await rateLimit(`chat:${current.id}`, 20, 60))) {
     return errorResponse(429, "메시지를 너무 빨리 보내고 있어요. 잠시 후 다시 시도해 주세요.", "RATE_LIMIT");
@@ -196,7 +201,7 @@ export async function POST(req: Request) {
 
   /** 출력량 확인 → 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
   const prepareReply = async () => {
-    const persona = await resolvePersona(room, current.name);
+    const persona = await resolvePersona(room);
     // 성인 대화면 관리자가 정한 성인 콘텐츠 수위(노골적·일반)로 묘사한다.
     const adultLevel = await adultContentLevelFor(current, character.isAdult);
     // 노골적 수위의 성인 장면 모드에서 본문 장면 이미지를 켠 방이면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
@@ -362,6 +367,13 @@ export async function POST(req: Request) {
       if (format !== "chat") charge.meta.layouts = appendLayout(undefined, 0, layout);
       await tx.insert(messages).values({ id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge });
     }
+    // 웹 출력의 상태·내부 태그는 제외한다. 웹 요금과 앱 공개 판정을 분리한다.
+    if (process.env.MOBILE_CONFIG && !character.isAdult && classify(projectedText("assistant", text)) === "allow" &&
+        (!body.message || classify(body.message.text) === "allow") && (!body.direction || classify(body.direction) === "allow") &&
+        await authorizeRoom(tx, current.id, room.id)) {
+      if (body.message && !regenerateTarget) await approveMessage(tx, room.id, body.message.id, body.message.text);
+      await approveMessage(tx, room.id, assistantId, text);
+    }
     // 비공개 에셋의 감정이 답변에 나오거나 본문 이미지 코드(img:코드)로 등장하면 이 방에서 해금한다.
     // 감정은 캐릭터 본인의 것이라 인물 카드에 분류한 에셋은 감정으로 해금하지 않는다 (본문 이미지 코드로는 해금된다).
     const appeared = displayedReplyAssets(layout, answer, bodyImages,
@@ -397,7 +409,7 @@ export async function POST(req: Request) {
     generation,
     userMessageId: body.message?.id,
     call: {
-      model: languageModel(model.id),
+      model: languageModel(model.id, webAiGuard(usageTag, "chat_memory", model.id)),
       instructions: system,
       messages: withFormatReminder(turns, showImages ? character.images : [], {
         photos: sceneImages,
@@ -466,7 +478,7 @@ export async function POST(req: Request) {
       console.error("[chat] memory update failed", err);
     }
     if (body.message) await checkBadges(current.id, "chat");
-    if (charged && charged.cost > 0) await maybeAutoRecharge(current, charged.receipt.balance);
+    if ((!process.env.MOBILE_CONFIG || process.env.NODE_ENV === "production") && charged && charged.cost > 0) await maybeAutoRecharge(current, charged.receipt.balance);
   });
 
   return createUIMessageStreamResponse({ stream });

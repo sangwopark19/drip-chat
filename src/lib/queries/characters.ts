@@ -14,9 +14,9 @@ import {
   messages,
   tags,
   user,
-  userBlocks,
   type Character,
 } from "@/db/schema";
+import { notBlockedWork } from "@/lib/access/blocks";
 import { pairingPreferenceOf, pairingsFor } from "@/lib/pairing";
 import { maleLeadWhere } from "@/lib/queries/male-lead";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
@@ -98,15 +98,7 @@ export const cardColumns = {
 export function notBlockedWhere(viewer: CurrentUser | null): SQL[] {
   if (!viewer) return [];
   return [
-    sql`not exists (
-      select 1 from ${userBlocks}
-      where ${userBlocks.blockerId} = ${viewer.id} and ${userBlocks.blockedId} = ${characters.creatorId}
-    )`,
-    sql`not exists (
-      select 1 from ${contentBlocks}
-      where ${contentBlocks.userId} = ${viewer.id} and ${contentBlocks.kind} = 'character'
-        and ${contentBlocks.value} = ${characters.id}::text
-    )`,
+    notBlockedWork(viewer.id),
     sql`not exists (
       select 1 from ${characterTags}
       join ${tags} on ${tags.id} = ${characterTags.tagId}

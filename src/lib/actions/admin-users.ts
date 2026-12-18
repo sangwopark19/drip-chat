@@ -4,6 +4,7 @@ import { and, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
+import { revokeMobileSessions } from "@/lib/mobile/auth/session";
 import { session, user } from "@/db/schema";
 import { isTestGrantReason, TEST_GRANT_ERROR } from "@/lib/admin-point-grant";
 import { CREATOR_GRADES, gradeInfo, grantStars, InsufficientStarsError, spendStars } from "@/lib/creator";
@@ -345,9 +346,14 @@ export async function unsuspendUser(targetId: string): Promise<ActionResult> {
 export async function revokeUserSessions(targetId: string): Promise<ActionResult<{ count: number }>> {
   if (!(await currentAdmin())) return fail(NOT_ADMIN);
   if (!userId.safeParse(targetId).success) return fail("잘못된 요청입니다");
-  const removed = await db.delete(session).where(eq(session.userId, targetId)).returning({ id: session.id });
+  const count = await db.transaction(async tx => {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, targetId)).for("update");
+    const removed = await tx.delete(session).where(eq(session.userId, targetId)).returning({ id: session.id });
+    const mobile = await revokeMobileSessions(tx, targetId);
+    return removed.length + mobile.length;
+  });
   refresh();
-  return ok({ count: removed.length });
+  return ok({ count });
 }
 
 // ── 파운딩 제작자 ────────────────────────────────────────────────────

@@ -1,3 +1,4 @@
+import { webAiGuard } from "@/lib/mobile/web-ai";
 import { createUIMessageStreamResponse, streamText, toUIMessageStream, type ModelMessage } from "ai";
 import { z } from "zod";
 import { findUtilityChatModel } from "@/lib/ai/models";
@@ -82,7 +83,7 @@ export async function POST(req: Request) {
     return errorResponse("사용할 수 있는 AI 모델이 없습니다. 관리자에게 문의해 주세요", 503);
   }
 
-  const userName = current.name.trim() || "사용자";
+  const userName = "나";
   const names = { user: userName, char: draft.name };
   const setup = previewSetup(draft, scenarioIndex, names);
   const { scenario, images, character, cast } = setup;
@@ -157,7 +158,7 @@ export async function POST(req: Request) {
   const usage = { kind: "preview", userId: current.id, modelId: model.id } as const;
   let streamFailed = false;
   const result = streamText({
-    model: languageModel(model.id),
+    model: languageModel(model.id, webAiGuard(usage, "chat_memory", model.id)),
     instructions: system,
     messages: modelMessages,
     // 요청 본문의 메시지는 user·assistant만 받으므로 system은 서버가 만든 턴 문맥뿐이다.

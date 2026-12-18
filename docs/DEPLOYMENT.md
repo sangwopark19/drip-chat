@@ -87,17 +87,21 @@ Google·카카오·Apple 간편 로그인은 [간편 로그인 운영](./SOCIAL_
 
 ## CI (GitHub Actions)
 
-`.github/workflows/ci.yml`이 PR과 `main` 푸시마다 두 작업을 돌립니다. 운영 DB 마이그레이션과 승격은 하지 않습니다. 그 일은 손으로 실행하는 `운영 반영` 워크플로가 맡습니다(아래 배포 절차).
+`.github/workflows/ci.yml`이 PR과 `main` 푸시마다 세 작업을 돌립니다. 운영 DB 마이그레이션과 승격은 하지 않습니다. 그 일은 손으로 실행하는 `운영 반영` 워크플로가 맡습니다(아래 배포 절차).
 
 - **린트·타입·테스트·빌드**: `pnpm install --frozen-lockfile` 후 `pnpm lint`·`pnpm typecheck`·`pnpm test`·`pnpm build`. Node.js 24(Vercel 프로젝트와 같음), pnpm은 `package.json`의 `packageManager` 버전입니다. 빌드는 DB 없이 돌고, Better Auth 비밀값은 CI 전용 자리값입니다.
 - **마이그레이션 리허설 (Postgres 17)**: 운영 Supabase와 같은 메이저 버전의 빈 DB에서 확인합니다.
   - `src/db/schema.ts`와 `drizzle/`이 맞는지(`drizzle-kit generate`가 "No schema changes"여야 함). 스키마만 바꾸고 `pnpm db:generate`를 빠뜨리면 실패합니다. 컬럼 이름 변경처럼 drizzle-kit이 물어봐야 하는 변경도 여기서 실패하니 로컬에서 생성해 커밋합니다.
   - `drizzle-kit check`로 스냅숏 충돌 확인. 두 브랜치가 같은 번호(예: `0007`)를 따로 만들면 실패하니, 나중에 병합하는 쪽이 번호를 다시 만듭니다.
   - `pnpm db:migrate`로 `0000`부터 적용하고, 한 번 더 실행해 바뀌는 것이 없는지와 적용 기록 수가 `drizzle/meta/_journal.json` 항목 수와 같은지 확인합니다.
+  - `pnpm mobile:postgres`는 별도 로컬 컨테이너에서 구버전 데이터 이행과 차감·비용·발송 경합을 시험합니다.
+- **모바일 계약·검사**에서 공유 계약, 앱 타입·린트·단위 시험, Expo 설정과 양 플랫폼 번들을 확인합니다. 웹 배포 워크플로가 확인하는 검사 이름은 그대로 유지합니다.
+
+모바일 개발은 [격리된 로컬 서버](MOBILE_IMPLEMENTATION.md)에서만 실행합니다. Vercel의 STAGED 빌드는 모바일 시험 환경으로 사용하지 않습니다. [Mac 빌드와 모의 배포](../scripts/mobile/release.md)에는 운영 반영 단계가 없습니다.
 
 ### main 브랜치 보호
 
-저장소 설정의 `main` 브랜치 보호(비공개 저장소라 GitHub Pro 필요)가 위 두 검사를 필수로 겁니다.
+저장소 설정의 `main` 브랜치 보호(비공개 저장소라 GitHub Pro 필요)가 기존 웹 검사와 Postgres 17 검사를 필수로 겁니다.
 
 - 두 검사가 GitHub Actions에서 통과해야 병합할 수 있습니다. 같은 이름이라도 다른 앱이 보낸 결과는 인정하지 않습니다.
 - PR이 최신 `main`을 포함해야 병합됩니다(엄격 모드). 다른 PR이 먼저 병합돼 뒤처지면(`BEHIND`) `main`을 받아 다시 푸시하고 CI를 다시 통과시킵니다. 같은 번호 마이그레이션 충돌은 이때 `drizzle-kit check`로 드러납니다.

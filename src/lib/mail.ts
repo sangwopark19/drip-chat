@@ -34,6 +34,10 @@ export async function sendMail(mail: Mail) {
     console.info(`[mail] (발송 비활성) to=${mail.to} subject="${mail.subject}" link=${mail.actionUrl}`);
     return;
   }
+  if (mail.to.toLowerCase().endsWith("@privaterelay.appleid.com")) {
+    const { appleRelayDisabled } = await import("@/lib/mobile/auth/apple-events");
+    if (await appleRelayDisabled(mail.to)) throw Error("Apple 이메일 전달이 꺼져 있습니다");
+  }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" },

@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { TIKTOK_ONLY, TIKTOK_ONLY_SWITCH } from "@/lib/ad-home";
 import { SOCIAL_STEP_NAMES, type SOCIAL_STEPS } from "@/lib/analytics/social-steps";
-import { TEST_ORDER_PROVIDERS } from "@/lib/payment-types";
+import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 
 export type AdRow = {
   source: string;
@@ -49,7 +49,7 @@ export type AdRow = {
 export async function adConversions(since: Date) {
   await connection();
   const stepNames = sql.join(SOCIAL_STEP_NAMES.map((name) => sql`${name}`), sql`,`);
-  const testProviders = sql.join(TEST_ORDER_PROVIDERS.map((p) => sql`${p}`), sql`,`);
+  const realProviders = sql.join(REAL_ORDER_PROVIDERS.map((p) => sql`${p}`), sql`,`);
   const result: unknown = await db.execute(sql`
     with visits as (
       select s.id, s.visitor_id, s.user_id, s.started_at, s.landing_path,
@@ -119,7 +119,7 @@ export async function adConversions(since: Date) {
       from visits v join orders o on o.user_id = v.user_id
       where o.kind = 'charge' and o.status = 'paid' and not o.auto
         and o.paid_at >= v.started_at and o.paid_at < v.started_at + interval '24 hours'
-        and o.provider not in (${testProviders}) and o.refunded_amount < o.amount
+        and o.provider in (${realProviders}) and o.refunded_amount < o.amount
       order by o.id, v.started_at desc, v.id desc
     ), charges as (
       select a.id, sum(a.amount) as amount, bool_or(exists (

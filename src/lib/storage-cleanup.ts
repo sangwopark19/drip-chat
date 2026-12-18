@@ -3,6 +3,7 @@ import { cropSources } from "@/lib/character-files";
 import { and, asc, eq, inArray, isNotNull, or, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import { audioFiles } from "@/lib/chat/audio-files";
 import { db } from "@/db";
+import { versionAssets, workVersions } from "@/db/mobile-access";
 import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, siteEvents, siteEventRevisions, storageDeletions, user } from "@/db/schema";
 import type { Executor } from "@/lib/points";
 import { storage, storageKeyOf } from "@/lib/storage";
@@ -123,7 +124,7 @@ export async function usedKeys(keys: string[]): Promise<Set<string>> {
   );
   const eventImage = sql<string>`${siteEvents.data} #>> '{image,src}'`;
   const revisionImage = sql<string>`${siteEventRevisions.data} #>> '{image,src}'`;
-  const [profiles, characterRows, coverRows, postRows, generated, drafts, draftCovers, eventRows, revisionRows, bannerRows, crops, savedCrops] = await Promise.all([
+  const [profiles, characterRows, coverRows, postRows, generated, drafts, draftCovers, eventRows, revisionRows, bannerRows, crops, savedCrops, versionRows] = await Promise.all([
     db.select({ url: user.image }).from(user).where(inArray(user.image, urls)),
     db.select({ images: characters.images }).from(characters).where(containsAny(characters.images, imageItems)),
     db.select({ url: characters.coverImage }).from(characters).where(inArray(characters.coverImage, urls)),
@@ -139,6 +140,9 @@ export async function usedKeys(keys: string[]): Promise<Set<string>> {
     db.select({ url: banners.imageUrl }).from(banners).where(inArray(banners.imageUrl, urls)),
     db.select({ data: characters.imageCrops }).from(characters).where(cropMatch(characters.imageCrops)),
     db.select({ data: draftCrops }).from(characterDrafts).where(cropMatch(draftCrops)),
+    db.select({ url: versionAssets.url }).from(versionAssets)
+      .innerJoin(workVersions, eq(workVersions.id, versionAssets.versionId))
+      .where(and(inArray(versionAssets.url, urls), or(eq(workVersions.active, true), eq(workVersions.state, "pending")))),
   ]);
   for (const r of [...crops, ...savedCrops]) for (const source of cropSources(r.data)) mark(source);
   for (const r of profiles) mark(r.url);
@@ -151,6 +155,7 @@ export async function usedKeys(keys: string[]): Promise<Set<string>> {
   for (const r of bannerRows) mark(r.url);
   for (const r of eventRows) mark(r.url);
   for (const r of revisionRows) mark(r.url);
+  for (const r of versionRows) mark(r.url);
 
   // 장면 이미지는 그린 사용자의 대화방 메시지(분기한 방 포함)에만 붙는다.
   const genKeys = keys.filter((k) => k.startsWith("gen/"));

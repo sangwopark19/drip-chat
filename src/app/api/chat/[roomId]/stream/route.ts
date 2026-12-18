@@ -1,6 +1,8 @@
 import { createUIMessageStreamResponse } from "ai";
 import { activeGeneration, getGeneration, replayGeneration } from "@/lib/chat/generation";
 import { GENERATION_ID_PATTERN } from "@/lib/chat/generation-types";
+import { db } from "@/db";
+import { canReadWork } from "@/lib/access/blocks";
 import { getBalance } from "@/lib/points";
 import { getRoomForUser } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
@@ -28,5 +30,9 @@ export async function GET(req: Request, ctx: RouteContext<"/api/chat/[roomId]/st
   const id = new URL(req.url).searchParams.get("gen");
   const row = id && GENERATION_ID_PATTERN.test(id) ? await getGeneration(room.id, id) : await activeGeneration(room.id);
   if (!row || row.status === "cancelled") return new Response(null, { status: 204 });
-  return createUIMessageStreamResponse({ stream: replayGeneration(row, { deadlineMs: (maxDuration - 10) * 1000, readBalance: () => getBalance(current.id) }) });
+  return createUIMessageStreamResponse({ stream: replayGeneration(row, {
+    deadlineMs: (maxDuration - 10) * 1000,
+    readBalance: () => getBalance(current.id),
+    canReplay: () => canReadWork(db, current.id, room.characterId),
+  }) });
 }

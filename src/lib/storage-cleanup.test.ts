@@ -6,6 +6,7 @@ import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { banners, characterDrafts, characters, chatRooms, imageGenerations, messages, posts, siteEvents, siteEventRevisions, storageDeletions, user } from "@/db/schema";
 import { WITHDRAWAL_GRACE_DAYS } from "@/lib/config";
+import { reviewWork, submitWork } from "./access/works";
 import { characterFileUrls } from "./character-files";
 import {
   draftFileUrls,
@@ -130,6 +131,23 @@ describe("대기열 쌓기", () => {
 });
 
 describe("정기 작업 파일 삭제", () => {
+  test("앱 공개 승인본을 대체한 후에만 이전 그림을 정리한다", async () => {
+    const me = await makeUser();
+    const key = `u/${me}/first.png`;
+    const first = upload(key);
+    const id = await makeCharacter(me, [first]);
+    const v1 = await submitWork(db, me, id);
+    assert.ok(await reviewWork(db, v1.id, "approved"));
+    await db.update(characters).set({ images: [] }).where(eq(characters.id, id));
+    await queueStorageDeletion(db, [first]);
+    const v2 = await submitWork(db, me, id);
+    await purgeStorageDeletions();
+    assert.ok(bucket.has(key));
+    assert.ok(await reviewWork(db, v2.id, "approved"));
+    await purgeStorageDeletions();
+    assert.ok(!bucket.has(key));
+  });
+
   test("관리자 이벤트와 이전 판에서 사용하는 그림을 보존한다", async () => {
     const current = upload("u/editor/current.jpg");
     const old = upload("u/editor/previous.jpg");

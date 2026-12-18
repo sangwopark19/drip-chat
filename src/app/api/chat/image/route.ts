@@ -1,3 +1,4 @@
+import { consentError, trialConsent } from "@/lib/mobile/auth/trial";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -43,6 +44,7 @@ const errorResponse = (status: number, error: string, code?: string) => Response
 export async function POST(req: Request) {
   const current = await getCurrentUser();
   if (!current) return errorResponse(401, "로그인이 필요합니다", "UNAUTHORIZED");
+  if (process.env.MOBILE_CONFIG && (!(await trialConsent(current.id, "chat_memory")) || !(await trialConsent(current.id, "image")))) return consentError();
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "잘못된 요청입니다");
 
@@ -92,7 +94,7 @@ export async function POST(req: Request) {
     // 성인 장면은 참조 편집 모델(노출을 검열한다)을 거치지 않고 성인 장면 모델로 바로 그린다.
     const editModels = explicit ? [] : await sceneEditModels();
     const reference = editModels.length ? pickReferenceImage(character.images, meta.emotion) : null;
-    const persona = scene.includes("@") ? (await resolvePersona(room, current.name)).name : "";
+    const persona = scene.includes("@") ? (await resolvePersona(room)).name : "";
     const [prompt, referenceBytes] = await Promise.all([
       suggestImagePrompt({
         name: character.name,

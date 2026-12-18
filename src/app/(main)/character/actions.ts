@@ -18,6 +18,7 @@ import {
   type KeywordBook,
 } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { submitWork } from "@/lib/access/works";
 import { saveCharacterTags } from "@/lib/contest-entries";
 import { checkBadges } from "@/lib/badges";
 import { EXCLUSIVE_LOCK_DAYS } from "@/lib/config";
@@ -326,6 +327,11 @@ export async function saveCharacter(
         isExclusive: draft.isExclusive,
         scenarioCount: scenarios.length,
       }, now);
+
+      // 시험 환경에서 웹으로 수정 등록해도 같은 원본을 앱에서 다시 판정한다.
+      if (process.env.MOBILE_CONFIG && needsReview && !isAdult && (!existing || existing.moderation === "ok")) {
+        await submitWork(tx, ownerId, characterId);
+      }
 
       // 수정 등록을 마치면 남아 있던 수정 초안은 반영된 것으로 본다.
       if (publish) {

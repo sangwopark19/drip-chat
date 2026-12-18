@@ -1,3 +1,4 @@
+import { consentError, trialConsent } from "@/lib/mobile/auth/trial";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { IMAGE_KEYWORD_MAX_LENGTH, IMAGE_KEYWORDS_MAX, IMAGE_PROMPT_MAX } from "@/components/ai-image/constants";
@@ -41,6 +42,7 @@ const error = (message: string, status = 400, code?: string) => Response.json({ 
 export async function POST(req: Request) {
   const current = await getCurrentUser();
   if (!current) return error("로그인이 필요합니다", 401);
+  if (process.env.MOBILE_CONFIG && (!(await trialConsent(current.id, "image")))) return consentError();
   if (isSuspended(current)) return error("이용이 제한된 계정이에요", 403, "SUSPENDED");
 
   let json: unknown;

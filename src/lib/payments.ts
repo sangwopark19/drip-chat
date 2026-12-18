@@ -3,7 +3,7 @@ import { and, count, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sum } from
 import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { autoRecharges, orders, type Order } from "@/db/schema";
-import { countsAsRealPayment, TEST_ORDER_PROVIDERS, type PaymentProvider } from "@/lib/payment-types";
+import { countsAsRealPayment, TEST_ORDER_PROVIDERS, WEB_ORDER_PROVIDERS, type PaymentProvider } from "@/lib/payment-types";
 import { isTossReviewer, tossReviewConfig, TOSS_CHARGE_LIMIT, type Buyer } from "@/lib/toss-review";
 import { getActiveBillingCard } from "@/lib/billing-cards";
 import { realPaidOrder, refreshClubTier } from "@/lib/club";
@@ -169,7 +169,9 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
     const [claimed] = await tx
       .update(orders)
       .set({ status: "paid", paidAt: new Date(), paymentKey: payment.paymentKey, method: payment.method })
-      .where(and(eq(orders.id, orderId), eq(orders.status, "pending")))
+      // 스토어 주문은 검증한 원거래와 동결한 권리로만 처리한다.
+      .where(and(eq(orders.id, orderId), eq(orders.status, "pending"),
+        inArray(orders.provider, [...WEB_ORDER_PROVIDERS])))
       .returning();
     if (!claimed) return null;
     const userId = claimed.userId;

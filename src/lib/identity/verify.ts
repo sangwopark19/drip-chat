@@ -94,7 +94,10 @@ export async function completeIdentityVerification(
     .from(identityVerifications)
     .where(and(eq(identityVerifications.id, requestId), eq(identityVerifications.provider, provider.id)))
     .limit(1);
-  if (!request) return { result: "failed", returnTo: IDENTITY_DEFAULT_RETURN };
+  // 앱 전용 요청과 알 수 없는 목적을 웹 성인 인증으로 해석하지 않는다.
+  if (!request || !["creator", "adult", "reverify"].includes(request.purpose)) {
+    return { result: "failed", returnTo: IDENTITY_DEFAULT_RETURN };
+  }
   if (request.status !== "requested") return { result: "failed", returnTo: request.returnTo };
   // 로그인이 풀렸으면 아직 반영하지 않는다. 콜백 라우트가 로그인 뒤 이 주소로 다시 오게 한다(요청은 10분 동안 유효).
   if (!sessionUserId) return { result: "login", returnTo: request.returnTo };

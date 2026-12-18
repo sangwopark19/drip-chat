@@ -17,6 +17,7 @@ import { account, characters } from "@/db/schema";
 import { mailEnabled } from "@/lib/mail";
 import { requireUser } from "@/lib/session";
 import { authProviders } from "@/lib/social-auth";
+import { AITrial } from "./ai-trial";
 
 export const metadata: Metadata = { title: "계정" };
 
@@ -45,7 +46,7 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
     db.select({ value: count() }).from(characters).where(eq(characters.creatorId, me.id)),
   ]);
   const hasPassword = accounts.some((a) => a.providerId === "credential" && a.password);
-  const providers = [...new Set(accounts.map((a) => PROVIDER_LABEL[a.providerId] ?? a.providerId))];
+  const providers = [...new Set(accounts.filter((a) => !a.providerId.startsWith("mock:")).map((a) => PROVIDER_LABEL[a.providerId] ?? a.providerId))];
   const devMailNotice = process.env.NODE_ENV !== "production" && !mailEnabled();
   const canSetPasswordByEmail = mailEnabled() || devMailNotice;
 
@@ -92,6 +93,8 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
           {hasPassword ? <ChangePasswordForm /> : <SetPasswordByEmail email={me.email} devMailNotice={devMailNotice} />}
         </SettingsCard>
       )}
+
+      {process.env.MOBILE_CONFIG && <AITrial />}
 
       <SettingsCard title="로그인 기기">
         <SignOutEverywhere />

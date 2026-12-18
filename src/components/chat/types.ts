@@ -126,7 +126,7 @@ export type ChatViewProps = {
   initialModelId: string;
   personas: PersonaOption[];
   /** 이 방에서 캐릭터가 부르는 내 이름과 출처 */
-  persona: { name: string; source: "persona" | "default" | "profile" };
+  persona: { name: string; source: "persona" | "default" | "alias" };
   rooms: RoomSummary[];
   notes: UserNoteItem[];
   passes: ChatPass[];

@@ -72,8 +72,8 @@ jobs:
         env:
           SHA: ${{ steps.target.outputs.sha }}
         run: |
-          # main 브랜치 보호의 필수 검사 두 개. GitHub Actions(앱 15368)가 보낸 결과만 인정한다.
-          required='["린트·타입·테스트·빌드","마이그레이션 리허설 (Postgres 17)"]'
+          # 웹·마이그레이션·모바일 검사. GitHub Actions(앱 15368)가 보낸 결과만 인정한다.
+          required='["린트·타입·테스트·빌드","마이그레이션 리허설 (Postgres 17)","모바일 계약·검사"]'
           for attempt in $(seq 1 60); do
             gh api "repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?per_page=100" > "$RUNNER_TEMP/checks.json"
             state=$(jq -r --argjson required "$required" '
@@ -84,7 +84,7 @@ jobs:
                 else "pending" end' "$RUNNER_TEMP/checks.json")
             case "$state" in
               success)
-                echo "CI 두 작업 통과"
+                echo "CI 세 작업 통과"
                 exit 0
                 ;;
               failure)

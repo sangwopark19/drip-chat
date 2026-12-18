@@ -295,6 +295,76 @@
       "when": 1797301016392,
       "tag": "0041_chat_charge_recovery",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797411756826,
+      "tag": "0042_mobile_environment",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1797411793207,
+      "tag": "0043_mobile_accounts_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1797411805327,
+      "tag": "0044_mobile_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1797411949749,
+      "tag": "0045_mobile_runtime",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1797412689925,
+      "tag": "0046_mobile_media",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797413163499,
+      "tag": "0047_mobile_controls",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1797562246281,
+      "tag": "0048_mobile_delivery_and_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1797562476510,
+      "tag": "0049_mobile_covers",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797562511712,
+      "tag": "0050_mobile_oauth_revoke",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1797562664110,
+      "tag": "0051_apple_login_and_revocation_expiry",
+      "breakpoints": true
     }
   ]
 }

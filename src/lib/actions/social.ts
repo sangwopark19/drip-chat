@@ -13,7 +13,8 @@ import { REPORT_REASONS, REPORT_TARGETS, isBlockedBetween, isSuspended, type Rep
 import { notify } from "@/lib/notifications";
 import { canViewCharacter, coverImageUrl } from "@/lib/queries/characters";
 import { rateLimit } from "@/lib/rate-limit";
-import { getCurrentUser } from "@/lib/session";
+import { reviewMessageReport, reportInput } from "@/lib/access/reports";
+import { canSeeAdult, getCurrentUser } from "@/lib/session";
 import { fail, ok, type ActionResult } from "./result";
 
 const uuid = z.string().uuid();
@@ -313,6 +314,21 @@ const reportSchema = z.object({
   detail: z.string().trim().max(500).optional(),
 });
 
+/** 답변은 선택한 시점의 사본만 전달한다. 다른 신고 유형은 기존 경로로 보낸다. */
+export async function reportMessage(input: {
+  targetId: string; reason: ReportReason; detail?: string; selectedIds: string[]; previewProof?: string;
+}) {
+  const current = await getCurrentUser();
+  if (!current || isSuspended(current)) return fail("로그인 상태를 다시 확인해 주세요.");
+  const parsed = reportInput.safeParse({
+    target: { kind: "message", id: input?.targetId, version: "web" }, selectedIds: input?.selectedIds,
+    reason: input?.reason, detail: input?.detail, previewProof: input?.previewProof,
+  });
+  if (!parsed.success) return fail("신고 사유와 전달할 대화를 확인해 주세요.");
+  const result = await reviewMessageReport(db, current.id, parsed.data, { kind: "web", canSeeAdult: canSeeAdult(current) });
+  return result ? ok(result) : fail("대화가 바뀌었거나 확인 시간이 지났어요. 다시 확인해 주세요.");
+}
+
 /** 신고 접수. 같은 대상은 사용자당 한 번만 접수된다. */
 export async function report(input: z.input<typeof reportSchema>): Promise<ActionResult<{ duplicated: boolean }>> {
   const current = await getCurrentUser();
@@ -320,6 +336,7 @@ export async function report(input: z.input<typeof reportSchema>): Promise<Actio
   if (isSuspended(current)) return fail("이용이 정지된 계정이에요");
   const parsed = reportSchema.safeParse(input);
   if (!parsed.success) return fail("신고 사유를 선택하세요");
+  if (parsed.data.targetType === "message") return fail("신고할 대화를 먼저 확인해 주세요.");
   if (parsed.data.reason === "other" && !parsed.data.detail) return fail("기타 사유를 적어 주세요");
   const inserted = await db
     .insert(reports)

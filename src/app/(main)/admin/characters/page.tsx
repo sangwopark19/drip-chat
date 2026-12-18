@@ -41,6 +41,9 @@ export default function AdminCharactersPage(props: PageProps<"/admin/characters"
   return (
     <>
       <AdminHeader title="캐릭터" description="등록 심사와 운영 조치를 해요. 조치 사유는 캐릭터 기록에 남고 제작자에게 알림이 가요." />
+      {process.env.MOBILE_CONFIG && (
+        <Link href="/admin/mobile/review" className="text-sm font-medium text-primary hover:underline">앱 작품 검토로 이동</Link>
+      )}
       <Suspense fallback={<AdminSkeleton rows={1} />}>
         <CharacterList searchParams={props.searchParams} />
       </Suspense>

@@ -108,6 +108,8 @@ export const feedbackReasonLabel = (code: string) => FEEDBACK_REASON_LABEL[code]
 
 export const ORDER_STATUS_LABEL: Record<string, string> = { pending: "결제 대기", paid: "결제 완료", partial: "부분 환불", refund_requested: "환불 신청", refund_pending: "환불 확인 중", failed: "실패", canceled: "취소" };
 export const ORDER_PROVIDER_LABEL: Record<string, string> = {
+  apple: "App Store",
+  play: "Google Play",
   firstpay: "KPN 퍼스트페이",
   firstpay_test: "KPN 퍼스트페이(테스트)",
   toss: "토스페이먼츠",

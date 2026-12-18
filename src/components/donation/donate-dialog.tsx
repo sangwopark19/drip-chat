@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { Gift, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -34,6 +34,7 @@ export function DonateDialog({
   const [custom, setCustom] = useState("");
   const [message, setMessage] = useState("");
   const [pending, startTransition] = useTransition();
+  const command = useRef<{ key: string; body: string } | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -58,13 +59,17 @@ export function DonateDialog({
   const submit = () =>
     startTransition(async () => {
       if (!valid) return void toast.error(`${DONATION_MIN.toLocaleString()}~${DONATION_MAX.toLocaleString()}${POINT_NAME} 사이 정수로 입력해 주세요`);
+      const body = JSON.stringify([target.userId, target.character?.id, value, message.trim()]);
+      if (command.current?.body !== body) command.current = { body, key: crypto.randomUUID() };
       const res = await donate({
+        commandId: command.current.key,
         toUserId: target.userId,
         characterId: target.character?.id,
         amount: value,
         message: message.trim(),
       });
       if (!res.ok) return void toast.error(res.error);
+      command.current = null;
       setPaid(res.data.paid);
       setMessage("");
       toast.success("후원했어요! 따뜻한 응원이 제작자에게 전해졌어요");

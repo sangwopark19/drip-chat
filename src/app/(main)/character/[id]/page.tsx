@@ -31,6 +31,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
+import { canReadWork } from "@/lib/access/blocks";
 import { characterUpdates } from "@/db/schema";
 import { publicScene, publicScenario } from "@/lib/opening-scene";
 import { publicGallery, publicRoles, scenarioCard } from "@/lib/public-character";
@@ -65,10 +66,10 @@ import { cn } from "@/lib/utils";
 export async function generateMetadata(props: PageProps<"/character/[id]">) {
   const { id } = await props.params;
   await connection();
-  const c = await getCharacter(id);
+  const [c, viewer] = await Promise.all([getCharacter(id), getCurrentUser()]);
   // 누구나 볼 수 있고 목록에도 나오는 캐릭터만 이름·소개를 메타데이터에 노출하고 검색 엔진에 올린다.
   // 링크 공개·운영자 숨김(moderation hidden)·삭제·비공개 캐릭터는 링크로 열려도 검색 결과에 남지 않게 한다.
-  if (!c || characterAccess(c, null) !== "ok" || c.visibility !== "public" || c.moderation !== "ok") {
+  if (!c || characterAccess(c, null) !== "ok" || c.visibility !== "public" || c.moderation !== "ok" || (viewer && !(await canReadWork(db, viewer.id, id)))) {
     return { title: "캐릭터", robots: { index: false } };
   }
   const description = publicAssetText(cardBlurb(c), c.images).slice(0, 140);
@@ -116,7 +117,8 @@ async function CharacterProfile({
   const isOwner = viewer?.id === character.creatorId;
   const isAdmin = viewer?.role === "admin";
   const blocks = viewer && !isOwner ? await characterBlockState(viewer.id, character.id, character.creatorId) : null;
-  if (blocks && !isAdmin) {
+  if (blocks?.blockedByCreator) notFound();
+  if (blocks) {
     const reason: UnavailableReason | null = blocks.characterBlocked ? "blocked_character" : blocks.creatorBlocked ? "blocked_creator" : null;
     if (reason) return <CharacterUnavailable reason={reason} characterId={character.id} creatorId={character.creatorId} />;
   }

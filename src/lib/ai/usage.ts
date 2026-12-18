@@ -3,7 +3,8 @@ import { eq } from "drizzle-orm";
 import { generateText, type LanguageModelUsage, type ProviderMetadata } from "ai";
 import { db } from "@/db";
 import { aiUsage, chatRooms } from "@/db/schema";
-import { isMockMode } from "@/lib/ai/provider";
+import { webAiGuard } from "@/lib/mobile/web-ai";
+import { isMockMode, languageModel } from "@/lib/ai/provider";
 import { VeniceMediaError } from "@/lib/ai/venice-media";
 import { loadPrices, priceUsd } from "@/lib/ai/venice-pricing";
 
@@ -111,7 +112,7 @@ export async function recordUsage(entry: UsageRecord) {
       note: (entry.note ?? "").slice(0, 200),
     });
   } catch (err) {
-    console.error("[usage] 원가를 기록하지 못했어요", err);
+    console.error("[usage] 원가를 기록하지 못했어요", err instanceof Error ? err.name : "error");
   }
 }
 
@@ -148,7 +149,7 @@ export function failureNote(err: unknown): string {
   if (cause instanceof Error) {
     if (cause.name === "TimeoutError") return "timeout";
     if (cause.name === "AbortError") return "aborted";
-    return cause.message.slice(0, 120) || cause.name;
+    return process.env.MOBILE_CONFIG ? "error" : cause.message.slice(0, 120) || cause.name;
   }
   return "error";
 }
@@ -156,10 +157,16 @@ export function failureNote(err: unknown): string {
 type GenerateTextOptions = Parameters<typeof generateText>[0];
 
 /** generateText를 부르고 원가를 남긴다. 실패하면 청구되지 않은 실패로 남기고 오류를 그대로 던진다. */
-export async function generateTextWithUsage(options: GenerateTextOptions, usage: UsageTag) {
+export async function generateTextWithUsage(options: GenerateTextOptions, usage: UsageTag, revalidate?: () => Promise<void>) {
   const modelId = typeof options.model === "string" ? options.model : options.model.modelId;
   try {
-    const result = await generateText(options);
+    const web = webAiGuard(usage, usage.kind === "image_prompt" ? "image" : "chat_memory", modelId);
+    const guard = revalidate ? async () => {
+      if (!web) throw Error("restricted");
+      await web();
+      await revalidate();
+    } : web;
+    const result = await generateText(guard ? { ...options, model: languageModel(modelId, guard), maxRetries: 0 } : options);
     await recordUsage({ ...usage, modelId, ...textUsage(result) });
     return result;
   } catch (err) {

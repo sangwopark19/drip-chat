@@ -2,7 +2,7 @@ import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
-import { TEST_ORDER_PROVIDERS } from "@/lib/payments";
+import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { kstDay, shiftDay } from "@/lib/points";
 
 /*
@@ -38,8 +38,8 @@ async function rows<T>(query: SQL): Promise<T[]> {
 }
 
 const ts = (d: Date) => sql`${d.toISOString()}::timestamptz`;
-const testProviders = sql.join(
-  TEST_ORDER_PROVIDERS.map((p) => sql`${p}`),
+const realProviders = sql.join(
+  REAL_ORDER_PROVIDERS.map((p) => sql`${p}`),
   sql`, `,
 );
 
@@ -138,7 +138,7 @@ export async function analyticsOverview(period: AnalyticsPeriod) {
             where r.user_id = m.user_id and msg.role = 'user' and msg.created_at >= r.created_at
           ))::int as "chatted",
           (select count(*) from members m where exists (
-            select 1 from orders o where o.user_id = m.user_id and o.status = 'paid' and o.provider not in (${testProviders})
+            select 1 from orders o where o.user_id = m.user_id and o.status = 'paid' and o.provider in (${realProviders})
           ))::int as "paid",
           (select count(*) from "user" where created_at >= ${s})::int as "allSignups"
       `),

@@ -230,7 +230,7 @@ function PersonaForm({ room, personas, onApply }: { room: RoomState; personas: P
           <RadioGroupItem value="" className="mt-0.5" />
           <div className="text-sm">
             <p className="font-medium">기본 설정 사용</p>
-            <p className="text-xs text-muted-foreground">기본 페르소나가 없으면 내 기본 프로필(닉네임·상세정보)을 써요.</p>
+            <p className="text-xs text-muted-foreground">기본 페르소나가 없으면 방에서 정한 호칭이나 ‘나’를 써요.</p>
           </div>
         </label>
         {personas.map((p) => (

@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { PGlite } from "@electric-sql/pglite";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
@@ -8,7 +9,13 @@ export type Database = PgDatabase<PgQueryResultHKT, typeof schema>;
 
 type DbState = { db: Database; close: () => Promise<void>; driver: "pglite" | "postgres" };
 
-const globalForDb = globalThis as unknown as { __dripDb?: DbState };
+const globalForDb = globalThis as unknown as { __dripDb?: DbState; __areunReview?: AsyncLocalStorage<Database> };
+const review = globalForDb.__areunReview ??= new AsyncLocalStorage<Database>();
+export function inReview() { return review.getStore() !== undefined; }
+export function runReview<T>(source: Database, action: () => T) {
+  if (source === db || source === globalForDb.__dripDb?.db || inReview()) throw Error("review_database");
+  return review.run(source, action);
+}
 
 /**
  * DATABASE_URL이 있으면 표준 Postgres(Supabase 등)에, 없으면 로컬 PGlite에 연결한다.
@@ -36,14 +43,14 @@ function state(): DbState {
 /** 첫 사용 시점에 연결한다 (빌드 단계에서 DB를 열지 않기 위해 지연 초기화). */
 export const db: Database = new Proxy({} as Database, {
   get(_target, prop) {
-    const real = state().db as unknown as Record<PropertyKey, unknown>;
+    const real = getDb() as unknown as Record<PropertyKey, unknown>;
     const value = real[prop];
     return typeof value === "function" ? (value as (...a: unknown[]) => unknown).bind(real) : value;
   },
 });
 
 export function getDb(): Database {
-  return state().db;
+  return review.getStore() ?? state().db;
 }
 
 export function dbDriver() {

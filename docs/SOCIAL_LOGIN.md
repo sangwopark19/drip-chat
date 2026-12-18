@@ -1,6 +1,49 @@
 # 간편 로그인 운영
 
-아른은 Better Auth의 Google·카카오·Apple 제공자를 사용한다. Supabase Auth 설정은 사용하지 않으며 DB 스키마 변경도 없다. **제공자 앱과 인증키는 아른 공식계정으로만 만든다.** 개인 계정·아이콘스·그랩잇 앱의 키나 OAuth 동의 화면을 재사용하지 않는다.
+아른은 Better Auth의 Google·카카오·Apple 제공자를 사용한다. Supabase Auth는 사용하지 않는다. 모바일 인증과 철회 기록에는 별도 DB 이행이 필요하다. **제공자 앱과 인증키는 아른 공식계정으로만 만든다.** 개인 계정·아이콘스·그랩잇 앱의 키나 OAuth 동의 화면을 재사용하지 않는다.
+
+## 모바일 개발 환경
+
+[모바일 개발 서버](MOBILE_IMPLEMENTATION.md)는 별도 앱 세션과 일회용 교환권을 사용합니다. 소셜 3종과 본인확인은 합성 자료로만 시험합니다. 이 문서의 웹 제공자 키를 모바일 개발 서버에 복사하면 시작이 차단됩니다.
+
+## 모바일 정식 빌드의 인증 경로
+
+운영 연동은 `MOBILE_AUTH_ENABLED=true`, `MOBILE_MIN_AGE=15` 또는 `19`, 운영 구성과 DB 환경 표식을 모두 대조한 뒤 열린다. 스토어에서 더 높은 등급이 나오면 높은 하한을 적용한다. 19세 설정에서는 직접 입력한 연령만으로 활동할 수 없다. 프로필 생일과 제작 유예를 나이 증빙으로 쓰지 않는다. 가입 자체는 웹과 같은 만 14세 기준이다. 하한이 콘텐츠 열람 자체에 적용되는 경우 별도 접근 제한 검토 전에는 출시하지 않는다.
+
+모바일에 별도 앱을 만들거나 기존 웹 콜백을 지우면 기존 소셜 회원과 연결이 끊길 수 있다. 같은 공식 제공자 설정에 아래 주소를 **추가**한다. 설정을 마치기 전에는 각 공급자의 실인증을 통과로 기록하지 않는다.
+
+| 항목 | 추가 주소와 확인할 내용 |
+|---|---|
+| Google | 기존 웹 클라이언트에 `https://m.areun.ai/api/mobile/browser/callback/google` 추가 |
+| 카카오 | 기존 앱의 REST API 키에 `https://m.areun.ai/api/mobile/browser/callback/kakao` 추가 |
+| Apple | 기존 Services ID와 기본 App ID 그룹 확인 후 `m.areun.ai`, `https://m.areun.ai/api/mobile/browser/callback/apple` 추가. 기본 App ID 서버 통지 URL은 `https://areun.ai/api/apple-login/events` |
+| NICE | 기존 NICE 고정 IP 연동을 사용하고 결과 URL 및 닫기 URL로 `https://m.areun.ai/api/mobile/browser/nice/{요청번호}` 허용 확인 |
+| 앱 복귀 | iOS Associated Domains와 Android App Links에서 `https://m.areun.ai/return`만 인증 복귀로 등록. 중간 페이지 `https://areun.ai/api/app-return`는 다른 도메인을 사용 |
+| 비밀번호 | 웹의 `/reset-password`와 Better Auth 재설정 메일을 사용. `RESEND_API_KEY`와 검증된 `MAIL_FROM` 설정 전에는 버튼을 숨긴다. Apple 가리기 이메일 전달 설정 확인 |
+
+- 네이티브 앱이 시스템 브라우저를 열고 가입을 선택한 경우에만 필수 동의를 함께 보낸다. 시작권은 10분 안에 한 번만 유효하다. 앱 PKCE와 제공자별 OAuth state는 각각 독립적이다. Apple은 `form_post`로 돌아온다. 전용 브라우저 쿠키와 요청을 검증해 공급자 코드를 암호화한 뒤 앱으로 돌아가는 60초짜리 일회권만 URL 프래그먼트에 싣는다. 서버·프록시의 접근 로그와 분석 도구에서 인증 경로·쿼리·헤더 원문을 남기지 않는다.
+- 원래 설치·세션·PKCE·state를 확인한 뒤 Better Auth로 교환한다. 웹 쿠키를 앱에 전달하지 않고 임시 세션을 지운다. 앱을 종료했거나 만료되면 새로 시작한다. 계정 연결은 같은 이메일만 허용한다. 탈퇴 신청·철회·전 기기 로그아웃·정산은 기존 로그인 방식으로 다시 확인하고 같은 명령에 한 번만 쓸 수 있는 5분짜리 재인증권을 발급한다. 정산 확인권 자체는 60초이며 만료되면 금액부터 다시 확인한다.
+- NICE 콜백 쿼리로는 결과를 확정하지 않는다. 네이티브 복귀와 세션을 검증하고 결과 조회를 한 번 선점한다. 서버 간 조회가 끊겨 `identity_verifications.status = 'processing'`으로 남으면 같은 계정의 신규 앱 인증이 닫힌다. 운영자가 업체 거래 번호로 상태를 대조한 후에만 재처리한다. 앱의 연령 확인은 웹 성인 노출을 켜지 않는다.
+- [계정 삭제 안내](https://areun.ai/delete-account)는 로그인 전 열리며, 계정 설정에서 회원 탈퇴를 신청한다. 탈퇴 시 웹·앱 세션과 광고 동의를 함께 해제한다. `0050`·`0051` 이행 후 탈퇴 대기 중인 계정의 공급자 인증 철회 요청만 암호화해 보관한다. 모바일 예약 작업이 5분부터 최대 1시간 간격으로 재시도하며 24시간이 지나면 만료시킨다. 철회 대기 작업은 성공·탈퇴 철회·계정 삭제 때 제거한다. `[oauth]` 오류 건수를 확인한다. 이미 전송된 철회는 되돌아가지 않으며 로그인 시 다시 인증한다.
+- Apple 서버 통지는 서명·발급자·수신자·시각을 확인한다. 이메일 릴레이 변경은 가리기 이메일 발송에 반영하고, 연결 철회나 Apple 계정 삭제가 확인되면 해당 토큰과 웹·앱 세션을 폐기한다. 아른 계정과 다른 로그인 연결, 원장은 유지한다.
+- 회귀 시험은 `pnpm exec tsx --conditions=react-server --test src/lib/mobile/auth/*.test.ts`로 실행한다. 합성 키와 공급자 응답만 사용한다. 실기기 시스템 인증 복귀, NICE 등록, 실제 메일 수신, 스토어 도메인 검증과 서버 통지 도달은 별도 확인 대상이다.
+
+참고 자료는 [Apple 인증 상태 변경](https://developer.apple.com/documentation/signinwithapple/processing-changes-for-sign-in-with-apple-accounts), [Apple 토큰 철회](https://developer.apple.com/documentation/signinwithapplerestapi/revoke-tokens), [서로 다른 도메인에서 앱으로 복귀하기](https://developer.apple.com/documentation/technotes/tn3155-debugging-universal-links), [Google OAuth 정책](https://developers.google.com/identity/protocols/oauth2/policies), [Google 토큰 철회](https://developers.google.com/identity/protocols/oauth2/web-server#tokenrevoke), [카카오 연결 끊기](https://developers.kakao.com/docs/ko/kakaologin/rest-api#unlink)다.
+
+### 심사 전용 이메일과 예시 데이터
+
+심사자는 정식 앱의 이메일 로그인 화면에 전용 정보를 입력한다. `@review.areun.ai`는 일반 웹·앱 가입과 재설정에서 예약한 도메인이다. 서버가 별도 DB에서 계정과 허용된 ID를 확인한 뒤 해당 영역의 설치 증명과 세션을 발급한다. DB를 선택하는 메뉴나 요청 헤더는 제공하지 않는다. 심사 전용 회원에게는 외부 소셜 연결·휴대폰 인증·실기기 알림 등록을 제공하지 않는다.
+
+[시드 도구](../scripts/mobile/review-seed.ts)는 스키마 이행을 마친 **별도의 빈 심사 프로젝트**에만 쓴다. `mobile_environment`의 단일 행은 `realm=review`, `environment_id=6d2ac19e-6ddb-47b8-b834-f9d653ded41d`여야 한다. 이 도구는 DB나 표식을 만들지 않으며 기존 회원·작품·주문·설치·모델이 하나라도 있으면 중단한다. 개발 DB나 운영 자료를 복제하지 않는다.
+
+| 변수 | 입력 형식과 사용처 |
+|---|---|
+| `MOBILE_REVIEW_DATABASE_URL` | 심사 프로젝트의 공유 풀러 6543 연결 문자열. TLS 검증을 강제하며 운영 프로젝트 주소는 거부한다. 시드와 앱 서버에 각각 안전하게 설정한다. |
+| `MOBILE_REVIEW_USER_IDS` | 독자·제작자·탈퇴 확인 순서로 서로 다른 UUID 세 개를 담은 JSON 배열. 앱 서버와 시드에서 같은 값을 사용한다. |
+| `MOBILE_REVIEW_CREDENTIALS` | 같은 순서의 `email`과 `password` 객체 세 개를 담은 JSON 배열. 전용 주소와 각기 다른 16자 이상의 무작위 암호를 시드 실행 환경으로만 전달한다. 앱 서버와 저장소에는 두지 않는다. |
+| `MOBILE_REVIEW_MODEL` | 승인된 대화 모델의 `id`와 크라운 단가 `cost`를 담은 JSON 객체. 이 값은 시드에만 쓴다. 실제 발신·비용 승인과는 별개다. |
+
+운영 설정을 읽지 않는 전용 셸에서만 `pnpm exec tsx --conditions=react-server scripts/mobile/review-seed.ts --apply`를 실행한다. 명령 인자나 로그에 비밀을 넣지 않는다. 합성 계정마다 보너스 3,000크라운과 성인 연령 구간을 넣고 제작자에게만 제작 확인 상태를 부여한다. 심사자에게 일반 작품 ‘비 오는 토요일’과 기존 대화, 검토 대기 작품 ‘마지막 수요일’을 제공한다. 실제 매출이나 가입 보상·관리자 권한을 만들지 않으며 AI 전송과 광고 수신은 동의 전 상태다. 실사용자에게는 발급하지 않는다. 앱 심사 메모에는 이 격리 방식과 한국 휴대폰 인증을 거치지 않는 이유를 설명하고 로그인 정보는 심사자 전용 입력란에만 넣는다.
 
 ## 활성화 조건
 

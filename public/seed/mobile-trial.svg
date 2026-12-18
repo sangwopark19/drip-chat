@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800"><metadata><x:xmpmeta xmlns:x="adobe:ns:meta/">
+<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+<rdf:Description rdf:about="" xmlns:Iptc4xmpExt="http://iptc.org/std/Iptc4xmpExt/2008-02-29/" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<Iptc4xmpExt:DigitalSourceType>http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia</Iptc4xmpExt:DigitalSourceType>
+<xmp:CreatorTool>아른 AI 이미지 (areun.ai)</xmp:CreatorTool>
+<dc:description><rdf:Alt><rdf:li xml:lang="x-default">생성형 인공지능(AI)으로 만든 이미지입니다. AI-generated image.</rdf:li></rdf:Alt></dc:description>
+</rdf:Description>
+</rdf:RDF>
+</x:xmpmeta></metadata>
+  <rect width="600" height="800" fill="#263655"/>
+  <circle cx="302" cy="335" r="179" fill="#f9ddbc"/>
+  <path d="M0 478L147 340 351 514 508 400 600 462V800H0Z" fill="#617792"/>
+  <path d="M0 605L172 492 319 566 481 498 600 583V800H0Z" fill="#37466b"/>
+  <path d="m300 260 18 57 57 18-57 18-18 57-18-57-57-18 57-18Z" fill="#fff8e9"/>
+</svg>

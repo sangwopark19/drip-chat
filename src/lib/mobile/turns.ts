@@ -1,0 +1,458 @@
+import "server-only";
+import { createHmac, randomUUID } from "node:crypto";
+import { and, desc, eq, sql } from "drizzle-orm";
+import type { Turn } from "@areun/mobile-contracts";
+import { db } from "@/db";
+import {
+  aiModels,
+  roomClassifications,
+  mobileControls,
+  chatGenerations,
+  chatRooms,
+  workVersions,
+  characters,
+  consentHeads,
+  deliveries,
+  messages,
+  turnCommands,
+  user,
+} from "@/db/schema";
+import { approveMessage, authorizeRoom, readRoom } from "@/lib/access";
+import { expireStaleGenerations, getGeneration } from "@/lib/chat/generation";
+import { finishGeneration, reserveChatCharge } from "@/lib/chat/charge-recovery";
+import { messageCost } from "@/lib/chat/pricing";
+import { settleReplyCharge } from "@/lib/chat/reply-charge";
+import { projectedText } from "@/lib/access/rooms";
+import { refreshMemoryBook } from "@/lib/chat/memory";
+import { aiPolicy, liveConsent } from "./ai-policy";
+import { liveProvider } from "./live-provider";
+import { liveAiAvailable } from "./web-ai";
+import { recordUsage } from "@/lib/ai/usage";
+import { resolvePersona } from "@/lib/chat/context";
+import { activePasses } from "@/lib/passes";
+import { rateLimit } from "@/lib/rate-limit";
+import type { Executor } from "@/lib/points";
+import { mobileGate } from "./auth/consent";
+import { lockFamily, type Principal } from "./auth/session";
+import { reserveCall, settleCall } from "./budget";
+import { classify, checkedText } from "./safety";
+
+export class TurnError extends Error {
+  constructor(
+    public status: number,
+    code: string,
+  ) {
+    super(code);
+  }
+}
+type Prompt = {
+  work?: string;
+  persona?: string;
+  text: string;
+  name: string;
+  memory: string;
+  history: { role: string; text: string }[];
+};
+export interface LocalProvider {
+  generate: (input: Prompt) => AsyncIterable<string>;
+  check: (raw: string) => Promise<boolean>;
+}
+export const mockProvider: LocalProvider = {
+  async *generate({ memory }) {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    yield memory ? "응, 기억해. " : "반가워. ";
+    await new Promise((resolve) => setTimeout(resolve, 850));
+    yield memory || "오늘은 어떤 이야기를 해 볼까?";
+  },
+  async check() {
+    return false;
+  },
+};
+async function mobileModel(tx: Executor) {
+  const id = liveConsent() ? aiPolicy()?.chat : "gemini-3-8-flash";
+  if (!id) return null;
+  const [model] = await tx
+    .select()
+    .from(aiModels)
+    .where(and(eq(aiModels.enabled, true), eq(aiModels.id, id)));
+  if (!model || model.cost <= 0 || (model.earlyUntil && model.earlyUntil > new Date())) return null;
+  return model;
+}
+async function quote(tx: Executor, userId: string, model: NonNullable<Awaited<ReturnType<typeof mobileModel>>>) {
+  const now = new Date();
+  const passes = await activePasses(userId, now, tx);
+  return messageCost({
+    model,
+    thinking: "low",
+    multiplier: 1,
+    noteExtended: false,
+    memoryChunks: 0,
+    unlimitedPass: passes.some((p) => p.kind === "unlimited" && p.startsAt <= now),
+  }).total;
+}
+export async function mobilePrice(userId: string) {
+  const model = await mobileModel(db);
+  return model ? quote(db, userId, model) : null;
+}
+const consent = (userId: string) => and(eq(consentHeads.userId, userId), eq(consentHeads.topic, "chat_memory"));
+const command = (userId: string, key: string) => and(eq(turnCommands.userId, userId), eq(turnCommands.key, key));
+
+export async function commandStatus(userId: string, key: string) {
+  const [row] = await db.select().from(turnCommands).where(command(userId, key));
+  if (!row || !(await authorizeRoom(db, userId, row.roomId))) return null;
+  return turnStatus(userId, row.roomId, row.generationId);
+}
+export async function turnStatus(userId: string, roomId: string, generationId: string) {
+  const [row] = await db
+    .select({
+      status: chatGenerations.status,
+      receipt: turnCommands.receipt,
+      refunded: chatGenerations.refunded,
+      messageId: chatGenerations.messageId,
+      safe: sql<string>`case when ${chatGenerations.status}='streaming' then ${chatGenerations.text} else '' end`,
+    })
+    .from(turnCommands)
+    .innerJoin(
+      chatGenerations,
+      and(
+        eq(chatGenerations.id, turnCommands.generationId),
+        eq(chatGenerations.createdAt, turnCommands.createdAt),
+        eq(chatGenerations.roomId, roomId),
+      ),
+    )
+    .where(
+      and(
+        eq(turnCommands.roomId, roomId),
+        eq(turnCommands.userId, userId),
+        eq(turnCommands.generationId, generationId),
+      ),
+    );
+  if (!row || !(await authorizeRoom(db, userId, roomId))) return null;
+  const { safe, ...state } = row;
+  const text = safe && classify(safe) === "allow" && !(await mobileGate(db, userId, "chat_memory")) ? safe : "";
+  return { ...state, generationId, safeRev: text.length, ...(text ? { text } : {}), clear: state.status === "failed" };
+}
+
+export async function startTurn(
+  p: Principal,
+  roomId: string,
+  key: string,
+  input: Turn,
+  secret: Buffer,
+  override?: LocalProvider,
+) {
+  const { userId } = p;
+  const policy = p.realm === "prod" && (await liveAiAvailable()) ? aiPolicy() : null;
+  if (
+    !userId ||
+    p.scope !== "member" ||
+    (p.realm === "dev" ? process.env.NODE_ENV === "production" : !policy || !!override)
+  )
+    throw new TurnError(403, "restricted");
+  const { generationId } = input;
+  const message = input.kind === "submit" ? input.message : undefined;
+  const instruction = message?.text ?? (input.kind === "regenerate" ? (input.direction ?? "") : "이야기를 이어 줘.");
+  const mac = createHmac("sha256", secret)
+    .update(JSON.stringify([roomId, input]))
+    .digest("hex");
+  if (!(await authorizeRoom(db, userId, roomId))) throw new TurnError(404, "unavailable");
+  await expireStaleGenerations(roomId);
+  const claim = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('areun.chat-charge'))`);
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+    if (!(await lockFamily(tx, p))) throw new TurnError(401, "expired");
+    const [prev] = await tx.select().from(turnCommands).where(command(userId, key));
+    if (prev) {
+      if (prev.mac !== mac) throw new TurnError(409, "key_conflict");
+      return null;
+    }
+    const gate = await mobileGate(tx, userId, "chat_memory");
+    if (gate) throw new TurnError(403, gate);
+    const [head] = await tx.select().from(consentHeads).where(consent(userId));
+    if (classify(instruction) === "deny") throw new TurnError(422, "unsafe_input");
+    await tx.select({ id: chatRooms.id }).from(chatRooms).where(eq(chatRooms.id, roomId)).for("update");
+    const room = await readRoom(tx, userId, roomId);
+    if (!room) throw new TurnError(404, "unavailable");
+    if (room.seq !== input.contextRev) throw new TurnError(409, "stale");
+    if (!(await rateLimit("chat:" + userId, 20, 60, 1, tx))) throw new TurnError(429, "rate_limited");
+    if (input.kind === "regenerate") {
+      const [last] = await tx
+        .select({ id: messages.id, role: messages.role })
+        .from(messages)
+        .where(eq(messages.roomId, roomId))
+        .orderBy(desc(messages.createdAt), desc(messages.id))
+        .limit(1);
+      if (last?.id !== input.target || last.role !== "assistant" || room.messages.at(-1)?.id !== last.id)
+        throw new TurnError(409, "stale");
+    }
+    if (message) {
+      const [used] = await tx.select({ id: messages.id }).from(messages).where(eq(messages.id, message.id));
+      if (used) throw new TurnError(409, "key_conflict");
+    }
+    const messageId = input.kind === "regenerate" ? input.target : randomUUID();
+    const [claimed] = await tx
+      .insert(chatGenerations)
+      .values({ id: generationId, roomId, kind: input.kind, messageId, status: "streaming", withImage: false })
+      .onConflictDoNothing()
+      .returning({ id: chatGenerations.id });
+    if (!claimed) throw new TurnError(409, "busy");
+    const [receipt] = await tx
+      .insert(turnCommands)
+      .values({ userId, key, mac, roomId, generationId })
+      .onConflictDoNothing()
+      .returning({ key: turnCommands.key });
+    if (!receipt) throw new TurnError(409, "key_conflict");
+    const model = await mobileModel(tx);
+    if (!model || (policy && policy.chat !== model.id)) throw new TurnError(503, "unavailable");
+    const total = await quote(tx, userId, model);
+    const charge = await reserveChatCharge(
+      { generationId, roomId, userId, characterId: room.workId, total, label: "대화", bonusOnly: room.nonCommercial },
+      tx,
+    );
+    return { room, model, messageId, charge, consentSeq: head.seq };
+  });
+  if (!claim) return { generationId, duplicate: true, complete: null };
+
+  const { room, model, messageId, charge, consentSeq } = claim;
+  const stillAllowed = async (tx: Executor) => {
+    await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+    await tx.select({ id: characters.id }).from(characters).where(eq(characters.id, room.workId)).for("share");
+    await tx.select({ id: workVersions.id }).from(workVersions).where(eq(workVersions.id, room.versionId)).for("share");
+    const [head] = await tx.select().from(consentHeads).where(consent(userId));
+    const current = await authorizeRoom(tx, userId, roomId);
+    const [control] = await tx
+      .select({ enabled: mobileControls.turns })
+      .from(mobileControls)
+      .where(eq(mobileControls.platform, p.platform));
+    if (
+      !current ||
+      control?.enabled === false ||
+      current.activeGeneration !== generationId ||
+      current.versionId !== room.versionId ||
+      current.seq !== room.seq ||
+      head?.seq !== consentSeq ||
+      (await mobileGate(tx, userId, "chat_memory")) ||
+      !(await lockFamily(tx, p))
+    )
+      throw Error("restricted");
+  };
+  const run = async () => {
+    const scope = { userId, roomId, characterId: room.workId, messageId };
+    const beforeSend = () =>
+      db.transaction(async (tx) => {
+        await stillAllowed(tx);
+        const [gen] = await tx
+          .select({ stop: chatGenerations.stopRequested })
+          .from(chatGenerations)
+          .where(eq(chatGenerations.id, generationId));
+        if (!gen || gen.stop) throw Error("stop");
+      });
+    const live = policy ? liveProvider(policy, model, generationId, scope, beforeSend) : null;
+    const provider = live?.provider ?? override ?? mockProvider;
+    let usage: { chargedDrips: number; paidDrips: number } | undefined;
+    let settled: typeof usage;
+    try {
+      const [record] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId));
+      const persona = await resolvePersona(record);
+      const [approved] = await db
+        .select({ source: workVersions.source, key: roomClassifications.scenarioKey })
+        .from(workVersions)
+        .innerJoin(roomClassifications, eq(roomClassifications.roomId, roomId))
+        .where(and(eq(workVersions.id, room.versionId), eq(workVersions.active, true)));
+      if (!approved) throw Error("restricted");
+      const { name, systemPrompt, description, world, scenarios } = approved.source;
+      const scene = scenarios.find((s) => s.id === approved.key);
+      if (policy && !scene) throw Error("restricted");
+      const work = JSON.stringify({
+        name,
+        systemPrompt,
+        description,
+        world: world?.prompt,
+        scene: scene && {
+          situation: scene.situation,
+          opening: scene.firstMessage,
+          location: scene.location,
+          date: scene.date,
+        },
+      });
+      const prompt = {
+        work,
+        persona: persona.description,
+        name: persona.name,
+        memory: room.memory,
+        text: instruction,
+        history: room.messages
+          .filter((m) => m.id !== messageId)
+          .slice(-20)
+          .map(({ role, text }) => ({ role, text })),
+      };
+      const context = [persona.name, persona.description, room.memory, ...prompt.history.map((m) => m.text)];
+      if (context.some((t) => classify(t) === "deny") || Buffer.byteLength(JSON.stringify(prompt)) > 128000)
+        throw Error("policy");
+      async function allow(kind: "chat" | "check") {
+        if (!(await reserveCall({ pool: "trial", key: kind + generationId, generation: generationId, kind, upper: 0 })))
+          throw Error("budget_closed");
+        await db.transaction(stillAllowed);
+      }
+      if (!live) await allow("chat");
+      const output = await checkedText(
+        provider.generate(prompt),
+        async (raw) => {
+          if (live)
+            return provider.check(
+              JSON.stringify({ input: instruction, previous: prompt.history.slice(-2), output: raw }),
+            );
+          await allow("check");
+          const allowed = await provider.check(raw);
+          await settleCall("check" + generationId, 0);
+          return allowed;
+        },
+        async (safe) => {
+          return db.transaction(async (tx) => {
+            await stillAllowed(tx);
+            const [row] = await tx
+              .update(chatGenerations)
+              .set({ text: safe })
+              .where(
+                and(
+                  eq(chatGenerations.id, generationId),
+                  eq(chatGenerations.roomId, roomId),
+                  eq(chatGenerations.status, "streaming"),
+                  eq(chatGenerations.stopRequested, false),
+                ),
+              )
+              .returning({ id: chatGenerations.id });
+            return !!row;
+          });
+        },
+        classify(instruction) === "hold" || context.some((t) => classify(t) === "hold"),
+      );
+      if (!live) await settleCall("chat" + generationId, 0);
+      if (!output.text.trim()) throw Error("empty");
+      const generation = await getGeneration(roomId, generationId);
+      const stopped = output.stopped || !!generation?.stopRequested;
+      const text = stopped ? (generation?.text ?? "") : output.text;
+      if (!text.trim()) throw Error("empty");
+      const result = await finishGeneration(
+        charge,
+        { status: stopped ? "stopped" : "done", text },
+        async (tx, prepaid) => {
+          await stillAllowed(tx);
+          const [final] = await tx.select().from(chatGenerations).where(eq(chatGenerations.id, generationId));
+          if (!stopped && final.stopRequested) throw Error("stop");
+          const reply = await settleReplyCharge(tx, {
+            userId,
+            characterId: room.workId,
+            model,
+            multiplier: 1,
+            thinking: "low",
+            text,
+            prepaid,
+            truncated: !stopped && !!live?.stats.truncated,
+            usage: stopped ? undefined : live?.stats.usage,
+            bonusOnly: room.nonCommercial,
+            label: "대화",
+          });
+          const at = Date.now();
+          if (message) {
+            await tx
+              .insert(messages)
+              .values({ id: message.id, roomId, role: "user", content: message.text, createdAt: new Date(at) });
+            if (!(await approveMessage(tx, roomId, message.id, message.text))) throw Error("policy");
+          }
+          if (input.kind === "regenerate") {
+            const target = and(eq(messages.id, messageId), eq(messages.roomId, roomId), eq(messages.role, "assistant"));
+            const [prior] = await tx.select().from(messages).where(target).for("update");
+            if (!prior || projectedText(prior.role, prior.content) !== room.messages.at(-1)?.text) throw Error("stale");
+            const variants = prior.variants.length ? prior.variants : [prior.content];
+            await tx
+              .update(messages)
+              .set({
+                content: text,
+                variants: [...variants, text],
+                modelId: model.id,
+                cost: prior.cost + reply.cost,
+                paidCost: prior.paidCost + reply.paid,
+                attachments: [],
+                meta: {},
+                audio: null,
+                appliedMemoryIds: [],
+              })
+              .where(target);
+          } else {
+            await tx.insert(messages).values({
+              id: messageId,
+              roomId,
+              role: "assistant",
+              content: text,
+              variants: [text],
+              cost: reply.cost,
+              paidCost: reply.paid,
+              modelId: model.id,
+              createdAt: new Date(at + 1),
+            });
+          }
+          if (!(await approveMessage(tx, roomId, messageId, text))) throw Error("policy");
+          await tx
+            .update(chatRooms)
+            .set({
+              lastMessageAt: new Date(at + 1),
+              messageCount: sql`(select count(*)::int from ${messages} where ${messages.roomId}=${roomId})`,
+            })
+            .where(eq(chatRooms.id, roomId));
+          settled = { chargedDrips: reply.cost, paidDrips: reply.paid };
+          const r = reply.receipt;
+          await tx
+            .update(turnCommands)
+            .set({ receipt: { base: r.base, extra: r.output + r.thinking, returned: r.refunded, net: reply.cost } })
+            .where(command(userId, key));
+          if (!stopped)
+            await tx.insert(deliveries).values({
+              userId,
+              key: "done:" + generationId,
+              kind: "reply",
+              roomId,
+              install: p.install,
+              family: p.familyId,
+              readSeq: room.seq + 1,
+              due: new Date(at + 5000),
+              expires: new Date(at + 86400000),
+            });
+          return r;
+        },
+        { userMessageId: message?.id },
+      );
+      if (result?.receipt) usage = settled;
+      if (usage && live && !stopped && !live.stats.truncated) {
+        // 기억 갱신은 완료된 답변과 독립적이다. 승인된 동일 방 자료만 새로 읽는다.
+        try {
+          const [fresh] = await db.select().from(chatRooms).where(eq(chatRooms.id, roomId));
+          if (fresh && fresh.eventSeq === room.seq + 1)
+            await refreshMemoryBook(fresh, { user: persona.name, char: name }, false, {
+              versionId: room.versionId,
+              consentSeq,
+              principal: p,
+            });
+        } catch {
+          console.warn("[mobile] memory_deferred");
+        }
+      }
+    } catch {
+      // COMMIT 응답이 유실돼도 이미 커밋된 완료 상태와 예약은 다시 쓰지 않는다.
+      await finishGeneration(charge, { status: "failed", text: "" });
+    } finally {
+      if (live?.stats.started)
+        await recordUsage({
+          ...scope,
+          kind: input.kind === "regenerate" ? "regenerate" : "chat",
+          modelId: model.id,
+          ...live.stats.charge,
+          ...usage,
+          ok: !!usage,
+          note: live.stats.charge ? "" : "unconfirmed",
+        });
+    }
+    return turnStatus(userId, roomId, generationId);
+  };
+  return { generationId, duplicate: false, complete: run() };
+}

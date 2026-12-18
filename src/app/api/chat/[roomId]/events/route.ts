@@ -33,7 +33,7 @@ export async function GET(req: Request, ctx: RouteContext<"/api/chat/[roomId]/ev
   }
 
   const after = parseSeq(req.headers.get("last-event-id")) ?? parseSeq(new URL(req.url).searchParams.get("after")) ?? room.eventSeq;
-  return new Response(roomSyncStream(room.id, after, { durationMs: STREAM_MS }), {
+  return new Response(roomSyncStream(room.id, after, { durationMs: STREAM_MS, userId: current.id }), {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
       "Cache-Control": "no-cache, no-transform",

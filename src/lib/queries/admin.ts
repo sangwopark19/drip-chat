@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
+import { messageCases } from "@/db/mobile-access";
 import {
   adminActions,
   aiModels,
@@ -42,7 +43,7 @@ import { creatorStats } from "@/lib/creator";
 import { pinnedTagOf } from "@/lib/discover";
 import { adultExpiresAtSql, adultValidSql, identityVerifiedSql } from "@/lib/identity/sql";
 import { REPORT_TARGETS, type ReportTarget } from "@/lib/moderation";
-import { TEST_ORDER_PROVIDERS } from "@/lib/payments";
+import { REAL_ORDER_PROVIDERS, TEST_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
 import { refundDueAt } from "@/lib/refund-policy";
 import { getSetting, type SettingKey } from "@/lib/settings";
@@ -105,6 +106,7 @@ export async function adminDashboard() {
   const todayStart = kstStart(today);
   const weekStart = kstStart(shiftDay(today, -6));
   const t = todayStart.toISOString();
+  const paidOrder = inArray(orders.provider, [...REAL_ORDER_PROVIDERS]);
   const testOrder = inArray(orders.provider, [...TEST_ORDER_PROVIDERS]);
 
   const [signups, activity, revenue, drip, images, pending, modelUsage, feedback, modelNames] = await Promise.all([
@@ -128,9 +130,9 @@ export async function adminDashboard() {
     db
       .select({
         // 모의 결제·토스 심사·퍼스트페이 개발계(가상 승인)는 매출에서 빼고 따로 보여 준다
-        today: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${orders.paidAt} >= ${t}::timestamptz and not ${testOrder}), 0)::bigint`.mapWith(Number),
-        week: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where not ${testOrder}), 0)::bigint`.mapWith(Number),
-        weekOrders: sql<number>`count(*) filter (where not ${testOrder})::int`,
+        today: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${orders.paidAt} >= ${t}::timestamptz and ${paidOrder}), 0)::bigint`.mapWith(Number),
+        week: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${paidOrder}), 0)::bigint`.mapWith(Number),
+        weekOrders: sql<number>`count(*) filter (where ${paidOrder})::int`,
         mockWeek: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${testOrder}), 0)::bigint`.mapWith(Number),
       })
       .from(orders)
@@ -270,7 +272,7 @@ export async function adminConversationLengths() {
 /** 처리 대기 건수 (대시보드·내비 배지) */
 export async function adminPendingCounts() {
   await connection();
-  const [r, c, p, tr, feedback, refunds, refundAsks] = await Promise.all([
+  const [r, c, p, tr, feedback, refunds, refundAsks, cases] = await Promise.all([
     db
       .select({
         reports: sql<number>`count(*)::int`,
@@ -292,10 +294,11 @@ export async function adminPendingCounts() {
     db.select({ value: count() }).from(orderRefunds).where(eq(orderRefunds.status, "pending")),
     // 회원이 앱에서 낸 환불 신청: 받은 날부터 3영업일 안에 환불해야 한다(이용약관).
     db.select({ value: count(), oldest: sql<Date | null>`min(${refundRequests.createdAt})`.mapWith(refundRequests.createdAt) }).from(refundRequests).where(eq(refundRequests.status, "requested")),
+    db.select({ value: count() }).from(messageCases).where(sql`${messageCases.closedAt} is null`),
   ]);
   return {
-    reports: r[0]?.reports ?? 0,
-    reportTargets: r[0]?.targets ?? 0,
+    reports: (r[0]?.reports ?? 0) + cases[0].value,
+    reportTargets: (r[0]?.targets ?? 0) + cases[0].value,
     reviews: c[0]?.value ?? 0,
     payouts: p[0]?.value ?? 0,
     payoutStars: p[0]?.stars ?? 0,
@@ -435,7 +438,7 @@ export async function adminUserDetail(id: string) {
     db
       .select({ value: count(), amount: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}), 0)::bigint`.mapWith(Number) })
       .from(orders)
-      .where(and(eq(orders.userId, id), eq(orders.status, "paid"), ne(orders.provider, "toss_test"))),
+      .where(and(eq(orders.userId, id), eq(orders.status, "paid"), inArray(orders.provider, [...REAL_ORDER_PROVIDERS]))),
     db
       .select({ value: count() })
       .from(characters)
@@ -777,28 +780,8 @@ async function loadReportPreviews(targets: { type: string; id: string }[]) {
         .innerJoin(characters, eq(characters.id, chatRooms.characterId))
         .innerJoin(user, eq(user.id, chatRooms.userId))
         .where(inArray(messages.id, messageIds))
-        .then((rows) =>
-          Promise.all(
-            rows.map(async (m) => {
-              const ctx = { id: messages.id, role: messages.role, content: messages.content, createdAt: messages.createdAt };
-              const [before, after] = await Promise.all([
-                db
-                  .select(ctx)
-                  .from(messages)
-                  .where(and(eq(messages.roomId, m.roomId), lt(messages.createdAt, m.createdAt)))
-                  .orderBy(desc(messages.createdAt))
-                  .limit(2),
-                db
-                  .select(ctx)
-                  .from(messages)
-                  .where(and(eq(messages.roomId, m.roomId), gt(messages.createdAt, m.createdAt)))
-                  .orderBy(asc(messages.createdAt))
-                  .limit(2),
-              ]);
-              map.set(`message:${m.id}`, { kind: "message", ...m, before: before.reverse(), after });
-            }),
-          ),
-        ),
+        // 구 신고에는 맥락 선택 증명이 없다. 이후 대화를 임의로 추가하지 않는다.
+        .then((rows) => rows.forEach(m => map.set(`message:${m.id}`, { kind: "message", ...m, before: [], after: [] }))),
     imageIds.length &&
       db
         .select({
@@ -1109,7 +1092,7 @@ export async function adminPayouts(status: PayoutStatus, page: number) {
 
 export const ORDER_STATUSES = ["all", "pending", "paid", "partial", "refund_requested", "refund_pending", "failed", "canceled"] as const;
 export type OrderStatusFilter = (typeof ORDER_STATUSES)[number];
-export const ORDER_PROVIDERS = ["all", "firstpay", "firstpay_test", "toss", "toss_test", "mock"] as const;
+export const ORDER_PROVIDERS = ["all", "firstpay", "firstpay_test", "toss", "toss_test", "apple", "play", "mock"] as const;
 export type OrderProviderFilter = (typeof ORDER_PROVIDERS)[number];
 
 export async function adminOrders(opts: { q: string; status: OrderStatusFilter; provider: OrderProviderFilter; page: number }) {
@@ -1168,8 +1151,8 @@ export async function adminOrders(opts: { q: string; status: OrderStatusFilter; 
     db
       .select({
         count: sql<number>`count(*)::int`,
-        paidAmount: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${orders.status} = 'paid' and ${orders.provider} <> 'toss_test'), 0)::bigint`.mapWith(Number),
-        paidCount: sql<number>`count(*) filter (where ${orders.status} = 'paid' and ${orders.provider} <> 'toss_test')::int`,
+        paidAmount: sql<number>`coalesce(sum(${orders.amount} - ${orders.refundedAmount}) filter (where ${orders.status} = 'paid' and ${inArray(orders.provider, [...REAL_ORDER_PROVIDERS])}), 0)::bigint`.mapWith(Number),
+        paidCount: sql<number>`count(*) filter (where ${orders.status} = 'paid' and ${inArray(orders.provider, [...REAL_ORDER_PROVIDERS])})::int`,
       })
       .from(orders)
       .leftJoin(user, eq(user.id, orders.userId))
