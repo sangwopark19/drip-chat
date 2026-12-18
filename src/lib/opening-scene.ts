@@ -42,9 +42,10 @@ export function publicScene(
   const scenario = publicScenario(raw, images);
   const { visibleImages: visible } = profileImages(images, cast);
   const bodyImages = sceneImages(images);
-  const main: ResolvedSpeaker = { name: names.char, imageUrl: visible.find(i => i.id === images[0]?.id)?.url };
+  const mainImage = visible.find(i => i.id === images[0]?.id);
+  const main: ResolvedSpeaker = { name: names.char, imageUrl: mainImage?.url, imageFace: mainImage?.face };
   const { speakers, resolveOpening } = chatSpeakers(names.char, names.user, cast, visible);
-  const faces = new Map<string, { name: string; imageUrl?: string; player?: boolean }>();
+  const faces = new Map<string, Pick<ResolvedSpeaker, "name" | "imageUrl" | "imageFace" | "player">>();
   const first = openingCast(scenario, cast).speaker;
   // 전체 명단으로 별명·화자 표시를 인식한 뒤 공개용 이름만 남긴다. 본문 문장은 바꾸지 않는다.
   const unnamed: ResolvedSpeaker = { name: "등장인물" };
@@ -58,8 +59,8 @@ export function publicScene(
     const parts = segmentReply(fillOpening(text.trim(), names), { source, speakers, images: bodyImages, blockSpeaker: name => publicSpeaker(name).name }) ?? [];
     return parts.map((part) => {
       if (part.type !== "dialogue" || !part.speaker) return part;
-      const { name, imageUrl, player } = publicSpeaker(part.speaker);
-      faces.set(name, { name, imageUrl, player });
+      const { name, imageUrl, imageFace, player } = publicSpeaker(part.speaker);
+      faces.set(name, { name, imageUrl, imageFace, player });
       return { ...part, speaker: name };
     });
   }
@@ -71,7 +72,7 @@ export function publicScene(
     playGuide: fill(scenario.playGuide),
     situation: read(scenario.situation, "situation"),
     opening: read(scenario.firstMessage, "opening"),
-    first: { name: firstFace.name, imageUrl: firstFace.imageUrl },
+    first: { name: firstFace.name, imageUrl: firstFace.imageUrl, imageFace: firstFace.imageFace },
     faces: [...faces.values()],
   };
 }

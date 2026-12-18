@@ -8,7 +8,8 @@ import { canUseEarlyModel } from "@/lib/club";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
-import { characterAccess, faceImageUrl } from "@/lib/queries/characters";
+import { parseFace } from "@/lib/face-frame";
+import { characterAccess, faceImageFrame, faceImageUrl } from "@/lib/queries/characters";
 
 /** 대화 목록의 캐릭터 얼굴: 비공개 에셋을 건너뛴 첫 공개 이미지 (목록 표지가 아니라 대표 이미지) */
 const characterImage = faceImageUrl;
@@ -27,6 +28,7 @@ export async function getRecentRooms(viewer: CurrentUser, limit = 20) {
       characterId: characters.id,
       characterName: characters.name,
       characterImage,
+      characterFace: faceImageFrame,
       status: characters.status,
       visibility: characters.visibility,
       creatorId: characters.creatorId,
@@ -49,6 +51,7 @@ export async function getRecentRooms(viewer: CurrentUser, limit = 20) {
       id: r.id,
       title: hidden ? null : r.title,
       characterImage: hidden ? null : r.characterImage,
+      characterFace: hidden ? undefined : parseFace(r.characterFace),
       characterName: hidden ? unavailable : r.characterName,
     };
   });

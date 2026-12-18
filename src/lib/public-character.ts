@@ -14,7 +14,7 @@ export function profileImages(images: CharacterImage[], cast: CastMember[] = [])
   const excluded = new Set(images.filter(img => faces.has(img.id) || img.castId && ids.has(img.castId)).map(i => i.url));
   const visibleImages = publicList
     .filter(img => img === images[0] || !excluded.has(img.url))
-    .map(({ id, url, emotion, castId }) => ({ id, url, emotion, castId: castId && ids.has(castId) ? undefined : castId }));
+    .map(({ id, url, emotion, castId, face }) => ({ id, url, emotion, castId: castId && ids.has(castId) ? undefined : castId, ...(face && { face }) }));
   return { visibleImages, hiddenCount: images.length - publicList.length };
 }
 

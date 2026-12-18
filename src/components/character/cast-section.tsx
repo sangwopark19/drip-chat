@@ -1,4 +1,4 @@
-import { AvatarImg } from "@/components/common/avatar-img";
+import { FaceImg } from "@/components/common/face-img";
 import type { CharacterImage } from "@/db/schema";
 import { castFaceImage } from "@/lib/cast-assets";
 import type { PublicCastMember } from "@/lib/cast-format";
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 export function CastSection({ cast, images, compact, className }: {
   cast: PublicCastMember[];
   /** 공개 에셋 */
-  images: Pick<CharacterImage, "id" | "url" | "castId">[];
+  images: (Pick<CharacterImage, "id" | "url" | "castId"> & Pick<Partial<CharacterImage>, "face">)[];
   compact?: boolean;
   className?: string;
 }) {
@@ -26,15 +26,19 @@ export function CastSection({ cast, images, compact, className }: {
         <span className="text-xs font-normal tabular-nums text-muted-foreground">{cast.length}</span>
       </h2>
       <ul className={compact ? "grid gap-2" : "grid gap-2 sm:grid-cols-2"}>
-        {cast.map((m) => (
+        {cast.map((m) => {
+          // 대화 화면과 같은 그림·같은 얼굴 위치로 보여 준다.
+          const face = castFaceImage(m, images);
+          return (
           <li key={m.id} className="flex min-w-0 items-center gap-2.5 rounded-xl border border-border px-3 py-2.5">
-            <AvatarImg src={castFaceImage(m, images)?.url} name={m.name} className="size-10" />
+            <FaceImg src={face?.url} face={face?.face} name={m.name} className="size-10" />
             <div className="flex min-w-0 flex-col">
               <span className="truncate text-sm font-medium">{m.name}</span>
               {m.role.trim() && <span className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">{m.role}</span>}
             </div>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );

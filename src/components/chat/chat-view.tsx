@@ -9,7 +9,7 @@ import { createIdGenerator, DefaultChatTransport } from "ai";
 import { AlertTriangle, ChevronLeft, Coins, Lock, Menu, PanelRightClose, PanelRightOpen, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { ReportDialog } from "@/components/common/report-dialog";
-import { AvatarImg } from "@/components/common/avatar-img";
+import { FaceImg } from "@/components/common/face-img";
 import { HideAppHeader } from "@/components/layout/hide-app-header";
 import {
   AlertDialog,
@@ -299,7 +299,7 @@ export function ChatView(props: ChatViewProps) {
   const openingSpeaker = props.opening.speaker;
   const openingResolve = useMemo(() => {
     if (!openingSpeaker) return resolveOpening;
-    const main = { name: character.name, imageUrl: character.images[0]?.url };
+    const main = { name: character.name, imageUrl: character.images[0]?.url, imageFace: character.images[0]?.face };
     return (name: string) => resolveOpening(name) ?? main;
   }, [resolveOpening, openingSpeaker, character.name, character.images]);
   const transcriptOf = (text: string, fallbackName: string) =>
@@ -1264,6 +1264,7 @@ export function ChatView(props: ChatViewProps) {
     });
   };
   const avatar = character.images[0]?.url;
+  const avatarFace = character.images[0]?.face;
   const textSize = cn(READER_SIZE[settings.textSize], "leading-[1.68] tracking-[-.012em] [text-wrap:pretty] [word-break:normal]");
   const bubbleClass = (BUBBLE_COLORS.find((b) => b.value === room.bubble) ?? BUBBLE_COLORS[0]).className;
   const storyMode = room.storyMode;
@@ -1290,7 +1291,7 @@ export function ChatView(props: ChatViewProps) {
               <Link href="/chats"><ChevronLeft className="size-5" /></Link>
             </Button>
             <Link href={`/character/${character.id}`} id={headerId} aria-label="캐릭터로 돌아가기" aria-labelledby={`${headerId}-title ${headerId}`} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md focus-visible:outline-2 focus-visible:outline-primary">
-              <AvatarImg src={avatar} name={character.name} className="size-[34px] sm:size-[39px]" />
+              <FaceImg src={avatar} face={avatarFace} name={character.name} className="size-[34px] sm:size-[39px]" />
               <div id={`${headerId}-title`} className="min-w-0">
                 <p className="flex items-center gap-1.5 text-[17px] font-bold leading-tight tracking-tight">
                   <span className="truncate">{character.name}</span>
@@ -1411,7 +1412,7 @@ export function ChatView(props: ChatViewProps) {
                       {props.scenario?.title || "첫 장면"} <span className="ml-1.5 font-sans text-[13px] font-normal text-muted-foreground">장면과 가이드</span>
                     </summary>
                     {props.opening.situation && (
-                      <SituationBody text={props.opening.situation} images={bodyImages} character={{ name: character.name, imageUrl: avatar }}
+                      <SituationBody text={props.opening.situation} images={bodyImages} character={{ name: character.name, imageUrl: avatar, imageFace: avatarFace }}
                         speakers={roster} resolveSpeaker={resolveOpening} storyMode={storyMode} textClassName={textSize} className={cn(textSize, "py-3 not-italic text-foreground")} />
                     )}
                     {props.opening.playGuide && <p className="whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm leading-relaxed">{props.opening.playGuide}</p>}
@@ -1424,6 +1425,7 @@ export function ChatView(props: ChatViewProps) {
                   // 시작 설정이 첫 대사 화자(인물 카드)를 정했으면 그 인물의 이름·얼굴로 그린다 (얼굴이 없으면 이름 첫 글자).
                   name={props.opening.speaker?.name ?? character.name}
                   avatarUrl={props.opening.speaker ? props.opening.speaker.imageUrl : avatar}
+                  avatarFace={props.opening.speaker ? props.opening.speaker.imageFace : avatarFace}
                   storyMode={storyMode}
                   textClassName={textSize}
                   images={bodyImages}
@@ -1445,6 +1447,7 @@ export function ChatView(props: ChatViewProps) {
                     characterName={character.name}
                     userName={props.persona.name}
                     avatarUrl={avatar}
+                    avatarFace={avatarFace}
                     images={showImages ? character.images : EMPTY}
                     bodyImages={bodyImages}
                     textSizeClass={textSize}
@@ -1482,6 +1485,7 @@ export function ChatView(props: ChatViewProps) {
                   characterName={character.name}
                   userName={props.persona.name}
                   avatarUrl={avatar}
+                  avatarFace={avatarFace}
                   images={character.images}
                   bodyImages={NO_BODY_IMAGES}
                   textSizeClass={textSize}

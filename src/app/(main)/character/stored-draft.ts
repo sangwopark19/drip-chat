@@ -1,6 +1,7 @@
 import type { CastMember, CharacterChatSettings, CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
 import { splitIntroduction } from "@/lib/character-intro";
 import { COVER_LABEL } from "@/lib/chat-format";
+import { storedFace } from "@/lib/face-frame";
 import {
   DEFAULT_MODEL_CONFIG,
   pruneDraft,
@@ -58,6 +59,8 @@ export function storedImages(images: DraftImage[]): CharacterImage[] {
     ...(i.code ? { code: i.code } : {}),
     // 대표 이미지는 늘 캐릭터 본인이라 분류를 남기지 않는다 (lib/cast-assets.ts)
     ...(i.castId && index > 0 ? { castId: i.castId } : {}),
+    // 대화방 얼굴 위치 (기본 위치와 같으면 저장하지 않는다)
+    ...(storedFace(i.face) ? { face: storedFace(i.face) } : {}),
   }));
 }
 
@@ -156,6 +159,7 @@ export function comparableDraft(draft: CharacterDraft): CharacterDraft {
       ...(i.hidden ? { hidden: true } : {}),
       ...(i.code ? { code: i.code } : {}),
       ...(i.castId ? { castId: i.castId } : {}),
+      ...(i.face ? { face: i.face } : {}),
     })),
     scenarios: pruned.scenarios.map((s) => ({
       id: s.id,

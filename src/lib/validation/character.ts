@@ -1,5 +1,6 @@
 import { PERSONA_DESCRIPTION_MAX, PERSONA_NAME_MAX } from "@/components/me/limits";
 import { canCropUpload } from "@/lib/image-crop";
+import { FACE_ZOOM_MAX, sameFace, storedFace } from "@/lib/face-frame";
 import { COMMAND_TEMPLATE_MAX, COMMAND_TEMPLATES_TOTAL, compileCommand } from "@/lib/command-template";
 import { REPLY_FORMATS } from "@/lib/reply-layout";
 import { nanoid } from "nanoid";
@@ -165,6 +166,12 @@ const cropSchema = z.object({
   zoom: z.number().min(1).max(4), turn: z.number().int().min(0).max(3),
 });
 
+const faceSchema = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  zoom: z.number().min(1).max(FACE_ZOOM_MAX),
+});
+
 const imageSchema = z.object({
   id: idSchema,
   url: imageUrl,
@@ -181,6 +188,8 @@ const imageSchema = z.object({
     .optional(),
   /** 누구의 이미지인지: 인물 카드 ID · 캐릭터 본인(MAIN_CAST_ID) · 없음(미분류). 지워진 인물을 가리키면 저장할 때 뺀다(pruneDraft) */
   castId: idSchema.optional(),
+  /** 대화방 얼굴(원)에 보일 부분 (lib/face-frame.ts). 없으면 기본 위치 */
+  face: faceSchema.optional(),
 });
 
 /** 이미지 코드는 캐릭터 안에서 겹치면 안 된다 (대소문자 무시). */
@@ -899,6 +908,7 @@ export function draftFromCharacter(c: CharacterSource, revisionImages?: readonly
         ...(i.hidden ? { hidden: true } : {}),
         code: i.code || draftCodes.get(i.id),
         ...(i.castId ? { castId: i.castId } : {}),
+        ...(storedFace(i.face) ? { face: storedFace(i.face) } : {}),
       })),
     ),
     scenarios: c.scenarios.length
@@ -1152,7 +1162,8 @@ export function changedFields(before: CharacterDraft, after: CharacterDraft): Up
     tagline: before.tagline !== after.tagline,
     description: before.description !== after.description || before.introFormat !== after.introFormat,
     aiSummary: before.aiSummary !== after.aiSummary,
-    image: before.images[0]?.url !== after.images[0]?.url,
+    // 대표 이미지의 대화방 얼굴 위치만 바꿔도 수정 등록할 수 있게 같은 항목으로 본다 (에셋은 아래 slice 비교에 들어간다).
+    image: before.images[0]?.url !== after.images[0]?.url || !sameFace(before.images[0]?.face, after.images[0]?.face),
     coverImage: before.coverImage !== after.coverImage,
     systemPrompt: before.systemPrompt !== after.systemPrompt,
     details: !same(before.details, after.details),
