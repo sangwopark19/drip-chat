@@ -288,7 +288,8 @@ export default function Home() {
         if (result.signOut) signOut();
         else if (status === "member") {
           await load();
-          if ("identity" in returning.action && returning.action.identity === "app_age" && live()) show("설정");
+          if ("identity" in returning.action && returning.action.identity === "app_age" && live())
+            show((current) => (current === "지갑" ? "지갑" : "설정"));
         }
       });
     }, 0);
@@ -442,7 +443,8 @@ export default function Home() {
                   {age && !age.band && (
                     <>
                       <Text style={s.title}>현재 연령대를 선택해 주세요</Text>
-                      <Text style={s.note}>대화·댓글·제작·충전은 만 {age.minAge}세부터 이용할 수 있어요.</Text>
+                      <Text style={s.note}>대화·댓글·제작은 만 {age.minAge}세부터 이용할 수 있어요.</Text>
+                      <Text style={s.note}>앱에서 구매하려면 본인확인으로 만 19세 이상임을 확인해야 해요.</Text>
                       {(["under15", "15_18", "19_plus"] as const).map((band, i) => (
                         <Button
                           key={band}
@@ -550,7 +552,8 @@ export default function Home() {
                   <Button quiet title="로그아웃" press={signOut} />
                 </>
               )}
-              {screen === "지갑" && <Wallet call={call} />}
+              {/* 인증 완료 직후 서버에서 구매 자격을 다시 읽고 이전 구매 선택은 이어받지 않는다. */}
+              {screen === "지갑" && <Wallet key={age?.rev} call={call} />}
               {screen === "계정" && <Account call={call} withdrawal={status === "withdrawal"} logout={signOut} />}
             </ScrollView>
           </KeyboardAvoidingView>
