@@ -26,7 +26,7 @@ export function JoinRoom(props: { id: string } | { scene: AdScene }) {
     pending.current = true;
 
     try {
-      const result = await joinAd("id" in props ? { id: props.id, code } : { scene: props.scene });
+      const result = await joinAd("id" in props ? { id: props.id, code, measure: !!window.__dripAnalytics?.visit?.() } : { scene: props.scene });
       if ("error" in result) {
         pending.current = false;
         setIssue(result.error);

@@ -379,6 +379,13 @@
       "when": 1797837751364,
       "tag": "0053_ad_guest_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1797840606060,
+      "tag": "0054_ad_creative_funnel",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,173 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { registerHooks } from "node:module";
+import { after, before, beforeEach, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { eq } from "drizzle-orm";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import { db, closeDb, getDb } from "@/db";
+import { account, adDailyCosts, adGuestTrials, adminActions, analyticsEvents, analyticsSessions, characters, chatRooms, guestChats, messages, orders, user } from "@/db/schema";
+import { AD_WORK, AD_START } from "@/lib/guest/scenes";
+import { CREATIVES, type Creative } from "@/lib/ads/creatives";
+import { efficiency, funnelSteps, rate } from "@/lib/ads/metrics";
+import { measureGuestReply, measureTransfer } from "@/lib/analytics/guest-trials";
+
+let admin = true;
+export async function connection() {}
+export const canSeeAdult = () => false;
+export function revalidatePath() {}
+export async function getCurrentUser() { return { id: "admin", role: admin ? "admin" : "user" }; }
+let creativeFunnel: typeof import("./creative-funnel").creativeFunnel;
+let saveAdCosts: typeof import("@/app/(main)/admin/analytics/ads/actions").saveAdCosts;
+let store: typeof import("@/lib/guest/store");
+const ago = (seconds: number) => new Date(Date.now() - seconds * 1000);
+const day = new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+const a = "chae_reel_a", b = "chae_reel_b";
+const timestamp = ago(110);
+const report = async (key: Creative = a) => (await creativeFunnel(ago(300), "2020-01-01", day)).find(r => r.creative === key)!;
+
+before(async () => {
+  delete process.env.DATABASE_URL;
+  process.env.PGLITE_DIR = "memory://";
+  const hooks = registerHooks({
+    resolve(id, context, next) {
+      if (["next/navigation", "next/server", "next/cache", "@/lib/session"].includes(id))
+        return { shortCircuit: true, url: pathToFileURL(__filename).href };
+      return next(id, context);
+    },
+  });
+  try {
+    ({ creativeFunnel } = await import("./creative-funnel"));
+    ({ saveAdCosts } = await import("@/app/(main)/admin/analytics/ads/actions"));
+    store = await import("@/lib/guest/store");
+  } finally { hooks.deregister(); }
+  await migrate(getDb() as Parameters<typeof migrate>[0], { migrationsFolder: "./drizzle" });
+});
+beforeEach(async () => {
+  admin = true;
+  for (const table of [adminActions, adDailyCosts, analyticsSessions, guestChats, messages, chatRooms, characters, orders, account, user]) await db.delete(table);
+  await db.insert(user).values(["admin","new","old","creator"].map(id => ({
+    id, email: id + "@example.invalid", name: id, role: id === "admin" ? "admin" : "user", createdAt: id === "new" ? ago(60) : ago(500),
+  })));
+  await db.insert(characters).values({
+    id: AD_WORK, creatorId: "creator", name: "채성현", status: "published", visibility: "public", reviewStatus: "approved",
+    scenarios: [{ id: AD_START, title: "첫 장면", firstMessage: "안녕", situation: "", date: "", location: "", playGuide: "", replySuggestions: [] }],
+  });
+});
+after(closeDb);
+
+async function visit(id: string, key: Creative, patch: Partial<typeof analyticsSessions.$inferInsert> = {}) {
+  const def = CREATIVES[key];
+  await db.insert(analyticsSessions).values({
+    id, utmSource: def.source, utmCampaign: def.campaign, utmMedium: "paid_social", utmContent: key, consent: true,
+    visitorId: id, landingPath: "/character/" + AD_WORK, startedAt: timestamp, ...patch,
+  });
+}
+async function pay(patch: Partial<typeof orders.$inferInsert> = {}) {
+  await db.insert(orders).values({
+    id: randomUUID(), userId: "new", kind: "charge", productId: "p", orderName: "충전", status: "paid",
+    paidAt: ago(10), amount: 10000, provider: "firstpay", ...patch,
+  });
+}
+
+test("가입한 광고만 전환, 뒤에 누른 소재에만 실결제 귀속, 순충전액과 신규 첫 결제 분리", async () => {
+  await visit("one", a, { userId: "new" });
+  await visit("two", a, { visitorId: "one", userId: "new", startedAt: ago(90) });
+  await visit("three", b, { userId: "new", startedAt: ago(25) });
+  await visit("existing", b, { userId: "old" });
+  await visit("optout", b, { consent: false });
+  await visit("staff", b, { userId: "admin" });
+  await visit("unknown", b, { utmCampaign: "another" });
+  await pay({ paidAt: ago(35), refundedAmount: 1000 });
+  await pay({ userId: "old" });
+  await pay();
+  for (const bad of [{ refundedAmount: 10000 }, { auto: true }, { kind: "pass" }, { status: "failed" }, { provider: "toss_test" }]) await pay(bad);
+  const x = await report(), y = await report(b);
+  assert.deepEqual([x.visitors, x.signups, x.firstPayers, x.payers, x.revenue], [1,1,1,1,9000]);
+  assert.deepEqual([y.visitors, y.signups, y.firstPayers, y.payers, y.revenue], [2,0,0,2,20000]);
+  assert.equal(x.converted, 0);
+  assert.equal((await report("return_dialogue")).visitors, 0);
+});
+
+test("방문과 쿠키 소유권을 검증하고 첫 답변부터 5회, 외부 가입, 이관 후 추가 발화, 첫 결제까지 순서대로 센다", async () => {
+  await visit("original", a);
+  await visit("switched", a, { userId: "new", landingPath: "/signup", utmTerm: "browser_switch", startedAt: ago(70) });
+  const row = await store.createGuest("secret", "box");
+  for (let i = 0; i < 5; i++) {
+    const hold = await store.reserveTurn("secret", row.id, "box", i);
+    const view = (await store.finishTurn(row.id, hold.pending!, { text: "질문", answer: "답변", model: "mock" }))!;
+    if (i === 0) {
+      await measureGuestReply(view, { session: "original", visitor: "wrong" });
+      assert.equal((await report()).started, 0);
+    }
+    await measureGuestReply(view, { session: "original", visitor: "original" });
+    assert.equal((await report()).completed, i === 4 ? 1 : 0);
+  }
+  await db.update(adGuestTrials).set({ firstAt: ago(100), completedAt: ago(80) });
+  const result = await store.enterAdRoom("new", { id: row.id, verifiedCode: true });
+  assert.ok("roomId" in result);
+  await measureTransfer(row.id, result.roomId, "old");
+  assert.equal((await report()).joined, 0);
+  await measureTransfer(row.id, result.roomId, "new");
+  await db.delete(guestChats);
+  const before = await report();
+  assert.deepEqual([before.visitors, before.started, before.completed, before.joined, before.resumed], [1,1,1,1,0]);
+  const later = new Date(Date.now() + 25);
+  await db.insert(messages).values({ id: "extra", role: "user", roomId: result.roomId, content: "이어가기", createdAt: later });
+  await pay({ paidAt: new Date(later.getTime() + 1000) });
+  const final = await report();
+  assert.deepEqual([final.converted, final.firstPayers, final.revenue], [1,1,10000]);
+  assert.deepEqual(funnelSteps(final).slice(1).map(item => item.count), [1,1,1,1,1]);
+  assert.ok(!JSON.stringify(final).includes("이어가기"));
+});
+
+test("미완료 체험과 기존 회원, 방문 24시간을 넘긴 결제를 순차 전환에서 제외한다", async () => {
+  for (const id of ["new","old"]) {
+    await visit(id, a, { userId: id });
+    await db.insert(adGuestTrials).values({ sessionId: id, firstAt: ago(90), completedAt: id === "new" ? null : ago(70), userId: id });
+  }
+  await pay({ paidAt: new Date(timestamp.getTime() + 86_400_000) });
+  const r = await report();
+  assert.deepEqual([r.started,r.completed,r.joined,r.signups,r.revenue], [2,1,0,1,0]);
+  const fifth = funnelSteps(r)[2];
+  assert.deepEqual([fifth.conversion, fifth.loss], ["50.0%", "50.0%"]);
+  assert.equal(rate(0,0), "—");
+});
+
+test("관리자만 일별 비용을 수정하며 충돌·잘못된 금액·날짜를 거부하고 변경 이력을 남긴다", async () => {
+  const change = (amount: number | null, previous: number | null = null, creative = a as string) => ({ creative, amount, previous });
+  const save = (...updates: ReturnType<typeof change>[]) => saveAdCosts({ day, updates });
+  admin = false;
+  assert.equal((await save(change(1000))).ok, false);
+  admin = true;
+  for (const invalid of [change(-1), change(1.5), change(2,null,"unknown")]) assert.equal((await save(invalid)).ok, false);
+  assert.equal((await saveAdCosts({ day: "2099-02-01", updates:[change(1)] })).ok, false);
+  assert.ok((await save(change(5000))).ok);
+  assert.equal((await save(change(7000),change(123,null,b))).ok, false);
+  assert.equal((await report(b)).costs[day], undefined);
+  assert.ok((await save(change(10000,5000))).ok);
+  const r = { ...await report(), visitDays: [day], revenue: 15500, signups: 4, firstPayers: 2 };
+  assert.equal(r.costs[day], 10000);
+  const m = efficiency(r);
+  assert.deepEqual([m.spend,m.roas,m.signupCost,m.payerCost],[10000,"155.0%",2500,5000]);
+  assert.equal(efficiency({ ...r, visitDays:[day, "2026-12-01"] }).roas, "—");
+  assert.ok((await save(change(0,10000))).ok);
+  assert.equal(efficiency(await report()).roas, "—");
+  assert.ok((await save(change(null,0))).ok);
+  assert.equal((await db.select().from(adDailyCosts)).length, 0);
+  assert.equal((await db.select().from(adminActions).where(eq(adminActions.targetType,"ad_cost"))).length, 4);
+});
+
+test("도입 전 이벤트는 같은 방문에서 순서대로 일어난 경우만 보완하고 외부 인증 유입은 중복 집계하지 않는다", async () => {
+  await visit("watch", "return_dialogue", { userId: "new" });
+  await visit("other", "return_dialogue");
+  await visit("browser", "return_dialogue", { userId: "new", landingPath: "/signup", utmTerm: "browser_switch" });
+  for (const [sessionId, name, seconds] of [
+    ["watch","guest_first_reply",100], ["watch","guest_first_reply",98], ["watch","guest_signup_prompt",75],
+    ["other","guest_signup_prompt",90], ["other","guest_first_reply",85],
+  ] as const) {
+    await db.insert(analyticsEvents).values({ id: randomUUID(), sessionId, type: "event", name, path: "/character/" + AD_WORK, createdAt: ago(seconds) });
+  }
+  const r = await report("return_dialogue");
+  assert.deepEqual([r.visitors, r.started, r.completed, r.joined, r.resumed], [2,2,1,1,0]);
+});

@@ -6,6 +6,7 @@ import {
   bigint,
   boolean,
   customType,
+  date,
   index,
   integer,
   jsonb,
@@ -2082,6 +2083,30 @@ export const analyticsEvents = pgTable(
     index("analytics_events_path_idx").on(t.type, t.path, t.createdAt),
   ],
 ).enableRLS();
+
+/** 임시 대화 ID는 이관·만료 시 제거한다. 분석을 허용한 방문과 시점만 연결하며 대화 내용·쿠키·인증 번호는 기록하지 않는다. */
+export const adGuestTrials = pgTable("ad_guest_trials", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  sessionId: text("session_id").notNull().references(() => analyticsSessions.id, { onDelete: "cascade" }),
+  guestId: uuid("guest_id").unique().references(() => guestChats.id, { onDelete: "set null" }),
+  firstAt: timestamp("first_at", { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp("completed_at", { withTimezone: true }),
+  userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+  roomId: uuid("room_id").unique().references(() => chatRooms.id, { onDelete: "set null" }),
+  importedThrough: timestamp("imported_through", { withTimezone: true, precision: 3 }),
+}, t => [
+  index("ad_guest_trials_session_idx").on(t.sessionId),
+  index("ad_guest_trials_first_idx").on(t.firstAt),
+  index("ad_guest_trials_user_idx").on(t.userId),
+]).enableRLS();
+
+/** 원화 기준 매체 실지출. 지출 0원과 미입력은 구분한다. */
+export const adDailyCosts = pgTable("ad_daily_costs", {
+  creative: text("creative").notNull(),
+  day: date("day").notNull(),
+  amount: bigint("amount", { mode: "number" }).notNull(),
+  ...timestamps,
+}, t => [primaryKey({ columns: [t.creative, t.day] })]).enableRLS();
 
 /**
  * 사내 업무 플랫폼(AX) 읽기 길의 접근 기록 (lib/ax-export/read.ts). 표·칸·거른 칸의 이름과 줄 수만 남기고 값은 남기지 않는다.

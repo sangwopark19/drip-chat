@@ -46,6 +46,7 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     assert.match(sent[0].s, /^[A-Za-z0-9_-]{8,40}$/);
     assert.notEqual(sent[0].s, "old-visit");
     assert.equal(sent[0].v, "same-visitor");
+    assert.deepEqual(window.__dripAnalytics!.visit?.(), { session: sent[0].s, visitor: sent[0].v });
     assert.equal(sent[0].m.u.utm_source, "x");
     assert.equal(window.__dripAnalytics!.campaign?.(), undefined);
     page("?ticket=privateIgnored&coupon=privateIgnored");
@@ -116,6 +117,7 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     assert.equal(sent.at(-1)!.e.at(-1)?.n, "auth_kakao_web");
     saved.set("drip.cookieConsent", JSON.stringify({ v: 2, choice: "essential" }));
     page("?utm_source=tiktok&utm_medium=paid_social&utm_campaign=xmas26_carousel&utm_content=ugc_box_a");
+    assert.equal(window.__dripAnalytics!.visit?.(), undefined);
     assert.equal(tabA.has(SESSION_KEY), false);
     assert.equal(saved.has(SESSION_KEY), false);
     assert.equal(window.__dripAnalytics!.campaign?.(), undefined);

@@ -1,3 +1,4 @@
+import { CREATIVES, creativeKey } from "@/lib/ads/creatives";
 import type { StartingScenario } from "@/db/schema";
 
 export const AD_WORK = "dab8d2e7-ce74-42bb-a83f-8f20672f5f6f";
@@ -27,10 +28,8 @@ export function isScene(value: unknown): value is AdScene {
 export function advertisedScene(id: string, query: Record<string, string | string[] | undefined>): AdScene | null {
   const { utm_source: source, utm_medium: medium, utm_campaign: campaign, utm_content: creative } = query;
   if (id !== AD_WORK || medium !== "paid_social" || query.scene !== undefined || query.tab !== undefined) return null;
-  if (source === "youtube" && campaign === "chae_xmas26_shorts" && creative === "return_dialogue") return "wish";
-  if (source === "instagram" && campaign === "areun_ig_dec26" && (creative === "chae_reel_a" || creative === "chae_reel_b")) return "box";
-  if (source === "tiktok" && campaign === "xmas26_carousel" && (creative === "ugc_box_a" || creative === "ugc_box_b")) return "box";
-  return null;
+  const key = creativeKey(source, campaign, creative);
+  return key ? CREATIVES[key].scene : null;
 }
 
 export function roomScenario(character: { id: string; scenarios: StartingScenario[] }, room: { scenarioIndex: number; adScene?: string | null }) {
