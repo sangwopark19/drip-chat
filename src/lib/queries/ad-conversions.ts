@@ -3,15 +3,24 @@ import { connection } from "next/server";
 import { sql } from "drizzle-orm";
 import { analyticsScope } from "@/lib/analytics/audience";
 import { db } from "@/db";
-import { BROWSER_SWITCH, TIKTOK_CREATIVES, TIKTOK_ONLY, TIKTOK_ONLY_SWITCH, type TikTokCreative } from "@/lib/ad-home";
+import { BROWSER_SWITCH, TIKTOK_ONLY, TIKTOK_ONLY_SWITCH } from "@/lib/ad-home";
+import { CREATIVES, creativeKeys, type Creative } from "@/lib/ads/creatives";
 import { SOCIAL_STEP_NAMES, type SOCIAL_STEPS } from "@/lib/analytics/social-steps";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
+
+/** analytics_sessions의 별칭은 s. 다른 캠페인이 같은 소재 코드를 붙여도 섞지 않는다. */
+export function registeredCreative() {
+  return sql.join(creativeKeys.map(key => {
+    const c = CREATIVES[key];
+    return sql`(s.utm_source = ${c.source} and s.utm_campaign = ${c.campaign} and s.utm_content = ${key})`;
+  }), sql` or `);
+}
 
 export type AdRow = {
   source: string;
   campaign: string;
   placement: string;
-  creative: TikTokCreative | "";
+  creative: Creative | "";
   tiktokOnly: boolean;
   steps: Partial<Record<keyof typeof SOCIAL_STEPS, number>>;
   landing: string;
@@ -52,8 +61,7 @@ export async function adConversions(since: Date) {
   await connection();
   const stepNames = sql.join(SOCIAL_STEP_NAMES.map((name) => sql`${name}`), sql`,`);
   const realProviders = sql.join(REAL_ORDER_PROVIDERS.map((p) => sql`${p}`), sql`,`);
-  const creatives = sql.join(Object.keys(TIKTOK_CREATIVES).map((code) => sql`${code}`), sql`,`);
-  const hasCreative = sql`s.utm_source = 'tiktok' and s.utm_campaign = 'xmas26_carousel' and s.utm_content in (${creatives})`;
+  const hasCreative = registeredCreative();
   const result: unknown = await db.execute(sql`
     with ${analyticsScope()}, visits as (
       select s.id, s.visitor_id, s.user_id, s.started_at, s.landing_path,
@@ -63,7 +71,7 @@ export async function adConversions(since: Date) {
           and s.utm_content in (${TIKTOK_ONLY}, ${TIKTOK_ONLY_SWITCH})) as tiktok_only,
         case
           when s.landing_path in ('/login', '/signup') and (s.utm_content in (${BROWSER_SWITCH}, ${TIKTOK_ONLY_SWITCH})
-            or (${hasCreative} and s.utm_term = ${BROWSER_SWITCH})) then '브라우저 전환 링크'
+            or ((${hasCreative}) and s.utm_term = ${BROWSER_SWITCH})) then '브라우저 전환 링크'
           when s.utm_source <> 'tiktok' then ''
           when s.referrer_host = 'pangleglobal.com' or s.referrer_host like '%.pangleglobal.com' then '제휴 앱'
           when s.referrer_host = 'tiktok.com' or s.referrer_host like '%.tiktok.com' then '틱톡'

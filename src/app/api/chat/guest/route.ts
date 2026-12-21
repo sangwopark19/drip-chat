@@ -1,3 +1,4 @@
+import { measureGuestReply, visitSchema } from "@/lib/analytics/guest-trials";
 import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { z } from "zod";
@@ -13,7 +14,7 @@ export const maxDuration = 90;
 const scene = z.enum(["wish", "box"]);
 const body = z.union([
   z.strictObject({ scene }),
-  z.strictObject({ scene, id: z.uuid(), expected: z.int().min(0).max(GUEST_LIMIT),
+  z.strictObject({ scene, id: z.uuid(), visit: visitSchema.optional(), expected: z.int().min(0).max(GUEST_LIMIT),
     text: z.string().trim().min(1).max(GUEST_TEXT_MAX), consent: z.string().max(120).optional() }),
 ]);
 const fail = (error: string, status = 400) => Response.json({ error }, { status });
@@ -60,6 +61,7 @@ export async function POST(req: Request) {
     const view = await finishTurn(data.id, hold.pending, turn);
     if (!view) return fail("대화 상태가 바뀌었어요. 새로고침해 주세요.", 409);
     saved = true;
+    if (data.visit) await measureGuestReply(view, data.visit).catch(() => console.warn("[ads] 체험 집계 실패"));
     return Response.json({ view });
   } catch {
     return fail("답변을 받지 못했어요. 잠시 후 다시 보내 주세요.", 503);

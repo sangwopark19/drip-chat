@@ -48,6 +48,7 @@ declare global {
   interface Window {
     __dripAnalytics?: {
       track: (name: string, props?: Record<string, string | number | boolean>) => void;
+      visit?: () => { session: string; visitor: string } | undefined;
       campaign?: () => Record<string, string> | undefined;
     };
     __dripAnalyticsQueue?: [string, Record<string, string | number | boolean> | undefined][];
@@ -347,7 +348,7 @@ export function startTracker() {
     if (!state.consent || !state.page || !/^[a-z][a-z0-9_]{1,39}$/.test(name)) return;
     enqueue({ k: "ev", i: randomId(), p: state.page.path, ts: Date.now(), n: name, pr: props ?? {} });
     // 인증 직후의 쿠키로 방문과 가입자를 연결한다. 결제·가입 성공 여부 자체는 DB 기록으로 판정한다.
-    if (name === "sign_up" || name === "auth_social_complete") send(true);
+    if (name === "sign_up" || name === "auth_social_complete" || name === "guest_first_reply" || name === "guest_signup_prompt") send(true);
     // 외부 인증 창으로 이동하기 전에 보낸다. 복귀하지 못한 시도도 성공과 구분할 수 있다.
     if (AUTH_DEPARTURES.has(name)) send(true);
   };
@@ -356,7 +357,10 @@ export function startTracker() {
     if (!state.consent || Date.now() - state.lastActivity >= SESSION_IDLE_MS) return;
     return browserCampaign(state.campaign);
   };
-  window.__dripAnalytics = { track, campaign };
+  // 같은 출처의 체험 API에서만 사용한다. 다른 브라우저로 보내는 주소에는 넣지 않는다.
+  const visit = () => state.consent && state.visitorId && hasConsent()
+    ? { session: state.sessionId, visitor: state.visitorId } : undefined;
+  window.__dripAnalytics = { track, campaign, visit };
 
   // 앱 라우터 이동은 history.pushState/replaceState로 주소를 바꾼다.
   const onLocation = () => {
