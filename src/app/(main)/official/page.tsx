@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
+import { CoverRow } from "@/components/home/home-sections";
 import { EmptyState } from "@/components/discover/section";
 import { CoverGrid, CoverGridSkeleton, TabHeader } from "@/components/discover/tab-board";
 import { homeSerif } from "@/lib/fonts";
@@ -23,8 +24,21 @@ export default function OfficialPage() {
 }
 
 async function OfficialList() {
-  const items = await listCharacters({ viewer: await getCurrentUser(), officialOnly: true, sort: "popular", limit: 60 });
-  if (!items.length) return <EmptyState title="조건에 맞는 캐릭터가 없어요" />;
+  const viewer = await getCurrentUser();
+  const items = await listCharacters({ viewer, officialOnly: true, sort: "popular", limit: 60 });
+  if (!items.length) {
+    const exclusive = await listCharacters({ viewer, exclusiveOnly: true, limit: 6 });
+    const alternatives = exclusive.length ? exclusive : await listCharacters({ viewer, sort: "new", limit: 6 });
+    return (
+      <>
+        <p className="text-sm text-muted-foreground">지금 볼 수 있는 공식 캐릭터가 없어요.</p>
+        {alternatives.length ? (
+          <CoverRow title={exclusive.length ? "제작자의 아른 온리 작품" : "제작자의 새 작품"} items={alternatives}
+            href={exclusive.length ? "/drip-only" : "/ranking?sort=new"} />
+        ) : <EmptyState title="다음 공개작을 기다려 주세요" />}
+      </>
+    );
+  }
   return (
     <div className="pb-10">
       <CoverGrid items={items} />

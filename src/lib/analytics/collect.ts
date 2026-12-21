@@ -207,8 +207,9 @@ export async function collect(req: Request, raw: string): Promise<CollectResult>
           consent: sql`${analyticsSessions.consent} or excluded.consent`,
           userId: sql`coalesce(excluded.user_id, ${analyticsSessions.userId})`,
         },
-        // 다른 방문자의 세션 ID로는 이어 쓸 수 없다.
-        setWhere: sql`${analyticsSessions.visitorId} is null or ${analyticsSessions.visitorId} = excluded.visitor_id`,
+        // 공용 기기에서 두 번째 계정이 첫 계정의 가입 유입·대화방 행동을 가져갈 수 없다.
+        setWhere: sql`(${analyticsSessions.visitorId} is null or ${analyticsSessions.visitorId} = excluded.visitor_id)
+          and (${analyticsSessions.userId} is null or excluded.user_id is null or ${analyticsSessions.userId}=excluded.user_id)`,
       })
       .returning({ id: analyticsSessions.id });
     if (!own) return { status: 409, stored: 0 };

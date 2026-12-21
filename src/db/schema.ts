@@ -774,6 +774,10 @@ export const chatRooms = pgTable(
     title: text("title").notNull().default(""),
     /** 광고를 통해 시작한 방만, 일반 방은 null */
     adScene: text("ad_scene"),
+    /** 이관 때 복사한 비회원 답변 수. 기존 방·로그인 직행·분기는 null */
+    guestTurns: integer("guest_turns"),
+    /** 회원이 고른 다음 행동 코드. 다음 방문에 이 방을 우선 표시 */
+    resumeHint: text("resume_hint"),
     /** characters.scenarios 의 인덱스 */
     scenarioIndex: integer("scenario_index").notNull().default(0),
     personaId: uuid("persona_id").references(() => personas.id, { onDelete: "set null" }),
@@ -884,6 +888,8 @@ export const messages = pgTable(
     /** user | assistant */
     role: text("role").notNull(),
     content: text("content").notNull(),
+    /** 회원이 새로 보낸 메시지와 그 요청으로 완료한 첫 답변에만 true. 복사·재생성·이어쓰기는 새로 표시하지 않는다. */
+    readerSubmit: boolean("reader_submit"),
     /** 재생성으로 만들어진 이전 답변들 (content 포함 전체 후보) */
     variants: jsonb("variants").$type<string[]>().notNull().default([]),
     meta: jsonb("meta").$type<MessageMeta>().notNull().default({}),
@@ -1352,6 +1358,8 @@ export const orders = pgTable(
     id: text("id").primaryKey(),
     /** 탈퇴해도 거래 기록은 법정 보관 기간 동안 남긴다 (사용자 연결만 끊는다) */
     userId: text("user_id").references(() => user.id, { onDelete: "set null" }),
+    /** 대화방에서 시작한 단건 주문. 방 삭제 시 거래는 남기고 연결만 해제 */
+    roomId: uuid("room_id").references(() => chatRooms.id, { onDelete: "set null" }),
     /** charge | pass */
     kind: text("kind").notNull(),
     productId: text("product_id").notNull(),
@@ -1372,7 +1380,10 @@ export const orders = pgTable(
     paidAt: timestamp("paid_at", { withTimezone: true, precision: 3 }),
     ...timestamps,
   },
-  (t) => [index("orders_user_idx").on(t.userId, t.createdAt)],
+  (t) => [
+    index("orders_user_idx").on(t.userId, t.createdAt),
+    index("orders_room_idx").on(t.roomId).where(sql`${t.roomId} is not null`),
+  ],
 ).enableRLS();
 
 /** 결제사 호출 전에 회수할 재화를 확보한다. 같은 주문에 처리 중인 환불은 하나만 허용한다. */
@@ -1997,6 +2008,15 @@ export const appSettings = pgTable("app_settings", {
     .defaultNow()
     .$onUpdate(() => new Date()),
 }).enableRLS();
+
+/** 소셜 인증 서버 복귀 집계. 운영 진단용 일별 횟수만 보관하며 개별 이벤트·계정과 연결하지 않는다. */
+export const socialCallbackCounts = pgTable("social_callback_counts", {
+  day: text("day").notNull(),
+  provider: text("provider").notNull(),
+  device: text("device").notNull(),
+  outcome: text("outcome").notNull(),
+  total: integer("total").notNull().default(1),
+}, t => [primaryKey({ columns: [t.day, t.provider, t.device, t.outcome] })]).enableRLS();
 
 // ── 방문 분석 (lib/analytics) ───────────────────────────────────────────
 

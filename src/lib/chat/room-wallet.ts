@@ -1,0 +1,168 @@
+import "server-only";
+import { createHash, createHmac } from "node:crypto";
+import { and, eq, gt } from "drizzle-orm";
+import { z } from "zod";
+import { db, inReview } from "@/db";
+import { aiModels, characters, chatRooms, checkIns, rateLimits, userNotes, type Order } from "@/db/schema";
+import { notBlockedWork } from "@/lib/access/blocks";
+import { messageCost } from "@/lib/chat/pricing";
+import { canUseEarlyModel } from "@/lib/club";
+import { CHARGE_PRODUCTS } from "@/lib/config";
+import { pendingChargeGift, publicChargeGift, type ChargeGift } from "@/lib/coupon-gifts";
+import { mailEnabled } from "@/lib/mail";
+import { isSuspended } from "@/lib/moderation";
+import { activePasses } from "@/lib/passes";
+import { TEST_ORDER_PROVIDERS, WEB_ORDER_PROVIDERS } from "@/lib/payment-types";
+import { expectedStepUp, firstPayTestMode, paymentProviderFor, PaymentError, type RoomOrder } from "@/lib/payments";
+import { getBalance, kstDay, shiftDay, spendableSummary } from "@/lib/points";
+import { characterAccess } from "@/lib/queries/characters";
+import type { CurrentUser } from "@/lib/session";
+
+/** 방 접근·결제 자격은 서버에서 매번 확인한다. 메시지와 노트 본문은 조회하지 않는다. */
+export async function checkoutRoom(current: CurrentUser, roomId: string) {
+  if (inReview() || isSuspended(current) || !z.uuid().safeParse(roomId).success) return null;
+  const [room] = await db.select({
+    id: chatRooms.id,
+    memoryChunks: chatRooms.memoryChunks,
+    detailedMemory: chatRooms.detailedMemory,
+    extended: userNotes.extended,
+    characterId: characters.id,
+    nonCommercial: characters.nonCommercial,
+    creatorId: characters.creatorId,
+    status: characters.status,
+    reviewStatus: characters.reviewStatus,
+    visibility: characters.visibility,
+    isAdult: characters.isAdult,
+    moderation: characters.moderation,
+  }).from(chatRooms)
+    .innerJoin(characters, eq(chatRooms.characterId, characters.id))
+    .leftJoin(userNotes, and(eq(userNotes.id, chatRooms.userNoteId), eq(userNotes.userId, current.id)))
+    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, current.id), notBlockedWork(current.id)));
+  return room && characterAccess(room, current) === "ok" ? room : null;
+}
+type WalletRoom = NonNullable<Awaited<ReturnType<typeof checkoutRoom>>>;
+
+/** 앱의 구매 수단이나 테스트 대화, 유료분을 못 쓰는 방에는 웹 결제창을 열지 않는다. */
+function canCharge(current: CurrentUser, room: WalletRoom) {
+  return !room.nonCommercial && room.creatorId !== current.id && room.status === "published"
+    && room.reviewStatus === "approved" && room.moderation !== "violated";
+}
+
+export async function roomBalance(userId: string, characterId: string, bonusOnly: boolean, now = new Date()) {
+  const day = kstDay(now);
+  const [available, passes, points, [free]] = await Promise.all([
+    spendableSummary(userId, { characterId, bonusOnly }),
+    activePasses(userId, now),
+    getBalance(userId),
+    db.select({ count: rateLimits.count }).from(rateLimits)
+      .where(and(eq(rateLimits.key, `free:${userId}:${day}`), gt(rateLimits.resetAt, now))),
+  ]);
+  const refreshAt = Math.min(
+    new Date(`${shiftDay(day, 1)}T00:00:00+09:00`).getTime(),
+    available.expires ?? Infinity,
+    ...passes.map(p => (p.startsAt > now ? p.startsAt : p.expiresAt).getTime()),
+  );
+  return {
+    points, spendable: available.value, freeUsed: free?.count ?? 0, refreshAt,
+    passes: passes.filter(p => p.startsAt <= now).map(p => ({ kind: p.kind, expiresAt: p.expiresAt.toISOString() })),
+  };
+}
+export type RoomBalance = Awaited<ReturnType<typeof roomBalance>>;
+
+function terms(gift: ChargeGift | null) {
+  if (!gift) return null;
+  const { title, bonusDays, maxBonus, endsAt } = gift;
+  return { title, bonusDays, maxBonus, endsAt };
+}
+
+export async function roomOffer(current: CurrentUser, room: WalletRoom, now = new Date()) {
+  // 지정 심사 계정의 토스 SDK는 대화 본문이 없는 상점에서만 실행한다. KPN으로 우회하지 않는다.
+  const selected = canCharge(current, room) ? paymentProviderFor(current) : "none";
+  const reviewStore = selected === "toss";
+  const provider = selected === "toss" ? "none" : selected;
+  const verificationRequired = mailEnabled();
+  const needsVerify = verificationRequired && !current.emailVerified;
+  const [gift, rate, [check]] = await Promise.all([
+    provider !== "none" ? pendingChargeGift(current.id, now) : null,
+    expectedStepUp(current.id, provider),
+    db.select({ day: checkIns.day }).from(checkIns).where(and(eq(checkIns.userId, current.id), eq(checkIns.day, kstDay(now)))),
+  ]);
+  const eligible = provider !== "none" && !needsVerify && !gift ? await publicChargeGift(now, current.id) : null;
+  const test = reviewStore || provider === "mock" || (provider === "firstpay" && firstPayTestMode());
+  const products = provider === "none" ? [] : CHARGE_PRODUCTS;
+  const day = kstDay(now);
+  // 공개되지 않은 등록 코드 자체는 브라우저로 넘기지 않는다.
+  const revision = digest([current.id, room.id, provider, test, products, gift, rate, day]);
+  return {
+    giftCode: gift?.code ?? null,
+    info: {
+      provider, products, day, test, rate, revision, reviewStore,
+      gift: terms(gift), eligible: terms(eligible), checked: !!check, needsVerify, verificationRequired,
+    },
+  };
+}
+export type RoomOffer = Awaited<ReturnType<typeof roomOffer>>["info"];
+
+export const checkoutSchema = z.object({
+  roomId: z.uuid(),
+  modelId: z.string().min(1).max(256),
+  fixed: z.number().int().positive(),
+  spendable: z.number().int().nonnegative(),
+  revision: z.string().length(43),
+  attempt: z.uuid(),
+  agreed: z.literal(true),
+});
+export type CheckoutRequest = z.infer<typeof checkoutSchema>;
+
+function digest(value: unknown) {
+  return createHash("sha256").update(JSON.stringify(value)).digest("base64url");
+}
+
+/** 상품·권한·쿠폰·잔액이 달라졌으면 이전 동의로 결제하지 않는다. 금액·지급은 기존 결제 서버가 결정한다. */
+export async function validateRoomOrder(current: CurrentUser, input: CheckoutRequest, kind: string, productId: string): Promise<RoomOrder> {
+  const room = await checkoutRoom(current, input.roomId);
+  if (!room || kind !== "charge" || !canCharge(current, room)) throw new PaymentError("이 방에서는 충전할 수 없어요.");
+  const [[model], balance, { info, giftCode }] = await Promise.all([
+    db.select().from(aiModels).where(and(eq(aiModels.id, input.modelId), eq(aiModels.enabled, true))),
+    roomBalance(current.id, room.characterId, room.nonCommercial),
+    roomOffer(current, room),
+  ]);
+  const pass = (kind: string) => balance.passes.some(p => p.kind === kind);
+  const fixed = model && messageCost({
+    model, multiplier: 1, thinking: "low", unlimitedPass: pass("unlimited"),
+    noteExtended: !!room.extended, memoryChunks: room.detailedMemory && pass("memory_plus") ? room.memoryChunks : 0,
+  }).total;
+  if (!model || !canUseEarlyModel(model, current.clubTier) || fixed !== input.fixed || balance.spendable !== input.spendable
+    || !info.products.some(p => p.id === productId) || info.revision !== input.revision) {
+    throw new PaymentError("잔액이나 상품 조건이 바뀌었어요. 새 정보를 확인한 뒤 다시 선택해 주세요.");
+  }
+  const key = process.env.BETTER_AUTH_SECRET;
+  if (!key) throw new PaymentError("안전하게 복귀할 수 없어요. 잠시 후 다시 시도해 주세요.");
+  const id = createHmac("sha256", key).update(JSON.stringify(["room-order:v1", current.id, input.attempt])).digest("base64url").slice(0, 24);
+  return { roomId: room.id, orderId: `ord_${id}`, giftCode };
+}
+
+/** 해당 회원의 접근 가능한 방이 열렸을 때만 내려주는 기기 내 초안 암호화 키. */
+export function readingKey(userId: string, roomId: string) {
+  const key = process.env.BETTER_AUTH_SECRET;
+  return key ? createHmac("sha256", key).update(JSON.stringify(["room-reading:v1", userId, roomId])).digest("base64") : null;
+}
+
+export function checkoutSlot(order: Pick<Order, "id" | "userId" | "roomId">) {
+  return digest(["checkout:v1", order.userId, order.roomId, order.id]);
+}
+
+/** 주문 소유자와 현재 열 수 있는 방을 모두 대조한다. 임의의 URL이나 쿼리의 방 번호는 쓰지 않는다. */
+export async function roomReturnAction(current: CurrentUser, order: Order | null) {
+  if (!order?.roomId || order.userId !== current.id || order.kind !== "charge" || order.auto ||
+      !WEB_ORDER_PROVIDERS.some(p => p === order.provider) || order.status === "pending" || order.refundedAmount > 0) return null;
+  const room = await checkoutRoom(current, order.roomId);
+  if (!room) return null;
+  // 실패 화면의 쿼리를 바꿔도 취소·실패 분류가 달라지지 않는다.
+  const canceled = order.status === "canceled" || /^(9000|9121|PAY_PROCESS_CANCELED|USER_CANCEL)(:|$)/.test(order.failReason ?? "");
+  const outcome: "success" | "cancel" | "fail" = order.status === "paid" ? "success" : canceled ? "cancel" : "fail";
+  return {
+    href: `/chat/${room.id}`, label: "이어서 대화하기", primary: true,
+    checkout: { slot: checkoutSlot(order), outcome, test: TEST_ORDER_PROVIDERS.some(p => p === order.provider) } as const,
+  };
+}

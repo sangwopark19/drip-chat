@@ -130,3 +130,15 @@ export function personaGenderFor(pairing: string): "male" | "female" | null {
   if (pairing === "hl" || pairing === "gl") return "female";
   return null;
 }
+
+/**
+ * 제작자가 고른 장르를 기존 저장 규칙에 맞는 태그로 바꾼다.
+ * 카테고리 자체가 커플링을 정하는 경우에는 카테고리를 몰래 바꾸거나 충돌하는 태그를 덧붙이지 않는다.
+ */
+export function tagsForPairing(categoryId: string | null, tags: readonly string[], next: Pairing): string[] | null {
+  if (categoryId === BL_CATEGORY_ID && next !== "bl" && next !== "both") return null;
+  if (categoryId === GL_CATEGORY_ID && next !== "gl") return null;
+  const labels = pairingBadges(next).filter(label => label.toLowerCase() !== categoryId);
+  const other = tags.filter(tag => !/^(bl|hl|gl)$/i.test(tag.trim()));
+  return [...other, ...labels];
+}

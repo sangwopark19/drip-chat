@@ -7,6 +7,7 @@ import { couponCode, couponHref } from "@/components/store/coupon-link";
 import { safeNext, withNext } from "./safe-next";
 
 const TIKTOK_APP = /TikTok|musical_ly|\btrill[\/_]/i;
+export type PublicSelection = { key: string; inviteWork?: string };
 export type BrowserProvider = "kakao" | "google";
 
 /** 광고 매개변수나 유입 출처로 판단하지 않는다. UA는 브라우저 안내와 SDK 실행 여부만 고른다. */
@@ -52,8 +53,8 @@ export function publicWorkId(character: Pick<CharacterWithMeta, "id" | "visibili
   return character.id;
 }
 
-/** 검증된 공개 작품과 선택한 장면 순번만 사용한다. 원래 next의 쿼리·해시·대화 시작 표는 옮기지 않는다. */
-export function browserEntryPath(mode: "login" | "signup", next: string, workId?: string, scene?: number) {
+/** 검증된 공개 작품·장면과 선택한 초대의 공개 작품만 사용한다. 원래 next의 쿼리·해시·대화 시작 표는 옮기지 않는다. */
+export function browserEntryPath(mode: "login" | "signup", next: string, workId?: string, scene?: number, selection?: PublicSelection) {
   const path = mode === "signup" ? "/signup" : "/login";
   // 비회원 대화 번호만 허용한다. 번호만으로는 대화를 읽거나 가져올 수 없다.
   if (guestResumeId(next)) return withNext(path, next);
@@ -61,7 +62,13 @@ export function browserEntryPath(mode: "login" | "signup", next: string, workId?
   if (code) return withNext(path, code === "AREUNXMAS" ? couponHref(code) : "/store?tab=rewards");
   if (!workId || !regexes.uuid().test(workId)) return path;
   const entry = withNext(path, `/character/${workId}`);
-  return scene !== undefined && Number.isSafeInteger(scene) && scene >= 0 ? `${entry}&scene=${scene}` : entry;
+  if (scene === undefined || !Number.isSafeInteger(scene) || scene < 0) return entry;
+  const query = new URLSearchParams({ scene: String(scene) });
+  if (selection && /^[0-9a-f]{10}$/.test(selection.key)) {
+    query.set("start", selection.key);
+    if (selection.inviteWork && regexes.uuid().test(selection.inviteWork)) query.set("inviteWork", selection.inviteWork);
+  }
+  return `${entry}&${query}`;
 }
 
 export function embeddedPlatform(ua: string | null) {

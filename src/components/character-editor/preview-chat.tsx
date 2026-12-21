@@ -27,8 +27,10 @@ import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
 import { currentStatusWindow, statusWindowDisplay } from "@/lib/status-window";
 import { canPreview, scenarioStart, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
+import { PreviewChecks } from "./preview-checks";
+import { previewPersona, previewTarget, type PreviewOptions } from "./scene-plan";
 
-export type PreviewMessage = UIMessage<{ format?: ReplyFormat; template?: ReplyLayout["template"]; lorebook: LorebookTrace[]; cast?: CastTrace[] }>;
+export type PreviewMessage = UIMessage<{ short?: boolean; firstMs?: number; endMs?: number; format?: ReplyFormat; template?: ReplyLayout["template"]; lorebook: LorebookTrace[]; cast?: CastTrace[] }>;
 
 /** 한도 때문에 카드를 불러오지 못한 까닭 */
 const CAST_DROP_LABELS = { count: "인원 한도", chars: "글자 수 한도" } as const;
@@ -118,7 +120,7 @@ function Avatar({ url, face, name }: { url?: string; face?: FaceFrame; name: str
   );
 }
 
-type Suggestions = { at: number; scenarioIndex: number; items: string[] };
+type Suggestions = { at: number; sceneId?: string; items: string[] };
 
 /**
  * 제작 화면의 채팅 테스트 (투킷 채팅 테스트 패널). Chat 인스턴스는 편집기에서 하나만 만들고,
@@ -130,6 +132,8 @@ export function PreviewChat({
   chat,
   draft,
   scenarioIndex,
+  settings,
+  onSettingsChange,
   userName,
   onClose,
   className,
@@ -137,6 +141,8 @@ export function PreviewChat({
   chat: Chat<PreviewMessage>;
   draft: CharacterDraft;
   scenarioIndex: number;
+  settings: PreviewOptions;
+  onSettingsChange: (value: PreviewOptions) => void;
   onScenarioChange: (index: number) => void;
   userName: string;
   /** 테스트에 필요한 항목이 빠졌을 때 캐릭터 설정 단계로 이동 */
@@ -155,10 +161,10 @@ export function PreviewChat({
   /** 상황묘사 버튼으로 넣은 ** 사이에 둘 커서 위치 */
   const caretRef = useRef<number | null>(null);
   /** 마지막으로 대화한 시작 설정 (바뀌면 대화를 처음으로) */
-  const shownScenarioRef = useRef(scenarioIndex);
-
   const scenario = draft.scenarios[scenarioIndex] ?? draft.scenarios[0];
-  const names = { user: userName.trim() || "사용자", char: draft.name.trim() || "캐릭터" };
+  const shownScenarioRef = useRef(scenario?.id);
+  const persona = previewPersona(scenario, settings.personaIndex);
+  const names = { user: persona?.name || userName.trim() || "사용자", char: draft.name.trim() || "캐릭터" };
   const ready = canPreview(draft, scenarioIndex);
   const situation = scenario?.situation.trim() ?? "";
   const firstMessage = scenario?.firstMessage.trim() ?? "";
@@ -183,7 +189,7 @@ export function PreviewChat({
   // 본인 얼굴은 인물 카드에 분류한 에셋을 빼고 고른다 (본 채팅과 같다).
   const ownFaces = ownImages(draft.images);
   const shownSuggestions =
-    suggestions && suggestions.at === messages.length && suggestions.scenarioIndex === scenarioIndex && !busy ? suggestions.items : null;
+    suggestions && suggestions.at === messages.length && suggestions.sceneId === scenario?.id && !busy ? suggestions.items : null;
   // 저장소 공개 주소 목록은 서버 설정이라 여기서는 사이트 경로와 에셋 주소만 보여 준다.
   const bodyImages = useMemo<BodyImages>(
     () => ({ assets: imageAssets(draft.images), allowedPrefixes: SITE_IMAGE_PREFIXES, max: MULTI_IMAGE_MAX }),
@@ -221,12 +227,12 @@ export function PreviewChat({
 
   // 시작 설정을 바꾸면 대화를 처음으로 돌린다. 처음 그릴 때(모바일 시트를 열 때 등)는 이어서 보여 준다.
   useEffect(() => {
-    if (shownScenarioRef.current === scenarioIndex) return;
-    shownScenarioRef.current = scenarioIndex;
+    if (shownScenarioRef.current === scenario?.id) return;
+    shownScenarioRef.current = scenario?.id;
     void stop();
     setMessages([]);
     clearError();
-  }, [scenarioIndex, stop, setMessages, clearError]);
+  }, [scenario?.id, stop, setMessages, clearError]);
 
   // 상황묘사(**)를 넣은 뒤 커서를 별표 사이로 옮긴다.
   useLayoutEffect(() => {
@@ -246,7 +252,7 @@ export function PreviewChat({
   }
 
   // 저장하지 않은 초안을 매 요청에 함께 보낸다 (편집기의 transport가 body로 옮긴다).
-  const requestBody = () => ({ body: { draft, scenarioIndex } });
+  const requestBody = () => ({ body: { draft, ...previewTarget(draft, scenarioIndex, settings) } });
 
   function send(text: string) {
     const value = text.trim().slice(0, INPUT_MAX);
@@ -281,15 +287,14 @@ export function PreviewChat({
   async function suggest() {
     if (!ready || busy || suggesting || limitReached) return;
     const at = messages.length;
-    const index = scenarioIndex;
+    const sceneId = scenario?.id;
     setSuggesting(true);
     try {
       const res = await fetch("/api/characters/preview/suggestions", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          draft,
-          scenarioIndex: index,
+          ...requestBody().body,
           messages: messages.map(({ id, role, parts }) => ({ id, role, parts })),
         }),
       });
@@ -300,7 +305,7 @@ export function PreviewChat({
         .map((s) => s.trim().slice(0, INPUT_MAX))
         .slice(0, 3);
       if (!items.length) throw new Error("추천답변을 만들지 못했어요. 다시 시도해 주세요");
-      setSuggestions({ at, scenarioIndex: index, items });
+      setSuggestions({ at, sceneId, items });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "추천답변을 만들지 못했어요");
     } finally {
@@ -347,6 +352,13 @@ export function PreviewChat({
           </Button>
         )}
       </div>
+
+      <PreviewChecks key={scenario?.id} scenario={scenario} settings={settings} onChange={onSettingsChange}
+        adult={draft.isAdult} locked={busy || messages.length > 0}
+        answers={messages.flatMap(m => m.role === "assistant" && m.metadata?.endMs !== undefined
+          ? [{ text: parseAssistantText(messageText(m), { statusWindow: Boolean(statusWindow), names }).body,
+              short: m.metadata.short, firstMs: m.metadata.firstMs, endMs: m.metadata.endMs }]
+          : [])} />
 
       <div ref={scrollRef} className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
         <div className="flex flex-col gap-0.5 text-center text-[11px] leading-relaxed text-muted-foreground">
@@ -409,6 +421,18 @@ export function PreviewChat({
           )}
         </div>
 
+        {messages.length === 0 && ready && scenario?.replySuggestions.some(s => s.trim()) && (
+          <div className="grid gap-1.5">
+            <p className="text-xs text-muted-foreground">독자의 첫 선택을 입력칸에 넣어 시험해 보세요.</p>
+            {scenario.replySuggestions.map((s, i) => s.trim() && (
+              <button key={i} type="button" disabled={busy || !!input.trim()} aria-label={`첫 선택 ${i + 1} 입력`}
+                onClick={() => applySuggestion(fillOpening(s, names))}
+                className="rounded-xl border px-3 py-2 text-left text-sm break-words hover:border-primary disabled:opacity-50">
+                {fillOpening(s, names)}
+              </button>
+            ))}
+          </div>
+        )}
         {messages.map((m) => {
           const text = messageText(m);
           if (m.role === "user") {

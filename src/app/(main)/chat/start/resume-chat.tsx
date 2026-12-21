@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { startChat } from "../actions";
 
-export function ResumeChat({ characterId, scenarioIndex, scenarioId }: { characterId: string; scenarioIndex: number; scenarioId: string }) {
+export function ResumeChat({ characterId, scenarioIndex, scenarioId, inviteWork }: { characterId: string; scenarioIndex: number; scenarioId: string; inviteWork?: string }) {
   const form = useRef<HTMLFormElement>(null);
   const started = useRef(false);
   useEffect(() => {
@@ -18,6 +18,7 @@ export function ResumeChat({ characterId, scenarioIndex, scenarioId }: { charact
       <input type="hidden" name="characterId" value={characterId} />
       <input type="hidden" name="scenarioIndex" value={scenarioIndex} />
       <input type="hidden" name="scenarioId" value={scenarioId} />
+      {inviteWork && <input type="hidden" name="inviteWork" value={inviteWork} />}
       <Button variant="outline" type="submit">대화방 열기</Button>
     </form>
   );

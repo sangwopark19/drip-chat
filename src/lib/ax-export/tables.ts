@@ -250,6 +250,7 @@ export const AX_WITHHELD: Readonly<Record<string, string>> = {
   dev_note_threads: "개발 노트 알림 연결",
   ad_daily_costs: "광고 소재별 지출 내역",
   ad_guest_trials: "방문과 체험 전환의 연결 정보",
+  social_callback_counts: "인증 제공자 오류·복귀 진단",
   analytics_sessions: "방문 분석 원본(보관 기한 뒤 지움)",
   analytics_events: "방문 분석 원본(보관 기한 뒤 지움)",
   refund_requests: "환불 신청 사유와 답변",

@@ -146,3 +146,11 @@ export function isPaidEntry(search: string, navigation?: string) {
   const params = new URLSearchParams(search);
   return params.get("utm_medium") === "paid_social" && !!params.get("utm_campaign") && !!params.get("utm_source");
 }
+
+/** 같은 탭에서 서로 다른 작품·게시처로 들어올 때 원래 광고·공유 세션과 섞지 않는다. */
+export function isShareEntry(search: string, navigation?: string) {
+  if (navigation === "reload" || navigation === "back_forward") return false;
+  const params = new URLSearchParams(search);
+  return ["creator", "owned", "share"].includes(params.get("utm_medium") ?? "")
+    && ["utm_medium", "utm_source", "utm_campaign"].every(k => params.getAll(k).length === 1 && !!params.get(k));
+}

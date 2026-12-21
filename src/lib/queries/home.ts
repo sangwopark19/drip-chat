@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { cache } from "react";
 import { db } from "@/db";
@@ -155,7 +155,8 @@ export async function recommendForUser(viewer: CurrentUser, pairing: string, lim
   const recent = await db
     .select({ id: chatRooms.characterId })
     .from(chatRooms)
-    .where(eq(chatRooms.userId, viewer.id))
+    .innerJoin(characters, eq(chatRooms.characterId, characters.id))
+    .where(and(eq(chatRooms.userId, viewer.id), listableWhere(viewer)))
     .groupBy(chatRooms.characterId)
     .orderBy(desc(sql`max(${chatRooms.lastMessageAt})`))
     .limit(20);
@@ -216,12 +217,13 @@ export async function recommendForUser(viewer: CurrentUser, pairing: string, lim
   return cards.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 }
 
-/** 최근 작품마다 한 방만 노출한다. 미리보기에 불필요한 대화 원문·설정 전체는 읽지 않는다. */
+/** 최근 작품마다 한 방만 노출한다. 고정한 방이 있으면 그중 가장 최근 방을 우선한다. 미리보기에 불필요한 대화 원문·설정 전체는 읽지 않는다. */
 export async function recentResumes(viewer: CurrentUser, limit = 8) {
   await connection();
   const recent = db
     .selectDistinctOn([chatRooms.characterId], {
       roomId: chatRooms.id,
+      resumeHint: chatRooms.resumeHint,
       name: characters.name,
       imageUrl: faceImageUrl.as("resume_image"),
       lastMessageAt: chatRooms.lastMessageAt,
@@ -231,9 +233,9 @@ export async function recentResumes(viewer: CurrentUser, limit = 8) {
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
     .where(and(eq(chatRooms.userId, viewer.id), accessibleWhere(viewer)))
-    .orderBy(chatRooms.characterId, desc(chatRooms.lastMessageAt), desc(chatRooms.id))
+    .orderBy(chatRooms.characterId, desc(isNotNull(chatRooms.resumeHint)), desc(chatRooms.lastMessageAt), desc(chatRooms.id))
     .as("recent");
-  return db.select().from(recent).orderBy(desc(recent.lastMessageAt), desc(recent.roomId)).limit(limit);
+  return db.select().from(recent).orderBy(desc(isNotNull(recent.resumeHint)), desc(recent.lastMessageAt), desc(recent.roomId)).limit(limit);
 }
 
 export type ResumeItem = Awaited<ReturnType<typeof recentResumes>>[number];

@@ -17,9 +17,9 @@ import { activeGeneration, generationInfo } from "@/lib/chat/generation";
 import { memoryCount } from "@/lib/chat/memory";
 import { referenceEditCost, resolveSceneImage } from "@/lib/chat/scene-image";
 import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT, ROOM_MESSAGES_LIMIT } from "@/lib/config";
-import { activePasses } from "@/lib/passes";
+import { readingKey, roomBalance } from "@/lib/chat/room-wallet";
 import { statusWindowDisplay } from "@/lib/status-window";
-import { getBalance, spendableBalance } from "@/lib/points";
+import { PaymentNotice } from "@/components/store/payment-notice";
 import { homeSerif } from "@/lib/fonts";
 import { getCharacter } from "@/lib/queries/characters";
 import {
@@ -66,20 +66,18 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
   // 메시지를 먼저 읽으면 그 뒤에 끝난 답변은 메시지에도 생성 중 목록에도 없게 된다.
   const generating = hideContent ? null : await activeGeneration(room.id);
 
-  const [rows, models, personas, rooms, persona, passes, notes, feedback, sceneModel, memories, points, bonusPoints, world] = await Promise.all([
+  const [rows, models, personas, rooms, persona, notes, feedback, sceneModel, memories, wallet, world] = await Promise.all([
     hideContent ? Promise.resolve([]) : getRoomMessages(room.id),
     listChatModels(current.clubTier),
     listPersonas(current.id),
     listCharacterRooms(current.id, character.id),
     resolvePersona(room),
-    activePasses(current.id),
     listUserNotes(current.id, character.id),
     getRoomFeedback(room.id, current.id),
     resolveSceneImage(character, allowAdult),
     memoryCount(room.id),
     // 세션을 읽은 뒤 activeGeneration이 만료된 선차감을 복구했을 수 있다.
-    getBalance(current.id),
-    character.nonCommercial ? spendableBalance(current.id, { bonusOnly: true, characterId: character.id }) : Promise.resolve(null),
+    roomBalance(current.id, character.id, character.nonCommercial),
     // 세계관 로어북도 적용 개수에 함께 세므로 개수만 쓴다(세계관 글·로어북 내용은 화면에 내려보내지 않는다).
     loadLinkedWorld(character),
   ]);
@@ -107,7 +105,6 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
     models.find((m) => m.isDefault)?.id ??
     models[0]?.id ??
     "";
-  const now = new Date();
   const lorebookMax = Math.min(character.chatSettings?.lorebookMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
   const bubble = BUBBLE_COLORS.some((b) => b.value === room.style.bubble) ? room.style.bubble! : BUBBLE_COLORS[0].value;
   // 잠긴 비공개 에셋은 주소를 내려보내지 않는다. 내용을 가리는 성인 게이트·성인 콘텐츠 숨김이면 캐릭터 그림도 보내지 않는다.
@@ -121,6 +118,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       room={{
         id: room.id,
         title: hideContent ? "" : room.title,
+        resumeHint: hideContent ? null : room.resumeHint,
         userNote: hideContent ? "" : room.userNote,
         personaId: room.personaId,
         userNoteId: room.userNoteId,
@@ -234,9 +232,11 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         extended: n.extended,
         updatedAt: n.updatedAt.toISOString(),
       }))}
-      passes={passes.filter((p) => p.startsAt <= now).map((p) => ({ kind: p.kind, expiresAt: p.expiresAt.toISOString() }))}
-      points={points}
-      bonusPoints={bonusPoints}
+      wallet={wallet}
+      own={character.creatorId === current.id}
+      viewerId={current.id}
+      readingKey={block ? null : readingKey(current.id, room.id)}
+      paymentNotice={!block && !character.nonCommercial && character.creatorId !== current.id ? <PaymentNotice /> : null}
       sceneImageCost={sceneModel.model ? (editCost ?? sceneModel.model.cost) : null}
       explicitScene={sceneModel.explicit}
       imagePrefixes={publicImagePrefixes()}

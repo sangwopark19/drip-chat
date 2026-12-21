@@ -84,11 +84,11 @@ async function memberWork(tx: Executor, uid: string) {
     eq(characters.id, AD_WORK), listableWhere(null), notBlockedWork(uid),
   )).for("share");
   const index = work?.scenarios.findIndex(s => s.id === AD_START);
-  return index >= 0 ? { index, model: work.recommendedModel } : null;
+  return index >= 0 ? { index, model: work.recommendedModel, joined: account.createdAt } : null;
 }
 
 type Admission = { scene: AdScene } | { id: string; token?: string; verifiedCode?: boolean };
-type Result = { error: "expired" | "blocked" | "code" | "busy" } | { roomId: string; first?: boolean };
+type Result = { error: "expired" | "blocked" | "code" | "busy" } | { roomId: string; first?: boolean; membership?: "new" | "existing" };
 
 /** 1개 계정에 한 번만 옮긴다. 재시도는 소유자가 같은 경우만 기존 방으로, 이미 있던 일반 방에는 덧붙이지 않는다. */
 export async function enterAdRoom(uid: string, admission: Admission): Promise<Result> {
@@ -124,7 +124,7 @@ export async function enterAdRoom(uid: string, admission: Admission): Promise<Re
     // 한 트랜잭션의 now()가 같아서 순서가 섞이지 않도록 이관 순서를 밀리초로 구분한다.
     const [room] = await tx.insert(chatRooms).values({
       userId: uid, characterId: AD_WORK, adScene: scene, scenarioIndex: target.index,
-      modelId: target.model, messageCount: turns.length * 2,
+      modelId: target.model, messageCount: turns.length * 2, guestTurns: guest ? turns.length : null,
     }).returning();
     if (turns.length) {
       const order = (i: number) => new Date(room.createdAt.getTime() + i + 1);
@@ -138,6 +138,9 @@ export async function enterAdRoom(uid: string, admission: Admission): Promise<Re
     await classifyRoom(tx, room.id, false);
     if (guest) await tx.update(guestChats).set({ roomId: room.id, turns: [], pending: null, pendingUntil: null })
       .where(eq(guestChats.id, guest.id));
-    return { roomId: room.id, first: !!turns.length && !prior };
+    const membership = guest && turns.length
+      ? target.joined.getTime() >= guest.expiresAt.getTime() - GUEST_TTL * 1000 ? "new" : "existing"
+      : undefined;
+    return { roomId: room.id, first: !!turns.length && !prior, membership };
   });
 }

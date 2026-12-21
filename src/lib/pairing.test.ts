@@ -11,6 +11,7 @@ import {
   personaGenderFor,
   resolvePairingFilter,
   shouldAskPairing,
+  tagsForPairing,
 } from "@/lib/pairing";
 
 describe("카테고리·해시태그로 관계 장르 계산", () => {
@@ -127,5 +128,25 @@ describe("관계 장르 표시와 페르소나", () => {
     assert.equal(personaGenderFor("gl"), "female");
     assert.equal(personaGenderFor("both"), null);
     assert.equal(personaGenderFor("none"), null);
+  });
+});
+
+describe("제작자가 고른 관계 장르", () => {
+  it("기존 카테고리와 무관한 소재 태그는 그대로 두고 장르 태그만 바꾼다", () => {
+    const before = ["재회", "bL", "bl물", "GL", "hf"];
+    for (const next of PAIRINGS) {
+      const after = tagsForPairing("romance", before, next)!;
+      assert.equal(pairingFromTaxonomy("romance", after), next);
+      assert.deepEqual(after.slice(0, 3), ["재회", "bl물", "hf"]);
+    }
+    assert.deepEqual(before, ["재회", "bL", "bl물", "GL", "hf"]);
+  });
+
+  it("카테고리를 바꿔야 하는 경우 억지로 다른 태그를 붙이지 않는다", () => {
+    assert.equal(tagsForPairing("gl", [], "none"), null);
+    assert.equal(tagsForPairing("bl", ["순애"], "gl"), null);
+    assert.deepEqual(tagsForPairing("gl", ["순애", "HL"], "gl"), ["순애"]);
+    assert.deepEqual(tagsForPairing("bl", ["순애"], "both"), ["순애", "HL"]);
+    assert.deepEqual(tagsForPairing("rofan", ["BL", "HL"], "none"), []);
   });
 });

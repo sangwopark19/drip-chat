@@ -1,3 +1,4 @@
+import { previewPersona, shortPreview } from "@/components/character-editor/scene-plan";
 import { webAiGuard } from "@/lib/mobile/web-ai";
 import { createUIMessageStreamResponse, streamText, toUIMessageStream, type ModelMessage } from "ai";
 import { z } from "zod";
@@ -18,7 +19,7 @@ import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { activeStatusWindow, withStatusWindowOpening } from "@/lib/status-window";
 import { canPreview, checkDraft } from "@/lib/validation/character";
 import { loadPreviewWorld } from "@/lib/worlds/linked";
-import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
+import { previewCommands, previewMessagesSchema, previewOptionsSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
 
 /*
  * 캐릭터 제작 화면의 "채팅 테스트".
@@ -36,6 +37,7 @@ const requestSchema = z.object({
   messages: previewMessagesSchema.min(1),
   draft: z.unknown(),
   scenarioIndex: previewScenarioIndexSchema,
+  options: previewOptionsSchema,
 });
 
 const errorResponse = (error: string, status = 400) => Response.json({ error }, { status });
@@ -83,7 +85,8 @@ export async function POST(req: Request) {
     return errorResponse("사용할 수 있는 AI 모델이 없습니다. 관리자에게 문의해 주세요", 503);
   }
 
-  const userName = "나";
+  const persona = previewPersona(draft.scenarios[scenarioIndex], parsed.data.options?.personaIndex);
+  const userName = persona?.name ?? "나";
   const names = { user: userName, char: draft.name };
   const setup = previewSetup(draft, scenarioIndex, names);
   const { scenario, images, character, cast } = setup;
@@ -99,7 +102,8 @@ export async function POST(req: Request) {
 
   // 제작자 권장 출력량이 있으면 실제 대화처럼 적용해 본다 (테스트 모델 기준, 생각은 끈다).
   const multiplier = characterOutputFor(draft.chatSettings.modelConfig, model.id)?.outputLevel ?? DEFAULT_OUTPUT_MULTIPLIER;
-  const replyChars = replyTargetChars(model.id, multiplier);
+  const short = !shortcut.format && shortPreview(!!parsed.data.options?.shortMode, userTurns, draft.isAdult);
+  const replyChars = short ? 250 : replyTargetChars(model.id, multiplier);
   // 연결한 세계관(저장된 내용)도 본 채팅과 같은 자리에 넣어, 세계관이 답변에 주는 영향을 미리 본다.
   const world = await loadPreviewWorld(draft.worldId, current);
   // 로어북과 인물 카드는 본 채팅(lib/chat/context.ts)과 같은 함수로 고른다. 테스트는 늘 대화 시작점부터라 fromStart다.
@@ -122,9 +126,9 @@ export async function POST(req: Request) {
     replyFormat: shortcut.format,
     world,
     scenario,
-    persona: { name: userName, description: "" },
+    persona: persona ?? { name: userName, description: "" },
     replyChars,
-    shortReply: !!shortcut.format || multiplier < 1,
+    shortReply: short || !!shortcut.format || multiplier < 1,
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
     statusWindow,
     castPlacement: settings.castPlacement,
@@ -144,19 +148,21 @@ export async function POST(req: Request) {
     context,
     placement: contextPlacement(model.id),
     replyChars,
-    shortReply: !!shortcut.format || multiplier < 1,
+    shortReply: short || !!shortcut.format || multiplier < 1,
     characterPrompt: character.systemPrompt,
     statusWindow,
     cast,
     speakerMarkers: !shortcut.format,
     protectPlayerTurn: !shortcut.format,
-    dialogueMultiplier: shortcut.format ? undefined : multiplier,
+    dialogueMultiplier: shortcut.format || short ? undefined : multiplier,
   }).map((t) => ({ role: t.role, content: t.content }));
   // 일부 모델은 첫 메시지가 user여야 하므로 본 채팅(lib/chat/context.ts)과 같은 시작 신호를 넣는다.
   if (modelMessages[0]?.role === "assistant") modelMessages.unshift({ role: "user", content: "(대화를 시작합니다)" });
 
   const usage = { kind: "preview", userId: current.id, modelId: model.id } as const;
   let streamFailed = false;
+  const startMs = performance.now();
+  let firstMs: number | undefined;
   const result = streamText({
     model: languageModel(model.id, webAiGuard(usage, "chat_memory", model.id)),
     instructions: system,
@@ -185,7 +191,13 @@ export async function POST(req: Request) {
     stream: toUIMessageStream({
       stream: result.stream,
       // 제작자에게 이번 답변에 적용한 로어북과 불러온 인물 카드(예산 때문에 빠진 인물 포함)를 보여 준다.
-      messageMetadata: ({ part }) => (part.type === "start" ? { format: shortcut.format, template: shortcut.template, lorebook: settings.loreTrace, cast: settings.castTrace } : undefined),
+      messageMetadata: ({ part }) => {
+        if (part.type === "start") return { format: shortcut.format, template: shortcut.template, lorebook: settings.loreTrace, cast: settings.castTrace };
+        if (part.type === "text-delta" && part.text && firstMs === undefined) firstMs = Math.round(performance.now() - startMs);
+        if (part.type === "finish" && !streamFailed && firstMs !== undefined) {
+          return { short, firstMs, endMs: Math.round(performance.now() - startMs) };
+        }
+      },
       onError: (error) => {
         console.error("[characters/preview]", error);
         return "응답을 만들지 못했어요. 잠시 후 다시 시도해 주세요";

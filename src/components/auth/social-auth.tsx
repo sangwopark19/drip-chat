@@ -12,7 +12,7 @@ import {
 } from "@/lib/social-auth-shared";
 import {
   browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, prepareBrowserMenu,
-  type authBrowser, type BrowserProvider, type embeddedPlatform,
+  type authBrowser, type PublicSelection, type BrowserProvider, type embeddedPlatform,
 } from "./auth-entry";
 import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
 import { prepareSocialRedirect, watchSocialRedirect } from "./social-redirect";
@@ -29,6 +29,7 @@ type Props = {
   connected?: string[];
   browser?: ReturnType<typeof authBrowser>;
   scene?: number;
+  selection?: PublicSelection;
   showBrowserGuide?: boolean;
   workId?: string;
   callbackError?: string;
@@ -36,7 +37,7 @@ type Props = {
 };
 
 /** 같은 브라우저 안에서 시작부터 콜백까지 처리한다. 설정의 계정 연결은 가입 통계에서 제외한다. */
-export function SocialAuth({ mode, next, providers, authOrigin, connected = [], browser, scene, showBrowserGuide, workId, callbackError, children }: Props) {
+export function SocialAuth({ mode, next, providers, authOrigin, connected = [], browser, scene, selection, showBrowserGuide, workId, callbackError, children }: Props) {
   const linking = mode === "link";
   const embedded = browser?.embedded;
   const resume = !linking && !embedded && !callbackError ? browser?.provider : undefined;
@@ -64,7 +65,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   const offerEmail = mode === "signup" && available.length > 0;
   const googleHelp = !linking && providers.google;
   const reselect = scene === undefined && nextTarget(next)?.kind === "chat-start";
-  const browserPath = linking ? "/login" : browserEntryPath(mode, next, workId, scene);
+  const browserPath = linking ? "/login" : browserEntryPath(mode, next, workId, scene, selection);
 
   function openBrowser(provider: BrowserProvider) {
     if (inFlight.current) return;

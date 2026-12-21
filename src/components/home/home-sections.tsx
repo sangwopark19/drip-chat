@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide-react";
 import { CharacterCard as CoverCard, PairingBadge } from "@/components/character/character-card";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { HScroll } from "@/components/common/h-scroll";
+import { resumeLabel } from "@/lib/resume-hint";
 import { relativeTime } from "@/lib/format";
 import { pairingBadges } from "@/lib/pairing";
 import type { CharacterCardData } from "@/lib/queries/characters";
@@ -93,13 +94,14 @@ export function ResumeRow({ items, title }: { items: ResumeItem[]; title?: strin
         )}
         {items.map((r, index) => (
           <Link key={r.roomId} href={`/chat/${r.roomId}`} prefetch={false}
-            aria-label={`${r.name} 대화 이어하기`}
+            aria-label="대화 이어하기"
             aria-labelledby={`${prefix}-room-${index}`}
             className="relative flex w-[13.5rem] shrink-0 snap-start items-center gap-2.5 rounded-lg hover:text-primary focus-visible:-outline-offset-2 lg:w-[17rem]">
             <AvatarImg src={r.imageUrl} name={r.name} className="size-[41px] object-top lg:size-11" />
             <span className="min-w-0 flex-1" id={`${prefix}-room-${index}`}>
               <span className="block truncate text-[15px] font-semibold lg:text-base">{r.name}</span>{" "}
               <span className="block truncate text-[13px] text-muted-foreground lg:text-sm">
+                {resumeLabel(r.resumeHint) ? <span className="font-medium text-primary">★ {resumeLabel(r.resumeHint)} · </span> : null}
                 {r.title || r.scenario || relativeTime(r.lastMessageAt)}
               </span>{" "}
               <span className="sr-only">대화 이어하기</span>

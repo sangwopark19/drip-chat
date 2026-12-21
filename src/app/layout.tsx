@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
 import { ThemeProvider } from "next-themes";
 import { SaveSignupRef } from "@/components/marketing/save-signup-ref";
@@ -35,7 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
           <Toaster position="bottom-center" />
         </ThemeProvider>
-        <SaveSignupRef />
+        <Suspense fallback={null}><SaveSignupRef /></Suspense>
       </body>
     </html>
   );

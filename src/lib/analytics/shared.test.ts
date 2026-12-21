@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clickLabel, COOKIE_CONSENT_VERSION, isAnalyticsAllowed, isPaidEntry, isConversationPath, isSamePress, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
+import { clickLabel, COOKIE_CONSENT_VERSION, isAnalyticsAllowed, isPaidEntry, isShareEntry, isConversationPath, isSamePress, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
 
 test("쿠키 동의: 옛 버전 '모두 허용'은 다시 묻고, '필수만 허용'은 그대로 둔다", () => {
   assert.equal(parseCookieConsent(null), null);
@@ -92,4 +92,15 @@ test("완전한 유료 광고 진입만 새 방문을 시작하고 다시 열거
   assert.equal(isPaidEntry("?utm_medium=paid_social"), false);
   assert.equal(isPaidEntry("?next=%2F&signup=temporary"), false);
   assert.equal(isPaidEntry(query.replace("paid_social", "organic")), false);
+});
+
+test("제작자·공식·독자 공유의 새 방문만 분리한다", () => {
+  for (const medium of ["creator","owned","share"]) {
+    const q = "?utm_source=site&utm_campaign=scene_share&utm_medium=" + medium;
+    assert.equal(isShareEntry(q, "navigate"), true);
+    assert.equal(isShareEntry(q, "reload"), false);
+    assert.equal(isShareEntry(q, "back_forward"), false);
+    assert.equal(isShareEntry(q + "&utm_campaign=ambiguous"), false);
+    assert.equal(isShareEntry("?utm_medium=" + medium), false);
+  }
 });

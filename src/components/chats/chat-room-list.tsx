@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { splitRooms } from "@/lib/chat-list";
+import { resumeLabel } from "@/lib/resume-hint";
 import { relativeTime } from "@/lib/format";
 import { pairingBadges } from "@/lib/pairing";
 import { cn } from "@/lib/utils";
@@ -39,6 +40,7 @@ import { RoomMenu } from "./room-menu";
 export type ChatRoomItem = {
   id: string;
   title: string;
+  resumeHint?: string | null;
   scenario: string;
   characterName: string;
   characterImage: string | null;
@@ -245,6 +247,7 @@ function RoomRow({ r, recent, editing, selected, onToggle }: {
         </div>
         <div id={`${nameId}-room`} className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm leading-snug">
           {status && <span className={cn("rounded px-1.5 py-px text-xs font-semibold", status.className)}>{status.label}</span>}
+          {!status && resumeLabel(r.resumeHint) && <span className="font-medium text-primary">★ {resumeLabel(r.resumeHint)}</span>}
           {(r.title || r.scenario) && (
             <span className="line-clamp-2 [overflow-wrap:anywhere]">
               {Array.from(new Set([r.title, r.scenario].filter(Boolean))).join(" · ")}
@@ -278,7 +281,7 @@ function RoomRow({ r, recent, editing, selected, onToggle }: {
           >
             {content}
           </Link>
-          <RoomMenu roomId={r.id} characterName={r.characterName} className="absolute top-1/2 right-0 size-10 -translate-y-1/2" />
+          <RoomMenu roomId={r.id} hint={status ? undefined : r.resumeHint ?? null} characterName={r.characterName} className="absolute top-1/2 right-0 size-10 -translate-y-1/2" />
         </>
       )}
     </li>

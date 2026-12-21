@@ -6,11 +6,12 @@ import { Ban, Flag, MoreHorizontal, UserX } from "lucide-react";
 import { toast } from "sonner";
 import { ReportDialog } from "@/components/common/report-dialog";
 import { ConfirmAction } from "@/components/creator/confirm-action";
-import { ShareButton } from "@/components/creator/share-button";
+import { withJosa } from "@/lib/josa";
+import { SceneShare } from "./scene-share";
+import type { ShareData } from "@/lib/scene-share";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toggleContentBlock, toggleUserBlock } from "@/lib/actions/blocks";
-import { withJosa } from "@/lib/josa";
 
 /** 캐릭터 프로필 상단: 공유 + 더보기(신고·캐릭터 차단·제작자 차단) */
 export function CharacterActions({
@@ -20,6 +21,7 @@ export function CharacterActions({
   creatorName,
   loggedIn,
   isOwner,
+  sharing,
 }: {
   characterId: string;
   characterName: string;
@@ -27,6 +29,7 @@ export function CharacterActions({
   creatorName: string;
   loggedIn: boolean;
   isOwner: boolean;
+  sharing?: ShareData | null;
 }) {
   const router = useRouter();
   const [reportOpen, setReportOpen] = useState(false);
@@ -50,7 +53,7 @@ export function CharacterActions({
 
   return (
     <div className="flex shrink-0 items-center">
-      <ShareButton path={path} title={characterName} text={`${withJosa(characterName, "와")} 대화해 보세요`} iconOnly className="size-11 border-0 bg-transparent shadow-none" />
+      {sharing && <SceneShare work={characterId} name={characterName} data={sharing} />}
       {!isOwner && (
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

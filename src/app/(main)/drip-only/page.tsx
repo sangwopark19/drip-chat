@@ -1,21 +1,15 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import type { Metadata } from "next";
+import { CollectionList, genreMetadata } from "@/components/discover/genre-shelf";
 import { Gem } from "lucide-react";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
-import { FilterChips, pickParams } from "@/components/discover/filter-chips";
-import { EmptyState } from "@/components/discover/section";
-import { CoverGrid, CoverGridSkeleton } from "@/components/discover/tab-board";
+import { CoverGridSkeleton } from "@/components/discover/tab-board";
 import { EXCLUSIVE_LOCK_DAYS, STAR_NAME } from "@/lib/config";
 import { EXCLUSIVE_BONUS_RATE, EXCLUSIVE_NEW_BONUS_RATE } from "@/lib/creator";
 import { homeSerif } from "@/lib/fonts";
-import { listCharacters, type CharacterSort } from "@/lib/queries/characters";
-import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "아른 온리" };
-
-const SORTS: Record<string, CharacterSort> = { popular: "popular", likes: "likes", new: "new" };
+export const generateMetadata = () => genreMetadata("drip-only");
 
 export default function DripOnlyPage(props: PageProps<"/drip-only">) {
   return (
@@ -44,31 +38,8 @@ export default function DripOnlyPage(props: PageProps<"/drip-only">) {
         </Link>
       </section>
       <Suspense fallback={<CoverGridSkeleton />}>
-        <DripOnlyList searchParams={props.searchParams} />
+        <CollectionList genre="drip-only" searchParams={props.searchParams} />
       </Suspense>
-    </div>
-  );
-}
-
-async function DripOnlyList({ searchParams }: { searchParams: PageProps<"/drip-only">["searchParams"] }) {
-  const params = pickParams(await searchParams, ["sort"]);
-  const sort = SORTS[params.sort ?? ""] ?? "popular";
-  const items = await listCharacters({ viewer: await getCurrentUser(), exclusiveOnly: true, sort, limit: 60 });
-  return (
-    <div className="flex flex-col gap-5 pb-10 lg:gap-6">
-      <FilterChips
-        variant="segmented"
-        label="정렬"
-        basePath="/drip-only"
-        params={params}
-        name="sort"
-        options={[
-          { value: "popular", label: "대화순" },
-          { value: "likes", label: "좋아요순" },
-          { value: "new", label: "최신순" },
-        ]}
-      />
-      {items.length ? <CoverGrid items={items} /> : <EmptyState title="아직 아른 온리 작품이 없어요" description="곧 만나 보실 수 있어요." />}
     </div>
   );
 }

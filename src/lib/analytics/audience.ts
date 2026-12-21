@@ -1,6 +1,7 @@
 import "server-only";
 import { isIP } from "node:net";
 import { sql } from "drizzle-orm";
+import { tossReviewHash } from "@/lib/toss-review";
 
 function entries(value: string | undefined) {
   return (value ?? "").split(",").map((v) => v.trim()).filter(Boolean);
@@ -15,14 +16,20 @@ export function isOfficeIp(ip: string) {
 }
 
 /** 운영에서 지정한 주소와 계정만 사용한다. 관리자의 집·통신사 IP로 제외 범위를 자동 확장하지 않는다. */
-export function analyticsScope() {
+export function analyticsScope({ readers = false }: { readers?: boolean } = {}) {
   const ips = officeIps();
   const ids = entries(process.env.ANALYTICS_INTERNAL_USER_IDS);
+  if (readers) {
+    const reviews = JSON.parse(process.env.MOBILE_REVIEW_USER_IDS || "[]");
+    if (Array.isArray(reviews)) ids.push(...reviews.filter(id => typeof id === "string"));
+  }
   const values = (list: string[]) => sql.join(list.map((value) => sql`${value}`), sql`, `);
   return sql`
     internal_users as (
       select id from "user" where role = 'admin'
         ${ids.length ? sql`or id in (${values(ids)})` : sql``}
+        ${readers ? sql`or lower(trim(email)) like '%@review.areun.ai'
+          or encode(sha256(convert_to(id || ':' || lower(email), 'UTF8')), 'hex') = ${tossReviewHash()}` : sql``}
       union select admin_id from admin_actions where admin_id is not null
       ${ips.length ? sql`union select user_id from "session" where ip_address in (${values(ips)})` : sql``}
     ),

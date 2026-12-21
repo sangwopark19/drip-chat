@@ -1,9 +1,12 @@
 import { Info } from "lucide-react";
+import { genreTopics, TopicLinks } from "@/components/discover/genre-shelf";
+import { CoverRow } from "@/components/home/home-sections";
+import { visibleTopic } from "@/lib/genre";
 import { FilterChips } from "@/components/discover/filter-chips";
 import { EmptyState } from "@/components/discover/section";
 import { CoverGrid, RankBoard, TabHeader } from "@/components/discover/tab-board";
 import { PAIRING_FILTER_OPTIONS, type PairingFilter } from "@/lib/pairing";
-import { NEW_CHARACTER_DAYS, rankCharacters } from "@/lib/queries/characters";
+import { listCharacters, NEW_CHARACTER_DAYS, rankCharacters } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
 import { PERIOD_LABEL, rankingSelection } from "./ranking-options";
 
@@ -31,20 +34,18 @@ export async function RankingView({
   params: Record<string, string>;
   newOnly: boolean;
   defaultPeriod: keyof typeof PERIOD_LABEL;
-  pairing?: PairingFilter;
+  pairing?: Exclude<PairingFilter, "all">;
   heading?: { title: string; description: string };
 }) {
   const { sort, ranked, hours } = rankingSelection(params, defaultPeriod);
-  const viewer = await getCurrentUser();
-  const items = await rankCharacters({
-    viewer,
-    hours,
-    sort,
-    newOnly,
-    pairing: pairing ?? params.pairing,
-    limit: 60,
-  });
-
+  const [viewer, topics] = await Promise.all([getCurrentUser(), pairing ? genreTopics(pairing, "all", false) : []]);
+  const tag = visibleTopic(params.tag, topics);
+  const filters = { ...params };
+  if (!tag) delete filters.tag;
+  const [items, more] = await Promise.all([
+    rankCharacters({ viewer, hours, sort, newOnly, pairing: pairing ?? params.pairing, tag, limit: 60 }),
+    pairing ? listCharacters({ viewer, romanceOnly: true, unpairedOnly: true, tag, sort: "new", limit: 6 }) : [],
+  ]);
   const periodOptions = [defaultPeriod, ...Object.keys(PERIOD_LABEL).filter((p) => p !== defaultPeriod)].map((p) => ({
     value: p,
     label: PERIOD_LABEL[p],
@@ -60,18 +61,23 @@ export async function RankingView({
         }
         aside={<RankingCriteria newOnly={newOnly} />}
       >
-        <FilterChips variant="segmented" label="정렬" basePath={basePath} params={params} name="sort" options={SORT_OPTIONS} />
-        {ranked && <FilterChips variant="segmented" label="기간" basePath={basePath} params={params} name="period" options={periodOptions} />}
+        <FilterChips variant="segmented" rel={tag ? "nofollow" : undefined} label="정렬" basePath={basePath} params={filters} name="sort" options={SORT_OPTIONS} />
+        {ranked && <FilterChips variant="segmented" rel={tag ? "nofollow" : undefined} label="기간" basePath={basePath} params={filters} name="period" options={periodOptions} />}
         {!pairing && (
-          <FilterChips variant="segmented" label="관계 장르" basePath={basePath} params={params} name="pairing" options={PAIRING_FILTER_OPTIONS} />
+          <FilterChips variant="segmented" label="관계 장르" basePath={basePath} params={filters} name="pairing" options={PAIRING_FILTER_OPTIONS} />
         )}
       </TabHeader>
+      {pairing && <TopicLinks basePath={basePath} params={filters} topics={topics} />}
       {!items.length ? (
         <EmptyState title="조건에 맞는 캐릭터가 없어요" />
       ) : ranked ? (
         <RankBoard items={items} metric={sort === "likes" ? "likes" : "chats"} />
       ) : (
         <CoverGrid items={items} />
+      )}
+      {more.length > 0 && (
+        <CoverRow title="관계 미지정 로맨스" href="/romance?pairing=none" items={more}
+          description={tag ? `#${tag} 소재를 담았어요. 관계 장르 순위에는 포함되지 않아요.` : "제작자가 BL·HL·GL을 따로 정하지 않은 다른 이야기도 만나 보세요."} />
       )}
     </div>
   );

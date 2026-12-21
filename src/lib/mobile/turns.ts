@@ -357,7 +357,7 @@ export async function startTurn(
           if (message) {
             await tx
               .insert(messages)
-              .values({ id: message.id, roomId, role: "user", content: message.text, createdAt: new Date(at) });
+              .values({ id: message.id, roomId, role: "user", readerSubmit: true, content: message.text, createdAt: new Date(at) });
             if (!(await approveMessage(tx, roomId, message.id, message.text))) throw Error("policy");
           }
           if (input.kind === "regenerate") {
@@ -384,6 +384,7 @@ export async function startTurn(
               id: messageId,
               roomId,
               role: "assistant",
+              readerSubmit: input.kind === "submit" && !stopped && !reply.receipt.refunded,
               content: text,
               variants: [text],
               cost: reply.cost,

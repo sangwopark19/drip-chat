@@ -7,7 +7,8 @@ import { openingLine } from "@/lib/home-quote";
 import { publicScenario } from "@/lib/opening-scene";
 import { publicAssetText } from "@/lib/intro-design";
 import { characterAccess, getCharacter } from "@/lib/queries/characters";
-import { publicWorkId } from "./auth-entry";
+import { publicInviter, shareKey } from "@/lib/queries/scene-share";
+import { publicWorkId, type PublicSelection } from "./auth-entry";
 import { nextTarget } from "./next-target";
 
 /** 로그인·가입 화면에 '이 캐릭터와 이어서 대화한다'로 보여 줄 정보 */
@@ -20,6 +21,8 @@ export type AuthCharacter = {
   isOfficial: boolean;
   publicWorkId?: string;
   publicScene?: number;
+  selection?: PublicSelection;
+  recommended?: string | null;
   resumedChatPath?: string;
   resumedDetailPath?: string;
   creatorName: string;
@@ -33,7 +36,7 @@ export type AuthCharacter = {
  * next가 가리키는 캐릭터를 비로그인 방문자 기준으로 읽는다. 로그인 전에도 상세 화면에서 볼 수 있는 캐릭터만 돌려주고
  * (비공개·심사 중·성인 캐릭터는 null), 공개 표지와 선택한 장면을 상세 화면과 같은 기준으로 고른다.
  */
-export async function authCharacter(next: string, scene?: string | string[]): Promise<AuthCharacter | null> {
+export async function authCharacter(next: string, scene?: string | string[], key?: unknown, invite?: unknown): Promise<AuthCharacter | null> {
   const guest = guestResumeId(next);
   const target = nextTarget(guest ? "/character/" + AD_WORK : next);
   if (!target) return null;
@@ -46,10 +49,15 @@ export async function authCharacter(next: string, scene?: string | string[]): Pr
   const scenarios = character.scenarios.map(s => publicScenario(s, character.images));
   // Chrome에서 같은 공개 장면을 열 때도 현재 노출 조건을 다시 검사하고 이 브라우저용 대화 시작 표를 만든다.
   const workId = publicWorkId(character);
-  const index = typeof scene === "string" && /^(0|[1-9]\d{0,4})$/.test(scene) ? Number(scene) : -1;
+  const byPosition = typeof scene === "string" && /^(0|[1-9]\d{0,4})$/.test(scene) ? Number(scene) : -1;
+  // 기존 링크는 순번으로, 새 링크는 공개 장면 키로 찾는다. 삭제된 장면을 같은 위치의 다른 장면으로 바꾸지 않는다.
+  const index = key === undefined ? byPosition : byPosition < 0 ? -1 :
+    scenarios.findIndex(s => shareKey(character.id, s.id) === key);
   const resume = workId && next === `/character/${workId}` ? scenarios[index] : undefined;
+  const source = start?.inviteWork ?? (resume && key ? invite : undefined);
+  const inviteWork = workId && source ? (await publicInviter(source, null))?.id : undefined;
   const resumedChatPath = resume?.id && resume.id.length <= 200
-    ? await chatReturnPath({ characterId, scenarioId: resume.id, scenarioIndex: index })
+    ? await chatReturnPath({ characterId, scenarioId: resume.id, scenarioIndex: index, inviteWork })
     : undefined;
   const picked = guest ? scenarios.find(s => s.id === AD_START) : start
     ? start.scenarioId ? scenarios.find((s) => s.id === start.scenarioId) : scenarios[start.scenarioIndex]
@@ -68,9 +76,11 @@ export async function authCharacter(next: string, scene?: string | string[]): Pr
     pairing: character.pairing,
     isOfficial: character.isOfficial,
     publicWorkId: workId,
+    recommended: workId && chat ? character.recommendedModel : undefined,
+    selection: !guest && chat && workId && picked ? { key: shareKey(workId, picked.id), inviteWork } : undefined,
     publicScene: chat && workId && picked ? scenarios.indexOf(picked) : undefined,
     resumedChatPath,
-    resumedDetailPath: resumedChatPath && resume ? `/character/${character.id}?scene=${encodeURIComponent(resume.id)}` : undefined,
+    resumedDetailPath: resumedChatPath && resume ? `/character/${character.id}?scene=${encodeURIComponent(resume.id)}${inviteWork ? "&inviteWork=" + inviteWork : ""}` : undefined,
     creatorName: character.creator.name,
     scenarioTitle: chat && picked?.title ? publicText(picked.title, character.name) : null,
     intent: chat ? "chat" : "character",

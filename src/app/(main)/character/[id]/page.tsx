@@ -1,10 +1,14 @@
+import { shareData, publicInviter } from "@/lib/queries/scene-share";
+import { SharedQuestion } from "@/components/character/scene-share";
+import { isPublicWork, publicTitle, PUBLIC_ORIGIN } from "@/lib/public-work";
+import { WorkPrice } from "@/components/character/work-price";
 import { cookies } from "next/headers";
 import { GuestChat } from "@/components/chat/guest-chat";
 import { JoinRoom } from "@/app/(main)/chat/guest/join-room";
 import { advertisedScene } from "@/lib/guest/scenes";
 import { guestDisclosure } from "@/lib/guest/reply";
 import { guestByOwner, guestEligible, guestView, GUEST_COOKIE } from "@/lib/guest/store";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { desc, eq } from "drizzle-orm";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -44,7 +48,7 @@ import { characterUpdates } from "@/db/schema";
 import { publicScene, publicScenario } from "@/lib/opening-scene";
 import { publicGallery, publicRoles, scenarioCard } from "@/lib/public-character";
 import { WorkLead } from "@/components/character/work-lead";
-import { cardBlurb, characterCoverUrl, publicIntroText } from "@/lib/character-intro";
+import { cardBlurb, publicIntroText } from "@/lib/character-intro";
 import { publicUpdates } from "@/lib/character-updates";
 import { POINT_NAME } from "@/lib/config";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
@@ -72,26 +76,29 @@ import { cn } from "@/lib/utils";
  * 모바일은 첫 화면에 표지 옆으로 이름과 관계를 보여 주고, 고정 하단에는 선택한 장면의 대화 버튼을 둔다.
  */
 
+const loadWork = cache(getCharacter);
+
 export async function generateMetadata(props: PageProps<"/character/[id]">) {
   const { id } = await props.params;
   await connection();
-  const [c, viewer] = await Promise.all([getCharacter(id), getCurrentUser()]);
+  const [c, viewer] = await Promise.all([loadWork(id), getCurrentUser()]);
   // 누구나 볼 수 있고 목록에도 나오는 캐릭터만 이름·소개를 메타데이터에 노출하고 검색 엔진에 올린다.
   // 링크 공개·운영자 숨김(moderation hidden)·삭제·비공개 캐릭터는 링크로 열려도 검색 결과에 남지 않게 한다.
-  if (!c || characterAccess(c, null) !== "ok" || c.visibility !== "public" || c.moderation !== "ok" || (viewer && !(await canReadWork(db, viewer.id, id)))) {
-    return { title: "캐릭터", robots: { index: false } };
+  if (!c || !isPublicWork(c) || (viewer && !(await canReadWork(db, viewer.id, id)))) {
+    return { title: "캐릭터", robots: { index: false, follow: false } };
   }
   const description = publicAssetText(cardBlurb(c), c.images).slice(0, 140);
-  // 공유 미리보기 그림은 목록 썸네일(없으면 대표 이미지)로 한다. 성인 작품은 미리보기에 그림을 싣지 않고 사이트 기본 그림을 둔다.
-  // openGraph는 레이아웃 값을 통째로 바꾸므로(얕은 병합) 사이트 이름·언어를 다시 넣는다.
-  const cover = c.isAdult ? null : characterCoverUrl(c);
+  const title = publicTitle(c);
+  const url = `${PUBLIC_ORIGIN}/character/${c.id}`;
+  const cover = publicGallery(c).coverUrl ?? PUBLIC_ORIGIN + "/opengraph-image";
   return {
-    title: c.name,
-    description,
-    ...(cover && {
-      openGraph: { type: "website", siteName: "아른", locale: "ko_KR", title: c.name, description, images: [{ url: cover }] },
-      twitter: { card: "summary_large_image", title: c.name, description, images: [cover] },
-    }),
+    title, description,
+    alternates: { canonical: url },
+    openGraph: {
+      type: "website", siteName: "아른", locale: "ko_KR", title, description, url,
+      images: [{ url: cover, alt: c.name }],
+    },
+    twitter: { card: "summary_large_image", title, description, images: [cover] },
   };
 }
 
@@ -116,7 +123,7 @@ async function CharacterProfile({
   searchParams: PageProps<"/character/[id]">["searchParams"];
 }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  const [character, viewer, adultVisible] = await Promise.all([getCharacter(id), getCurrentUser(), isAdultContentVisible()]);
+  const [character, viewer, adultVisible] = await Promise.all([loadWork(id), getCurrentUser(), isAdultContentVisible()]);
   if (!character) notFound();
 
   const access = characterAccess(character, viewer, adultVisible);
@@ -145,7 +152,7 @@ async function CharacterProfile({
   const { visibleImages, hiddenCount, galleryImages } = publicGallery(character);
   const blockedByCreator = Boolean(blocks?.blockedByCreator);
 
-  const [liked, following, rooms, creatorInfo, comments, others, recommended, personaPick, updates, myPersonas] = await Promise.all([
+  const [liked, following, rooms, creatorInfo, comments, others, recommended, personaPick, updates, myPersonas, sharing, invite] = await Promise.all([
     viewer ? hasLiked(viewer.id, character.id) : false,
     viewer && !isOwner ? isFollowing(viewer.id, character.creatorId) : false,
     viewer ? listCharacterRooms(viewer.id, character.id) : [],
@@ -168,6 +175,8 @@ async function CharacterProfile({
     viewer ? pickPersonaForPairing(viewer.id, character.pairing) : null,
     tab === "profile" ? recentUpdates(character.id) : Promise.resolve([]),
     viewer && character.scenarios.some(s => s.recommendedPersonas?.length) ? listPersonas(viewer.id) : [],
+    shareData(character, viewer),
+    isPublicWork(character) && query.inviteWork ? publicInviter(query.inviteWork, viewer) : null,
   ]);
 
   const ownerNotice =
@@ -190,6 +199,8 @@ async function CharacterProfile({
   // 방은 시작 설정 번호로 이어진다(chat/actions.ts startChat). 목록은 최근 대화 순이라 첫 방의 설정을 처음에 고른다.
   const roomIndexes = [...new Set(rooms.map((r) => r.scenarioIndex))].filter((i) => i >= 0 && i < scenarios.length);
   const returning = scenarios.findIndex(s => s.id === query.scene);
+  const card = query.card === "1" && sharing?.scenes.find(s => s.id === query.scene);
+  const alternative = query.alt !== query.scene ? sharing?.scenes.find(s => s.id === query.alt) : undefined;
   const initialIndex = returning >= 0 ? returning : roomIndexes[0] ?? 0;
   // 카테고리 이름이 관계 장르와 같으면(예: 카테고리 'BL') 배지를 한 번만 보인다.
   const pairings = pairingBadges(character.pairing).filter((b) => b !== character.category?.name);
@@ -219,7 +230,7 @@ async function CharacterProfile({
           <div className="-mr-2 flex shrink-0 items-center">
             <LikeButton characterId={character.id} initialLiked={liked} loggedIn={Boolean(viewer)} />
             <CharacterActions characterId={character.id} characterName={character.name} creatorId={character.creatorId}
-              creatorName={character.creator.name} loggedIn={Boolean(viewer)} isOwner={isOwner} />
+              creatorName={character.creator.name} loggedIn={Boolean(viewer)} isOwner={isOwner} sharing={sharing} />
           </div>
         </div>
 
@@ -277,11 +288,17 @@ async function CharacterProfile({
                   )}
                 </div>
               )}
+              {isPublicWork(character) && (
+                <Suspense fallback={<Link href="/pricing" className="text-xs text-primary">요금 안내</Link>}>
+                  <WorkPrice recommended={character.recommendedModel} bonusOnly={character.nonCommercial} clubTier={viewer?.clubTier} />
+                </Suspense>
+              )}
               {character.nonCommercial && (
                 <p className="mt-3 rounded-xl bg-muted/50 px-3 py-2 text-sm leading-relaxed">
                   2차 창작 등 비상업 작품이라 보너스 {POINT_NAME}으로만 대화할 수 있고, 대화 중 장면 이미지는 만들 수 없어요.
                 </p>
               )}
+              {card && <SharedQuestion scene={card} other={alternative} />}
               {scenarios.length > 0 ? (
                 <ScenarioPicker showSceneLink={tab === "profile"} cards={scenarios.map((s, i) => scenarioCard(s, i, names, character.cast))}
                   reader={{ characterId: character.id, mine: viewer ? myPersonas.map(({ id, name }) => ({ id, name })) : null,
@@ -291,7 +308,7 @@ async function CharacterProfile({
               ) : (
                 <p className="mt-6 rounded-xl bg-muted/50 p-4 text-sm">아직 시작 상황이 없어 대화할 수 없어요.</p>
               )}
-              {scenarios.length > 0 && <StartActions characterId={character.id} className={START_BAR} />}
+              {scenarios.length > 0 && <StartActions characterId={character.id} className={START_BAR} invite={invite ? { id: invite.id, name: invite.name } : undefined} />}
 
               <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t pt-5">
                 <div className="flex min-w-0 items-center gap-2">

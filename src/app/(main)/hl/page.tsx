@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import type { Metadata } from "next";
+import { genreMetadata } from "@/components/discover/genre-shelf";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { pickParams } from "@/components/discover/filter-chips";
 import { RankingView } from "@/components/discover/ranking-view";
@@ -7,7 +7,7 @@ import { RankBoardSkeleton } from "@/components/discover/tab-board";
 import { homeSerif } from "@/lib/fonts";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "HL", description: "HL 캐릭터와 나누는 남자와 여자의 이야기" };
+export const generateMetadata = () => genreMetadata("hl");
 
 export default function HlPage(props: PageProps<"/hl">) {
   return (
@@ -21,7 +21,7 @@ export default function HlPage(props: PageProps<"/hl">) {
 }
 
 async function HlRanking({ searchParams }: { searchParams: PageProps<"/hl">["searchParams"] }) {
-  const params = pickParams(await searchParams, ["period", "sort"]);
+  const params = pickParams(await searchParams, ["period", "sort", "tag"]);
   return (
     <RankingView
       basePath="/hl"

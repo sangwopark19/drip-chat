@@ -158,3 +158,18 @@ test("메뉴 안내는 같은 출처의 정리된 주소가 실제 반영됐을 
   assert.equal(prepareBrowserMenu(url, current, history), true);
   assert.equal(current.href, url.href);
 });
+
+test("등록된 쇼츠·릴스와 장면 공유의 출처만 외부 인증 주소에 이어 붙인다", () => {
+  const origin = "https://test.invalid";
+  const url = (data: Record<string, string>) => browserEntryUrl("/login", origin, "kakao", {
+    ref: "private", code: "private", inviteWork: "private", visitor: "private", ...data,
+  });
+  const ad = { utm_source: "youtube", utm_medium: "paid_social", utm_campaign: "chae_xmas26_shorts", utm_content: "return_dialogue" };
+  assert.deepEqual(Object.fromEntries(url(ad).searchParams), { ...ad, open: "kakao", utm_term: "browser_switch" });
+  const generated = { utm_source: "maker_0123456789", utm_medium: "creator", utm_campaign: "scene_share", utm_content: "own-aaaabbbbcc" };
+  assert.deepEqual(Object.fromEntries(url(generated).searchParams), { ...generated, open: "kakao", utm_term: "browser_switch" });
+  assert.equal(url({ ...generated, ref: "w-aaaabbbbcc-own" }).searchParams.get("ref"), "w-aaaabbbbcc-own");
+  assert.equal(url({ ...generated, ref: "w-aaaabbbbcd-own" }).searchParams.get("ref"), null);
+  assert.equal(url({ ...generated, utm_source: "not_approved" }).search, "?open=kakao");
+  assert.equal(url({ ...generated, utm_content: "own-aaaabbbbcc?code=private" }).search, "?open=kakao");
+});

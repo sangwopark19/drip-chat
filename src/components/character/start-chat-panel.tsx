@@ -36,11 +36,12 @@ type StartState = {
   /** 내 대화방이 있는 시작 설정 번호 (방은 시작 설정 번호로 찾는다: chat/actions.ts startChat) */
   roomIndexes: readonly number[];
   sceneId?: string;
+  selectScene: (id: string) => void;
 };
 
 const StartContext = createContext<StartState | null>(null);
 
-function useStart() {
+export function useStart() {
   const state = use(StartContext);
   if (!state) throw new Error("StartChatProvider 안에서만 쓸 수 있어요");
   return state;
@@ -59,7 +60,11 @@ export function StartChatProvider({
   children: React.ReactNode;
 }) {
   const [index, setIndex] = useState(initialIndex);
-  return <StartContext value={{ index, setIndex, roomIndexes, sceneId: sceneIds?.[index] }}>{children}</StartContext>;
+  function selectScene(id: string) {
+    const next = sceneIds?.indexOf(id) ?? -1;
+    if (next >= 0) setIndex(next);
+  }
+  return <StartContext value={{ index, setIndex, selectScene, roomIndexes, sceneId: sceneIds?.[index] }}>{children}</StartContext>;
 }
 
 /** 공개 장면만 URL에 넣고, 탭이나 댓글 정렬을 바꿔도 선택한 시작점은 유지한다. */
@@ -166,10 +171,16 @@ function SubmitButtons({ ongoing }: { ongoing: boolean }) {
 }
 
 /** 선택한 장면에 방이 있을 때에만 기존 방·새 방을 구분한다. 하나의 폼으로 양쪽 제출 상태를 함께 잠근다. */
-export function StartActions({ characterId, className }: { characterId: string; className?: string }) {
+export function StartActions({ characterId, className, invite }: { characterId: string; className?: string; invite?: { id: string; name: string } }) {
   const { index, sceneId, roomIndexes } = useStart();
   return (
-    <form action={startChat} className={cn("flex gap-2", className)}>
+    <form action={startChat} className={cn("flex flex-wrap gap-2", className)}>
+      {invite && (
+        <label className="flex min-h-9 w-full cursor-pointer items-center gap-2 text-[13px]" data-track-mask>
+          <input type="checkbox" className="size-4 shrink-0 accent-primary" name="inviteWork" value={invite.id} />
+          {invite.name}님의 초대 코드 담기 · 대화방에서 등록 선택
+        </label>
+      )}
       <input type="hidden" name="characterId" value={characterId} />
       <input type="hidden" name="scenarioIndex" value={index} />
       <input type="hidden" name="scenarioId" value={sceneId ?? ""} />

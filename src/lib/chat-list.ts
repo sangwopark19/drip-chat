@@ -1,3 +1,4 @@
+import { resumeLabel } from "@/lib/resume-hint";
 import { chatPreview } from "@/lib/chat-preview";
 import { resumeLine } from "@/lib/home-quote";
 
@@ -10,14 +11,14 @@ import { resumeLine } from "@/lib/home-quote";
 export const RESUME_CARD_LIMIT = 3;
 
 /**
- * 방을 위 카드와 아래 목록으로 나눈다. 카드는 열 수 있는(status ok) 방 중 최근 limit개,
+ * 방을 위 카드와 아래 목록으로 나눈다. 카드는 열 수 있는(status ok) 방 중 고정한 방부터 최근 limit개,
  * 목록은 그 밖의 방 전부(삭제·위반·비공개·성인 가림 방 포함)를 넘겨받은 순서대로.
  */
-export function splitRooms<T extends { status: string }>(rooms: readonly T[], limit = RESUME_CARD_LIMIT) {
-  const resume: T[] = [];
-  const rest: T[] = [];
-  for (const room of rooms) (room.status === "ok" && resume.length < limit ? resume : rest).push(room);
-  return { resume, rest };
+export function splitRooms<T extends { status: string; resumeHint?: string | null }>(rooms: readonly T[], limit = RESUME_CARD_LIMIT) {
+  const visible = rooms.filter(room => room.status === "ok");
+  const resume = [...visible.filter(r => resumeLabel(r.resumeHint)), ...visible.filter(r => !resumeLabel(r.resumeHint))].slice(0, Math.max(0, limit));
+  const selected = new Set(resume);
+  return { resume, rest: rooms.filter(room => !selected.has(room)) };
 }
 
 /**
