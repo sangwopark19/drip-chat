@@ -24,6 +24,6 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 여러 세션이 운영에 반영한다. 승격 전에 `vercel api /v4/aliases/drip-chat.vercel.app`으로 지금 운영 배포를 확인한다.
 - 마이그레이션은 이전 코드도 그대로 돌아가게 만든다. 되돌리기는 코드만 돌린다.
 - `vercel deploy --prod`도 STAGED로 끝나므로, 긴급 CLI 배포와 재빌드도 같은 커밋에서 `pnpm build && pnpm verify:styles <새 배포 ID>`가 통과한 뒤 그 ID만 승격한다. 실패한 배포는 승격하지 않는다.
-- 배포는 만들어질 때의 환경 변수를 계속 쓴다. 값을 바꾼 뒤에는 `vercel redeploy <지금 운영 배포> --target production` → 위 CSS 검증 → `vercel promote`로 반영하고, 되돌릴 때도 그 커밋을 지금 값으로 다시 빌드해 승격한다.
+- 배포는 만들어질 때의 환경 변수를 계속 쓴다. 값을 바꾼 뒤에는 `vercel redeploy <지금 운영 배포> --target production` → 위 CSS 검증 → `vercel promote`로 반영하고, 되돌릴 때도 그 커밋을 지금 값으로 다시 빌드해 승격한다. 워크플로는 그 커밋의 Git 빌드만 고르므로, 값을 바꾸기 전에 만들어진 대기 빌드는 main에 새 커밋이 생긴 뒤 반영한다.
 - 운영 DB 연결 문자열은 Supabase 공유 풀러 주소를 쓴다(앱 6543, 워크플로 5432). Direct connection(`db.<ref>.supabase.co`)은 IPv6 전용이라 Vercel·GitHub에서 연결되지 않는다.
 - 토큰·비밀번호는 사용자가 직접 넣는다: `pbpaste | gh secret set <이름> --env production --repo sangwopark19/drip-chat`, `pbpaste | vercel env add <이름> production --force --sensitive --yes`.
