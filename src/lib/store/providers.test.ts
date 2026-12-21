@@ -9,6 +9,7 @@ import {
   storeTransactions, user,
 } from "@/db/schema";
 import { REFERRAL_REWARD } from "@/lib/config";
+import { declareAge, getAge, saveVerifiedAge } from "@/lib/mobile/auth/consent";
 import { fulfillOrder } from "@/lib/payments";
 import { donationBalance, getWallet } from "@/lib/points";
 import { validateMobile } from "@/lib/mobile/environment";
@@ -119,6 +120,48 @@ test("새 판매에는 가격·구매 자격·잔액 공유 승인과 웹 전용
     process.env.MOBILE_PLAY_CATALOG = JSON.stringify(playCatalog);
   }
 });
+
+for (const platform of ["ios", "android"] as const) {
+  test(platform + " · 지갑과 주문 모두 연령대 선택만으로는 구매할 수 없고 본인확인한 만 19세부터 허용한다", async () => {
+    const { handleStore } = await import("./handler");
+    const ctx = liveContext(config);
+    const userId = randomUUID();
+    await db.insert(user).values({ id: userId, name: "연령 시험", email: userId + "@example.invalid" });
+    const principal = {
+      userId, platform, realm: config.realm, channel: "native", scope: "member",
+      familyId: randomUUID(), install: randomUUID(), build: 3, epoch: 0,
+    } as const;
+    const store = platform === "ios" ? "apple" : "play";
+    const products = listStoreProducts(ctx, store);
+    const wallet = async () => {
+      const req = new Request("https://m.areun.ai/api/mobile/v1/wallet");
+      const res = await handleStore(req, "/wallet", config, ctx.secret, principal);
+      assert.ok(res);
+      assert.equal(res.status, 200);
+      return (await res.json()).data.canOrder;
+    };
+    const order = (product: (typeof products)[number]) =>
+      createStoreOrder(ctx, {
+        userId, store, commandId: randomUUID(), sku: product.sku, won: product.won, version: product.version,
+      });
+    const denied = async () => {
+      assert.equal(await wallet(), false);
+      for (const product of products) await assert.rejects(order(product), /age_required/);
+      assert.equal(await db.$count(orders, eq(orders.userId, userId)), 0);
+    };
+    await denied();
+    const declared = await declareAge(db, userId, { band: "19_plus", rev: 0 });
+    assert.equal(declared?.band, "19_plus");
+    await denied();
+    await saveVerifiedAge(db, userId, 18);
+    await denied();
+    await saveVerifiedAge(db, userId, 19);
+    assert.ok((await getAge(db, userId))!.rev > declared.rev);
+    assert.equal(await wallet(), true);
+    for (const product of products) assert.equal((await order(product)).sku, product.sku);
+    assert.equal(await db.$count(orders, eq(orders.userId, userId)), products.length);
+  });
+}
 
 test("검증된 Apple 사실에서만 한국 가격·종류·환불 백분율을 원 단위로 변환한다", () => {
   const row = {

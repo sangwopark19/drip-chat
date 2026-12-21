@@ -2,6 +2,7 @@ import { readerWallet } from "@areun/mobile-contracts";
 import * as SecureStore from "expo-secure-store";
 import { getRandomBytes, randomUUID } from "expo-crypto";
 import { walletPurchases, simulated, billingLabel } from "./billing";
+import { VerifyAge } from "./Account";
 import { uuid7 } from "./policy";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -49,7 +50,9 @@ export function Wallet({ call }: Props) {
     const bridge = purchases.current;
     const balance = await call("/wallet");
     if (!active.current || purchases.current !== bridge || !bridge) return;
-    setWallet(totals.parse(balance));
+    const next = totals.parse(balance);
+    if (!next.canOrder) setChoice(undefined);
+    setWallet(next);
     try {
       const products = catalog.parse(await call("/products")).items;
       const native = simulated ? [] : await bridge.products();
@@ -257,7 +260,12 @@ export function Wallet({ call }: Props) {
               </Text>
             </Pressable>
           ))}
-          {wallet && !wallet.canOrder && <Text style={s.note}>연령 확인과 구매 자격을 확인해 주세요.</Text>}
+          {wallet && !wallet.canOrder && (
+            <View style={s.card}>
+              <Text style={s.note}>크라운과 메모리+는 본인확인을 마친 만 19세 이상 회원만 구매할 수 있어요.</Text>
+              {!busy && <VerifyAge call={call} />}
+            </View>
+          )}
           {choice ? (
             <View style={s.card}>
               <Text style={s.name}>
