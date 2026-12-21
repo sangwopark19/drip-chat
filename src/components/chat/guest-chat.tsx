@@ -6,6 +6,7 @@ import { PosterImage } from "@/components/character/poster-image";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { HideAppHeader } from "@/components/layout/hide-app-header";
 import { withNext } from "@/components/auth/safe-next";
+import { elapsedMs, nowMs, whenVisible } from "@/lib/analytics/visible";
 import { trackEvent } from "@/lib/analytics/track";
 import { AD_WORK, GUEST_LIMIT, GUEST_TEXT_MAX, guestPath, openings, type AdScene, type GuestView } from "@/lib/guest/scenes";
 import type { guestDisclosure } from "@/lib/guest/reply";
@@ -34,6 +35,10 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
   const frame = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const locked = useRef(false);
+  const prompt = useRef<HTMLDivElement>(null);
+  const reply = useRef<HTMLParagraphElement>(null);
+  // 빠른 다음 입력이 직전 답변의 가시성 확인보다 먼저 올 수 있어 회차별로 분리한다.
+  const submitted = useRef(new Map<number, number>());
   const turns = view?.turns ?? [];
   const count = turns.length;
   const opening = openings[count && view ? view.scene : scene];
@@ -67,10 +72,26 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
     };
   }, []);
 
-  async function send(value: string) {
+  useEffect(() => {
+    if (done) return whenVisible(prompt.current, () => trackEvent("guest_prompt_visible"));
+    if (count === 0) return whenVisible(input.current, () => trackEvent("guest_input_visible", { disclosure: !!disclosure }));
+  }, [count, disclosure, done]);
+
+  useEffect(() => {
+    const sent = submitted.current.get(count);
+    if (sent === undefined) return;
+    return whenVisible(reply.current, () => {
+      if (!submitted.current.delete(count)) return;
+      trackEvent("guest_reply_visible", { turn: count, ms: elapsedMs(sent) });
+    });
+  }, [count]);
+
+  async function send(value: string, suggested = false) {
     const text = value.trim();
     if (!text || locked.current || disabled || done) return;
     locked.current = true;
+    submitted.current.set(count + 1, nowMs());
+    if (!count) trackEvent("guest_first_send", { suggested });
     setSending(text);
     setDraft("");
     setError("");
@@ -78,6 +99,7 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
       const session = view ?? await request({ scene });
       setView(session);
       if (session.turns.length !== count) {
+        submitted.current.delete(count + 1);
         setDraft(text);
         return;
       }
@@ -90,6 +112,8 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
       if (updated.turns.length === 1) trackEvent("guest_first_reply");
       if (updated.turns.length === GUEST_LIMIT) trackEvent("guest_signup_prompt");
     } catch (e) {
+      submitted.current.delete(count + 1);
+      trackEvent("guest_submit_error", { turn: count + 1 });
       setDraft(text);
       setError(e instanceof Error && /[가-힣]/.test(e.message) ? e.message : "연결이 끊겼어요. 새로고침해서 마지막 답변을 확인해 주세요.");
     } finally {
@@ -127,7 +151,7 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
                   <p className={bubble}>{turn.text}</p>
                   <div className="flex items-start gap-2.5">
                     <AvatarImg className="size-9 object-top" src={cover} name={name} />
-                    <p className="min-w-0 whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-muted px-4 py-3">{turn.answer}</p>
+                    <p ref={i === count - 1 ? reply : undefined} className="min-w-0 whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-muted px-4 py-3">{turn.answer}</p>
                   </div>
                 </div>
               ))}
@@ -140,21 +164,21 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
         </div>
         <div className="shrink-0 border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
           {done ? (
-            <div className="mx-auto grid max-w-md gap-2 text-center">
+            <div ref={prompt} className="mx-auto grid max-w-md gap-2 text-center">
               <h2 className="text-lg font-bold">{name}과 계속 대화할까요?</h2>
               <p className="mb-1 text-sm text-muted-foreground">지금 나눈 대화를 그대로 저장하고 이어갈 수 있어요.</p>
-              <a href={signup} className="rounded-xl bg-primary py-3 font-semibold text-primary-foreground">가입하고 이어서 대화하기</a>
-              <a href={login} className="py-2 text-sm font-medium underline">이미 계정이 있어요 · 로그인</a>
+              <a href={signup} onClick={() => trackEvent("guest_auth_entry")} className="rounded-xl bg-primary py-3 font-semibold text-primary-foreground">가입하고 이어서 대화하기</a>
+              <a href={login} onClick={() => trackEvent("guest_auth_entry")} className="py-2 text-sm font-medium underline">이미 계정이 있어요 · 로그인</a>
             </div>
           ) : (
             <>
               {error && <p role="alert" className="mb-2 text-sm text-destructive">{error} <button className="underline" onClick={() => location.reload()}>새로고침</button></p>}
               {disclosure && <label className="mb-2 flex gap-2 text-xs">
-                <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
+                <input type="checkbox" checked={consent} onChange={e => { setConsent(e.target.checked); if (e.target.checked) trackEvent("guest_disclosure_accept"); }} />
                 대화 생성을 위해 {disclosure.recipients.join(", ")}에 작품 설정과 이 대화를 보내는 데 동의합니다.
               </label>}
               {!count && !sending && !draft && <div className="mb-3 flex flex-wrap gap-2">
-                {opening.replySuggestions.map(line => <button key={line} disabled={disabled} onClick={() => void send(line)}
+                {opening.replySuggestions.map(line => <button key={line} disabled={disabled} onClick={() => void send(line, true)}
                   className="rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-left text-sm text-primary hover:bg-primary/10">{line}</button>)}
               </div>}
               <form className="flex items-end gap-2" onSubmit={e => { e.preventDefault(); void send(draft); }}>
@@ -169,7 +193,7 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
                 <button type="submit" aria-label="전송" disabled={disabled || !draft.trim()} className="grid size-12 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-45"><ArrowUp /></button>
               </form>
               <div className="mt-2 text-center text-xs leading-5 text-muted-foreground">
-                {count || error ? <a className="inline-block py-1 font-medium text-primary underline" href={signup}>지금 가입하거나 로그인해서 이어가기</a>
+                {count || error ? <a className="inline-block py-1 font-medium text-primary underline" href={signup} onClick={() => trackEvent("guest_early_entry")}>지금 가입하거나 로그인해서 이어가기</a>
                   : <>만 14세 이상 · AI 대화는 24시간 임시 저장돼요. <a className="underline" href="/policy/privacy" target="_blank" rel="noreferrer">개인정보 안내</a></>}
               </div>
             </>

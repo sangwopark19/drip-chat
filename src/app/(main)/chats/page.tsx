@@ -72,6 +72,7 @@ async function Rooms() {
     return {
       id: r.id,
       title: hidden ? "" : r.title,
+      resumeHint: hidden ? null : r.resumeHint,
       scenario: !hidden && r.scenarioTitle
         ? fillPlaceholders(r.scenarioTitle, { user: r.previewUserName || me.name || "나", char: r.characterName }) : "",
       characterName: hidden ? "가려진 대화" : r.characterName,

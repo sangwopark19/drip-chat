@@ -1,13 +1,14 @@
 import "server-only";
-import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
-import { commentLikes, comments, contentBlocks, user, userBadges, userBlocks } from "@/db/schema";
+import { characters, characterTags, chatRooms, tags, commentLikes, comments, contentBlocks, user, userBadges, userBlocks } from "@/db/schema";
 import type { BadgeView, GradeView } from "@/components/badges/user-badge";
 import { findBadge } from "@/lib/badges";
 import { gradeInfo } from "@/lib/creator";
 import { blockedUserIds } from "@/lib/moderation";
-import { listCharacters, type CharacterCardData } from "@/lib/queries/characters";
+import { pairingsFor } from "@/lib/pairing";
+import { cardColumns, listableWhere, listCharacters, pairingPreferenceWhere, romanceWhere, type CharacterCardData } from "@/lib/queries/characters";
 import type { CurrentUser } from "@/lib/session";
 
 /** 배지 ID → 화면용 배지 (클라이언트 컴포넌트에 넘길 수 있는 형태) */
@@ -218,40 +219,49 @@ export async function creatorOtherCharacters(opts: { viewer: CurrentUser | null;
   });
 }
 
-/**
- * 추천 캐릭터: 같은 카테고리·태그의 인기 캐릭터. 이 캐릭터와 같은 제작자의 작품은
- * '제작자의 다른 캐릭터'에 따로 보여 주므로 뺀다. 모자라면 전체 인기작으로 채운다.
- */
+/** 같은 관계 장르 안에서 처음 만나는 작품과 실제로 겹치는 소재를 우선한다. */
 export async function recommendedCharacters(opts: {
   viewer: CurrentUser | null;
   characterId: string;
   creatorId: string;
   categoryId: string | null;
   tags: string[];
-  /** 관계 장르. BL·HL·GL 캐릭터면 같은 관계 장르(BL·HL은 양쪽 모두 포함)에서만 추천한다 */
   pairing?: string;
   limit?: number;
 }): Promise<CharacterCardData[]> {
-  const limit = opts.limit ?? 12;
-  const pairing = opts.pairing === "bl" || opts.pairing === "hl" || opts.pairing === "gl" ? opts.pairing : undefined;
-  const base = { viewer: opts.viewer, sort: "popular" as const, excludeIds: [opts.characterId], pairing, limit: limit * 2 };
-  const sources = await Promise.all([
-    opts.categoryId ? listCharacters({ ...base, categoryId: opts.categoryId }) : Promise.resolve([]),
-    ...opts.tags.slice(0, 2).map((tag) => listCharacters({ ...base, tag })),
-  ]);
-  const seen = new Set<string>([opts.characterId]);
-  const merged: CharacterCardData[] = [];
-  const take = (list: CharacterCardData[]) => {
-    for (const c of list) {
-      if (seen.has(c.id) || c.creatorId === opts.creatorId) continue;
-      seen.add(c.id);
-      merged.push(c);
-    }
-  };
-  take(sources.flat());
-  merged.sort((a, b) => b.chatCount - a.chatCount);
-  if (merged.length < limit) take(await listCharacters(base));
-  return merged.slice(0, limit);
+  await connection();
+  const { viewer, categoryId } = opts;
+  const names = opts.tags.filter(name => !/^(bl|hl|gl)$/i.test(name));
+  const overlaps = db.select({ id: characterTags.characterId, count: sql<number>`count(*)`.as("matched") })
+    .from(characterTags)
+    .innerJoin(tags, eq(tags.id, characterTags.tagId))
+    .where(inArray(tags.name, names))
+    .groupBy(characterTags.characterId)
+    .as("overlaps");
+  const matches = sql`coalesce(${overlaps.count}, 0)`;
+  const sameCategory = categoryId ? eq(characters.categoryId, categoryId) : sql`false`;
+  const paired = opts.pairing === "both" ? ["both", "bl", "hl"] : pairingsFor(opts.pairing);
+  const samePairing = paired ? inArray(characters.pairing, paired) : undefined;
+  // 한 장르에 한 작품만 있어도 다른 커플링을 끼워 넣지 않고, 미지정 로맨스나 소재가 겹치는 미지정 작품을 뒤에 잇는다.
+  const eligible = samePairing
+    ? or(samePairing, and(eq(characters.pairing, "none"), or(romanceWhere(), sameCategory, sql`${matches} > 0`)))
+    : pairingPreferenceWhere(viewer?.preferredPairing);
+  const unread = viewer ? notInArray(characters.id, db.select({ id: chatRooms.characterId }).from(chatRooms)
+    .where(eq(chatRooms.userId, viewer.id))) : null;
+  return db.select(cardColumns)
+    .from(characters)
+    .innerJoin(user, eq(user.id, characters.creatorId))
+    .leftJoin(overlaps, eq(overlaps.id, characters.id))
+    .where(and(
+      listableWhere(viewer), eligible, ne(characters.id, opts.characterId), ne(characters.creatorId, opts.creatorId),
+      viewer ? ne(characters.creatorId, viewer.id) : undefined,
+    ))
+    .orderBy(
+      ...(samePairing ? [desc(samePairing)] : []),
+      ...(unread ? [desc(unread)] : []),
+      desc(matches), desc(sql`coalesce(${sameCategory}, false)`), desc(characters.chatCount), desc(characters.publishedAt),
+    )
+    .limit(opts.limit ?? 12);
 }
 
 // ── 배지 ───────────────────────────────────────────────────────────────

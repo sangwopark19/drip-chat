@@ -29,9 +29,22 @@ export function isWorkAd(utm: Record<string, string | string[] | undefined>) {
     && Object.hasOwn(WORK_ADS, utm.utm_source) && WORK_ADS[utm.utm_source].includes(utm.utm_campaign);
 }
 
+/** 일반 공유는 생성기가 발행한 공개 코드 형식만 허용한다. 초대 코드나 임의의 ref는 넘기지 않는다. */
+function shareCampaign(utm: Record<string, string>) {
+  const { utm_source, utm_medium, utm_campaign, utm_content, ref } = utm;
+  if (utm_campaign !== "scene_share" || typeof utm_content !== "string" || typeof utm_source !== "string") return;
+  const parts = /^(own|cross|home|card|link)-([a-f0-9]{10})$/.exec(utm_content);
+  if (!parts) return;
+  if (!((utm_medium === "creator" && /^maker_[a-f0-9]{10}$/.test(utm_source)) ||
+    (utm_medium === "owned" && utm_source === "areun") || (utm_medium === "share" && utm_source === "reader"))) return;
+  const validRef = ref === `w-${parts[2]}-${parts[1]}`;
+  return { utm_source, utm_medium, utm_campaign, utm_content, utm_term: BROWSER_SWITCH, ...(validRef ? { ref } : {}) };
+}
+
 /** 전환 주소에는 공개 캠페인과 등록된 소재만 넣는다. 원본 검색어·클릭 ID는 옮기지 않는다. */
 export function browserCampaign(utm?: Record<string, string>) {
-  if (!utm || !(isChristmasAd(utm) || isWorkAd(utm))) return;
+  if (!utm) return;
+  if (!isChristmasAd(utm) && !isWorkAd(utm)) return shareCampaign(utm);
   const { utm_source, utm_medium, utm_campaign, utm_content } = utm;
   const result: Record<string, string> = { utm_source, utm_medium, utm_campaign };
   const creative = creativeKey(utm_source, utm_campaign, utm_content);

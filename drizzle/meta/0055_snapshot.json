@@ -1,5 +1,5 @@
 {
-  "id": "57a4c94c-f04b-404c-9be3-cd3371a13ae6",
+  "id": "d13dde99-d1f0-4017-a08f-ccefb15cfb26",
   "prevId": "970891c3-6044-44ac-bdd9-914b75614eee",
   "version": "7",
   "dialect": "postgresql",
@@ -127,61 +127,6 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
-    "public.ad_cost_syncs": {
-      "name": "ad_cost_syncs",
-      "schema": "",
-      "columns": {
-        "channel": {
-          "name": "channel",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "attempted_at": {
-          "name": "attempted_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "succeeded_at": {
-          "name": "succeeded_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "through": {
-          "name": "through",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "via": {
-          "name": "via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "issue": {
-          "name": "issue",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "script_key_hash": {
-          "name": "script_key_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
     "public.ad_daily_costs": {
       "name": "ad_daily_costs",
       "schema": "",
@@ -203,31 +148,6 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
-        },
-        "fixed": {
-          "name": "fixed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "reported_amount": {
-          "name": "reported_amount",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reported_at": {
-          "name": "reported_at",
-          "type": "timestamp (3) with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reported_via": {
-          "name": "reported_via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -3015,6 +2935,18 @@
         },
         "ad_scene": {
           "name": "ad_scene",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "guest_turns": {
+          "name": "guest_turns",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resume_hint": {
+          "name": "resume_hint",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -5811,6 +5743,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "reader_submit": {
+          "name": "reader_submit",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "variants": {
           "name": "variants",
           "type": "jsonb",
@@ -6342,6 +6280,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "room_id": {
+          "name": "room_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "kind": {
           "name": "kind",
           "type": "text",
@@ -6460,6 +6404,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "orders_room_idx": {
+          "name": "orders_room_idx",
+          "columns": [
+            {
+              "expression": "room_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"orders\".\"room_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -6469,6 +6429,19 @@
           "tableTo": "user",
           "columnsFrom": [
             "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "orders_room_id_chat_rooms_id_fk": {
+          "name": "orders_room_id_chat_rooms_id_fk",
+          "tableFrom": "orders",
+          "tableTo": "chat_rooms",
+          "columnsFrom": [
+            "room_id"
           ],
           "columnsTo": [
             "id"

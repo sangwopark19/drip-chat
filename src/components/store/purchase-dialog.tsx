@@ -1,16 +1,27 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useRef, useState, useTransition, type ReactNode } from "react";
 import { CreditCard, FlaskConical, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { abandonTossCheckout, purchaseMock, startFirstPayCheckout, startTossCheckout } from "@/lib/actions/store";
+import { trackEvent } from "@/lib/analytics/track";
+import type { CheckoutRequest } from "@/lib/chat/room-wallet";
 import type { PaymentProvider } from "@/lib/payments";
 import { cn } from "@/lib/utils";
 import { won } from "./format";
 import { openTossPayment, TOSS_CANCEL_CODES, tossError } from "./toss";
+
+type RoomPurchase = {
+  request: Omit<CheckoutRequest, "agreed" | "attempt">;
+  notice: ReactNode;
+  test: boolean;
+  updating: boolean;
+  onLeave: (slot: string) => Promise<boolean>;
+  refresh: () => void;
+};
 
 export type PurchaseItem = {
   kind: "charge" | "pass";
@@ -50,61 +61,89 @@ export function PurchaseButton({
   children,
   className,
   emphasis = false,
+  room,
 }: {
   provider: PaymentProvider;
   item: PurchaseItem;
+  room?: RoomPurchase;
   children: ReactNode;
   className?: string;
   /** 강조색 버튼 (상품 목록에서 한 개만: 최고 혜택·추천 상품) */
   emphasis?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const [agreed, setAgreed] = useState(false);
+  // 쿠폰을 등록하거나 잔액·적용 조건이 달라지면 이전 확인은 효력을 잃는다.
+  const version = JSON.stringify([item, provider, room?.request]);
+  const [agreedFor, setAgreed] = useState<string | null>(null);
+  const agreed = agreedFor === version;
   const [pending, startTransition] = useTransition();
+  const submitting = useRef(false);
   const mock = provider === "mock";
+  const test = provider === "toss" || room?.test;
 
   function onOpenChange(next: boolean) {
     if (pending) return;
     setOpen(next);
-    if (!next) setAgreed(false);
+    if (!next) setAgreed(null);
   }
 
   function onConfirm() {
+    if (submitting.current || !agreed || pending || room?.updating || provider === "none") return;
+    submitting.current = true;
+    if (room) trackEvent("room_checkout_consent", { amount: item.price, test: room.test });
     startTransition(async () => {
-      if (mock) {
-        const result = await purchaseMock({ kind: item.kind, productId: item.productId });
-        if (!result.ok) return void toast.error(result.error);
-        toast.success(`${result.data.orderName} 결제가 완료됐어요`, { description: "모의 결제라 실제로 청구되지 않아요." });
-        setOpen(false);
-        setAgreed(false);
-        return;
-      }
-
-      if (provider === "firstpay") {
-        const checkout = await startFirstPayCheckout({ kind: item.kind, productId: item.productId });
-        if (!checkout.ok) return void toast.error(checkout.error);
-        setOpen(false);
-        setAgreed(false);
-        // 결제가 끝나면 결제창이 결과 화면으로 돌려보낸다.
-        window.location.assign(prefersMobileCheckout() ? checkout.data.mobileUrl : checkout.data.pcUrl);
-        await new Promise((resolve) => setTimeout(resolve, REDIRECT_WAIT_MS));
-        return;
-      }
-
-      const checkout = await startTossCheckout({ kind: item.kind, productId: item.productId });
-      if (!checkout.ok) return void toast.error(checkout.error);
-      // 다이얼로그가 열려 있으면 포커스 가두기 때문에 결제창을 조작할 수 없어, 먼저 닫는다.
-      setOpen(false);
-      setAgreed(false);
-      await new Promise((resolve) => setTimeout(resolve, 200));
       try {
-        // 결제가 끝나면 결제창이 결과 화면으로 이동시킨다.
-        await openTossPayment(checkout.data);
-      } catch (err) {
-        const { code, message } = tossError(err);
-        await abandonTossCheckout({ orderId: checkout.data.orderId, code, message });
-        if (code && TOSS_CANCEL_CODES.has(code)) toast("결제를 취소했어요");
-        else toast.error(message);
+        const input = {
+          kind: item.kind, productId: item.productId,
+          room: room ? { ...room.request, agreed: true as const, attempt: crypto.randomUUID() } : undefined,
+        };
+        const failed = (message: string) => {
+          toast.error(message);
+          setAgreed(null);
+          room?.refresh();
+        };
+        if (mock) {
+          const result = await purchaseMock(input);
+          if (!result.ok) return failed(result.error);
+          toast.success(`${result.data.orderName} 결제가 완료됐어요`, { description: "모의 결제라 실제로 청구되지 않아요." });
+          setOpen(false);
+          setAgreed(null);
+          room?.refresh();
+          return;
+        }
+        const save = async (slot?: string) => !room || (!!slot && await room.onLeave(slot));
+        const unsaved = "작성하던 글을 이 탭에 보관할 수 없어 결제창을 열지 않았어요. 글을 복사해 둔 뒤 입력창을 비우고 다시 시도해 주세요.";
+        if (provider === "firstpay") {
+          const checkout = await startFirstPayCheckout(input);
+          if (!checkout.ok) return failed(checkout.error);
+          if (!(await save(checkout.data.slot))) return failed(unsaved);
+          setOpen(false);
+          setAgreed(null);
+          window.location.assign(prefersMobileCheckout() ? checkout.data.mobileUrl : checkout.data.pcUrl);
+          await new Promise((resolve) => setTimeout(resolve, REDIRECT_WAIT_MS));
+          return;
+        }
+
+        if (room) return failed("토스 테스트 결제는 상점에서 이용해 주세요.");
+        const checkout = await startTossCheckout(input);
+        if (!checkout.ok) return failed(checkout.error);
+        // 다이얼로그를 닫고 포커스 가두기가 풀린 뒤 결제창을 연다.
+        setOpen(false);
+        setAgreed(null);
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        try {
+          await openTossPayment(checkout.data);
+        } catch (err) {
+          const { code, message } = tossError(err);
+          await abandonTossCheckout({ orderId: checkout.data.orderId, code, message });
+          if (code && TOSS_CANCEL_CODES.has(code)) toast("결제를 취소했어요");
+          else toast.error(message);
+        }
+      } catch {
+        setAgreed(null);
+        toast.error("결제 상태를 확인하지 못했어요. 다시 시도하기 전에 결제 내역을 확인해 주세요.");
+      } finally {
+        submitting.current = false;
       }
     });
   }
@@ -114,21 +153,27 @@ export function PurchaseButton({
       <Button
         type="button"
         variant={emphasis ? "default" : "outline"}
-        disabled={provider === "none" || pending}
-        onClick={() => setOpen(true)}
+        disabled={provider === "none" || pending || room?.updating}
+        onClick={() => {
+          if (room) {
+            trackEvent("room_product_select", { amount: item.price, test: room.test });
+            room.refresh();
+          }
+          setOpen(true);
+        }}
         className={cn("min-h-11 rounded-xl font-semibold tabular-nums", emphasis && "bg-brand text-white shadow-sm shadow-primary/20 hover:brightness-110", className)}
       >
         {pending && !open && <Loader2 className="animate-spin" />}
         {children}
       </Button>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent showCloseButton={!pending}>
+        <DialogContent showCloseButton={!pending} className="max-h-[90dvh] overflow-y-auto overscroll-contain">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-1.5">
               {mock ? <FlaskConical className="size-4 text-amber-300" /> : <CreditCard className="size-4 text-primary" />}
-              {mock ? "모의 결제" : "결제하기"}
+              {mock ? "모의 결제" : test ? "테스트 결제" : "결제하기"}
             </DialogTitle>
-            <DialogDescription>{DESCRIPTION[provider]}</DialogDescription>
+            <DialogDescription>{DESCRIPTION[provider]}{provider === "firstpay" && test && " 테스트 환경으로 실제 청구되지 않아요."}</DialogDescription>
           </DialogHeader>
 
           <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-muted/30 p-3.5">
@@ -148,8 +193,9 @@ export function PurchaseButton({
             )}
           </div>
 
+          {room && <fieldset className="min-w-0" disabled={pending}>{room.notice}</fieldset>}
           <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-muted-foreground">
-            <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} className="mt-0.5" disabled={pending} />
+            <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true ? version : null)} className="mt-0.5" disabled={pending || room?.updating} />
             <span>
               상품 정보와 결제 유의사항(청약철회 기준, 보너스 환불 불가)을 확인했고, 결제에 동의해요.
             </span>
@@ -159,9 +205,9 @@ export function PurchaseButton({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
               취소
             </Button>
-            <Button type="button" onClick={onConfirm} disabled={!agreed || pending} className="bg-brand font-semibold text-white">
+            <Button type="button" onClick={onConfirm} disabled={!agreed || pending || room?.updating} className="bg-brand font-semibold text-white">
               {pending && <Loader2 className="animate-spin" />}
-              {won(item.price)} {mock ? "모의 결제하기" : provider === "toss" ? "테스트 결제하기" : "결제하기"}
+              {won(item.price)} {mock ? "모의 결제하기" : test ? "테스트 결제하기" : "결제하기"}
             </Button>
           </DialogFooter>
         </DialogContent>

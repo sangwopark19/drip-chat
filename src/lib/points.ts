@@ -552,9 +552,13 @@ export async function getBalance(userId: string, executor: Executor = db) {
 
 /** 지금 쓸 수 있는 드립 (만료되지 않은 묶음 합계). bonusOnly는 spendPoints와 같다 */
 export async function spendableBalance(userId: string, opts: { bonusOnly?: boolean; characterId?: string } = {}) {
+  return (await spendableSummary(userId, opts)).value;
+}
+
+export async function spendableSummary(userId: string, opts: { bonusOnly?: boolean; characterId?: string }) {
   const now = new Date();
   const [row] = await db
-    .select({ value: sql<number>`coalesce(sum(${pointLots.remaining}), 0)::int` })
+    .select({ value: sql<number>`coalesce(sum(${pointLots.remaining}), 0)::int`, expires: sql<string | null>`min(${pointLots.expiresAt})` })
     .from(pointLots)
     .where(
       and(
@@ -565,7 +569,7 @@ export async function spendableBalance(userId: string, opts: { bonusOnly?: boole
         eventCreditFilter(userId, "chat", opts.characterId),
       ),
     );
-  return row?.value ?? 0;
+  return { value: row?.value ?? 0, expires: row?.expires ? new Date(row.expires).getTime() : null };
 }
 
 /** 지갑 구성: 유료·보너스·개발용 잔액과 7일 안에 만료될 드립. imageUsable은 AI 이미지에 쓸 수 있는 양(충전 + 개발용) */

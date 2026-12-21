@@ -1,4 +1,4 @@
-/** 미전송 글과 읽던 위치는 현재 문서의 메모리에만 둔다. 서버·기기 저장소에는 쓰지 않는다. */
+/** 일반 이동은 문서의 메모리에만 둔다. 결제창 이동 시에만 checkout-reading에서 임시 암호문으로 보관한다. */
 export type RoomReading = {
   draft: string;
   top: number;
@@ -20,6 +20,9 @@ export function createRoomReadingCache(limit = 32) {
         if (oldest !== undefined) rooms.delete(oldest);
       }
       rooms.set(id, reading);
+    },
+    clear() {
+      rooms.clear();
     },
     forget(id: string) {
       rooms.delete(id);

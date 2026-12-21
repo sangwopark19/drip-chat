@@ -7,7 +7,8 @@ import { countsAsRealPayment, TEST_ORDER_PROVIDERS, WEB_ORDER_PROVIDERS, type Pa
 import { isTossReviewer, tossReviewConfig, TOSS_CHARGE_LIMIT, type Buyer } from "@/lib/toss-review";
 import { getActiveBillingCard } from "@/lib/billing-cards";
 import { realPaidOrder, refreshClubTier } from "@/lib/club";
-import { BONUS_TOTAL_CAP, CHARGE_PRODUCTS, MOCK_PAYMENTS_ENABLED, POINT_NAME } from "@/lib/config";
+import { stepUpAmount } from "@/lib/charge-quote";
+import { CHARGE_PRODUCTS, MOCK_PAYMENTS_ENABLED, POINT_NAME } from "@/lib/config";
 import {
   approveFirstPay,
   approveFirstPayBilling,
@@ -130,8 +131,11 @@ export async function checkTossChargeLimit(userId: string, amount: number, tx: E
   }
 }
 
+/** 대화방 검증을 통과한 단건 주문. 같은 확인 요청은 주문 번호도 같다. */
+export type RoomOrder = { roomId: string; orderId: string; giftCode: string | null };
+
 /** 서버가 선택한 결제사가 호출 경로와 일치해야 주문을 만든다. */
-export async function createOrder(buyer: Buyer, kind: OrderKind, productId: string, expected: Exclude<PaymentProvider, "none">, auto = false) {
+export async function createOrder(buyer: Buyer, kind: OrderKind, productId: string, expected: Exclude<PaymentProvider, "none">, auto = false, room?: RoomOrder) {
   const provider = paymentProviderFor(buyer);
   if (provider !== expected || (auto && provider === "toss")) throw new PaymentError("현재 결제를 이용할 수 없어요");
   const userId = buyer.id;
@@ -141,11 +145,15 @@ export async function createOrder(buyer: Buyer, kind: OrderKind, productId: stri
   // 충전 2배 쿠폰을 등록한 계정은 상품 보너스 대신 선물이 붙으므로 주문 이름도 그렇게 적는다.
   const product = kind === "charge" ? findChargeProduct(productId) : undefined;
   const gift = product ? await pendingChargeGift(userId) : null;
+  if (room && (auto || !product || (gift?.code ?? null) !== room.giftCode)) {
+    throw new PaymentError("상품 조건이 바뀌었어요. 다시 확인해 주세요.");
+  }
   if (product && gift) info.name = giftOrderName(product.amount, chargeGiftAmount(gift, product.amount));
   const [order] = await db
     .insert(orders)
     .values({
-      id: `ord_${nanoid(24)}`,
+      id: room?.orderId ?? `ord_${nanoid(24)}`,
+      roomId: room?.roomId,
       userId,
       kind,
       productId,
@@ -154,7 +162,9 @@ export async function createOrder(buyer: Buyer, kind: OrderKind, productId: stri
       provider: orderProviderValue(provider),
       auto,
     })
+    .onConflictDoNothing({ target: orders.id })
     .returning();
+  if (!order) throw new PaymentError("이미 접수한 주문이에요. 결제 내역을 확인해 주세요.");
   return order;
 }
 
@@ -252,15 +262,23 @@ export async function fulfillOrder(orderId: string, payment: { paymentKey?: stri
  */
 async function chargeStepUp(tx: Executor, userId: string, order: Order, productBonus: number, stepUpRates: readonly StepUpRate[]) {
   if (!stepUpRates.length) return { bonus: 0, nth: 0, rate: 0 };
-  const monthStart = new Date(`${kstDay().slice(0, 7)}-01T00:00:00+09:00`);
-  const [row] = await tx
-    .select({ value: count() })
-    .from(orders)
-    .where(and(eq(orders.userId, userId), eq(orders.kind, "charge"), realPaidOrder(), gte(orders.paidAt, monthStart)));
-  const nth = row?.value ?? 1;
+  const nth = await monthlyCharges(tx, userId);
   const rate = stepUpRateFor(nth, stepUpRates);
-  const cap = Math.max(0, Math.floor(order.amount * BONUS_TOTAL_CAP) - productBonus);
-  return { bonus: Math.min(Math.floor((order.amount * rate) / 100), cap), nth, rate };
+  return { bonus: stepUpAmount(order.amount, productBonus, rate), nth, rate };
+}
+
+async function monthlyCharges(tx: Executor, userId: string) {
+  const monthStart = new Date(`${kstDay().slice(0, 7)}-01T00:00:00+09:00`);
+  const [row] = await tx.select({ value: count() }).from(orders)
+    .where(and(eq(orders.userId, userId), eq(orders.kind, "charge"), realPaidOrder(), gte(orders.paidAt, monthStart)));
+  return row?.value ?? 0;
+}
+
+/** 예상치이며 실제 단계는 지급 트랜잭션 안에서 다시 계산한다. */
+export async function expectedStepUp(userId: string, provider: PaymentProvider) {
+  if (provider === "none" || !countsAsRealPayment(orderProviderValue(provider))) return 0;
+  const { stepUpRates } = await rewardSettings();
+  return stepUpRates.length ? stepUpRateFor((await monthlyCharges(db, userId)) + 1, stepUpRates) : 0;
 }
 
 export async function failOrder(orderId: string, userId: string, reason: string, gateway: "toss" | "firstpay") {
@@ -422,9 +440,9 @@ async function netCancel(order: Order, tid: string | undefined, reason: string) 
 }
 
 /** 모의 결제: 주문을 만들자마자 지급한다. */
-export async function payMock(buyer: Buyer, kind: OrderKind, productId: string, opts: { auto?: boolean } = {}): Promise<Order> {
+export async function payMock(buyer: Buyer, kind: OrderKind, productId: string, opts: { auto?: boolean; room?: RoomOrder } = {}): Promise<Order> {
   if (paymentProvider() !== "mock") throw new PaymentError("모의 결제를 쓸 수 없는 환경이에요");
-  const order = await createOrder(buyer, kind, productId, "mock", opts.auto);
+  const order = await createOrder(buyer, kind, productId, "mock", opts.auto, opts.room);
   return (await fulfillOrder(order.id, { method: "모의 결제" })) ?? order;
 }
 

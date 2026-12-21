@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import { companyRows } from "./company";
 
 const LINKS = [
+  { href: "/pricing", label: "요금 안내" },
   { href: "/policy/terms", label: "이용약관" },
   { href: "/policy/privacy", label: "개인정보처리방침", strong: true },
   { href: "/policy/cookies", label: "쿠키 정책" },

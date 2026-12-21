@@ -3,7 +3,7 @@ import { jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 
-const intent = z.object({ characterId: z.uuid(), scenarioIndex: z.number().int().nonnegative(), scenarioId: z.string().max(200) });
+const intent = z.object({ characterId: z.uuid(), scenarioIndex: z.number().int().nonnegative(), scenarioId: z.string().max(200), inviteWork: z.uuid().optional() });
 type ChatStart = z.infer<typeof intent>;
 const audience = "areun-chat-start";
 

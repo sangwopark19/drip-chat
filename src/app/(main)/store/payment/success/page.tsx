@@ -4,15 +4,16 @@ import { won, formatDateTime } from "@/components/store/format";
 import { PaymentResult, PaymentResultSkeleton, ResultRows } from "@/components/store/payment-result";
 import { RefreshOnMount } from "@/components/store/refresh-on-mount";
 import { ReportPurchase } from "@/components/store/report-purchase";
+import { roomReturnAction } from "@/lib/chat/room-wallet";
 import { POINT_NAME } from "@/lib/config";
 import { confirmTossPayment } from "@/lib/toss-approval";
 import { isTossOrder } from "@/lib/toss-review";
-import { countsAsRealPayment } from "@/lib/payment-types";
+import { REAL_WEB_PROVIDERS, TEST_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { PaymentError, recoverStaleFirstPayOrder } from "@/lib/payments";
 import { getOrder, getWalletSummary } from "@/lib/queries/wallet";
 import { requireUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "결제 결과", robots: { index: false } };
+export const metadata: Metadata = { title: "결제 결과", robots: { index: false }, referrer: "no-referrer" };
 
 export default function PaymentSuccessPage(props: PageProps<"/store/payment/success">) {
   return (
@@ -86,6 +87,7 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
     </PaymentResult>;
   }
 
+  const backToRoom = await roomReturnAction(me, order);
   const backTab = order.kind === "pass" ? "/store?tab=pass" : "/store";
   if (order.status !== "paid") {
     return (
@@ -94,7 +96,7 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
         title={order.status === "pending" ? "결제를 확인하지 못했어요" : "결제가 완료되지 않았어요"}
         description={error ?? order.failReason ?? "결제가 취소됐거나 실패했어요. 결제된 금액이 있다면 자동으로 취소돼요."}
         actions={[
-          { href: backTab, label: "다시 결제하기", primary: true },
+          backToRoom ?? { href: backTab, label: order.status === "pending" ? "상점으로" : "다시 결제하기", primary: true },
           { href: "/store?tab=history&view=orders", label: "결제 내역" },
         ]}
       >
@@ -111,17 +113,18 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
   const wallet = await getWalletSummary(me.id);
   // 광고 전환 '결제 완료'는 실제 결제(테스트·심사 결제 제외)이고 결제한 지 하루가 안 된 주문만 보낸다. 같은 주문은 브라우저가 한 번만 보낸다.
   const sincePaid = new Date().getTime() - (order.paidAt ?? order.updatedAt).getTime();
-  const reportPurchase = countsAsRealPayment(order.provider) && sincePaid < 24 * 60 * 60 * 1000;
+  const test = TEST_ORDER_PROVIDERS.some(provider => provider === order.provider);
+  const reportPurchase = !order.auto && REAL_WEB_PROVIDERS.some(p => p === order.provider) && sincePaid < 24 * 60 * 60 * 1000;
   return (
     <>
       <RefreshOnMount />
       {reportPurchase && <ReportPurchase orderId={order.id} amount={order.amount} />}
       <PaymentResult
         ok
-        title={order.provider === "toss_test" ? "테스트 결제가 완료됐어요" : "결제가 완료됐어요"}
-        description={order.provider === "toss_test" ? "실제 청구 없이 테스트 상품이 지급됐어요." : order.kind === "pass" ? "이용권이 바로 적용돼요." : `충전한 ${POINT_NAME}을 바로 쓸 수 있어요.`}
+        title={test ? "테스트 결제가 완료됐어요" : "결제가 완료됐어요"}
+        description={test ? "실제 청구 없이 테스트 상품이 지급됐어요." : order.kind === "pass" ? "이용권이 바로 적용돼요." : `충전한 ${POINT_NAME}을 바로 쓸 수 있어요.`}
         actions={[
-          { href: order.kind === "pass" ? "/store?tab=pass" : "/", label: order.kind === "pass" ? "이용권 확인" : "대화하러 가기", primary: true },
+          backToRoom ?? { href: order.kind === "pass" ? "/store?tab=pass" : "/", label: order.kind === "pass" ? "이용권 확인" : "대화하러 가기", primary: true },
           { href: "/store?tab=history&view=orders", label: "결제 내역" },
         ]}
       >

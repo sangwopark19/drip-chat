@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { trackEvent } from "@/lib/analytics/track";
 import { reportAdConversion } from "@/lib/ads/pixels";
 import { AD_WORK, type AdScene } from "@/lib/guest/scenes";
 import { joinAd } from "./actions";
@@ -24,18 +25,23 @@ export function JoinRoom(props: { id: string } | { scene: AdScene }) {
   async function enter(code?: string) {
     if (pending.current) return;
     pending.current = true;
+    const transfer = "id" in props;
+    if (transfer && !code) trackEvent("guest_join_start");
 
     try {
       const result = await joinAd("id" in props ? { id: props.id, code, measure: !!window.__dripAnalytics?.visit?.() } : { scene: props.scene });
       if ("error" in result) {
         pending.current = false;
+        if (transfer) trackEvent("guest_join_error", { reason: result.error });
         setIssue(result.error);
         return;
       }
+      if (transfer) trackEvent(code ? "guest_join_code" : "guest_join_auto", { membership: result.membership ?? "reentry" });
       if (result.first) reportAdConversion("first_chat");
       window.location.replace("/chat/" + result.roomId);
     } catch {
       pending.current = false;
+      if (transfer) trackEvent("guest_join_error", { reason: "network" });
       setIssue("network");
     }
   }

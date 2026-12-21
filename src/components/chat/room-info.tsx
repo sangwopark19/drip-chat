@@ -3,6 +3,7 @@
 import { useId, useSyncExternalStore, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import {
+  Bookmark,
   BookOpen,
   BookUser,
   BrainCircuit,
@@ -21,6 +22,7 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { startChat } from "@/app/(main)/chat/actions";
+import { resumeLabel } from "@/lib/resume-hint";
 import { cn } from "@/lib/utils";
 import type { MenuPanel } from "./chat-menu";
 import type { ChatCharacter, RoomState } from "./types";
@@ -146,6 +148,7 @@ export function RoomInfo({
       </Group>
 
       <Group title="이 대화방">
+        {!readOnly && <Row icon={Bookmark} label="다음에 계속" onClick={open("resume")} value={resumeLabel(room.resumeHint)} />}
         <Row icon={MessageSquarePlus} label="새 대화 시작" onClick={newRoom} disabled={pending || readOnly} />
         <Row icon={MessagesSquare} label={`대화방 목록 (${roomCount})`} onClick={open("rooms")} />
         <Row icon={PencilLine} label="대화방 이름 변경" onClick={open("rename")} />

@@ -4,7 +4,7 @@ import { mainSpeakerName, scenarioOpening, type PromptCharacter, type PromptTurn
 import { creatorCommands } from "@/lib/chat-commands";
 import { PREVIEW_CHAT_LIMIT, SCENARIOS_MAX } from "@/lib/config";
 import { templateShowsImages } from "@/lib/system-template";
-import type { CharacterDraft } from "@/lib/validation/character";
+import { DRAFT_LIMITS, type CharacterDraft } from "@/lib/validation/character";
 
 /*
  * 채팅 테스트(route.ts)와 추천 답변(suggestions/route.ts)이 같이 쓰는 요청·초안 해석.
@@ -21,6 +21,11 @@ export const previewMessagesSchema = z
     }),
   )
   .max(PREVIEW_CHAT_LIMIT * 2 + 2);
+
+export const previewOptionsSchema = z.object({
+  shortMode: z.boolean().optional(),
+  personaIndex: z.number().int().min(0).max(DRAFT_LIMITS.recommendedPersonas - 1).optional(),
+}).optional();
 
 export const previewScenarioIndexSchema = z.number().int().min(0).max(SCENARIOS_MAX - 1).catch(0);
 

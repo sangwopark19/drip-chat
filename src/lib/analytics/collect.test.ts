@@ -4,7 +4,8 @@ import { eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { POST } from "@/app/api/collect/route";
 import { closeDb, db, getDb } from "@/db";
-import { analyticsEvents, analyticsSessions } from "@/db/schema";
+import { auth } from "@/lib/auth";
+import { analyticsEvents, analyticsSessions, user } from "@/db/schema";
 import { collect } from "./collect";
 
 delete process.env.DATABASE_URL;
@@ -89,4 +90,20 @@ test("회사 IP의 비로그인·분석 끔 접속은 저장하지 않고, 비�
   const req = request(body);
   req.headers.set("x-forwarded-for", "203.0.113.20");
   assert.equal((await collect(req, JSON.stringify(body))).stored, 1);
+});
+
+test("공용 기기에서 다음 로그인 계정으로 직전 세션의 유입과 행동을 넘기지 않는다", async t => {
+  const s = "separate_session";
+  const first = "first_reader";
+  const other = "other_reader";
+  await db.insert(user).values([first, other].map(id => ({ id, name: id, email: id + "@example.test" })));
+  let owner = first;
+  t.mock.method(auth.api, "getSession", async () => ({ user: { id: owner, role: "user" } }));
+  const post = (i: string) => POST(request({ ...batch, s, e: [{ ...event, i, n: "room_offer_visible" }] }));
+  assert.equal((await post("first_browser")).status, 204);
+  owner = other;
+  assert.equal((await post("other_browser")).status, 409);
+  const [saved] = await db.select().from(analyticsSessions).where(eq(analyticsSessions.id,s));
+  assert.equal(saved.userId, first);
+  assert.equal(saved.events, 1);
 });

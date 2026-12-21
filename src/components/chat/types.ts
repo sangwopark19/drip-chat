@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+import type { RoomBalance } from "@/lib/chat/room-wallet";
 import type { VoiceChoice } from "@/lib/voices";
 import type { UIMessage } from "ai";
 import type { CastMember, CharacterChatSettings, CharacterImage, MessageAttachment, StartingScenario } from "@/db/schema";
@@ -15,6 +17,7 @@ export type ChatUIMessage = UIMessage<never, ChatDataParts>;
 /** 화면에서 바로 바꾸는 채팅방 단위 설정 (서버 chat_rooms 컬럼) */
 export type RoomState = {
   id: string;
+  resumeHint?: string | null;
   title: string;
   userNote: string;
   personaId: string | null;
@@ -129,10 +132,11 @@ export type ChatViewProps = {
   persona: { name: string; source: "persona" | "default" | "alias" };
   rooms: RoomSummary[];
   notes: UserNoteItem[];
-  passes: ChatPass[];
-  points: number;
-  /** 비상업 캐릭터일 때 보너스 드립 잔액 */
-  bonusPoints: number | null;
+  wallet: RoomBalance;
+  own: boolean;
+  viewerId: string;
+  readingKey: string | null;
+  paymentNotice: ReactNode;
   /** 장면 이미지 1장 정가 (만들 수 없으면 null) */
   sceneImageCost: number | null;
   /** 성인 장면 모드: 방에서 본문 장면 이미지를 켜면 답변 본문의 이미지 자리(<image scene/>)에 장면 이미지를 자동으로 그린다 */

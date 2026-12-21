@@ -1,11 +1,14 @@
 "use server";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { chatRooms } from "@/db/schema";
+import { characters, chatRooms } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
+import { isSuspended } from "@/lib/moderation-options";
+import { accessibleWhere } from "@/lib/queries/characters";
+import { RESUME_HINTS, type ResumeHint } from "@/lib/resume-hint";
 import { getCurrentUser } from "@/lib/session";
 import { queueRoomFiles } from "@/lib/storage-cleanup";
 
@@ -30,4 +33,22 @@ export async function deleteRooms(roomIds: string[]): Promise<ActionResult<{ del
   if (removed.length === 0) return fail("대화방을 찾을 수 없어요");
   refresh();
   return ok({ deleted: removed.length });
+}
+
+/** 홈에서 이어볼 수 있는 본인 방만 고정한다. 원문 대신 정해진 다음 행동 중 하나만 허용한다. */
+export async function saveResumeHint(roomId: string, hint: ResumeHint | null): Promise<ActionResult> {
+  const current = await getCurrentUser();
+  if (!current || isSuspended(current)) return fail("이 계정으로는 이어보기를 바꿀 수 없어요");
+  const choice = z.enum(RESUME_HINTS).nullable().safeParse(hint);
+  if (!choice.success || !z.string().uuid().safeParse(roomId).success) return fail("잘못된 요청입니다");
+  const [saved] = await db.update(chatRooms)
+    .set({ resumeHint: choice.data })
+    .where(and(
+      eq(chatRooms.id, roomId),
+      eq(chatRooms.userId, current.id),
+      sql`exists (select 1 from ${characters} where ${characters.id} = ${chatRooms.characterId} and ${accessibleWhere(current)})`,
+    )).returning({ id: chatRooms.id });
+  if (!saved) return fail("홈에 표시할 수 없는 대화방이에요");
+  refresh();
+  return ok(undefined);
 }

@@ -13,6 +13,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { BoxedTextarea, boxedInputClass, Field, InputBox } from "./field";
 import { OpeningDialog, type OpeningFields } from "./opening-dialog";
 import { SceneAssetButton, SceneAssetNotice } from "./scene-asset";
+import { FollowUp } from "./scene-follow-up";
 import { ScenarioCastField } from "./scenario-cast-field";
 import { ScenarioStartFields } from "./scenario-start-fields";
 import { hasProblem, type TabProps } from "./types";
@@ -268,8 +269,8 @@ export function StartTab({
       <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="rounded-2xl border border-border bg-card/60">
         <CollapsibleTrigger className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left">
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-[15px] font-semibold">고급설정</span>
-            <span className="text-xs text-muted-foreground">플레이 가이드, 추천 답변을 입력할 수 있어요</span>
+            <span className="text-[15px] font-semibold">독자의 역할과 첫 선택</span>
+            <span className="text-xs text-muted-foreground">플레이 가이드와 첫 답변을 적고 선택에 맞는 후속 장면을 연결하세요.</span>
           </span>
           <ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", advancedOpen && "rotate-180")} />
         </CollapsibleTrigger>
@@ -290,21 +291,24 @@ export function StartTab({
               />
             </InputBox>
           </Field>
-          <Field label="추천 답변" description="유저들에게 첫 답변을 입력하여 최대 3개를 추천할 수 있어요">
+          <Field label="추천 답변" description="서로 다른 결과를 낳는 첫마디를 최대 3개까지 적어 주세요. 다른 행동이나 거절도 가능하게 두세요.">
             <div className="flex flex-col gap-2">
               {Array.from({ length: DRAFT_LIMITS.replySuggestions }, (_, slot) => {
                 const value = scenario.replySuggestions[slot] ?? "";
                 return (
-                  <InputBox key={slot} count={value.length} max={DRAFT_LIMITS.replySuggestion}>
-                    <input
-                      value={value}
-                      maxLength={DRAFT_LIMITS.replySuggestion}
-                      onChange={(e) => setSuggestion(slot, e.target.value)}
-                      placeholder="추천 답변을 입력해 주세요"
-                      aria-label={`추천 답변 ${slot + 1}`}
-                      className={boxedInputClass()}
-                    />
-                  </InputBox>
+                  <div key={slot}>
+                    <InputBox count={value.length} max={DRAFT_LIMITS.replySuggestion}>
+                      <input
+                        value={value}
+                        maxLength={DRAFT_LIMITS.replySuggestion}
+                        onChange={(e) => setSuggestion(slot, e.target.value)}
+                        placeholder="추천 답변을 입력해 주세요"
+                        aria-label={`추천 답변 ${slot + 1}`}
+                        className={boxedInputClass()}
+                      />
+                    </InputBox>
+                    {value.trim() && <FollowUp key={scenario.id} draft={draft} update={update} scenario={scenario} index={slot} />}
+                  </div>
                 );
               })}
             </div>

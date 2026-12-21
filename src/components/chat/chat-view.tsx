@@ -36,6 +36,8 @@ import {
 } from "@/app/(main)/chat/actions";
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
+import { elapsedMs, nowMs, whenVisible } from "@/lib/analytics/visible";
+import { trackEvent } from "@/lib/analytics/track";
 import { reportAdConversion } from "@/lib/ads/pixels";
 import { appendLayout, layoutIndex, selectLayout, selectedLayout } from "@/lib/reply-layout";
 import { chatSpeakers, speakerTranscript } from "@/lib/cast-format";
@@ -58,6 +60,10 @@ import { SituationBody } from "./situation-body";
 import { MessageItem, type MessageActions, type RegenerateMode } from "./message-item";
 import { ReplyPicker } from "./reply-picker";
 import { OpeningReply } from "./reply-segments";
+import { SceneInvite } from "@/components/character/scene-invite";
+import { replyCountLabel, repliesLeft } from "@/lib/charge-quote";
+import { saveCheckoutReading, takeCheckoutReading } from "./checkout-reading";
+import { RoomCharge, useRoomBalance } from "./room-charge";
 import { RoomInfo, useRoomInfoPanel } from "./room-info";
 import { followsReply, roomReadings } from "./room-reading";
 import { applyRoomSyncs } from "./room-sync";
@@ -163,15 +169,16 @@ export function ChatView(props: ChatViewProps) {
   const [room, setRoom] = useState(props.room);
   const [notes, setNotes] = useState(props.notes);
   const [modelId, setModelId] = useState(props.initialModelId);
-  const [points, setPoints] = useState(props.points);
+  const [points, setPoints] = useState(props.wallet.points);
   const [input, setInput] = useState("");
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [variants, setVariants] = useState(props.initialVariants);
   const [extras, setExtras] = useState<Record<string, MessageExtras>>(props.initialExtras);
   const [imageRatings, setImageRatings] = useState(props.imageRatings);
   const [block, setBlock] = useState(props.block);
-  /** 잔액 부족 안내. bonus: 2차 창작(보너스 드립만), paid: 이미지(충전 드립만) */
-  const [pointsDialog, setPointsDialog] = useState<{ kind: "points" | "bonus" | "paid"; message: string } | null>(null);
+  const [paidError, setPaidError] = useState("");
+  const [insufficient, setInsufficient] = useState("");
+  const [showOffer, setShowOffer] = useState(false);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [viewer, setViewer] = useState<{ messageId: string; attachment: MessageAttachment } | null>(null);
   const [imageLoading, setImageLoading] = useState<string[]>([]);
@@ -395,11 +402,12 @@ export function ChatView(props: ChatViewProps) {
     const message = info?.error ?? fallback;
     switch (info?.code) {
       case "INSUFFICIENT_POINTS":
-        return setPointsDialog({ kind: "points", message });
       case "BONUS_ONLY":
-        return setPointsDialog({ kind: "bonus", message });
+        trackEvent("room_insufficient");
+        setInsufficient(message);
+        return;
       case "PAID_ONLY":
-        return setPointsDialog({ kind: "paid", message });
+        return setPaidError(message);
       case "SUSPENDED":
         setBlock({ code: "suspended", message });
         return void toast.error(message, { position: "top-center" });
@@ -411,6 +419,7 @@ export function ChatView(props: ChatViewProps) {
     }
   };
 
+  const replyClock = useRef<{ generation: string; started: number; message?: string; seen?: boolean; finished?: boolean } | null>(null);
   /**
    * 화면을 열 때 이 회원이 어느 방에서도 메시지를 보낸 적이 없었는지 (광고 전환 '첫 대화'용).
    * 켜져 있는 동안 보내는 메시지에 표시를 달아 서버가 처음인지 확인하게 한다(다른 탭에서 먼저 보냈을 수 있다). 서버가 받으면 끈다.
@@ -445,6 +454,7 @@ export function ChatView(props: ChatViewProps) {
       if (part.type === "data-generation") {
         // 서버가 정한 답변 ID·종류 (이어 받을 때는 여기서 처음 안다)
         generationRef.current = part.data;
+        if (replyClock.current?.generation === part.data.id) replyClock.current.message = part.data.messageId;
         setStreamInfo(part.data);
         handledGenerations.current.add(part.data.id);
         lastTrigger.current = part.data.kind;
@@ -494,6 +504,9 @@ export function ChatView(props: ChatViewProps) {
       endRef.current = null;
       resumeTries.current = 0;
       if (isError || message.role !== "assistant") return;
+      if (replyClock.current && replyClock.current.generation === gen?.id && end?.status === "done" && !end.receipt?.refunded) {
+        replyClock.current.finished = true;
+      }
       finishReply(message.id, textOf(message), gen, end);
     },
   });
@@ -723,11 +736,29 @@ export function ChatView(props: ChatViewProps) {
   };
 
   const busy = status === "submitted" || status === "streaming" || resuming || reconnecting || stopping;
+  const { wallet, reload: reloadWallet } = useRoomBalance(room.id, props.wallet, points, busy || readOnly, setPoints);
   const userTurns = messages.filter((m) => m.role === "user").length;
   const selectedModel = props.models.find((m) => m.id === modelId) ?? props.models[0];
   const lastMessage = messages[messages.length - 1];
   const waiting = status === "submitted" || (resuming && status !== "streaming");
   const pendingReply = waiting && (lastMessage?.role === "user" || trigger === "continue");
+
+  // 이 화면에서 새로 보낸 답변만 잰다. 전송 시각과 생성 ID는 메모리에만 둔다.
+  useEffect(() => {
+    const clock = replyClock.current;
+    if (hideContent || !clock || lastMessage?.role !== "assistant" || clock.message !== lastMessage.id) return;
+    if (clock.seen && !clock.finished) return;
+    return whenVisible(contentRef.current?.querySelector("[data-reader-reply]"), () => {
+      if (clock !== replyClock.current) return;
+      const ms = elapsedMs(clock.started);
+      if (!clock.seen) trackEvent("reader_first_text", { ms });
+      clock.seen = true;
+      if (clock.finished) {
+        trackEvent("reader_answer_visible", { ms });
+        replyClock.current = null;
+      }
+    });
+  }, [lastMessage, busy, hideContent]);
 
   const messagesRef = useRef(messages);
   useEffect(() => {
@@ -749,7 +780,10 @@ export function ChatView(props: ChatViewProps) {
     );
     // 묶음은 1초 이상 간격으로 오므로 다음 반영 전에 화면이 다시 그려져 ref도 새 상태가 된다.
     const { state } = result;
-    if (result.changed.messages) setMessages(state.messages);
+    if (result.changed.messages) {
+      setMessages(state.messages);
+      void reloadWallet();
+    }
     if (result.changed.variants) setVariants(state.variants);
     if (result.changed.extras) setExtras(state.extras);
     if (result.messageCount !== null) {
@@ -821,7 +855,7 @@ export function ChatView(props: ChatViewProps) {
   }, [statusWindow, messages, names]);
 
   // ── 예상 차감 ────────────────────────────────────────────────────────
-  const hasMemoryPass = props.passes.some((p) => p.kind === "memory_plus");
+  const hasMemoryPass = wallet.passes.some((p) => p.kind === "memory_plus");
   const cost: CostBreakdown | null = useMemo(() => {
     if (!selectedModel) return null;
     const note = notes.find((n) => n.id === room.userNoteId);
@@ -834,7 +868,7 @@ export function ChatView(props: ChatViewProps) {
       model: selectedModel,
       multiplier: output.multiplier,
       thinking: output.thinking,
-      unlimitedPass: props.passes.some((p) => p.kind === "unlimited"),
+      unlimitedPass: wallet.passes.some((p) => p.kind === "unlimited"),
       noteExtended: Boolean(note?.extended),
       memoryChunks: room.detailedMemory && hasMemoryPass ? room.memoryChunks : 0,
     });
@@ -844,7 +878,10 @@ export function ChatView(props: ChatViewProps) {
       outputTokens: outputTokenLimit(selectedModel.id, output.multiplier),
       lorebookExtra: character.lorebookCount > LOREBOOK_FREE_ENTRIES && room.lorebookLimit > LOREBOOK_FREE_ENTRIES,
     };
-  }, [selectedModel, notes, room, character, settings.outputMultiplier, settings.thinkingEffort, props.passes, hasMemoryPass]);
+  }, [selectedModel, notes, room, character, settings.outputMultiplier, settings.thinkingEffort, wallet.passes, hasMemoryPass]);
+
+  const left = cost && repliesLeft(wallet.spendable, cost.total);
+  const low = left !== null && left <= 2 && wallet.points === points;
 
   // ── 스크롤 · 읽던 위치 복원 ─────────────────────────────────
   // 맨 아래 따라가기는 마지막 답변 아래의 고정 상태창 카드 끝까지 내려가지 않는다(followTop).
@@ -893,7 +930,42 @@ export function ChatView(props: ChatViewProps) {
     setShowLatest(followTop(el) - el.scrollTop > 36);
   }, [followTop]);
 
-  // Activity가 숨겨지거나 경로 캐시에서 퇴출되는 두 경우 모두, 문서가 살아 있는 동안만 복원한다.
+  // 결제창으로 떠날 때만 같은 탭에 한시적으로 보관한다. 서버·URL·분석에는 보내지 않는다.
+  const saveReading = async (slot: string) => {
+    const draft = inputRef.current?.value ?? input;
+    if (!props.readingKey) return !draft && !rejected;
+    try {
+      await saveCheckoutReading(props.readingKey, slot, {
+        draft, rejected, top: scrollRef.current?.scrollTop ?? lastScrollTop.current, following: stickToBottom.current,
+      });
+      return true;
+    } catch { return !draft && !rejected; }
+  };
+  useEffect(() => {
+    if (!props.readingKey || readOnly) return;
+    const field = inputRef.current;
+    const el = scrollRef.current;
+    if (!el || !field) return;
+    // StrictMode의 첫 setup/cleanup 뒤 살아 있는 화면에서만 일회용 사본을 꺼낸다.
+    let active = true;
+    queueMicrotask(async () => {
+      if (!active || !props.readingKey) return;
+      try {
+        const result = await takeCheckoutReading(props.readingKey, sessionStorage);
+        if (!result || !active || field !== inputRef.current) return;
+        trackEvent("room_checkout_return", { outcome: result.outcome, test: result.test });
+        const saved = result.reading;
+        if (saved.draft && !field.value) setInput(saved.draft);
+        if (saved.rejected) setRejected(saved.rejected);
+        stickToBottom.current = saved.following;
+        restoreTop.current = saved.following ? null : saved.top;
+        follow(el);
+      } catch { /* 저장소 미허용 시에도 방은 그대로 연다. */ }
+    });
+    return () => { active = false; };
+  }, [props.readingKey, readOnly, follow]);
+
+  // 일반 경로 전환은 문서가 살아 있는 동안만 복원한다.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const field = inputRef.current;
@@ -968,7 +1040,10 @@ export function ChatView(props: ChatViewProps) {
   /** 새 생성을 시작한다: 화면이 만든 생성 ID를 요청에 실어 중단·이어보기에 쓴다. */
   const beginGeneration = (kind: Trigger, withImage = false, messageId = "") => {
     restoreTop.current = null;
+    setInsufficient("");
+    setShowOffer(false);
     const id = newGenerationId();
+    replyClock.current = kind === "submit" ? { generation: id, started: nowMs() } : null;
     generationRef.current = { id, kind, messageId, withImage };
     handledGenerations.current.add(id);
     endRef.current = null;
@@ -1009,6 +1084,8 @@ export function ChatView(props: ChatViewProps) {
   };
 
   const onModelChange = (id: string) => {
+    setInsufficient("");
+    setShowOffer(false);
     setModelId(id);
     modelRef.current = id;
     void updateRoomSettings(room.id, { modelId: id }).then((result) => {
@@ -1283,7 +1360,6 @@ export function ChatView(props: ChatViewProps) {
   const reportIndex = dialog?.kind === "report" ? messages.findIndex(m => m.id === dialogId) : -1;
   const dialogMessage = dialog?.kind === "image" ? messages.find((m) => m.id === dialogId) : undefined;
   const dialogPhoto = dialogMessage ? parseAssistantText(textOf(dialogMessage), { statusWindow: statusWindowOn }).meta.photo : undefined;
-  const freeModel = props.models.find((m) => m.cost === 0);
   const sceneCost = props.sceneImageCost ?? 0;
 
   return (
@@ -1525,6 +1601,25 @@ export function ChatView(props: ChatViewProps) {
                   </Button>
                 </div>
               )}
+              {!readOnly && !props.own && <SceneInvite characterId={character.id} userId={props.viewerId} />}
+              {!readOnly && !busy && cost && selectedModel && (low || insufficient || showOffer) && (
+                <RoomCharge
+                  key={`${modelId}/${showOffer}`}
+                  roomId={room.id}
+                  own={props.own}
+                  bonusOnly={character.nonCommercial}
+                  model={selectedModel}
+                  models={props.models}
+                  wallet={wallet}
+                  cost={cost}
+                  insufficient={insufficient}
+                  onModel={onModelChange}
+                  onLeave={saveReading}
+                  onRefresh={reloadWallet}
+                  onDismiss={() => { setInsufficient(""); setShowOffer(false); }}
+                  notice={props.paymentNotice}
+                />
+              )}
               <div ref={bottomSlot} hidden={room.statusTop || !statusWindow || busy} />
               {showPicker && (
                 <ReplyPicker
@@ -1580,8 +1675,13 @@ export function ChatView(props: ChatViewProps) {
           modelId={modelId}
           onModelChange={onModelChange}
           recommendedModelId={character.recommendedModel}
-          passes={props.passes}
+          passes={wallet.passes}
           cost={cost}
+          remaining={cost && selectedModel ? replyCountLabel(wallet.spendable, cost.total, selectedModel.cost, wallet.freeUsed) : ""}
+          onCharge={!busy && !props.own && !character.nonCommercial && cost?.total ? () => {
+            setShowOffer(true);
+            jumpToLatest();
+          } : undefined}
           helping={helping}
           onHelper={askHelper}
           bonusOnly={character.nonCommercial}
@@ -1636,34 +1736,16 @@ export function ChatView(props: ChatViewProps) {
       {/* ── 다이얼로그 ── */}
       {estimate && <ListenDialog estimate={estimate} voice={room.voice} onChoose={voice => patchRoom({ voice })}
         onClose={() => setEstimate(null)} onListen={choice => void confirmSpeech(estimate.messageId, choice)} />}
-      <AlertDialog open={pointsDialog !== null} onOpenChange={(o) => !o && setPointsDialog(null)}>
+      <AlertDialog open={!!paidError} onOpenChange={(o) => !o && setPaidError("")}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {pointsDialog?.kind === "bonus"
-                ? `보너스 ${POINT_NAME}이 부족해요`
-                : pointsDialog?.kind === "paid"
-                  ? `충전한 ${POINT_NAME}이 부족해요`
-                  : `${POINT_NAME}이 부족해요`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {pointsDialog?.message}{" "}
-              {/* 이미지(paid)는 서버 안내에 충전 크라운만 쓴다는 설명이 들어 있다. */}
-              {pointsDialog?.kind === "bonus"
-                ? `이 캐릭터는 2차 창작 작품이라 출석·이벤트로 받은 보너스 ${POINT_NAME}${freeModel ? "이나 무료 모델" : ""}로만 이용할 수 있어요.`
-                : pointsDialog?.kind === "points" && (freeModel ? "충전하거나 무료 모델로 바꿔 보세요." : "충전하고 이어서 대화해 보세요.")}
-              {props.bonusPoints !== null && pointsDialog?.kind === "bonus" && ` (보유 보너스 ${props.bonusPoints.toLocaleString()}${POINT_NAME})`}
-            </AlertDialogDescription>
+            <AlertDialogTitle>충전한 {POINT_NAME}이 부족해요</AlertDialogTitle>
+            <AlertDialogDescription>{paidError}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            {/* 무료 모델은 대화 차감에만 도움이 된다 (이미지는 충전 크라운만 쓴다). */}
-            {freeModel && pointsDialog?.kind !== "paid" ? (
-              <AlertDialogCancel onClick={() => onModelChange(freeModel.id)}>무료 모델로 바꾸기</AlertDialogCancel>
-            ) : (
-              <AlertDialogCancel>닫기</AlertDialogCancel>
-            )}
+            <AlertDialogCancel>닫기</AlertDialogCancel>
             <AlertDialogAction asChild>
-              <Link href="/store">{pointsDialog?.kind === "bonus" ? "보너스 받으러 가기" : "충전하러 가기"}</Link>
+              <Link href="/store">상점으로 가기</Link>
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -1727,7 +1809,7 @@ export function ChatView(props: ChatViewProps) {
         models={props.models}
         value={modelId}
         recommendedId={character.recommendedModel}
-        passes={props.passes}
+        passes={wallet.passes}
         onSubmit={(id) => {
           setDialog(null);
           onModelChange(id);
