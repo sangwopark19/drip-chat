@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { AD_BLOCKED_PREFIXES } from "./src/lib/ads/shared";
 
 const nextConfig: NextConfig = {
   // 같은 폴더에서 개발 서버를 따로 띄울 때 빌드 폴더를 분리할 수 있다 (기본 .next).
@@ -44,6 +45,12 @@ const nextConfig: NextConfig = {
           { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
         ],
       },
+      // 광고 스크립트를 넣지 않는 화면(로그인·가입·본인확인·카드 등록 등)은 같은 사이트로 이동할 때도 이전 주소로 출처만 넘긴다.
+      // 이 화면의 주소(토큰·가입 값이 든 쿼리)가 다음 문서의 document.referrer로 남아 광고 픽셀이 읽는 일을 막는다.
+      ...AD_BLOCKED_PREFIXES.filter((prefix) => prefix !== "/api").map((prefix) => ({
+        source: `${prefix}/:path*`,
+        headers: [{ key: "Referrer-Policy", value: "strict-origin" }],
+      })),
       {
         // 관리자 히트맵이 같은 사이트 페이지를 iframe으로 띄울 때만 같은 출처 프레임을 허용한다(lib/analytics/shared.ts HEATMAP_PREVIEW_PARAM).
         source: "/:path*",

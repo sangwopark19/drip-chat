@@ -10,6 +10,7 @@ import {
   isPaidEntry,
   isSamePress,
   isUntrackedPath,
+  LOCATION_CHANGE_EVENT,
   MAX_BATCH,
   sanitizeSearch,
   SESSION_IDLE_MS,
@@ -358,15 +359,19 @@ export function startTracker() {
   window.__dripAnalytics = { track, campaign };
 
   // 앱 라우터 이동은 history.pushState/replaceState로 주소를 바꾼다.
+  const onLocation = () => {
+    startPage();
+    window.dispatchEvent(new Event(LOCATION_CHANGE_EVENT));
+  };
   for (const method of ["pushState", "replaceState"] as const) {
     const original = history[method];
     history[method] = function (this: History, ...args: Parameters<History["pushState"]>) {
       const result = original.apply(this, args);
-      queueMicrotask(startPage);
+      queueMicrotask(onLocation);
       return result;
     };
   }
-  window.addEventListener("popstate", () => queueMicrotask(startPage));
+  window.addEventListener("popstate", () => queueMicrotask(onLocation));
 
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") {

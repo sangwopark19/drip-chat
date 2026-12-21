@@ -14,6 +14,9 @@ export const COOKIE_CONSENT_VERSION = 2;
 /** 같은 탭에서 방문 분석을 켜고 껐을 때 수집기에 알리는 이벤트 이름 */
 export const CONSENT_CHANGE_EVENT = "drip:cookie-consent";
 
+/** 수집기가 주소가 바뀌었을 수 있을 때(앱 라우터 이동·뒤로 가기) window에 알리는 이벤트 이름. 광고 전환 로더(lib/ads/pixels.ts)가 듣는다 */
+export const LOCATION_CHANGE_EVENT = "drip:location";
+
 export type CookieConsentChoice = "essential" | "all";
 
 /** 저장된 동의 값 → 지금 유효한 선택. 옛 버전의 '모두 허용'은 아직 고르지 않은 것으로 본다. */

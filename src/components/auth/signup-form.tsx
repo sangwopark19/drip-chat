@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NICKNAME_MAX, PASSWORD_MAX, PASSWORD_MIN } from "@/components/me/limits";
+import { reportAdConversion } from "@/lib/ads/pixels";
 import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
 import { EMPTY_CONSENTS } from "@/lib/social-auth-shared";
@@ -70,6 +71,7 @@ export function SignupForm({ next }: { next: string }) {
       return;
     }
     trackEvent("sign_up", { method: "email" });
+    reportAdConversion("sign_up");
     toast.success("가입을 환영해요!");
     if (next.startsWith("/api/")) return window.location.assign(next);
     router.replace(next);
