@@ -14,6 +14,8 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     Object.defineProperty(globalThis, key, { value, configurable: true });
   };
   const tabA = new Map<string, string>();
+  const listeners = new Map<string, (event: Event) => void>();
+  let flush: (() => void) | undefined;
   const page = (search: string, tab = tabA) => {
     stub("location", { pathname: "/", search });
     const w = {
@@ -34,9 +36,12 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
   };
   try {
     stub("history", {});
-    stub("document", { referrer: "https://accounts.google.com/?privateIgnored", addEventListener() {} });
+    stub("document", {
+      referrer: "https://accounts.google.com/?privateIgnored", visibilityState: "hidden",
+      addEventListener(type: string, listener: (event: Event) => void) { listeners.set(type, listener); },
+    });
     stub("navigator", { language: "ko" });
-    stub("setTimeout", () => 1);
+    stub("setTimeout", (fn: () => void, delay: number) => { if (delay === 100) flush = fn; return 1; });
     stub("fetch", (_: string, options: { body: string }) => {
       sent.push(JSON.parse(options.body));
       return Promise.resolve();
@@ -110,6 +115,38 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
       window.__dripAnalytics!.track(step);
       assert.equal(sent.at(-1)!.e.at(-1)?.n, step);
     }
+    const oldCampaign = sent.at(-1)!.s;
+    const share = "?utm_medium=creator&utm_source=maker_123456789a&utm_campaign=scene_share&utm_content=cross-abcde12345&ref=w-abcde12345-cross";
+    page(share + "&inviteWork=private&code=private&gclid=private");
+    assert.notEqual(sent.at(-1)?.s, oldCampaign);
+    assert.equal(sent.at(-1)?.m.u.utm_source, "maker_123456789a");
+    page("?next=login");
+    assert.deepEqual(window.__dripAnalytics!.campaign?.(), {
+      utm_source: "maker_123456789a", utm_medium: "creator", utm_campaign: "scene_share",
+      utm_content: "cross-abcde12345", utm_term: "browser_switch", ref: "w-abcde12345-cross",
+    });
+    window.__dripAnalytics!.signedOut!();
+    assert.equal(window.__dripAnalytics!.campaign?.(), undefined);
+    assert.equal(tabA.has(SESSION_KEY), false);
+    assert.equal(saved.has(SESSION_KEY), false);
+    const previous = sent.at(-1)?.s;
+    page("");
+    window.__dripAnalytics!.track("sign_up");
+    assert.notEqual(sent.at(-1)?.s, previous);
+    assert.equal(sent.at(-1)?.m.u.utm_source, undefined);
+    const interact = listeners.get("keydown")!;
+    interact({ isTrusted: true } as Event);
+    assert.equal(flush, undefined);
+    Object.defineProperty(document, "visibilityState", { value: "visible" });
+    interact({ isTrusted: false } as Event);
+    assert.equal(flush, undefined);
+    interact({ isTrusted: true } as Event);
+    interact({ isTrusted: true } as Event);
+    window.__dripAnalytics!.track("guest_first_reply");
+    window.__dripAnalytics!.track("guest_reply_visible", { turn: 1, ms: 400 });
+    const runFlush = () => flush?.();
+    runFlush();
+    assert.deepEqual(sent.at(-1)?.e.map(e => e.n), ["reader_interaction", "guest_first_reply", "guest_reply_visible"]);
     let beacons = 0;
     stub("navigator", { language: "ko", sendBeacon: () => { beacons++; return false; } });
     window.__dripAnalytics!.track("auth_kakao_web");
@@ -121,6 +158,9 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     assert.equal(tabA.has(SESSION_KEY), false);
     assert.equal(saved.has(SESSION_KEY), false);
     assert.equal(window.__dripAnalytics!.campaign?.(), undefined);
+    window.__dripAnalytics!.track("room_checkout_consent");
+    window.__dripAnalytics!.track("guest_join_error");
+    assert.equal(beacons, 1);
   } finally {
     for (const [name, descriptor] of initial) {
       if (descriptor) Object.defineProperty(globalThis, name, descriptor);

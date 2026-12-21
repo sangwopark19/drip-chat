@@ -1,3 +1,4 @@
+import { PUBLIC_ORIGIN } from "@/lib/public-work";
 import type { MetadataRoute } from "next";
 
 /**
@@ -12,6 +13,7 @@ const DISALLOWED_PATHS = ["/tags?", "/api/", "/admin"];
 
 export default function robots(): MetadataRoute.Robots {
   return {
+    sitemap: `${PUBLIC_ORIGIN}/sitemap.xml`,
     rules: { userAgent: "*", allow: "/", disallow: DISALLOWED_PATHS },
   };
 }

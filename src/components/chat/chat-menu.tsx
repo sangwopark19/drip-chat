@@ -24,6 +24,7 @@ import { deleteChatRoom, startChat } from "@/app/(main)/chat/actions";
 import { relativeTime } from "@/lib/format";
 import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
+import { ResumeDialog } from "@/components/chats/resume-dialog";
 import { AlbumPanel } from "./panels/album-panel";
 import { DetailedMemoryPanel } from "./panels/detailed-memory-panel";
 import { MemoryBookPanel } from "./panels/memory-book-panel";
@@ -32,7 +33,7 @@ import { UserNotesPanel } from "./panels/user-notes-panel";
 import type { ChatCharacter, ChatModelInfo, ImageRating, PersonaOption, RoomState, RoomSummary, UserNoteItem } from "./types";
 
 /** 대화방 정보(room-info.tsx)에서 여는 패널·대화창 */
-export type MenuPanel = "rooms" | "persona" | "note" | "memoryBook" | "memory" | "album" | "settings" | "rename" | "reset" | "delete";
+export type MenuPanel = "resume" | "rooms" | "persona" | "note" | "memoryBook" | "memory" | "album" | "settings" | "rename" | "reset" | "delete";
 
 /*
  * 대화방 메뉴의 패널·대화창. 어느 것을 열지는 대화방 화면이 정한다(panel) —
@@ -73,6 +74,10 @@ export function ChatMenu(props: {
 
   return (
     <>
+      {panel === "resume" && !readOnly && (
+        <ResumeDialog roomId={room.id} hint={room.resumeHint} onClose={close}
+          onSave={resumeHint => patchRoom({ resumeHint }, { local: true })} />
+      )}
       <Dialog open={panel === "rooms"} onOpenChange={(o) => !o && close()}>
         <DialogContent>
           <DialogHeader>

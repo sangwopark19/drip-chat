@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { CHARACTER_TAGS_MAX, POINT_NAME, STAR_NAME } from "@/lib/config";
-import { pairingBadges, pairingFromTaxonomy } from "@/lib/pairing";
+import { pairingBadges, pairingFromTaxonomy, PAIRING_OPTIONS, tagsForPairing } from "@/lib/pairing";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -22,7 +22,7 @@ import { hasProblem, type EditorCategory, type EditorModel, type EditorReview, t
 
 /*
  * 6. 기타 설정 및 등록 (투킷 제작 화면 2-6): 드립 온리 → 공개 여부 → 이용 대상 → 카테고리 → 해시태그 → 권장 모델 → 권장 최대 출력량 → 단축어(아른 추가).
- * 투킷에 없는 드립챗 항목(관계 장르·음성·소설 모드·답변 길이·비상업·제작자 코멘트·캐릭터 삭제)은 이 화면에서 뺐다.
+ * 투킷에 없는 드립챗 항목(음성·소설 모드·답변 길이·비상업·제작자 코멘트·캐릭터 삭제)은 이 화면에서 뺐다.
  */
 
 /** 저장된 드립 온리 정보 (해제 가능일). 설정한 적이 없으면 null */
@@ -83,7 +83,10 @@ export function OtherTab({
 
   const visibility = VISIBILITY_OPTIONS.find(option => option.value === draft.visibility)?.label;
   const category = categories.find(option => option.id === draft.categoryId)?.name;
-  const genres = pairingBadges(pairingFromTaxonomy(draft.categoryId, draft.tags)).filter(label => label !== category);
+  const pairing = pairingFromTaxonomy(draft.categoryId, draft.tags);
+  const genres = pairingBadges(pairing).filter(label => label !== category);
+  const hasCategoryPairing = draft.categoryId === "bl" || draft.categoryId === "gl";
+  const mixedGL = (draft.categoryId === "gl" || draft.tags.some(t => t.toLowerCase() === "gl")) && pairing !== "gl";
   const recommended = models.find(model => model.id === draft.recommendedModel);
   const visibilityInvalid = hasProblem(problems, "visibility");
   const categoryInvalid = hasProblem(problems, "category");
@@ -132,7 +135,7 @@ export function OtherTab({
           <dt className="text-muted-foreground">공개 범위</dt>
           <dd>{visibility ?? "선택 전"} · {isAdult ? "19세 이상" : "전체 이용가"}{draft.isExclusive && " · 아른 온리"}</dd>
           <dt className="text-muted-foreground">분류</dt>
-          <dd>{[category ?? "카테고리 선택 전", ...genres].join(" · ")}</dd>
+          <dd>{[category ?? "카테고리 선택 전", ...genres, ...(pairing === "none" ? ["관계 미지정"] : [])].join(" · ")}</dd>
           <dt className="text-muted-foreground">권장 모델</dt>
           <dd>{recommended?.name ?? "선택 전"}</dd>
         </dl>
@@ -225,6 +228,34 @@ export function OtherTab({
             ))}
           </SelectContent>
         </Select>
+      </Field>
+
+      <Field label="관계 장르" description="선택하면 아래 BL·HL·GL 태그만 바뀌어요. 관계를 정하지 않은 작품은 미지정으로 두세요.">
+        <div role="group" aria-label="관계 장르" className="flex flex-wrap gap-2">
+          {PAIRING_OPTIONS.map(option => {
+            const next = tagsForPairing(draft.categoryId, draft.tags, option.value);
+            return (
+              <OptionButton key={option.value} selected={pairing === option.value} disabled={!next}
+                onClick={() => {
+                  if (!next || (option.value === pairing && !mixedGL)) return;
+                  if (next.length > CHARACTER_TAGS_MAX) {
+                    toast.error(`태그를 ${next.length - CHARACTER_TAGS_MAX}개 줄인 뒤 선택해 주세요.`);
+                    return;
+                  }
+                  update({ tags: next });
+                }}>
+                {option.value === "none" ? "미지정" : option.label}
+              </OptionButton>
+            );
+          })}
+        </div>
+        <div aria-live="polite" className="space-y-1 text-xs leading-relaxed text-muted-foreground">
+          <p>{pairing === "none" ? "공개 후 카테고리와 소재 태그로 찾을 수 있어요." :
+            `${pairingBadges(pairing).join("·")} 탭에 분류돼요. ${PAIRING_OPTIONS.find(o => o.value === pairing)?.description}`}</p>
+          {hasCategoryPairing && <p>다른 관계를 고르려면 먼저 위 카테고리를 바꿔 주세요.</p>}
+          {mixedGL && <p className="font-medium text-primary">GL과 BL·HL이 함께 있어요. 지금은 BL·HL 분류가 우선해요. 의도한 장르를 확인해 주세요.</p>}
+          {status === "published" && <p>임시 저장하고 채팅 테스트로 먼저 확인하세요. 수정 등록하면 심사 중에 작품이 숨겨질 수 있어요.</p>}
+        </div>
       </Field>
 
       <div className="flex flex-col gap-8">

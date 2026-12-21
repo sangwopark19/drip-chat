@@ -21,6 +21,14 @@ describe("위 카드·아래 목록 나누기 (splitRooms)", () => {
     assert.deepEqual(rest.map((r) => r.id), ["adult", "deleted", "d"]);
   });
 
+  it("이어보기는 고정한 방만 우선하고, 더 최근의 잠긴 방과 알 수 없는 힌트는 올리지 않는다", () => {
+    const rooms = [room("a"), room("b"), room("c"), { ...room("adult", "adult"), resumeHint: "choose" },
+      { ...room("invalid"), resumeHint: "__proto__" }, { ...room("pinned"), resumeHint: "promise" }];
+    const { resume, rest } = splitRooms(rooms);
+    assert.deepEqual(resume.map(r => r.id), ["pinned", "a", "b"]);
+    assert.deepEqual(rest.map(r => r.id), ["c", "adult", "invalid"]);
+  });
+
   it("열 수 있는 방이 없으면 카드 없이 목록만", () => {
     const { resume, rest } = splitRooms([room("x", "violated"), room("y", "private")]);
     assert.deepEqual(resume, []);

@@ -2,12 +2,13 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { won } from "@/components/store/format";
 import { PaymentResult, PaymentResultSkeleton, ResultRows } from "@/components/store/payment-result";
+import { roomReturnAction } from "@/lib/chat/room-wallet";
 import { redirect } from "next/navigation";
 import { abandonTossOrder } from "@/lib/toss-approval";
 import { getOrder } from "@/lib/queries/wallet";
 import { requireUser } from "@/lib/session";
 
-export const metadata: Metadata = { title: "결제 실패", robots: { index: false } };
+export const metadata: Metadata = { title: "결제 실패", robots: { index: false }, referrer: "no-referrer" };
 
 export default function PaymentFailPage(props: PageProps<"/store/payment/fail">) {
   return (
@@ -46,7 +47,8 @@ async function FailContent({ searchParams }: { searchParams: PageProps<"/store/p
   const code = pick(sp.code).slice(0, 64);
   const message = pick(sp.message).slice(0, 200);
   const orderId = pick(sp.orderId).slice(0, 80);
-  const me = await requireUser("/store");
+  const me = await requireUser(/^ord_[A-Za-z0-9_-]{6,60}$/.test(orderId)
+    ? `/store/payment/fail?${new URLSearchParams({ orderId, ...(Object.hasOwn(KNOWN_CODES, code) ? { code } : {}) })}` : "/store");
 
   let order = orderId ? await getOrder(me.id, orderId) : null;
   // 퍼스트페이 주문은 returnUrl에서 이미 정리했고, 대기 중이면 승인이 진행 중일 수 있어 여기서 바꾸지 않는다.
@@ -55,18 +57,23 @@ async function FailContent({ searchParams }: { searchParams: PageProps<"/store/p
       await abandonTossOrder(me, order.id, [code, message].filter(Boolean).join(": ") || "결제 실패");
       order = await getOrder(me.id, order.id);
     }
-    if (order?.paymentKey) redirect("/store/payment/success?orderId=" + encodeURIComponent(order.id));
   }
 
-  const known = KNOWN_CODES[code];
+  if (orderId && !order) {
+    return <PaymentResult ok={false} title="주문을 찾을 수 없어요" description="결제한 계정과 주문을 확인해 주세요."
+      actions={[{ href: "/store?tab=history&view=orders", label: "결제 내역", primary: true }]} />;
+  }
+  if (order && (order.status === "paid" || order.status === "pending" || (order.provider === "toss_test" && order.paymentKey))) redirect("/store/payment/success?orderId=" + encodeURIComponent(order.id));
+  const known = Object.hasOwn(KNOWN_CODES, code) ? KNOWN_CODES[code] : undefined;
+  const backToRoom = await roomReturnAction(me, order);
   const backTab = order?.kind === "pass" ? "/store?tab=pass" : "/store";
   return (
     <PaymentResult
       ok={false}
       title={known?.title ?? "결제하지 못했어요"}
-      description={known?.description ?? (message || "결제를 완료하지 못했어요. 잠시 후 다시 시도해 주세요.")}
+      description={known?.description ?? (order?.failReason || "결제를 완료하지 못했어요. 결제 내역을 확인해 주세요.")}
       actions={[
-        { href: backTab, label: "다시 결제하기", primary: true },
+        backToRoom ?? { href: backTab, label: "다시 결제하기", primary: true },
         { href: "/store?tab=history&view=orders", label: "결제 내역" },
       ]}
     >

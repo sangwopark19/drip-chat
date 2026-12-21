@@ -192,7 +192,7 @@ export async function POST(req: Request) {
     const command = commandRefOf(sentCommand?.command ?? null);
     await db
       .insert(messages)
-      .values({ id: body.message.id, roomId: room.id, role: "user", content: body.message.text, ...(command ? { meta: { command } } : {}) });
+      .values({ id: body.message.id, roomId: room.id, role: "user", readerSubmit: generation.kind === "submit", content: body.message.text, ...(command ? { meta: { command } } : {}) });
   }
   // 차감 전에 실패하면 방금 저장한 사용자 메시지와 생성 기록을 되돌린다.
   const rollback = async () => {
@@ -372,7 +372,10 @@ export async function POST(req: Request) {
         .where(target);
     } else {
       if (format !== "chat") charge.meta.layouts = appendLayout(undefined, 0, layout);
-      await tx.insert(messages).values({ id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge });
+      await tx.insert(messages).values({
+        id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge,
+        readerSubmit: generation.kind === "submit" && end.status === "done" && !reply.receipt.refunded && Boolean(answer.trim()),
+      });
     }
     // 웹 출력의 상태·내부 태그는 제외한다. 웹 요금과 앱 공개 판정을 분리한다.
     if (process.env.MOBILE_CONFIG && !character.isAdult && classify(projectedText("assistant", text)) === "allow" &&

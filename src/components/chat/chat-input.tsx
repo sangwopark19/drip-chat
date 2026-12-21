@@ -67,6 +67,8 @@ type Props = {
   recommendedModelId: string | null;
   passes: ChatPass[];
   cost: CostBreakdown | null;
+  remaining: string;
+  onCharge?: () => void;
   helping: "suggest" | "impersonate" | null;
   onHelper: (mode: "suggest" | "impersonate") => void;
   bonusOnly: boolean;
@@ -221,7 +223,7 @@ export function ChatInput(props: Props) {
           <ModelPicker models={props.models} value={props.modelId} onChange={props.onModelChange}
             recommendedId={props.recommendedModelId} passes={props.passes} disabled={disabled || busy} />
           {props.cost && !disabled && (
-            <CostButton cost={props.cost} bonusOnly={props.bonusOnly} imageCost={props.image?.on ? props.image.cost : 0} />
+            <CostButton remaining={props.remaining} onCharge={props.onCharge} cost={props.cost} bonusOnly={props.bonusOnly} imageCost={props.image?.on ? props.image.cost : 0} />
           )}
         </div>
         {over && (
@@ -258,8 +260,11 @@ const TOOL_CLASS = "min-h-11 w-full justify-start gap-2 px-2.5 text-sm";
  * 입력창 아래 예상 차감. 출력·생각 추가 차감이 있는 설정이면 답변 뒤에 받을 수 있는 최대까지 더해 '최대'로 보여 준다.
  * 누르면 내역을 펼친다.
  */
-function CostButton({ cost, bonusOnly, imageCost }: { cost: CostBreakdown; bonusOnly: boolean; imageCost: number }) {
+function CostButton({ cost, bonusOnly, imageCost, remaining, onCharge }: {
+  cost: CostBreakdown; bonusOnly: boolean; imageCost: number; remaining: string; onCharge?: () => void;
+}) {
   const costId = useId();
+  const [open, setOpen] = useState(false);
   const rows = [
     { label: cost.coveredByPass ? "기본 (무제한 이용권 적용)" : "기본", value: costLabel(cost.base), show: true },
     { label: "유저노트 확장", value: costLabel(cost.note), show: cost.note > 0 },
@@ -271,7 +276,7 @@ function CostButton({ cost, bonusOnly, imageCost }: { cost: CostBreakdown; bonus
   const atMost = cost.extraMax > 0;
   const total = cost.total + imageCost + cost.extraMax;
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -280,10 +285,14 @@ function CostButton({ cost, bonusOnly, imageCost }: { cost: CostBreakdown; bonus
           aria-labelledby={`${costId}-value ${costId}`}
           className="flex min-h-8 shrink-0 items-center gap-1 rounded-md font-semibold text-primary tabular-nums hover:bg-muted aria-expanded:bg-muted"
         >
-          <span id={`${costId}-value`}>{atMost && total > 0 ? "최대" : "예상"} {costLabel(total)}</span><CircleHelp className="size-3.5" />
+          <span id={`${costId}-value`} className="flex flex-col items-end text-xs leading-tight sm:flex-row sm:items-center sm:gap-2 sm:text-[13px]">
+            <span>{remaining}</span>
+            <span className="font-medium text-muted-foreground">{atMost && total > 0 ? "최대" : "예상"} {costLabel(total)}</span>
+          </span><CircleHelp className="size-3.5" />
         </button>
       </PopoverTrigger>
       <PopoverContent side="top" align="end" className="max-h-[min(65dvh,var(--radix-popover-content-available-height))] w-72 gap-2 overflow-y-auto text-[13px]">
+        <p>{remaining} · 현재 모델과 노트·기억 설정 기준이에요. 추가 차감에 따라 달라져요.</p>
         <p className="font-semibold">메시지 1회 {atMost ? "최대 " : ""}예상 차감</p>
         {rows.map((r) => (
           <p key={r.label} className="flex justify-between gap-4">
@@ -311,6 +320,7 @@ function CostButton({ cost, bonusOnly, imageCost }: { cost: CostBreakdown; bonus
         {bonusOnly && <p className="text-muted-foreground">이 캐릭터는 보너스 {POINT_NAME}으로만 차감돼요.</p>}
         {imageCost > 0 && <p className="text-muted-foreground">장면 이미지는 충전한 {POINT_NAME}에서만 차감돼요.</p>}
         <p className="text-muted-foreground">추천·대신 쓰기는 {POINT_NAME}이 차감되지 않아요.</p>
+        {onCharge && <Button type="button" variant="secondary" onClick={() => { setOpen(false); onCharge(); }}>이 방에서 충전과 혜택 보기</Button>}
       </PopoverContent>
     </Popover>
   );

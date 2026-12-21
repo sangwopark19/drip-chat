@@ -1,0 +1,285 @@
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { registerHooks } from "node:module";
+import { after, before, test } from "node:test";
+import { pathToFileURL } from "node:url";
+import { eq } from "drizzle-orm";
+import { migrate } from "drizzle-orm/pglite/migrator";
+import {
+  armCheckoutReading, READING_TTL, saveCheckoutReading, takeCheckoutReading,
+} from "@/components/chat/checkout-reading";
+import { POST as returnFromCard } from "@/app/api/payments/firstpay/return/route";
+import { GIFT_CODE } from "@/components/events/gift-offer";
+import { db, getDb, closeDb } from "@/db";
+import {
+  aiModels, characters, chatRooms, checkIns, couponRedemptions, coupons, orders, siteEvents, user, userBlocks, userPasses,
+} from "@/db/schema";
+import { chargeQuote, repliesLeft, replyCountLabel } from "@/lib/charge-quote";
+import { CHARGE_PRODUCTS, FREE_DAILY_LIMIT } from "@/lib/config";
+import { publicChargeGift } from "@/lib/coupon-gifts";
+import { eventToJson } from "@/lib/event-schema";
+import { EVENTS } from "@/lib/events";
+import { completeFirstPayReturn, createOrder, fulfillOrder, paymentProviderFor } from "@/lib/payments";
+import { getBalance, grantPoints, kstDay } from "@/lib/points";
+import type { CurrentUser } from "@/lib/session";
+import type { CheckoutRequest } from "./room-wallet";
+
+let wallet: typeof import("./room-wallet");
+const modelId = "standard-test";
+const item = CHARGE_PRODUCTS[0];
+
+before(async () => {
+  delete process.env.DATABASE_URL;
+  delete process.env.RESEND_API_KEY;
+  Object.assign(process.env, {
+    PGLITE_DIR: "memory://", BETTER_AUTH_URL: "http://localhost:3000", BETTER_AUTH_SECRET: randomUUID(), FIRSTPAY_ENV: "develop",
+    FIRSTPAY_MX_ID: "room-test", FIRSTPAY_PASS_KEY: randomUUID(),
+  });
+  // 실제 DB와 권한 코드를 쓰되 요청 컨텍스트가 필요한 Next 모듈만 분리한다.
+  const hooks = registerHooks({
+    resolve(id, context, next) {
+      if (id === "next/navigation" || id === "next/server") {
+        return { shortCircuit: true, url: pathToFileURL(__filename).href };
+      }
+      return next(id, context);
+    },
+  });
+  try { wallet = await import("./room-wallet"); } finally { hooks.deregister(); }
+  await migrate(getDb() as Parameters<typeof migrate>[0], { migrationsFolder: "./drizzle" });
+  await db.insert(aiModels).values({ id: modelId, name: "일반 모델", cost: 60 });
+});
+after(closeDb);
+
+async function fixture() {
+  const viewer = (id: string) => ({ id, name: "회원", email: id + "@example.invalid", emailVerified: true,
+    role: "user", clubTier: "knight", suspendedUntil: null, adultContentVisible: true } as CurrentUser);
+  const me = viewer(randomUUID());
+  const maker = viewer(randomUUID());
+  await db.insert(user).values([me, maker].map(({ id, name, email }) => ({ id, name, email })));
+  const [work] = await db.insert(characters).values({
+    creatorId: maker.id, name: "연습 작품", status: "published", visibility: "public", reviewStatus: "approved",
+  }).returning();
+  const [saved] = await db.insert(chatRooms).values({ userId: me.id, characterId: work.id }).returning();
+  const room = await wallet.checkoutRoom(me, saved.id);
+  assert.ok(room);
+  const { info } = await wallet.roomOffer(me, room);
+  const request: CheckoutRequest = { roomId: room.id, modelId, fixed: 60, spendable: 0,
+    revision: info.revision, attempt: randomUUID(), agreed: true };
+  return { me, maker, room, work, request };
+}
+
+test("기본 답변은 현재 잔액에 실제 지급액을 더해 내린다. 쿠폰·상품·스텝업은 중복하지 않는다", () => {
+  const gift = { maxBonus: 50_000, title: "선물", bonusDays: 30, endsAt: null };
+  const regular = chargeQuote(item, null, 0);
+  const doubled = chargeQuote(item, gift, 10);
+  assert.deepEqual([0, 20].map(n => repliesLeft(n + regular.total, 60)), [16, 17]);
+  assert.deepEqual([0, 20].map(n => repliesLeft(n + doubled.total, 60)), [33, 33]);
+  assert.deepEqual(chargeQuote(CHARGE_PRODUCTS[1], null, 25), { present: 0, step: 1000, bonus: 1250, total: 6250 });
+  assert.deepEqual(chargeQuote(CHARGE_PRODUCTS[1], { ...gift, maxBonus: 900 }, 25), { present: 900, step: 0, bonus: 900, total: 5900 });
+  assert.deepEqual([0, 59, 60, 120, 179, 180].map(n => repliesLeft(n, 60)), [0, 0, 1, 2, 2, 3]);
+  assert.equal(repliesLeft(100, 0), null);
+  assert.equal(replyCountLabel(0, 0, 60, 0), "이용권 적용");
+  assert.equal(replyCountLabel(0, 0, 0, FREE_DAILY_LIMIT + 1), "오늘 무료 0회");
+});
+
+test("일반 공개 행사·남은 수량·계정당 등록·유효기간과 인증 상태가 동시에 맞아야 쿠폰을 노출한다", async () => {
+  const { me, room } = await fixture();
+  const when = new Date("2026-12-21T15:00:00+09:00");
+  const coupon = { code: GIFT_CODE, kind: "charge_double", title: "공개 행사", reward: 0, maxBonus: 50_000, maxRedemptions: 1 };
+  await db.insert(coupons).values({ ...coupon, code: "PRIVATE_FIXTURE" });
+  assert.equal(await publicChargeGift(when), null);
+  await db.insert(coupons).values(coupon);
+  assert.equal((await publicChargeGift(when, me.id))?.code, GIFT_CODE);
+  assert.equal(await publicChargeGift(new Date("2027-01-04T00:00:00+09:00")), null);
+  const event = EVENTS.find(e => e.slug === "christmas-gift")!;
+  await db.insert(siteEvents).values({ slug: event.slug, data: eventToJson(event), hidden: true });
+  assert.equal(await publicChargeGift(when, me.id), null);
+  await db.delete(siteEvents);
+  process.env.RESEND_API_KEY = "verification-required";
+  try {
+    const unverified = await wallet.roomOffer({ ...me, emailVerified: false }, room, when);
+    assert.ok(unverified.info.needsVerify);
+    assert.equal(unverified.info.eligible, null);
+    assert.equal((await wallet.roomOffer(me, room, when)).info.eligible?.bonusDays, 30);
+  } finally { delete process.env.RESEND_API_KEY; }
+  await db.insert(couponRedemptions).values({ userId: me.id, code: GIFT_CODE, createdAt: when });
+  assert.equal(await publicChargeGift(when, me.id), null);
+  await db.update(coupons).set({ redeemedCount: 1 });
+  assert.equal(await publicChargeGift(when), null);
+  assert.ok((await wallet.roomOffer(me, room, when)).info.gift);
+  await db.update(couponRedemptions).set({ usedAt: when });
+  assert.equal((await wallet.roomOffer(me, room, when)).info.gift, null);
+});
+
+test("방 전용 잔액은 만료·다른 작품용 크레딧·보너스 전용 여부를 적용하고 출석 상태와 이용권을 다시 읽는다", async () => {
+  const { me, room, request } = await fixture();
+  const id = me.id;
+  await grantPoints(id, 90, "charge");
+  await grantPoints(id, 20, "signup");
+  await grantPoints(id, 50, "event", "", { expiresAt: new Date(Date.now() - 10_000) });
+  await grantPoints(id, 5000, "event", "", { kind: "dev", eventSource: "event_reward:sample:choice" });
+  assert.equal((await wallet.roomBalance(id, room.characterId, true)).spendable, 20);
+  assert.equal((await wallet.roomBalance(id, room.characterId, false)).spendable, 110);
+  await db.insert(checkIns).values({ userId: id, day: kstDay(), reward: 20 });
+  assert.equal((await wallet.roomOffer(me, room)).info.checked, true);
+  await assert.rejects(wallet.validateRoomOrder(me, request, "charge", item.id), /잔액/);
+  const expiresAt = new Date(Date.now() + 60_000);
+  await db.insert(userPasses).values({ userId: id, productId: "pass", kind: "unlimited", expiresAt });
+  await assert.rejects(wallet.validateRoomOrder(me, { ...request, spendable: 110 }, "charge", item.id), /잔액/);
+  assert.equal((await wallet.roomBalance(id, room.characterId, false, expiresAt)).passes.length, 0);
+});
+
+test("다른 계정·비상업·차단·성인·제재·검수·방 삭제에서는 주문이나 복귀 정보를 노출하지 않는다", async () => {
+  const { me, maker, room, work, request } = await fixture();
+  assert.equal(await wallet.checkoutRoom(me, "//outside.invalid"), null);
+  assert.equal(await wallet.checkoutRoom(maker, room.id), null);
+  assert.equal(wallet.checkoutSchema.safeParse({ ...request, agreed: false }).success, false);
+  await assert.rejects(wallet.validateRoomOrder(maker, request, "charge", item.id));
+  await assert.rejects(wallet.validateRoomOrder(me, request, "pass", "pass"));
+  const approved = await wallet.validateRoomOrder(me, request, "charge", item.id);
+  const pending = await createOrder(me, "charge", item.id, "firstpay", false, approved);
+  const order = { ...pending, status: "paid" };
+  assert.equal(await wallet.roomReturnAction(me, pending), null);
+  assert.equal(await wallet.roomReturnAction(maker, order), null);
+  assert.equal(await wallet.roomReturnAction(me, { ...order, provider: "apple" }), null);
+  assert.equal(await wallet.roomReturnAction({ ...me, suspendedUntil: new Date(Date.now() + 10000) }, order), null);
+  await db.insert(userBlocks).values({ blockerId: maker.id, blockedId: me.id });
+  assert.equal(await wallet.roomReturnAction(me, order), null);
+  await db.delete(userBlocks);
+  for (const patch of [{ visibility: "private" }, { reviewStatus: "pending" }, { isAdult: true }, { moderation: "violated" }]) {
+    await db.update(characters).set({ visibility: "public", reviewStatus: "approved", isAdult: false, moderation: "normal", ...patch }).where(eq(characters.id, work.id));
+    assert.equal(await wallet.roomReturnAction(me, order), null);
+  }
+  await db.update(characters).set({ moderation: "normal", nonCommercial: true }).where(eq(characters.id, work.id));
+  const limited = await wallet.checkoutRoom(me, room.id);
+  assert.ok(limited);
+  assert.deepEqual((await wallet.roomOffer(me, limited)).info.products, []);
+  await assert.rejects(wallet.validateRoomOrder(me, request, "charge", item.id), /충전/);
+  await db.delete(chatRooms).where(eq(chatRooms.id, room.id));
+  assert.equal(await wallet.roomReturnAction(me, order), null);
+  const [stored] = await db.select().from(orders).where(eq(orders.id, order.id));
+  assert.equal(stored.roomId, null);
+});
+
+test("같은 확인을 두 번 받아도 주문과 지급은 한 번이며 일반 상점 주문은 방과 연결하지 않는다", async () => {
+  const { me, room, request } = await fixture();
+  const draft = await wallet.validateRoomOrder(me, request, "charge", item.id);
+  const order = await createOrder(me, "charge", item.id, "firstpay", false, draft);
+  await assert.rejects(createOrder(me, "charge", item.id, "firstpay", false, draft), /이미 접수/);
+  const paid = await fulfillOrder(order.id, { method: "격리 검증" });
+  assert.ok(paid);
+  assert.equal(await fulfillOrder(order.id, {}), null);
+  assert.equal(await getBalance(me.id), item.amount);
+  const action = await wallet.roomReturnAction(me, paid);
+  assert.equal(action?.href, `/chat/${room.id}`);
+  assert.equal(action?.checkout.outcome, "success");
+  assert.equal(action?.checkout.test, true);
+  assert.ok(!JSON.stringify(action).includes(order.id));
+  const ordinary = await createOrder(me, "charge", item.id, "firstpay");
+  assert.equal(ordinary.roomId, null);
+  assert.equal(await wallet.roomReturnAction(me, { ...ordinary, status: "paid" }), null);
+});
+
+test("결제창 취소와 거절 뒤에는 지급 없이 해당 방으로만 돌려보낸다", async () => {
+  for (const code of ["9000", "9001"]) {
+    const { me, room, request } = await fixture();
+    const draft = await wallet.validateRoomOrder(me, request, "charge", item.id);
+    const order = await createOrder(me, "charge", item.id, "firstpay", false, draft);
+    const result = await completeFirstPayReturn({
+      mxIssueNo: order.id, code, mxId: "", amount: "", fdTid: "", approvalUrl: "", message: "",
+    });
+    assert.equal(result.ok, false);
+    assert.equal(await getBalance(me.id), 0);
+    const [failed] = await db.select().from(orders).where(eq(orders.id, order.id));
+    const back = await wallet.roomReturnAction(me, failed);
+    assert.equal(back?.href, `/chat/${room.id}`);
+    assert.equal(back?.checkout.outcome, code === "9000" ? "cancel" : "fail");
+  }
+});
+
+test("초안·위치는 탭 내 암호문으로만 남고 소유 계정·방·주문 일치 시 한 번만 복원된다", async () => {
+  const { me, maker, room, request } = await fixture();
+  const draft = await wallet.validateRoomOrder(me, request, "charge", item.id);
+  const pending = await createOrder(me, "charge", item.id, "firstpay", false, draft);
+  const result = (await wallet.roomReturnAction(me, { ...pending, status: "failed" }))!.checkout;
+  const secret = wallet.readingKey(me.id, room.id)!;
+  const storage = new Map<string, string>();
+  const store = {
+    getItem: (k: string) => storage.get(k) ?? null,
+    setItem: (k: string, v: string) => { storage.set(k, v); },
+    removeItem: (k: string) => { storage.delete(k); },
+  };
+  const reading = { draft: "직접 쓰던 초안", top: 370, following: false, rejected: "전송하지 못한 글" };
+  const save = () => saveCheckoutReading(secret, result.slot, reading, store, 100);
+  await save();
+  const data = [...storage.values()].join("");
+  for (const text of [reading.draft, reading.rejected, me.id, room.id, pending.id, secret]) assert.ok(!data.includes(text));
+  assert.equal(await takeCheckoutReading(secret, store, 200), null);
+  armCheckoutReading({ ...result, slot: "other-order" }, store, 200);
+  assert.equal(await takeCheckoutReading(secret, store, 200), null);
+  armCheckoutReading(result, store, 200);
+  const restored = await takeCheckoutReading(secret, store, 300);
+  assert.deepEqual(restored?.reading, { ...reading, expires: READING_TTL + 100 });
+  assert.equal(await takeCheckoutReading(secret, store, 300), null);
+  for (const key of [wallet.readingKey(maker.id, room.id)!, wallet.readingKey(me.id, randomUUID())!]) {
+    await save();
+    armCheckoutReading(result, store, 200);
+    assert.equal(await takeCheckoutReading(key, store, 300), null);
+  }
+  await save();
+  armCheckoutReading(result, store, 200);
+  assert.equal(await takeCheckoutReading(secret, store, READING_TTL + 100), null);
+  assert.equal(storage.size, 0);
+});
+
+test("토스 심사 계정은 기존 상점에서만 테스트하고 대화 본문에서 SDK를 열거나 KPN으로 전환하지 않는다", async () => {
+  const { me, room, request } = await fixture();
+  const vercel = process.env.VERCEL;
+  delete process.env.VERCEL;
+  Object.assign(process.env, {
+    TOSS_LOCAL_REVIEW_HASH: createHash("sha256").update(me.id + ":" + me.email).digest("hex"),
+    TOSS_TEST_CLIENT_KEY: "test_ck_fixture", TOSS_TEST_SECRET_KEY: "test_sk_fixture",
+  });
+  try {
+    assert.equal(paymentProviderFor(me), "toss");
+    const { info } = await wallet.roomOffer(me, room);
+    assert.equal(info.reviewStore, true);
+    assert.equal(info.provider, "none");
+    assert.deepEqual(info.products, []);
+    assert.equal(info.checked, false);
+    await assert.rejects(wallet.validateRoomOrder(me, request, "charge", item.id));
+  } finally {
+    if (vercel !== undefined) process.env.VERCEL = vercel;
+    delete process.env.TOSS_LOCAL_REVIEW_HASH;
+    delete process.env.TOSS_TEST_CLIENT_KEY;
+    delete process.env.TOSS_TEST_SECRET_KEY;
+  }
+});
+
+test("카드사 실패 폼의 원문과 임의 복귀 주소를 결과 URL에 복사하지 않는다", async () => {
+  const { me, room, request } = await fixture();
+  const draft = await wallet.validateRoomOrder(me, request, "charge", item.id);
+  const pending = await createOrder(me, "charge", item.id, "firstpay", false, draft);
+  const res = await returnFromCard(new Request("https://example.invalid/api/payments/firstpay/return", {
+    method: "POST",
+    body: new URLSearchParams({
+      code: "9000", message: "개인정보 예시", mxIssueNo: pending.id, returnTo: "https://outside.invalid",
+      roomId: room.id, approvalUrl: "https://outside.invalid",
+    }),
+  }));
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get("location"), `https://example.invalid/store/payment/fail?orderId=${pending.id}&code=9000`);
+});
+
+test("동의 후 쿠폰이 등록되거나 해제되면 이전 예상액으로 주문을 만들지 않는다", async () => {
+  const { me, room, request } = await fixture();
+  await db.insert(coupons).values({ code: "GIFT_TEST", kind: "charge_double", title: "추가", reward: 0, maxBonus: 50_000 });
+  await db.insert(couponRedemptions).values({ userId: me.id, code: "GIFT_TEST" });
+  await assert.rejects(wallet.validateRoomOrder(me, request, "charge", item.id));
+  const { info } = await wallet.roomOffer(me, room);
+  assert.ok(info.gift);
+  assert.ok(!JSON.stringify(info).includes("GIFT_TEST"));
+  const draft = await wallet.validateRoomOrder(me, { ...request, revision: info.revision }, "charge", item.id);
+  await db.update(coupons).set({ active: false }).where(eq(coupons.code, "GIFT_TEST"));
+  await assert.rejects(createOrder(me, "charge", item.id, "firstpay", false, draft), /조건/);
+});

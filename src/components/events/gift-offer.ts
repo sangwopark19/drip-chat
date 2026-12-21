@@ -2,7 +2,7 @@ import { withNext } from "@/components/auth/safe-next";
 import { couponAuthHref, couponHref } from "@/components/store/coupon-link";
 import { eventPhase, visibleActions, type EventAction, type SiteEvent } from "@/lib/events";
 
-const GIFT_CODE = "AREUNXMAS";
+export const GIFT_CODE = "AREUNXMAS";
 
 /** 관리자 저장본의 버튼·기간을 따른다. 다른 행사나 교체·마감한 쿠폰에는 전용 안내를 붙이지 않는다. */
 export function christmasCoupon(event: SiteEvent, now: Date) {

@@ -10,6 +10,7 @@ import { POINT_NAME, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { liveEvents } from "@/lib/event-catalog";
 import { findEvent } from "@/lib/events";
 import { mailEnabled } from "@/lib/mail";
+import { listChatModels } from "@/lib/queries/chats";
 import { getSetting } from "@/lib/settings";
 import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
 import { authCharacter } from "./auth-character";
@@ -31,7 +32,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
   if (await getPendingWithdrawal()) redirect("/withdrawal");
   if (await getCurrentUser()) {
     // 외부 브라우저가 이미 로그인 상태여도 방을 임의로 생성하지 않고 원래 장면을 선택해 둔다.
-    const resumed = typeof params.scene === "string" ? await authCharacter(destinationPath, params.scene) : null;
+    const resumed = typeof params.scene === "string" ? await authCharacter(destinationPath, params.scene, params.start, params.inviteWork) : null;
     redirect(resumed?.resumedDetailPath ?? destinationPath);
   }
   let error = Array.isArray(params.error) ? params.error[0] : params.error;
@@ -40,10 +41,11 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
     const pending = await auth.api.getPendingSocialSignup({ headers: await headers(), query: { signup } });
     if (pending) {
       const destination = safeNext(pending.next);
+      const character = await authCharacter(destination);
       return (
-        <AuthShell character={await authCharacter(destination)}>
+        <AuthShell character={character}>
           <SocialSignupForm key={signup} signup={signup} {...pending} next={destination}>
-            <AuthIntro mode="consent" next={destination} />
+            <AuthIntro mode="consent" next={destination} recommended={character?.recommended} />
           </SocialSignupForm>
         </AuthShell>
       );
@@ -53,7 +55,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
   const authOrigin = process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : undefined;
   const ua = authProviders.google || authProviders.kakao ? (await headers()).get("user-agent") : null;
   const browser = authBrowser(ua, error ? undefined : params.open, authProviders);
-  const character = await authCharacter(destinationPath, params.scene);
+  const character = await authCharacter(destinationPath, params.scene, params.start, params.inviteWork);
   const next = character?.resumedChatPath ?? destinationPath;
   const resume = guestResumeId(next);
   const guest = resume ? await guestByOwner((await cookies()).get(GUEST_COOKIE)?.value) : null;
@@ -64,7 +66,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
     <AuthShell character={character}>
       <div className="flex flex-col gap-4">
         <AuthSwitch mode={mode} signupHref={signupHref} loginHref={loginHref} />
-        <AuthIntro mode={mode} next={next} />
+        <AuthIntro mode={mode} next={next} recommended={character?.recommended} />
         {resume && <div data-track-mask className="rounded-xl bg-muted/60 px-4 py-3 text-sm leading-relaxed">
           <p>가입하거나 로그인하면 채성현과 나눈 대화가 이 계정에 저장돼요.</p>
           {code && <p className="mt-1 text-xs text-muted-foreground">
@@ -81,6 +83,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
           showBrowserGuide={error?.toUpperCase() === "DISALLOWED_USERAGENT"}
           workId={character?.publicWorkId}
           scene={character?.publicScene}
+          selection={character?.selection}
           callbackError={error ? authErrorMessage({ code: error }) : undefined}
         >
           {mode === "login" ? <LoginForm next={next} /> : <SignupForm next={next} />}
@@ -96,12 +99,14 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
   );
 }
 
-async function AuthIntro({ mode, next }: { mode: "login" | "signup" | "consent"; next: string }) {
+async function AuthIntro({ mode, next, recommended }: { mode: "login" | "signup" | "consent"; next: string; recommended?: string | null }) {
   const coupon = couponTarget(next);
-  const [bonus, events] = await Promise.all([
+  const [bonus, events, models] = await Promise.all([
     mode !== "login" && getSetting("signupBonusEnabled"),
     coupon === "AREUNXMAS" ? liveEvents() : null,
+    mode !== "login" && recommended !== undefined ? listChatModels() : [],
   ]);
+  const model = models.find(m => m.id === recommended) ?? models.find(m => m.isDefault) ?? models[0];
   const now = new Date();
   const gift = events && findEvent("christmas-gift", now, events);
   const active = gift && christmasCoupon(gift, now);
@@ -114,6 +119,9 @@ async function AuthIntro({ mode, next }: { mode: "login" | "signup" | "consent";
       {bonus && (
         <p className="text-sm">
           신규 가입 시 <strong className="text-primary">{SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</strong>을 바로 드려요. <span className="text-xs text-muted-foreground">({SIGNUP_BONUS_DAYS}일간 사용)</span>
+          {model?.cost ? <span className="mt-1 block text-xs text-muted-foreground">
+            {model.name} 기본 약 {Math.floor(SIGNUP_BONUS / model.cost)}회 · 설정에 따라 추가 차감될 수 있어요.
+          </span> : null}
         </p>
       )}
       {coupon && (

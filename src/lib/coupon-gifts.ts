@@ -1,5 +1,9 @@
 import "server-only";
 import { and, eq, gt, isNull, lte, or, sql } from "drizzle-orm";
+import { christmasCoupon, GIFT_CODE } from "@/components/events/gift-offer";
+import { chargeGiftAmount } from "@/lib/charge-quote";
+import { liveEvents } from "@/lib/event-catalog";
+import { findEvent } from "@/lib/events";
 import { db } from "@/db";
 import { couponRedemptions, coupons } from "@/db/schema";
 import type { Executor } from "@/lib/points";
@@ -49,9 +53,29 @@ export async function pendingChargeGift(userId: string, now = new Date(), execut
   return row ? { ...row, bonusDays: row.bonusDays ?? CHARGE_GIFT_DEFAULT_DAYS } : null;
 }
 
-/** 기본 크라운에 붙는 선물. 상한이 없으면 기본 크라운만큼 */
-export function chargeGiftAmount(gift: Pick<ChargeGift, "maxBonus">, baseAmount: number) {
-  return Math.max(0, Math.min(baseAmount, gift.maxBonus ?? baseAmount));
+export { chargeGiftAmount };
+
+/** 공개 행사의 버튼과 DB가 동시에 열려 있는 쿠폰만 소개한다. 다른 비공개 코드는 열거하지 않는다. */
+export async function publicChargeGift(now = new Date(), userId?: string): Promise<ChargeGift | null> {
+  const event = findEvent("christmas-gift", now, await liveEvents());
+  const action = event && christmasCoupon(event, now);
+  if (!event || !action) return null;
+  const [row] = await db
+    .select({ code: coupons.code, title: coupons.title, maxBonus: coupons.maxBonus, bonusDays: coupons.bonusExpiresDays, endsAt: coupons.endsAt })
+    .from(coupons)
+    .where(and(
+      eq(coupons.code, GIFT_CODE),
+      validAt(now),
+      or(isNull(coupons.maxBonus), gt(coupons.maxBonus, 0)),
+      or(isNull(coupons.maxRedemptions), sql`${coupons.redeemedCount} < ${coupons.maxRedemptions}`),
+      userId ? sql`not exists (select 1 from ${couponRedemptions}
+        where ${couponRedemptions.userId} = ${userId} and ${couponRedemptions.code} = ${coupons.code})` : undefined,
+    ));
+  if (!row) return null;
+  // 행사·버튼은 종료 시각까지, 쿠폰은 그 시각 바로 전까지 유효하다.
+  const endsAt = new Date(Math.min(event.endsAt.getTime() + 1, (action.until ?? event.endsAt).getTime() + 1,
+    row.endsAt?.getTime() ?? Infinity));
+  return { ...row, endsAt, bonusDays: row.bonusDays ?? CHARGE_GIFT_DEFAULT_DAYS };
 }
 
 /**

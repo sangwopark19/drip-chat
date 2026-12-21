@@ -14,10 +14,10 @@ function resultUrl(req: Request, result: FirstPayResult) {
   // 다른 요청이 승인 중이면 실패로 보내지 않고 결과 화면에서 확인 중으로 보여 준다.
   const success = result.ok || result.code === "PROCESSING";
   const url = new URL(success ? "/store/payment/success" : "/store/payment/fail", req.url);
-  if (result.orderId) url.searchParams.set("orderId", result.orderId);
+  if (result.orderId && /^ord_[A-Za-z0-9_-]{6,60}$/.test(result.orderId)) url.searchParams.set("orderId", result.orderId);
   if (!success) {
-    url.searchParams.set("code", result.code.slice(0, 64));
-    url.searchParams.set("message", result.message.slice(0, 200));
+    // 인증 결과 원문은 URL·리퍼러로 옮기지 않는다. 주문자가 로그인한 결과 화면에서만 확인한다.
+    url.searchParams.set("code", /^[A-Z0-9_]{1,64}$/.test(result.code) ? result.code : "AUTH_FAILED");
   }
   return url;
 }
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   try {
     result = await completeFirstPayReturn(input);
   } catch (err) {
-    console.error("[firstpay:return]", err);
+    console.error("[firstpay:return]", err instanceof Error ? err.name : "unknown");
     result = {
       ok: false,
       orderId: input.mxIssueNo || null,

@@ -477,9 +477,10 @@ function MessageItemInner(props: Props) {
     </button>
   );
 
+  const visibleReply = isLast && !editing && !!parsed.body.trim() ? "" : undefined;
   if (isDocument) {
     return (
-      <div className="group flex min-w-0 flex-col gap-2">
+      <div data-reader-reply={visibleReply} className="group flex min-w-0 flex-col gap-2">
         {editing ? editor : parsed.body
           ? <CommandDocument layout={layout} text={parsed.body} images={props.bodyImages} className={props.textSizeClass} />
           : typing}
@@ -498,7 +499,7 @@ function MessageItemInner(props: Props) {
 
   if (props.storyMode) {
     return (
-      <div className="group flex flex-col gap-2">
+      <div data-reader-reply={visibleReply} className="group flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <FaceImg src={props.avatarUrl} face={props.avatarFace} name={props.characterName} className="size-6" />
           <span className="text-sm font-semibold">{props.characterName}</span>
@@ -518,7 +519,7 @@ function MessageItemInner(props: Props) {
 
   if (segments) {
     return (
-      <div className="group flex flex-col gap-1.5">
+      <div data-reader-reply={visibleReply} className="group flex flex-col gap-1.5">
         {metaChip && <div className="flex flex-wrap items-center gap-2">{metaChip}</div>}
         <ReplySegments
           segments={segments}
@@ -535,7 +536,7 @@ function MessageItemInner(props: Props) {
   }
 
   return (
-    <div className="group flex gap-3">
+    <div data-reader-reply={visibleReply} className="group flex gap-3">
       <Face url={faceUrl} face={faceFrame} name={props.characterName} caption={faceCaption} className="mt-0.5 size-9" />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2">

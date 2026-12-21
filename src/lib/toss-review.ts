@@ -7,10 +7,14 @@ const REVIEWER = "d7633cd893f6a8771efa525032eff1e4709fd696e4ccb48a437ed95050a12a
 export const TOSS_CHARGE_LIMIT = 50_000; // 한국 시간 하루 충전 합계는 이 값 미만
 export type Buyer = { id: string; email: string; role: string };
 
+export function tossReviewHash() {
+  const local = process.env.NODE_ENV !== "production" && !process.env.VERCEL && process.env.TOSS_LOCAL_REVIEW_HASH;
+  return local || REVIEWER;
+}
+
 export function isTossReviewer(buyer: Buyer | null) {
   if (!buyer) return false;
-  const local = process.env.NODE_ENV !== "production" && !process.env.VERCEL && process.env.TOSS_LOCAL_REVIEW_HASH;
-  return createHash("sha256").update(buyer.id + ":" + buyer.email.toLowerCase()).digest("hex") === (local || REVIEWER);
+  return createHash("sha256").update(buyer.id + ":" + buyer.email.toLowerCase()).digest("hex") === tossReviewHash();
 }
 
 /** 일반결제 MID의 API 개별 연동 키만 사용한다. 위젯·라이브 키나 일부만 있는 설정은 닫는다. */

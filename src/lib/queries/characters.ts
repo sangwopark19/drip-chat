@@ -17,6 +17,7 @@ import {
   type Character,
 } from "@/db/schema";
 import { notBlockedWork } from "@/lib/access/blocks";
+import type { Collection } from "@/lib/genre";
 import { publicLikeCount } from "@/lib/like-counts";
 import { pairingPreferenceOf, pairingsFor } from "@/lib/pairing";
 import { maleLeadWhere } from "@/lib/queries/male-lead";
@@ -183,15 +184,54 @@ function hasTag(name: string) {
   );
 }
 
+/** 관계 장르를 추측하지 않는다. 로맨스·로판 카테고리나 그 이름의 공개 태그만 쓴다. */
+export function romanceWhere(): SQL {
+  return or(
+    inArray(characters.categoryId, ["romance", "rofan"]),
+    inArray(
+      characters.id,
+      db.select({ id: characterTags.characterId }).from(characterTags)
+        .innerJoin(tags, eq(tags.id, characterTags.tagId))
+        .where(inArray(tags.name, ["로맨스", "로판", "로맨스판타지"])),
+    ),
+  )!;
+}
+
+function collectionWhere(opts: Collection) {
+  return and(
+    pairingWhere(opts.pairing),
+    opts.unpairedOnly ? eq(characters.pairing, "none") : undefined,
+    opts.romanceOnly ? romanceWhere() : undefined,
+    opts.exclusiveOnly ? eq(characters.isExclusive, true) : undefined,
+    opts.generalOnly ? eq(characters.isAdult, false) : undefined,
+  );
+}
+
+/** 실제로 이 화면에서 볼 수 있는 작품의 소재만 제안한다. 태그 없는 작품도 목록에는 남는다. */
+export async function collectionTopics(viewer: CurrentUser | null, collection: Collection) {
+  await connection();
+  const rows = await db.select({ name: tags.name }).from(characterTags)
+    .innerJoin(tags, eq(tags.id, characterTags.tagId))
+    .innerJoin(characters, eq(characters.id, characterTags.characterId))
+    .where(and(
+      listableWhere(viewer),
+      collectionWhere(collection),
+      sql`lower(${tags.name}) not in ('bl', 'hl', 'gl')`,
+      sql`length(${tags.name}) between 1 and 30`,
+    ))
+    .groupBy(tags.name)
+    .orderBy(desc(sql`count(*)`), tags.name)
+    .limit(10);
+  return rows.map((r) => r.name);
+}
+
 // ── 목록 ────────────────────────────────────────────────────────────────
 
 export type CharacterSort = "popular" | "new" | "likes" | "relevance";
 
-export type ListOptions = {
+export type ListOptions = Collection & {
   viewer: CurrentUser | null;
   sort?: CharacterSort;
-  /** 관계 장르 필터 all | bl | hl | gl (탐색 탭·필터 칩: 그 장르만) */
-  pairing?: string;
   /**
    * 관계 장르 선호 all | bl | hl | gl (홈·추천: 다른 커플링 작품만 빼고 고른 장르를 앞에 세운다).
    * 최신순(new)은 '방금 올라온' 순서를 지키려고 앞에 세우지 않는다.
@@ -203,7 +243,6 @@ export type ListOptions = {
   categoryId?: string;
   creatorId?: string;
   officialOnly?: boolean;
-  exclusiveOnly?: boolean;
   /** 신작 런칭 부스트 기간(characters.boost_until)인 캐릭터만 */
   boostedOnly?: boolean;
   contestBoostIds?: string[];
@@ -220,11 +259,10 @@ export type ListOptions = {
 
 export async function listCharacters(opts: ListOptions): Promise<CharacterCardData[]> {
   await connection();
-  const where: (SQL | undefined)[] = [listableWhere(opts.viewer), pairingWhere(opts.pairing), pairingPreferenceWhere(opts.preferPairing)];
+  const where: (SQL | undefined)[] = [listableWhere(opts.viewer), collectionWhere(opts), pairingPreferenceWhere(opts.preferPairing)];
   if (opts.categoryId) where.push(eq(characters.categoryId, opts.categoryId));
   if (opts.creatorId) where.push(eq(characters.creatorId, opts.creatorId));
   if (opts.officialOnly) where.push(eq(characters.isOfficial, true));
-  if (opts.exclusiveOnly) where.push(eq(characters.isExclusive, true));
   if (opts.boostedOnly) {
     const regular = gt(characters.boostUntil, new Date());
     where.push(opts.contestBoostIds?.length ? or(regular, inArray(characters.id, opts.contestBoostIds)) : regular);
@@ -356,6 +394,7 @@ export async function rankCharacters(opts: {
   publishedWithinHours?: number;
   /** 남성 캐릭터만 (maleLeadWhere) */
   maleLead?: boolean;
+  tag?: string;
   /** 관계 장르 필터 (탐색 탭·필터 칩: 그 장르만) */
   pairing?: string;
   /** 관계 장르 선호 (홈: 다른 커플링 작품만 뺀다. 순위라서 앞에 세우지는 않는다) */
@@ -364,6 +403,7 @@ export async function rankCharacters(opts: {
 }): Promise<(CharacterCardData & { score: number })[]> {
   await connection();
   const where: (SQL | undefined)[] = [listableWhere(opts.viewer), pairingWhere(opts.pairing), pairingPreferenceWhere(opts.preferPairing)];
+  if (opts.tag) where.push(hasTag(opts.tag));
   if (opts.newOnly) where.push(gte(characters.publishedAt, new Date(Date.now() - NEW_CHARACTER_DAYS * 86_400_000)));
   if (opts.publishedWithinHours) {
     where.push(gte(characters.publishedAt, new Date(Date.now() - opts.publishedWithinHours * 3_600_000)));

@@ -113,6 +113,7 @@ export async function listRooms(userId: string) {
   return db
     .select({
       id: chatRooms.id,
+      resumeHint: chatRooms.resumeHint,
       scenarioTitle: sql<string | null>`${characters.scenarios} -> ${chatRooms.scenarioIndex} ->> 'title'`,
       title: chatRooms.title,
       characterId: characters.id,

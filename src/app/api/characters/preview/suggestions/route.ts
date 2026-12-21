@@ -1,3 +1,4 @@
+import { previewPersona } from "@/components/character-editor/scene-plan";
 import { z } from "zod";
 import { buildSystemPrompt } from "@/lib/ai/prompt";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
@@ -11,7 +12,7 @@ import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { activeStatusWindow, withoutStatusWindow } from "@/lib/status-window";
 import { canPreview, checkDraft, DRAFT_LIMITS } from "@/lib/validation/character";
 import { loadPreviewWorld } from "@/lib/worlds/linked";
-import { previewCommands, previewMessagesSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "../preview-draft";
+import { previewCommands, previewMessagesSchema, previewOptionsSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "../preview-draft";
 
 /*
  * 채팅 테스트의 "추천답변" (투킷: AI가 사용자 답변 3개를 만들고, 채팅 테스트 횟수는 줄지 않는다).
@@ -26,6 +27,7 @@ const requestSchema = z.object({
   messages: previewMessagesSchema.catch([]),
   draft: z.unknown(),
   scenarioIndex: previewScenarioIndexSchema,
+  options: previewOptionsSchema,
 });
 
 const MOCK_SUGGESTIONS = [
@@ -63,14 +65,15 @@ export async function POST(req: Request) {
 
   if (isMockMode()) return Response.json({ suggestions: MOCK_SUGGESTIONS });
 
-  const userName = "나";
+  const persona = previewPersona(draft.scenarios[scenarioIndex], parsed.data.options?.personaIndex);
+  const userName = persona?.name ?? "나";
   const names = { user: userName, char: draft.name };
   const { scenario, character, opening } = previewSetup(draft, scenarioIndex, names);
   const system = buildSystemPrompt({
     character,
     world: await loadPreviewWorld(draft.worldId, current),
     scenario,
-    persona: { name: userName, description: "" },
+    persona: persona ?? { name: userName, description: "" },
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
   });
   // 단축어 명령은 채팅 테스트처럼 빼고 본다.

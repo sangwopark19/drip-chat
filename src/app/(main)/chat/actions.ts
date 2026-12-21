@@ -7,6 +7,10 @@ import { personaChoice, personaForStart } from "@/lib/chat/start-persona";
 import { checkBadges } from "@/lib/badges";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
+import { REFERRAL_COOKIE, REFERRAL_COOKIE_MAX_AGE } from "@/components/store/referral-cookie";
+import { publicInviter } from "@/lib/queries/scene-share";
+import { isPublicWork } from "@/lib/public-work";
 import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/db";
@@ -70,11 +74,12 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
   const scenarioIndex = Number(formData.get("scenarioIndex") ?? 0);
   const scenarioId = String(formData.get("scenarioId") ?? "");
   if (!uuid.safeParse(characterId).success || scenarioId.length > 200) redirect("/");
+  const inviteWork = uuid.safeParse(formData.get("inviteWork")).data;
   const newRoom = formData.get("newRoom") === "1";
   const current = await getCurrentUser();
   if (!current) {
     if (choice) return fail("로그인 후 다시 시도해 주세요.");
-    const next = await chatReturnPath({ characterId, scenarioId, scenarioIndex: Number.isSafeInteger(scenarioIndex) && scenarioIndex >= 0 ? scenarioIndex : 0 });
+    const next = await chatReturnPath({ characterId, scenarioId, inviteWork, scenarioIndex: Number.isSafeInteger(scenarioIndex) && scenarioIndex >= 0 ? scenarioIndex : 0 });
     // 처음 온 사람이 대부분이라 가입 탭으로 연다. 기존 회원은 위쪽 전환으로 로그인한다 (components/auth/auth-shell.tsx).
     redirect(`/signup?next=${encodeURIComponent(next)}`);
   }
@@ -123,6 +128,13 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
   });
   if (!result.ok) return result;
   if (result.data.checkBadge) after(() => checkBadges(current.id, "persona"));
+  // 로그인 전에 체크한 초대도 공개 원작과 양방향 차단을 다시 확인한다. 등록은 방에서 별도로 선택한다.
+  if (inviteWork && isPublicWork(character)) {
+    const inviter = await publicInviter(inviteWork, current);
+    if (inviter) (await cookies()).set(REFERRAL_COOKIE, inviter.code, {
+      maxAge: REFERRAL_COOKIE_MAX_AGE, sameSite: "lax", path: "/", secure: process.env.BETTER_AUTH_URL?.startsWith("https:"),
+    });
+  }
   redirect(`/chat/${result.data.id}`);
 }
 

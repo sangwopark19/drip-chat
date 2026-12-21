@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { ArrowLeft, Eye, Heart, MessageCircle, MessagesSquare, Pencil, Star, Users } from "lucide-react";
 import { CARD } from "@/components/home/home-sections";
+import { SceneInsights } from "@/components/my-characters/scene-insights";
 import { DailyBarChart, type DailyPoint } from "@/components/my-characters/daily-bar-chart";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,7 +19,7 @@ import { kstDay, shiftDay } from "@/lib/points";
 import { requireUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-export const metadata: Metadata = { title: "캐릭터 통계" };
+export const metadata: Metadata = { title: "캐릭터 통계", robots: { index: false, follow: false } };
 
 const DAYS = 30;
 
@@ -188,6 +189,11 @@ async function CharacterStats({ params }: Pick<PageProps<"/my/characters/[id]/st
         </ul>
       </section>
 
+      {owner && (
+        <Suspense fallback={<Skeleton className="h-40 rounded-2xl" />}>
+          <SceneInsights id={id} />
+        </Suspense>
+      )}
       <div className="grid gap-5 lg:grid-cols-2">
         <DailyBarChart title="일별 대화 수" unit="회" points={chats} total={sum(chats)} className="lg:col-span-2" />
         <DailyBarChart title="일별 대화한 사용자" totalLabel="30일 순인원" unit="명" points={users} total={uniqueUsers?.value ?? 0} />

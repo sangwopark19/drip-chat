@@ -55,6 +55,7 @@ import { LoadCharacterDialog } from "./my-character-dialogs";
 import { OtherTab, type ExclusiveInfo } from "./other-tab";
 import { PolicyDialog } from "./policy-dialog";
 import type { PreviewMeta } from "./public-preview-data";
+import type { PreviewOptions } from "./scene-plan";
 import { PreviewChat, type PreviewMessage } from "./preview-chat";
 import { useCoverSelection } from "./cover-choices";
 import { ProfileTab } from "./profile-tab";
@@ -215,6 +216,7 @@ export function CharacterEditor({
   const savingRef = useRef(false);
   const [savedJson, setSavedJson] = useState(() => JSON.stringify(savedDraft ?? initialDraft));
   const [scenarioIndex, setScenarioIndex] = useState(0);
+  const [previewSettings, setPreviewSettings] = useState<PreviewOptions & { sceneId?: string }>({});
   /** 「완료」를 한 번 눌렀는지 (그 뒤로는 필수 항목을 입력하는 대로 다시 계산해 표시한다) */
   const [attempted, setAttempted] = useState(false);
   /** 임시 저장 검사·서버가 돌려준 문제. 해당 탭 내용이 바뀌면 사라진다 */
@@ -331,7 +333,7 @@ export function CharacterEditor({
         transport: new DefaultChatTransport({
           api: "/api/characters/preview",
           prepareSendMessagesRequest: ({ messages, body }) => ({
-            body: { messages: messages.map(({ role, parts }) => ({ role, parts })), draft: body?.draft, scenarioIndex: body?.scenarioIndex },
+            body: { messages: messages.map(({ role, parts }) => ({ role, parts })), draft: body?.draft, scenarioIndex: body?.scenarioIndex, options: body?.options },
           }),
         }),
       }),
@@ -588,6 +590,8 @@ export function CharacterEditor({
       draft={draft}
       scenarioIndex={previewIndex}
       onScenarioChange={setScenarioIndex}
+      settings={previewSettings.sceneId === draft.scenarios[previewIndex]?.id ? previewSettings : {}}
+      onSettingsChange={value => setPreviewSettings({ ...value, sceneId: draft.scenarios[previewIndex]?.id })}
       userName={viewer.name}
       onOpenSettings={() => {
         onClose?.();

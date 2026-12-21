@@ -105,6 +105,7 @@ test("5회 제한과 순서를 서버가 보장하고, 신규 회원의 중복 �
   const results = await Promise.all([store.enterAdRoom("reader", { id, token }), store.enterAdRoom("reader", { id, token })]);
   const [room] = await db.select().from(chatRooms);
   assert.equal(room.messageCount, 10);
+  assert.equal(room.guestTurns, 5);
   assert.equal(roomScenario(work, room).firstMessage, openings.wish.firstMessage);
   assert.equal(results.filter(r => "first" in r && r.first).length, 1);
   assert.ok(results.every(r => "roomId" in r && r.roomId === room.id));
@@ -115,6 +116,7 @@ test("5회 제한과 순서를 서버가 보장하고, 신규 회원의 중복 �
   assert.equal((await db.select().from(chatRooms)).length, 1);
   const history = await db.select().from(messages).orderBy(asc(messages.createdAt));
   assert.deepEqual(history.map(m => m.content), Array.from({ length: 5 }, (_, i) => [answer(i).text, answer(i).answer]).flat());
+  assert.ok(history.every(m => m.readerSubmit === null));
   assert.ok(history.every(m => !m.cost && !m.paidCost && m.createdAt >= room.createdAt));
 });
 

@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { CheckCircle2, XCircle } from "lucide-react";
+import type { CheckoutReturn } from "@/components/chat/checkout-reading";
+import { ReturnToRoom } from "./return-to-room";
 import { CARD } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -19,7 +21,7 @@ export function PaymentResult({
   title: string;
   description?: ReactNode;
   children?: ReactNode;
-  actions: { href: string; label: string; primary?: boolean }[];
+  actions: { href: string; label: string; primary?: boolean; checkout?: CheckoutReturn }[];
 }) {
   const Icon = ok ? CheckCircle2 : XCircle;
   return (
@@ -38,7 +40,9 @@ export function PaymentResult({
       </div>
       {children}
       <div className="flex w-full flex-col gap-2 sm:flex-row">
-        {actions.map((a) => (
+        {actions.map((a) => a.checkout ? (
+          <ReturnToRoom key={a.href} checkout={a.checkout} href={a.href} label={a.label} />
+        ) : (
           <Button
             key={a.href + a.label}
             asChild

@@ -10,6 +10,7 @@ import { PairingPreferenceDialog, PairingSwitch } from "@/components/discover/pa
 import { RowSkeleton } from "@/components/discover/section";
 import { StripBanners } from "@/components/discover/strip-banner";
 import { AdHome } from "@/components/home/ad-home";
+import { RomancePicks } from "@/components/home/romance-picks";
 import { mobilePopularOmissions } from "@/components/home/first-shelves";
 import { CoverRow, ResumeRow } from "@/components/home/home-sections";
 import { isChristmasAd } from "@/lib/ad-home";
@@ -51,13 +52,14 @@ async function HomeContent({ searchParams }: HomeQuery) {
   const saved = cookieStore.get(PAIRING_COOKIE)?.value;
   const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
   const showAd = !viewer && isChristmasAd(await searchParams);
-  const [sections, personal, banners, strips, note, ad] = await Promise.all([
+  const [sections, personal, banners, strips, note, ad, picks] = await Promise.all([
     getHomeSections(viewer, pairing),
     viewer ? homePersonal(viewer, pairing) : null,
     getBanners("hero"),
     getBanners("strip"),
     LatestDevNote(),
     showAd ? getAdHome(new Date()) : null,
+    showAd ? null : RomancePicks({ viewer, pairing }),
   ]);
 
   // 순서와 필터는 조회 결과를 따른다. 광고 전용 진입은 별도로 유지한다.
@@ -71,13 +73,14 @@ async function HomeContent({ searchParams }: HomeQuery) {
     rows.push(<CoverRow key="recommend" title="오늘의 추천" items={personal.recommended} priority />);
   }
   rows.push(...shelves.slice(0, 2));
+  if (picks) rows.push(picks);
   if (strips.length) rows.push(<StripBanners key="strip" banners={strips} />);
   if (personal?.liked.length) rows.push(<CoverRow key="liked" title="내가 찜한 캐릭터" href="/likes" items={personal.liked} liked />);
   if (personal?.following.length) rows.push(<CoverRow key="following" title="팔로잉 제작자 신작" href="/following" items={personal.following} />);
   rows.push(...shelves.slice(2));
 
   const recent = personal?.resumes.length ? personal.resumes : null;
-  const hasWorks = shelves.length > 0 || Boolean(personal?.recommended.length || personal?.liked.length || personal?.following.length);
+  const hasWorks = shelves.length > 0 || Boolean(picks || personal?.recommended.length || personal?.liked.length || personal?.following.length);
   return (
     <div data-home-works>
       {hasWorks && !ad && shouldAskPairing(saved, viewer?.preferredPairing) && <PairingPreferenceDialog />}
