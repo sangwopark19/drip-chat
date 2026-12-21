@@ -219,3 +219,22 @@ test("쓰다가 방문 분석을 끄면 전송을 멈추고 광고 쿠키를 지
   b.go("/");
   assert.deepEqual(b.meta().at(-1), ["track", "PageView"]);
 });
+
+test("스크립트를 넣은 적 없는 문서에서도 방문 분석이 꺼져 있으면 남아 있던 광고 쿠키를 지운다", (t) => {
+  // 설정 화면(막은 화면)을 바로 열어 끈다.
+  const b = browser(t, "/settings/analytics");
+  startAdPixels(CONFIG);
+  assert.equal(b.cookies.length, 0);
+  b.setConsent("essential");
+  assert.deepEqual(b.scripts, []);
+  assert.ok(b.cookies.some((c) => c.startsWith("_fbp=; path=/; max-age=0")));
+  assert.ok(b.cookies.some((c) => c === "_gcl_au=; path=/; max-age=0; domain=.areun.ai"));
+  assert.ok(!b.cookies.some((c) => c.startsWith("better-auth")));
+});
+
+test("이미 끈 브라우저가 새 문서를 열면 다른 탭이 남긴 광고 쿠키를 지운다", (t) => {
+  const b = browser(t, "/", "", { [COOKIE_CONSENT_KEY]: JSON.stringify({ choice: "essential", v: 2 }) });
+  startAdPixels(CONFIG);
+  assert.deepEqual(b.scripts, []);
+  assert.ok(b.cookies.some((c) => c.startsWith("_gcl_au=; path=/; max-age=0")));
+});

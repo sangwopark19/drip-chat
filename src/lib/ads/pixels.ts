@@ -217,7 +217,6 @@ export function startAdPixels(config: AdsConfig | null = adsConfig()) {
       const value = next ? "granted" : "denied";
       gtag("consent", "update", { ad_storage: value, ad_user_data: value });
     }
-    if (!next) clearAdCookies();
   };
 
   const pageView = (path: string, search: string) => {
@@ -259,6 +258,8 @@ export function startAdPixels(config: AdsConfig | null = adsConfig()) {
       lastUrl = url;
       if (!adConsent()) {
         setGranted(false);
+        // 이 문서가 스크립트를 넣은 적이 없어도 지운다(설정 화면을 바로 열어 끈 경우, 다른 탭이 남긴 쿠키).
+        clearAdCookies();
         writePending([]);
         return;
       }

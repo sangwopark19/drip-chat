@@ -84,6 +84,8 @@ export type ChatStreamData = {
   };
   generation: GenerationInfo;
   end: GenerationEnd;
+  /** 이 회원이 처음 보낸 메시지를 받았다 (광고 전환 '첫 대화'용, 화면이 물었을 때만 온다) */
+  firstChat: true;
 };
 
 /** 클라이언트가 만드는 생성 ID */

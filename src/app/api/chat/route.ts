@@ -9,6 +9,7 @@ import { nanoid } from "nanoid";
 import { z } from "zod";
 import { db } from "@/db";
 import { characters, chatRooms, messages } from "@/db/schema";
+import { adsConfig } from "@/lib/ads/shared";
 import { resolveModel } from "@/lib/ai/models";
 import { canUseEarlyModel, touchActivity } from "@/lib/club";
 import { appendLayout, commandLayout, displayedReplyAssets } from "@/lib/reply-layout";
@@ -47,7 +48,7 @@ import {
   type Executor,
 } from "@/lib/points";
 import { getCharacter } from "@/lib/queries/characters";
-import { getRoomForUser } from "@/lib/queries/chats";
+import { getRoomForUser, hasSentMessage } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { activeStatusWindow, readStatusWindow } from "@/lib/status-window";
@@ -79,6 +80,8 @@ const bodySchema = z.object({
   direction: z.string().trim().max(300).optional(),
   /** 입력창 이미지 토글: 이번 답변을 장면 이미지로 그릴 수 있게 쓰게 한다 (생성은 답변 뒤 클라이언트가 요청) */
   withImage: z.boolean().optional(),
+  /** 화면이 이 회원의 첫 메시지일 수 있다고 본 요청 (광고 전환 '첫 대화'용). 서버가 메시지를 받을 때 다시 확인한다 */
+  firstChat: z.boolean().optional(),
   /** 클라이언트가 만든 생성 ID (중단·이어보기에 쓴다). 없으면 서버가 만든다 */
   generationId: z.string().regex(GENERATION_ID_PATTERN).optional(),
 });
@@ -160,6 +163,10 @@ export async function POST(req: Request) {
     const exists = await db.select({ id: messages.id }).from(messages).where(eq(messages.id, body.message.id));
     if (exists.length) return errorResponse(409, "이미 전송된 메시지입니다");
   }
+  // 광고 전환 '첫 대화': 화면이 물었을 때만, 이 메시지를 저장하기 전에 회원이 보낸 메시지가 하나도 없는지 확인한다.
+  // 다른 탭·기기에서 먼저 보냈으면 처음이 아니다. 확인에 실패해도 대화는 그대로 진행한다.
+  const firstChat =
+    Boolean(body.firstChat && body.message) && adsConfig() !== null && !(await hasSentMessage(current.id).catch(() => true));
 
   // 차감 전에 생성 작업을 맡는다. 같은 방에 생성 중인 답변이 있으면(다른 탭·기기) 거절해 중복 차감을 막는다.
   const assistantId = regenerateTarget?.id ?? `m_${nanoid(18)}`;
@@ -432,6 +439,7 @@ export async function POST(req: Request) {
       providerOptions: veniceOptions({ thinking, model }),
     },
     head: [
+      ...(firstChat ? [{ type: "data-firstChat" as const, data: true as const, transient: true }] : []),
       {
         type: "data-points",
         data: {

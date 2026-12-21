@@ -411,7 +411,10 @@ export function ChatView(props: ChatViewProps) {
     }
   };
 
-  /** 이 회원이 아직 어느 방에서도 메시지를 보낸 적이 없는지 (광고 전환 '첫 대화'용, 한 번 보내면 끈다) */
+  /**
+   * 화면을 열 때 이 회원이 어느 방에서도 메시지를 보낸 적이 없었는지 (광고 전환 '첫 대화'용).
+   * 켜져 있는 동안 보내는 메시지에 표시를 달아 서버가 처음인지 확인하게 한다(다른 탭에서 먼저 보냈을 수 있다). 서버가 받으면 끈다.
+   */
   const firstChatPending = useRef(props.firstChat === true);
   const { messages, sendMessage, regenerate, resumeStream, stop, status, setMessages, clearError } = useChat<ChatUIMessage>({
     id: props.room.id,
@@ -442,16 +445,15 @@ export function ChatView(props: ChatViewProps) {
       if (part.type === "data-generation") {
         // 서버가 정한 답변 ID·종류 (이어 받을 때는 여기서 처음 안다)
         generationRef.current = part.data;
-        // 서버가 이 회원의 첫 메시지를 받아 답변을 만들기 시작했다 → 광고 전환 '첫 대화'를 한 번 보낸다.
-        if (firstChatPending.current && part.data.kind === "submit") {
-          firstChatPending.current = false;
-          reportAdConversion("first_chat");
-        }
         setStreamInfo(part.data);
         handledGenerations.current.add(part.data.id);
         lastTrigger.current = part.data.kind;
         setTrigger(part.data.kind);
       }
+      // 서버가 이 메시지를 받을 때 회원의 첫 메시지인지 확인했다 → 광고 전환 '첫 대화'를 보낸다.
+      if (part.type === "data-firstChat") reportAdConversion("first_chat");
+      // 서버가 메시지를 받았으니(처음이든 아니든) 더 묻지 않는다.
+      if (part.type === "data-points" && generationRef.current?.kind === "submit") firstChatPending.current = false;
       if (part.type === "data-end") endRef.current = part.data;
     },
     onError: (err) => {
@@ -983,7 +985,7 @@ export function ChatView(props: ChatViewProps) {
     stickToBottom.current = true;
     setInput("");
     setSuggestions([]);
-    void sendMessage({ text: value }, { body: requestBody(generation) });
+    void sendMessage({ text: value }, { body: requestBody({ ...generation, ...(firstChatPending.current ? { firstChat: true } : {}) }) });
   };
 
   const continueStory = () => {
