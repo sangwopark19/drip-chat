@@ -386,6 +386,13 @@
       "when": 1797840606060,
       "tag": "0054_ad_creative_funnel",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1797843078746,
+      "tag": "0055_ad_spend_sync",
+      "breakpoints": true
     }
   ]
 }

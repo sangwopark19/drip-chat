@@ -48,7 +48,7 @@ function CostEditor({ rows, days }: { rows: CreativeReport[]; days: string[] }) 
         });
       }}>
         <p className="break-keep text-xs leading-relaxed text-muted-foreground">
-          매체에서 확인한 하루 실지출을 원 단위로 입력하세요. 같은 소재를 여러 광고 세트에서 집행했다면 합산하세요. 지출이 없으면 0을 입력하고, 저장한 금액을 지우려면 비워 두세요.
+          매체에서 확인한 하루 실지출을 원 단위로 입력하세요. 같은 소재를 여러 광고 세트에서 집행했다면 합산하세요. 지출이 없으면 0을 입력하세요. 직접 수정한 금액은 자동 갱신에서 제외합니다. 비워서 저장하면 최근 수집액으로 돌아가며, 수집액이 없으면 삭제됩니다.
         </p>
         <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
           집행일
@@ -64,16 +64,17 @@ function CostEditor({ rows, days }: { rows: CreativeReport[]; days: string[] }) 
           {rows.map(r => (
             <label key={r.creative} className="space-y-1.5 text-xs font-medium">
               <span>{CREATIVES[r.creative].label}</span>
-              <Input className="text-right tabular-nums" inputMode="numeric" disabled={pending} maxLength={16} placeholder="미입력"
+              <Input aria-label={CREATIVES[r.creative].label} className="text-right tabular-nums" inputMode="numeric" disabled={pending} maxLength={16} placeholder="미입력"
                 value={edits[r.creative] ?? r.costs[day]?.toLocaleString("ko-KR") ?? ""}
                 onChange={e => { setEdits({ ...edits, [r.creative]: e.target.value }); setNotice(""); }} />
+              {r.fixedDays.includes(day) && <span className="text-muted-foreground">수동 보정{r.originals[day] != null && " · 수집 " + won(r.originals[day])}</span>}
             </label>
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button type="submit" disabled={!updates.length || invalid || pending}>{pending ? "저장 중…" : "광고비 저장"}</Button>
           {changed && <Button type="button" variant="outline" disabled={pending} onClick={() => { setEdits({}); setNotice(""); }}>수정 취소</Button>}
-          <span role="status" className="text-xs">{notice || (invalid ? "0원 이상 11자리 이내의 정수만 입력하세요." : clears ? "저장하면 " + clears + "개 금액이 삭제돼요." : "")}</span>
+          <span role="status" className="text-xs">{notice || (invalid ? "0원 이상 11자리 이내의 정수만 입력하세요." : clears ? "저장하면 " + clears + "개 수동 값을 해제해요." : "")}</span>
         </div>
       </form>
     </details>
@@ -177,7 +178,7 @@ export function CreativeResults({ rows, days }: { rows: CreativeReport[]; days: 
           <li>매출·비용 표는 체험을 건너뛴 가입과 기존 회원 결제까지 포함해요. 가입률은 전체 방문 브라우저 대비 신규 가입 비율입니다. 신규 첫 결제는 같은 방문에서 가입하고 첫 유료 충전까지 한 회원이에요.</li>
           <li>체험 유입은 2026년 12월 21일 17시 2분 이후 방문부터 집계해요. 이관 이력이 없는 과거 방문은 대화 재개를 추정하지 않아요. 대화 재개는 이관된 방에 가입 후 24시간 안에 새 메시지를 보낸 경우예요. 5회 전에 가입한 경우는 매출·비용 표에서 확인하세요.</li>
           <li>가입과 결제는 각각 직전 24시간 내 계정에 연결된 마지막 유료 방문에 한 번만 반영해요. 외부 브라우저에서 체험을 이어오면 원래 방문에 연결해요. 아직 24시간이 지나지 않은 수치는 달라질 수 있어요.</li>
-          <li>ROAS는 순충전액 ÷ 광고비 × 100입니다. 실제 수동 충전에서 환불액을 빼고 시험 결제·자동 충전·이용권은 제외해요. 분모가 0이면 —로 표시해요. 광고비는 직접 입력하며 방문이 없는 날 지출도 입력해 주세요.</li>
+          <li>ROAS는 순충전액 ÷ 광고비 × 100입니다. 실제 수동 충전에서 환불액을 빼고 시험 결제·자동 충전·이용권은 제외해요. 분모가 0이면 —로 표시해요. 직접 보정한 날은 수집액 대신 보정액을 씁니다. 방문이 없는 날도 지출이 있었다면 포함해 주세요.</li>
         </ul>
       </details>
     </div>

@@ -1,3 +1,5 @@
+import { SpendSync } from "@/components/admin/analytics/spend-sync";
+import { syncStates } from "@/lib/ads/spend-store";
 import { CreativeResults } from "@/components/admin/analytics/creative-report";
 import { creativeFunnel } from "@/lib/queries/creative-funnel";
 import { shiftDay } from "@/lib/points";
@@ -33,7 +35,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
   await requireAdmin();
   const period = pick((await searchParams).period, ANALYTICS_PERIODS, "1");
   const { since, today, from } = periodRange(period);
-  const [rows, creatives] = await Promise.all([adConversions(since), creativeFunnel(since, from, today)]);
+  const [rows, creatives, states] = await Promise.all([adConversions(since), creativeFunnel(since, from, today), syncStates()]);
   const days = Array.from({ length: Number(period) }, (_, i) => shiftDay(today, -i));
   return (
     <>
@@ -41,6 +43,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
         label: PERIOD_LABEL[p], href: adminHref(path, { period: p }), active: period === p,
       }))} />
       <AdminSection title="채성현 · 소재별 성과" description={`${from} ~ ${today} · 한국 시간 · 방문 분석을 허용한 브라우저 기준`}>
+        <SpendSync states={states} />
         <CreativeResults key={from + today} rows={creatives} days={days} />
       </AdminSection>
       <AdminSection title="캠페인과 첫 화면" description={`${from} ~ ${today} · 한국 시간 · 방문 브라우저가 많은 순으로 최대 50개`}>

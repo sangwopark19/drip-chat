@@ -73,7 +73,7 @@ export function localServerConfig(env: Record<string, string | undefined>, host:
   if (env.BETTER_AUTH_URL && env.BETTER_AUTH_URL !== "http://localhost:3817") throw Error("config");
   if (env.STORAGE_LOCAL_DIR && env.STORAGE_LOCAL_DIR !== ".data/mobile-uploads") throw Error("config");
   const external =
-    /^(DATABASE_URL|VERCEL|CRON_SECRET|AX_SYNC_|MARKETING_FEED_|NEXT_PUBLIC_APP_URL|NEXT_PUBLIC_KAKAO_|STORAGE_DRIVER|SUPABASE_|S3_|R2_|VENICE_|OPENAI_|RESEND_|MAIL_|FIRSTPAY_|TOSS_|DISCORD_|NICE_|IDENTITY_|APPLE_|GOOGLE_|KAKAO_|FCM_|APNS_|AWS_|BETTER_AUTH_TRUSTED_ORIGINS)/;
+    /^(DATABASE_URL|VERCEL|CRON_SECRET|AD_SPEND_|AX_SYNC_|MARKETING_FEED_|NEXT_PUBLIC_APP_URL|NEXT_PUBLIC_KAKAO_|STORAGE_DRIVER|SUPABASE_|S3_|R2_|VENICE_|OPENAI_|RESEND_|MAIL_|FIRSTPAY_|TOSS_|DISCORD_|NICE_|IDENTITY_|APPLE_|GOOGLE_|KAKAO_|FCM_|APNS_|AWS_|BETTER_AUTH_TRUSTED_ORIGINS)/;
   if (Object.keys(env).some((key) => external.test(key) && env[key])) throw Error("config");
   return config;
 }

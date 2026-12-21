@@ -1,16 +1,21 @@
 "use server";
 
+import { randomBytes } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { adDailyCosts } from "@/db/schema";
+import { adDailyCosts, adCostSyncs } from "@/db/schema";
 import { currentAdmin, logAdminAction, NOT_ADMIN } from "@/lib/actions/admin-guard";
 import { fail, ok } from "@/lib/actions/result";
+import { accounts, syncApi } from "@/lib/ads/spend-api";
+import { channels, issues, maxSpend } from "@/lib/ads/spend";
+import { saveReport, validSpend } from "@/lib/ads/spend-store";
+import { digest, googleScript } from "@/lib/ads/google-script";
 import { CREATIVES } from "@/lib/ads/creatives";
 import { kstDay, shiftDay } from "@/lib/points";
 
-const amount = z.int().min(0).max(99_999_999_999).nullable();
+const amount = z.int().min(0).max(maxSpend).nullable();
 const patch = z.strictObject({
   day: z.iso.date(),
   updates: z.array(z.strictObject({ creative: z.enum(Object.keys(CREATIVES)), amount, previous: amount }))
@@ -33,18 +38,68 @@ export async function saveAdCosts(input: unknown) {
     if (updates.some(item => (rows.find(r => r.creative === item.creative)?.amount ?? null) !== item.previous)) return false;
     for (const { creative, amount: value, previous } of updates) {
       if (value === previous) continue;
-      if (value === null) {
+      const original = rows.find(row => row.creative === creative)?.reportedAmount;
+      if (value === null && original != null) {
+        await tx.update(adDailyCosts).set({ amount: original, fixed: false })
+          .where(and(eq(adDailyCosts.day, day), eq(adDailyCosts.creative, creative)));
+      } else if (value === null) {
         await tx.delete(adDailyCosts).where(and(eq(adDailyCosts.day, day), eq(adDailyCosts.creative, creative)));
       } else {
-        await tx.insert(adDailyCosts).values({ creative, day, amount: value }).onConflictDoUpdate({
-          target: [adDailyCosts.creative, adDailyCosts.day], set: { amount: value, updatedAt: new Date() },
+        await tx.insert(adDailyCosts).values({ creative, day, amount: value, fixed: true }).onConflictDoUpdate({
+          target: [adDailyCosts.creative, adDailyCosts.day], set: { amount: value, fixed: true, updatedAt: new Date() },
         });
       }
       await logAdminAction(admin, "ad_cost", day + "/" + creative, "광고비 수정", JSON.stringify({ previous, amount: value }), tx);
     }
     return true;
   });
-  if (!saved) return fail("다른 관리자가 먼저 수정했어요. 새로고침 후 다시 입력해 주세요.");
+  if (!saved) return fail("광고비가 먼저 갱신됐어요. 새로고침 후 다시 입력해 주세요.");
   revalidatePath("/admin/analytics/ads");
   return ok(undefined);
+}
+
+/** 보고서에서 확인한 소재·일별 합계만 받는다. API 미연결 시에도 같은 검증과 저장을 거친다. */
+export async function importAdReport(channel: unknown, text: unknown) {
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
+  const parsed = z.enum(channels).safeParse(channel);
+  if (!parsed.success || typeof text !== "string" || text.length > 15000) return fail("매체와 입력 범위를 확인하세요.");
+  const at = new Date();
+  const rows = validSpend(parsed.data, text.trim().split(/\r?\n/).map(line => {
+    const fields = line.trim().split(/[,\t]/).map(s => s.trim());
+    if (fields.length !== 3 || !/^\d{1,11}$/.test(fields[2])) return null;
+    return { day: fields[0], creative: fields[1], amount: Number(fields[2]) };
+  }), at);
+  if (!rows) return fail("최근 90일의 날짜, 해당 매체의 소재 키, 정수 금액을 확인하세요. 같은 날짜와 소재는 한 번만 입력하세요.");
+  const count = await saveReport(parsed.data, "report", { rows }, at, admin.id);
+  revalidatePath("/admin/analytics/ads");
+  return ok(count);
+}
+
+export async function refreshAdApis() {
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
+  const results = await Promise.all((["meta", "tiktok"] as const).map(async channel => {
+    const status = await syncApi(channel);
+    return status === "unconfigured" ? "미연결" : status === "ok" ? "완료" : issues[status];
+  }));
+  revalidatePath("/admin/analytics/ads");
+  return ok("메타 " + results[0] + " · 틱톡 " + results[1]);
+}
+
+export async function manageGoogleScript(mode: "issue" | "revoke") {
+  const admin = await currentAdmin();
+  if (!admin) return fail(NOT_ADMIN);
+  if (mode !== "issue" && mode !== "revoke") return fail("작업을 확인하세요.");
+  const customer = accounts()?.youtube;
+  if (!customer && mode === "issue") return fail("유튜브 광고 계정 설정을 확인하세요.");
+  const key = mode === "issue" ? randomBytes(32).toString("hex") : null;
+  const scriptKeyHash = key ? digest(key) : null;
+  await db.transaction(async tx => {
+    await tx.insert(adCostSyncs).values({ channel: "youtube", scriptKeyHash })
+      .onConflictDoUpdate({ target: adCostSyncs.channel, set: { scriptKeyHash } });
+    await logAdminAction(admin, "ad_script", "youtube", key ? "광고비 전송 키 발급" : "광고비 전송 키 폐기", "", tx);
+  });
+  revalidatePath("/admin/analytics/ads");
+  return ok(key && customer ? googleScript(customer, key) : "");
 }

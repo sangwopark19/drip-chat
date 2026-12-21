@@ -248,6 +248,7 @@ export const AX_WITHHELD: Readonly<Record<string, string>> = {
   user_blocks: "이용자끼리의 차단",
   content_blocks: "이용자의 숨김 설정",
   dev_note_threads: "개발 노트 알림 연결",
+  ad_cost_syncs: "광고비 수집 상태와 연동 인증 정보",
   ad_daily_costs: "광고 소재별 지출 내역",
   ad_guest_trials: "방문과 체험 전환의 연결 정보",
   analytics_sessions: "방문 분석 원본(보관 기한 뒤 지움)",

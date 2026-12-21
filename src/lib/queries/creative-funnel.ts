@@ -18,7 +18,7 @@ export type CreativeCounts = {
   visitDays: string[];
 };
 
-export type CreativeReport = CreativeCounts & { costs: Record<string, number> };
+export type CreativeReport = CreativeCounts & { costs: Record<string, number>; originals: Record<string, number | null>; fixedDays: string[] };
 
 // 0053의 실제 승격 전에는 상세 페이지였으므로 기존 방문은 광고비·매출에는 넣되 체험 이탈률에서 뺀다.
 export const TRIAL_LAUNCH = "2026-12-21T17:02:22+09:00";
@@ -32,7 +32,7 @@ export async function creativeFunnel(since: Date, from: string, today: string): 
   await connection();
   const providers = sql.join(REAL_ORDER_PROVIDERS.map(p => sql`${p}`), sql`,`);
   const [costs, result] = await Promise.all([
-    db.select({ day: adDailyCosts.day, amount: adDailyCosts.amount, creative: adDailyCosts.creative })
+    db.select()
       .from(adDailyCosts).where(and(gte(adDailyCosts.day, from), lte(adDailyCosts.day, today))),
     db.execute(sql`
       with ${analyticsScope()}, visits as (
@@ -128,6 +128,8 @@ export async function creativeFunnel(since: Date, from: string, today: string): 
     return {
       ...(row ?? { creative, visitors: 0, entries: 0, started: 0, completed: 0, joined: 0,
         resumed: 0, converted: 0, signups: 0, firstPayers: 0, payers: 0, revenue: 0, visitDays: [] }),
+      originals: Object.fromEntries(spend.map(c => [c.day, c.reportedAmount])),
+      fixedDays: spend.filter(c => c.fixed).map(c => c.day),
       costs: Object.fromEntries(spend.map(c => [c.day, c.amount])),
     };
   });
