@@ -6,6 +6,7 @@ import { ChatView } from "@/components/chat/chat-view";
 import { Skeleton } from "@/components/ui/skeleton";
 import { db } from "@/db";
 import { imageGenerations } from "@/db/schema";
+import { adsConfig } from "@/lib/ads/shared";
 import { openingCast, resolveCastSpeaker } from "@/lib/cast-format";
 import { creatorCommands, roomCommands } from "@/lib/chat-commands";
 import { fillOpening, fillPlaceholders } from "@/lib/chat-format";
@@ -24,6 +25,7 @@ import {
   getRoomFeedback,
   getRoomForUser,
   getRoomMessages,
+  hasSentMessage,
   listCharacterRooms,
   listChatModels,
   listPersonas,
@@ -80,6 +82,9 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
     // 세계관 로어북도 적용 개수에 함께 세므로 개수만 쓴다(세계관 글·로어북 내용은 화면에 내려보내지 않는다).
     loadLinkedWorld(character),
   ]);
+  // 광고 전환 '첫 대화'용. 광고 설정이 있는 빌드에서만, 이 방에 보낸 메시지가 없을 때 다른 방까지 확인한다.
+  const firstChat =
+    adsConfig() !== null && !hideContent && !rows.some((m) => m.role === "user") && !(await hasSentMessage(current.id));
   // 캐릭터 그림을 참조로 그리면 참조 편집 가격을 보여 준다 (장면 이미지 라우트의 차감과 같은 규칙).
   const editCost = sceneModel.model ? await referenceEditCost(character, sceneModel.explicit) : null;
 
@@ -235,6 +240,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
       explicitScene={sceneModel.explicit}
       imagePrefixes={publicImagePrefixes()}
       activeGeneration={generating ? generationInfo(generating) : null}
+      firstChat={firstChat}
       // 방을 메시지보다 먼저 읽었으므로, 그사이 다른 화면에서 생긴 변경도 화면이 이 번호 뒤로 다시 받는다.
       syncSeq={room.eventSeq}
       block={block}

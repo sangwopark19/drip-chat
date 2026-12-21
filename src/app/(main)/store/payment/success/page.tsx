@@ -3,9 +3,11 @@ import type { Metadata } from "next";
 import { won, formatDateTime } from "@/components/store/format";
 import { PaymentResult, PaymentResultSkeleton, ResultRows } from "@/components/store/payment-result";
 import { RefreshOnMount } from "@/components/store/refresh-on-mount";
+import { ReportPurchase } from "@/components/store/report-purchase";
 import { POINT_NAME } from "@/lib/config";
 import { confirmTossPayment } from "@/lib/toss-approval";
 import { isTossOrder } from "@/lib/toss-review";
+import { countsAsRealPayment } from "@/lib/payment-types";
 import { PaymentError, recoverStaleFirstPayOrder } from "@/lib/payments";
 import { getOrder, getWalletSummary } from "@/lib/queries/wallet";
 import { requireUser } from "@/lib/session";
@@ -107,9 +109,13 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
   }
 
   const wallet = await getWalletSummary(me.id);
+  // 광고 전환 '결제 완료'는 실제 결제(테스트·심사 결제 제외)이고 결제한 지 하루가 안 된 주문만 보낸다. 같은 주문은 브라우저가 한 번만 보낸다.
+  const sincePaid = new Date().getTime() - (order.paidAt ?? order.updatedAt).getTime();
+  const reportPurchase = countsAsRealPayment(order.provider) && sincePaid < 24 * 60 * 60 * 1000;
   return (
     <>
       <RefreshOnMount />
+      {reportPurchase && <ReportPurchase orderId={order.id} amount={order.amount} />}
       <PaymentResult
         ok
         title={order.provider === "toss_test" ? "테스트 결제가 완료됐어요" : "결제가 완료됐어요"}

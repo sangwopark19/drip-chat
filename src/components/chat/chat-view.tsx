@@ -36,6 +36,7 @@ import {
 } from "@/app/(main)/chat/actions";
 import { removeMessageImage } from "@/app/(main)/chat/media-actions";
 import type { MessageAttachment } from "@/db/schema";
+import { reportAdConversion } from "@/lib/ads/pixels";
 import { appendLayout, layoutIndex, selectLayout, selectedLayout } from "@/lib/reply-layout";
 import { chatSpeakers, speakerTranscript } from "@/lib/cast-format";
 import { inputWithCommand } from "@/lib/chat-commands";
@@ -410,6 +411,8 @@ export function ChatView(props: ChatViewProps) {
     }
   };
 
+  /** 이 회원이 아직 어느 방에서도 메시지를 보낸 적이 없는지 (광고 전환 '첫 대화'용, 한 번 보내면 끈다) */
+  const firstChatPending = useRef(props.firstChat === true);
   const { messages, sendMessage, regenerate, resumeStream, stop, status, setMessages, clearError } = useChat<ChatUIMessage>({
     id: props.room.id,
     messages: props.initialMessages,
@@ -439,6 +442,11 @@ export function ChatView(props: ChatViewProps) {
       if (part.type === "data-generation") {
         // 서버가 정한 답변 ID·종류 (이어 받을 때는 여기서 처음 안다)
         generationRef.current = part.data;
+        // 서버가 이 회원의 첫 메시지를 받아 답변을 만들기 시작했다 → 광고 전환 '첫 대화'를 한 번 보낸다.
+        if (firstChatPending.current && part.data.kind === "submit") {
+          firstChatPending.current = false;
+          reportAdConversion("first_chat");
+        }
         setStreamInfo(part.data);
         handledGenerations.current.add(part.data.id);
         lastTrigger.current = part.data.kind;

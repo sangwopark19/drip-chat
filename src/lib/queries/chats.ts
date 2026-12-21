@@ -237,6 +237,18 @@ export async function getRoomForUser(roomId: string, userId: string) {
   return room ?? null;
 }
 
+/** 이 회원이 어느 대화방에서든 메시지를 보낸 적이 있는지 (광고 전환 '첫 대화' 판정) */
+export async function hasSentMessage(userId: string) {
+  await connection();
+  const [row] = await db
+    .select({ id: messages.id })
+    .from(messages)
+    .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
+    .where(and(eq(chatRooms.userId, userId), eq(messages.role, "user")))
+    .limit(1);
+  return Boolean(row);
+}
+
 /** 최근 ROOM_MESSAGES_LIMIT개 메시지를 시간순으로 */
 export async function getRoomMessages(roomId: string, limit = ROOM_MESSAGES_LIMIT) {
   await connection();

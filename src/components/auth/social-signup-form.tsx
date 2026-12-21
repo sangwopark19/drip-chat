@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { reportAdConversion } from "@/lib/ads/pixels";
 import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
 import { EMPTY_CONSENTS, SOCIAL_PROVIDER_LABELS, parseSignupConsents, type SocialProvider } from "@/lib/social-auth-shared";
@@ -33,7 +34,11 @@ export function SocialSignupForm({ signup, provider, email, next, children }: Pr
     }).catch(() => null);
     const login = withNext("/login", next);
     if (result?.data?.next) {
-      if (!cancel) trackEvent("auth_social_complete");
+      if (!cancel) {
+        trackEvent("auth_social_complete");
+        // 이 화면은 광고 스크립트를 넣지 않는 화면이라 대기열에 두고, 이동한 다음 화면에서 보낸다.
+        reportAdConversion("sign_up");
+      }
       // 같은 브라우저에서 확인한 서버의 원래 목적지로만 복귀한다.
       return window.location.replace(cancel ? login : next);
     }

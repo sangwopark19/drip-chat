@@ -139,6 +139,8 @@ export type ChatViewProps = {
   explicitScene: boolean;
   /** 페이지를 그릴 때 생성 중이던 답변 (들어오면 이어 받는다) */
   activeGeneration: GenerationInfo | null;
+  /** 이 회원이 아직 어느 방에서도 메시지를 보낸 적이 없는지. 광고 전환 추적을 켠 빌드에서만 채운다(lib/ads) */
+  firstChat?: boolean;
   /** 페이지를 그릴 때의 마지막 방 이벤트 번호 (그 뒤에 다른 화면에서 생긴 변경을 받는다) */
   syncSeq: number;
   /** 답변 본문 ![](주소) 허용 목록 (이 사이트 업로드·저장소 공개 주소 접두어) */
