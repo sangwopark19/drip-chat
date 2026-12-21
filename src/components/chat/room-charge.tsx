@@ -224,7 +224,7 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
             <p className="break-keep text-xs leading-relaxed text-muted-foreground">
               {offer.provider === "mock"
                 ? "모의 결제 후에도 이 방에 머물러요. 작성하던 글은 자동 전송되지 않아요."
-                : "결제 후 ‘이어서 대화하기’를 눌러 이 방으로 돌아오세요. 결제창으로 이동하면 쓰던 글과 읽던 위치를 이 탭에 암호화해 두고 45분 안에 한 번만 복원해요. 자동으로 전송하지 않아요."}
+                : "‘이어서 대화하기’로 돌아올 수 있도록 주문에 이 방을 연결해요. 방을 삭제하면 연결이 끊겨요. 결제창으로 이동할 때 쓰던 글과 읽던 위치를 이 탭에 암호화해 두고 45분 안에 한 번만 복원해요. 글은 직접 보내야 해요."}
             </p>
           </div>,
           test: offer.test, updating, onLeave, refresh,
