@@ -497,3 +497,19 @@ test("서버 콜백은 302 안에서 동의와 세션 발급·취소를 구분�
   const apple = origin + "/api/auth/callback/apple";
   assert.equal(callbackOutcome(new Request(apple, { method: "POST" }), Response.redirect(apple + "?code=private")), undefined);
 });
+
+test("카카오와 Google의 새 가입 동의와 기존 로그인 모두 비회원 대화 복귀 주소를 유지한다", async () => {
+  const next = "/chat/guest?resume=dbba5aae-26aa-4112-a0a5-253ddb483a56";
+  for (const provider of ["kakao", "google"] as const) {
+    const identity = { provider, sub: provider === "kakao" ? "920001" : "guest-google", email: provider + "-guest@example.test", verified: true };
+    const callback = { callbackURL: next, errorCallbackURL: "/signup?next=" + encodeURIComponent(next) };
+    const pending = pendingSignup(await finish(await begin(provider, false, callback), identity));
+    assert.equal(pending.next, next);
+    const result = await post("/social-signup/complete", { signup: pending.signup, consents: required }, pending.cookie);
+    assert.equal((await result.json()).next, next);
+    assert.ok(cookies(result).includes("session_token"));
+    const login = await finish(await begin(provider, false, callback), identity);
+    assert.equal(login.headers.get("location"), next);
+    assert.ok(cookies(login).includes("session_token"));
+  }
+});

@@ -1,3 +1,9 @@
+import { cookies } from "next/headers";
+import { GuestChat } from "@/components/chat/guest-chat";
+import { JoinRoom } from "@/app/(main)/chat/guest/join-room";
+import { advertisedScene } from "@/lib/guest/scenes";
+import { guestDisclosure } from "@/lib/guest/reply";
+import { guestByOwner, guestEligible, guestView, GUEST_COOKIE } from "@/lib/guest/store";
 import { Suspense } from "react";
 import { desc, eq } from "drizzle-orm";
 import Link from "next/link";
@@ -123,6 +129,14 @@ async function CharacterProfile({
   if (blocks) {
     const reason: UnavailableReason | null = blocks.characterBlocked ? "blocked_character" : blocks.creatorBlocked ? "blocked_creator" : null;
     if (reason) return <CharacterUnavailable reason={reason} characterId={character.id} creatorId={character.creatorId} />;
+  }
+
+  const ad = advertisedScene(character.id, query);
+  if (ad && guestEligible(character)) {
+    const guest = guestView(await guestByOwner((await cookies()).get(GUEST_COOKIE)?.value));
+    if (viewer) return guest?.turns.length ? <JoinRoom id={guest.id} /> : <JoinRoom scene={ad} />;
+    return <GuestChat key={ad} scene={ad} initial={guest} name={character.name} creator={character.creator.name}
+      cover={publicGallery(character).coverUrl} disclosure={guestDisclosure()} />;
   }
 
   const tab = query.tab === "comments" ? "comments" : "profile";

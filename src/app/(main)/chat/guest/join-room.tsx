@@ -1,0 +1,59 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { reportAdConversion } from "@/lib/ads/pixels";
+import { AD_WORK, type AdScene } from "@/lib/guest/scenes";
+import { joinAd } from "./actions";
+
+const issues = {
+  expired: "체험이 만료됐거나 이미 다른 계정에 저장된 대화예요.",
+  blocked: "지금은 이 작품과 대화할 수 없어요.",
+  busy: "아직 답변을 만들고 있어요. 잠시 후 다시 시도해 주세요.",
+  network: "연결이 끊겼어요. 다시 시도해 주세요.",
+  limited: "시도 횟수를 초과했어요. 10분 뒤에 다시 시도해 주세요.",
+  code: "처음 대화한 브라우저의 가입 또는 로그인 화면에서 이어가기 번호를 확인해 주세요.",
+  incorrect: "번호가 맞지 않아요. 처음 대화한 브라우저에서 다시 확인해 주세요.",
+};
+
+export function JoinRoom(props: { id: string } | { scene: AdScene }) {
+  const [issue, setIssue] = useState<keyof typeof issues>();
+  const pending = useRef(false);
+  const auto = useRef<HTMLFormElement>(null);
+  const needsCode = issue === "code" || issue === "incorrect";
+  async function enter(code?: string) {
+    if (pending.current) return;
+    pending.current = true;
+
+    try {
+      const result = await joinAd("id" in props ? { id: props.id, code } : { scene: props.scene });
+      if ("error" in result) {
+        pending.current = false;
+        setIssue(result.error);
+        return;
+      }
+      if (result.first) reportAdConversion("first_chat");
+      window.location.replace("/chat/" + result.roomId);
+    } catch {
+      pending.current = false;
+      setIssue("network");
+    }
+  }
+  useEffect(() => { auto.current?.requestSubmit(); }, []);
+  return (
+    <section className="m-auto flex w-full max-w-sm flex-col gap-4 p-6 text-center" data-track-mask>
+      <h1 className="text-xl font-bold">{needsCode ? "다른 브라우저에서 대화 이어가기" : "채성현과 대화하기"}</h1>
+      <p role="status" className="break-keep text-sm text-muted-foreground">{issue ? issues[issue] : "대화방을 열고 있어요."}</p>
+      <form hidden ref={auto} onSubmit={e => { e.preventDefault(); void enter(); }} />
+      {needsCode && (
+        <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void enter(String(new FormData(e.currentTarget).get("code"))); }}>
+          <input className="h-12 rounded-xl border text-center tracking-widest" inputMode="numeric" autoComplete="off"
+            pattern="[0-9]{8}" required maxLength={8} aria-label="이어가기 번호" name="code" placeholder="8자리 번호" />
+          <Button>대화 이어가기</Button>
+        </form>
+      )}
+      {(issue === "busy" || issue === "network") && <Button onClick={() => void enter()}>다시 시도</Button>}
+      {issue && <a className="text-sm underline" href={"/character/" + AD_WORK}>작품 상세 보기</a>}
+    </section>
+  );
+}

@@ -1,0 +1,30 @@
+"use server";
+
+import { cookies } from "next/headers";
+import { z } from "zod";
+import { auth } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/session";
+import { rateLimit } from "@/lib/rate-limit";
+import { enterAdRoom, GUEST_COOKIE, recoveryCode } from "@/lib/guest/store";
+import { isScene, type AdScene } from "@/lib/guest/scenes";
+
+export async function joinAd(input: { scene: AdScene } | { id: string; code?: string }) {
+  const current = await getCurrentUser();
+  if (!current) return { error: "expired" } as const;
+  if ("id" in input) {
+    const { id, code } = input;
+    if (!z.uuid().safeParse(id).success) return { error: "expired" } as const;
+    const token = (await cookies()).get(GUEST_COOKIE)?.value;
+    let verifiedCode = false;
+    if (code) {
+      if (!/^\d{8}$/.test(code)) return { error: "incorrect" } as const;
+      if (!await rateLimit("guest:code:" + id, 6, 600) || !await rateLimit("guest:account:" + current.id, 12, 600))
+        return { error: "limited" } as const;
+      verifiedCode = code === recoveryCode(id, (await auth.$context).secret);
+      if (!verifiedCode) return { error: "incorrect" } as const;
+    }
+    return enterAdRoom(current.id, { id, token, verifiedCode });
+  }
+  if (!isScene(input.scene)) return { error: "blocked" } as const;
+  return enterAdRoom(current.id, { scene: input.scene });
+}

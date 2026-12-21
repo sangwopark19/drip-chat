@@ -1,0 +1,180 @@
+"use client";
+
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUp, ChevronLeft, Loader2 } from "lucide-react";
+import { PosterImage } from "@/components/character/poster-image";
+import { AvatarImg } from "@/components/common/avatar-img";
+import { HideAppHeader } from "@/components/layout/hide-app-header";
+import { withNext } from "@/components/auth/safe-next";
+import { trackEvent } from "@/lib/analytics/track";
+import { AD_WORK, GUEST_LIMIT, GUEST_TEXT_MAX, guestPath, openings, type AdScene, type GuestView } from "@/lib/guest/scenes";
+import type { guestDisclosure } from "@/lib/guest/reply";
+
+type Props = {
+  scene: AdScene; initial: GuestView | null; name: string; cover: string | null; creator: string;
+  disclosure: ReturnType<typeof guestDisclosure>;
+};
+
+async function request(body: object): Promise<GuestView> {
+  const response = await fetch("/api/chat/guest", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data.view;
+}
+
+export function GuestChat({ scene, initial, name, cover, creator, disclosure }: Props) {
+  const [view, setView] = useState(initial);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState("");
+  const [error, setError] = useState("");
+  const [consent, setConsent] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const frame = useRef<HTMLElement>(null);
+  const scroll = useRef<HTMLDivElement>(null);
+  const locked = useRef(false);
+  const turns = view?.turns ?? [];
+  const count = turns.length;
+  const opening = openings[count && view ? view.scene : scene];
+  const done = count >= GUEST_LIMIT;
+  const next = view ? guestPath(view.id) : "/character/" + AD_WORK;
+  const signup = withNext("/signup", next);
+  const login = withNext("/login", next);
+  const disabled = Boolean(sending || (disclosure && !consent));
+
+  useLayoutEffect(() => {
+    const area = scroll.current;
+    if (area && (count || sending)) area.scrollTop = area.scrollHeight;
+  }, [count, sending, error]);
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    function resize() {
+      const box = frame.current;
+      if (!box || !viewport || viewport.scale !== 1) return;
+      box.style.height = viewport.height + "px";
+      box.style.top = viewport.offsetTop + "px";
+      if (scroll.current && document.activeElement === input.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+    }
+    resize();
+    viewport.addEventListener("resize", resize);
+    viewport.addEventListener("scroll", resize);
+    return () => {
+      viewport.removeEventListener("resize", resize);
+      viewport.removeEventListener("scroll", resize);
+    };
+  }, []);
+
+  async function send(value: string) {
+    const text = value.trim();
+    if (!text || locked.current || disabled || done) return;
+    locked.current = true;
+    setSending(text);
+    setDraft("");
+    setError("");
+    try {
+      const session = view ?? await request({ scene });
+      setView(session);
+      if (session.turns.length !== count) {
+        setDraft(text);
+        return;
+      }
+      const updated = await request({
+        id: session.id, expected: count, scene: count ? session.scene : scene, text,
+        consent: consent ? disclosure?.copyVersion : undefined,
+      });
+      setView(updated);
+      if (updated.turns.length === 1) trackEvent("guest_first_reply");
+      if (updated.turns.length === GUEST_LIMIT) trackEvent("guest_signup_prompt");
+    } catch (e) {
+      setDraft(text);
+      setError(e instanceof Error && /[가-힣]/.test(e.message) ? e.message : "연결이 끊겼어요. 새로고침해서 마지막 답변을 확인해 주세요.");
+    } finally {
+      locked.current = false;
+      setSending("");
+    }
+  }
+
+  const bubble = "ml-auto w-fit max-w-[86%] whitespace-pre-wrap rounded-2xl rounded-tr-sm bg-primary px-4 py-3 text-primary-foreground";
+  return (
+    <div className="fixed inset-0 z-40 bg-muted/50 backdrop-blur-xl" data-track-mask>
+      <HideAppHeader desktop />
+      <section ref={frame} aria-label={name + " 무료 대화"} className="fixed inset-x-0 top-0 mx-auto flex h-dvh max-w-2xl flex-col bg-background sm:border-x">
+        <header className="flex shrink-0 items-center gap-2 border-b px-3 pt-[env(safe-area-inset-top)]">
+          <a href={"/character/" + AD_WORK} aria-label="작품 상세 보기" className="grid size-11 place-items-center"><ChevronLeft /></a>
+          <div className="flex-1 py-3">
+            <h1 className="font-bold">{name}</h1>
+            <p className="text-xs text-muted-foreground">제작자 {creator}</p>
+          </div>
+          <span className="mr-2 text-sm font-medium text-primary" aria-live="polite">{done ? "무료 대화 완료" : "무료 답변 " + (GUEST_LIMIT - count) + "회 남음"}</span>
+        </header>
+        <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          <div className="mx-auto max-w-xl space-y-5 px-5 py-5 text-[15px] leading-relaxed break-words">
+            <div className="relative mx-auto aspect-[4/3] max-h-[32dvh] w-full overflow-hidden rounded-2xl bg-muted [&_img]:object-[50%_28%]">
+              <PosterImage src={cover} priority />
+            </div>
+            <p className="break-keep font-serif leading-7 text-muted-foreground">{opening.situation}</p>
+            <div className="flex items-start gap-2.5">
+              <AvatarImg className="size-9 object-top" src={cover} name={name} />
+              <p className="whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-muted px-4 py-3 font-medium">{opening.firstMessage}</p>
+            </div>
+            <div role="log" aria-label="대화 내용" className="space-y-5">
+              {turns.map((turn, i) => (
+                <div key={i} className="space-y-5">
+                  <p className={bubble}>{turn.text}</p>
+                  <div className="flex items-start gap-2.5">
+                    <AvatarImg className="size-9 object-top" src={cover} name={name} />
+                    <p className="min-w-0 whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-muted px-4 py-3">{turn.answer}</p>
+                  </div>
+                </div>
+              ))}
+              {sending && <>
+                <p className={bubble}>{sending}</p>
+                <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{name}이 답장을 쓰고 있어요</p>
+              </>}
+            </div>
+          </div>
+        </div>
+        <div className="shrink-0 border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+          {done ? (
+            <div className="mx-auto grid max-w-md gap-2 text-center">
+              <h2 className="text-lg font-bold">{name}과 계속 대화할까요?</h2>
+              <p className="mb-1 text-sm text-muted-foreground">지금 나눈 대화를 그대로 저장하고 이어갈 수 있어요.</p>
+              <a href={signup} className="rounded-xl bg-primary py-3 font-semibold text-primary-foreground">가입하고 이어서 대화하기</a>
+              <a href={login} className="py-2 text-sm font-medium underline">이미 계정이 있어요 · 로그인</a>
+            </div>
+          ) : (
+            <>
+              {error && <p role="alert" className="mb-2 text-sm text-destructive">{error} <button className="underline" onClick={() => location.reload()}>새로고침</button></p>}
+              {disclosure && <label className="mb-2 flex gap-2 text-xs">
+                <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} />
+                대화 생성을 위해 {disclosure.recipients.join(", ")}에 작품 설정과 이 대화를 보내는 데 동의합니다.
+              </label>}
+              {!count && !sending && !draft && <div className="mb-3 flex flex-wrap gap-2">
+                {opening.replySuggestions.map(line => <button key={line} disabled={disabled} onClick={() => void send(line)}
+                  className="rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-left text-sm text-primary hover:bg-primary/10">{line}</button>)}
+              </div>}
+              <form className="flex items-end gap-2" onSubmit={e => { e.preventDefault(); void send(draft); }}>
+                <textarea ref={input} aria-label="메시지" rows={1} maxLength={GUEST_TEXT_MAX} placeholder={name + "에게 답장하기"}
+                  className="max-h-28 min-h-12 flex-1 resize-none rounded-2xl bg-muted px-4 py-3 text-base [field-sizing:content] min-w-0"
+                  readOnly={Boolean(sending)} value={draft} onChange={e => setDraft(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+                      e.preventDefault(); void send(draft);
+                    }
+                  }} />
+                <button type="submit" aria-label="전송" disabled={disabled || !draft.trim()} className="grid size-12 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-45"><ArrowUp /></button>
+              </form>
+              <div className="mt-2 text-center text-xs leading-5 text-muted-foreground">
+                {count || error ? <a className="inline-block py-1 font-medium text-primary underline" href={signup}>지금 가입하거나 로그인해서 이어가기</a>
+                  : <>만 14세 이상 · AI 대화는 24시간 임시 저장돼요. <a className="underline" href="/policy/privacy" target="_blank" rel="noreferrer">개인정보 안내</a></>}
+              </div>
+            </>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

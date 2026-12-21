@@ -771,6 +771,8 @@ export const chatRooms = pgTable(
       .notNull()
       .references(() => characters.id, { onDelete: "cascade" }),
     title: text("title").notNull().default(""),
+    /** 광고를 통해 시작한 방만, 일반 방은 null */
+    adScene: text("ad_scene"),
     /** characters.scenarios 의 인덱스 */
     scenarioIndex: integer("scenario_index").notNull().default(0),
     personaId: uuid("persona_id").references(() => personas.id, { onDelete: "set null" }),
@@ -820,6 +822,18 @@ export const chatRooms = pgTable(
     index("chat_rooms_character_idx").on(t.characterId),
   ],
 ).enableRLS();
+
+/** 답변에 성공한 왕복만 기록한다. 가입 후에는 본문을 비우고 중복 복귀용 방 번호만 남긴다. */
+export const guestChats = pgTable("guest_chats", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ownerHash: text("owner_hash").notNull().unique(),
+  scene: text("scene").notNull(),
+  turns: jsonb("turns").$type<{ text: string; answer: string; model: string }[]>().notNull().default([]),
+  pending: uuid("pending"),
+  pendingUntil: timestamp("pending_until", { withTimezone: true }),
+  roomId: uuid("room_id"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+}, t => [index("guest_chats_expiry_idx").on(t.expiresAt)]).enableRLS();
 
 export type MessageMeta = {
   layouts?: ReplyLayouts;

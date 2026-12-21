@@ -405,6 +405,7 @@ export async function branchRoom(roomId: string, id: string, title?: string): Pr
         inlineImages: source.inlineImages,
         lorebookLimit: source.lorebookLimit,
         unlockedImages: source.unlockedImages,
+        adScene: source.adScene,
         branchedFrom: source.id,
         title: name || `${source.title || "대화"} (분기)`.slice(0, 40),
         messageCount: copied.length,

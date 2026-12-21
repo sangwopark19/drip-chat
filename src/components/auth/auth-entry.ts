@@ -1,3 +1,4 @@
+import { guestResumeId } from "@/lib/guest/scenes";
 import { regexes } from "zod/mini";
 import type { SocialProvider, SocialProviderAvailability } from "@/lib/social-auth-shared";
 import { BROWSER_SWITCH, browserCampaign } from "@/lib/ad-home";
@@ -54,6 +55,8 @@ export function publicWorkId(character: Pick<CharacterWithMeta, "id" | "visibili
 /** 검증된 공개 작품과 선택한 장면 순번만 사용한다. 원래 next의 쿼리·해시·대화 시작 표는 옮기지 않는다. */
 export function browserEntryPath(mode: "login" | "signup", next: string, workId?: string, scene?: number) {
   const path = mode === "signup" ? "/signup" : "/login";
+  // 비회원 대화 번호만 허용한다. 번호만으로는 대화를 읽거나 가져올 수 없다.
+  if (guestResumeId(next)) return withNext(path, next);
   const code = couponTarget(next);
   if (code) return withNext(path, code === "AREUNXMAS" ? couponHref(code) : "/store?tab=rewards");
   if (!workId || !regexes.uuid().test(workId)) return path;
