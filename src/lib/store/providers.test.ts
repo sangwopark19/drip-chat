@@ -275,7 +275,7 @@ test("심사 DB·통지 경로를 구분하고 암호문을 다른 사건으로 
   assert.throws(() => playNotice(message("other"), "expected"));
 });
 
-test("Play 서버-주문-원장 연동 · 소비 응답 유실 뒤 재조회, 환불 통지 중복과 팬 유입 적립 제외", async (t) => {
+test("Play 소비 응답 유실과 환불 통지가 겹쳐도 팬 유입 적립·회수는 한 번씩만 처리한다", async (t) => {
   const buyer = await owner(),
     creator = await owner();
   await db.update(user).set({ creatorGrade: "star" }).where(eq(user.id, creator));
@@ -325,8 +325,8 @@ test("Play 서버-주문-원장 연동 · 소비 응답 유실 뒤 재조회, �
   });
   await assert.rejects(processNativeReceipt(ctx, "play", buyer, item.orderId, token), /response_lost/);
   assert.equal((await getWallet(buyer)).paid, 1000);
-  assert.equal((await db.select().from(user).where(eq(user.id, creator)))[0].stars, 0);
-  assert.equal(await db.$count(starTransactions, eq(starTransactions.orderId, item.orderId)), 0);
+  assert.equal((await db.select().from(user).where(eq(user.id, creator)))[0].stars, 55);
+  assert.equal(await db.$count(starTransactions, eq(starTransactions.orderId, item.orderId)), 1);
   assert.equal((await getWallet(creator)).bonus, REFERRAL_REWARD);
   assert.equal(await donationBalance(buyer), 0);
   await db.update(storeInbox).set({ availableAt: new Date(0) });
@@ -344,24 +344,30 @@ test("Play 서버-주문-원장 연동 · 소비 응답 유실 뒤 재조회, �
   assert.equal((await getWallet(buyer)).paid, 0);
   assert.equal((await db.select().from(user).where(eq(user.id, creator)))[0].stars, 0);
   assert.equal((await getWallet(creator)).bonus, 0);
-  assert.equal(await db.$count(financialEffects, eq(financialEffects.orderId, item.orderId)), 0);
+  assert.equal(await db.$count(financialEffects, eq(financialEffects.orderId, item.orderId)), 2);
   assert.equal((await db.select().from(orders).where(eq(orders.id, item.orderId)))[0].status, "canceled");
   assert.ok((await db.select().from(storeInbox)).every((x) => x.state === "done" && !x.sealed));
 });
 
-test("신규 Apple·Play 충전과 이용권은 팬 유입 적립 없이 웹 결제의 추천 보상을 유지한다", async () => {
+test("Apple·Play 6종과 웹은 첫 결제부터 6개월간 같은 추천인에게 실결제액의 5%를 한 번씩 적립한다", async () => {
   for (const store of ["apple", "play"] as const) {
     const buyer = await owner(), creator = await owner();
     await db.update(user).set({ creatorGrade: "star" }).where(eq(user.id, creator));
     await db.insert(referrals).values({ refereeId: buyer, referrerId: creator });
     const ctx = liveContext(config);
-    for (const item of listStoreProducts(ctx, store).filter((p) => p.sku === sku || p.durationSeconds)) {
+    let firstPayment: Date | undefined;
+    let paid = 0;
+    const expected = new Map<string, number>();
+    for (const item of listStoreProducts(ctx, store)) {
       const { version, won } = item;
       const order = await createStoreOrder(ctx, {
         userId: buyer, commandId: randomUUID(), sku: item.sku, store, version, won,
       });
       assert.ok(!("legacyFanAward" in order));
       const purchasedAt = new Date();
+      firstPayment ??= purchasedAt;
+      paid += item.paid;
+      expected.set(order.orderId, Math.floor(won * 0.05));
       const evidence: typeof ctx = {
         ...ctx, verify: async () => ({
           store, realm: "prod" as const, app, binding: order.binding, sku: item.sku, won, purchasedAt, quantity: 1,
@@ -372,10 +378,12 @@ test("신규 Apple·Play 충전과 이용권은 팬 유입 적립 없이 웹 결
       const input = { userId: buyer, orderId: order.orderId, proof: "synthetic" };
       await reconcileStorePurchase(evidence, input);
       await reconcileStorePurchase(evidence, input);
-      assert.equal(await db.$count(financialEffects, eq(financialEffects.orderId, order.orderId)), 0);
+      assert.equal(await db.$count(financialEffects, eq(financialEffects.orderId, order.orderId)), 1);
     }
+    assert.equal(expected.size, 6);
+    assert.ok(firstPayment);
     assert.equal((await getWallet(creator)).bonus, REFERRAL_REWARD);
-    assert.equal(await db.$count(starTransactions, eq(starTransactions.userId, creator)), 0);
+    assert.equal(await db.$count(starTransactions, eq(starTransactions.userId, creator)), 6);
     const web = "ord_" + randomUUID();
     await db.insert(orders).values({
       id: web, provider: "firstpay", kind: "charge", productId: "drip-1000", orderName: "합성", amount: 1000, userId: buyer,
@@ -383,22 +391,76 @@ test("신규 Apple·Play 충전과 이용권은 팬 유입 적립 없이 웹 결
     await fulfillOrder(web);
     await fulfillOrder(web);
     assert.equal(await donationBalance(buyer), 1000);
-    assert.equal((await getWallet(buyer)).paid, 2000);
+    assert.equal((await getWallet(buyer)).paid, paid + 1000);
     assert.equal((await getWallet(creator)).bonus, REFERRAL_REWARD);
     const credits = await db.select().from(starTransactions).where(eq(starTransactions.userId, creator));
-    assert.deepEqual(credits.map((c) => [c.type, c.amount, c.orderId]), [["fan", 50, web]]);
+    expected.set(web, 50);
+    assert.equal(credits.length, expected.size);
+    assert.ok(credits.every((c) => c.type === "fan"));
+    assert.deepEqual(new Map(credits.map((c) => [c.orderId, c.amount])), expected);
+    const [link] = await db.select().from(referrals).where(eq(referrals.refereeId, buyer));
+    assert.deepEqual(link.rewardedAt, firstPayment);
+    const until = new Date(firstPayment);
+    until.setMonth(until.getMonth() + 6);
+    assert.deepEqual(link.fanUntil, until);
   }
 });
 
-test("변경 전 대기 주문만 늦은 승인에도 팬 보상 유지, 환불·반전·중복 통지는 기지급 기준으로 조정", async () => {
-  for (const legacy of [true, false]) {
+test("제작자 등급이 없는 추천인은 앱 결제 시 일반 초대 보너스만 받는다", async () => {
+  const buyer = await owner(), inviter = await owner();
+  await db.insert(referrals).values({ refereeId: buyer, referrerId: inviter });
+  const ctx = liveContext(config);
+  const item = await createStoreOrder(ctx, { userId: buyer, commandId: randomUUID(), store: "apple", sku, won: 1100, version: 2 });
+  await reconcileStorePurchase({
+    ...ctx, verify: async () => ({
+      store: "apple", realm: "prod", app, binding: item.binding, sku, won: 1100, purchasedAt: new Date(),
+      quantity: 1, currency: "KRW", country: "KR", externalId: item.orderId, eventId: item.orderId,
+      status: "purchased", revision: 1, refunded: 0,
+    }),
+  }, { userId: buyer, orderId: item.orderId, proof: "synthetic" });
+  assert.equal((await getWallet(inviter)).bonus, REFERRAL_REWARD);
+  assert.equal((await db.select().from(referrals).where(eq(referrals.refereeId, buyer)))[0].fanUntil, null);
+  assert.equal(await db.$count(starTransactions, eq(starTransactions.orderId, item.orderId)), 0);
+});
+
+test("웹에서 시작한 팬 보상 기간은 스토어 승인 시각으로 판정하고 재결제로 연장하지 않는다", async () => {
+  const buyer = await owner(), creator = await owner();
+  await db.update(user).set({ creatorGrade: "sprout" }).where(eq(user.id, creator));
+  await db.insert(referrals).values({ refereeId: buyer, referrerId: creator });
+  const web = "ord_" + randomUUID();
+  await db.insert(orders).values({
+    id: web, provider: "firstpay", kind: "charge", productId: "drip-1000", orderName: "합성", amount: 1000, userId: buyer,
+  });
+  await fulfillOrder(web);
+  const [link] = await db.select().from(referrals).where(eq(referrals.refereeId, buyer));
+  assert.ok(link.fanUntil);
+  const deadline = +link.fanUntil;
+  for (const [store, delta] of [["apple", -1], ["play", 0], ["apple", 1]] as const) {
+    const ctx = liveContext(config);
+    const item = await createStoreOrder(ctx, { userId: buyer, commandId: randomUUID(), store, sku, won: 1100, version: 2 });
+    await reconcileStorePurchase({
+      ...ctx, now: () => new Date(deadline + 60000),
+      verify: async () => ({
+        store, realm: "prod", app, binding: item.binding, sku, won: 1100, purchasedAt: new Date(deadline + delta),
+        quantity: 1, currency: "KRW", country: "KR", externalId: item.orderId, eventId: item.orderId,
+        status: "purchased", revision: 1, refunded: 0,
+      }),
+    }, { userId: buyer, orderId: item.orderId, proof: "synthetic" });
+    assert.equal(await db.$count(starTransactions, eq(starTransactions.orderId, item.orderId)), delta < 0 ? 1 : 0);
+  }
+  assert.equal((await db.select().from(user).where(eq(user.id, creator)))[0].stars, 105);
+  assert.deepEqual((await db.select().from(referrals).where(eq(referrals.refereeId, buyer)))[0], link);
+});
+
+test("새 주문과 이전 제외 기간의 대기 주문은 환불·반전·중복 통지에도 원주문 기준을 유지한다", async () => {
+  for (const eligible of [true, false]) {
     const buyer = await owner(), creator = await owner();
     await db.update(user).set({ creatorGrade: "star", stars: 700 }).where(eq(user.id, creator));
     await db.insert(referrals).values({ refereeId: buyer, referrerId: creator });
     const ctx = liveContext(config);
     const request = { userId: buyer, commandId: randomUUID(), store: "apple" as const, sku, won: 1100, version: 2 };
     const order = await createStoreOrder(ctx, request);
-    if (legacy) await db.update(storeOrders).set({ legacyFanAward: true }).where(eq(storeOrders.orderId, order.orderId));
+    if (!eligible) await db.update(storeOrders).set({ legacyFanAward: false }).where(eq(storeOrders.orderId, order.orderId));
     assert.deepEqual(await createStoreOrder(ctx, request), order);
     const purchasedAt = new Date();
     for (const [revision, status, refunded, stars] of [
@@ -417,8 +479,8 @@ test("변경 전 대기 주문만 늦은 승인에도 팬 보상 유지, 환불�
       await reconcileStorePurchase(evidence, input);
       await reconcileStorePurchase(evidence, input);
       assert.equal((await getWallet(buyer)).paid, 1000 - (refunded * 1000) / 1100);
-      assert.equal((await db.select().from(user).where(eq(user.id, creator)))[0].stars, 700 + (legacy ? stars : 0));
-      assert.equal(await db.$count(starTransactions, eq(starTransactions.orderId, order.orderId)), legacy ? revision : 0);
+      assert.equal((await db.select().from(user).where(eq(user.id, creator)))[0].stars, 700 + (eligible ? stars : 0));
+      assert.equal(await db.$count(starTransactions, eq(starTransactions.orderId, order.orderId)), eligible ? revision : 0);
     }
   }
 });
@@ -498,6 +560,7 @@ test("심사 계정도 지갑·주문을 격리하고 제작자 수익 조회와
     await assert.rejects(createStoreOrder({ ...ctx, db }, request), /store_disabled/);
     await assert.rejects(createStoreOrder({ ...ctx, mode: "live" }, request), /dbId/);
     const item = await createStoreOrder(ctx, request);
+    assert.equal((await review.select().from(storeOrders).where(eq(storeOrders.orderId, item.orderId)))[0].legacyFanAward, false);
     await reconcileStorePurchase(
       {
         ...ctx,
@@ -522,6 +585,7 @@ test("심사 계정도 지갑·주문을 격리하고 제작자 수익 조회와
       { userId, orderId: item.orderId, proof: "synthetic" },
     );
     assert.equal((await getWallet(userId, ctx.db)).paid, 1000);
+    assert.equal(await review.$count(financialEffects), 0);
     assert.equal((await getWallet(userId)).paid, 0);
     assert.equal(await db.$count(orders, eq(orders.userId, userId)), 0);
     const guest = await issueGuest(ctx.db, "prod", {

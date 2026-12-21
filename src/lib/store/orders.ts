@@ -245,7 +245,8 @@ export async function createStoreOrder(context: StoreContext, input: z.infer<typ
         paid: product.paid,
         bonus: product.bonus,
         durationSeconds: product.durationSeconds,
-        legacyFanAward: false,
+        // 이전 주문은 생성 당시의 값을 유지한다. 신규 실결제는 웹과 같은 팬 유입 보상을 적용한다.
+        legacyFanAward: live,
         createdAt: now,
       })
       .returning();
