@@ -46,20 +46,24 @@ test("통화·시간대·권한·파싱 오류와 중복·불완전한 페이지
 });
 
 test("틱톡은 큰 광고 ID를 문자열로 유지하며 날짜별 지출과 페이지 총 행 수를 확인한다", async () => {
-  const call = (total: number) => fetchSpend("tiktok", config, "fake", at, async (url, req) => {
+  const call = (total: number, truncated = false) => fetchSpend("tiktok", config, "fake", at, async (url, req) => {
     assert.equal(new Headers(req.headers).get("Access-Token"), "fake");
     if (url.pathname.endsWith("/info/")) return Response.json({ code: 0, data: { list: [
       { advertiser_id: config.tiktok, currency: "KRW", timezone: "Asia/Seoul" },
     ] } });
     assert.equal(url.searchParams.get("advertiser_id"), config.tiktok);
     assert.equal(url.searchParams.get("data_level"), "AUCTION_AD");
+    assert.deepEqual(JSON.parse(url.searchParams.get("filtering")!), ["campaign_status", "adgroup_status", "ad_status"].map(field_name => ({
+      field_name, filter_type: "IN", filter_value: '["STATUS_ALL"]',
+    })));
     const page = Number(url.searchParams.get("page"));
     return Response.json({ code: 0, data: { list: [{ dimensions: {
       stat_time_day: day + " 00:00:00", ad_id: "9999999999999999" + page }, metrics: { spend: String(10 * page) },
-    }], page_info: { page, total_page: 2, total_number: total } } });
+    }], page_info: { page, total_page: 2, total_number: total } } }, truncated ? { headers: { "x-tt-ads-throttle": "1" } } : {});
   });
   assert.deepEqual(await call(2), [{ day, creative: "ugc_box_a", amount: 10 }, { day, creative: "ugc_box_b", amount: 20 }]);
   await assert.rejects(call(3));
+  await assert.rejects(call(2, true));
 });
 
 test("쇼츠 스크립트 미리보기는 외부 호출 없이 끝나고 실행 시 원화 일별 합만 전송한다", () => {

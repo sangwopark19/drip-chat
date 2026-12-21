@@ -60,6 +60,7 @@ export async function fetchSpend(network: Network, config: Accounts, token: stri
     const headers = new Headers();
     headers.set(meta ? "Authorization" : "Access-Token", meta ? "Bearer " + token : token);
     const res = await request(url, { signal, headers, redirect: "error", cache: "no-store" });
+    if (!meta && res.headers.has("x-tt-ads-throttle")) throw new Problem("format");
     if (res.status === 401 || res.status === 403) throw new Problem("auth");
     if (!res.ok && res.status !== 400) throw new Problem("unavailable");
     const body = await res.json();
@@ -101,6 +102,10 @@ export async function fetchSpend(network: Network, config: Accounts, token: stri
       const report = ttPage.parse(await get("/report/integrated/get/", {
         advertiser_id: config.tiktok, report_type: "BASIC", data_level: "AUCTION_AD",
         dimensions: '["ad_id","stat_time_day"]', metrics: '["spend"]', start_date: from, end_date: to,
+        // 기본값 STATUS_NOT_DELETE로 조회하면 중지 후 삭제한 광고의 과거 비용이 집계에서 빠진다.
+        filtering: JSON.stringify(["campaign_status", "adgroup_status", "ad_status"].map(field_name => ({
+          field_name, filter_type: "IN", filter_value: '["STATUS_ALL"]',
+        }))),
         page_size: "500", page: String(page),
       }));
       if (page !== report.page_info.page) throw new Problem("format");
