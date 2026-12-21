@@ -1,4 +1,6 @@
-import { headers } from "next/headers";
+import { guestResumeId } from "@/lib/guest/scenes";
+import { guestByOwner, GUEST_COOKIE, recoveryCode } from "@/lib/guest/store";
+import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { christmasCoupon } from "@/components/events/gift-offer";
@@ -53,6 +55,9 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
   const browser = authBrowser(ua, error ? undefined : params.open, authProviders);
   const character = await authCharacter(destinationPath, params.scene);
   const next = character?.resumedChatPath ?? destinationPath;
+  const resume = guestResumeId(next);
+  const guest = resume ? await guestByOwner((await cookies()).get(GUEST_COOKIE)?.value) : null;
+  const code = resume && guest?.id === resume ? recoveryCode(resume, (await auth.$context).secret) : null;
   const signupHref = withNext("/signup", next);
   const loginHref = withNext("/login", next);
   return (
@@ -60,6 +65,13 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
       <div className="flex flex-col gap-4">
         <AuthSwitch mode={mode} signupHref={signupHref} loginHref={loginHref} />
         <AuthIntro mode={mode} next={next} />
+        {resume && <div data-track-mask className="rounded-xl bg-muted/60 px-4 py-3 text-sm leading-relaxed">
+          <p>가입하거나 로그인하면 채성현과 나눈 대화가 이 계정에 저장돼요.</p>
+          {code && <p className="mt-1 text-xs text-muted-foreground">
+            다른 브라우저에서 열 때만 필요한 이어가기 번호 <strong className="select-all text-sm tracking-wider text-foreground">{code}</strong>
+            <br />번호를 다른 사람에게 알려주지 마세요.
+          </p>}
+        </div>}
         <SocialAuth
           mode={mode}
           next={next}

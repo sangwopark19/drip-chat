@@ -1,4 +1,5 @@
 import "server-only";
+import { roomScenario } from "@/lib/guest/scenes";
 import { and, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatRooms, messages, personas, roomClassifications, userNotes, type ChatRoom } from "@/db/schema";
@@ -146,7 +147,7 @@ export async function buildChatContext(opts: BuildOptions) {
   const total = (rows[0]?.roomTotal ?? 0) - (rows.length - history.length);
   // 창 시작점을 메시지 수 기준 블록 단위로 정해 다음 블록까지 앞부분이 그대로 유지되게 한다 (프롬프트 캐시 재사용).
   const { start, messages: windowed } = contextWindow(history, total, opts.memoryLimit);
-  const scenario = opts.character.scenarios[opts.room.scenarioIndex] ?? opts.character.scenarios[0] ?? null;
+  const scenario = roomScenario(opts.character, opts.room);
   const names = { user: opts.persona.name, char: opts.character.name };
   // 고정 상태창을 켠 작품이면 로어북·세부기억 검색에서 답변 끝 상태창 태그를 뺀다 (태그 지시를 넣지 않는 보조 작업도 같다).
   const statusWindowOn = Boolean(activeStatusWindow(opts.character.chatSettings?.statusWindow));

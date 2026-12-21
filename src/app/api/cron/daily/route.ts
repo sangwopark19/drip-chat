@@ -1,6 +1,6 @@
 import { and, eq, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { characters, deletedAccounts, notifications } from "@/db/schema";
+import { characters, deletedAccounts, guestChats, notifications } from "@/db/schema";
 import { syncVenicePrices } from "@/lib/ai/venice-pricing";
 import { recoverChatCharges } from "@/lib/chat/charge-recovery";
 import { pruneGenerations } from "@/lib/chat/generation";
@@ -107,6 +107,7 @@ export async function GET(req: Request) {
   });
 
   await pruneRateLimits();
+  await db.delete(guestChats).where(lt(guestChats.expiresAt, new Date()));
   await pruneMobileAuth(db);
   await pruneIntents(db);
   await pruneAxReadLog().catch(() => console.error("[cron] AX 읽기 기록 정리 실패"));

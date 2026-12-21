@@ -1,3 +1,4 @@
+import { roomScenario } from "@/lib/guest/scenes";
 import { Suspense } from "react";
 import { inArray } from "drizzle-orm";
 import { notFound } from "next/navigation";
@@ -98,7 +99,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         .where(inArray(imageGenerations.id, generationIds))
     : [];
 
-  const scenario = character.scenarios[room.scenarioIndex] ?? character.scenarios[0] ?? null;
+  const scenario = roomScenario(character, room);
   const names = { user: persona.name, char: character.name };
   const fill = (text: string) => fillPlaceholders(text, names);
   const initialModelId =
