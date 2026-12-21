@@ -41,7 +41,7 @@ export function AnalyticsSettings({ className }: { className?: string }) {
             방문 분석
           </Label>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            어떤 경로로 들어와 어떤 화면을 보고 무엇을 눌렀는지 기록해 화면을 고치는 데 써요. 입력한 글과 대화 내용은 담지 않아요.
+            어떤 경로로 들어와 어떤 화면을 보고 무엇을 눌렀는지 기록해 화면을 고치는 데 써요. 광고를 보고 들어온 방문이 가입·결제로 이어졌는지 광고 사업자(Meta·Google)와 확인하는 데도 써요. 입력한 글과 대화 내용은 담지 않아요.
           </p>
         </div>
         <Switch
