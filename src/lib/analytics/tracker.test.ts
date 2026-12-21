@@ -142,11 +142,19 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     assert.equal(flush, undefined);
     interact({ isTrusted: true } as Event);
     interact({ isTrusted: true } as Event);
+    // 체험 완료 신호는 즉시 보내고, 화면에 실제로 표시됐다는 신호는 뒤이어 한 번만 보낸다.
+    const start = sent.length;
     window.__dripAnalytics!.track("guest_first_reply");
+    assert.deepEqual(sent.slice(start).map(b => b.e.map(e => e.n)), [["reader_interaction", "guest_first_reply"]]);
     window.__dripAnalytics!.track("guest_reply_visible", { turn: 1, ms: 400 });
     const runFlush = () => flush?.();
     runFlush();
-    assert.deepEqual(sent.at(-1)?.e.map(e => e.n), ["reader_interaction", "guest_first_reply", "guest_reply_visible"]);
+    window.__dripAnalytics!.track("guest_signup_prompt");
+    runFlush();
+    assert.deepEqual(sent.slice(start).map(b => b.e.map(e => e.n)), [
+      ["reader_interaction", "guest_first_reply"], ["guest_reply_visible"], ["guest_signup_prompt"],
+    ]);
+    assert.equal(new Set(sent.slice(start).map(b => b.s)).size, 1);
     let beacons = 0;
     stub("navigator", { language: "ko", sendBeacon: () => { beacons++; return false; } });
     window.__dripAnalytics!.track("auth_kakao_web");

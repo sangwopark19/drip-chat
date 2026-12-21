@@ -62,10 +62,9 @@ const FLUSH_DELAY_MS = 5000;
 // 인앱 브라우저를 닫거나 인증·결제로 이동하면 pagehide 자체가 없을 수 있다.
 // 독자가 계속 읽을 수 있게 전송 응답은 기다리지 않는다.
 const READER_SIGNALS = new Set([
-  "reader_interaction", "guest_first_send", "guest_first_reply", "guest_signup_prompt",
-  "guest_reply_visible", "guest_prompt_visible", "guest_early_entry", "guest_submit_error",
+  "reader_interaction", "guest_first_send", "guest_reply_visible", "guest_prompt_visible", "guest_submit_error",
   "reader_first_text", "reader_answer_visible", "room_insufficient", "room_offer_visible",
-  "room_product_select", "room_checkout_consent", "room_checkout_return", "room_attendance",
+  "room_product_select", "room_checkout_return", "room_attendance",
   "room_coupon_registered", "scene_shared", "scene_choice",
 ]);
 
@@ -367,7 +366,7 @@ export function startTracker() {
     if (!state.consent || !state.page || !/^[a-z][a-z0-9_]{1,39}$/.test(name)) return;
     enqueue({ k: "ev", i: randomId(), p: state.page.path, ts: Date.now(), n: name, pr: props ?? {} });
     // 인증 직후의 쿠키로 방문과 가입자를 연결한다. 결제·가입 성공 여부 자체는 DB 기록으로 판정한다.
-    if (name === "sign_up" || name === "auth_social_complete" || name === "guest_first_reply" || name === "guest_signup_prompt") send(true);
+    if (name === "sign_up" || name === "auth_social_complete" || name === "guest_first_reply" || name === "guest_signup_prompt") return send(true);
     // 외부 인증 창으로 이동하기 전에 보낸다. 복귀하지 못한 시도도 성공과 구분할 수 있다.
     if (AUTH_DEPARTURES.has(name) || name.startsWith("guest_join_") || name === "room_checkout_consent" ||
         name === "guest_early_entry" || name === "guest_auth_entry") return send(true);
