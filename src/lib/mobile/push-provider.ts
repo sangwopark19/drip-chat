@@ -2,6 +2,7 @@ import "server-only";
 import { createCipheriv, createDecipheriv, randomBytes, sign } from "node:crypto";
 import { connect } from "node:http2";
 import { z } from "zod";
+import { fcmCredentials, onVercelProduction } from "./fcm-identity";
 
 export type PushPlatform = "ios" | "android";
 export type Delivery = { deliveryId: string; kind: "reply" | "ad"; optOutProof?: string };
@@ -30,16 +31,16 @@ export function openToken(family: string, value: string) {
   return Buffer.concat([cipher.update(bytes.subarray(28)), cipher.final()]).toString();
 }
 
-function jwt(alg: "ES256" | "RS256", pem: string, claims: object, kid?: string) {
+function apnsJwt(pem: string, claims: object, kid: string) {
   const encode = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
-  const body = encode({ alg, typ: "JWT", kid }) + "." + encode(claims);
+  const body = encode({ alg: "ES256", typ: "JWT", kid }) + "." + encode(claims);
   return body + "." + sign("sha256", Buffer.from(body), {
     key: pem.replaceAll("\\n", "\n"), dsaEncoding: "ieee-p1363",
   }).toString("base64url");
 }
-const google = "https://oauth2.googleapis.com/token";
 const cache = new Map<PushPlatform, { until: number; token: string }>();
 export function enabled(os: PushPlatform) {
+  if (os === "android" && !onVercelProduction()) return false;
   return process.env.MOBILE_PUSH_ENABLED?.split(",").includes(os) === true;
 }
 export async function authorization(os: PushPlatform) {
@@ -47,23 +48,14 @@ export async function authorization(os: PushPlatform) {
   const iat = Math.floor(Date.now() / 1000);
   const saved = cache.get(os);
   if (saved && saved.until > iat) return saved.token;
-  let token: string;
-  if (os === "ios") {
-    const id = z.string().regex(/^[A-Z0-9]{10}$/);
-    token = jwt("ES256", z.string().parse(process.env.APNS_PRIVATE_KEY),
-      { iss: id.parse(process.env.MOBILE_APPLE_TEAM_ID), iat }, id.parse(process.env.APNS_KEY_ID));
-  } else {
-    const account = z.object({ project_id: z.literal("areun-mobile"), private_key: z.string(),
-      client_email: z.string().endsWith("@areun-mobile.iam.gserviceaccount.com") })
-      .parse(JSON.parse(process.env.FCM_SERVICE_ACCOUNT ?? "{}"));
-    const assertion = jwt("RS256", account.private_key, {
-      iss: account.client_email, scope: "https://www.googleapis.com/auth/firebase.messaging", aud: google, iat, exp: iat + 3600,
-    });
-    const res = await fetch(google, { method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
-      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion }) });
-    if (!res.ok) throw Error("push_auth");
-    token = z.object({ access_token: z.string().min(1), expires_in: z.number().min(1800) }).parse(await res.json()).access_token;
+  if (os === "android") {
+    const credentials = await fcmCredentials();
+    cache.set(os, credentials);
+    return credentials.token;
   }
+  const id = z.string().regex(/^[A-Z0-9]{10}$/);
+  const token = apnsJwt(z.string().parse(process.env.APNS_PRIVATE_KEY),
+    { iss: id.parse(process.env.MOBILE_APPLE_TEAM_ID), iat }, id.parse(process.env.APNS_KEY_ID));
   cache.set(os, { token, until: iat + 1500 });
   return token;
 }
