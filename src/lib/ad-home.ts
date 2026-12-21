@@ -1,3 +1,4 @@
+import { creativeKey } from "./ads/creatives";
 /** 같은 캠페인 내 지면 교체 전후를 구분하는 공개 표식이다. 실제 매체 지면은 광고 관리자에서 확인한다. */
 export const TIKTOK_ONLY = "tiktok_only_1216";
 export const TIKTOK_ONLY_SWITCH = "tiktok_only_1216_browser_switch";
@@ -33,13 +34,12 @@ export function browserCampaign(utm?: Record<string, string>) {
   if (!utm || !(isChristmasAd(utm) || isWorkAd(utm))) return;
   const { utm_source, utm_medium, utm_campaign, utm_content } = utm;
   const result: Record<string, string> = { utm_source, utm_medium, utm_campaign };
-  if (utm_source === "tiktok") {
-    if (utm_content === TIKTOK_ONLY || utm_content === TIKTOK_ONLY_SWITCH) {
-      result.utm_content = TIKTOK_ONLY_SWITCH;
-    } else if (typeof utm_content === "string" && Object.hasOwn(TIKTOK_CREATIVES, utm_content)) {
-      result.utm_content = utm_content;
-      result.utm_term = BROWSER_SWITCH;
-    }
+  const creative = creativeKey(utm_source, utm_campaign, utm_content);
+  if (creative) {
+    result.utm_content = creative;
+    result.utm_term = BROWSER_SWITCH;
+  } else if (utm_source === "tiktok" && (utm_content === TIKTOK_ONLY || utm_content === TIKTOK_ONLY_SWITCH)) {
+    result.utm_content = TIKTOK_ONLY_SWITCH;
   }
   return result;
 }

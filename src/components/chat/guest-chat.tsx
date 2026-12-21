@@ -83,6 +83,7 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
       }
       const updated = await request({
         id: session.id, expected: count, scene: count ? session.scene : scene, text,
+        visit: window.__dripAnalytics?.visit?.(),
         consent: consent ? disclosure?.copyVersion : undefined,
       });
       setView(updated);

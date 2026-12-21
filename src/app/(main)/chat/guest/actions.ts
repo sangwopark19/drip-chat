@@ -1,5 +1,6 @@
 "use server";
 
+import { measureTransfer } from "@/lib/analytics/guest-trials";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
@@ -8,7 +9,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { enterAdRoom, GUEST_COOKIE, recoveryCode } from "@/lib/guest/store";
 import { isScene, type AdScene } from "@/lib/guest/scenes";
 
-export async function joinAd(input: { scene: AdScene } | { id: string; code?: string }) {
+export async function joinAd(input: { scene: AdScene } | { id: string; code?: string; measure?: boolean }) {
   const current = await getCurrentUser();
   if (!current) return { error: "expired" } as const;
   if ("id" in input) {
@@ -23,7 +24,11 @@ export async function joinAd(input: { scene: AdScene } | { id: string; code?: st
       verifiedCode = code === recoveryCode(id, (await auth.$context).secret);
       if (!verifiedCode) return { error: "incorrect" } as const;
     }
-    return enterAdRoom(current.id, { id, token, verifiedCode });
+    const result = await enterAdRoom(current.id, { id, token, verifiedCode });
+    if (input.measure === true && "roomId" in result) {
+      await measureTransfer(id, result.roomId, current.id).catch(() => console.warn("[ads] 체험 이관 집계 실패"));
+    }
+    return result;
   }
   if (!isScene(input.scene)) return { error: "blocked" } as const;
   return enterAdRoom(current.id, { scene: input.scene });
