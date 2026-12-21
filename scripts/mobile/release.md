@@ -78,7 +78,7 @@ pnpm mobile:readiness "$review"
 
 ## 직접 제출용 빌드
 
-`pnpm mobile:check`는 앱·웹뷰 소스와 정식 Expo 설정에서 웹 전용 제작자 기능과 앱 링크 범위를 검사한다. iOS 연결 도메인은 `m.areun.ai`, Android 인증 복귀 주소는 `https://m.areun.ai/return`이다. [제출용 번들 검사](bundle-checks.mjs)는 네이티브 빌드에 포함한 Hermes 번들에서 개발 경로와 수익·후원·정산 진입점을 함께 검사한다. 탈퇴 권리 고지와 인증용 `/auth/exchange`는 유지한다. 문자열 검사는 서버 접근 제어와 [합성 회귀 시험](../../docs/MOBILE_COMMERCE.md#로컬-검사)을 보완한다.
+`pnpm mobile:check`는 앱·웹뷰 소스와 정식 Expo 설정에서 웹 전용 제작자 기능과 앱 링크 범위를 검사한다. iOS 연결 도메인은 `m.areun.ai`, Android 인증 복귀 주소는 `https://m.areun.ai/return`이다. [제출용 번들 검사](bundle-checks.mjs)는 네이티브 빌드에 포함한 Hermes 번들에서 개발 경로와 수익·후원·정산 진입점을 함께 검사한다. 빌드 5의 탈퇴 화면에서만 현재 플로린 잔액을 한 줄 표시하며, 다른 화면의 플로린 문구는 검사를 통과하지 못한다. 탈퇴 권리 고지와 인증용 `/auth/exchange`는 유지한다. 문자열 검사는 서버 접근 제어와 [합성 회귀 시험](../../docs/MOBILE_COMMERCE.md#로컬-검사)을 보완한다.
 
 `pnpm mobile:direct --sha <40자리 SHA> --platform android --build <번호> --inspect`는 별도 `.data/direct` 하위 폴더에 해당 커밋만 내보내 의존성 잠금과 Expo 설정을 확인하고 Release AAB를 만든다. `--platform ios --simulator`는 Release 시뮬레이터 빌드다. 개발용 네이티브 폴더는 재생성하지 않는다. 공식 [bundletool 1.18.3](https://github.com/google/bundletool/releases/tag/1.18.3)의 전체 JAR을 `BUNDLETOOL_JAR` 절대경로로 제공하면 지문과 manifest까지 검사한다.
 

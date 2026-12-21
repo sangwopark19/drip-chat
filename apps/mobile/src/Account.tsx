@@ -1,4 +1,4 @@
-import { withdrawalInfo } from "@areun/mobile-contracts";
+import { withdrawalInfoV2 } from "@areun/mobile-contracts";
 import { randomUUID } from "expo-crypto";
 import { production } from "./client";
 import { challenge, openBrowser, socialLabels as socials, type Provider } from "./browser-auth";
@@ -195,14 +195,14 @@ export function SocialLogin({
 export function Account({ call, withdrawal, logout }: { call: Call; withdrawal: boolean; logout: () => void }) {
   const { active, busy, run, notice, setNotice } = useOperation();
   const choices = useAuthChoices(call);
-  const [rights, setRights] = useState<z.infer<typeof withdrawalInfo>>();
+  const [rights, setRights] = useState<z.infer<typeof withdrawalInfoV2>>();
   const [password, setPassword] = useState("");
   const [reason, setReason] = useState("");
   function load() {
     return run(async () => {
       setPassword("");
       const next = await call(withdrawal ? "/withdrawal" : "/me/withdrawal");
-      if (active.current) setRights(withdrawalInfo.parse(next));
+      if (active.current) setRights(withdrawalInfoV2.parse(next));
     });
   }
   function close() {
@@ -382,6 +382,7 @@ export function Account({ call, withdrawal, logout }: { call: Call; withdrawal: 
               보너스 크라운 {rights.bonus.toLocaleString()}개
               {rights.dev > 0 ? ` · 개발용 크라운 ${rights.dev.toLocaleString()}개` : ""}
             </Text>
+            <Text style={s.body}>남은 플로린 {rights.stars.toLocaleString("ko-KR")}개</Text>
             {rights.passes.map((pass, index) => (
               <Text key={index} style={s.caption}>
                 {pass.kind === "memory_plus" ? "메모리+" : "이용권"} · {dateLabel(pass.expiresAt)}까지

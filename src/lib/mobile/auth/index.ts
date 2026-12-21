@@ -274,7 +274,8 @@ export async function handleMobileAuth(
     method === "GET" &&
     ((path === "/me/withdrawal" && scope === "member") || (path === "/withdrawal" && scope === "withdrawal"))
   ) {
-    const summary = await withdrawalSummary(db, userId);
+    const includeStars = channel === "native" && request.headers.get("x-withdrawal-info") === "2";
+    const summary = await withdrawalSummary(db, userId, includeStars);
     return summary ? ok(summary) : restricted();
   }
   if (method === "POST" && ["/me/withdrawal", "/withdrawal/restore", "/auth/revoke"].includes(path)) {
