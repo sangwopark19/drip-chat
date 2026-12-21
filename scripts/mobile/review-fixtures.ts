@@ -25,7 +25,7 @@ import { reviewWork, submitWork } from "@/lib/access/works";
 import { saveVerifiedAge } from "@/lib/mobile/auth/consent";
 import { isReviewEmail } from "@/lib/mobile/auth/review-domain";
 import { grantPoints } from "@/lib/points";
-import { assertReviewMarker, isReviewAccount, reviewUrl } from "@/lib/store/review";
+import { assertReviewMarker, isReviewAccount, reviewConnection } from "@/lib/store/review";
 
 const credentials = z
   .array(
@@ -58,7 +58,7 @@ export function reviewSeedPlan(env: Record<string, string | undefined>) {
     env.NODE_TLS_REJECT_UNAUTHORIZED === "0"
   )
     throw Error("environment");
-  const url = reviewUrl(
+  const connection = reviewConnection(
     env.MOBILE_REVIEW_DATABASE_URL ?? "",
     "postgresql://postgres.utgemtckjvoozibmttai@localhost/postgres",
   );
@@ -81,7 +81,7 @@ export function reviewSeedPlan(env: Record<string, string | undefined>) {
     .extend({ sizing: z.enum(["aspect", "pixel"]) })
     .parse(JSON.parse(env.MOBILE_REVIEW_IMAGE_MODEL ?? "null"));
   if (chat.id !== policy.chat || scene.id !== policy.scene || chat.id === scene.id) throw Error("model");
-  return { url, users, model: chat, scene };
+  return { connection, users, model: chat, scene };
 }
 
 // 이 함수는 접근할 DB를 인수로만 받는다. 프로젝트 생성·스키마 이행·DB 표식 등록·운영 데이터 조회를 하지 않는다.

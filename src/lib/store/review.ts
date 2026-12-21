@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import type { Database } from "@/db";
+import { pem as reviewCA } from "@/db/supabase-review-ca.json";
 import { createPostgresDb } from "@/db/postgres";
 import { mobileEnvironment } from "@/db/schema";
 
@@ -19,7 +20,7 @@ export function reviewEnabled() {
 export function assertReviewMarker(marker: { realm: string; dbId: string } | undefined) {
   if (marker?.realm !== "review" || marker.dbId !== reviewMarker) throw Error("store_disabled");
 }
-export function reviewUrl(raw: string, main: string) {
+export function reviewConnection(raw: string, main: string) {
   const url = new URL(raw);
   const primary = new URL(main);
   if (
@@ -34,15 +35,18 @@ export function reviewUrl(raw: string, main: string) {
     url.hash
   )
     throw Error("store_disabled");
-  url.searchParams.set("sslmode", "verify-full");
-  return url.toString();
+  // pg는 URL의 sslmode가 있으면 ssl 객체 전체를 덮어쓴다. 심사 풀에만 CA와 호스트 검증을 함께 지정한다.
+  return {
+    connectionString: url.toString(),
+    ssl: { ca: reviewCA, rejectUnauthorized: true as const, servername: url.hostname },
+  };
 }
 let isolated: Database | undefined;
 // 운영 DB로의 대체 연결은 허용하지 않는다. 합성 계정·연령 확인은 심사 전용 프로젝트 안에 별도로 만든다.
 export async function reviewDb() {
   if (!reviewEnabled()) throw Error("store_disabled");
-  const url = reviewUrl(process.env.MOBILE_REVIEW_DATABASE_URL ?? "", process.env.DATABASE_URL ?? "");
-  isolated ??= createPostgresDb(url, { max: 2 }).db as unknown as Database;
+  const connection = reviewConnection(process.env.MOBILE_REVIEW_DATABASE_URL ?? "", process.env.DATABASE_URL ?? "");
+  isolated ??= createPostgresDb(connection, { max: 2 }).db as unknown as Database;
   assertReviewMarker((await isolated.select().from(mobileEnvironment))[0]);
   return isolated;
 }

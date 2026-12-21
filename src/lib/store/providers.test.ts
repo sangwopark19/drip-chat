@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
+import { generateKeyPairSync, randomBytes, randomUUID, X509Certificate } from "node:crypto";
 import { test, after, before } from "node:test";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
@@ -14,7 +14,8 @@ import { fulfillOrder } from "@/lib/payments";
 import { donationBalance, getWallet } from "@/lib/points";
 import { validateMobile } from "@/lib/mobile/environment";
 import { app, appleTransaction, playTransaction, skus, storeCatalog } from "./providers";
-import { assertReviewMarker, reviewUrl } from "./review";
+import { Client } from "pg";
+import { assertReviewMarker, reviewConnection } from "./review";
 import { playNotice } from "./notices";
 import { createStoreOrder, mockStoreContext, listStoreProducts, reconcileStorePurchase } from "./orders";
 import { drainStoreInbox, enqueueStore, liveContext, processNativeReceipt, readStoreJob, sealStoreJob } from "./inbox";
@@ -231,11 +232,27 @@ test("Play 구매와 주문의 시험 여부·토큰·옵션·총액·환불 이
   );
 });
 
+test("심사 풀에서만 Supabase CA와 호스트 검증을 유지하고 URL의 TLS 설정을 거부한다", () => {
+  const host = "aws-0-ap-northeast-2.pooler.supabase.com";
+  const url = `postgres://postgres.aaaaaaaaaaaaaaaaaaaa:fixture%23%3F%40@${host}:6543/postgres`;
+  const primary = url.replace("aaaa", "bbbb");
+  assert.throws(() => reviewConnection(url, url));
+  for (const invalid of [
+    url + "?sslmode=disable", url + "?sslmode=verify-full", url + "?sslrootcert=other",
+    url + "#fragment", url.replace(host, host + ".invalid"), url.replace("6543", "5432"),
+  ]) assert.throws(() => reviewConnection(invalid, primary));
+  const connection = reviewConnection(url, primary);
+  assert.equal(connection.connectionString, url);
+  const { ssl } = connection;
+  assert.deepEqual(new Client(connection).ssl, ssl);
+  assert.equal(ssl.rejectUnauthorized, true);
+  assert.equal(ssl.servername, host);
+  const cert = new X509Certificate(ssl.ca);
+  assert.equal(cert.ca, true);
+  assert.equal(cert.fingerprint256, "80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA");
+});
+
 test("심사 DB·통지 경로를 구분하고 암호문을 다른 사건으로 옮겨도 풀 수 없다", () => {
-  const url = "postgres://postgres.aaaaaaaaaaaaaaaaaaaa:test@aws-0-ap-northeast-2.pooler.supabase.com:6543/postgres";
-  assert.throws(() => reviewUrl(url, url));
-  assert.throws(() => reviewUrl(url + "?sslmode=disable", url.replace("aaaa", "bbbb")));
-  assert.match(reviewUrl(url, url.replace("aaaa", "bbbb")), /verify-full/);
   assert.throws(() => assertReviewMarker(config));
   const sealed = sealStoreJob(token, "one");
   assert.ok(!sealed.includes(token));
