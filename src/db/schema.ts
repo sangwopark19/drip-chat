@@ -2125,8 +2125,24 @@ export const adDailyCosts = pgTable("ad_daily_costs", {
   creative: text("creative").notNull(),
   day: date("day").notNull(),
   amount: bigint("amount", { mode: "number" }).notNull(),
+  // amount는 화면에 쓸 금액이다. 수동 보정 중에도 매체의 최신 원본을 따로 보존한다.
+  fixed: boolean("fixed").notNull().default(false),
+  reportedAmount: bigint("reported_amount", { mode: "number" }),
+  reportedAt: timestamp("reported_at", { withTimezone: true, precision: 3 }),
+  reportedVia: text("reported_via"),
   ...timestamps,
 }, t => [primaryKey({ columns: [t.creative, t.day] })]).enableRLS();
+
+/** 매체별 마지막 수집 상태. 구글 스크립트는 광고비 전송 전용 키의 해시만 보관한다. */
+export const adCostSyncs = pgTable("ad_cost_syncs", {
+  channel: text("channel").primaryKey(),
+  attemptedAt: timestamp("attempted_at", { withTimezone: true, precision: 3 }),
+  succeededAt: timestamp("succeeded_at", { withTimezone: true, precision: 3 }),
+  through: date("through"),
+  via: text("via"),
+  issue: text("issue"),
+  scriptKeyHash: text("script_key_hash"),
+}).enableRLS();
 
 /**
  * 사내 업무 플랫폼(AX) 읽기 길의 접근 기록 (lib/ax-export/read.ts). 표·칸·거른 칸의 이름과 줄 수만 남기고 값은 남기지 않는다.

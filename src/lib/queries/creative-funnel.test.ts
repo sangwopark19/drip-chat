@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { db, closeDb, getDb } from "@/db";
-import { account, adDailyCosts, adGuestTrials, adminActions, analyticsEvents, analyticsSessions, characters, chatRooms, guestChats, messages, orders, user } from "@/db/schema";
+import { account, adCostSyncs, adDailyCosts, adGuestTrials, adminActions, analyticsEvents, analyticsSessions, characters, chatRooms, guestChats, messages, orders, user } from "@/db/schema";
 import { AD_WORK, AD_START } from "@/lib/guest/scenes";
 import { CREATIVES, type Creative } from "@/lib/ads/creatives";
 import { efficiency, funnelSteps, rate } from "@/lib/ads/metrics";
@@ -18,6 +18,8 @@ export const canSeeAdult = () => false;
 export function revalidatePath() {}
 export async function getCurrentUser() { return { id: "admin", role: admin ? "admin" : "user" }; }
 let creativeFunnel: typeof import("./creative-funnel").creativeFunnel;
+let importAdReport: typeof import("@/app/(main)/admin/analytics/ads/actions").importAdReport;
+let manageGoogleScript: typeof import("@/app/(main)/admin/analytics/ads/actions").manageGoogleScript;
 let saveAdCosts: typeof import("@/app/(main)/admin/analytics/ads/actions").saveAdCosts;
 let store: typeof import("@/lib/guest/store");
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000);
@@ -38,14 +40,14 @@ before(async () => {
   });
   try {
     ({ creativeFunnel } = await import("./creative-funnel"));
-    ({ saveAdCosts } = await import("@/app/(main)/admin/analytics/ads/actions"));
+    ({ saveAdCosts, importAdReport, manageGoogleScript } = await import("@/app/(main)/admin/analytics/ads/actions"));
     store = await import("@/lib/guest/store");
   } finally { hooks.deregister(); }
   await migrate(getDb() as Parameters<typeof migrate>[0], { migrationsFolder: "./drizzle" });
 });
 beforeEach(async () => {
   admin = true;
-  for (const table of [adminActions, adDailyCosts, analyticsSessions, guestChats, messages, chatRooms, characters, orders, account, user]) await db.delete(table);
+  for (const table of [adminActions, adCostSyncs, adDailyCosts, analyticsSessions, guestChats, messages, chatRooms, characters, orders, account, user]) await db.delete(table);
   await db.insert(user).values(["admin","new","old","creator"].map(id => ({
     id, email: id + "@example.invalid", name: id, role: id === "admin" ? "admin" : "user", createdAt: id === "new" ? ago(60) : ago(500),
   })));
@@ -170,4 +172,63 @@ test("도입 전 이벤트는 같은 방문에서 순서대로 일어난 경우�
   }
   const r = await report("return_dialogue");
   assert.deepEqual([r.visitors, r.started, r.completed, r.joined, r.resumed], [2,2,1,1,0]);
+});
+
+test("수집 재실행과 지연 응답에서 최신 값만 사용하고 보정 해제 시 원본으로 복귀한다", async () => {
+  const { saveReport, syncStates } = await import("@/lib/ads/spend-store");
+  const input = day + ",chae_reel_a,1234";
+  admin = false;
+  assert.equal((await importAdReport("meta", input)).ok, false);
+  admin = true;
+  for (const invalid of [input + "\n" + input, input + ",1", day + ",ugc_box_a,100", day + ",chae_reel_a,"])
+    assert.equal((await importAdReport("meta", invalid)).ok, false);
+  await db.insert(adDailyCosts).values({ creative: a, day, amount: 900 });
+  for (let i = 0; i < 2; i++) assert.ok((await importAdReport("meta", input)).ok);
+  assert.equal((await report()).costs[day], 1234);
+  assert.equal((await db.select().from(adDailyCosts)).length, 1);
+  const update = (amount: number | null, previous: number) => saveAdCosts({ day, updates: [{ creative: a, previous, amount }] });
+  assert.ok((await update(2000, 1234)).ok);
+  const batch: { rows: import("@/lib/ads/spend").Spend[] } = { rows: [{ creative: a, day, amount: 3000 }] };
+  const now = new Date();
+  assert.equal(await saveReport("meta", "api", batch, now), 1);
+  assert.equal(await saveReport("meta", "api", { rows: [{ creative: a, day, amount: 1 }] }, ago(1)), 0);
+  assert.equal((await report()).costs[day], 2000);
+  assert.equal((await report()).originals[day], 3000);
+  assert.ok((await update(null, 2000)).ok);
+  const r = await report();
+  assert.equal(r.costs[day], 3000);
+  assert.equal(efficiency({ ...r, revenue: 6000 }).roas, "200.0%");
+  await saveReport("meta", "api", { issue: "auth" });
+  assert.equal((await report()).costs[day], 3000);
+  const m = (await syncStates()).find(s => s.channel === "meta")!;
+  assert.equal(m.issue, "auth");
+  assert.equal(m.last, now.toISOString());
+});
+
+test("유튜브 전송 키는 관리자만 발급하고 다른 소재, 재발급 전 키, 폐기한 키는 거부한다", async () => {
+  const { POST } = await import("@/app/api/ads/google-spend/route");
+  const { syncStates } = await import("@/lib/ads/spend-store");
+  process.env.AD_SPEND_ACCOUNTS = JSON.stringify({ youtube: "1231231234", meta: "12345", tiktok: "12345", tiktokAds: {} });
+  admin = false;
+  assert.equal((await manageGoogleScript("issue")).ok, false);
+  admin = true;
+  const issue = async () => {
+    const res = await manageGoogleScript("issue");
+    assert.ok(res.ok);
+    return res.data.match(/Bearer ([\da-f]{64})/)![1];
+  };
+  const key = await issue();
+  const send = (secret: string, creative = "return_dialogue") => POST(new Request("https://example.invalid", { method: "POST",
+    headers: { authorization: "Bearer " + secret }, body: JSON.stringify({ at: Date.now(), rows: [{ day, amount: 1200, creative }] }),
+  }));
+  assert.ok(!JSON.stringify(await syncStates()).includes("scriptKey"));
+  assert.ok(!JSON.stringify(await db.select().from(adCostSyncs)).includes(key));
+  assert.ok(!JSON.stringify(await db.select().from(adminActions)).includes(key));
+  assert.equal((await send(key, a)).status, 400);
+  assert.equal((await send(key)).status, 200);
+  assert.equal((await report("return_dialogue")).costs[day], 1200);
+  const next = await issue();
+  assert.equal((await send(key)).status, 401);
+  assert.ok((await manageGoogleScript("revoke")).ok);
+  assert.equal((await send(next)).status, 401);
 });
