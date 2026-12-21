@@ -21,11 +21,13 @@ export function databaseErrorKind(error: unknown) {
 
 type PoolLimits = Pick<PoolConfig, "max" | "connectionTimeoutMillis" | "query_timeout" | "idleTimeoutMillis">;
 
-export function createPostgresDb(connectionString: string, options: PoolLimits = {}) {
+type VerifiedConnection = { connectionString: string; ssl: { ca: string; rejectUnauthorized: true; servername: string } };
+
+export function createPostgresDb(connection: string | VerifiedConnection, options: PoolLimits = {}) {
   // Supavisor 트랜잭션 모드. 이름 있는 prepared statement와 파이프라이닝을 쓰지 않는다.
   // pg-pool은 만료된 대기자를 큐에서 제거하고 pool.query 오류 시 해당 연결을 폐기한다.
   const pool = new Pool({
-    connectionString,
+    ...(typeof connection === "string" ? { connectionString: connection } : connection),
     pipeline: false,
     max: positiveInteger(process.env.DATABASE_POOL_MAX, 5),
     idleTimeoutMillis: positiveInteger(process.env.DATABASE_IDLE_TIMEOUT, 5) * 1000,

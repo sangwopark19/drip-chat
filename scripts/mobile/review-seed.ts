@@ -7,7 +7,7 @@ async function run() {
   const plan = reviewSeedPlan(process.env);
   delete process.env.MOBILE_REVIEW_CREDENTIALS;
   delete process.env.MOBILE_REVIEW_DATABASE_URL;
-  const { db, pool } = createPostgresDb(plan.url, { max: 1 });
+  const { db, pool } = createPostgresDb(plan.connection, { max: 1 });
   try {
     const summary = await seedReviewFixtures(db as unknown as Database, plan);
     console.log("심사 전용 합성 계정 준비 완료", summary);

@@ -45,6 +45,8 @@
 | `MOBILE_REVIEW_IMAGE_MODEL` | 일반 장면 모델의 `id`, 크라운 단가 `cost`, 크기 지정 방식 `sizing`(`aspect` 또는 `pixel`)을 담은 JSON 객체. 1:1 이미지 지원을 확인한다. |
 | `MOBILE_AI_POLICY` | 시드에는 `chat`과 `scene` 두 모델 ID만 있으면 된다. 실제 서버에는 [동의와 모델 설정](MOBILE_CONTENT.md)에 맞는 전체 승인본이 필요하다. 시드의 두 모델은 서로 달라야 하고 정책과 각각 일치해야 한다. |
 
+심사 서버와 시드 도구는 [Supabase 루트 인증서](../src/db/supabase-review-ca.json)를 심사 DB 연결에만 사용한다. 연결 문자열에 쿼리 매개변수를 넣지 않는다. [pg의 SSL 설정](https://node-postgres.com/features/ssl)은 주소에 `sslmode`가 들어가면 지정한 인증서를 덮어쓴다. 인증서 체인과 풀러 호스트 이름을 모두 확인한다. 인증서가 바뀌거나 2031년 4월 26일 만료되기 전에 [Supabase 공식 안내](https://supabase.com/docs/guides/platform/ssl-enforcement)에 따라 새 인증서와 지문을 대조하고 심사 풀에서 검증 후 교체한다.
+
 운영 설정을 읽지 않는 전용 셸에서만 `pnpm exec tsx --conditions=react-server scripts/mobile/review-seed.ts --apply`를 실행한다. 명령 인자나 로그에 비밀을 넣지 않는다. 합성 계정마다 3,000크라운과 성인 연령 구간을 넣고 제작자에게만 제작 확인 상태를 부여한다. 독자는 장면 기능을 시험할 수 있는 개발용 잔액을, 나머지 두 계정은 보너스를 받는다. 심사자에게 일반 작품 ‘비 오는 토요일’과 기존 대화, 검토 대기 작품 ‘마지막 수요일’을 제공한다. 실제 매출이나 가입 보상·관리자 권한을 만들지 않으며 AI 전송과 광고 수신은 동의 전 상태다. 실사용자에게는 발급하지 않는다. 앱 심사 메모에는 이 격리 방식과 한국 휴대폰 인증을 거치지 않는 이유를 설명하고 로그인 정보는 심사자 전용 입력란에만 넣는다.
 
 ## 활성화 조건
