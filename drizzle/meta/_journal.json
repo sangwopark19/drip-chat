@@ -400,6 +400,13 @@
       "when": 1797843159683,
       "tag": "0056_social_callback_counts",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797843937131,
+      "tag": "0057_ad_spend_sync",
+      "breakpoints": true
     }
   ]
 }
