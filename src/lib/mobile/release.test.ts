@@ -133,7 +133,7 @@ test("개발 빌드는 기존 플랫폼 폴더 보존, Debug·시뮬레이터 �
 });
 
 test("정식 앱은 인증 복귀 링크와 탈퇴 고지를 유지하고 웹 전용 메뉴·경로가 섞인 번들을 거부한다", async () => {
-  const { checkAppLinks, inspectBundle } = await import("../../../scripts/mobile/bundle-checks.mjs");
+  const { checkAppLinks, checkReaderApp, inspectBundle } = await import("../../../scripts/mobile/bundle-checks.mjs");
   const config = {
     ios: { associatedDomains: ["applinks:m.areun.ai"] },
     android: { intentFilters: [{
@@ -146,6 +146,13 @@ test("정식 앱은 인증 복귀 링크와 탈퇴 고지를 유지하고 웹 �
   assert.throws(() => checkAppLinks(config));
   const app = Buffer.from("https://m.areun.ai /auth/exchange /purchases/sync 미지급 수익 정산은 자동으로 처리되지 않아요.");
   inspectBundle(app);
+  for (const encoding of ["utf8", "utf16le"] as const) {
+    const notice = Buffer.from("남은 플로린 ", encoding);
+    checkReaderApp(notice, "Account.tsx");
+    assert.throws(() => checkReaderApp(notice, "Wallet.tsx"));
+    inspectBundle(Buffer.concat([app, notice]));
+    assert.throws(() => inspectBundle(Buffer.concat([app, notice, Buffer.from("플로린 교환", encoding)])));
+  }
   for (const marker of ["/earnings", "/confirmations", "/payouts", "/donations", "플로린", "후원", "정산 신청"]) {
     for (const encoding of ["utf8", "utf16le"] as const) {
       assert.throws(() => inspectBundle(Buffer.concat([app, Buffer.from(marker, encoding)])));

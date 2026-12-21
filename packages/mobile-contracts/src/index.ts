@@ -104,6 +104,8 @@ export const withdrawalInfo = z.strictObject({
   passes: z.array(z.strictObject({ kind: z.string(), startsAt: z.iso.datetime(), expiresAt: z.iso.datetime() })),
   orders: z.array(z.strictObject({ orderId: z.string(), state: z.string(), refundHelp: store.or(z.literal("support")) })),
 });
+// 빌드 4까지는 추가 필드를 거부한다. 환불 조정으로 잔액이 음수일 수도 있다.
+export const withdrawalInfoV2 = withdrawalInfo.extend({ stars: z.int() });
 
 const base = { ...meta, id: z.string().min(1).max(64), epoch: z.int(), nonce: z.string().min(16).max(128) };
 const { id, epoch, nonce, v } = base;

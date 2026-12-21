@@ -1,7 +1,7 @@
 import "server-only";
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
-import { withdrawalInfo } from "@areun/mobile-contracts";
+import { withdrawalInfo, withdrawalInfoV2 } from "@areun/mobile-contracts";
 import { companyEmail } from "@/components/legal/company";
 import type { Database } from "@/db";
 import { mobileTickets, orders, pointLots, session, storeOrders, user, userPasses } from "@/db/schema";
@@ -95,9 +95,9 @@ export async function accountCommand(
   });
 }
 
-export async function withdrawalSummary(db: Executor, userId: string) {
+export async function withdrawalSummary(db: Executor, userId: string, includeStars: boolean) {
   const [owner] = await db
-    .select({ requestedAt: user.deletionRequestedAt })
+    .select({ requestedAt: user.deletionRequestedAt, stars: user.stars })
     .from(user)
     .where(eq(user.id, userId));
   if (!owner) return null;
@@ -127,7 +127,7 @@ export async function withdrawalSummary(db: Executor, userId: string) {
     .leftJoin(storeOrders, eq(storeOrders.orderId, orders.id))
     .where(and(eq(orders.userId, userId), inArray(orders.status, ["paid", "pending"])))
     .orderBy(desc(orders.createdAt));
-  return withdrawalInfo.parse({
+  const summary = {
     paid: wallet.paid,
     bonus: wallet.bonus,
     dev: wallet.dev,
@@ -139,5 +139,6 @@ export async function withdrawalSummary(db: Executor, userId: string) {
     })),
     deadline: withdrawalDeadline(owner.requestedAt ?? now).toISOString(),
     orders: purchases.map(({ orderId, state, store }) => ({ orderId, state, refundHelp: store ?? "support" })),
-  });
+  };
+  return includeStars ? withdrawalInfoV2.parse({ ...summary, stars: owner.stars }) : withdrawalInfo.parse(summary);
 }

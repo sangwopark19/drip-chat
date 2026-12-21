@@ -123,7 +123,10 @@ async function app(platform: "ios" | "android", uid?: string) {
     assert.equal(command.receipt.net, 60);
     assert.equal(await getBalance(id), balance - 60);
   }
-  return { id, p, call, buy, chat, room, cookie: () => cookie };
+  const notice = () => call("/me/withdrawal", undefined, 200, randomUUID(), {
+    authorization: "Bearer " + member.access, "x-withdrawal-info": "2", "x-app-build": "5",
+  });
+  return { id, p, call, buy, chat, room, notice, cookie: () => cookie };
 }
 
 test("iOS·Android 유료 대화와 웹 대화를 일일 1회 합산하고 본인·보너스를 제외해 웹 명세와 지급 신청에 반영한다", async () => {
@@ -188,7 +191,7 @@ test("iOS·Android 유료 대화와 웹 대화를 일일 1회 합산하고 본�
 
 test("웹 후원 창·완료 잔액이 웹 유료분만 세고, 앱 지갑·알림·웹뷰와 정산 API는 분리된다", async () => {
   for (const platform of ["ios", "android"] as const) {
-    const { call, buy, id, p, room, cookie } = await app(platform);
+    const { call, buy, id, p, room, notice: readNotice, cookie } = await app(platform);
     const order = await buy();
     await db.update(user).set({ creatorGrade: "star", creatorVerifiedAt: new Date(), stars: 77777 }).where(eq(user.id, id));
     viewer = id;
@@ -225,6 +228,11 @@ test("웹 후원 창·완료 잔액이 웹 유료분만 세고, 앱 지갑·알�
     assert.equal(grant.screen, "studio");
     const viewHeaders = { origin, cookie: cookie()!, "x-csrf": grant.csrf };
     await call("/me", undefined, 200, randomUUID(), viewHeaders);
+    const viewNotice = await call("/me/withdrawal", undefined, 200, randomUUID(), {
+      ...viewHeaders, "x-withdrawal-info": "2",
+    });
+    assert.ok(!("stars" in viewNotice));
+    assert.equal((await readNotice()).stars, 77777);
     const ticket = opaque();
     await db.insert(mobileTickets).values({
       userId: id, family: p.familyId, purpose: "confirmation", digest: digest(ticket), challenge: digest("old"),
@@ -247,7 +255,7 @@ test("웹 후원 창·완료 잔액이 웹 유료분만 세고, 앱 지갑·알�
 });
 
 test("탈퇴 전 크라운의 종류와 유효기간을 구분하고 웹 팬 보상 환불만 있는 달도 보여 준다", async () => {
-  const { id, call } = await app("android");
+  const { id, call, notice } = await app("android");
   await db.insert(pointLots).values(
     ["paid", "bonus", "dev", "paid", "bonus"].map((kind, i) => ({
       userId: id, kind, amount: i + 1, remaining: i + 1, expiresAt: i > 2 ? new Date(0) : null,
@@ -259,6 +267,9 @@ test("탈퇴 전 크라운의 종류와 유효기간을 구분하고 웹 팬 보
   const summary = withdrawalInfo.parse(await call("/me/withdrawal"));
   assert.deepEqual([summary.paid, summary.bonus, summary.dev, summary.expired], [1, 2, 3, 4]);
   assert.ok(!("stars" in summary) && !("payouts" in summary));
+  assert.equal((await notice()).stars, 0);
+  await db.update(user).set({ stars: -55 }).where(eq(user.id, id));
+  assert.equal((await notice()).stars, -55);
   const rows = await statements(id, 2);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].fanStars, -55);

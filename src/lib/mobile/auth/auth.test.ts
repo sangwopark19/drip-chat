@@ -168,6 +168,10 @@ test("탈퇴는 동일 사용자·설치·사유의 재인증을 요구하고 �
   await db.update(user).set({ stars: 54000 }).where(eq(user.id, userId));
   const info = (await call("/me/withdrawal", undefined, member.access)).data;
   assert.ok(!("stars" in info) && !("payouts" in info));
+  const notice = { "x-withdrawal-info": "2" };
+  const current = (await call("/me/withdrawal", undefined, member.access, 200, notice)).data;
+  assert.equal(current.stars, 54000);
+  assert.deepEqual(Object.keys(current).sort(), [...Object.keys(info), "stars"].sort());
   assert.ok(info.contactEmail);
   assert.equal(info.requestedAt, null);
   const ad = (await getConsents(db, userId)).find((a) => a.topic === "ad")!;
@@ -190,6 +194,8 @@ test("탈퇴는 동일 사용자·설치·사유의 재인증을 요구하고 �
   await call("/me", undefined, waiting.access, 403);
   const rights = (await call("/withdrawal", undefined, waiting.access)).data;
   assert.ok(!("stars" in rights) && !("payouts" in rights));
+  const after = (await call("/withdrawal", undefined, waiting.access, 200, notice)).data;
+  assert.deepEqual(after, { ...rights, stars: 54000 });
   assert.equal(rights.deadline, pending.deadline);
   const { data: restore } = await call("/auth/reauth", { purpose: "restore", password }, waiting.access);
   await call("/withdrawal/restore", { reauth: restore.reauth }, waiting.access);

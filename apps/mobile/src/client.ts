@@ -56,6 +56,9 @@ async function send(path: string, body?: unknown, method = body ? "POST" : "GET"
     headers: {
       "X-Contract": "1",
       "X-App-Build": String(buildNumber),
+      ...(method === "GET" && (path === "/me/withdrawal" || path === "/withdrawal")
+        ? { "X-Withdrawal-Info": "2" }
+        : {}),
       "X-App-Id": process.env.EXPO_PUBLIC_AREUN_PROFILE === "production" ? "ai.areun.mobile" : "ai.areun.mobile.dev",
       "Content-Type": "application/json",
       ...(access ? { Authorization: "Bearer " + access } : {}),
