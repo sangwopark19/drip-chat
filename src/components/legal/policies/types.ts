@@ -33,9 +33,9 @@ export const PROMOTION_EFFECTIVE_DATE = "2027-02-15";
 
 /**
  * 광고 효과 측정(Meta 픽셀·Google 태그) 개정의 시행일. 개인정보처리방침과 쿠키 정책이 함께 쓴다.
- * 시행일과 공지 기간은 아직 정하지 않았다(방침 '방침의 변경'의 30일 전 알림 조항). 정해지면 이 값만 바꾼다.
- * 이 날짜 전에는 문서 위에 "개정 전 내용이 적용된다"는 안내가 뜨고(PendingEffectiveNotice), 개정 전 문서는 previous/*-2026-12-11.ts다.
- * 광고 환경 변수(NEXT_PUBLIC_META_PIXEL_ID 등)는 이 날짜가 된 뒤에 넣는다(docs/DEPLOYMENT.md '광고 효과 측정 개정').
+ * 공지 기간을 두지 않고 운영에 반영한 날부터 시행한다(2026-12-21 결정). 운영 반영이 늦어지면 이 값을 반영일로 맞춘다(이 값만 바꾸면 된다).
+ * 개정 전 문서는 previous/*-2026-12-11.ts다.
+ * 광고 환경 변수(NEXT_PUBLIC_META_PIXEL_ID 등)는 이 개정을 운영에 반영한 뒤에 넣는다(docs/DEPLOYMENT.md '광고 효과 측정 개정').
  */
 export const AD_MEASUREMENT_EFFECTIVE_DATE = "2026-12-21";
 
