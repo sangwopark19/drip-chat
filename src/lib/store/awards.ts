@@ -6,12 +6,12 @@ import type { Executor } from "@/lib/points";
 import { claimReferral } from "@/lib/referrals";
 import { revokeUnusedRewards } from "@/lib/refund-entitlements";
 
-// 친구 초대 보너스는 그대로 처리한다. 팬 유입 적립은 변경 전 주문의 최초 승인과 기지급분의 조정만 허용한다.
+// 웹과 같은 초대 관계와 6개월 기한을 사용한다. 환불과 반전은 기한이 지나도 원주문에 맞춰 조정한다.
 export async function settleStoreReferral(
   tx: Executor,
   order: Order,
   event: string,
-  legacyFanAward: boolean,
+  fanAwardEligible: boolean,
   at: Date,
   refunded: number,
 ) {
@@ -19,7 +19,7 @@ export async function settleStoreReferral(
   const first = order.status === "pending";
   if (first) await claimReferral(tx, order.userId, order.id, at);
   if (refunded === order.amount && order.refundedAmount !== refunded) await revokeUnusedRewards(tx, order);
-  if (first && !legacyFanAward) return;
+  if (first && !fanAwardEligible) return;
   if (first) {
     const [owner] = await tx
       .select({ id: referrals.referrerId })

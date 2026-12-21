@@ -25,7 +25,7 @@ export const storeOrders = pgTable(
     paid: integer("paid").notNull(),
     bonus: integer("bonus").notNull(),
     durationSeconds: integer("duration_seconds").notNull(),
-    // 변경 전 생성된 주문에만 당시 팬 유입 보상 조건을 유지한다. 결제 승인·통지 시각과 무관하다.
+    // 기존 열 이름을 유지한다. 주문 생성 시 서버가 확정한 팬 유입 보상 적용 여부다.
     legacyFanAward: boolean("legacy_fan_award").notNull().default(false),
     createdAt: created(),
   },
