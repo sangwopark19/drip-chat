@@ -1270,13 +1270,32 @@ export const checkIns = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     /** KST 기준 YYYY-MM-DD */
     day: text("day").notNull(),
-    /** 지급한 드립 (연속 출석 보너스 포함) */
+    /** 지급한 크라운 (누적 출석 보너스 포함) */
     reward: integer("reward").notNull().default(0),
     /** 출석 플러스 보너스 지급 여부 */
     plus: boolean("plus").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
+).enableRLS();
+
+/**
+ * 출석한 날 저가 모델로 받는 무료 답변(lib/free-replies.ts). 답변 하나가 한 줄이고, 실패하거나 짧게 끊긴 답변은 줄을 지워 횟수를 돌려준다.
+ * 생성 기록은 방을 지우면 함께 사라지므로 외래 키로 묶지 않는다(방을 지워도 쓴 횟수는 남는다).
+ */
+export const freeReplyUses = pgTable(
+  "free_reply_uses",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    generationId: text("generation_id").notNull(),
+    /** 횟수를 센 날 (KST YYYY-MM-DD) */
+    day: text("day").notNull(),
+    modelId: text("model_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.generationId] }), index("free_reply_uses_day_idx").on(t.userId, t.day)],
 ).enableRLS();
 
 /** 룰렛: KST 하루 1회 */

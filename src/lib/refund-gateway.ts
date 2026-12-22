@@ -80,6 +80,7 @@ export async function cancelAtGateway(order: Order, refund: OrderRefund): Promis
     ? await cancelFirstPayBilling({ ...input, partial: refund.amount < order.amount })
     : await cancelFirstPay({
         ...input,
+        method: order.method,
         tid: order.paymentKey ?? undefined,
         reason: Array.from(refund.reason).slice(0, 64).join(""),
         subOrderNo: refund.amount < order.amount ? refund.id.replaceAll("-", "").slice(0, 12) : undefined,

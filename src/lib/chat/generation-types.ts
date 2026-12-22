@@ -46,6 +46,8 @@ export type ReplyReceipt = {
   truncated: boolean;
   /** 잘린 짧은 답변이라 받은 금액을 모두 돌려줬을 때 그 금액 (일부만 돌려줬으면 0) */
   refunded: number;
+  /** 출석한 날의 무료 답변: 썼거나(used), 잘린 짧은 답변이라 횟수를 돌려줬다(returned) */
+  freeReply?: "used" | "returned";
   /** 잘린 답변이라 돌려준 금액 (전부 또는 길이·생각 몫) */
   returned: number;
   /** 정산 뒤 잔액 */
@@ -86,6 +88,8 @@ export type ChatStreamData = {
   };
   generation: GenerationInfo;
   end: GenerationEnd;
+  /** 이 대화로 오늘 출석을 인정했다 (그날 첫 대화에만 온다) */
+  attendance: { reward: number; attendanceBonus: number; stamp: number };
   /** 이 회원이 처음 보낸 메시지를 받았다 (광고 전환 '첫 대화'용, 화면이 물었을 때만 온다) */
   firstChat: true;
 };

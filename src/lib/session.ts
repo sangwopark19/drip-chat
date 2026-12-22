@@ -66,8 +66,10 @@ const getSessionRow = cache(async () => {
  * 탈퇴 대기 중인 계정은 로그인하지 않은 것으로 본다(대기 화면은 getPendingWithdrawal).
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
-  const [row, adultContentVisible] = await Promise.all([getSessionRow(), isAdultContentVisible()]);
+  const row = await getSessionRow();
   if (!row || row.deletionRequestedAt) return null;
+  // 비회원 요청(대부분 자동 수집기)이 쓰지도 않을 설정을 읽느라 DB 연결을 잡지 않게 회원일 때만 읽는다.
+  const adultContentVisible = await isAdultContentVisible();
   return {
     id: row.id,
     name: row.name,

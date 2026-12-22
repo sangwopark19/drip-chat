@@ -61,7 +61,7 @@ export function OrderList({ items }: { items: OrderRow[] }) {
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
               <span className="text-sm font-semibold tabular-nums">{won(o.amount)}</span>
-              {o.status === "pending" && o.provider === "toss_test" && o.confirming && (
+              {o.status === "pending" && (o.provider === "toss" || o.provider === "toss_test") && o.confirming && (
                 <Link prefetch={false} className="text-xs text-primary underline" href={"/store/payment/success?orderId=" + encodeURIComponent(o.id)}>승인 결과 확인</Link>
               )}
               {store && o.status === "paid" && <span className="text-xs text-muted-foreground">{method}에서 환불 신청</span>}

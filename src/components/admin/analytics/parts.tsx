@@ -14,6 +14,7 @@ export const PERIOD_LABEL: Record<AnalyticsPeriod, string> = { "1": "오늘", "7
 
 const TABS = [
   { href: "/admin/analytics", label: "개요" },
+  { href: "/admin/analytics/weekly", label: "주간 사람 수" },
   { href: "/admin/analytics/readers", label: "독자 전환" },
   { href: "/admin/analytics/ads", label: "광고 전환" },
   { href: "/admin/analytics/visitors", label: "방문자" },

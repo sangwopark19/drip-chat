@@ -13,7 +13,7 @@ import { replyTokens } from "./pricing";
 /*
  * 답변이 끝난 뒤 차감 확정. 값은 보내기 전에 모두 받았고(messageCost), 답변이 얼마나 길든 여기서 더 받지 않는다.
  * 출력 상한·제한 시간에 잘린 답변만 돌려준다.
- * - 본문이 1,000자 미만이면 받은 금액 전부 (답변은 남긴다)
+ * - 본문이 1,000자 미만이면 받은 금액 전부와 출석 무료 답변 횟수 (답변은 남긴다)
  * - 그보다 길면 길이·생각 고정가
  * 사용자가 멈춘 답변은 잘린 것으로 보지 않는다.
  * 답변 저장과 같은 트랜잭션(tx)에서 부른다. 저장이 실패하면 함께 되돌아가고, 받은 금액은 생성 실패 환불이 돌려준다.
@@ -77,6 +77,7 @@ export async function settleReplyCharge(
     returned,
     balance: 0,
   };
+  if (prepaid.freeReply) receipt.freeReply = whole ? "returned" : "used";
   if (returned === 0) {
     receipt.balance = await getBalance(input.userId, tx);
     return { receipt, cost: prepaid.total, paid: prepaid.spent.paid };
