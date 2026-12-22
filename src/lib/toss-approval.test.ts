@@ -342,6 +342,24 @@ test("간편결제사가 403으로 거절하면 이유를 남기고 닫아 다�
   assert.equal(await tossChargeLeft(buyer.id, "toss"), 49_999);
 });
 
+test("쓸 수 없는 카드로 승인이 거절되면 기다리게 하지 않고 다른 카드나 결제수단을 안내한다", async () => {
+  const buyer = await liveBuyer("toss.kakaopay:all");
+  const listed = await live(buyer);
+  const once = gateway(listed, () => Response.json({ code: "INVALID_CARD_COMPANY" }, { status: 400 }), "live_sk_fixture");
+  await confirmTossReturn(auth(listed));
+  assert.deepEqual(once, ["POST"]);
+  assert.match((await read(listed.id)).failReason!, /^INVALID_CARD_COMPANY: .*다른 카드나 결제수단/);
+  // 모르는 코드면 조회해서 승인 실패를 확인한 뒤 닫는다.
+  const unlisted = await live(buyer);
+  const calls = gateway(unlisted, (m) => m === "POST" ? Response.json({ code: "SOME_NEW_CODE" }, { status: 400 }) : Response.json({ ...easyDone(unlisted), status: "ABORTED" }), "live_sk_fixture");
+  await confirmTossReturn(auth(unlisted));
+  assert.deepEqual(calls, ["POST", "GET"]);
+  const closed = await read(unlisted.id);
+  assert.equal(closed.status, "failed");
+  assert.match(closed.failReason!, /다른 카드나 결제수단/);
+  assert.equal(await getBalance(buyer.id), 0);
+});
+
 test("결제수단을 닫은 뒤에도 이미 시작한 결제를 끝내고, 결제 기록이 없는 주문은 하루 뒤 정리한다", async () => {
   const buyer = await liveBuyer("toss.kakaopay:all");
   const [paid, missing] = [await live(buyer), await live(buyer)];

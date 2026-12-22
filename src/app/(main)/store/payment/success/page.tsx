@@ -12,6 +12,7 @@ import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
 import { orderGift } from "@/lib/coupon-gifts";
 import { confirmTossPayment } from "@/lib/toss-approval";
 import { isTossOrder } from "@/lib/toss-review";
+import { failReasonText } from "@/lib/pay-fail";
 import { payMethodOf } from "@/lib/pay-methods";
 import { REAL_WEB_PROVIDERS, TEST_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { PaymentError, recoverStaleFirstPayOrder } from "@/lib/payments";
@@ -104,7 +105,7 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
         <PaymentResult
           ok={false}
           title={order.status === "pending" ? "결제를 확인하지 못했어요" : "결제가 완료되지 않았어요"}
-          description={error ?? order.failReason?.replace(/^[A-Z0-9_]+: /, "") ?? "결제가 취소됐거나 실패했어요. 결제된 금액이 있다면 자동으로 취소돼요."}
+          description={error ?? (failReasonText(order.failReason) || "결제가 취소됐거나 실패했어요. 결제된 금액이 있다면 자동으로 취소돼요.")}
           actions={[
             backToRoom ?? { href: backTab, label: order.status === "pending" ? "상점으로" : "다시 결제하기", primary: true },
             { href: "/store?tab=history&view=orders", label: "결제 내역" },

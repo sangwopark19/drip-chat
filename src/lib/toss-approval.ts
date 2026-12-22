@@ -10,6 +10,8 @@ import { isTossOrder, tossSecret, type Buyer } from "@/lib/toss-review";
 const PAYMENTS = "https://api.tosspayments.com/v1/payments";
 const WAIT = "승인 결과를 확인하고 있어요. 다시 결제하지 말고 잠시 후 결제 내역에서 확인해 주세요.";
 const NOT_APPROVED = "토스 결제가 승인되지 않았거나 취소됐어요.";
+/** 토스가 승인 실패로 끝낸 결제. DECLINED에 없는 코드로 거절되면 조회 결과에서 이 상태를 본다 */
+const ABORTED = "결제가 승인되지 않았어요. 다른 카드나 결제수단으로 결제해 주세요.";
 /** 이 시간이 지나도 토스에 결제 기록이 없으면 청구되지 않은 주문으로 정리한다 */
 const MISSING_AFTER_MS = 24 * 60 * 60_000;
 
@@ -31,6 +33,7 @@ const DECLINED: Record<string, string> = {
   EXCEED_MAX_AMOUNT: "거래 한도를 넘어 결제되지 않았어요.",
   EXCEED_MAX_PAYMENT_AMOUNT: "하루 결제 가능 금액을 넘어 결제되지 않았어요.",
   EXCEED_MAX_DAILY_PAYMENT_COUNT: "하루 결제 가능 횟수를 넘어 결제되지 않았어요.",
+  INVALID_CARD_COMPANY: "지금은 이 카드로 결제할 수 없어요. 다른 카드나 결제수단으로 결제해 주세요.",
   INVALID_CARD_EXPIRATION: "카드 유효기간이 지났거나 올바르지 않아 결제되지 않았어요.",
   INVALID_REJECT_CARD: "사용할 수 없는 카드라 결제되지 않았어요. 카드사에 문의해 주세요.",
   INVALID_STOPPED_CARD: "정지된 카드라 결제되지 않았어요.",
@@ -90,7 +93,8 @@ async function settle(order: Order, result: Payment | null) {
     return;
   }
   if (result?.status === "DECLINED") return closeUnpaid(order, `${result.code}: ${DECLINED[result.code!]}`);
-  if (["ABORTED", "EXPIRED", "CANCELED"].includes(result?.status ?? "")) return closeUnpaid(order, NOT_APPROVED);
+  if (result?.status === "ABORTED") return closeUnpaid(order, ABORTED);
+  if (["EXPIRED", "CANCELED"].includes(result?.status ?? "")) return closeUnpaid(order, NOT_APPROVED);
   // 결제 기록이 없는 주문이 하루 한도를 계속 차지하지 않게 한다. 바로 닫지 않는 것은 승인 직후의 조회 지연 때문이다.
   if (result?.status === "MISSING" && Date.now() - order.createdAt.getTime() > MISSING_AFTER_MS) {
     console.error("[toss:reconcile] 토스에 결제 기록 없음", order.id);
