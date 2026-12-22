@@ -52,6 +52,10 @@ export type HomeSection = {
   items: CharacterCardData[];
   /** 카드에 좋아요 토글을 띄울지 (관심 캐릭터 섹션) */
   liked?: boolean;
+  /** 고정 필터나 개인 목록 전용. 전체 홈의 작품 후보를 늘리지 않는다. */
+  filterOnly?: boolean;
+  /** 공모전 제목과 중복되는 응모 태그 */
+  contestTag?: string;
   /** 카드에 순위 숫자를 붙일지 (TOP 10 섹션) */
   ranked?: boolean;
 };
@@ -81,7 +85,7 @@ function loadSection(row: SectionRow, viewer: CurrentUser | null, pairing: strin
       return make("/drip-only", listCharacters({ ...base, exclusiveOnly: true, sort: "popular" }));
     case "boost":
       // 신작 런칭 부스트(정책안 v2.8 3.4): 운영자가 주간 선정으로 14일 켠 캐릭터
-      return make("/new?sort=new", listCharacters({ ...base, boostedOnly: true, contestBoostIds, sort: "new" }), {
+      return make("/new?sort=new", listCharacters({ ...base, boostedOnly: true, contestBoostIds, sort: "new", limit: SECTION_LIMIT + contestBoostIds.length }), {
         description: contestBoostIds.length ? "공모전 신작과 운영팀이 고른 작품이에요" : "운영팀이 고른 이번 주 신작이에요",
       });
     case "bl":
@@ -119,7 +123,7 @@ function loadSection(row: SectionRow, viewer: CurrentUser | null, pairing: strin
   }
 }
 
-/** 운영자가 구성한 홈 섹션. 카드가 HOME_SECTION_MIN_ITEMS보다 적은 섹션은 숨긴다(신작 부스트와 공모전 기획전은 1장도 보인다) */
+/** 운영자가 구성한 홈 섹션. 부스트·기획전과 고정 필터는 한 편부터, 나머지는 HOME_SECTION_MIN_ITEMS부터 보인다 */
 export async function getHomeSections(viewer: CurrentUser | null, pairing: string): Promise<HomeSection[]> {
   await connection();
   const [rows, { featured, boosted }] = await Promise.all([
@@ -130,18 +134,35 @@ export async function getHomeSections(viewer: CurrentUser | null, pairing: strin
     id: `contest-${f.tag}`,
     title: f.title,
     kind: "contest",
-    items: await listCharacters({ viewer, preferPairing: pairing, ids: f.ids, sort: "popular", limit: SECTION_LIMIT }),
+    contestTag: f.tag,
+    items: await listCharacters({ viewer, preferPairing: pairing, ids: f.ids, sort: "popular", limit: f.ids.length }),
   }));
   if (boosted.length && !rows.some((r) => r.kind === "boost")) {
-    extra.push(listCharacters({ viewer, preferPairing: pairing, ids: boosted, sort: "new", limit: SECTION_LIMIT })
+    extra.push(listCharacters({ viewer, preferPairing: pairing, ids: boosted, sort: "new", limit: boosted.length })
       .then((items) => ({ id: "contest-boost", title: "신작 부스트", kind: "boost", items })));
+  }
+  // 홈 공통 필터. 운영자가 같은 분류를 추가한 경우에는 해당 설정과 정렬을 쓴다.
+  const shortcuts: Promise<HomeSection>[] = [];
+  for (const kind of ["exclusive", "official"] as const) {
+    if (rows.some(row => row.kind === kind)) continue;
+    const exclusive = kind === "exclusive";
+    shortcuts.push(listCharacters({
+      viewer, preferPairing: pairing, exclusiveOnly: exclusive, officialOnly: !exclusive, sort: "popular", limit: SECTION_LIMIT,
+    }).then(items => ({
+      kind, id: kind, filterOnly: true, title: exclusive ? "아른 온리" : "공식", href: exclusive ? "/drip-only" : "/official", items,
+    })));
   }
   const loaded = await Promise.all([
     ...extra,
     ...rows.filter((r) => r.kind !== "tag" || !featured.some((f) => f.tag === r.param))
       .map((r) => loadSection(r, viewer, pairing, boosted)),
+    ...shortcuts,
   ]);
-  return loaded.filter((s): s is HomeSection => Boolean(s && s.items.length >= (s.kind === "boost" || s.kind === "contest" ? 1 : HOME_SECTION_MIN_ITEMS)));
+  return loaded.filter((s): s is HomeSection => {
+    if (!s) return false;
+    const fixed = ["exclusive", "official", "boost", "contest"].includes(s.kind);
+    return s.items.length >= (fixed ? 1 : HOME_SECTION_MIN_ITEMS);
+  });
 }
 
 // ── 개인화 섹션 ─────────────────────────────────────────────────────────

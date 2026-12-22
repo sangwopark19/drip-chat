@@ -147,6 +147,24 @@
   :root { --header-height: 4.375rem; --poster-gap: 1rem; --catalog-gutter: 4vw; }
 }
 
+/* 헤더의 경로 표시를 기준으로 삼아 뒤로가기를 위해 숨겨진 홈에는 적용하지 않는다. */
+body:has([data-home-nav]) [data-app-header] { border-bottom-color: transparent; }
+.dark body:has([data-home-nav]) {
+  --background: #1a1a1a;
+  --foreground: #fafafa;
+  --muted: #2c2c2c;
+  --muted-foreground: #b3b3b3;
+  --border: #393939;
+  --primary: #ff83b6;
+}
+@media (width >= 64rem) {
+  body:has([data-home-nav]) {
+    --catalog-gutter: 3vw;
+    --catalog-width: 79rem;
+    padding-left: 3.5rem;
+  }
+}
+
 /* 상태 라벨은 두 테마에서 같은 색 계열을 유지한다. 밝은 배경에는 진한 글자를 쓴다. */
 @layer utilities {
   .light :is(.text-amber-200, .text-amber-300, .text-amber-400) { color: var(--color-amber-800); }

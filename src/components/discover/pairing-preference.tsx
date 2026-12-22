@@ -2,6 +2,8 @@
 
 import { useRef, useState } from "react";
 import Image from "next/image";
+import Link from "next/link";
+import type { DiscoverTab } from "@/lib/discover";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, Shuffle, SlidersHorizontal, X } from "lucide-react";
 import { AreunMark, AreunWordmark } from "@/components/brand/logo";
@@ -142,19 +144,19 @@ export function PairingPreferenceDialog() {
   );
 }
 
-export function PairingSwitch({ value }: { value: PairingFilter }) {
+export function PairingSwitch({ value, tabs }: { value: PairingFilter; tabs: DiscoverTab[] }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger aria-label={`홈 선호 장르 설정 · ${value === "all" ? "전체" : value.toUpperCase()}`}
-        className="flex min-h-11 shrink-0 items-center justify-center gap-1.5 pl-2 text-sm font-semibold hover:text-primary">
-        <SlidersHorizontal className="size-[18px]" />
-        {value === "all" ? <span className="hidden lg:inline">선호 장르</span> : <span className="text-primary">{value.toUpperCase()}</span>}
+        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-full px-2 text-sm font-semibold hover:bg-muted hover:text-primary">
+        <SlidersHorizontal className="size-5" />
+        {value !== "all" && <span className="text-primary">{value.toUpperCase()}</span>}
       </PopoverTrigger>
-      <PopoverContent align="end" className="max-w-[calc(100vw-2rem)] gap-3 p-4">
+      <PopoverContent align="end" className="max-h-[var(--radix-popover-content-available-height)] w-80 max-w-[calc(100vw-2rem)] gap-3 overflow-y-auto p-4">
         <b>홈 선호 장르</b>
-        <p className="text-sm text-muted-foreground">홈 추천에 적용돼요. 장르별 순위는 상단 탭에서 볼 수 있어요.</p>
+        <p className="text-sm text-muted-foreground">홈 추천에 적용돼요. 아래에서 장르별 순위도 볼 수 있어요.</p>
         <div className="grid grid-cols-4 gap-1" role="group" aria-label="추천 관계 장르">
           {PAIRING_FILTER_OPTIONS.map((o) => (
             <button key={o.value} type="button" aria-pressed={value === o.value}
@@ -168,6 +170,14 @@ export function PairingSwitch({ value }: { value: PairingFilter }) {
             </button>
           ))}
         </div>
+        <nav aria-label="전체 둘러보기" className="grid grid-cols-3 gap-1 border-t pt-2">
+          {tabs.filter(t => !["/", "/ranking", "/tags"].includes(t.href)).map(t => (
+            <Link key={t.href} href={t.href} prefetch={false} onClick={() => setOpen(false)}
+              className="flex min-h-11 items-center justify-center rounded-md px-1 text-center text-sm font-semibold break-all hover:bg-muted">
+              {t.label}{t.adult && <span className="ml-1 rounded bg-red-700 px-1 text-[10px] text-white">19</span>}
+            </Link>
+          ))}
+        </nav>
         <a href="/random" className="flex min-h-11 items-center gap-2 border-t pt-2 font-medium hover:text-primary">
           <Shuffle className="size-4" />랜덤 캐릭터
         </a>
