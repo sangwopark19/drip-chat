@@ -69,6 +69,17 @@ test("외부 인증 링크와 Chrome 대체 주소는 공급자와 공개 소재
   }
 });
 
+test("커뮤니티 글의 유입 값은 인증 브라우저를 바꿔도 남기고 등록하지 않은 값은 버린다", () => {
+  const search = (utm: Record<string, string>) =>
+    Object.fromEntries(browserEntryUrl("/signup", "https://areun.ai", "google", utm).searchParams);
+  const switched = { open: "google", utm_source: "dc_yeo", utm_content: "browser_switch" };
+  assert.deepEqual(search({ utm_source: "dc_yeo", ref: "private" }), switched);
+  assert.deepEqual(search({ utm_source: "dc_yeo", utm_content: "browser_switch" }), switched);
+  assert.deepEqual(search({ utm_source: "dc_other" }), { open: "google" });
+  assert.deepEqual(search({ utm_source: "dc_yeo", utm_medium: "social" }), { open: "google" });
+  assert.deepEqual(search({ utm_source: "dc_yeo", utm_content: "private" }), { open: "google" });
+});
+
 test("일반 브라우저와 정보 부족 시 Google 직접 인증을 유지한다", () => {
   for (const ua of [
     null, "", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15",

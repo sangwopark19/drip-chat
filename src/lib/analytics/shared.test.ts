@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { clickLabel, COOKIE_CONSENT_VERSION, isAnalyticsAllowed, isPaidEntry, isShareEntry, isConversationPath, isSamePress, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
+import { clickLabel, COOKIE_CONSENT_VERSION, isAnalyticsAllowed, isCommunityEntry, isPaidEntry, isShareEntry, isConversationPath, isSamePress, isUntrackedPath, parseCookieConsent, sanitizePath, sanitizeReferrer, sanitizeSearch } from "./shared";
 
 test("쿠키 동의: 옛 버전 '모두 허용'은 다시 묻고, '필수만 허용'은 그대로 둔다", () => {
   assert.equal(parseCookieConsent(null), null);
@@ -92,6 +92,17 @@ test("완전한 유료 광고 진입만 새 방문을 시작하고 다시 열거
   assert.equal(isPaidEntry("?utm_medium=paid_social"), false);
   assert.equal(isPaidEntry("?next=%2F&signup=temporary"), false);
   assert.equal(isPaidEntry(query.replace("paid_social", "organic")), false);
+});
+
+test("등록한 커뮤니티 글의 새 방문만 분리한다", () => {
+  for (const q of ["?utm_source=dc_yeo", "?utm_source=arca_yeo&fbclid=ignored", "?next=%2F&utm_source=dc_ai", "?open=google&utm_source=dc_babe&utm_content=browser_switch"]) {
+    assert.equal(isCommunityEntry(q, "navigate"), true, q);
+    assert.equal(isCommunityEntry(q, "reload"), false);
+    assert.equal(isCommunityEntry(q, "back_forward"), false);
+    assert.equal(isPaidEntry(q) || isShareEntry(q), false);
+  }
+  for (const q of ["", "?utm_source=other", "?utm_source=dc_yeo&utm_source=dc_yeo", "?utm_source=dc_yeo&utm_medium=paid_social",
+    "?utm_source=dc_yeo&utm_medium=a&utm_medium=b", "?utm_source=dc_yeo&utm_content=any"]) assert.equal(isCommunityEntry(q), false, q);
 });
 
 test("제작자·공식·독자 공유의 새 방문만 분리한다", () => {

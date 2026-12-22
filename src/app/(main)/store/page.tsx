@@ -69,7 +69,7 @@ async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
   const verification = coupon ? couponVerification(sp.verify, sp.error) : undefined;
   const me = await getCurrentUser();
   if (!me) {
-    if (coupon) redirect(couponAuthHref(coupon, verification));
+    if (coupon) redirect(couponAuthHref(coupon, verification, sp));
     redirect(withNext("/login", tab === "charge" ? "/store" : `/store?tab=${tab}`));
   }
   const verifyEmail = mailEnabled() && !me.emailVerified ? me.email : undefined;

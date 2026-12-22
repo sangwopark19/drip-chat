@@ -1,4 +1,5 @@
 import { CREATIVES, creativeKey } from "@/lib/ads/creatives";
+import { communitySource } from "@/lib/community-entry";
 import type { StartingScenario } from "@/db/schema";
 
 export const AD_WORK = "dab8d2e7-ce74-42bb-a83f-8f20672f5f6f";
@@ -25,11 +26,19 @@ export function isScene(value: unknown): value is AdScene {
   return typeof value === "string" && Object.hasOwn(openings, value);
 }
 
-export function advertisedScene(id: string, query: Record<string, string | string[] | undefined>): AdScene | null {
+type EntryQuery = Record<string, string | string[] | undefined>;
+
+export function advertisedScene(id: string, query: EntryQuery): AdScene | null {
   const { utm_source: source, utm_medium: medium, utm_campaign: campaign, utm_content: creative } = query;
   if (id !== AD_WORK || medium !== "paid_social" || query.scene !== undefined || query.tab !== undefined) return null;
   const key = creativeKey(source, campaign, creative);
   return key ? CREATIVES[key].scene : null;
+}
+
+/** 광고가 아닌 커뮤니티 글의 링크. 글에 인용한 대사로 시작하고, 상세 화면의 장면·댓글 링크는 체험으로 바꾸지 않는다. */
+export function communityScene(id: string, query: EntryQuery): AdScene | null {
+  if (id !== AD_WORK || query.scene !== undefined || query.tab !== undefined) return null;
+  return communitySource(query) ? "wish" : null;
 }
 
 export function roomScenario(character: { id: string; scenarios: StartingScenario[] }, room: { scenarioIndex: number; adScene?: string | null }) {

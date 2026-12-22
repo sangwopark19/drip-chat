@@ -7,6 +7,7 @@ import {
   CONSENT_CHANGE_EVENT,
   COOKIE_CONSENT_KEY,
   isAnalyticsAllowed,
+  isCommunityEntry,
   isPaidEntry,
   isShareEntry,
   isSamePress,
@@ -113,15 +114,29 @@ let consentFallback: string | null = null;
  */
 const hasConsent = () => isAnalyticsAllowed(storageGet(COOKIE_CONSENT_KEY) ?? consentFallback, canUseLocalStorage());
 
+/** 같은 캠페인이라도 소재가 다르면 다른 유입이다. 양쪽 모두 browserCampaign을 거쳐 등록하지 않은 소재는 비어 있다. */
+const sameCampaign = (a?: Record<string, string>, b?: Record<string, string>) =>
+  !!a && !!b && ["utm_source", "utm_medium", "utm_campaign", "utm_content"].every(key => a[key] === b[key]);
+
+/**
+ * 쿠폰 주소가 같은 탭에서 가입·로그인 화면으로 넘어온 경우의 유입 값. 앞 화면이 이미 시작한 방문을 둘로 나누지 않는 데 쓴다.
+ * open이 붙은 브라우저 전환 링크는 지금처럼 새 방문으로 센다.
+ */
+function authHandoff(meta: Record<string, unknown>) {
+  if (!/^\/(login|signup)$/.test(location.pathname) || new URLSearchParams(location.search).has("open")) return;
+  return entryCampaign(meta);
+}
+
 /** 방문자를 구분하는 세션: 30분 넘게 쉬면 새로 연다. */
-function persistentSession(campaignEntry: boolean, visitor: string): { id: string; campaign?: Record<string, string> } {
+function persistentSession(campaignEntry: boolean, visitor: string, handoff?: Record<string, string>): { id: string; campaign?: Record<string, string> } {
   const now = Date.now();
   // 인증 중 다른 탭에서 새 광고를 열어도 원래 탭의 방문으로 돌아온다. 방문자 변경·만료 시에는 사용하지 않는다.
-  if (!campaignEntry) {
+  if (!campaignEntry || handoff) {
     try {
       const tab = JSON.parse(window.sessionStorage.getItem(SESSION_KEY) ?? "null");
       if (tab?.visitor === visitor && typeof tab.id === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(tab.id)
-        && typeof tab.last === "number" && tab.last <= now && now - tab.last < SESSION_IDLE_MS) {
+        && typeof tab.last === "number" && tab.last <= now && now - tab.last < SESSION_IDLE_MS
+        && (!campaignEntry || sameCampaign(browserCampaign(tab.campaign), handoff))) {
         return { id: tab.id, campaign: browserCampaign(tab.campaign) };
       }
     } catch {
@@ -263,7 +278,7 @@ export function startTracker() {
   if (window.self !== window.top) return;
 
   const navigation = performance.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
-  const campaignEntry = isPaidEntry(location.search, navigation?.type) || isShareEntry(location.search, navigation?.type);
+  const campaignEntry = [isPaidEntry, isShareEntry, isCommunityEntry].some(entry => entry(location.search, navigation?.type));
   const consent = hasConsent();
   const state: State = {
     consent,
@@ -571,7 +586,7 @@ function applyConsent(state: State, consent: boolean, initial: boolean, campaign
     }
     state.visitorId = visitor;
     if (initial) {
-      const session = persistentSession(campaignEntry, visitor);
+      const session = persistentSession(campaignEntry, visitor, authHandoff(state.meta));
       state.sessionId = session.id;
       state.campaign = entryCampaign(state.meta) ?? session.campaign;
     } else storageSet(SESSION_KEY, JSON.stringify({ id: state.sessionId, last: Date.now() }));

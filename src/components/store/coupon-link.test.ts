@@ -47,6 +47,31 @@ test("코드가 아닌 경로·외부 주소·추가 쿼리·중복·과도한 �
   }
 });
 
+test("비회원 쿠폰 주소는 등록한 유입 값만 가입 화면에 이어 붙이고 복귀 경로에는 넣지 않는다", () => {
+  const params = (query: Record<string, string | string[] | undefined>, verification?: "TOKEN_EXPIRED") => {
+    const url = new URL(couponAuthHref("AREUNXMAS", verification, { coupon: "AREUNXMAS", ...query }), "https://areun.ai");
+    assert.equal(url.origin, "https://areun.ai");
+    assert.equal(url.pathname, verification ? "/login" : "/signup");
+    const { next, ...rest } = Object.fromEntries(url.searchParams);
+    assert.equal(next, verification ? `${store}&verify=done&error=TOKEN_EXPIRED` : store);
+    return rest;
+  };
+  for (const utm_source of ["dc_yeo", "dc_ai", "dc_babe", "arca_yeo"]) {
+    assert.deepEqual(params({ utm_source, next: "//evil.test", ref: "private", fbclid: "private" }), { utm_source });
+    assert.deepEqual(params({ utm_source }, "TOKEN_EXPIRED"), { utm_source });
+  }
+  const ad = { utm_source: "youtube", utm_medium: "paid_social", utm_campaign: "chae_xmas26_shorts" };
+  assert.deepEqual(params({ ...ad, utm_content: "return_dialogue", utm_term: "private", gclid: "private" }), { ...ad, utm_content: "return_dialogue" });
+  assert.deepEqual(params({ ...ad, utm_content: "https://evil.test" }), ad);
+  const tiktok = { utm_source: "tiktok", utm_medium: "paid_social", utm_campaign: "xmas26_carousel" };
+  assert.deepEqual(params({ ...tiktok, utm_content: "tiktok_only_1216" }), { ...tiktok, utm_content: "tiktok_only_1216" });
+  for (const other of [{}, { utm_source: "dc_other" }, { utm_source: ["dc_yeo", "dc_yeo"] }, { utm_source: "dc_yeo", utm_medium: "any" },
+    { utm_source: "https://evil.test" }, { ...ad, utm_campaign: "unknown" }, { ...ad, utm_medium: ["paid_social", "x"] }]) {
+    assert.deepEqual(params(other), {}, JSON.stringify(other));
+  }
+  assert.equal(couponAuthHref("AREUNXMAS"), `/signup?next=${encodeURIComponent(store)}`);
+});
+
 test("메일 콜백은 세션이 없어도 코드와 오류만 가지고 로그인으로 이어간다", () => {
   assert.equal(couponVerification(["done", "done"], undefined), undefined);
   assert.equal(couponVerification(undefined, "TOKEN_EXPIRED"), undefined);

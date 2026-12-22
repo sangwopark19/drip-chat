@@ -5,7 +5,7 @@ import { WorkPrice } from "@/components/character/work-price";
 import { cookies } from "next/headers";
 import { GuestChat } from "@/components/chat/guest-chat";
 import { JoinRoom } from "@/app/(main)/chat/guest/join-room";
-import { advertisedScene } from "@/lib/guest/scenes";
+import { advertisedScene, communityScene } from "@/lib/guest/scenes";
 import { guestDisclosure } from "@/lib/guest/reply";
 import { guestByOwner, guestEligible, guestView, GUEST_COOKIE } from "@/lib/guest/store";
 import { cache, Suspense } from "react";
@@ -150,11 +150,16 @@ async function CharacterProfile({
   }
 
   const ad = advertisedScene(character.id, query);
-  if (ad && guestEligible(character)) {
+  const trial = ad ?? communityScene(character.id, query);
+  if (trial && guestEligible(character)) {
     const guest = guestView(await guestByOwner((await cookies()).get(GUEST_COOKIE)?.value));
-    if (viewer) return guest?.turns.length ? <JoinRoom id={guest.id} /> : <JoinRoom scene={ad} />;
-    return <GuestChat key={ad} scene={ad} initial={guest} name={character.name} creator={character.creator.name}
-      cover={publicGallery(character).coverUrl} disclosure={guestDisclosure()} signupBonus={signupBonusEnabled} />;
+    if (!viewer) {
+      return <GuestChat key={trial} scene={trial} initial={guest} name={character.name} creator={character.creator.name}
+        cover={publicGallery(character).coverUrl} disclosure={guestDisclosure()} signupBonus={signupBonusEnabled} />;
+    }
+    if (guest?.turns.length) return <JoinRoom id={guest.id} />;
+    // 커뮤니티 글을 누른 회원은 작품 상세를 그대로 본다. 방을 바로 여는 것은 광고뿐이다.
+    if (ad) return <JoinRoom scene={ad} />;
   }
 
   const tab = query.tab === "comments" ? "comments" : "profile";

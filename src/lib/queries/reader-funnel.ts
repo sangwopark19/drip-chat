@@ -3,7 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { analyticsScope } from "@/lib/analytics/audience";
 import { AD_WORK, GUEST_LIMIT } from "@/lib/guest/scenes";
-import { authLanding, externalTrialVisit, registeredCreative } from "./ad-attribution";
+import { authLanding, communityVisit, externalTrialVisit, registeredCreative } from "./ad-attribution";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { kstDay } from "@/lib/points";
 import type { SocialProvider } from "@/lib/social-auth-shared";
@@ -31,9 +31,11 @@ function visits(since: Date, until: Date) {
           || case when s.os in ('iOS','Android') then ' · ' || s.os else '' end
           || case when s.browser ~ '(인앱|웹뷰| 앱)$' then ' · 인앱' else '' end as screen,
         ${authLanding} as auth_entry,
-        s.landing_path = ${"/character/" + AD_WORK} and s.utm_medium='paid_social' and (${registeredCreative()}) as ad_entry,
-        s.utm_source <> '' and s.utm_medium <> '' as tagged,
+        s.landing_path = ${"/character/" + AD_WORK}
+          and ((s.utm_medium='paid_social' and (${registeredCreative()})) or ${communityVisit}) as trial_entry,
+        (s.utm_source <> '' and s.utm_medium <> '') or ${communityVisit} as tagged,
         case when s.utm_source = '' and s.utm_medium = '' then '유입 정보 없음'
+          when ${communityVisit} then concat_ws(' · ', s.utm_source, '커뮤니티', nullif(s.utm_content, ''))
           when s.utm_source ~ '^[a-zA-Z][a-zA-Z0-9_-]{0,31}$' and s.utm_medium ~ '^[a-zA-Z][a-zA-Z0-9_-]{0,23}$'
           then concat_ws(' · ', s.utm_source, s.utm_medium,
             case when s.utm_campaign ~ '^[a-zA-Z][a-zA-Z0-9_-]{0,47}$' then s.utm_campaign end,
@@ -130,7 +132,7 @@ function cohortRows(since: Date, until: Date) {
       union
       -- 인앱에서 시작해 외부 브라우저에서 가입하면 원래 방문의 user_id가 비어 있을 수 있다.
       select v.id, t.user_id from visits v join ad_guest_trials t on t.session_id = v.id
-      where v.ad_entry and t.user_id is not null and t.imported_through < ${end}
+      where v.trial_entry and t.user_id is not null and t.imported_through < ${end}
         and (v.user_id is null or v.user_id=t.user_id)
     ), members as (
       select distinct on (u.id) u.id, u.created_at as joined, v.id as visit, v.started_at as landed,
