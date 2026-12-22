@@ -65,22 +65,22 @@ export function judgeEntries<T extends ContestCandidate & { id: string; creatorI
 }
 
 /** 홈에서는 명단이나 이메일을 가져오지 않고 판정에 필요한 열만 읽는다. 실제 표시에는 목록의 차단·성인 필터도 적용한다. */
-export async function contestPicks(now: Date) {
-  const featured: { tag: string; title: string; ids: string[] }[] = [];
+export async function contestPicks(now: Date, tx: Executor = db) {
+  const featured: { slug: string; tag: string; title: string; ids: string[] }[] = [];
   const boosted: string[] = [];
-  for (const event of await liveEvents()) {
+  for (const event of await liveEvents(tx)) {
     const contest = event.contest;
     if (!contest || event.unpublished || now < event.startsAt) continue;
     const lastBoost = Math.max(...contest.divisions.map((d) => d.entryUntil.getTime() + (d.boostDays ?? 0) * 86_400_000));
     if (now > event.endsAt && now.getTime() >= lastBoost) continue;
-    const rows = await db.select(candidateColumns).from(characterTags)
+    const rows = await tx.select(candidateColumns).from(characterTags)
       .innerJoin(tags, eq(tags.id, characterTags.tagId))
       .innerJoin(characters, eq(characters.id, characterTags.characterId))
       .where(and(eq(tags.name, contest.tag), eq(characters.status, "published")));
     const valid = judgeEntries(contest, rows).filter((e) => !e.issues.length && e.enteredAt! <= now);
     const ids = valid.map((e) => e.id);
     if (now >= contest.featureFrom && now <= event.endsAt && ids.length) {
-      featured.push({ tag: contest.tag, title: contest.featureTitle, ids });
+      featured.push({ slug: event.slug, tag: contest.tag, title: contest.featureTitle, ids });
     }
     for (const e of valid) {
       const days = e.division?.boostDays;

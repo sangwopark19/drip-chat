@@ -30,14 +30,21 @@ export async function appleNotice(
   sandbox = false,
 ): Promise<{ id: string; kind: string; proof: string | null; sandbox: boolean }> {
   const { signedPayload } = z.strictObject({ signedPayload: z.string().min(1) }).parse(input);
-  const { verifier } = appleApi(sandbox);
+  const { verifier, appAppleId } = appleApi(sandbox);
   let payload;
   try {
     payload = await verifier.verifyAndDecodeNotification(signedPayload);
   } catch (error) {
-    if (!sandbox && error instanceof VerificationException && error.status === VerificationStatus.INVALID_ENVIRONMENT)
-      return appleNotice(input, true);
+    // Sandbox의 TEST에는 숫자 앱 ID가 없을 수 있다. Apple SDK는 환경보다 앱 ID를 먼저 검사한다.
+    // 첫 검증의 결과를 재사용하지 않고 Sandbox에서 서명·인증서·번들·환경을 모두 다시 검증한다.
+    if (
+      !sandbox && error instanceof VerificationException &&
+      (error.status === VerificationStatus.INVALID_ENVIRONMENT || error.status === VerificationStatus.INVALID_APP_IDENTIFIER)
+    ) return appleNotice(input, true);
     throw error;
+  }
+  if (sandbox && payload.data?.appAppleId !== undefined && payload.data.appAppleId !== appAppleId) {
+    throw new VerificationException(VerificationStatus.INVALID_APP_IDENTIFIER);
   }
   const id = z.uuid().parse(payload.notificationUUID);
   const kind = z

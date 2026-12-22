@@ -72,6 +72,7 @@
 - 서버는 [검증 처리기](../src/lib/store/providers.ts)에서 [Apple 공식 SDK](https://github.com/apple/app-store-server-library-node)의 온라인 인증서 검증과 원거래 재조회, [Play 구매](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.productsv2) 및 [주문](https://developers.google.com/android-publisher/api-ref/rest/v3/orders) 교차 대조를 거친다. 미확정 가격·할인·옵션·환불액은 자동 지급하지 않는다. 과거 Play 주문이 남아 있는 동안 기존 옵션을 바꾸지 않는다.
 - 처리 순서는 제공자 재조회 → 주문 잠금 및 조회 직전 상태 대조 → 원장 커밋 → 스토어 완료다. iOS는 기기에서 완료 후 서버에 확인하고 응답 유실에 대비해 거래 번호만 보안 저장소에 남긴다. Play는 서버에서 구매 토큰별로 소비 또는 승인을 한 번 선점한다. 전경 복귀·지갑의 구매 복구와 예약 작업에서 미완료 상태를 확인한다.
 - Apple V2 알림 주소는 `https://m.areun.ai/api/store/apple/v2`, Play RTDN의 [인증된 Pub/Sub](https://cloud.google.com/pubsub/docs/authenticate-push-subscriptions) 주소와 JWT 대상은 `https://m.areun.ai/api/store/play/rtdn`이다. 통지 ID를 중복 제거하고 미처리 증명을 AES-256-GCM으로 보호한다. 이용정보 요청에는 이용자료를 전송하지 않는다.
+- Apple 운영과 Sandbox를 같은 V2 주소에 연결한다. Sandbox TEST에 숫자 앱 ID가 생략되면 SDK가 환경 검사에 앞서 앱 식별자 오류를 반환할 수 있다. 이 경우와 환경 불일치에만 별도의 Sandbox 검증기로 전체 검증을 한 번 더 실행한다. 다른 번들·환경, 명시된 다른 숫자 앱 ID, 서명 및 인증서 오류는 거절한다. Sandbox의 검증 성공은 심사 DB에서만 처리한다.
 - [예약 처리기](../src/lib/store/inbox.ts)는 실패 후 1·5·30분, 이어서 1시간 간격으로 대조한다. 15분 경과·검토 보류를 오류 로그로 남긴다. 완료한 수신 건은 암호문을 비운다. 운영 첫 주문 이후 대략 12시간 간격으로 Apple 알림 이력과 Play 취소 목록의 모든 페이지를 읽고 성공 구간의 48시간을 다시 대조한다. 조회 가능 기간을 벗어난 공백에서는 자동으로 완료 처리하지 않는다.
 - 검증·확정한 운영 주문 `apple`, `play`만 웹 실결제와 합산한다. 스토어 주문은 기존 웹 PG 승인·취소 경로에서 제외한다. 원충전 환불만으로 이미 적립된 후원·대화 플로린을 회수하지 않는다. 연장형 원금과 기존 무기한 구매분은 주문별로 분리한다.
 

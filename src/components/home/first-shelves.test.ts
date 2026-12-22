@@ -123,3 +123,43 @@ test("편성 단독 후보도 합치고 차단 등으로 조회되지 않은 작
   assert.deepEqual(feed.ids, ["a", "later"]);
   assert.equal(feed.firstCount, 1);
 });
+
+test("크리스마스와 부스트는 서로 다른 첫 화면·더보기 순서를 쓰고 홈 전체와 다른 행사에 영향을 주지 않는다", () => {
+  const a = work("a", "same"), b = work("b", "same", 3), c = work("c", "other"), d = work("d", "new");
+  const sections = [
+    { ...shelf("contest", a, b, c, d), contestSlug: "christmas" },
+    shelf("boost", c, b, a, d),
+    { ...shelf("contest", a, b, c, d), contestSlug: "other" },
+  ];
+  const globalLater = new Set(["c"]);
+  const auto = homeFeed(sections, [a, c], globalLater);
+  const editor = {
+    christmas: { opening: ["c", "a", "b"], later: [], revision: null },
+    boost: { opening: ["b"], later: ["a", "c"], revision: null },
+  };
+  const actual = homeFeed(sections, [a, c], globalLater, editor);
+  assert.deepEqual(actual.ids, auto.ids);
+  assert.equal(actual.firstCount, auto.firstCount);
+  assert.deepEqual(actual.filters[2], auto.filters[2]);
+  assert.deepEqual(actual.filters[0].ids, ["c", "a", "b", "d"]);
+  assert.equal(actual.filters[0].firstCount, 3);
+  assert.equal(actual.filters[0].grouped, undefined);
+  assert.deepEqual(actual.filters[1].ids, ["b", "a", "c", "d"]);
+  assert.equal(actual.filters[1].firstCount, 1);
+  assert.equal(actual.filters[1].grouped, undefined);
+});
+
+test("편성에서 대상이 사라지면 보이는 항목만 남기고 비거나 초기화되면 자동 편성으로 복귀한다", () => {
+  const a = work("a", "same"), b = work("b", "same", 2);
+  const sections = [shelf("boost", b, a)];
+  const empty = { opening: [], later: [], revision: null };
+  const feed = (opening: string[], later: string[]) => homeFeed(sections, [], new Set(), {
+    christmas: empty, boost: { ...empty, opening, later },
+  });
+  assert.deepEqual(feed(["gone"], []), homeFeed(sections));
+  assert.deepEqual(feed([], []), homeFeed(sections));
+  const visible = feed(["blocked", "a"], ["expired", "b"]);
+  assert.deepEqual(visible.filters[0].ids, ["a", "b"]);
+  assert.equal(visible.filters[0].firstCount, 1);
+  assert.equal(visible.works.size, 2);
+});

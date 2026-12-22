@@ -2,6 +2,7 @@ import { cardBlurb } from "@/lib/character-intro";
 import { SHOW_PUBLIC_POPULARITY } from "@/lib/public-stats";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import type { HomeSection } from "@/lib/queries/home";
+import type { HomeLineup, HomeLineups } from "@/lib/queries/home-lineup";
 import { HOME_PAGE_SIZE } from "@/lib/discover";
 
 // 같은 작품의 소개와 표지 주소를 섹션 수만큼 반복해 전송하지 않는다.
@@ -18,25 +19,33 @@ function poster(c: CharacterCardData, contestTags: Set<string>) {
 export type HomePoster = ReturnType<typeof poster>;
 
 /** 공모전·부스트의 같은 제작자 작품은 최신 공개작이 대표다. 동률이면 원래 순서를 지킨다. */
-function leadWorks(section: HomeSection) {
-  if (section.ranked || (section.kind !== "contest" && section.kind !== "boost")) return;
-  const latest = new Map<string, CharacterCardData>();
-  for (const item of section.items) {
+export function leadWorks<T extends Pick<CharacterCardData, "id" | "creatorId" | "publishedAt">>(items: T[]) {
+  const latest = new Map<string, T>();
+  for (const item of items) {
     const prev = latest.get(item.creatorId);
     if (!prev || (item.publishedAt?.getTime() ?? 0) > (prev.publishedAt?.getTime() ?? 0)) {
       latest.set(item.creatorId, item);
     }
   }
-  if (latest.size === section.items.length) return;
+  if (latest.size === items.length) return;
   const related = new Map<string, string[]>();
-  for (const item of section.items) {
+  for (const item of items) {
     const lead = latest.get(item.creatorId)!;
     if (lead === item) continue;
     const siblings = related.get(lead.id);
     if (siblings) siblings.push(item.id);
     else related.set(lead.id, [item.id]);
   }
-  return { leads: section.items.filter(item => latest.get(item.creatorId) === item), related };
+  return { leads: items.filter(item => latest.get(item.creatorId) === item), related };
+}
+
+/** 실제 노출 대상과 교집합만 쓴다. 새 응모작은 지정한 더보기 순서 다음에 이어진다. */
+export function promotionOrder(config: Pick<HomeLineup, "opening" | "later">, candidates: string[]) {
+  const rest = new Set(candidates);
+  const opening = config.opening.filter(id => rest.delete(id));
+  const later = config.later.filter(id => rest.delete(id));
+  if (!opening.length && !later.length) return;
+  return { opening, later: [...later, ...rest] };
 }
 
 /** 짧은 목록은 첫 화면을 줄이고 긴 목록은 첫 더보기의 중간에서 이어 붙인다. */
@@ -51,6 +60,7 @@ export function homeFeed(
   sections: HomeSection[],
   lineup: CharacterCardData[] = [],
   secondPage: ReadonlySet<string> = new Set(),
+  promotions?: Pick<HomeLineups, "christmas" | "boost">,
 ) {
   const contestTags = new Set(sections.flatMap(section => section.contestTag ? [section.contestTag] : []));
   const works = new Map<string, HomePoster>();
@@ -75,7 +85,8 @@ export function homeFeed(
     const initial = section.ranked ? items : items.filter(item => !secondPage.has(item.id));
     const deferred = new Set(items.filter(item => secondPage.has(item.id)).map(item => item.id));
     const later = section.ranked ? [] : [...secondPage].filter(id => deferred.has(id));
-    const group = leadWorks({ ...row, items: initial });
+    const group = !section.ranked && (section.kind === "contest" || section.kind === "boost")
+      ? leadWorks(initial) : undefined;
     const leads = group?.leads ?? initial;
     // 찜은 링크 공개작도 포함한다. 팔로잉은 홈 장르 선호와 별개다.
     if (!section.filterOnly && !section.liked && section.kind !== "following") {
@@ -87,6 +98,15 @@ export function homeFeed(
         first.push(item.id);
         creators.add(item.creatorId);
       }
+    }
+    // 전체 후보와 출처를 정한 뒤 해당 필터의 표지 순서만 바꾼다. 같은 제작자의 지정작도 각각 보여 준다.
+    const config = section.kind === "boost" ? promotions?.boost
+      : section.kind === "contest" && section.contestSlug === "christmas" ? promotions?.christmas : undefined;
+    const custom = !section.ranked && config && promotionOrder(config, items.map(item => item.id));
+    if (custom) {
+      return {
+        ...section, ids: [...custom.opening, ...custom.later], firstCount: custom.opening.length, grouped: undefined,
+      };
     }
     return {
       ...section, ...pages(initial.map(item => item.id), later),
