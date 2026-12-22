@@ -315,7 +315,7 @@ async function CharacterProfile({
               )}
               {isPublicWork(character) && (
                 <Suspense fallback={<Link href="/pricing" className="text-xs text-primary">요금 안내</Link>}>
-                  <WorkPrice recommended={character.recommendedModel} bonusOnly={character.nonCommercial} clubTier={viewer?.clubTier} />
+                  <WorkPrice recommended={character.recommendedModel} settings={character.chatSettings} bonusOnly={character.nonCommercial} clubTier={viewer?.clubTier} />
                 </Suspense>
               )}
               {character.nonCommercial && (

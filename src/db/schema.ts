@@ -809,7 +809,7 @@ export const chatRooms = pgTable(
      * 새 방은 꺼짐. 테스트 기간에 만든 방은 마이그레이션(0006)에서 켜진 채로 둔다.
      */
     inlineImages: boolean("inline_images").notNull().default(false),
-    /** 로어북 적용 개수 (기본 LOREBOOK_FREE_ENTRIES, 넘으면 추가 차감) */
+    /** 로어북 적용 개수 (기본 LOREBOOK_DEFAULT_LIMIT) */
     lorebookLimit: integer("lorebook_limit").notNull().default(5),
     /** 이 방에서 해금된 비공개 에셋 ID */
     unlockedImages: jsonb("unlocked_images").$type<string[]>().notNull().default([]),
@@ -1021,7 +1021,7 @@ export const userNotes = pgTable(
     characterId: uuid("character_id").references(() => characters.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     content: text("content").notNull(),
-    /** 4,000자 확장 (메시지마다 추가 차감) */
+    /** 4,000자 확장 (메시지 1회 값에 고정가가 붙는다) */
     extended: boolean("extended").notNull().default(false),
     ...timestamps,
   },

@@ -69,7 +69,7 @@ async function takeCharge(tx: Executor, chargeId: string, userId: string) {
 type End = { status: "done" | "stopped" | "failed"; text: string; layout?: GenerationInfo["layout"] };
 type Save = (tx: Executor, prepaid: PrepaidReply) => Promise<ReplyReceipt | void>;
 
-/** 답변과 추가 차감 또는 사용 취소, 종료 상태와 방 이벤트를 한 번만 함께 커밋한다. */
+/** 답변과 차감 확정 또는 사용 취소, 종료 상태와 방 이벤트를 한 번만 함께 커밋한다. */
 export async function finishGeneration(
   charge: ChatCharge,
   end: End,
@@ -92,8 +92,6 @@ async function resolveCharge(
 ) {
   const { chargeId, roomId, generationId, userId } = charge;
   return db.transaction(async tx => {
-    // 기본 면제 뒤 출력 추가 차감이 최초 거래가 되는 경우도 정산 경계에서 놓치지 않는다.
-    if (!chargeId && save) await tx.execute(sql`select pg_advisory_xact_lock_shared(${chargeLock})`);
     // 결제 환불과 마찬가지로 지갑부터 잠근다. 방 삭제가 먼저 끝났다면 예약만 복구한다.
     const [wallet] = await tx.select({ points: user.points }).from(user).where(eq(user.id, userId)).for("update");
     if (!wallet) return null;

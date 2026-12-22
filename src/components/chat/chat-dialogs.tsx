@@ -69,6 +69,7 @@ export function ModelRegenerateDialog({
   recommendedId,
   passes,
   freeReply,
+  priceOf,
   onSubmit,
 }: {
   open: boolean;
@@ -78,6 +79,7 @@ export function ModelRegenerateDialog({
   recommendedId: string | null;
   passes: ChatPass[];
   freeReply: FreeReplies | null;
+  priceOf: (model: ChatModelInfo) => number;
   onSubmit: (modelId: string) => void;
 }) {
   return (
@@ -87,7 +89,7 @@ export function ModelRegenerateDialog({
           <DialogTitle>다른 모델로 다시 생성</DialogTitle>
           <DialogDescription>고른 모델로 마지막 답변을 다시 쓰고, 이후 대화도 그 모델로 이어가요.</DialogDescription>
         </DialogHeader>
-        <ModelList models={models} value={value} recommendedId={recommendedId} passes={passes} freeReply={freeReply} onChange={onSubmit} />
+        <ModelList models={models} value={value} recommendedId={recommendedId} passes={passes} freeReply={freeReply} priceOf={priceOf} onChange={onSubmit} />
       </DialogContent>
     </Dialog>
   );

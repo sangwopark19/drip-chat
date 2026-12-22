@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { CastMember, KeywordBook } from "@/db/schema";
 import { buildTurnContext } from "@/lib/ai/prompt";
-import { messageCost } from "@/lib/chat/pricing";
 import { previewLorebookLimit, roomLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection";
-import { CAST_TURN_MAX_CARDS, LOREBOOK_EXTRA_COST, LOREBOOK_FREE_ENTRIES, LOREBOOK_MAX_LIMIT } from "@/lib/config";
+import { CAST_TURN_MAX_CARDS, LOREBOOK_DEFAULT_LIMIT, LOREBOOK_MAX_LIMIT } from "@/lib/config";
 
 const member = (id: string, name: string): CastMember => ({
   id,
@@ -23,23 +22,18 @@ const history = (keywords: number) => [
   { role: "assistant" as const, content: `<status date="" location="" emotion="" cast="${cast.map((m) => m.name).join(",")}"/>\n*${cast.map((m) => m.name).join(", ")} 여섯 명이 모두 모였다.*` },
   { role: "user" as const, content: `${cast.map((m) => m.name).join(" ")} ${Array.from({ length: keywords }, (_, i) => `장소${i}`).join(" ")}` },
 ];
-const model = { id: "gemini-3-8-flash", cost: 60, tier: "standard" };
-const price = (lorebookApplied: number) =>
-  messageCost({ model, multiplier: 1, thinking: "low", unlimitedPass: false, noteExtended: false, memoryChunks: 0, lorebookApplied });
 const base = { mainName: "청운고 학생회", fromStart: false };
 
 describe("턴 설정 고르기 (본 채팅·채팅 테스트 공용)", () => {
-  it("인물 6명이 장면에 있어도 로어북 적용 개수와 추가 차감은 0이다", () => {
+  it("인물 6명이 장면에 있어도 로어북 적용 개수는 0이다", () => {
     const settings = selectTurnSettings({ ...base, keywordBooks: [], cast, history: history(0), lorebookLimit: LOREBOOK_MAX_LIMIT });
     assert.equal(settings.castTrace.filter((t) => t.reason).length, 6);
     assert.equal(settings.castLoaded.length, CAST_TURN_MAX_CARDS);
     assert.equal(settings.lorebookApplied, 0);
-    assert.equal(price(settings.lorebookApplied).lorebook, 0);
-    assert.equal(price(settings.lorebookApplied).total, model.cost);
   });
 
-  it("인물 카드가 있든 없든 로어북 적용 개수·차감액·적용 항목이 같다", () => {
-    for (const lore of [3, LOREBOOK_FREE_ENTRIES, 7]) {
+  it("인물 카드가 있든 없든 로어북 적용 개수·적용 항목이 같다", () => {
+    for (const lore of [3, LOREBOOK_DEFAULT_LIMIT, 7]) {
       const input = { ...base, keywordBooks: books(10), history: history(lore), lorebookLimit: LOREBOOK_MAX_LIMIT };
       const withCast = selectTurnSettings({ ...input, cast });
       const without = selectTurnSettings({ ...input, cast: [] });
@@ -47,8 +41,6 @@ describe("턴 설정 고르기 (본 채팅·채팅 테스트 공용)", () => {
       assert.equal(withCast.lorebookApplied, without.lorebookApplied);
       assert.deepEqual(withCast.appliedLore, without.appliedLore);
       assert.deepEqual(withCast.loreTrace, without.loreTrace);
-      assert.deepEqual(price(withCast.lorebookApplied), price(without.lorebookApplied));
-      assert.equal(price(withCast.lorebookApplied).lorebook, Math.max(0, lore - LOREBOOK_FREE_ENTRIES) * LOREBOOK_EXTRA_COST);
     }
   });
 
@@ -94,9 +86,9 @@ describe("턴 설정 고르기 (본 채팅·채팅 테스트 공용)", () => {
     assert.equal(roomLorebookLimit(5), 5);
     assert.equal(roomLorebookLimit(12, 8), 8);
     assert.equal(roomLorebookLimit(99), LOREBOOK_MAX_LIMIT);
-    assert.equal(previewLorebookLimit(), LOREBOOK_FREE_ENTRIES);
+    assert.equal(previewLorebookLimit(), LOREBOOK_DEFAULT_LIMIT);
     assert.equal(previewLorebookLimit(8), 8);
     assert.equal(previewLorebookLimit(99), LOREBOOK_MAX_LIMIT);
-    assert.equal(previewLorebookLimit(1), LOREBOOK_FREE_ENTRIES);
+    assert.equal(previewLorebookLimit(1), LOREBOOK_DEFAULT_LIMIT);
   });
 });

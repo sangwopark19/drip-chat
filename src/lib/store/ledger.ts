@@ -1,5 +1,5 @@
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { lotEntries } from "@/db/mobile-commerce";
 import type { Executor } from "@/lib/points";
 
@@ -42,23 +42,26 @@ export async function recordLots(
   );
 }
 
-/** 예약 삭제 및 답변 저장과 같은 tx. 이전 버전이 만든 예약의 사용 원천을 추정하지 않는다. */
+/**
+ * 예약 삭제 및 답변 저장과 같은 tx. 이전 버전이 만든 예약의 사용 원천을 추정하지 않는다.
+ * 저장하며 일부를 돌려줬으면(잘린 답변의 길이·생각 몫) 묶음마다 남은 보류량만 사용으로 확정한다.
+ */
 export async function commitChatLots(tx: Executor, charge: string) {
   const rows = await tx
     .select()
     .from(lotEntries)
-    .where(and(eq(lotEntries.charge, charge), eq(lotEntries.kind, "hold")))
+    .where(and(eq(lotEntries.charge, charge), inArray(lotEntries.kind, ["hold", "refund"])))
     .orderBy(lotEntries.seq);
+  const returned = (lot: string) => rows.reduce((sum, r) => sum + (r.kind === "refund" && r.lotRef === lot ? r.held : 0), 0);
   await recordLots(
     tx,
     "commit",
     charge,
-    rows.map((r) => ({
-      lotRef: r.lotRef,
-      orderId: r.orderId,
-      held: -r.held,
-      usage: r.held,
-    })),
+    rows
+      .filter((r) => r.kind === "hold")
+      .map((r) => ({ lotRef: r.lotRef, orderId: r.orderId, left: r.held + returned(r.lotRef) }))
+      .filter((r) => r.left > 0)
+      .map(({ left, ...r }) => ({ ...r, held: -left, usage: left })),
     { charge },
   );
 }

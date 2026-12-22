@@ -46,9 +46,9 @@ import { fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
 import type { ChatStreamData, GenerationEnd, GenerationInfo, ReplyReceipt, StopResult } from "@/lib/chat/generation-types";
 import type { RoomSync } from "@/lib/chat/room-event-types";
-import { messageCost } from "@/lib/chat/pricing";
-import { BUBBLE_COLORS, CHECKIN_REWARD, EVENT_BONUS_DAYS, LOREBOOK_FREE_ENTRIES, POINT_NAME, THINKING_EFFORTS, TRUNCATED_REFUND_CHARS } from "@/lib/config";
-import { chatOutputSettings, multiplierLabel, outputBaseTokens, outputTokenLimit } from "@/lib/model-output";
+import { autoImageCost, messageCost } from "@/lib/chat/pricing";
+import { BUBBLE_COLORS, CHECKIN_REWARD, EVENT_BONUS_DAYS, POINT_NAME, TRUNCATED_REFUND_CHARS } from "@/lib/config";
+import { chatOutputSettings } from "@/lib/model-output";
 import { currentStatusWindow, keepStatusWindow } from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
 import { cn } from "@/lib/utils";
@@ -72,7 +72,7 @@ import { useChatSettings, type TextSize } from "./settings-store";
 import { ListenDialog, type ListenEstimate } from "./listen-dialog";
 import type { VoiceQuote } from "@/lib/voices";
 import { StatusWindowPanel } from "./status-window-panel";
-import { textOf, type ChatUIMessage, type ChatViewProps, type ImageRating, type MessageExtras, type RoomState } from "./types";
+import { textOf, type ChatModelInfo, type ChatUIMessage, type ChatViewProps, type ImageRating, type MessageExtras, type RoomState } from "./types";
 import { useRoomEvents } from "./use-room-events";
 
 type Trigger = GenerationInfo["kind"];
@@ -412,6 +412,15 @@ export function ChatView(props: ChatViewProps) {
       position: "top-center",
     });
   };
+  // 다른 화면에서 유저노트 확장이나 세부기억을 바꿔 값이 올랐을 수도 있다. 이 화면이 들고 있는 방 설정·노트도 새로 받은 값으로 맞춰야
+  // 다시 보낼 때 같은 이유로 또 막히지 않는다. 평소 새로고침에서는 저장 중인 설정을 덮지 않도록 건드리지 않는다.
+  const repricing = useRef(false);
+  useEffect(() => {
+    if (!repricing.current) return;
+    repricing.current = false;
+    setRoom(props.room);
+    setNotes(props.notes);
+  }, [props.room, props.notes]);
 
   const handleApiError = (info: ApiError | null, fallback: string) => {
     const message = info?.error ?? fallback;
@@ -424,6 +433,12 @@ export function ChatView(props: ChatViewProps) {
         return;
       case "PAID_ONLY":
         return setPaidError(message);
+      case "PRICE_CHANGED":
+        // 화면을 열어 둔 사이 값이 올랐다. 차감 없이 멈췄으니 새 값을 불러와 보여 준다.
+        repricing.current = true;
+        router.refresh();
+        void reloadWallet();
+        return void toast.error(message, { position: "top-center" });
       case "SUSPENDED":
         setBlock({ code: "suspended", message });
         return void toast.error(message, { position: "top-center" });
@@ -448,25 +463,7 @@ export function ChatView(props: ChatViewProps) {
     generateId: createIdGenerator({ prefix: "u", size: 18 }),
     onData: (part) => {
       if (part.type === "data-balance") setPoints(part.data);
-      if (part.type === "data-points") {
-        setPoints(part.data.balance);
-        // 잔액이 '최대' 추가 차감에 못 미치면 서버가 낮은 출력량·생각으로 만든다.
-        const used = part.data;
-        const model = props.models.find((m) => m.id === used.modelId);
-        const s = useChatSettings.getState();
-        const requested = model
-          ? chatOutputSettings({ model, settings: character.chatSettings, requested: { multiplier: s.outputMultiplier, thinking: s.thinkingEffort } })
-          : null;
-        const rank = (effort: string) => THINKING_EFFORTS.findIndex((t) => t.value === effort);
-        const lowerThinking = requested !== null && rank(used.thinkingEffort) < rank(requested.thinking);
-        if (requested && (used.outputMultiplier < requested.multiplier || lowerThinking)) {
-          const thinkingLabel = THINKING_EFFORTS.find((t) => t.value === used.thinkingEffort)?.label;
-          toast.message(
-            `${POINT_NAME}이 모자라 이번 답변은 출력량 ${multiplierLabel(used.outputMultiplier)}${lowerThinking ? `·생각 ${thinkingLabel}` : ""}로 만들어요`,
-            { description: `출력량·생각을 올리면 답변 뒤에 받을 수 있는 최대 추가 차감만큼 ${POINT_NAME}이 있어야 해요.` },
-          );
-        }
-      }
+      if (part.type === "data-points") setPoints(part.data.balance);
       if (part.type === "data-generation") {
         // 서버가 정한 답변 ID·종류 (이어 받을 때는 여기서 처음 안다)
         generationRef.current = part.data;
@@ -540,7 +537,7 @@ export function ChatView(props: ChatViewProps) {
       else if (end.refunded) toast.message("답변이 나오기 전에 멈춰서 대화 차감을 취소했어요.", { position: "top-center" });
       return;
     }
-    // 답변 뒤 정산(출력·생각 추가 차감·끊긴 짧은 답변 환불)이 끝난 차감 내역
+    // 확정된 차감 내역 (끊긴 답변이면 돌려준 몫까지 반영)
     if (end?.receipt) {
       const r = end.receipt;
       setPoints(r.balance);
@@ -549,6 +546,8 @@ export function ChatView(props: ChatViewProps) {
         toast.message(`답변이 중간에 끊겨 ${r.refunded.toLocaleString()}${POINT_NAME} 차감을 취소했어요`, {
           description: `본문이 ${TRUNCATED_REFUND_CHARS.toLocaleString()}자보다 짧게 끊긴 답변은 차감하지 않아요. 답변은 그대로 남겨 둘게요.`,
         });
+      } else if (r.returned > 0) {
+        toast.message(`답변이 중간에 끊겨 긴 답변 값 ${r.returned.toLocaleString()}${POINT_NAME}을 돌려드렸어요`);
       } else if (r.freeReply === "returned") {
         toast.message("답변이 중간에 끊겨 오늘 무료 답변 횟수를 돌려드렸어요", { description: "답변은 그대로 남겨 둘게요." });
       }
@@ -873,36 +872,42 @@ export function ChatView(props: ChatViewProps) {
     return Object.fromEntries(Object.entries(values).map(([id, value]) => [id, fillPlaceholders(value, names)]));
   }, [statusWindow, messages, names]);
 
-  // ── 예상 차감 ────────────────────────────────────────────────────────
+  // ── 메시지 1회 차감액 (서버와 같은 계산. 보낼 때 이 값을 함께 보내 서버가 더 받지 못하게 한다) ──
   const hasMemoryPass = wallet.passes.some((p) => p.kind === "memory_plus");
   // 출석 무료 답변이 남은 모델이면 기본 차감이 없다. 충전 안내는 무료 횟수를 빼고 원래 가격(regularCost)으로 계산한다.
-  const freeLeft = selectedModel ? freeRepliesFor(wallet, selectedModel.id) : 0;
-  const cost: CostBreakdown | null = useMemo(() => {
-    if (!selectedModel) return null;
-    const note = notes.find((n) => n.id === room.userNoteId);
-    const output = chatOutputSettings({
-      model: selectedModel,
+  const costOf = useCallback((model: ChatModelInfo, freeReply = freeRepliesFor(wallet, model.id) > 0): CostBreakdown => {
+    const { multiplier, thinking } = chatOutputSettings({
+      model,
       settings: character.chatSettings,
       requested: { multiplier: settings.outputMultiplier, thinking: settings.thinkingEffort },
     });
     const price = messageCost({
-      model: selectedModel,
-      multiplier: output.multiplier,
-      thinking: output.thinking,
+      model,
+      multiplier,
+      thinking,
       unlimitedPass: wallet.passes.some((p) => p.kind === "unlimited"),
-      freeReply: freeLeft > 0,
-      noteExtended: Boolean(note?.extended),
+      freeReply,
+      noteExtended: Boolean(notes.find((n) => n.id === room.userNoteId)?.extended),
       memoryChunks: room.detailedMemory && hasMemoryPass ? room.memoryChunks : 0,
     });
-    return {
-      ...price,
-      baseTokens: outputBaseTokens(selectedModel.id),
-      outputTokens: outputTokenLimit(selectedModel.id, output.multiplier),
-      lorebookExtra: character.lorebookCount > LOREBOOK_FREE_ENTRIES && room.lorebookLimit > LOREBOOK_FREE_ENTRIES,
-    };
-  }, [selectedModel, notes, room, character, settings.outputMultiplier, settings.thinkingEffort, wallet.passes, freeLeft, hasMemoryPass]);
-  const regularCost: CostBreakdown | null =
-    cost?.freeReply && selectedModel ? { ...cost, base: selectedModel.cost, total: cost.total + selectedModel.cost, freeReply: false } : cost;
+    return { ...price, multiplier, recommended: settings.outputMultiplier === undefined };
+  }, [notes, room, character, settings.outputMultiplier, settings.thinkingEffort, wallet, hasMemoryPass]);
+  const priceOf = useCallback((model: ChatModelInfo) => costOf(model).total, [costOf]);
+  const cost = useMemo(() => (selectedModel ? costOf(selectedModel) : null), [selectedModel, costOf]);
+  const regularCost = useMemo(() => (selectedModel ? costOf(selectedModel, false) : null), [selectedModel, costOf]);
+  const freeLeft = selectedModel ? freeRepliesFor(wallet, selectedModel.id) : 0;
+  /** 화면이 보여 준 값과 무료 답변 여부. 서버는 이보다 더 받아야 하면 보내지 않고 알린다 */
+  const quoted = (id: string) => {
+    const model = props.models.find((m) => m.id === id);
+    if (!model) return {};
+    const { total, freeReply } = costOf(model);
+    return { quotedCost: total, ...(freeReply && { freeReply }) };
+  };
+  const resetLength = () => {
+    settings.set({ outputMultiplier: 1, thinkingEffort: "low" });
+    setInsufficient("");
+    toast.message("답변 길이를 기본으로 바꿨어요", { description: "이 기기의 모든 대화에 적용돼요. 채팅방 설정에서 다시 고를 수 있어요." });
+  };
 
   // 지금 보내는 대화가 출석이 되면 그 보상이 차감보다 먼저 들어온다.
   const spendable = wallet.spendable + (wallet.attendByChat ? CHECKIN_REWARD : 0);
@@ -961,7 +966,8 @@ export function ChatView(props: ChatViewProps) {
   const storePath = fromRoom ? "/store?from=chat" : "/store";
   const enterStore = () => {
     if (fromRoom && props.readingKey && selectedModel) {
-      storeVisit.begin({ userId: props.viewerId, roomId: room.id, modelId: selectedModel.id, readingKey: props.readingKey });
+      storeVisit.begin({ userId: props.viewerId, roomId: room.id, modelId: selectedModel.id, readingKey: props.readingKey,
+        output: { outputMultiplier: settings.outputMultiplier, thinkingEffort: settings.thinkingEffort } });
     } else storeVisit.clear();
   };
 
@@ -1071,6 +1077,11 @@ export function ChatView(props: ChatViewProps) {
   // 이미지 토글은 자동 생성·본문 장면 이미지가 꺼져 있고 장면 이미지를 만들 수 있을 때만 쓴다 (켜져 있으면 어차피 매 답변 만든다).
   const canRequestImage =
     room.imagesEnabled && !room.autoImage && !(props.explicitScene && room.inlineImages) && props.sceneImageCost !== null && !readOnly;
+  /** 이번 답변에 함께 만드는 장면 이미지 값 (자동 생성은 할인가, 입력창 토글은 정가) */
+  const replyImageCost =
+    props.sceneImageCost === null || !room.imagesEnabled ? 0
+      : room.autoImage ? autoImageCost(props.sceneImageCost)
+        : imageNext && canRequestImage ? props.sceneImageCost : 0;
   /** 이번 요청에 이미지 토글을 실어 보내고 토글을 끈다. */
   const takeImageRequest = () => {
     const withImage = imageNext && canRequestImage;
@@ -1091,7 +1102,7 @@ export function ChatView(props: ChatViewProps) {
     resumeTries.current = 0;
     lastTrigger.current = kind;
     setTrigger(kind);
-    return { generationId: id, ...(withImage ? { withImage: true } : {}), ...(freeRepliesFor(wallet, modelRef.current) > 0 ? { freeReply: true } : {}) };
+    return { generationId: id, ...(withImage ? { withImage: true } : {}) };
   };
 
   const send = (value: string) => {
@@ -1101,7 +1112,7 @@ export function ChatView(props: ChatViewProps) {
     stickToBottom.current = true;
     setInput("");
     setSuggestions([]);
-    void sendMessage({ text: value }, { body: requestBody({ ...generation, ...(firstChatPending.current ? { firstChat: true } : {}) }) });
+    void sendMessage({ text: value }, { body: requestBody({ ...generation, ...quoted(modelRef.current), ...(firstChatPending.current ? { firstChat: true } : {}) }) });
   };
 
   const continueStory = () => {
@@ -1110,7 +1121,7 @@ export function ChatView(props: ChatViewProps) {
     const generation = beginGeneration("continue", takeImageRequest());
     stickToBottom.current = true;
     setSuggestions([]);
-    void sendMessage(undefined, { body: requestBody({ continueStory: true, ...generation }) });
+    void sendMessage(undefined, { body: requestBody({ continueStory: true, ...generation, ...quoted(modelRef.current) }) });
   };
 
   const doRegenerate = (extra: { direction?: string; modelId?: string } = {}) => {
@@ -1121,7 +1132,7 @@ export function ChatView(props: ChatViewProps) {
     regenerateBase.current = variants[last.id] ?? [textOf(last)];
     regeneratePrev.current = { id: last.id, text: textOf(last) };
     stickToBottom.current = true;
-    void regenerate({ body: requestBody({ ...extra, ...generation }) });
+    void regenerate({ body: requestBody({ ...extra, ...generation, ...quoted(extra.modelId ?? modelRef.current) }) });
   };
 
   const onModelChange = (id: string) => {
@@ -1585,6 +1596,7 @@ export function ChatView(props: ChatViewProps) {
                     streaming={isLast && busy && m.role === "assistant"}
                     busy={busy}
                     isLast={isLast && m.id === lastAssistantId}
+                    replyCost={cost?.total}
                     variants={variants[m.id] ?? EMPTY}
                     layouts={extra?.layouts}
                     pendingLayout={streamInfo?.messageId === m.id ? (streamInfo.layout ?? { format: "chat" }) : undefined}
@@ -1653,6 +1665,8 @@ export function ChatView(props: ChatViewProps) {
                   models={props.models}
                   wallet={wallet}
                   cost={regularCost}
+                  priceOf={priceOf}
+                  onBaseLength={resetLength}
                   insufficient={insufficient}
                   onModel={onModelChange}
                   resumePinned={!!room.resumeHint}
@@ -1726,6 +1740,9 @@ export function ChatView(props: ChatViewProps) {
           passes={wallet.passes}
           freeReply={wallet.freeReply}
           cost={cost}
+          priceOf={priceOf}
+          onBaseLength={resetLength}
+          imageCost={replyImageCost}
           remaining={cost?.freeReply ? `오늘 무료 ${freeLeft}회` : cost && selectedModel ? replyCountLabel(spendable, cost.total, selectedModel.cost, wallet.freeUsed) : ""}
           onCharge={!busy && !props.own && !character.nonCommercial && regularCost?.total ? () => {
             setOfferVersion(n => n + 1);
@@ -1861,6 +1878,7 @@ export function ChatView(props: ChatViewProps) {
         recommendedId={character.recommendedModel}
         passes={wallet.passes}
         freeReply={wallet.freeReply}
+        priceOf={priceOf}
         onSubmit={(id) => {
           setDialog(null);
           onModelChange(id);

@@ -208,8 +208,8 @@ export async function buildChatContext(opts: BuildOptions) {
 
   // 연결한 세계관은 턴마다 새로 읽는다. 세계관을 고치기 전에는 글이 그대로라 시스템 프롬프트 캐시가 유지된다.
   const [note, world] = await Promise.all([resolveUserNote(opts.room), loadLinkedWorld(opts.character)]);
-  // 로어북과 인물 카드는 채팅 테스트와 같은 함수로 고른다. 인물 카드는 로어북 적용 개수(요금)에 세지 않는다.
-  // 세계관 로어북은 작품 로어북 뒤에 이어 같은 적용 개수 안에서 고르고 추가 차감에도 함께 센다.
+  // 로어북과 인물 카드는 채팅 테스트와 같은 함수로 고른다. 인물 카드는 로어북 적용 개수에 세지 않는다.
+  // 세계관 로어북은 작품 로어북 뒤에 이어 같은 적용 개수 안에서 고른다.
   const settings = selectTurnSettings({
     keywordBooks: opts.character.keywordBooks,
     world,

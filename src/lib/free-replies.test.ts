@@ -10,6 +10,7 @@ import { claimGeneration, expireStaleGenerations, getGeneration, pruneGeneration
 import { messageCost } from "@/lib/chat/pricing";
 import { settleReplyCharge } from "@/lib/chat/reply-charge";
 import { settleCreatorEarnings } from "@/lib/creator";
+import type { OutputMultiplier } from "@/lib/config";
 import { FreeReplyGoneError, freeReplies, freeRepliesUsed } from "@/lib/free-replies";
 import { getBalance, grantPoints, kstDay, shiftDay } from "@/lib/points";
 
@@ -55,12 +56,16 @@ async function start(f: Fixture, opts: { limit?: number; day?: string; id?: stri
 }
 type Started = Awaited<ReturnType<typeof start>>;
 
-function answer(charge: Started, chars: number, { truncated = false, multiplier = 1 } = {}) {
+/** 무료 답변으로 보낼 때 받는 값 (길이 고정가만 남는다) */
+const freePrice = (multiplier: OutputMultiplier) =>
+  messageCost({ model: { ...MODEL, tier: "standard" }, multiplier, thinking: "low", unlimitedPass: false, freeReply: true, noteExtended: false, memoryChunks: 0 });
+
+function answer(charge: Started, chars: number, { truncated = false, multiplier = 1 as OutputMultiplier } = {}) {
   const text = "가".repeat(chars);
   return finishGeneration(charge, { status: "done", text }, async (tx, prepaid) => {
     const reply = await settleReplyCharge(tx, {
-      userId: charge.userId, characterId: charge.characterId, model: MODEL, multiplier, thinking: "low", prepaid, text,
-      truncated, bonusOnly: false, label: "대화",
+      userId: charge.userId, characterId: charge.characterId, modelId: MODEL.id, fixed: freePrice(multiplier), prepaid, text,
+      truncated, label: "대화",
     });
     await tx.insert(messages).values({ id: charge.messageId, roomId: charge.roomId, role: "assistant", content: text, cost: reply.cost, paidCost: reply.paid });
     return reply.receipt;
@@ -69,13 +74,15 @@ function answer(charge: Started, chars: number, { truncated = false, multiplier 
 const uses = (userId: string) => db.select().from(freeReplyUses).where(eq(freeReplyUses.userId, userId));
 const fail = (charge: Started) => finishGeneration(charge, { status: "failed", text: "" });
 
-test("기본 차감만 없앤다. 무제한 이용권이 있으면 횟수를 쓰지 않고, 옵션 추가 차감은 그대로 받는다", () => {
+test("모델 값만 없앤다. 무제한 이용권이 있으면 횟수를 쓰지 않고, 길이와 노트 값은 그대로 받는다", () => {
   const model = { ...MODEL, tier: "standard" as const };
-  const input = { model, multiplier: 2 as const, thinking: "low" as const, freeReply: true };
+  const input = { model, multiplier: 1 as const, thinking: "low" as const, freeReply: true };
   const plain = messageCost({ ...input, unlimitedPass: false, noteExtended: false, memoryChunks: 0 });
   assert.deepEqual([plain.total, plain.base, plain.freeReply], [0, 0, true]);
   const extras = messageCost({ ...input, unlimitedPass: false, noteExtended: true, memoryChunks: 0 });
   assert.ok(extras.total > 0 && extras.base === 0 && extras.freeReply);
+  const long = freePrice(2);
+  assert.ok(long.length > 0 && long.total === long.length && long.freeReply);
   const pass = messageCost({ ...input, unlimitedPass: true, noteExtended: false, memoryChunks: 0 });
   assert.deepEqual([pass.total, pass.freeReply, pass.coveredByPass], [0, false, true]);
 });
@@ -101,11 +108,10 @@ test("기본 설정의 답변은 0크라운이고 횟수를 쓴다. 무료 몫�
   assert.deepEqual([end?.receipt?.freeReply, end?.receipt?.base, end?.receipt?.balance], ["used", 0, 100]);
   assert.equal(await freeRepliesUsed(f.userId, today), 1);
   assert.equal((await db.select().from(pointTransactions).where(eq(pointTransactions.userId, f.userId))).length, 1);
-  // 출력량을 2배로 켜 둔 답변은 기본을 넘친 몫만 받는다.
-  const long = await answer(await start(f), 1500, { multiplier: 2 });
-  assert.deepEqual([long?.receipt?.freeReply, long?.receipt?.base], ["used", 0]);
-  assert.ok(long!.receipt!.output > 0);
-  assert.equal(long?.receipt?.balance, 100 - long!.receipt!.output);
+  // 길이를 2배로 켜 둔 답변은 길이 고정가만 받는다.
+  const { length } = freePrice(2);
+  const long = await answer(await start(f, { total: length }), 1500, { multiplier: 2 });
+  assert.deepEqual([long?.receipt?.freeReply, long?.receipt?.base, long?.receipt?.output, long?.receipt?.balance], ["used", 0, length, 100 - length]);
   await settleCreatorEarnings(today);
   const [maker] = await db.select().from(user).where(eq(user.id, f.maker));
   assert.equal(maker.stars, 0);
@@ -122,6 +128,11 @@ test("실패·본문 전 중단·짧게 끊긴 답변은 횟수를 돌려주고,
   const long = await answer(await start(f), 1200, { truncated: true });
   assert.equal(long?.receipt?.freeReply, "used");
   assert.equal(await freeRepliesUsed(f.userId, today), 1);
+  // 길게 끊긴 긴 답변은 길이 값만 돌려주고 무료 횟수는 쓴 것으로 남긴다.
+  const { length } = freePrice(2);
+  const cut = await answer(await start(f, { total: length }), 1200, { truncated: true, multiplier: 2 });
+  assert.deepEqual([cut?.receipt?.freeReply, cut?.receipt?.returned, cut?.receipt?.balance], ["used", length, 100]);
+  assert.equal(await freeRepliesUsed(f.userId, today), 2);
 });
 
 test("서버가 멈춰 끝나지 못한 답변은 정리 전에도 세지 않고, 정리하면 기록까지 지운다", async () => {

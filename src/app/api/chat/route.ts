@@ -30,7 +30,7 @@ import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
 import { recoverChatCharges, reserveChatCharge, type PrepaidReply } from "@/lib/chat/charge-recovery";
 import { claimGeneration, releaseGeneration } from "@/lib/chat/generation";
 import { GENERATION_ID_PATTERN, type ChatStreamData, type GenerationInfo } from "@/lib/chat/generation-types";
-import { affordableOutput, memoryLimitFor, messageCost } from "@/lib/chat/pricing";
+import { memoryLimitFor, messageCost } from "@/lib/chat/pricing";
 import { settleReplyCharge, type ReplySettlement } from "@/lib/chat/reply-charge";
 import { emitRoomEvent } from "@/lib/chat/room-events";
 import { runGeneration, type SaveEnd } from "@/lib/chat/run-generation";
@@ -44,7 +44,6 @@ import { maybeAutoRecharge } from "@/lib/payments";
 import {
   InsufficientPointsError,
   kstDay,
-  spendableBalance,
   type Executor,
 } from "@/lib/points";
 import { getCharacter } from "@/lib/queries/characters";
@@ -73,6 +72,8 @@ const bodySchema = z.object({
   /** 채팅 설정에서 고른 출력량 배수·생각 단계. 없으면 캐릭터 권장 최대 출력량(제작자 기본값)을 따른다 */
   outputMultiplier: z.custom<OutputMultiplier>(isOutputMultiplier).optional(),
   thinkingEffort: z.custom<ThinkingEffort>(isThinkingEffort).optional(),
+  /** 화면이 보여 준 1회 차감액. 그보다 많이 받게 되면 차감하지 않고 새 값을 알린다 (없으면 확인하지 않는다: 배포 전에 열어 둔 화면) */
+  quotedCost: z.number().int().nonnegative().optional(),
   memoryLimit: z.coerce.number().int().min(10).max(200).default(40),
   language: z.enum(["ko", "en", "ja", "zh"]).default("ko"),
   /** 빈 입력으로 이야기 이어 쓰기 */
@@ -129,8 +130,7 @@ export async function POST(req: Request) {
     allow: (m) => canUseEarlyModel(m, current.clubTier),
   });
   // 출력량·생각: 사용자가 채팅 설정에서 고른 값 → 캐릭터 권장 최대 출력량(제작자 기본값) 순이고 무료 모델은 1x·빠름이다.
-  // 잔액이 '최대' 추가 차감에 못 미치면 차감 전에 낮춘다(prepareReply).
-  const requestedOutput = chatOutputSettings({
+  const output = chatOutputSettings({
     model,
     settings: character.chatSettings,
     requested: { multiplier: body.outputMultiplier, thinking: body.thinkingEffort },
@@ -141,6 +141,27 @@ export async function POST(req: Request) {
   const [passes, note] = await Promise.all([activePasses(current.id), resolveUserNote(room)]);
   const passKinds = passes.filter((p) => p.startsAt <= new Date()).map((p) => p.kind);
   const memoryChunks = room.detailedMemory && passKinds.includes("memory_plus") ? room.memoryChunks : 0;
+  // 이번 답변에 받을 전부. 답변을 만들기 전에 정해지고 답변 뒤에는 더 받지 않는다.
+  const priceFor = (freeReply: boolean) =>
+    messageCost({
+      model,
+      multiplier: output.multiplier,
+      thinking: output.thinking,
+      unlimitedPass: passKinds.includes("unlimited"),
+      freeReply,
+      noteExtended: note.extended,
+      memoryChunks,
+    });
+  const regular = priceFor(false);
+  // 출석 무료 답변으로 본 화면은 기본 차감을 뺀 값을 보낸다. 무료 횟수가 남았는지는 출석을 확인한 뒤(prepareReply) 따로 본다.
+  const expected = body.freeReply ? priceFor(true).total : regular.total;
+  if (body.quotedCost !== undefined && expected > body.quotedCost) {
+    return errorResponse(
+      409,
+      `이번 답변의 값이 ${body.quotedCost}에서 ${expected}${POINT_NAME}으로 바뀌어 보내지 않았어요. 새 값을 확인하고 다시 보내 주세요.`,
+      "PRICE_CHANGED",
+    );
+  }
 
   // 재생성: 방의 마지막 메시지가 캐릭터 답변이어야 한다.
   let regenerateTarget: typeof messages.$inferSelect | undefined;
@@ -212,7 +233,7 @@ export async function POST(req: Request) {
   const statusWindow = character.chatSettings?.statusWindow;
   const statusWindowOn = Boolean(activeStatusWindow(statusWindow));
 
-  /** 출석·무료 답변 확인 → 출력량 확인 → 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
+  /** 출석·무료 답변 확인 → 문맥 구성 → 무료 한도 확인 → 차감. 거절이면 Response */
   const prepareReply = async () => {
     // 그날 첫 대화면 차감 전에 출석부터 인정한다. 잔액이 없어도 출석 보상으로 이번 답변을 받을 수 있다.
     const day = kstDay();
@@ -221,7 +242,7 @@ export async function POST(req: Request) {
     const freeReplyGone = () =>
       errorResponse(
         409,
-        `${attended ? "오늘 무료 답변을 모두 썼어요." : "오늘 출석하면 무료 답변을 받을 수 있어요."} 지금 다시 보내면 답변 1회에 ${model.cost.toLocaleString("ko-KR")}${POINT_NAME}이 차감돼요.`,
+        `${attended ? "오늘 무료 답변을 모두 썼어요." : "오늘 출석하면 무료 답변을 받을 수 있어요."} 지금 다시 보내면 답변 1회에 ${regular.total.toLocaleString("ko-KR")}${POINT_NAME}이 차감돼요.`,
         "FREE_REPLY_GONE",
         record,
       );
@@ -233,26 +254,8 @@ export async function POST(req: Request) {
     // 노골적 수위의 성인 장면 모드에서 본문 장면 이미지를 켠 방이면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
     const inlineImages =
       sceneImages && room.inlineImages && adultLevel === "explicit" && (await resolveSceneImage(character, true)).explicit;
-    const priceFor = (chosen: typeof requestedOutput, lorebookApplied = 0) =>
-      messageCost({
-        model,
-        multiplier: chosen.multiplier,
-        thinking: chosen.thinking,
-        unlimitedPass: passKinds.includes("unlimited"),
-        freeReply: freeLeft > 0,
-        noteExtended: note.extended,
-        memoryChunks,
-        lorebookApplied,
-      });
-    // 출력·생각 추가 차감은 답변 뒤에 받는다. 보내기 전 잔액이 '최대'에 못 미치면 받을 수 있는 가장 큰 배수(그래도 모자라면 낮은 생각 단계)로 낮춰 만든다
-    // (로어북 추가 차감은 문맥을 만든 뒤에야 알아 빼고 본다. 그만큼 모자라면 답변 뒤에 남은 만큼만 받는다).
-    let output = requestedOutput;
-    const estimate = priceFor(output);
-    if (body.freeReply && !estimate.freeReply && estimate.base > 0) return freeReplyGone();
-    if (estimate.extraMax > 0) {
-      const budget = (await spendableBalance(current.id, { characterId: character.id, bonusOnly: character.nonCommercial })) - estimate.total;
-      output = affordableOutput(model, output, budget);
-    }
+    const price = freeLeft > 0 ? priceFor(true) : regular;
+    if (body.freeReply && !price.freeReply && price.base > 0) return freeReplyGone();
     const replyChars = replyTargetChars(model.id, output.multiplier);
     const built = await buildChatContext({
       room,
@@ -272,8 +275,6 @@ export async function POST(req: Request) {
       direction: regenerateTarget ? body.direction : undefined,
       imageRequested: Boolean(body.withImage) && sceneImages && !regenerateTarget,
     });
-
-    const price = priceFor(output, built.lorebookApplied);
 
     // 무료 응답 횟수는 메시지 행이 아니라 지울 수 없는 카운터로 센다 (재생성·삭제로 되돌릴 수 없게).
     if (model.cost === 0 && price.total === 0 && !(await rateLimit(`free:${current.id}:${kstDay()}`, FREE_DAILY_LIMIT, 90_000))) {
@@ -303,7 +304,7 @@ export async function POST(req: Request) {
       }
       throw err;
     }
-    return { ...built, inlineImages, output, replyChars, price, charge, attendance: record };
+    return { ...built, inlineImages, replyChars, price, charge, attendance: record };
   };
 
   let prepared: Awaited<ReturnType<typeof prepareReply>>;
@@ -317,7 +318,7 @@ export async function POST(req: Request) {
     await rollback();
     return prepared;
   }
-  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, castLoaded, inlineImages, output, replyChars, price, charge, attendance } = prepared;
+  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, castLoaded, inlineImages, replyChars, price, charge, attendance } = prepared;
   // 생각 단계를 Venice 생각 수준으로 (생각을 지원하지 않는 모델은 끈다).
   const thinking = veniceThinking(output.thinking, model);
 
@@ -335,10 +336,10 @@ export async function POST(req: Request) {
     modelId: model.id,
   } as const;
 
-  /** 답변 뒤 차감 정산 결과 (답변을 저장했을 때만 쓴다) */
+  /** 답변 뒤 차감 확정 결과 (답변을 저장했을 때만 쓴다) */
   let settled: ReplySettlement | null = null;
 
-  /** 답변 저장과 답변 뒤 차감 정산 (생성 기록을 끝내는 트랜잭션 안에서). 차감 내역을 돌려준다 */
+  /** 답변 저장과 차감 확정 (생성 기록을 끝내는 트랜잭션 안에서). 차감 내역을 돌려준다 */
   const persist = async (tx: Executor, text: string, end: SaveEnd, prepaid: PrepaidReply) => {
     // 인물 카드가 있는 작품만 상태 태그의 장면 인물(cast)과 이번에 불러온 카드(castLoaded)를 남긴다. 없는 작품의 meta는 지금과 같다.
     const parsed = parseAssistantText(text, { cast: character.cast, statusWindow: statusWindowOn });
@@ -353,10 +354,9 @@ export async function POST(req: Request) {
     const reply = await settleReplyCharge(tx, {
       userId: current.id,
       characterId: character.id,
-      model,
-      multiplier: output.multiplier,
-      thinking: output.thinking,
-      // 상태창을 켠 작품이면 다 쓴 고정 상태창 태그 몫은 받지 않는다 (출력 상한에 더 열어 둔 몫까지, 본문 글자 수에도 들어가지 않는다).
+      modelId: model.id,
+      fixed: price,
+      // 상태창을 켠 작품이면 다 쓴 고정 상태창 태그는 본문 토큰·글자 수에 세지 않는다.
       usage: usageWithoutStatusWindow(end.usage, text, model.id, statusWindow),
       text,
       images: bodyImages,
@@ -366,7 +366,6 @@ export async function POST(req: Request) {
       speakerRoster: chatRoster(character.cast, character.name, names.user),
       truncated: end.truncated,
       prepaid,
-      bonusOnly: character.nonCommercial,
       label: `${character.name} · ${model.name}`,
     });
     settled = reply;
@@ -473,7 +472,7 @@ export async function POST(req: Request) {
         data: {
           balance: charge.balance,
           cost: price.total,
-          extraMax: price.extraMax,
+          extraMax: 0,
           outputMultiplier: output.multiplier,
           thinkingEffort: output.thinking,
           modelId: model.id,
@@ -491,7 +490,7 @@ export async function POST(req: Request) {
   after(async () => {
     await touchActivity(current.id).catch((err) => console.error("[chat:activity]", err));
     const outcome = await done;
-    // 저장했으면 답변 뒤 정산(출력·생각 추가 차감·잘린 답변 환불)까지 반영한 차감액이다.
+    // 저장했으면 잘린 답변 환불까지 반영한 차감액이다.
     const charged = outcome.saved ? settled : null;
     // 모델 오류·중단은 사용량을 받지 못한다 (모델 오류는 청구되지 않은 것으로 본다).
     await recordUsage({

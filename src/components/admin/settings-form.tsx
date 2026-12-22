@@ -407,7 +407,7 @@ export function SettingsForm({ initial, imageModels, chatModels }: { initial: Ap
             </Field>
           </div>
           <p className="text-xs text-muted-foreground">
-            무료 답변은 {POINT_NAME}이 아니라 횟수예요. 이 모델의 기본 차감만 없애고 출력량·생각 같은 추가 차감은 그대로 받아요. 그날 자정에 사라지고 제작자 정산에는 들어가지 않아요.
+            무료 답변은 {POINT_NAME}이 아니라 횟수예요. 이 모델의 값만 없애고 긴 답변·생각 같은 추가 값은 그대로 받아요. 그날 자정에 사라지고 제작자 정산에는 들어가지 않아요.
           </p>
           <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
             <span className="flex flex-col">

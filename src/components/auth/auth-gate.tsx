@@ -120,7 +120,7 @@ async function AuthIntro({ mode, next, recommended }: { mode: "login" | "signup"
         <p className="text-sm">
           신규 가입 시 <strong className="text-primary">{SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</strong>을 바로 드려요. <span className="text-xs text-muted-foreground">({SIGNUP_BONUS_DAYS}일간 사용)</span>
           {model?.cost ? <span className="mt-1 block text-xs text-muted-foreground">
-            {model.name} 기본 약 {Math.floor(SIGNUP_BONUS / model.cost)}회 · 설정에 따라 추가 차감될 수 있어요.
+            {model.name} 약 {Math.floor(SIGNUP_BONUS / model.cost)}회 · 1회 {model.cost}{POINT_NAME}(기본 길이), 답변이 길어져도 같아요.
           </span> : null}
         </p>
       )}

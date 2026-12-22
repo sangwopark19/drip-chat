@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { characters, pointTransactions, user } from "@/db/schema";
-import { getBalance, grantPoints, spendableBalance, spendPoints, type Executor } from "@/lib/points";
+import { OUTPUT_MULTIPLIERS, THINKING_EFFORTS } from "@/lib/config";
+import { getBalance, grantPoints, InsufficientPointsError, spendableBalance, spendPoints, type Executor } from "@/lib/points";
+import { messageCost } from "./pricing";
 import { settleReplyCharge } from "./reply-charge";
 
 /*
- * 답변 뒤 차감 정산 테스트: 메모리 PGlite에 실제 마이그레이션을 적용하고 지갑·거래 원장으로 확인한다.
+ * 차감 확정 테스트: 메모리 PGlite에 실제 마이그레이션을 적용하고 지갑·거래 원장으로 확인한다.
  * 실행: pnpm test
  */
 
@@ -36,19 +38,22 @@ async function seed(drips: { paid?: number; bonus?: number }) {
 /** 본문 n자 답변 (상태 태그 포함) */
 const reply = (n: number) => `<status date="밤" location="옥상" emotion="웃음"/>\n${"가".repeat(n)}`;
 
-/** 2026-10-30 기준 주력 모델 (Gemini 3.8 Flash 60드립·생각 미지원, 출력 100토큰당 4) */
-const FLASH = { id: "gemini-3-8-flash", cost: 60, supportsReasoning: true };
-/** 생각을 지원하는 모델 (DeepSeek V4 Pro 50드립, 출력 100토큰당 3·생각 100토큰당 2) */
-const PRO = { id: "deepseek-v4-pro", cost: 50, supportsReasoning: true };
+/** 길이 고정가 40% 모델, 25% 모델, 생각을 지원하는 모델, 무료 모델 */
+const FLASH = { id: "gemini-3-8-flash", cost: 60, tier: "standard", supportsReasoning: true };
+const OPUS = { id: "claude-opus-5-5", cost: 200, tier: "premium", supportsReasoning: true };
+const PRO = { id: "deepseek-v4-pro", cost: 50, tier: "standard", supportsReasoning: true };
+const FREE = { id: "deepseek-v4-flash", cost: 0, tier: "free", supportsReasoning: true };
 
-/** 보내기 전 기본 차감을 받고, 답변 저장 트랜잭션처럼 tx 안에서 정산한다. usage가 없으면 본문 글자 수로 추정한다 */
+type Quote = Partial<Omit<Parameters<typeof messageCost>[0], "model">>;
+const quote = (model: typeof FLASH, opts: Quote = {}) =>
+  messageCost({ model, multiplier: 1, thinking: "low", unlimitedPass: false, noteExtended: false, memoryChunks: 0, ...opts });
+
+/** 화면에 보인 값(price.total)을 받고, 답변 저장 트랜잭션처럼 tx 안에서 확정한다. usage가 없으면 본문 글자 수로 추정한다 */
 async function settle(
   who: { userId: string; characterId: string },
   opts: {
-    base: number;
-    model?: { id: string; cost: number; supportsReasoning?: boolean };
-    multiplier: number;
-    thinking?: "low" | "mid" | "high";
+    price: ReturnType<typeof messageCost>;
+    model?: { id: string };
     chars: number;
     document?: boolean;
     custom?: boolean;
@@ -58,19 +63,17 @@ async function settle(
   },
   inTx?: (tx: Executor) => Promise<void>,
 ) {
-  const spent = await spendPoints(who.userId, opts.base, "chat", "캐릭터 · 모델", { characterId: who.characterId, bonusOnly: opts.bonusOnly });
+  const spent = await spendPoints(who.userId, opts.price.total, "chat", "캐릭터 · 모델", { characterId: who.characterId, bonusOnly: opts.bonusOnly });
   return db.transaction(async (tx) => {
     const result = await settleReplyCharge(tx, {
       ...who,
-      model: opts.model ?? FLASH,
-      multiplier: opts.multiplier,
-      thinking: opts.thinking ?? "low",
+      modelId: opts.model?.id ?? FLASH.id,
+      fixed: opts.price,
       usage: opts.usage,
       text: opts.document ? "- " + "가".repeat(opts.chars) : reply(opts.chars),
       layout: opts.document ? { format: opts.custom ? "custom" : "document", incomplete: true } : undefined,
       truncated: opts.truncated ?? false,
-      prepaid: { total: opts.base, spent },
-      bonusOnly: opts.bonusOnly ?? false,
+      prepaid: { total: opts.price.total, spent },
       label: "캐릭터 · 모델",
     });
     await inTx?.(tx);
@@ -84,138 +87,107 @@ const ledger = async (userId: string) =>
       .select({ type: pointTransactions.type, amount: pointTransactions.amount, characterId: pointTransactions.characterId, description: pointTransactions.description })
       .from(pointTransactions)
       .where(eq(pointTransactions.userId, userId))
-      // 같은 시각에 생긴 거래는 유형 이름순 (chat → length → refund)
+      // 같은 시각에 생긴 거래는 유형 이름순 (chat → refund)
       .orderBy(pointTransactions.createdAt, pointTransactions.type)
   ).filter((t) => t.type !== "charge" && t.type !== "event");
 
 /** 모델 사용량 (본문 토큰 + 추론 토큰) */
 const used = (text: number, reasoning = 0) => ({ outputTokens: text + reasoning, reasoningTokens: reasoning });
 
-describe("답변 뒤 차감 정산", () => {
-  test("기본 출력 토큰(Gemini 1,300)을 넘은 100토큰 구간만큼 추가 차감 거래를 따로 남기고, 메시지 비용에 더한다", async () => {
-    const who = await seed({ paid: 1000 });
-    const { receipt, cost, paid } = await settle(who, { base: 60, multiplier: 2, chars: 3360, usage: used(2016) });
-    assert.deepEqual(receipt, {
-      chars: 3360,
-      outputTokens: 2016,
-      baseTokens: 1300,
-      reasoningTokens: 0,
-      estimated: false,
-      base: 60,
-      output: 32,
-      thinking: 0,
-      truncated: false,
-      refunded: 0,
-      balance: 908,
-    });
-    assert.deepEqual([cost, paid], [92, 92]);
-    assert.equal(await getBalance(who.userId), 908);
-    assert.deepEqual(await ledger(who.userId), [
-      { type: "chat", amount: -60, characterId: who.characterId, description: "캐릭터 · 모델" },
-      { type: "length", amount: -32, characterId: who.characterId, description: "캐릭터 · 모델 · 출력 2,016토큰" },
-    ]);
+describe("보내기 전에 본 값 = 실제 차감", () => {
+  test("모델·길이·생각·유저노트·세부기억·이용권을 어떻게 섞어도, 답변이 얼마나 길어도 본 값만 나간다", async () => {
+    const who = await seed({ paid: 1_000_000 });
+    let balance = 1_000_000;
+    for (const model of [FLASH, OPUS, PRO, FREE]) {
+      for (const multiplier of OUTPUT_MULTIPLIERS) {
+        for (const { value: thinking } of THINKING_EFFORTS) {
+          const options = { noteExtended: multiplier > 1, memoryChunks: thinking === "high" ? 20 : 0, unlimitedPass: thinking === "mid" };
+          const price = quote(model, { multiplier, thinking, ...options });
+          // 상한까지 다 쓴 답변과 추론 (전에는 여기서 더 받았다)
+          const { receipt, cost, paid } = await settle(who, { price, model, chars: 12_000, usage: used(8000, 6000) });
+          balance -= price.total;
+          const shown = `${model.id} ${multiplier}배 ${thinking}`;
+          assert.deepEqual([cost, paid, receipt.balance], [price.total, price.total, balance], shown);
+          assert.equal(receipt.base + receipt.output + receipt.thinking - receipt.refunded, price.total, shown);
+          assert.deepEqual([receipt.output, receipt.thinking, receipt.returned], [price.length, price.thinking, 0], shown);
+        }
+      }
+    }
+    assert.equal(await getBalance(who.userId), balance);
+    assert.deepEqual([...new Set((await ledger(who.userId)).map((t) => t.type))], ["chat"]);
   });
 
-  test("1x는 길게 나와도, 2x도 기본 출력 이하면 추가 거래가 없다", async () => {
+  test("짧게 끝난 답변과 사용자가 멈춘 답변(사용량 없음)도 본 값 그대로다", async () => {
     const who = await seed({ paid: 1000 });
-    const one = await settle(who, { base: 60, multiplier: 1, chars: 3700, usage: used(2220) });
-    const fits = await settle(who, { base: 60, multiplier: 2, chars: 2100, usage: used(1300) });
-    assert.deepEqual([one.receipt.outputTokens, one.receipt.output, one.cost, fits.receipt.output, fits.cost], [1300, 0, 60, 0, 60]);
-    assert.equal(fits.receipt.balance, 880);
-    assert.deepEqual((await ledger(who.userId)).map((t) => t.type), ["chat", "chat"]);
+    const price = quote(FLASH, { multiplier: 2 });
+    const short = await settle(who, { price, chars: 300, usage: used(200) });
+    const stopped = await settle(who, { price, chars: 3000 });
+    assert.deepEqual([short.cost, stopped.cost, stopped.receipt.estimated, stopped.receipt.outputTokens], [84, 84, true, 1950]);
+    assert.equal(stopped.receipt.balance, 1000 - 84 * 2);
   });
 
-  test("생각 보통·깊음은 200토큰을 넘은 추론 100토큰 구간마다 받고, 빠름·미지원 모델은 받지 않는다", async () => {
-    const who = await seed({ paid: 1000 });
-    const mid = await settle(who, { base: 50, model: PRO, multiplier: 2, thinking: "mid", chars: 2500, usage: used(1700, 700) });
-    assert.deepEqual([mid.receipt.output, mid.receipt.reasoningTokens, mid.receipt.thinking, mid.cost], [6, 700, 10, 66]);
-    const fast = await settle(who, { base: 60, multiplier: 1, thinking: "low", chars: 1500, usage: used(900, 700) });
-    assert.deepEqual([fast.receipt.reasoningTokens, fast.receipt.thinking, fast.cost], [0, 0, 60]);
-    const opus = { id: "claude-opus-5-5", cost: 240, supportsReasoning: true };
-    const claude = await settle(who, { base: 240, model: opus, multiplier: 1, thinking: "high", chars: 1000, usage: used(1100, 600) });
-    assert.deepEqual([claude.receipt.baseTokens, claude.receipt.thinking, claude.cost], [1500, 0, 240]);
-    const gemini = await settle(who, { base: 60, multiplier: 2, thinking: "high", chars: 2500, usage: used(1500, 700) });
-    assert.deepEqual([gemini.receipt.output, gemini.receipt.reasoningTokens, gemini.receipt.thinking, gemini.cost], [8, 0, 0, 68]);
-    // 다음 대화의 기본 차감이 같은 밀리초에 기록될 수 있어 추가 차감 두 건을 직접 대조한다.
-    const extras = (await ledger(who.userId)).filter((t) => t.type === "length").sort((a, b) => a.amount - b.amount);
-    assert.deepEqual(extras.map((t) => [t.amount, t.description]), [
-      [-16, "캐릭터 · 모델 · 출력 1,700토큰 · 생각 700토큰"],
-      [-8, "캐릭터 · 모델 · 출력 1,500토큰"],
-    ]);
+  test("잔액이 본 값보다 적으면 차감 자체를 하지 않는다", async () => {
+    const who = await seed({ paid: 83 });
+    await assert.rejects(settle(who, { price: quote(FLASH, { multiplier: 2 }), chars: 100 }), InsufficientPointsError);
+    assert.equal(await getBalance(who.userId), 83);
+  });
+});
+
+describe("잘린 답변 돌려주기", () => {
+  test("본문이 1,000자 미만이면 받은 금액 전부를 쓴 묶음으로 돌려준다", async () => {
+    const who = await seed({ bonus: 100, paid: 1000 });
+    const price = quote(FLASH, { multiplier: 4, noteExtended: true });
+    const cut = await settle(who, { price, chars: 999, truncated: true });
+    assert.deepEqual([price.total, cut.receipt.refunded, cut.receipt.returned, cut.cost, cut.paid, cut.receipt.balance], [137, 137, 137, 0, 0, 1100]);
+    assert.equal(cut.receipt.base + cut.receipt.output + cut.receipt.thinking - cut.receipt.refunded, 0);
+    assert.deepEqual((await ledger(who.userId)).map((t) => [t.type, t.amount]), [["chat", -137], ["refund", 137]]);
+    assert.equal(await spendableBalance(who.userId, { bonusOnly: true }), 100);
   });
 
-  test("잘린 문서는 목록 기호를 빼고 화면에 보인 글자 수로 환불한다", async () => {
+  test("1,000자 이상이면 길이·생각 고정가를 돌려준다. 1배는 돌려줄 몫이 없다", async () => {
+    const who = await seed({ bonus: 20, paid: 1000 });
+    const price = quote(PRO, { multiplier: 2, thinking: "high" });
+    assert.deepEqual([price.base, price.length, price.thinking, price.total], [50, 13, 10, 73]);
+    const cut = await settle(who, { price, model: PRO, chars: 4000, usage: used(5200, 3000), truncated: true });
+    const { base, output, thinking, refunded, returned, balance } = cut.receipt;
+    assert.deepEqual({ base, output, thinking, refunded, returned, balance }, { base: 50, output: 0, thinking: 0, refunded: 0, returned: 23, balance: 970 });
+    // 보너스 20 + 유료 53을 썼고, 나중에 쓴 유료 몫부터 돌려준다.
+    assert.deepEqual([cut.cost, cut.paid], [50, 30]);
+    const plain = await settle(who, { price: quote(FLASH), chars: 4000, usage: used(1600), truncated: true });
+    assert.deepEqual([plain.cost, plain.receipt.returned, plain.receipt.truncated], [60, 0, true]);
+    assert.deepEqual((await ledger(who.userId)).filter((t) => t.type === "refund").map((t) => [t.amount, t.description]), [[23, "잘린 답변 환불 · 캐릭터 · 모델"]]);
+  });
+
+  test("잘린 문서는 목록 기호를 빼고 화면에 보인 글자 수로 판단한다", async () => {
     const who = await seed({ paid: 1000 });
     for (const custom of [true, false]) for (const chars of [999, 1000]) {
-      const cut = await settle(who, { base: 60, multiplier: 1, chars, truncated: true, document: true, custom });
+      const cut = await settle(who, { price: quote(FLASH), chars, truncated: true, document: true, custom });
       assert.deepEqual([cut.receipt.chars, cut.receipt.refunded], [chars, chars < 1000 ? 60 : 0]);
     }
   });
 
-  test("잘린 답변은 추가 차감이 없고, 본문이 1,000자 미만이면 기본 차감도 같은 묶음으로 돌려준다", async () => {
-    const who = await seed({ bonus: 100, paid: 1000 });
-    const long = await settle(who, { base: 60, multiplier: 4, thinking: "high", chars: 4000, usage: used(5200, 3000), truncated: true });
-    assert.deepEqual([long.receipt.output, long.receipt.thinking, long.receipt.refunded, long.cost], [0, 0, 0, 60]);
-
-    const cut = await settle(who, { base: 60, multiplier: 4, chars: 999, truncated: true });
-    assert.deepEqual([cut.receipt.refunded, cut.receipt.balance, cut.receipt.output, cut.cost, cut.paid], [60, 1040, 0, 0, 0]);
-    assert.deepEqual((await ledger(who.userId)).map((t) => [t.type, t.amount]), [
-      ["chat", -60],
-      ["chat", -60],
-      ["refund", 60],
-    ]);
-    // 보너스부터 썼으므로 보너스 묶음(남은 40 → 차감 → 환불)이 그대로 돌아온다.
-    assert.equal(await spendableBalance(who.userId, { bonusOnly: true }), 40);
-  });
-
-  test("사용자가 멈춘 답변(사용량 없음, 잘림 아님)은 본문 글자 수 × 글자당 토큰으로 추정해 센다", async () => {
+  test("이용권으로 기본이 0이어도 길이 고정가만 정확히 돌아온다", async () => {
     const who = await seed({ paid: 1000 });
-    const { receipt } = await settle(who, { base: 60, multiplier: 2, thinking: "high", chars: 3000 });
-    // Gemini 글자당 0.65토큰: 1,950토큰 → 넘친 650토큰 = 7구간 × 4. 추론은 0으로 본다.
-    assert.deepEqual([receipt.outputTokens, receipt.reasoningTokens, receipt.estimated, receipt.output, receipt.thinking], [1950, 0, true, 28, 0]);
+    const price = quote(FLASH, { multiplier: 2, unlimitedPass: true });
+    const cut = await settle(who, { price, chars: 2400, truncated: true });
+    assert.deepEqual([price.total, cut.receipt.base, cut.receipt.returned, cut.cost, cut.receipt.balance], [24, 0, 24, 0, 1000]);
   });
 
-  test("그사이 잔액이 줄었으면 남은 만큼만 받고(출력 몫부터), 오류 없이 답변을 저장한다", async () => {
-    const who = await seed({ paid: 100 });
-    const { receipt, cost } = await settle(who, { base: 60, multiplier: 4, chars: 8000, usage: used(5200) });
-    assert.deepEqual([receipt.output, receipt.thinking, receipt.balance, cost], [40, 0, 0, 100]);
-
-    const other = await seed({ paid: 120 });
-    const both = await settle(other, { base: 50, model: PRO, multiplier: 2, thinking: "high", chars: 4400, usage: used(3000, 9000) });
-    assert.deepEqual([both.receipt.output, both.receipt.thinking, both.receipt.reasoningTokens, both.cost], [45, 25, 6000, 120]);
+  test("보너스만 쓸 수 있는 캐릭터는 유료분을 건드리지 않는다", async () => {
+    const who = await seed({ paid: 1000, bonus: 90 });
+    const { paid, receipt } = await settle(who, { price: quote(FLASH, { multiplier: 2 }), chars: 4000, bonusOnly: true, truncated: true });
+    assert.deepEqual([paid, receipt.returned], [0, 24]);
+    assert.equal(await spendableBalance(who.userId, { bonusOnly: true }), 30);
   });
 
-  test("보너스 드립만 쓸 수 있는 캐릭터는 추가 차감도 보너스에서만 받는다", async () => {
-    const who = await seed({ paid: 1000, bonus: 80 });
-    const { receipt, paid } = await settle(who, { base: 60, multiplier: 2, chars: 4000, usage: used(2600), bonusOnly: true });
-    assert.deepEqual([receipt.output, paid], [20, 0]);
-    assert.equal(await spendableBalance(who.userId), 1000);
-  });
-
-  test("답변 저장이 실패하면(트랜잭션이 되돌아가면) 추가 차감도 남지 않는다", async () => {
+  test("답변 저장이 실패하면(트랜잭션이 되돌아가면) 돌려준 거래도 남지 않는다", async () => {
     const who = await seed({ paid: 1000 });
     await assert.rejects(
-      settle(who, { base: 60, multiplier: 2, chars: 3360, usage: used(2016) }, async () => {
+      settle(who, { price: quote(FLASH, { multiplier: 2 }), chars: 3360, truncated: true }, async () => {
         throw new Error("저장 실패");
       }),
     );
-    assert.equal(await getBalance(who.userId), 940);
-    const lengthRows = await db
-      .select()
-      .from(pointTransactions)
-      .where(and(eq(pointTransactions.userId, who.userId), eq(pointTransactions.type, "length")));
-    assert.equal(lengthRows.length, 0);
-  });
-
-  test("무제한 이용권으로 기본이 0이어도 추가 차감은 정가 기준으로 받는다", async () => {
-    const who = await seed({ paid: 1000 });
-    const { receipt, cost } = await settle(who, { base: 0, multiplier: 2, chars: 2400, usage: used(1450) });
-    assert.deepEqual([receipt.base, receipt.output, cost], [0, 8, 8]);
-  });
-
-  test("무료 모델은 추가 차감이 없다", async () => {
-    const who = await seed({ paid: 1000 });
-    const { receipt, cost } = await settle(who, { base: 0, model: { id: "deepseek-v4-flash", cost: 0 }, multiplier: 4, chars: 5000, usage: used(5000) });
-    assert.deepEqual([receipt.output, receipt.thinking, cost], [0, 0, 0]);
+    assert.equal(await getBalance(who.userId), 916);
+    assert.deepEqual((await ledger(who.userId)).map((t) => t.type), ["chat"]);
   });
 });

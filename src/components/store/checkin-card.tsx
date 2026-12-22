@@ -120,7 +120,7 @@ export function CheckinCard({ status }: { status: Status }) {
         <li>· 출석 보상은 보너스 {POINT_NAME}으로, 받은 날부터 {EVENT_BONUS_DAYS}일 동안 쓸 수 있어요.</li>
         {free && (
           <li>
-            · 무료 답변은 {POINT_NAME}이 아니라 횟수라 지갑 잔액에는 보이지 않아요. 출력량·생각·유저노트처럼 켜 둔 옵션의 추가 {POINT_NAME}은 그대로 차감돼요.
+            · 무료 답변은 {POINT_NAME}이 아니라 횟수라 지갑 잔액에는 보이지 않아요. 긴 답변·생각·유저노트처럼 켜 둔 옵션의 {POINT_NAME}은 그대로 차감돼요.
           </li>
         )}
         {status.plus && (
