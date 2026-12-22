@@ -23,7 +23,7 @@ import {
   parseRouletteSlots,
   parseStepUpRates,
 } from "@/lib/rewards-config";
-import { getAdultContentLevel, getSetting, setSetting } from "@/lib/settings";
+import { discoverTabsMemo, getAdultContentLevel, getSetting, setSetting } from "@/lib/settings";
 import { currentAdmin, firstIssue, logAdminAction, NOT_ADMIN } from "./admin-guard";
 import { fail, ok, type ActionResult } from "./result";
 
@@ -214,6 +214,7 @@ export async function saveAdultContentVisible(visible: boolean, reason: string):
     await setSetting("adultContentVisible", after, tx);
     await logAdminAction(admin, "setting", "adultContentVisible", `${label(before)} → ${label(after)}`, parsed.data.reason, tx);
   });
+  discoverTabsMemo.clear();
   refresh();
   return ok(undefined);
 }

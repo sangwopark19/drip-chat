@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createMemo } from "./memo";
+import { createMemo, oneAtATime } from "./memo";
 
 /** 테스트에서 시간을 직접 옮기는 시계 */
 function fakeClock() {
@@ -85,4 +85,19 @@ test("느리게 실패해도 실패한 시각부터 잠깐 다시 묻지 않는�
     assert.equal(await memo.get(), "노트");
     assert.equal(calls, 2);
   });
+});
+
+test("oneAtATime은 여러 조회를 겹치지 않게 차례로 실행하고, 앞 조회가 실패해도 이어 간다", async () => {
+  let running = 0;
+  let peak = 0;
+  const load = (value: number) => oneAtATime(async () => {
+    peak = Math.max(peak, ++running);
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    running -= 1;
+    if (value === 2) throw new Error("EMAXCONN");
+    return value;
+  });
+  const results = await Promise.allSettled([load(1)(), load(2)(), load(3)()]);
+  assert.deepEqual(results.map((r) => r.status), ["fulfilled", "rejected", "fulfilled"]);
+  assert.equal(peak, 1);
 });
