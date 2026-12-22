@@ -1,6 +1,6 @@
 {
-  "id": "186db42e-5649-46dd-9ef0-bbaae1cf6d16",
-  "prevId": "56476bc2-1008-4f71-b859-224f4b9ecc5a",
+  "id": "bfb1a916-3a58-4f95-8cbb-d52344bb3fab",
+  "prevId": "aa8d5e55-a8a6-469a-bd1b-10f21a2fcd06",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5020,6 +5020,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "character_id": {
+          "name": "character_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'dab8d2e7-ce74-42bb-a83f-8f20672f5f6f'"
+        },
         "scene": {
           "name": "scene",
           "type": "text",
@@ -5059,6 +5066,21 @@
         }
       },
       "indexes": {
+        "guest_chats_browser_idx": {
+          "name": "guest_chats_browser_idx",
+          "columns": [
+            {
+              "expression": "split_part(\"owner_hash\", ':', 1)",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "guest_chats_expiry_idx": {
           "name": "guest_chats_expiry_idx",
           "columns": [

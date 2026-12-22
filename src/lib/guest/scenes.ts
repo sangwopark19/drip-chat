@@ -1,9 +1,11 @@
 import { CREATIVES, creativeKey } from "@/lib/ads/creatives";
 import { communitySource } from "@/lib/community-entry";
 import type { StartingScenario } from "@/db/schema";
+import { isPublicWork } from "@/lib/public-work";
 
 export const AD_WORK = "dab8d2e7-ce74-42bb-a83f-8f20672f5f6f";
 export const AD_START = "8GqvewwBjxjM";
+/** 가입 없이 받는 답변 수. 작품마다가 아니라 브라우저마다 센다. */
 export const GUEST_LIMIT = 5;
 export const GUEST_TEXT_MAX = 500;
 export const GUEST_TTL = 24 * 60 * 60;
@@ -48,11 +50,51 @@ export function roomScenario(character: { id: string; scenarios: StartingScenari
   return scene ? { ...scene, ...openings[room.adScene], firstSpeakerId: undefined } : base;
 }
 
+type Work = { id: string; scenarios: StartingScenario[] } & Parameters<typeof isPublicWork>[0];
+
+/** 전체 이용가로 전체 공개한 작품만 가입 없이 연다. 링크 공개, 심사 중, 숨김, 성인 작품은 제외한다. */
+export function guestEligible(work: Work) {
+  return isPublicWork(work) && work.scenarios.length > 0;
+}
+
+/** 체험의 장면 값은 광고 도입 이름이거나 작품의 시작 설정 ID다. 가입 뒤 방에서 쓸 원래 시작 설정 ID를 돌려준다. */
+export function sceneStart(scene: string) {
+  return isScene(scene) ? AD_START : scene;
+}
+
+/** 체험을 시작한 장면. 광고 도입은 광고한 작품에만 쓰고, 지워진 시작 설정을 다른 장면으로 바꾸지 않는다. */
+export function guestScenario(work: Pick<Work, "id" | "scenarios">, scene: string): StartingScenario | null {
+  if (isScene(scene) && work.id !== AD_WORK) return null;
+  const start = work.scenarios.findIndex(s => s.id === sceneStart(scene));
+  return start < 0 ? null : roomScenario(work, { scenarioIndex: start, adScene: scene });
+}
+
+/** 상세 화면에서 고른 장면으로 연 체험. 광고 도입은 광고·커뮤니티 주소로만 연다. */
+export function chosenScene(work: Pick<Work, "id" | "scenarios">, query: EntryQuery): string | null {
+  const { scene, trial } = query;
+  return trial === "1" && typeof scene === "string" && !isScene(scene) && guestScenario(work, scene) ? scene : null;
+}
+
+/** 이름이 없는 비회원을 부르는 말. 광고 도입은 1인칭으로 썼고, 작품의 시작 장면은 상세 화면처럼 '당신'으로 채운다. */
+export function guestName(scene: string) {
+  return isScene(scene) ? "나" : "당신";
+}
+
 export type GuestView = {
   id: string;
-  scene: AdScene;
+  /** 대화 중인 작품 */
+  work: string;
+  scene: string;
+  /** answer의 화자 표시는 경계 글자로 바꾼 글이다 (cast-format.ts encodeSpeakerMarks) */
   turns: { text: string; answer: string }[];
+  /** 이 브라우저에 남은 무료 답변 수. 다른 작품에서 쓴 횟수도 뺀 값이다. */
+  left: number;
 };
+
+/** 상세 화면의 대화 시작 버튼이 여는 체험 주소 */
+export function trialPath(work: string, scene: string) {
+  return `/character/${work}?${new URLSearchParams({ scene, trial: "1" })}`;
+}
 
 export function guestPath(id: string) {
   return "/chat/guest?resume=" + id;

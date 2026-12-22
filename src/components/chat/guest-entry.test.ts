@@ -23,7 +23,7 @@ test("쇼츠의 첫 답장만 짧게 제시하고 광고 대사와 다른 매체
 });
 
 test("비어 있는 임시 방은 진입 소재를 따르고 답변이 생기면 다른 광고를 눌러도 원래 방을 표시한다", () => {
-  const view: GuestView = { id: "guest", scene: "box", turns: [] };
+  const view: Pick<GuestView, "scene" | "turns"> = { scene: "box", turns: [] };
   assert.deepEqual(guestEntry("wish", view), guestEntry("wish", null));
   view.turns.push({ text: "첫 답장", answer: "첫 답변" });
   assert.deepEqual(guestEntry("wish", view), { ...openings.box, variant: "base" });

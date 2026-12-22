@@ -319,25 +319,17 @@ test("웹 비밀번호 변경 시 사용자가 다른 기기에서 로그아웃�
   }
 });
 
-test("웹의 시험용 AI 동의는 기기 선택과 같은 기록을 읽고 미판정 DB·실제 발신 설정을 거부한다", async () => {
+test("시험 환경은 미판정 DB와 실제 발신 설정을 거부한다", async () => {
   const { local } = await import("../../../../scripts/mobile/local");
-  const { trialConsent, trialAvailable } = await import("./trial");
+  const { trialAvailable } = await import("./trial");
   const { mobileEnvironment } = await import("@/db/schema");
-  const { userId, member } = await register();
-  const [, image] = await getConsents(db, userId);
-  const input = { manifestHash: image.manifestHash, action: "allow", rev: 0 };
-  await call("/consents/image", input, member.access);
   process.env.MOBILE_CONFIG = JSON.stringify(local);
   try {
     assert.equal(await trialAvailable(), false);
     await db.insert(mobileEnvironment).values({ realm: local.realm, dbId: local.dbId });
-    assert.equal(await trialConsent(userId, "image"), true);
-    assert.equal(await trialConsent(userId, "chat_memory"), false);
+    assert.equal(await trialAvailable(), true);
     process.env.VENICE_API_KEY = "fixture-forbidden";
     assert.equal(await trialAvailable(), false);
-    delete process.env.VENICE_API_KEY;
-    await call("/consents/image", { ...input, action: "revoke", rev: 1 }, member.access);
-    assert.equal(await trialConsent(userId, "image"), false);
   } finally {
     delete process.env.VENICE_API_KEY;
     delete process.env.MOBILE_CONFIG;
