@@ -1,6 +1,6 @@
 import "./env";
-import { appendFileSync, writeFileSync } from "node:fs";
-import { generateText } from "ai";
+import { appendFileSync, readFileSync } from "node:fs";
+import { APICallError, generateText } from "ai";
 import type { StartingScenario } from "../src/db/schema";
 import {
   applyShortcut,
@@ -21,12 +21,16 @@ import { FORMAT_INSTRUCTION, type ReplyFormat } from "../src/lib/reply-layout";
 
 /**
  * 같은 합성 대화방을 '이전 방식'과 '지금 방식'으로 이어 보내 앞 대화 재사용 비율과 청구액을 견준다 (DB를 쓰지 않는다).
- *   pnpm tsx --conditions=react-server scripts/cache-compare.ts [--mode all] [--models a,b] [--max-usd 3.4] [--out 결과.jsonl] [--dry]
+ *   pnpm tsx --conditions=react-server scripts/cache-compare.ts [--mode all] [--models a,b] [--max-usd 4] [--out 결과.jsonl] [--dry] [--from 결과.jsonl]
  * --mode turns: 방 하나를 메시지 17개부터 29개까지 이어 보낸다. 첫 메모리북 갱신(21)과 문서 양식 단축어(25)가 들어 있다. 답변은 16토큰.
  * --mode key: Flash 방 여러 개를 방별 고정 키 없이/있게 이어 보내, 짧은 간격에도 빗나가는 비율을 견준다. 답변은 16토큰.
  * --mode quality: 메모리북 위치와 양식 단축어 지시 위치만 바꿔 실제 길이 답변을 받아 파일에 남긴다(사람이 읽고 견준다).
- * --max-usd: 청구액 합이 이 값에 닿으면 새 요청을 보내지 않는다(이미 보낸 요청 12개까지는 더 든다). 기본 전체 실행은 약 $3. --dry: 요청하지 않고 앞부분이 어디까지 같은지만 센다.
+ * --dry: 요청하지 않고 앞부분이 어디까지 같은지와 예상 비용만 센다. --from: 요청하지 않고 남은 결과 파일을 다시 요약한다.
  * 이전 방식: 고정 키 없음, 메모리북은 늘 시스템 프롬프트, 양식 단축어를 쓴 턴은 시스템 프롬프트의 출력 형식을 바꿈.
+ *
+ * 운영과 같은 키로 돌려도 이용자의 한도를 빼앗지 않게 모델마다 요청 수와 입력 토큰을 묶고(RPM·TPM), 429를 한 번 받으면 그 모델은 멈춘다.
+ * 비용은 보내기 전에 그 요청의 최대 금액까지 더해 --max-usd(최대 4)를 넘으면 보내지 않는다. 결과는 요청마다 파일에 덧붙여 중간에 멈춰도 남는다.
+ * 키와 요청 헤더, 서버의 오류 본문은 화면과 파일에 남기지 않는다.
  */
 
 const arg = (name: string) => {
@@ -35,12 +39,18 @@ const arg = (name: string) => {
 };
 const MODE = arg("mode") ?? "all";
 const DRY = process.argv.includes("--dry");
-const MAX_USD = Number(arg("max-usd") ?? 3.4);
+const FROM = arg("from");
+const MAX_USD = Number(arg("max-usd") ?? 4);
+/** 모델별 분당 상한. 순서를 기다리던 요청이 몰려도 30회와 50만 토큰을 넘지 않게 조금 낮게 둔다. */
+const RPM = 25;
+const TPM = 440_000;
+const IN_FLIGHT = 4;
 const OUT = arg("out") ?? `cache-compare-${Date.now()}.jsonl`;
 const TURN_MODELS = arg("models")?.split(",") ?? [
   "gemini-3-8-flash", "gemini-4-carbon", "gemini-helium", "openai-gpt-6-luna", "claude-sonnet-5-5", "claude-opus-5-5",
 ];
 const QUALITY_MODELS = arg("models")?.split(",") ?? ["gemini-3-8-flash", "gemini-4-carbon", "openai-gpt-6-luna"];
+const KEY_MODEL = arg("models")?.split(",")[0] ?? "gemini-3-8-flash";
 const LIMIT = 40;
 /** 실행마다 달라 이전 실행이 남긴 캐시를 읽지 않게 한다 */
 const RUN = Date.now().toString(36);
@@ -134,80 +144,169 @@ function request(model: string, variant: Variant, room: Room) {
   };
 }
 
+/** 100만 토큰당 USD. 저장 요금이 없는 모델은 write가 입력 단가와 같다. */
+type Price = { input: number; read: number; write: number; output: number };
+const prices = new Map<string, Price>();
+async function loadPrices(models: string[]) {
+  const res = await fetch("https://api.venice.ai/api/v1/models?type=text", { signal: AbortSignal.timeout(20_000) });
+  if (!res.ok) throw new Error(`Venice 단가를 읽지 못했습니다 (${res.status})`);
+  type Usd = { usd?: number };
+  const { data } = (await res.json()) as { data: { id: string; model_spec?: { pricing?: { input?: Usd; output?: Usd; cache_input?: Usd; cache_write?: Usd } } }[] };
+  for (const id of models) {
+    const p = data.find((m) => m.id === id)?.model_spec?.pricing;
+    if (!p?.input?.usd || !p.output?.usd) throw new Error(`${id}의 단가가 없어 비용 한도를 지킬 수 없습니다`);
+    prices.set(id, { input: p.input.usd, read: p.cache_input?.usd ?? p.input.usd, write: p.cache_write?.usd ?? p.input.usd, output: p.output.usd });
+  }
+}
+/** 한국어 글자 수로 어림한 최대 토큰. Claude는 글자보다 토큰이 많다(2026-12-22 답변 실측 약 0.9자/토큰, 나머지 약 1.5자/토큰). */
+const maxTokens = (model: string, chars: number) => Math.ceil(chars / (model.startsWith("claude") ? 0.8 : 1.2));
+
 let spent = 0;
-let stopped = false;
-type Row = { mode: string; model: string; variant: Variant; room: string; step: string; input: number; read: number; write: number; output: number; usd: number; text?: string; error?: string };
-const rows: Row[] = [];
+/** 답을 기다리는 요청의 최대 금액 */
+let held = 0;
+let stopped = "";
+/** 새 요청을 멈춘 모델과 이유 */
+const blocked = new Map<string, string>();
+const failures = new Map<string, number>();
+type Row = {
+  run: string; at: number; mode: string; model: string; variant: Variant; room: string; step: string;
+  input: number; read: number; write: number; output: number; usd: number; text?: string; error?: string;
+};
+let rows: Row[] = [];
 const lastPrefix = new Map<string, string>();
+const dry = { count: 0, usd: 0, max: 0, by: new Map<string, number>() };
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const nextAt = new Map<string, number>();
+/** 모델마다 요청 사이를 띄운다 */
+async function pace(model: string, tokens: number) {
+  const now = Date.now();
+  const at = Math.max(now, nextAt.get(model) ?? 0);
+  nextAt.set(model, at + Math.max(60_000 / RPM, (tokens / TPM) * 60_000));
+  if (at > now) await sleep(at - now);
+}
+let running = 0;
+const waiting: (() => void)[] = [];
+async function enter() {
+  if (running >= IN_FLIGHT) await new Promise<void>((resolve) => waiting.push(resolve));
+  else running++;
+}
+/** 자리를 다음 차례에 그대로 넘긴다 */
+function leave() {
+  const next = waiting.shift();
+  if (next) next();
+  else running--;
+}
+
+/** 실제 앱과 같은 옵션. Helium의 생각 수준은 앱에서도 minimal이라, 그 설정이 없는 코드에서 재도 같게 맞춘다. */
+function options(model: string, cacheKey?: string) {
+  const { venice } = veniceOptions({ model: { id: model, supportsReasoning: true }, cacheKey });
+  if (model !== "gemini-helium") return { venice };
+  const venice_parameters = { ...venice.venice_parameters, disable_thinking: undefined };
+  return { venice: { ...venice, venice_parameters, reasoningEffort: "minimal" } };
+}
 
 async function send(row: Pick<Row, "mode" | "model" | "variant" | "room" | "step">, room: Room, maxOutputTokens: number, keyed: boolean, keepText = false) {
-  const { system, messages } = request(row.model, row.variant, room);
+  const { model } = row;
+  const { system, messages } = request(model, row.variant, room);
+  const price = prices.get(model)!;
+  const chars = system.length + messages.reduce((n, m) => n + String(m.content).length, 0);
+  const tokens = maxTokens(model, chars);
+  const most = (tokens * price.write + maxOutputTokens * price.output) / 1e6;
   if (DRY) {
     const flat = JSON.stringify([system, ...messages.map((m) => m.content)]);
-    const key = `${row.mode}|${row.model}|${row.variant}|${row.room}`;
+    const key = `${row.mode}|${model}|${row.variant}|${row.room}`;
     const before = lastPrefix.get(key) ?? "";
     let same = 0;
     while (same < before.length && before[same] === flat[same]) same++;
     lastPrefix.set(key, flat);
-    console.log(`${row.model} ${row.variant} ${row.step.padEnd(10)} 글자 ${flat.length}, 앞 요청과 같은 앞부분 ${Math.round((same / flat.length) * 100)}%`);
+    const input = chars / (model.startsWith("claude") ? 0.9 : 1.5), hit = same / flat.length;
+    dry.count++;
+    dry.max += most;
+    const usd = (input * (hit * price.read + (1 - hit) * price.write) + Math.min(maxOutputTokens, 1500) * price.output) / 1e6;
+    dry.usd += usd;
+    dry.by.set(`${row.mode} ${model}`, (dry.by.get(`${row.mode} ${model}`) ?? 0) + usd);
+    console.log(`${row.mode} ${model} ${row.variant} ${row.step.padEnd(10)} 글자 ${flat.length}, 앞 요청과 같은 앞부분 ${Math.round(hit * 100)}%`);
     return;
   }
-  if (stopped || spent >= MAX_USD) {
-    if (!stopped) console.log(`[cache-compare] 청구액 $${spent.toFixed(3)}로 한도 $${MAX_USD}에 닿아 멈춥니다`);
-    stopped = true;
-    return;
-  }
-  let result: Row;
+  if (stopped || blocked.has(model)) return;
+  await pace(model, tokens);
+  await enter();
   try {
-    const r = await generateText({
-      model: languageModel(row.model), instructions: system, messages, allowSystemInMessages: true, temperature: 0.9, maxOutputTokens, maxRetries: 1,
-      abortSignal: AbortSignal.timeout(120_000),
-      providerOptions: veniceOptions({ model: { id: row.model, supportsReasoning: true }, ...(keyed ? { cacheKey: roomCacheKey(`${RUN}-${row.room}`) } : {}) }),
-    });
-    const usd = (r.providerMetadata?.venice as { costUsd?: number } | undefined)?.costUsd ?? 0;
-    spent += usd;
-    result = {
-      ...row, usd, input: r.usage.inputTokens ?? 0, output: r.usage.outputTokens ?? 0,
-      read: r.usage.inputTokenDetails?.cacheReadTokens ?? 0, write: r.usage.inputTokenDetails?.cacheWriteTokens ?? 0,
-      ...(keepText ? { text: r.text } : {}),
-    };
-  } catch (err) {
-    result = { ...row, usd: 0, input: 0, output: 0, read: 0, write: 0, error: (err instanceof Error ? err.message : String(err)).slice(0, 160) };
+    if (stopped || blocked.has(model)) return;
+    if (spent + held + most > MAX_USD) {
+      stopped = `다음 요청까지 더하면 한도 $${MAX_USD}를 넘을 수 있어 멈춥니다`;
+      return;
+    }
+    held += most;
+    const base = { run: RUN, at: Date.now(), ...row };
+    let result: Row;
+    try {
+      const r = await generateText({
+        model: languageModel(model), instructions: system, messages, allowSystemInMessages: true, temperature: 0.9, maxOutputTokens, maxRetries: 0,
+        abortSignal: AbortSignal.timeout(120_000), providerOptions: options(model, keyed ? roomCacheKey(`${RUN}-${row.room}`) : undefined),
+      });
+      const { inputTokens: input, outputTokens: output, inputTokenDetails: detail } = r.usage;
+      const read = detail?.cacheReadTokens ?? 0, write = detail?.cacheWriteTokens ?? 0;
+      let usd = (r.providerMetadata?.venice as { costUsd?: number } | undefined)?.costUsd;
+      if (usd === undefined) {
+        // 청구액이 오지 않으면 공개 단가로 계산하고, 토큰 수도 없으면 한도를 지킬 수 없으므로 멈춘다.
+        if (input === undefined || output === undefined) stopped = "청구액과 토큰 수를 알 수 없는 응답이 와서 멈춥니다";
+        usd = input === undefined || output === undefined ? most
+          : (read * price.read + write * price.write + Math.max(0, input - read - write) * price.input + output * price.output) / 1e6;
+      }
+      failures.delete(model);
+      result = { ...base, usd, input: input ?? 0, output: output ?? 0, read, write, ...(keepText ? { text: r.text } : {}) };
+    } catch (err) {
+      const status = APICallError.isInstance(err) ? err.statusCode : undefined;
+      const failed = (failures.get(model) ?? 0) + 1;
+      failures.set(model, failed);
+      if (status === 429) blocked.set(model, "요청 한도(429)");
+      else if (failed >= 3) blocked.set(model, "연속 실패 3회");
+      if (status === 401 || status === 402 || status === 403) stopped = `키나 잔액을 확인해 주세요 (${status})`;
+      // HTTP 오류는 청구되지 않는다. 시간 초과처럼 청구 여부를 모르면 최대 금액을 쓴 것으로 본다.
+      result = { ...base, usd: status ? 0 : most, input: 0, output: 0, read: 0, write: 0, error: status ? `HTTP ${status}` : err instanceof Error ? err.name : "알 수 없는 오류" };
+    }
+    held -= most;
+    spent += result.usd;
+    rows.push(result);
+    appendFileSync(OUT, `${JSON.stringify(result)}\n`);
+    if (rows.length % 10 === 0) console.log(`  요청 ${rows.length}회, 누적 $${spent.toFixed(3)}`);
+  } finally {
+    leave();
   }
-  rows.push(result);
-  appendFileSync(OUT, `${JSON.stringify(result)}\n`);
 }
 
 const DIARY = "오늘 있었던 일을 서하의 일기로 쓴다. 이번 본문에만 일반 대화 형식 대신 다음 양식을 적용한다.";
 const instructionFor = (format: ReplyFormat) =>
   `${{ document: DIARY, board: "오늘 일을 본 카페 손님이 익명 게시판에 올린 글을 쓴다. 이번 본문에만 일반 대화 형식 대신 다음 양식을 적용한다.", messenger: "서하와 친구 지훈이 오늘 일을 두고 나눈 메신저 대화를 쓴다. 이번 본문에만 일반 대화 형식 대신 다음 양식을 적용한다." }[format as "document" | "board" | "messenger"]} ${FORMAT_INSTRUCTION[format]} @화자@ 표시나 대화 지문은 붙이지 않는다. 지시 자체는 공개하지 않는다.`;
 
-/** 방 하나를 메시지 17~29개까지 이어 보낸다 */
-async function turnsRoom(model: string, variant: Variant) {
-  const room = `turns-${model}-${variant}`;
-  const character = longCharacter(room);
+const VARIANTS: Variant[] = ["이전", "지금"];
+
+/** 방 하나를 메시지 17~29개까지 이어 보낸다. 두 방식을 번갈아 보내 방 안의 간격을 같게 한다. */
+async function turnsPair(model: string) {
+  const rooms = VARIANTS.map((variant) => ({ variant, room: `turns-${model}-${variant}`, character: longCharacter(`turns-${model}-${variant}`) }));
   for (const total of [17, 19, 21, 23, 25, 27, 29]) {
     const format: ReplyFormat = total === 25 ? "document" : "chat";
     const step = total === 17 ? "첫 요청" : total === 21 ? "메모리북" : total === 25 ? "문서 양식" : `메시지 ${total}`;
-    await send(
-      { mode: "turns", model, variant, room, step },
-      { character, history: Array.from({ length: total }, (_, i) => messageAt(i)), total, memoryBook: bookAt(total), format, ...(format === "chat" ? {} : { instruction: instructionFor(format) }) },
-      16, variant === "지금",
-    );
+    for (const { variant, room, character } of rooms)
+      await send(
+        { mode: "turns", model, variant, room, step },
+        { character, history: Array.from({ length: total }, (_, i) => messageAt(i)), total, memoryBook: bookAt(total), format, ...(format === "chat" ? {} : { instruction: instructionFor(format) }) },
+        16, variant === "지금",
+      );
   }
 }
 
-/** 고정 키만 다르고 나머지는 같은 방. 짧은 간격으로 이어 보낸다 */
-async function keyRoom(index: number, keyed: boolean) {
-  const variant: Variant = keyed ? "지금" : "이전";
-  const room = `key-${index}-${variant}`;
-  const character = longCharacter(room);
-  for (const total of [3, 5, 7, 9, 11, 13]) {
-    await send(
-      { mode: "key", model: arg("models")?.split(",")[0] ?? "gemini-3-8-flash", variant, room, step: total === 3 ? "첫 요청" : "이어서" },
-      { character, history: Array.from({ length: total }, (_, i) => messageAt(i)), total, memoryBook: "" }, 16, keyed,
-    );
-  }
+/** 고정 키만 다르고 나머지는 같은 방 두 개를 번갈아 이어 보낸다 */
+async function keyPair(model: string, index: number) {
+  const rooms = VARIANTS.map((variant) => ({ variant, room: `key-${index}-${variant}`, character: longCharacter(`key-${index}-${variant}`) }));
+  for (const total of [3, 5, 7, 9, 11, 13])
+    for (const { variant, room, character } of rooms)
+      await send(
+        { mode: "key", model, variant, room, step: total === 3 ? "첫 요청" : "이어서" },
+        { character, history: Array.from({ length: total }, (_, i) => messageAt(i)), total, memoryBook: "" }, 16, variant === "지금",
+      );
 }
 
 /** 실제 대화 글로 만든 짧은 방: 메모리북 사실을 지키는지, 양식을 지키는지 본다 */
@@ -264,6 +363,11 @@ function violations(row: Row) {
 
 function report() {
   const mean = (list: number[]) => (list.length ? list.reduce((a, b) => a + b, 0) / list.length : 0);
+  /** 같은 방에서 앞 요청 뒤 몇 초 만에 보냈는지 */
+  const gap = (list: Row[]) => mean(list.flatMap((r) => {
+    const before = list.filter((x) => x.room === r.room && x.at < r.at);
+    return before.length ? [(r.at - Math.max(...before.map((x) => x.at))) / 1000] : [];
+  }));
   for (const mode of ["turns", "key"]) {
     for (const model of new Set(rows.filter((r) => r.mode === mode).map((r) => r.model))) {
       for (const variant of ["이전", "지금"] as const) {
@@ -272,7 +376,7 @@ function report() {
         if (!next.length) continue;
         const input = next.reduce((a, r) => a + r.input, 0);
         console.log(
-          `${mode} ${model.padEnd(20)} ${variant}  이어진 요청 ${next.length}회, 맞음 ${next.filter((r) => r.read > 0).length}회, 재사용 ${Math.round((next.reduce((a, r) => a + r.read, 0) / input) * 100)}%, 평균 $${mean(next.map((r) => r.usd)).toFixed(5)}`,
+          `${mode} ${model.padEnd(20)} ${variant}  이어진 요청 ${next.length}회, 맞음 ${next.filter((r) => r.read > 0).length}회, 재사용 ${Math.round((next.reduce((a, r) => a + r.read, 0) / input) * 100)}%, 평균 $${mean(next.map((r) => r.usd)).toFixed(5)}, 간격 ${gap(list).toFixed(0)}초`,
         );
         if (mode === "turns") console.log(`   ${list.map((r) => `${r.step} ${Math.round((r.read / Math.max(1, r.input)) * 100)}%`).join(" · ")}`);
       }
@@ -281,28 +385,53 @@ function report() {
   for (const r of rows.filter((x) => x.mode === "quality"))
     console.log(`quality ${r.model.padEnd(20)} ${r.variant} ${r.step.padEnd(6)} ${r.error ? `실패 ${r.error}` : `${[...(r.text ?? "")].length}자 ${violations(r).join(", ") || "문제 없음"}`}`);
   for (const r of rows.filter((x) => x.error && x.mode !== "quality")) console.log(`실패 ${r.mode} ${r.model} ${r.step}: ${r.error}`);
-  console.log(`[cache-compare] 청구액 합 $${spent.toFixed(4)}, 요청 ${rows.length}회, 결과 ${OUT}`);
+  for (const [model, why] of blocked) console.log(`중단 ${model}: ${why}`);
+  if (stopped) console.log(`중단: ${stopped}`);
+  console.log(`[cache-compare] 청구액 합 $${rows.reduce((a, r) => a + r.usd, 0).toFixed(4)}, 요청 ${rows.length}회, 결과 ${FROM ?? OUT}`);
 }
 
 async function main() {
-  if (!DRY && isMockMode()) throw new Error("VENICE_API_KEY가 없어 실제 요청을 보낼 수 없습니다");
-  if (!DRY) writeFileSync(OUT, "");
-  const variants: Variant[] = ["이전", "지금"];
-  const jobs: (() => Promise<void>)[] = [];
-  // 방 안의 요청은 차례로, 방끼리는 함께 보낸다.
-  if (MODE === "all" || MODE === "turns") for (const m of TURN_MODELS) for (const v of variants) jobs.push(() => turnsRoom(m, v));
-  if (MODE === "all" || MODE === "key") for (let i = 0; i < 8; i++) for (const keyed of [false, true]) jobs.push(() => keyRoom(i, keyed));
-  if (MODE === "all" || MODE === "quality")
-    for (const m of QUALITY_MODELS) for (const item of QUALITY) for (const v of variants) for (const rep of [0, 1]) jobs.push(() => qualityReply(m, v, item, rep));
-  if (DRY) for (const job of jobs) await job();
-  else {
-    let next = 0;
-    await Promise.all(Array.from({ length: 12 }, async () => { while (next < jobs.length) await jobs[next++](); }));
-    report();
+  if (FROM) {
+    const all = readFileSync(FROM, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as Row);
+    rows = all.filter((r) => r.run === all.at(-1)?.run);
+    return report();
   }
+  if (!(MAX_USD > 0 && MAX_USD <= 4)) throw new Error("--max-usd는 0보다 크고 4 이하여야 합니다");
+  // 키가 비어 있으면 앱은 모의 모델로 답한다. 가짜 결과가 남지 않게 요청 전에 멈춘다.
+  if (!DRY && (isMockMode() || !process.env.VENICE_API_KEY?.trim())) throw new Error("VENICE_API_KEY가 비어 있어 멈춥니다. 요청을 보내지 않았습니다");
+
+  const queues = new Map<string, (() => Promise<void>)[]>();
+  const add = (model: string, job: () => Promise<void>) => queues.set(model, [...(queues.get(model) ?? []), job]);
+  if (MODE === "all" || MODE === "turns") for (const m of TURN_MODELS) add(m, () => turnsPair(m));
+  if (MODE === "all" || MODE === "key") for (let i = 0; i < 8; i++) add(KEY_MODEL, () => keyPair(KEY_MODEL, i));
+  if (MODE === "all" || MODE === "quality")
+    for (const m of QUALITY_MODELS) for (const item of QUALITY) for (const v of VARIANTS) for (const rep of [0, 1]) add(m, () => qualityReply(m, v, item, rep));
+  if (!queues.size) throw new Error("--mode는 all, turns, key, quality 중 하나입니다");
+  await loadPrices([...queues.keys()]);
+
+  if (DRY) {
+    for (const jobs of queues.values()) for (const job of jobs) await job();
+    for (const [name, usd] of dry.by) console.log(`예상 ${name.padEnd(30)} $${usd.toFixed(3)}`);
+    console.log(`[cache-compare] 요청 ${dry.count}회, 예상 약 $${dry.usd.toFixed(2)}, 재사용이 전혀 없고 답변이 상한까지 길 때 $${dry.max.toFixed(2)} (한도 $${MAX_USD}에서 멈춤)`);
+    return;
+  }
+  appendFileSync(OUT, "");
+  process.once("SIGINT", () => {
+    report();
+    process.exit(130);
+  });
+  const drain = async (model: string) => {
+    const jobs = queues.get(model)!;
+    let next = 0;
+    await Promise.all(Array.from({ length: model === KEY_MODEL ? 4 : 2 }, async () => { while (next < jobs.length) await jobs[next++](); }));
+  };
+  // 한도에 먼저 닿아도 손익이 가장 크게 달라지는 앞의 두 모델은 남게 한다.
+  const [first, second, ...rest] = queues.keys();
+  await Promise.all([drain(first), second && drain(second).then(() => Promise.all(rest.map(drain)))]);
+  report();
 }
 
 main().catch((err) => {
-  console.error(err);
+  console.error(err instanceof Error ? err.message : err);
   process.exit(1);
 });
