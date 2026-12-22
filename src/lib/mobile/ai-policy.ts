@@ -1,4 +1,5 @@
 import "server-only";
+import { inReview } from "@/db";
 import { z } from "zod";
 
 const id = z.string().regex(/^[a-zA-Z0-9_.-]{1,100}$/);
@@ -28,7 +29,9 @@ const schema = z
 
 export type AiPolicy = z.infer<typeof schema>;
 export type AiTopic = keyof AiPolicy["recipients"];
-export const liveConsent = () => process.env.NODE_ENV === "production" && Boolean(process.env.MOBILE_CONFIG);
+// 공개 전에는 별도 DB에서 실행 중인 요청에만 모바일 동의와 공급자 제한을 적용한다.
+export const mobileConsentScope = () => Boolean(process.env.MOBILE_CONFIG || (process.env.MOBILE_PRELAUNCH_CONFIG && inReview()));
+export const liveConsent = () => process.env.NODE_ENV === "production" && mobileConsentScope();
 
 export function aiPolicy(env: Record<string, string | undefined> = process.env) {
   try {

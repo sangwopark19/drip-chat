@@ -13,7 +13,11 @@ export function proxy(request: NextRequest) {
   const get = request.method === "GET";
   if (prod && get && !request.nextUrl.search &&
       ["/.well-known/assetlinks.json", "/.well-known/apple-app-site-association"].includes(path)) return NextResponse.next();
-  if (!process.env.MOBILE_CONFIG || (local && process.env.NODE_ENV === "production")) return reject();
+  if (process.env.MOBILE_PRELAUNCH_CONFIG) {
+    if (!prod || process.env.MOBILE_CONFIG || request.nextUrl.search) return reject();
+    // 공개 전에는 앱 자체 요청과 WebView만 연다. 외부 인증 및 결제 콜백은 받지 않는다.
+    if (!path.startsWith("/api/mobile/v1/") && !(get && path.startsWith("/m/"))) return reject();
+  } else if (!process.env.MOBILE_CONFIG || (local && process.env.NODE_ENV === "production")) return reject();
   if (prod && get && /^\/api\/mobile\/browser\/(callback\/(google|kakao)|nice\/[\w-]+)$/.test(path))
     return NextResponse.next();
   if (request.nextUrl.search) return reject();

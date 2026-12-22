@@ -27,7 +27,8 @@ export async function GET(request: Request) {
     return new Response(null, { status: 404 });
   const headers = { "cache-control": "private, no-store" };
   if (!prod) return Response.json(await sweepLocal(), { headers });
-  if (!process.env.MOBILE_CONFIG) return new Response(null, { status: 204, headers });
+  const prelaunch = !!process.env.MOBILE_PRELAUNCH_CONFIG;
+  if (!prelaunch && !process.env.MOBILE_CONFIG) return new Response(null, { status: 204, headers });
   const config = await internalConfig();
   if (config.realm !== "prod") return new Response(null, { status: 404 });
   const tasks = {
@@ -56,7 +57,9 @@ export async function GET(request: Request) {
       if (process.env.MOBILE_PUSH_ENABLED) await sweepLive();
     },
   };
-  const entries = Object.entries(tasks);
+  const entries = Object.entries(tasks).filter(([name]) =>
+    !prelaunch || name === "review" || name === "reviewPrices",
+  );
   const results = await Promise.allSettled(entries.map(([, run]) => run()));
   const failed = entries.filter((_, i) => results[i].status === "rejected").map(([name]) => name);
   if (failed.length) console.error("[mobile/cron]", failed);
