@@ -110,6 +110,7 @@ test("복사 주소는 공개 행사 경로만 재구성하고 서명·쿼리·�
   assert.equal(browserEntryPath("signup", "/store?coupon=AREUNXMAS&verify=done&token=secret#email"),
     "/signup?next=%2Fstore%3Fcoupon%3DAREUNXMAS");
   assert.equal(browserEntryPath("login", "/store?coupon=PRIVATE123"), "/login?next=%2Fstore%3Ftab%3Drewards");
+  assert.equal(browserEntryPath("signup", "/events/christmas-gift?verify=done&token=secret#email"), "/signup?next=%2Fevents%2Fchristmas-gift");
   for (const next of [
     "/login?signup=secret&error=anything", "/api/auth/callback/google?code=secret&state=secret",
     "/chat/start?ticket=secret", "/settings/account?email=user@example.test", "/secret#token",

@@ -44,6 +44,8 @@ const productSchema = z.object({
   store: z.object({ revision: z.string().length(43), agreed: z.literal(true) }).optional(),
   /** 고른 결제수단. 어느 결제사로 받을지는 서버가 다시 정한다 */
   method: z.enum(PAY_METHODS).optional(),
+  /** 확인 창에서 충전 2배 혜택을 '이번 결제에 쓰기'로 골랐을 때만 참. 고르지 않았으면 쓰지 않는다 */
+  useGift: z.boolean().optional(),
 }).refine(({ kind, room, store }) => kind === "charge" ? Boolean(room) !== Boolean(store) : !room && !store);
 type ProductRequest = z.infer<typeof productSchema>;
 
@@ -70,9 +72,9 @@ export async function purchaseMock(input: ProductRequest): Promise<
   if (!auth.current) return fail(auth.error);
 
   try {
-    const { room, kind, productId } = parsed.data;
+    const { room, kind, productId, useGift } = parsed.data;
     const order = await payMock(auth.current, kind, productId, {
-      room: room && await validateRoomOrder(auth.current, room, kind, productId), storeRevision: parsed.data.store?.revision,
+      room: room && await validateRoomOrder(auth.current, room, kind, productId, useGift), storeRevision: parsed.data.store?.revision, useGift,
     });
     if (order.status !== "paid") return fail("결제를 완료하지 못했어요");
     const balance = await getBalance(auth.current.id);
@@ -95,7 +97,9 @@ export async function startTossCheckout(input: ProductRequest): Promise<ActionRe
   if (paymentProviderFor(auth.current) !== "toss") return fail("지금은 토스 결제를 이용할 수 없어요");
   try {
     if (parsed.data.room) return fail("토스 테스트 결제는 상점에서 이용해 주세요.");
-    const order = await createOrder(auth.current, parsed.data.kind, parsed.data.productId, "toss", false, undefined, parsed.data.store?.revision);
+    const order = await createOrder(auth.current, parsed.data.kind, parsed.data.productId, "toss", {
+      storeRevision: parsed.data.store?.revision, useGift: parsed.data.useGift,
+    });
     const checkout = tossCheckout(order, auth.current.id);
     return checkout ? ok(checkout) : fail("지금은 토스 결제를 이용할 수 없어요");
   } catch (err) {
@@ -137,7 +141,7 @@ async function firstPayReturnUrl(path = "/api/payments/firstpay/return") {
 export async function startCheckout(input: ProductRequest): Promise<ActionResult<Checkout>> {
   const parsed = productSchema.safeParse(input);
   if (!parsed.success) return fail("상품과 결제 조건을 다시 확인해 주세요.");
-  const { room, kind, productId, store, method = "card" } = parsed.data;
+  const { room, kind, productId, store, useGift, method = "card" } = parsed.data;
   const product = kind === "charge" ? findChargeProduct(productId) : findPassProduct(productId);
   if (!product) return fail("상품과 결제 조건을 다시 확인해 주세요.");
   const auth = await buyer();
@@ -152,8 +156,12 @@ export async function startCheckout(input: ProductRequest): Promise<ActionResult
     const pay = await selectPayment(current, method, kind, product.price);
     // 기본 카드 경로는 지금까지와 같은 주문으로 남긴다.
     const basic = pay.method === "card" && pay.gateway === provider;
-    const order = await createOrder(current, kind, productId, provider, false,
-      room && await validateRoomOrder(current, room, kind, productId), store?.revision, basic ? undefined : pay);
+    const order = await createOrder(current, kind, productId, provider, {
+      room: room && await validateRoomOrder(current, room, kind, productId, useGift),
+      storeRevision: store?.revision,
+      useGift,
+      pay: basic ? undefined : pay,
+    });
     const slot = room ? checkoutSlot(order) : undefined;
     if (pay.gateway === "toss") {
       const url = "/store/payment/checkout?orderId=" + encodeURIComponent(order.id);

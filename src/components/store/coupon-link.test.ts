@@ -1,27 +1,26 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { safeNext } from "@/components/auth/safe-next";
-import { christmasCoupon, giftOffer } from "@/components/events/gift-offer";
+import { couponTarget } from "@/components/auth/auth-entry";
+import { christmasCoupon } from "@/components/events/gift-offer";
 import { EVENTS, kst } from "@/lib/events";
-import { couponAuthHref, couponCode, couponHref, couponVerification } from "./coupon-link";
+import { safeNext, withNext } from "@/components/auth/safe-next";
+import { couponAuthHref, couponCode, couponHref, couponVerification, GIFT_EVENT, GIFT_EVENT_VERIFIED } from "./coupon-link";
 
 const gift = EVENTS.find((e) => e.slug === "christmas-gift")!;
 const during = kst("2026-12-15T15:42:00");
 const store = "/store?coupon=AREUNXMAS";
 
-test("진행 중인 선물만 가입으로 안내하고 로그인·이메일 인증 여부에 맞춰 같은 쿠폰을 연다", () => {
-  const action = christmasCoupon(gift, during)!;
-  const guest = giftOffer(action, { signedIn: false, needsVerify: true, signupBonus: true });
-  assert.equal(guest.href, `/signup?next=${encodeURIComponent(store)}`);
-  assert.equal(guest.loginHref, `/login?next=${encodeURIComponent(store)}`);
-  assert.equal(guest.signupBonus, true);
-  assert.equal(giftOffer(action, { signedIn: false, needsVerify: true, signupBonus: false }).signupBonus, false);
-  const member = giftOffer(action, { signedIn: true, needsVerify: true, signupBonus: true });
-  assert.equal(member.href, store);
-  assert.equal(member.loginHref, undefined);
-  assert.equal(member.signupBonus, false);
-  assert.match(member.label, /인증/);
-  assert.doesNotMatch(giftOffer(action, { signedIn: true, needsVerify: false, signupBonus: false }).label, /인증/);
+test("가입·로그인·인증 메일은 쿠폰을 바로 받는 행사 화면으로 돌아온다", () => {
+  assert.ok(gift.slug && GIFT_EVENT.endsWith(`/${gift.slug}`));
+  for (const next of [GIFT_EVENT, GIFT_EVENT_VERIFIED, `${GIFT_EVENT_VERIFIED}&error=TOKEN_EXPIRED`]) {
+    for (const path of ["/signup", "/login"] as const) {
+      const url = new URL(withNext(path, next), "https://areun.ai");
+      assert.equal(url.pathname, path);
+      assert.equal(safeNext(url.searchParams.get("next")), next);
+      assert.equal(couponTarget(next), "AREUNXMAS");
+    }
+  }
+  assert.equal(couponTarget("/events/christmas"), undefined);
 });
 
 test("공모전·다른 행사와 관리자가 교체하거나 조기 종료한 버튼에 전용 링크를 덧씌우지 않는다", () => {

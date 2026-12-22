@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import type { Metadata } from "next";
 import { ArrowRight } from "lucide-react";
 import { paidPointValidity } from "@/components/legal/policies/paid-validity";
+import { giftTitle } from "@/components/store/charge-preview";
 import { CostGuide } from "@/components/store/cost-guide";
 import { formatDateTime } from "@/components/store/format";
 import { Button } from "@/components/ui/button";
@@ -86,10 +87,10 @@ async function CurrentPrices() {
       </div>
       {gift && (
         <aside className="space-y-1 rounded-2xl bg-primary/5 p-4">
-          <h2 className="font-semibold text-primary">{gift.title}</h2>
-          <p>{registered ? "등록한 쿠폰이 다음 충전에 적용돼요." : "이메일 인증 후 계정당 한 번 등록할 수 있어요."} {gift.endsAt && `${formatDateTime(new Date(gift.endsAt.getTime() - 1))}(한국 시각)까지 `}
-            주문한 뒤 결제를 완료하면 상품·누적 보너스 대신 충전한 만큼 한 번 더 받아요{gift.maxBonus !== null && ` (최대 ${gift.maxBonus.toLocaleString("ko-KR")}${POINT_NAME})`}. 선물은 {gift.bonusDays}일 동안 쓸 수 있어요.</p>
-          {!registered && <Link href="/events/christmas-gift" className="inline-flex min-h-10 items-center gap-1 font-medium text-primary">등록 조건 보기 <ArrowRight className="size-4" /></Link>}
+          <h2 className="font-semibold text-primary">{giftTitle(gift)}</h2>
+          <p>{registered ? "받아 둔 쿠폰이에요. 결제할 때 이번에 쓸지 고를 수 있어요." : "이메일 인증을 마친 계정에서 한 번 받을 수 있어요."} {gift.endsAt && `${formatDateTime(new Date(gift.endsAt.getTime() - 1))}(한국 시각)까지 `}
+            원하는 충전 한 번에 쓰면 상품·누적 보너스 대신 충전한 만큼 한 번 더 받아요{gift.maxBonus !== null && ` (최대 ${gift.maxBonus.toLocaleString("ko-KR")}${POINT_NAME})`}. 선물은 {gift.bonusDays}일 동안 쓸 수 있어요.</p>
+          {!registered && <Link href="/events/christmas-gift" className="inline-flex min-h-10 items-center gap-1 font-medium text-primary">쿠폰 받기 <ArrowRight className="size-4" /></Link>}
         </aside>
       )}
       <section className="space-y-2">

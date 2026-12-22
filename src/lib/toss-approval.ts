@@ -2,8 +2,9 @@ import "server-only";
 import { and, asc, eq, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import { db } from "@/db";
 import { orders, user, type Order } from "@/db/schema";
+import { chargeGiftTaken } from "@/lib/coupon-gifts";
 import { PAY_METHOD_LABEL } from "@/lib/pay-methods";
-import { checkTossChargeLimit, failOrder, fulfillOrder, paymentProviderFor, PaymentError } from "@/lib/payments";
+import { checkTossChargeLimit, failOrder, fulfillOrder, GIFT_TAKEN, paymentProviderFor, PaymentError } from "@/lib/payments";
 import { isTossOrder, tossSecret, type Buyer } from "@/lib/toss-review";
 
 const PAYMENTS = "https://api.tosspayments.com/v1/payments";
@@ -113,6 +114,11 @@ async function confirm(owner: string, input: AuthResult) {
     // 키가 없으면 선점하지 않는다. 승인하지 못한 채 확인 중으로 남기지 않기 위해서다.
     if (!tossSecret(order.provider)) throw new PaymentError("토스 결제를 이용할 수 없어요.");
     if (order.kind === "charge") await checkTossChargeLimit(owner, amount, order.provider as "toss" | "toss_test", tx);
+    // 고른 2배 혜택을 다른 결제가 먼저 썼으면 승인을 요청하지 않는다. 결과 화면이 이 이유를 보여 준다.
+    if (await chargeGiftTaken(order, tx)) {
+      await tx.update(orders).set({ status: "failed", failReason: GIFT_TAKEN }).where(and(eq(orders.id, order.id), eq(orders.status, "pending"), isNull(orders.paymentKey)));
+      return null;
+    }
     const [saved] = await tx.update(orders).set({ paymentKey })
       .where(and(eq(orders.id, order.id), eq(orders.status, "pending"), isNull(orders.paymentKey))).returning();
     return saved ? { order: saved, confirm: true } : null;

@@ -80,7 +80,7 @@ test("토스는 고정 계정만 선택하고 일반·관리자·재가입·별�
   }
   await assert.rejects(createOrder(review, "charge", "drip-1000", "firstpay"));
   await assert.rejects(createOrder(review, "charge", "drip-1000", "mock"));
-  await assert.rejects(createOrder(review, "charge", "drip-1000", "toss", true));
+  await assert.rejects(createOrder(review, "charge", "drip-1000", "toss", { auto: true }));
   assert.equal((await createOrder(regular, "charge", "drip-50000", "firstpay")).provider, "firstpay");
   assert.equal(realPaymentsOpen(), true);
   assert.equal(countsAsRealPayment("toss_test"), false);
@@ -232,7 +232,7 @@ async function liveBuyer(routes: string, role = "user"): Promise<Buyer> {
   return buyer;
 }
 const live = (buyer: Buyer, price = 1000, method: PayMethod = "kakaopay") =>
-  createOrder(buyer, "charge", "drip-" + price, "firstpay", false, undefined, undefined, { gateway: "toss", method });
+  createOrder(buyer, "charge", "drip-" + price, "firstpay", { pay: { gateway: "toss", method } });
 const easyDone = (o: Order) => ({ ...done(o), method: "간편결제", easyPay: { provider: "카카오페이", amount: o.amount, discountAmount: 0 } });
 const names = async (buyer: Buyer | null) => (await payMenu(buyer)).routes.map(payRouteKey);
 
@@ -268,7 +268,7 @@ test("심사 계정은 설정이 비어 있으면 지금 경로 그대로이고,
   assert.equal((await payMenu(review)).test, true);
   await setSetting("payRoutes", "toss.kakaopay:admin,firstpay.naverpay:all");
   assert.deepEqual(await names(review), ["toss.kakaopay", "toss.card"]);
-  const order = await createOrder(review, "charge", "drip-1000", "toss", false, undefined, undefined, { gateway: "toss", method: "kakaopay" });
+  const order = await createOrder(review, "charge", "drip-1000", "toss", { pay: { gateway: "toss", method: "kakaopay" } });
   assert.equal(order.provider, "toss_test");
   assert.equal(tossCheckout(order, review.id)?.clientKey, "test_ck_fixture");
   assert.equal(tossCheckout(order, review.id)?.easyPay, "KAKAOPAY");
