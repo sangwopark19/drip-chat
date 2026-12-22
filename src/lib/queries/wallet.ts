@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gt, gte, isNotNull, isNull, like, lt, ne, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, gte, isNotNull, isNull, like, lt, lte, ne, or, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { customAlphabet } from "nanoid";
 import { db } from "@/db";
@@ -17,11 +17,13 @@ import {
 } from "@/db/schema";
 import { getActiveBillingCard } from "@/lib/billing-cards";
 import { clubCheckinBonus, welcomeBackMultiplier } from "@/lib/club";
+import { freeReplies } from "@/lib/free-replies";
+import { mailEnabled } from "@/lib/mail";
 import { findPassProduct, hasActivePass, PASS_KIND_INFO, type PassKind } from "@/lib/passes";
 import { listPaidLots, paidBreakdown, summarizePaidLots } from "@/lib/paid-crowns";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
-import { checkinRewardFor, nextAttendanceBonus } from "@/lib/rewards-config";
-import { rewardSettings } from "@/lib/settings";
+import { attendanceStamp, checkinRewardFor, nextAttendanceBonus } from "@/lib/rewards-config";
+import { attendanceRules, rewardSettings } from "@/lib/settings";
 import { REFERRAL_ENTRY_DAYS } from "@/components/store/referral-cookie";
 
 /*
@@ -72,34 +74,40 @@ export async function loadStreak(userId: string, today = kstDay()) {
   return { checkedToday, streak, days };
 }
 
-/** 출석한 날(YYYY-MM-DD) 중 today와 같은 달(KST)의 날 수 */
-export function monthAttendance(days: readonly string[], today: string) {
-  const month = today.slice(0, 7);
-  return days.filter((d) => d.startsWith(month) && d <= today).length;
+/** from부터 to까지(KST, 양쪽 포함) 출석한 날 수. 누적 출석 도장은 이 수로 센다 */
+export async function attendedDays(userId: string, from: string, to: string) {
+  const [row] = await db
+    .select({ days: count() })
+    .from(checkIns)
+    .where(and(eq(checkIns.userId, userId), gte(checkIns.day, from), lte(checkIns.day, to)));
+  return row?.days ?? 0;
 }
 
 export async function getCheckinStatus(userId: string) {
   await connection();
   const today = kstDay();
-  const [{ checkedToday, streak, days }, plus, [todayRow], { attendanceBonuses }, [me]] = await Promise.all([
+  const rules = await attendanceRules(today);
+  const [{ checkedToday, streak, days }, plus, [todayRow], stamped, [me]] = await Promise.all([
     loadStreak(userId, today),
     hasActivePass(userId, "checkin_plus"),
     db
       .select({ reward: checkIns.reward, plus: checkIns.plus })
       .from(checkIns)
       .where(and(eq(checkIns.userId, userId), eq(checkIns.day, today))),
-    rewardSettings(),
-    db.select({ tier: user.clubTier, welcomeBackUntil: user.welcomeBackUntil }).from(user).where(eq(user.id, userId)),
+    rules.stamps ? attendedDays(userId, rules.stamps.from, today) : 0,
+    db.select({ tier: user.clubTier, welcomeBackUntil: user.welcomeBackUntil, verified: user.emailVerified }).from(user).where(eq(user.id, userId)),
   ]);
   const attended = new Set(days);
   const board = Array.from({ length: 30 }, (_, i) => {
     const day = shiftDay(today, i - 29);
     return { day, attended: attended.has(day), today: day === today };
   });
-  // 오늘 받을(또는 받은) 보상. 아직 안 했다면 오늘 출석하면 이달 누적 일수가 하나 는다.
-  const monthDays = monthAttendance(days, today);
-  const todayMonthDays = checkedToday ? monthDays : monthDays + 1;
-  const preview = checkinRewardFor(todayMonthDays, plus, attendanceBonuses, {
+  // 오늘 받을(또는 받은) 보상. 아직 안 했다면 오늘 출석하면 도장이 하나 는다.
+  const bonuses = rules.stamps?.bonuses ?? [];
+  const todayStamp = rules.stamps ? attendanceStamp(checkedToday ? stamped : stamped + 1) : 0;
+  const canAttend = !mailEnabled() || !!me?.verified;
+  const free = await freeReplies(userId, today, rules.free, checkedToday || (rules.byChat && canAttend));
+  const preview = checkinRewardFor(todayStamp, plus, bonuses, {
     club: clubCheckinBonus(me?.tier ?? "knight"),
     welcomeMultiplier: welcomeBackMultiplier(me?.welcomeBackUntil ?? null),
   });
@@ -107,13 +115,16 @@ export async function getCheckinStatus(userId: string) {
     today,
     checkedToday,
     streak,
-    monthDays,
-    todayMonthDays,
+    /** 28칸 도장판: 지금까지 찍은 칸 수(오늘 찍을 칸은 빼고 센다)와 칸별 보너스. 운영하지 않으면 null */
+    stamps: rules.stamps ? { filled: checkedToday ? todayStamp : todayStamp - 1, bonuses } : null,
+    /** 그날 첫 대화를 출석으로 인정한다 */
+    byChat: rules.byChat && canAttend,
+    free,
     plus,
     preview,
     // 이미 받은 보상은 지급 기록 그대로 보여 준다(그 뒤 관리자가 누적 보너스 설정을 바꿔도 내역이 어긋나지 않게).
     receivedToday: todayRow ? { total: todayRow.reward, plus: todayRow.plus } : null,
-    next: nextAttendanceBonus(todayMonthDays, attendanceBonuses),
+    next: nextAttendanceBonus(todayStamp, bonuses),
     board,
   };
 }

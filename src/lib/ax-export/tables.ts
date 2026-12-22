@@ -127,6 +127,7 @@ export const AX_EXPORT: Readonly<Record<string, AxTableRule>> = {
     ],
   },
   check_ins: { columns: ["user_id", "day", "reward", "plus", "created_at"] },
+  free_reply_uses: { columns: ["user_id", "generation_id", "day", "model_id", "created_at"] },
   spins: { columns: ["user_id", "day", "reward", "created_at"] },
   coupons: {
     columns: [

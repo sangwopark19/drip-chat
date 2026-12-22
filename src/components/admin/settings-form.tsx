@@ -12,7 +12,7 @@ import { runCreatorSettlement, runExpirePointLots, saveAppSettings } from "@/lib
 import {
   BONUS_TOTAL_CAP, CHARGE_PRODUCTS, CHECKIN_REWARD, FIRST_CHARGE_GIFT_DAYS, FIRST_CHARGE_GIFT_PRODUCTS, FOUNDING_NAME, POINT_NAME, STAR_NAME,
 } from "@/lib/config";
-import { parseAttendanceBonuses, parseRouletteSlots, parseStepUpRates, rouletteSummary } from "@/lib/rewards-config";
+import { ATTENDANCE_STAMPS, FREE_REPLIES_MAX, parseAttendanceBonuses, parseRouletteSlots, parseStepUpRates, rouletteSummary } from "@/lib/rewards-config";
 
 const FIRST_GIFT_PRICES = CHARGE_PRODUCTS.filter((p) => FIRST_CHARGE_GIFT_PRODUCTS.includes(p.id)).map((p) => `${p.price.toLocaleString("ko-KR")}원`).join("·");
 
@@ -30,6 +30,10 @@ export type AppSettingsValues = {
   rouletteSlots: string;
   checkinAttendanceEnabled: boolean;
   checkinAttendanceBonuses: string;
+  checkinAttendanceFrom: string;
+  chatAttendanceEnabled: boolean;
+  attendanceFreeModel: string;
+  attendanceFreeReplies: number;
   chargeStepUpEnabled: boolean;
   chargeStepUpRates: string;
   firstChargeGiftEnabled: boolean;
@@ -49,8 +53,11 @@ export type AppSettingsValues = {
 
 const DEFAULT_IMAGE_MODEL = "__default";
 const ADULT_IMAGE_OFF = "__off";
+const FREE_MODEL_OFF = "__off";
 
-export function SettingsForm({ initial, imageModels }: { initial: AppSettingsValues; imageModels: { id: string; name: string }[] }) {
+type ModelOption = { id: string; name: string };
+
+export function SettingsForm({ initial, imageModels, chatModels }: { initial: AppSettingsValues; imageModels: ModelOption[]; chatModels: ModelOption[] }) {
   const [values, setValues] = useState({
     ...initial,
     imageDailyLimit: String(initial.imageDailyLimit),
@@ -58,6 +65,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
     usdKrw: String(initial.usdKrw),
     dripRevenueRatio: String(initial.dripRevenueRatio),
     foundingCap: String(initial.foundingCap),
+    attendanceFreeReplies: String(initial.attendanceFreeReplies),
   });
   const [pending, startTransition] = useTransition();
   const set = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) => setValues((v) => ({ ...v, [key]: value }));
@@ -73,6 +81,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
       return void toast.error("1크라운 실수령은 0~1 사이 숫자로 입력하세요");
     }
     if (!/^\d+$/.test(values.foundingCap.trim())) return void toast.error(`${FOUNDING_NAME} 정원은 0 이상의 정수로 입력하세요`);
+    if (!/^\d+$/.test(values.attendanceFreeReplies.trim())) return void toast.error("무료 답변 횟수는 0 이상의 정수로 입력하세요");
     if (!roulette.ok) return void toast.error(roulette.error);
     if (!attendance.ok) return void toast.error(attendance.error);
     if (!stepUp.ok) return void toast.error(stepUp.error);
@@ -84,6 +93,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
         usdKrw,
         dripRevenueRatio,
         foundingCap: Number(values.foundingCap),
+        attendanceFreeReplies: Number(values.attendanceFreeReplies),
       });
       if (!result.ok) return void toast.error(result.error);
       toast.success("설정을 저장했어요");
@@ -96,6 +106,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
   const rouletteInfo = roulette.ok ? rouletteSummary(roulette.value) : null;
 
   const unknownModel = values.chatImageModel && !imageModels.some((m) => m.id === values.chatImageModel);
+  const unknownFreeModel = values.attendanceFreeModel && !chatModels.some((m) => m.id === values.attendanceFreeModel);
   const unknownAdultModel = values.chatAdultImageModel && !imageModels.some((m) => m.id === values.chatAdultImageModel);
 
   return (
@@ -304,7 +315,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
 
       <Group
         title="리워드"
-        description={`출석 기본 보상은 하루 ${CHECKIN_REWARD.toLocaleString()}${POINT_NAME}이에요. 룰렛과 연속 출석 보너스는 켰을 때만 지급하고, 끄면 상점 리워드 탭에서도 숨겨요.`}
+        description={`출석 기본 보상은 하루 ${CHECKIN_REWARD.toLocaleString()}${POINT_NAME}이에요. 나머지는 켰을 때만 지급하고, 끄면 상점 리워드 탭에서도 숨겨요.`}
       >
         <div className="flex flex-col gap-3">
           <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
@@ -334,7 +345,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
           <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
             <span className="flex flex-col">
               누적 출석 보너스
-              <span className="text-xs text-muted-foreground">이달 출석한 날이 정한 일수째가 되는 날 기본 보상에 더해 줘요. 매달 1일에 다시 세요.</span>
+              <span className="text-xs text-muted-foreground">시작일부터 출석한 날마다 도장을 하나씩 찍고, 정한 칸에서 기본 보상에 더해 줘요. 하루 빠져도 이어지고 {ATTENDANCE_STAMPS}칸을 채우면 새 판을 시작해요.</span>
             </span>
             <Switch
               checked={values.checkinAttendanceEnabled}
@@ -342,7 +353,7 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
               aria-label="누적 출석 보너스 지급"
             />
           </label>
-          <Field id="attendance-bonuses" label="누적 출석 보너스 (이달 누적 일수:보너스)">
+          <Field id="attendance-bonuses" label="누적 출석 보너스 (도장 번호:보너스)">
             <Input
               id="attendance-bonuses"
               value={values.checkinAttendanceBonuses}
@@ -353,11 +364,51 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
             />
             <p className={attendance.ok ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
               {attendance.ok
-                ? attendance.value.map((b) => `${b.day}일째 +${b.bonus.toLocaleString()}`).join(" · ") +
-                  ` (한 달 최대 ${attendance.value.reduce((sum, b) => sum + b.bonus, 0).toLocaleString()}${POINT_NAME})`
+                ? attendance.value.map((b) => `${b.day}번째 +${b.bonus.toLocaleString()}`).join(" · ") +
+                  ` (한 판 ${ATTENDANCE_STAMPS}일에 최대 ${attendance.value.reduce((sum, b) => sum + b.bonus, 0).toLocaleString()}${POINT_NAME})`
                 : attendance.error}
             </p>
           </Field>
+          <Field id="attendance-from" label="누적 출석 시작일 (한국 시간, 켤 때 꼭 필요)">
+            <Input id="attendance-from" type="date" value={values.checkinAttendanceFrom} onChange={(e) => set("checkinAttendanceFrom", e.target.value)} />
+            <p className="text-xs text-muted-foreground">이 날부터 출석한 날만 세요. 날짜를 바꾸면 모든 이용자의 도장 수가 그 날 기준으로 다시 계산돼요.</p>
+          </Field>
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+            <span className="flex flex-col">
+              대화하면 출석
+              <span className="text-xs text-muted-foreground">그날 첫 대화를 보내면 출석으로 인정해요. 버튼 출석과 합쳐 하루 한 번이고, 이메일을 인증하지 않은 계정은 빼요.</span>
+            </span>
+            <Switch checked={values.chatAttendanceEnabled} onCheckedChange={(v) => set("chatAttendanceEnabled", v)} aria-label="대화하면 출석으로 인정" />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field id="attendance-free-model" label="출석한 날 무료 답변 모델">
+              <Select value={values.attendanceFreeModel || FREE_MODEL_OFF} onValueChange={(v) => set("attendanceFreeModel", v === FREE_MODEL_OFF ? "" : v)}>
+                <SelectTrigger id="attendance-free-model" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  <SelectItem value={FREE_MODEL_OFF}>운영하지 않음</SelectItem>
+                  {chatModels.map((m) => (
+                    <SelectItem key={m.id} value={m.id}>
+                      {m.name}
+                    </SelectItem>
+                  ))}
+                  {unknownFreeModel && <SelectItem value={values.attendanceFreeModel}>{values.attendanceFreeModel} (숨겼거나 목록에 없음)</SelectItem>}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field id="attendance-free-replies" label={`하루 무료 답변 (회, 최대 ${FREE_REPLIES_MAX})`}>
+              <Input
+                id="attendance-free-replies"
+                inputMode="numeric"
+                value={values.attendanceFreeReplies}
+                onChange={(e) => set("attendanceFreeReplies", e.target.value)}
+              />
+            </Field>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            무료 답변은 {POINT_NAME}이 아니라 횟수예요. 이 모델의 값만 없애고 긴 답변·생각 같은 추가 값은 그대로 받아요. 그날 자정에 사라지고 제작자 정산에는 들어가지 않아요.
+          </p>
           <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
             <span className="flex flex-col">
               충전 스텝업

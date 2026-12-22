@@ -120,7 +120,7 @@ describe("메시지 1회 차감액", () => {
 
   it("모델 + 길이 + 생각 + 유저노트 + 세부기억을 모두 더한 값 하나다", () => {
     assert.deepEqual(messageCost({ model: { ...pro, tier: "standard" }, multiplier: 2, thinking: "mid", unlimitedPass: false, noteExtended: true, memoryChunks: 12 }), {
-      base: 50, length: 13, thinking: 5, note: 5, memory: 20, total: 93, coveredByPass: false,
+      base: 50, length: 13, thinking: 5, note: 5, memory: 20, total: 93, coveredByPass: false, freeReply: false,
     });
     assert.equal(messageCost({ model: { ...flash, tier: "standard" }, multiplier: 1, thinking: "high", ...plain }).total, 60);
     assert.equal(messageCost({ model: { ...opus, tier: "premium" }, multiplier: 4, thinking: "high", ...plain }).total, 420);

@@ -3,21 +3,23 @@ import { createHash, createHmac } from "node:crypto";
 import { and, eq, gt } from "drizzle-orm";
 import { z } from "zod";
 import { db, inReview } from "@/db";
-import { aiModels, characters, chatRooms, checkIns, rateLimits, userNotes, type Order } from "@/db/schema";
+import { aiModels, characters, chatRooms, checkIns, rateLimits, user, userNotes, type Order } from "@/db/schema";
 import { notBlockedWork } from "@/lib/access/blocks";
 import { messageCost } from "@/lib/chat/pricing";
 import { canUseEarlyModel } from "@/lib/club";
 import { CHARGE_PRODUCTS, type OutputMultiplier, type ThinkingEffort } from "@/lib/config";
 import { publicChargeGift, usableChargeGift, type ChargeGift } from "@/lib/coupon-gifts";
+import { freeReplies } from "@/lib/free-replies";
 import { mailEnabled } from "@/lib/mail";
 import { chatOutputSettings, isOutputMultiplier, isThinkingEffort } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation";
 import { activePasses } from "@/lib/passes";
 import { TEST_ORDER_PROVIDERS, WEB_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { expectedStepUp, firstPayTestMode, paymentProviderFor, PaymentError, type RoomOrder } from "@/lib/payments";
-import { getBalance, kstDay, shiftDay, spendableSummary } from "@/lib/points";
+import { kstDay, shiftDay, spendableSummary } from "@/lib/points";
 import { characterAccess } from "@/lib/queries/characters";
 import type { CurrentUser } from "@/lib/session";
+import { attendanceRules } from "@/lib/settings";
 
 /** 방 접근·결제 자격은 서버에서 매번 확인한다. 메시지와 노트 본문은 조회하지 않는다. */
 export async function checkoutRoom(current: CurrentUser, roomId: string) {
@@ -52,20 +54,30 @@ function canCharge(current: CurrentUser, room: WalletRoom) {
 
 export async function roomBalance(userId: string, characterId: string, bonusOnly: boolean, now = new Date()) {
   const day = kstDay(now);
-  const [available, passes, points, [free]] = await Promise.all([
+  const [available, passes, [account], [free], rules] = await Promise.all([
     spendableSummary(userId, { characterId, bonusOnly }),
     activePasses(userId, now),
-    getBalance(userId),
+    db.select({ points: user.points, verified: user.emailVerified, checked: checkIns.day })
+      .from(user)
+      .leftJoin(checkIns, and(eq(checkIns.userId, user.id), eq(checkIns.day, day)))
+      .where(eq(user.id, userId)),
     db.select({ count: rateLimits.count }).from(rateLimits)
       .where(and(eq(rateLimits.key, `free:${userId}:${day}`), gt(rateLimits.resetAt, now))),
+    attendanceRules(day),
   ]);
+  const attendance = account?.checked ? "done" : mailEnabled() && !account?.verified ? "verify" : "ready";
+  // 출석 무료 답변: 이미 출석했거나, 지금 보내는 대화가 출석이 되는 계정이면 바로 쓸 수 있다.
+  const freeReply = await freeReplies(userId, day, rules.free, attendance === "done" || (rules.byChat && attendance === "ready"), now);
   const refreshAt = Math.min(
     new Date(`${shiftDay(day, 1)}T00:00:00+09:00`).getTime(),
     available.expires ?? Infinity,
     ...passes.map(p => (p.startsAt > now ? p.startsAt : p.expiresAt).getTime()),
   );
   return {
-    points, spendable: available.value, freeUsed: free?.count ?? 0, refreshAt,
+    attendance,
+    /** 지금 대화를 보내면 출석으로 인정돼 출석 보상이 먼저 들어온다 */
+    attendByChat: rules.byChat && attendance === "ready",
+    points: account?.points ?? 0, spendable: available.value, freeUsed: free?.count ?? 0, freeReply, refreshAt,
     passes: passes.filter(p => p.startsAt <= now).map(p => ({ kind: p.kind, expiresAt: p.expiresAt.toISOString() })),
   };
 }
@@ -129,7 +141,7 @@ function digest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("base64url");
 }
 
-/** 상점에서 횟수를 보여줄 때와 주문 직전에 대화와 같은 방식으로 1회 차감액을 계산한다. */
+/** 상점에서 횟수를 보여줄 때와 주문 직전에 대화와 같은 방식으로 1회 차감액을 계산한다. 출석 무료 답변은 빼지 않는다(충전한 크라운으로 받는 횟수다). */
 async function roomQuote(current: CurrentUser, room: WalletRoom, modelId: string, output: RoomOutput) {
   const [[model], balance, { info, giftCode }] = await Promise.all([
     db.select().from(aiModels).where(and(eq(aiModels.id, modelId), eq(aiModels.enabled, true))),
