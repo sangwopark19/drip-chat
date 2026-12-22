@@ -158,7 +158,7 @@ test("다른 계정·비상업·차단·성인·제재·검수·방 삭제에서
   await assert.rejects(wallet.validateRoomOrder(maker, request, "charge", item.id));
   await assert.rejects(wallet.validateRoomOrder(me, request, "pass", "pass"));
   const approved = await wallet.validateRoomOrder(me, request, "charge", item.id);
-  const pending = await createOrder(me, "charge", item.id, "firstpay", false, approved);
+  const pending = await createOrder(me, "charge", item.id, "firstpay", { room: approved });
   const order = { ...pending, status: "paid" };
   assert.equal(await wallet.roomReturnAction(me, pending), null);
   assert.equal(await wallet.roomReturnAction(maker, order), null);
@@ -185,8 +185,8 @@ test("다른 계정·비상업·차단·성인·제재·검수·방 삭제에서
 test("같은 확인을 두 번 받아도 주문과 지급은 한 번이며 일반 상점 주문은 방과 연결하지 않는다", async () => {
   const { me, room, request } = await fixture();
   const draft = await wallet.validateRoomOrder(me, request, "charge", item.id);
-  const order = await createOrder(me, "charge", item.id, "firstpay", false, draft);
-  await assert.rejects(createOrder(me, "charge", item.id, "firstpay", false, draft), /이미 접수/);
+  const order = await createOrder(me, "charge", item.id, "firstpay", { room: draft });
+  await assert.rejects(createOrder(me, "charge", item.id, "firstpay", { room: draft }), /이미 접수/);
   const paid = await fulfillOrder(order.id, { method: "격리 검증" });
   assert.ok(paid);
   assert.equal(await fulfillOrder(order.id, {}), null);
@@ -205,7 +205,7 @@ test("결제창 취소와 거절 뒤에는 지급 없이 해당 방으로만 돌
   for (const code of ["9000", "9001"]) {
     const { me, room, request } = await fixture();
     const draft = await wallet.validateRoomOrder(me, request, "charge", item.id);
-    const order = await createOrder(me, "charge", item.id, "firstpay", false, draft);
+    const order = await createOrder(me, "charge", item.id, "firstpay", { room: draft });
     const result = await completeFirstPayReturn({
       mxIssueNo: order.id, code, mxId: "", amount: "", fdTid: "", approvalUrl: "", message: "",
     });
@@ -221,7 +221,7 @@ test("결제창 취소와 거절 뒤에는 지급 없이 해당 방으로만 돌
 test("초안·위치는 탭 내 암호문으로만 남고 소유 계정·방·주문 일치 시 한 번만 복원된다", async () => {
   const { me, maker, room, request } = await fixture();
   const draft = await wallet.validateRoomOrder(me, request, "charge", item.id);
-  const pending = await createOrder(me, "charge", item.id, "firstpay", false, draft);
+  const pending = await createOrder(me, "charge", item.id, "firstpay", { room: draft });
   const result = (await wallet.roomReturnAction(me, { ...pending, status: "failed" }))!.checkout;
   const secret = wallet.readingKey(me.id, room.id)!;
   const storage = new Map<string, string>();
@@ -280,7 +280,7 @@ test("토스 심사 계정은 기존 상점에서만 테스트하고 대화 본�
 test("카드사 실패 폼의 원문과 임의 복귀 주소를 결과 URL에 복사하지 않는다", async () => {
   const { me, room, request } = await fixture();
   const draft = await wallet.validateRoomOrder(me, request, "charge", item.id);
-  const pending = await createOrder(me, "charge", item.id, "firstpay", false, draft);
+  const pending = await createOrder(me, "charge", item.id, "firstpay", { room: draft });
   const res = await returnFromCard(new Request("https://example.invalid/api/payments/firstpay/return", {
     method: "POST",
     body: new URLSearchParams({
@@ -304,7 +304,7 @@ test("동의 후 쿠폰이 등록되거나 해제되면 이전 예상액으로 �
   const draft = await wallet.validateRoomOrder(me, fresh, "charge", item.id, true);
   assert.equal(draft.giftCode, "GIFT_TEST");
   await db.update(coupons).set({ active: false }).where(eq(coupons.code, "GIFT_TEST"));
-  await assert.rejects(createOrder(me, "charge", item.id, "firstpay", false, draft), /조건/);
+  await assert.rejects(createOrder(me, "charge", item.id, "firstpay", { room: draft }), /조건/);
 });
 
 test("대화방에서도 고른 주문에만 쿠폰을 쓰고, 아껴두면 상품 보너스를 주고 쿠폰은 남는다", async () => {
@@ -316,7 +316,7 @@ test("대화방에서도 고른 주문에만 쿠폰을 쓰고, 아껴두면 상�
     const balance = await wallet.roomBalance(me.id, room.characterId, false);
     const { info } = await wallet.roomOffer(me, room);
     const draft = await wallet.validateRoomOrder(me, { ...request, attempt: randomUUID(), spendable: balance.spendable, revision: info.revision }, "charge", productId, use);
-    return fulfillOrder((await createOrder(me, "charge", productId, "firstpay", false, draft)).id);
+    return fulfillOrder((await createOrder(me, "charge", productId, "firstpay", { room: draft })).id);
   };
   const kept = await ask("drip-5000", false);
   assert.deepEqual([kept?.chargeGift, kept?.roomId, await getBalance(me.id)], ["none", room.id, 5_250]);
@@ -329,7 +329,7 @@ test("대화방에서도 고른 주문에만 쿠폰을 쓰고, 아껴두면 상�
 test("상점 단건은 계정·상품·결제 환경·혜택이 바뀌면 이전 동의로 주문을 만들지 않는다", async () => {
   const { me, maker } = await fixture();
   const day = kstDay();
-  const buy = (revision: string, useGift = false) => createOrder(me, "charge", item.id, "firstpay", false, undefined, revision, useGift);
+  const buy = (revision: string, useGift = false) => createOrder(me, "charge", item.id, "firstpay", { storeRevision: revision, useGift });
   const standard = storeChargeRevision(me.id, "firstpay", item, null, 0, day);
   for (const old of [
     storeChargeRevision(maker.id, "firstpay", item, null, 0, day),

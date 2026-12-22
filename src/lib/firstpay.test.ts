@@ -7,7 +7,7 @@ import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { orders, user } from "@/db/schema";
 import { getBalance } from "@/lib/points";
-import { firstPayIssueDate, requestFirstPayWindow } from "./firstpay";
+import { cancelFirstPay, firstPayEasyMethods, firstPayIssueDate, requestFirstPayWindow } from "./firstpay";
 import { completeFirstPayReturn, paymentProvider, paymentProviderFor, realPaymentsOpen, recoverStaleFirstPayOrders, type FirstPayReturn } from "./payments";
 
 /*
@@ -295,5 +295,62 @@ describe("completeFirstPayReturn", () => {
     const result = await completeFirstPayReturn(returned({ id: "ord_missing", amount: 1000 }));
     assert.deepEqual(result, { ok: false, orderId: null, code: "ORDER_NOT_FOUND", message: "주문을 찾을 수 없어요" });
     assert.equal(calls.length, 0);
+  });
+});
+
+describe("간편결제 다이렉트", () => {
+  const input = { orderId: "ord_easy00001", createdAt: new Date("2026-12-22T03:00:00Z"), orderName: "크라운", amount: 1000, returnUrl: "https://example.invalid/r" };
+  const live = async (run: () => Promise<void>) => {
+    process.env.FIRSTPAY_ENV = "product";
+    try { await run(); } finally { delete process.env.FIRSTPAY_ENV; }
+  };
+
+  test("운영계에서만 간편결제 화면을 바로 열고, 카드 결제창에는 간편결제를 붙이지 않는다", async () => {
+    const calls = mockFirstPay(() => new Error("호출 금지"));
+    await assert.rejects(requestFirstPayWindow({ ...input, easy: "naverpay" }), /테스트 환경/);
+    assert.equal(calls.length, 0);
+    await live(async () => {
+      const sent = mockFirstPay((call) => ({ code: "0000", data: { forwardUrl: new URL("/pc", call.url).href, forwardMUrl: new URL("/m", call.url).href } }));
+      await requestFirstPayWindow({ ...input, easy: "naverpay" });
+      await requestFirstPayWindow(input);
+      assert.deepEqual([sent[0].body.payMethod, sent[0].body.directView, sent[0].body.cardSelect], ["SP", true, "X7"]);
+      assert.deepEqual([sent[1].body.payMethod, sent[1].body.directView, sent[1].body.cardSelect, sent[1].body.simplepayView], ["CC", undefined, undefined, false]);
+    });
+  });
+
+  test("간편결제 주문은 간편결제로 취소하고, 원거래가 없을 때만 카드로 한 번 더 찾는다", async () => {
+    const cancel = (method: string) => cancelFirstPay({ ...input, reason: "고객 요청", tid: "t1", method });
+    let calls = mockFirstPay(() => ({ code: "0000", data: { replyCode: "0000" } }));
+    await cancel("카카오페이 (국민카드)");
+    await cancel("신용카드 (국민카드)");
+    assert.deepEqual(calls.map((c) => c.body.payMethod), ["SP", "CC"]);
+    calls = mockFirstPay((call) => ({ code: "0000", data: { replyCode: call.body.payMethod === "SP" ? "P502" : "0000" } }));
+    await cancel("네이버페이");
+    assert.deepEqual(calls.map((c) => c.body.payMethod), ["SP", "CC"]);
+    calls = mockFirstPay(() => ({ code: "0000", data: { replyCode: "P568" } }));
+    await cancel("네이버페이");
+    assert.equal(calls.length, 1);
+  });
+
+  test("계약한 간편결제와 사용 가능 여부를 조회하고 다른 가맹점 응답은 믿지 않는다", async () => {
+    const calls = mockFirstPay(() => ({ code: "0000", data: { mxId: "testcorp", payMethods: [
+      { isuNo: "04", name: "현대", payMethod: "CC", available: true },
+      { isuNo: "X4", name: "KAKAOPAY", payMethod: "SP", available: true },
+      { isuNo: "X7", name: "NAVERPAY", payMethod: "SP", available: false },
+    ] } }));
+    const list = await firstPayEasyMethods();
+    assert.deepEqual(calls[0].body, { mxId: "testcorp", callHash: sha256("testcorppass-key") });
+    assert.deepEqual(list.filter((m) => m.contracted), [{ method: "kakaopay", contracted: true, available: true }, { method: "naverpay", contracted: true, available: false }]);
+    mockFirstPay(() => ({ code: "0000", data: { mxId: "other", payMethods: [] } }));
+    await assert.rejects(firstPayEasyMethods());
+  });
+
+  test("승인 응답의 간편결제 구분으로 실제 수단 이름을 남긴다", async () => {
+    for (const [appFlag, issName, expected] of [["K", "국민카드", "카카오페이 (국민카드)"], ["r", "", "네이버페이 (머니)"], ["N", "국민카드", "신용카드 (국민카드)"]]) {
+      const order = await pendingOrder();
+      mockFirstPay(() => approved(order, { payMethod: "SP", appFlag, issName }));
+      assert.equal((await completeFirstPayReturn(returned(order))).ok, true);
+      assert.equal((await orderRow(order.id)).method, expected);
+    }
   });
 });
