@@ -16,10 +16,10 @@ import {
 } from "@/db/schema";
 import { chargeQuote, repliesLeft, replyCountLabel } from "@/lib/charge-quote";
 import { CHARGE_PRODUCTS, FREE_DAILY_LIMIT } from "@/lib/config";
-import { publicChargeGift } from "@/lib/coupon-gifts";
+import { pendingChargeGift, publicChargeGift } from "@/lib/coupon-gifts";
 import { eventToJson } from "@/lib/event-schema";
 import { EVENTS } from "@/lib/events";
-import { completeFirstPayReturn, createOrder, fulfillOrder, paymentProviderFor } from "@/lib/payments";
+import { completeFirstPayReturn, createOrder, fulfillOrder, paymentProviderFor, storeChargeRevision } from "@/lib/payments";
 import { getBalance, grantPoints, kstDay } from "@/lib/points";
 import type { CurrentUser } from "@/lib/session";
 import type { CheckoutRequest } from "./room-wallet";
@@ -100,15 +100,36 @@ test("일반 공개 행사·남은 수량·계정당 등록·유효기간과 인
     const unverified = await wallet.roomOffer({ ...me, emailVerified: false }, room, when);
     assert.ok(unverified.info.needsVerify);
     assert.equal(unverified.info.eligible, null);
-    assert.equal((await wallet.roomOffer(me, room, when)).info.eligible?.bonusDays, 30);
+    assert.equal(unverified.info.verifyGift?.bonusDays, 30);
+    assert.equal(unverified.giftCode, null);
+    assert.equal(JSON.stringify(unverified.info).includes(GIFT_CODE), false);
+    const verified = await wallet.roomOffer(me, room, when);
+    assert.equal(verified.info.eligible?.bonusDays, 30);
+    assert.equal(verified.info.verifyGift, null);
+    const expired = await wallet.roomOffer({ ...me, emailVerified: false }, room, new Date("2027-01-04T00:00:00+09:00"));
+    assert.equal(expired.info.verifyGift, null);
+    assert.equal(expired.info.eligible, null);
   } finally { delete process.env.RESEND_API_KEY; }
   await db.insert(couponRedemptions).values({ userId: me.id, code: GIFT_CODE, createdAt: when });
   assert.equal(await publicChargeGift(when, me.id), null);
   await db.update(coupons).set({ redeemedCount: 1 });
   assert.equal(await publicChargeGift(when), null);
-  assert.ok((await wallet.roomOffer(me, room, when)).info.gift);
+  const applied = await wallet.roomOffer(me, room, when);
+  assert.ok(applied.info.gift);
+  assert.equal(applied.info.verifyGift, null);
+  assert.equal(applied.info.eligible, null);
   await db.update(couponRedemptions).set({ usedAt: when });
-  assert.equal((await wallet.roomOffer(me, room, when)).info.gift, null);
+  await db.update(coupons).set({ maxRedemptions: null });
+  const spent = await wallet.roomOffer(me, room, when);
+  assert.equal(spent.info.gift, null);
+  assert.equal(spent.info.verifyGift, null);
+  assert.equal(spent.info.eligible, null);
+  await db.delete(couponRedemptions);
+  await db.insert(couponRedemptions).values({ userId: me.id, code: "PRIVATE_FIXTURE", createdAt: when });
+  const prior = await wallet.roomOffer(me, room, when);
+  assert.equal(prior.giftCode, "PRIVATE_FIXTURE");
+  assert.equal(prior.info.eligible, null);
+  assert.equal(JSON.stringify(prior.info).includes("PRIVATE_FIXTURE"), false);
 });
 
 test("방 전용 잔액은 만료·다른 작품용 크레딧·보너스 전용 여부를 적용하고 출석 상태와 이용권을 다시 읽는다", async () => {
@@ -282,4 +303,40 @@ test("동의 후 쿠폰이 등록되거나 해제되면 이전 예상액으로 �
   const draft = await wallet.validateRoomOrder(me, { ...request, revision: info.revision }, "charge", item.id);
   await db.update(coupons).set({ active: false }).where(eq(coupons.code, "GIFT_TEST"));
   await assert.rejects(createOrder(me, "charge", item.id, "firstpay", false, draft), /조건/);
+});
+
+test("상점 단건은 계정·상품·결제 환경·혜택이 바뀌면 이전 동의로 주문을 만들지 않는다", async () => {
+  const { me, maker } = await fixture();
+  const day = kstDay();
+  const buy = (revision: string) => createOrder(me, "charge", item.id, "firstpay", false, undefined, revision);
+  const standard = storeChargeRevision(me.id, "firstpay", item, null, 0, day);
+  for (const old of [
+    storeChargeRevision(maker.id, "firstpay", item, null, 0, day),
+    storeChargeRevision(me.id, "firstpay", CHARGE_PRODUCTS[1], null, 0, day),
+    storeChargeRevision(me.id, "mock", item, null, 0, day),
+    storeChargeRevision(me.id, "firstpay", item, null, 5, day),
+    storeChargeRevision(me.id, "firstpay", item, null, 0, "2001-01-01"),
+  ]) await assert.rejects(buy(old), /조건/);
+  const code = "STORE_STALE";
+  await db.insert(coupons).values({ code, kind: "charge_double", title: "선물", reward: 0 });
+  await db.insert(couponRedemptions).values({ userId: me.id, code });
+  await assert.rejects(buy(standard), /조건/);
+  const gift = await pendingChargeGift(me.id);
+  assert.ok(gift);
+  const applied = storeChargeRevision(me.id, "firstpay", item, gift, 0, day);
+  await db.update(coupons).set({ endsAt: new Date(0) }).where(eq(coupons.code, code));
+  await assert.rejects(buy(applied), /조건/);
+  await db.update(coupons).set({ endsAt: null }).where(eq(coupons.code, code));
+  await db.update(couponRedemptions).set({ usedAt: new Date() }).where(eq(couponRedemptions.code, code));
+  await assert.rejects(buy(applied), /조건/);
+  assert.equal((await db.select().from(orders).where(eq(orders.userId, me.id))).length, 0);
+  const order = await buy(standard);
+  assert.equal(order.amount, item.price);
+  assert.equal(order.roomId, null);
+  assert.equal(order.status, "pending");
+  await db.update(couponRedemptions).set({ usedAt: null }).where(eq(couponRedemptions.code, code));
+  const withGift = await buy(applied);
+  assert.match(withGift.orderName, /선물/);
+  assert.equal(withGift.amount, item.price);
+  assert.equal(withGift.status, "pending");
 });

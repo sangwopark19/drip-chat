@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { and, count, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sum } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db } from "@/db";
@@ -7,7 +8,7 @@ import { countsAsRealPayment, TEST_ORDER_PROVIDERS, WEB_ORDER_PROVIDERS, type Pa
 import { isTossReviewer, tossReviewConfig, TOSS_CHARGE_LIMIT, type Buyer } from "@/lib/toss-review";
 import { getActiveBillingCard } from "@/lib/billing-cards";
 import { realPaidOrder, refreshClubTier } from "@/lib/club";
-import { stepUpAmount } from "@/lib/charge-quote";
+import { stepUpAmount, type ChargeProduct } from "@/lib/charge-quote";
 import { CHARGE_PRODUCTS, MOCK_PAYMENTS_ENABLED, POINT_NAME } from "@/lib/config";
 import {
   approveFirstPay,
@@ -19,7 +20,7 @@ import {
 } from "@/lib/firstpay";
 import { notify } from "@/lib/notifications";
 import { findPassProduct, grantPass } from "@/lib/passes";
-import { claimChargeGift, chargeGiftAmount, pendingChargeGift } from "@/lib/coupon-gifts";
+import { claimChargeGift, chargeGiftAmount, pendingChargeGift, type ChargeGift } from "@/lib/coupon-gifts";
 import { grantPoints, kstDay, type Executor } from "@/lib/points";
 import { rewardFanOnPayment, rewardReferralOnPayment } from "@/lib/referrals";
 import { stepUpRateFor, type StepUpRate } from "@/lib/rewards-config";
@@ -134,8 +135,17 @@ export async function checkTossChargeLimit(userId: string, amount: number, tx: E
 /** 대화방 검증을 통과한 단건 주문. 같은 확인 요청은 주문 번호도 같다. */
 export type RoomOrder = { roomId: string; orderId: string; giftCode: string | null };
 
+/** 상점 확인창이 본 조건의 지문. 결제 금액·지급은 계속 서버 정의로만 결정한다. */
+export function storeChargeRevision(
+  userId: string, provider: PaymentProvider, product: ChargeProduct, gift: ChargeGift | null, rate: number, day: string,
+) {
+  const gateway = provider === "none" ? provider : orderProviderValue(provider);
+  return createHash("sha256").update(JSON.stringify(["store-charge:v1", userId, gateway, product,
+    gift, gift ? 0 : rate, day])).digest("base64url");
+}
+
 /** 서버가 선택한 결제사가 호출 경로와 일치해야 주문을 만든다. */
-export async function createOrder(buyer: Buyer, kind: OrderKind, productId: string, expected: Exclude<PaymentProvider, "none">, auto = false, room?: RoomOrder) {
+export async function createOrder(buyer: Buyer, kind: OrderKind, productId: string, expected: Exclude<PaymentProvider, "none">, auto = false, room?: RoomOrder, storeRevision?: string) {
   const provider = paymentProviderFor(buyer);
   if (provider !== expected || (auto && provider === "toss")) throw new PaymentError("현재 결제를 이용할 수 없어요");
   const userId = buyer.id;
@@ -144,7 +154,13 @@ export async function createOrder(buyer: Buyer, kind: OrderKind, productId: stri
   if (provider === "toss" && kind === "charge") await checkTossChargeLimit(userId, info.price);
   // 충전 2배 쿠폰을 등록한 계정은 상품 보너스 대신 선물이 붙으므로 주문 이름도 그렇게 적는다.
   const product = kind === "charge" ? findChargeProduct(productId) : undefined;
-  const gift = product ? await pendingChargeGift(userId) : null;
+  const rate = storeRevision !== undefined ? await expectedStepUp(userId, provider) : 0;
+  const now = new Date();
+  const gift = product ? await pendingChargeGift(userId, now) : null;
+  if (storeRevision !== undefined && (auto || room || !product ||
+    storeRevision !== storeChargeRevision(userId, provider, product, gift, rate, kstDay(now)))) {
+    throw new PaymentError("계정이나 충전 조건이 바뀌었어요. 금액과 혜택을 다시 확인해 주세요.");
+  }
   if (room && (auto || !product || (gift?.code ?? null) !== room.giftCode)) {
     throw new PaymentError("상품 조건이 바뀌었어요. 다시 확인해 주세요.");
   }
@@ -440,9 +456,9 @@ async function netCancel(order: Order, tid: string | undefined, reason: string) 
 }
 
 /** 모의 결제: 주문을 만들자마자 지급한다. */
-export async function payMock(buyer: Buyer, kind: OrderKind, productId: string, opts: { auto?: boolean; room?: RoomOrder } = {}): Promise<Order> {
+export async function payMock(buyer: Buyer, kind: OrderKind, productId: string, opts: { auto?: boolean; room?: RoomOrder; storeRevision?: string } = {}): Promise<Order> {
   if (paymentProvider() !== "mock") throw new PaymentError("모의 결제를 쓸 수 없는 환경이에요");
-  const order = await createOrder(buyer, kind, productId, "mock", opts.auto, opts.room);
+  const order = await createOrder(buyer, kind, productId, "mock", opts.auto, opts.room, opts.storeRevision);
   return (await fulfillOrder(order.id, { method: "모의 결제" })) ?? order;
 }
 

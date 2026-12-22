@@ -2,7 +2,8 @@ import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { analyticsScope } from "@/lib/analytics/audience";
-import { GUEST_LIMIT } from "@/lib/guest/scenes";
+import { AD_WORK, GUEST_LIMIT } from "@/lib/guest/scenes";
+import { authLanding, externalTrialVisit, registeredCreative } from "./ad-attribution";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { kstDay } from "@/lib/points";
 import type { SocialProvider } from "@/lib/social-auth-shared";
@@ -19,7 +20,7 @@ const dimensions = sql`case when grouping(source) = 0 then 'source' when groupin
   when grouping(day) = 0 then 'day' else 'total' end as dimension, coalesce(source, screen, day, '전체') as label`;
 type Group = { dimension: "total" | "source" | "screen" | "day"; label: string };
 
-/** UTM을 계정과 연결하는 유일한 근거는 같은 세션의 인증이다. 검색어·원문 경로·광고 클릭 ID를 반환하지 않는다. */
+/** 세션 인증 또는 서버의 체험 이관 기록으로만 방문과 계정을 연결한다. 검색어·원문 경로·광고 클릭 ID를 반환하지 않는다. */
 function visits(since: Date, until: Date) {
   return sql`
     ${analyticsScope({ readers: true })},
@@ -29,21 +30,29 @@ function visits(since: Date, until: Date) {
         case s.device when 'mobile' then '휴대폰' when 'tablet' then '태블릿' else 'PC' end
           || case when s.os in ('iOS','Android') then ' · ' || s.os else '' end
           || case when s.browser ~ '(인앱|웹뷰| 앱)$' then ' · 인앱' else '' end as screen,
+        ${authLanding} as auth_entry,
+        s.landing_path = ${"/character/" + AD_WORK} and s.utm_medium='paid_social' and (${registeredCreative()}) as ad_entry,
         s.utm_source <> '' and s.utm_medium <> '' as tagged,
         case when s.utm_source = '' and s.utm_medium = '' then '유입 정보 없음'
           when s.utm_source ~ '^[a-zA-Z][a-zA-Z0-9_-]{0,31}$' and s.utm_medium ~ '^[a-zA-Z][a-zA-Z0-9_-]{0,23}$'
           then concat_ws(' · ', s.utm_source, s.utm_medium,
             case when s.utm_campaign ~ '^[a-zA-Z][a-zA-Z0-9_-]{0,47}$' then s.utm_campaign end,
-            case when s.utm_content ~ '^[a-zA-Z][a-zA-Z0-9_-]{0,39}$' then s.utm_content end)
+            case when s.utm_content ~ '^[a-zA-Z][a-zA-Z0-9_-]{0,39}$' then s.utm_content end,
+            -- 매체에서 미리 정한 세트·지면 코드만 표시한다. 임의 검색어나 클릭 ID는 제외한다.
+            case when s.utm_source='instagram' and s.utm_medium='paid_social'
+              and s.utm_campaign='areun_ig_dec26' and s.utm_content in ('chae_reel_a','chae_reel_b')
+              and s.utm_term in ('traffic','reach','traffic_reels','traffic_feed','traffic_other','reach_reels','reach_feed','reach_other')
+              then s.utm_term end)
           else '미분류 유입' end as source
       from report_sessions s
       where s.started_at >= ${time(since)} - interval '24 hours' and s.started_at < ${time(until)}
-        and s.consent and s.visitor_id is not null
+        and s.consent and s.visitor_id is not null and ${externalTrialVisit}
     )`;
 }
 
 export type Entry = Group & {
   browsers: number; interaction: number; input: number; send: number; suggested: number; failed: number;
+  suggestions: number; inputMs: number | null;
   reply: number; five: number; early: number; prompt: number;
   signup: number; google: number; kakao: number; apple: number; consent: number; completed: number;
   switched: number; resumed: number; login: number; automatic: number; challenge: number; recovered: number;
@@ -65,7 +74,9 @@ function browserRows(since: Date, until: Date) {
     )
     select ${dimensions}, count(distinct v.visitor_id)::int as browsers,
       ${count(sql`name = 'reader_interaction' and path = v.landing_path`)} as interaction,
-      ${event("guest_input_visible")} as input, ${event("guest_first_send")} as send,
+      ${event("guest_input_visible")} as input, ${event("guest_choices_visible")} as suggestions,
+      round(percentile_cont(0.5) within group (order by ms) filter(where name='guest_input_visible'))::int as "inputMs",
+      ${event("guest_first_send")} as send,
       ${count(sql`name = 'guest_first_send' and suggestion = 'true'`)} as suggested,
       ${event("guest_submit_error")} as failed,
       ${count(sql`name = 'guest_reply_visible' and turn = '1'`)} as reply,
@@ -109,18 +120,27 @@ export type Cohort = Group & {
 function cohortRows(since: Date, until: Date) {
   const end = time(until);
   return rows<Cohort>(sql`
-    with ${visits(since, until)}, members as (
+    with ${visits(since, until)}, linked_visits as (
+      select id, user_id from visits where user_id is not null
+      union
+      -- 인앱에서 시작해 외부 브라우저에서 가입하면 원래 방문의 user_id가 비어 있을 수 있다.
+      select v.id, t.user_id from visits v join ad_guest_trials t on t.session_id = v.id
+      where v.ad_entry and t.user_id is not null and t.imported_through < ${end}
+        and (v.user_id is null or v.user_id=t.user_id)
+    ), members as (
       select distinct on (u.id) u.id, u.created_at as joined, v.id as visit, v.started_at as landed,
         to_char(u.created_at at time zone 'Asia/Seoul','YYYY-MM-DD') as day,
         (u.created_at at time zone 'Asia/Seoul')::date as joined_day,
         coalesce(v.screen, '연결 없음') as screen,
         coalesce(v.source, case when u.signup_ref ~ '^w-[a-f0-9]{10}-(own|cross|home|card|link)$'
           then '공유 코드 · ' || u.signup_ref when u.signup_ref <> '' then '출처 코드만 있음' else '연결 없음' end) as source
-      from "user" u left join visits v on v.user_id = u.id
+      from "user" u left join (
+        select l.user_id as linked_user, v.* from linked_visits l join visits v on v.id=l.id
+      ) v on v.linked_user = u.id
         and v.started_at <= u.created_at and v.started_at > u.created_at - interval '24 hours'
       where u.created_at >= ${time(since)} and u.created_at < ${end} and u.role = 'user'
         and not exists(select 1 from internal_users i where i.id = u.id)
-      order by u.id, v.tagged desc, v.started_at desc, v.id desc
+      order by u.id, v.tagged desc, v.auth_entry, v.started_at desc, v.id desc
     ), rooms as (
       select u.id, r.id as room_id, r.guest_turns, r.created_at,
         min(m.created_at) filter(where m.role = 'user') as sent,
@@ -255,6 +275,10 @@ function cohortRows(since: Date, until: Date) {
 }
 
 export type RoomActions = {
+  later: number; price: number; method: number; couponUnclear: number; freeOnly: number; pause: number;
+  roomCouponVisible: number; roomVerify: number; roomAttempt: number; roomCouponError: number;
+  storeCouponVisible: number; storeVerify: number; storeAttempt: number; storeCouponError: number;
+  storeRegistered: number; storeProduct: number; storeConsent: number;
   low: number; empty: number; registered: number; afterOffer: number; ordersAfterOffer: number; testOffer: number; insufficient: number; offer: number; product: number; minimum: number; consent: number;
   attended: number; afterAttendance: number; success: number; cancel: number; failure: number;
   firstText: number | null; finished: number | null; displayed: number;
@@ -267,6 +291,7 @@ async function roomActions(since: Date, until: Date) {
   const end = time(until);
   const accounts = (condition: SQL) => sql`count(distinct uid) filter(where ${condition})::int`;
   const event = (name: string) => accounts(sql`name = ${name}`);
+  const reason = (key: string) => accounts(sql`name='room_defer_reason' and reason=${key}`);
   const [actions] = await rows<RoomActions>(sql`
     with ${analyticsScope({ readers: true })}, readers as (
       select r.id as rid, r.user_id as uid, r.created_at, r.guest_turns, u.created_at as joined
@@ -279,14 +304,30 @@ async function roomActions(since: Date, until: Date) {
       from readers r where guest_turns > 0 and r.created_at >= ${start} and r.created_at < ${end}
     ), events as (
       select r.uid, r.rid, case when e.props->>'test'='true' then 'test_' || e.name else e.name end as name,
-        e.created_at, e.props->>'empty' as empty_balance, e.props->>'amount' as amount, e.props->>'outcome' as outcome,
+        e.created_at, e.props->>'reason' as reason, e.props->>'empty' as empty_balance, e.props->>'amount' as amount, e.props->>'outcome' as outcome,
         case when e.props->>'ms' ~ '^[0-9]{1,6}$' then (e.props->>'ms')::int end as ms
       from analytics_events e join report_sessions s on s.id = e.session_id and s.consent and s.visitor_id is not null
       join readers r on r.uid = s.user_id and e.path = '/chat/' || r.rid::text
       where e.created_at >= ${start} and e.created_at < ${end} and e.type = 'event'
         and (e.name like 'room_%' or e.name in ('reader_first_text','reader_answer_visible'))
+      union all
+      select s.user_id, null::uuid, e.name, e.created_at, null, null, null, null, null::int
+      from analytics_events e join report_sessions s on s.id=e.session_id
+      where e.created_at >= ${start} and e.created_at < ${end} and e.path='/store'
+        and s.consent and s.visitor_id is not null and s.user_id is not null
+        and e.type='event' and e.props->>'test' is distinct from 'true'
+        and e.name in ('store_coupon_visible','store_coupon_verify','store_coupon_attempt','store_coupon_error',
+                       'store_coupon_registered','store_product_select','store_checkout_consent')
     )
     select ${accounts(sql`name='room_low' and empty_balance='true'`)} as empty,
+      ${event("room_offer_later")} as later, ${reason("price")} as price, ${reason("method")} as method,
+      ${reason("coupon")} as "couponUnclear", ${reason("free")} as "freeOnly", ${reason("break")} as pause,
+      ${event("room_coupon_visible")} as "roomCouponVisible", ${event("room_coupon_verify")} as "roomVerify",
+      ${event("room_coupon_attempt")} as "roomAttempt", ${event("room_coupon_error")} as "roomCouponError",
+      ${event("store_coupon_visible")} as "storeCouponVisible", ${event("store_coupon_verify")} as "storeVerify",
+      ${event("store_coupon_attempt")} as "storeAttempt", ${event("store_coupon_error")} as "storeCouponError",
+      ${event("store_coupon_registered")} as "storeRegistered", ${event("store_product_select")} as "storeProduct",
+      ${event("store_checkout_consent")} as "storeConsent",
       ${event("room_coupon_registered")} as registered, ${event("test_room_offer_visible")} as "testOffer",
       ${accounts(sql`name='room_offer_visible' and exists(select 1 from events choice where choice.uid=events.uid
         and choice.rid=events.rid and choice.name='room_product_select' and choice.created_at >= events.created_at)`)} as "afterOffer",

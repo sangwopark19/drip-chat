@@ -82,10 +82,26 @@ test("공유·광고 방문, 가입과 체험 이관, 정상 새 답변, 실제 
   const event = (sessionId: string, name: string, hour: number, path = "/", props = {}) =>
     db.insert(analyticsEvents).values({ sessionId, name, path, props, createdAt: at(hour), type: "event", id: "e" + ++count });
   await event("switch","reader_interaction",22.2);
+  await event("switch","guest_input_visible",22.25,"/",{ ms: 872 });
+  await event("switch","guest_choices_visible",22.26);
   await event("switch","guest_first_send",22.4, "/", { suggested: true });
   await event("switch","guest_reply_visible",22.5, "/", { turn: 1, ms: 800 });
   await event("switch","guest_join_error",23.01,"/chat/guest",{ reason: "code" });
   await event("switch","guest_join_code",23.05);
+  await event("switch","room_offer_later",23.6,"/chat/" + target);
+  await event("switch","room_defer_reason",23.61,"/chat/" + target,{reason:"method"});
+  await event("switch","room_defer_reason",23.62,"/chat/" + target,{reason:"method"});
+  await event("switch","room_defer_reason",23.63,"/chat/" + target,{reason:"price",test:true});
+  await event("share","room_defer_reason",44.2,"/chat/" + target,{reason:"free"});
+  await event("switch","room_coupon_visible",23.25,"/chat/" + target, { state: "verify" });
+  await event("switch","room_coupon_verify",23.26,"/chat/" + target);
+  await event("switch","room_coupon_error",23.28,"/chat/" + target, {test:true});
+  await event("switch","store_coupon_visible",24,"/store",{state:"eligible"});
+  await event("switch","store_coupon_attempt",24.1,"/store");
+  await event("switch","store_coupon_registered",24.11,"/store");
+  await event("switch","store_product_select",24.2,"/store");
+  await event("share","store_product_select",44.1,"/store",{test:true});
+  await event("share","store_product_select",44.12,"/other");
   await event("switch","room_offer_visible",23.3,"/chat/" + target);
   await event("switch","room_offer_visible",23.5,"/chat/" + target);
   await event("share","room_offer_visible",44.1,"/chat/" + copy, { test: true });
@@ -144,7 +160,11 @@ test("공유·광고 방문, 가입과 체험 이관, 정상 새 답변, 실제 
   assert.equal(data.cohorts.some(e => e.label.endsWith("version_a") || e.label.endsWith("later_ad")), false);
   assert.equal(data.cohorts.find(e => e.label.startsWith("maker_"))?.members, 1);
   assert.equal(data.cohorts.find(e => e.label.includes("인앱"))?.transferReply, 1);
+  assert.deepEqual([v.input, v.suggestions, v.inputMs], [1,1,872]);
   const a = data.actions;
+  assert.deepEqual([a.later,a.method,a.price,a.freeOnly],[1,1,0,0]);
+  assert.deepEqual([a.roomCouponVisible,a.roomVerify,a.roomCouponError,a.storeCouponVisible,
+    a.storeAttempt,a.storeRegistered,a.storeProduct,a.storeConsent],[1,1,0,1,1,1,1,0]);
   assert.deepEqual([a.low,a.product,a.minimum,a.offer,a.success,a.transferred,a.returnedMembers,a.existingReply], [0,1,1,1,1,3,1,1]);
   assert.deepEqual([a.testOffer,a.afterOffer,a.ordersAfterOffer,c.offered,c.selected,c.accepted], [1,1,1,1,1,0]);
   const s = data.sales;

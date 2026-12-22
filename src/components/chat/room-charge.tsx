@@ -6,13 +6,14 @@ import { useRouter } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { paidPointValidity } from "@/components/legal/policies/paid-validity";
-import { formatDateTime } from "@/components/store/format";
+import { ChargeOffer, registerOffer } from "@/components/store/charge-offer";
+import { couponPreview } from "@/components/store/charge-preview";
 import { PurchaseButton } from "@/components/store/purchase-dialog";
 import { checkInRoom, getRoomOffer, refreshRoomBalance, registerRoomGift } from "@/lib/actions/room-wallet";
 import { trackEvent } from "@/lib/analytics/track";
-import { chargeQuote, repliesLeft, type ChargeProduct, type GiftTerms } from "@/lib/charge-quote";
+import { chargeQuote, repliesLeft, type ChargeProduct } from "@/lib/charge-quote";
 import type { RoomBalance, RoomOffer } from "@/lib/chat/room-wallet";
-import { EVENT_BONUS_DAYS, FREE_DAILY_LIMIT, POINT_NAME } from "@/lib/config";
+import { CHECKIN_REWARD, EVENT_BONUS_DAYS, FREE_DAILY_LIMIT, POINT_NAME } from "@/lib/config";
 import type { CostBreakdown } from "./chat-input";
 import type { ChatModelInfo } from "./types";
 
@@ -68,12 +69,6 @@ export function useRoomBalance(
   return { wallet, reload };
 }
 
-function giftConditions(gift: GiftTerms) {
-  const date = gift.endsAt ? `${formatDateTime(new Date(gift.endsAt.getTime() - 1))}까지(한국 시간) · ` : "";
-  const cap = gift.maxBonus != null ? `최대 ${points(gift.maxBonus)} · ` : "";
-  return `${date}계정당 한 번 · ${cap}선물 ${gift.bonusDays}일 · 상품 보너스와 스텝업 대신 적용`;
-}
-
 type Props = {
   roomId: string;
   own: boolean;
@@ -86,7 +81,7 @@ type Props = {
   onModel: (modelId: string) => void;
   onLeave: (slot: string) => Promise<boolean>;
   onRefresh: () => Promise<boolean>;
-  onDismiss: () => void;
+  onDismiss: (reason: "later" | "attendance") => void;
   notice: ReactNode;
 };
 
@@ -98,6 +93,7 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
   const [error, setError] = useState(false);
   const [updating, start] = useTransition();
   const [later, setLater] = useState(false);
+  const [feedback, setFeedback] = useState<"off" | "optional" | "done">("off");
   const [expanded, setExpanded] = useState(false);
   const firstProduct = useRef<HTMLDivElement>(null);
   const seen = useRef(false);
@@ -126,7 +122,7 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
   useEffect(() => {
     if (!offer) return;
     const reload = () => { if (document.visibilityState === "visible") start(() => update()); };
-    const deadline = Math.min(wallet.refreshAt, (offer.gift ?? offer.eligible)?.endsAt?.getTime() ?? Infinity);
+    const deadline = Math.min(wallet.refreshAt, (offer.gift ?? offer.eligible ?? offer.verifyGift)?.endsAt?.getTime() ?? Infinity);
     const timer = setTimeout(reload, Math.max(1000, deadline - Date.now() + 100));
     document.addEventListener("visibilitychange", reload);
     return () => {
@@ -157,11 +153,8 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
   }, [available, later, offer?.test]);
 
   const register = () => start(async () => {
-    const result = await registerRoomGift(roomId).catch(() => null);
-    if (result?.ok) {
-      toast.success("쿠폰을 등록했어요. 적용된 금액을 확인해 주세요.");
-      trackEvent("room_coupon_registered", { test: !!offer?.test });
-    } else toast.error(result?.error ?? "쿠폰을 확인하지 못했어요.");
+    if (!offer?.eligible) return;
+    await registerOffer("room", offer.test, () => registerRoomGift(roomId));
     await update(true);
   });
 
@@ -170,7 +163,7 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
     if (result?.ok) {
       toast.success(`출석으로 ${points(result.data.reward)}을 받았어요. ${EVENT_BONUS_DAYS}일 안에 써 주세요.`);
       trackEvent("room_attendance");
-      onDismiss();
+      onDismiss("attendance");
     } else toast.error(result?.error ?? "출석을 확인하지 못했어요.");
     await update(true);
   });
@@ -185,20 +178,14 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
     "장면 이미지",
   ].filter(Boolean).join(", ");
   const counts = (added: number) => `기본 약 ${number(repliesLeft(wallet.spendable + added, cost.total) ?? 0)}회`;
-  const coupon = (product: ChargeProduct) => {
+  const coupon = (product: ChargeProduct, inDialog = false) => {
     if (!offer) return null;
-    const gift = offer.gift ?? offer.eligible;
+    const gift = offer.gift ?? offer.eligible ?? offer.verifyGift;
     if (!gift) return null;
-    const amount = chargeQuote(product, gift, offer.rate);
-    return (
-      <details className="break-keep text-xs leading-relaxed text-muted-foreground">
-        <summary className="cursor-pointer py-1.5 text-[13px] font-medium text-primary">
-          {offer.gift ? `충전 쿠폰 적용 · 선물 ${points(amount.present)} 포함` : `쿠폰 등록 후 충전하면 ${counts(amount.total)}`}
-        </summary>
-        <p>{gift.title} · {giftConditions(gift)}. {offer.verificationRequired && "이메일 인증 후 등록할 수 있어요. "}다음 충전 한 건에 적용돼요.</p>
-        {offer.eligible && <button type="button" className={actionClass} disabled={updating} onClick={register}>쿠폰 등록하기</button>}
-      </details>
-    );
+    const state = offer.gift ? "registered" : offer.needsVerify ? "verify" : "eligible";
+    const preview = couponPreview(gift, state, product, wallet.spendable, cost.total);
+    return preview && <ChargeOffer preview={preview} surface="room" test={offer.test}
+      inDialog={inDialog} disabled={updating} onRegister={register} />;
   };
 
   const productButton = (product: ChargeProduct, primary: boolean) => {
@@ -214,12 +201,12 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
       "결제 후 7일 안에 사용하지 않은 충전분만 청약철회할 수 있어요.",
     ];
     return (
-      <PurchaseButton key={product.id} provider={offer.provider} emphasis={primary} className="w-full px-2 text-[13px]"
+      <PurchaseButton key={product.id} provider={offer.provider} emphasis={primary} className="h-auto w-full whitespace-normal break-keep px-2 py-2 text-[13px]"
         item={{ kind: "charge", productId: product.id, price: product.price, title: `${points(total)} 단건 충전`, details }}
         room={{
           request: { roomId, modelId: model.id, fixed: cost.total, spendable: wallet.spendable, revision: offer.revision },
           notice: <div className="grid min-w-0 gap-2">
-            {coupon(product)}
+            {coupon(product, true)}
             {notice}
             <p className="break-keep text-xs leading-relaxed text-muted-foreground">
               {offer.provider === "mock"
@@ -234,37 +221,69 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
     );
   };
 
+  function postpone() {
+    if (available && offer && window.__dripAnalytics?.visit?.()) {
+      trackEvent("room_offer_later", { test: offer.test });
+      if (feedback !== "done") setFeedback("optional");
+    }
+    onDismiss("later");
+    setLater(true);
+  }
+
   if (later && !insufficient) return (
-    <div className="text-center text-xs">
+    <div className="text-center text-xs" data-track-mask>
       <button type="button" className={actionClass} onClick={() => setLater(false)}>잔액과 이어갈 방법 보기</button>
+      {feedback === "optional" && available && offer && (
+        <details className="mx-auto max-w-sm">
+          <summary className="cursor-pointer py-2 text-muted-foreground">충전을 미룬 이유 알려주기 (선택)</summary>
+          <p className="text-muted-foreground">선택한 항목만 방문 분석에 보내요.</p>
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
+            {Object.entries({
+              price: "가격이 부담돼요", method: "원하는 결제 수단이 없어요", coupon: "혜택이 헷갈려요",
+              free: "무료로만 이용하고 싶어요", break: "지금은 쉬고 싶어요",
+            }).map(([reason, label]) => (
+              <button type="button" key={reason} className="min-h-10 rounded-xl border px-3 hover:bg-accent"
+                onClick={() => {
+                  if (window.__dripAnalytics?.visit?.()) trackEvent("room_defer_reason", { reason, test: offer.test });
+                  setFeedback("done");
+                }}>{label}</button>
+            ))}
+          </div>
+        </details>
+      )}
+      {feedback === "done" && <p role="status" className="text-muted-foreground">의견을 남겨 주셔서 고마워요.</p>}
     </div>
   );
 
   return (
     <section aria-label="이 방에서 이어가기" className="mx-auto flex w-full max-w-md flex-col gap-1.5 rounded-2xl border bg-card p-3.5 text-[13px] leading-relaxed sm:p-4">
       <div role="status" className="break-keep">
-        <p className="font-semibold">{left === 0 ? "기본 답변 한 번에 필요한 잔액이 부족해요" : left === null ? "잔액을 확인해 주세요" : `기본 답변 약 ${left}회 남았어요`}</p>
+        <p className="font-semibold">{left === 0 ? "다음 답변을 받으려면 잔액이 더 필요해요" : left === null ? "잔액을 확인해 주세요" : `기본 답변 약 ${left}회 남았어요`}</p>
         <p className="text-muted-foreground">{bonusOnly ? "보너스만 사용 가능" : "이 방에서 사용 가능"} {points(wallet.spendable)} · {model.name} 1회 {points(cost.total)}</p>
         {insufficient && <p className="text-sm text-destructive">{insufficient}</p>}
         {bonusOnly && <p className="text-xs text-muted-foreground">이 작품은 충전한 크라운을 사용할 수 없어요. 출석 등으로 받은 보너스를 이용해 주세요.</p>}
       </div>
       {available && offer && (
-        <div>
-          <div className="flex flex-wrap items-center justify-between gap-x-2">
-            {coupon(offer.products[0])}
-            <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="ml-auto inline-flex min-h-9 items-center gap-1 text-xs font-medium">
-              {expanded ? "다른 금액 접기" : "다른 금액 보기"}<ChevronDown className="size-3.5" />
-            </button>
-          </div>
+        <div className="grid min-w-0 gap-1.5">
+          {coupon(offer.products[0])}
           <div ref={firstProduct}>{productButton(offer.products[0], true)}</div>
-          {expanded && <div className="mt-1.5 grid gap-1.5">{offer.products.slice(1).map(p => productButton(p, false))}</div>}
-          <p className="mt-1.5 break-keep text-xs text-muted-foreground">지금 잔액을 포함한 예상 횟수예요. {extras} 등은 별도예요.</p>
+          <p className="break-keep text-xs text-muted-foreground">
+            단건 충전 · 결제 전 확인창이 열려요. 충전 후 이 방에서 이어갈 수 있어요.
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-x-2">
+            <p className="flex-1 basis-40 break-keep text-xs text-muted-foreground">잔액 포함 예상 횟수예요. {extras} 등은 별도예요.</p>
+            {offer.products.length > 1 && <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+              className="ml-auto inline-flex min-h-10 items-center gap-1 text-xs font-medium">
+              {expanded ? "다른 금액 접기" : "다른 금액 보기"}<ChevronDown className="size-3.5" />
+            </button>}
+          </div>
+          {expanded && offer.products.slice(1).map(p => productButton(p, false))}
         </div>
       )}
       {offer?.reviewStore && <Link href="/store" className={actionClass}>상점에서 토스 테스트 결제하기</Link>}
       {offer && canPay && !offer.reviewStore && !available && <p className="text-xs text-muted-foreground">지금은 충전할 수 없어요.</p>}
       {error && <button className={actionClass} onClick={refresh}>혜택 다시 확인하기</button>}
-      {offer?.needsVerify && <Link href="/settings/account" target="_blank" rel="noreferrer" className={actionClass}>이메일 인증 후 보상 받기</Link>}
+      {offer?.needsVerify && !(available && offer.verifyGift) && <Link href="/settings/account" target="_blank" rel="noreferrer" className={actionClass}>이메일 인증 후 출석·쿠폰 이용하기 (새 탭)</Link>}
       <div className="flex flex-wrap items-center gap-x-3 text-xs">
         {cheaper && (
           <button type="button" className={actionClass} onClick={() => onModel(cheaper.id)}>
@@ -273,8 +292,8 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
         )}
         {offer && !offer.needsVerify && (offer.checked
           ? <span className="text-muted-foreground">오늘 출석 완료</span>
-          : <button type="button" className={actionClass} disabled={updating} onClick={checkIn}>출석하기</button>)}
-        <button type="button" className="ml-auto min-h-10 font-medium text-muted-foreground" onClick={() => { onDismiss(); setLater(true); }}>나중에</button>
+          : <button type="button" className={actionClass} disabled={updating} onClick={checkIn}>출석하기 · 기본 +{points(CHECKIN_REWARD)}</button>)}
+        <button type="button" className="ml-auto min-h-10 font-medium text-muted-foreground" onClick={postpone}>나중에</button>
       </div>
     </section>
   );
