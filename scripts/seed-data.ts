@@ -33,7 +33,9 @@ export { CATEGORY_RENAMES } from "../src/lib/category-renames";
  * 끝내고 Carbon으로 이어 Argon은 끄고 Carbon 240·Hydrogen 150을 켠다. Hydrogen은 끌 수 없는 추론이 있어 최대 출력(maxOutputTokens)을
  * Venice 값으로 넣는다(스키마 기본값 4096이면 추론 여유분까지 연 출력 상한이 잘린다).
  * GPT-6.1 Terra는 Venice 단가가 GPT-6 Sol의 절반이라 35드립이다(2026-11-02 실측, 근거는 운영 SQL 머리말).
- * 시드는 이미 있는 행을 덮어쓰지 않으므로, 운영 DB에는 scripts/ops/2026-11-02-major-models.sql로 같은 값을 넣는다.
+ * 2026-12-22: 판매가를 낮추고(Flash 50 · Sonnet 100 · Carbon 200 · Opus 200) Hydrogen 자리에 Gemini Helium 70을 켠다. GPT-6 Sol은 더 싼
+ * GPT-6.1 Terra와 자리가 겹쳐 끈다. Helium도 끌 수 없는 추론이 있어 최대 출력을 Venice 값으로 넣는다.
+ * 시드는 이미 있는 행을 덮어쓰지 않으므로, 운영 DB에는 scripts/ops의 SQL(최신: 2026-12-22-model-lineup-pricing.sql)로 같은 값을 넣는다.
  * enabled: false는 목록에는 넣되 사용자에게 보이지 않게 만든다(관리자 화면에서 켤 수 있다).
  */
 type SeedModel = {
@@ -53,31 +55,39 @@ type SeedModel = {
 };
 
 export const MODELS: SeedModel[] = [
-  { id: "gemini-3-8-flash", name: "Gemini 3.8 Flash", tier: "standard", cost: 60, isDefault: true, description: "풍부한 묘사와 빠른 응답" },
+  { id: "gemini-3-8-flash", name: "Gemini 3.8 Flash", tier: "standard", cost: 50, isDefault: true, description: "풍부한 묘사와 빠른 응답" },
   { id: "openai-gpt-6-luna", name: "GPT-6 Luna", tier: "standard", cost: 10, description: "가성비 좋은 범용 모델" },
   { id: "openai-gpt-61-terra", name: "GPT-6.1 Terra", tier: "standard", cost: 35, description: "가볍고 자연스러운 문장" },
-  { id: "openai-gpt-6-sol", name: "GPT-6 Sol", tier: "premium", cost: 70, description: "정교한 지시 이행" },
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tier: "premium", cost: 120, description: "섬세한 감정선과 문장력" },
+  {
+    id: "gemini-helium",
+    name: "Gemini Helium",
+    tier: "premium",
+    cost: 70,
+    badge: "new",
+    maxOutputTokens: 65536,
+    description: "묘사와 전개가 풍부한 새 Gemini",
+  },
+  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tier: "premium", cost: 100, description: "섬세한 감정선과 문장력" },
+  {
+    id: "gemini-4-carbon",
+    name: "Gemini 4 Carbon",
+    tier: "premium",
+    cost: 200,
+    maxOutputTokens: 65536,
+    description: "긴 맥락을 놓치지 않는 최신 Gemini",
+  },
+  { id: "claude-opus-5-5", name: "Claude Opus 5.5", tier: "premium", cost: 200, description: "최상급 몰입감" },
+  // ── 사용자 목록에서 끈 모델 (2026-11-02, Argon은 2026-12-07, Sol·Hydrogen은 2026-12-22) ──
+  { id: "openai-gpt-6-sol", name: "GPT-6 Sol", tier: "premium", cost: 70, enabled: false, description: "정교한 지시 이행" },
   {
     id: "gemini-4-hydrogen",
     name: "Gemini 4 Hydrogen",
     tier: "premium",
     cost: 150,
-    badge: "new",
+    enabled: false,
     maxOutputTokens: 65536,
     description: "응답이 빠른 Gemini 4",
   },
-  {
-    id: "gemini-4-carbon",
-    name: "Gemini 4 Carbon",
-    tier: "premium",
-    cost: 240,
-    badge: "new",
-    maxOutputTokens: 65536,
-    description: "긴 맥락을 놓치지 않는 최신 Gemini",
-  },
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", tier: "premium", cost: 240, description: "최상급 몰입감" },
-  // ── 사용자 목록에서 끈 모델 (2026-11-02, Argon은 2026-12-07) ──
   { id: "gemini-4-argon", name: "Gemini 4 Argon", tier: "premium", cost: 240, enabled: false, description: "Gemini 4 Carbon으로 이어진 모델" },
   { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", tier: "free", cost: 0, enabled: false, description: "짧고 담백한 답변의 무료 모델" },
   { id: "z-ai-glm-5-3-flash", name: "GLM 5.3 Flash", tier: "free", cost: 0, enabled: false, description: "빠르고 묘사가 풍부한 무료 모델" },
