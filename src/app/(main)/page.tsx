@@ -2,7 +2,6 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { connection } from "next/server";
-import { ShieldCheck } from "lucide-react";
 import { DevNoteStrip } from "@/components/dev-notes/dev-notes";
 import { Campaigns } from "@/components/discover/banner-carousel";
 import { HomeLinks } from "@/components/layout/bottom-nav";
@@ -22,7 +21,7 @@ import { PAIRING_COOKIE, resolvePairingFilter, shouldAskPairing } from "@/lib/pa
 import { getAdHome } from "@/lib/queries/ad-home";
 import { homeLineup, readHomeLineups } from "@/lib/queries/home-lineup";
 import { getBanners, getHomeSections, homePersonal, type HomeSection } from "@/lib/queries/home";
-import { canSeeAdult, getCurrentUser } from "@/lib/session";
+import { getCurrentUser } from "@/lib/session";
 import { discoverSettings } from "@/lib/settings";
 import { discoverTabs, pinnedTagOf } from "@/lib/discover";
 import { listCharacters } from "@/lib/queries/characters";
@@ -84,10 +83,11 @@ async function HomeContent({ searchParams }: HomeQuery) {
   const tabs = discoverTabs(pinnedTagOf(settings.pinnedTag), { adult: settings.adultContentVisible });
   const controls = (
     <div className="flex shrink-0 items-center">
-      {settings.adultContentVisible && !canSeeAdult(viewer) && (
-        <Link href="/settings/safety" aria-label="세이프티 적용 중" title="세이프티 적용 중"
-          className="flex size-11 items-center justify-center rounded-full text-emerald-700 hover:bg-muted dark:text-emerald-400">
-          <ShieldCheck className="size-[18px]" />
+      {settings.adultContentVisible && (
+        <Link href="/adult" prefetch={false} aria-label="19세 이상 성인작" title="성인작"
+          className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-1.5 text-sm font-semibold hover:bg-muted">
+          <span className="grid size-6 place-items-center rounded-full border-2 border-red-600 bg-white text-xs font-black text-black">19</span>
+          <span className="hidden min-[370px]:inline">성인작</span>
         </Link>
       )}
       <PairingSwitch value={pairing} tabs={tabs} />

@@ -142,3 +142,21 @@ test("공식 두 편과 온리 한 편도 설정한 필터·순서로 남고 일
   ]);
   assert.deepEqual((await home.getHomeSections(reader, "bl")).map(s => s.title), ["온리 모음"]);
 });
+
+test("성인작 잠금 화면은 상세 접근과 공개 목록의 인증 기준을 바꾸지 않는다", async () => {
+  const work = (await queries.getCharacter(workIds.get("성인")!))!;
+  const enabled = { ...reader!, adultContentVisible: true, showAdult: true, adultVerified: true };
+  for (const [who, reason] of [
+    [null, "adult_login"], [{ ...enabled, adultVerified: false }, "adult_verify"],
+    [{ ...enabled, showAdult: false }, "adult_toggle"], [{ ...enabled, adultContentVisible: false }, "adult_closed"],
+    [enabled, "ok"],
+  ] as const) {
+    assert.equal(queries.characterAccess(work, who), reason);
+    assert.equal(queries.canViewCharacter(work, who), reason === "ok");
+    const rows = await queries.listCharacters({ viewer: who, ids: [work.id] });
+    assert.equal(rows.length, reason === "ok" ? 1 : 0);
+  }
+  assert.equal(queries.characterAccess(work, null, false), "adult_closed");
+  assert.equal(queries.characterAccess({ ...work, visibility: "private" }, null), "private");
+  assert.equal(queries.characterAccess({ ...work, reviewStatus: "pending" }, null), "reviewing");
+});

@@ -18,6 +18,7 @@ export async function startPhoneVerification(input: z.input<typeof startSchema>)
   if (!current) return fail("로그인이 필요합니다");
   const parsed = startSchema.safeParse(input);
   if (!parsed.success) return fail("잘못된 요청입니다");
+  if (parsed.data.purpose === "adult" && !current.adultContentVisible) return fail("지금은 성인 인증을 할 수 없어요");
   if (!(await rateLimit(`identity-start:${current.id}`, 5, 3600))) return fail("본인확인 요청이 너무 잦아요. 잠시 후 다시 시도해 주세요");
   const started = await startIdentityVerification(current, parsed.data.purpose, parsed.data.returnTo);
   return started.ok ? ok(started.form) : fail(started.error);
