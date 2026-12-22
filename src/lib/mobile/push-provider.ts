@@ -2,7 +2,7 @@ import "server-only";
 import { createCipheriv, createDecipheriv, randomBytes, sign } from "node:crypto";
 import { connect } from "node:http2";
 import { z } from "zod";
-import { fcmCredentials, onVercelProduction } from "./fcm-identity";
+import { fcmCredentials, onVercelProduction } from "./google-identity";
 
 export type PushPlatform = "ios" | "android";
 export type Delivery = { deliveryId: string; kind: "reply" | "ad"; optOutProof?: string };
