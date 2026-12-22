@@ -18,7 +18,7 @@ const PHASES: { key: Phase; title: string; unit: string }[] = [
 const METHODS: Record<string, string> = {
   kakaopay: "카카오페이", naverpay: "네이버페이", tosspay: "토스페이", payco: "페이코", card: "신용·체크카드",
 };
-const COUPONS = [["use", "쿠폰 사용"], ["keep", "다음에 쓰기"], ["none", "쓸 쿠폰 없음"]] as const;
+const COUPONS = [["use", "쿠폰 사용"], ["keep", "아껴두기"], ["none", "쓸 쿠폰 없음"]] as const;
 
 const shortDay = (day: string) => `${Number(day.slice(5, 7))}.${Number(day.slice(8, 10))}`;
 const span = (week: Week) => `${shortDay(week.start)}~${shortDay(week.end)}`;
