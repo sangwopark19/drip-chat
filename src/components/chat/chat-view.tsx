@@ -44,10 +44,10 @@ import { chatSpeakers, speakerTranscript } from "@/lib/cast-format";
 import { inputWithCommand } from "@/lib/chat-commands";
 import { fillPlaceholders, parseAssistantText } from "@/lib/chat-format";
 import { bodyImageOptions, NO_BODY_IMAGES } from "@/lib/chat-markdown";
-import type { GenerationEnd, GenerationInfo, ReplyReceipt, StopResult } from "@/lib/chat/generation-types";
+import type { ChatStreamData, GenerationEnd, GenerationInfo, ReplyReceipt, StopResult } from "@/lib/chat/generation-types";
 import type { RoomSync } from "@/lib/chat/room-event-types";
 import { autoImageCost, messageCost } from "@/lib/chat/pricing";
-import { BUBBLE_COLORS, POINT_NAME, TRUNCATED_REFUND_CHARS } from "@/lib/config";
+import { BUBBLE_COLORS, CHECKIN_REWARD, EVENT_BONUS_DAYS, POINT_NAME, TRUNCATED_REFUND_CHARS } from "@/lib/config";
 import { chatOutputSettings } from "@/lib/model-output";
 import { currentStatusWindow, keepStatusWindow } from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
@@ -61,7 +61,7 @@ import { MessageItem, type MessageActions, type RegenerateMode } from "./message
 import { ReplyPicker } from "./reply-picker";
 import { OpeningReply } from "./reply-segments";
 import { SceneInvite } from "@/components/character/scene-invite";
-import { replyCountLabel, repliesLeft } from "@/lib/charge-quote";
+import { freeRepliesFor, replyCountLabel, repliesLeft } from "@/lib/charge-quote";
 import { saveCheckoutReading, takeCheckoutReading } from "./checkout-reading";
 import { RoomCharge, useRoomBalance } from "./room-charge";
 import { RoomInfo, useRoomInfoPanel } from "./room-info";
@@ -76,7 +76,7 @@ import { textOf, type ChatModelInfo, type ChatUIMessage, type ChatViewProps, typ
 import { useRoomEvents } from "./use-room-events";
 
 type Trigger = GenerationInfo["kind"];
-type ApiError = { error?: string; code?: string };
+type ApiError = { error?: string; code?: string; attendance?: ChatStreamData["attendance"] };
 
 type DialogState =
   | { kind: "deleteFrom" | "deleteOne" | "branch" | "feedback" | "report" | "image"; id: string }
@@ -401,6 +401,17 @@ export function ChatView(props: ChatViewProps) {
     };
   };
 
+  /** 그날 첫 대화가 출석이 됐다. 잔액은 뒤따라 오는 차감 결과나 잔액 조회가 맞춘다. */
+  const showAttendance = ({ reward, attendanceBonus, stamp }: ChatStreamData["attendance"]) => {
+    const free = props.wallet.freeReply;
+    toast.success(`오늘 출석 완료! ${reward.toLocaleString()}${POINT_NAME}을 받았어요`, {
+      description: [
+        attendanceBonus > 0 && `${stamp}번째 도장 보너스 ${attendanceBonus.toLocaleString()} 포함`,
+        free ? `${free.name} 무료 답변 ${free.limit}회는 오늘 자정까지` : `${EVENT_BONUS_DAYS}일 동안 쓸 수 있어요`,
+      ].filter(Boolean).join(" · "),
+      position: "top-center",
+    });
+  };
   // 다른 화면에서 유저노트 확장이나 세부기억을 바꿔 값이 올랐을 수도 있다. 이 화면이 들고 있는 방 설정·노트도 새로 받은 값으로 맞춰야
   // 다시 보낼 때 같은 이유로 또 막히지 않는다. 평소 새로고침에서는 저장 중인 설정을 덮지 않도록 건드리지 않는다.
   const repricing = useRef(false);
@@ -413,6 +424,7 @@ export function ChatView(props: ChatViewProps) {
 
   const handleApiError = (info: ApiError | null, fallback: string) => {
     const message = info?.error ?? fallback;
+    if (info?.attendance) showAttendance(info.attendance);
     switch (info?.code) {
       case "INSUFFICIENT_POINTS":
       case "BONUS_ONLY":
@@ -461,6 +473,7 @@ export function ChatView(props: ChatViewProps) {
         lastTrigger.current = part.data.kind;
         setTrigger(part.data.kind);
       }
+      if (part.type === "data-attendance") showAttendance(part.data);
       // 서버가 이 메시지를 받을 때 회원의 첫 메시지인지 확인했다 → 광고 전환 '첫 대화'를 보낸다.
       if (part.type === "data-firstChat") reportAdConversion("first_chat");
       // 서버가 메시지를 받았으니(처음이든 아니든) 더 묻지 않는다.
@@ -505,7 +518,7 @@ export function ChatView(props: ChatViewProps) {
       endRef.current = null;
       resumeTries.current = 0;
       if (isError || message.role !== "assistant") return;
-      if (replyClock.current && replyClock.current.generation === gen?.id && end?.status === "done" && !end.receipt?.refunded) {
+      if (replyClock.current && replyClock.current.generation === gen?.id && end?.status === "done" && !end.receipt?.refunded && end.receipt?.freeReply !== "returned") {
         replyClock.current.finished = true;
       }
       finishReply(message.id, textOf(message), gen, end);
@@ -535,6 +548,8 @@ export function ChatView(props: ChatViewProps) {
         });
       } else if (r.returned > 0) {
         toast.message(`답변이 중간에 끊겨 긴 답변 값 ${r.returned.toLocaleString()}${POINT_NAME}을 돌려드렸어요`);
+      } else if (r.freeReply === "returned") {
+        toast.message("답변이 중간에 끊겨 오늘 무료 답변 횟수를 돌려드렸어요", { description: "답변은 그대로 남겨 둘게요." });
       }
     }
     // 이어쓰기 응답은 직전 답변 뒤에 이어 붙어 오므로 이번 단계만 남긴다.
@@ -859,7 +874,8 @@ export function ChatView(props: ChatViewProps) {
 
   // ── 메시지 1회 차감액 (서버와 같은 계산. 보낼 때 이 값을 함께 보내 서버가 더 받지 못하게 한다) ──
   const hasMemoryPass = wallet.passes.some((p) => p.kind === "memory_plus");
-  const costOf = useCallback((model: ChatModelInfo): CostBreakdown => {
+  // 출석 무료 답변이 남은 모델이면 기본 차감이 없다. 충전 안내는 무료 횟수를 빼고 원래 가격(regularCost)으로 계산한다.
+  const costOf = useCallback((model: ChatModelInfo, freeReply = freeRepliesFor(wallet, model.id) > 0): CostBreakdown => {
     const { multiplier, thinking } = chatOutputSettings({
       model,
       settings: character.chatSettings,
@@ -870,16 +886,22 @@ export function ChatView(props: ChatViewProps) {
       multiplier,
       thinking,
       unlimitedPass: wallet.passes.some((p) => p.kind === "unlimited"),
+      freeReply,
       noteExtended: Boolean(notes.find((n) => n.id === room.userNoteId)?.extended),
       memoryChunks: room.detailedMemory && hasMemoryPass ? room.memoryChunks : 0,
     });
     return { ...price, multiplier, recommended: settings.outputMultiplier === undefined };
-  }, [notes, room, character, settings.outputMultiplier, settings.thinkingEffort, wallet.passes, hasMemoryPass]);
+  }, [notes, room, character, settings.outputMultiplier, settings.thinkingEffort, wallet, hasMemoryPass]);
   const priceOf = useCallback((model: ChatModelInfo) => costOf(model).total, [costOf]);
   const cost = useMemo(() => (selectedModel ? costOf(selectedModel) : null), [selectedModel, costOf]);
+  const regularCost = useMemo(() => (selectedModel ? costOf(selectedModel, false) : null), [selectedModel, costOf]);
+  const freeLeft = selectedModel ? freeRepliesFor(wallet, selectedModel.id) : 0;
+  /** 화면이 보여 준 값과 무료 답변 여부. 서버는 이보다 더 받아야 하면 보내지 않고 알린다 */
   const quoted = (id: string) => {
     const model = props.models.find((m) => m.id === id);
-    return model ? { quotedCost: priceOf(model) } : {};
+    if (!model) return {};
+    const { total, freeReply } = costOf(model);
+    return { quotedCost: total, ...(freeReply && { freeReply }) };
   };
   const resetLength = () => {
     settings.set({ outputMultiplier: 1, thinkingEffort: "low" });
@@ -887,7 +909,9 @@ export function ChatView(props: ChatViewProps) {
     toast.message("답변 길이를 기본으로 바꿨어요", { description: "이 기기의 모든 대화에 적용돼요. 채팅방 설정에서 다시 고를 수 있어요." });
   };
 
-  const left = cost && repliesLeft(wallet.spendable, cost.total);
+  // 지금 보내는 대화가 출석이 되면 그 보상이 차감보다 먼저 들어온다.
+  const spendable = wallet.spendable + (wallet.attendByChat ? CHECKIN_REWARD : 0);
+  const left = cost && repliesLeft(spendable, cost.total);
   const low = left !== null && left <= 2 && wallet.points === points;
 
   // ── 스크롤 · 읽던 위치 복원 ─────────────────────────────────
@@ -1631,7 +1655,7 @@ export function ChatView(props: ChatViewProps) {
                 </div>
               )}
               {!readOnly && !props.own && <SceneInvite characterId={character.id} userId={props.viewerId} />}
-              {!readOnly && !busy && cost && selectedModel && (low || insufficient || showOffer) && (
+              {!readOnly && !busy && regularCost && selectedModel && (low || insufficient || showOffer) && (
                 <RoomCharge
                   key={`${modelId}/${offerVersion}`}
                   roomId={room.id}
@@ -1640,7 +1664,7 @@ export function ChatView(props: ChatViewProps) {
                   model={selectedModel}
                   models={props.models}
                   wallet={wallet}
-                  cost={cost}
+                  cost={regularCost}
                   priceOf={priceOf}
                   onBaseLength={resetLength}
                   insufficient={insufficient}
@@ -1714,12 +1738,13 @@ export function ChatView(props: ChatViewProps) {
           onModelChange={onModelChange}
           recommendedModelId={character.recommendedModel}
           passes={wallet.passes}
+          freeReply={wallet.freeReply}
           cost={cost}
           priceOf={priceOf}
           onBaseLength={resetLength}
           imageCost={replyImageCost}
-          remaining={cost && selectedModel ? replyCountLabel(wallet.spendable, cost.total, selectedModel.cost, wallet.freeUsed) : ""}
-          onCharge={!busy && !props.own && !character.nonCommercial && cost?.total ? () => {
+          remaining={cost?.freeReply ? `오늘 무료 ${freeLeft}회` : cost && selectedModel ? replyCountLabel(spendable, cost.total, selectedModel.cost, wallet.freeUsed) : ""}
+          onCharge={!busy && !props.own && !character.nonCommercial && regularCost?.total ? () => {
             setOfferVersion(n => n + 1);
             setShowOffer(true);
             jumpToLatest();
@@ -1852,6 +1877,7 @@ export function ChatView(props: ChatViewProps) {
         value={modelId}
         recommendedId={character.recommendedModel}
         passes={wallet.passes}
+        freeReply={wallet.freeReply}
         priceOf={priceOf}
         onSubmit={(id) => {
           setDialog(null);

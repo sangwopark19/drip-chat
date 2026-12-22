@@ -2,25 +2,29 @@ import { CHECKIN_PLUS_BONUS, CHECKIN_REWARD } from "@/lib/config";
 
 /*
  * 관리자 화면에서 바꾸는 리워드 값(룰렛 칸, 누적 출석 보너스, 충전 스텝업)의 형식. 서버 지급과 관리자 입력 검증이 같은 함수를 쓴다.
- * 운영 설정에는 글자로 저장한다: 룰렛 "금액:상대 확률", 누적 출석 "이달 누적 일수:보너스", 스텝업 "이달 n번째 충전:보너스 %"를 쉼표로 구분.
- * 2026-11 정책안 v2.8: 연속 출석 보너스를 이달 누적 7·14·28일 보상(옛 연속 보상 총량의 약 1/3)으로 바꾸고, 룰렛 기대값을 100 안팎으로 낮췄다.
+ * 운영 설정에는 글자로 저장한다: 룰렛 "금액:상대 확률", 누적 출석 "도장 번호:보너스", 스텝업 "이달 n번째 충전:보너스 %"를 쉼표로 구분.
+ * 누적 출석은 시작일부터 출석한 날마다 도장을 하나 찍는 28칸 판이다. 빠진 날이 있어도 이어지고, 28칸을 채우면 다음 출석부터 1칸으로 돌아간다.
  */
 
 /** 룰렛 칸: 당첨 금액(드립)과 상대 확률 */
 export type RouletteSlot = { amount: number; weight: number };
-/** 누적 출석 보너스: 이달(KST) 출석한 날이 day일째가 되는 날 bonus를 더 준다 */
+/** 누적 출석 보너스: 28칸 도장판의 day번째 도장을 찍는 날 bonus를 더 준다 */
 export type AttendanceBonus = { day: number; bonus: number };
 /** 충전 스텝업: 이달(KST) nth번째 충전부터 결제 금액의 rate%를 보너스로 더 준다 (더 큰 nth 단계가 있으면 그 단계까지) */
 export type StepUpRate = { nth: number; rate: number };
 
 /** 기대값 100드립, 최대 1,000드립 (정책안 v2.8 '기대값 100 안팎') */
 export const DEFAULT_ROULETTE_SLOTS = "50:45, 80:25, 100:15, 200:9, 300:4, 500:1.5, 1000:0.5";
-export const DEFAULT_ATTENDANCE_BONUSES = "7:300, 14:500, 28:700";
+export const DEFAULT_ATTENDANCE_BONUSES = "3:50, 5:50, 7:100, 14:200, 28:300";
 export const DEFAULT_STEP_UP_RATES = "2:2, 3:3, 4:5";
 
 export const ROULETTE_SLOTS_MIN = 2;
 export const ROULETTE_SLOTS_MAX = 12;
 export const ATTENDANCE_BONUSES_MAX = 5;
+/** 누적 출석 도장판의 칸 수. 다 채우면 다음 출석부터 새 판을 시작한다 */
+export const ATTENDANCE_STAMPS = 28;
+/** 출석한 날 받는 무료 답변의 하루 상한 (입력 실수 방지) */
+export const FREE_REPLIES_MAX = 30;
 export const STEP_UP_RATES_MAX = 6;
 /** 한 번에 줄 수 있는 최대 보너스 (입력 실수 방지) */
 const REWARD_AMOUNT_MAX = 100_000;
@@ -66,15 +70,15 @@ export function parseRouletteSlots(text: string): Parsed<RouletteSlot[]> {
 
 export function parseAttendanceBonuses(text: string): Parsed<AttendanceBonus[]> {
   const list = pairs(text);
-  if (!list) return { ok: false, error: "누적 출석 보너스는 '누적 일수:보너스'를 쉼표로 구분해 입력하세요 (예: 7:300, 14:500)" };
+  if (!list) return { ok: false, error: "누적 출석 보너스는 '도장 번호:보너스'를 쉼표로 구분해 입력하세요 (예: 7:100, 14:200)" };
   if (list.length < 1 || list.length > ATTENDANCE_BONUSES_MAX) return { ok: false, error: `누적 출석 보너스는 1~${ATTENDANCE_BONUSES_MAX}개로 정하세요` };
   const bonuses: AttendanceBonus[] = [];
   for (const [d, b] of list) {
-    if (!isWhole(d) || Number(d) < 2 || Number(d) > 28) return { ok: false, error: "누적 일수는 2~28 사이 정수로 입력하세요 (모든 달에 있는 날)" };
+    if (!isWhole(d) || Number(d) < 2 || Number(d) > ATTENDANCE_STAMPS) return { ok: false, error: `도장 번호는 2~${ATTENDANCE_STAMPS} 사이 정수로 입력하세요` };
     if (!isWhole(b) || Number(b) < 1 || Number(b) > REWARD_AMOUNT_MAX) {
       return { ok: false, error: `누적 출석 보너스는 1~${REWARD_AMOUNT_MAX.toLocaleString()} 사이 정수로 입력하세요` };
     }
-    if (bonuses.some((x) => x.day === Number(d))) return { ok: false, error: "같은 누적 일수를 두 번 넣을 수 없어요" };
+    if (bonuses.some((x) => x.day === Number(d))) return { ok: false, error: "같은 도장 번호를 두 번 넣을 수 없어요" };
     bonuses.push({ day: Number(d), bonus: Number(b) });
   }
   return { ok: true, value: bonuses.sort((x, y) => x.day - y.day) };
@@ -122,17 +126,22 @@ export function rouletteSummary(slots: readonly RouletteSlot[]) {
 
 export type CheckinReward = { base: number; attendanceBonus: number; plus: number; club: number; welcome: number; total: number };
 
+/** 시작일부터 출석한 날 수 → 지금 판의 도장 번호 (1~28, 출석한 날이 없으면 0) */
+export function attendanceStamp(count: number) {
+  return count > 0 ? ((count - 1) % ATTENDANCE_STAMPS) + 1 : 0;
+}
+
 /**
- * 이달 누적 출석 일수(오늘 포함)·출석 플러스 보유 여부·운영 중인 누적 출석 보너스(꺼져 있으면 빈 목록)로 보상을 정한다.
+ * 오늘 찍는 도장 번호·출석 플러스 보유 여부·운영 중인 누적 출석 보너스(꺼져 있으면 빈 목록)로 보상을 정한다.
  * extra.club: 아른 클럽 출석 가산(lib/club-tiers.ts), extra.welcomeMultiplier: 웰컴백 기간 기본 보상 배수(E6).
  */
 export function checkinRewardFor(
-  monthDays: number,
+  stamp: number,
   plus: boolean,
   bonuses: readonly AttendanceBonus[],
   extra: { club?: number; welcomeMultiplier?: number } = {},
 ): CheckinReward {
-  const attendanceBonus = bonuses.reduce((sum, b) => (monthDays === b.day ? sum + b.bonus : sum), 0);
+  const attendanceBonus = bonuses.reduce((sum, b) => (stamp === b.day ? sum + b.bonus : sum), 0);
   const plusBonus = plus ? CHECKIN_PLUS_BONUS : 0;
   const club = extra.club ?? 0;
   const welcome = CHECKIN_REWARD * ((extra.welcomeMultiplier ?? 1) - 1);
@@ -146,8 +155,10 @@ export function checkinRewardFor(
   };
 }
 
-/** 이달 monthDays일째를 마친 뒤, 다음 누적 보너스까지 남은 출석 일수와 그날의 보너스. 남은 보너스가 없으면 null */
-export function nextAttendanceBonus(monthDays: number, bonuses: readonly AttendanceBonus[]): { inDays: number; day: number; bonus: number } | null {
-  const next = bonuses.find((b) => b.day > monthDays);
-  return next ? { inDays: next.day - monthDays, day: next.day, bonus: next.bonus } : null;
+/** stamp번째 도장을 찍은 뒤, 다음 누적 보너스까지 남은 출석 일수와 그 도장·보너스. 이번 판에 남은 보너스가 없으면 다음 판의 첫 보너스. 운영하지 않으면 null */
+export function nextAttendanceBonus(stamp: number, bonuses: readonly AttendanceBonus[]): { inDays: number; day: number; bonus: number } | null {
+  const next = bonuses.find((b) => b.day > stamp);
+  if (next) return { inDays: next.day - stamp, day: next.day, bonus: next.bonus };
+  const first = bonuses[0];
+  return first ? { inDays: ATTENDANCE_STAMPS - stamp + first.day, day: first.day, bonus: first.bonus } : null;
 }
