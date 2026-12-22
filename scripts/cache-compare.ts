@@ -25,7 +25,7 @@ import { FORMAT_INSTRUCTION, type ReplyFormat } from "../src/lib/reply-layout";
  * --mode turns: 방 하나를 메시지 17개부터 29개까지 이어 보낸다. 첫 메모리북 갱신(21)과 문서 양식 단축어(25)가 들어 있다. 답변은 16토큰.
  * --mode key: Flash 방 여러 개를 방별 고정 키 없이/있게 약 40초 간격으로 이어 보내, 저장이 끝난 뒤에도 빗나가는 비율을 견준다. 답변은 16토큰.
  * --mode quality: 메모리북 위치와 양식 단축어 지시 위치만 바꿔 실제 길이 답변을 받아 파일에 남긴다(사람이 읽고 견준다).
- * --mode format: quality에서 양식 단축어 셋만 네 번씩 받는다. 여러 개를 쉼표로 함께 고를 수 있다.
+ * --mode format: quality에서 양식 단축어 셋만, 지금 방식으로 네 번씩 받는다(이전 방식은 quality 결과와 견준다). 여러 개를 쉼표로 함께 고를 수 있다.
  * --dry: 요청하지 않고 앞부분이 어디까지 같은지와 예상 비용만 센다. --from: 요청하지 않고 남은 결과 파일을 다시 요약한다.
  * 이전 방식: 고정 키 없음, 메모리북은 늘 시스템 프롬프트, 양식 단축어를 쓴 턴은 시스템 프롬프트의 출력 형식을 바꿈.
  *
@@ -413,7 +413,7 @@ async function main() {
   if (has("turns")) for (const m of TURN_MODELS) of(m).rooms.push(() => turnsPair(m));
   if (has("key")) of(KEY_MODEL).rooms.push(() => keyRooms(KEY_MODEL));
   const items = has("quality") ? QUALITY : MODES.includes("format") ? QUALITY.filter((q) => q.format !== "chat") : [];
-  for (const m of QUALITY_MODELS) for (const item of items) for (const rep of has("quality") ? [0, 1] : [0, 1, 2, 3]) for (const v of VARIANTS) of(m).replies.push(() => qualityReply(m, v, item, rep));
+  for (const m of QUALITY_MODELS) for (const item of items) for (const rep of has("quality") ? [0, 1] : [0, 1, 2, 3]) for (const v of has("quality") ? VARIANTS : ["지금" as const]) of(m).replies.push(() => qualityReply(m, v, item, rep));
   if (!queues.size) throw new Error("--mode는 all, turns, key, quality, format 중에서 쉼표로 고릅니다");
   await loadPrices([...queues.keys()]);
 
