@@ -1,5 +1,5 @@
 import "server-only";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { connection } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
@@ -8,7 +8,13 @@ import { HOME_PAGE_SIZE } from "@/lib/discover";
 import { coverImageUrl, listCharacters, publicListingWhere } from "@/lib/queries/characters";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
 
-export const HOME_LINEUP_KEY = "homeLineup";
+export const homeArea = z.enum(["home", "christmas", "boost"]);
+export type HomeArea = z.infer<typeof homeArea>;
+export const LINEUP_KEYS = {
+  home: "homeLineup",
+  christmas: "homeLineup.christmas",
+  boost: "homeLineup.boost",
+} satisfies Record<HomeArea, string>;
 const id = z.uuid("작품 번호를 확인해 주세요.").toLowerCase();
 export const homeLineupSchema = z.strictObject({
   revision: z.uuid().nullable(),
@@ -20,6 +26,7 @@ export const homeLineupSchema = z.strictObject({
 );
 
 export type HomeLineup = z.infer<typeof homeLineupSchema>;
+export type HomeLineups = Record<HomeArea, HomeLineup>;
 
 // 홈 편성 순서. 이름 변경·동명 작품의 영향을 받지 않도록 공개 작품 ID를 쓴다.
 const opening = [
@@ -38,12 +45,22 @@ const opening = [
 const later = ["5573b4f7-7a07-479b-968e-b9e07cdf8fa1"];
 
 /** 첫 저장 전에는 기존 편성을 유지한다. 직접 비운 목록은 그대로 둔다. */
-export async function readHomeLineup(): Promise<HomeLineup> {
+export async function readHomeLineups(): Promise<HomeLineups> {
   await connection();
-  const [row] = await db.select({ value: appSettings.value }).from(appSettings)
-    .where(eq(appSettings.key, HOME_LINEUP_KEY));
-  const parsed = homeLineupSchema.safeParse(row?.value);
-  return parsed.success && parsed.data.revision ? parsed.data : { revision: null, opening, later };
+  const rows = await db.select({ key: appSettings.key, value: appSettings.value }).from(appSettings)
+    .where(inArray(appSettings.key, Object.values(LINEUP_KEYS)));
+  const result: HomeLineups = {
+    home: { revision: null, opening, later },
+    christmas: { revision: null, opening: [], later: [] },
+    boost: { revision: null, opening: [], later: [] },
+  };
+  for (const area of homeArea.options) {
+    const row = rows.find(row => row.key === LINEUP_KEYS[area]);
+    if (!row) continue;
+    const parsed = homeLineupSchema.safeParse(row.value);
+    if (parsed.success && parsed.data.revision) result[area] = parsed.data;
+  }
+  return result;
 }
 
 /** 관리자 전용. 개인별 추천 조건과 무관하게 편성하되 성인 표지는 열람 가능한 경우에만 보낸다. */
@@ -52,12 +69,14 @@ export async function lineupCatalog(admin: CurrentUser) {
   const rows = await db.select({
     id: characters.id, name: characters.name, creatorName: user.name, tagline: characters.tagline,
     imageUrl: coverImageUrl, isAdult: characters.isAdult,
+    creatorId: characters.creatorId, publishedAt: characters.publishedAt, chatCount: characters.chatCount,
   }).from(characters).innerJoin(user, eq(user.id, characters.creatorId))
     .where(publicListingWhere()).orderBy(desc(characters.publishedAt), characters.id);
   return canSeeAdult(admin) ? rows : rows.map(item => item.isAdult ? { ...item, imageUrl: null } : item);
 }
 
-export type LineupItem = Awaited<ReturnType<typeof lineupCatalog>>[number];
+export type LineupItem = Pick<Awaited<ReturnType<typeof lineupCatalog>>[number],
+  "id" | "name" | "creatorName" | "tagline" | "imageUrl" | "isAdult">;
 
 /** 기존 목록의 15편 제한과 무관하게 조회한다. 공개·심사·차단·성인·선호 조건은 홈과 같다. */
 export async function homeLineup(viewer: CurrentUser | null, pairing: string, config: HomeLineup) {

@@ -162,7 +162,7 @@ describe("응모 시각과 홈 노출", () => {
     const save = (date: Date) => db.transaction((tx) => saveCharacterTags(tx, id, ["겨울응모"], work, date));
     const picks = async () => (await contestPicks(now)).featured.find((f) => f.tag === "겨울응모");
     await save(during);
-    assert.deepEqual(await picks(), { tag: "겨울응모", title: "겨울 기획전", ids: [id] });
+    assert.deepEqual(await picks(), { slug: "winter", tag: "겨울응모", title: "겨울 기획전", ids: [id] });
     await setEventHidden("winter", true, uid);
     await save(now);
     assert.equal(await picks(), undefined);

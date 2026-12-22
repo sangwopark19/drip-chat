@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { adminActions, appSettings, characters, contentBlocks, user } from "@/db/schema";
+import { adminActions, appSettings, characters, characterTags, contentBlocks, homeSections, tags, user } from "@/db/schema";
 import { HOME_PAGE_SIZE } from "@/lib/discover";
 import type { CurrentUser } from "@/lib/session";
 
@@ -17,6 +17,7 @@ const invalidated: string[] = [];
 export function revalidatePath(path: string) { invalidated.push(path); }
 let queries: typeof import("@/lib/queries/home-lineup");
 let actions: typeof import("./admin-home-lineup");
+let home: typeof import("@/lib/queries/home");
 const admin = { id: "admin", role: "admin" } as CurrentUser;
 const reader = { id: "reader", role: "user" } as CurrentUser;
 const [first, second, mature, removed] = Array.from({ length: 4 }, () => randomUUID());
@@ -37,6 +38,7 @@ before(async () => {
   try {
     queries = await import("@/lib/queries/home-lineup");
     actions = await import("./admin-home-lineup");
+    home = await import("@/lib/queries/home");
   } finally {
     hooks.deregister();
   }
@@ -54,7 +56,7 @@ before(async () => {
 after(closeDb);
 
 test("기본 편성은 읽기만 하며 비회원·일반 회원과 부적합한 편성은 저장할 수 없다", async () => {
-  const initial = await queries.readHomeLineup();
+  const initial = (await queries.readHomeLineups()).home;
   assert.equal(initial.revision, null);
   assert.equal(initial.opening.length, 11);
   assert.equal(initial.later.length, 1);
@@ -68,7 +70,7 @@ test("기본 편성은 읽기만 하며 비회원·일반 회원과 부적합한
     assert.equal((await actions.saveHomeLineup({ ...valid, opening })).ok, false);
   }
   assert.deepEqual(invalidated, []);
-  assert.equal((await db.select().from(appSettings).where(eq(appSettings.key, queries.HOME_LINEUP_KEY))).length, 0);
+  assert.equal((await db.select().from(appSettings).where(eq(appSettings.key, queries.LINEUP_KEYS.home))).length, 0);
   assert.equal((await db.select().from(adminActions)).length, 0);
 });
 
@@ -78,7 +80,7 @@ test("첫 저장과 수정의 충돌을 막고, 빈 편성도 유지하며, 조�
   assert.ok(saved.ok);
   assert.deepEqual(invalidated, ["/", "/admin/home-lineup"]);
   assert.equal((await actions.saveHomeLineup({ ...valid, opening: [] })).ok, false);
-  const config = await queries.readHomeLineup();
+  const config = (await queries.readHomeLineups()).home;
   assert.deepEqual(config, saved.data);
   const visible = async (viewer: CurrentUser | null, pairing = "all") =>
     (await queries.homeLineup(viewer, pairing, config)).map(w => w.id);
@@ -92,7 +94,55 @@ test("첫 저장과 수정의 충돌을 막고, 빈 편성도 유지하며, 조�
   const cleared = await actions.saveHomeLineup({ revision: config.revision, opening: [], later: [] });
   assert.ok(cleared.ok);
   assert.equal((await actions.saveHomeLineup({ ...config, opening: [second] })).ok, false);
-  assert.deepEqual(await queries.readHomeLineup(), cleared.data);
+  assert.deepEqual((await queries.readHomeLineups()).home, cleared.data);
   assert.deepEqual(await queries.homeLineup(null, "all", cleared.data), []);
   assert.equal((await db.select().from(adminActions)).length, 2);
+});
+
+test("영역별 저장·충돌·복원은 독립적이고 부스트 만료와 행사 종료를 우회할 수 없다", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-22T00:00:00Z") });
+  const base = { creatorId: "maker", status: "published", visibility: "public", reviewStatus: "approved",
+    publishedAt: new Date("2026-12-15T00:00:00Z"), isExclusive: true };
+  const [a, b, regular] = await db.insert(characters).values([
+    { ...base, name: "신작 A" }, { ...base, name: "신작 B" },
+    { ...base, name: "수동 부스트", boostUntil: new Date("2026-12-23T00:00:00Z") },
+  ]).returning({ id: characters.id });
+  const [tag] = await db.insert(tags).values({ name: "크리스마스공모전" }).returning();
+  await db.insert(characterTags).values([a, b].map(item => ({
+    characterId: item.id, tagId: tag.id, enteredAt: base.publishedAt, taggedAt: base.publishedAt,
+  })));
+  const before = await queries.readHomeLineups();
+  const christmas = { ...before.christmas, opening: [a.id, b.id] };
+  const boost = { ...before.boost, opening: [b.id], later: [a.id] };
+  actingUser = reader;
+  assert.equal((await actions.saveHomeLineup(christmas, "christmas")).ok, false);
+  actingUser = admin;
+  assert.equal((await actions.saveHomeLineup(christmas, "invalid" as "boost")).ok, false);
+  for (const area of ["christmas", "boost"] as const) {
+    assert.equal((await actions.saveHomeLineup({ ...boost, later: [regular.id] }, area)).ok, false);
+  }
+  const c = await actions.saveHomeLineup(christmas, "christmas");
+  const s = await actions.saveHomeLineup(boost, "boost");
+  assert.ok(c.ok && s.ok);
+  assert.deepEqual(await queries.readHomeLineups(), { home: before.home, christmas: c.data, boost: s.data });
+  assert.equal((await actions.saveHomeLineup(christmas, "christmas")).ok, false);
+  assert.equal((await actions.saveHomeLineup(boost, "boost")).ok, false);
+  const sections = await home.getHomeSections(null, "all");
+  assert.equal(sections.find(row => row.kind === "contest")?.contestSlug, "christmas");
+  assert.equal(sections.find(row => row.kind === "boost")?.id, "contest-boost");
+  await db.insert(homeSections).values({ kind: "boost", title: "신작 부스트" });
+  const newBoost = await actions.saveHomeLineup({ ...s.data, later: [regular.id, a.id] }, "boost");
+  assert.ok(newBoost.ok);
+  assert.equal((await actions.saveHomeLineup({ ...c.data, later: [regular.id] }, "christmas")).ok, false);
+  t.mock.timers.setTime(Date.parse("2026-12-23T00:00:00Z"));
+  assert.equal((await actions.saveHomeLineup(newBoost.data, "boost")).ok, false);
+  assert.equal((await home.getHomeSections(null, "all")).find(row => row.kind === "boost")?.items.length, 2);
+  t.mock.timers.setTime(Date.parse("2026-12-29T00:00:00Z"));
+  assert.equal((await home.getHomeSections(null, "all")).some(row => row.kind === "boost"), false);
+  const reset = await actions.saveHomeLineup({ ...newBoost.data, opening: [], later: [] }, "boost");
+  assert.ok(reset.ok);
+  assert.deepEqual((await queries.readHomeLineups()).christmas, c.data);
+  t.mock.timers.setTime(Date.parse("2027-01-11T00:00:00Z"));
+  assert.equal((await actions.saveHomeLineup(c.data, "christmas")).ok, false);
+  assert.equal((await home.getHomeSections(null, "all")).some(row => row.kind === "contest"), false);
 });
