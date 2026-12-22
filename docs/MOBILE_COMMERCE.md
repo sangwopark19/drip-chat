@@ -1,6 +1,6 @@
 # 아른 앱 구매와 웹 전용 제작자 정산
 
-기준일 2026-12-21. 한국 첫 출시의 앱 내 구매 자격과 원화 판매가를 확정했다. 통합 잔액의 사용 범위 승인과 실제 공급자 검증은 남아 있다.
+기준일 2026-12-21. 한국 첫 출시의 앱 내 구매 자격과 원화 판매가를 확정했다. 12월 22일 잔액 공유와 웹 충전분 한정 후원을 확정했다. 실제 공급자 검증은 별도다.
 
 ## 한국 첫 출시의 앱 내 구매
 
@@ -36,7 +36,7 @@
 
 1. **웹과 앱의 팬 유입 보상**은 첫 실결제 당시 추천인에게 제작자 등급이 있는 경우에 적용한다. 처음 결제한 채널과 관계없이 첫 결제를 포함해 6개월간 검증된 결제액의 5%를 소수점 아래 버림으로 플로린에 적립한다. 크라운 충전 5종과 메모리+가 대상이다. 예를 들어 1,111원은 55플로린이다. 일반 친구 초대 보너스와 작품 이용에 따른 창작료는 별도로 처리한다. [제작자 운영 정책](../src/components/legal/policies/creator.ts)을 유지한다.
 2. **주문 생성과 환불**. [0052](../drizzle/0052_store_legacy_fan_award.sql)의 기존 열을 유지한다. [주문 생성](../src/lib/store/orders.ts)에서 새 실결제는 `legacy_fan_award=true`로 기록한다. 모의·심사 주문은 제외한다. 이전 대기 주문은 처음 저장한 값을 유지하고 과거 제외 주문을 소급 변경하지 않는다. [결제 확인](../src/lib/store/awards.ts)은 최초 승인 시점과 보상 종료 시각을 대조한다. 종료 시각부터는 지급하지 않는다. 환불과 반전은 기간이 지난 뒤에도 원주문에서 적립한 금액과 누적 환불액을 기준으로 차액만 기록한다.
-3. **정산과 고지**. 적립금 상세 조회·교환·정산 신청은 웹에서만 제공한다. 빌드 5부터 [이용약관](../src/components/legal/policies/terms.ts)에 따라 탈퇴 화면에 본인의 플로린 잔액을 표시한다. 결제처별 후원 사용 범위, 기존 잔액의 사용권과 고지는 판매 전에 확인한다. 약관이나 기적립액을 자동으로 변경하지 않는다.
+3. **정산과 고지**. 적립금 상세 조회·교환·정산 신청은 웹에서만 제공한다. 빌드 5부터 [이용약관](../src/components/legal/policies/terms.ts)에 따라 탈퇴 화면에 본인의 플로린 잔액을 표시한다. 앱과 웹의 대화·콘텐츠에 잔액을 공유하며 웹에서 충전한 유료분만 후원할 수 있다. 앱 충전분은 만료되지 않는다. 약관이나 기적립액을 자동으로 변경하지 않는다.
 4. 양쪽 DB에 같은 이행을 적용하고 이전 버전의 앱 주문 생성과 검증이 섞이지 않도록 전환한다. 상품 설정은 아래 새 형식으로 교체하되, 기존 Play 옵션 ID와 증명 검증 키는 유지한다. 되돌릴 때는 신규 주문의 지급 조건과 웹 전용 정산을 모두 유지하는 복구 버전을 쓴다. 마이그레이션은 되돌리지 않는다.
 
 ## 정식 스토어 흐름
@@ -58,7 +58,7 @@
 |---|---|
 | `MOBILE_STORE_HMAC_KEY`, `MOBILE_STORE_INBOX_KEY` | 독립된 32바이트 난수 두 개. 각각 소문자 16진수 64자리. 기존 주문 식별과 미처리 큐 복호화가 가능할 때만 교체한다. |
 | `MOBILE_APPLE_SERVER` | JSON 필드 `appAppleId`(양의 정수), `issuerId`, `keyId`, `signingKey`(인앱 구매 서버용 PKCS#8 PEM), `rootCertificates`([Apple 신뢰 루트](https://www.apple.com/certificateauthority/) DER의 Base64 문자열 배열). |
-| `MOBILE_PLAY_PUBLISHER` | 해당 패키지에 필요한 구매·주문 권한이 있는 서비스 계정 JSON의 `client_email`, `private_key`. |
+| `MOBILE_PLAY_PUBLISHER` | 운영 환경에서만 `areun-play-publisher@areun-mobile.iam.gserviceaccount.com`을 지정한다. 알림과 같은 [Vercel 연동](DEPLOYMENT.md#앱-호스트와-운영-전환)에서 별도 계정에만 단기 인증을 허용한다. 구매 계정은 아른 한 앱의 재무·주문 조회와 주문·구독 관리만 부여한다. 요청 범위는 androidpublisher, 수명은 10분이다. 장기 키는 받지 않는다. |
 | `MOBILE_PLAY_PUSH_EMAIL`, `MOBILE_PLAY_SUBSCRIPTION` | 인증된 푸시 서비스 계정 이메일과 `projects/…/subscriptions/…` 전체 이름. |
 | `MOBILE_APPLE_CATALOG`, `MOBILE_PLAY_CATALOG` | 각각 JSON으로 `version`, `prices`(위 6종별 정수 원화), Play의 `purchaseOptions`(같은 6종별 ID). 신규 판매는 `sharedBalanceApproved=true`, `creatorPayments="web-only"`, `purchaseEligibility="verified-adult"`가 모두 필요하다. 승인 전에는 설정하지 않는다. 종전 `sharedBalanceAndGiftsApproved` 형식은 판매를 열지 않는다. Play 기존 주문 검증은 별도로 6개 옵션 ID를 모두 검증한다. |
 | `MOBILE_REVIEW_USER_IDS` | 운영 서버에서 식별할 심사 전용 합성 계정 ID의 JSON 배열. 심사자가 없으면 빈 배열을 명시한다. |

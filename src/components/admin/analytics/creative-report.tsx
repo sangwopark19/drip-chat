@@ -98,15 +98,20 @@ export function CreativeResults({ rows, days }: { rows: CreativeReport[]; days: 
                 className="h-9 rounded-lg px-3 text-sm" onClick={() => setMode(option)}>{option}</Button>
             ))}
           </div>
-          <span className="text-xs text-muted-foreground">{sales ? "전체 광고 방문 기준" : "각 단계 도달 수와 직전 단계 대비 " + mode}</span>
+          <span className="text-xs text-muted-foreground">{sales ? "전체 광고 방문 · 계정 기준" : "체험 브라우저 수와 항목별 " + mode}</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full whitespace-nowrap text-right text-sm tabular-nums [&_td]:px-3 [&_td]:py-3 [&_th]:px-3 [&_th]:py-2">
             <caption className="sr-only">광고 소재별 유입, 가입, 결제와 광고비 비교</caption>
             <thead className="bg-muted text-xs text-muted-foreground">
               <tr><th className="sticky left-0 bg-muted text-left">광고 소재</th>
-                {(sales ? ["방문", "신규 가입", "신규 첫 결제", "결제자", "순충전액", "광고비", "ROAS"]
-                  : [...funnelSteps(current).map(s => s.label), "ROAS"]).map(h => <th key={h}>{h}</th>)}
+                {sales
+                  ? ["방문", "신규 가입", "신규 첫 결제", "전체 첫 결제", "결제자", "순충전액", "광고비"].map(h => <th key={h}>{h}</th>)
+                  : funnelSteps(current).map(step => <th key={step.label}>
+                    {step.label}
+                    {step.basis && <span className="block text-[11px] font-normal">{step.basis} 대비</span>}
+                  </th>)}
+                <th>ROAS</th>
               </tr>
             </thead>
             <tbody>
@@ -124,6 +129,7 @@ export function CreativeResults({ rows, days }: { rows: CreativeReport[]; days: 
                   <td>{num(r.visitors)}</td>
                   <td>{num(r.signups)} <span className="text-xs text-muted-foreground">{rate(r.signups, r.visitors)}</span></td>
                   <td>{num(r.firstPayers)}</td>
+                  <td>{num(r.firstCharges)}</td>
                   <td>{num(r.payers)}</td>
                   <td>{won(r.revenue)}</td>
                   <td>{m.spend === null ? "미입력" : won(m.spend)}{m.spend !== null && m.missing.length > 0 && " (일부)"}</td>
@@ -147,13 +153,23 @@ export function CreativeResults({ rows, days }: { rows: CreativeReport[]; days: 
             <h3 className="text-base font-semibold">{CREATIVES[selected].label} · 단계별 전환</h3>
             <span className="text-xs text-muted-foreground">{selected}</span>
           </div>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">소재 이름을 누르면 상세 수치가 바뀝니다. 각 단계는 바로 앞 단계를 거친 브라우저만 셉니다.</p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">첫 답변을 받은 뒤 언제 가입해도 포함해요. 대화를 재개하기 전에 결제한 경우도 첫 결제로 세요.</p>
+          <div className="mt-3 grid grid-cols-3 gap-2 rounded-xl bg-muted/60 p-3 text-xs tabular-nums">
+            {([["조기 가입", current.earlyJoined], ["5회 후 가입", current.joined - current.earlyJoined],
+              ["재개 후 첫 결제", current.paidAfterResume]] as const).map(([label, value]) => (
+              <div key={label} className="break-keep"><span className="text-muted-foreground">{label}</span>
+                <strong className="mt-1 block text-base">{num(value)}</strong>
+              </div>
+            ))}
+          </div>
           <div className="my-4 grid grid-cols-[auto_1fr_auto_auto_auto] items-center gap-x-3 gap-y-3 text-right text-sm tabular-nums sm:gap-x-6">
             <span className="col-span-2 text-left text-xs text-muted-foreground">단계</span>
             {["브라우저", "전환율", "이탈률"].map(h => <span key={h} className="text-xs text-muted-foreground">{h}</span>)}
             {funnelSteps(current).map(s => (
               <div key={s.label} className="contents">
-                <span className="text-left text-[13px] font-medium">{s.label}</span>
+                <span className="text-left text-[13px] font-medium">{s.label}
+                  {s.basis && <span className="block text-[11px] font-normal text-muted-foreground">{s.basis} 대비</span>}
+                </span>
                 <div aria-hidden className="h-2 overflow-hidden rounded-full bg-muted">
                   <div className="h-full rounded-full bg-primary" style={{ width: current.entries ? rate(s.count, current.entries) : "0%" }} />
                 </div>
@@ -175,9 +191,10 @@ export function CreativeResults({ rows, days }: { rows: CreativeReport[]; days: 
       <details className="text-xs leading-relaxed text-muted-foreground">
         <summary className="cursor-pointer py-1 font-medium">집계 기준과 매출 계산법</summary>
         <ul className="mt-2 list-disc space-y-1 pl-4">
-          <li>매출·비용 표는 체험을 건너뛴 가입과 기존 회원 결제까지 포함해요. 가입률은 전체 방문 브라우저 대비 신규 가입 비율입니다. 신규 첫 결제는 같은 방문에서 가입하고 첫 유료 충전까지 한 회원이에요.</li>
-          <li>체험 유입은 2026년 12월 21일 17시 2분 이후 방문부터 집계해요. 이관 이력이 없는 과거 방문은 대화 재개를 추정하지 않아요. 대화 재개는 이관된 방에 가입 후 24시간 안에 새 메시지를 보낸 경우예요. 5회 전에 가입한 경우는 매출·비용 표에서 확인하세요.</li>
-          <li>가입과 결제는 각각 직전 24시간 내 계정에 연결된 마지막 유료 방문에 한 번만 반영해요. 외부 브라우저에서 체험을 이어오면 원래 방문에 연결해요. 아직 24시간이 지나지 않은 수치는 달라질 수 있어요.</li>
+          <li>체험 유입은 2026년 12월 21일 17시 2분 이후 방문부터 집계해요. 항목마다 같은 브라우저는 한 번만 세요. 신규 가입은 첫 답변 이후 5회 완료 전 가입과 완료 후 가입을 모두 포함해요.</li>
+          <li>대화 재개는 가입 후 24시간 안에 이관된 방에서 직접 새 메시지를 보낸 경우예요. 첫 결제는 재개 여부와 관계없이 해당 소재로 가입하고 첫 유료 충전까지 한 경우예요.</li>
+          <li>매출·비용 표는 체험을 건너뛴 가입과 기존 회원 결제도 포함해요. 신규 첫 결제는 가입과 첫 충전이 모두 이 소재에 연결된 계정 수예요. 전체 첫 결제에는 다른 경로로 가입한 회원의 첫 충전도 포함돼요. 두 수를 더하지 마세요.</li>
+          <li>가입과 충전은 각각 직전 24시간 안에 계정에 연결된 마지막 광고 방문 한 곳에 반영해요. 로그인·가입 화면은 원래 작품 방문을 덮어쓰지 않아요. 아직 24시간이 지나지 않은 수치는 달라질 수 있어요.</li>
           <li>ROAS는 순충전액 ÷ 광고비 × 100입니다. 실제 수동 충전에서 환불액을 빼고 시험 결제·자동 충전·이용권은 제외해요. 분모가 0이면 —로 표시해요. 직접 보정한 날은 수집액 대신 보정액을 씁니다. 방문이 없는 날도 지출이 있었다면 포함해 주세요.</li>
         </ul>
       </details>
