@@ -1,35 +1,56 @@
 import "server-only";
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { and, desc, eq, gt, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, chatRooms, guestChats, messages, user } from "@/db/schema";
 import { notBlockedWork } from "@/lib/access/blocks";
+import { decodeSpeakerMarks } from "@/lib/cast-format";
 import { classifyRoom } from "@/lib/access/rooms";
+import { readWork } from "@/lib/access/works";
+import { openingUnlocks } from "@/lib/chat/opening-unlocks";
 import { isSuspended } from "@/lib/moderation-options";
 import type { Executor } from "@/lib/points";
-import { listableWhere, type CharacterWithMeta } from "@/lib/queries/characters";
-import { AD_START, AD_WORK, GUEST_LIMIT, GUEST_TTL, isScene, type AdScene, type GuestView } from "./scenes";
+import { listableWhere } from "@/lib/queries/characters";
+import { AD_START, AD_WORK, GUEST_LIMIT, GUEST_TTL, isScene, sceneStart, type AdScene, type GuestView } from "./scenes";
 
 export const GUEST_COOKIE = "areun-guest";
 export const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 type Trial = typeof guestChats.$inferSelect;
 
-export function guestEligible(c: CharacterWithMeta) {
-  return c.id === AD_WORK && c.visibility === "public" && c.status === "published" && c.moderation === "ok"
-    && c.reviewStatus === "approved" && !c.isAdult && c.scenarios.some(s => s.id === AD_START);
+/** 아직 가입한 계정으로 옮기지 않은 유효한 체험. 한 브라우저가 작품마다 하나씩 갖는다. */
+const live = (owner: SQL | undefined) => and(owner, gt(guestChats.expiresAt, new Date()), isNull(guestChats.roomId));
+const ownedBy = (token: string) => eq(guestChats.ownerHash, digest(token));
+
+function left(rows: Pick<Trial, "turns">[]) {
+  return Math.max(0, GUEST_LIMIT - rows.reduce((used, row) => used + row.turns.length, 0));
 }
 
-export async function guestByOwner(token?: string) {
-  if (!token) return;
-  const [row] = await db.select().from(guestChats).where(and(
-    eq(guestChats.ownerHash, digest(token)), gt(guestChats.expiresAt, new Date()), isNull(guestChats.roomId),
-  ));
-  return row;
+function toView(row: Trial, rows: Pick<Trial, "turns">[]): GuestView {
+  return {
+    id: row.id, work: row.characterId, scene: row.scene, left: left(rows),
+    turns: row.turns.map(({ text, answer }) => ({ text, answer })),
+  };
 }
 
-export function guestView(row?: Trial): GuestView | null {
-  if (!row || !isScene(row.scene) || row.roomId) return null;
-  return { id: row.id, scene: row.scene, turns: row.turns.map(({ text, answer }) => ({ text, answer })) };
+/** 이 브라우저에 남은 무료 답변과 이 작품에서 하던 체험 */
+export async function guestState(token: string | undefined, workId: string): Promise<{ view: GuestView | null; left: number }> {
+  const rows = token ? await db.select().from(guestChats).where(live(ownedBy(token))) : [];
+  const row = rows.find(r => r.characterId === workId);
+  return { view: row ? toView(row, rows) : null, left: left(rows) };
+}
+
+/** 이어가기 번호는 이 브라우저가 시작한 체험에만 보여 준다. */
+export async function ownsGuest(token: string | undefined, id: string) {
+  if (!token) return false;
+  const rows = await db.select({ id: guestChats.id }).from(guestChats).where(live(and(ownedBy(token), eq(guestChats.id, id))));
+  return rows.length > 0;
+}
+
+/** 로그인 화면에서 어떤 작품의 대화를 저장하는지 안내한다. 대화 내용은 돌려주지 않는다. */
+export async function guestWork(id: string) {
+  const [row] = await db.select({ characterId: guestChats.characterId, scene: guestChats.scene }).from(guestChats)
+    .where(and(eq(guestChats.id, id), gt(guestChats.expiresAt, new Date())));
+  return row ?? null;
 }
 
 // URL에는 조회·이관 권한이 없는 번호만 넣는다. 외부 브라우저에서는 원래 브라우저에서 본 번호가 추가로 필요하다.
@@ -38,11 +59,16 @@ export function recoveryCode(id: string, secret: string) {
   return String(value % 100_000_000).padStart(8, "0");
 }
 
-export async function createGuest(token: string, scene: AdScene) {
-  const [row] = await db.insert(guestChats).values({
-    ownerHash: digest(token), scene, expiresAt: new Date(Date.now() + GUEST_TTL * 1000),
-  }).returning();
-  return row;
+export async function createGuest(token: string, workId: string, scene: string): Promise<GuestView> {
+  await db.transaction(async tx => {
+    // 만료됐거나 이미 계정으로 옮긴 체험이 정리되기 전이면 자리를 비운다.
+    await tx.delete(guestChats).where(and(ownedBy(token), eq(guestChats.characterId, workId),
+      or(lte(guestChats.expiresAt, new Date()), isNotNull(guestChats.roomId))));
+    await tx.insert(guestChats).values({
+      ownerHash: digest(token), characterId: workId, scene, expiresAt: new Date(Date.now() + GUEST_TTL * 1000),
+    }).onConflictDoNothing();
+  });
+  return (await guestState(token, workId)).view!;
 }
 
 function generating(row: Trial) {
@@ -50,16 +76,17 @@ function generating(row: Trial) {
 }
 
 // 공급자 호출 동안 행 잠금을 잡지 않는다. 기한이 지난 요청의 늦은 답변은 저장할 수 없다.
-export async function reserveTurn(token: string, id: string, scene: AdScene, expected: number) {
+// 횟수를 작품들이 나눠 쓰므로 이 브라우저의 체험을 모두 잠그고, 답변도 한 번에 하나만 만든다.
+export async function reserveTurn(token: string, { id, work, scene }: Pick<GuestView, "id" | "work" | "scene">, expected: number) {
   return db.transaction(async tx => {
-    const [row] = await tx.select().from(guestChats).where(and(
-      eq(guestChats.id, id), eq(guestChats.ownerHash, digest(token)), gt(guestChats.expiresAt, new Date()), isNull(guestChats.roomId),
-    )).for("update");
+    const rows = await tx.select().from(guestChats).where(live(ownedBy(token))).orderBy(asc(guestChats.id)).for("update");
+    const row = rows.find(r => r.id === id && r.characterId === work);
     if (!row) return { error: "expired" } as const;
-    if (row.turns.length >= GUEST_LIMIT) return { error: "limit" } as const;
-    if (generating(row)) return { error: "busy" } as const;
+    if (!left(rows)) return { error: "limit" } as const;
+    if (rows.some(generating)) return { error: "busy" } as const;
     if (row.turns.length !== expected || (expected && scene !== row.scene)) return { error: "changed" } as const;
     const pending = randomUUID();
+    await tx.update(guestChats).set({ pending: null, pendingUntil: null }).where(live(ownedBy(token)));
     await tx.update(guestChats).set({ scene, pending, pendingUntil: new Date(Date.now() + 90_000) }).where(eq(guestChats.id, id));
     return { pending, turns: row.turns } as const;
   });
@@ -69,39 +96,44 @@ export async function finishTurn(id: string, pending: string, turn?: Trial["turn
   const [row] = await db.update(guestChats).set({
     pending: null, pendingUntil: null,
     ...(turn && { turns: sql`${guestChats.turns} || ${JSON.stringify([turn])}::jsonb` }),
-  }).where(and(eq(guestChats.id, id), eq(guestChats.pending, pending), gt(guestChats.expiresAt, new Date()),
-    isNull(guestChats.roomId), sql`jsonb_array_length(${guestChats.turns}) < ${GUEST_LIMIT}`,
-    turn ? sql`exists(select 1 from ${characters} where ${characters.id} = ${AD_WORK} and ${listableWhere(null)}
-      and ${characters.scenarios} @> ${JSON.stringify([{ id: AD_START }])}::jsonb)` : undefined,
+  }).where(and(live(eq(guestChats.id, id)), eq(guestChats.pending, pending),
+    sql`jsonb_array_length(${guestChats.turns}) < ${GUEST_LIMIT}`,
+    turn ? sql`exists(select 1 from ${characters} where ${characters.id} = ${guestChats.characterId} and ${listableWhere(null)}
+      and ${characters.scenarios} @> jsonb_build_array(jsonb_build_object('id',
+        case when ${guestChats.scene} in ('wish', 'box') then ${AD_START} else ${guestChats.scene} end)))` : undefined,
   )).returning();
-  return guestView(row);
+  if (!row) return null;
+  const rows = await db.select({ turns: guestChats.turns }).from(guestChats).where(live(eq(guestChats.ownerHash, row.ownerHash)));
+  return toView(row, rows);
 }
 
-async function memberWork(tx: Executor, uid: string) {
-  const [account] = await tx.select().from(user).where(eq(user.id, uid)).for("update");
-  if (!account || account.deletionRequestedAt || isSuspended(account)) return null;
+async function memberWork(tx: Executor, uid: string, workId: string, scene: string) {
   const [work] = await tx.select().from(characters).where(and(
-    eq(characters.id, AD_WORK), listableWhere(null), notBlockedWork(uid),
+    eq(characters.id, workId), listableWhere(null), notBlockedWork(uid),
   )).for("share");
-  const index = work?.scenarios.findIndex(s => s.id === AD_START);
-  return index >= 0 ? { index, model: work.recommendedModel, joined: account.createdAt } : null;
+  const index = work?.scenarios.findIndex(s => s.id === sceneStart(scene)) ?? -1;
+  return index >= 0 ? { ...work, index } : null;
 }
 
 type Admission = { scene: AdScene } | { id: string; token?: string; verifiedCode?: boolean };
 type Result = { error: "expired" | "blocked" | "code" | "busy" } | { roomId: string; first?: boolean; membership?: "new" | "existing" };
 
 /** 1개 계정에 한 번만 옮긴다. 재시도는 소유자가 같은 경우만 기존 방으로, 이미 있던 일반 방에는 덧붙이지 않는다. */
-export async function enterAdRoom(uid: string, admission: Admission): Promise<Result> {
+export async function enterTrialRoom(uid: string, admission: Admission): Promise<Result> {
   return db.transaction(async tx => {
-    const target = await memberWork(tx, uid);
-    if (!target) return { error: "blocked" };
-    let scene: AdScene;
+    const [account] = await tx.select().from(user).where(eq(user.id, uid)).for("update");
+    if (!account || account.deletionRequestedAt || isSuspended(account)) return { error: "blocked" };
     let guest: Trial | undefined;
     if ("id" in admission) {
       [guest] = await tx.select().from(guestChats).where(and(
         eq(guestChats.id, admission.id), gt(guestChats.expiresAt, new Date()),
       )).for("update");
-      if (!guest || !isScene(guest.scene)) return { error: "expired" };
+      if (!guest) return { error: "expired" };
+    }
+    const scene = "id" in admission ? guest!.scene : admission.scene;
+    const work = await memberWork(tx, uid, guest?.characterId ?? AD_WORK, scene);
+    if (!work) return { error: "blocked" };
+    if ("id" in admission && guest) {
       if (guest.roomId) {
         const [room] = await tx.select({ roomId: chatRooms.id }).from(chatRooms)
           .where(and(eq(chatRooms.id, guest.roomId), eq(chatRooms.userId, uid)));
@@ -109,9 +141,7 @@ export async function enterAdRoom(uid: string, admission: Admission): Promise<Re
       }
       if ((!admission.token || guest.ownerHash !== digest(admission.token)) && !admission.verifiedCode) return { error: "code" };
       if (generating(guest)) return { error: "busy" };
-      scene = guest.scene;
     } else {
-      scene = admission.scene;
       const [room] = await tx.select({ roomId: chatRooms.id }).from(chatRooms)
         .where(and(eq(chatRooms.userId, uid), eq(chatRooms.characterId, AD_WORK), eq(chatRooms.adScene, scene)))
         .orderBy(desc(chatRooms.lastMessageAt)).limit(1);
@@ -121,26 +151,51 @@ export async function enterAdRoom(uid: string, admission: Admission): Promise<Re
     const [prior] = turns.length ? await tx.select({ id: messages.id }).from(messages)
       .innerJoin(chatRooms, eq(chatRooms.id, messages.roomId))
       .where(and(eq(chatRooms.userId, uid), eq(messages.role, "user"))).limit(1) : [];
+    const [{ rooms }] = await tx.select({ rooms: count() }).from(chatRooms)
+      .where(and(eq(chatRooms.userId, uid), eq(chatRooms.characterId, work.id)));
+    const ad = isScene(scene);
+    const start = work.scenarios[work.index];
+    const unlockedImages = ad ? [] : openingUnlocks(start.firstMessage, work.images);
     // 한 트랜잭션의 now()가 같아서 순서가 섞이지 않도록 이관 순서를 밀리초로 구분한다.
     const [room] = await tx.insert(chatRooms).values({
-      userId: uid, characterId: AD_WORK, adScene: scene, scenarioIndex: target.index,
-      modelId: target.model, messageCount: turns.length * 2, guestTurns: guest ? turns.length : null,
+      userId: uid, characterId: work.id, adScene: ad ? scene : null, scenarioIndex: work.index,
+      title: rooms ? `${work.name} #${rooms + 1}` : "",
+      modelId: work.recommendedModel, messageCount: turns.length * 2, guestTurns: guest ? turns.length : null,
+      ...(unlockedImages.length ? { unlockedImages } : {}),
     }).returning();
     if (turns.length) {
       const order = (i: number) => new Date(room.createdAt.getTime() + i + 1);
       await tx.insert(messages).values(turns.flatMap(({ text, answer, model }, i) => [
         { id: randomUUID(), roomId: room.id, role: "user", content: text, createdAt: order(i * 2) },
-        { id: randomUUID(), roomId: room.id, role: "assistant", content: answer, modelId: model, createdAt: order(i * 2 + 1) },
+        { id: randomUUID(), roomId: room.id, role: "assistant", content: decodeSpeakerMarks(answer), modelId: model, createdAt: order(i * 2 + 1) },
       ]));
       await tx.update(chatRooms).set({ lastMessageAt: order(turns.length * 2 - 1) }).where(eq(chatRooms.id, room.id));
     }
-    // 광고 도입은 별도 앱 심사 전이므로 웹에서만 연다.
-    await classifyRoom(tx, room.id, false);
+    // 광고 도입은 별도 앱 심사 전이므로 웹에서만 연다. 작품의 시작 설정은 회원이 새로 연 방과 같은 기준을 쓴다.
+    const approved = ad ? null : await readWork(tx, uid, work.id);
+    await classifyRoom(tx, room.id, false, approved?.scenes.some(s => s.key === start.id) ? start.id : undefined);
     if (guest) await tx.update(guestChats).set({ roomId: room.id, turns: [], pending: null, pendingUntil: null })
       .where(eq(guestChats.id, guest.id));
     const membership = guest && turns.length
-      ? target.joined.getTime() >= guest.expiresAt.getTime() - GUEST_TTL * 1000 ? "new" : "existing"
+      ? account.createdAt.getTime() >= guest.expiresAt.getTime() - GUEST_TTL * 1000 ? "new" : "existing"
       : undefined;
     return { roomId: room.id, first: !!turns.length && !prior, membership };
   });
+}
+
+/**
+ * 같은 브라우저에서 다른 작품과 나눈 체험도 함께 저장한다. 소유를 확인한 뒤에만 부른다.
+ * 그사이 공개를 멈춘 작품 등 옮길 수 없는 대화는 남겨 두고 만료 때 지운다. 옮긴 대화와 방의 번호를 돌려준다.
+ */
+export async function moveOtherTrials(uid: string, owner: { token: string } | { id: string }) {
+  const hash = "token" in owner ? ownedBy(owner.token)
+    : sql`${guestChats.ownerHash} = (select g.owner_hash from guest_chats g where g.id = ${owner.id})`;
+  const rows = await db.select({ id: guestChats.id }).from(guestChats)
+    .where(live(and(hash, sql`jsonb_array_length(${guestChats.turns}) > 0`)));
+  const moved: { id: string; roomId: string }[] = [];
+  for (const { id } of rows) {
+    const result = await enterTrialRoom(uid, { id, verifiedCode: true });
+    if ("roomId" in result) moved.push({ id, roomId: result.roomId });
+  }
+  return moved;
 }

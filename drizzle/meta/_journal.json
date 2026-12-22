@@ -414,6 +414,13 @@
       "when": 1797906683351,
       "tag": "0058_play_paid_validity",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797918286900,
+      "tag": "0059_guest_trial_works",
+      "breakpoints": true
     }
   ]
 }
