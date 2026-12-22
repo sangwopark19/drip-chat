@@ -316,7 +316,17 @@ test("Play 소비 응답 유실과 환불 통지가 겹쳐도 팬 유입 적립�
   process.env = { ...oldEnv, VERCEL: "1", VERCEL_ENV: "production",
     MOBILE_PLAY_PUBLISHER: "areun-play-publisher@areun-mobile.iam.gserviceaccount.com",
     VERCEL_OIDC_TOKEN: [part({ alg: "RS256" }), part(claims), "fixture"].join(".") };
-  let accessChecks = 0;
+  let catalogReply: Response = new Response(null, { status: 403 });
+  const listing = () => ({
+    oneTimeProducts: skus.map((productId, i) => ({
+      productId, packageName: app,
+      purchaseOptions: [{
+        purchaseOptionId: "option", state: "ACTIVE",
+        regionalPricingAndAvailabilityConfigs: [{ regionCode: "KR", availability: "AVAILABLE", price: money((i + 1) * 1100) }],
+        ...(i < 5 ? { buyOption: {} } : { rentOption: { rentalPeriod: "P30D" } }),
+      }],
+    })),
+  });
   let consumed = 0;
   let pages = 0;
   let refunded = false;
@@ -331,13 +341,12 @@ test("Play 소비 응답 유실과 환불 통지가 겹쳐도 팬 유입 적립�
     }
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer publisher-test");
     assert.equal(url.hostname, "androidpublisher.googleapis.com");
+    if (url.pathname === "/androidpublisher/v3/applications/" + app + "/oneTimeProducts") {
+      assert.equal(init?.method, "GET");
+      assert.equal(init?.body, undefined);
+      return catalogReply;
+    }
     if (url.pathname.endsWith("/voidedpurchases")) {
-      if (url.searchParams.get("fields") === "pageInfo") {
-        assert.equal(init?.method, "GET");
-        assert.equal(url.searchParams.get("maxResults"), "1");
-        assert.equal(Number(url.searchParams.get("endTime")) - Number(url.searchParams.get("startTime")), 60000);
-        return new Response(null, { status: ++accessChecks === 1 ? 403 : 200 });
-      }
       pages++;
       return Response.json(url.searchParams.has("token") ? {} : { tokenPagination: { nextPageToken: "second" } });
     }
@@ -357,8 +366,25 @@ test("Play 소비 응답 유실과 환불 통지가 겹쳐도 팬 유입 적립�
     return Response.json(purchase);
   });
   await assert.rejects(checkPlayPublisher(), /store_provider/);
+  for (const patch of [
+    { state: "INACTIVE" }, { purchaseOptionId: "other" }, { buyOption: {} },
+    { rentOption: { rentalPeriod: "P1M" } }, { rentOption: { rentalPeriod: "P30D", expirationPeriod: "P1D" } },
+    { newRegionsConfig: { availability: "AVAILABLE" } },
+    { regionalPricingAndAvailabilityConfigs: [{ regionCode: "US", availability: "AVAILABLE", price: money(6600) }] },
+    { regionalPricingAndAvailabilityConfigs: [{ regionCode: "KR", availability: "AVAILABLE", price: money(6601) }] },
+  ]) {
+    const row = listing();
+    Object.assign(row.oneTimeProducts[5].purchaseOptions[0], patch);
+    catalogReply = Response.json(row);
+    await assert.rejects(checkPlayPublisher(), /store_provider/);
+  }
+  const duplicates = listing();
+  duplicates.oneTimeProducts[0] = duplicates.oneTimeProducts[1];
+  catalogReply = Response.json(duplicates);
+  await assert.rejects(checkPlayPublisher(), /store_provider/);
+  catalogReply = Response.json(listing());
   await checkPlayPublisher();
-  assert.equal(accessChecks, 2);
+  assert.equal(pages, 0);
   assert.equal(consumed, 0);
   await assert.rejects(processNativeReceipt(ctx, "play", buyer, item.orderId, token), /response_lost/);
   assert.equal((await getWallet(buyer)).paid, 1000);

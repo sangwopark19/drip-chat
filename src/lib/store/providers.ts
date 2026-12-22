@@ -138,20 +138,32 @@ export async function checkApple(proof: string, sandbox: boolean) {
 
 const publisher = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/" + app;
 export const playToken = z.string().regex(/^[\w.~+=:-]{10,4096}$/);
-// 공개 전 심사 계정의 상품 화면에서 발급과 구매 API 권한을 함께 확인한다.
-// 조회 범위를 한 분으로 한정하고 거래 필드를 요청하거나 응답을 저장하지 않는다.
+// 공개 전 상품 화면에서는 주문 내역을 읽지 않는다. 구매·환불 검증에는 매번 해당 구매 API를 쓴다.
 export async function checkPlayPublisher() {
   const accessToken = await playPublisherToken();
-  const endTime = Date.now() - 60_000;
-  const query = new URLSearchParams({
-    startTime: String(endTime - 60_000), endTime: String(endTime), maxResults: "1", fields: "pageInfo",
-  });
-  const res = await fetch(publisher + "/purchases/voidedpurchases?" + query, {
+  const res = await fetch(publisher + "/oneTimeProducts?pageSize=100", {
     method: "GET", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000),
     headers: { authorization: "Bearer " + accessToken },
   });
-  await res.body?.cancel();
-  if (!res.ok) throw Error("store_provider");
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw Error("store_provider");
+  }
+  const listing = playListing.safeParse(await res.json());
+  if (!listing.success) throw Error("store_provider");
+  const config = storeCatalog("play");
+  const seen = new Set<string>();
+  for (const entry of listing.data.oneTimeProducts) {
+    const sku = entry.productId;
+    const [option] = entry.purchaseOptions;
+    const regions = option.regionalPricingAndAvailabilityConfigs.filter(r => r.availability === "AVAILABLE");
+    if (
+      seen.has(sku) || option.purchaseOptionId !== config.purchaseOptions?.[sku] ||
+      regions.length !== 1 || regions[0].regionCode !== "KR" || regions[0].price !== config.prices[sku] ||
+      (sku === memory ? !option.rentOption || !!option.buyOption : !option.buyOption || !!option.rentOption)
+    ) throw Error("store_provider");
+    seen.add(sku);
+  }
 }
 
 export async function playApi() {
@@ -215,6 +227,25 @@ export async function playApi() {
 const money = z
   .object({ currencyCode: z.literal("KRW"), units: z.string().regex(/^[1-9]\d{0,8}$/), nanos: z.literal(0).optional() })
   .transform((v) => Number(v.units));
+// 첫 출시 가격표는 활성 단건 구매 다섯 종과 30일 대여 한 종으로 한정한다.
+const playListing = z.object({
+  nextPageToken: z.literal("").optional(),
+  oneTimeProducts: z.array(z.object({
+    packageName: z.literal(app),
+    productId: validSku,
+    purchaseOptions: z.array(z.object({
+      state: z.literal("ACTIVE"),
+      purchaseOptionId: z.string().min(1),
+      buyOption: z.object({ multiQuantityEnabled: z.literal(false).optional() }).optional(),
+      rentOption: z.object({ rentalPeriod: z.literal("P30D"), expirationPeriod: z.never().optional() }).optional(),
+      newRegionsConfig: z.object({ availability: z.literal("NO_LONGER_AVAILABLE") }).optional(),
+      regionalPricingAndAvailabilityConfigs: z.array(z.discriminatedUnion("availability", [
+        z.object({ regionCode: z.literal("KR"), availability: z.literal("AVAILABLE"), price: money }),
+        z.object({ regionCode: z.string(), availability: z.literal("NO_LONGER_AVAILABLE") }),
+      ])),
+    })).length(1),
+  })).length(skus.length),
+});
 const option = z.object({ quantity: z.literal(1), purchaseOptionId: z.string().min(1), offerId: z.never().optional() });
 const productPurchase = z.object({
   regionCode: z.literal("KR"),
