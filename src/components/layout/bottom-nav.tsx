@@ -26,6 +26,16 @@ function BottomNavInner() {
   if (HIDDEN_PREFIXES.some((p) => pathname.startsWith(p)) || /^\/character\/[^/]+(?:\/edit)?\/?$/.test(pathname)) return null;
   return (
     <>
+      {pathname === "/" && (
+        <nav aria-label="주요 화면" className="fixed inset-y-0 left-0 z-40 hidden w-14 flex-col items-center gap-2 overflow-y-auto border-r bg-background pt-3 lg:flex">
+          {BOTTOM_NAV.map(({ href, label, icon: Icon }) => (
+            <Link key={href} href={href} aria-label={label} title={label} aria-current={pathname === href ? "page" : undefined}
+              className="flex size-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground">
+              <Icon aria-hidden className="size-[22px]" strokeWidth={2} />
+            </Link>
+          ))}
+        </nav>
+      )}
       <div aria-hidden className="h-[calc(3.75rem+env(safe-area-inset-bottom))] lg:hidden" />
       <nav
         aria-label="하단 메뉴"
@@ -58,7 +68,19 @@ export function PrimaryNav() {
 }
 
 function ActiveLinks() {
-  return <PrimaryLinks pathname={usePathname()} />;
+  const pathname = usePathname();
+  if (pathname === "/") return <div data-home-nav className="ml-5 hidden lg:block"><HomeLinks /></div>;
+  return <PrimaryLinks pathname={pathname} />;
+}
+
+export function HomeLinks() {
+  return (
+    <nav aria-label="캐릭터 탐색" className="flex items-center gap-4 text-[17px] font-bold lg:gap-6 lg:text-lg">
+      <Link href="/" aria-current="page" className="flex h-11 items-center lg:border-b-2 lg:border-primary lg:text-primary">홈</Link>
+      <Link href="/tags" className="flex h-11 items-center text-muted-foreground hover:text-foreground">태그</Link>
+      <Link href="/ranking" className="flex h-11 items-center text-muted-foreground hover:text-foreground">랭킹</Link>
+    </nav>
+  );
 }
 
 function PrimaryLinks({ pathname }: { pathname?: string }) {
