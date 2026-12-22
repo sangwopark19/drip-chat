@@ -28,8 +28,8 @@ export type AuthCharacter = {
   creatorName: string;
   /** 대화 시작 표로 왔을 때 고른 시작 설정 이름 */
   scenarioTitle: string | null;
-  /** 대화를 시작하려다 왔는지(표) 아니면 상세 화면의 다른 동작(좋아요·댓글 …)으로 왔는지 */
-  intent: "chat" | "character";
+  /** 시작 설정 선택, 작품 상세 동작, 비회원 대화 복귀를 구분한다. */
+  intent: "chat" | "character" | "guest";
 };
 
 /**
@@ -68,7 +68,7 @@ export async function authCharacter(next: string, scene?: string | string[], key
     id: character.id,
     name: character.name,
     imageUrl: publicGallery(character).coverUrl,
-    quote: openingLine({
+    quote: guest ? null : openingLine({
       name: character.name,
       description: chat && picked !== scenarios[0] ? "" : publicAssetText(publicIntroText(character), character.images),
       firstMessage: picked?.firstMessage,
@@ -82,7 +82,7 @@ export async function authCharacter(next: string, scene?: string | string[], key
     resumedChatPath,
     resumedDetailPath: resumedChatPath && resume ? `/character/${character.id}?scene=${encodeURIComponent(resume.id)}${inviteWork ? "&inviteWork=" + inviteWork : ""}` : undefined,
     creatorName: character.creator.name,
-    scenarioTitle: chat && picked?.title ? publicText(picked.title, character.name) : null,
-    intent: chat ? "chat" : "character",
+    scenarioTitle: !guest && chat && picked?.title ? publicText(picked.title, character.name) : null,
+    intent: guest ? "guest" : chat ? "chat" : "character",
   };
 }

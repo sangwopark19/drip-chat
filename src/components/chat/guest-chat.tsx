@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, ChevronLeft, Loader2 } from "lucide-react";
+import { ArrowRight, ArrowUp, ChevronLeft, Crown, Loader2, Send } from "lucide-react";
 import { PosterImage } from "@/components/character/poster-image";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { HideAppHeader } from "@/components/layout/hide-app-header";
@@ -11,11 +11,13 @@ import { trackEvent } from "@/lib/analytics/track";
 import { AD_WORK, GUEST_LIMIT, GUEST_TEXT_MAX, guestPath, type AdScene, type GuestView } from "@/lib/guest/scenes";
 import type { guestDisclosure } from "@/lib/guest/reply";
 import { cn } from "@/lib/utils";
+import { POINT_NAME, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
 import { guestEntry } from "./guest-entry";
 
 type Props = {
   scene: AdScene; initial: GuestView | null; name: string; cover: string | null; creator: string;
   disclosure: ReturnType<typeof guestDisclosure>;
+  signupBonus: boolean;
 };
 
 async function request(body: object): Promise<GuestView> {
@@ -27,7 +29,7 @@ async function request(body: object): Promise<GuestView> {
   return data.view;
 }
 
-export function GuestChat({ scene, initial, name, cover, creator, disclosure }: Props) {
+export function GuestChat({ scene, initial, name, cover, creator, disclosure, signupBonus }: Props) {
   const [view, setView] = useState(initial);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState("");
@@ -35,6 +37,8 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
   const [consent, setConsent] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const choices = useRef<HTMLDivElement>(null);
+  const firstLine = useRef<HTMLParagraphElement>(null);
+  const openingSeen = useRef(false);
   const inputSeen = useRef(false);
   const choicesSeen = useRef(false);
   const frame = useRef<HTMLElement>(null);
@@ -87,6 +91,15 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
       trackEvent("guest_input_visible", { disclosure: !!disclosure, variant, ms: elapsedMs(0) });
     });
   }, [count, disclosure, done, variant]);
+
+  // 입력창은 보여도 스크롤 영역 안의 광고 대사는 가려질 수 있다.
+  useEffect(() => {
+    if (count || sending || openingSeen.current) return;
+    return whenVisible(firstLine.current, () => {
+      openingSeen.current = true;
+      trackEvent("guest_opening_visible", { variant, ms: elapsedMs(0) });
+    }, 0.99);
+  }, [count, sending, variant]);
 
   // 입력하다 지우거나 전송에 실패해 선택지가 다시 나타나도 첫 노출만 기록한다.
   useEffect(() => {
@@ -146,30 +159,31 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
   return (
     <div className="fixed inset-0 z-40 bg-muted/50 backdrop-blur-xl" data-track-mask>
       <HideAppHeader desktop />
-      <section ref={frame} aria-label={name + " 무료 대화"} className="fixed inset-x-0 top-0 mx-auto flex h-dvh max-w-2xl flex-col bg-background sm:border-x">
+      <section ref={frame} aria-label={name + " 무료 대화"} className="fixed inset-x-0 top-0 mx-auto flex h-dvh max-w-2xl flex-col bg-background [container-type:size] sm:border-x">
         <header className="flex shrink-0 items-center gap-2 border-b px-3 pt-[env(safe-area-inset-top)]">
           <a href={"/character/" + AD_WORK} aria-label="작품 상세 보기" className="grid size-11 place-items-center"><ChevronLeft /></a>
-          <div className="flex-1 py-3">
+          <div className="flex-1 py-3 [@container(height<26rem)]:py-0">
             <h1 className="font-bold">{name}</h1>
-            <p className="text-xs text-muted-foreground">제작자 {creator}</p>
+            <p className="text-xs text-muted-foreground [@container(height<26rem)]:hidden">제작자 {creator}</p>
           </div>
           <span className="mr-2 text-sm font-medium text-primary" aria-live="polite">
             {short ? "가입 없이 " + GUEST_LIMIT + "회 무료" : done ? "무료 대화 완료" : "무료 답변 " + (GUEST_LIMIT - count) + "회 남음"}
           </span>
         </header>
-        {/* 쇼츠는 인앱 창에서 키보드와 입력 영역을 제외한 높이에 맞춰 표지만 줄인다. */}
+        {/* 쇼츠에서는 남은 높이에 따라 표지, 지문 순으로 접어 마지막 대사를 먼저 보여 준다. */}
         <div ref={scroll} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", short && "[container-type:size]")}>
           <div className={cn("mx-auto max-w-xl text-[15px] leading-relaxed break-words",
-            short ? "flex h-full max-h-[38rem] flex-col gap-3 p-4" : "space-y-5 px-5 py-5")}>
+            short ? "flex h-full max-h-[38rem] flex-col gap-3 p-4 [@container(height<10rem)]:gap-1 [@container(height<10rem)]:p-2 [@container(height<7rem)]:justify-center-safe" : "space-y-5 px-5 py-5")}>
             <div className={cn("relative mx-auto w-full overflow-hidden rounded-2xl bg-muted",
               short ? "min-h-0 flex-1 [@container(height<16rem)]:hidden [&_img]:object-[50%_15%]"
                 : "aspect-[4/3] max-h-[32dvh] [&_img]:object-[50%_28%]")}>
               <PosterImage src={cover} priority />
             </div>
-            <p className={short ? "break-keep font-semibold" : "break-keep font-serif leading-7 text-muted-foreground"}>{opening.situation}</p>
+            <p className={short ? "break-keep font-semibold [@container(height<7rem)]:hidden [@container(height<10rem)]:text-sm" : "break-keep font-serif leading-7 text-muted-foreground"}>{opening.situation}</p>
             <div className="flex items-start gap-2.5">
               <AvatarImg className="size-9 object-top" src={cover} name={name} />
-              <p className="whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-muted px-4 py-3 font-medium">{opening.firstMessage}</p>
+              <p ref={firstLine} className={cn("whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-muted px-4 py-3 font-medium",
+                short && "[@container(height<10rem)]:px-3 [@container(height<10rem)]:py-1 [@container(height<10rem)]:leading-5")}>{opening.firstMessage}</p>
             </div>
             <div role="log" aria-label="대화 내용" className={cn("space-y-5", short && "empty:hidden")}>
               {turns.map((turn, i) => (
@@ -189,13 +203,27 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
           </div>
         </div>
         <div className={cn("shrink-0 border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]",
-          short && "max-h-[calc(100%-5rem)] overflow-y-auto overscroll-contain")}>
+          "max-h-[calc(100%-5rem)] overflow-y-auto overscroll-contain",
+          short && "[@container(height<26rem)]:pt-2", done && "border-primary/15 bg-linear-to-b from-primary/5 to-background")}>
           {done ? (
-            <div ref={prompt} className="mx-auto grid max-w-md gap-2 text-center">
-              <h2 className="text-lg font-bold">{name}과 계속 대화할까요?</h2>
-              <p className="mb-1 text-sm text-muted-foreground">지금 나눈 대화를 그대로 저장하고 이어갈 수 있어요.</p>
-              <a href={signup} onClick={() => trackEvent("guest_auth_entry")} className="rounded-xl bg-primary py-3 font-semibold text-primary-foreground">가입하고 이어서 대화하기</a>
-              <a href={login} onClick={() => trackEvent("guest_auth_entry")} className="py-2 text-sm font-medium underline">이미 계정이 있어요 · 로그인</a>
+            <div ref={prompt} className="mx-auto max-w-md text-center break-keep">
+              <h2 className="text-lg font-bold tracking-tight [@container(height<26rem)]:text-base" aria-live="polite">{name}에게 다음 답장을 보내볼까요?</h2>
+              <p className="mt-1 text-sm text-muted-foreground">가입하면 지금까지 나눈 대화가 그대로 저장돼요.</p>
+              {signupBonus && (
+                <p className="mt-2 flex flex-wrap items-center justify-center gap-x-1 text-sm [@container(height<26rem)]:mt-1">
+                  <Crown aria-hidden className="size-4 text-primary" />
+                  <strong className="text-primary">신규 가입 시 {SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</strong>
+                  <span className="text-xs text-muted-foreground">· {SIGNUP_BONUS_DAYS}일간 사용</span>
+                </p>
+              )}
+              <a href={signup} onClick={() => trackEvent("guest_auth_entry", { target: "signup" })}
+                className="mt-3 flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90 [@container(height<26rem)]:mt-2">
+                가입하고 이어서 대화하기 <ArrowRight aria-hidden className="size-4" />
+              </a>
+              <a href={login} onClick={() => trackEvent("guest_auth_entry", { target: "login" })}
+                className="inline-flex min-h-11 items-center gap-1.5 px-3 text-sm text-muted-foreground">
+                이미 계정이 있나요? <span className="font-semibold text-foreground underline underline-offset-4">로그인</span>
+              </a>
             </div>
           ) : (
             <>
@@ -205,11 +233,14 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
                 대화 생성을 위해 {disclosure.recipients.join(", ")}에 작품 설정과 이 대화를 보내는 데 동의합니다.
               </label>}
               {showChoices && <>
-                {short && <p className="mb-2 text-center text-xs text-muted-foreground">답장을 고르면 바로 전송돼요</p>}
-                <div ref={choices} className={cn("mb-3 gap-2", short ? "grid grid-cols-2" : "flex flex-wrap")}>
-                  {opening.replySuggestions.map(line => <button key={line} type="button" disabled={disabled} onClick={() => void send(line, true)}
+                {short && <p className="mb-2 text-center text-xs text-muted-foreground [@container(height<26rem)]:mb-1">답장을 고르면 바로 전송돼요</p>}
+                <div ref={choices} className={cn("mb-3 gap-2", short ? "grid grid-cols-2 [@container(height<26rem)]:mb-1" : "flex flex-wrap")}>
+                  {opening.replySuggestions.map((line, index) => <button key={line} type="button" disabled={disabled} onClick={() => void send(line, true)}
                     className={cn("rounded-xl border border-primary/30 bg-primary/5 py-2 text-sm text-primary hover:bg-primary/10",
-                      short ? "min-h-11 break-keep px-2 font-semibold disabled:opacity-50" : "px-3 text-left")}>{line}</button>)}
+                      short ? "flex min-h-11 items-center justify-center gap-1 break-keep px-2 font-semibold disabled:opacity-50" : "px-3 text-left",
+                      short && index === 0 && "border-transparent bg-primary text-primary-foreground hover:bg-primary/90")}>
+                    {line}{short && <Send aria-hidden className="size-3.5 shrink-0" />}
+                  </button>)}
                 </div>
               </>}
               <form className="flex items-end gap-2" onSubmit={e => { e.preventDefault(); void send(draft); }}>

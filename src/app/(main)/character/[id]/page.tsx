@@ -67,7 +67,7 @@ import {
   userBadgeInfo,
 } from "@/lib/queries/social";
 import { getCurrentUser } from "@/lib/session";
-import { isAdultContentVisible } from "@/lib/settings";
+import { discoverSettings } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 
 /*
@@ -123,7 +123,7 @@ async function CharacterProfile({
   searchParams: PageProps<"/character/[id]">["searchParams"];
 }) {
   const [{ id }, query] = await Promise.all([params, searchParams]);
-  const [character, viewer, adultVisible] = await Promise.all([loadWork(id), getCurrentUser(), isAdultContentVisible()]);
+  const [character, viewer, { adultContentVisible: adultVisible, signupBonusEnabled }] = await Promise.all([loadWork(id), getCurrentUser(), discoverSettings()]);
   if (!character) notFound();
 
   const access = characterAccess(character, viewer, adultVisible);
@@ -143,7 +143,7 @@ async function CharacterProfile({
     const guest = guestView(await guestByOwner((await cookies()).get(GUEST_COOKIE)?.value));
     if (viewer) return guest?.turns.length ? <JoinRoom id={guest.id} /> : <JoinRoom scene={ad} />;
     return <GuestChat key={ad} scene={ad} initial={guest} name={character.name} creator={character.creator.name}
-      cover={publicGallery(character).coverUrl} disclosure={guestDisclosure()} />;
+      cover={publicGallery(character).coverUrl} disclosure={guestDisclosure()} signupBonus={signupBonusEnabled} />;
   }
 
   const tab = query.tab === "comments" ? "comments" : "profile";
