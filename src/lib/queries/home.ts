@@ -7,7 +7,6 @@ import { banners, characters, characterTags, chatRooms, homeSections } from "@/d
 import type { BannerType } from "@/lib/actions/admin-options";
 import { isRetiredBanner } from "@/lib/banner-text";
 import { HOME_PICK_SIZE, HOME_SECTION_MIN_ITEMS, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
-import { homeSecondPage } from "@/lib/queries/home-lineup";
 import { contestPicks } from "@/lib/contest-entries";
 import {
   accessibleWhere,
@@ -280,9 +279,9 @@ export async function firstChatPicks(viewer: CurrentUser, pairing: string, limit
 }
 
 /** 홈의 개인화 섹션: 최근 대화는 이어하기 카드로, 추천은 표지 카드로 읽는다 */
-export async function homePersonal(viewer: CurrentUser, pairing: string) {
+export async function homePersonal(viewer: CurrentUser, pairing: string, later: string[]) {
   const [resumes, recommended, liked, following] = await Promise.all([
-    recentResumes(viewer, 8, [...homeSecondPage]),
+    recentResumes(viewer, 8, later),
     recommendForUser(viewer, pairing, RECOMMEND_PICKS),
     listLikedCharacters(viewer, SECTION_LIMIT),
     listFollowingCharacters(viewer, { limit: SECTION_LIMIT, withinDays: 60 }),

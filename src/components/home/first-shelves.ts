@@ -73,7 +73,8 @@ export function homeFeed(
     }
     // 순위 숫자가 있는 목록은 순번을 보존한다. 그 외에는 제작자별 대표·관련 링크를 계산하기 전에 분리한다.
     const initial = section.ranked ? items : items.filter(item => !secondPage.has(item.id));
-    const later = section.ranked ? [] : items.filter(item => secondPage.has(item.id)).map(item => item.id);
+    const deferred = new Set(items.filter(item => secondPage.has(item.id)).map(item => item.id));
+    const later = section.ranked ? [] : [...secondPage].filter(id => deferred.has(id));
     const group = leadWorks({ ...row, items: initial });
     const leads = group?.leads ?? initial;
     // 찜은 링크 공개작도 포함한다. 팔로잉은 홈 장르 선호와 별개다.
