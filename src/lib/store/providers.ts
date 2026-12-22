@@ -138,6 +138,22 @@ export async function checkApple(proof: string, sandbox: boolean) {
 
 const publisher = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/" + app;
 export const playToken = z.string().regex(/^[\w.~+=:-]{10,4096}$/);
+// 공개 전 심사 계정의 상품 화면에서 발급과 구매 API 권한을 함께 확인한다.
+// 조회 범위를 한 분으로 한정하고 거래 필드를 요청하거나 응답을 저장하지 않는다.
+export async function checkPlayPublisher() {
+  const accessToken = await playPublisherToken();
+  const endTime = Date.now() - 60_000;
+  const query = new URLSearchParams({
+    startTime: String(endTime - 60_000), endTime: String(endTime), maxResults: "1", fields: "pageInfo",
+  });
+  const res = await fetch(publisher + "/purchases/voidedpurchases?" + query, {
+    method: "GET", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000),
+    headers: { authorization: "Bearer " + accessToken },
+  });
+  await res.body?.cancel();
+  if (!res.ok) throw Error("store_provider");
+}
+
 export async function playApi() {
   const accessToken = await playPublisherToken();
   async function request(path: string, post = false) {

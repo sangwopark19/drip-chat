@@ -3,7 +3,7 @@ import { sweepLive, sweepLocal } from "@/lib/mobile/campaign";
 import { trialAvailable } from "@/lib/mobile/auth/trial";
 import { internalConfig } from "@/lib/mobile/environment";
 import { sweepRevocations } from "@/lib/mobile/auth/revocations";
-import { drainStoreInbox } from "@/lib/store/inbox";
+import { drainReviewInbox, drainStoreInbox } from "@/lib/store/inbox";
 import { syncReviewPrices } from "@/lib/ai/review-pricing";
 import { recoverMobileMedia } from "@/lib/access/media";
 import { expireStaleGenerations } from "@/lib/chat/generation";
@@ -42,6 +42,10 @@ export async function GET(request: Request) {
         await pruneIntents(db);
       });
     },
+    reviewStore: async () => {
+      if (!prelaunch || !reviewEnabled() || !process.env.MOBILE_STORE_HMAC_KEY) return;
+      await runReview(await reviewDb(), () => drainReviewInbox(config));
+    },
     reviewPrices: async () => {
       if (process.env.MOBILE_REVIEW_AI_ENABLED !== "true" || !reviewEnabled()) return;
       await runReview(await reviewDb(), () => syncReviewPrices());
@@ -58,7 +62,7 @@ export async function GET(request: Request) {
     },
   };
   const entries = Object.entries(tasks).filter(([name]) =>
-    !prelaunch || name === "review" || name === "reviewPrices",
+    !prelaunch || name === "review" || name === "reviewPrices" || name === "reviewStore",
   );
   const results = await Promise.allSettled(entries.map(([, run]) => run()));
   const failed = entries.filter((_, i) => results[i].status === "rejected").map(([name]) => name);

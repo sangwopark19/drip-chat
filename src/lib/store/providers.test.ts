@@ -13,12 +13,12 @@ import { declareAge, getAge, saveVerifiedAge } from "@/lib/mobile/auth/consent";
 import { fulfillOrder } from "@/lib/payments";
 import { donationBalance, getWallet } from "@/lib/points";
 import { validateMobile } from "@/lib/mobile/environment";
-import { app, appleTransaction, playTransaction, skus, storeCatalog } from "./providers";
+import { app, checkPlayPublisher, appleTransaction, playTransaction, skus, storeCatalog } from "./providers";
 import { Client } from "pg";
 import { assertReviewMarker, reviewConnection } from "./review";
-import { playNotice } from "./notices";
+import { noticeRealm, playNotice } from "./notices";
 import { createStoreOrder, mockStoreContext, listStoreProducts, reconcileStorePurchase } from "./orders";
-import { drainStoreInbox, enqueueStore, liveContext, processNativeReceipt, readStoreJob, sealStoreJob } from "./inbox";
+import { drainReviewInbox, drainStoreInbox, enqueueStore, liveContext, processNativeReceipt, readStoreJob, sealStoreJob } from "./inbox";
 
 delete process.env.DATABASE_URL;
 process.env.PGLITE_DIR = "memory://";
@@ -252,6 +252,18 @@ test("심사 풀에서만 Supabase CA와 호스트 검증을 유지하고 URL의
   assert.equal(cert.fingerprint256, "80:70:25:AD:50:D4:ED:21:9D:2C:9C:7D:29:9C:00:4F:82:4E:B0:0C:F7:F6:5A:FE:F6:07:D0:7B:72:E6:CA:FA");
 });
 
+test("공개 전 스토어 알림은 시험 거래와 서명된 TEST만 격리 원장에 넣는다", async () => {
+  for (const kind of ["ONE_TIME_CHARGE", "PURCHASED", "REFUND", "VOIDED", "CONSUMPTION_REQUEST"]) {
+    assert.throws(() => noticeRealm(true, false, kind), /store_closed/);
+    assert.equal(noticeRealm(true, true, kind), "review");
+    assert.equal(noticeRealm(false, false, kind), "prod");
+    assert.equal(noticeRealm(false, true, kind), "review");
+  }
+  assert.equal(noticeRealm(true, false, "TEST"), "review");
+  assert.equal(noticeRealm(false, false, "TEST"), "prod");
+  await assert.rejects(drainReviewInbox(config), /review_scope/);
+});
+
 test("심사 DB·통지 경로를 구분하고 암호문을 다른 사건으로 옮겨도 풀 수 없다", () => {
   assert.throws(() => assertReviewMarker(config));
   const sealed = sealStoreJob(token, "one");
@@ -304,6 +316,7 @@ test("Play 소비 응답 유실과 환불 통지가 겹쳐도 팬 유입 적립�
   process.env = { ...oldEnv, VERCEL: "1", VERCEL_ENV: "production",
     MOBILE_PLAY_PUBLISHER: "areun-play-publisher@areun-mobile.iam.gserviceaccount.com",
     VERCEL_OIDC_TOKEN: [part({ alg: "RS256" }), part(claims), "fixture"].join(".") };
+  let accessChecks = 0;
   let consumed = 0;
   let pages = 0;
   let refunded = false;
@@ -319,6 +332,12 @@ test("Play 소비 응답 유실과 환불 통지가 겹쳐도 팬 유입 적립�
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer publisher-test");
     assert.equal(url.hostname, "androidpublisher.googleapis.com");
     if (url.pathname.endsWith("/voidedpurchases")) {
+      if (url.searchParams.get("fields") === "pageInfo") {
+        assert.equal(init?.method, "GET");
+        assert.equal(url.searchParams.get("maxResults"), "1");
+        assert.equal(Number(url.searchParams.get("endTime")) - Number(url.searchParams.get("startTime")), 60000);
+        return new Response(null, { status: ++accessChecks === 1 ? 403 : 200 });
+      }
       pages++;
       return Response.json(url.searchParams.has("token") ? {} : { tokenPagination: { nextPageToken: "second" } });
     }
@@ -337,6 +356,10 @@ test("Play 소비 응답 유실과 환불 통지가 겹쳐도 팬 유입 적립�
     assert.ok(input.endsWith("/purchases/productsv2/tokens/" + token));
     return Response.json(purchase);
   });
+  await assert.rejects(checkPlayPublisher(), /store_provider/);
+  await checkPlayPublisher();
+  assert.equal(accessChecks, 2);
+  assert.equal(consumed, 0);
   await assert.rejects(processNativeReceipt(ctx, "play", buyer, item.orderId, token), /response_lost/);
   assert.equal((await getWallet(buyer)).paid, 1000);
   assert.equal((await db.select().from(user).where(eq(user.id, creator)))[0].stars, 55);
@@ -570,6 +593,12 @@ test("심사 계정도 지갑·주문을 격리하고 제작자 수익 조회와
     await review
       .insert(mobileAccounts)
       .values({ userId, ageSource: "verified", ageBand: "19_plus", checkedAt: new Date() });
+    await runReview(ctx.db, async () => {
+      await enqueueStore(ctx, "play", "TEST", "fixture-test", null);
+      await enqueueStore(ctx, "play", "TEST", "fixture-test", null);
+      assert.deepEqual(await drainReviewInbox(config), { processed: 0, failed: 0, attention: 0 });
+      assert.equal(await review.$count(storeInbox), 1);
+    });
     const request = { userId, commandId: randomUUID(), store: "apple" as const, sku, won: 1100, version: 2 };
     await assert.rejects(createStoreOrder({ ...ctx, db }, request), /store_disabled/);
     await assert.rejects(createStoreOrder({ ...ctx, mode: "live" }, request), /dbId/);
