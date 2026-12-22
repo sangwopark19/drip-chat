@@ -52,12 +52,15 @@ export function lengthPrice(model: Pick<ModelLike, "id" | "cost">, multiplier: n
 /**
  * 기본 길이(1배) 답변의 본문 글자 수 어림(공백 포함). 요금 안내에 보여 준다.
  * 2026-12-22 실측(scripts/reply-probe.ts, 모델마다 16~40회)의 중앙값을 100자 단위로 내린 값이고, 재지 않은 모델은 넣지 않는다.
+ * GPT-6 Sol과 Gemini 4 Hydrogen은 이날 재지 않아 앞선 실측 값(Sol 2026-10-30~12-14, Hydrogen 2026-12-07)을 같은 단위로 내렸다.
  */
 const REPLY_CHARS: Record<string, number> = {
   "openai-gpt-6-luna": 1500,
   "openai-gpt-61-terra": 1900,
+  "openai-gpt-6-sol": 1600,
   "gemini-3-8-flash": 2000,
   "gemini-helium": 1800,
+  "gemini-4-hydrogen": 1600,
   "gemini-4-carbon": 1900,
   "claude-sonnet-5-5": 1300,
   "claude-opus-5-5": 1200,
