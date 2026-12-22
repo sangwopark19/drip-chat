@@ -34,6 +34,7 @@ test("같은 수단에 결제사가 둘이면 앞의 결제사를 쓰고, 한도
 });
 
 test("주문의 수단 이름에서 고른 수단을 되찾는다", () => {
+  assert.equal(easyMethodOf("삼성월렛 (머니)"), "samsungwallet");
   for (const method of PAY_METHODS) assert.equal(payMethodOf(PAY_METHOD_LABEL[method]), method);
   assert.equal(payMethodOf("카카오페이 (국민카드)"), "kakaopay");
   assert.equal(payMethodOf("신용카드 (국민카드)"), "card");
@@ -41,6 +42,15 @@ test("주문의 수단 이름에서 고른 수단을 되찾는다", () => {
   assert.equal(payMethodOf(null), null);
   assert.equal(easyMethodOf("신용카드"), null);
   assert.equal(easyMethodOf("네이버페이 (머니)"), "naverpay");
+});
+
+test("추가 간편결제는 KPN에만 열 수 있고 기존 설정과 순서를 보존한다", () => {
+  const original = "firstpay.kakaopay:all,firstpay.naverpay:all,firstpay.tosspay:all";
+  assert.equal(formatPayRoutes(parsePayRoutes(original)), original);
+  for (const method of ["samsungpay", "samsungwallet", "lpay", "elevenpay"]) {
+    const value = `${original},firstpay.${method}:admin`;
+    assert.equal(formatPayRoutes(parsePayRoutes(`${value},toss.${method}:all`)), value);
+  }
 });
 
 test("마지막에 쓴 수단을 먼저 고르되 막혔으면 쓸 수 있는 첫 수단으로 바꾼다", () => {
