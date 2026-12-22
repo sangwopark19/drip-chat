@@ -1,4 +1,3 @@
-import { consentError, trialConsent } from "@/lib/mobile/auth/trial";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -40,7 +39,6 @@ const error = (message: string, status = 400) => Response.json({ error: message 
 export async function POST(req: Request) {
   const current = await getCurrentUser();
   if (!current) return error("로그인이 필요합니다", 401);
-  if (process.env.MOBILE_CONFIG && (!(await trialConsent(current.id, "image")))) return consentError();
   let json: unknown;
   try {
     json = await req.json();
