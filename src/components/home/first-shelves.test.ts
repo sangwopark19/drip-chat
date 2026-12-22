@@ -103,6 +103,17 @@ test("작품 수가 적은 기획전·부스트와 관련 링크, 찜·팔로잉
   }
 });
 
+test("더보기 순서는 해당 필터의 대상에만 적용하고 실제 순위는 유지한다", () => {
+  const a = work("a", "one"), b = work("b", "two"), c = work("c", "three"), d = work("d", "four");
+  const feed = homeFeed([
+    shelf("contest", a, b, c), { ...shelf("male_today", a, b, c), ranked: true },
+  ], [d, c, a], new Set(["d", "c", "a"]));
+  assert.deepEqual(feed.ids, ["b", "d", "c", "a"]);
+  assert.deepEqual(feed.filters[0].ids, ["b", "c", "a"]);
+  assert.equal(feed.filters[0].firstCount, 1);
+  assert.deepEqual(feed.filters[1].ids, ["a", "b", "c"]);
+});
+
 test("편성 단독 후보도 합치고 차단 등으로 조회되지 않은 작품은 만들지 않는다", () => {
   const a = work("a", "one");
   assert.deepEqual(homeFeed([], [a], new Set(["absent"])).ids, ["a"]);

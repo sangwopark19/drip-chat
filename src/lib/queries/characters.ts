@@ -118,18 +118,19 @@ export function notBlockedWhere(viewer: CurrentUser | null): SQL[] {
   ];
 }
 
-/**
- * 공개 목록(홈·랭킹·검색·태그·카테고리)에 노출 가능한 캐릭터 조건.
- * 공개 + 전체 공개 + 심사 승인 + 운영 조치 없음 + 성인 필터 + viewer 차단 목록 제외.
- */
-export function listableWhere(viewer: CurrentUser | null): SQL {
-  const conditions: SQL[] = [
+/** 관리자 편성과 독자용 공개 목록에 공통으로 적용하는 작품 상태. */
+export function publicListingWhere(): SQL {
+  return and(
     eq(characters.status, "published"),
     eq(characters.visibility, "public"),
     eq(characters.reviewStatus, "approved"),
     eq(characters.moderation, "ok"),
-    ...notBlockedWhere(viewer),
-  ];
+  )!;
+}
+
+/** 홈·랭킹·검색 등 공개 목록에서는 독자의 차단과 연령 필터도 적용한다. */
+export function listableWhere(viewer: CurrentUser | null): SQL {
+  const conditions = [publicListingWhere(), ...notBlockedWhere(viewer)];
   if (!canSeeAdult(viewer)) conditions.push(eq(characters.isAdult, false));
   return and(...conditions)!;
 }
