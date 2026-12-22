@@ -23,6 +23,7 @@ import { finishGeneration, reserveChatCharge } from "@/lib/chat/charge-recovery"
 import { messageCost } from "@/lib/chat/pricing";
 import { settleReplyCharge } from "@/lib/chat/reply-charge";
 import { projectedText } from "@/lib/access/rooms";
+import { CONTINUE_STORY_TURN } from "@/lib/chat/memory-text";
 import { refreshMemoryBook } from "@/lib/chat/memory";
 import { aiPolicy, liveConsent } from "./ai-policy";
 import { liveProvider } from "./live-provider";
@@ -290,7 +291,7 @@ export async function startTurn(
         text: instruction,
         history: mobileHistory(
           room.messages.filter((m) => m.id !== messageId).map(({ role, text }) => ({ role, text })),
-          message?.text ?? "",
+          input.kind === "continue" ? CONTINUE_STORY_TURN : (message?.text ?? ""),
           claim.detailed,
         ),
       };

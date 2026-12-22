@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { closeDb, db } from "@/db";
 import { approveMessage } from "@/lib/access";
 import { grantPass } from "@/lib/passes";
+import { CONTINUE_STORY_TURN } from "@/lib/chat/memory-text";
 import { mobileHistory } from "./memory-pass";
 import {
   userPasses,
@@ -336,4 +337,13 @@ test("최근 20개와 별도로 세부기억 5개만 사용하고 보류 문구�
   );
   assert.deepEqual(selected.slice(-20), recent);
   assert.deepEqual(mobileHistory(all, "운동화", true), recent);
+});
+
+test("이어 쓰기는 긴 이전 질문 대신 직전 장면의 세부기억을 찾는다", () => {
+  const user = { role: "user", text: "우산 보관소가 어디에 있는지 궁금해" };
+  const scene = { role: "assistant", text: "기차역 시계가 보였다." };
+  const old = [{ role: "assistant", text: "우산 보관소" }, { role: "user", text: "기차역 약속" }];
+  const lines = [...old, ...Array.from({ length: 18 }, () => ({ role: "assistant", text: "다음 날" })), user, scene];
+  assert.deepEqual(mobileHistory(lines, CONTINUE_STORY_TURN, true).slice(0, -20), [old[1]]);
+  assert.deepEqual(mobileHistory(lines, "", true).slice(0, -20), [old[0]]);
 });
