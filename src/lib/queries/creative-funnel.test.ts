@@ -98,8 +98,8 @@ test("커뮤니티 글의 체험은 독자 전환에 따로 남고 가입·결�
   await visit("ad", a);
   await visit("community", a, { utmSource: "dc_yeo", utmMedium: "", utmCampaign: "", utmContent: "" });
   await visit("other", a, { utmSource: "dc_other", utmMedium: "", utmCampaign: "", utmContent: "" });
-  const row = await store.createGuest("secret", "wish");
-  const hold = await store.reserveTurn("secret", row.id, "wish", 0);
+  const row = await store.createGuest("secret", AD_WORK, "wish");
+  const hold = await store.reserveTurn("secret", { id: row.id, work: AD_WORK, scene: "wish" }, 0);
   const view = (await store.finishTurn(row.id, hold.pending!, { text: "질문", answer: "답변", model: "mock" }))!;
   // 다른 유입의 방문 번호나 등록하지 않은 값으로는 연결하지 않는다.
   for (const id of ["ad", "other"]) await measureGuestReply(view, { session: id, visitor: id });
@@ -107,7 +107,7 @@ test("커뮤니티 글의 체험은 독자 전환에 따로 남고 가입·결�
   await measureGuestReply(view, { session: "community", visitor: "community" });
   assert.deepEqual((await db.select().from(adGuestTrials)).map(t => t.sessionId), ["community"]);
   await db.update(adGuestTrials).set({ firstAt: ago(100) });
-  const result = await store.enterAdRoom("new", { id: row.id, verifiedCode: true });
+  const result = await store.enterTrialRoom("new", { id: row.id, verifiedCode: true });
   assert.ok("roomId" in result);
   await measureTransfer(row.id, result.roomId, "new");
   await pay();
@@ -125,9 +125,9 @@ test("커뮤니티 글의 체험은 독자 전환에 따로 남고 가입·결�
 test("방문과 쿠키 소유권을 검증하고 첫 답변부터 5회, 외부 가입, 이관 후 추가 발화, 첫 결제까지 순서대로 센다", async () => {
   await visit("original", a);
   await visit("switched", a, { userId: "new", landingPath: "/signup", utmTerm: "browser_switch", startedAt: ago(70) });
-  const row = await store.createGuest("secret", "box");
+  const row = await store.createGuest("secret", AD_WORK, "box");
   for (let i = 0; i < 5; i++) {
-    const hold = await store.reserveTurn("secret", row.id, "box", i);
+    const hold = await store.reserveTurn("secret", { id: row.id, work: AD_WORK, scene: "box" }, i);
     const view = (await store.finishTurn(row.id, hold.pending!, { text: "질문", answer: "답변", model: "mock" }))!;
     if (i === 0) {
       await measureGuestReply(view, { session: "original", visitor: "wrong" });
@@ -137,7 +137,7 @@ test("방문과 쿠키 소유권을 검증하고 첫 답변부터 5회, 외부 �
     assert.equal((await report()).completed, i === 4 ? 1 : 0);
   }
   await db.update(adGuestTrials).set({ firstAt: ago(100), completedAt: ago(80) });
-  const result = await store.enterAdRoom("new", { id: row.id, verifiedCode: true });
+  const result = await store.enterTrialRoom("new", { id: row.id, verifiedCode: true });
   assert.ok("roomId" in result);
   await measureTransfer(row.id, result.roomId, "old");
   assert.equal((await report()).joined, 0);
@@ -152,6 +152,34 @@ test("방문과 쿠키 소유권을 검증하고 첫 답변부터 5회, 외부 �
   assert.deepEqual([final.converted, final.firstPayers, final.revenue], [1,1,10000]);
   assert.deepEqual(funnelSteps(final).slice(1).map(item => item.count), [1,1,1,1,1]);
   assert.ok(!JSON.stringify(final).includes("이어가기"));
+});
+
+test("광고 작품에서 시작해 다른 작품에서 5회를 채우고 가입해도 원래 소재의 완료와 가입으로 센다", async () => {
+  await visit("ad", a);
+  const scene = { id: "s", title: "첫 만남", firstMessage: "안녕", situation: "", date: "", location: "", playGuide: "", replySuggestions: [] };
+  const [other] = await db.insert(characters).values({ creatorId: "creator", name: "다른 작품", status: "published", visibility: "public", reviewStatus: "approved", scenarios: [scene] }).returning();
+  const reply = async (work: string, name: string, index: number) => {
+    const row = await store.createGuest("secret", work, name);
+    const hold = await store.reserveTurn("secret", { id: row.id, work, scene: name }, index);
+    const view = (await store.finishTurn(row.id, hold.pending!, { text: "질문", answer: "답변", model: "mock" }))!;
+    await measureGuestReply(view, { session: "ad", visitor: "ad" });
+    return view;
+  };
+  await reply(other.id, "s", 0);
+  assert.equal((await report()).started, 0, "광고하지 않는 작품의 답변은 소재의 시작으로 세지 않는다");
+  await reply(AD_WORK, "box", 0);
+  for (let i = 1; i < 3; i++) await reply(other.id, "s", i);
+  assert.deepEqual([(await report()).started, (await report()).completed], [1, 0]);
+  const last = await reply(other.id, "s", 3);
+  assert.equal(last.left, 0);
+  assert.equal((await report()).completed, 1);
+  await db.update(adGuestTrials).set({ firstAt: ago(100), completedAt: ago(80) });
+  const result = await store.enterTrialRoom("new", { id: last.id, verifiedCode: true });
+  assert.ok("roomId" in result);
+  await measureTransfer(last.id, result.roomId, "new");
+  assert.equal((await report()).joined, 0);
+  for (const moved of await store.moveOtherTrials("new", { id: last.id })) await measureTransfer(moved.id, moved.roomId, "new");
+  assert.equal((await report()).joined, 1);
 });
 
 test("조기 가입을 포함하고 기존 회원과 방문 24시간을 넘긴 결제는 제외한다", async () => {

@@ -5,9 +5,10 @@ import { WorkPrice } from "@/components/character/work-price";
 import { cookies } from "next/headers";
 import { GuestChat } from "@/components/chat/guest-chat";
 import { JoinRoom } from "@/app/(main)/chat/guest/join-room";
-import { advertisedScene, communityScene } from "@/lib/guest/scenes";
-import { guestDisclosure } from "@/lib/guest/reply";
-import { guestByOwner, guestEligible, guestView, GUEST_COOKIE } from "@/lib/guest/store";
+import { advertisedScene, chosenScene, communityScene, guestEligible, guestScenario, isScene, sceneStart } from "@/lib/guest/scenes";
+import { trialStage } from "@/lib/guest/stage";
+import { guestState, GUEST_COOKIE } from "@/lib/guest/store";
+import { chatReturnPath } from "@/lib/chat/start-intent";
 import { cache, Suspense } from "react";
 import { desc, eq } from "drizzle-orm";
 import Link from "next/link";
@@ -152,16 +153,22 @@ async function CharacterProfile({
   }
 
   const ad = advertisedScene(character.id, query);
-  const trial = ad ?? communityScene(character.id, query);
-  if (trial && guestEligible(character)) {
-    const guest = guestView(await guestByOwner((await cookies()).get(GUEST_COOKIE)?.value));
-    if (!viewer) {
-      return <GuestChat key={trial} scene={trial} initial={guest} name={character.name} creator={character.creator.name}
-        cover={publicGallery(character).coverUrl} disclosure={guestDisclosure()} signupBonus={signupBonusEnabled} />;
+  const trial = ad ?? communityScene(character.id, query) ?? chosenScene(character, query);
+  const open = guestEligible(character);
+  const guest = open && (trial || !viewer) ? await guestState((await cookies()).get(GUEST_COOKIE)?.value, character.id) : null;
+  if (trial && guest) {
+    const { view, left } = guest;
+    // 하던 대화가 있으면 새로 고른 장면 대신 그 대화를 잇는다.
+    const scene = view?.turns.length ? view.scene : trial;
+    if (!viewer && guestScenario(character, scene)) {
+      const start = isScene(scene) ? `/character/${character.id}`
+        : await chatReturnPath({ characterId: character.id, scenarioId: scene, scenarioIndex: character.scenarios.findIndex(s => s.id === scene) });
+      return <GuestChat key={scene} scene={scene} stage={trialStage(character, scene)} initial={view} left={left} start={start}
+        signupBonus={signupBonusEnabled} />;
     }
-    if (guest?.turns.length) return <JoinRoom id={guest.id} />;
-    // 커뮤니티 글을 누른 회원은 작품 상세를 그대로 본다. 방을 바로 여는 것은 광고뿐이다.
-    if (ad) return <JoinRoom scene={ad} />;
+    if (viewer && view?.turns.length) return <JoinRoom id={view.id} work={{ id: character.id, name: character.name }} />;
+    // 커뮤니티 글이나 체험 주소를 누른 회원은 작품 상세를 그대로 본다. 방을 바로 여는 것은 광고뿐이다.
+    if (viewer && ad) return <JoinRoom scene={ad} work={{ id: character.id, name: character.name }} />;
   }
 
   const tab = query.tab === "comments" ? "comments" : "profile";
@@ -326,7 +333,9 @@ async function CharacterProfile({
               ) : (
                 <p className="mt-6 rounded-xl bg-muted/50 p-4 text-sm">아직 시작 상황이 없어 대화할 수 없어요.</p>
               )}
-              {scenarios.length > 0 && <StartActions characterId={character.id} className={START_BAR} invite={invite ? { id: invite.id, name: invite.name } : undefined} />}
+              {scenarios.length > 0 && <StartActions characterId={character.id} className={START_BAR}
+                trial={!viewer && guest ? { left: guest.left, scene: guest.view?.turns.length ? sceneStart(guest.view.scene) : undefined } : undefined}
+                invite={invite ? { id: invite.id, name: invite.name } : undefined} />}
 
               <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t pt-5">
                 <div className="flex min-w-0 items-center gap-2">

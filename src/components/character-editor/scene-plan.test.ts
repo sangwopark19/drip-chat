@@ -80,7 +80,6 @@ export async function adultContentLevelFor() { return null; }
 export async function rateLimit() { return true; }
 export async function loadPreviewWorld() { return null; }
 export async function findUtilityChatModel() { return { id: "mock" }; }
-export function webAiGuard() { return undefined; }
 export async function recordUsage() {}
 export function textUsage() { return {}; }
 export function failureNote() { return ""; }
@@ -90,7 +89,7 @@ test("편집기에서만 5번째까지 짧게, 6번째 일반 분량이 이어�
   process.env.MOCK_CHUNK_DELAY_MS = "1";
   const hooks = registerHooks({
     resolve(id, context, next) {
-      if (["@/lib/session", "@/lib/rate-limit", "@/lib/ai/models", "@/lib/ai/usage", "@/lib/mobile/web-ai", "@/lib/worlds/linked"].includes(id)) {
+      if (["@/lib/session", "@/lib/rate-limit", "@/lib/ai/models", "@/lib/ai/usage", "@/lib/worlds/linked"].includes(id)) {
         return { shortCircuit: true, url: pathToFileURL(__filename).href };
       }
       return next(id, context);

@@ -1,5 +1,4 @@
 import "server-only";
-import { webAiGuard } from "@/lib/mobile/web-ai";
 import { and, asc, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import sharp from "sharp";
@@ -336,7 +335,7 @@ export async function generateImages(input: GenerateImagesInput) {
   for (let i = 0; i < total; i++) {
     let produced: { kind: "image" | "image_edit"; modelId: string } | null = null;
     try {
-      const generate = (timeoutMs?: number) => attempt("image", model.id, generateImage({ ...request, quality: input.quality, timeoutMs }, webAiGuard(usageScope, "image", model.id)));
+      const generate = (timeoutMs?: number) => attempt("image", model.id, generateImage({ ...request, quality: input.quality, timeoutMs }));
       const reference = input.reference;
       const drawn = reference?.models.length
         ? await renderWithReference(
@@ -352,7 +351,7 @@ export async function generateImages(input: GenerateImagesInput) {
                   aspectRatio: aspect.request,
                   safeMode: !uncensored,
                   timeoutMs,
-                }, webAiGuard(usageScope, "image", editModel)),
+                }),
               ),
             generate,
           )
