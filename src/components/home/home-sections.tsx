@@ -114,7 +114,7 @@ export function ResumeRow({ items, title }: { items: ResumeItem[]; title?: strin
   );
 }
 
-export function CoverRow({ title, description, href, items, ranked, liked, priority, mobileOmit }: {
+export function CoverRow({ title, description, href, items, ranked, liked, priority }: {
   title: string;
   description?: string;
   href?: string;
@@ -122,7 +122,6 @@ export function CoverRow({ title, description, href, items, ranked, liked, prior
   ranked?: boolean;
   liked?: boolean;
   priority?: boolean;
-  mobileOmit?: ReadonlySet<string>;
 }) {
   if (!items.length) return null;
   return (
@@ -135,7 +134,6 @@ export function CoverRow({ title, description, href, items, ranked, liked, prior
             priority={priority && i < 2}
             rank={ranked ? i + 1 : undefined}
             liked={liked}
-            className={mobileOmit?.has(c.id) ? "max-sm:hidden" : undefined}
           />
         ))}
       </HScroll>

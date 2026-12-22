@@ -368,7 +368,7 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 
 ## 크리스마스 광고와 홈 배너
 
-2026-12-15 배포 후 `/seed/banners/posters/`의 두 그림과 이벤트 상세가 열리는지 확인하고 `scripts/ops/2026-12-15-christmas-home-banners.sql`을 한 번 실행한다. 이 폴더는 문구를 포함한 1600×686 홈 배너용이다. 관리자에서 라벨, 제목, 부제, 태그를 비워 두면 그림만 보인다. 두 그림의 대체 텍스트는 `banner-carousel.tsx`에 있다. 충전은 1월 3일까지, 공모전은 응모 마감일인 12월 31일까지 한국 시간 기준으로 노출한다. 조기 종료하거나 이전 코드로 되돌릴 때는 먼저 `/admin/banners`에서 해당 배너를 끈다.
+2026-12-15 배포 후 `/seed/banners/posters/`의 두 그림과 이벤트 상세가 열리는지 확인하고 `scripts/ops/2026-12-15-christmas-home-banners.sql`을 한 번 실행한다. 이 폴더는 문구를 포함한 1600×686 홈 배너용이다. 이 두 배너의 라벨·제목·부제·태그가 비어 있으면 홈에서는 `banner-carousel.tsx`의 문안과 `/seed/banners/winter-gifts.webp` 배경으로 가로형 배너를 표시한다. 그 외에 문구를 비운 배너는 원본을 그대로 보여 준다. 관리자에 등록한 순서와 연결 주소를 확인한다. 충전은 1월 3일까지, 공모전은 응모 마감일인 12월 31일까지 한국 시간 기준으로 노출한다. 조기 종료하거나 이전 코드로 되돌릴 때는 먼저 `/admin/banners`에서 해당 배너를 끈다.
 
 기존 광고 주소 `/events/christmas-gift`에서 `utm_medium=paid_social`이고 매체와 캠페인이 `x / xmas26_card` 또는 `tiktok / xmas26_carousel`이면 홈으로 임시 이동한다. 추적 파라미터는 유지한다. 배너와 일반 공유 링크에는 광고 파라미터를 붙이지 않는다. 두 광고의 매개변수가 그대로 남아 있는데 행사 문서가 열린 경우에는 `AdHomeRecovery`가 홈으로 한 번 이동한다. 광고 도착지를 원래대로 돌리려면 `next.config.ts`의 두 리디렉션과 행사 화면의 `AdHomeRecovery`를 함께 제거하고 배포한다.
 
