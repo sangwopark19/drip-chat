@@ -109,3 +109,36 @@ test("이동이 무시되면 제한 시간에 풀리고, 앱에서 돌아오거�
   t.mock.timers.tick(60_000);
   assert.deepEqual(events, ["timeout", "return", "return"]);
 });
+
+test("카카오톡은 보이는 화면에서만 5초 대기하고 웹 재시도 뒤 늦은 타이머를 무시한다", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const page = Object.assign(new EventTarget(), { setTimeout, clearTimeout });
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  Object.assign(globalThis, { window: page, document: doc });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "window");
+    Reflect.deleteProperty(globalThis, "document");
+  });
+  const events: string[] = [];
+  const start = () => watchSocialRedirect(event => events.push(event), "talk");
+  const first = start();
+  t.mock.timers.tick(4999);
+  assert.deepEqual(events, []);
+  t.mock.timers.tick(1);
+  first();
+  assert.deepEqual(events, ["timeout"]);
+  const next = start();
+  doc.hidden = true;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  t.mock.timers.tick(30_000);
+  doc.hidden = false;
+  doc.dispatchEvent(new Event("visibilitychange"));
+  t.mock.timers.tick(1999);
+  assert.deepEqual(events, ["timeout"]);
+  t.mock.timers.tick(1);
+  next();
+  const cancel = start();
+  cancel();
+  t.mock.timers.tick(12_000);
+  assert.deepEqual(events, ["timeout", "return"]);
+});

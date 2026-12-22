@@ -17,6 +17,7 @@ import {
 } from "./auth-entry";
 import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
 import { prepareSocialRedirect, watchSocialRedirect } from "./social-redirect";
+import { preferKakaoWeb, rememberKakaoFailure } from "./kakao-recovery";
 import { nextTarget } from "./next-target";
 import { withNext } from "./safe-next";
 
@@ -48,11 +49,24 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   const [failure, setFailure] = useState(callbackError);
   const [redirecting, setRedirecting] = useState(false);
   const [offerKakaoWeb, setOfferKakaoWeb] = useState(false);
+  const [webFirst, setWebFirst] = useState(false);
   const [menuPath, setMenuPath] = useState("");
   const [guide, setGuide] = useState<BrowserProvider | undefined>(showBrowserGuide ? "google" : embedded ? browser?.provider : undefined);
   const [emailOpen, setEmailOpen] = useState(false);
   const inFlight = useRef<Attempt | null>(null);
   const reported = useRef(false);
+  useEffect(() => {
+    if (!linking && !embedded && providers.kakao && preferKakaoWeb()) {
+      queueMicrotask(() => setWebFirst(true));
+    }
+  }, [embedded, linking, providers.kakao]);
+
+  function suggestWeb() {
+    if (linking) return;
+    rememberKakaoFailure();
+    setWebFirst(true);
+    setOfferKakaoWeb(false);
+  }
   useEffect(() => {
     if (!linking && !reported.current && (callbackError || resume)) {
       reported.current = true;
@@ -99,6 +113,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
 
   function cancel() {
     if (!inFlight.current) return;
+    if (offerKakaoWeb) suggestWeb();
     if (!linking) trackEvent("auth_social_cancel");
     reset();
   }
@@ -123,14 +138,16 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
     }
 
     let stage: "request" | "web" | "talk" = "request";
-    function failed(message?: string) {
+    function failed(message?: string, timedOut = false) {
       if (inFlight.current !== attempt) return;
+      if (stage === "talk") suggestWeb();
       if (!linking) {
+        if (stage === "talk") trackEvent(timedOut ? "auth_kakao_talk_timeout" : "auth_kakao_talk_rejected");
         trackEvent(stage === "request" ? "auth_social_request_error" : stage === "talk" ? "auth_kakao_talk_error" : "auth_social_redirect_error");
         trackEvent("auth_social_error");
       }
       setFailure(message ?? (stage === "request" ? NETWORK_ERROR : stage === "talk"
-        ? "카카오톡이 열리지 않으면 카카오계정으로 계속해 주세요."
+        ? "카카오톡 실행을 확인하지 못했어요. 카카오계정으로 웹에서 계속할 수 있어요."
         : "로그인 화면을 열지 못했어요. 다시 시도하거나 다른 방법을 선택해 주세요."));
       reset();
     }
@@ -152,11 +169,12 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
       setOfferKakaoWeb(stage === "talk");
       attempt.stop = watchSocialRedirect(reason => {
         if (inFlight.current !== attempt) return;
-        if (reason === "timeout") return failed();
+        if (reason === "timeout") return failed(undefined, true);
+        if (stage === "talk") suggestWeb();
         if (!linking) trackEvent("auth_social_return");
         setFailure("로그인을 마치지 못했다면 다시 시도해 주세요.");
         reset();
-      });
+      }, linking ? "web" : redirect.kind);
       if (!linking) trackEvent(provider === "kakao" ? `auth_kakao_${stage}` : `auth_${provider}_redirect`);
       await redirect.open();
     } catch {
@@ -205,9 +223,10 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
             const linked = connected.includes(provider);
             const kakao = provider === "kakao";
             const name = SOCIAL_PROVIDER_LABELS[provider];
+            const web = kakao && !linking && !embedded && webFirst;
             const talk = kakao && resume === "kakao" && browser?.talkBrowser && process.env.NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY?.trim();
             const label = linking ? `${name} ${linked ? "연결됨" : "연결하기"}`
-              : talk ? "카카오톡으로 로그인" : kakao ? "카카오 로그인" : `${name}로 계속하기`;
+              : web ? "카카오계정으로 웹에서 계속하기" : talk ? "카카오톡으로 로그인" : kakao ? "카카오 로그인" : `${name}로 계속하기`;
             const webHint = kakao && embedded && !linking;
             const canCancel = redirecting && pending === provider;
             return (
@@ -219,11 +238,17 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
                   disabled={pending !== null || linked}
                   aria-busy={pending === provider}
                   aria-describedby={webHint ? "kakao-web-help" : undefined}
-                  onClick={() => void start(provider)}
+                  onClick={() => void start(provider, web)}
                 >
                   {pending === provider ? <Loader2 data-icon="inline-start" className="animate-spin" /> : <ProviderIcon provider={provider} />}
                   {label}
                 </Button>
+                {web && !pending && browser?.talkBrowser && process.env.NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY?.trim() && (
+                  <button type="button" className="min-h-11 text-sm underline underline-offset-4" onClick={() => {
+                    setWebFirst(false);
+                    void start("kakao");
+                  }}>카카오톡 앱으로 다시 시도</button>
+                )}
                 {webHint && (
                   <p id="kakao-web-help" className="-mt-1 break-keep text-center text-xs text-muted-foreground">
                     카카오계정 로그인 페이지가 열려요.
@@ -235,6 +260,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
                       <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => {
                         // 카카오톡에 넘긴 일회용 state는 재사용하지 않는다.
                         reset();
+                        suggestWeb();
                         void start("kakao", true);
                       }}>
                         카카오계정으로 웹에서 계속하기

@@ -17,14 +17,14 @@ export async function prepareSocialRedirect(provider: SocialProvider, href: stri
 }
 
 /** 앱에서 인증 중인 시간은 세지 않는다. 원 화면으로 복귀하면 콜백 이동을 잠시 기다린 뒤 잠금을 푼다. */
-export function watchSocialRedirect(recover: (reason: "return" | "timeout") => void) {
+export function watchSocialRedirect(recover: (reason: "return" | "timeout") => void, kind: "talk" | "web" = "web") {
   let timer: number | undefined;
   function schedule(reason: "return" | "timeout") {
     window.clearTimeout(timer);
     if (!document.hidden) {
       timer = window.setTimeout(() => {
         if (!document.hidden) recover(reason);
-      }, reason === "return" ? 2000 : 12_000);
+      }, reason === "return" ? 2000 : kind === "talk" ? 5000 : 12_000);
     }
   }
   function visibility() { schedule("return"); }

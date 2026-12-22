@@ -20,6 +20,7 @@ import type { CouponVerification } from "./coupon-link";
 import { ReferralCard } from "./referral-card";
 import { REFERRAL_CODE_PATTERN, REFERRAL_COOKIE } from "./referral-cookie";
 import { Roulette } from "./roulette";
+import { storeHref } from "./store-href";
 import { StoreSection } from "./section";
 
 /** 본인의 등록 내역만 확인한다. 미등록 코드의 유효 여부는 등록 시 서버에서 판정한다. */
@@ -29,7 +30,8 @@ async function registration(userId: string, code: string) {
   return row;
 }
 
-export async function RewardsTab({ userId, verifyEmail, coupon, verification }: {
+export async function RewardsTab({ userId, verifyEmail, coupon, verification, fromRoom }: {
+  fromRoom: boolean;
   userId: string;
   verifyEmail?: string;
   coupon?: string;
@@ -54,6 +56,7 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification }: 
     : initialCode
       ? "미리 입력된 코드를 확인하고 등록을 눌러 주세요."
       : "이벤트로 받은 쿠폰 코드를 입력해 주세요. 쿠폰은 계정당 한 번만 쓸 수 있어요.";
+  const chargeHref = storeHref("charge", { fromRoom });
   const couponSection = (
     <StoreSection
       id="coupon"
@@ -73,11 +76,11 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification }: 
       {registered && gift?.code !== coupon && (
         <p role="status" className="mb-3 text-sm">
           {registered.usedAt ? "이미 충전에 사용한 쿠폰이에요." : "이미 등록한 쿠폰이에요."}{" "}
-          <Link href="/store?tab=history" className="font-medium underline underline-offset-4">이용 내역 보기</Link>
+          <Link href={storeHref("history", { fromRoom })} className="font-medium underline underline-offset-4">이용 내역 보기</Link>
         </p>
       )}
-      {gift && <ChargeGiftNotice gift={gift} />}
-      <CouponForm key={initialCode} initialCode={initialCode} verifyEmail={verifyEmail} />
+      {gift && <ChargeGiftNotice chargeHref={chargeHref} gift={gift} />}
+      <CouponForm chargeHref={chargeHref} key={initialCode} initialCode={initialCode} verifyEmail={verifyEmail} />
     </StoreSection>
   );
 
@@ -106,7 +109,7 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification }: 
           </div>
           {!coupon && (
             <Button asChild size="sm" className="shrink-0 rounded-full">
-              <Link href="/settings/account">인증하기</Link>
+              <Link href="/settings/account" target={fromRoom ? "_blank" : undefined} rel="noreferrer">인증하기{fromRoom && " (새 탭)"}</Link>
             </Button>
           )}
         </div>

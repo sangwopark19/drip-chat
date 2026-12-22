@@ -150,6 +150,8 @@ test("교체 전후 같은 캠페인과 브라우저 전환을 나누고 인증 
   await visit("only-switch", 89, { ...campaign, utmContent: "tiktok_only_1216_browser_switch", landingPath: "/signup" });
   await db.insert(analyticsEvents).values([
     { id: "sdk", sessionId: "mixed", type: "event", name: "auth_kakao_talk", path: "/login" },
+    { id: "sdk-timeout", sessionId: "mixed", type: "event", name: "auth_kakao_talk_timeout", path: "/login" },
+    { id: "sdk-rejected", sessionId: "mixed", type: "event", name: "auth_kakao_talk_rejected", path: "/login" },
     { id: "web1", sessionId: "only", type: "event", name: "auth_kakao_web", path: "/signup" },
     { id: "web2", sessionId: "only2", type: "event", name: "auth_kakao_web", path: "/login" },
     { id: "fail1", sessionId: "only2", type: "event", name: "auth_social_redirect_error", path: "/login" },
@@ -161,7 +163,7 @@ test("교체 전후 같은 캠페인과 브라우저 전환을 나누고 인증 
   const web = rows.find(row => row.tiktokOnly && row.landing === "/")!;
   assert.equal(web.browsers, 1);
   assert.deepEqual(web.steps, { auth_kakao_web: 1, auth_social_redirect_error: 1 });
-  assert.deepEqual(rows.find(row => !row.tiktokOnly)?.steps, { auth_kakao_talk: 1 });
+  assert.deepEqual(rows.find(row => !row.tiktokOnly)?.steps, { auth_kakao_talk: 1, auth_kakao_talk_timeout: 1, auth_kakao_talk_rejected: 1 });
   assert.deepEqual(rows.find(row => row.tiktokOnly && row.placement === "브라우저 전환 링크")?.steps, { auth_google_resume: 1 });
 });
 

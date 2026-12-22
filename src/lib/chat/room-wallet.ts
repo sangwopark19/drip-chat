@@ -120,21 +120,40 @@ function digest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("base64url");
 }
 
-/** 상품·권한·쿠폰·잔액이 달라졌으면 이전 동의로 결제하지 않는다. 금액·지급은 기존 결제 서버가 결정한다. */
-export async function validateRoomOrder(current: CurrentUser, input: CheckoutRequest, kind: string, productId: string): Promise<RoomOrder> {
-  const room = await checkoutRoom(current, input.roomId);
-  if (!room || kind !== "charge" || !canCharge(current, room)) throw new PaymentError("이 방에서는 충전할 수 없어요.");
+/** 상점에서 예상 횟수를 보여줄 때와 주문 직전에 같은 방식으로 선차감을 계산한다. */
+async function roomQuote(current: CurrentUser, room: WalletRoom, modelId: string) {
   const [[model], balance, { info, giftCode }] = await Promise.all([
-    db.select().from(aiModels).where(and(eq(aiModels.id, input.modelId), eq(aiModels.enabled, true))),
+    db.select().from(aiModels).where(and(eq(aiModels.id, modelId), eq(aiModels.enabled, true))),
     roomBalance(current.id, room.characterId, room.nonCommercial),
     roomOffer(current, room),
   ]);
   const pass = (kind: string) => balance.passes.some(p => p.kind === kind);
-  const fixed = model && messageCost({
+  if (!model || !canUseEarlyModel(model, current.clubTier)) return null;
+  const cost = messageCost({
     model, multiplier: 1, thinking: "low", unlimitedPass: pass("unlimited"),
     noteExtended: !!room.extended, memoryChunks: room.detailedMemory && pass("memory_plus") ? room.memoryChunks : 0,
-  }).total;
-  if (!model || !canUseEarlyModel(model, current.clubTier) || fixed !== input.fixed || balance.spendable !== input.spendable
+  });
+  return { model: { id: model.id, name: model.name }, balance, cost, info, giftCode };
+}
+
+export async function storeRoomQuote(current: CurrentUser, roomId: string, modelId: string) {
+  if (!checkoutSchema.shape.modelId.safeParse(modelId).success) return null;
+  const room = await checkoutRoom(current, roomId);
+  if (!room || !canCharge(current, room)) return null;
+  const quote = await roomQuote(current, room, modelId);
+  if (!quote || !quote.info.products.length || quote.cost.total <= 0) return null;
+  // 비공개 쿠폰 코드와 결제용 키는 이 응답에 넣지 않는다.
+  return { model: quote.model, balance: quote.balance, cost: quote.cost, offer: quote.info };
+}
+
+/** 상품·권한·쿠폰·잔액이 달라졌으면 이전 동의로 결제하지 않는다. 금액·지급은 기존 결제 서버가 결정한다. */
+export async function validateRoomOrder(current: CurrentUser, input: CheckoutRequest, kind: string, productId: string): Promise<RoomOrder> {
+  const room = await checkoutRoom(current, input.roomId);
+  if (!room || kind !== "charge" || !canCharge(current, room)) throw new PaymentError("이 방에서는 충전할 수 없어요.");
+  const quote = await roomQuote(current, room, input.modelId);
+  if (!quote) throw new PaymentError("사용할 수 있는 모델을 다시 확인해 주세요.");
+  const { cost, balance, info, giftCode } = quote;
+  if (cost.total !== input.fixed || balance.spendable !== input.spendable
     || !info.products.some(p => p.id === productId) || info.revision !== input.revision) {
     throw new PaymentError("잔액이나 상품 조건이 바뀌었어요. 새 정보를 확인한 뒤 다시 선택해 주세요.");
   }

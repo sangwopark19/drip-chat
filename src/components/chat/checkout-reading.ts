@@ -3,7 +3,6 @@ import type { RoomReading } from "./room-reading";
 export const READING_TTL = 45 * 60_000;
 const STORAGE_KEY = "areun.checkout.reading.v1";
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
-type Reading = RoomReading & { rejected?: string };
 export type CheckoutReturn = { slot: string; test: boolean; outcome: "success" | "cancel" | "fail" };
 const utf8 = new TextEncoder();
 
@@ -15,7 +14,7 @@ function keyFrom(secret: string) {
  * 카드사로 떠나기 직전에만 현재 탭에 하나 둔다. 주문 번호, 회원·방 번호, 키, 초안 원문은 저장하지 않는다.
  * 계정과 방에 종속된 키는 서버가 소유권과 접근을 확인한 채팅 화면에서만 받는다.
  */
-export async function saveCheckoutReading(secret: string, slot: string, reading: Reading, store: StorageLike = sessionStorage, now = Date.now()) {
+export async function saveCheckoutReading(secret: string, slot: string, reading: RoomReading, store: StorageLike = sessionStorage, now = Date.now()) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const expires = now + READING_TTL;
   const data = await crypto.subtle.encrypt(
@@ -49,7 +48,7 @@ export async function takeCheckoutReading(secret: string, store: StorageLike, no
     const bytes = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv: Uint8Array.from(iv), additionalData: utf8.encode(slot) }, await keyFrom(secret), Uint8Array.from(data),
     );
-    const reading = JSON.parse(new TextDecoder().decode(bytes)) as Reading & { expires: number };
+    const reading = JSON.parse(new TextDecoder().decode(bytes)) as RoomReading & { expires: number };
     if (reading.expires !== expires || expires > now + READING_TTL) return null;
     return { reading, test: test === true, outcome: outcome as CheckoutReturn["outcome"] };
   } catch {
