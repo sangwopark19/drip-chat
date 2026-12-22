@@ -2,6 +2,7 @@ import "server-only";
 import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 
+import { playPublisherEnabled } from "@/lib/mobile/google-identity";
 import { readerWallet } from "@areun/mobile-contracts";
 import { inReview } from "@/db";
 import { orders, storeOrders, storeTransactions, userPasses } from "@/db/schema";
@@ -161,7 +162,7 @@ export async function handleStore(
       if (!/^[a-f0-9]{64}$/.test(process.env.MOBILE_STORE_INBOX_KEY ?? "")) throw Error("store_disabled");
       if (store === "apple") appleApi(review);
       else if (
-        !process.env.MOBILE_PLAY_PUBLISHER ||
+        !playPublisherEnabled() ||
         !process.env.MOBILE_PLAY_SUBSCRIPTION ||
         !process.env.MOBILE_PLAY_PUSH_EMAIL
       )

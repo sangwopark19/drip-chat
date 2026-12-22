@@ -6,6 +6,7 @@ import { z } from "zod";
 const team = "sangwopark19icons-1055s-projects";
 const provider = "//iam.googleapis.com/projects/209986261157/locations/global/workloadIdentityPools/areun-fcm-prod/providers/vercel-prod";
 const sender = "areun-fcm-sender@areun-mobile.iam.gserviceaccount.com";
+const publisher = "areun-play-publisher@areun-mobile.iam.gserviceaccount.com";
 const accessType = "urn:ietf:params:oauth:token-type:access_token";
 const lifetime = 600;
 const token = z.string().min(1).regex(/^\S+$/);
@@ -24,7 +25,27 @@ export function onVercelProduction() {
   return process.env.VERCEL === "1" && process.env.VERCEL_ENV === "production";
 }
 
-export async function fcmCredentials() {
+export function fcmCredentials() {
+  return googleCredentials("notifications");
+}
+
+export function playPublisherEnabled() {
+  return onVercelProduction() && process.env.MOBILE_PLAY_PUBLISHER === publisher;
+}
+
+export async function playPublisherToken() {
+  if (!playPublisherEnabled()) throw Error("store_disabled");
+  try {
+    return (await googleCredentials("purchases")).token;
+  } catch {
+    throw Error("store_provider");
+  }
+}
+
+// 용도마다 계정과 범위를 고정한다. 호출자가 임의의 서비스 계정이나 권한을 넘길 수 없다.
+async function googleCredentials(purpose: "notifications" | "purchases") {
+  const email = purpose === "notifications" ? sender : publisher;
+  const scope = "https://www.googleapis.com/auth/" + (purpose === "notifications" ? "firebase.messaging" : "androidpublisher");
   if (!onVercelProduction()) throw Error("push_disabled");
   try {
     // Vercel에서 토큰이 제공되지 않으면 로컬 CLI 인증을 시도하지 않는다.
@@ -47,10 +68,10 @@ export async function fcmCredentials() {
     });
     if (!exchange.ok) throw Error("push_auth");
     const federated = z.object({ access_token: token, issued_token_type: z.literal(accessType) }).parse(await exchange.json());
-    const grant = await fetch(`https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${sender}:generateAccessToken`, {
+    const grant = await fetch(`https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${email}:generateAccessToken`, {
       ...request,
       headers: { Authorization: `Bearer ${federated.access_token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ scope: ["https://www.googleapis.com/auth/firebase.messaging"], lifetime: lifetime + "s" }),
+      body: JSON.stringify({ scope: [scope], lifetime: lifetime + "s" }),
     });
     if (!grant.ok) throw Error("push_auth");
     const result = z.object({ accessToken: token, expireTime: z.iso.datetime({ offset: true }) }).parse(await grant.json());
