@@ -1618,7 +1618,11 @@ export function ChatView(props: ChatViewProps) {
                   onModel={onModelChange}
                   onLeave={saveReading}
                   onRefresh={reloadWallet}
-                  onDismiss={() => { setInsufficient(""); setShowOffer(false); }}
+                  onDismiss={(reason) => {
+                    setInsufficient("");
+                    // 잔액이 충분하면 수동으로 연 제안이 접힌 상태와 선택형 피드백을 유지한다.
+                    setShowOffer(reason === "later" && !low);
+                  }}
                   notice={props.paymentNotice}
                 />
               )}

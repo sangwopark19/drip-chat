@@ -81,7 +81,7 @@ type Props = {
   onModel: (modelId: string) => void;
   onLeave: (slot: string) => Promise<boolean>;
   onRefresh: () => Promise<boolean>;
-  onDismiss: () => void;
+  onDismiss: (reason: "later" | "attendance") => void;
   notice: ReactNode;
 };
 
@@ -163,7 +163,7 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
     if (result?.ok) {
       toast.success(`출석으로 ${points(result.data.reward)}을 받았어요. ${EVENT_BONUS_DAYS}일 안에 써 주세요.`);
       trackEvent("room_attendance");
-      onDismiss();
+      onDismiss("attendance");
     } else toast.error(result?.error ?? "출석을 확인하지 못했어요.");
     await update(true);
   });
@@ -226,7 +226,7 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
       trackEvent("room_offer_later", { test: offer.test });
       if (feedback !== "done") setFeedback("optional");
     }
-    onDismiss();
+    onDismiss("later");
     setLater(true);
   }
 
