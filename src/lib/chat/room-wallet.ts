@@ -8,7 +8,7 @@ import { notBlockedWork } from "@/lib/access/blocks";
 import { messageCost } from "@/lib/chat/pricing";
 import { canUseEarlyModel } from "@/lib/club";
 import { CHARGE_PRODUCTS, type OutputMultiplier, type ThinkingEffort } from "@/lib/config";
-import { pendingChargeGift, publicChargeGift, type ChargeGift } from "@/lib/coupon-gifts";
+import { publicChargeGift, usableChargeGift, type ChargeGift } from "@/lib/coupon-gifts";
 import { mailEnabled } from "@/lib/mail";
 import { chatOutputSettings, isOutputMultiplier, isThinkingEffort } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation";
@@ -73,8 +73,8 @@ export type RoomBalance = Awaited<ReturnType<typeof roomBalance>>;
 
 function terms(gift: ChargeGift | null) {
   if (!gift) return null;
-  const { title, bonusDays, maxBonus, endsAt } = gift;
-  return { title, bonusDays, maxBonus, endsAt };
+  const { title, theme, bonusDays, maxBonus, endsAt, products } = gift;
+  return { title, theme, bonusDays, maxBonus, endsAt, products };
 }
 
 export async function roomOffer(current: CurrentUser, room: WalletRoom, now = new Date()) {
@@ -85,7 +85,7 @@ export async function roomOffer(current: CurrentUser, room: WalletRoom, now = ne
   const verificationRequired = mailEnabled();
   const needsVerify = verificationRequired && !current.emailVerified;
   const [gift, rate, [check]] = await Promise.all([
-    provider !== "none" ? pendingChargeGift(current.id, now) : null,
+    provider !== "none" ? usableChargeGift(current.id, now) : null,
     expectedStepUp(current.id, provider),
     db.select({ day: checkIns.day }).from(checkIns).where(and(eq(checkIns.userId, current.id), eq(checkIns.day, kstDay(now)))),
   ]);
@@ -157,21 +157,24 @@ export async function storeRoomQuote(current: CurrentUser, roomId: string, model
   return { model: quote.model, balance: quote.balance, cost: quote.cost, offer: quote.info };
 }
 
-/** 상품·권한·쿠폰·잔액이 달라졌으면 이전 동의로 결제하지 않는다. 금액·지급은 기존 결제 서버가 결정한다. */
-export async function validateRoomOrder(current: CurrentUser, input: CheckoutRequest, kind: string, productId: string): Promise<RoomOrder> {
+/**
+ * 상품·권한·쿠폰·잔액이 달라졌으면 이전 동의로 결제하지 않는다. 금액·지급은 기존 결제 서버가 결정한다.
+ * useGift: 확인 창에서 충전 2배 혜택을 이번 결제에 쓰기로 골랐는지. 브라우저는 쿠폰 코드를 모르므로 선택만 보낸다.
+ */
+export async function validateRoomOrder(current: CurrentUser, input: CheckoutRequest, kind: string, productId: string, useGift = false): Promise<RoomOrder> {
   const room = await checkoutRoom(current, input.roomId);
   if (!room || kind !== "charge" || !canCharge(current, room)) throw new PaymentError("이 방에서는 충전할 수 없어요.");
   const quote = await roomQuote(current, room, input.modelId, input);
   if (!quote) throw new PaymentError("사용할 수 있는 모델을 다시 확인해 주세요.");
   const { cost, balance, info, giftCode } = quote;
   if (cost.total !== input.fixed || balance.spendable !== input.spendable
-    || !info.products.some(p => p.id === productId) || info.revision !== input.revision) {
+    || !info.products.some(p => p.id === productId) || info.revision !== input.revision || (useGift && !giftCode)) {
     throw new PaymentError("잔액이나 상품 조건이 바뀌었어요. 새 정보를 확인한 뒤 다시 선택해 주세요.");
   }
   const key = process.env.BETTER_AUTH_SECRET;
   if (!key) throw new PaymentError("안전하게 복귀할 수 없어요. 잠시 후 다시 시도해 주세요.");
   const id = createHmac("sha256", key).update(JSON.stringify(["room-order:v1", current.id, input.attempt])).digest("base64url").slice(0, 24);
-  return { roomId: room.id, orderId: `ord_${id}`, giftCode };
+  return { roomId: room.id, orderId: `ord_${id}`, giftCode: useGift ? giftCode : null };
 }
 
 /** 해당 회원의 접근 가능한 방이 열렸을 때만 내려주는 기기 내 초안 암호화 키. */

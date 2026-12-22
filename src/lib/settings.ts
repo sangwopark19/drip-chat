@@ -78,6 +78,12 @@ export const SETTING_DEFAULTS = {
   chargeStepUpEnabled: false,
   chargeStepUpRates: DEFAULT_STEP_UP_RATES,
   /**
+   * 첫 충전 혜택: 직접 충전한 적이 없는 계정의 소액 상품(FIRST_CHARGE_GIFT_PRODUCTS)을 쿠폰 없이 한 번 2배로 준다(lib/coupon-gifts.ts).
+   * 받아 둔 충전 2배 쿠폰이 있으면 쿠폰만 보인다. 시작일(YYYY-MM-DD, KST)을 비우면 켜자마자 시작한다. 기본은 끈다.
+   */
+  firstChargeGiftEnabled: false,
+  firstChargeGiftFrom: "",
+  /**
    * 파운딩 제작자 선착순 모집 마감일(YYYY-MM-DD, KST). 이날까지 캐릭터를 처음 전체 공개한 제작자를 foundingCap명까지 받는다(lib/founding.ts).
    * 비우면 자동 모집을 하지 않는다(클로즈베타 1기는 운영자가 일괄 지급 화면에서 지정). 정책안 v2.8: 정식 출시 후 90일, 300명(가정).
    */

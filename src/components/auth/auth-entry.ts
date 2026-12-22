@@ -4,7 +4,7 @@ import type { SocialProvider, SocialProviderAvailability } from "@/lib/social-au
 import { BROWSER_SWITCH, browserCampaign } from "@/lib/ad-home";
 import { isInAppBrowser, TIKTOK_APP } from "@/lib/in-app-browser";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
-import { couponCode, couponHref } from "@/components/store/coupon-link";
+import { couponCode, couponHref, GIFT_CODE, GIFT_EVENT } from "@/components/store/coupon-link";
 import { safeNext, withNext } from "./safe-next";
 
 export type PublicSelection = { key: string; inviteWork?: string };
@@ -30,6 +30,8 @@ export function verifyAuthorization(provider: SocialProvider, url: URL, origin: 
 
 export function couponTarget(next: string) {
   const url = new URL(safeNext(next), "https://drip.invalid");
+  // 이벤트 페이지로 돌아가면 쿠폰을 바로 받는다.
+  if (url.pathname === GIFT_EVENT) return GIFT_CODE;
   const tabs = url.searchParams.getAll("tab");
   const codes = url.searchParams.getAll("coupon");
   if (url.pathname !== "/store" || codes.length !== 1 || tabs.length > 1) return;
@@ -49,7 +51,9 @@ export function browserEntryPath(mode: "login" | "signup", next: string, workId?
   // 비회원 대화 번호만 허용한다. 번호만으로는 대화를 읽거나 가져올 수 없다.
   if (guestResumeId(next)) return withNext(path, next);
   const code = couponTarget(next);
-  if (code) return withNext(path, code === "AREUNXMAS" ? couponHref(code) : "/store?tab=rewards");
+  // 쿼리는 옮기지 않는다. 어느 쪽으로 돌아가도 쿠폰은 바로 받는다.
+  if (code === GIFT_CODE) return withNext(path, safeNext(next).startsWith(GIFT_EVENT) ? GIFT_EVENT : couponHref(code));
+  if (code) return withNext(path, "/store?tab=rewards");
   if (!workId || !regexes.uuid().test(workId)) return path;
   const entry = withNext(path, `/character/${workId}`);
   if (scene === undefined || !Number.isSafeInteger(scene) || scene < 0) return entry;

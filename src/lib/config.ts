@@ -232,6 +232,9 @@ export const CHARGE_PRODUCTS = [
   { id: "drip-30000", amount: 30000, bonus: 2400, price: 30000 },
   { id: "drip-50000", amount: 50000, bonus: 5000, price: 50000 },
 ] as const;
+/** 첫 충전 혜택(관리자 설정으로 켠다): 이 상품을 처음 충전하면 충전한 만큼 보너스를 더 준다(lib/coupon-gifts.ts) */
+export const FIRST_CHARGE_GIFT_PRODUCTS: readonly string[] = ["drip-1000", "drip-5000"];
+export const FIRST_CHARGE_GIFT_DAYS = 30;
 /** 결제 1건에 붙는 보너스 액면 합산 상한(상품 보너스 + 충전 스텝업 + 페이백 위크, 결제 금액 대비). 정책안 v2.8 원칙 */
 export const BONUS_TOTAL_CAP = 0.25;
 

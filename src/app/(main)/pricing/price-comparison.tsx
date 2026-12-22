@@ -39,10 +39,10 @@ export function PriceComparison({ products, models, signup, registered, expires 
           </button>
         ))}
       </div>
-      {registered ? <p className="font-semibold text-primary">등록한 충전 쿠폰 적용 중</p> : selected.gift !== null && (
+      {selected.gift !== null && (
         <label className="flex min-h-10 cursor-pointer items-center gap-2">
           <input className="size-4 accent-primary" type="checkbox" checked={coupon} onChange={e => setCoupon(e.target.checked)} />
-          2배 쿠폰을 적용한 경우로 계산
+          {registered ? "받아 둔 2배 쿠폰을 쓴 경우로 계산" : "2배 쿠폰을 쓴 경우로 계산"}
         </label>
       )}
       <p aria-live="polite" className="flex flex-wrap items-baseline justify-between gap-1">

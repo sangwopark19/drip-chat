@@ -182,7 +182,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
             ["낮은 잔액", a.low], ["기본 답변 0회", a.empty], ["부족으로 전송 차단", a.insufficient],
             ["충전 제안 표시", a.offer], ["상품 선택", a.product], ["1,000원 선택", a.minimum],
             ["제안 뒤 같은 방 상품 선택", a.afterOffer], ["제안 뒤 같은 방 주문", a.ordersAfterOffer], ["결제 동의", a.consent],
-            ["쿠폰 등록", a.registered], ["출석 성공", a.attended], ["출석 후 같은 방 답변", a.afterAttendance],
+            ["쿠폰 받음", a.registered], ["출석 성공", a.attended], ["출석 후 같은 방 답변", a.afterAttendance],
             ["방에 연결된 주문자", s.roomUsers], ["방에 연결된 충전자", s.roomBuyers], ["승인 후 복귀", a.success],
             ["취소 후 복귀", a.cancel], ["실패 후 복귀", a.failure], ["모의·시험 제안", a.testOffer],
             ["충전 후 10분 내 같은 방 답변", ratio(s.resumed,s.observed)], ["충전한 방 유료분 사용", s.used],
@@ -190,13 +190,13 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
         </Panel>
       </AdminSection>
 
-      <AdminSection title="충전 쿠폰과 상품 선택" description="대화방은 타인 작품, 상점은 단건 충전 화면에서 기록된 회원 수예요. 모의·시험 결제 환경을 제외하고 화면별로 한 번씩 세요. 등록과 결제는 별개예요.">
+      <AdminSection title="충전 쿠폰과 상품 선택" description="대화방은 타인 작품, 상점은 단건 충전 화면에서 기록된 회원 수예요. 모의·시험 결제 환경을 제외하고 화면별로 한 번씩 세요. 이벤트 페이지와 리워드 탭에서 자동으로 받은 쿠폰은 여기에 들어가지 않고, 받은 것과 결제에 쓴 것은 별개예요.">
         <Panel>
           <Facts items={[
-            ["대화방 쿠폰 표시", a.roomCouponVisible], ["대화방 인증 선택", a.roomVerify], ["대화방 등록 시도", a.roomAttempt],
-            ["대화방 등록 오류", a.roomCouponError], ["대화방 등록 성공", a.registered], ["대화방 상품 선택", a.product],
-            ["상점 쿠폰 표시", a.storeCouponVisible], ["상점 인증 선택", a.storeVerify], ["상점 등록 시도", a.storeAttempt],
-            ["상점 등록 오류", a.storeCouponError], ["상점 등록 성공", a.storeRegistered], ["상점 상품 선택", a.storeProduct],
+            ["대화방 쿠폰 표시", a.roomCouponVisible], ["대화방 인증 선택", a.roomVerify], ["대화방 받기 시도", a.roomAttempt],
+            ["대화방 받기 오류", a.roomCouponError], ["대화방에서 받음", a.registered], ["대화방 상품 선택", a.product],
+            ["상점 쿠폰 표시", a.storeCouponVisible], ["상점 인증 선택", a.storeVerify], ["상점 받기 시도", a.storeAttempt],
+            ["상점 받기 오류", a.storeCouponError], ["상점에서 받음", a.storeRegistered], ["상점 상품 선택", a.storeProduct],
             ["상점 결제 동의", a.storeConsent], ["상점 첫 상품 표시", a.storeVisible],
             ["방에서 결제창 준비", a.roomReady], ["상점에서 결제창 준비", a.storeReady],
           ]} />

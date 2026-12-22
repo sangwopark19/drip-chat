@@ -6,8 +6,11 @@ import { notFound } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { AdHomeRecovery } from "@/components/events/ad-home-recovery";
 import { EventBody } from "@/components/events/event-body";
-import { christmasCoupon, giftOffer } from "@/components/events/gift-offer";
+import { christmasCoupon } from "@/components/events/gift-offer";
+import { ChristmasGiftCard } from "@/components/store/christmas-gift-card";
+import { couponVerification } from "@/components/store/coupon-link";
 import { Skeleton } from "@/components/ui/skeleton";
+import { christmasGift } from "@/lib/coupon-gifts";
 import { rewardClaimCount, rewardClaimedAt } from "@/lib/event-rewards";
 import { liveEvents } from "@/lib/event-store";
 import { findEvent, openChoices, rewardPhase, type SiteEvent } from "@/lib/events";
@@ -30,7 +33,7 @@ export async function generateMetadata({ params }: PageProps<"/events/[slug]">):
   return { title: event.title, description: event.summary, openGraph: { title: event.title, description: event.summary, images: [event.image.src] } };
 }
 
-export default function EventPage({ params }: PageProps<"/events/[slug]">) {
+export default function EventPage({ params, searchParams }: PageProps<"/events/[slug]">) {
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8">
       <AdHomeRecovery />
@@ -38,25 +41,30 @@ export default function EventPage({ params }: PageProps<"/events/[slug]">) {
         <ChevronLeft className="size-3.5" /> 이벤트
       </Link>
       <Suspense fallback={<Skeleton className="aspect-[16/9] w-full rounded-2xl" />}>
-        <EventContent params={params} />
+        <EventContent params={params} searchParams={searchParams} />
       </Suspense>
     </div>
   );
 }
 
-async function EventContent({ params }: { params: PageProps<"/events/[slug]">["params"] }) {
+async function EventContent({ params, searchParams }: Pick<PageProps<"/events/[slug]">, "params" | "searchParams">) {
   const [{ slug }, me] = await Promise.all([params, getCurrentUser()]);
   // 로그인 확인(쿠키) 뒤라 요청 시각으로 판정한다.
   const now = new Date();
   const event = findEvent(slug, now, await liveEvents());
   if (!event) notFound();
-  const coupon = christmasCoupon(event, now);
-  const gift = coupon
-    ? giftOffer(coupon, {
-        signedIn: !!me,
-        needsVerify: mailEnabled() && !me?.emailVerified,
-        signupBonus: !me && (await getSetting("signupBonusEnabled")),
-      })
+  const needsVerify = mailEnabled() && !me?.emailVerified;
+  // 여기서는 상태만 읽는다. 쿠폰은 화면이 보인 뒤 카드가 서버 액션으로 받는다.
+  const offer = event.slug === "christmas-gift" ? await christmasGift(me?.id ?? null, needsVerify, now) : null;
+  const sp = await searchParams;
+  const gift = offer
+    ? {
+        actionHref: christmasCoupon(event, now)?.href,
+        card: (
+          <ChristmasGiftCard offer={offer} place="event" auto email={needsVerify ? me?.email : undefined} chargeHref="/store"
+            verification={couponVerification(sp.verify, sp.error)} signupBonus={!me && (await getSetting("signupBonusEnabled"))} />
+        ),
+      }
     : undefined;
   return (
     <EventBody

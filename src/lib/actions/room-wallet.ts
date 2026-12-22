@@ -31,7 +31,7 @@ export async function getRoomOffer(roomId: string) {
 export async function registerRoomGift(roomId: string) {
   const offer = await getRoomOffer(roomId);
   if (!offer.ok) return offer;
-  if (!offer.data.eligible) return fail("이미 등록했거나 지금은 등록할 수 없는 쿠폰이에요.");
+  if (!offer.data.eligible) return fail("이미 받았거나 지금은 받을 수 없는 쿠폰이에요.");
   return redeemCoupon(GIFT_CODE);
 }
 
