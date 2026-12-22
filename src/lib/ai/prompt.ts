@@ -577,7 +577,7 @@ export function withFormatReminder(
     castNames.length ? `cast는 지금 장면에 있는 인물만 ${castNames.join("·")} 중에서 쉼표로 구분(없으면 비움)` : "",
     options.speakerMarkers ? "대사 앞에 @말하는 인물 이름@" : "",
     documentFormat
-      ? `이번 답변의 둘째 줄부터는 단축어 결과만 쓴다. ${FORMAT_INSTRUCTION[documentFormat]} 출력 형식 절의 지문·대사·화자 표시·장면 진행 규칙과 최소 분량은 이번 답변에 적용하지 않고, 인용문을 대화 말풍선으로 바꾸거나 @이름@ 표시를 붙이지 않는다`
+      ? `이번 답변의 둘째 줄부터는 단축어 결과만 쓴다. ${FORMAT_INSTRUCTION[documentFormat]} 출력 형식 절의 지문·대사·화자 표시·장면 진행 규칙과 최소 분량은 이번 답변에 적용하지 않고, 인용문을 대화 말풍선으로 바꾸거나 @이름@ 표시를 붙이지 않는다. 필요한 내용만 짧고 완결되게 쓰고, 상한을 채우려고 문장·대화·댓글을 덧붙이지 않는다`
       : "",
     options.inlineImages
       ? '본문 중 가장 강렬한 순간 바로 뒤에 <image scene="영어 장면 묘사"/> 한 줄'

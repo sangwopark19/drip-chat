@@ -32,6 +32,7 @@ it("문서형 단축어는 이번 턴 리마인더에서만 양식을 알리고 
     assert.ok(turn.content.includes(FORMAT_INSTRUCTION[replyFormat]));
     assert.match(turn.content, /지문·대사·화자 표시·장면 진행 규칙과 최소 분량은 이번 답변에 적용하지 않고/);
     assert.match(turn.content, /상한이며 최소 분량이 아님/);
+    assert.match(turn.content, /필요한 내용만 짧고 완결되게 쓰고, 상한을 채우려고/);
     assert.doesNotMatch(turn.content, /대사 앞에 @말하는/);
   }
   const [chat] = withFormatReminder([{ role: "user", content: "안녕" }], character.images, { replyFormat: "chat" });
