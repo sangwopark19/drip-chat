@@ -104,6 +104,14 @@ test("운영 프로필은 정식 도메인·발급자·프로젝트·DB 풀러�
     DATABASE_URL: "postgresql://postgres.utgemtckjvoozibmttai:" + "synthetic@aws-0-ap-northeast-2.pooler.supabase.com:6543/postgres",
   };
   assert.deepEqual(deploymentConfig(env, prod.host), prod);
+  const launch = { ...env, MOBILE_CONFIG: undefined, MOBILE_MIN_AGE: "19",
+    MOBILE_PRELAUNCH_CONFIG: env.MOBILE_CONFIG, MOBILE_REVIEW_DATABASE_URL: "separate" };
+  assert.deepEqual(deploymentConfig(launch, prod.host), prod);
+  for (const change of [
+    { MOBILE_CONFIG: env.MOBILE_CONFIG }, { VERCEL_ENV: "preview" }, { NODE_ENV: "development" },
+    { MOBILE_MIN_AGE: "15" }, { MOBILE_REVIEW_DATABASE_URL: undefined }, { MOBILE_AI_ENABLED: "true" },
+    { MOBILE_PUSH_ENABLED: "ios" }, { MOBILE_PRELAUNCH_CONFIG: JSON.stringify(dev) },
+  ]) assert.throws(() => deploymentConfig({ ...launch, ...change }, prod.host));
   assert.throws(() => deploymentConfig(env, "areun.ai"));
   for (const key of Object.keys(env)) assert.throws(() => deploymentConfig({ ...env, [key]: undefined }, prod.host));
   for (const key of Object.keys(prod)) {

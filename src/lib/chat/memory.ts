@@ -1,4 +1,5 @@
 import "server-only";
+import { mobileConsentScope } from "@/lib/mobile/ai-policy";
 import { approveMemory, projectedText, readRoom } from "@/lib/access/rooms";
 import { mobileGate } from "@/lib/mobile/auth/consent";
 import { lockFamily, type Principal } from "@/lib/mobile/auth/session";
@@ -98,7 +99,7 @@ async function summarize(
   fit: (text: string, maxChars: number) => string = clipToChars,
   revalidate?: () => Promise<void>,
 ) {
-  if (process.env.MOBILE_CONFIG && !(await trialMemoryConsent(usage.roomId))) return "";
+  if (mobileConsentScope() && !(await trialMemoryConsent(usage.roomId))) return "";
   if (isMockMode()) return `(모의 요약) ${body.replace(/\s+/g, " ").slice(0, Math.min(maxChars, 200))}`;
   const { model, providerOptions } = utilityModel();
   const result = await generateTextWithUsage(
@@ -148,7 +149,7 @@ export async function refreshMemoryBook(room: ChatRoom, names: MemoryNames, forc
     const byId = new Map(allowed.messages.map(m => [m.id, m]));
     return rows.every(row => byId.get(row.id)?.text === projectedText(row.role, row.content));
   };
-  const safe = !!process.env.MOBILE_CONFIG && await db.transaction(eligible);
+  const safe = mobileConsentScope() && await db.transaction(eligible);
   if (mobile && !safe) return false;
   const lines = mobile ? rows.map(row => ({ role: row.role, content: projectedText(row.role, row.content) })) : rows;
   const summary = await summarize(
@@ -163,7 +164,7 @@ export async function refreshMemoryBook(room: ChatRoom, names: MemoryNames, forc
   );
   if (!summary || (mobile && classify(summary) !== "allow")) return false;
   const next = { memoryBook: summary, memoryBookUntil: rows[rows.length - 1].createdAt };
-  if (!process.env.MOBILE_CONFIG) {
+  if (!mobileConsentScope()) {
     await db.update(chatRooms).set(next).where(eq(chatRooms.id, room.id));
     return true;
   }
@@ -235,7 +236,7 @@ export async function buildMemoryChunks(roomId: string, names: MemoryNames, maxC
 }
 
 async function embedTexts(values: string[], roomId: string): Promise<number[][] | null> {
-  if (isMockMode() || !values.length || process.env.MOBILE_CONFIG) return null;
+  if (isMockMode() || !values.length || mobileConsentScope()) return null;
   try {
     const { embeddings, usage } = await embedMany({ model: embeddingModel(), values });
     await recordUsage({ kind: "embedding", roomId, modelId: embeddingModelId(), promptTokens: usage.tokens });
@@ -277,7 +278,7 @@ function keywordScore(query: string, text: string) {
 async function scoreMemories(roomId: string, candidates: RoomMemory[], query: string): Promise<{ m: RoomMemory; score: number }[]> {
   const withVectors = candidates.filter((m) => Array.isArray(m.embedding) && m.embedding.length);
   let queryVector: number[] | null = null;
-  if (withVectors.length && !process.env.MOBILE_CONFIG && !isMockMode() && query.trim()) {
+  if (withVectors.length && !mobileConsentScope() && !isMockMode() && query.trim()) {
     try {
       const result = await embed({ model: embeddingModel(), value: query.slice(0, 2000) });
       queryVector = result.embedding;
