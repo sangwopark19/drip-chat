@@ -19,6 +19,7 @@ import { CharacterActions } from "@/components/character/character-actions";
 import { introContent, publicAssetText } from "@/lib/intro-design";
 import { CharacterIntro } from "@/components/character/character-intro";
 import { AdultGate } from "@/components/character/adult-gate";
+import { publicCovers } from "@/lib/queries/public-covers";
 import { lockedCover } from "@/lib/locked-cover";
 import { CharacterUnavailable, type UnavailableReason } from "@/components/character/character-unavailable";
 import { Comments } from "@/components/character/comments";
@@ -142,10 +143,11 @@ async function CharacterProfile({
   }
 
   if (gated) {
+    const [preview] = await publicCovers(viewer, adultVisible, { id: character.id });
     return (
       <AdultGate destination={`/character/${character.id}`} guest={access === "adult_login"}
         verified={access === "adult_toggle"} expired={!!viewer?.adultVerifiedAt}
-        bonus={signupBonusEnabled} colors={await lockedCover(character)} />
+        bonus={!preview && signupBonusEnabled} preview={preview} colors={preview ? null : await lockedCover(character)} />
     );
   }
 

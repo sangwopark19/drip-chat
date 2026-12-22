@@ -67,7 +67,7 @@ function Work({ work, rank, label, liked, priority, related }: {
 }
 
 /** 서버가 승인한 목록의 키만 고른다. 상세에서 돌아올 때도 보던 탭과 더보기 범위를 유지한다. */
-export function HomeCatalog({ feed, controls }: { feed: HomeFeed; controls: React.ReactNode }) {
+export function HomeCatalog({ feed, controls, covers }: { feed: HomeFeed; controls: React.ReactNode; covers: React.ReactNode }) {
   const query = useSearchParams();
   const { filters, works, source } = feed;
   const selected = filters.find(f => f.id === query.get("shelf")) ?? (feed.ids.length ? undefined : filters[0]);
@@ -121,6 +121,7 @@ export function HomeCatalog({ feed, controls }: { feed: HomeFeed; controls: Reac
       )}
       <p className="sr-only" aria-live="polite">{selected?.title ?? "전체"} 작품 {Math.min(limit, ids.length)}편 표시</p>
       <section aria-label={selected?.title ?? "전체 작품"} className={`grid grid-cols-2 gap-x-2.5 gap-y-6 sm:grid-cols-3 sm:gap-x-4 lg:gap-y-7 ${trio ? "" : "lg:grid-cols-4"}`}>
+        {!selected && covers}
         {ids.slice(0, limit).map((id, i) => (
           <Work key={id} work={works.get(id)!} rank={selected?.ranked ? i + 1 : undefined} liked={selected?.liked}
             related={grouped?.related.get(id)?.map(other => works.get(other)!)}

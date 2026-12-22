@@ -52,7 +52,7 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
   return (
     <SettingsPage
       title="세이프티 필터"
-      description="세이프티 필터가 켜져 있으면 성인 캐릭터와 민감한 콘텐츠가 목록과 검색에 보이지 않아요."
+      description="세이프티 필터를 켜면 성인용 본문과 대화를 숨겨요. 웹 홈과 상세에는 전체 이용가로 심사한 표지·제목·소개가 보일 수 있어요."
     >
       {(!destination || me.adultVerified) && (
         <AdultToggle initial={me.showAdult} adultVerified={me.adultVerified} destination={destination} />
