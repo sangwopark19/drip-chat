@@ -127,6 +127,8 @@ export type TurnContextInput = {
   lorebookLimit?: number;
   /** 본 채팅·미리보기에서 실제 선택·요금·표시에 공통으로 쓰는 항목 */
   appliedLore?: KeywordBook[];
+  /** 메모리북. 창이 아직 밀리지 않은 방에서만 여기에 둔다 (memoryBookPlacement). 밀린 뒤에는 시스템 프롬프트에 있다 */
+  memoryBook?: string;
   /** 세부기억에서 불러온 과거 대화 요약 */
   memories?: string[];
   /** 이번 턴 단축어·이어쓰기·재생성 방향·이미지 지시 */
@@ -452,9 +454,8 @@ export function buildSystemPrompt(input: PromptInput): string {
 
   // 대화 중 바뀌는 유일한 섹션이라 맨 끝에 둔다. 갱신 주기(MEMORY_BOOK_INTERVAL)가 문맥 블록 크기와 같아
   // 대개 창이 넘어가 캐시를 새로 쓰는 턴에 함께 바뀐다(lib/chat/context-window.ts).
-  if (input.memoryBook?.trim()) {
-    sections.push(`# 메모리북 (지금까지의 줄거리, 반드시 일관성 유지)\n${input.memoryBook.trim()}`);
-  }
+  // 창이 아직 밀리지 않은 방의 메모리북은 턴 문맥으로 간다(memoryBookPlacement).
+  if (input.memoryBook?.trim()) sections.push(memoryBookSection(input.memoryBook));
 
   // system 배치: 장면 인물이 바뀌는 턴마다 달라지므로 메모리북보다도 뒤(맨 끝)에 둔다.
   if (cast.length && castPlacement === "system") {
@@ -465,7 +466,16 @@ export function buildSystemPrompt(input: PromptInput): string {
   return sections.join("\n\n");
 }
 
-/** 턴마다 바뀌는 문맥(로어북·떠올린 기억·특별 지시). 없으면 빈 문자열. */
+const memoryBookSection = (text: string) => `# 메모리북 (지금까지의 줄거리, 반드시 일관성 유지)\n${text.trim()}`;
+
+/**
+ * 메모리북을 넣을 곳. 창이 밀리기 전(start 0)에는 대화 전체가 이미 들어가 있어 메모리북이 처음 생기거나 바뀌어도 새로 알릴 내용이 적은데,
+ * 시스템 프롬프트에 두면 그 뒤 대화 기록이 모두 새 입력이 된다. 그래서 창이 밀릴 때까지는 턴 문맥에 두고,
+ * 창이 밀려 어차피 앞부분이 새로 계산되는 턴에 시스템 프롬프트로 옮긴다. 이용자가 직접 고친 내용은 어느 쪽이든 다음 답변부터 반영된다.
+ */
+export const memoryBookPlacement = (windowStart: number) => (windowStart > 0 ? "system" : "context");
+
+/** 턴마다 바뀌는 문맥(메모리북·로어북·떠올린 기억·특별 지시). 없으면 빈 문자열. */
 export function buildTurnContext(input: TurnContextInput): string {
   const names = { user: input.names.user.trim() || "사용자", char: input.names.char };
   const fill = (t: string) => fillPlaceholders(t, names);
@@ -474,6 +484,7 @@ export function buildTurnContext(input: TurnContextInput): string {
   // 시스템 프롬프트의 성별 지시는 대화가 길어지면 멀어지므로 매 턴 짧게 다시 붙인다(캐시 경계 뒤라 캐시는 그대로다).
   const gender = personaGenderRule(names.user, input.userGender, true);
   if (gender) sections.push(`# 고정 설정\n- ${gender}`);
+  if (input.memoryBook?.trim()) sections.push(memoryBookSection(input.memoryBook));
 
   // 인물 카드 본문은 로어북보다 앞에 둔다 (인물이 누구인지 먼저 알고 관련 설정을 읽게 한다). 로어북 개수·요금과는 무관하다.
   const cards = castCardsSection(input.castCards ?? [], fill);

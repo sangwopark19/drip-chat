@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ThinkingLevel } from "@/lib/config";
 
 /*
@@ -35,11 +36,21 @@ const THINKING_ALWAYS_ON = new Set([
 export type VeniceModelInfo = { id: string; supportsReasoning?: boolean };
 
 /**
+ * 같은 대화방의 요청을 한 서버로 모으는 고정 값(prompt_cache_key). 앞 대화를 다시 읽는 할인은 직전 요청을 받은 서버에서만 나온다.
+ * 보내지 않으면 Venice가 첫 사용자 메시지로 서버를 고르고 공급자에는 계정 공통 값을 넘겨, 방이 여럿이거나 창이 밀리면 흩어진다.
+ * 방 번호는 그대로 내보내지 않고 되돌릴 수 없는 값으로 바꾼다. https://docs.venice.ai/guides/features/prompt-caching
+ */
+export function roomCacheKey(roomId: string) {
+  return createHash("sha256").update(`areun:room:${roomId}`).digest("hex").slice(0, 32);
+}
+
+/**
  * Venice 전용 옵션. Venice 기본 시스템 프롬프트를 끄지 않으면 캐릭터 설정과 충돌한다.
  * https://docs.venice.ai/api-reference/endpoint/chat/completions
+ * cacheKey: 이어지는 대화면 roomCacheKey(방 번호). 한 번만 쓰는 보조 작업은 넘기지 않는다.
  * model: 요청할 모델. 모르면 null(추론 모델로 보고 생각을 끈다). 생각을 끌 수 없는 모델을 가려야 하므로 필수로 둔다.
  */
-export function veniceOptions(opts: { thinking?: ThinkingLevel; model: VeniceModelInfo | null }) {
+export function veniceOptions(opts: { thinking?: ThinkingLevel; model: VeniceModelInfo | null; cacheKey?: string }) {
   const thinkingOff = !opts.thinking || opts.thinking === "none";
   // 추론 지원 여부를 모르는 모델(보조 작업)은 항상 생각을 끈다.
   // 끄지 않으면 추론 토큰이 출력 한도를 다 써서 빈 답이 올 수 있다.
@@ -55,6 +66,7 @@ export function veniceOptions(opts: { thinking?: ThinkingLevel; model: VeniceMod
         ...(canReason && thinkingOff && !alwaysOn ? { disable_thinking: true } : {}),
       },
       ...(effort ? { reasoningEffort: effort } : {}),
+      ...(opts.cacheKey ? { prompt_cache_key: opts.cacheKey } : {}),
     },
   };
 }

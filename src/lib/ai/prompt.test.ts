@@ -8,6 +8,7 @@ import {
   buildTurnContext,
   contextPlacement,
   developerTurnContext,
+  memoryBookPlacement,
   scenarioOpening,
   withFormatReminder,
   type ContextPlacement,
@@ -17,11 +18,12 @@ import {
 } from "@/lib/ai/prompt";
 import { SHORTCUTS } from "@/lib/chat-format";
 import { contextWindow } from "@/lib/chat/context-window";
+import { MEMORY_BOOK_INTERVAL } from "@/lib/config";
 import { CHARACTERS } from "../../../scripts/seed-data";
 
 const LORE = "도서관 3층 열람실은 밤 10시에 문을 닫는다.";
 
-it("문서형 단축어는 상태 태그를 유지하되 일반 대화와 소설의 서술·화자 규칙을 요구하지 않는다", () => {
+it("문서형 단축어는 이번 턴 리마인더에서만 양식을 알리고 일반 대화의 화자·분량 채우기를 요구하지 않는다", () => {
   for (const replyFormat of ["board", "messenger", "document", "custom"] as const) {
     for (const storyMode of [false, true]) {
       const prompt = buildSystemPrompt({
@@ -64,7 +66,12 @@ const messageAt = (i: number): PromptTurn => ({
   content: i % 6 === 0 ? `도서관에 가자 (${i})` : `메시지 ${i}`,
 });
 
-const memoryBook = "- 둘은 같은 대학에 다닌다.";
+const BOOK_LINE = "- 둘은 같은 대학에 다닌다.";
+/** 답변 뒤 메시지가 20개 쌓일 때마다 다시 정리한 메모리북 (refreshMemoryBook과 같은 시점) */
+const memoryBookAt = (total: number) => {
+  const version = Math.floor((total - 1) / MEMORY_BOOK_INTERVAL);
+  return version ? `- ${version}번째 정리\n${BOOK_LINE}` : "";
+};
 
 /** buildChatContext와 같은 순서로, 기록 total개(마지막은 방금 보낸 사용자 메시지)인 방의 모델 입력을 만든다. */
 function requestAt(total: number, limit: number, placement: ContextPlacement = "user") {
@@ -72,11 +79,14 @@ function requestAt(total: number, limit: number, placement: ContextPlacement = "
   const { start, messages } = contextWindow(recent, total, limit);
   const turns: PromptTurn[] = messages.map((m) => ({ ...m }));
   if (start === 0) turns.unshift({ role: "assistant", content: scenarioOpening(scenario, names, character.images) });
-  const system = buildSystemPrompt({ character, scenario, persona: { name: names.user, description: "" }, replyChars: 1850, adultLevel: null, memoryBook });
+  const memoryBook = memoryBookAt(total);
+  const place = memoryBookPlacement(start);
+  const system = buildSystemPrompt({ character, scenario, persona: { name: names.user, description: "" }, replyChars: 1850, adultLevel: null, memoryBook: place === "system" ? memoryBook : undefined });
   const context = buildTurnContext({
     keywordBooks: character.keywordBooks,
     names,
     history: turns,
+    memoryBook: place === "context" ? memoryBook : undefined,
     memories: [`${total}번째 즈음 떠올린 기억`],
     turnInstruction: total % 4 === 1 ? "이번에는 짧게 답한다." : undefined,
   });
@@ -100,7 +110,7 @@ describe("프롬프트 캐시 배치", () => {
     const { system, messages } = requestAt(61, 40);
     assert.ok(!system.includes(LORE));
     for (const heading of ["# 관련 설정", "# 떠올린 기억", "# 이번 답변 특별 지시"]) assert.ok(!system.includes(heading), heading);
-    assert.ok(system.trimEnd().endsWith("- 둘은 같은 대학에 다닌다."), "메모리북은 시스템 프롬프트 맨 끝");
+    assert.ok(system.trimEnd().endsWith(BOOK_LINE), "창이 밀린 방의 메모리북은 시스템 프롬프트 맨 끝");
     const last = messages[messages.length - 1];
     assert.equal(last.role, "user");
     assert.match(last.content, /^도서관에 가자 \(60\)\n\n<context>\n# 관련 설정 \(로어북\)\n- 도서관/);
@@ -123,12 +133,13 @@ describe("프롬프트 캐시 배치", () => {
       for (let total = 1; total + 2 <= 301; total += 2) {
         const a = requestAt(total, limit);
         const b = requestAt(total + 2, limit);
-        assert.equal(b.system, a.system);
         if (a.start !== b.start) {
+          // 메모리북이 처음 들어가거나 바뀌는 때는 창이 밀려 앞부분을 어차피 새로 계산하는 턴뿐이다.
           boundaries++;
           assert.notDeepEqual(b.messages[0], a.messages[0]);
           continue;
         }
+        assert.equal(b.system, a.system, `total ${total}`);
         const prefix = cachedPrefix(a.messages);
         assert.deepEqual(b.messages.slice(0, prefix.length), prefix, `total ${total}`);
         if (prefix.length) hits++;
@@ -139,6 +150,19 @@ describe("프롬프트 캐시 배치", () => {
       assert.equal(hits, 150 - boundaries);
     });
   }
+
+  it("창이 밀리기 전의 메모리북은 마지막 사용자 턴 뒤에 붙고, 밀린 뒤에는 시스템 프롬프트에만 있다", () => {
+    const early = requestAt(21, 40);
+    assert.equal(early.start, 0);
+    assert.ok(!early.system.includes("# 메모리북"));
+    assert.ok(early.messages.at(-1)!.content.includes(`<context>\n# 메모리북 (지금까지의 줄거리, 반드시 일관성 유지)\n- 1번째 정리\n${BOOK_LINE}`));
+    const later = requestAt(41, 40);
+    assert.equal(later.start, 20);
+    assert.ok(later.system.endsWith(`- 2번째 정리\n${BOOK_LINE}`));
+    assert.ok(!later.messages.some((m) => m.content.includes("# 메모리북")));
+    // 아직 정리한 적 없는 방에는 어디에도 넣지 않는다.
+    assert.ok(![requestAt(19, 40).system, ...requestAt(19, 40).messages.map((m) => m.content)].some((t) => t.includes("# 메모리북")));
+  });
 
   it("같은 방이면 매 요청 같은 입력이 나온다", () => {
     assert.deepEqual(requestAt(97, 40), requestAt(97, 40));

@@ -12,6 +12,7 @@ import { MEMORY_BOOK_INTERVAL } from "@/lib/config";
 /**
  * 창을 한 번에 밀어내는 메시지 수. 메모리북 갱신 주기와 같게 둔다.
  * 메모리북은 시스템 프롬프트에 있어 바뀌면 캐시를 새로 쓰므로, 창이 넘어가는 턴에 함께 바뀌는 편이 싸다.
+ * 창이 처음 넘어가기 전의 메모리북은 시스템 프롬프트가 아니라 턴 문맥에 둔다(lib/ai/prompt.ts memoryBookPlacement).
  */
 export const CONTEXT_BLOCK_MESSAGES = MEMORY_BOOK_INTERVAL;
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { veniceOptions } from "@/lib/ai/venice-options";
+import { roomCacheKey, veniceOptions } from "@/lib/ai/venice-options";
 
 const BASE = { include_venice_system_prompt: false, enable_web_search: "off", strip_thinking_response: true };
 const OFF = { venice: { venice_parameters: { ...BASE, disable_thinking: true } } };
@@ -44,6 +44,23 @@ describe("veniceOptions 생각 끄기", () => {
     assert.deepEqual(veniceOptions({ thinking: "none", model: { id: "venice-uncensored-1-2", supportsReasoning: false } }), {
       venice: { venice_parameters: BASE },
     });
+  });
+});
+
+describe("방별 고정 키", () => {
+  const room = "4f1b3c1e-6f0a-4a53-9d5f-2f6f8a1d7c10";
+
+  it("같은 방은 늘 같은 값, 다른 방은 다른 값이고 방 번호를 드러내지 않는다", () => {
+    assert.equal(roomCacheKey(room), roomCacheKey(room));
+    assert.notEqual(roomCacheKey(room), roomCacheKey("4f1b3c1e-6f0a-4a53-9d5f-2f6f8a1d7c11"));
+    assert.match(roomCacheKey(room), /^[0-9a-f]{32}$/);
+    assert.ok(!roomCacheKey(room).includes(room.slice(0, 8)));
+  });
+
+  it("넘길 때만 prompt_cache_key를 더하고 나머지 옵션은 그대로다", () => {
+    const model = reasoning("gemini-4-carbon");
+    assert.deepEqual(veniceOptions({ model, cacheKey: "k" }), { venice: { ...LOW.venice, prompt_cache_key: "k" } });
+    assert.deepEqual(veniceOptions({ model }), LOW);
   });
 });
 
