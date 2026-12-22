@@ -216,6 +216,7 @@ describe("답변 생성", () => {
       thinking: 0,
       truncated: true,
       refunded: 60,
+      returned: 60,
       balance: 940,
     };
     const run = await start(roomId, mockModel(pieces(5), { finishReason: "length" }), {
@@ -231,7 +232,7 @@ describe("답변 생성", () => {
     assert.deepEqual(chunks.at(-2), { type: "data-end", data: { status: "done", refunded: true, receipt }, transient: true });
   });
 
-  test("추론 토큰이 있으면 전체 출력과 그중 추론을 함께 넘긴다 (생각 추가 차감용)", async () => {
+  test("추론 토큰이 있으면 전체 출력과 그중 추론을 함께 넘긴다", async () => {
     const { roomId } = await seedRoom();
     const thinking = { ...usage, outputTokens: { total: 40, text: 10, reasoning: 30 } };
     const run = await start(roomId, mockModel(pieces(3), { usage: thinking }));

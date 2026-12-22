@@ -65,7 +65,7 @@ export async function saveUserNote(input: z.input<typeof noteSchema>): Promise<A
   if (!parsed.data.extended && content.length > USER_NOTE_MAX) {
     return fail(`기본 유저노트는 ${USER_NOTE_MAX.toLocaleString()}자까지예요. 더 쓰려면 확장을 켜 주세요.`);
   }
-  // 기본 길이 안이면 확장(추가 차감)을 자동으로 해제한다.
+  // 기본 길이 안이면 확장(값이 붙는다)을 자동으로 해제한다.
   const extended = parsed.data.extended && content.length > USER_NOTE_MAX;
 
   if (characterId) {

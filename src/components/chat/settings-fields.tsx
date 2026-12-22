@@ -3,7 +3,6 @@
 import { StepSlider } from "@/components/character-editor/form-parts";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { replyExtraMax } from "@/lib/chat/pricing";
 import {
   DEFAULT_OUTPUT_MULTIPLIER,
   DEFAULT_THINKING_EFFORT,
@@ -11,25 +10,21 @@ import {
   MEMORY_LIMITS,
   OUTPUT_LANGUAGES,
   OUTPUT_MULTIPLIERS,
-  OUTPUT_TOKEN_RATE,
-  OUTPUT_TOKEN_UNIT,
   POINT_NAME,
-  THINKING_BASE_TOKENS,
   THINKING_EFFORTS,
-  THINKING_TOKEN_RATE,
+  THINKING_PRICE_PERCENT,
   type OutputLanguage,
   type OutputMultiplier,
   type ThinkingEffort,
 } from "@/lib/config";
 import {
   isThinkingEffort,
+  lengthNote,
+  lengthPrice,
   multiplierLabel,
-  outputBaseTokens,
-  outputTokenLimit,
-  outputTokenPrice,
   THINKING_UNSUPPORTED_NOTE,
+  thinkingPrice,
   thinkingSupported,
-  thinkingTokenPrice,
 } from "@/lib/model-output";
 import { cn } from "@/lib/utils";
 import { useChatSettings, type TextSize } from "./settings-store";
@@ -136,13 +131,13 @@ export type OutputDefaults = { multiplier: OutputMultiplier; thinking: ThinkingE
 /**
  * 기기 단위 채팅 설정 (localStorage). 채팅방 설정 패널과 /settings/chat 에서 함께 쓴다.
  * 출력량·생각은 투킷식(2026-10-30): 고르지 않으면 캐릭터 권장 최대 출력량(recommended)을 따르고, 고르면 이 기기의 모든 대화에 쓴다.
- * model: 지금 고른 모델 (모르면 비율로 안내한다). 무료 모델은 1x·빠름으로 고정된다.
+ * model: 지금 고른 모델 (모르면 값은 대화방에서 본다고 안내한다). 무료 모델은 1배·빠름으로 고정된다.
  */
 export function DeviceSettingsFields({
   model,
   recommended,
 }: {
-  model?: { id: string; cost: number; supportsReasoning: boolean };
+  model?: { id: string; name: string; cost: number; supportsReasoning: boolean };
   /** 이 캐릭터의 권장 출력량·생각 (대화방에서만) */
   recommended?: OutputDefaults;
 }) {
@@ -152,25 +147,24 @@ export function DeviceSettingsFields({
   const multiplier = freeModel ? 1 : (settings.outputMultiplier ?? fallback.multiplier);
   const thinking = freeModel ? "low" : (settings.thinkingEffort ?? fallback.thinking);
   const following = settings.outputMultiplier === undefined && settings.thinkingEffort === undefined;
-  const max = model ? replyExtraMax(model, multiplier, thinking) : null;
   const thinkingOn = !model || thinkingSupported(model);
-  const unitLabel = `${OUTPUT_TOKEN_UNIT} 토큰 구간당`;
+  const plus = (price: number) => (price > 0 ? `+${price.toLocaleString()}${POINT_NAME}` : "추가 없음");
 
   const outputHint = freeModel
-    ? "무료 모델은 1x·빠름으로 고정돼요. 출력·생각 추가 차감이 없어요."
+    ? "무료 모델은 1배·빠름으로 고정돼요."
     : model
-      ? `${unitLabel} ${outputTokenPrice(model.cost)}${POINT_NAME} · 기본 ${outputBaseTokens(model.id).toLocaleString()} 토큰을 넘친 출력만 답변이 끝난 뒤 실제 토큰 수로 받아요${max?.output ? ` (최대 +${max.output.toLocaleString()}${POINT_NAME})` : ""}.`
-      : `모델 기본 출력(Gemini 1,300 · 그 밖 1,500 토큰) × 배수까지 답해요. 기본을 넘친 ${unitLabel} 모델 가격의 ${Math.round(OUTPUT_TOKEN_RATE * 100)}%를 답변이 끝난 뒤 받아요.`;
+      ? [`버튼의 + 값은 메시지 1회에 더해지는 ${POINT_NAME}이에요. 답변이 고른 길이보다 길어져도 더 받지 않아요.`, lengthNote(model)].filter(Boolean).join(" ")
+      : "1배까지는 모델 값 그대로이고, 더 길게 고르면 정해진 값이 붙어요. 값은 모델마다 달라서 대화방 설정과 요금 안내에서 볼 수 있어요.";
   const thinkingHint =
     model && !thinkingOn
       ? /^(claude-|openai-gpt-)/.test(model.id)
-        ? "Claude / GPT 모델은 생각을 지원하지 않아, 조절해도 적용되지 않아요"
-        : "지금 모델은 생각을 지원하지 않아, 조절해도 적용되지 않아요"
+        ? "Claude / GPT 모델은 생각을 지원하지 않아, 조절해도 적용되지 않고 값도 붙지 않아요"
+        : "지금 모델은 생각을 지원하지 않아, 조절해도 적용되지 않고 값도 붙지 않아요"
       : freeModel
         ? "무료 모델은 빠름으로 고정돼요."
         : model
-          ? `보통·깊음은 생각 ${THINKING_BASE_TOKENS} 토큰을 넘친 ${unitLabel} ${thinkingTokenPrice(model)}${POINT_NAME}을 답변이 끝난 뒤 받아요${max?.thinking ? ` (최대 +${max.thinking.toLocaleString()}${POINT_NAME})` : ""}. 베타라 생각 양은 모델마다 달라요.`
-          : `${THINKING_UNSUPPORTED_NOTE}. 보통·깊음은 생각 ${THINKING_BASE_TOKENS} 토큰을 넘친 ${unitLabel} 모델 가격의 ${Math.round(THINKING_TOKEN_RATE * 100)}%를 받아요.`;
+          ? `지금 단계는 ${plus(thinkingPrice(model, thinking))}이에요. 보통 ${plus(thinkingPrice(model, "mid"))}, 깊음 ${plus(thinkingPrice(model, "high"))}이 보낼 때 한 번만 나가요. 베타라 생각 양은 모델마다 달라요.`
+          : `${THINKING_UNSUPPORTED_NOTE}. 지원하는 모델은 보통 ${THINKING_PRICE_PERCENT.mid}%, 깊음 ${THINKING_PRICE_PERCENT.high}%가 모델 값에 더해져요.`;
 
   return (
     <div className="flex flex-col gap-5">
@@ -184,16 +178,19 @@ export function DeviceSettingsFields({
       </SettingRow>
 
       <SettingRow
-        label={`출력량 조절${model ? ` (예상 ${outputTokenLimit(model.id, multiplier).toLocaleString()} 토큰)` : ""}`}
+        label="답변 길이"
         badge={recommended && following && !freeModel ? "캐릭터 권장값" : undefined}
         hint={outputHint}
       >
         <div className={cn("flex flex-col gap-2 px-1", freeModel && "opacity-60")}>
-          {!freeModel && <p className="text-xs text-muted-foreground">1배 미만은 답변을 짧게 요청해요. 기본 차감액은 같아요.</p>}
+          {!freeModel && <p className="text-xs text-muted-foreground">1배 미만은 답변을 짧게 요청해요. 값은 1배와 같아요.</p>}
           <StepSlider
-            label="출력량"
+            label="답변 길이"
             value={multiplier}
-            options={OUTPUT_MULTIPLIERS.map(value => ({ value, label: multiplierLabel(value) }))}
+            options={OUTPUT_MULTIPLIERS.map(value => ({
+              value, label: multiplierLabel(value),
+              note: model && !freeModel && value > 1 ? `+${lengthPrice(model, value).toLocaleString()}` : undefined,
+            }))}
             onChange={outputMultiplier => settings.set({ outputMultiplier })}
             disabled={freeModel}
           />

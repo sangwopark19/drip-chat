@@ -53,10 +53,10 @@ export function PriceComparison({ products, models, signup, registered, expires 
         </span>
       </p>
       <table className="w-full text-right text-[13px] sm:text-sm">
-        <caption className="sr-only">기본 답변 예상 횟수</caption>
+        <caption className="sr-only">기본 길이로 대화할 수 있는 횟수</caption>
         <thead className="border-y bg-muted/60 text-xs text-muted-foreground">
           <tr className="[&>th]:px-1.5 [&>th]:py-2">
-            <th className="text-left">모델</th><th>1회 차감</th>{signup > 0 && <th>가입분만</th>}<th>{n(selected.price)}원 충전 시</th>
+            <th className="text-left">모델</th><th>1회 값</th>{signup > 0 && <th>가입분만</th>}<th>{n(selected.price)}원 충전 시</th>
           </tr>
         </thead>
         <tbody className="divide-y border-b">

@@ -96,6 +96,8 @@ type Props = {
   streaming: boolean;
   busy: boolean;
   isLast: boolean;
+  /** 지금 모델·설정으로 답변을 한 번 받을 때의 값 (다시 생성 메뉴에 보여 준다) */
+  replyCost?: number;
   variants: string[];
   layouts?: ReplyLayouts;
   pendingLayout?: ReplyLayout;
@@ -119,21 +121,17 @@ type Props = {
   speakerRoster?: SpeakerRoster;
 };
 
-/** 답변 아래 차감 내역: 본문 글자 수·토큰 수와 이번 답변으로 실제 차감된 드립 */
+/** 답변 아래 차감 내역: 본문 글자 수와 이번 답변으로 실제 나간 값 */
 function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
   const badgeId = useId();
   const charged = receipt.base + receipt.output + receipt.thinking - receipt.refunded;
-  const over = Math.max(0, receipt.outputTokens - receipt.baseTokens);
+  const amount = (value: number) => `${value.toLocaleString()}${POINT_NAME}`;
   const rows: { label: string; value: string }[] = [
-    { label: "본문 (상태 태그 제외, 공백 포함)", value: `${receipt.chars.toLocaleString()}자` },
-    { label: `출력${receipt.estimated ? " (추정)" : ""}`, value: `${receipt.outputTokens.toLocaleString()} 토큰` },
-    ...(receipt.reasoningTokens > 0 ? [{ label: "생각", value: `${receipt.reasoningTokens.toLocaleString()} 토큰` }] : []),
-    { label: "기본", value: `${receipt.base.toLocaleString()}${POINT_NAME}` },
-    ...(receipt.output > 0
-      ? [{ label: `출력량 (기본 ${receipt.baseTokens.toLocaleString()} 토큰보다 ${over.toLocaleString()} 많음)`, value: `+${receipt.output.toLocaleString()}${POINT_NAME}` }]
-      : []),
-    ...(receipt.thinking > 0 ? [{ label: "생각", value: `+${receipt.thinking.toLocaleString()}${POINT_NAME}` }] : []),
-    ...(receipt.refunded > 0 ? [{ label: "끊긴 답변 환불", value: `−${receipt.refunded.toLocaleString()}${POINT_NAME}` }] : []),
+    { label: "본문 (공백 포함)", value: `${receipt.chars.toLocaleString()}자` },
+    { label: "모델·노트·기억", value: amount(receipt.base) },
+    ...(receipt.output > 0 ? [{ label: "긴 답변", value: `+${amount(receipt.output)}` }] : []),
+    ...(receipt.thinking > 0 ? [{ label: "생각", value: `+${amount(receipt.thinking)}` }] : []),
+    ...(receipt.refunded > 0 ? [{ label: "끊긴 답변 환불", value: `−${amount(receipt.refunded)}` }] : []),
   ];
   return (
     <Popover>
@@ -150,8 +148,7 @@ function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
             <span className="shrink-0 tabular-nums">{r.value}</span>
           </p>
         ))}
-        {receipt.truncated && receipt.refunded === 0 && <p className="opacity-80">중간에 끊긴 답변이라 출력·생각 추가 차감은 받지 않았어요.</p>}
-        {receipt.estimated && !receipt.truncated && <p className="opacity-80">멈춘 답변은 모델 사용량을 받지 못해 출력 토큰을 본문 글자 수로 추정했어요.</p>}
+        {receipt.returned > 0 && receipt.refunded === 0 && <p className="break-keep opacity-80">중간에 끊긴 답변이라 긴 답변 값 {amount(receipt.returned)}은 돌려드렸어요.</p>}
       </PopoverContent>
     </Popover>
   );
@@ -307,6 +304,11 @@ function MessageItemInner(props: Props) {
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-52">
+            {props.replyCost !== undefined && (
+              <p className="px-2 py-1 text-xs text-muted-foreground tabular-nums">
+                {props.replyCost ? `다시 만들면 ${props.replyCost.toLocaleString()}${POINT_NAME}이 나가요` : "다시 만들어도 무료예요"}
+              </p>
+            )}
             <DropdownMenuItem onSelect={() => actions.regenerate("again")}>
               <RefreshCw /> 그냥 다시 생성
             </DropdownMenuItem>
