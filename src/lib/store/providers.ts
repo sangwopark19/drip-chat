@@ -70,7 +70,7 @@ export function appleApi(sandbox: boolean) {
     c.appAppleId,
   );
   const api = new AppStoreServerAPIClient(c.signingKey, c.keyId, c.issuerId, app, env);
-  return { verifier, api };
+  return { verifier, api, appAppleId: c.appAppleId };
 }
 
 // 검증한 기기 거래의 원거래를 서버에서 다시 조회한 뒤 최신 서명 거래로만 권리를 계산한다.
