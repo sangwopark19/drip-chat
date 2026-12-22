@@ -1,4 +1,3 @@
-import { consentError, trialConsent } from "@/lib/mobile/auth/trial";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -44,7 +43,6 @@ const errorResponse = (status: number, error: string, code?: string) => Response
 export async function POST(req: Request) {
   const current = await getCurrentUser();
   if (!current) return errorResponse(401, "로그인이 필요합니다", "UNAUTHORIZED");
-  if (process.env.MOBILE_CONFIG && (!(await trialConsent(current.id, "chat_memory")) || !(await trialConsent(current.id, "image")))) return consentError();
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return errorResponse(400, "잘못된 요청입니다");
 

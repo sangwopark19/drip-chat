@@ -1,6 +1,5 @@
 import { audioFiles, sourceHash } from "./audio-files";
 import "server-only";
-import { webAiGuard } from "@/lib/mobile/web-ai";
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, lte, sql } from "drizzle-orm";
 import { db } from "@/db";
@@ -85,7 +84,7 @@ export async function saveSpeech(job: SpeechJob, synthesize = synthesizeSpeech) 
   const usage = { kind: "tts", userId, roomId: msg.roomId, characterId, messageId: msg.id, modelId: speech.model, units: speech.input.length } as const;
   let billed = false;
   try {
-    const audio = await synthesize(speech, webAiGuard(usage, "voice", speech.model));
+    const audio = await synthesize(speech);
     billed = true;
     if (!audio.bytes.byteLength) throw new Error("빈 음성");
     // 업로드 직후 프로세스가 종료돼도 미완료 파일은 정리한다. 실행 중에는 정리 대상에서 제외한다.

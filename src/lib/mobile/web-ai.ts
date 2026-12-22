@@ -22,8 +22,8 @@ export async function liveAiAvailable() {
 export type AiScope = { userId?: string | null; roomId?: string | null };
 export type SendGuard = () => Promise<void>;
 
-// 공급자 요청의 매 시도 직전 실행한다. 사용자가 보낸 데이터에 회원 식별자를 합치지 않는다.
-export function webAiGuard(scope: AiScope, topic: AiTopic, model: string): SendGuard | undefined {
+// 앱에서 시작한 공급자 요청의 매 시도 직전 실행한다. 웹 요청에는 쓰지 않는다. 사용자가 보낸 데이터에 회원 식별자를 합치지 않는다.
+export function appAiGuard(scope: AiScope, topic: AiTopic, model: string): SendGuard | undefined {
   if (!liveConsent()) return;
   return async () => {
     const policy = aiPolicy();

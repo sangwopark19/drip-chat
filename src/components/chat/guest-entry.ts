@@ -1,9 +1,9 @@
-import { openings, type AdScene, type GuestView } from "@/lib/guest/scenes";
+import { isScene, openings, type AdScene, type GuestView } from "@/lib/guest/scenes";
 
 // 쇼츠 마지막 대사는 유지하고, 첫 답장 전의 지문과 선택지만 줄인다.
 // 전송이 끝난 대화는 새 유입 경로와 관계없이 원래 장면을 이어 간다.
-export function guestEntry(scene: AdScene, view: GuestView | null) {
-  if (view?.turns.length) return { ...openings[view.scene], variant: "base" as const };
+export function guestEntry(scene: AdScene, view: Pick<GuestView, "scene" | "turns"> | null) {
+  if (view?.turns.length && isScene(view.scene)) return { ...openings[view.scene], variant: "base" as const };
   if (scene === "wish") {
     return {
       variant: "short" as const,

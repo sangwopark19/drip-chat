@@ -101,6 +101,11 @@ export function utilityModelId() {
   return process.env.VENICE_UTILITY_MODEL ?? "deepseek-v4-flash";
 }
 
+/** 비회원 체험의 답변 모델. 가입한 뒤 처음 쓰는 기본 모델과 같은 것으로 맞춘다 (lib/guest/reply.ts) */
+export function guestModelId() {
+  return process.env.VENICE_GUEST_MODEL ?? "gemini-3-8-flash";
+}
+
 /** 보조 작업(요약·추천 답장·자동 심사·프롬프트 생성)용 모델과 Venice 옵션. 생각을 끄되, 끌 수 없는 모델(GLM 5.3 Flash 등)은 low로 보낸다. */
 export function utilityModel(modelId = utilityModelId()) {
   return { model: languageModel(modelId), providerOptions: veniceOptions({ model: { id: modelId } }) };
