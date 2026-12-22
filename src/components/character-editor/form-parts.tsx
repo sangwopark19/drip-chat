@@ -82,7 +82,8 @@ export function StepSlider<T extends string | number>({
   label,
   disabled,
 }: {
-  options: readonly { value: T; label: string }[];
+  /** note: 선택지 아래 작은 글씨 (예: +24). 선택지가 7개 이상인 격자에서만 보인다 */
+  options: readonly { value: T; label: string; note?: string }[];
   value: T;
   onChange: (value: T) => void;
   label: string;
@@ -111,9 +112,12 @@ export function StepSlider<T extends string | number>({
         <div role="group" aria-label={label} className="grid grid-cols-4 gap-1">
           {options.map(o => (
             <button key={o.value} type="button" disabled={disabled} aria-pressed={value === o.value}
-              aria-label={`${label} ${o.label}`}
+              aria-label={[label, o.label, o.note].filter(Boolean).join(" ")}
               className="min-h-11 rounded-lg border px-1 text-xs font-medium break-keep disabled:cursor-not-allowed aria-pressed:border-primary aria-pressed:bg-primary/10 aria-pressed:text-primary"
-              onClick={() => onChange(o.value)}>{o.label}</button>
+              onClick={() => onChange(o.value)}>
+              {o.label}
+              {o.note && <span className="block text-[11px] font-normal tabular-nums opacity-80">{o.note}</span>}
+            </button>
           ))}
         </div>
       ) : (

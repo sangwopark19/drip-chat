@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import type { CastMember, KeywordBook } from "@/db/schema";
 import { buildSystemPrompt, buildTurnContext, selectLorebook, type PromptCharacter, type PromptInput, type PromptTurn } from "@/lib/ai/prompt";
-import { lorebookExtraCost } from "@/lib/chat/pricing";
 import { previewLorebookLimit, roomLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection";
-import { LOREBOOK_EXTRA_COST, LOREBOOK_FREE_ENTRIES } from "@/lib/config";
+import { LOREBOOK_DEFAULT_LIMIT } from "@/lib/config";
 import { reviewText } from "@/lib/review";
 import { lorebookEntryCount, WORLD_LORE_PREFIX, withWorldLorebook, worldSection, type PromptWorld } from "./prompt";
 
@@ -156,19 +155,15 @@ describe("세계관 로어북", () => {
     assert.deepEqual(applied.map((b) => b.id), ["o1", "w1", "o2"]);
   });
 
-  test("세계관 항목도 적용 개수와 추가 차감에 함께 센다", () => {
+  test("세계관 항목도 적용 개수에 함께 센다", () => {
     const many: KeywordBook[] = Array.from({ length: 4 }, (_, i) => ({ id: `o${i}`, keywords: ["왕국"], content: `작품 ${i}` }));
     const worldMany: KeywordBook[] = Array.from({ length: 6 }, (_, i) => ({ id: `w${i}`, keywords: ["왕국"], content: `세계관 ${i}` }));
     const merged = withWorldLorebook(many, { keywordBooks: worldMany });
-    const free = selectLorebook(merged, history, LOREBOOK_FREE_ENTRIES);
-    assert.equal(free.applied.length, LOREBOOK_FREE_ENTRIES);
-    assert.equal(lorebookExtraCost(free.applied.length), 0);
+    const free = selectLorebook(merged, history, LOREBOOK_DEFAULT_LIMIT);
+    assert.equal(free.applied.length, LOREBOOK_DEFAULT_LIMIT);
     assert.deepEqual(free.applied.map((b) => b.id), ["o0", "o1", "o2", "o3", "w0"]);
     const extended = selectLorebook(merged, history, 8);
     assert.equal(extended.applied.length, 8, "작품 4개 + 세계관 4개");
-    assert.equal(lorebookExtraCost(extended.applied.length), 3 * LOREBOOK_EXTRA_COST);
-    // 작품 로어북만 있을 때는 4개라 추가 차감이 없다: 세계관을 연결해 늘어난 항목만큼 차감이 생긴다.
-    assert.equal(lorebookExtraCost(selectLorebook(many, history, 8).applied.length), 0);
   });
 
   test("턴 문맥에는 고른 항목의 내용만 들어가고 세계관 머리말·제목은 들어가지 않는다", () => {
@@ -193,7 +188,6 @@ describe("세계관 로어북", () => {
     assert.deepEqual(settings.keywordBooks, withWorldLorebook(own, lore));
     assert.deepEqual(settings.appliedLore.map((b) => b.id), ["o1", "o2", "o3", "w1", "w2", "w3"]);
     assert.equal(settings.lorebookApplied, 6, "작품 3개 + 세계관 3개");
-    assert.equal(lorebookExtraCost(settings.lorebookApplied), LOREBOOK_EXTRA_COST);
     assert.deepEqual(
       settings.loreTrace.filter((t) => t.title.startsWith(WORLD_LORE_PREFIX)).map((t) => t.title),
       ["세계관 · 왕국", "세계관 · 로어북 2", "세계관 · 도서관"],
@@ -214,7 +208,7 @@ describe("세계관 로어북", () => {
     const room = selectTurnSettings({ ...turn, keywordBooks: own, world: lore, lorebookLimit: roomLorebookLimit(4, 10) });
     assert.deepEqual(room.appliedLore.map((b) => b.id), ["o1", "o2", "o3", "w1"]);
     const preview = selectTurnSettings({ ...turn, keywordBooks: own, world: lore, lorebookLimit: previewLorebookLimit(undefined) });
-    assert.equal(preview.lorebookApplied, LOREBOOK_FREE_ENTRIES);
+    assert.equal(preview.lorebookApplied, LOREBOOK_DEFAULT_LIMIT);
     assert.deepEqual(preview.appliedLore.map((b) => b.id), ["o1", "o2", "o3", "w1", "w2"]);
   });
 

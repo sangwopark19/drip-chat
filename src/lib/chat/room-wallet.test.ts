@@ -373,3 +373,22 @@ test("대화방에서 연 상점은 같은 기본 차감·사용 가능 잔액�
   });
   assert.equal(await quote(), null);
 });
+
+test("상점 견적과 주문은 기기에서 고른 답변 길이까지 넣은 1회 값으로 계산하고, 없으면 작품 권장값을 쓴다", async () => {
+  const { me, room, work, request } = await fixture();
+  const long = { outputMultiplier: 2 as const, thinkingEffort: "low" as const };
+  // standard-test는 Gemini·GPT가 아니라 늘린 1배마다 25%가 붙는다.
+  assert.equal((await wallet.storeRoomQuote(me, room.id, modelId))?.cost.total, 60);
+  const shown = await wallet.storeRoomQuote(me, room.id, modelId, long);
+  assert.equal(shown?.cost.total, 75);
+  assert.equal(await wallet.storeRoomQuote(me, room.id, modelId, { outputMultiplier: 9 as never }), null);
+
+  const input = { ...request, ...long, fixed: 75 };
+  assert.equal((await wallet.validateRoomOrder(me, input, "charge", item.id)).roomId, room.id);
+  await assert.rejects(wallet.validateRoomOrder(me, { ...input, fixed: 60 }, "charge", item.id), /조건이 바뀌었어요/);
+
+  await db.update(characters).set({ chatSettings: { modelConfig: { mode: "bulk", outputLevel: 3, thinkingLevel: "low", models: [] } } })
+    .where(eq(characters.id, work.id));
+  assert.equal((await wallet.storeRoomQuote(me, room.id, modelId))?.cost.total, 90);
+  assert.equal((await wallet.storeRoomQuote(me, room.id, modelId, { outputMultiplier: 1 }))?.cost.total, 60);
+});

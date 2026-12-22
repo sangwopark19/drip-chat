@@ -6,7 +6,6 @@ import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { characters, chatRooms, messages, user, worlds } from "@/db/schema";
 import { buildChatContext } from "@/lib/chat/context";
-import { lorebookExtraCost } from "@/lib/chat/pricing";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { reviewWorld } from "./review";
 import { deleteWorld, saveWorld } from "./store";
@@ -80,7 +79,7 @@ const withoutWorld = (system: string) =>
     .filter((section) => !section.startsWith("# 세계관"))
     .join("\n\n");
 
-test("본 채팅은 연결한 세계관을 캐릭터 절 앞에 넣고, 세계관 로어북을 작품 로어북 뒤에 이어 적용 개수·추가 차감에 함께 센다", async () => {
+test("본 채팅은 연결한 세계관을 캐릭터 절 앞에 넣고, 세계관 로어북을 작품 로어북 뒤에 이어 적용 개수에 함께 센다", async () => {
   const creator = await makeUser("제작자");
   const saved = await saveWorld(creator, WORLD);
   assert.ok(saved.ok);
@@ -91,7 +90,6 @@ test("본 채팅은 연결한 세계관을 캐릭터 절 앞에 넣고, 세계�
   assert.ok(built.system.includes("# 세계관 · 아스테리아\n마법이 금지된 대륙. 서하는 왕립 도서관 소속이다.\n\n# 캐릭터 정보\n- 이름: 서하"));
   assert.equal(built.context, "# 관련 설정 (로어북)\n- 작품: 학교 앞 카페\n- 세계관: 아스테리아 왕국\n- 세계관: 금지된 마탑");
   assert.equal(built.lorebookApplied, 3);
-  assert.equal(lorebookExtraCost(built.lorebookApplied), 0);
 
   // 세계관을 연결하지 않은 같은 작품: 세계관 절과 세계관 로어북만 빠지고 나머지는 글자 그대로 같다.
   const base = await plain.build();

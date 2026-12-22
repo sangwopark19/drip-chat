@@ -7,9 +7,10 @@ import { aiModels, characters, chatRooms, checkIns, rateLimits, userNotes, type 
 import { notBlockedWork } from "@/lib/access/blocks";
 import { messageCost } from "@/lib/chat/pricing";
 import { canUseEarlyModel } from "@/lib/club";
-import { CHARGE_PRODUCTS } from "@/lib/config";
+import { CHARGE_PRODUCTS, type OutputMultiplier, type ThinkingEffort } from "@/lib/config";
 import { pendingChargeGift, publicChargeGift, type ChargeGift } from "@/lib/coupon-gifts";
 import { mailEnabled } from "@/lib/mail";
+import { chatOutputSettings, isOutputMultiplier, isThinkingEffort } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation";
 import { activePasses } from "@/lib/passes";
 import { TEST_ORDER_PROVIDERS, WEB_ORDER_PROVIDERS } from "@/lib/payment-types";
@@ -34,6 +35,7 @@ export async function checkoutRoom(current: CurrentUser, roomId: string) {
     visibility: characters.visibility,
     isAdult: characters.isAdult,
     moderation: characters.moderation,
+    chatSettings: characters.chatSettings,
   }).from(chatRooms)
     .innerJoin(characters, eq(chatRooms.characterId, characters.id))
     .leftJoin(userNotes, and(eq(userNotes.id, chatRooms.userNoteId), eq(userNotes.userId, current.id)))
@@ -105,7 +107,14 @@ export async function roomOffer(current: CurrentUser, room: WalletRoom, now = ne
 }
 export type RoomOffer = Awaited<ReturnType<typeof roomOffer>>["info"];
 
-export const checkoutSchema = z.object({
+/** 채팅 설정에서 고른 출력량·생각 (기기에만 저장된다). 없으면 서버도 작품 권장값으로 계산한다 */
+const outputSchema = z.object({
+  outputMultiplier: z.custom<OutputMultiplier>(isOutputMultiplier).optional(),
+  thinkingEffort: z.custom<ThinkingEffort>(isThinkingEffort).optional(),
+});
+export type RoomOutput = z.infer<typeof outputSchema>;
+
+export const checkoutSchema = outputSchema.extend({
   roomId: z.uuid(),
   modelId: z.string().min(1).max(256),
   fixed: z.number().int().positive(),
@@ -120,8 +129,8 @@ function digest(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value)).digest("base64url");
 }
 
-/** 상점에서 예상 횟수를 보여줄 때와 주문 직전에 같은 방식으로 선차감을 계산한다. */
-async function roomQuote(current: CurrentUser, room: WalletRoom, modelId: string) {
+/** 상점에서 횟수를 보여줄 때와 주문 직전에 대화와 같은 방식으로 1회 차감액을 계산한다. */
+async function roomQuote(current: CurrentUser, room: WalletRoom, modelId: string, output: RoomOutput) {
   const [[model], balance, { info, giftCode }] = await Promise.all([
     db.select().from(aiModels).where(and(eq(aiModels.id, modelId), eq(aiModels.enabled, true))),
     roomBalance(current.id, room.characterId, room.nonCommercial),
@@ -130,17 +139,19 @@ async function roomQuote(current: CurrentUser, room: WalletRoom, modelId: string
   const pass = (kind: string) => balance.passes.some(p => p.kind === kind);
   if (!model || !canUseEarlyModel(model, current.clubTier)) return null;
   const cost = messageCost({
-    model, multiplier: 1, thinking: "low", unlimitedPass: pass("unlimited"),
+    model, unlimitedPass: pass("unlimited"),
+    ...chatOutputSettings({ model, settings: room.chatSettings, requested: { multiplier: output.outputMultiplier, thinking: output.thinkingEffort } }),
     noteExtended: !!room.extended, memoryChunks: room.detailedMemory && pass("memory_plus") ? room.memoryChunks : 0,
   });
   return { model: { id: model.id, name: model.name }, balance, cost, info, giftCode };
 }
 
-export async function storeRoomQuote(current: CurrentUser, roomId: string, modelId: string) {
-  if (!checkoutSchema.shape.modelId.safeParse(modelId).success) return null;
+export async function storeRoomQuote(current: CurrentUser, roomId: string, modelId: string, requested: RoomOutput = {}) {
+  const output = outputSchema.safeParse(requested);
+  if (!output.success || !checkoutSchema.shape.modelId.safeParse(modelId).success) return null;
   const room = await checkoutRoom(current, roomId);
   if (!room || !canCharge(current, room)) return null;
-  const quote = await roomQuote(current, room, modelId);
+  const quote = await roomQuote(current, room, modelId, output.data);
   if (!quote || !quote.info.products.length || quote.cost.total <= 0) return null;
   // 비공개 쿠폰 코드와 결제용 키는 이 응답에 넣지 않는다.
   return { model: quote.model, balance: quote.balance, cost: quote.cost, offer: quote.info };
@@ -150,7 +161,7 @@ export async function storeRoomQuote(current: CurrentUser, roomId: string, model
 export async function validateRoomOrder(current: CurrentUser, input: CheckoutRequest, kind: string, productId: string): Promise<RoomOrder> {
   const room = await checkoutRoom(current, input.roomId);
   if (!room || kind !== "charge" || !canCharge(current, room)) throw new PaymentError("이 방에서는 충전할 수 없어요.");
-  const quote = await roomQuote(current, room, input.modelId);
+  const quote = await roomQuote(current, room, input.modelId, input);
   if (!quote) throw new PaymentError("사용할 수 있는 모델을 다시 확인해 주세요.");
   const { cost, balance, info, giftCode } = quote;
   if (cost.total !== input.fixed || balance.spendable !== input.spendable

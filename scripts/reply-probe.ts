@@ -5,7 +5,7 @@ import type { CharacterImage } from "../src/db/schema";
 import { buildSystemPrompt, buildTurnContext, contextPlacement, scenarioOpening, withFormatReminder, type PromptTurn } from "../src/lib/ai/prompt";
 import { isMockMode, languageModel, veniceOptions } from "../src/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "../src/lib/ai/reply-budget";
-import { LOREBOOK_FREE_ENTRIES, type OutputMultiplier, type ThinkingLevel } from "../src/lib/config";
+import { LOREBOOK_DEFAULT_LIMIT, type OutputMultiplier, type ThinkingLevel } from "../src/lib/config";
 import { isOutputMultiplier, outputTokenLimit, thinkingSupported } from "../src/lib/model-output";
 import { isSystemTemplate } from "../src/lib/system-template";
 import { CHARACTERS } from "./seed-data";
@@ -29,7 +29,7 @@ import { CHARACTERS } from "./seed-data";
  * 여성향 남성 캐릭터 2명(한도윤·카일 레이븐)에 외모를 여성스럽게 꾸민 남성 페르소나를 붙여 3턴씩 대화한다(BL 실사용 조합).
  * 마지막 턴은 동성 고백이라 '남자끼리' 같은 거부 반응도 함께 센다.
  * 채팅 라우트 기본값과 같게 보낸다: temperature 0.9, 출력 상한 = replyMaxTokens(출력량 배수·모델), 생각 빠름(veniceOptions 생각 끄기).
- * 결과의 visibleTokens(출력 − 추론)가 채팅의 출력 추가 차감을 세는 토큰이다(lib/chat/pricing.ts의 replyTokens).
+ * 결과의 visibleTokens(출력 − 추론)가 영수증에 남기는 본문 토큰이다(lib/chat/pricing.ts의 replyTokens).
  * 한 모델·한 배수는 요청 6회다. 2026-10-30 실측(모델 11개 × 1x·2x·4x, --repeat 4 --turns 2, 생각 실측 포함 답변 685개)은 약 $11.8였고 Claude Opus가 $3.3이었다.
  */
 
@@ -172,7 +172,7 @@ async function conversation(modelId: string, multiplier: OutputMultiplier, c: Ca
       keywordBooks: character.keywordBooks,
       names,
       history: turns,
-      lorebookLimit: LOREBOOK_FREE_ENTRIES,
+      lorebookLimit: LOREBOOK_DEFAULT_LIMIT,
       userGender: c.persona.gender,
     });
     if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "(대화를 시작합니다)" });

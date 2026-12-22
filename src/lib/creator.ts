@@ -1,4 +1,5 @@
 import { and, eq, gte, inArray, isNull, lt, ne, sql, type SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { characters, chatChargeReservations, creatorEarnings, follows, pointTransactions, starTransactions, user } from "@/db/schema";
 import { publicLikeCount } from "@/lib/like-counts";
@@ -40,6 +41,9 @@ export const chatUsageAt = sql`coalesce(${pointTransactions.chatChargedAt}, ${po
  * 원거래 연결 여부도 구분한다. 등급과 지원금은 조회 순간의 미확정 차감을 제외하고, 일일 정산은 집계 전에 복구까지 마쳐야 한다.
  */
 export function chatUsageByUser(filter: SQL | undefined) {
+  // 잘린 답변의 길이·생각 몫만 돌려준 환불은 대화가 남아 있으므로 대화 수에서 빼지 않는다. 연결 정보가 없는 옛 환불은 모두 전액이다.
+  const charge = alias(pointTransactions, "chat_charge");
+  const undone = sql`${pointTransactions.type} = 'refund' and coalesce(-${charge.amount} <= ${pointTransactions.amount}, true)`;
   return db
     .select({
       characterId: pointTransactions.characterId,
@@ -48,12 +52,13 @@ export function chatUsageByUser(filter: SQL | undefined) {
       bonusSpent: sql<number>`greatest(-sum(${pointTransactions.bonusAmount}), 0)`.as("bonus_spent"),
       chats: sql<number>`count(*) filter (where ${pointTransactions.type} = 'chat')`.as("chats"),
       netChats: sql<number>`count(*) filter (where ${pointTransactions.type} = 'chat')
-        - count(*) filter (where ${pointTransactions.type} = 'refund')`.as("net_chats"),
+        - count(*) filter (where ${undone})`.as("net_chats"),
       paidChats: sql<number>`greatest(count(*) filter (where ${pointTransactions.type} = 'chat' and ${paidPart} < 0)
-        - count(*) filter (where ${pointTransactions.type} = 'refund' and ${paidPart} > 0), 0)`.as("paid_chats"),
+        - count(*) filter (where ${undone} and ${paidPart} > 0), 0)`.as("paid_chats"),
     })
     .from(pointTransactions)
     .leftJoin(chatChargeReservations, eq(chatChargeReservations.transactionId, pointTransactions.id))
+    .leftJoin(charge, eq(charge.id, pointTransactions.chatChargeId))
     .where(and(inArray(pointTransactions.type, ["chat", "length", "refund"]), isNull(chatChargeReservations.transactionId), filter))
     .groupBy(pointTransactions.characterId, pointTransactions.userId, isNull(pointTransactions.chatChargeId))
     .as("chat_usage");
@@ -170,7 +175,7 @@ export async function spendStars(userId: string, amount: number, type: StarTxTyp
 // ── 일일 정산 ───────────────────────────────────────────────────────────
 
 /**
- * 다른 이용자가 쓴 유료 크라운을 선차감일(KST)에 모아 플로린을 적립한다. 자정 뒤의 추가 차감과 환불도 같은 날에 합산한다.
+ * 다른 이용자가 쓴 유료 크라운을 선차감일(KST)에 모아 플로린을 적립한다. 자정 뒤의 환불(과 정액제 전의 추가 차감)도 같은 날에 합산한다.
  * 대화 수(chats)는 기존대로 기본 차감 건만 센다.
  * (day, characterId) 기본키로 같은 날을 두 번 정산하지 않고, 기록과 적립을 한 트랜잭션으로 묶는다.
  */
