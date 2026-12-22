@@ -130,3 +130,12 @@ export function memoryQuery(turns: { role: string; content: string }[], statusWi
   if (user && !lastIsContinue && user.length >= SHORT_USER_MESSAGE) return user;
   return [lastIsContinue ? "" : user, scene].filter(Boolean).join("\n");
 }
+
+export function keywordScore(query: string, text: string) {
+  const words = new Set(query.toLowerCase().split(/[\s.,!?'"“”‘’*()~]+/).filter((w) => w.length >= 2));
+  if (!words.size) return 0;
+  const hay = text.toLowerCase();
+  let hits = 0;
+  for (const w of words) if (hay.includes(w)) hits++;
+  return hits / words.size;
+}

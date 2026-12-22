@@ -38,6 +38,7 @@ import {
   clipToChars,
   dropUnfinishedLine,
   fitMemoryBook,
+  keywordScore,
   memoryBookInstruction,
   summaryMaxTokens,
   summaryTargetChars,
@@ -263,15 +264,6 @@ function cosine(a: number[], b: number[]) {
     nb += b[i] * b[i];
   }
   return na && nb ? dot / Math.sqrt(na * nb) : 0;
-}
-
-function keywordScore(query: string, text: string) {
-  const words = new Set(query.toLowerCase().split(/[\s.,!?'"“”‘’*()~]+/).filter((w) => w.length >= 2));
-  if (!words.size) return 0;
-  const hay = text.toLowerCase();
-  let hits = 0;
-  for (const w of words) if (hay.includes(w)) hits++;
-  return hits / words.size;
 }
 
 /** 기억 조각마다 query와의 관련도 점수를 매긴다 (임베딩 코사인 유사도, 없으면 키워드 겹침). */

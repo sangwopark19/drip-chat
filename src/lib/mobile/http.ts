@@ -1,6 +1,7 @@
 import "server-only";
 import { appCover, uploadCover } from "@/lib/access/covers";
 import { handleCommunity } from "@/lib/access/community";
+import { changeMemory, memoryChange, memoryStatus } from "./memory-pass";
 import { controls } from "./controls";
 import { pushRoute } from "./push";
 import { handleMedia, handleSafety, handleStudio } from "@/lib/access";
@@ -142,7 +143,12 @@ export async function mobileRequest(request: Request, background: Background) {
         if (!room) return unavailable();
         if (op === "events") return events([{ name: "reset", data: { seq: room.seq } }]);
         if (op === "memory") return ok({ memory: room.memory, seq: room.seq });
-        return ok({ ...room, base: await mobilePrice(userId) });
+        return ok({ ...room, base: await mobilePrice(userId), memoryPlus: await memoryStatus(db, userId, id) });
+      }
+      if (method === "PUT" && op === "memory" && !gid) {
+        const reason = await changeMemory(p, id, memoryChange.parse(await request.json()));
+        if (!reason) return ok({ saved: true });
+        return response(reason === "stale" ? 409 : reason === "expired" ? 401 : reason === "unavailable" ? 404 : 403, reason);
       }
       if (method === "PUT" && op === "position" && !gid) {
         const data = positionUpdate.parse(await request.json());
