@@ -31,13 +31,14 @@ export async function registerOffer(
   return !!result?.ok;
 }
 
-export function ChargeOffer({ preview, surface, test, disabled, onRegister, inDialog }: {
+export function ChargeOffer({ preview, surface, test, disabled, onRegister, inDialog, newTab = surface === "room" }: {
   preview: CouponPreview;
   surface: Surface;
   test: boolean;
   disabled: boolean;
   onRegister: () => void;
   inDialog?: boolean;
+  newTab?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const { state } = preview;
@@ -54,10 +55,10 @@ export function ChargeOffer({ preview, surface, test, disabled, onRegister, inDi
             className="min-h-10 rounded-lg text-[13px] font-semibold">쿠폰 등록하기</Button>
         )}
         {state === "verify" && (
-          <Link href={couponHref(GIFT_CODE)} target={surface === "room" ? "_blank" : undefined} rel="noreferrer"
+          <Link href={couponHref(GIFT_CODE)} target={newTab ? "_blank" : undefined} rel="noreferrer"
             onClick={() => trackEvent(`${surface}_coupon_verify`, { state, test })}
             className="inline-flex min-h-10 items-center font-medium underline underline-offset-4">
-            이메일 인증 후 등록{surface === "room" && " (새 탭)"}
+            이메일 인증 후 등록{newTab && " (새 탭)"}
           </Link>
         )}
       </div>

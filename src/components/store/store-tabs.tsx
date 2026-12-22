@@ -23,7 +23,7 @@ export function storeHref(tab: StoreTab, extra: Record<string, string> = {}) {
 }
 
 /** 상점 탭 (쿼리스트링 ?tab=). 제작자 프로필·상세의 밑줄 탭(creator/link-tabs.tsx)과 같은 모양을 네 칸에 나눠 쓴다 */
-export function StoreTabs({ active }: { active: StoreTab }) {
+export function StoreTabs({ active, fromRoom = false }: { active: StoreTab; fromRoom?: boolean }) {
   return (
     <nav aria-label="상점 메뉴" className="grid grid-cols-4 border-b border-border/70">
       {STORE_TABS.map((tab) => {
@@ -32,7 +32,7 @@ export function StoreTabs({ active }: { active: StoreTab }) {
         return (
           <Link
             key={tab}
-            href={storeHref(tab)}
+            href={storeHref(tab, fromRoom ? { from: "chat" } : {})}
             scroll={false}
             aria-current={current ? "page" : undefined}
             className={cn(

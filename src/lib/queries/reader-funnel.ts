@@ -278,7 +278,10 @@ export type RoomActions = {
   later: number; price: number; method: number; couponUnclear: number; freeOnly: number; pause: number;
   roomCouponVisible: number; roomVerify: number; roomAttempt: number; roomCouponError: number;
   storeCouponVisible: number; storeVerify: number; storeAttempt: number; storeCouponError: number;
-  storeRegistered: number; storeProduct: number; storeConsent: number;
+  storeRegistered: number; storeProduct: number; storeConsent: number; storeVisible: number;
+  storeReady: number; roomReady: number; linked: number; linkedVisible: number; linkedProduct: number;
+  linkedConsent: number; linkedReady: number; linkedBack: number;
+  storePrice: number; storeMethod: number; storeCouponUnclear: number; storeFree: number; storePause: number;
   low: number; empty: number; registered: number; afterOffer: number; ordersAfterOffer: number; testOffer: number; insufficient: number; offer: number; product: number; minimum: number; consent: number;
   attended: number; afterAttendance: number; success: number; cancel: number; failure: number;
   firstText: number | null; finished: number | null; displayed: number;
@@ -292,6 +295,8 @@ async function roomActions(since: Date, until: Date) {
   const accounts = (condition: SQL) => sql`count(distinct uid) filter(where ${condition})::int`;
   const event = (name: string) => accounts(sql`name = ${name}`);
   const reason = (key: string) => accounts(sql`name='room_defer_reason' and reason=${key}`);
+  const storeReason = (key: string) => accounts(sql`name='store_defer_reason' and reason=${key}`);
+  const linked = (key: string) => accounts(sql`name=${key} and from_room`);
   const [actions] = await rows<RoomActions>(sql`
     with ${analyticsScope({ readers: true })}, readers as (
       select r.id as rid, r.user_id as uid, r.created_at, r.guest_turns, u.created_at as joined
@@ -305,19 +310,20 @@ async function roomActions(since: Date, until: Date) {
     ), events as (
       select r.uid, r.rid, case when e.props->>'test'='true' then 'test_' || e.name else e.name end as name,
         e.created_at, e.props->>'reason' as reason, e.props->>'empty' as empty_balance, e.props->>'amount' as amount, e.props->>'outcome' as outcome,
-        case when e.props->>'ms' ~ '^[0-9]{1,6}$' then (e.props->>'ms')::int end as ms
+        case when e.props->>'ms' ~ '^[0-9]{1,6}$' then (e.props->>'ms')::int end as ms, false as from_room
       from analytics_events e join report_sessions s on s.id = e.session_id and s.consent and s.visitor_id is not null
       join readers r on r.uid = s.user_id and e.path = '/chat/' || r.rid::text
       where e.created_at >= ${start} and e.created_at < ${end} and e.type = 'event'
         and (e.name like 'room_%' or e.name in ('reader_first_text','reader_answer_visible'))
       union all
-      select s.user_id, null::uuid, e.name, e.created_at, null, null, null, null, null::int
+      select s.user_id, null::uuid, e.name, e.created_at, e.props->>'reason', null, null, null, null::int, e.props->>'fromRoom'='true'
       from analytics_events e join report_sessions s on s.id=e.session_id
       where e.created_at >= ${start} and e.created_at < ${end} and e.path='/store'
         and s.consent and s.visitor_id is not null and s.user_id is not null
         and e.type='event' and e.props->>'test' is distinct from 'true'
         and e.name in ('store_coupon_visible','store_coupon_verify','store_coupon_attempt','store_coupon_error',
-                       'store_coupon_registered','store_product_select','store_checkout_consent')
+                       'store_coupon_registered','store_product_select','store_checkout_consent','store_order_ready',
+                       'store_offer_visible','store_room_ready','store_room_back','store_defer_reason')
     )
     select ${accounts(sql`name='room_low' and empty_balance='true'`)} as empty,
       ${event("room_offer_later")} as later, ${reason("price")} as price, ${reason("method")} as method,
@@ -327,7 +333,13 @@ async function roomActions(since: Date, until: Date) {
       ${event("store_coupon_visible")} as "storeCouponVisible", ${event("store_coupon_verify")} as "storeVerify",
       ${event("store_coupon_attempt")} as "storeAttempt", ${event("store_coupon_error")} as "storeCouponError",
       ${event("store_coupon_registered")} as "storeRegistered", ${event("store_product_select")} as "storeProduct",
-      ${event("store_checkout_consent")} as "storeConsent",
+      ${event("store_checkout_consent")} as "storeConsent", ${event("store_offer_visible")} as "storeVisible",
+      ${event("store_order_ready")} as "storeReady", ${event("room_order_ready")} as "roomReady",
+      ${event("store_room_ready")} as linked, ${linked("store_offer_visible")} as "linkedVisible",
+      ${linked("store_product_select")} as "linkedProduct", ${linked("store_checkout_consent")} as "linkedConsent",
+      ${linked("store_order_ready")} as "linkedReady", ${event("store_room_back")} as "linkedBack",
+      ${storeReason("price")} as "storePrice", ${storeReason("method")} as "storeMethod",
+      ${storeReason("coupon")} as "storeCouponUnclear", ${storeReason("free")} as "storeFree", ${storeReason("break")} as "storePause",
       ${event("room_coupon_registered")} as registered, ${event("test_room_offer_visible")} as "testOffer",
       ${accounts(sql`name='room_offer_visible' and exists(select 1 from events choice where choice.uid=events.uid
         and choice.rid=events.rid and choice.name='room_product_select' and choice.created_at >= events.created_at)`)} as "afterOffer",

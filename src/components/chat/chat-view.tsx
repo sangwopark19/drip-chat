@@ -65,6 +65,7 @@ import { replyCountLabel, repliesLeft } from "@/lib/charge-quote";
 import { saveCheckoutReading, takeCheckoutReading } from "./checkout-reading";
 import { RoomCharge, useRoomBalance } from "./room-charge";
 import { RoomInfo, useRoomInfoPanel } from "./room-info";
+import { storeVisit } from "./store-visit";
 import { followsReply, roomReadings } from "./room-reading";
 import { applyRoomSyncs } from "./room-sync";
 import { useChatSettings, type TextSize } from "./settings-store";
@@ -932,6 +933,15 @@ export function ChatView(props: ChatViewProps) {
     setShowLatest(followTop(el) - el.scrollTop > 36);
   }, [followTop]);
 
+  const fromRoom = !readOnly && !busy && !props.own && !character.nonCommercial && !!props.readingKey
+    && !!selectedModel && !!cost && cost.total > 0;
+  const storePath = fromRoom ? "/store?from=chat" : "/store";
+  const enterStore = () => {
+    if (fromRoom && props.readingKey && selectedModel) {
+      storeVisit.begin({ userId: props.viewerId, roomId: room.id, modelId: selectedModel.id, readingKey: props.readingKey });
+    } else storeVisit.clear();
+  };
+
   // 결제창으로 떠날 때만 같은 탭에 한시적으로 보관한다. 서버·URL·분석에는 보내지 않는다.
   const saveReading = async (slot: string) => {
     const draft = inputRef.current?.value ?? input;
@@ -968,6 +978,8 @@ export function ChatView(props: ChatViewProps) {
   }, [props.readingKey, readOnly, follow]);
 
   // 일반 경로 전환은 문서가 살아 있는 동안만 복원한다.
+  const rejectedAtLeave = useRef(rejected);
+  useLayoutEffect(() => { rejectedAtLeave.current = rejected; }, [rejected]);
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const field = inputRef.current;
@@ -975,9 +987,13 @@ export function ChatView(props: ChatViewProps) {
       roomReadings.forget(room.id);
       return;
     }
+    storeVisit.clear();
     const saved = roomReadings.take(room.id);
     if (saved) {
       // Activity가 DOM을 보존한 경우 이미 값이 있다. 완전 재마운트에서만 초기 초안을 채운다.
+      if (saved.rejected) queueMicrotask(() => {
+        if (inputRef.current === field) setRejected(current => current || saved.rejected || "");
+      });
       if (saved.draft && !field.value) queueMicrotask(() => {
         if (inputRef.current === field && !field.value) setInput(saved.draft);
       });
@@ -988,7 +1004,7 @@ export function ChatView(props: ChatViewProps) {
     return () => {
       if (el.clientHeight) lastScrollTop.current = el.scrollTop;
       roomReadings.put(room.id, {
-        draft: field.value,
+        draft: field.value, rejected: rejectedAtLeave.current,
         top: lastScrollTop.current,
         following: stickToBottom.current,
       });
@@ -1133,7 +1149,7 @@ export function ChatView(props: ChatViewProps) {
         if (quiet && res.data.code === "PAID_ONLY") {
           return void toast.error(`충전한 ${POINT_NAME}이 부족해 장면 이미지를 ${auto ? "자동으로 " : ""}만들지 못했어요`, {
             description: res.data.error,
-            action: { label: "충전하기", onClick: () => router.push("/store") },
+            action: { label: "충전하기", onClick: () => { enterStore(); router.push(storePath); } },
           });
         }
         if (auto && ["AUTO_OFF", "NOT_LATEST"].includes(res.data.code ?? "")) return;
@@ -1392,7 +1408,7 @@ export function ChatView(props: ChatViewProps) {
                 )}
               </div>
             </Link>
-            <Link href="/store" className="hidden min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold hover:bg-muted sm:inline-flex">
+            <Link href={storePath} onNavigate={enterStore} className="hidden min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold hover:bg-muted sm:inline-flex">
               <Coins className="size-4 text-primary" /><span className="sr-only">보유 {POINT_NAME}</span> {points.toLocaleString()}
             </Link>
             {!readOnly && (
@@ -1422,7 +1438,7 @@ export function ChatView(props: ChatViewProps) {
                   <SheetTitle>대화방 정보</SheetTitle>
                   <SheetDescription className="sr-only">이 대화방의 기억·설정·관리 메뉴예요.</SheetDescription>
                 </SheetHeader>
-                <Link href="/store" onClick={() => setDrawerOpen(false)} className="mx-4 flex min-h-11 items-center gap-2 rounded-lg bg-muted px-3 text-sm font-semibold sm:hidden">
+                <Link href={storePath} onNavigate={enterStore} onClick={() => setDrawerOpen(false)} className="mx-4 flex min-h-11 items-center gap-2 rounded-lg bg-muted px-3 text-sm font-semibold sm:hidden">
                   <span className="sr-only">보유</span><Coins className="size-4 text-primary" /> {points.toLocaleString()}{POINT_NAME} · 상점
                 </Link>
                 <RoomInfo
@@ -1616,6 +1632,9 @@ export function ChatView(props: ChatViewProps) {
                   cost={cost}
                   insufficient={insufficient}
                   onModel={onModelChange}
+                  resumePinned={!!room.resumeHint}
+                  onResume={() => openMenuPanel("resume")}
+                  onStore={fromRoom ? enterStore : undefined}
                   onLeave={saveReading}
                   onRefresh={reloadWallet}
                   onDismiss={(reason) => {
@@ -1752,7 +1771,7 @@ export function ChatView(props: ChatViewProps) {
           <AlertDialogFooter>
             <AlertDialogCancel>닫기</AlertDialogCancel>
             <AlertDialogAction asChild>
-              <Link href="/store">상점으로 가기</Link>
+              <Link href={storePath} onNavigate={enterStore}>상점으로 가기</Link>
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

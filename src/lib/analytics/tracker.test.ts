@@ -162,6 +162,21 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
       runFlush();
       assert.equal(sent.at(-1)!.e.at(-1)?.n, name);
     }
+    for (const name of ["store_offer_visible", "store_room_ready", "store_room_back", "store_defer_reason"]) {
+      flush = undefined;
+      window.__dripAnalytics!.track(name);
+      assert.ok(flush);
+      runFlush();
+      assert.equal(sent.at(-1)!.e.at(-1)?.n, name);
+    }
+    window.__dripAnalytics!.track("auth_kakao_talk_timeout");
+    window.__dripAnalytics!.track("auth_kakao_talk_error");
+    window.__dripAnalytics!.track("auth_social_error");
+    assert.deepEqual(sent.at(-1)!.e.map(e => e.n), ["auth_kakao_talk_timeout", "auth_kakao_talk_error", "auth_social_error"]);
+    for (const name of ["room_order_ready", "store_order_ready"]) {
+      window.__dripAnalytics!.track(name);
+      assert.equal(sent.at(-1)!.e.at(-1)?.n, name);
+    }
     let beacons = 0;
     stub("navigator", { language: "ko", sendBeacon: () => { beacons++; return false; } });
     window.__dripAnalytics!.track("auth_kakao_web");
@@ -175,6 +190,8 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     assert.equal(window.__dripAnalytics!.campaign?.(), undefined);
     window.__dripAnalytics!.track("room_checkout_consent");
     window.__dripAnalytics!.track("guest_join_error");
+    window.__dripAnalytics!.track("store_order_ready");
+    window.__dripAnalytics!.track("auth_social_error");
     assert.equal(beacons, 1);
   } finally {
     for (const [name, descriptor] of initial) {

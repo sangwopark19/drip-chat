@@ -182,7 +182,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
             ["충전 제안 표시", a.offer], ["상품 선택", a.product], ["1,000원 선택", a.minimum],
             ["제안 뒤 같은 방 상품 선택", a.afterOffer], ["제안 뒤 같은 방 주문", a.ordersAfterOffer], ["결제 동의", a.consent],
             ["쿠폰 등록", a.registered], ["출석 성공", a.attended], ["출석 후 같은 방 답변", a.afterAttendance],
-            ["대화방 주문자", s.roomUsers], ["대화방 충전자", s.roomBuyers], ["승인 후 복귀", a.success],
+            ["방에 연결된 주문자", s.roomUsers], ["방에 연결된 충전자", s.roomBuyers], ["승인 후 복귀", a.success],
             ["취소 후 복귀", a.cancel], ["실패 후 복귀", a.failure], ["모의·시험 제안", a.testOffer],
             ["충전 후 10분 내 같은 방 답변", ratio(s.resumed,s.observed)], ["충전한 방 유료분 사용", s.used],
           ]} />
@@ -196,16 +196,28 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
             ["대화방 등록 오류", a.roomCouponError], ["대화방 등록 성공", a.registered], ["대화방 상품 선택", a.product],
             ["상점 쿠폰 표시", a.storeCouponVisible], ["상점 인증 선택", a.storeVerify], ["상점 등록 시도", a.storeAttempt],
             ["상점 등록 오류", a.storeCouponError], ["상점 등록 성공", a.storeRegistered], ["상점 상품 선택", a.storeProduct],
-            ["상점 결제 동의", a.storeConsent],
+            ["상점 결제 동의", a.storeConsent], ["상점 첫 상품 표시", a.storeVisible],
+            ["방에서 결제창 준비", a.roomReady], ["상점에서 결제창 준비", a.storeReady],
           ]} />
         </Panel>
       </AdminSection>
 
-      <AdminSection title="충전을 미룬 이유" description="대화방에서 ‘나중에’를 누른 뒤 자발적으로 선택한 항목이에요. 항목별로 중복 회원을 한 번만 세며, 응답하지 않은 회원의 이유는 알 수 없어요.">
+      <AdminSection title="대화방에서 연 상점" description="위 상점 집계 중 원래 방을 연결한 회원의 단계별 인원이에요. 결제창 준비는 주문과 결제창 주소를 받은 시점이에요. 승인 여부는 결제 내역으로 확인하세요.">
         <Panel>
           <Facts items={[
-            ["나중에 선택", a.later], ["가격 부담", a.price], ["결제 수단", a.method],
-            ["혜택 이해", a.couponUnclear], ["무료 이용 선호", a.freeOnly], ["잠시 쉬기", a.pause],
+            ["방 연결 성공", a.linked], ["첫 상품 표시", a.linkedVisible], ["상품 선택", a.linkedProduct],
+            ["결제 동의", a.linkedConsent], ["결제창 준비", a.linkedReady], ["상점에서 방 복귀 선택", a.linkedBack],
+          ]} />
+        </Panel>
+      </AdminSection>
+
+      <AdminSection title="충전을 미룬 이유" description="대화방에서 ‘나중에’를 누른 뒤 또는 상점에서 자발적으로 선택한 항목이에요. 항목별로 중복 회원을 한 번만 세며, 응답하지 않은 회원의 이유는 알 수 없어요.">
+        <Panel>
+          <Facts items={[
+            ["방에서 나중에 선택", a.later], ["방 · 가격 부담", a.price], ["방 · 결제 수단", a.method],
+            ["방 · 혜택 이해", a.couponUnclear], ["방 · 무료 이용 선호", a.freeOnly], ["방 · 잠시 쉬기", a.pause],
+            ["상점 · 가격 부담", a.storePrice], ["상점 · 결제 수단", a.storeMethod], ["상점 · 혜택 이해", a.storeCouponUnclear],
+            ["상점 · 무료 이용 선호", a.storeFree], ["상점 · 잠시 쉬기", a.storePause],
           ]} />
         </Panel>
       </AdminSection>

@@ -13,6 +13,8 @@ export const SOCIAL_STEPS = {
   auth_social_request_error: "인증 요청·주소 확인 실패",
   auth_social_redirect_error: "웹 이동 실패·대기 초과",
   auth_kakao_talk_error: "카카오톡 실행 실패·대기 초과",
+  auth_kakao_talk_timeout: "카카오톡 호출 뒤 화면 유지",
+  auth_kakao_talk_rejected: "카카오톡 호출 오류",
   auth_social_return: "인증 전 화면으로 복귀",
   auth_social_cancel: "아른에서 인증 대기 취소",
   auth_social_complete: "동의 후 간편 가입 완료",
@@ -24,5 +26,7 @@ export const SOCIAL_STEP_NAMES = Object.keys(SOCIAL_STEPS) as (keyof typeof SOCI
 export const AUTH_DEPARTURES = new Set([
   "auth_google_start", "auth_kakao_start", "auth_apple_start", "auth_chrome_open",
   "auth_kakao_chrome_open",
+  // 이동 실패 직후 새로고침·브라우저 종료로 진단 단계가 사라지지 않게 함께 보낸다.
+  "auth_social_error",
   "auth_google_redirect", "auth_kakao_web", "auth_kakao_talk", "auth_apple_redirect",
 ]);

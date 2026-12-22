@@ -340,3 +340,36 @@ test("상점 단건은 계정·상품·결제 환경·혜택이 바뀌면 이전
   assert.equal(withGift.amount, item.price);
   assert.equal(withGift.status, "pending");
 });
+
+test("대화방에서 연 상점은 같은 기본 차감·사용 가능 잔액으로 주문하며 조건 변경을 다시 검사한다", async () => {
+  const { me, maker, room, work, request } = await fixture();
+  const quote = () => wallet.storeRoomQuote(me, room.id, modelId);
+  await grantPoints(me.id, 20, "signup");
+  await grantPoints(me.id, 75, "event", "", { expiresAt: new Date(Date.now() - 1000) });
+  const shown = await quote();
+  assert.ok(shown);
+  assert.equal(shown.cost.total, 60);
+  assert.equal(shown.balance.spendable, 20);
+  assert.equal(shown.model.id, modelId);
+  assert.equal(shown.offer.revision, request.revision);
+  assert.equal("giftCode" in shown, false);
+  assert.equal("readingKey" in shown, false);
+  assert.equal(await wallet.storeRoomQuote(maker, room.id, modelId), null);
+  assert.equal(await wallet.storeRoomQuote(me, "https://other.invalid/", modelId), null);
+  assert.equal(await wallet.storeRoomQuote(me, room.id, "unknown"), null);
+  assert.equal(await wallet.storeRoomQuote(me, room.id, "x".repeat(257)), null);
+  const input = { ...request, fixed: shown.cost.total, spendable: shown.balance.spendable, revision: shown.offer.revision };
+  assert.equal((await wallet.validateRoomOrder(me, input, "charge", item.id)).roomId, room.id);
+  await grantPoints(me.id, 5, "signup");
+  await assert.rejects(wallet.validateRoomOrder(me, input, "charge", item.id), /잔액/);
+  assert.equal((await quote())?.balance.spendable, 25);
+  await db.update(characters).set({ nonCommercial: true }).where(eq(characters.id, work.id));
+  assert.equal(await quote(), null);
+  await db.update(characters).set({ nonCommercial: false, visibility: "private" }).where(eq(characters.id, work.id));
+  assert.equal(await quote(), null);
+  await db.update(characters).set({ visibility: "public" }).where(eq(characters.id, work.id));
+  await db.insert(userPasses).values({
+    userId: me.id, productId: "pass", kind: "unlimited", expiresAt: new Date(Date.now() + 86_400_000),
+  });
+  assert.equal(await quote(), null);
+});
