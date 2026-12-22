@@ -1,15 +1,19 @@
 import { CreditCard, FlaskConical, Wrench } from "lucide-react";
 import { APP_NAME, POINT_NAME } from "@/lib/config";
+import { payMenu } from "@/lib/pay-routing";
 import type { PaymentProvider } from "@/lib/payments";
+import { getCurrentUser } from "@/lib/session";
 
 /** 결제 환경 안내: 퍼스트페이(KPN) / 토스페이먼츠 / 모의 결제 / 결제 준비 중. test는 퍼스트페이 개발계(가상 승인) */
-export function ProviderBanner({ provider, test = false }: { provider: PaymentProvider; test?: boolean }) {
+export async function ProviderBanner({ provider, test = false }: { provider: PaymentProvider; test?: boolean }) {
   if (provider === "firstpay") {
+    // 토스로 받는 간편결제가 이 회원에게 열려 있으면 KPN만 적은 안내가 사실과 달라진다.
+    const toss = (await payMenu(await getCurrentUser())).routes.some((r) => r.gateway === "toss");
     return (
       <p className="flex items-start gap-2 rounded-xl border border-border/70 bg-card px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
         <CreditCard className="mt-px size-3.5 shrink-0 text-primary" />
         <span>
-          결제는 한국결제네트웍스(KPN) 결제창에서 안전하게 진행돼요. 카드번호는 {APP_NAME}에 저장되지 않아요.
+          결제는 {toss ? "고른 결제수단에 따라 한국결제네트웍스(KPN)나 토스페이먼츠" : "한국결제네트웍스(KPN)"} 결제창에서 안전하게 진행돼요. 카드번호는 {APP_NAME}에 저장되지 않아요.
           {test && <b className="font-semibold text-amber-300"> 테스트 결제 환경이라 실제로 청구되지 않아요.</b>}
         </span>
       </p>

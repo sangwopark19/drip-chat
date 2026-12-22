@@ -7,14 +7,16 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { abandonTossCheckout, purchaseMock, startFirstPayCheckout, startTossCheckout } from "@/lib/actions/store";
+import { abandonTossCheckout, purchaseMock, startCheckout, startTossCheckout } from "@/lib/actions/store";
 import { trackEvent } from "@/lib/analytics/track";
 import type { CheckoutRequest } from "@/lib/chat/room-wallet";
+import { PAY_METHOD_LABEL } from "@/lib/pay-methods";
 import type { PaymentProvider } from "@/lib/payments";
 import { cn } from "@/lib/utils";
 import type { GiftChoice } from "./charge-preview";
 import { won } from "./format";
 import { GiftPicker } from "./gift-picker";
+import { openCheckout, PayMethodPicker, usePayMethod } from "./pay-method-picker";
 import { openTossPayment, TOSS_CANCEL_CODES, tossError } from "./toss";
 
 type RoomPurchase = {
@@ -53,8 +55,9 @@ const DESCRIPTION: Record<PaymentProvider, string> = {
 
 /**
  * 구매 버튼 + 확인 다이얼로그.
- * - firstpay: 서버에서 주문과 결제창 URL을 만든 뒤 그 주소로 이동한다 (승인은 returnUrl에서 서버가 처리)
- * - toss: 서버에서 주문을 만든 뒤 토스페이먼츠 결제창을 연다 (승인은 successUrl에서 서버가 처리)
+ * - firstpay: 고른 결제수단으로 서버에서 주문과 결제 주소를 만든 뒤 그 주소로 이동한다 (승인은 결제사 복귀 주소에서 서버가 처리)
+ *   관리자가 간편결제를 열지 않았으면 고를 것 없이 퍼스트페이 신용카드로 진행한다.
+ * - toss: 심사 계정의 테스트 결제. 서버에서 주문을 만든 뒤 토스페이먼츠 결제창을 연다 (승인은 successUrl에서 서버가 처리)
  * - mock: 결제 없이 바로 지급한다 (테스트 환경)
  * - none: 버튼을 비활성화한다
  */
@@ -103,6 +106,7 @@ export function PurchaseButton({
   const storeCharge = !room && atStore;
   const fromRoom = !!room;
   const button = useRef<HTMLButtonElement>(null);
+  const pay = usePayMethod(open && (provider === "firstpay" || provider === "toss"), item.kind, item.price);
 
   useEffect(() => {
     if (!atStore || !emphasis || provider === "none" || !button.current || typeof IntersectionObserver === "undefined") return;
@@ -151,7 +155,7 @@ export function PurchaseButton({
   }
 
   function onConfirm() {
-    if (submitting.current || !agreed || useGift === null || pending || room?.updating || provider === "none") return;
+    if (submitting.current || !agreed || useGift === null || pending || pay.loading || room?.updating || provider === "none") return;
     submitting.current = true;
     const coupon = gift ? (useGift ? "use" : "keep") : "none";
     if (room && !atStore) trackEvent("room_checkout_consent", { amount: item.price, test: room.test, coupon });
@@ -184,14 +188,14 @@ export function PurchaseButton({
         }
         const save = async (slot?: string) => !room || (!!slot && await room.onLeave(slot));
         const unsaved = "작성하던 글을 이 탭에 보관할 수 없어 결제창을 열지 않았어요. 글을 복사해 둔 뒤 입력창을 비우고 다시 시도해 주세요.";
-        if (provider === "firstpay") {
-          const checkout = await startFirstPayCheckout(input);
+        if (provider === "firstpay" || pay.method !== "card") {
+          const checkout = await startCheckout({ ...input, method: pay.method });
           if (!checkout.ok) return failed(checkout.error);
-          if (atStore || room) trackEvent(atStore ? "store_order_ready" : "room_order_ready", { test: !!test, fromRoom });
+          if (atStore || room) trackEvent(atStore ? "store_order_ready" : "room_order_ready", { test: !!test, fromRoom, method: pay.method });
           if (!(await save(checkout.data.slot))) return failed(unsaved);
           setOpen(false);
           reset();
-          window.location.assign(prefersMobileCheckout() ? checkout.data.mobileUrl : checkout.data.pcUrl);
+          openCheckout(checkout.data, pay, { mobile: prefersMobileCheckout(), test: !!test });
           await new Promise((resolve) => setTimeout(resolve, REDIRECT_WAIT_MS));
           return;
         }
@@ -247,7 +251,7 @@ export function PurchaseButton({
               {mock ? <FlaskConical className="size-4 text-amber-300" /> : <CreditCard className="size-4 text-primary" />}
               {mock ? "모의 결제" : test ? "테스트 결제" : "결제하기"}
             </DialogTitle>
-            <DialogDescription>{DESCRIPTION[provider]}{provider === "firstpay" && test && " 테스트 환경으로 실제 청구되지 않아요."}</DialogDescription>
+            <DialogDescription>{provider === "firstpay" && pay.method !== "card" ? `${PAY_METHOD_LABEL[pay.method]} 결제창으로 이동해 결제해요.` : DESCRIPTION[provider]}{provider === "firstpay" && test && " 테스트 환경으로 실제 청구되지 않아요."}</DialogDescription>
           </DialogHeader>
 
           <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-muted/30 p-3.5">
@@ -270,6 +274,7 @@ export function PurchaseButton({
           {gift && <GiftPicker gift={gift} value={useGift} disabled={pending || room?.updating}
             onChange={(use) => { setChoice({ gift: giftKey, use }); setAgreed(null); }} />}
           {notice}
+          <PayMethodPicker pay={pay} disabled={pending} />
           {room && <fieldset className="min-w-0" disabled={pending}>{room.notice}</fieldset>}
           {(storeCharge || room) && agreedFor === false && (
             <p role="alert" className="text-sm font-medium">계정이나 충전 조건이 바뀌었어요. 내용을 다시 확인하고 동의해 주세요.</p>
@@ -286,7 +291,7 @@ export function PurchaseButton({
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
               취소
             </Button>
-            <Button type="button" onClick={onConfirm} disabled={!agreed || useGift === null || pending || room?.updating} className="bg-brand font-semibold text-white">
+            <Button type="button" onClick={onConfirm} disabled={!agreed || useGift === null || pending || pay.loading || room?.updating} className="bg-brand font-semibold text-white">
               {pending && <Loader2 className="animate-spin" />}
               {won(item.price)} {mock ? "모의 결제하기" : test ? "테스트 결제하기" : "결제하기"}
             </Button>

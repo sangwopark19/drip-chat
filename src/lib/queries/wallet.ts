@@ -347,7 +347,7 @@ export async function getOrders(userId: string, limit = 30) {
   const now = Date.now();
   return rows.map((r) => ({
     ...r,
-    stale: r.status === "pending" && r.provider !== "apple" && r.provider !== "play" && !(r.provider === "toss_test" && r.confirming) && now - r.createdAt.getTime() > PENDING_STALE_MS,
+    stale: r.status === "pending" && r.provider !== "apple" && r.provider !== "play" && !((r.provider === "toss" || r.provider === "toss_test") && r.confirming) && now - r.createdAt.getTime() > PENDING_STALE_MS,
     refundRequest: latest.get(r.id) ?? null,
   }));
 }

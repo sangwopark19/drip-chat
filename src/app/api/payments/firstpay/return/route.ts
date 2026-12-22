@@ -5,8 +5,8 @@ import { completeFirstPayReturn, type FirstPayResult } from "@/lib/payments";
  * 교차 사이트 POST라 로그인 쿠키가 오지 않으므로 주문번호로 처리하고, 결과 화면(GET)으로 303 이동시켜 거기서 로그인 세션으로 보여 준다.
  */
 
-// 승인(최대 30초)과 망취소(최대 30초)가 이어질 수 있다.
-export const maxDuration = 90;
+// 승인(최대 30초)과 망취소(최대 30초, 간편결제는 원거래를 못 찾으면 한 번 더)가 이어질 수 있다.
+export const maxDuration = 120;
 
 const FIELDS = ["mxId", "mxIssueNo", "amount", "code", "message", "fdTid", "approvalUrl"] as const;
 

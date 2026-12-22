@@ -59,7 +59,7 @@ export function adsConfig(): AdsConfig | null {
 
 /**
  * 광고 스크립트를 넣지 않고 이벤트도 보내지 않는 화면.
- * 성인 인증·본인확인, 카드 등록, 비밀번호·이메일을 입력하는 로그인·가입·계정 화면, 정산 정보, 관리자·피드백이다.
+ * 성인 인증·본인확인, 카드 등록, 결제창을 여는 화면, 비밀번호·이메일을 입력하는 로그인·가입·계정 화면, 정산 정보, 관리자·피드백이다.
  * 이 화면에서 생긴 전환(가입 완료)은 대기열에 두었다가 다음 화면에서 보낸다.
  * next.config.ts가 같은 목록으로 이 화면들의 Referrer-Policy를 좁혀, 다음 문서의 이전 주소로도 넘어가지 않게 한다.
  */
@@ -70,6 +70,7 @@ export const AD_BLOCKED_PREFIXES = [
   "/adult",
   "/identity",
   "/store/card",
+  "/store/payment/checkout",
   "/login",
   "/signup",
   "/forgot-password",
