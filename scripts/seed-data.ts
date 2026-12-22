@@ -33,7 +33,7 @@ export { CATEGORY_RENAMES } from "../src/lib/category-renames";
  * 끝내고 Carbon으로 이어 Argon은 끄고 Carbon 240·Hydrogen 150을 켠다. Hydrogen은 끌 수 없는 추론이 있어 최대 출력(maxOutputTokens)을
  * Venice 값으로 넣는다(스키마 기본값 4096이면 추론 여유분까지 연 출력 상한이 잘린다).
  * GPT-6.1 Terra는 Venice 단가가 GPT-6 Sol의 절반이라 35드립이다(2026-11-02 실측, 근거는 운영 SQL 머리말).
- * 2026-12-22: 판매가를 낮추고(Flash 50 · Sonnet 100 · Carbon 200 · Opus 200) Hydrogen 자리에 Gemini Helium 80을 켠다. GPT-6 Sol은 더 싼
+ * 2026-12-22: 판매가를 낮추고(Flash 50 · Sonnet 100 · Carbon 200 · Opus 200) Hydrogen 자리에 Gemini Helium 70을 켠다. GPT-6 Sol은 더 싼
  * GPT-6.1 Terra와 자리가 겹쳐 끈다. Helium도 끌 수 없는 추론이 있어 최대 출력을 Venice 값으로 넣는다.
  * 시드는 이미 있는 행을 덮어쓰지 않으므로, 운영 DB에는 scripts/ops의 SQL(최신: 2026-12-22-model-lineup-pricing.sql)로 같은 값을 넣는다.
  * enabled: false는 목록에는 넣되 사용자에게 보이지 않게 만든다(관리자 화면에서 켤 수 있다).
@@ -62,7 +62,7 @@ export const MODELS: SeedModel[] = [
     id: "gemini-helium",
     name: "Gemini Helium",
     tier: "premium",
-    cost: 80,
+    cost: 70,
     badge: "new",
     maxOutputTokens: 65536,
     description: "묘사와 전개가 풍부한 새 Gemini",

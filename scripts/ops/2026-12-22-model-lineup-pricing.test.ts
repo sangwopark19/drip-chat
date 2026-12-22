@@ -121,7 +121,7 @@ test("가격·모델·방·작품·승인본·초안을 옮기고, 두 번 실�
   const enabled = await db.select().from(aiModels).where(eq(aiModels.enabled, true)).orderBy(aiModels.sortOrder);
   const seed = MODELS.filter((m) => m.enabled !== false).map((m) => [m.id, m.cost, m.badge ?? ""]);
   assert.deepEqual(enabled.map((m) => [m.id, m.cost, m.badge]).sort(), seed.sort());
-  assert.deepEqual(enabled.map((m) => m.cost), [10, 35, 50, 80, 100, 200, 200]);
+  assert.deepEqual(enabled.map((m) => m.cost), [10, 35, 50, 70, 100, 200, 200]);
   assert.equal(enabled.find((m) => m.id === HELIUM)?.maxOutputTokens, 65536);
 
   // 방: 끄는 모델만 옮기고, 어느 방도 답변당 가격이 오르지 않는다

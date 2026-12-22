@@ -46,13 +46,14 @@ export const STATUS_TOKENS = 100;
  * - Gemini 4 Hydrogen: 생각 수준 low를 보내도(venice-options.ts) 생각한다. 2026-12-07 1x 16회의 보고된 추론은 평균 2,284·최대 3,693토큰이고
  *   여유분 없는 상한(1,725)으로는 16회 중 13회가 넘쳤다. 2x 4회는 최대 1,700, minimal 8회는 평균 3,324토큰이었다. 초당 약 148토큰이라
  *   여유분을 다 써도 1분 안에 끝난다. 추론은 reasoning_tokens로 보고돼 본문 추가 차감에 섞이지 않는다.
- * - Gemini Helium: 생각을 끌 수 없는데 추론량을 아직 재지 않아(2026-12-22) Hydrogen과 같은 값으로 둔다. 재고 나서 맞춘다.
+ * - Gemini Helium: 생각 수준 minimal을 보내도(venice-options.ts) 가끔 생각한다. 2026-12-22 보고된 추론은 1x 40회 평균 225·최대 1,511토큰,
+ *   2x·4x 각 8회 최대 985·1,092토큰이고 빈 답변·잘림은 없었다. 최대의 약 2배를 연다.
  */
 const HIDDEN_REASONING: Record<string, number> = {
   "claude-opus-5-5": 2500,
   "gemini-3-1-pro-preview": 8000,
   "gemini-4-hydrogen": 6000,
-  "gemini-helium": 6000,
+  "gemini-helium": 3000,
 };
 /**
  * 생각 수준을 켰을 때 더하는 추론 여유분 (생각 단계 보통 = medium, 깊음 = high). 생각 추가 차감도 이 값까지만 센다.

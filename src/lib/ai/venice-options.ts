@@ -17,8 +17,8 @@ import type { ThinkingLevel } from "@/lib/config";
  *   줄지 않았고 none은 요청 오류다.
  * - Gemini 4 Argon: Google이 2026-12-15에 Argon을 끝내고 Carbon으로 잇는다. 그 뒤 같은 ID가 Carbon처럼 움직여도 빈 답변이 나오지 않게
  *   low를 보낸다. 지금 Argon은 생각 끄기 6회·low 4회 모두 추론 0으로 같았다(2026-12-07).
- * - Gemini Helium(2026-12-22): 아직 재지 않았다. Venice 모델 정보의 생각 수준은 minimal~xhigh(기본 medium)이고 끄기(none)가 없어,
- *   같은 조건의 Gemini 4처럼 low를 보낸다.
+ * - Gemini Helium(2026-12-22): 생각 수준이 minimal~xhigh이고 끄기(none)가 없다. low는 16회에 추론이 평균 772토큰(최대 2,117), minimal은 40회에
+ *   평균 225토큰(최대 1,511)이었다. minimal의 답변이 조금 더 길고(중앙값 1,836자, low 1,700자) 빈 답변·잘림은 둘 다 없어 minimal을 보낸다.
  * Venice 모델 정보로는 가릴 수 없다. Qwen 3.7 Plus·3.8 Flash도 똑같이 '생각 수준 조절 미지원'(supportsReasoningEffort: false)이지만
  * 생각 끄기가 듣고, low를 보내면 오히려 생각을 켠다(3.7 Plus는 출력 상한 1,200을 모두 추론에 써서 빈 답변).
  */
@@ -33,6 +33,8 @@ const THINKING_ALWAYS_ON = new Set([
   "abliteration-abliterated-model-large-v2",
   "claude-opus-5-5",
 ]);
+/** 위 모델 중 low 대신 보낼 가장 낮은 생각 수준. minimal이 low보다 추론을 줄인 모델만 넣는다(Gemini 4 Hydrogen은 줄지 않았다). */
+const LOWEST_EFFORT: Record<string, "minimal"> = { "gemini-helium": "minimal" };
 
 /** 생각 설정에 쓰는 모델 정보. ai_models 행을 그대로 넘겨도 된다. supportsReasoning을 모르면 추론 모델로 본다. */
 export type VeniceModelInfo = { id: string; supportsReasoning?: boolean };
@@ -48,7 +50,7 @@ export function veniceOptions(opts: { thinking?: ThinkingLevel; model: VeniceMod
   // 끄지 않으면 추론 토큰이 출력 한도를 다 써서 빈 답이 올 수 있다.
   const canReason = opts.model?.supportsReasoning ?? true;
   const alwaysOn = canReason && thinkingOff && THINKING_ALWAYS_ON.has(opts.model?.id ?? "");
-  const effort = alwaysOn ? "low" : opts.model?.supportsReasoning && !thinkingOff ? opts.thinking : undefined;
+  const effort = alwaysOn ? (LOWEST_EFFORT[opts.model?.id ?? ""] ?? "low") : opts.model?.supportsReasoning && !thinkingOff ? opts.thinking : undefined;
   return {
     venice: {
       venice_parameters: {

@@ -2,7 +2,7 @@
 --
 --   GPT-6 Luna 10 · GPT-6.1 Terra 35 (그대로)
 --   Gemini 3.8 Flash 60 → 50 · Claude Sonnet 5.5 120 → 100 · Gemini 4 Carbon 240 → 200 · Claude Opus 5.5 240 → 200
---   Gemini Helium 80 (새로) · GPT-6 Sol 70, Gemini 4 Hydrogen 150 (끔)
+--   Gemini Helium 70 (새로) · GPT-6 Sol 70, Gemini 4 Hydrogen 150 (끔)
 --
 -- 순서(중요):
 --   1) 가격이 바뀐다는 공지를 먼저 올린다(제작자 정책 '회사의 약속').
@@ -16,7 +16,7 @@
 --   1) 지금 값이 예상과 다르면(다른 작업이 가격을 바꿨으면) 아무것도 바꾸지 않고 멈춘다.
 --   2) 되돌리기에 쓸 값을 app_settings의 'ops:2026-12-22-model-lineup'에 남긴다(앱은 모르는 키를 읽지 않는다).
 --   3) 모델 가격·노출·순서를 바꾼다.
---   4) 끄는 모델을 고른 곳을 잇는다: Sol → Terra, Hydrogen → Helium. 둘 다 답변당 크라운이 내려간다(70 → 35, 150 → 80).
+--   4) 끄는 모델을 고른 곳을 잇는다: Sol → Terra, Hydrogen → Helium. 둘 다 답변당 크라운이 내려간다(70 → 35, 150 → 70).
 --      대화방, 제작자 권장 모델, 모델별 권장 출력량, 앱 승인본(work_versions의 승인·대기 판), 작성 중인 초안을 함께 바꾼다.
 --      승인본의 digest와 앱 초안의 원본 표시는 권장 모델까지 넣어 계산한 값이라 같이 맞춘다. 맞추지 않으면 앱에서 소개를 고치거나
 --      대기 중인 판을 승인할 때 '원본이 바뀜'으로 막힌다. 목록 순서와 업데이트 표시가 바뀌지 않게 updated_at은 건드리지 않는다.
@@ -110,7 +110,7 @@ INSERT INTO _prices VALUES
   ('openai-gpt-6-luna', 10, 10, 0),
   ('openai-gpt-61-terra', 35, 35, 1),
   ('gemini-3-8-flash', 60, 50, 2),
-  ('gemini-helium', 80, 80, 3),
+  ('gemini-helium', 70, 70, 3),
   ('claude-sonnet-5-5', 120, 100, 4),
   ('gemini-4-carbon', 240, 200, 5),
   ('claude-opus-5-5', 240, 200, 6),
@@ -167,7 +167,7 @@ ON CONFLICT (key) DO UPDATE SET value = jsonb_build_object(
 
 -- ── 3) 모델 (Helium: Venice 모델 정보 2026-12-22 컨텍스트 1,000,000 · 최대 출력 65,536 · 추론 지원) ──
 INSERT INTO ai_models (id, name, description, tier, cost, enabled, is_default, supports_reasoning, context_tokens, max_output_tokens, badge, list_cost, sort_order)
-VALUES ('gemini-helium', 'Gemini Helium', '묘사와 전개가 풍부한 새 Gemini', 'premium', 80, true, false, true, 1000000, 65536, 'new', NULL, 3)
+VALUES ('gemini-helium', 'Gemini Helium', '묘사와 전개가 풍부한 새 Gemini', 'premium', 70, true, false, true, 1000000, 65536, 'new', NULL, 3)
 ON CONFLICT (id) DO UPDATE SET
   name = excluded.name, description = excluded.description, tier = excluded.tier, cost = excluded.cost, enabled = true,
   supports_reasoning = true, context_tokens = excluded.context_tokens, max_output_tokens = excluded.max_output_tokens,
