@@ -191,11 +191,6 @@ export async function startCheckout(input: ProductRequest): Promise<ActionResult
   }
 }
 
-/** 결제수단을 고르지 않는 결제 버튼이 쓰는 카드 결제 */
-export async function startFirstPayCheckout(input: ProductRequest): Promise<ActionResult<Checkout>> {
-  return startCheckout({ ...input, method: "card" });
-}
-
 // ── 자동 충전 ─────────────────────────────────────────────────────────
 
 const autoRechargeSchema = z.object({

@@ -7,10 +7,11 @@ import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { autoRecharges, couponRedemptions, coupons, orders, pointLots, user, type Order } from "@/db/schema";
 import { chargeGiftTaken, FIRST_CHARGE_GIFT, firstChargeGift, GIFT_KEPT, pendingChargeGift, usableChargeGift } from "./coupon-gifts";
+import { selectPayment } from "./pay-routing";
 import { completeFirstPayReturn, createOrder, fulfillOrder, GIFT_TAKEN, maybeAutoRecharge, recoverStaleFirstPayOrder } from "./payments";
 import { revokeOrderRewards } from "./refund-entitlements";
 import { setSetting } from "./settings";
-import { confirmTossPayment } from "./toss-approval";
+import { confirmTossPayment, confirmTossReturn } from "./toss-approval";
 
 /*
  * 충전 2배 혜택을 주문마다 고르는 규칙(lib/coupon-gifts.ts, orders.charge_gift).
@@ -29,7 +30,7 @@ before(async () => {
 });
 beforeEach(() => {
   Object.assign(process.env, { FIRSTPAY_ENV: "product", FIRSTPAY_MX_ID: MX, FIRSTPAY_PASS_KEY: "fixture-only" });
-  for (const key of ["TOSS_LOCAL_REVIEW_HASH", "TOSS_TEST_CLIENT_KEY", "TOSS_TEST_SECRET_KEY", "VERCEL"]) delete process.env[key];
+  for (const key of ["TOSS_LOCAL_REVIEW_HASH", "TOSS_TEST_CLIENT_KEY", "TOSS_TEST_SECRET_KEY", "TOSS_CLIENT_KEY", "TOSS_SECRET_KEY", "VERCEL"]) delete process.env[key];
   globalThis.fetch = async () => { throw new Error("외부 통신 금지"); };
 });
 afterEach(() => { globalThis.fetch = originalFetch; });
@@ -229,6 +230,104 @@ describe("이번 결제에 쓰기 / 아껴두기", () => {
     assert.deepEqual(await granted(pair[0].id), [5_000, 0, 5_000]);
     const stopped = await read(pair[1].id);
     assert.deepEqual([stopped.status, stopped.failReason], ["failed", GIFT_TAKEN]);
+  });
+});
+
+describe("토스 간편결제(일반 회원 실결제)와 함께 쓸 때", () => {
+  const TOSS = "https://api.tosspayments.com/v1/payments";
+  beforeEach(() => { Object.assign(process.env, { TOSS_CLIENT_KEY: "live_ck_fixture", TOSS_SECRET_KEY: "live_sk_fixture" }); });
+
+  const easy = (me: Awaited<ReturnType<typeof buyer>>, price: number, useGift: boolean) =>
+    createOrder(me, "charge", `drip-${price}`, "firstpay", { useGift, pay: { gateway: "toss", method: "kakaopay" } });
+  const tossBack = (o: Order) => confirmTossReturn({ orderId: o.id, paymentKey: `pk_${o.id}`, amount: o.amount });
+
+  /** 두 결제사의 승인 서버. 승인을 요청받은 주문을 순서대로 돌려준다. */
+  function gateways() {
+    const asked: string[] = [];
+    globalThis.fetch = async (url, options) => {
+      const body = JSON.parse(String(options?.body));
+      if (String(url) === TOSS + "/confirm") {
+        asked.push(body.orderId);
+        return Response.json({ ...body, totalAmount: body.amount, balanceAmount: body.amount, status: "DONE", currency: "KRW",
+          method: "간편결제", easyPay: { provider: "카카오페이" } });
+      }
+      if (String(url) !== APPROVAL) throw new Error("예상하지 않은 요청 " + url);
+      asked.push(body.mxIssueNo);
+      const saved = await read(body.mxIssueNo);
+      return Response.json({ code: "200", data: { replyCode: "0000", tid: `t_${saved.id}`, mxIssueNo: saved.id, amount: saved.amount } });
+    };
+    return asked;
+  }
+
+  test("아껴두면 쿠폰이 남고 상품 보너스가 붙으며, 쓰기를 고르면 선물만 붙는다", async () => {
+    const me = await buyer();
+    const code = await giveCoupon(me.id);
+    gateways();
+    const kept = await easy(me, 5000, false);
+    assert.deepEqual([kept.provider, kept.method, kept.chargeGift], ["toss", "카카오페이", GIFT_KEPT]);
+    await tossBack(kept);
+    assert.deepEqual(await granted(kept.id), [5_000, 250, 0]);
+    assert.equal((await redemption(code)).usedAt, null);
+
+    const used = await easy(me, 10000, true);
+    assert.equal(used.chargeGift, code);
+    await tossBack(used);
+    assert.deepEqual(await granted(used.id), [10_000, 0, 10_000]);
+    assert.equal((await redemption(code)).orderId, used.id);
+  });
+
+  test("같은 쿠폰을 고른 KPN 카드와 토스 간편결제가 함께 끝나도 한 건만 승인하고, 멈춘 쪽은 이유를 남긴다", async () => {
+    for (const tossFirst of [true, false]) {
+      const me = await buyer();
+      await giveCoupon(me.id);
+      const [card, kakao] = [await order(me, 10000, true), await easy(me, 10000, true)];
+      const asked = gateways();
+      // 멈춘 토스 결제는 오류로 끝나지 않는다. 결과 화면은 주문에 적힌 이유를 읽는다.
+      await Promise.all(tossFirst ? [tossBack(kakao), back(card)] : [back(card), tossBack(kakao)]);
+      assert.equal(asked.length, 1, "승인 요청은 한 번");
+      const lost = await read(asked[0] === card.id ? kakao.id : card.id);
+      assert.equal(lost.status, "failed");
+      assert.match(lost.failReason ?? "", new RegExp(GIFT_TAKEN));
+      assert.deepEqual(await granted(lost.id), [0, 0, 0]);
+      assert.deepEqual(await granted(asked[0]), [10_000, 0, 10_000]);
+    }
+  });
+
+  test("간편결제가 확인 중이면 KPN 주문도 같은 쿠폰을 고르지 못하고, 거절로 끝나면 다시 쓸 수 있다", async () => {
+    const me = await buyer();
+    const code = await giveCoupon(me.id);
+    const waiting = await easy(me, 10000, true);
+    globalThis.fetch = async () => { throw new DOMException("timeout", "TimeoutError"); };
+    await assert.rejects(tossBack(waiting), /확인하고 있어요/);
+    await assert.rejects(order(me, 10000, true), /앞선 결제/);
+    globalThis.fetch = async (_url, options) => options?.method === "POST"
+      ? Promise.reject(new Error("다시 승인하면 안 된다"))
+      : Response.json({ orderId: waiting.id, paymentKey: `pk_${waiting.id}`, totalAmount: waiting.amount, currency: "KRW", status: "ABORTED" });
+    await tossBack(waiting);
+    assert.equal((await read(waiting.id)).status, "failed");
+    assert.equal((await redemption(code)).usedAt, null);
+    assert.equal((await order(me, 10000, true)).chargeGift, code);
+  });
+
+  test("간편결제를 모두 끄면 토스 키가 있어도 KPN 카드만 남고 주문도 전과 같다", async () => {
+    await setSetting("payRoutes", "");
+    const me = await buyer();
+    const code = await giveCoupon(me.id);
+    assert.deepEqual(await selectPayment(me, "card", "charge", 10_000), { gateway: "firstpay", method: "card" });
+    await assert.rejects(selectPayment(me, "kakaopay", "charge", 10_000), /이용할 수 없어요/);
+    const kept = await order(me, 10000, false);
+    assert.deepEqual([kept.provider, kept.method, kept.chargeGift], ["firstpay", null, GIFT_KEPT]);
+    const used = await order(me, 10000, true);
+    assert.deepEqual([used.provider, used.method, used.chargeGift], ["firstpay", null, code]);
+  });
+
+  test("하루 한도는 받는 크라운이 아니라 결제 금액으로 센다", async () => {
+    const me = await buyer();
+    await giveCoupon(me.id);
+    gateways();
+    await tossBack(await easy(me, 30000, true));
+    await assert.rejects(easy(me, 30000, false), /5만 원 미만/);
+    assert.equal((await easy(me, 10000, false)).status, "pending");
   });
 });
 

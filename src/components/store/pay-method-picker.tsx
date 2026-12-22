@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
  * 결제수단 고르기. 구매 확인 창 안에서 쓴다.
  * 1. const pay = usePayMethod(open, kind, price)  창이 열릴 때 이 회원에게 열린 수단을 읽는다.
  * 2. <PayMethodPicker pay={pay} disabled={pending} />  고를 것이 카드 하나뿐이면 아무것도 그리지 않는다.
- * 3. startCheckout({ ...input, method: pay.method }) 뒤 openCheckout(checkout, ...)
+ * 3. startCheckout({ ...input, method: pay.method }) 뒤 openCheckout(checkout, pay, ...)
  * 각 사의 공식 로고 파일과 사용 규정을 받기 전이라 이름만 글자로 적는다. 비슷한 그림이나 색을 만들어 쓰지 않는다.
  */
 
@@ -121,9 +121,10 @@ export function PayMethodPicker({ pay, disabled, className }: { pay: PayMethodSt
 }
 
 /** 결제창으로 이동한다. 초안 보관처럼 떠나기 전에 할 일은 먼저 끝낸다. */
-export function openCheckout(checkout: Checkout, options: { method: PayMethod; mobile: boolean; test: boolean }) {
-  rememberMethod(options.method);
+export function openCheckout(checkout: Checkout, pay: PayMethodState, options: { mobile: boolean; test: boolean }) {
+  // 카드밖에 없어서 카드로 낸 것은 고른 것이 아니다. 기억해 두면 간편결제를 열어도 카드가 먼저 골라져 있다.
+  if (pay.choices.length > 1) rememberMethod(pay.method);
   // 토스 결제창은 다음 화면에서 열리므로 그 화면이 센다(TossLauncher).
-  if (checkout.gateway === "firstpay") trackEvent("pay_window_open", { method: options.method, gateway: "firstpay", test: options.test });
+  if (checkout.gateway === "firstpay") trackEvent("pay_window_open", { method: pay.method, gateway: "firstpay", test: options.test });
   window.location.assign(options.mobile ? checkout.mobileUrl : checkout.pcUrl);
 }
