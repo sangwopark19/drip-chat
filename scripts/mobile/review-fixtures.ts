@@ -50,6 +50,7 @@ export function reviewSeedPlan(env: Record<string, string | undefined>) {
     env.DATABASE_URL ||
     env.PGLITE_DIR ||
     env.MOBILE_CONFIG ||
+    env.MOBILE_PRELAUNCH_CONFIG ||
     env.SUPABASE_URL ||
     env.PGHOST ||
     env.PGSERVICE ||

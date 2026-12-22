@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { account } from "@/db/schema";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { runReview, inReview, type Database } from "@/db";
+import { getDb, runReview, inReview, type Database } from "@/db";
 import { isReviewEmail } from "./review-domain";
 import { reviewDb, isReviewAccount } from "@/lib/store/review";
 import { mobileSessions } from "@/db/mobile-auth";
@@ -219,6 +219,12 @@ export async function handleMobileAuth(
     const input = emailCommand.safeParse(body);
     if (!input.success) return invalid();
     const command = input.data;
+    if (live && process.env.MOBILE_PRELAUNCH_CONFIG) {
+      if (!inReview() || command.mode !== "login" || !isReviewEmail(command.email)) return restricted();
+      const pair = await emailAuth(getDb(), principal, command);
+      if (pair === "limited") return limited();
+      return pair && typeof pair !== "string" ? ok(pair) : restricted();
+    }
     if (live && isReviewEmail(command.email)) {
       if (command.mode !== "login" || principal.scope !== "guest" || principal.channel !== "native" || inReview()) return restricted();
       if (!(await rateLimit("mobile:review:" + principal.install, 10, 300, 1, db))) return limited();

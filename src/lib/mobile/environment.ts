@@ -79,8 +79,14 @@ export function localServerConfig(env: Record<string, string | undefined>, host:
 }
 
 export function deploymentConfig(env: Record<string, string | undefined>, host: string | null) {
-  if (env.NODE_ENV !== "production") return localServerConfig(env, host);
-  const config = validateMobile(JSON.parse(env.MOBILE_CONFIG ?? "{}"));
+  if (env.NODE_ENV !== "production") {
+    if (env.MOBILE_PRELAUNCH_CONFIG) throw Error("deployment");
+    return localServerConfig(env, host);
+  }
+  if (env.MOBILE_PRELAUNCH_CONFIG && (env.MOBILE_CONFIG || env.MOBILE_MIN_AGE !== "19" ||
+    env.MOBILE_PUSH_ENABLED || env.MOBILE_AI_ENABLED === "true" || !env.MOBILE_REVIEW_DATABASE_URL))
+    throw Error("deployment");
+  const config = validateMobile(JSON.parse(env.MOBILE_PRELAUNCH_CONFIG || env.MOBILE_CONFIG || "{}"));
   if (config.realm !== "prod" || host !== config.host || env.VERCEL_ENV !== "production" ||
       env.VERCEL !== "1" || env.BETTER_AUTH_URL !== "https://areun.ai" ||
       env.STORAGE_DRIVER !== "supabase" || env.MOBILE_STORAGE_BUCKET !== config.bucket ||

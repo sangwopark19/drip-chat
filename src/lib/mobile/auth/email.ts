@@ -8,6 +8,7 @@ import { PASSWORD_MAX } from "@/components/me/limits";
 import { NICKNAME_MAX } from "@/lib/config";
 import { rateLimit } from "@/lib/rate-limit";
 import { mailEnabled } from "@/lib/mail";
+import { isReviewAccount } from "@/lib/store/review";
 import { isReviewEmail } from "./review-domain";
 import { resetSink } from "./mail";
 import { digest, upgradeGuest, type Principal } from "./session";
@@ -60,7 +61,7 @@ export async function emailAuth(db: Database, p: Principal, input: z.infer<typeo
 
   if (input.mode === "login") {
     const matched = await checkCredential(db, { email: input.email }, input.password);
-    if (!matched) return null;
+    if (!matched || (inReview() && !isReviewAccount(matched.id))) return null;
     return db.transaction(async (tx) => {
       await tx.select({ id: user.id }).from(user).where(eq(user.id, matched.id)).for("update");
       // 암호 검증 중 다른 요청에서 비밀번호가 바뀌었는지 재확인한다.

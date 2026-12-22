@@ -6,6 +6,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
 import { runReview, schema, type Database } from "@/db";
+import { mobileConsentScope } from "../ai-policy";
 import { getAge } from "./consent";
 import { emailAuth } from "./email";
 import { isReviewEmail } from "./review-domain";
@@ -30,6 +31,7 @@ test("심사 시드는 운영 연결이나 개발 환경, 중복·실주소·짧
   assert.ok(!isReviewEmail("reader@review.areun.ai.invalid"));
   for (const bad of [
     { DATABASE_URL: "active" },
+    { MOBILE_PRELAUNCH_CONFIG: "active" },
     { MOBILE_REVIEW_IMAGE_MODEL: undefined },
     { MOBILE_REVIEW_IMAGE_MODEL: JSON.stringify({ id: "review-scene", cost: 50, sizing: "other" }) },
     { MOBILE_AI_POLICY: JSON.stringify({ chat: "other", scene: "review-scene" }) },
@@ -100,11 +102,18 @@ test("별도 메모리 DB의 표식과 계정을 대조하고 심사 이메일 �
       );
     const principal = await inspect(guest.access);
     assert.ok(principal);
+    process.env.MOBILE_PRELAUNCH_CONFIG = "active";
+    assert.equal(mobileConsentScope(), false);
+    assert.equal(runReview(source, mobileConsentScope), true);
+    assert.equal(mobileConsentScope(), false);
     const command = { mode: "login" as const, ...credentials[0] };
     assert.equal(await emailAuth(source, principal, command), null);
     await runReview(source, async () => {
       assert.equal(await emailAuth(source, principal, { mode: "reset", email: command.email }), null);
       assert.equal(await emailAuth(source, principal, { ...command, email: "other@example.invalid" }), null);
+      process.env.MOBILE_REVIEW_USER_IDS = JSON.stringify(ids.slice(1));
+      assert.equal(await emailAuth(source, principal, command), null);
+      process.env.MOBILE_REVIEW_USER_IDS = env.MOBILE_REVIEW_USER_IDS;
       const login = await emailAuth(source, principal, command);
       assert.ok(login && typeof login !== "string");
       assert.equal((await inspect(login.access))?.userId, ids[0]);
@@ -120,6 +129,7 @@ test("별도 메모리 DB의 표식과 계정을 대조하고 심사 이메일 �
       assert.ok(reviewProof(pair.refresh));
     });
   } finally {
+    delete process.env.MOBILE_PRELAUNCH_CONFIG;
     delete process.env.MOBILE_REVIEW_USER_IDS;
     delete process.env.BETTER_AUTH_SECRET;
     await client.close();

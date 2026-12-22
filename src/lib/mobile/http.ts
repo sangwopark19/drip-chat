@@ -82,7 +82,8 @@ export async function mobileRequest(request: Request, background: Background) {
     if (method === "DELETE")
       request = new Request(address, { method, headers: request.headers });
     const serve = async () => {
-      if (inReview() && (path === "/auth/start" || path === "/auth/exchange" || path === "/auth/email" ||
+      if (inReview() && (path === "/auth/start" || path === "/auth/exchange" ||
+        (path === "/auth/email" && !process.env.MOBILE_PRELAUNCH_CONFIG) ||
         path.startsWith("/identity/") || path === "/devices/current" || path === "/auth/simulate")) return unavailable();
       const auth = await handleMobileAuth(request, path, db, config.realm);
       if (auth) return auth;
@@ -172,7 +173,9 @@ export async function mobileRequest(request: Request, background: Background) {
       }
       return unavailable();
     };
-    if (config.realm === "prod" && await reviewRequest(request, path)) return await runReview(await reviewDb(), serve);
+    // 공개 전에는 손님 세션도 심사 DB에서만 발급한다. 연결 장애 시 운영 DB로 대체하지 않는다.
+    if (config.realm === "prod" && (process.env.MOBILE_PRELAUNCH_CONFIG || await reviewRequest(request, path)))
+      return await runReview(await reviewDb(), serve);
     return await serve();
   } catch (error) {
     if (error instanceof TurnError) return response(error.status, error.message);
