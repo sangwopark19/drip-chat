@@ -67,8 +67,15 @@ const PATHS: [StepKey, string, boolean][] = [
   ["pay", "paid", true],
 ];
 
+/** 브라우저가 시각을 남기는 단계. 나머지는 모두 서버 시각이라 순서를 그대로 믿는다. */
+const BROWSER_TIMED: ReadonlySet<string> = new Set<StepKey>(["send", "five", "low", "select"]);
+
 function stepRows(since: Date, until: Date) {
-  const paths = sql.join(PATHS.map(([from, to, direct]) => sql`(${from}::text, ${to}::text, ${direct}::boolean)`), sql`,`);
+  const paths = sql.join(PATHS.map(([from, to, direct]) => {
+    // 브라우저 이벤트는 기기 시계로 남아 서버 기록과 최대 15분 어긋날 수 있다 (lib/analytics/collect.ts).
+    const slack = BROWSER_TIMED.has(from) || BROWSER_TIMED.has(to) ? "15 minutes" : "0 minutes";
+    return sql`(${from}::text, ${to}::text, ${direct}::boolean, ${slack}::interval)`;
+  }), sql`,`);
   return rows<{ step: StepKey; week: string } & Cell>(sql`
     with ${audience(since, until)}, links as (
       select visitor_id, user_id from analytics_sessions where visitor_id is not null and user_id is not null and consent
@@ -98,11 +105,10 @@ function stepRows(since: Date, until: Date) {
     ), firsts as (
       select step, who, ${weekOf(sql`at`)} as week, min(at) as at from steps
       where at >= ${time(since)} and at < ${time(until)} group by 1, 2, 3
-    ), paths(step, next, direct) as (values ${paths}), moves as (
+    ), paths(step, next, direct, slack) as (values ${paths}), moves as (
       select f.step, f.week, f.who, bool_or(p.direct) as direct
       from firsts f join paths p on p.step = f.step join steps n on n.step = p.next and n.who = f.who
-        -- 브라우저 이벤트는 기기 시계로 남아 서버 기록과 최대 15분 어긋날 수 있다 (lib/analytics/collect.ts).
-        and n.at >= f.at - interval '15 minutes' and n.at < f.at + ${`${FOLLOW_DAYS} days`}::interval and n.at < ${time(until)}
+        and n.at >= f.at - p.slack and n.at < f.at + ${`${FOLLOW_DAYS} days`}::interval and n.at < ${time(until)}
       group by 1, 2, 3
     )
     select f.step, f.week, count(*)::int as people,

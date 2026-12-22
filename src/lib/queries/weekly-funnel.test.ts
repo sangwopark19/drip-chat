@@ -139,6 +139,24 @@ test("주별 고유 인원과 이어진 인원을 세고 관리자·제작자·�
   assert.deepEqual([later.from.key, later.to.key, later.base, later.stopped], ["join", "chat", 3, 2]);
 });
 
+test("시계 오차는 브라우저가 남긴 행동에만 봐주고 서버 기록끼리는 순서를 지킨다", async () => {
+  // 일요일 밤에 승인되고 월요일 0시 직후 새 주문이 실패하면, 앞 주의 승인이 새 주의 전환이 되지 않는다.
+  await db.insert(user).values({ id: "payer", name: "payer", email: "payer@example.invalid", createdAt: at(22) });
+  const charge = { userId: "payer", kind: "charge" as const, productId: "p", orderName: "상품", amount: 1000, provider: "firstpay" };
+  await db.insert(orders).values([
+    { ...charge, id: "sunday", createdAt: at(27, 23.9), status: "paid", paidAt: at(27, 23.95) },
+    { ...charge, id: "monday", createdAt: at(28, 0.1), status: "failed" },
+  ]);
+  // 기기 시계가 늦으면 첫 전송이 방문보다 먼저 남는다.
+  await db.insert(analyticsSessions).values({ id: "slow", visitorId: "slow", consent: true, startedAt: at(29), landingPath: "/", country: "KR" });
+  await db.insert(analyticsEvents).values({ id: "slow-send", sessionId: "slow", type: "event", name: "guest_first_send", path: "/", props: {}, createdAt: at(29, 11.9) });
+
+  const { weeks: [week, previous] } = await weeklyFunnel(2, at(34));
+  assert.deepEqual(previous.cells.pay, { people: 1, moved: 1, skipped: 0 });
+  assert.deepEqual(week.cells.pay, { people: 1, moved: 0, skipped: 0 });
+  assert.deepEqual(week.cells.visit, { people: 1, moved: 1, skipped: 0 });
+});
+
 test("측정하지 않은 주는 0명으로 비교하지 않고 표본이 작으면 비율을 내지 않는다", () => {
   const week: Week = { start: "2026-12-14", end: "2026-12-20", current: false, settled: true, cells: { visit: { people: 900, moved: 0, skipped: 3 } } };
   assert.equal(passage(step("visit"), week), null);
