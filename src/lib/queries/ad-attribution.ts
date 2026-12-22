@@ -1,0 +1,75 @@
+import "server-only";
+import { sql } from "drizzle-orm";
+import { BROWSER_SWITCH, TIKTOK_ONLY, TIKTOK_ONLY_SWITCH } from "@/lib/ad-home";
+import { CREATIVES, creativeKeys } from "@/lib/ads/creatives";
+import { analyticsScope } from "@/lib/analytics/audience";
+import { AD_WORK } from "@/lib/guest/scenes";
+import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
+
+/** analytics_sessions의 별칭은 s. 다른 캠페인이 같은 소재 코드를 붙여도 섞지 않는다. */
+function registeredCreative() {
+  return sql.join(creativeKeys.map(key => {
+    const c = CREATIVES[key];
+    return sql`(s.utm_source = ${c.source} and s.utm_campaign = ${c.campaign} and s.utm_content = ${key})`;
+  }), sql` or `);
+}
+
+/**
+ * 두 광고 보고서가 공유하는 방문, 가입, 주문 귀속. 인증 또는 서버가 확인한 체험 이관으로만 계정을 연결한다.
+ * 인증 화면은 광고 표식이 다시 붙어도 실제 광고 방문보다 우선하지 않는다. 실제 방문이 없는 경우
+ * 캠페인 표에만 인증 경로가 남는다. 등록 소재의 성과는 해당 작품 방문에만 부여한다.
+ * 가입과 주문마다 따로 24시간을 적용하고 첫 주문 순서는 조회 기간 밖의 유효 충전까지 포함한다.
+ */
+export function adAttribution(since: Date) {
+  const hasCreative = registeredCreative();
+  const providers = sql.join(REAL_ORDER_PROVIDERS.map(p => sql`${p}`), sql`,`);
+  return sql`
+    ${analyticsScope({ readers: true })}, visits as (
+      select s.id, s.visitor_id, s.user_id, s.started_at, s.landing_path,
+        s.utm_source as source, s.utm_campaign as campaign,
+        s.landing_path in ('/login','/signup') as auth_entry,
+        case when ${hasCreative} then s.utm_content else '' end as creative,
+        (s.utm_source = 'tiktok' and s.utm_campaign = 'xmas26_carousel'
+          and s.utm_content in (${TIKTOK_ONLY}, ${TIKTOK_ONLY_SWITCH})) as tiktok_only,
+        case
+          when s.landing_path in ('/login', '/signup') and (s.utm_content in (${BROWSER_SWITCH}, ${TIKTOK_ONLY_SWITCH})
+            or ((${hasCreative}) and s.utm_term = ${BROWSER_SWITCH})) then '브라우저 전환 링크'
+          when s.utm_source <> 'tiktok' then ''
+          when s.referrer_host = 'pangleglobal.com' or s.referrer_host like '%.pangleglobal.com' then '제휴 앱'
+          when s.referrer_host = 'tiktok.com' or s.referrer_host like '%.tiktok.com' then '틱톡'
+          else '출처 미확인'
+        end as placement
+      from report_sessions s
+      where s.started_at >= ${since.toISOString()}::timestamptz and s.started_at <= now()
+        and s.utm_medium = 'paid_social' and s.utm_source <> '' and s.utm_campaign <> ''
+        and s.consent and s.visitor_id is not null
+        and not exists (select 1 from ad_guest_trials t join internal_users i on i.id = t.user_id where t.session_id = s.id)
+    ), linked as (
+      select id, user_id from visits where user_id is not null
+      union
+      select t.session_id, t.user_id from ad_guest_trials t join visits v on v.id = t.session_id
+      where t.user_id is not null
+    ), touches as (
+      select v.id, v.auth_entry, v.started_at,
+        case when v.landing_path = ${"/character/" + AD_WORK} then nullif(v.creative, '') end as creative,
+        u.id as uid, u.created_at as joined_at
+      from linked l join visits v on v.id = l.id join "user" u on u.id = l.user_id
+      where u.role = 'user'
+    ), acquired as (
+      select distinct on (uid) * from touches
+      where joined_at >= started_at and joined_at < started_at + interval '24 hours'
+      order by uid, auth_entry, started_at desc, id desc
+    ), payments as (
+      select o.id, o.user_id, o.paid_at, o.amount - o.refunded_amount as net,
+        row_number() over(partition by o.user_id order by o.paid_at, o.id) as seq
+      from orders o where o.user_id in (select uid from touches)
+        and o.kind = 'charge' and o.status = 'paid' and not o.auto
+        and o.paid_at is not null and o.provider in (${providers}) and o.amount > o.refunded_amount
+    ), attributed as (
+      select distinct on (p.id) p.id as order_id, t.id as visit_id, t.creative, p.user_id, p.net, p.seq, p.paid_at
+      from payments p join touches t on p.user_id = t.uid
+      where p.paid_at >= t.joined_at and p.paid_at >= t.started_at and p.paid_at < t.started_at + interval '24 hours'
+      order by p.id, t.auth_entry, t.started_at desc, t.id desc
+    )
+  `;
+}

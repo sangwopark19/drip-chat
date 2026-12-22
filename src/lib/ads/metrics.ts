@@ -5,14 +5,18 @@ export function rate(count: number, base: number) {
 }
 
 export function funnelSteps(row: CreativeReport) {
+  // 5회 전에 가입하거나 이관한 방에 새 글을 보내기 전에 충전할 수 있다.
   const steps = [
-    ["체험 유입", row.entries], ["첫 답변", row.started], ["5회 완료", row.completed],
-    ["신규 가입", row.joined], ["대화 재개", row.resumed], ["첫 결제", row.converted],
+    ["체험 유입", row.entries, "", 0],
+    ["첫 답변", row.started, "체험 유입", row.entries],
+    ["5회 완료", row.completed, "첫 답변", row.started],
+    ["신규 가입", row.joined, "첫 답변", row.started],
+    ["대화 재개", row.resumed, "신규 가입", row.joined],
+    ["첫 결제", row.converted, "신규 가입", row.joined],
   ] as const;
-  return steps.map(([label, count], i) => {
-    const previous = steps[i - 1]?.[1] ?? 0;
-    return { label, count, conversion: rate(count, previous), loss: rate(previous - count, previous), lost: i ? previous - count : null };
-  });
+  return steps.map(([label, count, basis, base]) => ({
+    label, count, basis, conversion: rate(count, base), loss: rate(base - count, base), lost: basis ? base - count : null,
+  }));
 }
 
 export function efficiency(row: Pick<CreativeReport, "costs" | "visitDays" | "revenue" | "signups" | "firstPayers">) {

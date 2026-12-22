@@ -18,6 +18,7 @@ export const canSeeAdult = () => false;
 export function revalidatePath() {}
 export async function getCurrentUser() { return { id: "admin", role: admin ? "admin" : "user" }; }
 let creativeFunnel: typeof import("./creative-funnel").creativeFunnel;
+let adConversions: typeof import("./ad-conversions").adConversions;
 let importAdReport: typeof import("@/app/(main)/admin/analytics/ads/actions").importAdReport;
 let manageGoogleScript: typeof import("@/app/(main)/admin/analytics/ads/actions").manageGoogleScript;
 let saveAdCosts: typeof import("@/app/(main)/admin/analytics/ads/actions").saveAdCosts;
@@ -40,6 +41,7 @@ before(async () => {
   });
   try {
     ({ creativeFunnel } = await import("./creative-funnel"));
+    ({ adConversions } = await import("./ad-conversions"));
     ({ saveAdCosts, importAdReport, manageGoogleScript } = await import("@/app/(main)/admin/analytics/ads/actions"));
     store = await import("@/lib/guest/store");
   } finally { hooks.deregister(); }
@@ -123,17 +125,95 @@ test("방문과 쿠키 소유권을 검증하고 첫 답변부터 5회, 외부 �
   assert.ok(!JSON.stringify(final).includes("이어가기"));
 });
 
-test("미완료 체험과 기존 회원, 방문 24시간을 넘긴 결제를 순차 전환에서 제외한다", async () => {
+test("조기 가입을 포함하고 기존 회원과 방문 24시간을 넘긴 결제는 제외한다", async () => {
   for (const id of ["new","old"]) {
     await visit(id, a, { userId: id });
     await db.insert(adGuestTrials).values({ sessionId: id, firstAt: ago(90), completedAt: id === "new" ? null : ago(70), userId: id });
   }
   await pay({ paidAt: new Date(timestamp.getTime() + 86_400_000) });
   const r = await report();
-  assert.deepEqual([r.started,r.completed,r.joined,r.signups,r.revenue], [2,1,0,1,0]);
+  assert.deepEqual([r.started,r.completed,r.joined,r.earlyJoined,r.signups,r.revenue], [2,1,1,1,1,0]);
   const fifth = funnelSteps(r)[2];
   assert.deepEqual([fifth.conversion, fifth.loss], ["50.0%", "50.0%"]);
   assert.equal(rate(0,0), "—");
+});
+
+for (const turns of [1, 5]) {
+  for (const path of ["direct", "/login", "/signup", "switched"]) {
+    test(`체험 ${turns}회 · ${path} · 가입과 첫 충전은 원래 소재로 한 번만 연결한다`, async () => {
+      const direct = path === "direct";
+      const switched = path === "switched";
+      await visit("origin", a, { userId: direct ? "new" : null, utmTerm: "feed" });
+      if (!direct) await visit("auth", a, {
+        visitorId: switched ? "outside" : "origin", userId: "new", startedAt: ago(70),
+        landingPath: switched ? "/signup" : path, utmTerm: switched ? "browser_switch" : "feed",
+      });
+      const roomId = randomUUID();
+      const importedThrough = ago(54);
+      await db.insert(chatRooms).values({
+        id: roomId, userId: "new", characterId: AD_WORK, adScene: "box", guestTurns: turns, createdAt: ago(55),
+      });
+      await db.insert(adGuestTrials).values({
+        sessionId: "origin", firstAt: ago(100), completedAt: turns === 5 ? ago(80) : null,
+        userId: "new", roomId, importedThrough,
+      });
+      await db.insert(messages).values({ id: "copy", role: "user", roomId, content: "복사", createdAt: importedThrough });
+      await pay({ amount: 1000, paidAt: ago(30) });
+      const r = await report();
+      assert.deepEqual([r.entries, r.started, r.completed, r.joined, r.earlyJoined], [1,1,+(turns === 5),1,+(turns === 1)]);
+      assert.deepEqual([r.resumed, r.converted, r.paidAfterResume], [0,1,0]);
+      assert.deepEqual([r.signups, r.firstPayers, r.firstCharges, r.payers, r.revenue], [1,1,1,1,1000]);
+      const steps = funnelSteps(r);
+      assert.deepEqual(steps.slice(3).map(s => [s.basis, s.conversion, s.loss]), [
+        ["첫 답변", "100.0%", "0.0%"], ["신규 가입", "0.0%", "100.0%"], ["신규 가입", "100.0%", "0.0%"],
+      ]);
+      await db.insert(messages).values({ id: "fresh", role: "user", roomId, content: "새 전송", createdAt: ago(20) });
+      const after = await report();
+      assert.deepEqual([after.resumed, after.converted, after.paidAfterResume], [1,1,0]);
+      const campaigns = await adConversions(ago(300));
+      const landing = campaigns.find(row => row.landing === "/character/" + AD_WORK)!;
+      assert.deepEqual([landing.signups, landing.payers, landing.amount], [1,1,1000]);
+      assert.equal(campaigns.reduce((n, row) => n + row.signups, 0), 1);
+      assert.equal(campaigns.reduce((n, row) => n + row.amount, 0), 1000);
+    });
+  }
+}
+
+test("같은 소재의 재방문은 중복 없이 연결하고, 나중에 누른 다른 소재의 주문은 분리한다", async () => {
+  await visit("origin", a);
+  await db.insert(adGuestTrials).values({ sessionId: "origin", userId: "new", firstAt: ago(100) });
+  await visit("reopened", a, { userId: "new", visitorId: "origin", startedAt: ago(80) });
+  await visit("again", a, { userId: "new", visitorId: "origin", startedAt: ago(50) });
+  await pay({ refundedAmount: 4000 });
+  const same = await report();
+  assert.deepEqual([same.signups, same.joined, same.firstPayers, same.converted, same.revenue], [1,1,1,1,6000]);
+  await visit("different", b, { userId: "new", startedAt: ago(40) });
+  await visit("followup", a, { userId: "new", startedAt: ago(25), landingPath: "/login" });
+  const first = await report(), second = await report(b);
+  assert.deepEqual([first.signups, first.joined, first.firstPayers, first.converted, first.revenue], [1,1,0,0,0]);
+  assert.deepEqual([second.signups, second.firstPayers, second.firstCharges, second.revenue], [0,0,1,6000]);
+});
+
+test("인증 링크만 남은 같은 기기의 다른 계정에 체험을 붙이지 않는다", async () => {
+  await visit("shared", a);
+  await db.insert(adGuestTrials).values({ sessionId: "shared", userId: "old", firstAt: ago(100) });
+  await visit("login", a, { userId: "new", visitorId: "shared", landingPath: "/login", startedAt: ago(70) });
+  await pay();
+  const r = await report();
+  assert.deepEqual([r.started, r.joined, r.signups, r.firstPayers, r.firstCharges, r.revenue], [1,0,0,0,0,0]);
+});
+
+test("이전 첫 주문은 기간 밖이어도 유지하고 시험·자동·전액 환불 주문은 건너뛴다", async () => {
+  await visit("real", a, { userId: "new" });
+  await visit("older", a, { userId: "old" });
+  await pay({ userId: "old", paidAt: ago(350) });
+  await pay({ userId: "old", amount: 2000 });
+  await pay({ paidAt: ago(45), provider: "firstpay_test" });
+  await pay({ paidAt: ago(43), refundedAmount: 10000 });
+  await pay({ paidAt: ago(42), auto: true });
+  await pay({ amount: 1000, provider: "apple" });
+  const r = await report();
+  assert.deepEqual([r.signups, r.firstPayers, r.firstCharges, r.payers, r.revenue], [1,1,1,2,3000]);
 });
 
 test("관리자만 일별 비용을 수정하며 충돌·잘못된 금액·날짜를 거부하고 변경 이력을 남긴다", async () => {

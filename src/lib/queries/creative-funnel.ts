@@ -3,18 +3,15 @@ import { and, gte, lte, sql } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { adDailyCosts } from "@/db/schema";
-import { analyticsScope } from "@/lib/analytics/audience";
-import { BROWSER_SWITCH, TIKTOK_ONLY_SWITCH } from "@/lib/ad-home";
 import { creativeKeys, type Creative } from "@/lib/ads/creatives";
 import { AD_WORK } from "@/lib/guest/scenes";
-import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
-import { registeredCreative } from "./ad-conversions";
+import { adAttribution } from "./ad-attribution";
 
 export type CreativeCounts = {
   creative: Creative;
   visitors: number; entries: number; started: number; completed: number;
-  joined: number; resumed: number; converted: number;
-  signups: number; firstPayers: number; payers: number; revenue: number;
+  joined: number; earlyJoined: number; resumed: number; converted: number; paidAfterResume: number;
+  signups: number; firstPayers: number; firstCharges: number; payers: number; revenue: number;
   visitDays: string[];
 };
 
@@ -30,58 +27,27 @@ export const TRIAL_LAUNCH = "2026-12-21T17:02:22+09:00";
  */
 export async function creativeFunnel(since: Date, from: string, today: string): Promise<CreativeReport[]> {
   await connection();
-  const providers = sql.join(REAL_ORDER_PROVIDERS.map(p => sql`${p}`), sql`,`);
   const [costs, result] = await Promise.all([
     db.select()
       .from(adDailyCosts).where(and(gte(adDailyCosts.day, from), lte(adDailyCosts.day, today))),
     db.execute(sql`
-      with ${analyticsScope()}, visits as (
-        select s.id, s.started_at, s.visitor_id, s.user_id,
-          case when s.landing_path = ${"/character/" + AD_WORK} and (${registeredCreative()}) then s.utm_content end as creative
-        from report_sessions s
-        where s.started_at between ${since.toISOString()}::timestamptz and now()
-          and s.consent and s.visitor_id is not null and s.utm_medium = 'paid_social'
-          and s.utm_source <> '' and s.utm_campaign <> ''
-          and not (s.landing_path in ('/login','/signup') and
-            (s.utm_term = ${BROWSER_SWITCH} or s.utm_content in (${BROWSER_SWITCH}, ${TIKTOK_ONLY_SWITCH})))
-          and not exists (select 1 from ad_guest_trials t join internal_users i on i.id = t.user_id where t.session_id = s.id)
-      ), linked as (
-        select id, user_id from visits where user_id is not null
-        union
-        select t.session_id, t.user_id from ad_guest_trials t join visits v on v.id = t.session_id
-        where t.user_id is not null
-      ), touches as (
-        select v.id, v.creative, v.started_at, u.id as uid, u.created_at as joined_at
-        from linked l join visits v on v.id = l.id join "user" u on u.id = l.user_id
-        where u.role = 'user'
-      ), acquired as (
-        select distinct on (uid) * from touches
-        where joined_at >= started_at and joined_at < started_at + interval '24 hours'
-        order by uid, started_at desc, id desc
-      ), payments as (
-        select o.id, o.user_id, o.paid_at, o.amount - o.refunded_amount as net,
-          row_number() over(partition by o.user_id order by o.paid_at, o.id) as seq
-        from orders o where o.user_id in (select uid from touches)
-          and o.kind = 'charge' and o.status = 'paid' and not o.auto
-          and o.paid_at is not null and o.provider in (${providers}) and o.amount > o.refunded_amount
-      ), attributed as (
-        select distinct on (p.id) t.id as visit_id, t.creative, p.user_id, p.net, p.seq, p.paid_at
-        from payments p join touches t on p.user_id = t.uid
-        where p.paid_at >= t.started_at and p.paid_at < t.started_at + interval '24 hours'
-        order by p.id, t.started_at desc, t.id desc
+      with ${adAttribution(since)}, landings as (
+        select * from visits where creative <> '' and landing_path = ${"/character/" + AD_WORK}
       ), totals as (
-        select creative, count(distinct user_id)::int payers, sum(net)::float8 revenue
+        select creative, count(distinct user_id)::int payers, sum(net)::float8 revenue,
+          count(*) filter(where seq = 1)::int first_charges
         from attributed group by creative
       ), members as (
+        -- 같은 소재의 작품을 다시 열어도 한 계정의 첫 주문은 한 번만 반영한다.
         select a.creative, count(*)::int signups, count(p.user_id)::int as first_payers
-        from acquired a left join attributed p on p.visit_id = a.id and p.user_id = a.uid and p.seq = 1
+        from acquired a left join attributed p on p.creative = a.creative and p.user_id = a.uid and p.seq = 1
         group by a.creative
       ), recorded as (
         -- 서버 연결 표 도입 전에 수집한 두 이벤트. 한 방문의 순서가 맞을 때만 보완하며 방 이관은 추정하지 않는다.
         select e.session_id, min(e.created_at) filter(where name = 'guest_first_reply') as first_at,
           max(e.created_at) filter(where name = 'guest_signup_prompt') as fifth_at
-        from visits v join analytics_events e on e.session_id = v.id
-        where v.creative is not null and e.type = 'event' and e.path = ${"/character/" + AD_WORK}
+        from landings v join analytics_events e on e.session_id = v.id
+        where e.type = 'event' and e.path = ${"/character/" + AD_WORK}
           and e.name in ('guest_first_reply', 'guest_signup_prompt')
           and not exists(select 1 from ad_guest_trials t where t.session_id = v.id)
         group by e.session_id
@@ -90,35 +56,51 @@ export async function creativeFunnel(since: Date, from: string, today: string): 
         union all
         select session_id, first_at, case when fifth_at >= first_at then fifth_at end, null, null, null
         from recorded where first_at is not null
+      ), trial_visits as (
+        select v.id, v.visitor_id, v.creative, v.started_at, t.first_at, t.completed_at, t.room_id,
+          t.imported_through, t.user_id as transferred, coalesce(t.user_id, v.user_id) as uid
+        from landings v left join trials t on t.session_id = v.id and v.started_at >= ${TRIAL_LAUNCH}::timestamptz
+      ), trial_members as (
+        -- 여러 방문으로 이어진 같은 소재의 가입은 이관이 확인된 체험을 우선한다.
+        select distinct on (a.uid) v.*, a.joined_at
+        from trial_visits v join acquired a on v.uid = a.uid and v.creative = a.creative
+        where a.joined_at >= v.first_at and a.joined_at < v.started_at + interval '24 hours'
+        order by a.uid, (v.transferred is not null) desc, v.first_at desc, v.id desc
       ), progress as (
-        select v.id, v.visitor_id, v.creative, v.started_at,
-          t.first_at, t.completed_at, a.uid, r.sent_at, p.paid_at
-        from visits v
-        left join trials t on t.session_id = v.id and v.started_at >= ${TRIAL_LAUNCH}::timestamptz
-        left join acquired a on a.id = v.id and a.uid = coalesce(t.user_id, v.user_id)
-          and a.joined_at >= t.completed_at
+        select t.visitor_id, t.creative, t.joined_at, t.completed_at, r.sent_at, p.paid_at
+        from trial_members t
         left join lateral (
           select m.created_at as sent_at from messages m
-          where t.user_id = a.uid and m.room_id = t.room_id and m.role = 'user'
-            and m.created_at > t.imported_through and m.created_at < a.joined_at + interval '24 hours'
+          where m.room_id = t.room_id and m.role = 'user'
+            and m.created_at > t.imported_through and m.created_at >= t.joined_at
+            and m.created_at < t.joined_at + interval '24 hours'
           order by m.created_at limit 1
         ) r on true
-        left join attributed p on p.visit_id = v.id and p.user_id = a.uid and p.seq = 1 and p.paid_at >= r.sent_at
-        where v.creative is not null
+        left join attributed p on p.creative = t.creative and p.user_id = t.uid and p.seq = 1
+      ), signups_by_browser as (
+        -- 브라우저가 여러 번 가입한 경우 완료 후 가입이 하나라도 있으면 완료 쪽에서만 센다.
+        select creative, visitor_id, bool_or(completed_at <= joined_at) is not true as early,
+          bool_or(sent_at is not null) as resumed, bool_or(paid_at is not null) as paid,
+          bool_or(paid_at >= sent_at) as paid_after_resume
+        from progress group by creative, visitor_id
+      ), joined as (
+        select creative, count(*)::int as joined, count(*) filter(where early)::int as early_joined,
+          count(*) filter(where resumed)::int as resumed, count(*) filter(where paid)::int as converted,
+          count(*) filter(where paid_after_resume)::int as paid_after_resume
+        from signups_by_browser group by creative
       ), stages as (
         select creative, count(distinct visitor_id)::int visitors,
           count(distinct visitor_id) filter(where started_at >= ${TRIAL_LAUNCH}::timestamptz)::int entries,
           count(distinct visitor_id) filter(where first_at is not null)::int started,
           count(distinct visitor_id) filter(where completed_at is not null)::int completed,
-          count(distinct visitor_id) filter(where uid is not null)::int joined,
-          count(distinct visitor_id) filter(where sent_at is not null)::int resumed,
-          count(distinct visitor_id) filter(where paid_at is not null)::int converted,
           array_agg(distinct to_char(started_at at time zone 'Asia/Seoul', 'YYYY-MM-DD')) as "visitDays"
-        from progress group by creative
+        from trial_visits group by creative
       )
-      select s.*, coalesce(m.signups, 0) signups, coalesce(m.first_payers, 0) as "firstPayers",
-        coalesce(t.payers, 0) payers, coalesce(t.revenue, 0) revenue
-      from stages s left join totals t using (creative) left join members m using (creative)
+      select s.*, coalesce(j.joined, 0) joined, coalesce(j.early_joined, 0) as "earlyJoined",
+        coalesce(j.resumed, 0) resumed, coalesce(j.converted, 0) converted, coalesce(j.paid_after_resume, 0) as "paidAfterResume",
+        coalesce(m.signups, 0) signups, coalesce(m.first_payers, 0) as "firstPayers",
+        coalesce(t.first_charges, 0) as "firstCharges", coalesce(t.payers, 0) payers, coalesce(t.revenue, 0) revenue
+      from stages s left join joined j using (creative) left join totals t using (creative) left join members m using (creative)
     `),
   ]);
   const rows = (Array.isArray(result) ? result : (result as { rows: CreativeCounts[] }).rows) as CreativeCounts[];
@@ -127,7 +109,7 @@ export async function creativeFunnel(since: Date, from: string, today: string): 
     const spend = costs.filter(c => c.creative === creative);
     return {
       ...(row ?? { creative, visitors: 0, entries: 0, started: 0, completed: 0, joined: 0,
-        resumed: 0, converted: 0, signups: 0, firstPayers: 0, payers: 0, revenue: 0, visitDays: [] }),
+        earlyJoined: 0, resumed: 0, converted: 0, paidAfterResume: 0, signups: 0, firstPayers: 0, firstCharges: 0, payers: 0, revenue: 0, visitDays: [] }),
       originals: Object.fromEntries(spend.map(c => [c.day, c.reportedAmount])),
       fixedDays: spend.filter(c => c.fixed).map(c => c.day),
       costs: Object.fromEntries(spend.map(c => [c.day, c.amount])),
