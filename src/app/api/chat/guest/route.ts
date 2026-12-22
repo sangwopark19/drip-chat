@@ -53,7 +53,8 @@ export async function POST(req: Request) {
     return Response.json({ view: created });
   }
   if (!token) return fail("쿠키를 허용하고 새로고침해 주세요.", 403);
-  if (classify(data.text) !== "allow") return fail("개인정보나 민감한 표현을 빼고 다시 보내 주세요.");
+  // 판단을 미룬 말은 답변과 함께 모델이 확인한다 (guestReply).
+  if (classify(data.text) === "deny") return fail("개인정보나 민감한 표현을 빼고 다시 보내 주세요.");
   const hold = await reserveTurn(token, { id: data.id, work: work.id, scene: data.scene }, data.expected);
   if (hold.error) return fail({
     busy: "답변을 작성 중이에요. 잠시 후 새로고침해 주세요.", expired: "체험이 만료됐어요. 새로고침해 주세요.",
