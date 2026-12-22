@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { CreditCard, FlaskConical, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -61,25 +62,35 @@ export function PurchaseButton({
   children,
   className,
   emphasis = false,
+  storeTest,
+  storeRevision,
   room,
 }: {
   provider: PaymentProvider;
   item: PurchaseItem;
   room?: RoomPurchase;
+  /** 상점 단건 충전에서만 전달한다. */
+  storeTest?: boolean;
+  storeRevision?: string;
   children: ReactNode;
   className?: string;
   /** 강조색 버튼 (상품 목록에서 한 개만: 최고 혜택·추천 상품) */
   emphasis?: boolean;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   // 쿠폰을 등록하거나 잔액·적용 조건이 달라지면 이전 확인은 효력을 잃는다.
-  const version = JSON.stringify([item, provider, room?.request]);
-  const [agreedFor, setAgreed] = useState<string | null>(null);
+  const version = JSON.stringify([item, provider, room?.request, storeRevision]);
+  const [agreedFor, setAgreed] = useState<string | null | false>(null);
   const agreed = agreedFor === version;
   const [pending, startTransition] = useTransition();
   const submitting = useRef(false);
   const mock = provider === "mock";
-  const test = provider === "toss" || room?.test;
+  const test = provider === "toss" || room?.test || storeTest;
+  const storeCharge = !room && item.kind === "charge" && storeTest !== undefined;
+
+  // A→B→A처럼 계정이나 혜택이 원래 상태로 돌아와도 이전 동의는 되살리지 않는다.
+  if (storeCharge && agreedFor && !agreed) setAgreed(false);
 
   function onOpenChange(next: boolean) {
     if (pending) return;
@@ -91,16 +102,22 @@ export function PurchaseButton({
     if (submitting.current || !agreed || pending || room?.updating || provider === "none") return;
     submitting.current = true;
     if (room) trackEvent("room_checkout_consent", { amount: item.price, test: room.test });
+    if (storeCharge) trackEvent("store_checkout_consent", { amount: item.price, test: !!test || mock });
     startTransition(async () => {
       try {
         const input = {
           kind: item.kind, productId: item.productId,
+          store: storeCharge ? { revision: storeRevision ?? "", agreed: true as const } : undefined,
           room: room ? { ...room.request, agreed: true as const, attempt: crypto.randomUUID() } : undefined,
         };
         const failed = (message: string) => {
           toast.error(message);
           setAgreed(null);
           room?.refresh();
+          if (storeCharge) {
+            setOpen(false);
+            router.refresh();
+          }
         };
         if (mock) {
           const result = await purchaseMock(input);
@@ -159,6 +176,7 @@ export function PurchaseButton({
             trackEvent("room_product_select", { amount: item.price, test: room.test });
             room.refresh();
           }
+          if (storeCharge) trackEvent("store_product_select", { amount: item.price, test: !!test || mock });
           setOpen(true);
         }}
         className={cn("min-h-11 rounded-xl font-semibold tabular-nums", emphasis && "bg-brand text-white shadow-sm shadow-primary/20 hover:brightness-110", className)}
@@ -194,6 +212,9 @@ export function PurchaseButton({
           </div>
 
           {room && <fieldset className="min-w-0" disabled={pending}>{room.notice}</fieldset>}
+          {storeCharge && agreedFor === false && (
+            <p role="alert" className="text-sm font-medium">계정이나 충전 조건이 바뀌었어요. 내용을 다시 확인하고 동의해 주세요.</p>
+          )}
           <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-muted-foreground">
             <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true ? version : null)} className="mt-0.5" disabled={pending || room?.updating} />
             <span>

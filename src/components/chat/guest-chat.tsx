@@ -8,8 +8,10 @@ import { HideAppHeader } from "@/components/layout/hide-app-header";
 import { withNext } from "@/components/auth/safe-next";
 import { elapsedMs, nowMs, whenVisible } from "@/lib/analytics/visible";
 import { trackEvent } from "@/lib/analytics/track";
-import { AD_WORK, GUEST_LIMIT, GUEST_TEXT_MAX, guestPath, openings, type AdScene, type GuestView } from "@/lib/guest/scenes";
+import { AD_WORK, GUEST_LIMIT, GUEST_TEXT_MAX, guestPath, type AdScene, type GuestView } from "@/lib/guest/scenes";
 import type { guestDisclosure } from "@/lib/guest/reply";
+import { cn } from "@/lib/utils";
+import { guestEntry } from "./guest-entry";
 
 type Props = {
   scene: AdScene; initial: GuestView | null; name: string; cover: string | null; creator: string;
@@ -32,6 +34,9 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
   const [error, setError] = useState("");
   const [consent, setConsent] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const choices = useRef<HTMLDivElement>(null);
+  const inputSeen = useRef(false);
+  const choicesSeen = useRef(false);
   const frame = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const locked = useRef(false);
@@ -41,7 +46,10 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
   const submitted = useRef(new Map<number, number>());
   const turns = view?.turns ?? [];
   const count = turns.length;
-  const opening = openings[count && view ? view.scene : scene];
+  const opening = guestEntry(scene, view);
+  const variant = opening.variant;
+  const short = variant === "short";
+  const showChoices = !count && !sending && !draft;
   const done = count >= GUEST_LIMIT;
   const next = view ? guestPath(view.id) : "/character/" + AD_WORK;
   const signup = withNext("/signup", next);
@@ -74,8 +82,20 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
 
   useEffect(() => {
     if (done) return whenVisible(prompt.current, () => trackEvent("guest_prompt_visible"));
-    if (count === 0) return whenVisible(input.current, () => trackEvent("guest_input_visible", { disclosure: !!disclosure }));
-  }, [count, disclosure, done]);
+    if (count === 0 && !inputSeen.current) return whenVisible(input.current, () => {
+      inputSeen.current = true;
+      trackEvent("guest_input_visible", { disclosure: !!disclosure, variant, ms: elapsedMs(0) });
+    });
+  }, [count, disclosure, done, variant]);
+
+  // 입력하다 지우거나 전송에 실패해 선택지가 다시 나타나도 첫 노출만 기록한다.
+  useEffect(() => {
+    if (!showChoices || choicesSeen.current) return;
+    return whenVisible(choices.current, () => {
+      choicesSeen.current = true;
+      trackEvent("guest_choices_visible", { variant, ms: elapsedMs(0) });
+    });
+  }, [showChoices, variant]);
 
   useEffect(() => {
     const sent = submitted.current.get(count);
@@ -133,19 +153,25 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
             <h1 className="font-bold">{name}</h1>
             <p className="text-xs text-muted-foreground">제작자 {creator}</p>
           </div>
-          <span className="mr-2 text-sm font-medium text-primary" aria-live="polite">{done ? "무료 대화 완료" : "무료 답변 " + (GUEST_LIMIT - count) + "회 남음"}</span>
+          <span className="mr-2 text-sm font-medium text-primary" aria-live="polite">
+            {short ? "가입 없이 " + GUEST_LIMIT + "회 무료" : done ? "무료 대화 완료" : "무료 답변 " + (GUEST_LIMIT - count) + "회 남음"}
+          </span>
         </header>
-        <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          <div className="mx-auto max-w-xl space-y-5 px-5 py-5 text-[15px] leading-relaxed break-words">
-            <div className="relative mx-auto aspect-[4/3] max-h-[32dvh] w-full overflow-hidden rounded-2xl bg-muted [&_img]:object-[50%_28%]">
+        {/* 쇼츠는 인앱 창에서 키보드와 입력 영역을 제외한 높이에 맞춰 표지만 줄인다. */}
+        <div ref={scroll} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", short && "[container-type:size]")}>
+          <div className={cn("mx-auto max-w-xl text-[15px] leading-relaxed break-words",
+            short ? "flex h-full max-h-[38rem] flex-col gap-3 p-4" : "space-y-5 px-5 py-5")}>
+            <div className={cn("relative mx-auto w-full overflow-hidden rounded-2xl bg-muted",
+              short ? "min-h-0 flex-1 [@container(height<16rem)]:hidden [&_img]:object-[50%_15%]"
+                : "aspect-[4/3] max-h-[32dvh] [&_img]:object-[50%_28%]")}>
               <PosterImage src={cover} priority />
             </div>
-            <p className="break-keep font-serif leading-7 text-muted-foreground">{opening.situation}</p>
+            <p className={short ? "break-keep font-semibold" : "break-keep font-serif leading-7 text-muted-foreground"}>{opening.situation}</p>
             <div className="flex items-start gap-2.5">
               <AvatarImg className="size-9 object-top" src={cover} name={name} />
               <p className="whitespace-pre-wrap rounded-2xl rounded-tl-sm bg-muted px-4 py-3 font-medium">{opening.firstMessage}</p>
             </div>
-            <div role="log" aria-label="대화 내용" className="space-y-5">
+            <div role="log" aria-label="대화 내용" className={cn("space-y-5", short && "empty:hidden")}>
               {turns.map((turn, i) => (
                 <div key={i} className="space-y-5">
                   <p className={bubble}>{turn.text}</p>
@@ -162,7 +188,8 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
             </div>
           </div>
         </div>
-        <div className="shrink-0 border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+        <div className={cn("shrink-0 border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]",
+          short && "max-h-[calc(100%-5rem)] overflow-y-auto overscroll-contain")}>
           {done ? (
             <div ref={prompt} className="mx-auto grid max-w-md gap-2 text-center">
               <h2 className="text-lg font-bold">{name}과 계속 대화할까요?</h2>
@@ -177,10 +204,14 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure }: 
                 <input type="checkbox" checked={consent} onChange={e => { setConsent(e.target.checked); if (e.target.checked) trackEvent("guest_disclosure_accept"); }} />
                 대화 생성을 위해 {disclosure.recipients.join(", ")}에 작품 설정과 이 대화를 보내는 데 동의합니다.
               </label>}
-              {!count && !sending && !draft && <div className="mb-3 flex flex-wrap gap-2">
-                {opening.replySuggestions.map(line => <button key={line} disabled={disabled} onClick={() => void send(line, true)}
-                  className="rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-left text-sm text-primary hover:bg-primary/10">{line}</button>)}
-              </div>}
+              {showChoices && <>
+                {short && <p className="mb-2 text-center text-xs text-muted-foreground">답장을 고르면 바로 전송돼요</p>}
+                <div ref={choices} className={cn("mb-3 gap-2", short ? "grid grid-cols-2" : "flex flex-wrap")}>
+                  {opening.replySuggestions.map(line => <button key={line} type="button" disabled={disabled} onClick={() => void send(line, true)}
+                    className={cn("rounded-xl border border-primary/30 bg-primary/5 py-2 text-sm text-primary hover:bg-primary/10",
+                      short ? "min-h-11 break-keep px-2 font-semibold disabled:opacity-50" : "px-3 text-left")}>{line}</button>)}
+                </div>
+              </>}
               <form className="flex items-end gap-2" onSubmit={e => { e.preventDefault(); void send(draft); }}>
                 <textarea ref={input} aria-label="메시지" rows={1} maxLength={GUEST_TEXT_MAX} placeholder={name + "에게 답장하기"}
                   className="max-h-28 min-h-12 flex-1 resize-none rounded-2xl bg-muted px-4 py-3 text-base [field-sizing:content] min-w-0"

@@ -60,7 +60,8 @@ function Breakdown({ entry: e, cohort: c, name }: { entry?: Entry; cohort?: Coho
       {e && <>
         <h3 className="mt-5 mb-3 text-xs font-semibold">방문 브라우저</h3>
         <Facts items={[
-          ["첫 조작", e.interaction], ["체험 입력창", e.input], ["첫 전송", e.send],
+          ["첫 조작", e.interaction], ["체험 입력창", e.input], ["추천 답장 표시", e.suggestions],
+          ["입력창 표시까지", ms(e.inputMs)], ["첫 전송", e.send], ["추천 답장 사용", e.suggested],
           ["첫 답변 표시", e.reply], ["5회 표시", e.five], ["가입 안내", e.prompt],
           ["외부 열기·주소 복사", e.switched], ["외부 인증 화면", e.resumed], ["인증 화면 전체", e.signup],
           ["카카오 시작", e.kakao], ["Google 시작", e.google], ["Apple 시작", e.apple],
@@ -131,7 +132,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
         </div>
       </AdminSection>
 
-      <AdminSection title="유입과 전환 비교" description="가입 전 24시간 안에 같은 계정에 연결된 방문 중 마지막 태그 유입을 우선해요. 뒤늦은 결제도 그 출처에 포함해요. 날짜별 방문은 도착일, 회원은 가입일로 나눠요.">
+      <AdminSection title="유입과 전환 비교" description="가입 전 24시간 이내 인증이나 체험 이관으로 연결된 방문 중 마지막 태그 유입을 우선해요. 인증용 브라우저 전환보다 원래 유입을 우선해요. 뒤늦은 결제도 그 출처에 포함해요. 날짜별 방문은 도착일, 회원은 가입일로 나눠요.">
         <FilterChips items={splitKeys.map(key => ({ label: splits[key], href: adminHref(path, { period, by: key }), active: key === split }))} />
         {!labels.length && <EmptyState>이 기간에 집계할 방문 또는 가입이 없어요.</EmptyState>}
         {labels.slice(0, 100).map(label => <Breakdown key={label} name={shareNames?.get(label)} entry={visits.get(label)} cohort={joins.get(label)} />)}
@@ -142,7 +143,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
         <Panel>
           <Facts items={[
             ["방문", e.browsers], ["첫 화면 조작", e.interaction], ["체험 입력창 표시", e.input],
-            ["체험 첫 전송", e.send], ["추천 문장 사용", e.suggested], ["체험 전송 실패", e.failed],
+            ["추천 답장 표시", e.suggestions], ["입력창 표시까지", ms(e.inputMs)], ["체험 첫 전송", e.send], ["추천 문장 사용", e.suggested], ["체험 전송 실패", e.failed],
             ["첫 답변 표시", e.reply], ["5번째 답변 표시", e.five], ["5회 전 가입·로그인 선택", e.early],
             ["가입 안내 표시", e.prompt], ["가입·로그인 화면", e.signup], ["간편 가입 완료", e.completed],
             ["외부 열기·주소 복사", e.switched], ["외부 인증 화면", e.resumed], ["인증 후 이관 요청", e.login],
@@ -184,6 +185,27 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
             ["대화방 주문자", s.roomUsers], ["대화방 충전자", s.roomBuyers], ["승인 후 복귀", a.success],
             ["취소 후 복귀", a.cancel], ["실패 후 복귀", a.failure], ["모의·시험 제안", a.testOffer],
             ["충전 후 10분 내 같은 방 답변", ratio(s.resumed,s.observed)], ["충전한 방 유료분 사용", s.used],
+          ]} />
+        </Panel>
+      </AdminSection>
+
+      <AdminSection title="충전 쿠폰과 상품 선택" description="대화방은 타인 작품, 상점은 단건 충전 화면에서 기록된 회원 수예요. 모의·시험 결제 환경을 제외하고 화면별로 한 번씩 세요. 등록과 결제는 별개예요.">
+        <Panel>
+          <Facts items={[
+            ["대화방 쿠폰 표시", a.roomCouponVisible], ["대화방 인증 선택", a.roomVerify], ["대화방 등록 시도", a.roomAttempt],
+            ["대화방 등록 오류", a.roomCouponError], ["대화방 등록 성공", a.registered], ["대화방 상품 선택", a.product],
+            ["상점 쿠폰 표시", a.storeCouponVisible], ["상점 인증 선택", a.storeVerify], ["상점 등록 시도", a.storeAttempt],
+            ["상점 등록 오류", a.storeCouponError], ["상점 등록 성공", a.storeRegistered], ["상점 상품 선택", a.storeProduct],
+            ["상점 결제 동의", a.storeConsent],
+          ]} />
+        </Panel>
+      </AdminSection>
+
+      <AdminSection title="충전을 미룬 이유" description="대화방에서 ‘나중에’를 누른 뒤 자발적으로 선택한 항목이에요. 항목별로 중복 회원을 한 번만 세며, 응답하지 않은 회원의 이유는 알 수 없어요.">
+        <Panel>
+          <Facts items={[
+            ["나중에 선택", a.later], ["가격 부담", a.price], ["결제 수단", a.method],
+            ["혜택 이해", a.couponUnclear], ["무료 이용 선호", a.freeOnly], ["잠시 쉬기", a.pause],
           ]} />
         </Panel>
       </AdminSection>
