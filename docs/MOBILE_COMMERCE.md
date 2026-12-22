@@ -43,7 +43,7 @@
 
 - 공개 전 앱 호스트의 두 알림 주소는 POST만 허용한다. Apple 서명과 환경, Google 인증 토큰·구독·패키지 및 구매 API의 시험 여부를 확인한다. 서명이 검증된 TEST와 시험 거래만 심사 DB로 보낸다. 일반 거래는 재시도할 수 있도록 503을 반환하고 어느 지갑에도 적립하지 않는다.
 - 운영용과 심사용 주문을 함께 처리하는 공개 후 경로와 분리해, 공개 전 5분 주기 작업은 심사 DB의 대기 건만 처리한다.
-- 공개 전 인증된 Android 심사 계정이 상품을 열면 단기 인증으로 [Play 취소 조회 API](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.voidedpurchases/list) 권한을 확인한다. 1분 구간의 페이지 정보만 요청한다. 인증 계정과 결제 알림 설정을 모두 준비한 뒤 판매가를 표시한다. 가격표와 인증이 유효해도 기기 영수증 확인과 환불 검증은 별도다.
+- 공개 전 인증된 Android 심사 계정이 상품을 열면 전용 단기 인증으로 [Play 일회성 상품 목록](https://developers.google.com/android-publisher/api-ref/rest/v3/monetization.onetimeproducts/list)을 읽어 패키지·활성 옵션 ID·국가·판매가·구매 유형·30일 대여를 대조한다. 불일치하거나 조회에 실패하면 가격표를 열지 않는다. 이 조회 성공은 구매·환불 권한의 증거가 아니다. 실제 구매의 영수증과 주문 재조회, 취소·환불 알림과 누락 복구는 각각 별도로 검증한다.
 
 ## 정식 스토어 흐름
 

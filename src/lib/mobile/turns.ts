@@ -23,12 +23,14 @@ import { finishGeneration, reserveChatCharge } from "@/lib/chat/charge-recovery"
 import { messageCost } from "@/lib/chat/pricing";
 import { settleReplyCharge } from "@/lib/chat/reply-charge";
 import { projectedText } from "@/lib/access/rooms";
+import { CONTINUE_STORY_TURN } from "@/lib/chat/memory-text";
 import { refreshMemoryBook } from "@/lib/chat/memory";
 import { aiPolicy, liveConsent } from "./ai-policy";
 import { liveProvider } from "./live-provider";
 import { liveAiAvailable } from "./web-ai";
 import { recordUsage } from "@/lib/ai/usage";
 import { resolvePersona } from "@/lib/chat/context";
+import { mobileHistory, memoryStatus } from "./memory-pass";
 import { activePasses } from "@/lib/passes";
 import { rateLimit } from "@/lib/rate-limit";
 import type { Executor } from "@/lib/points";
@@ -204,12 +206,14 @@ export async function startTurn(
     if (!receipt) throw new TurnError(409, "key_conflict");
     const model = await mobileModel(tx);
     if (!model || (policy && policy.chat !== model.id)) throw new TurnError(503, "unavailable");
+    const pass = await memoryStatus(tx, userId, roomId);
+    const detailed = !!pass?.active && pass.enabled;
     const total = await quote(tx, userId, model);
     const charge = await reserveChatCharge(
       { generationId, roomId, userId, characterId: room.workId, total, label: "대화", bonusOnly: room.nonCommercial },
       tx,
     );
-    return { room, model, messageId, charge, consentSeq: head.seq };
+    return { room, model, messageId, charge, detailed, consentSeq: head.seq };
   });
   if (!claim) return { generationId, duplicate: true, complete: null };
 
@@ -241,6 +245,10 @@ export async function startTurn(
     const beforeSend = () =>
       db.transaction(async (tx) => {
         await stillAllowed(tx);
+        if (claim.detailed) {
+          const pass = await memoryStatus(tx, userId, roomId);
+          if (!pass?.active || !pass.enabled) throw Error("restricted");
+        }
         const [gen] = await tx
           .select({ stop: chatGenerations.stopRequested })
           .from(chatGenerations)
@@ -281,10 +289,11 @@ export async function startTurn(
         name: persona.name,
         memory: room.memory,
         text: instruction,
-        history: room.messages
-          .filter((m) => m.id !== messageId)
-          .slice(-20)
-          .map(({ role, text }) => ({ role, text })),
+        history: mobileHistory(
+          room.messages.filter((m) => m.id !== messageId).map(({ role, text }) => ({ role, text })),
+          input.kind === "continue" ? CONTINUE_STORY_TURN : (message?.text ?? ""),
+          claim.detailed,
+        ),
       };
       const context = [persona.name, persona.description, room.memory, ...prompt.history.map((m) => m.text)];
       if (context.some((t) => classify(t) === "deny") || Buffer.byteLength(JSON.stringify(prompt)) > 128000)

@@ -3,7 +3,19 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { before, after, test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { closeDb, db } from "@/db";
-import { chatRooms, chatChargeReservations, deliveries, pointTransactions, messages, chatGenerations } from "@/db/schema";
+import { approveMessage } from "@/lib/access";
+import { grantPass } from "@/lib/passes";
+import { CONTINUE_STORY_TURN } from "@/lib/chat/memory-text";
+import { mobileHistory } from "./memory-pass";
+import {
+  userPasses,
+  chatRooms,
+  chatChargeReservations,
+  deliveries,
+  pointTransactions,
+  messages,
+  chatGenerations,
+} from "@/db/schema";
 import { getBalance } from "@/lib/points";
 import { getConsents, setConsent } from "./auth/consent";
 import { mobilePrincipal } from "./auth/session";
@@ -239,4 +251,99 @@ test("재생성 실패는 원본과 비용을 보존하고 성공 시 같은 답
   const [saved] = await db.select().from(messages).where(eq(messages.id, prior.id));
   assert.deepEqual(saved.variants, [prior.text, "다음에 함께 읽자."]);
   assert.equal("variants" in result.messages.at(-1), false);
+});
+
+test("메모리+는 승인된 과거 발췌만 같은 방에서 참조하고 웹 확장 선택과 추가 차감을 건드리지 않는다", async () => {
+  const { userId, roomId } = fixture;
+  const p = await mobilePrincipal(request("/me"), db, "dev");
+  assert.ok(p);
+  const path = "/rooms/" + roomId;
+  const enable = { enabled: true, webExtra: 0 };
+  assert.deepEqual((await call(path)).memoryPlus, { enabled: false, active: false, webExtra: 0 });
+  await call(path + "/memory", enable, "PUT", undefined, 409);
+  const pass = await grantPass(userId, "memory-plus-30", null);
+  await db.update(chatRooms).set({ memoryChunks: 10 }).where(eq(chatRooms.id, roomId));
+  await call(path + "/memory", enable, "PUT", undefined, 409);
+  const webExtra = (await call(path)).memoryPlus.webExtra;
+  assert.equal(webExtra, 10);
+  await call(path + "/memory", { ...enable, webExtra }, "PUT");
+  const now = Date.now();
+  const lines = await db
+    .insert(messages)
+    .values(
+      Array.from({ length: 22 }, (_, i) => ({
+        id: randomUUID(),
+        roomId,
+        role: i % 2 ? "assistant" : "user",
+        content:
+          i === 0 ? "분홍 우산은 북쪽 도서관에 맡겼어." : i === 1 ? "분홍 우산은 비공개였어." : "산책을 했어. " + i,
+        createdAt: new Date(now - 200000 + i),
+      })),
+    )
+    .returning();
+  for (const [i, line] of lines.entries())
+    if (i !== 1) assert.ok(await approveMessage(db, roomId, line.id, line.content));
+  const balance = await getBalance(userId);
+  let observed = "";
+  const result = await startTurn(
+    p,
+    roomId,
+    randomUUID(),
+    {
+      generationId: "g-" + randomUUID(),
+      kind: "submit",
+      contextRev: (await call(path)).seq,
+      message: { id: randomUUID(), text: "분홍 우산은 어디에 맡겨 두었는지 기억해?" },
+      withImage: false,
+    },
+    randomBytes(32),
+    {
+      async *generate(input) {
+        observed = JSON.stringify(input.history);
+        yield "도서관에서 만나자.";
+      },
+      async check() {
+        return false;
+      },
+    },
+  );
+  assert.equal((await result.complete)?.status, "done");
+  assert.match(observed, /북쪽 도서관/);
+  assert.doesNotMatch(observed, /비공개였어/);
+  assert.equal(await getBalance(userId), balance - 60);
+  for (const state of [
+    { refundHeld: true },
+    { refundHeld: false, startsAt: new Date(now + 86400000) },
+    { startsAt: new Date(now - 86400000), expiresAt: new Date(now - 1) },
+    { expiresAt: new Date(now + 86400000), canceledAt: new Date(now) },
+  ]) {
+    await db.update(userPasses).set(state).where(eq(userPasses.id, pass.id));
+    assert.deepEqual((await call(path)).memoryPlus, { enabled: true, active: false, webExtra });
+    await call(path + "/memory", { enabled: true, webExtra }, "PUT", undefined, 409);
+  }
+  await call(path + "/memory", { enabled: false, webExtra }, "PUT");
+  assert.deepEqual((await call(path)).memoryPlus, { enabled: false, active: false, webExtra });
+});
+
+test("최근 20개와 별도로 세부기억 5개만 사용하고 보류 문구·추가 필드는 보내지 않는다", () => {
+  const recent = Array.from({ length: 20 }, () => ({ role: "assistant", text: "오늘의 이야기" }));
+  const older = Array.from({ length: 8 }, (_, i) => ({ role: "user", text: "우산 " + i, extra: "금지표식" }));
+  const all = [...older, { role: "assistant", text: "우산 판정보류" }, ...recent];
+  assert.deepEqual(mobileHistory(all, "우산", false), recent);
+  const selected = mobileHistory(all, "우산", true);
+  assert.deepEqual(
+    selected.slice(0, -20),
+    older.slice(-5).map(({ role, text }) => ({ role, text })),
+  );
+  assert.deepEqual(selected.slice(-20), recent);
+  assert.deepEqual(mobileHistory(all, "운동화", true), recent);
+});
+
+test("이어 쓰기는 긴 이전 질문 대신 직전 장면의 세부기억을 찾는다", () => {
+  const user = { role: "user", text: "우산 보관소가 어디에 있는지 궁금해" };
+  const scene = { role: "assistant", text: "기차역 시계가 보였다." };
+  const old = [{ role: "assistant", text: "우산 보관소" }, { role: "user", text: "기차역 약속" }];
+  const lines = [...old, ...Array.from({ length: 18 }, () => ({ role: "assistant", text: "다음 날" })), user, scene];
+  assert.deepEqual(mobileHistory(lines, CONTINUE_STORY_TURN, true).slice(0, -20), [old[1]]);
+  assert.deepEqual(mobileHistory(lines, "", true).slice(0, -20), [old[0]]);
 });

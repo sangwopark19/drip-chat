@@ -299,6 +299,22 @@
           button("설정", () => {
             const d = modal("대화 설정");
             d.append(node("p", data.memory || "저장된 기억이 없어요."));
+            const pass = data.memoryPlus;
+            if (pass) {
+              const status = pass.active ? (pass.enabled ? "켜짐" : "꺼짐") : "이용권 필요";
+              d.append(node("strong", "메모리+ · " + status));
+              d.append(node("p", "이 방에서 최근 20개 메시지보다 오래된 대화 중 관련 내용 최대 5개를 함께 기억해요. 앱에서는 추가 크라운이 들지 않아요."));
+              if (pass.active || pass.enabled) {
+                d.append(node("p", "켜기와 끄기는 웹에도 적용돼요." +
+                  (pass.webExtra ? " 현재 웹 설정에서는 켜면 웹 답변마다 " + pass.webExtra + "크라운이 추가돼요." : "")));
+                d.append(button(pass.enabled ? "세부기억 끄기" : "세부기억 켜기", async () => {
+                  d.close();
+                  await api(path + "/memory", {enabled: !pass.enabled, webExtra: pass.webExtra}, "PUT");
+                  await reload();
+                  notice.textContent = pass.enabled ? "세부기억을 껐어요." : "세부기억을 켰어요.";
+                }));
+              }
+            }
             for (const [type, target, title] of [
               ["character", data.workId, "작품"],
               ["user", data.creatorId, "제작자"],
