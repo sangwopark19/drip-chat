@@ -4,6 +4,7 @@ import { AnalyticsTabs } from "@/components/admin/analytics/parts";
 import { num } from "@/components/admin/format";
 import { AdminHeader, AdminSection, AdminSkeleton, adminHref, EmptyState, FilterChips, Panel, Pill, StatCard, TableFrame } from "@/components/admin/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { PAY_METHOD_LABEL } from "@/lib/pay-methods";
 import { weeklyFunnel, type PayMethodRow } from "@/lib/queries/weekly-funnel";
 import { requireAdmin } from "@/lib/session";
 import { biggestStop, EMPTY_CELL, isMeasured, passage, rate, STEPS, type Phase, type Step, type Week } from "@/lib/weekly-steps";
@@ -15,9 +16,7 @@ const PHASES: { key: Phase; title: string; unit: string }[] = [
   { key: "before", title: "가입 전", unit: "방문 브라우저 수" },
   { key: "after", title: "가입 뒤", unit: "회원 수" },
 ];
-const METHODS: Record<string, string> = {
-  kakaopay: "카카오페이", naverpay: "네이버페이", tosspay: "토스페이", payco: "페이코", card: "신용·체크카드",
-};
+const METHODS: Record<string, string> = PAY_METHOD_LABEL;
 const COUPONS = [["use", "쿠폰 사용"], ["keep", "아껴두기"], ["none", "쓸 쿠폰 없음"]] as const;
 
 const shortDay = (day: string) => `${Number(day.slice(5, 7))}.${Number(day.slice(8, 10))}`;
