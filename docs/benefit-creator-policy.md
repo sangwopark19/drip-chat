@@ -8,6 +8,7 @@
 - 모델: 메이저 7개만(Gemini 3.8 Flash·Gemini 4 Argon·GPT-6 Sol·Claude Sonnet 5.5·Claude Opus 5.5 + GPT-6 Luna·GPT-6.1 Terra). 무료 모델·무료 채팅 없음(나중에 가입·출석 재화를 늘리는 쪽으로). 보조 기능은 DeepSeek V4 Flash 내부용 유지. Argon은 실측 뒤 추가.
   - 2026-12-07 갱신(사용자 결정): Google이 12-15에 Argon을 끝내고 Carbon으로 이어, Argon을 끄고 Gemini 4 Carbon(240)·Gemini 4 Hydrogen(150)을 켠다. 켜는 모델은 8개가 된다. 값과 실측은 `docs/ARCHITECTURE.md` '채팅 엔진', 운영 값은 `scripts/ops/2026-12-07-gemini-4-carbon-hydrogen.sql`.
   - 2026-12-22 갱신: 판매가를 낮추고(Flash 50 · Sonnet 100 · Carbon 200 · Opus 200) Hydrogen 자리에 Gemini Helium 70을 켠다. GPT-6 Sol은 끄고 Terra로 잇는다. 켜는 모델은 7개다. 운영 값은 `scripts/ops/2026-12-22-model-lineup-pricing.sql`.
+  - 2026-12-22 16:44 위 갱신을 거뒀다. 판매가와 켜는 모델은 갱신 전(Flash 60 · Sonnet 120 · Carbon 240 · Opus 240, Sol 70 · Hydrogen 150)으로 돌아갔고 Helium은 끈다.
 - 고급 모델 체험권은 만들지 않는다(가입 크라운으로 대신). 클로즈베타는 1기 150명에게 개발용 3만 크라운, 모델은 자유롭게(Argon 하루 50회 무료 방식은 하지 않음).
 - 만 14세 이상 가입은 그대로, 청소년 이용 시간·결제 한도는 지금 만들지 않는다.
 - 이벤트는 값이 정해진 것만 이번에 넣는다(시즌 패스·포토카드·굿즈 공모전·현장 QR·ICONS 오프라인 운영은 기획 뒤).
