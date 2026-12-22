@@ -9,7 +9,7 @@ export function ProviderBanner({ provider, test = false }: { provider: PaymentPr
       <p className="flex items-start gap-2 rounded-xl border border-border/70 bg-card px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
         <CreditCard className="mt-px size-3.5 shrink-0 text-primary" />
         <span>
-          결제는 한국결제네트웍스(KPN) 결제창에서 안전하게 진행돼요. 카드번호는 {APP_NAME}에 저장되지 않아요.
+          결제는 결제대행사 결제창에서 안전하게 진행돼요. 카드번호는 {APP_NAME}에 저장되지 않아요.
           {test && <b className="font-semibold text-amber-300"> 테스트 결제 환경이라 실제로 청구되지 않아요.</b>}
         </span>
       </p>
