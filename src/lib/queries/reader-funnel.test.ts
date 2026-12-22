@@ -176,3 +176,20 @@ test("공유·광고 방문, 가입과 체험 이관, 정상 새 답변, 실제 
   assert.equal(saved.roomId, null);
   assert.equal(saved.amount, 1000);
 });
+
+test("첫 화면 조작만 남긴 수집기는 방문과 첫 조작에서 함께 빠지고, 조작만 한 독자는 남는다", async () => {
+  const from = at(2000);
+  const linux = { os: "Linux", browser: "Chrome", country: "US", landingPath: "/tags/example" };
+  const visits = [
+    { id: "crawler", ...linux, events: 1 }, { id: "abroad", ...linux, events: 2 },
+    { id: "phone", os: "Android", browser: "Chrome", device: "mobile", country: "KR", landingPath: "/", events: 1 },
+    { id: "bounce", os: "Android", browser: "Chrome", device: "mobile", country: "KR", landingPath: "/" },
+  ];
+  await db.insert(analyticsSessions).values(visits.map(v => ({ visitorId: v.id, consent: true, startedAt: at(2001), ...v })));
+  await db.insert(analyticsEvents).values([
+    ...visits.filter(v => v.id !== "bounce").map(v => ({ sessionId: v.id, name: "reader_interaction", path: v.landingPath })),
+    { sessionId: "abroad", name: "guest_first_send", path: "/character/example" },
+  ].map((e, i) => ({ ...e, id: "scope" + i, type: "event", createdAt: at(2001.1) })));
+  const v = (await readerFunnel(from, at(2024))).entries.find(e => e.dimension === "total")!;
+  assert.deepEqual([v.browsers, v.interaction, v.send], [3, 2, 1]);
+});

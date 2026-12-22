@@ -64,3 +64,40 @@ test("방문 분석 전 화면에서 사내 계정·연결 브라우저와 무�
   const heat = await reports.analyticsHeatmap({ period: "7", device: "mobile", path: "" });
   assert.deepEqual([heat.pages.length, heat.path, heat.total, heat.pageviews], [1, "/active", 1, 1]);
 });
+
+test("첫 화면 조작만 남긴 수집기는 전 화면에서 빼고, 클릭·이벤트·로그인이 있는 방문은 남긴다", async () => {
+  await db.delete(analyticsSessions);
+  await db.insert(user).values({ id: "abroad", name: "abroad", email: "abroad@example.test" });
+  const linux = { os: "Linux", browser: "Chrome", country: "US", landingPath: "/tags/example", events: 1 };
+  const screen = { landingPath: "/", screenWidth: 1920, screenHeight: 1080, timezone: "America/Los_Angeles", language: "en-US" };
+  const visits = [
+    { id: "wheel", ...linux }, { id: "screen", ...linux, ...screen },
+    // 같은 묶음이 두 번 오면 세션의 events만 늘고, 새로고침하면 첫 조작이 한 번 더 남는다.
+    { id: "resent", ...linux, events: 2 }, { id: "reload", ...linux, events: 2 },
+    { id: "click", ...linux, events: 2 }, { id: "send", ...linux, ...screen, events: 2 },
+    { id: "signup", ...linux, events: 2 }, { id: "login", ...linux, userId: "abroad" },
+    { id: "korea", ...linux, country: "KR" }, { id: "home", ...linux, landingPath: "/" }, { id: "phone", ...linux, device: "mobile", os: "Android" },
+    // 이벤트 보관 기한이 지나 무엇을 했는지 알 수 없는 세션은 수집기로 단정하지 않는다.
+    { id: "expired", ...linux },
+  ];
+  await db.insert(analyticsSessions).values(visits.map(v => ({ visitorId: v.id, consent: true, pageviews: 1, ...v })));
+  const row = (sessionId: string, type: string, name = "", n = 0) => ({ id: [sessionId, type, name, n].join("-"), sessionId, type, name, path: "/" + sessionId, props: { vw: 1920 } });
+  await db.insert(analyticsEvents).values([
+    ...visits.map(v => row(v.id, "pageview")),
+    ...visits.filter(v => v.id !== "expired").map(v => row(v.id, "event", "reader_interaction")),
+    row("reload", "event", "reader_interaction", 1), row("click", "click"),
+    row("send", "event", "guest_first_send"), row("signup", "event", "sign_up"),
+  ]);
+  const kept = ["click", "expired", "home", "korea", "login", "phone", "send", "signup"];
+  const d = await reports.analyticsOverview("7");
+  assert.deepEqual([d.totals.sessions, d.totals.visitors, d.totals.pageviews, d.totals.clicks], [8, 8, 8, 1]);
+  assert.deepEqual(d.events.find(e => e.name === "reader_interaction"), { name: "reader_interaction", count: 7, sessions: 7 });
+  const list = await reports.analyticsVisitors({ filter: "all", q: "", userId: "", page: 1 });
+  assert.deepEqual(list.items.map(v => v.visitorId).sort(), kept);
+  for (const id of ["wheel", "screen", "resent", "reload"]) assert.equal(await reports.analyticsJourney(id), null, id);
+  assert.equal((await reports.analyticsJourney("send"))?.sessions[0].timeline.length, 3);
+  assert.equal((await reports.analyticsUserSummary("abroad")).visitors, 1);
+  const heat = await reports.analyticsHeatmap({ period: "7", device: "desktop", path: "" });
+  assert.deepEqual([heat.path, heat.total, heat.pageviews], ["/click", 1, 1]);
+  assert.equal((await reports.analyticsHeatmap({ period: "7", device: "desktop", path: "/wheel" })).pageviews, 0);
+});
