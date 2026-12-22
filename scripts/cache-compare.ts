@@ -23,7 +23,7 @@ import { FORMAT_INSTRUCTION, type ReplyFormat } from "../src/lib/reply-layout";
  * 같은 합성 대화방을 '이전 방식'과 '지금 방식'으로 이어 보내 앞 대화 재사용 비율과 청구액을 견준다 (DB를 쓰지 않는다).
  *   pnpm tsx --conditions=react-server scripts/cache-compare.ts [--mode all] [--models a,b] [--max-usd 4] [--out 결과.jsonl] [--dry] [--from 결과.jsonl]
  * --mode turns: 방 하나를 메시지 17개부터 29개까지 이어 보낸다. 첫 메모리북 갱신(21)과 문서 양식 단축어(25)가 들어 있다. 답변은 16토큰.
- * --mode key: Flash 방 여러 개를 방별 고정 키 없이/있게 약 40초 간격으로 이어 보내, 저장이 끝난 뒤에도 빗나가는 비율을 견준다. 답변은 16토큰.
+ * --mode key: Flash 방 여러 개를 방별 고정 키 없이/있게 약 40초 간격으로 이어 보내, 앞부분이 같은데도 빗나가는 비율을 견준다. 답변은 16토큰.
  * --mode quality: 메모리북 위치와 양식 단축어 지시 위치만 바꿔 실제 길이 답변을 받아 파일에 남긴다(사람이 읽고 견준다).
  * --mode format: quality에서 양식 단축어 셋만, 지금 방식으로 네 번씩 받는다(이전 방식은 quality 결과와 견준다). 여러 개를 쉼표로 함께 고를 수 있다.
  * --dry: 요청하지 않고 앞부분이 어디까지 같은지와 예상 비용만 센다. --from: 요청하지 않고 남은 결과 파일을 다시 요약한다.
@@ -302,7 +302,8 @@ async function turnsPair(model: string) {
 
 /**
  * 고정 키만 다르고 나머지는 같은 방 8쌍을 돌아가며 이어 보낸다. 방 안의 간격은 약 40초다.
- * 5초 간격으로 재면(2026-12-22) 직전 요청이 아직 저장되지 않아 두 방식 모두 60%가 빗나갔다. 맞은 요청은 대부분 10초 넘게 지난 앞 요청을 읽었다.
+ * 간격은 이용자가 답변을 읽고 쓰는 시간에 맞춘 것이다. 5초 전 요청도 읽히므로 저장을 기다리는 시간은 아니다.
+ * 직전 요청을 읽어도 그 끝의 1,000~1,800토큰은 빠진다. 읽은 양이 이보다 더 짧으면 두 번 이상 앞의 요청을 읽은 것이다(2026-12-22 실측).
  */
 async function keyRooms(model: string) {
   const rooms = Array.from({ length: 8 }, (_, i) => VARIANTS.map((variant) => ({ variant, room: `key-${i}-${variant}`, character: longCharacter(`key-${i}-${variant}`) }))).flat();
