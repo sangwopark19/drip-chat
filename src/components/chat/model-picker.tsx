@@ -60,10 +60,10 @@ type ListProps = {
   priceOf: (model: ChatModelInfo) => number;
 };
 
-/** 무료 답변 안내 한 줄. 어느 모델에서 오늘 몇 번 쓸 수 있는지, 그 뒤에는 얼마인지 함께 알린다. */
-function freeReplyNote(free: FreeReplies) {
+/** 무료 답변 안내 한 줄. 어느 모델에서 오늘 몇 번 쓸 수 있는지, 그 뒤에는 얼마인지(after) 함께 알린다. */
+function freeReplyNote(free: FreeReplies, after: number) {
   if (!free.ready) return `출석한 날 하루 ${free.limit}회 무료`;
-  return free.left > 0 ? `오늘 무료 답변 ${free.left}회 남음 · 다 쓰면 모델 값` : "오늘 무료 답변을 모두 썼어요";
+  return free.left > 0 ? `오늘 무료 답변 ${free.left}회 남음 · 다 쓰면 ${costLabel(after)}` : "오늘 무료 답변을 모두 썼어요";
 }
 
 /** 모델 목록 (선택 팝오버·"모델 바꿔서 다시 생성"에서 함께 쓴다) */
@@ -112,7 +112,7 @@ export function ModelList({ models, value, onChange, recommendedId, passes, free
                   </div>
                   {m.description && <p className="line-clamp-2 text-xs text-muted-foreground">{m.description}</p>}
                   {covered && <p className="mt-0.5 text-[11px] text-primary">무제한 이용권 적용 · 모델 값 없음</p>}
-                  {free && <p className="mt-0.5 text-[11px] text-emerald-800 dark:text-emerald-300">{freeReplyNote(free)}</p>}
+                  {free && <p className="mt-0.5 text-[11px] text-emerald-800 dark:text-emerald-300">{freeReplyNote(free, m.cost + priceOf(m))}</p>}
                   {m.cost === 0 && (
                     <p className="mt-0.5 text-[11px] text-emerald-800 dark:text-emerald-300">
                       하루 {FREE_DAILY_LIMIT}회까지 무료 · 최근 대화 {FREE_MEMORY_LIMIT}개까지 기억
