@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { isInAppBrowser } from "@/lib/in-app-browser";
 import { getSocialProviderAvailability } from "@/lib/social-auth-shared";
-import { authBrowser, browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, embeddedPlatform, isInAppBrowser, prepareBrowserMenu, publicWorkId } from "./auth-entry";
+import { authBrowser, browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, embeddedPlatform, prepareBrowserMenu, publicWorkId } from "./auth-entry";
 import { authErrorMessage, socialErrorCode } from "./auth-error";
 import { safeNext, withNext } from "./safe-next";
 

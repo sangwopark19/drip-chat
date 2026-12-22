@@ -2,23 +2,13 @@ import { guestResumeId } from "@/lib/guest/scenes";
 import { regexes } from "zod/mini";
 import type { SocialProvider, SocialProviderAvailability } from "@/lib/social-auth-shared";
 import { BROWSER_SWITCH, browserCampaign } from "@/lib/ad-home";
+import { isInAppBrowser, TIKTOK_APP } from "@/lib/in-app-browser";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { couponCode, couponHref } from "@/components/store/coupon-link";
 import { safeNext, withNext } from "./safe-next";
 
-const TIKTOK_APP = /TikTok|musical_ly|\btrill[\/_]/i;
 export type PublicSelection = { key: string; inviteWork?: string };
 export type BrowserProvider = "kakao" | "google";
-
-/** 광고 매개변수나 유입 출처로 판단하지 않는다. UA는 브라우저 안내와 SDK 실행 여부만 고른다. */
-export function isInAppBrowser(userAgent: string | null) {
-  if (!userAgent) return false;
-  if (TIKTOK_APP.test(userAgent) || /BytedanceWebview|Pangle|Pangolin|Twitter(?:Android| for |\/)|\bX(?:Android| for |\/\d)/i.test(userAgent)) return true;
-  if (/KAKAOTALK|Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|\bLine\//i.test(userAgent)) return true;
-  if (/;\s*wv\b|\bWebView\b/i.test(userAgent)) return true;
-  return /iPhone|iPad|iPod/.test(userAgent) && /AppleWebKit/.test(userAgent)
-    && !/Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\//.test(userAgent);
-}
 
 const authorizationEndpoints = {
   kakao: "https://kauth.kakao.com/oauth/authorize",

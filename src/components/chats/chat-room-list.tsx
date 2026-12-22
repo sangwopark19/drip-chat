@@ -67,7 +67,8 @@ const STATUS_LABEL: Record<Exclude<ChatRoomItem["status"], "ok">, { label: strin
   adult: { label: "성인 콘텐츠", className: "bg-rose-500/15 text-rose-600 dark:text-rose-300" },
 };
 
-export function ChatRoomList({ rooms }: { rooms: ChatRoomItem[] }) {
+/** tip은 검색·편집 중이 아닐 때 목록 위에 보이는 안내 */
+export function ChatRoomList({ rooms, tip }: { rooms: ChatRoomItem[]; tip?: ReactNode }) {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
@@ -139,6 +140,8 @@ export function ChatRoomList({ rooms }: { rooms: ChatRoomItem[] }) {
           </button>
         )}
       </div>
+
+      {!q && !editing && tip}
 
       {editing && (
         <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/60 px-3 py-2">
