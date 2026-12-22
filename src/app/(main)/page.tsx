@@ -20,6 +20,7 @@ import { homeSerif } from "@/lib/fonts";
 import { isNew } from "@/lib/format";
 import { PAIRING_COOKIE, resolvePairingFilter, shouldAskPairing } from "@/lib/pairing";
 import { getAdHome } from "@/lib/queries/ad-home";
+import { homeLineup, homeSecondPage } from "@/lib/queries/home-lineup";
 import { getBanners, getHomeSections, homePersonal, type HomeSection } from "@/lib/queries/home";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
 import { discoverSettings } from "@/lib/settings";
@@ -54,7 +55,7 @@ async function HomeContent({ searchParams }: HomeQuery) {
   const saved = cookieStore.get(PAIRING_COOKIE)?.value;
   const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
   const showAd = !viewer && isChristmasAd(params);
-  const [sections, personal, banners, strips, note, ad, romance] = await Promise.all([
+  const [sections, personal, banners, strips, note, ad, romance, lineup] = await Promise.all([
     getHomeSections(viewer, pairing),
     viewer ? homePersonal(viewer, pairing) : null,
     getBanners("hero"),
@@ -62,6 +63,7 @@ async function HomeContent({ searchParams }: HomeQuery) {
     LatestDevNote(),
     showAd ? getAdHome(new Date()) : null,
     showAd ? [] : listCharacters({ viewer, unpairedOnly: true, romanceOnly: true, sort: "new", limit: 8 }),
+    homeLineup(viewer, pairing),
   ]);
   const groups: HomeSection[] = [];
   if (personal) groups.push({ id: "recommend", kind: "recommend", title: "오늘의 추천", items: personal.recommended });
@@ -76,8 +78,8 @@ async function HomeContent({ searchParams }: HomeQuery) {
       { id: "following", kind: "following", title: "팔로잉 제작자 신작", href: "/following", items: personal.following },
     );
   }
-  const feed = homeFeed(groups);
-  const hasWorks = feed.filters.length > 0;
+  const feed = homeFeed(groups, lineup, homeSecondPage);
+  const hasWorks = feed.ids.length > 0 || feed.filters.length > 0;
   const tabs = discoverTabs(pinnedTagOf(settings.pinnedTag), { adult: settings.adultContentVisible });
   const controls = (
     <div className="flex shrink-0 items-center">

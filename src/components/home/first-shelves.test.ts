@@ -69,3 +69,46 @@ test("응모 태그가 모든 카드의 첫 소재로 반복되지 않으며 다
   assert.deepEqual(works.get("a")?.tags, ["계약연애", "로맨스"]);
   assert.deepEqual(works.get("b")?.tags, ["공모"]);
 });
+
+test("같은 제작자의 여러 편도 편성 순서를 지키고 개인 추천 첫 작품은 첫 더보기로 넘긴다", () => {
+  const opening = Array.from({ length: 11 }, (_, i) => work("p" + i, "same"));
+  const later = work("later", "B");
+  const rest = Array.from({ length: 50 }, (_, i) => work("x" + i, String(i)));
+  const feed = homeFeed([
+    shelf("recommend", later, opening[1], ...rest), shelf("popular", ...opening, later),
+  ], [...opening, later], new Set(["later"]));
+  assert.deepEqual(feed.ids.slice(0, 11), opening.map(c => c.id));
+  assert.equal(feed.ids[11], "x0");
+  assert.equal(feed.firstCount, 12);
+  for (const page of [feed, ...feed.filters]) {
+    assert(!page.ids.slice(0, page.firstCount).includes("later"));
+    assert(page.ids.slice(page.firstCount, page.firstCount + 12).includes("later"));
+    assert.equal(page.ids.length, new Set(page.ids).size);
+  }
+});
+
+test("작품 수가 적은 기획전·부스트와 관련 링크, 찜·팔로잉에도 첫 화면 편성이 적용된다", () => {
+  const a = work("a", "maker", 1), later = work("later", "maker", 3), b = work("b", "other");
+  const feed = homeFeed([
+    shelf("contest", later, a, b), shelf("boost", later, a, b, work("c", "maker", 2)),
+    { ...shelf("liked", later), liked: true }, shelf("following", later, b),
+  ], [], new Set(["later"]));
+  assert.deepEqual(feed.filters[0].ids, ["a", "b", "later"]);
+  assert.equal(feed.filters[0].firstCount, 2);
+  const grouped = feed.filters[1].grouped!;
+  assert.deepEqual(grouped.related.get("c"), ["a"]);
+  assert.deepEqual(feed.ids.slice(feed.firstCount), ["c", "later"]);
+  for (const page of [...feed.filters, grouped]) {
+    assert.deepEqual(page.ids.slice(page.firstCount), ["later"]);
+  }
+});
+
+test("편성 단독 후보도 합치고 차단 등으로 조회되지 않은 작품은 만들지 않는다", () => {
+  const a = work("a", "one");
+  assert.deepEqual(homeFeed([], [a], new Set(["absent"])).ids, ["a"]);
+  const ranked = { ...shelf("male_today", work("later", "two"), a), ranked: true };
+  const feed = homeFeed([ranked], [], new Set(["later"]));
+  assert.deepEqual(feed.filters[0].ids, ["later", "a"]);
+  assert.deepEqual(feed.ids, ["a", "later"]);
+  assert.equal(feed.firstCount, 1);
+});
