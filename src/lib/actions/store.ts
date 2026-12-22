@@ -32,14 +32,15 @@ import { AUTO_RECHARGE_THRESHOLDS } from "@/components/store/auto-recharge-optio
 
 /*
  * 상점 결제 액션. 금액·상품명은 항상 서버의 상품 정의(createOrder)로 정한다.
- * 방 단건 충전은 선택 당시의 조건까지 대조한다. 일반 상점은 기존대로 상품 ID만 보낸다.
+ * 웹 단건은 상점과 대화방 중 정확히 한 쪽의 확인 정보를 요구한다. 이용권은 상품 ID만 보낸다.
  */
 
 const productSchema = z.object({
   kind: z.enum(["charge", "pass"]),
   productId: z.string().min(1).max(64),
   room: checkoutSchema.optional(),
-});
+  store: z.object({ revision: z.string().length(43), agreed: z.literal(true) }).optional(),
+}).refine(({ kind, room, store }) => kind === "charge" ? Boolean(room) !== Boolean(store) : !room && !store);
 type ProductRequest = z.infer<typeof productSchema>;
 
 function productExists(kind: OrderKind, productId: string) {
@@ -59,14 +60,16 @@ export async function purchaseMock(input: ProductRequest): Promise<
   ActionResult<{ orderName: string; kind: OrderKind; balance: number }>
 > {
   const parsed = productSchema.safeParse(input);
-  if (!parsed.success || !productExists(parsed.data.kind, parsed.data.productId)) return fail("존재하지 않는 상품입니다");
+  if (!parsed.success || !productExists(parsed.data.kind, parsed.data.productId)) return fail("상품과 결제 조건을 다시 확인해 주세요.");
   if (paymentProvider() !== "mock") return fail("모의 결제를 쓸 수 없는 환경이에요");
   const auth = await buyer();
   if (!auth.current) return fail(auth.error);
 
   try {
     const { room, kind, productId } = parsed.data;
-    const order = await payMock(auth.current, kind, productId, { room: room && await validateRoomOrder(auth.current, room, kind, productId) });
+    const order = await payMock(auth.current, kind, productId, {
+      room: room && await validateRoomOrder(auth.current, room, kind, productId), storeRevision: parsed.data.store?.revision,
+    });
     if (order.status !== "paid") return fail("결제를 완료하지 못했어요");
     const balance = await getBalance(auth.current.id);
     refresh();
@@ -89,7 +92,7 @@ export type TossCheckout = {
 /** 토스페이먼츠: 주문을 먼저 저장하고 결제창에 넘길 값을 돌려준다. 승인은 successUrl에서 서버가 한다. */
 export async function startTossCheckout(input: ProductRequest): Promise<ActionResult<TossCheckout>> {
   const parsed = productSchema.safeParse(input);
-  if (!parsed.success || !productExists(parsed.data.kind, parsed.data.productId)) return fail("존재하지 않는 상품입니다");
+  if (!parsed.success || !productExists(parsed.data.kind, parsed.data.productId)) return fail("상품과 결제 조건을 다시 확인해 주세요.");
   const auth = await buyer();
   if (!auth.current) return fail(auth.error);
 
@@ -97,7 +100,7 @@ export async function startTossCheckout(input: ProductRequest): Promise<ActionRe
   if (!config || paymentProviderFor(auth.current) !== "toss") return fail("지금은 토스 결제를 이용할 수 없어요");
   try {
     if (parsed.data.room) return fail("토스 테스트 결제는 상점에서 이용해 주세요.");
-    const order = await createOrder(auth.current, parsed.data.kind, parsed.data.productId, "toss");
+    const order = await createOrder(auth.current, parsed.data.kind, parsed.data.productId, "toss", false, undefined, parsed.data.store?.revision);
     return ok({
       orderId: order.id,
       amount: order.amount,
@@ -140,7 +143,7 @@ async function firstPayReturnUrl(path = "/api/payments/firstpay/return") {
  */
 export async function startFirstPayCheckout(input: ProductRequest): Promise<ActionResult<FirstPayCheckout>> {
   const parsed = productSchema.safeParse(input);
-  if (!parsed.success || !productExists(parsed.data.kind, parsed.data.productId)) return fail("존재하지 않는 상품입니다");
+  if (!parsed.success || !productExists(parsed.data.kind, parsed.data.productId)) return fail("상품과 결제 조건을 다시 확인해 주세요.");
   const auth = await buyer();
   if (!auth.current) return fail(auth.error);
   if (paymentProviderFor(auth.current) !== "firstpay") return fail("지금은 카드 결제를 이용할 수 없어요");
@@ -149,7 +152,7 @@ export async function startFirstPayCheckout(input: ProductRequest): Promise<Acti
   try {
     const { room, kind, productId } = parsed.data;
     const order = await createOrder(auth.current, kind, productId, "firstpay", false,
-      room && await validateRoomOrder(auth.current, room, kind, productId));
+      room && await validateRoomOrder(auth.current, room, kind, productId), parsed.data.store?.revision);
     orderId = order.id;
     const urls = await requestFirstPayWindow({
       orderId: order.id,

@@ -6,6 +6,13 @@ import { analyticsScope } from "@/lib/analytics/audience";
 import { AD_WORK } from "@/lib/guest/scenes";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 
+// 광고 전환과 독자 전환 모두 방문 별칭 s를 쓴다. 인증 복귀는 원래 광고 방문보다 뒤로 둔다.
+export const authLanding = sql`s.landing_path in ('/login','/signup')`;
+// 다른 브라우저에서 내부 계정으로 이관하면 원래 익명 방문의 회원 ID가 비어 있을 수 있다.
+export const externalTrialVisit = sql`not exists (
+  select 1 from ad_guest_trials t join internal_users i on i.id = t.user_id where t.session_id = s.id
+)`;
+
 /** analytics_sessions의 별칭은 s. 다른 캠페인이 같은 소재 코드를 붙여도 섞지 않는다. */
 export function registeredCreative() {
   return sql.join(creativeKeys.map(key => {
@@ -27,7 +34,7 @@ export function adAttribution(since: Date) {
     ${analyticsScope({ readers: true })}, visits as (
       select s.id, s.visitor_id, s.user_id, s.started_at, s.landing_path,
         s.utm_source as source, s.utm_campaign as campaign,
-        s.landing_path in ('/login','/signup') as auth_entry,
+        ${authLanding} as auth_entry,
         case when ${hasCreative} then s.utm_content else '' end as creative,
         (s.utm_source = 'tiktok' and s.utm_campaign = 'xmas26_carousel'
           and s.utm_content in (${TIKTOK_ONLY}, ${TIKTOK_ONLY_SWITCH})) as tiktok_only,
@@ -43,7 +50,7 @@ export function adAttribution(since: Date) {
       where s.started_at >= ${since.toISOString()}::timestamptz and s.started_at <= now()
         and s.utm_medium = 'paid_social' and s.utm_source <> '' and s.utm_campaign <> ''
         and s.consent and s.visitor_id is not null
-        and not exists (select 1 from ad_guest_trials t join internal_users i on i.id = t.user_id where t.session_id = s.id)
+        and ${externalTrialVisit}
     ), linked as (
       select id, user_id from visits where user_id is not null
       union

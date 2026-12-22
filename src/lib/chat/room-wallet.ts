@@ -87,7 +87,8 @@ export async function roomOffer(current: CurrentUser, room: WalletRoom, now = ne
     expectedStepUp(current.id, provider),
     db.select({ day: checkIns.day }).from(checkIns).where(and(eq(checkIns.userId, current.id), eq(checkIns.day, kstDay(now)))),
   ]);
-  const eligible = provider !== "none" && !needsVerify && !gift ? await publicChargeGift(now, current.id) : null;
+  // 인증 전에는 공개 행사 설명만 내려주고, 등록 권한은 인증 후 다시 확인한다.
+  const campaign = provider !== "none" && !gift ? await publicChargeGift(now, current.id) : null;
   const test = reviewStore || provider === "mock" || (provider === "firstpay" && firstPayTestMode());
   const products = provider === "none" ? [] : CHARGE_PRODUCTS;
   const day = kstDay(now);
@@ -97,7 +98,8 @@ export async function roomOffer(current: CurrentUser, room: WalletRoom, now = ne
     giftCode: gift?.code ?? null,
     info: {
       provider, products, day, test, rate, revision, reviewStore,
-      gift: terms(gift), eligible: terms(eligible), checked: !!check, needsVerify, verificationRequired,
+      gift: terms(gift), eligible: needsVerify ? null : terms(campaign), verifyGift: needsVerify ? terms(campaign) : null,
+      checked: !!check, needsVerify, verificationRequired,
     },
   };
 }

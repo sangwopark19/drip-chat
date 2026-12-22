@@ -179,6 +179,8 @@ export function ChatView(props: ChatViewProps) {
   const [paidError, setPaidError] = useState("");
   const [insufficient, setInsufficient] = useState("");
   const [showOffer, setShowOffer] = useState(false);
+  // 직접 열 때만 접힌 제안을 초기화한다. 닫을 때 다시 마운트하면 '나중에'가 무효화된다.
+  const [offerVersion, setOfferVersion] = useState(0);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [viewer, setViewer] = useState<{ messageId: string; attachment: MessageAttachment } | null>(null);
   const [imageLoading, setImageLoading] = useState<string[]>([]);
@@ -1604,7 +1606,7 @@ export function ChatView(props: ChatViewProps) {
               {!readOnly && !props.own && <SceneInvite characterId={character.id} userId={props.viewerId} />}
               {!readOnly && !busy && cost && selectedModel && (low || insufficient || showOffer) && (
                 <RoomCharge
-                  key={`${modelId}/${showOffer}`}
+                  key={`${modelId}/${offerVersion}`}
                   roomId={room.id}
                   own={props.own}
                   bonusOnly={character.nonCommercial}
@@ -1616,7 +1618,11 @@ export function ChatView(props: ChatViewProps) {
                   onModel={onModelChange}
                   onLeave={saveReading}
                   onRefresh={reloadWallet}
-                  onDismiss={() => { setInsufficient(""); setShowOffer(false); }}
+                  onDismiss={(reason) => {
+                    setInsufficient("");
+                    // 잔액이 충분하면 수동으로 연 제안이 접힌 상태와 선택형 피드백을 유지한다.
+                    setShowOffer(reason === "later" && !low);
+                  }}
                   notice={props.paymentNotice}
                 />
               )}
@@ -1679,6 +1685,7 @@ export function ChatView(props: ChatViewProps) {
           cost={cost}
           remaining={cost && selectedModel ? replyCountLabel(wallet.spendable, cost.total, selectedModel.cost, wallet.freeUsed) : ""}
           onCharge={!busy && !props.own && !character.nonCommercial && cost?.total ? () => {
+            setOfferVersion(n => n + 1);
             setShowOffer(true);
             jumpToLatest();
           } : undefined}
