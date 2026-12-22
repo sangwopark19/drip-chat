@@ -8,6 +8,7 @@ import { CardLikeToggle } from "@/components/discover/card-like-toggle";
 import { TabScroller } from "@/components/layout/tab-scroller";
 import { compactNumber } from "@/lib/format";
 import type { HomeFeed, HomePoster } from "./first-shelves";
+import { HOME_PAGE_SIZE } from "@/lib/discover";
 
 function Work({ work, rank, label, liked, priority, related }: {
   work: HomePoster;
@@ -65,8 +66,6 @@ function Work({ work, rank, label, liked, priority, related }: {
   );
 }
 
-const PAGE = 12;
-
 /** 서버가 승인한 목록의 키만 고른다. 상세에서 돌아올 때도 보던 탭과 더보기 범위를 유지한다. */
 export function HomeCatalog({ feed, controls }: { feed: HomeFeed; controls: React.ReactNode }) {
   const query = useSearchParams();
@@ -74,11 +73,12 @@ export function HomeCatalog({ feed, controls }: { feed: HomeFeed; controls: Reac
   const selected = filters.find(f => f.id === query.get("shelf")) ?? (feed.ids.length ? undefined : filters[0]);
   const allCovers = query.get("covers") === "all";
   const grouped = allCovers ? undefined : selected?.grouped;
-  const ids = grouped?.ids ?? selected?.ids ?? feed.ids;
-  const firstPage = selected ? PAGE : Math.min(PAGE, feed.firstCount);
+  const collection = grouped ?? selected ?? feed;
+  const { ids } = collection;
+  const firstPage = collection.firstCount;
   const page = Number(query.get("more"));
   const pages = Number.isSafeInteger(page) && page > 0 ? Math.min(page, ids.length) : 0;
-  const limit = firstPage + pages * PAGE;
+  const limit = firstPage + pages * HOME_PAGE_SIZE;
 
   function choose(id?: string, more = 0, showAll = false) {
     const url = new URL(window.location.href);
@@ -92,6 +92,7 @@ export function HomeCatalog({ feed, controls }: { feed: HomeFeed; controls: Reac
   }
   const choices = feed.ids.length ? [{ id: "", title: "전체" }, ...filters] : filters;
   const active = selected?.id ?? "";
+  const trio = (grouped || selected?.kind === "contest" || selected?.kind === "boost") && Math.min(limit, ids.length) === 3;
   return (
     <>
       <div className="my-2 flex min-w-0 items-center gap-2 lg:my-3">
@@ -119,7 +120,7 @@ export function HomeCatalog({ feed, controls }: { feed: HomeFeed; controls: Reac
         </div>
       )}
       <p className="sr-only" aria-live="polite">{selected?.title ?? "전체"} 작품 {Math.min(limit, ids.length)}편 표시</p>
-      <section aria-label={selected?.title ?? "전체 작품"} className={`grid grid-cols-2 gap-x-2.5 gap-y-6 sm:grid-cols-3 sm:gap-x-4 lg:gap-y-7 ${grouped && ids.length === 3 ? "" : "lg:grid-cols-4"}`}>
+      <section aria-label={selected?.title ?? "전체 작품"} className={`grid grid-cols-2 gap-x-2.5 gap-y-6 sm:grid-cols-3 sm:gap-x-4 lg:gap-y-7 ${trio ? "" : "lg:grid-cols-4"}`}>
         {ids.slice(0, limit).map((id, i) => (
           <Work key={id} work={works.get(id)!} rank={selected?.ranked ? i + 1 : undefined} liked={selected?.liked}
             related={grouped?.related.get(id)?.map(other => works.get(other)!)}
@@ -130,7 +131,7 @@ export function HomeCatalog({ feed, controls }: { feed: HomeFeed; controls: Reac
         {limit < ids.length ? (
           <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border px-5 text-sm font-semibold hover:bg-muted"
             onClick={() => choose(selected?.id, pages + 1, allCovers)}>
-            작품 더보기 <ChevronDown aria-hidden className="size-4" />
+            {limit ? "작품 더보기" : "작품 보기"} <ChevronDown aria-hidden className="size-4" />
           </button>
         ) : selected?.href ? (
           <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold hover:text-primary" href={selected.href}>
