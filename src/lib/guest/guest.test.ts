@@ -114,6 +114,37 @@ test("만료된 대화는 횟수에서 빠지고 같은 작품을 다시 시작�
   assert.equal((await store.createGuest(token, a.id, scene.id)).id, again.id);
 });
 
+test("이전 코드로 되돌려도 광고 체험을 새로 시작하고, 다시 올리면 횟수를 합쳐 센다", async () => {
+  // 이전 코드는 쿠키 해시와 같은 owner_hash 한 행만 찾고, 광고 도입이 아닌 장면은 읽지 못한다.
+  const previous = () => db.select().from(guestChats).where(eq(guestChats.ownerHash, store.digest(token)));
+  const other = await publish("가");
+  await talk(other.id, 1);
+  const { id } = await store.createGuest(token, AD_WORK, AD_START);
+  const hold = await store.reserveTurn(token, { id, work: AD_WORK, scene: AD_START }, 0);
+  await store.finishTurn(id, hold.pending!, answer(0));
+  assert.deepEqual(await previous(), []);
+
+  // 이전 코드가 작품을 적지 않고 만든 광고 체험
+  const [old] = await db.insert(guestChats).values({ ownerHash: store.digest(token), scene: "wish", turns: [answer(0), answer(1)], expiresAt: new Date(Date.now() + 60_000) }).returning();
+  assert.deepEqual((await previous()).map(r => r.id), [old.id]);
+  const { view, left } = await store.guestState(token, AD_WORK);
+  assert.deepEqual([view?.id, view?.scene, left], [old.id, "wish", 1]);
+  assert.equal((await store.moveOtherTrials("reader", { token })).length, 3);
+});
+
+test("같은 작품의 대화를 다른 탭에서 먼저 시작했으면 빈 체험에 새 대화를 만들지 않는다", async () => {
+  const ad = await store.createGuest(token, AD_WORK, "wish");
+  const start = await store.createGuest(token, AD_WORK, AD_START);
+  assert.notEqual(ad.id, start.id);
+  const hold = await store.reserveTurn(token, { id: start.id, work: AD_WORK, scene: AD_START }, 0);
+  await store.finishTurn(start.id, hold.pending!, answer(0));
+  assert.equal((await store.reserveTurn(token, { id: ad.id, work: AD_WORK, scene: "wish" }, 0)).error, "changed");
+  // 일반 장면을 광고 체험의 번호로 보내 이전 코드가 읽는 행에 섞을 수도 없다.
+  await db.update(guestChats).set({ turns: [] });
+  assert.equal((await store.reserveTurn(token, { id: ad.id, work: AD_WORK, scene: AD_START }, 0)).error, "changed");
+  assert.equal((await store.guestState(token, AD_WORK)).view, null);
+});
+
 test("가입하면 시작한 장면의 방으로 옮기고, 다른 작품의 대화도 함께 저장한다", async () => {
   const image = { id: "i1", url: "/files/secret.webp", emotion: "비밀", hidden: true, code: "secret" };
   const a = await publish("가", { images: [image], scenarios: [scene, { ...scene, id: "scene-b", firstMessage: "img:secret" }] });

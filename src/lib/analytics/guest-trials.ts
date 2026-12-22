@@ -13,7 +13,7 @@ export async function measureGuestReply(view: GuestView, visit: z.infer<typeof v
   if (view.left === 0) {
     // 광고 작품에서 시작해 다른 작품에서 마지막 답변을 받아도 같은 브라우저의 체험을 마친 것으로 센다.
     await db.update(adGuestTrials).set({ completedAt: sql`now()` }).where(and(isNull(adGuestTrials.completedAt),
-      sql`${adGuestTrials.guestId} in (select g.id from ${guestChats} g join ${guestChats} own on own.owner_hash = g.owner_hash where own.id = ${view.id})`));
+      sql`${adGuestTrials.guestId} in (select g.id from ${guestChats} g join ${guestChats} own on split_part(own.owner_hash, ':', 1) = split_part(g.owner_hash, ':', 1) where own.id = ${view.id})`));
   }
   if (view.work !== AD_WORK || view.turns.length !== 1) return;
   const [s] = await db.select({

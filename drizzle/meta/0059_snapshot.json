@@ -1,5 +1,5 @@
 {
-  "id": "496e658f-a4a6-4869-8568-5d479db9ff9b",
+  "id": "aa8d5e55-a8a6-469a-bd1b-10f21a2fcd06",
   "prevId": "56476bc2-1008-4f71-b859-224f4b9ecc5a",
   "version": "7",
   "dialect": "postgresql",
@@ -5066,23 +5066,17 @@
         }
       },
       "indexes": {
-        "guest_chats_owner_work_idx": {
-          "name": "guest_chats_owner_work_idx",
+        "guest_chats_browser_idx": {
+          "name": "guest_chats_browser_idx",
           "columns": [
             {
-              "expression": "owner_hash",
-              "isExpression": false,
+              "expression": "split_part(\"owner_hash\", ':', 1)",
               "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "character_id",
-              "isExpression": false,
-              "asc": true,
+              "isExpression": true,
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -5105,7 +5099,15 @@
       },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "guest_chats_owner_hash_unique": {
+          "name": "guest_chats_owner_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "owner_hash"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": true

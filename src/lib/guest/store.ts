@@ -17,9 +17,18 @@ export const GUEST_COOKIE = "areun-guest";
 export const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 type Trial = typeof guestChats.$inferSelect;
 
-/** 아직 가입한 계정으로 옮기지 않은 유효한 체험. 한 브라우저가 작품마다 하나씩 갖는다. */
+/**
+ * 체험 하나의 키. 광고 도입은 쿠키 해시를 그대로 쓰고, 작품의 시작 장면으로 연 체험은 뒤에 작품 ID를 붙인다.
+ * 쿠키 해시만으로 광고 체험을 찾는 이전 코드로 되돌려도 다른 체험이 섞이지 않는다.
+ */
+const trialKey = (token: string, workId: string, scene: string) => digest(token) + (isScene(scene) ? "" : ":" + workId);
+const browserOf = (key: string) => key.split(":")[0];
+
+/** 아직 가입한 계정으로 옮기지 않은 유효한 체험 */
 const live = (owner: SQL | undefined) => and(owner, gt(guestChats.expiresAt, new Date()), isNull(guestChats.roomId));
-const ownedBy = (token: string) => eq(guestChats.ownerHash, digest(token));
+/** 한 브라우저의 모든 체험. 식은 guest_chats_browser_idx와 같아야 한다. */
+const inBrowser = (hash: string | SQL) => sql`split_part(${guestChats.ownerHash}, ':', 1) = ${hash}`;
+const ownedBy = (token: string) => inBrowser(digest(token));
 
 function left(rows: Pick<Trial, "turns">[]) {
   return Math.max(0, GUEST_LIMIT - rows.reduce((used, row) => used + row.turns.length, 0));
@@ -32,10 +41,12 @@ function toView(row: Trial, rows: Pick<Trial, "turns">[]): GuestView {
   };
 }
 
-/** 이 브라우저에 남은 무료 답변과 이 작품에서 하던 체험 */
+/** 이 브라우저에 남은 무료 답변과 이 작품에서 하던 체험. 답변을 받기 전의 빈 체험은 돌려주지 않는다. */
 export async function guestState(token: string | undefined, workId: string): Promise<{ view: GuestView | null; left: number }> {
   const rows = token ? await db.select().from(guestChats).where(live(ownedBy(token))) : [];
-  const row = rows.find(r => r.characterId === workId);
+  // 되돌렸다가 다시 올리면 한 작품에 광고 체험과 일반 체험이 함께 있을 수 있다. 더 많이 나눈 대화를 잇는다.
+  const [row] = rows.filter(r => r.characterId === workId && r.turns.length)
+    .sort((a, b) => b.turns.length - a.turns.length || a.id.localeCompare(b.id));
   return { view: row ? toView(row, rows) : null, left: left(rows) };
 }
 
@@ -60,15 +71,17 @@ export function recoveryCode(id: string, secret: string) {
 }
 
 export async function createGuest(token: string, workId: string, scene: string): Promise<GuestView> {
-  await db.transaction(async tx => {
+  const ownerHash = trialKey(token, workId, scene);
+  return db.transaction(async tx => {
     // 만료됐거나 이미 계정으로 옮긴 체험이 정리되기 전이면 자리를 비운다.
-    await tx.delete(guestChats).where(and(ownedBy(token), eq(guestChats.characterId, workId),
+    await tx.delete(guestChats).where(and(eq(guestChats.ownerHash, ownerHash),
       or(lte(guestChats.expiresAt, new Date()), isNotNull(guestChats.roomId))));
     await tx.insert(guestChats).values({
-      ownerHash: digest(token), characterId: workId, scene, expiresAt: new Date(Date.now() + GUEST_TTL * 1000),
+      ownerHash, characterId: workId, scene, expiresAt: new Date(Date.now() + GUEST_TTL * 1000),
     }).onConflictDoNothing();
+    const rows = await tx.select().from(guestChats).where(live(ownedBy(token)));
+    return toView(rows.find(r => r.ownerHash === ownerHash)!, rows);
   });
-  return (await guestState(token, workId)).view!;
 }
 
 function generating(row: Trial) {
@@ -84,7 +97,10 @@ export async function reserveTurn(token: string, { id, work, scene }: Pick<Guest
     if (!row) return { error: "expired" } as const;
     if (!left(rows)) return { error: "limit" } as const;
     if (rows.some(generating)) return { error: "busy" } as const;
-    if (row.turns.length !== expected || (expected && scene !== row.scene)) return { error: "changed" } as const;
+    // 다른 탭에서 같은 작품의 대화를 먼저 시작했으면 빈 체험에 새 대화를 만들지 않는다.
+    const started = !expected && rows.some(r => r.characterId === work && r.turns.length);
+    if (started || row.turns.length !== expected || (expected && scene !== row.scene) || row.ownerHash !== trialKey(token, work, scene))
+      return { error: "changed" } as const;
     const pending = randomUUID();
     await tx.update(guestChats).set({ pending: null, pendingUntil: null }).where(live(ownedBy(token)));
     await tx.update(guestChats).set({ scene, pending, pendingUntil: new Date(Date.now() + 90_000) }).where(eq(guestChats.id, id));
@@ -103,7 +119,7 @@ export async function finishTurn(id: string, pending: string, turn?: Trial["turn
         case when ${guestChats.scene} in ('wish', 'box') then ${AD_START} else ${guestChats.scene} end)))` : undefined,
   )).returning();
   if (!row) return null;
-  const rows = await db.select({ turns: guestChats.turns }).from(guestChats).where(live(eq(guestChats.ownerHash, row.ownerHash)));
+  const rows = await db.select({ turns: guestChats.turns }).from(guestChats).where(live(inBrowser(browserOf(row.ownerHash))));
   return toView(row, rows);
 }
 
@@ -139,7 +155,7 @@ export async function enterTrialRoom(uid: string, admission: Admission): Promise
           .where(and(eq(chatRooms.id, guest.roomId), eq(chatRooms.userId, uid)));
         return room ?? { error: "expired" };
       }
-      if ((!admission.token || guest.ownerHash !== digest(admission.token)) && !admission.verifiedCode) return { error: "code" };
+      if ((!admission.token || browserOf(guest.ownerHash) !== digest(admission.token)) && !admission.verifiedCode) return { error: "code" };
       if (generating(guest)) return { error: "busy" };
     } else {
       const [room] = await tx.select({ roomId: chatRooms.id }).from(chatRooms)
@@ -189,7 +205,7 @@ export async function enterTrialRoom(uid: string, admission: Admission): Promise
  */
 export async function moveOtherTrials(uid: string, owner: { token: string } | { id: string }) {
   const hash = "token" in owner ? ownedBy(owner.token)
-    : sql`${guestChats.ownerHash} = (select g.owner_hash from guest_chats g where g.id = ${owner.id})`;
+    : inBrowser(sql`(select split_part(g.owner_hash, ':', 1) from guest_chats g where g.id = ${owner.id})`);
   const rows = await db.select({ id: guestChats.id }).from(guestChats)
     .where(live(and(hash, sql`jsonb_array_length(${guestChats.turns}) > 0`)));
   const moved: { id: string; roomId: string }[] = [];
