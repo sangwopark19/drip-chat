@@ -52,8 +52,12 @@ export function usePayMethod(open: boolean, kind: "charge" | "pass", price: numb
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5_000)]);
-    fetch("/api/payments/methods", { signal, cache: "no-store" })
+    // AbortSignal.any는 iOS 17.4 전 Safari에 없다. 여기서 오류가 나면 카드 결제까지 막히므로 타이머로 끊는다.
+    const timer = setTimeout(() => {
+      setFailed(true);
+      controller.abort();
+    }, 5_000);
+    fetch("/api/payments/methods", { signal: controller.signal, cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) throw new Error("methods");
         const next = await res.json() as PayMenu;
@@ -63,8 +67,12 @@ export function usePayMethod(open: boolean, kind: "charge" | "pass", price: numb
       })
       .catch(() => {
         if (!controller.signal.aborted) setFailed(true);
-      });
-    return () => controller.abort();
+      })
+      .finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [open]);
 
   const choices = menu ? payChoices(menu, kind, price) : [];
