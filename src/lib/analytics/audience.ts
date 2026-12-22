@@ -41,13 +41,19 @@ export function analyticsScope({ readers = false }: { readers?: boolean } = {}) 
       select s.* from analytics_sessions s
       where not exists (select 1 from internal_users i where i.id = s.user_id)
         and not exists (select 1 from internal_visitors i where i.visitor_id = s.visitor_id)
-        -- 해외 Linux Chrome 수집기 패턴. 클릭·이벤트·로그인이 생기면 다시 집계한다.
+        -- 해외 Linux Chrome 수집기 패턴. 로그인·클릭이나 첫 조작 외의 이벤트가 생기면 다시 집계한다.
         and not (
           s.device = 'desktop' and s.os = 'Linux' and s.browser = 'Chrome'
-          and s.country not in ('', 'KR') and s.user_id is null and s.events = 0
+          and s.country not in ('', 'KR') and s.user_id is null
           and (s.landing_path = '/tags' or s.landing_path like '/tags/%'
             or (s.language = 'en-US' and s.timezone in ('America/New_York', 'America/Los_Angeles')
               and coalesce(s.screen_width, 0) = 1920 and coalesce(s.screen_height, 0) = 1080))
+          -- 수집기도 화면을 굴려 첫 조작(reader_interaction)을 남긴다. s.events는 재전송된 묶음을 겹쳐 세므로 남은 기록의 종류로 가른다.
+          and (s.events = 0 or (
+            exists (select 1 from analytics_events e where e.session_id = s.id and e.name = 'reader_interaction')
+            and not exists (select 1 from analytics_events e where e.session_id = s.id
+              and e.type <> 'pageview' and e.name <> 'reader_interaction')
+          ))
         )
     ),
     report_events as (

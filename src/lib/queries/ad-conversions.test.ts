@@ -199,3 +199,15 @@ test("같은 전환 화면에서 선물상자 A·B의 시작과 가입을 분리
   assert.equal(rows.reduce((n, r) => n + r.signups, 0), 2);
   assert.equal(JSON.stringify(rows).includes("private"), false);
 });
+
+test("광고 주소로 들어온 수집기도 첫 화면 조작만 남겼으면 방문에서 뺀다", async () => {
+  const linux = { os: "Linux", browser: "Chrome", country: "US", landingPath: "/tags/example", utmCampaign: "scope" };
+  await visit("ad-crawler", 90, { ...linux, events: 1 });
+  await visit("ad-reader", 90, { ...linux, events: 2 });
+  await db.insert(analyticsEvents).values([
+    ...["ad-crawler", "ad-reader"].map(id => ({ id: "touch-" + id, sessionId: id, type: "event", path: "/tags/example", name: "reader_interaction" })),
+    { id: "ad-reader-click", sessionId: "ad-reader", type: "click", path: "/tags/example" },
+  ]);
+  const rows = (await adConversions(at(0))).filter(r => r.campaign === "scope");
+  assert.deepEqual(rows.map(r => [r.sessions, r.browsers]), [[1, 1]]);
+});
