@@ -111,12 +111,9 @@ export function adultUtilityModelId() {
   return process.env.VENICE_ADULT_UTILITY_MODEL ?? "venice-uncensored-1-2";
 }
 
-/**
- * 성인 장면 태그 프롬프트(태그 프롬프트 이미지 모델용)를 쓰는 무검열 모델.
- * 실측(2026-10): venice-uncensored-1-2는 태그를 끝없이 반복하거나 행위 태그를 빠뜨렸고, gemma-4-uncensored는 6번 모두 장면대로 썼다.
- */
+/** 성인 장면의 태그 프롬프트 전용 모델. 문장으로 쓰는 장면과 일반 보조 작업에는 쓰지 않는다. */
 export function adultTagModelId() {
-  return process.env.VENICE_ADULT_TAG_MODEL ?? "gemma-4-uncensored";
+  return process.env.VENICE_ADULT_TAG_MODEL ?? "deepseek-v4-1-flash-uncensored";
 }
 
 export function embeddingModelId() {
