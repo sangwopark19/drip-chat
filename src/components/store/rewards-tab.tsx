@@ -11,10 +11,11 @@ import { EVENT_BONUS_DAYS, POINT_NAME, REFERRAL_BONUS_DAYS, REFERRAL_REWARD } fr
 import { compactNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { hasBetaCreatorGrant } from "@/lib/beta-creator-crowns";
-import { pendingChargeGift } from "@/lib/coupon-gifts";
+import { christmasGift, GIFT_CODE, pendingChargeGift } from "@/lib/coupon-gifts";
 import { getCheckinStatus, getReferralInfo, getSpinStatus } from "@/lib/queries/wallet";
 import { CheckinCard } from "./checkin-card";
 import { ChargeGiftNotice } from "./charge-gift";
+import { ChristmasGiftCard } from "./christmas-gift-card";
 import { CouponForm } from "./coupon-form";
 import type { CouponVerification } from "./coupon-link";
 import { ReferralCard } from "./referral-card";
@@ -23,7 +24,7 @@ import { Roulette } from "./roulette";
 import { storeHref } from "./store-href";
 import { StoreSection } from "./section";
 
-/** 본인의 등록 내역만 확인한다. 미등록 코드의 유효 여부는 등록 시 서버에서 판정한다. */
+/** 본인이 받은 내역만 확인한다. 미등록 코드의 유효 여부는 등록 시 서버에서 판정한다. */
 async function registration(userId: string, code: string) {
   const [row] = await db.select({ usedAt: couponRedemptions.usedAt }).from(couponRedemptions)
     .where(and(eq(couponRedemptions.userId, userId), eq(couponRedemptions.code, code)));
@@ -37,7 +38,7 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
   coupon?: string;
   verification?: CouponVerification;
 }) {
-  const [checkin, spin, referral, cookieStore, betaGranted, gift, registered] = await Promise.all([
+  const [checkin, spin, referral, cookieStore, betaGranted, gift, registered, christmas] = await Promise.all([
     getCheckinStatus(userId),
     getSpinStatus(userId),
     getReferralInfo(userId),
@@ -45,14 +46,20 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
     hasBetaCreatorGrant(userId),
     pendingChargeGift(userId),
     coupon ? registration(userId, coupon) : null,
+    christmasGift(userId, !!verifyEmail),
   ]);
   const invited = cookieStore.get(REFERRAL_COOKIE)?.value?.toUpperCase() ?? "";
   const pendingCode = REFERRAL_CODE_PATTERN.test(invited) && invited !== referral.code ? invited : "";
 
   // 다른 창에서 먼저 등록한 뒤 돌아와도 입력칸에서 같은 코드를 다시 권하지 않는다.
-  const initialCode = registered ? undefined : coupon;
+  // 크리스마스 쿠폰은 위의 카드가 바로 받으므로 코드를 입력칸에 채우지 않는다.
+  const auto = coupon === GIFT_CODE && !!christmas;
+  const initialCode = registered || auto ? undefined : coupon;
+  // 다른 코드의 링크로 왔으면 그 쿠폰에만 집중하게 한다. 이미 쓴 쿠폰은 그 링크로 왔을 때만 알린다.
+  const card = christmas && !initialCode && (auto || christmas.status !== "used") ? christmas : null;
+  const verifyInCard = card?.status === "verify";
   const instructions = verifyEmail
-    ? "쿠폰을 등록하려면 먼저 이메일을 인증해 주세요."
+    ? verifyInCard ? undefined : "쿠폰을 등록하려면 먼저 이메일을 인증해 주세요."
     : initialCode
       ? "미리 입력된 코드를 확인하고 등록을 눌러 주세요."
       : "이벤트로 받은 쿠폰 코드를 입력해 주세요. 쿠폰은 계정당 한 번만 쓸 수 있어요.";
@@ -63,24 +70,29 @@ export async function RewardsTab({ userId, verifyEmail, coupon, verification, fr
       title={
         <>
           <Ticket className="size-4 text-primary" />
-          쿠폰 등록
+          쿠폰
         </>
       }
       description={registered ? undefined : instructions}
     >
-      {verification && !registered && (
+      {card && (
+        <div className={cn(!verifyInCard && "mb-4")}>
+          <ChristmasGiftCard offer={card} place="store" auto={auto} email={verifyEmail} verification={verification} chargeHref={chargeHref} />
+        </div>
+      )}
+      {verification && !registered && !auto && (
         <p role="status" className="mb-3 text-sm font-medium">
           {verifyEmail ? authErrorMessage({ code: verification }) : "이메일 인증 완료"}
         </p>
       )}
-      {registered && gift?.code !== coupon && (
+      {registered && !auto && gift?.code !== coupon && (
         <p role="status" className="mb-3 text-sm">
-          {registered.usedAt ? "이미 충전에 사용한 쿠폰이에요." : "이미 등록한 쿠폰이에요."}{" "}
+          {registered.usedAt ? "이미 충전에 쓴 쿠폰이에요." : "이미 받은 쿠폰이에요."}{" "}
           <Link href={storeHref("history", { fromRoom })} className="font-medium underline underline-offset-4">이용 내역 보기</Link>
         </p>
       )}
-      {gift && <ChargeGiftNotice chargeHref={chargeHref} gift={gift} />}
-      <CouponForm chargeHref={chargeHref} key={initialCode} initialCode={initialCode} verifyEmail={verifyEmail} />
+      {gift && gift.code !== GIFT_CODE && <ChargeGiftNotice className="mb-4" chargeHref={chargeHref} gift={gift} />}
+      {!verifyInCard && <CouponForm chargeHref={chargeHref} key={initialCode} initialCode={initialCode} verifyEmail={verifyEmail} />}
     </StoreSection>
   );
 

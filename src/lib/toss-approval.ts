@@ -2,7 +2,8 @@ import "server-only";
 import { and, asc, eq, isNotNull, isNull, lt } from "drizzle-orm";
 import { db } from "@/db";
 import { orders, user, type Order } from "@/db/schema";
-import { checkTossChargeLimit, failOrder, fulfillOrder, paymentProviderFor, PaymentError } from "@/lib/payments";
+import { chargeGiftTaken } from "@/lib/coupon-gifts";
+import { checkTossChargeLimit, failOrder, fulfillOrder, GIFT_TAKEN, paymentProviderFor, PaymentError } from "@/lib/payments";
 import { tossSecret, type Buyer } from "@/lib/toss-review";
 
 const PAYMENTS = "https://api.tosspayments.com/v1/payments";
@@ -70,6 +71,10 @@ export async function confirmTossPayment(buyer: Buyer, input: AuthResult) {
     if (order.paymentKey) return { order, confirm: false };
     if (!paymentKey || paymentKey.length > 200 || order.amount !== amount) throw new PaymentError("결제 정보가 주문과 달라요.");
     if (order.kind === "charge") await checkTossChargeLimit(buyer.id, amount, tx);
+    if (await chargeGiftTaken(order, tx)) {
+      await tx.update(orders).set({ status: "failed", failReason: GIFT_TAKEN }).where(and(eq(orders.id, order.id), eq(orders.status, "pending"), isNull(orders.paymentKey)));
+      return null;
+    }
     const [saved] = await tx.update(orders).set({ paymentKey })
       .where(and(eq(orders.id, order.id), eq(orders.status, "pending"), isNull(orders.paymentKey))).returning();
     return saved ? { order: saved, confirm: true } : null;

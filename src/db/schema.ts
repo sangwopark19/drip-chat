@@ -809,7 +809,7 @@ export const chatRooms = pgTable(
      * 새 방은 꺼짐. 테스트 기간에 만든 방은 마이그레이션(0006)에서 켜진 채로 둔다.
      */
     inlineImages: boolean("inline_images").notNull().default(false),
-    /** 로어북 적용 개수 (기본 LOREBOOK_FREE_ENTRIES, 넘으면 추가 차감) */
+    /** 로어북 적용 개수 (기본 LOREBOOK_DEFAULT_LIMIT) */
     lorebookLimit: integer("lorebook_limit").notNull().default(5),
     /** 이 방에서 해금된 비공개 에셋 ID */
     unlockedImages: jsonb("unlocked_images").$type<string[]>().notNull().default([]),
@@ -1021,7 +1021,7 @@ export const userNotes = pgTable(
     characterId: uuid("character_id").references(() => characters.id, { onDelete: "cascade" }),
     title: text("title").notNull(),
     content: text("content").notNull(),
-    /** 4,000자 확장 (메시지마다 추가 차감) */
+    /** 4,000자 확장 (메시지 1회 값에 고정가가 붙는다) */
     extended: boolean("extended").notNull().default(false),
     ...timestamps,
   },
@@ -1299,7 +1299,7 @@ export const coupons = pgTable("coupons", {
   title: text("title").notNull(),
   /**
    * grant: 등록하면 reward만큼 보너스를 바로 준다.
-   * charge_double: 등록만 하고, 기간 안의 첫 충전에 기본 크라운만큼(maxBonus까지) 보너스를 더 준다(lib/coupon-gifts.ts).
+   * charge_double: 받아 두기만 하고, 기간 안에 쓰기로 고른 충전 한 번에 기본 크라운만큼(maxBonus까지) 보너스를 더 준다(lib/coupon-gifts.ts).
    */
   kind: text("kind").notNull().default("grant"),
   /** grant: 주는 보너스. charge_double: 쓰지 않는다(0) */
@@ -1384,6 +1384,11 @@ export const orders = pgTable(
     auto: boolean("auto").notNull().default(false),
     /** 이 주문에 붙여 준 충전 보너스 드립(상품 보너스 + 충전 스텝업). 결제 1건 보너스 합산 상한(25%) 계산에 쓴다 */
     bonusAmount: integer("bonus_amount").notNull().default(0),
+    /**
+     * 이 충전에 쓰기로 고른 2배 혜택(lib/coupon-gifts.ts): 쿠폰 코드 | first-charge(첫 충전 혜택) | none(쓰지 않음, 쿠폰을 아껴 둠).
+     * 비어 있으면 선택을 기록하지 않던 코드가 만든 주문이라, 받아 둔 쿠폰을 그때 방식대로 붙인다. 이용권·앱 주문은 쓰지 않는다.
+     */
+    chargeGift: text("charge_gift"),
     paidAt: timestamp("paid_at", { withTimezone: true, precision: 3 }),
     ...timestamps,
   },

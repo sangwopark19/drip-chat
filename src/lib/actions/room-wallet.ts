@@ -2,15 +2,15 @@
 
 import { checkIn, redeemCoupon } from "@/lib/actions/rewards";
 import { fail, ok } from "@/lib/actions/result";
-import { checkoutRoom, roomBalance, roomOffer, storeRoomQuote } from "@/lib/chat/room-wallet";
+import { checkoutRoom, roomBalance, roomOffer, storeRoomQuote, type RoomOutput } from "@/lib/chat/room-wallet";
 import { getCurrentUser } from "@/lib/session";
 import { GIFT_CODE } from "@/components/events/gift-offer";
 
 const denied = "이 방을 이용할 수 없어요. 로그인과 대화방을 확인해 주세요.";
 
-export async function getStoreRoomQuote(roomId: string, modelId: string) {
+export async function getStoreRoomQuote(roomId: string, modelId: string, output?: RoomOutput) {
   const current = await getCurrentUser();
-  return current ? storeRoomQuote(current, roomId, modelId) : null;
+  return current ? storeRoomQuote(current, roomId, modelId, output) : null;
 }
 
 export async function refreshRoomBalance(roomId: string) {
@@ -31,7 +31,7 @@ export async function getRoomOffer(roomId: string) {
 export async function registerRoomGift(roomId: string) {
   const offer = await getRoomOffer(roomId);
   if (!offer.ok) return offer;
-  if (!offer.data.eligible) return fail("이미 등록했거나 지금은 등록할 수 없는 쿠폰이에요.");
+  if (!offer.data.eligible) return fail("이미 받았거나 지금은 받을 수 없는 쿠폰이에요.");
   return redeemCoupon(GIFT_CODE);
 }
 

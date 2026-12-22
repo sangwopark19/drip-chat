@@ -16,7 +16,7 @@ const EMPTY = { kind: "grant", code: "", title: "", reward: "", maxBonus: "50000
 
 const KINDS = [
   { value: "grant", label: "크라운 지급", hint: "등록하면 정한 만큼 보너스를 바로 줘요." },
-  { value: "charge_double", label: "충전 2배", hint: "등록하고 기간 안에 처음 충전하면 충전한 만큼(최대 선물까지) 보너스를 더 줘요. 그 충전에는 상품 보너스가 붙지 않아요." },
+  { value: "charge_double", label: "충전 2배", hint: "받아 두었다가 회원이 고른 충전 한 번에 충전한 만큼(최대 선물까지) 보너스를 더 줘요. 그 충전에는 상품 보너스가 붙지 않아요." },
 ] as const;
 
 export function CouponCreator() {

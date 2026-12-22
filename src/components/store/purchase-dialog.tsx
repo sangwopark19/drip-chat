@@ -12,7 +12,9 @@ import { trackEvent } from "@/lib/analytics/track";
 import type { CheckoutRequest } from "@/lib/chat/room-wallet";
 import type { PaymentProvider } from "@/lib/payments";
 import { cn } from "@/lib/utils";
+import type { GiftChoice } from "./charge-preview";
 import { won } from "./format";
+import { GiftPicker } from "./gift-picker";
 import { openTossPayment, TOSS_CANCEL_CODES, tossError } from "./toss";
 
 type RoomPurchase = {
@@ -65,6 +67,8 @@ export function PurchaseButton({
   storeTest,
   storeRevision,
   room,
+  gift,
+  notice,
 }: {
   provider: PaymentProvider;
   item: PurchaseItem;
@@ -72,6 +76,10 @@ export function PurchaseButton({
   /** 상점 단건 충전에서만 전달한다. */
   storeTest?: boolean;
   storeRevision?: string;
+  /** 이 상품에 쓸 수 있는 충전 2배 혜택. 있으면 이번 결제에 쓸지 고른 뒤에만 결제할 수 있다. */
+  gift?: GiftChoice | null;
+  /** 상점 단건 충전의 추가 안내(아직 받지 않은 쿠폰 받기) */
+  notice?: ReactNode;
   children: ReactNode;
   className?: string;
   /** 강조색 버튼 (상품 목록에서 한 개만: 최고 혜택·추천 상품) */
@@ -79,8 +87,12 @@ export function PurchaseButton({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  // 쿠폰을 등록하거나 잔액·적용 조건이 달라지면 이전 확인은 효력을 잃는다.
-  const version = JSON.stringify([item, provider, room?.request, storeRevision]);
+  // 혜택이 다른 것으로 바뀌면 이전 선택을 이어 쓰지 않는다. null이면 아직 고르지 않은 상태다.
+  const [choice, setChoice] = useState<{ gift: string; use: boolean } | null>(null);
+  const giftKey = JSON.stringify([gift?.title, gift?.terms]);
+  const useGift = !gift ? false : gift.auto ? true : choice?.gift === giftKey ? choice.use : null;
+  // 쿠폰을 받거나 고른 내용, 잔액·적용 조건이 달라지면 이전 확인은 효력을 잃는다.
+  const version = JSON.stringify([item, provider, room?.request, storeRevision, useGift]);
   const [agreedFor, setAgreed] = useState<string | null | false>(null);
   const agreed = agreedFor === version;
   const [pending, startTransition] = useTransition();
@@ -130,24 +142,31 @@ export function PurchaseButton({
   function onOpenChange(next: boolean) {
     if (pending) return;
     setOpen(next);
-    if (!next) setAgreed(null);
+    if (!next) reset();
+  }
+
+  function reset() {
+    setAgreed(null);
+    setChoice(null);
   }
 
   function onConfirm() {
-    if (submitting.current || !agreed || pending || room?.updating || provider === "none") return;
+    if (submitting.current || !agreed || useGift === null || pending || room?.updating || provider === "none") return;
     submitting.current = true;
-    if (room && !atStore) trackEvent("room_checkout_consent", { amount: item.price, test: room.test });
-    if (atStore) trackEvent("store_checkout_consent", { amount: item.price, test: !!test || mock, fromRoom });
+    const coupon = gift ? (useGift ? "use" : "keep") : "none";
+    if (room && !atStore) trackEvent("room_checkout_consent", { amount: item.price, test: room.test, coupon });
+    if (atStore) trackEvent("store_checkout_consent", { amount: item.price, test: !!test || mock, fromRoom, coupon });
     startTransition(async () => {
       try {
         const input = {
           kind: item.kind, productId: item.productId,
           store: storeCharge ? { revision: storeRevision ?? "", agreed: true as const } : undefined,
           room: room ? { ...room.request, agreed: true as const, attempt: crypto.randomUUID() } : undefined,
+          useGift: gift ? useGift : undefined,
         };
         const failed = (message: string) => {
           toast.error(message);
-          setAgreed(null);
+          reset();
           room?.refresh();
           if (storeCharge) {
             setOpen(false);
@@ -159,7 +178,7 @@ export function PurchaseButton({
           if (!result.ok) return failed(result.error);
           toast.success(`${result.data.orderName} 결제가 완료됐어요`, { description: "모의 결제라 실제로 청구되지 않아요." });
           setOpen(false);
-          setAgreed(null);
+          reset();
           room?.refresh();
           return;
         }
@@ -171,7 +190,7 @@ export function PurchaseButton({
           if (atStore || room) trackEvent(atStore ? "store_order_ready" : "room_order_ready", { test: !!test, fromRoom });
           if (!(await save(checkout.data.slot))) return failed(unsaved);
           setOpen(false);
-          setAgreed(null);
+          reset();
           window.location.assign(prefersMobileCheckout() ? checkout.data.mobileUrl : checkout.data.pcUrl);
           await new Promise((resolve) => setTimeout(resolve, REDIRECT_WAIT_MS));
           return;
@@ -182,7 +201,7 @@ export function PurchaseButton({
         if (!checkout.ok) return failed(checkout.error);
         // 다이얼로그를 닫고 포커스 가두기가 풀린 뒤 결제창을 연다.
         setOpen(false);
-        setAgreed(null);
+        reset();
         await new Promise((resolve) => setTimeout(resolve, 200));
         try {
           await openTossPayment(checkout.data);
@@ -193,7 +212,7 @@ export function PurchaseButton({
           else toast.error(message);
         }
       } catch {
-        setAgreed(null);
+        reset();
         toast.error("결제 상태를 확인하지 못했어요. 다시 시도하기 전에 결제 내역을 확인해 주세요.");
       } finally {
         submitting.current = false;
@@ -248,22 +267,26 @@ export function PurchaseButton({
             )}
           </div>
 
+          {gift && <GiftPicker gift={gift} value={useGift} disabled={pending || room?.updating}
+            onChange={(use) => { setChoice({ gift: giftKey, use }); setAgreed(null); }} />}
+          {notice}
           {room && <fieldset className="min-w-0" disabled={pending}>{room.notice}</fieldset>}
           {(storeCharge || room) && agreedFor === false && (
             <p role="alert" className="text-sm font-medium">계정이나 충전 조건이 바뀌었어요. 내용을 다시 확인하고 동의해 주세요.</p>
           )}
           <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-muted-foreground">
-            <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true ? version : null)} className="mt-0.5" disabled={pending || room?.updating} />
+            <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true ? version : null)} className="mt-0.5" disabled={pending || useGift === null || room?.updating} />
             <span>
               상품 정보와 결제 유의사항(청약철회 기준, 보너스 환불 불가)을 확인했고, 결제에 동의해요.
             </span>
           </label>
 
+          {useGift === null && <p className="text-[13px] font-medium text-primary">쿠폰을 이번에 쓸지 아껴둘지 먼저 골라 주세요.</p>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={pending}>
               취소
             </Button>
-            <Button type="button" onClick={onConfirm} disabled={!agreed || pending || room?.updating} className="bg-brand font-semibold text-white">
+            <Button type="button" onClick={onConfirm} disabled={!agreed || useGift === null || pending || room?.updating} className="bg-brand font-semibold text-white">
               {pending && <Loader2 className="animate-spin" />}
               {won(item.price)} {mock ? "모의 결제하기" : test ? "테스트 결제하기" : "결제하기"}
             </Button>

@@ -1,7 +1,8 @@
+import type { RoomOutput } from "@/lib/chat/room-wallet";
 import { READING_TTL } from "./checkout-reading";
 
 /** 문서 메모리에 한 번에 한 방만 둔다. 주소나 쿠키에는 방·계정·모델과 복원 키를 넣지 않는다. */
-type Source = { userId: string; roomId: string; modelId: string; readingKey: string };
+type Source = { userId: string; roomId: string; modelId: string; readingKey: string; /** 이 기기에서 고른 답변 길이·생각 */ output?: RoomOutput };
 export type StoreVisit = Source & { expires: number };
 
 export function createStoreVisit() {

@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, ExternalLink, Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { GIFT_CODE } from "@/components/store/coupon-link";
 import { useWebApp } from "@/components/web-app/use-web-app";
 import { guestResumeId } from "@/lib/guest/scenes";
 import { trackEvent } from "@/lib/analytics/track";
@@ -95,7 +96,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
     trackEvent(provider === "kakao" ? "auth_kakao_browser_guide" : "auth_browser_guide");
     const url = browserUrl(browserPath, provider, authOrigin);
     // 앱 메뉴도 현재 주소를 연다. 공개 복귀 경로가 있는 경우에만 같은 화면의 안전한 주소로 바꾼다.
-    const transferable = guestResumeId(next) || workId || next === "/" || couponTarget(next) === "AREUNXMAS";
+    const transferable = guestResumeId(next) || workId || next === "/" || couponTarget(next) === GIFT_CODE;
     setMenuPath(transferable && prepareBrowserMenu(url, window.location, window.history) ? browserPath : "");
     if (embedded !== "android") return;
     const intent = chromeIntent(url);

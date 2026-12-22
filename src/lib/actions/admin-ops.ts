@@ -102,6 +102,8 @@ const settingsSchema = z.object({
   checkinAttendanceBonuses: rewardText(200, parseAttendanceBonuses),
   chargeStepUpEnabled: z.boolean(),
   chargeStepUpRates: rewardText(200, parseStepUpRates),
+  firstChargeGiftEnabled: z.boolean(),
+  firstChargeGiftFrom: z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "첫 충전 혜택 시작일은 날짜로 입력하세요")]),
   foundingEnrollUntil: z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "모집 마감일은 날짜로 입력하세요")]),
   foundingCap: z.number().int("정수로 입력하세요").min(0, "0 이상 입력하세요").max(100_000),
   firstPublishGrantFrom: z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "지원금 시작일은 날짜로 입력하세요")]),
@@ -139,6 +141,8 @@ export async function saveAppSettings(input: z.input<typeof settingsSchema>): Pr
   if (attendance.ok) await setSetting("checkinAttendanceBonuses", formatAttendanceBonuses(attendance.value));
   await setSetting("chargeStepUpEnabled", s.chargeStepUpEnabled);
   if (stepUp.ok) await setSetting("chargeStepUpRates", formatStepUpRates(stepUp.value));
+  await setSetting("firstChargeGiftEnabled", s.firstChargeGiftEnabled);
+  await setSetting("firstChargeGiftFrom", s.firstChargeGiftFrom);
   await setSetting("foundingEnrollUntil", s.foundingEnrollUntil);
   await setSetting("foundingCap", s.foundingCap);
   await setSetting("firstPublishGrantFrom", s.firstPublishGrantFrom);

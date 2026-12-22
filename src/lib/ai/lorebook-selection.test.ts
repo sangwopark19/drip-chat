@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { buildTurnContext, selectLorebook, type PromptTurn } from "@/lib/ai/prompt";
-import { lorebookExtraCost } from "@/lib/chat/pricing";
 import { reviewText } from "@/lib/review";
 
 const books = Array.from({ length: 100 }, (_, i) => ({
@@ -12,7 +11,7 @@ const history: PromptTurn[] = [
   { role: "user", content: "방099에 가자" },
 ];
 
-it("새 사용자 입력 우선순위와 기존 목록 순서를 구분하고, 표시한 항목으로 문맥과 요금을 계산한다", () => {
+it("새 사용자 입력 우선순위와 기존 목록 순서를 구분하고, 표시한 항목으로 문맥을 만든다", () => {
   const old = selectLorebook(books, history, 5);
   const prioritized = selectLorebook(books, history, 5, true);
   assert.deepEqual(old.applied, books.slice(0, 5));
@@ -22,8 +21,7 @@ it("새 사용자 입력 우선순위와 기존 목록 순서를 구분하고, �
   const context = buildTurnContext({ keywordBooks: books, history, names: { user: "독자", char: "이야기" }, appliedLore: prioritized.applied });
   assert.ok(context.includes(books[99].content));
   assert.ok(!context.includes(books[4].content));
-  assert.equal(lorebookExtraCost(prioritized.applied.length), 0);
-  assert.equal(lorebookExtraCost(selectLorebook(books, history, 15, true).applied.length), 3);
+  assert.equal(selectLorebook(books, history, 15, true).applied.length, 6);
 });
 
 it("공개 등록 심사가 1만 자 프롬프트와 100번째 로어북의 끝까지 포함한다", () => {

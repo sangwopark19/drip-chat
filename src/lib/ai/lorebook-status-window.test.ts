@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { KeywordBook } from "@/db/schema";
 import { selectLorebook, type PromptTurn } from "@/lib/ai/prompt";
-import { lorebookExtraCost } from "@/lib/chat/pricing";
 
 /*
  * 고정 상태창 태그(<hud 호감도="35" 장소="옥상"/>)가 로어북 키워드 검색에 들어가지 않는지 (selectLorebook).
- * 태그의 항목 이름·값이 매 턴 같은 항목을 맞히면 다른 항목이 밀리고, 5개를 넘는 항목마다 추가 차감이 붙는다. 실행: pnpm test
+ * 태그의 항목 이름·값이 매 턴 같은 항목을 맞히면 다른 항목이 밀린다. 실행: pnpm test
  */
 
 const book = (id: string, keyword: string): KeywordBook => ({ id, title: keyword, keywords: [keyword], content: `${keyword} 설정` });
@@ -29,14 +28,14 @@ describe("로어북 검색에서 상태창 태그 빼기", () => {
     const on = selectLorebook(books, tagged, 5, false, true);
     assert.deepEqual(on.applied, STORY_BOOKS);
     assert.deepEqual(on, selectLorebook(books, plain, 5, false, true));
-    assert.equal(lorebookExtraCost(selectLorebook(books, tagged, 15, false, true).applied.length), 0);
+    assert.equal(selectLorebook(books, tagged, 15, false, true).applied.length, 3);
   });
 
-  it("빼지 않으면 태그가 앞 항목을 채워 이야기 항목이 밀리고 추가 차감이 붙는다 (고치기 전 동작)", () => {
+  it("빼지 않으면 태그가 앞 항목을 채워 이야기 항목이 밀린다 (고치기 전 동작)", () => {
     const off = selectLorebook(books, tagged, 5, false, false);
     assert.deepEqual(off.applied, HUD_BOOKS.slice(0, 5));
-    // 이야기 3개 + 태그 6개 = 9개 적용, 5개를 넘는 4개 × 3
-    assert.equal(lorebookExtraCost(selectLorebook(books, tagged, 15).applied.length), 12);
+    // 이야기 3개 + 태그 6개
+    assert.equal(selectLorebook(books, tagged, 15).applied.length, 9);
   });
 
   it("태그가 없는 대화는 상태창을 켜도 결과가 이전과 같다", () => {

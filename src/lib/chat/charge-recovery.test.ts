@@ -5,10 +5,10 @@ import { and, eq, sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
 import {
-  characters, chatChargeReservations, chatGenerations, chatRooms, creatorEarnings, messages,
+  characters, chatChargeReservations, chatGenerations, chatRooms, creatorEarnings, lotEntries, messages,
   orderRefunds, orders, pointLots, pointTransactions, starTransactions, user,
 } from "@/db/schema";
-import { settleCreatorEarnings } from "@/lib/creator";
+import { creatorStats, settleCreatorEarnings } from "@/lib/creator";
 import { completeFirstPayReturn, createOrder } from "@/lib/payments";
 import { getBalance, grantPoints, kstDay, shiftDay } from "@/lib/points";
 import { finishGeneration, prepareChatSettlement, recoverChatCharges, reserveChatCharge } from "./charge-recovery";
@@ -61,15 +61,17 @@ const ledger = (userId: string) => db.select().from(pointTransactions).where(eq(
 const lots = (userId: string) => db.select().from(pointLots).where(eq(pointLots.userId, userId)).orderBy(pointLots.id);
 const pending = () => db.select().from(chatChargeReservations);
 
-function answer(charge: Charge, mode: "short" | "long" | "cut" | "rollback" = "short") {
-  const long = mode === "long" || mode === "rollback";
+/** 2배(길이 고정가 24)로 보낸 답변. partial은 1,000자를 넘기고 잘린 답변이다 */
+const LONG = 84;
+function answer(charge: Charge, mode: "short" | "long" | "cut" | "partial" | "rollback" = "short") {
+  const long = mode === "long" || mode === "partial" || mode === "rollback";
   const text = long ? "가".repeat(3360) : "응답";
   return finishGeneration(charge, { status: "done", text }, async (tx, prepaid) => {
     const reply = await settleReplyCharge(tx, {
       userId: charge.userId, characterId: charge.characterId, prepaid, text,
-      model: { id: "gemini-3-8-flash", cost: 60, supportsReasoning: true }, multiplier: 2,
-      thinking: "low", usage: { outputTokens: long ? 2016 : 10, reasoningTokens: 0 },
-      truncated: mode === "cut", bonusOnly: false, label: "대화",
+      modelId: "gemini-3-8-flash", fixed: { length: long ? LONG - 60 : 0, thinking: 0 },
+      usage: { outputTokens: long ? 2016 : 10, reasoningTokens: 0 },
+      truncated: mode === "cut" || mode === "partial" || mode === "rollback", label: "대화",
     });
     await tx.insert(messages).values({
       id: charge.messageId, roomId: charge.roomId, role: "assistant", content: text, cost: reply.cost, paidCost: reply.paid,
@@ -150,14 +152,14 @@ test("복구 중 원장 쓰기 오류는 지갑·묶음·예약을 되돌리고 
 
 test("만료 정리와 정상 저장이 겹쳐도 답변과 차감이 함께 남거나 함께 취소된다", async () => {
   const f = await fixture();
-  const charge = await reserve(f);
+  const charge = await reserve(f, { total: LONG });
   await age(charge);
   await Promise.all([answer(charge, "long"), recoverChatCharges(), expireStaleGenerations(f.roomId)]);
   const replies = await db.select().from(messages).where(eq(messages.roomId, f.roomId));
   const txs = (await ledger(f.userId)).filter(t => t.chatChargeId === charge.chargeId);
   const saved = replies.length === 1;
-  assert.deepEqual(txs.map(t => t.amount).sort((a, b) => a - b), saved ? [-60, -32] : [-60, 60]);
-  assert.equal(await getBalance(f.userId), saved ? 908 : 1000);
+  assert.deepEqual(txs.map(t => t.amount).sort((a, b) => a - b), saved ? [-LONG] : [-LONG, LONG]);
+  assert.equal(await getBalance(f.userId), saved ? 1000 - LONG : 1000);
   assert.equal((await getGeneration(f.roomId, charge.generationId))?.status, saved ? "done" : "failed");
   assert.equal(await fail(charge), null);
   assert.deepEqual(await pending(), []);
@@ -219,11 +221,11 @@ test("구버전이 실패로 표시한 새 예약은 복구하지만 연결 없�
   assert.equal((await ledger(f.userId)).filter(t => t.type === "refund").length, 1);
 });
 
-test("저장 실패로 추가 차감까지 롤백되면 선차감만 복구하고, 잘림 환불은 저장과 함께 한 번 확정한다", async () => {
+test("저장 실패로 부분 환불까지 롤백되면 선차감 전액을 복구하고, 잘림 환불은 저장과 함께 한 번 확정한다", async () => {
   const f = await fixture();
-  const first = await reserve(f);
+  const first = await reserve(f, { total: LONG });
   await assert.rejects(answer(first, "rollback"), /저장 중단/);
-  assert.equal(await getBalance(f.userId), 940);
+  assert.equal(await getBalance(f.userId), 1000 - LONG);
   assert.equal((await pending()).length, 1);
   await fail(first);
   const cut = await reserve(f);
@@ -234,11 +236,11 @@ test("저장 실패로 추가 차감까지 롤백되면 선차감만 복구하�
   await pruneGenerations();
   assert.equal(await fail(cut), null);
   assert.equal(await getBalance(f.userId), 1000);
-  assert.deepEqual((await ledger(f.userId)).filter(t => t.chatChargeId).map(t => t.amount).sort((a, b) => a - b), [-60, -60, 60, 60]);
+  assert.deepEqual((await ledger(f.userId)).filter(t => t.chatChargeId).map(t => t.amount).sort((a, b) => a - b), [-LONG, -60, 60, LONG]);
   assert.deepEqual((await db.select().from(messages).where(eq(messages.roomId, f.roomId))).map(m => m.cost), [0]);
 });
 
-test("같은 답변 재생성은 새 선차감만 환불하고, 기본 면제는 예약 없이 추가 사용분만 차감한다", async () => {
+test("같은 답변 재생성은 새 선차감만 환불하고, 0원 답변은 예약 없이 끝난 뒤에도 차감하지 않는다", async () => {
   const f = await fixture();
   const first = await reserve(f);
   await answer(first);
@@ -252,10 +254,9 @@ test("같은 답변 재생성은 새 선차감만 환불하고, 기본 면제는
   assert.equal((await fail(free))?.refunded, false);
   const pass = await reserve(f, { total: 0 });
   assert.deepEqual(await pending(), []);
-  await answer(pass, "long");
-  assert.equal(await getBalance(f.userId), 908);
-  const [extra] = (await ledger(f.userId)).filter(t => t.type === "length");
-  assert.deepEqual([extra.amount, extra.chatChargedAt], [-32, null]);
+  await answer(pass);
+  assert.equal(await getBalance(f.userId), 940);
+  assert.equal((await ledger(f.userId)).filter(t => t.type === "length").length, 0);
 });
 
 test("결제 환불 보류·회수 상태의 묶음은 사용 취소 기록만 남기고 다시 쓸 수 없게 한다", async () => {
@@ -286,7 +287,7 @@ test("결제 환불 보류·회수 상태의 묶음은 사용 취소 기록만 �
   }
 });
 
-test("모의 결제 승인 콜백 2회, 기본 5회·추가 차감·당일 실패 뒤 정산 재실행도 10플로린 한 번", async t => {
+test("모의 결제 승인 콜백 2회, 기본 4회·2배 1회·당일 실패 뒤 정산 재실행도 9플로린 한 번", async t => {
   const f = await fixture(0);
   process.env.FIRSTPAY_MX_ID = "local-fixture";
   process.env.FIRSTPAY_PASS_KEY = "local-fixture-only";
@@ -307,14 +308,37 @@ test("모의 결제 승인 콜백 2회, 기본 5회·추가 차감·당일 실�
   assert.equal(approval.mock.callCount(), 1);
   assert.equal(await getBalance(f.userId), 5250);
   for (let i = 0; i < 4; i++) await answer(await reserve(f));
-  const long = await reserve(f);
-  assert.equal((await answer(long, "long"))?.receipt?.output, 32);
+  const long = await reserve(f, { total: LONG });
+  assert.equal((await answer(long, "long"))?.receipt?.output, 24);
   assert.equal(await answer(long, "long"), null);
   await fail(await reserve(f));
-  assert.equal(await getBalance(f.userId), 4918);
+  assert.equal(await getBalance(f.userId), 5250 - 240 - LONG);
   const day = kstDay();
   for (const d of [shiftDay(day, -1), day, day]) await settleCreatorEarnings(d);
   const [row] = await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, f.characterId));
-  assert.deepEqual([row.paidSpent, row.bonusSpent, row.rateBp, row.stars], [82, 250, 1300, 10]);
-  assert.deepEqual((await db.select().from(starTransactions).where(eq(starTransactions.userId, f.maker))).map(t => t.amount), [10]);
+  assert.deepEqual([row.paidSpent, row.bonusSpent, row.rateBp, row.stars], [74, 250, 1300, 9]);
+  assert.deepEqual((await db.select().from(starTransactions).where(eq(starTransactions.userId, f.maker))).map(t => t.amount), [9]);
+});
+
+test("길게 쓰고 잘린 답변은 길이 몫만 돌려주고, 묶음 원장·정산·유료 대화 수가 남은 금액과 맞는다", async () => {
+  const f = await fixture(50);
+  await grantPoints(f.userId, 40, "event");
+  const charge = await reserve(f, { total: LONG });
+  assert.equal(charge.balance, 6);
+  const done = await answer(charge, "partial");
+  assert.deepEqual([done?.refunded, done?.receipt?.returned, done?.receipt?.refunded, done?.receipt?.balance], [false, 24, 0, 30]);
+  assert.equal(await fail(charge), null);
+  await age(charge);
+  assert.equal(await recoverChatCharges(), 0);
+  assert.equal(await getBalance(f.userId), 30);
+  // 보너스 40 + 유료 44를 보류했다가 유료 24를 돌려주고 나머지를 확정한다. 묶음마다 보류는 0으로 끝난다.
+  const rows = await db.select({
+    lot: lotEntries.lotRef, held: sql<number>`sum(${lotEntries.held})::int`, usage: sql<number>`sum(${lotEntries.usage})::int`, low: sql<number>`min(${lotEntries.usage})::int`,
+  }).from(lotEntries).where(eq(lotEntries.charge, charge.chargeId!)).groupBy(lotEntries.lotRef);
+  assert.deepEqual(rows.map(r => [r.held, r.usage, r.low]).sort((a, b) => a[1] - b[1]), [[0, 20, 0], [0, 40, 0]]);
+  assert.deepEqual((await db.select().from(messages).where(eq(messages.roomId, f.roomId))).map(m => [m.cost, m.paidCost]), [[60, 20]]);
+  await settleCreatorEarnings(kstDay());
+  const [row] = await db.select().from(creatorEarnings).where(eq(creatorEarnings.characterId, f.characterId));
+  assert.deepEqual([row.paidSpent, row.bonusSpent, row.chats], [20, 40, 1]);
+  assert.equal((await creatorStats(f.maker)).paidChats, 1);
 });

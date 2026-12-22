@@ -7,13 +7,13 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { OUTPUT_MULTIPLIERS, POINT_NAME, THINKING_EFFORTS } from "@/lib/config";
 import {
+  isThinkingEffort,
+  lengthPrice,
   multiplierLabel,
-  OUTPUT_TOKEN_UNIT,
   outputTokenLimit,
-  outputTokenPrice,
   THINKING_UNSUPPORTED_NOTE,
+  thinkingPrice,
   thinkingSupported,
-  thinkingTokenPrice,
 } from "@/lib/model-output";
 import { DEFAULT_MODEL_CONFIG, type DraftModelConfig } from "@/lib/validation/character";
 import { Field } from "./field";
@@ -33,12 +33,11 @@ const TOKEN_TOOLTIP = `토큰은 AI가 내용을 이해하고 답변을 만들 �
 생각을 지원하는 모델은 답변을 만들기 위한 '생각 과정'이 토큰 한도에 함께 포함돼요.
 (같은 토큰 설정을 사용하더라도, 모델에 따라 실제 출력되는 답변 길이는 달라질 수 있어요)
 
-기본 출력량(1x)을 넘긴 만큼은 대화할 때 ${POINT_NAME}이 추가로 차감돼요.`;
+1배를 넘게 권장하면 독자가 메시지를 보낼 때마다 정해진 ${POINT_NAME}이 더 나가요. 값은 보내기 전에 독자에게 보이고, 답변이 더 길어져도 늘지 않아요.`;
 const THINKING_TOOLTIP = "생각을 높이면, AI가 답변을 만들기 전에 더 깊이 고민해요";
 
 const thinkingLabel = (value: string) => THINKING_EFFORTS.find((t) => t.value === value)?.label ?? value;
-const priceLabel = (price: number) =>
-  price > 0 ? `${OUTPUT_TOKEN_UNIT} 토큰 구간당 ${price}${POINT_NAME}` : "추가 차감 없음";
+const priceLabel = (price: number) => (price > 0 ? `독자 1회 +${price.toLocaleString()}${POINT_NAME}` : "추가 값 없음");
 
 function BetaLabel() {
   return (
@@ -90,7 +89,7 @@ export function OutputConfig({
     <Field
       label="권장 최대 출력량"
       info={TOKEN_TOOLTIP}
-      description="독자가 직접 고른 값이 우선이에요. 1배 미만은 답변을 짧게 요청해요. 기본 차감액은 같아요."
+      description="독자가 직접 고른 값이 우선이에요. 1배까지는 독자가 내는 값이 같고, 더 길게 권장하면 모델마다 정해진 값이 더해져요."
     >
       <div className="grid grid-cols-2 gap-2">
         <OptionButton selected={config.mode === "bulk"} onClick={() => patch({ mode: "bulk" })}>
@@ -145,7 +144,7 @@ export function OutputConfig({
             <>
               <Field
                 label={`출력량 조절 (예상 ${outputTokenLimit(picked.id, pickedOutput).toLocaleString()} 토큰)`}
-                action={<span className="shrink-0 text-xs text-muted-foreground">{picked.cost === 0 ? "무료 모델은 1배 고정" : priceLabel(outputTokenPrice(picked.cost))}</span>}
+                action={<span className="shrink-0 text-xs text-muted-foreground">{picked.cost === 0 ? "무료 모델은 1배 고정" : priceLabel(lengthPrice(picked, pickedOutput))}</span>}
               >
                 <StepSlider
                   options={MULTIPLIER_OPTIONS}
@@ -159,7 +158,7 @@ export function OutputConfig({
                 <Field
                   label={<BetaLabel />}
                   info={THINKING_TOOLTIP}
-                  action={<span className="shrink-0 text-xs text-muted-foreground">{priceLabel(thinkingTokenPrice(picked))}</span>}
+                  action={<span className="shrink-0 text-xs text-muted-foreground">{priceLabel(isThinkingEffort(pickedThinking) ? thinkingPrice(picked, pickedThinking) : 0)}</span>}
                 >
                   <StepSlider
                     options={THINKING_OPTIONS}
