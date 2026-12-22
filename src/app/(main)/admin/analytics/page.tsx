@@ -17,6 +17,7 @@ const EVENT_LABEL: Record<string, string> = {
   ...SOCIAL_STEPS,
   reader_interaction: "첫 화면 조작",
   guest_choices_visible: "체험 추천 답장 표시",
+  guest_opening_visible: "체험 첫 대사 전체 표시",
   guest_input_visible: "체험 입력창 표시",
   guest_disclosure_accept: "체험 전송 동의",
   guest_first_send: "체험 첫 전송",
