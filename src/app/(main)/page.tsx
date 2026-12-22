@@ -9,6 +9,8 @@ import { PairingPreferenceDialog, PairingSwitch } from "@/components/discover/pa
 import { RowSkeleton } from "@/components/discover/section";
 import { StripBanners } from "@/components/discover/strip-banner";
 import { AdHome } from "@/components/home/ad-home";
+import { PublicCovers } from "@/components/home/public-covers";
+import { publicCovers } from "@/lib/queries/public-covers";
 import { HomeCatalog } from "@/components/home/home-catalog";
 import { homeFeed } from "@/components/home/first-shelves";
 import { ResumeRow } from "@/components/home/home-sections";
@@ -55,7 +57,7 @@ async function HomeContent({ searchParams }: HomeQuery) {
   const saved = cookieStore.get(PAIRING_COOKIE)?.value;
   const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
   const showAd = !viewer && isChristmasAd(params);
-  const [sections, personal, banners, strips, note, ad, romance, lineup] = await Promise.all([
+  const [sections, personal, banners, strips, note, ad, romance, lineup, covers] = await Promise.all([
     getHomeSections(viewer, pairing),
     viewer ? homePersonal(viewer, pairing, config.later) : null,
     getBanners("hero"),
@@ -64,6 +66,7 @@ async function HomeContent({ searchParams }: HomeQuery) {
     showAd ? getAdHome(new Date()) : null,
     showAd ? [] : listCharacters({ viewer, unpairedOnly: true, romanceOnly: true, sort: "new", limit: 8 }),
     homeLineup(viewer, pairing, config),
+    showAd ? [] : publicCovers(viewer, settings.adultContentVisible, { pairing }),
   ]);
   const groups: HomeSection[] = [];
   if (personal) groups.push({ id: "recommend", kind: "recommend", title: "오늘의 추천", items: personal.recommended });
@@ -105,11 +108,11 @@ async function HomeContent({ searchParams }: HomeQuery) {
       {personal?.resumes.length ? <div className="mb-4"><ResumeRow items={personal.resumes} /></div> : null}
       <Campaigns banners={banners} />
       {hasWorks ? (
-        <HomeCatalog feed={feed} controls={controls} />
+        <HomeCatalog feed={feed} controls={controls} covers={<PublicCovers items={covers} />} />
       ) : (
         <>
           <div className="hidden justify-end lg:flex">{controls}</div>
-          <HomeEmpty />
+          {covers.length ? <PublicCovers items={covers} /> : <HomeEmpty />}
         </>
       )}
       {strips.length > 0 && <StripBanners banners={strips} />}

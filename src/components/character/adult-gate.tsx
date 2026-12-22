@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, LockKeyhole } from "lucide-react";
+import type { PublicCover } from "@/lib/queries/public-covers";
+import { PosterImage } from "./poster-image";
 import { Button } from "@/components/ui/button";
 import { adultEntryHref } from "@/lib/adult-entry";
 import { POINT_NAME, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
@@ -7,14 +9,15 @@ import { cn } from "@/lib/utils";
 
 const fallback = ["#423553", "#221f32", "#bf8086", "#756582", "#27263c", "#4b253e"];
 
-/** 잠금 화면에 전달하는 작품 정보는 돌아갈 경로와 여섯 색뿐이다. */
-export function AdultGate({ destination, guest, verified, expired, bonus, colors }: {
+/** 전체 이용가 표지와 소개가 승인된 경우에만 표시하고 나머지는 여섯 색으로 가린다. */
+export function AdultGate({ destination, guest, verified, expired, bonus, colors, preview }: {
   destination: string;
   guest: boolean;
   verified: boolean;
   expired: boolean;
   bonus: boolean;
   colors?: string[] | null;
+  preview?: PublicCover;
 }) {
   const detail = destination !== "/adult";
   const title = verified ? "성인작 보기가 꺼져 있어요" : expired ? "성인 인증 기간이 끝났어요" : "만 19세 이상만 볼 수 있어요";
@@ -22,7 +25,12 @@ export function AdultGate({ destination, guest, verified, expired, bonus, colors
   return (
     <section className={cn("mx-auto flex w-full flex-col items-center justify-center gap-6 px-2 py-7 text-center sm:py-12",
       detail ? "min-h-[60dvh] max-w-3xl md:flex-row md:gap-10 md:text-left" : "max-w-sm")}>
-      {detail && (
+      {preview ? (
+        <div className="relative aspect-[4/5] w-[min(65vw,37dvh)] max-w-80 shrink-0 overflow-hidden rounded-2xl bg-muted md:w-2/5">
+          <PosterImage src={preview.imageUrl} priority />
+          <span className="absolute top-3 right-3 grid size-8 place-items-center rounded-full border-2 border-red-600 bg-white text-sm font-black text-black">19</span>
+        </div>
+      ) : detail && (
         <div aria-hidden className="relative isolate grid aspect-[4/5] w-[min(60vw,31dvh)] max-w-72 shrink-0 place-items-center overflow-hidden rounded-2xl bg-[#302138] shadow-lg md:w-2/5">
           <div className="absolute -inset-12 -z-20 grid grid-cols-2 grid-rows-3 blur-[42px]">
             {(colors ?? fallback).map((backgroundColor, i) => <span key={i} style={{ backgroundColor }} />)}
@@ -38,9 +46,10 @@ export function AdultGate({ destination, guest, verified, expired, bonus, colors
           <span className="grid size-7 place-items-center rounded-full border-2 border-red-600 bg-white text-sm font-black text-black">19</span>
           청소년 이용불가
         </div>
-        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{title}</h1>
+        <h1 className="text-xl font-bold tracking-tight sm:text-2xl">{preview?.name ?? title}</h1>
+        {preview && <p className="border-b pb-5 text-base leading-relaxed break-words">{preview.intro}</p>}
         <p className="text-sm leading-relaxed text-balance text-muted-foreground">
-          {verified ? "성인작 보기를 켜면 홈과 검색에도 성인 작품이 함께 표시돼요."
+          {preview ? "작품 본문과 대화는 만 19세 이상만 이용할 수 있어요." : verified ? "성인작 보기를 켜면 홈과 검색에도 성인 작품이 함께 표시돼요."
             : "휴대폰으로 성인 인증을 마친 뒤 ‘성인작 보기’를 직접 켜 주세요."}
         </p>
         {guest && bonus && (

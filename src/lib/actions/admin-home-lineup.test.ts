@@ -10,6 +10,8 @@ import { adminActions, appSettings, characters, characterTags, contentBlocks, ho
 import { HOME_PAGE_SIZE } from "@/lib/discover";
 import type { CurrentUser } from "@/lib/session";
 
+let covers: typeof import("@/lib/queries/public-covers");
+let review: typeof import("./public-covers");
 let actingUser: CurrentUser | null = null;
 export async function getCurrentUser() { return actingUser; }
 export async function connection() {}
@@ -36,6 +38,8 @@ before(async () => {
     },
   });
   try {
+    covers = await import("@/lib/queries/public-covers");
+    review = await import("./public-covers");
     queries = await import("@/lib/queries/home-lineup");
     actions = await import("./admin-home-lineup");
     home = await import("@/lib/queries/home");
@@ -145,4 +149,43 @@ test("영역별 저장·충돌·복원은 독립적이고 부스트 만료와 �
   t.mock.timers.setTime(Date.parse("2027-01-11T00:00:00Z"));
   assert.equal((await actions.saveHomeLineup(c.data, "christmas")).ok, false);
   assert.equal((await home.getHomeSections(null, "all")).some(row => row.kind === "contest"), false);
+});
+
+test("공개 표지 심사와 철회는 인증한 관리자만 할 수 있고, 작품·표지·제목이 달라지면 내린다", async () => {
+  const imageUrl = "/files/u/maker/public.webp";
+  const row = { id: mature, name: "성인", creatorId: "maker", imageUrl };
+  const stamp = covers.coverStamp(row)!;
+  const intro = "공개용으로 따로 쓴 소개";
+  const visible = { ...reader, adultContentVisible: true };
+  const approved = { id: mature, name: row.name, imageUrl, intro };
+  const list = () => covers.publicCovers(null, true);
+  const change = (data: Partial<typeof characters.$inferInsert>) => db.update(characters).set(data).where(eq(characters.id, mature));
+  await change({ coverImage: imageUrl, description: "비공개 원문", tagline: "비공개 한 줄", pairing: "bl" });
+  assert.deepEqual(await list(), []);
+  for (actingUser of [null, visible, admin]) {
+    assert.equal((await review.reviewPublicCover(mature, { stamp, intro })).ok, false);
+    assert.equal((await review.reviewPublicCover(mature, null)).ok, false);
+  }
+  actingUser = { ...admin, adultVerified: true, adultContentVisible: true, showAdult: true };
+  assert.equal((await review.reviewPublicCover(mature, { stamp, intro: "" })).ok, false);
+  assert.equal((await review.reviewPublicCover(mature, { stamp, intro })).ok, true);
+  assert.deepEqual(await list(), [approved]);
+  assert.deepEqual(await covers.publicCovers(visible, true, { id: mature }), [approved]);
+  assert.deepEqual(await covers.publicCovers(visible, true, { pairing: "gl" }), []);
+  assert.deepEqual(await covers.publicCovers(null, false), []);
+  assert.deepEqual(await covers.publicCovers({ ...visible, adultVerifiedAt: new Date(), showAdult: false }, true), []);
+  assert.deepEqual(await covers.publicCovers(actingUser, true), []);
+  assert.deepEqual((await queries.homeLineup(null, "all", { revision: null, opening: [mature], later: [] })), []);
+  await db.insert(contentBlocks).values({ userId: reader.id, kind: "character", value: mature });
+  assert.deepEqual(await covers.publicCovers(visible, true, { id: mature }), []);
+  for (const patch of [{ name: "변경" }, { coverImage: "/files/u/maker/new.webp" },
+    { moderation: "hidden" }, { visibility: "link" }, { reviewStatus: "pending" }, { isAdult: false },
+    { images: [{ id: "test", url: imageUrl, emotion: "", hidden: true }] }]) {
+    await change(patch);
+    assert.deepEqual(await list(), []);
+    assert.equal((await review.reviewPublicCover(mature, { stamp, intro })).ok, false);
+    await change({ name: row.name, coverImage: imageUrl, moderation: "ok", visibility: "public", reviewStatus: "approved", isAdult: true, images: [] });
+  }
+  assert.equal((await review.reviewPublicCover(mature, null)).ok, true);
+  assert.deepEqual(await list(), []);
 });

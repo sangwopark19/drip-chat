@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { publicCoverPolicy, PUBLIC_COVER_DATE, PUBLIC_COVER_RULE } from "./policies/public-cover";
 import { MOBILE_POLICY_DATE, mobileReminder, mobileSection } from "./policies/mobile";
 import { companyRows } from "./company";
 import { PendingEffectiveNotice } from "./pending-effective-notice";
@@ -53,6 +54,7 @@ function Block({ block }: { block: PolicyBlock }) {
  * replacedBy를 주면 policy를 개정 전 문서로 보여 준다(replacedBy는 그 문서를 대신하는 지금 문서).
  */
 export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replacedBy?: Policy }) {
+  const cover = publicCoverPolicy(policy, Boolean(replacedBy));
   const mobile = mobileSection(policy, Boolean(replacedBy));
   const previousHref = !replacedBy && findPreviousPolicy(policy.slug) ? `/policy/${policy.slug}/previous` : undefined;
   return (
@@ -64,7 +66,7 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
         </h1>
         <p className="text-sm text-muted-foreground">{policy.summary}</p>
         <p className="text-xs text-muted-foreground">
-          {mobile ? "본문 시행일" : "시행일"} {effectiveDateLabel(policy.effectiveDate)}
+          {mobile || cover ? "본문 시행일" : "시행일"} {effectiveDateLabel(policy.effectiveDate)}
           {previousHref && (
             <>
               {" · "}
@@ -92,6 +94,15 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
             previousHref={previousHref}
           />
         )
+      )}
+
+      {cover && (
+        <section id="public-covers" className="scroll-mt-20 rounded-xl border p-4 text-sm leading-relaxed">
+          <h2 className="font-semibold">웹 공개 표지 기준 · {effectiveDateLabel(PUBLIC_COVER_DATE)}부터 적용</h2>
+          <p className="mt-2">{PUBLIC_COVER_RULE}</p>
+          <p className="mt-2">작품을 고르기 전에 기본 정보를 볼 수 있도록 공개 범위를 변경했어요. 별도 사전 공지 기간 없이 적용하며, 기존 회원이 변경에 동의한 것으로 간주하지 않아요.</p>
+          <details className="mt-2"><summary className="cursor-pointer font-semibold">변경 전 문구 보기</summary><p>{cover.before}</p></details>
+        </section>
       )}
 
       {mobile && (
@@ -137,7 +148,7 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
                   <a href="#mobile" className="font-medium underline underline-offset-2">앱 추가 안내 보기</a>
                 </p>
               )}
-              {s.blocks.map((b, j) => (
+              {(cover?.sections[i] ?? s).blocks.map((b, j) => (
                 <Block key={j} block={b} />
               ))}
             </div>
