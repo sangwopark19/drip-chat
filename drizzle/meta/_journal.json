@@ -428,6 +428,13 @@
       "when": 1797921418542,
       "tag": "0060_charge_gift_choice",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1797922126595,
+      "tag": "0061_attendance_free_replies",
+      "breakpoints": true
     }
   ]
 }

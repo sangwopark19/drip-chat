@@ -11,7 +11,7 @@ import { notify } from "@/lib/notifications";
 import { announceCharacter } from "@/lib/review";
 import { BOOST_DAYS, firstPublicAt } from "@/lib/creator-rates";
 import { maybeEnrollFounding } from "@/lib/founding";
-import { setSetting } from "@/lib/settings";
+import { discoverTabsMemo, setSetting } from "@/lib/settings";
 import { normalizeTag } from "@/lib/validation/character";
 import {
   closeReports,
@@ -348,6 +348,7 @@ export async function savePinnedTag(rawName: string): Promise<ActionResult> {
     if (!row) return fail(`#${name} 태그가 없어요. 캐릭터에 쓰인 태그 이름을 입력하세요`);
   }
   await setSetting("pinnedTag", name);
+  discoverTabsMemo.clear();
   refresh();
   return ok(undefined);
 }

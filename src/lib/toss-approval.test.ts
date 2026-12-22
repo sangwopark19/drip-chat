@@ -236,6 +236,15 @@ const live = (buyer: Buyer, price = 1000, method: PayMethod = "kakaopay") =>
 const easyDone = (o: Order) => ({ ...done(o), method: "간편결제", easyPay: { provider: "카카오페이", amount: o.amount, discountAmount: 0 } });
 const names = async (buyer: Buyer | null) => (await payMenu(buyer)).routes.map(payRouteKey);
 
+test("토스 카드가 열려도 한도를 넘으면 KPN으로 안내하고, 확인한 결제사가 바뀌면 주문 전에 멈춘다", async () => {
+  const buyer = await liveBuyer("toss.card:all");
+  assert.deepEqual(await selectPayment(buyer, "card", "charge", 10_000, "toss"), { gateway: "toss", method: "card" });
+  assert.deepEqual(await selectPayment(buyer, "card", "charge", 50_000, "firstpay"), { gateway: "firstpay", method: "card" });
+  await assert.rejects(selectPayment(buyer, "card", "charge", 50_000, "toss"), /결제사가 바뀌었어요/);
+  await setSetting("payRoutes", "");
+  await assert.rejects(selectPayment(buyer, "card", "charge", 10_000, "toss"), /결제사가 바뀌었어요/);
+});
+
 test("키가 있어도 설정에서 열기 전에는 퍼스트페이 카드만 남고, 단계별로 관리자와 회원에게 열린다", async () => {
   const buyer = await liveBuyer("");
   const admin = { ...buyer, role: "admin" };
@@ -296,6 +305,7 @@ test("일반 회원의 토스 결제는 로그인 없이 돌아와도 한 번 �
   assert.equal(order.method, "카카오페이");
   assert.equal(countsAsRealPayment(order.provider), true);
   assert.equal(tossCheckout(order, buyer.id)?.clientKey, "live_ck_fixture");
+  assert.equal(tossCheckout({ ...order, method: "삼성월렛 머니" }, buyer.id), null);
   const calls = gateway(order, () => Response.json(easyDone(order)), "live_sk_fixture");
   await Promise.all([confirmTossReturn(auth(order)), confirmTossReturn(auth(order))]);
   await confirmTossPayment(buyer, auth(order));
