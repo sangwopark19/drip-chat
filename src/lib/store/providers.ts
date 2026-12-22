@@ -6,7 +6,8 @@ import {
   Type,
   type JWSTransactionDecodedPayload,
 } from "@apple/app-store-server-library";
-import { SignJWT, createRemoteJWKSet, importPKCS8, jwtVerify } from "jose";
+import { createRemoteJWKSet, jwtVerify } from "jose";
+import { playPublisherToken } from "@/lib/mobile/google-identity";
 import { z } from "zod";
 
 export const app = "ai.areun.mobile";
@@ -136,38 +137,16 @@ export async function checkApple(proof: string, sandbox: boolean) {
 }
 
 const publisher = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/" + app;
-const oauth = "https://oauth2.googleapis.com/token";
-const credentials = z.object({
-  client_email: z.email(),
-  private_key: z.string().startsWith("-----BEGIN PRIVATE KEY-----"),
-});
 export const playToken = z.string().regex(/^[\w.~+=:-]{10,4096}$/);
 export async function playApi() {
-  const account = credentials.parse(JSON.parse(process.env.MOBILE_PLAY_PUBLISHER ?? "null"));
-  const key = await importPKCS8(account.private_key, "RS256");
-  const assertion = await new SignJWT({ scope: "https://www.googleapis.com/auth/androidpublisher" })
-    .setProtectedHeader({ alg: "RS256", typ: "JWT" })
-    .setIssuedAt()
-    .setExpirationTime("5m")
-    .setIssuer(account.client_email)
-    .setAudience(oauth)
-    .sign(key);
-  const res = await fetch(oauth, {
-    method: "POST",
-    redirect: "error",
-    cache: "no-store",
-    signal: AbortSignal.timeout(10000),
-    body: new URLSearchParams({ assertion, grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer" }),
-  });
-  if (!res.ok) throw Error("store_provider");
-  const { access_token } = z.object({ access_token: z.string().min(1) }).parse(await res.json());
+  const accessToken = await playPublisherToken();
   async function request(path: string, post = false) {
     const res = await fetch(publisher + path, {
       method: post ? "POST" : "GET",
       redirect: "error",
       cache: "no-store",
       signal: AbortSignal.timeout(10000),
-      headers: { authorization: "Bearer " + access_token, ...(post ? { "content-type": "application/json" } : {}) },
+      headers: { authorization: "Bearer " + accessToken, ...(post ? { "content-type": "application/json" } : {}) },
       body: post && path.endsWith(":acknowledge") ? "{}" : undefined,
     });
     if (!res.ok) throw Error("store_provider");

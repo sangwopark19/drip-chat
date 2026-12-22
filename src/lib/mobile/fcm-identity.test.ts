@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, type TestContext } from "node:test";
-import { fcmCredentials } from "./fcm-identity";
+import { fcmCredentials, playPublisherToken } from "./google-identity";
 import { authorization, deliver, enabled } from "./push-provider";
 
 const team = "sangwopark19icons-1055s-projects";
@@ -112,4 +112,19 @@ test("운영 주체의 인증을 교환하고 발송 전용 토큰만 재사용�
   assert.deepEqual(message.notification, { title: "아른", body: "답변이 도착했어요." });
   process.env.VERCEL_ENV = "preview";
   await assert.rejects(authorization("android"), { message: "push_disabled" });
+});
+
+test("Play 주문 인증은 운영의 전용 계정만 허용하며 발송 계정이나 장기 키를 사용하지 않는다", async (t) => {
+  const calls = mockGoogle(t);
+  for (const account of ["", "areun-fcm-sender@areun-mobile.iam.gserviceaccount.com", '{"private_key":"fixture"}']) {
+    process.env.MOBILE_PLAY_PUBLISHER = account;
+    await assert.rejects(playPublisherToken(), { message: "store_disabled" });
+  }
+  process.env.MOBILE_PLAY_PUBLISHER = "areun-play-publisher@areun-mobile.iam.gserviceaccount.com";
+  process.env.VERCEL_ENV = "preview";
+  await assert.rejects(playPublisherToken(), { message: "store_disabled" });
+  process.env.VERCEL_ENV = "production";
+  process.env.VERCEL_OIDC_TOKEN = synthetic({ project_id: "other" });
+  await assert.rejects(playPublisherToken(), { message: "store_provider" });
+  assert.equal(calls.length, 0);
 });

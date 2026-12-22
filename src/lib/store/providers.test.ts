@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync, randomBytes, randomUUID, X509Certificate } from "node:crypto";
+import { randomBytes, randomUUID, X509Certificate } from "node:crypto";
 import { test, after, before } from "node:test";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { eq } from "drizzle-orm";
@@ -292,17 +292,31 @@ test("Play 소비 응답 유실과 환불 통지가 겹쳐도 팬 유입 적립�
   });
   ctx.now = () => new Date();
   const { purchase, order } = playPair(item.binding);
-  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-  process.env.MOBILE_PLAY_PUBLISHER = JSON.stringify({
-    client_email: "fake@example.invalid",
-    private_key: privateKey.export({ type: "pkcs8", format: "pem" }),
-  });
+  const oldEnv = process.env;
+  t.after(() => { process.env = oldEnv; });
+  const part = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const team = "sangwopark19icons-1055s-projects";
+  const claims = {
+    iss: "https://oidc.vercel.com/" + team, aud: "https://vercel.com/" + team,
+    sub: "owner:" + team + ":project:drip-chat:environment:production",
+    owner_id: "team_00zP8uS9QBPJ8nqIWMLZNRG4", project_id: "prj_JyfFtj6BV2IbNdhLDV6PcqV7iLuQ", environment: "production",
+  };
+  process.env = { ...oldEnv, VERCEL: "1", VERCEL_ENV: "production",
+    MOBILE_PLAY_PUBLISHER: "areun-play-publisher@areun-mobile.iam.gserviceaccount.com",
+    VERCEL_OIDC_TOKEN: [part({ alg: "RS256" }), part(claims), "fixture"].join(".") };
   let consumed = 0;
   let pages = 0;
   let refunded = false;
-  t.mock.method(globalThis, "fetch", async (input: string) => {
+  t.mock.method(globalThis, "fetch", async (input: string, init?: RequestInit) => {
     const url = new URL(input);
-    if (url.hostname === "oauth2.googleapis.com") return Response.json({ access_token: "synthetic" });
+    if (url.hostname === "sts.googleapis.com")
+      return Response.json({ access_token: "synthetic", issued_token_type: "urn:ietf:params:oauth:token-type:access_token" });
+    if (url.hostname === "iamcredentials.googleapis.com") {
+      assert.equal(url.pathname, "/v1/projects/-/serviceAccounts/areun-play-publisher@areun-mobile.iam.gserviceaccount.com:generateAccessToken");
+      assert.deepEqual(JSON.parse(String(init?.body)), { scope: ["https://www.googleapis.com/auth/androidpublisher"], lifetime: "600s" });
+      return Response.json({ accessToken: "publisher-test", expireTime: new Date(Date.now() + 600000).toISOString() });
+    }
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer publisher-test");
     assert.equal(url.hostname, "androidpublisher.googleapis.com");
     if (url.pathname.endsWith("/voidedpurchases")) {
       pages++;
