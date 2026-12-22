@@ -31,14 +31,13 @@ export const SETTING_DEFAULTS = {
   /**
    * 장면 이미지 참조 편집 모델: 캐릭터 등록 그림을 넣어 같은 인물로 그린다 (Venice /image/edit).
    * 비우면 참조 없이 장면 이미지 모델로만 그린다. 검열되면 대체 모델로 다시 그린다.
-   * 기본은 grok 단독: 실측(2026-10) 장당 6~9초·약 $0.07. gpt-image-2-edit는 장면 충실도는 낫지만 100초 이상·$0.34라 대화에 맞지 않고,
-   * 일반 방에서 grok이 검열한 장면은 gpt도 대개 막으므로 대체 모델을 두지 않는다.
+   * 기본은 Grok Imagine Edit 한 개이며 대체 모델은 운영자가 지정한 경우에만 쓴다.
    */
-  chatImageEditModel: "grok-imagine-quality-edit",
+  chatImageEditModel: "grok-imagine-edit",
   chatImageEditFallback: "",
   /**
    * 참조 편집으로 그리는 장면 이미지 1장 정가(드립). 장면 이미지 모델 가격은 AI 이미지 화면과 같이 쓰므로 따로 둔다.
-   * 기본 230: grok 편집 원가 약 $0.0715(약 101원) 기준 매출총이익률 약 52%, 자동 생성(17% 할인) 190드립은 약 41%.
+   * 편집 모델 교체와 무관하게 기존 정가와 자동 생성 할인율을 유지한다.
    */
   chatImageEditCost: 230,
   /**
