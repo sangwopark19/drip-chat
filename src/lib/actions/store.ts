@@ -44,6 +44,8 @@ const productSchema = z.object({
   store: z.object({ revision: z.string().length(43), agreed: z.literal(true) }).optional(),
   /** 고른 결제수단. 어느 결제사로 받을지는 서버가 다시 정한다 */
   method: z.enum(PAY_METHODS).optional(),
+  /** 확인 창에서 안내한 결제사가 바뀌면 주문을 만들기 전에 다시 확인한다. */
+  expectedGateway: z.enum(["firstpay", "toss"]).optional(),
   /** 확인 창에서 충전 2배 혜택을 '이번 결제에 쓰기'로 골랐을 때만 참. 고르지 않았으면 쓰지 않는다 */
   useGift: z.boolean().optional(),
 }).refine(({ kind, room, store }) => kind === "charge" ? Boolean(room) !== Boolean(store) : !room && !store);
@@ -153,7 +155,7 @@ export async function startCheckout(input: ProductRequest): Promise<ActionResult
 
   let orderId: string | null = null;
   try {
-    const pay = await selectPayment(current, method, kind, product.price);
+    const pay = await selectPayment(current, method, kind, product.price, parsed.data.expectedGateway);
     // 기본 카드 경로는 지금까지와 같은 주문으로 남긴다.
     const basic = pay.method === "card" && pay.gateway === provider;
     const order = await createOrder(current, kind, productId, provider, {
