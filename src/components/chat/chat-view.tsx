@@ -401,6 +401,16 @@ export function ChatView(props: ChatViewProps) {
     };
   };
 
+  // 다른 화면에서 유저노트 확장이나 세부기억을 바꿔 값이 올랐을 수도 있다. 이 화면이 들고 있는 방 설정·노트도 새로 받은 값으로 맞춰야
+  // 다시 보낼 때 같은 이유로 또 막히지 않는다. 평소 새로고침에서는 저장 중인 설정을 덮지 않도록 건드리지 않는다.
+  const repricing = useRef(false);
+  useEffect(() => {
+    if (!repricing.current) return;
+    repricing.current = false;
+    setRoom(props.room);
+    setNotes(props.notes);
+  }, [props.room, props.notes]);
+
   const handleApiError = (info: ApiError | null, fallback: string) => {
     const message = info?.error ?? fallback;
     switch (info?.code) {
@@ -413,6 +423,7 @@ export function ChatView(props: ChatViewProps) {
         return setPaidError(message);
       case "PRICE_CHANGED":
         // 화면을 열어 둔 사이 값이 올랐다. 차감 없이 멈췄으니 새 값을 불러와 보여 준다.
+        repricing.current = true;
         router.refresh();
         void reloadWallet();
         return void toast.error(message, { position: "top-center" });

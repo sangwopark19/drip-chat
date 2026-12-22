@@ -44,6 +44,9 @@ export function chatUsageByUser(filter: SQL | undefined) {
   // 잘린 답변의 길이·생각 몫만 돌려준 환불은 대화가 남아 있으므로 대화 수에서 빼지 않는다. 연결 정보가 없는 옛 환불은 모두 전액이다.
   const charge = alias(pointTransactions, "chat_charge");
   const undone = sql`${pointTransactions.type} = 'refund' and coalesce(-${charge.amount} <= ${pointTransactions.amount}, true)`;
+  // 유료 몫을 모두 돌려받은 대화는 보너스만 쓴 대화와 같아서 유료 대화 수에서 뺀다. 보너스로 기본 값을 내고 유료로 낸 길이 몫만 돌려받을 때도 그렇다.
+  const paidUndone = sql`${pointTransactions.type} = 'refund' and ${paidPart} > 0
+    and coalesce(${charge.bonusAmount} - ${charge.amount} <= ${paidPart}, true)`;
   return db
     .select({
       characterId: pointTransactions.characterId,
@@ -54,7 +57,7 @@ export function chatUsageByUser(filter: SQL | undefined) {
       netChats: sql<number>`count(*) filter (where ${pointTransactions.type} = 'chat')
         - count(*) filter (where ${undone})`.as("net_chats"),
       paidChats: sql<number>`greatest(count(*) filter (where ${pointTransactions.type} = 'chat' and ${paidPart} < 0)
-        - count(*) filter (where ${undone} and ${paidPart} > 0), 0)`.as("paid_chats"),
+        - count(*) filter (where ${paidUndone}), 0)`.as("paid_chats"),
     })
     .from(pointTransactions)
     .leftJoin(chatChargeReservations, eq(chatChargeReservations.transactionId, pointTransactions.id))

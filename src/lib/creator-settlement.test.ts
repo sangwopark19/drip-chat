@@ -214,6 +214,22 @@ test("성과 지원금 60일 마지막 선차감에 연결된 환불은 빼고 �
   assert.deepEqual(rows.map((r) => [r.characterId, r.stars]), [[extra.characterId, 50_000]]);
 });
 
+test("보너스로 기본 값을 내고 유료로 낸 길이 몫을 모두 돌려받은 대화는 유료 대화로 세지 않는다", async () => {
+  const { creatorId, characterId, userId } = await fixture();
+  await grantPoints(userId, 60, "event");
+  await grantPoints(userId, 1000, "charge");
+  // 84 = 보너스 60 + 유료 24. 잘려서 길이 몫 24를 돌려주면 남은 사용분은 보너스뿐이다.
+  const cut = await reserve(userId, characterId, beforeMidnight, 84);
+  assert.equal((await creatorStats(creatorId)).paidChats, 0);
+  assert.equal((await reply(cut, "partial"))?.receipt?.returned, 24);
+  assert.equal(await getBalance(userId), 1000);
+  assert.equal((await creatorStats(creatorId)).paidChats, 0);
+  // 유료가 남은 대화는 그대로 센다: 84 = 유료 84, 길이 몫 24만 돌려준다.
+  const kept = await reserve(userId, characterId, beforeMidnight, 84);
+  assert.equal((await reply(kept, "partial"))?.receipt?.returned, 24);
+  assert.equal((await creatorStats(creatorId)).paidChats, 1);
+});
+
 test("잘림 전액·부분 환불은 선차감 월에 합산하고 다음 달 같은 작품의 정상 대화와 분리한다", async (t) => {
   const { creatorId, characterId, userId } = await fixture({ isExclusive: true });
   const other = await newUser();
