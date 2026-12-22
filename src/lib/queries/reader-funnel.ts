@@ -2,9 +2,8 @@ import "server-only";
 import { sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { analyticsScope } from "@/lib/analytics/audience";
-import { BROWSER_SWITCH, TIKTOK_ONLY_SWITCH } from "@/lib/ad-home";
 import { AD_WORK, GUEST_LIMIT } from "@/lib/guest/scenes";
-import { registeredCreative } from "./ad-conversions";
+import { authLanding, externalTrialVisit, registeredCreative } from "./ad-attribution";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { kstDay } from "@/lib/points";
 import type { SocialProvider } from "@/lib/social-auth-shared";
@@ -31,8 +30,7 @@ function visits(since: Date, until: Date) {
         case s.device when 'mobile' then '휴대폰' when 'tablet' then '태블릿' else 'PC' end
           || case when s.os in ('iOS','Android') then ' · ' || s.os else '' end
           || case when s.browser ~ '(인앱|웹뷰| 앱)$' then ' · 인앱' else '' end as screen,
-        s.landing_path in ('/login','/signup') and (s.utm_term = ${BROWSER_SWITCH}
-          or s.utm_content in (${BROWSER_SWITCH}, ${TIKTOK_ONLY_SWITCH})) as auth_switch,
+        ${authLanding} as auth_entry,
         s.landing_path = ${"/character/" + AD_WORK} and s.utm_medium='paid_social' and (${registeredCreative()}) as ad_entry,
         s.utm_source <> '' and s.utm_medium <> '' as tagged,
         case when s.utm_source = '' and s.utm_medium = '' then '유입 정보 없음'
@@ -48,7 +46,7 @@ function visits(since: Date, until: Date) {
           else '미분류 유입' end as source
       from report_sessions s
       where s.started_at >= ${time(since)} - interval '24 hours' and s.started_at < ${time(until)}
-        and s.consent and s.visitor_id is not null
+        and s.consent and s.visitor_id is not null and ${externalTrialVisit}
     )`;
 }
 
@@ -142,7 +140,7 @@ function cohortRows(since: Date, until: Date) {
         and v.started_at <= u.created_at and v.started_at > u.created_at - interval '24 hours'
       where u.created_at >= ${time(since)} and u.created_at < ${end} and u.role = 'user'
         and not exists(select 1 from internal_users i where i.id = u.id)
-      order by u.id, v.tagged desc, v.auth_switch, v.started_at desc, v.id desc
+      order by u.id, v.tagged desc, v.auth_entry, v.started_at desc, v.id desc
     ), rooms as (
       select u.id, r.id as room_id, r.guest_turns, r.created_at,
         min(m.created_at) filter(where m.role = 'user') as sent,
