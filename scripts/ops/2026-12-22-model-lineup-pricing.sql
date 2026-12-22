@@ -3,10 +3,13 @@
 --   GPT-6 Luna 10 · GPT-6.1 Terra 35 (그대로)
 --   Gemini 3.8 Flash 60 → 50 · Claude Sonnet 5.5 120 → 100 · Gemini 4 Carbon 240 → 200 · Claude Opus 5.5 240 → 200
 --   Gemini Helium 70 (새로) · GPT-6 Sol 70, Gemini 4 Hydrogen 150 (끔)
+--   내린 네 모델은 모델 목록에 '할인'과 줄 그은 이전 가격을 보여 준다(list_cost). 2027-01-22에 아래 문장으로 표시만 지운다.
+--     UPDATE ai_models SET list_cost = NULL, badge = '', updated_at = now() WHERE badge = 'sale' AND id IN
+--       ('gemini-3-8-flash', 'claude-sonnet-5-5', 'gemini-4-carbon', 'claude-opus-5-5');
 --
 -- 순서(중요):
---   1) 가격이 바뀐다는 공지를 먼저 올린다(제작자 정책 '회사의 약속').
---   2) Helium에 생각 수준 low를 보내는 코드(lib/ai/venice-options.ts)를 운영에 반영한다.
+--   1) 가격이 바뀐다는 공지를 먼저 올린다(제작자 정책 '회사의 약속'). 2026-12-22-price-cut-notice.sql을 바로 앞에 실행한다.
+--   2) Helium에 생각 수준 minimal을 보내는 코드(lib/ai/venice-options.ts)를 운영에 반영한다.
 --   3) 웹에서 AI 전송 동의 검사를 없앤 코드(PR #238)가 운영에 있는지 확인한다. 없으면 운영 MOBILE_AI_POLICY의
 --      recipients.chat_memory에 없는 모델을 웹에서도 막으므로, 이 SQL을 먼저 실행하면 Helium 대화가 모두 실패한다.
 --      앱 대화는 그 설정의 chat 모델만 쓰므로 Helium을 넣지 않아도 된다.
@@ -174,11 +177,15 @@ ON CONFLICT (id) DO UPDATE SET
   badge = excluded.badge, list_cost = excluded.list_cost, updated_at = now();
 
 UPDATE ai_models m SET
-  cost = p.after, sort_order = p.sort_order, list_cost = NULL,
-  enabled = NOT (moves ? m.id), badge = CASE WHEN m.id = 'gemini-helium' THEN 'new' ELSE '' END, updated_at = now()
-FROM _prices p, _moves
-WHERE m.id = p.id AND (m.cost, m.sort_order, m.enabled, m.badge, m.list_cost) IS DISTINCT FROM
-  (p.after, p.sort_order, NOT (moves ? m.id), CASE WHEN m.id = 'gemini-helium' THEN 'new' ELSE '' END, NULL::int);
+  cost = v.after, sort_order = v.sort_order, list_cost = v.list_cost, enabled = v.enabled, badge = v.badge, updated_at = now()
+FROM (
+  SELECT p.id, p.after, p.sort_order, NOT (moves ? p.id) AS enabled,
+    CASE WHEN p.after < p.before THEN p.before END AS list_cost,
+    CASE WHEN p.id = 'gemini-helium' THEN 'new' WHEN p.after < p.before THEN 'sale' ELSE '' END AS badge
+  FROM _prices p, _moves
+) v
+WHERE m.id = v.id AND (m.cost, m.sort_order, m.enabled, m.badge, m.list_cost) IS DISTINCT FROM
+  (v.after, v.sort_order, v.enabled, v.badge, v.list_cost);
 
 -- 잇는 모델의 답변당 크라운이 오르면 멈춘다
 DO $do$

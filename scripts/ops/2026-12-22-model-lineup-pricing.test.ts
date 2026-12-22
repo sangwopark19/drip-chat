@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { eq, sql } from "drizzle-orm";
@@ -7,7 +7,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import type { Database } from "@/db";
 import { workVersions } from "@/db/mobile-access";
-import { aiModels, characterDrafts, characters, chatRooms, user } from "@/db/schema";
+import { aiModels, banners, characterDrafts, characters, chatRooms, notices, user } from "@/db/schema";
 import { lockApprovedSource, reviewWork, submitWork } from "@/lib/access/works";
 import { MODELS } from "../seed-data";
 
@@ -15,6 +15,7 @@ import { MODELS } from "../seed-data";
 // 빈 임시 PGlite만 쓴다. 기존 DB에는 연결하지 않는다.
 const FORWARD = readFileSync("scripts/ops/2026-12-22-model-lineup-pricing.sql", "utf8");
 const ROLLBACK = readFileSync("scripts/ops/2026-12-22-model-lineup-pricing-rollback.sql", "utf8");
+const NOTICE = readFileSync("scripts/ops/2026-12-22-price-cut-notice.sql", "utf8");
 const SOL = "openai-gpt-6-sol";
 const TERRA = "openai-gpt-61-terra";
 const HYDROGEN = "gemini-4-hydrogen";
@@ -119,9 +120,12 @@ test("가격·모델·방·작품·승인본·초안을 옮기고, 두 번 실�
 
   // 켜진 모델과 가격이 시드와 같다
   const enabled = await db.select().from(aiModels).where(eq(aiModels.enabled, true)).orderBy(aiModels.sortOrder);
-  const seed = MODELS.filter((m) => m.enabled !== false).map((m) => [m.id, m.cost, m.badge ?? ""]);
+  const cut = new Map(BEFORE.filter(([id, cost]) => cost > (MODELS.find((m) => m.id === id)?.cost ?? cost)));
+  const seed = MODELS.filter((m) => m.enabled !== false).map((m) => [m.id, m.cost, cut.has(m.id) ? "sale" : (m.badge ?? "")]);
   assert.deepEqual(enabled.map((m) => [m.id, m.cost, m.badge]).sort(), seed.sort());
   assert.deepEqual(enabled.map((m) => m.cost), [10, 35, 50, 70, 100, 200, 200]);
+  // 내린 네 모델만 이전 가격을 줄 그어 보여 준다
+  assert.deepEqual(enabled.filter((m) => m.listCost !== null).map((m) => [m.listCost, m.cost]), [[60, 50], [120, 100], [240, 200], [240, 200]]);
   assert.equal(enabled.find((m) => m.id === HELIUM)?.maxOutputTokens, 65536);
 
   // 방: 끄는 모델만 옮기고, 어느 방도 답변당 가격이 오르지 않는다
@@ -173,4 +177,24 @@ test("되돌릴 때 그 뒤에 사람이 바꾼 값은 지킨다", async () => {
   assert.ok(await approvedDigestMatches("hydrogen"));
   const [left] = await db.select({ n: sql<number>`count(*)::int` }).from(chatRooms).where(eq(chatRooms.modelId, HELIUM));
   assert.equal(left.n, 0);
+});
+
+test("공지와 배너는 한 번만 들어가고, 적힌 가격이 실제 바뀐 가격과 같다", async () => {
+  await client.exec(NOTICE);
+  await client.exec(NOTICE);
+  const [notice, ...moreNotices] = await db.select().from(notices);
+  const [banner, ...moreBanners] = await db.select().from(banners);
+  assert.deepEqual([moreNotices.length, moreBanners.length], [0, 0]);
+  assert.ok(notice.pinned && notice.published && banner.active);
+  assert.equal(banner.href, `/notices/${notice.id}`);
+  assert.ok(existsSync(`public${banner.imageUrl}`));
+  for (const [id, before] of BEFORE) {
+    const model = MODELS.find((m) => m.id === id)!;
+    if (model.cost < before) {
+      assert.ok(notice.body.includes(`· ${model.name}: ${before} → ${model.cost}크라운`), id);
+      assert.equal(before / model.cost, 1.2, "20% 더");
+    }
+  }
+  const helium = MODELS.find((m) => m.id === HELIUM)!;
+  assert.ok(notice.body.includes(`${helium.name}(${helium.cost}크라운)`));
 });
