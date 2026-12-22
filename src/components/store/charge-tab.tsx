@@ -16,6 +16,8 @@ import { getCurrentUser } from "@/lib/session";
 import { kstDay } from "@/lib/points";
 import { getSetting } from "@/lib/settings";
 import { AutoRechargeForm } from "./auto-recharge-form";
+import { StoreProducts } from "./room-store";
+import { StoreFeedback } from "./charge-feedback";
 import { StoreChargeOffer } from "./charge-offer";
 import { couponPreview } from "./charge-preview";
 import { CostGuide } from "./cost-guide";
@@ -87,73 +89,76 @@ export async function ChargeTab({ userId }: { userId: string }) {
           <h2 id="charge-title" className="text-lg font-bold tracking-tight lg:text-xl">
             {POINT_NAME} 단건 충전
           </h2>
+        </div>
+        <StoreProducts notice={<PaymentNotice />}>
           <p className="text-[13px] leading-relaxed text-muted-foreground">
             {model && <>{model.name} 기본 1회 {model.cost}{POINT_NAME}, 잔액 0 기준이에요. 모델과 출력량·옵션에 따라 횟수가 달라져요. </>}
             금액을 누르면 결제 전 확인창이 열려요.
           </p>
-        </div>
-        <StoreChargeOffer preview={preview} test={test} registerAction={registerStoreGift}>
-          <ul className="flex flex-col divide-y border-y">
-            {products.map((p) => {
-              // 미등록 쿠폰은 위의 비교 안내로만 남긴다. 지급 계산은 대화방과 같다.
-              const { total, present, bonus, step } = chargeQuote(p, gift, stepRate);
-              const count = model && repliesLeft(total, model.cost);
-              const extra = `보너스 ${bonus.toLocaleString()}${step ? ` (예상 스텝업 ${step.toLocaleString()} 포함)` : ""}`;
-              return (
-                <li
-                  key={p.id}
-                  className="flex items-center gap-3 py-3 tabular-nums"
-                >
-                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <p className="flex flex-wrap items-baseline gap-0.5">
-                      <span className="text-xl font-bold tracking-tight tabular-nums lg:text-[22px]">
-                        {total.toLocaleString()}
-                      </span>
-                      <span className="text-sm font-medium">{POINT_NAME}</span>
-                    </p>
-                    {count != null && <p className="text-[13px] font-medium text-primary">기본 약 {count.toLocaleString()}회</p>}
-                    {bonus > 0 && (
-                      <p className="break-keep text-xs text-muted-foreground">
-                        {p.amount.toLocaleString()} + {present ? `선물 ${present.toLocaleString()}` : extra}
-                      </p>
-                    )}
-                  </div>
-                  <PurchaseButton
-                    provider={provider}
-                    storeTest={test}
-                    storeRevision={storeChargeRevision(userId, provider, p, gift, stepRate, day)}
-                    emphasis={p.id === minimum.id}
-                    className="min-w-[6.5rem] shrink-0"
-                    item={{
-                      kind: "charge",
-                      productId: p.id,
-                      title: present
-                        ? `${POINT_NAME} ${p.amount.toLocaleString()} + 선물 ${present.toLocaleString()}`
-                        : `${POINT_NAME} ${p.amount.toLocaleString()}${bonus ? ` + ${extra}` : ""}`,
-                      price: p.price,
-                      details: [
-                        `충전 ${POINT_NAME} ${p.amount.toLocaleString()}개가 바로 들어와요. (유효기간: ${validity.short}, 요청하면 연장)`,
-                        ...(gift && present
-                          ? [
-                              `${withJosa(gift.title, "로")} 보너스 ${POINT_NAME} ${present.toLocaleString()}개를 더 드려요. (받은 날부터 ${gift.bonusDays}일, 환불 불가)`,
-                              ...(test ? ["테스트 결제도 등록한 쿠폰이 사용돼요."] : []),
-                              "상품 보너스와 스텝업 대신 선물이 적용돼요. 결제를 모두 환불하면 남은 선물도 사라져요.",
-                            ]
-                          : bonus > 0
-                            ? [`${extra} · 유효기간 없음, 환불 불가`]
-                            : []),
-                        ...(step ? ["스텝업 보너스는 결제 시점에 다시 계산해요."] : []),
-                        "결제 후 7일 안에, 사용하지 않은 충전분만 청약철회할 수 있어요.",
-                      ],
-                    }}
+          <StoreChargeOffer preview={preview} test={test} registerAction={registerStoreGift}>
+            <ul className="flex flex-col divide-y border-y">
+              {products.map((p) => {
+                // 미등록 쿠폰은 위의 비교 안내로만 남긴다. 지급 계산은 대화방과 같다.
+                const { total, present, bonus, step } = chargeQuote(p, gift, stepRate);
+                const count = model && repliesLeft(total, model.cost);
+                const extra = `보너스 ${bonus.toLocaleString()}${step ? ` (예상 스텝업 ${step.toLocaleString()} 포함)` : ""}`;
+                return (
+                  <li
+                    key={p.id}
+                    className="flex items-center gap-3 py-3 tabular-nums"
                   >
-                    {won(p.price)} 충전
-                  </PurchaseButton>
-                </li>
-              );
-            })}
-          </ul>
-        </StoreChargeOffer>
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <p className="flex flex-wrap items-baseline gap-0.5">
+                        <span className="text-xl font-bold tracking-tight tabular-nums lg:text-[22px]">
+                          {total.toLocaleString()}
+                        </span>
+                        <span className="text-sm font-medium">{POINT_NAME}</span>
+                      </p>
+                      {count != null && <p className="text-[13px] font-medium text-primary">기본 약 {count.toLocaleString()}회</p>}
+                      {bonus > 0 && (
+                        <p className="break-keep text-xs text-muted-foreground">
+                          {p.amount.toLocaleString()} + {present ? `선물 ${present.toLocaleString()}` : extra}
+                        </p>
+                      )}
+                    </div>
+                    <PurchaseButton
+                      provider={provider}
+                      storeTest={test}
+                      storeRevision={storeChargeRevision(userId, provider, p, gift, stepRate, day)}
+                      emphasis={p.id === minimum.id}
+                      className="min-w-[6.5rem] shrink-0"
+                      item={{
+                        kind: "charge",
+                        productId: p.id,
+                        title: present
+                          ? `${POINT_NAME} ${p.amount.toLocaleString()} + 선물 ${present.toLocaleString()}`
+                          : `${POINT_NAME} ${p.amount.toLocaleString()}${bonus ? ` + ${extra}` : ""}`,
+                        price: p.price,
+                        details: [
+                          `충전 ${POINT_NAME} ${p.amount.toLocaleString()}개가 바로 들어와요. (유효기간: ${validity.short}, 요청하면 연장)`,
+                          ...(gift && present
+                            ? [
+                                `${withJosa(gift.title, "로")} 보너스 ${POINT_NAME} ${present.toLocaleString()}개를 더 드려요. (받은 날부터 ${gift.bonusDays}일, 환불 불가)`,
+                                ...(test ? ["테스트 결제도 등록한 쿠폰이 사용돼요."] : []),
+                                "상품 보너스와 스텝업 대신 선물이 적용돼요. 결제를 모두 환불하면 남은 선물도 사라져요.",
+                              ]
+                            : bonus > 0
+                              ? [`${extra} · 유효기간 없음, 환불 불가`]
+                              : []),
+                          ...(step ? ["스텝업 보너스는 결제 시점에 다시 계산해요."] : []),
+                          "결제 후 7일 안에, 사용하지 않은 충전분만 청약철회할 수 있어요.",
+                        ],
+                      }}
+                    >
+                      {won(p.price)} 충전
+                    </PurchaseButton>
+                  </li>
+                );
+              })}
+            </ul>
+          </StoreChargeOffer>
+        </StoreProducts>
+        {provider !== "none" && <StoreFeedback test={test} />}
         <p className="break-keep text-xs leading-relaxed text-muted-foreground">
           1{POINT_NAME}은 약 1원이에요. 충전한 {POINT_NAME}은 {validity.long} 쓸 수 있고(요청하면 연장), 상품 보너스는 유효기간이 없어요.
         </p>

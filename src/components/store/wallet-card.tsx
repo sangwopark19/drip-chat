@@ -9,7 +9,7 @@ import { formatDay } from "./format";
  * 상점 지갑: 보유 크라운(충전·보너스·곧 만료), 충전 크라운 유효기간, 보유 플로린.
  * 좁은 화면에서는 결제 잔액과 제작자 수익을 구분하고 유효기간을 바로 아래에 둔다.
  */
-export async function WalletCard({ userId }: { userId: string }) {
+export async function WalletCard({ userId, chargeHref }: { userId: string; chargeHref: string }) {
   const wallet = await getWalletSummary(userId);
   const paid = wallet.paidValidity;
   return (
@@ -56,7 +56,7 @@ export async function WalletCard({ userId }: { userId: string }) {
       <div className="col-span-full border-t border-border/60 text-[13px] empty:hidden">
         {/* 충전 크라운 유효기간: 가장 먼저 끝나는 날, 곧 끝나는 수량, 유효기간이 지난 만료분. 자세한 내용은 충전 탭의 유효기간 목록에 있다. */}
         {(paid.nextExpiry || paid.expired > 0) && (
-          <Link href="/store#paid-validity" className="group flex items-center gap-2 py-3">
+          <Link href={chargeHref + "#paid-validity"} className="group flex items-center gap-2 py-3">
             <CalendarClock aria-hidden className="size-4 shrink-0 text-muted-foreground" />
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span>

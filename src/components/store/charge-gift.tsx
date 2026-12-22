@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 const untilText = (gift: ChargeGift) => (gift.endsAt ? `${kstMonthDay(new Date(gift.endsAt.getTime() - 1))}까지` : "");
 const maxText = (gift: ChargeGift) => (gift.maxBonus ? `최대 ${gift.maxBonus.toLocaleString()}${POINT_NAME}` : "");
 
-export function ChargeGiftNotice({ gift, className }: { gift: ChargeGift; className?: string }) {
+export function ChargeGiftNotice({ gift, className, chargeHref }: { gift: ChargeGift; chargeHref: string; className?: string }) {
   return (
     <div className={cn("mb-4 flex flex-col gap-2 rounded-xl bg-primary/[0.07] px-3.5 py-3 text-[13px]", className)}>
       <p role="status" className="flex items-center gap-1.5 font-semibold">
@@ -26,7 +26,7 @@ export function ChargeGiftNotice({ gift, className }: { gift: ChargeGift; classN
       </p>
       <div className="flex flex-wrap gap-2">
         <Button asChild size="sm" className="h-10 rounded-lg">
-          <Link href="/store">충전 상품 보기</Link>
+          <Link href={chargeHref}>충전 상품 보기</Link>
         </Button>
         <Button asChild variant="outline" size="sm" className="h-10 rounded-lg">
           <Link href="/">캐릭터 둘러보기</Link>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { CreditCard, FlaskConical, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -87,10 +87,45 @@ export function PurchaseButton({
   const submitting = useRef(false);
   const mock = provider === "mock";
   const test = provider === "toss" || room?.test || storeTest;
-  const storeCharge = !room && item.kind === "charge" && storeTest !== undefined;
+  const atStore = item.kind === "charge" && storeTest !== undefined;
+  const storeCharge = !room && atStore;
+  const fromRoom = !!room;
+  const button = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!atStore || !emphasis || provider === "none" || !button.current || typeof IntersectionObserver === "undefined") return;
+    const target = button.current;
+    // 작은 창에서 고정 상·하단 메뉴 뒤에 가려진 상품을 표시로 세지 않는다.
+    let observer: IntersectionObserver;
+    let counted = false;
+    function observe() {
+      observer?.disconnect();
+      if (counted || document.visibilityState !== "visible") return;
+      const top = document.querySelector("[data-app-header]")?.clientHeight ?? 0;
+      const bottom = document.querySelector('nav[aria-label="하단 메뉴"]')?.clientHeight ?? 0;
+      observer = new IntersectionObserver(entries => {
+        const entry = entries.at(-1);
+        if (counted || !target.isConnected || document.visibilityState !== "visible"
+          || !entry?.isIntersecting || entry.intersectionRatio < 0.5) return;
+        counted = true;
+        observer.disconnect();
+        trackEvent("store_offer_visible", { amount: item.price, test: !!test || mock, fromRoom });
+      }, { rootMargin: `-${top}px 0px -${bottom}px 0px`, threshold: 0.5 });
+      observer.observe(target);
+    }
+    observe();
+    window.addEventListener("resize", observe);
+    document.addEventListener("visibilitychange", observe);
+    return () => {
+      counted = true;
+      observer?.disconnect();
+      window.removeEventListener("resize", observe);
+      document.removeEventListener("visibilitychange", observe);
+    };
+  }, [atStore, emphasis, provider, item.price, test, mock, fromRoom]);
 
   // A→B→A처럼 계정이나 혜택이 원래 상태로 돌아와도 이전 동의는 되살리지 않는다.
-  if (storeCharge && agreedFor && !agreed) setAgreed(false);
+  if ((storeCharge || room) && agreedFor && !agreed) setAgreed(false);
 
   function onOpenChange(next: boolean) {
     if (pending) return;
@@ -101,8 +136,8 @@ export function PurchaseButton({
   function onConfirm() {
     if (submitting.current || !agreed || pending || room?.updating || provider === "none") return;
     submitting.current = true;
-    if (room) trackEvent("room_checkout_consent", { amount: item.price, test: room.test });
-    if (storeCharge) trackEvent("store_checkout_consent", { amount: item.price, test: !!test || mock });
+    if (room && !atStore) trackEvent("room_checkout_consent", { amount: item.price, test: room.test });
+    if (atStore) trackEvent("store_checkout_consent", { amount: item.price, test: !!test || mock, fromRoom });
     startTransition(async () => {
       try {
         const input = {
@@ -133,6 +168,7 @@ export function PurchaseButton({
         if (provider === "firstpay") {
           const checkout = await startFirstPayCheckout(input);
           if (!checkout.ok) return failed(checkout.error);
+          if (atStore || room) trackEvent(atStore ? "store_order_ready" : "room_order_ready", { test: !!test, fromRoom });
           if (!(await save(checkout.data.slot))) return failed(unsaved);
           setOpen(false);
           setAgreed(null);
@@ -168,15 +204,16 @@ export function PurchaseButton({
   return (
     <>
       <Button
+        ref={button}
         type="button"
         variant={emphasis ? "default" : "outline"}
         disabled={provider === "none" || pending || room?.updating}
         onClick={() => {
           if (room) {
-            trackEvent("room_product_select", { amount: item.price, test: room.test });
+            if (!atStore) trackEvent("room_product_select", { amount: item.price, test: room.test });
             room.refresh();
           }
-          if (storeCharge) trackEvent("store_product_select", { amount: item.price, test: !!test || mock });
+          if (atStore) trackEvent("store_product_select", { amount: item.price, test: !!test || mock, fromRoom });
           setOpen(true);
         }}
         className={cn("min-h-11 rounded-xl font-semibold tabular-nums", emphasis && "bg-brand text-white shadow-sm shadow-primary/20 hover:brightness-110", className)}
@@ -212,7 +249,7 @@ export function PurchaseButton({
           </div>
 
           {room && <fieldset className="min-w-0" disabled={pending}>{room.notice}</fieldset>}
-          {storeCharge && agreedFor === false && (
+          {(storeCharge || room) && agreedFor === false && (
             <p role="alert" className="text-sm font-medium">계정이나 충전 조건이 바뀌었어요. 내용을 다시 확인하고 동의해 주세요.</p>
           )}
           <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-muted-foreground">

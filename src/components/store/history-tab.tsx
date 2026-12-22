@@ -6,7 +6,7 @@ import { OrderList } from "./order-list";
 import { PassHistoryList } from "./pass-history";
 import { PointHistoryFeed } from "./point-history-feed";
 import { StoreSection } from "./section";
-import { storeHref } from "./store-tabs";
+import { storeHref } from "./store-href";
 
 const VIEWS = [
   { value: "points", label: `${POINT_NAME} 내역` },
@@ -17,7 +17,7 @@ type View = (typeof VIEWS)[number]["value"];
 
 const FILTER_LABEL: Record<HistoryFilter, string> = { all: "전체", earn: "적립", use: "사용", expire: "만료" };
 
-export async function HistoryTab({ userId, view, filter }: { userId: string; view?: string; filter?: string }) {
+export async function HistoryTab({ userId, view, filter, fromRoom }: { userId: string; fromRoom: boolean; view?: string; filter?: string }) {
   const current: View = VIEWS.some((v) => v.value === view) ? (view as View) : "points";
   const f: HistoryFilter = (HISTORY_FILTERS as readonly string[]).includes(filter ?? "") ? (filter as HistoryFilter) : "all";
 
@@ -26,19 +26,19 @@ export async function HistoryTab({ userId, view, filter }: { userId: string; vie
       {/* 내역 종류·필터는 탐색 화면(filter-chips segmented)과 같은 회색 바탕 알약 묶음이다. */}
       <nav className="scrollbar-none flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-1" aria-label="이용 내역 종류">
         {VIEWS.map((v) => (
-          <Chip key={v.value} href={storeHref("history", v.value === "points" ? {} : { view: v.value })} active={current === v.value}>
+          <Chip key={v.value} href={storeHref("history", { fromRoom, view: v.value })} active={current === v.value}>
             {v.label}
           </Chip>
         ))}
       </nav>
-      {current === "points" && <PointsView userId={userId} filter={f} />}
+      {current === "points" && <PointsView userId={userId} filter={f} fromRoom={fromRoom} />}
       {current === "orders" && <OrdersView userId={userId} />}
       {current === "passes" && <PassesView userId={userId} />}
     </div>
   );
 }
 
-async function PointsView({ userId, filter }: { userId: string; filter: HistoryFilter }) {
+async function PointsView({ userId, filter, fromRoom }: { userId: string; filter: HistoryFilter; fromRoom: boolean }) {
   const page = await listPointHistory(userId, { filter });
   return (
     <StoreSection
@@ -47,7 +47,7 @@ async function PointsView({ userId, filter }: { userId: string; filter: HistoryF
     >
       <div role="group" aria-label="내역 필터" className="mb-3 flex w-fit max-w-full gap-0.5 rounded-full bg-muted p-1">
         {HISTORY_FILTERS.map((value) => (
-          <Chip key={value} small href={storeHref("history", value === "all" ? {} : { f: value })} active={filter === value}>
+          <Chip key={value} small href={storeHref("history", { fromRoom, filter: value })} active={filter === value}>
             {FILTER_LABEL[value]}
           </Chip>
         ))}

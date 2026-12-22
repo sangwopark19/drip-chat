@@ -104,7 +104,20 @@ test("공유·광고 방문, 가입과 체험 이관, 정상 새 답변, 실제 
   await event("switch","store_coupon_visible",24,"/store",{state:"eligible"});
   await event("switch","store_coupon_attempt",24.1,"/store");
   await event("switch","store_coupon_registered",24.11,"/store");
-  await event("switch","store_product_select",24.2,"/store");
+  await event("switch","store_product_select",24.2,"/store",{fromRoom:true});
+  await event("switch","store_room_ready",24.11,"/store");
+  await event("switch","store_room_back",24.3,"/store");
+  await event("switch","store_defer_reason",24.4,"/store",{reason:"coupon"});
+  await event("share","store_defer_reason",44.21,"/store",{reason:"price",test:true});
+  await event("switch","room_order_ready",24.31,"/chat/" + target);
+  await event("switch","store_order_ready",24.24,"/store",{fromRoom:true});
+  await event("switch","store_offer_visible",24.15,"/store",{fromRoom:true});
+  await event("switch","store_offer_visible",24.16,"/store",{fromRoom:true});
+  await event("share","store_offer_visible",44.18,"/store",{fromRoom:false});
+  for (const session of ["staff","tester","owner","ignored"]) {
+    await event(session,"store_offer_visible",24.18,"/store",{fromRoom:true});
+  }
+  await event("share","store_checkout_consent",44.2,"/store",{fromRoom:true,test:true});
   await event("share","store_product_select",44.1,"/store",{test:true});
   await event("share","store_product_select",44.12,"/other");
   await event("switch","room_offer_visible",23.3,"/chat/" + target);
@@ -168,6 +181,8 @@ test("공유·광고 방문, 가입과 체험 이관, 정상 새 답변, 실제 
   assert.deepEqual([v.input, v.suggestions, v.inputMs], [1,1,872]);
   assert.deepEqual([v.opening, v.promptSignup, v.promptLogin], [1,1,0]);
   const a = data.actions;
+  assert.deepEqual([a.storeVisible,a.linked,a.linkedVisible,a.linkedProduct,a.linkedConsent,a.linkedReady,a.linkedBack], [2,1,1,1,0,1,1]);
+  assert.deepEqual([a.storeCouponUnclear,a.storePrice,a.storeReady,a.roomReady], [1,0,1,1]);
   assert.deepEqual([a.later,a.method,a.price,a.freeOnly],[1,1,0,0]);
   assert.deepEqual([a.roomCouponVisible,a.roomVerify,a.roomCouponError,a.storeCouponVisible,
     a.storeAttempt,a.storeRegistered,a.storeProduct,a.storeConsent],[1,1,0,1,1,1,1,0]);
