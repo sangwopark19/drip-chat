@@ -114,8 +114,9 @@ let consentFallback: string | null = null;
  */
 const hasConsent = () => isAnalyticsAllowed(storageGet(COOKIE_CONSENT_KEY) ?? consentFallback, canUseLocalStorage());
 
+/** 같은 캠페인이라도 소재가 다르면 다른 유입이다. 양쪽 모두 browserCampaign을 거쳐 등록하지 않은 소재는 비어 있다. */
 const sameCampaign = (a?: Record<string, string>, b?: Record<string, string>) =>
-  !!a && !!b && ["utm_source", "utm_medium", "utm_campaign"].every(key => a[key] === b[key]);
+  !!a && !!b && ["utm_source", "utm_medium", "utm_campaign", "utm_content"].every(key => a[key] === b[key]);
 
 /**
  * 쿠폰 주소가 같은 탭에서 가입·로그인 화면으로 넘어온 경우의 유입 값. 앞 화면이 이미 시작한 방문을 둘로 나누지 않는 데 쓴다.

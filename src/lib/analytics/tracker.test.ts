@@ -147,6 +147,18 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     const advert = sent.at(-1)!.s;
     page("?open=kakao&" + paid, tabA, "/signup");
     assert.notEqual(current(), advert);
+    // 같은 캠페인이라도 소재가 다른 가입 주소는 앞 소재의 방문에 붙이지 않는다. 등록하지 않은 소재는 이동할 때 버려져 같은 방문으로 본다.
+    const reel = "utm_source=instagram&utm_medium=paid_social&utm_campaign=areun_ig_dec26";
+    page("?coupon=AREUNXMAS&" + reel + "&utm_content=chae_reel_a", tabA, "/store");
+    const reelA = current();
+    page("?next=%2Fstore&" + reel + "&utm_content=chae_reel_a", tabA, "/signup");
+    assert.equal(current(), reelA);
+    page("?next=%2Fstore&" + reel + "&utm_content=chae_reel_b", tabA, "/signup");
+    assert.notEqual(current(), reelA);
+    page("?coupon=AREUNXMAS&" + paid + "&utm_content=private", tabA, "/store");
+    const unknown = current();
+    page("?next=%2Fstore&" + paid, tabA, "/signup");
+    assert.equal(current(), unknown);
     window.__dripAnalytics!.signedOut!();
     assert.equal(window.__dripAnalytics!.campaign?.(), undefined);
     assert.equal(tabA.has(SESSION_KEY), false);
