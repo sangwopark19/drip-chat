@@ -28,8 +28,8 @@ import { FORMAT_INSTRUCTION, type ReplyFormat } from "../src/lib/reply-layout";
  * --dry: 요청하지 않고 앞부분이 어디까지 같은지와 예상 비용만 센다. --from: 요청하지 않고 남은 결과 파일을 다시 요약한다.
  * 이전 방식: 고정 키 없음, 메모리북은 늘 시스템 프롬프트, 양식 단축어를 쓴 턴은 시스템 프롬프트의 출력 형식을 바꿈.
  *
- * 운영과 같은 키로 돌려도 이용자의 한도를 빼앗지 않게 모델마다 요청 수와 입력 토큰을 묶고(RPM·TPM), 429를 한 번 받으면 그 모델은 멈춘다.
- * 비용은 보내기 전에 그 요청의 최대 금액까지 더해 --max-usd(최대 4)를 넘으면 보내지 않는다. 결과는 요청마다 파일에 덧붙여 중간에 멈춰도 남는다.
+ * 운영과 같은 키로 돌려도 이용자의 한도를 빼앗지 않게 모델마다 요청 수와 입력 토큰을 묶고(RPM·TPM), 429나 5xx를 한 번 받으면 다시 시도하지 않고 전체를 멈춘다.
+ * 비용은 보내기 전에 이미 나간 요청과 그 요청의 최대 금액까지 더해 --max-usd(최대 4)를 넘으면 보내지 않는다. 실패한 요청도 입력 비용은 쓴 것으로 센다. 결과는 요청마다 파일에 덧붙여 중간에 멈춰도 남는다.
  * 키와 요청 헤더, 서버의 오류 본문은 화면과 파일에 남기지 않는다.
  */
 
@@ -162,6 +162,7 @@ async function loadPrices(models: string[]) {
 /** 한국어 글자 수로 어림한 최대 토큰. Claude는 글자보다 토큰이 많다(2026-12-22 답변 실측 약 0.9자/토큰, 나머지 약 1.5자/토큰). */
 const maxTokens = (model: string, chars: number) => Math.ceil(chars / (model.startsWith("claude") ? 0.8 : 1.2));
 
+/** 한도와 견주는 금액. 청구액에 실패한 요청의 입력 비용을 더해 실제보다 적게 세지 않는다. */
 let spent = 0;
 /** 답을 기다리는 요청의 최대 금액 */
 let held = 0;
@@ -175,6 +176,8 @@ type Row = {
 };
 let rows: Row[] = [];
 const lastPrefix = new Map<string, string>();
+/** 요청을 보내지 않고 예상 비용만 세는 중 */
+let planning = false;
 const dry = { count: 0, usd: 0, max: 0, by: new Map<string, number>() };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -205,8 +208,9 @@ async function send(row: Pick<Row, "mode" | "model" | "variant" | "room" | "step
   const price = prices.get(model)!;
   const chars = system.length + messages.reduce((n, m) => n + String(m.content).length, 0);
   const tokens = maxTokens(model, chars);
-  const most = (tokens * price.write + maxOutputTokens * price.output) / 1e6;
-  if (DRY) {
+  const inputMost = (tokens * price.write) / 1e6;
+  const most = inputMost + (maxOutputTokens * price.output) / 1e6;
+  if (planning) {
     const flat = JSON.stringify([system, ...messages.map((m) => m.content)]);
     const key = `${row.mode}|${model}|${row.variant}|${row.room}`;
     const before = lastPrefix.get(key) ?? "";
@@ -219,7 +223,7 @@ async function send(row: Pick<Row, "mode" | "model" | "variant" | "room" | "step
     const usd = (input * (hit * price.read + (1 - hit) * price.write) + Math.min(maxOutputTokens, 1500) * price.output) / 1e6;
     dry.usd += usd;
     dry.by.set(`${row.mode} ${model}`, (dry.by.get(`${row.mode} ${model}`) ?? 0) + usd);
-    console.log(`${row.mode} ${model} ${row.variant} ${row.step.padEnd(10)} 글자 ${flat.length}, 앞 요청과 같은 앞부분 ${Math.round(hit * 100)}%`);
+    if (DRY) console.log(`${row.mode} ${model} ${row.variant} ${row.step.padEnd(10)} 글자 ${flat.length}, 앞 요청과 같은 앞부분 ${Math.round(hit * 100)}%`);
     return;
   }
   if (stopped || blocked.has(model)) return;
@@ -249,16 +253,19 @@ async function send(row: Pick<Row, "mode" | "model" | "variant" | "room" | "step
           : (read * price.read + write * price.write + Math.max(0, input - read - write) * price.input + output * price.output) / 1e6;
       }
       failures.delete(model);
+      // 최대 금액을 잘못 어림한 모델은 한도를 지킬 수 없으므로 더 보내지 않는다.
+      if (usd > most) blocked.set(model, `한 번에 예상 최대 $${most.toFixed(3)}보다 많은 $${usd.toFixed(3)} 청구`);
       result = { ...base, usd, input: input ?? 0, output: output ?? 0, read, write, ...(keepText ? { text: r.text } : {}) };
     } catch (err) {
       const status = APICallError.isInstance(err) ? err.statusCode : undefined;
       const failed = (failures.get(model) ?? 0) + 1;
       failures.set(model, failed);
-      if (status === 429) blocked.set(model, "요청 한도(429)");
+      if (status === 429 || (status && status >= 500)) stopped = `HTTP ${status}를 받아 전체를 멈춥니다`;
+      else if (status === 401 || status === 402 || status === 403) stopped = `키나 잔액을 확인해 주세요 (HTTP ${status})`;
       else if (failed >= 3) blocked.set(model, "연속 실패 3회");
-      if (status === 401 || status === 402 || status === 403) stopped = `키나 잔액을 확인해 주세요 (${status})`;
-      // HTTP 오류는 청구되지 않는다. 시간 초과처럼 청구 여부를 모르면 최대 금액을 쓴 것으로 본다.
-      result = { ...base, usd: status ? 0 : most, input: 0, output: 0, read: 0, write: 0, error: status ? `HTTP ${status}` : err instanceof Error ? err.name : "알 수 없는 오류" };
+      // 시간 초과처럼 응답이 없으면 답변까지 만들어졌을 수 있어 최대 금액으로 센다.
+      spent += status ? inputMost : most;
+      result = { ...base, usd: 0, input: 0, output: 0, read: 0, write: 0, error: status ? `HTTP ${status}` : err instanceof Error ? err.name : "알 수 없는 오류" };
     }
     held -= most;
     spent += result.usd;
@@ -381,6 +388,7 @@ function report() {
   for (const [model, why] of blocked) console.log(`중단 ${model}: ${why}`);
   if (stopped) console.log(`중단: ${stopped}`);
   console.log(`[cache-compare] 청구액 합 $${rows.reduce((a, r) => a + r.usd, 0).toFixed(4)}, 요청 ${rows.length}회, 결과 ${FROM ?? OUT}`);
+  if (!FROM && rows.some((x) => x.error)) console.log(`  실패한 요청의 예상 비용까지 더하면 $${spent.toFixed(4)}`);
 }
 
 async function main() {
@@ -393,34 +401,38 @@ async function main() {
   // 키가 비어 있으면 앱은 모의 모델로 답한다. 가짜 결과가 남지 않게 요청 전에 멈춘다.
   if (!DRY && (isMockMode() || !process.env.VENICE_API_KEY?.trim())) throw new Error("VENICE_API_KEY가 비어 있어 멈춥니다. 요청을 보내지 않았습니다");
 
-  const queues = new Map<string, (() => Promise<void>)[]>();
-  const add = (model: string, job: () => Promise<void>) => queues.set(model, [...(queues.get(model) ?? []), job]);
-  if (MODE === "all" || MODE === "turns") for (const m of TURN_MODELS) add(m, () => turnsPair(m));
-  if (MODE === "all" || MODE === "key") for (let i = 0; i < 8; i++) add(KEY_MODEL, () => keyPair(KEY_MODEL, i));
+  type Job = () => Promise<void>;
+  /** 모델마다 이어 쓰는 방(순서대로)과 실제 길이 답변 */
+  const queues = new Map<string, { rooms: Job[]; replies: Job[] }>();
+  const of = (model: string) => queues.get(model) ?? queues.set(model, { rooms: [], replies: [] }).get(model)!;
+  if (MODE === "all" || MODE === "turns") for (const m of TURN_MODELS) of(m).rooms.push(() => turnsPair(m));
+  if (MODE === "all" || MODE === "key") for (let i = 0; i < 8; i++) of(KEY_MODEL).rooms.push(() => keyPair(KEY_MODEL, i));
   if (MODE === "all" || MODE === "quality")
-    for (const m of QUALITY_MODELS) for (const item of QUALITY) for (const v of VARIANTS) for (const rep of [0, 1]) add(m, () => qualityReply(m, v, item, rep));
+    for (const m of QUALITY_MODELS) for (const item of QUALITY) for (const v of VARIANTS) for (const rep of [0, 1]) of(m).replies.push(() => qualityReply(m, v, item, rep));
   if (!queues.size) throw new Error("--mode는 all, turns, key, quality 중 하나입니다");
   await loadPrices([...queues.keys()]);
 
-  if (DRY) {
-    for (const jobs of queues.values()) for (const job of jobs) await job();
-    for (const [name, usd] of dry.by) console.log(`예상 ${name.padEnd(30)} $${usd.toFixed(3)}`);
-    console.log(`[cache-compare] 요청 ${dry.count}회, 예상 약 $${dry.usd.toFixed(2)}, 재사용이 전혀 없고 답변이 상한까지 길 때 $${dry.max.toFixed(2)} (한도 $${MAX_USD}에서 멈춤)`);
-    return;
-  }
+  // 보내기 전에 같은 요청을 만들어 보고 예상 비용을 센다.
+  planning = true;
+  for (const { rooms, replies } of queues.values()) for (const job of [...rooms, ...replies]) await job();
+  planning = false;
+  if (DRY) for (const [name, usd] of dry.by) console.log(`예상 ${name.padEnd(30)} $${usd.toFixed(3)}`);
+  console.log(`[cache-compare] 요청 ${dry.count}회, 예상 약 $${dry.usd.toFixed(2)}, 최대 $${Math.min(MAX_USD, dry.max).toFixed(2)} (이미 나간 요청의 최대 금액까지 더해 이 안에서 멈춤)`);
+  if (DRY) return;
   appendFileSync(OUT, "");
   process.once("SIGINT", () => {
     report();
     process.exit(130);
   });
-  const drain = async (model: string) => {
-    const jobs = queues.get(model)!;
+  const drain = async (jobs: Job[], workers: number) => {
     let next = 0;
-    await Promise.all(Array.from({ length: model === KEY_MODEL ? 4 : 2 }, async () => { while (next < jobs.length) await jobs[next++](); }));
+    await Promise.all(Array.from({ length: workers }, async () => { while (next < jobs.length) await jobs[next++](); }));
   };
+  // 방은 한 번에 한 쌍만 이어 보내, 분당 요청을 묶어도 방 안의 간격을 짧게 둔다.
+  const run = (model: string) => Promise.all([drain(of(model).rooms, 1), drain(of(model).replies, model === KEY_MODEL ? 1 : 2)]);
   // 한도에 먼저 닿아도 손익이 가장 크게 달라지는 앞의 두 모델은 남게 한다.
   const [first, second, ...rest] = queues.keys();
-  await Promise.all([drain(first), second && drain(second).then(() => Promise.all(rest.map(drain)))]);
+  await Promise.all([run(first), second && run(second).then(() => Promise.all(rest.map(run)))]);
   report();
 }
 
