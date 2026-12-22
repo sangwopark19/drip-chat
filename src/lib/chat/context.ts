@@ -4,7 +4,15 @@ import { and, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatRooms, messages, personas, roomClassifications, userNotes, type ChatRoom } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
-import { applyShortcut, buildSystemPrompt, buildTurnContext, mainSpeakerName, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
+import {
+  applyShortcut,
+  buildSystemPrompt,
+  buildTurnContext,
+  mainSpeakerName,
+  memoryBookPlacement,
+  scenarioOpening,
+  type PromptTurn,
+} from "@/lib/ai/prompt";
 import { creatorCommands } from "@/lib/chat-commands";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { contextWindow } from "@/lib/chat/context-window";
@@ -224,9 +232,9 @@ export async function buildChatContext(opts: BuildOptions) {
     // 상태창을 켠 작품은 캐릭터 답변에서 태그를 뺀 글로 로어북 키워드를 찾는다.
     statusWindow: statusWindowOn,
   });
+  const bookPlace = memoryBookPlacement(start);
   const system = buildSystemPrompt({
     character: opts.character,
-    replyFormat: shortcut.format,
     world,
     scenario,
     persona: opts.persona,
@@ -237,7 +245,7 @@ export async function buildChatContext(opts: BuildOptions) {
     // 소설 모드는 방에서 사용자가 고른 값이다 (2026-10-30부터 이전 제작자 고정 값 chatSettings.storyMode는 쓰지 않는다).
     storyMode: opts.room.storyMode,
     language: opts.language,
-    memoryBook: opts.room.memoryBook,
+    memoryBook: bookPlace === "system" ? opts.room.memoryBook : undefined,
     impersonation: opts.room.impersonation,
     photos: opts.photos ?? opts.room.imagesEnabled,
     inlineImages: opts.inlineImages,
@@ -251,6 +259,7 @@ export async function buildChatContext(opts: BuildOptions) {
     history: turns,
     appliedLore: settings.appliedLore,
     castCards: settings.contextCards,
+    memoryBook: bookPlace === "context" ? opts.room.memoryBook : undefined,
     memories: memories.map((m) => m.content),
     turnInstruction,
     userGender: opts.persona.gender,

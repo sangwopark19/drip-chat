@@ -85,8 +85,6 @@ export function developerTurnContext(body: Record<string, unknown>) {
 
 export type PromptInput = {
   character: PromptCharacter;
-  /** 이번 턴의 단축어 출력 형식. 문서에는 채팅/소설 문체나 화자 표시를 강제하지 않는다. */
-  replyFormat?: ReplyFormat;
   /** 작품에 연결한 세계관 (lib/worlds). 없으면 프롬프트는 세계관 기능 전과 글자 그대로 같다 */
   world?: Pick<PromptWorld, "name" | "prompt"> | null;
   scenario?: StartingScenario | null;
@@ -127,6 +125,8 @@ export type TurnContextInput = {
   lorebookLimit?: number;
   /** 본 채팅·미리보기에서 실제 선택·요금·표시에 공통으로 쓰는 항목 */
   appliedLore?: KeywordBook[];
+  /** 메모리북. 창이 아직 밀리지 않은 방에서만 여기에 둔다 (memoryBookPlacement). 밀린 뒤에는 시스템 프롬프트에 있다 */
+  memoryBook?: string;
   /** 세부기억에서 불러온 과거 대화 요약 */
   memories?: string[];
   /** 이번 턴 단축어·이어쓰기·재생성 방향·이미지 지시 */
@@ -306,7 +306,6 @@ export function publicImageCodes(images: CharacterImage[]) {
 
 export function buildSystemPrompt(input: PromptInput): string {
   const { character, scenario, persona, userNote, replyChars, adultLevel } = input;
-  const documentFormat = input.replyFormat && input.replyFormat !== "chat" ? input.replyFormat : null;
   const template = isSystemTemplate(character.systemTemplate) ? character.systemTemplate : DEFAULT_SYSTEM_TEMPLATE;
   const custom = isCustomTemplate(template);
   const userName = persona?.name?.trim() || "사용자";
@@ -423,24 +422,22 @@ export function buildSystemPrompt(input: PromptInput): string {
         ? `- ${withJosa(userName, "가")} 사진·셀카·모습을 보여 달라고 하거나 캐릭터가 사진을 찍어 보여 주는 장면이면, 상태 태그에 photo="사진 속 캐릭터의 모습·옷차림·장소를 한 문장으로" 속성을 덧붙인다. 그 밖의 답변에는 photo를 쓰지 않는다.`
         : "",
       // 소설 모드는 사용자가 방에서 고른 문체라 커스텀 템플릿에도 따른다. 기본 문체(*별표*·큰따옴표)는 커스텀 템플릿에 넣지 않는다.
-      documentFormat
-        ? `- 둘째 줄부터 단축어 결과만 쓴다. ${FORMAT_INSTRUCTION[documentFormat]} 인용문을 대화 말풍선으로 바꾸거나 화자 표시를 붙이지 않는다.`
-        : input.storyMode
+      input.storyMode
         ? "- 둘째 줄부터 소설처럼 서술한다. 3인칭 시점의 풍부한 지문으로 장면·감정·분위기를 묘사하고, 지문은 *별표* 없이 문단으로 쓰며 대사만 \"큰따옴표\"로 감싼다."
         : custom
           ? ""
           : "- 둘째 줄부터 본문을 쓴다. 행동·표정·상황 묘사는 *별표*로 감싸고, 대사는 \"큰따옴표\"로 감싼다.",
-      !documentFormat && template === "roleplay" && !input.storyMode
+      template === "roleplay" && !input.storyMode
         ? `- 1:1 대화 롤플레이다. ${withJosa(character.name, "으로")}서 ${withJosa(userName, "와")} 실제로 마주 보고 대화하듯 대사를 중심으로 쓰고, 행동·표정 묘사는 대사를 짧게 받쳐 주는 정도로만 쓴다.`
         : "",
-      !documentFormat && template === "simulation"
+      template === "simulation"
         ? "- 여러 등장인물이 나오는 이야기다. 서술자로서 캐릭터 상세 설정의 세계관과 등장인물을 활용해 장면을 진행하고, 장면에 나오는 여러 인물의 대사와 행동을 함께 서술한다. 대사마다 누가 말하는지 드러나게 쓴다."
         : "",
       // 화자 표시는 화면이 대사 옆에 그 인물의 이름·얼굴을 붙이는 데 쓴다. 소설 모드는 지문이 화자를 밝히므로 쓰지 않는다.
-      !documentFormat && !input.storyMode
+      !input.storyMode
         ? `- 큰따옴표 대사 앞에는 누가 말하는지 @이름@ 으로 표시한다 (예: ${speakerMarker(cast[0]?.name ?? mainSpeaker ?? "점원")} "…"). ${mainSpeaker ? `주인공은 ${speakerMarker(mainSpeaker)}, 다른 인물은 각자 이름을 매 대사 바로 앞에 쓴다.` : "작품 제목 대신 실제로 말하는 인물의 이름을 매 대사 바로 앞에 쓴다."} 지문에는 붙이지 않는다. ${input.impersonation ? `이용자(${userName})의 대사는 반드시 @이용자@ 로 표시하고, 반응은 이름을 밝힌 지문으로 쓴다.` : "이용자 몫은 쓰지 않는다."}`
         : "",
-      replyChars ? lengthRule(replyChars, template, character.systemPrompt, !!documentFormat || input.shortReply) : "",
+      replyChars ? lengthRule(replyChars, template, character.systemPrompt, input.shortReply) : "",
       // 고정 상태창을 켠 캐릭터만 (꺼져 있으면 빈 문자열이라 프롬프트가 글자 그대로 같다)
       statusWindowRule(input.statusWindow, fill),
       `- 본문과 상태 태그 값(${emotions.length > 1 ? "emotion 제외" : "emotion 포함"})은 ${language.prompt}로 자연스럽게 쓰고, 같은 표현이나 전개를 반복하지 않는다.`,
@@ -452,9 +449,8 @@ export function buildSystemPrompt(input: PromptInput): string {
 
   // 대화 중 바뀌는 유일한 섹션이라 맨 끝에 둔다. 갱신 주기(MEMORY_BOOK_INTERVAL)가 문맥 블록 크기와 같아
   // 대개 창이 넘어가 캐시를 새로 쓰는 턴에 함께 바뀐다(lib/chat/context-window.ts).
-  if (input.memoryBook?.trim()) {
-    sections.push(`# 메모리북 (지금까지의 줄거리, 반드시 일관성 유지)\n${input.memoryBook.trim()}`);
-  }
+  // 창이 아직 밀리지 않은 방의 메모리북은 턴 문맥으로 간다(memoryBookPlacement).
+  if (input.memoryBook?.trim()) sections.push(memoryBookSection(input.memoryBook));
 
   // system 배치: 장면 인물이 바뀌는 턴마다 달라지므로 메모리북보다도 뒤(맨 끝)에 둔다.
   if (cast.length && castPlacement === "system") {
@@ -465,7 +461,16 @@ export function buildSystemPrompt(input: PromptInput): string {
   return sections.join("\n\n");
 }
 
-/** 턴마다 바뀌는 문맥(로어북·떠올린 기억·특별 지시). 없으면 빈 문자열. */
+const memoryBookSection = (text: string) => `# 메모리북 (지금까지의 줄거리, 반드시 일관성 유지)\n${text.trim()}`;
+
+/**
+ * 메모리북을 넣을 곳. 창이 밀리기 전(start 0)에는 대화 전체가 이미 들어가 있어 메모리북이 처음 생기거나 바뀌어도 새로 알릴 내용이 적은데,
+ * 시스템 프롬프트에 두면 그 뒤 대화 기록이 모두 새 입력이 된다. 그래서 창이 밀릴 때까지는 턴 문맥에 두고,
+ * 창이 밀려 어차피 앞부분이 새로 계산되는 턴에 시스템 프롬프트로 옮긴다. 이용자가 직접 고친 내용은 어느 쪽이든 다음 답변부터 반영된다.
+ */
+export const memoryBookPlacement = (windowStart: number) => (windowStart > 0 ? "system" : "context");
+
+/** 턴마다 바뀌는 문맥(메모리북·로어북·떠올린 기억·특별 지시). 없으면 빈 문자열. */
 export function buildTurnContext(input: TurnContextInput): string {
   const names = { user: input.names.user.trim() || "사용자", char: input.names.char };
   const fill = (t: string) => fillPlaceholders(t, names);
@@ -474,6 +479,7 @@ export function buildTurnContext(input: TurnContextInput): string {
   // 시스템 프롬프트의 성별 지시는 대화가 길어지면 멀어지므로 매 턴 짧게 다시 붙인다(캐시 경계 뒤라 캐시는 그대로다).
   const gender = personaGenderRule(names.user, input.userGender, true);
   if (gender) sections.push(`# 고정 설정\n- ${gender}`);
+  if (input.memoryBook?.trim()) sections.push(memoryBookSection(input.memoryBook));
 
   // 인물 카드 본문은 로어북보다 앞에 둔다 (인물이 누구인지 먼저 알고 관련 설정을 읽게 한다). 로어북 개수·요금과는 무관하다.
   const cards = castCardsSection(input.castCards ?? [], fill);
@@ -553,6 +559,8 @@ export function withFormatReminder(
     cast?: readonly CastMember[] | null;
     /** 대사 앞 화자 표시(@이름@)도 다시 알린다 (채팅 모드일 때) */
     speakerMarkers?: boolean;
+    /** 이번 답변의 단축어 출력 형식. 시스템 프롬프트는 그대로 두고 여기서만 바꿔 알린다 (양식을 쓸 때마다 앞부분 캐시가 깨지지 않게) */
+    replyFormat?: ReplyFormat;
   } = {},
 ): ModelTurn[] {
   const index = turns.findLastIndex((t) => t.role === "user");
@@ -560,6 +568,7 @@ export function withFormatReminder(
   const emotions = emotionLabels(images);
   const limit = options.replyChars ? lengthLimit(options.replyChars, options.characterPrompt ?? "", options.shortReply) : undefined;
   const castNames = (options.cast ?? []).map((m) => m.name.trim());
+  const documentFormat = options.replyFormat && options.replyFormat !== "chat" ? options.replyFormat : null;
   const rules = [
     castNames.length
       ? '답변 첫 줄에 <status date="…" location="…" emotion="…" cast="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문'
@@ -567,6 +576,9 @@ export function withFormatReminder(
     emotions.length > 1 ? `emotion은 ${emotions.join("·")} 중 하나를 그대로` : "",
     castNames.length ? `cast는 지금 장면에 있는 인물만 ${castNames.join("·")} 중에서 쉼표로 구분(없으면 비움)` : "",
     options.speakerMarkers ? "대사 앞에 @말하는 인물 이름@" : "",
+    documentFormat
+      ? `이번 답변의 둘째 줄부터는 단축어 결과만 쓴다. ${FORMAT_INSTRUCTION[documentFormat]} 출력 형식 절의 지문·대사·화자 표시·장면 진행 규칙과 최소 분량은 이번 답변에 적용하지 않고, 인용문을 대화 말풍선으로 바꾸거나 @이름@ 표시를 붙이지 않는다. 필요한 내용만 짧고 완결되게 쓰고, 상한을 채우려고 문장·대화·댓글을 덧붙이지 않는다`
+      : "",
     options.inlineImages
       ? '본문 중 가장 강렬한 순간 바로 뒤에 <image scene="영어 장면 묘사"/> 한 줄'
       : options.photos

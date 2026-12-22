@@ -122,12 +122,11 @@ export async function POST(req: Request) {
   });
   const system = buildSystemPrompt({
     character,
-    replyFormat: shortcut.format,
     world,
     scenario,
     persona: persona ?? { name: userName, description: "" },
     replyChars,
-    shortReply: short || !!shortcut.format || multiplier < 1,
+    shortReply: short || multiplier < 1,
     adultLevel: await adultContentLevelFor(current, draft.isAdult),
     statusWindow,
     castPlacement: settings.castPlacement,
@@ -148,6 +147,7 @@ export async function POST(req: Request) {
     placement: contextPlacement(model.id),
     replyChars,
     shortReply: short || !!shortcut.format || multiplier < 1,
+    replyFormat: shortcut.format,
     characterPrompt: character.systemPrompt,
     statusWindow,
     cast,
