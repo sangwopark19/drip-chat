@@ -1,6 +1,6 @@
 import "server-only";
 import { firstPayConfig } from "@/lib/firstpay";
-import { parsePayRoutes, PAY_ROUTES, payChoices, payRouteKey, type PayMenu, type PayMethod, type PayStage } from "@/lib/pay-methods";
+import { parsePayRoutes, PAY_ROUTES, payChoices, payRouteKey, type PayGateway, type PayMenu, type PayMethod, type PayStage } from "@/lib/pay-methods";
 import { paymentProviderFor, PaymentError, realPaymentsOpen, tossChargeLeft, type OrderKind, type PaySelection } from "@/lib/payments";
 import { getSetting } from "@/lib/settings";
 import { tossLiveConfig, tossReviewConfig, type Buyer } from "@/lib/toss-review";
@@ -42,9 +42,12 @@ export function tossStageReady(stage: PayStage) {
 }
 
 /** 고른 수단을 어느 결제사로 받을지 서버에서 다시 정한다. 화면을 연 뒤 닫혔거나 한도를 넘었으면 이유를 알려 준다. */
-export async function selectPayment(buyer: Buyer, method: PayMethod, kind: OrderKind, price: number): Promise<PaySelection> {
+export async function selectPayment(buyer: Buyer, method: PayMethod, kind: OrderKind, price: number, expectedGateway?: PayGateway): Promise<PaySelection> {
   const choice = payChoices(await payMenu(buyer), kind, price).find((c) => c.method === method);
   if (!choice) throw new PaymentError("지금은 이 결제수단을 이용할 수 없어요. 다른 결제수단을 골라 주세요.");
   if (choice.blocked) throw new PaymentError(`${choice.blocked}. 다른 결제수단을 골라 주세요.`);
+  if (expectedGateway && expectedGateway !== choice.gateway) {
+    throw new PaymentError("결제사가 바뀌었어요. 결제 확인 창을 다시 열고 확인해 주세요.");
+  }
   return { gateway: choice.gateway, method: choice.method };
 }

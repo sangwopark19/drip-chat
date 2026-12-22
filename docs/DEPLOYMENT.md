@@ -95,10 +95,11 @@
 - 결제창에서 돌아온 결제는 로그인 없이 승인합니다. 휴대폰에서 결제 앱을 거치면 처음과 다른 브라우저로 돌아올 수 있기 때문입니다. 결과는 주문한 회원에게만 보여 줍니다.
 - 카카오톡·인스타그램 등 앱 안 브라우저에서는 결제 앱으로 넘어가지 않을 수 있어 외부 브라우저를 안내합니다.
 - 토스는 카드사마다 심사가 끝나야 그 카드로 결제됩니다. 간편결제에 등록한 카드도 마찬가지일 수 있습니다. 거절되면 결제사가 알려 준 이유와 함께 다른 카드나 결제수단을 안내하고, 주문은 닫혀 바로 다시 결제할 수 있습니다. 카드사 심사 상태는 상점관리자에서 봅니다.
-- 결제수단은 이름만 글자로 표시합니다. 로고는 각 사의 최신 사용 지침과 원본 파일을 받은 뒤 넣습니다.
+- 구매 창은 선택한 결제수단과 금액에 맞춰 카드 결제사를 안내합니다. 토스 카드가 열려 있어도 충전 한도를 넘으면 KPN 카드를 안내합니다. 확인한 결제사가 주문 직전에 바뀌면 주문을 만들지 않고 다시 확인하도록 안내합니다. 한도로 선택할 수 없는 수단에는 자물쇠를 표시하며, 오늘 선택 가능한 충전 상품 중 가장 큰 금액과 카드 사용 가능 여부를 알려 줍니다.
+- 카카오페이와 토스페이는 한글 이름과 공식 이미지를 함께 표시합니다. `public/images/payments/`의 원본은 [카카오페이 결제수단 가이드](https://partner.kakaopay.com/partner/online/guide/payment-method)의 노란 확장형 로고(`payment_icon_yellow_medium.png`)와 [토스페이 연동가이드](https://docs-pay.toss.im/)의 [로고 모음](https://static.toss.im/pay-docs/tosspay-logo.zip)에 있는 `Toss-Symbol.png`입니다. 교체할 때는 원본 색과 비율을 유지하고 두 테마에서 확인합니다. 네이버페이와 페이코는 이름만 표시합니다.
 - 간편결제 머니 결제의 현금영수증 발급 주체와 카드사·간편결제사의 업종 심사는 결제사에 확인합니다.
 
-자동 검사는 `pnpm exec tsx --conditions=react-server --test src/lib/toss-approval.test.ts src/lib/firstpay.test.ts src/lib/pay-methods.test.ts src/lib/pay-fail.test.ts src/lib/order-refunds.test.ts src/lib/charge-gift-choice.test.ts`입니다. 결제사와 통신하지 않으므로 5번을 대신하지 못합니다.
+자동 검사는 `pnpm exec tsx --conditions=react-server --test src/components/store/payment-options.test.ts src/lib/toss-approval.test.ts src/lib/firstpay.test.ts src/lib/pay-methods.test.ts src/lib/pay-fail.test.ts src/lib/order-refunds.test.ts src/lib/charge-gift-choice.test.ts`입니다. 결제사와 통신하지 않으므로 5번을 대신하지 못합니다.
 
 ### 광고 전환 추적 켜기
 
