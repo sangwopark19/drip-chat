@@ -9,6 +9,7 @@
   - 2026-12-07 갱신(사용자 결정): Google이 12-15에 Argon을 끝내고 Carbon으로 이어, Argon을 끄고 Gemini 4 Carbon(240)·Gemini 4 Hydrogen(150)을 켠다. 켜는 모델은 8개가 된다. 값과 실측은 `docs/ARCHITECTURE.md` '채팅 엔진', 운영 값은 `scripts/ops/2026-12-07-gemini-4-carbon-hydrogen.sql`.
   - 2026-12-22 갱신: 판매가를 낮추고(Flash 50 · Sonnet 100 · Carbon 200 · Opus 200) Hydrogen 자리에 Gemini Helium 70을 켠다. GPT-6 Sol은 끄고 Terra로 잇는다. 켜는 모델은 7개다. 운영 값은 `scripts/ops/2026-12-22-model-lineup-pricing.sql`.
   - 2026-12-22 16:44 위 갱신을 거뒀다. 판매가와 켜는 모델은 갱신 전(Flash 60 · Sonnet 120 · Carbon 240 · Opus 240, Sol 70 · Hydrogen 150)으로 돌아갔고 Helium은 끈다. 16:50에 Carbon 220 · Hydrogen 120으로 두 모델만 따로 내렸다.
+- 2026-12-22 갱신(사용자 지시): 출석 보상을 늘린다. 하루 100크라운에 더해 출석한 날 정해진 저가 모델 무료 답변을 주고, 누적 보상은 '이달 7·14·28일'에서 '시작일부터 3·5·7·14·28번째 도장(빠진 날이 있어도 이어짐)'으로 바꾼다. '무료 채팅 없음'은 이 무료 답변에 한해 바뀐다. 동작은 `docs/ARCHITECTURE.md` '리워드 운영 값', 운영 값은 `scripts/ops/2026-12-22-attendance-rewards.sql`.
 - 고급 모델 체험권은 만들지 않는다(가입 크라운으로 대신). 클로즈베타는 1기 150명에게 개발용 3만 크라운, 모델은 자유롭게(Argon 하루 50회 무료 방식은 하지 않음).
 - 만 14세 이상 가입은 그대로, 청소년 이용 시간·결제 한도는 지금 만들지 않는다.
 - 이벤트는 값이 정해진 것만 이번에 넣는다(시즌 패스·포토카드·굿즈 공모전·현장 QR·ICONS 오프라인 운영은 기획 뒤).

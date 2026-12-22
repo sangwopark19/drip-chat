@@ -1,8 +1,10 @@
 "use server";
 
+import { and, eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
+import { aiModels } from "@/db/schema";
 import {
   ADULT_CONTENT_LEVEL_INFO,
   ADULT_CONTENT_LEVELS,
@@ -16,6 +18,7 @@ import { notify } from "@/lib/notifications";
 import { recordPayoutDecision } from "@/lib/payout-requests";
 import { expirePointLots, kstDay } from "@/lib/points";
 import {
+  FREE_REPLIES_MAX,
   formatAttendanceBonuses,
   formatRouletteSlots,
   formatStepUpRates,
@@ -23,7 +26,7 @@ import {
   parseRouletteSlots,
   parseStepUpRates,
 } from "@/lib/rewards-config";
-import { getAdultContentLevel, getSetting, setSetting } from "@/lib/settings";
+import { discoverTabsMemo, getAdultContentLevel, getSetting, setSetting } from "@/lib/settings";
 import { currentAdmin, firstIssue, logAdminAction, NOT_ADMIN } from "./admin-guard";
 import { fail, ok, type ActionResult } from "./result";
 
@@ -100,6 +103,10 @@ const settingsSchema = z.object({
   rouletteSlots: rewardText(500, parseRouletteSlots),
   checkinAttendanceEnabled: z.boolean(),
   checkinAttendanceBonuses: rewardText(200, parseAttendanceBonuses),
+  checkinAttendanceFrom: z.union([z.literal(""), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "누적 출석 시작일은 날짜로 입력하세요")]),
+  chatAttendanceEnabled: z.boolean(),
+  attendanceFreeModel: z.string().trim().max(100),
+  attendanceFreeReplies: z.number().int("무료 답변 횟수는 정수로 입력하세요").min(0, "무료 답변 횟수는 0 이상 입력하세요").max(FREE_REPLIES_MAX, `무료 답변은 하루 ${FREE_REPLIES_MAX}회까지 정할 수 있어요`),
   chargeStepUpEnabled: z.boolean(),
   chargeStepUpRates: rewardText(200, parseStepUpRates),
   firstChargeGiftEnabled: z.boolean(),
@@ -122,6 +129,12 @@ export async function saveAppSettings(input: z.input<typeof settingsSchema>): Pr
   const parsed = settingsSchema.safeParse(input);
   if (!parsed.success) return fail(firstIssue(parsed.error));
   const s = parsed.data;
+  if (s.checkinAttendanceEnabled && !s.checkinAttendanceFrom) return fail("누적 출석 보너스를 켜려면 도장을 세기 시작할 날짜를 정하세요");
+  if (s.attendanceFreeReplies > 0) {
+    // 기본 차감이 있는, 지금 켜 둔 모델만 고른다. 0크라운 모델에는 따로 하루 한도(FREE_DAILY_LIMIT)가 있다.
+    const [model] = await db.select({ cost: aiModels.cost }).from(aiModels).where(and(eq(aiModels.id, s.attendanceFreeModel), eq(aiModels.enabled, true)));
+    if (!model || model.cost <= 0) return fail("무료 답변 모델은 켜 둔 유료 모델에서 고르세요");
+  }
   await setSetting("ttsModel", s.ttsModel);
   await setSetting("ttsVoiceFemale", s.ttsVoiceFemale);
   await setSetting("ttsVoiceMale", s.ttsVoiceMale);
@@ -139,6 +152,10 @@ export async function saveAppSettings(input: z.input<typeof settingsSchema>): Pr
   if (slots.ok) await setSetting("rouletteSlots", formatRouletteSlots(slots.value));
   await setSetting("checkinAttendanceEnabled", s.checkinAttendanceEnabled);
   if (attendance.ok) await setSetting("checkinAttendanceBonuses", formatAttendanceBonuses(attendance.value));
+  await setSetting("checkinAttendanceFrom", s.checkinAttendanceFrom);
+  await setSetting("chatAttendanceEnabled", s.chatAttendanceEnabled);
+  await setSetting("attendanceFreeModel", s.attendanceFreeModel);
+  await setSetting("attendanceFreeReplies", s.attendanceFreeReplies);
   await setSetting("chargeStepUpEnabled", s.chargeStepUpEnabled);
   if (stepUp.ok) await setSetting("chargeStepUpRates", formatStepUpRates(stepUp.value));
   await setSetting("firstChargeGiftEnabled", s.firstChargeGiftEnabled);
@@ -214,6 +231,7 @@ export async function saveAdultContentVisible(visible: boolean, reason: string):
     await setSetting("adultContentVisible", after, tx);
     await logAdminAction(admin, "setting", "adultContentVisible", `${label(before)} → ${label(after)}`, parsed.data.reason, tx);
   });
+  discoverTabsMemo.clear();
   refresh();
   return ok(undefined);
 }

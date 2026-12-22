@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { CHECKIN_REWARD } from "@/lib/config";
 import {
+  attendanceStamp,
   checkinRewardFor,
   DEFAULT_ATTENDANCE_BONUSES,
   DEFAULT_ROULETTE_SLOTS,
@@ -46,16 +47,16 @@ describe("룰렛 칸 형식", () => {
 
 describe("누적 출석 보너스 형식", () => {
   it("기본값을 읽고 일수 순으로 정리한다", () => {
-    const parsed = parseAttendanceBonuses("28:700, 7:300, 14:500");
+    const parsed = parseAttendanceBonuses("28:300, 7:100, 3:50, 14:200, 5:50");
     assert.ok(parsed.ok);
     assert.deepEqual(
       parsed.value.map((b) => b.day),
-      [7, 14, 28],
+      [3, 5, 7, 14, 28],
     );
     assert.equal(formatAttendanceBonuses(parsed.value), DEFAULT_ATTENDANCE_BONUSES);
   });
 
-  it("1일·29일 이상(없는 달이 있음)·중복 일수·0 보너스를 거절한다", () => {
+  it("첫 칸·판 밖의 칸·같은 칸 두 번·0 보너스를 거절한다", () => {
     for (const bad of ["", "1:100", "29:100", "7:200, 7:300", "7:0", "7:-1"]) {
       assert.equal(parseAttendanceBonuses(bad).ok, false, bad);
     }
@@ -89,13 +90,19 @@ describe("출석 보상", () => {
     assert.equal(nextAttendanceBonus(2, []), null);
   });
 
-  it("켜져 있으면 이달 누적 일수가 정한 날과 같을 때만 더한다(배수가 아니다)", () => {
+  it("켜져 있으면 정한 도장을 찍는 날에만 더한다(배수가 아니다)", () => {
     assert.equal(checkinRewardFor(7, false, bonuses).attendanceBonus, 300);
     assert.equal(checkinRewardFor(21, false, bonuses).attendanceBonus, 0);
     assert.equal(checkinRewardFor(28, false, bonuses).attendanceBonus, 700);
     assert.deepEqual(nextAttendanceBonus(5, bonuses), { inDays: 2, day: 7, bonus: 300 });
     assert.deepEqual(nextAttendanceBonus(14, bonuses), { inDays: 14, day: 28, bonus: 700 });
-    assert.equal(nextAttendanceBonus(28, bonuses), null);
+  });
+
+  it("28칸을 채우면 다음 출석부터 1칸으로 돌아가고, 다음 보너스 안내도 새 판으로 이어진다", () => {
+    assert.deepEqual([0, 1, 7, 27, 28, 29, 35, 56, 57].map(attendanceStamp), [0, 1, 7, 27, 28, 1, 7, 28, 1]);
+    assert.equal(checkinRewardFor(attendanceStamp(35), false, bonuses).attendanceBonus, 300);
+    assert.deepEqual(nextAttendanceBonus(28, bonuses), { inDays: 7, day: 7, bonus: 300 });
+    assert.deepEqual(nextAttendanceBonus(20, bonuses.slice(0, 1)), { inDays: 15, day: 7, bonus: 300 });
   });
 
   it("아른 클럽 출석 가산과 웰컴백(기본 보상 2배)을 더한다", () => {

@@ -15,7 +15,7 @@ import { lengthPrice, thinkingPrice } from "@/lib/model-output";
  * 메시지 1회·장면 이미지 자동 생성 차감액 계산 (서버·클라이언트 공용, 순수 함수).
  * 정액제(2026-12-22): 모델 + 출력량 배수 + 생각 + 유저노트 확장 + 세부기억 확장을 보내기 전에 한 번 받고, 답변 뒤에는 더 받지 않는다.
  * 화면이 보여 주는 값과 서버가 차감하는 값이 모두 messageCost().total이다. 답변을 만든 뒤에야 알 수 있는 값(답변 길이·적용된 로어북 수)은 넣지 않는다.
- * 무제한 이용권은 스탠다드 모델의 기본 차감만 없앤다.
+ * 무제한 이용권은 스탠다드 모델의 기본 차감만, 출석한 날의 무료 답변은 정해진 모델의 기본 차감만 없앤다.
  */
 
 /** 차감 계산에 쓰는 모델 정보 (ai_models 행·화면 모델 정보를 그대로 넘겨도 된다) */
@@ -31,6 +31,8 @@ export type PricingInput = {
   noteExtended: boolean;
   /** 세부기억을 켰을 때 불러올 조각 수 (0 = 꺼짐) */
   memoryChunks: number;
+  /** 출석한 날의 무료 답변을 쓴다 (lib/free-replies.ts). 이용권이 이미 기본 차감을 없애면 쓰지 않는다 */
+  freeReply?: boolean;
 };
 
 export function memoryExtraCost(chunks: number) {
@@ -66,8 +68,9 @@ export type MessageCost = ReturnType<typeof messageCost>;
 
 export function messageCost(input: PricingInput) {
   const coveredByPass = input.unlimitedPass && input.model.tier === "standard";
-  const base = coveredByPass ? 0 : input.model.cost;
-  // 길이·생각은 모델 정가 기준이라 무제한 이용권으로 기본이 면제돼도 붙는다.
+  const freeReply = !!input.freeReply && !coveredByPass && input.model.cost > 0;
+  const base = coveredByPass || freeReply ? 0 : input.model.cost;
+  // 길이·생각은 모델 정가 기준이라 무제한 이용권이나 출석 무료 답변으로 기본이 면제돼도 붙는다.
   const length = lengthPrice(input.model, input.multiplier);
   const thinking = thinkingPrice(input.model, input.thinking);
   const note = input.noteExtended ? USER_NOTE_EXTEND_COST : 0;
@@ -83,6 +86,8 @@ export function messageCost(input: PricingInput) {
     /** 메시지 1회에 받는 전부 */
     total: base + length + thinking + note + memory,
     coveredByPass,
+    /** 출석 무료 답변으로 기본 차감을 없앴다 */
+    freeReply,
   };
 }
 

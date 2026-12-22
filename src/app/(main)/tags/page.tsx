@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { MAX_SELECTED_TAGS, parseSelectedTags, tagsHref } from "@/lib/discover";
 import { homeSerif } from "@/lib/fonts";
 import { explorerTags, listCharacters, type CharacterSort } from "@/lib/queries/characters";
+import { guestTags, guestTagWorks } from "@/lib/queries/guest-tags";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
@@ -46,9 +47,10 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
   const sortKey = typeof sp.sort === "string" && sp.sort in SORTS ? sp.sort : "popular";
   const viewer = await getCurrentUser();
 
-  // 조합 주소가 몰려도 이 화면이 쿼리 세 개의 연결을 동시에 점유하지 않게 한다.
-  const { primary, popular } = await explorerTags(viewer);
-  const items = selected.length ? await listCharacters({ viewer, tagsAll: selected, sort: SORTS[sortKey], limit: 60 }) : null;
+  // 조합 주소로 몰리는 자동 수집기는 모두 비회원이다. 비회원은 인스턴스가 기억한 값만 써서 DB 연결을 쓰지 않는다 (lib/queries/guest-tags.ts).
+  const { primary, popular } = viewer ? await explorerTags(viewer) : await guestTags();
+  const list = { tagsAll: selected, sort: SORTS[sortKey], limit: 60 };
+  const items = !selected.length ? null : viewer ? await listCharacters({ viewer, ...list }) : await guestTagWorks(list.tagsAll, list.sort, list.limit);
 
   const toggle = (name: string) => {
     const next = selected.includes(name) ? selected.filter((t) => t !== name) : [...selected, name].slice(-MAX_SELECTED_TAGS);

@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 // 토스에 제출한 계정의 SHA-256(회원 ID + ":" + 소문자 이메일). 재가입·별칭·관리자 권한으로는 일치하지 않는다.
 // 운영 회원 정보나 비밀번호를 소스와 브라우저에 넣지 않는다.
 const REVIEWER = "d7633cd893f6a8771efa525032eff1e4709fd696e4ccb48a437ed95050a12ac1";
-export const TOSS_CHARGE_LIMIT = 50_000; // 한국 시간 하루 충전 합계는 이 값 미만
+export { TOSS_CHARGE_LIMIT } from "@/lib/pay-methods"; // 한국 시간 하루 충전 합계는 이 값 미만
 export type Buyer = { id: string; email: string; role: string };
 
 export function tossReviewHash() {
@@ -25,6 +25,23 @@ export function tossReviewConfig() {
   return { clientKey, secretKey };
 }
 
+/**
+ * 일반 회원의 실결제에 쓰는 라이브 키 한 벌(API 개별 연동 키). 하나라도 없거나 테스트·위젯 키가 섞이면 새 결제를 열지 않는다.
+ * 키가 있다고 바로 열리지는 않는다. 어떤 수단을 누구에게 열지는 관리자 설정이 정한다(lib/pay-routing.ts).
+ */
+export function tossLiveConfig() {
+  const clientKey = process.env.TOSS_CLIENT_KEY?.trim();
+  const secretKey = tossSecret("toss");
+  if (!clientKey || !/^live_ck_[A-Za-z0-9_-]+$/.test(clientKey) || !secretKey) return null;
+  return { clientKey, secretKey };
+}
+
+/** 관리자 화면에 보여 줄 라이브 키 상태. 빌드에 키가 안 들어간 것과 위젯 키처럼 종류가 다른 것은 고치는 방법이 달라 나눈다. */
+export function tossLiveState(): "ready" | "missing" | "invalid" {
+  if (tossLiveConfig()) return "ready";
+  return process.env.TOSS_CLIENT_KEY?.trim() && process.env.TOSS_SECRET_KEY?.trim() ? "invalid" : "missing";
+}
+
 /** 주문 생성 당시의 환경을 따른다. 테스트 주문에 실키를 쓰거나 그 반대로 쓰지 않는다. */
 export function tossSecret(provider: string) {
   // 새 결제창을 닫아도 승인 조회와 환불에는 원래 시크릿만 있으면 된다.
@@ -32,8 +49,8 @@ export function tossSecret(provider: string) {
     const key = process.env.TOSS_TEST_SECRET_KEY?.trim();
     return key && /^test_sk_[A-Za-z0-9_-]+$/.test(key) ? key : undefined;
   }
-  const legacy = process.env.TOSS_SECRET_KEY?.trim();
-  return provider === "toss" && legacy?.startsWith("live_sk_") ? legacy : undefined;
+  const live = process.env.TOSS_SECRET_KEY?.trim();
+  return provider === "toss" && live && /^live_sk_[A-Za-z0-9_-]+$/.test(live) ? live : undefined;
 }
 
 export const isTossOrder = (provider: string) => provider === "toss" || provider === "toss_test";
