@@ -92,7 +92,7 @@ export async function ChargeTab({ userId }: { userId: string }) {
         </div>
         <StoreProducts notice={<PaymentNotice />}>
           <p className="text-[13px] leading-relaxed text-muted-foreground">
-            {model && <>{model.name} 기본 1회 {model.cost}{POINT_NAME}, 잔액 0 기준이에요. 모델과 출력량·옵션에 따라 횟수가 달라져요. </>}
+            {model && <>{model.name} 기본 길이 1회 {model.cost}{POINT_NAME}, 잔액 0 기준이에요. 모델과 답변 길이에 따라 1회 값이 달라져요. </>}
             금액을 누르면 결제 전 확인창이 열려요.
           </p>
           <StoreChargeOffer preview={preview} test={test} registerAction={registerStoreGift}>

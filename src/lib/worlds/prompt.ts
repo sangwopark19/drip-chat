@@ -24,7 +24,7 @@ export const WORLD_LORE_PREFIX = "세계관 · ";
 
 /**
  * 로어북 선택 대상: 작품 로어북 뒤에 세계관 로어북을 잇는다.
- * 세계관 항목도 로어북이라 같은 규칙으로 고르고(selectLorebook), 적용 개수 상한과 추가 차감(lorebookExtraCost)에 함께 센다.
+ * 세계관 항목도 로어북이라 같은 규칙으로 고르고(selectLorebook), 적용 개수 상한에 함께 센다.
  * 순서는 작품 항목이 먼저라, 한도에 걸리면 세계관 항목이 먼저 밀린다.
  */
 export function withWorldLorebook(own: KeywordBook[], world: Pick<PromptWorld, "keywordBooks"> | null | undefined): KeywordBook[] {

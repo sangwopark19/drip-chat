@@ -230,7 +230,7 @@ export function KeywordTab({ draft, update, problems, characterId, scope = "work
         <Field
           label="답변당 적용 상한"
           info={COUNT_TOOLTIP}
-          description="기본 5개까지 추가 요금 없이 적용돼요. 이용자가 확장할 수 있는 상한을 정해요."
+          description="기본은 5개예요. 이용자가 늘릴 수 있는 상한을 정해요. 몇 개가 적용돼도 이용자가 내는 값은 같아요."
           action={<span className="text-sm font-semibold tabular-nums text-primary">{lorebookMax}개</span>}
         >
           <div className="flex items-center gap-2.5">

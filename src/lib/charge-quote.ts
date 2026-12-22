@@ -21,14 +21,14 @@ export function chargeQuote(product: ChargeProduct, gift: GiftTerms | null, rate
   return { present, step, bonus, total: product.amount + bonus };
 }
 
-/** 횟수는 선차감(모델·노트·기억) 기준. 출력·생각·실제 적용된 로어북·이미지는 별도다. */
+/** fixed는 메시지 1회 차감액 전부(messageCost의 total). 장면 이미지·음성은 따로 산다. */
 export function repliesLeft(spendable: number, fixed: number) {
   return fixed > 0 ? Math.max(0, Math.floor(spendable / fixed)) : null;
 }
 
 export function replyCountLabel(spendable: number, fixed: number, modelCost: number, freeUsed: number) {
   const left = repliesLeft(spendable, fixed);
-  if (left !== null) return `기본 약 ${left.toLocaleString("ko-KR")}회`;
+  if (left !== null) return `약 ${left.toLocaleString("ko-KR")}회`;
   if (modelCost === 0) return `오늘 무료 ${Math.max(0, FREE_DAILY_LIMIT - freeUsed)}회`;
   return "이용권 적용";
 }

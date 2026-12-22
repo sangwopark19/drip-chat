@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { autoImageCost } from "@/lib/chat/pricing";
-import { AUTO_IMAGE_DISCOUNT, BUBBLE_COLORS, LOREBOOK_EXTRA_COST, LOREBOOK_FREE_ENTRIES, POINT_NAME } from "@/lib/config";
+import { AUTO_IMAGE_DISCOUNT, BUBBLE_COLORS, POINT_NAME } from "@/lib/config";
 import { characterOutputDefaults } from "@/lib/model-output";
 import { templateShowsImages } from "@/lib/system-template";
 import { cn } from "@/lib/utils";
@@ -38,7 +38,6 @@ export function SettingsPanel({
   // 프롬프트 확장(custom_plus) 캐릭터는 캐릭터 이미지(감정 이미지·본문 이미지)를 대화에 쓰지 않는다.
   const showImages = templateShowsImages(character.systemTemplate);
   const autoCost = sceneImageCost === null ? null : autoImageCost(sceneImageCost);
-  const lorebookExtra = Math.max(0, room.lorebookLimit - LOREBOOK_FREE_ENTRIES);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -166,9 +165,8 @@ export function SettingsPanel({
               label="로어북 최대 적용 개수"
               hint={
                 <>
-                  대화에 키워드가 나온 설정을 최대 몇 개까지 함께 보낼지 정해요. {LOREBOOK_FREE_ENTRIES}개까지는 무료이고, 넘으면
-                  실제로 적용된 개수만큼 개당 {LOREBOOK_EXTRA_COST}
-                  {POINT_NAME}이 더해져요. (제작자 상한 {character.lorebookMax}개)
+                  대화에 키워드가 나온 설정을 최대 몇 개까지 함께 보낼지 정해요. 몇 개를 골라도 값은 같아요. (제작자 상한{" "}
+                  {character.lorebookMax}개)
                   {room.lorebookAdjusted && <span className="mt-1 block text-amber-400">제작자 설정이 바뀌어 {room.lorebookLimit}개로 조정했어요.</span>}
                 </>
               }
@@ -193,12 +191,6 @@ export function SettingsPanel({
                 >
                   <Plus />
                 </Button>
-                {lorebookExtra > 0 && (
-                  <span className="text-xs text-muted-foreground">
-                    최대 +{(lorebookExtra * LOREBOOK_EXTRA_COST).toLocaleString()}
-                    {POINT_NAME}
-                  </span>
-                )}
               </div>
             </SettingRow>
           )}

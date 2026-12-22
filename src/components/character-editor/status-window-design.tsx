@@ -230,7 +230,7 @@ export function StatusTemplateEditor({
           HTML로 꾸미기 (선택)
           <InfoTip>
             {
-              "펼친 상태창을 직접 만든 HTML 모양으로 보여 줘요. 비워 두면 기본 모양이에요.\n모양은 style 속성으로 적어요. style 태그에는 @keyframes만 쓸 수 있어요. script 태그, class, 이미지·링크·입력칸, url()은 쓸 수 없어서 빼고 보여 줘요.\nAI는 지금처럼 항목 값만 채우고, 꾸미는 데 추가 차감은 없어요."
+              "펼친 상태창을 직접 만든 HTML 모양으로 보여 줘요. 비워 두면 기본 모양이에요.\n모양은 style 속성으로 적어요. style 태그에는 @keyframes만 쓸 수 있어요. script 태그, class, 이미지·링크·입력칸, url()은 쓸 수 없어서 빼고 보여 줘요.\nAI는 지금처럼 항목 값만 채우고, 꾸며도 독자가 내는 값은 같아요."
             }
           </InfoTip>
         </Label>

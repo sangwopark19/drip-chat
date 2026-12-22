@@ -83,7 +83,7 @@ export const STAR_WON = 1;
 /** 단독 공개 설정 후 해제할 수 없는 기간(일) */
 export const EXCLUSIVE_LOCK_DAYS = 100;
 
-/** 유저노트 길이. 확장하면 메시지마다 USER_NOTE_EXTEND_COST 추가 차감 */
+/** 유저노트 길이. 확장하면 메시지 1회 값에 USER_NOTE_EXTEND_COST를 더한다 */
 export const USER_NOTE_MAX = 2000;
 export const USER_NOTE_EXTENDED_MAX = 4000;
 export const USER_NOTE_EXTEND_COST = 5;
@@ -97,16 +97,15 @@ export const MEMORY_BOOK_INTERVAL = 20;
 export const MEMORY_CHUNK_MESSAGES = 12;
 export const MEMORY_CHUNKS_BASE = 5;
 export const MEMORY_CHUNKS_MAX = 20;
-/** 기본 조각 수를 넘겨 5개씩 늘릴 때마다 메시지당 추가 차감 */
+/** 기본 조각 수를 넘겨 5개씩 늘릴 때마다 메시지 1회 값에 더하는 몫 */
 export const MEMORY_CHUNKS_STEP_COST = 10;
 export const MEMORY_CHUNK_MAX_CHARS = 600;
 
 /** 음성 듣기: 대사 100자당 차감 드립 (같은 답변을 다시 들으면 무료) */
 export const TTS_COST_PER_100 = 10;
 
-/** 로어북: 무료로 적용되는 개수, 그보다 많이 적용할 때 개당 추가 차감, 최대 적용 개수 */
-export const LOREBOOK_FREE_ENTRIES = 5;
-export const LOREBOOK_EXTRA_COST = 3;
+/** 로어북: 방의 기본 적용 개수와 최대 적용 개수. 몇 개를 적용해도 차감액은 같다 */
+export const LOREBOOK_DEFAULT_LIMIT = 5;
 export const LOREBOOK_MAX_LIMIT = 15;
 
 /** 대화 분기: 하루 최대 횟수 */
@@ -158,7 +157,7 @@ export const LOREBOOK_MAX_ENTRIES = 5;
 
 /*
  * 인물 카드 (다인캐·시뮬레이션의 등장인물, 2026-12). 메인 프롬프트(CHARACTER_PROMPT_MAX)와 따로 저장하고 따로 센다.
- * 로어북과 합치지 않는다: 적용 개수(lorebookApplied)에 세지 않고 추가 차감도 없다.
+ * 로어북과 합치지 않는다: 적용 개수(lorebookApplied)에 세지 않고 값도 같다.
  */
 /**
  * 한 작품의 인물 카드 수. 10장이던 것을 2026-12 다인캐 제작자 요청(17명 작품 이식)으로 20장으로 늘렸다.
@@ -236,46 +235,28 @@ export const CHARGE_PRODUCTS = [
 /** 결제 1건에 붙는 보너스 액면 합산 상한(상품 보너스 + 충전 스텝업 + 페이백 위크, 결제 금액 대비). 정책안 v2.8 원칙 */
 export const BONUS_TOTAL_CAP = 0.25;
 
-/**
- * @deprecated 2026-10-27~10-29의 글자 기준 답변 길이 추가 차감. 채팅은 2026-10-30부터 토큰 기준(아래 출력량·생각)으로 받는다.
- * 상점 비용 안내(components/store/cost-guide.tsx)가 아직 이 값과 OUTPUT_LEVELS로 안내문을 만들어, 그쪽을 옮기면 함께 지운다.
- */
-export const LENGTH_INCLUDED_CHARS = 1500;
-/** @deprecated LENGTH_INCLUDED_CHARS 참고 */
-export const LENGTH_UNIT_CHARS = 100;
-/** @deprecated LENGTH_INCLUDED_CHARS 참고 */
-export const LENGTH_UNIT_RATE = 0.05;
-/** 출력 상한·제한 시간에 잘린 답변은 추가 차감을 받지 않고, 본문이 이보다 짧으면 기본 차감까지 돌려준다(커뮤니티 하한 1,000자) */
+/** 출력 상한·제한 시간에 잘린 답변은 길이·생각 몫을 돌려주고, 본문이 이보다 짧으면 받은 금액을 모두 돌려준다(커뮤니티 하한 1,000자) */
 export const TRUNCATED_REFUND_CHARS = 1000;
 
-/** @deprecated 2026-10-29까지의 답변 길이 4단계. LENGTH_INCLUDED_CHARS 참고 (이전 캐릭터 설정 값은 lib/model-output.ts의 legacyMultiplier로 옮긴다) */
-export const OUTPUT_LEVELS = [
-  { value: 1, label: "짧게", chars: 800, hint: "약 800자", billedChars: 0 },
-  { value: 2, label: "보통", chars: 1500, hint: "약 1,500자", billedChars: 0 },
-  { value: 3, label: "길게", chars: 3000, hint: "약 3,000자", billedChars: 3600 },
-  { value: 4, label: "아주 길게", chars: 5000, hint: "약 5,000자", billedChars: 6000 },
-] as const;
-
 /*
- * 출력량·생각 (투킷식, 2026-10-30 사용자 결정). 답변 길이 단계(OUTPUT_LEVELS)를 대신한다.
+ * 출력량·생각. 값은 보내기 전에 정해지고 답변 뒤에는 더 받지 않는다(정액, 2026-12-22 사용자 결정. 그 전의 100토큰당 추가 차감을 대신한다).
  * - 출력량 배수: 모델 기본 출력 토큰(lib/model-output.ts의 outputBaseTokens) × 배수가 답변 출력 상한이다.
- *   기본 출력 토큰은 기본 차감에 들어 있고, 넘친 출력 토큰을 OUTPUT_TOKEN_UNIT개마다 모델 가격 × OUTPUT_TOKEN_RATE씩 받는다.
- * - 생각: 빠름·보통·깊음. 생각을 지원하는 모델에서 THINKING_BASE_TOKENS를 넘은 추론 토큰을 100개마다 모델 가격 × THINKING_TOKEN_RATE씩 받는다.
- * 비율은 투킷 모델표(초과 100토큰당 정가의 약 6%, 생각 약 3%)를 따랐다(docs/tookit-character-editor.md 9장).
+ *   1배까지는 모델 가격 그대로이고, 1배를 넘으면 늘린 1배마다 모델 가격의 LENGTH_STEP_PERCENT%를 고정가로 더한다.
+ * - 생각: 빠름·보통·깊음. 생각을 지원하는 모델에서 모델 가격의 THINKING_PRICE_PERCENT%를 고정가로 더한다.
  */
 export const OUTPUT_MULTIPLIERS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4] as const;
 export type OutputMultiplier = (typeof OUTPUT_MULTIPLIERS)[number];
 export const DEFAULT_OUTPUT_MULTIPLIER: OutputMultiplier = 1;
-export const OUTPUT_TOKEN_UNIT = 100;
-export const OUTPUT_TOKEN_RATE = 0.06;
-export const THINKING_BASE_TOKENS = 200;
-export const THINKING_TOKEN_RATE = 0.03;
+/** 늘린 1배마다 더하는 고정가 (모델 가격의 %). 배수만큼 길게 쓰는 모델(follows), 덜 길어지는 모델(partial), 2배를 넘으면 더 길어지지 않는 모델(little)을 나눈다 */
+export const LENGTH_STEP_PERCENT = { follows: 40, partial: 25, little: 10 } as const;
 export const THINKING_EFFORTS = [
   { value: "low", label: "빠름" },
   { value: "mid", label: "보통" },
   { value: "high", label: "깊음" },
 ] as const;
 export type ThinkingEffort = (typeof THINKING_EFFORTS)[number]["value"];
+/** 생각 단계마다 더하는 고정가 (모델 가격의 %) */
+export const THINKING_PRICE_PERCENT: Record<ThinkingEffort, number> = { low: 0, mid: 10, high: 20 };
 export const DEFAULT_THINKING_EFFORT: ThinkingEffort = "low";
 
 /** 캐릭터 응답 언어 */
