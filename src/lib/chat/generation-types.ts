@@ -22,30 +22,32 @@ export type GenerationInfo = {
 };
 
 /**
- * 답변 하나의 실제 차감 내역. 답변이 끝난 뒤 실제 토큰 수로 출력·생각 추가 차감을 받거나, 잘린 짧은 답변이면 기본 차감을 돌려준다
- * (lib/chat/reply-charge.ts). 화면이 답변 아래·입력창 차감 안내에 보여 준다.
+ * 답변 하나의 실제 차감 내역 (lib/chat/reply-charge.ts). 보내기 전에 본 값 그대로이고, 잘린 답변이면 돌려준 금액만큼 줄어든다.
+ * 받은 금액은 늘 base + output + thinking − refunded다 (배포 전에 열어 둔 화면도 같은 식으로 센다).
  */
 export type ReplyReceipt = {
   /** 본문 글자 수 (상태 태그 제외, 공백 포함) */
   chars: number;
-  /** 추가 차감을 센 본문 출력 토큰 (출력 상한까지) */
+  /** 본문 출력 토큰 (참고 값, 요금과 무관) */
   outputTokens: number;
-  /** 기본 차감에 들어 있는 출력 토큰 (모델 기본 출력) */
+  /** 1배 답변의 출력 토큰 */
   baseTokens: number;
-  /** 추가 차감을 센 생각 토큰 (생각 보통·깊음이고 지원하는 모델일 때만, 아니면 0) */
+  /** 추론 토큰 (참고 값, 요금과 무관) */
   reasoningTokens: number;
   /** 모델 사용량을 받지 못해(사용자가 멈춤 등) 토큰 수를 본문 글자 수로 추정했다 */
   estimated: boolean;
-  /** 보내기 전에 받은 몫 (모델 기본·유저노트·세부기억·로어북) */
+  /** 모델·유저노트·세부기억 몫 */
   base: number;
-  /** 출력 추가 차감 */
+  /** 길이 고정가 중 받은 몫 */
   output: number;
-  /** 생각 추가 차감 */
+  /** 생각 고정가 중 받은 몫 */
   thinking: number;
   /** 출력 상한·제한 시간에 잘린 답변 */
   truncated: boolean;
-  /** 잘린 짧은 답변이라 돌려준 드립 (기본 차감) */
+  /** 잘린 짧은 답변이라 받은 금액을 모두 돌려줬을 때 그 금액 (일부만 돌려줬으면 0) */
   refunded: number;
+  /** 잘린 답변이라 돌려준 금액 (전부 또는 길이·생각 몫) */
+  returned: number;
   /** 정산 뒤 잔액 */
   balance: number;
 };
@@ -69,8 +71,8 @@ export type ChatStreamData = {
   /** 사용 취소 뒤 잔액 (보류·회수 반영) */
   balance: number;
   /**
-   * 보내기 전 차감 결과. cost는 보내기 전에 받은 몫, extraMax는 답변 뒤 더 받을 수 있는 출력·생각 추가 차감의 최대.
-   * outputMultiplier·thinkingEffort는 실제로 쓴 출력량·생각 (잔액이 '최대'에 못 미치면 요청보다 낮다)
+   * 차감 결과. cost는 이번 답변에 받은 전부다.
+   * extraMax는 답변 뒤 추가 차감이 있던 때의 값으로, 배포 전에 열어 둔 화면을 위해 0으로 보낸다.
    */
   points: {
     balance: number;

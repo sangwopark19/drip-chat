@@ -2,14 +2,14 @@ import "server-only";
 import { streamText } from "ai";
 import { inReview } from "@/db";
 import { buildSystemPrompt, buildTurnContext, contextPlacement, mainSpeakerName, scenarioOpening, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
-import { guestModelId, isMockMode, languageModel, veniceOptions } from "@/lib/ai/provider";
+import { guestModelId, isMockMode, languageModel, utilityModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
-import { recordUsage, textUsage } from "@/lib/ai/usage";
+import { generateTextWithUsage, recordUsage, textUsage } from "@/lib/ai/usage";
 import { chatRoster, chatSpeakers, decodeSpeakerMarks, encodeSpeakerMarks } from "@/lib/cast-format";
 import { parseAssistantText } from "@/lib/chat-format";
 import { chatPlainText } from "@/lib/chat-preview";
 import { selectTurnSettings } from "@/lib/chat/turn-selection";
-import { classify } from "@/lib/mobile/safety";
+import { CHECK_RULE, classify } from "@/lib/mobile/safety";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
 import { guestName, guestScenario, type GuestView } from "./scenes";
@@ -28,6 +28,23 @@ function readable(raw: string, character: CharacterWithMeta, names: { user: stri
     const speaker = resolveSpeaker(name);
     return speaker ? speaker.player ? name : speaker.name : character.name;
   }).replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/**
+ * 단어 검사가 판단을 미룬 대화를 보조 모델이 한 번 더 본다. 띄어쓰기를 지우고 단어를 찾으므로 "하고 문을"(고문)이나 "침대"처럼 평범한 말도 여기로 온다.
+ * 확인하지 못하면 내보내지 않는다.
+ */
+async function confirmed(input: string, output: string, characterId: string) {
+  if (isMockMode()) return true;
+  try {
+    const { text, finishReason } = await generateTextWithUsage({
+      ...utilityModel(), instructions: CHECK_RULE, prompt: JSON.stringify({ input, output }),
+      temperature: 0, maxOutputTokens: 32, maxRetries: 0, abortSignal: AbortSignal.timeout(15_000),
+    }, { kind: "review", characterId });
+    return finishReason === "stop" && text.trim() === "SAFE";
+  } catch {
+    return false;
+  }
 }
 
 export async function guestReply(character: CharacterWithMeta, view: Pick<GuestView, "scene" | "turns">, text: string) {
@@ -78,6 +95,8 @@ export async function guestReply(character: CharacterWithMeta, view: Pick<GuestV
   // 검사가 끝나기 전에 원문, 상태 태그, 에셋이나 일부 스트림을 반환하지 않는다.
   const plain = chatPlainText(raw, { characterName: character.name, cast: character.cast, names, statusWindow: true }).trim();
   const answer = readable(raw, character, names);
-  if (!plain || !answer || answer.length > 4000 || classify(plain) !== "allow") return null;
+  if (!plain || !answer || answer.length > 4000) return null;
+  const verdicts = [classify(text), classify(plain)];
+  if (verdicts.includes("deny") || (verdicts.includes("hold") && !await confirmed(text, plain, character.id))) return null;
   return { model, text, answer };
 }

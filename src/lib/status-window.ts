@@ -24,8 +24,8 @@ export type { StatusWindowButtonGroup, StatusWindowConfig, StatusWindowField, St
  *
  * 단축어 버튼 묶음(buttons)과 HTML 디자인(template, lib/status-template.ts)은 화면에만 쓰고 프롬프트에는 넣지 않는다.
  *
- * 값은 답변 하나에 모두 합쳐 300자까지만 읽는다(넘는 몫은 자른다). 다 쓴 태그는 본문 글자 수·추가 차감에 들어가지 않는다
- * (차감에서 빼는 토큰은 출력 상한에 더 열어 둔 몫까지만, lib/ai/status-window-budget.ts). 형식이 깨진 태그 줄은 화면에서는 가리고 차감에는 본문으로 센다.
+ * 값은 답변 하나에 모두 합쳐 300자까지만 읽는다(넘는 몫은 자른다). 다 쓴 태그는 본문 글자 수에 들어가지 않는다
+ * (글자 수에서 빼는 토큰은 출력 상한에 더 열어 둔 몫까지만, lib/ai/status-window-budget.ts). 형식이 깨진 태그 줄은 화면에서는 가리고 글자 수에는 본문으로 센다.
  */
 
 /** 모델이 쓰는 태그 이름 */

@@ -1,11 +1,11 @@
 import type { CastMember, KeywordBook, StartingScenario } from "@/db/schema";
 import { selectCast } from "@/lib/ai/cast";
 import { selectLorebook, type PromptTurn } from "@/lib/ai/prompt";
-import { CAST_CARD_PLACEMENT, LOREBOOK_FREE_ENTRIES, LOREBOOK_MAX_LIMIT, type CastCardPlacement } from "@/lib/config";
+import { CAST_CARD_PLACEMENT, LOREBOOK_DEFAULT_LIMIT, LOREBOOK_MAX_LIMIT, type CastCardPlacement } from "@/lib/config";
 import { withWorldLorebook, type PromptWorld } from "@/lib/worlds/prompt";
 
 /*
- * 한 턴에 프롬프트에 넣을 설정을 고른다: 로어북(적용 개수가 요금에 들어간다)과 인물 카드(요금 없음).
+ * 한 턴에 프롬프트에 넣을 설정을 고른다: 로어북과 인물 카드. 어느 쪽도 요금에 들어가지 않는다.
  * 본 채팅(lib/chat/context.ts)과 제작 화면 채팅 테스트(api/characters/preview)가 이 함수 하나를 써서, 테스트에서 본 선택이 실제 대화와 같다.
  * DB·세션 없이 테스트한다.
  */
@@ -15,9 +15,9 @@ export function roomLorebookLimit(roomLimit: number, creatorMax?: number) {
   return Math.min(roomLimit, creatorMax ?? LOREBOOK_MAX_LIMIT, LOREBOOK_MAX_LIMIT);
 }
 
-/** 채팅 테스트의 로어북 적용 개수: 제작자가 정한 상한까지 (정하지 않았으면 무료 개수). 이용자가 방에서 올릴 수 있는 최대치로 본다 */
+/** 채팅 테스트의 로어북 적용 개수: 제작자가 정한 상한까지 (정하지 않았으면 기본 개수). 이용자가 방에서 올릴 수 있는 최대치로 본다 */
 export function previewLorebookLimit(creatorMax?: number) {
-  return Math.min(LOREBOOK_MAX_LIMIT, Math.max(LOREBOOK_FREE_ENTRIES, creatorMax ?? LOREBOOK_FREE_ENTRIES));
+  return Math.min(LOREBOOK_MAX_LIMIT, Math.max(LOREBOOK_DEFAULT_LIMIT, creatorMax ?? LOREBOOK_DEFAULT_LIMIT));
 }
 
 export type TurnSettingsInput = {
@@ -43,7 +43,7 @@ export type TurnSettingsInput = {
 };
 
 export function selectTurnSettings(input: TurnSettingsInput) {
-  // 세계관 로어북도 로어북이다: 작품 항목 뒤에 이어 같은 적용 개수 안에서 고르고, 적용 개수(요금)에 함께 센다.
+  // 세계관 로어북도 로어북이다: 작품 항목 뒤에 이어 같은 적용 개수 안에서 고른다.
   const keywordBooks = withWorldLorebook(input.keywordBooks, input.world);
   const lore = selectLorebook(keywordBooks, input.history, input.lorebookLimit, input.prioritizeUserKeywords, input.statusWindow);
   const cast = selectCast({
@@ -61,7 +61,7 @@ export function selectTurnSettings(input: TurnSettingsInput) {
     keywordBooks,
     appliedLore: lore.applied,
     loreTrace: lore.trace,
-    /** 요금 계산에 쓰는 로어북 적용 개수 (세계관 로어북 포함). 인물 카드는 몇 장을 불러와도 여기에 세지 않는다 */
+    /** 이번 답변에 적용한 로어북 개수 (세계관 로어북 포함). 인물 카드는 몇 장을 불러와도 여기에 세지 않는다 */
     lorebookApplied: lore.applied.length,
     castTrace: cast.trace,
     /** 불러온 인물 카드 이름 (답변 meta.castLoaded) */

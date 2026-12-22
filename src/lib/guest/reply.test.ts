@@ -133,3 +133,36 @@ test("답변의 지문과 화자는 남기고 상태 태그, 이미지, 링크 �
   // 회원 기본 답변의 절반을 채우게 하고, 상한만 알려 짧게 끝내게 하지 않는다.
   assert.match(sent.join("\n"), /공백 포함 750~950자/);
 });
+
+test("평범한 단어가 섞인 답변은 모델이 확인한 뒤 보여 주고, 금지어는 확인 없이 막는다", async t => {
+  let raw = "", verdict = "SAFE", asked: { model: string; content: string }[] = [];
+  t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    const base = { id: "1", created: 1, model: body.model };
+    if (!body.stream) {
+      asked.push({ model: body.model, content: body.messages.at(-1).content });
+      if (verdict === "FAIL") return new Response("", { status: 500 });
+      return Response.json({ ...base, choices: [{ index: 0, message: { role: "assistant", content: verdict }, finish_reason: "stop" }] });
+    }
+    const chunk = (delta: object, finish: string | null) => "data: " + JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n";
+    return new Response(chunk({ role: "assistant", content: raw }, null) + chunk({}, "stop") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+  });
+  const reply = async (answer: string, result = "SAFE", text = "들어갈게") => {
+    raw = answer; verdict = result; asked = [];
+    return inLive(async () => (await guestReply(work, { scene: "wish", turns: [] }, text))?.answer);
+  };
+  assert.equal(await reply("반품은 안 돼."), "반품은 안 돼.");
+  assert.equal(asked.length, 0);
+  // 띄어쓰기를 지우면 '고문'과 '자해'가 되는 말, 보낸 말에만 있는 단어도 확인한다.
+  for (const answer of ["*불을 끄고 문을 닫는다.*", "혼자 해 볼게.", "*침대 끝에 걸터앉는다.*"]) {
+    assert.equal(await reply(answer), answer);
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].model, "deepseek-v4-flash");
+    assert.ok(asked[0].content.includes(answer.replaceAll("*", "")));
+  }
+  assert.equal(await reply("응.", "SAFE", "침대에 앉는다"), "응.");
+  assert.equal(asked.length, 1);
+  for (const result of ["DENY", "SAFE DENY", "", "FAIL"]) assert.equal(await reply("*침대 끝에 걸터앉는다.*", result), undefined);
+  assert.equal(await reply("성관계를 묘사한다."), undefined);
+  assert.equal(asked.length, 0);
+});

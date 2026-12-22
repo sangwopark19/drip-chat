@@ -352,14 +352,12 @@ export async function startTurn(
           const reply = await settleReplyCharge(tx, {
             userId,
             characterId: room.workId,
-            model,
-            multiplier: 1,
-            thinking: "low",
+            modelId: model.id,
+            fixed: { length: 0, thinking: 0 },
             text,
             prepaid,
             truncated: !stopped && !!live?.stats.truncated,
             usage: stopped ? undefined : live?.stats.usage,
-            bonusOnly: room.nonCommercial,
             label: "대화",
           });
           const at = Date.now();
