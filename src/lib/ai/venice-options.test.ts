@@ -23,6 +23,13 @@ describe("veniceOptions 생각 끄기", () => {
     }
   });
 
+  it("Gemini Helium은 low보다 추론이 적은 minimal을 보내고, 고른 생각 수준은 그대로 보낸다", () => {
+    const at = (reasoningEffort: string) => ({ venice: { venice_parameters: BASE, reasoningEffort } });
+    assert.deepEqual(veniceOptions({ thinking: "none", model: reasoning("gemini-helium") }), at("minimal"));
+    assert.deepEqual(veniceOptions({ model: reasoning("gemini-helium") }), at("minimal"));
+    assert.deepEqual(veniceOptions({ thinking: "high", model: reasoning("gemini-helium") }), at("high"));
+  });
+
   it("나머지 추론 모델은 지금처럼 disable_thinking을 보낸다 (Qwen은 low를 보내면 오히려 생각을 켠다)", () => {
     for (const id of ["qwen-3-7-plus", "qwen-3-8-flash", "kimi-k2-6", "deepseek-v4-flash", "claude-sonnet-5-5", "gemini-3-1-pro-preview"]) {
       assert.deepEqual(veniceOptions({ thinking: "none", model: reasoning(id) }), OFF, id);

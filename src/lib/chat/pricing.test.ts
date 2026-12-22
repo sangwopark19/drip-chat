@@ -57,7 +57,7 @@ describe("출력·생각 단가 (투킷 모델표 비율)", () => {
     assert.deepEqual([outputTokenPrice(50), thinkingTokenPrice(pro), thinkingTokenPrice({ ...pro, cost: 10 })], [3, 2, 1]);
   });
 
-  it("Claude·GPT, 생각 수준대로 생각하지 않는 모델(Gemini 3.8 Flash·Gemini 4 Argon·Carbon·Hydrogen·Qwen 3.7 Plus·Kimi K2.6), 추론 미지원 모델은 생각 단가가 0이고, 무료 모델은 둘 다 0이다", () => {
+  it("Claude·GPT, 생각 수준대로 생각하지 않는 모델(Gemini 3.8 Flash·Gemini 4 Argon·Carbon·Hydrogen·Gemini Helium·Qwen 3.7 Plus·Kimi K2.6), 추론 미지원 모델은 생각 단가가 0이고, 무료 모델은 둘 다 0이다", () => {
     assert.equal(thinkingTokenPrice(opus), 0);
     assert.equal(thinkingTokenPrice({ id: "openai-gpt-6-sol", cost: 200, supportsReasoning: true }), 0);
     assert.equal(thinkingTokenPrice({ id: "openai-gpt-61-terra", cost: 35, supportsReasoning: true }), 0);
@@ -66,10 +66,11 @@ describe("출력·생각 단가 (투킷 모델표 비율)", () => {
       { id: "gemini-4-argon", cost: 120, supportsReasoning: true },
       { id: "gemini-4-carbon", cost: 240, supportsReasoning: true },
       { id: "gemini-4-hydrogen", cost: 150, supportsReasoning: true },
+      { id: "gemini-helium", cost: 70, supportsReasoning: true },
       { id: "qwen-3-7-plus", cost: 15, supportsReasoning: true },
       { id: "kimi-k2-6", cost: 40, supportsReasoning: true },
     ];
-    assert.deepEqual(uncontrolled.map(thinkingTokenPrice), [0, 0, 0, 0, 0, 0]);
+    assert.deepEqual(uncontrolled.map(thinkingTokenPrice), [0, 0, 0, 0, 0, 0, 0]);
     assert.equal(thinkingTokenPrice({ id: "zai-org-glm-5-2", cost: 50, supportsReasoning: true }), 2);
     assert.equal(thinkingTokenPrice({ ...pro, supportsReasoning: false }), 0);
     assert.deepEqual([outputTokenPrice(0), thinkingTokenPrice(free)], [0, 0]);

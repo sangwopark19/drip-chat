@@ -34,8 +34,9 @@ describe("답변 출력 상한", () => {
       const flash = replyMaxTokens({ model: { id: "gemini-3-8-flash" }, multiplier, thinking: "none" });
       assert.equal(pro - flash, 8000, `Gemini Pro ${multiplier}`);
       assert.equal(replyMaxTokens({ model: { id: "gemini-3-1-pro-preview" }, multiplier, thinking: "medium" }), pro);
-      // Gemini 4: Hydrogen은 low에도 생각해 여유분을 두고, low에서 추론이 0인 Carbon·Argon은 두지 않는다
+      // Gemini 4: Hydrogen은 low에도, Helium은 minimal에도 생각해 여유분을 두고, low에서 추론이 0인 Carbon·Argon은 두지 않는다
       assert.equal(replyMaxTokens({ model: { id: "gemini-4-hydrogen" }, multiplier, thinking: "none" }) - flash, 6000, `Hydrogen ${multiplier}`);
+      assert.equal(replyMaxTokens({ model: { id: "gemini-helium" }, multiplier, thinking: "none" }) - flash, 3000, `Helium ${multiplier}`);
       assert.equal(replyMaxTokens({ model: { id: "gemini-4-carbon" }, multiplier, thinking: "none" }), flash, `Carbon ${multiplier}`);
       assert.equal(replyMaxTokens({ model: { id: "gemini-4-argon" }, multiplier, thinking: "none" }), flash, `Argon ${multiplier}`);
     }
