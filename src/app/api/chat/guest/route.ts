@@ -13,7 +13,10 @@ import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
 export const maxDuration = 90;
 // 작품을 넘기지 않던 이전 화면을 열어 둔 채 배포돼도 광고 작품의 체험은 이어진다.
 const target = { work: z.uuid().default(AD_WORK), scene: z.string().min(1).max(200) };
-/** 전체 비회원이 나눠 쓰는 모델 호출 상한 [횟수, 초]. 분당 상한은 회원이 쓸 공급자 처리량을, 하루 상한은 최대 비용을 지킨다. */
+/**
+ * 전체 비회원이 나눠 쓰는 답변 생성 상한 [횟수, 초]. 분당 상한은 회원이 쓸 공급자 처리량을, 하루 상한은 최대 비용을 지킨다.
+ * 애매한 단어를 확인하는 호출(guestReply)은 답변당 최대 한 번이고 처리량이 따로인 보조 모델을 쓰므로, 따로 세지 않아도 이 상한을 넘지 않는다.
+ */
 const SHARED_LIMITS = [["minute", 40, 60], ["day", 2000, 86_400]] as const;
 const body = z.union([
   z.strictObject(target),
