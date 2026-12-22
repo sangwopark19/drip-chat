@@ -23,8 +23,9 @@ import { FORMAT_INSTRUCTION, type ReplyFormat } from "../src/lib/reply-layout";
  * 같은 합성 대화방을 '이전 방식'과 '지금 방식'으로 이어 보내 앞 대화 재사용 비율과 청구액을 견준다 (DB를 쓰지 않는다).
  *   pnpm tsx --conditions=react-server scripts/cache-compare.ts [--mode all] [--models a,b] [--max-usd 4] [--out 결과.jsonl] [--dry] [--from 결과.jsonl]
  * --mode turns: 방 하나를 메시지 17개부터 29개까지 이어 보낸다. 첫 메모리북 갱신(21)과 문서 양식 단축어(25)가 들어 있다. 답변은 16토큰.
- * --mode key: Flash 방 여러 개를 방별 고정 키 없이/있게 이어 보내, 짧은 간격에도 빗나가는 비율을 견준다. 답변은 16토큰.
+ * --mode key: Flash 방 여러 개를 방별 고정 키 없이/있게 약 40초 간격으로 이어 보내, 저장이 끝난 뒤에도 빗나가는 비율을 견준다. 답변은 16토큰.
  * --mode quality: 메모리북 위치와 양식 단축어 지시 위치만 바꿔 실제 길이 답변을 받아 파일에 남긴다(사람이 읽고 견준다).
+ * --mode format: quality에서 양식 단축어 셋만 네 번씩 받는다. 여러 개를 쉼표로 함께 고를 수 있다.
  * --dry: 요청하지 않고 앞부분이 어디까지 같은지와 예상 비용만 센다. --from: 요청하지 않고 남은 결과 파일을 다시 요약한다.
  * 이전 방식: 고정 키 없음, 메모리북은 늘 시스템 프롬프트, 양식 단축어를 쓴 턴은 시스템 프롬프트의 출력 형식을 바꿈.
  *
@@ -37,7 +38,8 @@ const arg = (name: string) => {
   const i = process.argv.indexOf(`--${name}`);
   return i >= 0 ? process.argv[i + 1] : undefined;
 };
-const MODE = arg("mode") ?? "all";
+const MODES = (arg("mode") ?? "all").split(",");
+const has = (mode: string) => MODES.includes("all") || MODES.includes(mode);
 const DRY = process.argv.includes("--dry");
 const FROM = arg("from");
 const MAX_USD = Number(arg("max-usd") ?? 4);
@@ -220,7 +222,7 @@ async function send(row: Pick<Row, "mode" | "model" | "variant" | "room" | "step
     const input = chars / (model.startsWith("claude") ? 0.9 : 1.5), hit = same / flat.length;
     dry.count++;
     dry.max += most;
-    const usd = (input * (hit * price.read + (1 - hit) * price.write) + Math.min(maxOutputTokens, 1500) * price.output) / 1e6;
+    const usd = (input * (hit * price.read + (1 - hit) * price.write) + Math.min(maxOutputTokens, room.format && room.format !== "chat" ? 600 : 1500) * price.output) / 1e6;
     dry.usd += usd;
     dry.by.set(`${row.mode} ${model}`, (dry.by.get(`${row.mode} ${model}`) ?? 0) + usd);
     if (DRY) console.log(`${row.mode} ${model} ${row.variant} ${row.step.padEnd(10)} 글자 ${flat.length}, 앞 요청과 같은 앞부분 ${Math.round(hit * 100)}%`);
@@ -298,9 +300,12 @@ async function turnsPair(model: string) {
   }
 }
 
-/** 고정 키만 다르고 나머지는 같은 방 두 개를 번갈아 이어 보낸다 */
-async function keyPair(model: string, index: number) {
-  const rooms = VARIANTS.map((variant) => ({ variant, room: `key-${index}-${variant}`, character: longCharacter(`key-${index}-${variant}`) }));
+/**
+ * 고정 키만 다르고 나머지는 같은 방 8쌍을 돌아가며 이어 보낸다. 방 안의 간격은 약 40초다.
+ * 5초 간격으로 재면(2026-12-22) 직전 요청이 아직 저장되지 않아 두 방식 모두 60%가 빗나갔다. 맞은 요청은 대부분 10초 넘게 지난 앞 요청을 읽었다.
+ */
+async function keyRooms(model: string) {
+  const rooms = Array.from({ length: 8 }, (_, i) => VARIANTS.map((variant) => ({ variant, room: `key-${i}-${variant}`, character: longCharacter(`key-${i}-${variant}`) }))).flat();
   for (const total of [3, 5, 7, 9, 11, 13])
     for (const { variant, room, character } of rooms)
       await send(
@@ -405,11 +410,11 @@ async function main() {
   /** 모델마다 이어 쓰는 방(순서대로)과 실제 길이 답변 */
   const queues = new Map<string, { rooms: Job[]; replies: Job[] }>();
   const of = (model: string) => queues.get(model) ?? queues.set(model, { rooms: [], replies: [] }).get(model)!;
-  if (MODE === "all" || MODE === "turns") for (const m of TURN_MODELS) of(m).rooms.push(() => turnsPair(m));
-  if (MODE === "all" || MODE === "key") for (let i = 0; i < 8; i++) of(KEY_MODEL).rooms.push(() => keyPair(KEY_MODEL, i));
-  if (MODE === "all" || MODE === "quality")
-    for (const m of QUALITY_MODELS) for (const item of QUALITY) for (const v of VARIANTS) for (const rep of [0, 1]) of(m).replies.push(() => qualityReply(m, v, item, rep));
-  if (!queues.size) throw new Error("--mode는 all, turns, key, quality 중 하나입니다");
+  if (has("turns")) for (const m of TURN_MODELS) of(m).rooms.push(() => turnsPair(m));
+  if (has("key")) of(KEY_MODEL).rooms.push(() => keyRooms(KEY_MODEL));
+  const items = has("quality") ? QUALITY : MODES.includes("format") ? QUALITY.filter((q) => q.format !== "chat") : [];
+  for (const m of QUALITY_MODELS) for (const item of items) for (const rep of has("quality") ? [0, 1] : [0, 1, 2, 3]) for (const v of VARIANTS) of(m).replies.push(() => qualityReply(m, v, item, rep));
+  if (!queues.size) throw new Error("--mode는 all, turns, key, quality, format 중에서 쉼표로 고릅니다");
   await loadPrices([...queues.keys()]);
 
   // 보내기 전에 같은 요청을 만들어 보고 예상 비용을 센다.
@@ -428,7 +433,7 @@ async function main() {
     let next = 0;
     await Promise.all(Array.from({ length: workers }, async () => { while (next < jobs.length) await jobs[next++](); }));
   };
-  // 방은 한 번에 한 쌍만 이어 보내, 분당 요청을 묶어도 방 안의 간격을 짧게 둔다.
+  // 방은 한 줄로 이어 보내 두 방식의 간격을 같게 둔다.
   const run = (model: string) => Promise.all([drain(of(model).rooms, 1), drain(of(model).replies, model === KEY_MODEL ? 1 : 2)]);
   // 한도에 먼저 닿아도 손익이 가장 크게 달라지는 앞의 두 모델은 남게 한다.
   const [first, second, ...rest] = queues.keys();
