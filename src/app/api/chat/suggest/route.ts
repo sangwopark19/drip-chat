@@ -1,4 +1,3 @@
-import { consentError, trialConsent } from "@/lib/mobile/auth/trial";
 import { z } from "zod";
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage } from "@/lib/ai/usage";
@@ -25,7 +24,6 @@ const bodySchema = z.object({
 export async function POST(req: Request) {
   const current = await getCurrentUser();
   if (!current) return Response.json({ error: "로그인이 필요합니다" }, { status: 401 });
-  if (process.env.MOBILE_CONFIG && (!(await trialConsent(current.id, "chat_memory")))) return consentError();
   if (isSuspended(current)) return Response.json({ error: "이용이 정지된 계정이에요" }, { status: 403 });
   if (!(await allowFeature(current.id, "suggest"))) {
     return Response.json({ error: "추천을 너무 자주 받고 있어요. 잠시 후 다시 시도해 주세요" }, { status: 429 });

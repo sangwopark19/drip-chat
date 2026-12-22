@@ -2,7 +2,7 @@ import { measureGuestReply, visitSchema } from "@/lib/analytics/guest-trials";
 import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { z } from "zod";
-import { guestDisclosure, guestReply } from "@/lib/guest/reply";
+import { guestReply } from "@/lib/guest/reply";
 import { AD_WORK, GUEST_LIMIT, GUEST_TEXT_MAX, GUEST_TTL } from "@/lib/guest/scenes";
 import { createGuest, digest, finishTurn, GUEST_COOKIE, guestByOwner, guestEligible, guestView, reserveTurn } from "@/lib/guest/store";
 import { classify } from "@/lib/mobile/safety";
@@ -14,6 +14,7 @@ export const maxDuration = 90;
 const scene = z.enum(["wish", "box"]);
 const body = z.union([
   z.strictObject({ scene }),
+  // consent는 동의란이 있던 화면을 열어 둔 사람의 요청도 받기 위해 남긴다. 값은 쓰지 않는다.
   z.strictObject({ scene, id: z.uuid(), visit: visitSchema.optional(), expected: z.int().min(0).max(GUEST_LIMIT),
     text: z.string().trim().min(1).max(GUEST_TEXT_MAX), consent: z.string().max(120).optional() }),
 ]);
@@ -46,8 +47,6 @@ export async function POST(req: Request) {
   }
   if (!token) return fail("쿠키를 허용하고 새로고침해 주세요.", 403);
   if (classify(data.text) !== "allow") return fail("개인정보나 민감한 표현을 빼고 다시 보내 주세요.");
-  const disclosure = guestDisclosure();
-  if (disclosure && data.consent !== disclosure.copyVersion) return fail("AI 전송 안내가 바뀌었어요. 새로고침한 뒤 다시 확인해 주세요.", 403);
   const hold = await reserveTurn(token, data.id, data.scene, data.expected);
   if (hold.error) return fail({
     busy: "답변을 작성 중이에요. 잠시 후 새로고침해 주세요.", expired: "체험이 만료됐어요. 새로고침해 주세요.",
@@ -56,7 +55,7 @@ export async function POST(req: Request) {
   let saved = false;
   try {
     if (!await rateLimit("guest:model:" + ip, 40, 3600) || !await rateLimit("guest:model:all", 2000, 3600)) return limited();
-    const turn = await guestReply(work, { scene: data.scene, turns: hold.turns }, data.text, data.consent);
+    const turn = await guestReply(work, { scene: data.scene, turns: hold.turns }, data.text);
     if (!turn) return fail("이 답변은 보여드리기 어려워요. 다른 말로 대화를 이어가 보세요.", 422);
     const view = await finishTurn(data.id, hold.pending, turn);
     if (!view) return fail("대화 상태가 바뀌었어요. 새로고침해 주세요.", 409);

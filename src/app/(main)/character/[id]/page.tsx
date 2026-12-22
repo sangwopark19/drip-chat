@@ -6,7 +6,6 @@ import { cookies } from "next/headers";
 import { GuestChat } from "@/components/chat/guest-chat";
 import { JoinRoom } from "@/app/(main)/chat/guest/join-room";
 import { advertisedScene, communityScene } from "@/lib/guest/scenes";
-import { guestDisclosure } from "@/lib/guest/reply";
 import { guestByOwner, guestEligible, guestView, GUEST_COOKIE } from "@/lib/guest/store";
 import { cache, Suspense } from "react";
 import { desc, eq } from "drizzle-orm";
@@ -157,7 +156,7 @@ async function CharacterProfile({
     const guest = guestView(await guestByOwner((await cookies()).get(GUEST_COOKIE)?.value));
     if (!viewer) {
       return <GuestChat key={trial} scene={trial} initial={guest} name={character.name} creator={character.creator.name}
-        cover={publicGallery(character).coverUrl} disclosure={guestDisclosure()} signupBonus={signupBonusEnabled} />;
+        cover={publicGallery(character).coverUrl} signupBonus={signupBonusEnabled} />;
     }
     if (guest?.turns.length) return <JoinRoom id={guest.id} />;
     // 커뮤니티 글을 누른 회원은 작품 상세를 그대로 본다. 방을 바로 여는 것은 광고뿐이다.
