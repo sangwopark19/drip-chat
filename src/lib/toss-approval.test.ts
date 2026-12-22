@@ -17,7 +17,7 @@ import { payMethodStats } from "./queries/pay-stats";
 import { setSetting } from "./settings";
 import { abandonTossOrder, confirmTossPayment, confirmTossReturn, recoverTossOrders } from "./toss-approval";
 import { tossCheckout } from "./toss-checkout";
-import { isTossReviewer, tossLiveConfig, tossSecret, type Buyer } from "./toss-review";
+import { isTossReviewer, tossLiveConfig, tossLiveState, tossSecret, type Buyer } from "./toss-review";
 
 delete process.env.DATABASE_URL;
 process.env.PGLITE_DIR = "memory://";
@@ -253,6 +253,8 @@ test("키가 있어도 설정에서 열기 전에는 퍼스트페이 카드만 �
   for (const [client, secret] of [["", "live_sk_x"], ["live_ck_x", ""], ["test_ck_x", "live_sk_x"], ["live_ck_x", "test_sk_x"], ["live_gck_x", "live_gsk_x"]]) {
     Object.assign(process.env, { TOSS_CLIENT_KEY: client, TOSS_SECRET_KEY: secret });
     assert.equal(tossLiveConfig(), null);
+    // 관리자 화면은 빠진 것과 종류가 다른 것을 나눠 알려 준다.
+    assert.equal(tossLiveState(), client && secret ? "invalid" : "missing");
     assert.deepEqual(await names(buyer), ["firstpay.card"]);
     await assert.rejects(live(buyer), PaymentError);
   }

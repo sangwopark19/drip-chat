@@ -15,7 +15,7 @@ import { firstPayTestMode, paymentProvider, realPaymentsOpen } from "@/lib/payme
 import { kstDay, shiftDay } from "@/lib/points";
 import { adminImageModels, adminSettingHistory } from "@/lib/queries/admin";
 import { payMethodStats } from "@/lib/queries/pay-stats";
-import { tossLiveConfig, tossReviewConfig } from "@/lib/toss-review";
+import { tossLiveState, tossReviewConfig } from "@/lib/toss-review";
 import { requireAdmin } from "@/lib/session";
 import { getAllSettings } from "@/lib/settings";
 
@@ -77,7 +77,7 @@ async function Settings() {
       >
         <PayRoutesPanel
           stages={parsePayRoutes(settings.payRoutes)}
-          tossReady={Boolean(tossLiveConfig())}
+          tossState={tossLiveState()}
           tossTestReady={reviewEnabled}
           firstPayReady={realPaymentsOpen()}
           stats={payStats}

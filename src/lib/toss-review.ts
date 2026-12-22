@@ -36,6 +36,12 @@ export function tossLiveConfig() {
   return { clientKey, secretKey };
 }
 
+/** 관리자 화면에 보여 줄 라이브 키 상태. 빌드에 키가 안 들어간 것과 위젯 키처럼 종류가 다른 것은 고치는 방법이 달라 나눈다. */
+export function tossLiveState(): "ready" | "missing" | "invalid" {
+  if (tossLiveConfig()) return "ready";
+  return process.env.TOSS_CLIENT_KEY?.trim() && process.env.TOSS_SECRET_KEY?.trim() ? "invalid" : "missing";
+}
+
 /** 주문 생성 당시의 환경을 따른다. 테스트 주문에 실키를 쓰거나 그 반대로 쓰지 않는다. */
 export function tossSecret(provider: string) {
   // 새 결제창을 닫아도 승인 조회와 환불에는 원래 시크릿만 있으면 된다.

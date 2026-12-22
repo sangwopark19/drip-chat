@@ -21,10 +21,12 @@ const CONFIRM: Record<PayStage, string> = {
 
 const ACTION: Record<PayStage, string> = { off: "끄기", admin: "관리자만 열기", all: "모든 회원에게 열기" };
 
-export function PayRoutesPanel({ stages, tossReady, tossTestReady, firstPayReady, stats, history }: {
+const TOSS_STATE = { ready: "설정됨", missing: "없음", invalid: "형식이 달라요" };
+
+export function PayRoutesPanel({ stages, tossState, tossTestReady, firstPayReady, stats, history }: {
   stages: Partial<Record<PayRouteKey, PayStage>>;
-  /** 토스 라이브 키 한 벌이 올바른지 */
-  tossReady: boolean;
+  /** 토스 라이브 키 한 벌의 상태 */
+  tossState: keyof typeof TOSS_STATE;
   /** 토스 심사 계정용 테스트 키 한 벌이 올바른지. 이것만 있으면 '관리자만'까지 열 수 있다(심사 계정에만 보임) */
   tossTestReady: boolean;
   /** 퍼스트페이 운영계 실결제인지 */
@@ -32,15 +34,19 @@ export function PayRoutesPanel({ stages, tossReady, tossTestReady, firstPayReady
   stats: PayMethodStat[];
   history: SettingHistoryItem[];
 }) {
+  const tossReady = tossState === "ready";
   return (
     <div className="flex flex-col gap-3">
       <Panel className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <Pill tone={firstPayReady ? "success" : "warn"}>KPN 실결제 {firstPayReady ? "켜짐" : "꺼짐"}</Pill>
-          <Pill tone={tossReady ? "success" : "warn"}>토스 라이브 키 {tossReady ? "설정됨" : "없음"}</Pill>
+          <Pill tone={tossReady ? "success" : "warn"}>토스 라이브 키 {TOSS_STATE[tossState]}</Pill>
           <Pill tone={tossTestReady ? "success" : "default"}>토스 테스트 키 {tossTestReady ? "설정됨" : "없음"}</Pill>
           <span className="text-muted-foreground">KPN 신용카드와 자동 충전은 여기서 끄지 않아요.</span>
         </div>
+        {tossState === "invalid" && (
+          <p className="text-xs leading-relaxed text-muted-foreground">토스 개발자센터의 API 개별 연동 키가 필요해요. 클라이언트 키는 live_ck_, 시크릿 키는 live_sk_로 시작해요. 결제위젯 키나 테스트 키는 쓸 수 없어요.</p>
+        )}
         <ul className="flex flex-col divide-y divide-border/60">
           {PAY_ROUTES.map((route) => {
             const key = payRouteKey(route);
