@@ -407,8 +407,12 @@ test("결제수단별 집계는 시작·승인·취소·실패를 나누고 테�
   gateway(declined, () => Response.json({ code: "REJECT_CARD_COMPANY" }, { status: 403 }), "live_sk_fixture");
   await confirmTossReturn(auth(declined));
   await createOrder(buyer, "charge", "drip-1000", "firstpay");
-  assert.deepEqual(await payMethodStats(), [
+  const expected = [
     { gateway: "toss", method: "kakaopay", started: 4, paid: 1, canceled: 1, failed: 1, open: 1, amount: 5000 },
     { gateway: "firstpay", method: "card", started: 1, paid: 0, canceled: 0, failed: 0, open: 1, amount: 0 },
-  ]);
+  ];
+  assert.deepEqual(await payMethodStats(), expected);
+  // 나중에 전액 환불해도(상태가 canceled로 바뀜) 승인 건수와 환불 전 금액은 그대로다.
+  await db.update(orders).set({ status: "canceled", refundedAmount: 5000 }).where(eq(orders.id, paid.id));
+  assert.deepEqual(await payMethodStats(), expected);
 });
