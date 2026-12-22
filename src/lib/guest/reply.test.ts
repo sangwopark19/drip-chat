@@ -9,6 +9,7 @@ import { languageModel } from "@/lib/ai/provider";
 import { generateTextWithUsage } from "@/lib/ai/usage";
 import { getConsents, setConsent } from "@/lib/mobile/auth/consent";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
+import { GUEST_CHECK_RULE } from "./check";
 import { guestReply } from "./reply";
 import { AD_START, AD_WORK } from "./scenes";
 
@@ -135,12 +136,12 @@ test("답변의 지문과 화자는 남기고 상태 태그, 이미지, 링크 �
 });
 
 test("평범한 단어가 섞인 답변은 모델이 확인한 뒤 보여 주고, 금지어는 확인 없이 막는다", async t => {
-  let raw = "", verdict = "SAFE", asked: { model: string; content: string }[] = [];
+  let raw = "", verdict = "SAFE", asked: { model: string; rule: string; content: string }[] = [];
   t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     const base = { id: "1", created: 1, model: body.model };
     if (!body.stream) {
-      asked.push({ model: body.model, content: body.messages.at(-1).content });
+      asked.push({ model: body.model, rule: body.messages[0].content, content: body.messages.at(-1).content });
       if (verdict === "FAIL") return new Response("", { status: 500 });
       return Response.json({ ...base, choices: [{ index: 0, message: { role: "assistant", content: verdict }, finish_reason: "stop" }] });
     }
@@ -158,6 +159,7 @@ test("평범한 단어가 섞인 답변은 모델이 확인한 뒤 보여 주고
     assert.equal(await reply(answer), answer);
     assert.equal(asked.length, 1);
     assert.equal(asked[0].model, "deepseek-v4-flash");
+    assert.equal(asked[0].rule, GUEST_CHECK_RULE);
     assert.ok(asked[0].content.includes(answer.replaceAll("*", "")));
   }
   assert.equal(await reply("응.", "SAFE", "침대에 앉는다"), "응.");

@@ -2,16 +2,17 @@ import "server-only";
 import { streamText } from "ai";
 import { inReview } from "@/db";
 import { buildSystemPrompt, buildTurnContext, contextPlacement, mainSpeakerName, scenarioOpening, withFormatReminder, type PromptTurn } from "@/lib/ai/prompt";
-import { guestModelId, isMockMode, languageModel, utilityModel, veniceOptions } from "@/lib/ai/provider";
+import { guestModelId, isMockMode, languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
 import { generateTextWithUsage, recordUsage, textUsage } from "@/lib/ai/usage";
 import { chatRoster, chatSpeakers, decodeSpeakerMarks, encodeSpeakerMarks } from "@/lib/cast-format";
 import { parseAssistantText } from "@/lib/chat-format";
 import { chatPlainText } from "@/lib/chat-preview";
 import { selectTurnSettings } from "@/lib/chat/turn-selection";
-import { CHECK_RULE, classify } from "@/lib/mobile/safety";
+import { classify } from "@/lib/mobile/safety";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
+import { checkPassed, guestCheck } from "./check";
 import { guestName, guestScenario, type GuestView } from "./scenes";
 
 /** 회원 기본 답변의 절반 분량. 검사를 마친 뒤 한 번에 보여 주므로 기다리는 시간이 길어지지 않게 줄인다. */
@@ -37,11 +38,7 @@ function readable(raw: string, character: CharacterWithMeta, names: { user: stri
 async function confirmed(input: string, output: string, characterId: string) {
   if (isMockMode()) return true;
   try {
-    const { text, finishReason } = await generateTextWithUsage({
-      ...utilityModel(), instructions: CHECK_RULE, prompt: JSON.stringify({ input, output }),
-      temperature: 0, maxOutputTokens: 32, maxRetries: 0, abortSignal: AbortSignal.timeout(15_000),
-    }, { kind: "review", characterId });
-    return finishReason === "stop" && text.trim() === "SAFE";
+    return checkPassed(await generateTextWithUsage(guestCheck(input, output), { kind: "review", characterId }));
   } catch {
     return false;
   }
