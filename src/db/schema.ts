@@ -831,14 +831,21 @@ export const chatRooms = pgTable(
 /** 답변에 성공한 왕복만 기록한다. 가입 후에는 본문을 비우고 중복 복귀용 방 번호만 남긴다. */
 export const guestChats = pgTable("guest_chats", {
   id: uuid("id").primaryKey().defaultRandom(),
+  /** 광고 체험은 쿠키 해시, 작품의 시작 장면으로 연 체험은 `쿠키 해시:작품 ID` (lib/guest/store.ts trialKey) */
   ownerHash: text("owner_hash").notNull().unique(),
+  /** 기본값은 작품을 저장하지 않던 이전 코드가 만든 행(광고 작품)에만 쓰인다 */
+  characterId: uuid("character_id").notNull().default("dab8d2e7-ce74-42bb-a83f-8f20672f5f6f"),
+  /** 광고 도입 이름 또는 작품의 시작 설정 ID (lib/guest/scenes.ts) */
   scene: text("scene").notNull(),
   turns: jsonb("turns").$type<{ text: string; answer: string; model: string }[]>().notNull().default([]),
   pending: uuid("pending"),
   pendingUntil: timestamp("pending_until", { withTimezone: true }),
   roomId: uuid("room_id"),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-}, t => [index("guest_chats_expiry_idx").on(t.expiresAt)]).enableRLS();
+}, t => [
+  index("guest_chats_browser_idx").on(sql`split_part(${t.ownerHash}, ':', 1)`),
+  index("guest_chats_expiry_idx").on(t.expiresAt),
+]).enableRLS();
 
 export type MessageMeta = {
   layouts?: ReplyLayouts;

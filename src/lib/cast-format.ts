@@ -346,8 +346,11 @@ function codeSpans(line: string) {
   return [...line.matchAll(CODE_SPAN_RE)].map((m) => [m.index, m.index + m[0].length] as const);
 }
 
-/** 화자 표시로 읽히는 `@이름@`만 렌더러용 경계 글자로 바꾼다 (뒤 공백은 그대로 둔다: 지문·대사 나누기가 이전과 같게) */
-export function encodeSpeakerMarks(text: string, roster?: SpeakerRoster | null) {
+/**
+ * 화자 표시로 읽히는 `@이름@`만 렌더러용 경계 글자로 바꾼다 (뒤 공백은 그대로 둔다: 지문·대사 나누기가 이전과 같게).
+ * rename: 별명으로 쓴 이름을 공식 이름으로 바꾼다. 명단을 받지 않는 화면(비회원 체험)에 보낼 때 쓴다.
+ */
+export function encodeSpeakerMarks(text: string, roster?: SpeakerRoster | null, rename = (name: string) => name) {
   if (!text.includes("@")) return text;
   const known = rosterKeys(roster);
   let fenced = false;
@@ -364,7 +367,7 @@ export function encodeSpeakerMarks(text: string, roster?: SpeakerRoster | null) 
       let last = 0;
       for (const mark of marks) {
         const close = line.indexOf("@", mark.index + 1) + 1;
-        out += `${line.slice(last, mark.index)}${MARK_OPEN}${mark.name}${MARK_CLOSE}`;
+        out += `${line.slice(last, mark.index)}${MARK_OPEN}${rename(mark.name)}${MARK_CLOSE}`;
         last = close;
       }
       return out + line.slice(last);

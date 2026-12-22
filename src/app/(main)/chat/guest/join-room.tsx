@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { trackEvent } from "@/lib/analytics/track";
 import { reportAdConversion } from "@/lib/ads/pixels";
-import { AD_WORK, type AdScene } from "@/lib/guest/scenes";
-import { joinAd } from "./actions";
+import type { AdScene } from "@/lib/guest/scenes";
+import { withJosa } from "@/lib/josa";
+import { joinTrial } from "./actions";
 
 const issues = {
   expired: "체험이 만료됐거나 이미 다른 계정에 저장된 대화예요.",
@@ -17,7 +18,8 @@ const issues = {
   incorrect: "번호가 맞지 않아요. 처음 대화한 브라우저에서 다시 확인해 주세요.",
 };
 
-export function JoinRoom(props: { id: string } | { scene: AdScene }) {
+export function JoinRoom(props: ({ id: string } | { scene: AdScene }) & { work?: { id: string; name: string } }) {
+  const { work } = props;
   const [issue, setIssue] = useState<keyof typeof issues>();
   const pending = useRef(false);
   const auto = useRef<HTMLFormElement>(null);
@@ -29,7 +31,7 @@ export function JoinRoom(props: { id: string } | { scene: AdScene }) {
     if (transfer && !code) trackEvent("guest_join_start");
 
     try {
-      const result = await joinAd("id" in props ? { id: props.id, code, measure: !!window.__dripAnalytics?.visit?.() } : { scene: props.scene });
+      const result = await joinTrial("id" in props ? { id: props.id, code, measure: !!window.__dripAnalytics?.visit?.() } : { scene: props.scene });
       if ("error" in result) {
         pending.current = false;
         if (transfer) trackEvent("guest_join_error", { reason: result.error });
@@ -48,7 +50,7 @@ export function JoinRoom(props: { id: string } | { scene: AdScene }) {
   useEffect(() => { auto.current?.requestSubmit(); }, []);
   return (
     <section className="m-auto flex w-full max-w-sm flex-col gap-4 p-6 text-center" data-track-mask>
-      <h1 className="text-xl font-bold">{needsCode ? "다른 브라우저에서 대화 이어가기" : "채성현과 대화하기"}</h1>
+      <h1 className="text-xl font-bold">{needsCode ? "다른 브라우저에서 대화 이어가기" : work ? withJosa(work.name, "과") + " 대화하기" : "대화 이어가기"}</h1>
       <p role="status" className="break-keep text-sm text-muted-foreground">{issue ? issues[issue] : "대화방을 열고 있어요."}</p>
       <form hidden ref={auto} onSubmit={e => { e.preventDefault(); void enter(); }} />
       {needsCode && (
@@ -59,7 +61,7 @@ export function JoinRoom(props: { id: string } | { scene: AdScene }) {
         </form>
       )}
       {(issue === "busy" || issue === "network") && <Button onClick={() => void enter()}>다시 시도</Button>}
-      {issue && <a className="text-sm underline" href={"/character/" + AD_WORK}>작품 상세 보기</a>}
+      {issue && <a className="text-sm underline" href={work ? "/character/" + work.id : "/"}>{work ? "작품 상세 보기" : "홈으로"}</a>}
     </section>
   );
 }

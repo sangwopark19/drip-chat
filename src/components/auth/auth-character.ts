@@ -1,5 +1,6 @@
 import "server-only";
-import { AD_START, AD_WORK, guestResumeId } from "@/lib/guest/scenes";
+import { guestResumeId, sceneStart } from "@/lib/guest/scenes";
+import { guestWork } from "@/lib/guest/store";
 import { chatReturnPath, readChatStart } from "@/lib/chat/start-intent";
 import { publicGallery } from "@/lib/public-character";
 import { publicIntroText, publicText } from "@/lib/character-intro";
@@ -37,8 +38,9 @@ export type AuthCharacter = {
  * (비공개·심사 중·성인 캐릭터는 null), 공개 표지와 선택한 장면을 상세 화면과 같은 기준으로 고른다.
  */
 export async function authCharacter(next: string, scene?: string | string[], key?: unknown, invite?: unknown): Promise<AuthCharacter | null> {
-  const guest = guestResumeId(next);
-  const target = nextTarget(guest ? "/character/" + AD_WORK : next);
+  const resumeId = guestResumeId(next);
+  const guest = resumeId ? await guestWork(resumeId) : null;
+  const target = nextTarget(guest ? "/character/" + guest.characterId : next);
   if (!target) return null;
   const start = target.kind === "chat-start" ? await readChatStart(target.ticket) : null;
   const characterId = target.kind === "chat-start" ? start?.characterId : target.characterId;
@@ -59,7 +61,7 @@ export async function authCharacter(next: string, scene?: string | string[], key
   const resumedChatPath = resume?.id && resume.id.length <= 200
     ? await chatReturnPath({ characterId, scenarioId: resume.id, scenarioIndex: index, inviteWork })
     : undefined;
-  const picked = guest ? scenarios.find(s => s.id === AD_START) : start
+  const picked = guest ? scenarios.find(s => s.id === sceneStart(guest.scene)) : start
     ? start.scenarioId ? scenarios.find((s) => s.id === start.scenarioId) : scenarios[start.scenarioIndex]
     : resumedChatPath ? resume : scenarios[0];
   // 가입 도중 삭제된 설정을 첫 번째 설정으로 바꿔 안내하거나 외부 브라우저에 넘기지 않는다.
