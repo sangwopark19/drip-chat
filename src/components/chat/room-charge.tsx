@@ -8,7 +8,8 @@ import { toast } from "sonner";
 import { paidPointValidity } from "@/components/legal/policies/paid-validity";
 import { ChargeFeedback } from "@/components/store/charge-feedback";
 import { ChargeOffer, registerOffer } from "@/components/store/charge-offer";
-import { couponPreview } from "@/components/store/charge-preview";
+import { couponPreview, giftChoice } from "@/components/store/charge-preview";
+import { GiftAmount } from "@/components/store/gift-ticket";
 import { PurchaseButton } from "@/components/store/purchase-dialog";
 import { checkInRoom, getRoomOffer, refreshRoomBalance, registerRoomGift } from "@/lib/actions/room-wallet";
 import { trackEvent } from "@/lib/analytics/track";
@@ -261,23 +262,25 @@ export function RoomProducts({ roomId, model, cost, wallet, offer, expanded, tog
   };
 
   const productButton = (product: ChargeProduct, primary: boolean) => {
-    const { present, total, step, bonus } = chargeQuote(product, offer.gift, offer.rate);
+    const choice = giftChoice(product, offer.gift, offer.rate, offer.products, cost.total, wallet.spendable);
+    const { total, step, bonus } = chargeQuote(product, null, offer.rate);
     const validity = paidPointValidity(offer.day);
     const details = [
       offer.test ? `테스트 지급 ${points(product.amount)} · 실제로 청구되지 않아요.` : `충전 ${points(product.amount)} · ${validity.short}, 요청 시 연장 가능`,
-      ...(present && offer.gift ? [`선물 ${points(present)} · 받은 날부터 ${offer.gift.bonusDays}일, 환불 불가. 전액 환불 시 남은 선물도 회수돼요.`]
-        : bonus ? [`보너스 ${points(bonus)}${step ? `(예상 스텝업 ${number(step)} 포함)` : ""} · 유효기간 없음, 환불 불가`] : []),
-      `이 방 잔액 ${points(wallet.spendable)} 포함 ${counts(total)} · ${model.name} 1회 ${points(cost.total)}`,
+      ...(!choice && bonus ? [`보너스 ${points(bonus)}${step ? `(예상 스텝업 ${number(step)} 포함)` : ""} · 유효기간 없음, 환불 불가`] : []),
+      choice ? `대화 횟수는 이 방 잔액 ${points(wallet.spendable)}을 포함해 ${model.name} 1회 ${points(cost.total)}으로 계산했어요.`
+        : `이 방 잔액 ${points(wallet.spendable)} 포함 ${counts(total)} · ${model.name} 1회 ${points(cost.total)}`,
       `${extras} 등은 추가 차감돼요. 잔액과 혜택은 결제 시점에 달라질 수 있어요.`,
       "결제 후 7일 안에 사용하지 않은 충전분만 청약철회할 수 있어요.",
     ];
-    return (
-      <PurchaseButton key={product.id} provider={offer.provider} storeTest={store ? offer.test : undefined} emphasis={primary} className="h-auto w-full whitespace-normal break-keep px-2 py-2 text-[13px]"
-        item={{ kind: "charge", productId: product.id, price: product.price, title: `${points(total)} 단건 충전`, details }}
+    const button = (
+      <PurchaseButton key={product.id} provider={offer.provider} storeTest={store ? offer.test : undefined} emphasis={primary}
+        className={choice ? "min-w-26 shrink-0 text-[13px]" : "h-auto w-full whitespace-normal break-keep px-2 py-2 text-[13px]"} gift={choice}
+        item={{ kind: "charge", productId: product.id, price: product.price, title: `${points(choice ? product.amount : total)} 단건 충전`, details }}
         room={{
           request: { roomId, modelId: model.id, fixed: cost.total, spendable: wallet.spendable, revision: offer.revision },
           notice: <div className="grid min-w-0 gap-2">
-            {coupon(product, true)}
+            {!offer.gift && coupon(product, true)}
             {notice}
             <p className="break-keep text-xs leading-relaxed text-muted-foreground">
               {offer.provider === "mock"
@@ -287,14 +290,24 @@ export function RoomProducts({ roomId, model, cost, wallet, offer, expanded, tog
           </div>,
           test: offer.test, updating, onLeave, refresh,
         }}>
-        {number(product.price)}원 {offer.test ? "테스트 " : ""}충전 · {counts(total)}
+        {number(product.price)}원 {offer.test ? "테스트 " : ""}충전{!choice && ` · ${counts(total)}`}
       </PurchaseButton>
     );
+    return choice ? (
+      <div key={product.id} className="flex items-center gap-2 border-t pt-2">
+        <div className="min-w-0 flex-1">
+          <GiftAmount base={choice.base} total={choice.use.total} extra={choice.use.extra} count={choice.use.count} when={choice.auto ? undefined : "쿠폰 쓰면"}
+            className={choice.theme === "christmas" ? "text-[#8f1730] dark:text-[#ffb3bf]" : "text-primary"} />
+          {!choice.auto && <p className="text-xs break-keep text-muted-foreground">아껴두면 {points(choice.keep.total)}{choice.keep.count && ` · ${choice.keep.count}`}</p>}
+        </div>
+        {button}
+      </div>
+    ) : button;
   };
 
   return (
     <div className="grid min-w-0 gap-1.5">
-      {coupon(offer.products[0])}
+      {coupon(offer.products.find(p => p.price === 10_000 && !offer.gift?.products) ?? offer.products.findLast(p => offer.gift?.products?.includes(p.id)) ?? offer.products[0])}
       <div ref={firstProduct}>{productButton(offer.products[0], true)}</div>
       <p className="break-keep text-xs text-muted-foreground">
         단건 충전 · 결제 전 확인창이 열려요. 충전 후 이 방에서 이어갈 수 있어요.

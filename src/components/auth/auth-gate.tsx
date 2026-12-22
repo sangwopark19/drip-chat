@@ -3,7 +3,7 @@ import { guestByOwner, GUEST_COOKIE, recoveryCode } from "@/lib/guest/store";
 import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { christmasCoupon } from "@/components/events/gift-offer";
+import { christmasCoupon, GIFT_CODE } from "@/components/events/gift-offer";
 import { Skeleton } from "@/components/ui/skeleton";
 import { auth, authProviders } from "@/lib/auth";
 import { POINT_NAME, SIGNUP_BONUS, SIGNUP_BONUS_DAYS } from "@/lib/config";
@@ -101,9 +101,10 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
 
 async function AuthIntro({ mode, next, recommended }: { mode: "login" | "signup" | "consent"; next: string; recommended?: string | null }) {
   const coupon = couponTarget(next);
+  const christmas = coupon === GIFT_CODE;
   const [bonus, events, models] = await Promise.all([
     mode !== "login" && getSetting("signupBonusEnabled"),
-    coupon === "AREUNXMAS" ? liveEvents() : null,
+    christmas ? liveEvents() : null,
     mode !== "login" && recommended !== undefined ? listChatModels() : [],
   ]);
   const model = models.find(m => m.id === recommended) ?? models.find(m => m.isDefault) ?? models[0];
@@ -114,7 +115,7 @@ async function AuthIntro({ mode, next, recommended }: { mode: "login" | "signup"
   return (
     <div className="flex flex-col gap-1.5 break-keep">
       <h1 className="text-2xl font-bold tracking-tight">
-        {mode === "consent" ? "가입 동의 확인" : coupon ? `${action}하고 쿠폰 등록하기` : mode === "login" ? "아른 로그인" : "아른 회원가입"}
+        {mode === "consent" ? "가입 동의 확인" : coupon ? `${action}하고 쿠폰 ${christmas ? "받기" : "등록하기"}` : mode === "login" ? "아른 로그인" : "아른 회원가입"}
       </h1>
       {bonus && (
         <p className="text-sm">
@@ -128,12 +129,15 @@ async function AuthIntro({ mode, next, recommended }: { mode: "login" | "signup"
         <div className="rounded-xl bg-muted/60 px-3 py-2.5 text-[13px] leading-relaxed">
           {active && (
             <p className="mb-1">
-              <strong>AREUNXMAS · 충전 2배 쿠폰</strong><br />
-              기간 안에 등록하고 처음 충전할 때 충전한 만큼 최대 5만 크라운을 더 드려요.{" "}
+              <strong>크리스마스 충전 2배 쿠폰</strong><br />
+              원하는 충전에 한 번 쓰면 충전한 만큼 크라운을 최대 5만까지 더 드려요.{" "}
               <Link href="/events/christmas-gift" target="_blank" rel="noreferrer" className="underline underline-offset-2">기간·조건 보기</Link>
             </p>
           )}
-          <p className="text-muted-foreground">{action} 후 상점에서 쿠폰을 등록해 주세요.{mailEnabled() && " 쿠폰 등록에는 이메일 인증이 필요해요."}</p>
+          <p className="text-muted-foreground">
+            {active ? `${action}하면 쿠폰이 바로 들어와요.${mailEnabled() ? " 이메일로 가입한 계정은 메일 인증 뒤에 들어와요." : ""}`
+              : `${action} 후 상점에서 쿠폰을 등록해 주세요.${mailEnabled() ? " 쿠폰 등록에는 이메일 인증이 필요해요." : ""}`}
+          </p>
         </div>
       )}
     </div>

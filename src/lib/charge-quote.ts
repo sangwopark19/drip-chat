@@ -14,8 +14,13 @@ export function stepUpAmount(price: number, productBonus: number, rate: number) 
   return Math.min(Math.floor((price * rate) / 100), cap);
 }
 
+/** 첫 충전 혜택처럼 상품이 정해진 혜택은 다른 상품에 붙지 않는다. */
+export function giftFits(gift: Pick<GiftTerms, "products">, productId: string) {
+  return !gift.products || gift.products.includes(productId);
+}
+
 export function chargeQuote(product: ChargeProduct, gift: GiftTerms | null, rate: number) {
-  const present = gift ? chargeGiftAmount(gift, product.amount) : 0;
+  const present = gift && giftFits(gift, product.id) ? chargeGiftAmount(gift, product.amount) : 0;
   const step = present ? 0 : stepUpAmount(product.price, product.bonus, rate);
   const bonus = present || product.bonus + step;
   return { present, step, bonus, total: product.amount + bonus };

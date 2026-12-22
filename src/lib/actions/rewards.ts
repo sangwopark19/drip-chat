@@ -8,7 +8,7 @@ import { after } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
 import { checkIns, couponRedemptions, coupons, referrals, spins, user } from "@/db/schema";
-import { CHARGE_GIFT_DEFAULT_DAYS, kstMonthDay } from "@/lib/coupon-gifts";
+import { CHARGE_GIFT_DEFAULT_DAYS, couponHolding, GIFT_CODE, kstMonthDay, publicChargeGift } from "@/lib/coupon-gifts";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { checkBadges } from "@/lib/badges";
 import { clubCheckinBonus, touchActivity, welcomeBackMultiplier } from "@/lib/club";
@@ -168,7 +168,7 @@ class CouponError extends Error {}
 
 export type RedeemedCoupon =
   | { kind: "grant"; title: string; reward: number; balance: number; expiresDays: number | null }
-  /** 충전 2배: 등록만 했고, until까지 충전하면 maxBonus까지 더 준다 */
+  /** 충전 2배: 받아 두기만 했고, until까지 원하는 충전에 쓰면 maxBonus까지 더 준다 */
   | { kind: "charge_double"; title: string; maxBonus: number | null; until: string | null; expiresDays: number };
 
 export async function redeemCoupon(rawCode: string): Promise<ActionResult<RedeemedCoupon>> {
@@ -198,7 +198,7 @@ export async function redeemCoupon(rawCode: string): Promise<ActionResult<Redeem
     .from(couponRedemptions)
     .where(and(eq(couponRedemptions.code, code), eq(couponRedemptions.userId, current.id)));
   if (mine && double) {
-    return fail(mine.usedAt ? "이미 받은 선물이에요. 한 계정에 한 번 받을 수 있어요." : `이미 등록한 쿠폰이에요. ${until ? `${until}까지 ` : ""}충전하면 선물이 함께 들어와요.`);
+    return fail(mine.usedAt ? "이미 사용한 쿠폰이에요. 계정당 한 번만 쓸 수 있어요." : `이미 받은 쿠폰이에요. ${until ? `${until}까지 ` : ""}원하는 충전에 한 번 쓸 수 있어요.`);
   }
   if (mine) return fail("이미 등록한 쿠폰이에요");
   if (coupon.maxRedemptions !== null && coupon.redeemedCount >= coupon.maxRedemptions) return fail("준비된 수량이 모두 소진된 쿠폰이에요");
@@ -233,7 +233,7 @@ export async function redeemCoupon(rawCode: string): Promise<ActionResult<Redeem
     return fail("쿠폰을 등록하지 못했어요. 잠시 후 다시 시도해 주세요");
   }
 
-  // 충전 2배는 등록만 한다. 선물은 다음 충전이 확정될 때 붙는다(lib/coupon-gifts.ts).
+  // 충전 2배는 받아 두기만 한다. 회원이 결제할 때 쓰기로 고른 충전에 붙는다(lib/coupon-gifts.ts).
   if (double) {
     refresh();
     return ok({ kind: "charge_double", title: coupon.title, maxBonus: coupon.maxBonus, until, expiresDays: coupon.bonusExpiresDays ?? CHARGE_GIFT_DEFAULT_DAYS });
@@ -258,6 +258,32 @@ export async function redeemCoupon(rawCode: string): Promise<ActionResult<Redeem
     });
     return fail("쿠폰 보상을 지급하지 못했어요. 잠시 후 다시 시도해 주세요");
   }
+}
+
+export type GiftReceipt =
+  | { status: "received" | "held" | "used" | "login" | "verify" | "closed" }
+  | { status: "error"; error: string };
+
+/**
+ * 크리스마스 쿠폰 자동 받기. 이벤트 페이지와 쿠폰 링크로 연 상점이 화면에 나타난 뒤 부른다. 화면을 그리는 요청에서는 받지 않는다.
+ * 여러 탭이 동시에 불러도 기본키로 한 번만 받는다. 이미 받았으면 그 상태만 돌려준다.
+ */
+export async function receiveChristmasGift(): Promise<GiftReceipt> {
+  const current = await getCurrentUser();
+  if (!current) return { status: "login" };
+  const holding = async () => {
+    const mine = await couponHolding(current.id, GIFT_CODE);
+    return mine && { status: mine.usedAt ? "used" as const : "held" as const };
+  };
+  const mine = await holding();
+  if (mine) return mine;
+  if (isSuspended(current)) return { status: "error", error: "이용이 제한된 계정은 쿠폰을 받을 수 없어요." };
+  if (mailEnabled() && !current.emailVerified) return { status: "verify" };
+  if (!(await publicChargeGift(new Date(), current.id))) return (await holding()) ?? { status: "closed" };
+  const result = await redeemCoupon(GIFT_CODE);
+  if (result.ok) return { status: "received" };
+  // 다른 탭이 먼저 받았으면 오류가 아니라 받은 상태로 보여 준다.
+  return (await holding()) ?? { status: "error", error: result.error };
 }
 
 // ── 친구 초대 ─────────────────────────────────────────────────────────

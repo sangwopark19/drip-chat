@@ -69,7 +69,7 @@ async function fixture() {
 }
 
 test("기본 답변은 현재 잔액에 실제 지급액을 더해 내린다. 쿠폰·상품·스텝업은 중복하지 않는다", () => {
-  const gift = { maxBonus: 50_000, title: "선물", bonusDays: 30, endsAt: null };
+  const gift = { theme: "coupon" as const, maxBonus: 50_000, title: "선물", bonusDays: 30, endsAt: null };
   const regular = chargeQuote(item, null, 0);
   const doubled = chargeQuote(item, gift, 10);
   assert.deepEqual([0, 20].map(n => repliesLeft(n + regular.total, 60)), [16, 17]);
@@ -300,15 +300,36 @@ test("동의 후 쿠폰이 등록되거나 해제되면 이전 예상액으로 �
   const { info } = await wallet.roomOffer(me, room);
   assert.ok(info.gift);
   assert.ok(!JSON.stringify(info).includes("GIFT_TEST"));
-  const draft = await wallet.validateRoomOrder(me, { ...request, revision: info.revision }, "charge", item.id);
+  const fresh = { ...request, revision: info.revision };
+  const draft = await wallet.validateRoomOrder(me, fresh, "charge", item.id, true);
+  assert.equal(draft.giftCode, "GIFT_TEST");
   await db.update(coupons).set({ active: false }).where(eq(coupons.code, "GIFT_TEST"));
   await assert.rejects(createOrder(me, "charge", item.id, "firstpay", false, draft), /조건/);
+});
+
+test("대화방에서도 고른 주문에만 쿠폰을 쓰고, 아껴두면 상품 보너스를 주고 쿠폰은 남는다", async () => {
+  const { me, room, request } = await fixture();
+  await assert.rejects(wallet.validateRoomOrder(me, request, "charge", item.id, true), /조건/, "쓸 혜택이 없는데 쓰기를 고를 수 없다");
+  await db.insert(coupons).values({ code: "ROOM_CHOICE", kind: "charge_double", title: "선물", reward: 0, maxBonus: 50_000 });
+  await db.insert(couponRedemptions).values({ userId: me.id, code: "ROOM_CHOICE" });
+  const ask = async (productId: string, use: boolean) => {
+    const balance = await wallet.roomBalance(me.id, room.characterId, false);
+    const { info } = await wallet.roomOffer(me, room);
+    const draft = await wallet.validateRoomOrder(me, { ...request, attempt: randomUUID(), spendable: balance.spendable, revision: info.revision }, "charge", productId, use);
+    return fulfillOrder((await createOrder(me, "charge", productId, "firstpay", false, draft)).id);
+  };
+  const kept = await ask("drip-5000", false);
+  assert.deepEqual([kept?.chargeGift, kept?.roomId, await getBalance(me.id)], ["none", room.id, 5_250]);
+  assert.equal((await pendingChargeGift(me.id))?.code, "ROOM_CHOICE");
+  const used = await ask("drip-10000", true);
+  assert.deepEqual([used?.chargeGift, await getBalance(me.id)], ["ROOM_CHOICE", 25_250]);
+  assert.equal(await pendingChargeGift(me.id), null);
 });
 
 test("상점 단건은 계정·상품·결제 환경·혜택이 바뀌면 이전 동의로 주문을 만들지 않는다", async () => {
   const { me, maker } = await fixture();
   const day = kstDay();
-  const buy = (revision: string) => createOrder(me, "charge", item.id, "firstpay", false, undefined, revision);
+  const buy = (revision: string, useGift = false) => createOrder(me, "charge", item.id, "firstpay", false, undefined, revision, useGift);
   const standard = storeChargeRevision(me.id, "firstpay", item, null, 0, day);
   for (const old of [
     storeChargeRevision(maker.id, "firstpay", item, null, 0, day),
@@ -334,8 +355,13 @@ test("상점 단건은 계정·상품·결제 환경·혜택이 바뀌면 이전
   assert.equal(order.amount, item.price);
   assert.equal(order.roomId, null);
   assert.equal(order.status, "pending");
+  await assert.rejects(buy(standard, true), /혜택/, "쓸 혜택이 없으면 쓰기로 주문할 수 없다");
   await db.update(couponRedemptions).set({ usedAt: null }).where(eq(couponRedemptions.code, code));
-  const withGift = await buy(applied);
+  const kept = await buy(applied);
+  assert.equal(kept.chargeGift, "none");
+  assert.doesNotMatch(kept.orderName, /선물/);
+  const withGift = await buy(applied, true);
+  assert.equal(withGift.chargeGift, code);
   assert.match(withGift.orderName, /선물/);
   assert.equal(withGift.amount, item.price);
   assert.equal(withGift.status, "pending");

@@ -1,6 +1,12 @@
 import { withNext } from "@/components/auth/safe-next";
 import { registeredCampaign } from "@/lib/ad-home";
 
+/** 크리스마스 충전 2배 쿠폰 코드와, 들어오면 바로 받는 이벤트 페이지 */
+export const GIFT_CODE = "AREUNXMAS";
+export const GIFT_EVENT = "/events/christmas-gift";
+/** 이벤트 페이지에서 보낸 인증 메일이 돌아올 주소 */
+export const GIFT_EVENT_VERIFIED = `${GIFT_EVENT}?verify=done`;
+
 type QueryValue = string | string[] | undefined;
 
 /** 중복·잘못된 값은 다른 쿠폰으로 잘라 쓰지 않는다. 등록 규칙은 redeemCoupon에서 다시 확인한다. */
