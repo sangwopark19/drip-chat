@@ -6,6 +6,9 @@ import type { Creative } from "@/lib/ads/creatives";
 import { SOCIAL_STEP_NAMES, type SOCIAL_STEPS } from "@/lib/analytics/social-steps";
 import { adAttribution } from "./ad-attribution";
 
+// 독자 전환 보고서도 같은 등록 조건을 사용한다.
+export { registeredCreative } from "./ad-attribution";
+
 export type AdRow = {
   source: string;
   campaign: string;

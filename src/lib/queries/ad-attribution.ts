@@ -7,7 +7,7 @@ import { AD_WORK } from "@/lib/guest/scenes";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 
 /** analytics_sessions의 별칭은 s. 다른 캠페인이 같은 소재 코드를 붙여도 섞지 않는다. */
-function registeredCreative() {
+export function registeredCreative() {
   return sql.join(creativeKeys.map(key => {
     const c = CREATIVES[key];
     return sql`(s.utm_source = ${c.source} and s.utm_campaign = ${c.campaign} and s.utm_content = ${key})`;
@@ -48,7 +48,8 @@ export function adAttribution(since: Date) {
       select id, user_id from visits where user_id is not null
       union
       select t.session_id, t.user_id from ad_guest_trials t join visits v on v.id = t.session_id
-      where t.user_id is not null
+      where t.user_id is not null and (v.user_id is null or v.user_id = t.user_id)
+        and v.creative <> '' and v.landing_path = ${"/character/" + AD_WORK}
     ), touches as (
       select v.id, v.auth_entry, v.started_at,
         case when v.landing_path = ${"/character/" + AD_WORK} then nullif(v.creative, '') end as creative,

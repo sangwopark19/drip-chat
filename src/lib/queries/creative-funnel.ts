@@ -58,7 +58,9 @@ export async function creativeFunnel(since: Date, from: string, today: string): 
         from recorded where first_at is not null
       ), trial_visits as (
         select v.id, v.visitor_id, v.creative, v.started_at, t.first_at, t.completed_at, t.room_id,
-          t.imported_through, t.user_id as transferred, coalesce(t.user_id, v.user_id) as uid
+          t.imported_through, t.user_id as transferred,
+          case when v.user_id is null or t.user_id is null or v.user_id = t.user_id
+            then coalesce(t.user_id, v.user_id) end as uid
         from landings v left join trials t on t.session_id = v.id and v.started_at >= ${TRIAL_LAUNCH}::timestamptz
       ), trial_members as (
         -- 여러 방문으로 이어진 같은 소재의 가입은 이관이 확인된 체험을 우선한다.

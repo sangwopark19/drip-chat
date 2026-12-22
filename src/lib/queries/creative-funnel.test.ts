@@ -203,6 +203,16 @@ test("인증 링크만 남은 같은 기기의 다른 계정에 체험을 붙이
   assert.deepEqual([r.started, r.joined, r.signups, r.firstPayers, r.firstCharges, r.revenue], [1,0,0,0,0,0]);
 });
 
+test("세션에 다른 계정이 연결됐다면 체험 이관으로 신규 회원의 구매를 가져오지 않는다", async () => {
+  await visit("mismatch", a, { userId: "old" });
+  await db.insert(adGuestTrials).values({
+    sessionId: "mismatch", userId: "new", firstAt: ago(90), importedThrough: ago(55),
+  });
+  await pay();
+  const r = await report();
+  assert.deepEqual([r.started, r.joined, r.signups, r.payers, r.revenue], [1,0,0,0,0]);
+});
+
 test("이전 첫 주문은 기간 밖이어도 유지하고 시험·자동·전액 환불 주문은 건너뛴다", async () => {
   await visit("real", a, { userId: "new" });
   await visit("older", a, { userId: "old" });
