@@ -61,6 +61,8 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure, si
   const signup = withNext("/signup", next);
   const login = withNext("/login", next);
   const waiting = Boolean(disclosure && !consent);
+  // 보내기 시작하면 동의란을 한 줄로 접어 대화 영역을 넓힌다. 체크를 풀면 전체 안내가 다시 나온다.
+  const folded = consent && Boolean(count || sending);
 
   useLayoutEffect(() => {
     const area = scroll.current;
@@ -236,12 +238,13 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure, si
           ) : (
             <>
               {error && <p role="alert" className="mb-2 text-sm text-destructive">{error} <button className="underline" onClick={() => location.reload()}>새로고침</button></p>}
-              {disclosure && <label className={cn("mb-2 flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-1.5 text-xs leading-[1.45] break-keep",
+              {disclosure && <label className={cn("flex cursor-pointer items-center text-xs break-keep",
+                folded ? "mx-auto mb-1 min-h-7 w-fit gap-1.5 px-2 text-muted-foreground" : "mb-2 min-h-11 gap-2.5 rounded-xl border px-3 py-1.5 leading-[1.45]",
                 waiting && asked && "border-primary bg-primary/10 ring-2 ring-primary/25")}>
-                <input ref={consentBox} type="checkbox" className="size-5 shrink-0 accent-primary" checked={consent}
+                <input ref={consentBox} type="checkbox" className={cn("shrink-0 accent-primary", folded ? "size-4" : "size-5")} checked={consent}
                   aria-describedby={waiting ? "guest-consent-hint" : undefined}
                   onChange={e => { setConsent(e.target.checked); setAsked(false); if (e.target.checked) trackEvent("guest_disclosure_accept"); }} />
-                {disclosure.notice}
+                {folded ? "AI 전송에 동의했어요" : disclosure.notice}
               </label>}
               {(waiting || (showChoices && short)) && <p id="guest-consent-hint" aria-live="polite"
                 className={cn("mb-2 text-center text-xs [@container(height<26rem)]:mb-1", waiting && asked ? "font-semibold text-primary" : "text-muted-foreground")}>
