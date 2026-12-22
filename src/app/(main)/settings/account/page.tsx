@@ -17,7 +17,6 @@ import { account, characters } from "@/db/schema";
 import { mailEnabled } from "@/lib/mail";
 import { requireUser } from "@/lib/session";
 import { authProviders } from "@/lib/social-auth";
-import { AITrial } from "./ai-trial";
 
 export const metadata: Metadata = { title: "계정" };
 
@@ -93,8 +92,6 @@ async function AccountContent({ searchParams }: { searchParams: PageProps<"/sett
           {hasPassword ? <ChangePasswordForm /> : <SetPasswordByEmail email={me.email} devMailNotice={devMailNotice} />}
         </SettingsCard>
       )}
-
-      {process.env.MOBILE_CONFIG && <AITrial />}
 
       <SettingsCard title="로그인 기기">
         <SignOutEverywhere />

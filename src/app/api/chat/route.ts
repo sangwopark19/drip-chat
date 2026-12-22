@@ -1,5 +1,3 @@
-import { webAiGuard } from "@/lib/mobile/web-ai";
-import { trialConsent, consentError } from "@/lib/mobile/auth/trial";
 import { approveMessage, authorizeRoom, projectedText } from "@/lib/access/rooms";
 import { classify } from "@/lib/mobile/safety";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -91,7 +89,6 @@ const errorResponse = (status: number, error: string, code?: string) => Response
 export async function POST(req: Request) {
   const current = await getCurrentUser();
   if (!current) return errorResponse(401, "로그인이 필요합니다", "UNAUTHORIZED");
-  if (process.env.MOBILE_CONFIG && !await trialConsent(current.id,"chat_memory")) return consentError();
   if (isSuspended(current)) return errorResponse(403, "이용이 정지된 계정이라 지금은 대화할 수 없어요. 고객센터에 문의해 주세요.", "SUSPENDED");
   if (!(await rateLimit(`chat:${current.id}`, 20, 60))) {
     return errorResponse(429, "메시지를 너무 빨리 보내고 있어요. 잠시 후 다시 시도해 주세요.", "RATE_LIMIT");
@@ -419,7 +416,7 @@ export async function POST(req: Request) {
     generation,
     userMessageId: body.message?.id,
     call: {
-      model: languageModel(model.id, webAiGuard(usageTag, "chat_memory", model.id)),
+      model: languageModel(model.id),
       instructions: system,
       messages: withFormatReminder(turns, showImages ? character.images : [], {
         photos: sceneImages,

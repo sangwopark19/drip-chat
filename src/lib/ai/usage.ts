@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { generateText, type LanguageModelUsage, type ProviderMetadata } from "ai";
 import { db } from "@/db";
 import { aiUsage, chatRooms } from "@/db/schema";
-import { webAiGuard } from "@/lib/mobile/web-ai";
+import { appAiGuard } from "@/lib/mobile/web-ai";
 import { isMockMode, languageModel } from "@/lib/ai/provider";
 import { VeniceMediaError } from "@/lib/ai/venice-media";
 import { loadPrices, priceUsd } from "@/lib/ai/venice-pricing";
@@ -161,12 +161,13 @@ type GenerateTextOptions = Parameters<typeof generateText>[0];
 export async function generateTextWithUsage(options: GenerateTextOptions, usage: UsageTag, revalidate?: () => Promise<void>) {
   const modelId = typeof options.model === "string" ? options.model : options.model.modelId;
   try {
-    const web = webAiGuard(usage, usage.kind === "image_prompt" ? "image" : "chat_memory", modelId);
-    const guard = revalidate ? async () => {
-      if (!web) throw Error("restricted");
-      await web();
+    // 앱에서 시작한 호출만 전송 직전에 동의와 수신처를 확인한다. 웹은 개인정보처리방침의 위탁·국외 이전 근거로 보내 별도 동의가 없다.
+    const app = revalidate && appAiGuard(usage, usage.kind === "image_prompt" ? "image" : "chat_memory", modelId);
+    const guard = revalidate && (async () => {
+      if (!app) throw Error("restricted");
+      await app();
       await revalidate();
-    } : web;
+    });
     const result = await generateText(guard ? { ...options, model: languageModel(modelId, guard), maxRetries: 0 } : options);
     await recordUsage({ ...usage, modelId, ...textUsage(result) });
     return result;

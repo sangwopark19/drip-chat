@@ -5,7 +5,6 @@ import { mobileGate } from "@/lib/mobile/auth/consent";
 import { lockFamily, type Principal } from "@/lib/mobile/auth/session";
 import { classify } from "@/lib/mobile/safety";
 import type { Executor } from "@/lib/points";
-import { trialMemoryConsent } from "@/lib/mobile/auth/trial";
 import { and, asc, count, desc, eq, gt, gte, inArray, lte, sql } from "drizzle-orm";
 import { embed, embedMany } from "ai";
 import { db } from "@/db";
@@ -100,7 +99,6 @@ async function summarize(
   fit: (text: string, maxChars: number) => string = clipToChars,
   revalidate?: () => Promise<void>,
 ) {
-  if (mobileConsentScope() && !(await trialMemoryConsent(usage.roomId))) return "";
   if (isMockMode()) return `(모의 요약) ${body.replace(/\s+/g, " ").slice(0, Math.min(maxChars, 200))}`;
   const { model, providerOptions } = utilityModel();
   const result = await generateTextWithUsage(
