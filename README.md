@@ -74,11 +74,11 @@ pnpm dev
 | `IDENTITY_PROVIDER` |  | 제작자 본인인증·성인 인증 업체: `nice`(NICE평가정보 본인확인 표준창, 휴대폰) / `mock`(로컬 개발 전용 모의 화면). 없으면 새 인증을 시작할 수 없음 |
 | `NICE_CLIENT_ID`, `NICE_CLIENT_SECRET` | nice | NICE 통합인증 API 키(계약 후 개발 안내 메일로 받음). NICE는 포털에 등록한 서버 IP에서만 호출을 받는다(아니면 1007). `NICE_API_URL`(기본 `https://auth.niceid.co.kr`)로 고정 IP 중계 주소를 쓸 수 있다 |
 | `IDENTITY_HASH_SECRET` | nice ✓ | 본인확인 중복가입확인정보(DI)를 해시하는 비밀값. 운영 중 바꾸면 기존 본인확인 계정과 대조할 수 없다 |
-| `FIRSTPAY_MX_ID`, `FIRSTPAY_PASS_KEY` |  | 한국결제네트웍스(KPN) 퍼스트페이 결제창(신용카드)과 자동 충전 정기결제(빌키). 토스 심사 계정 외 회원의 기본 결제사 |
+| `FIRSTPAY_MX_ID`, `FIRSTPAY_PASS_KEY` |  | 한국결제네트웍스(KPN) 퍼스트페이 결제창(신용카드, 계약하면 간편결제)과 자동 충전 정기결제(빌키). 토스 심사 계정 외 회원의 기본 결제사 |
 | `FIRSTPAY_ENV` |  | `product`면 운영계(실결제), 그 외는 개발계(가상 승인, 공개 테스트 MID `testcorp`) |
 | `FIRSTPAY_TEST_EMAILS` |  | 운영 빌드에서 개발계로 결제할 수 있는 계정(쉼표 구분). 관리자는 항상 가능, 나머지는 결제 준비 중 |
 | `TOSS_TEST_CLIENT_KEY`, `TOSS_TEST_SECRET_KEY` |  | [토스 심사 계정 전용](docs/DEPLOYMENT.md#토스페이먼츠-일반결제-심사) 일반결제 테스트 키. 실제 결제·자동 충전은 열리지 않는다 |
-| `TOSS_SECRET_KEY` |  | 기존 토스 실결제 주문의 조회·취소에만 쓰는 서버 키. 새 결제는 열리지 않는다 |
+| `TOSS_CLIENT_KEY`, `TOSS_SECRET_KEY` |  | 토스 실결제 키 한 벌(API 개별 연동 키, `live_ck_`·`live_sk_`). 넣어도 바로 열리지 않고 관리자 설정의 웹 결제수단에서 연다([간편결제 켜기](docs/DEPLOYMENT.md#간편결제-켜기)). `TOSS_SECRET_KEY`는 지난 토스 주문의 조회·취소에도 쓰므로 결제를 닫아도 남긴다 |
 | `ENABLE_MOCK_PAYMENTS` |  | 운영에서 모의 결제를 켤 때만 `true` (개발 환경은 기본 허용) |
 | `RESEND_API_KEY`, `MAIL_FROM` |  | 비밀번호 복구·주소 인증·제작자 지원금 수령 메일. 개발 환경에서는 로그로 확인 |
 | `CRON_SECRET` | 운영 ✓ | `/api/cron/daily` 호출 인증 (Vercel Cron이 자동으로 붙인다) |
