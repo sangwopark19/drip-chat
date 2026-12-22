@@ -52,6 +52,7 @@ function visits(since: Date, until: Date) {
 
 export type Entry = Group & {
   browsers: number; interaction: number; input: number; send: number; suggested: number; failed: number;
+  opening: number; promptSignup: number; promptLogin: number;
   suggestions: number; inputMs: number | null;
   reply: number; five: number; early: number; prompt: number;
   signup: number; google: number; kakao: number; apple: number; consent: number; completed: number;
@@ -68,12 +69,14 @@ function browserRows(since: Date, until: Date) {
     with ${visits(since, until)}, stages as (
       select e.session_id, e.name, e.path, e.props->>'turn' as turn,
         e.props->>'membership' as membership, e.props->>'reason' as reason, e.props->>'suggested' as suggestion,
+        e.props->>'target' as destination,
         case when e.props->>'ms' ~ '^[0-9]{1,6}$' then (e.props->>'ms')::int end as ms
       from analytics_events e where e.created_at >= ${time(since)} - interval '15 minutes'
         and e.created_at < ${time(until)} and e.type in ('event', 'pageview')
     )
     select ${dimensions}, count(distinct v.visitor_id)::int as browsers,
       ${count(sql`name = 'reader_interaction' and path = v.landing_path`)} as interaction,
+      ${event("guest_opening_visible")} as opening,
       ${event("guest_input_visible")} as input, ${event("guest_choices_visible")} as suggestions,
       round(percentile_cont(0.5) within group (order by ms) filter(where name='guest_input_visible'))::int as "inputMs",
       ${event("guest_first_send")} as send,
@@ -83,6 +86,8 @@ function browserRows(since: Date, until: Date) {
       round(percentile_cont(0.5) within group (order by ms) filter (where name = 'guest_reply_visible' and turn = '1'))::int as "guestMs",
       ${count(sql`name = 'guest_reply_visible' and turn = ${String(GUEST_LIMIT)}`)} as five,
       ${event("guest_early_entry")} as early, ${event("guest_prompt_visible")} as prompt,
+      ${count(sql`name = 'guest_auth_entry' and destination = 'signup'`)} as "promptSignup",
+      ${count(sql`name = 'guest_auth_entry' and destination = 'login'`)} as "promptLogin",
       ${count(sql`path in ('/login','/signup')`)} as signup,
       ${event("auth_google_start")} as google, ${event("auth_kakao_start")} as kakao,
       ${event("auth_apple_start")} as apple, ${event("auth_social_consent")} as consent,

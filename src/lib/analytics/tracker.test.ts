@@ -155,7 +155,7 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
       ["reader_interaction", "guest_first_reply"], ["guest_reply_visible"], ["guest_signup_prompt"],
     ]);
     assert.equal(new Set(sent.slice(start).map(b => b.s)).size, 1);
-    for (const name of ["guest_input_visible", "guest_choices_visible", "room_coupon_attempt", "store_product_select"]) {
+    for (const name of ["guest_input_visible", "guest_opening_visible", "guest_choices_visible", "room_coupon_attempt", "store_product_select"]) {
       flush = undefined;
       window.__dripAnalytics!.track(name);
       assert.ok(flush, name + " 신호는 인앱 창이 닫히기 전에 빠르게 보낸다");

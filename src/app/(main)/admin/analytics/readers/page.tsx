@@ -60,9 +60,10 @@ function Breakdown({ entry: e, cohort: c, name }: { entry?: Entry; cohort?: Coho
       {e && <>
         <h3 className="mt-5 mb-3 text-xs font-semibold">방문 브라우저</h3>
         <Facts items={[
-          ["첫 조작", e.interaction], ["체험 입력창", e.input], ["추천 답장 표시", e.suggestions],
+          ["첫 조작", e.interaction], ["첫 대사 전체 표시", e.opening], ["체험 입력창", e.input], ["추천 답장 표시", e.suggestions],
           ["입력창 표시까지", ms(e.inputMs)], ["첫 전송", e.send], ["추천 답장 사용", e.suggested],
           ["첫 답변 표시", e.reply], ["5회 표시", e.five], ["가입 안내", e.prompt],
+          ["5회 후 가입 선택", e.promptSignup], ["5회 후 로그인 선택", e.promptLogin],
           ["외부 열기·주소 복사", e.switched], ["외부 인증 화면", e.resumed], ["인증 화면 전체", e.signup],
           ["카카오 시작", e.kakao], ["Google 시작", e.google], ["Apple 시작", e.apple],
           ["간편 가입 동의 화면", e.consent], ["이관 요청", e.login], ["자동 복귀", e.automatic],
@@ -142,10 +143,10 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
       <AdminSection title="체험과 인증" description="분석을 켠 방문 브라우저 수예요. 같은 브라우저의 반복 행동은 한 번만 세고 앱 전환 전후는 별개로 세요.">
         <Panel>
           <Facts items={[
-            ["방문", e.browsers], ["첫 화면 조작", e.interaction], ["체험 입력창 표시", e.input],
+            ["방문", e.browsers], ["첫 화면 조작", e.interaction], ["첫 대사 전체 표시", e.opening], ["체험 입력창 표시", e.input],
             ["추천 답장 표시", e.suggestions], ["입력창 표시까지", ms(e.inputMs)], ["체험 첫 전송", e.send], ["추천 문장 사용", e.suggested], ["체험 전송 실패", e.failed],
             ["첫 답변 표시", e.reply], ["5번째 답변 표시", e.five], ["5회 전 가입·로그인 선택", e.early],
-            ["가입 안내 표시", e.prompt], ["가입·로그인 화면", e.signup], ["간편 가입 완료", e.completed],
+            ["가입 안내 표시", e.prompt], ["5회 후 가입 선택", e.promptSignup], ["5회 후 로그인 선택", e.promptLogin], ["가입·로그인 화면", e.signup], ["간편 가입 완료", e.completed],
             ["외부 열기·주소 복사", e.switched], ["외부 인증 화면", e.resumed], ["인증 후 이관 요청", e.login],
             ["자동 복귀", e.automatic], ["번호 요청", e.challenge], ["번호 복귀", e.recovered],
             ["만료·이미 다른 계정 이관", e.expired], ["번호 오류 등 복귀 실패", e.blocked],

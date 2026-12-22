@@ -172,10 +172,10 @@ export async function claimMonthlyRun(key: "foundingCheckedMonth" | "clubChecked
   return rows.length > 0;
 }
 
-/** 탐색 탭과 회원 조회가 요청 안에서 같은 노출 설정을 한 번만 읽는다. 요청 간에는 공유하지 않는다. */
+/** 탐색 탭·회원 조회·비회원 대화가 요청 안에서 같은 노출 설정을 한 번만 읽는다. 요청 간에는 공유하지 않는다. */
 export const discoverSettings = cache(async () => {
   await connection();
-  return getSettings(["pinnedTag", "adultContentVisible"]);
+  return getSettings(["pinnedTag", "adultContentVisible", "signupBonusEnabled"]);
 });
 
 export async function isAdultContentVisible(): Promise<boolean> {
