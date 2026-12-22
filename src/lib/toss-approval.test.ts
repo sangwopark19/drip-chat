@@ -305,6 +305,7 @@ test("일반 회원의 토스 결제는 로그인 없이 돌아와도 한 번 �
   assert.equal(order.method, "카카오페이");
   assert.equal(countsAsRealPayment(order.provider), true);
   assert.equal(tossCheckout(order, buyer.id)?.clientKey, "live_ck_fixture");
+  assert.equal(tossCheckout({ ...order, method: "삼성월렛 머니" }, buyer.id), null);
   const calls = gateway(order, () => Response.json(easyDone(order)), "live_sk_fixture");
   await Promise.all([confirmTossReturn(auth(order)), confirmTossReturn(auth(order))]);
   await confirmTossPayment(buyer, auth(order));

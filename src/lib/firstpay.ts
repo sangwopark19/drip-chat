@@ -179,10 +179,10 @@ const APP_FLAGS: Record<string, { name: string; money?: boolean }> = {
   R: { name: PAY_METHOD_LABEL.naverpay },
   r: { name: PAY_METHOD_LABEL.naverpay, money: true },
   P: { name: PAY_METHOD_LABEL.payco },
-  S: { name: "삼성페이" },
+  S: { name: PAY_METHOD_LABEL.samsungpay },
   J: { name: "삼성월렛", money: true },
-  L: { name: "L페이" },
-  C: { name: "11페이" },
+  L: { name: PAY_METHOD_LABEL.lpay },
+  C: { name: PAY_METHOD_LABEL.elevenpay },
 };
 
 /** 결제 내역에 보이는 수단 이름. 간편결제 표시가 없으면(N 등) 신용카드로 적는다 */

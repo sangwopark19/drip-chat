@@ -4,7 +4,7 @@
  */
 
 /** 화면에 보이는 순서. 카드는 언제나 마지막에 남는 기본 수단이다 */
-export const PAY_METHODS = ["kakaopay", "naverpay", "tosspay", "payco", "card"] as const;
+export const PAY_METHODS = ["kakaopay", "naverpay", "tosspay", "payco", "samsungpay", "samsungwallet", "lpay", "elevenpay", "card"] as const;
 export type PayMethod = (typeof PAY_METHODS)[number];
 export type EasyMethod = Exclude<PayMethod, "card">;
 export type PayGateway = "toss" | "firstpay";
@@ -15,11 +15,15 @@ export const PAY_METHOD_LABEL: Record<PayMethod, string> = {
   naverpay: "네이버페이",
   tosspay: "토스페이",
   payco: "페이코",
+  samsungpay: "삼성페이",
+  samsungwallet: "삼성월렛 머니",
+  lpay: "L페이",
+  elevenpay: "11페이",
   card: "신용·체크카드",
 };
 
 /** 토스페이먼츠 결제창 자체창 코드 (card.easyPay) */
-export const TOSS_EASY_CODE: Record<EasyMethod, string> = {
+export const TOSS_EASY_CODE: Partial<Record<EasyMethod, string>> = {
   kakaopay: "KAKAOPAY",
   naverpay: "NAVERPAY",
   tosspay: "TOSSPAY",
@@ -32,6 +36,10 @@ export const FIRSTPAY_EASY_CODE: Record<EasyMethod, string> = {
   naverpay: "X7",
   tosspay: "X8",
   payco: "W2",
+  samsungpay: "X9",
+  samsungwallet: "Y1",
+  lpay: "X5",
+  elevenpay: "W1",
 };
 
 /** 관리자가 여닫을 수 있는 경로. 퍼스트페이 카드는 끌 수 없는 기본 경로라 넣지 않는다 */
@@ -45,6 +53,10 @@ export const PAY_ROUTES = [
   { gateway: "firstpay", method: "naverpay" },
   { gateway: "firstpay", method: "tosspay" },
   { gateway: "firstpay", method: "payco" },
+  { gateway: "firstpay", method: "samsungpay" },
+  { gateway: "firstpay", method: "samsungwallet" },
+  { gateway: "firstpay", method: "lpay" },
+  { gateway: "firstpay", method: "elevenpay" },
 ] as const satisfies readonly { gateway: PayGateway; method: PayMethod }[];
 export type PayRouteKey = `${PayGateway}.${PayMethod}`;
 export const payRouteKey = (r: { gateway: PayGateway; method: PayMethod }): PayRouteKey => `${r.gateway}.${r.method}`;
@@ -110,6 +122,7 @@ export function pickMethod(choices: PayChoice[], ...wanted: (PayMethod | null)[]
 /** 주문의 method 값에서 고른 수단을 되찾는다("카카오페이 (국민카드)"처럼 뒤에 덧붙은 값도 받는다) */
 export function payMethodOf(label: string | null): PayMethod | null {
   if (!label) return null;
+  if (label === "삼성월렛 (머니)") return "samsungwallet";
   return PAY_METHODS.find((m) => label.startsWith(PAY_METHOD_LABEL[m])) ?? (/카드/.test(label) ? "card" : null);
 }
 

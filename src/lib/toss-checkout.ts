@@ -19,12 +19,15 @@ export function tossCheckout(order: Order, userId: string): TossCheckout | null 
   const config = order.provider === "toss" ? tossLiveConfig() : order.provider === "toss_test" ? tossReviewConfig() : null;
   if (!config) return null;
   const easy = easyMethodOf(order.method);
+  const easyPay = easy ? TOSS_EASY_CODE[easy] : undefined;
+  // KPN에만 연결한 수단을 토스 카드 결제로 잘못 열지 않는다.
+  if (easy && !easyPay) return null;
   return {
     orderId: order.id,
     amount: order.amount,
     orderName: order.orderName,
     clientKey: config.clientKey,
     customerKey: "cus_" + createHmac("sha256", config.secretKey).update(userId).digest("hex").slice(0, 40),
-    ...(easy && { easyPay: TOSS_EASY_CODE[easy] }),
+    ...(easyPay && { easyPay }),
   };
 }
