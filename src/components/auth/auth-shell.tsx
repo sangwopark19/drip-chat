@@ -66,6 +66,7 @@ function AuthFooter() {
 
 /** 대화 시작으로 왔는지, 상세 화면의 다른 동작(좋아요·팔로우·댓글)으로 왔는지에 따라 이름표를 고른다 */
 function contextLabel(character: AuthCharacter) {
+  if (character.intent === "guest") return "이어갈 대화";
   return character.intent === "chat" ? "선택한 시작 설정" : "보던 작품";
 }
 

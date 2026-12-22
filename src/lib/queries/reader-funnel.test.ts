@@ -84,6 +84,11 @@ test("공유·광고 방문, 가입과 체험 이관, 정상 새 답변, 실제 
   await event("switch","reader_interaction",22.2);
   await event("switch","guest_input_visible",22.25,"/",{ ms: 872 });
   await event("switch","guest_choices_visible",22.26);
+  await event("switch","guest_opening_visible",22.27);
+  await event("switch","guest_opening_visible",22.28);
+  await event("switch","guest_auth_entry",22.7); // 구버전은 목적지를 추정하지 않는다.
+  await event("switch","guest_auth_entry",22.8,"/",{ target: "signup" });
+  await event("switch","guest_auth_entry",22.9,"/",{ target: "signup" });
   await event("switch","guest_first_send",22.4, "/", { suggested: true });
   await event("switch","guest_reply_visible",22.5, "/", { turn: 1, ms: 800 });
   await event("switch","guest_join_error",23.01,"/chat/guest",{ reason: "code" });
@@ -161,6 +166,7 @@ test("공유·광고 방문, 가입과 체험 이관, 정상 새 답변, 실제 
   assert.equal(data.cohorts.find(e => e.label.startsWith("maker_"))?.members, 1);
   assert.equal(data.cohorts.find(e => e.label.includes("인앱"))?.transferReply, 1);
   assert.deepEqual([v.input, v.suggestions, v.inputMs], [1,1,872]);
+  assert.deepEqual([v.opening, v.promptSignup, v.promptLogin], [1,1,0]);
   const a = data.actions;
   assert.deepEqual([a.later,a.method,a.price,a.freeOnly],[1,1,0,0]);
   assert.deepEqual([a.roomCouponVisible,a.roomVerify,a.roomCouponError,a.storeCouponVisible,
