@@ -315,7 +315,16 @@ test("승인 직전에 하루 한도를 다시 보고, 심사 계정 테스트 �
   assert.equal(await tossChargeLeft(buyer.id, "toss_test"), 49_999);
   globalThis.fetch = async () => { throw new Error("한도를 넘으면 승인 요청을 보내지 않는다"); };
   await assert.rejects(confirmTossReturn(auth(second)), /5만 원 미만/);
-  assert.equal((await read(second.id)).paymentKey, null);
+  // 청구되지 않은 주문이라 이유를 적어 닫는다. 대기로 남으면 결과 화면이 왜 멈췄는지 알려 주지 못한다.
+  const over = await read(second.id);
+  assert.deepEqual([over.status, over.paymentKey], ["failed", null]);
+  assert.match(over.failReason!, /5만 원 미만/);
+  // 승인을 요청했는데 결과를 모르는 주문은 닫지 않는다.
+  const unknown = await live(buyer, 1000);
+  globalThis.fetch = async () => { throw new Error("응답 유실"); };
+  await assert.rejects(confirmTossReturn(auth(unknown)), /확인하고 있어요/);
+  assert.equal((await read(unknown.id)).status, "pending");
+  assert.equal(await tossChargeLeft(buyer.id, "toss"), 18_999);
   await assert.rejects(live(buyer, 30_000), /5만 원 미만/);
   await assert.rejects(live(buyer, 50_000), /5만 원 미만/);
   assert.equal((await live(buyer, 10_000)).status, "pending");

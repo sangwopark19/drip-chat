@@ -138,7 +138,14 @@ export async function confirmTossPayment(buyer: Buyer, input: AuthResult) {
 export async function confirmTossReturn(input: AuthResult) {
   const [order] = await db.select({ userId: orders.userId, provider: orders.provider }).from(orders).where(eq(orders.id, input.orderId));
   if (!order?.userId || !isTossOrder(order.provider)) throw new PaymentError("주문을 찾을 수 없어요.");
-  await confirm(order.userId, input);
+  try {
+    await confirm(order.userId, input);
+  } catch (err) {
+    // 한도 초과처럼 승인을 요청하기 전에 멈췄으면 청구되지 않았다. 결과 화면에서 이유를 볼 수 있게 닫는다.
+    // 승인을 요청한 주문은 결제 키가 적혀 있어 여기서 닫히지 않고 확인 중으로 남는다(failOrder).
+    if (err instanceof PaymentError) await failOrder(input.orderId, order.userId, err.message, "toss");
+    throw err;
+  }
 }
 
 /** 실패 URL과 결제창 닫기는 승인 선점 전만 처리한다. 다른 사람이나 다른 결제사의 주문은 건드리지 않는다. */

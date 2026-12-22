@@ -23,7 +23,6 @@ const BASE_URL = { develop: "https://dev.firstpay.co.kr", product: "https://pay.
 const CARD = "CC";
 const EASY = "SP";
 
-
 export type FirstPayConfig = { mxId: string; passKey: string; live: boolean; baseUrl: string };
 
 export function firstPayConfig(): FirstPayConfig | null {
