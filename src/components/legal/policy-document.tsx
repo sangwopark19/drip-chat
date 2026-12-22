@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { MOBILE_POLICY_DATE, mobileReminder, mobileSection } from "./policies/mobile";
 import { companyRows } from "./company";
 import { PendingEffectiveNotice } from "./pending-effective-notice";
 import { effectiveDateLabel, findPreviousPolicy, POLICIES, type Policy, type PolicyBlock } from "./policies";
@@ -52,6 +53,7 @@ function Block({ block }: { block: PolicyBlock }) {
  * replacedBy를 주면 policy를 개정 전 문서로 보여 준다(replacedBy는 그 문서를 대신하는 지금 문서).
  */
 export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replacedBy?: Policy }) {
+  const mobile = mobileSection(policy, Boolean(replacedBy));
   const previousHref = !replacedBy && findPreviousPolicy(policy.slug) ? `/policy/${policy.slug}/previous` : undefined;
   return (
     <article className="flex flex-col gap-6">
@@ -62,7 +64,7 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
         </h1>
         <p className="text-sm text-muted-foreground">{policy.summary}</p>
         <p className="text-xs text-muted-foreground">
-          시행일 {effectiveDateLabel(policy.effectiveDate)}
+          {mobile ? "본문 시행일" : "시행일"} {effectiveDateLabel(policy.effectiveDate)}
           {previousHref && (
             <>
               {" · "}
@@ -92,6 +94,23 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
         )
       )}
 
+      {mobile && (
+        <section id="mobile" aria-labelledby="mobile-heading" className="scroll-mt-20 rounded-xl border border-border p-4 sm:p-5">
+          <p className="text-xs font-medium text-muted-foreground">앱 추가 안내 · {effectiveDateLabel(MOBILE_POLICY_DATE)}부터 적용</p>
+          <h2 id="mobile-heading" className="mt-2 text-base font-semibold">{mobile.title}</h2>
+          <div className="mt-3 flex flex-col gap-3 text-[15px] leading-relaxed text-foreground/85">
+            <p>
+              이 안내는 새로 제공하는 앱 기능과 앱 구매에 적용돼요. 기존 웹 이용 조건과 이미 받은 잔액의 권리는 그대로예요.
+              {policy.slug === "terms" && " 앱 구매에 관한 내용은 아래 일반 조항보다 이 구매처별 조건을 먼저 적용해요."}
+            </p>
+            {mobile.blocks.map((block, i) => <Block key={i} block={block} />)}
+            <Link href={policy.slug === "terms" ? "/policy/privacy#mobile" : "/policy/terms#mobile"} className="font-medium underline underline-offset-2">
+              {policy.slug === "terms" ? "앱 개인정보 처리 안내" : "앱 구매 조건과 유효기간"}
+            </Link>
+          </div>
+        </section>
+      )}
+
       {policy.intro && <p className="text-[15px] leading-relaxed text-foreground/90">{policy.intro}</p>}
 
       <nav aria-label="목차" className="border-y py-4">
@@ -112,6 +131,12 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
           <section key={s.title} id={`s${i + 1}`} className="scroll-mt-20">
             <h2 className="mb-3 text-base font-semibold">{sectionHeading(policy, i, s.title)}</h2>
             <div className="flex flex-col gap-3 text-[15px] leading-relaxed text-foreground/85">
+              {mobile && mobileReminder(policy.slug, s.title) && (
+                <p role="note" className="rounded-xl bg-muted/50 p-3 text-sm">
+                  {mobileReminder(policy.slug, s.title)}{" "}
+                  <a href="#mobile" className="font-medium underline underline-offset-2">앱 추가 안내 보기</a>
+                </p>
+              )}
               {s.blocks.map((b, j) => (
                 <Block key={j} block={b} />
               ))}
