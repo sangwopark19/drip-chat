@@ -21,6 +21,7 @@ import { CHAT_MESSAGE_MAX, LOREBOOK_EXTRA_COST, LOREBOOK_FREE_ENTRIES, OUTPUT_TO
 import { withJosa } from "@/lib/josa";
 import { cn } from "@/lib/utils";
 import { CommandNotice, useCommandPalette } from "./command-palette";
+import type { FreeReplies } from "@/lib/free-replies";
 import { costLabel, ModelPicker } from "./model-picker";
 import type { ChatModelInfo, ChatPass } from "./types";
 
@@ -43,6 +44,8 @@ export type CostBreakdown = {
   /** 지금 출력량 배수의 출력 토큰 상한 */
   outputTokens: number;
   coveredByPass: boolean;
+  /** 출석한 날의 무료 답변으로 기본 차감이 없다 */
+  freeReply: boolean;
   /** 로어북을 무료 개수보다 많이 적용할 수 있는지 */
   lorebookExtra: boolean;
 };
@@ -66,6 +69,7 @@ type Props = {
   onModelChange: (id: string) => void;
   recommendedModelId: string | null;
   passes: ChatPass[];
+  freeReply: FreeReplies | null;
   cost: CostBreakdown | null;
   remaining: string;
   onCharge?: () => void;
@@ -221,7 +225,7 @@ export function ChatInput(props: Props) {
         </div>
         <div className="flex min-h-8 min-w-0 items-center justify-between gap-1 px-1.5 text-[13px] sm:min-h-[33px] sm:px-2 sm:text-sm">
           <ModelPicker models={props.models} value={props.modelId} onChange={props.onModelChange}
-            recommendedId={props.recommendedModelId} passes={props.passes} disabled={disabled || busy} />
+            recommendedId={props.recommendedModelId} passes={props.passes} freeReply={props.freeReply} disabled={disabled || busy} />
           {props.cost && !disabled && (
             <CostButton remaining={props.remaining} onCharge={props.onCharge} cost={props.cost} bonusOnly={props.bonusOnly} imageCost={props.image?.on ? props.image.cost : 0} />
           )}
@@ -266,7 +270,7 @@ function CostButton({ cost, bonusOnly, imageCost, remaining, onCharge }: {
   const costId = useId();
   const [open, setOpen] = useState(false);
   const rows = [
-    { label: cost.coveredByPass ? "기본 (무제한 이용권 적용)" : "기본", value: costLabel(cost.base), show: true },
+    { label: cost.coveredByPass ? "기본 (무제한 이용권 적용)" : cost.freeReply ? "기본 (출석 무료 답변)" : "기본", value: costLabel(cost.base), show: true },
     { label: "유저노트 확장", value: costLabel(cost.note), show: cost.note > 0 },
     { label: "세부기억 추가", value: costLabel(cost.memory), show: cost.memory > 0 },
     { label: "장면 이미지", value: costLabel(imageCost), show: imageCost > 0 },
@@ -300,6 +304,7 @@ function CostButton({ cost, bonusOnly, imageCost, remaining, onCharge }: {
             <span className="tabular-nums">{r.value}</span>
           </p>
         ))}
+        {cost.freeReply && <p className="text-muted-foreground">무료 답변은 출석한 날 자정까지 쓸 수 있어요. 다 쓰면 모델 기본 차감을 받아요.</p>}
         {cost.outputMax > 0 && (
           <p className="text-muted-foreground">
             출력이 기본 {cost.baseTokens.toLocaleString()} 토큰을 넘으면 {OUTPUT_TOKEN_UNIT} 토큰 구간당 {costLabel(cost.outputUnit)}을 답변이 끝난 뒤 실제

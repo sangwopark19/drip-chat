@@ -16,6 +16,7 @@ import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
 import { statusWindowReserveTokens, usageWithoutStatusWindow } from "@/lib/ai/status-window-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
+import { attendByChat, type Attendance } from "@/lib/attendance";
 import { checkBadges } from "@/lib/badges";
 import { commandRefOf, creatorCommands, parseCommand } from "@/lib/chat-commands";
 import { ownImages } from "@/lib/cast-assets";
@@ -28,13 +29,14 @@ import { buildChatContext, resolvePersona, resolveUserNote } from "@/lib/chat/co
 import { buildMemoryChunks, refreshMemoryBook } from "@/lib/chat/memory";
 import { recoverChatCharges, reserveChatCharge, type PrepaidReply } from "@/lib/chat/charge-recovery";
 import { claimGeneration, releaseGeneration } from "@/lib/chat/generation";
-import { GENERATION_ID_PATTERN, type GenerationInfo } from "@/lib/chat/generation-types";
+import { GENERATION_ID_PATTERN, type ChatStreamData, type GenerationInfo } from "@/lib/chat/generation-types";
 import { affordableOutput, memoryLimitFor, messageCost } from "@/lib/chat/pricing";
 import { settleReplyCharge, type ReplySettlement } from "@/lib/chat/reply-charge";
 import { emitRoomEvent } from "@/lib/chat/room-events";
 import { runGeneration, type SaveEnd } from "@/lib/chat/run-generation";
 import { resolveSceneImage } from "@/lib/chat/scene-image";
 import { CHAT_MESSAGE_MAX, FREE_DAILY_LIMIT, POINT_NAME, type OutputMultiplier, type ThinkingEffort } from "@/lib/config";
+import { FreeReplyGoneError, freeRepliesUsed } from "@/lib/free-replies";
 import { chatOutputSettings, isOutputMultiplier, isThinkingEffort, veniceThinking } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation";
 import { activePasses } from "@/lib/passes";
@@ -49,6 +51,7 @@ import { getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser, hasSentMessage } from "@/lib/queries/chats";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
+import { attendanceRules } from "@/lib/settings";
 import { activeStatusWindow, readStatusWindow } from "@/lib/status-window";
 import { publicImagePrefixes } from "@/lib/storage";
 import { templateShowsImages } from "@/lib/system-template";
@@ -78,13 +81,19 @@ const bodySchema = z.object({
   direction: z.string().trim().max(300).optional(),
   /** 입력창 이미지 토글: 이번 답변을 장면 이미지로 그릴 수 있게 쓰게 한다 (생성은 답변 뒤 클라이언트가 요청) */
   withImage: z.boolean().optional(),
+  /** 화면이 출석 무료 답변으로 본 요청. 다른 화면에서 먼저 다 썼으면 말없이 차감하지 않고 거절한다 */
+  freeReply: z.boolean().optional(),
   /** 화면이 이 회원의 첫 메시지일 수 있다고 본 요청 (광고 전환 '첫 대화'용). 서버가 메시지를 받을 때 다시 확인한다 */
   firstChat: z.boolean().optional(),
   /** 클라이언트가 만든 생성 ID (중단·이어보기에 쓴다). 없으면 서버가 만든다 */
   generationId: z.string().regex(GENERATION_ID_PATTERN).optional(),
 });
 
-const errorResponse = (status: number, error: string, code?: string) => Response.json({ error, code }, { status });
+/** attendance: 거절한 요청이라도 오늘 출석을 인정했으면 화면에 함께 알린다 */
+const errorResponse = (status: number, error: string, code?: string, attendance?: Attendance | null) =>
+  Response.json({ error, code, ...(attendance && { attendance: attendanceNotice(attendance) }) }, { status });
+
+const attendanceNotice = ({ reward, attendanceBonus, stamp }: Attendance): ChatStreamData["attendance"] => ({ reward, attendanceBonus, stamp });
 
 export async function POST(req: Request) {
   const current = await getCurrentUser();
@@ -203,8 +212,21 @@ export async function POST(req: Request) {
   const statusWindow = character.chatSettings?.statusWindow;
   const statusWindowOn = Boolean(activeStatusWindow(statusWindow));
 
-  /** 출력량 확인 → 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
+  /** 출석·무료 답변 확인 → 출력량 확인 → 문맥 구성 → 차감액 계산 → 무료 한도 확인 → 차감. 거절이면 Response */
   const prepareReply = async () => {
+    // 그날 첫 대화면 차감 전에 출석부터 인정한다. 잔액이 없어도 출석 보상으로 이번 답변을 받을 수 있다.
+    const day = kstDay();
+    const rules = await attendanceRules(day);
+    const { attended, record } = await attendByChat(current, rules, day);
+    const freeReplyGone = () =>
+      errorResponse(
+        409,
+        `${attended ? "오늘 무료 답변을 모두 썼어요." : "오늘 출석하면 무료 답변을 받을 수 있어요."} 지금 다시 보내면 답변 1회에 ${model.cost.toLocaleString("ko-KR")}${POINT_NAME}이 차감돼요.`,
+        "FREE_REPLY_GONE",
+        record,
+      );
+    const freeRules = rules.free?.modelId === model.id ? rules.free : null;
+    const freeLeft = freeRules && attended ? freeRules.limit - (await freeRepliesUsed(current.id, day)) : 0;
     const persona = await resolvePersona(room);
     // 성인 대화면 관리자가 정한 성인 콘텐츠 수위(노골적·일반)로 묘사한다.
     const adultLevel = await adultContentLevelFor(current, character.isAdult);
@@ -217,6 +239,7 @@ export async function POST(req: Request) {
         multiplier: chosen.multiplier,
         thinking: chosen.thinking,
         unlimitedPass: passKinds.includes("unlimited"),
+        freeReply: freeLeft > 0,
         noteExtended: note.extended,
         memoryChunks,
         lorebookApplied,
@@ -225,6 +248,7 @@ export async function POST(req: Request) {
     // (로어북 추가 차감은 문맥을 만든 뒤에야 알아 빼고 본다. 그만큼 모자라면 답변 뒤에 남은 만큼만 받는다).
     let output = requestedOutput;
     const estimate = priceFor(output);
+    if (body.freeReply && !estimate.freeReply && estimate.base > 0) return freeReplyGone();
     if (estimate.extraMax > 0) {
       const budget = (await spendableBalance(current.id, { characterId: character.id, bonusOnly: character.nonCommercial })) - estimate.total;
       output = affordableOutput(model, output, budget);
@@ -263,8 +287,10 @@ export async function POST(req: Request) {
         total: price.total, label: `${character.name} · ${model.name}`,
         bonusOnly: character.nonCommercial,
         characterId: character.id,
+        freeReply: price.freeReply && freeRules ? { day, ...freeRules } : null,
       });
     } catch (err) {
+      if (err instanceof FreeReplyGoneError) return freeReplyGone();
       if (err instanceof InsufficientPointsError) {
         return errorResponse(
           402,
@@ -272,11 +298,12 @@ export async function POST(req: Request) {
             ? `이 캐릭터는 보너스 ${POINT_NAME}으로만 대화할 수 있어요. (필요 ${err.required}, 보너스 ${err.balance})`
             : `${POINT_NAME}이 부족해요. (필요 ${err.required}, 보유 ${err.balance})`,
           character.nonCommercial ? "BONUS_ONLY" : "INSUFFICIENT_POINTS",
+          record,
         );
       }
       throw err;
     }
-    return { ...built, inlineImages, output, replyChars, price, charge };
+    return { ...built, inlineImages, output, replyChars, price, charge, attendance: record };
   };
 
   let prepared: Awaited<ReturnType<typeof prepareReply>>;
@@ -290,7 +317,7 @@ export async function POST(req: Request) {
     await rollback();
     return prepared;
   }
-  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, castLoaded, inlineImages, output, replyChars, price, charge } = prepared;
+  const { system, context, turns, names, appliedMemoryIds, lorebookApplied, castLoaded, inlineImages, output, replyChars, price, charge, attendance } = prepared;
   // 생각 단계를 Venice 생각 수준으로 (생각을 지원하지 않는 모델은 끈다).
   const thinking = veniceThinking(output.thinking, model);
 
@@ -371,7 +398,7 @@ export async function POST(req: Request) {
       if (format !== "chat") charge.meta.layouts = appendLayout(undefined, 0, layout);
       await tx.insert(messages).values({
         id: assistantId, roomId: room.id, role: "assistant", content: text, variants: [text], ...charge,
-        readerSubmit: generation.kind === "submit" && end.status === "done" && !reply.receipt.refunded && Boolean(answer.trim()),
+        readerSubmit: generation.kind === "submit" && end.status === "done" && !reply.receipt.refunded && reply.receipt.freeReply !== "returned" && Boolean(answer.trim()),
       });
     }
     // 웹 출력의 상태·내부 태그는 제외한다. 웹 요금과 앱 공개 판정을 분리한다.
@@ -440,6 +467,7 @@ export async function POST(req: Request) {
     },
     head: [
       ...(firstChat ? [{ type: "data-firstChat" as const, data: true as const, transient: true }] : []),
+      ...(attendance ? [{ type: "data-attendance" as const, data: attendanceNotice(attendance), transient: true }] : []),
       {
         type: "data-points",
         data: {
@@ -486,6 +514,7 @@ export async function POST(req: Request) {
       console.error("[chat] memory update failed", err);
     }
     if (body.message) await checkBadges(current.id, "chat");
+    if (attendance) await checkBadges(current.id, "checkin");
     if ((!process.env.MOBILE_CONFIG || process.env.NODE_ENV === "production") && charged && charged.cost > 0) await maybeAutoRecharge(current, charged.receipt.balance);
   });
 

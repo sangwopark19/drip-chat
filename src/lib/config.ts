@@ -30,7 +30,7 @@ export const CHECKIN_REWARD = 100;
 export const EVENT_BONUS_DAYS = 7;
 /** 출석 플러스 패스 보유 시 출석마다 추가 지급 */
 export const CHECKIN_PLUS_BONUS = 1500;
-/* 연속 출석 보너스·룰렛 칸은 관리자 운영 설정(리워드)에서 켜고 금액을 정한다(settings.ts, 기본은 꺼짐). */
+/* 누적 출석 보너스·출석한 날의 무료 답변·룰렛 칸은 관리자 운영 설정(리워드)에서 켜고 값을 정한다(settings.ts, 기본은 꺼짐). */
 
 /** 친구 초대 보상: 친구가 첫 실결제를 하면 추천한 사람·가입한 사람 각각 (2026-11 정책안 v2.8: 양쪽 합 2,000, lib/referrals.ts) */
 export const REFERRAL_REWARD = 1000;

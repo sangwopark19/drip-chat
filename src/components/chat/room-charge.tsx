@@ -13,7 +13,7 @@ import { GiftAmount } from "@/components/store/gift-ticket";
 import { PurchaseButton } from "@/components/store/purchase-dialog";
 import { checkInRoom, getRoomOffer, refreshRoomBalance, registerRoomGift } from "@/lib/actions/room-wallet";
 import { trackEvent } from "@/lib/analytics/track";
-import { chargeQuote, repliesLeft, type ChargeProduct } from "@/lib/charge-quote";
+import { chargeQuote, freeRepliesFor, repliesLeft, type ChargeProduct } from "@/lib/charge-quote";
 import type { RoomBalance, RoomOffer } from "@/lib/chat/room-wallet";
 import { CHECKIN_REWARD, EVENT_BONUS_DAYS, FREE_DAILY_LIMIT, POINT_NAME } from "@/lib/config";
 import type { CostBreakdown } from "./chat-input";
@@ -102,7 +102,7 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
   const [expanded, setExpanded] = useState(false);
   const firstProduct = useRef<HTMLDivElement>(null);
   const seen = useRef(false);
-  const left = repliesLeft(wallet.spendable, cost.total);
+  const left = repliesLeft(wallet.spendable + (wallet.attendByChat ? CHECKIN_REWARD : 0), cost.total);
   const canPay = !bonusOnly && !own && cost.total > 0;
   const available = offer && canPay && offer.products.length > 0;
 
@@ -174,8 +174,9 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
   });
 
   const pass = wallet.passes.some(p => p.kind === "unlimited");
-  const modelPrice = (m: ChatModelInfo) => pass && m.tier === "standard" ? 0 : m.cost;
-  const cheaper = models.filter(m => modelPrice(m) < cost.base && (m.cost > 0 || wallet.freeUsed < FREE_DAILY_LIMIT))
+  const freeLeft = freeRepliesFor(wallet, model.id);
+  const modelPrice = (m: ChatModelInfo) => (pass && m.tier === "standard") || freeRepliesFor(wallet, m.id) > 0 ? 0 : m.cost;
+  const cheaper = models.filter(m => m.id !== model.id && modelPrice(m) < cost.base && (m.cost > 0 || wallet.freeUsed < FREE_DAILY_LIMIT))
     .sort((a, b) => modelPrice(a) - modelPrice(b))[0];
   function postpone() {
     if (available && offer && window.__dripAnalytics?.visit?.()) {
@@ -202,8 +203,9 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
   return (
     <section aria-label="이 방에서 이어가기" className="mx-auto flex w-full max-w-md flex-col gap-1.5 rounded-2xl border bg-card p-3.5 text-[13px] leading-relaxed sm:p-4">
       <div role="status" className="break-keep">
-        <p className="font-semibold">{left === 0 ? "다음 답변을 받으려면 잔액이 더 필요해요" : left === null ? "잔액을 확인해 주세요" : `기본 답변 약 ${left}회 남았어요`}</p>
+        <p className="font-semibold">{freeLeft > 0 ? `오늘 무료 답변 ${freeLeft}회 남았어요` : left === 0 ? "다음 답변을 받으려면 잔액이 더 필요해요" : left === null ? "잔액을 확인해 주세요" : `기본 답변 약 ${left}회 남았어요`}</p>
         <p className="text-muted-foreground">{bonusOnly ? "보너스만 사용 가능" : "이 방에서 사용 가능"} {points(wallet.spendable)} · {model.name} 1회 {points(cost.total)}</p>
+        {wallet.attendByChat && <p className="text-xs text-muted-foreground">오늘 첫 대화를 보내면 출석 보상 {points(CHECKIN_REWARD)}이 먼저 들어와요.</p>}
         {insufficient && <p className="text-sm text-destructive">{insufficient}</p>}
         {bonusOnly && <p className="text-xs text-muted-foreground">이 작품은 충전한 크라운을 사용할 수 없어요. 출석 등으로 받은 보너스를 이용해 주세요.</p>}
       </div>
@@ -219,12 +221,12 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
       <div className="flex flex-wrap items-center gap-x-3 text-xs">
         {cheaper && (
           <button type="button" className={actionClass} onClick={() => onModel(cheaper.id)}>
-            {cheaper.name}로 변경 · 기본 {points(modelPrice(cheaper) + cost.note + cost.memory)}
+            {cheaper.name}로 변경 · {freeRepliesFor(wallet, cheaper.id) > 0 ? `오늘 무료 ${freeRepliesFor(wallet, cheaper.id)}회` : `기본 ${points(modelPrice(cheaper) + cost.note + cost.memory)}`}
           </button>
         )}
         {offer && !offer.needsVerify && (offer.checked
           ? <span className="text-muted-foreground">오늘 출석 완료</span>
-          : <button type="button" className={actionClass} disabled={updating} onClick={checkIn}>출석하기 · 기본 +{points(CHECKIN_REWARD)}</button>)}
+          : <button type="button" className={actionClass} disabled={updating} onClick={checkIn}>출석하기 · 기본 +{points(CHECKIN_REWARD)}{wallet.freeReply && ` · ${wallet.freeReply.name} 무료 ${wallet.freeReply.limit}회`}</button>)}
         {available && onStore && <Link className={actionClass} href="/store?from=chat" onNavigate={onStore}>상점에서 비교하기</Link>}
         <button type="button" className="ml-auto min-h-10 font-medium text-muted-foreground" onClick={postpone}>나중에</button>
       </div>

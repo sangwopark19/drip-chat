@@ -128,7 +128,7 @@ function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
     { label: "본문 (상태 태그 제외, 공백 포함)", value: `${receipt.chars.toLocaleString()}자` },
     { label: `출력${receipt.estimated ? " (추정)" : ""}`, value: `${receipt.outputTokens.toLocaleString()} 토큰` },
     ...(receipt.reasoningTokens > 0 ? [{ label: "생각", value: `${receipt.reasoningTokens.toLocaleString()} 토큰` }] : []),
-    { label: "기본", value: `${receipt.base.toLocaleString()}${POINT_NAME}` },
+    { label: `기본${receipt.freeReply ? " (출석 무료 답변)" : ""}`, value: `${receipt.base.toLocaleString()}${POINT_NAME}` },
     ...(receipt.output > 0
       ? [{ label: `출력량 (기본 ${receipt.baseTokens.toLocaleString()} 토큰보다 ${over.toLocaleString()} 많음)`, value: `+${receipt.output.toLocaleString()}${POINT_NAME}` }]
       : []),
@@ -139,7 +139,7 @@ function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
     <Popover>
       <PopoverTrigger asChild>
         <button type="button" id={badgeId} aria-label="이번 답변 차감 내역" aria-labelledby={`${badgeId}-value ${badgeId}`} className="ml-1 shrink-0 rounded px-1 text-[13px] text-muted-foreground tabular-nums">
-          <span id={`${badgeId}-value`}>{receipt.chars.toLocaleString()}자 · {charged.toLocaleString()}{POINT_NAME}</span>
+          <span id={`${badgeId}-value`}>{receipt.chars.toLocaleString()}자 · {receipt.freeReply && charged === 0 ? "무료" : `${charged.toLocaleString()}${POINT_NAME}`}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent className="flex max-w-72 flex-col gap-2 text-[13px]">
@@ -150,7 +150,8 @@ function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
             <span className="shrink-0 tabular-nums">{r.value}</span>
           </p>
         ))}
-        {receipt.truncated && receipt.refunded === 0 && <p className="opacity-80">중간에 끊긴 답변이라 출력·생각 추가 차감은 받지 않았어요.</p>}
+        {receipt.freeReply === "returned" && <p className="opacity-80">짧게 끊긴 답변이라 오늘 무료 답변 횟수를 돌려드렸어요.</p>}
+        {receipt.truncated && receipt.refunded === 0 && receipt.freeReply !== "returned" && <p className="opacity-80">중간에 끊긴 답변이라 출력·생각 추가 차감은 받지 않았어요.</p>}
         {receipt.estimated && !receipt.truncated && <p className="opacity-80">멈춘 답변은 모델 사용량을 받지 못해 출력 토큰을 본문 글자 수로 추정했어요.</p>}
       </PopoverContent>
     </Popover>

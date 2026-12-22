@@ -31,6 +31,13 @@ export function repliesLeft(spendable: number, fixed: number) {
   return fixed > 0 ? Math.max(0, Math.floor(spendable / fixed)) : null;
 }
 
+type FreeReplyWallet = { freeReply: { modelId: string; left: number; ready: boolean } | null };
+
+/** 지금 이 모델로 보내면 기본 차감 없이 받을 수 있는 출석 무료 답변 수 */
+export function freeRepliesFor(wallet: FreeReplyWallet, modelId: string) {
+  return wallet.freeReply?.ready && wallet.freeReply.modelId === modelId ? wallet.freeReply.left : 0;
+}
+
 export function replyCountLabel(spendable: number, fixed: number, modelCost: number, freeUsed: number) {
   const left = repliesLeft(spendable, fixed);
   if (left !== null) return `기본 약 ${left.toLocaleString("ko-KR")}회`;

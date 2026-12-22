@@ -4,13 +4,13 @@ import { and, eq, isNull, lt, not, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatChargeReservations, chatGenerations, chatRooms, pointTransactions, user } from "@/db/schema";
 import { commitChatLots } from "@/lib/store/ledger";
+import { returnFreeReply, takeFreeReply, usedFreeReply, type FreeReplyClaim } from "@/lib/free-replies";
 import { refundPoints, spendPoints, type ChatChargeSource, type Executor, type SpendResult } from "@/lib/points";
 import type { GenerationInfo, ReplyReceipt } from "./generation-types";
 import { recordRoomEvent } from "./room-events";
+import { STALE_AFTER_MS, staleGeneration } from "./stale-generation";
 
-/** 라우트 제한 300초에 여유를 둔다. 복구 여부는 DB 시계로 판정한다. */
-export const STALE_AFTER_MS = 330_000;
-export const staleGeneration = sql<boolean>`${chatGenerations.createdAt} < now() - (${STALE_AFTER_MS}::int * interval '1 millisecond')`;
+export { STALE_AFTER_MS, staleGeneration };
 const chargeLock = sql`hashtext('areun.chat-charge')`;
 
 export type ChatCharge = {
@@ -20,7 +20,8 @@ export type ChatCharge = {
   chargeId: string | null;
 };
 
-export type PrepaidReply = { total: number; spent: SpendResult; source?: ChatChargeSource };
+/** freeReply: 출석한 날의 무료 답변으로 기본 차감을 받지 않았다 */
+export type PrepaidReply = { total: number; spent: SpendResult; source?: ChatChargeSource; freeReply?: boolean };
 
 /** 클라이언트의 생성 ID는 방 삭제 후 재사용될 수 있다. 선차감 때 서버에서 별도 원장 ID를 발급한다. */
 export async function reserveChatCharge(input: Omit<ChatCharge, "chargeId"> & {
@@ -28,12 +29,15 @@ export async function reserveChatCharge(input: Omit<ChatCharge, "chargeId"> & {
   total: number;
   label: string;
   bonusOnly: boolean;
+  /** 이번 답변에 쓸 출석 무료 답변. 남은 횟수가 없으면 FreeReplyGoneError로 아무것도 차감하지 않는다 */
+  freeReply?: FreeReplyClaim | null;
 }, executor: Executor = db) {
-  const { generationId, roomId, userId, characterId, total, label, bonusOnly } = input;
+  const { generationId, roomId, userId, characterId, total, label, bonusOnly, freeReply } = input;
   const chargeId = total > 0 ? randomUUID() : null;
   return executor.transaction(async tx => {
     // 정산 직전에는 이미 시작한 선차감의 커밋을 기다린다. 선차감끼리는 서로 막지 않는다.
     if (chargeId) await tx.execute(sql`select pg_advisory_xact_lock_shared(${chargeLock})`);
+    if (freeReply) await takeFreeReply(tx, userId, generationId, freeReply);
     const spent = await spendPoints(userId, total, "chat", label, { characterId, bonusOnly, newChatChargeId: chargeId ?? undefined }, tx);
     const [row] = await tx.update(chatGenerations).set({ chargeId }).where(and(
       eq(chatGenerations.id, generationId), eq(chatGenerations.roomId, roomId),
@@ -111,6 +115,7 @@ async function resolveCharge(
       return null;
     }
 
+    const freeReply = !!row && await usedFreeReply(tx, userId, row.id);
     const pending = chargeId ? await takeCharge(tx, chargeId, userId) : null;
     if (chargeId && !pending) {
       if (row?.status === "streaming") throw new Error("대화 차감 예약이 없습니다.");
@@ -119,12 +124,15 @@ async function resolveCharge(
     let receipt: ReplyReceipt | void = undefined;
     let refundBalance: number | undefined;
     if (save) {
-      receipt = await save(tx, pending?.prepaid ?? { total: 0, spent: { paid: 0, bonus: 0, balance: wallet.points, lots: [] } });
+      const prepaid = pending?.prepaid ?? { total: 0, spent: { paid: 0, bonus: 0, balance: wallet.points, lots: [] } };
+      receipt = await save(tx, { ...prepaid, freeReply });
       if (chargeId && !receipt?.refunded) await commitChatLots(tx, chargeId);
     } else if (pending) {
       const { characterId, prepaid } = pending;
       refundBalance = await refundPoints(userId, prepaid.spent, "응답 실패 환불", { characterId, chatSource: prepaid.source }, tx);
     }
+    // 저장하지 않았거나 짧게 끊긴 답변은 무료 횟수도 돌려준다.
+    if (freeReply && (!save || receipt?.freeReply === "returned")) await returnFreeReply(tx, userId, row.id);
     const refunded = save ? !!receipt?.refunded : !!pending;
     if (row) {
       await tx.update(chatGenerations)

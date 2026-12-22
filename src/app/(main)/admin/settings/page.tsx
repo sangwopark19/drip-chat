@@ -7,11 +7,12 @@ import { AdminHeader, AdminSection, AdminSkeleton, Panel, Pill } from "@/compone
 import { ORDER_PROVIDER_LABEL } from "@/lib/actions/admin-options";
 import { parseAdultContentLevel } from "@/lib/adult-content";
 import { isMockMode } from "@/lib/ai/provider";
+import { POINT_NAME } from "@/lib/config";
 import { tagPromptModel } from "@/lib/images";
 import { mailEnabled } from "@/lib/mail";
 import { firstPayTestMode, paymentProvider } from "@/lib/payments";
 import { kstDay, shiftDay } from "@/lib/points";
-import { adminImageModels, adminSettingHistory } from "@/lib/queries/admin";
+import { adminAiModels, adminImageModels, adminSettingHistory } from "@/lib/queries/admin";
 import { tossReviewConfig } from "@/lib/toss-review";
 import { requireAdmin } from "@/lib/session";
 import { getAllSettings } from "@/lib/settings";
@@ -38,9 +39,10 @@ export default function AdminSettingsPage() {
 
 async function Settings() {
   await requireAdmin();
-  const [settings, imageModels, adultLevelHistory, adultVisibleHistory] = await Promise.all([
+  const [settings, imageModels, chatModels, adultLevelHistory, adultVisibleHistory] = await Promise.all([
     getAllSettings(),
     adminImageModels(),
+    adminAiModels(),
     adminSettingHistory("adultContentLevel"),
     adminSettingHistory("adultContentVisible"),
   ]);
@@ -103,6 +105,7 @@ async function Settings() {
               id: m.id,
               name: `${m.name}${tagPromptModel(m.id) ? " · 태그 프롬프트" : ""}${m.enabled ? "" : " (숨김)"}`,
             }))}
+            chatModels={chatModels.filter((m) => m.enabled && m.cost > 0).map((m) => ({ id: m.id, name: `${m.name} · 기본 ${m.cost.toLocaleString("ko-KR")}${POINT_NAME}` }))}
           />
         </Panel>
       </AdminSection>

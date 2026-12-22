@@ -81,7 +81,9 @@ export async function settleReplyCharge(
     balance: 0,
   };
 
-  if (input.truncated && chars < TRUNCATED_REFUND_CHARS && prepaid.total > 0) {
+  if (prepaid.freeReply) receipt.freeReply = "used";
+  if (input.truncated && chars < TRUNCATED_REFUND_CHARS && (prepaid.total > 0 || prepaid.freeReply)) {
+    if (prepaid.freeReply) receipt.freeReply = "returned";
     receipt.refunded = prepaid.total;
     receipt.balance = await refundPoints(input.userId, prepaid.spent, `잘린 답변 환불 · ${input.label}`, { characterId: input.characterId, chatSource: prepaid.source }, tx);
     return { receipt, cost: 0, paid: 0 };

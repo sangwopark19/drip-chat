@@ -28,7 +28,7 @@ import {
  * 메시지 1회·장면 이미지 자동 생성 차감액 계산 (서버·클라이언트 공용, 순수 함수).
  * 보내기 전에 기본(모델) + 유저노트 확장 + 세부기억 확장 + 로어북 확장(실제 적용분)을 받고,
  * 답변이 끝난 뒤 실제 토큰 수로 출력·생각 추가 차감(replyExtraCharge, 투킷식 2026-10-30)을 받는다.
- * 무제한 이용권은 스탠다드 모델의 기본 차감만 없앤다.
+ * 무제한 이용권은 스탠다드 모델의 기본 차감만, 출석한 날의 무료 답변은 정해진 모델의 기본 차감만 없앤다.
  */
 
 /** 차감 계산에 쓰는 모델 정보 (ai_models 행·화면 모델 정보를 그대로 넘겨도 된다) */
@@ -44,6 +44,8 @@ export type PricingInput = {
   noteExtended: boolean;
   /** 세부기억을 켰을 때 불러올 조각 수 (0 = 꺼짐) */
   memoryChunks: number;
+  /** 출석한 날의 무료 답변을 쓴다 (lib/free-replies.ts). 이용권이 이미 기본 차감을 없애면 쓰지 않는다 */
+  freeReply?: boolean;
   /** 이번 답변에 실제로 적용된 로어북 항목 수 (무료 개수를 넘는 만큼 추가 차감) */
   lorebookApplied?: number;
 };
@@ -161,7 +163,8 @@ export function affordableOutput(
 
 export function messageCost(input: PricingInput) {
   const coveredByPass = input.unlimitedPass && input.model.tier === "standard";
-  const base = coveredByPass ? 0 : input.model.cost;
+  const freeReply = !!input.freeReply && !coveredByPass && input.model.cost > 0;
+  const base = coveredByPass || freeReply ? 0 : input.model.cost;
   const note = input.noteExtended ? USER_NOTE_EXTEND_COST : 0;
   const memory = memoryExtraCost(input.memoryChunks);
   const lorebook = lorebookExtraCost(input.lorebookApplied ?? 0);
@@ -182,5 +185,7 @@ export function messageCost(input: PricingInput) {
     /** 기본(200)을 넘친 생각 100토큰당 추가 차감 (생각 추가 차감을 받지 않는 단계·모델이면 0) */
     thinkingUnit: thinkingBilled(input.model, input.thinking) ? thinkingTokenPrice(input.model) : 0,
     coveredByPass,
+    /** 출석 무료 답변으로 기본 차감을 없앴다 */
+    freeReply,
   };
 }
