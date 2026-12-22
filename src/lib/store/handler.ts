@@ -12,7 +12,7 @@ import type { Principal } from "@/lib/mobile/auth/session";
 import type { MobileConfig } from "@/lib/mobile/environment";
 import { isReviewAccount } from "./review";
 import { liveContext, reviewContext, processNativeReceipt } from "./inbox";
-import { appleApi } from "./providers";
+import { appleApi, checkPlayPublisher } from "./providers";
 import { getWallet } from "@/lib/points";
 import {
   storeRealm,
@@ -161,12 +161,12 @@ export async function handleStore(
     if (!mock && (path === "/orders" || path === "/products")) {
       if (!/^[a-f0-9]{64}$/.test(process.env.MOBILE_STORE_INBOX_KEY ?? "")) throw Error("store_disabled");
       if (store === "apple") appleApi(review);
-      else if (
-        !playPublisherEnabled() ||
-        !process.env.MOBILE_PLAY_SUBSCRIPTION ||
-        !process.env.MOBILE_PLAY_PUSH_EMAIL
-      )
-        throw Error("store_disabled");
+      else {
+        if (!playPublisherEnabled()) throw Error("store_disabled");
+        if (review && process.env.MOBILE_PRELAUNCH_CONFIG && path === "/products" && request.method === "GET")
+          await checkPlayPublisher();
+        if (!process.env.MOBILE_PLAY_SUBSCRIPTION || !process.env.MOBILE_PLAY_PUSH_EMAIL) throw Error("store_disabled");
+      }
       listStoreProducts(context, store);
     }
     if (request.method === "GET") {

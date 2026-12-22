@@ -15,7 +15,9 @@ export function proxy(request: NextRequest) {
       ["/.well-known/assetlinks.json", "/.well-known/apple-app-site-association"].includes(path)) return NextResponse.next();
   if (process.env.MOBILE_PRELAUNCH_CONFIG) {
     if (!prod || process.env.MOBILE_CONFIG || request.nextUrl.search) return reject();
-    // 공개 전에는 앱 자체 요청과 WebView만 연다. 외부 인증 및 결제 콜백은 받지 않는다.
+    // 공개 전 결제 알림은 서명과 시험 영역을 다시 확인하는 두 처리기만 허용한다.
+    if (request.method === "POST" && ["/api/store/apple/v2", "/api/store/play/rtdn"].includes(path))
+      return NextResponse.next();
     if (!path.startsWith("/api/mobile/v1/") && !(get && path.startsWith("/m/"))) return reject();
   } else if (!process.env.MOBILE_CONFIG || (local && process.env.NODE_ENV === "production")) return reject();
   if (prod && get && /^\/api\/mobile\/browser\/(callback\/(google|kakao)|nice\/[\w-]+)$/.test(path))

@@ -74,11 +74,18 @@ export function playNotice(input: unknown, subscription: string) {
   return { id, kind: "TEST", proof: null };
 }
 
+// 이 함수는 공급자 서명 및 앱 식별자를 확인한 뒤에만 호출한다.
+// Play 시험 알림에는 구매 토큰이 없다. 실제 거래를 시험 원장에 기록하거나 성공으로 응답하지 않는다.
+export function noticeRealm(prelaunch: boolean, sandbox: boolean, kind: string) {
+  if (sandbox || (prelaunch && kind === "TEST")) return "review";
+  if (prelaunch) throw Error("store_closed");
+  return "prod";
+}
+
 export async function receiveStoreNotice(request: Request, store: "apple" | "play") {
   const respond = (status: number) => new Response(null, { status, headers: { "cache-control": "no-store" } });
   try {
     const config = await serverConfig(request.headers.get("host"));
-    const main = liveContext(config);
     if (store === "play") await verifyPlayPush(request, config.host);
     const input = await read(request);
     const notice =
@@ -93,7 +100,8 @@ export async function receiveStoreNotice(request: Request, store: "apple" | "pla
           );
     const sandbox =
       "sandbox" in notice ? notice.sandbox : !!notice.proof && (await (await playApi()).sandbox(notice.proof));
-    const context = sandbox ? await reviewContext(config) : main;
+    const realm = noticeRealm(!!process.env.MOBILE_PRELAUNCH_CONFIG, sandbox, notice.kind);
+    const context = realm === "review" ? await reviewContext(config) : liveContext(config);
     await enqueueStore(context, store, notice.kind, notice.id, notice.proof);
     return respond(204);
   } catch (error) {

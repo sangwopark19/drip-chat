@@ -258,6 +258,11 @@ export async function processNativeReceipt(
   return processJob(context, job, { uid, orderId, identity: facts });
 }
 
+export async function drainReviewInbox(config: MobileConfig) {
+  if (!inReview()) throw Error("review_scope");
+  return drain(await reviewContext(config));
+}
+
 export async function drainStoreInbox(config: MobileConfig) {
   if (config.realm !== "prod") return { processed: 0, failed: 0, attention: 0 };
   await openMobile(config, async () => (await db.select().from(mobileEnvironment))[0]);
