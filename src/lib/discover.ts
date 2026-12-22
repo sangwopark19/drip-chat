@@ -8,6 +8,8 @@ export const RISING_PUBLISHED_HOURS = 96;
 export const RISING_POOL_SIZE = 30;
 /** 오늘 신작 탭: 공개한 지 이 시간이 지나지 않은 작품 */
 export const TODAY_NEW_HOURS = 24;
+/** 홈 전체와 각 필터에서 한 번에 여는 최대 표지 수 */
+export const HOME_PAGE_SIZE = 12;
 /** 급상승 신작·오늘의 남주 섹션 카드 수 */
 export const HOME_PICK_SIZE = 10;
 /** 운영자가 구성한 홈 섹션은 카드가 이만큼 모이지 않으면 숨긴다 (카드 한두 장짜리 줄이 빈 서비스처럼 보이지 않게) */

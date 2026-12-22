@@ -119,6 +119,8 @@ test("이어보기 고정은 로그인한 본인의 접근 가능한 방만 허�
   const [pinned] = await home.recentResumes(owner);
   assert.equal(pinned.roomId, old.id);
   assert.equal(pinned.resumeHint, "choose");
+  assert.deepEqual(await home.recentResumes(owner, 8, [workIds.get("표제")!]), []);
+  assert.equal((await home.recentResumes(owner))[0].roomId, old.id);
   assert.equal((await roomActions.saveResumeHint(old.id, null)).ok, true);
   assert.equal((await home.recentResumes(owner))[0].roomId, recent.id);
   reader = null;

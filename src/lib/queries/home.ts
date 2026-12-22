@@ -7,6 +7,7 @@ import { banners, characters, characterTags, chatRooms, homeSections } from "@/d
 import type { BannerType } from "@/lib/actions/admin-options";
 import { isRetiredBanner } from "@/lib/banner-text";
 import { HOME_PICK_SIZE, HOME_SECTION_MIN_ITEMS, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
+import { homeSecondPage } from "@/lib/queries/home-lineup";
 import { contestPicks } from "@/lib/contest-entries";
 import {
   accessibleWhere,
@@ -239,7 +240,7 @@ export async function recommendForUser(viewer: CurrentUser, pairing: string, lim
 }
 
 /** 최근 작품마다 한 방만 노출한다. 고정한 방이 있으면 그중 가장 최근 방을 우선한다. 미리보기에 불필요한 대화 원문·설정 전체는 읽지 않는다. */
-export async function recentResumes(viewer: CurrentUser, limit = 8) {
+export async function recentResumes(viewer: CurrentUser, limit = 8, excludeIds: string[] = []) {
   await connection();
   const recent = db
     .selectDistinctOn([chatRooms.characterId], {
@@ -253,7 +254,8 @@ export async function recentResumes(viewer: CurrentUser, limit = 8) {
     })
     .from(chatRooms)
     .innerJoin(characters, eq(characters.id, chatRooms.characterId))
-    .where(and(eq(chatRooms.userId, viewer.id), accessibleWhere(viewer)))
+    .where(and(eq(chatRooms.userId, viewer.id), accessibleWhere(viewer),
+      excludeIds.length ? notInArray(characters.id, excludeIds) : undefined))
     .orderBy(chatRooms.characterId, desc(isNotNull(chatRooms.resumeHint)), desc(chatRooms.lastMessageAt), desc(chatRooms.id))
     .as("recent");
   return db.select().from(recent).orderBy(desc(isNotNull(recent.resumeHint)), desc(recent.lastMessageAt), desc(recent.roomId)).limit(limit);
@@ -280,7 +282,7 @@ export async function firstChatPicks(viewer: CurrentUser, pairing: string, limit
 /** 홈의 개인화 섹션: 최근 대화는 이어하기 카드로, 추천은 표지 카드로 읽는다 */
 export async function homePersonal(viewer: CurrentUser, pairing: string) {
   const [resumes, recommended, liked, following] = await Promise.all([
-    recentResumes(viewer),
+    recentResumes(viewer, 8, [...homeSecondPage]),
     recommendForUser(viewer, pairing, RECOMMEND_PICKS),
     listLikedCharacters(viewer, SECTION_LIMIT),
     listFollowingCharacters(viewer, { limit: SECTION_LIMIT, withinDays: 60 }),
