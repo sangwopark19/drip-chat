@@ -17,6 +17,7 @@ import {
   type PromptTurn,
 } from "@/lib/ai/prompt";
 import { SHORTCUTS } from "@/lib/chat-format";
+import { FORMAT_INSTRUCTION } from "@/lib/reply-layout";
 import { contextWindow } from "@/lib/chat/context-window";
 import { MEMORY_BOOK_INTERVAL } from "@/lib/config";
 import { CHARACTERS } from "../../../scripts/seed-data";
@@ -25,15 +26,16 @@ const LORE = "도서관 3층 열람실은 밤 10시에 문을 닫는다.";
 
 it("문서형 단축어는 이번 턴 리마인더에서만 양식을 알리고 일반 대화의 화자·분량 채우기를 요구하지 않는다", () => {
   for (const replyFormat of ["board", "messenger", "document", "custom"] as const) {
-    for (const storyMode of [false, true]) {
-      const prompt = buildSystemPrompt({
-        character: { ...character, systemTemplate: "roleplay" }, storyMode, replyFormat, adultLevel: null, replyChars: 1700,
-      });
-      assert.match(prompt, /단축어 결과만/);
-      assert.match(prompt, /<status/);
-      assert.doesNotMatch(prompt, /대사 앞에는|대화 롤플레이|둘째 줄부터 소설|분량을 채운다/);
-    }
+    const [turn] = withFormatReminder([{ role: "user", content: "(일기)" }], character.images, { replyFormat, replyChars: 1700, shortReply: true });
+    assert.match(turn.content, /<status/);
+    assert.match(turn.content, /둘째 줄부터는 단축어 결과만 쓴다/);
+    assert.ok(turn.content.includes(FORMAT_INSTRUCTION[replyFormat]));
+    assert.match(turn.content, /지문·대사·화자 표시·장면 진행 규칙과 최소 분량은 이번 답변에 적용하지 않고/);
+    assert.match(turn.content, /상한이며 최소 분량이 아님/);
+    assert.doesNotMatch(turn.content, /대사 앞에 @말하는/);
   }
+  const [chat] = withFormatReminder([{ role: "user", content: "안녕" }], character.images, { replyFormat: "chat" });
+  assert.deepEqual([chat], withFormatReminder([{ role: "user", content: "안녕" }], character.images));
 });
 
 const character: PromptCharacter = {

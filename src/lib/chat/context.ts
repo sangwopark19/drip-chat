@@ -235,7 +235,6 @@ export async function buildChatContext(opts: BuildOptions) {
   const bookPlace = memoryBookPlacement(start);
   const system = buildSystemPrompt({
     character: opts.character,
-    replyFormat: shortcut.format,
     world,
     scenario,
     persona: opts.persona,
