@@ -104,6 +104,7 @@ export async function updateContentSettings(input: z.input<typeof settingsSchema
   if (!current) return fail("로그인이 필요합니다");
   const parsed = settingsSchema.safeParse(input);
   if (!parsed.success) return fail("잘못된 설정입니다");
+  if (parsed.data.showAdult && !current.adultContentVisible && !current.showAdult) return fail("지금은 성인작 보기를 켤 수 없어요");
   if (parsed.data.showAdult && !current.adultVerified) return fail("성인 인증을 마친 계정만 켤 수 있어요");
 
   await db.update(user).set(parsed.data).where(eq(user.id, current.id));
@@ -116,6 +117,7 @@ export async function updateShowAdult(showAdult: boolean): Promise<ActionResult>
   const current = await getCurrentUser();
   if (!current) return fail("로그인이 필요합니다");
   if (typeof showAdult !== "boolean") return fail("잘못된 설정입니다");
+  if (showAdult && !current.adultContentVisible) return fail("지금은 성인작 보기를 켤 수 없어요");
   if (showAdult && !current.adultVerified) return fail("성인 인증을 마친 계정만 켤 수 있어요");
 
   await db.update(user).set({ showAdult }).where(eq(user.id, current.id));
