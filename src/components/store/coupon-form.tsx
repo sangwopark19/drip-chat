@@ -14,7 +14,7 @@ import { withJosa } from "@/lib/josa";
 import { couponCode } from "./coupon-link";
 
 /** initialCode: 배너, 공지 링크의 ?coupon=CODE 로 미리 채운다. 등록은 사람이 누른다 */
-export function CouponForm({ initialCode = "", verifyEmail }: { initialCode?: string; verifyEmail?: string }) {
+export function CouponForm({ initialCode = "", verifyEmail, chargeHref }: { chargeHref: string; initialCode?: string; verifyEmail?: string }) {
   const router = useRouter();
   const [code, setCode] = useState(initialCode);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +35,7 @@ export function CouponForm({ initialCode = "", verifyEmail }: { initialCode?: st
         const max = data.maxBonus ? `(최대 ${data.maxBonus.toLocaleString()}${POINT_NAME})` : "";
         toast.success(`${withJosa(data.title, "을")} 등록했어요`, {
           description: `${data.until ? `${data.until}까지 ` : ""}충전하면 충전한 만큼 더 드려요${max}.`,
-          action: { label: "충전 상품 보기", onClick: () => router.push("/store") },
+          action: { label: "충전 상품 보기", onClick: () => router.push(chargeHref) },
           duration: 10_000,
         });
         return;

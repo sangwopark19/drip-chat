@@ -8,7 +8,8 @@ import { couponAuthHref, couponCode, couponVerification, type CouponVerification
 import { HistoryTab } from "@/components/store/history-tab";
 import { PassTab } from "@/components/store/pass-tab";
 import { RewardsTab } from "@/components/store/rewards-tab";
-import { StoreTabs, parseStoreTab, type StoreTab } from "@/components/store/store-tabs";
+import { StoreTabs } from "@/components/store/store-tabs";
+import { parseStoreTab, storeHref, type StoreTab } from "@/components/store/store-href";
 import { TabSkeleton, WalletSkeleton } from "@/components/store/skeletons";
 import { WalletCard } from "@/components/store/wallet-card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -75,11 +76,13 @@ async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
   // 쿼리만으로 인증 완료를 표시하지 않는다. 이미 인증한 회원에게는 만료된 메일을 다시 요청시키지 않는다.
   const notice = me.emailVerified && verification ? "done" : verifyEmail && verification !== "done" ? verification : undefined;
   const fromRoom = sp.from === "chat" && !sp.coupon;
+  const roomCharge = fromRoom && tab === "charge";
   const tabs = <>
     <StoreTabs active={tab} fromRoom={fromRoom} />
     <Suspense key={tab} fallback={<TabSkeleton />}>
       <TabBody
         tab={tab}
+        fromRoom={fromRoom}
         userId={me.id}
         verifyEmail={verifyEmail}
         coupon={coupon}
@@ -90,14 +93,14 @@ async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
   </>;
   return (
     <div className={GRID}>
-      {/* 쿠폰을 열었을 때만 휴대폰에서 지갑보다 등록 칸을 먼저 보여 준다. */}
-      <div className={cn(ASIDE, coupon && "max-lg:order-last")}>
+      {/* 작은 화면에서 쿠폰 등록과 이 방의 충전 상품이 지갑 아래로 밀리지 않게 한다. */}
+      <div className={cn(ASIDE, (coupon || roomCharge) && "max-lg:order-last")}>
         <Suspense fallback={<WalletSkeleton />}>
-          <WalletCard userId={me.id} />
+          <WalletCard userId={me.id} chargeHref={storeHref("charge", { fromRoom })} />
         </Suspense>
       </div>
-      <div className={MAIN}>
-        {fromRoom ? <RoomStore userId={me.id}>{tabs}</RoomStore> : tabs}
+      <div className={cn(MAIN, roomCharge && "max-lg:gap-1")}>
+        {fromRoom ? <RoomStore key={tab} userId={me.id}>{tabs}</RoomStore> : tabs}
       </div>
     </div>
   );
@@ -105,6 +108,7 @@ async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
 
 function TabBody({
   tab,
+  fromRoom,
   userId,
   verifyEmail,
   coupon,
@@ -112,6 +116,7 @@ function TabBody({
   sp,
 }: {
   tab: StoreTab;
+  fromRoom: boolean;
   userId: string;
   verifyEmail?: string;
   coupon?: string;
@@ -122,9 +127,9 @@ function TabBody({
     case "pass":
       return <PassTab userId={userId} />;
     case "rewards":
-      return <RewardsTab userId={userId} verifyEmail={verifyEmail} coupon={coupon} verification={verification} />;
+      return <RewardsTab fromRoom={fromRoom} userId={userId} verifyEmail={verifyEmail} coupon={coupon} verification={verification} />;
     case "history":
-      return <HistoryTab userId={userId} view={pick(sp.view)} filter={pick(sp.f)} />;
+      return <HistoryTab fromRoom={fromRoom} userId={userId} view={pick(sp.view)} filter={pick(sp.f)} />;
     default:
       return <ChargeTab userId={userId} />;
   }
