@@ -222,7 +222,8 @@ export type MeLink = {
   value?: ReactNode;
 };
 
-export function MenuGroup({ title, links }: { title: string; links: MeLink[] }) {
+/** children은 링크가 아닌 줄(<li>). 목록 맨 아래에 붙는다 */
+export function MenuGroup({ title, links, children }: { title: string; links: MeLink[]; children?: ReactNode }) {
   return (
     <section className="flex min-w-0 flex-col" aria-label={title}>
       <h2 className="px-1 pb-1 text-base font-bold">{title}</h2>
@@ -232,6 +233,7 @@ export function MenuGroup({ title, links }: { title: string; links: MeLink[] }) 
             <MenuRow {...l} />
           </li>
         ))}
+        {children}
       </ul>
     </section>
   );

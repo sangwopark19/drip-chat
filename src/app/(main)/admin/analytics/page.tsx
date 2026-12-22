@@ -78,6 +78,10 @@ const EVENT_LABEL: Record<string, string> = {
   auth_browser_guide: "Google 브라우저 안내 선택",
   auth_chrome_open: "Chrome 열기 시도",
   auth_browser_copy: "외부 브라우저용 주소 복사",
+  webapp_open: "홈 화면 아이콘으로 열기",
+  webapp_tip_view: "홈 화면 추가 안내 표시",
+  webapp_install_tap: "홈 화면 추가 버튼 누름",
+  webapp_installed: "홈 화면에 추가 완료 (Android)",
 };
 
 export default function AdminAnalyticsPage(props: PageProps<"/admin/analytics">) {
