@@ -16,8 +16,8 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
   const tabA = new Map<string, string>();
   const listeners = new Map<string, (event: Event) => void>();
   let flush: (() => void) | undefined;
-  const page = (search: string, tab = tabA) => {
-    stub("location", { pathname: "/", search });
+  const page = (search: string, tab = tabA, pathname = "/") => {
+    stub("location", { pathname, search });
     const w = {
       sessionStorage: {
         getItem: (k: string) => tab.get(k) ?? null,
@@ -125,6 +125,28 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
       utm_source: "maker_123456789a", utm_medium: "creator", utm_campaign: "scene_share",
       utm_content: "cross-abcde12345", utm_term: "browser_switch", ref: "w-abcde12345-cross",
     });
+    const shared = sent.at(-1)!.s;
+    page("?coupon=AREUNXMAS&utm_source=dc_yeo&fbclid=private", tabA, "/store");
+    const community = sent.at(-1)!;
+    assert.notEqual(community.s, shared);
+    assert.deepEqual(community.m.u, { utm_source: "dc_yeo" });
+    // 쿠폰 화면이 같은 탭에서 가입 화면으로 넘어가면 같은 방문이고, 브라우저를 바꾼 링크는 새 방문이다.
+    const current = () => { window.__dripAnalytics!.track("auth_google_start"); return sent.at(-1)!.s; };
+    page("?next=%2Fstore&utm_source=dc_yeo", tabA, "/signup");
+    assert.equal(current(), community.s);
+    assert.deepEqual(window.__dripAnalytics!.campaign?.(), { utm_source: "dc_yeo" });
+    page("?next=%2Fstore&utm_source=dc_ai", tabA, "/signup");
+    assert.notEqual(current(), community.s);
+    page("?open=google&utm_source=dc_ai&utm_content=browser_switch", new Map(), "/signup");
+    const switched = current();
+    assert.deepEqual(window.__dripAnalytics!.campaign?.(), { utm_source: "dc_ai" });
+    page("?utm_source=dc_ai", tabA, "/character/work");
+    assert.notEqual(current(), switched);
+    const paid = "utm_source=tiktok&utm_medium=paid_social&utm_campaign=xmas26_carousel";
+    page("?" + paid);
+    const advert = sent.at(-1)!.s;
+    page("?open=kakao&" + paid, tabA, "/signup");
+    assert.notEqual(current(), advert);
     window.__dripAnalytics!.signedOut!();
     assert.equal(window.__dripAnalytics!.campaign?.(), undefined);
     assert.equal(tabA.has(SESSION_KEY), false);

@@ -1,4 +1,5 @@
 import { withNext } from "@/components/auth/safe-next";
+import { registeredCampaign } from "@/lib/ad-home";
 
 type QueryValue = string | string[] | undefined;
 
@@ -25,7 +26,12 @@ export function couponHref(value: string, verification?: CouponVerification) {
   return `${href}&verify=done${verification === "done" ? "" : `&error=${verification}`}`;
 }
 
-/** 인증 링크를 다시 열어 세션이 없다면 가입한 계정으로 로그인한다. */
-export function couponAuthHref(code: string, verification?: CouponVerification) {
-  return withNext(verification ? "/login" : "/signup", couponHref(code, verification));
+/**
+ * 인증 링크를 다시 열어 세션이 없다면 가입한 계정으로 로그인한다.
+ * 쿠폰 주소의 쿼리에서는 등록한 유입 값만 가입 화면에 이어 붙인다. 복귀 경로(next)에는 넣지 않는다.
+ */
+export function couponAuthHref(code: string, verification?: CouponVerification, query: Record<string, QueryValue> = {}) {
+  const href = withNext(verification ? "/login" : "/signup", couponHref(code, verification));
+  const campaign = registeredCampaign(query);
+  return campaign ? `${href}&${new URLSearchParams(campaign)}` : href;
 }

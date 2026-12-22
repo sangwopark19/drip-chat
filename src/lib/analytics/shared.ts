@@ -1,3 +1,5 @@
+import { communityCampaign } from "../ad-home";
+
 /*
  * 방문 분석의 브라우저·서버 공용 값과 순수 함수. (브라우저 번들에도 들어가므로 무거운 의존성을 넣지 않는다)
  */
@@ -145,6 +147,16 @@ export function isPaidEntry(search: string, navigation?: string) {
   if (navigation === "reload" || navigation === "back_forward") return false;
   const params = new URLSearchParams(search);
   return params.get("utm_medium") === "paid_social" && !!params.get("utm_campaign") && !!params.get("utm_source");
+}
+
+/** 커뮤니티 글을 새로 열면 앞선 광고·일반 방문에 섞지 않는다. 같은 값이 두 번 붙은 주소는 새 유입으로 세지 않는다. */
+export function isCommunityEntry(search: string, navigation?: string) {
+  if (navigation === "reload" || navigation === "back_forward") return false;
+  const params = new URLSearchParams(search);
+  return !!communityCampaign(Object.fromEntries(UTM_KEYS.map(key => {
+    const values = params.getAll(key);
+    return [key, values.length > 1 ? values : values[0]];
+  })));
 }
 
 /** 같은 탭에서 서로 다른 작품·게시처로 들어올 때 원래 광고·공유 세션과 섞지 않는다. */

@@ -2,6 +2,7 @@ import "server-only";
 import { sql } from "drizzle-orm";
 import { BROWSER_SWITCH, TIKTOK_ONLY, TIKTOK_ONLY_SWITCH } from "@/lib/ad-home";
 import { CREATIVES, creativeKeys } from "@/lib/ads/creatives";
+import { COMMUNITY_SOURCES } from "@/lib/community-entry";
 import { analyticsScope } from "@/lib/analytics/audience";
 import { AD_WORK } from "@/lib/guest/scenes";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
@@ -20,6 +21,10 @@ export function registeredCreative() {
     return sql`(s.utm_source = ${c.source} and s.utm_campaign = ${c.campaign} and s.utm_content = ${key})`;
   }), sql` or `);
 }
+
+/** 등록한 커뮤니티 글의 방문. 매체 유형이 비어 있어 광고 보고서에는 들어가지 않는다. 브라우저 전환 표식만 함께 받는다. */
+export const communityVisit = sql`(s.utm_source in (${sql.join(COMMUNITY_SOURCES.map(source => sql`${source}`), sql`,`)})
+  and s.utm_medium = '' and s.utm_campaign = '' and s.utm_term = '' and s.utm_content in ('', ${BROWSER_SWITCH}))`;
 
 /**
  * 두 광고 보고서가 공유하는 방문, 가입, 주문 귀속. 인증 또는 서버가 확인한 체험 이관으로만 계정을 연결한다.

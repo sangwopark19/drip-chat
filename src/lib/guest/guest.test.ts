@@ -8,7 +8,8 @@ import { migrate } from "drizzle-orm/pglite/migrator";
 import { browserEntryPath } from "@/components/auth/auth-entry";
 import { db, closeDb, getDb } from "@/db";
 import { characters, chatRooms, guestChats, messages, user, userBlocks } from "@/db/schema";
-import { AD_START, AD_WORK, advertisedScene, guestPath, guestResumeId, openings, roomScenario } from "./scenes";
+import { COMMUNITY_SOURCES } from "@/lib/community-entry";
+import { AD_START, AD_WORK, advertisedScene, communityScene, guestPath, guestResumeId, openings, roomScenario } from "./scenes";
 let store: typeof import("./store");
 export async function connection() {}
 
@@ -56,6 +57,22 @@ test("집행한 다섯 주소만 해당 도입을 고른다. 일반 상세, 다�
   }
   assert.equal(roomScenario(work, { scenarioIndex: 0 }), first);
   assert.equal(roomScenario(work, { scenarioIndex: 0, adScene: "box" }).firstMessage, openings.box.firstMessage);
+});
+
+test("커뮤니티 글은 등록한 유입 값 하나만 있을 때 열고, 광고 조건과 서로 겹치지 않는다", () => {
+  for (const utm_source of COMMUNITY_SOURCES) {
+    assert.equal(communityScene(AD_WORK, { utm_source, fbclid: "click" }), "wish");
+    assert.equal(advertisedScene(AD_WORK, { utm_source }), null);
+    assert.equal(communityScene(randomUUID(), { utm_source }), null);
+    for (const extra of [{ utm_medium: "paid_social" }, { utm_medium: "social" }, { utm_campaign: "any" }, { utm_content: "return_dialogue" },
+      { utm_term: "any" }, { utm_source: [utm_source, utm_source] }, { scene: AD_START }, { tab: "comments" }]) {
+      assert.equal(communityScene(AD_WORK, { utm_source, ...extra }), null, JSON.stringify(extra));
+    }
+  }
+  for (const utm_source of [undefined, "", "dc", "dc_other", "DC_YEO", "dc_yeo ", "toString", "youtube"]) {
+    assert.equal(communityScene(AD_WORK, { utm_source }), null, String(utm_source));
+  }
+  assert.equal(communityScene(AD_WORK, youtube), null);
 });
 
 test("다른 브라우저로 이어가기 번호나 쿼리를 전달하지 않는다. 주소만 알아서는 이관할 수 없다", async () => {

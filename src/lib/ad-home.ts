@@ -1,4 +1,5 @@
 import { creativeKey } from "./ads/creatives";
+import { communitySource } from "./community-entry";
 /** 같은 캠페인 내 지면 교체 전후를 구분하는 공개 표식이다. 실제 매체 지면은 광고 관리자에서 확인한다. */
 export const TIKTOK_ONLY = "tiktok_only_1216";
 export const TIKTOK_ONLY_SWITCH = "tiktok_only_1216_browser_switch";
@@ -41,10 +42,27 @@ function shareCampaign(utm: Record<string, string>) {
   return { utm_source, utm_medium, utm_campaign, utm_content, utm_term: BROWSER_SWITCH, ...(validRef ? { ref } : {}) };
 }
 
+/** 커뮤니티 글의 유입 값. 인증 브라우저를 바꿀 때 붙인 표식이 있어도 같은 글로 본다. */
+export function communityCampaign(utm: Record<string, unknown>): Record<string, string> | undefined {
+  const utm_source = communitySource(utm.utm_content === BROWSER_SWITCH ? { ...utm, utm_content: undefined } : utm);
+  return utm_source ? { utm_source } : undefined;
+}
+
+/** 같은 브라우저에서 화면만 옮길 때 이어 붙일 유입 값. 등록한 커뮤니티·광고만 남기고 임의의 값과 클릭 ID는 버린다. */
+export function registeredCampaign(query: Record<string, string | string[] | undefined>): Record<string, string> | undefined {
+  const community = communitySource(query);
+  if (community) return { utm_source: community };
+  if (!isChristmasAd(query) && !isWorkAd(query)) return;
+  const { utm_source, utm_medium, utm_campaign, utm_content } = query as Record<string, string>;
+  const content = creativeKey(utm_source, utm_campaign, utm_content)
+    ?? (utm_source === "tiktok" && utm_content === TIKTOK_ONLY ? TIKTOK_ONLY : undefined);
+  return { utm_source, utm_medium, utm_campaign, ...(content ? { utm_content: content } : {}) };
+}
+
 /** 전환 주소에는 공개 캠페인과 등록된 소재만 넣는다. 원본 검색어·클릭 ID는 옮기지 않는다. */
 export function browserCampaign(utm?: Record<string, string>) {
   if (!utm) return;
-  if (!isChristmasAd(utm) && !isWorkAd(utm)) return shareCampaign(utm);
+  if (!isChristmasAd(utm) && !isWorkAd(utm)) return communityCampaign(utm) ?? shareCampaign(utm);
   const { utm_source, utm_medium, utm_campaign, utm_content } = utm;
   const result: Record<string, string> = { utm_source, utm_medium, utm_campaign };
   const creative = creativeKey(utm_source, utm_campaign, utm_content);

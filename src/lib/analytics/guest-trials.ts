@@ -3,12 +3,12 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { adGuestTrials, analyticsSessions } from "@/db/schema";
-import { AD_WORK, advertisedScene, GUEST_LIMIT, type GuestView } from "@/lib/guest/scenes";
+import { AD_WORK, advertisedScene, communityScene, GUEST_LIMIT, type GuestView } from "@/lib/guest/scenes";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{8,40}$/);
 export const visitSchema = z.strictObject({ session: id, visitor: id });
 
-/** 최초로 답변을 저장한 유료 방문에 고정한다. 다시 연 탭이나 외부 브라우저에 중복 귀속시키지 않는다. */
+/** 최초로 답변을 저장한 광고·커뮤니티 방문에 고정한다. 다시 연 탭이나 외부 브라우저에 중복 귀속시키지 않는다. */
 export async function measureGuestReply(view: GuestView, visit: z.infer<typeof visitSchema>) {
   if (view.turns.length === GUEST_LIMIT) {
     await db.update(adGuestTrials).set({ completedAt: sql`now()` }).where(and(
@@ -25,7 +25,7 @@ export async function measureGuestReply(view: GuestView, visit: z.infer<typeof v
     eq(analyticsSessions.consent, true), eq(analyticsSessions.landingPath, "/character/" + AD_WORK),
     gt(analyticsSessions.startedAt, sql`now() - interval '24 hours'`),
   ));
-  if (!s || advertisedScene(AD_WORK, s) !== view.scene) return;
+  if (!s || (advertisedScene(AD_WORK, s) ?? communityScene(AD_WORK, s)) !== view.scene) return;
   await db.insert(adGuestTrials).values({ sessionId: visit.session, guestId: view.id }).onConflictDoNothing();
 }
 

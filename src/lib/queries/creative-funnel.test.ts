@@ -11,6 +11,7 @@ import { AD_WORK, AD_START } from "@/lib/guest/scenes";
 import { CREATIVES, type Creative } from "@/lib/ads/creatives";
 import { efficiency, funnelSteps, rate } from "@/lib/ads/metrics";
 import { measureGuestReply, measureTransfer } from "@/lib/analytics/guest-trials";
+import { readerFunnel } from "./reader-funnel";
 
 let admin = true;
 export async function connection() {}
@@ -91,6 +92,34 @@ test("가입한 광고만 전환, 뒤에 누른 소재에만 실결제 귀속, �
   assert.deepEqual([y.visitors, y.signups, y.firstPayers, y.payers, y.revenue], [2,0,0,2,20000]);
   assert.equal(x.converted, 0);
   assert.equal((await report("return_dialogue")).visitors, 0);
+});
+
+test("커뮤니티 글의 체험은 독자 전환에 따로 남고 가입·결제까지 광고 보고서에 섞이지 않는다", async () => {
+  await visit("ad", a);
+  await visit("community", a, { utmSource: "dc_yeo", utmMedium: "", utmCampaign: "", utmContent: "" });
+  await visit("other", a, { utmSource: "dc_other", utmMedium: "", utmCampaign: "", utmContent: "" });
+  const row = await store.createGuest("secret", "wish");
+  const hold = await store.reserveTurn("secret", row.id, "wish", 0);
+  const view = (await store.finishTurn(row.id, hold.pending!, { text: "질문", answer: "답변", model: "mock" }))!;
+  // 다른 유입의 방문 번호나 등록하지 않은 값으로는 연결하지 않는다.
+  for (const id of ["ad", "other"]) await measureGuestReply(view, { session: id, visitor: id });
+  assert.equal((await db.select().from(adGuestTrials)).length, 0);
+  await measureGuestReply(view, { session: "community", visitor: "community" });
+  assert.deepEqual((await db.select().from(adGuestTrials)).map(t => t.sessionId), ["community"]);
+  await db.update(adGuestTrials).set({ firstAt: ago(100) });
+  const result = await store.enterAdRoom("new", { id: row.id, verifiedCode: true });
+  assert.ok("roomId" in result);
+  await measureTransfer(row.id, result.roomId, "new");
+  await pay();
+  const x = await report();
+  assert.deepEqual([x.visitors, x.started, x.joined, x.signups, x.payers, x.revenue], [1,0,0,0,0,0]);
+  assert.ok(!JSON.stringify(await adConversions(ago(300))).includes("dc_yeo"));
+  const { entries, cohorts } = await readerFunnel(ago(300), new Date(Date.now() + 1000));
+  const label = "dc_yeo · 커뮤니티";
+  assert.equal(entries.find(e => e.label === label)?.browsers, 1);
+  assert.equal(entries.find(e => e.label === "미분류 유입")?.browsers, 1);
+  const joined = cohorts.find(c => c.label === label)!;
+  assert.deepEqual([joined.members, joined.transfer, joined.buyers, joined.net], [1,1,1,10000]);
 });
 
 test("방문과 쿠키 소유권을 검증하고 첫 답변부터 5회, 외부 가입, 이관 후 추가 발화, 첫 결제까지 순서대로 센다", async () => {
