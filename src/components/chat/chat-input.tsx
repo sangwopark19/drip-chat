@@ -23,6 +23,7 @@ import { withJosa } from "@/lib/josa";
 import { multiplierLabel } from "@/lib/model-output";
 import { cn } from "@/lib/utils";
 import { CommandNotice, useCommandPalette } from "./command-palette";
+import type { FreeReplies } from "@/lib/free-replies";
 import { costLabel, ModelPicker } from "./model-picker";
 import type { ChatModelInfo, ChatPass } from "./types";
 
@@ -52,6 +53,7 @@ type Props = {
   onModelChange: (id: string) => void;
   recommendedModelId: string | null;
   passes: ChatPass[];
+  freeReply: FreeReplies | null;
   cost: CostBreakdown | null;
   /** 모델별 1회 값 (지금 설정 그대로일 때) */
   priceOf: (model: ChatModelInfo) => number;
@@ -213,7 +215,7 @@ export function ChatInput(props: Props) {
         </div>
         <div className="flex min-h-8 min-w-0 items-center justify-between gap-1 px-1.5 text-[13px] sm:min-h-[33px] sm:px-2 sm:text-sm">
           <ModelPicker models={props.models} value={props.modelId} onChange={props.onModelChange}
-            recommendedId={props.recommendedModelId} passes={props.passes} priceOf={props.priceOf} disabled={disabled || busy} />
+            recommendedId={props.recommendedModelId} passes={props.passes} freeReply={props.freeReply} priceOf={props.priceOf} disabled={disabled || busy} />
           {props.cost && !disabled && (
             <CostButton remaining={props.remaining} onCharge={props.onCharge} cost={props.cost} bonusOnly={props.bonusOnly} imageCost={props.imageCost} onBaseLength={props.onBaseLength} />
           )}
@@ -255,7 +257,7 @@ function CostButton({ cost, bonusOnly, imageCost, remaining, onCharge, onBaseLen
   const costId = useId();
   const [open, setOpen] = useState(false);
   const rows = [
-    { label: cost.coveredByPass ? "모델 (무제한 이용권 적용)" : "모델", value: costLabel(cost.base), show: true },
+    { label: cost.coveredByPass ? "모델 (무제한 이용권 적용)" : cost.freeReply ? "모델 (출석 무료 답변)" : "모델", value: costLabel(cost.base), show: true },
     {
       label: `긴 답변 ${multiplierLabel(cost.multiplier)}${cost.recommended ? " (제작자 권장)" : ""}`,
       value: `+${costLabel(cost.length)}`,
@@ -296,6 +298,7 @@ function CostButton({ cost, bonusOnly, imageCost, remaining, onCharge, onBaseLen
             <span className="shrink-0 tabular-nums">{r.value}</span>
           </p>
         ))}
+        {cost.freeReply && <p className="text-muted-foreground">무료 답변은 출석한 날 자정까지 쓸 수 있어요. 다 쓰면 모델 값을 받아요.</p>}
         {extra > 0 && (
           <Button type="button" variant="secondary" onClick={() => { setOpen(false); onBaseLength(); }}>
             기본 길이로 바꾸기 · 1회 {costLabel(total - extra)}

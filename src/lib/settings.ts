@@ -10,6 +10,7 @@ import {
   DEFAULT_ATTENDANCE_BONUSES,
   DEFAULT_ROULETTE_SLOTS,
   DEFAULT_STEP_UP_RATES,
+  FREE_REPLIES_MAX,
   parseAttendanceBonuses,
   parseRouletteSlots,
   parseStepUpRates,
@@ -72,11 +73,20 @@ export const SETTING_DEFAULTS = {
   rouletteEnabled: false,
   rouletteSlots: DEFAULT_ROULETTE_SLOTS,
   /**
-   * 누적 출석 보너스: 이달(KST) 출석한 날이 그 일수째가 되는 날 더 준다("누적 일수:보너스"). 2026-11 정책안 v2.8에서 연속 출석 보너스를
-   * 대신한다(옛 연속 보너스 총량의 약 1/3). 출시 때는 끈다.
+   * 누적 출석 보너스: 시작일(checkinAttendanceFrom, YYYY-MM-DD, KST)부터 출석한 날마다 28칸 판에 도장을 찍고, 정한 칸에서 더 준다("도장 번호:보너스").
+   * 하루 빠져도 이어진다. 시작일이 비어 있거나 아직 오지 않았으면 켜도 지급하지 않는다. 시작일을 바꾸면 모두 1칸부터 다시 시작한다.
    */
   checkinAttendanceEnabled: false,
   checkinAttendanceBonuses: DEFAULT_ATTENDANCE_BONUSES,
+  checkinAttendanceFrom: "",
+  /** 그날 첫 대화를 보내면 출석으로 인정한다(lib/attendance.ts). 버튼 출석과 보상이 같고 하루 한 번뿐이다. 기본은 끈다 */
+  chatAttendanceEnabled: false,
+  /**
+   * 출석한 날 정해진 모델의 답변을 하루 몇 번까지 기본 차감 없이 준다(lib/free-replies.ts). 크라운이 아니라 횟수라 지갑에 섞이지 않고 KST 자정에 사라진다.
+   * 모델을 비우거나 횟수가 0이면 끈다.
+   */
+  attendanceFreeModel: "",
+  attendanceFreeReplies: 0,
   /**
    * 충전 스텝업(정책안 v2.8 E3): 이달(KST) n번째 충전부터 결제 금액의 %를 보너스로 더 준다("n번째:%").
    * 상품 보너스와 합쳐 결제 금액의 BONUS_TOTAL_CAP(25%)을 넘지 않는다. 기본은 끈다.
@@ -210,23 +220,48 @@ export async function getAdultContentLevel(): Promise<AdultContentLevel> {
 }
 
 /**
- * 리워드 운영 값. 꺼져 있거나 저장된 값을 읽을 수 없으면 룰렛은 null(운영 안 함), 누적 출석 보너스·충전 스텝업은 빈 목록이다.
+ * 리워드 운영 값. 꺼져 있거나 저장된 값을 읽을 수 없으면 룰렛은 null(운영 안 함), 충전 스텝업은 빈 목록이다. 출석은 attendanceRules를 쓴다.
  */
-export async function rewardSettings(): Promise<{ roulette: RouletteSlot[] | null; attendanceBonuses: AttendanceBonus[]; stepUpRates: StepUpRate[] }> {
+export async function rewardSettings(): Promise<{ roulette: RouletteSlot[] | null; stepUpRates: StepUpRate[] }> {
   const s = await getSettings([
     "rouletteEnabled",
     "rouletteSlots",
-    "checkinAttendanceEnabled",
-    "checkinAttendanceBonuses",
     "chargeStepUpEnabled",
     "chargeStepUpRates",
   ]);
   const slots = s.rouletteEnabled ? parseRouletteSlots(s.rouletteSlots) : null;
-  const attendance = s.checkinAttendanceEnabled ? parseAttendanceBonuses(s.checkinAttendanceBonuses) : null;
   const stepUp = s.chargeStepUpEnabled ? parseStepUpRates(s.chargeStepUpRates) : null;
   return {
     roulette: slots?.ok ? slots.value : null,
-    attendanceBonuses: attendance?.ok ? attendance.value : [],
     stepUpRates: stepUp?.ok ? stepUp.value : [],
+  };
+}
+
+export type AttendanceRules = {
+  /** 28칸 도장판. 운영하지 않거나 시작일 전이면 null */
+  stamps: { from: string; bonuses: AttendanceBonus[] } | null;
+  /** 그날 첫 대화를 출석으로 인정한다 */
+  byChat: boolean;
+  /** 출석한 날의 무료 답변. 운영하지 않으면 null */
+  free: { modelId: string; limit: number } | null;
+};
+
+/** 출석 운영 값. day는 KST 오늘(YYYY-MM-DD)이다 */
+export async function attendanceRules(day: string): Promise<AttendanceRules> {
+  const s = await getSettings([
+    "checkinAttendanceEnabled",
+    "checkinAttendanceBonuses",
+    "checkinAttendanceFrom",
+    "chatAttendanceEnabled",
+    "attendanceFreeModel",
+    "attendanceFreeReplies",
+  ]);
+  const from = s.checkinAttendanceFrom;
+  const bonuses = s.checkinAttendanceEnabled && /^\d{4}-\d{2}-\d{2}$/.test(from) && from <= day ? parseAttendanceBonuses(s.checkinAttendanceBonuses) : null;
+  const limit = Math.min(FREE_REPLIES_MAX, Math.floor(s.attendanceFreeReplies));
+  return {
+    stamps: bonuses?.ok ? { from, bonuses: bonuses.value } : null,
+    byChat: s.chatAttendanceEnabled,
+    free: s.attendanceFreeModel && limit > 0 ? { modelId: s.attendanceFreeModel, limit } : null,
   };
 }

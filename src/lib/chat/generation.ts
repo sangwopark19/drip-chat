@@ -4,6 +4,8 @@ import type { UIMessage, UIMessageChunk } from "ai";
 import { db } from "@/db";
 import { chatChargeReservations, chatGenerations } from "@/db/schema";
 import { recoverChatCharges, staleGeneration, STALE_AFTER_MS, type ChatCharge } from "./charge-recovery";
+import { pruneFreeReplies, returnFreeReplies } from "@/lib/free-replies";
+import { kstDay } from "@/lib/points";
 import type { ChatStreamData, GenerationEnd, GenerationInfo, GenerationKind } from "./generation-types";
 export { STALE_AFTER_MS };
 
@@ -83,12 +85,16 @@ export async function releaseGeneration(id: string, roomId: string) {
 /** 유료·보너스 선차감은 예약부터 정리한다. 무료·구버전 생성에는 추측으로 환불을 만들지 않는다. */
 export async function expireStaleGenerations(roomId?: string) {
   const recovered = await recoverChatCharges({ roomId });
-  const rows = await db
-    .update(chatGenerations)
-    .set({ status: "failed", finishedAt: new Date() })
-    .where(and(isStreaming, isNull(chatGenerations.chargeId), roomId ? eq(chatGenerations.roomId, roomId) : undefined, staleGeneration))
-    .returning({ id: chatGenerations.id });
-  return recovered + rows.length;
+  const expired = await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(chatGenerations)
+      .set({ status: "failed", finishedAt: new Date() })
+      .where(and(isStreaming, isNull(chatGenerations.chargeId), roomId ? eq(chatGenerations.roomId, roomId) : undefined, staleGeneration))
+      .returning({ id: chatGenerations.id });
+    await returnFreeReplies(tx, rows.map((r) => r.id));
+    return rows.length;
+  });
+  return recovered + expired;
 }
 
 /** 이 방에서 생성 중인 작업 */
@@ -211,6 +217,7 @@ export async function claimReplyImage(roomId: string, id: string, messageId: str
 /** 끝난 지 오래된 생성 기록을 지운다 (cron). */
 export async function pruneGenerations() {
   await expireStaleGenerations();
+  await pruneFreeReplies(kstDay());
   await db
     .delete(chatGenerations)
     .where(and(
