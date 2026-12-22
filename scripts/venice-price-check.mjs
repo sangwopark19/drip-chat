@@ -11,6 +11,7 @@ const BASE_DATE = "2026-12-22";
 const BASE = {
   "gemini-3-8-flash": [0.9375, 0.09375, null, 4.6875],
   "gemini-4-carbon": [5, 0.25, null, 25],
+  "gemini-helium": [1.875, 0.09375, null, 9.375],
   "gemini-4-hydrogen": [1.875, 0.09375, null, 9.375],
   "claude-opus-5-5": [4, 0.2, 5, 20],
   "claude-sonnet-5-5": [2, 0.1, 2.5, 10],

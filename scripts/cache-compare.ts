@@ -38,7 +38,7 @@ const DRY = process.argv.includes("--dry");
 const MAX_USD = Number(arg("max-usd") ?? 3.4);
 const OUT = arg("out") ?? `cache-compare-${Date.now()}.jsonl`;
 const TURN_MODELS = arg("models")?.split(",") ?? [
-  "gemini-3-8-flash", "gemini-4-carbon", "gemini-4-hydrogen", "openai-gpt-6-luna", "claude-sonnet-5-5", "claude-opus-5-5",
+  "gemini-3-8-flash", "gemini-4-carbon", "gemini-helium", "openai-gpt-6-luna", "claude-sonnet-5-5", "claude-opus-5-5",
 ];
 const QUALITY_MODELS = arg("models")?.split(",") ?? ["gemini-3-8-flash", "gemini-4-carbon", "openai-gpt-6-luna"];
 const LIMIT = 40;
