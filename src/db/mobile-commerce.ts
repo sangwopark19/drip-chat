@@ -25,6 +25,8 @@ export const storeOrders = pgTable(
     paid: integer("paid").notNull(),
     bonus: integer("bonus").notNull(),
     durationSeconds: integer("duration_seconds").notNull(),
+    // 구매자에게 제시한 충전 조건을 주문 생성 시 고정한다. 이전 주문과 이용권은 무기한 크라운에 영향을 주지 않는다.
+    renewablePaid: boolean("renewable_paid").notNull().default(false),
     // 기존 열 이름을 유지한다. 주문 생성 시 서버가 확정한 팬 유입 보상 적용 여부다.
     legacyFanAward: boolean("legacy_fan_award").notNull().default(false),
     createdAt: created(),
@@ -35,6 +37,7 @@ export const storeOrders = pgTable(
       sql`${t.store} in ('apple','play') and ${t.won}>0 and ${t.version}>0 and ${t.bonus}>=0
     and ((${t.paid}>0 and ${t.durationSeconds}=0) or (${t.paid}=0 and ${t.bonus}=0 and ${t.durationSeconds}=2592000))`,
     ),
+    check("store_order_renewable_paid", sql`not ${t.renewablePaid} or (${t.store}='play' and ${t.paid}>0 and ${t.durationSeconds}=0)`),
     uniqueIndex("store_apple_token")
       .on(t.binding)
       .where(sql`${t.store}='apple'`),

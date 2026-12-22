@@ -3,7 +3,7 @@ import { and, desc, eq, gt, isNull, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { playPublisherEnabled } from "@/lib/mobile/google-identity";
-import { readerWallet } from "@areun/mobile-contracts";
+import { crownValidity, readerWallet } from "@areun/mobile-contracts";
 import { inReview } from "@/db";
 import { orders, storeOrders, storeTransactions, userPasses } from "@/db/schema";
 import { response } from "@/lib/access/start";
@@ -14,6 +14,9 @@ import { isReviewAccount } from "./review";
 import { liveContext, reviewContext, processNativeReceipt } from "./inbox";
 import { appleApi, checkPlayPublisher } from "./providers";
 import { getWallet } from "@/lib/points";
+import { rateLimit } from "@/lib/rate-limit";
+import { extendOwnPaidLots, paidBreakdown } from "@/lib/paid-crowns";
+import { kstDayOf } from "@/lib/paid-expiry";
 import {
   storeRealm,
   externalReference,
@@ -31,7 +34,7 @@ import {
 const selection = z.strictObject({
   sku: z.string().min(1).max(80),
   version: z.int().positive(),
-  quote: z.strictObject({ currency: z.literal("KRW"), won: z.int().positive() }),
+  quote: z.strictObject({ currency: z.literal("KRW"), won: z.int().positive(), paidValidity: z.literal("renewable-year").optional() }),
 });
 const orderId = z.string().regex(/^ord_[0-9a-f-]{36}$/);
 const verify = z.strictObject({ orderId, proof: z.string().min(1).max(65536) });
@@ -41,6 +44,8 @@ const routes = new Set([
   "/purchases/mock",
   "/purchases/cancel",
   "/wallet",
+  "/wallet/validity",
+  "/wallet/extend",
   "/products",
   "/orders",
   "/purchases/verify",
@@ -158,6 +163,25 @@ export async function handleStore(
         ? await reviewContext(config)
         : liveContext(config);
     const { db } = context;
+    // 5번까지는 Android 충전 상품에 무기한이라고 표시했다. 구매 복구 및 기존 주문 조회는 계속 허용한다.
+    const build = Number(request.headers.get("x-app-build"));
+    const supportsValidity = (mock && build === 1) || (Number.isSafeInteger(build) && build >= 6);
+    if (path === "/wallet/validity" && request.method === "GET") {
+      const { sources, lots, summary } = await paidBreakdown(userId, db);
+      return response(200, crownValidity.parse({
+        sources, extendable: summary.extendable,
+        lots: lots.filter(lot => lot.state === "live").map(lot => ({
+          origin: lot.origin, remaining: lot.remaining, until: kstDayOf(lot.expiresAt),
+          next: lot.inNoticeWindow && lot.nextExpiry ? kstDayOf(lot.nextExpiry) : null,
+        })),
+      }));
+    }
+    if (path === "/wallet/extend" && request.method === "POST") {
+      z.strictObject({}).parse(await request.json());
+      if (!(await rateLimit("paid-extend:" + userId, 10, 600, 1, db))) return response(429, "rate_limited");
+      const extended = await extendOwnPaidLots(userId, db);
+      return response(200, { extended: extended.reduce((sum, row) => sum + row.amount, 0) });
+    }
     if (!mock && (path === "/orders" || path === "/products")) {
       if (!/^[a-f0-9]{64}$/.test(process.env.MOBILE_STORE_INBOX_KEY ?? "")) throw Error("store_disabled");
       if (store === "apple") appleApi(review);
@@ -171,7 +195,10 @@ export async function handleStore(
     }
     if (request.method === "GET") {
       if (path === "/wallet") return response(200, await summary(userId, store, context));
-      if (path === "/products") return response(200, { items: listStoreProducts(context, store), mock });
+      if (path === "/products") {
+        const items = listStoreProducts(context, store).filter(item => supportsValidity || item.paidValidity !== "renewable-year");
+        return response(200, { items, mock });
+      }
       if (path.startsWith("/orders/")) {
         const result = await getStoreOrder(context, userId, orderId.parse(path.slice(8)));
         return result.store === store ? response(200, result) : response(404, "unavailable");
@@ -182,6 +209,9 @@ export async function handleStore(
       if (path === "/orders") {
         const commandId = z.uuid().parse(request.headers.get("idempotency-key"));
         const { sku, version, quote } = selection.parse(body);
+        const annual = store === "play" && sku.startsWith("crown.");
+        if (annual && !supportsValidity) return response(426, "upgrade_required");
+        if (annual !== (quote.paidValidity === "renewable-year")) return response(409, "requote");
         return response(
           200,
           await createStoreOrder(context, { userId, commandId, store, sku, version, won: quote.won }),

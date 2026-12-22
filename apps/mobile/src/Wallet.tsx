@@ -1,4 +1,4 @@
-import { readerWallet } from "@areun/mobile-contracts";
+import { crownValidity, readerWallet } from "@areun/mobile-contracts";
 import * as SecureStore from "expo-secure-store";
 import { getRandomBytes, randomUUID } from "expo-crypto";
 import { walletPurchases, simulated, billingLabel } from "./billing";
@@ -16,6 +16,7 @@ const product = z.object({
   paid: count,
   bonus: count,
   durationSeconds: count,
+  paidValidity: z.enum(["renewable-year", "perpetual"]).nullable().optional(),
   won: z.int().positive(),
   currency: z.literal("KRW"),
 });
@@ -38,6 +39,7 @@ export function useStoreRecovery(enabled: boolean, call: Props["call"]) {
 
 export function Wallet({ call }: Props) {
   const [wallet, setWallet] = useState<z.infer<typeof totals>>();
+  const [validity, setValidity] = useState<z.infer<typeof crownValidity>>();
   const [items, setItems] = useState<Item[]>([]);
   const [choice, setChoice] = useState<Choice>();
   const [busy, setBusy] = useState(false);
@@ -53,6 +55,9 @@ export function Wallet({ call }: Props) {
     const next = totals.parse(balance);
     if (!next.canOrder) setChoice(undefined);
     setWallet(next);
+    const dates = await call("/wallet/validity").then((data) => crownValidity.parse(data)).catch(() => undefined);
+    if (!active.current || purchases.current !== bridge) return;
+    setValidity(dates);
     try {
       const products = catalog.parse(await call("/products")).items;
       const native = simulated ? [] : await bridge.products();
@@ -60,6 +65,7 @@ export function Wallet({ call }: Props) {
       const available = simulated
         ? products
         : products.flatMap((item) => {
+            if (item.paid && Platform.OS === "android" && item.paidValidity !== "renewable-year") return [];
             const matches = native.filter(
               (x) => x.sku === item.sku && Number(x.won) === item.won && x.currency === item.currency,
             );
@@ -151,7 +157,11 @@ export function Wallet({ call }: Props) {
           {
             sku: item.sku,
             version: item.version,
-            quote: { currency: item.currency, won: item.won },
+            quote: {
+              currency: item.currency,
+              won: item.won,
+              ...(item.paidValidity === "renewable-year" && { paidValidity: item.paidValidity }),
+            },
           },
           "POST",
           key,
@@ -164,7 +174,7 @@ export function Wallet({ call }: Props) {
   return (
     <View style={s.page}>
       <View style={s.header}>
-        {["충전", "내역"].map((item) => (
+        {["충전", "유효기간", "내역"].map((item) => (
           <Pressable
             key={item}
             accessibilityRole="button"
@@ -212,6 +222,41 @@ export function Wallet({ call }: Props) {
         <Text accessibilityLiveRegion="polite" style={s.note}>
           {notice}
         </Text>
+      )}
+      {section === "유효기간" && (
+        <View style={s.card}>
+          <Text style={s.name}>구매처별 유료 크라운</Text>
+          {validity ? (
+            <>
+              <Text style={s.note}>웹 · {number(validity.sources.web)}개</Text>
+              <Text style={s.note}>Google Play · {number(validity.sources.play + validity.sources.playLegacy)}개</Text>
+              <Text style={s.note}>App Store · {number(validity.sources.apple)}개 · 기한 없음</Text>
+              {!!validity.sources.playLegacy && (
+                <Text style={s.note}>Google Play 잔액 중 기존 구매분 {number(validity.sources.playLegacy)}개는 기한이 없어요.</Text>
+              )}
+              <Text style={s.note}>같은 계정의 대화와 콘텐츠에는 구매처에 관계없이 함께 쓸 수 있어요. 유료분은 만료일이 가까운 순서로 사용해요.</Text>
+              {validity.lots.map((lot, i) => (
+                <View style={s.item} key={i}>
+                  <Text style={s.name}>{lot.origin === "web" ? "웹" : "Google Play"} · {number(lot.remaining)}개</Text>
+                  <View>
+                    <Text style={s.note}>{lot.until}까지</Text>
+                    {lot.next && <Text style={s.link}>연장 시 {lot.next}까지</Text>}
+                  </View>
+                </View>
+              ))}
+              <Text style={s.note}>웹과 신규 Google Play 유료분은 충전일부터 1년간 사용할 수 있어요. 만료 30일 전부터 1년씩, 충전일부터 최대 5년까지 연장할 수 있어요. 날짜는 한국 시간 기준이에요.</Text>
+              {validity.extendable > 0 && (
+                <Pressable accessibilityRole="button" style={s.button} disabled={busy}
+                  onPress={() => run(async () => {
+                    const result = z.object({ extended: count }).parse(await call("/wallet/extend", {}, "POST"));
+                    return result.extended ? number(result.extended) + "개의 유효기간을 1년 연장했어요." : "지금 연장할 수 있는 크라운이 없어요.";
+                  })}>
+                  <Text style={s.confirm}>{number(validity.extendable)}개 1년 연장</Text>
+                </Pressable>
+              )}
+            </>
+          ) : <Text style={s.note}>유효기간을 불러오지 못했어요. 잠시 후 지갑을 다시 열어 주세요.</Text>}
+        </View>
       )}
       {section === "내역" &&
         wallet &&
@@ -272,6 +317,9 @@ export function Wallet({ call }: Props) {
                 {label(choice.product)} · {choice.product.display ?? number(choice.product.won) + "원"}
               </Text>
               {!!choice.product.paid && <Text style={s.note}>앱에서 충전한 크라운은 대화와 콘텐츠 이용에 쓸 수 있어요.</Text>}
+              {choice.product.paidValidity === "renewable-year" && (
+                <Text style={s.note}>유료분은 충전일부터 1년이며 만료 30일 전부터 1년씩 최대 5년까지 연장할 수 있어요. 충전 보너스는 기한이 없어요.</Text>
+              )}
               <Text style={s.note}>현재 계정으로 구매할까요?</Text>
               <Pressable accessibilityRole="button" disabled={busy} style={s.button} onPress={() => confirm(choice)}>
                 <Text style={s.confirm}>구매 확인</Text>
@@ -307,9 +355,9 @@ export function Wallet({ call }: Props) {
                     <Text style={s.note}>
                       {item.durationSeconds
                         ? "자동 갱신 없음"
-                        : item.bonus
-                          ? `보너스 ${number(item.bonus)}개 · 유효기간 없음`
-                          : "유효기간 없음"}
+                        : item.paidValidity === "renewable-year"
+                          ? "유료분 1년 · 연장 가능" + (item.bonus ? ` · 보너스 ${number(item.bonus)}개 무기한` : "")
+                          : item.bonus ? `보너스 ${number(item.bonus)}개 · 유효기간 없음` : "유효기간 없음"}
                     </Text>
                   </View>
                   <Text style={disabled ? s.note : s.link}>

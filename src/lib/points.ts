@@ -8,7 +8,7 @@ import { EXPIRED_REFUND_RATE } from "@/lib/refund-policy";
 
 /*
  * 드립 지갑. 잔액은 묶음(point_lots) 단위로 관리한다.
- * - paid: 웹 유료분은 충전한 날부터 PAID_POINT_VALID_YEARS년 동안 쓸 수 있다. 스토어 유료분은 무기한이다. 웹 유효기간이 지나면 남은 수량을 지우지 않고
+ * - paid: 웹과 신규 Play 유료분은 충전일부터 1년씩 연장한다. Apple과 종전 Play 지급분은 무기한이다. 유효기간이 지나면 남은 수량을 지우지 않고
  *   만료분(expired_remaining)으로 옮겨, 충전한 날부터 PAID_POINT_CLAIM_YEARS년 안에는 환불 대상으로 남긴다(연장·알림·소멸은 lib/paid-crowns.ts). 제작자 수익 정산 기준.
  * - bonus: 출석·이벤트·쿠폰 등으로 받은 드립. 만료될 수 있다.
  * - dev: 운영자가 제작자에게 주는 개발용 드립(2026-11 클로즈베타 1기 3만)과 청구되지 않은 테스트 결제로 받은 드립. 보너스처럼 정산·등급에서 빠지고 후원에 못 쓰지만,
@@ -66,6 +66,8 @@ export type GrantOptions = {
   orderId?: string;
   /** 스토어 검증 명령 전용. 출시 전에는 격리한 모의 주문만 이 경로에 들어온다. */
   storeOrigin?: StoreSource;
+  /** 1년 연장형 Play 원주문의 검증된 구매 시점. 기존 무기한 주문과 보너스에는 전달하지 않는다. */
+  playPaidAt?: Date;
   /** 결제로 준 보상이면 그 주문(전액 환불 때 남은 만큼 회수, schema pointLots.rewardOrderId) */
   rewardOrderId?: string;
   /** 기본값: charge는 paid, 나머지는 bonus */
@@ -99,6 +101,8 @@ export async function grantPoints(
 ) {
   if (amount <= 0) return getBalance(userId);
   const kind: LotKind = opts.kind ?? (type === "charge" ? "paid" : "bonus");
+  if (opts.playPaidAt && (opts.storeOrigin !== "store:play" || kind !== "paid" || !Number.isFinite(+opts.playPaidAt)))
+    throw Error("store_lots");
   if (opts.storeOrigin && (!isStoreSource(opts.storeOrigin) || type !== "charge" || !opts.orderId || opts.rewardOrderId || opts.eventSource)) {
     throw Error("스토어 주문 연결이 올바르지 않습니다.");
   }
@@ -117,7 +121,8 @@ export async function grantPoints(
       source: opts.storeOrigin ?? opts.eventSource ?? type,
       orderId: opts.orderId,
       rewardOrderId: opts.rewardOrderId,
-      expiresAt: opts.storeOrigin ? null : expiry(kind, opts.expiresInDays, opts.expiresAt),
+      createdAt: opts.playPaidAt,
+      expiresAt: opts.playPaidAt ? paidExpiresAt(opts.playPaidAt) : opts.storeOrigin ? null : expiry(kind, opts.expiresInDays, opts.expiresAt),
     }).returning({ id: pointLots.id });
     const [entry] = await tx.insert(pointTransactions).values({
       userId,
@@ -148,12 +153,23 @@ const liveLot = (now: Date) => or(isNull(pointLots.expiresAt), gt(pointLots.expi
 
 // 출처가 비어 있는 과거 묶음도 원주문과 스냅샷 중 하나가 스토어를 가리키면 웹 만료·후원에서 제외한다.
 const storeProviders = ["apple", "play", "apple_test", "play_test"];
+// SELECT 표현식에서도 비교의 열이 안쪽 주문을 가리키지 않도록 바깥 테이블을 명시한다.
 const storeLinked = sql<boolean>`(
   starts_with(${pointLots.source}, 'store:')
-  or exists (select 1 from ${storeOrders} where ${storeOrders.orderId} = ${pointLots.orderId})
-  or exists (select 1 from ${orders} where ${orders.id} = ${pointLots.orderId} and ${inArray(orders.provider, storeProviders)})
+  or exists (select 1 from store_orders s where s.order_id = point_lots.order_id)
+  or exists (select 1 from ${orders} where ${orders.id} = point_lots.order_id and ${inArray(orders.provider, storeProviders)})
 )`;
 export const webPaid = and(eq(pointLots.kind, "paid"), sql`not ${storeLinked}`);
+
+// 후원 자격은 webPaid 그대로다. 기간 관리에만 원주문에 조건이 고정된 Play 유료분을 포함한다.
+export const renewablePlay = sql<boolean>`(
+  ${pointLots.kind} = 'paid' and ${pointLots.source} in ('store:play','') and ${pointLots.rewardOrderId} is null
+  and exists (select 1 from store_orders s join orders o on o.id = s.order_id
+    where s.order_id=point_lots.order_id and s.renewable_paid and s.store='play'
+      and o.user_id=point_lots.user_id and s.paid=point_lots.amount and o.kind='charge'
+      and o.amount=s.won and o.provider=case when s.realm='prod' then 'play' else 'play_test' end)
+)`;
+export const datedPaid = or(webPaid, and(renewablePlay, isNotNull(pointLots.expiresAt)));
 
 /** 빈 출처는 원주문의 계정·구매처·금액과 동결한 지급 조건이 모두 맞을 때만 허용한다. */
 export function confirmStoreLot(
@@ -168,7 +184,10 @@ export function confirmStoreLot(
       order.provider !== snapshot.store + (snapshot.realm === "prod" ? "" : "_test") || order.amount !== snapshot.won ||
       (lot.source !== "" && lot.source !== "store:" + snapshot.store) ||
       (lot.kind !== "paid" && lot.kind !== "bonus") || lot.amount !== snapshot[lot.kind] ||
-      lot.expiresAt || lot.expiredRemaining || lot.lapsedAt) throw Error("store_lots");
+      (snapshot.renewablePaid && snapshot.store !== "play")) throw Error("store_lots");
+  if (snapshot.renewablePaid && lot.kind === "paid") {
+    if (!lot.expiresAt) throw Error("store_lots");
+  } else if (lot.expiresAt || lot.expiredRemaining || lot.lapsedAt) throw Error("store_lots");
   return true;
 }
 
@@ -181,7 +200,7 @@ export function confirmStoreLot(
 export async function expireUserLots(tx: Executor, userId: string, now: Date) {
   const expired = await tx
     .select({ id: pointLots.id, kind: pointLots.kind, remaining: pointLots.remaining, createdAt: pointLots.createdAt,
-      orderId: pointLots.orderId, storeLinked })
+      orderId: pointLots.orderId, storeLinked, renewablePlay })
     .from(pointLots)
     .where(
       and(eq(pointLots.userId, userId), gt(pointLots.remaining, 0), isNotNull(pointLots.expiresAt), lte(pointLots.expiresAt, now)),
@@ -194,7 +213,7 @@ export async function expireUserLots(tx: Executor, userId: string, now: Date) {
   let lapsed = 0;
   const movements: Record<"paid" | "free", LotMovement[]> = { paid: [], free: [] };
   for (const lot of expired) {
-    if (lot.storeLinked) throw Error("스토어 묶음의 유효기간 설정을 확인하세요.");
+    if (lot.storeLinked && !lot.renewablePlay) throw Error("스토어 묶음의 유효기간 설정을 확인하세요.");
     const isPaid = lot.kind === "paid";
     const gone = isPaid && paidClaimUntil(lot.createdAt).getTime() <= now.getTime();
     const [done] = await tx
@@ -533,7 +552,7 @@ export async function refundPoints(
       }
       // 복구 전 이미 만료된 묶음은 즉시 만료분으로 옮긴 뒤 실제 잔액을 돌려준다.
       const now = new Date();
-      if (opts.chatSource && restored && sources.some(s => s.expiresAt && s.expiresAt <= now)) {
+      if (restored && sources.some(s => (opts.chatSource || s.snapshot?.renewablePaid) && s.expiresAt && s.expiresAt <= now)) {
         return balance - await expireUserLots(tx, userId, now);
       }
       return balance;

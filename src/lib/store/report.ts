@@ -80,6 +80,7 @@ export async function storeReport(config: MobileConfig, view: View, page: number
           order: lotEntries.orderId,
           granted: sql<number>`coalesce(sum(${lotEntries.available}) filter(where ${lotEntries.kind}='grant'),0)::int`,
           available: sql<number>`sum(${lotEntries.available})::int`,
+          expired: sql<number>`sum(${lotEntries.expired})::int`,
           held: sql<number>`sum(${lotEntries.held})::int`,
           used: sql<number>`sum(${lotEntries.usage})::int`,
           revoked: sql<number>`sum(${lotEntries.revoked})::int`,
@@ -90,7 +91,7 @@ export async function storeReport(config: MobileConfig, view: View, page: number
         .where(inArray(lotEntries.orderId, ids))
         .groupBy(lotEntries.orderId);
       const balances = await tx
-        .select({ order: pointLots.orderId, remaining: sql<number>`sum(${pointLots.remaining})::int` })
+        .select({ order: pointLots.orderId, remaining: sql<number>`sum(${pointLots.remaining})::int`, expired: sql<number>`sum(${pointLots.expiredRemaining})::int` })
         .from(pointLots)
         .where(inArray(pointLots.orderId, ids))
         .groupBy(pointLots.orderId);
@@ -108,9 +109,9 @@ export async function storeReport(config: MobileConfig, view: View, page: number
           const mismatch =
             (usage?.granted ?? 0) !== expected ||
             (!!usage &&
-              ((!row.detached && usage.available !== wallet?.remaining) ||
-                usage.granted + usage.gap !== usage.available + usage.held + usage.used + usage.revoked ||
-                Math.min(usage.held, usage.available, usage.used, usage.revoked, usage.gap) < 0));
+              ((!row.detached && (usage.available !== wallet?.remaining || usage.expired !== wallet?.expired)) ||
+                usage.granted + usage.gap !== usage.available + usage.expired + usage.held + usage.used + usage.revoked ||
+                Math.min(usage.expired, usage.held, usage.available, usage.used, usage.revoked, usage.gap) < 0));
           return {
             ...row,
             usage,

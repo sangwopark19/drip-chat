@@ -1,0 +1,2 @@
+ALTER TABLE "store_orders" ADD COLUMN "renewable_paid" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "store_orders" ADD CONSTRAINT "store_order_renewable_paid" CHECK (not "store_orders"."renewable_paid" or ("store_orders"."store"='play' and "store_orders"."paid">0 and "store_orders"."duration_seconds"=0));

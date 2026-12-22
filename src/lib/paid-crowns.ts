@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, getTableColumns, eq, gt, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications, orderRefunds, pointLots, pointTransactions, user } from "@/db/schema";
+import { adminActions, notifications, orderRefunds, orders, pointLots, pointTransactions, storeOrders, user } from "@/db/schema";
 import { companyEmail } from "@/components/legal/company";
 import { APP_NAME, PAID_POINT_CLAIM_YEARS, POINT_NAME } from "@/lib/config";
 import { mailEnabled, sendMail } from "@/lib/mail";
@@ -13,7 +13,7 @@ import {
   paidClaimUntil,
   paidExpiresAt,
 } from "@/lib/paid-expiry";
-import { expireUserLots, webPaid, type Executor } from "@/lib/points";
+import { confirmStoreLot, datedPaid, expireUserLots, renewablePlay, webPaid, type Executor } from "@/lib/points";
 import { recordLots } from "@/lib/store/ledger";
 import { EXPIRED_REFUND_RATE } from "@/lib/refund-policy";
 
@@ -48,7 +48,7 @@ export async function backfillPaidExpiry() {
 /** 30일 전 안내 대상: 쓸 수 있는 유료 묶음 중 아직 알리지 않았고, 유효기간이 until 안에 끝나는 것 */
 const noticeDue = (now: Date, until: Date) =>
   and(
-    webPaid,
+    datedPaid,
     gt(pointLots.remaining, 0),
     isNull(pointLots.expiryNotifiedAt),
     gt(pointLots.expiresAt, now),
@@ -137,7 +137,7 @@ export async function lapseExpiredPaidLots(now = new Date()) {
   const rows = await db
     .select({ id: pointLots.id, userId: pointLots.userId, createdAt: pointLots.createdAt })
     .from(pointLots)
-    .where(and(webPaid, gt(pointLots.expiredRemaining, 0), isNull(pointLots.lapsedAt)));
+    .where(and(datedPaid, gt(pointLots.expiredRemaining, 0), isNull(pointLots.lapsedAt)));
   const byUser = new Map<string, string[]>();
   for (const lot of rows) {
     if (paidClaimUntil(lot.createdAt).getTime() > now.getTime()) continue;
@@ -201,7 +201,7 @@ export async function extendPaidLots(
       .where(
         and(
           eq(pointLots.userId, userId),
-          webPaid,
+          datedPaid,
           isNull(pointLots.lapsedAt),
           opts.lotId ? eq(pointLots.id, opts.lotId) : undefined,
           or(gt(pointLots.remaining, 0), gt(pointLots.expiredRemaining, 0)),
@@ -270,6 +270,7 @@ export async function extendPaidLots(
 }
 
 export type PaidLotView = {
+  origin: "web" | "play";
   id: string;
   orderId: string | null;
   chargedAt: Date;
@@ -293,15 +294,15 @@ export type PaidLotView = {
  * 요약(summarizePaidLots)이 금액을 빠뜨리지 않도록 개수를 자르지 않는다. 소멸한 만료분은 수량을 지우지 않아 계속 쌓이므로
  * includeLapsed일 때만 읽고, 그때도 쓸 수 있는 묶음·환불 대상 뒤에 둔다.
  */
-export async function listPaidLots(userId: string, opts: { includeLapsed?: boolean; now?: Date } = {}): Promise<PaidLotView[]> {
+export async function listPaidLots(userId: string, opts: { includeLapsed?: boolean; now?: Date } = {}, executor: Executor = db): Promise<PaidLotView[]> {
   const now = opts.now ?? new Date();
-  const rows = await db
-    .select()
+  const rows = await executor
+    .select({ ...getTableColumns(pointLots), play: renewablePlay })
     .from(pointLots)
     .where(
       and(
         eq(pointLots.userId, userId),
-        webPaid,
+        datedPaid,
         or(gt(pointLots.remaining, 0), gt(pointLots.expiredRemaining, 0)),
         opts.includeLapsed ? undefined : isNull(pointLots.lapsedAt),
       ),
@@ -318,6 +319,7 @@ export async function listPaidLots(userId: string, opts: { includeLapsed?: boole
     return [
       {
         id: lot.id,
+        origin: lot.play ? ("play" as const) : ("web" as const),
         orderId: lot.orderId,
         chargedAt: lot.createdAt,
         amount: lot.amount,
@@ -348,4 +350,40 @@ export function summarizePaidLots(lots: PaidLotView[]) {
     expired: expired.reduce((sum, l) => sum + l.expired, 0),
     expiredClaimUntil: expired.length ? expired.reduce((a, b) => (a.claimUntil <= b.claimUntil ? a : b)).claimUntil : null,
   };
+}
+
+/** 구매처별 유료 잔액만 반환한다. 기기 종류와 관계없이 같은 지갑을 사용한다. */
+export async function paidBreakdown(userId: string, executor: Executor = db) {
+  const now = new Date();
+  const lots = await listPaidLots(userId, { now }, executor);
+  const sources = { web: 0, apple: 0, play: 0, playLegacy: 0 };
+  for (const lot of lots) sources[lot.origin] += lot.remaining;
+  const perpetual = await executor
+    .select({ lot: pointLots, order: orders, snapshot: storeOrders })
+    .from(pointLots)
+    .innerJoin(storeOrders, eq(storeOrders.orderId, pointLots.orderId))
+    .innerJoin(orders, eq(orders.id, storeOrders.orderId))
+    .where(and(eq(pointLots.userId, userId), eq(pointLots.kind, "paid"), isNull(pointLots.expiresAt), gt(pointLots.remaining, 0)));
+  for (const { lot, order, snapshot } of perpetual) {
+    if (!confirmStoreLot(lot, order, snapshot)) throw Error("store_lots");
+    sources[snapshot.store === "apple" ? "apple" : "playLegacy"] += lot.remaining;
+  }
+  return { lots, sources, summary: summarizePaidLots(lots) };
+}
+
+/** 웹과 앱의 본인 연장을 같은 안내 기간과 감사 기록에 묶는다. */
+export async function extendOwnPaidLots(userId: string, executor: Executor) {
+  return executor.transaction(async (tx) => {
+    const extended = await extendPaidLots(userId, { noticeWindowOnly: true }, tx);
+    if (extended.length) {
+      await tx.insert(adminActions).values({
+        adminId: userId,
+        targetType: "user",
+        targetId: userId,
+        action: "paid_expiry_extend_self",
+        note: extended.map((e) => `${e.id.slice(0, 8)} ${e.amount.toLocaleString("ko-KR")}개 ${expiryDayLabel(e.from)} → ${expiryDayLabel(e.to)}`).join(" · ").slice(0, 500),
+      });
+    }
+    return extended;
+  });
 }

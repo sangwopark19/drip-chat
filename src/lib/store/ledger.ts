@@ -83,7 +83,7 @@ export function refundTarget(quantity: number, refunded: number, won: number) {
   return Number((BigInt(quantity) * BigInt(refunded)) / BigInt(won));
 }
 
-/** 스토어 크라운과 기본 보너스는 무기한이다. 사용 기록은 유지하고 실제로 회수한 양만 반전한다. */
+/** 사용 기록은 유지하고 실제로 회수한 미사용량만 반전한다. 만료된 양의 저장 위치는 호출부에서 구분한다. */
 export function perpetualAdjustment(remaining: number, revoked: number, gap: number, target: number) {
   if (![remaining, revoked, gap, target].every((n) => Number.isSafeInteger(n) && n >= 0) || gap > revoked) {
     throw Error("충전 묶음 수량 불일치");

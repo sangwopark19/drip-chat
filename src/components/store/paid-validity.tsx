@@ -13,8 +13,8 @@ import { StoreSection } from "./section";
  * 충전 크라운이나 환불할 수 있는 만료분이 없으면 보여 주지 않는다. 알림·메일은 #paid-validity로 여기에 온다.
  */
 export async function PaidValidity({ userId }: { userId: string }) {
-  const { lots, summary } = await getPaidValidity(userId);
-  if (!lots.length) return null;
+  const { lots, summary, sources } = await getPaidValidity(userId);
+  if (!lots.length && !sources.apple && !sources.playLegacy) return null;
   const email = companyEmail();
   const contact = email ? `이메일(${email})` : "이메일";
   const pct = `${Math.round(EXPIRED_REFUND_RATE * 100)}%`;
@@ -22,9 +22,19 @@ export async function PaidValidity({ userId }: { userId: string }) {
     <StoreSection
       id="paid-validity"
       title={`충전 ${POINT_NAME} 유효기간`}
-      description={`충전 ${POINT_NAME}은 유효기간이 가까운 것부터 쓰여요. 끝나기 ${PAID_EXPIRY_NOTICE_DAYS}일 전부터 여기서 1년씩 늘릴 수 있어요(충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년까지).`}
+      description={`유효기간이 있는 충전 ${POINT_NAME}부터 사용해요. 끝나기 ${PAID_EXPIRY_NOTICE_DAYS}일 전부터 여기서 1년씩 늘릴 수 있어요(충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년까지).`}
       action={summary.extendable > 0 ? <ExtendPaidButton amount={summary.extendable} /> : undefined}
     >
+      <div className="space-y-1 text-sm tabular-nums">
+        <p>웹 {sources.web.toLocaleString()}개 · Google Play {(sources.play + sources.playLegacy).toLocaleString()}개 · App Store {sources.apple.toLocaleString()}개</p>
+        <p className="text-xs text-muted-foreground">후원에는 웹에서 충전한 유료 {POINT_NAME}만 사용할 수 있어요.</p>
+        {(sources.apple > 0 || sources.playLegacy > 0) && (
+          <p className="text-xs text-muted-foreground">유효기간 없음 · {[
+            sources.apple > 0 && `App Store ${sources.apple.toLocaleString()}개`,
+            sources.playLegacy > 0 && `기존 Google Play ${sources.playLegacy.toLocaleString()}개`,
+          ].filter(Boolean).join(" · ")}</p>
+        )}
+      </div>
       <ul className="divide-y divide-border/60 rounded-2xl border border-border/60 text-sm">
         {lots.map((lot) => {
           const live = lot.state === "live";
@@ -37,7 +47,7 @@ export async function PaidValidity({ userId }: { userId: string }) {
                   {!live && <span className="ml-1.5 rounded bg-muted px-1 text-[10px] font-medium text-muted-foreground">유효기간 지남</span>}
                 </span>
                 <span className="text-xs tabular-nums text-muted-foreground">
-                  {formatDay(lot.chargedAt)} 충전 {lot.amount.toLocaleString()}개
+                  {lot.origin === "play" ? "Google Play" : "웹"} · {formatDay(lot.chargedAt)} 충전 {lot.amount.toLocaleString()}개
                 </span>
               </div>
               <div className="flex flex-col items-end gap-0.5 text-right">
