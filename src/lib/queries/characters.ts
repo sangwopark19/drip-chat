@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gt, gte, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, ilike, inArray, ne, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { connection } from "next/server";
 import { db } from "@/db";
@@ -244,9 +244,6 @@ export type ListOptions = Collection & {
   categoryId?: string;
   creatorId?: string;
   officialOnly?: boolean;
-  /** 신작 런칭 부스트 기간(characters.boost_until)인 캐릭터만 */
-  boostedOnly?: boolean;
-  contestBoostIds?: string[];
   adultOnly?: boolean;
   query?: string;
   /** 최근 N일 안에 공개된 캐릭터만 */
@@ -264,10 +261,6 @@ export async function listCharacters(opts: ListOptions): Promise<CharacterCardDa
   if (opts.categoryId) where.push(eq(characters.categoryId, opts.categoryId));
   if (opts.creatorId) where.push(eq(characters.creatorId, opts.creatorId));
   if (opts.officialOnly) where.push(eq(characters.isOfficial, true));
-  if (opts.boostedOnly) {
-    const regular = gt(characters.boostUntil, new Date());
-    where.push(opts.contestBoostIds?.length ? or(regular, inArray(characters.id, opts.contestBoostIds)) : regular);
-  }
   if (opts.adultOnly) where.push(eq(characters.isAdult, true));
   if (opts.publishedWithinDays) {
     where.push(gte(characters.publishedAt, new Date(Date.now() - opts.publishedWithinDays * 86_400_000)));

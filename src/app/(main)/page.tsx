@@ -20,7 +20,7 @@ import { homeSerif } from "@/lib/fonts";
 import { isNew } from "@/lib/format";
 import { PAIRING_COOKIE, resolvePairingFilter, shouldAskPairing } from "@/lib/pairing";
 import { getAdHome } from "@/lib/queries/ad-home";
-import { homeLineup, readHomeLineup } from "@/lib/queries/home-lineup";
+import { homeLineup, readHomeLineups } from "@/lib/queries/home-lineup";
 import { getBanners, getHomeSections, homePersonal, type HomeSection } from "@/lib/queries/home";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
 import { discoverSettings } from "@/lib/settings";
@@ -49,9 +49,10 @@ async function LatestDevNote() {
 }
 
 async function HomeContent({ searchParams }: HomeQuery) {
-  const [viewer, cookieStore, settings, params, config] = await Promise.all([
-    getCurrentUser(), cookies(), discoverSettings(), searchParams, readHomeLineup(),
+  const [viewer, cookieStore, settings, params, lineups] = await Promise.all([
+    getCurrentUser(), cookies(), discoverSettings(), searchParams, readHomeLineups(),
   ]);
+  const config = lineups.home;
   const saved = cookieStore.get(PAIRING_COOKIE)?.value;
   const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
   const showAd = !viewer && isChristmasAd(params);
@@ -78,7 +79,7 @@ async function HomeContent({ searchParams }: HomeQuery) {
       { id: "following", kind: "following", title: "팔로잉 제작자 신작", href: "/following", items: personal.following },
     );
   }
-  const feed = homeFeed(groups, lineup, new Set(config.later));
+  const feed = homeFeed(groups, lineup, new Set(config.later), lineups);
   const hasWorks = feed.ids.length > 0 || feed.filters.length > 0;
   const tabs = discoverTabs(pinnedTagOf(settings.pinnedTag), { adult: settings.adultContentVisible });
   const controls = (
