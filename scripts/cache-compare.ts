@@ -46,8 +46,9 @@ const RPM = 25;
 const TPM = 440_000;
 const IN_FLIGHT = 4;
 const OUT = arg("out") ?? `cache-compare-${Date.now()}.jsonl`;
+/** Opus는 Sonnet과 재사용 방식이 같고 비용이 커서 기본에서 뺀다. 필요하면 --models claude-opus-5-5 --mode turns로 따로 잰다. */
 const TURN_MODELS = arg("models")?.split(",") ?? [
-  "gemini-3-8-flash", "gemini-4-carbon", "gemini-helium", "openai-gpt-6-luna", "claude-sonnet-5-5", "claude-opus-5-5",
+  "gemini-3-8-flash", "gemini-4-carbon", "gemini-helium", "openai-gpt-6-luna", "claude-sonnet-5-5",
 ];
 const QUALITY_MODELS = arg("models")?.split(",") ?? ["gemini-3-8-flash", "gemini-4-carbon", "openai-gpt-6-luna"];
 const KEY_MODEL = arg("models")?.split(",")[0] ?? "gemini-3-8-flash";
@@ -198,14 +199,6 @@ function leave() {
   else running--;
 }
 
-/** 실제 앱과 같은 옵션. Helium의 생각 수준은 앱에서도 minimal이라, 그 설정이 없는 코드에서 재도 같게 맞춘다. */
-function options(model: string, cacheKey?: string) {
-  const { venice } = veniceOptions({ model: { id: model, supportsReasoning: true }, cacheKey });
-  if (model !== "gemini-helium") return { venice };
-  const venice_parameters = { ...venice.venice_parameters, disable_thinking: undefined };
-  return { venice: { ...venice, venice_parameters, reasoningEffort: "minimal" } };
-}
-
 async function send(row: Pick<Row, "mode" | "model" | "variant" | "room" | "step">, room: Room, maxOutputTokens: number, keyed: boolean, keepText = false) {
   const { model } = row;
   const { system, messages } = request(model, row.variant, room);
@@ -244,7 +237,7 @@ async function send(row: Pick<Row, "mode" | "model" | "variant" | "room" | "step
     try {
       const r = await generateText({
         model: languageModel(model), instructions: system, messages, allowSystemInMessages: true, temperature: 0.9, maxOutputTokens, maxRetries: 0,
-        abortSignal: AbortSignal.timeout(120_000), providerOptions: options(model, keyed ? roomCacheKey(`${RUN}-${row.room}`) : undefined),
+        abortSignal: AbortSignal.timeout(120_000), providerOptions: veniceOptions({ model: { id: model, supportsReasoning: true }, ...(keyed ? { cacheKey: roomCacheKey(`${RUN}-${row.room}`) } : {}) }),
       });
       const { inputTokens: input, outputTokens: output, inputTokenDetails: detail } = r.usage;
       const read = detail?.cacheReadTokens ?? 0, write = detail?.cacheWriteTokens ?? 0;
