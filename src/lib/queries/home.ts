@@ -158,7 +158,11 @@ export async function getHomeSections(viewer: CurrentUser | null, pairing: strin
       .map((r) => loadSection(r, viewer, pairing, boosted)),
     ...shortcuts,
   ]);
-  return loaded.filter((s): s is HomeSection => Boolean(s && s.items.length >= (s.filterOnly || s.kind === "boost" || s.kind === "contest" ? 1 : HOME_SECTION_MIN_ITEMS)));
+  return loaded.filter((s): s is HomeSection => {
+    if (!s) return false;
+    const fixed = ["exclusive", "official", "boost", "contest"].includes(s.kind);
+    return s.items.length >= (fixed ? 1 : HOME_SECTION_MIN_ITEMS);
+  });
 }
 
 // ── 개인화 섹션 ─────────────────────────────────────────────────────────

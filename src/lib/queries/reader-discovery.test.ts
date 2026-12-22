@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { categories, characters, characterTags, chatRooms, contentBlocks, tags, user, userBlocks } from "@/db/schema";
+import { categories, characters, characterTags, chatRooms, contentBlocks, homeSections, tags, user, userBlocks } from "@/db/schema";
 import { genreFilter, visibleTopic } from "@/lib/genre";
 import type { CurrentUser } from "@/lib/session";
 
@@ -44,8 +44,8 @@ before(async () => {
   await db.insert(categories).values([{ id: "romance", name: "로맨스" }, { id: "rofan", name: "로맨스판타지" }]);
   const base = { creatorId: "other", status: "published", visibility: "public", reviewStatus: "approved", pairing: "none", categoryId: "romance" };
   const works = await db.insert(characters).values([
-    { ...base, name: "표제", creatorId: "maker", pairing: "gl" },
-    { ...base, name: "같은 제작자", creatorId: "maker", pairing: "gl" },
+    { ...base, name: "표제", creatorId: "maker", pairing: "gl", isOfficial: true },
+    { ...base, name: "같은 제작자", creatorId: "maker", pairing: "gl", isOfficial: true },
     { ...base, name: "혼합", pairing: "both" },
     { ...base, name: "로판", categoryId: "rofan", isExclusive: true },
     { ...base, name: "소재 일치", categoryId: null },
@@ -124,4 +124,19 @@ test("이어보기 고정은 로그인한 본인의 접근 가능한 방만 허�
   reader = null;
   assert.equal((await roomActions.saveResumeHint(old.id, "ask")).ok, false);
   reader = owner;
+});
+
+test("공식 두 편과 온리 한 편도 설정한 필터·순서로 남고 일반 섹션은 세 편부터 나온다", async () => {
+  const shortcuts = await home.getHomeSections(reader, "all");
+  assert.deepEqual(shortcuts.map(s => [s.kind, s.filterOnly]), [["exclusive", true], ["official", true]]);
+  await db.insert(homeSections).values([
+    { kind: "official", title: "공식 모음", sortOrder: 0 },
+    { kind: "exclusive", title: "온리 모음", sortOrder: 1 },
+    { kind: "gl", title: "GL 모음", sortOrder: 2 },
+  ]);
+  const configured = await home.getHomeSections(reader, "all");
+  assert.deepEqual(configured.map(s => [s.title, s.items.length, !!s.filterOnly]), [
+    ["공식 모음", 2, false], ["온리 모음", 1, false],
+  ]);
+  assert.deepEqual((await home.getHomeSections(reader, "bl")).map(s => s.title), ["온리 모음"]);
 });
