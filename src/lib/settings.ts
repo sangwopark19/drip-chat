@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { db } from "@/db";
 import { appSettings } from "@/db/schema";
 import { DEFAULT_ADULT_CONTENT_LEVEL, parseAdultContentLevel, type AdultContentLevel } from "@/lib/adult-content";
+import { createMemo, oneAtATime } from "@/lib/dev-notes/memo";
 import type { Executor } from "@/lib/points";
 import {
   DEFAULT_ATTENDANCE_BONUSES,
@@ -196,6 +197,17 @@ export async function claimMonthlyRun(key: "foundingCheckedMonth" | "clubChecked
 export const discoverSettings = cache(async () => {
   await connection();
   return getSettings(["pinnedTag", "adultContentVisible", "signupBonusEnabled"]);
+});
+
+/**
+ * 탐색 탭 줄의 고정 태그·성인 탭 표시용 값. 탭은 모든 탐색 화면(크롤러 포함)이 그리므로 인스턴스에서 15초 기억한다.
+ * 표시만 정하며 성인 콘텐츠 접근 판단에는 쓰지 않는다(isAdultContentVisible). 조회가 실패하면 두 탭을 숨긴다.
+ */
+export const discoverTabsMemo = createMemo(oneAtATime(() => getSettings(["pinnedTag", "adultContentVisible"])), {
+  ttlMs: 15_000,
+  failTtlMs: 5_000,
+  fallback: { pinnedTag: "", adultContentVisible: false },
+  label: "discover tabs",
 });
 
 export async function isAdultContentVisible(): Promise<boolean> {

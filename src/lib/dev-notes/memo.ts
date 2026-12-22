@@ -31,3 +31,17 @@ export function createMemo<T>(
     },
   };
 }
+
+let tail: Promise<unknown> = Promise.resolve();
+
+/**
+ * 기억할 값의 조회를 인스턴스 안에서 한 번에 하나씩 실행한다. 배포 승격 직후에는 새 인스턴스들이 여러 값을 동시에 처음 읽는데,
+ * 나란히 읽으면 인스턴스마다 연결을 여러 개 열어 풀러 한도를 넘는다. 앞 조회가 실패해도 다음 조회는 실행한다.
+ */
+export function oneAtATime<T>(load: () => Promise<T>): () => Promise<T> {
+  return () => {
+    const run = tail.then(load);
+    tail = run.catch(() => {});
+    return run;
+  };
+}
