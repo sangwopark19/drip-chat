@@ -12,11 +12,11 @@ import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { guestReply } from "./reply";
 import { AD_START, AD_WORK } from "./scenes";
 
-const model = "deepseek-v4-flash";
+const model = "gemini-3-8-flash";
 const policy = {
   version: "synthetic", chat: "gemini-chat", check: "gemini-chat", scene: "scene", vision: "vision", speech: "tts", voice: "v", krwPerUsd: 1500,
   recipients: {
-    chat_memory: { "claude-chat": "Anthropic (Venice.ai 경유)", [model]: "Venice.ai (DeepSeek V4 Flash 0423)", "gemini-chat": "Google (Venice.ai 경유)" },
+    chat_memory: { "claude-chat": "Anthropic (Venice.ai 경유)", [model]: "Google (Venice.ai 경유)", "gemini-chat": "Google (Venice.ai 경유)" },
     image: { scene: "그림 업체", vision: "검사 업체" }, voice: { tts: "음성 업체" },
   },
 };
@@ -32,7 +32,7 @@ const live: Record<string, string> = {
   ENABLE_MOCK_PAYMENTS: "false", MOBILE_AUTH_ENABLED: "true", MOBILE_AI_ENABLED: "true", MOBILE_MIN_AGE: "15",
   MOBILE_CONFIG: JSON.stringify(prod), MOBILE_AI_POLICY: JSON.stringify(policy), VENICE_API_KEY: randomBytes(16).toString("hex"),
 };
-const cleared = ["PGLITE_DIR", "STORAGE_LOCAL_DIR", "VENICE_BASE_URL", "VENICE_UTILITY_MODEL", "MOBILE_PRELAUNCH_CONFIG", "MOBILE_PUSH_ENABLED"];
+const cleared = ["PGLITE_DIR", "STORAGE_LOCAL_DIR", "VENICE_BASE_URL", "VENICE_UTILITY_MODEL", "VENICE_GUEST_MODEL", "MOBILE_PRELAUNCH_CONFIG", "MOBILE_PUSH_ENABLED"];
 
 async function withEnv<T>(values: Record<string, string | undefined>, run: () => T | Promise<T>) {
   const env = process.env as Record<string, string | undefined>;
@@ -77,14 +77,17 @@ function mockVenice(t: TestContext) {
   return sent;
 }
 
-test("비회원 체험은 앱 출시 설정과 상관없이 동의 없이 보조 모델로 답한다", async t => {
+test("비회원 체험은 앱 출시 설정과 상관없이 동의 없이 회원 기본 모델로 답한다", async t => {
   const sent = mockVenice(t);
   const text = "그럼, 네가 빌었어?";
   const reply = () => guestReply(work, { scene: "wish", turns: [] }, text);
+  const unlisted = JSON.stringify({ ...policy, recipients: { ...policy.recipients, chat_memory: { "gemini-chat": "Google" } } });
   // 앱의 모델 목록이나 AI 사용 설정이 바뀌어도 웹 체험은 멈추지 않는다.
-  for (const extra of [{}, { MOBILE_AI_ENABLED: "false" }, { MOBILE_AI_POLICY: "" }, { MOBILE_CONFIG: undefined }])
+  for (const extra of [{}, { MOBILE_AI_ENABLED: "false" }, { MOBILE_AI_POLICY: "" }, { MOBILE_AI_POLICY: unlisted }, { MOBILE_CONFIG: undefined }])
     await inLive(async () => assert.deepEqual(await reply(), { model, text, answer: "반품은 안 돼." }), extra);
-  assert.deepEqual(sent, [model, model, model, model]);
+  assert.deepEqual(sent, [model, model, model, model, model]);
+  await inLive(reply, { VENICE_GUEST_MODEL: "deepseek-v4-flash" });
+  assert.equal(sent.at(-1), "deepseek-v4-flash");
 });
 
 test("웹 회원의 AI 요청은 동의 기록이 없어도 보내고, 앱에서 시작한 요청은 동의가 있어야 보낸다", async t => {
@@ -101,4 +104,32 @@ test("웹 회원의 AI 요청은 동의 기록이 없어도 보내고, 앱에서
   });
   assert.equal((await run(async () => {})).text, "추천 답장");
   assert.deepEqual(sent, [model, model]);
+});
+
+test("답변의 지문과 화자는 남기고 상태 태그, 이미지, 링크 주소와 별명은 내보내지 않는다", async t => {
+  const raw = [
+    '<status date="오늘" location="집" emotion="기본" cast="서윤"/>',
+    '*문을 연다.* @윤이@ "왔어?" img:secret ![그림](https://example.invalid/private.webp)', "",
+    '@채성현@ "[이 글](https://example.invalid/a) 봐."', '@점원@ "어서 오세요."',
+  ].join("\n");
+  let body: { messages: { role: string; content: string }[]; max_tokens: number } | undefined;
+  t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
+    body = JSON.parse(String(init.body));
+    const chunk = (delta: object, finish: string | null) => "data: " + JSON.stringify({ id: "1", created: 1, model, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n";
+    return new Response(chunk({ role: "assistant", content: raw }, null) + chunk({}, "stop") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
+  });
+  const cast = [{ id: "c1", name: "서윤", role: "", aliases: ["윤이"], keywords: [], profile: "", speech: "", relations: "", always: false }];
+  const start = { ...work.scenarios[0], id: "work-scene", firstMessage: "{{user}}, 왔어?" };
+  const other = { ...work, id: "00000000-0000-4000-8000-000000000001", cast, scenarios: [start] } as unknown as CharacterWithMeta;
+  await withEnv({ VENICE_API_KEY: randomBytes(16).toString("hex"), VENICE_BASE_URL: undefined, VENICE_GUEST_MODEL: undefined }, async () => {
+    const turn = await guestReply(other, { scene: start.id, turns: [{ text: "안녕", answer: '\uE000서윤\uE001 "응."' }] }, "들어갈게");
+    assert.equal(turn?.model, model);
+    assert.equal(turn?.answer, '*문을 연다.* \uE000서윤\uE001 "왔어?"\n\n\uE000채성현\uE001 "이 글 봐."\n\uE000점원\uE001 "어서 오세요."');
+  });
+  const sent = body!.messages.map(m => m.content);
+  assert.ok(sent.some(text => text.includes("당신, 왔어?")));
+  assert.ok(sent.includes('@서윤@ "응."'));
+  assert.ok(sent.every(text => !text.includes("\uE000")));
+  // 회원 기본 답변의 절반을 채우게 하고, 상한만 알려 짧게 끝내게 하지 않는다.
+  assert.match(sent.join("\n"), /공백 포함 750~950자/);
 });

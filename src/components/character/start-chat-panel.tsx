@@ -153,6 +153,26 @@ export function ScenarioPicker({ cards, personaHint, compact, reader, showSceneL
   );
 }
 
+/** 비회원이 가입 없이 대화할 수 있는 작품에서 남은 무료 답변과 하던 대화의 장면 */
+export type StartTrial = { left: number; scene?: string };
+
+/** 가입 화면으로 보내기 전에 무료 답변부터 권한다. 이미 회원이면 같은 장면을 고른 채 로그인한다. */
+function TrialButtons({ left, talking, moved }: { left: number; talking: boolean; moved: boolean }) {
+  const { pending } = useFormStatus();
+  return (
+    <>
+      <Button type="submit" disabled={pending} className="h-12 w-full rounded-[10px] bg-primary px-2 text-base font-semibold text-primary-foreground lg:h-[54px]">
+        {pending && <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />}
+        {talking ? "이어서 대화하기" : left > 0 ? "가입 없이 대화해 보기" : "가입하고 대화 시작하기"}
+      </Button>
+      <p className="flex w-full flex-wrap items-center justify-center gap-x-1 break-keep text-[13px] text-muted-foreground">
+        <span>{moved ? "먼저 시작한 장면의 대화로 이어져요" : left > 0 ? `무료 답변 ${left}회` + (talking ? " 남음" : "") : "무료 답변을 모두 썼어요"} · 이미 회원이면</span>
+        <button type="submit" name="login" value="1" disabled={pending} className="min-h-8 px-1 font-semibold text-foreground underline underline-offset-4">로그인</button>
+      </p>
+    </>
+  );
+}
+
 function SubmitButtons({ ongoing }: { ongoing: boolean }) {
   const { pending } = useFormStatus();
   return (
@@ -171,7 +191,7 @@ function SubmitButtons({ ongoing }: { ongoing: boolean }) {
 }
 
 /** 선택한 장면에 방이 있을 때에만 기존 방·새 방을 구분한다. 하나의 폼으로 양쪽 제출 상태를 함께 잠근다. */
-export function StartActions({ characterId, className, invite }: { characterId: string; className?: string; invite?: { id: string; name: string } }) {
+export function StartActions({ characterId, className, invite, trial }: { characterId: string; className?: string; invite?: { id: string; name: string }; trial?: StartTrial }) {
   const { index, sceneId, roomIndexes } = useStart();
   return (
     <form action={startChat} className={cn("flex flex-wrap gap-2", className)}>
@@ -184,7 +204,8 @@ export function StartActions({ characterId, className, invite }: { characterId: 
       <input type="hidden" name="characterId" value={characterId} />
       <input type="hidden" name="scenarioIndex" value={index} />
       <input type="hidden" name="scenarioId" value={sceneId ?? ""} />
-      <SubmitButtons ongoing={roomIndexes.includes(index)} />
+      {trial ? <TrialButtons left={trial.left} talking={!!trial.scene} moved={!!trial.scene && trial.scene !== sceneId} />
+        : <SubmitButtons ongoing={roomIndexes.includes(index)} />}
     </form>
   );
 }

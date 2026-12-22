@@ -1,0 +1,2 @@
+ALTER TABLE "guest_chats" ADD COLUMN "character_id" uuid DEFAULT 'dab8d2e7-ce74-42bb-a83f-8f20672f5f6f' NOT NULL;--> statement-breakpoint
+CREATE INDEX "guest_chats_browser_idx" ON "guest_chats" USING btree (split_part("owner_hash", ':', 1));

@@ -17,7 +17,6 @@ import { db } from "@/db";
 import { characters, chatRooms, messageFeedback, messages, personas, roomMemories, user, userNotes } from "@/db/schema";
 import { layoutIndex, selectLayout } from "@/lib/reply-layout";
 import { creatorCommands, editedCommandRef, type CommandRef } from "@/lib/chat-commands";
-import { bodyImageOptions, shownAssetIds } from "@/lib/chat-markdown";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { MESSAGE_FEEDBACK_REASONS } from "@/lib/chat/options";
 import { atLeast } from "@/lib/club-tiers";
@@ -35,8 +34,11 @@ import {
 import { kstDay, type Executor } from "@/lib/points";
 import { characterAccess, getCharacter } from "@/lib/queries/characters";
 import { getRoomForUser } from "@/lib/queries/chats";
-import { getCurrentUser } from "@/lib/session";
-import { publicImagePrefixes } from "@/lib/storage";
+import { getCurrentUser, type CurrentUser } from "@/lib/session";
+import { guestEligible, guestPath, guestScenario, sceneStart, trialPath } from "@/lib/guest/scenes";
+import { GUEST_COOKIE, guestState, moveOtherTrials } from "@/lib/guest/store";
+import { measureTransfer } from "@/lib/analytics/guest-trials";
+import { openingUnlocks } from "@/lib/chat/opening-unlocks";
 import { audioAfterEdit, audioFiles } from "@/lib/chat/audio-files";
 import { chatRoster } from "@/lib/cast-format";
 import { resolvePersona } from "@/lib/chat/context";
@@ -69,6 +71,21 @@ export async function startWithPersona(characterId: string, scenarioId: string, 
   return openRoom(formData, choice.data);
 }
 
+/** 로그인 전에 체크한 초대도 공개 원작과 양방향 차단을 다시 확인한다. 등록은 방에서 별도로 선택한다. */
+async function keepInvite(inviteWork: string, viewer: CurrentUser | null) {
+  const inviter = await publicInviter(inviteWork, viewer);
+  if (inviter) (await cookies()).set(REFERRAL_COOKIE, inviter.code, {
+    maxAge: REFERRAL_COOKIE_MAX_AGE, sameSite: "lax", path: "/", secure: process.env.BETTER_AUTH_URL?.startsWith("https:"),
+  });
+}
+
+/** 전체 이용가 공개 작품이면 이 브라우저의 체험 상태를 읽는다. 고른 장면을 체험으로 열 수 없으면 null */
+async function trialFor(characterId: string, scenarioId: string) {
+  const character = await getCharacter(characterId);
+  if (!character || !guestEligible(character) || !guestScenario(character, scenarioId)) return null;
+  return guestState((await cookies()).get(GUEST_COOKIE)?.value, characterId);
+}
+
 async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoice>) {
   const characterId = String(formData.get("characterId") ?? "");
   const scenarioIndex = Number(formData.get("scenarioIndex") ?? 0);
@@ -79,9 +96,23 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
   const current = await getCurrentUser();
   if (!current) {
     if (choice) return fail("로그인 후 다시 시도해 주세요.");
-    const next = await chatReturnPath({ characterId, scenarioId, inviteWork, scenarioIndex: Number.isSafeInteger(scenarioIndex) && scenarioIndex >= 0 ? scenarioIndex : 0 });
+    const login = formData.get("login") === "1";
+    const trial = await trialFor(characterId, scenarioId);
+    const talking = trial?.view?.turns.length ? trial.view.id : undefined;
+    const open = !login && trial && (talking || trial.left > 0);
+    if (inviteWork && (open || talking)) await keepInvite(inviteWork, null);
+    // 무료 답변이 남아 있으면 가입 화면 대신 고른 장면의 체험을 연다.
+    if (open) redirect(trialPath(characterId, scenarioId));
+    const next = talking ? guestPath(talking)
+      : await chatReturnPath({ characterId, scenarioId, inviteWork, scenarioIndex: Number.isSafeInteger(scenarioIndex) && scenarioIndex >= 0 ? scenarioIndex : 0 });
     // 처음 온 사람이 대부분이라 가입 탭으로 연다. 기존 회원은 위쪽 전환으로 로그인한다 (components/auth/auth-shell.tsx).
-    redirect(`/signup?next=${encodeURIComponent(next)}`);
+    redirect(`/${login ? "login" : "signup"}?next=${encodeURIComponent(next)}`);
+  }
+  // 가입 전에 이 장면에서 나눈 대화가 이 브라우저에 있으면 빈 방 대신 그 대화를 저장한 방을 연다.
+  const token = (await cookies()).get(GUEST_COOKIE)?.value;
+  if (token && !choice && !newRoom) {
+    const { view } = await guestState(token, characterId);
+    if (view?.turns.length && sceneStart(view.scene) === scenarioId) redirect(guestPath(view.id));
   }
 
   const character = await getCharacter(characterId);
@@ -92,12 +123,7 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
   const index = scenarioId ? character.scenarios.findIndex((scene) => scene.id === scenarioId)
     : Number.isInteger(scenarioIndex) && scenarioIndex >= 0 && scenarioIndex < character.scenarios.length ? scenarioIndex : 0;
   if (index < 0 || !character.scenarios.length) redirect(`/character/${character.id}`);
-  // 시작 상황 첫 대사에 비공개 에셋 이미지 코드가 있으면 이 방에서 처음부터 해금한다 (답변 본문 코드와 같은 규칙).
-  const opening = character.scenarios[index]?.firstMessage ?? "";
-  const shown = opening
-    ? new Set(shownAssetIds(opening, bodyImageOptions(character.images, publicImagePrefixes(), { imagesEnabled: true, multiImage: true })))
-    : null;
-  const unlockedImages = shown ? character.images.filter((i) => i.hidden && shown.has(i.id)).map((i) => i.id) : [];
+  const unlockedImages = openingUnlocks(character.scenarios[index]?.firstMessage, character.images);
   // BL은 남성, HL·GL은 여성 페르소나로 시작한다. 맞는 항목이 없으면 기본 페르소나나 방별 호칭을 쓴다.
   const automatic = choice ? null : await pickPersonaForPairing(current.id, character.pairing);
   const result = await db.transaction(async (tx) => {
@@ -128,12 +154,13 @@ async function openRoom(formData: FormData, choice?: z.infer<typeof personaChoic
   });
   if (!result.ok) return result;
   if (result.data.checkBadge) after(() => checkBadges(current.id, "persona"));
-  // 로그인 전에 체크한 초대도 공개 원작과 양방향 차단을 다시 확인한다. 등록은 방에서 별도로 선택한다.
-  if (inviteWork && isPublicWork(character)) {
-    const inviter = await publicInviter(inviteWork, current);
-    if (inviter) (await cookies()).set(REFERRAL_COOKIE, inviter.code, {
-      maxAge: REFERRAL_COOKIE_MAX_AGE, sameSite: "lax", path: "/", secure: process.env.BETTER_AUTH_URL?.startsWith("https:"),
-    });
+  if (inviteWork && isPublicWork(character)) await keepInvite(inviteWork, current);
+  // 가입 전에 이 브라우저에서 나눈 무료 대화는 가입·로그인을 마치고 돌아온 이 시점에 함께 저장한다.
+  if (token && formData.get("trials") === "1") {
+    const trials = await moveOtherTrials(current.id, { token }).catch(() => (console.warn("[guest] 다른 작품 체험 이관 실패"), []));
+    if (formData.get("measure") === "1") for (const moved of trials) {
+      await measureTransfer(moved.id, moved.roomId, current.id).catch(() => console.warn("[ads] 체험 이관 집계 실패"));
+    }
   }
   redirect(`/chat/${result.data.id}`);
 }
