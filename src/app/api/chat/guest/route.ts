@@ -47,7 +47,7 @@ export async function POST(req: Request) {
   if (!token) return fail("쿠키를 허용하고 새로고침해 주세요.", 403);
   if (classify(data.text) !== "allow") return fail("개인정보나 민감한 표현을 빼고 다시 보내 주세요.");
   const disclosure = guestDisclosure();
-  if (disclosure && data.consent !== disclosure.copyVersion) return fail("AI 전송 안내를 확인해 주세요.", 403);
+  if (disclosure && data.consent !== disclosure.copyVersion) return fail("AI 전송 안내가 바뀌었어요. 새로고침한 뒤 다시 확인해 주세요.", 403);
   const hold = await reserveTurn(token, data.id, data.scene, data.expected);
   if (hold.error) return fail({
     busy: "답변을 작성 중이에요. 잠시 후 새로고침해 주세요.", expired: "체험이 만료됐어요. 새로고침해 주세요.",
