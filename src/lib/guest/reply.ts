@@ -19,12 +19,21 @@ export function guestDisclosure() {
   return policy ? aiDisclosure(policy, "chat_memory") : null;
 }
 
+// 비회원 체험은 공통 동의 적용 뒤에도 기존 보조 모델을 쓴다. 동의 범위 밖의 모델로 대체하지 않는다.
+export function guestReplyModel(recipients: Record<string, string> | null | undefined) {
+  const model = utilityModelId();
+  if (recipients !== undefined && (!recipients || !Object.hasOwn(recipients, model))) throw Error("consent");
+  return model;
+}
+
 export async function guestReply(character: CharacterWithMeta, view: Omit<GuestView, "id">, text: string, consent?: string) {
   if (inReview() || (process.env.NODE_ENV === "production" && isMockMode())) throw Error("provider");
-  const policy = liveConsent() && aiPolicy();
-  const model = policy ? policy.chat : utilityModelId();
-  const guard = liveConsent() ? async () => {
-    if (!policy || !consent || consent !== guestDisclosure()?.copyVersion || !(await liveAiAvailable())) throw Error("consent");
+  const scoped = liveConsent();
+  const model = guestReplyModel(scoped ? aiPolicy()?.recipients.chat_memory ?? null : undefined);
+  const guard = scoped ? async () => {
+    const policy = aiPolicy();
+    if (!policy || !Object.hasOwn(policy.recipients.chat_memory, model) ||
+        !consent || consent !== aiDisclosure(policy, "chat_memory").copyVersion || !(await liveAiAvailable())) throw Error("consent");
   } : undefined;
   const scenario = roomScenario(character, { scenarioIndex: 0, adScene: view.scene });
   const names = { char: character.name, user: "나" };
