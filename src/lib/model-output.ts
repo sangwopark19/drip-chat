@@ -78,7 +78,7 @@ export function replyChars(modelId: string): number | null {
  *   보냈다(본문 2,937자에 출력 3,262토큰, 빠름은 같은 길이에 약 1,800토큰).
  * - Gemini 4 Carbon·Hydrogen(2026-12-07 출력량 1x, 보통 각 4회): Carbon은 추론이 162·479·5,047·8,997토큰으로 흩어져 1회가 빈 답변이었고,
  *   Hydrogen은 평균 5,439토큰으로 보통 여유분(2,000)을 크게 넘었다. 두 모델 모두 빠름에는 생각 수준 low를 보낸다(lib/ai/venice-options.ts).
- * - Gemini Helium: 보통·깊음의 추론량을 재지 않아 고를 수 없게 둔다.
+ * - Gemini Helium(2026-12-22): 생각을 끌 수 없어 늘 가장 낮은 수준(minimal)을 보낸다(lib/ai/venice-options.ts). 보통·깊음은 고르지 못한다.
  * Gemini 3.8 Flash·Gemini 4 Argon·Qwen 3.7 Plus는 Venice 모델 정보도 생각 수준 조절 미지원(supportsReasoningEffort: false)이다.
  */
 const THINKING_UNCONTROLLED = new Set([
