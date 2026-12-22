@@ -35,6 +35,8 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure, si
   const [sending, setSending] = useState("");
   const [error, setError] = useState("");
   const [consent, setConsent] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const consentBox = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const choices = useRef<HTMLDivElement>(null);
   const firstLine = useRef<HTMLParagraphElement>(null);
@@ -58,7 +60,9 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure, si
   const next = view ? guestPath(view.id) : "/character/" + AD_WORK;
   const signup = withNext("/signup", next);
   const login = withNext("/login", next);
-  const disabled = Boolean(sending || (disclosure && !consent));
+  const waiting = Boolean(disclosure && !consent);
+  // 보내기 시작하면 동의란을 한 줄로 접어 대화 영역을 넓힌다. 체크를 풀면 전체 안내가 다시 나온다.
+  const folded = consent && Boolean(count || sending);
 
   useLayoutEffect(() => {
     const area = scroll.current;
@@ -121,7 +125,13 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure, si
 
   async function send(value: string, suggested = false) {
     const text = value.trim();
-    if (!text || locked.current || disabled || done) return;
+    if (!text || locked.current || sending || done) return;
+    // 버튼을 잠그기만 하면 이유를 알 수 없어, 누른 자리에서 동의란으로 안내한다. 체크만으로 전송하지는 않는다.
+    if (waiting) {
+      setAsked(true);
+      consentBox.current?.focus();
+      return;
+    }
     locked.current = true;
     submitted.current.set(count + 1, nowMs());
     if (!count) trackEvent("guest_first_send", { suggested });
@@ -228,15 +238,23 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure, si
           ) : (
             <>
               {error && <p role="alert" className="mb-2 text-sm text-destructive">{error} <button className="underline" onClick={() => location.reload()}>새로고침</button></p>}
-              {disclosure && <label className="mb-2 flex gap-2 text-xs">
-                <input type="checkbox" checked={consent} onChange={e => { setConsent(e.target.checked); if (e.target.checked) trackEvent("guest_disclosure_accept"); }} />
-                대화 생성을 위해 {disclosure.recipients.join(", ")}에 작품 설정과 이 대화를 보내는 데 동의합니다.
+              {disclosure && <label className={cn("flex cursor-pointer items-center text-xs break-keep",
+                folded ? "mx-auto mb-1 min-h-7 w-fit gap-1.5 px-2 text-muted-foreground" : "mb-2 min-h-11 gap-2.5 rounded-xl border px-3 py-1.5 leading-[1.45]",
+                waiting && asked && "border-primary bg-primary/10 ring-2 ring-primary/25")}>
+                <input ref={consentBox} type="checkbox" className={cn("shrink-0 accent-primary", folded ? "size-4" : "size-5")} checked={consent}
+                  aria-describedby={waiting ? "guest-consent-hint" : undefined}
+                  onChange={e => { setConsent(e.target.checked); setAsked(false); if (e.target.checked) trackEvent("guest_disclosure_accept"); }} />
+                {folded ? "AI 전송에 동의했어요" : disclosure.notice}
               </label>}
+              {(waiting || (showChoices && short)) && <p id="guest-consent-hint" aria-live="polite"
+                className={cn("mb-2 text-center text-xs [@container(height<26rem)]:mb-1", waiting && asked ? "font-semibold text-primary" : "text-muted-foreground")}>
+                {!waiting ? "답장을 고르면 바로 전송돼요" : asked ? "먼저 위 안내에 체크해 주세요" : "위 안내에 체크하면 답장을 보낼 수 있어요"}
+              </p>}
               {showChoices && <>
-                {short && <p className="mb-2 text-center text-xs text-muted-foreground [@container(height<26rem)]:mb-1">답장을 고르면 바로 전송돼요</p>}
                 <div ref={choices} className={cn("mb-3 gap-2", short ? "grid grid-cols-2 [@container(height<26rem)]:mb-1" : "flex flex-wrap")}>
-                  {opening.replySuggestions.map((line, index) => <button key={line} type="button" disabled={disabled} onClick={() => void send(line, true)}
-                    className={cn("rounded-xl border border-primary/30 bg-primary/5 py-2 text-sm text-primary hover:bg-primary/10",
+                  {opening.replySuggestions.map((line, index) => <button key={line} type="button" disabled={Boolean(sending)} aria-disabled={waiting || undefined}
+                    aria-describedby={waiting ? "guest-consent-hint" : undefined} onClick={() => void send(line, true)}
+                    className={cn("rounded-xl border border-primary/30 bg-primary/5 py-2 text-sm text-primary hover:bg-primary/10 aria-disabled:opacity-60",
                       short ? "flex min-h-11 items-center justify-center gap-1 break-keep px-2 font-semibold disabled:opacity-50" : "px-3 text-left",
                       short && index === 0 && "border-transparent bg-primary text-primary-foreground hover:bg-primary/90")}>
                     {line}{short && <Send aria-hidden className="size-3.5 shrink-0" />}
@@ -252,7 +270,9 @@ export function GuestChat({ scene, initial, name, cover, creator, disclosure, si
                       e.preventDefault(); void send(draft);
                     }
                   }} />
-                <button type="submit" aria-label="전송" disabled={disabled || !draft.trim()} className="grid size-12 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-45"><ArrowUp /></button>
+                <button type="submit" aria-label="전송" disabled={Boolean(sending) || !draft.trim()} aria-disabled={waiting || undefined}
+                  aria-describedby={waiting ? "guest-consent-hint" : undefined}
+                  className="grid size-12 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground disabled:opacity-45 aria-disabled:opacity-45"><ArrowUp /></button>
               </form>
               <div className="mt-2 text-center text-xs leading-5 text-muted-foreground">
                 {count || error ? <a className="inline-block py-1 font-medium text-primary underline" href={signup} onClick={() => trackEvent("guest_early_entry")}>지금 가입하거나 로그인해서 이어가기</a>
