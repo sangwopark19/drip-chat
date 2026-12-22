@@ -4,9 +4,8 @@ import { redeemCoupon } from "@/lib/actions/rewards";
 import { chargeQuote, repliesLeft } from "@/lib/charge-quote";
 import { sceneEditModels } from "@/lib/chat/scene-image";
 import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
-import { pendingChargeGift, publicChargeGift } from "@/lib/coupon-gifts";
+import { pendingChargeGift, publicChargeGift, usableChargeGift } from "@/lib/coupon-gifts";
 import { imageTierPrices } from "@/lib/images";
-import { withJosa } from "@/lib/josa";
 import { mailEnabled } from "@/lib/mail";
 import { expectedStepUp, firstPayTestMode, paymentProviderFor, storeChargeRevision } from "@/lib/payments";
 import { listChatModels } from "@/lib/queries/chats";
@@ -18,10 +17,11 @@ import { getSetting } from "@/lib/settings";
 import { AutoRechargeForm } from "./auto-recharge-form";
 import { StoreProducts } from "./room-store";
 import { StoreFeedback } from "./charge-feedback";
-import { StoreChargeOffer } from "./charge-offer";
-import { couponPreview } from "./charge-preview";
+import { StoreChargeOffer, StoreCouponOffer } from "./charge-offer";
+import { couponPreview, giftChoice } from "./charge-preview";
 import { CostGuide } from "./cost-guide";
 import { won } from "./format";
+import { GiftAmount } from "./gift-ticket";
 import { PaidValidity } from "./paid-validity";
 import { PaymentNotice } from "./payment-notice";
 import { ProviderBanner } from "./provider-banner";
@@ -39,7 +39,7 @@ export async function ChargeTab({ userId }: { userId: string }) {
     imageTierPrices(),
     sceneEditModels(),
     getSetting("chatImageEditCost"),
-    pendingChargeGift(userId, now),
+    usableChargeGift(userId, now),
     provider !== "none" ? publicChargeGift(now, userId) : null,
     expectedStepUp(userId, provider),
   ]);
@@ -51,11 +51,14 @@ export async function ChargeTab({ userId }: { userId: string }) {
   const model = models.find(m => m.isDefault && m.cost > 0) ?? models.find(m => m.cost > 0);
   const displayGift = gift ?? campaign;
   const state = gift ? "registered" : mailEnabled() && !viewer?.emailVerified ? "verify" : "eligible";
+  // 예시는 1만 원 상품으로 보인다. 첫 충전 혜택처럼 상품이 정해진 혜택은 쓸 수 있는 가장 큰 상품으로 보인다.
+  const example = products.find((p) => p.price === 10_000 && !displayGift?.products)
+    ?? products.findLast((p) => displayGift?.products?.includes(p.id)) ?? minimum;
   const preview = displayGift && provider !== "none"
-    ? couponPreview(displayGift, state, minimum, 0, model?.cost ?? 0) : null;
+    ? couponPreview(displayGift, state, example, 0, model?.cost ?? 0) : null;
   const test = provider === "mock" || provider === "toss" || (provider === "firstpay" && firstPayTestMode());
 
-  // 다른 탭에서 계정이나 선물이 달라졌을 때 이전 화면의 버튼으로 등록하지 않는다.
+  // 다른 탭에서 계정이나 선물이 달라졌을 때 이전 화면의 버튼으로 받지 않는다.
   async function registerStoreGift() {
     "use server";
     const current = await getCurrentUser();
@@ -64,7 +67,7 @@ export async function ChargeTab({ userId }: { userId: string }) {
     }
     const now = new Date();
     const [available, pending] = await Promise.all([publicChargeGift(now, current.id), pendingChargeGift(current.id, now)]);
-    if (!available || pending) return fail("이미 등록했거나 지금은 등록할 수 없는 쿠폰이에요.");
+    if (!available || pending) return fail("이미 받았거나 지금은 받을 수 없는 쿠폰이에요.");
     return redeemCoupon(available.code);
   }
 
@@ -92,14 +95,15 @@ export async function ChargeTab({ userId }: { userId: string }) {
         </div>
         <StoreProducts notice={<PaymentNotice />}>
           <p className="text-[13px] leading-relaxed text-muted-foreground">
-            {model && <>{model.name} 기본 1회 {model.cost}{POINT_NAME}, 잔액 0 기준이에요. 모델과 출력량·옵션에 따라 횟수가 달라져요. </>}
+            {model && <>{model.name} 기본 길이 1회 {model.cost}{POINT_NAME}, 잔액 0 기준이에요. 모델과 답변 길이에 따라 1회 값이 달라져요. </>}
             금액을 누르면 결제 전 확인창이 열려요.
           </p>
           <StoreChargeOffer preview={preview} test={test} registerAction={registerStoreGift}>
             <ul className="flex flex-col divide-y border-y">
               {products.map((p) => {
-                // 미등록 쿠폰은 위의 비교 안내로만 남긴다. 지급 계산은 대화방과 같다.
-                const { total, present, bonus, step } = chargeQuote(p, gift, stepRate);
+                // 받지 않은 쿠폰은 위의 안내로만 남긴다. 지급 계산은 대화방과 같다.
+                const choice = giftChoice(p, gift, stepRate, products, model?.cost ?? 0);
+                const { total, bonus, step } = chargeQuote(p, null, stepRate);
                 const count = model && repliesLeft(total, model.cost);
                 const extra = `보너스 ${bonus.toLocaleString()}${step ? ` (예상 스텝업 ${step.toLocaleString()} 포함)` : ""}`;
                 return (
@@ -107,45 +111,48 @@ export async function ChargeTab({ userId }: { userId: string }) {
                     key={p.id}
                     className="flex items-center gap-3 py-3 tabular-nums"
                   >
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <p className="flex flex-wrap items-baseline gap-0.5">
-                        <span className="text-xl font-bold tracking-tight tabular-nums lg:text-[22px]">
-                          {total.toLocaleString()}
-                        </span>
-                        <span className="text-sm font-medium">{POINT_NAME}</span>
-                      </p>
-                      {count != null && <p className="text-[13px] font-medium text-primary">기본 약 {count.toLocaleString()}회</p>}
-                      {bonus > 0 && (
-                        <p className="break-keep text-xs text-muted-foreground">
-                          {p.amount.toLocaleString()} + {present ? `선물 ${present.toLocaleString()}` : extra}
+                    {choice ? (
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <GiftAmount base={choice.base} total={choice.use.total} extra={choice.use.extra} count={choice.use.count} when={choice.auto ? undefined : "쿠폰 쓰면"}
+                          className={choice.theme === "christmas" ? "text-[#8f1730] dark:text-[#ffb3bf]" : "text-primary"} />
+                        <p className="text-xs break-keep text-muted-foreground">
+                          {choice.auto ? "첫 충전에 자동으로 적용돼요" : `아껴두면 ${choice.keep.total.toLocaleString()}${POINT_NAME}${choice.keep.count ? ` · ${choice.keep.count}` : ""}`}
                         </p>
-                      )}
-                    </div>
+                      </div>
+                    ) : (
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                        <p className="flex flex-wrap items-baseline gap-0.5">
+                          <span className="text-xl font-bold tracking-tight tabular-nums lg:text-[22px]">
+                            {total.toLocaleString()}
+                          </span>
+                          <span className="text-sm font-medium">{POINT_NAME}</span>
+                        </p>
+                        {count != null && <p className="text-[13px] font-medium text-primary">기본 약 {count.toLocaleString()}회</p>}
+                        {bonus > 0 && (
+                          <p className="break-keep text-xs text-muted-foreground">{p.amount.toLocaleString()} + {extra}</p>
+                        )}
+                      </div>
+                    )}
                     <PurchaseButton
                       provider={provider}
                       storeTest={test}
                       storeRevision={storeChargeRevision(userId, provider, p, gift, stepRate, day)}
                       emphasis={p.id === minimum.id}
                       className="min-w-[6.5rem] shrink-0"
+                      gift={choice}
+                      notice={!gift && preview && <StoreCouponOffer inDialog preview={preview} test={test} registerAction={registerStoreGift} />}
                       item={{
                         kind: "charge",
                         productId: p.id,
-                        title: present
-                          ? `${POINT_NAME} ${p.amount.toLocaleString()} + 선물 ${present.toLocaleString()}`
-                          : `${POINT_NAME} ${p.amount.toLocaleString()}${bonus ? ` + ${extra}` : ""}`,
+                        // 쿠폰을 쓸지에 따라 받는 양이 달라지면 확인 창의 선택 카드가 양을 보여 준다.
+                        title: `${POINT_NAME} ${p.amount.toLocaleString()}${!choice && bonus ? ` + ${extra}` : ""}`,
                         price: p.price,
                         details: [
                           `충전 ${POINT_NAME} ${p.amount.toLocaleString()}개가 바로 들어와요. (유효기간: ${validity.short}, 요청하면 연장)`,
-                          ...(gift && present
-                            ? [
-                                `${withJosa(gift.title, "로")} 보너스 ${POINT_NAME} ${present.toLocaleString()}개를 더 드려요. (받은 날부터 ${gift.bonusDays}일, 환불 불가)`,
-                                ...(test ? ["테스트 결제도 등록한 쿠폰이 사용돼요."] : []),
-                                "상품 보너스와 스텝업 대신 선물이 적용돼요. 결제를 모두 환불하면 남은 선물도 사라져요.",
-                              ]
-                            : bonus > 0
-                              ? [`${extra} · 유효기간 없음, 환불 불가`]
-                              : []),
-                          ...(step ? ["스텝업 보너스는 결제 시점에 다시 계산해요."] : []),
+                          ...(choice?.use.count && model ? [`대화 횟수는 ${model.name} 기본 1회 ${model.cost}${POINT_NAME}으로 계산했어요.`] : []),
+                          ...(choice && test ? ["테스트 결제에서도 한 번뿐인 2배 혜택은 실제로 쓰여요."] : []),
+                          ...(!choice && bonus > 0 ? [`${extra} · 유효기간 없음, 환불 불가`] : []),
+                          ...(step && !choice?.auto ? ["스텝업 보너스는 결제 시점에 다시 계산해요."] : []),
                           "결제 후 7일 안에, 사용하지 않은 충전분만 청약철회할 수 있어요.",
                         ],
                       }}

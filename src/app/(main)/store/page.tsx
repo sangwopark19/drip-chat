@@ -93,7 +93,7 @@ async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
   </>;
   return (
     <div className={GRID}>
-      {/* 작은 화면에서 쿠폰 등록과 이 방의 충전 상품이 지갑 아래로 밀리지 않게 한다. */}
+      {/* 작은 화면에서 쿠폰 받기와 이 방의 충전 상품이 지갑 아래로 밀리지 않게 한다. */}
       <div className={cn(ASIDE, (coupon || roomCharge) && "max-lg:order-last")}>
         <Suspense fallback={<WalletSkeleton />}>
           <WalletCard userId={me.id} chargeHref={storeHref("charge", { fromRoom })} />

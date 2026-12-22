@@ -29,7 +29,7 @@ export function RoomStore({ userId, children }: { userId: string; children: Reac
     const id = Symbol();
     latest.current = id;
     const quote = visit && storeVisit.available(visit, userId)
-      ? await getStoreRoomQuote(visit.roomId, visit.modelId).catch(() => null) : null;
+      ? await getStoreRoomQuote(visit.roomId, visit.modelId, visit.output).catch(() => null) : null;
     if (latest.current !== id || storeVisit.snapshot() !== visit) return;
     setResult({ visit, quote: visit && storeVisit.available(visit, userId) ? quote : null });
   }, [userId, visit]);
@@ -116,11 +116,11 @@ export function StoreProducts({ notice, children }: { notice: ReactNode; childre
   return (
     <div className="grid gap-3">
       <p className="break-keep text-sm">
-        이 방의 <strong>{quote.model.name}</strong> 기본 차감은 {quote.cost.total.toLocaleString("ko-KR")}{POINT_NAME}이에요.
+        이 방의 <strong>{quote.model.name}</strong> 답변은 1회 {quote.cost.total.toLocaleString("ko-KR")}{POINT_NAME}이에요.
         {" "}사용 가능한 잔액 {quote.balance.spendable.toLocaleString("ko-KR")}{POINT_NAME}을 포함해 계산했어요.
       </p>
       <RoomProducts store expanded roomId={visit.roomId} model={quote.model} wallet={quote.balance}
-        offer={quote.offer} cost={quote.cost} notice={notice} updating={updating}
+        offer={quote.offer} cost={quote.cost} output={visit.output} notice={notice} updating={updating}
         onLeave={save} refresh={refresh} register={register} />
     </div>
   );

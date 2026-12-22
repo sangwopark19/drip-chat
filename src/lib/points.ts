@@ -23,7 +23,7 @@ export type PointTxType =
   | "checkin"
   | "charge"
   | "chat"
-  /** 답변 길이 추가 차감 (답변이 끝난 뒤 실제 본문 글자 수로). 제작자 정산에는 들어가고 대화 수로는 세지 않는다 */
+  /** 정액제(2026-12-22) 전에 답변이 끝난 뒤 받던 추가 차감. 새로 만들지 않고 지난 내역·정산에만 쓴다 */
   | "length"
   | "refund"
   | "order_refund"
@@ -304,7 +304,6 @@ function lotFilter(opts: { bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: b
  * paidOnly: AI 이미지처럼 충전한(유료) 드립만 쓸 수 있는 경우(개발용 드립 포함).
  * cashOnly: 충전한 유료분만 쓴다. 후원은 옵션과 관계없이 웹 유료분만 허용한다.
  * onlyKind: 운영자 회수처럼 한 종류의 묶음에서만 뺄 때.
- * upTo: 모자라면 오류 대신 쓸 수 있는 만큼만 차감한다 (답변 뒤 추가 차감처럼 이미 준 것의 값을 받을 때).
  */
 export async function spendPoints(
   userId: string,
@@ -313,8 +312,8 @@ export async function spendPoints(
   description = "",
   opts: {
     bonusOnly?: boolean; paidOnly?: boolean; cashOnly?: boolean; onlyKind?: LotKind;
-    sceneImage?: boolean; characterId?: string | null; upTo?: boolean;
-    /** 선차감 자체는 서버가 만든 원장 ID, 추가 차감은 해당 원거래를 받는다. */
+    sceneImage?: boolean; characterId?: string | null;
+    /** 선차감 자체는 서버가 만든 원장 ID를 받는다. */
     newChatChargeId?: string;
     donationId?: string;
     chatSource?: ChatChargeSource;
@@ -350,11 +349,9 @@ export async function spendPoints(
       );
 
     const available = lots.reduce((s, l) => s + l.remaining, 0);
-    if (available < amount && !opts.upTo) throw new InsufficientPointsError(amount, available);
-    const take = Math.min(amount, available);
-    if (take <= 0) return { balance: await getBalance(userId, tx), paid: 0, bonus: 0, lots: [] };
+    if (available < amount) throw new InsufficientPointsError(amount, available);
 
-    let left = take;
+    let left = amount;
     let paid = 0;
     let bonus = 0;
     const used: { id: string; kind: LotKind; take: number }[] = [];
@@ -373,7 +370,7 @@ export async function spendPoints(
 
     const [row] = await tx
       .update(user)
-      .set({ points: sql`${user.points} - ${take}` })
+      .set({ points: sql`${user.points} - ${amount}` })
       .where(eq(user.id, userId))
       .returning({ points: user.points });
     // 지갑 잠금을 기다리다가 자정을 지날 수 있다. 선차감 시각은 트랜잭션 시작이 아닌 실제 삽입 시각이다.
@@ -384,7 +381,7 @@ export async function spendPoints(
         : opts.chatSource),
       ...(type === "length" && { createdAt: at }),
       userId,
-      amount: -take,
+      amount: -amount,
       bonusAmount: -bonus,
       balanceAfter: row.points,
       type,

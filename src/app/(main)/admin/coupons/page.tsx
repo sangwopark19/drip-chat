@@ -77,7 +77,7 @@ async function CouponList({ searchParams }: { searchParams: PageProps<"/admin/co
                         {c.maxRedemptions !== null && <Progress value={Math.min(100, (c.redeemedCount / c.maxRedemptions) * 100)} className="h-1.5" />}
                         {c.kind === "charge_double" && (
                           <span className="text-[11px] text-muted-foreground tabular-nums">
-                            등록 {num(c.redeemedCount)}, 충전에 씀 {num(gifts.get(c.code)?.used ?? 0)}, 더 준 {POINT_NAME} {num(gifts.get(c.code)?.bonus ?? 0)}
+                            받음 {num(c.redeemedCount)}, 충전에 씀 {num(gifts.get(c.code)?.used ?? 0)}, 더 준 {POINT_NAME} {num(gifts.get(c.code)?.bonus ?? 0)}
                           </span>
                         )}
                       </div>
@@ -105,7 +105,7 @@ async function CouponList({ searchParams }: { searchParams: PageProps<"/admin/co
                       {c.active ? (
                         <ActionButton
                           action={setCouponActive.bind(null, c.code, false)}
-                          confirm={{ title: `${c.code} 쿠폰을 끌까요?`, description: "끄면 더 이상 등록할 수 없어요. 이미 받은 보상은 그대로예요.", confirmLabel: "비활성화" }}
+                          confirm={{ title: `${c.code} 쿠폰을 끌까요?`, description: "끄면 새로 받을 수 없어요. 충전 2배 쿠폰은 받아 둔 회원도 새 결제에서 고를 수 없고, 이미 고른 결제와 받은 보상은 그대로예요.", confirmLabel: "비활성화" }}
                           destructive
                           success="쿠폰을 비활성화했어요"
                         >
@@ -126,7 +126,7 @@ async function CouponList({ searchParams }: { searchParams: PageProps<"/admin/co
       )}
       <Pager page={page} hasNext={hasNext} href={(p) => adminHref("/admin/coupons", { page: p })} />
 
-      <AdminSection title="최근 사용 내역" description="모든 쿠폰의 최근 등록 30건이에요.">
+      <AdminSection title="최근 사용 내역" description="모든 쿠폰을 최근에 받은 30건이에요. 충전 2배 쿠폰은 받은 시각이고, 쓴 결제는 주문에서 확인해요.">
         {recent.length === 0 ? (
           <EmptyState>아직 쿠폰을 쓴 사용자가 없어요.</EmptyState>
         ) : (

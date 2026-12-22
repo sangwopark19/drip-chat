@@ -53,10 +53,12 @@ type ListProps = {
   onChange: (id: string) => void;
   recommendedId: string | null;
   passes: ChatPass[];
+  /** 지금 방·기기 설정 그대로 이 모델에 한 번 보낼 때의 값 (길이·생각·유저노트·세부기억 포함) */
+  priceOf: (model: ChatModelInfo) => number;
 };
 
 /** 모델 목록 (선택 팝오버·"모델 바꿔서 다시 생성"에서 함께 쓴다) */
-export function ModelList({ models, value, onChange, recommendedId, passes }: ListProps) {
+export function ModelList({ models, value, onChange, recommendedId, passes, priceOf }: ListProps) {
   const pass = useUnlimitedPass(passes);
   const tiers = ["free", "standard", "premium"].filter((t) => models.some((m) => m.tier === t));
   const others = models.filter((m) => !["free", "standard", "premium"].includes(m.tier));
@@ -65,6 +67,7 @@ export function ModelList({ models, value, onChange, recommendedId, passes }: Li
 
   return (
     <div className="flex flex-col gap-1">
+      <p className="px-2 pt-1 text-xs text-muted-foreground">지금 설정으로 메시지 1회에 나가는 값이에요.</p>
       {pass && (
         <div className="mb-1 flex items-center gap-2 rounded-lg bg-primary/10 px-2.5 py-2 text-xs text-primary">
           <InfinityIcon className="size-4 shrink-0" />
@@ -97,7 +100,7 @@ export function ModelList({ models, value, onChange, recommendedId, passes }: Li
                     {selected && <span className="text-[10px] font-medium text-muted-foreground">사용 중</span>}
                   </div>
                   {m.description && <p className="line-clamp-2 text-xs text-muted-foreground">{m.description}</p>}
-                  {covered && <p className="mt-0.5 text-[11px] text-primary">무제한 이용권 적용 · 기본 차감 없음</p>}
+                  {covered && <p className="mt-0.5 text-[11px] text-primary">무제한 이용권 적용 · 모델 값 없음</p>}
                   {m.cost === 0 && (
                     <p className="mt-0.5 text-[11px] text-emerald-800 dark:text-emerald-300">
                       하루 {FREE_DAILY_LIMIT}회까지 무료 · 최근 대화 {FREE_MEMORY_LIMIT}개까지 기억
@@ -106,15 +109,15 @@ export function ModelList({ models, value, onChange, recommendedId, passes }: Li
                 </div>
                 <div className="flex shrink-0 flex-col items-end">
                   {m.badge === "sale" && m.listCost && m.listCost > m.cost && (
-                    <span className="text-[11px] text-muted-foreground line-through">{costLabel(m.listCost)}</span>
+                    <span className="text-[11px] text-muted-foreground line-through">{costLabel(m.listCost + priceOf(m) - (covered ? 0 : m.cost))}</span>
                   )}
                   <span
                     className={cn(
                       "text-xs font-semibold",
-                      m.cost === 0 ? "text-emerald-800 dark:text-emerald-300" : covered ? "text-muted-foreground line-through" : "text-primary",
+                      priceOf(m) === 0 ? "text-emerald-800 dark:text-emerald-300" : "text-primary",
                     )}
                   >
-                    {costLabel(m.cost)}
+                    {costLabel(priceOf(m))}
                   </span>
                 </div>
                 {selected && <Check className="mt-0.5 size-4 shrink-0 text-primary" />}

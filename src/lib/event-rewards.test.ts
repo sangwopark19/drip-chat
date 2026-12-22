@@ -152,7 +152,7 @@ describe("이벤트 목록", () => {
     assert.deepEqual(listedEvents(during).map((i) => [i.event.slug, i.phase]), [["christmas-gift", "open"], ["christmas", "open"]]);
   });
 
-  test("선물은 14일 자정부터 1월 3일 마지막 순간까지 열리고 쿠폰 등록 화면으로 연결된다", () => {
+  test("선물은 14일 자정부터 1월 3일 마지막 순간까지 열리고 쿠폰 받기 화면으로 연결된다", () => {
     const start = kst("2026-12-14T00:00:00");
     const last = kst("2027-01-03T23:59:59.999");
     const end = kst("2027-01-04T00:00:00");

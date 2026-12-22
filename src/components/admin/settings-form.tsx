@@ -9,8 +9,12 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { runCreatorSettlement, runExpirePointLots, saveAppSettings } from "@/lib/actions/admin-ops";
-import { BONUS_TOTAL_CAP, CHECKIN_REWARD, FOUNDING_NAME, POINT_NAME, STAR_NAME } from "@/lib/config";
+import {
+  BONUS_TOTAL_CAP, CHARGE_PRODUCTS, CHECKIN_REWARD, FIRST_CHARGE_GIFT_DAYS, FIRST_CHARGE_GIFT_PRODUCTS, FOUNDING_NAME, POINT_NAME, STAR_NAME,
+} from "@/lib/config";
 import { parseAttendanceBonuses, parseRouletteSlots, parseStepUpRates, rouletteSummary } from "@/lib/rewards-config";
+
+const FIRST_GIFT_PRICES = CHARGE_PRODUCTS.filter((p) => FIRST_CHARGE_GIFT_PRODUCTS.includes(p.id)).map((p) => `${p.price.toLocaleString("ko-KR")}원`).join("·");
 
 export type AppSettingsValues = {
   ttsModel: string;
@@ -28,6 +32,8 @@ export type AppSettingsValues = {
   checkinAttendanceBonuses: string;
   chargeStepUpEnabled: boolean;
   chargeStepUpRates: string;
+  firstChargeGiftEnabled: boolean;
+  firstChargeGiftFrom: string;
   foundingEnrollUntil: string;
   foundingCap: number;
   firstPublishGrantFrom: string;
@@ -373,6 +379,19 @@ export function SettingsForm({ initial, imageModels }: { initial: AppSettingsVal
             <p className={stepUp.ok ? "text-xs text-muted-foreground" : "text-xs text-destructive"}>
               {stepUp.ok ? stepUp.value.map((r) => `${r.nth}번째부터 +${r.rate}%`).join(" · ") : stepUp.error}
             </p>
+          </Field>
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+            <span className="flex flex-col">
+              첫 충전 혜택
+              <span className="text-xs text-muted-foreground">
+                직접 충전한 적이 없는 계정이 {FIRST_GIFT_PRICES} 상품을 충전하면 한 번, 충전한 만큼 보너스를 더 줘요({FIRST_CHARGE_GIFT_DAYS}일 동안 사용). 상품
+                보너스와 스텝업은 붙지 않아요. 받아 둔 2배 쿠폰이 있으면 쿠폰만 보여요.
+              </span>
+            </span>
+            <Switch checked={values.firstChargeGiftEnabled} onCheckedChange={(v) => set("firstChargeGiftEnabled", v)} aria-label="첫 충전 혜택 지급" />
+          </label>
+          <Field id="first-charge-from" label="첫 충전 혜택 시작일 (한국 시간, 비우면 켜자마자)">
+            <Input id="first-charge-from" type="date" value={values.firstChargeGiftFrom} onChange={(e) => set("firstChargeGiftFrom", e.target.value)} />
           </Field>
         </div>
       </Group>
