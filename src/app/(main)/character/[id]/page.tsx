@@ -18,6 +18,8 @@ import { GradeBadge, UserBadge } from "@/components/badges/user-badge";
 import { CharacterActions } from "@/components/character/character-actions";
 import { introContent, publicAssetText } from "@/lib/intro-design";
 import { CharacterIntro } from "@/components/character/character-intro";
+import { AdultGate } from "@/components/character/adult-gate";
+import { lockedCover } from "@/lib/locked-cover";
 import { CharacterUnavailable, type UnavailableReason } from "@/components/character/character-unavailable";
 import { Comments } from "@/components/character/comments";
 import { CastSection } from "@/components/character/cast-section";
@@ -127,7 +129,8 @@ async function CharacterProfile({
   if (!character) notFound();
 
   const access = characterAccess(character, viewer, adultVisible);
-  if (access !== "ok") return <CharacterUnavailable reason={access} characterId={character.id} creatorId={character.creatorId} />;
+  const gated = access === "adult_login" || access === "adult_verify" || access === "adult_toggle";
+  if (access !== "ok" && !gated) return <CharacterUnavailable reason={access} characterId={character.id} creatorId={character.creatorId} />;
 
   const isOwner = viewer?.id === character.creatorId;
   const isAdmin = viewer?.role === "admin";
@@ -136,6 +139,14 @@ async function CharacterProfile({
   if (blocks) {
     const reason: UnavailableReason | null = blocks.characterBlocked ? "blocked_character" : blocks.creatorBlocked ? "blocked_creator" : null;
     if (reason) return <CharacterUnavailable reason={reason} characterId={character.id} creatorId={character.creatorId} />;
+  }
+
+  if (gated) {
+    return (
+      <AdultGate destination={`/character/${character.id}`} guest={access === "adult_login"}
+        verified={access === "adult_toggle"} expired={!!viewer?.adultVerifiedAt}
+        bonus={signupBonusEnabled} colors={await lockedCover(character)} />
+    );
   }
 
   const ad = advertisedScene(character.id, query);

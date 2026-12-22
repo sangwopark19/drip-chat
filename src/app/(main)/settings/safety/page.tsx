@@ -6,6 +6,7 @@ import { connection } from "next/server";
 import { safeNext } from "@/components/auth/safe-next";
 import { AdultToggle, AdultVerification } from "@/components/settings/safety-settings";
 import { SETTINGS_FRAME, SettingsCard, SettingsPage, SettingsSkeleton } from "@/components/settings/settings-shell";
+import { adultDestination } from "@/lib/adult-entry";
 import { HIDDEN_ADULT_PAGE_TITLE } from "@/lib/adult-content";
 import { canStartAdultVerification, VERIFY_RESULTS, type VerifyResult } from "@/lib/identity/policy";
 import { activeIdentityProvider } from "@/lib/identity/providers";
@@ -45,6 +46,7 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
   // 성인 화면에서 넘어왔으면 인증을 마친 뒤 그 화면으로 돌아갈 수 있게 한다.
   const next = safeNext(first(sp.next));
   const backTo = next === "/" || next.startsWith("/settings/safety") ? null : next;
+  const destination = adultDestination(backTo);
   const provider = activeIdentityProvider();
 
   return (
@@ -52,7 +54,9 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
       title="세이프티 필터"
       description="세이프티 필터가 켜져 있으면 성인 캐릭터와 민감한 콘텐츠가 목록과 검색에 보이지 않아요."
     >
-      <AdultToggle initial={me.showAdult} adultVerified={me.adultVerified} />
+      {(!destination || me.adultVerified) && (
+        <AdultToggle initial={me.showAdult} adultVerified={me.adultVerified} destination={destination} />
+      )}
       <SettingsCard title="성인 인증" description="성인 캐릭터와 대화하려면 휴대폰 본인확인으로 만 19세 이상임을 확인해야 해요. 1년마다 다시 확인해요.">
         <AdultVerification
           verified={me.adultVerified}
@@ -62,7 +66,7 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
           available={Boolean(provider)}
           providerLabel={provider?.label ?? null}
           result={result}
-          backTo={backTo}
+          backTo={destination ? null : backTo}
           returnTo={backTo ? `/settings/safety?next=${encodeURIComponent(backTo)}` : "/settings/safety"}
         />
       </SettingsCard>
