@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import { ChatRoomList, type ChatRoomItem } from "@/components/chats/chat-room-list";
 import { ChatsEmpty } from "@/components/chats/chats-empty";
 import { Skeleton } from "@/components/ui/skeleton";
+import { InstallTip } from "@/components/web-app/install";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { roomLine } from "@/lib/chat-list";
 import { homeSerif } from "@/lib/fonts";
@@ -16,6 +17,9 @@ import { activeStatusWindow } from "@/lib/status-window";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "채팅 목록" };
+
+/** 홈 화면 추가 안내는 메시지가 모두 합쳐 이만큼 쌓인 회원(다섯 번쯤 주고받음)에게만 보인다 */
+const INSTALL_TIP_MESSAGES = 10;
 
 /*
  * 채팅 목록. 위 '이어서 대화하기'는 지금 열 수 있는 최근 방을,
@@ -86,7 +90,8 @@ async function Rooms() {
       noteLabel: hidden ? null : r.noteTitle ?? (r.hasRoomMemo ? "방 전용 메모" : null),
     };
   });
-  return <ChatRoomList rooms={rooms} />;
+  const talked = rows.reduce((sum, r) => sum + r.messageCount, 0) >= INSTALL_TIP_MESSAGES;
+  return <ChatRoomList rooms={rooms} tip={talked && <InstallTip />} />;
 }
 
 function ChatsSkeleton() {

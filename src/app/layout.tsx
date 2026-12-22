@@ -4,6 +4,7 @@ import { ThemeProvider } from "next-themes";
 import { SaveSignupRef } from "@/components/marketing/save-signup-ref";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ThemeColor } from "@/components/web-app/theme-color";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -13,6 +14,8 @@ export const metadata: Metadata = {
   description: "다정공부터 집착남까지, BL·HL·GL 캐릭터와 나만의 이야기를 이어 가는 여성향 AI 캐릭터 채팅이에요.",
   // og 제목·설명은 넣지 않는다. 비워 두면 Next가 각 페이지의 title·description으로 채운다(캐릭터 페이지는 캐릭터 이름).
   openGraph: { type: "website", siteName: "아른", locale: "ko_KR" },
+  // iPhone 홈 화면에 추가할 때의 이름. 나머지 웹앱 설정은 app/manifest.ts
+  appleWebApp: { title: "아른" },
 };
 
 export const viewport: Viewport = {
@@ -33,6 +36,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full bg-background text-foreground antialiased">
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem storageKey="areun-theme">
+          <ThemeColor />
           <TooltipProvider delayDuration={300}>{children}</TooltipProvider>
           <Toaster position="bottom-center" />
         </ThemeProvider>

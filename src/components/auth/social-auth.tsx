@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, ExternalLink, Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
+import { useWebApp } from "@/components/web-app/use-web-app";
 import { guestResumeId } from "@/lib/guest/scenes";
 import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
@@ -37,8 +38,10 @@ type Props = {
 };
 
 /** 같은 브라우저 안에서 시작부터 콜백까지 처리한다. 설정의 계정 연결은 가입 통계에서 제외한다. */
-export function SocialAuth({ mode, next, providers, authOrigin, connected = [], browser, scene, selection, showBrowserGuide, workId, callbackError, children }: Props) {
+export function SocialAuth({ mode, next, providers, authOrigin, connected = [], browser: entry, scene, selection, showBrowserGuide, workId, callbackError, children }: Props) {
   const linking = mode === "link";
+  // 홈 화면에서 연 아른은 UA만 보면 앱 안 브라우저 같지만(iPhone), 외부 브라우저로 보내면 로그인이 그쪽에만 남는다.
+  const browser = useWebApp() ? undefined : entry;
   const embedded = browser?.embedded;
   const resume = !linking && !embedded && !callbackError ? browser?.provider : undefined;
   const [pending, setPending] = useState<SocialProvider | null>(null);

@@ -197,6 +197,16 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 - 입력칸 아래에 모델과 예상 또는 최대 차감을 표시한다. 단축어, 행동 묘사, 대신 쓰기와 단건 이미지는 입력칸의 더하기 버튼에서 연다. 작성 중인 문장이 없으면 이어가기를 확인하고 요청한다. 한글 조합 중인 Enter와 키 반복은 전송하지 않는다. 거절된 요청은 입력칸에 복원한다. 다른 초안을 쓰는 중이라면 앞에 추가할 수 있다. 생성·중지·재연결 중에는 새 생성을 요청하지 않는다. 연결이 끊기면 같은 생성 번호로 읽기만 재시도한다. 서버에 이어 받을 답변이 없으면 전송을 자동으로 반복하지 않고 직접 다시 시도하도록 안내한다.
 - 생성 중에는 본문을 위로 돌려 읽은 위치를 유지한다. 최신 답변으로 이동하면 따라가기를 재개한다. 앱 안에서 페이지를 옮길 때 Next.js Activity가 언마운트되더라도 같은 방으로 돌아올 수 있도록 미전송 초안과 읽던 위치를 최대 32개 방까지 현재 문서 메모리에만 둔다. 일반 이동 중 새로고침하거나 탭을 닫으면 미전송 초안과 위치는 사라진다. [회원 대화방에서 카드 결제창으로 이동](./ROOM_CHECKOUT.md)할 때만 현재 탭에 암호화 사본을 두고 계정·방·주문을 확인해 45분 안에 한 번 복원한다. 방별 모델은 서버에, 글자 크기 등 기기별 설정은 기존 기기 설정에 남는다.
 
+## 홈 화면에 추가 (웹앱)
+
+스토어 앱과 별개로, 브라우저에서 아른을 홈 화면에 추가하면 주소창 없이 앱처럼 열린다(2026-12-22). 서비스 워커·오프라인·푸시는 없다.
+
+- `app/manifest.ts`가 이름·아이콘(`public/icons/`)·`standalone`을 정한다. 상태 표시줄 색은 `components/web-app/theme-color.tsx`가 아른에서 고른 테마에 맞춘다.
+- 설치 방법은 `lib/web-app.ts`의 `installWay()`가 정한다. Android는 브라우저가 `beforeinstallprompt`를 줄 때만 버튼으로 설치 창을 열고, 브라우저가 스스로 띄우는 안내는 막는다. iPhone·iPad는 설치 창을 열 수 없어 '공유 → 홈 화면에 추가' 순서를 보여 준다. 앱 안 브라우저(틱톡·카카오톡 등)·PC·이미 홈 화면에서 연 화면에는 아무것도 보이지 않는다.
+- 자리는 두 곳이다. 마이페이지 '안내 및 설정'의 줄은 늘 있고, 채팅 목록의 카드는 방들의 메시지 합계가 10(`INSTALL_TIP_MESSAGES`) 이상인 회원에게 기기마다 한 번만 보인다(`drip.installTip`).
+- iPhone 홈 화면에서 연 아른은 UA에 `Safari/`가 없어 `isInAppBrowser()`만으로는 앱 안 브라우저로 보인다. 로그인 버튼은 `useWebApp()`으로 먼저 걸러 외부 브라우저로 보내지 않는다. iPhone은 Safari와 저장소가 나뉘어 홈 화면에서 처음 열면 다시 로그인해야 할 수 있다.
+- 방문 분석 이벤트: `webapp_tip_view`(카드 봄), `webapp_install_tap`(버튼 누름, `from`은 me·chats), `webapp_installed`(설치 완료, Android만), `webapp_open`(홈 화면에서 엶). iPhone 설치는 `webapp_open`으로만 확인한다.
+
 ## 채팅 엔진
 
 - 모델 구성(2026-11-02 정책안 v2.8): 무료 채팅 없이 메이저 모델 7개만 켠다 — Gemini 3.8 Flash 60(기본) · GPT-6 Luna 10 · GPT-6.1 Terra 35 · GPT-6 Sol 70 · Gemini 4 Argon 120(정가 240 할인 표시, 12-01부터 240) · Claude Sonnet 5.5 120 · Claude Opus 5.5 240. 나머지(DeepSeek V4 Flash 무료 기본·Haiku·Qwen·Kimi·DeepSeek V4 Pro·GLM·Gemini 3.1 Pro·성인 전용 Abliterated)는 끄고, DeepSeek V4 Flash는 보조 작업·채팅 테스트용 내부 모델로만 쓴다. 운영 값은 `scripts/ops/2026-11-02-major-models.sql`·`2026-12-01-argon-price.sql`.

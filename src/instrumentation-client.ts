@@ -1,5 +1,6 @@
 import { startAdPixels } from "@/lib/ads/pixels";
 import { startTracker } from "@/lib/analytics/tracker";
+import { startWebApp } from "@/lib/web-app";
 
 // 방문 분석 수집기. 실패해도 앱 동작에는 영향을 주지 않는다.
 try {
@@ -13,4 +14,11 @@ try {
   startAdPixels();
 } catch (err) {
   console.warn("[ads] 광고 전환 추적을 켜지 못했어요", err);
+}
+
+// 홈 화면에 추가할 수 있다는 브라우저 신호는 화면이 그려지기 전에 올 수 있어 여기서 받아 둔다.
+try {
+  startWebApp();
+} catch (err) {
+  console.warn("[web-app] 설치 안내를 준비하지 못했어요", err);
 }
