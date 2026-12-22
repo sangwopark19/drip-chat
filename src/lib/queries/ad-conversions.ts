@@ -1,20 +1,13 @@
 import "server-only";
 import { connection } from "next/server";
 import { sql } from "drizzle-orm";
-import { analyticsScope } from "@/lib/analytics/audience";
 import { db } from "@/db";
-import { BROWSER_SWITCH, TIKTOK_ONLY, TIKTOK_ONLY_SWITCH } from "@/lib/ad-home";
-import { CREATIVES, creativeKeys, type Creative } from "@/lib/ads/creatives";
+import type { Creative } from "@/lib/ads/creatives";
 import { SOCIAL_STEP_NAMES, type SOCIAL_STEPS } from "@/lib/analytics/social-steps";
-import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
+import { adAttribution } from "./ad-attribution";
 
-/** analytics_sessions의 별칭은 s. 다른 캠페인이 같은 소재 코드를 붙여도 섞지 않는다. */
-export function registeredCreative() {
-  return sql.join(creativeKeys.map(key => {
-    const c = CREATIVES[key];
-    return sql`(s.utm_source = ${c.source} and s.utm_campaign = ${c.campaign} and s.utm_content = ${key})`;
-  }), sql` or `);
-}
+// 독자 전환 보고서도 같은 등록 조건을 사용한다.
+export { registeredCreative } from "./ad-attribution";
 
 export type AdRow = {
   source: string;
@@ -60,28 +53,8 @@ export type AdRow = {
 export async function adConversions(since: Date) {
   await connection();
   const stepNames = sql.join(SOCIAL_STEP_NAMES.map((name) => sql`${name}`), sql`,`);
-  const realProviders = sql.join(REAL_ORDER_PROVIDERS.map((p) => sql`${p}`), sql`,`);
-  const hasCreative = registeredCreative();
   const result: unknown = await db.execute(sql`
-    with ${analyticsScope()}, visits as (
-      select s.id, s.visitor_id, s.user_id, s.started_at, s.landing_path,
-        s.utm_source as source, s.utm_campaign as campaign, u.created_at as joined_at,
-        case when ${hasCreative} then s.utm_content else '' end as creative,
-        (s.utm_source = 'tiktok' and s.utm_campaign = 'xmas26_carousel'
-          and s.utm_content in (${TIKTOK_ONLY}, ${TIKTOK_ONLY_SWITCH})) as tiktok_only,
-        case
-          when s.landing_path in ('/login', '/signup') and (s.utm_content in (${BROWSER_SWITCH}, ${TIKTOK_ONLY_SWITCH})
-            or ((${hasCreative}) and s.utm_term = ${BROWSER_SWITCH})) then '브라우저 전환 링크'
-          when s.utm_source <> 'tiktok' then ''
-          when s.referrer_host = 'pangleglobal.com' or s.referrer_host like '%.pangleglobal.com' then '제휴 앱'
-          when s.referrer_host = 'tiktok.com' or s.referrer_host like '%.tiktok.com' then '틱톡'
-          else '출처 미확인'
-        end as placement
-      from report_sessions s left join "user" u on u.id = s.user_id
-      where s.started_at >= ${since.toISOString()}::timestamptz and s.started_at <= now()
-        and s.utm_medium = 'paid_social' and s.utm_source <> '' and s.utm_campaign <> ''
-        and s.consent and s.visitor_id is not null and (s.user_id is null or u.role = 'user')
-    ), actions as (
+    with ${adAttribution(since)}, actions as (
       select v.id,
         bool_or(e.type = 'event' and e.name = 'ad_home_recovery') as recovered,
         bool_or(e.type = 'pageview' and e.path <> v.landing_path and e.path <> '/') or
@@ -118,32 +91,25 @@ export async function adConversions(since: Date) {
         group by v.source, v.campaign, v.creative, v.placement, v.landing_path, v.tiktok_only, e.name
       ) stage_counts
       group by source, campaign, creative, placement, landing_path, tiktok_only
-    ), acquired as (
-      select distinct on (user_id) user_id, id, joined_at
-      from visits where joined_at >= started_at and joined_at < started_at + interval '24 hours'
-      order by user_id, started_at desc, id desc
     ), members as (
-      select a.id, a.joined_at <= now() - interval '24 hours' as mature, exists (
+      select a.id, a.uid, a.joined_at <= now() - interval '24 hours' as mature, exists (
         select 1 from chat_rooms r join messages m on m.room_id = r.id
-        where r.user_id = a.user_id and m.role = 'user' and m.created_at >= r.created_at
+        where r.user_id = a.uid and m.role = 'user' and m.created_at >= r.created_at
           and m.created_at >= a.joined_at and m.created_at < a.joined_at + interval '24 hours'
       ) as chatted from acquired a
-    ), attributed_orders as (
-      select distinct on (o.id) v.id, o.id as order_id, o.amount - o.refunded_amount as amount
-      from visits v join orders o on o.user_id = v.user_id
-      where o.kind = 'charge' and o.status = 'paid' and not o.auto
-        and o.paid_at >= v.started_at and o.paid_at < v.started_at + interval '24 hours'
-        and o.provider in (${realProviders}) and o.refunded_amount < o.amount
-      order by o.id, v.started_at desc, v.id desc
     ), charges as (
-      select a.id, sum(a.amount) as amount, bool_or(exists (
+      select a.visit_id as id, a.user_id as uid, sum(a.net) as amount, bool_or(exists (
         select 1 from coupon_redemptions c where c.order_id = a.order_id and c.used_at is not null
       )) as used_coupon
-      from attributed_orders a group by a.id
+      from attributed a group by a.visit_id, a.user_id
+    ), conversions as (
+      -- 한 방문에 여러 계정의 확인된 이관이 있어도 가입과 결제액을 서로 곱하지 않는다.
+      select id, uid, m.mature, m.chatted, m.uid is not null as joined, c.amount, c.used_coupon
+      from members m full join charges c using (id, uid)
     )
     select v.source, v.campaign, v.creative, v.placement, v.landing_path as landing, v.tiktok_only as "tiktokOnly",
       coalesce(st.counts, '{}'::jsonb) as steps,
-      count(*)::int as sessions, count(distinct v.visitor_id)::int as browsers,
+      count(distinct v.id)::int as sessions, count(distinct v.visitor_id)::int as browsers,
       count(distinct v.visitor_id) filter(where a.recovered)::int as recovered,
       count(distinct v.visitor_id) filter(where a.continued)::int as continued,
       count(distinct v.visitor_id) filter(where a.detail)::int as detail,
@@ -161,13 +127,13 @@ export async function adConversions(since: Date) {
       count(distinct v.visitor_id) filter(where a.browser_guide)::int as "browserGuide",
       count(distinct v.visitor_id) filter(where a.chrome_open)::int as "chromeOpen",
       count(distinct v.visitor_id) filter(where a.copied)::int as copied,
-      count(m.id) filter(where m.mature)::int as "matureSignups",
-      count(m.id) filter(where m.mature and m.chatted)::int as "matureChats",
-      count(m.id)::int as signups, count(m.id) filter(where m.chatted)::int as chatted,
-      count(distinct v.user_id) filter(where c.amount > 0)::int as payers,
-      count(distinct v.user_id) filter(where c.used_coupon)::int as "couponPayers",
+      count(*) filter(where c.mature)::int as "matureSignups",
+      count(*) filter(where c.mature and c.chatted)::int as "matureChats",
+      count(*) filter(where c.joined)::int as signups, count(*) filter(where c.chatted)::int as chatted,
+      count(distinct c.uid) filter(where c.amount > 0)::int as payers,
+      count(distinct c.uid) filter(where c.used_coupon)::int as "couponPayers",
       coalesce(sum(c.amount), 0)::float8 as amount
-    from visits v left join actions a on v.id = a.id left join members m on v.id = m.id left join charges c on v.id = c.id
+    from visits v left join actions a on v.id = a.id left join conversions c on v.id = c.id
     left join steps st using (source, campaign, creative, placement, landing_path, tiktok_only)
     group by v.source, v.campaign, v.creative, v.placement, v.landing_path, v.tiktok_only, st.counts
     order by browsers desc, v.source, v.campaign, v.creative, v.placement, v.landing_path, v.tiktok_only
