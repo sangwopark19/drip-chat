@@ -2,13 +2,14 @@ import "server-only";
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { storeOrders } from "@/db/mobile-commerce";
 import { orders, pointLots, pointTransactions, user, userPasses } from "@/db/schema";
-import { confirmStoreLot, grantPoints, type Executor } from "@/lib/points";
+import { confirmStoreLot, expireUserLots, grantPoints, type Executor } from "@/lib/points";
+import { paidClaimUntil } from "@/lib/paid-expiry";
 import { settleRefundPass } from "@/lib/refund-entitlements";
 import { perpetualAdjustment, recordLots, refundTarget, revokedState, type LotMovement } from "./ledger";
 
 type Snapshot = typeof storeOrders.$inferSelect;
 
-export async function grantCrowns(tx: Executor, uid: string, order: Snapshot) {
+export async function grantCrowns(tx: Executor, uid: string, order: Snapshot, purchasedAt: Date) {
   for (const kind of ["paid", "bonus"] as const) {
     if (order[kind] <= 0) continue;
     await grantPoints(
@@ -20,6 +21,7 @@ export async function grantCrowns(tx: Executor, uid: string, order: Snapshot) {
         kind,
         orderId: order.orderId,
         storeOrigin: order.store === "play" ? "store:play" : "store:apple",
+        playPaidAt: order.renewablePaid && kind === "paid" ? purchasedAt : undefined,
       },
       tx,
     );
@@ -27,7 +29,8 @@ export async function grantCrowns(tx: Executor, uid: string, order: Snapshot) {
 }
 
 /** 스토어가 확정한 누적액으로 원주문 묶음만 조정한다. 지갑과 주문 잠금 뒤에 부른다. */
-export async function adjustCrowns(tx: Executor, uid: string, order: Snapshot, refunded: number) {
+export async function adjustCrowns(tx: Executor, uid: string, order: Snapshot, refunded: number, now: Date) {
+  if (order.renewablePaid) await expireUserLots(tx, uid, now);
   const lots = await tx
     .select({ lot: pointLots, purchase: orders })
     .from(pointLots)
@@ -45,11 +48,19 @@ export async function adjustCrowns(tx: Executor, uid: string, order: Snapshot, r
     if (lot.userId !== uid || !confirmStoreLot(lot, purchase, order)) throw Error("store_lots");
     const { revoked, gap } = await revokedState(tx, lot.id);
     const target = lot.kind === "paid" ? refundTarget(lot.amount, refunded, order.won) : refunded ? lot.amount : 0;
-    const delta = perpetualAdjustment(lot.remaining, revoked, gap, target);
-    if (!delta.revoked) continue;
+    // 만료분은 미사용분이다. 취소 반전도 해당 묶음의 만료 상태로 되돌린다.
+    const expired = lot.expiresAt !== null && lot.expiresAt <= now;
+    if (expired ? lot.remaining : lot.expiredRemaining) throw Error("store_lots");
+    const move = perpetualAdjustment(lot.remaining + lot.expiredRemaining, revoked, gap, target);
+    if (!move.revoked) continue;
+    const delta = { ...move, available: expired ? 0 : move.available, expired: expired ? move.available : 0 };
     const remaining = lot.remaining + delta.available;
-    if (remaining < 0 || remaining > lot.amount) throw Error("store_lots");
-    if (delta.available) await tx.update(pointLots).set({ remaining }).where(eq(pointLots.id, lot.id));
+    const expiredRemaining = lot.expiredRemaining + delta.expired;
+    if (remaining < 0 || expiredRemaining < 0 || remaining + expiredRemaining > lot.amount) throw Error("store_lots");
+    if (move.available) await tx.update(pointLots).set({
+      remaining, expiredRemaining,
+      ...(expired && !lot.lapsedAt && paidClaimUntil(lot.createdAt) <= now && { lapsedAt: now }),
+    }).where(eq(pointLots.id, lot.id));
     amount += delta.available;
     if (lot.kind === "bonus") bonusAmount += delta.available;
     else unitsDelta = delta.revoked;

@@ -2,11 +2,10 @@
 
 import { refresh } from "next/cache";
 import { db } from "@/db";
-import { adminActions } from "@/db/schema";
 import { fail, ok, type ActionResult } from "@/lib/actions/result";
 import { PAID_POINT_CLAIM_YEARS, POINT_NAME } from "@/lib/config";
 import { notify } from "@/lib/notifications";
-import { extendPaidLots } from "@/lib/paid-crowns";
+import { extendOwnPaidLots } from "@/lib/paid-crowns";
 import { expiryDayLabel, PAID_EXPIRY_NOTICE_DAYS } from "@/lib/paid-expiry";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser } from "@/lib/session";
@@ -23,19 +22,7 @@ export async function extendMyPaidCrowns(): Promise<ActionResult<{ amount: numbe
   if (!(await rateLimit(`paid-extend:${current.id}`, 10, 600))) return fail("요청이 너무 많아요. 잠시 후 다시 시도해 주세요");
   let done;
   try {
-    done = await db.transaction(async (tx) => {
-      const extended = await extendPaidLots(current.id, { noticeWindowOnly: true }, tx);
-      if (extended.length) {
-        await tx.insert(adminActions).values({
-          adminId: current.id,
-          targetType: "user",
-          targetId: current.id,
-          action: "paid_expiry_extend_self",
-          note: extended.map((e) => `${e.id.slice(0, 8)} ${e.amount.toLocaleString("ko-KR")}개 ${expiryDayLabel(e.from)} → ${expiryDayLabel(e.to)}`).join(" · ").slice(0, 500),
-        });
-      }
-      return extended;
-    });
+    done = await extendOwnPaidLots(current.id, db);
   } catch (err) {
     console.error("[store:paid-extend]", err);
     return fail("유효기간을 연장하지 못했어요. 잠시 후 다시 시도해 주세요");

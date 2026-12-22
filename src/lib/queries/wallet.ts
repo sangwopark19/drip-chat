@@ -18,7 +18,7 @@ import {
 import { getActiveBillingCard } from "@/lib/billing-cards";
 import { clubCheckinBonus, welcomeBackMultiplier } from "@/lib/club";
 import { findPassProduct, hasActivePass, PASS_KIND_INFO, type PassKind } from "@/lib/passes";
-import { listPaidLots, summarizePaidLots } from "@/lib/paid-crowns";
+import { listPaidLots, paidBreakdown, summarizePaidLots } from "@/lib/paid-crowns";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
 import { checkinRewardFor, nextAttendanceBonus } from "@/lib/rewards-config";
 import { rewardSettings } from "@/lib/settings";
@@ -45,8 +45,7 @@ export async function getWalletSummary(userId: string) {
 /** 충전 크라운의 유효기간(충전 건마다)과 요약. 환불 신청 기간이 끝난 만료분은 빼고 돌려준다 */
 export async function getPaidValidity(userId: string) {
   await connection();
-  const lots = await listPaidLots(userId);
-  return { lots, summary: summarizePaidLots(lots) };
+  return paidBreakdown(userId);
 }
 
 // ── 출석 ──────────────────────────────────────────────────────────────

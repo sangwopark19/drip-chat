@@ -41,7 +41,8 @@ import { donateOnce } from "./donations";
 import { claimGeneration } from "@/lib/chat/generation";
 import { finishGeneration, reserveChatCharge } from "@/lib/chat/charge-recovery";
 import { paidAmountSince } from "@/lib/club";
-import { backfillPaidExpiry, extendPaidLots, listPaidLots } from "@/lib/paid-crowns";
+import { paidExpiresAt, paidClaimUntil, extendedExpiry } from "@/lib/paid-expiry";
+import { backfillPaidExpiry, extendPaidLots, listPaidLots, paidBreakdown } from "@/lib/paid-crowns";
 import { countsAsRealPayment, fulfillOrder } from "@/lib/payments";
 import { donationBalance, getBalance, getWallet, grantPoints, InsufficientPointsError, refundPoints, spendPoints } from "@/lib/points";
 import { perpetualAdjustment, refundTarget, revokedState } from "./ledger";
@@ -394,7 +395,7 @@ async function member(userId: string, platform: Principal["platform"] = "ios") {
 async function call(p: Principal, path: string, body?: unknown, key: string = randomUUID(), status = 200) {
   const req = new Request("http://127.0.0.1:3817/api/mobile/v1" + path, {
     method: body ? "POST" : "GET",
-    headers: { "idempotency-key": key, "content-type": "application/json" },
+    headers: { "x-app-build": "6", "idempotency-key": key, "content-type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
   });
   const response = await handleStore(req, path, config, context.secret, p);
@@ -464,6 +465,8 @@ test("V19 출처가 빈 과거 스토어 묶음의 무기한·사용 취소·환
   for (const store of ["apple", "play"] as const) {
     const uid = await account();
     const { orderId } = await createStoreOrder(context, quote(uid, store, "crown.5000.v1", 6500));
+    // 0058 적용 전에 발급한 주문은 승인 콜백이 나중에 와도 원래의 무기한 약정을 유지한다.
+    await db.update(storeOrders).set({ renewablePaid: false }).where(eq(storeOrders.orderId, orderId));
     const request = receipt(uid, orderId);
     await reconcileStorePurchase(context, request);
     await db.update(pointLots).set({ source: "" }).where(eq(pointLots.orderId, orderId));
@@ -652,7 +655,7 @@ for (const [platform, sku, action] of [
     const { orderId } = await call(a, "/orders", {
       sku,
       version: 1,
-      quote: { currency: "KRW", won: memory ? 6370 : 1300 },
+      quote: { currency: "KRW", won: memory ? 6370 : 1300, ...(platform === "android" && !memory && { paidValidity: "renewable-year" }) },
     });
 
     // 서버 처리가 끝난 직후 앱에만 응답을 돌려주지 않는다. DB 연결 자체를 끊는 시험과 구분한다.
@@ -701,3 +704,99 @@ for (const [platform, sku, action] of [
     assert.deepEqual([await getBalance(uid), await getBalance(second)], [memory ? 0 : 1000, 0]);
   });
 }
+
+test("웹과 Play 1년 충전은 연장하되 후원에는 웹만, Apple과 충전 보너스는 무기한", async () => {
+  const uid = await account();
+  await grantPoints(uid, 700, "charge");
+  for (const store of ["play", "apple"] as const) {
+    const { orderId } = await createStoreOrder(context, quote(uid, store, "crown.5000.v1", 6500));
+    await reconcileStorePurchase(context, receipt(uid, orderId));
+    const [snap] = await db.select().from(storeOrders).where(eq(storeOrders.orderId, orderId));
+    assert.equal(snap.renewablePaid, store === "play");
+    const rows = await db.select().from(pointLots).where(eq(pointLots.orderId, orderId));
+    assert.equal(rows.length, 2);
+    for (const lot of rows) assert.deepEqual(lot.expiresAt,
+      lot.kind === "paid" && store === "play" ? paidExpiresAt(snap.createdAt) : null);
+  }
+  const { lots, sources } = await paidBreakdown(uid);
+  assert.deepEqual(sources, { web: 700, play: 5000, playLegacy: 0, apple: 5000 });
+  assert.equal(lots.length, 2);
+  assert.equal(await donationBalance(uid), 700);
+  assert.equal((await getWallet(uid)).paid, 10700);
+  const ios = await member(uid);
+  const android = await member(uid, "android");
+  for (const p of [ios, android]) {
+    assert.deepEqual((await call(p, "/wallet/validity")).sources, sources);
+    assert.deepEqual(await call(p, "/wallet/extend", {}), { extended: 0 });
+    await call({ ...p, channel: "view" }, "/wallet/extend", {}, randomUUID(), 403);
+    await call(p, "/wallet/extend", { userId: uid }, randomUUID(), 400);
+  }
+  const lot = lots.find(l => l.origin === "play")!;
+  const end = paidExpiresAt(lot.chargedAt);
+  const before = new Date(+end - 30 * 86400000 - 1);
+  assert.deepEqual(await extendPaidLots(uid, { noticeWindowOnly: true, now: before, lotId: lot.id }), []);
+  let current = end;
+  for (let i = 0; i < 4; i++) {
+    const at = new Date(+current - 30 * 86400000);
+    const opt = { noticeWindowOnly: true, now: at, lotId: lot.id };
+    const results = (await Promise.all([extendPaidLots(uid, opt), extendPaidLots(uid, opt)])).flat();
+    assert.equal(results.length, 1);
+    assert.equal(results[0].amount, 5000);
+    current = extendedExpiry(lot.chargedAt, current, at)!;
+    assert.deepEqual(results[0].to, current);
+  }
+  assert.deepEqual(current, paidClaimUntil(lot.chargedAt));
+  assert.deepEqual(await extendPaidLots(uid, {lotId:lot.id, now:new Date(+current-1000)}), []);
+  // 5년을 모의하는 동안 별도로 연장하지 않은 웹 700개는 만료됐다.
+  assert.equal(await donationBalance(uid), 0);
+  assert.equal((await getWallet(uid)).paid, 10000);
+});
+
+test("Play 만료 후 취소·재전송·반전은 만료분을 처리하고 가용 잔액에 다시 넣지 않는다", async () => {
+  const uid = await account();
+  const { orderId } = await createStoreOrder(context, quote(uid, "play"));
+  const request = receipt(uid, orderId);
+  await reconcileStorePurchase(context, request);
+  const [original] = await listPaidLots(uid);
+  const now = new Date(+original.expiresAt + 500);
+  const expired = () => db.select().from(pointLots).where(eq(pointLots.orderId, orderId));
+  await db.update(pointLots).set({ source: "" }).where(eq(pointLots.orderId, orderId));
+  await extendPaidLots(uid, { now, noticeWindowOnly:true });
+  assert.equal((await expired())[0].expiredRemaining, 1000);
+  assert.equal(await getBalance(uid), 0);
+  const refund = { ...simulate({ revision: 2, eventId: randomUUID(), status: "refunded", refunded: 650 }), now: () => now };
+  await reconcileStorePurchase(refund, request);
+  await reconcileStorePurchase(refund, request);
+  assert.equal((await expired())[0].expiredRemaining, 500);
+  assert.equal((await storeReport(config, "all", 1, orderId)).items[0].mismatch, false);
+  const undo = { ...simulate({ revision: 3, eventId: randomUUID(), status: "reversed", refunded: 0 }), now: () => now };
+  await reconcileStorePurchase(undo, request);
+  await reconcileStorePurchase(undo, request);
+  const [lot] = await expired();
+  assert.deepEqual([lot.remaining,lot.expiredRemaining], [0, 1000]);
+  assert.equal(await getBalance(uid), 0);
+  assert.equal((await storeReport(config, "all", 1, orderId)).items[0].mismatch, false);
+});
+
+test("기한을 표시하지 못하는 구버전 Android의 신규 충전은 차단하고 이용권과 복구는 유지", async () => {
+  const uid = await account();
+  const p = await member(uid, "android");
+  const data = { sku:"crown.1000.v1", version:1, quote:{ currency:"KRW", won:1300 } };
+  const legacy = async (path: string, body?: unknown) => {
+    const res = await handleStore(new Request("http://127.0.0.1:3817/api/mobile/v1"+path, {
+      method:body ? "POST":"GET", headers:{"x-app-build":"5","idempotency-key":randomUUID()},
+      body:body ? JSON.stringify(body):undefined,
+    }),path,config,context.secret,p);
+    assert.ok(res);
+    return res;
+  };
+  assert.deepEqual((await (await legacy("/products")).json()).data.items.map((i:{sku:string})=>i.sku), ["memory.30d.v1"]);
+  assert.equal((await legacy("/orders",data)).status,426);
+  assert.equal((await legacy("/purchases/sync",{})).status,200);
+  await call(p,"/orders",data,randomUUID(),409);
+  const quote = {...data.quote,paidValidity:"renewable-year"};
+  const order = await call(p,"/orders",{...data,quote});
+  assert.equal(order.paidValidity,"renewable-year");
+  assert.equal((await call(p,"/products")).items.length,6);
+  await call(await member(uid,"ios"),"/orders",{...data,quote},randomUUID(),409);
+});

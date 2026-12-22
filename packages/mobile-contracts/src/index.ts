@@ -76,6 +76,13 @@ export const profile = z.object({
 // 앱은 독자 잔액과 주문·탈퇴에 필요한 항목만 교환한다. 웹 지갑을 통째로 전달하지 않는다.
 const count = z.int().nonnegative();
 const store = z.enum(["apple", "play"]);
+export const crownValidity = z.strictObject({
+  sources: z.strictObject({ web: count, apple: count, play: count, playLegacy: count }),
+  extendable: count,
+  lots: z.array(z.strictObject({
+    origin: z.enum(["web", "play"]), remaining: count, until: z.iso.date(), next: z.iso.date().nullable(),
+  })),
+});
 export const readerWallet = z.strictObject({
   mock: z.boolean(),
   paid: count,

@@ -88,7 +88,7 @@ async function Report({ searchParams }: Props) {
           <p>{finish[r.finish ?? "none"]}</p>
           {r.usage && (
             <div className="rounded-xl bg-muted/50 p-3 leading-6 tabular-nums">
-              잔여 {num(r.usage.available)} · 예약 {num(r.usage.held)} · 사용 {num(r.usage.used)} · 회수 대상{" "}
+              잔여 {num(r.usage.available)} · 만료 {num(r.usage.expired)} · 예약 {num(r.usage.held)} · 사용 {num(r.usage.used)} · 회수 대상{" "}
               {num(r.usage.revoked)} · 미회수 {num(r.usage.gap)}
               <br />
               후원 {num(r.usage.donated)} 크라운 · 대화 수익 배정 {num(r.stars)} 플로린

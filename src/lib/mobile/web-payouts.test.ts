@@ -95,7 +95,10 @@ async function app(platform: "ios" | "android", uid?: string) {
     return json.data;
   }
   async function buy() {
-    const { orderId } = await call("/orders", { sku: "crown.1000.v1", version: 1, quote: { currency: "KRW", won: 1300 } });
+    const { orderId } = await call("/orders", {
+      sku: "crown.1000.v1", version: 1,
+      quote: { currency: "KRW", won: 1300, ...(platform === "android" && { paidValidity: "renewable-year" }) },
+    });
     const proof = await call("/purchases/mock", { orderId });
     await call("/purchases/verify", proof);
     await call("/purchases/finish", { orderId });

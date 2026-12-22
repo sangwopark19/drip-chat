@@ -7,10 +7,11 @@ import { mobileEnvironment } from "@/db/mobile";
 import { getAge } from "@/lib/mobile/auth/consent";
 import { storeAdjustments, storeEvents, storeOrders, storeTransactions } from "@/db/mobile-commerce";
 import { orders, user } from "@/db/schema";
+import { expireUserLots, type Executor } from "@/lib/points";
+import { paidExpiresAt } from "@/lib/paid-expiry";
 import { CHARGE_PRODUCTS } from "@/lib/config";
 import { openMobile, validateMobile, type MobileConfig } from "@/lib/mobile/environment";
 import { isSuspended } from "@/lib/moderation-options";
-import type { Executor } from "@/lib/points";
 import { assertReviewMarker } from "./review";
 import { app, storeCatalog } from "./providers";
 import { settleStoreReferral } from "./awards";
@@ -119,6 +120,7 @@ export function listStoreProducts(context: StoreContext, store: Store) {
       paid: p.amount,
       bonus: p.bonus,
       durationSeconds: 0,
+      paidValidity: store === "play" ? "renewable-year" : "perpetual",
     })),
     {
       store,
@@ -130,6 +132,7 @@ export function listStoreProducts(context: StoreContext, store: Store) {
       paid: 0,
       bonus: 0,
       durationSeconds: 2_592_000,
+      paidValidity: null,
     },
   ];
 }
@@ -141,6 +144,7 @@ const orderRef = (s: Snapshot) => ({
   bonus: s.bonus,
   durationSeconds: s.durationSeconds,
   expiresAt: null,
+  paidValidity: !s.paid ? null : s.renewablePaid ? "renewable-year" : "perpetual",
   store: s.store,
   sku: s.sku,
   won: s.won,
@@ -245,6 +249,7 @@ export async function createStoreOrder(context: StoreContext, input: z.infer<typ
         paid: product.paid,
         bonus: product.bonus,
         durationSeconds: product.durationSeconds,
+        renewablePaid: product.paidValidity === "renewable-year",
         // 이전 주문은 생성 당시의 값을 유지한다. 신규 실결제는 웹과 같은 팬 유입 보상을 적용한다.
         legacyFanAward: live,
         createdAt: now,
@@ -439,10 +444,12 @@ export async function reconcileStorePurchase(
         return update("review", "none");
       if (!first && canceled && order.status === "paid") await cancelMemory(tx, userId, current, now);
     } else if (first) {
-      await grantCrowns(tx, userId, current);
+      await grantCrowns(tx, userId, current, facts.purchasedAt);
+      if (current.renewablePaid && paidExpiresAt(facts.purchasedAt) <= now)
+        await expireUserLots(tx, userId, now);
     }
     if (facts.refunded !== order.refundedAmount) {
-      const unitsDelta = memory ? 0 : await adjustCrowns(tx, userId, current, facts.refunded);
+      const unitsDelta = memory ? 0 : await adjustCrowns(tx, userId, current, facts.refunded, now);
       await tx.insert(storeAdjustments).values({
         txn: txn.id,
         revision: facts.revision,

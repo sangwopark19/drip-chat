@@ -1239,7 +1239,7 @@ export const pointLots = pgTable(
     orderId: text("order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
     /** 이 결제로 준 보상(친구 초대·충전 2배 선물)의 주문. 그 주문을 전액 환불하면 남은 만큼 회수한다. order_id와 달리 그 주문의 환불 묶음에는 넣지 않는다 */
     rewardOrderId: text("reward_order_id").references((): AnyPgColumn => orders.id, { onDelete: "set null" }),
-    /** 유효기간이 끝나는 때. 유료(paid)는 충전한 날부터 1년(lib/paid-expiry.ts), 보너스는 지급할 때 정한 기간, 없으면 만료 없음 */
+    /** 웹·신규 Play 유료분은 충전일부터 1년씩 연장한다. Apple·기존 스토어 유료분과 만료 없는 보너스는 null이다. */
     expiresAt: timestamp("expires_at", { withTimezone: true, precision: 3 }),
     /** 유효기간이 지나 쓸 수 없게 된 유료 크라운(만료분). 충전한 날부터 5년 안에는 환불 대상이라 지우지 않고 여기로 옮겨 둔다 */
     expiredRemaining: integer("expired_remaining").notNull().default(0),
