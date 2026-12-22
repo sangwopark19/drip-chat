@@ -6,6 +6,7 @@ import { companyEmail } from "@/components/legal/company";
 import { LogoutButton } from "@/components/me/logout-button";
 import { CreatorTools, LikedCovers, MenuGroup, PersonaChips, ProfileCard, WalletRow, type MeLink } from "@/components/me/me-sections";
 import { Skeleton } from "@/components/ui/skeleton";
+import { InstallRow } from "@/components/web-app/install";
 import { findBadge } from "@/lib/badges";
 import { tierInfo } from "@/lib/club-tiers";
 import { gradeInfo } from "@/lib/creator";
@@ -85,7 +86,9 @@ async function MeContent() {
         <PersonaChips personas={personas} />
         <div className="grid gap-8 lg:grid-cols-2 lg:gap-12">
           <MenuGroup title="활동" links={activity} />
-          <MenuGroup title="안내 및 설정" links={help} />
+          <MenuGroup title="안내 및 설정" links={help}>
+            <InstallRow />
+          </MenuGroup>
         </div>
       </div>
 
