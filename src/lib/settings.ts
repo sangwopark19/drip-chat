@@ -57,6 +57,11 @@ export const SETTING_DEFAULTS = {
    * 관리자 화면에서만 바꾼다(saveAdultContentVisible).
    */
   adultContentVisible: true,
+  /**
+   * 웹 단건 결제에서 여는 결제수단(lib/pay-methods.ts, "toss.kakaopay:all,…"). 비우면 퍼스트페이 카드만 받는다.
+   * 결제사 키는 환경 변수에 있고, 여기서는 누구에게 여는지만 정한다. 관리자 화면에서만 바꾼다(savePayRoutes).
+   */
+  payRoutes: "",
   /** 신규 가입 보너스 지급 여부 */
   signupBonusEnabled: true,
   /**

@@ -5,7 +5,8 @@ import { nanoid } from "nanoid";
 import { db } from "@/db";
 import { autoRecharges, orders, user, type Order } from "@/db/schema";
 import { countsAsRealPayment, TEST_ORDER_PROVIDERS, WEB_ORDER_PROVIDERS, type PaymentProvider } from "@/lib/payment-types";
-import { isTossReviewer, tossReviewConfig, TOSS_CHARGE_LIMIT, type Buyer } from "@/lib/toss-review";
+import { PAY_METHOD_LABEL, TOSS_CHARGE_LIMIT, type PayGateway, type PayMethod } from "@/lib/pay-methods";
+import { isTossReviewer, tossLiveConfig, tossReviewConfig, type Buyer } from "@/lib/toss-review";
 import { getActiveBillingCard } from "@/lib/billing-cards";
 import { realPaidOrder, refreshClubTier } from "@/lib/club";
 import { chargeQuote, stepUpAmount, type ChargeProduct } from "@/lib/charge-quote";
@@ -32,7 +33,8 @@ import { AUTO_RECHARGE_INTERVAL_MS, AUTO_RECHARGE_MAX_FAILS } from "@/components
  * - firstpay: FIRSTPAY_MX_ID + FIRSTPAY_PASS_KEY 가 있으면 한국결제네트웍스(KPN) 퍼스트페이 결제창 (lib/firstpay.ts)
  *   자동 충전은 등록한 카드의 정기결제 빌키로 승인한다(lib/billing-cards.ts).
  *   FIRSTPAY_ENV=product가 아니면 개발계(가상 승인)라, 운영 빌드에서는 관리자와 FIRSTPAY_TEST_EMAILS 계정만 결제할 수 있다.
- * - toss: 지정된 심사 회원만 별도 테스트 키로 토스 일반결제를 사용한다. 기본 결제사로 선택하지 않는다.
+ * - toss: 기본 결제사로 선택하지 않는다. 일반 회원에게는 관리자가 연 결제수단(카카오페이 등)만 라이브 키로 받고(lib/pay-routing.ts),
+ *   지정된 심사 회원은 별도 테스트 키로 토스 일반결제만 사용한다.
  *   https://docs.tosspayments.com/guides/v2/payment-window/integration
  * - mock: 개발 환경(또는 ENABLE_MOCK_PAYMENTS=true)에서 결제 없이 바로 지급
  * 금액은 항상 서버의 상품 정의로 정하고, 승인 시 주문 금액과 대조한다.
@@ -94,7 +96,7 @@ const FIRSTPAY_ORDER_PROVIDERS = new Set(["firstpay", "firstpay_test"]);
 
 /**
  * 승인을 맡은 요청(인증 거래번호로 주문을 선점)이 이 시간 안에 끝나지 않으면 함수 시간 초과·중단으로 멈춘 것으로 본다.
- * returnUrl 라우트의 maxDuration(90초)보다 넉넉하게 잡는다.
+ * returnUrl 라우트의 maxDuration(120초)보다 넉넉하게 잡는다.
  */
 const FIRSTPAY_STALE_CLAIM_MS = 5 * 60_000;
 
@@ -120,18 +122,25 @@ export class PaymentError extends Error {}
 /** 인증까지 마쳤지만 고른 혜택을 다른 결제가 먼저 쓴 주문. 승인을 요청하지 않아 청구되지 않는다. */
 export const GIFT_TAKEN = "고른 충전 혜택을 다른 결제에 먼저 썼어요. 이번 결제는 승인하지 않아 청구되지 않았어요. 상품과 혜택을 다시 확인해 주세요";
 
-/** 한도는 승인 직전 사용자 행을 잠근 상태에서 다시 검사한다. 결과 미확인 건도 합산한다. */
-export async function checkTossChargeLimit(userId: string, amount: number, tx: Executor = db) {
+/** 오늘(한국 시간) 토스로 더 충전할 수 있는 금액. 결과 미확인 건도 합산하고, 테스트와 실결제는 따로 센다. */
+export async function tossChargeLeft(userId: string, provider: "toss" | "toss_test", tx: Executor = db) {
   const today = new Date(kstDay() + "T00:00:00+09:00");
   const [row] = await tx.select({ total: sum(orders.amount) }).from(orders).where(and(
-    eq(orders.userId, userId), eq(orders.provider, "toss_test"), eq(orders.kind, "charge"),
+    eq(orders.userId, userId), eq(orders.provider, provider), eq(orders.kind, "charge"),
     or(
       and(eq(orders.status, "paid"), gte(orders.paidAt, today)),
       and(eq(orders.status, "pending"), isNotNull(orders.paymentKey)),
     ),
   ));
-  if (Number(row?.total ?? 0) + amount >= TOSS_CHARGE_LIMIT) {
-    throw new PaymentError("토스 충전은 승인 확인 중인 금액을 포함해 하루 5만 원 미만까지 가능해요.");
+  return Math.max(0, TOSS_CHARGE_LIMIT - 1 - Number(row?.total ?? 0));
+}
+
+/** 한도는 승인 직전 사용자 행을 잠근 상태에서 다시 검사한다. */
+export async function checkTossChargeLimit(userId: string, amount: number, provider: "toss" | "toss_test", tx: Executor = db) {
+  if (amount > await tossChargeLeft(userId, provider, tx)) {
+    throw new PaymentError(provider === "toss"
+      ? "이 결제수단은 승인 확인 중인 금액을 포함해 하루 5만 원 미만까지 충전할 수 있어요. 카드로 결제하거나 내일 다시 이용해 주세요."
+      : "토스 충전은 승인 확인 중인 금액을 포함해 하루 5만 원 미만까지 가능해요.");
   }
 }
 
@@ -147,17 +156,35 @@ export function storeChargeRevision(
     gift, rate, day])).digest("base64url");
 }
 
+/** 서버가 고른 결제수단과 그 결제사(lib/pay-routing.ts). 없으면 기본 결제사의 카드 결제다. */
+export type PaySelection = { gateway: PayGateway; method: PayMethod };
+
+/** 주문에 적을 결제 환경. 테스트 환경의 회원이 다른 결제사의 실결제로 넘어가거나 그 반대가 되지 않게 한다. */
+function selectedOrderProvider(provider: Exclude<PaymentProvider, "none">, pay?: PaySelection) {
+  // 퍼스트페이 개발계의 간편결제는 테스트여도 실제로 출금될 수 있어 운영계에서만 받는다.
+  const testCharge = pay?.gateway === "firstpay" && pay.method !== "card" && firstPayTestMode();
+  if (!pay || (pay.gateway === provider && !testCharge)) return orderProviderValue(provider);
+  if (pay.gateway === "toss" && provider === "firstpay" && realPaymentsOpen() && tossLiveConfig()) return "toss";
+  throw new PaymentError("지금은 이 결제수단을 이용할 수 없어요. 다른 결제수단을 골라 주세요.");
+}
+
 /**
- * 서버가 선택한 결제사가 호출 경로와 일치해야 주문을 만든다.
+ * 주문의 선택값. 서로 다른 뜻의 값이 자리만 바뀌어 들어가지 않게 이름으로 받는다.
  * useGift: 확인 창에서 충전 2배 혜택을 '이번 결제에 쓰기'로 골랐는지. 고르지 않은 충전은 '아껴두기'로 적는다.
+ * pay: 기본 결제사의 카드가 아닌 수단을 골랐을 때만 넣는다.
  */
-export async function createOrder(buyer: Buyer, kind: OrderKind, productId: string, expected: Exclude<PaymentProvider, "none">, auto = false, room?: RoomOrder, storeRevision?: string, useGift = false) {
+export type OrderOptions = { auto?: boolean; room?: RoomOrder; storeRevision?: string; useGift?: boolean; pay?: PaySelection };
+
+/** 서버가 선택한 결제사가 호출 경로와 일치해야 주문을 만든다. */
+export async function createOrder(buyer: Buyer, kind: OrderKind, productId: string, expected: Exclude<PaymentProvider, "none">, options: OrderOptions = {}) {
+  const { auto = false, room, storeRevision, useGift = false, pay } = options;
   const provider = paymentProviderFor(buyer);
-  if (provider !== expected || (auto && provider === "toss")) throw new PaymentError("현재 결제를 이용할 수 없어요");
+  if (provider !== expected || (auto && (provider === "toss" || pay))) throw new PaymentError("현재 결제를 이용할 수 없어요");
   const userId = buyer.id;
   const info = describe(kind, productId);
   if (!info) throw new PaymentError("존재하지 않는 상품입니다");
-  if (provider === "toss" && kind === "charge") await checkTossChargeLimit(userId, info.price);
+  const orderProvider = selectedOrderProvider(provider, pay);
+  if (kind === "charge" && (orderProvider === "toss" || orderProvider === "toss_test")) await checkTossChargeLimit(userId, info.price, orderProvider);
   const product = kind === "charge" ? findChargeProduct(productId) : undefined;
   const rate = storeRevision !== undefined ? await expectedStepUp(userId, provider) : 0;
   const now = new Date();
@@ -189,7 +216,9 @@ export async function createOrder(buyer: Buyer, kind: OrderKind, productId: stri
       productId,
       orderName: info.name,
       amount: info.price,
-      provider: orderProviderValue(provider),
+      provider: orderProvider,
+      // 승인 전에도 어떤 수단에서 멈추거나 실패했는지 셀 수 있게 고른 수단을 적어 둔다. 승인되면 실제 수단으로 바뀐다.
+      method: pay && PAY_METHOD_LABEL[pay.method],
       auto,
       chargeGift,
     })
@@ -320,7 +349,7 @@ export async function failOrder(orderId: string, userId: string, reason: string,
     .where(and(
       eq(orders.id, orderId), eq(orders.userId, userId), eq(orders.status, "pending"),
       isNull(orders.paymentKey), eq(orders.auto, false),
-      gateway === "toss" ? eq(orders.provider, "toss_test") : inArray(orders.provider, [...FIRSTPAY_ORDER_PROVIDERS]),
+      inArray(orders.provider, gateway === "toss" ? ["toss", "toss_test"] : [...FIRSTPAY_ORDER_PROVIDERS]),
     ));
 }
 
@@ -471,7 +500,7 @@ export async function recoverStaleFirstPayOrders() {
 async function netCancel(order: Order, tid: string | undefined, reason: string) {
   const cancel = order.auto
     ? cancelFirstPayBilling({ orderId: order.id, createdAt: order.createdAt, amount: order.amount })
-    : cancelFirstPay({ orderId: order.id, createdAt: order.createdAt, amount: order.amount, tid, net: true, reason });
+    : cancelFirstPay({ orderId: order.id, createdAt: order.createdAt, amount: order.amount, tid, net: true, reason, method: order.method });
   const result = await cancel.catch((err: unknown) => ({
     ok: false,
     code: "NO_RESPONSE",
@@ -483,9 +512,9 @@ async function netCancel(order: Order, tid: string | undefined, reason: string) 
 }
 
 /** 모의 결제: 주문을 만들자마자 지급한다. */
-export async function payMock(buyer: Buyer, kind: OrderKind, productId: string, opts: { auto?: boolean; room?: RoomOrder; storeRevision?: string; useGift?: boolean } = {}): Promise<Order> {
+export async function payMock(buyer: Buyer, kind: OrderKind, productId: string, opts: Omit<OrderOptions, "pay"> = {}): Promise<Order> {
   if (paymentProvider() !== "mock") throw new PaymentError("모의 결제를 쓸 수 없는 환경이에요");
-  const order = await createOrder(buyer, kind, productId, "mock", opts.auto, opts.room, opts.storeRevision, opts.useGift);
+  const order = await createOrder(buyer, kind, productId, "mock", opts);
   return (await fulfillOrder(order.id, { method: "모의 결제" })) ?? order;
 }
 
@@ -553,7 +582,7 @@ export async function maybeAutoRecharge(user: AutoRechargeUser, balance: number)
  * 함수가 승인 도중 멈추면 매일 정기 작업이 승인 취소로 정리한다(recoverStaleFirstPayOrder).
  */
 async function payWithBillingCard(user: AutoRechargeUser, billKey: string, productId: string): Promise<FirstPayResult> {
-  const order = await createOrder(user, "charge", productId, "firstpay", true);
+  const order = await createOrder(user, "charge", productId, "firstpay", { auto: true });
   const approval = await approveFirstPayBilling({
     orderId: order.id,
     createdAt: order.createdAt,

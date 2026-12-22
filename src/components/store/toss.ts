@@ -1,4 +1,4 @@
-import type { TossCheckout } from "@/lib/actions/store";
+import type { TossCheckout } from "@/lib/toss-checkout";
 
 /*
  * 토스페이먼츠 결제창 SDK(v2 standard) 로더. 클라이언트에서만 호출한다.
@@ -14,7 +14,7 @@ type TossPaymentRequest = {
   orderName: string;
   successUrl: string;
   failUrl: string;
-  card?: { flowMode?: "DEFAULT" | "DIRECT"; useEscrow?: boolean; useCardPoint?: boolean; useAppCardOnly?: boolean };
+  card?: { flowMode?: "DEFAULT" | "DIRECT"; easyPay?: string; useEscrow?: boolean; useCardPoint?: boolean; useAppCardOnly?: boolean };
 };
 
 type TossPaymentsInstance = {
@@ -38,19 +38,24 @@ export function loadTossPayments(): Promise<TossPaymentsFactory> {
     const script = document.createElement("script");
     script.src = SDK_URL;
     script.async = true;
-    script.onload = () => (window.TossPayments ? resolve(window.TossPayments) : reject(new Error("결제 모듈을 불러오지 못했어요")));
-    script.onerror = () => {
+    // 실패한 결과를 남겨 두면 다시 눌러도 계속 실패하므로 다음 시도에서 새로 불러온다.
+    const failed = (message: string) => {
       loading = null;
       script.remove();
-      reject(new Error("결제 모듈을 불러오지 못했어요. 네트워크를 확인해 주세요"));
+      reject(new Error(message));
     };
+    script.onload = () => (window.TossPayments ? resolve(window.TossPayments) : failed("결제 모듈을 불러오지 못했어요"));
+    script.onerror = () => failed("결제 모듈을 불러오지 못했어요. 네트워크를 확인해 주세요");
     document.head.appendChild(script);
   });
   return loading;
 }
 
-/** 결제창을 연다. 성공·실패 시 결제창이 successUrl/failUrl로 이동시킨다. 창을 닫으면 오류(code)로 끝난다. */
-export async function openTossPayment(input: TossCheckout) {
+/**
+ * 결제창을 연다. 성공·실패 시 결제창이 successUrl/failUrl로 이동시킨다. 창을 닫으면 오류(code)로 끝난다.
+ * easyPay가 있으면 통합 결제창을 거치지 않고 그 간편결제 화면을 바로 연다.
+ */
+export async function openTossPayment(input: TossCheckout, paths = { success: "/store/payment/success", fail: "/store/payment/fail" }) {
   const TossPayments = await loadTossPayments();
   const payment = TossPayments(input.clientKey).payment({ customerKey: input.customerKey });
   const origin = window.location.origin;
@@ -59,9 +64,9 @@ export async function openTossPayment(input: TossCheckout) {
     amount: { currency: "KRW", value: input.amount },
     orderId: input.orderId,
     orderName: input.orderName,
-    successUrl: `${origin}/store/payment/success`,
-    failUrl: `${origin}/store/payment/fail`,
-    card: { flowMode: "DEFAULT", useEscrow: false, useCardPoint: false, useAppCardOnly: false },
+    successUrl: origin + paths.success,
+    failUrl: origin + paths.fail,
+    card: { ...(input.easyPay ? { flowMode: "DIRECT", easyPay: input.easyPay } : { flowMode: "DEFAULT" }), useEscrow: false, useCardPoint: false, useAppCardOnly: false },
   });
 }
 
