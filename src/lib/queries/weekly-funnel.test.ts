@@ -80,6 +80,9 @@ test("주별 고유 인원과 이어진 인원을 세고 관리자·제작자·�
   await event("s1", "guest_first_reply", at(1, 11));
   for (let turn = 1; turn <= 5; turn++) await event("s1", "guest_reply_visible", at(1, 12), { turn });
   await event("s4", "guest_first_send", at(6, 18));
+  // 무료 답변을 두 작품에서 나눠 쓰면 한 작품의 다섯 번째 답변은 없다.
+  await event("s4", "guest_reply_visible", at(6, 18), { turn: 2 });
+  await event("s4", "guest_reply_visible", at(6, 19), { turn: 3 });
   await event("s4", "guest_signup_prompt", at(6, 19));
   await event("m2", "guest_first_send", at(4));
   await event("s1b", "room_low", at(3), { empty: false });
