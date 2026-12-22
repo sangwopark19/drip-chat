@@ -189,3 +189,20 @@ test("공개 표지 심사와 철회는 인증한 관리자만 할 수 있고, �
   assert.equal((await review.reviewPublicCover(mature, null)).ok, true);
   assert.deepEqual(await list(), []);
 });
+
+test("웹 홈은 13번째 승인 표지까지 표시하되 일반 작품 목록에는 넣지 않는다", async () => {
+  const works = Array.from({ length: 13 }, (_, i) => ({
+    id: randomUUID(), name: `공개 표지 ${i}`, creatorId: "maker", isAdult: true, status: "published",
+    visibility: "public", reviewStatus: "approved", coverImage: `/files/u/maker/card-${i}.webp`,
+    publishedAt: new Date(2026, 10, i + 1),
+  }));
+  await db.insert(characters).values(works);
+  await db.insert(appSettings).values(works.map(work => ({
+    key: covers.coverPrefix + work.id,
+    value: { version: 1, stamp: covers.coverStamp({ ...work, imageUrl: work.coverImage }), intro: "공개 소개" },
+  })));
+  const ids = works.map(work => work.id).reverse();
+  assert.deepEqual((await covers.publicCovers(null, true, { pairing: "all" })).map(item => item.id), ids);
+  assert.deepEqual(await queries.homeLineup(null, "all", { revision: null, opening: ids, later: [] }), []);
+  assert.deepEqual(await covers.publicCovers(null, false), []);
+});

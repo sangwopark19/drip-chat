@@ -47,7 +47,7 @@ export async function publicCovers(viewer: CurrentUser | null, visible: boolean,
     .where(and(publicListingWhere(), eq(characters.isAdult, true), ...notBlockedWhere(viewer),
       opts.id ? eq(characters.id, opts.id) : pairingPreferenceWhere(opts.pairing)))
     .orderBy(desc(characters.publishedAt), characters.id);
-  return rows.flatMap(row => publicCoverOf(row, row.approval) ?? []).slice(0, 12);
+  return rows.flatMap(row => publicCoverOf(row, row.approval) ?? []);
 }
 
 export async function coverReviewList(admin: CurrentUser) {
