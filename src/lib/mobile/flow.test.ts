@@ -3,12 +3,15 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { before, after, test } from "node:test";
 import { and, eq } from "drizzle-orm";
 import { closeDb, db } from "@/db";
-import { approveMessage } from "@/lib/access";
+import { approveMessage, reviewWork, submitWork } from "@/lib/access";
+import { emptyGame } from "@/lib/validation/game";
+import { storedChatSettings } from "@/app/(main)/character/stored-draft";
 import { grantPass } from "@/lib/passes";
 import { CONTINUE_STORY_TURN } from "@/lib/chat/memory-text";
 import { mobileHistory } from "./memory-pass";
 import {
   userPasses,
+  characters,
   chatRooms,
   chatChargeReservations,
   deliveries,
@@ -346,4 +349,42 @@ test("이어 쓰기는 긴 이전 질문 대신 직전 장면의 세부기억을
   const lines = [...old, ...Array.from({ length: 18 }, () => ({ role: "assistant", text: "다음 날" })), user, scene];
   assert.deepEqual(mobileHistory(lines, CONTINUE_STORY_TURN, true).slice(0, -20), [old[1]]);
   assert.deepEqual(mobileHistory(lines, "", true).slice(0, -20), [old[0]]);
+});
+
+test("게임은 승인된 규칙만 모델에 전달하고 수정본과 상태창 지시는 앱에서 제외한다", async () => {
+  const { roomId, workId } = fixture;
+  const p = await mobilePrincipal(request("/me"), db, "dev");
+  assert.ok(p);
+  const path = "/rooms/" + roomId;
+  const save = async (rules: string) => {
+    const [work] = await db.update(characters).set({
+      systemTemplate: "simulation",
+      chatSettings: storedChatSettings({ game: { ...emptyGame(), rules } }),
+    }).where(eq(characters.id, workId)).returning({ creator: characters.creatorId });
+    return submitWork(db, work.creator, workId);
+  };
+  const first = await save("승인 규칙으로 책갈피를 찾으면 경험치 20을 준다.");
+  assert.ok(await reviewWork(db, first.id, "approved"));
+  await save("검토 전 규칙은 꺼내면 안 된다.");
+  const viewed = await call(path);
+  assert.doesNotMatch(JSON.stringify(viewed), /승인 규칙|검토 전 규칙/);
+  let observed = "";
+  const turn = await startTurn(
+    p, roomId, randomUUID(),
+    {
+      generationId: "g-" + randomUUID(), kind: "submit", contextRev: viewed.seq, withImage: false,
+      message: { id: randomUUID(), text: "책갈피를 찾아본다." },
+    },
+    randomBytes(32),
+    {
+      async *generate(input) {
+        observed = input.work ?? "";
+        yield "책장에 걸린 리본이 보인다.";
+      },
+      async check() { return false; },
+    },
+  );
+  assert.equal((await turn.complete)?.status, "done");
+  assert.match(observed, /승인 규칙/);
+  assert.doesNotMatch(observed, /검토 전 규칙|상태창|<hud/);
 });

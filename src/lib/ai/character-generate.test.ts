@@ -164,3 +164,26 @@ describe("시작 상황 자동 생성", () => {
     assert.ok(prompt.includes("- 시작 장소: 법원"));
   });
 });
+
+describe("채팅 게임 자동 생성", () => {
+  const game = { goal: "항구에 불을 밝힌다", rules: "공방에서 수리할 수 있다" };
+  it("게임 제목을 화자로 만들지 않고 기존 목표와 규칙에 맞춰 첫 장면을 연다", () => {
+    const { system, prompt } = build("scenario", { name: "등대와 회중시계", game, systemTemplate: "simulation", pairing: "hl" });
+    assert.match(system, /제목 자체를 인물이나 화자로 설정하지 않는다/);
+    assert.match(prompt, /게임 제목: 등대와 회중시계/);
+    assert.ok(prompt.includes(game.goal) && prompt.includes(game.rules));
+    assert.doesNotMatch(prompt, /\{\{char\}\}의 첫 대사|관계 장르: HL/);
+    assert.match(build("profile", { game }).prompt, /게임 제목이 있으면 그대로/);
+    assert.match(build("systemPrompt", { game }).prompt, /이름은 게임 제목/);
+  });
+
+  it("공개 정보 작성에서 비밀과 플레이어의 행동을 작성하지 않도록 구분한다", () => {
+    for (const kind of ["profile", "details", "scenario"] as const) {
+      for (const config of [game, undefined]) {
+        const { system } = build(kind, { game: config });
+        assert.match(system, /비밀, 암호, 결말을 노출하지 않는다/);
+        assert.match(system, /플레이어의 발화·심리·행동은 대신 쓰지 않는다/);
+      }
+    }
+  });
+});

@@ -1,6 +1,7 @@
 import type { CastMember, CharacterChatSettings, CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
 import { splitIntroduction } from "@/lib/character-intro";
 import { COVER_LABEL } from "@/lib/chat-format";
+import { gameStatusWindow } from "@/lib/game";
 import { storedFace } from "@/lib/face-frame";
 import {
   DEFAULT_MODEL_CONFIG,
@@ -127,12 +128,15 @@ function storedCommands(commands: DraftCommand[] | undefined): CreatorCommand[] 
   return commands.map((c) => ({ id: c.id, name: c.name, description: c.description, instruction: c.instruction, ...(c.format ? { format: c.format } : {}), ...(c.template ? { template: c.template } : {}) }));
 }
 
-/** 권장 출력량·로어북 적용 개수·단축어·고정 상태창만 남긴다 (이전 답변 길이·생각 수준·소설 모드 키는 지운다) */
+/** 권장 출력량·로어북 적용 개수·단축어·게임·고정 상태창만 남긴다 (이전 답변 길이·생각 수준·소설 모드 키는 지운다) */
 export function storedChatSettings(settings: DraftChatSettings): CharacterChatSettings {
   const commands = storedCommands(settings.commands);
   // 상태창 단축어 버튼은 지금 있는 단축어만 남긴다.
-  const statusWindow = withKnownCommands(storedStatusWindow(settings.statusWindow), new Set((commands ?? []).map((c) => c.id)));
+  const statusWindow = settings.game
+    ? gameStatusWindow(settings.game)
+    : withKnownCommands(storedStatusWindow(settings.statusWindow), new Set((commands ?? []).map((c) => c.id)));
   return {
+    ...(settings.game ? { game: settings.game } : {}),
     ...(settings.modelConfig ? { modelConfig: canonicalModelConfig(settings.modelConfig) } : {}),
     ...(settings.prioritizeUserKeywords ? { prioritizeUserKeywords: true } : {}),
     ...(settings.lorebookMax !== undefined ? { lorebookMax: settings.lorebookMax } : {}),
@@ -176,6 +180,7 @@ export function comparableDraft(draft: CharacterDraft): CharacterDraft {
     cast: storedCast(pruned.cast, pruned.images),
     tags: [...pruned.tags],
     chatSettings: {
+      ...(pruned.chatSettings.game ? { game: pruned.chatSettings.game } : {}),
       modelConfig: canonicalModelConfig(pruned.chatSettings.modelConfig ?? DEFAULT_MODEL_CONFIG),
       lorebookMax: pruned.chatSettings.lorebookMax,
       prioritizeUserKeywords: Boolean(pruned.chatSettings.prioritizeUserKeywords),

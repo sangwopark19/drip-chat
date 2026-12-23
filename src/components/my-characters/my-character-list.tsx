@@ -24,6 +24,7 @@ export type MyCharacterItem = {
   status: string;
   visibility: string;
   isAdult: boolean;
+  isGame: boolean;
   isExclusive: boolean;
   reviewStatus: string;
   /** 공개 중인 캐릭터에 반영 전 수정 초안이 있다 */
@@ -104,7 +105,7 @@ export function MyCharacterList({ items, tab }: { items: MyCharacterItem[]; tab:
           <Sparkles className="size-6" />
         </span>
         <div className="flex flex-col gap-1">
-          <p className="font-serif text-base font-bold tracking-tight">{tab === "all" ? "아직 만든 캐릭터가 없어요" : "이 분류에 해당하는 캐릭터가 없어요"}</p>
+          <p className="font-serif text-base font-bold tracking-tight">{tab === "all" ? "아직 만든 작품이 없어요" : "이 분류에 해당하는 작품이 없어요"}</p>
           <p className="text-sm text-muted-foreground">상상 속 인물을 직접 만들고 다른 사람과 함께 대화해 보세요.</p>
         </div>
       </div>
@@ -126,6 +127,7 @@ function CharacterRow({ c }: { c: MyCharacterItem }) {
   const visibility = VISIBILITY[c.visibility];
   const review = !draft ? REVIEW[c.reviewStatus] : undefined;
   const status = [
+    c.isGame ? { label: "채팅 게임", tone: "muted" as const } : undefined,
     draft ? { label: "임시 저장", tone: "amber" as const } : visibility,
     review,
     !draft && c.hasRevision ? { label: "수정 초안", tone: "sky" as const } : undefined,

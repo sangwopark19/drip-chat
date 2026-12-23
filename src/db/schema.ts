@@ -1,4 +1,6 @@
 import type { ReplyFormat, ReplyLayout, ReplyLayouts } from "@/lib/reply-layout";
+import type { GameLimits } from "@/lib/game";
+import type { GameConfig } from "@/lib/validation/game";
 import type { SpendResult } from "@/lib/points";
 import { sql } from "drizzle-orm";
 import {
@@ -347,6 +349,8 @@ export type StatusWindowButtonGroup = { id: string; label?: string; commands: st
  * 둘 다 없으면 이전과 같은 기본 모양이다.
  */
 export type StatusWindowConfig = {
+  /** 제작자가 입력한 게임의 수치 상한. 서버에서만 만든다. */
+  gameLimits?: GameLimits;
   enabled: boolean;
   title?: string;
   fields: StatusWindowField[];
@@ -356,6 +360,7 @@ export type StatusWindowConfig = {
 
 /** 제작자 권장 채팅 설정. modelConfig는 이 캐릭터 대화의 기본값이고, 사용자가 채팅 설정에서 바꿀 수 있다 */
 export type CharacterChatSettings = {
+  game?: GameConfig;
   modelConfig?: CharacterModelConfig;
   /** 제작자 단축어 (최대 30개, 2026-12 전에는 10개). 없으면 기본 단축어만 쓴다 */
   commands?: CreatorCommand[];

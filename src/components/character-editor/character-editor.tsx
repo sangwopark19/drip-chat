@@ -45,6 +45,11 @@ import { AssetTab, dismissAssetUndo } from "./asset-tab";
 import { PlaceholderNotice } from "./placeholder-notice";
 import { CastTab } from "./cast-tab";
 import { ConfirmDialog } from "./confirm-dialog";
+import { CreationGuide } from "./creation-guide";
+import type { GuideStep } from "./creation-steps";
+import { CREATION_LABELS, simpleSection } from "@/lib/creation";
+import { GameSettings } from "./game-settings";
+import { SimpleEditor } from "./simple-editor";
 import { DetailsTab } from "./details-tab";
 import { DraftHistoryDialog } from "./draft-history-dialog";
 import { problemTarget } from "./problem-target";
@@ -66,12 +71,19 @@ import { StartTab } from "./start-tab";
 import type { DraftUpdate, EditorCategory, EditorImageConfig, EditorModel, EditorReview, EditorViewer } from "./types";
 import { UpdateVersionDialog, type UpdateNote } from "./update-version-dialog";
 
+const TransferImport = dynamic(() => import("./transfer-import").then(m => m.TransferImport), {
+  loading: () => <p className="py-6 text-sm text-muted-foreground">이식 도구를 준비하고 있어요…</p>,
+});
+
 const PublicPreview = dynamic(() => import("./public-preview"), {
   loading: () => <p className="p-4 text-sm text-muted-foreground">미리보기 준비 중…</p>,
 });
 
 /** 아래 고정 「다음」·「완료」 (앱의 다른 주 버튼과 같은 브랜드 색, 막대는 얇게) */
 const NEXT_BUTTON = "h-11 w-full rounded-xl text-[15px] font-semibold";
+
+// 가이드를 닫는 순간에도 Radix가 이전 탭을 잠시 유지한다. 실제 등록 탭에서만 기본 모델을 자동으로 넣는다.
+function ignoreGuideUpdate() {}
 
 export type EditorRevision = { draftId: string; updatedAt: string; draft: CharacterDraft };
 export type EditorRestore = { href: string; name: string; updatedAt: string };
@@ -91,6 +103,7 @@ export type CharacterEditorProps = {
   /** initialDraft가 저장된 내용과 다르면(임시 저장 내역에서 불러옴 등) 저장된 내용 */
   savedDraft?: CharacterDraft;
   initialTab?: EditorTab;
+  initialView?: "advanced" | "simple" | "transfer";
   /** 동시 수정 확인용 내용 버전 (saveCharacter의 baseUpdatedAt) */
   updatedAt?: string;
   categories: EditorCategory[];
@@ -115,7 +128,7 @@ function tabSlice(d: CharacterDraft, tab: EditorTab) {
     case "profile":
       return JSON.stringify([d.name, d.tagline, d.description, d.introFormat, d.images[0]?.url, d.coverImage]);
     case "details":
-      return JSON.stringify([d.systemTemplate, d.systemPrompt, d.aiSummary, d.details, d.chatSettings.statusWindow, d.worldId]);
+      return JSON.stringify([d.systemTemplate, d.systemPrompt, d.aiSummary, d.details, d.chatSettings.statusWindow, d.chatSettings.game, d.worldId]);
     case "cast":
       // 이름·별명은 캐릭터 이름과 겹치면 안 되므로 캐릭터 이름도 함께 본다.
       return JSON.stringify([d.cast, d.name]);
@@ -186,6 +199,7 @@ export function CharacterEditor({
   previewMeta,
   savedDraft,
   initialTab = EDITOR_TABS[0],
+  initialView = "advanced",
   updatedAt,
   categories,
   models,
@@ -201,7 +215,15 @@ export function CharacterEditor({
 }: CharacterEditorProps) {
   const router = useRouter();
   const [draft, setDraft] = useState(initialDraft);
-  const [tab, setTab] = useState<EditorTab>(initialTab);
+  const [selectedTab, setTab] = useState<EditorTab>(initialTab);
+  const [view, setView] = useState(initialView);
+  const [importDirty, setImportDirty] = useState(false);
+  const [gameExpanded, setGameExpanded] = useState(false);
+  const [tour, setTour] = useState<GuideStep | null>(null);
+  // 가이드가 가리키는 화면은 편집 중인 모드와 탭 위에 잠시만 표시한다.
+  const tab = tour?.tab ?? selectedTab;
+  const simple = tour ? !!tour.simple : view === "simple";
+  const isGame = Boolean(draft.chatSettings.game);
   const [keywordVisited, setKeywordVisited] = useState(initialTab === "keyword");
   const [characterId, setCharacterId] = useState(initialId);
   const [status, setStatus] = useState(initialStatus);
@@ -286,11 +308,11 @@ export function CharacterEditor({
   }, [draft.introMigrated, migrationId, revisionPrompt]);
 
   const draftJson = useMemo(() => JSON.stringify(draft), [draft]);
-  const dirty = draftJson !== savedJson;
+  const dirty = importDirty || draftJson !== savedJson;
   const published = status === "published";
   const previewIndex = Math.min(scenarioIndex, Math.max(draft.scenarios.length - 1, 0));
   const tabIndex = EDITOR_TABS.indexOf(tab);
-  const nextTab = EDITOR_TABS[tabIndex + 1];
+  const nextTab = simple ? (tab === "other" ? undefined : "other") : EDITOR_TABS[tabIndex + 1];
 
   const problems = useMemo(() => {
     const list = attempted ? liveProblems(draft) : [];
@@ -309,6 +331,7 @@ export function CharacterEditor({
     return counts;
   }, [problems]);
   const tabProblems = (t: EditorTab) => problems.filter((p) => p.tab === t);
+  const visibleProblems = simple ? problems.filter(p => simpleSection(p) === tab) : tabProblems(tab);
   const changes = useMemo(
     () => (updateOpen ? changedFields(normalized(baseline), normalized(draft)) : []),
     [updateOpen, baseline, draft],
@@ -347,16 +370,18 @@ export function CharacterEditor({
     return () => window.removeEventListener("beforeunload", handler);
   }, [dirty]);
 
-  function showTab(next: EditorTab) {
+  function showTab(next: EditorTab, mode: "simple" | "advanced" = "advanced") {
+    setView(mode);
     if (next === "keyword") setKeywordVisited(true);
     setTab(next);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next);
+    url.searchParams.set("mode", mode);
     url.searchParams.delete("draft");
     window.history.replaceState(null, "", url);
   }
 
-  function changeTab(next: EditorTab) {
+  function changeTab(next: EditorTab, mode: "simple" | "advanced" = "advanced") {
     if (shortcut?.created) {
       // 안내만 둘러본 경우 새로 만든 빈 행만 거둔다. 원래 있던 미완성 행은 그대로 둔다.
       update(d => {
@@ -370,7 +395,7 @@ export function CharacterEditor({
       });
     }
     setShortcut(null);
-    showTab(next);
+    showTab(next, mode);
     if (shortcut?.from === next) {
       requestAnimationFrame(() => {
         shortcut.restore?.();
@@ -404,9 +429,11 @@ export function CharacterEditor({
   function goToFirstProblem(list: DraftProblem[]) {
     const first = EDITOR_TABS.find((t) => list.some((p) => p.tab === t));
     if (!first) return;
-    changeTab(first);
     const problem = list.find((p) => p.tab === first);
     if (!problem) return;
+    const section = simple && simpleSection(problem);
+    if (section) changeTab(section, "simple");
+    else changeTab(first);
     if (first === "start" && problem.index !== undefined) setScenarioIndex(problem.index);
     const id = problemTarget(problem, draft);
     requestAnimationFrame(() => {
@@ -433,7 +460,7 @@ export function CharacterEditor({
     if (savingRef.current) return false;
     const checked = checkDraft(draft, { publish });
     if (!checked.ok) {
-      toast.error(checked.message);
+      if (!simple && !isGame) toast.error(checked.message);
       if (publish) {
         setAttempted(true);
         goToFirstProblem(liveProblems(draft));
@@ -467,7 +494,8 @@ export function CharacterEditor({
       releaseDroppedImages(sent);
       selection.reset();
       setBaseUpdatedAt(nextVersion);
-      rememberTransfer(id, Boolean(document.getElementById("transfer-guide")?.hasAttribute("open")));
+      const transferGuide = form.current?.querySelector("#transfer-guide");
+      if (transferGuide) rememberTransfer(id, transferGuide.hasAttribute("open"));
       setCharacterId(id);
       setSavedJson(sentJson);
       setPinned(null);
@@ -497,7 +525,7 @@ export function CharacterEditor({
         if (!opts.leaving) router.push(`/character/${id}`);
       } else {
         toast.success("임시 저장이 완료됐어요");
-        if (!characterId && !opts.leaving) router.replace(`/character/${id}/edit?tab=${tab}`);
+        if (!characterId && !opts.leaving) router.replace(`/character/${id}/edit?tab=${selectedTab}${view === "simple" ? "&mode=simple" : ""}`);
       }
       return true;
     } catch {
@@ -528,7 +556,8 @@ export function CharacterEditor({
     const checked = checkDraft(draft, { publish: true });
     if (!checked.ok) {
       setAttempted(true);
-      toast.error(checked.message);
+      // 문제 목록이 화면 안에 있어 휴대폰에서 하단 버튼을 가리는 알림을 띄우지 않는다.
+      if (!simple && !isGame) toast.error(checked.message);
       const live = liveProblems(draft);
       goToFirstProblem(live.length ? live : checked.problems);
       return;
@@ -550,7 +579,7 @@ export function CharacterEditor({
 
   function leave() {
     if (window.history.length > 1) router.back();
-    else router.push("/");
+    else router.push("/create");
   }
 
   async function saveAndLeave() {
@@ -581,7 +610,12 @@ export function CharacterEditor({
   function openPreviewRequirement() {
     const profileMissing = !draft.images[0] || !draft.name.trim() || draft.description.length > introLimit(draft.introFormat) || !storedIntroduction(draft).description.trim();
     const detailsInvalid = !draft.systemPrompt.trim() || draft.aiSummary.length > CHARACTER_AI_SUMMARY_MAX;
-    changeTab(profileMissing ? "profile" : detailsInvalid ? "details" : "start");
+    if (simple && draft.aiSummary.length <= CHARACTER_AI_SUMMARY_MAX) {
+      changeTab("profile", "simple");
+      const target = profileMissing ? (!draft.name.trim() ? "character-name" : !draft.images[0] ? "character-main-image" : "character-description")
+        : detailsInvalid ? "character-prompt" : "scenario-situation";
+      requestAnimationFrame(() => form.current?.querySelector("#" + target)?.scrollIntoView({ block: "center", behavior: "instant" }));
+    } else changeTab(profileMissing ? "profile" : detailsInvalid ? "details" : "start");
   }
 
   const preview = (onClose?: () => void) => (
@@ -642,7 +676,33 @@ export function CharacterEditor({
           ? { label: "반려됨", className: "bg-destructive/15 text-destructive" }
           : { label: visibility, className: "bg-primary/15 text-primary" }
       : { label: "임시 저장", className: "bg-secondary text-muted-foreground" };
-  const tabLabel = (t: EditorTab) => (t === "other" && published ? EDIT_LAST_TAB_LABEL : EDITOR_TAB_LABELS[t]);
+  const tabLabel = (t: EditorTab) => t === "other" && published ? EDIT_LAST_TAB_LABEL
+    : t === "details" && isGame ? "게임 설정" : EDITOR_TAB_LABELS[t];
+
+  if (view === "transfer") {
+    return (
+      <div className={cn(homeSerif.variable, "mx-auto w-full max-w-2xl px-4 pb-12 sm:px-6")}>
+        <HideAppHeader zeroHeight />
+        <div className="sticky top-[var(--header-height)] z-20 mb-6 flex items-center gap-2 border-b bg-background py-2">
+          <Button type="button" variant="ghost" size="icon" aria-label="뒤로 가기" onClick={() => importDirty ? setLeaveOpen(true) : leave()}><ArrowLeft /></Button>
+          <h1 className="mr-auto font-serif text-lg font-bold sm:text-xl">{CREATION_LABELS.transfer}</h1>
+          <CreationGuide kind="transfer" form={form} />
+        </div>
+        <div ref={form} className="[&_[data-guide-target]]:ring-2 [&_[data-guide-target]]:ring-primary">
+          <TransferImport draft={draft} update={update} problems={problems} onDirtyChange={setImportDirty}
+            onDone={kind => {
+              const url = new URL(window.location.href);
+              url.searchParams.set("type", kind);
+              window.history.replaceState(null, "", url);
+              changeTab("profile");
+            }} />
+        </div>
+        <ConfirmDialog open={leaveOpen} onOpenChange={setLeaveOpen} title="이식을 그만할까요?"
+          description="아직 적용하지 않은 원문과 변환 결과는 저장되지 않아요." confirmLabel="나가기" onConfirm={leave} />
+        <PolicyDialog />
+      </div>
+    );
+  }
 
   return (
     // 제목·채팅 테스트 이름은 다른 개편 화면과 같은 명조(font-serif)로 세운다.
@@ -665,7 +725,7 @@ export function CharacterEditor({
           </Button>
           <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2.5">
             <h1 className="max-w-full truncate font-serif text-[17px] font-bold leading-tight tracking-tight sm:text-xl lg:text-[22px]">
-              {published ? "캐릭터 수정" : "캐릭터 제작"}
+              {published ? (isGame ? "채팅 게임 수정" : "캐릭터 수정") : CREATION_LABELS[isGame ? "game" : "character"]}
             </h1>
             {(statusBadge || dirty || saving) && (
               <div className="flex shrink-0 items-center gap-1">
@@ -714,23 +774,45 @@ export function CharacterEditor({
       <div className="mx-auto grid w-full max-w-[79rem] flex-1 items-start lg:grid-cols-[minmax(0,1fr)_18rem] lg:gap-6 lg:px-8 xl:grid-cols-[minmax(0,1fr)_23rem] xl:gap-8 2xl:grid-cols-[minmax(0,1fr)_25rem]">
         <div className="mx-auto flex min-h-[calc(100dvh-var(--header-height)-3.5rem)] w-full max-w-2xl min-w-0 flex-col lg:min-h-[calc(100dvh-var(--header-height)-4rem)] lg:max-w-none">
           <div className="sticky top-[calc(var(--header-height)+3.5rem)] z-20 border-b border-border/60 bg-background/95 backdrop-blur-md lg:top-[calc(var(--header-height)+4rem)]">
+            <div className="flex items-center justify-between gap-3 px-4 pt-2 lg:px-0 lg:pt-4">
+              <div role="group" aria-label="편집 모드" className="grid flex-1 grid-cols-2 rounded-xl border border-border bg-card p-0.5 sm:max-w-xs">
+                {(["simple", "advanced"] as const).map(mode => (
+                  <button key={mode} type="button" aria-pressed={(mode === "simple") === simple}
+                    className="min-h-9 rounded-[0.6rem] px-2 text-sm font-semibold text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                    onClick={() => {
+                      if (simple === (mode === "simple")) return;
+                      changeTab(tab === "other" ? "other" : mode === "advanced" && isGame ? "details" : "profile", mode);
+                    }}>
+                    {mode === "simple" ? "간편 모드" : "상세 모드"}
+                  </button>
+                ))}
+              </div>
+              <CreationGuide kind={isGame ? "game" : "character"} form={form} onStep={setTour} />
+            </div>
             <div className="px-4 pt-1.5 lg:hidden">{previewButtons(true)}</div>
-            <EditorTabBar tabs={EDITOR_TABS} active={tab} label={tabLabel} problemTabs={problemTabs} />
+            {simple ? (
+              <div className="flex min-h-10 items-center justify-between gap-2 px-4 text-xs text-muted-foreground lg:px-0">
+                <span className="font-semibold text-primary">{tab === "other" ? "2 / 2 · 등록 설정" : "1 / 2 · 작품 작성"}</span>
+                {tab === "other"
+                  ? <button type="button" className="flex min-h-10 items-center gap-1 font-semibold hover:text-primary" onClick={() => changeTab("profile", "simple")}><ArrowLeft className="size-3.5" />작성으로 돌아가기</button>
+                  : <span>숨긴 설정도 그대로 저장돼요.</span>}
+              </div>
+            ) : <EditorTabBar tabs={EDITOR_TABS} active={tab} label={tabLabel} problemTabs={problemTabs} />}
           </div>
 
-          <div ref={form} className="min-w-0 flex-1 px-4 pb-10 pt-6 lg:px-0">
+          <div ref={form} data-track-mask className="min-w-0 flex-1 px-4 pb-10 pt-6 lg:px-0 [&_[data-guide-target]]:ring-2 [&_[data-guide-target]]:ring-primary [&_[data-guide-target]]:ring-offset-2">
             {published && hasRevision && (
               <p className="mb-4 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-sky-800 dark:text-sky-200">
                 임시 저장한 수정 초안이 있어요. 「{EDIT_LAST_TAB_LABEL}」에서 「완료」를 눌러야 등록본에 반영돼요.
               </p>
             )}
-            {problemTabs.has(tab) && (
+            {visibleProblems.length > 0 && (
               <section id="character-issues" aria-label="확인할 항목" className="mb-5 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
                 <h2 data-issues="" tabIndex={-1} className="mb-1 flex items-center gap-1.5 font-semibold text-destructive">
-                  <AlertCircle className="size-4" /> {tabLabel(tab)}에서 {problemTabs.get(tab)}개를 확인해 주세요
+                  <AlertCircle className="size-4" /> {simple ? (tab === "other" ? "등록 설정" : "작품 작성") : tabLabel(tab)}에서 {visibleProblems.length}개를 확인해 주세요
                 </h2>
                 <ul className="max-h-48 overflow-y-auto">
-                  {tabProblems(tab).map((problem, i) => (
+                  {visibleProblems.map((problem, i) => (
                     <li key={i}>
                       <button type="button" onClick={() => goToFirstProblem([problem])}
                         className="min-h-10 py-1 text-left underline underline-offset-4 hover:text-primary">
@@ -742,49 +824,57 @@ export function CharacterEditor({
               </section>
             )}
             <PlaceholderNotice draft={draft} update={update} tabLabel={tabLabel} onOpenTab={changeTab} />
-            <TabsContent value="profile" forceMount={shortcut?.from === "profile" || undefined} className="data-[state=inactive]:hidden">
-              <ProfileTab
-                selection={selection}
-                draft={draft}
-                update={update}
-                problems={tabProblems("profile")}
-                imageConfig={imageConfig}
-                characterId={characterId}
-              />
-              <div className="mt-6">{commandGuide}</div>
-            </TabsContent>
-            <TabsContent value="details">
-              <DetailsTab
-                draft={draft}
-                update={update}
-                problems={tabProblems("details")}
-                onOpenCast={() => changeTab("cast")}
-                characterId={characterId}
-              />
-            </TabsContent>
-            <TabsContent value="cast">
-              <CastTab draft={draft} update={update} problems={tabProblems("cast")} />
-            </TabsContent>
-            <TabsContent value="asset">
-              <AssetTab draft={draft} update={update} problems={tabProblems("asset")} imageConfig={imageConfig} characterId={characterId}
-                uploads={deviceUploads} onUpload={file => setDeviceUploads(prev => [...prev, file])} />
-            </TabsContent>
-            <TabsContent value="start">
-              <StartTab
-                draft={draft}
-                update={update}
-                problems={tabProblems("start")}
-                active={previewIndex}
-                onActiveChange={setScenarioIndex}
-              />
-            </TabsContent>
-            <TabsContent value="keyword" forceMount={keywordVisited || undefined} className="data-[state=inactive]:hidden">
-              {commandGuide}
-              <KeywordTab draft={draft} update={update} problems={tabProblems("keyword")} characterId={characterId} />
-            </TabsContent>
+            {simple && tab !== "other" && (
+              <SimpleEditor draft={draft} update={update} problems={problems} active={previewIndex} onActiveChange={setScenarioIndex}
+                characterId={characterId} imageConfig={imageConfig}>
+                {isGame ? <GameSettings compact={{ expanded: gameExpanded, onChange: setGameExpanded }} draft={draft} update={update} problems={tabProblems("details")} /> : null}
+              </SimpleEditor>
+            )}
+            {!simple && <>
+              <TabsContent value="profile" forceMount={shortcut?.from === "profile" || undefined} className="data-[state=inactive]:hidden">
+                <ProfileTab
+                  selection={selection}
+                  draft={draft}
+                  update={update}
+                  problems={tabProblems("profile")}
+                  imageConfig={imageConfig}
+                  characterId={characterId}
+                />
+                <div className="mt-6">{commandGuide}</div>
+              </TabsContent>
+              <TabsContent value="details">
+                <DetailsTab
+                  draft={draft}
+                  update={update}
+                  problems={tabProblems("details")}
+                  onOpenCast={() => changeTab("cast")}
+                  characterId={characterId}
+                />
+              </TabsContent>
+              <TabsContent value="cast">
+                <CastTab draft={draft} update={update} problems={tabProblems("cast")} />
+              </TabsContent>
+              <TabsContent value="asset">
+                <AssetTab draft={draft} update={update} problems={tabProblems("asset")} imageConfig={imageConfig} characterId={characterId}
+                  uploads={deviceUploads} onUpload={file => setDeviceUploads(prev => [...prev, file])} />
+              </TabsContent>
+              <TabsContent value="start">
+                <StartTab
+                  draft={draft}
+                  update={update}
+                  problems={tabProblems("start")}
+                  active={previewIndex}
+                  onActiveChange={setScenarioIndex}
+                />
+              </TabsContent>
+              <TabsContent value="keyword" forceMount={keywordVisited || undefined} className="data-[state=inactive]:hidden">
+                {commandGuide}
+                <KeywordTab draft={draft} update={update} problems={tabProblems("keyword")} characterId={characterId} />
+              </TabsContent>
+            </>}
             <TabsContent value="other">
               {shortcut && (
-                <div className="sticky top-[calc(var(--header-height)+10rem)] z-10 mb-3 flex justify-end lg:top-[calc(var(--header-height)+7.5rem)]">
+                <div className="sticky top-[calc(var(--header-height)+12.75rem)] z-10 mb-3 flex justify-end lg:top-[calc(var(--header-height)+10.75rem)]">
                   <Button type="button" variant="outline" className="shadow-sm" onClick={() => changeTab(shortcut.from)}>
                     <ArrowLeft /> {tabLabel(shortcut.from)} 돌아가기
                   </Button>
@@ -792,7 +882,8 @@ export function CharacterEditor({
               )}
               <OtherTab
                 draft={draft}
-                update={update}
+                simple={simple}
+                update={selectedTab === "other" && !tour ? update : ignoreGuideUpdate}
                 problems={tabProblems("other")}
                 savedCategory={published ? baseline.categoryId : null}
                 categories={categories}
@@ -806,13 +897,13 @@ export function CharacterEditor({
                 status={status}
               />
             </TabsContent>
-            <div className="mt-4"><TransferGuide draft={draft} characterId={characterId} onTab={changeTab} /></div>
+            {!simple && <div className="mt-4"><TransferGuide draft={draft} characterId={characterId} onTab={changeTab} /></div>}
           </div>
 
           <div className="sticky bottom-0 z-20 border-t border-border/60 bg-background/90 px-4 pb-[calc(0.625rem+env(safe-area-inset-bottom))] pt-2.5 backdrop-blur-md lg:px-0 lg:pb-4 lg:pt-3">
             {nextTab ? (
-              <Button type="button" onClick={() => changeTab(nextTab)} className={NEXT_BUTTON}>
-                다음 · {tabLabel(nextTab)}
+              <Button type="button" onClick={() => changeTab(nextTab, simple ? "simple" : "advanced")} className={NEXT_BUTTON}>
+                다음 · {simple ? "등록 설정" : tabLabel(nextTab)}
               </Button>
             ) : (
               <Button type="button" onClick={complete} disabled={saving !== null} className={NEXT_BUTTON}>

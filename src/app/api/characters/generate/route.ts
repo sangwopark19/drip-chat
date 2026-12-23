@@ -14,6 +14,7 @@ import {
 import { isMockMode, utilityModel } from "@/lib/ai/provider";
 import { generateTextWithUsage } from "@/lib/ai/usage";
 import { CHARACTER_DESCRIPTION_MAX, CHARACTER_NAME_MAX, CHARACTER_PROMPT_MAX, SCENARIOS_MAX } from "@/lib/config";
+import { GAME_LIMITS } from "@/lib/game";
 import { withJosa } from "@/lib/josa";
 import { isSuspended } from "@/lib/moderation-options";
 import { pairingFromTaxonomy } from "@/lib/pairing";
@@ -43,6 +44,7 @@ const requestSchema = z.object({
     name: loose(CHARACTER_NAME_MAX),
     description: loose(CHARACTER_DESCRIPTION_MAX),
     systemTemplate: z.string().catch(DEFAULT_SYSTEM_TEMPLATE),
+    game: z.object({ goal: z.string().max(GAME_LIMITS.goal), rules: z.string().max(GAME_LIMITS.rules) }).optional(),
     systemPrompt: loose(CHARACTER_PROMPT_MAX),
     details: z
       .object({

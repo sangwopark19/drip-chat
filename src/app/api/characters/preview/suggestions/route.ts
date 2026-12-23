@@ -10,6 +10,7 @@ import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { activeStatusWindow, withoutStatusWindow } from "@/lib/status-window";
+import { draftStatusWindow } from "@/lib/game";
 import { canPreview, checkDraft, DRAFT_LIMITS } from "@/lib/validation/character";
 import { loadPreviewWorld } from "@/lib/worlds/linked";
 import { previewCommands, previewMessagesSchema, previewOptionsSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "../preview-draft";
@@ -79,7 +80,7 @@ export async function POST(req: Request) {
   // 단축어 명령은 채팅 테스트처럼 빼고 본다.
   const commands = previewCommands(draft);
   const turns = previewTurns(parsed.data.messages).map((t) => (t.role === "user" ? { ...t, content: withoutCommand(t.content, commands) } : t));
-  const statusWindow = Boolean(activeStatusWindow(draft.chatSettings.statusWindow));
+  const statusWindow = Boolean(activeStatusWindow(draftStatusWindow(draft.chatSettings)));
   const transcript = [...(opening ? [{ role: "assistant" as const, content: opening }] : []), ...turns]
     .map((t) => {
       const content = withoutStatusWindow(t.content.replace(/<status[^>]*>/g, ""), statusWindow).trim();

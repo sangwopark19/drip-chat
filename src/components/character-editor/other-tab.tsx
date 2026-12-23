@@ -57,7 +57,9 @@ export function OtherTab({
   exclusiveBonusRate,
   review,
   status,
+  simple = false,
 }: TabProps & {
+  simple?: boolean;
   categories: EditorCategory[];
   savedCategory: string | null;
   models: EditorModel[];
@@ -162,8 +164,8 @@ export function OtherTab({
         )}
       </Field>
 
-      <Field label="캐릭터 공개 여부" required>
-        <div id="character-visibility" className="grid grid-cols-3 gap-2" role="group" aria-label="캐릭터 공개 여부">
+      <Field label="작품 공개 여부" required>
+        <div id="character-visibility" className="grid grid-cols-3 gap-2" role="group" aria-label="작품 공개 여부">
           {VISIBILITY_OPTIONS.map((o) => (
             <OptionButton
               key={o.value}
@@ -326,14 +328,16 @@ export function OtherTab({
         </Select>
       </Field>
 
-      <OutputConfig
-        value={draft.chatSettings.modelConfig}
-        onChange={(modelConfig) => update((d) => ({ chatSettings: { ...d.chatSettings, modelConfig } }))}
-        models={models}
-        recommendedModel={draft.recommendedModel}
-      />
+      {!simple && <>
+        <OutputConfig
+          value={draft.chatSettings.modelConfig}
+          onChange={(modelConfig) => update((d) => ({ chatSettings: { ...d.chatSettings, modelConfig } }))}
+          models={models}
+          recommendedModel={draft.recommendedModel}
+        />
 
-      <CommandsCard draft={draft} update={update} problems={problems} />
+        <CommandsCard draft={draft} update={update} problems={problems} />
+      </>}
 
       <ExclusiveNoticeDialog
         open={exclusiveNotice}

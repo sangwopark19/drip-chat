@@ -1,4 +1,4 @@
-import type { CastMember, CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
+import type { CastMember, CharacterChatSettings, CharacterDetails, CharacterImage, CreatorCommand, KeywordBook, StartingScenario } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
 import { castCardsSection, castRosterSection } from "@/lib/ai/cast";
 import { characterReplyLimits } from "@/lib/ai/reply-limits";
@@ -17,7 +17,8 @@ import {
 import { templateInstruction, type CommandTemplate } from "@/lib/command-template";
 import { commandLayout, FORMAT_INSTRUCTION, type ReplyFormat } from "@/lib/reply-layout";
 import { withJosa } from "@/lib/josa";
-import { statusWindowReminder, statusWindowRule, withoutStatusWindow, type StatusWindowConfig } from "@/lib/status-window";
+import { gamePrompt } from "@/lib/game";
+import { normalizedGameHistory, statusWindowReminder, statusWindowRule, withoutStatusWindow, type StatusWindowConfig } from "@/lib/status-window";
 import { DEFAULT_SYSTEM_TEMPLATE, isCustomTemplate, isSystemTemplate, templateShowsImages, type SystemTemplate } from "@/lib/system-template";
 import { worldSection, type PromptWorld } from "@/lib/worlds/prompt";
 
@@ -33,6 +34,7 @@ export type PromptCharacter = {
   details: CharacterDetails;
   images: CharacterImage[];
   keywordBooks: KeywordBook[];
+  chatSettings?: Pick<CharacterChatSettings, "game">;
   /** 인물 카드. 없거나 비어 있으면 프롬프트가 인물 카드를 넣기 전과 글자 그대로 같다 */
   cast?: CastMember[] | null;
 };
@@ -366,6 +368,8 @@ export function buildSystemPrompt(input: PromptInput): string {
     }
   }
 
+  if (character.chatSettings?.game) sections.push(gamePrompt(character.chatSettings.game, fill, !!input.statusWindow));
+
   // 명단은 인물 수와 관계없이 전원을 넣는다. 카드 본문은 지금 장면의 인물만 따로 붙는다(턴 문맥 또는 이 프롬프트 맨 끝).
   if (cast.length) {
     const where = castPlacement === "system" ? "이 프롬프트 맨 끝" : `마지막 사용자 메시지 뒤 ${CONTEXT_OPEN}`;
@@ -569,6 +573,8 @@ export function withFormatReminder(
   const limit = options.replyChars ? lengthLimit(options.replyChars, options.characterPrompt ?? "", options.shortReply) : undefined;
   const castNames = (options.cast ?? []).map((m) => m.name.trim());
   const documentFormat = options.replyFormat && options.replyFormat !== "chat" ? options.replyFormat : null;
+  const game = options.statusWindow?.gameLimits;
+  const history = options.statusWindow?.gameLimits ? normalizedGameHistory(turns, options.statusWindow) : turns;
   const rules = [
     castNames.length
       ? '답변 첫 줄에 <status date="…" location="…" emotion="…" cast="…"/> 태그를 먼저 쓰고 둘째 줄부터 본문'
@@ -587,7 +593,9 @@ export function withFormatReminder(
     options.replyChars
       ? `본문은 공백 포함 ${limit ?? lengthRange(options.replyChars)}${limit ? " (상한이며 최소 분량이 아님)" : ""}`
       : "",
-    options.protectPlayerTurn
+    game && !documentFormat
+      ? "이번에 요청한 행동은 규칙과 소지품이 허용하면 이 턴에 실행하고 결과를 확정한다. 구매·사용 의사를 분명히 밝히면 대사로 요청해도 처리한다. 다시 묻거나 다음 턴으로 미루지 않는다. 사용자가 지시하지 않은 다음 행동과 대사를 대신 결정하지 않는다"
+      : options.protectPlayerTurn
       ? "이전 답변의 질문·대사는 그 인물이 한 말이다. 이번 사용자 입력의 지문·침묵을 발화로 바꾸지 말고, 사용자가 직접 쓴 행동까지만 사실로 둔다. 이후 장면은 캐릭터와 주변 환경만 묘사한다. 사용자의 위치·시선·자세·표정은 입력 그대로 고정하고 추측도 하지 않는다. 예를 들어 사용자가 만나자고 해도 사용자가 걸어오거나 도착했다고 쓰지 않는다. 사용자가 반응할 차례에서 멈춘다"
       : "",
     options.dialogueMultiplier === 0.5
@@ -595,14 +603,17 @@ export function withFormatReminder(
       : options.dialogueMultiplier === 0.75
         ? "짧은 한 장면 안에서 상대의 반응과 그 이유를 간결히 보여 주고 다음 전개로 넘어가지 않는다"
         : "",
+    game && !documentFormat
+      ? "직전 상태에서 이번 판정만 반영한다. 구매는 가격 차감과 수량 증가를 동시에, 사용은 수량 감소와 효과를 동시에 반영한다. 퀘스트 조건을 달성했다면 같은 턴에 완료 1과 최초 보상을 함께 반영한다. 수치와 본문이 일치해야 한다. 모든 값은 단위 없는 정수다"
+      : "",
     statusWindowReminder(options.statusWindow),
   ].filter(Boolean);
   const context = options.context?.trim() ? `${CONTEXT_OPEN}\n${options.context.trim()}\n${CONTEXT_CLOSE}` : "";
   const tail = [context, `(형식: ${rules.join(", ")})`].filter(Boolean).join("\n\n");
   if (options.placement === "system") {
-    return [...turns.slice(0, index + 1), { role: "system", content: tail }, ...turns.slice(index + 1)];
+    return [...history.slice(0, index + 1), { role: "system", content: tail }, ...history.slice(index + 1)];
   }
-  return turns.map((t, i) => (i === index ? { ...t, content: `${t.content}\n\n${tail}` } : t));
+  return history.map((t, i) => (i === index ? { ...t, content: `${t.content}\n\n${tail}` } : t));
 }
 
 /**

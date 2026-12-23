@@ -25,6 +25,7 @@ import { imageAssets, MULTI_IMAGE_MAX, SITE_IMAGE_PREFIXES, type BodyImages } fr
 import { segmentReply } from "@/lib/chat-segments";
 import { PREVIEW_CHAT_LIMIT } from "@/lib/config";
 import { currentStatusWindow, statusWindowDisplay } from "@/lib/status-window";
+import { draftStatusWindow } from "@/lib/game";
 import { canPreview, scenarioStart, type CharacterDraft } from "@/lib/validation/character";
 import { cn } from "@/lib/utils";
 import { PreviewChecks } from "./preview-checks";
@@ -202,7 +203,7 @@ export function PreviewChat({
   const palette = useCommandPalette({ input, setInput, commands, disabled: !ready || limitReached, textareaRef: inputRef });
 
   // 고정 상태창: 본 채팅과 같은 패널을 같은 규칙(답변 원문의 태그, 없으면 앞 답변·시작 값)으로 보여 준다.
-  const statusConfig = draft.chatSettings.statusWindow;
+  const statusConfig = draftStatusWindow(draft.chatSettings);
   // 채팅 테스트는 메시지가 PREVIEW_CHAT_LIMIT개 안이라 렌더마다 계산해도 가볍다 (React Compiler가 알아서 기억한다).
   // 시작 값 출처를 정한 항목은 고른 시작 설정의 날짜·시간·장소로 시작한다 (서버가 모델에 보내는 첫 장면 태그와 같다).
   // HTML 디자인도 여기서 읽는다(설정·이름·시작 설정이 그대로면 React Compiler가 이전 결과를 쓴다).

@@ -193,6 +193,11 @@ function promptText(prompt: PromptMessage[]) {
 function mockStatusWindow(prompt: PromptMessage[]) {
   const sample = prompt.map(messageText).join("\n").match(/<hud [^>]*\/>/g)?.at(-1);
   if (!sample) return "";
+  // 모의 게임에서도 진척과 레벨 계산을 확인할 수 있게 한다. 실제 게임은 모델이 성과를 판정한다.
+  if (sample.startsWith('<hud 레벨="…" 경험치="…"') && prompt.some(m => m.role === "system" && messageText(m).includes("# 채팅 게임"))) {
+    const previous = prompt.filter(m => m.role === "assistant").map(messageText).join("\n").match(/<hud 레벨="\d+" 경험치="\d+"[^>]*\/>/g)?.at(-1);
+    if (previous) return "\n" + previous.replace(/경험치="(\d+)"/, (_, value) => `경험치="${Number(value) + 25}"`);
+  }
   let n = 0;
   return `\n${sample.replace(/"…"/g, () => `"모의 값 ${++n}"`)}`;
 }

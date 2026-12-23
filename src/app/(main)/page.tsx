@@ -127,7 +127,7 @@ function HomeEmpty() {
     <div className="flex flex-col items-center gap-2 py-20 text-center">
       <p className="font-semibold">아직 보여 드릴 캐릭터가 없어요</p>
       <p className="text-sm text-muted-foreground">첫 캐릭터의 주인공이 되어 보세요.</p>
-      <Link href="/character/new" className="bg-brand mt-2 rounded-full px-4 py-2 text-sm font-semibold text-white">
+      <Link href="/create" className="bg-brand mt-2 rounded-full px-4 py-2 text-sm font-semibold text-white">
         캐릭터 만들기
       </Link>
     </div>
