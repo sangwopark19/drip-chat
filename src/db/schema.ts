@@ -2,6 +2,7 @@ import type { ReplyFormat, ReplyLayout, ReplyLayouts } from "@/lib/reply-layout"
 import type { GameLimits } from "@/lib/game";
 import type { GameConfig } from "@/lib/validation/game";
 import type { SpendResult } from "@/lib/points";
+import type { SajuResult } from "@/lib/fortune/saju";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -1987,6 +1988,36 @@ export const rateLimits = pgTable("rate_limits", {
   count: integer("count").notNull().default(0),
   resetAt: timestamp("reset_at", { withTimezone: true, precision: 3 }).notNull(),
 }).enableRLS();
+
+/**
+ * 아른 새해 운세의 '내 사주'. 회원이 저장을 눌렀을 때만 생기고 한 명에 하나다. 생년월일과 성별은 기본 프로필(user)의 값을 쓴다.
+ * 마이페이지 > 내 사주에서 지우거나 탈퇴하면 함께 지워진다 (lib/fortune/profile.ts).
+ */
+export const sajuProfiles = pgTable("saju_profiles", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  /** HH:MM (한국 시각). 모르면 null */
+  birthTime: text("birth_time"),
+  /** 넣은 달력: solar | lunar. 기본 프로필에는 양력으로 바꾼 날짜가 들어간다 */
+  calendar: text("calendar").notNull().$type<"solar" | "lunar">(),
+  leapMonth: boolean("leap_month").notNull().default(false),
+  /** 저장한 때의 계산 결과와 규칙. 규칙을 고쳐도 저장한 결과는 그대로 보여 준다 */
+  result: jsonb("result").$type<SajuResult>().notNull(),
+  ruleVersion: text("rule_version").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+}).enableRLS();
+
+/** 새해 운세의 일별 합계. 누가 보았는지는 남기지 않는다 (lib/fortune/usage.ts) */
+export const fortuneDailyTotals = pgTable("fortune_daily_totals", {
+  /** 한국 날짜 YYYY-MM-DD */
+  day: text("day").notNull(),
+  /** saju | star | tarot */
+  kind: text("kind").notNull(),
+  member: boolean("member").notNull(),
+  views: integer("views").notNull().default(0),
+  turns: integer("turns").notNull().default(0),
+  saves: integer("saves").notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.day, t.kind, t.member] })]).enableRLS();
 
 /** 관리자 조치 기록 (내부용, 사용자에게 보이지 않는다) */
 export const adminActions = pgTable(

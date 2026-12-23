@@ -435,6 +435,13 @@
       "when": 1797922126595,
       "tag": "0061_attendance_free_replies",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798006650343,
+      "tag": "0062_mute_rockslide",
+      "breakpoints": true
     }
   ]
 }
