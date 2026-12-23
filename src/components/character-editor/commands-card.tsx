@@ -31,7 +31,7 @@ const EXAMPLE = {
   instruction: "2장 '폭풍 전야'로 장면을 넘겨 줘. 시간은 사흘 뒤 밤, 장소는 항구 창고.",
 };
 
-export function CommandsCard({ draft, update, problems }: TabProps) {
+export function CommandsCard({ draft, update, problems, allowTemplate = true }: TabProps & { allowTemplate?: boolean }) {
   const commands = draft.chatSettings.commands ?? [];
   const full = commands.length >= LIMITS.count;
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -184,10 +184,10 @@ export function CommandsCard({ draft, update, problems }: TabProps) {
                       }}
                       className="min-h-10 rounded-lg border border-border bg-background px-3"
                     >
-                      {REPLY_FORMATS.map((f) => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
+                      {REPLY_FORMATS.filter(f => allowTemplate || f !== "custom").map((f) => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
                     </select>
                   </label>
-                  {c.format === "custom" && <CommandTemplateField id={c.id} source={c.template ?? ""} onChange={template => patch(c.id, { template })} />}
+                  {allowTemplate && c.format === "custom" && <CommandTemplateField id={c.id} source={c.template ?? ""} onChange={template => patch(c.id, { template })} />}
                   {c.format && c.format !== "chat" && c.format !== "custom" && (
                     <p className="mb-2 text-xs leading-relaxed text-muted-foreground">
                       {c.format === "board" ? "게시글과 SNS를 제목·본문·댓글로 나눠요." : c.format === "messenger" ? "보낸 사람과 내용을 한 줄씩 보여 줘요." : "일기·편지에 표와 인용문을 쓸 수 있어요."}

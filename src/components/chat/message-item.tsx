@@ -52,6 +52,7 @@ import { CommandChip } from "./command-palette";
 import { layoutIndex, selectedLayout, type ReplyLayout, type ReplyLayouts } from "@/lib/reply-layout";
 import { CommandDocument } from "./command-document";
 import { MessageBody } from "./message-body";
+import { AnswerTyping, UserBubble } from "./room-layout";
 import { Face, ReplySegments, type ResolveSpeaker } from "./reply-segments";
 
 export { findEmotionImage };
@@ -128,7 +129,7 @@ function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
   const amount = (value: number) => `${value.toLocaleString()}${POINT_NAME}`;
   const rows: { label: string; value: string }[] = [
     { label: "본문 (공백 포함)", value: `${receipt.chars.toLocaleString()}자` },
-    { label: "모델·노트·기억", value: amount(receipt.base) },
+    { label: `모델·노트·기억${receipt.freeReply ? " (출석 무료 답변)" : ""}`, value: amount(receipt.base) },
     ...(receipt.output > 0 ? [{ label: "긴 답변", value: `+${amount(receipt.output)}` }] : []),
     ...(receipt.thinking > 0 ? [{ label: "생각", value: `+${amount(receipt.thinking)}` }] : []),
     ...(receipt.refunded > 0 ? [{ label: "끊긴 답변 환불", value: `−${amount(receipt.refunded)}` }] : []),
@@ -137,7 +138,7 @@ function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
     <Popover>
       <PopoverTrigger asChild>
         <button type="button" id={badgeId} aria-label="이번 답변 차감 내역" aria-labelledby={`${badgeId}-value ${badgeId}`} className="ml-1 shrink-0 rounded px-1 text-[13px] text-muted-foreground tabular-nums">
-          <span id={`${badgeId}-value`}>{receipt.chars.toLocaleString()}자 · {charged.toLocaleString()}{POINT_NAME}</span>
+          <span id={`${badgeId}-value`}>{receipt.chars.toLocaleString()}자 · {receipt.freeReply && charged === 0 ? "무료" : `${charged.toLocaleString()}${POINT_NAME}`}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent className="flex max-w-72 flex-col gap-2 text-[13px]">
@@ -148,6 +149,7 @@ function ReceiptBadge({ receipt }: { receipt: ReplyReceipt }) {
             <span className="shrink-0 tabular-nums">{r.value}</span>
           </p>
         ))}
+        {receipt.freeReply === "returned" && <p className="break-keep opacity-80">짧게 끊긴 답변이라 오늘 무료 답변 횟수를 돌려드렸어요.</p>}
         {receipt.returned > 0 && receipt.refunded === 0 && <p className="break-keep opacity-80">중간에 끊긴 답변이라 긴 답변 값 {amount(receipt.returned)}은 돌려드렸어요.</p>}
       </PopoverContent>
     </Popover>
@@ -395,10 +397,9 @@ function MessageItemInner(props: Props) {
             {userBody && <MessageBody text={userBody} className={props.textSizeClass} />}
           </div>
         ) : (
-          <div className={cn("flex max-w-[85%] flex-col gap-1.5 rounded-2xl rounded-tr-md px-4 py-2.5 ring-1", props.bubbleClass)}>
+          <UserBubble text={userBody} textClassName={props.textSizeClass} bubbleClass={props.bubbleClass}>
             {shortcutChip}
-            {userBody && <MessageBody text={userBody} className={props.textSizeClass} />}
-          </div>
+          </UserBubble>
         )}
         <div className={cn("flex justify-end opacity-100 transition [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100", props.storyMode && "justify-start")}>
           {!editing && !streaming && menu}
@@ -407,13 +408,7 @@ function MessageItemInner(props: Props) {
     );
   }
 
-  const typing = (
-    <span role="status" aria-label="답변 생성 중" className="inline-flex gap-1 py-1 motion-reduce:[&>*]:animate-none">
-      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.3s]" />
-      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.15s]" />
-      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground" />
-    </span>
-  );
+  const typing = <AnswerTyping />;
 
   const metaChip = (parsed.meta.date || parsed.meta.location) && (
     <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">

@@ -153,7 +153,7 @@ export function HomeLineupEditor({ initial, catalog, promotions }: {
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
           <p className="text-muted-foreground">
             <strong className="mr-2 text-foreground">{custom ? "직접 편성" : "자동 편성"}</strong>
-            {area === "christmas" ? "기획전 참여작" : "부스트 기간이 남은 작품"} {candidates.length}편
+            {area === "christmas" ? "기획전 참여작" : "공개 7일 안의 신작과 부스트 대상"} {candidates.length}편
           </p>
           {(current.opening.length > 0 || current.later.length > 0) ? (
             <Button size="sm" variant="outline" disabled={pending} onClick={() => {
@@ -207,7 +207,7 @@ export function HomeLineupEditor({ initial, catalog, promotions }: {
             {promotion ? opening
               ? "표지를 끌거나 번호를 눌러 순서를 바꾸세요. 직접 편성하면 고른 작품만 먼저 보여요."
               : "직접 편성하면 첫 화면에서 뺀 작품과 새로 참여한 작품은 더보기에서 이 순서로 보여요."
-              : opening ? "표지를 끌거나 번호를 눌러 순서를 바꾸세요. 빈자리는 자동 추천으로 채워요."
+              : opening ? "표지를 끌거나 번호를 눌러 순서를 바꾸세요. 빈자리에는 신작과 완성도 높은 작품이 자동으로 들어가고, 세 칸까지는 4·8·12번째에 나눠 보여요."
               : "홈 전체와 자동 편성 중인 일반 필터에서는 더보기 이후에 보여요. 홈 이어보기에서도 빠져요."}
           </p>
           <ol className={cn("grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3", !(promotion && ids.length === 3) && "xl:grid-cols-4")}>

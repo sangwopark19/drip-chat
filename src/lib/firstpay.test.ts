@@ -7,7 +7,7 @@ import { nanoid } from "nanoid";
 import { closeDb, db, getDb } from "@/db";
 import { orders, user } from "@/db/schema";
 import { getBalance } from "@/lib/points";
-import { firstPayIssueDate, requestFirstPayWindow } from "./firstpay";
+import { cancelFirstPay, firstPayEasyMethods, firstPayIssueDate, requestFirstPayWindow } from "./firstpay";
 import { completeFirstPayReturn, paymentProvider, paymentProviderFor, realPaymentsOpen, recoverStaleFirstPayOrders, type FirstPayReturn } from "./payments";
 
 /*
@@ -50,7 +50,7 @@ function mockFirstPay(handler: (call: Call) => unknown) {
 }
 
 /** 대기 중인 퍼스트페이(개발계) 주문. claimedMinutesAgo를 주면 그만큼 전에 승인을 맡은 요청이 선점한 주문 */
-async function pendingOrder(opts: { productId?: string; amount?: number; claimedMinutesAgo?: number } = {}) {
+async function pendingOrder(opts: { productId?: string; amount?: number; claimedMinutesAgo?: number; method?: string } = {}) {
   const userId = `u_${nanoid(10)}`;
   await db.insert(user).values({ id: userId, name: "테스터", email: `${userId}@test.local` });
   const [order] = await db
@@ -63,6 +63,7 @@ async function pendingOrder(opts: { productId?: string; amount?: number; claimed
       orderName: "드립 5,000 (+250)",
       amount: opts.amount ?? 5000,
       provider: "firstpay_test",
+      method: opts.method,
       ...(opts.claimedMinutesAgo === undefined
         ? {}
         : { paymentKey: `FD${nanoid(8)}`, updatedAt: new Date(Date.now() - opts.claimedMinutesAgo * 60_000) }),
@@ -295,5 +296,96 @@ describe("completeFirstPayReturn", () => {
     const result = await completeFirstPayReturn(returned({ id: "ord_missing", amount: 1000 }));
     assert.deepEqual(result, { ok: false, orderId: null, code: "ORDER_NOT_FOUND", message: "주문을 찾을 수 없어요" });
     assert.equal(calls.length, 0);
+  });
+});
+
+describe("간편결제 다이렉트", () => {
+  const input = { orderId: "ord_easy00001", createdAt: new Date("2026-12-22T03:00:00Z"), orderName: "크라운", amount: 1000, returnUrl: "https://example.invalid/r" };
+  const live = async (run: () => Promise<void>) => {
+    process.env.FIRSTPAY_ENV = "product";
+    try { await run(); } finally { delete process.env.FIRSTPAY_ENV; }
+  };
+
+  test("운영계에서만 간편결제 화면을 바로 열고, 카드 결제창에는 간편결제를 붙이지 않는다", async () => {
+    const calls = mockFirstPay(() => new Error("호출 금지"));
+    await assert.rejects(requestFirstPayWindow({ ...input, easy: "naverpay" }), /테스트 환경/);
+    assert.equal(calls.length, 0);
+    await live(async () => {
+      const sent = mockFirstPay((call) => ({ code: "0000", data: { forwardUrl: new URL("/pc", call.url).href, forwardMUrl: new URL("/m", call.url).href } }));
+      await requestFirstPayWindow({ ...input, easy: "naverpay" });
+      await requestFirstPayWindow(input);
+      assert.deepEqual([sent[0].body.payMethod, sent[0].body.directView, sent[0].body.cardSelect], ["SP", true, "X7"]);
+      assert.deepEqual([sent[1].body.payMethod, sent[1].body.directView, sent[1].body.cardSelect, sent[1].body.simplepayView], ["CC", undefined, undefined, false]);
+    });
+  });
+
+  test("추가 간편결제도 계약과 사용 가능 여부를 구별하고 해당 코드로 직접 호출한다", async () => {
+    const methods = [["samsungpay", "X9"], ["samsungwallet", "Y1"], ["lpay", "X5"], ["elevenpay", "W1"]] as const;
+    const payMethods = methods.map(([, isuNo]) => ({ isuNo, payMethod: "SP", available: isuNo !== "Y1" }));
+    mockFirstPay(() => ({ code: "0000", data: { mxId: "testcorp", payMethods } }));
+    assert.deepEqual((await firstPayEasyMethods()).filter((m) => m.contracted),
+      methods.map(([method, code]) => ({ method, contracted: true, available: code !== "Y1" })));
+    await live(async () => {
+      const calls = mockFirstPay(({ url }) => ({ code: "0000", data: { forwardUrl: new URL("/pc", url).href, forwardMUrl: new URL("/m", url).href } }));
+      for (const [easy] of methods) await requestFirstPayWindow({ ...input, easy });
+      assert.deepEqual(calls.map(({ body }) => [body.payMethod, body.directView, body.cardSelect]), methods.map(([, code]) => ["SP", true, code]));
+    });
+  });
+
+  test("간편결제 주문은 간편결제로 취소하고, 원거래가 없을 때만 카드로 한 번 더 찾는다", async () => {
+    const cancel = (method: string) => cancelFirstPay({ ...input, reason: "고객 요청", tid: "t1", method });
+    let calls = mockFirstPay(() => ({ code: "0000", data: { replyCode: "0000" } }));
+    await cancel("카카오페이 (국민카드)");
+    await cancel("신용카드 (국민카드)");
+    assert.deepEqual(calls.map((c) => c.body.payMethod), ["SP", "CC"]);
+    calls = mockFirstPay((call) => ({ code: "0000", data: { replyCode: call.body.payMethod === "SP" ? "P502" : "0000" } }));
+    await cancel("네이버페이");
+    assert.deepEqual(calls.map((c) => c.body.payMethod), ["SP", "CC"]);
+    calls = mockFirstPay(() => ({ code: "0000", data: { replyCode: "P568" } }));
+    await cancel("네이버페이");
+    assert.equal(calls.length, 1);
+  });
+
+  test("계약한 간편결제와 사용 가능 여부를 조회하고 다른 가맹점 응답은 믿지 않는다", async () => {
+    const calls = mockFirstPay(() => ({ code: "0000", data: { mxId: "testcorp", payMethods: [
+      { isuNo: "04", name: "현대", payMethod: "CC", available: true },
+      { isuNo: "X4", name: "KAKAOPAY", payMethod: "SP", available: true },
+      { isuNo: "X7", name: "NAVERPAY", payMethod: "SP", available: false },
+    ] } }));
+    const list = await firstPayEasyMethods();
+    assert.deepEqual(calls[0].body, { mxId: "testcorp", callHash: sha256("testcorppass-key") });
+    assert.deepEqual(list.filter((m) => m.contracted), [{ method: "kakaopay", contracted: true, available: true }, { method: "naverpay", contracted: true, available: false }]);
+    mockFirstPay(() => ({ code: "0000", data: { mxId: "other", payMethods: [] } }));
+    await assert.rejects(firstPayEasyMethods());
+  });
+
+  test("승인 응답의 간편결제 구분으로 실제 수단 이름을 남긴다", async () => {
+    for (const [appFlag, issName, expected] of [
+      ["K", "국민카드", "카카오페이 (국민카드)"], ["r", "", "네이버페이 (머니)"], ["N", "국민카드", "신용카드 (국민카드)"],
+      ["S", "신한", "삼성페이 (신한)"], ["J", "", "삼성월렛 (머니)"], ["L", "롯데", "L페이 (롯데)"], ["C", "", "11페이"],
+    ]) {
+      const order = await pendingOrder();
+      mockFirstPay(() => approved(order, { payMethod: "SP", appFlag, issName }));
+      assert.equal((await completeFirstPayReturn(returned(order))).ok, true);
+      assert.equal((await orderRow(order.id)).method, expected);
+    }
+  });
+
+  test("구분 값이 없거나 모르는 값이면 고른 간편결제 이름을 남겨 환불도 간편결제로 보낸다", async () => {
+    for (const [method, appFlag, issName, expected] of [
+      ["카카오페이", undefined, "국민카드", "카카오페이 (국민카드)"], ["토스페이", "N", "", "토스페이"], ["네이버페이", "?", "", "네이버페이"],
+      // 결제사가 다른 수단으로 알려 주면 그 값을 따른다.
+      ["카카오페이", "T", "신한", "토스페이 (신한)"],
+      ["신용·체크카드", undefined, "국민카드", "신용카드 (국민카드)"],
+    ] as const) {
+      const order = await pendingOrder({ method });
+      mockFirstPay(() => approved(order, { payMethod: "SP", appFlag, issName }));
+      assert.equal((await completeFirstPayReturn(returned(order))).ok, true);
+      const saved = await orderRow(order.id);
+      assert.equal(saved.method, expected);
+      const calls = mockFirstPay(() => ({ code: "0000", data: { replyCode: "0000" } }));
+      await cancelFirstPay({ ...input, reason: "고객 요청", tid: "t1", method: saved.method });
+      assert.deepEqual(calls.map(({ body }) => body.payMethod), [expected.startsWith("신용카드") ? "CC" : "SP"]);
+    }
   });
 });

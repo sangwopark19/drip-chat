@@ -29,18 +29,17 @@ export type HomeLineup = z.infer<typeof homeLineupSchema>;
 export type HomeLineups = Record<HomeArea, HomeLineup>;
 
 // 홈 편성 순서. 이름 변경·동명 작품의 영향을 받지 않도록 공개 작품 ID를 쓴다.
+// 12칸 중 세 칸은 비워 신작과 완성도 높은 작품이 들어가게 한다(first-shelves.ts fillFirstPage).
 const opening = [
   "dab8d2e7-ce74-42bb-a83f-8f20672f5f6f",
   "3e2bd607-8457-4c0e-8f38-956fdfa2232b",
   "43024a5a-3936-47ce-8d21-99d677415b0e",
-  "e73bf360-d7ee-4b09-b416-47e1a4e02d36",
-  "097662c3-52f5-4b18-87b6-2cbb5458371d",
+  "0ee808dd-b5d0-4b0d-8926-deafe8809555",
   "d0e8a40d-bcbd-41ac-9a02-9582346e4bbb",
   "7c4186e4-6c4d-489b-8d13-d20db9eea38a",
   "100c8de0-4767-420a-aba3-0c8bbc2ed728",
   "f9ed8f33-c4b4-45d5-9b8b-c5269006cded",
   "fbe0dbad-eb69-467f-a9a0-59edba3702f2",
-  "e91f75f7-38fa-4d40-9386-2c909db05f1c",
 ];
 const later = ["5573b4f7-7a07-479b-968e-b9e07cdf8fa1"];
 

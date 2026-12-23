@@ -5,6 +5,7 @@ import { changeMemory, memoryChange, memoryStatus } from "./memory-pass";
 import { controls } from "./controls";
 import { pushRoute } from "./push";
 import { handleMedia, handleSafety, handleStudio } from "@/lib/access";
+import { handleStudioAi } from "./studio-ai";
 import { handleStore } from "@/lib/store/handler";
 import { createHmac, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -52,7 +53,10 @@ export async function mobileRequest(request: Request, background: Background) {
       !/^([1-9]\d{0,8})$/.test(request.headers.get("x-app-build") ?? "") ||
       (request.headers.has("origin") && request.headers.get("origin") !== "https://" + config.host))) return unavailable();
     const maxBytes = path === "/studio/covers" ? 2_800_000 :
-      path.startsWith("/studio/drafts/") || path === "/purchases/verify" ? 71680 : 16 * 1024;
+      path.startsWith("/studio/drafts/") || path === "/studio/preview" ? 2 * 1024 * 1024 :
+      path === "/studio/generate" || path === "/studio/cast/candidates" ? 1024 * 1024 :
+      path === "/studio/transfer" ? 76 * 1024 :
+      path === "/purchases/verify" ? 71680 : 16 * 1024;
     const address = (config.realm === "prod" ? "https://" : "http://") + config.host + url.pathname;
     if (method !== "GET" && method !== "DELETE") {
       if (
@@ -78,6 +82,7 @@ export async function mobileRequest(request: Request, background: Background) {
         method,
         headers: request.headers,
         body: Buffer.concat(chunks),
+        signal: request.signal,
       });
     }
     if (method === "DELETE")
@@ -94,7 +99,7 @@ export async function mobileRequest(request: Request, background: Background) {
         const flags = await controls(p.platform);
         if (versionGate(Number(request.headers.get("x-app-build")), flags.minBuild, flags.availableBuild, path)) return response(426, "upgrade_required");
         if (
-          (!flags.turns && method === "POST" && path.endsWith("/turns")) ||
+          (!flags.turns && method === "POST" && (path.endsWith("/turns") || path === "/studio/preview")) ||
           (!flags.store && path === "/orders" && method === "POST")
         )
           return response(403, "restricted");
@@ -123,6 +128,7 @@ export async function mobileRequest(request: Request, background: Background) {
       const extension =
         (await handleCommunity(request, path, db, p)) ??
         (await handleMedia(request, path, db, p, background)) ??
+        (await handleStudioAi(request, path, db, p)) ??
         (await handleStudio(request, path, db, p)) ??
         (await handleSafety(request, path, db, p)) ??
         (await handleStore(request, path, config, secret, p));

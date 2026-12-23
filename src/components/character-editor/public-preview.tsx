@@ -65,6 +65,7 @@ export default function PublicPreview({ draft, selection, userName, meta, catego
               <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 self-end">
                 <h2 className="min-w-0 break-words font-serif text-[25px] font-bold leading-tight tracking-tight">{name}</h2>
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
+                  {draft.chatSettings.game && <Badge variant="secondary">채팅 게임</Badge>}
                   {pairingBadges(card.pairing).filter(label => label !== category).map(label => <span key={label}>{label}</span>)}
                   {category && <span>{category}</span>}
                   {card.isAdult ? <Badge variant="destructive">19</Badge> : <span>전체 이용가</span>}

@@ -1,0 +1,149 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { chromium } from "playwright-core";
+import { webViewDocument } from "@/lib/mobile/document";
+
+// 네트워크를 열지 않고 빌드된 JS와 CSS, 앱 문서, V1 브리지의 조합을 실행한다.
+// 앱 바이너리를 바꾸지 않는 웹 배포도 채팅·제작의 첫 화면이 열려야 통과한다.
+async function verify() {
+  const browser = await chromium.launch({ channel: "chrome", env: { HOME: process.env.HOME, PATH: process.env.PATH } });
+  const origin = "http://127.0.0.1:3817";
+  const workId = "ace4794e-6301-4df9-a36f-0cb18dd1b9b0";
+  const picture = "56e7b070-0994-4ea3-a4a5-f6f8145b7341";
+  try {
+    for (const screen of ["explore", "room", "studio"] as const) {
+      const page = await browser.newPage({ viewport: { width: 390, height: 844 }, offline: true });
+      page.setDefaultTimeout(6000);
+      const errors: string[] = [];
+      page.on("pageerror", e => errors.push(e.message));
+      page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+      await page.route("**/*", async route => {
+        const url = new URL(route.request().url());
+        if (url.origin === origin && !url.search) {
+          const path = url.pathname;
+          if (path === "/m/bootstrap") {
+            const html = webViewDocument("1");
+            return route.fulfill({ body: await html.text(), headers: Object.fromEntries(html.headers) });
+          }
+          if (/^\/m\/(?:shared\.css|(?:shared|view|media|community|studio)\.js)$/.test(path) || path === "/icons/app-192.png")
+            return route.fulfill({ body: await readFile("public" + path), contentType: path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : "image/png" });
+          const reply = (data: unknown) => route.fulfill({ json: { v: 1, data } });
+          if (path === "/api/mobile/v1/views/redeem")
+            return reply({ screen, epoch: 1, params: screen === "room" ? { roomId: "test" } : {}, csrf: "test", expiresAt: new Date(Date.now() + 600000) });
+          if (screen === "explore" && path === "/api/mobile/v1/works")
+            return reply({ items: [{ workId, title: "시계 공방", version: 3,
+              scenes: [{ key: "first", label: "낮의 공방" }, { key: "night", label: "밤의 공방" }] }] });
+          if (screen === "explore" && path === "/api/mobile/v1/intents") {
+            assert.deepEqual(route.request().postDataJSON(), { workId, version: 3, sceneKey: "night" });
+            return reply({ intent: "intent" });
+          }
+          if (screen === "explore" && path === "/api/mobile/v1/rooms") {
+            assert.deepEqual(route.request().postDataJSON(), { intent: "intent", mode: "resume" });
+            return reply({ roomId: "test" });
+          }
+          if (screen === "room" && path === `/api/mobile/v1/works/${workId}/cover/${picture}`)
+            return route.fulfill({ contentType: "image/webp", body: Buffer.from(
+              "UklGRjwAAABXRUJQVlA4IDAAAAAQAgCdASoCAAIAAUAmJaACdLoB+AH4AAPIAP7v/cP/ewWCc+/9bv/0YN/lF8sYAAA=", "base64") });
+          if (screen === "room" && path === "/api/mobile/v1/rooms/test")
+            return reply({ title: "시계 공방", workId, versionId: "version", base: 60, seq: 1,
+              opening: { title: "밤의 공방", speaker: "도윤", situation: "종이 울렸다.", firstMessage: '"열두 시예요."',
+                playGuide: "시계를 찾으세요.", replySuggestions: ["고장 났나요?"] },
+              commands: [{ id: "command0", name: "수리", description: "시계를 고친다." }],
+              speakers: [{ name: "도윤", coverId: picture }], assets: [{ code: "clock", emotion: "시계", coverId: picture }],
+              messages: [{ role: "assistant", id: "a", text: '@도윤@ "반가워요."\nimg:clock' }],
+              statusWindow: { display: { title: "게임 현황", fields: [{ id: "gameLevel", label: "레벨", key: "레벨", initial: "1" }] }, values: { gameLevel: "2" } } });
+          if (screen === "room" && path === "/api/mobile/v1/rooms/test/position") return reply({});
+          if (screen === "studio" && path === "/api/mobile/v1/studio")
+            return reply({ canCreate: true, canUpload: true, models: [{ id: "test", name: "모델", cost: 0, tier: "base", supportsReasoning: false }], categories: [{ id: "test", name: "일상" }], items: [] });
+        }
+        errors.push("허용하지 않은 요청 " + url.pathname);
+        return route.abort();
+      });
+      await page.addInitScript(() => {
+        document.addEventListener("securitypolicyviolation", e => console.error("앱 보안 정책 위반", e.violatedDirective));
+        Object.assign(window, { ReactNativeWebView: { postMessage(raw: string) {
+          const message = JSON.parse(raw);
+          if (message.type === "READY") document.documentElement.dataset.ready = "yes";
+          if (message.type === "OPEN_ROOM") document.documentElement.dataset.room = message.payload.roomId;
+        } } });
+      });
+      await page.goto(origin + "/m/bootstrap");
+      const dispatch = (type: string) => page.evaluate(type => {
+        window.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({
+          type, epoch: 1, sessionEpoch: 1, ticket: "test", nonce: "test-session-nonce", guest: false,
+        }) }));
+      }, type);
+      await dispatch("HELLO");
+      await page.locator("html[data-ready=yes]").waitFor();
+      await dispatch("INIT");
+      if (screen === "explore") {
+        await page.getByRole("button", { name: /밤의 공방/ }).click();
+        await page.locator("html[data-room=test]").waitFor();
+      } else if (screen === "room") {
+        await page.getByText("게임 현황", { exact: true }).first().waitFor();
+        await page.getByText("도윤", { exact: true }).first().waitFor();
+        await page.locator('img[alt="시계"][src^="blob:"]').waitFor();
+        await page.locator('img[alt=""][src^="blob:"]').first().waitFor();
+        await page.locator("summary").click();
+        await page.getByText("시계를 찾으세요.").waitFor();
+        const field = page.getByRole("textbox", { name: "메시지 입력" });
+        await page.getByRole("button", { name: /추천 답변 1/ }).click();
+        assert.equal(await field.inputValue(), "고장 났나요?");
+        await page.getByRole("button", { name: "단축어 열기" }).click();
+        await page.getByRole("option", { name: /시계를 고친다/ }).click();
+        assert.equal((await field.inputValue()).trimEnd(), "/수리 고장 났나요?");
+        await page.getByRole("button", { name: "보내기", exact: true }).waitFor();
+      } else {
+        await page.getByRole("button", { name: /채팅 게임 만들기/ }).click();
+        await page.getByRole("button", { name: "AI 초안" }).waitFor();
+        await page.getByRole("button", { name: "예시로 시작" }).click();
+        const name = await page.locator("#character-name").inputValue();
+        assert.ok(name);
+        await page.getByRole("button", { name: "상세 모드" }).click();
+        const tab = (name: string) => page.getByRole("tab", { name, exact: true }).click();
+        const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+        await page.locator("#game-goal").fill("등대를 켠다");
+        await tab("프로필");
+        assert.equal(await page.locator("#character-name").inputValue(), name);
+        await tab("등장인물");
+        await click("인물 추가");
+        await page.locator('[id^="cast-name-"]').fill("온유");
+        await tab("시작 상황");
+        await click("설정 추가");
+        await page.locator("#scenario-title").fill("새벽 공방");
+        await page.locator("#scenario-situation").fill("항구에 종이 울린다.");
+        await page.locator("#scenario-first-message").fill("나침반이 있나요?");
+        await click("온유");
+        await page.locator('[id^="scenario-speaker-"]').click();
+        await page.getByRole("option", { name: "온유" }).click();
+        await tab("로어북");
+        await click("추가");
+        await page.getByLabel("로어북 제목").fill("지도");
+        await click("확인");
+        await page.locator('[id^="lore-content-"]').fill("남쪽 부두에 배가 들어온다.");
+        await page.locator('[id^="lore-keyword-"]').fill("나침반");
+        await page.locator('[id^="lore-keyword-"]').press("Enter");
+        await click("공개 미리보기");
+        const modal = page.getByRole("dialog");
+        await modal.getByText("나침반이 있나요?").first().waitFor();
+        assert.equal(await modal.getByText("남쪽 부두에 배가 들어온다.").count(), 0);
+        await click("이 장면으로 테스트하기");
+        await modal.getByRole("button", { name: "추천 답변" }).waitFor();
+        await click("미리보기 닫기");
+        await tab("기타 설정 및 등록");
+        await page.getByText("전체 이용가", { exact: false }).first().waitFor();
+        assert.equal(await page.getByRole("button", { name: /19세|성인|결제/ }).count(), 0);
+      }
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+      if (screen !== "explore") assert.equal(await page.locator(".bg-background").first().evaluate(el => getComputedStyle(el).backgroundColor), "rgb(255, 252, 250)");
+      await dispatch("PAUSE");
+      await page.getByText("화면을 다시 열어 주세요.").waitFor();
+      assert.equal(await page.locator("textarea, [role=dialog]").count(), 0);
+      assert.deepEqual(errors, []);
+      await page.close();
+      console.log("[webview]", screen, "390px · 공통 화면, 요청 경계, 잠금 확인");
+    }
+  } finally { await browser.close(); }
+}
+
+void verify().catch(error => { console.error(error); process.exitCode = 1; });

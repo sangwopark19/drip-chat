@@ -30,7 +30,7 @@ export const CHECKIN_REWARD = 100;
 export const EVENT_BONUS_DAYS = 7;
 /** 출석 플러스 패스 보유 시 출석마다 추가 지급 */
 export const CHECKIN_PLUS_BONUS = 1500;
-/* 연속 출석 보너스·룰렛 칸은 관리자 운영 설정(리워드)에서 켜고 금액을 정한다(settings.ts, 기본은 꺼짐). */
+/* 누적 출석 보너스·출석한 날의 무료 답변·룰렛 칸은 관리자 운영 설정(리워드)에서 켜고 값을 정한다(settings.ts, 기본은 꺼짐). */
 
 /** 친구 초대 보상: 친구가 첫 실결제를 하면 추천한 사람·가입한 사람 각각 (2026-11 정책안 v2.8: 양쪽 합 2,000, lib/referrals.ts) */
 export const REFERRAL_REWARD = 1000;
@@ -151,6 +151,9 @@ export const SCENARIOS_MAX = 3;
 export const KEYWORD_BOOKS_MAX = 100;
 /** 제작 화면 채팅 테스트 횟수 */
 export const PREVIEW_CHAT_LIMIT = 10;
+// 계정별 제작 테스트 한도는 웹과 앱에서 공유한다.
+export const PREVIEW_DAILY_LIMIT = 100;
+export const PREVIEW_SUGGEST_HOURLY_LIMIT = 30;
 /** 로어북: 최근 몇 개 메시지에서 키워드를 찾을지, 최대 몇 개를 주입할지 */
 export const LOREBOOK_SCAN_MESSAGES = 5;
 export const LOREBOOK_MAX_ENTRIES = 5;

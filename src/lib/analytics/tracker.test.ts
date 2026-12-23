@@ -207,7 +207,7 @@ test("광고 첫 전송에 유효한 새 세션이 있고, 가입 이벤트와 �
     window.__dripAnalytics!.track("auth_kakao_talk_error");
     window.__dripAnalytics!.track("auth_social_error");
     assert.deepEqual(sent.at(-1)!.e.map(e => e.n), ["auth_kakao_talk_timeout", "auth_kakao_talk_error", "auth_social_error"]);
-    for (const name of ["room_order_ready", "store_order_ready"]) {
+    for (const name of ["room_order_ready", "store_order_ready", "pay_window_open"]) {
       window.__dripAnalytics!.track(name);
       assert.equal(sent.at(-1)!.e.at(-1)?.n, name);
     }

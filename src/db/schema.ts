@@ -1,4 +1,6 @@
 import type { ReplyFormat, ReplyLayout, ReplyLayouts } from "@/lib/reply-layout";
+import type { GameLimits } from "@/lib/game";
+import type { GameConfig } from "@/lib/validation/game";
 import type { SpendResult } from "@/lib/points";
 import { sql } from "drizzle-orm";
 import {
@@ -347,6 +349,8 @@ export type StatusWindowButtonGroup = { id: string; label?: string; commands: st
  * 둘 다 없으면 이전과 같은 기본 모양이다.
  */
 export type StatusWindowConfig = {
+  /** 제작자가 입력한 게임의 수치 상한. 서버에서만 만든다. */
+  gameLimits?: GameLimits;
   enabled: boolean;
   title?: string;
   fields: StatusWindowField[];
@@ -356,6 +360,7 @@ export type StatusWindowConfig = {
 
 /** 제작자 권장 채팅 설정. modelConfig는 이 캐릭터 대화의 기본값이고, 사용자가 채팅 설정에서 바꿀 수 있다 */
 export type CharacterChatSettings = {
+  game?: GameConfig;
   modelConfig?: CharacterModelConfig;
   /** 제작자 단축어 (최대 30개, 2026-12 전에는 10개). 없으면 기본 단축어만 쓴다 */
   commands?: CreatorCommand[];
@@ -1270,13 +1275,32 @@ export const checkIns = pgTable(
       .references(() => user.id, { onDelete: "cascade" }),
     /** KST 기준 YYYY-MM-DD */
     day: text("day").notNull(),
-    /** 지급한 드립 (연속 출석 보너스 포함) */
+    /** 지급한 크라운 (누적 출석 보너스 포함) */
     reward: integer("reward").notNull().default(0),
     /** 출석 플러스 보너스 지급 여부 */
     plus: boolean("plus").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.day] })],
+).enableRLS();
+
+/**
+ * 출석한 날 저가 모델로 받는 무료 답변(lib/free-replies.ts). 답변 하나가 한 줄이고, 실패하거나 짧게 끊긴 답변은 줄을 지워 횟수를 돌려준다.
+ * 생성 기록은 방을 지우면 함께 사라지므로 외래 키로 묶지 않는다(방을 지워도 쓴 횟수는 남는다).
+ */
+export const freeReplyUses = pgTable(
+  "free_reply_uses",
+  {
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    generationId: text("generation_id").notNull(),
+    /** 횟수를 센 날 (KST YYYY-MM-DD) */
+    day: text("day").notNull(),
+    modelId: text("model_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.generationId] }), index("free_reply_uses_day_idx").on(t.userId, t.day)],
 ).enableRLS();
 
 /** 룰렛: KST 하루 1회 */
