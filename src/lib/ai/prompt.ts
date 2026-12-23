@@ -306,6 +306,35 @@ export function publicImageCodes(images: CharacterImage[]) {
     .map((i) => ({ code: i.code!.trim(), label: i.emotion.trim() }));
 }
 
+/** 웹 대화와 앱이 사용하는 AI용 소개·상세 설정. 프로필 공개용 정보는 포함하지 않는다. */
+export function characterPromptSections(
+  character: Pick<PromptCharacter, "name" | "description" | "aiSummary" | "systemPrompt" | "systemTemplate" | "details">,
+  fill: (text: string) => string,
+) {
+  const sections: string[] = [];
+  const custom = isSystemTemplate(character.systemTemplate) && isCustomTemplate(character.systemTemplate);
+  const summary = (character.aiSummary ?? character.description).trim();
+  if (custom) {
+    // 커스텀 템플릿은 캐릭터 정보 절 없이 제작자 프롬프트를 그대로 쓴다 (플랫폼 규칙·상대 정보·출력 형식의 기본 틀만 더한다).
+    if (character.systemPrompt.trim()) sections.push(`# 제작자 프롬프트\n${fill(character.systemPrompt.trim())}`);
+  } else {
+    sections.push(
+      [
+        "# 캐릭터 정보",
+        `- 이름: ${character.name}`,
+        summary ? `- 소개: ${fill(summary)}` : "",
+        ...legacyDetailLines(character.details, fill),
+      ]
+        .filter(Boolean)
+        .join("\n"),
+    );
+    if (character.systemPrompt.trim()) {
+      sections.push(`# 캐릭터 상세 설정\n${fill(character.systemPrompt.trim())}`);
+    }
+  }
+  return sections;
+}
+
 export function buildSystemPrompt(input: PromptInput): string {
   const { character, scenario, persona, userNote, replyChars, adultLevel } = input;
   const template = isSystemTemplate(character.systemTemplate) ? character.systemTemplate : DEFAULT_SYSTEM_TEMPLATE;
@@ -348,25 +377,7 @@ export function buildSystemPrompt(input: PromptInput): string {
   const world = worldSection(input.world, fill);
   if (world) sections.push(world);
 
-  const summary = (character.aiSummary ?? character.description).trim();
-  if (custom) {
-    // 커스텀 템플릿은 캐릭터 정보 절 없이 제작자 프롬프트를 그대로 쓴다 (플랫폼 규칙·상대 정보·출력 형식의 기본 틀만 더한다).
-    if (character.systemPrompt.trim()) sections.push(`# 제작자 프롬프트\n${fill(character.systemPrompt.trim())}`);
-  } else {
-    sections.push(
-      [
-        "# 캐릭터 정보",
-        `- 이름: ${character.name}`,
-        summary ? `- 소개: ${fill(summary)}` : "",
-        ...legacyDetailLines(character.details, fill),
-      ]
-        .filter(Boolean)
-        .join("\n"),
-    );
-    if (character.systemPrompt.trim()) {
-      sections.push(`# 캐릭터 상세 설정\n${fill(character.systemPrompt.trim())}`);
-    }
-  }
+  sections.push(...characterPromptSections(character, fill));
 
   if (character.chatSettings?.game) sections.push(gamePrompt(character.chatSettings.game, fill, !!input.statusWindow));
 

@@ -10,7 +10,7 @@ import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
 import { parseCommand } from "@/lib/chat-commands";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { previewLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection";
-import { DEFAULT_OUTPUT_MULTIPLIER, PREVIEW_CHAT_LIMIT } from "@/lib/config";
+import { DEFAULT_OUTPUT_MULTIPLIER, PREVIEW_CHAT_LIMIT, PREVIEW_DAILY_LIMIT } from "@/lib/config";
 import { characterOutputFor } from "@/lib/model-output";
 import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
@@ -27,9 +27,6 @@ import { previewCommands, previewMessagesSchema, previewOptionsSchema, previewSc
  * 차감이 없으므로 내부 보조 모델(lib/ai/models.ts findUtilityChatModel)로 생각 없이 응답하고, 사용자당 하루 요청 수를 서버에서 제한한다.
  * 투킷처럼 필수 정보(대표 이미지·이름·소개·상세 프롬프트·고른 시작 설정)를 모두 채워야 대화할 수 있다(canPreview).
  */
-
-/** 사용자당 하루 채팅 테스트 응답 수 (테스트 한 번 = 최대 PREVIEW_CHAT_LIMIT회) */
-const PREVIEW_DAILY_LIMIT = 100;
 
 const MAX_BODY_BYTES = 512 * 1024;
 

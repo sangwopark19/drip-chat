@@ -25,11 +25,19 @@ main:not([data-surface]) article button,dialog .primary {background:var(--primar
 dialog {margin:auto;border:0;max-width:92%;max-height:86%;border-radius:22px;color:var(--foreground);padding:24px}
 dialog::backdrop {background:#201a3090}
 dialog label {display:block;margin-bottom:12px}
+dialog.sheet h2 {margin:0 0 8px}
+dialog.sheet>button {position:sticky;bottom:0;width:100%;background:var(--primary);color:var(--primary-foreground)}
+dialog .hint {font-size:14px;line-height:1.5;margin:0 0 8px;color:var(--muted-foreground)}
+.stamps {list-style:none;display:grid;grid-template-columns:repeat(7,1fr);gap:5px;margin:8px 0 14px;padding:0}
+.stamps li {aspect-ratio:7/6;display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px solid var(--border);border-radius:9px;color:var(--muted-foreground);font-size:12px;line-height:1.25}
+.stamps b {font-size:10px;color:var(--primary)}
+.stamps .bonus {border:1px dashed var(--primary)}
+.stamps .done {background:var(--accent);border-color:var(--primary);color:var(--primary);font-weight:700}
 dialog input[type=checkbox] {width:22px;min-height:20px;vertical-align:middle}
 #notice {color:var(--destructive);padding:0 20px}
 #notice:not(:empty):has(+ main[data-surface=room]) {position:fixed;top:3.65rem;left:0;right:0;z-index:20;background:var(--card);padding-block:8px}
 </style>
-<script defer src="/m/studio.js"></script><script defer src="/m/media.js"></script><script defer src="/m/community.js"></script>
+<script defer src="/m/studio.js"></script><script defer src="/m/media.js"></script><script defer src="/m/community.js"></script><script defer src="/m/attendance.js"></script>
 <script nonce="${nonce}" defer src="/m/shared.js"></script><script defer src="/m/view.js"></script></head>
 <body><div role="alert" id="notice"></div><main>화면을 준비하고 있어요.</main></body></html>`,
     {
