@@ -16,7 +16,7 @@ export const FORTUNE_CHARACTERS: Readonly<Record<FortuneKind, FortuneCharacter>>
     name: "장동주", kind: "사주", job: "골동품 가게 주인", image: "/images/fortune/saju.jpg",
     scene: "눈이 내리는 저녁, 늘 지나던 골목의 골동품 가게에 불이 켜져 있다. 문을 열자 작은 종이 울리고, 장동주가 하얀 장갑을 낀 손으로 낡은 책을 조심스럽게 펼치고 있다. 벽의 시계들은 오늘도 저마다 다른 시간을 가리킨다.",
     first: "마침 잘 오셨습니다. 오늘 들어온 명리학 책인데, 팔기 전에 한 번은 써 보고 싶었거든요. 손님 사주로 먼저 읽어 봐도 되겠습니까?",
-    suggest: ["제 올해 일은 어때요?", "상관이 정확히 뭐예요?", "그 시계들은 왜 안 고쳐요?"],
+    suggest: ["제 올해 일은 어때요?", "올해 뭘 조심해야 해요?", "그 시계들은 왜 안 고쳐요?"],
   },
   star: {
     name: "이해별", kind: "별자리", job: "설산 산장에 머무는 사람", image: "/images/fortune/star.jpg",

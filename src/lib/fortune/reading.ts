@@ -18,16 +18,14 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   일과공부: "일과 공부", 재물: "재물", 돈: "돈", 사람과연애: "사람과 연애", 마음가짐: "마음가짐", 마음: "마음",
 };
 const RELATIONS: Readonly<Record<string, string>> = {
-  충: "서로 부딪치는 충", 형: "서로 긁는 형", 육합: "손을 잡는 육합", 반합: "반쯤 손을 잡는 반합", 해원진: "어긋나기 쉬운 해와 원진",
-  같은글자: "같은 글자", 무난: "크게 부딪치지도 합하지도 않는 무난한 사이",
+  충: "서로 부딪치는 사이예요(충)", 형: "서로 맞춰 갈 게 많은 사이예요(형)", 육합: "손을 꼭 잡은 사이예요(육합)", 반합: "같은 편이 되는 사이예요(반합)",
+  해원진: "살짝 서운해지기 쉬운 사이예요(해, 원진)", 같은글자: "똑 닮은 사이예요(같은 글자)", 무난: "별일 없이 무난한 사이예요",
 };
 
 function finalConsonant(word: string) {
   const code = word.charCodeAt(word.length - 1) - 0xac00;
   return code >= 0 && code <= 11171 ? code % 28 : 0;
 }
-const eun = (word: string) => word + (finalConsonant(word) ? "은" : "는");
-const ieyo = (word: string) => word + (finalConsonant(word) ? "이에요" : "예요");
 const euro = (word: string) => word + (finalConsonant(word) && finalConsonant(word) !== 8 ? "으로" : "로");
 const iga = (word: string) => word + (finalConsonant(word) ? "이" : "가");
 
@@ -68,7 +66,7 @@ function sajuSections(r: SajuResult): Section[] {
     { title: "타고난 기질", body: [text(`A-${r.dayMaster.label[0]}-${r.strength}`), ...r.skew.map(text)] },
     {
       title: "2027 정미년 총운",
-      note: `정미년의 정화는 ${r.dayMaster.label} 일간에게 ${ieyo(r.seun.god)}. 정미년의 미토와 일지 ${eun(r.dayBranch)} ${ieyo(RELATIONS[r.seun.relation])}.`,
+      note: `올해는 손님에게 ${r.seun.god}의 해예요. 올해 글자와 태어난 날 글자는 ${RELATIONS[r.seun.relation]}.`,
       body: [text(`E-${r.seun.god}`), text(`F-${r.seun.relation}`), text(`H-${r.seun.yongsin}`)],
     },
     { title: "분야별 올해", body: SAJU_FIELDS.map((field) => ({ label: FIELD_LABELS[field], ...text(`G-${field}-${r.seun.god}`) })) },
@@ -89,7 +87,7 @@ function sajuReading(r: SajuResult, today: string): Reading {
       pillars: [column("시", r.pillars.hour), column("일", r.pillars.day, true), column("월", r.pillars.month), column("연", r.pillars.year)],
       elements: ELEMENTS.map((element, i) => ({ name: element, count: r.elements[i] })),
       help,
-      summary: `일간 ${r.dayMaster.label}, ${r.strength}. 돕는 힘 ${help}% (55% 이상 신강, 40% 이하 신약)`,
+      summary: `나는 ${r.dayMaster.label}, 힘은 ${r.strength}. 내 편인 글자가 ${help}% (55% 이상이면 신강, 40% 이하면 신약)`,
       notes: [...(r.termDay ? [piece("K-절입일")] : []), ...(r.pillars.hour ? [] : [piece("K-시간모름")])],
     },
     sections: sajuSections(r),
@@ -110,19 +108,19 @@ function sajuReading(r: SajuResult, today: string): Reading {
 
 function starReading({ sign: index, cusp }: StarResult): Reading {
   const sign = SIGNS[index];
-  const house = (n: number) => `${n}하우스(${HOUSES[n]})`;
+  const house = (n: number) => `‘${HOUSES[n]}’ 칸`;
   const quote = line(`2-한마디-${sign.name}`);
   return {
     kind: "star", greeting: line("2-인사"), line: quote,
     sign: {
-      name: sign.name, detail: `${sign.from[0]}월 ${sign.from[1]}일 무렵부터. 원소 ${sign.el}, 지배 행성 ${sign.ruler}`,
+      name: sign.name, detail: `${sign.from[0]}월 ${sign.from[1]}일 무렵부터. 원소 ${sign.el}, 수호성 ${sign.ruler}`,
       notes: cusp ? [piece("별5-경계일")] : [],
     },
     sections: [
       { title: "타고난 별의 성격", body: [{ text: piece(`별1-${sign.name}`) }] },
       {
         title: "2027 총운",
-        note: `목성은 상반기에 ${house(sign.jupiter[0])}, 7월 하순부터 ${house(sign.jupiter[1])}. 토성은 한 해 내내 ${house(sign.saturn)}`,
+        note: `복 주는 별 목성은 상반기에 ${house(sign.jupiter[0])}, 7월 하순부터 ${house(sign.jupiter[1])}에 있어요. 꼼꼼한 선생님 같은 토성은 한 해 내내 ${house(sign.saturn)}에 있어요.`,
         body: [{ text: piece(`별2-${sign.name}`) }],
       },
       { title: "분야별 올해", body: STAR_FIELDS.map((field) => ({ label: FIELD_LABELS[field], text: piece(`별3-${sign.name}-${field}`) })) },
