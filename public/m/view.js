@@ -90,10 +90,10 @@
     };
     return b;
   }
-  async function api(path, body, method = body ? "POST" : "GET", key) {
+  async function api(path, body, method = body ? "POST" : "GET", key, signal) {
     if (paused) await paused;
     if (!active || !live()) throw Error("expired");
-    const request = send(path, body, method, key);
+    const request = send(path, body, method, key, signal);
     pendingCalls.add(request);
     try {
       const result = await request;
@@ -106,27 +106,42 @@
       pendingCalls.delete(request);
     }
   }
-  async function send(path, body, method, key) {
+  async function send(path, body, method, key, signal) {
     const finalPosition = path.endsWith("/position") && body?.foreground === false;
-    const res = await fetch("/api/mobile/v1" + path, {
-      ...(finalPosition ? { keepalive: true } : { signal: lifecycle.signal }),
-      method,
-      credentials: "same-origin",
-      redirect: "error",
-      cache: "no-store",
-      headers: {
-        "X-App-Build": document.documentElement?.dataset?.build ?? "1",
-        "X-App-Id": "ai.areun.mobile",
-        "X-Contract": "1",
-        "Content-Type": "application/json",
-        ...(csrf ? { "X-CSRF": csrf } : {}),
-        ...(body ? { "Idempotency-Key": key || uuid() } : {}),
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    const value = await res.json();
-    if (!res.ok || value.v !== 1 || !value.data) throw Error(value.error?.code || "temporary");
-    return value.data;
+    // 구형 WebView에서도 닫은 화면과 취소한 AI 요청을 함께 중단한다.
+    const pending = !finalPosition && signal ? new AbortController() : undefined;
+    const abort = () => pending?.abort();
+    if (pending) {
+      if (signal.aborted || lifecycle.signal.aborted) throw Error("cancelled");
+      lifecycle.signal.addEventListener("abort", abort, { once: true });
+      signal.addEventListener("abort", abort, { once: true });
+    }
+    try {
+      const res = await fetch("/api/mobile/v1" + path, {
+        ...(finalPosition ? { keepalive: true } : { signal: pending?.signal ?? lifecycle.signal }),
+        method,
+        credentials: "same-origin",
+        redirect: "error",
+        cache: "no-store",
+        headers: {
+          "X-App-Build": document.documentElement?.dataset?.build ?? "1",
+          "X-App-Id": "ai.areun.mobile",
+          "X-Contract": "1",
+          "Content-Type": "application/json",
+          ...(csrf ? { "X-CSRF": csrf } : {}),
+          ...(body ? { "Idempotency-Key": key || uuid() } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      const value = await res.json();
+      if (!res.ok || value.v !== 1 || !value.data) throw Error(value.error?.code || "temporary");
+      return value.data;
+    } finally {
+      if (pending) {
+        lifecycle.signal.removeEventListener("abort", abort);
+        signal.removeEventListener("abort", abort);
+      }
+    }
   }
   async function explore() {
     const { items } = await api("/works");

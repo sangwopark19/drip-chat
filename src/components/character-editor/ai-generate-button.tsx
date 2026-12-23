@@ -2,6 +2,7 @@
 
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Loader2, Sparkles } from "lucide-react";
+import { EditorTransport, useEditorRequest, type EditorRequest } from "./editor-request";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -28,13 +29,13 @@ export type GenerateResult = {
 const CurrentDraft = createContext<() => CharacterDraft | null>(() => null);
 
 /** 탭이 바뀌어 버튼이 사라져도 응답이 도착할 때 편집 중인 값을 확인한다. */
-export function GenerationGuard({ draft, children }: { draft: CharacterDraft; children: ReactNode }) {
+export function GenerationGuard({ draft, request, children }: { draft: CharacterDraft; request: EditorRequest; children: ReactNode }) {
   const current = useRef<CharacterDraft | null>(draft);
   useLayoutEffect(() => {
     current.current = draft;
     return () => { current.current = null; };
   }, [draft]);
-  return <CurrentDraft value={() => current.current}>{children}</CurrentDraft>;
+  return <EditorTransport value={request}><CurrentDraft value={() => current.current}>{children}</CurrentDraft></EditorTransport>;
 }
 
 /** 생성에 필요한 정보만 보낸다 (이미지·로어북 제외). */
@@ -80,6 +81,7 @@ export function AiGenerateButton({
   className?: string;
   children?: ReactNode;
 }) {
+  const request = useEditorRequest();
   const readDraft = useContext(CurrentDraft);
   const [pending, setPending] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -87,11 +89,7 @@ export function AiGenerateButton({
   async function run() {
     setPending(true);
     try {
-      const res = await fetch("/api/characters/generate", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ kind, scenarioIndex, draft: generationContext(draft) }),
-      });
+      const res = await request("generate", { kind, scenarioIndex, draft: generationContext(draft) });
       const data = (await res.json().catch(() => ({}))) as GenerateResult & { error?: string };
       if (!res.ok) throw new Error(data.error ?? "자동 생성에 실패했어요");
       const latest = readDraft();

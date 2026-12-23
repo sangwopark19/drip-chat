@@ -1,3 +1,4 @@
+import "./webview-validation";
 import * as room from "./room";
 import { openStudio } from "./studio";
 

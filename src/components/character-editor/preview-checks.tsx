@@ -60,7 +60,7 @@ export function PreviewChecks({ scenario, settings, onChange, adult, locked, ans
             <input aria-label="답변에서 찾을 말" placeholder="약속한 장소나 호칭 찾기" value={needle}
               onChange={e => setNeedle(e.target.value)} maxLength={40}
               className="h-9 min-w-0 rounded-md border bg-background px-2 text-sm" />
-            <p className="text-muted-foreground">서버에서 잰 첫 응답과 완료 시간이에요. 단어가 없어도 맥락을 읽고 확인하세요.</p>
+            <p className="text-muted-foreground">{answers.some(a => a.firstMs !== undefined || a.endMs !== undefined) && "서버에서 잰 첫 응답과 완료 시간이에요. "}단어가 없어도 맥락을 읽고 확인하세요.</p>
             <ol className="divide-y tabular-nums">
               {answers.map(({ text, short, firstMs, endMs }, i) => {
                 const { length, found } = inspectReply(text, needle);
