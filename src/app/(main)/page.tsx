@@ -11,6 +11,7 @@ import { StripBanners } from "@/components/discover/strip-banner";
 import { AdHome } from "@/components/home/ad-home";
 import { PublicCovers } from "@/components/home/public-covers";
 import { publicCovers } from "@/lib/queries/public-covers";
+import { homePicks } from "@/lib/queries/home-picks";
 import { HomeCatalog } from "@/components/home/home-catalog";
 import { homeFeed } from "@/components/home/first-shelves";
 import { ResumeRow } from "@/components/home/home-sections";
@@ -22,7 +23,7 @@ import { isNew } from "@/lib/format";
 import { PAIRING_COOKIE, resolvePairingFilter, shouldAskPairing } from "@/lib/pairing";
 import { getAdHome } from "@/lib/queries/ad-home";
 import { homeLineup, readHomeLineups } from "@/lib/queries/home-lineup";
-import { getBanners, getHomeSections, homePersonal, type HomeSection } from "@/lib/queries/home";
+import { currentHomeSources, getBanners, getHomeSections, homePersonal, type HomeSection } from "@/lib/queries/home";
 import { getCurrentUser } from "@/lib/session";
 import { discoverSettings } from "@/lib/settings";
 import { discoverTabs, pinnedTagOf } from "@/lib/discover";
@@ -57,7 +58,7 @@ async function HomeContent({ searchParams }: HomeQuery) {
   const saved = cookieStore.get(PAIRING_COOKIE)?.value;
   const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
   const showAd = !viewer && isChristmasAd(params);
-  const [sections, personal, banners, strips, note, ad, romance, lineup, covers] = await Promise.all([
+  const [sections, personal, banners, strips, note, ad, romance, lineup, covers, picks, sources] = await Promise.all([
     getHomeSections(viewer, pairing),
     viewer ? homePersonal(viewer, pairing, config.later) : null,
     getBanners("hero"),
@@ -67,6 +68,8 @@ async function HomeContent({ searchParams }: HomeQuery) {
     showAd ? [] : listCharacters({ viewer, unpairedOnly: true, romanceOnly: true, sort: "new", limit: 8 }),
     homeLineup(viewer, pairing, config),
     showAd ? [] : publicCovers(viewer, settings.adultContentVisible, { pairing }),
+    homePicks(viewer, pairing),
+    currentHomeSources(),
   ]);
   const groups: HomeSection[] = [];
   if (personal) groups.push({ id: "recommend", kind: "recommend", title: "오늘의 추천", items: personal.recommended });
@@ -81,7 +84,15 @@ async function HomeContent({ searchParams }: HomeQuery) {
       { id: "following", kind: "following", title: "팔로잉 제작자 신작", href: "/following", items: personal.following },
     );
   }
-  const feed = homeFeed(groups, lineup, new Set(config.later), lineups);
+  const feed = homeFeed(groups, lineup, new Set(config.later), lineups, picks);
+  // 인증 전에는 19세 작품을 심사한 표지로만 소개한다. 전체와 그 작품이 속한 필터에 같은 줄을 둔다.
+  const coverRows: Record<string, React.ReactNode> = { "": <PublicCovers items={covers} /> };
+  for (const { id, kind, contestSlug } of groups) {
+    const ids = kind === "boost" ? sources.candidates.boost
+      : kind === "contest" ? sources.featured.find(f => f.slug === contestSlug)?.ids : undefined;
+    const items = covers.filter(cover => kind === "exclusive" ? cover.isExclusive : ids?.includes(cover.id));
+    if (items.length) coverRows[id] = <PublicCovers items={items} />;
+  }
   const hasWorks = feed.ids.length > 0 || feed.filters.length > 0;
   const tabs = discoverTabs(pinnedTagOf(settings.pinnedTag), { adult: settings.adultContentVisible });
   const controls = (
@@ -108,7 +119,7 @@ async function HomeContent({ searchParams }: HomeQuery) {
       {personal?.resumes.length ? <div className="mb-4"><ResumeRow items={personal.resumes} /></div> : null}
       <Campaigns banners={banners} />
       {hasWorks ? (
-        <HomeCatalog feed={feed} controls={controls} covers={<PublicCovers items={covers} />} />
+        <HomeCatalog feed={feed} controls={controls} covers={coverRows} />
       ) : (
         <>
           <div className="hidden justify-end lg:flex">{controls}</div>

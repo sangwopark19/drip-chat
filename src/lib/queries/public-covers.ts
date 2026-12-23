@@ -16,17 +16,17 @@ export const coverApproval = z.strictObject({
   intro: z.string().trim().min(1).max(120).regex(/^[^<>\r\n]+$/),
 });
 
-export type PublicCover = { id: string; name: string; imageUrl: string; intro: string };
+export type PublicCover = { id: string; name: string; imageUrl: string; intro: string; isExclusive: boolean };
 
 const fields = {
   id: characters.id, creatorId: characters.creatorId,
-  name: characters.name, imageUrl: coverImageUrl,
+  name: characters.name, imageUrl: coverImageUrl, isExclusive: characters.isExclusive,
 };
 const approvedKey = sql`${coverPrefix} || ${characters.id}::text`;
-type Candidate = { id: string; creatorId: string; name: string; imageUrl: string | null };
+type Candidate = { id: string; creatorId: string; name: string; imageUrl: string | null; isExclusive: boolean };
 
 /** 저장소가 생성한 고유 파일 키와 제목을 함께 심사한다. 외부 이미지나 숨긴 원본은 대체하지 않는다. */
-export function coverStamp(row: Candidate) {
+export function coverStamp(row: Omit<Candidate, "isExclusive">) {
   const key = row.imageUrl && storageKeyOf(row.imageUrl);
   if (!key || !row.name.trim() || !(key.startsWith(`u/${row.creatorId}/`) || key.startsWith(`gen/${row.creatorId}/`))) return null;
   return createHash("sha256").update(JSON.stringify([row.id, row.creatorId, row.name, row.imageUrl])).digest("hex");
@@ -35,7 +35,7 @@ export function coverStamp(row: Candidate) {
 export function publicCoverOf(row: Candidate, value: unknown): PublicCover | null {
   const approval = coverApproval.safeParse(value);
   if (!approval.success || !row.imageUrl || coverStamp(row) !== approval.data.stamp) return null;
-  return { id: row.id, name: row.name, imageUrl: row.imageUrl, intro: approval.data.intro };
+  return { id: row.id, name: row.name, imageUrl: row.imageUrl, intro: approval.data.intro, isExclusive: row.isExclusive };
 }
 
 /** 원문 소개·태그·제작자·시나리오는 조회하지 않는다. 성인작 보기를 끈 인증 계정의 선택도 유지한다. */
@@ -48,6 +48,15 @@ export async function publicCovers(viewer: CurrentUser | null, visible: boolean,
       opts.id ? eq(characters.id, opts.id) : pairingPreferenceWhere(opts.pairing)))
     .orderBy(desc(characters.publishedAt), characters.id);
   return rows.flatMap(row => publicCoverOf(row, row.approval) ?? []);
+}
+
+/** 심사 전이거나 제목·표지가 바뀌어 내려간 19세 작품 수. 심사하기 전에는 인증하지 않은 방문자에게 보이지 않는다. */
+export async function pendingCoverCount() {
+  await connection();
+  const rows = await db.select({ ...fields, approval: appSettings.value })
+    .from(characters).leftJoin(appSettings, eq(appSettings.key, approvedKey))
+    .where(and(publicListingWhere(), eq(characters.isAdult, true)));
+  return rows.filter(row => coverStamp(row) && !publicCoverOf(row, row.approval)).length;
 }
 
 export async function coverReviewList(admin: CurrentUser) {

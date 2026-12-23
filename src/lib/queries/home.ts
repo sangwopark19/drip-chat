@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { banners, characters, characterTags, chatRooms, homeSections } from "@/db/schema";
 import type { BannerType } from "@/lib/actions/admin-options";
 import { isRetiredBanner } from "@/lib/banner-text";
-import { HOME_PICK_SIZE, HOME_SECTION_MIN_ITEMS, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
+import { FRESH_DAYS, HOME_PICK_SIZE, HOME_SECTION_MIN_ITEMS, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
 import { homeSources } from "@/lib/queries/home-sources";
 import {
   accessibleWhere,
@@ -64,6 +64,14 @@ export type HomeSection = {
 
 type SectionRow = typeof homeSections.$inferSelect;
 
+const BOOST_DESCRIPTION = `공개한 지 ${FRESH_DAYS}일이 안 된 신작과 공모전 신작, 운영팀이 고른 작품이에요`;
+
+/** 이번 요청의 홈 편성 대상 (요청당 1회 조회) */
+export const currentHomeSources = cache(async () => {
+  await connection();
+  return homeSources(new Date());
+});
+
 /**
  * 섹션 kind별 조회 규칙. 알 수 없는 kind나 파라미터가 빠진 섹션은 null.
  * pairing은 방문자가 고른 관계 장르 선호다: 다른 커플링 작품만 빼고 고른 장르를 앞에 세운다(lib/pairing.ts pairingPreferenceOf).
@@ -91,7 +99,7 @@ function loadSection(
     case "boost": {
       const ids = sources.candidates.boost;
       return make("/new?sort=new", listCharacters({ ...base, ids, sort: "new", limit: ids.length }), {
-        description: sources.hasContestBoost ? "공모전 신작과 운영팀이 고른 작품이에요" : "운영팀이 고른 이번 주 신작이에요",
+        description: BOOST_DESCRIPTION,
       });
     }
     case "bl":
@@ -131,8 +139,7 @@ function loadSection(
 
 /** 운영자가 구성한 홈 섹션. 부스트·기획전과 고정 필터는 한 편부터, 나머지는 HOME_SECTION_MIN_ITEMS부터 보인다 */
 export async function getHomeSections(viewer: CurrentUser | null, pairing: string): Promise<HomeSection[]> {
-  await connection();
-  const sources = await homeSources(new Date());
+  const sources = await currentHomeSources();
   const { rows, featured, candidates: { boost: boosted } } = sources;
   const extra: Promise<HomeSection>[] = featured.map(async (f) => ({
     id: `contest-${f.tag}`,
@@ -144,7 +151,7 @@ export async function getHomeSections(viewer: CurrentUser | null, pairing: strin
   }));
   if (boosted.length && !rows.some((r) => r.kind === "boost")) {
     extra.push(listCharacters({ viewer, preferPairing: pairing, ids: boosted, sort: "new", limit: boosted.length })
-      .then((items) => ({ id: "contest-boost", title: "신작 부스트", kind: "boost", items })));
+      .then((items) => ({ id: "contest-boost", title: "신작 부스트", kind: "boost", description: BOOST_DESCRIPTION, items })));
   }
   // 홈 공통 필터. 운영자가 같은 분류를 추가한 경우에는 해당 설정과 정렬을 쓴다.
   const shortcuts: Promise<HomeSection>[] = [];

@@ -8,6 +8,10 @@ export const RISING_PUBLISHED_HOURS = 96;
 export const RISING_POOL_SIZE = 30;
 /** 오늘 신작 탭: 공개한 지 이 시간이 지나지 않은 작품 */
 export const TODAY_NEW_HOURS = 24;
+/** 홈의 신작: 공개한 지 이 날수가 지나지 않은 작품. 신작 부스트에 자동으로 들어가고 첫 화면의 빈자리를 먼저 받는다 */
+export const FRESH_DAYS = 7;
+/** 홈 첫 화면의 신작 자리를 받는 최소 완성도 (lib/queries/home-picks.ts) */
+export const FRESH_MIN_QUALITY = 70;
 /** 홈 전체와 각 필터에서 한 번에 여는 최대 표지 수 */
 export const HOME_PAGE_SIZE = 12;
 /** 급상승 신작·오늘의 남주 섹션 카드 수 */

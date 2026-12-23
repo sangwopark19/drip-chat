@@ -20,6 +20,7 @@ export function revalidatePath(path: string) { invalidated.push(path); }
 let queries: typeof import("@/lib/queries/home-lineup");
 let actions: typeof import("./admin-home-lineup");
 let home: typeof import("@/lib/queries/home");
+let picks: typeof import("@/lib/queries/home-picks");
 const admin = { id: "admin", role: "admin" } as CurrentUser;
 const reader = { id: "reader", role: "user" } as CurrentUser;
 const [first, second, mature, removed] = Array.from({ length: 4 }, () => randomUUID());
@@ -43,6 +44,7 @@ before(async () => {
     queries = await import("@/lib/queries/home-lineup");
     actions = await import("./admin-home-lineup");
     home = await import("@/lib/queries/home");
+    picks = await import("@/lib/queries/home-picks");
   } finally {
     hooks.deregister();
   }
@@ -62,7 +64,7 @@ after(closeDb);
 test("기본 편성은 읽기만 하며 비회원·일반 회원과 부적합한 편성은 저장할 수 없다", async () => {
   const initial = (await queries.readHomeLineups()).home;
   assert.equal(initial.revision, null);
-  assert.equal(initial.opening.length, 11);
+  assert.equal(initial.opening.length, HOME_PAGE_SIZE - 3);
   assert.equal(initial.later.length, 1);
   for (actingUser of [null, reader]) assert.equal((await actions.saveHomeLineup(valid)).ok, false);
   actingUser = admin;
@@ -122,9 +124,8 @@ test("영역별 저장·충돌·복원은 독립적이고 부스트 만료와 �
   assert.equal((await actions.saveHomeLineup(christmas, "christmas")).ok, false);
   actingUser = admin;
   assert.equal((await actions.saveHomeLineup(christmas, "invalid" as "boost")).ok, false);
-  for (const area of ["christmas", "boost"] as const) {
-    assert.equal((await actions.saveHomeLineup({ ...boost, later: [regular.id] }, area)).ok, false);
-  }
+  assert.equal((await actions.saveHomeLineup({ ...christmas, later: [regular.id] }, "christmas")).ok, false);
+  assert.equal((await actions.saveHomeLineup({ ...boost, later: [second] }, "boost")).ok, false);
   const c = await actions.saveHomeLineup(christmas, "christmas");
   const s = await actions.saveHomeLineup(boost, "boost");
   assert.ok(c.ok && s.ok);
@@ -133,8 +134,12 @@ test("영역별 저장·충돌·복원은 독립적이고 부스트 만료와 �
   assert.equal((await actions.saveHomeLineup(boost, "boost")).ok, false);
   const sections = await home.getHomeSections(null, "all");
   assert.equal(sections.find(row => row.kind === "contest")?.contestSlug, "christmas");
-  assert.equal(sections.find(row => row.kind === "boost")?.id, "contest-boost");
+  // 홈 섹션에 '신작 부스트'를 추가하지 않아도 운영자가 켠 부스트가 보인다.
+  const boosted = () => home.getHomeSections(null, "all").then(rows => rows.find(row => row.kind === "boost"));
+  assert.equal((await boosted())?.id, "contest-boost");
+  assert.ok((await boosted())?.items.some(item => item.id === regular.id));
   await db.insert(homeSections).values({ kind: "boost", title: "신작 부스트" });
+  assert.equal((await boosted())?.items.length, 3);
   const newBoost = await actions.saveHomeLineup({ ...s.data, later: [regular.id, a.id] }, "boost");
   assert.ok(newBoost.ok);
   assert.equal((await actions.saveHomeLineup({ ...c.data, later: [regular.id] }, "christmas")).ok, false);
@@ -157,11 +162,12 @@ test("공개 표지 심사와 철회는 인증한 관리자만 할 수 있고, �
   const stamp = covers.coverStamp(row)!;
   const intro = "공개용으로 따로 쓴 소개";
   const visible = { ...reader, adultContentVisible: true };
-  const approved = { id: mature, name: row.name, imageUrl, intro };
+  const approved = { id: mature, name: row.name, imageUrl, intro, isExclusive: false };
   const list = () => covers.publicCovers(null, true);
   const change = (data: Partial<typeof characters.$inferInsert>) => db.update(characters).set(data).where(eq(characters.id, mature));
   await change({ coverImage: imageUrl, description: "비공개 원문", tagline: "비공개 한 줄", pairing: "bl" });
   assert.deepEqual(await list(), []);
+  assert.equal(await covers.pendingCoverCount(), 1);
   for (actingUser of [null, visible, admin]) {
     assert.equal((await review.reviewPublicCover(mature, { stamp, intro })).ok, false);
     assert.equal((await review.reviewPublicCover(mature, null)).ok, false);
@@ -170,6 +176,10 @@ test("공개 표지 심사와 철회는 인증한 관리자만 할 수 있고, �
   assert.equal((await review.reviewPublicCover(mature, { stamp, intro: "" })).ok, false);
   assert.equal((await review.reviewPublicCover(mature, { stamp, intro })).ok, true);
   assert.deepEqual(await list(), [approved]);
+  assert.equal(await covers.pendingCoverCount(), 0);
+  await change({ name: "제목을 바꾼 작품" });
+  assert.equal(await covers.pendingCoverCount(), 1);
+  await change({ name: row.name });
   assert.deepEqual(await covers.publicCovers(visible, true, { id: mature }), [approved]);
   assert.deepEqual(await covers.publicCovers(visible, true, { pairing: "gl" }), []);
   assert.deepEqual(await covers.publicCovers(null, false), []);
@@ -205,4 +215,35 @@ test("웹 홈은 13번째 승인 표지까지 표시하되 일반 작품 목록�
   assert.deepEqual((await covers.publicCovers(null, true, { pairing: "all" })).map(item => item.id), ids);
   assert.deepEqual(await queries.homeLineup(null, "all", { revision: null, opening: ids, later: [] }), []);
   assert.deepEqual(await covers.publicCovers(null, false), []);
+});
+
+test("새로 공개한 작품은 따로 켜지 않아도 7일 동안 신작 부스트에, 완성도를 갖췄으면 첫 화면 후보에 오른다", async t => {
+  const now = Date.parse("2027-03-10T00:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const image = (id: string, hidden = false) => ({ id, url: `/files/u/maker/${id}.webp`, emotion: "", hidden });
+  const images = Array.from({ length: 8 }, (_, i) => image("full" + i));
+  const scenarios = [{ id: "s1", title: "첫 만남", date: "", location: "", playGuide: "", replySuggestions: [],
+    situation: "가".repeat(500), firstMessage: "나".repeat(300) }];
+  const base = { creatorId: "maker", status: "published", visibility: "public", reviewStatus: "approved", pairing: "none" };
+  const days = (n: number) => new Date(now - n * 86_400_000);
+  const rows = await db.insert(characters).values([
+    { ...base, name: "완성 신작", publishedAt: days(1), description: "다".repeat(800), images, scenarios },
+    { ...base, name: "빈약한 신작", publishedAt: days(1), description: "짧은 소개" },
+    { ...base, name: "완성 구작", publishedAt: days(8), description: "다".repeat(800), images, scenarios },
+    { ...base, name: "숨긴 그림뿐인 신작", publishedAt: days(2), description: "다".repeat(800), scenarios,
+      images: images.map(item => ({ ...item, hidden: true })) },
+    { ...base, name: "대화가 쌓인 구작", publishedAt: days(9), description: "다".repeat(800), images, scenarios, chatCount: 50 },
+    { ...base, name: "성인 신작", publishedAt: days(1), isAdult: true, description: "다".repeat(800), images, scenarios },
+    { ...base, name: "심사 전 신작", publishedAt: days(1), reviewStatus: "pending", description: "다".repeat(800), images, scenarios },
+  ]).returning({ id: characters.id, name: characters.name });
+  const boost = (await home.getHomeSections(null, "all")).find(row => row.kind === "boost");
+  assert.deepEqual(boost?.items.map(item => item.name).sort(), ["빈약한 신작", "숨긴 그림뿐인 신작", "완성 신작"]);
+
+  const { works, fresh } = await picks.homePicks(null, "all");
+  assert.deepEqual(fresh.map(item => item.name), ["완성 신작"]);
+  const mine = new Set(rows.map(row => row.id));
+  const order = works.filter(item => mine.has(item.id)).map(item => item.name);
+  assert.deepEqual(order, ["완성 신작", "대화가 쌓인 구작", "완성 구작", "숨긴 그림뿐인 신작", "빈약한 신작"]);
+  t.mock.timers.setTime(now + 6 * 86_400_000);
+  assert.deepEqual((await picks.homePicks(null, "all")).fresh, []);
 });
