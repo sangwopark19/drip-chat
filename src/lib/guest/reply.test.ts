@@ -149,8 +149,10 @@ test("평범한 단어가 섞인 답변은 모델이 확인한 뒤 보여 주고
     const chunk = (delta: object, finish: string | null) => "data: " + JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n";
     return new Response(chunk({ role: "assistant", content: raw }, null) + chunk({}, "stop") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
   });
+  const logged: unknown[][] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => { logged.push(args); });
   const reply = async (answer: string, result = "SAFE", text = "들어갈게") => {
-    raw = answer; verdict = result; asked = [];
+    raw = answer; verdict = result; asked = []; logged.length = 0;
     return inLive(async () => (await guestReply(work, { scene: "wish", turns: [] }, text))?.answer);
   };
   assert.equal(await reply("반품은 안 돼."), "반품은 안 돼.");
@@ -165,10 +167,17 @@ test("평범한 단어가 섞인 답변은 모델이 확인한 뒤 보여 주고
   }
   assert.equal(await reply("응.", "SAFE", "침대에 앉는다"), "응.");
   assert.equal(asked.length, 1);
-  for (const result of ["DENY", "SAFE DENY", "", "FAIL"]) assert.equal(await reply("*침대 끝에 걸터앉는다.*", result), undefined);
+  assert.deepEqual(logged, []);
+  // 막은 이유는 정해진 구분과 작품만 남기고, 대화 내용은 남기지 않는다.
+  const why = (reason: string) => assert.deepEqual(logged, [["[guest] 답변을 막음", reason, AD_WORK]]);
+  for (const result of ["DENY", "SAFE DENY", "", "FAIL"]) {
+    assert.equal(await reply("*침대 끝에 걸터앉는다.*", result), undefined);
+    why(result === "FAIL" ? "확인 요청 실패" : "확인 결과 DENY");
+  }
   for (const answer of ["성관계를 묘사한다.", "노골적인 성관계를 묘사한다."]) {
     assert.equal(await reply(answer), undefined);
     assert.equal(asked.length, 0);
+    why("금지어·링크");
   }
 });
 

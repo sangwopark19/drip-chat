@@ -33,15 +33,18 @@ function readable(raw: string, character: CharacterWithMeta, names: { user: stri
 /**
  * 단어 검사가 판단을 미룬 대화를 보조 모델이 한 번 더 본다. 띄어쓰기를 지우고 단어를 찾으므로 "하고 문을"(고문)이나 "침대"처럼 평범한 말도 여기로 온다.
  * 확인하지 못하면 내보내지 않는다.
+ * @returns 막을 이유. 내보내도 되면 undefined
  */
-async function confirmed(input: string, output: string, characterId: string) {
-  if (isMockMode()) return true;
+async function checkBlock(input: string, output: string, characterId: string): Promise<Blocked | undefined> {
+  if (isMockMode()) return;
   try {
-    return checkPassed(await generateTextWithUsage(guestCheck(input, output), { kind: "review", characterId }));
+    return checkPassed(await generateTextWithUsage(guestCheck(input, output), { kind: "review", characterId })) ? undefined : "확인 결과 DENY";
   } catch {
-    return false;
+    return "확인 요청 실패";
   }
 }
+
+type Blocked = "빈 답변" | "너무 긴 답변" | "금지어·링크" | "확인 결과 DENY" | "확인 요청 실패";
 
 export async function guestReply(character: CharacterWithMeta, view: Pick<GuestView, "scene" | "turns">, text: string) {
   if (inReview() || (process.env.NODE_ENV === "production" && isMockMode())) throw Error("provider");
@@ -91,8 +94,13 @@ export async function guestReply(character: CharacterWithMeta, view: Pick<GuestV
   // 검사가 끝나기 전에 원문, 상태 태그, 에셋이나 일부 스트림을 반환하지 않는다.
   const plain = chatPlainText(raw, { characterName: character.name, cast: character.cast, names, statusWindow: true }).trim();
   const answer = readable(raw, character, names);
-  if (!plain || !answer || answer.length > 4000) return null;
   const verdicts = [guestClassify(text), guestClassify(plain)];
-  if (verdicts.includes("deny") || (verdicts.includes("hold") && !await confirmed(text, plain, character.id))) return null;
+  const blocked: Blocked | undefined = !plain || !answer ? "빈 답변" : answer.length > 4000 ? "너무 긴 답변"
+    : verdicts.includes("deny") ? "금지어·링크" : verdicts.includes("hold") ? await checkBlock(text, plain, character.id) : undefined;
+  if (blocked) {
+    // 막힌 답변은 저장하지 않으므로 이유만 남긴다. 대화 내용과 이용자를 알 수 있는 값은 적지 않는다.
+    console.warn("[guest] 답변을 막음", blocked, character.id);
+    return null;
+  }
   return { model, text, answer };
 }
