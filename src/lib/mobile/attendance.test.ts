@@ -95,6 +95,7 @@ test("거절할 요청은 출석으로 세지 않고, 첫 대화는 차감 전�
   await allow();
   assert.equal((await send({ contextRev: 99 })).code, "stale");
   assert.equal((await send({ message: { id: randomUUID(), text: "금지표식" } })).code, "unsafe_input");
+  assert.equal((await send({ message: { id: randomUUID(), text: "/반복금지 /시간경과" } })).code, "invalid_input");
   assert.equal((await attendances()).length, 0);
   assert.deepEqual(await board(), {
     state: "ready", reward: 100, days: 7, stamps: { filled: 0, total: 28, bonuses: [{ day: 2, bonus: 50 }] },

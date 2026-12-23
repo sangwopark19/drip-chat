@@ -6,39 +6,48 @@ import { readerStatusWindow } from "@/lib/chat/reader-status-window";
 import { GAME_RESULT_RULE, gameStatusWindow } from "@/lib/game";
 import {
   currentStatusWindow, initialStatusWindow, readStatusWindow, statusWindowRule,
-  statusWindowTag, stripStatusWindow, type StatusWindowDisplay, type StatusWindowValues,
+  statusWindowTag, stripStatusWindow, type StatusWindowDisplay, type StatusWindowStart, type StatusWindowValues,
 } from "@/lib/status-window";
 import { gameFrom } from "@/lib/validation/game";
 import { statusWindowFrom } from "@/lib/validation/status-window";
 import { classify } from "./safety";
+import { appText } from "./reader-text";
 
 export type MobileStatus = { display: StatusWindowDisplay; values: StatusWindowValues };
 
-// 웹에서 작성한 값은 본문 승인 범위 밖이다. 임의 글, HTML, 단축어는 앱 화면으로 보내지 않는다.
+// 간편 호감도에서 쓰는 감정은 고정된 일반 어휘만 읽는다.
 const moods = new Set([
   "평온", "안정", "안도", "편안", "편안함", "반가움", "신뢰", "친근함", "흐뭇함", "즐거움", "기쁨", "행복", "기대",
   "호기심", "설렘", "호감", "그리움", "부끄러움", "수줍음", "당황", "긴장", "놀람", "혼란", "걱정", "불안", "의심",
   "경계", "두려움", "서운함", "슬픔", "실망", "외로움", "분노", "짜증", "피곤함", "무심함", "차분함", "진지함",
 ]);
 
-/** 승인 시점의 게임 또는 간편 호감도만 사용한다. 수치 상한과 노출할 필드는 웹 저장 때와 같은 방식으로 만든다. */
+/** 승인된 게임과 평문 상태창만 사용한다. 사용자 지정 HTML과 버튼은 앱에 전달하지 않는다. */
 export function mobileStatusConfig(settings: CharacterChatSettings | undefined): StatusWindowConfig | undefined {
   if (settings?.game) {
     const game = gameFrom(settings.game);
     if (!game) return;
     const config = gameStatusWindow(game);
-    if (config.fields.every(field => classify(field.label) === "allow")) return config;
+    if (config.fields.every(field => appText(field.label))) return config;
     return;
   }
   const statusWindow = statusWindowFrom(settings?.statusWindow);
-  if (statusWindow?.enabled && readAffinity({ statusWindow })?.enabled) return statusWindow;
+  if (!statusWindow?.enabled || statusWindow.template || statusWindow.buttons?.length) return;
+  if (![statusWindow.title ?? "", ...statusWindow.fields.flatMap(f => [f.label, f.initial ?? "", f.hint ?? ""])].every(appText)) return;
+  if (readAffinity({ statusWindow })?.enabled) return statusWindow;
+  // 일반 상태창 항목은 이름으로 교환한다. 입력 자료의 내부 ID는 독자나 AI에 전달하지 않는다.
+  return { ...statusWindow, fields: statusWindow.fields.map((field, i) => ({ ...field, id: "field" + i })) };
 }
 
-/** 앱은 웹의 자유 형식 상태 값 중 감정 낱말과 호감도만 허용한다. 미완성 태그는 저장하지 않는다. */
+/** 일반 상태값은 안전한 평문만, 간편 호감도는 허용된 숫자·감정만 읽는다. 미완성 태그는 저장하지 않는다. */
 function readValues(display: StatusWindowDisplay, text: string) {
   if (display.gameLimits) return readStatusWindow(text, display);
   const tags = stripStatusWindow(text, { completeOnly: true }).tags;
   const raw = readStatusWindow(tags.join("\n"), display);
+  if (display.fields[0]?.id !== "affinity") {
+    const safe = Object.entries(raw ?? {}).filter(([, value]) => appText(value));
+    return Object.fromEntries(safe);
+  }
   const values: StatusWindowValues = {};
   if (raw?.affinity && /^(?:0|[1-9]\d?|100)$/.test(raw.affinity)) values.affinity = raw.affinity;
   if (raw?.mood && moods.has(raw.mood)) values.mood = raw.mood;
@@ -49,13 +58,15 @@ export function mobileStatus(
   settings: CharacterChatSettings | undefined,
   approved: { role: string; text: string; id: string }[],
   regenerateId?: string,
+  start?: StatusWindowStart | null,
 ): MobileStatus | undefined {
-  const display = readerStatusWindow(mobileStatusConfig(settings));
+  const display = readerStatusWindow(mobileStatusConfig(settings), { start });
+  if (display?.fields.some(field => !appText(field.initial))) return;
   if (!display) return;
   const replies = approved.filter(m => m.role === "assistant" && m.id !== regenerateId).map(m => m.text);
   if (display.gameLimits) return { display, values: currentStatusWindow(display, replies) };
 
-  // 감정 값이 허용되지 않은 답변은 건너뛰고 그 직전의 안전한 값부터 이어 간다.
+  // 허용되지 않은 값은 건너뛰고 그 직전의 안전한 값부터 이어 간다.
   const values = initialStatusWindow(display);
   const found = new Set<string>();
   for (let i = replies.length - 1; i >= 0 && found.size < display.fields.length; i--) {
@@ -69,10 +80,11 @@ export function mobileStatus(
 }
 
 export function mobileStatusRule(config: StatusWindowConfig, fill: (text: string) => string) {
+  const affinity = !config.gameLimits && config.fields[0]?.id === "affinity";
   return [
-    config.gameLimits ? GAME_RESULT_RULE : "감정과 호감도는 이번에 일어난 일만 반영한다.",
+    config.gameLimits ? GAME_RESULT_RULE : "평문 상태창 값은 이번에 일어난 일만 반영한다. 주소나 태그는 넣지 않는다.",
     statusWindowRule(config, fill),
-    config.gameLimits ? "" : "감정에는 다음 중 한 단어만 쓴다. " + [...moods].join(", "),
+    !affinity ? "" : "감정에는 다음 중 한 단어만 쓴다. " + [...moods].join(", "),
   ].filter(Boolean).join("\n");
 }
 
@@ -108,7 +120,7 @@ export async function* splitMobileStatus(
     yield pending;
     return;
   }
-  if (classify(attrs.flat().join(" ")) !== "allow") throw Error("policy");
+  if (!appText(attrs.flat().join(" "))) throw Error("policy");
   const values = readValues(display, tag);
   if (values) update(values);
 }

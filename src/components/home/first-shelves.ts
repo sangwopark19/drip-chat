@@ -3,6 +3,7 @@ import { SHOW_PUBLIC_POPULARITY } from "@/lib/public-stats";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import type { HomeSection } from "@/lib/queries/home";
 import type { HomeLineup, HomeLineups } from "@/lib/queries/home-lineup";
+import type { HomePicks } from "@/lib/queries/home-picks";
 import { HOME_PAGE_SIZE } from "@/lib/discover";
 
 // 같은 작품의 소개와 표지 주소를 섹션 수만큼 반복해 전송하지 않는다.
@@ -55,28 +56,63 @@ function pages(ids: string[], later: string[], initialCount = ids.length) {
   return { ids: [...ids.slice(0, at), ...later, ...ids.slice(at)], firstCount };
 }
 
-/** 첫 편성은 제작자 중복과 무관하다. 나머지 칸은 기존 추천 순서로 서로 다른 제작자를 소개한다. */
+/**
+ * 첫 화면의 빈자리를 자동 추천으로 채운다. 편성 순서는 그대로 두고 넷째·여덟째·열두째 칸에 하나씩 끼워
+ * 신작이 맨 아래에만 몰리지 않게 한다. 빈자리가 한두 칸이면 뒤쪽 줄부터 쓴다.
+ */
+function fillFirstPage(pins: string[], auto: string[]) {
+  const free = HOME_PAGE_SIZE - pins.length;
+  const [pinned, next] = [[...pins], [...auto]];
+  const page: string[] = [];
+  for (let at = 1; at <= HOME_PAGE_SIZE; at++) {
+    const open = at % 4 === 0 && (HOME_PAGE_SIZE - at) / 4 < free;
+    const id = (open && next.length) || !pinned.length ? next.shift() : pinned.shift();
+    if (id) page.push(id);
+  }
+  return page;
+}
+
+/**
+ * 첫 편성은 제작자 중복과 무관하다. 남는 칸은 신작, 개인 추천, 완성도 순으로 서로 다른 제작자를 소개하고
+ * 더보기부터는 제작자와 관계없이 완성도순으로 잇는다.
+ * covered는 심사한 19세 표지가 있는 섹션이다. 볼 수 있는 일반 작품이 없어도 필터를 남긴다.
+ */
 export function homeFeed(
   sections: HomeSection[],
   lineup: CharacterCardData[] = [],
   secondPage: ReadonlySet<string> = new Set(),
   promotions?: Pick<HomeLineups, "christmas" | "boost">,
+  picks: HomePicks = { works: [], fresh: [] },
+  covered: ReadonlySet<string> = new Set(),
 ) {
   const contestTags = new Set(sections.flatMap(section => section.contestTag ? [section.contestTag] : []));
   const works = new Map<string, HomePoster>();
   const source = new Map<string, string>();
   const creators = new Set<string>();
-  const first: string[] = [];
+  const pins: string[] = [];
+  const auto: string[] = [];
   for (const item of lineup) {
     if (works.has(item.id)) continue;
     works.set(item.id, poster(item, contestTags));
     source.set(item.id, "아른 추천");
     if (secondPage.has(item.id)) continue;
-    first.push(item.id);
+    pins.push(item.id);
     creators.add(item.creatorId);
   }
+  // 첫 편성에 다른 작품이 있는 제작자의 신작도 한 편은 소개한다.
+  const fresh = picks.fresh.filter(item => !works.has(item.id) && !secondPage.has(item.id));
+  for (const item of leadWorks(fresh)?.leads ?? fresh) {
+    auto.push(item.id);
+    creators.add(item.creatorId);
+  }
+  for (const item of fresh) {
+    works.set(item.id, poster(item, contestTags));
+    source.set(item.id, "신작");
+  }
 
-  const filters = sections.filter(s => s.items.length).map(row => {
+  const personal = new Set<string>();
+  const candidates: CharacterCardData[] = [];
+  const filters = sections.filter(s => s.items.length || covered.has(s.id)).map(row => {
     const { items, ...section } = row;
     for (const item of items) {
       if (!works.has(item.id)) works.set(item.id, poster(item, contestTags));
@@ -93,11 +129,8 @@ export function homeFeed(
       for (const item of items) {
         if (!source.has(item.id)) source.set(item.id, section.title);
       }
-      for (const item of leads) {
-        if (creators.has(item.creatorId) || secondPage.has(item.id)) continue;
-        first.push(item.id);
-        creators.add(item.creatorId);
-      }
+      if (section.kind === "recommend") items.forEach(item => personal.add(item.id));
+      candidates.push(...leads);
     }
     // 전체 후보와 출처를 정한 뒤 해당 필터의 표지 순서만 바꾼다. 같은 제작자의 지정작도 각각 보여 준다.
     const config = section.kind === "boost" ? promotions?.boost
@@ -116,10 +149,24 @@ export function homeFeed(
   // 필터에서 고정 분류만 왼쪽에 두고 전체의 작품 순서는 바꾸지 않는다.
   const priority = (kind: string) => kind === "exclusive" ? 0 : kind === "official" ? 1 : 2;
   filters.sort((a, b) => priority(a.kind) - priority(b.kind));
-  const picked = new Set(first);
-  const ids = first.concat([...source.keys()].filter(id => !picked.has(id) && !secondPage.has(id)));
+
+  // 섹션은 15편까지만 읽는다. 어느 섹션에도 들지 못한 공개작도 전체에서는 끝까지 볼 수 있다.
+  for (const item of picks.works) {
+    if (!works.has(item.id)) works.set(item.id, poster(item, contestTags));
+    if (!source.has(item.id)) source.set(item.id, "");
+    candidates.push(item);
+  }
+  const order = new Map(picks.works.map((item, i) => [item.id, i]));
+  const rank = (id: string) => personal.has(id) ? -1 : order.get(id) ?? picks.works.length;
+  for (const item of candidates.sort((a, b) => rank(a.id) - rank(b.id))) {
+    if (creators.has(item.creatorId) || secondPage.has(item.id)) continue;
+    auto.push(item.id);
+    creators.add(item.creatorId);
+  }
+  const first = fillFirstPage(pins, auto);
+  const rest = new Set([...pins, ...auto, ...source.keys()].filter(id => !first.includes(id) && !secondPage.has(id)));
   const later = [...secondPage].filter(id => source.has(id));
-  return { works, source, filters, ...pages(ids, later, first.length) };
+  return { works, source, filters, ...pages([...first, ...[...rest].sort((a, b) => rank(a) - rank(b))], later, first.length) };
 }
 
 export type HomeFeed = ReturnType<typeof homeFeed>;

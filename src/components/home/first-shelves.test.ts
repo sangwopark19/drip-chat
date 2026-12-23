@@ -163,3 +163,56 @@ test("편성에서 대상이 사라지면 보이는 항목만 남기고 비거�
   assert.equal(visible.filters[0].firstCount, 1);
   assert.equal(visible.works.size, 2);
 });
+
+test("첫 화면의 빈자리 세 칸은 편성 사이에 나눠 신작부터 채우고, 나머지는 완성도순으로 잇는다", () => {
+  const pins = Array.from({ length: 9 }, (_, i) => work("p" + i, "pin" + i));
+  const fresh = work("fresh", "pin0", 9), sibling = work("fresh2", "pin0", 8);
+  const good = work("good", "a"), fair = work("fair", "b"), thin = work("thin", "c"), good2 = work("good2", "a");
+  const works = [fresh, sibling, good, good2, ...pins, fair, thin];
+  const sections = [shelf("new", thin, fair, good), shelf("popular", ...pins, thin)];
+  const feed = homeFeed(sections, pins, new Set(), undefined, { works, fresh: [fresh, sibling] });
+  assert.deepEqual(feed.ids, [
+    "p0", "p1", "p2", "fresh", "p3", "p4", "p5", "good", "p6", "p7", "p8", "fair",
+    "fresh2", "good2", "thin",
+  ]);
+  assert.equal(feed.firstCount, 12);
+  assert.equal(feed.source.get("fresh"), "신작");
+  assert.equal(feed.source.get("good2"), "");
+  // 목록별 순서는 바꾸지 않는다.
+  assert.deepEqual(feed.filters[0].ids, ["thin", "fair", "good"]);
+});
+
+test("첫 화면을 다 채운 편성은 그대로 두고, 빈자리가 하나면 마지막 칸에만 신작을 넣는다", () => {
+  const pins = Array.from({ length: 12 }, (_, i) => work("p" + i, "pin" + i));
+  const fresh = work("fresh", "new");
+  const picks = { works: [fresh, ...pins], fresh: [fresh] };
+  assert.deepEqual(homeFeed([], pins, new Set(), undefined, picks).ids, [...pins.map(c => c.id), "fresh"]);
+  const eleven = pins.slice(0, 11);
+  assert.deepEqual(homeFeed([], eleven, new Set(), undefined, { ...picks, works: [fresh, ...eleven] }).ids,
+    [...eleven.map(c => c.id), "fresh"]);
+});
+
+test("더보기로 옮긴 작품은 신작이어도 첫 화면에 오르지 않고 개인 추천은 완성도보다 앞선다", () => {
+  const later = work("later", "a"), mine = work("mine", "b"), best = work("best", "c");
+  const feed = homeFeed([shelf("recommend", mine)], [later], new Set(["later"]), undefined,
+    { works: [later, best, mine], fresh: [later] });
+  assert.deepEqual(feed.ids, ["mine", "best", "later"]);
+  assert.equal(feed.firstCount, 2);
+});
+
+test("완성도순 목록에 들지 못한 신작도 첫 화면에 나오고 더보기 순서는 완성도순으로 유지한다", () => {
+  const old = Array.from({ length: 14 }, (_, i) => work(`old${i}`, `m${i}`));
+  const [fresh, second] = [work("fresh", "n1", 9), work("second", "n1", 8)];
+  const feed = homeFeed([], [], new Set(), undefined, { works: old, fresh: [fresh, second] });
+  assert.equal(feed.ids[0], "fresh");
+  assert.equal(feed.works.get("second")?.name, "second");
+  assert.deepEqual(feed.ids.slice(1), [...old.map(c => c.id), "second"]);
+});
+
+test("일반 작품이 없어도 심사한 19세 표지가 있는 섹션은 필터로 남는다", () => {
+  const empty = [shelf("exclusive"), shelf("boost"), shelf("contest")];
+  const feed = homeFeed([...empty, shelf("popular", work("a", "1"))], [], new Set(), undefined, undefined, new Set(["exclusive", "boost"]));
+  assert.deepEqual(feed.filters.map(f => [f.id, f.ids.length, f.firstCount]), [["exclusive", 0, 0], ["boost", 0, 0], ["popular", 1, 1]]);
+  assert.deepEqual(feed.ids, ["a"]);
+  assert.deepEqual(homeFeed(empty).filters, []);
+});

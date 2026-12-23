@@ -76,7 +76,7 @@ function tidy(window: DraftStatusWindow): DraftStatusWindow | undefined {
   };
 }
 
-export function StatusWindowCard({ draft, update, problems }: TabProps) {
+export function StatusWindowCard({ draft, update, problems, allowDesign = true }: TabProps & { allowDesign?: boolean }) {
   const config = draft.chatSettings.statusWindow ?? EMPTY;
   const { enabled, fields } = config;
   const full = fields.length >= LIMITS.fields;
@@ -327,6 +327,7 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
             )}
           </div>
 
+          {allowDesign && <>
           <StatusButtonGroupsEditor groups={config.buttons ?? []} commands={commands} patch={patch} />
 
           <StatusTemplateEditor
@@ -335,6 +336,7 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
             commands={commands}
             patch={patch}
           />
+          </>}
 
           <div className="flex flex-col gap-2">
             <span className="text-sm font-semibold">미리보기</span>

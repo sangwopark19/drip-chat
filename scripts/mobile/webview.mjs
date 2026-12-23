@@ -16,6 +16,7 @@ const options = {
   plugins: [{
     name: "app-surface",
     setup(ctx) {
+      ctx.onResolve({filter: /^sonner$/}, () => ({ path: resolve("src/components/mobile/notifications.tsx") }));
       ctx.onResolve({filter: /^(?:next(?:\/|$)|server-only|@\/db(?:\/|$)|node:|drizzle-orm)/}, ({path}) => {
         throw Error("앱 화면에 사용할 수 없는 모듈 " + path);
       });

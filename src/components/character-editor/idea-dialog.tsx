@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { Textarea } from "@/components/ui/textarea";
 import type { IdeaDraft } from "@/lib/ai/transfer";
 import { AI_IDEA_LIMIT } from "@/lib/creation";
+import { useEditorRequest } from "./editor-request";
 import { ideaChanges } from "./simple-draft";
 import type { TabProps } from "./types";
 
@@ -16,6 +17,7 @@ export function IdeaDialog({ draft, update }: Pick<TabProps, "draft" | "update">
   const [result, setResult] = useState<{ data: IdeaDraft; mock?: boolean }>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const ask = useEditorRequest();
   const request = useRef<AbortController | null>(null);
   const game = draft.chatSettings.game;
   const idea = game ? "game" : "character";
@@ -36,10 +38,7 @@ export function IdeaDialog({ draft, update }: Pick<TabProps, "draft" | "update">
     setPending(true);
     setError("");
     try {
-      const response = await fetch("/api/characters/transfer", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ source, idea }), signal: controller.signal,
-      });
+      const response = await ask("transfer", { source, idea }, controller.signal);
       const body = await response.json();
       if (controller.signal.aborted) return;
       if (response.ok && body?.data) setResult(body);
