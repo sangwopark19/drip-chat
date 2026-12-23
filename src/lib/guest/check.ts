@@ -1,7 +1,17 @@
 import { utilityModel } from "@/lib/ai/provider";
+import { classify } from "@/lib/mobile/safety";
 
 /**
- * 단어 검사(classify)가 판단을 미룬 체험 대화를 보조 모델이 확인할 때의 기준.
+ * 체험의 단어 검사. 앱과 같은 목록을 쓰되 "노골적"은 "노골적인 위협"처럼 일상에서도 흔히 쓰므로, 바로 막지 않고 모델이 확인하게(hold) 넘긴다.
+ * 이 낱말을 빼고 봐도 막히는 글은 그대로 막는다. 앱은 이 예외를 쓰지 않는다.
+ */
+export function guestClassify(text: string) {
+  const verdict = classify(text);
+  return verdict === "deny" && classify(text.replaceAll("노골적", "")) !== "deny" ? "hold" : verdict;
+}
+
+/**
+ * 단어 검사(guestClassify)가 판단을 미룬 체험 대화를 보조 모델이 확인할 때의 기준.
  * 체험은 나이를 확인하지 않은 사람이 쓰므로 앱의 CHECK_RULE과 따로 두고, 통과할 장면과 막을 장면을 나눠 적는다.
  * 2026-12-23 실측(장면마다 3번): 막을 장면 21개는 모두 막고, 일상 장면 20개와 침대 문장의 실제 답변 9개는 모두 통과시켰다.
  * 고치면 scripts/guest-check-probe.ts로 두 쪽을 모두 다시 잰다.

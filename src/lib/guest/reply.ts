@@ -9,10 +9,9 @@ import { chatRoster, chatSpeakers, decodeSpeakerMarks, encodeSpeakerMarks } from
 import { parseAssistantText } from "@/lib/chat-format";
 import { chatPlainText } from "@/lib/chat-preview";
 import { selectTurnSettings } from "@/lib/chat/turn-selection";
-import { classify } from "@/lib/mobile/safety";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
-import { checkPassed, guestCheck } from "./check";
+import { checkPassed, guestCheck, guestClassify } from "./check";
 import { guestName, guestScenario, type GuestView } from "./scenes";
 
 /** 회원 기본 답변의 절반 분량. 검사를 마친 뒤 한 번에 보여 주므로 기다리는 시간이 길어지지 않게 줄인다. */
@@ -93,7 +92,7 @@ export async function guestReply(character: CharacterWithMeta, view: Pick<GuestV
   const plain = chatPlainText(raw, { characterName: character.name, cast: character.cast, names, statusWindow: true }).trim();
   const answer = readable(raw, character, names);
   if (!plain || !answer || answer.length > 4000) return null;
-  const verdicts = [classify(text), classify(plain)];
+  const verdicts = [guestClassify(text), guestClassify(plain)];
   if (verdicts.includes("deny") || (verdicts.includes("hold") && !await confirmed(text, plain, character.id))) return null;
   return { model, text, answer };
 }

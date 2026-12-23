@@ -2,10 +2,10 @@ import { measureGuestReply, visitSchema } from "@/lib/analytics/guest-trials";
 import { randomBytes } from "node:crypto";
 import { cookies } from "next/headers";
 import { z } from "zod";
+import { guestClassify } from "@/lib/guest/check";
 import { guestReply } from "@/lib/guest/reply";
 import { AD_WORK, GUEST_LIMIT, GUEST_TEXT_MAX, GUEST_TTL, guestEligible, guestScenario } from "@/lib/guest/scenes";
 import { createGuest, digest, finishTurn, GUEST_COOKIE, guestState, reserveTurn } from "@/lib/guest/store";
-import { classify } from "@/lib/mobile/safety";
 import { getCharacter } from "@/lib/queries/characters";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
@@ -57,7 +57,7 @@ export async function POST(req: Request) {
   }
   if (!token) return fail("쿠키를 허용하고 새로고침해 주세요.", 403);
   // 판단을 미룬 말은 답변과 함께 모델이 확인한다 (guestReply).
-  if (classify(data.text) === "deny") return fail("개인정보나 민감한 표현을 빼고 다시 보내 주세요.");
+  if (guestClassify(data.text) === "deny") return fail("개인정보나 민감한 표현을 빼고 다시 보내 주세요.");
   const hold = await reserveTurn(token, { id: data.id, work: work.id, scene: data.scene }, data.expected);
   if (hold.error) return fail({
     busy: "답변을 작성 중이에요. 잠시 후 새로고침해 주세요.", expired: "체험이 만료됐어요. 새로고침해 주세요.",
