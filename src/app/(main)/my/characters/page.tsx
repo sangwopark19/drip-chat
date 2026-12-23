@@ -38,7 +38,7 @@ export default function MyCharactersPage({ searchParams }: PageProps<"/my/charac
           </Button>
         </div>
         <Button asChild className="h-10">
-          <Link href="/character/new"><Plus /> 캐릭터 만들기</Link>
+          <Link href="/create"><Plus /> 작품 만들기</Link>
         </Button>
       </div>
       <Suspense fallback={<MyCharactersSkeleton />}>
@@ -48,8 +48,9 @@ export default function MyCharactersPage({ searchParams }: PageProps<"/my/charac
   );
 }
 
-function matchesTab(c: { status: string; visibility: string }, tab: MyCharacterTab) {
+function matchesTab(c: { status: string; visibility: string; isGame: boolean }, tab: MyCharacterTab) {
   if (tab === "all") return true;
+  if (tab === "game" || tab === "character") return c.isGame === (tab === "game");
   if (tab === "draft") return c.status === "draft";
   return c.status === "published" && c.visibility === tab;
 }
@@ -66,6 +67,7 @@ async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/cha
       .select({
         id: characters.id,
         name: characters.name,
+        isGame: sql<boolean>`${characters.chatSettings} ? 'game'`,
         // 목록에는 독자 목록과 같이 썸네일(없으면 대표 이미지)을 보인다.
         imageUrl: sql<string | null>`coalesce(nullif(${characters.coverImage}, ''), ${characters.images}->0->>'url')`,
         status: characters.status,
@@ -105,6 +107,8 @@ async function MyCharacters({ searchParams }: { searchParams: PageProps<"/my/cha
 
   const counts = {
     all: rows.length,
+    character: rows.filter((c) => !c.isGame).length,
+    game: rows.filter((c) => c.isGame).length,
     public: rows.filter((c) => matchesTab(c, "public")).length,
     private: rows.filter((c) => matchesTab(c, "private")).length,
     link: rows.filter((c) => matchesTab(c, "link")).length,

@@ -14,9 +14,9 @@ import { StoreSection } from "./section";
 const KIND_ICON: Record<PassKind, LucideIcon> = { unlimited: InfinityIcon, checkin_plus: CalendarPlus, memory_plus: Sparkles };
 
 const KIND_PERK: Record<PassKind, string> = {
-  unlimited: "스탠다드 등급 모델의 기본 차감이 0이 돼요. (프리미엄 모델·추가 옵션은 차감)",
+  unlimited: "스탠다드 등급 모델의 값이 0이 돼요. (프리미엄 모델·긴 답변 등 선택 옵션은 차감)",
   checkin_plus: `출석 체크할 때마다 보너스 ${CHECKIN_PLUS_BONUS.toLocaleString()}${POINT_NAME}을 더 받아요.`,
-  memory_plus: `세부기억을 켜면 ${MEMORY_CHUNKS_BASE}조각까지 추가 차감 없이 쓸 수 있어요.`,
+  memory_plus: `세부기억을 켜면 ${MEMORY_CHUNKS_BASE}조각까지 값을 더 내지 않고 쓸 수 있어요.`,
 };
 
 export async function PassTab({ userId }: { userId: string }) {

@@ -82,22 +82,25 @@ export function EmailVerification({
   );
 }
 
-/** 계정 설정은 기존 화면, 쿠폰에서 요청한 메일은 코드가 채워진 상점으로 돌아간다. */
-export function VerificationRequest({ email, coupon }: { email: string; coupon?: string }) {
+/**
+ * 계정 설정은 기존 화면, 쿠폰에서 요청한 메일은 코드가 채워진 상점으로 돌아간다.
+ * gift는 인증하면 바로 받는 크리스마스 쿠폰 화면으로 돌아갈 고정 경로다.
+ */
+export function VerificationRequest({ email, coupon, gift }: { email: string; coupon?: string; gift?: string }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const [cooldown, startCooldown] = useCooldown();
-  const forCoupon = coupon !== undefined;
-  const disabled = pending || cooldown > 0 || (forCoupon && !couponCode(coupon));
+  const forCoupon = coupon !== undefined || !!gift;
+  const disabled = pending || cooldown > 0 || (coupon !== undefined && !couponCode(coupon));
 
   async function send() {
     if (disabled) return;
     setPending(true);
     setError("");
     try {
-      const callbackURL = forCoupon ? couponHref(coupon, "done") : "/settings/account?verify=done";
+      const callbackURL = gift ?? (coupon !== undefined ? couponHref(coupon, "done") : "/settings/account?verify=done");
       const result = await authClient.sendVerificationEmail({ email, callbackURL });
       if (result.error) {
         if (result.error.code === "EMAIL_ALREADY_VERIFIED") router.refresh();
@@ -119,7 +122,7 @@ export function VerificationRequest({ email, coupon }: { email: string; coupon?:
       <p className="break-keep text-[13px] leading-relaxed text-muted-foreground">
         {forCoupon ? (
           <>
-            <span data-track-mask className="break-all font-medium text-foreground">{email}</span> 주소로 받은 메일에서 인증하면 쿠폰 등록 화면으로 돌아와요.
+            <span data-track-mask className="break-all font-medium text-foreground">{email}</span> 주소로 받은 메일에서 인증하면 {gift ? "쿠폰이 바로 들어와요." : "쿠폰 등록 화면으로 돌아와요."}
           </>
         ) : "이메일을 인증하면 비밀번호를 잊었을 때 계정을 되찾고, 결제·정책 안내를 정확히 받을 수 있어요."}
         {sent && " 메일의 링크는 1시간 동안 유효해요. 메일이 없으면 스팸함도 확인해 주세요."}

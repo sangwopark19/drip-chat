@@ -26,6 +26,27 @@ iOS 26.5 시뮬레이터와 Android 16 AOSP API 36 arm64 에뮬레이터를 사�
 
 웹뷰의 10분 자격 갱신은 iOS 시뮬레이터에서 실제 시간을 두고 확인했다. 방에 머물며 전송하지 않은 문장을 작성했다. 9분째에 일회권 교환이 성공했고 10분이 지난 뒤에도 입력과 전송 버튼이 남아 있었다. 처음 연 문서는 다시 로드되지 않았으며 새 자격으로 방 조회와 위치 저장이 성공했다. Android에서 같은 갱신 조건을 실제 시간으로 확인하는 시험은 남았다.
 
+## 웹과 앱의 공통 화면
+
+iOS와 Android의 [SecureView](../apps/mobile/src/SecureView.tsx)는 앱 호스트에서 `/m/bootstrap` 문서를 연다. 웹의 Next.js 페이지와 앱의 전용 문서는 아래 React 컴포넌트와 [테마](../src/app/globals.css)를 함께 사용한다. 웹 세션과 앱 세션, 네이티브 결제, 서버의 작품·메시지 승인 절차는 각각 기존 경로를 유지한다.
+
+| 변경할 부분 | 양쪽 화면에서 사용하는 파일 | 앱에서만 처리하는 부분 |
+| --- | --- | --- |
+| 채팅 헤더·첫 장면·본문·말풍선 | [room-layout](../src/components/chat/room-layout.tsx), [reply-content](../src/components/chat/reply-content.tsx), [message-body](../src/components/chat/message-body.tsx) | 승인한 장면과 대화만 표시한다. 신고, 미디어, 위치 복원을 앱 권한에 연결한다. |
+| 입력·전송·중단과 상태창 | [composer](../src/components/chat/composer.tsx), [status-window-panel](../src/components/chat/status-window-panel.tsx) | V1 전송 한도, 앱 가격과 중복 차감 방지를 유지한다. [출석 안내와 무료 답변 고르기](MOBILE_CONTENT.md#앱의-출석과-무료-답변)는 앱 응답으로 입력칸 위에 그린다. 승인본의 게임 수치, 호감도·감정, 일반 상태창을 표시한다. 추천 답변과 단축어에는 공개용 문구만 전달한다. |
+| 제작 입구·가이드·모드·작품 작성 | [creation-choices](../src/components/character-editor/creation-choices.tsx), [guide](../src/components/character-editor/guide.tsx), [editor-mode](../src/components/character-editor/editor-mode.tsx), [assisted-fields](../src/components/character-editor/assisted-fields.tsx), [game-settings](../src/components/character-editor/game-settings.tsx) | [앱 제작](../src/components/mobile/studio.tsx)은 본인확인, 표지 검사, 일반 작품 검토를 거친다. 웹과 같은 탭 바와 입력 컴포넌트를 쓰며 프로필·설정·인물·에셋·시작 상황·로어북·등록을 오갈 때 한 초안을 유지한다. |
+| 이식과 등록 | [transfer-fields](../src/components/character-editor/transfer-fields.tsx), [registration-fields](../src/components/character-editor/registration-fields.tsx) | 일반 작품의 기기 내 변환, 선택적 AI 정리, 최대 세 장면, 공개·링크 공개를 지원한다. 이미지 선택·검사와 검토 요청에는 앱 API를 사용한다. |
+| 인물·시작 상황·로어북 | [cast-tab](../src/components/character-editor/cast-tab.tsx), [start-tab](../src/components/character-editor/start-tab.tsx), [keyword-fields](../src/components/character-editor/keyword-fields.tsx) | 본인 초안과 현재 승인본에서 로어북을 읽는다. 저장할 때 검사된 파일 ID로만 인물 얼굴과 삽화를 연결한다. |
+| AI와 미리보기 | [editor-request](../src/components/character-editor/editor-request.ts), [public-preview-data](../src/components/character-editor/public-preview-data.ts), [preview-checks](../src/components/character-editor/preview-checks.tsx) | [앱 요청](../src/components/mobile/studio-service.ts)은 V1 브리지만 사용한다. [제작 API](../src/lib/mobile/studio-ai.ts)는 대화 동의·수신처·호출량·안전 기준을 확인한다. |
+
+다중 장면은 기존 탐색 화면에서 승인된 장면 키를 골라 방을 연다. [앱의 대화 처리](../src/lib/mobile/turn-context.ts)는 웹의 인물 카드·로어북 선택, 단축어, 게임 규칙을 재사용한다. 장면과 적용된 설정은 서버에서 확정하며 독자에게 비공개 설정 원문을 내려주지 않는다. 앱에서 외부 이미지와 임의 HTML, 웹 결제·정산, 웹 전용 유료 제작 경로는 계속 차단한다.
+
+`pnpm build`는 [웹뷰 빌드](../scripts/mobile/webview.mjs)를 먼저 실행하고 Next.js를 빌드한다. 생성된 `public/m/shared.js`와 `shared.css`는 커밋하지 않는다. 운영 배포 후 앱이 문서를 다음에 열 때 해당 배포의 화면을 받는다. 이미 열려 있는 방이나 입력 중인 초안은 강제로 다시 열지 않는다. 공통 화면의 변경은 양쪽에 반영된다. 웹에만 추가한 기능이나 새 앱 권한·브리지 메시지, 네이티브 SDK 변경은 해당 연결과 별도 검증이 필요하다.
+
+- [앱 브리지](../public/m/view.js)가 기존 문서 수명, 일회권, 세션 갱신, 요청과 잠금을 관리한다. 앱 코드에는 동작을 인자로 주입한다. 공통 컴포넌트에 Next 라우터나 웹 서버 액션을 직접 가져오지 않는다.
+- 개발 중에는 `pnpm mobile:dev`에 더해 `pnpm mobile:ui --watch`를 실행하면 공통 컴포넌트를 저장할 때 다시 빌드한다. 확인할 때 방이나 제작 화면을 다시 연다.
+- `pnpm mobile:check`는 앱 번들에 웹 전용 주소와 서버 설정이 들어오면 실패한다. `pnpm verify:styles --local`과 운영 승격 전 검사에서는 [오프라인 Chrome](../scripts/mobile/verify-webview.ts)으로 빌드한 웹뷰의 장면 선택과 방 열기, 게임 편집, 인물·화자·로어북·미리보기, 스타일, 요청 경계와 잠금을 확인한다. 로그인과 실제 앱 API는 별도 로컬 세션에서 확인한다.
+
 ## 실행 방법
 
 Node 24.24.0과 pnpm 10.28.1을 썼다. 루트 웹의 Next.js 16.4.6·React 19.3.0과 앱의 Expo 57.0.34·React Native 0.86.3·React 19.2.3을 분리했다. 서버는 [앱 API](../src/app/api/mobile/v1/%5B...path%5D/route.ts), 화면은 [네이티브 앱](../apps/mobile/app/index.tsx)과 [전용 문서](../src/app/m/bootstrap/route.ts), 공통 요청 형식은 [공유 계약](../packages/mobile-contracts/src/index.ts)에 있다.

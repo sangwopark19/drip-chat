@@ -2,17 +2,21 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { AdultContentLevelPanel } from "@/components/admin/adult-content-level";
 import { AdultContentVisibilityPanel } from "@/components/admin/adult-content-visibility";
+import { PayRoutesPanel } from "@/components/admin/pay-routes";
 import { ManualJobs, SettingsForm } from "@/components/admin/settings-form";
 import { AdminHeader, AdminSection, AdminSkeleton, Panel, Pill } from "@/components/admin/ui";
 import { ORDER_PROVIDER_LABEL } from "@/lib/actions/admin-options";
 import { parseAdultContentLevel } from "@/lib/adult-content";
 import { isMockMode } from "@/lib/ai/provider";
+import { POINT_NAME } from "@/lib/config";
 import { tagPromptModel } from "@/lib/images";
 import { mailEnabled } from "@/lib/mail";
-import { firstPayTestMode, paymentProvider } from "@/lib/payments";
+import { parsePayRoutes } from "@/lib/pay-methods";
+import { firstPayTestMode, paymentProvider, realPaymentsOpen } from "@/lib/payments";
 import { kstDay, shiftDay } from "@/lib/points";
-import { adminImageModels, adminSettingHistory } from "@/lib/queries/admin";
-import { tossReviewConfig } from "@/lib/toss-review";
+import { adminAiModels, adminImageModels, adminSettingHistory } from "@/lib/queries/admin";
+import { payMethodStats } from "@/lib/queries/pay-stats";
+import { tossLiveState, tossReviewConfig } from "@/lib/toss-review";
 import { requireAdmin } from "@/lib/session";
 import { getAllSettings } from "@/lib/settings";
 
@@ -38,11 +42,14 @@ export default function AdminSettingsPage() {
 
 async function Settings() {
   await requireAdmin();
-  const [settings, imageModels, adultLevelHistory, adultVisibleHistory] = await Promise.all([
+  const [settings, imageModels, chatModels, adultLevelHistory, adultVisibleHistory, payRoutesHistory, payStats] = await Promise.all([
     getAllSettings(),
     adminImageModels(),
+    adminAiModels(),
     adminSettingHistory("adultContentLevel"),
     adminSettingHistory("adultContentVisible"),
+    adminSettingHistory("payRoutes"),
+    payMethodStats(),
   ]);
   const provider = paymentProvider();
   const firstPayTest = provider === "firstpay" && firstPayTestMode();
@@ -64,6 +71,20 @@ async function Settings() {
         description="성인 인증을 마치고 성인 콘텐츠 보기를 켠 사용자가 성인 캐릭터와 대화하거나 이미지를 만들 때 AI가 묘사하는 수위예요. 결제대행사 심사·계약 조건에 맞출 때는 일반 수위로 두세요. 바꾸면 다음 답변·이미지부터 적용되고, 이미 만든 대화·이미지와 제작자가 쓴 소개·첫 장면은 그대로 남아요."
       >
         <AdultContentLevelPanel current={parseAdultContentLevel(settings.adultContentLevel)} history={adultLevelHistory} />
+      </AdminSection>
+
+      <AdminSection
+        title="웹 결제수단"
+        description="상점과 대화방의 구매 창에 보일 간편결제를 정해요. 바꾸면 다시 배포하지 않아도 다음 결제부터 적용돼요. 새 수단은 관리자만으로 먼저 열어 결제와 환불을 확인한 뒤 모든 회원에게 여세요."
+      >
+        <PayRoutesPanel
+          stages={parsePayRoutes(settings.payRoutes)}
+          tossState={tossLiveState()}
+          tossTestReady={reviewEnabled}
+          firstPayReady={realPaymentsOpen()}
+          stats={payStats}
+          history={payRoutesHistory}
+        />
       </AdminSection>
 
       <AdminSection title="연동 상태" description="환경 변수로 정해지는 값이에요. 바꾸려면 서버 설정을 고친 뒤 다시 배포하세요.">
@@ -103,6 +124,7 @@ async function Settings() {
               id: m.id,
               name: `${m.name}${tagPromptModel(m.id) ? " · 태그 프롬프트" : ""}${m.enabled ? "" : " (숨김)"}`,
             }))}
+            chatModels={chatModels.filter((m) => m.enabled && m.cost > 0).map((m) => ({ id: m.id, name: `${m.name} · 기본 ${m.cost.toLocaleString("ko-KR")}${POINT_NAME}` }))}
           />
         </Panel>
       </AdminSection>

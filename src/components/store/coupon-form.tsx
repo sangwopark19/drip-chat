@@ -33,8 +33,8 @@ export function CouponForm({ initialCode = "", verifyEmail, chargeHref }: { char
       const data = result.data;
       if (data.kind === "charge_double") {
         const max = data.maxBonus ? `(최대 ${data.maxBonus.toLocaleString()}${POINT_NAME})` : "";
-        toast.success(`${withJosa(data.title, "을")} 등록했어요`, {
-          description: `${data.until ? `${data.until}까지 ` : ""}충전하면 충전한 만큼 더 드려요${max}.`,
+        toast.success(`${withJosa(data.title, "을")} 받았어요`, {
+          description: `${data.until ? `${data.until}까지 ` : ""}원하는 충전에 한 번 쓰면 충전한 만큼 더 드려요${max}.`,
           action: { label: "충전 상품 보기", onClick: () => router.push(chargeHref) },
           duration: 10_000,
         });
@@ -76,7 +76,7 @@ export function CouponForm({ initialCode = "", verifyEmail, chargeHref }: { char
       {code && !couponCode(code) && <p className="text-xs text-muted-foreground">코드를 3자 이상 입력해 주세요.</p>}
       {verifyEmail && <VerificationRequest email={verifyEmail} coupon={code} />}
       <p className="text-xs leading-relaxed text-muted-foreground">
-        쿠폰은 다른 사람에게 넘기거나 팔 수 없어요. 충전 2배 쿠폰은 등록 후 기간 안에 충전하면 한 번 적용돼요.
+        쿠폰은 다른 사람에게 넘기거나 팔 수 없어요. 충전 2배 쿠폰은 받아 두었다가 기간 안에 원하는 충전에 한 번 쓸 수 있어요.
       </p>
     </form>
   );

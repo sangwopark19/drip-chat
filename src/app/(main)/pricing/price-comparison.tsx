@@ -39,10 +39,10 @@ export function PriceComparison({ products, models, signup, registered, expires 
           </button>
         ))}
       </div>
-      {registered ? <p className="font-semibold text-primary">등록한 충전 쿠폰 적용 중</p> : selected.gift !== null && (
+      {selected.gift !== null && (
         <label className="flex min-h-10 cursor-pointer items-center gap-2">
           <input className="size-4 accent-primary" type="checkbox" checked={coupon} onChange={e => setCoupon(e.target.checked)} />
-          2배 쿠폰을 적용한 경우로 계산
+          {registered ? "받아 둔 2배 쿠폰을 쓴 경우로 계산" : "2배 쿠폰을 쓴 경우로 계산"}
         </label>
       )}
       <p aria-live="polite" className="flex flex-wrap items-baseline justify-between gap-1">
@@ -53,10 +53,10 @@ export function PriceComparison({ products, models, signup, registered, expires 
         </span>
       </p>
       <table className="w-full text-right text-[13px] sm:text-sm">
-        <caption className="sr-only">기본 답변 예상 횟수</caption>
+        <caption className="sr-only">기본 길이로 대화할 수 있는 횟수</caption>
         <thead className="border-y bg-muted/60 text-xs text-muted-foreground">
           <tr className="[&>th]:px-1.5 [&>th]:py-2">
-            <th className="text-left">모델</th><th>1회 차감</th>{signup > 0 && <th>가입분만</th>}<th>{n(selected.price)}원 충전 시</th>
+            <th className="text-left">모델</th><th>1회 값</th>{signup > 0 && <th>가입분만</th>}<th>{n(selected.price)}원 충전 시</th>
           </tr>
         </thead>
         <tbody className="divide-y border-b">

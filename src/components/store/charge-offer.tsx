@@ -10,11 +10,12 @@ import { trackEvent } from "@/lib/analytics/track";
 import { whenVisible } from "@/lib/analytics/visible";
 import type { CouponPreview } from "./charge-preview";
 import { couponHref } from "./coupon-link";
+import { GiftAmount, GiftTermList, GiftTicket } from "./gift-ticket";
 
 type Surface = "room" | "store";
 type RegisterAction = () => Promise<{ ok: true } | { ok: false; error: string }>;
 
-/** 등록 동작과 결제 동의를 분리한다. 기록에는 코드·이메일·실패 원문을 담지 않는다. */
+/** 쿠폰 받기와 결제 동의를 분리한다. 기록에는 코드·이메일·실패 원문을 담지 않는다. */
 export async function registerOffer(
   surface: Surface, test: boolean, action: RegisterAction,
 ) {
@@ -23,10 +24,10 @@ export async function registerOffer(
   const result = await action().catch(() => null);
   if (result?.ok) {
     trackEvent(`${surface}_coupon_registered`, meta);
-    toast.success("쿠폰을 등록했어요. 적용된 금액을 확인해 주세요.");
+    toast.success("쿠폰을 받았어요. 결제할 때 이번에 쓸지 고를 수 있어요.");
   } else {
     trackEvent(`${surface}_coupon_error`, meta);
-    toast.error(result?.error ?? "쿠폰 등록 결과를 확인하지 못했어요. 등록 내역을 확인해 주세요.");
+    toast.error(result?.error ?? "쿠폰을 받았는지 확인하지 못했어요. 화면을 새로고침해 주세요.");
   }
   return !!result?.ok;
 }
@@ -46,35 +47,60 @@ export function ChargeOffer({ preview, surface, test, disabled, onRegister, inDi
     if (!inDialog) return whenVisible(ref.current, () => trackEvent(`${surface}_coupon_visible`, { state, test }));
   }, [surface, test, state, inDialog]);
 
+  const held = state === "registered";
   return (
-    <div className="rounded-xl bg-primary/[0.07] px-3 py-2 text-[13px] leading-relaxed">
-      <div ref={ref} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <p role="status" className="break-keep font-semibold text-primary">{preview.headline}</p>
-        {state === "eligible" && (
-          <Button type="button" variant="outline" disabled={disabled} onClick={onRegister}
-            className="min-h-10 rounded-lg text-[13px] font-semibold">쿠폰 등록하기</Button>
-        )}
-        {state === "verify" && (
+    <div ref={ref}>
+      <GiftTicket
+        theme={preview.theme} state={held ? "held" : "none"} title={preview.title}
+        status={preview.theme === "first" ? "자동 적용" : undefined}
+        action={state === "eligible" ? (
+          <Button type="button" disabled={disabled} onClick={onRegister}
+            className="bg-brand mt-0.5 min-h-10 self-start rounded-lg text-[13px] font-semibold text-white">쿠폰 받기</Button>
+        ) : state === "verify" ? (
           <Link href={couponHref(GIFT_CODE)} target={newTab ? "_blank" : undefined} rel="noreferrer"
             onClick={() => trackEvent(`${surface}_coupon_verify`, { state, test })}
-            className="inline-flex min-h-10 items-center font-medium underline underline-offset-4">
-            이메일 인증 후 등록{newTab && " (새 탭)"}
+            className="inline-flex min-h-10 items-center self-start text-[13px] font-semibold text-primary underline underline-offset-4">
+            이메일 인증하고 받기{newTab && " (새 탭)"}
           </Link>
+        ) : null}
+      >
+        <p role="status" className="text-[13px] font-medium break-keep">
+          {preview.theme === "first" ? "처음 충전하면 자동으로 2배가 돼요."
+            : held ? "결제할 때 이번에 쓸지 아껴둘지 고를 수 있어요." : "받아 두면 원하는 결제에 한 번 쓸 수 있어요."}
+        </p>
+        {/* 받아 둔 뒤에는 상품마다 쿠폰을 쓴 양이 나오므로 예시를 되풀이하지 않는다. */}
+        {!held && (
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <span className="text-xs text-muted-foreground">{preview.price.toLocaleString("ko-KR")}원 충전이면</span>
+            <GiftAmount base={preview.base} total={preview.total} extra={preview.present} count={preview.count} />
+          </div>
         )}
-      </div>
-      {test && <p className="break-keep text-xs font-medium">실제 청구가 없는 테스트 결제도 등록한 쿠폰이 사용돼요.</p>}
-      <details className="break-keep text-xs text-muted-foreground">
-        <summary className="cursor-pointer py-1.5">
-          {preview.until && <>{preview.until}까지 · </>}쿠폰 조건
-        </summary>
-        <p>{preview.detail}</p>
-        <p>{preview.until && "한국 시간 기준 · "}{preview.terms}</p>
-      </details>
+        <GiftTermList terms={preview.terms} className="text-muted-foreground" />
+        {test && <p className="text-xs font-medium break-keep">실제 청구가 없는 테스트 결제에서도 이 혜택은 한 번만 쓸 수 있어요.</p>}
+      </GiftTicket>
     </div>
   );
 }
 
-/** 상품을 새 조건으로 다시 그리는 동안 이전 금액으로 결제를 시작할 수 없게 한다. */
+/** 상점에서 아직 받지 않은 쿠폰을 받는다. 상품 목록 위와 결제 확인 창이 함께 쓴다. */
+export function StoreCouponOffer({ preview, test, registerAction, inDialog }: {
+  preview: CouponPreview;
+  test: boolean;
+  registerAction: RegisterAction;
+  inDialog?: boolean;
+}) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  return (
+    <ChargeOffer preview={preview} surface="store" test={test} inDialog={inDialog} disabled={pending}
+      onRegister={() => start(async () => {
+        // 받기에 성공하면 redeemCoupon의 refresh()가 같은 응답에서 상품 정보를 다시 그린다.
+        if (!(await registerOffer("store", test, registerAction))) router.refresh();
+      })} />
+  );
+}
+
+/** 쿠폰 기간이 끝나거나 다른 탭에서 계정·쿠폰이 바뀌면 상품을 새 조건으로 다시 그린다. */
 export function StoreChargeOffer({ preview, test, children, registerAction }: {
   preview: CouponPreview | null;
   registerAction: RegisterAction;
@@ -82,7 +108,6 @@ export function StoreChargeOffer({ preview, test, children, registerAction }: {
   children: ReactNode;
 }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
   const expires = preview?.expires;
   useEffect(() => {
     // 만료가 24.8일보다 멀면 브라우저 타이머의 상한에 맞춰 남은 시간을 다시 잰다.
@@ -94,20 +119,15 @@ export function StoreChargeOffer({ preview, test, children, registerAction }: {
       else timer = setTimeout(checkExpiry, Math.min(2_147_483_647, left + 100));
     };
     checkExpiry();
-    // 다른 탭에서 계정을 바꾸거나 선물을 등록·사용했을 수 있다.
     const refresh = () => { if (document.visibilityState === "visible") router.refresh(); };
     window.addEventListener("focus", refresh);
     return () => { clearTimeout(timer); window.removeEventListener("focus", refresh); };
   }, [expires, router]);
 
   return (
-    <fieldset disabled={pending} className="flex min-w-0 flex-col gap-2">
-      {preview && <ChargeOffer preview={preview} surface="store" test={test} disabled={pending}
-        onRegister={() => start(async () => {
-          // 등록 성공은 redeemCoupon의 refresh()가 같은 응답에서 상품 정보를 다시 그린다.
-          if (!(await registerOffer("store", test, registerAction))) router.refresh();
-        })} />}
+    <div className="flex min-w-0 flex-col gap-2">
+      {preview && <StoreCouponOffer preview={preview} test={test} registerAction={registerAction} />}
       {children}
-    </fieldset>
+    </div>
   );
 }

@@ -1,5 +1,5 @@
 import { APP_NAME } from "@/lib/config";
-import { AD_MEASUREMENT_EFFECTIVE_DATE, type Policy } from "./types";
+import { FORTUNE_EFFECTIVE_DATE, type Policy } from "./types";
 
 export const cookies: Policy = {
   slug: "cookies",
@@ -9,7 +9,8 @@ export const cookies: Policy = {
   // 2026-11-09 방문 분석 저장소(동의 시)를 더하며 이 정책만 시행일을 옮긴다(별도 공지 없이 바로 시행하기로 결정)
   // 2026-12-11 쿠키 배너를 없애고 방문 분석을 기본으로 켜며(끄는 곳: 설정 > 방문 분석·이 페이지 아래) 시행일을 옮긴다. 그 개정 전은 previous/cookies.ts
   // 광고 효과 측정 개정(AD_MEASUREMENT_EFFECTIVE_DATE): 광고 사업자 쿠키(_fbp·_fbc·_gcl_*)와 전환 기록 저장소를 더했다. 개정 전(2026-12-11 시행본)은 previous/cookies-2026-12-11.ts
-  effectiveDate: AD_MEASUREMENT_EFFECTIVE_DATE,
+  // 새해 운세 개정(FORTUNE_EFFECTIVE_DATE): 비회원 운세 횟수 쿠키와 로그인하는 동안 결과를 두는 저장소를 더했다. 개정 전(2026-12-21 시행본)은 previous/cookies-2026-12-21.ts
+  effectiveDate: FORTUNE_EFFECTIVE_DATE,
   intro: `${APP_NAME}은 서비스를 제공하는 데 꼭 필요한 범위에서 쿠키와 브라우저 저장소를 쓰고, 방문 분석을 끄지 않은 경우 방문 분석용 저장소를 써요.`,
   sections: [
     {
@@ -31,6 +32,13 @@ export const cookies: Policy = {
               "최대 30일 또는 로그아웃 시까지",
             ],
             ["필수(비회원 대화 체험 시)", "areun-guest", "임시 대화에 접근할 권한 확인, 남은 무료 답변 횟수 확인과 회원 대화방으로 이어가기", "24시간"],
+            ["기능(비회원이 새해 운세를 볼 때)", "areun-fortune", "하루에 볼 수 있는 운세 횟수 확인. 무작위 값이에요.", "24시간"],
+            [
+              "기능(브라우저 저장소, 비회원이 새해 운세를 볼 때)",
+              "areun-fortune-carry",
+              "가입하거나 로그인하고 돌아왔을 때 보던 운세 이어 보기. 운세 결과와 넣은 정보, 캐릭터와 나눈 대화를 그 탭에만 둬요.",
+              "이어 볼 때까지 또는 탭을 닫을 때까지(30분이 지나면 쓰지 않아요)",
+            ],
             ["기능", "drip_pairing", "추천 관계 장르(전체·BL·HL·GL) 기억", "1년"],
             ["기능", "drip_ref", "초대 링크로 들어온 경우 초대 코드 기억", "7일"],
             [

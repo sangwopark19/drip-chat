@@ -76,7 +76,7 @@ function tidy(window: DraftStatusWindow): DraftStatusWindow | undefined {
   };
 }
 
-export function StatusWindowCard({ draft, update, problems }: TabProps) {
+export function StatusWindowCard({ draft, update, problems, allowDesign = true }: TabProps & { allowDesign?: boolean }) {
   const config = draft.chatSettings.statusWindow ?? EMPTY;
   const { enabled, fields } = config;
   const full = fields.length >= LIMITS.fields;
@@ -158,7 +158,7 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
             </Label>
             <InfoTip>
               {
-                "AI가 답변 끝에 값만 따로 적고, 그 글은 본문에 보이지 않아요. 값을 채우는 데 추가 차감은 없어요.\n프롬프트로 직접 만든 마크다운 상태창(표·코드 블록)은 지금처럼 본문에 그대로 보여요."
+                "AI가 답변 끝에 값만 따로 적고, 그 글은 본문에 보이지 않아요. 상태창을 켜도 독자가 내는 값은 같아요.\n프롬프트로 직접 만든 마크다운 상태창(표·코드 블록)은 지금처럼 본문에 그대로 보여요."
               }
             </InfoTip>
           </span>
@@ -327,6 +327,7 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
             )}
           </div>
 
+          {allowDesign && <>
           <StatusButtonGroupsEditor groups={config.buttons ?? []} commands={commands} patch={patch} />
 
           <StatusTemplateEditor
@@ -335,6 +336,7 @@ export function StatusWindowCard({ draft, update, problems }: TabProps) {
             commands={commands}
             patch={patch}
           />
+          </>}
 
           <div className="flex flex-col gap-2">
             <span className="text-sm font-semibold">미리보기</span>

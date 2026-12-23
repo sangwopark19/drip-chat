@@ -1,8 +1,9 @@
 import "server-only";
 import { createHash, timingSafeEqual } from "node:crypto";
+import { easyMethodOf, FIRSTPAY_EASY_CODE, PAY_METHOD_LABEL, type EasyMethod } from "@/lib/pay-methods";
 
 /*
- * 한국결제네트웍스(KPN) 퍼스트페이 결제창 연동 (API 방식 단건 결제, 신용카드).
+ * 한국결제네트웍스(KPN) 퍼스트페이 결제창 연동 (API 방식 단건 결제, 신용카드와 간편결제 다이렉트).
  * https://developers.firstpay.co.kr/ko/integration/checkout/one-time/api
  * 1. 서버가 결제창 URL을 받아(payments_url) 브라우저를 그 주소로 보낸다.
  * 2. 카드사 인증이 끝나면 결제창이 returnUrl로 결과를 폼 POST한다(code 0000이면 fdTid·approvalUrl 포함).
@@ -15,10 +16,12 @@ import { createHash, timingSafeEqual } from "node:crypto";
 const BASE_URL = { develop: "https://dev.firstpay.co.kr", product: "https://pay.firstpay.co.kr" } as const;
 
 /**
- * 결제수단: 신용카드만 연다 (카드사 심사 범위). 신용카드 창에 함께 붙는 간편결제는 끈다:
- * 별도 계약 대상이고, 개발계에서도 토스페이·네이버페이 머니·페이코는 실제로 출금된다.
+ * 결제수단 코드. 신용카드 창에 함께 붙는 간편결제(simplepayView)는 언제나 끈다: 별도 계약 대상이라 계약하지 않은 수단이 보일 수 있다.
+ * 간편결제는 관리자가 연 수단만 다이렉트(SP + directView + cardSelect)로 그 결제사 화면을 바로 연다.
+ * 개발계에서도 토스페이·네이버페이 머니·페이코는 실제로 출금되므로 운영계에서만 연다(lib/pay-routing.ts).
  */
-const PAY_METHOD = "CC";
+const CARD = "CC";
+const EASY = "SP";
 
 export type FirstPayConfig = { mxId: string; passKey: string; live: boolean; baseUrl: string };
 
@@ -83,12 +86,16 @@ export async function requestFirstPayWindow(input: {
   returnUrl: string;
   custName?: string;
   email?: string;
+  /** 간편결제면 그 결제사 화면을 바로 연다. 없으면 신용카드 결제창 */
+  easy?: EasyMethod | null;
 }): Promise<FirstPayWindow> {
   const cfg = config();
+  if (input.easy && !cfg.live) throw new FirstPayError("테스트 환경에서는 간편결제를 이용할 수 없어요");
   const body = await post(
     `${cfg.baseUrl}/payments_url`,
     {
-      payMethod: PAY_METHOD,
+      payMethod: input.easy ? EASY : CARD,
+      ...(input.easy && { directView: true, cardSelect: FIRSTPAY_EASY_CODE[input.easy] }),
       mxId: cfg.mxId,
       mxIssueNo: input.orderId,
       mxIssueDate: firstPayIssueDate(input.createdAt),
@@ -113,6 +120,26 @@ export async function requestFirstPayWindow(input: {
   return { pcUrl, mobileUrl };
 }
 
+export type FirstPayMethodStatus = { method: EasyMethod; contracted: boolean; available: boolean };
+
+/**
+ * 우리 가맹점에 계약된 간편결제와 지금 쓸 수 있는지. 결제 없이 확인하는 조회 전용 API다.
+ * 계약하지 않은 수단은 목록에 없다. 결제수단을 열기 전에 관리자 화면에서 확인한다.
+ */
+export async function firstPayEasyMethods(): Promise<FirstPayMethodStatus[]> {
+  const cfg = config();
+  const body = await post(`${cfg.baseUrl}/api/v1/payment-methods`, { mxId: cfg.mxId, callHash: sha256(cfg.mxId + cfg.passKey) }, 10_000);
+  const list = body?.data?.payMethods;
+  if (!transportOk(body) || body?.data?.mxId !== cfg.mxId || !Array.isArray(list)) {
+    throw new FirstPayError("퍼스트페이에서 계약한 결제수단을 확인하지 못했어요. 잠시 후 다시 시도해 주세요");
+  }
+  return (Object.keys(FIRSTPAY_EASY_CODE) as EasyMethod[]).map((method) => {
+    const found = list.find((v: unknown): v is Record<string, unknown> =>
+      typeof v === "object" && v !== null && "isuNo" in v && v.isuNo === FIRSTPAY_EASY_CODE[method] && "payMethod" in v && v.payMethod === EASY);
+    return { method, contracted: Boolean(found), available: found?.available === true };
+  });
+}
+
 /**
  * 승인 결과. declined는 승인되지 않은 것이 확실한 경우(카드사 거절, 결제창 서버가 요청을 거절한 응답)이고,
  * unknown은 응답이 없거나 통신은 됐는데 거래 결과(replyCode)가 빠져 승인됐는지 알 수 없는 경우다 — 망취소해야 한다.
@@ -122,8 +149,8 @@ export type FirstPayApproval =
   | { status: "declined"; code: string; message: string }
   | { status: "unknown"; code: string; message: string };
 
-/** 승인 응답 해석 (결제창 승인·정기결제 승인 공통) */
-function approvalResult(body: FirstPayResponse | null): FirstPayApproval {
+/** 승인 응답 해석 (결제창 승인·정기결제 승인 공통). chosen은 주문할 때 고른 결제수단 이름 */
+function approvalResult(body: FirstPayResponse | null, chosen?: string | null): FirstPayApproval {
   const data = body?.data ?? null;
   const replyCode = text(data?.replyCode);
   if (!replyCode) {
@@ -134,18 +161,48 @@ function approvalResult(body: FirstPayResponse | null): FirstPayApproval {
     return { status: rejected ? "declined" : "unknown", code: code || "NO_RESPONSE", message: text(body?.message) || "승인 결과를 받지 못했어요" };
   }
   if (replyCode !== "0000") return { status: "declined", code: replyCode, message: text(data?.replyMessage) || "카드 승인이 거절됐어요" };
-  const issuer = text(data?.issName).trim();
   return {
     status: "approved",
     tid: text(data?.tid),
     mxIssueNo: text(data?.mxIssueNo),
     amount: Number(data?.amount),
-    method: issuer ? `신용카드 (${issuer})` : "신용카드",
+    method: approvedMethod(data, chosen),
   };
 }
 
-/** 승인 요청. approvalUrl은 returnUrl로 받은 값이고 결제창 서버 주소여야 한다 */
-export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: string; fdTid: string }): Promise<FirstPayApproval> {
+/** 승인 응답의 간편결제 구분(appFlag). 대문자는 등록한 카드, 소문자·D·J는 머니로 낸 결제다 */
+const APP_FLAGS: Record<string, { name: string; money?: boolean }> = {
+  K: { name: PAY_METHOD_LABEL.kakaopay },
+  D: { name: PAY_METHOD_LABEL.kakaopay, money: true },
+  T: { name: PAY_METHOD_LABEL.tosspay },
+  t: { name: PAY_METHOD_LABEL.tosspay, money: true },
+  R: { name: PAY_METHOD_LABEL.naverpay },
+  r: { name: PAY_METHOD_LABEL.naverpay, money: true },
+  P: { name: PAY_METHOD_LABEL.payco },
+  S: { name: PAY_METHOD_LABEL.samsungpay },
+  J: { name: "삼성월렛", money: true },
+  L: { name: PAY_METHOD_LABEL.lpay },
+  C: { name: PAY_METHOD_LABEL.elevenpay },
+};
+
+/**
+ * 결제 내역에 보이는 수단 이름. 간편결제 표시가 없으면(N 등) 신용카드로 적는다.
+ * 간편결제를 고른 주문은 표시가 없거나 모르는 값이어도 고른 이름을 남긴다. 취소할 때 이 이름으로 간편결제인지 정하기 때문에
+ * (cancelFirstPay), 신용카드로 바뀌면 KPN이 원거래를 찾지 못해 환불이 멈춘다.
+ */
+function approvedMethod(data: Record<string, unknown> | null, chosen?: string | null) {
+  const issuer = text(data?.issName).trim();
+  const flag = text(data?.appFlag);
+  const app = APP_FLAGS[flag];
+  if (app) return app.money ? `${app.name} (머니)` : issuer ? `${app.name} (${issuer})` : app.name;
+  const easy = easyMethodOf(chosen ?? null);
+  if (easy) console.warn("[firstpay:approve] 간편결제 구분 값을 몰라 고른 수단으로 적음", easy, flag.slice(0, 10) || "없음");
+  const name = easy ? PAY_METHOD_LABEL[easy] : "신용카드";
+  return issuer ? `${name} (${issuer})` : name;
+}
+
+/** 승인 요청. approvalUrl은 returnUrl로 받은 값이고 결제창 서버 주소여야 한다. method는 주문에 적힌 결제수단 이름(orders.method) */
+export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: string; fdTid: string; method?: string | null }): Promise<FirstPayApproval> {
   const cfg = config();
   const approvalUrl: string = input.approvalUrl;
   if (!isFirstPayUrl(approvalUrl, cfg)) {
@@ -157,7 +214,7 @@ export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: s
     { mxId: cfg.mxId, mxIssueNo: input.mxIssueNo, fdTid: input.fdTid, callHash: sha256(cfg.mxId + input.mxIssueNo + cfg.passKey) },
     30_000,
   );
-  return approvalResult(body);
+  return approvalResult(body, input.method);
 }
 
 /**
@@ -172,12 +229,14 @@ export async function cancelFirstPay(input: {
   net?: boolean;
   subOrderNo?: string;
   reason: string;
+  /** 주문에 적힌 결제수단 이름 (orders.method) */
+  method?: string | null;
 }) {
   const cfg = config();
-  const body = await post(
+  const attempt = async (payMethod: string) => replyResult(await post(
     `${cfg.baseUrl}/cancel`,
     {
-      payMethod: PAY_METHOD,
+      payMethod,
       mxId: cfg.mxId,
       mxIssueNo: input.orderId,
       mxIssueDate: firstPayIssueDate(input.createdAt),
@@ -189,8 +248,11 @@ export async function cancelFirstPay(input: {
       netCancelFlag: input.net ? "Y" : undefined,
     },
     30_000,
-  );
-  return replyResult(body);
+  ));
+  if (!easyMethodOf(input.method ?? null)) return attempt(CARD);
+  // 간편결제 안에서 카드로 낸 거래를 KPN이 어느 종류로 보관하는지 문서에 없다. 원거래가 없다고 하면(취소된 것 없음) 카드로 한 번 더 찾는다.
+  const result = await attempt(EASY);
+  return result.code === "P502" ? attempt(CARD) : result;
 }
 
 /** 매니저에서 한 취소까지 포함한 결제사의 누적 취소액. 다른 주문이나 불완전한 응답으로 재화를 회수하지 않는다. */

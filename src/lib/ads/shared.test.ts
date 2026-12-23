@@ -29,7 +29,7 @@ test("있는 매체만 켜고 Google 라벨은 형식이 맞는 전환만 남긴
 });
 
 test("민감 화면은 접두어 단위로 막고 비슷한 이름의 다른 화면은 막지 않는다", () => {
-  for (const path of ["/adult", "/identity/mock", "/store/card", "/login", "/signup", "/reset-password", "/forgot-password",
+  for (const path of ["/adult", "/identity/mock", "/store/card", "/store/payment/checkout", "/login", "/signup", "/reset-password", "/forgot-password",
     "/settings", "/settings/analytics", "/me/earnings", "/admin/analytics/ads", "/feedback", "/api/collect", "/withdrawal", "/delete-account"]) {
     assert.equal(isAdBlockedPath(path), true, path);
   }

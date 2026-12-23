@@ -4,17 +4,28 @@ import { and, count, desc, eq, gte, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { chatRooms, messages, personas, roomClassifications, userNotes, type ChatRoom } from "@/db/schema";
 import type { AdultContentLevel } from "@/lib/adult-content";
-import { applyShortcut, buildSystemPrompt, buildTurnContext, mainSpeakerName, scenarioOpening, type PromptTurn } from "@/lib/ai/prompt";
+import {
+  applyShortcut,
+  buildSystemPrompt,
+  buildTurnContext,
+  mainSpeakerName,
+  memoryBookPlacement,
+  scenarioOpening,
+  type PromptTurn,
+} from "@/lib/ai/prompt";
 import { creatorCommands } from "@/lib/chat-commands";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
 import { CONTINUE_STORY_TURN, memoryQuery } from "@/lib/chat/memory-text";
 import { roomLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection";
-import type { OutputLanguage } from "@/lib/config";
+import { ROOM_MESSAGES_LIMIT, type OutputLanguage } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
-import { activeStatusWindow, withStatusWindowOpening, type StatusWindowConfig } from "@/lib/status-window";
+import {
+  activeStatusWindow, readStatusWindow, statusWindowTag, stripStatusWindow, withStatusWindowOpening,
+  type ActiveStatusWindow, type StatusWindowConfig,
+} from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
 
@@ -119,6 +130,57 @@ type BuildOptions = {
 };
 
 /**
+ * 모델에 보낼 첫 게임 답변의 빠진 값만 이전 답변에서 복원한다. 과거 본문은 보내지 않는다.
+ * 대개 첫 답변 하나로 충분하며, 문맥 계산용으로 이미 읽어 둔 행도 부족할 때만 더 읽는다.
+ * 답변 수정·후보 선택으로 바뀔 수 있는 값은 화면처럼 현재 갈래의 content에서 읽는다.
+ */
+async function carryGameState(
+  roomId: string,
+  window: ActiveStatusWindow,
+  turns: PromptTurn[],
+  previous: { role: string; content: string }[],
+  loaded: number,
+  total: number,
+) {
+  const first = turns.find(t => t.role === "assistant");
+  const values = readStatusWindow(first?.content ?? "", window) ?? {};
+  const missing = new Set(window.fields.map(f => f.id).filter(id => !Object.hasOwn(values, id)));
+  if (!missing.size) return;
+
+  function absorb(reply: string) {
+    const state = readStatusWindow(reply, window);
+    if (!state) return;
+    for (const id of missing) {
+      if (!Object.hasOwn(state, id)) continue;
+      values[id] = state[id];
+      missing.delete(id);
+    }
+  }
+  for (let i = previous.length - 1; i >= 0 && missing.size; i--) {
+    if (previous[i].role === "assistant") absorb(previous[i].content);
+  }
+  // 화면에 불러오는 최근 메시지 범위에서만, 사용자 메시지도 개수에 포함해 역순으로 센다.
+  const end = Math.min(total, ROOM_MESSAGES_LIMIT);
+  for (let offset = loaded, batch = 24; missing.size && offset < end; batch *= 4) {
+    const rows = await db.select({
+      reply: sql<string | null>`case when ${messages.role} = 'assistant' then ${messages.content} end`,
+    }).from(messages).where(eq(messages.roomId, roomId))
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .offset(offset).limit(Math.min(batch, end - offset));
+    if (!rows.length) break;
+    for (const { reply } of rows) {
+      if (reply) absorb(reply);
+      if (!missing.size) break;
+    }
+    offset += rows.length;
+  }
+  const tag = statusWindowTag(window, values);
+  if (!tag) return;
+  if (first) first.content = `${stripStatusWindow(first.content).text.trimEnd()}\n${tag}`;
+  else turns.unshift({ role: "assistant", content: tag });
+}
+
+/**
  * 시스템 프롬프트와 모델 입력 메시지를 만든다.
  * system은 대화 중 거의 바뀌지 않는 부분만 담고, 턴마다 바뀌는 로어북·세부기억·특별 지시는 context로 따로 돌려준다.
  * 채팅 라우트는 context를 마지막 사용자 턴 뒤에 붙인다(withFormatReminder, 위치는 모델별 contextPlacement).
@@ -208,8 +270,8 @@ export async function buildChatContext(opts: BuildOptions) {
 
   // 연결한 세계관은 턴마다 새로 읽는다. 세계관을 고치기 전에는 글이 그대로라 시스템 프롬프트 캐시가 유지된다.
   const [note, world] = await Promise.all([resolveUserNote(opts.room), loadLinkedWorld(opts.character)]);
-  // 로어북과 인물 카드는 채팅 테스트와 같은 함수로 고른다. 인물 카드는 로어북 적용 개수(요금)에 세지 않는다.
-  // 세계관 로어북은 작품 로어북 뒤에 이어 같은 적용 개수 안에서 고르고 추가 차감에도 함께 센다.
+  // 로어북과 인물 카드는 채팅 테스트와 같은 함수로 고른다. 인물 카드는 로어북 적용 개수에 세지 않는다.
+  // 세계관 로어북은 작품 로어북 뒤에 이어 같은 적용 개수 안에서 고른다.
   const settings = selectTurnSettings({
     keywordBooks: opts.character.keywordBooks,
     world,
@@ -224,9 +286,9 @@ export async function buildChatContext(opts: BuildOptions) {
     // 상태창을 켠 작품은 캐릭터 답변에서 태그를 뺀 글로 로어북 키워드를 찾는다.
     statusWindow: statusWindowOn,
   });
+  const bookPlace = memoryBookPlacement(start);
   const system = buildSystemPrompt({
     character: opts.character,
-    replyFormat: shortcut.format,
     world,
     scenario,
     persona: opts.persona,
@@ -237,7 +299,7 @@ export async function buildChatContext(opts: BuildOptions) {
     // 소설 모드는 방에서 사용자가 고른 값이다 (2026-10-30부터 이전 제작자 고정 값 chatSettings.storyMode는 쓰지 않는다).
     storyMode: opts.room.storyMode,
     language: opts.language,
-    memoryBook: opts.room.memoryBook,
+    memoryBook: bookPlace === "system" ? opts.room.memoryBook : undefined,
     impersonation: opts.room.impersonation,
     photos: opts.photos ?? opts.room.imagesEnabled,
     inlineImages: opts.inlineImages,
@@ -251,10 +313,18 @@ export async function buildChatContext(opts: BuildOptions) {
     history: turns,
     appliedLore: settings.appliedLore,
     castCards: settings.contextCards,
+    memoryBook: bookPlace === "context" ? opts.room.memoryBook : undefined,
     memories: memories.map((m) => m.content),
     turnInstruction,
     userGender: opts.persona.gender,
   });
+
+  if (start > 0 && opts.statusWindow?.gameLimits) {
+    const game = activeStatusWindow(opts.statusWindow);
+    if (game) {
+      await carryGameState(opts.room.id, game, turns, history.slice(0, history.length - windowed.length), rows.length, rows[0]?.roomTotal ?? 0);
+    }
+  }
 
   // 일부 모델은 첫 메시지가 user여야 하므로 대화 시작 신호를 넣는다.
   if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "(대화를 시작합니다)" });

@@ -30,6 +30,7 @@ export type GenerateDraft = {
   name: string;
   description: string;
   systemTemplate: SystemTemplate;
+  game?: { goal: string; rules: string };
   systemPrompt: string;
   details: GenerateDetails;
   tags: string[];
@@ -108,9 +109,11 @@ function detailLines(details: GenerateDetails) {
 }
 
 function characterContext(draft: GenerateDraft, opts: { name?: boolean; description?: boolean } = {}) {
-  const pairing = PAIRING_GUIDES[draft.pairing];
+  const pairing = !draft.game && PAIRING_GUIDES[draft.pairing];
   return [
-    opts.name === false ? "" : `- 이름: ${draft.name.trim() || "(미정)"}`,
+    opts.name === false ? "" : `- ${draft.game ? "게임 제목" : "이름"}: ${draft.name.trim() || "(미정)"}`,
+    draft.game?.goal ? `- 게임 목표: ${draft.game.goal}` : "",
+    draft.game?.rules ? `- 판정 규칙(비공개): ${draft.game.rules}` : "",
     draft.category ? `- 카테고리: ${draft.category}` : "",
     draft.tags.length ? `- 해시태그: ${draft.tags.map((t) => `#${t}`).join(" ")}` : "",
     pairing ? `- 관계 장르: ${pairing}` : "",
@@ -142,11 +145,17 @@ const SHEET_FORMAT = [
 const SIMULATION_FORMAT = ["## 이름", "## 세계", "## 이야기", "## 등장인물"].join("\n");
 
 export function buildGeneratePrompt(input: GenerateInput, allowAdult: boolean) {
+  const game = input.draft.game;
   const common = [
+    ...(game ? [
+      "여러 인물이 등장하는 한국어 채팅 게임을 설계한다. 제목은 작품 이름이다. 제목 자체를 인물이나 화자로 설정하지 않는다. 플레이어는 {{user}}다.",
+    ] : [
     "너는 여성향 AI 캐릭터 롤플레이 서비스의 캐릭터 제작을 돕는 한국어 작가다.",
     "- {{char}}와 {{user}}의 관계성·감정선을 중심에 두고, 카테고리·해시태그·관계 장르가 있으면 따른다.",
     // 실측(2026-10-28): "매력적인 남성 캐릭터"를 앞세우면 HL에 "여자 캐릭터"라고만 쓴 설정도 소개가 "옆집 남자인 유나… 그가"로 나왔다(3회 중 2회).
     "- {{char}}의 성별은 제작자가 적은 소개·상세 프롬프트·상세 정보를 그대로 따른다. 관계 장르나 서비스 성향과 어긋나 보여도 성별을 바꾸거나 작성을 거절하지 않는다. 여성 캐릭터는 '그녀'로 가리키고 남성으로 묘사하지 않는다.",
+    ]),
+    "- 공개용 소개, 상세 정보, 첫 장면과 첫 대사에는 비공개 지시문이나 규칙 원문, 비밀, 암호, 결말을 노출하지 않는다. 플레이어의 발화·심리·행동은 대신 쓰지 않는다.",
     "- 등장인물은 모두 성인(19세 이상)이다. 미성년자이거나 미성년자로 보이는 인물을 성적으로 묘사하지 않는다.",
     "- 실존 인물이나 다른 작품의 캐릭터를 그대로 베끼지 않는다.",
     allowAdult
@@ -156,6 +165,17 @@ export function buildGeneratePrompt(input: GenerateInput, allowAdult: boolean) {
   ].join("\n");
   const draft = input.draft;
 
+  if (input.kind === "profile" && game) {
+    return {
+      system: common,
+      prompt: [
+        "플레이어가 맡은 역할과 목표를 소개한다. 기존 게임 제목이 있으면 그대로 쓰고 없으면 지어낸다.",
+        `JSON 객체 하나만 출력한다. {"name":"게임 제목 ${CHARACTER_NAME_MAX}자 이내","description":"공개 소개 3~5문장 400자 이내"}`,
+        characterContext(draft),
+      ].join("\n"),
+      maxOutputTokens: 900,
+    };
+  }
   if (input.kind === "profile") {
     // 투킷처럼 입력한 이름·소개는 고쳐 쓰지 않고 새로 짓는다. 상세 프롬프트·상세 정보가 있으면 그 캐릭터를 소개한다.
     const based = Boolean(draft.systemPrompt.trim() || detailLines(draft.details).length);
@@ -178,7 +198,7 @@ export function buildGeneratePrompt(input: GenerateInput, allowAdult: boolean) {
   }
 
   if (input.kind === "systemPrompt") {
-    const simulation = draft.systemTemplate === "simulation";
+    const simulation = !!game || draft.systemTemplate === "simulation";
     return {
       system: common,
       prompt: [
@@ -189,12 +209,12 @@ export function buildGeneratePrompt(input: GenerateInput, allowAdult: boolean) {
         "",
         simulation ? SIMULATION_FORMAT : SHEET_FORMAT,
         "",
-        simulation
+        game ? "- 이름은 게임 제목이다. 세계와 이야기에는 배경과 목표, 선택에 따른 전개를 쓴다. 등장인물에는 플레이어를 도울 인물과 방해할 인물의 이름과 행동 원칙을 쓴다." : simulation
           ? "- 이름은 이야기의 중심 인물 이름, 세계는 시대·장소·규칙, 이야기는 {{user}}가 휘말리는 사건과 전개 방향, 등장인물은 인물마다 이름·나이·성별·외모·성격·{{user}}와의 관계를 쓴다."
           : draft.systemTemplate === "roleplay"
             ? "- 1:1 대화 롤플레이용이다. 성격에 말투와 예시 대사 2~3개를 넣고, 현재 상황에 {{user}}와의 관계를 분명히 쓴다."
             : "- 성격에 말투와 예시 대사 1~2개를 넣고, 현재 상황에 {{user}}와의 관계를 쓴다.",
-        "- 캐릭터 이름은 그대로 쓰고, 상대(사용자)는 {{user}}로 쓴다.",
+        game ? "- 제작자가 정한 목표와 판정 규칙을 지킨다." : "- 캐릭터 이름은 그대로 쓰고, 상대(사용자)는 {{user}}로 쓴다.",
         `- 공백 포함 ${GENERATED_PROMPT_CHARS.min.toLocaleString()}~${GENERATED_PROMPT_CHARS.max.toLocaleString()}자로 쓴다 (최대 ${CHARACTER_PROMPT_MAX.toLocaleString()}자).`,
         "- 현재 상세 프롬프트가 있으면 그 내용을 살려 더 풍부하게 다듬되, 정해진 성별·나이·직업 같은 기본 사실은 바꾸지 않는다.",
         "",
@@ -240,10 +260,10 @@ export function buildGeneratePrompt(input: GenerateInput, allowAdult: boolean) {
   return {
     system: common,
     prompt: [
-      "다음 캐릭터와 사용자의 대화가 시작되는 장면을 만들어라.",
+      game ? "플레이어가 첫 선택을 내리기 직전의 장면을 만들어라." : "다음 캐릭터와 사용자의 대화가 시작되는 장면을 만들어라.",
       "반드시 아래 형태의 JSON 객체 하나만 출력한다. 코드 블록이나 다른 문장은 쓰지 않는다.",
-      '{"situation": "첫 상황 지문", "firstMessage": "{{char}}의 첫 대사"}',
-      `- situation은 {{user}}와 {{char}}가 만나는 장면을 3인칭 지문으로 250~600자(최대 ${DRAFT_LIMITS.situation.toLocaleString()}자) 쓴다.`,
+      game ? '{"situation": "공개 도입부", "firstMessage": "등장인물의 첫 대사"}' : '{"situation": "첫 상황 지문", "firstMessage": "{{char}}의 첫 대사"}',
+      game ? "- situation은 목표와 주변 단서를 자연스럽게 드러내는 250~600자 지문이다. 다른 인물이 말을 걸 수 있게 장면을 열고 다음 행동은 플레이어에게 맡긴다." : `- situation은 {{user}}와 {{char}}가 만나는 장면을 3인칭 지문으로 250~600자(최대 ${DRAFT_LIMITS.situation.toLocaleString()}자) 쓴다.`,
       `- firstMessage는 *행동 묘사*와 "대사" 형식으로 1~3문장, ${DRAFT_LIMITS.firstMessage}자 이내로 쓴다.`,
       "- 시작 날짜·시간이나 시작 장소가 있으면 그 시간과 장소에서 시작한다.",
       others.length ? `- 이미 있는 시작 상황과 겹치지 않게 쓴다:\n${others.map((o) => `  · ${o}`).join("\n")}` : "",

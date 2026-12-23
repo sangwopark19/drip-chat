@@ -2,25 +2,23 @@ import type { CharacterChatSettings, CharacterModelConfig } from "@/db/schema";
 import {
   DEFAULT_OUTPUT_MULTIPLIER,
   DEFAULT_THINKING_EFFORT,
+  LENGTH_STEP_PERCENT,
   OUTPUT_MULTIPLIERS,
-  OUTPUT_TOKEN_RATE,
-  OUTPUT_TOKEN_UNIT,
-  THINKING_BASE_TOKENS,
   THINKING_EFFORTS,
-  THINKING_TOKEN_RATE,
+  THINKING_PRICE_PERCENT,
   type OutputMultiplier,
   type ThinkingEffort,
 } from "@/lib/config";
 
 /*
- * 출력량·생각 과금의 모델별 값 (투킷 모델표 방식, 2026-10-30). 서버·클라이언트 공용 순수 함수.
- * 투킷은 Gemini 계열 기본 출력 1,300토큰, Claude·GPT 1,500토큰이고 Claude·GPT는 생각을 지원하지 않는다고 안내한다.
- * 드립챗은 실측에서 생각 수준대로 생각하지 않은 Gemini 3.8 Flash·Gemini 4(Argon·Carbon·Hydrogen)·Qwen 3.7 Plus·Kimi K2.6도 생각 미지원으로 둔다(THINKING_UNCONTROLLED).
+ * 출력량·생각의 모델별 값과 고정가. 서버·클라이언트 공용 순수 함수.
+ * 기본 출력 토큰(Gemini 1,300·그 밖 1,500)은 투킷 모델표를 따랐고(2026-10-30), 고정가는 2026-12-22 정액제에서 정했다.
+ * 실측에서 생각 수준대로 생각하지 않은 모델은 생각 미지원으로 둔다(THINKING_UNCONTROLLED).
  */
 
 type ModelLike = { id: string; cost: number; supportsReasoning?: boolean };
 
-/** 기본 차감에 들어 있는 출력 토큰 (1x) */
+/** 1배 답변의 출력 토큰 */
 export function outputBaseTokens(modelId: string) {
   return /^gemini-/.test(modelId) ? 1300 : 1500;
 }
@@ -30,15 +28,52 @@ export function outputTokenLimit(modelId: string, multiplier: number) {
   return Math.round(outputBaseTokens(modelId) * multiplier);
 }
 
-/** 넘친 출력 OUTPUT_TOKEN_UNIT토큰당 차감 (무료 모델 0, 최소 1드립) */
-export function outputTokenPrice(cost: number) {
-  return cost > 0 ? Math.max(1, Math.round(cost * OUTPUT_TOKEN_RATE)) : 0;
+/** 모델 가격의 percent%를 정수로 (무료 모델 0, 유료 모델은 최소 1) */
+function share(cost: number, percent: number) {
+  return cost > 0 && percent > 0 ? Math.max(1, Math.round((cost * percent) / 100)) : 0;
+}
+
+/** 배수를 높였을 때 답변이 실제로 길어지는 정도: 배수를 따라감 · 덜 길어짐 · 2배에서 멈춤 (실측은 docs/ARCHITECTURE.md '정액제') */
+export function lengthResponse(modelId: string): keyof typeof LENGTH_STEP_PERCENT {
+  if (modelId === "gemini-helium") return "little";
+  return /^(gemini-|openai-gpt-)/.test(modelId) ? "follows" : "partial";
+}
+
+/** 배수를 높여도 어느 선부터 더 길어지지 않는 모델은 고르기 전에 알린다 */
+export function lengthNote(model: Pick<ModelLike, "id"> & { name: string }): string | null {
+  return lengthResponse(model.id) === "little" ? `${model.name}은 2배보다 높여도 답변이 더 길어지지 않는 편이에요.` : null;
+}
+
+/** 출력량 배수의 고정가. 1배까지는 0이고, 보내기 전에 한 번만 받는다 */
+export function lengthPrice(model: Pick<ModelLike, "id" | "cost">, multiplier: number) {
+  return share(model.cost, LENGTH_STEP_PERCENT[lengthResponse(model.id)] * Math.max(0, multiplier - 1));
+}
+
+/**
+ * 기본 길이(1배) 답변의 본문 글자 수 어림(공백 포함). 요금 안내에 보여 준다.
+ * 2026-12-22 실측(scripts/reply-probe.ts, 모델마다 16~40회)의 중앙값을 100자 단위로 내린 값이고, 재지 않은 모델은 넣지 않는다.
+ * GPT-6 Sol과 Gemini 4 Hydrogen은 이날 재지 않아 앞선 실측 값(Sol 2026-10-30~12-14, Hydrogen 2026-12-07)을 같은 단위로 내렸다.
+ */
+const REPLY_CHARS: Record<string, number> = {
+  "openai-gpt-6-luna": 1500,
+  "openai-gpt-61-terra": 1900,
+  "openai-gpt-6-sol": 1600,
+  "gemini-3-8-flash": 2000,
+  "gemini-helium": 1800,
+  "gemini-4-hydrogen": 1600,
+  "gemini-4-carbon": 1900,
+  "claude-sonnet-5-5": 1300,
+  "claude-opus-5-5": 1200,
+};
+
+export function replyChars(modelId: string): number | null {
+  return REPLY_CHARS[modelId] ?? null;
 }
 
 /**
  * 추론 모델이지만 생각 수준(reasoning_effort)대로 생각하지 않아 보통·깊음을 고를 수 없는 모델. 2026-10-30 출력량 2x 실측(scripts/reply-probe.ts --thinking):
  * - Gemini 3.8 Flash: 보통(medium)은 16회 모두 숨은 추론이 없어 빠름과 같았고, 깊음(high)은 추론을 reasoning_tokens 없이 출력 토큰에 섞어
- *   보내며 16회 중 8회가 출력 상한의 2배(13,396토큰)까지 생각하다 잘렸다(본문 약 750자). 추론이 보고되지 않아 생각 추가 차감도 셀 수 없다.
+ *   보내며 16회 중 8회가 출력 상한의 2배(13,396토큰)까지 생각하다 잘렸다(본문 약 750자).
  * - Qwen 3.7 Plus: 보통 14회·깊음 4회 모두 출력 상한(5,100·7,100토큰)을 추론에 다 써서 잘렸다(17회는 빈 답변).
  * - Kimi K2.6: 보통은 추론이 1,051~5,570토큰으로 들쭉날쭉해 7회 중 4회가 출력 상한(5,850)에 걸렸고(4회 빈 답변), 깊음은 2회 모두
  *   9,200토큰 넘게 생각하다 빈 답변으로 잘렸다. 초당 약 30토큰이라 여유분을 늘리면 채팅 제한 시간(280초)에 걸린다.
@@ -59,17 +94,17 @@ const THINKING_UNCONTROLLED = new Set([
   "kimi-k2-6",
 ]);
 
-/** 생각을 고를 수 없는 모델 안내 (투킷 문구 'Claude / GPT 모델은 …'에 생각 수준을 듣지 않는 모델 중 사용자 목록에 있는 것을 더했다) */
-export const THINKING_UNSUPPORTED_NOTE = "Claude / GPT · Gemini 3.8 Flash · Gemini 4 · Gemini Helium 모델은 생각을 지원하지 않아, 조절해도 적용되지 않아요";
+/** 생각을 고를 수 없는 모델 안내 (이용자 목록에 있는 모델 계열) */
+export const THINKING_UNSUPPORTED_NOTE = "Claude · GPT · Gemini 모델은 생각을 지원하지 않아, 조절해도 적용되지 않고 값도 붙지 않아요";
 
 /** 생각(추론) 수준을 고를 수 있는 모델. Claude·GPT는 투킷처럼 지원하지 않는 것으로 보고, 생각 수준대로 생각하지 않는 모델도 뺀다 */
 export function thinkingSupported(model: Pick<ModelLike, "id" | "supportsReasoning">) {
   return Boolean(model.supportsReasoning) && !/^(claude-|openai-gpt-)/.test(model.id) && !THINKING_UNCONTROLLED.has(model.id);
 }
 
-/** 기본(THINKING_BASE_TOKENS)을 넘은 추론 100토큰당 차감 */
-export function thinkingTokenPrice(model: ModelLike) {
-  return thinkingSupported(model) && model.cost > 0 ? Math.max(1, Math.round(model.cost * THINKING_TOKEN_RATE)) : 0;
+/** 생각 단계의 고정가. 빠름이거나 생각을 지원하지 않는 모델이면 0 */
+export function thinkingPrice(model: ModelLike, thinking: ThinkingEffort) {
+  return thinkingSupported(model) ? share(model.cost, THINKING_PRICE_PERCENT[thinking]) : 0;
 }
 
 export function isOutputMultiplier(value: unknown): value is OutputMultiplier {
@@ -89,14 +124,12 @@ export function veniceThinking(effort: ThinkingEffort, model: Pick<ModelLike, "i
   return effort === "high" ? ("high" as const) : effort === "mid" ? ("medium" as const) : ("none" as const);
 }
 
-/** 화면 표시: 1.25x */
+/** 화면 표시: 1.25배 */
 export function multiplierLabel(multiplier: number) {
   if (multiplier === 0.5) return "아주 짧게 0.5배";
   if (multiplier === 0.75) return "짧게 0.75배";
-  return `${multiplier}x`;
+  return `${multiplier}배`;
 }
-
-export { OUTPUT_TOKEN_UNIT, THINKING_BASE_TOKENS };
 
 /** 캐릭터 권장 출력량에서 이 모델에 쓸 값 (개별 설정에 있으면 그 값, 없으면 일괄 값) */
 export function characterOutputFor(config: CharacterModelConfig | undefined, modelId: string) {
@@ -145,8 +178,8 @@ export function characterOutputDefaults(
 }
 
 /**
- * 이번 답변에 쓸 출력량·생각 (서버 차감과 화면 예상 차감이 같이 쓴다). 사용자가 고른 값 → 캐릭터 기본값 순이고,
- * 무료 모델(cost 0)은 늘 1x·빠름이다(추가 차감이 없는 모델이라 출력 상한·생각도 늘리지 않는다).
+ * 이번 답변에 쓸 출력량·생각 (서버 차감과 화면 표시가 같이 쓴다). 사용자가 고른 값 → 캐릭터 기본값 순이고,
+ * 무료 모델(cost 0)은 늘 1x·빠름이다(고정가를 받지 않는 모델이라 출력 상한·생각도 늘리지 않는다).
  */
 export function chatOutputSettings(opts: {
   model: { id: string; cost: number };

@@ -67,7 +67,7 @@ const READER_SIGNALS = new Set([
   "reader_first_text", "reader_answer_visible", "room_insufficient", "room_offer_visible",
   "room_product_select", "room_checkout_return", "room_attendance",
   "room_offer_later", "room_defer_reason", "room_low", "room_coupon_visible", "room_coupon_attempt", "room_coupon_error", "room_coupon_registered",
-  "store_coupon_visible", "store_coupon_attempt", "store_coupon_error", "store_coupon_registered",
+  "store_coupon_visible", "store_coupon_attempt", "store_coupon_error", "store_coupon_registered", "coupon_receive_error",
   "store_room_ready", "store_room_back", "store_offer_visible", "store_defer_reason",
   "store_product_select", "scene_shared", "scene_choice",
 ]);
@@ -387,7 +387,7 @@ export function startTracker() {
     if (name === "sign_up" || name === "auth_social_complete" || name === "guest_first_reply" || name === "guest_signup_prompt") return send(true);
     // 외부 인증 창으로 이동하기 전에 보낸다. 복귀하지 못한 시도도 성공과 구분할 수 있다.
     if (AUTH_DEPARTURES.has(name) || name.startsWith("guest_join_") || name === "room_checkout_consent" ||
-        name === "room_order_ready" || name === "store_order_ready" ||
+        name === "room_order_ready" || name === "store_order_ready" || name === "pay_window_open" ||
         name === "store_checkout_consent" || name === "room_coupon_verify" || name === "store_coupon_verify" ||
         name === "guest_early_entry" || name === "guest_auth_entry") return send(true);
     // 한 프레임에 연이어 생기는 수신·표시·버튼 행동은 한 묶음으로 보낸다.

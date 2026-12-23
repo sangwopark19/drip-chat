@@ -277,6 +277,7 @@ async function CharacterProfile({
             <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 self-end">
               <h1 className="min-w-0 break-words font-serif text-[25px] font-bold leading-tight tracking-tight lg:text-[35px]">{character.name}</h1>
               <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
+                {character.chatSettings?.game && <Badge variant="secondary">채팅 게임</Badge>}
                 {pairings.map(b => <Link key={b} className="hover:text-primary" href={PAIRING_BADGE_HREF[b]}>{b}</Link>)}
                 {character.category && <Link href={`/category/${character.category.id}`} className="hover:text-primary">{character.category.name}</Link>}
                 {character.isAdult ? <Badge variant="destructive">19</Badge> : <span>전체 이용가</span>}
@@ -315,7 +316,7 @@ async function CharacterProfile({
               )}
               {isPublicWork(character) && (
                 <Suspense fallback={<Link href="/pricing" className="text-xs text-primary">요금 안내</Link>}>
-                  <WorkPrice recommended={character.recommendedModel} bonusOnly={character.nonCommercial} clubTier={viewer?.clubTier} />
+                  <WorkPrice recommended={character.recommendedModel} settings={character.chatSettings} bonusOnly={character.nonCommercial} clubTier={viewer?.clubTier} />
                 </Suspense>
               )}
               {character.nonCommercial && (

@@ -1,4 +1,5 @@
 import type { StatusWindowConfig, StatusWindowSource } from "@/db/schema";
+import { normalizeGameValues } from "@/lib/game";
 import { parseStatusTemplate, type StatusTemplateNode } from "@/lib/status-template";
 
 export type { StatusWindowButtonGroup, StatusWindowConfig, StatusWindowField, StatusWindowSource } from "@/db/schema";
@@ -24,8 +25,8 @@ export type { StatusWindowButtonGroup, StatusWindowConfig, StatusWindowField, St
  *
  * 단축어 버튼 묶음(buttons)과 HTML 디자인(template, lib/status-template.ts)은 화면에만 쓰고 프롬프트에는 넣지 않는다.
  *
- * 값은 답변 하나에 모두 합쳐 300자까지만 읽는다(넘는 몫은 자른다). 다 쓴 태그는 본문 글자 수·추가 차감에 들어가지 않는다
- * (차감에서 빼는 토큰은 출력 상한에 더 열어 둔 몫까지만, lib/ai/status-window-budget.ts). 형식이 깨진 태그 줄은 화면에서는 가리고 차감에는 본문으로 센다.
+ * 값은 답변 하나에 모두 합쳐 300자까지만 읽는다(넘는 몫은 자른다). 다 쓴 태그는 본문 글자 수에 들어가지 않는다
+ * (글자 수에서 빼는 토큰은 출력 상한에 더 열어 둔 몫까지만, lib/ai/status-window-budget.ts). 형식이 깨진 태그 줄은 화면에서는 가리고 글자 수에는 본문으로 센다.
  */
 
 /** 모델이 쓰는 태그 이름 */
@@ -131,7 +132,7 @@ export function statusWindowStartValue(source: StatusWindowSource | undefined, s
 }
 
 /** 켜져 있고 쓸 수 있는 항목이 하나라도 있는 상태창 */
-export type ActiveStatusWindow = { title: string; fields: ActiveStatusField[] };
+export type ActiveStatusWindow = { title: string; fields: ActiveStatusField[]; gameLimits?: StatusWindowConfig["gameLimits"] };
 
 /** 항목 ID → 값 */
 export type StatusWindowValues = Record<string, string>;
@@ -202,7 +203,7 @@ export function activeStatusWindow(
     });
   }
   if (!fields.length) return null;
-  return { title: text(config.title).trim() || STATUS_WINDOW_DEFAULT_TITLE, fields };
+  return { title: text(config.title).trim() || STATUS_WINDOW_DEFAULT_TITLE, fields, ...(config.gameLimits ? { gameLimits: config.gameLimits } : {}) };
 }
 
 /* ── 태그 읽기 ─────────────────────────────────────────────────────────── */
@@ -373,16 +374,19 @@ function capValues(window: ActiveStatusWindow, got: ReadonlyMap<string, string>)
  */
 export function readStatusWindow(raw: string, window: ActiveStatusWindow | null | undefined): StatusWindowValues | undefined {
   if (!window || !raw.includes("<")) return undefined;
-  const { attrs } = stripStatusWindow(raw.replace(THINK_RE, ""));
+  // 게임은 거래 도중 끊긴 태그에서 소지품만 바뀌거나 보상만 적용되지 않도록 닫힌 태그만 읽는다.
+  // 일반 상태창은 이전처럼 생성 중에도 완성된 속성부터 표시한다.
+  const { attrs } = stripStatusWindow(raw.replace(THINK_RE, ""), { completeOnly: Boolean(window.gameLimits) });
   if (!attrs.length) return undefined;
   const byKey = new Map(window.fields.map((field) => [statusWindowKeyId(field.key), field]));
   const byId = new Map(window.fields.map((field) => [field.id, field]));
   const got = new Map<string, string>();
   for (const [key, rawValue] of attrs) {
-    const field = byKey.get(statusWindowKeyId(key)) ?? byId.get(key);
+    const field = byKey.get(statusWindowKeyId(key)) ?? (window.gameLimits ? undefined : byId.get(key));
     const value = cleanValue(rawValue);
     if (field && value) got.set(field.id, value);
   }
+  if (window.gameLimits) normalizeGameValues(got, window.gameLimits);
   return capValues(window, got);
 }
 
@@ -462,6 +466,18 @@ export function statusWindowTag(window: ActiveStatusWindow, values?: StatusWindo
     return value ? [`${field.key}="${value}"`] : [];
   });
   return attrs.length ? `<${STATUS_WINDOW_TAG} ${attrs.join(" ")}/>` : "";
+}
+
+/** 다음 턴의 AI도 독자가 본 수치와 레벨에서 이어 가게 한다. 원본·다른 갈래·사용자 메시지는 건드리지 않는다. */
+export function normalizedGameHistory<T extends { role: string; content: string }>(turns: T[], config: StatusWindowConfig) {
+  const window = activeStatusWindow(config);
+  if (!window?.gameLimits) return turns;
+  const state = initialStatusWindow(window);
+  return turns.map(turn => {
+    if (turn.role !== "assistant") return turn;
+    Object.assign(state, readStatusWindow(turn.content, window));
+    return { ...turn, content: `${stripStatusWindow(turn.content).text.trimEnd()}\n${statusWindowTag(window, state)}` };
+  });
 }
 
 /**

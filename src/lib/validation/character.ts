@@ -17,7 +17,7 @@ import {
   DEFAULT_OUTPUT_MULTIPLIER,
   DEFAULT_THINKING_EFFORT,
   KEYWORD_BOOKS_MAX,
-  LOREBOOK_FREE_ENTRIES,
+  LOREBOOK_DEFAULT_LIMIT,
   LOREBOOK_MAX_LIMIT,
   OUTPUT_MULTIPLIERS,
   SCENARIOS_MAX,
@@ -34,6 +34,7 @@ import { isSeedImagePath } from "@/lib/seed-images";
 import { legacyMultiplier, legacyThinkingEffort } from "@/lib/model-output";
 import { DEFAULT_SYSTEM_TEMPLATE, isSystemTemplate, SYSTEM_TEMPLATES } from "@/lib/system-template";
 import { castProblems, isEmptyCastMember, type CastProblemField } from "@/lib/validation/cast";
+import { gameFrom, gameRequirements, gameSchema } from "@/lib/validation/game";
 import { statusWindowFrom, statusWindowRequirements, statusWindowSchema, storedStatusWindow } from "@/lib/validation/status-window";
 
 /*
@@ -91,7 +92,7 @@ export const DRAFT_LIMITS = {
   lorebookKeyword: 20,
   lorebookContent: 500,
   lorebookTitle: 20,
-  lorebookLimitMin: LOREBOOK_FREE_ENTRIES,
+  lorebookLimitMin: LOREBOOK_DEFAULT_LIMIT,
   tag: 20,
   tagRequestName: 20,
   tagRequestReason: 200,
@@ -344,7 +345,9 @@ const chatSettingsSchema = z
     lorebookMax: z.number().int().min(DRAFT_LIMITS.lorebookLimitMin).max(LOREBOOK_MAX_LIMIT).optional(),
     /** 고정 상태창 (lib/validation/status-window.ts) */
     statusWindow: statusWindowSchema.optional(),
+    game: gameSchema.optional(),
   })
+  .refine(s => !s.game || !s.statusWindow, { path: ["game"], message: "게임 현황과 고정 상태창은 함께 사용할 수 없어요" })
   .default({});
 
 export const characterDraftSchema = z
@@ -443,6 +446,7 @@ export type DraftField =
   | "tagline"
   | "description"
   | "systemPrompt"
+  | "game"
   | "emotion"
   | "recommendedPersonas"
   | "scenarioTitle"
@@ -495,7 +499,7 @@ export function tabForPath(path: readonly PropertyKey[]): EditorTab {
     case "keywordBooks":
       return "keyword";
     case "chatSettings":
-      if (index === "statusWindow") return "details";
+      if (index === "statusWindow" || index === "game") return "details";
       return (index === "lorebookMax" || index === "prioritizeUserKeywords") ? "keyword" : "other";
     default:
       return "other";
@@ -520,6 +524,7 @@ function problemFromIssue(issue: z.ZodError["issues"][number]): DraftProblem {
   if ((head === "scenarios" || head === "keywordBooks" || head === "images" || head === "cast") && typeof index === "number") problem.index = index;
   if (head === "scenarios" && (key === "situation" || key === "firstMessage")) problem.field = key;
   if (head === "cast" && typeof key === "string" && CAST_FIELDS[key]) problem.field = CAST_FIELDS[key];
+  if (head === "chatSettings" && index === "game") problem.field = "game";
   // 단축어: chatSettings.commands[i].name·instruction
   if (head === "chatSettings" && index === "commands" && typeof key === "number") {
     problem.index = key;
@@ -645,12 +650,15 @@ export function canPreview(
 export function publishRequirements(draft: CharacterDraft): DraftProblem[] {
   const problems: DraftProblem[] = [];
   if (!draft.images[0]) problems.push({ tab: "profile", field: "image", message: "기본 이미지를 반드시 등록해주세요." });
-  if (isBlank(draft.name)) problems.push({ tab: "profile", field: "name", message: "캐릭터 이름을 입력해 주세요." });
+  if (isBlank(draft.name)) problems.push({ tab: "profile", field: "name", message: draft.chatSettings.game ? "게임 제목을 입력해 주세요." : "캐릭터 이름을 입력해 주세요." });
   if (isBlank(storedIntroduction(draft).description)) problems.push({ tab: "profile", field: "description", message: "작품 소개를 입력해 주세요." });
-  if (isBlank(draft.systemPrompt)) problems.push({ tab: "details", field: "systemPrompt", message: "캐릭터 상세 정보를 입력해 주세요." });
+  if (isBlank(draft.systemPrompt)) problems.push({ tab: "details", field: "systemPrompt", message: draft.chatSettings.game ? "세계관과 등장인물을 입력해 주세요." : "캐릭터 상세 정보를 입력해 주세요." });
   draft.images.forEach((image, index) => {
     if (index > 0 && isBlank(image.emotion)) problems.push({ tab: "asset", index, field: "emotion", message: "감정/상황을 선택해주세요." });
   });
+  if (draft.chatSettings.game) {
+    for (const message of gameRequirements(draft.chatSettings.game)) problems.push({ tab: "details", field: "game", message });
+  }
   for (const message of statusWindowRequirements(draft.chatSettings.statusWindow)) problems.push({ tab: "details", message });
   draft.scenarios.forEach((s, index) => problems.push(...scenarioProblems(s, index)));
   draft.keywordBooks.forEach((b, index) => {
@@ -698,6 +706,7 @@ export function checkDraft(input: unknown, opts: { publish: boolean }): DraftChe
     return { ok: false, ...first, problems: problems.length ? problems : [first] };
   }
   const data = pruneDraft(parsed.data);
+  if (data.chatSettings.game) data.systemTemplate = "simulation";
   data.description = data.description.trim();
   if (data.details.info) {
     const { description, details } = splitIntroduction(data);
@@ -890,7 +899,8 @@ export function draftFromCharacter(c: CharacterSource, revisionImages?: readonly
   const first = c.scenarios[0];
   const migrated = migrateLegacyDetails(c.details, c.systemPrompt, first?.date ?? "", first?.location ?? "");
   const lorebookMax = c.chatSettings.lorebookMax;
-  const statusWindow = statusWindowFrom(c.chatSettings.statusWindow);
+  const game = gameFrom(c.chatSettings.game);
+  const statusWindow = game ? undefined : statusWindowFrom(c.chatSettings.statusWindow);
   return {
     name: c.name,
     ...splitIntroduction({ ...c, details: migrated.details }),
@@ -898,7 +908,7 @@ export function draftFromCharacter(c: CharacterSource, revisionImages?: readonly
     tagline: c.tagline ?? "",
     coverImage: c.coverImage ?? "",
     ...(c.imageCrops ? { imageCrops: c.imageCrops } : {}),
-    systemTemplate: isSystemTemplate(c.systemTemplate) ? c.systemTemplate : DEFAULT_SYSTEM_TEMPLATE,
+    systemTemplate: game ? "simulation" : isSystemTemplate(c.systemTemplate) ? c.systemTemplate : DEFAULT_SYSTEM_TEMPLATE,
     systemPrompt: migrated.systemPrompt,
     images: withImageCodes(
       c.images.map((i, index) => ({
@@ -955,6 +965,7 @@ export function draftFromCharacter(c: CharacterSource, revisionImages?: readonly
       // 이전 캐릭터는 지정하지 않으면 15개까지 늘릴 수 있었다.
       lorebookMax: Math.min(LOREBOOK_MAX_LIMIT, Math.max(DRAFT_LIMITS.lorebookLimitMin, lorebookMax ?? LOREBOOK_MAX_LIMIT)),
       ...(c.chatSettings.commands?.length ? { commands: draftCommands(c.chatSettings.commands) } : {}),
+      ...(game ? { game } : {}),
       ...(statusWindow ? { statusWindow } : {}),
     },
     isExclusive: c.isExclusive,
@@ -1048,12 +1059,15 @@ export function draftFromUnknown(data: unknown): CharacterDraft {
   }
   if (source.chatSettings && typeof source.chatSettings === "object") {
     const settings = source.chatSettings as Record<string, unknown>;
-    const statusWindow = statusWindowFrom(settings.statusWindow);
+    const game = gameFrom(settings.game);
+    if (game) source.systemTemplate = "simulation";
+    const statusWindow = game ? undefined : statusWindowFrom(settings.statusWindow);
     source.chatSettings = {
       modelConfig: modelConfigFrom(settings),
       lorebookMax: settings.lorebookMax,
       prioritizeUserKeywords: settings.prioritizeUserKeywords === true,
       ...(Array.isArray(settings.commands) ? { commands: settings.commands } : {}),
+      ...(game ? { game } : {}),
       ...(statusWindow ? { statusWindow } : {}),
     };
   }
@@ -1125,6 +1139,7 @@ export const UPDATE_FIELD_LABELS = {
   coverImage: "썸네일",
   systemPrompt: "캐릭터 상세 프롬프트",
   details: "상세 정보",
+  game: "채팅 게임 설정",
   statusWindow: "고정 상태창",
   cast: "등장인물",
   emotionImages: "캐릭터 에셋",
@@ -1167,6 +1182,7 @@ export function changedFields(before: CharacterDraft, after: CharacterDraft): Up
     coverImage: before.coverImage !== after.coverImage,
     systemPrompt: before.systemPrompt !== after.systemPrompt,
     details: !same(before.details, after.details),
+    game: !same(before.chatSettings.game, after.chatSettings.game),
     statusWindow: !same(storedStatusWindow(before.chatSettings.statusWindow) ?? null, storedStatusWindow(after.chatSettings.statusWindow) ?? null),
     cast: !same(before.cast, after.cast),
     emotionImages: !same(before.images.slice(1), after.images.slice(1)),

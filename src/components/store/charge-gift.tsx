@@ -1,37 +1,18 @@
 import Link from "next/link";
-import { Gift } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { POINT_NAME } from "@/lib/config";
-import { kstMonthDay, type ChargeGift } from "@/lib/coupon-gifts";
-import { withJosa } from "@/lib/josa";
-import { cn } from "@/lib/utils";
+import type { ChargeGift } from "@/lib/coupon-gifts";
+import { giftTerms, giftTitle } from "./charge-preview";
+import { GiftTermList, GiftTicket } from "./gift-ticket";
 
-/*
- * 충전 2배 쿠폰(lib/coupon-gifts.ts)을 등록하고 아직 쓰지 않은 계정에만 보인다.
- * 리워드 탭 쿠폰 칸 위 안내.
- */
-
-const untilText = (gift: ChargeGift) => (gift.endsAt ? `${kstMonthDay(new Date(gift.endsAt.getTime() - 1))}까지` : "");
-const maxText = (gift: ChargeGift) => (gift.maxBonus ? `최대 ${gift.maxBonus.toLocaleString()}${POINT_NAME}` : "");
-
+/** 코드로 받은 충전 2배 쿠폰(크리스마스 쿠폰 밖)을 아직 쓰지 않은 계정에 보인다. 리워드 탭 쿠폰 칸 위 안내 */
 export function ChargeGiftNotice({ gift, className, chargeHref }: { gift: ChargeGift; chargeHref: string; className?: string }) {
   return (
-    <div className={cn("mb-4 flex flex-col gap-2 rounded-xl bg-primary/[0.07] px-3.5 py-3 text-[13px]", className)}>
-      <p role="status" className="flex items-center gap-1.5 font-semibold">
-        <Gift aria-hidden className="size-4 shrink-0 text-primary" />
-        {withJosa(gift.title, "을")} 등록했어요
-      </p>
-      <p className="break-keep leading-relaxed">
-        {untilText(gift)} 충전하면 한 번, 상품 보너스 대신 충전한 만큼 더 드려요{gift.maxBonus ? `(${maxText(gift)})` : ""}.
-      </p>
-      <div className="flex flex-wrap gap-2">
-        <Button asChild size="sm" className="h-10 rounded-lg">
-          <Link href={chargeHref}>충전 상품 보기</Link>
-        </Button>
-        <Button asChild variant="outline" size="sm" className="h-10 rounded-lg">
-          <Link href="/">캐릭터 둘러보기</Link>
-        </Button>
-      </div>
-    </div>
+    <GiftTicket theme={gift.theme} state="held" title={giftTitle(gift)} className={className}>
+      <p className="text-[13px] font-medium break-keep">원하는 충전에 한 번 쓸 수 있어요. 결제할 때 이번에 쓸지 아껴둘지 고르면 돼요.</p>
+      <GiftTermList terms={giftTerms(gift)} className="text-muted-foreground" />
+      <Button asChild size="sm" className="mt-1 h-10 self-start rounded-lg px-4">
+        <Link href={chargeHref}>충전 상품 보기</Link>
+      </Button>
+    </GiftTicket>
   );
 }

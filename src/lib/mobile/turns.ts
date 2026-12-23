@@ -20,12 +20,24 @@ import {
 import { approveMessage, authorizeRoom, readRoom } from "@/lib/access";
 import { expireStaleGenerations, getGeneration } from "@/lib/chat/generation";
 import { finishGeneration, reserveChatCharge } from "@/lib/chat/charge-recovery";
+import { freeRepliesUsed } from "@/lib/free-replies";
+import { checkBadges } from "@/lib/badges";
+import { attendanceRules } from "@/lib/settings";
+import { attendByTurn } from "./attendance";
 import { messageCost } from "@/lib/chat/pricing";
 import { settleReplyCharge } from "@/lib/chat/reply-charge";
 import { projectedText } from "@/lib/access/rooms";
+import { templateShowsImages } from "@/lib/system-template";
+import { fillPlaceholders } from "@/lib/chat-format";
+import { parseCommand, type CommandRef } from "@/lib/chat-commands";
+import { mobileTurnContext } from "./turn-context";
+import { roomBodyImages } from "./room-images";
+import { approvedIllustrations, selectedScene } from "./reader-scene";
+import { statusWindowTag, type StatusWindowValues } from "@/lib/status-window";
+import { statusWindowReserveTokens, usageWithoutStatusWindow } from "@/lib/ai/status-window-budget";
 import { CONTINUE_STORY_TURN } from "@/lib/chat/memory-text";
 import { refreshMemoryBook } from "@/lib/chat/memory";
-import { aiPolicy, liveConsent } from "./ai-policy";
+import { aiPolicy, chatModelAllowed, chatModelId } from "./ai-policy";
 import { liveProvider } from "./live-provider";
 import { liveAiAvailable } from "./web-ai";
 import { recordUsage } from "@/lib/ai/usage";
@@ -33,11 +45,12 @@ import { resolvePersona } from "@/lib/chat/context";
 import { mobileHistory, memoryStatus } from "./memory-pass";
 import { activePasses } from "@/lib/passes";
 import { rateLimit } from "@/lib/rate-limit";
-import type { Executor } from "@/lib/points";
+import { kstDay, type Executor } from "@/lib/points";
 import { mobileGate } from "./auth/consent";
 import { lockFamily, type Principal } from "./auth/session";
 import { reserveCall, settleCall } from "./budget";
 import { classify, checkedText } from "./safety";
+import { appendMobileStatus, mobileStatusConfig, mobileStatusRule, splitMobileStatus } from "./status-window";
 
 export class TurnError extends Error {
   constructor(
@@ -48,7 +61,10 @@ export class TurnError extends Error {
   }
 }
 type Prompt = {
+  /** 제작 테스트에만 쓴다. 실제 앱 대화의 가격 및 출력 상한은 바꾸지 않는다. */
+  preview?: { multiplier: number; short: boolean };
   work?: string;
+  status?: { rule: string; current: string; reserve: number };
   persona?: string;
   text: string;
   name: string;
@@ -60,19 +76,24 @@ export interface LocalProvider {
   check: (raw: string) => Promise<boolean>;
 }
 export const mockProvider: LocalProvider = {
-  async *generate({ memory }) {
+  async *generate({ memory, status }) {
     await new Promise((resolve) => setTimeout(resolve, 600));
     yield memory ? "응, 기억해. " : "반가워. ";
     await new Promise((resolve) => setTimeout(resolve, 850));
     yield memory || "오늘은 어떤 이야기를 해 볼까?";
+    if (status) {
+      // 개발용 모의 모델에서도 웹과 같은 경험치 증가와 간편 호감도 반영을 확인한다.
+      yield "\n" + status.current
+        .replace(/경험치="(\d+)"/, (_, value) => `경험치="${Number(value) + 25}"`)
+        .replace(/호감도="(\d+)"/, (_, value) => `호감도="${Math.min(100, Number(value) + 1)}"`);
+    }
   },
   async check() {
     return false;
   },
 };
-async function mobileModel(tx: Executor) {
-  const id = liveConsent() ? aiPolicy()?.chat : "gemini-3-8-flash";
-  if (!id) return null;
+async function mobileModel(tx: Executor, id = chatModelId()) {
+  if (!id || !chatModelAllowed(id)) return null;
   const [model] = await tx
     .select()
     .from(aiModels)
@@ -80,7 +101,12 @@ async function mobileModel(tx: Executor) {
   if (!model || model.cost <= 0 || (model.earlyUntil && model.earlyUntil > new Date())) return null;
   return model;
 }
-async function quote(tx: Executor, userId: string, model: NonNullable<Awaited<ReturnType<typeof mobileModel>>>) {
+async function quote(
+  tx: Executor,
+  userId: string,
+  model: NonNullable<Awaited<ReturnType<typeof mobileModel>>>,
+  freeReply = false,
+) {
   const now = new Date();
   const passes = await activePasses(userId, now, tx);
   return messageCost({
@@ -90,11 +116,12 @@ async function quote(tx: Executor, userId: string, model: NonNullable<Awaited<Re
     noteExtended: false,
     memoryChunks: 0,
     unlimitedPass: passes.some((p) => p.kind === "unlimited" && p.startsAt <= now),
-  }).total;
+    freeReply,
+  });
 }
 export async function mobilePrice(userId: string) {
   const model = await mobileModel(db);
-  return model ? quote(db, userId, model) : null;
+  return model ? (await quote(db, userId, model)).total : null;
 }
 const consent = (userId: string) => and(eq(consentHeads.userId, userId), eq(consentHeads.topic, "chat_memory"));
 const command = (userId: string, key: string) => and(eq(turnCommands.userId, userId), eq(turnCommands.key, key));
@@ -157,8 +184,21 @@ export async function startTurn(
   const mac = createHmac("sha256", secret)
     .update(JSON.stringify([roomId, input]))
     .digest("hex");
-  if (!(await authorizeRoom(db, userId, roomId))) throw new TurnError(404, "unavailable");
+  const opened = await authorizeRoom(db, userId, roomId);
+  if (!opened) throw new TurnError(404, "unavailable");
   await expireStaleGenerations(roomId);
+  // 그날 첫 대화면 차감 전에 출석부터 인정한다. 거절할 것이 분명한 요청(재전송, 바뀐 방, 금지 입력, 겹친 단축어, 동의 없음)은 출석으로 세지 않는다.
+  const day = kstDay();
+  const rules = await attendanceRules(day);
+  const [sent] = await db.select({ key: turnCommands.key }).from(turnCommands).where(command(userId, key));
+  const commands = message?.text.includes("/") ? (await readRoom(db, userId, roomId))?.commands : undefined;
+  const counts =
+    !sent &&
+    !(message && parseCommand(message.text, commands).multiple) &&
+    opened.seq === input.contextRev &&
+    classify(instruction) !== "deny" &&
+    !(await mobileGate(db, userId, "chat_memory"));
+  const { attended, record } = counts ? await attendByTurn(userId, rules, day) : { attended: false, record: null };
   const claim = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('areun.chat-charge'))`);
     await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
@@ -173,8 +213,9 @@ export async function startTurn(
     const [head] = await tx.select().from(consentHeads).where(consent(userId));
     if (classify(instruction) === "deny") throw new TurnError(422, "unsafe_input");
     await tx.select({ id: chatRooms.id }).from(chatRooms).where(eq(chatRooms.id, roomId)).for("update");
-    const room = await readRoom(tx, userId, roomId);
+    const room = await readRoom(tx, userId, roomId, undefined, input.kind === "regenerate" ? input.target : undefined);
     if (!room) throw new TurnError(404, "unavailable");
+    if (message && parseCommand(message.text, room.commands).multiple) throw new TurnError(400, "invalid_input");
     if (room.seq !== input.contextRev) throw new TurnError(409, "stale");
     if (!(await rateLimit("chat:" + userId, 20, 60, 1, tx))) throw new TurnError(429, "rate_limited");
     if (input.kind === "regenerate") {
@@ -204,13 +245,28 @@ export async function startTurn(
       .onConflictDoNothing()
       .returning({ key: turnCommands.key });
     if (!receipt) throw new TurnError(409, "key_conflict");
-    const model = await mobileModel(tx);
-    if (!model || (policy && policy.chat !== model.id)) throw new TurnError(503, "unavailable");
+    // 화면이 무료 답변을 골랐으면 관리자가 정한 모델로, 아니면 앱의 기본 모델로 답한다.
+    const wanted = input.freeReply ? rules.free?.modelId ?? null : undefined;
+    const model = await mobileModel(tx, wanted);
+    if (!model || (policy && !Object.hasOwn(policy.recipients.chat_memory, model.id)))
+      throw input.freeReply ? new TurnError(409, "free_reply_gone") : new TurnError(503, "unavailable");
     const pass = await memoryStatus(tx, userId, roomId);
     const detailed = !!pass?.active && pass.enabled;
-    const total = await quote(tx, userId, model);
+    const free = attended && rules.free?.modelId === model.id ? rules.free : null;
+    const price = await quote(tx, userId, model, !!free && (await freeRepliesUsed(userId, day, tx)) < free.limit);
+    // 무료로 보고 보냈는데 남은 횟수가 없으면 말없이 차감하지 않는다.
+    if (input.freeReply && !price.freeReply && price.base > 0) throw new TurnError(409, "free_reply_gone");
     const charge = await reserveChatCharge(
-      { generationId, roomId, userId, characterId: room.workId, total, label: "대화", bonusOnly: room.nonCommercial },
+      {
+        generationId,
+        roomId,
+        userId,
+        characterId: room.workId,
+        total: price.total,
+        label: "대화",
+        bonusOnly: room.nonCommercial,
+        freeReply: price.freeReply && free ? { day, ...free } : null,
+      },
       tx,
     );
     return { room, model, messageId, charge, detailed, consentSeq: head.seq };
@@ -268,34 +324,49 @@ export async function startTurn(
         .innerJoin(roomClassifications, eq(roomClassifications.roomId, roomId))
         .where(and(eq(workVersions.id, room.versionId), eq(workVersions.active, true)));
       if (!approved) throw Error("restricted");
-      const { name, systemPrompt, description, world, scenarios } = approved.source;
-      const scene = scenarios.find((s) => s.id === approved.key);
+      const source = approved.source;
+      const { name } = source;
+      const status = room.statusWindow;
+      const config = status && mobileStatusConfig(source.chatSettings);
+      const fill = (text: string) => fillPlaceholders(text, { char: name, user: persona.name });
+      const scene = selectedScene(source.scenarios, approved.key);
       if (policy && !scene) throw Error("restricted");
-      const work = JSON.stringify({
-        name,
-        systemPrompt,
-        description,
-        world: world?.prompt,
-        scene: scene && {
-          situation: scene.situation,
-          opening: scene.firstMessage,
-          location: scene.location,
-          date: scene.date,
-        },
+      const prior = room.messages.filter(m => m.id !== messageId).map(({ role, text }) => ({ role, text }));
+      const history = mobileHistory(
+        prior,
+        input.kind === "continue" ? CONTINUE_STORY_TURN : (message?.text ?? ""),
+        claim.detailed,
+      );
+      // 다시 생성은 직전 본인 입력에 기록한 명령으로만 처리한다. 같은 이름으로 새로 만든 지시는 빌리지 않는다.
+      const last = room.messages.at(-2);
+      const retry = input.kind === "regenerate" && last?.role === "user" ? last : undefined;
+      let recorded: CommandRef | null | undefined;
+      if (retry) {
+        const [row] = await db.select({ meta: messages.meta }).from(messages)
+          .where(and(eq(messages.id, retry.id), eq(messages.roomId, roomId), eq(messages.content, retry.text)));
+        recorded = row?.meta?.command ?? null;
+      }
+      const illustrations = approvedIllustrations(record.imagesEnabled && templateShowsImages(source.systemTemplate) ? source.images : [], source.cast);
+      const resultContext = mobileTurnContext({
+        source, scene, user: persona.name, text: retry?.text ?? instruction,
+        history: retry ? history.slice(0, -1) : history, recorded,
+        roomLimit: record.lorebookLimit, fromStart: prior.length === history.length,
+        assets: illustrations.assets?.map(({ code, emotion }) => ({ code, emotion })),
       });
       const prompt = {
-        work,
+        work: resultContext.work,
+        ...(config && status && { status: {
+          rule: mobileStatusRule(config, fill),
+          current: statusWindowTag(status.display, status.values),
+          reserve: statusWindowReserveTokens(model.id, config),
+        } }),
         persona: persona.description,
         name: persona.name,
         memory: room.memory,
-        text: instruction,
-        history: mobileHistory(
-          room.messages.filter((m) => m.id !== messageId).map(({ role, text }) => ({ role, text })),
-          input.kind === "continue" ? CONTINUE_STORY_TURN : (message?.text ?? ""),
-          claim.detailed,
-        ),
+        text: retry ? [resultContext.text, instruction].filter(Boolean).join("\n") : resultContext.text,
+        history: retry ? history.slice(0, -1) : history,
       };
-      const context = [persona.name, persona.description, room.memory, ...prompt.history.map((m) => m.text)];
+      const context = [persona.name, persona.description, room.memory, prompt.text, ...prompt.history.map((m) => m.text)];
       if (context.some((t) => classify(t) === "deny") || Buffer.byteLength(JSON.stringify(prompt)) > 128000)
         throw Error("policy");
       async function allow(kind: "chat" | "check") {
@@ -304,8 +375,10 @@ export async function startTurn(
         await db.transaction(stillAllowed);
       }
       if (!live) await allow("chat");
+      const stream = provider.generate(prompt);
+      let changes: StatusWindowValues | undefined;
       const output = await checkedText(
-        provider.generate(prompt),
+        config && status ? splitMobileStatus(stream, status.display, values => { changes = values; }) : stream,
         async (raw) => {
           if (live)
             return provider.check(
@@ -342,6 +415,8 @@ export async function startTurn(
       const stopped = output.stopped || !!generation?.stopRequested;
       const text = stopped ? (generation?.text ?? "") : output.text;
       if (!text.trim()) throw Error("empty");
+      // 진행 중인 답변과 정산은 평문만 사용한다. 중단·잘림은 일부 거래나 보상을 저장하지 않는다.
+      const content = stopped || live?.stats.truncated ? text : appendMobileStatus(text, status, changes);
       const result = await finishGeneration(
         charge,
         { status: stopped ? "stopped" : "done", text },
@@ -352,21 +427,25 @@ export async function startTurn(
           const reply = await settleReplyCharge(tx, {
             userId,
             characterId: room.workId,
-            model,
-            multiplier: 1,
-            thinking: "low",
+            modelId: model.id,
+            fixed: { length: 0, thinking: 0 },
             text,
             prepaid,
             truncated: !stopped && !!live?.stats.truncated,
-            usage: stopped ? undefined : live?.stats.usage,
-            bonusOnly: room.nonCommercial,
+            images: roomBodyImages(illustrations.assets),
+            speakerMarkers: true,
+            speakerRoster: resultContext.speakers.map(name => ({ name })),
+            usage: stopped ? undefined : usageWithoutStatusWindow(live?.stats.usage, content, model.id, config),
             label: "대화",
           });
           const at = Date.now();
           if (message) {
             await tx
               .insert(messages)
-              .values({ id: message.id, roomId, role: "user", readerSubmit: true, content: message.text, createdAt: new Date(at) });
+              .values({
+                id: message.id, roomId, role: "user", readerSubmit: true, content: message.text, createdAt: new Date(at),
+                ...(resultContext.command && { meta: { command: resultContext.command } }),
+              });
             if (!(await approveMessage(tx, roomId, message.id, message.text))) throw Error("policy");
           }
           if (input.kind === "regenerate") {
@@ -377,8 +456,8 @@ export async function startTurn(
             await tx
               .update(messages)
               .set({
-                content: text,
-                variants: [...variants, text],
+                content,
+                variants: [...variants, content],
                 modelId: model.id,
                 cost: prior.cost + reply.cost,
                 paidCost: prior.paidCost + reply.paid,
@@ -393,16 +472,17 @@ export async function startTurn(
               id: messageId,
               roomId,
               role: "assistant",
-              readerSubmit: input.kind === "submit" && !stopped && !reply.receipt.refunded,
-              content: text,
-              variants: [text],
+              readerSubmit:
+                input.kind === "submit" && !stopped && !reply.receipt.refunded && reply.receipt.freeReply !== "returned",
+              content,
+              variants: [content],
               cost: reply.cost,
               paidCost: reply.paid,
               modelId: model.id,
               createdAt: new Date(at + 1),
             });
           }
-          if (!(await approveMessage(tx, roomId, messageId, text))) throw Error("policy");
+          if (!(await approveMessage(tx, roomId, messageId, content))) throw Error("policy");
           await tx
             .update(chatRooms)
             .set({
@@ -414,7 +494,15 @@ export async function startTurn(
           const r = reply.receipt;
           await tx
             .update(turnCommands)
-            .set({ receipt: { base: r.base, extra: r.output + r.thinking, returned: r.refunded, net: reply.cost } })
+            .set({
+              receipt: {
+                base: r.base,
+                extra: r.output + r.thinking,
+                returned: r.refunded,
+                net: reply.cost,
+                ...(r.freeReply && { free: r.freeReply }),
+              },
+            })
             .where(command(userId, key));
           if (!stopped)
             await tx.insert(deliveries).values({
@@ -462,6 +550,7 @@ export async function startTurn(
           note: live.stats.charge ? "" : "unconfirmed",
         });
     }
+    if (record) await checkBadges(userId, "checkin");
     return turnStatus(userId, roomId, generationId);
   };
   return { generationId, duplicate: false, complete: run() };

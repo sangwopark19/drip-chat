@@ -1,13 +1,19 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { won, formatDateTime } from "@/components/store/format";
+import { giftTitle, giftUntil } from "@/components/store/charge-preview";
+import { formatDay, formatDateTime, won } from "@/components/store/format";
+import { GiftAmount, GiftTicket } from "@/components/store/gift-ticket";
 import { PaymentResult, PaymentResultSkeleton, ResultRows } from "@/components/store/payment-result";
+import { ReportPayResult } from "@/components/store/report-pay-result";
 import { RefreshOnMount } from "@/components/store/refresh-on-mount";
 import { ReportPurchase } from "@/components/store/report-purchase";
 import { roomReturnAction } from "@/lib/chat/room-wallet";
-import { POINT_NAME } from "@/lib/config";
+import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
+import { orderGift } from "@/lib/coupon-gifts";
 import { confirmTossPayment } from "@/lib/toss-approval";
 import { isTossOrder } from "@/lib/toss-review";
+import { failReasonText } from "@/lib/pay-fail";
+import { payMethodOf } from "@/lib/pay-methods";
 import { REAL_WEB_PROVIDERS, TEST_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { PaymentError, recoverStaleFirstPayOrder } from "@/lib/payments";
 import { getOrder, getWalletSummary } from "@/lib/queries/wallet";
@@ -31,7 +37,8 @@ function pick(value: string | string[] | undefined) {
 
 /**
  * 결제 결과 화면.
- * - 토스페이먼츠 successUrl: 쿼리(paymentKey, orderId, amount)를 받아 서버에서 주문 금액과 대조한 뒤 승인한다.
+ * - 토스페이먼츠 일반 회원: successUrl(/api/payments/toss/return)에서 승인까지 끝낸 뒤 orderId만 붙여 이리로 보낸다.
+ * - 토스페이먼츠 심사 테스트: 쿼리(paymentKey, orderId, amount)를 받아 여기서 주문 금액과 대조한 뒤 승인한다.
  * - 퍼스트페이: returnUrl(/api/payments/firstpay/return)에서 승인까지 끝낸 뒤 orderId만 붙여 이리로 보낸다.
  *   승인을 맡은 요청이 멈춘 주문이면 여기서 망취소로 정리한다(recoverStaleFirstPayOrder).
  * 이미 승인된 주문이면 다시 승인하지 않고 결과만 보여 준다(새로고침해도 안전).
@@ -87,37 +94,43 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
     </PaymentResult>;
   }
 
+  const test = TEST_ORDER_PROVIDERS.some(provider => provider === order.provider);
+  const result = { orderId: order.id, method: payMethodOf(order.method) ?? "card", gateway: isTossOrder(order.provider) ? "toss" : "firstpay", test } as const;
   const backToRoom = await roomReturnAction(me, order);
   const backTab = order.kind === "pass" ? "/store?tab=pass" : "/store";
   if (order.status !== "paid") {
     return (
-      <PaymentResult
-        ok={false}
-        title={order.status === "pending" ? "결제를 확인하지 못했어요" : "결제가 완료되지 않았어요"}
-        description={error ?? order.failReason ?? "결제가 취소됐거나 실패했어요. 결제된 금액이 있다면 자동으로 취소돼요."}
-        actions={[
-          backToRoom ?? { href: backTab, label: order.status === "pending" ? "상점으로" : "다시 결제하기", primary: true },
-          { href: "/store?tab=history&view=orders", label: "결제 내역" },
-        ]}
-      >
-        <ResultRows
-          rows={[
-            { label: "상품", value: order.orderName },
-            { label: "금액", value: won(order.amount) },
+      <>
+        {order.status !== "pending" && <ReportPayResult {...result} outcome="failed" />}
+        <PaymentResult
+          ok={false}
+          title={order.status === "pending" ? "결제를 확인하지 못했어요" : "결제가 완료되지 않았어요"}
+          description={error ?? (failReasonText(order.failReason) || "결제가 취소됐거나 실패했어요. 결제된 금액이 있다면 자동으로 취소돼요.")}
+          actions={[
+            backToRoom ?? { href: backTab, label: order.status === "pending" ? "상점으로" : "다시 결제하기", primary: true },
+            { href: "/store?tab=history&view=orders", label: "결제 내역" },
           ]}
-        />
-      </PaymentResult>
+        >
+          <ResultRows
+            rows={[
+              { label: "상품", value: order.orderName },
+              { label: "금액", value: won(order.amount) },
+            ]}
+          />
+        </PaymentResult>
+      </>
     );
   }
 
-  const wallet = await getWalletSummary(me.id);
+  const [wallet, gift] = await Promise.all([getWalletSummary(me.id), orderGift(order)]);
+  const base = CHARGE_PRODUCTS.find((p) => p.id === order.productId)?.amount ?? order.amount;
   // 광고 전환 '결제 완료'는 실제 결제(테스트·심사 결제 제외)이고 결제한 지 하루가 안 된 주문만 보낸다. 같은 주문은 브라우저가 한 번만 보낸다.
   const sincePaid = new Date().getTime() - (order.paidAt ?? order.updatedAt).getTime();
-  const test = TEST_ORDER_PROVIDERS.some(provider => provider === order.provider);
   const reportPurchase = !order.auto && REAL_WEB_PROVIDERS.some(p => p === order.provider) && sincePaid < 24 * 60 * 60 * 1000;
   return (
     <>
       <RefreshOnMount />
+      <ReportPayResult {...result} outcome="paid" />
       {reportPurchase && <ReportPurchase orderId={order.id} amount={order.amount} />}
       <PaymentResult
         ok
@@ -128,6 +141,17 @@ async function SuccessContent({ searchParams }: { searchParams: PageProps<"/stor
           { href: "/store?tab=history&view=orders", label: "결제 내역" },
         ]}
       >
+        {gift?.state === "applied" && (
+          <GiftTicket theme={gift.theme} state="applied" title={giftTitle(gift)} status="적용 완료" className="w-full text-left">
+            <GiftAmount base={base} total={base + gift.amount} extra={gift.amount} size="lg" />
+            {gift.expiresAt && <p className="text-xs break-keep">추가로 받은 {gift.amount.toLocaleString()}{POINT_NAME}은 {formatDay(gift.expiresAt)}까지 쓸 수 있어요.</p>}
+          </GiftTicket>
+        )}
+        {gift?.state === "held" && (
+          <GiftTicket theme={gift.gift.theme} state="held" title={giftTitle(gift.gift)} className="w-full text-left">
+            <p className="text-[13px] break-keep">이번 결제에는 쓰지 않았어요. {giftUntil(gift.gift) && `${giftUntil(gift.gift)} `}다른 충전에 쓸 수 있어요.</p>
+          </GiftTicket>
+        )}
         <ResultRows
           rows={[
             { label: "상품", value: order.orderName },

@@ -26,6 +26,7 @@ import { AppLock, sceneAfterLogin } from "../src/policy";
 import { SecureView } from "../src/SecureView";
 import { Wallet, useStoreRecovery } from "../src/Wallet";
 import { registerPush, usePush } from "../src/push";
+import { Attendance } from "../src/Attendance";
 import { Inbox } from "../src/Inbox";
 import { Account, PasswordReset, SocialLogin, VerifyAge } from "../src/Account";
 import { cancelBrowser, finishBrowser, takeReturn } from "../src/browser-auth";
@@ -525,6 +526,7 @@ export default function Home() {
               )}
               {screen === "마이" && (
                 <>
+                  <Attendance call={call} />
                   <Inbox call={call} open={open} />
                   <Button quiet title="이용 설정과 알림" press={() => show("설정")} />
                   <Button quiet title="지갑과 구매 내역" press={() => show("지갑")} />

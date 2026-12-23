@@ -4,7 +4,7 @@ import type { StatusWindowConfig } from "@/db/schema";
 import { replyMaxTokens, tokensPerChar } from "@/lib/ai/reply-budget";
 import { statusWindowReserveTokens, usageWithoutStatusWindow } from "@/lib/ai/status-window-budget";
 import { bodyChars, parseAssistantText } from "@/lib/chat-format";
-import { replyExtraCharge, replyTokens } from "@/lib/chat/pricing";
+import { replyTokens } from "@/lib/chat/pricing";
 import { STATUS_WINDOW_LIMITS, statusWindowChars } from "@/lib/status-window";
 
 /*
@@ -74,9 +74,8 @@ describe("답변 뒤 차감에서 상태창 태그 몫 빼기", () => {
     assert.deepEqual(usageWithoutStatusWindow({ outputTokens: 100, reasoningTokens: 300 }, withTag, CLAUDE, config), { outputTokens: 100, reasoningTokens: 300 });
   });
 
-  it("태그를 쓴 답변의 차감은 태그 없는 같은 답변과 같다 (본문 글자 수·추가 차감)", () => {
+  it("태그를 쓴 답변의 본문 글자 수·토큰은 태그 없는 같은 답변과 같다", () => {
     assert.equal(bodyChars(withTag, undefined, true), bodyChars(body, undefined, true));
-    const model = { id: CLAUDE, cost: 100, supportsReasoning: false };
     for (const visible of [1400, 1590, 1600, 1890, 2400]) {
       const plain = replyTokens(CLAUDE, bodyChars(body, undefined, true), { outputTokens: visible, reasoningTokens: 0 });
       const tagged = replyTokens(
@@ -85,8 +84,6 @@ describe("답변 뒤 차감에서 상태창 태그 몫 빼기", () => {
         usageWithoutStatusWindow({ outputTokens: visible + tagTokens, reasoningTokens: 0 }, withTag, CLAUDE, config),
       );
       assert.deepEqual(tagged, plain, `보이는 출력 ${visible}토큰`);
-      const charge = (tokens: typeof plain) => replyExtraCharge({ model, multiplier: 2, thinking: "low", ...tokens }).drips;
-      assert.equal(charge(tagged), charge(plain));
     }
   });
 });

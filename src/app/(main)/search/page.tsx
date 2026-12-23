@@ -127,7 +127,7 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
                 <Link href="/search">다시 검색하기</Link>
               </Button>
               <Button variant="ghost" asChild className="min-h-11">
-                <Link href="/character/new">직접 만들어 보기</Link>
+                <Link href="/create">직접 만들어 보기</Link>
               </Button>
             </div>
           }

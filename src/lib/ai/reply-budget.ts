@@ -7,7 +7,7 @@ import { outputTokenLimit } from "@/lib/model-output";
  * - 프롬프트에는 그 상한의 85%를 모델 계열의 글자당 토큰으로 바꾼 글자 수를 지시해, 조금 넘쳐 써도 상한 안에서 끝나게 한다.
  * - Venice는 숨은 추론 토큰도 출력 상한에 넣어 세므로(https://docs.venice.ai/api-reference/endpoint/chat/completions 의
  *   max_completion_tokens) 상한 = 본문 상한 + 넘침 여유 + 상태 태그 + 추론 여유분이다. 상한은 잘림을 막는 값이라 실제 청구는 쓴 만큼이고,
- *   본문 추가 차감은 본문 상한까지만 센다(lib/chat/pricing.ts).
+ *   요금은 배수의 고정가라 여유분을 써도 같다(lib/chat/pricing.ts).
  */
 
 /**
@@ -30,7 +30,7 @@ const DEFAULT_TOKENS_PER_CHAR = 1.1;
 /** 본문 상한 중 프롬프트로 지시하는 몫. 모델이 지시보다 조금 길게 써도(실측 1.1~1.3배) 상한에 덜 걸리게 둔다 */
 const TARGET_SHARE = 0.85;
 /**
- * 지시보다 길게 써도 잘리지 않게 출력 상한에 더 열어 두는 몫(본문 상한의 25%). 이 몫은 추가 차감에 세지 않는다.
+ * 지시보다 길게 써도 잘리지 않게 출력 상한에 더 열어 두는 몫(본문 상한의 25%). 이 몫을 써도 값은 같다.
  * 2026-10-30 실측에서 본문 토큰은 본문 상한의 최대 1.03배(Claude·Kimi·Qwen 1x)·1.33배(Gemini 3.8 Flash 2x)였고,
  * 이 여유가 없을 때 Claude Haiku·Sonnet 1x가 16회 중 1회씩 상한에 걸려 잘렸다.
  */
@@ -45,7 +45,7 @@ export const STATUS_TOKENS = 100;
  * - Gemini 3.1 Pro: 가장 낮은 수준(low)도 생각하고 minimal·reasoning 끄기로도 줄지 않는다. 보고된 추론은 단계별 평균 1,783~3,323·최대 6,517토큰이었다.
  * - Gemini 4 Hydrogen: 생각 수준 low를 보내도(venice-options.ts) 생각한다. 2026-12-07 1x 16회의 보고된 추론은 평균 2,284·최대 3,693토큰이고
  *   여유분 없는 상한(1,725)으로는 16회 중 13회가 넘쳤다. 2x 4회는 최대 1,700, minimal 8회는 평균 3,324토큰이었다. 초당 약 148토큰이라
- *   여유분을 다 써도 1분 안에 끝난다. 추론은 reasoning_tokens로 보고돼 본문 추가 차감에 섞이지 않는다.
+ *   여유분을 다 써도 1분 안에 끝난다. 추론은 reasoning_tokens로 보고된다.
  * - Gemini Helium: 생각 수준 minimal을 보내도(venice-options.ts) 가끔 생각한다. 2026-12-22 보고된 추론은 1x 40회 평균 225·최대 1,511토큰,
  *   2x·4x 각 8회 최대 985·1,092토큰이고 빈 답변·잘림은 없었다. 최대의 약 2배를 연다.
  */
@@ -56,7 +56,7 @@ const HIDDEN_REASONING: Record<string, number> = {
   "gemini-helium": 3000,
 };
 /**
- * 생각 수준을 켰을 때 더하는 추론 여유분 (생각 단계 보통 = medium, 깊음 = high). 생각 추가 차감도 이 값까지만 센다.
+ * 생각 수준을 켰을 때 더하는 추론 여유분 (생각 단계 보통 = medium, 깊음 = high).
  * 2026-10-30 2x 실측(각 8회) 보고된 추론 최대: DeepSeek V4 Pro 보통 1,106·깊음 4,961(8회 중 2회가 4,000을 넘음), GLM 5.2 보통 157·깊음 182.
  */
 const THINKING_RESERVE: Record<ThinkingLevel, number> = { none: 0, low: 2000, medium: 2000, high: 6000 };
@@ -73,7 +73,6 @@ export function replyTargetChars(modelId: string, multiplier: number): number {
 
 /**
  * 출력 상한 안에서 추론에 남겨 두는 토큰. 생각을 끌 수 없는 모델은 숨은 추론만큼, 생각을 켜면 그 수준의 여유분만큼(둘 중 큰 값).
- * 답변 뒤 생각 추가 차감도 이 값까지만 센다(lib/chat/pricing.ts).
  */
 export function reasoningReserve(modelId: string, thinking: ThinkingLevel): number {
   return Math.max(HIDDEN_REASONING[modelId] ?? 0, THINKING_RESERVE[thinking]);
@@ -83,7 +82,7 @@ export function reasoningReserve(modelId: string, thinking: ThinkingLevel): numb
  * 답변 출력 상한 = 본문 상한(outputTokenLimit) + 넘침 여유(본문 상한의 25%) + 상태 태그 + 추론 여유분.
  * model.maxOutputTokens(ai_models, Venice 모델 정보의 최대 출력)를 넘지 않는다.
  * thinking: 실제로 보내는 생각 수준(lib/model-output.ts의 veniceThinking, 생각을 지원하지 않는 모델은 none).
- * reserve: 본문 밖에 더 열어 둘 토큰(고정 상태창 태그, lib/ai/status-window-budget.ts). 추가 차감에 세지 않는다.
+ * reserve: 본문 밖에 더 열어 둘 토큰(고정 상태창 태그, lib/ai/status-window-budget.ts).
  */
 export function replyMaxTokens(opts: {
   model: { id: string; maxOutputTokens?: number };
