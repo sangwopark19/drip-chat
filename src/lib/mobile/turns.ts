@@ -23,6 +23,8 @@ import { finishGeneration, reserveChatCharge } from "@/lib/chat/charge-recovery"
 import { messageCost } from "@/lib/chat/pricing";
 import { settleReplyCharge } from "@/lib/chat/reply-charge";
 import { projectedText } from "@/lib/access/rooms";
+import { fillPlaceholders } from "@/lib/chat-format";
+import { gamePrompt } from "@/lib/game";
 import { CONTINUE_STORY_TURN } from "@/lib/chat/memory-text";
 import { refreshMemoryBook } from "@/lib/chat/memory";
 import { aiPolicy, liveConsent } from "./ai-policy";
@@ -269,11 +271,14 @@ export async function startTurn(
         .where(and(eq(workVersions.id, room.versionId), eq(workVersions.active, true)));
       if (!approved) throw Error("restricted");
       const { name, systemPrompt, description, world, scenarios } = approved.source;
+      const game = approved.source.chatSettings?.game;
       const scene = scenarios.find((s) => s.id === approved.key);
       if (policy && !scene) throw Error("restricted");
       const work = JSON.stringify({
         name,
         systemPrompt,
+        // 승인 시점의 설정만 사용한다. 네이티브 답변은 평문이므로 웹 전용 상태창 태그를 지시하지 않는다.
+        ...(game && { game: gamePrompt(game, text => fillPlaceholders(text, { char: name, user: persona.name }), false) }),
         description,
         world: world?.prompt,
         scene: scene && {

@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { GameReview } from "@/components/admin/game-review";
 import { ActionButton } from "@/components/admin/action-button";
 import { formatDateTime } from "@/components/admin/format";
 import { AdminHeader, AdminSkeleton, EmptyState, Pill } from "@/components/admin/ui";
@@ -104,6 +105,7 @@ async function ReviewList() {
               <Pill key={t}>#{t}</Pill>
             ))}
           </div>
+          {v.source.chatSettings?.game && <GameReview game={v.source.chatSettings.game} />}
           <details>
             <summary className="cursor-pointer font-medium">인물과 장면, 세계관 설정</summary>
             <p className="mt-3 whitespace-pre-wrap">{v.source.systemPrompt}</p>

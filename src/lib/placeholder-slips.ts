@@ -110,6 +110,20 @@ function draftTexts(draft: CharacterDraft): DraftText[] {
   push("details", "상세 설정", ["systemPrompt"], draft.systemPrompt);
   push("details", "AI용 인물 요약", ["aiSummary"], draft.aiSummary);
 
+  const game = draft.chatSettings.game;
+  if (game) {
+    push("details", "게임 목표", ["chatSettings", "game", "goal"], game.goal);
+    push("details", "게임 진행 규칙", ["chatSettings", "game", "rules"], game.rules);
+    for (const key of ["stats", "items"] as const) {
+      game[key].forEach((entry, i) => push("details", `게임 · ${nth(entry.name, i)} 규칙`, ["chatSettings", "game", key, i, "hint"], entry.hint));
+    }
+    for (const [key, label] of [["enemy", "적"], ["quest", "퀘스트"], ["shop", "상점"]] as const) {
+      for (const [field, value] of Object.entries(game[key] ?? {})) {
+        if (field !== "currency") push("details", `게임 · ${label}`, ["chatSettings", "game", key, field], value);
+      }
+    }
+  }
+
   const status = draft.chatSettings.statusWindow;
   if (status) {
     push("details", "고정 상태창 · 제목", ["chatSettings", "statusWindow", "title"], status.title);

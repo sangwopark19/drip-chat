@@ -16,6 +16,7 @@ import { isSuspended } from "@/lib/moderation-options";
 import { rateLimit } from "@/lib/rate-limit";
 import { adultContentLevelFor, getCurrentUser } from "@/lib/session";
 import { activeStatusWindow, withStatusWindowOpening } from "@/lib/status-window";
+import { draftStatusWindow } from "@/lib/game";
 import { canPreview, checkDraft } from "@/lib/validation/character";
 import { loadPreviewWorld } from "@/lib/worlds/linked";
 import { previewCommands, previewMessagesSchema, previewOptionsSchema, previewScenarioIndexSchema, previewSetup, previewTurns } from "./preview-draft";
@@ -61,7 +62,11 @@ export async function POST(req: Request) {
   if (!parsed.success) return errorResponse("잘못된 요청입니다");
   const { scenarioIndex } = parsed.data;
 
-  const turns = previewTurns(parsed.data.messages);
+  const checked = checkDraft(parsed.data.draft, { publish: false });
+  if (!checked.ok) return errorResponse(checked.message);
+  const draft = checked.data;
+  const statusWindow = draftStatusWindow(draft.chatSettings);
+  const turns = previewTurns(parsed.data.messages, statusWindow);
   const userTurns = turns.filter((t) => t.role === "user").length;
   if (userTurns > PREVIEW_CHAT_LIMIT) {
     return errorResponse(`채팅 테스트는 ${PREVIEW_CHAT_LIMIT}번까지 할 수 있어요. 초기화한 뒤 다시 시도해 주세요`);
@@ -69,9 +74,6 @@ export async function POST(req: Request) {
   const last = turns.at(-1);
   if (last?.role !== "user" || !last.content.trim()) return errorResponse("메시지를 입력하세요");
 
-  const checked = checkDraft(parsed.data.draft, { publish: false });
-  if (!checked.ok) return errorResponse(checked.message);
-  const draft = checked.data;
   if (!canPreview(draft, scenarioIndex)) return errorResponse("필수 사항을 모두 입력해주세요.");
 
   let model;
@@ -90,7 +92,6 @@ export async function POST(req: Request) {
   const setup = previewSetup(draft, scenarioIndex, names);
   const { scenario, images, character, cast } = setup;
   // 고정 상태창도 본 채팅처럼 적용한다: 첫 장면 끝의 시작 값 태그, 답변 끝 태그 지시, 태그 몫의 출력 여유.
-  const statusWindow = draft.chatSettings.statusWindow;
   // 시작 값 출처를 정한 항목은 고른 시작 설정의 날짜·시간·장소를 쓴다 (본 채팅과 같다).
   const opening = withStatusWindowOpening(setup.opening, statusWindow, (t) => fillPlaceholders(t, names), scenario);
   // 단축어는 본 채팅과 같은 함수로 푼다: 명령을 빼고 마지막 메시지의 지시를 특별 지시로 붙인다 (제작자 단축어는 이 초안의 것).

@@ -52,7 +52,7 @@ export function ProfileTab({
         <div className="flex flex-col gap-2">
           <div className="flex flex-col gap-1">
             <label htmlFor="character-name" className="flex items-center gap-1 text-[15px] font-semibold">
-              캐릭터 이름
+              {draft.chatSettings.game ? "게임 제목" : "캐릭터 이름"}
               <RequiredMark />
             </label>
           </div>
@@ -62,7 +62,7 @@ export function ProfileTab({
               value={draft.name}
               maxLength={CHARACTER_NAME_MAX}
               onChange={(e) => update({ name: e.target.value })}
-              placeholder="캐릭터의 이름을 입력해 주세요"
+              placeholder={draft.chatSettings.game ? "게임 제목을 입력해 주세요" : "캐릭터의 이름을 입력해 주세요"}
               aria-invalid={hasProblem(problems, "name") || undefined}
               className={boxedInputClass()}
             />

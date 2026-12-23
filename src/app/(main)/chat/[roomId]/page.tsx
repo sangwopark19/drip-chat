@@ -18,7 +18,7 @@ import { memoryCount } from "@/lib/chat/memory";
 import { referenceEditCost, resolveSceneImage } from "@/lib/chat/scene-image";
 import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT, ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { readingKey, roomBalance } from "@/lib/chat/room-wallet";
-import { statusWindowDisplay } from "@/lib/status-window";
+import { readerStatusWindow } from "@/lib/chat/reader-status-window";
 import { PaymentNotice } from "@/components/store/payment-notice";
 import { homeSerif } from "@/lib/fonts";
 import { getCharacter } from "@/lib/queries/characters";
@@ -170,7 +170,7 @@ async function ChatLoader({ params }: { params: PageProps<"/chat/[roomId]">["par
         // 시작 값 출처를 정한 항목은 이 방의 시작 설정 날짜·시간·장소로 시작한다 (모델에 보내는 첫 장면 태그와 같다).
         statusWindow: hideContent
           ? null
-          : statusWindowDisplay(character.chatSettings?.statusWindow, {
+          : readerStatusWindow(character.chatSettings?.statusWindow, {
               fill,
               start: scenario,
               commands: creatorCommands(character.chatSettings),

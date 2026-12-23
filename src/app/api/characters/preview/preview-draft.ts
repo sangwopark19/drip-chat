@@ -3,6 +3,7 @@ import { storedCast, storedScenarios } from "@/app/(main)/character/stored-draft
 import { mainSpeakerName, scenarioOpening, type PromptCharacter, type PromptTurn } from "@/lib/ai/prompt";
 import { creatorCommands } from "@/lib/chat-commands";
 import { PREVIEW_CHAT_LIMIT, SCENARIOS_MAX } from "@/lib/config";
+import { activeStatusWindow, readStatusWindow, statusWindowTag, stripStatusWindow, type StatusWindowConfig } from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
 import { DRAFT_LIMITS, type CharacterDraft } from "@/lib/validation/character";
 
@@ -34,15 +35,21 @@ export function previewCommands(draft: CharacterDraft) {
   return creatorCommands(draft.chatSettings);
 }
 
-export function previewTurns(messages: z.infer<typeof previewMessagesSchema>): PromptTurn[] {
-  return messages.map((m) => ({
-    role: m.role,
-    content: m.parts
+export function previewTurns(messages: z.infer<typeof previewMessagesSchema>, statusWindow?: StatusWindowConfig): PromptTurn[] {
+  const game = statusWindow?.gameLimits ? activeStatusWindow(statusWindow) : null;
+  return messages.map((m) => {
+    const text = m.parts
       .filter((p) => p.type === "text" && typeof p.text === "string")
       .map((p) => p.text)
-      .join("")
-      .slice(0, MESSAGE_MAX),
-  }));
+      .join("");
+    if (game && m.role === "assistant" && text.length > MESSAGE_MAX) {
+      // 긴 답변에서도 맨 끝의 게임 수치를 지킨다. 검증한 숫자만 다시 붙이고 전체 크기는 그대로 제한한다.
+      const state = readStatusWindow(text, game);
+      const tail = state ? "\n" + statusWindowTag(game, state) : "";
+      return { role: m.role, content: stripStatusWindow(text).text.slice(0, MESSAGE_MAX - tail.length) + tail };
+    }
+    return { role: m.role, content: text.slice(0, MESSAGE_MAX) };
+  });
 }
 
 /**
@@ -56,6 +63,7 @@ export function previewSetup(draft: CharacterDraft, scenarioIndex: number, names
   const scenario = scenarios[scenarioIndex] ?? scenarios[0] ?? null;
   const images = templateShowsImages(draft.systemTemplate) ? draft.images : [];
   const character: PromptCharacter = {
+    ...(draft.chatSettings.game ? { chatSettings: { game: draft.chatSettings.game } } : {}),
     name: draft.name,
     description: draft.description,
     aiSummary: draft.aiSummary,
