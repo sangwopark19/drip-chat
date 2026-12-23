@@ -1,7 +1,8 @@
 import { memo, useContext, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { ChevronLeft, ChevronsDown, Flag, Images, RefreshCw, Settings2, Slash } from "lucide-react";
+import { CalendarCheck, ChevronLeft, ChevronsDown, Flag, Images, RefreshCw, Settings2, Slash } from "lucide-react";
+import type { Attendance } from "@areun/mobile-contracts";
 import { Button } from "@/components/ui/button";
 import { CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
 import { ReplyPicker } from "@/components/chat/reply-picker";
@@ -32,6 +33,12 @@ type State = {
   pending: string;
   receipt: string;
   sending: boolean;
+  /** 출석과 무료 답변. 조회하지 못했으면 null이다. */
+  perks: Attendance | null;
+  /** 방금 보낸 대화가 출석이 되어 받은 크라운 */
+  earned: number;
+  /** 다음 답변을 무료 답변으로 보내는지 */
+  free: boolean;
 };
 
 type Actions = {
@@ -42,6 +49,8 @@ type Actions = {
   confirm: (kind: "regenerate" | "continue", target?: string) => void;
   submit: (text: string) => Promise<boolean>;
   stop: () => void;
+  attendance: () => void;
+  chooseFree: (value: boolean) => void;
 };
 
 const textClassName = readerTextClass();
@@ -93,7 +102,38 @@ const Line = memo(function Line({ id, role, text, title, last, locked, actions }
   );
 });
 
-function Composer({ data, actions, sending, receipt }: Pick<State, "data" | "sending" | "receipt"> & { actions: Actions }) {
+/** 출석 안내와 답변 고르기. 남은 횟수와 값은 서버 설정을 따르고, 조회하지 못했으면 기본 답변만 쓴다. */
+function Perks({ base, perks, earned, free: chosen, onChoose }: Pick<State, "perks" | "earned" | "free"> & {
+  base: number | null;
+  onChoose: (value: boolean) => void;
+}) {
+  const free = base ? perks?.free : null;
+  const offer = free && (chosen || (free.ready && free.left > 0));
+  const rows = [
+    earned > 0 && <p key="earned" className="font-semibold text-primary">{`오늘 출석했어요. 보상 ${earned.toLocaleString()}크라운을 받았어요.`}</p>,
+    perks?.state === "ready" && <p key="ready">{`오늘 첫 대화를 보내면 출석 보상 ${perks.reward.toLocaleString()}크라운을 먼저 드려요.`}</p>,
+    offer && free.own && <p key="own">{`${free.name} 무료 답변 · 오늘 ${free.left}회 남음`}</p>,
+    !offer && free?.own && perks?.state === "done" && (
+      <p key="spent">{`오늘 무료 답변을 모두 썼어요. 이제 답변 1회에 ${base?.toLocaleString()}크라운이에요.`}</p>
+    ),
+    offer && !free.own && (
+      <div key="choose" role="group" aria-label="답변 고르기" className="flex gap-1.5 overflow-x-auto">
+        {[
+          { value: false, label: `기본 · ${base?.toLocaleString()}크라운` },
+          { value: true, label: `${free.name} 무료 · ${free.left}회 남음` },
+        ].map(({ value, label }) => (
+          <Button key={label} size="sm" variant={chosen === value ? "default" : "secondary"} aria-pressed={chosen === value}
+            className="min-h-10 shrink-0 rounded-full px-3.5" onClick={() => onChoose(value)}>
+            {label}
+          </Button>
+        ))}
+      </div>
+    ),
+  ].filter(Boolean);
+  return <div aria-live="polite" className={rows.length ? "space-y-1.5 px-1.5 pt-1.5 text-[13px] leading-normal text-muted-foreground" : undefined}>{rows}</div>;
+}
+
+function Composer({ data, actions, sending, receipt, perks, earned, free }: Omit<State, "pending"> & { actions: Actions }) {
   const [input, setInput] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const busy = Boolean(data.activeGeneration);
@@ -119,6 +159,7 @@ function Composer({ data, actions, sending, receipt }: Pick<State, "data" | "sen
           onKeyDown={palette.onKeyDown} onBlur={palette.onBlur}
           before={<>
             {palette.list}
+            <Perks base={data.base} perks={perks} earned={earned} free={free} onChoose={actions.chooseFree} />
             {palette.multiple ? <p role="alert" className="p-1 text-xs text-destructive">단축어는 한 메시지에 하나만 쓸 수 있어요.</p>
               : <CommandNotice command={palette.current} />}
           </>}
@@ -130,7 +171,7 @@ function Composer({ data, actions, sending, receipt }: Pick<State, "data" | "sen
             <span className="text-muted-foreground" role="status">
               {busy ? "AI가 답변을 쓰고 있어요." : data.base === null ? "지금은 기존 대화만 읽을 수 있어요." : receipt || "AI 대화"}
             </span>
-            {data.base !== null && <span className="shrink-0 font-medium tabular-nums">1회 {data.base.toLocaleString()}크라운</span>}
+            {data.base !== null && <span className="shrink-0 font-medium tabular-nums">{free ? "무료 답변" : `1회 ${data.base.toLocaleString()}크라운`}</span>}
           </>}
         />
       </footer>
@@ -144,7 +185,8 @@ function Title({ data }: Pick<State, "data">) {
 }
 
 function Room({ state, actions }: { state: State; actions: Actions }) {
-  const { data, pending } = state;
+  const { pending, ...composer } = state;
+  const { data, perks } = state;
   const { opening } = data;
   const status = data.statusWindow;
   const display = status?.display;
@@ -155,6 +197,9 @@ function Room({ state, actions }: { state: State; actions: Actions }) {
         <RoomHeader sticky>
           <Button variant="ghost" size="icon" className="size-10" onClick={actions.back} aria-label="채팅 목록"><ChevronLeft className="size-5" /></Button>
           <div className="flex min-w-0 flex-1 items-center gap-2.5"><Title data={data} /></div>
+          {perks && (perks.state !== "off" || perks.stamps) && (
+            <Button variant="ghost" size="sm" className="h-10" onClick={actions.attendance}><CalendarCheck />출석</Button>
+          )}
           <Button variant="ghost" size="icon" className="size-10" onClick={actions.settings} aria-label="채팅방 설정"><Settings2 className="size-5" /></Button>
         </RoomHeader>
         <div role="region" aria-label="대화 본문" className="relative flex-1">
@@ -187,7 +232,7 @@ function Room({ state, actions }: { state: State; actions: Actions }) {
           </ReadingColumn>
         </div>
       </RoomArtProvider>
-      <Composer data={data} actions={actions} sending={state.sending} receipt={state.receipt} />
+      <Composer {...composer} actions={actions} />
     </div>
   );
 }

@@ -28,7 +28,7 @@ export function proxy(request: NextRequest) {
       ["/api/store/apple/v2", "/api/store/play/rtdn", "/api/mobile/browser/callback/apple"].includes(path)) return NextResponse.next();
   if (prod && get && (/^\/api\/mobile\/browser\/start\/[\w-]+$/.test(path) || path === "/return")) return NextResponse.next();
   if (prod && ["/api/mobile/v1/auth/simulate", "/api/mobile/v1/purchases/mock"].includes(path)) return reject();
-  if (appIcon || path.startsWith("/api/mobile/v1/") || (get && /^\/m\/(bootstrap|shared\.(?:js|css)|(view|studio|media|community)\.js)$/.test(path)))
+  if (appIcon || path.startsWith("/api/mobile/v1/") || (get && /^\/m\/(bootstrap|shared\.(?:js|css)|(view|studio|media|community|attendance)\.js)$/.test(path)))
     return NextResponse.next();
   return reject();
 }

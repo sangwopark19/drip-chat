@@ -18,7 +18,9 @@ import { serverConfig } from "./environment";
 import { authorizeRoom, handleStart, listWorks, readRoom, readWork, recentRooms, savePosition } from "@/lib/access";
 import { response } from "@/lib/access/start";
 import { expireStaleGenerations, requestStop } from "@/lib/chat/generation";
+import { FreeReplyGoneError } from "@/lib/free-replies";
 import { InsufficientPointsError } from "@/lib/points";
+import { mobileAttendance } from "./attendance";
 import { commandStatus, mobilePrice, startTurn, turnStatus, TurnError } from "./turns";
 
 const unavailable = () => response(404, "unavailable");
@@ -133,6 +135,7 @@ export async function mobileRequest(request: Request, background: Background) {
         (await handleSafety(request, path, db, p)) ??
         (await handleStore(request, path, config, secret, p));
       if (extension) return extension;
+      if (method === "GET" && path === "/attendance") return ok(await mobileAttendance(userId));
       if (method === "GET" && path === "/rooms") {
         const items = await recentRooms(db, userId, install);
         return ok({ ...recent.parse({ items }), nextCursor: null });
@@ -191,6 +194,7 @@ export async function mobileRequest(request: Request, background: Background) {
     return await serve();
   } catch (error) {
     if (error instanceof TurnError) return response(error.status, error.message);
+    if (error instanceof FreeReplyGoneError) return response(409, "free_reply_gone");
     if (error instanceof InsufficientPointsError) return response(422, "insufficient_balance");
     if (error instanceof SyntaxError || error instanceof z.ZodError) return inputError();
     return Response.json(
