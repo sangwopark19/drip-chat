@@ -147,7 +147,7 @@ test("영역별 저장·충돌·복원은 독립적이고 부스트 만료와 �
   assert.equal((await actions.saveHomeLineup(newBoost.data, "boost")).ok, false);
   assert.equal((await home.getHomeSections(null, "all")).find(row => row.kind === "boost")?.items.length, 2);
   t.mock.timers.setTime(Date.parse("2026-12-29T00:00:00Z"));
-  assert.equal((await home.getHomeSections(null, "all")).some(row => row.kind === "boost"), false);
+  assert.deepEqual((await boosted())?.items, []);
   const reset = await actions.saveHomeLineup({ ...newBoost.data, opening: [], later: [] }, "boost");
   assert.ok(reset.ok);
   assert.deepEqual((await queries.readHomeLineups()).christmas, c.data);
@@ -243,7 +243,7 @@ test("새로 공개한 작품은 따로 켜지 않아도 7일 동안 신작 부�
   assert.deepEqual(fresh.map(item => item.name), ["완성 신작"]);
   const mine = new Set(rows.map(row => row.id));
   const order = works.filter(item => mine.has(item.id)).map(item => item.name);
-  assert.deepEqual(order, ["완성 신작", "대화가 쌓인 구작", "완성 구작", "숨긴 그림뿐인 신작", "빈약한 신작"]);
+  assert.deepEqual(order, ["대화가 쌓인 구작", "완성 신작", "완성 구작", "숨긴 그림뿐인 신작", "빈약한 신작"]);
   t.mock.timers.setTime(now + 6 * 86_400_000);
   assert.deepEqual((await picks.homePicks(null, "all")).fresh, []);
 });

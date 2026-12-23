@@ -75,6 +75,7 @@ function fillFirstPage(pins: string[], auto: string[]) {
 /**
  * 첫 편성은 제작자 중복과 무관하다. 남는 칸은 신작, 개인 추천, 완성도 순으로 서로 다른 제작자를 소개하고
  * 더보기부터는 제작자와 관계없이 완성도순으로 잇는다.
+ * covered는 심사한 19세 표지가 있는 섹션이다. 볼 수 있는 일반 작품이 없어도 필터를 남긴다.
  */
 export function homeFeed(
   sections: HomeSection[],
@@ -82,6 +83,7 @@ export function homeFeed(
   secondPage: ReadonlySet<string> = new Set(),
   promotions?: Pick<HomeLineups, "christmas" | "boost">,
   picks: HomePicks = { works: [], fresh: [] },
+  covered: ReadonlySet<string> = new Set(),
 ) {
   const contestTags = new Set(sections.flatMap(section => section.contestTag ? [section.contestTag] : []));
   const works = new Map<string, HomePoster>();
@@ -103,11 +105,14 @@ export function homeFeed(
     auto.push(item.id);
     creators.add(item.creatorId);
   }
-  for (const item of fresh) source.set(item.id, "신작");
+  for (const item of fresh) {
+    works.set(item.id, poster(item, contestTags));
+    source.set(item.id, "신작");
+  }
 
   const personal = new Set<string>();
   const candidates: CharacterCardData[] = [];
-  const filters = sections.filter(s => s.items.length).map(row => {
+  const filters = sections.filter(s => s.items.length || covered.has(s.id)).map(row => {
     const { items, ...section } = row;
     for (const item of items) {
       if (!works.has(item.id)) works.set(item.id, poster(item, contestTags));

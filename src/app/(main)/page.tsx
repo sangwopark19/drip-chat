@@ -84,7 +84,6 @@ async function HomeContent({ searchParams }: HomeQuery) {
       { id: "following", kind: "following", title: "팔로잉 제작자 신작", href: "/following", items: personal.following },
     );
   }
-  const feed = homeFeed(groups, lineup, new Set(config.later), lineups, picks);
   // 인증 전에는 19세 작품을 심사한 표지로만 소개한다. 전체와 그 작품이 속한 필터에 같은 줄을 둔다.
   const coverRows: Record<string, React.ReactNode> = { "": <PublicCovers items={covers} /> };
   for (const { id, kind, contestSlug } of groups) {
@@ -93,7 +92,8 @@ async function HomeContent({ searchParams }: HomeQuery) {
     const items = covers.filter(cover => kind === "exclusive" ? cover.isExclusive : ids?.includes(cover.id));
     if (items.length) coverRows[id] = <PublicCovers items={items} />;
   }
-  const hasWorks = feed.ids.length > 0 || feed.filters.length > 0;
+  const feed = homeFeed(groups, lineup, new Set(config.later), lineups, picks, new Set(Object.keys(coverRows)));
+  const hasWorks = feed.ids.length > 0 || feed.filters.some(filter => filter.ids.length);
   const tabs = discoverTabs(pinnedTagOf(settings.pinnedTag), { adult: settings.adultContentVisible });
   const controls = (
     <div className="flex shrink-0 items-center">

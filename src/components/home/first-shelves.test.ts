@@ -199,3 +199,20 @@ test("더보기로 옮긴 작품은 신작이어도 첫 화면에 오르지 않�
   assert.deepEqual(feed.ids, ["mine", "best", "later"]);
   assert.equal(feed.firstCount, 2);
 });
+
+test("완성도순 목록에 들지 못한 신작도 첫 화면에 나오고 더보기 순서는 완성도순으로 유지한다", () => {
+  const old = Array.from({ length: 14 }, (_, i) => work(`old${i}`, `m${i}`));
+  const [fresh, second] = [work("fresh", "n1", 9), work("second", "n1", 8)];
+  const feed = homeFeed([], [], new Set(), undefined, { works: old, fresh: [fresh, second] });
+  assert.equal(feed.ids[0], "fresh");
+  assert.equal(feed.works.get("second")?.name, "second");
+  assert.deepEqual(feed.ids.slice(1), [...old.map(c => c.id), "second"]);
+});
+
+test("일반 작품이 없어도 심사한 19세 표지가 있는 섹션은 필터로 남는다", () => {
+  const empty = [shelf("exclusive"), shelf("boost"), shelf("contest")];
+  const feed = homeFeed([...empty, shelf("popular", work("a", "1"))], [], new Set(), undefined, undefined, new Set(["exclusive", "boost"]));
+  assert.deepEqual(feed.filters.map(f => [f.id, f.ids.length, f.firstCount]), [["exclusive", 0, 0], ["boost", 0, 0], ["popular", 1, 1]]);
+  assert.deepEqual(feed.ids, ["a"]);
+  assert.deepEqual(homeFeed(empty).filters, []);
+});

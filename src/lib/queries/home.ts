@@ -137,7 +137,10 @@ function loadSection(
   }
 }
 
-/** 운영자가 구성한 홈 섹션. 부스트·기획전과 고정 필터는 한 편부터, 나머지는 HOME_SECTION_MIN_ITEMS부터 보인다 */
+/**
+ * 운영자가 구성한 홈 섹션. 공식은 한 편부터, 나머지는 HOME_SECTION_MIN_ITEMS부터 보인다.
+ * 아른 온리·부스트·기획전은 19세 표지만 있을 수 있어 비어도 돌려주고, 필터를 남길지는 homeFeed가 정한다.
+ */
 export async function getHomeSections(viewer: CurrentUser | null, pairing: string): Promise<HomeSection[]> {
   const sources = await currentHomeSources();
   const { rows, featured, candidates: { boost: boosted } } = sources;
@@ -172,8 +175,8 @@ export async function getHomeSections(viewer: CurrentUser | null, pairing: strin
   ]);
   return loaded.filter((s): s is HomeSection => {
     if (!s) return false;
-    const fixed = ["exclusive", "official", "boost", "contest"].includes(s.kind);
-    return s.items.length >= (fixed ? 1 : HOME_SECTION_MIN_ITEMS);
+    if (["exclusive", "boost", "contest"].includes(s.kind)) return true;
+    return s.items.length >= (s.kind === "official" ? 1 : HOME_SECTION_MIN_ITEMS);
   });
 }
 

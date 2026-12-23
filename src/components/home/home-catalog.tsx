@@ -122,7 +122,7 @@ export function HomeCatalog({ feed, controls, covers }: { feed: HomeFeed; contro
           </button>
         </div>
       )}
-      <p className="sr-only" aria-live="polite">{selected?.title ?? "전체"} 작품 {Math.min(limit, ids.length)}편 표시</p>
+      <p className="sr-only" aria-live="polite">{selected?.title ?? "전체"} {ids.length ? `작품 ${Math.min(limit, ids.length)}편 표시` : "성인 작품 표지 표시"}</p>
       <section aria-label={selected?.title ?? "전체 작품"} className={`grid grid-cols-2 gap-x-2.5 gap-y-6 sm:grid-cols-3 sm:gap-x-4 lg:gap-y-7 ${trio ? "" : "lg:grid-cols-4"}`}>
         {covers[active]}
         {ids.slice(0, limit).map((id, i) => (
@@ -137,7 +137,7 @@ export function HomeCatalog({ feed, controls, covers }: { feed: HomeFeed; contro
             onClick={() => choose(selected?.id, pages + 1, allCovers)}>
             {limit ? "작품 더보기" : "작품 보기"} <ChevronDown aria-hidden className="size-4" />
           </button>
-        ) : selected?.href ? (
+        ) : selected?.href && ids.length ? (
           <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold hover:text-primary" href={selected.href}>
             {selected.title} 전체보기 <ChevronRight aria-hidden className="size-4" />
           </Link>

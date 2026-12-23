@@ -1,5 +1,5 @@
 import "server-only";
-import { and, desc, eq, gt, gte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
 import { characters, user } from "@/db/schema";
@@ -39,14 +39,14 @@ export type HomePicks = {
 /** 홈 전체의 자동 추천 순서. 노출 조건은 다른 홈 목록과 같다. */
 export async function homePicks(viewer: CurrentUser | null, pairing: string): Promise<HomePicks> {
   await connection();
-  const isFresh = and(
-    gt(characters.publishedAt, new Date(Date.now() - FRESH_DAYS * 86_400_000)), gte(quality, FRESH_MIN_QUALITY),
-  );
-  const rows = await db.select({ ...cardColumns, fresh: sql<boolean>`coalesce(${isFresh}, false)` })
+  const pick = (...where: SQL[]) => db.select(cardColumns)
     .from(characters).innerJoin(user, eq(user.id, characters.creatorId))
-    .where(and(listableWhere(viewer), pairingPreferenceWhere(pairing)))
-    .orderBy(desc(sql`coalesce(${isFresh}, false)`), ...pairingPreferenceOrder(pairing), desc(quality), desc(characters.publishedAt))
-    .limit(POOL_SIZE);
-  const newest = (a: CharacterCardData, b: CharacterCardData) => b.publishedAt!.getTime() - a.publishedAt!.getTime();
-  return { works: rows, fresh: rows.filter(row => row.fresh).sort(newest) };
+    .where(and(listableWhere(viewer), pairingPreferenceWhere(pairing), ...where)).limit(POOL_SIZE);
+  // 신작이 많아도 완성도순 목록의 자리를 차지하지 않게 따로 고른다.
+  const [works, fresh] = await Promise.all([
+    pick().orderBy(...pairingPreferenceOrder(pairing), desc(quality), desc(characters.publishedAt), characters.id),
+    pick(gt(characters.publishedAt, new Date(Date.now() - FRESH_DAYS * 86_400_000)), gte(quality, FRESH_MIN_QUALITY))
+      .orderBy(desc(characters.publishedAt), characters.id),
+  ]);
+  return { works, fresh };
 }
