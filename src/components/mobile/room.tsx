@@ -1,8 +1,15 @@
-import { memo, useState } from "react";
+import { memo, useContext, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { ChevronLeft, ChevronsDown, Flag, Images, RefreshCw, Settings2 } from "lucide-react";
+import { CalendarCheck, ChevronLeft, ChevronsDown, Flag, Images, RefreshCw, Settings2, Slash } from "lucide-react";
+import type { Attendance } from "@areun/mobile-contracts";
 import { Button } from "@/components/ui/button";
+import { CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
+import { ReplyPicker } from "@/components/chat/reply-picker";
+import { withSpeaker } from "@/lib/cast-format";
+import type { PublicCommand } from "@/lib/chat-commands";
+import type { RoomArt } from "@/lib/mobile/room-images";
+import { RoomArtProvider, RoomFace, RoomImages } from "./room-art";
 import { ChatComposer } from "@/components/chat/composer";
 import { ReplyContent } from "@/components/chat/reply-content";
 import { AnswerTyping, ReadingColumn, RoomHeader, RoomOpening, RoomTitle, UserBubble, readerTextClass } from "@/components/chat/room-layout";
@@ -12,10 +19,13 @@ import type { ActiveStatusWindow, StatusWindowValues } from "@/lib/status-window
 
 type Message = { id: string; text: string; role: "assistant" | "user" };
 type State = {
-  data: {
+  data: RoomArt & {
+    workId: string;
+    versionId: string;
+    commands?: PublicCommand[];
     title: string;
     messages: Message[];
-    opening?: { title: string; situation: string; firstMessage: string };
+    opening?: { title: string; situation: string; firstMessage: string; speaker?: string; playGuide?: string; replySuggestions?: string[] };
     statusWindow?: { display: ActiveStatusWindow; values: StatusWindowValues };
     activeGeneration?: string | null;
     base: number | null;
@@ -23,6 +33,12 @@ type State = {
   pending: string;
   receipt: string;
   sending: boolean;
+  /** 출석과 무료 답변. 조회하지 못했으면 null이다. */
+  perks: Attendance | null;
+  /** 방금 보낸 대화가 출석이 되어 받은 크라운 */
+  earned: number;
+  /** 다음 답변을 무료 답변으로 보내는지 */
+  free: boolean;
 };
 
 type Actions = {
@@ -33,22 +49,27 @@ type Actions = {
   confirm: (kind: "regenerate" | "continue", target?: string) => void;
   submit: (text: string) => Promise<boolean>;
   stop: () => void;
+  attendance: () => void;
+  chooseFree: (value: boolean) => void;
 };
 
 const textClassName = readerTextClass();
 // 앱 V1 계약의 글자 수는 웹보다 짧다.
 const LIMIT = 2000;
 
-// 메시지에는 API가 검사한 본문만 있다. 본문 이미지 권한과 화자 파일 주소는 주입하지 않는다.
-const Answer = memo(function Answer({ text, title, source = "assistant", streaming }: {
+// 작품의 승인된 이름과 이미지 코드만 공용 렌더러에 전달한다.
+const Answer = memo(function Answer({ text, title, source = "assistant", streaming, speaker }: {
   text: string;
   title: string;
   source?: "situation" | "opening" | "assistant";
   streaming?: boolean;
+  speaker?: string;
 }) {
-  const segments = segmentReply(text, { source, speakers: [], streaming });
-  return <ReplyContent source={source} segments={segments ?? []} character={{ name: title }}
-    resolveSpeaker={name => ({ name })} textClassName={textClassName} />;
+  const { speakers, images, avatar, face, resolveSpeaker, resolveOpening } = useContext(RoomImages);
+  const body = speaker ? withSpeaker(text, speaker, speakers) : text;
+  const segments = segmentReply(body, { source, speakers, images, streaming });
+  return <ReplyContent source={source} segments={segments ?? []} character={{ name: title, imageUrl: avatar, imageFace: face }}
+    faceComponent={RoomFace} resolveSpeaker={source === "assistant" ? resolveSpeaker : resolveOpening} textClassName={textClassName} />;
 });
 
 const Line = memo(function Line({ id, role, text, title, last, locked, actions }: Message & {
@@ -81,73 +102,137 @@ const Line = memo(function Line({ id, role, text, title, last, locked, actions }
   );
 });
 
-function Composer({ data, actions, sending, receipt }: Pick<State, "data" | "sending" | "receipt"> & { actions: Actions }) {
+/** 출석 안내와 답변 고르기. 남은 횟수와 값은 서버 설정을 따르고, 조회하지 못했으면 기본 답변만 쓴다. */
+function Perks({ base, perks, earned, free: chosen, onChoose }: Pick<State, "perks" | "earned" | "free"> & {
+  base: number | null;
+  onChoose: (value: boolean) => void;
+}) {
+  const free = base ? perks?.free : null;
+  const offer = free && (chosen || (free.ready && free.left > 0));
+  const rows = [
+    earned > 0 && <p key="earned" className="font-semibold text-primary">{`오늘 출석했어요. 보상 ${earned.toLocaleString()}크라운을 받았어요.`}</p>,
+    perks?.state === "ready" && <p key="ready">{`오늘 첫 대화를 보내면 출석 보상 ${perks.reward.toLocaleString()}크라운을 먼저 드려요.`}</p>,
+    offer && free.own && <p key="own">{`${free.name} 무료 답변 · 오늘 ${free.left}회 남음`}</p>,
+    !offer && free?.own && perks?.state === "done" && (
+      <p key="spent">{`오늘 무료 답변을 모두 썼어요. 이제 답변 1회에 ${base?.toLocaleString()}크라운이에요.`}</p>
+    ),
+    offer && !free.own && (
+      <div key="choose" role="group" aria-label="답변 고르기" className="flex gap-1.5 overflow-x-auto">
+        {[
+          { value: false, label: `기본 · ${base?.toLocaleString()}크라운` },
+          { value: true, label: `${free.name} 무료 · ${free.left}회 남음` },
+        ].map(({ value, label }) => (
+          <Button key={label} size="sm" variant={chosen === value ? "default" : "secondary"} aria-pressed={chosen === value}
+            className="min-h-10 shrink-0 rounded-full px-3.5" onClick={() => onChoose(value)}>
+            {label}
+          </Button>
+        ))}
+      </div>
+    ),
+  ].filter(Boolean);
+  return <div aria-live="polite" className={rows.length ? "space-y-1.5 px-1.5 pt-1.5 text-[13px] leading-normal text-muted-foreground" : undefined}>{rows}</div>;
+}
+
+function Composer({ data, actions, sending, receipt, perks, earned, free }: Omit<State, "pending"> & { actions: Actions }) {
   const [input, setInput] = useState("");
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const busy = Boolean(data.activeGeneration);
+  const disabled = busy || sending || data.base === null;
+  const palette = useCommandPalette({ input, setInput, textareaRef, commands: data.commands ?? [], disabled });
+  const suggestions = !disabled && !data.messages.some(m => m.role === "user") && data.opening?.replySuggestions;
+  const change = (value: string) => { setInput(value); palette.onInputChange(); };
   async function submit() {
-    if (sending || input.length > LIMIT) return;
+    if (disabled || palette.multiple || input.length > LIMIT) return;
     if (!input.trim()) return actions.confirm("continue");
     if (await actions.submit(input)) setInput("");
   }
   return (
-    <footer className="sticky bottom-0 z-10 bg-background">
-      <ChatComposer input={input} setInput={setInput} limit={LIMIT}
-        busy={busy} disabled={data.base === null} stopping={sending && busy}
-        readOnly={sending} onSubmit={submit} onStop={actions.stop} touchNewline
-        details={<>
-          <span className="text-muted-foreground" role="status">
-            {busy ? "AI가 답변을 쓰고 있어요." : data.base === null ? "지금은 기존 대화만 읽을 수 있어요." : receipt || "AI 대화"}
-          </span>
-          {data.base !== null && <span className="shrink-0 font-medium tabular-nums">1회 {data.base.toLocaleString()}크라운</span>}
-        </>}
-      />
-    </footer>
+    <>
+      {suggestions && suggestions.length > 0 && (
+        <ReadingColumn>
+          <ReplyPicker items={suggestions} source="creator" helping={null} selected={input} busy={disabled}
+            onPick={value => { change(value); textareaRef.current?.focus(); }} />
+        </ReadingColumn>
+      )}
+      <footer className="sticky bottom-0 z-10 bg-background">
+        <ChatComposer input={input} setInput={change} limit={LIMIT} textareaRef={textareaRef}
+          onKeyDown={palette.onKeyDown} onBlur={palette.onBlur}
+          before={<>
+            {palette.list}
+            <Perks base={data.base} perks={perks} earned={earned} free={free} onChoose={actions.chooseFree} />
+            {palette.multiple ? <p role="alert" className="p-1 text-xs text-destructive">단축어는 한 메시지에 하나만 쓸 수 있어요.</p>
+              : <CommandNotice command={palette.current} />}
+          </>}
+          tools={<Button type="button" variant="ghost" size="icon" className="size-10" aria-label="단축어 열기"
+            disabled={disabled || !!palette.current} onClick={palette.openPalette}><Slash /></Button>}
+          busy={busy} disabled={data.base === null} stopping={sending && busy}
+          readOnly={sending} onSubmit={submit} onStop={actions.stop} touchNewline
+          details={<>
+            <span className="text-muted-foreground" role="status">
+              {busy ? "AI가 답변을 쓰고 있어요." : data.base === null ? "지금은 기존 대화만 읽을 수 있어요." : receipt || "AI 대화"}
+            </span>
+            {data.base !== null && <span className="shrink-0 font-medium tabular-nums">{free ? "무료 답변" : `1회 ${data.base.toLocaleString()}크라운`}</span>}
+          </>}
+        />
+      </footer>
+    </>
   );
 }
 
+function Title({ data }: Pick<State, "data">) {
+  const { avatar, face } = useContext(RoomImages);
+  return <RoomTitle name={data.title} avatar={avatar} face={face} subtitle={data.opening?.title || undefined} />;
+}
+
 function Room({ state, actions }: { state: State; actions: Actions }) {
-  const { data, pending } = state;
+  const { pending, ...composer } = state;
+  const { data, perks } = state;
   const { opening } = data;
   const status = data.statusWindow;
   const display = status?.display;
   const locked = state.sending || !!data.activeGeneration || data.base === null;
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
-      <RoomHeader sticky>
-        <Button variant="ghost" size="icon" className="size-10" onClick={actions.back} aria-label="채팅 목록"><ChevronLeft className="size-5" /></Button>
-        <div className="flex min-w-0 flex-1 items-center gap-2.5"><RoomTitle name={data.title} subtitle={opening?.title || undefined} /></div>
-        <Button variant="ghost" size="icon" className="size-10" onClick={actions.settings} aria-label="채팅방 설정"><Settings2 className="size-5" /></Button>
-      </RoomHeader>
-      <div role="region" aria-label="대화 본문" className="relative flex-1">
-        <ReadingColumn>
-          <RoomOpening
-            title={opening?.title}
-            hasMessages={data.messages.length > 0}
-            situation={opening?.situation && <Answer source="situation" title={data.title} text={opening.situation} />}
-          >
-            {opening?.firstMessage && <Answer source="opening" title={data.title} text={opening.firstMessage} />}
-          </RoomOpening>
-          {data.messages.map((m, index) => (
-            <Line key={m.id} id={m.id} role={m.role} text={m.text} title={data.title}
-              last={index === data.messages.length - 1} locked={locked && index === data.messages.length - 1} actions={actions} />
-          ))}
-          {!opening?.firstMessage && !data.messages.length && !data.activeGeneration && <p className="py-4 text-sm text-muted-foreground">첫 메시지로 대화를 시작해 보세요.</p>}
-          {data.activeGeneration && (
-            <div aria-live="polite" aria-relevant="additions text">
-              {pending ? <Answer text={pending} title={data.title} streaming /> : <AnswerTyping />}
-            </div>
+      <RoomArtProvider key={data.workId + data.versionId} data={data}>
+        <RoomHeader sticky>
+          <Button variant="ghost" size="icon" className="size-10" onClick={actions.back} aria-label="채팅 목록"><ChevronLeft className="size-5" /></Button>
+          <div className="flex min-w-0 flex-1 items-center gap-2.5"><Title data={data} /></div>
+          {perks && (perks.state !== "off" || perks.stamps) && (
+            <Button variant="ghost" size="sm" className="h-10" onClick={actions.attendance}><CalendarCheck />출석</Button>
           )}
-          {status && display && (
-            <div hidden={!!data.activeGeneration}>
-              <StatusWindowPanel
-                statusWindow={{ title: display.title, fields: display.fields, gameLimits: display.gameLimits }}
-                values={status.values}
-              />
-            </div>
-          )}
-        </ReadingColumn>
-      </div>
-      <Composer data={data} actions={actions} sending={state.sending} receipt={state.receipt} />
+          <Button variant="ghost" size="icon" className="size-10" onClick={actions.settings} aria-label="채팅방 설정"><Settings2 className="size-5" /></Button>
+        </RoomHeader>
+        <div role="region" aria-label="대화 본문" className="relative flex-1">
+          <ReadingColumn>
+            <RoomOpening
+              title={opening?.title} guide={opening?.playGuide}
+              hasMessages={data.messages.length > 0}
+              situation={opening?.situation && <Answer source="situation" title={data.title} text={opening.situation} />}
+            >
+              {opening?.firstMessage && <Answer source="opening" title={data.title} speaker={opening.speaker} text={opening.firstMessage} />}
+            </RoomOpening>
+            {data.messages.map((m, index) => (
+              <Line key={m.id} id={m.id} role={m.role} text={m.text} title={data.title}
+                last={index === data.messages.length - 1} locked={locked && index === data.messages.length - 1} actions={actions} />
+            ))}
+            {!opening?.firstMessage && !data.messages.length && !data.activeGeneration && <p className="py-4 text-sm text-muted-foreground">첫 메시지로 대화를 시작해 보세요.</p>}
+            {data.activeGeneration && (
+              <div aria-live="polite" aria-relevant="additions text">
+                {pending ? <Answer text={pending} title={data.title} streaming /> : <AnswerTyping />}
+              </div>
+            )}
+            {status && display && (
+              <div hidden={!!data.activeGeneration}>
+                <StatusWindowPanel
+                  statusWindow={{ title: display.title, fields: display.fields, gameLimits: display.gameLimits }}
+                  values={status.values}
+                />
+              </div>
+            )}
+          </ReadingColumn>
+        </div>
+      </RoomArtProvider>
+      <Composer {...composer} actions={actions} />
     </div>
   );
 }

@@ -2,9 +2,13 @@ import "server-only";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { messageChecks, roomClassifications, roomPositions, workVersions } from "@/db/mobile-access";
-import { characters, chatGenerations, chatRooms, messages, personas, type CharacterChatSettings, type StartingScenario } from "@/db/schema";
-import { fillOpening, parseAssistantText } from "@/lib/chat-format";
+import { characters, chatGenerations, chatRooms, messages, personas, type CastMember, type CharacterChatSettings, type CharacterImage, type StartingScenario } from "@/db/schema";
+import { templateShowsImages } from "@/lib/system-template";
+import { parseAssistantText } from "@/lib/chat-format";
 import { classify } from "@/lib/mobile/safety";
+import { publicCommands } from "@/lib/chat-commands";
+import { approvedIllustrations, approvedOpening, selectedScene } from "@/lib/mobile/reader-scene";
+import { mobileCommands } from "@/lib/mobile/turn-context";
 import { mobileStatus } from "@/lib/mobile/status-window";
 import type { Executor } from "@/lib/points";
 import { digest, eligibleWork, MOBILE_POLICY, plainText } from "./works";
@@ -173,26 +177,6 @@ export async function recentRooms(db: Executor, userId: string, installId?: stri
     }));
 }
 
-/** 앱의 첫 장면은 승인된 판에서 선택 키가 일치하는 한 장면의 공개 평문만 허용한다. */
-function approvedOpening(
-  scenes: StartingScenario[] | null, key: string | null, char: string, user: string,
-) {
-  if (!key || !Array.isArray(scenes)) return;
-  const matches = scenes.filter(scene => scene?.id === key);
-  if (matches.length !== 1) return;
-  const { title, situation, firstMessage } = matches[0];
-  if (![title, situation, firstMessage].every(value => typeof value === "string")) return;
-  const names = { char, user: user.trim() || "나" };
-  const opening = {
-    title: fillOpening(title, names),
-    situation: fillOpening(situation, names),
-    firstMessage: fillOpening(firstMessage, names),
-  };
-  const text = Object.values(opening).join("\n");
-  if (classify(text) !== "allow" || /\/files\/|blob:/i.test(text)) return;
-  if (opening.situation.trim() || opening.firstMessage.trim()) return opening;
-}
-
 export async function readRoom(db: Executor, userId: string, roomId: string, installId?: string, regenerateId?: string) {
   const before = await authorizeRoom(db, userId, roomId);
   if (!before) return null;
@@ -214,7 +198,11 @@ export async function readRoom(db: Executor, userId: string, roomId: string, ins
         and ${roomClassifications.memoryDigest} = ${textDigest(chatRooms.memoryBook)} then ${chatRooms.memoryBook} end`,
       settings: sql<CharacterChatSettings | undefined>`${workVersions.source}->'chatSettings'`,
       // 방 조회에서만 읽는다. 웹과 같은 우선순위로 본인 페르소나 이름, 기본 이름, 방 호칭만 선택한다.
-      scenes: installId ? sql<StartingScenario[]>`${workVersions.source}->'scenarios'` : sql<null>`null`,
+      scenes: sql<StartingScenario[]>`${workVersions.source}->'scenarios'`,
+      cast: installId ? sql<CastMember[]>`${workVersions.source}->'cast'` : sql<null>`null`,
+      images: installId ? sql<CharacterImage[]>`${workVersions.source}->'images'` : sql<null>`null`,
+      imagesEnabled: chatRooms.imagesEnabled,
+      template: sql<string>`${workVersions.source}->>'systemTemplate'`,
       sceneKey: roomClassifications.scenarioKey,
       userName: installId ? sql<string>`coalesce((
         select ${personas.name} from ${personas}
@@ -233,12 +221,19 @@ export async function readRoom(db: Executor, userId: string, roomId: string, ins
     const last = allowed[allowed.length - 1];
     result.position = { messageId: last.id, offset: 0, seq: after.seq };
   }
-  const statusWindow = mobileStatus(book?.settings, allowed, regenerateId);
-  const opening = book && approvedOpening(book.scenes, book.sceneKey, result.title, book.userName);
+  const scene = book && selectedScene(book.scenes, book.sceneKey);
+  const statusWindow = mobileStatus(book?.settings, allowed, regenerateId, scene);
+  const opening = installId && book && approvedOpening(scene, result.title, book.userName, book.cast ?? []);
+  const commands = publicCommands(mobileCommands(book?.settings)).map((item, i) => ({ ...item, id: "command" + i }));
+  const pictures = installId && book && approvedIllustrations(
+    book.imagesEnabled && templateShowsImages(book.template) ? book.images ?? [] : [], book.cast ?? [],
+  );
   return {
     ...result,
     ...(statusWindow && { statusWindow }),
     ...(opening && { opening }),
+    ...(commands.length && { commands }),
+    ...pictures,
     messages: allowed.map((m) => ({ ...m, text: projectedText(m.role, m.text) })),
     memory: book?.text && classify(book.text) === "allow" ? book.text : "",
   };

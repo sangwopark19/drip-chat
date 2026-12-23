@@ -1,5 +1,7 @@
 "use client";
 
+import { ReplySegments } from "@/components/chat/reply-segments";
+import { webEditorRequest } from "./web-editor-request";
 import { GenerationGuard } from "./ai-generate-button";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
@@ -707,7 +709,7 @@ export function CharacterEditor({
 
   return (
     // 제목·채팅 테스트 이름은 다른 개편 화면과 같은 명조(font-serif)로 세운다.
-    <GenerationGuard draft={draft}>
+    <GenerationGuard draft={draft} request={webEditorRequest}>
     <Tabs value={tab} onValueChange={(v) => changeTab(v as EditorTab)} className={cn(homeSerif.variable, "flex flex-1 flex-col gap-0")}>
       {/* 1024px 미만에서는 대화방처럼 앱 상단 바를 숨기고 이 머리 하나만 쓴다(바 높이를 0으로 둬 아래 sticky 위치도 맨 위로). */}
       <HideAppHeader zeroHeight />
@@ -850,7 +852,7 @@ export function CharacterEditor({
                   uploads={deviceUploads} onUpload={file => setDeviceUploads(prev => [...prev, file])} />
               </TabsContent>
               <TabsContent value="start">
-                <StartTab
+                <StartTab reply={ReplySegments}
                   draft={draft}
                   update={update}
                   problems={tabProblems("start")}

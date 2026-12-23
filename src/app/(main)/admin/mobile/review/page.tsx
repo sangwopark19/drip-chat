@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { MobileSourceReview } from "@/components/admin/mobile-source-review";
 import { GameReview } from "@/components/admin/game-review";
 import { ActionButton } from "@/components/admin/action-button";
 import { formatDateTime } from "@/components/admin/format";
@@ -128,25 +129,7 @@ async function ReviewList() {
           {v.source.chatSettings?.game
             ? <GameReview game={v.source.chatSettings.game} />
             : <StatusReview config={v.source.chatSettings?.statusWindow} />}
-          <details>
-            <summary className="cursor-pointer font-medium">인물과 장면, 세계관 설정</summary>
-            <p className="mt-3 whitespace-pre-wrap">{v.source.systemPrompt}</p>
-            {v.source.scenarios.map((scene) => (
-              <div key={scene.id} className="mt-3 whitespace-pre-wrap rounded-lg bg-muted p-3">
-                <strong>{scene.title}</strong>
-                <p>{scene.situation}</p>
-                <p>{scene.firstMessage}</p>
-              </div>
-            ))}
-            {v.source.world && (
-              <p className="mt-3 whitespace-pre-wrap">
-                {v.source.world.name} · {v.source.world.prompt}
-              </p>
-            )}
-            <p className="mt-3 text-muted-foreground">
-              그림 {v.source.images.length}개 · 파일 검사를 마친 그림만 앱에 표시할 수 있어요.
-            </p>
-          </details>
+          <MobileSourceReview source={v.source} />
           <div className="flex flex-wrap items-center gap-3">
             {v.review !== "approved" && !v.active && (
               <Link className="underline" href="/admin/characters?filter=pending">

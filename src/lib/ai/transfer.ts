@@ -91,3 +91,17 @@ export const TRANSFER_INSTRUCTIONS = [
   '{"chatSettings":{"game":{"goal":"목표","rules":"판정 규칙","xpPerLevel":100,"stats":[{"name":"체력","initial":10,"max":10,"hint":"감소 조건"}],"items":[{"name":"약","initial":1,"hint":"효과"}]}}}',
   "목표 200자, 규칙 1000자, 각 배열 최대 6개, 이름은 중복 없이 12자까지, hint 100자까지. 수량은 0~999 정수, 능력치는 0~9999 정수이며 초기값은 최댓값 이하다.",
 ].join("\n");
+
+export function mockTransfer(idea?: "game" | "character") {
+  if (idea === "game") return { mock: true, data: {
+    name: "등대의 마지막 불빛", publicDescription: "폭풍이 오기 전, 불 꺼진 등대를 다시 밝혀야 한다.",
+    systemPrompt: "등대지기는 지도에서 없어진 해안 마을을 지킨다. 두 번째 종이 울린 뒤 조수의 방향이 바뀐다.",
+    situation: "선착장 끝에 선 등대지기가 손짓한다.", firstMessage: "불을 켜려면 먼저 열쇠를 찾아야 해요. 어디부터 볼까요?",
+    goal: "폭풍이 오기 전에 등대 점등", rules: "열쇠의 단서를 찾을 때마다 경험치 25를 얻는다. 위험한 길에서는 먼저 징후를 보여 준다.",
+  } };
+  return { mock: true, data: {
+    name: "비 오는 날의 서점", publicDescription: "비를 피해 들어간 서점에서 오래된 편지를 발견했다.",
+    systemPrompt: "서점 주인은 편지의 주인을 알고 있다. 독자가 묻기 전까지 단서를 남기되 정답을 말하지 않는다.",
+    situation: "책 사이에서 봉투가 떨어졌다.", firstMessage: "어디서 그걸 찾았어요?",
+  } };
+}
