@@ -425,7 +425,7 @@ export async function completeFirstPayReturn(input: FirstPayReturn): Promise<Fir
     return { ok: false, orderId: order.id, code: "PROCESSING", message: "결제를 확인하는 중이에요. 잠시 뒤 결제 내역에서 확인해 주세요" };
   }
 
-  const approval = await approveFirstPay({ approvalUrl: input.approvalUrl, mxIssueNo: order.id, fdTid: input.fdTid }).catch((err: unknown) => {
+  const approval = await approveFirstPay({ approvalUrl: input.approvalUrl, mxIssueNo: order.id, fdTid: input.fdTid, method: order.method }).catch((err: unknown) => {
     console.error("[firstpay:approve]", err);
     return null;
   });
