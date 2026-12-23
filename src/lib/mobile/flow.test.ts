@@ -23,7 +23,9 @@ import { getBalance } from "@/lib/points";
 import { getConsents, setConsent } from "./auth/consent";
 import { mobilePrincipal } from "./auth/session";
 import { mobileRequest } from "./http";
-import { startTurn } from "./turns";
+import { startTurn, turnStatus } from "./turns";
+import { patchAffinity } from "@/components/character-editor/simple-draft";
+import { currentStatusWindow } from "@/lib/status-window";
 import { reserveCall, settleCall } from "./budget";
 import { local, prepareLocal, reader, webFixture } from "../../../scripts/mobile/local";
 
@@ -82,6 +84,7 @@ test("기존 웹 방·기억 → 동의 → 생성 중 연결 종료 → 최근 
   const room = "/rooms/" + roomId;
   const data = await call(room);
   assert.equal(data.memory, memory);
+  assert.deepEqual(data.opening, { title: "빗소리가 들리는 창가", situation: "", firstMessage: "오늘도 그 자리, 비워 뒀어요." });
   assert.equal(data.messages[1].id, anchor);
   assert.ok(!JSON.stringify(data).includes("PROFILE_PRIVATE"));
   await call(room + "/position", { messageId: anchor, offset: 14, seq: 0, readSeq: 0, foreground: false }, "PUT");
@@ -351,7 +354,7 @@ test("이어 쓰기는 긴 이전 질문 대신 직전 장면의 세부기억을
   assert.deepEqual(mobileHistory(lines, "", true).slice(0, -20), [old[0]]);
 });
 
-test("게임은 승인된 규칙만 모델에 전달하고 수정본과 상태창 지시는 앱에서 제외한다", async () => {
+test("게임은 승인된 규칙과 현재 값만 모델에 주고 독자에게는 검사된 수치만 돌려준다", async () => {
   const { roomId, workId } = fixture;
   const p = await mobilePrincipal(request("/me"), db, "dev");
   assert.ok(p);
@@ -368,23 +371,164 @@ test("게임은 승인된 규칙만 모델에 전달하고 수정본과 상태�
   await save("검토 전 규칙은 꺼내면 안 된다.");
   const viewed = await call(path);
   assert.doesNotMatch(JSON.stringify(viewed), /승인 규칙|검토 전 규칙/);
-  let observed = "";
+  const initial = { gameLevel: "1", gameXp: "0", gameStat0: "100", gameItem0: "1" };
+  assert.deepEqual(viewed.statusWindow.values, initial);
+  assert.deepEqual(viewed.statusWindow.display.fields.map((field: { hint: string }) => field.hint), ["", "", "", ""]);
+  const balance = await getBalance(fixture.userId);
+  let observed = "", status = "", partial = "";
+  const generationId = "g-" + randomUUID();
   const turn = await startTurn(
     p, roomId, randomUUID(),
     {
-      generationId: "g-" + randomUUID(), kind: "submit", contextRev: viewed.seq, withImage: false,
+      generationId, kind: "submit", contextRev: viewed.seq, withImage: false,
       message: { id: randomUUID(), text: "책갈피를 찾아본다." },
     },
     randomBytes(32),
     {
       async *generate(input) {
         observed = input.work ?? "";
-        yield "책장에 걸린 리본이 보인다.";
+        status = input.status?.current ?? "";
+        yield "책장에 걸린 리본이 보인다.\n<h";
+        yield 'ud 경험치="100" 체력="80" ';
+        partial = (await turnStatus(fixture.userId, roomId, generationId))?.text ?? "";
+        yield '회복약="0" 레벨="800" 추가값="숨긴 정보"/>';
       },
       async check() { return false; },
     },
   );
-  assert.equal((await turn.complete)?.status, "done");
+  const done = await turn.complete;
+  assert.equal(done?.status, "done");
   assert.match(observed, /승인 규칙/);
-  assert.doesNotMatch(observed, /검토 전 규칙|상태창|<hud/);
+  assert.doesNotMatch(observed, /검토 전 규칙/);
+  assert.match(status, /경험치="0"/);
+  assert.equal(partial.trimEnd(), "책장에 걸린 리본이 보인다.");
+  const saved = await call(path);
+  assert.doesNotMatch(JSON.stringify(saved), /승인 규칙|검토 전 규칙|위험한 행동|숨긴 정보|<hud/);
+  assert.equal(saved.messages.at(-1).text, partial.trimEnd());
+  assert.deepEqual(saved.statusWindow.values, { gameLevel: "2", gameXp: "100", gameStat0: "80", gameItem0: "0" });
+  const [row] = await db.select().from(messages).where(eq(messages.id, saved.messages.at(-1).id));
+  assert.doesNotMatch(row.content, /숨긴 정보/);
+  assert.deepEqual(currentStatusWindow(saved.statusWindow.display, [row.content]), saved.statusWindow.values);
+  assert.equal(done.receipt?.net, 60);
+  assert.equal(await getBalance(fixture.userId), balance - 60);
+
+  let before = "", history = "";
+  const resend = await startTurn(
+    p, roomId, randomUUID(),
+    {
+      generationId: "g-" + randomUUID(), kind: "regenerate", contextRev: saved.seq, withImage: false,
+      target: saved.messages.at(-1).id,
+    },
+    randomBytes(32),
+    {
+      async *generate(input) {
+        before = input.status?.current ?? "";
+        history = JSON.stringify(input.history);
+        yield '리본을 보관했다.\n<hud 경험치="35"/>';
+      },
+      async check() { return false; },
+    },
+  );
+  assert.equal((await resend.complete)?.status, "done");
+  assert.equal(before, status);
+  assert.doesNotMatch(history, /<hud|리본이 보인다/);
+  const changed = await call(path);
+  assert.deepEqual(changed.statusWindow.values, { ...initial, gameXp: "35" });
+  const next = await startTurn(
+    p, roomId, randomUUID(),
+    { generationId: "g-" + randomUUID(), kind: "continue", contextRev: changed.seq, withImage: false },
+    randomBytes(32),
+    {
+      async *generate(input) {
+        before = input.status?.current ?? "";
+        history = JSON.stringify(input.history);
+        yield '다음 책을 꺼냈다.\n<hud 경험치="99"';
+      },
+      async check() { return false; },
+    },
+  );
+  assert.equal((await next.complete)?.status, "done");
+  assert.match(before, /경험치="35"/);
+  assert.match(history, /리본을 보관했다/);
+  assert.doesNotMatch(history, /<hud/);
+  const again = await call(path);
+  assert.deepEqual(again.statusWindow.values, changed.statusWindow.values);
+  assert.equal(again.messages.at(-1).text.trim(), "다음 책을 꺼냈다.");
+  assert.doesNotMatch(JSON.stringify(again), /<hud/);
+});
+
+test("간편 호감도는 감정과 숫자만 복원하고 보류된 답변과 미검증 이력은 제외한다", async () => {
+  const { roomId, workId, userId } = fixture;
+  const p = await mobilePrincipal(request("/me"), db, "dev");
+  assert.ok(p);
+  const path = "/rooms/" + roomId;
+  const settings = patchAffinity({}, { enabled: true, initial: 32, condition: "비공개 조건으로만 변경" });
+  const [work] = await db.update(characters).set({
+    chatSettings: storedChatSettings(settings),
+  }).where(eq(characters.id, workId)).returning({ creator: characters.creatorId });
+  const version = await submitWork(db, work.creator, workId);
+  assert.ok(await reviewWork(db, version.id, "approved"));
+  const viewed = await call(path);
+  assert.deepEqual(viewed.statusWindow.values, { affinity: "32", mood: "평온" });
+  assert.doesNotMatch(JSON.stringify(viewed), /비공개 조건|<hud/);
+  let observed = "";
+  async function reply(text: string) {
+    const turn = await startTurn(
+      p!, roomId, randomUUID(),
+      { generationId: "g-" + randomUUID(), kind: "continue", contextRev: (await call(path)).seq, withImage: false },
+      randomBytes(32),
+      {
+        async *generate(input) {
+          observed = input.status?.rule ?? "";
+          yield text;
+        },
+        async check() { return false; },
+      },
+    );
+    return turn.complete;
+  }
+  assert.equal((await reply('기다렸어.\n<hud 호감도="35" 감정="기쁨"/>'))?.status, "done");
+  assert.match(observed, /비공개 조건/);
+  const values = { affinity: "35", mood: "기쁨" };
+  assert.deepEqual((await call(path)).statusWindow.values, values);
+  const balance = await getBalance(userId);
+  assert.equal((await reply('금지표식.\n<hud 호감도="66" 감정="슬픔"/>'))?.status, "failed");
+  assert.equal((await reply('반가워.\n<hud 호감도="66" 감정="금지표식"/>'))?.status, "failed");
+  assert.equal(await getBalance(userId), balance);
+  const [approved] = await db.insert(messages).values({
+    id: randomUUID(), roomId, role: "assistant", content: '다시 보자.\n<hud 호감도="12345" 감정="비공개 조건"/>',
+  }).returning();
+  assert.ok(await approveMessage(db, roomId, approved.id, approved.content));
+  await db.insert(messages).values({ id: randomUUID(), roomId, role: "assistant", content: '몰래 바꿔.\n<hud 호감도="88" 감정="놀람"/>' });
+  const read = await call(path);
+  assert.deepEqual(read.statusWindow.values, values);
+  assert.doesNotMatch(JSON.stringify(read), /비공개 조건|몰래 바꿔|<hud/);
+});
+
+test("앱의 첫 장면은 키가 일치하는 승인본의 공개 평문만 실제 호칭으로 보여 준다", async () => {
+  const { roomId, workId } = fixture;
+  const path = "/rooms/" + roomId;
+  const [work] = await db.select().from(characters).where(eq(characters.id, workId));
+  const selected = {
+    ...work.scenarios[0], title: "첫 만남", situation: "{{user}}의 책이 있다.",
+    firstMessage: "{{char}}에서 왔습니다.", playGuide: "표시 금지", replySuggestions: ["표시 금지"],
+  };
+  async function submit(situation: string, approve = true, id = selected.id) {
+    await db.update(characters).set({
+      scenarios: [{ ...selected, id: "other", situation: "표시 금지" }, { ...selected, id, situation }],
+    }).where(eq(characters.id, workId));
+    const version = await submitWork(db, work.creatorId, workId);
+    if (approve) assert.ok(await reviewWork(db, version.id, "approved"));
+  }
+  await submit(selected.situation);
+  await submit("직전 수정 미승인", false);
+  const view = await call(path);
+  assert.deepEqual(view.opening, { title: selected.title, situation: "나의 책이 있다.", firstMessage: "토요일의 책방에서 왔습니다." });
+  assert.doesNotMatch(JSON.stringify(view), /직전 수정 미승인|표시 금지|PROFILE_PRIVATE/);
+  for (const text of ["금지표식", "판정보류", "/files/u/hidden", "<a>mac</a>"]) {
+    await submit(text);
+    assert.equal((await call(path)).opening, undefined);
+  }
+  await submit("다른 시작 장면", true, "new");
+  assert.equal((await call(path)).opening, undefined);
 });

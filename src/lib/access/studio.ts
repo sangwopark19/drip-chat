@@ -2,7 +2,13 @@ import "server-only";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "@/db";
-import { CHARACTER_DESCRIPTION_MAX, CHARACTER_TAGLINE_MAX } from "@/lib/config";
+import {
+  CHARACTER_DESCRIPTION_MAX,
+  CHARACTER_NAME_MAX,
+  CHARACTER_PROMPT_MAX,
+  CHARACTER_TAGLINE_MAX,
+  CHARACTER_TAGS_MAX,
+} from "@/lib/config";
 import {
   aiModels,
   categories,
@@ -14,6 +20,7 @@ import {
   workVersions,
 } from "@/db/schema";
 import { storedChatSettings, storedImages, storedScenarios } from "@/app/(main)/character/stored-draft";
+import { CONDITION_MAX, patchAffinity } from "@/components/character-editor/simple-draft";
 import { saveCharacterTags } from "@/lib/contest-entries";
 import { creatorAccess } from "@/lib/identity/policy";
 import { mobileGate } from "@/lib/mobile/auth/consent";
@@ -21,6 +28,7 @@ import { classify } from "@/lib/mobile/safety";
 import { pairingFromTaxonomy } from "@/lib/pairing";
 import type { Executor } from "@/lib/points";
 import { checkDraft, DRAFT_LIMITS, emptyDraft, emptyScenario } from "@/lib/validation/character";
+import { gameSchema } from "@/lib/validation/game";
 import { response, type Visitor } from "./start";
 import { eligibleWork, lockApprovedSource, submitWork } from "./works";
 
@@ -31,26 +39,37 @@ const sourceRevision = sql<string>`encode(sha256(convert_to((to_jsonb(characters
   array['updated_at','like_count','comment_count','chat_count','review_status','review_note','boost_until'])::text,'UTF8')), 'hex')`;
 const data = z.strictObject({
   coverId: z.uuid().optional(),
-  name: z.string().trim().max(20),
-  description: z.string().trim().max(3000),
-  systemPrompt: z.string().trim().max(10000),
+  name: z.string().trim().max(CHARACTER_NAME_MAX),
+  description: z.string().trim().max(CHARACTER_DESCRIPTION_MAX),
+  systemPrompt: z.string().trim().max(CHARACTER_PROMPT_MAX),
   title: z.string().trim().max(DRAFT_LIMITS.scenarioTitle),
   situation: z.string().trim().max(DRAFT_LIMITS.situation),
   firstMessage: z.string().trim().max(DRAFT_LIMITS.firstMessage),
-  tags: z.array(z.string().trim().min(1).max(20)).max(10),
+  tags: z.array(z.string().trim().min(1).max(DRAFT_LIMITS.tag)).max(CHARACTER_TAGS_MAX),
   categoryId: z.string().min(1).max(64),
   recommendedModel: z.string().min(1).max(100),
+  game: gameSchema.optional(),
+  affinity: z.strictObject({
+    enabled: z.boolean(),
+    initial: z.int().min(0).max(100),
+    condition: z.string().trim().max(CONDITION_MAX),
+  }).optional(),
+}).refine(input => !(input.game && input.affinity));
+const visibility = z.enum(["public", "link"]);
+const save = z.strictObject({ rev: z.int().min(0), data, visibility: visibility.optional() });
+const publish = z.strictObject({ draftId: z.uuid(), rev: z.int().positive(), visibility });
+const metadata = z.object({
+  rev: z.int().positive(), versionAt: z.string(), source: z.string().optional(), data, visibility: visibility.optional(),
 });
-const save = z.strictObject({ rev: z.int().min(0), data });
-const publish = z.strictObject({ draftId: z.uuid(), rev: z.int().positive(), visibility: z.enum(["public", "link"]) });
-const metadata = z.object({ rev: z.int().positive(), versionAt: z.string(), source: z.string().optional(), data });
 const unavailable = () => response(404, "unavailable");
 const stale = () => response(409, "stale");
 const invalid = () => response(400, "invalid_input");
-const safe = (input: z.infer<typeof data>) =>
-  Object.values(input)
-    .flat()
-    .every((value) => classify(value) === "allow");
+// 스키마를 통과한 모든 문자열을 검사한다. 비공개 조건과 비활성화한 설정도 포함한다.
+function safe(value: unknown): boolean {
+  if (typeof value === "string") return !/[\u0000\uD800-\uDFFF]/u.test(value) && classify(value) === "allow";
+  if (value && typeof value === "object") return Object.values(value).every(safe);
+  return true;
+}
 
 function drafts(db: Executor, userId: string, id?: string) {
   return db
@@ -99,7 +118,7 @@ function project(row?: DraftRow) {
     draftId: row.draftId,
     rev,
     data,
-    visibility: row.visibility,
+    visibility: checked.data.visibility ?? row.visibility,
     editable,
     reason,
     status: row.status === "published" ? row.state : "draft",
@@ -239,6 +258,7 @@ export async function handleStudio(
           {
             draftId: draft.draftId,
             name: draft.data.name,
+            type: draft.data.game ? "game" : "character",
             rev: draft.rev,
             status: draft.status,
             editable: draft.editable,
@@ -272,6 +292,12 @@ export async function handleStudio(
     const rev = submission?.rev ?? edit!.rev;
     if (rev !== (previous?.rev ?? 0) || (previous && !previous.editable)) return stale();
     const input = edit?.data ?? previous?.data;
+    // 예전 웹뷰는 새 설정을 보내지 않는다. 기존 유형과 설정을 유지하고 호감도는 enabled로만 끈다.
+    if (previous && edit && input) {
+      if ((input.game && !previous.data.game) || (input.affinity && previous.data.game)) return invalid();
+      if (previous.data.game) input.game ??= previous.data.game;
+      if (previous.data.affinity) input.affinity ??= previous.data.affinity;
+    }
     if (!input || !safe(input)) return response(422, "unsafe_input");
     const choices = await catalog(tx);
     if (
@@ -291,9 +317,13 @@ export async function handleStudio(
         ? "/seed/mobile-trial.svg"
         : null;
     if ((input.coverId || submission) && !cover) return invalid();
+    const base = emptyDraft();
     const draft = checkDraft(
       {
-        ...emptyDraft(),
+        ...base,
+        chatSettings: input.affinity
+          ? patchAffinity(base.chatSettings, input.affinity)
+          : { ...base.chatSettings, game: input.game },
         name: input.name,
         description: input.description,
         systemPrompt: input.systemPrompt,
@@ -312,6 +342,7 @@ export async function handleStudio(
       name: draft.data.name,
       description: draft.data.description,
       systemPrompt: draft.data.systemPrompt,
+      systemTemplate: draft.data.systemTemplate,
       images: storedImages(draft.data.images),
       scenarios: storedScenarios(draft.data.scenarios, draft.data.details),
       categoryId: input.categoryId,
@@ -353,6 +384,8 @@ export async function handleStudio(
         now,
       );
     const next = rev + 1;
+    // 공개 범위 선택은 앱 초안에만 기억한다. 실제 공개 범위는 검토 요청에서 명시한 값만 사용한다.
+    const selectedVisibility = submission?.visibility ?? edit?.visibility ?? visibility.safeParse(previous?.visibility).data;
     const [current] = await tx.select({ source: sourceRevision }).from(characters).where(eq(characters.id, id));
     await tx.insert(characterDrafts).values({
       userId,
@@ -360,7 +393,7 @@ export async function handleStudio(
       name: values.name,
       data: {
         ...draft.data,
-        _mobile: { data: input, rev: next, versionAt: now.toISOString(), source: current.source },
+        _mobile: { data: input, rev: next, versionAt: now.toISOString(), source: current.source, visibility: selectedVisibility },
       },
     });
     if (submission) {

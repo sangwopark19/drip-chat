@@ -30,6 +30,7 @@ type Field = keyof typeof fields;
 type Scene = Pick<DraftScenario, "title" | "situation" | "firstMessage" | "playGuide" | "replySuggestions" | "date" | "location">;
 type Source = Partial<Record<Field, string>> & {
   format: string;
+  markedAdult?: boolean;
   tags?: string[];
   books?: unknown[];
   scenes?: unknown[];
@@ -206,7 +207,8 @@ function readJson(json: unknown): Source {
       source.warnings.push("로어북은 켜진 항목에서 제목과 키워드, 본문만 읽었어요. 발동 조건은 다시 확인해 주세요.");
     }
   }
-  if (data.isAdult === true) source.warnings.push("성인 작품이에요. 등록 전에 이용 대상을 꼭 확인해 주세요.");
+  source.markedAdult = [data, root].some(record => record.isAdult === true || record.nsfw === true || record.isNsfw === true);
+  if (source.markedAdult) source.warnings.push("성인 작품이에요. 등록 전에 이용 대상을 꼭 확인해 주세요.");
   if (source.description && (data.introFormat === "html" || data.introFormat === "markdown")) {
     source.warnings.push("작품 소개는 서식과 이미지를 뺀 표시용 글만 가져와요.");
     if (source.description.length <= introLimit(data.introFormat)) {
@@ -414,7 +416,7 @@ export function reviewTransfer(raw: string, draft: CharacterDraft, fixNames = fa
   if (rows.filter(row => row.key === "scene" && !row.error).length > slots) {
     source.warnings.push(`시작 장면은 기존 장면과 합쳐 ${SCENARIOS_MAX}개까지예요. 옮길 장면을 ${slots}개까지 골라 주세요.`);
   }
-  return { format: source.format, warnings: source.warnings, rows, slots, recommendation: recommendTransfer(rows.filter(r => !r.error)) };
+  return { format: source.format, markedAdult: source.markedAdult, warnings: source.warnings, rows, slots, recommendation: recommendTransfer(rows.filter(r => !r.error)) };
 }
 
 /** 선택한 텍스트만 적용한다. ID는 이 시점에 새로 만들고, 결과는 실제 저장 경로와 같은 규칙으로 검사한다. */

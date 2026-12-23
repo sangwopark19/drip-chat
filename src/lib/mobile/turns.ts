@@ -25,6 +25,8 @@ import { settleReplyCharge } from "@/lib/chat/reply-charge";
 import { projectedText } from "@/lib/access/rooms";
 import { fillPlaceholders } from "@/lib/chat-format";
 import { gamePrompt } from "@/lib/game";
+import { statusWindowTag, type StatusWindowValues } from "@/lib/status-window";
+import { statusWindowReserveTokens, usageWithoutStatusWindow } from "@/lib/ai/status-window-budget";
 import { CONTINUE_STORY_TURN } from "@/lib/chat/memory-text";
 import { refreshMemoryBook } from "@/lib/chat/memory";
 import { aiPolicy, liveConsent } from "./ai-policy";
@@ -40,6 +42,7 @@ import { mobileGate } from "./auth/consent";
 import { lockFamily, type Principal } from "./auth/session";
 import { reserveCall, settleCall } from "./budget";
 import { classify, checkedText } from "./safety";
+import { appendMobileStatus, mobileStatusConfig, mobileStatusRule, splitMobileStatus } from "./status-window";
 
 export class TurnError extends Error {
   constructor(
@@ -51,6 +54,7 @@ export class TurnError extends Error {
 }
 type Prompt = {
   work?: string;
+  status?: { rule: string; current: string; reserve: number };
   persona?: string;
   text: string;
   name: string;
@@ -62,11 +66,17 @@ export interface LocalProvider {
   check: (raw: string) => Promise<boolean>;
 }
 export const mockProvider: LocalProvider = {
-  async *generate({ memory }) {
+  async *generate({ memory, status }) {
     await new Promise((resolve) => setTimeout(resolve, 600));
     yield memory ? "응, 기억해. " : "반가워. ";
     await new Promise((resolve) => setTimeout(resolve, 850));
     yield memory || "오늘은 어떤 이야기를 해 볼까?";
+    if (status) {
+      // 개발용 모의 모델에서도 웹과 같은 경험치 증가와 간편 호감도 반영을 확인한다.
+      yield "\n" + status.current
+        .replace(/경험치="(\d+)"/, (_, value) => `경험치="${Number(value) + 25}"`)
+        .replace(/호감도="(\d+)"/, (_, value) => `호감도="${Math.min(100, Number(value) + 1)}"`);
+    }
   },
   async check() {
     return false;
@@ -175,7 +185,7 @@ export async function startTurn(
     const [head] = await tx.select().from(consentHeads).where(consent(userId));
     if (classify(instruction) === "deny") throw new TurnError(422, "unsafe_input");
     await tx.select({ id: chatRooms.id }).from(chatRooms).where(eq(chatRooms.id, roomId)).for("update");
-    const room = await readRoom(tx, userId, roomId);
+    const room = await readRoom(tx, userId, roomId, undefined, input.kind === "regenerate" ? input.target : undefined);
     if (!room) throw new TurnError(404, "unavailable");
     if (room.seq !== input.contextRev) throw new TurnError(409, "stale");
     if (!(await rateLimit("chat:" + userId, 20, 60, 1, tx))) throw new TurnError(429, "rate_limited");
@@ -272,13 +282,15 @@ export async function startTurn(
       if (!approved) throw Error("restricted");
       const { name, systemPrompt, description, world, scenarios } = approved.source;
       const game = approved.source.chatSettings?.game;
+      const status = room.statusWindow;
+      const config = status && mobileStatusConfig(approved.source.chatSettings);
+      const fill = (text: string) => fillPlaceholders(text, { char: name, user: persona.name });
       const scene = scenarios.find((s) => s.id === approved.key);
       if (policy && !scene) throw Error("restricted");
       const work = JSON.stringify({
         name,
         systemPrompt,
-        // 승인 시점의 설정만 사용한다. 네이티브 답변은 평문이므로 웹 전용 상태창 태그를 지시하지 않는다.
-        ...(game && { game: gamePrompt(game, text => fillPlaceholders(text, { char: name, user: persona.name }), false) }),
+        ...(game && { game: gamePrompt(game, fill, !!config) }),
         description,
         world: world?.prompt,
         scene: scene && {
@@ -290,6 +302,11 @@ export async function startTurn(
       });
       const prompt = {
         work,
+        ...(config && status && { status: {
+          rule: mobileStatusRule(config, fill),
+          current: statusWindowTag(status.display, status.values),
+          reserve: statusWindowReserveTokens(model.id, config),
+        } }),
         persona: persona.description,
         name: persona.name,
         memory: room.memory,
@@ -309,8 +326,10 @@ export async function startTurn(
         await db.transaction(stillAllowed);
       }
       if (!live) await allow("chat");
+      const stream = provider.generate(prompt);
+      let changes: StatusWindowValues | undefined;
       const output = await checkedText(
-        provider.generate(prompt),
+        config && status ? splitMobileStatus(stream, status.display, values => { changes = values; }) : stream,
         async (raw) => {
           if (live)
             return provider.check(
@@ -347,6 +366,8 @@ export async function startTurn(
       const stopped = output.stopped || !!generation?.stopRequested;
       const text = stopped ? (generation?.text ?? "") : output.text;
       if (!text.trim()) throw Error("empty");
+      // 진행 중인 답변과 정산은 평문만 사용한다. 중단·잘림은 일부 거래나 보상을 저장하지 않는다.
+      const content = stopped || live?.stats.truncated ? text : appendMobileStatus(text, status, changes);
       const result = await finishGeneration(
         charge,
         { status: stopped ? "stopped" : "done", text },
@@ -362,7 +383,7 @@ export async function startTurn(
             text,
             prepaid,
             truncated: !stopped && !!live?.stats.truncated,
-            usage: stopped ? undefined : live?.stats.usage,
+            usage: stopped ? undefined : usageWithoutStatusWindow(live?.stats.usage, content, model.id, config),
             label: "대화",
           });
           const at = Date.now();
@@ -380,8 +401,8 @@ export async function startTurn(
             await tx
               .update(messages)
               .set({
-                content: text,
-                variants: [...variants, text],
+                content,
+                variants: [...variants, content],
                 modelId: model.id,
                 cost: prior.cost + reply.cost,
                 paidCost: prior.paidCost + reply.paid,
@@ -397,15 +418,15 @@ export async function startTurn(
               roomId,
               role: "assistant",
               readerSubmit: input.kind === "submit" && !stopped && !reply.receipt.refunded,
-              content: text,
-              variants: [text],
+              content,
+              variants: [content],
               cost: reply.cost,
               paidCost: reply.paid,
               modelId: model.id,
               createdAt: new Date(at + 1),
             });
           }
-          if (!(await approveMessage(tx, roomId, messageId, text))) throw Error("policy");
+          if (!(await approveMessage(tx, roomId, messageId, content))) throw Error("policy");
           await tx
             .update(chatRooms)
             .set({

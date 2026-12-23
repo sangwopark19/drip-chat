@@ -45,6 +45,7 @@ import { AssetTab, dismissAssetUndo } from "./asset-tab";
 import { PlaceholderNotice } from "./placeholder-notice";
 import { CastTab } from "./cast-tab";
 import { ConfirmDialog } from "./confirm-dialog";
+import { EditorMode } from "./editor-mode";
 import { CreationGuide } from "./creation-guide";
 import type { GuideStep } from "./creation-steps";
 import { CREATION_LABELS, simpleSection } from "@/lib/creation";
@@ -775,18 +776,8 @@ export function CharacterEditor({
         <div className="mx-auto flex min-h-[calc(100dvh-var(--header-height)-3.5rem)] w-full max-w-2xl min-w-0 flex-col lg:min-h-[calc(100dvh-var(--header-height)-4rem)] lg:max-w-none">
           <div className="sticky top-[calc(var(--header-height)+3.5rem)] z-20 border-b border-border/60 bg-background/95 backdrop-blur-md lg:top-[calc(var(--header-height)+4rem)]">
             <div className="flex items-center justify-between gap-3 px-4 pt-2 lg:px-0 lg:pt-4">
-              <div role="group" aria-label="편집 모드" className="grid flex-1 grid-cols-2 rounded-xl border border-border bg-card p-0.5 sm:max-w-xs">
-                {(["simple", "advanced"] as const).map(mode => (
-                  <button key={mode} type="button" aria-pressed={(mode === "simple") === simple}
-                    className="min-h-9 rounded-[0.6rem] px-2 text-sm font-semibold text-muted-foreground hover:text-primary focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-                    onClick={() => {
-                      if (simple === (mode === "simple")) return;
-                      changeTab(tab === "other" ? "other" : mode === "advanced" && isGame ? "details" : "profile", mode);
-                    }}>
-                    {mode === "simple" ? "간편 모드" : "상세 모드"}
-                  </button>
-                ))}
-              </div>
+              <EditorMode simple={simple} onChange={mode =>
+                changeTab(tab === "other" ? "other" : mode === "advanced" && isGame ? "details" : "profile", mode)} />
               <CreationGuide kind={isGame ? "game" : "character"} form={form} onStep={setTour} />
             </div>
             <div className="px-4 pt-1.5 lg:hidden">{previewButtons(true)}</div>
