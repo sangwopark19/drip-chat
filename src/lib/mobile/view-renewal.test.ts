@@ -145,58 +145,80 @@ test("잠금·문서 종료 뒤에는 이미 요청한 응답과 대기 중인 �
   }
 });
 
-test("전송 후 승인된 중간 답변을 입력란 앞에 표시하고 실패 시 비운다", async () => {
+test("웹뷰 전송은 공통 화면에 승인된 중간 답변과 상태창만 넣고 실패·잠금 시 비운다", async () => {
   const handlers = new Map<string, EventHandler>();
   const listen = (name: string, fn: EventHandler) => handlers.set(name, fn);
-  const window = { top: {} as unknown, addEventListener: listen, ReactNativeWebView: { postMessage() {} } };
-  window.top = window;
-  class Element {
-    children: Element[] = [];
-    textContent = "";
-    value = "";
-    hidden = false;
-    onsubmit?: (event: { preventDefault(): void }) => Promise<void>;
-    constructor(readonly tag: string) {}
-    append(...nodes: Element[]) { this.children.push(...nodes); }
-    replaceChildren(...nodes: Element[]) { this.children = nodes; }
-    setAttribute() {}
-    before() {}
-  }
-  const root = new Element("main");
+  type Actions = { submit: (text: string) => Promise<boolean>; stop: () => Promise<boolean>; media: (id: string) => void };
+  type Rendered = { pending: string; data: { statusWindow: { values: { gameLevel: string } } } };
+  let actions!: Actions;
+  let rendered!: Rendered;
   let generation: string | undefined, clear = false, poll: (() => void) | undefined;
+  let retired = false, stops = 0, sent = 0, mediaId: string | undefined;
+  const window = {
+    top: {} as unknown,
+    addEventListener: listen,
+    ReactNativeWebView: { postMessage() {} },
+    areunRoom: {
+      mount(_host: unknown, callbacks: Actions) {
+        actions = callbacks;
+        return {
+          render(state: Rendered) { rendered = state; },
+          position() { return undefined; },
+          unmount() { retired = true; },
+        };
+      },
+    },
+    openMedia(_dialog: unknown, _api: RenderApi, _room: string, message: { id: string }) { mediaId = message.id; },
+  };
+  window.top = window;
+  const element = () => ({ setAttribute() {}, replaceChildren() {}, append() {}, showModal() {} });
+  const root = element();
   const document = {
     querySelector: () => root, querySelectorAll: () => [], getElementById: () => ({}),
-    addEventListener: listen, createElement: (name: string) => new Element(name),
+    addEventListener: listen, createElement: element,
     documentElement: { scrollHeight: 100 }, body: { scrollHeight: 100 },
   };
   runInNewContext(script, {
     window, document, crypto, AbortController, addEventListener: listen, innerHeight: 600, scrollY: 0, scrollTo() {},
-    setInterval() {}, setTimeout(fn: () => void, ms: number) { if (ms === 500) poll = fn; }, clearTimeout() {},
+    setInterval() {}, clearInterval() {}, setTimeout(fn: () => void, ms: number) { if (ms === 500) poll = fn; }, clearTimeout() {},
     async fetch(path: string, options: { body: string }) {
-      if (path.endsWith("/turns")) generation = JSON.parse(options.body).generationId;
+      if (path.endsWith("/turns")) {
+        sent++;
+        generation = JSON.parse(options.body).generationId;
+      }
+      if (path.endsWith("/stop")) stops++;
       const data = path.endsWith("/redeem")
         ? { screen: "room", params: { roomId: "room" }, csrf: "test", epoch: 7, expiresAt: new Date(Date.now() + 600000).toISOString() }
         : path.includes("/turns/")
           ? { text: "검사한 문장", status: clear ? "failed" : "streaming", clear }
-          : { base: 60, title: "일반 작품", messages: [], seq: 1, activeGeneration: generation };
+          : { base: 60, title: "일반 작품", messages: [{ id: "m", role: "assistant", text: "안녕하세요" }],
+              seq: 1, activeGeneration: generation, statusWindow: { values: { gameLevel: "2" } } };
       return { ok: true, json: async () => ({ v: 1, data }) };
     },
   });
   for (const type of ["HELLO", "INIT"]) await handlers.get("message")!({
     data: JSON.stringify({ type, nonce: "random-session-nonce", epoch: 1, sessionEpoch: 7, guest: false, ticket: "test" }),
   });
-  const form = root.children.at(-1)!;
-  const pending = root.children.at(-2)!;
-  assert.equal(form.tag, "form");
-  assert.equal(pending.tag, "p");
-  assert.equal(pending.hidden, true);
-  form.children[0].value = "안녕";
-  await form.onsubmit!({ preventDefault() {} });
-  assert.equal(pending.hidden, false);
-  assert.equal(pending.textContent, "검사한 문장");
+  assert.equal(rendered.pending, "");
+  assert.equal(rendered.data.statusWindow.values.gameLevel, "2");
+  actions.media("m");
+  assert.equal(mediaId, "m");
+  await actions.stop();
+  assert.equal(stops, 0);
+  assert.equal(await actions.submit("가".repeat(2001)), false);
+  assert.equal(await actions.submit("안녕"), true);
+  assert.equal(rendered.pending, "검사한 문장");
+  assert.equal(await actions.submit("중복 전송"), false);
+  assert.equal(sent, 1);
+  assert.equal(stops, 0);
   clear = true;
   poll!();
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(pending.textContent, "");
-  assert.equal(pending.hidden, true);
+  assert.equal(rendered.pending, "");
+  await actions.stop();
+  assert.equal(stops, 1);
+  handlers.get("pagehide")!({ data: "" });
+  assert.equal(retired, true);
+  assert.equal(await actions.submit("퇴장 뒤 전송"), false);
+  assert.equal(sent, 1);
 });

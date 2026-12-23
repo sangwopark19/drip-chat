@@ -1,6 +1,10 @@
 import type { CharacterChatSettings, StatusWindowConfig } from "@/db/schema";
 import type { GameConfig } from "@/lib/validation/game";
 
+/** 웹과 앱에서 이번 사용자 입력 뒤에 붙이는 동일한 판정 기준. */
+export const GAME_RESULT_RULE = "직전 상태에서 이번 판정만 반영한다. 구매는 가격 차감과 수량 증가를 동시에, 사용은 수량 감소와 효과를 동시에 반영한다. 퀘스트 조건을 달성했다면 같은 턴에 완료 1과 최초 보상을 함께 반영한다. 수치와 본문이 일치해야 한다. 모든 값은 단위 없는 정수다" +
+  " 이전 대화에서 이미 끝난 거래와 효과는 다시 적용하지 않는다. 보유한 아이템 사용은 구매가 아니다. 이번 행동과 무관한 수치는 직전 값을 유지한다.";
+
 export const GAME_LIMITS = {
   goal: 200,
   rules: 1000,

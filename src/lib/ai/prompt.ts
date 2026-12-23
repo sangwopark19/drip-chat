@@ -17,7 +17,7 @@ import {
 import { templateInstruction, type CommandTemplate } from "@/lib/command-template";
 import { commandLayout, FORMAT_INSTRUCTION, type ReplyFormat } from "@/lib/reply-layout";
 import { withJosa } from "@/lib/josa";
-import { gamePrompt } from "@/lib/game";
+import { GAME_RESULT_RULE, gamePrompt } from "@/lib/game";
 import { normalizedGameHistory, statusWindowReminder, statusWindowRule, withoutStatusWindow, type StatusWindowConfig } from "@/lib/status-window";
 import { DEFAULT_SYSTEM_TEMPLATE, isCustomTemplate, isSystemTemplate, templateShowsImages, type SystemTemplate } from "@/lib/system-template";
 import { worldSection, type PromptWorld } from "@/lib/worlds/prompt";
@@ -604,7 +604,7 @@ export function withFormatReminder(
         ? "짧은 한 장면 안에서 상대의 반응과 그 이유를 간결히 보여 주고 다음 전개로 넘어가지 않는다"
         : "",
     game && !documentFormat
-      ? "직전 상태에서 이번 판정만 반영한다. 구매는 가격 차감과 수량 증가를 동시에, 사용은 수량 감소와 효과를 동시에 반영한다. 퀘스트 조건을 달성했다면 같은 턴에 완료 1과 최초 보상을 함께 반영한다. 수치와 본문이 일치해야 한다. 모든 값은 단위 없는 정수다"
+      ? GAME_RESULT_RULE
       : "",
     statusWindowReminder(options.statusWindow),
   ].filter(Boolean);

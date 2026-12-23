@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ChevronRight, Crown, X } from "lucide-react";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { VisibilityField, CategoryField, ModelField, VISIBILITY_OPTIONS } from "./registration-fields";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { CHARACTER_TAGS_MAX, POINT_NAME, STAR_NAME } from "@/lib/config";
@@ -10,7 +10,7 @@ import { pairingBadges, pairingFromTaxonomy, PAIRING_OPTIONS, tagsForPairing } f
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { rofanTags, type CharacterDraft } from "@/lib/validation/character";
+import { rofanTags } from "@/lib/validation/character";
 import { CommandsCard } from "./commands-card";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ExclusiveNoticeDialog, ExclusiveReleaseDialog } from "./exclusive-dialogs";
@@ -27,12 +27,6 @@ import { hasProblem, type EditorCategory, type EditorModel, type EditorReview, t
 
 /** 저장된 드립 온리 정보 (해제 가능일). 설정한 적이 없으면 null */
 export type ExclusiveInfo = { since: string; unlockAt: string; locked: boolean } | null;
-
-const VISIBILITY_OPTIONS: { value: Exclude<CharacterDraft["visibility"], "">; label: string }[] = [
-  { value: "public", label: "공개" },
-  { value: "private", label: "비공개" },
-  { value: "link", label: "링크 공개" },
-];
 
 const ADULT_TOOLTIP = `- 성인 작품의 본문과 대화는 성인 인증을 마치고 성인작 보기를 켠 이용자만 이용할 수 있어요. 전체 이용가로 심사한 표지·제목·소개는 웹 홈과 상세에 공개될 수 있어요.
 - 운영진의 판단에 따라 악용될 소지가 있는 민감 캐릭터는 별도 통보 없이 삭제될 수 있습니다.
@@ -164,20 +158,7 @@ export function OtherTab({
         )}
       </Field>
 
-      <Field label="작품 공개 여부" required>
-        <div id="character-visibility" className="grid grid-cols-3 gap-2" role="group" aria-label="작품 공개 여부">
-          {VISIBILITY_OPTIONS.map((o) => (
-            <OptionButton
-              key={o.value}
-              selected={draft.visibility === o.value}
-              invalid={visibilityInvalid}
-              onClick={() => update({ visibility: o.value })}
-            >
-              {o.label}
-            </OptionButton>
-          ))}
-        </div>
-      </Field>
+      <VisibilityField draft={draft} update={update} invalid={visibilityInvalid} />
 
       {/* 사이트가 성인 콘텐츠를 숨기는 중에는 성인 캐릭터를 새로 지정할 수 없어 이용 대상 설정을 숨긴다(이미 성인인 캐릭터는 그대로 보여 준다). */}
       {(viewer.adultOpen || isAdult) && (
@@ -213,24 +194,7 @@ export function OtherTab({
         </Field>
       )}
 
-      <Field label="카테고리" htmlFor="character-category" required description="캐릭터와 잘 어울리는 카테고리를 선택해 주세요">
-        <Select value={draft.categoryId ?? ""} onValueChange={chooseCategory}>
-          <SelectTrigger
-            id="character-category"
-            aria-invalid={categoryInvalid || undefined}
-            className="w-full data-[size=default]:h-10"
-          >
-            <SelectValue placeholder="카테고리를 선택해 주세요" />
-          </SelectTrigger>
-          <SelectContent position="popper">
-            {categories.map((c) => (
-              <SelectItem key={c.id} value={c.id}>
-                {c.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
+      <CategoryField draft={draft} invalid={categoryInvalid} categories={categories} choose={chooseCategory} />
 
       <Field label="관계 장르" description="선택하면 아래 BL·HL·GL 태그만 바뀌어요. 관계를 정하지 않은 작품은 미지정으로 두세요.">
         <div role="group" aria-label="관계 장르" className="flex flex-wrap gap-2">
@@ -307,26 +271,10 @@ export function OtherTab({
         <Separator />
       </div>
 
-      <Field label="권장 모델" htmlFor="character-model" required description="독자가 이 작품을 처음 시작할 때 권하는 모델이에요.">
-        <Select value={draft.recommendedModel ?? ""} onValueChange={(v) => update({ recommendedModel: v || null })}>
-          <SelectTrigger
-            id="character-model"
-            aria-invalid={modelInvalid || undefined}
-            className="w-full data-[size=default]:h-10"
-          >
-            <SelectValue placeholder="권장 모델을 선택해주세요" />
-          </SelectTrigger>
-          <SelectContent position="popper">
-            {models.map((m) => (
-              <SelectItem key={m.id} value={m.id}>
-                {m.name}
-                {m.id === defaultModel?.id ? " (기본)" : ""}
-                <span className="text-xs text-muted-foreground">{m.cost > 0 ? `${m.cost}${POINT_NAME}` : "무료"}</span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </Field>
+      <ModelField draft={draft} update={update} invalid={modelInvalid} models={models} extra={m => <>
+        {m.id === defaultModel?.id ? " (기본)" : ""}
+        <span className="text-xs text-muted-foreground">{m.cost > 0 ? `${m.cost}${POINT_NAME}` : "무료"}</span>
+      </>} />
 
       {!simple && <>
         <OutputConfig

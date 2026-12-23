@@ -13,12 +13,13 @@ export function proxy(request: NextRequest) {
   const get = request.method === "GET";
   if (prod && get && !request.nextUrl.search &&
       ["/.well-known/assetlinks.json", "/.well-known/apple-app-site-association"].includes(path)) return NextResponse.next();
+  const appIcon = get && path === "/icons/app-192.png" && !request.nextUrl.search;
   if (process.env.MOBILE_PRELAUNCH_CONFIG) {
     if (!prod || process.env.MOBILE_CONFIG || request.nextUrl.search) return reject();
     // 공개 전 결제 알림은 서명과 시험 영역을 다시 확인하는 두 처리기만 허용한다.
     if (request.method === "POST" && ["/api/store/apple/v2", "/api/store/play/rtdn"].includes(path))
       return NextResponse.next();
-    if (!path.startsWith("/api/mobile/v1/") && !(get && path.startsWith("/m/"))) return reject();
+    if (!appIcon && !path.startsWith("/api/mobile/v1/") && !(get && path.startsWith("/m/"))) return reject();
   } else if (!process.env.MOBILE_CONFIG || (local && process.env.NODE_ENV === "production")) return reject();
   if (prod && get && /^\/api\/mobile\/browser\/(callback\/(google|kakao)|nice\/[\w-]+)$/.test(path))
     return NextResponse.next();
@@ -27,7 +28,7 @@ export function proxy(request: NextRequest) {
       ["/api/store/apple/v2", "/api/store/play/rtdn", "/api/mobile/browser/callback/apple"].includes(path)) return NextResponse.next();
   if (prod && get && (/^\/api\/mobile\/browser\/start\/[\w-]+$/.test(path) || path === "/return")) return NextResponse.next();
   if (prod && ["/api/mobile/v1/auth/simulate", "/api/mobile/v1/purchases/mock"].includes(path)) return reject();
-  if (path.startsWith("/api/mobile/v1/") || (get && /^\/m\/(bootstrap|(view|studio|media|community)\.js)$/.test(path)))
+  if (appIcon || path.startsWith("/api/mobile/v1/") || (get && /^\/m\/(bootstrap|shared\.(?:js|css)|(view|studio|media|community)\.js)$/.test(path)))
     return NextResponse.next();
   return reject();
 }
