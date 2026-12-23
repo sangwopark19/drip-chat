@@ -37,6 +37,17 @@
 - 운영 장면·음성은 첫 요청으로 가격을 받고 같은 버튼을 다시 눌러 확정한다. 메시지 판과 동의 회차, 가격을 대조한 뒤 기존 묶음에서 차감하고 장면 일일 한도와 클럽 무료분, 음성 예약을 함께 관리한다. 추천 답변은 추가 차감하지 않는다. 생성·검사·결과 저장에 실패하면 예약을 한 번만 회수한다. `recoverMobileMedia`는 210초가 지난 미완료 건을 최대 100건씩 처리한다. 미디어와 표지는 공개 저장소에 올리지 않고 RLS 표에 암호화한다.
 - 미디어 키는 서버 비밀 변수 `MOBILE_MEDIA_KEYS`에 `active`와 `keys`로 구성한 JSON을 넣는다. `active`는 현재 키 이름이고 `keys`는 키 이름별 독립적인 무작위 32바이트의 64자리 16진수다. 새 키를 먼저 추가한 뒤 쓰기 키만 바꾼다. 이전 암호문이 남아 있는 동안 기존 키를 삭제하지 않는다.
 
+## 앱의 출석과 무료 답변
+
+웹과 같은 관리자 설정과 기록(`check_ins`, `free_reply_uses`)을 쓴다. 앱과 문서에 보상 숫자를 따로 두지 않는다.
+
+- **출석**: 앱에서 그날 첫 대화를 보내면 차감 전에 출석 보상을 넣는다. 웹에서 이미 출석했으면 다시 주지 않는다.
+- **무료 답변**: 앱 대화는 `MOBILE_AI_POLICY.chat` 모델 하나로 답한다. 무료 답변 모델(`attendanceFreeModel`)이 이와 다르면 대화 입력칸 위에서 이용자가 무료 답변을 직접 고를 때만 그 모델로 답한다. 두 모델이 같으면 고르지 않아도 남은 횟수를 먼저 쓴다.
+- **보이는 조건**: 무료 답변 모델이 `recipients.chat_memory`에 없으면 앱은 그 모델로 대화를 보낼 수 없으므로 무료 답변을 보이지 않는다. 출석 보상과 도장은 그대로 동작한다. 목록에 모델을 더하면 동의 해시가 바뀌어 앱 이용자가 다시 동의해야 한다.
+- **횟수가 없을 때**: 화면은 무료 답변을 고른 요청에 `freeReply: true`를 넣는다. 서버는 쓸 수 있는 횟수가 없으면 저장도 차감도 하지 않고 409 `free_reply_gone`을 준다. 화면은 입력한 글을 남긴 채 차감될 크라운을 알리고, 이용자가 다시 보낼 때만 차감한다.
+- **화면**: `GET /api/mobile/v1/attendance`가 오늘 상태·보상·도장판·다음 보너스·남은 무료 답변을 준다. 대화방(`public/m/view.js`)의 **출석** 버튼과 입력칸 위 안내, 네이티브 **마이**의 도장판 카드가 이 응답을 쓴다. 조회에 실패하면 출석 화면만 숨기고 대화는 계속한다.
+- **이전 앱**: 대화방은 서버가 내려주므로 설치된 앱에도 바로 적용된다. 마이의 도장판 카드는 새 빌드가 필요하다. `freeReply`를 보내지 않는 요청은 지금처럼 앱의 기본 모델 값으로 처리한다. `GET /wallet`의 응답 필드는 이전 앱이 추가 필드를 거부하므로 바꾸지 않는다.
+
 ## 운영 AI 설정과 동의 검토
 
 AI 전송 동의는 앱에서만 받는다. 웹은 회원 대화와 비회원 체험 모두 개인정보처리방침에 공개한 위탁·국외 이전 근거(개인정보 보호법 제28조의8 제1항 제3호)로 처리하므로 `MOBILE_CONFIG`가 켜져도 동의를 묻거나 요청을 막지 않는다(2026-12-22 결정). 운영 설정을 켜기 전에 앱의 수신처·승인 문안·유료 호출 권한과 사용자 안내를 확인한다. 실제 사용 모델 범위와 업체가 확정되지 않아 아래는 검토용 설명이다.
@@ -67,7 +78,7 @@ AI 전송 동의는 앱에서만 받는다. 웹은 회원 대화와 비회원 �
 ## 회귀 검사
 
 ```sh
-pnpm exec tsx --conditions=react-server --test src/lib/access/*.test.ts src/lib/mobile/{flow,safety,live-provider}.test.ts src/lib/storage-cleanup.test.ts src/lib/worlds/review.test.ts src/lib/chat/room-events.test.ts src/lib/chat/generation.test.ts
+pnpm exec tsx --conditions=react-server --test src/lib/access/*.test.ts src/lib/mobile/{flow,attendance,view-renewal,safety,live-provider}.test.ts src/lib/storage-cleanup.test.ts src/lib/worlds/review.test.ts src/lib/chat/room-events.test.ts src/lib/chat/generation.test.ts
 ```
 
 앱 접근 검사는 메모리 PGlite에 저장소 마이그레이션 전체를 적용한다. 실제 기기 전환·OS 화면 가림·한글 입력, 서로 다른 Postgres 연결 사이의 경합과 네트워크가 끊긴 직후의 복구 결과는 이 시험만으로 판단하지 않는다.

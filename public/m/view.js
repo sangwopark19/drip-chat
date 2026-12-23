@@ -31,7 +31,7 @@
     clearTimeout(expiryTimer);
     releaseCalls();
     for (const dialog of document.querySelectorAll("dialog")) dialog.close();
-    root.replaceChildren(button("뒤로", () => post("NAV_BACK")));
+    root.replaceChildren(notice, button("뒤로", () => post("NAV_BACK")));
     notice.textContent = "화면을 다시 열어 주세요.";
   }
   function live() {
@@ -62,6 +62,7 @@
       age_required: "연령대를 먼저 확인해 주세요.",
       preview_changed: "내용이 바뀌었어요. 다시 확인해 주세요.",
       stale: "내용이 바뀌었어요. 다시 열어 주세요.",
+      free_reply_gone: "지금은 무료 답변을 쓸 수 없어요. 다시 확인해 주세요.",
     };
     if (["expired", "expired_ticket", "unavailable", "restricted"].includes(e.message)) {
       retire();
@@ -232,7 +233,15 @@
       form = node("form"),
       input = node("textarea"),
       submit = node("button", "전송"),
-      hint = node("small");
+      hint = node("small"),
+      perk = node("div", null, "perk");
+    // 출석과 무료 답변. 불러오지 못하면 숨기고 기본 답변만 쓴다. choseFree는 이용자가 직접 고른 값이다.
+    let perks = null,
+      choseFree = false,
+      sentFree = false,
+      earned = 0,
+      shown;
+    const count = (value) => value.toLocaleString("ko-KR");
     let data,
       rendered = -1,
       composing = false,
@@ -255,8 +264,68 @@
     input.oncompositionend = () => {
       composing = false;
     };
-    form.append(input, submit);
+    perk.hidden = true;
+    perk.setAttribute("aria-live", "polite");
+    const attend = button("출석", () => window.openAttendance(modal("출석"), perks));
+    attend.hidden = true;
+    // 대화를 아래까지 내린 상태에서도 거절 이유와 새 값이 보이도록 안내를 입력칸 위에 둔다.
+    form.append(notice, perk, input, submit);
     root.replaceChildren(header, hint, log, pending, form);
+    function usesFree() {
+      const free = perks?.free;
+      if (!free || !(data?.base > 0)) return false;
+      return free.own ? free.ready && free.left > 0 : choseFree;
+    }
+    function showPerks() {
+      const free = data?.base > 0 ? perks?.free : null;
+      const offer = free && (choseFree || (free.ready && free.left > 0));
+      const state = JSON.stringify([perks, choseFree, data?.base, earned]);
+      // 값이 그대로면 누르는 중인 버튼을 바꾸지 않는다.
+      if (shown === state) return;
+      shown = state;
+      attend.hidden = !perks || (perks.state === "off" && !perks.stamps);
+      const rows = [];
+      if (earned) rows.push(node("small", "오늘 출석했어요. 보상 " + count(earned) + "크라운을 받았어요.", "earned"));
+      if (perks?.state === "ready")
+        rows.push(node("small", "오늘 첫 대화를 보내면 출석 보상 " + count(perks.reward) + "크라운을 먼저 드려요."));
+      if (offer && free.own) rows.push(node("small", free.name + " 무료 답변 · 오늘 " + free.left + "회 남음"));
+      else if (free?.own && perks.state === "done")
+        rows.push(node("small", "오늘 무료 답변을 모두 썼어요. 이제 답변 1회에 " + count(data.base) + "크라운이에요."));
+      else if (offer) {
+        const group = node("div");
+        group.setAttribute("role", "group");
+        group.setAttribute("aria-label", "답변 고르기");
+        for (const [value, label] of [
+          [false, "기본 · " + count(data.base) + "크라운"],
+          [true, free.name + " 무료 · " + free.left + "회 남음"],
+        ]) {
+          const option = button(label, () => {
+            choseFree = value;
+            showPerks();
+            describe();
+          });
+          option.setAttribute("aria-pressed", String(choseFree === value));
+          group.append(option);
+        }
+        rows.push(group);
+      }
+      perk.replaceChildren(...rows);
+      perk.hidden = !rows.length;
+    }
+    async function loadPerks() {
+      perks = await api("/attendance").catch(() => null);
+      if (!perks?.free) choseFree = false;
+      if (active) showPerks();
+    }
+    function describe() {
+      hint.textContent = data.activeGeneration
+        ? "AI가 답변을 쓰고 있어요."
+        : data.base === null
+          ? "지금은 기존 대화만 읽을 수 있어요."
+          : usesFree()
+            ? "AI 대화 · " + perks.free.name + " 무료 답변"
+            : "AI 대화 · 한 번에 " + data.base + "크라운";
+    }
     async function position(foreground = true) {
       if (!data || !active) return;
       if (writing) {
@@ -296,6 +365,7 @@
             post("NAV_BACK");
           }),
           node("strong", data.title),
+          attend,
           button("설정", () => {
             const d = modal("대화 설정");
             d.append(node("p", data.memory || "저장된 기억이 없어요."));
@@ -356,7 +426,7 @@
                   if (data.activeGeneration || sending || data.base === null) return;
                   const confirm = modal(label);
                   confirm.append(
-                    node("p", "AI 답변에 " + data.base + "크라운을 사용해요."),
+                    node("p", usesFree() ? perks.free.name + " 무료 답변 1회를 사용해요." : "AI 답변에 " + data.base + "크라운을 사용해요."),
                     button("취소", () => confirm.close()),
                     button(
                       label,
@@ -381,7 +451,8 @@
         void position().catch(problem);
       }
       submit.textContent = data.activeGeneration ? "중단" : "전송";
-      hint.textContent = data.activeGeneration ? "AI가 답변을 쓰고 있어요." : data.base === null ? "지금은 기존 대화만 읽을 수 있어요." : "AI 대화 · 한 번에 " + data.base + "크라운";
+      describe();
+      showPerks();
       if (next.activeGeneration && next.activeGeneration === lastTurn) {
         const partial = await api(path + "/turns/" + lastTurn);
         if (!active || version !== revision) return;
@@ -397,10 +468,16 @@
       }
       if (lastTurn && !next.activeGeneration) {
         const status = await api(path + "/turns/" + lastTurn);
-        if (status.receipt) hint.textContent = "이번 답변 " + status.receipt.net + "크라운 사용 · AI 대화";
+        if (status.receipt?.free)
+          hint.textContent = (status.receipt.free === "returned" ? "답변이 짧게 끊겨 무료 횟수를 돌려드렸어요" : "무료 답변으로 받았어요") + " · AI 대화";
+        else if (status.receipt) hint.textContent = "이번 답변 " + status.receipt.net + "크라운 사용 · AI 대화";
         else if (status.status === "failed")
-          notice.textContent = status.refunded ? "답변을 제공하지 못해 크라운을 돌려드렸어요." : "답변을 제공하지 못했어요.";
+          notice.textContent = status.refunded
+            ? "답변을 제공하지 못해 크라운을 돌려드렸어요."
+            : "답변을 제공하지 못했어요." + (sentFree ? " 무료 횟수는 돌려드렸어요." : "");
         lastTurn = null;
+        // 실패하거나 짧게 끊겨 돌아온 횟수까지 다시 센다.
+        void loadPerks();
       }
       if (version === revision) timeout = setTimeout(() => reload().catch(problem), data.activeGeneration ? 500 : 8000);
     }
@@ -414,6 +491,8 @@
       input.readOnly = true;
       submit.disabled = true;
       notice.textContent = "";
+      earned = 0;
+      const before = perks?.state;
       try {
         if (data.activeGeneration)
           await api(path + "/turns/" + data.activeGeneration + "/stop", { generationId: data.activeGeneration });
@@ -421,8 +500,10 @@
           const key = commandKey(),
             generationId = "g-" + uuid();
           const message = kind === "submit" ? { id: uuid(), text: input.value } : undefined;
+          const freeReply = usesFree() || undefined;
+          sentFree = !!freeReply;
           try {
-            await api(path + "/turns", { generationId, kind, target, contextRev: data.seq, message }, "POST", key);
+            await api(path + "/turns", { generationId, kind, target, contextRev: data.seq, message, freeReply }, "POST", key);
           } catch (e) {
             if (["age_required", "consent_required"].includes(e.message)) {
               post("LOGIN");
@@ -433,11 +514,24 @@
           }
           lastTurn = generationId;
           if (kind === "submit") input.value = "";
+          await loadPerks();
         }
         await reload();
       } catch (e) {
-        problem(e);
+        const gone = e.message === "free_reply_gone" && data.base > 0;
+        if (gone) choseFree = false;
+        else problem(e);
+        await loadPerks();
+        // 무료로 알고 보냈지만 횟수가 없으면 보내지 않은 채 새 값을 알리고, 이용자가 다시 보낼 때만 차감한다.
+        if (gone) {
+          describe();
+          notice.textContent =
+            (perks?.free?.left === 0 ? "오늘 무료 답변을 모두 썼어요." : "지금은 무료 답변을 쓸 수 없어요.") +
+            " 지금 다시 보내면 답변 1회에 " + count(data.base) + "크라운이 차감돼요.";
+        }
       } finally {
+        if (before === "ready" && perks?.state === "done") earned = perks.reward;
+        if (active) showPerks();
         sending = false;
         input.readOnly = false;
         submit.disabled = false;
@@ -473,6 +567,7 @@
       if (active) void position(!document.hidden).catch(problem);
     }, 15000);
     await reload();
+    void loadPerks();
   }
   async function receive(event) {
     if (!live() || window !== window.top || typeof event.data !== "string" || event.data.length > 8192) return;

@@ -85,6 +85,11 @@ export async function attendedDays(userId: string, from: string, to: string) {
 
 export async function getCheckinStatus(userId: string) {
   await connection();
+  return checkinStatus(userId);
+}
+
+/** 오늘의 출석 현황. 앱 API(lib/mobile/attendance.ts)도 같은 값을 쓴다 */
+export async function checkinStatus(userId: string) {
   const today = kstDay();
   const rules = await attendanceRules(today);
   const [{ checkedToday, streak, days }, plus, [todayRow], stamped, [me]] = await Promise.all([
@@ -119,6 +124,8 @@ export async function getCheckinStatus(userId: string) {
     stamps: rules.stamps ? { filled: checkedToday ? todayStamp : todayStamp - 1, bonuses } : null,
     /** 그날 첫 대화를 출석으로 인정한다 */
     byChat: rules.byChat && canAttend,
+    /** 출석할 수 있는 계정이다 (메일을 보낼 수 있는 환경에서는 이메일 인증이 필요하다) */
+    canAttend,
     free,
     plus,
     preview,
