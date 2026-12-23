@@ -227,50 +227,104 @@
   }
   async function room(id) {
     const path = "/rooms/" + id;
-    const header = node("header"),
-      log = node("section"),
-      form = node("form"),
-      input = node("textarea"),
-      submit = node("button", "전송"),
-      hint = node("small");
     let data,
-      rendered = -1,
-      composing = false,
       sending = false,
       writing = false,
       queued = false,
       timeout,
+      save,
       lastTurn,
-      revision = 0;
-    const lines = new Map();
-    const pending = node("p");
-    pending.setAttribute("aria-live", "polite");
-    pending.hidden = true;
-    input.placeholder = "메시지 입력";
-    input.maxLength = 2000;
-    submit.type = "submit";
-    input.oncompositionstart = () => {
-      composing = true;
-    };
-    input.oncompositionend = () => {
-      composing = false;
-    };
-    form.append(input, submit);
-    root.replaceChildren(header, hint, log, pending, form);
+      revision = 0,
+      pending = "",
+      receipt = "";
+    const container = node("div");
+    root.setAttribute("data-surface", "room");
+    container.setAttribute("data-areun-room", "");
+    root.replaceChildren(container);
+    const view = window.areunRoom.mount(container, {
+      async back() {
+        await position(false).catch(() => {});
+        post("NAV_BACK");
+      },
+      settings() {
+        const d = modal("대화 설정");
+        d.append(node("p", data.memory || "저장된 기억이 없어요."));
+        const pass = data.memoryPlus;
+        if (pass) {
+          const status = pass.active ? (pass.enabled ? "켜짐" : "꺼짐") : "이용권 필요";
+          d.append(node("strong", "메모리+ · " + status));
+          d.append(node("p", "이 방에서 최근 20개 메시지보다 오래된 대화 중 관련 내용 최대 5개를 함께 기억해요. 앱에서는 추가 크라운이 들지 않아요."));
+          if (pass.active || pass.enabled) {
+            d.append(node("p", "켜기와 끄기는 웹에도 적용돼요." +
+              (pass.webExtra ? " 현재 웹 설정에서는 켜면 웹 답변마다 " + pass.webExtra + "크라운이 추가돼요." : "")));
+            d.append(button(pass.enabled ? "세부기억 끄기" : "세부기억 켜기", async () => {
+              d.close();
+              await api(path + "/memory", {enabled: !pass.enabled, webExtra: pass.webExtra}, "PUT");
+              await reload();
+              notice.textContent = pass.enabled ? "세부기억을 껐어요." : "세부기억을 켰어요.";
+            }));
+          }
+        }
+        for (const [type, target, title] of [
+          ["character", data.workId, "작품"],
+          ["user", data.creatorId, "제작자"],
+        ]) {
+          d.append(
+            button(title + " 차단", async () => {
+              await api("/blocks/" + type + "/" + target, {}, "PUT");
+              d.close();
+              post("NAV_BACK");
+            }),
+          );
+        }
+        d.append(
+          button("댓글과 팔로우", () => {
+            d.close();
+            return window.openCommunity(modal("댓글과 팔로우"), api, data.workId);
+          }),
+          button("닫기", () => d.close()),
+        );
+      },
+      media(messageId) {
+        const message = data.messages.find(m => m.id === messageId);
+        if (message) window.openMedia(modal("장면과 음성"), api, id, message);
+      },
+      report(messageId) {
+        const message = data.messages.find(m => m.id === messageId);
+        if (message) report(message, data.messages);
+      },
+      confirm(kind, target) {
+        if (data.activeGeneration || sending || data.base === null) return;
+        const label = kind === "continue" ? "이어 쓰기" : "다시 생성";
+        const confirm = modal(label);
+        const { base, seq } = data;
+        confirm.append(
+          node("p", "AI 답변에 " + base + "크라운을 사용해요."),
+          button("취소", () => confirm.close()),
+          button(label, () => {
+            confirm.close();
+            if (data.base !== base || data.seq !== seq) throw Error("stale");
+            return sendTurn(kind, target);
+          }, "primary"),
+        );
+      },
+      submit: (text) => sendTurn("submit", undefined, text),
+      stop: () => sendTurn("stop"),
+    });
+    function render() {
+      if (active && data) view.render({ data, pending, receipt, sending });
+    }
     async function position(foreground = true) {
       if (!data || !active) return;
       if (writing) {
         queued = true;
         return;
       }
-      const anchor = [...lines].find(([, n]) => n.getBoundingClientRect().bottom > header.offsetHeight);
+      const anchor = view.position(data.seq);
       if (!anchor) return;
       writing = true;
       try {
-        const offset = Math.round(anchor[1].getBoundingClientRect().top - header.offsetHeight);
-        const last = log.lastElementChild;
-        const readSeq = last && last.getBoundingClientRect().bottom < form.getBoundingClientRect().top + 5 ? data.seq : 0;
-        await api(path + "/position", { messageId: anchor[0], offset, seq: data.seq, readSeq, foreground }, "PUT");
+        await api(path + "/position", { ...anchor, foreground }, "PUT");
       } finally {
         writing = false;
         if (queued) {
@@ -283,195 +337,97 @@
       clearTimeout(timeout);
       const version = ++revision;
       const next = await api(path);
-      if (version !== revision) return;
-      if (!active) return;
+      if (version !== revision || !active) return;
       const first = !data;
-      data = next;
+      const changed = !data || data.seq !== next.seq;
       const follow = first || document.documentElement.scrollHeight - innerHeight - scrollY < 120;
-      if (rendered !== data.seq) {
-        rendered = data.seq;
-        header.replaceChildren(
-          button("‹", async () => {
-            await position(false).catch(() => {});
-            post("NAV_BACK");
-          }),
-          node("strong", data.title),
-          button("설정", () => {
-            const d = modal("대화 설정");
-            d.append(node("p", data.memory || "저장된 기억이 없어요."));
-            const pass = data.memoryPlus;
-            if (pass) {
-              const status = pass.active ? (pass.enabled ? "켜짐" : "꺼짐") : "이용권 필요";
-              d.append(node("strong", "메모리+ · " + status));
-              d.append(node("p", "이 방에서 최근 20개 메시지보다 오래된 대화 중 관련 내용 최대 5개를 함께 기억해요. 앱에서는 추가 크라운이 들지 않아요."));
-              if (pass.active || pass.enabled) {
-                d.append(node("p", "켜기와 끄기는 웹에도 적용돼요." +
-                  (pass.webExtra ? " 현재 웹 설정에서는 켜면 웹 답변마다 " + pass.webExtra + "크라운이 추가돼요." : "")));
-                d.append(button(pass.enabled ? "세부기억 끄기" : "세부기억 켜기", async () => {
-                  d.close();
-                  await api(path + "/memory", {enabled: !pass.enabled, webExtra: pass.webExtra}, "PUT");
-                  await reload();
-                  notice.textContent = pass.enabled ? "세부기억을 껐어요." : "세부기억을 켰어요.";
-                }));
-              }
-            }
-            for (const [type, target, title] of [
-              ["character", data.workId, "작품"],
-              ["user", data.creatorId, "제작자"],
-            ]) {
-              d.append(
-                button(title + " 차단", async () => {
-                  await api("/blocks/" + type + "/" + target, {}, "PUT");
-                  d.close();
-                  post("NAV_BACK");
-                }),
-              );
-            }
-            d.append(
-              button("댓글과 팔로우", () => {
-                d.close();
-                return window.openCommunity(modal("댓글과 팔로우"), api, data.workId);
-              }),
-              button("닫기", () => d.close()),
-            );
-          }),
-        );
-        lines.clear();
-        log.replaceChildren();
-        for (const m of data.messages) {
-          const row = node("div", null, m.role);
-          row.append(node("p", m.text));
-          if (m.role === "assistant")
-            row.append(
-              button("신고", () => report(m, data.messages)),
-              button("장면과 음성", () => window.openMedia(modal("장면과 음성"), api, id, m)),
-            );
-          if (m.role === "assistant" && m === data.messages.at(-1)) {
-            for (const [label, kind] of [
-              ["이어 쓰기", "continue"],
-              ["다시 생성", "regenerate"],
-            ]) {
-              row.append(
-                button(label, () => {
-                  if (data.activeGeneration || sending || data.base === null) return;
-                  const confirm = modal(label);
-                  confirm.append(
-                    node("p", "AI 답변에 " + data.base + "크라운을 사용해요."),
-                    button("취소", () => confirm.close()),
-                    button(
-                      label,
-                      () => {
-                        confirm.close();
-                        return sendTurn(kind, kind === "regenerate" ? m.id : undefined);
-                      },
-                      "primary",
-                    ),
-                  );
-                }),
-              );
-            }
-          }
-          log.append(row);
-          lines.set(m.id, row);
-        }
-        const saved = first && data.position;
-        if (saved && lines.has(saved.messageId))
-          scrollBy(0, lines.get(saved.messageId).getBoundingClientRect().top - header.offsetHeight - saved.offset);
-        else if (follow) scrollTo(0, document.body.scrollHeight);
+      if (next.activeGeneration !== data?.activeGeneration) pending = "";
+      if (changed) receipt = "";
+      data = next;
+      render();
+      if (changed) {
+        if (!(first && data.position && view.restore(data.position)) && follow) scrollTo(0, document.body.scrollHeight);
         void position().catch(problem);
       }
-      submit.textContent = data.activeGeneration ? "중단" : "전송";
-      hint.textContent = data.activeGeneration ? "AI가 답변을 쓰고 있어요." : data.base === null ? "지금은 기존 대화만 읽을 수 있어요." : "AI 대화 · 한 번에 " + data.base + "크라운";
       if (next.activeGeneration && next.activeGeneration === lastTurn) {
         const partial = await api(path + "/turns/" + lastTurn);
         if (!active || version !== revision) return;
         const visible = partial.status === "streaming" && !partial.clear ? partial.text || "" : "";
-        if (pending.textContent !== visible) {
-          pending.textContent = visible;
-          pending.hidden = !visible;
+        if (pending !== visible) {
+          pending = visible;
+          render();
           if (follow && visible) scrollTo(0, document.body.scrollHeight);
         }
-      } else {
-        pending.hidden = true;
-        pending.textContent = "";
       }
       if (lastTurn && !next.activeGeneration) {
         const status = await api(path + "/turns/" + lastTurn);
-        if (status.receipt) hint.textContent = "이번 답변 " + status.receipt.net + "크라운 사용 · AI 대화";
+        if (!active || version !== revision) return;
+        if (status.receipt) receipt = "이번 답변 " + status.receipt.net + "크라운 사용";
         else if (status.status === "failed")
           notice.textContent = status.refunded ? "답변을 제공하지 못해 크라운을 돌려드렸어요." : "답변을 제공하지 못했어요.";
         lastTurn = null;
+        render();
       }
       if (version === revision) timeout = setTimeout(() => reload().catch(problem), data.activeGeneration ? 500 : 8000);
     }
-    form.onsubmit = (event) => {
-      event.preventDefault();
-      return sendTurn("submit");
-    };
-    async function sendTurn(kind, target) {
-      if (composing || sending || !data || (!data.activeGeneration && data.base === null)) return;
+    async function sendTurn(kind, target, text) {
+      const stop = kind === "stop";
+      if (!active || sending || !data || !!data.activeGeneration !== stop || (!stop && data.base === null)) return false;
+      if (kind === "submit" && (!text?.trim() || text.length > 2000)) return false;
       sending = true;
-      input.readOnly = true;
-      submit.disabled = true;
       notice.textContent = "";
+      render();
+      let accepted = false;
       try {
-        if (data.activeGeneration)
+        if (stop) {
           await api(path + "/turns/" + data.activeGeneration + "/stop", { generationId: data.activeGeneration });
-        else if (kind !== "submit" || input.value.trim()) {
+        } else {
           const key = commandKey(),
             generationId = "g-" + uuid();
-          const message = kind === "submit" ? { id: uuid(), text: input.value } : undefined;
+          const message = kind === "submit" ? { id: uuid(), text } : undefined;
           try {
             await api(path + "/turns", { generationId, kind, target, contextRev: data.seq, message }, "POST", key);
           } catch (e) {
             if (["age_required", "consent_required"].includes(e.message)) {
               post("LOGIN");
-              return;
+              return false;
             }
             if (e.message === "temporary" || e instanceof TypeError) await api("/commands/" + key);
             else throw e;
           }
           lastTurn = generationId;
-          if (kind === "submit") input.value = "";
+          accepted = true;
         }
         await reload();
       } catch (e) {
         problem(e);
       } finally {
         sending = false;
-        input.readOnly = false;
-        submit.disabled = false;
+        render();
       }
+      return accepted;
     }
-    input.onkeydown = (e) => {
-      if (
-        e.key === "Enter" &&
-        !e.shiftKey &&
-        !composing &&
-        !e.isComposing &&
-        e.keyCode !== 229 &&
-        matchMedia("(pointer:fine)").matches
-      ) {
-        e.preventDefault();
-        form.requestSubmit();
-      }
-    };
-    let save;
     addEventListener(
       "scroll",
       () => {
         clearTimeout(save);
         save = setTimeout(() => void position().catch(problem), 180);
       },
-      { passive: true },
+      { passive: true, signal: lifecycle.signal },
     );
     onLeave = () => {
       void position(false).catch(() => {});
       clearTimeout(timeout);
     };
-    setInterval(() => {
+    const heartbeat = setInterval(() => {
       if (active) void position(!document.hidden).catch(problem);
     }, 15000);
+    lifecycle.signal.addEventListener("abort", () => {
+      clearTimeout(save);
+      clearTimeout(timeout);
+      clearInterval(heartbeat);
+      view.unmount();
+    }, { once: true });
     await reload();
   }
   async function receive(event) {
@@ -511,7 +467,7 @@
     if (renew) return;
     if (view.screen === "room") await room(view.params.roomId);
     else if (view.screen === "explore") await explore();
-    else if (view.screen === "studio") await window.openStudio(root, api);
+    else if (view.screen === "studio") await window.openStudio(root, api, lifecycle.signal);
   }
   addEventListener("pagehide", () => {
     onLeave?.();

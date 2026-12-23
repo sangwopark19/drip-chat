@@ -10,10 +10,11 @@ import { ActionButton } from "@/components/admin/action-button";
 import { formatDateTime } from "@/components/admin/format";
 import { AdminHeader, AdminSkeleton, EmptyState, Pill } from "@/components/admin/ui";
 import { db } from "@/db";
-import { characters, workVersions } from "@/db/schema";
+import { characters, workVersions, type StatusWindowConfig } from "@/db/schema";
 import { internalConfig } from "@/lib/mobile/environment";
 import { isSuspended } from "@/lib/moderation-options";
 import { requireAdmin } from "@/lib/session";
+import { activeStatusWindow } from "@/lib/status-window";
 import { legacyCounts } from "@/lib/access/backfill";
 import { decideVersion, stageExisting } from "./actions";
 
@@ -24,6 +25,25 @@ export default function ReviewPage() {
     <Suspense fallback={<AdminSkeleton rows={2} />}>
       <ReviewList />
     </Suspense>
+  );
+}
+
+function StatusReview({ config }: { config?: StatusWindowConfig }) {
+  const panel = activeStatusWindow(config);
+  if (!panel) return null;
+  return (
+    <details data-track-mask>
+      <summary className="cursor-pointer font-medium text-primary">상태창 변화 조건 검토 · 비공개</summary>
+      <p className="mt-2 font-semibold">{panel.title}</p>
+      <dl className="mt-2 space-y-2 rounded-lg bg-muted p-3">
+        {panel.fields.map(field => (
+          <div key={field.id}>
+            <dt className="font-medium">{field.label} · 시작 값 {field.initial || "미지정"}</dt>
+            <dd className="whitespace-pre-wrap wrap-anywhere">{field.hint || "조건 없음"}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 
@@ -105,7 +125,9 @@ async function ReviewList() {
               <Pill key={t}>#{t}</Pill>
             ))}
           </div>
-          {v.source.chatSettings?.game && <GameReview game={v.source.chatSettings.game} />}
+          {v.source.chatSettings?.game
+            ? <GameReview game={v.source.chatSettings.game} />
+            : <StatusReview config={v.source.chatSettings?.statusWindow} />}
           <details>
             <summary className="cursor-pointer font-medium">인물과 장면, 세계관 설정</summary>
             <p className="mt-3 whitespace-pre-wrap">{v.source.systemPrompt}</p>

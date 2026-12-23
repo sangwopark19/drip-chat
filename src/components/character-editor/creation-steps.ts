@@ -8,6 +8,7 @@ export type GuideStep = {
   tab: EditorTab;
   simple?: boolean;
   target?: string;
+  appNote?: "local" | "save";
 };
 
 const transfer: GuideStep[] = [
@@ -15,13 +16,13 @@ const transfer: GuideStep[] = [
     text: "직접 만들었거나 옮길 허락을 받은 작품의 설정을 붙여 넣으세요. 파일로 가지고 있다면 TXT, MD, JSON 중 하나를 고르세요. 작품 주소만으로는 가져올 수 없어요." },
   { section: "원문", title: "이름과 대화 상대 구분하기", tab: "profile", target: "transfer-names",
     text: "원문에 이름, 작품 소개, 설정, 첫 상황, 첫 대사 같은 제목을 붙이면 더 잘 나눌 수 있어요. {{user}}는 독자, {{char}}는 작품의 이름으로 바뀌어요." },
-  { section: "변환", title: "원문을 어떻게 나눌까요?", tab: "profile", target: "transfer-convert",
+  { section: "변환", title: "원문을 어떻게 나눌까요?", appNote: "local", tab: "profile", target: "transfer-convert",
     text: "변환 미리보기는 이 기기에서 처리해요. 항목 구분이 없는 글은 비공개 설정으로 들어가요. AI 정리를 선택하면 확인 후 원문을 AI에 보내요. 요약 과정에서 내용이 달라질 수 있어요." },
   { section: "변환", title: "추천을 보고 직접 고르기", tab: "profile", target: "transfer-convert",
     text: "인물의 감정과 관계를 그리려면 캐릭터챗을, 수치나 소지품을 관리하려면 채팅 게임을 고르세요. 추천과 다르게 선택할 수 있어요." },
   { section: "적용", title: "공개해도 되는 문장만 골라요", tab: "profile", target: "transfer-apply",
     text: "작품 소개와 첫 장면은 독자가 읽어요. 반전이나 비밀은 비공개 설정에만 두세요. 원본은 따로 보관하고, 가져올 항목에 체크해 적용하세요." },
-  { section: "적용", title: "이식한 초안을 저장해요", tab: "profile", target: "transfer-apply",
+  { section: "적용", title: "이식한 초안을 저장해요", appNote: "save", tab: "profile", target: "transfer-apply",
     text: "적용한 뒤 편집기에서 이미지를 넣고 추가 장면과 등장인물을 확인하세요. 임시 저장해야 나중에 이어 쓸 수 있어요. 이용 대상과 공개 범위는 등록 단계에서 확인하세요." },
 ];
 

@@ -2,9 +2,10 @@ import "server-only";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { messageChecks, roomClassifications, roomPositions, workVersions } from "@/db/mobile-access";
-import { characters, chatGenerations, chatRooms, messages } from "@/db/schema";
-import { parseAssistantText } from "@/lib/chat-format";
+import { characters, chatGenerations, chatRooms, messages, personas, type CharacterChatSettings, type StartingScenario } from "@/db/schema";
+import { fillOpening, parseAssistantText } from "@/lib/chat-format";
 import { classify } from "@/lib/mobile/safety";
+import { mobileStatus } from "@/lib/mobile/status-window";
 import type { Executor } from "@/lib/points";
 import { digest, eligibleWork, MOBILE_POLICY, plainText } from "./works";
 
@@ -172,7 +173,27 @@ export async function recentRooms(db: Executor, userId: string, installId?: stri
     }));
 }
 
-export async function readRoom(db: Executor, userId: string, roomId: string, installId?: string) {
+/** 앱의 첫 장면은 승인된 판에서 선택 키가 일치하는 한 장면의 공개 평문만 허용한다. */
+function approvedOpening(
+  scenes: StartingScenario[] | null, key: string | null, char: string, user: string,
+) {
+  if (!key || !Array.isArray(scenes)) return;
+  const matches = scenes.filter(scene => scene?.id === key);
+  if (matches.length !== 1) return;
+  const { title, situation, firstMessage } = matches[0];
+  if (![title, situation, firstMessage].every(value => typeof value === "string")) return;
+  const names = { char, user: user.trim() || "나" };
+  const opening = {
+    title: fillOpening(title, names),
+    situation: fillOpening(situation, names),
+    firstMessage: fillOpening(firstMessage, names),
+  };
+  const text = Object.values(opening).join("\n");
+  if (classify(text) !== "allow" || /\/files\/|blob:/i.test(text)) return;
+  if (opening.situation.trim() || opening.firstMessage.trim()) return opening;
+}
+
+export async function readRoom(db: Executor, userId: string, roomId: string, installId?: string, regenerateId?: string) {
   const before = await authorizeRoom(db, userId, roomId);
   if (!before) return null;
   const allowed = await db
@@ -186,18 +207,25 @@ export async function readRoom(db: Executor, userId: string, roomId: string, ins
     .innerJoin(messageChecks, validMessage)
     .where(eq(messages.roomId, roomId))
     .orderBy(asc(messages.createdAt), asc(messages.id));
+  // 기억이 승인되지 않은 방에서도 상태창은 승인된 작품 판과 검사를 통과한 답변만으로 계산한다.
   const [book] = await db
-    .select({ text: chatRooms.memoryBook })
+    .select({
+      text: sql<string | null>`case when ${roomClassifications.memoryPolicy} = ${MOBILE_POLICY}
+        and ${roomClassifications.memoryDigest} = ${textDigest(chatRooms.memoryBook)} then ${chatRooms.memoryBook} end`,
+      settings: sql<CharacterChatSettings | undefined>`${workVersions.source}->'chatSettings'`,
+      // 방 조회에서만 읽는다. 웹과 같은 우선순위로 본인 페르소나 이름, 기본 이름, 방 호칭만 선택한다.
+      scenes: installId ? sql<StartingScenario[]>`${workVersions.source}->'scenarios'` : sql<null>`null`,
+      sceneKey: roomClassifications.scenarioKey,
+      userName: installId ? sql<string>`coalesce((
+        select ${personas.name} from ${personas}
+        where ${personas.userId} = ${chatRooms.userId} and (${personas.id} = ${chatRooms.personaId} or ${personas.isDefault})
+        order by (${personas.id} = ${chatRooms.personaId}) desc limit 1
+      ), ${roomClassifications.alias}, '나')` : sql<string>`'나'`,
+    })
     .from(chatRooms)
     .innerJoin(roomClassifications, eq(roomClassifications.roomId, chatRooms.id))
-    .where(
-      and(
-        eq(chatRooms.id, roomId),
-        eq(chatRooms.userId, userId),
-        eq(roomClassifications.memoryPolicy, MOBILE_POLICY),
-        eq(roomClassifications.memoryDigest, textDigest(chatRooms.memoryBook)),
-      ),
-    );
+    .innerJoin(workVersions, and(eq(workVersions.id, before.versionId), eq(workVersions.active, true)))
+    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, userId)));
   const [after] = await rooms(db, userId, roomId, installId);
   if (!after || before.versionId !== after.versionId || before.seq !== after.seq) return null;
   const result = project(after);
@@ -205,8 +233,12 @@ export async function readRoom(db: Executor, userId: string, roomId: string, ins
     const last = allowed[allowed.length - 1];
     result.position = { messageId: last.id, offset: 0, seq: after.seq };
   }
+  const statusWindow = mobileStatus(book?.settings, allowed, regenerateId);
+  const opening = book && approvedOpening(book.scenes, book.sceneKey, result.title, book.userName);
   return {
     ...result,
+    ...(statusWindow && { statusWindow }),
+    ...(opening && { opening }),
     messages: allowed.map((m) => ({ ...m, text: projectedText(m.role, m.text) })),
     memory: book?.text && classify(book.text) === "allow" ? book.text : "",
   };

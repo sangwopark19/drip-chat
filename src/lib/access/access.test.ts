@@ -259,10 +259,9 @@ test("V11 제출한 버전과 고른 항목만 암호화하며 동시 중복, �
   assert.equal((await db.select().from(messageCases).where(eq(messageCases.id, first.reportId)))[0].sealed, null);
 });
 
-test("V13 제작 API는 연령과 본인확인, 입력 검사, 편집 충돌을 확인하고 검토 요청만 기록한다", async () => {
+async function studioFixture() {
   const { handleStudio } = await import("./studio");
-  const { aiModels, categories, characterDrafts, workVersions } = await import("@/db/schema");
-  const { saveVerifiedAge } = await import("@/lib/mobile/auth/consent");
+  const { aiModels, categories } = await import("@/db/schema");
   await db.insert(categories).values({ id: "slice", name: "일상" }).onConflictDoNothing();
   await db.insert(aiModels).values({ id: "mock", name: "모의 모델" }).onConflictDoNothing();
   const id = randomUUID();
@@ -287,6 +286,13 @@ test("V13 제작 API는 연령과 본인확인, 입력 검사, 편집 충돌을 
     recommendedModel: "mock",
   };
   const path = "/studio/drafts/" + id;
+  return { api, data, id, path };
+}
+
+test("V13 제작 API는 연령과 본인확인, 입력 검사, 편집 충돌을 확인하고 검토 요청만 기록한다", async () => {
+  const { characterDrafts, workVersions } = await import("@/db/schema");
+  const { saveVerifiedAge } = await import("@/lib/mobile/auth/consent");
+  const { api, data, id, path } = await studioFixture();
   const command = { rev: 0, data };
   await saveVerifiedAge(db, "C", 14);
   assert.equal((await api(path, command)).error.code, "age_required");
@@ -295,6 +301,7 @@ test("V13 제작 API는 연령과 본인확인, 입력 검사, 편집 충돌을 
   await db.update(user).set({ creatorVerifiedAt: new Date() }).where(eq(user.id, "C"));
   assert.equal((await api(path, { ...command, data: { ...data, description: "금지표식" } })).status, 422);
   assert.equal((await api(path, command)).data.rev, 1);
+  assert.equal((await api(path)).data.visibility, "private");
   assert.equal((await api(path, command)).status, 409);
   assert.equal((await api(path, undefined, "B")).status, 404);
   const updated = await api(path, { rev: 1, data: { ...data, name: "다음 장면" } });
@@ -314,7 +321,7 @@ test("V13 제작 API는 연령과 본인확인, 입력 검사, 편집 충돌을 
   assert.doesNotMatch(JSON.stringify(work), /평온한 일상|trial\.svg/);
   const edited = (await api(path)).data;
   assert.equal(edited.editable, true);
-  const changes = { rev: edited.rev, data: { ...data, name: "개정판" } };
+  const changes = { rev: edited.rev, data: { ...data, name: "개정판" }, visibility: "link" };
   const saved = await api(path, changes);
   assert.equal(saved.status, 200);
   assert.equal((await api(path, changes)).status, 409);
@@ -322,11 +329,123 @@ test("V13 제작 API는 연령과 본인확인, 입력 검사, 편집 충돌을 
   const [before] = await db.select().from(characters).where(eq(characters.id, id));
   assert.equal(before.name, "다음 장면");
   assert.equal(before.status, "published");
+  assert.equal(before.visibility, "public");
+  assert.equal(before.reviewStatus, "approved");
+  assert.equal((await api(path)).data.visibility, "link");
   assert.equal((await api("/studio/submissions", { ...submit, rev: saved.data.rev })).status, 200);
   const [after] = await db.select().from(characters).where(eq(characters.id, id));
   assert.equal(after.name, "개정판");
+  assert.equal(after.visibility, "public");
+  assert.equal((await api(path)).data.visibility, "public");
   assert.deepEqual(after.publishedAt, before.publishedAt);
   assert.equal((await readWork(db, "A", id))?.title, "다음 장면");
+});
+
+test("앱 초안의 공개 범위 선택은 비공개 상태로 보관하고 옛 화면의 재저장에도 유지한다", async () => {
+  const { characterDrafts } = await import("@/db/schema");
+  const { saveVerifiedAge } = await import("@/lib/mobile/auth/consent");
+  await saveVerifiedAge(db, "C", 18);
+  await db.update(user).set({ creatorVerifiedAt: new Date() }).where(eq(user.id, "C"));
+  const { api, data, id, path } = await studioFixture();
+  assert.equal((await api(path, { rev: 0, data, visibility: "private" })).status, 400);
+  assert.equal((await api(path, { rev: 0, data: { ...data, visibility: "link" } })).status, 400);
+  assert.equal((await api(path, { rev: 0, data, visibility: "link" })).data.rev, 1);
+  const [owner] = await db.select().from(characters).where(eq(characters.id, id));
+  assert.equal(owner.visibility, "private");
+  const [snapshot] = await db.select().from(characterDrafts).where(eq(characterDrafts.characterId, id));
+  assert.equal(snapshot.data.visibility, "private");
+  assert.equal((await api(path)).data.visibility, "link");
+  assert.equal((await api(path, { rev: 1, data })).data.rev, 2);
+  assert.equal((await api(path)).data.visibility, "link");
+  assert.equal((await api(path, { rev: 2, data, visibility: "public" })).data.rev, 3);
+  assert.equal((await api(path)).data.visibility, "public");
+  assert.equal(await readWork(db, "A", id), null);
+});
+
+test("앱 제작의 게임·호감도는 모든 하위 문구와 수치를 검증하고 검토 대상 판에만 반영한다", async () => {
+  const { characterDrafts, workVersions } = await import("@/db/schema");
+  const { checkDraft, draftFromCharacter, draftFromUnknown } = await import("@/lib/validation/character");
+  const { saveVerifiedAge } = await import("@/lib/mobile/auth/consent");
+  const { emptyGame } = await import("@/lib/validation/game");
+  const { readAffinity, CONDITION_MAX } = await import("@/components/character-editor/simple-draft");
+  await saveVerifiedAge(db, "C", 18);
+  await db.update(user).set({ creatorVerifiedAt: new Date() }).where(eq(user.id, "C"));
+  const { api, data, id, path } = await studioFixture();
+  const game = { ...emptyGame(), goal: "편지 배달", rules: "비밀편지는 사원에 도착할 때만 읽는다" };
+  const affinity = { enabled: true, initial: 35, condition: "비밀편지를 읽으면 5 상승" };
+  const put = (extra: object, rev = 0) => api(path, { rev, data: { ...data, ...extra } });
+
+  for (const extra of [
+    { game, affinity },
+    { game: { ...game, xpPerLevel: 0 } },
+    { affinity: { ...affinity, initial: 101 } },
+    { affinity: { ...affinity, condition: "가".repeat(CONDITION_MAX + 1) } },
+    { affinity: { ...affinity, template: "HTML" } },
+    { chatSettings: { game } },
+    { isAdult: true },
+  ]) assert.equal((await put(extra)).status, 400);
+
+  for (const extra of [
+    { affinity: { ...affinity, condition: "판정보류" } },
+    { affinity: { ...affinity, enabled: false, condition: "웹에서 충전" } },
+    { game: { ...game, quest: { condition: "협력", reward: "https://example.invalid" } } },
+    { game: { ...game, items: [{ ...game.items[0], hint: "금지표식" }] } },
+    { game: { ...game, stats: [{ ...game.stats[0], name: "금지표식" }] } },
+    { game: { ...game, rules: "외부 충전" } },
+  ]) assert.equal((await put(extra)).status, 422);
+
+  const submit = (rev: number) => api("/studio/submissions", { draftId: id, rev, visibility: "public" });
+  const incomplete = { ...game, quest: { condition: "도착", reward: "" } };
+  assert.equal((await put({ game: incomplete })).data.rev, 1);
+  assert.equal((await submit(1)).status, 400);
+  assert.equal((await put({ game }, 1)).data.rev, 2);
+  assert.equal((await put({ affinity }, 2)).status, 400);
+  assert.equal((await put({ name: "신전의 편지" }, 2)).data.rev, 3);
+  assert.deepEqual((await api(path)).data.data.game, game);
+  assert.equal((await api(path, undefined, "B")).status, 404);
+  const catalog = (await api("/studio")).data;
+  assert.equal(catalog.items.find((i: { draftId: string }) => i.draftId === id)?.type, "game");
+  assert.doesNotMatch(JSON.stringify(catalog), /비밀편지/);
+  assert.equal((await submit(3)).data.state, "pending");
+  const [version] = await db.select().from(workVersions).where(eq(workVersions.workId, id));
+  assert.equal(version.source.systemTemplate, "simulation");
+  assert.deepEqual(version.source.chatSettings.game, game);
+  assert.equal(version.source.chatSettings.statusWindow?.gameLimits?.xpPerLevel, game.xpPerLevel);
+  assert.equal(await readWork(db, "A", id), null);
+  await db.update(characters).set({ reviewStatus: "approved" }).where(eq(characters.id, id));
+  assert.ok(await reviewWork(db, version.id, "approved"));
+  const publicView = await readWork(db, "A", id);
+  assert.equal(publicView?.title, "신전의 편지");
+  assert.doesNotMatch(JSON.stringify(publicView), /비밀편지|chatSettings/);
+  assert.equal((await put({ game: { ...game, xpPerLevel: 60 } }, 4)).data.rev, 5);
+  const [active] = await db.select().from(characters).where(eq(characters.id, id));
+  assert.equal(active.chatSettings.game?.xpPerLevel, game.xpPerLevel);
+  // 웹 수정 화면은 현재 등록본을, 저장 내역은 수정 중인 임시 저장본을 연다.
+  const snapshots = await db.select().from(characterDrafts).where(eq(characterDrafts.characterId, id));
+  const web = draftFromCharacter({ ...active, tags: data.tags });
+  const staged = snapshots.map(row => draftFromUnknown(row.data)).find(d => d.chatSettings.game?.xpPerLevel === 60);
+  assert.ok(staged);
+  assert.equal(web.chatSettings.game?.xpPerLevel, game.xpPerLevel);
+  for (const draft of [web, staged]) {
+    assert.equal(draft.systemTemplate, "simulation");
+    assert.equal(draft.chatSettings.statusWindow, undefined);
+    assert.equal(checkDraft(draft, { publish: true }).ok, true);
+  }
+
+  const chat = await studioFixture();
+  const saveChat = (rev: number, extra = {}) => chat.api(chat.path, { rev, data: { ...chat.data, ...extra } });
+  assert.equal((await saveChat(0, { affinity })).data.rev, 1);
+  assert.equal((await saveChat(1)).data.rev, 2);
+  assert.deepEqual((await chat.api(chat.path)).data.data.affinity, affinity);
+  const sent = await chat.api("/studio/submissions", { draftId: chat.id, rev: 2, visibility: "link" });
+  assert.equal(sent.data.state, "pending");
+  const [chatVersion] = await db.select().from(workVersions).where(eq(workVersions.workId, chat.id));
+  assert.deepEqual(readAffinity({ statusWindow: chatVersion.source.chatSettings.statusWindow }), affinity);
+  const [savedChat] = await db.select().from(characters).where(eq(characters.id, chat.id));
+  assert.deepEqual(readAffinity(draftFromCharacter({ ...savedChat, tags: chat.data.tags }).chatSettings), affinity);
+  const disabled = { ...affinity, enabled: false };
+  assert.equal((await saveChat(3, { affinity: disabled })).data.rev, 4);
+  assert.deepEqual((await chat.api(chat.path)).data.data.affinity, disabled);
 });
 
 test("V11 차단 해제 키와 웹 알림은 당사자에게만 적용된다", async () => {
