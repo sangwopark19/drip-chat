@@ -149,8 +149,8 @@ export type FirstPayApproval =
   | { status: "declined"; code: string; message: string }
   | { status: "unknown"; code: string; message: string };
 
-/** 승인 응답 해석 (결제창 승인·정기결제 승인 공통) */
-function approvalResult(body: FirstPayResponse | null): FirstPayApproval {
+/** 승인 응답 해석 (결제창 승인·정기결제 승인 공통). chosen은 주문할 때 고른 결제수단 이름 */
+function approvalResult(body: FirstPayResponse | null, chosen?: string | null): FirstPayApproval {
   const data = body?.data ?? null;
   const replyCode = text(data?.replyCode);
   if (!replyCode) {
@@ -166,7 +166,7 @@ function approvalResult(body: FirstPayResponse | null): FirstPayApproval {
     tid: text(data?.tid),
     mxIssueNo: text(data?.mxIssueNo),
     amount: Number(data?.amount),
-    method: approvedMethod(data),
+    method: approvedMethod(data, chosen),
   };
 }
 
@@ -185,16 +185,24 @@ const APP_FLAGS: Record<string, { name: string; money?: boolean }> = {
   C: { name: PAY_METHOD_LABEL.elevenpay },
 };
 
-/** 결제 내역에 보이는 수단 이름. 간편결제 표시가 없으면(N 등) 신용카드로 적는다 */
-function approvedMethod(data: Record<string, unknown> | null) {
+/**
+ * 결제 내역에 보이는 수단 이름. 간편결제 표시가 없으면(N 등) 신용카드로 적는다.
+ * 간편결제를 고른 주문은 표시가 없거나 모르는 값이어도 고른 이름을 남긴다. 취소할 때 이 이름으로 간편결제인지 정하기 때문에
+ * (cancelFirstPay), 신용카드로 바뀌면 KPN이 원거래를 찾지 못해 환불이 멈춘다.
+ */
+function approvedMethod(data: Record<string, unknown> | null, chosen?: string | null) {
   const issuer = text(data?.issName).trim();
-  const app = APP_FLAGS[text(data?.appFlag)];
+  const flag = text(data?.appFlag);
+  const app = APP_FLAGS[flag];
   if (app) return app.money ? `${app.name} (머니)` : issuer ? `${app.name} (${issuer})` : app.name;
-  return issuer ? `신용카드 (${issuer})` : "신용카드";
+  const easy = easyMethodOf(chosen ?? null);
+  if (easy) console.warn("[firstpay:approve] 간편결제 구분 값을 몰라 고른 수단으로 적음", easy, flag.slice(0, 10) || "없음");
+  const name = easy ? PAY_METHOD_LABEL[easy] : "신용카드";
+  return issuer ? `${name} (${issuer})` : name;
 }
 
-/** 승인 요청. approvalUrl은 returnUrl로 받은 값이고 결제창 서버 주소여야 한다 */
-export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: string; fdTid: string }): Promise<FirstPayApproval> {
+/** 승인 요청. approvalUrl은 returnUrl로 받은 값이고 결제창 서버 주소여야 한다. method는 주문에 적힌 결제수단 이름(orders.method) */
+export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: string; fdTid: string; method?: string | null }): Promise<FirstPayApproval> {
   const cfg = config();
   const approvalUrl: string = input.approvalUrl;
   if (!isFirstPayUrl(approvalUrl, cfg)) {
@@ -206,7 +214,7 @@ export async function approveFirstPay(input: { approvalUrl: string; mxIssueNo: s
     { mxId: cfg.mxId, mxIssueNo: input.mxIssueNo, fdTid: input.fdTid, callHash: sha256(cfg.mxId + input.mxIssueNo + cfg.passKey) },
     30_000,
   );
-  return approvalResult(body);
+  return approvalResult(body, input.method);
 }
 
 /**
