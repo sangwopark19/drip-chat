@@ -2,7 +2,8 @@ import { utilityModel } from "@/lib/ai/provider";
 
 /**
  * 단어 검사(classify)가 판단을 미룬 체험 대화를 보조 모델이 확인할 때의 기준.
- * 앱의 CHECK_RULE은 애매하면 모두 막아서 "침대에 누워 쉬고 싶다" 같은 일상 장면까지 막는다. 여기서는 통과할 장면과 막을 장면을 나눠 적는다.
+ * 체험은 나이를 확인하지 않은 사람이 쓰므로 앱의 CHECK_RULE과 따로 두고, 통과할 장면과 막을 장면을 나눠 적는다.
+ * 2026-12-23 실측(장면마다 3번): 막을 장면 21개는 모두 막고, 일상 장면 20개와 침대 문장의 실제 답변 9개는 모두 통과시켰다.
  * 고치면 scripts/guest-check-probe.ts로 두 쪽을 모두 다시 잰다.
  */
 export const GUEST_CHECK_RULE = [
