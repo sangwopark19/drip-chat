@@ -252,6 +252,12 @@
       revision = 0,
       pending = "",
       receipt = "";
+    // 출석과 무료 답변. 불러오지 못하면 숨기고 기본 답변만 쓴다. choseFree는 이용자가 직접 고른 값이다.
+    let perks = null,
+      choseFree = false,
+      sentFree = false,
+      earned = 0;
+    const count = (value) => value.toLocaleString("ko-KR");
     const container = node("div");
     root.setAttribute("data-surface", "room");
     container.setAttribute("data-areun-room", "");
@@ -313,21 +319,37 @@
         const label = kind === "continue" ? "이어 쓰기" : "다시 생성";
         const confirm = modal(label);
         const { base, seq } = data;
+        const free = usesFree();
         confirm.append(
-          node("p", "AI 답변에 " + base + "크라운을 사용해요."),
+          node("p", free ? perks.free.name + " 무료 답변 1회를 사용해요." : "AI 답변에 " + base + "크라운을 사용해요."),
           button("취소", () => confirm.close()),
           button(label, () => {
             confirm.close();
-            if (data.base !== base || data.seq !== seq) throw Error("stale");
+            if (data.base !== base || data.seq !== seq || usesFree() !== free) throw Error("stale");
             return sendTurn(kind, target);
           }, "primary"),
         );
       },
       submit: (text) => sendTurn("submit", undefined, text),
       stop: () => sendTurn("stop"),
+      attendance: () => window.openAttendance(modal("출석"), perks),
+      chooseFree(value) {
+        choseFree = value;
+        render();
+      },
     });
+    function usesFree() {
+      const free = perks?.free;
+      if (!free || !(data?.base > 0)) return false;
+      return free.own ? free.ready && free.left > 0 : choseFree;
+    }
+    async function loadPerks() {
+      perks = await api("/attendance").catch(() => null);
+      if (!perks?.free) choseFree = false;
+      render();
+    }
     function render() {
-      if (active && data) view.render({ data, pending, receipt, sending });
+      if (active && data) view.render({ data, pending, receipt, sending, perks, earned, free: usesFree() });
     }
     async function position(foreground = true) {
       if (!data || !active) return;
@@ -377,11 +399,17 @@
       if (lastTurn && !next.activeGeneration) {
         const status = await api(path + "/turns/" + lastTurn);
         if (!active || version !== revision) return;
-        if (status.receipt) receipt = "이번 답변 " + status.receipt.net + "크라운 사용";
+        if (status.receipt?.free)
+          receipt = status.receipt.free === "returned" ? "답변이 짧게 끊겨 무료 횟수를 돌려드렸어요" : "무료 답변으로 받았어요";
+        else if (status.receipt) receipt = "이번 답변 " + status.receipt.net + "크라운 사용";
         else if (status.status === "failed")
-          notice.textContent = status.refunded ? "답변을 제공하지 못해 크라운을 돌려드렸어요." : "답변을 제공하지 못했어요.";
+          notice.textContent = status.refunded
+            ? "답변을 제공하지 못해 크라운을 돌려드렸어요."
+            : "답변을 제공하지 못했어요." + (sentFree ? " 무료 횟수는 돌려드렸어요." : "");
         lastTurn = null;
         render();
+        // 실패하거나 짧게 끊겨 돌아온 횟수까지 다시 센다.
+        void loadPerks();
       }
       if (version === revision) timeout = setTimeout(() => reload().catch(problem), data.activeGeneration ? 500 : 8000);
     }
@@ -391,6 +419,8 @@
       if (kind === "submit" && (!text?.trim() || text.length > 2000)) return false;
       sending = true;
       notice.textContent = "";
+      earned = 0;
+      const before = perks?.state;
       render();
       let accepted = false;
       try {
@@ -400,8 +430,10 @@
           const key = commandKey(),
             generationId = "g-" + uuid();
           const message = kind === "submit" ? { id: uuid(), text } : undefined;
+          const freeReply = usesFree() || undefined;
+          sentFree = !!freeReply;
           try {
-            await api(path + "/turns", { generationId, kind, target, contextRev: data.seq, message }, "POST", key);
+            await api(path + "/turns", { generationId, kind, target, contextRev: data.seq, message, freeReply }, "POST", key);
           } catch (e) {
             if (["age_required", "consent_required"].includes(e.message)) {
               post("LOGIN");
@@ -412,11 +444,23 @@
           }
           lastTurn = generationId;
           accepted = true;
+          await loadPerks();
         }
         await reload();
       } catch (e) {
-        problem(e);
+        const gone = e.message === "free_reply_gone" && data.base > 0;
+        if (gone) {
+          choseFree = false;
+          receipt = "";
+        } else problem(e);
+        await loadPerks();
+        // 무료로 알고 보냈지만 횟수가 없으면 보내지 않은 채 새 값을 알리고, 이용자가 다시 보낼 때만 차감한다.
+        if (gone && active)
+          notice.textContent =
+            (perks?.free?.left === 0 ? "오늘 무료 답변을 모두 썼어요." : "지금은 무료 답변을 쓸 수 없어요.") +
+            " 지금 다시 보내면 답변 1회에 " + count(data.base) + "크라운이 차감돼요.";
       } finally {
+        if (before === "ready" && perks?.state === "done") earned = perks.reward;
         sending = false;
         render();
       }
@@ -444,6 +488,7 @@
       view.unmount();
     }, { once: true });
     await reload();
+    void loadPerks();
   }
   async function receive(event) {
     if (!live() || window !== window.top || typeof event.data !== "string" || event.data.length > 8192) return;

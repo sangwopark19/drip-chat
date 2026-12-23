@@ -20,6 +20,10 @@ import {
 import { approveMessage, authorizeRoom, readRoom } from "@/lib/access";
 import { expireStaleGenerations, getGeneration } from "@/lib/chat/generation";
 import { finishGeneration, reserveChatCharge } from "@/lib/chat/charge-recovery";
+import { freeRepliesUsed } from "@/lib/free-replies";
+import { checkBadges } from "@/lib/badges";
+import { attendanceRules } from "@/lib/settings";
+import { attendByTurn } from "./attendance";
 import { messageCost } from "@/lib/chat/pricing";
 import { settleReplyCharge } from "@/lib/chat/reply-charge";
 import { projectedText } from "@/lib/access/rooms";
@@ -33,7 +37,7 @@ import { statusWindowTag, type StatusWindowValues } from "@/lib/status-window";
 import { statusWindowReserveTokens, usageWithoutStatusWindow } from "@/lib/ai/status-window-budget";
 import { CONTINUE_STORY_TURN } from "@/lib/chat/memory-text";
 import { refreshMemoryBook } from "@/lib/chat/memory";
-import { aiPolicy, liveConsent } from "./ai-policy";
+import { aiPolicy, chatModelAllowed, chatModelId } from "./ai-policy";
 import { liveProvider } from "./live-provider";
 import { liveAiAvailable } from "./web-ai";
 import { recordUsage } from "@/lib/ai/usage";
@@ -41,7 +45,7 @@ import { resolvePersona } from "@/lib/chat/context";
 import { mobileHistory, memoryStatus } from "./memory-pass";
 import { activePasses } from "@/lib/passes";
 import { rateLimit } from "@/lib/rate-limit";
-import type { Executor } from "@/lib/points";
+import { kstDay, type Executor } from "@/lib/points";
 import { mobileGate } from "./auth/consent";
 import { lockFamily, type Principal } from "./auth/session";
 import { reserveCall, settleCall } from "./budget";
@@ -88,9 +92,8 @@ export const mockProvider: LocalProvider = {
     return false;
   },
 };
-async function mobileModel(tx: Executor) {
-  const id = liveConsent() ? aiPolicy()?.chat : "gemini-3-8-flash";
-  if (!id) return null;
+async function mobileModel(tx: Executor, id = chatModelId()) {
+  if (!id || !chatModelAllowed(id)) return null;
   const [model] = await tx
     .select()
     .from(aiModels)
@@ -98,7 +101,12 @@ async function mobileModel(tx: Executor) {
   if (!model || model.cost <= 0 || (model.earlyUntil && model.earlyUntil > new Date())) return null;
   return model;
 }
-async function quote(tx: Executor, userId: string, model: NonNullable<Awaited<ReturnType<typeof mobileModel>>>) {
+async function quote(
+  tx: Executor,
+  userId: string,
+  model: NonNullable<Awaited<ReturnType<typeof mobileModel>>>,
+  freeReply = false,
+) {
   const now = new Date();
   const passes = await activePasses(userId, now, tx);
   return messageCost({
@@ -108,11 +116,12 @@ async function quote(tx: Executor, userId: string, model: NonNullable<Awaited<Re
     noteExtended: false,
     memoryChunks: 0,
     unlimitedPass: passes.some((p) => p.kind === "unlimited" && p.startsAt <= now),
-  }).total;
+    freeReply,
+  });
 }
 export async function mobilePrice(userId: string) {
   const model = await mobileModel(db);
-  return model ? quote(db, userId, model) : null;
+  return model ? (await quote(db, userId, model)).total : null;
 }
 const consent = (userId: string) => and(eq(consentHeads.userId, userId), eq(consentHeads.topic, "chat_memory"));
 const command = (userId: string, key: string) => and(eq(turnCommands.userId, userId), eq(turnCommands.key, key));
@@ -175,8 +184,21 @@ export async function startTurn(
   const mac = createHmac("sha256", secret)
     .update(JSON.stringify([roomId, input]))
     .digest("hex");
-  if (!(await authorizeRoom(db, userId, roomId))) throw new TurnError(404, "unavailable");
+  const opened = await authorizeRoom(db, userId, roomId);
+  if (!opened) throw new TurnError(404, "unavailable");
   await expireStaleGenerations(roomId);
+  // 그날 첫 대화면 차감 전에 출석부터 인정한다. 거절할 것이 분명한 요청(재전송, 바뀐 방, 금지 입력, 겹친 단축어, 동의 없음)은 출석으로 세지 않는다.
+  const day = kstDay();
+  const rules = await attendanceRules(day);
+  const [sent] = await db.select({ key: turnCommands.key }).from(turnCommands).where(command(userId, key));
+  const commands = message?.text.includes("/") ? (await readRoom(db, userId, roomId))?.commands : undefined;
+  const counts =
+    !sent &&
+    !(message && parseCommand(message.text, commands).multiple) &&
+    opened.seq === input.contextRev &&
+    classify(instruction) !== "deny" &&
+    !(await mobileGate(db, userId, "chat_memory"));
+  const { attended, record } = counts ? await attendByTurn(userId, rules, day) : { attended: false, record: null };
   const claim = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock_shared(hashtext('areun.chat-charge'))`);
     await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
@@ -223,13 +245,28 @@ export async function startTurn(
       .onConflictDoNothing()
       .returning({ key: turnCommands.key });
     if (!receipt) throw new TurnError(409, "key_conflict");
-    const model = await mobileModel(tx);
-    if (!model || (policy && policy.chat !== model.id)) throw new TurnError(503, "unavailable");
+    // 화면이 무료 답변을 골랐으면 관리자가 정한 모델로, 아니면 앱의 기본 모델로 답한다.
+    const wanted = input.freeReply ? rules.free?.modelId ?? null : undefined;
+    const model = await mobileModel(tx, wanted);
+    if (!model || (policy && !Object.hasOwn(policy.recipients.chat_memory, model.id)))
+      throw input.freeReply ? new TurnError(409, "free_reply_gone") : new TurnError(503, "unavailable");
     const pass = await memoryStatus(tx, userId, roomId);
     const detailed = !!pass?.active && pass.enabled;
-    const total = await quote(tx, userId, model);
+    const free = attended && rules.free?.modelId === model.id ? rules.free : null;
+    const price = await quote(tx, userId, model, !!free && (await freeRepliesUsed(userId, day, tx)) < free.limit);
+    // 무료로 보고 보냈는데 남은 횟수가 없으면 말없이 차감하지 않는다.
+    if (input.freeReply && !price.freeReply && price.base > 0) throw new TurnError(409, "free_reply_gone");
     const charge = await reserveChatCharge(
-      { generationId, roomId, userId, characterId: room.workId, total, label: "대화", bonusOnly: room.nonCommercial },
+      {
+        generationId,
+        roomId,
+        userId,
+        characterId: room.workId,
+        total: price.total,
+        label: "대화",
+        bonusOnly: room.nonCommercial,
+        freeReply: price.freeReply && free ? { day, ...free } : null,
+      },
       tx,
     );
     return { room, model, messageId, charge, detailed, consentSeq: head.seq };
@@ -435,7 +472,8 @@ export async function startTurn(
               id: messageId,
               roomId,
               role: "assistant",
-              readerSubmit: input.kind === "submit" && !stopped && !reply.receipt.refunded,
+              readerSubmit:
+                input.kind === "submit" && !stopped && !reply.receipt.refunded && reply.receipt.freeReply !== "returned",
               content,
               variants: [content],
               cost: reply.cost,
@@ -456,7 +494,15 @@ export async function startTurn(
           const r = reply.receipt;
           await tx
             .update(turnCommands)
-            .set({ receipt: { base: r.base, extra: r.output + r.thinking, returned: r.refunded, net: reply.cost } })
+            .set({
+              receipt: {
+                base: r.base,
+                extra: r.output + r.thinking,
+                returned: r.refunded,
+                net: reply.cost,
+                ...(r.freeReply && { free: r.freeReply }),
+              },
+            })
             .where(command(userId, key));
           if (!stopped)
             await tx.insert(deliveries).values({
@@ -504,6 +550,7 @@ export async function startTurn(
           note: live.stats.charge ? "" : "unconfirmed",
         });
     }
+    if (record) await checkBadges(userId, "checkin");
     return turnStatus(userId, roomId, generationId);
   };
   return { generationId, duplicate: false, complete: run() };

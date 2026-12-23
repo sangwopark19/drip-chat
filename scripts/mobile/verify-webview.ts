@@ -25,7 +25,7 @@ async function verify() {
             const html = webViewDocument("1");
             return route.fulfill({ body: await html.text(), headers: Object.fromEntries(html.headers) });
           }
-          if (/^\/m\/(?:shared\.css|(?:shared|view|media|community|studio)\.js)$/.test(path) || path === "/icons/app-192.png")
+          if (/^\/m\/(?:shared\.css|(?:shared|view|media|community|studio|attendance)\.js)$/.test(path) || path === "/icons/app-192.png")
             return route.fulfill({ body: await readFile("public" + path), contentType: path.endsWith(".js") ? "text/javascript" : path.endsWith(".css") ? "text/css" : "image/png" });
           const reply = (data: unknown) => route.fulfill({ json: { v: 1, data } });
           if (path === "/api/mobile/v1/views/redeem")
@@ -53,6 +53,9 @@ async function verify() {
               messages: [{ role: "assistant", id: "a", text: '@도윤@ "반가워요."\nimg:clock' }],
               statusWindow: { display: { title: "게임 현황", fields: [{ id: "gameLevel", label: "레벨", key: "레벨", initial: "1" }] }, values: { gameLevel: "2" } } });
           if (screen === "room" && path === "/api/mobile/v1/rooms/test/position") return reply({});
+          if (screen === "room" && path === "/api/mobile/v1/attendance")
+            return reply({ state: "ready", reward: 150, days: 7, stamps: { filled: 2, total: 28, bonuses: [{ day: 3, bonus: 50 }] },
+              next: null, free: { name: "무료 모델", limit: 2, left: 2, ready: true, own: false } });
           if (screen === "studio" && path === "/api/mobile/v1/studio")
             return reply({ canCreate: true, canUpload: true, models: [{ id: "test", name: "모델", cost: 0, tier: "base", supportsReasoning: false }], categories: [{ id: "test", name: "일상" }], items: [] });
         }
@@ -93,6 +96,15 @@ async function verify() {
         await page.getByRole("option", { name: /시계를 고친다/ }).click();
         assert.equal((await field.inputValue()).trimEnd(), "/수리 고장 났나요?");
         await page.getByRole("button", { name: "보내기", exact: true }).waitFor();
+        await page.getByText("출석 보상 150크라운을 먼저 드려요", { exact: false }).waitFor();
+        await page.getByRole("button", { name: "무료 모델 무료 · 2회 남음", pressed: false }).click();
+        await page.getByRole("button", { name: "무료 모델 무료 · 2회 남음", pressed: true }).waitFor();
+        await page.getByText("무료 답변", { exact: true }).waitFor();
+        assert.equal((await field.inputValue()).trimEnd(), "/수리 고장 났나요?");
+        await page.getByRole("button", { name: "출석", exact: true }).click();
+        assert.equal(await page.getByRole("dialog").getByRole("listitem").count(), 28);
+        await page.getByRole("button", { name: "닫기", exact: true }).click();
+        assert.equal(await page.getByRole("dialog").count(), 0);
       } else {
         await page.getByRole("button", { name: /채팅 게임 만들기/ }).click();
         await page.getByRole("button", { name: "AI 초안" }).waitFor();
