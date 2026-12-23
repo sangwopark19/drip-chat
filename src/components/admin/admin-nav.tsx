@@ -30,7 +30,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-export type AdminNavCounts = { reports: number; reviews: number; payouts: number; tagRequests: number; feedback: number; refunds: number };
+export type AdminNavCounts = { reports: number; reviews: number; payouts: number; tagRequests: number; feedback: number; refunds: number; covers: number };
 
 type CountKey = keyof AdminNavCounts;
 
@@ -68,7 +68,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: typeo
       { href: "/admin/notices", label: "공지", icon: Megaphone },
       { href: "/admin/dev-notes", label: "개발자 노트", icon: Hammer },
       { href: "/admin/banners", label: "배너", icon: PanelsTopLeft },
-      { href: "/admin/public-covers", label: "공개 표지 심사", icon: BadgeCheck },
+      { href: "/admin/public-covers", label: "공개 표지 심사", icon: BadgeCheck, count: "covers" },
       { href: "/admin/home-lineup", label: "홈 캐릭터", icon: LayoutGrid },
       { href: "/admin/home-sections", label: "홈 섹션", icon: LayoutList },
       { href: "/admin/events", label: "이벤트", icon: PartyPopper },
