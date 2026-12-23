@@ -3,14 +3,14 @@ import { test } from "node:test";
 import { findPolicy, findPreviousPolicy, POLICIES } from "./index";
 import { MOBILE_POLICY_DATE, mobileReminder, mobileSection } from "./mobile";
 import { privacy as privacyBeforeAds } from "./previous/privacy-2026-12-11";
-import { AD_MEASUREMENT_EFFECTIVE_DATE, FORTUNE_EFFECTIVE_DATE, OVERHAUL_EFFECTIVE_DATE, PROMOTION_EFFECTIVE_DATE } from "./types";
+import { AD_MEASUREMENT_EFFECTIVE_DATE, FLAT_PRICE_TERMS_DATE, FORTUNE_EFFECTIVE_DATE, OVERHAUL_EFFECTIVE_DATE, PROMOTION_EFFECTIVE_DATE } from "./types";
 
 test("신규 앱 구매 조건은 현행·예정 약관에 똑같이 보이고 기존 시행일과 홍보 조항은 그대로다", () => {
   assert.equal(MOBILE_POLICY_DATE, "2026-12-22");
   for (const slug of ["terms", "creator"]) {
     const current = findPreviousPolicy(slug)!;
     const future = findPolicy(slug)!;
-    assert.equal(current.effectiveDate, OVERHAUL_EFFECTIVE_DATE);
+    assert.equal(current.effectiveDate, slug === "terms" ? FLAT_PRICE_TERMS_DATE : OVERHAUL_EFFECTIVE_DATE);
     assert.equal(future.effectiveDate, PROMOTION_EFFECTIVE_DATE);
     const app = mobileSection(current, true);
     assert.ok(app);
