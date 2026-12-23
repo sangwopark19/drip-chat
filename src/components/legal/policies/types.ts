@@ -41,10 +41,11 @@ export const AD_MEASUREMENT_EFFECTIVE_DATE = "2026-12-21";
 
 /**
  * 새해 운세 개정의 시행일. 개인정보처리방침, 쿠키 정책, 마케팅 정보 수신 동의가 함께 쓴다.
- * 시행 7일 전(2026-12-25)까지 공지를 올리고 이 개정을 운영에 반영한다. 늦어지면 공지한 날부터 7일 뒤로 이 값을 옮긴다(이 값만 바꾸면 된다).
+ * 대표가 2026-12-23에 12월 28일 시행으로 정했다. 23일에 공지해도 5일 전이라 방침에 적힌 7일보다 짧다. 그래서 정해지는 대로 바로 공지하고 운영에 반영한다.
+ * 공지나 반영이 12월 28일보다 늦어지면 이 값을 그 뒤로 옮긴다(이 값만 바꾸면 된다).
  * 운세 설정(관리자 → 설정 → 아른 새해 운세)은 이 날짜 전에 켜지 않는다. 개정 전 문서는 previous/의 *-2026-12-21.ts와 marketing.ts다.
  */
-export const FORTUNE_EFFECTIVE_DATE = "2027-01-01";
+export const FORTUNE_EFFECTIVE_DATE = "2026-12-28";
 
 /** "2026년 11월 3일" (시간대와 무관하게 문자열에서 바로 만든다) */
 export function effectiveDateLabel(date = POLICY_EFFECTIVE_DATE) {
