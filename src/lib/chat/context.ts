@@ -19,10 +19,13 @@ import { contextWindow } from "@/lib/chat/context-window";
 import { retrieveMemories } from "@/lib/chat/memory";
 import { CONTINUE_STORY_TURN, memoryQuery } from "@/lib/chat/memory-text";
 import { roomLorebookLimit, selectTurnSettings } from "@/lib/chat/turn-selection";
-import type { OutputLanguage } from "@/lib/config";
+import { ROOM_MESSAGES_LIMIT, type OutputLanguage } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
-import { activeStatusWindow, withStatusWindowOpening, type StatusWindowConfig } from "@/lib/status-window";
+import {
+  activeStatusWindow, readStatusWindow, statusWindowTag, stripStatusWindow, withStatusWindowOpening,
+  type ActiveStatusWindow, type StatusWindowConfig,
+} from "@/lib/status-window";
 import { templateShowsImages } from "@/lib/system-template";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
 
@@ -125,6 +128,57 @@ type BuildOptions = {
   /** 고정 상태창 (캐릭터 chatSettings.statusWindow). 채팅 답변에만 넘긴다. 보조 작업(추천 답장)은 넘기지 않아 태그 지시를 넣지 않는다 */
   statusWindow?: StatusWindowConfig | null;
 };
+
+/**
+ * 모델에 보낼 첫 게임 답변의 빠진 값만 이전 답변에서 복원한다. 과거 본문은 보내지 않는다.
+ * 대개 첫 답변 하나로 충분하며, 문맥 계산용으로 이미 읽어 둔 행도 부족할 때만 더 읽는다.
+ * 답변 수정·후보 선택으로 바뀔 수 있는 값은 화면처럼 현재 갈래의 content에서 읽는다.
+ */
+async function carryGameState(
+  roomId: string,
+  window: ActiveStatusWindow,
+  turns: PromptTurn[],
+  previous: { role: string; content: string }[],
+  loaded: number,
+  total: number,
+) {
+  const first = turns.find(t => t.role === "assistant");
+  const values = readStatusWindow(first?.content ?? "", window) ?? {};
+  const missing = new Set(window.fields.map(f => f.id).filter(id => !Object.hasOwn(values, id)));
+  if (!missing.size) return;
+
+  function absorb(reply: string) {
+    const state = readStatusWindow(reply, window);
+    if (!state) return;
+    for (const id of missing) {
+      if (!Object.hasOwn(state, id)) continue;
+      values[id] = state[id];
+      missing.delete(id);
+    }
+  }
+  for (let i = previous.length - 1; i >= 0 && missing.size; i--) {
+    if (previous[i].role === "assistant") absorb(previous[i].content);
+  }
+  // 화면에 불러오는 최근 메시지 범위에서만, 사용자 메시지도 개수에 포함해 역순으로 센다.
+  const end = Math.min(total, ROOM_MESSAGES_LIMIT);
+  for (let offset = loaded, batch = 24; missing.size && offset < end; batch *= 4) {
+    const rows = await db.select({
+      reply: sql<string | null>`case when ${messages.role} = 'assistant' then ${messages.content} end`,
+    }).from(messages).where(eq(messages.roomId, roomId))
+      .orderBy(desc(messages.createdAt), desc(messages.id))
+      .offset(offset).limit(Math.min(batch, end - offset));
+    if (!rows.length) break;
+    for (const { reply } of rows) {
+      if (reply) absorb(reply);
+      if (!missing.size) break;
+    }
+    offset += rows.length;
+  }
+  const tag = statusWindowTag(window, values);
+  if (!tag) return;
+  if (first) first.content = `${stripStatusWindow(first.content).text.trimEnd()}\n${tag}`;
+  else turns.unshift({ role: "assistant", content: tag });
+}
 
 /**
  * 시스템 프롬프트와 모델 입력 메시지를 만든다.
@@ -264,6 +318,13 @@ export async function buildChatContext(opts: BuildOptions) {
     turnInstruction,
     userGender: opts.persona.gender,
   });
+
+  if (start > 0 && opts.statusWindow?.gameLimits) {
+    const game = activeStatusWindow(opts.statusWindow);
+    if (game) {
+      await carryGameState(opts.room.id, game, turns, history.slice(0, history.length - windowed.length), rows.length, rows[0]?.roomTotal ?? 0);
+    }
+  }
 
   // 일부 모델은 첫 메시지가 user여야 하므로 대화 시작 신호를 넣는다.
   if (turns[0]?.role === "assistant") turns.unshift({ role: "user", content: "(대화를 시작합니다)" });

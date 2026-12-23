@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import { NextRequest } from "next/server";
+import { webViewDocument } from "@/lib/mobile/document";
 import { proxy } from "@/proxy";
 
 // 실제 웹뷰 스크립트를 실행하되 시간·브리지·문서와 네트워크만 시험용 구현으로 교체한다.
@@ -147,39 +148,68 @@ test("잠금·문서 종료 뒤에는 이미 요청한 응답과 대기 중인 �
   }
 });
 
-class Element {
-  children: Element[] = [];
-  textContent = "";
-  value = "";
-  hidden = false;
-  attributes: Record<string, string> = {};
-  onsubmit?: (event: { preventDefault(): void }) => Promise<void>;
-  onclick?: () => Promise<void>;
-  constructor(readonly tag: string) {}
-  append(...nodes: Element[]) { this.children.push(...nodes); }
-  replaceChildren(...nodes: Element[]) { this.children = nodes; }
-  setAttribute(name: string, value: string) { this.attributes[name] = value; }
-  before() {}
-  all(): Element[] { return this.children.flatMap((child) => [child, ...child.all()]); }
-}
 type Answer = (path: string, body: Record<string, unknown>) => { data?: unknown; code?: string };
+type Actions = {
+  submit: (text: string) => Promise<boolean>;
+  stop: () => Promise<boolean>;
+  media: (id: string) => void;
+  confirm: (kind: "regenerate" | "continue", target?: string) => void;
+  attendance: () => void;
+  chooseFree: (value: boolean) => void;
+};
+type Rendered = {
+  data: { base: number; statusWindow?: { values: { gameLevel: string } } };
+  pending: string;
+  receipt: string;
+  perks: { state: string; free: { left: number } | null } | null;
+  earned: number;
+  free: boolean;
+};
+type Element = { textContent: string; children: Element[]; onclick?: () => Promise<void> };
 
-// 대화방을 연다. answer는 /views/redeem을 뺀 요청에 답한다.
+// 대화방을 연다. answer는 /views/redeem을 뺀 요청에 답하고, 공통 화면은 받은 값만 기록한다.
 async function openRoom(answer: Answer) {
   const handlers = new Map<string, EventHandler>();
   const listen = (name: string, fn: EventHandler) => handlers.set(name, fn);
-  const window = { top: {} as unknown, addEventListener: listen, ReactNativeWebView: { postMessage() {} } };
-  window.top = window;
-  const root = new Element("main"), notice = new Element("div");
   const timers = new Map<number, () => void>();
+  const opened: { media?: string; attendance?: unknown } = {};
+  let actions!: Actions, rendered!: Rendered, retired = false;
+  const window = {
+    top: {} as unknown,
+    addEventListener: listen,
+    ReactNativeWebView: { postMessage() {} },
+    areunRoom: {
+      mount(_host: unknown, callbacks: Actions) {
+        actions = callbacks;
+        return {
+          render(state: Rendered) { rendered = state; },
+          position() { return undefined; },
+          unmount() { retired = true; },
+        };
+      },
+    },
+    openMedia(_dialog: unknown, _api: RenderApi, _room: string, message: { id: string }) { opened.media = message.id; },
+    openAttendance(_dialog: unknown, info: unknown) { opened.attendance = info; },
+  };
+  window.top = window;
+  const created: Element[] = [];
+  const element = () => {
+    const item = {
+      textContent: "", children: [] as Element[], setAttribute() {}, replaceChildren() {}, showModal() {}, close() {},
+      append(...nodes: Element[]) { item.children.push(...nodes); },
+    };
+    created.push(item);
+    return item;
+  };
+  const root = element(), notice = element();
   const document = {
     querySelector: () => root, querySelectorAll: () => [], getElementById: () => notice,
-    addEventListener: listen, createElement: (name: string) => new Element(name),
+    addEventListener: listen, createElement: element,
     documentElement: { scrollHeight: 100 }, body: { scrollHeight: 100 },
   };
   runInNewContext(script, {
     window, document, crypto, AbortController, addEventListener: listen, innerHeight: 600, scrollY: 0, scrollTo() {},
-    setInterval() {}, setTimeout(fn: () => void, ms: number) { timers.set(ms, fn); }, clearTimeout() {},
+    setInterval() {}, clearInterval() {}, setTimeout(fn: () => void, ms: number) { timers.set(ms, fn); }, clearTimeout() {},
     async fetch(path: string, options: { body?: string }) {
       const { data, code } = path.endsWith("/redeem")
         ? { data: { screen: "room", params: { roomId: "room" }, csrf: "test", epoch: 7, expiresAt: new Date(Date.now() + 600000).toISOString() } }
@@ -192,15 +222,21 @@ async function openRoom(answer: Answer) {
   });
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
-  const form = root.children.at(-1)!;
-  const input = form.children.find((child) => child.tag === "textarea")!;
   return {
-    root, form, input, notice, settle,
-    buttons: () => form.all().filter((child) => child.tag === "button" && child.attributes["aria-pressed"]),
-    async send(text: string) {
-      input.value = text;
-      await form.onsubmit!({ preventDefault() {} });
+    actions, notice, opened, settle,
+    state: () => rendered,
+    retired: () => retired,
+    leave() { handlers.get("pagehide")!({ data: "" }); },
+    texts: () => created.map((n) => n.textContent),
+    /** 확인 창에서 마지막으로 만든 같은 이름의 버튼을 누른다. */
+    async press(label: string) {
+      await created.findLast((n) => n.textContent === label && n.onclick)!.onclick!();
       await settle();
+    },
+    async send(text: string) {
+      const accepted = await actions.submit(text);
+      await settle();
+      return accepted;
     },
     async poll(ms: number) {
       timers.get(ms)!();
@@ -209,35 +245,54 @@ async function openRoom(answer: Answer) {
   };
 }
 
-test("전송 후 승인된 중간 답변을 입력란 앞에 표시하고 실패 시 비운다", async () => {
-  let generation: unknown, clear = false;
-  const { root, form, send, poll } = await openRoom((path, body) => {
+test("웹뷰 전송은 공통 화면에 승인된 중간 답변과 상태창만 넣고 실패·잠금 시 비운다", async () => {
+  let generation: unknown, clear = false, stops = 0, sent = 0;
+  const view = await openRoom((path, body) => {
     if (path === "/attendance") return { code: "unavailable" };
-    if (path.endsWith("/turns")) generation = body.generationId;
+    if (path.endsWith("/turns")) {
+      sent++;
+      generation = body.generationId;
+    }
+    if (path.endsWith("/stop")) stops++;
     return {
       data: path.includes("/turns/")
         ? { text: "검사한 문장", status: clear ? "failed" : "streaming", clear }
-        : { base: 60, title: "일반 작품", messages: [], seq: 1, activeGeneration: generation },
+        : { base: 60, title: "일반 작품", messages: [{ id: "m", role: "assistant", text: "안녕하세요" }],
+            seq: 1, activeGeneration: generation, statusWindow: { values: { gameLevel: "2" } } },
     };
   });
-  const pending = root.children.at(-2)!;
-  assert.equal(form.tag, "form");
-  assert.equal(pending.tag, "p");
-  assert.equal(pending.hidden, true);
-  await send("안녕");
-  assert.equal(pending.hidden, false);
-  assert.equal(pending.textContent, "검사한 문장");
+  const { actions, state } = view;
+  assert.equal(state().pending, "");
+  assert.equal(state().data.statusWindow?.values.gameLevel, "2");
+  // 출석을 조회하지 못해도 기본 답변은 그대로 보낸다.
+  assert.equal(state().perks, null);
+  assert.equal(state().free, false);
+  actions.media("m");
+  assert.equal(view.opened.media, "m");
+  await actions.stop();
+  assert.equal(stops, 0);
+  assert.equal(await actions.submit("가".repeat(2001)), false);
+  assert.equal(await actions.submit("안녕"), true);
+  assert.equal(state().pending, "검사한 문장");
+  assert.equal(await actions.submit("중복 전송"), false);
+  assert.equal(sent, 1);
+  assert.equal(stops, 0);
   clear = true;
-  await poll(500);
-  assert.equal(pending.textContent, "");
-  assert.equal(pending.hidden, true);
+  await view.poll(500);
+  assert.equal(state().pending, "");
+  await actions.stop();
+  assert.equal(stops, 1);
+  view.leave();
+  assert.equal(view.retired(), true);
+  assert.equal(await actions.submit("퇴장 뒤 전송"), false);
+  assert.equal(sent, 1);
 });
 
 const stamps = { filled: 2, total: 28, bonuses: [{ day: 3, bonus: 50 }] };
 const freeModel = { name: "무료 모델", limit: 2, ready: true, own: false };
 
 test("무료 답변은 직접 골랐을 때만 보내고, 횟수가 없으면 글을 남긴 채 새 값을 알린 뒤 다시 보낼 때 차감한다", async () => {
-  let left = 1, state = "ready", generation: string | undefined;
+  let left = 1, state = "ready";
   const turns: Record<string, unknown>[] = [];
   const view = await openRoom((path, body) => {
     if (path === "/attendance") return { data: { state, reward: 150, days: 7, stamps, next: null, free: { ...freeModel, left } } };
@@ -246,38 +301,61 @@ test("무료 답변은 직접 골랐을 때만 보내고, 횟수가 없으면 �
       state = "done";
       if (body.freeReply && !left) return { code: "free_reply_gone" };
       if (body.freeReply) left--;
-      generation = String(body.generationId);
       return { data: {} };
     }
     if (path.includes("/turns/")) return { data: { status: "done", receipt: { net: 0, free: "used" } } };
     return { data: { base: 60, title: "일반 작품", messages: [], seq: 1 } };
   });
-  const pressed = () => view.buttons().map((b) => [b.textContent, b.attributes["aria-pressed"]]);
   // 기본 모델을 말없이 바꾸지 않는다.
-  assert.deepEqual(pressed(), [["기본 · 60크라운", "true"], ["무료 모델 무료 · 1회 남음", "false"]]);
-  assert.ok(view.form.all().some((n) => n.textContent.includes("출석 보상 150크라운을 먼저 드려요")));
+  assert.equal(view.state().free, false);
+  assert.equal(view.state().perks?.state, "ready");
+  view.actions.attendance();
+  assert.equal(view.opened.attendance, view.state().perks);
 
-  await view.buttons()[1].onclick!();
-  await view.send("첫 대화");
+  view.actions.chooseFree(true);
+  assert.equal(view.state().free, true);
+  assert.equal(await view.send("첫 대화"), true);
   assert.equal(turns[0].freeReply, true);
-  assert.equal(view.input.value, "");
-  const earned = () => view.form.all().some((n) => n.textContent === "오늘 출석했어요. 보상 150크라운을 받았어요.");
-  assert.ok(earned());
+  assert.equal(view.state().earned, 150);
+  assert.equal(view.state().receipt, "무료 답변으로 받았어요");
   assert.equal(view.notice.textContent, "");
-  assert.ok(generation);
   // 마지막 횟수를 쓴 뒤에도 고른 값은 그대로다. 다음 전송을 서버가 거절해야 기본 답변으로 돌아간다.
-  assert.deepEqual(pressed().at(-1), ["무료 모델 무료 · 0회 남음", "true"]);
+  assert.equal(view.state().perks?.free?.left, 0);
+  assert.equal(view.state().free, true);
 
-  await view.send("한 번 더");
+  // 거절되면 false를 돌려주므로 입력한 글이 남는다.
+  assert.equal(await view.send("한 번 더"), false);
   assert.equal(turns[1].freeReply, true);
-  assert.equal(view.input.value, "한 번 더");
   assert.equal(view.notice.textContent, "오늘 무료 답변을 모두 썼어요. 지금 다시 보내면 답변 1회에 60크라운이 차감돼요.");
-  assert.deepEqual(pressed(), []);
-  assert.equal(earned(), false);
+  assert.equal(view.state().free, false);
+  assert.equal(view.state().earned, 0);
+  assert.equal(view.state().receipt, "");
 
-  await view.send("한 번 더");
+  assert.equal(await view.send("한 번 더"), true);
   assert.equal("freeReply" in turns[2], false);
-  assert.equal(view.input.value, "");
+});
+
+test("이어 쓰기는 무료인지 크라운인지 확인 창에 보인 값으로만 보낸다", async () => {
+  let left = 1;
+  const turns: Record<string, unknown>[] = [];
+  const view = await openRoom((path, body) => {
+    if (path === "/attendance")
+      return { data: { state: "done", reward: 100, days: 7, stamps: null, next: null, free: { ...freeModel, left, own: true } } };
+    if (path.endsWith("/turns")) {
+      turns.push(body);
+      left = 0;
+    }
+    if (path.includes("/turns/")) return { data: { status: "done", receipt: { net: 0, free: "used" } } };
+    return { data: { base: 60, title: "일반 작품", messages: [], seq: 1 } };
+  });
+  view.actions.confirm("continue");
+  assert.ok(view.texts().includes("무료 모델 무료 답변 1회를 사용해요."));
+  await view.press("이어 쓰기");
+  assert.equal(turns[0].freeReply, true);
+  view.actions.confirm("continue");
+  assert.ok(view.texts().includes("AI 답변에 60크라운을 사용해요."));
+  await view.press("이어 쓰기");
+  assert.equal("freeReply" in turns[1], false);
 });
 
 test("앱의 기본 모델이 무료 답변 모델이면 고르지 않아도 무료로 보내고, 조회가 안 되면 기본 답변만 보낸다", async () => {
@@ -293,26 +371,26 @@ test("앱의 기본 모델이 무료 답변 모델이면 고르지 않아도 무
       }
       return { data: { base: 10, title: "일반 작품", messages: [], seq: 1 } };
     });
-    assert.deepEqual(view.buttons(), []);
+    assert.equal(view.state().free, known);
     await view.send("안녕");
     assert.equal(turns[0].freeReply, known ? true : undefined);
-    // 횟수를 다 쓰면 다음 답변에 드는 크라운을 입력칸 위에 먼저 보인다.
-    assert.equal(view.form.all().some((n) => n.textContent.includes("이제 답변 1회에 10크라운")), known);
+    assert.equal(view.state().free, false);
     await view.send("또 안녕");
     assert.equal("freeReply" in turns[1], false);
   }
 });
 
-test("앱 화면이 불러오는 스크립트는 모두 앱 호스트에서 열린다", () => {
-  const files = [...readFileSync("src/app/m/bootstrap/route.ts", "utf8").matchAll(/src="(\/m\/[^"]+)"/g)].map((m) => m[1]);
-  assert.ok(files.includes("/m/view.js") && files.includes("/m/attendance.js"));
+test("앱 화면이 불러오는 파일은 모두 앱 호스트에서 열린다", async () => {
+  const files = [...(await webViewDocument("1").text()).matchAll(/(?:src|href)="(\/m\/[^"]+)"/g)].map((m) => m[1]);
+  for (const path of ["/m/view.js", "/m/shared.js", "/m/shared.css", "/m/attendance.js"]) assert.ok(files.includes(path), path);
   const config = process.env.MOBILE_CONFIG;
   process.env.MOBILE_CONFIG = "{}";
   try {
     const status = (path: string) =>
       proxy(new NextRequest("http://127.0.0.1:3817" + path, { headers: { host: "127.0.0.1:3817" } })).status;
     for (const path of files) {
-      assert.ok(existsSync("public" + path), path);
+      // 공통 화면(shared)은 커밋하지 않고 빌드할 때 만든다.
+      if (!path.startsWith("/m/shared.")) assert.ok(existsSync("public" + path), path);
       assert.equal(status(path), 200, path);
     }
     assert.equal(status("/m/other.js"), 404);

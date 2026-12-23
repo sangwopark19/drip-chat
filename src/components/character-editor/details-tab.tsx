@@ -16,6 +16,7 @@ import { DRAFT_LIMITS, type DraftDetails } from "@/lib/validation/character";
 import { AiGenerateButton } from "./ai-generate-button";
 import { ChipInput } from "./chip-input";
 import { BoxedTextarea, InfoTip, InputBox, RequiredMark } from "./field";
+import { GameSettings } from "./game-settings";
 import { StatusWindowCard } from "./status-window-card";
 import { SystemTemplateDialog } from "./system-template-dialog";
 import { hasProblem, type TabProps } from "./types";
@@ -87,6 +88,7 @@ export function DetailsTab({ draft, update, problems, onOpenCast, characterId }:
   );
   let placeholder = DETAILS_PLACEHOLDER;
   if (template === "simulation") {
+    if (draft.chatSettings.game) label = "세계관과 등장인물";
     description = (
       <>
         시뮬레이션을 풍부하게 만들 세계관과 캐릭터 정보를 추가해주세요
@@ -103,23 +105,25 @@ export function DetailsTab({ draft, update, problems, onOpenCast, characterId }:
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-col gap-1">
-          <span className="flex items-center gap-1 text-[15px] font-semibold">
-            시스템 템플릿
-            <RequiredMark />
-          </span>
-          <p className="text-xs text-muted-foreground">원하는 템플릿을 선택해 주세요</p>
+      {draft.chatSettings.game ? <GameSettings draft={draft} update={update} problems={problems} /> : (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-col gap-1">
+            <span className="flex items-center gap-1 text-[15px] font-semibold">
+              시스템 템플릿
+              <RequiredMark />
+            </span>
+            <p className="text-xs text-muted-foreground">원하는 템플릿을 선택해 주세요</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTemplateOpen(true)}
+            className="flex h-12 items-center justify-between gap-2 rounded-lg border border-input px-3.5 text-left text-sm font-medium transition-colors hover:bg-accent/50 dark:bg-input/30"
+          >
+            {templateLabel(template)}
+            <ChevronRight className="size-4 text-muted-foreground" />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setTemplateOpen(true)}
-          className="flex h-12 items-center justify-between gap-2 rounded-lg border border-input px-3.5 text-left text-sm font-medium transition-colors hover:bg-accent/50 dark:bg-input/30"
-        >
-          {templateLabel(template)}
-          <ChevronRight className="size-4 text-muted-foreground" />
-        </button>
-      </div>
+      )}
 
       <WorldLinkField worldId={draft.worldId} onChange={(worldId) => update({ worldId })} characterId={characterId} />
 
@@ -228,7 +232,7 @@ export function DetailsTab({ draft, update, problems, onOpenCast, characterId }:
         </div>
       )}
 
-      <StatusWindowCard draft={draft} update={update} problems={problems} />
+      {!draft.chatSettings.game && <StatusWindowCard draft={draft} update={update} problems={problems} />}
 
       <DetailsCard draft={draft} update={update} problems={problems} />
 

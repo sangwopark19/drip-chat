@@ -9,7 +9,6 @@ import { createIdGenerator, DefaultChatTransport } from "ai";
 import { AlertTriangle, ChevronLeft, Coins, Lock, Menu, PanelRightClose, PanelRightOpen, Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { ReportDialog } from "@/components/common/report-dialog";
-import { FaceImg } from "@/components/common/face-img";
 import { HideAppHeader } from "@/components/layout/hide-app-header";
 import {
   AlertDialog,
@@ -68,7 +67,8 @@ import { RoomInfo, useRoomInfoPanel } from "./room-info";
 import { storeVisit } from "./store-visit";
 import { followsReply, roomReadings } from "./room-reading";
 import { applyRoomSyncs } from "./room-sync";
-import { useChatSettings, type TextSize } from "./settings-store";
+import { useChatSettings } from "./settings-store";
+import { ReadingColumn, RoomHeader, RoomOpening, RoomTitle, readerTextClass } from "./room-layout";
 import { ListenDialog, type ListenEstimate } from "./listen-dialog";
 import type { VoiceQuote } from "@/lib/voices";
 import { StatusWindowPanel } from "./status-window-panel";
@@ -1404,7 +1404,7 @@ export function ChatView(props: ChatViewProps) {
   };
   const avatar = character.images[0]?.url;
   const avatarFace = character.images[0]?.face;
-  const textSize = cn(READER_SIZE[settings.textSize], "leading-[1.68] tracking-[-.012em] [text-wrap:pretty] [word-break:normal]");
+  const textSize = readerTextClass(settings.textSize);
   const bubbleClass = (BUBBLE_COLORS.find((b) => b.value === room.bubble) ?? BUBBLE_COLORS[0]).className;
   const storyMode = room.storyMode;
   const lastAssistantId = [...messages].reverse().find((m) => m.role === "assistant")?.id;
@@ -1423,24 +1423,14 @@ export function ChatView(props: ChatViewProps) {
       )}
     >
       <HideAppHeader desktop zeroHeight />
-      <header className="shrink-0 border-b border-border/70">
-        <div className="mx-auto flex h-[57px] w-full max-w-[978px] items-center gap-1 px-2 sm:h-[65px] sm:gap-2 sm:px-3.5">
+      <RoomHeader>
             <Button variant="ghost" size="icon" className="size-10" asChild aria-label="채팅 목록">
               <Link href="/chats"><ChevronLeft className="size-5" /></Link>
             </Button>
             <Link href={`/character/${character.id}`} id={headerId} aria-label="캐릭터로 돌아가기" aria-labelledby={`${headerId}-title ${headerId}`} className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md focus-visible:outline-2 focus-visible:outline-primary">
-              <FaceImg src={avatar} face={avatarFace} name={character.name} className="size-[34px] sm:size-[39px]" />
-              <div id={`${headerId}-title`} className="min-w-0">
-                <p className="flex items-center gap-1.5 text-[17px] font-bold leading-tight tracking-tight">
-                  <span className="truncate">{character.name}</span>
-                  {" "}{character.isAdult && !hideContent && <span className="shrink-0 rounded bg-rose-500/15 px-1 text-xs text-rose-700 dark:text-rose-300">19</span>}
-                </p>{" "}
-                {!hideContent && (
-                  <p className="mt-0.5 truncate text-[13px] leading-tight text-muted-foreground">
-                    {Array.from(new Set([room.title, props.scenario?.title, latestMeta.date, latestMeta.location].filter(Boolean))).join(" · ")}
-                  </p>
-                )}
-              </div>
+              <RoomTitle id={`${headerId}-title`} name={character.name} avatar={avatar} face={avatarFace}
+                badge={character.isAdult && !hideContent && <span className="shrink-0 rounded bg-rose-500/15 px-1 text-xs text-rose-700 dark:text-rose-300">19</span>}
+                subtitle={hideContent ? undefined : Array.from(new Set([room.title, props.scenario?.title, latestMeta.date, latestMeta.location].filter(Boolean))).join(" · ")} />
             </Link>
             <Link href={storePath} onNavigate={enterStore} className="hidden min-h-10 items-center gap-1 rounded-lg px-2 text-sm font-semibold hover:bg-muted sm:inline-flex">
               <Coins className="size-4 text-primary" /><span className="sr-only">보유 {POINT_NAME}</span> {points.toLocaleString()}
@@ -1487,8 +1477,7 @@ export function ChatView(props: ChatViewProps) {
                 />
               </SheetContent>
             </Sheet>
-        </div>
-      </header>
+      </RoomHeader>
 
       {/* 상단 고정은 입력창·머리를 제외한 대화 칸 안에서만 높이를 쓴다. */}
       <div className="flex min-h-0 flex-1 flex-col">
@@ -1519,7 +1508,7 @@ export function ChatView(props: ChatViewProps) {
         // relative: 대화 안의 절대 위치 요소(sr-only 이름 등)가 이 스크롤 칸을 기준으로 삼게 해 페이지 높이를 늘리지 않게 한다.
         className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:[scrollbar-gutter:stable_both-edges]"
       >
-        <div ref={contentRef} className="mx-auto flex w-[calc(100%_-_36px)] max-w-[700px] flex-col gap-3 pt-3 pb-[18px] sm:pt-[19px] sm:pb-8">
+        <ReadingColumn ref={contentRef}>
           {hideContent ? (
             <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed px-6 py-16 text-center">
               <span className="flex size-12 items-center justify-center rounded-full bg-muted">
@@ -1539,38 +1528,31 @@ export function ChatView(props: ChatViewProps) {
             </div>
           ) : (
             <>
-              <div className="space-y-1">
-                <p className="text-xs leading-5 text-muted-foreground">캐릭터의 답변은 AI가 생성한 창작물이며 사실이 아닐 수 있어요.</p>
-                {room.branchedFrom && messages.length > 0 && (
-                  <p className="text-xs text-muted-foreground">다른 대화방에서 분기한 대화예요.</p>
+              <RoomOpening
+                title={props.scenario?.title}
+                branched={!!room.branchedFrom}
+                hasMessages={messages.length > 0}
+                guide={props.opening.playGuide}
+                situation={props.opening.situation && (
+                  <SituationBody text={props.opening.situation} images={bodyImages} character={{ name: character.name, imageUrl: avatar, imageFace: avatarFace }}
+                    speakers={roster} resolveSpeaker={resolveOpening} storyMode={storyMode} textClassName={textSize} className={cn(textSize, "py-3 not-italic text-foreground")} />
                 )}
-                {(props.opening.situation || props.opening.playGuide) && (
-                  <details open={!props.opening.firstMessage && !messages.length}>
-                    <summary className="cursor-pointer py-2 font-serif font-semibold hover:text-primary">
-                      {props.scenario?.title || "첫 장면"} <span className="ml-1.5 font-sans text-[13px] font-normal text-muted-foreground">장면과 가이드</span>
-                    </summary>
-                    {props.opening.situation && (
-                      <SituationBody text={props.opening.situation} images={bodyImages} character={{ name: character.name, imageUrl: avatar, imageFace: avatarFace }}
-                        speakers={roster} resolveSpeaker={resolveOpening} storyMode={storyMode} textClassName={textSize} className={cn(textSize, "py-3 not-italic text-foreground")} />
-                    )}
-                    {props.opening.playGuide && <p className="whitespace-pre-wrap rounded-lg bg-muted p-3 text-sm leading-relaxed">{props.opening.playGuide}</p>}
-                  </details>
+              >
+                {props.opening.firstMessage && (
+                  <OpeningReply
+                    text={props.opening.firstMessage}
+                    // 시작 설정이 첫 대사 화자(인물 카드)를 정했으면 그 인물의 이름·얼굴로 그린다 (얼굴이 없으면 이름 첫 글자).
+                    name={props.opening.speaker?.name ?? character.name}
+                    avatarUrl={props.opening.speaker ? props.opening.speaker.imageUrl : avatar}
+                    avatarFace={props.opening.speaker ? props.opening.speaker.imageFace : avatarFace}
+                    storyMode={storyMode}
+                    textClassName={textSize}
+                    images={bodyImages}
+                    resolveSpeaker={openingResolve}
+                    speakerRoster={roster}
+                  />
                 )}
-              </div>
-              {props.opening.firstMessage && (
-                <OpeningReply
-                  text={props.opening.firstMessage}
-                  // 시작 설정이 첫 대사 화자(인물 카드)를 정했으면 그 인물의 이름·얼굴로 그린다 (얼굴이 없으면 이름 첫 글자).
-                  name={props.opening.speaker?.name ?? character.name}
-                  avatarUrl={props.opening.speaker ? props.opening.speaker.imageUrl : avatar}
-                  avatarFace={props.opening.speaker ? props.opening.speaker.imageFace : avatarFace}
-                  storyMode={storyMode}
-                  textClassName={textSize}
-                  images={bodyImages}
-                  resolveSpeaker={openingResolve}
-                  speakerRoster={roster}
-                />
-              )}
+              </RoomOpening>
 
               {messages.map((m, i) => {
                 const isLast = i === messages.length - 1;
@@ -1697,7 +1679,7 @@ export function ChatView(props: ChatViewProps) {
               )}
             </>
           )}
-        </div>
+        </ReadingColumn>
       </div>
 
       </div>
@@ -1957,9 +1939,3 @@ export function ChatView(props: ChatViewProps) {
     </div>
   );
 }
-
-const READER_SIZE: Record<TextSize, string> = {
-  sm: "text-sm sm:text-[15px]",
-  md: "text-base sm:text-[17px]",
-  lg: "text-lg sm:text-[19px]",
-};

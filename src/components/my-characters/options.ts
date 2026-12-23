@@ -1,5 +1,7 @@
 export const MY_CHARACTER_TABS = [
   { value: "all", label: "전체" },
+  { value: "character", label: "캐릭터챗" },
+  { value: "game", label: "채팅 게임" },
   { value: "public", label: "공개" },
   { value: "private", label: "비공개" },
   { value: "link", label: "링크 공개" },

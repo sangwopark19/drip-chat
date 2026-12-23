@@ -6,6 +6,7 @@ export function problemTarget({ field, index = 0 }: DraftProblem, draft: Charact
   const actor = draft.cast[index]?.id;
   const command = draft.chatSettings.commands?.[index]?.id;
   const targets: Record<DraftField, string> = {
+    game: "game-settings",
     image: "character-main-image",
     coverImage: "character-cover-image",
     name: "character-name",

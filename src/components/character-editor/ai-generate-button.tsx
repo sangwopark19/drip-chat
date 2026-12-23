@@ -43,6 +43,7 @@ function generationContext(draft: CharacterDraft) {
     name: draft.name,
     description: storedIntroduction(draft).description,
     systemTemplate: draft.systemTemplate,
+    ...(draft.chatSettings.game && { game: { goal: draft.chatSettings.game.goal, rules: draft.chatSettings.game.rules } }),
     systemPrompt: draft.systemPrompt,
     details: draft.details,
     tags: draft.tags,
