@@ -505,13 +505,81 @@ test("간편 호감도는 감정과 숫자만 복원하고 보류된 답변과 �
   assert.doesNotMatch(JSON.stringify(read), /비공개 조건|몰래 바꿔|<hud/);
 });
 
+test("선택한 장면과 발동한 설정은 앱 채팅에만 적용하고 공개 항목·안전한 상태값만 독자에게 돌려준다", async () => {
+  const { roomId, workId, userId } = fixture;
+  const path = "/rooms/" + roomId;
+  const p = await mobilePrincipal(request("/me"), db, "dev");
+  assert.ok(p);
+  const [work] = await db.select().from(characters).where(eq(characters.id, workId));
+  const cast = [{
+    id: "actor", name: "도윤", aliases: ["두리"], keywords: [], role: "주인",
+    profile: "인물 설정 원본", speech: "차분한 말투", relations: "고객과 점주",
+  }];
+  const start = { ...work.scenarios[0], firstSpeakerId: "actor", castIds: ["actor"], location: "창가", playGuide: "책을 찾으세요." };
+  const command = { id: "secretcmd", name: "서가", description: "책 고르기", instruction: "서가 순서대로 세 권을 추천한다." };
+  const [approved] = await db.update(characters).set({
+    systemPrompt: "책방 비밀 규칙", systemTemplate: "default", cast,
+    scenarios: [{ ...start, id: "other", firstMessage: "다른 장면 원본" }, start],
+    keywordBooks: [
+      { id: "red", keywords: ["붉은책"], content: "발동한 로어북" },
+      { id: "blue", keywords: ["파란책"], content: "미발동 로어북" },
+    ],
+    chatSettings: {
+      commands: [command],
+      statusWindow: { enabled: true, fields: [
+        { id: "place", label: "장소", source: "location", hint: "상태창 비밀 지시" },
+        { id: "score", label: "포인트", initial: "4" },
+      ] },
+    },
+  }).where(eq(characters.id, workId)).returning();
+  const version = await submitWork(db, work.creatorId, workId);
+  assert.ok(await reviewWork(db, version.id, "approved"));
+  await db.update(characters).set({ systemPrompt: "미승인 설정 원본", cast: [] }).where(eq(characters.id, workId));
+  await submitWork(db, work.creatorId, workId);
+  const view = await call(path);
+  assert.equal(view.opening.speaker, "도윤");
+  assert.equal(view.opening.playGuide, "책을 찾으세요.");
+  assert.deepEqual(view.commands, [{ id: "command0", name: "서가", description: "책 고르기" }]);
+  assert.deepEqual(view.statusWindow.values, { field0: "창가", field1: "4" });
+  assert.doesNotMatch(JSON.stringify(view), /비밀|차분한 말투|고객과 점주|원본|두리|secretcmd|로어북|세 권/);
+  const balance = await getBalance(userId);
+  const userMessage = { id: randomUUID(), text: "/서가 도윤, 붉은책이 있나요?" };
+  let prompt = "", text = "";
+  const result = await startTurn(p, roomId, randomUUID(), {
+    generationId: "g-" + randomUUID(), kind: "submit", contextRev: view.seq, withImage: false, message: userMessage,
+  }, randomBytes(32), {
+    async *generate(input) {
+      prompt = JSON.stringify(input);
+      text = input.text;
+      yield '@도윤@ "여기요."\n<hud 장소="계산대" 포인트="5"/>';
+    },
+    async check() { return false; },
+  });
+  assert.equal((await result.complete)?.status, "done");
+  assert.equal(text, "도윤, 붉은책이 있나요?");
+  for (const secret of ["책방 비밀 규칙", "인물 설정 원본", "세 권", "발동한 로어북", "상태창 비밀 지시"]) {
+    assert.ok(prompt.includes(secret));
+  }
+  assert.doesNotMatch(prompt, /미승인|다른 장면|미발동|PROFILE_PRIVATE|secretcmd/);
+  const [row] = await db.select().from(messages).where(eq(messages.id, userMessage.id));
+  assert.deepEqual(row.meta.command, { id: command.id, name: command.name });
+  const saved = await call(path);
+  assert.deepEqual(saved.statusWindow.values, { field0: "계산대", field1: "5" });
+  assert.equal(saved.messages.at(-1).text, '@도윤@ "여기요."');
+  assert.doesNotMatch(JSON.stringify(saved), /비밀|차분한 말투|고객과 점주|원본|두리|secretcmd|로어북|세 권|<hud/);
+  assert.equal(await getBalance(userId), balance - 60);
+  await db.update(characters).set({ scenarios: work.scenarios, cast: [], systemPrompt: work.systemPrompt,
+    keywordBooks: work.keywordBooks, chatSettings: work.chatSettings }).where(eq(characters.id, approved.id));
+});
+
 test("앱의 첫 장면은 키가 일치하는 승인본의 공개 평문만 실제 호칭으로 보여 준다", async () => {
   const { roomId, workId } = fixture;
   const path = "/rooms/" + roomId;
   const [work] = await db.select().from(characters).where(eq(characters.id, workId));
   const selected = {
     ...work.scenarios[0], title: "첫 만남", situation: "{{user}}의 책이 있다.",
-    firstMessage: "{{char}}에서 왔습니다.", playGuide: "표시 금지", replySuggestions: ["표시 금지"],
+    firstMessage: "{{char}}에서 왔습니다.", playGuide: "{{user}}의 책을 찾아보세요.",
+    replySuggestions: ["함께 찾아요.", "금지표식", "판정보류", "/files/u/hidden", "<a>표시 금지</a>"],
   };
   async function submit(situation: string, approve = true, id = selected.id) {
     await db.update(characters).set({
@@ -523,7 +591,10 @@ test("앱의 첫 장면은 키가 일치하는 승인본의 공개 평문만 실
   await submit(selected.situation);
   await submit("직전 수정 미승인", false);
   const view = await call(path);
-  assert.deepEqual(view.opening, { title: selected.title, situation: "나의 책이 있다.", firstMessage: "토요일의 책방에서 왔습니다." });
+  assert.deepEqual(view.opening, {
+    title: selected.title, situation: "나의 책이 있다.", firstMessage: "토요일의 책방에서 왔습니다.",
+    playGuide: "나의 책을 찾아보세요.", replySuggestions: ["함께 찾아요."],
+  });
   assert.doesNotMatch(JSON.stringify(view), /직전 수정 미승인|표시 금지|PROFILE_PRIVATE/);
   for (const text of ["금지표식", "판정보류", "/files/u/hidden", "<a>mac</a>"]) {
     await submit(text);

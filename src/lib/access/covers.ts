@@ -12,25 +12,27 @@ import { lockFamily, type Principal } from "@/lib/mobile/auth/session";
 import { liveAiAvailable } from "@/lib/mobile/web-ai";
 import type { Executor } from "@/lib/points";
 import { rateLimit } from "@/lib/rate-limit";
+import { mobileCoverId, mobileCoverUrl, type StudioData } from "@/lib/validation/mobile-studio";
 import { notBlockedWork } from "./blocks";
 import { inspectImage, sealMedia, unsealMedia } from "./media-live";
 import { response } from "./start";
 import { eligibleWork, MOBILE_POLICY } from "./works";
 
 const file = z.strictObject({ bytes: z.base64().min(100).max(2_796_204) });
-const prefix = "/files/mobile-cover/";
-export const coverUrl = (id: string) => prefix + id + ".webp";
-export function coverId(url: string | undefined) {
-  const parsed = z.uuid().safeParse(url?.slice(prefix.length, -5));
-  return parsed.success && coverUrl(parsed.data) === url ? parsed.data : null;
-}
-export async function ownedCover(tx: Executor, userId: string, id: string) {
-  const [row] = await tx
+export const coverUrl = mobileCoverUrl;
+export const coverId = mobileCoverId;
+
+/** 저장·제출 시 현재 정책으로 검사한 본인 파일을 한 번에 잠가 회수와의 경합을 방지한다. */
+export async function ownsStudioCovers(tx: Executor, userId: string, input: Pick<StudioData, "coverId" | "assets">) {
+  const ids = [...(input.coverId ? [input.coverId] : []), ...(input.assets ?? []).map(asset => asset.coverId)];
+  if (!ids.length) return true;
+  if (new Set(ids).size !== ids.length) return false;
+  const rows = await tx
     .select({ id: mobileCovers.id })
     .from(mobileCovers)
-    .where(and(eq(mobileCovers.userId, userId), eq(mobileCovers.id, id), eq(mobileCovers.policy, MOBILE_POLICY)))
+    .where(and(eq(mobileCovers.userId, userId), inArray(mobileCovers.id, ids), eq(mobileCovers.policy, MOBILE_POLICY)))
     .for("share");
-  return row && coverUrl(row.id);
+  return rows.length === ids.length;
 }
 
 export async function normalizeCover(input: Buffer) {
@@ -128,7 +130,8 @@ export async function appCover(db: Database, id: string, viewer?: string, workId
         eq(characters.id, workId),
         eq(mobileCovers.id, id),
         eq(mobileCovers.policy, MOBILE_POLICY),
-        sql`${workVersions.source}->'images'->0->>'url' = ${coverUrl(id)}`,
+        sql`exists (select 1 from jsonb_array_elements(${workVersions.source}->'images') picture
+          where picture->>'url' = ${coverUrl(id)} and coalesce(picture->>'hidden', 'false') = 'false')`,
       ),
     );
   return row ? render(row.cover) : missing();
@@ -153,7 +156,8 @@ export async function webCover(db: Database, id: string, viewer: { id: string; r
           eq(characters.moderation, "ok"),
           eq(characters.reviewStatus, "approved"),
           viewer ? notBlockedWork(viewer.id) : undefined,
-          sql`${characters.images}->0->>'url' = ${coverUrl(id)}`,
+          sql`exists (select 1 from jsonb_array_elements(${characters.images}) picture
+            where picture->>'url' = ${coverUrl(id)} and coalesce(picture->>'hidden', 'false') = 'false')`,
         ),
       )
       .limit(1);
@@ -166,8 +170,12 @@ export async function webCover(db: Database, id: string, viewer: { id: string; r
 export async function pruneCovers(db: Database) {
   await db.execute(sql`delete from mobile_covers where id in (
     select c.id from mobile_covers c where c.created_at < now() - interval '24 hours'
-      and not exists (select 1 from character_drafts d where d.user_id=c.user_id and d.data->'_mobile'->'data'->>'coverId'=c.id::text)
-      and not exists (select 1 from characters w where w.creator_id=c.user_id and w.images->0->>'url'='/files/mobile-cover/'||c.id||'.webp')
+      and not exists (select 1 from character_drafts d where d.user_id=c.user_id and (
+        d.data->'_mobile'->'data'->>'coverId'=c.id::text
+        or d.data->'_mobile'->'data'->'assets' @> jsonb_build_array(jsonb_build_object('coverId', c.id::text))
+        or d.data->'images' @> jsonb_build_array(jsonb_build_object('url', '/files/mobile-cover/'||c.id||'.webp'))))
+      and not exists (select 1 from characters w where w.creator_id=c.user_id
+        and w.images @> jsonb_build_array(jsonb_build_object('url', '/files/mobile-cover/'||c.id||'.webp')))
       and not exists (select 1 from version_assets a where a.url='/files/mobile-cover/'||c.id||'.webp')
     order by c.created_at limit 100 for update skip locked)`);
 }
