@@ -122,6 +122,8 @@ export const SETTING_DEFAULTS = {
   welcomeBackEnabled: false,
   /** 기념일 카드(E8): 가입 N주년, 캐릭터와 대화 100일·365일 알림 */
   anniversaryEnabled: true,
+  /** 아른 새해 운세(/fortune). 켜도 기간(lib/fortune/shared.ts)에만 열리고, 꺼 두면 관리자만 미리 본다 */
+  fortuneEnabled: false,
   /** 탐색 탭 줄 맨 끝에 고정할 이벤트 태그 이름 (예: 순애). 비우면 고정 탭이 없다. 관리자 '태그' 화면에서 바꾼다(savePinnedTag) */
   pinnedTag: "",
   /** 사용자당 하루 이미지 생성 한도 */

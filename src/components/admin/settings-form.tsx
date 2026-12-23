@@ -12,6 +12,7 @@ import { runCreatorSettlement, runExpirePointLots, saveAppSettings } from "@/lib
 import {
   BONUS_TOTAL_CAP, CHARGE_PRODUCTS, CHECKIN_REWARD, FIRST_CHARGE_GIFT_DAYS, FIRST_CHARGE_GIFT_PRODUCTS, FOUNDING_NAME, POINT_NAME, STAR_NAME,
 } from "@/lib/config";
+import { FORTUNE_FROM, FORTUNE_UNTIL } from "@/lib/fortune/shared";
 import { ATTENDANCE_STAMPS, FREE_REPLIES_MAX, parseAttendanceBonuses, parseRouletteSlots, parseStepUpRates, rouletteSummary } from "@/lib/rewards-config";
 
 const FIRST_GIFT_PRICES = CHARGE_PRODUCTS.filter((p) => FIRST_CHARGE_GIFT_PRODUCTS.includes(p.id)).map((p) => `${p.price.toLocaleString("ko-KR")}원`).join("·");
@@ -46,6 +47,7 @@ export type AppSettingsValues = {
   paybackWeekEnd: string;
   welcomeBackEnabled: boolean;
   anniversaryEnabled: boolean;
+  fortuneEnabled: boolean;
   imageDailyLimit: number;
   usdKrw: number;
   dripRevenueRatio: number;
@@ -300,6 +302,18 @@ export function SettingsForm({ initial, imageModels, chatModels }: { initial: Ap
             <span className="text-xs text-muted-foreground">가입 1주년, 캐릭터와 대화한 지 100일·365일에 알림을 보내요.</span>
           </span>
           <Switch checked={values.anniversaryEnabled} onCheckedChange={(v) => set("anniversaryEnabled", v)} aria-label="기념일 카드" />
+        </label>
+      </Group>
+
+      <Group title="아른 새해 운세">
+        <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+          <span className="flex flex-col">
+            새해 운세 열기
+            <span className="text-xs text-muted-foreground">
+              켜도 {FORTUNE_FROM}부터 {FORTUNE_UNTIL}까지만 열려요. 꺼 두면 관리자만 /fortune에서 미리 볼 수 있어요. 켜기 전에 개인정보처리방침 공지와 시행을 확인해 주세요.
+            </span>
+          </span>
+          <Switch checked={values.fortuneEnabled} onCheckedChange={(v) => set("fortuneEnabled", v)} aria-label="새해 운세 열기" />
         </label>
       </Group>
 
