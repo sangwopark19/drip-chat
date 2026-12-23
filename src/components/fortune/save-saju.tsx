@@ -59,7 +59,7 @@ export function SaveSaju({ input, member, savable, resume, onLeave }: Props) {
   }
   return (
     <div className="flex flex-col gap-2">
-      <p className="break-keep text-xs leading-relaxed text-muted-foreground">생년월일과 태어난 시각을 기본 프로필에 저장해요. 설정 &gt; 기본 프로필에서 언제든 고치거나 지울 수 있어요.</p>
+      <p className="break-keep text-xs leading-relaxed text-muted-foreground">생년월일과 성별은 기본 프로필에, 태어난 시각과 운세 결과는 내 사주에 저장해요. 설정과 마이페이지에서 언제든 지울 수 있어요.</p>
       <Button type="button" variant="outline" size="lg" className="h-12 rounded-xl text-base" disabled={pending} onClick={press}>
         {pending && <Loader2 className="animate-spin" />}내 사주 저장
       </Button>
