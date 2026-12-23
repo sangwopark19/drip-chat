@@ -3,7 +3,7 @@ import type { AdultContentLevel } from "@/lib/adult-content";
 import { castCardsSection, castRosterSection } from "@/lib/ai/cast";
 import { characterReplyLimits } from "@/lib/ai/reply-limits";
 import { ownImages } from "@/lib/cast-assets";
-import { openingCast, speakerMarker, speakerRoster, withSpeaker } from "@/lib/cast-format";
+import { openingCast, speakerMarker, speakerRoster, withSpeaker, withUnknownSpeakers } from "@/lib/cast-format";
 import { resolveTurnCommands, type CommandTurn, type ResolveCommandOptions } from "@/lib/chat-commands";
 import { COVER_LABEL, fillOpening, fillPlaceholders, statusTag } from "@/lib/chat-format";
 import {
@@ -544,6 +544,21 @@ export function applyShortcut(
     ...(template ? { template } : {}),
     instruction: resolved.instruction ? `${resolved.instruction} ${SHORTCUT_PRIORITY}${rule}` : undefined,
   };
+}
+
+/**
+ * 지시문보다 바로 앞 답변의 형식을 먼저 따라 하는 모델. 대사 앞 이름 표시(@이름@)를 한 번 빠뜨리면 다음 답변도 계속 빠뜨린다.
+ * 2026-12-23 운영 화면 실측(GPT-6 Luna): 이름이 빠진 답변 다음 턴은 6번 모두 빠졌고, 같은 답변에 `@미상@`만 넣으면 추가 지시 없이 8번 중 7번 실제 이름이 돌아왔다.
+ */
+const COPIES_REPLY_FORMAT = new Set(["openai-gpt-6-luna"]);
+
+/**
+ * 그런 모델에 보내는 기록에서 이름이 빠진 대사에 `@미상@`을 붙여 형식을 맞춘다 (모델 입력 전용, 저장하지 않는다).
+ * 누가 한 말인지는 추측하지 않는다. 다른 모델의 기록은 받은 배열 그대로 돌려준다. 이름 표시를 쓰지 않는 소설 모드에는 쓰지 않는다.
+ */
+export function withSpeakerFormat(turns: PromptTurn[], modelId: string): PromptTurn[] {
+  if (!COPIES_REPLY_FORMAT.has(modelId)) return turns;
+  return turns.map((t) => (t.role === "assistant" ? { ...t, content: withUnknownSpeakers(t.content) } : t));
 }
 
 /**

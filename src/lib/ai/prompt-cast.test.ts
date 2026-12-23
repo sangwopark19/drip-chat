@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { CastMember, StartingScenario } from "@/db/schema";
-import { buildSystemPrompt, buildTurnContext, mainSpeakerName, scenarioOpening, withFormatReminder, type PromptCharacter } from "@/lib/ai/prompt";
+import { buildSystemPrompt, buildTurnContext, mainSpeakerName, scenarioOpening, withFormatReminder, withSpeakerFormat, type PromptCharacter, type PromptTurn } from "@/lib/ai/prompt";
 import { parseAssistantText } from "@/lib/chat-format";
 import { parseSpeakerMarkers } from "@/lib/cast-format";
 
@@ -152,6 +152,41 @@ describe("인물 카드가 있는 작품의 턴 문맥·형식 리마인더", ()
     // 소설 모드: cast만.
     assert.doesNotMatch(withFormatReminder(turns, [], { cast, speakerMarkers: false })[0].content, /@/);
     assert.match(withFormatReminder(turns, [], { cast: [], speakerMarkers: true })[0].content, /@말하는 인물 이름@/);
+  });
+});
+
+describe("바로 앞 답변의 형식을 따라 하는 모델의 기록 (withSpeakerFormat)", () => {
+  const LUNA = "openai-gpt-6-luna";
+  const status = '<status date="5월 2일" location="학생회실" emotion="기본"/>\n';
+  const turns: PromptTurn[] = [
+    { role: "assistant", content: `${status}*문이 열린다.*\n\n@민재@ "왔어?"` },
+    { role: "user", content: '"안녕?"' },
+    { role: "assistant", content: `${status}*의자를 민다.*\n\n"앉아."` },
+    { role: "user", content: "앉는다." },
+  ];
+
+  it("Luna는 이름이 빠진 답변만 형식을 맞추고, 사용자 글과 이름이 있는 답변은 그대로 둔다", () => {
+    const sent = withSpeakerFormat(turns, LUNA);
+    assert.deepEqual([sent[0], sent[1], sent[3]], [turns[0], turns[1], turns[3]]);
+    assert.equal(sent[2].content, `${status}*의자를 민다.*\n\n@미상@ "앉아."`);
+    assert.equal(turns[2].content, `${status}*의자를 민다.*\n\n"앉아."`);
+  });
+
+  it("다른 모델은 받은 기록을 그대로 돌려준다", () => {
+    for (const id of ["gemini-3-8-flash", "openai-gpt-61-terra", "openai-gpt-6-sol", "claude-sonnet-5-5", "gemini-4-carbon"]) {
+      assert.equal(withSpeakerFormat(turns, id), turns, id);
+    }
+  });
+
+  it("다음 턴에도 앞부분이 글자까지 같아 앞 대화를 재사용한다", () => {
+    const options = { speakerMarkers: true, placement: "system" as const };
+    const now = withFormatReminder(withSpeakerFormat(turns, LUNA), [], options);
+    const next = withFormatReminder(
+      withSpeakerFormat([...turns, { role: "assistant", content: `${status}"그래."` }, { role: "user", content: "응" }], LUNA),
+      [],
+      options,
+    );
+    assert.deepEqual(next.slice(0, turns.length), now.slice(0, turns.length));
   });
 });
 
