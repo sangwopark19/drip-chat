@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findPolicy, findPreviousPolicy, POLICIES } from "./index";
 import { MOBILE_POLICY_DATE, mobileReminder, mobileSection } from "./mobile";
-import { AD_MEASUREMENT_EFFECTIVE_DATE, OVERHAUL_EFFECTIVE_DATE, PROMOTION_EFFECTIVE_DATE } from "./types";
+import { privacy as privacyBeforeAds } from "./previous/privacy-2026-12-11";
+import { AD_MEASUREMENT_EFFECTIVE_DATE, FORTUNE_EFFECTIVE_DATE, OVERHAUL_EFFECTIVE_DATE, PROMOTION_EFFECTIVE_DATE } from "./types";
 
 test("신규 앱 구매 조건은 현행·예정 약관에 똑같이 보이고 기존 시행일과 홍보 조항은 그대로다", () => {
   assert.equal(MOBILE_POLICY_DATE, "2026-12-22");
@@ -37,13 +38,16 @@ test("웹과 신규 Play 유료분만 1년·연장형이며 무기한 지급분�
   }
 });
 
-test("현재 개인정보처리방침에만 앱 구매·AI·알림·보유 안내가 표시된다", () => {
+test("현행과 예정 개인정보처리방침에만 앱 구매·AI·알림·보유 안내가 표시된다", () => {
   const privacy = findPolicy("privacy")!;
-  assert.equal(privacy.effectiveDate, AD_MEASUREMENT_EFFECTIVE_DATE);
+  const current = findPreviousPolicy("privacy")!;
+  assert.equal(privacy.effectiveDate, FORTUNE_EFFECTIVE_DATE);
+  assert.equal(current.effectiveDate, AD_MEASUREMENT_EFFECTIVE_DATE);
   const text = JSON.stringify(mobileSection(privacy, false));
   for (const phrase of ["기기 알림 토큰", "거래 식별값", "팔로우", "APNs", "FCM", "Venice.ai", "철회", "야간", "파기", "기기 운영체제"]) {
     assert.ok(text.includes(phrase), phrase);
   }
-  assert.equal(mobileSection(findPreviousPolicy("privacy")!, true), undefined);
+  assert.deepEqual(mobileSection(current, true), mobileSection(privacy, false));
+  assert.equal(mobileSection(privacyBeforeAds, true), undefined);
   assert.deepEqual(POLICIES.filter(p => mobileSection(p, false)).map(p => p.slug), ["terms", "privacy", "creator"]);
 });

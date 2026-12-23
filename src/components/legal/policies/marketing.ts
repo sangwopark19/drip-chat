@@ -1,13 +1,16 @@
 import { APP_NAME } from "@/lib/config";
 import { withJosa } from "@/lib/josa";
 import { companyValue } from "../company";
-import type { Policy } from "./types";
+import { FORTUNE_EFFECTIVE_DATE, type Policy } from "./types";
 
 export const marketing: Policy = {
   slug: "marketing",
   title: "마케팅 정보 수신 동의",
   summary: "이벤트·혜택 정보를 받기 위한 선택 동의 내용이에요. 동의하지 않아도 서비스를 이용할 수 있어요.",
   numbering: "number",
+  // 새해 운세 개정(FORTUNE_EFFECTIVE_DATE): 저장한 사주 정보로 하는 추천과 생일 혜택을 이용 목적과 항목에 더했다. 개정 전(2026-11-03 시행본)은 previous/marketing.ts
+  // 그 전에 동의한 회원은 이 내용을 보지 못했다. 사주 정보로 혜택을 보내는 기능을 만들 때 다시 동의를 받는다.
+  effectiveDate: FORTUNE_EFFECTIVE_DATE,
   intro: `${withJosa(companyValue("name"), "는")} ${APP_NAME}의 이벤트와 혜택 소식을 보내기 위해 아래와 같이 개인정보를 이용해요. 이 동의는 선택 사항이에요.`,
   sections: [
     {
@@ -17,13 +20,14 @@ export const marketing: Policy = {
           "이벤트, 프로모션, 할인 혜택 안내",
           "새 기능과 추천 캐릭터 소식 안내",
           "이용 기록을 바탕으로 한 맞춤 혜택 제공",
+          "사주 정보를 바탕으로 한 캐릭터 추천과 생일 혜택 안내",
           "오래 방문하지 않은 회원에게 복귀 혜택(웰컴백) 안내",
         ],
       ],
     },
     {
       title: "이용 항목",
-      blocks: ["이메일 주소, 닉네임, 서비스 이용 기록(맞춤 혜택에 한함), 수신 동의 여부와 동의·철회 일시"],
+      blocks: ["이메일 주소, 닉네임, 서비스 이용 기록(맞춤 혜택에 한함), 사주 정보 중 띠, 일간, 오행, 생일 월일(새해 운세 결과를 저장한 경우), 수신 동의 여부와 동의·철회 일시"],
     },
     {
       title: "전송 방법",
