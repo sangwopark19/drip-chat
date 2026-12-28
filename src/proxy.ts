@@ -32,3 +32,16 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   return reject();
 }
+
+/**
+ * 모바일 전용 호스트와 모바일 경로에서만 실행한다. 웹 화면 요청까지 거치면 요청마다 서버 실행이 한 번씩 더 붙는다.
+ * 여기서 빠진 요청은 위 함수가 그대로 통과시키던 것뿐이어야 한다(proxy.test.ts). 값은 빌드 때 읽으므로 상수로만 적는다.
+ */
+export const config = {
+  matcher: [
+    { source: "/(.*)", has: [{ type: "host", value: "m\\.areun\\.ai" }] },
+    { source: "/(.*)", has: [{ type: "host", value: "127\\.0\\.0\\.1" }] },
+    "/(m|api/mobile|api/store)",
+    "/(m|api/mobile|api/store)/(.*)",
+  ],
+};

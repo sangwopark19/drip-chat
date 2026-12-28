@@ -1,9 +1,9 @@
 "use client";
 
 import { Suspense } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { IntentLink } from "./intent-link";
 import { BOTTOM_NAV, isActivePath } from "./nav-items";
 
 /** 모바일 하단 탭. 대화방·제작 화면처럼 자체 입력창이 있는 화면에서는 숨긴다. */
@@ -29,10 +29,10 @@ function BottomNavInner() {
       {pathname === "/" && (
         <nav aria-label="주요 화면" className="fixed inset-y-0 left-0 z-40 hidden w-14 flex-col items-center gap-2 overflow-y-auto border-r bg-background pt-3 lg:flex">
           {BOTTOM_NAV.map(({ href, label, icon: Icon }) => (
-            <Link key={href} href={href} aria-label={label} title={label} aria-current={pathname === href ? "page" : undefined}
+            <IntentLink key={href} href={href} aria-label={label} title={label} aria-current={pathname === href ? "page" : undefined}
               className="flex size-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground">
               <Icon aria-hidden className="size-[22px]" strokeWidth={2} />
-            </Link>
+            </IntentLink>
           ))}
         </nav>
       )}
@@ -44,7 +44,7 @@ function BottomNavInner() {
         {BOTTOM_NAV.map(({ href, label, icon: Icon }) => {
           const active = isActivePath(pathname, href);
           return (
-            <Link
+            <IntentLink
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}
@@ -55,7 +55,7 @@ function BottomNavInner() {
             >
               <Icon aria-hidden className="size-[22px]" strokeWidth={active ? 2.1 : 1.8} />
               {label}
-            </Link>
+            </IntentLink>
           );
         })}
       </nav>
@@ -76,9 +76,9 @@ function ActiveLinks() {
 export function HomeLinks() {
   return (
     <nav aria-label="캐릭터 탐색" className="flex items-center gap-4 text-[17px] font-bold lg:gap-6 lg:text-lg">
-      <Link href="/" aria-current="page" className="flex h-11 items-center lg:border-b-2 lg:border-primary lg:text-primary">홈</Link>
-      <Link href="/tags" className="flex h-11 items-center text-muted-foreground hover:text-foreground">태그</Link>
-      <Link href="/ranking" className="flex h-11 items-center text-muted-foreground hover:text-foreground">랭킹</Link>
+      <IntentLink href="/" aria-current="page" className="flex h-11 items-center lg:border-b-2 lg:border-primary lg:text-primary">홈</IntentLink>
+      <IntentLink href="/tags" className="flex h-11 items-center text-muted-foreground hover:text-foreground">태그</IntentLink>
+      <IntentLink href="/ranking" className="flex h-11 items-center text-muted-foreground hover:text-foreground">랭킹</IntentLink>
     </nav>
   );
 }
@@ -87,8 +87,8 @@ function PrimaryLinks({ pathname }: { pathname?: string }) {
   return (
     <nav aria-label="주요 화면" className="ml-5 hidden shrink-0 gap-6 font-semibold lg:flex xl:ml-8 xl:gap-7 @max-[58rem]/appbar:ml-1 @max-[58rem]/appbar:gap-2">
       {BOTTOM_NAV.map(({ href, label }) => (
-        <Link key={href} href={href} aria-current={pathname && isActivePath(pathname, href) ? "page" : undefined}
-          className="flex min-h-11 items-center hover:text-primary aria-[current=page]:text-primary">{label}</Link>
+        <IntentLink key={href} href={href} aria-current={pathname && isActivePath(pathname, href) ? "page" : undefined}
+          className="flex min-h-11 items-center hover:text-primary aria-[current=page]:text-primary">{label}</IntentLink>
       ))}
     </nav>
   );

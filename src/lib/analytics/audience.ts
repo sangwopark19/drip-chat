@@ -15,8 +15,13 @@ export function isOfficeIp(ip: string) {
   return officeIps().includes(ip);
 }
 
-/** 운영에서 지정한 주소와 계정만 사용한다. 관리자의 집·통신사 IP로 제외 범위를 자동 확장하지 않는다. */
-export function analyticsScope({ readers = false }: { readers?: boolean } = {}) {
+/**
+ * 운영에서 지정한 주소와 계정만 사용한다. 관리자의 집·통신사 IP로 제외 범위를 자동 확장하지 않는다.
+ *
+ * report_sessions는 report_events도 참조해, 따로 적지 않으면 Postgres가 방문 전체를 먼저 만든 뒤 회원·작품·기간을 거른다.
+ * not materialized로 바깥 조건이 색인까지 내려가게 한다. 본문에서 방문 전체를 여러 번 세는 조회만 repeated로 한 번 만들어 다시 쓴다.
+ */
+export function analyticsScope({ readers = false, repeated = false }: { readers?: boolean; repeated?: boolean } = {}) {
   const ips = officeIps();
   const ids = entries(process.env.ANALYTICS_INTERNAL_USER_IDS);
   if (readers) {
@@ -37,7 +42,7 @@ export function analyticsScope({ readers = false }: { readers?: boolean } = {}) 
       select distinct visitor_id from analytics_sessions
       where user_id in (select id from internal_users) and visitor_id is not null
     ),
-    report_sessions as (
+    report_sessions as ${repeated ? sql`materialized` : sql`not materialized`} (
       select s.* from analytics_sessions s
       where not exists (select 1 from internal_users i where i.id = s.user_id)
         and not exists (select 1 from internal_visitors i where i.visitor_id = s.visitor_id)
@@ -56,7 +61,7 @@ export function analyticsScope({ readers = false }: { readers?: boolean } = {}) 
           ))
         )
     ),
-    report_events as (
+    report_events as not materialized (
       select e.* from analytics_events e where exists (select 1 from report_sessions s where s.id = e.session_id)
     )`;
 }
