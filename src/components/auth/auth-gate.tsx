@@ -1,5 +1,6 @@
 import { guestResumeId } from "@/lib/guest/scenes";
-import { GUEST_COOKIE, ownsGuest, recoveryCode } from "@/lib/guest/store";
+import { GUEST_PASS_COOKIE } from "@/lib/guest/pass";
+import { GUEST_COOKIE, guestPass, guestPassIssued, ownsGuest, recoveryCode } from "@/lib/guest/store";
 import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -59,7 +60,10 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
   const character = await authCharacter(destinationPath, params.scene, params.start, params.inviteWork);
   const next = character?.resumedChatPath ?? destinationPath;
   const resume = guestResumeId(next);
-  const code = resume && await ownsGuest((await cookies()).get(GUEST_COOKIE)?.value, resume) ? recoveryCode(resume, (await auth.$context).secret) : null;
+  const jar = resume ? await cookies() : undefined;
+  const secret = (await auth.$context).secret;
+  const owned = resume && await ownsGuest(jar?.get(GUEST_COOKIE)?.value, resume);
+  const carried = resume && !owned && guestPassIssued(resume, jar?.get(GUEST_PASS_COOKIE)?.value, secret);
   const signupHref = withNext("/signup", next);
   const loginHref = withNext("/login", next);
   return (
@@ -68,9 +72,9 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
         <AuthSwitch mode={mode} signupHref={signupHref} loginHref={loginHref} />
         <AuthIntro mode={mode} next={next} recommended={character?.recommended} />
         {resume && <p className="break-keep text-sm">
-          {code ? "이 화면에서 가입하거나 로그인하면 대화가 바로 이어져요." : "다른 브라우저라면 로그인 후 원래 화면의 이어가기 번호를 입력해 주세요."}
+          {owned || carried ? "가입하거나 로그인하면 나누던 대화가 바로 이어져요."
+            : "처음 대화한 화면이 아니라면, 로그인한 뒤 그 화면의 이어가기 번호를 입력해 주세요."}
         </p>}
-        {code && <GuestTransfer key={resume} code={code} />}
         <SocialAuth
           mode={mode}
           next={next}
@@ -81,6 +85,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
           workId={character?.publicWorkId}
           scene={character?.publicScene}
           selection={character?.selection}
+          pass={owned ? guestPass(resume, secret) : undefined}
           callbackError={error ? authErrorMessage({ code: error }) : undefined}
         >
           {mode === "login" ? <LoginForm next={next} /> : <SignupForm next={next} />}
@@ -91,6 +96,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
             {mode === "login" ? "회원가입" : "로그인"}
           </Link>
         </p>
+        {owned && <GuestTransfer key={resume} code={recoveryCode(resume, secret)} />}
       </div>
     </AuthShell>
   );

@@ -94,6 +94,7 @@ test("공유·광고 방문, 가입과 체험 이관, 정상 새 답변, 실제 
   await event("switch","guest_join_error",23.01,"/chat/guest",{ reason: "code" });
   await event("switch","guest_code_copy",22.95,"/signup",{ copied: true });
   await event("switch","guest_join_code",23.05);
+  await event("switch","guest_join_pass",23.06,"/chat/guest",{ membership: "new" });
   await event("switch","room_free_visible",23.4,"/chat/" + target,{ kind: "use", first: true });
   await event("switch","room_free_select",23.45,"/chat/" + target,{ first: true });
   await event("share","room_free_select",44.6,"/chat/" + copy,{ first: true });
@@ -190,6 +191,7 @@ test("공유·광고 방문, 가입과 체험 이관, 정상 새 답변, 실제 
   const a = data.actions;
   assert.deepEqual([a.storeVisible,a.linked,a.linkedVisible,a.linkedProduct,a.linkedConsent,a.linkedReady,a.linkedBack], [2,1,1,1,0,1,1]);
   assert.deepEqual([a.storeCouponUnclear,a.storePrice,a.storeReady,a.roomReady], [1,0,1,1]);
+  assert.deepEqual([v.passed, v.fresh], [1,1]);
   assert.deepEqual([v.codeCopied, a.freeShown, a.freeSelected, a.afterFree], [1,1,2,1], "답변을 못 받은 전환을 구분한다");
   assert.deepEqual([a.closed,a.closeConsent,a.closeCoupon,a.closeReady,a.closeError], [1,1,1,0,0]);
   assert.deepEqual([a.later,a.method,a.price,a.freeOnly],[1,1,0,0]);

@@ -58,7 +58,7 @@ export type Entry = Group & {
   suggestions: number; inputMs: number | null;
   reply: number; five: number; early: number; prompt: number;
   signup: number; google: number; kakao: number; apple: number; consent: number; completed: number;
-  switched: number; resumed: number; login: number; automatic: number; challenge: number; recovered: number;
+  switched: number; resumed: number; login: number; automatic: number; passed: number; challenge: number; recovered: number;
   fresh: number; previous: number; shareCount: number; choices: number;
   expired: number; blocked: number; guestMs: number | null; pricing: number; genres: number;
 };
@@ -98,10 +98,11 @@ function browserRows(since: Date, until: Date) {
         'auth_safari_open','auth_apple_safari_open','auth_browser_copy')`)} as switched,
       ${count(sql`name in ('auth_google_resume','auth_kakao_resume','auth_apple_resume')`)} as resumed,
       ${event("guest_code_copy")} as "codeCopied", ${event("guest_join_start")} as login, ${event("guest_join_auto")} as automatic,
+      ${event("guest_join_pass")} as passed,
       ${count(sql`name = 'guest_join_error' and reason = 'code'`)} as challenge,
       ${event("guest_join_code")} as recovered,
-      ${count(sql`name in ('guest_join_code','guest_join_auto') and membership='new'`)} as fresh,
-      ${count(sql`name in ('guest_join_code','guest_join_auto') and membership='existing'`)} as previous,
+      ${count(sql`name in ('guest_join_code','guest_join_auto','guest_join_pass') and membership='new'`)} as fresh,
+      ${count(sql`name in ('guest_join_code','guest_join_auto','guest_join_pass') and membership='existing'`)} as previous,
       count(*) filter(where name='scene_shared')::int as "shareCount", ${event("scene_choice")} as choices,
       ${count(sql`name = 'guest_join_error' and reason = 'expired'`)} as expired,
       ${count(sql`name = 'guest_join_error' and reason not in ('code','expired')`)} as blocked,

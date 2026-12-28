@@ -15,7 +15,7 @@ import {
 } from "@/lib/social-auth-shared";
 import {
   browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, instagramSafariLink, prepareBrowserMenu,
-  type authBrowser, type PublicSelection, type embeddedPlatform,
+  withGuestPass, type authBrowser, type PublicSelection, type embeddedPlatform,
 } from "./auth-entry";
 import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
 import { prepareSocialRedirect, watchSocialRedirect } from "./social-redirect";
@@ -43,6 +43,8 @@ type Props = {
   browser?: ReturnType<typeof authBrowser>;
   scene?: number;
   selection?: PublicSelection;
+  /** 이 브라우저가 시작한 비회원 대화를 다른 브라우저로 옮기는 표 */
+  pass?: string;
   showBrowserGuide?: boolean;
   workId?: string;
   callbackError?: string;
@@ -50,7 +52,7 @@ type Props = {
 };
 
 /** 같은 브라우저 안에서 시작부터 콜백까지 처리한다. 설정의 계정 연결은 가입 통계에서 제외한다. */
-export function SocialAuth({ mode, next, providers, authOrigin, connected = [], browser: entry, scene, selection, showBrowserGuide, workId, callbackError, children }: Props) {
+export function SocialAuth({ mode, next, providers, authOrigin, connected = [], browser: entry, scene, selection, pass, showBrowserGuide, workId, callbackError, children }: Props) {
   const linking = mode === "link";
   const guest = mode === "guest";
   // 홈 화면에서 연 아른은 UA만 보면 앱 안 브라우저 같지만(iPhone), 외부 브라우저로 보내면 로그인이 그쪽에만 남는다.
@@ -101,7 +103,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   const googleHelp = !linking && providers.google;
   const reselect = scene === undefined && nextTarget(next)?.kind === "chat-start";
   const entryMode = mode === "login" ? "login" : "signup";
-  const browserPath = linking ? "/login" : browserEntryPath(entryMode, next, workId, scene, selection);
+  const browserPath = linking ? "/login" : withGuestPass(browserEntryPath(entryMode, next, workId, scene, selection), pass);
 
   function openBrowser(provider: SocialProvider) {
     if (inFlight.current) return;
@@ -145,8 +147,8 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
     const returnURL = linking ? "/settings/account" : withNext(entryMode === "signup" ? "/signup" : "/login", next);
     if (authOrigin && window.location.origin !== authOrigin) {
       // OAuth state 쿠키 발급 도메인과 콜백 도메인을 맞춘 뒤 그 브라우저에서 새로 시작한다.
-      // 게스트는 원래 도메인의 가입 화면에서 이어가기 번호를 먼저 확인한다.
-      window.location.assign(guest ? returnURL : new URL(returnURL, authOrigin));
+      // 게스트는 원래 도메인의 가입 화면에서 이어받기 표를 먼저 만든다.
+      window.location.assign(guest ? returnURL : new URL(withGuestPass(returnURL, pass), authOrigin));
       return;
     }
     const attempt: Attempt = {};
@@ -234,7 +236,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
                     <ExternalLink className="size-4" />
                   </Button>
                   <div id={helpId} hidden={!expanded} className="rounded-xl bg-muted/60 p-3 text-[13px]">
-                    {expanded && <BrowserHelp reselect={reselect} provider={provider} path={browserPath} authOrigin={authOrigin} embedded={embedded} opens={opens} menuReady={menuPath === browserPath} />}
+                    {expanded && <BrowserHelp reselect={reselect} provider={provider} path={browserPath} authOrigin={authOrigin} embedded={embedded} opens={opens} menuReady={menuPath === browserPath} carries={Boolean(pass)} />}
                     {provider === "kakao" && (
                       <button type="button" className="min-h-11 w-full underline underline-offset-4" onClick={() => void start("kakao")}>
                         이 화면에서 카카오계정으로 로그인
@@ -301,7 +303,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
               <summary className="cursor-pointer py-2 text-center group-open:font-medium group-open:text-foreground">
                 Google 로그인이 안 되나요?
               </summary>
-              <BrowserHelp reselect={reselect} provider="google" path={browserPath} authOrigin={authOrigin} />
+              <BrowserHelp reselect={reselect} provider="google" path={browserPath} authOrigin={authOrigin} carries={Boolean(pass)} />
             </details>
           )}
           {offerEmail && (
@@ -342,8 +344,10 @@ function browserUrl(path: string, provider: SocialProvider, authOrigin?: string)
   return browserEntryUrl(path, authOrigin ?? window.location.origin, provider, window.__dripAnalytics?.campaign?.());
 }
 
-function BrowserHelp({ path, provider, authOrigin, embedded, opens, menuReady, reselect }: {
+function BrowserHelp({ path, provider, authOrigin, embedded, opens, menuReady, reselect, carries }: {
   reselect: boolean;
+  /** 주소에 나누던 대화를 옮기는 표가 붙어 있는지 */
+  carries: boolean;
   path: string; provider: SocialProvider; authOrigin?: string; embedded?: ReturnType<typeof embeddedPlatform>; menuReady?: boolean;
   opens?: keyof typeof BROWSER_NAMES;
 }) {
@@ -378,6 +382,7 @@ function BrowserHelp({ path, provider, authOrigin, embedded, opens, menuReady, r
       </Button>
       <div role="status" className="empty:hidden">
         {copied && "복사했어요. Chrome이나 Safari 주소창에 붙여 넣어 주세요."}
+        {(copied || manual) && carries && <span className="block font-medium">주소로 나누던 대화가 이어지니 다른 사람에게 보내지 마세요.</span>}
         {manual && (
           <label className="flex flex-col gap-1" data-track-mask>
             자동 복사가 안 돼요. 주소를 길게 눌러 복사해 주세요.

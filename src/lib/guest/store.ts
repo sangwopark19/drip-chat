@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash, createHmac, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { and, asc, count, desc, eq, gt, isNotNull, isNull, lte, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { characters, chatRooms, guestChats, messages, user } from "@/db/schema";
@@ -11,6 +11,7 @@ import { openingUnlocks } from "@/lib/chat/opening-unlocks";
 import { isSuspended } from "@/lib/moderation-options";
 import type { Executor } from "@/lib/points";
 import { listableWhere } from "@/lib/queries/characters";
+import { GUEST_PASS_FORMAT, GUEST_PASS_TTL } from "./pass";
 import { AD_START, AD_WORK, GUEST_LIMIT, GUEST_TTL, isScene, sceneStart, type AdScene, type GuestView } from "./scenes";
 
 export const GUEST_COOKIE = "areun-guest";
@@ -50,7 +51,7 @@ export async function guestState(token: string | undefined, workId: string): Pro
   return { view: row ? toView(row, rows) : null, left: left(rows) };
 }
 
-/** 이어가기 번호는 이 브라우저가 시작한 체험에만 보여 준다. */
+/** 이어받기 표와 이어가기 번호는 이 브라우저가 시작한 체험에만 준다. */
 export async function ownsGuest(token: string | undefined, id: string) {
   if (!token) return false;
   const rows = await db.select({ id: guestChats.id }).from(guestChats).where(live(and(ownedBy(token), eq(guestChats.id, id))));
@@ -64,7 +65,24 @@ export async function guestWork(id: string) {
   return row ?? null;
 }
 
-// URL에는 조회·이관 권한이 없는 번호만 넣는다. 외부 브라우저에서는 원래 브라우저에서 본 번호가 추가로 필요하다.
+const passSignature = (id: string, expires: string, secret: string) =>
+  createHmac("sha256", secret).update(`guest-pass:${id}:${expires}`).digest();
+
+/** 이 체험 하나만 옮길 수 있는 표. 로그인 권한은 없고, 옮긴 뒤에는 enterTrialRoom이 다른 계정을 막는다. */
+export function guestPass(id: string, secret: string, now = Date.now()) {
+  const expires = (Math.floor(now / 1000) + GUEST_PASS_TTL).toString(36);
+  return expires + "." + passSignature(id, expires, secret).toString("base64url");
+}
+
+/** 표가 이 체험의 것이고 만료 전이면 발급한 시각을 돌려준다. */
+export function guestPassIssued(id: string, pass: string | undefined, secret: string, now = Date.now()) {
+  const [, expires, signature] = GUEST_PASS_FORMAT.exec(pass ?? "") ?? [];
+  if (!expires || !timingSafeEqual(Buffer.from(signature, "base64url"), passSignature(id, expires, secret))) return null;
+  const until = parseInt(expires, 36) * 1000;
+  return until > now ? new Date(until - GUEST_PASS_TTL * 1000) : null;
+}
+
+/** 표 없이 다른 브라우저로 옮겼거나 표가 만료됐을 때 쓰는 예비 번호. 원래 브라우저에서만 볼 수 있고 주소에는 넣지 않는다. */
 export function recoveryCode(id: string, secret: string) {
   const value = createHmac("sha256", secret).update("guest-transfer:" + id).digest().readUInt32BE();
   return String(value % 100_000_000).padStart(8, "0");

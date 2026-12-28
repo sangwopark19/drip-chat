@@ -31,6 +31,7 @@ const EVENT_LABEL: Record<string, string> = {
   guest_join_start: "인증 후 체험 이관 요청",
   guest_join_error: "이관 안내·오류",
   guest_join_auto: "체험 자동 복귀",
+  guest_join_pass: "다른 브라우저에서 자동 복귀",
   guest_code_copy: "이어가기 번호 복사",
   guest_join_code: "이어가기 번호로 복귀",
   reader_first_text: "회원 답변 첫 본문 표시",

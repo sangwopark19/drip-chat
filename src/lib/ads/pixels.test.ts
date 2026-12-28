@@ -131,7 +131,7 @@ test("방문 분석을 끈 브라우저에는 넣지 않고 전환도 버린다"
 });
 
 test("민감 화면과 모르는 쿼리가 붙은 주소에서는 넣지 않는다", (t) => {
-  for (const [path, search] of [["/adult", ""], ["/identity/mock", ""], ["/store/card", ""], ["/login", "?signup=token"], ["/reset-password", "?token=t"], ["/search", "?q=이름"]]) {
+  for (const [path, search] of [["/adult", ""], ["/identity/mock", ""], ["/store/card", ""], ["/login", "?signup=token"], ["/signup", "?pass=ticket"], ["/reset-password", "?token=t"], ["/search", "?q=이름"]]) {
     const b = browser(t, path, search);
     startAdPixels(CONFIG);
     assert.deepEqual(b.scripts, [], path);
