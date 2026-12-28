@@ -88,8 +88,11 @@ export type PayMenu = {
   tossLeft: number;
   /** 심사 계정의 테스트 결제인지 */
   test: boolean;
+  /** 성인 인증이 끝나는 시각(ISO). 인증하지 않았거나 만료됐으면 null이고, 토스로 받는 결제를 할 수 없다 */
+  adultUntil: string | null;
 };
-export type PayChoice = { method: PayMethod; gateway: PayGateway; blocked: string | null };
+/** needsAdult: 결제 전에 휴대폰 본인확인으로 만 19세 이상인지 확인해야 하는 수단 */
+export type PayChoice = { method: PayMethod; gateway: PayGateway; blocked: string | null; needsAdult: boolean };
 
 /** 토스 충전은 한국 시간 하루 합계가 이 금액 미만이어야 한다 */
 export const TOSS_CHARGE_LIMIT = 50_000;
@@ -101,22 +104,26 @@ function tossBlock(menu: PayMenu, kind: "charge" | "pass", price: number) {
 }
 
 /**
- * 상품 하나에 보여 줄 결제수단 목록. 같은 수단에 결제사가 둘이면 한도에 걸리지 않는 쪽을 고르고,
+ * 상품 하나에 보여 줄 결제수단 목록. 같은 수단에 결제사가 둘이면 한도에 걸리지 않고 성인 인증 없이 바로 낼 수 있는 쪽을 고르고,
  * 모두 막혔을 때만 이유와 함께 막힌 수단으로 보여 준다. 화면과 주문 생성이 같은 계산을 쓴다.
  */
 export function payChoices(menu: PayMenu, kind: "charge" | "pass", price: number): PayChoice[] {
   return PAY_METHODS.flatMap((method) => {
     const routes = menu.routes.filter((r) => r.method === method)
-      .map((r) => ({ ...r, blocked: r.gateway === "toss" ? tossBlock(menu, kind, price) : null }));
-    const usable = routes.find((r) => !r.blocked) ?? routes[0];
+      .map((r) => ({
+        ...r,
+        blocked: r.gateway === "toss" ? tossBlock(menu, kind, price) : null,
+        needsAdult: r.gateway === "toss" && !menu.adultUntil,
+      }));
+    const usable = routes.find((r) => !r.blocked && !r.needsAdult) ?? routes.find((r) => !r.blocked) ?? routes[0];
     return usable ? [usable] : [];
   });
 }
 
-/** 고른 적이 있으면 그 수단, 아니면 마지막에 쓴 수단, 없으면 쓸 수 있는 첫 수단. 막힌 수단은 고르지 않는다 */
+/** 고른 적이 있으면 그 수단, 아니면 마지막에 쓴 수단, 없으면 바로 쓸 수 있는 첫 수단. 막힌 수단은 고르지 않는다 */
 export function pickMethod(choices: PayChoice[], ...wanted: (PayMethod | null)[]): PayMethod {
   const usable = choices.filter((c) => !c.blocked);
-  return wanted.find((m) => m && usable.some((c) => c.method === m)) ?? usable[0]?.method ?? "card";
+  return wanted.find((m) => m && usable.some((c) => c.method === m)) ?? (usable.find((c) => !c.needsAdult) ?? usable[0])?.method ?? "card";
 }
 
 /** 주문의 method 값에서 고른 수단을 되찾는다("카카오페이 (국민카드)"처럼 뒤에 덧붙은 값도 받는다) */

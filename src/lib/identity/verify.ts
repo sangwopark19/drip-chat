@@ -189,7 +189,8 @@ export async function completeIdentityVerification(
       type: "system",
       title: "성인 인증을 마쳤어요",
       body: `휴대폰 본인확인으로 성인 인증을 마쳤어요. ${formatDate(adultVerificationExpiresAt(new Date()))}까지 유효해요.`,
-      href: IDENTITY_DEFAULT_RETURN,
+      // 결제하려고 인증했으면 상점으로 보낸다. 성인 콘텐츠를 숨기는 중에는 세이프티 필터 화면이 열리지 않는다.
+      href: request.returnTo.startsWith("/store") ? request.returnTo : IDENTITY_DEFAULT_RETURN,
     });
   }
   return { result, returnTo: request.returnTo };

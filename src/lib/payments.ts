@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { autoRecharges, orders, user, type Order } from "@/db/schema";
 import { countsAsRealPayment, TEST_ORDER_PROVIDERS, WEB_ORDER_PROVIDERS, type PaymentProvider } from "@/lib/payment-types";
 import { PAY_METHOD_LABEL, TOSS_CHARGE_LIMIT, type PayGateway, type PayMethod } from "@/lib/pay-methods";
-import { isTossReviewer, tossLiveConfig, tossReviewConfig, type Buyer } from "@/lib/toss-review";
+import { isTossOrder, isTossReviewer, tossLiveConfig, tossReviewConfig, type Buyer } from "@/lib/toss-review";
 import { getActiveBillingCard } from "@/lib/billing-cards";
 import { realPaidOrder, refreshClubTier } from "@/lib/club";
 import { chargeQuote, stepUpAmount, type ChargeProduct } from "@/lib/charge-quote";
@@ -19,6 +19,7 @@ import {
   firstPayConfig,
   type FirstPayApproval,
 } from "@/lib/firstpay";
+import { isAdultVerificationValid } from "@/lib/identity/policy";
 import { notify } from "@/lib/notifications";
 import { findPassProduct, grantPass } from "@/lib/passes";
 import { chargeGiftTaken, claimChargeGift, GIFT_KEPT, usableChargeGift, type ChargeGift } from "@/lib/coupon-gifts";
@@ -119,6 +120,8 @@ function describe(kind: OrderKind, productId: string) {
 
 export class PaymentError extends Error {}
 
+export const ADULT_CHECK_REQUIRED = "만 19세 이상만 이용할 수 있는 결제수단이에요. 결제 확인 창에서 휴대폰으로 성인 인증을 먼저 해 주세요.";
+
 /** 인증까지 마쳤지만 고른 혜택을 다른 결제가 먼저 쓴 주문. 승인을 요청하지 않아 청구되지 않는다. */
 export const GIFT_TAKEN = "고른 충전 혜택을 다른 결제에 먼저 썼어요. 이번 결제는 승인하지 않아 청구되지 않았어요. 상품과 혜택을 다시 확인해 주세요";
 
@@ -184,6 +187,8 @@ export async function createOrder(buyer: Buyer, kind: OrderKind, productId: stri
   const info = describe(kind, productId);
   if (!info) throw new PaymentError("존재하지 않는 상품입니다");
   const orderProvider = selectedOrderProvider(provider, pay);
+  // 토스 결제는 성인 인증을 마친 회원만 한다. 화면을 거치지 않은 요청도 주문을 만들기 전에 멈춘다.
+  if (isTossOrder(orderProvider) && !isAdultVerificationValid(buyer.adultVerifiedAt)) throw new PaymentError(ADULT_CHECK_REQUIRED);
   if (kind === "charge" && (orderProvider === "toss" || orderProvider === "toss_test")) await checkTossChargeLimit(userId, info.price, orderProvider);
   const product = kind === "charge" ? findChargeProduct(productId) : undefined;
   const rate = storeRevision !== undefined ? await expectedStepUp(userId, provider) : 0;

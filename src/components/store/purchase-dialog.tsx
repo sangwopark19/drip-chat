@@ -7,12 +7,14 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PhoneVerificationButton } from "@/components/settings/phone-verification-button";
 import { abandonTossCheckout, purchaseMock, startCheckout, startTossCheckout } from "@/lib/actions/store";
 import { trackEvent } from "@/lib/analytics/track";
 import type { CheckoutRequest } from "@/lib/chat/room-wallet";
 import { PAY_METHOD_LABEL } from "@/lib/pay-methods";
 import type { PaymentProvider } from "@/lib/payments";
 import { cn } from "@/lib/utils";
+import { AdultCheck, AdultChecked } from "./adult-check";
 import type { GiftChoice } from "./charge-preview";
 import { won } from "./format";
 import { GiftPicker } from "./gift-picker";
@@ -58,6 +60,7 @@ const DESCRIPTION: Record<PaymentProvider, string> = {
  * - firstpay: 고른 결제수단으로 서버에서 주문과 결제 주소를 만든 뒤 그 주소로 이동한다 (승인은 결제사 복귀 주소에서 서버가 처리)
  *   관리자가 간편결제를 열지 않았으면 고를 것 없이 퍼스트페이 신용카드로 진행한다.
  * - toss: 심사 계정의 테스트 결제. 서버에서 주문을 만든 뒤 토스페이먼츠 결제창을 연다 (승인은 successUrl에서 서버가 처리)
+ *   토스로 받는 결제는 심사 계정과 일반 회원 모두 성인 인증(휴대폰 본인확인)을 먼저 해야 한다. 인증 전이면 동의와 결제 버튼 대신 인증 버튼이 나온다.
  * - mock: 결제 없이 바로 지급한다 (테스트 환경)
  * - none: 버튼을 비활성화한다
  */
@@ -110,12 +113,13 @@ export function PurchaseButton({
   const description = () => {
     if (pay.loading) return "결제수단을 확인하고 있어요.";
     if (pay.unavailable) return "지금은 이 상품을 결제할 수 없어요.";
+    if (pay.needsAdult) return "결제하기 전에 성인 인증이 필요해요.";
     if (provider !== "firstpay") return DESCRIPTION[provider];
     if (pay.method !== "card") return `${PAY_METHOD_LABEL[pay.method]} 결제창으로 이동해요.`;
     if (!pay.gateway) return DESCRIPTION.firstpay;
     return `${pay.gateway === "toss" ? "토스페이먼츠" : "한국결제네트웍스(KPN)"} 카드 결제창으로 이동해요.`;
   };
-  const canSubmit = agreed && useGift !== null && !pending && !pay.loading && !pay.unavailable && !room?.updating && provider !== "none";
+  const canSubmit = agreed && useGift !== null && !pending && !pay.loading && !pay.unavailable && !pay.needsAdult && !room?.updating && provider !== "none";
   const methodName = pay.method === "card" ? "카드" : PAY_METHOD_LABEL[pay.method];
   const payLabel = pay.choices.length > 1 && !pay.unavailable ? `${methodName}로 결제하기` : "결제하기";
 
@@ -262,7 +266,7 @@ export function PurchaseButton({
               {mock ? <FlaskConical className="size-4 text-amber-300" /> : <CreditCard className="size-4 text-primary" />}
               {mock ? "모의 결제" : test ? "테스트 결제" : "결제하기"}
             </DialogTitle>
-            <DialogDescription aria-live="polite" className="break-keep">{description()}{provider === "firstpay" && test && " 테스트 환경으로 실제 청구되지 않아요."}</DialogDescription>
+            <DialogDescription aria-live="polite" className="break-keep">{description()}{provider === "firstpay" && test && !pay.needsAdult && " 테스트 환경으로 실제 청구되지 않아요."}</DialogDescription>
           </DialogHeader>
 
           <div className="flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-1 pb-4 [&>*]:shrink-0">
@@ -284,30 +288,41 @@ export function PurchaseButton({
             </div>
 
             <PayMethodPicker pay={pay} disabled={pending} />
-            {gift && <GiftPicker gift={gift} value={useGift} disabled={pending || room?.updating}
-              onChange={(use) => { setChoice({ gift: giftKey, use }); setAgreed(null); }} />}
-            {notice}
-            {room && <fieldset className="min-w-0" disabled={pending}>{room.notice}</fieldset>}
-            {(storeCharge || room) && agreedFor === false && (
-              <p role="alert" className="text-sm font-medium">계정이나 충전 조건이 바뀌었어요. 내용을 다시 확인하고 동의해 주세요.</p>
-            )}
-            <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-muted-foreground">
-              <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true ? version : null)} className="mt-0.5" disabled={pending || pay.loading || pay.unavailable || useGift === null || room?.updating} />
-              <span>
-                상품 정보와 결제 유의사항(청약철회 기준, 보너스 환불 불가)을 확인했고, 결제에 동의해요.
-              </span>
-            </label>
+            {pay.needsAdult ? <AdultCheck fromRoom={fromRoom} /> : <>
+              {pay.adultUntil && <AdultChecked until={pay.adultUntil} />}
+              {gift && <GiftPicker gift={gift} value={useGift} disabled={pending || room?.updating}
+                onChange={(use) => { setChoice({ gift: giftKey, use }); setAgreed(null); }} />}
+              {notice}
+              {room && <fieldset className="min-w-0" disabled={pending}>{room.notice}</fieldset>}
+              {(storeCharge || room) && agreedFor === false && (
+                <p role="alert" className="text-sm font-medium">계정이나 충전 조건이 바뀌었어요. 내용을 다시 확인하고 동의해 주세요.</p>
+              )}
+              <label className="flex cursor-pointer items-start gap-2.5 text-xs leading-relaxed text-muted-foreground">
+                <Checkbox checked={agreed} onCheckedChange={(v) => setAgreed(v === true ? version : null)} className="mt-0.5" disabled={pending || pay.loading || pay.unavailable || useGift === null || room?.updating} />
+                <span>
+                  상품 정보와 결제 유의사항(청약철회 기준, 보너스 환불 불가)을 확인했고, 결제에 동의해요.
+                </span>
+              </label>
 
-            {useGift === null && <p className="text-[13px] font-medium text-primary">쿠폰을 이번에 쓸지 아껴둘지 먼저 골라 주세요.</p>}
+              {useGift === null && <p className="text-[13px] font-medium text-primary">쿠폰을 이번에 쓸지 아껴둘지 먼저 골라 주세요.</p>}
+            </>}
           </div>
           <DialogFooter className="mx-0 mb-0 shrink-0 flex-row p-3">
             <Button type="button" variant="outline" className="h-auto min-h-11 px-4 max-[360px]:px-2.5" onClick={() => onOpenChange(false)} disabled={pending}>
               취소
             </Button>
-            <Button type="button" onClick={onConfirm} disabled={!canSubmit} className="bg-brand h-auto min-h-11 min-w-0 flex-1 flex-wrap gap-x-1 py-2 font-semibold whitespace-normal text-white max-[360px]:px-1 max-[360px]:text-[13px]">
-              {pending && <Loader2 className="animate-spin" />}
-              {won(item.price)} {mock ? "모의 결제하기" : test ? "테스트 결제하기" : payLabel}
-            </Button>
+            {pay.needsAdult && !room ? (
+              <div className="min-w-0 flex-1">
+                <PhoneVerificationButton purpose="adult" returnTo={item.kind === "pass" ? "/store?tab=pass" : "/store"} available>
+                  휴대폰으로 성인 인증하기
+                </PhoneVerificationButton>
+              </div>
+            ) : (
+              <Button type="button" onClick={onConfirm} disabled={!canSubmit} className="bg-brand h-auto min-h-11 min-w-0 flex-1 flex-wrap gap-x-1 py-2 font-semibold whitespace-normal text-white max-[360px]:px-1 max-[360px]:text-[13px]">
+                {pending && <Loader2 className="animate-spin" />}
+                {won(item.price)} {mock ? "모의 결제하기" : test ? "테스트 결제하기" : payLabel}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>
