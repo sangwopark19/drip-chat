@@ -54,7 +54,7 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
     error = "SOCIAL_SIGNUP_EXPIRED";
   }
   const authOrigin = process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : undefined;
-  const ua = authProviders.google || authProviders.kakao ? (await headers()).get("user-agent") : null;
+  const ua = Object.values(authProviders).some(Boolean) ? (await headers()).get("user-agent") : null;
   const browser = authBrowser(ua, error ? undefined : params.open, authProviders);
   const character = await authCharacter(destinationPath, params.scene, params.start, params.inviteWork);
   const next = character?.resumedChatPath ?? destinationPath;

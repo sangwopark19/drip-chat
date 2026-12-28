@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chargeQuote, repliesLeft } from "@/lib/charge-quote";
+import { chargeQuote, freeWay, repliesLeft } from "@/lib/charge-quote";
 import { CHARGE_PRODUCTS } from "@/lib/config";
 import { couponPreview, giftChoice } from "./charge-preview";
 
@@ -50,4 +50,25 @@ test("첫 충전 혜택은 정한 상품에만 자동으로 붙고 고르게 하
   assert.deepEqual(shown.map(c => c?.use.total ?? null), [2000, 10_000, null, null, null]);
   assert.ok(shown[0]!.auto && !shown[0]!.warning);
   assert.deepEqual(shown[0]!.terms, ["계정당 첫 충전 한 번", "1,000원·5,000원 상품", "추가분은 받은 날부터 30일", "상품 보너스 대신 적용"]);
+});
+
+test("잔액이 모자라면 오늘 무료 답변, 출석·인증, 내일 출석 순서로 지금 되는 방법 하나만 권한다", () => {
+  const price = { total: 0, length: 0, thinking: 0 };
+  const free = { modelId: "luna", left: 6, ready: true };
+  const done = { attendance: "done" as const, attendByChat: false, freeReply: free };
+  assert.deepEqual(freeWay(done, price, 0), { kind: "use", reset: false });
+  assert.deepEqual(freeWay({ ...done, attendance: "ready", attendByChat: true }, price, 0), { kind: "use", reset: false });
+  // 긴 답변의 추가 값을 못 내면 기본 길이로 함께 바꾸고, 노트·기억 값도 못 내면 보낼 수 없으므로 권하지 않는다.
+  assert.deepEqual(freeWay(done, { total: 60, length: 40, thinking: 20 }, 0), { kind: "use", reset: true });
+  assert.deepEqual(freeWay(done, { total: 60, length: 40, thinking: 20 }, 60), { kind: "use", reset: false });
+  assert.deepEqual(freeWay(done, { total: 70, length: 40, thinking: 20 }, 0), { kind: "tomorrow" });
+  // 다 썼거나, 이 방에서 고를 수 없거나, 무료 답변을 운영하지 않는다.
+  assert.deepEqual(freeWay({ ...done, freeReply: { ...free, left: 0 } }, price, 0), { kind: "tomorrow" });
+  assert.deepEqual(freeWay(done, null, 0), { kind: "tomorrow" });
+  assert.deepEqual(freeWay({ ...done, freeReply: null }, null, 0), { kind: "tomorrow" });
+  // 버튼으로만 출석하는 운영, 대화 출석 보상이 아직 남은 계정, 인증하지 않은 계정
+  const locked = { ...free, ready: false };
+  assert.deepEqual(freeWay({ attendance: "ready", attendByChat: false, freeReply: locked }, price, 0), { kind: "attend" });
+  assert.equal(freeWay({ attendance: "ready", attendByChat: true, freeReply: null }, null, 0), null);
+  assert.deepEqual(freeWay({ attendance: "verify", attendByChat: false, freeReply: locked }, price, 0), { kind: "verify" });
 });

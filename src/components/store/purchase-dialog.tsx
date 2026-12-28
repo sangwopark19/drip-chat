@@ -103,6 +103,8 @@ export function PurchaseButton({
   const agreed = agreedFor === version;
   const [pending, startTransition] = useTransition();
   const submitting = useRef(false);
+  /** 이번에 연 확인 창에서 주문을 만들지 못했다 */
+  const failedHere = useRef(false);
   const mock = provider === "mock";
   const test = provider === "toss" || room?.test || storeTest;
   const atStore = item.kind === "charge" && storeTest !== undefined;
@@ -158,8 +160,17 @@ export function PurchaseButton({
   // A→B→A처럼 계정이나 혜택이 원래 상태로 돌아와도 이전 동의는 되살리지 않는다.
   if ((storeCharge || room) && agreedFor && !agreed) setAgreed(false);
 
+  /** 확인 창을 스스로 닫은 자리. 결제로 넘어가거나 조건이 바뀌어 저절로 닫힌 것은 세지 않는다. */
+  function trackClose() {
+    if (!room && !atStore) return;
+    const step = failedHere.current ? "error" : pay.loading ? "loading" : pay.unavailable ? "unavailable" : pay.needsAdult ? "adult"
+      : useGift === null ? "coupon" : agreed ? "ready" : "consent";
+    trackEvent(atStore ? "store_checkout_close" : "room_checkout_close", { step, amount: item.price, method: pay.method, test: !!test || mock, fromRoom });
+  }
+
   function onOpenChange(next: boolean) {
     if (pending) return;
+    if (!next && open) trackClose();
     setOpen(next);
     if (!next) reset();
   }
@@ -184,6 +195,7 @@ export function PurchaseButton({
           useGift: gift ? useGift : undefined,
         };
         const failed = (message: string) => {
+          failedHere.current = true;
           toast.error(message);
           reset();
           room?.refresh();
@@ -231,6 +243,7 @@ export function PurchaseButton({
           else toast.error(message);
         }
       } catch {
+        failedHere.current = true;
         reset();
         toast.error("결제 상태를 확인하지 못했어요. 다시 시도하기 전에 결제 내역을 확인해 주세요.");
       } finally {
@@ -252,6 +265,7 @@ export function PurchaseButton({
             room.refresh();
           }
           if (atStore) trackEvent("store_product_select", { amount: item.price, test: !!test || mock, fromRoom });
+          failedHere.current = false;
           setOpen(true);
         }}
         className={cn("min-h-11 rounded-xl font-semibold tabular-nums", emphasis && "bg-brand text-white shadow-sm shadow-primary/20 hover:brightness-110", className)}

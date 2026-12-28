@@ -54,7 +54,7 @@ function visits(since: Date, until: Date) {
 
 export type Entry = Group & {
   browsers: number; interaction: number; input: number; send: number; suggested: number; failed: number;
-  opening: number; promptSignup: number; promptLogin: number;
+  opening: number; promptSignup: number; promptLogin: number; codeCopied: number;
   suggestions: number; inputMs: number | null;
   reply: number; five: number; early: number; prompt: number;
   signup: number; google: number; kakao: number; apple: number; consent: number; completed: number;
@@ -94,9 +94,10 @@ function browserRows(since: Date, until: Date) {
       ${event("auth_google_start")} as google, ${event("auth_kakao_start")} as kakao,
       ${event("auth_apple_start")} as apple, ${event("auth_social_consent")} as consent,
       ${event("auth_social_complete")} as completed,
-      ${count(sql`name in ('auth_chrome_open','auth_kakao_chrome_open','auth_browser_copy')`)} as switched,
-      ${count(sql`name in ('auth_google_resume','auth_kakao_resume')`)} as resumed,
-      ${event("guest_join_start")} as login, ${event("guest_join_auto")} as automatic,
+      ${count(sql`name in ('auth_chrome_open','auth_kakao_chrome_open','auth_apple_chrome_open',
+        'auth_safari_open','auth_apple_safari_open','auth_browser_copy')`)} as switched,
+      ${count(sql`name in ('auth_google_resume','auth_kakao_resume','auth_apple_resume')`)} as resumed,
+      ${event("guest_code_copy")} as "codeCopied", ${event("guest_join_start")} as login, ${event("guest_join_auto")} as automatic,
       ${count(sql`name = 'guest_join_error' and reason = 'code'`)} as challenge,
       ${event("guest_join_code")} as recovered,
       ${count(sql`name in ('guest_join_code','guest_join_auto') and membership='new'`)} as fresh,
@@ -290,6 +291,8 @@ export type RoomActions = {
   linkedConsent: number; linkedReady: number; linkedBack: number;
   storePrice: number; storeMethod: number; storeCouponUnclear: number; storeFree: number; storePause: number;
   low: number; empty: number; registered: number; afterOffer: number; ordersAfterOffer: number; testOffer: number; insufficient: number; offer: number; product: number; minimum: number; consent: number;
+  freeShown: number; freeSelected: number; afterFree: number;
+  closed: number; closeCoupon: number; closeConsent: number; closeReady: number; closeError: number;
   attended: number; afterAttendance: number; success: number; cancel: number; failure: number;
   firstText: number | null; finished: number | null; displayed: number;
   transferred: number; returnedMembers: number; existingReply: number;
@@ -303,6 +306,10 @@ async function roomActions(since: Date, until: Date) {
   const event = (name: string) => accounts(sql`name = ${name}`);
   const reason = (key: string) => accounts(sql`name='room_defer_reason' and reason=${key}`);
   const storeReason = (key: string) => accounts(sql`name='store_defer_reason' and reason=${key}`);
+  // 확인 창은 대화방과 상점이 함께 쓴다. 닫은 단계는 두 곳을 합쳐 센다.
+  const closed = (step?: string) => accounts(sql`name in ('room_checkout_close','store_checkout_close')${step ? sql` and step=${step}` : sql``}`);
+  const answeredAfter = (name: string) => accounts(sql`name=${name} and exists(select 1 from messages m where m.room_id = rid
+        and m.reader_submit is true and m.role='assistant' and m.created_at >= events.created_at and m.created_at < ${end})`);
   const linked = (key: string) => accounts(sql`name=${key} and from_room`);
   const [actions] = await rows<RoomActions>(sql`
     with ${analyticsScope({ readers: true })}, readers as (
@@ -317,19 +324,20 @@ async function roomActions(since: Date, until: Date) {
     ), events as (
       select r.uid, r.rid, case when e.props->>'test'='true' then 'test_' || e.name else e.name end as name,
         e.created_at, e.props->>'reason' as reason, e.props->>'empty' as empty_balance, e.props->>'amount' as amount, e.props->>'outcome' as outcome,
+        e.props->>'step' as step,
         case when e.props->>'ms' ~ '^[0-9]{1,6}$' then (e.props->>'ms')::int end as ms, false as from_room
       from analytics_events e join report_sessions s on s.id = e.session_id and s.consent and s.visitor_id is not null
       join readers r on r.uid = s.user_id and e.path = '/chat/' || r.rid::text
       where e.created_at >= ${start} and e.created_at < ${end} and e.type = 'event'
         and (e.name like 'room_%' or e.name in ('reader_first_text','reader_answer_visible'))
       union all
-      select s.user_id, null::uuid, e.name, e.created_at, e.props->>'reason', null, null, null, null::int, e.props->>'fromRoom'='true'
+      select s.user_id, null::uuid, e.name, e.created_at, e.props->>'reason', null, null, null, e.props->>'step', null::int, e.props->>'fromRoom'='true'
       from analytics_events e join report_sessions s on s.id=e.session_id
       where e.created_at >= ${start} and e.created_at < ${end} and e.path='/store'
         and s.consent and s.visitor_id is not null and s.user_id is not null
         and e.type='event' and e.props->>'test' is distinct from 'true'
         and e.name in ('store_coupon_visible','store_coupon_verify','store_coupon_attempt','store_coupon_error',
-                       'store_coupon_registered','store_product_select','store_checkout_consent','store_order_ready',
+                       'store_coupon_registered','store_product_select','store_checkout_consent','store_checkout_close','store_order_ready',
                        'store_offer_visible','store_room_ready','store_room_back','store_defer_reason')
     )
     select ${accounts(sql`name='room_low' and empty_balance='true'`)} as empty,
@@ -356,8 +364,11 @@ async function roomActions(since: Date, until: Date) {
       ${event("room_low")} as low, ${event("room_insufficient")} as insufficient, ${event("room_offer_visible")} as offer,
       ${event("room_product_select")} as product, ${accounts(sql`name='room_product_select' and amount='1000'`)} as minimum,
       ${event("room_checkout_consent")} as consent, ${event("room_attendance")} as attended,
-      ${accounts(sql`name='room_attendance' and exists(select 1 from messages m where m.room_id = rid
-        and m.reader_submit is true and m.role='assistant' and m.created_at >= events.created_at and m.created_at < ${end})`)} as "afterAttendance",
+      ${answeredAfter("room_attendance")} as "afterAttendance",
+      ${event("room_free_visible")} as "freeShown", ${event("room_free_select")} as "freeSelected",
+      ${answeredAfter("room_free_select")} as "afterFree",
+      ${closed()} as closed, ${closed("coupon")} as "closeCoupon", ${closed("consent")} as "closeConsent",
+      ${closed("ready")} as "closeReady", ${closed("error")} as "closeError",
       ${accounts(sql`name='room_checkout_return' and outcome='success'`)} as success,
       ${accounts(sql`name='room_checkout_return' and outcome='cancel'`)} as cancel,
       ${accounts(sql`name='room_checkout_return' and outcome='fail'`)} as failure,

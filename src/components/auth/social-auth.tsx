@@ -9,12 +9,13 @@ import { useWebApp } from "@/components/web-app/use-web-app";
 import { guestResumeId } from "@/lib/guest/scenes";
 import { trackEvent } from "@/lib/analytics/track";
 import { authClient } from "@/lib/auth-client";
+import { withJosa } from "@/lib/josa";
 import {
   SOCIAL_PROVIDERS, SOCIAL_PROVIDER_LABELS, type SocialProvider, type SocialProviderAvailability,
 } from "@/lib/social-auth-shared";
 import {
-  browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, prepareBrowserMenu,
-  type authBrowser, type PublicSelection, type BrowserProvider, type embeddedPlatform,
+  browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, instagramSafariLink, prepareBrowserMenu,
+  type authBrowser, type PublicSelection, type embeddedPlatform,
 } from "./auth-entry";
 import { AUTH_TIMEOUT_MS, NETWORK_ERROR, authErrorMessage } from "./auth-error";
 import { prepareSocialRedirect, watchSocialRedirect } from "./social-redirect";
@@ -23,6 +24,15 @@ import { nextTarget } from "./next-target";
 import { withNext } from "./safe-next";
 
 type Attempt = { stop?: () => void };
+
+const BROWSER_NAMES = { chrome: "Chrome", safari: "Safari" } as const;
+
+/** 앱 안 브라우저에서 외부 브라우저로 넘길 때 남기는 이벤트. Google은 처음 이름을 그대로 쓴다. 카카오는 인스타그램 안에서 바로 로그인하므로 Safari가 없다. */
+const BROWSER_EVENTS: Record<SocialProvider, { guide: string; chrome: string; safari?: string }> = {
+  kakao: { guide: "auth_kakao_browser_guide", chrome: "auth_kakao_chrome_open" },
+  google: { guide: "auth_browser_guide", chrome: "auth_chrome_open", safari: "auth_safari_open" },
+  apple: { guide: "auth_apple_browser_guide", chrome: "auth_apple_chrome_open", safari: "auth_apple_safari_open" },
+};
 
 type Props = {
   mode: "login" | "signup" | "link" | "guest";
@@ -46,6 +56,8 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   // 홈 화면에서 연 아른은 UA만 보면 앱 안 브라우저 같지만(iPhone), 외부 브라우저로 보내면 로그인이 그쪽에만 남는다.
   const browser = useWebApp() ? undefined : entry;
   const embedded = browser?.embedded;
+  // 누르면 바로 열어 볼 외부 브라우저. 없으면 앱 메뉴로 여는 방법만 안내한다.
+  const opens = embedded === "android" ? "chrome" : browser?.opensSafari ? "safari" : undefined;
   const resume = !linking && !embedded && !callbackError ? browser?.provider : undefined;
   const [pending, setPending] = useState<SocialProvider | null>(null);
   const [failure, setFailure] = useState(callbackError);
@@ -53,7 +65,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   const [offerKakaoWeb, setOfferKakaoWeb] = useState(false);
   const [webFirst, setWebFirst] = useState(false);
   const [menuPath, setMenuPath] = useState("");
-  const [guide, setGuide] = useState<BrowserProvider | undefined>(showBrowserGuide ? "google" : embedded ? browser?.provider : undefined);
+  const [guide, setGuide] = useState<SocialProvider | undefined>(showBrowserGuide ? "google" : embedded ? browser?.provider : undefined);
   const [emailOpen, setEmailOpen] = useState(false);
   // 다음 프레임으로 미루면 이메일을 입력하던 중 닉네임으로 초점이 돌아간다.
   useLayoutEffect(() => {
@@ -91,24 +103,26 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   const entryMode = mode === "login" ? "login" : "signup";
   const browserPath = linking ? "/login" : browserEntryPath(entryMode, next, workId, scene, selection);
 
-  function openBrowser(provider: BrowserProvider) {
+  function openBrowser(provider: SocialProvider) {
     if (inFlight.current) return;
-    if (guide === provider && embedded !== "android") {
+    if (guide === provider && !opens) {
       setGuide(undefined);
       return;
     }
     setGuide(provider);
     setFailure(undefined);
-    trackEvent(provider === "kakao" ? "auth_kakao_browser_guide" : "auth_browser_guide");
+    const events = BROWSER_EVENTS[provider];
+    trackEvent(events.guide);
     const url = browserUrl(browserPath, provider, authOrigin);
     // 앱 메뉴도 현재 주소를 연다. 공개 복귀 경로가 있는 경우에만 같은 화면의 안전한 주소로 바꾼다.
     const transferable = guestResumeId(next) || workId || next === "/" || couponTarget(next) === GIFT_CODE;
     setMenuPath(transferable && prepareBrowserMenu(url, window.location, window.history) ? browserPath : "");
-    if (embedded !== "android") return;
-    const intent = chromeIntent(url);
-    if (!intent) return;
-    trackEvent(provider === "kakao" ? "auth_kakao_chrome_open" : "auth_chrome_open");
-    try { window.location.assign(intent); } catch { /* 웹뷰가 인텐트를 거부하면 앱 메뉴를 쓴다. */ }
+    if (!opens) return;
+    const link = opens === "chrome" ? chromeIntent(url) : instagramSafariLink(url);
+    if (!link) return;
+    const opened = events[opens];
+    if (opened) trackEvent(opened);
+    try { window.location.assign(link); } catch { /* 웹뷰가 거부하면 앱 메뉴를 쓴다. */ }
   }
 
   function reset() {
@@ -198,13 +212,14 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
           {failure && <p role="alert" className="break-keep text-sm text-destructive">{failure}</p>}
           {resume && !failure && (
             <p className="break-keep text-center text-sm">
-              {resume === "kakao" ? "아래 카카오 버튼을 눌러 인증을 계속해 주세요." : "아래 Google 버튼을 눌러 이 브라우저에서 계속해 주세요."}
+              {resume === "kakao" ? "아래 카카오 버튼을 눌러 인증을 계속해 주세요." : `아래 ${SOCIAL_PROVIDER_LABELS[resume]} 버튼을 눌러 이 브라우저에서 계속해 주세요.`}
             </p>
           )}
           {available.map((provider) => {
             // 틱톡에서 웹 대안을 누른 동안에는 아래의 공통 대기·취소 UI를 사용한다.
             const externalKakao = provider === "kakao" && browser?.externalKakao && pending !== "kakao";
-            if (embedded && !linking && (provider === "google" || externalKakao)) {
+            // Google은 앱 안 인증을 막고, Apple은 앱 안에서 Face ID·패스키 없이 비밀번호와 인증 번호를 요구한다.
+            if (embedded && !linking && (provider !== "kakao" || externalKakao)) {
               const expanded = guide === provider;
               const helpId = `${provider}-browser-help`;
               return (
@@ -215,11 +230,11 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
                     aria-expanded={expanded} aria-controls={helpId}
                   >
                     <ProviderIcon provider={provider} />
-                    {embedded === "android" ? `Chrome에서 ${SOCIAL_PROVIDER_LABELS[provider]} 로그인` : `${SOCIAL_PROVIDER_LABELS[provider]} 로그인 방법`}
+                    {opens ? `${BROWSER_NAMES[opens]}에서 ${SOCIAL_PROVIDER_LABELS[provider]} 로그인` : `${SOCIAL_PROVIDER_LABELS[provider]} 로그인 방법`}
                     <ExternalLink className="size-4" />
                   </Button>
                   <div id={helpId} hidden={!expanded} className="rounded-xl bg-muted/60 p-3 text-[13px]">
-                    {expanded && <BrowserHelp reselect={reselect} provider={provider} path={browserPath} authOrigin={authOrigin} embedded={embedded} menuReady={menuPath === browserPath} />}
+                    {expanded && <BrowserHelp reselect={reselect} provider={provider} path={browserPath} authOrigin={authOrigin} embedded={embedded} opens={opens} menuReady={menuPath === browserPath} />}
                     {provider === "kakao" && (
                       <button type="button" className="min-h-11 w-full underline underline-offset-4" onClick={() => void start("kakao")}>
                         이 화면에서 카카오계정으로 로그인
@@ -234,7 +249,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
             const name = SOCIAL_PROVIDER_LABELS[provider];
             const web = kakao && !linking && !embedded && webFirst;
             const talk = kakao && resume === "kakao" && browser?.talkBrowser && process.env.NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY?.trim();
-            const label = guest ? "카카오로 대화 이어가기" : linking ? `${name} ${linked ? "연결됨" : "연결하기"}`
+            const label = guest ? (guestResumeId(next) ? "카카오로 대화 이어가기" : "카카오로 대화 시작하기") : linking ? `${name} ${linked ? "연결됨" : "연결하기"}`
               : web ? "카카오계정으로 웹에서 계속하기" : talk ? "카카오톡으로 로그인" : kakao ? "카카오 로그인" : `${name}로 계속하기`;
             const webHint = kakao && embedded && !linking && !guest;
             const canCancel = redirecting && pending === provider;
@@ -323,13 +338,14 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   );
 }
 
-function browserUrl(path: string, provider: BrowserProvider, authOrigin?: string) {
+function browserUrl(path: string, provider: SocialProvider, authOrigin?: string) {
   return browserEntryUrl(path, authOrigin ?? window.location.origin, provider, window.__dripAnalytics?.campaign?.());
 }
 
-function BrowserHelp({ path, provider, authOrigin, embedded, menuReady, reselect }: {
+function BrowserHelp({ path, provider, authOrigin, embedded, opens, menuReady, reselect }: {
   reselect: boolean;
-  path: string; provider: BrowserProvider; authOrigin?: string; embedded?: ReturnType<typeof embeddedPlatform>; menuReady?: boolean;
+  path: string; provider: SocialProvider; authOrigin?: string; embedded?: ReturnType<typeof embeddedPlatform>; menuReady?: boolean;
+  opens?: keyof typeof BROWSER_NAMES;
 }) {
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState("");
@@ -348,7 +364,9 @@ function BrowserHelp({ path, provider, authOrigin, embedded, menuReady, reselect
   return (
     <div className="flex flex-col gap-2 break-keep">
       <p role="status" className="leading-relaxed text-foreground">
-        {embedded === "android" && "Chrome이 열리지 않으면 "}
+        {provider === "apple" && embedded === "ios" && <span className="mb-1 block font-medium">Safari에서 열면 비밀번호를 입력하지 않고 Face ID로 로그인할 수 있어요.</span>}
+        {opens === "safari" && "이동할지 묻는 창이 뜨면 허용해 주세요. "}
+        {opens && `${withJosa(BROWSER_NAMES[opens], "이")} 열리지 않으면 `}
         {!menuReady ? <>아래 주소를 복사해 Safari나 Chrome에서 열어 주세요.</>
           : embedded === "ios" ? <>상단 <strong>··· → Safari에서 열기</strong> 또는 <strong>브라우저에서 열기</strong>를 선택해 주세요.</>
           : <>앱 메뉴 <strong>··· → 브라우저에서 열기</strong>를 선택해 주세요.</>}

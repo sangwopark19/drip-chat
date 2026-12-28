@@ -64,7 +64,7 @@ function Breakdown({ entry: e, cohort: c, name }: { entry?: Entry; cohort?: Coho
           ["입력창 표시까지", ms(e.inputMs)], ["첫 전송", e.send], ["추천 답장 사용", e.suggested],
           ["첫 답변 표시", e.reply], ["5회 표시", e.five], ["가입 안내", e.prompt],
           ["5회 후 가입 선택", e.promptSignup], ["5회 후 로그인 선택", e.promptLogin],
-          ["외부 열기·주소 복사", e.switched], ["외부 인증 화면", e.resumed], ["인증 화면 전체", e.signup],
+          ["외부 열기·주소 복사", e.switched], ["이어가기 번호 복사", e.codeCopied], ["외부 인증 화면", e.resumed], ["인증 화면 전체", e.signup],
           ["카카오 시작", e.kakao], ["Google 시작", e.google], ["Apple 시작", e.apple],
           ["간편 가입 동의 화면", e.consent], ["이관 요청", e.login], ["자동 복귀", e.automatic],
           ["번호 요청", e.challenge], ["번호 복귀", e.recovered], ["만료·이관 불가", e.expired + e.blocked],
@@ -147,7 +147,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
             ["추천 답장 표시", e.suggestions], ["입력창 표시까지", ms(e.inputMs)], ["체험 첫 전송", e.send], ["추천 문장 사용", e.suggested], ["체험 전송 실패", e.failed],
             ["첫 답변 표시", e.reply], ["5번째 답변 표시", e.five], ["5회 전 가입·로그인 선택", e.early],
             ["가입 안내 표시", e.prompt], ["5회 후 가입 선택", e.promptSignup], ["5회 후 로그인 선택", e.promptLogin], ["가입·로그인 화면", e.signup], ["간편 가입 완료", e.completed],
-            ["외부 열기·주소 복사", e.switched], ["외부 인증 화면", e.resumed], ["인증 후 이관 요청", e.login],
+            ["외부 열기·주소 복사", e.switched], ["이어가기 번호 복사", e.codeCopied], ["외부 인증 화면", e.resumed], ["인증 후 이관 요청", e.login],
             ["자동 복귀", e.automatic], ["번호 요청", e.challenge], ["번호 복귀", e.recovered],
             ["만료·이미 다른 계정 이관", e.expired], ["번호 오류 등 복귀 실패", e.blocked],
             ["신규 가입 뒤 이관", e.fresh], ["기존 계정으로 이관", e.previous],
@@ -183,9 +183,19 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
             ["충전 제안 표시", a.offer], ["상품 선택", a.product], ["1,000원 선택", a.minimum],
             ["제안 뒤 같은 방 상품 선택", a.afterOffer], ["제안 뒤 같은 방 주문", a.ordersAfterOffer], ["결제 동의", a.consent],
             ["쿠폰 받음", a.registered], ["출석 성공", a.attended], ["출석 후 같은 방 답변", a.afterAttendance],
+            ["무료 방법 표시", a.freeShown], ["무료 답변으로 전환", a.freeSelected], ["전환 후 같은 방 답변", a.afterFree],
             ["방에 연결된 주문자", s.roomUsers], ["방에 연결된 충전자", s.roomBuyers], ["승인 후 복귀", a.success],
             ["취소 후 복귀", a.cancel], ["실패 후 복귀", a.failure], ["모의·시험 제안", a.testOffer],
             ["충전 후 10분 내 같은 방 답변", ratio(s.resumed,s.observed)], ["충전한 방 유료분 사용", s.used],
+          ]} />
+        </Panel>
+      </AdminSection>
+
+      <AdminSection title="결제 확인창을 닫은 자리" description="대화방과 상점의 단건 충전 확인창을 직접 닫은 회원 수예요. 한 회원이 여러 단계에서 닫을 수 있어요. 앱이나 탭을 바로 닫은 경우는 알 수 없어요.">
+        <Panel>
+          <Facts items={[
+            ["확인창 닫음", a.closed], ["쿠폰을 고르기 전", a.closeCoupon], ["동의하기 전", a.closeConsent],
+            ["동의한 뒤 결제 누르기 전", a.closeReady], ["주문을 만들지 못한 뒤", a.closeError],
           ]} />
         </Panel>
       </AdminSection>

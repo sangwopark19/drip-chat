@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Copy } from "lucide-react";
+import { trackEvent } from "@/lib/analytics/track";
 
 /** 번호는 원래 쿠키를 확인한 브라우저에서만 받고, 명시적으로 누를 때만 복사한다. */
 export function GuestTransfer({ code }: { code: string }) {
@@ -10,8 +11,10 @@ export function GuestTransfer({ code }: { code: string }) {
     try {
       await navigator.clipboard.writeText(code);
       setStatus("copied");
+      trackEvent("guest_code_copy", { copied: true });
     } catch {
       setStatus("manual");
+      trackEvent("guest_code_copy", { copied: false });
     }
   }
   return (

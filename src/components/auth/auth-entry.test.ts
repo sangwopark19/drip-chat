@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isInAppBrowser } from "@/lib/in-app-browser";
 import { getSocialProviderAvailability } from "@/lib/social-auth-shared";
-import { authBrowser, guestKakaoBrowser, browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, embeddedPlatform, prepareBrowserMenu, publicWorkId } from "./auth-entry";
+import { authBrowser, guestKakaoBrowser, browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, embeddedPlatform, instagramSafariLink, prepareBrowserMenu, publicWorkId } from "./auth-entry";
 import { authErrorMessage, socialErrorCode } from "./auth-error";
 import { safeNext, withNext } from "./safe-next";
 
@@ -37,9 +37,33 @@ test("틱톡은 Google 설정과 무관하게 카카오를 외부로 넘기며 �
   assert.equal(authBrowser(chrome, "google", { ...providers, google: true }).provider, "google");
 });
 
+test("앱 안에서 넘긴 Apple 로그인은 외부 브라우저에서 이어 가고 카카오 전환에는 영향을 주지 않는다", () => {
+  const providers = { kakao: true, google: true, apple: true };
+  const app = authBrowser("iPhone AppleWebKit Mobile/15E148 Instagram", "apple", providers);
+  assert.deepEqual([app.embedded, app.provider, app.externalKakao], ["ios", "apple", false]);
+  const safari = authBrowser("Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1", "apple", providers);
+  assert.deepEqual([safari.embedded, safari.provider], [undefined, "apple"]);
+});
+
+test("iPhone 인스타그램에서만 Safari를 바로 열고 다른 앱은 메뉴로 안내한다", () => {
+  const providers = { kakao: true, google: true, apple: true };
+  assert.equal(authBrowser("Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/22H20 Instagram 410.0.0.29.70 (iPhone14,5)", undefined, providers).opensSafari, true);
+  for (const ua of ["iPhone Mobile/15E148 Barcelona 410.0 Instagram", "Android; wv) Instagram 410.0", "iPhone Mobile/15E148 [FBAN/FBIOS]",
+    "iPhone KAKAOTALK", "Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1", null]) {
+    assert.equal(authBrowser(ua, undefined, providers).opensSafari, false, String(ua));
+  }
+  const url = browserEntryUrl("/signup?next=%2Fchat%2Fguest", "https://areun.ai", "apple");
+  const link = instagramSafariLink(url);
+  assert.ok(link?.startsWith("instagram://extbrowser/?url=https%3A%2F%2Fareun.ai%2Fsignup%3F"));
+  assert.equal(new URL(link!).searchParams.get("url"), url.href);
+  for (const other of ["http://areun.ai/signup", "https://areun.ai/store", "https://a:b@areun.ai/login", "https://areun.ai/login#x"]) {
+    assert.equal(instagramSafariLink(new URL(other)), undefined, other);
+  }
+});
+
 test("외부 인증 링크와 Chrome 대체 주소는 공급자와 공개 소재만 보존한다", () => {
   const path = browserEntryPath("signup", "/chat/start?ticket=private");
-  for (const provider of ["google", "kakao"] as const) {
+  for (const provider of ["google", "kakao", "apple"] as const) {
     const url = browserEntryUrl(path, "https://areun.ai", provider, {
       utm_source: "tiktok", utm_medium: "paid_social", utm_campaign: "xmas26_carousel", utm_content: "ugc_box_b",
       utm_term: "private", ttclid: "private", visitor: "private", state: "private", open: "other",
