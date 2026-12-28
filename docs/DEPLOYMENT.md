@@ -375,6 +375,30 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 
 연결 문자열이 없으면 `pnpm db:art --sql`이 같은 조건(예전 SVG 자리표시만 남은 행만 바꾸는)의 SQL을 출력하니 Supabase SQL 편집기에서 실행합니다.
 
+## 봇 차단 (Vercel Firewall)
+
+2026-12-28부터 Vercel의 봇 차단(Bot Protection)과 해외 요청 속도 제한으로 자동 접속을 막습니다. 설정은 코드가 아니라 Vercel 프로젝트에 있고, 바꾸면 배포 없이 바로 적용됩니다. `/tags` 수집기 규칙과 그동안의 경과는 [서버 안정성 문서](./SERVER_STABILITY_2026-12-16.md)에 있습니다. 저장소가 공개라 규칙의 기준값과 조건은 여기에 적지 않습니다. `vercel firewall rules list`와 `vercel firewall rules inspect <규칙 id>`로 봅니다.
+
+- **봇 차단**: 브라우저답지 않은 요청에 확인 절차(challenge)를 띄웁니다. 풀지 못한 요청은 429를 받습니다. Vercel이 확인한 검색 로봇과 링크 미리보기 로봇은 제외됩니다.
+- **해외 요청 속도 제한**: 해외의 같은 접속 지문(JA4)에서 요청이 몰리면 429를 돌려줍니다. 같은 버전의 브라우저는 지문이 같으므로, **해외 홍보나 출시 전에 기준을 다시 정합니다.** 그대로 두면 정상 이용자가 함께 막힐 수 있습니다.
+- **예외 규칙**(`Bypass bot protection for app and servers`): 앱, 스토어 알림, 결제·본인확인·로그인 콜백, 크론처럼 브라우저가 아닌 곳에서 부르는 경로는 봇 차단을 건너뜁니다.
+
+**외부 서버나 앱이 부르는 경로를 새로 만들면 예외 규칙에 함께 넣습니다.** 넣지 않으면 상대 서버가 확인 절차를 풀지 못해 429를 받습니다. 웹훅·콜백이 429로 실패하면 이 규칙부터 봅니다. `운영 반영` 워크플로의 주소 확인도 예외에 들어 있으므로, 확인하는 주소나 도구를 바꾸면 예외 규칙도 바꿉니다.
+
+스크립트로 운영 주소를 열었을 때 나오는 429는 장애가 아니라 봇 차단일 수 있습니다. 브라우저로 다시 확인합니다.
+
+막힌 요청은 Vercel → drip-chat → Firewall → Traffic에서 봅니다. Action을 Challenge·Challenge failed로, Country를 KR로 좁히면 국내 방문자가 막혔는지 바로 보입니다. 정상 방문자가 막히면 Bot Management에서 Bot Protection을 Log로 바꿉니다. 그러면 기록만 하고 막지 않습니다.
+
+### 상세 관측 (Observability Plus)
+
+사용량만큼 요금이 붙어 2026-12-28에 껐습니다. 끈 동안에는 `vercel metrics`가 모두 실패하고, 그 기간의 상세 지표는 다시 켜도 볼 수 없습니다. 평소에는 아래로 확인합니다.
+
+- 하루 요금과 항목: `vercel usage --breakdown daily`
+- 오류: `vercel logs --no-branch --environment production --level error --since 1h`
+- 접속 주소·국가·사용자 에이전트·경로별 요청 수: Vercel → drip-chat → Firewall → Traffic (최근 하루까지)
+
+하루보다 긴 기간이나 함수 호출 수를 나눠 봐야 하면 Vercel → Settings → Billing → Add-Ons에서 다시 켜고, 조사가 끝나면 끕니다. 요금이 다시 붙으므로 켜기 전에 승인을 받습니다.
+
 ## 메일 (areun.ai)
 
 `areun.ai`로 오는 메일은 Google Workspace Gmail이 받습니다(2026-11-03부터, 조직 루덴스기술, 관리자 `admin@areun.ai`, 유료 결제 2026-11-16 시작). DNS는 Cloudflare에서 관리합니다(`cf dns records list -z areun.ai`).
