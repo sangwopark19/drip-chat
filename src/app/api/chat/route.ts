@@ -11,7 +11,7 @@ import { adsConfig } from "@/lib/ads/shared";
 import { resolveModel } from "@/lib/ai/models";
 import { canUseEarlyModel, touchActivity } from "@/lib/club";
 import { appendLayout, commandLayout, displayedReplyAssets } from "@/lib/reply-layout";
-import { applyShortcut, contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
+import { applyShortcut, contextPlacement, withFormatReminder, withSpeakerFormat } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
 import { roomCacheKey } from "@/lib/ai/venice-options";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
@@ -445,7 +445,7 @@ export async function POST(req: Request) {
     call: {
       model: languageModel(model.id),
       instructions: system,
-      messages: withFormatReminder(turns, showImages ? character.images : [], {
+      messages: withFormatReminder(room.storyMode ? turns : withSpeakerFormat(turns, model.id), showImages ? character.images : [], {
         photos: sceneImages,
         inlineImages,
         context,
