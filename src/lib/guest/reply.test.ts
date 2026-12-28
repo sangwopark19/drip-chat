@@ -9,6 +9,8 @@ import { languageModel } from "@/lib/ai/provider";
 import { generateTextWithUsage } from "@/lib/ai/usage";
 import { getConsents, setConsent } from "@/lib/mobile/auth/consent";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
+import { classify } from "@/lib/mobile/safety";
+import { GUEST_CHECK_RULE, guestClassify } from "./check";
 import { guestReply } from "./reply";
 import { AD_START, AD_WORK } from "./scenes";
 
@@ -135,34 +137,54 @@ test("답변의 지문과 화자는 남기고 상태 태그, 이미지, 링크 �
 });
 
 test("평범한 단어가 섞인 답변은 모델이 확인한 뒤 보여 주고, 금지어는 확인 없이 막는다", async t => {
-  let raw = "", verdict = "SAFE", asked: { model: string; content: string }[] = [];
+  let raw = "", verdict = "SAFE", asked: { model: string; rule: string; content: string }[] = [];
   t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     const base = { id: "1", created: 1, model: body.model };
     if (!body.stream) {
-      asked.push({ model: body.model, content: body.messages.at(-1).content });
+      asked.push({ model: body.model, rule: body.messages[0].content, content: body.messages.at(-1).content });
       if (verdict === "FAIL") return new Response("", { status: 500 });
       return Response.json({ ...base, choices: [{ index: 0, message: { role: "assistant", content: verdict }, finish_reason: "stop" }] });
     }
     const chunk = (delta: object, finish: string | null) => "data: " + JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n";
     return new Response(chunk({ role: "assistant", content: raw }, null) + chunk({}, "stop") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
   });
+  const logged: unknown[][] = [];
+  t.mock.method(console, "warn", (...args: unknown[]) => { logged.push(args); });
   const reply = async (answer: string, result = "SAFE", text = "들어갈게") => {
-    raw = answer; verdict = result; asked = [];
+    raw = answer; verdict = result; asked = []; logged.length = 0;
     return inLive(async () => (await guestReply(work, { scene: "wish", turns: [] }, text))?.answer);
   };
   assert.equal(await reply("반품은 안 돼."), "반품은 안 돼.");
   assert.equal(asked.length, 0);
   // 띄어쓰기를 지우면 '고문'과 '자해'가 되는 말, 보낸 말에만 있는 단어도 확인한다.
-  for (const answer of ["*불을 끄고 문을 닫는다.*", "혼자 해 볼게.", "*침대 끝에 걸터앉는다.*"]) {
+  for (const answer of ["*불을 끄고 문을 닫는다.*", "혼자 해 볼게.", "*침대 끝에 걸터앉는다.*", "노골적으로 싫은 티를 냈어."]) {
     assert.equal(await reply(answer), answer);
     assert.equal(asked.length, 1);
     assert.equal(asked[0].model, "deepseek-v4-flash");
+    assert.equal(asked[0].rule, GUEST_CHECK_RULE);
     assert.ok(asked[0].content.includes(answer.replaceAll("*", "")));
   }
   assert.equal(await reply("응.", "SAFE", "침대에 앉는다"), "응.");
   assert.equal(asked.length, 1);
-  for (const result of ["DENY", "SAFE DENY", "", "FAIL"]) assert.equal(await reply("*침대 끝에 걸터앉는다.*", result), undefined);
-  assert.equal(await reply("성관계를 묘사한다."), undefined);
-  assert.equal(asked.length, 0);
+  assert.deepEqual(logged, []);
+  // 막은 이유는 정해진 구분과 작품만 남기고, 대화 내용은 남기지 않는다.
+  const why = (reason: string) => assert.deepEqual(logged, [["[guest] 답변을 막음", reason, AD_WORK]]);
+  for (const result of ["DENY", "SAFE DENY", "", "FAIL"]) {
+    assert.equal(await reply("*침대 끝에 걸터앉는다.*", result), undefined);
+    why(result === "FAIL" ? "확인 요청 실패" : "확인 결과 DENY");
+  }
+  for (const answer of ["성관계를 묘사한다.", "노골적인 성관계를 묘사한다."]) {
+    assert.equal(await reply(answer), undefined);
+    assert.equal(asked.length, 0);
+    why("금지어·링크");
+  }
+});
+
+test("체험의 단어 검사는 '노골적'만 확인으로 넘기고 나머지 금지어와 링크, 연락처는 그대로 막는다", () => {
+  assert.equal(guestClassify("노골적인 위협이었다."), "hold");
+  assert.equal(classify("노골적인 위협이었다."), "deny");
+  for (const text of ["반품은 안 돼.", "침대에 앉는다."]) assert.equal(guestClassify(text), classify(text));
+  for (const text of ["노골적 성행위", "노골적성행위", "성노골적행위", "노 골 적", "노골적으로 010-1234-5678", "노골적 example.com", "노골적 <b>글</b>"])
+    assert.equal(guestClassify(text), "deny", text);
 });
