@@ -2134,6 +2134,8 @@ export const analyticsSessions = pgTable(
     index("analytics_sessions_started_idx").on(t.startedAt),
     index("analytics_sessions_visitor_idx").on(t.visitorId, t.startedAt),
     index("analytics_sessions_user_idx").on(t.userId),
+    // 작품별 유입(제작자 통계). 방문의 대부분인 수집기의 /tags 유입은 빼서 작게 둔다.
+    index("analytics_sessions_landing_idx").on(t.landingPath, t.startedAt).where(sql`${t.landingPath} <> '/tags'`),
   ],
 ).enableRLS();
 
