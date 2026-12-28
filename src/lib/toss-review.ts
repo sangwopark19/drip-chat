@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
 // 운영 회원 정보나 비밀번호를 소스와 브라우저에 넣지 않는다.
 const REVIEWER = "d7633cd893f6a8771efa525032eff1e4709fd696e4ccb48a437ed95050a12ac1";
 export { TOSS_CHARGE_LIMIT } from "@/lib/pay-methods"; // 한국 시간 하루 충전 합계는 이 값 미만
-export type Buyer = { id: string; email: string; role: string };
+/** adultVerifiedAt은 토스 결제에 필요한 성인 인증 시각이다. 넘기지 않으면 인증하지 않은 회원으로 본다. */
+export type Buyer = { id: string; email: string; role: string; adultVerifiedAt?: Date | null };
 
 export function tossReviewHash() {
   const local = process.env.NODE_ENV !== "production" && !process.env.VERCEL && process.env.TOSS_LOCAL_REVIEW_HASH;

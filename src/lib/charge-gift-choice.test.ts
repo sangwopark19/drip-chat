@@ -38,7 +38,7 @@ after(() => closeDb());
 
 async function buyer() {
   const id = `u_${nanoid(10)}`;
-  const me = { id, email: `${id.toLowerCase()}@example.invalid`, role: "user", name: "회원" };
+  const me = { id, email: `${id.toLowerCase()}@example.invalid`, role: "user", name: "회원", adultVerifiedAt: new Date() };
   await db.insert(user).values({ ...me, emailVerified: true });
   return me;
 }

@@ -18,5 +18,11 @@ export function paymentOptions(
     const fallback = card ? ` ${price.toLocaleString("ko-KR")}원은 카드로 결제해 주세요.` : "";
     limitNotice = `${names} 충전은 하루 합계 5만 원 미만이에요. ${alternative}${fallback}`;
   }
-  return { choices, method, gateway: selected?.gateway, limitNotice, unavailable: Boolean(menu && !selected) };
+  return {
+    choices, method, gateway: selected?.gateway, limitNotice, unavailable: Boolean(menu && !selected),
+    /** 고른 수단으로 결제하기 전에 성인 인증을 해야 하는지 */
+    needsAdult: Boolean(selected?.needsAdult),
+    /** 토스로 결제할 때만: 이미 마친 성인 인증이 끝나는 시각 */
+    adultUntil: selected?.gateway === "toss" ? menu?.adultUntil ?? null : null,
+  };
 }

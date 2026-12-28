@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { withNext } from "@/components/auth/safe-next";
 import { RoomStore } from "@/components/store/room-store";
+import { AdultCheckResult } from "@/components/store/adult-check";
 import { ChargeTab } from "@/components/store/charge-tab";
 import { couponAuthHref, couponCode, couponVerification, type CouponVerification } from "@/components/store/coupon-link";
 import { HistoryTab } from "@/components/store/history-tab";
@@ -15,6 +16,7 @@ import { WalletCard } from "@/components/store/wallet-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { POINT_NAME } from "@/lib/config";
 import { homeSerif } from "@/lib/fonts";
+import { VERIFY_RESULTS } from "@/lib/identity/policy";
 import { mailEnabled } from "@/lib/mail";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -77,8 +79,11 @@ async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
   const notice = me.emailVerified && verification ? "done" : verifyEmail && verification !== "done" ? verification : undefined;
   const fromRoom = sp.from === "chat" && !sp.coupon;
   const roomCharge = fromRoom && tab === "charge";
+  // 구매 확인 창에서 시작한 성인 인증이 끝나면 ?verify=결과를 달고 돌아온다. 쿠폰 링크의 verify(이메일 인증)는 리워드 탭에서만 쓴다.
+  const adultResult = tab === "charge" || tab === "pass" ? VERIFY_RESULTS.find((v) => v === sp.verify) : undefined;
   const tabs = <>
     <StoreTabs active={tab} fromRoom={fromRoom} />
+    {adultResult && (adultResult !== "verified" || me.adultVerified) && <AdultCheckResult result={adultResult} />}
     <Suspense key={tab} fallback={<TabSkeleton />}>
       <TabBody
         tab={tab}
