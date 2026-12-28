@@ -75,18 +75,23 @@ export function developmentPlan(args: string[], generated: (os: OS) => boolean, 
   return { dryRun: Boolean(values["dry-run"]), appId, platforms, steps };
 }
 
+/** 네이티브 프로젝트의 앱 ID가 모두 개발용인지 확인한다. */
+export function checkAppId(os: OS, source: string) {
+  const identifiers =
+    os === "ios"
+      ? // expo prebuild 직후에는 값에 따옴표가 있고 pod install이 떼어 낸다.
+        [...source.matchAll(/PRODUCT_BUNDLE_IDENTIFIER\s*=\s*([^;]+);/g)].map((match) => match[1].replace(/^"(.*)"$/, "$1"))
+      : [...source.matchAll(/applicationId\s+['"]([^'"]+)['"]/g)].map((match) => match[1]);
+  if (!identifiers.length || identifiers.some((id) => id !== appId)) throw Error("appId");
+}
+
 function generated(os: OS) {
   const dir = join(root, os);
   if (!existsSync(dir)) return false;
   // 부분 생성 또는 다른 작업 폴더로 연결된 경로에서는 재생성이나 삭제를 시도하지 않는다.
   if (!lstatSync(dir).isDirectory()) throw Error("path");
   const project = os === "ios" ? "app.xcodeproj/project.pbxproj" : "app/build.gradle";
-  const source = readFileSync(join(dir, project), "utf8");
-  const identifiers =
-    os === "ios"
-      ? [...source.matchAll(/PRODUCT_BUNDLE_IDENTIFIER\s*=\s*([^;]+);/g)]
-      : [...source.matchAll(/applicationId\s+['"]([^'"]+)['"]/g)];
-  if (!identifiers.length || identifiers.some((match) => match[1] !== appId)) throw Error("appId");
+  checkAppId(os, readFileSync(join(dir, project), "utf8"));
   return true;
 }
 
