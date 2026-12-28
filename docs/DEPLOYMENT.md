@@ -387,7 +387,7 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 
 스크립트로 운영 주소를 열었을 때 나오는 429는 장애가 아니라 봇 차단일 수 있습니다. 브라우저로 다시 확인합니다.
 
-막힌 요청은 Vercel → drip-chat → Firewall에서 봅니다. 정상 방문자가 막히면 같은 화면의 Bot Protection을 Log로 바꿉니다. 그러면 기록만 하고 막지 않습니다.
+막힌 요청은 Vercel → drip-chat → Firewall → Traffic에서 봅니다. Action을 Challenge·Challenge failed로, Country를 KR로 좁히면 국내 방문자가 막혔는지 바로 보입니다. 정상 방문자가 막히면 Bot Management에서 Bot Protection을 Log로 바꿉니다. 그러면 기록만 하고 막지 않습니다.
 
 ### 상세 관측 (Observability Plus)
 
@@ -395,9 +395,9 @@ DATABASE_URL="<운영 연결 문자열>" pnpm db:art
 
 - 하루 요금과 항목: `vercel usage --breakdown daily`
 - 오류: `vercel logs --no-branch --environment production --level error --since 1h`
-- 막힌 요청: Vercel → drip-chat → Firewall
+- 접속 주소·국가·사용자 에이전트·경로별 요청 수: Vercel → drip-chat → Firewall → Traffic (최근 하루까지)
 
-경로·사용자 에이전트별로 나눠 봐야 하면 Vercel → Settings → Billing → Add-Ons에서 다시 켜고, 조사가 끝나면 끕니다. 요금이 다시 붙으므로 켜기 전에 승인을 받습니다.
+하루보다 긴 기간이나 함수 호출 수를 나눠 봐야 하면 Vercel → Settings → Billing → Add-Ons에서 다시 켜고, 조사가 끝나면 끕니다. 요금이 다시 붙으므로 켜기 전에 승인을 받습니다.
 
 ## 메일 (areun.ai)
 
