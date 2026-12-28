@@ -1,3 +1,4 @@
+import { GUEST_PASS } from "@/lib/guest/pass";
 import { guestResumeId } from "@/lib/guest/scenes";
 import { regexes } from "zod/mini";
 import { isSocialProvider, type SocialProvider, type SocialProviderAvailability } from "@/lib/social-auth-shared";
@@ -47,7 +48,7 @@ export function publicWorkId(character: Pick<CharacterWithMeta, "id" | "visibili
 /** 검증된 공개 작품·장면과 선택한 초대의 공개 작품만 사용한다. 원래 next의 쿼리·해시·대화 시작 표는 옮기지 않는다. */
 export function browserEntryPath(mode: "login" | "signup", next: string, workId?: string, scene?: number, selection?: PublicSelection) {
   const path = mode === "signup" ? "/signup" : "/login";
-  // 비회원 대화 번호만 허용한다. 번호만으로는 대화를 읽거나 가져올 수 없다.
+  // 비회원 대화 번호만 허용한다. 번호만으로는 대화를 읽거나 가져올 수 없다. 이어받기 표는 withGuestPass로만 붙인다.
   if (guestResumeId(next)) return withNext(path, next);
   const code = couponTarget(next);
   // 쿼리는 옮기지 않는다. 어느 쪽으로 돌아가도 쿠폰은 바로 받는다.
@@ -62,6 +63,14 @@ export function browserEntryPath(mode: "login" | "signup", next: string, workId?
     if (selection.inviteWork && regexes.uuid().test(selection.inviteWork)) query.set("inviteWork", selection.inviteWork);
   }
   return `${entry}&${query}`;
+}
+
+/** 다른 브라우저로 여는 주소에 이어받기 표를 붙인다. 비회원 대화로 돌아가는 가입·로그인 화면에만 쓴다. */
+export function withGuestPass(path: string, pass?: string) {
+  const url = new URL(path, "https://drip.invalid");
+  if (!pass || !guestResumeId(url.searchParams.get("next") ?? "")) return path;
+  url.searchParams.set(GUEST_PASS, pass);
+  return url.pathname + url.search;
 }
 
 export function embeddedPlatform(ua: string | null) {
@@ -88,7 +97,7 @@ export function authBrowser(ua: string | null, open: string | string[] | undefin
   return { embedded, externalKakao, provider, opensSafari, talkBrowser: isKakaoTalkBrowser(ua) } as const;
 }
 
-/** 외부 브라우저 안내가 필요한 경우에는 이어가기 번호가 있는 가입 화면부터 연다. */
+/** 외부 브라우저 안내가 필요한 경우에는 이어받기 표를 만드는 가입 화면부터 연다. */
 export function guestKakaoBrowser(request: Pick<Headers, "get">, providers: SocialProviderAvailability, authOrigin?: string) {
   const host = request.get("x-forwarded-host") ?? request.get("host");
   const proto = request.get("x-forwarded-proto") ?? "https";

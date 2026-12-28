@@ -5,11 +5,12 @@ import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
 import { asc, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { browserEntryPath } from "@/components/auth/auth-entry";
+import { browserEntryPath, withGuestPass } from "@/components/auth/auth-entry";
 import { db, closeDb, getDb } from "@/db";
 import { characters, chatRooms, guestChats, messages, user, userBlocks } from "@/db/schema";
 import { COMMUNITY_SOURCES } from "@/lib/community-entry";
 import { AD_START, AD_WORK, advertisedScene, chosenScene, communityScene, guestEligible, guestPath, guestResumeId, guestScenario, openings, roomScenario, trialPath } from "./scenes";
+import { GUEST_PASS_FORMAT, GUEST_PASS_TTL } from "./pass";
 let store: typeof import("./store");
 export async function connection() {}
 
@@ -211,7 +212,33 @@ test("커뮤니티 글은 등록한 유입 값 하나만 있을 때 열고, 광�
   assert.equal(communityScene(AD_WORK, youtube), null);
 });
 
-test("다른 브라우저로 이어가기 번호나 쿼리를 전달하지 않는다. 주소만 알아서는 이관할 수 없다", async () => {
+test("이어받기 표는 발급한 체험에만, 한 시간 안에만 쓸 수 있다", () => {
+  const [id, other, now] = [randomUUID(), randomUUID(), 1_800_000_000_500];
+  const pass = store.guestPass(id, "secret", now);
+  assert.match(pass, GUEST_PASS_FORMAT);
+  assert.equal(store.guestPassIssued(id, pass, "secret", now)?.getTime(), 1_800_000_000_000);
+  assert.ok(store.guestPassIssued(id, pass, "secret", now + GUEST_PASS_TTL * 1000 - 1000));
+  assert.equal(store.guestPassIssued(id, pass, "secret", now + GUEST_PASS_TTL * 1000), null);
+  assert.equal(store.guestPassIssued(other, pass, "secret", now), null);
+  assert.equal(store.guestPassIssued(id, pass, "other", now), null);
+  // 만료 시각만 늘리면 서명이 맞지 않는다.
+  const [expires, signature] = pass.split(".");
+  assert.equal(store.guestPassIssued(id, (parseInt(expires, 36) + 3600).toString(36) + "." + signature, "secret", now), null);
+  for (const bad of [undefined, "", "x", expires, "." + signature, pass + "a", pass + "\n", store.recoveryCode(id, "secret")])
+    assert.equal(store.guestPassIssued(id, bad, "secret", now), null, String(bad));
+});
+
+test("다른 브라우저로 여는 주소에는 비회원 대화일 때만 이어받기 표를 붙인다", () => {
+  const id = randomUUID();
+  const pass = store.guestPass(id, "secret");
+  const url = new URL(withGuestPass(browserEntryPath("signup", guestPath(id)), pass), "https://areun.ai");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { next: guestPath(id), pass });
+  assert.equal(withGuestPass(browserEntryPath("signup", guestPath(id))), "/signup?next=" + encodeURIComponent(guestPath(id)));
+  for (const next of ["/", "/store?tab=rewards", "/chat/guest?resume=x", guestPath(id) + "&a=1"])
+    assert.equal(new URL(withGuestPass(browserEntryPath("login", next), pass), "https://areun.ai").searchParams.has("pass"), false, next);
+});
+
+test("표 없이 여는 주소에는 이어가기 번호나 쿼리를 전달하지 않는다. 주소만 알아서는 이관할 수 없다", async () => {
   const row = await store.createGuest(token, AD_WORK, "wish");
   const path = guestPath(row.id);
   assert.equal(guestResumeId(path), row.id);

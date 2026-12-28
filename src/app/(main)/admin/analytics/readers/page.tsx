@@ -66,7 +66,7 @@ function Breakdown({ entry: e, cohort: c, name }: { entry?: Entry; cohort?: Coho
           ["5회 후 가입 선택", e.promptSignup], ["5회 후 로그인 선택", e.promptLogin],
           ["외부 열기·주소 복사", e.switched], ["이어가기 번호 복사", e.codeCopied], ["외부 인증 화면", e.resumed], ["인증 화면 전체", e.signup],
           ["카카오 시작", e.kakao], ["Google 시작", e.google], ["Apple 시작", e.apple],
-          ["간편 가입 동의 화면", e.consent], ["이관 요청", e.login], ["자동 복귀", e.automatic],
+          ["간편 가입 동의 화면", e.consent], ["이관 요청", e.login], ["자동 복귀", e.automatic], ["다른 브라우저에서 자동 복귀", e.passed],
           ["번호 요청", e.challenge], ["번호 복귀", e.recovered], ["만료·이관 불가", e.expired + e.blocked],
         ]} />
       </>}
@@ -148,7 +148,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
             ["첫 답변 표시", e.reply], ["5번째 답변 표시", e.five], ["5회 전 가입·로그인 선택", e.early],
             ["가입 안내 표시", e.prompt], ["5회 후 가입 선택", e.promptSignup], ["5회 후 로그인 선택", e.promptLogin], ["가입·로그인 화면", e.signup], ["간편 가입 완료", e.completed],
             ["외부 열기·주소 복사", e.switched], ["이어가기 번호 복사", e.codeCopied], ["외부 인증 화면", e.resumed], ["인증 후 이관 요청", e.login],
-            ["자동 복귀", e.automatic], ["번호 요청", e.challenge], ["번호 복귀", e.recovered],
+            ["자동 복귀", e.automatic], ["다른 브라우저에서 자동 복귀", e.passed], ["번호 요청", e.challenge], ["번호 복귀", e.recovered],
             ["만료·이미 다른 계정 이관", e.expired], ["번호 오류 등 복귀 실패", e.blocked],
             ["신규 가입 뒤 이관", e.fresh], ["기존 계정으로 이관", e.previous],
             ["요금 안내 조회", e.pricing], ["장르 조회", e.genres], ["공유 카드 선택", e.choices],

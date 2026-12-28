@@ -34,3 +34,28 @@ test("웹 화면 요청은 proxy를 거치지 않고, 빠진 요청은 원래 �
       assert.ok(passes(host, path), host + path);
     }
 });
+
+test("이어받기 표가 붙은 가입·로그인 주소만 표를 쿠키로 옮기고 주소에서 뺀다", () => {
+  const pass = "tz1abc." + "A".repeat(43);
+  const next = "next=" + encodeURIComponent("/chat/guest?resume=1");
+  const open = (path: string, method = "GET") => proxy(new NextRequest("https://areun.ai" + path, { method, headers: { host: "areun.ai" } }));
+  for (const path of ["/signup", "/login"]) {
+    assert.ok(matches("areun.ai", `${path}?${next}&pass=${pass}`), path);
+    assert.equal(matches("areun.ai", `${path}?${next}&open=apple`), false, path);
+    const response = open(`${path}?${next}&pass=${pass}&open=apple&utm_source=instagram`);
+    assert.equal(response.status, 307);
+    assert.equal(response.headers.get("location"), `https://areun.ai${path}?${next}&open=apple&utm_source=instagram`);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const cookie = response.headers.get("set-cookie") ?? "";
+    for (const part of ["areun-guest-pass=" + pass, "HttpOnly", "Secure", "SameSite=lax", "Max-Age=3600", "Path=/"]) assert.ok(cookie.includes(part), part);
+  }
+  // 모양이 다르거나 여러 개면 쿠키를 만들지 않고 주소에서만 뺀다.
+  for (const bad of ["pass=x", "pass=", `pass=${pass}&pass=${pass}`]) {
+    const response = open("/signup?" + bad);
+    assert.equal(response.headers.get("location"), "https://areun.ai/signup", bad);
+    assert.equal(response.headers.get("set-cookie"), null, bad);
+  }
+  assert.equal(open("/signup?pass=" + pass, "POST").headers.get("x-middleware-next"), "1");
+  assert.equal(matches("areun.ai", "/ranking?pass=" + pass), false);
+  assert.ok(passes("areun.ai", "/ranking?pass=" + pass));
+});
