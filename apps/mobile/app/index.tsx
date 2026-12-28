@@ -334,23 +334,24 @@ export default function Home() {
             {error}
           </Text>
         )}
-        {web ? (
-          <SecureView
-            key={screen + room}
-            roomId={screen === "방" ? room : undefined}
-            studio={screen === "제작"}
-            open={open}
-            signIn={signIn}
-            back={() => navigate(member ? "최근" : "탐색")}
-            error={() => {
-              setRooms([]);
-              setRecentLoaded(false);
-              show(member ? "최근" : "로그인");
-              setError("화면을 불러올 수 없어요.");
-            }}
-          />
-        ) : (
-          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={s.page}>
+        {/* 안드로이드는 키보드가 떠도 창이 줄지 않아 웹 화면까지 자리를 비운다. iOS 웹 화면은 WKWebView가 직접 피한다. */}
+        <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === "android" || !web} style={s.page}>
+          {web ? (
+            <SecureView
+              key={screen + room}
+              roomId={screen === "방" ? room : undefined}
+              studio={screen === "제작"}
+              open={open}
+              signIn={signIn}
+              back={() => navigate(member ? "최근" : "탐색")}
+              error={() => {
+                setRooms([]);
+                setRecentLoaded(false);
+                show(member ? "최근" : "로그인");
+                setError("화면을 불러올 수 없어요.");
+              }}
+            />
+          ) : (
             <ScrollView
               contentContainerStyle={s.body}
               keyboardShouldPersistTaps="handled"
@@ -558,8 +559,8 @@ export default function Home() {
               {screen === "지갑" && <Wallet key={age?.rev} call={call} />}
               {screen === "계정" && <Account call={call} withdrawal={status === "withdrawal"} logout={signOut} />}
             </ScrollView>
-          </KeyboardAvoidingView>
-        )}
+          )}
+        </KeyboardAvoidingView>
         {status !== "withdrawal" && (
           <View style={s.tabs}>
             {tabs.map((tab) => (
