@@ -84,6 +84,12 @@ export function authBrowser(ua: string | null, open: string | string[] | undefin
   return { embedded, externalKakao, provider, talkBrowser: isKakaoTalkBrowser(ua) } as const;
 }
 
+/** 외부 브라우저 안내가 필요한 경우에는 이어가기 번호가 있는 가입 화면부터 연다. */
+export function guestKakaoBrowser(ua: string | null, providers: SocialProviderAvailability) {
+  const browser = authBrowser(ua, undefined, providers);
+  return providers.kakao && !browser.externalKakao ? browser : null;
+}
+
 /** browserEntryPath로 정리한 화면을 메뉴·복사·Chrome 인텐트에 똑같이 사용한다. */
 export function browserEntryUrl(path: string, origin: string, provider: BrowserProvider, utm?: Record<string, string>) {
   const url = new URL(path, origin);

@@ -62,12 +62,13 @@ before(async () => {
 after(() => closeDb());
 
 // 앱 출시 설정이 켜진 운영과 같은 조건에서 실제 전송 직전까지 실행한다.
-function mockVenice(t: TestContext) {
+function mockVenice(t: TestContext, prompts: string[] = []) {
   const sent: string[] = [];
   t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
     assert.equal(String(url), "https://api.venice.ai/api/v1/chat/completions");
     const body = JSON.parse(String(init.body));
     sent.push(body.model);
+    prompts.push(body.messages.map((m: { content: string }) => m.content).join("\n"));
     const base = { id: "1", created: 1, model };
     if (!body.stream) return Response.json({ ...base, choices: [{ index: 0, message: { role: "assistant", content: "추천 답장" }, finish_reason: "stop" }] });
     const chunk = (delta: object, finish: string | null) => "data: " + JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n";
@@ -88,6 +89,23 @@ test("비회원 체험은 앱 출시 설정과 상관없이 동의 없이 회원
   assert.deepEqual(sent, [model, model, model, model, model]);
   await inLive(reply, { VENICE_GUEST_MODEL: "deepseek-v4-flash" });
   assert.equal(sent.at(-1), "deepseek-v4-flash");
+});
+
+test("광고의 첫 답변은 250자, 후속 답변은 450자 이내로 요청하고 최소 분량을 채우지 않는다", async t => {
+  const prompts: string[] = [];
+  const sent = mockVenice(t, prompts);
+  await inLive(async () => {
+    for (const scene of ["box", "wish"]) {
+      const first = await guestReply(work, { scene, turns: [] }, "어떻게 왔어?");
+      assert.ok(first);
+      await guestReply(work, { scene, turns: [first] }, "이야기해 줘");
+    }
+  });
+  assert.equal(sent.length, 4);
+  for (const [i, prompt] of prompts.entries()) {
+    assert.match(prompt, i % 2 ? /450자 이내/ : /250자 이내/);
+    assert.doesNotMatch(prompt, /750~950자/);
+  }
 });
 
 test("웹 회원의 AI 요청은 동의 기록이 없어도 보내고, 앱에서 시작한 요청은 동의가 있어야 보낸다", async t => {

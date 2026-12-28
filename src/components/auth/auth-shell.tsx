@@ -33,11 +33,17 @@ export function AuthShell({ character, children }: { character?: AuthCharacter |
           )}
         >
           <Logo className={cn(character && "lg:invisible")} />
+          {character?.intent === "guest" && (
+            <div className="flex min-w-0 flex-1 items-center justify-end gap-2 px-3 lg:hidden">
+              <span className="shrink-0 text-xs text-muted-foreground">이어갈 대화</span>
+              <span className="truncate text-sm font-semibold">{character.name}</span>
+            </div>
+          )}
           <div className="pointer-events-auto">
             <ThemeMenu />
           </div>
         </header>
-        {character && <CharacterStrip character={character} className="mx-auto mt-1 w-full max-w-[25rem] lg:hidden" />}
+        {character && character.intent !== "guest" && <CharacterStrip character={character} className="mx-auto mt-1 w-full max-w-[25rem] lg:hidden" />}
         <main className={cn("mx-auto flex w-full max-w-[25rem] flex-1 flex-col justify-center py-3 sm:py-6", character ? "lg:pb-8 lg:pt-16" : "lg:py-8")}>{children}</main>
         <AuthFooter />
       </div>

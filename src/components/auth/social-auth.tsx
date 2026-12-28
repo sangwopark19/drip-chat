@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, ExternalLink, Loader2, Mail } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -25,7 +25,7 @@ import { withNext } from "./safe-next";
 type Attempt = { stop?: () => void };
 
 type Props = {
-  mode: "login" | "signup" | "link";
+  mode: "login" | "signup" | "link" | "guest";
   next: string;
   providers: SocialProviderAvailability;
   authOrigin?: string;
@@ -42,6 +42,7 @@ type Props = {
 /** 같은 브라우저 안에서 시작부터 콜백까지 처리한다. 설정의 계정 연결은 가입 통계에서 제외한다. */
 export function SocialAuth({ mode, next, providers, authOrigin, connected = [], browser: entry, scene, selection, showBrowserGuide, workId, callbackError, children }: Props) {
   const linking = mode === "link";
+  const guest = mode === "guest";
   // 홈 화면에서 연 아른은 UA만 보면 앱 안 브라우저 같지만(iPhone), 외부 브라우저로 보내면 로그인이 그쪽에만 남는다.
   const browser = useWebApp() ? undefined : entry;
   const embedded = browser?.embedded;
@@ -54,6 +55,10 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   const [menuPath, setMenuPath] = useState("");
   const [guide, setGuide] = useState<BrowserProvider | undefined>(showBrowserGuide ? "google" : embedded ? browser?.provider : undefined);
   const [emailOpen, setEmailOpen] = useState(false);
+  // 다음 프레임으로 미루면 이메일을 입력하던 중 닉네임으로 초점이 돌아간다.
+  useLayoutEffect(() => {
+    if (emailOpen) document.getElementById("signup-name")?.focus();
+  }, [emailOpen]);
   const inFlight = useRef<Attempt | null>(null);
   const reported = useRef(false);
   useEffect(() => {
@@ -83,7 +88,8 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
   const offerEmail = mode === "signup" && available.length > 0;
   const googleHelp = !linking && providers.google;
   const reselect = scene === undefined && nextTarget(next)?.kind === "chat-start";
-  const browserPath = linking ? "/login" : browserEntryPath(mode, next, workId, scene, selection);
+  const entryMode = mode === "login" ? "login" : "signup";
+  const browserPath = linking ? "/login" : browserEntryPath(entryMode, next, workId, scene, selection);
 
   function openBrowser(provider: BrowserProvider) {
     if (inFlight.current) return;
@@ -121,7 +127,8 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
 
   async function start(provider: SocialProvider, webRetry = false) {
     if (inFlight.current) return;
-    const returnURL = linking ? "/settings/account" : withNext(mode === "signup" ? "/signup" : "/login", next);
+    if (guest) trackEvent("guest_auth_entry", { target: "signup", method: provider });
+    const returnURL = linking ? "/settings/account" : withNext(entryMode === "signup" ? "/signup" : "/login", next);
     if (authOrigin && window.location.origin !== authOrigin) {
       // OAuth state 쿠키 발급 도메인과 콜백 도메인을 맞춘 뒤 그 브라우저에서 새로 시작한다.
       window.location.assign(new URL(returnURL, authOrigin));
@@ -226,9 +233,9 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
             const name = SOCIAL_PROVIDER_LABELS[provider];
             const web = kakao && !linking && !embedded && webFirst;
             const talk = kakao && resume === "kakao" && browser?.talkBrowser && process.env.NEXT_PUBLIC_KAKAO_JAVASCRIPT_KEY?.trim();
-            const label = linking ? `${name} ${linked ? "연결됨" : "연결하기"}`
+            const label = guest ? "카카오로 대화 이어가기" : linking ? `${name} ${linked ? "연결됨" : "연결하기"}`
               : web ? "카카오계정으로 웹에서 계속하기" : talk ? "카카오톡으로 로그인" : kakao ? "카카오 로그인" : `${name}로 계속하기`;
-            const webHint = kakao && embedded && !linking;
+            const webHint = kakao && embedded && !linking && !guest;
             const canCancel = redirecting && pending === provider;
             return (
               <Fragment key={provider}>
@@ -286,10 +293,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
               type="button"
               className="bg-brand h-11 w-full gap-2 rounded-xl font-semibold text-white"
               disabled={pending !== null}
-              onClick={() => {
-                setEmailOpen(true);
-                requestAnimationFrame(() => document.getElementById("signup-name")?.focus());
-              }}
+              onClick={() => setEmailOpen(true)}
             >
               <Mail /> 이메일로 가입하기
             </Button>

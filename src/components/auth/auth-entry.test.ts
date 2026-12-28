@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { isInAppBrowser } from "@/lib/in-app-browser";
 import { getSocialProviderAvailability } from "@/lib/social-auth-shared";
-import { authBrowser, browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, embeddedPlatform, prepareBrowserMenu, publicWorkId } from "./auth-entry";
+import { authBrowser, guestKakaoBrowser, browserEntryPath, browserEntryUrl, chromeIntent, couponTarget, embeddedPlatform, prepareBrowserMenu, publicWorkId } from "./auth-entry";
 import { authErrorMessage, socialErrorCode } from "./auth-error";
 import { safeNext, withNext } from "./safe-next";
 
@@ -185,4 +185,14 @@ test("등록된 쇼츠·릴스와 장면 공유의 출처만 외부 인증 주�
   assert.equal(url({ ...generated, ref: "w-aaaabbbbcd-own" }).searchParams.get("ref"), null);
   assert.equal(url({ ...generated, utm_source: "not_approved" }).search, "?open=kakao");
   assert.equal(url({ ...generated, utm_content: "own-aaaabbbbcc?code=private" }).search, "?open=kakao");
+});
+
+test("체험 종료 화면에서 바로 카카오 인증을 시작할 수 있는 앱만 골라낸다", () => {
+  const providers = { kakao: true, google: true, apple: false };
+  for (const ua of ["iPhone Instagram", "Android; wv) YouTube", "iPhone AppleWebKit Mobile YouTube/21 Safari/605.1"]) {
+    assert.ok(guestKakaoBrowser(ua, providers)?.embedded);
+  }
+  assert.equal(guestKakaoBrowser("iPhone TikTok/41", providers), null);
+  assert.equal(guestKakaoBrowser("iPhone Instagram", { ...providers, kakao: false }), null);
+  assert.equal(guestKakaoBrowser("Android Chrome/140 Mobile Safari/537", providers)?.embedded, undefined);
 });
