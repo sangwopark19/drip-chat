@@ -150,6 +150,22 @@ test("방 전용 잔액은 만료·다른 작품용 크레딧·보너스 전용 
   assert.equal((await wallet.roomBalance(id, room.characterId, false, expiresAt)).passes.length, 0);
 });
 
+test("충전을 먼저 보여 줄 회원은 실제로 결제하고 남은 금액이 있는 회원뿐이다", async () => {
+  const { me, room } = await fixture();
+  const paid = async () => (await wallet.roomBalance(me.id, room.characterId, false)).paidBefore;
+  const order = (patch: Partial<typeof orders.$inferInsert>) => db.insert(orders).values({
+    id: randomUUID(), userId: me.id, kind: "charge", productId: item.id, orderName: "충전", amount: 1000, provider: "firstpay", status: "paid", paidAt: new Date(), ...patch,
+  });
+  assert.equal(await paid(), false);
+  await order({ provider: "firstpay_test" });
+  await order({ provider: "mock" });
+  await order({ status: "canceled", paidAt: null });
+  await order({ refundedAmount: 1000 });
+  assert.equal(await paid(), false, "시험 결제·취소·전액 환불은 세지 않는다");
+  await order({ kind: "pass", refundedAmount: 300 });
+  assert.equal(await paid(), true);
+});
+
 test("다른 계정·비상업·차단·성인·제재·검수·방 삭제에서는 주문이나 복귀 정보를 노출하지 않는다", async () => {
   const { me, maker, room, work, request } = await fixture();
   assert.equal(await wallet.checkoutRoom(me, "//outside.invalid"), null);

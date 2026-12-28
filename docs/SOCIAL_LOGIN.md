@@ -104,12 +104,14 @@
 ## 인앱 브라우저와 인증 복구
 
 - [Google의 지원 브라우저](https://developers.google.com/identity/gsi/web/guides/supported-browsers)와 [OAuth 정책](https://developers.google.com/identity/protocols/oauth2/policies)을 따른다. TikTok·Pangle·X와 Android·iOS 웹뷰 표식은 Google 전환 안내와 카카오톡 SDK 실행 여부를 판단할 때 사용한다. 광고 출처로 웹뷰 여부를 추정하지 않는다. Chrome·Safari 등 일반 브라우저에서는 Google 인증을 직접 시작한다.
-- [AetherWave](https://aetherwavestudio.com/kb/troubleshooting/sign-in-from-facebook-instagram.html), [한컴독스](https://support.hancomdocs.com/df0964f8-f827-48ed-96ed-b2f4b79c6053), [Bevy](https://help.bevy.com/hc/en-us/articles/27325430022039-Open-Bevy-in-a-browser-when-Google-shows-403-disallowed-useragent)의 안내처럼 같은 페이지를 지원 브라우저에서 연다. Android에서는 직접 누를 때만 [Chrome 인텐트](https://developer.chrome.com/docs/android/intents)를 요청한다. iPhone과 외부 앱 이동을 막는 웹뷰에서는 메뉴로 열도록 안내한다. 현재 주소가 정리한 주소와 일치할 때만 메뉴를 안내한다. 메뉴를 쓸 수 없거나 주소 변경이 반영되지 않으면 정리한 주소만 복사한다. 이메일은 앱에서 그대로 선택할 수 있다.
-- 광고 도입에서 대화를 마치면 카카오 사용 설정과 앱 환경을 확인해 바로 인증 버튼을 표시한다. 인스타그램·유튜브 앱에서는 카카오 웹 인증을 우선한다. 외부 브라우저가 필요한 틱톡과 인증 도메인이 다른 주소에서는 원래 가입 화면에서 이어가기 번호를 먼저 확인한다. 카카오를 직접 선택해도 신규 회원의 동의 절차는 동일하다.
+- [AetherWave](https://aetherwavestudio.com/kb/troubleshooting/sign-in-from-facebook-instagram.html), [한컴독스](https://support.hancomdocs.com/df0964f8-f827-48ed-96ed-b2f4b79c6053), [Bevy](https://help.bevy.com/hc/en-us/articles/27325430022039-Open-Bevy-in-a-browser-when-Google-shows-403-disallowed-useragent)의 안내처럼 같은 페이지를 지원 브라우저에서 연다. Android에서는 직접 누를 때만 [Chrome 인텐트](https://developer.chrome.com/docs/android/intents)를 요청한다. iPhone 인스타그램 밖의 iPhone 앱과 외부 앱 이동을 막는 웹뷰에서는 메뉴로 열도록 안내한다. 현재 주소가 정리한 주소와 일치할 때만 메뉴를 안내한다. 메뉴를 쓸 수 없거나 주소 변경이 반영되지 않으면 정리한 주소만 복사한다. 이메일은 앱에서 그대로 선택할 수 있다.
+- Apple도 앱 안 브라우저에서는 바로 인증하지 않고 Google과 같은 방법으로 외부 브라우저에서 이어 간다. 앱 안에서는 Face ID 화면이 뜨지 않고 패스키도 동작하지 않아 Apple 계정·비밀번호·인증 번호를 직접 입력해야 한다([Apple 답변](https://developer.apple.com/forums/thread/762420)). 2026-11-12 도입 뒤 12-28까지 인스타그램 앱 안에서 Apple 인증을 마친 사람은 없었다. 전환 링크는 `open=apple`이다.
+- iPhone 인스타그램에서는 Apple·Google 버튼을 누른 순간 `instagram://extbrowser/?url=<주소>`로 기본 브라우저(대개 Safari)를 바로 연다. 인스타그램이 문서로 공개하지 않은 주소다. [2026-09-10에 인스타그램 445.0·iOS 27에서 확인했다는 기록](https://github.com/shalanah/inapp-debugger/pull/23)이 있지만 아른은 실기기에서 아직 확인하지 않았고, 언제든 막힐 수 있다. 막히면 화면이 그대로 남으므로 메뉴 안내와 주소 복사를 항상 함께 펼친다. `auth_apple_safari_open`·`auth_safari_open`에 비해 `auth_apple_resume`·`auth_google_resume`이 거의 없으면 막힌 것으로 보고 `auth-entry.ts`의 `INSTAGRAM_OPENS_SAFARI`를 `false`로 바꿔 반영한다. 스레드·페이스북·TikTok에는 쓰지 않는다. 예전 방식인 `x-safari-https`는 인스타그램이 막는다는 보고가 있어 쓰지 않는다.
+- 체험 대화를 마치면 광고 도입뿐 아니라 모든 작품에서 카카오 사용 설정과 앱 환경을 확인해 바로 인증 버튼을 표시한다. 다른 작품에서 횟수를 다 써 이 작품의 대화가 없으면 문구가 ‘카카오로 대화 시작하기’로 바뀐다. 인스타그램·유튜브 앱에서는 카카오 웹 인증을 우선한다. 외부 브라우저가 필요한 틱톡과 인증 도메인이 다른 주소에서는 원래 가입 화면에서 이어가기 번호를 먼저 확인한다. 카카오를 직접 선택해도 신규 회원의 동의 절차는 동일하다.
 - 비회원 체험 대화의 복귀 경로는 `/chat/guest?resume=<UUID>`다. 이 번호만으로 대화를 열 수 없다. 같은 브라우저에서는 임시 대화 쿠키를 확인해 자동으로 이어간다. 다른 브라우저에서는 인증 후 원래 가입·로그인 화면의 8자리 이어가기 번호를 확인한다. 원래 브라우저에서 번호 복사를 눌러 다른 브라우저의 입력칸에 붙여넣을 수 있다. 복사가 막히면 직접 입력한다. 번호는 주소·방문 분석에 넣지 않는다. 10분에 대화별 6번, 회원별 12번으로 시도를 제한한다.
 - 인증 도메인의 주소를 재구성한다. 공개 쿠폰 `AREUNXMAS`의 상점 링크와 크리스마스 이벤트 페이지는 경로를 유지하고 다른 쿠폰은 리워드 탭으로 보낸다. 공식 작품과 제작자 작품 모두 비로그인 접근이 가능한 전체 공개·전체 이용가 작품일 때만 작품 ID와 선택한 장면 순번을 보낸다. 일반 대화의 새 링크는 공개 작품과 시작 설정에서 만든 장면 코드도 함께 보낸다. 표시 순서가 바뀌면 코드와 일치하는 장면을 우선하고 사라졌으면 상세에서 다시 선택한다. 독자가 친구 초대 담기를 선택한 경우에는 초대한 제작자의 공개 작품 ID만 추가한다. 로그인 후 두 작품의 접근과 차단을 다시 확인하며 초대 등록은 방에서 직접 선택한다. 링크 공개·운영자 숨김·성인 작품은 제외한다. 새 브라우저에서 노출 조건과 장면을 재확인하고 로그인 전이면 새 대화 시작 표를 발급한다. 이미 로그인된 브라우저는 새 방을 만들지 않고 작품 상세에서 해당 장면을 선택한다. 선택한 설정이 삭제됐다면 첫 설정으로 대체해 대화 시작 표를 발급하지 않는다. 원본 대화 시작 표, 이메일, 인증 코드, 임의 쿼리, 방문자·클릭 식별자를 전환 링크에 넣지 않는다.
 - 틱톡 앱 표식이 있는 로그인·가입 화면에서 카카오를 누르면 Android는 Chrome 열기를 시도하고 iOS는 브라우저로 여는 방법을 안내한다. Google 사용 설정과 독립적으로 동작한다. 이동이 막히거나 틱톡 안에서 다시 열리면 메뉴·주소 복사 또는 ‘이 화면에서 카카오계정으로 로그인’을 이용할 수 있다. 이 단계까지는 외부 인증용 state와 쿠키를 만들지 않는다.
-- 전환 링크의 `open=kakao`와 `open=google`은 해당 버튼을 맨 위에 보여 주는 표식이다. [카카오 SDK 안내](https://devtalk.kakao.com/t/sdk/141471)에 따라 화면 로드만으로 앱을 실행하지 않는다. 일반 모바일 브라우저에서 ‘카카오톡으로 로그인’을 누르면 새 인증을 요청하고 카카오톡을 호출한다. 앱 호출에 실패하면 카카오계정 웹 로그인으로 재시도할 수 있다. 인증, 신규 동의, 가입, 작품 또는 쿠폰 이용은 열린 브라우저에서 마치며 웹뷰에 로그인 세션을 전송하지 않는다.
+- 전환 링크의 `open=kakao`·`open=google`·`open=apple`은 해당 버튼을 맨 위에 보여 주는 표식이다. [카카오 SDK 안내](https://devtalk.kakao.com/t/sdk/141471)에 따라 화면 로드만으로 앱을 실행하지 않는다. 일반 모바일 브라우저에서 ‘카카오톡으로 로그인’을 누르면 새 인증을 요청하고 카카오톡을 호출한다. 앱 호출에 실패하면 카카오계정 웹 로그인으로 재시도할 수 있다. 인증, 신규 동의, 가입, 작품 또는 쿠폰 이용은 열린 브라우저에서 마치며 웹뷰에 로그인 세션을 전송하지 않는다.
 - 분석이 켜진 틱톡 크리스마스 캠페인의 선물상자 소재는 카카오와 Google 모두 `utm_content=ugc_box_a` 또는 `ugc_box_b`를 유지하고 `utm_term=browser_switch`로 전환을 구분한다. 등록한 쇼츠와 릴스도 공개 소재와 `utm_term=browser_switch`를 유지한다. 포스타입 등 등록된 캠페인의 미등록 소재는 `utm_content=browser_switch`로 표시한다. 등록된 커뮤니티 글은 `utm_source`를 유지하고 `utm_content=browser_switch`를 붙인다. 일반 장면 공유는 `scene_share`의 공개 배포 코드와 일치하는 출처 코드만 옮기며 초대 코드나 계정 ID를 포함하지 않는다. 원본 검색어, 클릭 ID, 브라우저 ID는 옮기지 않는다. 분석을 끈 경우 전환 주소에 광고 표식을 붙이지 않는다.
 - 모든 제공자에서 Better Auth로 인가 주소를 발급받은 뒤 제공자별 HTTPS 주소, 현재 출처의 콜백, 하나의 state를 검사하고 이동한다. 앱이 웹 이동을 무시하거나 카카오톡이 열리지 않으면 취소할 수 있다. 카카오톡 호출 이후에는 웹으로 계속할 수 있으며, 선택 시 새 state를 발급받는다. SDK 거절·무응답을 이유로 같은 인가 주소를 자동으로 다시 호출하지 않는다.
 - 요청은 20초, SDK 로드 대기는 3초, 로그인·가입에서 카카오톡을 호출했는데 원 화면이 계속 보이면 5초 후 대기를 해제한다. 웹 이동과 계정 연결의 대기 시간은 12초다. 앱 전환 시 숨겨진 시간은 세지 않는다. 화면이 다시 보이면 콜백이 이동할 수 있도록 2초 기다리고 뒤로 가기 캐시로 돌아오면 즉시 진행 표시를 해제한다. 이전 시도의 늦은 응답은 새 시도의 화면을 바꾸지 않는다.
@@ -132,11 +134,12 @@
 | `auth_kakao_talk_timeout` / `auth_kakao_talk_rejected` | 카카오톡 호출 뒤 화면 유지 / 호출 예외·거절. 기존 `auth_kakao_talk_error`의 세부 분류로, 합산하지 않는다. 앱 설치 여부나 인증 제공자의 장애를 의미하지 않는다. |
 | `auth_social_cancel` / `auth_social_return` | 아른 화면에서 명시적 취소 / 이전 화면 복구·앱 전환 후 원 화면 대기 해제 |
 | `auth_kakao_web_retry` | 카카오톡 시도 후 웹 재시도 선택. 새 인증 요청도 집계 |
-| `auth_google_resume` / `auth_kakao_resume` | 일반 브라우저에서 전환 링크의 Google / 카카오 우선 버튼 표시 |
+| `auth_google_resume` / `auth_kakao_resume` / `auth_apple_resume` | 일반 브라우저에서 전환 링크의 Google / 카카오 / Apple 우선 버튼 표시 |
 | `auth_kakao_browser_guide` / `auth_kakao_chrome_open` | 카카오 외부 브라우저 안내 선택 / Android Chrome 열기 시도 |
+| `auth_apple_browser_guide` / `auth_apple_chrome_open` / `auth_apple_safari_open` | 앱에서 Apple 안내 선택 / Android Chrome 열기 시도 / iPhone 인스타그램 Safari 열기 시도 |
 | `auth_social_error` | 간편 인증 요청·이동 실패, 취소 등 오류 화면 표시, 가입 처리 실패 |
 | `auth_social_consent` / `auth_social_complete` | 신규 간편 가입 동의 화면 표시 / 동의 후 완료 응답 수신 |
-| `auth_browser_guide` / `auth_chrome_open` | 앱에서 Google 안내 선택 / Android Chrome 열기 시도 |
+| `auth_browser_guide` / `auth_chrome_open` / `auth_safari_open` | 앱에서 Google 안내 선택 / Android Chrome 열기 시도 / iPhone 인스타그램 Safari 열기 시도 |
 | `auth_browser_copy` | 주소 쓰기 성공 |
 
 기존 이메일 가입 완료 `sign_up`과 로그인 `login` 이벤트는 그대로 둔다. 이동 시도는 제공자 화면 도착을 보증하지 않는다. 뒤로 가기나 복사로 차단·성공을 판단하지 않는다. 오류 합계에는 단계별 오류가 포함돼 중복 합산하지 않는다. 신규 회원 수는 실제 계정 생성 기록으로 확인한다.
@@ -146,6 +149,7 @@
 - [독자 전환](READER_ANALYTICS.md)에서 제공자·기기 종류별 서버 복귀 일계를 확인하고 운영 로그에서 `[social-callback]`을 검색한다. Google·카카오·Apple의 콜백을 처리한 뒤 고정된 제공자 이름과 응답 유형만 기록한다. Apple의 중간 POST → GET 전환은 제외한다. 모든 사이트의 요청 단위이며 계정 연결도 포함될 수 있다. 광고 브라우저 수와 직접 나눠 성공률을 계산하지 않는다.
 - `consent`는 신규 동의 쿠키 발급, `session`은 세션 쿠키 발급이다. 실제 화면 도달·쿠키 저장과 가입 여부는 각각 동의 화면 이벤트와 회원 생성 기록으로 확인한다. `denied`는 접근 거부, `state`는 인증 상태 오류, `provider_error`는 기타 오류 리다이렉트, `server_error`는 5xx 응답, `other`는 분류 불가다. 응답을 만들지 못한 예외는 서버 오류 로그를 따로 본다.
 - 분석 식별자와 연결하지 않는다. 주소·쿠키 값·인가 코드·개인정보·오류 원문은 이 진단 로그에 남기지 않는다. Better Auth의 쿠키 설정을 변경할 때는 세션·가입 동의 판정 테스트도 확인한다.
+- Apple 설정이 맞는지는 계정 없이도 확인할 수 있다. `/api/auth/sign-in/social`이 준 주소에서 Apple 로그인 화면이 오류 없이 열리면 Services ID와 콜백 주소가 맞는 것이다. 이어서 그 state와 쿠키에 가짜 `code`를 붙여 콜백을 부르고 운영 로그의 Better Auth 오류를 본다. `invalid_grant`면 키·Team ID·Key ID가 받아들여진 것이고 `invalid_client`면 이 값이 틀린 것이다.
 
 ## 검증
 

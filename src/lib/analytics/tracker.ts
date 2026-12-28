@@ -65,8 +65,8 @@ const FLUSH_DELAY_MS = 5000;
 const READER_SIGNALS = new Set([
   "reader_interaction", "guest_input_visible", "guest_opening_visible", "guest_choices_visible", "guest_first_send", "guest_reply_visible", "guest_prompt_visible", "guest_submit_error",
   "reader_first_text", "reader_answer_visible", "room_insufficient", "room_offer_visible",
-  "room_product_select", "room_checkout_return", "room_attendance",
-  "room_offer_later", "room_defer_reason", "room_low", "room_coupon_visible", "room_coupon_attempt", "room_coupon_error", "room_coupon_registered",
+  "room_product_select", "room_checkout_return", "room_attendance", "room_free_visible", "room_free_select",
+  "room_checkout_close", "store_checkout_close", "room_offer_later", "room_defer_reason", "room_low", "room_coupon_visible", "room_coupon_attempt", "room_coupon_error", "room_coupon_registered",
   "store_coupon_visible", "store_coupon_attempt", "store_coupon_error", "store_coupon_registered", "coupon_receive_error",
   "store_room_ready", "store_room_back", "store_offer_visible", "store_defer_reason",
   "store_product_select", "scene_shared", "scene_choice",
@@ -389,7 +389,7 @@ export function startTracker() {
     if (AUTH_DEPARTURES.has(name) || name.startsWith("guest_join_") || name === "room_checkout_consent" ||
         name === "room_order_ready" || name === "store_order_ready" || name === "pay_window_open" ||
         name === "store_checkout_consent" || name === "room_coupon_verify" || name === "store_coupon_verify" ||
-        name === "guest_early_entry" || name === "guest_auth_entry") return send(true);
+        name === "guest_early_entry" || name === "guest_auth_entry" || name === "guest_code_copy") return send(true);
     // 한 프레임에 연이어 생기는 수신·표시·버튼 행동은 한 묶음으로 보낸다.
     if (!fast && state.queue.length && READER_SIGNALS.has(name)) {
       if (state.timer) clearTimeout(state.timer);

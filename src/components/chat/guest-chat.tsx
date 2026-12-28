@@ -78,7 +78,6 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
   const done = left <= 0;
   const nudge = left === NUDGE_LEFT && Boolean(count) && !sending && !nudged;
   const next = view && (count || ad) ? guestPath(view.id) : start;
-  const quick = kakao && count > 0 && ad ? kakao : null;
   const signup = withNext("/signup", next);
   const login = withNext("/login", next);
   const resolve = useMemo<ResolveSpeaker>(() => {
@@ -293,22 +292,22 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
                   <span className="text-xs text-muted-foreground">· {SIGNUP_BONUS_DAYS}일간 사용</span>
                 </p>
               )}
-              {quick && (
+              {kakao && (
                 <div className="mt-3">
                   <SocialAuth mode="guest" next={next} providers={{ kakao: true, google: false, apple: false }}
-                    browser={quick.browser} authOrigin={quick.authOrigin} />
+                    browser={kakao.browser} authOrigin={kakao.authOrigin} />
                 </div>
               )}
-              <div className={quick ? "mt-1 flex flex-wrap items-center justify-center gap-x-5 text-sm" : undefined}>
+              <div className={kakao ? "mt-1 flex flex-wrap items-center justify-center gap-x-5 text-sm" : undefined}>
                 <a href={signup} onClick={() => trackEvent("guest_auth_entry", { target: "signup" })}
-                  className={quick ? "inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4"
+                  className={kakao ? "inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4"
                     : "mt-3 flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90 [@container(height<26rem)]:mt-2"}>
-                  {quick ? "다른 방법으로 가입" : count ? "가입하고 이어서 대화하기" : "가입하고 대화 시작하기"}
-                  {!quick && <ArrowRight aria-hidden className="size-4" />}
+                  {kakao ? "다른 방법으로 가입" : count ? "가입하고 이어서 대화하기" : "가입하고 대화 시작하기"}
+                  {!kakao && <ArrowRight aria-hidden className="size-4" />}
                 </a>
                 <a href={login} onClick={() => trackEvent("guest_auth_entry", { target: "login" })}
                   className="inline-flex min-h-11 items-center gap-1.5 px-2 text-sm text-muted-foreground">
-                  {!quick && "이미 계정이 있나요?"} <span className="font-semibold text-foreground underline underline-offset-4">로그인</span>
+                  {!kakao && "이미 계정이 있나요?"} <span className="font-semibold text-foreground underline underline-offset-4">로그인</span>
                 </a>
               </div>
             </div>

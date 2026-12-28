@@ -1647,7 +1647,7 @@ export function ChatView(props: ChatViewProps) {
                   models={props.models}
                   wallet={wallet}
                   cost={regularCost}
-                  priceOf={priceOf}
+                  costOf={costOf}
                   onBaseLength={resetLength}
                   insufficient={insufficient}
                   onModel={onModelChange}

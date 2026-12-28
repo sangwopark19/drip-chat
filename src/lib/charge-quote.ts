@@ -38,6 +38,27 @@ export function freeRepliesFor(wallet: FreeReplyWallet, modelId: string) {
   return wallet.freeReply?.ready && wallet.freeReply.modelId === modelId ? wallet.freeReply.left : 0;
 }
 
+type FreeWayWallet = FreeReplyWallet & { attendance: "done" | "verify" | "ready"; attendByChat: boolean };
+
+/**
+ * 잔액이 모자랄 때 결제 없이 이어갈 방법 하나. 화면은 이것을 충전 상품보다 먼저 권한다.
+ * - use: 오늘 무료 답변으로 바로 이어간다. reset이면 길이·생각 추가 값을 낼 수 없어 기본 길이로 함께 바꾼다.
+ * - attend / verify: 출석하거나 이메일을 인증하면 오늘 혜택이 열린다.
+ * - tomorrow: 오늘 혜택을 다 썼다. 대화하면 출석이 되는 계정에 오늘 보상이 남았으면 null이다.
+ * @param price 무료 답변 모델로 지금 보낼 때의 차감액 (이 방에서 고를 수 없는 모델이면 null)
+ */
+export function freeWay(
+  wallet: FreeWayWallet, price: { total: number; length: number; thinking: number } | null, spendable: number,
+): { kind: "use"; reset: boolean } | { kind: "attend" | "verify" | "tomorrow" } | null {
+  if (wallet.attendance === "verify") return { kind: "verify" };
+  if (price && wallet.freeReply?.ready && wallet.freeReply.left > 0) {
+    if (price.total <= spendable) return { kind: "use", reset: false };
+    if (price.total - price.length - price.thinking <= spendable) return { kind: "use", reset: true };
+  }
+  if (wallet.attendance === "done") return { kind: "tomorrow" };
+  return wallet.attendByChat ? null : { kind: "attend" };
+}
+
 export function replyCountLabel(spendable: number, fixed: number, modelCost: number, freeUsed: number) {
   const left = repliesLeft(spendable, fixed);
   if (left !== null) return `약 ${left.toLocaleString("ko-KR")}회`;

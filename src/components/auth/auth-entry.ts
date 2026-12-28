@@ -1,6 +1,6 @@
 import { guestResumeId } from "@/lib/guest/scenes";
 import { regexes } from "zod/mini";
-import type { SocialProvider, SocialProviderAvailability } from "@/lib/social-auth-shared";
+import { isSocialProvider, type SocialProvider, type SocialProviderAvailability } from "@/lib/social-auth-shared";
 import { BROWSER_SWITCH, browserCampaign } from "@/lib/ad-home";
 import { isInAppBrowser, TIKTOK_APP } from "@/lib/in-app-browser";
 import type { CharacterWithMeta } from "@/lib/queries/characters";
@@ -8,7 +8,6 @@ import { couponCode, couponHref, GIFT_CODE, GIFT_EVENT } from "@/components/stor
 import { safeNext, withNext } from "./safe-next";
 
 export type PublicSelection = { key: string; inviteWork?: string };
-export type BrowserProvider = "kakao" | "google";
 
 const authorizationEndpoints = {
   kakao: "https://kauth.kakao.com/oauth/authorize",
@@ -76,12 +75,17 @@ export function isKakaoTalkBrowser(ua: string | null) {
   return /Android|iPhone|iPad|iPod/i.test(ua ?? "") && !isInAppBrowser(ua);
 }
 
+/** iPhone 인스타그램에서 Safari를 바로 연다. 인스타그램이 이 방법을 막으면 false로 바꿔 메뉴 안내만 남긴다(docs/SOCIAL_LOGIN.md). */
+const INSTAGRAM_OPENS_SAFARI = true;
+
 /** open은 안내할 버튼만 고른다. 인증은 열린 브라우저에서 직접 눌렀을 때 시작한다. */
 export function authBrowser(ua: string | null, open: string | string[] | undefined, providers: SocialProviderAvailability) {
   const embedded = embeddedPlatform(ua);
-  const provider: BrowserProvider | undefined = (open === "google" || open === "kakao") && providers[open] ? open : undefined;
+  const provider = isSocialProvider(open) && providers[open] ? open : undefined;
   const externalKakao = Boolean(embedded && providers.kakao && (TIKTOK_APP.test(ua ?? "") || provider === "kakao"));
-  return { embedded, externalKakao, provider, talkBrowser: isKakaoTalkBrowser(ua) } as const;
+  // iPhone 인스타그램만 기본 브라우저를 여는 주소가 알려져 있다. 스레드는 주소가 달라 메뉴로 안내한다.
+  const opensSafari = INSTAGRAM_OPENS_SAFARI && embedded === "ios" && /Instagram/i.test(ua ?? "") && !/Barcelona/i.test(ua ?? "");
+  return { embedded, externalKakao, provider, opensSafari, talkBrowser: isKakaoTalkBrowser(ua) } as const;
 }
 
 /** 외부 브라우저 안내가 필요한 경우에는 이어가기 번호가 있는 가입 화면부터 연다. */
@@ -94,7 +98,7 @@ export function guestKakaoBrowser(request: Pick<Headers, "get">, providers: Soci
 }
 
 /** browserEntryPath로 정리한 화면을 메뉴·복사·Chrome 인텐트에 똑같이 사용한다. */
-export function browserEntryUrl(path: string, origin: string, provider: BrowserProvider, utm?: Record<string, string>) {
+export function browserEntryUrl(path: string, origin: string, provider: SocialProvider, utm?: Record<string, string>) {
   const url = new URL(path, origin);
   url.searchParams.set("open", provider);
   const campaign = browserCampaign(utm);
@@ -105,10 +109,23 @@ export function browserEntryUrl(path: string, origin: string, provider: BrowserP
   return url;
 }
 
+function isBrowserEntry(url: URL) {
+  return url.protocol === "https:" && !url.username && !url.password && !url.hash && /^\/(login|signup)$/.test(url.pathname);
+}
+
 /** 사용자가 누른 시점에만 호출한다. Chrome을 못 열면 같은 HTTPS 화면에서 메뉴 안내를 계속 보여 준다. */
 export function chromeIntent(url: URL) {
-  if (url.protocol !== "https:" || url.username || url.password || url.hash || !/^\/(login|signup)$/.test(url.pathname)) return;
+  if (!isBrowserEntry(url)) return;
   return `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent(url.href)};end`;
+}
+
+/**
+ * iPhone 인스타그램이 기본 브라우저(대개 Safari)를 여는 주소. 공개 문서에 없는 방식이라 언제든 막힐 수 있다.
+ * 막히면 화면이 그대로 남으므로 메뉴 안내와 주소 복사를 항상 함께 보여 준다.
+ */
+export function instagramSafariLink(url: URL) {
+  if (!isBrowserEntry(url)) return;
+  return `instagram://extbrowser/?url=${encodeURIComponent(url.href)}`;
 }
 
 /** 앱 메뉴는 현재 주소를 그대로 연다. 주소 교체가 거부되거나 무시되면 정리한 링크 복사만 안내한다. */
