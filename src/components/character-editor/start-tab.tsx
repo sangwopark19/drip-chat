@@ -11,6 +11,7 @@ import { DEFAULT_SCENARIO_TITLE, DRAFT_LIMITS, emptyScenario, type DraftScenario
 import { AiGenerateButton } from "./ai-generate-button";
 import { ConfirmDialog } from "./confirm-dialog";
 import { BoxedTextarea, boxedInputClass, Field, InputBox } from "./field";
+import type { ReplyContent } from "@/components/chat/reply-content";
 import { OpeningDialog, type OpeningFields } from "./opening-dialog";
 import { SceneAssetButton, SceneAssetNotice } from "./scene-asset";
 import { FollowUp } from "./scene-follow-up";
@@ -39,7 +40,8 @@ export function StartTab({
   problems,
   active,
   onActiveChange,
-}: TabProps & { active: number; onActiveChange: (index: number) => void }) {
+  reply,
+}: TabProps & { reply?: typeof ReplyContent; active: number; onActiveChange: (index: number) => void }) {
   const situationRef = useRef<HTMLTextAreaElement>(null);
   const firstMessageRef = useRef<HTMLTextAreaElement>(null);
   const [pasting, setPasting] = useState(false);
@@ -168,7 +170,7 @@ export function StartTab({
             <Button type="button" variant="ghost" onClick={() => { patchScenario(scenarioId, undo.before); setUndo(null); }}>적용 되돌리기</Button>
           )}
         </div>
-        {pasting && <OpeningDialog key={scenario.id} draft={draft} scenario={scenario} onClose={() => setPasting(false)}
+        {pasting && <OpeningDialog reply={reply} key={scenario.id} draft={draft} scenario={scenario} onClose={() => setPasting(false)}
           onApply={after => {
             const { situation, firstMessage, firstSpeakerId, castIds } = scenario;
             setUndo({ id: scenarioId, before: { situation, firstMessage, firstSpeakerId, castIds }, after });

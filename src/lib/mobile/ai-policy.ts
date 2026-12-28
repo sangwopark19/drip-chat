@@ -43,6 +43,12 @@ export function aiPolicy(env: Record<string, string | undefined> = process.env) 
   }
 }
 
+/** 앱 대화의 기본 모델. 운영 정책이 없으면 null */
+export const chatModelId = () => (liveConsent() ? (aiPolicy()?.chat ?? null) : "gemini-3-8-flash");
+/** 앱 대화를 보내도 되는 모델인지. 운영에서는 이용자가 동의한 수신 목록에 있는 모델만 쓴다 */
+export const chatModelAllowed = (id: string) =>
+  !liveConsent() || Object.hasOwn(aiPolicy()?.recipients.chat_memory ?? {}, id);
+
 export function aiDisclosure(policy: AiPolicy, topic: AiTopic) {
   const scope = {
     chat_memory: {

@@ -3,7 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { BookOpen, Check, ChevronDown, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { getMyLorebook, listMyCharacterOptions, type MyCharacterOption } from "@/app/(main)/character/actions";
+import type { getMyLorebook, listMyCharacterOptions, MyCharacterOption } from "@/app/(main)/character/actions";
 import type { KeywordBook } from "@/db/schema";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -32,13 +32,17 @@ type Filter = (typeof FILTERS)[number]["value"];
 
 const nameOf = (c: MyCharacterOption) => c.name.trim() || "이름 없는 캐릭터";
 
+export type LorebookLibrary = { list: typeof listMyCharacterOptions; read: typeof getMyLorebook };
+
 export function LorebookLoadDialog({
+  library,
   open,
   onOpenChange,
   excludeId,
   remaining,
   onImport,
 }: {
+  library: LorebookLibrary;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** 지금 편집 중인 캐릭터 (목록에서 뺀다) */
@@ -59,7 +63,7 @@ export function LorebookLoadDialog({
   useEffect(() => {
     if (!open || items) return;
     let cancelled = false;
-    void listMyCharacterOptions().then((res) => {
+    void library.list().then((res) => {
       if (cancelled) return;
       if (!res.ok) {
         toast.error(res.error);
@@ -69,7 +73,7 @@ export function LorebookLoadDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, items]);
+  }, [open, items, library]);
 
   const mine = items?.filter((c) => c.id !== excludeId) ?? null;
   const shown = mine?.filter((c) => filter === "all" || (filter === "published" ? c.status === "published" : c.status !== "published")) ?? null;
@@ -91,7 +95,7 @@ export function LorebookLoadDialog({
     setSelected(new Set());
     const id = source.id;
     startLoading(async () => {
-      const res = await getMyLorebook(id);
+      const res = await library.read(id);
       if (!res.ok) {
         toast.error(res.error);
         setStep(1);

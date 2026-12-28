@@ -32,7 +32,7 @@ export const turnCommands = pgTable(
     roomId: uuid("room_id")
       .notNull()
       .references(() => chatRooms.id, { onDelete: "cascade" }),
-    receipt: jsonb("receipt").$type<{ base: number; extra: number; returned: number; net: number }>(),
+    receipt: jsonb("receipt").$type<{ base: number; extra: number; returned: number; net: number; free?: "used" | "returned" }>(),
     createdAt: time("created_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.key] })],

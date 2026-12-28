@@ -37,7 +37,7 @@ function NavList({ pathname, onNavigate, badges }: NavProps & { pathname: string
         onClick={onNavigate}
         className="bg-brand mb-3 flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl text-sm font-semibold text-white outline-none transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
-        <Plus className="size-4" aria-hidden /> 캐릭터 제작
+        <Plus className="size-4" aria-hidden /> 작품 만들기
       </Link>
       {groups.map((group, i) => (
         <NavGroupList key={group.title ?? i} group={group} pathname={pathname} onNavigate={onNavigate} badges={badges} />

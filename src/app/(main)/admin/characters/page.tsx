@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ImageOff } from "lucide-react";
+import { GameReview } from "@/components/admin/game-review";
 import { CharacterAdminActions } from "@/components/admin/character-admin-actions";
 import { formatDateTime, num } from "@/components/admin/format";
 import { AdminHeader, AdminSkeleton, adminHref, EmptyState, FilterChips, Pager, Pill, SearchBox, TableFrame } from "@/components/admin/ui";
@@ -156,6 +157,7 @@ function CharacterRow({ c }: { c: AdminCharacterRow }) {
                 <pre className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg bg-muted/60 p-2 font-sans">{c.actionLog}</pre>
               </details>
             )}
+            {c.gameForReview && <GameReview game={c.gameForReview} />}
             {c.reviewNote && (
               <p className="whitespace-normal text-[11px] text-amber-300/90">제작자에게 보이는 심사 사유: {c.reviewNote}</p>
             )}

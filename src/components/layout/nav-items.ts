@@ -64,7 +64,7 @@ export const ACCOUNT_NAV: NavGroup = {
 };
 
 /** 사이드바·햄버거 메뉴 맨 위 버튼과 모바일 하단 가운데 칸 */
-export const CREATE_HREF = "/character/new";
+export const CREATE_HREF = "/create";
 
 /** 모바일 하단 탭. 데스크톱도 같은 순서를 쓴다. 빠진 메뉴는 햄버거 메뉴에 있다 */
 export const BOTTOM_NAV: readonly NavItem[] = [

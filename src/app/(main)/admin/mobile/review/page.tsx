@@ -5,14 +5,17 @@ import { Suspense } from "react";
 import { and, desc, eq, inArray, or } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import { MobileSourceReview } from "@/components/admin/mobile-source-review";
+import { GameReview } from "@/components/admin/game-review";
 import { ActionButton } from "@/components/admin/action-button";
 import { formatDateTime } from "@/components/admin/format";
 import { AdminHeader, AdminSkeleton, EmptyState, Pill } from "@/components/admin/ui";
 import { db } from "@/db";
-import { characters, workVersions } from "@/db/schema";
+import { characters, workVersions, type StatusWindowConfig } from "@/db/schema";
 import { internalConfig } from "@/lib/mobile/environment";
 import { isSuspended } from "@/lib/moderation-options";
 import { requireAdmin } from "@/lib/session";
+import { activeStatusWindow } from "@/lib/status-window";
 import { legacyCounts } from "@/lib/access/backfill";
 import { decideVersion, stageExisting } from "./actions";
 
@@ -23,6 +26,25 @@ export default function ReviewPage() {
     <Suspense fallback={<AdminSkeleton rows={2} />}>
       <ReviewList />
     </Suspense>
+  );
+}
+
+function StatusReview({ config }: { config?: StatusWindowConfig }) {
+  const panel = activeStatusWindow(config);
+  if (!panel) return null;
+  return (
+    <details data-track-mask>
+      <summary className="cursor-pointer font-medium text-primary">상태창 변화 조건 검토 · 비공개</summary>
+      <p className="mt-2 font-semibold">{panel.title}</p>
+      <dl className="mt-2 space-y-2 rounded-lg bg-muted p-3">
+        {panel.fields.map(field => (
+          <div key={field.id}>
+            <dt className="font-medium">{field.label} · 시작 값 {field.initial || "미지정"}</dt>
+            <dd className="whitespace-pre-wrap wrap-anywhere">{field.hint || "조건 없음"}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 
@@ -104,25 +126,10 @@ async function ReviewList() {
               <Pill key={t}>#{t}</Pill>
             ))}
           </div>
-          <details>
-            <summary className="cursor-pointer font-medium">인물과 장면, 세계관 설정</summary>
-            <p className="mt-3 whitespace-pre-wrap">{v.source.systemPrompt}</p>
-            {v.source.scenarios.map((scene) => (
-              <div key={scene.id} className="mt-3 whitespace-pre-wrap rounded-lg bg-muted p-3">
-                <strong>{scene.title}</strong>
-                <p>{scene.situation}</p>
-                <p>{scene.firstMessage}</p>
-              </div>
-            ))}
-            {v.source.world && (
-              <p className="mt-3 whitespace-pre-wrap">
-                {v.source.world.name} · {v.source.world.prompt}
-              </p>
-            )}
-            <p className="mt-3 text-muted-foreground">
-              그림 {v.source.images.length}개 · 파일 검사를 마친 그림만 앱에 표시할 수 있어요.
-            </p>
-          </details>
+          {v.source.chatSettings?.game
+            ? <GameReview game={v.source.chatSettings.game} />
+            : <StatusReview config={v.source.chatSettings?.statusWindow} />}
+          <MobileSourceReview source={v.source} />
           <div className="flex flex-wrap items-center gap-3">
             {v.review !== "approved" && !v.active && (
               <Link className="underline" href="/admin/characters?filter=pending">

@@ -52,6 +52,7 @@ import { CommandChip } from "./command-palette";
 import { layoutIndex, selectedLayout, type ReplyLayout, type ReplyLayouts } from "@/lib/reply-layout";
 import { CommandDocument } from "./command-document";
 import { MessageBody } from "./message-body";
+import { AnswerTyping, UserBubble } from "./room-layout";
 import { Face, ReplySegments, type ResolveSpeaker } from "./reply-segments";
 
 export { findEmotionImage };
@@ -396,10 +397,9 @@ function MessageItemInner(props: Props) {
             {userBody && <MessageBody text={userBody} className={props.textSizeClass} />}
           </div>
         ) : (
-          <div className={cn("flex max-w-[85%] flex-col gap-1.5 rounded-2xl rounded-tr-md px-4 py-2.5 ring-1", props.bubbleClass)}>
+          <UserBubble text={userBody} textClassName={props.textSizeClass} bubbleClass={props.bubbleClass}>
             {shortcutChip}
-            {userBody && <MessageBody text={userBody} className={props.textSizeClass} />}
-          </div>
+          </UserBubble>
         )}
         <div className={cn("flex justify-end opacity-100 transition [@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100", props.storyMode && "justify-start")}>
           {!editing && !streaming && menu}
@@ -408,13 +408,7 @@ function MessageItemInner(props: Props) {
     );
   }
 
-  const typing = (
-    <span role="status" aria-label="답변 생성 중" className="inline-flex gap-1 py-1 motion-reduce:[&>*]:animate-none">
-      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.3s]" />
-      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground [animation-delay:-0.15s]" />
-      <span className="size-1.5 animate-bounce rounded-full bg-muted-foreground" />
-    </span>
-  );
+  const typing = <AnswerTyping />;
 
   const metaChip = (parsed.meta.date || parsed.meta.location) && (
     <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">

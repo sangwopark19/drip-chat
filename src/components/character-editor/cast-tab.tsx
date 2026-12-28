@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import dynamic from "next/dynamic";
+import { lazy, Suspense } from "react";
 import { ArrowDown, ArrowUp, ChevronDown, FileInput, Info, Lock, Plus, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { FaceImg } from "@/components/common/face-img";
@@ -39,7 +39,7 @@ import { hasProblem, type TabProps } from "./types";
  * 추가 요금이 없고 로어북 적용 개수에도 세지 않는다.
  */
 
-const CastImportDialog = dynamic(() => import("./cast-import-dialog").then((module) => module.CastImportDialog));
+const CastImportDialog = lazy(() => import("./cast-import-dialog").then(module => ({ default: module.CastImportDialog })));
 
 /** 별명에 쓸 수 없는 글자를 입력할 때 뺀다 (쉼표는 칩 구분자라 ChipInput이 먼저 나눈다) */
 const cleanAlias = (raw: string) => cleanCastName(raw).trim().slice(0, CAST_ALIAS_MAX);
@@ -505,12 +505,12 @@ export function CastTab({ draft, update, problems }: TabProps) {
         onConfirm={() => deleteId && remove(deleteId)}
       />
       {importOpen && (
-        <CastImportDialog
+        <Suspense fallback={<p role="status">인물 가져오기를 열고 있어요.</p>}><CastImportDialog
           draft={draft}
           remaining={CAST_MAX - filled}
           onClose={() => setImportOpen(false)}
           onImport={importCandidates}
-        />
+        /></Suspense>
       )}
     </div>
   );

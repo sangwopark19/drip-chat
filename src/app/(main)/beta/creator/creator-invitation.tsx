@@ -48,7 +48,7 @@ export function CreatorInvitation({ accountEmail, granted }: { accountEmail: str
         <CircleCheck aria-hidden className="mt-0.5 size-5 shrink-0 text-primary" />
         개발용 크라운 30,000개를 받았어요. 작품을 만들고 대화를 테스트할 때 쓸 수 있어요.
       </p>
-      <Button asChild className={PRIMARY}><Link href="/character/new">첫 작품 만들기</Link></Button>
+      <Button asChild className={PRIMARY}><Link href="/create">첫 작품 만들기</Link></Button>
       <Link href="/store?tab=history" className="text-center text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">크라운 내역 보기</Link>
     </div>
   );

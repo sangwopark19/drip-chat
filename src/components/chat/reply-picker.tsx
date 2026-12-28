@@ -31,7 +31,7 @@ export function ReplyPicker({
   /** 지금 입력창 글 (고른 카드를 표시한다) */
   selected: string;
   onPick: (text: string) => void;
-  onHelper: (mode: "suggest" | "impersonate") => void;
+  onHelper?: (mode: "suggest" | "impersonate") => void;
   onDismiss?: () => void;
 }) {
   const id = useId();
@@ -98,7 +98,7 @@ export function ReplyPicker({
         )
       )}
 
-      {!loading && (
+      {!loading && onHelper && (
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
             variant={source === "none" ? "default" : "outline"}

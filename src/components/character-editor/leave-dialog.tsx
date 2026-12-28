@@ -24,7 +24,7 @@ export function LeaveDialog({
     <Dialog open={open} onOpenChange={(v) => !saving && onOpenChange(v)}>
       <DialogContent className="gap-4 sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>{mode === "new" ? "캐릭터 제작 나가기" : "캐릭터 수정 나가기"}</DialogTitle>
+          <DialogTitle>{mode === "new" ? "작품 만들기 나가기" : "작품 수정 나가기"}</DialogTitle>
           <DialogDescription className="whitespace-pre-line leading-relaxed">
             저장하지 않은 변경이 있어요. 임시 저장한 내용은 저장 시점부터 1년간 보관돼요.
           </DialogDescription>

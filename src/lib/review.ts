@@ -14,6 +14,7 @@ import { parseMarkdown, collectImages } from "@/lib/chat-markdown";
 import { characterCoverUrl } from "@/lib/character-intro";
 import { allowFeature } from "@/lib/rate-limit";
 import { loadLinkedWorld } from "@/lib/worlds/linked";
+import { gamePrompt } from "@/lib/game";
 import { statusWindowDisplay } from "@/lib/status-window";
 import { templateText } from "@/lib/status-template";
 
@@ -149,6 +150,7 @@ export function reviewText(c: ReviewTarget) {
     lore ? `[lorebook]\n${lore}` : "",
     worldLore ? `[shared world lorebook: ${c.world?.name ?? ""}]\n${worldLore}` : "",
     cast ? `[cast cards]\n${cast}` : "",
+    c.chatSettings.game ? `[chat game]\n${gamePrompt(c.chatSettings.game, value => value, false)}` : "",
     statusWindow ? `[status window]\n${statusWindow}` : "",
     c.creatorComment ? `[creator comment]\n${c.creatorComment}` : "",
     commands ? `[creator commands]\n${commands}` : "",

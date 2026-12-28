@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { ChevronDown, Loader2, Sparkles } from "lucide-react";
+import { useEditorRequest } from "./editor-request";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -76,6 +77,7 @@ export function CastImportDialog({
   onClose: () => void;
 }) {
   // 삭제 범위는 창을 열 때 읽은 원문 기준이다. 대기 중인 자동 생성으로 원문이 바뀌면 삭제를 건너뛴다.
+  const request = useEditorRequest();
   const [sourcePrompt] = useState(draft.systemPrompt);
   const existing = useMemo(() => {
     const imageIds = new Set(draft.images.map((img) => img.id));
@@ -137,15 +139,11 @@ export function CastImportDialog({
     if (finding) return;
     setFinding(true);
     try {
-      const res = await fetch("/api/characters/cast/candidates", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
+      const res = await request("cast/candidates", {
           name: draft.name,
           systemPrompt: sourcePrompt,
           keywordBooks: draft.keywordBooks.map(({ title, keywords, content }) => ({ title, keywords, content })),
           existing: [...existing.map((m) => m.name), ...rows.map((r) => r.name)].filter((n) => n.trim()),
-        }),
       });
       const data = (await res.json().catch(() => ({}))) as { candidates?: unknown; error?: unknown };
       if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "AI로 후보를 찾지 못했어요. 잠시 후 다시 시도해 주세요");

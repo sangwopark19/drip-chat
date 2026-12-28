@@ -42,6 +42,58 @@ Vercel에서 배포 ID를 고정하고 12월 15일 18:00부터 16일 09:38까지
 ## 2026-12-22 후속: 승격 직후 `/tags` 연결 한도 초과
 
 - 13:34:08에 `/tags`에서 `EMAXCONN`(풀러 클라이언트 한도 200) 오류 로그 44건이 났다. `운영 반영` 워크플로가 승격을 마친 때(13:34:14 종료)와 겹친다. 초당 약 33건이던 `/tags` 요청이 새로 뜬 인스턴스로 한꺼번에 옮겨 가 연결을 열었고, 이전 배포의 연결도 아직 남아 있던 것으로 추정한다(인스턴스별 연결 수는 수집하지 않는다).
-- 부하의 주체는 자동 수집기로 보인다. 12월 18~21일 `/tags` 호출은 하루 229만~248만 건이고, 22일 13시대는 97%가 같은 사용자 에이전트(macOS Chrome 142) 하나였으며 IP를 계속 바꿨다. robots.txt와 nofollow를 따르지 않는다.
+- 부하의 주체는 자동 수집기로 보인다. 12월 18~21일 `/tags` 호출은 하루 229만~248만 건이고, 22일 13시대는 97%가 같은 사용자 에이전트 하나였으며 IP를 계속 바꿨다. robots.txt와 nofollow를 따르지 않는다.
 - 비회원 `/tags`는 인스턴스가 기억한 값만 쓴다. 공개 작품을 한 번 읽어 메모리에서 태그 조합을 거르고(30초, `src/lib/queries/guest-tags.ts`), 탐색 탭의 고정 태그·성인 탭 표시는 15초 기억한다(`discoverTabsMemo`). 첫 조회들은 한 번에 하나씩 실행해(`oneAtATime`) 새 인스턴스도 이 화면에 연결을 하나만 쓴다. 회원 화면과 성인 콘텐츠 접근 판단은 전처럼 요청마다 DB를 읽는다.
-- 수집기 요청 자체는 줄지 않으므로 함수 호출 비용은 남는다. 막으려면 Vercel Firewall 규칙이 필요하다.
+- 이 수정만으로는 수집기 요청과 함수 호출 비용이 줄지 않는다. 다음 날 Vercel Firewall 규칙을 더했다(아래).
+
+## 2026-12-23 후속: 수집기에 확인 절차 적용
+
+### 원인 근거
+
+- 12월 22일 13:30~13:35에 새 배포에서 함수 cold start가 128건 났고, 운영 전체 129건 중 126건이 `/tags`였다. 인스턴스 하나가 연결을 최대 5개 열 수 있으므로 풀러 한도 200을 넘기에 충분하다. 인스턴스별 실제 연결 수는 기록이 없어 여전히 추정이다.
+- PR #252 반영 뒤 수집기 부하가 그대로이던 17:30대에도 승격이 한 번 있었다. cold start는 76건이었고 `EMAXCONN`은 0건이었다. 다만 #252 전의 다른 승격들에서도 0건이었으므로 이것만으로 효과를 확정하지 않는다.
+
+### Firewall 규칙
+
+- 규칙 `rule_challenge_tag_combo_crawler_YYDM51`(Challenge tag-combo crawler)을 12월 23일 09:44에 켰다. `/tags?selected=…` 조합 주소를 여는 요청 가운데 이 수집기의 특징과 정확히 일치하는 것에만 확인 절차(challenge)를 띄운다. 차단(deny)은 아니다.
+- 저장소가 공개이므로 정확한 조건은 여기에 적지 않는다. `vercel firewall rules inspect rule_challenge_tag_combo_crawler_YYDM51`로 본다.
+- 5분당 값(Vercel metrics, 운영):
+
+  | 시작 시각 | `/tags` 요청 허용 | `/tags` 확인 절차 | `/tags` 함수 호출 | 전체 함수 호출 |
+  | --- | ---: | ---: | ---: | ---: |
+  | 09:35 (적용 전) | 8,738 | 0 | 8,738 | 9,840 |
+  | 09:45 | 414 | 7,320 | 370 | 1,270 |
+  | 09:50 | 243 | 2,765 | 243 | 506 |
+  | 09:55 | 208 | 888 | 204 | 327 |
+  | 10:00 | 195 | 298 | 181 | 242 |
+
+- 09:44~14:00에 확인 절차에 걸린 요청 12,454건은 모두 429로 끝났다. 접속 지문(JA4)은 네 종류였고 98.6%(12,274건)가 위 수집기 하나였다. 나머지 180건 중 국내 회선은 규칙을 켠 직후의 적용 시험 1건뿐이었고, 대부분 사용자 에이전트를 바꿔 가며 `/tags`를 여는 다른 소량 수집기로 보인다. 같은 사용자 에이전트가 12월 20~22일 `/tags` 밖을 연 것은 10건뿐이라 정상 방문자가 걸릴 가능성은 낮다. 실제 브라우저가 확인 절차를 통과하는지는 시험하지 못했다.
+- 09:45~10:05에 다른 사용자 에이전트로 옮겨 우회한 흔적은 없었다. 09:00~09:40에 `/tags` 요청 66,397건을 보낸 접속 지문(JA4)이 적용 뒤 허용된 요청에는 0건이었다. 짧은 구간의 값이며 요청이 줄어든 이유(중단·간격 조정)는 알 수 없다.
+
+끄기(프로젝트가 연결된 폴더에서 실행, 재배포 불필요). `publish`는 다른 사람이 만들어 둔 초안까지 함께 반영하므로 먼저 `diff`로 이 변경만 있는지 본다.
+
+```bash
+vercel firewall rules disable rule_challenge_tag_combo_crawler_YYDM51 --scope sangwopark19icons-1055s-projects
+vercel firewall diff --scope sangwopark19icons-1055s-projects
+vercel firewall publish --scope sangwopark19icons-1055s-projects
+```
+
+다시 켤 때는 `disable` 대신 `enable`을 쓴다.
+
+### 호출이 다시 늘었을 때
+
+1. 어느 경로인지 본다. `vercel metrics vercel.function_invocation.count -p drip-chat --scope sangwopark19icons-1055s-projects -f "environment eq 'production'" --group-by route --since 1d`
+2. `/tags`라면 규칙이 걸리는지와 누가 여는지 본다. `vercel metrics vercel.request.count -p drip-chat --scope sangwopark19icons-1055s-projects -f "environment eq 'production' and request_path eq '/tags'" --group-by waf_action --group-by client_user_agent --since 1h`
+3. 새 사용자 에이전트가 보이면 `client_ja4_digest`, `asn_name`, `client_ip_country`로 같은 수집기인지 확인하고, 그 사용자 에이전트가 다른 화면도 정상적으로 여는지 `request_path`로 본다. 다른 화면 사용이 있으면 실제 방문자가 섞여 있을 수 있다.
+4. `vercel logs --no-branch --environment production --query EMAXCONN --since 1d`로 연결 한도 초과를 확인한다. 늘어난 호출이 있어도 비회원 `/tags`는 인스턴스당 연결을 하나만 쓴다.
+5. 규칙의 추가·확대·차단 전환은 정상 방문자에게 영향을 줄 수 있으므로 위 근거와 함께 승인을 받고 한다.
+
+### 고치지 않은 것
+
+12월 22일 09:40부터 24시간 동안의 함수 호출은 `/tags` 279.5만, `/api/collect` 12.2만, 홈(`/index`) 5.6만, `/tags/[tag]` 1,193건이다.
+
+- **홈과 `/api/collect`**: 대부분 해외 자동 접속 하나가 만든다. 요청이 초당 2건 정도이고, 한도를 넘은 승격 때 새로 뜬 인스턴스도 경로별로 한두 개였다. 방문 분석 보고서는 이 접속을 이미 제외한다(`src/lib/analytics/audience.ts`). 홈은 관계 장르·성인 노출 같은 조건이 얽혀 있어 지금 규모에서 요청 간에 기억할 이득이 작다.
+- **`/tags/[tag]`**: 하루 1,200건 정도라 매번 DB를 읽어도 부담이 작다.
+- **공개 작품 1,000개 한도**: 넘으면 비회원 `/tags`가 다시 조합마다 DB를 읽는다. 12월 23일 사이트맵의 작품은 27개다.
+
+다시 판단할 기준: `/tags` 밖의 한 경로가 하루 50만 건을 넘거나, `EMAXCONN`이 한 건이라도 다시 나거나, 공개 작품이 800개에 가까워질 때.

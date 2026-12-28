@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { storedCast, storedScenarios } from "@/app/(main)/character/stored-draft";
-import { ReplySegments } from "@/components/chat/reply-segments";
+import { ReplyContent } from "@/components/chat/reply-content";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { castKey } from "@/lib/cast-format";
@@ -26,7 +26,8 @@ function Part({ label, value, max }: { label: string; value: string; max: number
   );
 }
 
-export function OpeningDialog({ draft, scenario, onClose, onApply }: {
+export function OpeningDialog({ draft, scenario, onClose, onApply, reply: ReplySegments = ReplyContent }: {
+  reply?: typeof ReplyContent;
   draft: CharacterDraft; scenario: DraftScenario; onClose: () => void; onApply: (fields: OpeningFields) => void;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);

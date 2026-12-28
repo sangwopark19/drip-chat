@@ -67,6 +67,16 @@ function subscribe(onChange: () => void) {
   };
 }
 
+/** 게임에서만 수치의 의미를 붙인다. 저장·AI 입력에는 단위 없이 정수만 쓴다. */
+function gameValue(id: string, raw: string, limits: StatusWindowDisplay["gameLimits"]) {
+  if (!limits || !raw) return raw;
+  if (id === "gameQuest") return raw === "1" ? "완료" : "진행 중";
+  if (id.startsWith("gameStat")) return `${raw} / ${limits.maxima[id]}`;
+  if (id.startsWith("gameItem")) return `${raw}개`;
+  if (id === "gameXp") return `${raw} / ${(Math.floor(Number(raw) / limits.xpPerLevel) + 1) * limits.xpPerLevel}`;
+  return raw;
+}
+
 function Empty() {
   return (
     <span className="text-muted-foreground">
@@ -173,7 +183,7 @@ export function StatusWindowPanel({
               }
             >
               {fields.map((field, index) => {
-                const value = values[field.id] ?? "";
+                const value = gameValue(field.id, values[field.id] ?? "", statusWindow.gameLimits);
                 return open ? (
                   <div key={field.id} className={cn("min-w-0", [...value].length > LONG_VALUE && "col-span-full")}>
                     <dt className="text-[11px] leading-4 text-muted-foreground">{field.label}</dt>

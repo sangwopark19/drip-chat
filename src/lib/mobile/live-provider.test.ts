@@ -58,6 +58,12 @@ test("대화 공급자는 마지막 동의 확인을 통과한 뒤에만 한 번
     assert.equal(String(url), "https://api.venice.ai/api/v1/chat/completions");
     assert.equal(init.redirect, "error");
     assert.doesNotMatch(String(init.body), /test-user-id|test-room-id/);
+    const request = JSON.parse(String(init.body));
+    assert.match(request.messages[0].content, /게임 규칙/);
+    assert.doesNotMatch(request.messages[0].content, /회복약="2"/);
+    const last = request.messages.at(-1);
+    assert.equal(last.role, "user");
+    assert.match(last.content, /회복약을 마신다[\s\S]+직전의 확정 상태[\s\S]+회복약="2"/);
     sent++;
     const events = [
       { choices: [{ index: 0, delta: { role: "assistant", reasoning_content: "비공개" }, finish_reason: null }] },
@@ -84,7 +90,11 @@ test("대화 공급자는 마지막 동의 확인을 통과한 뒤에만 한 번
       },
     );
     let output = "";
-    for await (const text of live.provider.generate({ name: "나", text: "안녕", memory: "", history: [] }))
+    for await (const text of live.provider.generate({
+      name: "나", text: "회복약을 마신다.", memory: "",
+      history: [{ role: "user", text: "약 하나를 산다." }, { role: "assistant", text: "거래를 마쳤다." }],
+      status: { current: '<hud 회복약="2"/>', rule: "게임 규칙", reserve: 80 },
+    }))
       output += text;
     return { output, stats: live.stats };
   }

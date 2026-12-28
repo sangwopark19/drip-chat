@@ -11,8 +11,9 @@ import { adsConfig } from "@/lib/ads/shared";
 import { resolveModel } from "@/lib/ai/models";
 import { canUseEarlyModel, touchActivity } from "@/lib/club";
 import { appendLayout, commandLayout, displayedReplyAssets } from "@/lib/reply-layout";
-import { applyShortcut, contextPlacement, withFormatReminder } from "@/lib/ai/prompt";
+import { applyShortcut, contextPlacement, withFormatReminder, withSpeakerFormat } from "@/lib/ai/prompt";
 import { languageModel, veniceOptions } from "@/lib/ai/provider";
+import { roomCacheKey } from "@/lib/ai/venice-options";
 import { replyMaxTokens, replyTargetChars } from "@/lib/ai/reply-budget";
 import { statusWindowReserveTokens, usageWithoutStatusWindow } from "@/lib/ai/status-window-budget";
 import { failureNote, recordUsage, textUsage } from "@/lib/ai/usage";
@@ -264,7 +265,7 @@ export async function POST(req: Request) {
       excludeMessageId: regenerateTarget?.id,
       memoryLimit: memoryLimitFor(model, body.memoryLimit),
       replyChars,
-      shortReply: format !== "chat" || output.multiplier < 1,
+      shortReply: output.multiplier < 1,
       adultLevel,
       photos: sceneImages,
       inlineImages,
@@ -444,13 +445,14 @@ export async function POST(req: Request) {
     call: {
       model: languageModel(model.id),
       instructions: system,
-      messages: withFormatReminder(turns, showImages ? character.images : [], {
+      messages: withFormatReminder(room.storyMode ? turns : withSpeakerFormat(turns, model.id), showImages ? character.images : [], {
         photos: sceneImages,
         inlineImages,
         context,
         placement: contextPlacement(model.id),
         replyChars,
         shortReply: format !== "chat" || output.multiplier < 1,
+        replyFormat: format,
         characterPrompt: character.systemPrompt,
         statusWindow,
         cast: character.cast,
@@ -462,7 +464,7 @@ export async function POST(req: Request) {
       allowSystemInMessages: true,
       temperature: 0.9,
       maxOutputTokens: replyMaxTokens({ model, multiplier: output.multiplier, thinking, reserve: statusWindowReserveTokens(model.id, statusWindow) }),
-      providerOptions: veniceOptions({ thinking, model }),
+      providerOptions: veniceOptions({ thinking, model, cacheKey: roomCacheKey(room.id) }),
     },
     head: [
       ...(firstChat ? [{ type: "data-firstChat" as const, data: true as const, transient: true }] : []),

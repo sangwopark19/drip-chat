@@ -7,7 +7,7 @@ import {
   STAR_NAME,
 } from "@/lib/config";
 import { PAID_EXPIRY_NOTICE_DAYS } from "@/lib/paid-expiry";
-import { OVERHAUL_EFFECTIVE_DATE, type Policy, type PolicySection } from "./types";
+import { AD_MEASUREMENT_EFFECTIVE_DATE, OVERHAUL_EFFECTIVE_DATE, type Policy, type PolicySection } from "./types";
 
 // 신규 앱 기능과 그 구매에만 적용한다. 기존 약관의 부칙과 별도로 게시한다.
 export const MOBILE_POLICY_DATE = "2026-12-22";
@@ -56,10 +56,11 @@ const personalData: PolicySection = {
 const creator: PolicySection = { title: "앱 구매와 제작자 보상", blocks: [tips, fanReward] };
 
 export function mobileSection(policy: Policy, previous: boolean) {
+  // 새해 운세 개정 시행 전까지 /previous가 현행 개인정보처리방침이다. 앱 안내는 두 시행본에 똑같이 붙는다.
+  if (policy.slug === "privacy" && (!previous || policy.effectiveDate === AD_MEASUREMENT_EFFECTIVE_DATE)) return personalData;
   // 2월 외부 홍보 개정 전까지 /previous가 현행 약관과 제작자 정책이다.
   // 그보다 오래된 보존본이나 개정 전 개인정보처리방침에 새 내용을 덧씌우지 않는다.
   if (previous && policy.effectiveDate !== OVERHAUL_EFFECTIVE_DATE) return undefined;
-  if (policy.slug === "privacy" && !previous) return personalData;
   if (policy.slug === "terms") return purchases;
   if (policy.slug === "creator") return creator;
   return undefined;

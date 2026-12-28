@@ -71,3 +71,7 @@ apps/mobile/modules/*/android/.gradle/
 **/google-services.json
 **/GoogleService-Info.plist
 **/fastlane/report.xml
+
+# Generated from shared React components for the app WebView
+/public/m/shared.js
+/public/m/shared.css

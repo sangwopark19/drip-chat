@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, gt, gte, ilike, inArray, lt, ne, or, sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { db } from "@/db";
+import type { GameConfig } from "@/lib/validation/game";
 import { messageCases } from "@/db/mobile-access";
 import {
   adminActions,
@@ -517,6 +518,8 @@ export async function adminCharacters(opts: { q: string; filter: CharacterFilter
       moderation: characters.moderation,
       reviewStatus: characters.reviewStatus,
       reviewNote: characters.reviewNote,
+      gameForReview: sql<GameConfig | null>`case when ${characters.reviewStatus} = 'pending' and ${characters.status} = 'published'
+        then ${characters.chatSettings}->'game' end`,
       actionLog: sql<string>`coalesce((
         select string_agg(line, E'\n' order by at desc) from (
           select ${adminActions.createdAt} as at,

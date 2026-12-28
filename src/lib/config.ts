@@ -151,6 +151,9 @@ export const SCENARIOS_MAX = 3;
 export const KEYWORD_BOOKS_MAX = 100;
 /** 제작 화면 채팅 테스트 횟수 */
 export const PREVIEW_CHAT_LIMIT = 10;
+// 계정별 제작 테스트 한도는 웹과 앱에서 공유한다.
+export const PREVIEW_DAILY_LIMIT = 100;
+export const PREVIEW_SUGGEST_HOURLY_LIMIT = 30;
 /** 로어북: 최근 몇 개 메시지에서 키워드를 찾을지, 최대 몇 개를 주입할지 */
 export const LOREBOOK_SCAN_MESSAGES = 5;
 export const LOREBOOK_MAX_ENTRIES = 5;

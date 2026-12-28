@@ -28,7 +28,13 @@ export const recent = z.object({
     }),
   ),
 });
-const turnBase = { generationId, contextRev: z.int().nonnegative(), withImage: z.literal(false).default(false) };
+const turnBase = {
+  generationId,
+  contextRev: z.int().nonnegative(),
+  withImage: z.literal(false).default(false),
+  // 화면이 출석 무료 답변으로 보여 준 요청. 남은 횟수가 없으면 차감하지 않고 거절한다. 이 값이 없던 화면의 요청도 그대로 받는다.
+  freeReply: z.boolean().optional(),
+};
 export const turn = z.discriminatedUnion("kind", [
   z.strictObject({
     ...turnBase,
@@ -113,6 +119,21 @@ export const withdrawalInfo = z.strictObject({
 });
 // 빌드 4까지는 추가 필드를 거부한다. 환불 조정으로 잔액이 음수일 수도 있다.
 export const withdrawalInfoV2 = withdrawalInfo.extend({ stars: z.int() });
+
+// 출석과 무료 답변. 지갑 응답은 이미 설치된 앱이 추가 필드를 거부하므로 따로 조회한다. 보상·횟수는 모두 서버의 운영 설정에서 온다.
+export const attendance = z.object({
+  /** ready: 오늘 첫 대화를 보내면 출석된다, verify: 이메일 인증이 먼저다, off: 대화 출석을 운영하지 않는다 */
+  state: z.enum(["done", "ready", "verify", "off"]),
+  /** 오늘 받은(done) 또는 받을 크라운 */
+  reward: count,
+  /** 보상 크라운을 쓸 수 있는 날 수 */
+  days: count,
+  stamps: z.object({ filled: count, total: count, bonuses: z.array(z.object({ day: count, bonus: count })) }).nullable(),
+  next: z.object({ inDays: count, day: count, bonus: count }).nullable(),
+  /** own: 앱의 기본 대화 모델이 무료 답변 모델이라 따로 고르지 않아도 된다 */
+  free: z.object({ name: z.string(), limit: count, left: count, ready: z.boolean(), own: z.boolean() }).nullable(),
+});
+export type Attendance = z.output<typeof attendance>;
 
 const base = { ...meta, id: z.string().min(1).max(64), epoch: z.int(), nonce: z.string().min(16).max(128) };
 const { id, epoch, nonce, v } = base;

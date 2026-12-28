@@ -50,7 +50,7 @@ function mockFirstPay(handler: (call: Call) => unknown) {
 }
 
 /** 대기 중인 퍼스트페이(개발계) 주문. claimedMinutesAgo를 주면 그만큼 전에 승인을 맡은 요청이 선점한 주문 */
-async function pendingOrder(opts: { productId?: string; amount?: number; claimedMinutesAgo?: number } = {}) {
+async function pendingOrder(opts: { productId?: string; amount?: number; claimedMinutesAgo?: number; method?: string } = {}) {
   const userId = `u_${nanoid(10)}`;
   await db.insert(user).values({ id: userId, name: "테스터", email: `${userId}@test.local` });
   const [order] = await db
@@ -63,6 +63,7 @@ async function pendingOrder(opts: { productId?: string; amount?: number; claimed
       orderName: "드립 5,000 (+250)",
       amount: opts.amount ?? 5000,
       provider: "firstpay_test",
+      method: opts.method,
       ...(opts.claimedMinutesAgo === undefined
         ? {}
         : { paymentKey: `FD${nanoid(8)}`, updatedAt: new Date(Date.now() - opts.claimedMinutesAgo * 60_000) }),
@@ -367,6 +368,24 @@ describe("간편결제 다이렉트", () => {
       mockFirstPay(() => approved(order, { payMethod: "SP", appFlag, issName }));
       assert.equal((await completeFirstPayReturn(returned(order))).ok, true);
       assert.equal((await orderRow(order.id)).method, expected);
+    }
+  });
+
+  test("구분 값이 없거나 모르는 값이면 고른 간편결제 이름을 남겨 환불도 간편결제로 보낸다", async () => {
+    for (const [method, appFlag, issName, expected] of [
+      ["카카오페이", undefined, "국민카드", "카카오페이 (국민카드)"], ["토스페이", "N", "", "토스페이"], ["네이버페이", "?", "", "네이버페이"],
+      // 결제사가 다른 수단으로 알려 주면 그 값을 따른다.
+      ["카카오페이", "T", "신한", "토스페이 (신한)"],
+      ["신용·체크카드", undefined, "국민카드", "신용카드 (국민카드)"],
+    ] as const) {
+      const order = await pendingOrder({ method });
+      mockFirstPay(() => approved(order, { payMethod: "SP", appFlag, issName }));
+      assert.equal((await completeFirstPayReturn(returned(order))).ok, true);
+      const saved = await orderRow(order.id);
+      assert.equal(saved.method, expected);
+      const calls = mockFirstPay(() => ({ code: "0000", data: { replyCode: "0000" } }));
+      await cancelFirstPay({ ...input, reason: "고객 요청", tid: "t1", method: saved.method });
+      assert.deepEqual(calls.map(({ body }) => body.payMethod), [expected.startsWith("신용카드") ? "CC" : "SP"]);
     }
   });
 });

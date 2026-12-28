@@ -4,11 +4,12 @@ import { notFound } from "next/navigation";
 import { CharacterEditorSession } from "@/components/character-editor/editor-session";
 import { EditorSkeleton } from "@/components/character-editor/editor-skeleton";
 import { getCharacter } from "@/lib/queries/characters";
+import { creationView } from "@/lib/creation";
 import { requireUser } from "@/lib/session";
 import { draftFromCharacter, isAdultLocked } from "@/lib/validation/character";
 import { contentVersion, editorTabFrom, exclusiveInfo, loadEditorData, loadSnapshot, pendingRevision } from "../../new/editor-data";
 
-export const metadata: Metadata = { title: "캐릭터 수정" };
+export const metadata: Metadata = { title: "작품 수정" };
 
 export default function EditCharacterPage({ params, searchParams }: PageProps<"/character/[id]/edit">) {
   return (
@@ -46,6 +47,7 @@ async function EditCharacterEditor({ params, searchParams }: PageProps<"/charact
       initialDraft={snapshot?.draft ?? live}
       savedDraft={snapshot ? live : undefined}
       initialTab={editorTabFrom(query.tab)}
+      initialView={creationView(undefined, query.mode, editorTabFrom(query.tab))}
       updatedAt={version.toISOString()}
       review={{ status: character.reviewStatus, note: character.reviewNote }}
       exclusive={exclusiveInfo(character)}
