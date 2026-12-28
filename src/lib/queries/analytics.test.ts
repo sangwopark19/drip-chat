@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { pathToFileURL } from "node:url";
 import { after, before, test } from "node:test";
+import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
 import { analyticsEvents, analyticsSessions, session, user } from "@/db/schema";
+import { analyticsScope } from "@/lib/analytics/audience";
 export async function connection() {}
 let reports: typeof import("./analytics");
 
@@ -100,4 +102,21 @@ test("첫 화면 조작만 남긴 수집기는 전 화면에서 빼고, 클릭·
   const heat = await reports.analyticsHeatmap({ period: "7", device: "desktop", path: "" });
   assert.deepEqual([heat.path, heat.total, heat.pageviews], ["/click", 1, 1]);
   assert.equal((await reports.analyticsHeatmap({ period: "7", device: "desktop", path: "/wheel" })).pageviews, 0);
+});
+
+test("회원 한 명이나 작품 하나를 볼 때 방문 전체를 먼저 만들지 않고 색인으로 찾는다", async () => {
+  const plan = (scope: ReturnType<typeof analyticsScope>, where: ReturnType<typeof sql>) => db.transaction(async (tx) => {
+    // 표가 작아도 색인을 고를 수 있는지 보려고 전체 읽기를 끈다.
+    await tx.execute(sql`set local enable_seqscan = off`);
+    const result = await tx.execute(sql`explain with ${scope} select count(*) from report_sessions s where ${where}`) as unknown as { rows: Record<string, string>[] };
+    return result.rows.map(r => r["QUERY PLAN"]).join("\n");
+  });
+  const one = await plan(analyticsScope(), sql`s.user_id = 'real'`);
+  assert.doesNotMatch(one, /CTE report_sessions/);
+  assert.match(one, /analytics_sessions_user_idx on analytics_sessions s\b/);
+  const work = await plan(analyticsScope({ readers: true }), sql`s.started_at >= now() - interval '28 days'
+    and (s.landing_path = ${"/character/a"} or (s.landing_path in ('/login','/signup') and s.utm_term = 'x'))`);
+  assert.doesNotMatch(work, /CTE report_sessions/);
+  assert.match(work, /analytics_sessions_landing_idx/);
+  assert.match(await plan(analyticsScope({ repeated: true }), sql`true`), /CTE report_sessions/);
 });

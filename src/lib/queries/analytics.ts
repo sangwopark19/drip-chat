@@ -55,7 +55,7 @@ export async function analyticsOverview(period: AnalyticsPeriod) {
   const [[totals], [pages], [live], daily, referrers, campaigns, landings, topPages, devices, browsers, systems, regions, events, [funnel]] =
     await Promise.all([
       rows<{ sessions: number; consentSessions: number; visitors: number; returning: number; bounces: number; members: number }>(sql`
-        with ${analyticsScope()}, v as (
+        with ${analyticsScope({ repeated: true })}, v as (
           select visitor_id, count(*) as visits
           from report_sessions where consent and visitor_id is not null
           group by visitor_id having max(last_seen_at) >= ${s}
@@ -123,7 +123,7 @@ export async function analyticsOverview(period: AnalyticsPeriod) {
         group by 1 order by 2 desc limit 30
       `),
       rows<{ label: string; sessions: number; visitors: number }>(sql`
-        with ${analyticsScope()}, latest as (
+        with ${analyticsScope({ repeated: true })}, latest as (
           select distinct on (visitor_id) device from report_sessions
           where consent and visitor_id is not null and last_seen_at >= ${s}
           order by visitor_id, last_seen_at desc, started_at desc, id desc
