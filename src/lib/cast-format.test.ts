@@ -27,6 +27,7 @@ import {
   splitSpeakerMarks,
   stripSpeakerMarkers,
   withSpeaker,
+  withUnknownSpeakers,
 } from "@/lib/cast-format";
 import { bodyChars, parseAssistantText, statusLineOf, statusTag } from "@/lib/chat-format";
 
@@ -200,6 +201,35 @@ describe("화자 표시(@이름@)", () => {
     assert.equal(withSpeaker(authored, "민재", speakerRoster(cast)), authored);
     // 본문의 골뱅이는 표시가 아니므로 대사 앞에 붙인다.
     assert.equal(withSpeaker('*@minjae_01 계정을 본다.* "이게 뭐야?"', "민재"), '*@minjae_01 계정을 본다.* @민재@ "이게 뭐야?"');
+  });
+});
+
+describe("이름이 빠진 대사의 자리 채우기 (withUnknownSpeakers, 모델 입력 전용)", () => {
+  it("표시 없이 시작하는 대사 줄에만 @미상@을 붙인다", () => {
+    assert.equal(
+      withUnknownSpeakers('*문이 열린다.*\n\n"왔어?"\n\n그는 웃었다.\n\n  “앉아.”\n「응」'),
+      '*문이 열린다.*\n\n@미상@ "왔어?"\n\n그는 웃었다.\n\n  @미상@ “앉아.”\n@미상@ 「응」',
+    );
+  });
+
+  it("이름이 있는 대사, 문장 속 인용, 태그, 코드 블록은 글자까지 그대로 둔다", () => {
+    for (const text of [
+      '<status date="5월 2일" location="학생회실"/>\n*창밖을 본다.*\n\n@민재@ "왔어?"\n\n@처음 보는 점원@ "어서 오세요."',
+      '@서윤@\n"매점."',
+      '"출입 금지"라고 적힌 문을 민다.\n그는 "응"이라고 답했다.',
+      '```\n"상태": 좋음\n"왔어?"\n```',
+      '<hud hp="30"/>',
+      '"닫히지 않은 대사',
+      "",
+    ]) {
+      assert.equal(withUnknownSpeakers(text), text, text);
+    }
+  });
+
+  it("두 번 적용해도 같고, 화면의 파서가 표시로 읽는다", () => {
+    const once = withUnknownSpeakers('"왔어?"\n\n@민재@ "어디 가?"\n"빨리 와."');
+    assert.equal(withUnknownSpeakers(once), once);
+    assert.deepEqual(parseSpeakerMarkers(once).map((s) => s.speaker), ["미상", "민재", "미상"]);
   });
 });
 

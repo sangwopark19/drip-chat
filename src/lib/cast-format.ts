@@ -315,6 +315,32 @@ export function withSpeaker(text: string, name: string, roster?: SpeakerRoster |
     .join("\n");
 }
 
+/** 대사로 시작하는 줄. 닫는 따옴표 바로 뒤가 글자면 문장 속 인용("출입 금지"라고 적힌…)이라 대사로 보지 않는다 */
+const DIALOGUE_LINE_RE = /^([ \t]*)(?=(?:"[^"\n]*"|“[^”\n]*”|「[^」\n]*」|『[^』\n]*』)(?![\p{L}\p{N}]))/u;
+/** 누가 한 말인지 적히지 않은 대사의 표시. 이름을 추측하지 않고 자리만 채운다 */
+const UNKNOWN_SPEAKER = "미상";
+
+/**
+ * 화자 표시 없이 시작하는 대사 줄 앞에 `@미상@`을 붙인다 (모델에 보내는 기록 전용. 저장하거나 화면에 쓰지 않는다).
+ * 이미 표시가 있는 줄, 표시만 있는 줄의 다음 줄, 코드 블록 안은 그대로 둔다.
+ * 답변 글만 보고 정하므로 같은 답변은 다음 턴에도 같은 글이 되어 앞 대화 재사용을 깨지 않는다.
+ */
+export function withUnknownSpeakers(text: string) {
+  let fenced = false;
+  let pending = false;
+  return text
+    .split("\n")
+    .map((line) => {
+      const fence = FENCE_RE.test(line);
+      if (fence) fenced = !fenced;
+      if (fenced || fence || !line.trim()) return line;
+      const named = pending;
+      pending = /@[ \t]*$/.test(line);
+      return named ? line : line.replace(DIALOGUE_LINE_RE, `$1${speakerMarker(UNKNOWN_SPEAKER)} `);
+    })
+    .join("\n");
+}
+
 /** 글 안에 화자 표시가 하나라도 있는지 (코드 블록 안은 보지 않는다). roster는 parseSpeakerMarkers와 같다 */
 export function hasSpeakerMarker(text: string, roster?: SpeakerRoster | null) {
   if (!text.includes("@")) return false;

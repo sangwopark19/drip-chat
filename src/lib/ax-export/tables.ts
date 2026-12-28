@@ -185,6 +185,8 @@ export const AX_EXPORT: Readonly<Record<string, AxTableRule>> = {
 
 /** 내보내지 않는 표와 그 까닭 */
 export const AX_WITHHELD: Readonly<Record<string, string>> = {
+  saju_profiles: "회원이 저장한 태어난 시각과 사주 결과",
+  fortune_daily_totals: "새해 운세 일별 합계(내보낼지 정하지 않음)",
   mobile_environment: "앱 영역·설치·인증·연령·세션",
   mobile_accounts: "앱 영역·설치·인증·연령·세션",
   mobile_installs: "앱 영역·설치·인증·연령·세션",
