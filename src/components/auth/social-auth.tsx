@@ -131,7 +131,8 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
     const returnURL = linking ? "/settings/account" : withNext(entryMode === "signup" ? "/signup" : "/login", next);
     if (authOrigin && window.location.origin !== authOrigin) {
       // OAuth state 쿠키 발급 도메인과 콜백 도메인을 맞춘 뒤 그 브라우저에서 새로 시작한다.
-      window.location.assign(new URL(returnURL, authOrigin));
+      // 게스트는 원래 도메인의 가입 화면에서 이어가기 번호를 먼저 확인한다.
+      window.location.assign(guest ? returnURL : new URL(returnURL, authOrigin));
       return;
     }
     const attempt: Attempt = {};

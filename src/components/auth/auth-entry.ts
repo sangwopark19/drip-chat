@@ -85,8 +85,11 @@ export function authBrowser(ua: string | null, open: string | string[] | undefin
 }
 
 /** 외부 브라우저 안내가 필요한 경우에는 이어가기 번호가 있는 가입 화면부터 연다. */
-export function guestKakaoBrowser(ua: string | null, providers: SocialProviderAvailability) {
-  const browser = authBrowser(ua, undefined, providers);
+export function guestKakaoBrowser(request: Pick<Headers, "get">, providers: SocialProviderAvailability, authOrigin?: string) {
+  const host = request.get("x-forwarded-host") ?? request.get("host");
+  const proto = request.get("x-forwarded-proto") ?? "https";
+  if (authOrigin && authOrigin !== `${proto}://${host}`) return null;
+  const browser = authBrowser(request.get("user-agent"), undefined, providers);
   return providers.kakao && !browser.externalKakao ? browser : null;
 }
 

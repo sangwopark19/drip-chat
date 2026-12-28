@@ -165,8 +165,8 @@ async function CharacterProfile({
     if (!viewer && guestScenario(character, scene)) {
       const start = isScene(scene) ? `/character/${character.id}`
         : await chatReturnPath({ characterId: character.id, scenarioId: scene, scenarioIndex: character.scenarios.findIndex(s => s.id === scene) });
-      const browser = isScene(scene) ? guestKakaoBrowser((await headers()).get("user-agent"), authProviders) : null;
       const authOrigin = process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : undefined;
+      const browser = isScene(scene) ? guestKakaoBrowser(await headers(), authProviders, authOrigin) : null;
       return <GuestChat key={scene} scene={scene} stage={trialStage(character, scene)} initial={view} left={left} start={start}
         kakao={browser && { browser, authOrigin }} signupBonus={signupBonusEnabled} />;
     }

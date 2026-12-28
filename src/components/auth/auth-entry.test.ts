@@ -187,12 +187,21 @@ test("등록된 쇼츠·릴스와 장면 공유의 출처만 외부 인증 주�
   assert.equal(url({ ...generated, utm_content: "own-aaaabbbbcc?code=private" }).search, "?open=kakao");
 });
 
-test("체험 종료 화면에서 바로 카카오 인증을 시작할 수 있는 앱만 골라낸다", () => {
+test("체험 종료 화면에서 같은 브라우저·같은 인증 도메인으로 이어질 때만 카카오 바로가기를 쓴다", () => {
   const providers = { kakao: true, google: true, apple: false };
+  const origin = "https://areun.ai";
+  const request = (ua: string, host = "areun.ai", proto = "https") => new Headers({
+    "user-agent": ua, host, "x-forwarded-proto": proto,
+  });
   for (const ua of ["iPhone Instagram", "Android; wv) YouTube", "iPhone AppleWebKit Mobile YouTube/21 Safari/605.1"]) {
-    assert.ok(guestKakaoBrowser(ua, providers)?.embedded);
+    assert.ok(guestKakaoBrowser(request(ua), providers, origin)?.embedded);
   }
-  assert.equal(guestKakaoBrowser("iPhone TikTok/41", providers), null);
-  assert.equal(guestKakaoBrowser("iPhone Instagram", { ...providers, kakao: false }), null);
-  assert.equal(guestKakaoBrowser("Android Chrome/140 Mobile Safari/537", providers)?.embedded, undefined);
+  assert.equal(guestKakaoBrowser(request("iPhone TikTok/41"), providers, origin), null);
+  assert.equal(guestKakaoBrowser(request("iPhone Instagram"), { ...providers, kakao: false }, origin), null);
+  assert.equal(guestKakaoBrowser(request("iPhone Instagram", "drip-chat.vercel.app"), providers, origin), null);
+  assert.equal(guestKakaoBrowser(request("Android", "areun.ai", "http"), providers, origin), null);
+  const forwarded = request("iPhone Instagram");
+  forwarded.set("x-forwarded-host", "drip-chat.vercel.app");
+  assert.equal(guestKakaoBrowser(forwarded, providers, origin), null);
+  assert.ok(guestKakaoBrowser(request("Android Chrome/140 Mobile Safari/537"), providers, origin)?.talkBrowser);
 });
