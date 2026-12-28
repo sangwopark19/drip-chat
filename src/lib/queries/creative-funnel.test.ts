@@ -94,6 +94,16 @@ test("가입한 광고만 전환, 뒤에 누른 소재에만 실결제 귀속, �
   assert.equal((await report("return_dialogue")).visitors, 0);
 });
 
+test("유튜브 릴스 A의 첫 체험은 같은 광고의 원본 방문에 잘못 연결하지 않는다", async () => {
+  await visit("original", "return_dialogue");
+  await visit("reel", "return_dialogue", { utmTerm: "meta_reel_a" });
+  const row = await store.createGuest("reel", AD_WORK, "box");
+  const hold = await store.reserveTurn("reel", row, 0);
+  const view = (await store.finishTurn(row.id, hold.pending!, { text: "질문", answer: "답변", model: "mock" }))!;
+  for (const id of ["original", "reel"]) await measureGuestReply(view, { session: id, visitor: id });
+  assert.deepEqual((await db.select().from(adGuestTrials)).map(t => t.sessionId), ["reel"]);
+});
+
 test("커뮤니티 글의 체험은 독자 전환에 따로 남고 가입·결제까지 광고 보고서에 섞이지 않는다", async () => {
   await visit("ad", a);
   await visit("community", a, { utmSource: "dc_yeo", utmMedium: "", utmCampaign: "", utmContent: "" });

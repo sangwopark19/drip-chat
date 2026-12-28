@@ -17,6 +17,7 @@ import { authCharacter } from "./auth-character";
 import { authBrowser, couponTarget } from "./auth-entry";
 import { authErrorMessage } from "./auth-error";
 import { AuthShell, AuthSwitch } from "./auth-shell";
+import { GuestTransfer } from "./guest-transfer";
 import { LoginForm } from "./login-form";
 import { safeNext, withNext } from "./safe-next";
 import { SignupForm } from "./signup-form";
@@ -63,16 +64,13 @@ export async function AuthGate({ mode, searchParams }: { mode: "login" | "signup
   const loginHref = withNext("/login", next);
   return (
     <AuthShell character={character}>
-      <div className="flex flex-col gap-4">
+      <div className={resume ? "flex flex-col gap-2.5" : "flex flex-col gap-4"}>
         <AuthSwitch mode={mode} signupHref={signupHref} loginHref={loginHref} />
         <AuthIntro mode={mode} next={next} recommended={character?.recommended} />
-        {resume && <div data-track-mask className="rounded-xl bg-muted/60 px-4 py-3 text-sm leading-relaxed">
-          <p>가입하거나 로그인하면 지금까지 나눈 대화가 이 계정에 저장돼요.</p>
-          {code && <p className="mt-1 text-xs text-muted-foreground">
-            다른 브라우저에서 열 때만 필요한 이어가기 번호 <strong className="select-all text-sm tracking-wider text-foreground">{code}</strong>
-            <br />번호를 다른 사람에게 알려주지 마세요.
-          </p>}
-        </div>}
+        {resume && <p className="break-keep text-sm">
+          {code ? "이 화면에서 가입하거나 로그인하면 대화가 바로 이어져요." : "다른 브라우저라면 로그인 후 원래 화면의 이어가기 번호를 입력해 주세요."}
+        </p>}
+        {code && <GuestTransfer key={resume} code={code} />}
         <SocialAuth
           mode={mode}
           next={next}
@@ -111,9 +109,10 @@ async function AuthIntro({ mode, next, recommended }: { mode: "login" | "signup"
   const gift = events && findEvent("christmas-gift", now, events);
   const active = gift && christmasCoupon(gift, now);
   const action = mode === "login" ? "로그인" : "가입";
+  const resume = mode !== "consent" && guestResumeId(next);
   return (
     <div className="flex flex-col gap-1.5 break-keep">
-      <h1 className="text-2xl font-bold tracking-tight">
+      <h1 className={resume ? "sr-only" : "text-2xl font-bold tracking-tight"}>
         {mode === "consent" ? "가입 동의 확인" : coupon ? `${action}하고 쿠폰 ${christmas ? "받기" : "등록하기"}` : mode === "login" ? "아른 로그인" : "아른 회원가입"}
       </h1>
       {bonus && (

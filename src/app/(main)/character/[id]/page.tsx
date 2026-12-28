@@ -2,7 +2,9 @@ import { shareData, publicInviter } from "@/lib/queries/scene-share";
 import { SharedQuestion } from "@/components/character/scene-share";
 import { isPublicWork, publicTitle, PUBLIC_ORIGIN } from "@/lib/public-work";
 import { WorkPrice } from "@/components/character/work-price";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { guestKakaoBrowser } from "@/components/auth/auth-entry";
+import { authProviders } from "@/lib/social-auth";
 import { GuestChat } from "@/components/chat/guest-chat";
 import { JoinRoom } from "@/app/(main)/chat/guest/join-room";
 import { advertisedScene, chosenScene, communityScene, guestEligible, guestScenario, isScene, sceneStart } from "@/lib/guest/scenes";
@@ -163,8 +165,10 @@ async function CharacterProfile({
     if (!viewer && guestScenario(character, scene)) {
       const start = isScene(scene) ? `/character/${character.id}`
         : await chatReturnPath({ characterId: character.id, scenarioId: scene, scenarioIndex: character.scenarios.findIndex(s => s.id === scene) });
+      const authOrigin = process.env.BETTER_AUTH_URL ? new URL(process.env.BETTER_AUTH_URL).origin : undefined;
+      const browser = isScene(scene) ? guestKakaoBrowser(await headers(), authProviders, authOrigin) : null;
       return <GuestChat key={scene} scene={scene} stage={trialStage(character, scene)} initial={view} left={left} start={start}
-        signupBonus={signupBonusEnabled} />;
+        kakao={browser && { browser, authOrigin }} signupBonus={signupBonusEnabled} />;
     }
     if (viewer && view?.turns.length) return <JoinRoom id={view.id} work={{ id: character.id, name: character.name }} />;
     // 커뮤니티 글이나 체험 주소를 누른 회원은 작품 상세를 그대로 본다. 방을 바로 여는 것은 광고뿐이다.
