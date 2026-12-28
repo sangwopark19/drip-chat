@@ -30,6 +30,7 @@ export function SiteFooter({ className }: { className?: string }) {
             <Link
               key={l.href}
               href={l.href}
+              prefetch={false}
               className={cn("-my-1 py-1 hover:text-foreground hover:underline", l.strong && "font-semibold text-foreground/80")}
             >
               {l.label}
