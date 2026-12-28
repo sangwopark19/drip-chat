@@ -34,7 +34,10 @@ export function advertisedScene(id: string, query: EntryQuery): AdScene | null {
   const { utm_source: source, utm_medium: medium, utm_campaign: campaign, utm_content: creative } = query;
   if (id !== AD_WORK || medium !== "paid_social" || query.scene !== undefined || query.tab !== undefined) return null;
   const key = creativeKey(source, campaign, creative);
-  return key ? CREATIVES[key].scene : null;
+  if (!key || Array.isArray(query.utm_term)) return null;
+  // 같은 광고명으로 비용을 수집하는 쇼츠 두 편 중 릴스 A만 상자 장면이다.
+  if (key === "return_dialogue" && query.utm_term === "meta_reel_a") return "box";
+  return CREATIVES[key].scene;
 }
 
 /** 광고가 아닌 커뮤니티 글의 링크. 글에 인용한 대사로 시작하고, 상세 화면의 장면·댓글 링크는 체험으로 바꾸지 않는다. */
