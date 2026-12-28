@@ -57,9 +57,15 @@ importers:
       jose:
         specifier: 6.2.12
         version: 6.2.12
+      korean-lunar-calendar:
+        specifier: ^0.4.0
+        version: 0.4.0
       lucide-react:
         specifier: ^1.57.0
         version: 1.57.0(@types/react@19.3.0)(react@19.3.0)
+      lunar-javascript:
+        specifier: 1.7.9
+        version: 1.7.9
       nanoid:
         specifier: ^6.0.2
         version: 6.0.2
@@ -4930,6 +4936,10 @@ packages:
     resolution: {integrity: sha512-o+NO+8WrRiQEE4/7nwRJhN1HWpVmJm511pBHUxPLtp0BUISzlBplORYSmTclCnJvQq2tKu/sgl3xVpkc7ZWuQQ==}
     engines: {node: '>=6'}
 
+  korean-lunar-calendar@0.4.0:
+    resolution: {integrity: sha512-kJXyH3sI/butJxCBtsLXlMJsl5qqNKNjduf1Na0s7XXwP+D/Wdlx0R0/S5ygxPVFSXf/JZ3bBKaCP6bGWhgZ0w==}
+    engines: {node: '>= 16.14.0'}
+
   kysely@0.29.6:
     resolution: {integrity: sha512-hHaB8C/rfzDDtr/t8YZwxAuPJTT0zHyaPoVzcXwDYhYNAgH/4sIfVhi/XLLIY+bL/FqaIJnjATDbi8ObSELmxg==}
     engines: {node: '>=22.0.0'}
@@ -5094,6 +5104,9 @@ packages:
     peerDependenciesMeta:
       '@types/react':
         optional: true
+
+  lunar-javascript@1.7.9:
+    resolution: {integrity: sha512-WAD1fC0ksKXcdf69gNQwyLPacYP5XFZMvgESgRptihngUDFfsgIOXPSReYQjWNHxcdNWRyXBBXTOuZ3ARCNnug==}
 
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
@@ -12159,6 +12172,8 @@ snapshots:
 
   kleur@4.1.5: {}
 
+  korean-lunar-calendar@0.4.0: {}
+
   kysely@0.29.6: {}
 
   lan-network@0.2.1: {}
@@ -12287,6 +12302,8 @@ snapshots:
       react: 19.3.0
     optionalDependencies:
       '@types/react': 19.3.0
+
+  lunar-javascript@1.7.9: {}
 
   magic-string@0.30.21:
     dependencies:
