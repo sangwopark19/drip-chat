@@ -14,7 +14,7 @@ const issues = {
   busy: "아직 답변을 만들고 있어요. 잠시 후 다시 시도해 주세요.",
   network: "연결이 끊겼어요. 다시 시도해 주세요.",
   limited: "시도 횟수를 초과했어요. 10분 뒤에 다시 시도해 주세요.",
-  code: "처음 대화한 브라우저의 가입 또는 로그인 화면에서 이어가기 번호를 확인해 주세요.",
+  code: "처음 대화한 화면에서 복사한 8자리 번호를 붙여넣거나 직접 입력해 주세요.",
   incorrect: "번호가 맞지 않아요. 처음 대화한 브라우저에서 다시 확인해 주세요.",
 };
 
@@ -56,7 +56,7 @@ export function JoinRoom(props: ({ id: string } | { scene: AdScene }) & { work?:
       {needsCode && (
         <form className="grid gap-3" onSubmit={e => { e.preventDefault(); void enter(String(new FormData(e.currentTarget).get("code"))); }}>
           <input className="h-12 rounded-xl border text-center tracking-widest" inputMode="numeric" autoComplete="off"
-            pattern="[0-9]{8}" required maxLength={8} aria-label="이어가기 번호" name="code" placeholder="8자리 번호" />
+            pattern="[0-9]{8}" required maxLength={8} aria-label="이어가기 번호" name="code" placeholder="8자리 번호 붙여넣기" />
           <Button>대화 이어가기</Button>
         </form>
       )}

@@ -19,7 +19,7 @@ const target = { work: z.uuid().default(AD_WORK), scene: z.string().min(1).max(2
  */
 const SHARED_LIMITS = [["minute", 40, 60], ["day", 2000, 86_400]] as const;
 const body = z.union([
-  z.strictObject(target),
+  z.strictObject({ ...target, refresh: z.literal(true).optional() }),
   // consent는 동의란이 있던 화면을 열어 둔 사람의 요청도 받기 위해 남긴다. 값은 쓰지 않는다.
   z.strictObject({ ...target, id: z.uuid(), visit: visitSchema.optional(), expected: z.int().min(0).max(GUEST_LIMIT),
     text: z.string().trim().min(1).max(GUEST_TEXT_MAX), consent: z.string().max(120).optional() }),
@@ -46,7 +46,7 @@ export async function POST(req: Request) {
   const token = cookie && /^[0-9a-f]{64}$/.test(cookie) ? cookie : undefined;
   if (!("text" in data)) {
     const { view, left } = await guestState(token, work.id);
-    if (view) return Response.json({ view });
+    if (view || data.refresh) return Response.json({ view });
     if (!left) return fail(OVER, 409);
     if (!await rateLimit("guest:start:" + ip, 30, 3600)) return limited();
     // 다른 작품과 대화하던 브라우저는 같은 쿠키를 이어 써서 남은 횟수를 함께 센다.
@@ -72,7 +72,7 @@ export async function POST(req: Request) {
       return limited();
     }
     const turn = await guestReply(work, { scene: data.scene, turns: hold.turns }, data.text);
-    if (!turn) return fail("이 답변은 보여드리기 어려워요. 다른 말로 대화를 이어가 보세요.", 422);
+    if (!turn) return fail("답변을 보여드리기 어려워요. 무료 횟수는 그대로예요. 다른 말로 보내 주세요.", 422);
     const view = await finishTurn(data.id, hold.pending, turn);
     if (!view) return fail("대화 상태가 바뀌었어요. 새로고침해 주세요.", 409);
     saved = true;

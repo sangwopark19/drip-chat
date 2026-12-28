@@ -7,7 +7,7 @@ export const TIKTOK_APP = /TikTok|musical_ly|\btrill[\/_]/i;
 export function isInAppBrowser(userAgent: string | null) {
   if (!userAgent) return false;
   if (TIKTOK_APP.test(userAgent) || /BytedanceWebview|Pangle|Pangolin|Twitter(?:Android| for |\/)|\bX(?:Android| for |\/\d)/i.test(userAgent)) return true;
-  if (/KAKAOTALK|Instagram|FBAN|FBAV|NAVER\(inapp|DaumApps|\bLine\//i.test(userAgent)) return true;
+  if (/KAKAOTALK|Instagram|\bYouTube\/|FBAN|FBAV|NAVER\(inapp|DaumApps|\bLine\//i.test(userAgent)) return true;
   if (/;\s*wv\b|\bWebView\b/i.test(userAgent)) return true;
   return /iPhone|iPad|iPod/.test(userAgent) && /AppleWebKit/.test(userAgent)
     && !/Safari\/|CriOS\/|FxiOS\/|EdgiOS\/|OPiOS\//.test(userAgent);

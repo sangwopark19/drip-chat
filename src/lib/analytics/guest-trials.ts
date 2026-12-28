@@ -18,7 +18,7 @@ export async function measureGuestReply(view: GuestView, visit: z.infer<typeof v
   if (view.work !== AD_WORK || view.turns.length !== 1) return;
   const [s] = await db.select({
     utm_source: analyticsSessions.utmSource, utm_campaign: analyticsSessions.utmCampaign,
-    utm_medium: analyticsSessions.utmMedium, utm_content: analyticsSessions.utmContent,
+    utm_medium: analyticsSessions.utmMedium, utm_content: analyticsSessions.utmContent, utm_term: analyticsSessions.utmTerm,
   }).from(analyticsSessions).where(and(
     eq(analyticsSessions.id, visit.session), eq(analyticsSessions.visitorId, visit.visitor),
     eq(analyticsSessions.consent, true), eq(analyticsSessions.landingPath, "/character/" + AD_WORK),
