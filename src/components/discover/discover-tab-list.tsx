@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { IntentLink } from "@/components/layout/intent-link";
 import { TabScroller } from "@/components/layout/tab-scroller";
 import { activeTabHref, discoverTabs } from "@/lib/discover";
 import { cn } from "@/lib/utils";
@@ -22,7 +22,7 @@ export function TabList({ pathname, pinnedTag, adult = false }: { pathname: stri
           {tabs.map((t) => {
             const current = t.href === active;
             return (
-              <Link
+              <IntentLink
                 key={t.href}
                 href={t.href}
                 aria-current={current ? "page" : undefined}
@@ -39,7 +39,7 @@ export function TabList({ pathname, pinnedTag, adult = false }: { pathname: stri
                   </span>
                 )}
                 {t.event && <span className="rounded bg-primary/15 px-1 text-[9px] font-bold leading-4 text-primary">이벤트</span>}
-              </Link>
+              </IntentLink>
             );
           })}
         </nav>

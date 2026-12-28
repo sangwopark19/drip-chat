@@ -74,6 +74,8 @@ drizzle/               SQL 마이그레이션 (drizzle-kit generate)
 - **요청 시점 실행**: PGlite·postgres 조회와 `Date.now()`는 프리렌더 중 실행되면 안 된다. `lib/queries/*`, `lib/ai/models.ts`의 조회 함수와 `getCurrentUser()`는 시작부에서 `await connection()`을 호출한다. 컴포넌트에서 `db`를 직접 읽을 때는 그 전에 `getCurrentUser()`/`requireUser()`를 먼저 await 하거나 `await connection()`을 호출한다.
 - **태그 탐색**에서는 `discoverSettings`가 요청 안에서만 노출 설정과 고정 태그 조회를 공유한다. 대표·인기 태그는 차단과 공개 조건을 따로 적용해 한 SQL로 조회한다. 고른 태그가 있으면 이어서 작품 목록을 조회하며 다른 회원과 결과를 공유하지 않는다.
 - **URL 훅**: 레이아웃 등 Suspense 밖에서 `usePathname()`/`useSearchParams()`를 쓰지 않는다. 필요하면 `SidebarNav`처럼 Suspense로 감싸고 활성 표시 없는 fallback을 둔다.
+- **미리 불러오기**: 모든 화면에 함께 나오는 헤더·전체 메뉴·하단 탭·탐색 탭은 `IntentLink`(`components/layout/intent-link.tsx`)를 써서 마우스를 올리거나 손을 대거나 키보드로 고른 순간에만 다음 화면을 불러온다. 푸터 링크는 `prefetch={false}`다. 기본 `Link`는 화면에 보이기만 해도 링크마다 요청을 보내므로, 공통 영역에 두면 화면 한 번에 요청이 수십 건으로 늘고 자동 수집기가 몰릴 때 그대로 비용이 된다.
+- **proxy**: `src/proxy.ts`는 모바일 호스트와 모바일 경로에서만 실행한다(`config.matcher`). 웹 화면 요청까지 거치게 넓히면 요청마다 서버 실행이 한 번씩 더 붙는다. 범위를 바꾸면 `src/proxy.test.ts`를 함께 고친다.
 - **세션**: `getCurrentUser()`(요청당 1회 캐시) / `requireUser(path)` / `requireAdmin()`. 포인트 등 최신값은 DB에서 읽는다. 이용 정지는 `isSuspended(user)`로 확인한다.
 - **서버 액션**: `src/lib/actions/*.ts` 또는 라우트 옆 `actions.ts`, 첫 줄 `"use server"`. 입력은 zod로 검증, 반환은 `ActionResult`(`ok()`/`fail()`). 권한은 액션 안에서 다시 확인한다. 화면 갱신은 `refresh()`(`next/cache`). 응답과 무관한 후속 처리(알림·배지·기억 갱신)는 `after()`(`next/server`).
 - **클라이언트 토스트**: `import { toast } from "sonner"`.

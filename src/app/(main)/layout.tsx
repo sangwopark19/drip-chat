@@ -1,5 +1,4 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { Search } from "lucide-react";
 import { ThemeMenu } from "@/components/layout/theme-menu";
 import { Logo } from "@/components/brand/logo";
@@ -10,6 +9,7 @@ import { FooterGate } from "@/components/layout/footer-gate";
 import { SessionKeepAlive } from "@/components/layout/session-keep-alive";
 import { HeaderAccount } from "@/components/layout/header-account";
 import { HeaderSearch } from "@/components/layout/header-search";
+import { IntentLink } from "@/components/layout/intent-link";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { RecentChats } from "@/components/layout/recent-chats";
 import { NotificationBell, NotificationBellFallback } from "@/components/notifications/notification-bell";
@@ -48,9 +48,9 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
             <HeaderSearch className="ml-auto hidden min-w-0 max-w-[17.5rem] flex-1 lg:block" />
             <div className="ml-auto flex min-w-0 items-center gap-0.5 lg:ml-0 lg:shrink-0 lg:gap-1">
               <div className="hidden sm:block"><ThemeMenu /></div>
-              <Link href="/search" className="flex size-[40px] shrink-0 items-center justify-center rounded-full hover:bg-accent lg:hidden" aria-label="검색">
+              <IntentLink href="/search" className="flex size-[40px] shrink-0 items-center justify-center rounded-full hover:bg-accent lg:hidden" aria-label="검색">
                 <Search className="size-[20px]" />
-              </Link>
+              </IntentLink>
               <Suspense fallback={<NotificationBellFallback />}>
                 <NotificationBell />
               </Suspense>

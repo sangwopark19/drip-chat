@@ -132,6 +132,18 @@ test("개발 빌드는 기존 플랫폼 폴더 보존, Debug·시뮬레이터 �
   }
 });
 
+test("개발 빌드는 갓 만든 iOS 프로젝트의 따옴표 붙은 앱 ID를 받고 다른 앱 ID는 거절", async () => {
+  const { checkAppId } = await import("../../../scripts/mobile/development");
+  const ios = (...ids: string[]) => ids.map((id) => `PRODUCT_BUNDLE_IDENTIFIER = ${id};`).join("\n");
+  checkAppId("ios", ios('"ai.areun.mobile.dev"', '"ai.areun.mobile.dev"'));
+  checkAppId("ios", ios("ai.areun.mobile.dev"));
+  checkAppId("android", "applicationId 'ai.areun.mobile.dev'");
+  for (const source of ["", ios('"ai.areun.mobile"'), ios("ai.areun.mobile"), ios('"ai.areun.mobile.dev"', '"ai.areun.mobile"')]) {
+    assert.throws(() => checkAppId("ios", source));
+  }
+  assert.throws(() => checkAppId("android", "applicationId 'ai.areun.mobile'"));
+});
+
 test("정식 앱은 인증 복귀 링크와 탈퇴 고지를 유지하고 웹 전용 메뉴·경로가 섞인 번들을 거부한다", async () => {
   const { checkAppLinks, checkReaderApp, inspectBundle } = await import("../../../scripts/mobile/bundle-checks.mjs");
   const config = {
