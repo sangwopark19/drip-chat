@@ -82,6 +82,8 @@ vercel firewall publish --scope sangwopark19icons-1055s-projects
 
 ### 호출이 다시 늘었을 때
 
+2026-12-28부터 상세 관측(Observability Plus)을 꺼서 아래 `vercel metrics` 명령은 실패한다. 먼저 `vercel usage --breakdown daily`와 Vercel의 Firewall 화면으로 급증 여부를 보고, 나눠 봐야 하면 승인을 받아 다시 켠다. 지금 켜진 봇 차단과 속도 제한은 [배포 문서](./DEPLOYMENT.md#봇-차단-vercel-firewall)에 있다.
+
 1. 어느 경로인지 본다. `vercel metrics vercel.function_invocation.count -p drip-chat --scope sangwopark19icons-1055s-projects -f "environment eq 'production'" --group-by route --since 1d`
 2. `/tags`라면 규칙이 걸리는지와 누가 여는지 본다. `vercel metrics vercel.request.count -p drip-chat --scope sangwopark19icons-1055s-projects -f "environment eq 'production' and request_path eq '/tags'" --group-by waf_action --group-by client_user_agent --since 1h`
 3. 새 사용자 에이전트가 보이면 `client_ja4_digest`, `asn_name`, `client_ip_country`로 같은 수집기인지 확인하고, 그 사용자 에이전트가 다른 화면도 정상적으로 여는지 `request_path`로 본다. 다른 화면 사용이 있으면 실제 방문자가 섞여 있을 수 있다.
