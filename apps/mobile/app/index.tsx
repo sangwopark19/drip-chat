@@ -287,11 +287,12 @@ export default function Home() {
   const back = useCallback(() => {
     setError("");
     const to = trail.current.pop();
-    if (status !== "member") return toExplore(false);
+    // 비회원이 로그인에서 돌아오면 보던 목록이나 작품이 그대로 있다.
+    if (status !== "member") return show(explore.ranking ? "랭킹" : "탐색");
     if (screen === "방" || !to || to === "마이" || to === "최근") void refresh();
     // 탐색에서 연 대화는 보던 목록과 상세로 돌아간다.
     show(to ?? (screen === "방" ? "최근" : screen === "준비" ? "탐색" : "마이"));
-  }, [refresh, screen, status, toExplore]);
+  }, [refresh, screen, status, explore.ranking]);
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (covered || status === "withdrawal") return false;
