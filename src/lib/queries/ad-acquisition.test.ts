@@ -72,12 +72,27 @@ test("계정은 가입일, 광고는 원래 방문일 기준으로 중복 없이
   ]);
   await db.insert(adGuestTrials).values({ sessionId: "work", userId: "direct", firstAt: original });
   await db.insert(adDailyCosts).values([cost(today, a, 40), cost(today, yt, 20), cost(yesterday, a, 0), cost(yesterday, yt, 100)]);
-  const { report } = await adAcquisition(null, today);
+  // 비용만 있는 틱톡과 등록 소재가 없는 X 유입 모두 두 매체보다 앞서 시작했다.
+  const earlyCost = shiftDay(today, -3), earlyVisit = shiftDay(today, -4);
+  await db.insert(adDailyCosts).values(cost(earlyCost, "ugc_box_a", 900));
+  await db.insert(analyticsSessions).values({
+    id: "early-x", visitorId: "x", consent: true, utmMedium: "paid_social", utmSource: "x", utmCampaign: "winter",
+    startedAt: new Date(earlyVisit + "T23:10:00+09:00"),
+  });
+  const { report, costs, detailFrom, editorDays } = await adAcquisition(null, today);
+  assert.equal(detailFrom, earlyVisit);
+  assert.equal(editorDays.at(-1), earlyVisit);
+  assert.ok(costs.some(c => c.day === earlyCost && c.amount === 900));
+  assert.equal(report.from, yesterday);
+  assert.equal(report.total.spend, 160);
   assert.equal(report.total.signups, 2);
   assert.equal(report.total.cpa, 80);
   assert.equal(report.daily[1].youtube.signups, 1);
   assert.equal(report.daily[0].meta.auth, 1);
-  const one = (await adAcquisition(today, today)).report;
+  const { report: one, detailFrom: oneFrom, costs: oneCosts, editorDays: oneDays } = await adAcquisition(today, today);
+  assert.equal(oneFrom, today);
+  assert.deepEqual(oneDays, [today]);
+  assert.equal(oneCosts.length, 2);
   assert.equal(one.total.signups, 1);
   const all = memberReport(report, await signupDays(null, today));
   assert.deepEqual([all.signups, all.linked, all.before, all.during, all.excluded], [5, 2, 1, 4, 1]);

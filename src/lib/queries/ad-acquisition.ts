@@ -19,7 +19,7 @@ const eligible = sql`u.role = 'user' and lower(trim(u.email)) not like '%@drip.l
   and u.founding_cohort is distinct from 1
   and not exists(select 1 from beta_creator_recipients b where b.granted_user_id = u.id)`;
 
-type Activity = { day: string; creative: Creative; signups: number; auth: number };
+type Activity = { day: string; creative: Creative | ""; signups: number; auth: number };
 type Cost = Pick<typeof adDailyCosts.$inferSelect, "day" | "creative" | "amount" | "fixed">;
 
 export type Acquisition = {
@@ -93,13 +93,18 @@ export async function adAcquisition(start: string | null, today: string) {
       select to_char(v.started_at at time zone 'Asia/Seoul','YYYY-MM-DD') as day, v.creative,
         count(a.uid)::int as signups, count(a.uid) filter(where v.auth_entry)::int as auth
       from visits v left join qualified a on a.id = v.id
-      where v.creative in (${registered})
       group by 1,2
     `),
   ]);
   const rows = (Array.isArray(result) ? result : (result as { rows: Activity[] }).rows) as Activity[];
   const report = acquisitionReport(rows, costs, start, today);
-  return { report, costs: costs.filter(row => row.day >= report.from) };
+  // 하단은 미등록 소재, 틱톡 등 모든 유료 소셜 방문과 비용을 포함한다. 상단 두 매체의 시작일로 자르지 않는다.
+  const detailFrom = start ?? [...rows, ...costs].reduce((min, r) => r.day < min ? r.day : min, today);
+  const editorDays = [];
+  for (let day = today; day >= detailFrom && editorDays.length < 90; day = shiftDay(day, -1)) {
+    editorDays.push(day);
+  }
+  return { report, costs, detailFrom, editorDays };
 }
 
 type SignupDay = { day: string; signups: number; linked: number; excluded: number };

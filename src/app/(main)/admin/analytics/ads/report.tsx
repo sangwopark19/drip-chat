@@ -49,15 +49,14 @@ async function Report({ searchParams, view }: ReportProps) {
   const today = kstDay();
   const start = period === "all" ? null : shiftDay(today, 1 - Number(period));
   const allMembers = view === "members";
-  const [{ report, costs }, states, memberDays] = await Promise.all([
+  const [{ report, costs, detailFrom, editorDays }, states, memberDays] = await Promise.all([
     adAcquisition(start, today), syncStates(), allMembers ? signupDays(start, today) : null,
   ]);
   const members = memberDays && memberReport(report, memberDays);
   const current = allMembers ? views[1] : views[0];
   const { from } = report;
-  const since = new Date(from + "T00:00:00+09:00");
-  const days = report.daily.slice(0, 90).map(row => row.day);
-  const creatives = creativeFunnel(since, from, today, costs);
+  const since = new Date(detailFrom + "T00:00:00+09:00");
+  const creatives = creativeFunnel(since, detailFrom, today, costs);
   return (
     <>
       <div className="grid min-w-0 gap-3">
@@ -85,16 +84,17 @@ async function Report({ searchParams, view }: ReportProps) {
       </div>
       <AcquisitionSummary report={report} members={members} states={states} />
       <div className="grid min-w-0 gap-2">
+        {detailFrom < from && <p className="text-xs text-muted-foreground">상세 분석은 {detailFrom.replaceAll("-", ".")}부터 모든 유료 소셜 광고를 포함해요.</p>}
         <Fold title="소재별 성과">
           <p className="text-xs leading-5 text-muted-foreground">채성현 작품에 직접 연결된 방문 기준이에요. 인증 화면에만 출처가 남은 가입은 광고 연결 가입의 매체별 요약에 포함해요.</p>
-          <Suspense fallback={<AdminSkeleton />}><CreativeDetail key={from + today} rows={creatives} /></Suspense>
+          <Suspense fallback={<AdminSkeleton />}><CreativeDetail key={detailFrom + today} rows={creatives} /></Suspense>
         </Fold>
         <Fold title="캠페인과 첫 화면">
           <Suspense fallback={<AdminSkeleton />}><Campaigns since={since} /></Suspense>
         </Fold>
         <Fold title="광고비 수집·수정">
           <SpendSync states={states} />
-          <Suspense fallback={<AdminSkeleton />}><CreativeDetail key={from + today} rows={creatives} days={days} /></Suspense>
+          <Suspense fallback={<AdminSkeleton />}><CreativeDetail key={detailFrom + today} rows={creatives} days={editorDays} /></Suspense>
         </Fold>
       </div>
     </>
