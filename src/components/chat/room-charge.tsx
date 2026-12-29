@@ -252,7 +252,7 @@ export function RoomCharge({ roomId, own, bonusOnly, model, models, wallet, cost
       {!chargeFirst && freeButton}
       {waiting && <div aria-hidden className="h-12 rounded-xl bg-muted/40" />}
       {available && offer && (
-        <RoomProducts quiet={!chargeFirst && (freeKind === "use" || freeKind === "attend")} roomId={roomId} model={model} cost={cost} output={{ outputMultiplier, thinkingEffort }} wallet={wallet} offer={offer}
+        <RoomProducts quiet={!chargeFirst && !!free && !spent} roomId={roomId} model={model} cost={cost} output={{ outputMultiplier, thinkingEffort }} wallet={wallet} offer={offer}
           expanded={expanded} toggle={() => setExpanded(!expanded)} firstProduct={firstProduct}
           updating={updating} register={register} onLeave={onLeave} refresh={refresh} notice={notice} />
       )}
@@ -306,7 +306,7 @@ function FreeWay({ way, quiet, wallet, updating, onUse, onAttend }: {
     </Button>
   );
   if (way.kind === "verify") return (
-    <Link href="/settings/account" target="_blank" rel="noreferrer" className={buttonVariants({ variant, className: button })}>
+    <Link href="/settings/account" target="_blank" rel="noreferrer" className={cn(buttonVariants({ variant }), button)}>
       이메일 인증하고 이어가기<span className={gain}>{rewardLabel(wallet)}</span><span className="sr-only"> (새 탭)</span>
     </Link>
   );
