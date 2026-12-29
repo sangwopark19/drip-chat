@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { migrate } from "drizzle-orm/pglite/migrator";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db, closeDb, getDb } from "@/db";
 import {
   aiUsage, analyticsEvents, analyticsSessions, characters, chatRooms,
   coupons, couponRedemptions, creatorEarnings, messages, orders, pointTransactions, pointLots, starTransactions, user,
 } from "@/db/schema";
 import { countSocialReturn } from "@/lib/analytics/callback-count";
-import { readerFunnel } from "./reader-funnel";
+import { readerCohortQuery, readerFunnel } from "./reader-funnel";
 
 delete process.env.DATABASE_URL;
 process.env.PGLITE_DIR = "memory://";
@@ -224,4 +224,26 @@ test("첫 화면 조작만 남긴 수집기는 방문과 첫 조작에서 함께
   ].map((e, i) => ({ ...e, id: "scope" + i, type: "event", createdAt: at(2001.1) })));
   const v = (await readerFunnel(from, at(2024))).entries.find(e => e.dimension === "total")!;
   assert.deepEqual([v.browsers, v.interaction, v.send], [3, 2, 1]);
+});
+
+test("독자 전환의 계정별 집계를 회원 수만큼 다시 실행하지 않는다", async t => {
+  t.mock.property(process, "env", {
+    ...process.env, ANALYTICS_INTERNAL_IPS: "203.0.113.1",
+    ANALYTICS_INTERNAL_USER_IDS: ["staff", ...Array.from({ length: 14 }, (_, i) => "internal" + i)].join(","),
+  });
+  await db.insert(user).values(Array.from({ length: 32 }, (_, i) => ({
+    id: "cohort-" + i, name: "회원", email: "cohort-" + i + "@example.invalid", createdAt: at(1),
+  })));
+  // 제외 목록의 크기에 따라 플래너가 다른 조인 순서를 고르더라도 전체 집계는 한 번만 수행해야 한다.
+  type Node = { "Subplan Name"?: string; "Actual Loops": number; Plans?: Node[] };
+  const result = await db.execute(sql`explain (analyze, timing off, format json) ${readerCohortQuery(start, until)}`) as unknown as { rows: { "QUERY PLAN": { Plan: Node }[] }[] };
+  const calls = new Map<string, number>();
+  function collect(node: Node) {
+    if (node["Subplan Name"]) calls.set(node["Subplan Name"], node["Actual Loops"]);
+    node.Plans?.forEach(collect);
+  }
+  collect(result.rows[0]["QUERY PLAN"][0].Plan);
+  for (const name of ["offers", "engaged", "first_room", "costs", "allocation", "before_signup"]) {
+    assert.ok((calls.get("CTE " + name) ?? Infinity) <= 1, name);
+  }
 });
