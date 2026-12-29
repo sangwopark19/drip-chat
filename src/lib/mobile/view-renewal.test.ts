@@ -18,6 +18,8 @@ function harness() {
   const timers = new Map<number, { at: number; fn: () => void }>();
   const calls: { path: string; csrf?: string }[] = [];
   const posted: string[] = [];
+  const shades: unknown[] = [];
+  let dialog: { classList: { contains: () => boolean } } | null = null, mutated = () => {};
   const form = { value: "작성 중인 문장" };
   let api!: RenderApi;
   let content: unknown;
@@ -28,7 +30,11 @@ function harness() {
   let answer: () => Promise<unknown> = async () => grant();
   const window = {
     top: {} as unknown,
-    ReactNativeWebView: { postMessage: (raw: string) => posted.push(JSON.parse(raw).type) },
+    ReactNativeWebView: { postMessage: (raw: string) => {
+      const { type, payload } = JSON.parse(raw);
+      if (type === "SHADE") shades.push(payload);
+      posted.push(type);
+    } },
     addEventListener: listeners,
     openStudio: (_root: unknown, request: RenderApi) => {
       api = request;
@@ -37,20 +43,22 @@ function harness() {
     },
   };
   window.top = window;
-  const root = { replaceChildren: (element: unknown) => { content = element; } };
+  const root = { replaceChildren: (element: unknown) => { content = element; }, removeAttribute() {}, getAttribute: () => null };
   const document = {
-    querySelector: () => root, querySelectorAll: () => [], getElementById: () => ({}),
-    addEventListener: listeners, createElement: () => ({}),
+    body: {}, querySelector: (query: string) => (query === "dialog[open]" ? dialog : root), querySelectorAll: () => [], getElementById: () => ({}),
+    addEventListener: listeners, createElement: () => ({ append() {} }),
   };
   let next = 0;
   runInNewContext(script, {
     window, document, addEventListener: listeners, crypto, AbortController,
+    MutationObserver: class { constructor(fn: () => void) { mutated = fn; } observe() {} },
     Date: { now: () => now, parse: Date.parse },
     setTimeout(fn: () => void, delay: number) {
       timers.set(++next, { fn, at: now + delay });
       return next;
     },
     clearTimeout(id: number) { timers.delete(id); },
+    requestAnimationFrame(fn: () => void) { fn(); },
     async fetch(path: string, options: { headers: Record<string,string> }) {
       calls.push({ path, csrf: options.headers["X-CSRF"] });
       const data = await answer();
@@ -61,7 +69,12 @@ function harness() {
     data: JSON.stringify({ type, nonce: "random-session-nonce", epoch: 1, sessionEpoch: 7, guest: false, ticket: "test", ...patch }),
   });
   return {
-    posted, calls, grant, message,
+    posted, shades, calls, grant, message,
+    /** 창을 열거나(가운데·아래) 닫은 뒤 화면이 바뀐 것을 알린다. */
+    open(style: "sheet" | "" | null) {
+      dialog = style === null ? null : { classList: { contains: () => style === "sheet" } };
+      mutated();
+    },
     answer(fn: typeof answer) { answer = fn; },
     hidden() { return content !== form; },
     count() { return count; },
@@ -83,9 +96,9 @@ test("웹뷰를 10분 넘게 열어도 같은 입력 폼을 유지하고 새 CSR
   const view = harness();
   await view.start();
   await view.tick(539999);
-  assert.deepEqual(view.posted, ["READY"]);
+  assert.deepEqual(view.posted, ["READY", "PAINTED"]);
   await view.tick(1);
-  assert.deepEqual(view.posted, ["READY", "RENEW_VIEW"]);
+  assert.deepEqual(view.posted, ["READY", "PAINTED", "RENEW_VIEW"]);
   const waiting = view.request("/write", { value: "합성 자료" });
   assert.equal(view.calls.length, 1);
   const next = view.grant();
@@ -100,7 +113,23 @@ test("웹뷰를 10분 넘게 열어도 같은 입력 폼을 유지하고 새 CSR
   assert.equal(view.hidden(), false);
   assert.equal(view.count(), 1);
   await view.tick(475_000);
-  assert.deepEqual(view.posted, ["READY", "RENEW_VIEW", "RENEW_VIEW"]);
+  assert.deepEqual(view.posted, ["READY", "PAINTED", "RENEW_VIEW", "RENEW_VIEW"]);
+});
+
+test("창이 열리면 웹 화면 밖도 어둡게 하도록 한 번만 알리고, 아래 창은 홈 막대 자리를 덮지 않는다", async () => {
+  const view = harness();
+  view.open("sheet");
+  assert.deepEqual(view.shades, []);
+  view.open(null);
+  await view.start();
+  view.open("sheet");
+  view.open("sheet");
+  view.open(null);
+  view.open("");
+  view.open(null);
+  assert.equal(JSON.stringify(view.shades), JSON.stringify([
+    { top: true, bottom: false }, { top: false, bottom: false }, { top: true, bottom: true }, { top: false, bottom: false },
+  ]));
 });
 
 test("짧은 만료 시각·응답 누락·권한 오류·다른 계정과 화면의 갱신은 보호 화면을 닫는다", async () => {
@@ -135,7 +164,7 @@ test("잠금·문서 종료 뒤에는 이미 요청한 응답과 대기 중인 �
     view.answer(() => new Promise(done => { finish = done; }));
     const prior = view.request("/read");
     await view.tick(540_000);
-    assert.deepEqual(view.posted, ["READY"]);
+    assert.deepEqual(view.posted, ["READY", "PAINTED"]);
     const queued = view.request("/write", {});
     const failed = Promise.all([assert.rejects(prior, /expired/), assert.rejects(queued, /expired/)]);
     if (exit === "PAUSE") await view.message("PAUSE");
@@ -143,9 +172,35 @@ test("잠금·문서 종료 뒤에는 이미 요청한 응답과 대기 중인 �
     finish("지연된 자료");
     await failed;
     assert.equal(view.hidden(), true);
-    assert.deepEqual(view.posted, ["READY"]);
+    assert.deepEqual(view.posted, ["READY", "PAINTED"]);
     assert.equal(view.calls.length, 2);
   }
+});
+
+test("다른 화면이 열린 동안 잠든 웹뷰는 이용권을 되찾지 않고, 깨어나면 끊긴 조회만 새 이용권으로 다시 읽는다", async () => {
+  const view = harness();
+  await view.start();
+  // 요청하는 사이 대화방이 이용권을 가져갔다.
+  view.answer(async () => { throw Error("expired"); });
+  const cut = view.request("/read");
+  await view.message("SLEEP");
+  const waiting = view.request("/later");
+  await view.tick(560_000);
+  assert.deepEqual(view.posted, ["READY", "PAINTED"]);
+  assert.equal(view.calls.length, 2);
+  assert.equal(view.hidden(), false);
+  const next = view.grant();
+  view.answer(async () => next);
+  await view.message("RENEW");
+  await Promise.all([cut, waiting]);
+  assert.deepEqual(view.calls.slice(3).map(({ path, csrf }) => [path.split("/").at(-1), csrf]).sort(), [["later", next.csrf], ["read", next.csrf]]);
+  assert.equal(view.count(), 1);
+
+  // 명령은 결과를 모르므로 다시 보내지 않는다.
+  view.answer(async () => { throw Error("expired"); });
+  const command = view.request("/write", { value: "합성 자료" });
+  await view.message("SLEEP");
+  await assert.rejects(command, /expired/);
 });
 
 type Answer = (path: string, body: Record<string, unknown>) => { data?: unknown; code?: string };
@@ -164,6 +219,8 @@ type Rendered = {
   perks: { state: string; free: { left: number } | null } | null;
   earned: number;
   free: boolean;
+  sent: { text: string } | null;
+  replacing: string | null;
 };
 type Element = { textContent: string; children: Element[]; onclick?: () => Promise<void> };
 
@@ -173,6 +230,7 @@ async function openRoom(answer: Answer) {
   const listen = (name: string, fn: EventHandler) => handlers.set(name, fn);
   const timers = new Map<number, () => void>();
   const opened: { media?: string; attendance?: unknown } = {};
+  const drafts: string[] = [];
   let actions!: Actions, rendered!: Rendered, retired = false;
   const window = {
     top: {} as unknown,
@@ -195,7 +253,7 @@ async function openRoom(answer: Answer) {
   const created: Element[] = [];
   const element = () => {
     const item = {
-      textContent: "", children: [] as Element[], setAttribute() {}, replaceChildren() {}, showModal() {}, close() {},
+      textContent: "", children: [] as Element[], setAttribute() {}, removeAttribute() {}, replaceChildren() {}, showModal() {}, focus() {}, close() {},
       append(...nodes: Element[]) { item.children.push(...nodes); },
     };
     created.push(item);
@@ -209,7 +267,8 @@ async function openRoom(answer: Answer) {
   };
   runInNewContext(script, {
     window, document, crypto, AbortController, addEventListener: listen, innerHeight: 600, scrollY: 0, scrollTo() {},
-    setInterval() {}, clearInterval() {}, setTimeout(fn: () => void, ms: number) { timers.set(ms, fn); }, clearTimeout() {},
+    MutationObserver: class { observe() {} }, CustomEvent, dispatchEvent: (event: CustomEvent<string>) => drafts.push(event.detail),
+    requestAnimationFrame() {}, setInterval() {}, clearInterval() {}, setTimeout(fn: () => void, ms: number) { timers.set(ms, fn); }, clearTimeout() {},
     async fetch(path: string, options: { body?: string }) {
       const { data, code } = path.endsWith("/redeem")
         ? { data: { screen: "room", params: { roomId: "room" }, csrf: "test", epoch: 7, expiresAt: new Date(Date.now() + 600000).toISOString() } }
@@ -223,7 +282,7 @@ async function openRoom(answer: Answer) {
   const settle = () => new Promise(resolve => setImmediate(resolve));
   await settle();
   return {
-    actions, notice, opened, settle,
+    actions, notice, opened, drafts, settle,
     state: () => rendered,
     retired: () => retired,
     leave() { handlers.get("pagehide")!({ data: "" }); },
@@ -286,6 +345,37 @@ test("웹뷰 전송은 공통 화면에 승인된 중간 답변과 상태창만 
   assert.equal(view.retired(), true);
   assert.equal(await actions.submit("퇴장 뒤 전송"), false);
   assert.equal(sent, 1);
+});
+
+test("보낸 글은 답변을 기다리는 동안 바로 보이고, 답변이 실패하면 입력칸으로 되돌린다", async () => {
+  let generation: unknown, status = "streaming";
+  const view = await openRoom((path, body) => {
+    if (path === "/attendance") return { code: "unavailable" };
+    if (path.endsWith("/turns")) {
+      generation = body.generationId;
+      return { data: {} };
+    }
+    if (path.includes("/turns/")) return { data: { status, text: "" } };
+    return { data: { base: 60, title: "일반 작품", messages: [{ id: "m", role: "assistant", text: "안녕하세요" }], seq: 1, activeGeneration: status === "streaming" ? generation : null } };
+  });
+  assert.equal(await view.send("같이 걸을까?"), true);
+  assert.equal(view.state().sent?.text, "같이 걸을까?");
+  status = "failed";
+  await view.poll(500);
+  assert.equal(view.state().sent, null);
+  assert.deepEqual(view.drafts, ["같이 걸을까?"]);
+  assert.equal(view.notice.textContent, "답변을 제공하지 못했어요.");
+
+  // 다시 생성하는 동안에는 이전 답변을 가린다.
+  status = "streaming";
+  view.actions.confirm("regenerate", "m");
+  await view.press("다시 생성");
+  assert.equal(view.state().replacing, "m");
+  assert.equal(view.state().sent, null);
+  status = "done";
+  await view.poll(500);
+  assert.equal(view.state().replacing, null);
+  assert.equal(view.drafts.length, 1);
 });
 
 const stamps = { filled: 2, total: 28, bonuses: [{ day: 3, bonus: 50 }] };
@@ -388,12 +478,12 @@ test("앱 화면이 불러오는 파일은 모두 앱 호스트에서 열린다"
   try {
     const status = (path: string) =>
       proxy(new NextRequest("http://127.0.0.1:3817" + path, { headers: { host: "127.0.0.1:3817" } })).status;
-    for (const path of files) {
+    for (const path of [...files, "/m/fonts/hahmlet-117-wght-normal.woff2"]) {
       // 공통 화면(shared)은 커밋하지 않고 빌드할 때 만든다.
-      if (!path.startsWith("/m/shared.")) assert.ok(existsSync("public" + path), path);
+      if (!/^\/m\/(?:shared\.|fonts\/)/.test(path)) assert.ok(existsSync("public" + path), path);
       assert.equal(status(path), 200, path);
     }
-    assert.equal(status("/m/other.js"), 404);
+    for (const path of ["/m/other.js", "/m/fonts/other.woff2"]) assert.equal(status(path), 404);
   } finally {
     if (config === undefined) delete process.env.MOBILE_CONFIG;
     else process.env.MOBILE_CONFIG = config;

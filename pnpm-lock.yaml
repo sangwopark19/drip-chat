@@ -112,6 +112,9 @@ importers:
         specifier: ^5.0.15
         version: 5.0.15(@types/react@19.3.0)(react@19.3.0)(use-sync-external-store@1.7.0(react@19.3.0))
     devDependencies:
+      '@fontsource-variable/hahmlet':
+        specifier: 5.3.0
+        version: 5.3.0
       '@tailwindcss/node':
         specifier: 4.3.3
         version: 4.3.3
@@ -1530,6 +1533,9 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@fontsource-variable/hahmlet@5.3.0':
+    resolution: {integrity: sha512-hgD7VYcbA3sJcZww0yZ9qG0IvtOdP7CDVh8N7CHdrLmZsQZPOnikxs/ULT8C5ipAOW77yg7cAOEurBigpt5CLQ==}
 
   '@hono/node-server@2.1.5':
     resolution: {integrity: sha512-MgP/I06GdvsilDspMk/qmRzpk8LOUStP6jFAbSRi40W09DhoyUn+Mj7eyKICPqeYKybOjVFLVIAQzvu1bfIa7Q==}
@@ -8308,6 +8314,8 @@ snapshots:
       react-dom: 19.3.0(react@19.3.0)
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@fontsource-variable/hahmlet@5.3.0': {}
 
   '@hono/node-server@2.1.5(hono@4.13.13)':
     dependencies:
