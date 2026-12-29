@@ -142,3 +142,27 @@ export function tagsHref(selected: string[], sort?: string) {
   const s = qs.toString();
   return s ? `/tags?${s}` : "/tags";
 }
+
+export function pickParams(sp: Record<string, string | string[] | undefined>, keys: string[]) {
+  const out: Record<string, string> = {};
+  for (const k of keys) {
+    const v = sp[k];
+    if (typeof v === "string" && v) out[k] = v;
+  }
+  return out;
+}
+
+/** 같은 목록에서 표시 중인 조건(아직 조회 중인 선택 포함)에 한 조건만 바꾼다. */
+export function filterHref(basePath: string, params: Record<string, string>, name: string, value: string | null) {
+  const next = new URLSearchParams(params);
+  if (value === null) next.delete(name);
+  else next.set(name, value);
+  // 이 두 목록은 관계 장르마다 소재 후보가 다르다.
+  if (name === "pairing" && (basePath === "/romance" || basePath === "/drip-only")) next.delete("tag");
+  return next.size ? `${basePath}?${next}` : basePath;
+}
+
+export function toggleTagHref(selected: string[], name: string, sort?: string) {
+  const next = selected.includes(name) ? selected.filter(t => t !== name) : [...selected, name].slice(-MAX_SELECTED_TAGS);
+  return tagsHref(next, sort);
+}

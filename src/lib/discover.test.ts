@@ -4,6 +4,8 @@ import {
   activeTabHref,
   countsTowardChatStats,
   discoverTabs,
+  filterHref,
+  toggleTagHref,
   kstDayStart,
   MAX_SELECTED_TAGS,
   parseSelectedTags,
@@ -130,5 +132,27 @@ describe("태그 여러 개 고르기 주소", () => {
     assert.equal(tagsHref([], "likes"), "/tags");
     assert.equal(tagsHref(["혐관"], "popular"), `/tags?selected=${encodeURIComponent("혐관")}`);
     assert.equal(tagsHref(["a", "b"], "likes"), "/tags?selected=a%2Cb&sort=likes");
+  });
+});
+
+describe("탐색 조건 연속 선택", () => {
+  it("응답을 기다리는 중 고른 기간에 다른 장르를 더하고 기본값은 주소에서 뺀다", () => {
+    const weekly = filterHref("/ranking", { period: "month" }, "period", "week");
+    const params = Object.fromEntries(new URL(weekly, "https://example.org").searchParams);
+    assert.equal(filterHref("/ranking", params, "pairing", "bl"), "/ranking?period=week&pairing=bl");
+    assert.equal(filterHref("/ranking", params, "period", null), "/ranking");
+    assert.deepEqual(params, { period: "week" });
+  });
+
+  it("정렬을 바꾸면 소재를 유지하고 장르를 바꾸면 소재를 해제한다", () => {
+    const params = { pairing: "bl", tag: "첫눈" };
+    assert.equal(filterHref("/romance", params, "sort", "likes"), "/romance?pairing=bl&tag=" + encodeURIComponent("첫눈") + "&sort=likes");
+    assert.equal(filterHref("/romance", params, "pairing", "gl"), "/romance?pairing=gl");
+  });
+
+  it("태그 조합은 가장 최근 다섯 개까지 유지하고 마지막 해제 시 정렬도 지운다", () => {
+    assert.equal(toggleTagHref(["a"], "b", "likes"), tagsHref(["a", "b"], "likes"));
+    assert.equal(toggleTagHref(["a", "b", "c", "d", "e"], "f"), tagsHref(["b", "c", "d", "e", "f"]));
+    assert.equal(toggleTagHref(["a"], "a", "likes"), "/tags");
   });
 });

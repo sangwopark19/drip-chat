@@ -1,9 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useRef, useState, useTransition } from "react";
 import Form from "next/form";
-import { usePathname, useSearchParams } from "next/navigation";
-import { Search, X } from "lucide-react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { Loader2, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /** 검색 화면(app/(main)/search/page.tsx)과 같은 최대 길이 */
@@ -24,11 +24,21 @@ export function HeaderSearchField({ className }: { className?: string }) {
 
 /** 검색어를 읽기 전(정적 껍데기)에 보이는 같은 모양의 빈 검색창 */
 export function SearchFieldForm({ className, initial = "", autoFocus, mobile }: { className?: string; initial?: string; autoFocus?: boolean; mobile?: boolean }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
   const [value, setValue] = useState(initial);
   const inputRef = useRef<HTMLInputElement>(null);
+  const SearchIcon = pending ? Loader2 : Search;
+  const submitted = useRef("");
   return (
-    <Form action="/search" role="search" className={cn("relative", className)}>
-      <Search aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+    <Form action="/search" role="search" className={cn("relative", className)} aria-busy={pending} onSubmit={event => {
+      event.preventDefault();
+      const query = new URLSearchParams({ q: value }).toString();
+      if (pending && submitted.current === query) return;
+      submitted.current = query;
+      start(() => router.push("/search?" + query));
+    }}>
+      <SearchIcon aria-hidden className={cn("pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground", pending && "motion-safe:animate-spin text-primary")} />
       <input
         ref={inputRef}
         name="q"

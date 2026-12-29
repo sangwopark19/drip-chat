@@ -127,9 +127,13 @@ export async function POST(req: Request) {
   }
 
   // 아른 클럽 선공개 기간인 모델은 그 등급 이상만 쓴다. 아니면 쓸 수 있는 기본(또는 다음 순서) 모델로 답한다.
-  const model = await resolveModel(body.modelId ?? room.modelId ?? character.recommendedModel, {
-    allow: (m) => canUseEarlyModel(m, current.clubTier),
-  });
+  const [model, passes, note] = await Promise.all([
+    resolveModel(body.modelId ?? room.modelId ?? character.recommendedModel, {
+      allow: (m) => canUseEarlyModel(m, current.clubTier),
+    }),
+    activePasses(current.id),
+    resolveUserNote(room),
+  ]);
   // 출력량·생각: 사용자가 채팅 설정에서 고른 값 → 캐릭터 권장 최대 출력량(제작자 기본값) 순이고 무료 모델은 1x·빠름이다.
   const output = chatOutputSettings({
     model,
@@ -139,7 +143,6 @@ export async function POST(req: Request) {
   // 프롬프트 확장(custom_plus) 캐릭터는 캐릭터 이미지(감정 이미지·본문 이미지 코드)를 대화에 쓰지 않는다.
   const showImages = templateShowsImages(character.systemTemplate);
 
-  const [passes, note] = await Promise.all([activePasses(current.id), resolveUserNote(room)]);
   const passKinds = passes.filter((p) => p.startsAt <= new Date()).map((p) => p.kind);
   const memoryChunks = room.detailedMemory && passKinds.includes("memory_plus") ? room.memoryChunks : 0;
   // 이번 답변에 받을 전부. 답변을 만들기 전에 정해지고 답변 뒤에는 더 받지 않는다.
@@ -248,10 +251,12 @@ export async function POST(req: Request) {
         record,
       );
     const freeRules = rules.free?.modelId === model.id ? rules.free : null;
-    const freeLeft = freeRules && attended ? freeRules.limit - (await freeRepliesUsed(current.id, day)) : 0;
-    const persona = await resolvePersona(room);
-    // 성인 대화면 관리자가 정한 성인 콘텐츠 수위(노골적·일반)로 묘사한다.
-    const adultLevel = await adultContentLevelFor(current, character.isAdult);
+    const [used, persona, adultLevel] = await Promise.all([
+      freeRules && attended ? freeRepliesUsed(current.id, day) : 0,
+      resolvePersona(room),
+      adultContentLevelFor(current, character.isAdult),
+    ]);
+    const freeLeft = freeRules && attended ? freeRules.limit - used : 0;
     // 노골적 수위의 성인 장면 모드에서 본문 장면 이미지를 켠 방이면 대화 모델이 답변 중 이미지 자리를 고르고, 화면이 그 자리에 이미지를 자동으로 그린다.
     const inlineImages =
       sceneImages && room.inlineImages && adultLevel === "explicit" && (await resolveSceneImage(character, true)).explicit;
@@ -262,6 +267,7 @@ export async function POST(req: Request) {
       room,
       character,
       persona,
+      note,
       excludeMessageId: regenerateTarget?.id,
       memoryLimit: memoryLimitFor(model, body.memoryLimit),
       replyChars,

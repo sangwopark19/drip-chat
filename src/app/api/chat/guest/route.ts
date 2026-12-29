@@ -8,7 +8,7 @@ import { AD_WORK, GUEST_LIMIT, GUEST_TEXT_MAX, GUEST_TTL, guestEligible, guestSc
 import { createGuest, digest, finishTurn, GUEST_COOKIE, guestState, reserveTurn } from "@/lib/guest/store";
 import { getCharacter } from "@/lib/queries/characters";
 import { rateLimit } from "@/lib/rate-limit";
-import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
+import { hasAccountSession } from "@/lib/session";
 import { isAdultContentVisible } from "@/lib/settings";
 
 export const maxDuration = 90;
@@ -36,13 +36,16 @@ export async function POST(req: Request) {
   if (Number(req.headers.get("content-length")) > 8192) return fail("입력한 내용이 너무 길어요.", 413);
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return fail("입력 내용을 확인해 주세요.");
-  if (await getCurrentUser() || await getPendingWithdrawal()) return fail("로그인 상태가 바뀌었어요. 새로고침해 주세요.", 409);
+  if (await hasAccountSession()) return fail("로그인 상태가 바뀌었어요. 새로고침해 주세요.", 409);
   const ip = digest(req.headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
     req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local");
   const limited = () => fail("잠시 후 다시 시도하거나 가입해서 대화를 이어가세요.", 429);
   if (!await rateLimit("guest:req:" + ip, 60, 60)) return limited();
   const data = parsed.data;
-  const work = await getCharacter(data.work);
+  const [work, gate] = await Promise.all([
+    getCharacter(data.work),
+    "text" in data ? isAdultContentVisible() : false,
+  ]);
   if (!work || !guestEligible(work) || !guestScenario(work, data.scene)) return fail("지금은 이 작품과 대화할 수 없어요.", 403);
   const jar = await cookies();
   const cookie = jar.get(GUEST_COOKIE)?.value;
@@ -60,7 +63,6 @@ export async function POST(req: Request) {
   }
   if (!token) return fail("쿠키를 허용하고 새로고침해 주세요.", 403);
   // 사이트가 성인 콘텐츠를 숨기는 중에는 성인 인증 화면이 없어 안내하지 않는다. 나머지 말은 답변과 함께 모델이 확인한다 (guestReply).
-  const gate = await isAdultContentVisible();
   if (adultOnly(data.text)) {
     if (!gate) return fail(REPHRASE, 422);
   } else if (guestClassify(data.text) === "deny") return fail("개인정보나 민감한 표현을 빼고 다시 보내 주세요.");

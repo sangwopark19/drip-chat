@@ -1,10 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { createContext, useContext, useState, type ReactNode } from "react";
 import { AreunMark } from "@/components/brand/logo";
+import { posterPreview } from "@/lib/poster-url";
+
+const UploadPrefix = createContext<string | null>(null);
+
+export function PosterStorage({ prefix, children }: { prefix: string | null; children: ReactNode }) {
+  return <UploadPrefix value={prefix}>{children}</UploadPrefix>;
+}
 
 /** 공개용으로 선별된 URL만 사용한다. 실패 시 다른 에셋 주소를 추측하지 않는다. */
 export function PosterImage({ src, priority }: { src: string | null; priority?: boolean }) {
+  const prefix = useContext(UploadPrefix);
   const [failed, setFailed] = useState<string>();
   if (!src || failed === src) {
     return (
@@ -14,16 +22,19 @@ export function PosterImage({ src, priority }: { src: string | null; priority?: 
       </span>
     );
   }
+  const preview = posterPreview(src, prefix);
+  // 변환 실패 시 같은 공개 원본으로 한 번만 돌아간다.
+  const url = failed === preview ? src : preview;
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={src}
+      key={url} src={url}
       ref={image => {
         // 브라우저가 수화 전에 실패한 이미지에는 오류 이벤트가 다시 오지 않는다.
-        if (image?.complete && image.naturalWidth === 0) setFailed(src);
+        if (image?.complete && image.naturalWidth === 0) setFailed(url);
       }}
       alt="" width={360} height={480} loading={priority ? "eager" : "lazy"}
-      fetchPriority={priority ? "high" : "auto"} decoding="async" onError={() => setFailed(src)}
+      fetchPriority={priority ? "high" : "auto"} decoding="async" onError={() => setFailed(url)}
       className="size-full object-cover transition-[filter] group-hover:brightness-95" />
   );
 }

@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { PosterStorage } from "@/components/character/poster-image";
+import { uploadPrefix } from "@/lib/poster-thumbnail";
 import { Search } from "lucide-react";
 import { ThemeMenu } from "@/components/layout/theme-menu";
 import { Logo } from "@/components/brand/logo";
@@ -65,7 +67,7 @@ export default function MainLayout({ children }: LayoutProps<"/">) {
           <WithdrawalGate />
         </Suspense>
         <main id="main" tabIndex={-1} className="flex min-w-0 flex-1 scroll-mt-[var(--header-height)] flex-col outline-none">
-          {children}
+          <PosterStorage prefix={uploadPrefix()}>{children}</PosterStorage>
         </main>
         <FooterGate>
           <SiteFooter />

@@ -108,12 +108,13 @@ export async function guestReply(character: CharacterWithMeta, view: Pick<GuestV
       });
       for await (const chunk of result.textStream) raw += chunk;
       if (["error", "content-filter"].includes(await result.finishReason)) throw Error("generation");
-      await recordUsage({ ...tag, ...textUsage({ totalUsage: await result.totalUsage, steps: await result.steps }) });
+      // 사용량 저장과 답변 검사를 겹쳐 실행하되 둘 다 끝나야 반환한다.
+      const usage = recordUsage({ ...tag, ...textUsage({ totalUsage: await result.totalUsage, steps: await result.steps }) });
+      return { raw, usage };
     } catch {
       await recordUsage({ ...tag, ok: false, billed: false });
       throw Error("generation");
     }
-    return raw;
   }
   // 검사가 끝나기 전에 원문, 상태 태그, 에셋이나 일부 스트림을 반환하지 않는다.
   const work = ageNotes([
@@ -121,7 +122,14 @@ export async function guestReply(character: CharacterWithMeta, view: Pick<GuestV
     scenario?.situation, scenario?.firstMessage, ...character.cast.flatMap(c => [c.role, c.profile, c.relations]), world?.prompt,
   ]);
   async function attempt(rewrite: boolean, timeout: number): Promise<Review & { answer: string }> {
-    const raw = await write(guestInstruction({ ad, adult: gate, rewrite }), timeout);
+    const { raw, usage } = await write(guestInstruction({ ad, adult: gate, rewrite }), timeout);
+    try {
+      return await inspect(raw);
+    } finally {
+      await usage;
+    }
+  }
+  async function inspect(raw: string): Promise<Review & { answer: string }> {
     const plain = chatPlainText(raw, { characterName: character.name, cast: character.cast, names, statusWindow: true }).trim();
     const answer = readable(raw, character, names);
     if (!plain || !answer) return { answer, adult: false, reason: "빈 답변" };

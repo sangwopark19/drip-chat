@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import Link from "next/link";
+import { ProgressLink as Link } from "@/components/layout/intent-link";
 import { ChevronRight } from "lucide-react";
 import { CharacterCard as CoverCard, PairingBadge } from "@/components/character/character-card";
 import { AvatarImg } from "@/components/common/avatar-img";

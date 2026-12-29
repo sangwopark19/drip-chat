@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { ProgressLink as Link } from "@/components/layout/intent-link";
 import { POINT_NAME } from "@/lib/config";
 import { getOrders, getPassHistory, HISTORY_FILTERS, listPointHistory, type HistoryFilter } from "@/lib/queries/wallet";
 import { cn } from "@/lib/utils";

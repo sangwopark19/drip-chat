@@ -1,8 +1,8 @@
 import { Info } from "lucide-react";
-import { genreTopics, TopicLinks } from "@/components/discover/genre-shelf";
+import { genreTopics } from "@/components/discover/genre-shelf";
 import { CoverRow } from "@/components/home/home-sections";
 import { visibleTopic } from "@/lib/genre";
-import { FilterChips } from "@/components/discover/filter-chips";
+import { FilterChips, FilterPanel, TopicLinks } from "@/components/discover/filter-chips";
 import { EmptyState } from "@/components/discover/section";
 import { CoverGrid, RankBoard, TabHeader } from "@/components/discover/tab-board";
 import { PAIRING_FILTER_OPTIONS, type PairingFilter } from "@/lib/pairing";
@@ -52,7 +52,7 @@ export async function RankingView({
   }));
 
   return (
-    <div className="flex flex-col gap-6 pb-10 lg:gap-8">
+    <FilterPanel basePath={basePath} params={filters} className="flex flex-col gap-6 pb-10 lg:gap-8">
       <TabHeader
         title={heading?.title ?? (newOnly ? "신작 랭킹" : "캐릭터 랭킹")}
         description={
@@ -61,13 +61,13 @@ export async function RankingView({
         }
         aside={<RankingCriteria newOnly={newOnly} />}
       >
-        <FilterChips variant="segmented" rel={tag ? "nofollow" : undefined} label="정렬" basePath={basePath} params={filters} name="sort" options={SORT_OPTIONS} />
-        {ranked && <FilterChips variant="segmented" rel={tag ? "nofollow" : undefined} label="기간" basePath={basePath} params={filters} name="period" options={periodOptions} />}
+        <FilterChips rel={tag ? "nofollow" : undefined} label="정렬" name="sort" options={SORT_OPTIONS} />
+        {ranked && <FilterChips rel={tag ? "nofollow" : undefined} label="기간" name="period" options={periodOptions} />}
         {!pairing && (
-          <FilterChips variant="segmented" label="관계 장르" basePath={basePath} params={filters} name="pairing" options={PAIRING_FILTER_OPTIONS} />
+          <FilterChips label="관계 장르" name="pairing" options={PAIRING_FILTER_OPTIONS} />
         )}
       </TabHeader>
-      {pairing && <TopicLinks basePath={basePath} params={filters} topics={topics} />}
+      {pairing && <TopicLinks topics={topics} />}
       {!items.length ? (
         <EmptyState title="조건에 맞는 캐릭터가 없어요" />
       ) : ranked ? (
@@ -79,7 +79,7 @@ export async function RankingView({
         <CoverRow title="관계 미지정 로맨스" href="/romance?pairing=none" items={more}
           description={tag ? `#${tag} 소재를 담았어요. 관계 장르 순위에는 포함되지 않아요.` : "제작자가 BL·HL·GL을 따로 정하지 않은 다른 이야기도 만나 보세요."} />
       )}
-    </div>
+    </FilterPanel>
   );
 }
 
