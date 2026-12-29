@@ -843,7 +843,7 @@ export const guestChats = pgTable("guest_chats", {
   characterId: uuid("character_id").notNull().default("dab8d2e7-ce74-42bb-a83f-8f20672f5f6f"),
   /** 광고 도입 이름 또는 작품의 시작 설정 ID (lib/guest/scenes.ts) */
   scene: text("scene").notNull(),
-  turns: jsonb("turns").$type<{ text: string; answer: string; model: string }[]>().notNull().default([]),
+  turns: jsonb("turns").$type<{ text: string; answer: string; model: string; adult?: true }[]>().notNull().default([]),
   pending: uuid("pending"),
   pendingUntil: timestamp("pending_until", { withTimezone: true }),
   roomId: uuid("room_id"),

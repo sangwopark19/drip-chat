@@ -89,7 +89,7 @@ export type GuestView = {
   work: string;
   scene: string;
   /** answer의 화자 표시는 경계 글자로 바꾼 글이다 (cast-format.ts encodeSpeakerMarks) */
-  turns: { text: string; answer: string }[];
+  turns: { text: string; answer: string; /** 성인 인증을 함께 안내하는 답변 */ adult?: true }[];
   /** 이 브라우저에 남은 무료 답변 수. 다른 작품에서 쓴 횟수도 뺀 값이다. */
   left: number;
 };
@@ -99,11 +99,12 @@ export function trialPath(work: string, scene: string) {
   return `/character/${work}?${new URLSearchParams({ scene, trial: "1" })}`;
 }
 
-export function guestPath(id: string) {
-  return "/chat/guest?resume=" + id;
+/** 가입·로그인 뒤 체험 대화를 잇는 주소. adult면 대화를 저장한 다음 성인 인증 화면을 연다. */
+export function guestPath(id: string, adult = false) {
+  return "/chat/guest?resume=" + id + (adult ? "&adult=1" : "");
 }
 
 export function guestResumeId(next: string) {
-  const id = /^\/chat\/guest\?resume=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.exec(next)?.[1];
+  const id = /^\/chat\/guest\?resume=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:&adult=1)?$/.exec(next)?.[1];
   return id || undefined;
 }

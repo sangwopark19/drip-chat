@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { trackEvent } from "@/lib/analytics/track";
 import { reportAdConversion } from "@/lib/ads/pixels";
+import { adultCheckPath } from "@/lib/adult-entry";
 import type { AdScene } from "@/lib/guest/scenes";
 import { withJosa } from "@/lib/josa";
 import { joinTrial } from "./actions";
@@ -19,8 +20,9 @@ const issues = {
   incorrect: "번호가 맞지 않아요. 처음 대화한 브라우저에서 다시 확인해 주세요.",
 };
 
-export function JoinRoom(props: ({ id: string } | { scene: AdScene }) & { work?: { id: string; name: string } }) {
-  const { work } = props;
+/** verify면 대화를 저장한 뒤 성인 인증 화면을 먼저 연다. */
+export function JoinRoom(props: ({ id: string } | { scene: AdScene }) & { work?: { id: string; name: string }; verify?: boolean }) {
+  const { work, verify } = props;
   const [issue, setIssue] = useState<keyof typeof issues>();
   const pending = useRef(false);
   const auto = useRef<HTMLFormElement>(null);
@@ -41,7 +43,8 @@ export function JoinRoom(props: ({ id: string } | { scene: AdScene }) & { work?:
       }
       if (transfer) trackEvent(code ? "guest_join_code" : "carried" in result && result.carried ? "guest_join_pass" : "guest_join_auto", { membership: result.membership ?? "reentry" });
       if (result.first) reportAdConversion("first_chat");
-      window.location.replace("/chat/" + result.roomId);
+      const room = "/chat/" + result.roomId;
+      window.location.replace(verify ? adultCheckPath(room) : room);
     } catch {
       pending.current = false;
       if (transfer) trackEvent("guest_join_error", { reason: "network" });

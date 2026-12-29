@@ -15,11 +15,13 @@ export default function GuestReturn({ searchParams }: PageProps<"/chat/guest">) 
 }
 
 async function Return({ searchParams }: Pick<PageProps<"/chat/guest">, "searchParams">) {
-  const parsed = z.uuid().safeParse((await searchParams).resume);
+  const { resume, adult } = await searchParams;
+  const parsed = z.uuid().safeParse(resume);
   if (!parsed.success) notFound();
-  await requireUser(guestPath(parsed.data));
+  const me = await requireUser(guestPath(parsed.data, adult === "1"));
   const trial = await guestWork(parsed.data);
   const work = trial && await getCharacter(trial.characterId);
   // 그사이 공개를 멈춘 작품은 이름도 안내하지 않는다.
-  return <JoinRoom key={parsed.data} id={parsed.data} work={work && isPublicWork(work) ? { id: work.id, name: work.name } : undefined} />;
+  return <JoinRoom key={parsed.data} id={parsed.data} verify={adult === "1" && me.adultContentVisible && !me.adultVerified}
+    work={work && isPublicWork(work) ? { id: work.id, name: work.name } : undefined} />;
 }
