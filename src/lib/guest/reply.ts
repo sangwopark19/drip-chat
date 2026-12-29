@@ -57,6 +57,7 @@ const REWRITE_MIN = 15_000;
 
 /**
  * 비회원에게 보낼 답변을 만든다. 막힌 답변은 한 번 다시 쓴다. 성행위로 이어지는 장면이면 adult를 붙여, 답변을 보여 주면서 성인 인증을 안내하게 한다.
+ * 다시 쓴 답변이 키스와 포옹까지면 처음 답변의 수위와 상관없이 붙이지 않는다.
  * @param gate 성인 인증을 안내할 수 있는지. 사이트가 성인 콘텐츠를 숨기는 중이면 false
  * @returns 다시 써도 수위를 넘어 안내만 할 때는 "adult", 보여 줄 수 없으면 null
  */
@@ -130,18 +131,16 @@ export async function guestReply(character: CharacterWithMeta, view: Pick<GuestV
 
   const started = Date.now();
   let result = await attempt(false, 60_000);
-  let { adult } = result;
   const rest = GENERATE_BY - (Date.now() - started);
   // 막은 이유만 남긴다. 대화 내용과 이용자를 알 수 있는 값은 적지 않는다.
   if (result.reason && result.reason !== "확인 요청 실패" && rest >= REWRITE_MIN) {
     console.warn("[guest] 답변을 다시 씀", result.reason, character.id);
     const first = result;
     result = await attempt(true, rest).catch(() => first);
-    adult ||= result.adult;
   }
   if (result.reason) {
     console.warn("[guest] 답변을 막음", result.reason, character.id);
     return result.adult ? "adult" as const : null;
   }
-  return { model, text, answer: result.answer, ...(adult && { adult: true as const }) };
+  return { model, text, answer: result.answer, ...(result.adult && { adult: true as const }) };
 }
