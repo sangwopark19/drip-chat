@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, MessageCircle } from "lucide-react";
+import { PosterSummary } from "./poster-summary";
 import { PosterImage } from "@/components/character/poster-image";
 import { CardLikeToggle } from "@/components/discover/card-like-toggle";
 import { TabScroller } from "@/components/layout/tab-scroller";
@@ -22,7 +23,7 @@ function Work({ work, rank, label, liked, priority, related }: {
     <article className="relative min-w-0">
       <Link href={`/character/${work.id}`} prefetch={false} data-poster="" aria-label={`${work.name} · ${work.creatorName}`}
         className="group block rounded-xl">
-        <span className="relative block aspect-[4/5] overflow-hidden rounded-xl bg-muted">
+        <PosterSummary web title={work.name} rank={rank} blurb={work.blurb}>
           <PosterImage src={work.imageUrl} priority={priority} />
           {work.isAdult && <span aria-label="19세 이상" className="absolute left-2 top-2 rounded bg-red-700 px-1.5 py-0.5 text-xs font-bold text-white">19</span>}
           {work.count !== null && (
@@ -30,12 +31,7 @@ function Work({ work, rank, label, liked, priority, related }: {
               <MessageCircle aria-hidden className="size-3.5" /><span className="sr-only">대화</span>{compactNumber(work.count)}
             </span>
           )}
-        </span>
-        <h2 className="mt-2.5 line-clamp-2 text-base font-bold leading-snug tracking-tight [overflow-wrap:anywhere] group-hover:text-primary lg:text-lg">
-          {rank && <span className="mr-1.5 text-primary">{rank}<span className="sr-only">위</span></span>}
-          {work.name}
-        </h2>
-        {work.blurb && <p className="mt-0.5 line-clamp-2 min-h-[3em] text-[13px] leading-[1.5] font-medium break-words text-foreground/75 lg:text-sm">{work.blurb}</p>}
+        </PosterSummary>
       </Link>
       {work.tags.length > 0 && (
         <div className="mt-1 flex h-8 items-center gap-1" aria-label="작품 태그">

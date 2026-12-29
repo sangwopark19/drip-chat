@@ -143,43 +143,33 @@
       }
     }
   }
-  async function explore() {
+  let backFromExplore;
+  async function explore(data) {
     const { items } = await api("/works");
-    const query = node("input");
-    query.placeholder = "작품 찾기";
-    query.type = "search";
-    const list = node("div");
-    root.replaceChildren(node("h1", "오늘의 이야기"), query, list);
-    query.oninput = () => {
-      list.replaceChildren();
-      for (const w of items.filter((w) => w.title.includes(query.value.trim()))) {
-        const card = node("article");
-        if (w.coverId) {
-          const cover = node("img");
-          cover.width = 160;
-          cover.alt = w.title + " 표지";
-          card.append(cover);
-          window.loadCover(cover, "/works/" + w.workId + "/cover/" + w.coverId);
-        }
-        card.append(node("h2", w.title), node("p", w.description));
-        for (const scene of w.scenes)
-          card.append(
-            button(scene.label + "  ›", async () => {
-              const { intent } = await api("/intents", { workId: w.workId, version: w.version, sceneKey: scene.key });
-              try {
-                post("OPEN_ROOM", { roomId: (await api("/rooms", { intent, mode: "resume" })).roomId });
-              } catch (e) {
-                if (["expired", "consent_required", "age_required"].includes(e.message)) post("LOGIN", { intent });
-                else throw e;
-              }
-            }),
-          );
-        card.append(button("댓글과 팔로우", () => window.openCommunity(modal("댓글과 팔로우"), api, w.workId)));
-        list.append(card);
-      }
-      if (!list.children.length) list.append(node("p", "조건에 맞는 일반 작품이 없어요."));
-    };
-    query.oninput();
+    if (!active) return;
+    window.openExplore(root, {
+      items, guest: bound.guest, modern: !!data.landing, ranking: data.landing === "rank",
+      registerBack: (fn) => { backFromExplore = fn; },
+      state: (detail, ranking) => { if (data.landing) post("EXPLORE", {detail, ranking}); },
+      login: () => post("LOGIN"),
+      async start(w, sceneKey) {
+        notice.textContent = "";
+        try {
+          const { intent } = await api("/intents", {workId:w.workId, version:w.version, sceneKey});
+          if (bound.guest) return post("LOGIN", {intent});
+          try {
+            post("OPEN_ROOM", {roomId:(await api("/rooms", {intent, mode:"resume"})).roomId});
+          } catch (e) {
+            if (["expired", "consent_required", "age_required"].includes(e.message)) post("LOGIN", {intent});
+            else throw e;
+          }
+        } catch (error) { problem(error); }
+      },
+      community(w) {
+        if (bound.guest) return post("LOGIN");
+        window.openCommunity(modal("댓글과 팔로우"), api, w.workId).catch(problem);
+      },
+    }, lifecycle.signal);
   }
   function modal(title) {
     const d = node("dialog");
@@ -267,8 +257,12 @@
         await position(false).catch(() => {});
         post("NAV_BACK");
       },
+      panel: (open) => post("PANEL", {open}),
+      work: () => api("/works/" + data.workId),
+      community: () => window.openCommunity(modal("댓글과 팔로우"), api, data.workId).catch(problem),
       settings() {
-        const d = modal("대화 설정");
+        const d = modal("메모리북과 이용 관리");
+        d.className = "room-options";
         d.append(node("p", data.memory || "저장된 기억이 없어요."));
         const pass = data.memoryPlus;
         if (pass) {
@@ -291,10 +285,16 @@
           ["user", data.creatorId, "제작자"],
         ]) {
           d.append(
-            button(title + " 차단", async () => {
-              await api("/blocks/" + type + "/" + target, {}, "PUT");
-              d.close();
-              post("NAV_BACK");
+            button(title + " 차단", () => {
+              const confirm = modal(title + " 차단");
+              confirm.append(node("p","이 작품과 관련 대화를 숨길까요? 마이에서 차단을 해제할 수 있어요."),
+                button("취소", () => confirm.close()),
+                button("차단하기", async () => {
+                  await api("/blocks/" + type + "/" + target, {}, "PUT");
+                  confirm.close();
+                  d.close();
+                  post("NAV_BACK");
+                }, "primary"));
             }),
           );
         }
@@ -338,6 +338,7 @@
         render();
       },
     });
+    backFromExplore = () => view.back();
     function usesFree() {
       const free = perks?.free;
       if (!free || !(data?.base > 0)) return false;
@@ -383,7 +384,7 @@
       data = next;
       render();
       if (changed) {
-        if (!(first && data.position && view.restore(data.position)) && follow) scrollTo(0, document.body.scrollHeight);
+        if (!(first && data.position && view.restore(data.position)) && follow && (!first || data.messages.length)) scrollTo(0, document.body.scrollHeight);
         void position().catch(problem);
       }
       if (next.activeGeneration && next.activeGeneration === lastTurn) {
@@ -499,6 +500,7 @@
       return;
     }
     if (!channel || channel.nonce !== data.nonce || channel.epoch !== data.epoch) return;
+    if (data.type === "BACK" && active) return backFromExplore?.();
     if (data.type === "PAUSE") {
       onLeave?.();
       return retire();
@@ -526,7 +528,7 @@
     }
     if (renew) return;
     if (view.screen === "room") await room(view.params.roomId);
-    else if (view.screen === "explore") await explore();
+    else if (view.screen === "explore") await explore(data);
     else if (view.screen === "studio") await window.openStudio(root, api, lifecycle.signal);
   }
   addEventListener("pagehide", () => {

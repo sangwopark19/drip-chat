@@ -1,12 +1,13 @@
 import { AppState, Platform } from "react-native";
 import { bridgeDocument } from "./policy";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { WebView } from "react-native-webview";
 import { randomUUID } from "expo-crypto";
 import { bridgeReceiver } from "@areun/mobile-contracts";
 import { bindViewSession, buildNumber, origin } from "./client";
 
 export function SecureView({
+  ranking, onExplore, backAction,
   roomId,
   studio,
   open,
@@ -14,6 +15,9 @@ export function SecureView({
   back,
   error,
 }: {
+  ranking: boolean;
+  backAction: { current: (() => boolean) | null };
+  onExplore: (detail: boolean, ranking: boolean) => void;
   roomId?: string;
   studio?: boolean;
   open: (id: string) => void;
@@ -28,6 +32,12 @@ export function SecureView({
     return { nonce, epoch, session: bindViewSession(), receive: bridgeReceiver(origin, nonce, epoch) };
   });
   const sent = useRef(false);
+  const inDetail = useRef(false);
+  useImperativeHandle(backAction, () => () => {
+      if (!inDetail.current) return false;
+      ref.current?.postMessage(JSON.stringify({ type: "BACK", nonce: channel.nonce, epoch: channel.epoch }));
+      return true;
+  }, [channel]);
   const documentURL = useRef<string | null>(null);
   const uri = origin + "/m/bootstrap";
   const issuing = useRef(false);
@@ -55,7 +65,7 @@ export function SecureView({
         { screen: roomId ? "room" : studio ? "studio" : "explore", params: roomId ? { roomId } : {}, nonce: channel.nonce },
         type === "RENEW",
       );
-      if (canSend() && channel.session.live()) ref.current?.postMessage(JSON.stringify({ type, ...grant, ...envelope }));
+      if (canSend() && channel.session.live()) ref.current?.postMessage(JSON.stringify({ type, ...grant, ...envelope, landing: ranking ? "rank" : "home" }));
     } catch {
       if (canSend()) {
         ref.current?.postMessage(JSON.stringify({ type: "PAUSE", ...envelope }));
@@ -99,7 +109,11 @@ export function SecureView({
         if (!source || closed.current || !channel.session.live() || AppState.currentState !== "active") return;
         const msg = channel.receive(source, event.nativeEvent.data);
         if (!msg) return;
-        if (msg.type === "READY" && !sent.current) {
+        if (msg.type === "PANEL" && roomId && sent.current) inDetail.current = msg.payload.open;
+        else if (msg.type === "EXPLORE" && sent.current && !roomId && !studio) {
+          inDetail.current = msg.payload.detail;
+          onExplore(msg.payload.detail, msg.payload.ranking);
+        } else if (msg.type === "READY" && !sent.current) {
           sent.current = true;
           void authorize("INIT");
         } else if (msg.type === "RENEW_VIEW" && sent.current) {

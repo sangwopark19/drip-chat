@@ -1,4 +1,5 @@
 import "server-only";
+import { attachArt } from "@/lib/access/reviewed-art";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { messageChecks, roomClassifications, roomPositions, workVersions } from "@/db/mobile-access";
@@ -171,6 +172,7 @@ export async function recentRooms(db: Executor, userId: string, installId?: stri
     .filter((row) => plainText(row.title))
     .map((row) => ({
       roomId: row.roomId,
+      workId: row.workId,
       title: row.title,
       activeGeneration: row.activeGeneration,
       position: project(row).position,
@@ -226,7 +228,7 @@ export async function readRoom(db: Executor, userId: string, roomId: string, ins
   const opening = installId && book && approvedOpening(scene, result.title, book.userName, book.cast ?? []);
   const commands = publicCommands(mobileCommands(book?.settings)).map((item, i) => ({ ...item, id: "command" + i }));
   const pictures = installId && book && approvedIllustrations(
-    book.imagesEnabled && templateShowsImages(book.template) ? book.images ?? [] : [], book.cast ?? [],
+    book.imagesEnabled && templateShowsImages(book.template) ? await attachArt(db, before.versionId, before.creatorId, book.images ?? []) : [], book.cast ?? [],
   );
   return {
     ...result,

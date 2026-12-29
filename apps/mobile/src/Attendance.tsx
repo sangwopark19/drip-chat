@@ -74,17 +74,17 @@ export function Attendance({ call }: Props) {
 }
 
 const s = StyleSheet.create({
-  card: { borderRadius: 18, backgroundColor: "#f6f1fe", padding: 18, gap: 10 },
-  title: { fontSize: 17, fontWeight: "700", color: "#272331" },
-  text: { fontSize: 15, lineHeight: 22, color: "#272331" },
+  card: { borderRadius: 18, backgroundColor: "#f7ebf0", padding: 18, gap: 10 },
+  title: { fontSize: 17, fontWeight: "700", color: "#241f26" },
+  text: { fontSize: 15, lineHeight: 22, color: "#241f26" },
   note: { fontSize: 14, lineHeight: 21, color: "#615a6f" },
   board: { gap: 5 },
   week: { flexDirection: "row", gap: 5 },
   slot: { flex: 1 },
   stamp: { aspectRatio: 1, borderRadius: 9, borderWidth: 1, borderColor: "#e0d8ea", backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
-  bonus: { borderColor: "#b79bdc", borderStyle: "dashed" },
-  done: { backgroundColor: "#e6d9f8", borderColor: "#b79bdc", borderStyle: "solid" },
+  bonus: { borderColor: "#dca7c2", borderStyle: "dashed" },
+  done: { backgroundColor: "#f3d9e6", borderColor: "#dca7c2", borderStyle: "solid" },
   day: { fontSize: 12, color: "#71647a" },
-  check: { fontSize: 14, fontWeight: "700", color: "#7044b3" },
-  extra: { fontSize: 10, fontWeight: "600", color: "#7044b3" },
+  check: { fontSize: 14, fontWeight: "700", color: "#9a2963" },
+  extra: { fontSize: 10, fontWeight: "600", color: "#9a2963" },
 });

@@ -475,8 +475,8 @@ export function Account({ call, withdrawal, logout }: { call: Call; withdrawal: 
 const s = StyleSheet.create({
   group: { gap: 10, paddingVertical: 16 },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  title: { fontSize: 19, color: "#272331", fontWeight: "700" },
-  body: { fontSize: 15, lineHeight: 23, color: "#272331" },
+  title: { fontSize: 19, color: "#241f26", fontWeight: "700" },
+  body: { fontSize: 15, lineHeight: 23, color: "#241f26" },
   caption: { fontSize: 14, lineHeight: 21, color: "#615a6d" },
   button: {
     minHeight: 48,
@@ -487,8 +487,8 @@ const s = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  primary: { backgroundColor: "#7044b3", borderColor: "#7044b3" },
-  label: { fontSize: 15, fontWeight: "600", color: "#7044b3" },
+  primary: { backgroundColor: "#9a2963", borderColor: "#9a2963" },
+  label: { fontSize: 15, fontWeight: "600", color: "#9a2963" },
   light: { color: "#fff" },
   dim: { opacity: 0.5 },
   error: { color: "#a63950" },
@@ -498,7 +498,7 @@ const s = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     borderColor: "#ddd6e7",
-    color: "#272331",
+    color: "#241f26",
     paddingHorizontal: 14,
   },
 });

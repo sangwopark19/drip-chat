@@ -23,6 +23,10 @@ main:not([data-surface]) article {padding:20px;border-radius:20px;background:var
 main:not([data-surface]) article h2 {font-family:serif;margin:0}
 main:not([data-surface]) article button,dialog .primary {background:var(--primary);color:var(--primary-foreground)}
 dialog {margin:auto;border:0;max-width:92%;max-height:86%;border-radius:22px;color:var(--foreground);padding:24px}
+dialog.room-options {width:26rem;padding:20px}
+dialog.room-options>button {display:block;width:100%;margin:8px 0 0;text-align:left}
+dialog.room-options>button:last-child {background:var(--primary);color:white;text-align:center}
+dialog.room-options>p {font-size:14px;color:var(--muted-foreground);line-height:1.65;overflow-wrap:anywhere}
 dialog::backdrop {background:#201a3090}
 dialog label {display:block;margin-bottom:12px}
 dialog.sheet h2 {margin:0 0 8px}
@@ -35,7 +39,7 @@ dialog .hint {font-size:14px;line-height:1.5;margin:0 0 8px;color:var(--muted-fo
 .stamps .done {background:var(--accent);border-color:var(--primary);color:var(--primary);font-weight:700}
 dialog input[type=checkbox] {width:22px;min-height:20px;vertical-align:middle}
 #notice {color:var(--destructive);padding:0 20px}
-#notice:not(:empty):has(+ main[data-surface=room]) {position:fixed;top:3.65rem;left:0;right:0;z-index:20;background:var(--card);padding-block:8px}
+#notice:not(:empty):has(+ main:is([data-surface=room],[data-surface=explore])) {position:fixed;top:3.65rem;left:0;right:0;z-index:20;background:var(--card);padding-block:8px}
 </style>
 <script defer src="/m/studio.js"></script><script defer src="/m/media.js"></script><script defer src="/m/community.js"></script><script defer src="/m/attendance.js"></script>
 <script nonce="${nonce}" defer src="/m/shared.js"></script><script defer src="/m/view.js"></script></head>

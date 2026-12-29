@@ -193,3 +193,24 @@ export function resumeSession() {
     ? Promise.resolve(current)
     : refresh();
 }
+
+// 보호 이미지 주소와 인증 헤더를 네이티브 이미지 캐시에 맡기지 않는다.
+export async function roomCover(workId: string, id: string, signal: AbortSignal) {
+  const epoch = queue.version;
+  const auth = current && Date.parse(current.expiresAt) > Date.now() + 5000 ? current : await refresh();
+  queue.check(epoch);
+  const res = await fetch(origin + "/api/mobile/v1/works/" + workId + "/cover/" + id, {
+    credentials: "omit", redirect: "error", cache: "no-store", signal,
+    headers: { "X-Contract":"1", "X-App-Build":String(buildNumber), "X-App-Id":production?"ai.areun.mobile":"ai.areun.mobile.dev", Authorization:"Bearer "+auth.access },
+  });
+  if (!res.ok || res.headers.get("content-type") !== "image/webp") throw Error("cover");
+  const blob = await res.blob();
+  const data = await new Promise<string>((resolve,reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(Error("cover"));
+    reader.onload = () => resolve(String(reader.result));
+    reader.readAsDataURL(blob);
+  });
+  queue.check(epoch);
+  return data;
+}
