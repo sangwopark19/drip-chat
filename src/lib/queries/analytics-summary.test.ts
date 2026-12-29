@@ -84,7 +84,7 @@ test("방문·가입·결제·광고비를 한 기준으로 세고 독자 전환
   await visit("chrome", at(yesterday, "10:50:00"), { landingPath: "/signup", userId: "shorts" });
   await visit("laptop", at(yesterday, "11:50:00"), { referrerHost: "m.search.naver.com", userId: "search" });
   // 직접 온 첫 방문보다 출처를 아는 방문을 쓴다.
-  await visit("gall", at(yesterday, "15:00:00"));
+  await visit("gall", at(yesterday, "15:00:00"), { id: "gallery" });
   await visit("gall", at(yesterday, "16:00:00"), { utmSource: "dc_yeo" });
   await visit("post", at(yesterday, "15:00:00"), { referrerHost: "l.instagram.com" });
   await visit("back", at(yesterday, "15:00:00"), { referrerHost: "accounts.google.com" });
@@ -141,6 +141,10 @@ test("방문·가입·결제·광고비를 한 기준으로 세고 독자 전환
   assert.deepEqual([home.revenue.week, home.revenue.weekOrders - 1], [d.money.revenue, d.money.orders]);
 
   const day = await summary("yesterday");
+  // 어제 들어온 방문이 자정 뒤에 보낸 체험은 어제 수에 넣지 않는다.
+  await db.insert(analyticsEvents).values({ id: "midnight", sessionId: "gallery", type: "event", name: "guest_first_send", path: "/", createdAt: at(today) });
+  assert.equal((await summary("yesterday")).trials, day.trials);
+  assert.equal((await summary("7")).trials, d.trials + 1);
   assert.deepEqual([day.from, day.end, day.visitors, day.signups, day.ads.cpa, day.daily.length], [yesterday, yesterday, 8, 5, 600, 1]);
   const all = await summary("all");
   assert.deepEqual([all.from, all.visitors, all.signups, all.money.revenue, all.before], [shiftDay(today, -9), 9, 6, 8100, null]);

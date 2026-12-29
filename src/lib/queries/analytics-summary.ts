@@ -61,7 +61,8 @@ const read = shareReport(async (start: string | null, end: string, days: number 
       order by visitor_id, source = 'direct', auth_entry, started_at, id
     ), sent as (
       select distinct v.visitor_id, ${dayOf(sql`v.started_at`)} as day from visits v
-      join analytics_events e on e.session_id = v.id and e.type = 'event' and e.name = 'guest_first_send' where v.span = 0
+      join analytics_events e on e.session_id = v.id and e.type = 'event' and e.name = 'guest_first_send'
+        and e.created_at < ${until} where v.span = 0
     ), linked as (
       select id, user_id from visits where user_id is not null
       union select v.id, t.user_id from visits v join ad_guest_trials t on t.session_id = v.id
