@@ -91,7 +91,7 @@ async function Dashboard() {
 
       <AdminSection title="이용 지표" description={`기준일 ${d.today}`}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
-          <StatCard label="오늘 가입" value={num(d.signups.today)} sub={`7일 ${num(d.signups.week)} · 전체 ${num(d.signups.total)}`} />
+          <StatCard label="오늘 가입" value={num(d.signups.today)} sub={`7일 ${num(d.signups.week)} · 누적 ${num(d.signups.total)}`} href="/admin/analytics" />
           <StatCard label="오늘 대화한 사용자" value={num(d.activity.activeToday)} sub={`7일 ${num(d.activity.activeWeek)}명`} />
           <StatCard label="오늘 보낸 메시지" value={num(d.activity.messagesToday)} sub={`7일 ${num(d.activity.messagesWeek)}개`} />
           <StatCard label="오늘 이미지 생성" value={num(d.images.today)} sub={`7일 ${num(d.images.week)}장`} />
@@ -113,7 +113,7 @@ async function Dashboard() {
           />
         </div>
         <p className="text-xs text-muted-foreground">
-          대화한 사용자·보낸 메시지는 분기로 복사된 지난 메시지를 빼고 세요. {POINT_NAME} 사용은 환불을 뺀 순사용량이에요(만료·운영자 조정 제외). 매출은 결제 완료 주문 기준이며 모의 결제는 따로 표시해요.
+          가입은 방문 분석과 같은 수예요. 관리자·시험·심사 계정과 클로즈베타 제작자까지 더한 전체 계정은 {num(d.signups.accounts)}개예요. 대화한 사용자·보낸 메시지는 분기로 복사된 지난 메시지를 빼고 세요. {POINT_NAME} 사용은 환불을 뺀 순사용량이에요(만료·운영자 조정 제외). 매출은 결제 완료 주문 기준이며 모의 결제는 따로 표시해요.
         </p>
       </AdminSection>
 

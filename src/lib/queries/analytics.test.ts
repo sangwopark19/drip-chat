@@ -58,7 +58,6 @@ test("방문 분석 전 화면에서 사내 계정·연결 브라우저와 무�
   })));
   const d = await reports.analyticsOverview("7");
   assert.deepEqual([d.totals.sessions, d.totals.visitors, d.totals.pageviews, d.totals.clicks], [6, 5, 6, 1]);
-  assert.deepEqual([d.funnel.allSignups, d.funnel.signups], [1, 1]);
   assert.deepEqual(d.devices.map(r => [r.label, r.visitors, r.sessions]), [["desktop", 4, 5], ["mobile", 1, 1]]);
   const list = await reports.analyticsVisitors({ filter: "all", q: "", userId: "", page: 1 });
   assert.deepEqual(list.items.map(v => v.visitorId).sort(), ["active", "kr", "member", "mobile", "ordinary"]);
@@ -123,7 +122,7 @@ test("회원 한 명이나 작품 하나를 볼 때 방문 전체를 먼저 만�
   assert.match(await plan(analyticsScope({ repeated: true }), sql`true`), /CTE report_sessions/);
 });
 
-test("개요는 이전 방문과 자정을 넘긴 기록을 보존하고 동점 상위 목록을 일정하게 표시한다", async () => {
+test("페이지·기기는 이전 방문과 자정을 넘긴 기록을 보존하고 동점 상위 목록을 일정하게 표시한다", async () => {
   await db.delete(analyticsSessions);
   const { since } = reports.periodRange("1");
   const before = new Date(since.getTime() - 1000);

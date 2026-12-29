@@ -40,6 +40,7 @@ import {
   user,
   venicePrices,
 } from "@/db/schema";
+import { reportMembers } from "@/lib/analytics/audience";
 import { publicLikeCount } from "@/lib/like-counts";
 import { WITHDRAWN_CREATOR_ID } from "@/lib/config";
 import { creatorStats } from "@/lib/creator";
@@ -111,13 +112,16 @@ export async function adminDashboard() {
   const t = todayStart.toISOString();
   const paidOrder = inArray(orders.provider, [...REAL_ORDER_PROVIDERS]);
   const testOrder = inArray(orders.provider, [...TEST_ORDER_PROVIDERS]);
+  const counted = sql`${user.id} in (with ${reportMembers()} select id from members)`;
 
   const [signups, activity, revenue, drip, images, pending, modelUsage, feedback, modelNames] = await Promise.all([
     db
       .select({
-        today: sql<number>`count(*) filter (where ${user.createdAt} >= ${t}::timestamptz)::int`,
-        week: sql<number>`count(*) filter (where ${user.createdAt} >= ${weekStart.toISOString()}::timestamptz)::int`,
-        total: sql<number>`count(*)::int`,
+        // 방문 분석·광고비·가입과 같은 회원만 센다. 전체 계정 수는 따로 보여 준다.
+        today: sql<number>`count(*) filter (where ${counted} and ${user.createdAt} >= ${t}::timestamptz)::int`,
+        week: sql<number>`count(*) filter (where ${counted} and ${user.createdAt} >= ${weekStart.toISOString()}::timestamptz)::int`,
+        total: sql<number>`count(*) filter (where ${counted})::int`,
+        accounts: sql<number>`count(*)::int`,
       })
       .from(user),
     db

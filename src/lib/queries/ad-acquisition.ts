@@ -5,7 +5,7 @@ import { adDailyCosts } from "@/db/schema";
 import { creativeKeys, type Creative } from "@/lib/ads/creatives";
 import { channelOf } from "@/lib/ads/spend";
 import { ANALYTICS_EVENT_RETENTION_DAYS } from "@/lib/analytics/retention-days";
-import { accountExclusions } from "@/lib/analytics/audience";
+import { eligibleMember, reportMembers } from "@/lib/analytics/audience";
 import { shiftDay } from "@/lib/points";
 import { shareReport } from "./share-report";
 import { adAttribution } from "./ad-attribution";
@@ -14,11 +14,6 @@ export const acquisitionChannels = ["youtube", "meta"] as const;
 export type AcquisitionChannel = typeof acquisitionChannels[number];
 const acquisitionCreatives = creativeKeys.filter(key => acquisitionChannels.some(channel => channelOf(key) === channel));
 const registered = sql.join(acquisitionCreatives.map(key => sql`${key}`), sql`,`);
-
-// 두 보고서 모두 일반 회원만 센다. 출시 후 제작을 시작한 회원은 유지한다.
-const eligible = sql`u.role = 'user' and lower(trim(u.email)) not like '%@drip.local'
-  and u.founding_cohort is distinct from 1
-  and not exists(select 1 from beta_creator_recipients b where b.granted_user_id = u.id)`;
 
 type Activity = { day: string; creative: Creative | ""; signups: number; auth: number };
 type Cost = Pick<typeof adDailyCosts.$inferSelect, "day" | "creative" | "amount" | "fixed">;
@@ -88,15 +83,14 @@ type SignupDay = { day: string; signups: number; linked: number; excluded: numbe
 function signupDays(since: Date, today: string) {
   const until = shiftDay(today, 1) + "T00:00:00+09:00";
   return sql`
-    with staff as (${accountExclusions(true)}),
-    matched as (
+    with ${reportMembers()}, matched as (
       select a.uid from signup_visits a join candidates v on v.id = a.id where v.creative in (${registered})
     )
     select to_char(u.created_at at time zone 'Asia/Seoul','YYYY-MM-DD') as day,
       count(*)::int as signups, count(m.uid)::int as linked, count(i.id)::int as excluded
-    from "user" u left join matched m on m.uid = u.id left join internal_users i on i.id = u.id
+    from members u left join matched m on m.uid = u.id left join internal_users i on i.id = u.id
     where u.created_at >= ${since.toISOString()}::timestamptz and u.created_at < ${until}::timestamptz
-      and u.created_at <= now() and ${eligible} and not exists(select 1 from staff s where s.id = u.id)
+      and u.created_at <= now()
     group by 1 order by 1
   `;
 }
@@ -106,7 +100,7 @@ const acquisitionRows = shareReport(async (start: string | null, today: string, 
   const since = start ? new Date(start + "T00:00:00+09:00") : new Date(0);
   const result = await db.execute(sql`
     with ${adAttribution(since)}, qualified as (
-      select a.id, a.uid from acquired a join "user" u on u.id = a.uid where ${eligible}
+      select a.id, a.uid from acquired a join "user" u on u.id = a.uid where ${eligibleMember}
     ), activity as (
       select to_char(v.started_at at time zone 'Asia/Seoul','YYYY-MM-DD') as day, v.creative,
         count(a.uid)::int as signups, count(a.uid) filter(where v.auth_entry)::int as auth

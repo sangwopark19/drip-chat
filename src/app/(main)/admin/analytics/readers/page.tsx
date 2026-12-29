@@ -61,7 +61,7 @@ async function Results({ period }: { period: AnalyticsPeriod }) {
     <>
       <AdminSection title="신규 회원" description={`${from} ~ ${today} 한국 시간 · 이 기간에 가입한 계정의 현재까지 기록이에요.`}>
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-          <StatCard label="가입" value={`${num(c.members)}명`} sub={`방문 연결 ${num(c.linked)}명 · 작품 보유 ${num(c.creators)}명`} />
+          <StatCard label="가입 (제작자 포함)" value={`${num(c.members)}명`} sub={`방문 연결 ${num(c.linked)}명 · 작품 보유 ${num(c.creators)}명`} />
           <StatCard label="이관 후 같은 방 새 답변" value={`${num(c.transferReply)}명`} sub={`방문 100개당 ${perHundred(c.linkedReply,e.browsers)}`} />
           <StatCard label="첫 실충전" value={`${num(c.buyers)}명`} sub={`첫 충전 순액 ${money(c.firstNet)}`} />
           <StatCard label="누적 실충전 순액" value={money(c.net)} sub={`유료분 사용 ${num(c.used)}명 · ${num(c.spend)}크라운`} />
