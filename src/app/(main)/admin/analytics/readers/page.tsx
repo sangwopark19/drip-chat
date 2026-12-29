@@ -76,7 +76,7 @@ async function Results({ period }: { period: AnalyticsPeriod }) {
         </Panel>
       </AdminSection>
 
-      <AdminSection title="관찰을 마친 회원" description="각 칸의 분모는 해당 기간이 끝난 계정 수예요. 표본이 적으면 한 사람의 행동으로도 비율이 크게 바뀌어요.">
+      <AdminSection title="관찰을 마친 회원" description="각 칸의 분모는 해당 기간이 끝난 계정 수예요. 표본이 적으면 한 사람의 행동으로도 비율이 크게 바뀌어요. 지운 방은 빠져요.">
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <StatCard label="24시간 내 답변" value={ratio(c.reply24,c.ready24)} sub={`같은 방 5회 ${num(c.five24)}명`} />
           <StatCard label="다음 날 같은 방 재대화" value={ratio(c.returned,c.activeD1)} sub={`가입 당일 활성 기준 · 전체 기준 ${ratio(c.returned,c.readyD1)}`} />

@@ -46,6 +46,7 @@ export type AppSettingsValues = {
   paybackWeekStart: string;
   paybackWeekEnd: string;
   welcomeBackEnabled: boolean;
+  returnMailEnabled: boolean;
   anniversaryEnabled: boolean;
   fortuneEnabled: boolean;
   imageDailyLimit: number;
@@ -295,6 +296,15 @@ export function SettingsForm({ initial, imageModels, chatModels }: { initial: Ap
             </span>
           </span>
           <Switch checked={values.welcomeBackEnabled} onCheckedChange={(v) => set("welcomeBackEnabled", v)} aria-label="웰컴백" />
+        </label>
+        <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+          <span className="flex flex-col">
+            재방문 메일 실험
+            <span className="text-xs text-muted-foreground">
+              동의한 회원에게 저녁 8시에 보내요. 가입 다음 날 안 온 회원은 절반만 보내 비교해요.
+            </span>
+          </span>
+          <Switch checked={values.returnMailEnabled} onCheckedChange={(v) => set("returnMailEnabled", v)} aria-label="재방문 메일 실험" />
         </label>
         <label className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
           <span className="flex flex-col">

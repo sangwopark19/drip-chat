@@ -5,11 +5,13 @@ import { db } from "@/db";
 import { aiModels, characters, chatRooms, imageGenerations, messageFeedback, messages, personas, userNotes, type StatusWindowConfig } from "@/db/schema";
 import { notBlockedRoom, notBlockedWork } from "@/lib/access/blocks";
 import { canUseEarlyModel } from "@/lib/club";
+import { roomLine } from "@/lib/chat-list";
 import { ROOM_MESSAGES_LIMIT } from "@/lib/config";
 import { kstDay } from "@/lib/points";
 import { canSeeAdult, type CurrentUser } from "@/lib/session";
 import { parseFace } from "@/lib/face-frame";
 import { characterAccess, faceImageFrame, faceImageUrl } from "@/lib/queries/characters";
+import { activeStatusWindow } from "@/lib/status-window";
 
 /** 대화 목록의 캐릭터 얼굴: 비공개 에셋을 건너뛴 첫 공개 이미지 (목록 표지가 아니라 대표 이미지) */
 const characterImage = faceImageUrl;
@@ -59,7 +61,7 @@ export async function getRecentRooms(viewer: CurrentUser, limit = 20) {
 
 /**
  * 방의 마지막 메시지를 미리보기로 읽는 데 필요한 컬럼 (chat_rooms ⨝ characters, lib/chat-preview.ts 입력).
- * 홈과 메뉴는 대화 내용을 읽지 않는다.
+ * 메뉴는 대화 내용을 읽지 않고, 홈은 맨 앞 이어보기 방 하나만 읽는다(roomLastLine).
  */
 export const roomPreviewColumns = {
   // 마지막 메시지를 누가 썼는지 (내 메시지면 목록에 '나' 표시를 붙이고 대사를 고르지 않는다)
@@ -106,6 +108,33 @@ export const roomPreviewColumns = {
       where ${personas.userId} = ${chatRooms.userId} and ${personas.isDefault} limit 1)
   )`,
 };
+
+type RoomPreview = {
+  characterName: string; lastMessage: string | null; lastRole: string | null; lastFormat: string | null; lastCommandName: string | null;
+  characterSpeakers: { name: string; aliases: string[] | null }[] | null; characterStatusWindow: StatusWindowConfig | null; previewUserName: string | null;
+};
+
+/** 채팅 목록과 홈이 같은 규칙으로 고르는 마지막 한 줄 */
+export function previewLine(r: RoomPreview, userName: string | null) {
+  return roomLine(r.lastMessage, r.lastRole, {
+    format: r.lastFormat,
+    commandName: r.lastCommandName,
+    cast: r.characterSpeakers?.map((m) => ({ name: String(m.name ?? ""), aliases: Array.isArray(m.aliases) ? m.aliases : [] })),
+    characterName: r.characterName,
+    statusWindow: Boolean(activeStatusWindow(r.characterStatusWindow)),
+    names: { user: r.previewUserName || userName || "나", char: r.characterName },
+  });
+}
+
+/** 홈 맨 앞 이어보기에 보여 줄 마지막 한 줄. 볼 수 있는 방인지는 recentResumes가 확인한 뒤 부른다. 19세 작품은 홈에 내용을 띄우지 않는다. */
+export async function roomLastLine(viewer: CurrentUser, roomId: string) {
+  const [row] = await db
+    .select({ characterName: characters.name, ...roomPreviewColumns })
+    .from(chatRooms)
+    .innerJoin(characters, eq(characters.id, chatRooms.characterId))
+    .where(and(eq(chatRooms.id, roomId), eq(chatRooms.userId, viewer.id), eq(characters.isAdult, false)));
+  return row ? previewLine(row, viewer.name) : null;
+}
 
 /** 채팅 목록: 방마다 마지막 메시지 미리보기, 적용 페르소나·유저노트, 캐릭터 상태 포함 */
 export async function listRooms(userId: string) {
