@@ -39,8 +39,8 @@ export function FilterChips({ items, variant = "chips", local = false, label }: 
     <Container aria-label={label} aria-busy={!!target} className={cn(
       variant === "chips" && "-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 scrollbar-none",
       variant === "period" && "flex flex-wrap gap-1 sm:gap-1.5",
-      variant === "tabs" && "grid grid-cols-2 gap-1 rounded-xl border border-border/70 bg-card p-1 sm:flex sm:self-start",
-      variant === "views" && "flex gap-5 border-b",
+      variant === "tabs" && "flex gap-1 rounded-xl border border-border/70 bg-card p-1 sm:self-start",
+      variant === "views" && "flex flex-wrap gap-x-5 gap-y-1 border-b",
     )}>
       {items.map(item => {
         const active = target ? target === item.href : item.active;

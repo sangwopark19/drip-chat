@@ -88,3 +88,19 @@ export const readerAccounts = sql`
         and not exists(select 1 from internal_users i where i.id = u.id)
         and not exists(select 1 from makers m where m.id = u.id)
     )`;
+
+/**
+ * 보고에 쓰는 '가입' 회원. 한눈에 보기·광고비·가입·대시보드가 이 기준 하나만 쓴다.
+ * 관리자·초기 시험·심사 계정과 클로즈베타 제작자를 빼고, 출시 뒤 제작을 시작한 회원은 남긴다.
+ */
+export const eligibleMember = sql`u.role = 'user' and lower(trim(u.email)) not like '%@drip.local'
+  and u.founding_cohort is distinct from 1
+  and not exists(select 1 from beta_creator_recipients b where b.granted_user_id = u.id)`;
+
+export function reportMembers() {
+  return sql`
+    staff as (${accountExclusions(true)}),
+    members as (
+      select u.id, u.created_at from "user" u where ${eligibleMember} and not exists(select 1 from staff s where s.id = u.id)
+    )`;
+}
