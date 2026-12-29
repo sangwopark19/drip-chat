@@ -48,9 +48,11 @@ function signupRows(from: string, to: string) {
       exists(select 1 from chats c where c.user_id = r.id and c.at >= r.created_at + interval '24 hours' and c.at < r.created_at + interval '48 hours') as returned
     from days d join readers r on r.created_at >= d.starts and r.created_at < d.ends
   ), measured as (
-    select d.day, count(j.id) as signups, count(*) filter(where j.chatted) as chatted, count(*) filter(where j.returned) as returned
+    select d.day, count(j.id) as signups, count(*) filter(where j.chatted) as chatted, count(*) filter(where j.returned) as returned,
+      -- 첫날에는 대화하지 않고 다음 날 처음 대화한 회원도 있어 둘 다 한 회원을 따로 센다.
+      count(*) filter(where j.chatted and j.returned) as chatted_returned
     from days d left join joined j on j.day = d.day group by d.day
-  ) ${unpivot(["signups", "chatted", "returned"])}`);
+  ) ${unpivot(["signups", "chatted", "returned", "chatted_returned"])}`);
 }
 
 function activityRows(from: string, to: string) {
@@ -87,9 +89,11 @@ function mailRows(from: string, to: string) {
   const back = (kind: string) => sql`count(*) filter(where m.kind = ${kind} and m.back)`;
   return rows(sql`${scope(from, to)}, mails as (
     -- 비교군은 보내는 쪽과 같은 때에 나누므로 그 시각부터 24시간을 똑같이 본다.
-    select r.day, r.kind, exists(select 1 from chats c where c.user_id = r.user_id
-      and c.at >= coalesce(r.sent_at, r.created_at) and c.at < coalesce(r.sent_at, r.created_at) + interval '24 hours') as back
-    from return_reminders r where r.day in (select day from days) and (r.sent_at is not null or r.kind = 'control')
+    -- 신청은 제작자와 내부 계정도 할 수 있으므로 대화를 세는 회원(readers)만 남긴다.
+    select s.day, s.kind, exists(select 1 from chats c where c.user_id = s.user_id
+      and c.at >= coalesce(s.sent_at, s.created_at) and c.at < coalesce(s.sent_at, s.created_at) + interval '24 hours') as back
+    from return_reminders s join readers r on r.id = s.user_id
+    where s.day in (select day from days) and (s.sent_at is not null or s.kind = 'control')
   ), measured as (
     select d.day, ${group("asked")} as mail_asked, ${back("asked")} as mail_asked_back, ${group("test")} as mail_test,
       ${back("test")} as mail_test_back, ${group("control")} as mail_control, ${back("control")} as mail_control_back

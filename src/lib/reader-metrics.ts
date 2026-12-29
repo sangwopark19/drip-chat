@@ -4,7 +4,7 @@
 
 /** reader_daily.metric. 앞 묶음은 가입한 날, 나머지는 그 일이 있었던 날에 붙는다. */
 export const READER_METRICS = [
-  "signups", "chatted", "returned",
+  "signups", "chatted", "returned", "chatted_returned",
   "active", "replies", "guest_replies",
   "spent", "spent_back", "spent_paid", "spent_next",
   "mail_asked", "mail_asked_back", "mail_test", "mail_test_back", "mail_control", "mail_control_back",

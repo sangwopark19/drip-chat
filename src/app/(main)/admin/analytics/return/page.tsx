@@ -50,7 +50,7 @@ async function Report() {
   await requireAdmin();
   const { days, cohorts, goals, mailEnabled } = await returnReport();
   const met = goals.filter(goal => goal.state === "met").length;
-  const chatted = sumMetric(cohorts, "chatted");
+  const chatted = sumMetric(cohorts, "chatted"), again = sumMetric(cohorts, "chatted_returned");
   const mails = MAILS.map(row => ({ ...row, total: sumMetric(days, row.count), returned: sumMetric(days, row.back) }));
   return (
     <>
@@ -68,7 +68,7 @@ async function Report() {
           ))}
         </div>
         <p className="text-xs text-muted-foreground">
-          첫날 대화한 회원의 재대화 {percent(sumMetric(cohorts, "returned"), chatted)} ({num(sumMetric(cohorts, "returned"))}/{num(chatted)}명)
+          첫날 대화한 회원의 재대화 {percent(again, chatted)} ({num(again)}/{num(chatted)}명)
         </p>
       </AdminSection>
 
