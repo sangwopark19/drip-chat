@@ -144,7 +144,12 @@ test("방문·가입·결제·광고비를 한 기준으로 세고 독자 전환
   // 어제 들어온 방문이 자정 뒤에 보낸 체험은 어제 수에 넣지 않는다.
   await db.insert(analyticsEvents).values({ id: "midnight", sessionId: "gallery", type: "event", name: "guest_first_send", path: "/", createdAt: at(today) });
   assert.equal((await summary("yesterday")).trials, day.trials);
-  assert.equal((await summary("7")).trials, d.trials + 1);
+  const week = await summary("7");
+  assert.equal(week.trials, d.trials + 1);
+  // 어제만 고른 숫자와 날짜별 표의 어제가 같다.
+  assert.deepEqual(week.daily[1], day.daily[0]);
+  assert.deepEqual([day.daily[0].visitors, day.daily[0].trials, day.daily[0].signups, day.daily[0].revenue, day.daily[0].spend],
+    [day.visitors, day.trials, day.signups, day.money.revenue, day.ads.spend]);
   assert.deepEqual([day.from, day.end, day.visitors, day.signups, day.ads.cpa, day.daily.length], [yesterday, yesterday, 8, 5, 600, 1]);
   const all = await summary("all");
   assert.deepEqual([all.from, all.visitors, all.signups, all.money.revenue, all.before], [shiftDay(today, -9), 9, 6, 8100, null]);

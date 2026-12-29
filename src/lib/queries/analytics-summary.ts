@@ -60,7 +60,8 @@ const read = shareReport(async (start: string | null, end: string, days: number 
       select distinct on (visitor_id) visitor_id, source from visits where span = 0
       order by visitor_id, source = 'direct', auth_entry, started_at, id
     ), sent as (
-      select distinct v.visitor_id, ${dayOf(sql`v.started_at`)} as day from visits v
+      select distinct v.visitor_id, ${dayOf(sql`v.started_at`)} as day,
+        ${dayOf(sql`e.created_at`)} = ${dayOf(sql`v.started_at`)} as same_day from visits v
       join analytics_events e on e.session_id = v.id and e.type = 'event' and e.name = 'guest_first_send'
         and e.created_at < ${until} where v.span = 0
     ), linked as (
@@ -79,10 +80,11 @@ const read = shareReport(async (start: string | null, end: string, days: number 
       where o.status = 'paid' and o.provider in (${providers}) and o.amount > o.refunded_amount
         and o.paid_at >= ${floor} and o.paid_at < ${until}
     ), days as (
+      -- 하루만 골랐을 때와 같은 수. 자정을 넘겨 보낸 체험은 어느 날에도 넣지 않는다.
       select day, sum(visitors)::int as visitors, sum(trials)::int as trials, sum(signups)::int as signups, sum(revenue)::float8 as revenue from (
         select ${dayOf(sql`started_at`)} as day, count(distinct visitor_id) as visitors, 0 as trials, 0 as signups, 0 as revenue
           from visits where span = 0 group by 1
-        union all select day, 0, count(*), 0, 0 from sent group by 1
+        union all select day, 0, count(*), 0, 0 from sent where same_day group by 1
         union all select ${dayOf(sql`created_at`)}, 0, 0, count(*), 0 from joined where span = 0 group by 1
         union all select ${dayOf(sql`paid_at`)}, 0, 0, 0, sum(net) from payments where span = 0 group by 1
       ) d group by day
