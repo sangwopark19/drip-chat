@@ -70,6 +70,11 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
           returnTo={backTo ? `/settings/safety?next=${encodeURIComponent(backTo)}` : "/settings/safety"}
         />
       </SettingsCard>
+      {backTo && !destination && !me.adultVerified && (
+        <Link href={backTo} className="inline-flex min-h-11 items-center justify-center text-sm font-medium text-muted-foreground underline underline-offset-4">
+          나중에 인증하고 보던 화면으로 돌아가기
+        </Link>
+      )}
       <p className="px-1 text-[11px] leading-relaxed text-muted-foreground">
         성인 캐릭터는 청소년유해매체물로서 「정보통신망 이용촉진 및 정보보호 등에 관한 법률」 및 「청소년 보호법」에 따라 19세
         미만의 청소년이 이용할 수 없어요. 휴대폰으로 만 19세 이상인지와 중복 인증 여부를 확인해요. 성인 인증을 마치면

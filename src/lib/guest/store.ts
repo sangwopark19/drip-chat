@@ -38,7 +38,7 @@ function left(rows: Pick<Trial, "turns">[]) {
 function toView(row: Trial, rows: Pick<Trial, "turns">[]): GuestView {
   return {
     id: row.id, work: row.characterId, scene: row.scene, left: left(rows),
-    turns: row.turns.map(({ text, answer }) => ({ text, answer })),
+    turns: row.turns.map(({ text, answer, adult }) => ({ text, answer, ...(adult && { adult }) })),
   };
 }
 
@@ -207,7 +207,8 @@ export async function enterTrialRoom(uid: string, admission: Admission): Promise
     }
     // 광고 도입은 별도 앱 심사 전이므로 웹에서만 연다. 작품의 시작 설정은 회원이 새로 연 방과 같은 기준을 쓴다.
     const approved = ad ? null : await readWork(tx, uid, work.id);
-    await classifyRoom(tx, room.id, false, approved?.scenes.some(s => s.key === start.id) ? start.id : undefined);
+    // 성인 인증을 안내한 장면이 있는 대화는 앱에서 열지 않는다.
+    await classifyRoom(tx, room.id, turns.some(turn => turn.adult), approved?.scenes.some(s => s.key === start.id) ? start.id : undefined);
     if (guest) await tx.update(guestChats).set({ roomId: room.id, turns: [], pending: null, pendingUntil: null })
       .where(eq(guestChats.id, guest.id));
     const membership = guest && turns.length
