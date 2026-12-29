@@ -5,10 +5,11 @@ import { after, before, test } from "node:test";
 import { sql } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { analyticsEvents, analyticsSessions, session, user } from "@/db/schema";
+import { analyticsEvents, analyticsSessions, orders, payoutRequests, refundRequests, reports as flags, session, user } from "@/db/schema";
 import { analyticsScope } from "@/lib/analytics/audience";
 export async function connection() {}
 let reports: typeof import("./analytics");
+let pending: typeof import("./admin").adminPendingCounts;
 
 process.env.PGLITE_DIR = "memory://";
 delete process.env.DATABASE_URL;
@@ -21,6 +22,7 @@ before(async () => {
   });
   try {
     reports = await import("./analytics");
+    pending = (await import("./admin")).adminPendingCounts;
   } finally {
     hooks.deregister();
   }
@@ -119,4 +121,47 @@ test("회원 한 명이나 작품 하나를 볼 때 방문 전체를 먼저 만�
   assert.doesNotMatch(work, /CTE report_sessions/);
   assert.match(work, /analytics_sessions_landing_idx/);
   assert.match(await plan(analyticsScope({ repeated: true }), sql`true`), /CTE report_sessions/);
+});
+
+test("개요는 이전 방문과 자정을 넘긴 기록을 보존하고 동점 상위 목록을 일정하게 표시한다", async () => {
+  await db.delete(analyticsSessions);
+  const { since } = reports.periodRange("1");
+  const before = new Date(since.getTime() - 1000);
+  await db.insert(analyticsSessions).values([
+    { id: "prior", visitorId: "repeat", startedAt: before, lastSeenAt: before, consent: true },
+    ...Array.from({ length: 16 }, (_, i) => ({
+      id: "today" + i, visitorId: i === 0 ? "repeat" : "v" + i, consent: true,
+      landingPath: "/sample/" + (100 - i), pageviews: 1,
+    })),
+  ]);
+  await db.insert(analyticsEvents).values({ id: "after", sessionId: "prior", type: "pageview", path: "/after" });
+  const data = await reports.analyticsOverview("1");
+  assert.equal(data.totals.sessions, 16);
+  assert.equal(data.totals.returning, 1);
+  assert.equal(data.totals.pageviews, 1);
+  assert.equal(data.daily[0].visitors, 1);
+  assert.equal(data.landings.length, 15);
+  assert.equal(data.landings[0].path, "/sample/100");
+  assert.equal(data.landings.at(-1)?.path, "/sample/98");
+});
+
+test("관리자 대기 건수는 신고자 수와 대상 수, 정산 합계, 가장 오래된 미처리 환불을 구분한다", async () => {
+  const initial = await pending();
+  assert.equal(initial.reports, 0);
+  assert.equal(initial.refundRequestOldest, null);
+  const ids = ["pending-a", "pending-b"];
+  await db.insert(user).values(ids.map(id => ({ id, email: id + "@example.test", name: id })));
+  await db.insert(flags).values(ids.map(reporterId => ({ reporterId, targetId: "same", targetType: "character", reason: "spam" })));
+  await db.insert(payoutRequests).values([{ stars: 100 }, { stars: 300 }, { stars: 400, status: "paid" }]);
+  await db.insert(orders).values(ids.map(id => ({ id, kind: "charge", productId: "test", orderName: "test", amount: 1000, provider: "mock" })));
+  const oldest = new Date("2026-12-20T19:11:12.123Z");
+  const quote = { crowns: 1000, quotedAmount: 900, quotedFee: 100, quotedBonus: 0 };
+  await db.insert(refundRequests).values([
+    { ...quote, orderId: ids[0], createdAt: oldest },
+    { ...quote, orderId: ids[1], createdAt: new Date(0), status: "completed" },
+  ]);
+  const counts = await pending();
+  assert.deepEqual([counts.reports, counts.reportTargets, counts.payouts, counts.payoutStars], [2, 1, 2, 400]);
+  assert.equal(counts.refundRequests, 1);
+  assert.deepEqual(counts.refundRequestOldest, oldest);
 });

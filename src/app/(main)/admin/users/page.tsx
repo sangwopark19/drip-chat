@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AdminLink as Link } from "@/components/admin/navigation";
 import { formatDay, num } from "@/components/admin/format";
 import { AdminHeader, AdminSkeleton, adminHref, EmptyState, FilterChips, Pager, Pill, SearchBox, TableFrame } from "@/components/admin/ui";
 import { GradeBadge } from "@/components/badges/user-badge";
@@ -71,7 +71,7 @@ async function UsersList({ searchParams }: { searchParams: PageProps<"/admin/use
               {items.map((u) => (
                 <TableRow key={u.id}>
                   <TableCell className="px-4">
-                    <Link href={`/admin/users/${u.id}`} className="flex min-w-0 items-center gap-2.5 hover:underline">
+                    <Link prefetch={false} href={`/admin/users/${u.id}`} className="flex min-w-0 items-center gap-2.5 hover:underline">
                       <Avatar className="size-8">
                         {u.image && <AvatarImage src={u.image} alt="" />}
                         <AvatarFallback className="text-xs">{u.name.slice(0, 1)}</AvatarFallback>

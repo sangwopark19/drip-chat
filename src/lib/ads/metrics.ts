@@ -1,4 +1,4 @@
-import type { CreativeReport } from "@/lib/queries/creative-funnel";
+import type { CreativeCounts, CreativeReport } from "@/lib/queries/creative-funnel";
 
 export function rate(count: number, base: number) {
   return base > 0 ? (100 * count / base).toFixed(1) + "%" : "—";
@@ -27,4 +27,19 @@ export function efficiency(row: Pick<CreativeReport, "costs" | "visitDays" | "re
   const unit = (count: number) => ready && spend > 0 && count > 0 ? Math.round(spend / count) : null;
   return { spend: amounts.length ? spend : null, missing, roas: ready ? rate(row.revenue, spend) : "—",
     signupCost: unit(row.signups), payerCost: unit(row.firstPayers) };
+}
+
+export type CreativeCost = { creative: string; day: string; amount: number; fixed: boolean; reportedAmount: number | null };
+
+/** 편집 후 새로 받은 비용과 현재 기간의 방문 집계를 합친다. */
+export function withCreativeCosts(counts: CreativeCounts[], costs: CreativeCost[]): CreativeReport[] {
+  return counts.map(row => {
+    const spend = costs.filter(c => c.creative === row.creative);
+    return {
+      ...row,
+      originals: Object.fromEntries(spend.map(c => [c.day, c.reportedAmount])),
+      fixedDays: spend.filter(c => c.fixed).map(c => c.day),
+      costs: Object.fromEntries(spend.map(c => [c.day, c.amount])),
+    };
+  });
 }

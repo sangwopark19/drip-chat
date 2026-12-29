@@ -3,26 +3,21 @@ import type { Metadata } from "next";
 import { AnalyticsTabs, deviceLabel, PERIOD_LABEL } from "@/components/admin/analytics/parts";
 import { ReaderMargin } from "@/components/admin/analytics/reader-margin";
 import { getSetting } from "@/lib/settings";
-import { AdCost } from "@/components/admin/analytics/ad-cost";
+import { ReaderBreakdown, ReaderPeriod } from "@/components/admin/analytics/reader-breakdown";
+import { cost, Facts, money, ms, perHundred, ratio } from "@/components/admin/analytics/reader-facts";
+import { shareReport } from "@/lib/queries/share-report";
 import { num } from "@/components/admin/format";
-import { AdminHeader, AdminSection, AdminSkeleton, adminHref, EmptyState, FilterChips, Panel, StatCard, TableFrame } from "@/components/admin/ui";
+import { AdminHeader, AdminSection, AdminSkeleton, EmptyState, Panel, StatCard, TableFrame } from "@/components/admin/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { pick } from "@/lib/queries/admin";
-import { ANALYTICS_PERIODS, periodRange } from "@/lib/queries/analytics";
+import { ANALYTICS_PERIODS, periodRange, type AnalyticsPeriod } from "@/lib/queries/analytics";
 import { publicCampaignNames } from "@/lib/queries/scene-share";
-import { readerFunnel, type Entry, type Cohort } from "@/lib/queries/reader-funnel";
+import { readerFunnel } from "@/lib/queries/reader-funnel";
 import { requireAdmin } from "@/lib/session";
 import { SOCIAL_PROVIDER_LABELS } from "@/lib/social-auth-shared";
 
 export const metadata: Metadata = { title: "독자 전환" };
 const path = "/admin/analytics/readers";
-const splits = { source: "매체·소재", screen: "기기", day: "날짜" } as const;
-const splitKeys = Object.keys(splits) as (keyof typeof splits)[];
-const ratio = (a: number, b: number) => b ? `${num(a)} / ${num(b)}` : "관찰 전";
-const perHundred = (a: number, b: number) => b ? `${(a * 100 / b).toFixed(2)}명` : "—";
-const ms = (t: number | null) => t === null ? "—" : `${(t / 1000).toFixed(1)}초`;
-const money = (won: number) => `${num(won)}원`;
-const cost = (usd: number) => `$${usd.toFixed(4)}`;
 
 export default function ReaderPage({ searchParams }: PageProps<typeof path>) {
   return (
@@ -34,79 +29,36 @@ export default function ReaderPage({ searchParams }: PageProps<typeof path>) {
   );
 }
 
-function Facts({ items }: { items: [string, number | string][] }) {
-  return (
-    <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
-      {items.map(([label, value]) => (
-        <div key={label} className="flex items-baseline justify-between gap-3 border-b border-border/50 pb-2">
-          <dt className="text-muted-foreground">{label}</dt>
-          <dd className="shrink-0 font-medium tabular-nums">{typeof value === "number" ? num(value) : value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function Breakdown({ entry: e, cohort: c, name }: { entry?: Entry; cohort?: Cohort; name?: string }) {
-  return (
-    <details className="rounded-xl border bg-card px-4 py-3">
-      <summary className="cursor-pointer text-sm">
-        <span className="font-semibold [overflow-wrap:anywhere]">{name ?? e?.label ?? c?.label}</span>
-        {name && <span className="mt-1 block text-xs text-muted-foreground [overflow-wrap:anywhere]">{e?.label ?? c?.label}</span>}
-        <span className="mt-1 block text-xs text-muted-foreground tabular-nums">
-          방문 {num(e?.browsers ?? 0)} · 가입 {num(c?.members ?? 0)} · 새 답변 {num(c?.answered ?? 0)} · 이관 후 새 답변 {num(c?.transferReply ?? 0)} · 첫 충전 {num(c?.buyers ?? 0)}
-        </span>
-      </summary>
-      {e && <>
-        <h3 className="mt-5 mb-3 text-xs font-semibold">방문 브라우저</h3>
-        <Facts items={[
-          ["첫 조작", e.interaction], ["첫 대사 전체 표시", e.opening], ["체험 입력창", e.input], ["추천 답장 표시", e.suggestions],
-          ["입력창 표시까지", ms(e.inputMs)], ["첫 전송", e.send], ["추천 답장 사용", e.suggested],
-          ["첫 답변 표시", e.reply], ["5회 표시", e.five], ["가입 안내", e.prompt],
-          ["5회 후 가입 선택", e.promptSignup], ["5회 후 로그인 선택", e.promptLogin],
-          ["외부 열기·주소 복사", e.switched], ["이어가기 번호 복사", e.codeCopied], ["외부 인증 화면", e.resumed], ["인증 화면 전체", e.signup],
-          ["카카오 시작", e.kakao], ["Google 시작", e.google], ["Apple 시작", e.apple],
-          ["간편 가입 동의 화면", e.consent], ["이관 요청", e.login], ["자동 복귀", e.automatic], ["다른 브라우저에서 자동 복귀", e.passed],
-          ["번호 요청", e.challenge], ["번호 복귀", e.recovered], ["만료·이관 불가", e.expired + e.blocked],
-        ]} />
-      </>}
-      {c && <>
-        <h3 className="mt-5 mb-3 text-xs font-semibold">신규 계정</h3>
-        <Facts items={[
-          ["타인 작품 전송", c.sent], ["답변 성공", c.answered], ["같은 방 5회", c.five],
-          ["체험 이관", c.transfer], ["이관 후 새 전송", c.transferSent], ["이관 후 새 답변", c.transferReply],
-          ["방문 100개당 이관 후 새 답변", perHundred(c.linkedReply,e?.browsers ?? 0)],
-          ["다음 날 재대화", ratio(c.returned,c.activeD1)], ["충전 제안", c.offered],
-          ["상품 선택", c.selected], ["결제 동의", c.accepted], ["주문", c.ordered],
-          ["7일 첫 충전", ratio(c.bought7,c.ready7)], ["30일 재충전", ratio(c.repeat30,c.ready30)], ["유료분 사용", c.used],
-          ["첫 충전 순액", money(c.firstNet)], ["누적 충전 순액", money(c.net)], ["대화방 원가", cost(c.usd)],
-          ["첫 충전 전 원가", cost(c.priorCost)], ["미충전자 원가", cost(c.unpaidCost)], ["정산 안분 추정", `${num(Math.round(c.makerStars))}플로린`],
-        ]} />
-        {c.dimension === "source" && <AdCost signups={c.members} chats={c.answered} payers={c.buyers} />}
-      </>}
-    </details>
-  );
-}
-
 async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchParams">) {
   await requireAdmin();
   const params = await searchParams;
   const period = pick(params.period, ANALYTICS_PERIODS, "7");
-  const split = pick(params.by, splitKeys, "source");
+  return <>
+    <ReaderPeriod period={period} choices={ANALYTICS_PERIODS.map(key => ({ key, label: PERIOD_LABEL[key] }))} />
+    <Suspense key={period} fallback={<AdminSkeleton rows={4} />}><Results period={period} /></Suspense>
+  </>;
+}
+
+const read = shareReport((since: string) => readerFunnel(new Date(since)));
+
+async function Results({ period }: { period: AnalyticsPeriod }) {
   const { since, from, today } = periodRange(period);
-  const [{ entries, cohorts, actions: a, sales: s, callbacks }, usdKrw] = await Promise.all([readerFunnel(since), getSetting("usdKrw")]);
+  const [{ entries, cohorts, actions: a, sales: s, callbacks }, usdKrw] = await Promise.all([read(since.toISOString()), getSetting("usdKrw")]);
   const e = entries.find(r => r.dimension === "total")!;
   const c = cohorts.find(r => r.dimension === "total")!;
-  const visits = new Map(entries.filter(r => r.dimension === split).map(r => [r.label, r]));
-  const joins = new Map(cohorts.filter(r => r.dimension === split).map(r => [r.label, r]));
-  const labels = [...new Set([...joins.keys(), ...visits.keys()])];
-  if (split === "day") labels.sort().reverse();
-  const shareNames = split === "source" ? await publicCampaignNames(labels.slice(0, 100)) : null;
+  // 세 분류가 같은 SQL 결과에 들어 있다. 화면에서 볼 수 있는 상위 100행만 보낸다.
+  const groups = (["source", "screen", "day"] as const).map(split => {
+    const visits = new Map(entries.filter(r => r.dimension === split).map(r => [r.label, r]));
+    const joins = new Map(cohorts.filter(r => r.dimension === split).map(r => [r.label, r]));
+    const labels = [...new Set([...joins.keys(), ...visits.keys()])];
+    if (split === "day") labels.sort().reverse();
+    return { split, more: labels.length > 100, rows: labels.slice(0, 100).map(label => ({
+      label, entry: visits.get(label), cohort: joins.get(label),
+    })) };
+  });
+  const names = await publicCampaignNames(groups[0].rows.map(row => row.label));
   return (
     <>
-      <FilterChips items={ANALYTICS_PERIODS.map(p => ({
-        label: PERIOD_LABEL[p], href: adminHref(path, { period: p, by: split }), active: period === p,
-      }))} />
       <AdminSection title="신규 회원" description={`${from} ~ ${today} 한국 시간 · 이 기간에 가입한 계정의 현재까지 기록이에요.`}>
         <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <StatCard label="가입" value={`${num(c.members)}명`} sub={`방문 연결 ${num(c.linked)}명 · 작품 보유 ${num(c.creators)}명`} />
@@ -134,10 +86,7 @@ async function Report({ searchParams }: Pick<PageProps<typeof path>, "searchPara
       </AdminSection>
 
       <AdminSection title="유입과 전환 비교" description="가입 전 24시간 이내 인증이나 체험 이관으로 연결된 방문 중 마지막 태그 유입을 우선해요. 인증용 브라우저 전환보다 원래 유입을 우선해요. 뒤늦은 결제도 그 출처에 포함해요. 날짜별 방문은 도착일, 회원은 가입일로 나눠요.">
-        <FilterChips items={splitKeys.map(key => ({ label: splits[key], href: adminHref(path, { period, by: key }), active: key === split }))} />
-        {!labels.length && <EmptyState>이 기간에 집계할 방문 또는 가입이 없어요.</EmptyState>}
-        {labels.slice(0, 100).map(label => <Breakdown key={label} name={shareNames?.get(label)} entry={visits.get(label)} cohort={joins.get(label)} />)}
-        {labels.length > 100 && <p className="text-xs text-muted-foreground">가입이 많은 순으로 100개까지 표시해요.</p>}
+        <ReaderBreakdown period={period} groups={groups} names={names} />
       </AdminSection>
 
       <AdminSection title="체험과 인증" description="분석을 켠 방문 브라우저 수예요. 같은 브라우저의 반복 행동은 한 번만 세고 앱 전환 전후는 별개로 세요.">

@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
-import Link from "next/link";
+import { AdminLink as Link } from "@/components/admin/navigation";
 import { usePathname } from "next/navigation";
 import {
   BadgeCheck,

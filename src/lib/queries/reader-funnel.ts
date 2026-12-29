@@ -21,7 +21,7 @@ const dimensions = sql`case when grouping(source) = 0 then 'source' when groupin
 type Group = { dimension: "total" | "source" | "screen" | "day"; label: string };
 
 /** 세션 인증 또는 서버의 체험 이관 기록으로만 방문과 계정을 연결한다. 검색어·원문 경로·광고 클릭 ID를 반환하지 않는다. */
-function visits(since: Date, until: Date) {
+function visits(since: Date, until: Date, linkedOnly = false) {
   return sql`
     ${analyticsScope({ readers: true })},
     visits as (
@@ -49,6 +49,10 @@ function visits(since: Date, until: Date) {
       from report_sessions s
       where s.started_at >= ${time(since)} - interval '24 hours' and s.started_at < ${time(until)}
         and s.consent and s.visitor_id is not null and ${externalTrialVisit}
+        -- 가입 연결에는 로그인했거나 이관을 마친 방문만 필요하다. 익명 방문의 매체·기기 계산을 건너뛴다.
+        ${linkedOnly ? sql`and (s.user_id is not null or s.id in (
+          select session_id from ad_guest_trials where user_id is not null and imported_through < ${time(until)}
+        ))` : sql``}
     )`;
 }
 
@@ -75,6 +79,7 @@ function browserRows(since: Date, until: Date) {
         case when e.props->>'ms' ~ '^[0-9]{1,6}$' then (e.props->>'ms')::int end as ms
       from analytics_events e where e.created_at >= ${time(since)} - interval '15 minutes'
         and e.created_at < ${time(until)} and e.type in ('event', 'pageview')
+        and (e.name <> '' or e.path in ('/login','/signup','/pricing','/bl','/hl','/gl','/romance','/drip-only'))
     )
     select ${dimensions}, count(distinct v.visitor_id)::int as browsers,
       ${count(sql`name = 'reader_interaction' and path = v.landing_path`)} as interaction,
@@ -129,7 +134,7 @@ export type Cohort = Group & {
 function cohortRows(since: Date, until: Date) {
   const end = time(until);
   return rows<Cohort>(sql`
-    with ${visits(since, until)}, linked_visits as (
+    with ${visits(since, until, true)}, linked_visits as (
       select id, user_id from visits where user_id is not null
       union
       -- 인앱에서 시작해 외부 브라우저에서 가입하면 원래 방문의 user_id가 비어 있을 수 있다.

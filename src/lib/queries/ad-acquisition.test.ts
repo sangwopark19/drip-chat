@@ -6,7 +6,7 @@ import { adDailyCosts, adGuestTrials, analyticsSessions, betaCreatorRecipients, 
 import { CREATIVES } from "@/lib/ads/creatives";
 import { AD_WORK } from "@/lib/guest/scenes";
 import { kstDay, shiftDay } from "@/lib/points";
-import { acquisitionReport, adAcquisition, memberReport, signupDays } from "./ad-acquisition";
+import { acquisitionReport, adAcquisition, memberReport } from "./ad-acquisition";
 
 delete process.env.DATABASE_URL;
 process.env.PGLITE_DIR = "memory://";
@@ -94,10 +94,13 @@ test("계정은 가입일, 광고는 원래 방문일 기준으로 중복 없이
   assert.deepEqual(oneDays, [today]);
   assert.equal(oneCosts.length, 2);
   assert.equal(one.total.signups, 1);
-  const all = memberReport(report, await signupDays(null, today));
+  const combined = await adAcquisition(null, today, true);
+  assert.deepEqual(combined.report, report);
+  assert.equal((await adAcquisition(today, today)).members, null);
+  const all = combined.members!;
   assert.deepEqual([all.signups, all.linked, all.before, all.during, all.excluded], [5, 2, 1, 4, 1]);
   assert.deepEqual([all.cpa, all.duringCpa, all.filteredCpa], [32, 40, 40]);
-  const current = memberReport(one, await signupDays(today, today));
+  const current = (await adAcquisition(today, today, true)).members!;
   assert.deepEqual([current.signups, current.linked, current.before, current.cpa, current.daily[0].total.cpa], [4, 2, 0, 15, 15]);
 });
 

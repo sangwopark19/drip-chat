@@ -1,10 +1,8 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
 import { num } from "@/components/admin/format";
-import { EmptyState, TableFrame } from "@/components/admin/ui";
+import { EmptyState, FilterChips, TableFrame } from "@/components/admin/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { AnalyticsPeriod } from "@/lib/queries/analytics";
-import { cn } from "@/lib/utils";
 
 /*
  * 방문 분석 관리자 화면 공용 부품 (서버 컴포넌트).
@@ -22,23 +20,7 @@ const TABS = [
 ] as const;
 
 export function AnalyticsTabs({ active }: { active: (typeof TABS)[number]["href"] }) {
-  return (
-    <nav aria-label="방문 분석 화면" className="grid grid-cols-2 gap-1 rounded-xl border border-border/70 bg-card p-1 sm:flex sm:self-start">
-      {TABS.map((tab) => (
-        <Link
-          key={tab.href}
-          href={tab.href}
-          aria-current={tab.href === active ? "page" : undefined}
-          className={cn(
-            "flex h-8 flex-1 items-center justify-center rounded-lg px-3 text-[13px] font-medium whitespace-nowrap transition-colors sm:flex-none",
-            tab.href === active ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {tab.label}
-        </Link>
-      ))}
-    </nav>
-  );
+  return <FilterChips label="방문 분석 화면" variant="tabs" items={TABS.map(tab => ({ ...tab, active: tab.href === active }))} />;
 }
 
 /** 3분 12초 / 48초 */
