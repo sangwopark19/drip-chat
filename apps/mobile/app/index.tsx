@@ -70,6 +70,7 @@ function RoomAvatar({item}: {item:z.infer<typeof recent>["items"][number]}) {
   return uri ? <Image style={s.avatar} source={{uri}}/> : <View style={s.avatar}><Text style={s.initial}>{Array.from(item.title)[0]}</Text></View>;
 }
 export default function Home() {
+  const backAction = useRef<(() => boolean) | null>(null);
   const [screen, show] = useState<Screen>("탐색");
   const [explore, setExplore] = useState({detail: false, ranking: false});
   const [visit, revisit] = useState(0);
@@ -276,6 +277,7 @@ export default function Home() {
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (covered || status === "withdrawal") return false;
+      if (backAction.current?.()) return true;
       if (screen === "탐색" || screen === "랭킹") {
         if (explore.detail || !explore.ranking) return false;
         setExplore({detail:false,ranking:false});
@@ -386,6 +388,7 @@ export default function Home() {
           {web ? (
             <SecureView
               key={screen + room + visit}
+              backAction={backAction}
               ranking={screen==="랭킹"}
               onExplore={(detail,ranking)=>setExplore({detail,ranking})}
               roomId={screen === "방" ? room : undefined}

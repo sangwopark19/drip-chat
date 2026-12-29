@@ -1,13 +1,13 @@
-import { AppState, BackHandler, Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import { bridgeDocument } from "./policy";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { WebView } from "react-native-webview";
 import { randomUUID } from "expo-crypto";
 import { bridgeReceiver } from "@areun/mobile-contracts";
 import { bindViewSession, buildNumber, origin } from "./client";
 
 export function SecureView({
-  ranking, onExplore,
+  ranking, onExplore, backAction,
   roomId,
   studio,
   open,
@@ -16,6 +16,7 @@ export function SecureView({
   error,
 }: {
   ranking: boolean;
+  backAction: { current: (() => boolean) | null };
   onExplore: (detail: boolean, ranking: boolean) => void;
   roomId?: string;
   studio?: boolean;
@@ -32,13 +33,10 @@ export function SecureView({
   });
   const sent = useRef(false);
   const inDetail = useRef(false);
-  useEffect(() => {
-    const listener = BackHandler.addEventListener("hardwareBackPress", () => {
+  useImperativeHandle(backAction, () => () => {
       if (!inDetail.current) return false;
       ref.current?.postMessage(JSON.stringify({ type: "BACK", nonce: channel.nonce, epoch: channel.epoch }));
       return true;
-    });
-    return () => listener.remove();
   }, [channel]);
   const documentURL = useRef<string | null>(null);
   const uri = origin + "/m/bootstrap";
