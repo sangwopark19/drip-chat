@@ -7,7 +7,7 @@ import { asc, eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { browserEntryPath, withGuestPass } from "@/components/auth/auth-entry";
 import { db, closeDb, getDb } from "@/db";
-import { characters, chatRooms, guestChats, messages, user, userBlocks } from "@/db/schema";
+import { characters, chatRooms, guestChats, messages, roomClassifications, user, userBlocks } from "@/db/schema";
 import { COMMUNITY_SOURCES } from "@/lib/community-entry";
 import { AD_START, AD_WORK, advertisedScene, chosenScene, communityScene, guestEligible, guestPath, guestResumeId, guestScenario, openings, roomScenario, trialPath } from "./scenes";
 import { GUEST_PASS_FORMAT, GUEST_PASS_TTL } from "./pass";
@@ -174,6 +174,23 @@ test("가입하면 시작한 장면의 방으로 옮기고, 다른 작품의 대
   assert.equal((await store.guestState(token, a.id)).view, null);
 });
 
+test("성인 인증을 안내한 답변은 새로고침하거나 가입한 뒤에도 남고, 그 대화는 앱에서 열지 않는다", async () => {
+  const [plain, hot] = [await publish("가"), await publish("나")];
+  await talk(plain.id, 2);
+  const id = await talk(hot.id, 1);
+  const hold = await store.reserveTurn(token, { id, work: hot.id, scene: scene.id }, 1);
+  const saved = await store.finishTurn(id, hold.pending!, { ...answer(1), adult: true });
+  assert.deepEqual(saved?.turns.map(turn => turn.adult), [undefined, true]);
+  assert.deepEqual((await store.guestState(token, hot.id)).view?.turns, saved?.turns);
+  const entered = await store.enterTrialRoom("reader", { id, token });
+  assert.ok("roomId" in entered);
+  const [other] = await store.moveOtherTrials("reader", { token });
+  const rooms = await db.select().from(roomClassifications);
+  assert.deepEqual([entered.roomId, other.roomId].map(room => rooms.find(r => r.roomId === room)?.adultSeen), [true, false]);
+  const moved = await db.select().from(messages).where(eq(messages.roomId, entered.roomId)).orderBy(asc(messages.createdAt));
+  assert.deepEqual(moved.map(m => m.content), ["질문 0", saved!.turns[0].answer.replace(/[\uE000\uE001]/g, "@"), "질문 1", "답변 1"]);
+});
+
 test("이관하기 전의 번호로 작품과 장면만 알 수 있고 대화 내용은 읽을 수 없다", async () => {
   const a = await publish("가");
   const id = await talk(a.id, 1);
@@ -242,6 +259,9 @@ test("표 없이 여는 주소에는 이어가기 번호나 쿼리를 전달하�
   const row = await store.createGuest(token, AD_WORK, "wish");
   const path = guestPath(row.id);
   assert.equal(guestResumeId(path), row.id);
+  // 성인 인증으로 이어지는 주소는 가입·로그인과 브라우저 전환을 거쳐도 남는다.
+  assert.equal(guestResumeId(guestPath(row.id, true)), row.id);
+  assert.equal(browserEntryPath("signup", guestPath(row.id, true)), "/signup?next=" + encodeURIComponent(path + "&adult=1"));
   assert.equal(browserEntryPath("login", path), "/login?next=" + encodeURIComponent(path));
   assert.equal(browserEntryPath("signup", path + "&code=private"), "/signup");
   assert.match(store.recoveryCode(row.id, "test"), /^\d{8}$/);

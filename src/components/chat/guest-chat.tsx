@@ -10,6 +10,7 @@ import { HideAppHeader } from "@/components/layout/hide-app-header";
 import { withNext } from "@/components/auth/safe-next";
 import { elapsedMs, nowMs, whenVisible } from "@/lib/analytics/visible";
 import { trackEvent } from "@/lib/analytics/track";
+import { adultCheckPath } from "@/lib/adult-entry";
 import { speakerResolver } from "@/lib/cast-format";
 import { segmentReply } from "@/lib/chat-segments";
 import { GUEST_TEXT_MAX, guestName, guestPath, isScene, type GuestView } from "@/lib/guest/scenes";
@@ -52,6 +53,8 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState("");
   const [error, setError] = useState<{ message: string; reload: boolean } | null>(null);
+  /** 입력창 대신 성인 인증 안내를 보여 주는지. 안내가 붙은 답변을 받은 채 새로고침해도 다시 보여 준다. */
+  const [gated, setGated] = useState(Boolean(initial?.turns.at(-1)?.adult));
   const [nudged, setNudged] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const choices = useRef<HTMLDivElement>(null);
@@ -76,10 +79,12 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
   const short = variant === "short";
   const showChoices = !count && !sending && !draft;
   const done = left <= 0;
-  const nudge = left === NUDGE_LEFT && Boolean(count) && !sending && !nudged;
+  const nudge = left === NUDGE_LEFT && Boolean(count) && !sending && !nudged && !gated;
   const next = view && (count || ad) ? guestPath(view.id) : start;
   const signup = withNext("/signup", next);
   const login = withNext("/login", next);
+  // 나눈 대화가 있으면 저장한 뒤, 없으면 바로 성인 인증 화면을 연다.
+  const adultNext = view && (count || ad) ? guestPath(view.id, true) : adultCheckPath(start);
   const resolve = useMemo<ResolveSpeaker>(() => {
     const speaker = speakerResolver({ mainName: name, userName: guestName(scene), cast: [], images: [] });
     return value => {
@@ -181,11 +186,19 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
       }
       if (updated.turns.length === 1) trackEvent("guest_first_reply");
       if (updated.left === 0) trackEvent("guest_signup_prompt");
+      if (updated.turns.at(-1)?.adult) {
+        trackEvent("guest_adult_gate", { turn: updated.turns.length });
+        setGated(true);
+      }
     } catch (e) {
       submitted.current.delete(count + 1);
+      setDraft(text);
+      if (e instanceof GuestRequestError && e.adult) {
+        trackEvent("guest_adult_gate", { turn: count + 1 });
+        return setGated(true);
+      }
       const status = e instanceof GuestRequestError ? e.status : 0;
       trackEvent("guest_submit_error", { turn: count + 1, status });
-      setDraft(text);
       const message = e instanceof GuestRequestError && e.message ? e.message : "연결이 끊겼어요. 작성한 답장은 남아 있어요.";
       setError({ message, reload: status === 403 || status === 409 });
     } finally {
@@ -279,7 +292,33 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
         <div className={cn("shrink-0 border-t px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))]",
           "max-h-[calc(100%-5rem)] overflow-y-auto overscroll-contain",
           short && "[@container(height<26rem)]:pt-2", done && "border-primary/15 bg-linear-to-b from-primary/5 to-background")}>
-          {done ? (
+          {gated ? (
+            <div ref={prompt} role="alert" className="mx-auto max-w-md text-center break-keep">
+              <h2 className="flex items-center justify-center gap-2 text-lg font-bold tracking-tight [@container(height<26rem)]:text-base">
+                <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full border-2 border-red-600 bg-white text-xs font-black text-black">19</span>
+                여기부터는 성인 인증이 필요해요
+              </h2>
+              <p className="mt-1 text-balance text-sm text-muted-foreground">
+                가입하고 휴대폰으로 만 19세 이상인지 확인하면 성인 작품을 볼 수 있어요.{Boolean(count) && " 지금까지 나눈 대화도 저장돼요."}
+              </p>
+              {signupBonus && (
+                <p className="mt-2 text-sm [@container(height<26rem)]:hidden">
+                  <strong className="text-primary">신규 가입 시 {SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</strong>
+                  <span className="text-xs text-muted-foreground"> · {SIGNUP_BONUS_DAYS}일간 사용</span>
+                </p>
+              )}
+              <a href={withNext("/signup", adultNext)} onClick={() => trackEvent("guest_early_entry", { place: "adult", target: "signup" })}
+                className="mt-3 flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-primary font-semibold text-primary-foreground hover:bg-primary/90 [@container(height<26rem)]:mt-2">
+                가입하고 성인 인증하기<ArrowRight aria-hidden className="size-4" />
+              </a>
+              <div className="mt-1 flex flex-wrap items-center justify-center gap-x-5 text-sm">
+                {!done && <button type="button" onClick={() => { setGated(false); requestAnimationFrame(() => input.current?.focus()); }}
+                  className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-4">다른 말로 이어가기</button>}
+                <a href={withNext("/login", adultNext)} onClick={() => trackEvent("guest_early_entry", { place: "adult", target: "login" })}
+                  className="inline-flex min-h-11 items-center text-muted-foreground underline underline-offset-4">로그인</a>
+              </div>
+            </div>
+          ) : done ? (
             <div ref={prompt} className="mx-auto max-w-md text-center break-keep">
               <h2 className="text-lg font-bold tracking-tight [@container(height<26rem)]:text-base" aria-live="polite">
                 {!count ? "무료 대화를 모두 썼어요" : ad || speaks ? name + "에게 다음 답장을 보내볼까요?" : "다음 이야기를 이어가 볼까요?"}

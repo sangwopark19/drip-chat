@@ -26,6 +26,7 @@ const EVENT_LABEL: Record<string, string> = {
   guest_signup_prompt: "체험 5회 수신",
   guest_prompt_visible: "체험 가입 안내 표시",
   guest_submit_error: "체험 전송 실패",
+  guest_adult_gate: "체험 성인 인증 안내",
   guest_early_entry: "체험 중 가입·로그인 선택",
   guest_auth_entry: "체험 종료 후 가입·로그인 선택",
   guest_join_start: "인증 후 체험 이관 요청",

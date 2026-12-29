@@ -1,7 +1,8 @@
 import type { GuestView } from "@/lib/guest/scenes";
 
 export class GuestRequestError extends Error {
-  constructor(readonly status: number, message: string) {
+  /** adult: 답변 없이 가입과 성인 인증을 안내하는 응답 */
+  constructor(readonly status: number, message: string, readonly adult = false) {
     super(message);
   }
 }
@@ -11,7 +12,7 @@ export async function requestGuest(body: object): Promise<GuestView> {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   const data = await response.json();
-  if (!response.ok || !data.view) throw new GuestRequestError(response.status, data.error);
+  if (!response.ok || !data.view) throw new GuestRequestError(response.status, data.error, data.adult === true);
   return data.view;
 }
 
