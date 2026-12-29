@@ -62,6 +62,12 @@ const NEW_DAYS = 30;
 const CHIP = "flex h-[38px] items-center rounded-full border px-3 text-sm font-semibold";
 const PRESS = "transition-opacity active:opacity-70";
 
+/** 기기의 뒤로 가기. 창이 겹쳐 있으면 나중에 연 맨 위 창부터 닫는다. */
+export function closeTopDialog() {
+  const dialog = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")].at(-1);
+  dialog?.close();
+  return !!dialog;
+}
 function Brand() {
   return (
     <span className="inline-flex items-end gap-1.5" aria-label="아른">
@@ -562,9 +568,8 @@ function Explore(props: Props) {
   }, [selected, tab, state]);
   useEffect(() => {
     registerBack(() => {
-      const dialog = document.querySelector("dialog[open]");
-      if (dialog instanceof HTMLDialogElement) dialog.close();
-      else if (selected) close();
+      if (closeTopDialog()) return;
+      if (selected) close();
       else change("홈");
     });
   }, [registerBack, selected]);

@@ -57,6 +57,8 @@ async function verify() {
               messages: [{ role: "assistant", id: "a", text: '@도윤@ "반가워요."\nimg:clock' }],
               statusWindow: { display: { title: "게임 현황", fields: [{ id: "gameLevel", label: "레벨", key: "레벨", initial: "1" }] }, values: { gameLevel: "2" } } });
           if (screen === "room" && path === "/api/mobile/v1/rooms/test/position") return reply({});
+          if (screen === "room" && path === "/api/mobile/v1/reports/preview")
+            return reply({ items: [{ id: "a", text: "반가워요.", role: "assistant" }], previewProof: "test" });
           if (screen === "room" && path === "/api/mobile/v1/attendance")
             return reply({ state: "ready", reward: 150, days: 7, stamps: { filled: 2, total: 28, bonuses: [{ day: 3, bonus: 50 }] },
               next: null, free: { name: "무료 모델", limit: 2, left: 2, ready: true, own: false } });
@@ -120,6 +122,17 @@ async function verify() {
         await page.getByRole("button",{name:"크게",exact:true}).click();
         await page.getByRole("button",{name:"닫기",exact:true}).click();
         assert.equal(await field.inputValue(), "고장 났나요?");
+        // 기기의 뒤로 가기는 겹쳐 연 창 가운데 맨 위부터 닫는다.
+        const reasons = page.locator('dialog[aria-label="답변 신고"]'), review = page.locator('dialog[aria-label="보낼 내용 확인"]');
+        await page.getByRole("button", { name: "답변 신고" }).first().click();
+        await reasons.getByText("스팸·광고").click();
+        await reasons.getByRole("button", { name: "다음" }).click();
+        await review.waitFor();
+        await dispatch("BACK");
+        await review.waitFor({ state: "detached" });
+        assert.equal(await reasons.count(), 1);
+        await dispatch("BACK");
+        await reasons.waitFor({ state: "detached" });
         await page.getByRole("button", { name: "단축어 열기" }).click();
         await page.getByRole("option", { name: /시계를 고친다/ }).click();
         assert.equal((await field.inputValue()).trimEnd(), "/수리 고장 났나요?");

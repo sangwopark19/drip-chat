@@ -33,8 +33,10 @@ export const recent = z.object({
     }),
   ),
 });
+/** 한 요청으로 지우는 방의 최대 개수. 앱은 더 많이 고르면 나눠 보낸다. */
+export const ROOM_REMOVAL_MAX = 200;
 /** 채팅 목록의 편집에서 고른 방 */
-export const roomRemoval = z.strictObject({ ids: z.array(z.uuid()).min(1).max(200) });
+export const roomRemoval = z.strictObject({ ids: z.array(z.uuid()).min(1).max(ROOM_REMOVAL_MAX) });
 const turnBase = {
   generationId,
   contextRev: z.int().nonnegative(),

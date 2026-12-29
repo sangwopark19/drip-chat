@@ -23,7 +23,7 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import * as LocalAuth from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
 import { z } from "zod";
-import { consents, profile, recent } from "@areun/mobile-contracts";
+import { consents, profile, recent, ROOM_REMOVAL_MAX } from "@areun/mobile-contracts";
 import { call, type login, logout, onExpired, resumeSession, prepareInstallation } from "../src/client";
 import { AppLock, sceneAfterLogin } from "../src/policy";
 import { SecureView, type Shaded } from "../src/SecureView";
@@ -494,8 +494,12 @@ export default function Home() {
               {screen === "최근" && (
                 <Chats rooms={rooms} loaded={list === "ready"} busy={busy || list === "loading"} open={open} reload={() => void refresh()} explore={() => toExplore(false)}
                   remove={(ids, done) => doTask(async () => {
-                    await call("/rooms/delete", { ids });
-                    setRooms((now) => now.filter((r) => !ids.includes(r.roomId)));
+                    // 나눠 지우다 중간에 끊겨도 이미 지운 방은 목록에서 빠진다.
+                    for (let from = 0; from < ids.length; from += ROOM_REMOVAL_MAX) {
+                      const part = ids.slice(from, from + ROOM_REMOVAL_MAX);
+                      await call("/rooms/delete", { ids: part });
+                      setRooms((now) => now.filter((r) => !part.includes(r.roomId)));
+                    }
                     done();
                     void refresh();
                   })} />

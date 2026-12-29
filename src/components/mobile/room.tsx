@@ -10,7 +10,7 @@ import { withSpeaker } from "@/lib/cast-format";
 import type { PublicCommand } from "@/lib/chat-commands";
 import type { RoomArt } from "@/lib/mobile/room-images";
 import { RoomArtProvider, RoomFace, RoomImages } from "./room-art";
-import { WorkDetail, type Work } from "./explore";
+import { closeTopDialog, WorkDetail, type Work } from "./explore";
 import type { TextSize } from "@/components/chat/settings-store";
 import { ChatComposer } from "@/components/chat/composer";
 import { ReplyContent } from "@/components/chat/reply-content";
@@ -390,9 +390,7 @@ export function mount(container: HTMLElement, actions: Actions, size?: string) {
       };
     },
     back() {
-      const dialog = document.querySelector("dialog[open]");
-      if(dialog instanceof HTMLDialogElement) dialog.close();
-      else window.dispatchEvent(new Event("areun-dismiss"));
+      if (!closeTopDialog()) window.dispatchEvent(new Event("areun-dismiss"));
     },
     unmount: () => root.unmount(),
   };
