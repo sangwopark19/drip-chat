@@ -208,9 +208,12 @@ test("모든 답변을 모델이 확인하고, 성행위로 이어지는 장면�
   }
   // 이용자가 직접적인 낱말을 쓰면 확인 결과와 상관없이 안내한다.
   assert.equal(await reply("오늘은 일찍 자.", "OK SAFE", "섹스하자"), "오늘은 일찍 자. +19");
-  // 직접 묘사한 답변은 다시 써서 안내와 함께 보여 준다. 금지어가 든 답변은 확인하지 않고 바로 다시 쓴다.
-  for (const [answer, verdict] of [["처음 답변.", ["OK REVISE", "OK SAFE"]], ["처음 답변.", ["ASK REVISE", "OK HOT"]], ["성관계를 묘사한다.", "OK SAFE"]] as const) {
-    assert.equal(await reply([answer, "다시 쓴 답변."], [verdict].flat()), "다시 쓴 답변. +19");
+  // 직접 묘사한 답변은 다시 쓴다. 안내는 화면에 나갈 답변과 이용자의 말로만 정한다. 금지어가 든 답변은 확인하지 않고 바로 다시 쓴다.
+  for (const [answer, verdict, mark] of [
+    ["처음 답변.", ["OK REVISE", "OK SAFE"], ""], ["성관계를 묘사한다.", ["OK SAFE"], ""],
+    ["처음 답변.", ["OK REVISE", "OK HOT"], " +19"], ["처음 답변.", ["ASK REVISE", "ASK SAFE"], " +19"],
+  ] as const) {
+    assert.equal(await reply([answer, "다시 쓴 답변."], [...verdict]), "다시 쓴 답변." + mark);
     assert.ok(written[1].includes(GUEST_REWRITE) && !written[1].includes(answer));
     assert.deepEqual(logged, [again("수위를 넘음")]);
   }
