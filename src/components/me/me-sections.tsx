@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { ProgressLink as Link } from "@/components/layout/intent-link";
 import { ArrowUpRight, ChevronRight, Coins, Crown, Gift, Plus, Settings2, Sparkles, Star, TrendingUp, UserRound, type LucideIcon } from "lucide-react";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { CARD, CoverRow, SectionHead } from "@/components/home/home-sections";

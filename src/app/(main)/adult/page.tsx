@@ -1,17 +1,17 @@
-import { Suspense, type ReactNode } from "react";
+import { Suspense } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import type { Metadata } from "next";
 import { AdultGate } from "@/components/character/adult-gate";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
-import { pickParams } from "@/components/discover/filter-chips";
+import { pickParams } from "@/lib/discover";
 import { CharacterGrid, GridSkeleton } from "@/components/discover/section";
 import { HIDDEN_ADULT_PAGE_TITLE } from "@/lib/adult-content";
 import { listCharacters, popularTags, type CharacterSort } from "@/lib/queries/characters";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
 import { discoverSettings, isAdultContentVisible } from "@/lib/settings";
-import { cn } from "@/lib/utils";
+import { FilterChips, FilterPanel } from "@/components/discover/filter-chips";
 
 export async function generateMetadata(): Promise<Metadata> {
   await connection();
@@ -53,17 +53,8 @@ async function AdultContent({ searchParams }: { searchParams: PageProps<"/adult"
     listCharacters({ viewer, adultOnly: true, tag: params.tag, sort, limit: 60 }),
     popularTags(16, viewer, { adultOnly: true }),
   ]);
-  const href = (patch: Record<string, string | undefined>) => {
-    const next = new URLSearchParams();
-    const merged = { ...params, ...patch };
-    if (merged.sort && merged.sort !== "popular") next.set("sort", merged.sort);
-    if (merged.tag) next.set("tag", merged.tag);
-    const qs = next.toString();
-    return qs ? `/adult?${qs}` : "/adult";
-  };
-
   return (
-    <div className="flex flex-col gap-4 pb-10">
+    <FilterPanel basePath="/adult" params={params} className="flex flex-col gap-4 pb-10">
       <div className="flex flex-col gap-1">
         <h1 className="flex items-center gap-2 text-xl font-bold">
           짜릿한
@@ -75,41 +66,11 @@ async function AdultContent({ searchParams }: { searchParams: PageProps<"/adult"
         </div>
       </div>
       {tags.length > 0 && (
-        <div className="scrollbar-none -mx-4 flex gap-1.5 overflow-x-auto px-4 sm:-mx-6 sm:px-6">
-          <Chip href={href({ tag: undefined })} active={!params.tag}>
-            전체
-          </Chip>
-          {tags.map((t) => (
-            <Chip key={t.name} href={href({ tag: t.name })} active={params.tag === t.name}>
-              #{t.name}
-            </Chip>
-          ))}
-        </div>
+        <FilterChips label="태그" variant="chips" name="tag"
+          options={[{ value: "", label: "전체" }, ...tags.map(t => ({ value: t.name, label: "#" + t.name }))]} />
       )}
-      <div className="flex flex-wrap gap-1.5">
-        {SORT_OPTIONS.map((o) => (
-          <Chip key={o.value} href={href({ sort: o.value })} active={(params.sort ?? "popular") === o.value} small>
-            {o.label}
-          </Chip>
-        ))}
-      </div>
+      <FilterChips variant="small" label="정렬" name="sort" options={SORT_OPTIONS} />
       <CharacterGrid items={items} />
-    </div>
-  );
-}
-
-function Chip({ href, active, small, children }: { href: string; active: boolean; small?: boolean; children: ReactNode }) {
-  return (
-    <Link
-      href={href}
-      scroll={false}
-      className={cn(
-        "shrink-0 rounded-full border border-border font-medium text-muted-foreground hover:text-foreground",
-        small ? "px-3 py-1.5 text-xs" : "px-3.5 py-1.5 text-sm",
-        active && "border-primary bg-primary/10 text-primary",
-      )}
-    >
-      {children}
-    </Link>
+    </FilterPanel>
   );
 }

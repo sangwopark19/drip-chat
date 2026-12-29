@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useMemo, useState, useTransition, type ReactNode } from "react";
-import Link from "next/link";
+import { ProgressLink as Link } from "@/components/layout/intent-link";
 import { BookUser, Check, Loader2, LockKeyhole, NotebookPen, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { roomReadings } from "@/components/chat/room-reading";

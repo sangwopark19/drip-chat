@@ -1,14 +1,12 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import type { Metadata } from "next";
-import { X } from "lucide-react";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
-import { FilterChips } from "@/components/discover/filter-chips";
+import { FilterChips, FilterPanel, SelectedTags, TagChip } from "@/components/discover/filter-chips";
 import { SearchSection } from "@/components/discover/search-section";
 import { CoverGrid, TabHeader } from "@/components/discover/tab-board";
 import { CARD } from "@/components/home/home-sections";
 import { Skeleton } from "@/components/ui/skeleton";
-import { MAX_SELECTED_TAGS, parseSelectedTags, tagsHref } from "@/lib/discover";
+import { MAX_SELECTED_TAGS, parseSelectedTags } from "@/lib/discover";
 import { homeSerif } from "@/lib/fonts";
 import { explorerTags, listCharacters, type CharacterSort } from "@/lib/queries/characters";
 import { guestTags, guestTagWorks } from "@/lib/queries/guest-tags";
@@ -48,26 +46,25 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
   const viewer = await getCurrentUser();
 
   // 조합 주소로 몰리는 자동 수집기는 모두 비회원이다. 비회원은 인스턴스가 기억한 값만 써서 DB 연결을 쓰지 않는다 (lib/queries/guest-tags.ts).
-  const { primary, popular } = viewer ? await explorerTags(viewer) : await guestTags();
   const list = { tagsAll: selected, sort: SORTS[sortKey], limit: 60 };
-  const items = !selected.length ? null : viewer ? await listCharacters({ viewer, ...list }) : await guestTagWorks(list.tagsAll, list.sort, list.limit);
+  const [{ primary, popular }, items] = await Promise.all([
+    viewer ? explorerTags(viewer) : guestTags(),
+    !selected.length ? null : viewer ? listCharacters({ viewer, ...list }) : guestTagWorks(list.tagsAll, list.sort, list.limit),
+  ]);
 
-  const toggle = (name: string) => {
-    const next = selected.includes(name) ? selected.filter((t) => t !== name) : [...selected, name].slice(-MAX_SELECTED_TAGS);
-    return tagsHref(next, sortKey);
-  };
+  const params = { ...(selected.length && { selected: selected.join(",") }), ...(sortKey !== "popular" && { sort: sortKey }) };
   const counts = new Map(popular.map((t) => [t.name, t.count]));
   const others = popular.filter((t) => !primary.some((p) => p.name === t.name));
 
   return (
-    <div className="flex flex-col gap-8 pb-10 lg:gap-10">
+    <FilterPanel basePath="/tags" params={params} className="flex flex-col gap-8 pb-10 lg:gap-10">
       <TabHeader title="태그로 찾기" description={`태그를 여러 개 고르면 모두 가진 캐릭터만 보여 드려요. (최대 ${MAX_SELECTED_TAGS}개)`} />
 
       {primary.length > 0 && (
         <SearchSection title="대표 태그">
           <div className="flex flex-wrap gap-2">
             {primary.map((t) => (
-              <TagChip key={t.name} name={t.name} href={toggle(t.name)} active={selected.includes(t.name)} count={counts.get(t.name)} primary />
+              <TagChip key={t.name} name={t.name} count={counts.get(t.name)} primary />
             ))}
           </div>
         </SearchSection>
@@ -75,34 +72,14 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
 
       {items && (
         <section className="flex flex-col gap-4 lg:gap-5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="mr-1 text-base font-bold tracking-tight lg:text-xl">선택한 태그</h2>
-            {selected.map((t) => (
-              <Link
-                key={t}
-                href={toggle(t)}
-                rel="nofollow"
-                className="flex items-center gap-1 rounded-full bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary transition hover:bg-primary/15"
-                aria-label={`${t} 선택 해제`}
-              >
-                #{t}
-                <X className="size-3.5" />
-              </Link>
-            ))}
-            <Link href="/tags" className="ml-auto text-xs text-muted-foreground hover:text-foreground lg:text-sm">
-              모두 해제
-            </Link>
-          </div>
+          <SelectedTags />
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm text-muted-foreground">
               캐릭터 {items.length}
               {items.length >= 60 ? "+" : ""}개
             </p>
             <FilterChips
-              variant="segmented"
               label="정렬"
-              basePath="/tags"
-              params={{ selected: selected.join(","), ...(sortKey !== "popular" ? { sort: sortKey } : {}) }}
               name="sort"
               options={SORT_OPTIONS}
               rel="nofollow"
@@ -122,48 +99,14 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
         {others.length ? (
           <div className="flex flex-wrap gap-2">
             {others.map((t) => (
-              <TagChip key={t.name} name={t.name} href={toggle(t.name)} active={selected.includes(t.name)} count={t.count} />
+              <TagChip key={t.name} name={t.name} count={t.count} />
             ))}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground/80">아직 태그가 없어요.</p>
         )}
       </SearchSection>
-    </div>
-  );
-}
-
-/** 태그 켜고 끄기 칩. 누르면 다른 조합 주소로 가므로 크롤러가 따라가지 않게 nofollow를 단다 (lib/discover.ts tagsHref). */
-function TagChip({
-  name,
-  href,
-  active,
-  count,
-  primary,
-}: {
-  name: string;
-  href: string;
-  active: boolean;
-  count?: number;
-  primary?: boolean;
-}) {
-  return (
-    <Link
-      href={href}
-      rel="nofollow"
-      scroll={false}
-      aria-pressed={active}
-      className={cn(
-        "rounded-full border px-3.5 py-1.5 text-sm transition",
-        primary && "font-medium",
-        active
-          ? "border-primary/60 bg-primary/10 text-primary"
-          : "border-border/70 bg-card shadow-[0_1px_2px_rgb(0_0_0/0.03)] hover:border-primary/40 hover:text-primary",
-      )}
-    >
-      #{name}
-      {count !== undefined && <span className={cn("ml-1 text-xs", active ? "text-primary/70" : "text-muted-foreground")}>{count}</span>}
-    </Link>
+    </FilterPanel>
   );
 }
 

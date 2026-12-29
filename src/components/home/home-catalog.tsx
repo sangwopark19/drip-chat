@@ -1,7 +1,8 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import Link from "next/link";
+import NextLink from "next/link";
+import { IntentLink as Link } from "@/components/layout/intent-link";
 import { ChevronDown, ChevronRight, MessageCircle } from "lucide-react";
 import { PosterSummary } from "./poster-summary";
 import { PosterImage } from "@/components/character/poster-image";
@@ -21,7 +22,7 @@ function Work({ work, rank, label, liked, priority, related }: {
 }) {
   return (
     <article className="relative min-w-0">
-      <Link href={`/character/${work.id}`} prefetch={false} data-poster="" aria-label={`${work.name} · ${work.creatorName}`}
+      <Link href={`/character/${work.id}`} data-poster="" aria-label={`${work.name} · ${work.creatorName}`}
         className="group block rounded-xl">
         <PosterSummary web title={work.name} rank={rank} blurb={work.blurb}>
           <PosterImage src={work.imageUrl} priority={priority} />
@@ -36,7 +37,7 @@ function Work({ work, rank, label, liked, priority, related }: {
       {work.tags.length > 0 && (
         <div className="mt-1 flex h-8 items-center gap-1" aria-label="작품 태그">
           {work.tags.map(tag => (
-            <Link key={tag} prefetch={false} rel="nofollow" href={`/tags/${encodeURIComponent(tag)}`}
+            <Link key={tag} rel="nofollow" href={`/tags/${encodeURIComponent(tag)}`}
               className="group inline-flex h-8 min-w-0 items-center focus-visible:-outline-offset-2 max-sm:[&:nth-child(n+3)]:hidden">
               <span className="truncate rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-foreground/80 group-hover:text-primary">#{tag}</span>
             </Link>
@@ -48,7 +49,7 @@ function Work({ work, rank, label, liked, priority, related }: {
         {label && <><span aria-hidden>·</span><span className="truncate text-primary">{label}</span></>}
       </p>
       {related?.map(other => (
-        <Link key={other.id} href={`/character/${other.id}`} prefetch={false}
+        <Link key={other.id} href={`/character/${other.id}`}
           className="mt-2 flex min-h-11 items-center justify-between gap-1 border-t py-2 text-sm font-semibold hover:text-primary">
           <span className="line-clamp-2 break-all">
             {other.isAdult && <span className="mr-1 rounded bg-red-700 px-1 text-xs text-white">19</span>}
@@ -79,15 +80,24 @@ export function HomeCatalog({ feed, controls, covers }: { feed: HomeFeed; contro
   const pages = Number.isSafeInteger(page) && page > 0 ? Math.min(page, ids.length) : 0;
   const limit = firstPage + pages * HOME_PAGE_SIZE;
 
-  function choose(id?: string, more = 0, showAll = false) {
-    const url = new URL(window.location.href);
-    if (id) url.searchParams.set("shelf", id);
-    else url.searchParams.delete("shelf");
-    if (more) url.searchParams.set("more", String(more));
-    else url.searchParams.delete("more");
-    if (showAll) url.searchParams.set("covers", "all");
-    else url.searchParams.delete("covers");
-    window.history.replaceState(null, "", url);
+  // JS가 준비되기 전에도 같은 목록을 열 수 있게 실제 주소를 둔다.
+  // 준비된 뒤에는 내려받은 목록 안에서만 바꿔 추가 서버 요청을 막는다.
+  function shelfLink(id?: string, more = 0, showAll = false) {
+    const params = new URLSearchParams(query);
+    if (id) params.set("shelf", id);
+    else params.delete("shelf");
+    if (more) params.set("more", String(more));
+    else params.delete("more");
+    if (showAll) params.set("covers", "all");
+    else params.delete("covers");
+    const href = params.size ? "/?" + params : "/";
+    return {
+      href, prefetch: false, rel: "nofollow",
+      onNavigate(event: { preventDefault(): void }) {
+        event.preventDefault();
+        window.history.replaceState(null, "", href + window.location.hash);
+      },
+    };
   }
   const choices = feed.ids.length ? [{ id: "", title: "전체" }, ...filters] : filters;
   const active = selected?.id ?? "";
@@ -98,12 +108,12 @@ export function HomeCatalog({ feed, controls, covers }: { feed: HomeFeed; contro
         <TabScroller active={active} className="min-w-0 flex-1">
           <nav aria-label="홈 작품 필터" className="flex w-max gap-2">
             {choices.map(({ id, title }) => (
-              <button key={id} type="button" aria-current={active === id ? "page" : undefined} aria-pressed={active === id}
-                onClick={() => choose(id)} className="group flex h-11 shrink-0 items-center rounded-full">
-                <span className="flex h-[38px] items-center rounded-full border border-border px-3 text-sm font-semibold text-muted-foreground group-hover:border-foreground/50 group-aria-pressed:border-foreground group-aria-pressed:bg-foreground group-aria-pressed:text-background">
+              <NextLink key={id} {...shelfLink(id)} aria-current={active === id ? "page" : undefined}
+                className="group flex h-11 shrink-0 items-center rounded-full">
+                <span className="flex h-[38px] items-center rounded-full border border-border px-3 text-sm font-semibold text-muted-foreground group-hover:border-foreground/50 group-aria-[current=page]:border-foreground group-aria-[current=page]:bg-foreground group-aria-[current=page]:text-background">
                   {title}
                 </span>
-              </button>
+              </NextLink>
             ))}
           </nav>
         </TabScroller>
@@ -113,9 +123,9 @@ export function HomeCatalog({ feed, controls, covers }: { feed: HomeFeed; contro
       {selected?.grouped && (
         <div className="mb-2 flex items-center justify-between gap-3 text-[13px] text-muted-foreground lg:text-sm">
           <span>{grouped ? "제작자별 최신작을 먼저 보여드려요" : "모든 작품의 표지를 보여드려요"}</span>
-          <button type="button" onClick={() => choose(selected.id, 0, !!grouped)} className="min-h-11 shrink-0 font-semibold text-primary">
+          <NextLink {...shelfLink(selected.id, 0, !!grouped)} className="min-h-11 shrink-0 font-semibold text-primary">
             {grouped ? "전체 표지 보기" : "제작자별 보기"}
-          </button>
+          </NextLink>
         </div>
       )}
       <p className="sr-only" aria-live="polite">{selected?.title ?? "전체"} {ids.length ? `작품 ${Math.min(limit, ids.length)}편 표시` : "성인 작품 표지 표시"}</p>
@@ -129,10 +139,10 @@ export function HomeCatalog({ feed, controls, covers }: { feed: HomeFeed; contro
       </section>
       <div className="mt-6 flex justify-center">
         {limit < ids.length ? (
-          <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full border px-5 text-sm font-semibold hover:bg-muted"
-            onClick={() => choose(selected?.id, pages + 1, allCovers)}>
+          <NextLink {...shelfLink(selected?.id, pages + 1, allCovers)}
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-full border px-5 text-sm font-semibold hover:bg-muted">
             {limit ? "작품 더보기" : "작품 보기"} <ChevronDown aria-hidden className="size-4" />
-          </button>
+          </NextLink>
         ) : selected?.href && ids.length ? (
           <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold hover:text-primary" href={selected.href}>
             {selected.title} 전체보기 <ChevronRight aria-hidden className="size-4" />

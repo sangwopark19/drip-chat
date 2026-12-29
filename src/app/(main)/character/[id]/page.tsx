@@ -181,24 +181,13 @@ async function CharacterProfile({
   const { visibleImages, hiddenCount, galleryImages } = publicGallery(character);
   const blockedByCreator = Boolean(blocks?.blockedByCreator);
 
-  const [liked, following, rooms, creatorInfo, comments, others, recommended, personaPick, updates, myPersonas, sharing, invite] = await Promise.all([
+  const [liked, following, rooms, creatorInfo, comments, personaPick, updates, myPersonas, sharing, invite] = await Promise.all([
     viewer ? hasLiked(viewer.id, character.id) : false,
     viewer && !isOwner ? isFollowing(viewer.id, character.creatorId) : false,
     viewer ? listCharacterRooms(viewer.id, character.id) : [],
     userBadgeInfo(character.creatorId),
     tab === "comments"
       ? listCharacterComments({ characterId: character.id, creatorId: character.creatorId, viewer, sort })
-      : Promise.resolve([]),
-    tab === "profile" ? creatorOtherCharacters({ viewer, creatorId: character.creatorId, excludeId: character.id }) : Promise.resolve([]),
-    tab === "profile"
-      ? recommendedCharacters({
-          viewer,
-          characterId: character.id,
-          creatorId: character.creatorId,
-          categoryId: character.category?.id ?? null,
-          tags: character.tags,
-          pairing: character.pairing,
-        })
       : Promise.resolve([]),
     // 시작 영역은 두 탭 모두 위에 보이므로 페르소나 안내도 탭과 상관없이 읽는다.
     viewer ? pickPersonaForPairing(viewer.id, character.pairing) : null,
@@ -428,11 +417,30 @@ async function CharacterProfile({
       </StartChatProvider>
 
       {tab === "profile" && (
-        <div className="mt-10 flex flex-col gap-10 lg:mt-14 lg:gap-14">
-          <CoverRow title={`${character.creator.name}님의 다른 캐릭터`} href={`/creator/${character.creatorId}`} items={others} />
-          <CoverRow title="이런 캐릭터는 어때요?" items={recommended} />
-        </div>
+        <Suspense fallback={null}>
+          <RelatedWorks character={character} viewer={viewer} />
+        </Suspense>
       )}
+    </div>
+  );
+}
+
+/** 화면 아래 추천 목록이 늦어도 작품 소개와 대화 시작은 먼저 보여 준다. */
+async function RelatedWorks({ character, viewer }: {
+  character: NonNullable<Awaited<ReturnType<typeof getCharacter>>>;
+  viewer: Awaited<ReturnType<typeof getCurrentUser>>;
+}) {
+  const [others, recommended] = await Promise.all([
+    creatorOtherCharacters({ viewer, creatorId: character.creatorId, excludeId: character.id }),
+    recommendedCharacters({
+      viewer, characterId: character.id, creatorId: character.creatorId,
+      categoryId: character.category?.id ?? null, tags: character.tags, pairing: character.pairing,
+    }),
+  ]);
+  return (
+    <div className="mt-10 flex flex-col gap-10 lg:mt-14 lg:gap-14">
+      <CoverRow title={`${character.creator.name}님의 다른 캐릭터`} href={`/creator/${character.creatorId}`} items={others} />
+      <CoverRow title="이런 캐릭터는 어때요?" items={recommended} />
     </div>
   );
 }

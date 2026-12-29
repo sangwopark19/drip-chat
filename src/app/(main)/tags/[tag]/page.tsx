@@ -3,7 +3,8 @@ import Link from "next/link";
 import { Layers } from "lucide-react";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { publicCollectionMetadata } from "@/components/discover/genre-shelf";
-import { FilterChips, pickParams } from "@/components/discover/filter-chips";
+import { pickParams } from "@/lib/discover";
+import { FilterChips, FilterPanel } from "@/components/discover/filter-chips";
 import { EmptyState } from "@/components/discover/section";
 import { CoverGrid, CoverGridSkeleton, TabHeader } from "@/components/discover/tab-board";
 import { tagsHref } from "@/lib/discover";
@@ -51,7 +52,7 @@ async function TagList(props: Pick<PageProps<"/tags/[tag]">, "params" | "searchP
   const items = await listCharacters({ viewer: await getCurrentUser(), tag, sort, pairing: params.pairing, limit: 60 });
   const basePath = `/tags/${encodeURIComponent(tag)}`;
   return (
-    <div className="flex flex-col gap-6 pb-10 lg:gap-8">
+    <FilterPanel basePath={basePath} params={params} className="flex flex-col gap-6 pb-10 lg:gap-8">
       <TabHeader
         title={items.length ? `#${tag}` : "태그 탐색"}
         aside={
@@ -67,10 +68,7 @@ async function TagList(props: Pick<PageProps<"/tags/[tag]">, "params" | "searchP
         }
       >
         <FilterChips
-          variant="segmented"
           label="정렬"
-          basePath={basePath}
-          params={params}
           name="sort"
           options={[
             { value: "popular", label: "대화순" },
@@ -78,9 +76,9 @@ async function TagList(props: Pick<PageProps<"/tags/[tag]">, "params" | "searchP
             { value: "new", label: "최신순" },
           ]}
         />
-        <FilterChips variant="segmented" label="관계 장르" basePath={basePath} params={params} name="pairing" options={PAIRING_FILTER_OPTIONS} />
+        <FilterChips label="관계 장르" name="pairing" options={PAIRING_FILTER_OPTIONS} />
       </TabHeader>
       {items.length ? <CoverGrid items={items} /> : <EmptyState title="조건에 맞는 캐릭터가 없어요" />}
-    </div>
+    </FilterPanel>
   );
 }

@@ -66,9 +66,9 @@ before(async () => {
     const labels = work.name === "소재 일치" ? ["로맨스판타지", "기차역"] :
       work.name === "일부 일치" ? ["로맨스판타지가아님"] :
       work.name === "표제" ? ["GL", "밤", "막차", "기차역"] : [work.name];
-    for (const name of labels) {
+    for (const [sortOrder, name] of labels.entries()) {
       const [tag] = await db.insert(tags).values({ name }).onConflictDoUpdate({ target: tags.name, set: { name } }).returning();
-      await db.insert(characterTags).values({ characterId: work.id, tagId: tag.id });
+      await db.insert(characterTags).values({ characterId: work.id, tagId: tag.id, sortOrder });
     }
   }
   await db.insert(contentBlocks).values([
@@ -78,6 +78,11 @@ before(async () => {
   await db.insert(userBlocks).values({ blockerId: "muted", blockedId: "viewer" });
 });
 after(closeDb);
+
+test("작품과 한 번에 조회한 태그는 제작자가 정한 순서를 지킨다", async () => {
+  const item = await queries.getCharacter(workIds.get("표제")!);
+  assert.deepEqual(item?.tags, ["GL", "밤", "막차", "기차역"]);
+});
 
 test("관계 미지정·단독·장르와 소재 조합은 공개 상태, 연령, 양방향 차단을 지킨다", async () => {
   const opts = genreFilter("romance", "none");

@@ -1,7 +1,8 @@
 import { cache } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { FilterChips, pickParams } from "@/components/discover/filter-chips";
+import { pickParams } from "@/lib/discover";
+import { FilterChips, FilterPanel, TopicLinks } from "@/components/discover/filter-chips";
 import { EmptyState } from "@/components/discover/section";
 import { CoverGrid } from "@/components/discover/tab-board";
 import { GENRE_LABELS, genreFilter, visibleTopic, type Genre } from "@/lib/genre";
@@ -47,32 +48,6 @@ export function publicCollectionMetadata(title: string, description: string, url
   };
 }
 
-export function TopicLinks({ basePath, params, topics }: {
-  basePath: string;
-  params: Record<string, string>;
-  topics: string[];
-}) {
-  if (!topics.length) return null;
-  return (
-    <div className="scrollbar-none flex max-w-full gap-2 overflow-x-auto" role="group" aria-label="소재">
-      {[null, ...topics].map((tag) => {
-        const next = new URLSearchParams(params);
-        if (tag) next.set("tag", tag);
-        else next.delete("tag");
-        const query = next.toString();
-        const active = tag ? tag === params.tag : !params.tag;
-        return (
-          <Link key={tag ?? ""} rel="nofollow" prefetch={false} aria-current={active ? "true" : undefined}
-            href={query ? `${basePath}?${query}` : basePath}
-            className="inline-flex min-h-10 shrink-0 items-center rounded-full border border-border px-3 text-[13px] font-medium text-muted-foreground hover:text-primary aria-[current=true]:border-primary/50 aria-[current=true]:bg-primary/10 aria-[current=true]:text-primary">
-            {tag ? `#${tag}` : "전체 소재"}
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
-
 /** 관계 장르와 무관하게 로맨스·단독작을 발견한다. 분류를 바꾸면 기존 소재 필터를 푼다. */
 export async function CollectionList({ genre, searchParams }: {
   genre: "romance" | "drip-only";
@@ -87,20 +62,20 @@ export async function CollectionList({ genre, searchParams }: {
   const items = await listCharacters({ viewer, ...genreFilter(genre, pairing), tag, sort, limit: 60 });
   const filters = { sort, pairing, ...(tag && { tag }) };
   return (
-    <div className="flex min-w-0 flex-col gap-5 pb-10 lg:gap-6">
+    <FilterPanel basePath={basePath} params={filters} className="flex min-w-0 flex-col gap-5 pb-10 lg:gap-6">
       <div className="flex flex-wrap items-center gap-2">
-        <FilterChips variant="segmented" label="관계 장르" basePath={basePath} params={{ sort, pairing }} name="pairing" rel="nofollow"
+        <FilterChips label="관계 장르" name="pairing" rel="nofollow"
           options={[...PAIRING_FILTER_OPTIONS, { value: "none", label: "관계 미지정" }]} />
-        <FilterChips variant="segmented" label="정렬" basePath={basePath} params={filters} name="sort" rel="nofollow"
+        <FilterChips label="정렬" name="sort" rel="nofollow"
           options={[{ value: "popular", label: "대화순" }, { value: "likes", label: "좋아요순" }, { value: "new", label: "최신순" }]} />
       </div>
-      <TopicLinks basePath={basePath} params={filters} topics={topics} />
+      <TopicLinks topics={topics} />
       {items.length ? <CoverGrid items={items} /> : (
         <EmptyState title="이 조건으로 볼 수 있는 작품이 없어요"
           action={<Link className="text-sm font-semibold text-primary" href={pairing !== "all" ? basePath : "/tags"}>
             {pairing !== "all" ? "관계 장르 전체 보기" : "다른 소재 찾기"}
           </Link>} />
       )}
-    </div>
+    </FilterPanel>
   );
 }

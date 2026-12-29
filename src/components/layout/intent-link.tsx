@@ -1,7 +1,26 @@
 "use client";
 
 import { useState, type ComponentProps } from "react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
+import { cn } from "@/lib/utils";
+
+function LinkProgress() {
+  const { pending } = useLinkStatus();
+  return pending ? (
+    <span role="status" className="pointer-events-none absolute inset-x-1 bottom-0 h-0.5 rounded-full bg-primary motion-safe:animate-pulse">
+      <span className="sr-only">불러오는 중</span>
+    </span>
+  ) : null;
+}
+
+export function ProgressLink({ children, className, ...props }: ComponentProps<typeof Link>) {
+  return (
+    <Link {...props} className={cn("relative", className)}>
+      {children}
+      <LinkProgress />
+    </Link>
+  );
+}
 
 /**
  * 마우스를 올리거나 손가락을 대거나 키보드로 고른 순간에만 다음 화면을 미리 불러오는 링크.
@@ -11,7 +30,7 @@ import Link from "next/link";
 export function IntentLink({ onPointerEnter, onFocus, ...props }: Omit<ComponentProps<typeof Link>, "prefetch">) {
   const [intent, setIntent] = useState(false);
   return (
-    <Link
+    <ProgressLink
       {...props}
       prefetch={intent ? null : false}
       onPointerEnter={(event) => {

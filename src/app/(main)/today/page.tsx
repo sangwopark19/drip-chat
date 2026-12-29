@@ -3,7 +3,8 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { Sparkles } from "lucide-react";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
-import { FilterChips, pickParams } from "@/components/discover/filter-chips";
+import { pickParams } from "@/lib/discover";
+import { FilterChips, FilterPanel } from "@/components/discover/filter-chips";
 import { EmptyState } from "@/components/discover/section";
 import { CoverGrid, RankBoard, RankBoardSkeleton, TabHeader } from "@/components/discover/tab-board";
 import { Button } from "@/components/ui/button";
@@ -44,20 +45,17 @@ async function TodayNewList({ searchParams }: { searchParams: PageProps<"/today"
   });
 
   return (
-    <div className="flex flex-col gap-6 pb-10 lg:gap-8">
+    <FilterPanel basePath="/today" params={params} className="flex flex-col gap-6 pb-10 lg:gap-8">
       <TabHeader title="오늘 신작" description={sort === "new" ? `최근 ${TODAY_NEW_HOURS}시간 안에 공개된 작품을 최신순으로 모았어요` : `최근 ${TODAY_NEW_HOURS}시간 안에 공개된 캐릭터를 같은 기간 대화가 많은 순으로 모았어요`}>
         <FilterChips
-          variant="segmented"
           label="정렬"
-          basePath="/today"
-          params={params}
           name="sort"
           options={[
             { value: "chats", label: "대화량순" },
             { value: "new", label: "최신순" },
           ]}
         />
-        <FilterChips variant="segmented" label="관계 장르" basePath="/today" params={params} name="pairing" options={PAIRING_FILTER_OPTIONS} />
+        <FilterChips label="관계 장르" name="pairing" options={PAIRING_FILTER_OPTIONS} />
       </TabHeader>
       {!items.length ? (
         <EmptyState
@@ -75,6 +73,6 @@ async function TodayNewList({ searchParams }: { searchParams: PageProps<"/today"
       ) : (
         <CoverGrid items={items} />
       )}
-    </div>
+    </FilterPanel>
   );
 }

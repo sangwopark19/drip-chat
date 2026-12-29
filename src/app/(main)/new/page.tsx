@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { DiscoverTabs } from "@/components/discover/discover-tabs";
-import { pickParams } from "@/components/discover/filter-chips";
+import { pickParams } from "@/lib/discover";
 import { RankingView } from "@/components/discover/ranking-view";
 import { RankBoardSkeleton } from "@/components/discover/tab-board";
 import { homeSerif } from "@/lib/fonts";

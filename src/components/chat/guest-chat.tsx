@@ -47,6 +47,20 @@ function Answer({ text, main, resolve }: { text: string; main: SpeakerInfo; reso
 /** 가입 권유는 남은 횟수가 이만큼일 때 한 번만 끼워 넣는다. 답장하거나 닫으면 사라진다. */
 const NUDGE_LEFT = 2;
 
+function ReplyProgress({ speaker }: { speaker: string }) {
+  const [waiting, setWaiting] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaiting(true), 8000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Loader2 className="size-4 shrink-0 motion-safe:animate-spin" />
+      {waiting ? "답장이 조금 늦어지고 있어요. 다시 보내지 않아도 돼요." : speaker + "답장을 쓰고 있어요"}
+    </p>
+  );
+}
+
 export function GuestChat({ kakao, scene, stage, initial, left: available, start, signupBonus }: Props) {
   const { id: work, name, cover, creator, main, speaks } = stage;
   const [view, setView] = useState(initial);
@@ -270,7 +284,7 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
               ))}
               {sending && <>
                 <div className={bubble}>{mine(sending)}</div>
-                <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />{speaks && withJosa(name, "이") + " "}답장을 쓰고 있어요</p>
+                <ReplyProgress speaker={speaks ? withJosa(name, "이") + " " : ""} />
               </>}
             </div>
             {/* 작품의 첫 장면은 길다. 대화방처럼 장면을 읽은 자리에서 첫 답장을 고르게 한다. */}

@@ -120,7 +120,10 @@ export async function reserveTurn(token: string, { id, work, scene }: Pick<Guest
     if (started || row.turns.length !== expected || (expected && scene !== row.scene) || row.ownerHash !== trialKey(token, work, scene))
       return { error: "changed" } as const;
     const pending = randomUUID();
-    await tx.update(guestChats).set({ pending: null, pendingUntil: null }).where(live(ownedBy(token)));
+    // 다른 작품에 만료된 예약이 있을 때만 정리한다. 현재 행은 아래에서 바로 교체한다.
+    if (rows.some(r => r.id !== id && r.pending)) {
+      await tx.update(guestChats).set({ pending: null, pendingUntil: null }).where(live(ownedBy(token)));
+    }
     await tx.update(guestChats).set({ scene, pending, pendingUntil: new Date(Date.now() + 90_000) }).where(eq(guestChats.id, id));
     return { pending, turns: row.turns } as const;
   });

@@ -96,6 +96,11 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
   };
 });
 
+/** 비회원 전용 API에서는 탈퇴 대기 계정까지 포함해 세션을 한 번만 확인한다. */
+export async function hasAccountSession() {
+  return !!(await getSessionRow());
+}
+
 /** 탈퇴 대기 중인 계정으로 로그인했으면 그 계정 (대기 화면·캐릭터 내려받기 전용) */
 export const getPendingWithdrawal = cache(async () => {
   const row = await getSessionRow();
