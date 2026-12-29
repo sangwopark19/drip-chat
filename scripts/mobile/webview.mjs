@@ -1,12 +1,14 @@
 import { build, context } from "esbuild";
 import { compile, optimize } from "@tailwindcss/node";
 import { Scanner } from "@tailwindcss/oxide";
-import { readFile, writeFile } from "node:fs/promises";
+import { cp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, extname, resolve } from "node:path";
 import { checkReaderApp } from "./bundle-checks.mjs";
 
 // 웹 배포와 함께 생성한다. Next 라우터, 웹 세션·결제와 서버 모듈은 앱 문서에 싣지 않는다.
 const theme = resolve("src/app/globals.css");
+// 작품 이름과 대표 대사에 쓰는 명조(웹의 homeSerif와 같은 글꼴). 화면에 쓰인 글자가 든 조각만 내려받는다.
+const serif = resolve("node_modules/@fontsource-variable/hahmlet");
 const options = {
   entryPoints: ["src/components/mobile/webview.ts"],
   platform: "browser", target: ["safari16", "chrome110"], bundle: true, format: "iife",
@@ -35,10 +37,15 @@ const options = {
           content: await readFile(file, "utf8"), extension: extname(file).slice(1),
         }))));
         const styles = await compile(await readFile(theme, "utf8"), {base: dirname(theme), onDependency() {}});
-        const css = optimize(styles.build(classes), {minify:true}).code;
+        const faces = (await readFile(resolve(serif, "index.css"), "utf8")).replaceAll("./files/", "/m/fonts/");
+        const css = optimize(faces + styles.build(classes), {minify:true}).code;
         if (!css.includes(".bg-primary") || !css.includes(".text-muted-foreground")) throw Error("앱 스타일 생성 실패");
         if (!process.argv.includes("--check")) {
-          await Promise.all([writeFile("public/m/shared.js", js), writeFile("public/m/shared.css", css)]);
+          await rm("public/m/fonts", {recursive:true, force:true});
+          await Promise.all([
+            cp(resolve(serif, "files"), "public/m/fonts", {recursive:true, dereference:true}),
+            writeFile("public/m/shared.js", js), writeFile("public/m/shared.css", css),
+          ]);
         }
         console.log("[webview]", files.length, "modules", js.length, "JS", css.length, "CSS");
       });

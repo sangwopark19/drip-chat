@@ -5,8 +5,9 @@ import { walletPurchases, simulated, billingLabel } from "./billing";
 import { VerifyAge } from "./Account";
 import { uuid7 } from "./policy";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Platform, StyleSheet, Text, View } from "react-native";
 import { z } from "zod";
+import { Bone, Button, c, Card, Empty, Group, Heading, Icon, Note, number, Row, RowBones, Tabs } from "./ui";
 
 type Props = { call: (path: string, body?: unknown, method?: string, key?: string) => Promise<unknown> };
 const count = z.int().nonnegative();
@@ -25,7 +26,8 @@ const reference = z.object({ orderId: z.string().min(1) });
 const totals = readerWallet.extend({ mock: z.literal(simulated) });
 type Item = z.infer<typeof product> & { display?: string };
 type Choice = { product: Item; key: string };
-const number = (n: number) => n.toLocaleString("ko-KR");
+const sections = ["충전", "유효기간", "내역"] as const;
+const day = (at: string) => new Date(at).toLocaleDateString("ko-KR", { timeZone: "Asia/Seoul" });
 const label = (item: Item) => (item.paid ? `${number(item.paid)} 크라운` : "메모리+ 30일");
 
 export function useStoreRecovery(enabled: boolean, call: Props["call"]) {
@@ -44,7 +46,7 @@ export function Wallet({ call }: Props) {
   const [choice, setChoice] = useState<Choice>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const [section, setSection] = useState("충전");
+  const [section, setSection] = useState<(typeof sections)[number]>("충전");
   const purchases = useRef<ReturnType<typeof walletPurchases> | null>(null);
   const pending = useRef(false);
   const active = useRef(false);
@@ -171,202 +173,130 @@ export function Wallet({ call }: Props) {
       return settle(order.orderId);
     });
 
+  const loading = !wallet && !notice;
+  const price = (item: Item) => item.display ?? number(item.won) + "원";
   return (
     <View style={s.page}>
-      <View style={s.header}>
-        {["충전", "유효기간", "내역"].map((item) => (
-          <Pressable
-            key={item}
-            accessibilityRole="button"
-            accessibilityState={{ selected: section === item }}
-            style={s.refresh}
-            disabled={busy}
-            onPress={() => {
-              setSection(item);
-              setChoice(undefined);
-              setNotice("");
-            }}
-          >
-            <Text style={section === item ? s.link : s.note}>{item}</Text>
-          </Pressable>
-        ))}
-        <Pressable
-          accessibilityRole="button"
-          disabled={busy}
-          style={s.refresh}
-          onPress={() =>
-            run(async () => {
-              await purchases.current?.sync();
-              return "잔액과 미완료 구매를 확인했어요.";
-            })
-          }
-        >
-          <Text style={s.link}>구매 복구</Text>
-        </Pressable>
-      </View>
-      <View style={s.card}>
-        <Text style={s.link}>{billingLabel}</Text>
-        <Text style={s.balance}>{wallet ? number(wallet.paid + wallet.bonus + wallet.dev) : "—"} 크라운</Text>
+      <Heading right={!simulated ? undefined : <Text style={s.test}>{billingLabel}</Text>}>지갑</Heading>
+      <View style={s.total}>
+        <View style={s.tag}><Icon name="coins" size={16} color={c.brand} /><Text style={s.tagText}>보유 크라운</Text></View>
+        {wallet ? <Text style={s.balance}>{number(wallet.paid + wallet.bonus + wallet.dev)}</Text> : <Bone w={140} h={36} />}
         {!!wallet && (
           <Text style={s.note}>
-            유료 {number(wallet.paid)} · 보너스 {number(wallet.bonus)}
+            충전 {number(wallet.paid)} · 보너스 {number(wallet.bonus)}
             {wallet.dev > 0 ? ` · 기타 ${number(wallet.dev)}` : ""}
           </Text>
         )}
-        {wallet?.memoryUntil && (
-          <Text style={s.note}>메모리+ 종료 {new Date(wallet.memoryUntil).toLocaleString("ko-KR")}</Text>
-        )}
+        {wallet?.memoryUntil && <Text style={s.note}>메모리+ {day(wallet.memoryUntil)}까지</Text>}
       </View>
-      {busy || (!wallet && !notice) ? <ActivityIndicator color="#9a2963" /> : null}
-      {!!notice && (
-        <Text accessibilityLiveRegion="polite" style={s.note}>
-          {notice}
-        </Text>
-      )}
-      {section === "유효기간" && (
-        <View style={s.card}>
-          <Text style={s.name}>구매처별 유료 크라운</Text>
-          {validity ? (
-            <>
-              <Text style={s.note}>웹 · {number(validity.sources.web)}개</Text>
-              <Text style={s.note}>Google Play · {number(validity.sources.play + validity.sources.playLegacy)}개</Text>
-              <Text style={s.note}>App Store · {number(validity.sources.apple)}개 · 기한 없음</Text>
-              {!!validity.sources.playLegacy && (
-                <Text style={s.note}>Google Play 잔액 중 기존 구매분 {number(validity.sources.playLegacy)}개는 기한이 없어요.</Text>
-              )}
-              <Text style={s.note}>같은 계정의 대화와 콘텐츠에는 구매처에 관계없이 함께 쓸 수 있어요. 유료분은 만료일이 가까운 순서로 사용해요.</Text>
-              {validity.lots.map((lot, i) => (
-                <View style={s.item} key={i}>
-                  <Text style={s.name}>{lot.origin === "web" ? "웹" : "Google Play"} · {number(lot.remaining)}개</Text>
-                  <View>
-                    <Text style={s.note}>{lot.until}까지</Text>
-                    {lot.next && <Text style={s.link}>연장 시 {lot.next}까지</Text>}
-                  </View>
-                </View>
-              ))}
-              <Text style={s.note}>웹과 신규 Google Play 유료분은 충전일부터 1년간 사용할 수 있어요. 만료 30일 전부터 1년씩, 충전일부터 최대 5년까지 연장할 수 있어요. 날짜는 한국 시간 기준이에요.</Text>
-              {validity.extendable > 0 && (
-                <Pressable accessibilityRole="button" style={s.button} disabled={busy}
-                  onPress={() => run(async () => {
-                    const result = z.object({ extended: count }).parse(await call("/wallet/extend", {}, "POST"));
-                    return result.extended ? number(result.extended) + "개의 유효기간을 1년 연장했어요." : "지금 연장할 수 있는 크라운이 없어요.";
-                  })}>
-                  <Text style={s.confirm}>{number(validity.extendable)}개 1년 연장</Text>
-                </Pressable>
-              )}
-            </>
-          ) : <Text style={s.note}>유효기간을 불러오지 못했어요. 잠시 후 지갑을 다시 열어 주세요.</Text>}
-        </View>
-      )}
-      {section === "내역" &&
-        wallet &&
-        (wallet.history.length ? (
-          wallet.history.map((order) => (
-            <View style={s.item} key={order.orderId}>
-              <View style={s.details}>
-                <Text style={s.name}>{order.paid ? number(order.paid) + " 크라운" : "메모리+ 30일"}</Text>
-                <Text style={s.note}>
-                  {order.store === "play" ? "Play" : "Apple"} · {new Date(order.createdAt).toLocaleDateString("ko-KR")}
-                </Text>
-              </View>
-              <View>
-                <Text style={s.name}>{number(order.won)}원</Text>
-                <Text style={s.note}>
-                  {order.refunded
-                    ? number(order.refunded) + "원 취소"
-                    : order.status === "paid"
-                      ? "완료"
-                      : order.status === "failed"
-                        ? "취소"
-                        : "처리 중"}
-                </Text>
-              </View>
+      <Tabs items={sections} value={section} disabled={busy} change={(item) => { setSection(item); setChoice(undefined); setNotice(""); }} />
+      {!!notice && <Note>{notice}</Note>}
+      {loading && <RowBones count={4} />}
+      {section === "유효기간" && !loading && (
+        validity ? (
+          <>
+            <Group title="구매처별 충전 크라운">
+              <Row title="웹" value={number(validity.sources.web) + "개"} />
+              <Row title="Google Play" value={number(validity.sources.play + validity.sources.playLegacy) + "개"}
+                hint={validity.sources.playLegacy ? `기존 구매분 ${number(validity.sources.playLegacy)}개는 기한이 없어요.` : undefined} />
+              <Row title="App Store" value={number(validity.sources.apple) + "개 · 기한 없음"} last />
+            </Group>
+            {validity.lots.length > 0 && (
+              <Group title="유효기간이 있는 크라운">
+                {validity.lots.map((lot, i) => (
+                  <Row key={i} title={`${lot.origin === "web" ? "웹" : "Google Play"} · ${number(lot.remaining)}개`} hint={lot.next ? `연장하면 ${lot.next}까지` : undefined}
+                    value={lot.until + "까지"} last={i === validity.lots.length - 1} />
+                ))}
+              </Group>
+            )}
+            {validity.extendable > 0 && (
+              <Button title={`${number(validity.extendable)}개 1년 연장`} busy={busy} press={() => run(async () => {
+                const result = z.object({ extended: count }).parse(await call("/wallet/extend", {}, "POST"));
+                return result.extended ? number(result.extended) + "개의 유효기간을 1년 연장했어요." : "지금 연장할 수 있는 크라운이 없어요.";
+              })} />
+            )}
+            <View style={s.terms}>
+              <Text lineBreakStrategyIOS="hangul-word" style={s.small}>같은 계정의 대화와 콘텐츠에는 구매처에 관계없이 함께 쓸 수 있어요. 충전분은 만료일이 가까운 순서로 사용해요.</Text>
+              <Text lineBreakStrategyIOS="hangul-word" style={s.small}>웹과 신규 Google Play 충전분은 충전일부터 1년간 사용할 수 있어요. 만료 30일 전부터 1년씩, 충전일부터 최대 5년까지 연장할 수 있어요. 날짜는 한국 시간 기준이에요.</Text>
             </View>
-          ))
-        ) : (
-          <Text style={s.note}>아직 주문이 없어요.</Text>
-        ))}
-      {section === "충전" && (
+          </>
+        ) : <Empty icon="clock" title="유효기간을 불러오지 못했어요"><Button small kind="line" icon="restore" title="다시 불러오기" press={() => void load().catch(() => setNotice("지갑을 불러오지 못했어요."))} /></Empty>
+      )}
+      {section === "내역" && wallet && (wallet.history.length ? (
+        <View>
+          {wallet.history.map((order, i) => (
+            <Row key={order.orderId} title={order.paid ? number(order.paid) + " 크라운" : "메모리+ 30일"} last={i === wallet.history.length - 1}
+              hint={`${order.store === "play" ? "Google Play" : "App Store"} · ${day(order.createdAt)}`}
+              right={(
+                <View style={s.amount}>
+                  <Text style={s.won}>{number(order.won)}원</Text>
+                  <Text style={s.small}>{order.refunded ? number(order.refunded) + "원 취소" : order.status === "paid" ? "완료" : order.status === "failed" ? "취소" : "처리 중"}</Text>
+                </View>
+              )} />
+          ))}
+        </View>
+      ) : <Empty icon="receipt" title="아직 구매 내역이 없어요" />)}
+      {section === "충전" && !loading && (
         <>
           {wallet?.unfinished.map((order) => (
-            <Pressable
-              key={order.orderId}
-              style={s.card}
-              disabled={busy || order.state === "review"}
-              accessibilityRole="button"
-              onPress={() => run(() => settle(order.orderId, !simulated || order.state === "granted"))}
-            >
-              <Text style={s.link}>
-                {order.state === "review" ? "확인 대기 중" : "구매 상태 확인"} · {number(order.won)}원
-              </Text>
-              <Text style={s.note}>
-                {items.find((i) => i.sku === order.sku)?.paid ? "크라운" : "메모리+"} · 주문 끝 번호{" "}
-                {order.orderId.slice(-6)}
-              </Text>
-            </Pressable>
+            <Card key={order.orderId} style={s.pending}>
+              <View style={s.fill}>
+                <Text style={s.name}>{items.find((i) => i.sku === order.sku)?.paid ? "크라운" : "메모리+"} · {number(order.won)}원</Text>
+                <Text style={s.small}>주문 끝 번호 {order.orderId.slice(-6)}</Text>
+              </View>
+              <Button small kind="line" title={order.state === "review" ? "확인 대기 중" : "구매 상태 확인"} disabled={busy || order.state === "review"}
+                press={() => run(() => settle(order.orderId, !simulated || order.state === "granted"))} />
+            </Card>
           ))}
           {wallet && !wallet.canOrder && (
-            <View style={s.card}>
-              <Text style={s.note}>크라운과 메모리+는 본인확인을 마친 만 19세 이상 회원만 구매할 수 있어요.</Text>
+            <Card>
+              <Text lineBreakStrategyIOS="hangul-word" style={s.note}>크라운과 메모리+는 본인확인을 마친 만 19세 이상 회원만 구매할 수 있어요.</Text>
               {!busy && <VerifyAge call={call} />}
-            </View>
+            </Card>
           )}
           {choice ? (
-            <View style={s.card}>
-              <Text style={s.name}>
-                {label(choice.product)} · {choice.product.display ?? number(choice.product.won) + "원"}
-              </Text>
-              {!!choice.product.paid && <Text style={s.note}>앱에서 충전한 크라운은 대화와 콘텐츠 이용에 쓸 수 있어요.</Text>}
+            <Card style={s.confirm}>
+              <Text style={s.name}>{label(choice.product)}</Text>
+              <Text style={s.price}>{price(choice.product)}</Text>
+              {!!choice.product.paid && <Text lineBreakStrategyIOS="hangul-word" style={s.note}>앱에서 충전한 크라운은 대화와 콘텐츠 이용에 쓸 수 있어요.</Text>}
               {choice.product.paidValidity === "renewable-year" && (
-                <Text style={s.note}>유료분은 충전일부터 1년이며 만료 30일 전부터 1년씩 최대 5년까지 연장할 수 있어요. 충전 보너스는 기한이 없어요.</Text>
+                <Text lineBreakStrategyIOS="hangul-word" style={s.note}>충전분은 충전일부터 1년이며 만료 30일 전부터 1년씩 최대 5년까지 연장할 수 있어요. 충전 보너스는 기한이 없어요.</Text>
               )}
-              <Text style={s.note}>현재 계정으로 구매할까요?</Text>
-              <Pressable accessibilityRole="button" disabled={busy} style={s.button} onPress={() => confirm(choice)}>
-                <Text style={s.confirm}>구매 확인</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                disabled={busy}
-                style={s.refresh}
-                onPress={() => setChoice(undefined)}
-              >
-                <Text style={s.link}>취소</Text>
-              </Pressable>
-            </View>
+              <View style={s.pair}>
+                <Button kind="soft" title="취소" disabled={busy} press={() => setChoice(undefined)} />
+                <Button title="구매하기" busy={busy} press={() => void confirm(choice)} style={s.fill} />
+              </View>
+            </Card>
           ) : (
-            items.map((item) => {
-              const onHold = !!wallet?.unfinished.some((order) => order.sku === item.sku);
-              const activePass = item.durationSeconds > 0 && Platform.OS === "android" && !!wallet?.memoryUntil;
-              const disabled = busy || !wallet?.canOrder || onHold || activePass;
-              return (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled }}
-                  key={item.sku}
-                  disabled={disabled}
-                  onPress={() => {
-                    setChoice({ product: item, key: uuid7(getRandomBytes(16)) });
-                    setNotice("");
-                  }}
-                  style={s.item}
-                >
-                  <View style={s.details}>
-                    <Text style={s.name}>{label(item)}</Text>
-                    <Text style={s.note}>
-                      {item.durationSeconds
-                        ? "자동 갱신 없음"
-                        : item.paidValidity === "renewable-year"
-                          ? "유료분 1년 · 연장 가능" + (item.bonus ? ` · 보너스 ${number(item.bonus)}개 무기한` : "")
-                          : item.bonus ? `보너스 ${number(item.bonus)}개 · 유효기간 없음` : "유효기간 없음"}
-                    </Text>
+            <View>
+              {items.map((item, i) => {
+                const onHold = !!wallet?.unfinished.some((order) => order.sku === item.sku);
+                const activePass = item.durationSeconds > 0 && Platform.OS === "android" && !!wallet?.memoryUntil;
+                const disabled = busy || !wallet?.canOrder || onHold || activePass;
+                return (
+                  <View key={item.sku} style={[s.item, i < items.length - 1 && s.line]}>
+                    <View style={s.fill}>
+                      <Text style={s.amountText}>{item.paid ? <>{number(item.paid)}<Text style={s.unit}> 크라운</Text></> : label(item)}</Text>
+                      <Text style={s.small}>
+                        {item.durationSeconds
+                          ? "자동 갱신 없음"
+                          : item.paidValidity === "renewable-year"
+                            ? "충전분 1년 · 연장 가능" + (item.bonus ? ` · 보너스 ${number(item.bonus)}개 무기한` : "")
+                            : item.bonus ? `보너스 ${number(item.bonus)}개 · 유효기간 없음` : "유효기간 없음"}
+                      </Text>
+                    </View>
+                    <Button small kind={i ? "line" : "main"} style={s.buy} disabled={disabled} label={`${label(item)}, ${price(item)} 구매`}
+                      title={onHold ? "처리 중" : activePass ? "이용 중" : price(item)}
+                      press={() => { setChoice({ product: item, key: uuid7(getRandomBytes(16)) }); setNotice(""); }} />
                   </View>
-                  <Text style={disabled ? s.note : s.link}>
-                    {onHold ? "처리 중" : activePass ? "이용 중" : (item.display ?? number(item.won) + "원")}
-                  </Text>
-                </Pressable>
-              );
-            })
+                );
+              })}
+            </View>
           )}
+          <Button kind="soft" icon="restore" title="구매 복구" busy={busy && !choice} disabled={busy} press={() => run(async () => {
+            await purchases.current?.sync();
+            return "잔액과 미완료 구매를 확인했어요.";
+          })} />
         </>
       )}
     </View>
@@ -374,24 +304,22 @@ export function Wallet({ call }: Props) {
 }
 
 const s = StyleSheet.create({
-  page: { backgroundColor: "#fff", gap: 12, paddingBottom: 32 },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" },
-
-  link: { color: "#9a2963", fontSize: 15, fontWeight: "600" },
-  card: { borderRadius: 18, backgroundColor: "#f7ebf0", padding: 20, gap: 10 },
-  balance: { fontSize: 27, fontWeight: "700", color: "#241f26" },
-  note: { fontSize: 14, color: "#615a6f", lineHeight: 21 },
-  name: { color: "#241f26", fontWeight: "600", fontSize: 16 },
-  item: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: "#dfdce5",
-    paddingVertical: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  details: { gap: 4, flex: 1 },
-  refresh: { alignItems: "center", justifyContent: "center", minHeight: 44, paddingHorizontal: 6 },
-  button: { padding: 14, borderRadius: 12, backgroundColor: "#9a2963", alignItems: "center" },
-  confirm: { color: "#fff", fontWeight: "700", fontSize: 16 },
+  page: { gap: 18 },
+  total: { gap: 4 },
+  tag: { flexDirection: "row", alignItems: "center", gap: 6 }, tagText: { fontSize: 13, fontWeight: "500", color: c.sub },
+  balance: { fontSize: 34, lineHeight: 42, fontWeight: "700", letterSpacing: -1, color: c.ink, fontVariant: ["tabular-nums"] },
+  test: { fontSize: 12, color: c.sub },
+  note: { fontSize: 13, lineHeight: 20, color: c.sub },
+  small: { fontSize: 13, lineHeight: 19, color: c.sub },
+  name: { fontSize: 16, fontWeight: "600", color: c.ink },
+  fill: { flex: 1, gap: 2 },
+  terms: { gap: 8, padding: 14, borderRadius: 12, backgroundColor: c.muted },
+  amount: { alignItems: "flex-end" }, won: { fontSize: 15, fontWeight: "600", color: c.ink },
+  pending: { flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14 },
+  confirm: { gap: 8 }, price: { fontSize: 24, fontWeight: "700", letterSpacing: -0.6, color: c.ink },
+  pair: { flexDirection: "row", gap: 8, marginTop: 8 },
+  item: { minHeight: 74, paddingVertical: 14, flexDirection: "row", alignItems: "center", gap: 12 },
+  line: { borderBottomWidth: StyleSheet.hairlineWidth, borderColor: c.line },
+  amountText: { fontSize: 18, fontWeight: "700", color: c.ink }, unit: { fontSize: 14, fontWeight: "500" },
+  buy: { minWidth: 92, minHeight: 38, borderRadius: 19 },
 });

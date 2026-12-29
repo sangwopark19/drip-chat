@@ -6,12 +6,14 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import type { Database } from "@/db";
-import { characters, chatGenerations, chatRooms, messages, user, worlds } from "@/db/schema";
+import { roomClassifications } from "@/db/mobile-access";
+import { characters, chatGenerations, chatRooms, messages, storageDeletions, user, worlds } from "@/db/schema";
 import {
   approveMemory,
   approveMessage,
   authorizeRoom,
   classifyRoom,
+  deleteRooms,
   handleStart,
   listWorks,
   readRoom,
@@ -154,11 +156,31 @@ test("V07 웹 방과 메모리북은 판정 이후 공유하고 위치는 설치
   assert.doesNotMatch(JSON.stringify(restored), /표시금지/);
   assert.equal((await readRoom(db, "A", roomId, randomUUID()))?.position, null);
   assert.equal((await recentRooms(db, "A", install)).find((r) => r.roomId === roomId)?.position?.offset, 24);
+  // 작품 상세의 '이어서 대화하기'는 본인의 방이 있는 장면에만 붙는다.
+  const { withTalking } = await import("./catalog");
+  const [{ workId, key }] = await db.select({ workId: chatRooms.characterId, key: roomClassifications.scenarioKey }).from(chatRooms)
+    .innerJoin(roomClassifications, eq(roomClassifications.roomId, chatRooms.id)).where(eq(chatRooms.id, roomId));
+  const work = { workId, scenes: [{ key: key! }, { key: "다른 장면" }] };
+  assert.deepEqual((await withTalking(db, "A", [work], workId))[0].scenes, [{ key, talking: 1 }, { key: "다른 장면" }]);
+  assert.deepEqual(await withTalking(db, "B", [work]), [work]);
+  // 목록의 마지막 한 줄은 검사를 통과한 글에서만 온다.
+  const listed = async () => (await recentRooms(db, "A", install)).find((r) => r.roomId === roomId);
+  assert.equal((await listed())?.last?.line, "책갈피");
+  assert.ok((await listed())?.lastAt);
   await db.update(messages).set({ content: "수정" }).where(eq(messages.id, messageId));
+  assert.equal((await listed())?.last, undefined);
   const changed = await readRoom(db, "A", roomId, install);
   assert.deepEqual(changed?.messages, []);
   assert.equal(changed?.memory, "");
   assert.equal(changed?.position, null);
+});
+
+test("채팅 목록 편집은 본인 방만 지우고 파일을 정리 대기열에 쌓는다", async () => {
+  const { roomId } = await seed();
+  assert.equal(await deleteRooms(db, "B", [roomId]), 0);
+  assert.equal(await deleteRooms(db, "A", [roomId, randomUUID()]), 1);
+  assert.equal((await db.select().from(chatRooms).where(eq(chatRooms.id, roomId))).length, 0);
+  assert.ok((await db.select().from(storageDeletions)).some((row) => row.key.includes(roomId)));
 });
 
 test("V02 게스트 장면 선택을 같은 설치에서 한 번만 인수하고 변경된 제출과 다른 계정은 거절한다", async () => {
@@ -485,6 +507,7 @@ test("V11 차단 해제 키와 웹 알림은 당사자에게만 적용된다", a
   const list = (await call("/blocks", "GET")).data.items;
   assert.equal(list.length, 1);
   assert.ok(!JSON.stringify(list).includes(workId));
+  assert.ok(list[0].name);
   await call("/blocks/character/" + list[0].ref, "DELETE", "B");
   assert.equal(await visible(), 2);
   await call("/blocks/character/" + list[0].ref, "DELETE", "A");
@@ -1185,6 +1208,7 @@ test("웹 공개 그림은 앱에서 판·소유자·바이트가 일치하는 �
     const card=await get();
     assert.equal(card.coverId,id);
     assert.equal(card.description,"당신의 편지");
+    assert.deepEqual([card.official, card.exclusive, card.scenes[0].situation, card.scenes[0].firstMessage], [false, false, "도착", "안녕"]);
     assert.doesNotMatch(JSON.stringify(card), /대외비|\/files\/|creatorId|popularity|sha256/);
     const read = () => appCover(db,id,undefined,work.id);
     assert.equal((await read()).headers.get("content-type"),"image/webp");

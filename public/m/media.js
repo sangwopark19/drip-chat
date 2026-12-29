@@ -3,6 +3,9 @@
 window.openMedia = function openMedia(dialog, api, roomId, msg) {
   const notice = document.createElement("p");
   const preview = document.createElement("div");
+  preview.className = "preview";
+  const list = document.createElement("div");
+  list.className = "rows";
   const keys = new Map(),
     quotes = new Map();
   let url;
@@ -12,7 +15,8 @@ window.openMedia = function openMedia(dialog, api, roomId, msg) {
     preview.replaceChildren();
   }
   dialog.addEventListener("close", clear, { once: true });
-  notice.textContent = "장면과 음성은 사용 전 차감액을 확인할 수 있어요.";
+  notice.className = "hint";
+  notice.textContent = "누르면 쓸 크라운을 먼저 알려 드려요.";
   notice.setAttribute("role", "status");
   dialog.append(notice);
   function reportImage(blob, ref) {
@@ -83,7 +87,14 @@ window.openMedia = function openMedia(dialog, api, roomId, msg) {
   const buttons = options.map(([type, label]) => {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = label;
+    // 값을 확인한 항목만 강조하고 오른쪽에 차감액을 보인다.
+    const show = (price) => {
+      const cost = document.createElement("span");
+      cost.textContent = price ?? "";
+      button.className = price ? "ready" : "";
+      button.replaceChildren(label, cost);
+    };
+    show();
     button.onclick = async () => {
       buttons.forEach((control) => (control.disabled = true));
       clear();
@@ -104,14 +115,12 @@ window.openMedia = function openMedia(dialog, api, roomId, msg) {
         if (quote) {
           quotes.set(type, quote);
           keys.delete(type);
-          button.textContent = label + " · " + cost + "크라운 사용";
-          notice.textContent = cost
-            ? "차감액을 확인한 뒤 같은 버튼을 다시 눌러 주세요."
-            : "이번에는 무료예요. 한 번 더 눌러 주세요.";
+          show(cost ? cost + "크라운 사용" : "무료");
+          notice.textContent = cost ? "한 번 더 누르면 크라운을 쓰고 만들어요." : "이번에는 무료예요. 한 번 더 눌러 주세요.";
           return;
         }
         quotes.delete(type);
-        button.textContent = label;
+        show();
         let result;
         for (let i = 0; i < 150; i++) {
           if (!dialog.open || !dialog.isConnected) return;
@@ -124,12 +133,20 @@ window.openMedia = function openMedia(dialog, api, roomId, msg) {
         if (result.status === "rejected") keys.delete(type);
         if (result.status !== "done") throw Error("restricted");
         if (type === "suggest") {
-          notice.textContent = "추천 답변이에요.";
+          notice.textContent = "고른 답변은 입력칸에 넣어 드려요.";
+          const options = document.createElement("div");
+          options.className = "rows";
           for (const text of result.suggestions) {
-            const p = document.createElement("p");
-            p.textContent = text;
-            preview.append(p);
+            const pick = document.createElement("button");
+            pick.type = "button";
+            pick.textContent = text;
+            pick.onclick = () => {
+              dialog.close();
+              window.dispatchEvent(new CustomEvent("areun-suggest", { detail: text }));
+            };
+            options.append(pick);
           }
+          preview.append(options);
           return;
         }
         const audio = type === "voice";
@@ -155,7 +172,6 @@ window.openMedia = function openMedia(dialog, api, roomId, msg) {
         media.src = url;
         if (audio) media.controls = true;
         else {
-          media.width = 220;
           media.alt = "AI로 만든 장면";
         }
         preview.append(media);
@@ -165,7 +181,7 @@ window.openMedia = function openMedia(dialog, api, roomId, msg) {
         if (["stale", "insufficient_balance", "consent_required"].includes(error.message)) {
           quotes.delete(type);
           keys.delete(type);
-          button.textContent = label;
+          show();
         }
         notice.textContent =
           error.message === "insufficient_balance"
@@ -177,12 +193,8 @@ window.openMedia = function openMedia(dialog, api, roomId, msg) {
         buttons.forEach((control) => (control.disabled = false));
       }
     };
-    dialog.append(button);
+    list.append(button);
     return button;
   });
-  const close = document.createElement("button");
-  close.type = "button";
-  close.textContent = "닫기";
-  close.onclick = () => dialog.close();
-  dialog.append(preview, close);
+  dialog.append(list, preview);
 };

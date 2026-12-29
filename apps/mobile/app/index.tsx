@@ -1,35 +1,43 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Image,
-  Linking,
+  Animated,
   AppState,
   BackHandler,
+  Image,
   KeyboardAvoidingView,
+  Linking,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   Platform,
   Pressable,
   RefreshControl,
   ScrollView,
+  type ScrollViewProps,
   StyleSheet,
-  Switch,
   Text,
-  TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import * as LocalAuth from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
 import { z } from "zod";
-import { consents, profile, recent } from "@areun/mobile-contracts";
-import { call, login, logout, roomCover, onExpired, resumeSession, prepareInstallation } from "../src/client";
+import { consents, profile, recent, ROOM_REMOVAL_MAX } from "@areun/mobile-contracts";
+import { call, type login, logout, onExpired, resumeSession, prepareInstallation } from "../src/client";
 import { AppLock, sceneAfterLogin } from "../src/policy";
-import { SecureView } from "../src/SecureView";
+import { SecureView, type Shaded } from "../src/SecureView";
 import { Wallet, useStoreRecovery } from "../src/Wallet";
 import { registerPush, usePush } from "../src/push";
 import { Attendance } from "../src/Attendance";
-import { Inbox } from "../src/Inbox";
-import { Account, PasswordReset, SocialLogin, VerifyAge } from "../src/Account";
+import { Blocks, Following, Inbox } from "../src/Inbox";
+import { Account } from "../src/Account";
+import { Chats, type RoomItem } from "../src/Chats";
+import { Login } from "../src/Login";
+import { forget, spots } from "../src/load";
+import { Me } from "../src/Me";
+import { Ready, Settings, type Option, type Profile } from "../src/Settings";
+import { Button, c } from "../src/ui";
 import { cancelBrowser, finishBrowser, takeReturn } from "../src/browser-auth";
 
 const tabs = ["탐색", "랭킹", "제작", "최근", "마이"] as const;
@@ -40,88 +48,83 @@ const nav = {
   최근: ["채팅", require("../assets/chat.png")],
   마이: ["마이", require("../assets/me.png")],
 } as const;
-type Screen = (typeof tabs)[number] | "방" | "로그인" | "설정" | "지갑" | "계정";
-const labels = {
-  chat_memory: "대화와 기억",
-  image: "이미지 생성",
-  voice: "음성 합성",
-  ad: "아른 광고 알림",
-  night: "야간 광고 알림 · 21시~08시",
-};
-type Options = z.infer<typeof consents>["items"];
-function Button({ title, press, quiet = false }: { title: string; press: () => void; quiet?: boolean }) {
-  return (
-    <Pressable accessibilityRole="button" onPress={press} style={({ pressed }) => [s.btn, quiet && s.lite, pressed && s.dim]}>
-      <Text style={quiet ? s.link : s.white}>{title}</Text>
-    </Pressable>
-  );
-}
-function RoomAvatar({item}: {item:z.infer<typeof recent>["items"][number]}) {
-  const [uri, setUri] = useState<string>();
-  const {art} = item;
-  useEffect(()=>{
-    if(!art) return;
-    const request=new AbortController();
-    void roomCover(art.workId,art.id,request.signal).then(src=>{
-      if(!request.signal.aborted) setUri(src);
-    }).catch(()=>{});
-    return ()=>request.abort();
-  },[art]);
-  return uri ? <Image style={s.avatar} source={{uri}}/> : <View style={s.avatar}><Text style={s.initial}>{Array.from(item.title)[0]}</Text></View>;
-}
+type Tab = (typeof tabs)[number];
+type Screen = Tab | "방" | "로그인" | "준비" | "설정" | "지갑" | "계정" | "출석" | "알림함" | "신작 알림" | "차단 관리";
+const isTab = (screen: Screen): screen is Tab => (tabs as readonly string[]).includes(screen);
+type Loaded = { rooms: RoomItem[]; options: Option[]; member: Profile };
+const canChat = ({ member, options }: Loaded) => member.canAct && options.find((o) => o.topic === "chat_memory")?.action === "allow";
+
 export default function Home() {
   const backAction = useRef<(() => boolean) | null>(null);
   const [screen, show] = useState<Screen>("탐색");
-  const [explore, setExplore] = useState({detail: false, ranking: false});
+  // 하위 화면에서 돌아갈 곳. 하단 탭을 누르면 비운다.
+  const trail = useRef<Screen[]>([]);
+  const [explore, setExplore] = useState({ detail: false, ranking: false });
+  const [landing, land] = useState({ rank: false, seq: 0 });
   const [visit, revisit] = useState(0);
+  const page = useRef<ScrollView>(null);
+  const [shaded, shade] = useState<Shaded>();
   const [room, setRoom] = useState("");
-  const [rooms, setRooms] = useState<z.infer<typeof recent>["items"]>([]);
+  const [rooms, setRooms] = useState<RoomItem[]>([]);
+  const [list, setList] = useState<"loading" | "ready" | "failed">("loading");
+  const [pulling, pull] = useState(false);
   const [status, setStatus] = useState("guest");
-  const [email, setEmail] = useState(""),
-    [password, setPassword] = useState(""),
-    [name, setName] = useState("");
-  const [signup, setSignup] = useState(false),
-    [agree, setAgree] = useState(false);
-  const [options, setOptions] = useState<Options>([]);
-  const [age, setAge] = useState<z.infer<typeof profile> | null>(null);
+  const [options, setOptions] = useState<Option[]>([]);
+  const [age, setAge] = useState<Profile | null>(null);
   const [covered, cover] = useState(true),
     [lock, setLock] = useState(false),
     [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [reply, setReply] = useState(false);
   const [intent, setIntent] = useState<string>();
+  const scene = useRef<string>(undefined);
+  // 시작 확인을 마친 뒤 이어서 열 탭
+  const next = useRef<Tab>("탐색");
   const [returning, setReturning] = useState<ReturnType<typeof takeReturn>>(null);
   const lockState = useRef(new AppLock()),
     prompt = useRef(false),
     first = useRef(true);
   const [ready, setReady] = useState(0);
-  const [recentLoaded, setRecentLoaded] = useState(false);
   const loading = useRef(0);
   const epoch = useRef(0),
     working = useRef(false);
-  const load = useCallback(async () => {
+  const keepScene = useCallback((value?: string) => {
+    scene.current = value;
+    setIntent(value);
+  }, []);
+  const load = useCallback(async (): Promise<Loaded> => {
     const version = epoch.current,
       request = ++loading.current;
-    setRooms([]);
-    setRecentLoaded(false);
-    const [list, choices, member, prefs] = await Promise.all([
-      call("/rooms").then((data) => recent.parse(data)),
-      call("/consents").then((data) => consents.parse(data)),
-      call("/me").then((data) => profile.parse(data)),
-      call("/preferences/push").then((x) => z.object({ reply: z.boolean() }).parse(x)),
-    ]);
-    if (version !== epoch.current || request !== loading.current) throw Error("expired");
-    setRecentLoaded(true);
-    setRooms(list.items);
-    setAge(member);
-    setOptions(choices.items);
-    setReply(prefs.reply);
-    return list.items.length;
+    setList((now) => (now === "failed" ? "loading" : now));
+    try {
+      const [latest, choices, member, prefs] = await Promise.all([
+        call("/rooms").then((data) => recent.parse(data)),
+        call("/consents").then((data) => consents.parse(data)),
+        call("/me").then((data) => profile.parse(data)),
+        call("/preferences/push").then((x) => z.object({ reply: z.boolean() }).parse(x)),
+      ]);
+      if (version !== epoch.current || request !== loading.current) throw Error("expired");
+      setList("ready");
+      setRooms(latest.items);
+      setAge(member);
+      setOptions(choices.items);
+      setReply(prefs.reply);
+      return { rooms: latest.items, options: choices.items, member };
+    } catch (error) {
+      if (version === epoch.current && request === loading.current) setList((now) => (now === "ready" ? now : "failed"));
+      throw error;
+    }
   }, []);
-  function open(id: string) {
+  // 탭을 옮길 때는 이전 목록을 그대로 보인 채 조용히 새로 읽는다.
+  const refresh = useCallback(() => load().then(() => undefined, () => undefined), [load]);
+  const open = useCallback((id: string) => {
+    setError("");
     setRoom(id);
-    show("방");
-  }
+    show((from) => {
+      if (from !== "방") trail.current.push(from === "로그인" || from === "준비" ? "최근" : from);
+      return "방";
+    });
+  }, []);
   function doTask(fn: () => Promise<unknown>) {
     if (working.current) return;
     working.current = true;
@@ -146,25 +149,24 @@ export default function Home() {
   }
   const clearAccount = useCallback(() => {
     loading.current++;
+    forget();
     cancelBrowser();
     setReturning(null);
-    setPassword("");
-    setEmail("");
-    setName("");
-    setAgree(false);
     setAge(null);
-    setSignup(false);
-    setExplore({detail:false, ranking:false});
+    setExplore({ detail: false, ranking: false });
+    land((now) => ({ rank: false, seq: now.seq + 1 }));
     setRoom("");
     setRooms([]);
-    setRecentLoaded(false);
+    setList("loading");
     setOptions([]);
     setReply(false);
-    setIntent(undefined);
+    keepScene(undefined);
+    trail.current = [];
+    next.current = "탐색";
     setStatus("guest");
     setLock(false);
     show("탐색");
-  }, []);
+  }, [keepScene]);
   const resume = useCallback(async () => {
     if (prompt.current || AppState.currentState === "background") return;
     const version = ++epoch.current;
@@ -191,9 +193,9 @@ export default function Home() {
       const fresh = await resumeSession();
       if (version !== epoch.current) return;
       if (fresh.scope === "member") {
-        const count = await load();
+        const { rooms: recentRooms } = await load();
         if (version !== epoch.current) return;
-        if (first.current) show(count ? "최근" : "탐색");
+        if (first.current) show(recentRooms.length ? "최근" : "탐색");
       } else {
         if (first.current) clearAccount();
         if (fresh.scope === "withdrawal") show("계정");
@@ -252,65 +254,118 @@ export default function Home() {
       sub.remove();
     };
   }, [resume, signOut]);
-  function navigate(tab: Screen) {
+  const toExplore = useCallback((rank: boolean) => {
+    trail.current = [];
+    setExplore({ detail: false, ranking: rank });
+    land((now) => ({ rank, seq: now.seq + 1 }));
+    show(rank ? "랭킹" : "탐색");
+  }, []);
+  const discovering = screen === "탐색" || screen === "랭킹";
+  function navigate(tab: Tab) {
     setError("");
     if (tab === "탐색" || tab === "랭킹") {
-      setExplore({detail:false, ranking:tab === "랭킹"});
-      revisit(value=>value+1);
-      show(tab);
-      return;
+      // 다른 탭에서 돌아올 때는 보던 자리를 그대로 두고, 지금 탭을 다시 누르면 맨 위로 올린다.
+      if (discovering || explore.detail || explore.ranking !== (tab === "랭킹")) return toExplore(tab === "랭킹");
+      trail.current = [];
+      return show(tab);
     }
-    if (status === "guest") {
-      show("로그인");
-      return;
-    }
-    if (tab === "최근" || tab === "마이") {
-      if (working.current) return;
-      doTask(load);
-    }
+    trail.current = [];
+    if (screen === tab) page.current?.scrollTo({ y: 0 });
+    if (status === "guest") return show("로그인");
+    if (tab === "최근" || tab === "마이") void refresh();
     if (tab === "제작" && !age?.canAct) {
-      show("설정");
-      return;
+      next.current = "제작";
+      return show("준비");
     }
     show(tab);
   }
+  function go(page: Screen) {
+    setError("");
+    trail.current.push(screen);
+    show(page);
+  }
+  const back = useCallback(() => {
+    setError("");
+    const to = trail.current.pop();
+    if (status !== "member") return toExplore(false);
+    if (screen === "방" || !to || to === "마이" || to === "최근") void refresh();
+    // 탐색에서 연 대화는 보던 목록과 상세로 돌아간다.
+    show(to ?? (screen === "방" ? "최근" : screen === "준비" ? "탐색" : "마이"));
+  }, [refresh, screen, status, toExplore]);
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
       if (covered || status === "withdrawal") return false;
       if (backAction.current?.()) return true;
       if (screen === "탐색" || screen === "랭킹") {
         if (explore.detail || !explore.ranking) return false;
-        setExplore({detail:false,ranking:false});
-        revisit(value=>value+1);
-        show("탐색");
-        return true;
-      }
-      if (screen === "방") {
-        setRooms([]);
-        setRecentLoaded(false);
-        void load().catch(() => setError("최근 목록을 다시 불러와 주세요."));
-        show("최근");
-      } else if(screen === "설정" || screen === "지갑" || screen === "계정") show("마이");
-      else {setExplore({detail:false,ranking:false});show("탐색");}
+        toExplore(false);
+      } else if (screen === "방" || !isTab(screen)) back();
+      else toExplore(false);
       return true;
     });
     return () => subscription.remove();
-  }, [screen, covered, status, load, explore]);
+  }, [screen, covered, status, explore, back, toExplore]);
+
+  /** 고른 장면이 있으면 바로 그 대화로, 없으면 고르던 탭으로 간다. */
+  const enter = useCallback(async (loaded: Loaded) => {
+    const chosen = scene.current;
+    if (chosen) {
+      keepScene(undefined);
+      try {
+        const data = z.object({ roomId: z.uuid() }).parse(await call("/rooms", { intent: chosen, mode: "resume" }));
+        open(data.roomId);
+      } catch {
+        toExplore(false);
+        setError("장면을 다시 골라 주세요.");
+      }
+      return;
+    }
+    const tab = next.current;
+    next.current = "탐색";
+    if (tab === "탐색" && !loaded.rooms.length) toExplore(false);
+    else show(tab === "탐색" ? "최근" : tab);
+  }, [keepScene, open, toExplore]);
+  const proceed = useCallback(async (loaded: Loaded) => {
+    if (canChat(loaded)) await enter(loaded);
+    else show("준비");
+  }, [enter]);
   const signedIn = useCallback(async (auth: Awaited<ReturnType<typeof login>>) => {
-    setPassword("");
-    setIntent((pending) => sceneAfterLogin(pending, auth));
+    keepScene(sceneAfterLogin(scene.current, auth));
     setStatus(auth.scope);
     if (auth.scope === "withdrawal") {
       show("계정");
       return;
     }
-    await load();
-    show("설정");
-  }, [load]);
+    await proceed(await load());
+  }, [keepScene, load, proceed]);
   function signIn(pending?: string) {
-    setIntent(pending);
-    show(status === "guest" ? "로그인" : "설정");
+    keepScene(pending);
+    if (status === "guest") show("로그인");
+    else doTask(async () => proceed(await load()));
   }
+  const allow = (option: Option, on: boolean) =>
+    call("/consents/" + option.topic, { rev: option.rev, manifestHash: option.manifestHash, action: on ? "allow" : "revoke" }, "PUT");
+  const begin = (band: Profile["band"] | undefined, agree: boolean) =>
+    doTask(async () => {
+      if (band && age) await call("/me/age", { band, rev: age.rev }, "PUT");
+      let loaded = await load();
+      if (!loaded.member.canAct) return;
+      const chat = loaded.options.find((o) => o.topic === "chat_memory");
+      if (agree && chat && chat.action !== "allow") {
+        await allow(chat, true);
+        loaded = await load();
+      }
+      await enter(loaded);
+    });
+  const changeLock = (on: boolean) =>
+    doTask(async () => {
+      if (on && !(await LocalAuth.authenticateAsync({ promptMessage: "잠금 설정", disableDeviceFallback: true })).success) {
+        setError("등록된 생체인증이 필요해요.");
+        return;
+      }
+      await SecureStore.setItemAsync("areun.lock", on ? "on" : "off", { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
+      setLock(on);
+    });
   useEffect(() => {
     if (!returning || covered || busy) return;
     const timer = setTimeout(() => {
@@ -328,347 +383,218 @@ export default function Home() {
         if (result.message) Alert.alert("아른", result.message);
         if (result.signOut) signOut();
         else if (status === "member") {
-          await load();
-          if ("identity" in returning.action && returning.action.identity === "app_age" && live())
-            show((current) => (current === "지갑" ? "지갑" : "설정"));
+          const loaded = await load();
+          // 시작 확인 중에 본인확인을 마쳤으면 그 화면에서 이어 간다. 지갑은 열린 채 구매 자격만 다시 읽는다.
+          if ("identity" in returning.action && returning.action.identity === "app_age" && live() && screen === "준비") await proceed(loaded);
         }
       });
     }, 0);
     return () => clearTimeout(timer);
-  }, [returning, covered, busy, status, load, signOut, signedIn]);
+  }, [returning, covered, busy, status, load, signOut, signedIn, proceed, screen]);
   const member = status === "member";
   const fromPush = useCallback((id?: string) => {
-    if (!id) return show("설정");
-    setRoom(id);
-    show("방");
-  }, []);
+    if (id) return open(id);
+    trail.current = [];
+    show("알림함");
+  }, [open]);
   usePush(member && !covered, reply || options.some(o => o.topic === "ad" && o.action === "allow"), fromPush);
   useStoreRecovery(member && !covered && screen !== "지갑", call);
-  const canStart = age?.canAct && options.find((x) => x.topic === "chat_memory")?.action === "allow";
-  const discovering = screen === "탐색" || screen === "랭킹";
+  const stale = useCallback(() => revisit((value) => value + 1), []);
   const web = screen === "방" || discovering || screen === "제작";
-  const selected = discovering ? (explore.ranking ? "랭킹":"탐색") : screen;
-  const full = screen === "방" || (discovering && explore.detail);
-  const secondary = ["로그인","지갑","계정","설정"].includes(screen);
+  const selected = discovering ? (explore.ranking ? "랭킹" : "탐색") : screen;
+  const bar = status !== "withdrawal" && isTab(screen) && !(discovering && explore.detail);
   if (covered)
     return (
       <View collapsable={false} testID="areun-screen-covered" style={s.cover}>
-        <Text style={s.brand}>아른</Text>
+        <Image accessibilityLabel="아른" style={s.mark} source={require("../assets/wordmark.png")} />
         {error ? (
-          <>
-            <Text style={s.note}>{error}</Text>
+          <View style={s.retry}>
+            <Text style={s.coverText}>{error}</Text>
             <Button title="다시 시도" press={() => void resume()} />
-            <Button quiet title="로그아웃" press={signOut} />
-          </>
+            <Button kind="soft" title="로그아웃" press={signOut} />
+          </View>
         ) : (
-          <ActivityIndicator color="#9a2963" />
+          <ActivityIndicator color={c.brand} />
         )}
       </View>
     );
+  const view = { backAction, open, signIn, back, shade };
   return (
     <View collapsable={false} testID={"areun-screen-" + ready} style={s.page}>
       <SafeAreaView style={s.page}>
-        {!web && <View style={s.header}>
-          {secondary && status !== "withdrawal" && <Pressable accessibilityRole="button" accessibilityLabel="뒤로 가기" style={s.iconButton}
-            onPress={()=>navigate(member?"마이":"탐색")}><Image style={s.icon} source={require("../assets/back.png")}/></Pressable>}
-          <Pressable accessibilityRole="button" accessibilityLabel="아른 홈" disabled={status==="withdrawal"} onPress={()=>navigate("탐색")}>
-            <Image style={s.logo} source={require("../assets/wordmark.png")}/>
-          </Pressable>
-          <View style={s.space}/>
-          {process.env.EXPO_PUBLIC_AREUN_PROFILE !== "production" && <Text style={s.badge}>개발용 · 모의 결제</Text>}
-          {busy && <ActivityIndicator color="#9a2963"/>}
-        </View>}
+        {!web && (
+          <View style={s.header}>
+            {isTab(screen) || status === "withdrawal" ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="아른 홈" disabled={status === "withdrawal"} onPress={() => navigate("탐색")}>
+                <Image style={s.logo} source={require("../assets/wordmark.png")} />
+              </Pressable>
+            ) : (
+              <Pressable accessibilityRole="button" accessibilityLabel="뒤로 가기" hitSlop={6} style={({ pressed }) => [s.backButton, pressed && s.dim]} onPress={back}>
+                <Image style={s.icon} source={require("../assets/back.png")} />
+              </Pressable>
+            )}
+            <View style={s.space} />
+            {process.env.EXPO_PUBLIC_AREUN_PROFILE !== "production" && <Text style={s.badge}>개발용 · 모의 결제</Text>}
+          </View>
+        )}
         {!!error && (
-          <Text accessibilityRole="alert" style={s.warn}>
-            {error}
-          </Text>
+          <Pressable accessibilityRole="alert" accessibilityHint="누르면 닫혀요" style={s.warn} onPress={() => setError("")}>
+            <Text style={s.warnText}>{error}</Text>
+          </Pressable>
         )}
         {/* 안드로이드는 키보드가 떠도 창이 줄지 않아 웹 화면까지 자리를 비운다. iOS 웹 화면은 WKWebView가 직접 피한다. */}
-        <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === "android" || !web} style={s.page}>
-          {web ? (
+        <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={web ? 0 : 16} enabled={Platform.OS === "android" || !web} style={s.page}>
+          {/* 탐색은 다른 탭으로 옮겨도 남겨 둔다. 돌아왔을 때 보던 자리와 표지가 그대로 있다. */}
+          {status !== "withdrawal" && (
             <SecureView
-              key={screen + room + visit}
-              backAction={backAction}
-              ranking={screen==="랭킹"}
-              onExplore={(detail,ranking)=>setExplore({detail,ranking})}
+              key={"explore" + status + ready + "-" + visit}
+              {...view}
+              back={stale}
+              hidden={!discovering}
+              asleep={screen === "방" || screen === "제작"}
+              landing={landing}
+              stale={stale}
+              onExplore={(detail, ranking) => setExplore({ detail, ranking })}
+            />
+          )}
+          {(screen === "방" || screen === "제작") && (
+            <SecureView
+              key={screen + room + ready}
+              {...view}
               roomId={screen === "방" ? room : undefined}
               studio={screen === "제작"}
-              open={open}
-              signIn={signIn}
-              back={() => navigate(member ? "최근" : "탐색")}
               error={() => {
-                setRooms([]);
-                setRecentLoaded(false);
-                show(member ? "최근" : "로그인");
+                back();
                 setError("화면을 불러올 수 없어요.");
               }}
             />
-          ) : (
-            <ScrollView
+          )}
+          {!web && (
+            <Page
+              key={screen}
+              ref={page}
+              name={isTab(screen) ? screen : undefined}
               contentContainerStyle={s.body}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               refreshControl={
-                screen === "최근" ? <RefreshControl refreshing={busy} onRefresh={() => doTask(load)} /> : undefined
+                screen === "최근" ? (
+                  <RefreshControl tintColor={c.brand} refreshing={pulling} onRefresh={() => {
+                    pull(true);
+                    void refresh().finally(() => pull(false));
+                  }} />
+                ) : undefined
               }
             >
-              <Text style={s.heading}>{screen === "최근" ? "최근 대화" : screen === "설정" ? "이용 설정" : screen === "로그인" && signup ? "회원가입" : screen}</Text>
-              {screen==="로그인" && !!intent && <Text style={s.note}>로그인 후 고른 장면에서 대화를 시작할 수 있어요.</Text>}
-              {screen === "로그인" && (
-                <>
-                  <TextInput
-                    placeholder="이메일"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    keyboardType="email-address"
-                    style={s.field}
-                    value={email}
-                    onChangeText={setEmail}
-                  />
-                  <TextInput
-                    placeholder="비밀번호"
-                    secureTextEntry
-                    style={s.field}
-                    value={password}
-                    onChangeText={setPassword}
-                  />
-                  {signup && (
-                    <>
-                      <TextInput placeholder="닉네임" style={s.field} value={name} onChangeText={setName} />
-                      {process.env.EXPO_PUBLIC_AREUN_PROFILE === "production" && (
-                        <View style={s.row}>
-                          <Button quiet title="이용약관" press={() => doTask(() => Linking.openURL("https://areun.ai/policy/terms"))} />
-                          <Button quiet title="개인정보처리방침" press={() => doTask(() => Linking.openURL("https://areun.ai/policy/privacy"))} />
-                        </View>
-                      )}
-                      <View style={s.row}>
-                        <Text style={s.text}>만 14세 이상 · 이용약관과 개인정보 처리 안내 확인</Text>
-                        <Switch value={agree} onValueChange={setAgree} />
-                      </View>
-                    </>
-                  )}
-                  <Button
-                    title={signup ? "계정 만들기" : "이메일로 로그인"}
-                    press={() =>
-                      doTask(async () => {
-                        if (signup && !agree) {
-                          setError("가입 조건을 먼저 확인해 주세요.");
-                          return;
-                        }
-                        await signedIn(
-                          await login(
-                            signup
-                              ? { mode: "signup", name, email, password, consents: { age: true, privacy: true, terms: true } }
-                              : { mode: "login", email, password },
-                          ),
-                        );
-                      })
-                    }
-                  />
-                  <Button quiet title={signup ? "기존 계정 사용" : "이메일로 가입"} press={() => setSignup(!signup)} />
-                  {!signup && <PasswordReset call={call} email={email} />}
-                  <SocialLogin
-                    call={call}
-                    signup={signup}
-                    agreed={agree}
-                    onSession={(data) => doTask(async () => signedIn(await login(data, "/auth/exchange")))}
-                  />
-                </>
+              {screen === "로그인" && <Login intent={!!intent} busy={busy} run={doTask} signedIn={signedIn} />}
+              {screen === "준비" && age && (
+                <Ready age={age} chat={options.find((o) => o.topic === "chat_memory")} intent={!!intent} busy={busy} begin={begin} call={call}
+                  later={() => { keepScene(undefined); toExplore(false); }} />
               )}
               {screen === "최근" && (
-                <>
-                  {!recentLoaded && !busy && <Button title="다시 불러오기" press={() => doTask(load)} />}
-                  {recentLoaded && rooms.length === 0 && (
-                    <>
-                      <Text style={s.note}>아직 이어갈 대화가 없어요.</Text>
-                      <Button title="작품 둘러보기" press={() => navigate("탐색")} />
-                    </>
-                  )}
-                  {rooms.map((r) => (
-                    <Pressable key={r.roomId} style={s.item} onPress={() => open(r.roomId)}>
-                      <RoomAvatar key={r.art?.id} item={r}/>
-                      <View style={s.space}><Text numberOfLines={1} style={s.title}>{r.title}</Text>
-                      <Text style={s.note}>
-                        {r.activeGeneration ? "답변을 쓰고 있어요" : r.position ? "읽던 곳부터 이어보기" : "대화 이어보기"}
-                      </Text></View>
-                      <Image style={s.icon} source={require("../assets/next.png")}/>
-                    </Pressable>
-                  ))}
-                </>
+                <Chats rooms={rooms} loaded={list === "ready"} busy={busy || list === "loading"} open={open} reload={() => void refresh()} explore={() => toExplore(false)}
+                  remove={(ids, done) => doTask(async () => {
+                    // 나눠 지우다 중간에 끊겨도 이미 지운 방은 목록에서 빠진다.
+                    for (let from = 0; from < ids.length; from += ROOM_REMOVAL_MAX) {
+                      const part = ids.slice(from, from + ROOM_REMOVAL_MAX);
+                      await call("/rooms/delete", { ids: part });
+                      setRooms((now) => now.filter((r) => !part.includes(r.roomId)));
+                    }
+                    done();
+                    void refresh();
+                  })} />
               )}
+              {screen === "마이" && <Me call={call} profile={age} rooms={rooms} go={(page) => (isTab(page) ? navigate(page) : go(page))} open={open} signOut={signOut} />}
               {screen === "설정" && (
-                <>
-                  {age && !age.band && (
-                    <>
-                      <Text style={s.title}>현재 연령대를 선택해 주세요</Text>
-                      <Text style={s.note}>대화·댓글·제작은 만 {age.minAge}세부터 이용할 수 있어요.</Text>
-                      <Text style={s.note}>앱에서 구매하려면 본인확인으로 만 19세 이상임을 확인해야 해요.</Text>
-                      {(["under15", "15_18", "19_plus"] as const).map((band, i) => (
-                        <Button
-                          key={band}
-                          quiet
-                          title={["만 15세 미만", "만 15~18세", "만 19세 이상"][i]}
-                          press={() =>
-                            doTask(async () => {
-                              await call("/me/age", { band, rev: age.rev }, "PUT");
-                              await load();
-                            })
-                          }
-                        />
-                      ))}
-                    </>
-                  )}
-                  {age?.band && !age.canAct && <Text style={s.warn}>만 {age.minAge}세 이상인지 확인하기 전에는 기존 대화만 읽을 수 있어요.</Text>}
-                  {age && !age.canAct && <VerifyAge call={call} />}
-                  <Text style={s.note}>각 기능에 필요한 정보만 사용해요. 선택하지 않아도 기존 기록을 볼 수 있어요.</Text>
-                  <View style={s.row}>
-                    <Text style={s.text}>답변 완료 알림</Text>
-                    <Switch
-                      value={reply}
-                      onValueChange={(value) =>
-                        doTask(async () => {
-                          if (value) await registerPush(true);
-                          await call("/preferences/push", { reply: value }, "PUT");
-                          setReply(value);
-                        })
-                      }
-                    />
-                  </View>
-                  {options.map((o) => (
-                    <View key={o.topic} style={s.item}>
-                      <View style={s.row}>
-                        <Text style={s.text}>{labels[o.topic]}</Text>
-                        <Switch
-                          value={o.action === "allow"}
-                          disabled={
-                            busy || (o.topic === "night" && options.find((c) => c.topic === "ad")?.action !== "allow")
-                          }
-                          onValueChange={(v) =>
-                            doTask(async () => {
-                              if (v && o.topic === "ad") await registerPush(true);
-                              await call(
-                                "/consents/" + o.topic,
-                                { rev: o.rev, manifestHash: o.manifestHash, action: v ? "allow" : "revoke" },
-                                "PUT",
-                              );
-                              await load();
-                            })
-                          }
-                        />
-                      </View>
-                      <Text style={s.note}>
-                        {o.recipients.join(", ")} · {o.purposes.join(", ")}
-                        {"\n"}
-                        {o.fields.join(", ")}
-                      </Text>
-                    </View>
-                  ))}
-                  {intent && canStart && (
-                    <Button
-                      title="고른 장면으로 시작"
-                      press={() =>
-                        doTask(async () => {
-                          const data = z
-                            .object({ roomId: z.uuid() })
-                            .parse(await call("/rooms", { intent: intent, mode: "resume" }));
-                          setIntent(undefined);
-                          open(data.roomId);
-                        })
-                      }
-                    />
-                  )}
-                  {!intent && canStart && <Button title="작품 둘러보기" press={() => navigate("탐색")} />}
-                  <Button quiet title="최근 대화로 이동" press={() => navigate("최근")} />
-                </>
+                <Settings age={age} options={options} reply={reply} lock={lock} busy={busy} call={call}
+                  choose={() => { next.current = "마이"; go("준비"); }} account={() => go("계정")} blocks={() => go("차단 관리")} setLock={changeLock}
+                  consent={(option, on) => doTask(async () => {
+                    if (on && option.topic === "ad") await registerPush(true);
+                    await allow(option, on);
+                    await load();
+                  })}
+                  setReply={(on) => doTask(async () => {
+                    if (on) await registerPush(true);
+                    await call("/preferences/push", { reply: on }, "PUT");
+                    setReply(on);
+                  })} />
               )}
-              {screen === "마이" && (
-                <>
-                  <Attendance call={call} />
-                  <Inbox call={call} open={open} />
-                  <Button quiet title="이용 설정과 알림" press={() => show("설정")} />
-                  <Button quiet title="지갑과 구매 내역" press={() => show("지갑")} />
-                  <Button quiet title="계정 관리" press={() => show("계정")} />
-                  <View style={s.row}>
-                    <Text style={s.text}>생체인증 잠금</Text>
-                    <Switch
-                      value={lock}
-                      onValueChange={(v) =>
-                        doTask(async () => {
-                          if (
-                            v &&
-                            !(await LocalAuth.authenticateAsync({ promptMessage: "잠금 설정", disableDeviceFallback: true }))
-                              .success
-                          ) {
-                            setError("등록된 생체인증이 필요해요.");
-                            return;
-                          }
-                          await SecureStore.setItemAsync("areun.lock", v ? "on" : "off", { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY });
-                          setLock(v);
-                        })
-                      }
-                    />
-                  </View>
-                  <Button quiet title="로그아웃" press={signOut} />
-                </>
-              )}
+              {screen === "출석" && <Attendance call={call} chats={() => navigate(rooms.length ? "최근" : "탐색")} />}
+              {screen === "알림함" && <Inbox call={call} open={open} settings={() => go("설정")} />}
+              {screen === "신작 알림" && <Following call={call} explore={() => toExplore(false)} />}
+              {screen === "차단 관리" && <Blocks call={call} />}
               {/* 인증 완료 직후 서버에서 구매 자격을 다시 읽고 이전 구매 선택은 이어받지 않는다. */}
               {screen === "지갑" && <Wallet key={age?.rev} call={call} />}
               {screen === "계정" && <Account call={call} withdrawal={status === "withdrawal"} logout={signOut} />}
-            </ScrollView>
+            </Page>
           )}
         </KeyboardAvoidingView>
-        {status !== "withdrawal" && !full && !secondary && (
-          <View style={s.tabs}>
-            {tabs.map(tab => {
+        {bar && (
+          <View accessibilityRole="tablist" style={s.tabs}>
+            {tabs.map((tab) => {
               const [label, icon] = nav[tab];
               const active = selected === tab;
-              return <Pressable key={tab} accessibilityRole="tab" accessibilityState={{selected:active}}
-                accessibilityLabel={label} style={({pressed})=>[s.tab,pressed&&s.dim]} onPress={() => navigate(tab)}>
-                <Image source={icon} style={[s.icon, active&&s.activeIcon]}/>
-                <Text style={[s.tabLabel, active&&s.selected]}>{label}</Text>
-              </Pressable>;
+              return (
+                <Pressable key={tab} accessibilityRole="tab" accessibilityState={{ selected: active }} accessibilityLabel={label}
+                  style={({ pressed }) => [s.tab, pressed && s.dim]} onPress={() => navigate(tab)}>
+                  <Image source={icon} style={[s.icon, active && s.activeIcon]} />
+                  <Text style={[s.tabLabel, active && s.selected]}>{label}</Text>
+                </Pressable>
+              );
             })}
           </View>
         )}
       </SafeAreaView>
+      <Shade on={web && !!shaded?.top} edge="top" />
+      <Shade on={web && !!shaded?.bottom} edge="bottom" />
     </View>
   );
 }
+/** 웹 화면의 창 바탕(document.ts의 dialog::backdrop)과 같은 색으로 상태 표시줄과 홈 막대 자리를 덮는다. */
+function Shade({ on, edge }: { on: boolean; edge: "top" | "bottom" }) {
+  const height = useSafeAreaInsets()[edge];
+  const [opacity] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (!on) return opacity.setValue(0);
+    Animated.timing(opacity, { toValue: 1, duration: 120, useNativeDriver: true }).start();
+  }, [on, opacity]);
+  return <Animated.View pointerEvents="none" style={[s.shade, { [edge]: 0, height, opacity }]} />;
+}
+/** 이름이 있는 화면은 마지막으로 보던 자리에서 연다. 하단 탭이 생기며 높이가 바뀌므로 자리가 잡힌 뒤 한 번 더 맞춘다. */
+function Page({ name, ref, ...props }: ScrollViewProps & { name?: string; ref: RefObject<ScrollView | null> }) {
+  const [y] = useState(() => (name && spots.get(name)) || 0);
+  const placed = useRef(!y);
+  const mark = name ? ({ nativeEvent }: NativeSyntheticEvent<NativeScrollEvent>) => { if (placed.current) spots.set(name, Math.max(0, nativeEvent.contentOffset.y)); } : undefined;
+  return <ScrollView {...props} ref={ref} contentOffset={{ x: 0, y }} scrollEventThrottle={16}
+    onLayout={() => {
+      if (placed.current) return;
+      requestAnimationFrame(() => {
+        placed.current = true;
+        ref.current?.scrollTo({ y, animated: false });
+      });
+    }}
+    onScroll={mark} onScrollEndDrag={mark} onMomentumScrollEnd={mark} />;
+}
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "#fffcfa" },
-  cover: { flex: 1, justifyContent: "center", alignItems: "center", gap: 20, backgroundColor: "#fffcfa" },
-  brand: { fontSize: 42, fontWeight: "900", color: "#9a2963" },
-  logo: {width:105,height:21},
-  space:{flex:1},
-  iconButton:{width:44,height:44,alignItems:"center",justifyContent:"center",marginLeft:-12},
-  icon:{width:22,height:22,tintColor:"#645a63"},
-  activeIcon:{tintColor:"#9a2963"},
-  tabLabel:{fontSize:11,fontWeight:"500",color:"#645a63"},
-  selected:{color:"#9a2963",fontWeight:"700"},
-  avatar:{width:48,height:48,borderRadius:24,backgroundColor:"#f7ebf0",justifyContent:"center",alignItems:"center"},
-  initial:{color:"#9a2963",fontSize:20,fontWeight:"800"},
-  header: { paddingHorizontal: 20, minHeight: 56, flexDirection: "row", alignItems: "center", gap: 12 },
-  badge: { flex: 1, fontSize: 12, color: "#796d86" },
-  body: { padding: 22, gap: 14, paddingBottom: 72 },
-  heading: { fontWeight: "800", fontSize: 27, color: "#241f26", marginBottom: 12 },
-  item: { flexDirection:"row",alignItems:"center",borderColor: "#e3dadd", borderBottomWidth: 1, paddingVertical: 14, gap: 8 },
-  title: { color: "#241f26", fontSize: 19, fontWeight: "700" },
-  note: { color: "#645a63", lineHeight: 21 },
-  warn: { color: "#9d2548", padding: 12 },
-  text: { flex: 1, color: "#241f26", fontSize: 16, fontWeight: "600" },
-  btn: {
-    paddingHorizontal: 16,
-    minHeight: 48,
-    borderRadius: 14,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#9a2963",
-  },
-  lite: { backgroundColor: "#f5f1f0" },
-  link: { color: "#9a2963", fontWeight: "700", fontSize: 16 },
-  white: { fontWeight: "700", color: "white", fontSize: 16 },
+  page: { flex: 1, backgroundColor: c.bg },
+  shade: { position: "absolute", left: 0, right: 0, backgroundColor: "rgba(20,14,18,0.45)" },
+  cover: { flex: 1, justifyContent: "center", alignItems: "center", gap: 28, paddingHorizontal: 28, backgroundColor: c.bg },
+  mark: { width: 157, height: 28 },
+  retry: { alignSelf: "stretch", gap: 10 },
+  coverText: { marginBottom: 8, fontSize: 15, lineHeight: 22, textAlign: "center", color: c.sub },
+  logo: { width: 112.4, height: 20 },
+  space: { flex: 1 },
+  backButton: { width: 44, height: 44, alignItems: "center", justifyContent: "center", marginLeft: -11 },
+  icon: { width: 22, height: 22, tintColor: c.sub },
+  activeIcon: { tintColor: c.brand },
+  tabLabel: { fontSize: 11, fontWeight: "500", color: c.sub },
+  selected: { color: c.brand, fontWeight: "700" },
+  header: { paddingHorizontal: 18, minHeight: 56, flexDirection: "row", alignItems: "center", gap: 12 },
+  badge: { fontSize: 11, color: c.hint },
+  body: { paddingHorizontal: 18, paddingTop: 8, paddingBottom: 48 },
+  warn: { marginHorizontal: 18, marginVertical: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 12, backgroundColor: "#fbedf0" },
+  warnText: { fontSize: 14, lineHeight: 20, color: c.danger },
   dim: { opacity: 0.6 },
-  field: { padding: 14, borderRadius: 12, backgroundColor: "#f5f1f0", fontSize: 16, color: "#241f26" },
-  row: { flexDirection: "row", gap: 12, alignItems: "center" },
-  tabs: { flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#e3dadd" },
-  tab: { flex: 1, minHeight: 60, gap:4, alignItems: "center", justifyContent: "center" },
+  tabs: { flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderColor: c.line },
+  tab: { flex: 1, minHeight: 60, gap: 4, alignItems: "center", justifyContent: "center" },
 });

@@ -1,5 +1,5 @@
 import "server-only";
-import { catalog } from "@/lib/access/catalog";
+import { catalog, withTalking } from "@/lib/access/catalog";
 import { appCover, uploadCover } from "@/lib/access/covers";
 import { handleCommunity } from "@/lib/access/community";
 import { changeMemory, memoryChange, memoryStatus } from "./memory-pass";
@@ -10,13 +10,13 @@ import { handleStudioAi } from "./studio-ai";
 import { handleStore } from "@/lib/store/handler";
 import { createHmac, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { generationId, positionUpdate, recent, turn } from "@areun/mobile-contracts";
+import { generationId, positionUpdate, recent, roomRemoval, turn } from "@areun/mobile-contracts";
 import { db, runReview, inReview } from "@/db";
 import { reviewDb, isReviewAccount } from "@/lib/store/review";
 import { reviewRequest } from "./review-scope";
 import { handleMobileAuth, mobileGate, mobilePrincipal } from "./auth";
 import { serverConfig } from "./environment";
-import { authorizeRoom, handleStart, readRoom, recentRooms, savePosition } from "@/lib/access";
+import { authorizeRoom, deleteRooms, handleStart, readRoom, recentRooms, savePosition } from "@/lib/access";
 import { response } from "@/lib/access/start";
 import { expireStaleGenerations, requestStop } from "@/lib/chat/generation";
 import { FreeReplyGoneError } from "@/lib/free-replies";
@@ -112,14 +112,15 @@ export async function mobileRequest(request: Request, background: Background) {
       if (!p || p.scope === "withdrawal") return response(401, "expired");
       const { userId, install } = p;
       if (method === "GET" && path === "/works")
-        return ok({ items: await catalog(db, userId ?? undefined), nextCursor: null });
+        return ok({ items: userId ? await withTalking(db, userId, await catalog(db, userId)) : await catalog(db), nextCursor: null });
       const [, resource, id, op, gid, action, extra] = path.split("/");
       if (method === "GET" && resource === "works" && op === "cover" && gid && !action) return appCover(db, gid, userId ?? undefined, id);
       if (method === "POST" && path === "/studio/covers" && userId) return uploadCover(request, db, p, userId);
       if (method === "GET" && resource === "studio" && id === "covers" && op && !gid && userId) return appCover(db, op, userId);
       if (method === "GET" && resource === "works" && z.uuid().safeParse(id).success && !op) {
         const [work] = await catalog(db, userId ?? undefined, id);
-        return work ? ok(work) : unavailable();
+        if (!work) return unavailable();
+        return ok(userId ? (await withTalking(db, userId, [work], id))[0] : work);
       }
       if (path === "/rooms" && method === "POST" && userId) {
         const gate = await mobileGate(db, userId, "chat_memory");
@@ -148,6 +149,11 @@ export async function mobileRequest(request: Request, background: Background) {
           })}), nextCursor:null });
         }
         return ok({ ...recent.parse({ items }), nextCursor: null });
+      }
+      if (method === "POST" && path === "/rooms/delete") {
+        const { ids } = roomRemoval.parse(await request.json());
+        const deleted = await db.transaction((tx) => deleteRooms(tx, userId, ids));
+        return deleted ? ok({ deleted }) : unavailable();
       }
       if (method === "GET" && resource === "commands" && z.uuid().safeParse(id).success && !op) {
         const result = await commandStatus(userId, id);

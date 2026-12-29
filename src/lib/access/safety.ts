@@ -1,9 +1,10 @@
 import "server-only";
 import { createHmac } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "@/db";
-import { characters, contentBlocks, userBlocks } from "@/db/schema";
+import { characters, contentBlocks, user, userBlocks } from "@/db/schema";
+import { appText } from "@/lib/mobile/reader-text";
 import { setBlock } from "./blocks";
 import { reportInput, reportKey, reviewMessageReport } from "./reports";
 import { response, type Visitor } from "./start";
@@ -13,12 +14,14 @@ import { workVersions } from "@/db/mobile-access";
 async function blocked(db: Database, userId: string) {
   const [works, users] = await Promise.all([
     db
-      .select({ id: contentBlocks.value, createdAt: contentBlocks.createdAt })
+      .select({ id: contentBlocks.value, createdAt: contentBlocks.createdAt, name: characters.name })
       .from(contentBlocks)
+      .leftJoin(characters, eq(sql`${characters.id}::text`, contentBlocks.value))
       .where(and(eq(contentBlocks.userId, userId), eq(contentBlocks.kind, "character"))),
     db
-      .select({ id: userBlocks.blockedId, createdAt: userBlocks.createdAt })
+      .select({ id: userBlocks.blockedId, createdAt: userBlocks.createdAt, name: user.name })
       .from(userBlocks)
+      .innerJoin(user, eq(user.id, userBlocks.blockedId))
       .where(eq(userBlocks.blockerId, userId)),
   ]);
   const records = [
@@ -42,7 +45,11 @@ export async function handleSafety(
   const { userId } = principal;
   if (!userId) return null;
   if (path === "/blocks" && request.method === "GET") {
-    const items = (await blocked(db, userId)).map(({ kind, createdAt, ref }) => ({ kind, createdAt, ref }));
+    const items = (await blocked(db, userId)).map(({ kind, createdAt, ref, name }) => ({
+      kind, createdAt, ref,
+      // 무엇을 차단했는지 알아야 해제할 수 있다. 식별자는 계속 숨긴다.
+      ...(name && appText(name) && { name }),
+    }));
     return response(200, { items });
   }
   const match = path.match(/^\/blocks\/(character|user)\/([\w-]{1,128})$/);

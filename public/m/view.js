@@ -14,9 +14,45 @@
     return time.slice(0, 8) + "-" + time.slice(8) + "-7" + random.slice(15);
   }
   function post(type, payload = {}) {
-    if (lifecycle.signal.aborted && type !== "NAV_BACK") return;
+    if (lifecycle.signal.aborted && !["NAV_BACK", "PAINTED", "SHADE"].includes(type)) return;
     window.ReactNativeWebView.postMessage(JSON.stringify({ ...channel, v: 1, type, payload, id: uuid() }));
   }
+  // iOS는 키보드가 떠도 문서 높이가 줄지 않고 위로 밀린다. 웹 대화방처럼 보이는 영역의 자리와 높이를 CSS에 알려 머리와 입력칸을 맞춘다.
+  // 앱의 웹뷰에서는 innerHeight도 함께 줄어 줄지 않는 문서 높이와 비교한다.
+  const seen = window.visualViewport;
+  let fitted = 0;
+  function fit() {
+    const page = document.documentElement, full = page.clientHeight, top = Math.max(0, seen.offsetTop);
+    const keyboard = seen.scale === 1 && full - seen.height > 80;
+    page.toggleAttribute("data-typing", keyboard);
+    for (const [name, value] of [["top", top], ["height", seen.height], ["bottom", Math.max(0, full - top - seen.height)]])
+      page.style.setProperty("--view-" + name, keyboard ? value + "px" : "");
+    // 키보드만큼 창이 줄면 쓰던 칸이 창 아래로 숨는다. 높이가 바뀔 때만 맞춰 이용자가 직접 넘긴 자리는 건드리지 않는다.
+    if (keyboard && fitted !== seen.height && document.activeElement?.matches("dialog :is(input,textarea)"))
+      document.activeElement.scrollIntoView({ block: "nearest" });
+    fitted = seen.height;
+  }
+  seen?.addEventListener("resize", fit);
+  seen?.addEventListener("scroll", fit);
+  // 창이 열리고 닫히는 것을 앱에 알린다. 대화방에서는 기기의 뒤로 가기가 방을 나가기 전에 창부터 닫는다.
+  let paneled = false, shaded = false;
+  function panel(open) {
+    paneled = open;
+    if (root.getAttribute("data-surface") === "room") post("PANEL", {open: paneled || shaded});
+  }
+  new MutationObserver(() => {
+    const dialog = document.querySelector("dialog[open]");
+    if (!channel || shaded === !!dialog) return;
+    shaded = !!dialog;
+    post("SHADE", {top: shaded, bottom: shaded && !dialog.classList.contains("sheet")});
+    panel(paneled);
+  }).observe(document.body, {subtree: true, childList: true, attributeFilter: ["open"]});
+  // 앱의 이용권은 한 화면만 쓴다. 다른 화면이 열린 동안 새 요청을 멈추고, 앱이 RENEW로 새 이용권을 주면 이어 간다.
+  function sleep() {
+    clearTimeout(renewTimer);
+    paused ??= new Promise(done => { resume = done; });
+  }
+  window.viewPause = () => paused;
   // 갱신 중에는 사용자가 입력한 폼을 유지하고 API만 잠시 멈춘다.
   function releaseCalls() {
     resume?.();
@@ -31,8 +67,15 @@
     clearTimeout(expiryTimer);
     releaseCalls();
     for (const dialog of document.querySelectorAll("dialog")) dialog.close();
-    root.replaceChildren(button("뒤로", () => post("NAV_BACK")));
+    stopped("돌아가기", () => post("NAV_BACK"));
     notice.textContent = "화면을 다시 열어 주세요.";
+  }
+  /** 내용을 더 보일 수 없을 때 안내(notice) 아래에 다음 행동 하나만 남긴다. */
+  function stopped(label, next) {
+    root.removeAttribute("data-surface");
+    const panel = node("div", "", "stopped");
+    panel.append(button(label, next));
+    root.replaceChildren(panel);
   }
   function live() {
     if (deadline && Date.now() >= deadline) retire();
@@ -100,6 +143,8 @@
       if (!live()) throw Error("expired");
       return result;
     } catch (error) {
+      // 잠든 사이 이용권이 다른 화면으로 넘어간 조회는 깨어난 뒤 다시 읽는다.
+      if (error.message === "expired" && paused && method === "GET" && live()) return api(path, body, method, key, signal);
       if (error.message === "expired" && !bound?.guest) retire();
       throw error;
     } finally {
@@ -143,22 +188,25 @@
       }
     }
   }
-  let backFromExplore;
+  let backFromExplore, landExplore;
   async function explore(data) {
     const { items } = await api("/works");
     if (!active) return;
     window.openExplore(root, {
       items, guest: bound.guest, modern: !!data.landing, ranking: data.landing === "rank",
       registerBack: (fn) => { backFromExplore = fn; },
+      registerLand: (fn) => { landExplore = fn; },
+      reload: async () => (await api("/works")).items,
       state: (detail, ranking) => { if (data.landing) post("EXPLORE", {detail, ranking}); },
       login: () => post("LOGIN"),
-      async start(w, sceneKey) {
+      async start(w, sceneKey, fresh) {
         notice.textContent = "";
         try {
           const { intent } = await api("/intents", {workId:w.workId, version:w.version, sceneKey});
           if (bound.guest) return post("LOGIN", {intent});
           try {
-            post("OPEN_ROOM", {roomId:(await api("/rooms", {intent, mode:"resume"})).roomId});
+            post("OPEN_ROOM", {roomId:(await api("/rooms", {intent, mode:fresh ? "new" : "resume"})).roomId});
+            return true;
           } catch (e) {
             if (["expired", "consent_required", "age_required"].includes(e.message)) post("LOGIN", {intent});
             else throw e;
@@ -171,18 +219,40 @@
       },
     }, lifecycle.signal);
   }
-  function modal(title) {
-    const d = node("dialog");
+  /** 내용을 고르는 창은 아래에서 올라오고("sheet"), 한 번 더 확인하는 창("")은 가운데에 뜬다. */
+  function modal(title, style = "sheet") {
+    const d = node("dialog", "", style);
+    d.tabIndex = -1;
+    d.setAttribute("aria-label", title);
     root.append(d);
-    d.append(node("h2", title));
+    const head = node("header"), close = button("", () => d.close(), "close");
+    close.setAttribute("aria-label", "닫기");
+    head.append(node("h2", title), close);
+    d.append(head);
     d.onclose = () => d.remove();
     d.showModal();
+    // 닫기 버튼에 초점 테두리가 뜨지 않게 창 자체를 읽게 한다.
+    d.focus();
     return d;
   }
-  function report(msg, messages) {
+  /** 취소와 실행 한 쌍. 실행 버튼을 오른쪽에 둔다. */
+  function choices(d, label, run, style = "primary") {
+    const row = node("div", "", "actions");
+    row.append(button("취소", () => d.close()), button(label, run, style));
+    return row;
+  }
+  function choice(type, text) {
+    const label = node("label", "", "choice"), box = node("input");
+    box.type = type;
+    label.append(box, node("span", text));
+    return [label, box];
+  }
+  function report(msg, messages, title) {
     const d = modal("답변 신고"),
       picked = new Set(),
-      select = node("select");
+      plain = (m) => window.areunRoom.plain(m.text, title, m.role);
+    let reason;
+    d.append(node("blockquote", plain(msg)));
     for (const [id, name] of Object.entries({
       sexual: "선정적 내용",
       violence: "폭력·자해 조장",
@@ -190,47 +260,46 @@
       personal_info: "개인정보 노출",
       spam: "스팸·광고",
     })) {
-      const o = node("option", name);
-      o.value = id;
-      select.append(o);
+      const [label, radio] = choice("radio", name);
+      radio.name = "reason";
+      radio.onchange = () => {
+        reason = id;
+        next.disabled = false;
+      };
+      d.append(label);
     }
-    d.append(node("p", msg.text), select, node("p", "함께 보낼 내용만 직접 선택해 주세요."));
     const pos = messages.indexOf(msg);
-    for (const line of messages.slice(Math.max(pos - 2, 0), pos + 3).filter((m) => m !== msg)) {
-      const label = node("label"),
-        box = node("input");
-      box.type = "checkbox";
-      label.append(box, line.text);
+    const around = messages.slice(Math.max(pos - 2, 0), pos + 3).filter((m) => m !== msg);
+    if (around.length) d.append(node("h3", "함께 보낼 대화 (선택)"));
+    for (const line of around) {
+      const [label, box] = choice("checkbox", plain(line));
       box.onchange = () => (box.checked ? picked.add(line.id) : picked.delete(line.id));
       d.append(label);
     }
-    d.append(
-      button("취소", () => d.close()),
-      button("미리보기", async () => {
-        const body = {
-          target: { kind: "message", id: msg.id, version: msg.version },
-          reason: select.value,
-          selectedIds: [...picked],
-        };
-        const { items, previewProof } = await api("/reports/preview", body);
-        d.replaceChildren(
-          node("h2", "보낼 내용 확인"),
-          ...items.map((x) => node("p", x.text)),
-          button("취소", () => d.close()),
-          button(
-            "신고 제출",
-            async () => {
-              await api("/reports", { ...body, previewProof });
-              d.close();
-              notice.textContent = "신고를 접수했어요.";
-            },
-            "primary",
-          ),
-        );
-      }),
-    );
+    const row = choices(d, "다음", async () => {
+      const body = {
+        target: { kind: "message", id: msg.id, version: msg.version },
+        reason,
+        selectedIds: [...picked],
+      };
+      const { items, previewProof } = await api("/reports/preview", body);
+      const review = modal("보낼 내용 확인");
+      review.append(
+        node("p", "아래 대화와 사유만 신고 담당자에게 전달해요.", "hint"),
+        ...items.map((x) => node("blockquote", plain(x))),
+        choices(review, "신고하기", async () => {
+          await api("/reports", { ...body, previewProof });
+          review.close();
+          d.close();
+          notice.textContent = "신고를 접수했어요.";
+        }),
+      );
+    });
+    const next = row.lastChild;
+    next.disabled = true;
+    d.append(row);
   }
-  async function room(id) {
+  async function room(id, size) {
     const path = "/rooms/" + id;
     let data,
       sending = false,
@@ -242,6 +311,9 @@
       revision = 0,
       pending = "",
       receipt = "";
+    // 서버는 답변이 끝날 때 보낸 글을 함께 저장한다. 그동안 보여 줄 내 글과, 다시 생성하는 동안 가릴 이전 답변이다.
+    let sent = null,
+      replacing = null;
     // 출석과 무료 답변. 불러오지 못하면 숨기고 기본 답변만 쓴다. choseFree는 이용자가 직접 고른 값이다.
     let perks = null,
       choseFree = false,
@@ -257,53 +329,39 @@
         await position(false).catch(() => {});
         post("NAV_BACK");
       },
-      panel: (open) => post("PANEL", {open}),
+      panel,
       work: () => api("/works/" + data.workId),
       community: () => window.openCommunity(modal("댓글과 팔로우"), api, data.workId).catch(problem),
-      settings() {
-        const d = modal("메모리북과 이용 관리");
-        d.className = "room-options";
-        d.append(node("p", data.memory || "저장된 기억이 없어요."));
+      memory() {
+        const d = modal("메모리북");
+        d.append(data.memory ? node("blockquote", data.memory) : node("p", "대화가 쌓이면 중요한 내용을 여기에 정리해요.", "hint"));
         const pass = data.memoryPlus;
-        if (pass) {
-          const status = pass.active ? (pass.enabled ? "켜짐" : "꺼짐") : "이용권 필요";
-          d.append(node("strong", "메모리+ · " + status));
-          d.append(node("p", "이 방에서 최근 20개 메시지보다 오래된 대화 중 관련 내용 최대 5개를 함께 기억해요. 앱에서는 추가 크라운이 들지 않아요."));
-          if (pass.active || pass.enabled) {
-            d.append(node("p", "켜기와 끄기는 웹에도 적용돼요." +
-              (pass.webExtra ? " 현재 웹 설정에서는 켜면 웹 답변마다 " + pass.webExtra + "크라운이 추가돼요." : "")));
-            d.append(button(pass.enabled ? "세부기억 끄기" : "세부기억 켜기", async () => {
-              d.close();
-              await api(path + "/memory", {enabled: !pass.enabled, webExtra: pass.webExtra}, "PUT");
-              await reload();
-              notice.textContent = pass.enabled ? "세부기억을 껐어요." : "세부기억을 켰어요.";
-            }));
-          }
-        }
-        for (const [type, target, title] of [
-          ["character", data.workId, "작품"],
-          ["user", data.creatorId, "제작자"],
-        ]) {
-          d.append(
-            button(title + " 차단", () => {
-              const confirm = modal(title + " 차단");
-              confirm.append(node("p","이 작품과 관련 대화를 숨길까요? 마이에서 차단을 해제할 수 있어요."),
-                button("취소", () => confirm.close()),
-                button("차단하기", async () => {
-                  await api("/blocks/" + type + "/" + target, {}, "PUT");
-                  confirm.close();
-                  d.close();
-                  post("NAV_BACK");
-                }, "primary"));
-            }),
-          );
-        }
+        if (!pass) return;
+        const status = pass.active ? (pass.enabled ? "켜짐" : "꺼짐") : "이용권 필요";
+        d.append(node("h3", "메모리+ · " + status));
+        d.append(node("p", "이 방에서 최근 20개 메시지보다 오래된 대화 중 관련 내용 최대 5개를 함께 기억해요. 앱에서는 추가 크라운이 들지 않아요.", "hint"));
+        if (!pass.active && !pass.enabled) return;
+        d.append(node("p", "켜기와 끄기는 웹에도 적용돼요." +
+          (pass.webExtra ? " 현재 웹 설정에서는 켜면 웹 답변마다 " + pass.webExtra + "크라운이 추가돼요." : ""), "hint"));
+        const row = node("div", "", "actions");
+        row.append(button(pass.enabled ? "세부기억 끄기" : "세부기억 켜기", async () => {
+          d.close();
+          await api(path + "/memory", {enabled: !pass.enabled, webExtra: pass.webExtra}, "PUT");
+          await reload();
+          notice.textContent = pass.enabled ? "세부기억을 껐어요." : "세부기억을 켰어요.";
+        }, pass.enabled ? "" : "primary"));
+        d.append(row);
+      },
+      block(type) {
+        const title = type === "user" ? "제작자" : "작품";
+        const d = modal(title + " 차단", "");
         d.append(
-          button("댓글과 팔로우", () => {
+          node("p", (type === "user" ? "이 제작자의 작품과" : "이 작품과") + " 관련 대화를 숨길까요? 마이에서 차단을 해제할 수 있어요."),
+          choices(d, "차단하기", async () => {
+            await api("/blocks/" + type + "/" + (type === "user" ? data.creatorId : data.workId), {}, "PUT");
             d.close();
-            return window.openCommunity(modal("댓글과 팔로우"), api, data.workId);
-          }),
-          button("닫기", () => d.close()),
+            post("NAV_BACK");
+          }, "danger"),
         );
       },
       media(messageId) {
@@ -312,32 +370,32 @@
       },
       report(messageId) {
         const message = data.messages.find(m => m.id === messageId);
-        if (message) report(message, data.messages);
+        if (message) report(message, data.messages, data.title);
       },
       confirm(kind, target) {
         if (data.activeGeneration || sending || data.base === null) return;
         const label = kind === "continue" ? "이어 쓰기" : "다시 생성";
-        const confirm = modal(label);
+        const confirm = modal(label, "");
         const { base, seq } = data;
         const free = usesFree();
         confirm.append(
           node("p", free ? perks.free.name + " 무료 답변 1회를 사용해요." : "AI 답변에 " + base + "크라운을 사용해요."),
-          button("취소", () => confirm.close()),
-          button(label, () => {
+          choices(confirm, label, () => {
             confirm.close();
             if (data.base !== base || data.seq !== seq || usesFree() !== free) throw Error("stale");
             return sendTurn(kind, target);
-          }, "primary"),
+          }),
         );
       },
       submit: (text) => sendTurn("submit", undefined, text),
       stop: () => sendTurn("stop"),
+      textSize: (size) => post("TEXT_SIZE", { size }),
       attendance: () => window.openAttendance(modal("출석"), perks),
       chooseFree(value) {
         choseFree = value;
         render();
       },
-    });
+    }, size);
     backFromExplore = () => view.back();
     function usesFree() {
       const free = perks?.free;
@@ -350,7 +408,7 @@
       render();
     }
     function render() {
-      if (active && data) view.render({ data, pending, receipt, sending, perks, earned, free: usesFree() });
+      if (active && data) view.render({ data, pending, sent, replacing, receipt, sending, perks, earned, free: usesFree() });
     }
     async function position(foreground = true) {
       if (!data || !active) return;
@@ -400,14 +458,21 @@
       if (lastTurn && !next.activeGeneration) {
         const status = await api(path + "/turns/" + lastTurn);
         if (!active || version !== revision) return;
+        // 보내기 직전에 읽던 목록이 늦게 온 경우다. 답변은 아직 쓰는 중이므로 곧 다시 읽는다.
+        if (status.status === "streaming") {
+          timeout = setTimeout(() => reload().catch(problem), 500);
+          return;
+        }
         if (status.receipt?.free)
           receipt = status.receipt.free === "returned" ? "답변이 짧게 끊겨 무료 횟수를 돌려드렸어요" : "무료 답변으로 받았어요";
         else if (status.receipt) receipt = "이번 답변 " + status.receipt.net + "크라운 사용";
-        else if (status.status === "failed")
+        else if (status.status === "failed") {
+          if (sent) dispatchEvent(new CustomEvent("areun-draft", { detail: sent.text }));
           notice.textContent = status.refunded
             ? "답변을 제공하지 못해 크라운을 돌려드렸어요."
             : "답변을 제공하지 못했어요." + (sentFree ? " 무료 횟수는 돌려드렸어요." : "");
-        lastTurn = null;
+        }
+        lastTurn = sent = replacing = null;
         render();
         // 실패하거나 짧게 끊겨 돌아온 횟수까지 다시 센다.
         void loadPerks();
@@ -422,7 +487,13 @@
       notice.textContent = "";
       earned = 0;
       const before = perks?.state;
+      const message = kind === "submit" ? { id: uuid(), text } : undefined;
+      if (!stop) {
+        sent = message ?? null;
+        replacing = kind === "regenerate" ? target : null;
+      }
       render();
+      if (!stop) scrollTo(0, document.body.scrollHeight);
       let accepted = false;
       try {
         if (stop) {
@@ -430,7 +501,6 @@
         } else {
           const key = commandKey(),
             generationId = "g-" + uuid();
-          const message = kind === "submit" ? { id: uuid(), text } : undefined;
           const freeReply = usesFree() || undefined;
           sentFree = !!freeReply;
           try {
@@ -462,6 +532,7 @@
             " 지금 다시 보내면 답변 1회에 " + count(data.base) + "크라운이 차감돼요.";
       } finally {
         if (before === "ready" && perks?.state === "done") earned = perks.reward;
+        if (!stop && !accepted) sent = replacing = null;
         sending = false;
         render();
       }
@@ -501,10 +572,12 @@
     }
     if (!channel || channel.nonce !== data.nonce || channel.epoch !== data.epoch) return;
     if (data.type === "BACK" && active) return backFromExplore?.();
+    if (data.type === "LAND" && active) return landExplore?.(data.landing === "rank");
     if (data.type === "PAUSE") {
       onLeave?.();
       return retire();
     }
+    if (data.type === "SLEEP") return active ? sleep() : undefined;
     const renew = data.type === "RENEW";
     if (exchanging || (renew ? !paused : active || data.type !== "INIT")) return;
     exchanging = true;
@@ -527,9 +600,24 @@
       exchanging = false;
     }
     if (renew) return;
-    if (view.screen === "room") await room(view.params.roomId);
-    else if (view.screen === "explore") await explore(data);
-    else if (view.screen === "studio") await window.openStudio(root, api, lifecycle.signal);
+    await show(view, data);
+  }
+  async function show(view, data) {
+    try {
+      if (view.screen === "room") await room(view.params.roomId, data.size);
+      else if (view.screen === "explore") await explore(data);
+      else if (view.screen === "studio") await window.openStudio(root, api, lifecycle.signal);
+    } catch (error) {
+      problem(error);
+      if (!live()) return;
+      const reason = notice.textContent;
+      if (view.screen === "explore") stopped("다시 시도", () => show(view, data));
+      else retire();
+      notice.textContent = reason;
+    } finally {
+      // 앱이 덮어 둔 뼈대는 내용이나 오류 안내가 실제로 그려진 뒤에 걷는다.
+      requestAnimationFrame(() => requestAnimationFrame(() => post("PAINTED")));
+    }
   }
   addEventListener("pagehide", () => {
     onLeave?.();

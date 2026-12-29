@@ -66,6 +66,7 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
+    "@fontsource-variable/hahmlet": "5.3.0",
     "@tailwindcss/node": "4.3.3",
     "@tailwindcss/oxide": "4.3.3",
     "@tailwindcss/turbopack": "^4",
