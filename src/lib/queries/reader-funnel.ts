@@ -131,9 +131,9 @@ export type Cohort = Group & {
 };
 
 /** 하나의 계정은 가입 직전 24시간의 마지막 연결 유입 한 곳에 고정한다. 후속 결제일의 유입으로 옮기지 않는다. */
-function cohortRows(since: Date, until: Date) {
+export function readerCohortQuery(since: Date, until: Date) {
   const end = time(until);
-  return rows<Cohort>(sql`
+  return sql`
     with ${visits(since, until, true)}, linked_visits as (
       select id, user_id from visits where user_id is not null
       union
@@ -169,10 +169,12 @@ function cohortRows(since: Date, until: Date) {
       left join messages m on m.room_id = r.id and m.reader_submit is true and m.created_at >= r.created_at
         and m.created_at < least(u.joined + interval '48 hours', ${end})
       group by u.id, r.id, c.creator_id
-    ), first_room as (
+    -- 아래 계정별 집계는 한 행씩 회원에 붙인다. 인라인되면 조인 순서에 따라
+    -- 같은 전체 집계(특히 충전 제안의 이벤트·대화방 조인)를 회원마다 다시 계산할 수 있다.
+    ), first_room as materialized (
       select distinct on (id) * from rooms where not own and (guest_turns > 0 or sent is not null or answered is not null)
       order by id, coalesce(guest_turns > 0, false) desc, case when guest_turns > 0 then created_at end, answered, sent, created_at, room_id
-    ), engaged as (
+    ), engaged as materialized (
       select r.id, bool_or(r.own and r.answered < u.joined + interval '24 hours') as own,
         bool_or(not r.own and r.sent < u.joined + interval '24 hours') as sent,
         bool_or(not r.own and r.answers > 0) as answered
@@ -200,7 +202,7 @@ function cohortRows(since: Date, until: Date) {
         row_number() over(partition by u.id, (a.ok and a.kind='chat') order by a.created_at, a.id) as n
       from members u join ai_usage a on a.user_id = u.id and a.created_at >= u.joined and a.created_at < ${end}
       join characters c on c.id = a.character_id and c.creator_id <> u.id where a.room_id is not null
-    ), costs as (
+    ), costs as materialized (
       select a.id, sum(a.usd_cost) as usd, count(*) filter(where a.usd_cost is null) as unpriced,
         sum(a.usd_cost) filter(where a.created_at < b.purchased) as prior_cost,
         sum(a.usd_cost) filter(where a.charged_drips=0) as free_cost,
@@ -217,19 +219,19 @@ function cohortRows(since: Date, until: Date) {
       where t.type in ('chat','length','refund') and coalesce(t.chat_charged_at,t.created_at) >= b.purchased
         and t.created_at < ${end} and not exists(select 1 from chat_charge_reservations h where h.transaction_id=t.id)
       group by u.id, t.character_id, charged_day, (t.chat_charge_id is null)
-    ), allocation as (
+    ), allocation as materialized (
       -- 일별 작품 전체 적립을 사용량 비율로 안분한다. 계정별 실제 지급액으로 해석하지 않는다.
       select t.id, sum(t.paid) as spend, sum(t.paid) filter(where coalesce(e.paid_spent,0)=0) as unsettled,
         sum(t.paid * e.stars::numeric / nullif(e.paid_spent,0)) as maker
       from settled_usage t left join creator_earnings e on e.character_id=t.character_id and e.day=t.charged_day
         and e.created_at < ${end}
       group by t.id
-    ), before_signup as (
+    ), before_signup as materialized (
       select u.id, bool_or(e.path='/pricing') as pricing,
         bool_or(e.path in ('/bl','/hl','/gl','/romance','/drip-only')) as genres
       from members u join analytics_events e on e.session_id = u.visit and e.type = 'pageview' and e.created_at <= u.joined
       group by u.id
-    ), offers as (
+    ), offers as materialized (
       select u.id, bool_or(e.name='room_offer_visible') as offered, bool_or(e.name='room_product_select') as selected,
         bool_or(e.name='room_checkout_consent') as accepted
       from members u join report_sessions s on s.user_id = u.id and s.consent and s.visitor_id is not null
@@ -285,7 +287,7 @@ function cohortRows(since: Date, until: Date) {
       coalesce(sum(free_cost),0)::float8 as "freeCost", coalesce(sum(maker),0)::float8 as "makerStars",
       coalesce(sum(fan),0)::float8 as "fanStars", coalesce(sum(unsettled),0)::float8 as unsettled
     from measured ${groups} order by members desc, label
-  `);
+  `;
 }
 
 export type RoomActions = {
@@ -452,7 +454,7 @@ export type Callback = { provider: SocialProvider; device: string; total: number
 /** 호출하는 서버 화면에서 requireAdmin()을 먼저 수행한다. since는 한국 날짜의 자정이다. */
 export async function readerFunnel(since: Date, until = new Date()) {
   const [entries, cohorts, actions, sales, callbacks] = await Promise.all([
-    browserRows(since, until), cohortRows(since, until), roomActions(since, until), commerce(since, until),
+    browserRows(since, until), rows<Cohort>(readerCohortQuery(since, until)), roomActions(since, until), commerce(since, until),
     rows<Callback>(sql`
       select provider, device, sum(total)::int as total,
         coalesce(sum(total) filter(where outcome='session'),0)::int as session,
