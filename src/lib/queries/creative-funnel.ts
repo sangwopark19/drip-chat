@@ -25,10 +25,11 @@ export const TRIAL_LAUNCH = "2026-12-21T17:02:22+09:00";
  * 체험 유입은 같은 브라우저를 단계당 한 번만, 전체 가입·결제는 계정과 주문으로 센다.
  * 외부 인증 화면은 새 광고 방문이 아니다. 이관이 확인되면 원래 방문과 계정을 연결한다.
  */
-export async function creativeFunnel(since: Date, from: string, today: string): Promise<CreativeReport[]> {
+export async function creativeFunnel(since: Date, from: string, today: string,
+  savedCosts?: (typeof adDailyCosts.$inferSelect)[]): Promise<CreativeReport[]> {
   await connection();
   const [costs, result] = await Promise.all([
-    db.select()
+    savedCosts ?? db.select()
       .from(adDailyCosts).where(and(gte(adDailyCosts.day, from), lte(adDailyCosts.day, today))),
     db.execute(sql`
       with ${adAttribution(since)}, landings as (

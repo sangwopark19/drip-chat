@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BadgeCheck,
+  ChartNoAxesCombined,
   Bot,
   ChartColumn,
   CircleDollarSign,
@@ -40,6 +41,7 @@ const GROUPS: { label: string; items: { href: string; label: string; icon: typeo
     items: [
       { href: "/admin", label: "대시보드", icon: LayoutDashboard },
       { href: "/admin/analytics", label: "방문 분석", icon: ChartColumn },
+      { href: "/admin/analytics/ads", label: "광고비·가입", icon: ChartNoAxesCombined },
       { href: "/admin/costs", label: "AI 원가", icon: CircleDollarSign },
     ],
   },
@@ -100,7 +102,8 @@ function ActiveNav({ counts }: { counts: AdminNavCounts }) {
 }
 
 const isActive = (pathname: string | null, href: string) =>
-  pathname !== null && (href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`));
+  pathname !== null && (pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`) &&
+    !(href === "/admin/analytics" && pathname.startsWith("/admin/analytics/ads"))));
 
 function NavBody({ pathname, counts }: { pathname: string | null; counts: AdminNavCounts }) {
   return (
