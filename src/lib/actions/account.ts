@@ -11,9 +11,8 @@ import { authErrorMessage } from "@/components/auth/auth-error";
 import { PASSWORD_MAX } from "@/components/me/limits";
 import { WITHDRAWAL_CONFIRM_TEXT, WITHDRAWAL_DETAIL_MAX, WITHDRAWAL_REASONS } from "@/components/settings/withdrawal-reasons";
 import { auth } from "@/lib/auth";
-import { APP_NAME } from "@/lib/config";
-import { NOTIFICATION_TYPES, notify, type NotificationType } from "@/lib/notifications";
-import { kstDay } from "@/lib/points";
+import { saveMarketingConsent } from "@/lib/marketing-consent";
+import { NOTIFICATION_TYPES, type NotificationType } from "@/lib/notifications";
 import { rateLimit } from "@/lib/rate-limit";
 import { getCurrentUser, getPendingWithdrawal } from "@/lib/session";
 import { requestWithdrawal, restoreWithdrawal } from "@/lib/withdrawal";
@@ -54,38 +53,10 @@ export async function updateMarketingConsent(
   if (!current) return fail("로그인이 필요합니다");
   const parsed = consentSchema.safeParse(input);
   if (!parsed.success) return fail("잘못된 설정입니다");
-  const marketing = parsed.data.marketing;
-  // 야간 수신은 마케팅 수신에 딸린 항목이다.
-  const night = marketing && parsed.data.night;
-
-  const [before] = await db
-    .select({ marketing: user.marketingConsent, night: user.nightConsent })
-    .from(user)
-    .where(eq(user.id, current.id));
-  if (!before) return fail("사용자를 찾을 수 없어요");
-  const now = new Date();
-  if (before.marketing === marketing && before.night === night) {
-    return ok({ marketing, night, changedAt: now.toISOString() });
-  }
-
-  await db
-    .update(user)
-    .set({ marketingConsent: marketing, nightConsent: night, marketingConsentAt: now })
-    .where(eq(user.id, current.id));
-
-  const day = kstDay(now);
-  const what =
-    before.marketing !== marketing
-      ? `이벤트·혜택 정보 수신 ${marketing ? "동의" : "거부"}`
-      : `야간(오후 9시~오전 8시) 혜택 알림 수신 ${night ? "동의" : "거부"}`;
-  await notify(current.id, {
-    type: "system",
-    title: "광고성 정보 수신 설정 변경 안내",
-    body: `${APP_NAME}에서 ${day}에 ${what} 처리를 완료했어요.`,
-    href: "/settings/notifications",
-  });
-  refresh();
-  return ok({ marketing, night, changedAt: now.toISOString() });
+  const saved = await saveMarketingConsent(current.id, parsed.data);
+  if (!saved) return fail("사용자를 찾을 수 없어요");
+  if (saved.changed) refresh();
+  return ok({ marketing: saved.marketing, night: saved.night, changedAt: saved.changedAt.toISOString() });
 }
 
 // ── 회원 탈퇴 ───────────────────────────────────────────────────────────

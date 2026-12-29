@@ -11,7 +11,7 @@
 | 파일 저장 | 캐릭터 등 공개 미디어는 Supabase Storage 버킷 `uploads`에 저장합니다(`STORAGE_DRIVER=supabase`). 비공개 피드백 첨부 원본은 Postgres `feedback_attachments`에 저장하고, 앱이 작성자·관리자 권한을 확인한 뒤 제공합니다. |
 | Data API 차단 | 앱은 Supabase Data API(REST·GraphQL)를 쓰지 않고 `postgres` 역할(RLS 우회)로만 접속한다. 그래서 public 테이블 전부에 RLS를 켜고 정책은 두지 않으며, `anon`·`authenticated`·`service_role`의 테이블 권한과 새 객체 자동 권한도 지웠다(`0009_supabase_rls`, 2026-10-29 Supabase 보안 경고 `rls_disabled_in_public`·`sensitive_columns_exposed` 대응). 새 테이블에도 `pgTable(...).enableRLS()`를 붙인다(`src/db/schema.test.ts`와 CI 리허설이 확인). 확인: `supabase db advisors --linked --type security` |
 | 함수 리전 | `icn1`(서울, DB와 같은 지역) — `vercel.json`의 `regions` |
-| 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily` |
+| 정기 작업 | Vercel Cron `0 0 * * *`(매일 09:00 KST) → `GET /api/cron/daily`, `0 11 * * *`(매일 20:00 KST) → `GET /api/cron/return`(재방문 메일. 관리자 설정 `returnMailEnabled`가 꺼져 있으면 보내지 않는다) |
 | 결제 | 일반 회원은 KPN 퍼스트페이로 단건 결제와 카드 등록·자동 충전을 사용합니다. 토스에 전달한 심사 계정 한 개만 [토스 일반결제 테스트](#토스페이먼츠-일반결제-심사)를 사용합니다. 간편결제는 기본으로 꺼져 있고 [켜는 순서](#간편결제-켜기)를 따릅니다. |
 
 ## DB 연결과 시간 초과

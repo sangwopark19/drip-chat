@@ -6,14 +6,12 @@ import { ChatsEmpty } from "@/components/chats/chats-empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InstallTip } from "@/components/web-app/install";
 import { fillPlaceholders } from "@/lib/chat-format";
-import { roomLine } from "@/lib/chat-list";
 import { homeSerif } from "@/lib/fonts";
 import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
 import { characterAccess } from "@/lib/queries/characters";
-import { listRooms } from "@/lib/queries/chats";
+import { listRooms, previewLine } from "@/lib/queries/chats";
 import { firstChatPicks } from "@/lib/queries/home";
 import { requireUser } from "@/lib/session";
-import { activeStatusWindow } from "@/lib/status-window";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "채팅 목록" };
@@ -65,14 +63,7 @@ async function Rooms() {
     const hidden = access !== "ok";
     const last = hidden
       ? { line: "", quoted: false, mine: false }
-      : roomLine(r.lastMessage, r.lastRole, {
-          format: r.lastFormat,
-          commandName: r.lastCommandName,
-          cast: r.characterSpeakers?.map((m) => ({ name: String(m.name ?? ""), aliases: Array.isArray(m.aliases) ? m.aliases : [] })),
-          characterName: r.characterName,
-          statusWindow: Boolean(activeStatusWindow(r.characterStatusWindow)),
-          names: { user: r.previewUserName || me.name || "나", char: r.characterName },
-        });
+      : previewLine(r, me.name);
     return {
       id: r.id,
       title: hidden ? "" : r.title,

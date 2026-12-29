@@ -71,8 +71,9 @@ export async function roomBalance(userId: string, characterId: string, bonusOnly
   const attendance: "done" | "verify" | "ready" = account?.checked ? "done" : mailEnabled() && !account?.verified ? "verify" : "ready";
   // 출석 무료 답변: 이미 출석했거나, 지금 보내는 대화가 출석이 되는 계정이면 바로 쓸 수 있다.
   const freeReply = await freeReplies(userId, day, rules.free, attendance === "done" || (rules.byChat && attendance === "ready"), now);
+  const nextDayAt = new Date(`${shiftDay(day, 1)}T00:00:00+09:00`).getTime();
   const refreshAt = Math.min(
-    new Date(`${shiftDay(day, 1)}T00:00:00+09:00`).getTime(),
+    nextDayAt,
     available.expires ?? Infinity,
     ...passes.map(p => (p.startsAt > now ? p.startsAt : p.expiresAt).getTime()),
   );
@@ -80,6 +81,10 @@ export async function roomBalance(userId: string, characterId: string, bonusOnly
     attendance,
     /** 지금 대화를 보내면 출석으로 인정돼 출석 보상이 먼저 들어온다 */
     attendByChat: rules.byChat && attendance === "ready",
+    /** 대화 출석을 운영한다(내일도 첫 대화가 출석이 된다) */
+    chatAttend: rules.byChat,
+    /** 다음 KST 자정. 출석과 무료 답변이 다시 열리는 시각 */
+    nextDayAt,
     /** 실제로 결제한 적이 있다(전액 환불·시험 결제 제외). 잔액이 모자랄 때 충전 상품을 무료 방법보다 먼저 보여 준다 */
     paidBefore: !!paid,
     points: account?.points ?? 0, spendable: available.value, freeUsed: free?.count ?? 0, freeReply, refreshAt,

@@ -14,8 +14,9 @@ import { publicCovers } from "@/lib/queries/public-covers";
 import { homePicks } from "@/lib/queries/home-picks";
 import { HomeCatalog } from "@/components/home/home-catalog";
 import { homeFeed } from "@/components/home/first-shelves";
-import { ResumeRow } from "@/components/home/home-sections";
+import { GuestResume, ResumeRow } from "@/components/home/home-sections";
 import { isChristmasAd } from "@/lib/ad-home";
+import { GUEST_COOKIE, guestResume } from "@/lib/guest/store";
 import { latestDevNoteMemo } from "@/lib/dev-notes/data";
 import { DEV_NOTE_STATS_DAYS } from "@/lib/dev-notes/shared";
 import { homeSerif } from "@/lib/fonts";
@@ -58,9 +59,10 @@ async function HomeContent({ searchParams }: HomeQuery) {
   const saved = cookieStore.get(PAIRING_COOKIE)?.value;
   const pairing = resolvePairingFilter(saved, viewer?.preferredPairing);
   const showAd = !viewer && isChristmasAd(params);
-  const [sections, personal, banners, strips, note, ad, romance, lineup, covers, picks, sources] = await Promise.all([
+  const [sections, personal, trial, banners, strips, note, ad, romance, lineup, covers, picks, sources] = await Promise.all([
     getHomeSections(viewer, pairing),
     viewer ? homePersonal(viewer, pairing, config.later) : null,
+    viewer ? null : guestResume(cookieStore.get(GUEST_COOKIE)?.value),
     getBanners("hero"),
     getBanners("strip"),
     LatestDevNote(),
@@ -116,7 +118,8 @@ async function HomeContent({ searchParams }: HomeQuery) {
         {controls}
       </div>
       {ad && <div className="mb-4"><AdHome ad={ad} /></div>}
-      {personal?.resumes.length ? <div className="mb-4"><ResumeRow items={personal.resumes} /></div> : null}
+      {personal?.resumes.length ? <div className="mb-4"><ResumeRow items={personal.resumes} lead={personal.lead} /></div> : null}
+      {trial && <div className="mb-4"><GuestResume trial={trial} /></div>}
       <Campaigns banners={banners} />
       {hasWorks ? (
         <HomeCatalog feed={feed} controls={controls} covers={coverRows} />
