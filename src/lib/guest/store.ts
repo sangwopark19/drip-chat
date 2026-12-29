@@ -10,9 +10,9 @@ import { readWork } from "@/lib/access/works";
 import { openingUnlocks } from "@/lib/chat/opening-unlocks";
 import { isSuspended } from "@/lib/moderation-options";
 import type { Executor } from "@/lib/points";
-import { listableWhere } from "@/lib/queries/characters";
+import { faceImageUrl, listableWhere } from "@/lib/queries/characters";
 import { GUEST_PASS_FORMAT, GUEST_PASS_TTL } from "./pass";
-import { AD_START, AD_WORK, GUEST_LIMIT, GUEST_TTL, isScene, sceneStart, type AdScene, type GuestView } from "./scenes";
+import { AD_START, AD_WORK, GUEST_LIMIT, GUEST_TTL, isScene, sceneStart, trialPath, type AdScene, type GuestView } from "./scenes";
 
 export const GUEST_COOKIE = "areun-guest";
 export const digest = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -49,6 +49,18 @@ export async function guestState(token: string | undefined, workId: string): Pro
   const [row] = rows.filter(r => r.characterId === workId && r.turns.length)
     .sort((a, b) => b.turns.length - a.turns.length || a.id.localeCompare(b.id));
   return { view: row ? toView(row, rows) : null, left: left(rows) };
+}
+
+/** 홈에서 이어 갈 가장 최근 체험. 지금도 공개 목록에 있는 작품만 보여 주고 대화 내용은 돌려주지 않는다. */
+export async function guestResume(token: string | undefined) {
+  if (!token) return null;
+  const rows = await db.select({
+    turns: guestChats.turns, scene: guestChats.scene, expiresAt: guestChats.expiresAt,
+    work: characters.id, name: characters.name, imageUrl: faceImageUrl, open: sql<boolean>`${listableWhere(null)}`,
+  }).from(guestChats).leftJoin(characters, eq(characters.id, guestChats.characterId))
+    .where(live(ownedBy(token))).orderBy(desc(guestChats.expiresAt));
+  const row = rows.find(r => r.turns.length && r.open && r.work);
+  return row ? { path: trialPath(row.work!, sceneStart(row.scene)), name: row.name!, imageUrl: row.imageUrl, left: left(rows) } : null;
 }
 
 /** 이어받기 표와 이어가기 번호는 이 브라우저가 시작한 체험에만 준다. */

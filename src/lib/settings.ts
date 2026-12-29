@@ -120,6 +120,11 @@ export const SETTING_DEFAULTS = {
   paybackWeekEnd: "",
   /** 웰컴백(E6): 14일 이상 미접속 뒤 돌아오면 3일 출석 보상 2배, 마케팅 수신 동의자에게 복귀 알림 메일 1회. 기본은 끈다 */
   welcomeBackEnabled: false,
+  /**
+   * 재방문 메일 실험(lib/return-mail.ts): 마케팅 수신에 동의한 회원에게 저녁 8시에 대화방으로 돌아올 링크를 보낸다.
+   * 가입 다음 날 돌아오지 않은 회원의 절반은 보내지 않고 비교한다. 켜면 무료 답변을 다 쓴 화면에 메일 신청 버튼도 보인다. 기본은 끈다.
+   */
+  returnMailEnabled: false,
   /** 기념일 카드(E8): 가입 N주년, 캐릭터와 대화 100일·365일 알림 */
   anniversaryEnabled: true,
   /** 아른 새해 운세(/fortune). 켜도 기간(lib/fortune/shared.ts)에만 열리고, 꺼 두면 관리자만 미리 본다 */

@@ -6,6 +6,7 @@
   "crons": [
     { "path": "/api/cron/ad-spend", "schedule": "15 0 * * *" },
     { "path": "/api/cron/daily", "schedule": "0 0 * * *" },
+    { "path": "/api/cron/return", "schedule": "0 11 * * *" },
     { "path": "/api/cron/mobile", "schedule": "*/5 * * * *" }
   ]
 }

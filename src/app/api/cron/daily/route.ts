@@ -22,6 +22,7 @@ import { recoverTossOrders } from "@/lib/toss-approval";
 import { pruneIntents } from "@/lib/access/start";
 import { pruneMobileAuth } from "@/lib/mobile/auth/session";
 import { pruneRateLimits } from "@/lib/rate-limit";
+import { recordReaderDays } from "@/lib/reader-daily";
 import { purgeStorageDeletions } from "@/lib/storage-cleanup";
 import { recoverExpiredSpeech } from "@/lib/chat/speech";
 import { purgeWithdrawnAccounts } from "@/lib/withdrawal";
@@ -32,7 +33,7 @@ export const maxDuration = 300;
  * 매일 09:00 KST(00:00 UTC) 실행 (vercel.json crons).
  * 미완료 대화 차감 복구 → 크라운 만료(보너스는 사라지고, 유료는 만료분으로 옮겨 환불 대상으로 남김) → 유료 크라운 유효기간 30일 전 안내·환불 신청 기간이 끝난 만료분 소멸
  * → 전날 제작자 수익 정산 → 제작자 등급 갱신 → 성인 인증 만료 알림(30일·7일 전) → (매월 1일) 파운딩 제작자 유지 판정 → 첫 공개·성과 지원금 → 아른 클럽(월간 심사·페이백·생일·웰컴백·기념일)
- * → 탈퇴 대기가 끝난 계정 삭제 → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트·본인확인 요청·방문 분석·AX 읽기 기록) 정리
+ * → 재방문 집계 → 탈퇴 대기가 끝난 계정 삭제 → 오래된 데이터(요청 제한·탈퇴 이력·알림·답변 생성 기록·방 이벤트·본인확인 요청·방문 분석·AX 읽기 기록) 정리
  * → 승인 도중 멈춘 퍼스트페이 주문 취소 → 삭제·교체·탈퇴한 자동 충전 카드의 빌키 삭제 → 지운 행·바꾼 이미지가 놓은 저장소 파일 삭제
  * → AI 원가 계산용 Venice 단가 갱신.
  * Vercel은 CRON_SECRET이 있으면 Authorization: Bearer <CRON_SECRET>을 붙여 호출한다.
@@ -100,6 +101,12 @@ export async function GET(req: Request) {
     return null;
   });
 
+  // 재방문 집계는 탈퇴·무료 답변 기록이 지워지기 전에 적는다 (lib/reader-daily.ts).
+  const readerDays = await recordReaderDays().catch((err: unknown) => {
+    console.error("[cron] 재방문 집계 실패", err);
+    return null;
+  });
+
   // 탈퇴 대기(30일)가 끝난 계정을 지운다. 다른 이용자의 대화방이 걸린 캐릭터는 설정을 비워 남긴다 (lib/withdrawal.ts).
   const withdrawals = await purgeWithdrawnAccounts().catch((err: unknown) => {
     console.error("[cron] 탈퇴 계정 삭제 실패", err);
@@ -164,5 +171,5 @@ export async function GET(req: Request) {
     return null;
   });
 
-  return Response.json({ ok: true, day: yesterday, chatRefunds, expiredUsers, paidExpiry, earnings, gradeChecks, adultReminders, founding, creatorGrants: creatorGrantsResult, club, withdrawals, analytics, firstPayRecovered, tossRecovered, billingCardsPurged, speechRefunds, storageFiles, prices });
+  return Response.json({ ok: true, day: yesterday, chatRefunds, expiredUsers, paidExpiry, earnings, gradeChecks, adultReminders, founding, creatorGrants: creatorGrantsResult, club, withdrawals, readerDays, analytics, firstPayRecovered, tossRecovered, billingCardsPurged, speechRefunds, storageFiles, prices });
 }

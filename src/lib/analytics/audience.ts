@@ -73,3 +73,18 @@ export function analyticsScope({ readers = false, repeated = false }: { readers?
       select e.* from analytics_events e where exists (select 1 from report_sessions s where s.id = e.session_id)
     )`;
 }
+
+/**
+ * 일반 이용자. analyticsScope({ readers: true })의 internal_users 다음에 붙인다.
+ * 작품을 가졌거나 제작자로 선정된 계정은 자기 작품을 시험하는 대화가 많아 뺀다.
+ */
+export const readerAccounts = sql`
+    makers as (
+      select creator_id as id from characters
+      union select id from "user" where founding_status <> ''
+      union select granted_user_id from beta_creator_recipients where granted_user_id is not null
+    ), readers as (
+      select u.id, u.created_at from "user" u where u.role = 'user'
+        and not exists(select 1 from internal_users i where i.id = u.id)
+        and not exists(select 1 from makers m where m.id = u.id)
+    )`;

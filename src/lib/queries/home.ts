@@ -7,6 +7,8 @@ import { banners, characters, characterTags, chatRooms, homeSections } from "@/d
 import type { BannerType } from "@/lib/actions/admin-options";
 import { isRetiredBanner } from "@/lib/banner-text";
 import { FRESH_DAYS, HOME_PICK_SIZE, HOME_SECTION_MIN_ITEMS, kstDayStart, pickRising, RISING_POOL_SIZE, RISING_PUBLISHED_HOURS } from "@/lib/discover";
+import { homeFreeReplies } from "@/lib/free-replies";
+import { roomLastLine } from "@/lib/queries/chats";
 import { homeSources } from "@/lib/queries/home-sources";
 import {
   accessibleWhere,
@@ -295,14 +297,24 @@ export async function firstChatPicks(viewer: CurrentUser, pairing: string, limit
 
 /** 홈의 개인화 섹션: 최근 대화는 이어하기 카드로, 추천은 표지 카드로 읽는다 */
 export async function homePersonal(viewer: CurrentUser, pairing: string, later: string[]) {
-  const [resumes, recommended, liked, following] = await Promise.all([
-    recentResumes(viewer, 8, later),
+  const rooms = recentResumes(viewer, 8, later);
+  const [resumes, lead, recommended, liked, following] = await Promise.all([
+    rooms,
+    rooms.then(([first]) => (first ? resumeLead(viewer, first.roomId) : null)),
     recommendForUser(viewer, pairing, RECOMMEND_PICKS),
     listLikedCharacters(viewer, SECTION_LIMIT),
     listFollowingCharacters(viewer, { limit: SECTION_LIMIT, withinDays: 60 }),
   ]);
-  return { resumes, recommended, liked, following };
+  return { resumes, lead, recommended, liked, following };
 }
+
+/** 맨 앞 이어보기 카드의 마지막 대사와 오늘 남은 무료 답변 */
+async function resumeLead(viewer: CurrentUser, roomId: string) {
+  const [last, free] = await Promise.all([roomLastLine(viewer, roomId), homeFreeReplies(viewer)]);
+  return { last, free };
+}
+
+export type ResumeLead = Awaited<ReturnType<typeof resumeLead>>;
 
 // ── 배너 ────────────────────────────────────────────────────────────────
 
