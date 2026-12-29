@@ -7,6 +7,7 @@ import { channelOf } from "@/lib/ads/spend";
 import { ANALYTICS_EVENT_RETENTION_DAYS } from "@/lib/analytics/retention-days";
 import { accountExclusions } from "@/lib/analytics/audience";
 import { shiftDay } from "@/lib/points";
+import { shareReport } from "./share-report";
 import { adAttribution } from "./ad-attribution";
 
 export const acquisitionChannels = ["youtube", "meta"] as const;
@@ -81,40 +82,13 @@ export function acquisitionReport(activity: Activity[], costs: Cost[], start: st
 }
 export type AcquisitionReport = ReturnType<typeof acquisitionReport>;
 
-/** 관리자 전용. 조회 기간·매체·소재와 무관하게 계정당 최종 방문을 먼저 정한다. 경로 표의 50행 제한은 적용하지 않는다. */
-export async function adAcquisition(start: string | null, today: string) {
-  const since = start ? new Date(start + "T00:00:00+09:00") : new Date(0);
-  const [costs, result] = await Promise.all([
-    db.select().from(adDailyCosts).where(and(start ? gte(adDailyCosts.day, start) : undefined, lte(adDailyCosts.day, today))),
-    db.execute(sql`
-      with ${adAttribution(since)}, qualified as (
-        select a.id, a.uid from acquired a join "user" u on u.id = a.uid where ${eligible}
-      )
-      select to_char(v.started_at at time zone 'Asia/Seoul','YYYY-MM-DD') as day, v.creative,
-        count(a.uid)::int as signups, count(a.uid) filter(where v.auth_entry)::int as auth
-      from visits v left join qualified a on a.id = v.id
-      group by 1,2
-    `),
-  ]);
-  const rows = (Array.isArray(result) ? result : (result as { rows: Activity[] }).rows) as Activity[];
-  const report = acquisitionReport(rows, costs, start, today);
-  // 하단은 미등록 소재, 틱톡 등 모든 유료 소셜 방문과 비용을 포함한다. 상단 두 매체의 시작일로 자르지 않는다.
-  const detailFrom = start ?? [...rows, ...costs].reduce((min, r) => r.day < min ? r.day : min, today);
-  const editorDays = [];
-  for (let day = today; day >= detailFrom && editorDays.length < 90; day = shiftDay(day, -1)) {
-    editorDays.push(day);
-  }
-  return { report, costs, detailFrom, editorDays };
-}
-
 type SignupDay = { day: string; signups: number; linked: number; excluded: number };
 
-/** 가입일 기준. 방문 정보가 없을 때도 가입을 세며, 이전 날짜의 광고를 거쳐 가입한 계정도 연결한다. */
-export async function signupDays(start: string | null, today: string) {
-  const since = start ? new Date(start + "T00:00:00+09:00") : new Date(0);
+/** 가입일 기준. 가입 전날의 방문도 연결하므로 acquired 대신 signup_visits를 참조한다. */
+function signupDays(since: Date, today: string) {
   const until = shiftDay(today, 1) + "T00:00:00+09:00";
-  const result = await db.execute(sql`
-    with ${adAttribution(since)}, staff as (${accountExclusions(true)}),
+  return sql`
+    with staff as (${accountExclusions(true)}),
     matched as (
       select a.uid from signup_visits a join candidates v on v.id = a.id where v.creative in (${registered})
     )
@@ -124,8 +98,43 @@ export async function signupDays(start: string | null, today: string) {
     where u.created_at >= ${since.toISOString()}::timestamptz and u.created_at < ${until}::timestamptz
       and u.created_at <= now() and ${eligible} and not exists(select 1 from staff s where s.id = u.id)
     group by 1 order by 1
+  `;
+}
+
+// 방문일·가입일 집계가 동일한 후보 방문과 계정별 마지막 유입을 한 번만 계산한다.
+const acquisitionRows = shareReport(async (start: string | null, today: string, includeMembers: boolean) => {
+  const since = start ? new Date(start + "T00:00:00+09:00") : new Date(0);
+  const result = await db.execute(sql`
+    with ${adAttribution(since)}, qualified as (
+      select a.id, a.uid from acquired a join "user" u on u.id = a.uid where ${eligible}
+    ), activity as (
+      select to_char(v.started_at at time zone 'Asia/Seoul','YYYY-MM-DD') as day, v.creative,
+        count(a.uid)::int as signups, count(a.uid) filter(where v.auth_entry)::int as auth
+      from visits v left join qualified a on a.id = v.id
+      group by 1,2
+    )
+    select (select json_agg(activity) from activity) as activity,
+      ${includeMembers ? sql`(select json_agg(d order by d.day) from (${signupDays(since, today)}) d)` : sql`null`} as members
   `);
-  return (Array.isArray(result) ? result : (result as { rows: SignupDay[] }).rows) as SignupDay[];
+  type Result = { activity: Activity[] | null; members: SignupDay[] | null };
+  const [row] = (Array.isArray(result) ? result : (result as { rows: Result[] }).rows) as Result[];
+  return { rows: row.activity ?? [], memberDays: includeMembers ? row.members ?? [] : null };
+});
+
+/** 관리자 전용. 지출은 저장 직후에도 항상 새로 읽는다. */
+export async function adAcquisition(start: string | null, today: string, includeMembers = false) {
+  const [costs, { rows, memberDays }] = await Promise.all([
+    db.select().from(adDailyCosts).where(and(start ? gte(adDailyCosts.day, start) : undefined, lte(adDailyCosts.day, today))),
+    acquisitionRows(start, today, includeMembers),
+  ]);
+  const report = acquisitionReport(rows, costs, start, today);
+  // 하단은 미등록 소재, 틱톡 등 모든 유료 소셜 방문과 비용을 포함한다. 상단 두 매체의 시작일로 자르지 않는다.
+  const detailFrom = start ?? [...rows, ...costs].reduce((min, r) => r.day < min ? r.day : min, today);
+  const editorDays = [];
+  for (let day = today; day >= detailFrom && editorDays.length < 90; day = shiftDay(day, -1)) {
+    editorDays.push(day);
+  }
+  return { report, costs, detailFrom, editorDays, members: memberDays && memberReport(report, memberDays) };
 }
 
 export function memberReport(report: AcquisitionReport, members: SignupDay[]) {

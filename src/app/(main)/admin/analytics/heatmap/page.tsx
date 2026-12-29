@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { AdminLink as Link } from "@/components/admin/navigation";
 import { AnalyticsTabs, PERIOD_LABEL } from "@/components/admin/analytics/parts";
 import { HeatmapViewer } from "@/components/admin/analytics/heatmap-viewer";
 import { num, percent } from "@/components/admin/format";
@@ -59,7 +59,7 @@ async function Heatmap({ searchParams }: { searchParams: PageProps<"/admin/analy
               {data.pages.map((p) => (
                 <li key={p.path}>
                   <Link
-                    href={href({ path: p.path })}
+                    prefetch={false} href={href({ path: p.path })}
                     className={cn(
                       "flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-accent",
                       p.path === data.path && "bg-accent text-foreground",

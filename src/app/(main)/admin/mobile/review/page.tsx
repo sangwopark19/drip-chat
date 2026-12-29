@@ -1,3 +1,4 @@
+import { AdminSubmit } from "@/components/admin/navigation";
 import Image from "next/image";
 import { coverId } from "@/lib/access/covers";
 import { connection } from "next/server";
@@ -94,9 +95,9 @@ async function ReviewList() {
         </p>
         {summary.works > 0 && (
           <form action={stageExisting}>
-            <button className="rounded-lg bg-primary px-4 py-2 text-primary-foreground">
+            <AdminSubmit className="rounded-lg bg-primary px-4 py-2 text-primary-foreground">
               기존 일반 작품 최대 50개 검토 요청
-            </button>
+            </AdminSubmit>
           </form>
         )}
       </section>

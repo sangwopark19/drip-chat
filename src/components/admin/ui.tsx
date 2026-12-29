@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { AdminLink as Link } from "./navigation";
+export { FilterChips, SearchBox } from "./navigation";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
@@ -119,53 +119,6 @@ export function EmptyState({ children }: { children: ReactNode }) {
   return <p className="rounded-2xl border border-dashed p-10 text-center text-sm text-muted-foreground">{children}</p>;
 }
 
-/** 필터 칩 (링크) */
-export function FilterChips({ items }: { items: { label: string; href: string; active: boolean; count?: number }[] }) {
-  return (
-    <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 scrollbar-none">
-      {items.map((item) => (
-        <Link
-          key={item.href}
-          href={item.href}
-          className={cn(
-            "flex h-8 shrink-0 items-center gap-1 rounded-full border px-3 text-[13px] font-medium transition-colors",
-            item.active ? "border-primary/50 bg-primary/15 text-foreground" : "border-border/70 text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {item.label}
-          {item.count !== undefined && item.count > 0 && <span className="text-xs tabular-nums text-primary">{item.count}</span>}
-        </Link>
-      ))}
-    </div>
-  );
-}
-
-/** GET 검색 폼. hidden으로 다른 필터를 유지한다 */
-export function SearchBox({
-  action,
-  q,
-  placeholder,
-  hidden = {},
-}: {
-  action: string;
-  q: string;
-  placeholder: string;
-  hidden?: Record<string, string>;
-}) {
-  return (
-    <form action={action} className="flex w-full gap-2 sm:max-w-md">
-      {Object.entries(hidden).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
-      <div className="relative flex-1">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input name="q" defaultValue={q} placeholder={placeholder} className="h-9 rounded-xl pl-9" />
-      </div>
-      <Button type="submit" variant="outline" className="h-9 rounded-xl px-3.5">
-        검색
-      </Button>
-    </form>
-  );
-}
-
 /** 이전/다음 페이지 */
 export function Pager({ page, hasNext, href }: { page: number; hasNext: boolean; href: (page: number) => string }) {
   if (page === 1 && !hasNext) return null;
@@ -173,7 +126,7 @@ export function Pager({ page, hasNext, href }: { page: number; hasNext: boolean;
     <div className="flex items-center justify-center gap-2">
       {page > 1 ? (
         <Button asChild variant="outline" size="sm" className="rounded-lg">
-          <Link href={href(page - 1)}>
+          <Link prefetch={false} href={href(page - 1)}>
             <ChevronLeft /> 이전
           </Link>
         </Button>
@@ -185,7 +138,7 @@ export function Pager({ page, hasNext, href }: { page: number; hasNext: boolean;
       <span className="min-w-12 text-center text-sm tabular-nums text-muted-foreground">{page}쪽</span>
       {hasNext ? (
         <Button asChild variant="outline" size="sm" className="rounded-lg">
-          <Link href={href(page + 1)}>
+          <Link prefetch={false} href={href(page + 1)}>
             다음 <ChevronRight />
           </Link>
         </Button>
@@ -211,7 +164,8 @@ export function adminHref(path: string, params: Record<string, string | number |
 
 export function AdminSkeleton({ rows = 2 }: { rows?: number }) {
   return (
-    <div className="flex flex-col gap-4">
+    <div role="status" className="flex flex-col gap-4">
+      <span className="sr-only">불러오는 중</span>
       <Skeleton className="h-9 w-full max-w-md rounded-xl" />
       {Array.from({ length: rows }, (_, i) => (
         <Skeleton key={i} className="h-64 w-full rounded-2xl" />
@@ -223,7 +177,7 @@ export function AdminSkeleton({ rows = 2 }: { rows?: number }) {
 /** 표 셀 안에서 사용자 이름 + 이메일 (상세 링크) */
 export function UserCell({ id, name, email }: { id: string; name: string; email?: string | null }) {
   return (
-    <Link href={`/admin/users/${id}`} className="flex min-w-0 flex-col hover:underline">
+    <Link prefetch={false} href={`/admin/users/${id}`} className="flex min-w-0 flex-col hover:underline">
       <span className="truncate font-medium">{name}</span>
       {email && <span className="truncate text-xs text-muted-foreground">{email}</span>}
     </Link>

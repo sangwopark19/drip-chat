@@ -3,6 +3,7 @@ import { sql, type SQL } from "drizzle-orm";
 import { connection } from "next/server";
 import { analyticsScope } from "@/lib/analytics/audience";
 import { db } from "@/db";
+import { shareReport } from "./share-report";
 import { REAL_ORDER_PROVIDERS } from "@/lib/payment-types";
 import { kstDay, shiftDay } from "@/lib/points";
 
@@ -46,110 +47,124 @@ const realProviders = sql.join(
 
 export type DailyPoint = { day: string; pageviews: number; visitors: number };
 
+// 14개 지표에서 사내·수집기 제외와 이벤트 연결을 반복하지 않는다.
+// 기간 이전에 시작된 세션도 재방문, 자정을 넘긴 조회와 가입 연결에 필요하다.
+async function overviewRows<T extends unknown[]>(since: SQL, ...queries: { [K in keyof T]: SQL<T[K]> }) {
+  const columns = queries.map(query => sql`coalesce((select json_agg(r) from (${query}) r), '[]'::json)`);
+  const [row] = await rows<{ data: { [K in keyof T]: T[K][] } }>(sql`
+    with ${analyticsScope()}, visits_in_scope as materialized (
+      select id, visitor_id, user_id, consent, started_at, last_seen_at, pageviews,
+        referrer_host, utm_source, utm_medium, utm_campaign, landing_path, device, browser, os, country, region
+      from report_sessions
+    ), recent_events as materialized (
+      select e.type, e.path, e.name, e.created_at, e.session_id, e.duration_ms, e.scroll_depth, s.consent, s.visitor_id
+      from analytics_events e join visits_in_scope s on s.id = e.session_id
+      where e.created_at >= ${since}
+    )
+    select json_build_array(${sql.join(columns, sql`, `)}) as data
+  `);
+  return row.data;
+}
+
 /** 개요 화면 전체 */
 export async function analyticsOverview(period: AnalyticsPeriod) {
   await connection();
   const { today, from, since } = periodRange(period);
-  const s = ts(since);
+  return loadOverview(today, from, since.toISOString());
+}
+
+const loadOverview = shareReport(async (today: string, from: string, since: string) => {
+  const s = ts(new Date(since));
 
   const [[totals], [pages], [live], daily, referrers, campaigns, landings, topPages, devices, browsers, systems, regions, events, [funnel]] =
-    await Promise.all([
-      rows<{ sessions: number; consentSessions: number; visitors: number; returning: number; bounces: number; members: number }>(sql`
-        with ${analyticsScope({ repeated: true })}, v as (
+    await overviewRows(s,
+      sql<{ sessions: number; consentSessions: number; visitors: number; returning: number; bounces: number; members: number }>`
+        with v as (
           select visitor_id, count(*) as visits
-          from report_sessions where consent and visitor_id is not null
+          from visits_in_scope where consent and visitor_id is not null
           group by visitor_id having max(last_seen_at) >= ${s}
         )
         select
-          (select count(*) from report_sessions where started_at >= ${s})::int as "sessions",
-          (select count(*) from report_sessions where started_at >= ${s} and consent)::int as "consentSessions",
-          (select count(distinct visitor_id) from report_sessions where last_seen_at >= ${s} and consent)::int as "visitors",
+          (select count(*) from visits_in_scope where started_at >= ${s})::int as "sessions",
+          (select count(*) from visits_in_scope where started_at >= ${s} and consent)::int as "consentSessions",
+          (select count(distinct visitor_id) from visits_in_scope where last_seen_at >= ${s} and consent)::int as "visitors",
           (select count(*) from v where visits >= 2)::int as "returning",
-          (select count(*) from report_sessions where started_at >= ${s} and consent and pageviews <= 1)::int as "bounces",
-          (select count(distinct user_id) from report_sessions where last_seen_at >= ${s} and user_id is not null)::int as "members"
-      `),
-      rows<{ pageviews: number; consentPageviews: number; avgMs: number | null; medianMs: number | null; avgScroll: number | null; clicks: number }>(sql`
-        with ${analyticsScope()}
+          (select count(*) from visits_in_scope where started_at >= ${s} and consent and pageviews <= 1)::int as "bounces",
+          (select count(distinct user_id) from visits_in_scope where last_seen_at >= ${s} and user_id is not null)::int as "members"
+      `,
+      sql<{ pageviews: number; consentPageviews: number; avgMs: number | null; medianMs: number | null; avgScroll: number | null; clicks: number }>`
         select
           count(*) filter (where e.type = 'pageview')::int as "pageviews",
-          count(*) filter (where e.type = 'pageview' and s.consent)::int as "consentPageviews",
+          count(*) filter (where e.type = 'pageview' and e.consent)::int as "consentPageviews",
           avg(e.duration_ms) filter (where e.type = 'pageview' and e.duration_ms > 0)::float8 as "avgMs",
           percentile_cont(0.5) within group (order by e.duration_ms) filter (where e.type = 'pageview' and e.duration_ms > 0)::float8 as "medianMs",
           avg(e.scroll_depth) filter (where e.type = 'pageview' and e.scroll_depth is not null)::float8 as "avgScroll",
           count(*) filter (where e.type = 'click')::int as "clicks"
-        from analytics_events e join report_sessions s on s.id = e.session_id
-        where e.created_at >= ${s}
-      `),
-      rows<{ active: number }>(sql`with ${analyticsScope()} select count(*)::int as "active" from report_sessions where last_seen_at >= now() - interval '5 minutes'`),
-      rows<DailyPoint>(sql`
-        with ${analyticsScope()}
+        from recent_events e
+      `,
+      sql<{ active: number }>`select count(*)::int as "active" from visits_in_scope where last_seen_at >= now() - interval '5 minutes'`,
+      sql<DailyPoint>`
         select to_char(e.created_at at time zone 'Asia/Seoul', 'YYYY-MM-DD') as "day",
           count(*)::int as "pageviews",
-          count(distinct s.visitor_id) filter (where s.consent)::int as "visitors"
-        from analytics_events e join report_sessions s on s.id = e.session_id
-        where e.type = 'pageview' and e.created_at >= ${s}
+          count(distinct e.visitor_id) filter (where e.consent)::int as "visitors"
+        from recent_events e where e.type = 'pageview'
         group by 1 order by 1
-      `),
-      rows<{ host: string; sessions: number; visitors: number }>(sql`
-        with ${analyticsScope()}
+      `,
+      sql<{ host: string; sessions: number; visitors: number }>`
         select referrer_host as "host", count(*)::int as "sessions", count(distinct visitor_id) filter (where consent)::int as "visitors"
-        from report_sessions where started_at >= ${s}
-        group by 1 order by 2 desc limit 15
-      `),
-      rows<{ source: string; medium: string; campaign: string; sessions: number; visitors: number; signups: number }>(sql`
-        with ${analyticsScope()}
+        from visits_in_scope where started_at >= ${s}
+        group by 1 order by 2 desc, 1 limit 15
+      `,
+      sql<{ source: string; medium: string; campaign: string; sessions: number; visitors: number; signups: number }>`
         select utm_source as "source", utm_medium as "medium", utm_campaign as "campaign",
           count(*)::int as "sessions",
           count(distinct visitor_id) filter (where consent)::int as "visitors",
           count(distinct s.user_id) filter (where u.created_at >= ${s})::int as "signups"
-        from report_sessions s left join "user" u on u.id = s.user_id
+        from visits_in_scope s left join "user" u on u.id = s.user_id
         where s.started_at >= ${s} and (utm_source <> '' or utm_medium <> '' or utm_campaign <> '')
-        group by 1, 2, 3 order by 4 desc limit 20
-      `),
-      rows<{ path: string; sessions: number; consentSessions: number; bounces: number }>(sql`
-        with ${analyticsScope()}
+        group by 1, 2, 3 order by 4 desc, 1, 2, 3 limit 20
+      `,
+      sql<{ path: string; sessions: number; consentSessions: number; bounces: number }>`
         select landing_path as "path", count(*)::int as "sessions",
           count(*) filter (where consent)::int as "consentSessions",
           count(*) filter (where consent and pageviews <= 1)::int as "bounces"
-        from report_sessions where started_at >= ${s}
-        group by 1 order by 2 desc limit 15
-      `),
-      rows<{ path: string; views: number; sessions: number; avgMs: number | null; avgScroll: number | null }>(sql`
-        with ${analyticsScope()}
+        from visits_in_scope where started_at >= ${s}
+        group by 1 order by 2 desc, 1 limit 15
+      `,
+      sql<{ path: string; views: number; sessions: number; avgMs: number | null; avgScroll: number | null }>`
         select path as "path", count(*)::int as "views", count(distinct session_id)::int as "sessions",
           avg(duration_ms) filter (where duration_ms > 0)::float8 as "avgMs",
           avg(scroll_depth) filter (where scroll_depth is not null)::float8 as "avgScroll"
-        from report_events where type = 'pageview' and created_at >= ${s}
-        group by 1 order by 2 desc limit 30
-      `),
-      rows<{ label: string; sessions: number; visitors: number }>(sql`
-        with ${analyticsScope({ repeated: true })}, latest as (
-          select distinct on (visitor_id) device from report_sessions
+        from recent_events where type = 'pageview'
+        group by 1 order by 2 desc, 1 limit 30
+      `,
+      sql<{ label: string; sessions: number; visitors: number }>`
+        with latest as (
+          select distinct on (visitor_id) device from visits_in_scope
           where consent and visitor_id is not null and last_seen_at >= ${s}
           order by visitor_id, last_seen_at desc, started_at desc, id desc
         ), visits as (
-          select device, count(*)::int as sessions from report_sessions where started_at >= ${s} group by device
+          select device, count(*)::int as sessions from visits_in_scope where started_at >= ${s} group by device
         )
         select device as label, coalesce(sessions, 0) as sessions, count(latest.device)::int as visitors
-        from visits full join latest using (device) group by device, sessions order by visitors desc
-      `),
+        from visits full join latest using (device) group by device, sessions order by visitors desc, device
+      `,
       breakdown(sql`browser`, s),
       breakdown(sql`os`, s),
       breakdown(sql`case when country = '' then '' when country = 'KR' then coalesce(nullif(region, ''), '국내') else country end`, s),
-      rows<{ name: string; count: number; sessions: number }>(sql`
-        with ${analyticsScope()}
+      sql<{ name: string; count: number; sessions: number }>`
         select name as "name", count(*)::int as "count", count(distinct session_id)::int as "sessions"
-        from report_events where type = 'event' and created_at >= ${s}
-        group by 1 order by 2 desc limit 30
-      `),
+        from recent_events where type = 'event'
+        group by 1 order by 2 desc, 1 limit 30
+      `,
       // 전환: 구분한 방문자(consent=true) 중 이 기간에 가입하고 로그인해 방문 기록과 이어진 회원 → 대화 → 결제
-      rows<{ visitors: number; signups: number; chatted: number; paid: number; allSignups: number }>(sql`
-        with ${analyticsScope()}, members as (
-          select distinct s.user_id from report_sessions s join "user" u on u.id = s.user_id
+      sql<{ visitors: number; signups: number; chatted: number; paid: number; allSignups: number }>`
+        with members as (
+          select distinct s.user_id from visits_in_scope s join "user" u on u.id = s.user_id
           where s.user_id is not null and u.created_at >= ${s}
         )
         select
-          (select count(distinct visitor_id) from report_sessions where consent and last_seen_at >= ${s})::int as "visitors",
+          (select count(distinct visitor_id) from visits_in_scope where consent and last_seen_at >= ${s})::int as "visitors",
           (select count(*) from members)::int as "signups",
           (select count(*) from members m where exists (
             select 1 from chat_rooms r join messages msg on msg.room_id = r.id
@@ -159,8 +174,8 @@ export async function analyticsOverview(period: AnalyticsPeriod) {
             select 1 from orders o where o.user_id = m.user_id and o.status = 'paid' and o.provider in (${realProviders})
           ))::int as "paid",
           (select count(*) from "user" where created_at >= ${s} and id not in (select id from internal_users))::int as "allSignups"
-      `),
-    ]);
+      `,
+    );
 
   // 빈 날도 0으로 채운다
   const byDay = new Map(daily.map((d) => [d.day, d]));
@@ -183,15 +198,14 @@ export async function analyticsOverview(period: AnalyticsPeriod) {
     events,
     funnel,
   };
-}
+});
 
 function breakdown(column: SQL, s: SQL) {
-  return rows<{ label: string; sessions: number; visitors: number }>(sql`
-    with ${analyticsScope()}
+  return sql<{ label: string; sessions: number; visitors: number }>`
     select ${column} as "label", count(*)::int as "sessions", count(distinct visitor_id) filter (where consent)::int as "visitors"
-    from report_sessions where started_at >= ${s}
-    group by 1 order by 2 desc limit 10
-  `);
+    from visits_in_scope where started_at >= ${s}
+    group by 1 order by 2 desc, 1 limit 10
+  `;
 }
 
 export const VISITOR_FILTERS = ["all", "member", "guest"] as const;

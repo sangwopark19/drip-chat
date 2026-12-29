@@ -7,7 +7,7 @@ import { num, percent } from "@/components/admin/format";
 import { AdminHeader, AdminSection, AdminSkeleton, adminHref, EmptyState, FilterChips, StatCard, TableFrame } from "@/components/admin/ui";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { pick } from "@/lib/queries/admin";
-import { ANALYTICS_PERIODS, analyticsOverview } from "@/lib/queries/analytics";
+import { ANALYTICS_PERIODS, analyticsOverview, type AnalyticsPeriod } from "@/lib/queries/analytics";
 import { requireAdmin } from "@/lib/session";
 
 export const metadata: Metadata = { title: "방문 분석" };
@@ -115,6 +115,18 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/admin/anal
   await requireAdmin();
   const sp = await searchParams;
   const period = pick(sp.period, ANALYTICS_PERIODS, "7");
+  return (
+    <>
+      <FilterChips
+        items={ANALYTICS_PERIODS.map((p) => ({ label: PERIOD_LABEL[p], href: adminHref("/admin/analytics", { period: p === "7" ? null : p }), active: p === period }))}
+      />
+
+      <Suspense key={period} fallback={<AdminSkeleton rows={4} />}><Results period={period} /></Suspense>
+    </>
+  );
+}
+
+async function Results({ period }: { period: AnalyticsPeriod }) {
   const d = await analyticsOverview(period);
   const t = d.totals;
   const f = d.funnel;
@@ -128,10 +140,6 @@ async function Overview({ searchParams }: { searchParams: PageProps<"/admin/anal
 
   return (
     <>
-      <FilterChips
-        items={ANALYTICS_PERIODS.map((p) => ({ label: PERIOD_LABEL[p], href: adminHref("/admin/analytics", { period: p === "7" ? null : p }), active: p === period }))}
-      />
-
       <AdminSection title="요약" description={`${d.from} ~ ${d.today}`}>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
           <StatCard label="지금 접속 (5분)" value={num(t.active)} sub="최근 5분 안에 기록이 있는 세션" />
