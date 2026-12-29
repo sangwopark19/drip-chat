@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 
 const won = (n: number | null) => n === null ? "—" : num(n) + "원";
 
-function CostEditor({ rows, days }: { rows: CreativeReport[]; days: string[] }) {
+export function CostEditor({ rows, days }: { rows: CreativeReport[]; days: string[] }) {
   const [day, setDay] = useState(days[0]);
   const [edits, setEdits] = useState<Partial<Record<Creative, string>>>({});
   const [notice, setNotice] = useState("");
@@ -81,7 +81,7 @@ function CostEditor({ rows, days }: { rows: CreativeReport[]; days: string[] }) 
   );
 }
 
-export function CreativeResults({ rows, days }: { rows: CreativeReport[]; days: string[] }) {
+export function CreativeResults({ rows }: { rows: CreativeReport[] }) {
   const [selected, setSelected] = useState<Creative>(rows.find(r => r.visitors > 0)?.creative ?? rows[0].creative);
   const [mode, setMode] = useState<"전환율" | "이탈률" | "매출·비용">("전환율");
   const sales = mode === "매출·비용";
@@ -89,7 +89,6 @@ export function CreativeResults({ rows, days }: { rows: CreativeReport[]; days: 
   const metrics = efficiency(current);
   return (
     <div className="grid min-w-0 gap-3">
-      <CostEditor rows={rows} days={days} />
       <div className="overflow-hidden rounded-2xl border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-2 p-3">
           <div className="flex gap-1" role="group" aria-label="소재 비교 기준">
@@ -184,7 +183,7 @@ export function CreativeResults({ rows, days }: { rows: CreativeReport[]; days: 
             <span>신규 첫 결제당 <b>{won(metrics.payerCost)}</b></span>
           </div>
           {metrics.missing.length > 0 && <p className="mt-2 text-xs leading-5 text-muted-foreground">
-            방문이 있었던 날 중 {metrics.missing.length}일의 광고비가 빠져 있어요. 위에서 입력하면 ROAS와 획득 비용을 계산합니다.
+            방문이 있었던 날 중 {metrics.missing.length}일의 광고비가 빠져 있어요. 광고비 수집·수정에서 입력하면 ROAS와 획득 비용을 계산합니다.
           </p>}
         </section>
       </div>

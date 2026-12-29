@@ -16,7 +16,7 @@ const TABS = [
   { href: "/admin/analytics", label: "개요" },
   { href: "/admin/analytics/weekly", label: "주간 사람 수" },
   { href: "/admin/analytics/readers", label: "독자 전환" },
-  { href: "/admin/analytics/ads", label: "광고 전환" },
+  { href: "/admin/analytics/ads", label: "광고비·가입" },
   { href: "/admin/analytics/visitors", label: "방문자" },
   { href: "/admin/analytics/heatmap", label: "클릭 히트맵" },
 ] as const;

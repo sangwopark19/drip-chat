@@ -15,6 +15,24 @@ export function isOfficeIp(ip: string) {
   return officeIps().includes(ip);
 }
 
+const values = (list: string[]) => sql.join(list.map((value) => sql`${value}`), sql`, `);
+
+/** 권한·관리 이력·심사 계정으로 확인할 수 있는 대상. 방문 분석의 추가 제외 목록과 사내망은 별도로 적용한다. */
+export function accountExclusions(readers: boolean, extraIds: string[] = []) {
+  const ids = [...extraIds];
+  if (readers) {
+    const reviews = JSON.parse(process.env.MOBILE_REVIEW_USER_IDS || "[]");
+    if (Array.isArray(reviews)) ids.push(...reviews.filter(id => typeof id === "string"));
+  }
+  return sql`
+      select id from "user" where role = 'admin'
+        ${ids.length ? sql`or id in (${values(ids)})` : sql``}
+        ${readers ? sql`or lower(trim(email)) like '%@review.areun.ai'
+          or encode(sha256(convert_to(id || ':' || lower(email), 'UTF8')), 'hex') = ${tossReviewHash()}` : sql``}
+      union select admin_id from admin_actions where admin_id is not null
+  `;
+}
+
 /**
  * 운영에서 지정한 주소와 계정만 사용한다. 관리자의 집·통신사 IP로 제외 범위를 자동 확장하지 않는다.
  *
@@ -23,19 +41,9 @@ export function isOfficeIp(ip: string) {
  */
 export function analyticsScope({ readers = false, repeated = false }: { readers?: boolean; repeated?: boolean } = {}) {
   const ips = officeIps();
-  const ids = entries(process.env.ANALYTICS_INTERNAL_USER_IDS);
-  if (readers) {
-    const reviews = JSON.parse(process.env.MOBILE_REVIEW_USER_IDS || "[]");
-    if (Array.isArray(reviews)) ids.push(...reviews.filter(id => typeof id === "string"));
-  }
-  const values = (list: string[]) => sql.join(list.map((value) => sql`${value}`), sql`, `);
   return sql`
     internal_users as (
-      select id from "user" where role = 'admin'
-        ${ids.length ? sql`or id in (${values(ids)})` : sql``}
-        ${readers ? sql`or lower(trim(email)) like '%@review.areun.ai'
-          or encode(sha256(convert_to(id || ':' || lower(email), 'UTF8')), 'hex') = ${tossReviewHash()}` : sql``}
-      union select admin_id from admin_actions where admin_id is not null
+      ${accountExclusions(readers, entries(process.env.ANALYTICS_INTERNAL_USER_IDS))}
       ${ips.length ? sql`union select user_id from "session" where ip_address in (${values(ips)})` : sql``}
     ),
     internal_visitors as (
