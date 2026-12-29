@@ -26,9 +26,17 @@ export const recent = z.object({
       title: z.string(),
       position: position.nullable(),
       activeGeneration: z.string().nullable(),
+      // 채팅 목록에 웹처럼 장면 이름과 마지막 한 줄을 보인다. 앱 검사를 통과한 메시지만 온다.
+      scene: z.string().optional(),
+      lastAt: z.iso.datetime().optional(),
+      last: z.object({ line: z.string(), quoted: z.boolean(), mine: z.boolean() }).optional(),
     }),
   ),
 });
+/** 한 요청으로 지우는 방의 최대 개수. 앱은 더 많이 고르면 나눠 보낸다. */
+export const ROOM_REMOVAL_MAX = 200;
+/** 채팅 목록의 편집에서 고른 방 */
+export const roomRemoval = z.strictObject({ ids: z.array(z.uuid()).min(1).max(ROOM_REMOVAL_MAX) });
 const turnBase = {
   generationId,
   contextRev: z.int().nonnegative(),
@@ -79,6 +87,9 @@ export const profile = z.object({
   band: z.enum(["under15", "15_18", "19_plus"]).nullable(),
   rev: z.int(),
   canAct: z.boolean(),
+  // 마이 화면의 이름과 로그인 주소. 이 값을 모르는 서버에서는 비어 있다.
+  name: z.string().optional(),
+  email: z.string().optional(),
 });
 // 앱은 독자 잔액과 주문·탈퇴에 필요한 항목만 교환한다. 웹 지갑을 통째로 전달하지 않는다.
 const count = z.int().nonnegative();
@@ -143,6 +154,12 @@ const bridge = z.discriminatedUnion("type", [
   z.strictObject({ id, epoch, nonce, v, type: z.literal("EXPLORE"), payload: z.strictObject({ detail: z.boolean(), ranking: z.boolean() }) }),
   z.strictObject({ id, epoch, nonce, v, type: z.literal("READY"), payload: z.strictObject({ version: z.literal(1) }) }),
   z.strictObject({ id, epoch, nonce, v, type: z.literal("RENEW_VIEW"), payload: z.strictObject({}) }),
+  // 첫 화면을 그렸다. 앱은 이때 네이티브 뼈대 화면을 걷는다. 이전 앱은 모르는 메시지로 버린다.
+  z.strictObject({ id, epoch, nonce, v, type: z.literal("PAINTED"), payload: z.strictObject({}) }),
+  // 창을 열어 바탕이 어두워졌다. 앱은 웹 화면 밖의 상태 표시줄 자리도 함께 어둡게 한다. 가운데 창이면 아래쪽도 덮는다.
+  z.strictObject({ id, epoch, nonce, v, type: z.literal("SHADE"), payload: z.strictObject({ top: z.boolean(), bottom: z.boolean() }) }),
+  // 대화 글자 크기를 바꿨다. 웹 화면은 저장 공간이 없어 앱이 기억했다가 다음 INIT의 size로 돌려준다.
+  z.strictObject({ id, epoch, nonce, v, type: z.literal("TEXT_SIZE"), payload: z.strictObject({ size: z.enum(["sm", "md", "lg"]) }) }),
   z.strictObject({ id, epoch, nonce, v, type: z.literal("OPEN_ROOM"), payload: z.strictObject({ roomId: z.uuid() }) }),
   z.strictObject({ id, epoch, nonce, v, type: z.literal("NAV_BACK"), payload: z.strictObject({}) }),
   z.strictObject({

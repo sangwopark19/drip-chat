@@ -75,3 +75,4 @@ apps/mobile/modules/*/android/.gradle/
 # Generated from shared React components for the app WebView
 /public/m/shared.js
 /public/m/shared.css
+/public/m/fonts/

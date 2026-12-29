@@ -4,6 +4,9 @@ import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { messageChecks, roomClassifications, roomPositions, workVersions } from "@/db/mobile-access";
 import { characters, chatGenerations, chatRooms, messages, personas, type CastMember, type CharacterChatSettings, type CharacterImage, type StartingScenario } from "@/db/schema";
+import { roomLine } from "@/lib/chat-list";
+import { appText } from "@/lib/mobile/reader-text";
+import { queueRoomFiles } from "@/lib/storage-cleanup";
 import { templateShowsImages } from "@/lib/system-template";
 import { parseAssistantText } from "@/lib/chat-format";
 import { classify } from "@/lib/mobile/safety";
@@ -167,16 +170,65 @@ export async function authorizeRoom(db: Executor, userId: string, roomId: string
 }
 
 export async function recentRooms(db: Executor, userId: string, installId?: string) {
-  const rows = await rooms(db, userId, undefined, installId).orderBy(desc(chatRooms.lastMessageAt), desc(chatRooms.id));
-  return rows
-    .filter((row) => plainText(row.title))
-    .map((row) => ({
-      roomId: row.roomId,
-      workId: row.workId,
-      title: row.title,
-      activeGeneration: row.activeGeneration,
-      position: project(row).position,
-    }));
+  const rows = (await rooms(db, userId, undefined, installId).orderBy(desc(chatRooms.lastMessageAt), desc(chatRooms.id)))
+    .filter((row) => plainText(row.title));
+  const previews = await roomPreviews(db, rows.map((row) => row.roomId));
+  return rows.map((row) => ({
+    roomId: row.roomId,
+    workId: row.workId,
+    title: row.title,
+    activeGeneration: row.activeGeneration,
+    position: project(row).position,
+    ...previews.get(row.roomId),
+  }));
+}
+
+/** 채팅 목록의 편집에서 고른 본인 방을 지운다. 웹과 같이 파일은 정기 작업이 저장소에서 지운다. 지운 수를 돌려준다. */
+export async function deleteRooms(db: Executor, userId: string, ids: string[]) {
+  await queueRoomFiles(db, userId, ids);
+  const removed = await db.delete(chatRooms).where(and(eq(chatRooms.userId, userId), inArray(chatRooms.id, ids))).returning({ id: chatRooms.id });
+  return removed.length;
+}
+
+/** 목록의 장면 이름·시각·마지막 한 줄. 검사를 통과한 메시지에서만 고르고 웹 채팅 목록과 같은 규칙으로 줄인다. */
+async function roomPreviews(db: Executor, ids: string[]) {
+  if (!ids.length) return new Map<string, { scene?: string; lastAt?: string; last?: ReturnType<typeof roomLine> }>();
+  const last = db
+    .select({ role: messages.role, content: messages.content })
+    .from(messages)
+    .innerJoin(messageChecks, validMessage)
+    .where(eq(messages.roomId, chatRooms.id))
+    .orderBy(desc(messages.createdAt), desc(messages.id))
+    .limit(1)
+    .as("last");
+  const rows = await db
+    .select({
+      roomId: chatRooms.id,
+      at: chatRooms.lastMessageAt,
+      sceneKey: roomClassifications.scenarioKey,
+      title: sql<string>`${workVersions.source}->>'name'`,
+      scenes: sql<StartingScenario[] | null>`${workVersions.source}->'scenarios'`,
+      cast: sql<CastMember[] | null>`${workVersions.source}->'cast'`,
+      role: last.role,
+      content: last.content,
+    })
+    .from(chatRooms)
+    .innerJoin(roomClassifications, eq(roomClassifications.roomId, chatRooms.id))
+    .innerJoin(workVersions, and(eq(workVersions.workId, chatRooms.characterId), eq(workVersions.active, true)))
+    .leftJoinLateral(last, sql`true`)
+    .where(inArray(chatRooms.id, ids));
+  return new Map(rows.map((row) => {
+    const names = { user: "나", char: row.title };
+    const scene = approvedOpening(selectedScene(row.scenes, row.sceneKey), row.title, names.user, row.cast ?? [])?.title;
+    const line = row.content
+      ? roomLine(projectedText(row.role ?? "", row.content), row.role, { cast: row.cast, characterName: row.title, statusWindow: true, names })
+      : undefined;
+    return [row.roomId, {
+      ...(scene?.trim() && { scene }),
+      ...(row.at && { lastAt: row.at.toISOString() }),
+      ...(line?.line && appText(line.line) && { last: line }),
+    }];
+  }));
 }
 
 export async function readRoom(db: Executor, userId: string, roomId: string, installId?: string, regenerateId?: string) {

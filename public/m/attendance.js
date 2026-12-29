@@ -15,7 +15,6 @@ window.openAttendance = function openAttendance(dialog, info) {
     verify: "이메일을 인증한 계정만 출석할 수 있어요.",
     off: "오늘은 아직 출석하지 않았어요.",
   };
-  dialog.className = "sheet";
   dialog.append(node("p", today[state]));
   if (stamps) {
     const board = node("ol", null, "stamps");
@@ -28,7 +27,9 @@ window.openAttendance = function openAttendance(dialog, info) {
       cell.setAttribute("aria-label", day + "번째 도장 " + (done ? "완료" : "전") + (bonus ? ", 보너스 " + count(bonus) + "크라운" : ""));
       board.append(cell);
     }
-    dialog.append(node("strong", "출석 도장 " + stamps.filled + "/" + stamps.total), node("small", " · 하루 빠져도 이어져요"), board);
+    const label = node("div", null, "board");
+    label.append(node("strong", "출석 도장 " + stamps.filled + "/" + stamps.total), node("small", "하루 빠져도 이어져요"));
+    dialog.append(label, board);
   }
   if (next)
     dialog.append(
@@ -41,7 +42,7 @@ window.openAttendance = function openAttendance(dialog, info) {
   const spent = free && state === "done" && !free.left;
   if (free)
     dialog.append(
-      node("strong", free.name + " 무료 답변 · " + (spent ? "모두 썼어요" : state === "done" ? free.left + "회 남음" : "하루 " + free.limit + "회")),
+      node("h3", free.name + " 무료 답변 · " + (spent ? "모두 썼어요" : state === "done" ? free.left + "회 남음" : "하루 " + free.limit + "회")),
       node(
         "p",
         spent
@@ -50,8 +51,5 @@ window.openAttendance = function openAttendance(dialog, info) {
         "hint",
       ),
     );
-  const close = node("button", "닫기");
-  close.type = "button";
-  close.onclick = () => dialog.close();
-  dialog.append(node("p", "보상 크라운은 받은 날부터 " + days + "일 동안 쓸 수 있어요.", "hint"), close);
+  dialog.append(node("p", "보상 크라운은 받은 날부터 " + days + "일 동안 쓸 수 있어요.", "hint"));
 };

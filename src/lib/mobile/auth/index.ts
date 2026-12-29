@@ -1,6 +1,6 @@
 import "server-only";
 import { eq } from "drizzle-orm";
-import { account } from "@/db/schema";
+import { account, user } from "@/db/schema";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getDb, runReview, inReview, type Database } from "@/db";
@@ -297,7 +297,9 @@ export async function handleMobileAuth(
   if (scope !== "member") return restricted();
   if (method === "GET" && path === "/me") {
     const age = await getAge(db, userId);
-    return age ? ok(age) : restricted();
+    if (!age) return restricted();
+    const [owner] = await db.select({ name: user.name, email: user.email }).from(user).where(eq(user.id, userId));
+    return ok({ ...age, ...owner });
   }
   if (method === "PUT" && path === "/me/age") {
     const input = ageChoice.safeParse(body);
