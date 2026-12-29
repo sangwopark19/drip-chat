@@ -22,6 +22,7 @@ export const recent = z.object({
   items: z.array(
     z.object({
       roomId: z.uuid(),
+      art: z.object({workId:z.uuid(),id:z.uuid()}).optional(),
       title: z.string(),
       position: position.nullable(),
       activeGeneration: z.string().nullable(),
@@ -138,6 +139,8 @@ export type Attendance = z.output<typeof attendance>;
 const base = { ...meta, id: z.string().min(1).max(64), epoch: z.int(), nonce: z.string().min(16).max(128) };
 const { id, epoch, nonce, v } = base;
 const bridge = z.discriminatedUnion("type", [
+  z.strictObject({ id, epoch, nonce, v, type: z.literal("PANEL"), payload: z.strictObject({ open: z.boolean() }) }),
+  z.strictObject({ id, epoch, nonce, v, type: z.literal("EXPLORE"), payload: z.strictObject({ detail: z.boolean(), ranking: z.boolean() }) }),
   z.strictObject({ id, epoch, nonce, v, type: z.literal("READY"), payload: z.strictObject({ version: z.literal(1) }) }),
   z.strictObject({ id, epoch, nonce, v, type: z.literal("RENEW_VIEW"), payload: z.strictObject({}) }),
   z.strictObject({ id, epoch, nonce, v, type: z.literal("OPEN_ROOM"), payload: z.strictObject({ roomId: z.uuid() }) }),

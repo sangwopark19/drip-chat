@@ -116,6 +116,6 @@ export function Inbox({ call, open }: Props) {
 }
 const s = StyleSheet.create({
   stack: { gap: 12 },
-  button: { minHeight: 48, borderRadius: 14, backgroundColor: "#f6f2fb", justifyContent: "center", alignItems: "center" },
-  title: { fontSize: 16, fontWeight: "700", color: "#7044b3" },
+  button: { minHeight: 48, borderRadius: 14, backgroundColor: "#f5f1f0", justifyContent: "center", alignItems: "center" },
+  title: { fontSize: 16, fontWeight: "700", color: "#9a2963" },
 });

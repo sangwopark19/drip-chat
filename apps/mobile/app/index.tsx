@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Image,
   Linking,
   AppState,
   BackHandler,
@@ -21,7 +22,7 @@ import * as LocalAuth from "expo-local-authentication";
 import * as SecureStore from "expo-secure-store";
 import { z } from "zod";
 import { consents, profile, recent } from "@areun/mobile-contracts";
-import { call, login, logout, onExpired, resumeSession, prepareInstallation } from "../src/client";
+import { call, login, logout, roomCover, onExpired, resumeSession, prepareInstallation } from "../src/client";
 import { AppLock, sceneAfterLogin } from "../src/policy";
 import { SecureView } from "../src/SecureView";
 import { Wallet, useStoreRecovery } from "../src/Wallet";
@@ -31,7 +32,14 @@ import { Inbox } from "../src/Inbox";
 import { Account, PasswordReset, SocialLogin, VerifyAge } from "../src/Account";
 import { cancelBrowser, finishBrowser, takeReturn } from "../src/browser-auth";
 
-const tabs = ["탐색", "제작", "최근", "마이"] as const;
+const tabs = ["탐색", "랭킹", "제작", "최근", "마이"] as const;
+const nav = {
+  탐색: ["홈", require("../assets/home.png")],
+  랭킹: ["랭킹", require("../assets/rank.png")],
+  제작: ["제작", require("../assets/create.png")],
+  최근: ["채팅", require("../assets/chat.png")],
+  마이: ["마이", require("../assets/me.png")],
+} as const;
 type Screen = (typeof tabs)[number] | "방" | "로그인" | "설정" | "지갑" | "계정";
 const labels = {
   chat_memory: "대화와 기억",
@@ -48,8 +56,23 @@ function Button({ title, press, quiet = false }: { title: string; press: () => v
     </Pressable>
   );
 }
+function RoomAvatar({item}: {item:z.infer<typeof recent>["items"][number]}) {
+  const [uri, setUri] = useState<string>();
+  const {art} = item;
+  useEffect(()=>{
+    if(!art) return;
+    const request=new AbortController();
+    void roomCover(art.workId,art.id,request.signal).then(src=>{
+      if(!request.signal.aborted) setUri(src);
+    }).catch(()=>{});
+    return ()=>request.abort();
+  },[art]);
+  return uri ? <Image style={s.avatar} source={{uri}}/> : <View style={s.avatar}><Text style={s.initial}>{Array.from(item.title)[0]}</Text></View>;
+}
 export default function Home() {
   const [screen, show] = useState<Screen>("탐색");
+  const [explore, setExplore] = useState({detail: false, ranking: false});
+  const [visit, revisit] = useState(0);
   const [room, setRoom] = useState("");
   const [rooms, setRooms] = useState<z.infer<typeof recent>["items"]>([]);
   const [status, setStatus] = useState("guest");
@@ -130,6 +153,7 @@ export default function Home() {
     setAgree(false);
     setAge(null);
     setSignup(false);
+    setExplore({detail:false, ranking:false});
     setRoom("");
     setRooms([]);
     setRecentLoaded(false);
@@ -229,7 +253,13 @@ export default function Home() {
   }, [resume, signOut]);
   function navigate(tab: Screen) {
     setError("");
-    if (status === "guest" && tab !== "탐색") {
+    if (tab === "탐색" || tab === "랭킹") {
+      setExplore({detail:false, ranking:tab === "랭킹"});
+      revisit(value=>value+1);
+      show(tab);
+      return;
+    }
+    if (status === "guest") {
       show("로그인");
       return;
     }
@@ -245,17 +275,25 @@ export default function Home() {
   }
   useEffect(() => {
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      if (screen === "탐색" || covered || status === "withdrawal") return false;
+      if (covered || status === "withdrawal") return false;
+      if (screen === "탐색" || screen === "랭킹") {
+        if (explore.detail || !explore.ranking) return false;
+        setExplore({detail:false,ranking:false});
+        revisit(value=>value+1);
+        show("탐색");
+        return true;
+      }
       if (screen === "방") {
         setRooms([]);
         setRecentLoaded(false);
         void load().catch(() => setError("최근 목록을 다시 불러와 주세요."));
         show("최근");
-      } else show(screen === "설정" || screen === "지갑" || screen === "계정" ? "마이" : "탐색");
+      } else if(screen === "설정" || screen === "지갑" || screen === "계정") show("마이");
+      else {setExplore({detail:false,ranking:false});show("탐색");}
       return true;
     });
     return () => subscription.remove();
-  }, [screen, covered, status, load]);
+  }, [screen, covered, status, load, explore]);
   const signedIn = useCallback(async (auth: Awaited<ReturnType<typeof login>>) => {
     setPassword("");
     setIntent((pending) => sceneAfterLogin(pending, auth));
@@ -305,7 +343,11 @@ export default function Home() {
   usePush(member && !covered, reply || options.some(o => o.topic === "ad" && o.action === "allow"), fromPush);
   useStoreRecovery(member && !covered && screen !== "지갑", call);
   const canStart = age?.canAct && options.find((x) => x.topic === "chat_memory")?.action === "allow";
-  const web = screen === "방" || screen === "탐색" || screen === "제작";
+  const discovering = screen === "탐색" || screen === "랭킹";
+  const web = screen === "방" || discovering || screen === "제작";
+  const selected = discovering ? (explore.ranking ? "랭킹":"탐색") : screen;
+  const full = screen === "방" || (discovering && explore.detail);
+  const secondary = ["로그인","지갑","계정","설정"].includes(screen);
   if (covered)
     return (
       <View collapsable={false} testID="areun-screen-covered" style={s.cover}>
@@ -317,18 +359,23 @@ export default function Home() {
             <Button quiet title="로그아웃" press={signOut} />
           </>
         ) : (
-          <ActivityIndicator color="#7044b3" />
+          <ActivityIndicator color="#9a2963" />
         )}
       </View>
     );
   return (
     <View collapsable={false} testID={"areun-screen-" + ready} style={s.page}>
       <SafeAreaView style={s.page}>
-        <View style={s.header}>
-          <Text style={s.logo}>아른</Text>
+        {!web && <View style={s.header}>
+          {secondary && status !== "withdrawal" && <Pressable accessibilityRole="button" accessibilityLabel="뒤로 가기" style={s.iconButton}
+            onPress={()=>navigate(member?"마이":"탐색")}><Image style={s.icon} source={require("../assets/back.png")}/></Pressable>}
+          <Pressable accessibilityRole="button" accessibilityLabel="아른 홈" disabled={status==="withdrawal"} onPress={()=>navigate("탐색")}>
+            <Image style={s.logo} source={require("../assets/wordmark.png")}/>
+          </Pressable>
+          <View style={s.space}/>
           {process.env.EXPO_PUBLIC_AREUN_PROFILE !== "production" && <Text style={s.badge}>개발용 · 모의 결제</Text>}
-          {busy ? <ActivityIndicator /> : status === "guest" ? <Button quiet title="로그인" press={() => signIn()} /> : null}
-        </View>
+          {busy && <ActivityIndicator color="#9a2963"/>}
+        </View>}
         {!!error && (
           <Text accessibilityRole="alert" style={s.warn}>
             {error}
@@ -338,7 +385,9 @@ export default function Home() {
         <KeyboardAvoidingView behavior="padding" enabled={Platform.OS === "android" || !web} style={s.page}>
           {web ? (
             <SecureView
-              key={screen + room}
+              key={screen + room + visit}
+              ranking={screen==="랭킹"}
+              onExplore={(detail,ranking)=>setExplore({detail,ranking})}
               roomId={screen === "방" ? room : undefined}
               studio={screen === "제작"}
               open={open}
@@ -359,7 +408,8 @@ export default function Home() {
                 screen === "최근" ? <RefreshControl refreshing={busy} onRefresh={() => doTask(load)} /> : undefined
               }
             >
-              <Text style={s.heading}>{screen === "최근" ? "최근 대화" : screen === "설정" ? "이용 설정" : screen}</Text>
+              <Text style={s.heading}>{screen === "최근" ? "최근 대화" : screen === "설정" ? "이용 설정" : screen === "로그인" && signup ? "회원가입" : screen}</Text>
+              {screen==="로그인" && !!intent && <Text style={s.note}>로그인 후 고른 장면에서 대화를 시작할 수 있어요.</Text>}
               {screen === "로그인" && (
                 <>
                   <TextInput
@@ -432,10 +482,12 @@ export default function Home() {
                   )}
                   {rooms.map((r) => (
                     <Pressable key={r.roomId} style={s.item} onPress={() => open(r.roomId)}>
-                      <Text style={s.title}>{r.title}</Text>
+                      <RoomAvatar key={r.art?.id} item={r}/>
+                      <View style={s.space}><Text numberOfLines={1} style={s.title}>{r.title}</Text>
                       <Text style={s.note}>
-                        {r.activeGeneration ? "답변을 쓰고 있어요" : r.position ? "읽던 곳부터 이어보기" : "대화 이어보기"} ›
-                      </Text>
+                        {r.activeGeneration ? "답변을 쓰고 있어요" : r.position ? "읽던 곳부터 이어보기" : "대화 이어보기"}
+                      </Text></View>
+                      <Image style={s.icon} source={require("../assets/next.png")}/>
                     </Pressable>
                   ))}
                 </>
@@ -561,13 +613,17 @@ export default function Home() {
             </ScrollView>
           )}
         </KeyboardAvoidingView>
-        {status !== "withdrawal" && (
+        {status !== "withdrawal" && !full && !secondary && (
           <View style={s.tabs}>
-            {tabs.map((tab) => (
-              <Pressable key={tab} style={s.tab} onPress={() => navigate(tab)}>
-                <Text style={screen === tab ? s.link : s.note}>{tab}</Text>
-              </Pressable>
-            ))}
+            {tabs.map(tab => {
+              const [label, icon] = nav[tab];
+              const active = selected === tab;
+              return <Pressable key={tab} accessibilityRole="tab" accessibilityState={{selected:active}}
+                accessibilityLabel={label} style={({pressed})=>[s.tab,pressed&&s.dim]} onPress={() => navigate(tab)}>
+                <Image source={icon} style={[s.icon, active&&s.activeIcon]}/>
+                <Text style={[s.tabLabel, active&&s.selected]}>{label}</Text>
+              </Pressable>;
+            })}
           </View>
         )}
       </SafeAreaView>
@@ -575,33 +631,41 @@ export default function Home() {
   );
 }
 const s = StyleSheet.create({
-  page: { flex: 1, backgroundColor: "white" },
-  cover: { flex: 1, justifyContent: "center", alignItems: "center", gap: 20, backgroundColor: "#fbf8ff" },
-  brand: { fontSize: 42, fontWeight: "900", color: "#7044b3" },
-  logo: { fontSize: 24, fontWeight: "900", color: "#43265a" },
+  page: { flex: 1, backgroundColor: "#fffcfa" },
+  cover: { flex: 1, justifyContent: "center", alignItems: "center", gap: 20, backgroundColor: "#fffcfa" },
+  brand: { fontSize: 42, fontWeight: "900", color: "#9a2963" },
+  logo: {width:105,height:21},
+  space:{flex:1},
+  iconButton:{width:44,height:44,alignItems:"center",justifyContent:"center",marginLeft:-12},
+  icon:{width:22,height:22,tintColor:"#645a63"},
+  activeIcon:{tintColor:"#9a2963"},
+  tabLabel:{fontSize:11,fontWeight:"500",color:"#645a63"},
+  selected:{color:"#9a2963",fontWeight:"700"},
+  avatar:{width:48,height:48,borderRadius:24,backgroundColor:"#f7ebf0",justifyContent:"center",alignItems:"center"},
+  initial:{color:"#9a2963",fontSize:20,fontWeight:"800"},
   header: { paddingHorizontal: 20, minHeight: 56, flexDirection: "row", alignItems: "center", gap: 12 },
   badge: { flex: 1, fontSize: 12, color: "#796d86" },
   body: { padding: 22, gap: 14, paddingBottom: 72 },
-  heading: { fontWeight: "800", fontSize: 27, color: "#272331", marginBottom: 12 },
-  item: { borderColor: "#eee9f5", borderBottomWidth: 1, paddingVertical: 14, gap: 8 },
-  title: { color: "#272331", fontSize: 19, fontWeight: "700" },
-  note: { color: "#73697e", lineHeight: 21 },
+  heading: { fontWeight: "800", fontSize: 27, color: "#241f26", marginBottom: 12 },
+  item: { flexDirection:"row",alignItems:"center",borderColor: "#e3dadd", borderBottomWidth: 1, paddingVertical: 14, gap: 8 },
+  title: { color: "#241f26", fontSize: 19, fontWeight: "700" },
+  note: { color: "#645a63", lineHeight: 21 },
   warn: { color: "#9d2548", padding: 12 },
-  text: { flex: 1, color: "#272331", fontSize: 16, fontWeight: "600" },
+  text: { flex: 1, color: "#241f26", fontSize: 16, fontWeight: "600" },
   btn: {
     paddingHorizontal: 16,
     minHeight: 48,
     borderRadius: 14,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#7044b3",
+    backgroundColor: "#9a2963",
   },
-  lite: { backgroundColor: "#f6f2fb" },
-  link: { color: "#7044b3", fontWeight: "700", fontSize: 16 },
+  lite: { backgroundColor: "#f5f1f0" },
+  link: { color: "#9a2963", fontWeight: "700", fontSize: 16 },
   white: { fontWeight: "700", color: "white", fontSize: 16 },
   dim: { opacity: 0.6 },
-  field: { padding: 14, borderRadius: 12, backgroundColor: "#f7f5fa", fontSize: 16, color: "#272331" },
+  field: { padding: 14, borderRadius: 12, backgroundColor: "#f5f1f0", fontSize: 16, color: "#241f26" },
   row: { flexDirection: "row", gap: 12, alignItems: "center" },
-  tabs: { flexDirection: "row", borderTopWidth: 1, borderColor: "#eee9f5" },
-  tab: { flex: 1, minHeight: 54, alignItems: "center", justifyContent: "center" },
+  tabs: { flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderColor: "#e3dadd" },
+  tab: { flex: 1, minHeight: 60, gap:4, alignItems: "center", justifyContent: "center" },
 });

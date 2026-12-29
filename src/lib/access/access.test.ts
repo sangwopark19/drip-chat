@@ -1159,3 +1159,43 @@ test("승인한 웹 작품도 가져올 때 게임을 복원하고 HTML 상태�
     assert.equal(result.data, undefined);
   }
 });
+
+test("웹 공개 그림은 앱에서 판·소유자·바이트가 일치하는 검토 파일만 읽는다", async () => {
+  const { catalog } = await import("./catalog");
+  const { artKey, hashArt } = await import("./reviewed-art");
+  const { appCover } = await import("./covers");
+  const { appSettings } = await import("@/db/schema");
+  const { storage } = await import("@/lib/storage");
+  const sharp = (await import("sharp")).default;
+  const files = storage();
+  const key = "u/C/" + randomUUID() + ".png";
+  const picture = await sharp({create:{width:192,height:200,channels:3,background:"white"}}).png().toBuffer();
+  const {url} = await files.put(key, picture, "image/png");
+  try {
+    const [work] = await db.insert(characters).values({
+      creatorId:"C", status:"published", name:"봄밤", description:"{{user}}의 편지", systemPrompt:"대외비",
+      scenarios:[scenario], images:[{id:"poster",url,emotion:"봄",code:"first"}],
+    }).returning();
+    const v = await submitWork(db,"C",work.id);
+    assert.ok(await reviewWork(db,v.id,"approved"));
+    const get = async () => (await catalog(db,undefined,work.id))[0];
+    assert.equal((await get()).coverId,null);
+    const id=randomUUID();
+    await db.insert(appSettings).values({key:artKey(v.id),value:[{id,urlHash:hashArt(url),sha256:hashArt(picture)}]});
+    const card=await get();
+    assert.equal(card.coverId,id);
+    assert.equal(card.description,"당신의 편지");
+    assert.doesNotMatch(JSON.stringify(card), /대외비|\/files\/|creatorId|popularity|sha256/);
+    const read = () => appCover(db,id,undefined,work.id);
+    assert.equal((await read()).headers.get("content-type"),"image/webp");
+    await setBlock(db,"A","character",work.id,true);
+    assert.equal((await appCover(db,id,"A",work.id)).status,404);
+    await files.put(key,Buffer.from("changed"),"image/png");
+    assert.equal((await read()).status,404);
+    await db.update(characters).set({visibility:"private"}).where(eq(characters.id,work.id));
+    assert.equal(await get(),undefined);
+    assert.equal((await read()).status,404);
+  } finally {
+    await files.remove([key]);
+  }
+});

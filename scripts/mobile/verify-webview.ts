@@ -41,6 +41,8 @@ async function verify() {
             assert.deepEqual(route.request().postDataJSON(), { intent: "intent", mode: "resume" });
             return reply({ roomId: "test" });
           }
+          if (screen === "room" && path === `/api/mobile/v1/works/${workId}`)
+            return reply({workId,title:"시계 공방",description:"어느 겨울의 공방",scenes:[{key:"night",label:"밤의 공방"}]});
           if (screen === "room" && path === `/api/mobile/v1/works/${workId}/cover/${picture}`)
             return route.fulfill({ contentType: "image/webp", body: Buffer.from(
               "UklGRjwAAABXRUJQVlA4IDAAAAAQAgCdASoCAAIAAUAmJaACdLoB+AH4AAPIAP7v/cP/ewWCc+/9bv/0YN/lF8sYAAA=", "base64") });
@@ -80,7 +82,9 @@ async function verify() {
       await page.locator("html[data-ready=yes]").waitFor();
       await dispatch("INIT");
       if (screen === "explore") {
+        await page.getByRole("button", { name: "시계 공방 상세 보기" }).click();
         await page.getByRole("button", { name: /밤의 공방/ }).click();
+        await page.getByRole("button", { name: "대화 시작하기" }).click();
         await page.locator("html[data-room=test]").waitFor();
       } else if (screen === "room") {
         await page.getByText("게임 현황", { exact: true }).first().waitFor();
@@ -91,6 +95,13 @@ async function verify() {
         await page.getByText("시계를 찾으세요.").waitFor();
         const field = page.getByRole("textbox", { name: "메시지 입력" });
         await page.getByRole("button", { name: /추천 답변 1/ }).click();
+        assert.equal(await field.inputValue(), "고장 났나요?");
+        await page.getByRole("button", {name:"캐릭터로 돌아가기"}).click();
+        await page.getByText("어느 겨울의 공방").first().waitFor();
+        await page.getByRole("button",{name:"대화로 돌아가기"}).click();
+        await page.getByRole("button",{name:"대화방 메뉴"}).click();
+        await page.getByRole("button",{name:"크게",exact:true}).click();
+        await page.getByRole("button",{name:"닫기",exact:true}).click();
         assert.equal(await field.inputValue(), "고장 났나요?");
         await page.getByRole("button", { name: "단축어 열기" }).click();
         await page.getByRole("option", { name: /시계를 고친다/ }).click();

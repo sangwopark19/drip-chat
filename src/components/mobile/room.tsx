@@ -1,7 +1,7 @@
-import { memo, useContext, useRef, useState } from "react";
+import { createContext, useEffect, memo, useContext, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { flushSync } from "react-dom";
-import { CalendarCheck, ChevronLeft, ChevronsDown, Flag, Images, RefreshCw, Settings2, Slash } from "lucide-react";
+import { BookOpen, BrainCircuit, Menu, MessageCircle, X, CalendarCheck, ChevronLeft, ChevronsDown, Flag, Images, RefreshCw, Settings2, Slash } from "lucide-react";
 import type { Attendance } from "@areun/mobile-contracts";
 import { Button } from "@/components/ui/button";
 import { CommandNotice, useCommandPalette } from "@/components/chat/command-palette";
@@ -10,6 +10,8 @@ import { withSpeaker } from "@/lib/cast-format";
 import type { PublicCommand } from "@/lib/chat-commands";
 import type { RoomArt } from "@/lib/mobile/room-images";
 import { RoomArtProvider, RoomFace, RoomImages } from "./room-art";
+import { WorkDetail, type Work } from "./explore";
+import type { TextSize } from "@/components/chat/settings-store";
 import { ChatComposer } from "@/components/chat/composer";
 import { ReplyContent } from "@/components/chat/reply-content";
 import { AnswerTyping, ReadingColumn, RoomHeader, RoomOpening, RoomTitle, UserBubble, readerTextClass } from "@/components/chat/room-layout";
@@ -44,6 +46,9 @@ type State = {
 type Actions = {
   back: () => void;
   settings: () => void;
+  work: () => Promise<Work>;
+  community: () => void;
+  panel: (open: boolean) => void;
   media: (id: string) => void;
   report: (id: string) => void;
   confirm: (kind: "regenerate" | "continue", target?: string) => void;
@@ -53,7 +58,7 @@ type Actions = {
   chooseFree: (value: boolean) => void;
 };
 
-const textClassName = readerTextClass();
+const ReadingStyle = createContext(readerTextClass());
 // 앱 V1 계약의 글자 수는 웹보다 짧다.
 const LIMIT = 2000;
 
@@ -65,6 +70,7 @@ const Answer = memo(function Answer({ text, title, source = "assistant", streami
   streaming?: boolean;
   speaker?: string;
 }) {
+  const textClassName = useContext(ReadingStyle);
   const { speakers, images, avatar, face, resolveSpeaker, resolveOpening } = useContext(RoomImages);
   const body = speaker ? withSpeaker(text, speaker, speakers) : text;
   const segments = segmentReply(body, { source, speakers, images, streaming });
@@ -78,6 +84,7 @@ const Line = memo(function Line({ id, role, text, title, last, locked, actions }
   locked: boolean;
   actions: Actions;
 }) {
+  const textClassName = useContext(ReadingStyle);
   if (role === "user") {
     return <div data-message={id} className="flex flex-col items-end">
       <UserBubble text={text} textClassName={textClassName} />
@@ -87,14 +94,14 @@ const Line = memo(function Line({ id, role, text, title, last, locked, actions }
     <div data-message={id} className="group flex min-w-0 flex-col gap-1.5">
       <Answer text={text} title={title} />
       <div className="flex flex-wrap items-center gap-1 text-muted-foreground">
-        <Button variant="ghost" size="sm" className="min-h-10" onClick={() => actions.report(id)}><Flag />신고</Button>
-        <Button variant="ghost" size="sm" className="min-h-10" onClick={() => actions.media(id)}><Images />장면과 음성</Button>
+        <Button variant="ghost" size="sm" className="size-10" aria-label="답변 신고" onClick={() => actions.report(id)}><Flag /></Button>
+        <Button variant="ghost" size="sm" className="size-10" aria-label="장면과 음성" onClick={() => actions.media(id)}><Images /></Button>
         {last && <>
-          <Button variant="ghost" size="sm" className="min-h-10" disabled={locked} onClick={() => actions.confirm("continue")}>
-            <ChevronsDown />이어 쓰기
+          <Button variant="ghost" size="sm" className="size-10" aria-label="이어 쓰기" disabled={locked} onClick={() => actions.confirm("continue")}>
+            <ChevronsDown />
           </Button>
-          <Button variant="ghost" size="sm" className="min-h-10" disabled={locked} onClick={() => actions.confirm("regenerate", id)}>
-            <RefreshCw />다시 생성
+          <Button variant="ghost" size="sm" className="size-10" aria-label="다시 생성" disabled={locked} onClick={() => actions.confirm("regenerate", id)}>
+            <RefreshCw />
           </Button>
         </>}
       </div>
@@ -185,6 +192,24 @@ function Title({ data }: Pick<State, "data">) {
 }
 
 function Room({ state, actions }: { state: State; actions: Actions }) {
+  const [size, changeSize] = useState<TextSize>("md");
+  const [panel, show] = useState<"info"|"settings"|"work">();
+  const [work, setWork] = useState<Work>();
+  const [failed, fail] = useState(false);
+  const close = () => show(undefined);
+  useEffect(()=>{
+    actions.panel(!!panel);
+    if(!panel) return;
+    const listener=()=>close();
+    window.addEventListener("areun-dismiss", listener);
+    const before=document.body.style.overflow;
+    document.body.style.overflow="hidden";
+    return ()=>{window.removeEventListener("areun-dismiss",listener);document.body.style.overflow=before;};
+  },[actions,panel]);
+  function openWork(){
+    show("work");fail(false);setWork(undefined);
+    void actions.work().then(setWork).catch(()=>fail(true));
+  }
   const { pending, ...composer } = state;
   const { data, perks } = state;
   const { opening } = data;
@@ -192,15 +217,17 @@ function Room({ state, actions }: { state: State; actions: Actions }) {
   const display = status?.display;
   const locked = state.sending || !!data.activeGeneration || data.base === null;
   return (
-    <div className="flex min-h-dvh flex-col bg-background text-foreground">
+    <ReadingStyle.Provider value={readerTextClass(size)}>
+    <div inert={!!panel} className="flex min-h-dvh flex-col bg-background text-foreground">
       <RoomArtProvider key={data.workId + data.versionId} data={data}>
         <RoomHeader sticky>
           <Button variant="ghost" size="icon" className="size-10" onClick={actions.back} aria-label="채팅 목록"><ChevronLeft className="size-5" /></Button>
-          <div className="flex min-w-0 flex-1 items-center gap-2.5"><Title data={data} /></div>
+          <button onClick={openWork} aria-label="캐릭터로 돌아가기" className="flex min-w-0 flex-1 items-center gap-2.5 text-left"><Title data={data} /></button>
           {perks && (perks.state !== "off" || perks.stamps) && (
-            <Button variant="ghost" size="sm" className="h-10" onClick={actions.attendance}><CalendarCheck />출석</Button>
+            <Button variant="ghost" size="icon" className="size-10" aria-label="출석" onClick={actions.attendance}><CalendarCheck /></Button>
           )}
-          <Button variant="ghost" size="icon" className="size-10" onClick={actions.settings} aria-label="채팅방 설정"><Settings2 className="size-5" /></Button>
+          <Button variant="ghost" size="icon" className="size-10" onClick={()=>show("settings")} aria-label="채팅방 설정"><Settings2 className="size-5" /></Button>
+          <Button variant="ghost" size="icon" className="size-10" onClick={()=>show("info")} aria-label="대화방 메뉴"><Menu className="size-5"/></Button>
         </RoomHeader>
         <div role="region" aria-label="대화 본문" className="relative flex-1">
           <ReadingColumn>
@@ -234,6 +261,31 @@ function Room({ state, actions }: { state: State; actions: Actions }) {
       </RoomArtProvider>
       <Composer {...composer} actions={actions} />
     </div>
+    {panel && <div role="dialog" aria-modal="true" aria-label={panel==="work"?"작품 상세":"대화방 정보"} className="fixed inset-0 z-30 overflow-y-auto overscroll-contain bg-background">
+      {panel==="work" && work ?
+        <WorkDetail resume guest={false} work={work} close={close} start={async()=>{}} community={actions.community}/> :
+        <div className="mx-auto max-w-md px-5 pb-10">
+          <header className="mb-6 flex h-16 items-center justify-between border-b">
+            <h1 className="text-xl font-bold">{panel==="work"?"작품 상세":panel==="info"?"대화방 정보":"채팅방 설정"}</h1>
+            <Button variant="ghost" size="icon" aria-label="닫기" onClick={close}><X/></Button>
+          </header>
+          {panel==="work" ? <p role="status">{failed?"지금은 작품을 열 수 없어요.":"작품을 불러오고 있어요."}</p> : <>
+            <h2 className="text-lg font-bold">{data.title}</h2>
+            <p className="mb-5 text-sm text-muted-foreground">{data.opening?.title}</p>
+            <div className="mb-6 flex flex-col gap-2">
+              <Button variant="secondary" className="h-12 justify-start" onClick={openWork}><BookOpen/>작품 상세</Button>
+              <Button variant="secondary" className="h-12 justify-start" onClick={actions.settings}><BrainCircuit/>메모리북과 이용 관리</Button>
+              <Button variant="secondary" className="h-12 justify-start" onClick={actions.community}><MessageCircle/>댓글과 팔로우</Button>
+            </div>
+            <h3 className="mb-3 font-semibold">대화 글자 크기</h3>
+            <div role="group" aria-label="대화 글자 크기" className="mb-4 flex gap-2">
+              {(["sm","md","lg"] as const).map((s,i)=><Button key={s} className="h-11 flex-1" variant={s===size?"default":"outline"} aria-pressed={s===size} onClick={()=>changeSize(s)}>{["작게","보통","크게"][i]}</Button>)}
+            </div>
+            <p className={readerTextClass(size)}>이 방의 대화가 이 크기로 보여요.</p>
+          </>}
+        </div>}
+    </div>}
+    </ReadingStyle.Provider>
   );
 }
 
@@ -265,6 +317,11 @@ export function mount(container: HTMLElement, actions: Actions) {
         seq,
         readSeq: last.getBoundingClientRect().bottom < footer + 5 ? seq : 0,
       };
+    },
+    back() {
+      const dialog = document.querySelector("dialog[open]");
+      if(dialog instanceof HTMLDialogElement) dialog.close();
+      else window.dispatchEvent(new Event("areun-dismiss"));
     },
     unmount: () => root.unmount(),
   };

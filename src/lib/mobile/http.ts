@@ -1,4 +1,5 @@
 import "server-only";
+import { catalog } from "@/lib/access/catalog";
 import { appCover, uploadCover } from "@/lib/access/covers";
 import { handleCommunity } from "@/lib/access/community";
 import { changeMemory, memoryChange, memoryStatus } from "./memory-pass";
@@ -15,7 +16,7 @@ import { reviewDb, isReviewAccount } from "@/lib/store/review";
 import { reviewRequest } from "./review-scope";
 import { handleMobileAuth, mobileGate, mobilePrincipal } from "./auth";
 import { serverConfig } from "./environment";
-import { authorizeRoom, handleStart, listWorks, readRoom, readWork, recentRooms, savePosition } from "@/lib/access";
+import { authorizeRoom, handleStart, readRoom, recentRooms, savePosition } from "@/lib/access";
 import { response } from "@/lib/access/start";
 import { expireStaleGenerations, requestStop } from "@/lib/chat/generation";
 import { FreeReplyGoneError } from "@/lib/free-replies";
@@ -111,13 +112,13 @@ export async function mobileRequest(request: Request, background: Background) {
       if (!p || p.scope === "withdrawal") return response(401, "expired");
       const { userId, install } = p;
       if (method === "GET" && path === "/works")
-        return ok({ items: await listWorks(db, userId ?? undefined), nextCursor: null });
+        return ok({ items: await catalog(db, userId ?? undefined), nextCursor: null });
       const [, resource, id, op, gid, action, extra] = path.split("/");
       if (method === "GET" && resource === "works" && op === "cover" && gid && !action) return appCover(db, gid, userId ?? undefined, id);
       if (method === "POST" && path === "/studio/covers" && userId) return uploadCover(request, db, p, userId);
       if (method === "GET" && resource === "studio" && id === "covers" && op && !gid && userId) return appCover(db, op, userId);
       if (method === "GET" && resource === "works" && z.uuid().safeParse(id).success && !op) {
-        const work = await readWork(db, userId ?? undefined, id);
+        const [work] = await catalog(db, userId ?? undefined, id);
         return work ? ok(work) : unavailable();
       }
       if (path === "/rooms" && method === "POST" && userId) {
@@ -138,6 +139,14 @@ export async function mobileRequest(request: Request, background: Background) {
       if (method === "GET" && path === "/attendance") return ok(await mobileAttendance(userId));
       if (method === "GET" && path === "/rooms") {
         const items = await recentRooms(db, userId, install);
+        if (items.length && Number(request.headers.get("x-app-build")) >= 7) {
+          const visible = await catalog(db, userId);
+          const covers = new Map(visible.map(w => [w.workId, w.coverId]));
+          return ok({ ...recent.parse({items:items.map(item => {
+            const id = covers.get(item.workId);
+            return id ? {...item,art:{workId:item.workId,id}} : item;
+          })}), nextCursor:null });
+        }
         return ok({ ...recent.parse({ items }), nextCursor: null });
       }
       if (method === "GET" && resource === "commands" && z.uuid().safeParse(id).success && !op) {

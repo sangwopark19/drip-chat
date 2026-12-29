@@ -4,7 +4,10 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import sharp from "sharp";
 import { z } from "zod";
 import type { Database } from "@/db";
-import { characters, mobileCovers, user, workVersions } from "@/db/schema";
+import { publicGallery } from "@/lib/public-character";
+import { storage } from "@/lib/storage";
+import { approvedFile, artJoin, hashArt } from "./reviewed-art";
+import { appSettings, characters, mobileCovers, user, workVersions } from "@/db/schema";
 import { creatorAccess } from "@/lib/identity/policy";
 import { aiPolicy } from "@/lib/mobile/ai-policy";
 import { getConsents, mobileGate } from "@/lib/mobile/auth/consent";
@@ -35,8 +38,8 @@ export async function ownsStudioCovers(tx: Executor, userId: string, input: Pick
   return rows.length === ids.length;
 }
 
-export async function normalizeCover(input: Buffer) {
-  if (input.length > 2_097_152) throw Error("size");
+export async function normalizeCover(input: Buffer, limit = 2_097_152) {
+  if (input.length > limit) throw Error("size");
   const image = sharp(input, { limitInputPixels: 20_000_000, failOn: "warning" });
   const info = await image.metadata();
   if (
@@ -98,6 +101,9 @@ export async function uploadCover(req: Request, db: Database, p: Principal, user
 const missing = () => new Response(null, { status: 404, headers: { "cache-control": "private, no-store" } });
 function render(row: typeof mobileCovers.$inferSelect) {
   const bytes = unsealMedia({ coverId: row.id, userId: row.userId, policy: row.policy }, row.sealed);
+  return sendImage(bytes);
+}
+function sendImage(bytes: Uint8Array) {
   return new Response(new Uint8Array(bytes), {
     headers: {
       "content-type": "image/webp",
@@ -134,7 +140,26 @@ export async function appCover(db: Database, id: string, viewer?: string, workId
           where picture->>'url' = ${coverUrl(id)} and coalesce(picture->>'hidden', 'false') = 'false')`,
       ),
     );
-  return row ? render(row.cover) : missing();
+  if (row) return render(row.cover);
+  // 웹 공개 파일도 판마다 파일을 검토한 후에만 내보낸다. 저장소 주소나 동영상은 앱에 전달하지 않는다.
+  const find = async () => {
+    const [item] = await db.select({ source: workVersions.source, files: appSettings.value })
+      .from(characters).innerJoin(workVersions, eq(workVersions.workId, characters.id))
+      .innerJoin(appSettings, artJoin)
+      .where(and(eligibleWork(viewer), eq(characters.id, workId)));
+    if (!item) return;
+    for (const img of publicGallery(item.source).galleryImages) {
+      const file = approvedFile(img.url, item.source.creatorId, item.files);
+      if (file?.id === id) return file;
+    }
+  };
+  const file = await find();
+  if (!file) return missing();
+  const saved = await storage().get(file.key);
+  if (!saved || saved.bytes.length > 8 * 1024 * 1024 || hashArt(saved.bytes) !== file.sha256) return missing();
+  const bytes = await normalizeCover(Buffer.from(saved.bytes), 8 * 1024 * 1024).catch(() => null);
+  if (!bytes || (await find())?.sha256 !== file.sha256) return missing();
+  return sendImage(bytes);
 }
 
 export async function webCover(db: Database, id: string, viewer: { id: string; role: string } | null) {

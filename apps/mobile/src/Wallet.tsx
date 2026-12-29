@@ -217,7 +217,7 @@ export function Wallet({ call }: Props) {
           <Text style={s.note}>메모리+ 종료 {new Date(wallet.memoryUntil).toLocaleString("ko-KR")}</Text>
         )}
       </View>
-      {busy || (!wallet && !notice) ? <ActivityIndicator color="#7044b3" /> : null}
+      {busy || (!wallet && !notice) ? <ActivityIndicator color="#9a2963" /> : null}
       {!!notice && (
         <Text accessibilityLiveRegion="polite" style={s.note}>
           {notice}
@@ -377,11 +377,11 @@ const s = StyleSheet.create({
   page: { backgroundColor: "#fff", gap: 12, paddingBottom: 32 },
   header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap" },
 
-  link: { color: "#7044b3", fontSize: 15, fontWeight: "600" },
-  card: { borderRadius: 18, backgroundColor: "#f6f1fe", padding: 20, gap: 10 },
-  balance: { fontSize: 27, fontWeight: "700", color: "#272331" },
+  link: { color: "#9a2963", fontSize: 15, fontWeight: "600" },
+  card: { borderRadius: 18, backgroundColor: "#f7ebf0", padding: 20, gap: 10 },
+  balance: { fontSize: 27, fontWeight: "700", color: "#241f26" },
   note: { fontSize: 14, color: "#615a6f", lineHeight: 21 },
-  name: { color: "#272331", fontWeight: "600", fontSize: 16 },
+  name: { color: "#241f26", fontWeight: "600", fontSize: 16 },
   item: {
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: "#dfdce5",
@@ -392,6 +392,6 @@ const s = StyleSheet.create({
   },
   details: { gap: 4, flex: 1 },
   refresh: { alignItems: "center", justifyContent: "center", minHeight: 44, paddingHorizontal: 6 },
-  button: { padding: 14, borderRadius: 12, backgroundColor: "#7044b3", alignItems: "center" },
+  button: { padding: 14, borderRadius: 12, backgroundColor: "#9a2963", alignItems: "center" },
   confirm: { color: "#fff", fontWeight: "700", fontSize: 16 },
 });
