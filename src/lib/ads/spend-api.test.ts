@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
-import { fetchSpend } from "./spend-api";
+import { fetchSpend, metaPositions } from "./spend-api";
 import { googleScript } from "./google-script";
 import { validSpend } from "./spend-store";
 import { kstDay, shiftDay } from "@/lib/points";
@@ -110,4 +110,20 @@ test("수집 시각의 한국 날짜와 매체가 일치해야 하며 크론 인
   const req = (key: string) => new Request("https://example.invalid", { headers: { authorization: "Bearer " + key } });
   assert.equal((await GET(req("nope"))).status, 401);
   assert.deepEqual(await (await GET(req("test"))).json(), ["meta", "tiktok"].map(channel => ({ channel, status: "unconfigured" })));
+});
+
+test("메타 노출 위치별 지출에서 인스타그램 릴스만 분리하고 중복·누락은 거부한다", async () => {
+  const reel = { ...ad, publisher_platform: "instagram", platform_position: "reels" };
+  const run = (data: unknown[]) => metaPositions(config, "test", day, day, async url => {
+    if (!url.pathname.endsWith("insights")) return Response.json(info);
+    assert.equal(url.searchParams.get("breakdowns"), "publisher_platform,platform_position");
+    return Response.json({ data });
+  });
+  const rows = await run([reel, { ...reel, ad_id: "22222", ad_name: "chae_reel_b" },
+    { ...reel, platform_position: "feed", spend: "20" }, { ...reel, publisher_platform: "facebook", spend: "30" },
+    { ...reel, campaign_name: "other", spend: "100" }]);
+  assert.deepEqual(rows, [{ day, reels: 21, instagram: 41, total: 71 }]);
+  assert.deepEqual(await run([{ ...reel, publisher_platform: "facebook" }]), []);
+  await assert.rejects(run([reel, reel]));
+  await assert.rejects(run([ad]));
 });

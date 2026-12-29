@@ -8,12 +8,17 @@ import { db } from "@/db";
 import { adDailyCosts, adCostSyncs } from "@/db/schema";
 import { currentAdmin, logAdminAction, NOT_ADMIN } from "@/lib/actions/admin-guard";
 import { fail, ok } from "@/lib/actions/result";
-import { accounts, syncApi } from "@/lib/ads/spend-api";
+import { accounts, metaPositions, syncApi } from "@/lib/ads/spend-api";
 import { channels, issues, maxSpend } from "@/lib/ads/spend";
 import { saveReport, validSpend } from "@/lib/ads/spend-store";
 import { digest, googleScript } from "@/lib/ads/google-script";
 import { CREATIVES } from "@/lib/ads/creatives";
 import { kstDay, shiftDay } from "@/lib/points";
+
+function refreshReports() {
+  revalidatePath("/admin/analytics/ads");
+  revalidatePath("/admin/analytics/ads/members");
+}
 
 const amount = z.int().min(0).max(maxSpend).nullable();
 const patch = z.strictObject({
@@ -54,7 +59,7 @@ export async function saveAdCosts(input: unknown) {
     return true;
   });
   if (!saved) return fail("광고비가 먼저 갱신됐어요. 새로고침 후 다시 입력해 주세요.");
-  revalidatePath("/admin/analytics/ads");
+  refreshReports();
   return ok(undefined);
 }
 
@@ -72,7 +77,7 @@ export async function importAdReport(channel: unknown, text: unknown) {
   }), at);
   if (!rows) return fail("최근 90일의 날짜, 해당 매체의 소재 키, 정수 금액을 확인하세요. 같은 날짜와 소재는 한 번만 입력하세요.");
   const count = await saveReport(parsed.data, "report", { rows }, at, admin.id);
-  revalidatePath("/admin/analytics/ads");
+  refreshReports();
   return ok(count);
 }
 
@@ -83,7 +88,7 @@ export async function refreshAdApis() {
     const status = await syncApi(channel);
     return status === "unconfigured" ? "미연결" : status === "ok" ? "완료" : issues[status];
   }));
-  revalidatePath("/admin/analytics/ads");
+  refreshReports();
   return ok("메타 " + results[0] + " · 틱톡 " + results[1]);
 }
 
@@ -100,6 +105,22 @@ export async function manageGoogleScript(mode: "issue" | "revoke") {
       .onConflictDoUpdate({ target: adCostSyncs.channel, set: { scriptKeyHash } });
     await logAdminAction(admin, "ad_script", "youtube", key ? "광고비 전송 키 발급" : "광고비 전송 키 폐기", "", tx);
   });
-  revalidatePath("/admin/analytics/ads");
+  refreshReports();
   return ok(key && customer ? googleScript(customer, key) : "");
+}
+
+export async function readMetaPositions(from: string, to: string) {
+  if (!await currentAdmin()) return fail(NOT_ADMIN);
+  const today = kstDay();
+  if (!z.iso.date().safeParse(from).success || !z.iso.date().safeParse(to).success ||
+      to > today || from > to || from < shiftDay(today, -89)) return fail("최근 90일 안에서 기간을 선택해 주세요.");
+  const config = accounts(), token = process.env.AD_SPEND_META_TOKEN;
+  if (!config || !token) return fail("메타 광고 계정 연결이 필요해요.");
+  try {
+    const rows = await metaPositions(config, token, from, to);
+    if (!rows.length) return fail("해당 기간에 인스타그램 릴스 지출 행이 없어요.");
+    return ok({ rows, at: new Date().toISOString() });
+  } catch {
+    return fail("메타 노출 위치를 확인하지 못했어요. 잠시 후 다시 시도해 주세요.");
+  }
 }
