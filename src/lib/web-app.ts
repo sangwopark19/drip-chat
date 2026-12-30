@@ -10,7 +10,7 @@ import { isInAppBrowser } from "@/lib/in-app-browser";
  */
 
 /** app/globals.css의 --background와 같은 값. 상태 표시줄과 시작 화면 색으로 쓴다 */
-export const THEME_BACKGROUND = { light: "#fcf9fa", dark: "#141017" };
+export const THEME_BACKGROUND = { light: "#f7f4f6", dark: "#18151a" };
 
 export type InstallWay = "prompt" | "ios";
 type InstallEvent = Event & { prompt: () => Promise<unknown> };

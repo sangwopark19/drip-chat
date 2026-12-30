@@ -189,7 +189,7 @@ export function StoryScene({ segments, character, resolveSpeaker, lines = 4, lab
 /** 내가 보낸 말. plain이 아니면 *지문*을 옅게 구분한다. children은 말 위에 붙는 표시(단축어 등)이다 */
 export function StoryMine({ text, plain, children, className }: { text: string; plain?: boolean; children?: ReactNode; className?: string }) {
   return (
-    <div className={cn("ml-auto w-fit max-w-[86%] rounded-[18px_18px_4px_18px] bg-primary px-3.5 py-2.5 text-body leading-relaxed break-words whitespace-pre-wrap text-primary-foreground",
+    <div className={cn("ml-auto w-fit max-w-[86%] rounded-[18px_18px_4px_18px] bg-bubble px-3.5 py-2.5 text-body leading-relaxed break-words whitespace-pre-wrap text-bubble-foreground",
       children && "flex flex-col gap-1.5", className)}>
       {children}
       {plain ? text : text && <MessageBody text={text} className={cn("gap-2 text-inherit [&_.italic]:opacity-85", PLAIN)} />}

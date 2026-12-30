@@ -141,7 +141,7 @@ export function AdultVerification({
         <>
           {/* 청소년유해매체물 표시(19 마크 + 문구). 카드 안에 상자를 다시 두지 않고 가는 선 사이에 둔다 */}
           <div className="flex items-start gap-3 border-y border-border/60 py-4">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-red-600 text-sm font-black text-red-500">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-red-600 text-sm font-black text-red-700 dark:border-red-500 dark:text-red-400">
               19
             </span>
             <p className="text-xs leading-relaxed text-muted-foreground">

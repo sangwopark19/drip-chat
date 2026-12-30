@@ -81,7 +81,7 @@ export function SettingsPanel({
                   className={cn(
                     "min-h-11 rounded-full px-3.5 text-sub ring-1 transition",
                     // 기본 색은 대화방과 같은 채운 말풍선이다.
-                    i ? b.className : "bg-primary text-primary-foreground ring-transparent",
+                    i ? b.className : "bg-bubble text-bubble-foreground ring-transparent",
                     room.bubble === b.value ? "outline-2 outline-offset-2 outline-primary" : "opacity-80 hover:opacity-100",
                   )}
                 >
