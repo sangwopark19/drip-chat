@@ -1,61 +1,38 @@
 import type { ReactNode } from "react";
-import { CharacterCard, CharacterCardSkeleton } from "@/components/character/character-card";
+import Link from "next/link";
+import { CharacterCardSkeleton } from "@/components/character/character-card";
+import { CoverRow } from "@/components/home/home-sections";
+import { Button } from "@/components/ui/button";
 import type { CharacterCardData } from "@/lib/queries/characters";
+import { popularWorks } from "@/lib/queries/discover-tabs";
+import { getCurrentUser } from "@/lib/session";
 
-export function CharacterGrid({
-  items,
-  ranked,
-  liked,
-  empty,
-}: {
-  items: CharacterCardData[];
-  ranked?: boolean;
-  liked?: boolean;
-  /** 결과가 없을 때 보여 줄 내용 */
-  empty?: ReactNode;
-}) {
-  if (!items.length) {
-    return empty ?? <p className="py-20 text-center text-sm text-muted-foreground">조건에 맞는 캐릭터가 없어요.</p>;
-  }
+/** 빈 화면. 한 줄과 버튼 하나만 둔다 */
+export function EmptyState({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <div className="poster-grid">
-      {items.map((c, i) => (
-        <CharacterCard key={c.id} c={c} rank={ranked ? i + 1 : undefined} liked={liked} />
-      ))}
-    </div>
-  );
-}
-
-/** 빈 상태 안내 + 이동 버튼 */
-export function EmptyState({
-  icon,
-  title,
-  description,
-  action,
-}: {
-  icon?: ReactNode;
-  title: string;
-  description?: ReactNode;
-  action?: ReactNode;
-}) {
-  return (
-    <div className="flex flex-col items-center gap-3 border-y px-4 py-12 text-center">
-      {icon && <div className="flex size-12 items-center justify-center rounded-full bg-primary/12 text-primary">{icon}</div>}
-      <div className="flex flex-col gap-1">
-        <p className="font-semibold">{title}</p>
-        {description && <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>}
-      </div>
+    <div className="flex flex-col items-center gap-4 py-10 text-center">
+      <p className="text-body font-semibold break-keep text-balance">{title}</p>
       {action}
     </div>
   );
 }
 
-export function GridSkeleton({ count = 10 }: { count?: number }) {
+/**
+ * 작품 목록이 비었을 때. 한 줄과 버튼 하나 아래에 최근 7일 인기작을 이어 막다른 화면을 만들지 않는다.
+ * works를 넘기면 인기작 대신 그 작품을 쓴다(비회원 태그 화면처럼 DB를 읽지 않아야 하는 자리).
+ */
+export async function EmptyWorks({ title, action, works }: {
+  title: string;
+  action?: { href: string; label: string };
+  works?: { title: string; items: CharacterCardData[] };
+}) {
+  const row = works ?? { title: "지금 인기", items: await popularWorks(await getCurrentUser()) };
   return (
-    <div className="poster-grid">
-      {Array.from({ length: count }, (_, i) => (
-        <CharacterCardSkeleton key={i} />
-      ))}
+    <div className="flex flex-col gap-4">
+      <EmptyState title={title} action={action && (
+        <Button asChild size="lg"><Link href={action.href} prefetch={false}>{action.label}</Link></Button>
+      )} />
+      <CoverRow title={row.title} items={row.items} />
     </div>
   );
 }

@@ -46,7 +46,7 @@ export function RoomMenu({ roomId, characterName, hint, className }: { roomId: s
           <Button
             type="button"
             variant="ghost"
-            size="icon-sm"
+            size="icon-lg"
             disabled={pending}
             aria-label="대화방 메뉴"
             className={cn("shrink-0 rounded-full text-muted-foreground hover:text-foreground", className)}
@@ -54,14 +54,14 @@ export function RoomMenu({ roomId, characterName, hint, className }: { roomId: s
             {pending ? <Loader2 className="animate-spin" /> : <MoreVertical />}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-36">
+        <DropdownMenuContent align="end" className="w-40">
           {hint !== undefined && (
-            <DropdownMenuItem onSelect={() => setResume(true)}>
+            <DropdownMenuItem className="min-h-11 px-3" onSelect={() => setResume(true)}>
               <Bookmark />
               다음에 계속
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(true)}>
+          <DropdownMenuItem className="min-h-11 px-3" variant="destructive" onSelect={() => setConfirm(true)}>
             <Trash2 />
             대화방 삭제
           </DropdownMenuItem>

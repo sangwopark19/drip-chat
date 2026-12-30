@@ -1,33 +1,8 @@
-import { Suspense } from "react";
 import { genreMetadata } from "@/components/discover/genre-shelf";
-import { DiscoverTabs } from "@/components/discover/discover-tabs";
-import { pickParams } from "@/lib/discover";
-import { RankingView } from "@/components/discover/ranking-view";
-import { RankBoardSkeleton } from "@/components/discover/tab-board";
+import { RankingPage } from "@/components/discover/ranking-view";
 
 export const generateMetadata = () => genreMetadata("gl");
 
 export default function GlPage(props: PageProps<"/gl">) {
-  return (
-    <div className="catalog-width flex flex-col gap-6 pb-6">
-      <DiscoverTabs />
-      <Suspense fallback={<RankBoardSkeleton />}>
-        <GlRanking searchParams={props.searchParams} />
-      </Suspense>
-    </div>
-  );
-}
-
-async function GlRanking({ searchParams }: { searchParams: PageProps<"/gl">["searchParams"] }) {
-  const params = pickParams(await searchParams, ["period", "sort", "tag"]);
-  return (
-    <RankingView
-      basePath="/gl"
-      params={params}
-      newOnly={false}
-      defaultPeriod="week"
-      pairing="gl"
-      heading={{ title: "GL", description: "여자와 여자, 서로에게 스며드는 이야기예요." }}
-    />
-  );
+  return <RankingPage basePath="/gl" title="GL" pairing="gl" searchParams={props.searchParams} />;
 }

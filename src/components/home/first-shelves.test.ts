@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { CharacterCardData } from "@/lib/queries/characters";
 import type { HomeSection } from "@/lib/queries/home";
-import { homeFeed } from "./first-shelves";
+import { homeFeed, rowSpread } from "./first-shelves";
 
 function work(id: string, creatorId: string, date = 1): CharacterCardData {
   return {
@@ -177,4 +177,16 @@ test("볼 수 있는 작품이 없는 묶음은 줄로 남지 않는다", () => 
   const feed = homeFeed([shelf("exclusive"), shelf("boost"), shelf("popular", work("a", "1"))]);
   assert.deepEqual(feed.shelves.map(s => s.id), ["popular"]);
   assert.deepEqual(homeFeed([shelf("contest")]).shelves, []);
+});
+
+test("가로 줄은 위에서 덜 보인 작품부터 세우고, 순위·편성 줄의 순서와 줄마다의 작품은 그대로 둔다", () => {
+  const rows = rowSpread();
+  const popular = ["a", "b", "c", "d", "e", "f", "g"];
+  assert.deepEqual(rows.keep(popular), popular);
+  // 처음 보이는 여섯 편만 '이미 보였다'로 센다. 같은 횟수끼리는 원래 순서를 지킨다.
+  assert.deepEqual(rows.spread(["a", "x", "g", "b", "y"]), ["x", "g", "y", "a", "b"]);
+  // 두 번 보인 a·b는 한 번 보인 c·x보다 뒤로 간다.
+  assert.deepEqual(rows.spread(["a", "c", "z", "b", "x"]), ["z", "c", "x", "a", "b"]);
+  // 순위 줄은 앞에서 몇 번 보였든 순서를 바꾸지 않는다.
+  assert.deepEqual(rows.keep(["b", "a", "z"]), ["b", "a", "z"]);
 });

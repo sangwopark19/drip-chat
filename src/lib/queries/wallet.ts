@@ -19,10 +19,12 @@ import { getActiveBillingCard } from "@/lib/billing-cards";
 import { clubCheckinBonus, welcomeBackMultiplier } from "@/lib/club";
 import { freeReplies } from "@/lib/free-replies";
 import { mailEnabled } from "@/lib/mail";
+import { isSuspended } from "@/lib/moderation";
 import { findPassProduct, hasActivePass, PASS_KIND_INFO, type PassKind } from "@/lib/passes";
 import { listPaidLots, paidBreakdown, summarizePaidLots } from "@/lib/paid-crowns";
 import { getWallet, kstDay, shiftDay } from "@/lib/points";
 import { attendanceStamp, checkinRewardFor, nextAttendanceBonus } from "@/lib/rewards-config";
+import type { CurrentUser } from "@/lib/session";
 import { attendanceRules, rewardSettings } from "@/lib/settings";
 import { REFERRAL_ENTRY_DAYS } from "@/components/store/referral-cookie";
 
@@ -134,6 +136,18 @@ export async function checkinStatus(userId: string) {
     next: nextAttendanceBonus(todayStamp, bonuses),
     board,
   };
+}
+
+/**
+ * 홈·마이에서 한 번에 받는 출석: 오늘 받을 크라운. 이미 출석했거나 받을 수 없는 계정이면 null.
+ * 받을 수 있는 조건은 서버 액션(lib/actions/rewards.ts checkIn)과 같다.
+ */
+export async function todayReward(viewer: Pick<CurrentUser, "id" | "emailVerified" | "suspendedUntil">) {
+  if (isSuspended(viewer) || (mailEnabled() && !viewer.emailVerified)) return null;
+  await connection();
+  const [done] = await db.select({ day: checkIns.day }).from(checkIns)
+    .where(and(eq(checkIns.userId, viewer.id), eq(checkIns.day, kstDay())));
+  return done ? null : (await checkinStatus(viewer.id)).preview.total;
 }
 
 // ── 룰렛 ──────────────────────────────────────────────────────────────

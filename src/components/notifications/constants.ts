@@ -3,7 +3,7 @@ import type { NotificationType } from "@/lib/notifications";
 /* 알림 센터·공지 화면이 함께 쓰는 상수 (클라이언트에서도 import 가능) */
 
 /**
- * 알림 센터 유형 필터. 공지는 위쪽 '공지' 탭이 맡으므로 칩을 두지 않는다
+ * 알림 센터 유형 필터. 공지는 같은 줄의 '공지' 칩(?tab=notice)이 맡으므로 여기에 두지 않는다
  * (공지 유형 알림은 '전체'에 나온다. 예전 ?filter=notice 주소는 '전체'로 열린다).
  */
 export const NOTIFICATION_FILTERS = [

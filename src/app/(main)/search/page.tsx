@@ -4,43 +4,40 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { after } from "next/server";
-import { ChevronRight, Sparkles } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { AvatarImg } from "@/components/common/avatar-img";
-import { FilterChips, FilterPanel } from "@/components/discover/filter-chips";
+import { FilterPanel, FilterPick } from "@/components/discover/filter-chips";
 import { RecentSearches, RememberSearch } from "@/components/discover/recent-searches";
-import { SearchSection } from "@/components/discover/search-section";
-import { EmptyState } from "@/components/discover/section";
-import { CoverGrid, CoverGridSkeleton } from "@/components/discover/tab-board";
-import { RankNumber } from "@/components/home/home-sections";
-import { Button } from "@/components/ui/button";
+import { EmptyWorks } from "@/components/discover/section";
+import { CoverGrid, CoverGridSkeleton, FilterRow } from "@/components/discover/tab-board";
+import { CoverRow, SectionHead } from "@/components/home/home-sections";
+import { CHIP_BOX, ChipPill } from "@/components/ui/chip";
 import { compactNumber } from "@/lib/format";
 import { listCharacters, popularTags, searchCreators, type CharacterSort, type CreatorSearchResult } from "@/lib/queries/characters";
+import { popularWorks } from "@/lib/queries/discover-tabs";
 import { getCurrentUser } from "@/lib/session";
-import { cn } from "@/lib/utils";
-import { logSearch, normalizeQuery, POPULAR_SEARCH_DAYS, popularSearches } from "./search-log";
+import { logSearch, normalizeQuery, popularSearches } from "./search-log";
 
 export const metadata: Metadata = { title: "검색" };
 
 /*
- * 검색 화면. 홈·탐색 탭과 같은 결로 인기 검색어는 순위 숫자, 캐릭터 결과는 탐색 탭의 표지 격자를 쓴다.
+ * 검색 화면. 입력 전에는 인기 작품 표지를 먼저 보이고, 그 아래에 인기 검색어와 태그를 둔다.
  * 데스크톱은 앱 틀 상단 검색창(components/layout/header-search.tsx) 하나로 검색하므로 화면 안 검색창은 좁은 화면에만 둔다.
  */
 
 const MAX_QUERY_LENGTH = 50;
-/** 캐릭터 결과 최대 개수 (이만큼 나오면 개수에 +를 붙인다) */
-const RESULT_LIMIT = 60;
 
 const SORTS: Record<string, CharacterSort> = { relevance: "relevance", chats: "popular", likes: "likes", new: "new" };
 const SORT_OPTIONS = [
   { value: "relevance", label: "정확도순" },
-  { value: "chats", label: "대화량순" },
+  { value: "chats", label: "대화순" },
   { value: "likes", label: "좋아요순" },
   { value: "new", label: "최신순" },
 ];
 
 export default function SearchPage(props: PageProps<"/search">) {
   return (
-    <div className="catalog-width flex flex-col gap-6 py-5 lg:py-8">
+    <div className="catalog-width flex flex-col pt-3 pb-16">
       <Suspense fallback={<SearchSkeleton />}>
         <SearchResults searchParams={props.searchParams} />
       </Suspense>
@@ -55,30 +52,17 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
   const viewer = await getCurrentUser();
 
   if (!q) {
-    const [popular, tags] = await Promise.all([popularSearches(10), popularTags(24, viewer)]);
+    const [works, searches, tags] = await Promise.all([popularWorks(viewer), popularSearches(10), popularTags(24, viewer)]);
     return (
-      <div className="flex flex-col gap-8 pb-10 lg:gap-10">
-        <SearchForm q="" autoFocus />
-        <h1 className="sr-only font-bold tracking-tight lg:not-sr-only lg:text-[28px]">검색</h1>
-        <RecentSearches />
-        <PopularSearches items={popular} />
-        {tags.length > 0 && (
-          <SearchSection title="인기 태그">
-            {/* 태그로 찾기(/tags)의 태그 칩과 같은 알약 모양 */}
-            <ul className="flex flex-wrap gap-2">
-              {tags.map((t) => (
-                <li key={t.name}>
-                  <Link
-                    href={`/tags/${encodeURIComponent(t.name)}`}
-                    className="block rounded-full border border-border/70 bg-card px-3.5 py-1.5 text-sm shadow-[0_1px_2px_rgb(0_0_0/0.03)] transition hover:border-primary/40 hover:text-primary"
-                  >
-                    #{t.name}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </SearchSection>
-        )}
+      <div className="flex flex-col gap-6">
+        <div className="flex flex-col">
+          <SearchForm q="" autoFocus />
+          <h1 className="sr-only">검색</h1>
+          <RecentSearches />
+        </div>
+        <CoverRow title="지금 인기" href="/ranking" items={works} priority />
+        <Suggestions title="인기 검색어" items={searches.map(({ query }) => ({ label: query, href: `/search?q=${encodeURIComponent(query)}` }))} />
+        <Suggestions title="인기 태그" items={tags.map(({ name }) => ({ label: "#" + name, href: `/tags/${encodeURIComponent(name)}` }))} />
       </div>
     );
   }
@@ -88,50 +72,22 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
   after(() => logSearch(q, viewer?.id ?? null, ip));
 
   const [items, creators] = await Promise.all([
-    listCharacters({ viewer, query: q, sort: SORTS[sortKey], limit: RESULT_LIMIT }),
+    listCharacters({ viewer, query: q, sort: SORTS[sortKey], limit: 60 }),
     searchCreators(q, viewer, 12),
   ]);
   const params: Record<string, string> = { q };
   if (sortKey !== "relevance") params.sort = sortKey;
 
   return (
-    <FilterPanel basePath="/search" params={params} className="flex flex-col gap-6 pb-10 lg:gap-9">
+    <FilterPanel basePath="/search" params={params} className="flex flex-col gap-2">
       <RememberSearch query={q} />
       <SearchForm q={q} />
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between lg:gap-6">
-        <h1 className="min-w-0 break-words text-[22px] font-bold leading-snug tracking-tight lg:text-[28px]">
-          검색 결과
-        </h1>
-        {items.length > 1 && (
-          <FilterChips label="정렬" name="sort" options={SORT_OPTIONS} />
-        )}
-      </div>
+      {items.length > 1 ? (
+        <FilterRow title="검색 결과"><FilterPick label="정렬" name="sort" options={SORT_OPTIONS} /></FilterRow>
+      ) : <h1 className="sr-only">검색 결과</h1>}
       {creators.length > 0 && <CreatorResults creators={creators} />}
-      {items.length > 0 ? (
-        <SearchSection title="캐릭터" count={`${items.length}${items.length >= RESULT_LIMIT ? "+" : ""}`}>
-          <CoverGrid items={items} />
-        </SearchSection>
-      ) : creators.length > 0 ? (
-        <p className="text-sm text-muted-foreground">
-          검색어에 맞는 캐릭터는 없어요. 제작자 페이지에서 작품을 둘러보세요.
-        </p>
-      ) : (
-        <EmptyState
-          icon={<Sparkles className="size-5" />}
-          title="검색 결과가 없어요"
-          description="캐릭터 이름이나 태그를 짧게 입력해 보세요."
-          action={
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              <Button asChild className="min-h-11 rounded-full px-5">
-                <Link href="/search">다시 검색하기</Link>
-              </Button>
-              <Button variant="ghost" asChild className="min-h-11">
-                <Link href="/create">직접 만들어 보기</Link>
-              </Button>
-            </div>
-          }
-        />
-      )}
+      {items.length > 0 ? <CoverGrid items={items} />
+        : <EmptyWorks title={creators.length ? "이름이 맞는 작품은 없어요" : "찾는 작품이 없어요"} action={{ href: "/tags", label: "태그로 찾기" }} />}
     </FilterPanel>
   );
 }
@@ -141,47 +97,35 @@ function SearchForm({ q, autoFocus }: { q: string; autoFocus?: boolean }) {
   return <SearchFieldForm key={q} initial={q} autoFocus={autoFocus} className="lg:hidden" mobile />;
 }
 
-/** 최근 7일 인기 검색어. 홈 순위 줄처럼 순위 숫자를 세우고, 넓은 화면에서는 두 단(1~5, 6~10)으로 나눈다 */
-function PopularSearches({ items }: { items: { query: string }[] }) {
+function Suggestions({ title, items }: { title: string; items: { label: string; href: string }[] }) {
+  if (!items.length) return null;
   return (
-    <SearchSection title="인기 검색어" description={`최근 ${POPULAR_SEARCH_DAYS}일`}>
-      {items.length ? (
-        <ol className="flex flex-col lg:grid lg:max-w-4xl lg:grid-flow-col lg:grid-cols-2 lg:grid-rows-5 lg:gap-x-12">
-          {items.map((p, i) => (
-            <li key={p.query} className="min-w-0">
-              <Link
-                href={`/search?q=${encodeURIComponent(p.query)}`}
-                prefetch={false}
-                className="group flex min-w-0 items-center gap-4 rounded-xl py-2 transition lg:px-3 lg:hover:bg-card lg:hover:shadow-sm"
-              >
-                <RankNumber rank={i + 1} className={cn("w-7 shrink-0 text-center", i < 3 ? "text-2xl" : "text-xl")} />
-                <span className="truncate text-[15px] font-medium transition group-hover:text-primary">{p.query}</span>
-              </Link>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <p className="text-sm text-subtle">아직 집계된 검색어가 없어요.</p>
-      )}
-    </SearchSection>
+    <section aria-label={title}>
+      <SectionHead title={title} />
+      <ul className="flex flex-wrap gap-x-2">
+        {items.map(({ label, href }) => (
+          <li key={href} className="flex max-w-full">
+            <Link href={href} prefetch={false} className={CHIP_BOX}><ChipPill className="max-w-[80vw] truncate">{label}</ChipPill></Link>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
-/** 제작자 결과: 흰 줄 카드 (누르면 제작자 페이지) */
+/** 제작자 결과. 누르면 제작자 페이지 */
 function CreatorResults({ creators }: { creators: CreatorSearchResult[] }) {
   return (
-    <SearchSection title="제작자" count={creators.length}>
-      <ul className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 lg:gap-4">
+    <section aria-label="제작자" className="pb-3">
+      <SectionHead title="제작자" />
+      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 lg:gap-3">
         {creators.map((c) => (
           <li key={c.id} className="min-w-0">
-            <Link
-              href={`/creator/${c.id}`}
-              className="group flex items-center gap-3.5 rounded-2xl border border-border/60 bg-card p-3 shadow-[0_2px_12px_rgb(0_0_0/0.04)] transition hover:shadow-md lg:p-4"
-            >
-              <AvatarImg src={c.image} name={c.name} className="size-11 border border-border/60 lg:size-12" />
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate text-[15px] font-semibold transition group-hover:text-primary">{c.name}</span>
-                <span className="truncate text-xs text-muted-foreground">
+            <Link href={`/creator/${c.id}`} prefetch={false} className="group flex items-center gap-3 rounded-card border bg-card p-3 hover:border-primary/50">
+              <AvatarImg src={c.image} name={c.name} className="size-11" />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-body font-semibold group-hover:text-primary">{c.name}</span>
+                <span className="truncate text-label text-muted-foreground">
                   캐릭터 {c.characterCount} · 팔로워 {compactNumber(c.followerCount)}
                 </span>
               </span>
@@ -190,16 +134,15 @@ function CreatorResults({ creators }: { creators: CreatorSearchResult[] }) {
           </li>
         ))}
       </ul>
-    </SearchSection>
+    </section>
   );
 }
 
 function SearchSkeleton() {
   return (
-    <div className="flex flex-col gap-6 lg:gap-9">
+    <div className="flex flex-col gap-2">
       <div className="h-12 w-full animate-pulse rounded-full bg-muted lg:hidden" />
-      <div className="h-7 w-44 animate-pulse rounded bg-muted lg:h-9" />
-      <CoverGridSkeleton />
+      <CoverGridSkeleton row />
     </div>
   );
 }

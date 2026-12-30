@@ -61,6 +61,9 @@ export type DiscoverTab = {
   event?: boolean;
 };
 
+/** 탐색 탭 주소별로 지금 볼 수 있는 공개작 수. 세지 않는 탭(추천·랭킹·카테고리·태그·성인·고정)은 들어 있지 않다 */
+export type TabCounts = Readonly<Record<string, number>>;
+
 const BASE_TABS: DiscoverTab[] = [
   { href: "/", label: "홈" },
   { href: "/bl", label: "BL" },
@@ -68,7 +71,7 @@ const BASE_TABS: DiscoverTab[] = [
   { href: "/gl", label: "GL" },
   { href: "/romance", label: "로맨스" },
   { href: "/ranking", label: "랭킹" },
-  { href: "/new", label: "신작 랭킹" },
+  { href: "/new", label: "신작" },
   { href: "/today", label: "오늘 신작" },
   { href: "/drip-only", label: "아른 온리" },
   { href: "/official", label: "공식" },
@@ -109,6 +112,11 @@ function tabMatches(tab: DiscoverTab, path: string) {
   return tab.match?.some((m) => path.startsWith(m)) ?? false;
 }
 
+/** 작품이 min편보다 적은 탭은 감춘다. 지금 보는 탭(active)은 남기고, 수를 읽지 못했으면(null) 모두 보인다 */
+export function stockedTabs(tabs: DiscoverTab[], counts: TabCounts | null, min: number, active: string | null) {
+  return counts ? tabs.filter(tab => tab.href === active || (counts[tab.href] ?? min) >= min) : tabs;
+}
+
 /** 지금 경로에서 활성으로 표시할 탭. 고정 태그 탭이 '태그' 탭보다 앞선다 */
 export function activeTabHref(tabs: DiscoverTab[], pathname: string): string | null {
   const path = decodePath(pathname);
@@ -117,6 +125,23 @@ export function activeTabHref(tabs: DiscoverTab[], pathname: string): string | n
 }
 
 // ── 태그 여러 개 고르기 (/tags) ─────────────────────────────────────────
+
+/** 대소문자만 다른 태그는 같은 태그다. 저장된 이름은 그대로 두고 화면과 조회에서만 이 값으로 견준다 */
+export function tagKey(name: string) {
+  return name.toLowerCase();
+}
+
+/** 많이 쓴 순서의 태그 목록에서 대소문자만 다른 것을 하나로 합친다. 가장 많이 쓴 이름이 남고 수는 더한다 */
+export function mergeTags(rows: readonly { name: string; count: number }[]) {
+  const merged = new Map<string, { name: string; count: number }>();
+  for (const { name, count } of rows) {
+    const same = merged.get(tagKey(name));
+    if (same) same.count += count;
+    else merged.set(tagKey(name), { name, count });
+  }
+  // 같은 수는 받은 순서를 지킨다
+  return [...merged.values()].sort((a, b) => b.count - a.count);
+}
 
 /** 한 번에 고를 수 있는 태그 수 */
 export const MAX_SELECTED_TAGS = 5;
@@ -128,7 +153,7 @@ export function parseSelectedTags(raw: unknown) {
     .split(",")
     .map((t) => t.trim())
     .filter((t) => t && t.length <= 30);
-  return [...new Set(list)].slice(0, MAX_SELECTED_TAGS);
+  return list.filter((t, i) => list.findIndex((other) => tagKey(other) === tagKey(t)) === i).slice(0, MAX_SELECTED_TAGS);
 }
 
 /**
@@ -163,6 +188,7 @@ export function filterHref(basePath: string, params: Record<string, string>, nam
 }
 
 export function toggleTagHref(selected: string[], name: string, sort?: string) {
-  const next = selected.includes(name) ? selected.filter(t => t !== name) : [...selected, name].slice(-MAX_SELECTED_TAGS);
+  const others = selected.filter(t => tagKey(t) !== tagKey(name));
+  const next = others.length < selected.length ? others : [...selected, name].slice(-MAX_SELECTED_TAGS);
   return tagsHref(next, sort);
 }

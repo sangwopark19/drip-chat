@@ -13,7 +13,7 @@ import { homeLineup, readHomeLineups } from "@/lib/queries/home-lineup";
 import { homePicks } from "@/lib/queries/home-picks";
 import { discoverSettings } from "@/lib/settings";
 
-/** 홈의 첫 대표 작품. 홈(app/(main)/page.tsx)과 같은 후보와 순서로 고른다. */
+/** 대표 작품 하나. 홈(app/(main)/page.tsx)과 같은 후보에서 편성 순서로 고른다. */
 async function firstHero(pairing: ReturnType<typeof resolvePairingFilter>) {
   const { home } = await readHomeLineups();
   const [lineup, picks, sections] = await Promise.all([homeLineup(null, pairing, home), homePicks(null, pairing), getHomeSections(null, pairing)]);
@@ -31,7 +31,7 @@ export async function GuestGate({ reason, next }: { reason: string; next: string
     discoverSettings(),
   ]);
   return (
-    <div className="flex w-full max-w-[47.5rem] flex-col gap-4">
+    <div className="flex w-full flex-col gap-4">
       <p className="break-keep text-muted-foreground">{reason}</p>
       <div className="flex gap-2">
         <Button asChild variant="outline" size="cta" className="flex-1 sm:flex-none">
@@ -44,7 +44,8 @@ export async function GuestGate({ reason, next }: { reason: string; next: string
           </Link>
         </Button>
       </div>
-      {works.length > 0 && <div className="mt-2"><HomeHero works={works} left={left} /></div>}
+      {/* 낮은 화면에서도 대화하기 버튼이 하단 메뉴 위에 보이도록 표지 높이를 줄인다 */}
+      {works.length > 0 && <div className="mt-2"><HomeHero works={works} left={left} slideClassName="max-h-[clamp(17rem,calc(100svh-19.75rem),34rem)]" /></div>}
     </div>
   );
 }

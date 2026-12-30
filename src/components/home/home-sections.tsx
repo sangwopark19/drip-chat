@@ -1,7 +1,6 @@
 import { useId, type ReactNode } from "react";
 import { IntentLink as Link } from "@/components/layout/intent-link";
-import { ChevronRight } from "lucide-react";
-import { CharacterCard as CoverCard, PairingBadge, type CardWork } from "@/components/character/character-card";
+import { CardFrame, CharacterCard as CoverCard, PairingBadge, type CardWork } from "@/components/character/character-card";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { HScroll } from "@/components/common/h-scroll";
 import { resumeLabel } from "@/lib/resume-hint";
@@ -25,7 +24,6 @@ export function SectionHead({
   title: string;
   description?: string;
   href?: string;
-  /** href 링크 글자 (마이페이지 페르소나는 '관리') */
   linkLabel?: string;
   /** 제목 옆 작은 표시 (성인 작품의 19) */
   mark?: ReactNode;
@@ -64,23 +62,7 @@ export function Pairings({ pairing }: { pairing: string }) {
   return pairingBadges(pairing).map((b) => <PairingBadge key={b} label={b} />);
 }
 
-/** 명조 순위 숫자. 1위는 강조색, 2·3위는 기울이고 아래 순위로 갈수록 옅어진다. 크기는 className으로 정한다 */
-export function RankNumber({ rank, className }: { rank: number; className?: string }) {
-  return (
-    <span
-      className={cn(
-        "font-bold leading-none",
-        rank <= 3 && "italic",
-        rank === 1 ? "text-primary" : rank === 2 ? "text-muted-foreground" : rank === 3 ? "text-subtle" : "text-subtle",
-        className,
-      )}
-    >
-      {rank}
-    </span>
-  );
-}
-
-const resumeCard = "flex min-h-16 min-w-0 items-center gap-3 rounded-card border bg-card px-3 py-2.5 hover:border-primary/50 focus-visible:-outline-offset-2";
+const resumeCard = "flex min-h-16 min-w-0 flex-1 items-center gap-3 rounded-card border bg-card px-3 py-2.5 hover:border-primary/50 focus-visible:-outline-offset-2";
 const resumeAction = "shrink-0 text-sub font-bold whitespace-nowrap text-primary";
 
 /** 홈 맨 앞의 이어하기 한 줄. 마지막 대사와 오늘 남은 무료 답변을 함께 보인다. 원문은 분석용 이름에 넣지 않는다 */
@@ -122,29 +104,22 @@ export function GuestResume({ trial }: { trial: { path: string; name: string; im
   );
 }
 
-/** 최근 대화 여러 개를 옆으로 넘기는 줄 (마이). 원문과 방 제목은 분석용 이름에 포함하지 않는다. */
+/** 하던 대화를 작품 표지로 넘기는 줄 (마이). 대화 원문과 방 제목은 보이지 않고, 작품 이름도 분석용 이름에 넣지 않는다 */
 export function ResumeRow({ items, title }: { items: ResumeItem[]; title: string }) {
   const prefix = useId();
   if (!items.length) return null;
   return (
-    <section aria-label={title} className="min-w-0 border-b pb-3 lg:pb-4">
-      <SectionHead title={title} href="/chats" />
-      <HScroll label={title} className="mt-2 items-center gap-4 pr-3 lg:gap-8">
-        {items.map((r, index) => (
-          <Link key={r.roomId} href={`/chat/${r.roomId}`}
-            aria-label="대화 이어하기"
-            aria-labelledby={`${prefix}-room-${index}`}
-            className="flex w-[13.5rem] shrink-0 snap-start items-center gap-2.5 rounded-poster hover:text-primary focus-visible:-outline-offset-2 lg:w-[17rem]">
-            <AvatarImg src={r.imageUrl} name={r.name} className="size-11 object-top" />
-            <span className="min-w-0 flex-1" id={`${prefix}-room-${index}`}>
-              <span className="block truncate text-body font-semibold">{r.name}</span>{" "}
-              <span className="block truncate text-sub text-muted-foreground">
-                {resumeLabel(r.resumeHint) ? <span className="font-medium text-primary">★ {resumeLabel(r.resumeHint)} · </span> : null}
-                {r.title || r.scenario || relativeTime(r.lastMessageAt)}
-              </span>{" "}
+    <section aria-label={title} className="min-w-0">
+      <HScroll posters label={title} heading={<SectionHead title={title} href="/chats" />}>
+        {items.map((r, i) => (
+          <Link key={r.roomId} href={`/chat/${r.roomId}`} aria-label="대화 이어하기" aria-labelledby={`${prefix}-${i}`} className="group rounded-poster">
+            <span id={`${prefix}-${i}`} className="flex min-w-0 flex-col">
+              <CardFrame imageUrl={r.coverUrl} name={r.name} />
+              <span className="truncate text-sub text-muted-foreground">
+                {resumeLabel(r.resumeHint) ? `★ ${resumeLabel(r.resumeHint)}` : relativeTime(r.lastMessageAt)}
+              </span>
               <span className="sr-only">대화 이어하기</span>
             </span>
-            <ChevronRight aria-hidden className="size-5 shrink-0" />
           </Link>
         ))}
       </HScroll>

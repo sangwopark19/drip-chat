@@ -1,11 +1,9 @@
 import { cardLine } from "@/lib/character-intro";
-import { pairingBadges, pairingPreferenceOf, PAIRING_FILTER_OPTIONS, pairingsFor, type PairingFilter } from "@/lib/pairing";
+import { pairingBadges, PAIRING_CHIP_MIN, pairingPreferenceOf, PAIRING_FILTER_OPTIONS, pairingsFor, type PairingFilter } from "@/lib/pairing";
 import type { CharacterCardData } from "@/lib/queries/characters";
 
 /** 홈 대표 자리 수 */
 export const HERO_SIZE = 3;
-/** 공개작이 이보다 적은 관계는 홈 칩에 두지 않는다. 고르자마자 화면이 비지 않게 한다 */
-export const PAIRING_CHIP_MIN = 4;
 
 export type HeroWork = { id: string; name: string; imageUrl: string; line: string; kicker: string; sceneId: string };
 

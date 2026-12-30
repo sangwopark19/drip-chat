@@ -24,7 +24,7 @@ export function LogoutButton() {
   }
 
   return (
-    <Button type="button" variant="outline" onClick={onClick} disabled={pending} className="h-9 px-3.5">
+    <Button type="button" variant="outline" onClick={onClick} disabled={pending} size="lg">
       {pending ? <Loader2 className="size-4 animate-spin" /> : <LogOut />}
       로그아웃
     </Button>

@@ -11,7 +11,7 @@ import { useInstallWay } from "./use-web-app";
 
 /*
  * 아른을 홈 화면에 추가하는 두 자리. 설치할 수 없는 화면(앱 안 브라우저·PC·이미 설치해 연 화면)에서는 아무것도 그리지 않는다.
- * - InstallRow: 마이페이지 '안내 및 설정'의 줄. 늘 있다.
+ * - InstallRow: 마이페이지 '안내'의 줄. 늘 있다.
  * - InstallTip: 채팅 목록의 카드. 대화를 이어 온 회원에게 기기마다 한 번만 보인다.
  */
 
@@ -38,10 +38,10 @@ export function InstallRow() {
       <button
         type="button"
         onClick={start}
-        className="group flex min-h-14 w-full items-center gap-3 rounded-lg px-1 text-left outline-none transition-colors hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring"
+        className="group flex min-h-12 w-full items-center gap-3 rounded-lg text-left transition-colors hover:bg-foreground/[0.03] focus-visible:-outline-offset-2"
       >
         <Smartphone aria-hidden className="size-[18px] shrink-0 text-muted-foreground" />
-        <span className="min-w-0 flex-1 truncate text-[15px]">홈 화면에 아른 추가</span>
+        <span className="min-w-0 flex-1 truncate text-body">홈 화면에 아른 추가</span>
         <ChevronRight aria-hidden className="size-4 shrink-0 text-subtle" />
       </button>
       {dialog}
@@ -60,19 +60,16 @@ export function InstallTip() {
   }, [first]);
   if (!way || (seen !== null && seen !== OPENED)) return null;
   return (
-    <section aria-label="홈 화면에 추가 안내" className="flex items-center gap-3 rounded-2xl border border-border/70 bg-card py-3 pr-1 pl-4">
-      <div className="min-w-0 flex-1 break-keep">
-        <p className="text-sm font-semibold">홈 화면에 아른을 추가해 보세요</p>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">다음부터 앱처럼 바로 열 수 있어요.</p>
-      </div>
-      <Button size="sm" className="h-10 shrink-0 rounded-full px-4" onClick={start}>
+    <section aria-label="홈 화면에 추가 안내" className="mt-2 flex items-center gap-3 rounded-card border bg-card py-2.5 pr-1 pl-4">
+      <p className="min-w-0 flex-1 text-sm font-semibold break-keep">홈 화면에 아른을 추가해 보세요</p>
+      <Button size="lg" variant="outline" className="px-4" onClick={start}>
         {way === "ios" ? "방법 보기" : "추가"}
       </Button>
       <button
         type="button"
         aria-label="안내 닫기"
         onClick={() => writeLocalFlag(TIP_KEY, "closed")}
-        className="-ml-2 flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+        className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
       >
         <X aria-hidden className="size-4" />
       </button>

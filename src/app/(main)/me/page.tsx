@@ -1,41 +1,45 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { Award, Bell, Crown, FileText, Globe, Heart, ImagePlus, LifeBuoy, Megaphone, MessageCircleMore, MessagesSquare, MoonStar, Settings2, Shield, Sparkles, Ticket, UserPlus, Gift } from "lucide-react";
+import { Award, Bell, BookUser, Crown, FileText, Gem, Gift, Globe, Heart, ImagePlus, LifeBuoy, Megaphone, MessageCircleMore, MessagesSquare, MoonStar, NotebookText, PartyPopper, Shield, Sparkles, Star, Ticket, UserPlus, UsersRound } from "lucide-react";
 import { GuestGate } from "@/components/chats/guest-gate";
 import { GuestTrial } from "@/components/chats/guest-trial";
-import { ResumeRow } from "@/components/home/home-sections";
+import { RowSkeleton } from "@/components/discover/section";
+import { CoverRow, ResumeRow } from "@/components/home/home-sections";
+import { ThemeMenu } from "@/components/layout/theme-menu";
 import { companyEmail } from "@/components/legal/company";
 import { LogoutButton } from "@/components/me/logout-button";
-import { CreatorTools, LikedCovers, MenuGroup, PersonaChips, ProfileCard, WalletRow, type MeLink } from "@/components/me/me-sections";
+import { CrownCard, MenuGroup, ProfileLine, type MeLink } from "@/components/me/me-sections";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InstallRow } from "@/components/web-app/install";
 import { findBadge } from "@/lib/badges";
 import { tierInfo } from "@/lib/club-tiers";
+import { STAR_NAME } from "@/lib/config";
 import { gradeInfo } from "@/lib/creator";
 import { DISCORD_INVITE } from "@/lib/feedback/options";
-import { GUEST_COOKIE, guestResume } from "@/lib/guest/store";
-import { donationsHref, showsCreatorTools } from "@/lib/me-menu";
-import { getWallet } from "@/lib/points";
-import { listLikedCharacters } from "@/lib/queries/characters";
-import { listPersonas } from "@/lib/queries/chats";
-import { countMyWork } from "@/lib/queries/creator";
 import { fortuneAccess } from "@/lib/fortune/access";
 import { getSajuProfile } from "@/lib/fortune/profile";
-import { recentResumes } from "@/lib/queries/home";
+import { GUEST_COOKIE, guestResume } from "@/lib/guest/store";
+import { donationsHref, showsCreatorTools } from "@/lib/me-menu";
+import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
+import { getWallet } from "@/lib/points";
+import { listLikedCharacters } from "@/lib/queries/characters";
+import { countMyWork } from "@/lib/queries/creator";
+import { firstChatPicks, recentResumes } from "@/lib/queries/home";
+import { todayReward } from "@/lib/queries/wallet";
 import { getCurrentUser, requireUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "마이페이지" };
 
 /*
- * 마이페이지. 하단 메뉴 '마이'로 들어오면 내 것(지갑·최근 대화·관심 캐릭터·페르소나)이 먼저 보이고, 메뉴는 아래 두 묶음에 둔다.
- * 제작자 묶음(제작 활동·제작자 수익)은 만든 캐릭터·임시 저장·등급·플로린 중 하나라도 있을 때만 보인다 (lib/me-menu.ts).
- * 기본 프로필·페르소나 관리·콘텐츠/채팅방/세이프티/알림 설정·차단·계정은 '설정'(/settings) 한 줄로 모은다.
+ * 마이페이지. 위에서부터 프로필, 크라운과 오늘 받을 출석, 하던 대화, 관심 캐릭터, 메뉴 묶음이다.
+ * 메뉴는 독자가 쓰는 것, 제작, 안내 순서다. 머리줄에 늘 있는 충전·알림함은 되풀이하지 않는다.
+ * 제작자 수익과 받은 후원은 만든 캐릭터·임시 저장·등급·플로린 중 하나라도 있을 때만 보인다 (lib/me-menu.ts).
  */
 export default function MePage() {
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8 lg:gap-6">
-      <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">마이페이지</h1>
+    <div className="catalog-width flex flex-col gap-3 pt-4 pb-16 lg:pt-6">
+      <h1 className="flex min-h-11 items-center text-page font-bold">마이</h1>
       <Suspense fallback={<MeSkeleton />}>
         <MeContent />
       </Suspense>
@@ -44,82 +48,92 @@ export default function MePage() {
 }
 
 async function MeContent() {
+  const jar = await cookies();
   if (!(await getCurrentUser())) {
-    const trial = await guestResume((await cookies()).get(GUEST_COOKIE)?.value);
+    const trial = await guestResume(jar.get(GUEST_COOKIE)?.value);
     if (trial) return <GuestTrial trial={trial} />;
     // 탈퇴 대기 중인 계정은 틀의 WithdrawalGate가 대기 화면으로 보낸다.
-    return <GuestGate reason="로그인하면 크라운과 관심 캐릭터를 여기서 볼 수 있어요." next="/me" />;
+    return <GuestGate reason="로그인하면 크라운과 관심 캐릭터가 보여요." next="/me" />;
   }
   const me = await requireUser("/me");
-  const [wallet, work, resumes, liked, personas, saju, fortune] = await Promise.all([
+  const [wallet, work, resumes, liked, saju, fortune, reward] = await Promise.all([
     getWallet(me.id),
     countMyWork(me.id),
-    recentResumes(me, 4),
+    recentResumes(me, 12),
     listLikedCharacters(me, 12),
-    listPersonas(me.id),
     getSajuProfile(me.id),
     fortuneAccess(),
+    todayReward(me),
   ]);
+  // 대화도 찜도 없으면 그 자리에 첫 대화로 권할 작품을 둔다.
+  const picks = resumes.length || liked.length ? []
+    : await firstChatPicks(me, resolvePairingFilter(jar.get(PAIRING_COOKIE)?.value, me.preferredPairing));
   const badge = findBadge(me.representativeBadge);
   const grade = gradeInfo(me.creatorGrade);
   const gradeLabel = grade.id === "none" ? null : grade.label;
   const creator = showsCreatorTools({ ...work, grade: me.creatorGrade, stars: me.stars });
   const support = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || companyEmail();
 
-  const activity: MeLink[] = [
-    { href: "/likes", label: "관심 캐릭터", icon: Heart },
+  const reading: MeLink[] = [
+    ...(liked.length ? [] : [{ href: "/likes", label: "관심 캐릭터", icon: Heart }]),
     { href: "/following", label: "팔로잉", icon: UserPlus },
-    { href: "/ai-image", label: "AI 이미지", icon: ImagePlus },
+    { href: "/me/personas", label: "페르소나", icon: UsersRound },
+    { href: "/store?tab=rewards", label: "쿠폰·친구 초대", icon: Ticket },
+    // 결제 등급은 본인에게만 보인다 (정책안 v2.8 원칙)
+    { href: "/me/club", label: "아른 클럽", icon: Gem, value: tierInfo(me.clubTier).label },
+    { href: "/settings/notifications", label: "알림 설정", icon: Bell },
+    // 제작자의 후원 내역은 받은 후원이 먼저라 '제작'에 둔다
+    ...(creator ? [] : [{ href: donationsHref(false), label: "후원 내역", icon: Gift }]),
+    { href: "/badges", label: "활동 배지", icon: Award, value: badge?.emoji },
     // 새해 운세 기간이거나 저장한 사주가 있을 때만 보인다
     ...(saju || fortune.usable ? [{ href: "/me/saju", label: "내 사주", icon: MoonStar }] : []),
-    { href: "/badges", label: "활동 배지", icon: Award, value: badge?.emoji },
-    // 제작자는 '제작 활동'에 후원 내역(받은 후원)이 있으므로 여기서는 비제작자(보낸 후원)에게만 둔다
-    ...(creator ? [] : [{ href: donationsHref(false), label: "후원 내역", icon: Gift }]),
-    { href: "/store?tab=rewards", label: "친구 초대·쿠폰", icon: Ticket },
   ];
-  // 제작자의 나머지 도구는 위쪽 '제작 활동'에 있다
   const making: MeLink[] = [
-    ...(creator ? [] : [
-      { href: "/my/characters", label: "내 캐릭터", icon: Sparkles },
-      { href: "/creator-club", label: "제작자 클럽", icon: Crown },
-    ]),
+    { href: "/my/characters", label: "내 캐릭터", icon: Sparkles, value: work.characters ? `${work.characters.toLocaleString()}개` : undefined },
     { href: "/my/worlds", label: "내 세계관", icon: Globe },
+    { href: "/ai-image", label: "AI 이미지", icon: ImagePlus },
+    { href: "/creator-club", label: "제작자 클럽", icon: Crown, value: gradeLabel ?? undefined },
+    ...(creator ? [
+      { href: "/me/earnings", label: "수익·정산", icon: Star, value: `${me.stars.toLocaleString()}${STAR_NAME}` },
+      { href: donationsHref(true), label: "후원 내역", icon: Gift },
+      { href: `/creator/${me.id}`, label: "내 제작자 페이지", icon: BookUser },
+    ] : []),
   ];
   const help: MeLink[] = [
-    { href: "/notifications", label: "알림함", icon: Bell },
-    { href: "/feedback", label: "피드백함", icon: MessageCircleMore },
-    { href: DISCORD_INVITE, label: "아른 디스코드", icon: MessagesSquare, external: true },
+    { href: "/events", label: "이벤트", icon: PartyPopper },
     { href: "/notices", label: "공지사항", icon: Megaphone },
+    { href: "/dev-notes", label: "개발자 노트", icon: NotebookText },
+    { href: "/feedback", label: "피드백함", icon: MessageCircleMore },
     ...(support ? [{ href: `mailto:${support}`, label: "고객센터", icon: LifeBuoy, external: true, value: support }] : []),
-    { href: "/policy/terms", label: "약관 및 정책", icon: FileText },
-    // 세이프티 필터 등 설정 항목은 /settings에 있다 (성인 콘텐츠 숨김 중 세이프티 필터를 빼는 조건도 그쪽에 있다)
-    { href: "/settings", label: "설정", icon: Settings2 },
+    { href: DISCORD_INVITE, label: "아른 디스코드", icon: MessagesSquare, external: true },
+    { href: "/policy", label: "약관 및 정책", icon: FileText },
     ...(me.role === "admin" ? [{ href: "/admin", label: "관리자", icon: Shield }] : []),
   ];
 
   return (
     <>
-      <ProfileCard me={me} badge={badge ?? null} gradeLabel={gradeLabel} />
-      <WalletRow points={me.points} wallet={wallet} stars={me.stars} showStars={creator} tierLabel={tierInfo(me.clubTier).label} />
-      {creator && <CreatorTools characters={work.characters} gradeLabel={gradeLabel} donationsHref={donationsHref(true)} />}
+      <div className="grid gap-3 lg:grid-cols-2 lg:items-center lg:gap-8">
+        <ProfileLine me={me} badge={badge ?? null} gradeLabel={gradeLabel} />
+        <CrownCard points={me.points} expiringSoon={wallet.expiringSoon} reward={reward} />
+      </div>
 
-      <div className="mt-3 flex flex-col gap-10 lg:mt-4 lg:gap-12">
-        <ResumeRow title="최근 대화" items={resumes} />
-        {liked.length > 0 && <LikedCovers items={liked} />}
-        <PersonaChips personas={personas} />
-        <div className="grid gap-8 lg:grid-cols-2 lg:gap-12">
-          <div className="flex min-w-0 flex-col gap-8">
-            <MenuGroup title="활동" links={activity} />
-            <MenuGroup title="제작" links={making} />
-          </div>
-          <MenuGroup title="안내 및 설정" links={help}>
+      <div className="mt-2 flex min-w-0 flex-col gap-[1.875rem] lg:mt-4 lg:gap-10">
+        <ResumeRow title="하던 대화" items={resumes} />
+        <CoverRow title="관심 캐릭터" href="/likes" items={liked} />
+        <CoverRow title="첫 대화 추천" items={picks} />
+        <div className="grid gap-[1.875rem] lg:grid-cols-3 lg:gap-12">
+          <MenuGroup title="내 활동" links={reading} />
+          <MenuGroup title="제작" links={making} />
+          <MenuGroup title="안내" links={help}>
             <InstallRow />
           </MenuGroup>
         </div>
       </div>
 
-      <div className="mt-2 flex items-center justify-between border-t border-border/50 px-1 pt-5">
-        <span className="text-xs text-muted-foreground">아른 v{process.env.NEXT_PUBLIC_APP_VERSION ?? "1.0.0"}</span>
+      <div className="mt-6 flex flex-wrap items-center gap-2 border-t pt-4">
+        <span className="mr-auto text-label text-subtle">아른 v{process.env.NEXT_PUBLIC_APP_VERSION ?? "1.0.0"}</span>
+        {/* 넓은 화면은 머리줄에 테마 버튼이 있다 */}
+        <div className="lg:hidden"><ThemeMenu label /></div>
         <LogoutButton />
       </div>
     </>
@@ -128,14 +142,12 @@ async function MeContent() {
 
 function MeSkeleton() {
   return (
-    <>
-      <Skeleton className="h-32 w-full rounded-2xl sm:h-28" />
-      <div className="grid gap-3 lg:grid-cols-[2fr_1fr]">
-        <Skeleton className="h-32 rounded-2xl" />
-        <Skeleton className="h-20 rounded-2xl lg:h-32" />
+    <div aria-busy className="flex flex-col gap-3">
+      <div className="grid gap-3 lg:grid-cols-2 lg:items-center lg:gap-8">
+        <Skeleton className="h-14 w-full rounded-full" />
+        <Skeleton className="h-[4.75rem] w-full rounded-card" />
       </div>
-      <Skeleton className="mt-3 h-24 w-full rounded-2xl" />
-      <Skeleton className="h-64 w-full rounded-2xl" />
-    </>
+      <div className="mt-2 lg:mt-4"><RowSkeleton /></div>
+    </div>
   );
 }

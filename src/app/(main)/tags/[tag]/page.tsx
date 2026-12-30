@@ -1,19 +1,17 @@
 import { Suspense } from "react";
 import Link from "next/link";
-import { Layers } from "lucide-react";
-import { DiscoverTabs } from "@/components/discover/discover-tabs";
+import { Plus } from "lucide-react";
+import { DiscoverPage } from "@/components/discover/discover-tabs";
 import { publicCollectionMetadata } from "@/components/discover/genre-shelf";
-import { pickParams } from "@/lib/discover";
-import { FilterChips, FilterPanel } from "@/components/discover/filter-chips";
-import { EmptyState } from "@/components/discover/section";
-import { CoverGrid, CoverGridSkeleton, TabHeader } from "@/components/discover/tab-board";
-import { tagsHref } from "@/lib/discover";
-import { PAIRING_FILTER_OPTIONS } from "@/lib/pairing";
-import { listCharacters, type CharacterSort } from "@/lib/queries/characters";
+import { FilterPanel, FilterPick } from "@/components/discover/filter-chips";
+import { LIST_SORT_OPTIONS, listSort, PAIRING_PICKS } from "@/components/discover/ranking-options";
+import { EmptyWorks } from "@/components/discover/section";
+import { CoverGrid, CoverGridSkeleton, FilterRow } from "@/components/discover/tab-board";
+import { CHIP_BOX, ChipPill } from "@/components/ui/chip";
+import { pickParams, tagsHref } from "@/lib/discover";
+import { listCharacters } from "@/lib/queries/characters";
 import { PUBLIC_ORIGIN } from "@/lib/public-work";
 import { getCurrentUser } from "@/lib/session";
-
-const SORTS: Record<string, CharacterSort> = { popular: "popular", likes: "likes", new: "new" };
 
 export async function generateMetadata(props: PageProps<"/tags/[tag]">) {
   // 메타데이터의 tag는 이미 디코딩되어 있으므로 %를 다시 해석하지 않는다.
@@ -28,15 +26,14 @@ export async function generateMetadata(props: PageProps<"/tags/[tag]">) {
   return publicCollectionMetadata(title, description, url);
 }
 
-/** 태그 하나의 캐릭터. 탐색 탭과 같은 머리·정렬 묶음·표지 격자를 쓴다 */
+/** 태그 하나의 작품. 탭에 없는 이름이라 고르기 줄 맨 앞에 보인다 */
 export default function TagPage(props: PageProps<"/tags/[tag]">) {
   return (
-    <div className="catalog-width flex flex-col gap-6 pb-6">
-      <DiscoverTabs />
-      <Suspense fallback={<CoverGridSkeleton header />}>
+    <DiscoverPage>
+      <Suspense fallback={<CoverGridSkeleton row />}>
         <TagList params={props.params} searchParams={props.searchParams} />
       </Suspense>
-    </div>
+    </DiscoverPage>
   );
 }
 
@@ -46,37 +43,20 @@ async function TagList(props: Pick<PageProps<"/tags/[tag]">, "params" | "searchP
   let tag = raw;
   try { tag = decodeURIComponent(raw); } catch { /* % 문자가 포함된 원래 이름을 그대로 사용한다. */ }
   const params = pickParams(await props.searchParams, ["sort", "pairing"]);
-  const sort = SORTS[params.sort ?? ""] ?? "popular";
-  const items = await listCharacters({ viewer: await getCurrentUser(), tag, sort, pairing: params.pairing, limit: 60 });
-  const basePath = `/tags/${encodeURIComponent(tag)}`;
+  const items = await listCharacters({ viewer: await getCurrentUser(), tag, sort: listSort(params.sort), pairing: params.pairing, limit: 60 });
   return (
-    <FilterPanel basePath={basePath} params={params} className="flex flex-col gap-6 pb-10 lg:gap-8">
-      <TabHeader
-        title={items.length ? `#${tag}` : "태그 탐색"}
-        aside={
-          // 태그 조합 주소(/tags?selected=…)라 크롤러가 따라가지 않게 nofollow (lib/discover.ts tagsHref)
-          <Link
-            href={tagsHref([tag])}
-            rel="nofollow"
-            className="flex items-center gap-1 rounded-full border border-border/70 bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-[0_1px_2px_rgb(0_0_0/0.03)] transition hover:text-foreground lg:text-[13px]"
-          >
-            <Layers className="size-3.5" />
-            다른 태그와 함께 보기
-          </Link>
-        }
-      >
-        <FilterChips
-          label="정렬"
-          name="sort"
-          options={[
-            { value: "popular", label: "대화순" },
-            { value: "likes", label: "좋아요순" },
-            { value: "new", label: "최신순" },
-          ]}
-        />
-        <FilterChips label="관계 장르" name="pairing" options={PAIRING_FILTER_OPTIONS} />
-      </TabHeader>
-      {items.length ? <CoverGrid items={items} /> : <EmptyState title="조건에 맞는 캐릭터가 없어요" />}
+    <FilterPanel basePath={`/tags/${encodeURIComponent(tag)}`} params={params} className="flex flex-col gap-2">
+      <FilterRow title={items.length ? `#${tag}` : "태그"} showTitle>
+        <FilterPick label="정렬" name="sort" options={LIST_SORT_OPTIONS} />
+        <FilterPick label="관계" name="pairing" options={PAIRING_PICKS} />
+        {/* 태그 조합 주소(/tags?selected=…)라 크롤러가 따라가지 않게 nofollow (lib/discover.ts tagsHref) */}
+        <Link href={tagsHref([tag])} rel="nofollow" prefetch={false} className={CHIP_BOX}>
+          <ChipPill className="pl-3"><Plus aria-hidden className="size-4" />태그 더하기</ChipPill>
+        </Link>
+      </FilterRow>
+      {items.length ? <CoverGrid items={items} /> : (
+        <EmptyWorks title="이 태그의 작품이 아직 없어요" action={{ href: "/tags", label: "다른 태그 보기" }} />
+      )}
     </FilterPanel>
   );
 }

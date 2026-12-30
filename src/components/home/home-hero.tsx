@@ -7,6 +7,7 @@ import { startChat } from "@/app/(main)/chat/actions";
 import { usePosterPreview } from "@/components/character/poster-image";
 import { IntentLink as Link } from "@/components/layout/intent-link";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import type { HeroWork } from "./hero-picks";
 
 function StartButton({ left }: { left: number | null }) {
@@ -23,11 +24,11 @@ function StartButton({ left }: { left: number | null }) {
  * 휴대폰은 화면 끝까지 채운 표지가 아래에서 바탕색으로 녹고, 640px부터는 왼쪽 표지와 오른쪽 글로 나눈다.
  * 넓은 화면은 흐린 표지가 바탕이라 테마와 관계없이 흰 글자를 쓴다.
  */
-function Slide({ work, first, left }: { work: HeroWork; first: boolean; left: number | null }) {
+function Slide({ work, first, left, className }: { work: HeroWork; first: boolean; left: number | null; className?: string }) {
   // 작은 미리보기를 먼저 깔아 원본을 받는 동안에도 표지가 보인다.
   const preview = `url(${JSON.stringify(usePosterPreview(work.imageUrl))})`;
   return (
-    <article className="relative isolate aspect-[5/6] max-h-[34rem] w-full shrink-0 snap-start overflow-hidden sm:flex sm:aspect-auto sm:h-[21.25rem] sm:max-h-none sm:items-end sm:rounded-card sm:bg-[#1a141d] sm:text-white lg:h-[25rem]">
+    <article className={cn("relative isolate aspect-[5/6] max-h-[34rem] w-full shrink-0 snap-start overflow-hidden sm:flex sm:aspect-auto sm:h-[21.25rem] sm:max-h-none sm:items-end sm:rounded-card sm:bg-[#1a141d] sm:text-white lg:h-[25rem]", className)}>
       <span aria-hidden className="absolute -inset-[60px] -z-10 hidden bg-cover bg-[center_20%] brightness-[.38] saturate-125 blur-[50px] sm:block" style={{ backgroundImage: preview }} />
       <Link href={`/character/${work.id}`} aria-label={`${work.name} 작품 보기`}
         className="absolute! inset-0 bg-muted bg-cover bg-top focus-visible:-outline-offset-4 sm:relative! sm:inset-auto sm:aspect-[3/4] sm:h-full sm:shrink-0" style={{ backgroundImage: preview }}>
@@ -52,8 +53,8 @@ function Slide({ work, first, left }: { work: HeroWork; first: boolean; left: nu
   );
 }
 
-/** 홈 대표 작품. left는 비회원이 가입 없이 더 받을 수 있는 답변 수, 회원이면 null이다. */
-export function HomeHero({ works, left }: { works: HeroWork[]; left: number | null }) {
+/** 홈 대표 작품. left는 비회원이 가입 없이 더 받을 수 있는 답변 수, 회원이면 null이다. slideClassName으로 휴대폰 표지 높이를 줄인다. */
+export function HomeHero({ works, left, slideClassName }: { works: HeroWork[]; left: number | null; slideClassName?: string }) {
   const row = useRef<HTMLDivElement>(null);
   const [index, setIndex] = useState(0);
   if (!works.length) return null;
@@ -77,7 +78,7 @@ export function HomeHero({ works, left }: { works: HeroWork[]; left: number | nu
             if (b) setIndex(Math.min(works.length - 1, Math.round(el.scrollLeft / (b.offsetLeft - a.offsetLeft))));
           }}
           className="scrollbar-none relative flex snap-x snap-mandatory overflow-x-auto sm:scroll-px-[var(--catalog-gutter)] sm:gap-[var(--catalog-gutter)] sm:px-[var(--catalog-gutter)]">
-          {works.map((work, i) => <Slide key={work.id} work={work} first={i === 0} left={left} />)}
+          {works.map((work, i) => <Slide key={work.id} work={work} first={i === 0} left={left} className={slideClassName} />)}
         </div>
         {works.length > 1 && ([-1, 1] as const).map(dir => {
           const Icon = dir < 0 ? ChevronLeft : ChevronRight;
@@ -93,7 +94,7 @@ export function HomeHero({ works, left }: { works: HeroWork[]; left: number | nu
         <div className="-mb-3.5 flex justify-center max-sm:-mt-1">
           {works.map((work, i) => (
             <button key={work.id} type="button" aria-label={`${work.name} 보기`} aria-current={i === index ? "true" : undefined} onClick={() => go(i)}
-              className="group grid h-11 min-w-6 place-items-center px-[3px] focus-visible:-outline-offset-2">
+              className="group grid size-11 items-center justify-items-center px-[3px] first:justify-items-end last:justify-items-start focus-visible:-outline-offset-2">
               <span className="h-1.5 w-1.5 rounded-full bg-input transition-[width] group-aria-[current]:w-[18px] group-aria-[current]:bg-primary" />
             </button>
           ))}

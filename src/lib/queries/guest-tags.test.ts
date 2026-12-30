@@ -40,10 +40,11 @@ before(async () => {
     { ...base, name: "draft", chatCount: 98, status: "draft" },
     { ...base, name: "link", chatCount: 97, visibility: "link" },
   ]).returning();
-  const [x, y] = await db.insert(tags).values([{ name: "x", isPrimary: true }, { name: "y" }]).returning();
+  const [x, y, upper] = await db.insert(tags).values([{ name: "x", isPrimary: true }, { name: "y" }, { name: "Y" }]).returning();
   await db.insert(characterTags).values([
     ...works.map((w) => ({ characterId: w.id, tagId: x.id })),
     ...works.filter((w) => w.name !== "a").map((w) => ({ characterId: w.id, tagId: y.id })),
+    { characterId: works[0].id, tagId: upper.id },
   ]);
 });
 after(closeDb);
@@ -58,8 +59,11 @@ test("비회원 조합 결과는 DB에서 직접 읽은 목록과 순서까지 �
     }
   }
   assert.deepEqual((await guest.guestTagWorks(["x"], "popular", 60)).map((c) => c.name), ["b", "a", "d", "c"]);
+  // 대소문자만 다른 태그를 단 작품(a)도 같은 태그로 찾는다.
+  assert.deepEqual((await guest.guestTagWorks(["x", "y"], "popular", 60)).map((c) => c.name), ["b", "a", "d", "c"]);
   const { primary, popular } = await guest.guestTags();
   assert.deepEqual({ primary, popular }, await queries.explorerTags(null));
+  assert.deepEqual(popular, [{ name: "x", count: 4 }, { name: "y", count: 4 }]);
 });
 
 test("기억한 동안은 DB를 읽지 않고, 실패하면 5분까지만 마지막 값을 쓴다", async (t) => {

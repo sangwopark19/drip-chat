@@ -1,12 +1,13 @@
-import { cache } from "react";
+import { cache, Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { pickParams } from "@/lib/discover";
-import { FilterChips, FilterPanel, TopicLinks } from "@/components/discover/filter-chips";
-import { EmptyState } from "@/components/discover/section";
-import { CoverGrid } from "@/components/discover/tab-board";
+import { DiscoverPage } from "@/components/discover/discover-tabs";
+import { FilterPanel, FilterPick, TopicLinks } from "@/components/discover/filter-chips";
+import { LIST_SORT_OPTIONS, listSort, PAIRING_PICKS } from "@/components/discover/ranking-options";
+import { EmptyWorks } from "@/components/discover/section";
+import { CoverGrid, CoverGridSkeleton, FilterRow } from "@/components/discover/tab-board";
 import { GENRE_LABELS, genreFilter, visibleTopic, type Genre } from "@/lib/genre";
-import { PAIRING_FILTER_OPTIONS, pairingFilterOf } from "@/lib/pairing";
+import { pairingFilterOf } from "@/lib/pairing";
 import { PUBLIC_ORIGIN } from "@/lib/public-work";
 import { collectionTopics, listCharacters } from "@/lib/queries/characters";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
@@ -49,32 +50,35 @@ export function publicCollectionMetadata(title: string, description: string, url
 }
 
 /** 관계 장르와 무관하게 로맨스·단독작을 발견한다. 분류를 바꾸면 기존 소재 필터를 푼다. */
-export async function CollectionList({ genre, searchParams }: {
-  genre: "romance" | "drip-only";
-  searchParams: PageProps<"/drip-only">["searchParams"];
-}) {
+export function CollectionPage(props: { genre: "romance" | "drip-only"; searchParams: PageProps<"/drip-only">["searchParams"] }) {
+  return (
+    <DiscoverPage>
+      <Suspense fallback={<CoverGridSkeleton row />}>
+        <CollectionList {...props} />
+      </Suspense>
+    </DiscoverPage>
+  );
+}
+
+async function CollectionList({ genre, searchParams }: Parameters<typeof CollectionPage>[0]) {
   const basePath = `/${genre}`;
   const params = pickParams(await searchParams, ["sort", "pairing", "tag"]);
   const pairing = params.pairing === "none" ? "none" : pairingFilterOf(params.pairing);
-  const sort = params.sort === "likes" || params.sort === "new" ? params.sort : "popular";
+  const sort = listSort(params.sort);
   const [viewer, topics] = await Promise.all([getCurrentUser(), genreTopics(genre, pairing, false)]);
   const tag = visibleTopic(params.tag, topics);
   const items = await listCharacters({ viewer, ...genreFilter(genre, pairing), tag, sort, limit: 60 });
-  const filters = { sort, pairing, ...(tag && { tag }) };
+  const filters = { ...(sort !== "popular" && { sort }), ...(pairing !== "all" && { pairing }), ...(tag && { tag }) };
   return (
-    <FilterPanel basePath={basePath} params={filters} className="flex min-w-0 flex-col gap-5 pb-10 lg:gap-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <FilterChips label="관계 장르" name="pairing" rel="nofollow"
-          options={[...PAIRING_FILTER_OPTIONS, { value: "none", label: "관계 미지정" }]} />
-        <FilterChips label="정렬" name="sort" rel="nofollow"
-          options={[{ value: "popular", label: "대화순" }, { value: "likes", label: "좋아요순" }, { value: "new", label: "최신순" }]} />
-      </div>
-      <TopicLinks topics={topics} />
+    <FilterPanel basePath={basePath} params={filters} className="flex min-w-0 flex-col gap-2">
+      <FilterRow title={GENRE_LABELS[genre]}>
+        <FilterPick label="정렬" name="sort" rel="nofollow" options={LIST_SORT_OPTIONS} />
+        <FilterPick label="관계" name="pairing" rel="nofollow" options={[...PAIRING_PICKS, { value: "none", label: "정하지 않음" }]} />
+        <TopicLinks topics={topics} />
+      </FilterRow>
       {items.length ? <CoverGrid items={items} /> : (
-        <EmptyState title="이 조건으로 볼 수 있는 작품이 없어요"
-          action={<Link className="text-sm font-semibold text-primary" href={pairing !== "all" ? basePath : "/tags"}>
-            {pairing !== "all" ? "관계 장르 전체 보기" : "다른 소재 찾기"}
-          </Link>} />
+        <EmptyWorks title="조건에 맞는 작품이 없어요"
+          action={pairing !== "all" || tag ? { href: basePath, label: "조건 모두 지우기" } : { href: "/tags", label: "태그로 찾기" }} />
       )}
     </FilterPanel>
   );

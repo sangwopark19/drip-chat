@@ -12,6 +12,7 @@ import { roomLastLine } from "@/lib/queries/chats";
 import { homeSources } from "@/lib/queries/home-sources";
 import {
   accessibleWhere,
+  coverImageUrl,
   faceImageUrl,
   listableWhere,
   listCharacters,
@@ -246,9 +247,11 @@ export async function recentResumes(viewer: CurrentUser, limit = 8, excludeIds: 
   const recent = db
     .selectDistinctOn([chatRooms.characterId], {
       roomId: chatRooms.id,
+      characterId: chatRooms.characterId,
       resumeHint: chatRooms.resumeHint,
       name: characters.name,
       imageUrl: faceImageUrl.as("resume_image"),
+      coverUrl: coverImageUrl.as("resume_cover"),
       lastMessageAt: chatRooms.lastMessageAt,
       title: chatRooms.title,
       scenario: sql<string | null>`${characters.scenarios} -> ${chatRooms.scenarioIndex} ->> 'title'`.as("resume_scenario"),
@@ -264,19 +267,19 @@ export async function recentResumes(viewer: CurrentUser, limit = 8, excludeIds: 
 
 export type ResumeItem = Awaited<ReturnType<typeof recentResumes>>[number];
 
-/** 채팅 목록 빈 화면에서 첫 대화로 권하는 캐릭터 수 */
-const FIRST_CHAT_PICKS = 3;
+/** 채팅 목록과 마이에서 새 대화로 권하는 작품 수 */
+const FIRST_CHAT_PICKS = 6;
 
 /**
- * 대화가 하나도 없는 사람에게 채팅 목록에서 권할 캐릭터.
- * '당신을 위한 추천'(recommendForUser)은 대화 기록이 있어야 고를 수 있으므로, 공식 작품을 인기순으로 먼저 고르고
+ * 채팅 목록과 마이에서 새로 대화해 보라고 권할 작품. 이미 대화한 작품(excludeIds)은 뺀다.
+ * '오늘의 추천'(recommendForUser)은 대화 기록이 있어야 고를 수 있으므로, 공식 작품을 인기순으로 먼저 고르고
  * 모자라면 인기 작품으로 채운다. 관계 장르 선호·노출 조건(성인 필터 포함)은 홈 섹션과 같다.
  */
-export async function firstChatPicks(viewer: CurrentUser, pairing: string, limit = FIRST_CHAT_PICKS): Promise<CharacterCardData[]> {
+export async function firstChatPicks(viewer: CurrentUser, pairing: string, excludeIds: string[] = [], limit = FIRST_CHAT_PICKS): Promise<CharacterCardData[]> {
   const base = { viewer, preferPairing: pairing, sort: "popular" } as const;
-  const official = await listCharacters({ ...base, officialOnly: true, limit });
-  const rest =
-    official.length < limit ? await listCharacters({ ...base, excludeIds: official.map((c) => c.id), limit: limit - official.length }) : [];
+  const official = await listCharacters({ ...base, officialOnly: true, excludeIds, limit });
+  const rest = official.length < limit
+    ? await listCharacters({ ...base, excludeIds: [...excludeIds, ...official.map((c) => c.id)], limit: limit - official.length }) : [];
   return [...official, ...rest];
 }
 

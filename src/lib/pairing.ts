@@ -33,6 +33,9 @@ export const PAIRING_FILTER_OPTIONS: { value: PairingFilter; label: string; hint
   { value: "gl", label: "GL", hint: "여자와 여자의 이야기를 먼저 보여 드려요" },
 ];
 
+/** 공개작이 이보다 적은 관계는 홈 칩과 탐색 탭에 두지 않는다. 고르자마자 화면이 비지 않게 한다 */
+export const PAIRING_CHIP_MIN = 4;
+
 /** 홈 추천 관계 장르 쿠키 (all | bl | hl | gl). 계정 설정보다 앞선다 */
 export const PAIRING_COOKIE = "drip_pairing";
 

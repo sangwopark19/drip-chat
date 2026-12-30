@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
+import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import { closeDb, db, getDb } from "@/db";
-import { categories, characters, characterTags, chatRooms, contentBlocks, homeSections, messages, tags, user, userBlocks } from "@/db/schema";
+import { categories, characters, characterTags, chatRooms, checkIns, contentBlocks, homeSections, messages, tags, user, userBlocks } from "@/db/schema";
 import { genreFilter, visibleTopic } from "@/lib/genre";
 import type { CurrentUser } from "@/lib/session";
+import { kstDay } from "@/lib/points";
 
 // Next 요청 바깥에서도 조회·권한 조건은 실제 SQL로 검사한다.
 export async function connection() {}
@@ -15,6 +17,8 @@ let queries: typeof import("./characters");
 let social: typeof import("./social");
 let home: typeof import("./home");
 let chats: typeof import("./chats");
+let discoverTabs: typeof import("./discover-tabs");
+let wallet: typeof import("./wallet");
 let roomActions: typeof import("@/app/(main)/chats/actions");
 let reader: CurrentUser | null = { id: "viewer" } as CurrentUser;
 export async function getCurrentUser() { return reader; }
@@ -37,6 +41,8 @@ before(async () => {
     social = await import("./social");
     home = await import("./home");
     chats = await import("./chats");
+    discoverTabs = await import("./discover-tabs");
+    wallet = await import("./wallet");
     roomActions = await import("@/app/(main)/chats/actions");
   } finally {
     hooks.deregister();
@@ -170,4 +176,32 @@ test("성인작 잠금 화면은 상세 접근과 공개 목록의 인증 기준
   assert.equal(queries.characterAccess(work, null, false), "adult_closed");
   assert.equal(queries.characterAccess({ ...work, visibility: "private" }, null), "private");
   assert.equal(queries.characterAccess({ ...work, reviewStatus: "pending" }, null), "reviewing");
+});
+
+test("탐색 탭은 실제로 공개한 작품만 세고 성인작은 볼 수 있는 사람에게만 더한다", async () => {
+  await db.update(characters).set({ publishedAt: new Date(Date.now() - 3_600_000) }).where(eq(characters.id, workIds.get("무관")!));
+  const { general, all } = await discoverTabs.countTabWorks();
+  assert.deepEqual(general, { "/bl": 1, "/hl": 1, "/gl": 2, "/romance": 8, "/new": 1, "/today": 1, "/drip-only": 1, "/official": 2 });
+  assert.deepEqual(all, { ...general, "/romance": 9 });
+});
+
+test("첫 대화 추천은 공식작을 앞세우고 이미 대화한 작품을 뺀다", async () => {
+  const [official, other] = [workIds.get("표제")!, workIds.get("로판")!];
+  const all = (await home.firstChatPicks(reader!, "all")).map(c => c.id);
+  assert.equal(all.length, 6);
+  assert.deepEqual(new Set(all.slice(0, 2)), new Set([official, workIds.get("같은 제작자")!]));
+  const rest = (await home.firstChatPicks(reader!, "all", [official, other], 20)).map(c => c.id);
+  assert.equal(rest[0], workIds.get("같은 제작자"));
+  assert.equal(new Set(rest).size, rest.length);
+  assert.ok(!rest.includes(official) && !rest.includes(other));
+});
+
+test("홈·마이의 출석 버튼은 오늘 받을 크라운을 보이고, 이미 받았거나 정지된 계정에는 없다", async () => {
+  const me = { id: "viewer", emailVerified: true, suspendedUntil: null };
+  const reward = await wallet.todayReward(me);
+  assert.ok(reward && reward > 0);
+  assert.equal(reward, (await wallet.checkinStatus(me.id)).preview.total);
+  assert.equal(await wallet.todayReward({ ...me, suspendedUntil: new Date(Date.now() + 60_000) }), null);
+  await db.insert(checkIns).values({ userId: me.id, day: kstDay(), reward });
+  assert.equal(await wallet.todayReward(me), null);
 });

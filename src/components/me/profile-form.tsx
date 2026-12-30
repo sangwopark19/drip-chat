@@ -15,7 +15,7 @@ import { BIO_MAX, NICKNAME_MAX } from "./limits";
 
 type Profile = { name: string; bio: string; image: string | null };
 
-export function ProfileForm({ profile }: { profile: Profile }) {
+export function ProfileForm({ profile, creator }: { profile: Profile; creator: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [image, setImage] = useState(profile.image);
   const [name, setName] = useState(profile.name);
@@ -142,7 +142,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
             value={bio}
             maxLength={BIO_MAX}
             onChange={(e) => setBio(e.target.value)}
-            placeholder="제작자 페이지에 보일 한 줄 소개를 적어 주세요"
+            placeholder={creator ? "제작자 페이지에 보일 한 줄 소개를 적어 주세요" : "한 줄 소개를 적어 주세요"}
             className="min-h-20 rounded-xl px-3"
           />
         </div>

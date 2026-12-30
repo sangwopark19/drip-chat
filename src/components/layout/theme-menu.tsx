@@ -14,7 +14,7 @@ const choices = [
   { value: "dark", label: "다크", icon: Moon },
 ] as const;
 
-/** 화면 테마 고르기. label을 주면 아이콘 대신 이름이 보이는 버튼이 된다 (푸터) */
+/** 화면 테마 고르기. label을 주면 아이콘 대신 이름이 보이는 버튼이 된다 (푸터·마이) */
 export function ThemeMenu({ label = false }: { label?: boolean }) {
   const { theme, setTheme } = useTheme();
   return (
@@ -30,7 +30,7 @@ export function ThemeMenu({ label = false }: { label?: boolean }) {
         <DropdownMenuLabel>화면 테마</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
           {choices.map(({ value, label, icon: Icon }) => (
-            <DropdownMenuRadioItem key={value} value={value}><Icon aria-hidden />{label}</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem key={value} value={value} className="min-h-11 pl-2.5"><Icon aria-hidden />{label}</DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>

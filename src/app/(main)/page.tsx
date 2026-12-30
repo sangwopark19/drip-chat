@@ -7,13 +7,14 @@ import { Campaigns } from "@/components/discover/banner-carousel";
 import { RowSkeleton } from "@/components/discover/section";
 import { StripBanners } from "@/components/discover/strip-banner";
 import { AdHome } from "@/components/home/ad-home";
-import { homeFeed } from "@/components/home/first-shelves";
+import { homeFeed, rowSpread } from "@/components/home/first-shelves";
 import { pairingChips, pickHeroes } from "@/components/home/hero-picks";
 import { HomeCatalog } from "@/components/home/home-catalog";
 import { HomeHero } from "@/components/home/home-hero";
 import { CoverRow, GuestResume, ResumeLine, SectionHead } from "@/components/home/home-sections";
 import { PairingChips } from "@/components/home/pairing-chips";
-import { PublicCovers } from "@/components/home/public-covers";
+import { AdultEntry, PublicCovers } from "@/components/home/public-covers";
+import { CheckinButton } from "@/components/store/checkin-button";
 import { Button } from "@/components/ui/button";
 import { isChristmasAd } from "@/lib/ad-home";
 import { latestDevNoteMemo } from "@/lib/dev-notes/data";
@@ -29,6 +30,7 @@ import { openScenes, pairingCounts } from "@/lib/queries/home-hero";
 import { homeLineup, readHomeLineups } from "@/lib/queries/home-lineup";
 import { homePicks } from "@/lib/queries/home-picks";
 import { publicCovers } from "@/lib/queries/public-covers";
+import { todayReward } from "@/lib/queries/wallet";
 import { canSeeAdult, getCurrentUser } from "@/lib/session";
 import { discoverSettings } from "@/lib/settings";
 
@@ -57,8 +59,11 @@ async function LatestDevNote() {
   return <DevNoteStrip note={note} />;
 }
 
+/** 순서가 뜻인 줄: 행사 편성과 'BL 인기 TOP'처럼 좋아요순을 내건 관계 줄 */
+const ORDERED_KINDS = new Set(["contest", "boost", "bl", "hl", "gl"]);
+
 /*
- * 위에서부터 관계 칩, 이어하기, 대표 작품, 지금 인기, 새로 온 작품, 성인 작품, 편성한 줄, 모든 작품 순서다.
+ * 위에서부터 관계 칩, 이어하기와 오늘 받을 출석, 대표 작품, 지금 인기, 새로 온 작품, 성인 작품, 편성한 줄, 모든 작품 순서다.
  * 관리자 '홈 캐릭터'의 첫 화면 순서는 대표와 모든 작품에, '홈 섹션'은 가로 줄에 쓴다.
  */
 async function HomeContent({ searchParams }: HomeQuery) {
@@ -69,7 +74,7 @@ async function HomeContent({ searchParams }: HomeQuery) {
   const token = cookieStore.get(GUEST_COOKIE)?.value;
   const pairing = resolvePairingFilter(cookieStore.get(PAIRING_COOKIE)?.value, viewer?.preferredPairing);
   const showAd = !viewer && isChristmasAd(params);
-  const [sections, personal, trial, left, banners, strips, note, ad, lineup, picks, popular, recent, covers, adult, counts] = await Promise.all([
+  const [sections, personal, trial, left, banners, strips, note, ad, lineup, picks, popular, recent, covers, adult, counts, reward] = await Promise.all([
     getHomeSections(viewer, pairing),
     viewer ? homePersonal(viewer, pairing, config.later) : null,
     viewer ? null : guestResume(token),
@@ -87,6 +92,7 @@ async function HomeContent({ searchParams }: HomeQuery) {
     settings.adultContentVisible && canSeeAdult(viewer)
       ? listCharacters({ viewer, adultOnly: true, preferPairing: pairing, sort: "popular", limit: ROW_SIZE }) : [],
     pairingCounts(viewer),
+    viewer ? todayReward(viewer) : null,
   ]);
 
   const groups: HomeSection[] = [...sections];
@@ -98,23 +104,40 @@ async function HomeContent({ searchParams }: HomeQuery) {
   const feed = homeFeed(groups, lineup, new Set(config.later), lineups, picks);
   const cards = (ids: string[]) => ids.map(id => feed.works.get(id)!);
   const boost = feed.shelves.find(shelf => shelf.id === "contest-boost")?.ids ?? [];
-  const newest = [...new Set([...boost, ...recent.map(c => c.id)])].slice(0, ROW_SIZE);
   const byId = new Map(recent.map(c => [c.id, c]));
-  const shelves = feed.shelves.filter(shelf => shelf.id !== "contest-boost" && !["popular", "new"].includes(shelf.kind));
 
   const candidates = [...lineup.filter(c => !config.later.includes(c.id)), ...picks.works];
-  const heroes = ad ? [] : pickHeroes(candidates, await openScenes(candidates.map(c => c.id)), pairing,
+  const picked = ad ? [] : pickHeroes(candidates, await openScenes(candidates.map(c => c.id)), pairing,
     new Set(sections.flatMap(section => section.contestTag ?? [])));
+  // 바로 위 이어하기나 바로 아래 '지금 인기' 1위와 같은 작품은 대표의 끝으로 보낸다.
+  const near = (work: { id: string }) => work.id === popular[0]?.id || work.id === personal?.resume?.characterId || !!trial?.path.includes(work.id);
+  const heroes = [...picked.filter(work => !near(work)), ...picked.filter(near)];
+  const rows = rowSpread();
+  rows.keep(heroes.map(work => work.id));
+  rows.keep(popular.map(c => c.id));
+  const newest = rows.spread([...new Set([...boost, ...recent.map(c => c.id)])].slice(0, ROW_SIZE));
+  const shelves = feed.shelves
+    .filter(shelf => shelf.id !== "contest-boost" && !["popular", "new"].includes(shelf.kind))
+    .map(shelf => {
+      const ids = shelf.ids.slice(0, ROW_SIZE);
+      return { ...shelf, ids: shelf.ranked || ORDERED_KINDS.has(shelf.kind) ? rows.keep(ids) : rows.spread(ids) };
+    });
   const chips = <PairingChips value={pairing} options={pairingChips(counts, pairing)} />;
-  const adultRow = covers.length ? <PublicCovers items={covers} /> : <CoverRow title="성인 작품" href="/adult" items={adult} />;
+  // 심사한 표지가 없어도 인증 전 방문자가 성인 작품으로 갈 길은 남긴다. 인증하고 보기를 끈 계정에는 권하지 않는다.
+  const adultRow = covers.length ? <PublicCovers items={covers} />
+    : settings.adultContentVisible && !viewer?.adultVerifiedAt && !showAd ? <AdultEntry />
+    : <CoverRow title="성인 작품" href="/adult" items={adult} />;
 
   if (!feed.ids.length) return <>{chips}{ad ? <AdHome ad={ad} /> : null}{covers.length ? adultRow : <HomeEmpty />}<HomeEnd strips={strips} note={note} /></>;
   return (
     <>
       {ad ? <div className="mb-2"><AdHome ad={ad} /></div> : <h1 className="sr-only">홈</h1>}
       <div className="pt-1 pb-2 lg:pt-0">{chips}</div>
-      {personal?.resume ? <div className="pt-1 pb-3"><ResumeLine item={personal.resume} lead={personal.lead} /></div>
-        : trial ? <div className="pt-1 pb-3"><GuestResume trial={trial} /></div> : null}
+      <div className="flex flex-col gap-2 pt-1 pb-3 empty:hidden sm:flex-row sm:items-center sm:gap-3">
+        {personal?.resume ? <ResumeLine item={personal.resume} lead={personal.lead} /> : trial ? <GuestResume trial={trial} /> : null}
+        {/* 받은 뒤에도 같은 자리에 결과가 남도록 회원에게는 늘 그린다 */}
+        {viewer && <CheckinButton reward={reward} track="home_checkin" />}
+      </div>
       <HomeHero works={heroes} left={left} />
       <div className="mt-[1.875rem] flex min-w-0 flex-col gap-[1.875rem] lg:mt-10 lg:gap-10">
         <CoverRow title="지금 인기" description="최근 7일 대화순 · 접속할 때마다 갱신" ranked items={popular} priority={!heroes.length}
@@ -125,7 +148,7 @@ async function HomeContent({ searchParams }: HomeQuery) {
         {adultRow}
         <Campaigns banners={banners} />
         {shelves.map(shelf => (
-          <CoverRow key={shelf.id} title={shelf.title} description={shelf.description} href={shelf.href} ranked={shelf.ranked} items={cards(shelf.ids.slice(0, ROW_SIZE))} />
+          <CoverRow key={shelf.id} title={shelf.title} description={shelf.description} href={shelf.href} ranked={shelf.ranked} items={cards(shelf.ids)} />
         ))}
         <section aria-label="모든 작품" className="flex min-w-0 flex-col">
           <div className="mb-1 lg:mb-2"><SectionHead title="모든 작품" href="/tags" linkLabel="태그로 찾기" /></div>

@@ -32,6 +32,23 @@ export function promotionOrder(config: Pick<HomeLineup, "opening" | "later">, ca
   return { opening, later: [...later, ...rest] };
 }
 
+/** 넓은 화면에서 넘기지 않고 보이는 표지 수 */
+const ROW_HEAD = 6;
+
+/**
+ * 홈 가로 줄을 위에서부터 놓으며 같은 표지로 시작하는 줄이 이어지지 않게 한다.
+ * keep은 순위·행사 편성·관계별 인기처럼 순서가 뜻인 줄, spread는 위에서 덜 보인 작품을 앞에 세우는 줄이다. 빼는 작품은 없다.
+ */
+export function rowSpread() {
+  const seen = new Map<string, number>();
+  const count = (id: string) => seen.get(id) ?? 0;
+  const keep = (ids: string[]) => {
+    for (const id of ids.slice(0, ROW_HEAD)) seen.set(id, count(id) + 1);
+    return ids;
+  };
+  return { keep, spread: (ids: string[]) => keep([...ids].sort((a, b) => count(a) - count(b))) };
+}
+
 /** 뒤로 미룬 작품은 첫 묶음에 넣지 않고 첫 더보기의 중간에서 이어 붙인다. */
 function pages(ids: string[], later: string[]) {
   const firstCount = Math.min(HOME_PAGE_SIZE, ids.length);

@@ -1,3 +1,4 @@
+import { tagKey } from "@/lib/discover";
 import { pairingFilterOf } from "@/lib/pairing";
 
 export const GENRE_LABELS = {
@@ -25,7 +26,7 @@ export function genreFilter(genre: Genre, filter?: string): Collection {
   };
 }
 
-/** 링크에 있는 임의 문구·다른 분류에서 쓰던 태그를 새 화면의 버튼이나 검색 조건으로 쓰지 않는다. */
+/** 링크에 있는 임의 문구·다른 분류에서 쓰던 태그를 새 화면의 버튼이나 검색 조건으로 쓰지 않는다. 대소문자만 다르면 목록에 있는 이름으로 맞춘다. */
 export function visibleTopic(topic: string | undefined, options: string[]) {
-  return topic && options.includes(topic) ? topic : undefined;
+  return topic && options.find(option => tagKey(option) === tagKey(topic));
 }

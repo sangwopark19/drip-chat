@@ -8,9 +8,11 @@ import {
   toggleTagHref,
   kstDayStart,
   MAX_SELECTED_TAGS,
+  mergeTags,
   parseSelectedTags,
   pickRising,
   pinnedTagOf,
+  stockedTabs,
   tagsHref,
 } from "@/lib/discover";
 
@@ -64,7 +66,7 @@ describe("급상승 신작 고르기", () => {
 });
 
 describe("탐색 탭", () => {
-  it("오늘 신작은 신작 랭킹 바로 뒤에 있다", () => {
+  it("오늘 신작은 신작 바로 뒤에 있다", () => {
     const hrefs = discoverTabs(null).map((t) => t.href);
     assert.equal(hrefs[hrefs.indexOf("/new") + 1], "/today");
   });
@@ -107,7 +109,7 @@ describe("탐색 탭", () => {
     assert.equal(activeTabHref(discoverTabs(null), pinnedHref), "/tags");
   });
 
-  it("오늘 신작과 신작 랭킹, 카테고리 상세를 구분하고, 탐색 탭이 아닌 경로는 활성이 없다", () => {
+  it("오늘 신작과 신작, 카테고리 상세를 구분하고, 탐색 탭이 아닌 경로는 활성이 없다", () => {
     const tabs = discoverTabs(null);
     assert.equal(activeTabHref(tabs, "/today"), "/today");
     assert.equal(activeTabHref(tabs, "/new"), "/new");
@@ -116,6 +118,36 @@ describe("탐색 탭", () => {
     assert.equal(activeTabHref(tabs, "/me"), null);
     // 잘못 인코딩된 경로도 오류 없이 처리한다
     assert.equal(activeTabHref(tabs, "/tags/%E0"), "/tags");
+  });
+});
+
+describe("작품이 적은 탐색 탭 감추기", () => {
+  const tabs = discoverTabs("순애", { adult: true });
+  const hrefs = (list: typeof tabs) => list.map((t) => t.href);
+
+  it("네 편보다 적은 탭만 빼고, 세지 않는 탭과 지금 보는 탭은 남긴다", () => {
+    const counts = { "/bl": 4, "/hl": 3, "/gl": 0, "/romance": 12, "/new": 9, "/today": 1, "/drip-only": 4, "/official": 2 };
+    assert.deepEqual(hrefs(stockedTabs(tabs, counts, 4, "/")), [
+      "/", "/bl", "/romance", "/ranking", "/new", "/drip-only", "/categories", "/tags", "/adult", `/tags/${encodeURIComponent("순애")}`,
+    ]);
+    assert.ok(hrefs(stockedTabs(tabs, counts, 4, "/today")).includes("/today"));
+  });
+
+  it("수를 읽지 못했으면 모든 탭을 보인다", () => {
+    assert.deepEqual(stockedTabs(tabs, null, 4, null), tabs);
+  });
+});
+
+describe("대소문자만 다른 태그", () => {
+  it("많이 쓴 이름 하나로 합치고 수를 더해 다시 줄 세운다", () => {
+    const rows = [{ name: "순애", count: 5 }, { name: "BL", count: 4 }, { name: "집착", count: 4 }, { name: "bl", count: 3 }];
+    assert.deepEqual(mergeTags(rows), [{ name: "BL", count: 7 }, { name: "순애", count: 5 }, { name: "집착", count: 4 }]);
+    assert.equal(rows[1].count, 4);
+  });
+
+  it("주소에 같은 태그가 두 번 있으면 하나만 고르고, 다른 표기로 눌러도 해제된다", () => {
+    assert.deepEqual(parseSelectedTags("BL,bl,집착"), ["BL", "집착"]);
+    assert.equal(toggleTagHref(["bl", "집착"], "BL"), tagsHref(["집착"]));
   });
 });
 
