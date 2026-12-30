@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { cn } from "@/lib/utils";
+import { List } from "lucide-react";
+import { PageHeader } from "@/components/layout/page-header";
+import { CHIP_BOX, ChipPill } from "@/components/ui/chip";
 import { publicCoverPolicy, PUBLIC_COVER_DATE, PUBLIC_COVER_RULE } from "./policies/public-cover";
 import { MOBILE_POLICY_DATE, mobileReminder, mobileSection } from "./policies/mobile";
 import { companyRows } from "./company";
@@ -59,24 +61,24 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
   const previousHref = !replacedBy && findPreviousPolicy(policy.slug) ? `/policy/${policy.slug}/previous` : undefined;
   return (
     <article className="flex flex-col gap-6">
-      <header className="flex flex-col gap-2 border-b border-border/70 pb-5">
-        <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">
-          {policy.title}
-          {replacedBy && " (개정 전)"}
-        </h1>
-        <p className="text-sm text-muted-foreground">{policy.summary}</p>
-        <p className="text-xs text-muted-foreground">
+      <div className="flex flex-col gap-1 border-b border-border/70 pb-5">
+        <PageHeader
+          title={<>{policy.title}{replacedBy && " (개정 전)"}</>}
+          back={replacedBy ? { href: `/policy/${policy.slug}`, label: replacedBy.title } : { href: "/policy", label: "운영 정책" }}
+          description={policy.summary}
+        />
+        <p className="text-label text-muted-foreground">
           {mobile || cover ? "본문 시행일" : "시행일"} {effectiveDateLabel(policy.effectiveDate)}
           {previousHref && (
             <>
               {" · "}
-              <Link href={previousHref} className="underline underline-offset-2 hover:text-foreground">
+              <Link href={previousHref} className="relative underline underline-offset-2 after:absolute after:-inset-x-2 after:-inset-y-3.5 hover:text-foreground">
                 개정 전 내용 보기
               </Link>
             </>
           )}
         </p>
-      </header>
+      </div>
 
       {replacedBy ? (
         <p role="note" className="rounded-xl border border-border bg-muted/40 px-4 py-3 text-sm leading-relaxed text-foreground/90">
@@ -101,7 +103,7 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
           <h2 className="font-semibold">웹 공개 표지 기준 · {effectiveDateLabel(PUBLIC_COVER_DATE)}부터 적용</h2>
           <p className="mt-2">{PUBLIC_COVER_RULE}</p>
           <p className="mt-2">작품을 고르기 전에 기본 정보를 볼 수 있도록 공개 범위를 변경했어요. 별도 사전 공지 기간 없이 적용하며, 기존 회원이 변경에 동의한 것으로 간주하지 않아요.</p>
-          <details className="mt-2"><summary className="cursor-pointer font-semibold">변경 전 문구 보기</summary><p>{cover.before}</p></details>
+          <details className="mt-2"><summary className="-my-3 cursor-pointer py-3 font-semibold">변경 전 문구 보기</summary><p>{cover.before}</p></details>
         </section>
       )}
 
@@ -115,7 +117,7 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
               {policy.slug === "terms" && " 앱 구매에 관한 내용은 아래 일반 조항보다 이 구매처별 조건을 먼저 적용해요."}
             </p>
             {mobile.blocks.map((block, i) => <Block key={i} block={block} />)}
-            <Link href={policy.slug === "terms" ? "/policy/privacy#mobile" : "/policy/terms#mobile"} className="font-medium underline underline-offset-2">
+            <Link href={policy.slug === "terms" ? "/policy/privacy#mobile" : "/policy/terms#mobile"} className="-my-2.5 w-fit py-2.5 font-medium underline underline-offset-2">
               {policy.slug === "terms" ? "앱 개인정보 처리 안내" : "앱 구매 조건과 유효기간"}
             </Link>
           </div>
@@ -124,12 +126,12 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
 
       {policy.intro && <p className="text-[15px] leading-relaxed text-foreground/90">{policy.intro}</p>}
 
-      <nav aria-label="목차" className="border-y py-4">
-        <p className="mb-2 text-sm font-semibold text-muted-foreground">목차</p>
-        <ol className="grid grid-cols-1 gap-1 text-sm sm:grid-cols-2">
+      <nav id="toc" aria-label="차례" className="scroll-mt-20 border-y py-3">
+        <p className="text-sub font-semibold text-muted-foreground">차례</p>
+        <ol className="grid grid-cols-1 gap-x-4 text-sm sm:grid-cols-2">
           {policy.sections.map((s, i) => (
             <li key={s.title}>
-              <a href={`#s${i + 1}`} className="text-muted-foreground hover:text-foreground hover:underline">
+              <a href={`#s${i + 1}`} className="flex min-h-11 items-center break-keep text-muted-foreground hover:text-foreground hover:underline">
                 {sectionHeading(policy, i, s.title)}
               </a>
             </li>
@@ -137,6 +139,8 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
         </ol>
       </nav>
 
+      {/* 본문을 읽는 동안에만 화면 구석에 「차례」가 붙는다. 본문 묶음이 끝나면 제자리(묶음 아래)에 놓여 글을 가리지 않는다. */}
+      <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-8">
         {policy.sections.map((s, i) => (
           <section key={s.title} id={`s${i + 1}`} className="scroll-mt-20">
@@ -175,6 +179,10 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
           ))}
         </dl>
       </section>
+      <a href="#toc" className="sticky bottom-[calc(var(--bottom-nav)+0.25rem)] z-10 flex min-h-11 w-fit items-center gap-1.5 self-end rounded-full border bg-popover px-4 text-sub font-semibold shadow-[0_10px_30px_rgb(0_0_0/0.18)] hover:bg-muted lg:bottom-4 xl:translate-x-[calc(100%+1.5rem)] dark:shadow-[0_10px_30px_rgb(0_0_0/0.45)]">
+        <List aria-hidden className="size-4" />차례
+      </a>
+      </div>
 
       <PolicyNav current={replacedBy ? undefined : policy.slug} />
     </article>
@@ -184,20 +192,10 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
 /** 다른 정책으로 이동 */
 export function PolicyNav({ current }: { current?: string }) {
   return (
-    <nav aria-label="운영 정책" className="flex flex-wrap gap-1.5">
+    <nav aria-label="운영 정책" className="flex flex-wrap gap-x-1.5">
       {POLICIES.map((p) => (
-        <Link
-          key={p.slug}
-          href={`/policy/${p.slug}`}
-          aria-current={p.slug === current ? "page" : undefined}
-          className={cn(
-            "rounded-full border px-3 py-1.5 text-xs transition-colors",
-            p.slug === current
-              ? "border-primary/50 bg-primary/15 font-semibold text-primary"
-              : "border-border bg-muted/30 text-muted-foreground hover:text-foreground",
-          )}
-        >
-          {p.title}
+        <Link key={p.slug} href={`/policy/${p.slug}`} aria-current={p.slug === current ? "page" : undefined} className={CHIP_BOX}>
+          <ChipPill selected={p.slug === current} className="px-3.5 text-[13px]">{p.title}</ChipPill>
         </Link>
       ))}
     </nav>

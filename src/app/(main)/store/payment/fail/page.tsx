@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { PageFrame } from "@/components/layout/page-header";
 import { won } from "@/components/store/format";
 import { PaymentResult, PaymentResultSkeleton, ResultRows } from "@/components/store/payment-result";
 import { ReportPayResult } from "@/components/store/report-pay-result";
@@ -17,11 +18,11 @@ export const metadata: Metadata = { title: "결제 실패", robots: { index: fal
 
 export default function PaymentFailPage(props: PageProps<"/store/payment/fail">) {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col px-4 py-8 sm:py-12">
+    <PageFrame width="read">
       <Suspense fallback={<PaymentResultSkeleton />}>
         <FailContent searchParams={props.searchParams} />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 

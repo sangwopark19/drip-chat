@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { PageFrame } from "@/components/layout/page-header";
 import { AnalyticsSettings } from "@/components/legal/analytics-settings";
 import { findPolicy, POLICY_SLUGS } from "@/components/legal/policies";
 import { PolicyDocument } from "@/components/legal/policy-document";
@@ -18,11 +19,11 @@ export async function generateMetadata({ params }: PageProps<"/policy/[slug]">):
 
 export default function PolicyPage({ params }: PageProps<"/policy/[slug]">) {
   return (
-    <div className="mx-auto w-full max-w-3xl px-[var(--catalog-gutter)] py-6 sm:py-10">
-      <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
+    <PageFrame width="read">
+      <Suspense fallback={<Skeleton className="h-96 w-full rounded-card" />}>
         <PolicyContent params={params} />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 
@@ -33,8 +34,8 @@ async function PolicyContent({ params }: { params: PageProps<"/policy/[slug]">["
     <>
       <PolicyDocument policy={policy} />
       {policy.slug === "cookies" && (
-        <div className="mt-6">
-          <AnalyticsSettings />
+        <div className="mt-3">
+          <AnalyticsSettings className="sm:p-5" />
         </div>
       )}
     </>

@@ -5,11 +5,34 @@ import type { CheckoutReturn } from "@/components/chat/checkout-reading";
 import { StoreReturnLink } from "./store-return-link";
 import { ReturnToRoom } from "./return-to-room";
 import { CARD } from "@/components/home/home-sections";
+import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 
-/** 결제 결과 카드 (성공·실패·카드 등록 공용). 상점과 같은 카드에 둔다. */
+/**
+ * 결과 화면이 함께 쓰는 틀: 표시(아이콘·사진), 제목, 한 줄 설명, 내용, 다음 할 일 버튼 하나와 보조 하나.
+ * 결제 결과·카드 등록·친구 초대·대화 시작 만료가 쓴다. PageFrame width="read" 안에 둔다.
+ */
+export function ResultBody({ media, title, description, children, actions }: {
+  media?: ReactNode;
+  title: ReactNode;
+  description?: ReactNode;
+  children?: ReactNode;
+  /** size="cta" 버튼. 채운 버튼은 하나만 둔다 */
+  actions?: ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-4 pt-2">
+      {media}
+      <PageHeader title={title} description={description} />
+      {children}
+      {actions && <div className="flex flex-col gap-2 sm:flex-row">{actions}</div>}
+    </section>
+  );
+}
+
+/** 결제 결과 (성공·실패·카드 등록 공용) */
 export function PaymentResult({
   ok,
   title,
@@ -26,46 +49,31 @@ export function PaymentResult({
 }) {
   const Icon = ok ? CheckCircle2 : XCircle;
   return (
-    <section className={cn("flex flex-col items-center gap-5 rounded-3xl p-6 text-center sm:p-8", CARD)}>
-      <span
-        className={cn(
-          "flex size-14 items-center justify-center rounded-full",
-          ok ? "bg-primary text-primary-foreground shadow-lg shadow-primary/25" : "bg-rose-500/15 text-rose-400",
-        )}
-      >
-        <Icon className="size-7" />
-      </span>
-      <div className="flex flex-col gap-1.5">
-        <h1 className="text-xl font-bold tracking-tight">{title}</h1>
-        {description && <p className="text-sm leading-relaxed text-muted-foreground">{description}</p>}
-      </div>
+    <ResultBody
+      media={<Icon aria-hidden className={cn("size-10", ok ? "text-primary" : "text-destructive")} />}
+      title={title}
+      description={description}
+      actions={actions.map((a) => a.checkout ? (
+        <ReturnToRoom key={a.href} checkout={a.checkout} href={a.href} label={a.label} />
+      ) : (
+        // 세로로 쌓일 때 flex-1(기준 0)이면 높이가 글자만큼 줄어들어, 가로로 놓일 때만 너비를 나눈다.
+        <Button key={a.href + a.label} asChild size="cta" variant={a.primary ? "default" : "outline"} className="sm:flex-1">
+          {a.back ? <StoreReturnLink fallback={{ href: a.href, label: a.label }} /> : <Link href={a.href}>{a.label}</Link>}
+        </Button>
+      ))}
+    >
       {children}
-      <div className="flex w-full flex-col gap-2 sm:flex-row">
-        {actions.map((a) => a.checkout ? (
-          <ReturnToRoom key={a.href} checkout={a.checkout} href={a.href} label={a.label} />
-        ) : (
-          <Button
-            key={a.href + a.label}
-            asChild
-            variant={a.primary ? "default" : "outline"}
-            // 세로로 쌓일 때 flex-1(기준 0)이면 높이가 글자만큼 줄어들어, 가로로 놓일 때만 너비를 나눈다.
-            className={cn("h-11 font-semibold sm:flex-1", a.primary && "bg-primary text-primary-foreground")}
-          >
-            {a.back ? <StoreReturnLink fallback={{ href: a.href, label: a.label }} /> : <Link href={a.href}>{a.label}</Link>}
-          </Button>
-        ))}
-      </div>
-    </section>
+    </ResultBody>
   );
 }
 
 export function ResultRows({ rows }: { rows: { label: string; value: ReactNode }[] }) {
   return (
-    <dl className="flex w-full flex-col divide-y divide-border/60 rounded-2xl bg-muted/50 text-sm">
+    <dl className={cn("flex w-full flex-col divide-y divide-border/60 rounded-card text-sm", CARD)}>
       {rows.map((r) => (
-        <div key={r.label} className="flex items-center justify-between gap-3 px-4 py-2.5">
-          <dt className="text-muted-foreground">{r.label}</dt>
-          <dd className="min-w-0 truncate text-right font-medium tabular-nums">{r.value}</dd>
+        <div key={r.label} className="flex items-center justify-between gap-3 px-4 py-3">
+          <dt className="shrink-0 text-muted-foreground">{r.label}</dt>
+          <dd className="min-w-0 text-right font-medium tabular-nums [overflow-wrap:anywhere]">{r.value}</dd>
         </div>
       ))}
     </dl>
@@ -74,12 +82,12 @@ export function ResultRows({ rows }: { rows: { label: string; value: ReactNode }
 
 export function PaymentResultSkeleton() {
   return (
-    <div className={cn("flex flex-col items-center gap-5 rounded-3xl p-8", CARD)} aria-busy>
-      <Skeleton className="size-14 rounded-full" />
-      <Skeleton className="h-6 w-40" />
+    <div className="flex flex-col gap-4 pt-2" aria-busy>
+      <Skeleton className="size-10 rounded-full" />
+      <Skeleton className="h-8 w-48" />
       <Skeleton className="h-4 w-56" />
-      <Skeleton className="h-28 w-full rounded-2xl" />
-      <Skeleton className="h-10 w-full rounded-xl" />
+      <Skeleton className="h-28 w-full rounded-card" />
+      <Skeleton className="h-12 w-full rounded-full" />
     </div>
   );
 }

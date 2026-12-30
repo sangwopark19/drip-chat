@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { PageFrame, PageHeader } from "@/components/layout/page-header";
 import { MarkNoticesSeen } from "@/components/notifications/mark-notices-seen";
 import { NoticeList } from "@/components/notifications/notice-list";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -9,22 +10,19 @@ import { getCurrentUser } from "@/lib/session";
 
 export const metadata: Metadata = { title: "공지사항" };
 
-/* 공지사항. 알림 화면과 같은 결로 고정 · 오늘 · 어제 · 이번 주 · 이전 묶음마다 흰 카드를 둔다 (notice-list.tsx). */
+/* 공지사항. 알림 화면과 같은 결로 고정 · 오늘 · 어제 · 이번 주 · 이전 묶음마다 줄 목록을 둔다 (notice-list.tsx). */
 
 const PAGE_SIZE = 20;
 const MAX_LIMIT = 200;
 
 export default function NoticesPage({ searchParams }: PageProps<"/notices">) {
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">공지사항</h1>
-        <p className="text-sm text-muted-foreground">서비스 소식과 이벤트, 정책 변경을 알려 드려요.</p>
-      </div>
+    <PageFrame width="read">
+      <PageHeader title="공지사항" />
       <Suspense fallback={<NoticesSkeleton />}>
         <NoticesContent searchParams={searchParams} />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 
@@ -54,7 +52,7 @@ function NoticesSkeleton() {
   return (
     <div className="flex flex-col gap-2">
       <Skeleton className="h-5 w-12" />
-      <Skeleton className="h-80 w-full rounded-2xl" />
+      <Skeleton className="h-80 w-full rounded-card" />
     </div>
   );
 }

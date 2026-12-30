@@ -68,12 +68,12 @@ export function PostCard({ post, author, viewer }: { post: PostView; author: Pos
     });
 
   return (
-    <article className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card p-4">
+    <article className="flex flex-col gap-3 rounded-card border border-border/70 bg-card p-4">
       <header className="flex items-start gap-2.5">
         <AvatarImg src={author.image} name={author.name} className="size-9" />
         <div className="flex min-w-0 flex-1 flex-col">
           <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
-            <Link href={`/creator/${author.id}`} className="truncate font-semibold">
+            <Link href={`/creator/${author.id}`} className="relative font-semibold [overflow-wrap:anywhere] after:absolute after:-inset-x-1 after:-top-3 after:-bottom-5">
               {author.name}
             </Link>
             <UserBadge badge={author.badge} />
@@ -92,7 +92,7 @@ export function PostCard({ post, author, viewer }: { post: PostView; author: Pos
         {viewer && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="게시글 메뉴" disabled={pending}>
+              <Button variant="ghost" size="icon-lg" className="-mt-1.5 -mr-2" aria-label="게시글 메뉴" disabled={pending}>
                 <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>
@@ -128,18 +128,18 @@ export function PostCard({ post, author, viewer }: { post: PostView; author: Pos
         <AdultNotice loggedIn={Boolean(viewer)} adultVerified={Boolean(viewer?.adultVerified)} />
       ) : (
         <>
-          {post.content && <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-foreground/90">{post.content}</p>}
+          {post.content && <p className="whitespace-pre-wrap break-words text-body leading-relaxed text-foreground/90">{post.content}</p>}
           {post.images.length > 0 && <PostImages images={post.images} />}
         </>
       )}
 
       {!post.hidden && (
-        <div className="flex items-center gap-1">
-          <Button variant="ghost" size="sm" onClick={like} disabled={pending} aria-pressed={liked} aria-label="좋아요">
+        <div className="-mb-2 -ml-3 flex items-center gap-1">
+          <Button variant="ghost" size="lg" className="px-3" onClick={like} disabled={pending} aria-pressed={liked} aria-label="좋아요">
             <Heart className={cn(liked && "fill-primary text-primary")} />
             {likeCount.toLocaleString()}
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setShowComments((v) => !v)} aria-expanded={showComments}>
+          <Button variant="ghost" size="lg" className="px-3" aria-label={`댓글 ${commentCount.toLocaleString()}개`} onClick={() => setShowComments((v) => !v)} aria-expanded={showComments}>
             <MessageCircle />
             {commentCount.toLocaleString()}
           </Button>
@@ -171,7 +171,7 @@ export function PostCard({ post, author, viewer }: { post: PostView; author: Pos
 
 function PostImages({ images }: { images: string[] }) {
   return (
-    <div className={cn("grid gap-1.5 overflow-hidden rounded-xl", images.length === 1 ? "grid-cols-1" : images.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
+    <div className={cn("grid gap-1.5 overflow-hidden rounded-poster", images.length === 1 ? "grid-cols-1" : images.length === 2 ? "grid-cols-2" : "grid-cols-3")}>
       {images.map((url, i) => (
         <a
           key={url}
@@ -192,12 +192,12 @@ function PostImages({ images }: { images: string[] }) {
 function HiddenNotice() {
   const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-col gap-2 rounded-xl bg-muted/50 p-4 text-sm">
+    <div className="flex flex-col gap-2 rounded-poster bg-muted/50 p-4 text-sm">
       <p className="flex items-center gap-2 font-medium">
         <EyeOff className="size-4 text-muted-foreground" />
         운영 정책에 따라 표시되지 않는 게시글이에요
       </p>
-      <button type="button" className="self-start text-xs text-muted-foreground underline underline-offset-2" onClick={() => setOpen((v) => !v)}>
+      <button type="button" className="-my-2 flex min-h-11 items-center self-start text-xs text-muted-foreground underline underline-offset-2" onClick={() => setOpen((v) => !v)}>
         {open ? "안내 닫기" : "자세히 보기"}
       </button>
       {open && (
@@ -212,9 +212,9 @@ function HiddenNotice() {
 
 function AdultNotice({ loggedIn, adultVerified }: { loggedIn: boolean; adultVerified: boolean }) {
   return (
-    <div className="flex flex-col items-start gap-2 rounded-xl bg-muted/50 p-4 text-sm">
+    <div className="flex flex-col items-start gap-2 rounded-poster bg-muted/50 p-4 text-sm">
       <p className="flex items-center gap-2 font-medium">
-        <ShieldAlert className="size-4 text-rose-400" />
+        <ShieldAlert className="size-4 text-destructive" />
         성인 콘텐츠가 포함된 게시글이에요
       </p>
       <p className="text-xs text-muted-foreground">
@@ -224,7 +224,7 @@ function AdultNotice({ loggedIn, adultVerified }: { loggedIn: boolean; adultVeri
             ? "성인 인증을 마치면 볼 수 있어요."
             : "세이프티 설정에서 성인 콘텐츠 보기를 켜면 볼 수 있어요."}
       </p>
-      <Button asChild size="sm" variant="outline">
+      <Button asChild size="lg" variant="outline">
         <Link href={loggedIn ? "/settings/safety" : "/login"}>{loggedIn ? "세이프티 설정" : "로그인"}</Link>
       </Button>
     </div>

@@ -24,8 +24,8 @@ export function LinkTabs({ tabs, active, className }: { tabs: LinkTab[]; active:
             replace
             aria-current={selected ? "page" : undefined}
             className={cn(
-              "relative -mb-px flex min-w-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-medium transition-colors",
-              selected ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+              "relative -mb-px flex min-h-11 min-w-0 items-center gap-1.5 border-b-2 px-1.5 text-sm font-medium transition-colors sm:px-3",
+              selected ? "border-primary font-semibold text-primary" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
             <span className="truncate">{t.label}</span>

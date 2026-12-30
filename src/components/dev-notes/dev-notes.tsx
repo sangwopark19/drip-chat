@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CARD } from "@/components/home/home-sections";
-import { ChevronRight, Hammer, MessagesSquare, Sparkles, TrendingUp, Wrench, type LucideIcon } from "lucide-react";
+import { ChevronRight, MessagesSquare, Sparkles, TrendingUp, Wrench, type LucideIcon } from "lucide-react";
 import type { DevNoteItem } from "@/db/schema";
 import type { PublicDevNote } from "@/lib/dev-notes/data";
 import {
@@ -50,9 +50,9 @@ function DevNoteArticle({ note, timeline }: { note: PublicDevNote; timeline: boo
     <article
       id={`note-${note.id}`}
       className={cn(
-        "scroll-mt-[calc(var(--header-height)+1rem)] p-5 target:ring-2 target:ring-inset target:ring-primary/40 sm:p-6 xl:rounded-3xl",
+        "scroll-mt-[calc(var(--header-height)+1rem)] p-4 target:ring-2 target:ring-inset target:ring-primary/40 sm:p-5 xl:rounded-card",
         // 넓은 화면에서는 노트마다 카드다 (휴대폰은 묶음 카드 안의 한 칸).
-        "xl:border xl:border-border/60 xl:bg-card xl:shadow-[0_2px_12px_rgb(0_0_0/0.04)]",
+        "xl:border xl:border-border/70 xl:bg-card",
       )}
     >
       <p className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground", timeline && !fresh && !requested && "xl:hidden")}>
@@ -63,8 +63,8 @@ function DevNoteArticle({ note, timeline }: { note: PublicDevNote; timeline: boo
         {fresh && <span className="text-xs font-bold tracking-wide text-primary">NEW</span>}
         {requested > 0 && <span className="font-medium text-primary">의견 {requested}건 반영</span>}
       </p>
-      <h3 className={cn("mt-1.5 break-keep text-[17px] font-bold leading-snug tracking-tight sm:text-lg", timeline && !fresh && !requested && "xl:mt-0")}>{note.title}</h3>
-      {note.summary && <p className="mt-1.5 break-keep text-sm leading-relaxed text-muted-foreground">{note.summary}</p>}
+      <h3 className={cn("mt-1.5 break-keep text-title", timeline && !fresh && !requested && "xl:mt-0")}>{note.title}</h3>
+      {note.summary && <p className="mt-1.5 break-keep text-body text-muted-foreground">{note.summary}</p>}
       <ul className="mt-4 flex flex-col gap-2.5">
         {note.items.map((item, i) => {
           const Icon = KIND_ICON[item.kind];
@@ -74,7 +74,7 @@ function DevNoteArticle({ note, timeline }: { note: PublicDevNote; timeline: boo
                 <Icon aria-hidden className="size-3.5 shrink-0 text-foreground/50" />
                 {DEV_NOTE_KIND_LABEL[item.kind]}
               </span>
-              <p className="min-w-0 break-keep text-sm leading-relaxed [overflow-wrap:anywhere]">
+              <p className="min-w-0 break-keep text-body [overflow-wrap:anywhere]">
                 {item.text}
                 {item.requested && <RequestedMark />}
               </p>
@@ -95,9 +95,9 @@ export function DevNoteList({ notes, continues = false, timeline = true }: { not
   return (
     <ul
       className={cn(
-        "flex flex-col overflow-hidden rounded-3xl",
+        "flex flex-col overflow-hidden rounded-card",
         CARD,
-        "xl:gap-4 xl:overflow-visible xl:rounded-none xl:border-0 xl:bg-transparent xl:shadow-none",
+        "xl:gap-4 xl:overflow-visible xl:rounded-none xl:border-0 xl:bg-transparent",
         !timeline && "xl:pl-[5.75rem]",
       )}
     >
@@ -107,10 +107,10 @@ export function DevNoteList({ notes, continues = false, timeline = true }: { not
           <li key={note.id} className={cn("border-b border-border/60 last:border-b-0 xl:border-b-0", timeline && "xl:grid xl:grid-cols-[4.5rem_minmax(0,1fr)] xl:gap-5")}>
             {/* 넓은 화면의 왼쪽 칸: 날짜와 타임라인 점·선 (휴대폰은 노트 안 첫 줄에 날짜가 있다) */}
             {timeline && (
-              <div className="relative hidden pr-5 pt-[1.3rem] text-right text-xs text-muted-foreground xl:block">
+              <div className="relative hidden pr-5 pt-[1.15rem] text-right text-xs text-muted-foreground xl:block">
                 <time dateTime={note.publishedAt.toISOString()}>{devNoteDate(note.publishedAt, false)}</time>
-                <span aria-hidden className="absolute right-0 top-6 size-2 rounded-full bg-foreground/25" />
-                {(!last || continues) && <span aria-hidden className="absolute -bottom-10 right-[3.5px] top-8 w-px bg-border" />}
+                <span aria-hidden className="absolute right-0 top-[1.35rem] size-2 rounded-full bg-foreground/25" />
+                {(!last || continues) && <span aria-hidden className="absolute -bottom-10 right-[3.5px] top-[1.85rem] w-px bg-border" />}
               </div>
             )}
             <DevNoteArticle note={note} timeline={timeline} />
@@ -124,56 +124,37 @@ export function DevNoteList({ notes, continues = false, timeline = true }: { not
 export type RoadmapView = { id: string; title: string; description: string; status: string; requested: boolean };
 
 /**
- * 지금 살펴보는 항목. 휴대폰에서는 최신 노트 아래 흰 카드로, 넓은 화면에서는 오른쪽 고정 카드 안(inCard)에 놓인다.
+ * 지금 살펴보는 항목. 휴대폰에서는 최신 노트 아래, 넓은 화면에서는 오른쪽 고정 칸에 놓인다.
  * 두 곳에 함께 그리고 화면 폭에 따라 하나만 보이므로 제목 id를 따로 받는다.
  */
-export function RoadmapBoard({ items, headingId, inCard = false }: { items: RoadmapView[]; headingId: string; inCard?: boolean }) {
+export function RoadmapBoard({ items, headingId }: { items: RoadmapView[]; headingId: string }) {
   if (!items.length) return null;
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <div className={cn("flex flex-col gap-1", !inCard && "px-1")}>
-        <h2 id={headingId} className={cn("font-semibold tracking-tight", inCard ? "text-base" : "text-lg")}>
+      <div className="flex flex-col gap-1">
+        <h2 id={headingId} className="text-title">
           지금 살펴보고 있어요
         </h2>
-        <p className="break-keep text-xs leading-relaxed text-muted-foreground">받은 의견 중 개발팀이 검토하거나 만들고 있는 것들이에요. 날짜를 약속하지는 않으며, 검토 결과에 따라 바뀔 수 있어요.</p>
+        <p className="break-keep text-label text-muted-foreground">받은 의견 중 개발팀이 검토하거나 만들고 있는 것들이에요. 날짜를 약속하지는 않으며, 검토 결과에 따라 바뀔 수 있어요.</p>
       </div>
-      <ul className={cn("flex flex-col divide-y divide-border/60", !inCard && cn("overflow-hidden rounded-3xl", CARD))}>
+      <ul className={cn("flex flex-col divide-y divide-border/60 overflow-hidden rounded-card", CARD)}>
         {items.map((item) => {
           const status = (item.status in ROADMAP_STATUS_LABEL ? item.status : "reviewing") as RoadmapStatus;
           return (
-            <li key={item.id} className={cn("flex items-start gap-3", inCard ? "py-3 last:pb-0" : "px-4 py-3.5 sm:px-5")}>
+            <li key={item.id} className="flex items-start gap-3 px-4 py-3.5">
               <span className={cn("mt-px shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold leading-4", STATUS_STYLE[status])}>{ROADMAP_STATUS_LABEL[status]}</span>
               <div className="min-w-0 flex-1">
                 <p className="break-keep text-sm font-semibold leading-snug [overflow-wrap:anywhere]">
                   {item.title}
                   {item.requested && <RequestedMark label="받은 의견" />}
                 </p>
-                {item.description && <p className="mt-0.5 break-keep text-xs leading-relaxed text-muted-foreground">{item.description}</p>}
+                {item.description && <p className="mt-0.5 break-keep text-label text-muted-foreground">{item.description}</p>}
               </div>
             </li>
           );
         })}
       </ul>
     </section>
-  );
-}
-
-/** 피드백함에서 개발자 노트로: 보낸 의견이 어디에 반영되는지 알려 준다. */
-export function DevNotesLinkCard() {
-  return (
-    <Link
-      href="/dev-notes"
-      className="group flex min-h-20 items-center gap-3 rounded-2xl border border-primary/20 bg-primary/[0.06] px-4 py-3 transition-colors hover:border-primary/40 hover:bg-primary/10 sm:gap-4 sm:px-5"
-    >
-      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/15 text-primary">
-        <Hammer aria-hidden className="size-5" />
-      </span>
-      <div className="min-w-0 flex-1">
-        <p className="text-sm font-bold sm:text-base">개발자 노트</p>
-        <p className="mt-0.5 break-keep text-xs leading-relaxed text-muted-foreground sm:text-sm">반영한 의견과 지금 살펴보는 의견을 공개해요. 반영되면 알림으로도 알려 드려요.</p>
-      </div>
-      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
-    </Link>
   );
 }
 

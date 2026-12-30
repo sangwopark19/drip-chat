@@ -26,7 +26,8 @@ export function FollowButton({ creatorId, following, className }: { creatorId: s
       disabled={pending}
       aria-pressed={optimistic}
       variant={optimistic ? "outline" : "default"}
-      className={cn("min-h-11 rounded-full px-4 font-semibold", !optimistic && "bg-primary text-primary-foreground", className)}
+      size="lg"
+      className={cn("px-4", className)}
     >
       {pending ? <Loader2 className="animate-spin" /> : optimistic ? <Check /> : <UserPlus />}
       {optimistic ? "팔로잉" : "팔로우"}

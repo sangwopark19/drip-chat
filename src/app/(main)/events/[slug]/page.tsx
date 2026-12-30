@@ -1,12 +1,11 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import Link from "next/link";
 import { connection } from "next/server";
 import { notFound } from "next/navigation";
-import { ChevronLeft } from "lucide-react";
 import { AdHomeRecovery } from "@/components/events/ad-home-recovery";
 import { EventBody } from "@/components/events/event-body";
 import { christmasCoupon } from "@/components/events/gift-offer";
+import { PageFrame, PageHeader } from "@/components/layout/page-header";
 import { ChristmasGiftCard } from "@/components/store/christmas-gift-card";
 import { couponVerification } from "@/components/store/coupon-link";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -20,7 +19,7 @@ import { getSetting } from "@/lib/settings";
 import { RewardCard, type RewardState } from "./reward-card";
 
 /*
- * 이벤트 페이지. 그림, 제목과 기간, 지금 안내, 받기 카드(혜택이 있을 때), 안내 묶음, 버튼 순.
+ * 이벤트 페이지. 제목과 기간, 그림과 받기, 지금 안내, 받기 카드(혜택이 있을 때), 안내 묶음, 버튼 순.
  * 누구나 볼 수 있고, 받기와 만들기는 로그인한 계정만 한다.
  */
 
@@ -33,17 +32,25 @@ export async function generateMetadata({ params }: PageProps<"/events/[slug]">):
   return { title: event.title, description: event.summary, openGraph: { title: event.title, description: event.summary, images: [event.image.src] } };
 }
 
+const back = { href: "/events", label: "이벤트" };
+
 export default function EventPage({ params, searchParams }: PageProps<"/events/[slug]">) {
   return (
-    <div className="mx-auto flex w-full max-w-xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8">
+    <PageFrame width="read" className="gap-4">
       <AdHomeRecovery />
-      <Link href="/events" className="-my-3 flex min-h-11 w-fit items-center gap-0.5 px-1 text-xs text-muted-foreground hover:text-foreground">
-        <ChevronLeft className="size-3.5" /> 이벤트
-      </Link>
-      <Suspense fallback={<Skeleton className="aspect-[16/9] w-full rounded-2xl" />}>
+      <Suspense fallback={<EventSkeleton />}>
         <EventContent params={params} searchParams={searchParams} />
       </Suspense>
-    </div>
+    </PageFrame>
+  );
+}
+
+function EventSkeleton() {
+  return (
+    <>
+      <PageHeader back={back} title={<Skeleton className="h-7 w-56" />} description={<span className="inline-block h-4 w-40 animate-pulse rounded-md bg-muted align-middle" />} />
+      <Skeleton className="aspect-[16/9] w-full rounded-card" />
+    </>
   );
 }
 
@@ -68,6 +75,7 @@ async function EventContent({ params, searchParams }: Pick<PageProps<"/events/[s
     : undefined;
   return (
     <EventBody
+      back={back}
       event={event}
       now={now}
       priority
