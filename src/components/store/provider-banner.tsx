@@ -7,8 +7,11 @@ import { getCurrentUser } from "@/lib/session";
 /** 결제 환경 안내: 퍼스트페이(KPN) / 토스페이먼츠 / 모의 결제 / 결제 준비 중. test는 퍼스트페이 개발계(가상 승인) */
 export async function ProviderBanner({ provider, test = false }: { provider: PaymentProvider; test?: boolean }) {
   if (provider === "firstpay") {
+    // 결제수단은 회원마다 다르게 열리므로 로그인하기 전에는 결제사를 안내하지 않는다.
+    const me = await getCurrentUser();
+    if (!me) return null;
     // 토스로 받는 간편결제가 이 회원에게 열려 있으면 KPN만 적은 안내가 사실과 달라진다.
-    const toss = (await payMenu(await getCurrentUser())).routes.some((r) => r.gateway === "toss");
+    const toss = (await payMenu(me)).routes.some((r) => r.gateway === "toss");
     return (
       <p className="flex items-start gap-2 rounded-xl border border-border/70 bg-card px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground">
         <CreditCard className="mt-px size-3.5 shrink-0 text-primary" />

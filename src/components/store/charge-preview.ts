@@ -1,8 +1,8 @@
 import { chargeQuote, repliesLeft, type ChargeProduct, type GiftTerms } from "@/lib/charge-quote";
 import { CHARGE_PRODUCTS, POINT_NAME } from "@/lib/config";
 
-/** registered: 받아 두고 아직 쓰지 않음, eligible: 바로 받을 수 있음, verify: 이메일 인증 뒤 받을 수 있음 */
-export type CouponState = "registered" | "eligible" | "verify";
+/** registered: 받아 두고 아직 쓰지 않음, eligible: 바로 받을 수 있음, verify: 이메일 인증 뒤 받을 수 있음, guest: 가입한 뒤 받을 수 있음 */
+export type CouponState = "registered" | "eligible" | "verify" | "guest";
 
 const n = (value: number) => value.toLocaleString("ko-KR");
 const crowns = (value: number) => `${n(value)}${POINT_NAME}`;

@@ -57,11 +57,11 @@ export function ChargeOffer({ preview, surface, test, disabled, onRegister, inDi
         action={state === "eligible" ? (
           <Button type="button" disabled={disabled} onClick={onRegister}
             className="mt-0.5 min-h-10 self-start text-[13px] font-semibold">쿠폰 받기</Button>
-        ) : state === "verify" ? (
+        ) : state === "verify" || state === "guest" ? (
           <Link href={couponHref(GIFT_CODE)} target={newTab ? "_blank" : undefined} rel="noreferrer"
             onClick={() => trackEvent(`${surface}_coupon_verify`, { state, test })}
             className="inline-flex min-h-10 items-center self-start text-[13px] font-semibold text-primary underline underline-offset-4">
-            이메일 인증하고 받기{newTab && " (새 탭)"}
+            {state === "guest" ? "가입하고 쿠폰 받기" : "이메일 인증하고 받기"}{newTab && " (새 탭)"}
           </Link>
         ) : null}
       >

@@ -1,11 +1,9 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
-import Link from "next/link";
 import { BadgeCheck, Clock, Loader2, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { updateShowAdult } from "@/app/(main)/me/actions";
-import { Button } from "@/components/ui/button";
 import { PhoneVerificationButton } from "@/components/settings/phone-verification-button";
 import { SettingsCard } from "@/components/settings/settings-shell";
 import { Label } from "@/components/ui/label";
@@ -14,11 +12,7 @@ import { formatDate } from "@/lib/format";
 import { VERIFY_RESULT_MESSAGES, type VerifyResult } from "@/lib/identity/policy";
 
 /** 성인작 보기 토글. 성인 인증 전에는 켤 수 없다. */
-export function AdultToggle({ initial, adultVerified, destination }: {
-  initial: boolean;
-  adultVerified: boolean;
-  destination: string | null;
-}) {
+export function AdultToggle({ initial, adultVerified }: { initial: boolean; adultVerified: boolean }) {
   const [on, setOn] = useState(initial && adultVerified);
   const [pending, startTransition] = useTransition();
 
@@ -31,28 +25,8 @@ export function AdultToggle({ initial, adultVerified, destination }: {
         setOn(previous);
         return void toast.error(result.error);
       }
-      // 바뀐 연령 필터로 페이지 전체를 새로 읽고 인증 직전의 캐시를 남기지 않는다.
-      if (next && destination) return window.location.replace(destination);
       toast.success(next ? "성인작 보기를 켰어요" : "세이프티 필터를 다시 켰어요");
     });
-  }
-
-  if (adultVerified && destination) {
-    const label = destination === "/adult" ? "성인 작품 목록" : "작품 상세";
-    return (
-      <SettingsCard title={initial ? "성인작 보기가 켜져 있어요" : "성인작 보기"}
-        description="성인작 보기를 켜면 홈·랭킹·검색에 성인 작품이 함께 보여요. 설정에서 언제든 다시 끌 수 있어요.">
-        {initial ? (
-          <Button asChild className="h-11 w-full">
-            <Link href={destination}>{label} 보기</Link>
-          </Button>
-        ) : (
-          <Button disabled={pending} onClick={() => change(true)} className="bg-primary h-11 w-full text-primary-foreground">
-            {pending && <Loader2 className="animate-spin" />}성인작 보기 켜고 {destination === "/adult" ? "목록으로" : "작품으로"} 이동
-          </Button>
-        )}
-      </SettingsCard>
-    );
   }
 
   // 카드 제목이 곧 스위치 이름이다(같은 '성인작 보기'를 제목과 줄에 두 번 쓰지 않는다).
@@ -84,7 +58,6 @@ export function AdultVerification({
   available,
   providerLabel,
   result,
-  backTo,
   returnTo,
 }: {
   verified: boolean;
@@ -97,8 +70,6 @@ export function AdultVerification({
   providerLabel: string | null;
   /** 업체에서 돌아온 결과(?verify=) */
   result: VerifyResult | null;
-  /** 성인 인증 뒤 돌아갈 화면 */
-  backTo: string | null;
   returnTo: string;
 }) {
   const expired = !verified && Boolean(verifiedAt);
@@ -115,11 +86,6 @@ export function AdultVerification({
         >
           <p className="text-sm font-semibold">{message.title}</p>
           <p className="text-xs leading-relaxed text-muted-foreground">{message.body}</p>
-          {message.tone === "success" && backTo && (
-            <Link href={backTo} className="mt-1 text-xs font-semibold text-primary underline-offset-2 hover:underline">
-              보던 화면으로 돌아가기
-            </Link>
-          )}
         </div>
       )}
       {verified ? (
@@ -141,7 +107,7 @@ export function AdultVerification({
         <>
           {/* 청소년유해매체물 표시(19 마크 + 문구). 카드 안에 상자를 다시 두지 않고 가는 선 사이에 둔다 */}
           <div className="flex items-start gap-3 border-y border-border/60 py-4">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-red-600 text-sm font-black text-red-500">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full border-2 border-red-600 text-sm font-black text-red-700 dark:border-red-500 dark:text-red-400">
               19
             </span>
             <p className="text-xs leading-relaxed text-muted-foreground">

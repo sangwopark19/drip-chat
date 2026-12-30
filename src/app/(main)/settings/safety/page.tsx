@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
 import { safeNext } from "@/components/auth/safe-next";
 import { AdultToggle, AdultVerification } from "@/components/settings/safety-settings";
@@ -47,6 +47,8 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
   const next = safeNext(first(sp.next));
   const backTo = next === "/" || next.startsWith("/settings/safety") ? null : next;
   const destination = adultDestination(backTo);
+  // 인증을 마쳤으면 이 화면에 세워 두지 않고 보던 작품이나 대화방을 바로 연다.
+  if (backTo && me.adultVerified && (destination || result === "verified")) redirect(backTo);
   const provider = activeIdentityProvider();
 
   return (
@@ -54,10 +56,14 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
       title="세이프티 필터"
       description="세이프티 필터를 켜면 성인용 본문과 대화를 숨겨요. 웹 홈과 상세에는 전체 이용가로 심사한 표지·제목·소개가 보일 수 있어요."
     >
-      {(!destination || me.adultVerified) && (
-        <AdultToggle initial={me.showAdult} adultVerified={me.adultVerified} destination={destination} />
-      )}
-      <SettingsCard title="성인 인증" description="성인 캐릭터와 대화하려면 휴대폰 본인확인으로 만 19세 이상임을 확인해야 해요. 1년마다 다시 확인해요.">
+      {!destination && <AdultToggle initial={me.showAdult} adultVerified={me.adultVerified} />}
+      <SettingsCard
+        title="성인 인증"
+        description={`성인 캐릭터와 대화하려면 휴대폰 본인확인으로 만 19세 이상임을 확인해야 해요. 1년마다 다시 확인해요.${
+          // lib/identity/verify.ts의 opensAdult와 같은 조건
+          destination || !me.adultVerifiedAt ? " 인증을 마치면 성인작 보기가 켜져요. 세이프티 필터에서 언제든 끌 수 있어요." : ""
+        }`}
+      >
         <AdultVerification
           verified={me.adultVerified}
           verifiedAt={me.adultVerifiedAt?.toISOString() ?? null}
@@ -66,7 +72,6 @@ async function SafetyContent({ searchParams }: { searchParams: PageProps<"/setti
           available={Boolean(provider)}
           providerLabel={provider?.label ?? null}
           result={result}
-          backTo={destination ? null : backTo}
           returnTo={backTo ? `/settings/safety?next=${encodeURIComponent(backTo)}` : "/settings/safety"}
         />
       </SettingsCard>

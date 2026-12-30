@@ -130,6 +130,37 @@ describe("본인확인 결과 반영", () => {
     assert.equal(again.result, "failed");
   });
 
+  test("성인 작품을 보려고 인증하면 성인작 보기도 켜고, 결제용 인증과 기간만 늘리는 재인증은 설정을 그대로 둔다", async () => {
+    const work = "/settings/safety?next=" + encodeURIComponent("/character/00000000-0000-4000-8000-000000000001");
+    const room = "/settings/safety?next=" + encodeURIComponent("/chat/00000000-0000-4000-8000-000000000001");
+    const cases: [returnTo: string, again: boolean, on: boolean][] = [
+      ["/settings/safety", false, true], [work, false, true], [room, false, true], ["/store", false, false], ["/store?tab=pass", false, false],
+      ["/settings/safety", true, false], [room, true, false], ["/store", true, false],
+      [work, true, true], ["/settings/safety?next=%2Fadult", true, true],
+    ];
+    for (const [i, [returnTo, again, on]] of cases.entries()) {
+      const id = await makeUser();
+      const started = await startIdentityVerification(
+        { id, adultVerifiedAt: again ? new Date("2024-01-01T00:00:00Z") : null, identityVerified: again }, "adult", returnTo);
+      assert.ok(started.ok);
+      const done = await completeIdentityVerification("mock", started.form.fields.request, mockResult("1990-01-01", `di-open-${i}`), id);
+      assert.deepEqual(done, { result: "verified", returnTo }, returnTo);
+      const [row] = await db.select().from(user).where(eq(user.id, id));
+      assert.equal(row.showAdult, on, `${returnTo} ${again}`);
+      const [note] = await db.select({ body: notifications.body }).from(notifications).where(eq(notifications.userId, id));
+      assert.equal(note.body?.includes("성인작 보기도 켰어요"), on, returnTo);
+    }
+  });
+
+  test("만 19세 미만이거나 취소하면 성인작 보기를 켜지 않는다", async () => {
+    for (const params of [mockResult("2015-01-01", "di-closed"), new URLSearchParams({ result: "cancel" })]) {
+      const id = await makeUser();
+      await completeIdentityVerification("mock", await makeRequest(id), params, id);
+      const [row] = await db.select().from(user).where(eq(user.id, id));
+      assert.equal(row.showAdult, false);
+    }
+  });
+
   test("만 19세 미만이면 저장하지 않는다", async () => {
     const userId = await makeUser();
     const requestId = await makeRequest(userId);

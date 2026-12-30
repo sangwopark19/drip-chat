@@ -1,11 +1,11 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { withNext } from "@/components/auth/safe-next";
 import { RoomStore } from "@/components/store/room-store";
 import { AdultCheckResult } from "@/components/store/adult-check";
 import { ChargeTab } from "@/components/store/charge-tab";
 import { couponAuthHref, couponCode, couponVerification, type CouponVerification } from "@/components/store/coupon-link";
+import { GuestTab, GuestWallet } from "@/components/store/guest-store";
 import { HistoryTab } from "@/components/store/history-tab";
 import { PassTab } from "@/components/store/pass-tab";
 import { RewardsTab } from "@/components/store/rewards-tab";
@@ -71,7 +71,17 @@ async function StoreContent({ searchParams }: { searchParams: SearchParams }) {
   const me = await getCurrentUser();
   if (!me) {
     if (coupon) redirect(couponAuthHref(coupon, verification, sp));
-    redirect(withNext("/login", tab === "charge" ? "/store" : `/store?tab=${tab}`));
+    return (
+      <div className={GRID}>
+        <div className={ASIDE}><GuestWallet tab={tab} /></div>
+        <div className={MAIN}>
+          <StoreTabs active={tab} />
+          <Suspense key={tab} fallback={<TabSkeleton />}>
+            {tab === "charge" ? <ChargeTab userId={null} /> : tab === "pass" ? <PassTab userId={null} /> : <GuestTab tab={tab} />}
+          </Suspense>
+        </div>
+      </div>
+    );
   }
   const verifyEmail = mailEnabled() && !me.emailVerified ? me.email : undefined;
   // 쿼리만으로 인증 완료를 표시하지 않는다. 이미 인증한 회원에게는 만료된 메일을 다시 요청시키지 않는다.
