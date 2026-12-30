@@ -7,6 +7,7 @@ import { ExchangeShop } from "@/components/earnings/exchange-shop";
 import { PayoutAnchor, PayoutForm } from "@/components/earnings/payout-form";
 import { PayoutHistory, StarHistory } from "@/components/earnings/star-history";
 import { CARD } from "@/components/home/home-sections";
+import { PageFrame, PageHeader } from "@/components/layout/page-header";
 import { Section } from "@/components/me/section";
 import { CreatorVerification } from "@/components/settings/creator-verification";
 import { Button } from "@/components/ui/button";
@@ -21,25 +22,26 @@ import { cn } from "@/lib/utils";
 export const metadata: Metadata = { title: "제작자 수익" };
 
 /*
- * 제작자 수익. 휴대폰은 지갑 → 내용 한 줄, 1024px 이상은 왼쪽에 내용, 오른쪽에 지갑(보유 플로린·적립·정산 신청)을 따라오게 고정한다.
- * 상점(store/page.tsx)과 같은 배치·흰 카드 결이다.
+ * 제작자 수익. 지갑 → 정산 신청 → 작품별 적립 → 정산 명세 → 플로린샵 → 플로린 내역 → 정산 기준 순서다.
+ * 1024px 이상은 왼쪽에 내용, 오른쪽에 지갑(보유 플로린·적립·정산 신청)을 따라오게 고정한다.
+ * 로즈로 채운 단추는 정산을 신청할 수 있을 때의 「현금 정산」 하나뿐이다.
  * 왼쪽 칸은 1024~1280px에서 좁아지므로 칸 안 부품은 화면 폭이 아니라 카드 폭(@container)으로 나눈다.
  */
 export default function EarningsPage({ searchParams }: PageProps<"/me/earnings">) {
   return (
-    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8 lg:gap-6">
-      <h1 className="text-2xl font-bold tracking-tight lg:text-[30px]">제작자 수익</h1>
+    <PageFrame>
+      <PageHeader title="제작자 수익" />
       <Suspense fallback={<EarningsSkeleton />}>
         <EarningsContent searchParams={searchParams} />
       </Suspense>
-    </div>
+    </PageFrame>
   );
 }
 
-const GRID = "grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-8";
+const GRID = "grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start lg:gap-6";
 /** 지갑: 휴대폰은 맨 위, 넓은 화면은 오른쪽 칸에 머리 아래로 따라온다 */
 const ASIDE = "lg:sticky lg:top-[calc(var(--header-height)+1.5rem)] lg:col-start-2 lg:row-start-1";
-const MAIN = "flex min-w-0 flex-col gap-5 lg:col-start-1 lg:row-start-1";
+const MAIN = "flex min-w-0 flex-col gap-3 lg:col-start-1 lg:row-start-1";
 
 async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">, "searchParams">) {
   const me = await requireUser("/me/earnings");
@@ -54,6 +56,8 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
   const payDays = PAYOUT_DAYS.map((d) => `${d}일`).join("·");
   const grade = gradeInfo(summary.grade);
   const hasPending = payouts.some((p) => p.status === "requested");
+  // 아래 지갑 문장이 '정산 신청 가능액'을 보이는 조건과 같다
+  const canRequestPayout = me.identityVerified && summary.grade !== "none" && !hasPending && summary.stars >= minimum;
   const stats = [
     { label: "어제 적립", value: summary.yesterday },
     { label: "이번 달 적립", value: summary.month },
@@ -63,29 +67,29 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
   return (
     <div className={GRID}>
       <div className={ASIDE}>
-        <section aria-label={`보유 ${STAR_NAME}`} className={cn("flex flex-col gap-4 rounded-2xl p-5 lg:p-6", CARD)}>
+        <section aria-label={`보유 ${STAR_NAME}`} className={cn("flex flex-col gap-4 rounded-card p-4 sm:p-5", CARD)}>
           <div className="flex flex-col gap-1">
-            <p className="flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
-              <Star aria-hidden className="size-4 fill-amber-400 text-amber-400" />
+            <p className="flex items-center gap-1.5 text-sub font-medium text-muted-foreground">
+              <Star aria-hidden className="size-4 fill-current text-primary" />
               보유 {STAR_NAME}
             </p>
-            <p className="text-[34px] font-bold leading-tight tracking-tight tabular-nums lg:text-[40px]">
+            <p className="text-display tabular-nums [overflow-wrap:anywhere]">
               {summary.stars.toLocaleString()}
             </p>
-            <p className="text-xs leading-relaxed text-muted-foreground">
+            <p className="text-label text-muted-foreground">
               현금 1{STAR_NAME} = {STAR_WON}원 · 보너스 {POINT_NAME} 교환 1:1 · {grade.id === "none" ? "제작자 등급 없음" : `${grade.label} 등급 · 배분율 ${Math.round(grade.rate * 1000) / 10}%`}
             </p>
           </div>
           <dl className="grid grid-cols-3 divide-x divide-border/60 border-y border-border/60 py-3">
             {stats.map((s) => (
               <div key={s.label} className="flex flex-col-reverse items-center gap-0.5 px-1">
-                <dt className="text-xs text-muted-foreground">{s.label}</dt>
-                <dd className="text-base font-bold tabular-nums">{s.value.toLocaleString()}</dd>
+                <dt className="text-label text-muted-foreground">{s.label}</dt>
+                <dd className="text-body font-bold tabular-nums">{s.value.toLocaleString()}</dd>
               </div>
             ))}
           </dl>
           <div className="flex flex-col gap-2">
-            <p className="text-[13px] leading-relaxed">
+            <p className="text-sub">
               {!me.identityVerified ? "현금 정산은 본인인증이 필요해요."
                 : summary.grade === "none" ? "루키 등급부터 현금 정산을 신청할 수 있어요."
                 : hasPending ? "처리 중인 정산 신청이 있어요."
@@ -93,19 +97,19 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
                 : `정산 신청 가능액 ${summary.stars.toLocaleString()}${STAR_NAME}`}
             </p>
             <div className="grid grid-cols-2 gap-2">
-              <Button asChild variant="outline" className="h-11 px-2 text-[13px]">
+              <Button asChild variant="outline" size="lg" className="px-2">
                 <a href="#exchange">{POINT_NAME} 교환</a>
               </Button>
-              <Button asChild className="h-11 px-2 text-[13px]">
+              <Button asChild size="lg" variant={canRequestPayout ? "default" : "outline"} className="px-2">
                 <a href="#payout">현금 정산</a>
               </Button>
             </div>
           </div>
-          <div className="-mt-1 flex items-center justify-center gap-4 text-xs text-muted-foreground">
-            <Link href="/creator-club" className="flex items-center hover:text-foreground">
+          <div className="-my-2 flex items-center justify-center gap-4 text-sub text-muted-foreground">
+            <Link href="/creator-club" className="flex min-h-11 items-center hover:text-foreground">
               제작자 클럽 <ChevronRight aria-hidden className="size-3.5" />
             </Link>
-            <a href="#settlement-policy" className="flex items-center hover:text-foreground">
+            <a href="#settlement-policy" className="flex min-h-11 items-center hover:text-foreground">
               정산 기준 <ChevronRight aria-hidden className="size-3.5" />
             </a>
           </div>
@@ -113,26 +117,10 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
       </div>
 
       <div className={MAIN}>
-        <Section title="정산 명세" description={`월별로 대화 수익의 기준이 된 충전 ${POINT_NAME}, 정산에서 뺀 보너스 ${POINT_NAME}, 평균 배분율과 다른 수익을 보여 줘요.`}>
-          <StatementTable items={statements} />
-        </Section>
-
-        <Section title="캐릭터별 적립" description="대화 수익이 정산된 캐릭터예요.">
-          <CharacterEarnings items={characters} />
-        </Section>
-
-        <Section
-          id="exchange"
-          title="플로린샵"
-          description={`${STAR_NAME}을 보너스 ${POINT_NAME}으로 1:1 바꿔 대화에 쓸 수 있어요. 바꾼 ${POINT_NAME}은 ${STAR_EXCHANGE_POINT_DAYS}일 안에 써야 해요.`}
-        >
-          <ExchangeShop stars={summary.stars} />
-        </Section>
-
         <Section
           id="payout"
           title="정산 신청"
-          action={me.identityVerified && <span className="shrink-0 text-xs font-semibold text-primary">본인인증 완료</span>}
+          action={me.identityVerified && <span className="shrink-0 text-label font-semibold text-muted-foreground">본인인증 완료</span>}
           description={`${minimum.toLocaleString()}${STAR_NAME}부터 현금 정산을 신청할 수 있어요. 매월 ${payDays}에 그 전날까지 신청한 몫을 사업소득 원천징수(3.3%)를 빼고 지급해요. 신청하면 ${STAR_NAME}이 바로 차감되고, 반려되면 운영자가 돌려드려요.`}
         >
           <PayoutAnchor />
@@ -147,24 +135,40 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
               />
             ) : (
               <div className="flex flex-col gap-2">
-                <p className="text-sm font-semibold">
+                <p className="text-body font-semibold">
                   {hasPending ? "신청한 정산금을 받으려면 본인인증이 필요해요." : "현금 정산을 신청하려면 본인인증이 필요해요."}
                 </p>
                 <CreatorVerification returnTo="/me/earnings#payout" result={(await searchParams).verify} />
               </div>
             )}
             <div className="flex flex-col gap-2 border-t border-border/60 pt-4">
-              <p className="text-sm font-semibold">신청 내역</p>
+              <p className="text-body font-semibold">신청 내역</p>
               <PayoutHistory items={payouts} />
             </div>
-            <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground">
+            <p className="flex items-start gap-2 text-label text-muted-foreground">
               <Info className="mt-0.5 size-3.5 shrink-0" />
               지급 전 계좌 명의 확인과 세금 신고에 필요한 정보를 운영팀이 등록한 이메일로 따로 요청해요.
             </p>
           </div>
         </Section>
 
-        <Section title={`${STAR_NAME} 내역`} action={<span className="shrink-0 pt-1 text-xs text-muted-foreground">최근 50건</span>}>
+        <Section title="작품별 적립" description="대화 수익이 정산된 캐릭터예요.">
+          <CharacterEarnings items={characters} />
+        </Section>
+
+        <Section title="정산 명세" description={`월별로 대화 수익의 기준이 된 충전 ${POINT_NAME}, 정산에서 뺀 보너스 ${POINT_NAME}, 평균 배분율과 다른 수익을 보여 줘요.`}>
+          <StatementTable items={statements} />
+        </Section>
+
+        <Section
+          id="exchange"
+          title="플로린샵"
+          description={`${STAR_NAME}을 보너스 ${POINT_NAME}으로 1:1 바꿔 대화에 쓸 수 있어요. 바꾼 ${POINT_NAME}은 ${STAR_EXCHANGE_POINT_DAYS}일 안에 써야 해요.`}
+        >
+          <ExchangeShop stars={summary.stars} />
+        </Section>
+
+        <Section title={`${STAR_NAME} 내역`} action={<span className="shrink-0 pt-1 text-label text-muted-foreground">최근 50건</span>}>
           <StarHistory items={history} />
         </Section>
 
@@ -188,7 +192,7 @@ async function EarningsContent({ searchParams }: Pick<PageProps<"/me/earnings">,
             </span>
           }
         >
-          <Link href="/me/donations" className="flex w-fit items-center text-sm font-medium text-primary">
+          <Link href="/me/donations" className="-my-2 flex min-h-11 w-fit items-center text-sub font-semibold text-primary">
             받은 후원 내역 보기 <ChevronRight aria-hidden className="size-4" />
           </Link>
         </Section>
@@ -204,7 +208,7 @@ type Statement = Awaited<ReturnType<typeof listMonthlyStatements>>[number];
  * 카드 폭이 넉넉하면 표로, 좁으면(휴대폰·1024~1280px 왼쪽 칸) 달마다 같은 항목을 세로로 적은 카드로 보여 준다.
  */
 function StatementTable({ items }: { items: Statement[] }) {
-  if (!items.length) return <p className="rounded-2xl bg-muted/40 px-4 py-6 text-center text-sm text-muted-foreground">아직 정산된 수익이 없어요.</p>;
+  if (!items.length) return <p className="text-sub text-muted-foreground">아직 정산된 수익이 없어요.</p>;
   const n = (v: number) => v.toLocaleString();
   const rate = (m: Statement) => (m.rate ? `${(Math.round(m.rate * 1000) / 10).toFixed(1)}%` : "-");
   const columns = [
@@ -216,8 +220,8 @@ function StatementTable({ items }: { items: Statement[] }) {
   ];
   return (
     <div className="@container">
-      <table className="hidden w-full text-[13px] @[33rem]:table">
-        <thead className="text-xs text-muted-foreground">
+      <table className="hidden w-full text-sub @[33rem]:table">
+        <thead className="text-label text-muted-foreground">
           <tr className="border-b border-border/60">
             <th className="py-2 pr-2 text-left font-medium">월</th>
             {columns.map((c) => (
@@ -242,9 +246,9 @@ function StatementTable({ items }: { items: Statement[] }) {
       </table>
       <ul className="flex flex-col gap-3 @[33rem]:hidden">
         {items.map((m) => (
-          <li key={m.month} className="rounded-2xl bg-muted/40 px-4 py-3.5">
-            <p className="mb-2 text-[15px] font-bold tabular-nums">{m.month}</p>
-            <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-[13px] tabular-nums">
+          <li key={m.month} className="rounded-xl bg-muted/40 px-4 py-3">
+            <p className="mb-2 text-body font-bold tabular-nums">{m.month}</p>
+            <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-sub tabular-nums">
               {columns.map((c) => (
                 <div key={c.label} className="contents">
                   <dt className="text-muted-foreground">{c.label}</dt>
@@ -263,12 +267,12 @@ function EarningsSkeleton() {
   return (
     <div className={GRID}>
       <div className={ASIDE}>
-        <Skeleton className="h-72 w-full rounded-2xl" />
+        <Skeleton className="h-72 w-full rounded-card" />
       </div>
       <div className={MAIN}>
-        <Skeleton className="h-64 w-full rounded-2xl" />
-        <Skeleton className="h-48 w-full rounded-2xl" />
-        <Skeleton className="h-48 w-full rounded-2xl" />
+        <Skeleton className="h-64 w-full rounded-card" />
+        <Skeleton className="h-48 w-full rounded-card" />
+        <Skeleton className="h-48 w-full rounded-card" />
       </div>
     </div>
   );

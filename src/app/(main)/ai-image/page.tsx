@@ -42,7 +42,7 @@ async function Workspace({ searchParams }: Pick<PageProps<"/ai-image">, "searchP
     ? {
         kind: "character",
         characterId: assetCharacter.id,
-        characterName: assetCharacter.name.trim() || "이 캐릭터",
+        characterName: assetCharacter.name.trim() || "이 작품",
         returnTo: safePath(query.returnTo) ?? `/character/${assetCharacter.id}/edit?tab=assets`,
       }
     : null;
@@ -67,12 +67,12 @@ async function Workspace({ searchParams }: Pick<PageProps<"/ai-image">, "searchP
 function WorkspaceSkeleton() {
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-background lg:left-[var(--sidebar-width)]">
-      <div className="flex min-h-14 items-center border-b border-border px-3">
+      <div className="flex h-14 shrink-0 items-center border-b border-border px-3 lg:h-[60px]">
         <Skeleton className="h-6 w-36" />
       </div>
       <div className="flex flex-1 gap-5 p-5">
-        <Skeleton className="h-[28rem] flex-1 rounded-lg" />
-        <Skeleton className="hidden h-[36rem] w-[340px] rounded-lg lg:block" />
+        <Skeleton className="h-[28rem] flex-1 rounded-card" />
+        <Skeleton className="hidden h-[36rem] w-[340px] rounded-card lg:block" />
       </div>
     </div>
   );

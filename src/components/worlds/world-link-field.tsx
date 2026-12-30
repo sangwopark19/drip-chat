@@ -16,7 +16,7 @@ import { useWorldReviewResult } from "./use-world-review";
 import { WorldEditor } from "./world-editor";
 
 /*
- * 캐릭터 제작 화면 「캐릭터 설정」 탭의 「세계관 연결」.
+ * 작품 편집 화면 「캐릭터 설정」 탭의 「세계관 연결」.
  * 내 세계관 중 하나를 고르거나, 여기서 바로 만들고 고치거나, 연결을 푼다. 연결한 세계관의 설정 글과 로어북 수를 읽기 전용으로 보여 준다.
  * 세계관 자체는 작품 초안과 따로 저장된다(세계관을 고치면 연결한 모든 작품에 반영된다. 공개 작품에 연결한 세계관은 심사를 통과한 뒤에).
  * 작품에는 어느 세계관을 연결했는지만 남는다. 여기 미리 보기와 채팅 테스트는 심사 전이어도 최신 내용을 쓴다.
@@ -111,12 +111,12 @@ export function WorldLinkField({
       <div className="flex flex-col gap-1">
         <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-1">
-            <span className="text-[15px] font-semibold">세계관 연결</span>
+            <span className="text-body font-semibold">세계관 연결</span>
             <InfoTip>{TIP}</InfoTip>
             <WorldPrivacyBadge />
           </span>
           {editable && (
-            <Link href="/my/worlds" target="_blank" className="text-xs font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+            <Link href="/my/worlds" target="_blank" className="text-label font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
               내 세계관 관리
             </Link>
           )}
@@ -152,12 +152,12 @@ export function WorldLinkField({
       {worldId && (
         <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-card/60 p-3.5">
           {missing ? (
-            <p className="flex items-start gap-1.5 text-xs leading-relaxed text-destructive">
+            <p className="flex items-start gap-1.5 text-label text-destructive">
               <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
               연결한 세계관을 찾을 수 없어요. 다른 세계관을 고르거나 연결을 해제해 주세요
             </p>
           ) : loading || !world ? (
-            <p className="flex items-center gap-2 text-xs text-muted-foreground">
+            <p className="flex items-center gap-2 text-label text-muted-foreground">
               <Loader2 className="size-3.5 animate-spin" /> 세계관을 불러오고 있어요
             </p>
           ) : (
@@ -167,17 +167,17 @@ export function WorldLinkField({
                   <Globe className="size-4 shrink-0 text-primary" />
                   <span className="truncate">{world.name}</span>
                 </span>
-                <span className="text-xs tabular-nums text-muted-foreground">
+                <span className="text-label tabular-nums text-muted-foreground">
                   세계관 설정 {world.prompt.length.toLocaleString()}/{WORLD_PROMPT_MAX.toLocaleString()}자 · 세계관 로어북 {world.keywordBooks.length}개
                 </span>
               </div>
               <p
                 aria-label="세계관 설정 미리 보기"
-                className="max-h-44 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground"
+                className="max-h-44 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 px-3 py-2.5 text-label text-muted-foreground"
               >
                 {world.prompt || "세계관 설정 글이 없어요. 세계관 로어북만 적용돼요"}
               </p>
-              <p className="text-xs leading-relaxed text-muted-foreground">
+              <p className="text-label text-muted-foreground">
                 세계관 설정은 이 작품의 프롬프트 글자 수에 포함되지 않아요. 세계관 로어북은 이 작품의 로어북 뒤에 이어서, 답변당 적용 개수 안에서
                 함께 골라요.{others > 0 ? ` 다른 작품 ${others}개도 이 세계관을 쓰고 있어요.` : ""}
               </p>
@@ -186,8 +186,8 @@ export function WorldLinkField({
                   role="status"
                   className={
                     world.reviewStatus === "rejected"
-                      ? "flex items-start gap-1.5 text-xs leading-relaxed text-destructive"
-                      : "flex items-start gap-1.5 text-xs leading-relaxed text-amber-800 dark:text-amber-300"
+                      ? "flex items-start gap-1.5 text-label text-destructive"
+                      : "flex items-start gap-1.5 text-label text-amber-400"
                   }
                 >
                   <AlertCircle className="mt-0.5 size-3.5 shrink-0" />

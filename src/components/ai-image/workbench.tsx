@@ -51,7 +51,7 @@ export function WorkbenchResults({
 
   if (state.kind === "idle" || (state.kind === "result" && state.images.length === 0)) {
     return (
-      <div className="flex min-h-48 flex-1 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-border px-6 text-center">
+      <div className="flex min-h-48 flex-1 flex-col items-center justify-center gap-2 rounded-card border border-dashed border-border px-6 text-center">
         <ImageIcon className="size-7 text-muted-foreground" />
         <p className="text-sm text-muted-foreground">그림체와 장면을 고르고 그리면 여기에 나와요</p>
       </div>
@@ -64,7 +64,7 @@ export function WorkbenchResults({
         {Array.from({ length: state.count }, (_, i) => (
           <div
             key={i}
-            className="flex animate-pulse flex-col items-center justify-center gap-2 rounded-2xl border border-border bg-card text-xs text-muted-foreground"
+            className="flex flex-col items-center justify-center gap-2 rounded-poster border border-border bg-card text-label text-muted-foreground"
             style={{ aspectRatio: cssAspect(state.aspectRatio) }}
           >
             <Loader2 className="size-5 animate-spin" />
@@ -77,12 +77,12 @@ export function WorkbenchResults({
 
   if (state.kind === "failed") {
     return (
-      <div className="flex min-h-48 flex-col items-center justify-center gap-2 rounded-2xl bg-card px-6 py-8 text-center">
+      <div className="flex min-h-48 flex-col items-center justify-center gap-2 rounded-card bg-card px-6 py-8 text-center">
         {state.retry ? <TriangleAlert className="size-7 text-muted-foreground" /> : <Clock className="size-7 text-muted-foreground" />}
         <p className="font-semibold">{state.title}</p>
         <p className="text-sm text-muted-foreground">{state.hint}</p>
         {state.retry && (
-          <Button type="button" variant="secondary" size="sm" onClick={state.retry} className="mt-1">
+          <Button type="button" variant="secondary" size="lg" onClick={state.retry} className="mt-1">
             <RotateCcw /> 다시 그리기
           </Button>
         )}
@@ -124,41 +124,35 @@ export function WorkbenchResults({
                 type="button"
                 onClick={() => setViewer(index)}
                 aria-label={`${index + 1}번째 그림 크게 보기`}
-                className="block w-full cursor-zoom-in overflow-hidden rounded-2xl bg-muted"
+                className="block w-full cursor-zoom-in overflow-hidden rounded-poster bg-muted"
                 style={{ aspectRatio: cssAspect(state.aspectRatio) }}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={image.url} alt="만든 그림" className="size-full object-cover" />
               </button>
-              <div className="flex items-center gap-1">
-                <button
+              <Button type="button" variant="secondary" size="lg" onClick={() => onAdd(image)} className="w-full px-2">
+                {addLabel}
+              </Button>
+              <div className="grid grid-cols-2 gap-1.5">
+                <Button
                   type="button"
-                  onClick={() => onAdd(image)}
-                  className="h-8 min-w-0 flex-1 truncate rounded-lg bg-foreground px-2 text-xs font-semibold text-background"
-                >
-                  {addLabel}
-                </button>
-                <button
-                  type="button"
+                  variant="outline"
+                  size="lg"
                   onClick={() => like(image)}
                   disabled={pending}
                   aria-label="마음에 들어요"
                   aria-pressed={liked}
-                  className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary", liked ? "text-primary" : "text-muted-foreground")}
+                  className={cn("px-0", liked ? "text-primary" : "text-muted-foreground")}
                 >
-                  <Heart className={cn("size-4", liked && "fill-current")} />
-                </button>
+                  <Heart className={cn(liked && "fill-current")} />
+                </Button>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label="더 보기"
-                      className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-secondary text-muted-foreground"
-                    >
-                      <Ellipsis className="size-4" />
-                    </button>
+                    <Button type="button" variant="outline" size="lg" aria-label="더 보기" className="px-0 text-muted-foreground">
+                      <Ellipsis />
+                    </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
+                  <DropdownMenuContent align="end" className="[&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:px-3">
                     <DropdownMenuItem asChild>
                       {/* 파일에는 눈에 보이지 않는 표시(메타데이터)만 넣으므로, 내려받는 순간에 AI가 만든 이미지라고 글로 알린다. */}
                       <a
@@ -207,10 +201,10 @@ export function WorkbenchResults({
             <DialogDescription>지운 그림은 되돌릴 수 없고, 쓴 {POINT_NAME}은 돌려드리지 않아요.</DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex-row gap-2 sm:justify-stretch">
-            <Button type="button" variant="secondary" className="flex-1" onClick={() => setDeleteFor(null)}>
+            <Button type="button" variant="secondary" size="lg" className="flex-1" onClick={() => setDeleteFor(null)}>
               그대로 두기
             </Button>
-            <Button type="button" variant="destructive" className="flex-1" disabled={pending} onClick={() => deleteFor && remove(deleteFor)}>
+            <Button type="button" variant="destructive" size="lg" className="flex-1" disabled={pending} onClick={() => deleteFor && remove(deleteFor)}>
               {pending && <Loader2 className="animate-spin" />}
               지우기
             </Button>
@@ -243,12 +237,12 @@ function ImageViewer({
           <div className="relative flex flex-col items-center justify-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={current.url} alt="AI가 만든 그림" className="max-h-[80dvh] w-auto rounded-xl object-contain" />
-            <span className="rounded-full bg-black/60 px-2.5 py-1 text-xs text-white">{AI_IMAGE_LABEL}</span>
+            <span className="rounded-full bg-black/60 px-2.5 py-1 text-label text-white">{AI_IMAGE_LABEL}</span>
             {images.length > 1 && (
               <>
                 <Button
                   type="button"
-                  size="icon"
+                  size="icon-lg"
                   variant="secondary"
                   onClick={() => move(-1)}
                   aria-label="이전 그림"
@@ -258,7 +252,7 @@ function ImageViewer({
                 </Button>
                 <Button
                   type="button"
-                  size="icon"
+                  size="icon-lg"
                   variant="secondary"
                   onClick={() => move(1)}
                   aria-label="다음 그림"
@@ -313,7 +307,7 @@ function FeedbackDialog({
         </DialogHeader>
         <RadioGroup value={reason} onValueChange={(v) => setReason(v as ImageFeedbackCode)} className="gap-1">
           {IMAGE_FEEDBACK_REASONS.map((r) => (
-            <Label key={r.value} className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-2.5 font-normal hover:bg-accent">
+            <Label key={r.value} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 font-normal hover:bg-accent">
               <RadioGroupItem value={r.value} />
               {r.label}
             </Label>
@@ -323,7 +317,7 @@ function FeedbackDialog({
           <Textarea value={detail} maxLength={200} onChange={(e) => setDetail(e.target.value)} placeholder="이유를 적어 주세요" className="min-h-20" />
         )}
         <DialogFooter>
-          <Button type="button" onClick={submit} disabled={!reason || pending} className="w-full">
+          <Button type="button" size="lg" onClick={submit} disabled={!reason || pending} className="w-full">
             {pending && <Loader2 className="animate-spin" />}
             보내기
           </Button>
