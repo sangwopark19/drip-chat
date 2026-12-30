@@ -81,7 +81,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         >
           <Avatar className="size-24 ring-2 ring-border">
             <AvatarImage src={image ?? undefined} alt="" />
-            <AvatarFallback className="bg-brand text-3xl font-bold text-white">{(name.trim() || "?").slice(0, 1)}</AvatarFallback>
+            <AvatarFallback className="bg-muted text-3xl font-bold text-muted-foreground">{(name.trim() || "?").slice(0, 1)}</AvatarFallback>
           </Avatar>
           <span
             className={cn(
@@ -147,7 +147,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
           />
         </div>
         <div className="flex justify-end">
-          <Button type="button" onClick={onSave} disabled={!dirty || !name.trim() || saving} className="h-9 rounded-xl px-4">
+          <Button type="button" onClick={onSave} disabled={!dirty || !name.trim() || saving} className="h-9 px-4">
             {saving && <Loader2 className="size-4 animate-spin" />}
             저장
           </Button>

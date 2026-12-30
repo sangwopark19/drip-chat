@@ -216,7 +216,7 @@ async function verify() {
         assert.equal(await page.getByRole("button", { name: /19세|성인|결제/ }).count(), 0);
       }
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-      if (screen !== "explore") assert.equal(await page.locator(".bg-background").first().evaluate(el => getComputedStyle(el).backgroundColor), "rgb(255, 252, 250)");
+      if (screen !== "explore") assert.equal(await page.locator(".bg-background").first().evaluate(el => getComputedStyle(el).backgroundColor), "rgb(252, 249, 250)");
       await dispatch("PAUSE");
       await page.getByText("화면을 다시 열어 주세요.").waitFor();
       assert.equal(await page.locator("textarea, [role=dialog]").count(), 0);

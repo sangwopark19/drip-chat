@@ -7,14 +7,12 @@ import { GuestTrial } from "@/components/chats/guest-trial";
 import { Skeleton } from "@/components/ui/skeleton";
 import { InstallTip } from "@/components/web-app/install";
 import { fillPlaceholders } from "@/lib/chat-format";
-import { homeSerif } from "@/lib/fonts";
 import { GUEST_COOKIE, guestResume } from "@/lib/guest/store";
 import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
 import { characterAccess } from "@/lib/queries/characters";
 import { listRooms, previewLine } from "@/lib/queries/chats";
 import { firstChatPicks } from "@/lib/queries/home";
 import { getCurrentUser, requireUser } from "@/lib/session";
-import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "채팅 목록" };
 
@@ -29,7 +27,7 @@ const INSTALL_TIP_MESSAGES = 10;
  */
 export default function ChatsPage() {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-[748px] flex-col gap-4 px-[18px] py-6 sm:px-6 sm:py-8")}>
+    <div className="mx-auto flex w-full max-w-[748px] flex-col gap-4 px-[18px] py-6 sm:px-6 sm:py-8">
       <Suspense fallback={<ChatsSkeleton />}>
         <Rooms />
       </Suspense>
@@ -42,7 +40,7 @@ async function Rooms() {
     const trial = await guestResume((await cookies()).get(GUEST_COOKIE)?.value);
     if (trial) return (
       <>
-        <h1 className="font-serif text-2xl font-bold lg:text-[30px]">채팅</h1>
+        <h1 className="text-2xl font-bold lg:text-[30px]">채팅</h1>
         <GuestTrial trial={trial} />
       </>
     );

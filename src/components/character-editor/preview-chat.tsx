@@ -97,13 +97,13 @@ function MetaChips({ date, location, emotion }: { date?: string; location?: stri
   return (
     <div className="flex flex-wrap gap-1">
       {(date || location) && (
-        <span className="flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[11px] text-muted-foreground">
+        <span className="flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-xs text-muted-foreground">
           <MapPin className="size-3" />
           {[date, location].filter(Boolean).join(" · ")}
         </span>
       )}
       {emotion && (
-        <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] text-primary">
+        <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
           <Smile className="size-3" />
           {emotion}
         </span>
@@ -330,7 +330,7 @@ export function PreviewChat({
     <div data-track-mask className={cn("flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-card", className)}>
       <div className="flex items-start gap-2 border-b border-border px-3.5 py-3">
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <p className="flex items-center gap-1.5 font-serif text-base font-bold tracking-tight">
+          <p className="flex items-center gap-1.5 text-base font-bold tracking-tight">
             <MessageCircle className="size-4 text-primary" />
             채팅 테스트
           </p>
@@ -362,14 +362,14 @@ export function PreviewChat({
           : [])} />
 
       <div ref={scrollRef} className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3.5 py-4">
-        <div className="flex flex-col gap-0.5 text-center text-[11px] leading-relaxed text-muted-foreground">
+        <div className="flex flex-col gap-0.5 text-center text-xs leading-relaxed text-muted-foreground">
           <p>캐릭터가 답변하는 내용은 AI기술을 통해 생성되었습니다.</p>
           <p>일반 채팅을 기준으로 진행되며, 필수정보를 모두 채워야 대화를 시작할 수 있어요.</p>
         </div>
 
         <span
           className={cn(
-            "self-center rounded-full px-3 py-1 text-[11px] font-medium",
+            "self-center rounded-full px-3 py-1 text-xs font-medium",
             dateLabel ? "bg-foreground text-background" : "bg-foreground/80 text-background/80",
           )}
         >
@@ -529,7 +529,7 @@ export function PreviewChat({
 
         {shownSuggestions && (
           <div className="ml-auto flex max-w-[90%] flex-col gap-1 rounded-2xl rounded-tr-sm border border-primary/40 bg-primary/5 p-1.5">
-            <span className="px-2 pt-1 text-[11px] font-medium text-primary">추천답변</span>
+            <span className="px-2 pt-1 text-xs font-medium text-primary">추천답변</span>
             {shownSuggestions.map((s, i) => (
               <button
                 key={i}
@@ -620,7 +620,7 @@ export function PreviewChat({
                 size="icon-sm"
                 disabled={!canSend || !input.trim()}
                 aria-label="보내기"
-                className="bg-brand rounded-full text-white"
+                className="rounded-full"
               >
                 <ArrowUp />
               </Button>

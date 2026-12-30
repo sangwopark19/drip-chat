@@ -36,7 +36,7 @@ export function devNoteDate(date: Date, withYear = true) {
 /** 의견에서 나온 변경 표시. 살펴보는 항목은 아직 반영 전이라 '받은 의견'으로 쓴다. */
 function RequestedMark({ label = "의견 반영" }: { label?: string }) {
   return (
-    <span className="ml-1.5 inline-flex items-center gap-0.5 whitespace-nowrap align-[1px] text-[11px] font-semibold text-primary">
+    <span className="ml-1.5 inline-flex items-center gap-0.5 whitespace-nowrap align-[1px] text-xs font-semibold text-primary">
       <MessagesSquare aria-hidden className="size-3" />
       {label}
     </span>
@@ -60,7 +60,7 @@ function DevNoteArticle({ note, timeline }: { note: PublicDevNote; timeline: boo
         <time dateTime={note.publishedAt.toISOString()} className={cn(timeline && "xl:hidden")}>
           {devNoteDate(note.publishedAt)}
         </time>
-        {fresh && <span className="text-[11px] font-bold tracking-wide text-primary">NEW</span>}
+        {fresh && <span className="text-xs font-bold tracking-wide text-primary">NEW</span>}
         {requested > 0 && <span className="font-medium text-primary">의견 {requested}건 반영</span>}
       </p>
       <h3 className={cn("mt-1.5 break-keep text-[17px] font-bold leading-snug tracking-tight sm:text-lg", timeline && !fresh && !requested && "xl:mt-0")}>{note.title}</h3>
@@ -132,7 +132,7 @@ export function RoadmapBoard({ items, headingId, inCard = false }: { items: Road
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className={cn("flex flex-col gap-1", !inCard && "px-1")}>
-        <h2 id={headingId} className={cn("font-serif font-semibold tracking-tight", inCard ? "text-base" : "text-lg")}>
+        <h2 id={headingId} className={cn("font-semibold tracking-tight", inCard ? "text-base" : "text-lg")}>
           지금 살펴보고 있어요
         </h2>
         <p className="break-keep text-xs leading-relaxed text-muted-foreground">받은 의견 중 개발팀이 검토하거나 만들고 있는 것들이에요. 날짜를 약속하지는 않으며, 검토 결과에 따라 바뀔 수 있어요.</p>
@@ -142,7 +142,7 @@ export function RoadmapBoard({ items, headingId, inCard = false }: { items: Road
           const status = (item.status in ROADMAP_STATUS_LABEL ? item.status : "reviewing") as RoadmapStatus;
           return (
             <li key={item.id} className={cn("flex items-start gap-3", inCard ? "py-3 last:pb-0" : "px-4 py-3.5 sm:px-5")}>
-              <span className={cn("mt-px shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold leading-4", STATUS_STYLE[status])}>{ROADMAP_STATUS_LABEL[status]}</span>
+              <span className={cn("mt-px shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold leading-4", STATUS_STYLE[status])}>{ROADMAP_STATUS_LABEL[status]}</span>
               <div className="min-w-0 flex-1">
                 <p className="break-keep text-sm font-semibold leading-snug [overflow-wrap:anywhere]">
                   {item.title}

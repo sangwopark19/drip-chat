@@ -23,7 +23,7 @@ export function PassHistoryList({ items }: { items: PassHistoryItem[] }) {
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                 {item.name}
-                <span className={cn("rounded-full px-1.5 py-px text-[10px] font-semibold", state.className)}>{state.label}</span>
+                <span className={cn("rounded-full px-1.5 py-px text-xs font-semibold", state.className)}>{state.label}</span>
               </p>
               <p className="text-xs tabular-nums text-muted-foreground">
                 {formatDay(item.startsAt)} ~ {formatDateTime(item.expiresAt)}
@@ -31,7 +31,7 @@ export function PassHistoryList({ items }: { items: PassHistoryItem[] }) {
             </div>
             <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
               <span className="text-sm font-semibold tabular-nums">{item.price !== null ? won(item.price) : "지급"}</span>
-              {item.method && <span className="text-[11px] text-muted-foreground">{item.method}</span>}
+              {item.method && <span className="text-xs text-muted-foreground">{item.method}</span>}
             </div>
           </li>
         );

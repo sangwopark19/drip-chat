@@ -81,11 +81,6 @@ export function resolvePairingFilter(cookieValue: string | undefined, preferred:
   return isPairingFilter(cookieValue) ? cookieValue : pairingFilterOf(preferred);
 }
 
-/** 쿠키의 '전체'는 직접 선택한 값이다. 쿠키가 없어도 계정에 특정 장르를 설정했다면 다시 묻지 않는다. */
-export function shouldAskPairing(cookieValue: string | undefined, preferred: string | undefined): boolean {
-  return !isPairingFilter(cookieValue) && pairingFilterOf(preferred) === "all";
-}
-
 /** 이 필터에 보일 캐릭터 관계 장르. all이면 거르지 않는다(null) */
 export function pairingsFor(filter: string | undefined): Pairing[] | null {
   if (filter === "bl") return ["bl", "both"];

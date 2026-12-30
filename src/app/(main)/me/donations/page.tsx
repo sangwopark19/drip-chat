@@ -1,4 +1,3 @@
-import { homeSerif } from "@/lib/fonts";
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -13,8 +12,8 @@ export const metadata: Metadata = { title: "후원 내역" };
 
 export default function DonationsPage({ searchParams }: PageProps<"/me/donations">) {
   return (
-    <div className={`${homeSerif.variable} mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8`}>
-      <h1 className="font-serif text-2xl font-bold tracking-tight lg:text-[30px]">후원 내역</h1>
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 px-4 py-6 sm:px-6 sm:py-8">
+      <h1 className="text-2xl font-bold tracking-tight lg:text-[30px]">후원 내역</h1>
       <Suspense fallback={<DonationsSkeleton />}>
         <DonationsContent searchParams={searchParams} />
       </Suspense>

@@ -96,7 +96,7 @@ export function Campaigns({ banners }: { banners: BannerData[] }) {
           })}
           <button type="button" aria-label={`다음 배너 보기, 현재 ${index + 1}/${banners.length}`} onClick={() => step(1)}
             className="absolute right-0 bottom-0 flex min-h-11 min-w-11 items-end justify-end p-2">
-            <span className="rounded-full bg-black/60 px-2 text-[11px] leading-5 font-semibold text-white tabular-nums">{index + 1} / {banners.length}</span>
+            <span className="rounded-full bg-black/60 px-2 text-xs leading-5 font-semibold text-white tabular-nums">{index + 1} / {banners.length}</span>
           </button>
         </>
       )}

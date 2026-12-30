@@ -74,7 +74,7 @@ export function RecentSearches() {
       {raw === null ? (
         <div className="h-9" />
       ) : list.length === 0 ? (
-        <p className="text-sm text-muted-foreground/80">최근 검색한 기록이 없어요.</p>
+        <p className="text-sm text-subtle">최근 검색한 기록이 없어요.</p>
       ) : (
         <ul className="flex flex-wrap gap-2">
           {list.map((q) => (

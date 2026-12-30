@@ -292,7 +292,7 @@ function FreeWay({ way, quiet, wallet, updating, onUse, onAttend }: {
 }) {
   const free = wallet.freeReply;
   const variant = quiet ? "outline" : "default";
-  const button = cn(splitClass, !quiet && "bg-brand text-white hover:brightness-110");
+  const button = cn(splitClass, !quiet && "bg-primary text-primary-foreground hover:bg-primary/90");
   const gain = "text-[13px] font-medium opacity-85";
   // 모델과 답변 길이가 바뀌는 버튼이므로 무엇으로 바뀌는지 값과 함께 적는다.
   if (way.kind === "use" && free) return (

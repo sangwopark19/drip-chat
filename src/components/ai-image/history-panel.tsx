@@ -108,7 +108,7 @@ export function HistoryPanel({
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     {cover && <img src={cover.url} alt="" loading="lazy" className="absolute inset-0 size-full object-cover object-top" />}
                     {!b.pro && (
-                      <span className="absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[11px] text-white">키워드</span>
+                      <span className="absolute left-2 top-2 rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">키워드</span>
                     )}
                     <span className="absolute bottom-2 right-2 flex items-center gap-1 rounded-md bg-black/60 px-1.5 py-0.5 text-xs text-white">
                       <GalleryVerticalEnd className="size-3.5" />

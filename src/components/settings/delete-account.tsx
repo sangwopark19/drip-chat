@@ -101,7 +101,7 @@ export function DeleteAccount({
         }}
       >
         <DialogTrigger asChild>
-          <Button type="button" variant="destructive" className="h-9 w-fit rounded-xl">
+          <Button type="button" variant="destructive" className="h-9 w-fit">
             <UserX /> 회원 탈퇴
           </Button>
         </DialogTrigger>
@@ -172,7 +172,7 @@ export function DeleteAccount({
                 autoComplete="off"
                 className="h-10 rounded-xl px-3"
               />
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
+              <p className="text-xs leading-relaxed text-muted-foreground">
                 소셜 로그인 계정은 보안을 위해 로그인한 지 24시간이 지나지 않았을 때만 탈퇴할 수 있어요.
               </p>
             </div>
@@ -200,7 +200,7 @@ export function DeleteAccount({
               type="button"
               onClick={submit}
               disabled={!ready || pending}
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {pending && <Loader2 className="size-4 animate-spin" />}
               탈퇴 신청

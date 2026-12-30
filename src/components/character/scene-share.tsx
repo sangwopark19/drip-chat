@@ -57,7 +57,7 @@ export function SceneShare({ work, name, data }: { work: string; name: string; d
         <DialogDescription>지금 고른 공개 장면만 담아요. 내 대화와 페르소나는 공유되지 않아요.</DialogDescription>
         <div className="flex rounded-xl bg-muted p-1">
           {["장면 링크", "선택 카드"].map((label, i) => (
-            <Button key={label} className="flex-1 rounded-lg" aria-pressed={card === !!i} variant={card === !!i ? "secondary" : "ghost"}
+            <Button key={label} className="flex-1" aria-pressed={card === !!i} variant={card === !!i ? "secondary" : "ghost"}
               onClick={() => { setCard(!!i); setManual(""); }}>{label}</Button>
           ))}
         </div>

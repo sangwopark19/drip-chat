@@ -8,10 +8,10 @@ export function FeaturedWork({ c, others }: { c: CharacterCardData; others: Char
       <SectionHead title="공개 작품" />
       <div className="poster-grid">
         <div className="flex min-w-0 flex-col gap-1">
-          <CoverCard c={c} priority showCreator={false} />
+          <CoverCard c={c} priority />
           <span className="text-sm font-semibold text-primary">대표작</span>
         </div>
-        {others.map(item => <CoverCard key={item.id} c={item} showCreator={false} />)}
+        {others.map(item => <CoverCard key={item.id} c={item} />)}
       </div>
     </section>
   );

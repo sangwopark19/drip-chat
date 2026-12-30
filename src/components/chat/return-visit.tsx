@@ -94,7 +94,7 @@ export function ReturnAction({ roomId, pinned, visit }: { roomId: string; pinned
       </Button>
       {/* 광고성 정보는 누르기 전에 동의 내용을 알려야 해 이 한 줄은 지우지 않는다. */}
       {mail === "consent" && (
-        <p className="text-center text-[11px] text-muted-foreground">
+        <p className="text-center text-xs text-muted-foreground">
           누르면 이벤트·혜택 정보 수신(선택)에 동의해요{" "}
           <Link href="/policy/marketing" target="_blank" rel="noreferrer" className="inline-block py-1 underline underline-offset-2">전문</Link>
         </p>

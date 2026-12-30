@@ -14,7 +14,7 @@ const STORAGE_KEY = "areun.beta-creator.claim";
 const LOGIN = "/login?next=%2Fbeta%2Fcreator";
 /** 수령 카드: 혜택 카드 아래 흰 카드 */
 const BOX = cn("flex flex-col gap-4 rounded-3xl p-5 sm:p-6", CARD);
-const PRIMARY = "bg-brand h-11 rounded-xl font-semibold text-white";
+const PRIMARY = "h-11 font-semibold";
 
 export function CreatorInvitation({ accountEmail, granted }: { accountEmail: string | null; granted: boolean }) {
   const [token, setToken] = useState("");
@@ -85,7 +85,7 @@ export function CreatorInvitation({ accountEmail, granted }: { accountEmail: str
       }}>
         <Label htmlFor="application-email">베타를 신청한 이메일</Label>
         <Input id="application-email" type="email" autoComplete="email" required maxLength={254} value={address} onChange={(e) => setAddress(e.target.value)} className="h-11 rounded-xl" />
-        <Button type="submit" variant={token ? "outline" : "default"} disabled={pending} className={cn("h-11 rounded-xl font-semibold", !token && "bg-brand text-white")}>수령 링크 받기</Button>
+        <Button type="submit" variant={token ? "outline" : "default"} disabled={pending} className={cn("h-11 font-semibold", !token && "bg-primary text-primary-foreground")}>수령 링크 받기</Button>
       </form>
       <p role="status" aria-live="polite" className="-my-2 text-sm">{message}</p>
       <Link href="/feedback" className="self-start text-[13px] text-muted-foreground underline underline-offset-4 hover:text-foreground">신청 주소 정정 문의</Link>

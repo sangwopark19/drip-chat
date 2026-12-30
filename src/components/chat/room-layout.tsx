@@ -73,7 +73,7 @@ export function RoomOpening({ title, branched, hasMessages, situation, guide, ch
         {branched && hasMessages && <p className="text-xs text-muted-foreground">다른 대화방에서 분기한 대화예요.</p>}
         {(situation || guide) && (
           <details open={!children && !hasMessages}>
-            <summary className="cursor-pointer py-2 font-serif font-semibold hover:text-primary">
+            <summary className="cursor-pointer py-2 font-semibold hover:text-primary">
               {title || "첫 장면"} <span className="ml-1.5 font-sans text-[13px] font-normal text-muted-foreground">장면과 가이드</span>
             </summary>
             {situation}

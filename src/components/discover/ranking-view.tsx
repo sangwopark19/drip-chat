@@ -71,7 +71,7 @@ export async function RankingView({
       {!items.length ? (
         <EmptyState title="조건에 맞는 캐릭터가 없어요" />
       ) : ranked ? (
-        <RankBoard items={items} metric={sort === "likes" ? "likes" : "chats"} />
+        <RankBoard items={items} />
       ) : (
         <CoverGrid items={items} />
       )}
@@ -100,7 +100,6 @@ function RankingCriteria({ newOnly }: { newOnly: boolean }) {
           <li>
             <b className="text-foreground">좋아요순</b>은 같은 기간에 새로 받은 좋아요 수로 정해요.
           </li>
-          <li>표지 아래의 숫자는 누적 대화량 또는 누적 좋아요 수예요.</li>
           <li>기간 안의 기록이 같으면 누적 대화·좋아요가 많은 캐릭터가 앞에 와요.</li>
           <li>좋아요순에는 제작자 본인의 좋아요도 들어가요. 대화량순에서는 제작자 본인의 대화를 빼요.</li>
           <li>운영팀 계정의 대화와 좋아요는 집계에서 제외해요.</li>

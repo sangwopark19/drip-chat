@@ -35,7 +35,7 @@ export function CreationChoices(props: { guide: ReactNode } & (
   return (
     <>
       <div className="mb-5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 sm:mb-8">
-        <h1 className="font-serif text-[1.55rem] font-bold tracking-tight sm:text-[2.125rem]">무엇을 만들까요?</h1>
+        <h1 className="text-[1.55rem] font-bold tracking-tight sm:text-[2.125rem]">무엇을 만들까요?</h1>
         {props.guide}
       </div>
       <div className="grid gap-3 sm:grid-cols-2 sm:gap-4">

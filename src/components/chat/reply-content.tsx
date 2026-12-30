@@ -166,7 +166,7 @@ export function ReplyContent({
                     // 원 안은 그림의 얼굴 위치(face)대로 보이고, 얼굴이나 이름을 누르면 그림을 크게 본다.
                     <Face url={url} face={face} name={name} caption={other ? name : character.imageCaption}>
                       <span className="group/face inline-flex min-h-7 items-center gap-2">
-                        <FaceImg src={url} face={face} name={name} className="size-7 text-[11px]" />
+                        <FaceImg src={url} face={face} name={name} className="size-7 text-xs" />
                         <span className={cn(url && "group-hover/face:underline")}>{speaker}</span>
                       </span>
                     </Face>

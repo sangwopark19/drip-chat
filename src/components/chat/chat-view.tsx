@@ -1517,7 +1517,7 @@ export function ChatView(props: ChatViewProps) {
               <p className="font-semibold">{block?.code === "closed" ? "지금은 열 수 없는 대화예요" : "성인 콘텐츠 대화예요"}</p>
               <p className="max-w-sm text-sm text-muted-foreground">{block?.message}</p>
               {block?.code === "adult" ? (
-                <Button asChild className="bg-brand mt-1 min-h-11 rounded-xl text-white">
+                <Button asChild className="mt-1 min-h-11">
                   <Link href="/settings/safety">성인 콘텐츠 설정</Link>
                 </Button>
               ) : (
@@ -1749,7 +1749,7 @@ export function ChatView(props: ChatViewProps) {
           infoOpen && "xl:flex",
         )}
       >
-        <h2 id="room-info-title" className="px-1 font-serif text-lg font-bold tracking-tight">
+        <h2 id="room-info-title" className="px-1 text-lg font-bold tracking-tight">
           대화방 정보
         </h2>
         <RoomInfo

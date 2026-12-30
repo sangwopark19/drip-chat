@@ -87,7 +87,7 @@ export function ModelList({ models, value, onChange, recommendedId, passes, free
       )}
       {groups.map((g) => (
         <div key={g.key}>
-          <p className="px-2 py-1.5 text-[11px] font-semibold text-muted-foreground">{g.label}</p>
+          <p className="px-2 py-1.5 text-xs font-semibold text-muted-foreground">{g.label}</p>
           {g.items.map((m) => {
             const covered = Boolean(pass) && m.tier === "standard";
             const free = !covered && freeReply?.modelId === m.id ? freeReply : null;
@@ -105,25 +105,25 @@ export function ModelList({ models, value, onChange, recommendedId, passes, free
                   <div className="flex flex-wrap items-center gap-1">
                     <span className="truncate text-sm font-medium">{m.name}</span>
                     {m.id === recommendedId && (
-                      <span className="rounded bg-primary/15 px-1.5 py-px text-[10px] font-bold text-primary">권장</span>
+                      <span className="rounded bg-primary/15 px-1.5 py-px text-xs font-bold text-primary">권장</span>
                     )}
-                    {badge && <span className={cn("rounded px-1.5 py-px text-[10px] font-bold", badge.className)}>{badge.label}</span>}
-                    {selected && <span className="text-[10px] font-medium text-muted-foreground">사용 중</span>}
+                    {badge && <span className={cn("rounded px-1.5 py-px text-xs font-bold", badge.className)}>{badge.label}</span>}
+                    {selected && <span className="text-xs font-medium text-muted-foreground">사용 중</span>}
                   </div>
                   {m.description && <p className="line-clamp-2 text-xs text-muted-foreground">{m.description}</p>}
-                  {covered && <p className="mt-0.5 text-[11px] text-primary">무제한 이용권 적용 · 모델 값 없음</p>}
-                  {free && <p className="mt-0.5 text-[11px] text-emerald-800 dark:text-emerald-300">{freeReplyNote(free, m.cost + priceOf(m))}</p>}
+                  {covered && <p className="mt-0.5 text-xs text-primary">무제한 이용권 적용 · 모델 값 없음</p>}
+                  {free && <p className="mt-0.5 text-xs text-emerald-800 dark:text-emerald-300">{freeReplyNote(free, m.cost + priceOf(m))}</p>}
                   {m.cost === 0 && (
-                    <p className="mt-0.5 text-[11px] text-emerald-800 dark:text-emerald-300">
+                    <p className="mt-0.5 text-xs text-emerald-800 dark:text-emerald-300">
                       하루 {FREE_DAILY_LIMIT}회까지 무료 · 최근 대화 {FREE_MEMORY_LIMIT}개까지 기억
                     </p>
                   )}
                 </div>
                 <div className="flex shrink-0 flex-col items-end">
                   {freeNow ? (
-                    <span className="text-[11px] text-muted-foreground line-through">{costLabel(m.cost + priceOf(m))}</span>
+                    <span className="text-xs text-muted-foreground line-through">{costLabel(m.cost + priceOf(m))}</span>
                   ) : m.badge === "sale" && m.listCost && m.listCost > m.cost && (
-                    <span className="text-[11px] text-muted-foreground line-through">{costLabel(m.listCost + priceOf(m) - (covered ? 0 : m.cost))}</span>
+                    <span className="text-xs text-muted-foreground line-through">{costLabel(m.listCost + priceOf(m) - (covered ? 0 : m.cost))}</span>
                   )}
                   <span
                     className={cn(

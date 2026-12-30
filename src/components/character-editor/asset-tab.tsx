@@ -567,12 +567,12 @@ export function AssetTab({
 
                   {selecting ? (
                     isMain && (
-                      <span className="absolute right-1.5 top-1.5 rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
+                      <span className="absolute right-1.5 top-1.5 rounded-md bg-primary px-1.5 py-0.5 text-xs font-bold text-primary-foreground">
                         대표
                       </span>
                     )
                   ) : isMain ? (
-                    <span className="absolute left-1.5 top-1.5 rounded-md bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">
+                    <span className="absolute left-1.5 top-1.5 rounded-md bg-primary px-1.5 py-0.5 text-xs font-bold text-primary-foreground">
                       대표
                     </span>
                   ) : filtered ? null : (
@@ -595,7 +595,7 @@ export function AssetTab({
                       type="button"
                       onClick={() => remove(index)}
                       aria-label={`${index}번 에셋 삭제`}
-                      className="absolute right-1.5 top-1.5 flex size-7 items-center justify-center rounded-md bg-destructive text-white hover:brightness-110"
+                      className="absolute right-1.5 top-1.5 flex size-7 items-center justify-center rounded-md bg-destructive text-destructive-foreground hover:bg-destructive/90"
                     >
                       <Trash2 className="size-3.5" />
                     </button>
@@ -606,7 +606,7 @@ export function AssetTab({
                       type="button"
                       onClick={() => void copyCode(image.code ?? "")}
                       aria-label={`이미지 코드 ${image.code} 복사`}
-                      className="absolute bottom-1.5 left-1.5 flex h-6 max-w-[calc(100%-4.5rem)] items-center gap-1 rounded-md bg-black/65 px-1.5 font-mono text-[11px] text-white"
+                      className="absolute bottom-1.5 left-1.5 flex h-6 max-w-[calc(100%-4.5rem)] items-center gap-1 rounded-md bg-black/65 px-1.5 font-mono text-xs text-white"
                     >
                       <span className="truncate">{image.code}</span>
                       <Copy className="size-3 shrink-0" />
@@ -650,8 +650,8 @@ export function AssetTab({
                         aria-pressed={Boolean(image.hidden)}
                         aria-label={image.hidden ? "비공개 에셋 (눌러서 공개)" : "공개 에셋 (눌러서 비공개)"}
                         className={cn(
-                          "flex size-7 items-center justify-center rounded-md text-white",
-                          image.hidden ? "bg-primary" : "bg-black/55",
+                          "flex size-7 items-center justify-center rounded-md",
+                          image.hidden ? "bg-primary text-primary-foreground" : "bg-black/55 text-white",
                         )}
                       >
                         {image.hidden ? <Lock className="size-3.5" /> : <LockOpen className="size-3.5" />}
@@ -677,10 +677,10 @@ export function AssetTab({
                     <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
                   </button>
                 )}
-                {(blank || invalid) && <p className="px-0.5 text-[11px] text-destructive">감정/상황을 선택해주세요.</p>}
+                {(blank || invalid) && <p className="px-0.5 text-xs text-destructive">감정/상황을 선택해주세요.</p>}
                 {cast.length > 0 &&
                   (isMain ? (
-                    <p className="flex h-8 items-center justify-center gap-1 text-[11px] text-muted-foreground">
+                    <p className="flex h-8 items-center justify-center gap-1 text-xs text-muted-foreground">
                       <UserRound className="size-3" /> {mainName}
                     </p>
                   ) : (
@@ -690,7 +690,7 @@ export function AssetTab({
                           type="button"
                           aria-label={`${itemLabel} 인물: ${ownerName(image.castId)} (눌러서 바꾸기)`}
                           className={cn(
-                            "flex h-8 items-center justify-between gap-1 rounded-lg border px-2.5 text-[11px] transition-colors hover:bg-accent/50",
+                            "flex h-8 items-center justify-between gap-1 rounded-lg border px-2.5 text-xs transition-colors hover:bg-accent/50",
                             ownerId === UNCLASSIFIED ? "border-dashed border-input text-muted-foreground" : "border-input",
                           )}
                         >

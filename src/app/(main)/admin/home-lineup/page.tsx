@@ -37,8 +37,7 @@ async function Editor() {
     const pool = catalog.filter(item => allowed.has(item.id));
     if (area === "christmas") pool.sort((a, b) => b.chatCount - a.chatCount);
     const available = pool.filter(item => !lineups.home.later.includes(item.id));
-    const leads = leadWorks(available)?.leads ?? available;
-    const opening = leads.slice(0, HOME_PAGE_SIZE).map(item => item.id);
+    const opening = leadWorks(available).slice(0, HOME_PAGE_SIZE).map(item => item.id);
     const ids = pool.map(item => item.id);
     const later = ids.filter(id => !opening.includes(id));
     return { ids, automatic: { opening, later } };

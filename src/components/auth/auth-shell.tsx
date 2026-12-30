@@ -11,7 +11,7 @@ import type { AuthCharacter } from "./auth-character";
 /*
  * 로그인·가입·비밀번호 찾기 화면의 틀 (새 홈 결: 명조 대사·절제된 색, 빛 번짐·반투명 카드 없음).
  * 캐릭터 맥락이 있으면 넓은 화면은 반으로 나눠 왼쪽에 캐릭터를, 좁은 화면은 폼 위에 캐릭터 띠를 둔다.
- * 맥락이 없으면 폼만 가운데에 둔다. 명조 변수(homeSerif)는 (auth)/layout.tsx가 건다.
+ * 맥락이 없으면 폼만 가운데에 둔다.
  */
 export function AuthShell({ character, children }: { character?: AuthCharacter | null; children: ReactNode }) {
   return (
@@ -83,7 +83,7 @@ function Marks({ character, className }: { character: AuthCharacter; className?:
   return (
     <span className={cn("flex items-center gap-1", className)}>
       {character.isOfficial && (
-        <span className="flex h-4 shrink-0 items-center rounded bg-foreground px-1 text-[10px] font-bold leading-none text-background">공식</span>
+        <span className="flex h-4 shrink-0 items-center rounded bg-foreground px-1 text-xs font-bold leading-none text-background">공식</span>
       )}
       {badges.map((b) => (
         <PairingBadge key={b} label={b} />
@@ -105,7 +105,7 @@ function Selection({ character }: { character: AuthCharacter }) {
     <figcaption className="flex min-w-0 flex-col gap-1 lg:items-center lg:gap-2">
       <span className="text-xs text-muted-foreground lg:text-sm">{contextLabel(character)}</span>
       <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 lg:justify-center">
-        <span className="break-words font-serif text-lg font-bold tracking-tight lg:text-[28px]">{character.name}</span>
+        <span className="break-words text-lg font-bold tracking-tight lg:text-[28px]">{character.name}</span>
         <Marks character={character} />
       </span>
       {character.scenarioTitle && <span className="text-[15px] font-semibold text-primary lg:text-lg">{character.scenarioTitle}</span>}

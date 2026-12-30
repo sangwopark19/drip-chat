@@ -97,7 +97,7 @@ export function PayoutForm({
         <Input id="payout-note" value={note} onChange={(e) => setNote(e.target.value.slice(0, 200))} placeholder="운영팀에 전할 말이 있으면 적어 주세요" />
         <p className="text-xs text-muted-foreground">계좌번호 등 금융 정보는 여기에 적지 마세요. 운영팀이 이메일로 따로 안내해요.</p>
       </div>
-      <Button className="bg-brand self-start text-white" disabled={!valid || pending} onClick={() => setConfirmOpen(true)}>
+      <Button className="self-start" disabled={!valid || pending} onClick={() => setConfirmOpen(true)}>
         {pending && <Loader2 className="animate-spin" />}
         정산 신청
       </Button>

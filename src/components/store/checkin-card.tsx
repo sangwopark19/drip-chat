@@ -56,11 +56,11 @@ export function CheckinCard({ status }: { status: Status }) {
           </div>
         </div>
         {status.checkedToday ? (
-          <Button type="button" disabled variant="secondary" className="h-12 shrink-0 rounded-xl px-5 font-semibold disabled:opacity-80">
+          <Button type="button" disabled variant="secondary" className="h-12 shrink-0 px-5 font-semibold disabled:opacity-80">
             <Check /> 오늘 출석 완료
           </Button>
         ) : (
-          <Button type="button" onClick={onCheckIn} disabled={pending} className="bg-brand h-12 shrink-0 rounded-xl px-5 text-[15px] font-bold text-white">
+          <Button type="button" onClick={onCheckIn} disabled={pending} className="h-12 shrink-0 px-5 text-[15px] font-bold">
             {pending ? <Loader2 className="animate-spin" /> : <CalendarCheck />}
             출석하기
           </Button>
@@ -98,7 +98,7 @@ function StampBoard({ stamps, next }: { stamps: NonNullable<Status["stamps"]>; n
             key={day}
             aria-label={`${day}번째 도장 ${done ? "완료" : "전"}${bonus ? `, 보너스 ${bonus.toLocaleString()}${POINT_NAME}` : ""}`}
             className={cn(
-              "flex aspect-square flex-col items-center justify-center gap-0.5 rounded-lg border text-[11px] tabular-nums @md:aspect-[3/2]",
+              "flex aspect-square flex-col items-center justify-center gap-0.5 rounded-lg border text-xs tabular-nums @md:aspect-[3/2]",
               done ? "border-primary/40 bg-primary/15 text-primary" : bonus ? "border-primary/40 border-dashed text-foreground" : "border-border/60 text-muted-foreground",
               day === next && "ring-2 ring-primary/60 ring-offset-1 ring-offset-card",
             )}
@@ -117,7 +117,7 @@ function RecentBoard({ board }: { board: Status["board"] }) {
     <div className="flex flex-col gap-2">
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-xs font-medium text-muted-foreground">최근 30일</span>
-        <span className="text-[11px] text-muted-foreground tabular-nums">{board.filter((d) => d.attended).length}일 출석</span>
+        <span className="text-xs text-muted-foreground tabular-nums">{board.filter((d) => d.attended).length}일 출석</span>
       </div>
       <ol className="grid grid-cols-6 gap-1.5 @md:grid-cols-10">
         {board.map((d, i) => {
@@ -128,7 +128,7 @@ function RecentBoard({ board }: { board: Status["board"] }) {
               key={d.day}
               aria-label={`${d.day} ${d.attended ? "출석" : "미출석"}`}
               className={cn(
-                "flex aspect-square flex-col items-center justify-center gap-0.5 rounded-lg border text-[10px] tabular-nums",
+                "flex aspect-square flex-col items-center justify-center gap-0.5 rounded-lg border text-xs tabular-nums",
                 d.attended ? "border-primary/40 bg-primary/15 text-primary" : "border-border/60 text-muted-foreground",
                 d.today && "ring-2 ring-primary/60 ring-offset-1 ring-offset-card",
               )}

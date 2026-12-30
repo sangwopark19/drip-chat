@@ -22,10 +22,8 @@ import { companyEmail } from "@/components/legal/company";
 import { LogoutButton } from "@/components/me/logout-button";
 import { SettingsGroup, SettingsLink } from "@/components/settings/settings-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { homeSerif } from "@/lib/fonts";
 import { hasUnreadNotice } from "@/lib/notifications";
 import { requireUser } from "@/lib/session";
-import { cn } from "@/lib/utils";
 import pkg from "../../../../package.json";
 
 export const metadata: Metadata = { title: "설정" };
@@ -36,7 +34,7 @@ export const metadata: Metadata = { title: "설정" };
  */
 export default function SettingsHubPage() {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-4xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8 lg:gap-6")}>
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8 lg:gap-6">
       <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">설정</h1>
       <Suspense fallback={<HubSkeleton />}>
         <SettingsHub />

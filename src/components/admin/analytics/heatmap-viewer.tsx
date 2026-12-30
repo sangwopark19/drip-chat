@@ -183,7 +183,7 @@ export function HeatmapViewer({ path, device, points }: { path: string; device: 
           )}
         </div>
         <div className="flex gap-1.5">
-          <Button type="button" variant="outline" size="sm" className="h-7 rounded-lg text-xs" onClick={() => setShowHeat((v) => !v)}>
+          <Button type="button" variant="outline" size="sm" className="h-7 text-xs" onClick={() => setShowHeat((v) => !v)}>
             {showHeat ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
             {showHeat ? "열지도 숨기기" : "열지도 보기"}
           </Button>
@@ -191,7 +191,7 @@ export function HeatmapViewer({ path, device, points }: { path: string; device: 
             type="button"
             variant="outline"
             size="sm"
-            className="h-7 rounded-lg text-xs"
+            className="h-7 text-xs"
             onClick={() => {
               setState("loading");
               setReload((n) => n + 1);

@@ -74,7 +74,7 @@ export function SocialSignupForm({ signup, provider, email, next, children }: Pr
         error={submitted && !parseSignupConsents(consents) ? "필수 항목에 모두 동의해야 가입할 수 있어요." : undefined}
       />
       {failure && <p role="alert" className="break-keep text-sm text-destructive">{failure}</p>}
-      <Button type="submit" disabled={Boolean(pending)} className="bg-brand h-12 rounded-xl font-semibold text-white">
+      <Button type="submit" disabled={Boolean(pending)} className="h-12 font-semibold">
         {pending === "signup" && <Loader2 className="size-4 animate-spin" />}
         동의하고 가입하기
       </Button>

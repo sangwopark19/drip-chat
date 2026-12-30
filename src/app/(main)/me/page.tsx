@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { Award, Bell, FileText, ImagePlus, LifeBuoy, Megaphone, MessageCircleMore, MessagesSquare, MoonStar, Settings2, Shield, Ticket, UserPlus, Gift } from "lucide-react";
+import { Award, Bell, Crown, FileText, Globe, Heart, ImagePlus, LifeBuoy, Megaphone, MessageCircleMore, MessagesSquare, MoonStar, Settings2, Shield, Sparkles, Ticket, UserPlus, Gift } from "lucide-react";
 import { GuestTrial } from "@/components/chats/guest-trial";
 import { ResumeRow } from "@/components/home/home-sections";
 import { companyEmail } from "@/components/legal/company";
@@ -13,7 +13,6 @@ import { findBadge } from "@/lib/badges";
 import { tierInfo } from "@/lib/club-tiers";
 import { gradeInfo } from "@/lib/creator";
 import { DISCORD_INVITE } from "@/lib/feedback/options";
-import { homeSerif } from "@/lib/fonts";
 import { GUEST_COOKIE, guestResume } from "@/lib/guest/store";
 import { donationsHref, showsCreatorTools } from "@/lib/me-menu";
 import { getWallet } from "@/lib/points";
@@ -24,7 +23,6 @@ import { fortuneAccess } from "@/lib/fortune/access";
 import { getSajuProfile } from "@/lib/fortune/profile";
 import { recentResumes } from "@/lib/queries/home";
 import { getCurrentUser, requireUser } from "@/lib/session";
-import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "마이페이지" };
 
@@ -35,7 +33,7 @@ export const metadata: Metadata = { title: "마이페이지" };
  */
 export default function MePage() {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8 lg:gap-6")}>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8 lg:gap-6">
       <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">마이페이지</h1>
       <Suspense fallback={<MeSkeleton />}>
         <MeContent />
@@ -66,6 +64,7 @@ async function MeContent() {
   const support = process.env.NEXT_PUBLIC_SUPPORT_EMAIL || companyEmail();
 
   const activity: MeLink[] = [
+    { href: "/likes", label: "관심 캐릭터", icon: Heart },
     { href: "/following", label: "팔로잉", icon: UserPlus },
     { href: "/ai-image", label: "AI 이미지", icon: ImagePlus },
     // 새해 운세 기간이거나 저장한 사주가 있을 때만 보인다
@@ -74,6 +73,14 @@ async function MeContent() {
     // 제작자는 '제작 활동'에 후원 내역(받은 후원)이 있으므로 여기서는 비제작자(보낸 후원)에게만 둔다
     ...(creator ? [] : [{ href: donationsHref(false), label: "후원 내역", icon: Gift }]),
     { href: "/store?tab=rewards", label: "친구 초대·쿠폰", icon: Ticket },
+  ];
+  // 제작자의 나머지 도구는 위쪽 '제작 활동'에 있다
+  const making: MeLink[] = [
+    ...(creator ? [] : [
+      { href: "/my/characters", label: "내 캐릭터", icon: Sparkles },
+      { href: "/creator-club", label: "제작자 클럽", icon: Crown },
+    ]),
+    { href: "/my/worlds", label: "내 세계관", icon: Globe },
   ];
   const help: MeLink[] = [
     { href: "/notifications", label: "알림함", icon: Bell },
@@ -98,7 +105,10 @@ async function MeContent() {
         {liked.length > 0 && <LikedCovers items={liked} />}
         <PersonaChips personas={personas} />
         <div className="grid gap-8 lg:grid-cols-2 lg:gap-12">
-          <MenuGroup title="활동" links={activity} />
+          <div className="flex min-w-0 flex-col gap-8">
+            <MenuGroup title="활동" links={activity} />
+            <MenuGroup title="제작" links={making} />
+          </div>
           <MenuGroup title="안내 및 설정" links={help}>
             <InstallRow />
           </MenuGroup>

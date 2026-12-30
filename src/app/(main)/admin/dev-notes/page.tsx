@@ -54,7 +54,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin/dev-n
           <DevNoteEditor
             feedback={feedback}
             trigger={
-              <Button className="h-9 rounded-xl px-3.5">
+              <Button className="h-9 px-3.5">
                 <Plus /> 새 노트
               </Button>
             }
@@ -138,7 +138,7 @@ async function Content({ searchParams }: { searchParams: PageProps<"/admin/dev-n
         action={
           <RoadmapEditor
             trigger={
-              <Button variant="outline" className="h-9 rounded-xl px-3.5">
+              <Button variant="outline" className="h-9 px-3.5">
                 <Plus /> 항목 추가
               </Button>
             }

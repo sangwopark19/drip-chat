@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 /** 그림 바로 아래에 붙이는 짧은 표시: 「AI 생성」 */
 export function AiImageLabel({ className }: { className?: string }) {
   return (
-    <span className={cn("inline-flex items-center gap-1 text-[11px] text-muted-foreground", className)}>
+    <span className={cn("inline-flex items-center gap-1 text-xs text-muted-foreground", className)}>
       <Sparkles className="size-3" aria-hidden />
       {AI_IMAGE_LABEL}
     </span>
@@ -21,7 +21,7 @@ export function AiImageLabel({ className }: { className?: string }) {
 export function AiImageNotice({ className }: { className?: string }) {
   return (
     <p className={cn("flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground", className)}>
-      <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-[11px] font-semibold leading-none text-foreground">{AI_IMAGE_LABEL}</span>
+      <span className="shrink-0 rounded bg-secondary px-1.5 py-0.5 text-xs font-semibold leading-none text-foreground">{AI_IMAGE_LABEL}</span>
       <span>{AI_IMAGE_NOTICE}</span>
     </p>
   );

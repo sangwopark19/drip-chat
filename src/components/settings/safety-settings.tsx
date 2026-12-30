@@ -43,11 +43,11 @@ export function AdultToggle({ initial, adultVerified, destination }: {
       <SettingsCard title={initial ? "성인작 보기가 켜져 있어요" : "성인작 보기"}
         description="성인작 보기를 켜면 홈·랭킹·검색에 성인 작품이 함께 보여요. 설정에서 언제든 다시 끌 수 있어요.">
         {initial ? (
-          <Button asChild className="bg-brand h-11 w-full rounded-xl text-white">
+          <Button asChild className="h-11 w-full">
             <Link href={destination}>{label} 보기</Link>
           </Button>
         ) : (
-          <Button disabled={pending} onClick={() => change(true)} className="bg-brand h-11 w-full rounded-xl text-white">
+          <Button disabled={pending} onClick={() => change(true)} className="bg-primary h-11 w-full text-primary-foreground">
             {pending && <Loader2 className="animate-spin" />}성인작 보기 켜고 {destination === "/adult" ? "목록으로" : "작품으로"} 이동
           </Button>
         )}
@@ -59,9 +59,9 @@ export function AdultToggle({ initial, adultVerified, destination }: {
   return (
     <SettingsCard
       title={
-        <Label htmlFor="safety-adult" className="font-serif text-base font-bold tracking-tight lg:text-lg">
+        <Label htmlFor="safety-adult" className="text-base font-bold tracking-tight lg:text-lg">
           성인작 보기
-          <span className="rounded bg-red-600 px-1 py-px font-sans text-[10px] font-bold text-white">19</span>
+          <span className="rounded bg-red-600 px-1 py-px font-sans text-xs font-bold text-white">19</span>
           {pending && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
         </Label>
       }

@@ -42,7 +42,7 @@ export function InstallRow() {
       >
         <Smartphone aria-hidden className="size-[18px] shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-[15px]">홈 화면에 아른 추가</span>
-        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground/70" />
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-subtle" />
       </button>
       {dialog}
     </li>
@@ -101,7 +101,7 @@ function IosGuide({ open, onOpenChange }: { open: boolean; onOpenChange: (open: 
           </Step>
         </ol>
         <p className="rounded-xl bg-muted/60 px-3 py-2.5 text-[13px] text-muted-foreground">홈 화면에서 처음 열면 로그인을 한 번 더 해야 할 수 있어요.</p>
-        <Button className="h-11 rounded-xl" onClick={() => onOpenChange(false)}>
+        <Button className="h-11" onClick={() => onOpenChange(false)}>
           확인
         </Button>
       </DialogContent>

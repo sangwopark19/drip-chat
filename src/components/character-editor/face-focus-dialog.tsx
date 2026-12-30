@@ -35,7 +35,7 @@ export function FaceFocusRow({ image, label, update, note }: { image: DraftImage
       <FaceImg src={image.url} face={image.face} name={label} className="size-10" />
       <div className="flex min-w-0 flex-1 flex-col">
         <span className="text-xs font-medium">대화방 얼굴 {adjusted ? "· 직접 맞춤" : "· 기본 위치"}</span>
-        <span className="text-[11px] leading-relaxed text-muted-foreground">{note ?? "원 안이 대화방에서 이름 옆에 보여요"}</span>
+        <span className="text-xs leading-relaxed text-muted-foreground">{note ?? "원 안이 대화방에서 이름 옆에 보여요"}</span>
       </div>
       <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)} aria-label={`${label} 얼굴 위치 조정`}>
         <ScanFace /> 얼굴 위치
@@ -195,15 +195,15 @@ export function FaceFocusDialog({ url, initial, label, onClose, onApply }: {
         <div className="flex items-center justify-center gap-5 rounded-xl bg-muted/40 py-3">
           <figure className="flex flex-col items-center gap-1.5">
             <FaceImg src={url} face={face} name={label} className="size-9" />
-            <figcaption className="text-[11px] text-muted-foreground">대화방</figcaption>
+            <figcaption className="text-xs text-muted-foreground">대화방</figcaption>
           </figure>
           <figure className="flex flex-col items-center gap-1.5">
             <FaceImg src={url} face={face} name={label} className="size-10" />
-            <figcaption className="text-[11px] text-muted-foreground">작품 소개</figcaption>
+            <figcaption className="text-xs text-muted-foreground">작품 소개</figcaption>
           </figure>
           <figure className="flex flex-col items-center gap-1.5">
             <FaceImg src={url} face={face} name={label} className="size-16" />
-            <figcaption className="text-[11px] text-muted-foreground">크게 보기</figcaption>
+            <figcaption className="text-xs text-muted-foreground">크게 보기</figcaption>
           </figure>
         </div>
 

@@ -56,7 +56,7 @@ export function ChargeOffer({ preview, surface, test, disabled, onRegister, inDi
         status={preview.theme === "first" ? "자동 적용" : undefined}
         action={state === "eligible" ? (
           <Button type="button" disabled={disabled} onClick={onRegister}
-            className="bg-brand mt-0.5 min-h-10 self-start rounded-lg text-[13px] font-semibold text-white">쿠폰 받기</Button>
+            className="mt-0.5 min-h-10 self-start text-[13px] font-semibold">쿠폰 받기</Button>
         ) : state === "verify" ? (
           <Link href={couponHref(GIFT_CODE)} target={newTab ? "_blank" : undefined} rel="noreferrer"
             onClick={() => trackEvent(`${surface}_coupon_verify`, { state, test })}

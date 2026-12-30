@@ -23,7 +23,7 @@ export default function AdminNoticesPage(props: PageProps<"/admin/notices">) {
         action={
           <NoticeEditor
             trigger={
-              <Button className="h-9 rounded-xl px-3.5">
+              <Button className="h-9 px-3.5">
                 <Plus /> 새 공지
               </Button>
             }

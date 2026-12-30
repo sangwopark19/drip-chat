@@ -161,7 +161,7 @@ function TrialButtons({ left, talking, moved }: { left: number; talking: boolean
   const { pending } = useFormStatus();
   return (
     <>
-      <Button type="submit" disabled={pending} className="h-12 w-full rounded-[10px] bg-primary px-2 text-base font-semibold text-primary-foreground lg:h-[54px]">
+      <Button type="submit" disabled={pending} className="h-12 w-full px-2 text-base font-semibold lg:h-[54px]">
         {pending && <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />}
         {talking ? "이어서 대화하기" : left > 0 ? "가입 없이 대화해 보기" : "가입하고 대화 시작하기"}
       </Button>
@@ -178,11 +178,11 @@ function SubmitButtons({ ongoing }: { ongoing: boolean }) {
   return (
     <>
       {ongoing && (
-        <Button type="submit" name="newRoom" value="1" disabled={pending} variant="outline" className="h-12 rounded-[10px] px-4 text-base lg:h-[54px]">
+        <Button type="submit" name="newRoom" value="1" disabled={pending} variant="outline" className="h-12 px-4 text-base lg:h-[54px]">
           새로 시작
         </Button>
       )}
-      <Button type="submit" disabled={pending} className="h-12 min-w-0 flex-1 rounded-[10px] bg-primary px-2 text-base font-semibold text-primary-foreground lg:h-[54px]">
+      <Button type="submit" disabled={pending} className="h-12 min-w-0 flex-1 px-2 text-base font-semibold lg:h-[54px]">
         {pending && <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden />}
         {ongoing ? "이어서 대화하기" : "대화 시작하기"}
       </Button>

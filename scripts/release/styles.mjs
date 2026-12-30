@@ -10,7 +10,7 @@ export function stylesheetPaths(html) {
     const attr = (key) => link.match(new RegExp(`\\s${key}=["']([^"']*)["']`, "i"))?.[1];
     if (attr("rel") !== "stylesheet") continue;
     const href = (attr("href") ?? "").replaceAll("&amp;", "&");
-    // 외부 Pretendard 폰트에는 배포 보호 헤더를 보내지 않는다.
+    // Next가 만들지 않은 스타일시트에는 배포 보호 헤더를 보내지 않는다.
     if (!attr("data-precedence") && !href.startsWith("/_next/")) continue;
     if (!/^\/_next\/static\/(?:[\w-]+\/)*[\w.-]+\.css(?:\?[\w=&.-]+)?$/.test(href)) {
       throw new Error("예상하지 못한 Next 스타일시트 주소");

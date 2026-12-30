@@ -15,7 +15,6 @@ import { TabSkeleton, WalletSkeleton } from "@/components/store/skeletons";
 import { WalletCard } from "@/components/store/wallet-card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { POINT_NAME } from "@/lib/config";
-import { homeSerif } from "@/lib/fonts";
 import { VERIFY_RESULTS } from "@/lib/identity/policy";
 import { mailEnabled } from "@/lib/mail";
 import { getCurrentUser } from "@/lib/session";
@@ -28,7 +27,7 @@ export const metadata: Metadata = { title: "상점", description: `${POINT_NAME}
  */
 export default function StorePage(props: PageProps<"/store">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-5xl flex-col gap-3 px-[var(--catalog-gutter)] py-4 sm:py-8 lg:gap-6")}>
+    <div className="mx-auto flex w-full max-w-5xl flex-col gap-3 px-[var(--catalog-gutter)] py-4 sm:py-8 lg:gap-6">
       <h1 className="text-xl font-bold tracking-tight lg:text-3xl">상점</h1>
       <Suspense fallback={<StoreSkeleton />}>
         <StoreContent searchParams={props.searchParams} />

@@ -28,7 +28,7 @@ export default function DeleteAccountPage() {
             탈퇴 사유를 고르고 비밀번호나 확인 문구를 입력한 뒤 동의하고 <strong>탈퇴 신청</strong>을 눌러 주세요.
           </li>
         </ol>
-        <Button asChild className="min-h-11 rounded-xl">
+        <Button asChild className="min-h-11">
           <Link href="/settings/account" prefetch={false}>
             계정 설정에서 탈퇴 신청하기
           </Link>

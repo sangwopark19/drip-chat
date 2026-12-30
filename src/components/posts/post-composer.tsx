@@ -173,7 +173,7 @@ export function PostComposer({
             <Button type="button" variant="ghost" onClick={() => (dirty ? setConfirmCancel(true) : reset())} disabled={pending}>
               취소
             </Button>
-            <Button type="button" className="bg-brand text-white" onClick={submit} disabled={!canSubmit}>
+            <Button type="button" onClick={submit} disabled={!canSubmit}>
               {pending && <Loader2 className="animate-spin" />}
               {editing ? "수정" : "게시"}
             </Button>

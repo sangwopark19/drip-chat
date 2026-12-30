@@ -268,7 +268,7 @@ export function PurchaseButton({
           failedHere.current = false;
           setOpen(true);
         }}
-        className={cn("min-h-11 rounded-xl font-semibold tabular-nums", emphasis && "bg-brand text-white shadow-sm shadow-primary/20 hover:brightness-110", className)}
+        className={cn("min-h-11 font-semibold tabular-nums", emphasis && "bg-primary text-primary-foreground shadow-sm shadow-primary/20 hover:bg-primary/90", className)}
       >
         {pending && !open && <Loader2 className="animate-spin" />}
         {children}
@@ -332,7 +332,7 @@ export function PurchaseButton({
                 </PhoneVerificationButton>
               </div>
             ) : (
-              <Button type="button" onClick={onConfirm} disabled={!canSubmit} className="bg-brand h-auto min-h-11 min-w-0 flex-1 flex-wrap gap-x-1 py-2 font-semibold whitespace-normal text-white max-[360px]:px-1 max-[360px]:text-[13px]">
+              <Button type="button" onClick={onConfirm} disabled={!canSubmit} className="h-auto min-h-11 min-w-0 flex-1 flex-wrap gap-x-1 py-2 font-semibold whitespace-normal max-[360px]:px-1 max-[360px]:text-[13px]">
                 {pending && <Loader2 className="animate-spin" />}
                 {won(item.price)} {mock ? "모의 결제하기" : test ? "테스트 결제하기" : payLabel}
               </Button>

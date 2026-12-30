@@ -49,6 +49,43 @@ export function cardBlurb(c: { name: string; description: string; tagline?: stri
   return publicText(c.tagline?.trim() || publicIntroText(c), c.name).slice(0, 320);
 }
 
+const DECOR = String.raw`[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{FE0F}\u{200D}\u{20E3}\u{2190}-\u{2BFF}\u{3013}]`;
+const DECOR_ALL = new RegExp(DECOR, "gu");
+/** 줄 양끝의 그림·구분선·글머리표. 대사를 여는 따옴표와 말줄임표는 남긴다 */
+const DECOR_EDGE = new RegExp(String.raw`^(?:${DECOR}|[\s\-–—_=~*#>|/\\:;,·ㆍ•ㅡ])+|(?:${DECOR}|[\s\-–—_=*#|/\\·ㆍ•ㅡ])+$`, "gu");
+const QUOTED = /^(?:["“”]([^"“”]+)["“”]|['‘’]([^'‘’]+)['‘’]|「([^」]+)」|『([^』]+)』)/u;
+/** "이름: 도재윤"·"[세계관]"처럼 항목이나 머리글인 줄 */
+const LABEL = /^(?:[^\s:：.!?…"“'‘]{1,8}(?: [^\s:：.!?…"“'‘]{1,8})?\s*[:：](?!\d)|[[【〈《<].*[\]】〉》>]$)/u;
+const CARD_LINE_MAX = 120;
+
+const letters = (text: string) => text.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+
+/**
+ * 작품 카드와 홈 대표 작품의 이야기 한 줄.
+ * 1. 한 줄 소개가 있으면 양끝의 그림·구분선만 떼고 그대로 쓴다.
+ * 2. 없으면 소개에서 그림·주소·태그·꾸밈 기호를 지우고, 항목("이름: …")이나 머리글이 아닌 첫 줄을 쓴다.
+ *    그 줄이 대사로 시작하면 대사만 보인다.
+ * 3. 그래도 읽을 글이 없으면 빈 문자열이다. 카드는 이름만 보인다.
+ * 결과를 한 줄 소개로 다시 넣어도 같은 값이 나온다(목록이 브라우저로 보낼 때 원문 대신 이 값만 싣는다).
+ */
+export function cardLine(c: { name: string; tagline?: string | null; description?: string }) {
+  const tagline = publicText(c.tagline ?? "", c.name).replace(/\s+/g, " ").replace(DECOR_EDGE, "").trim();
+  if (letters(tagline) > 1) return tagline.slice(0, CARD_LINE_MAX).trim();
+  const text = publicText(c.description ?? "", c.name)
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/https?:\/\/\S+|<[^>\n]*>|(^|\s)#[^\s#]+/gi, " ")
+    .replace(/\*+|_{2,}|`+/g, "")
+    .replace(DECOR_ALL, " ");
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/\s+/g, " ").replace(DECOR_EDGE, "").trim();
+    if (letters(line) < 8 || LABEL.test(line)) continue;
+    const quote = QUOTED.exec(line)?.slice(1).find(Boolean)?.trim();
+    return (quote && letters(quote) > 5 ? `“${quote.slice(0, CARD_LINE_MAX - 2)}”` : line.slice(0, CARD_LINE_MAX)).trim();
+  }
+  return "";
+}
+
 /**
  * 작품 표지 주소: 제작자가 넣은 썸네일, 없으면 대표 이미지(비공개 에셋을 건너뛴 첫 이미지).
  * SQL의 coverImageUrl(lib/queries/characters.ts)과 같은 규칙이다. 대화방 얼굴은 표지가 아니라 대표 이미지를 쓴다.

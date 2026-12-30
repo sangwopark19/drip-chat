@@ -70,7 +70,7 @@ export function ForgotPasswordForm({ devMailNotice }: { devMailNotice: boolean }
           <Button
             type="button"
             variant="outline"
-            className="h-9 rounded-xl"
+            className="h-9"
             disabled={pending || cooldown > 0}
             onClick={() => void send(sentTo)}
           >
@@ -100,7 +100,7 @@ export function ForgotPasswordForm({ devMailNotice }: { devMailNotice: boolean }
               Google로 가입한 계정도 이 링크로 이메일 로그인용 비밀번호를 만들 수 있어요.
             </p>
           </div>
-          <Button type="submit" disabled={pending} className="bg-brand h-11 rounded-xl text-sm font-semibold text-white">
+          <Button type="submit" disabled={pending} className="h-11 text-sm font-semibold">
             {pending && <Loader2 className="size-4 animate-spin" />}
             재설정 링크 받기
           </Button>

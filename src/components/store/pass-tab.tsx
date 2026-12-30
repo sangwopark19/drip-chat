@@ -64,7 +64,7 @@ export async function PassTab({ userId }: { userId: string }) {
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     {p.highlight && (
-                      <span className="bg-brand mb-1 self-start rounded px-1.5 py-0.5 text-xs font-bold leading-none text-white">추천</span>
+                      <span className="bg-primary mb-1 self-start rounded px-1.5 py-0.5 text-xs font-bold leading-none text-primary-foreground">추천</span>
                     )}
                     <p className="text-lg font-bold tracking-tight lg:text-xl">{p.name}</p>
                     <p className="text-xs text-muted-foreground tabular-nums">
@@ -138,7 +138,7 @@ function OwnedPassRow({ pass }: { pass: OwnedPass }) {
             {pass.queued.length > 1 && ` 외 ${pass.queued.length - 1}개`}
           </p>
         )}
-        {pass.queued.length > 0 && <p className="text-[11px] text-muted-foreground">모두 쓰면 {formatDateTime(pass.endsAt)}에 끝나요.</p>}
+        {pass.queued.length > 0 && <p className="text-xs text-muted-foreground">모두 쓰면 {formatDateTime(pass.endsAt)}에 끝나요.</p>}
       </div>
     </li>
   );

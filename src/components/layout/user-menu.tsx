@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Coins, LogOut, Settings, Shield, Sparkles, Star, UserRound, UsersRound } from "lucide-react";
+import { Bell, BookUser, Coins, LogOut, Settings, Shield, Sparkles, Star, UserRound, UsersRound } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   DropdownMenu,
@@ -19,12 +19,12 @@ export function UserMenu({ user }: { user: { id: string; name: string; email: st
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        className="rounded-full outline-none ring-offset-2 ring-offset-background focus-visible:ring-2 focus-visible:ring-ring"
+        className="grid size-11 place-items-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         aria-label="내 메뉴"
       >
         <Avatar className="size-[36px] ring-1 ring-border/70">
           <AvatarImage src={user.image ?? undefined} alt="" />
-          <AvatarFallback className="bg-brand text-xs font-semibold text-white">{user.name.slice(0, 1)}</AvatarFallback>
+          <AvatarFallback className="bg-muted text-xs font-semibold text-muted-foreground">{user.name.slice(0, 1)}</AvatarFallback>
         </Avatar>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-56">
@@ -39,29 +39,13 @@ export function UserMenu({ user }: { user: { id: string; name: string; email: st
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link href={`/creator/${user.id}`}>
-            <Sparkles /> 내 제작자 페이지
-          </Link>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link href="/my/characters">
-            <Sparkles /> 내 캐릭터
-          </Link>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link href="/me/personas">
-            <UsersRound /> 페르소나 관리
-          </Link>
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
           <Link href="/store">
             <Coins /> 크라운 충전·리워드
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
-          <Link href="/me/earnings">
-            <Star /> 제작자 수익
+          <Link href="/me/personas">
+            <UsersRound /> 페르소나 관리
           </Link>
         </DropdownMenuItem>
         <DropdownMenuItem asChild>
@@ -72,6 +56,22 @@ export function UserMenu({ user }: { user: { id: string; name: string; email: st
         <DropdownMenuItem asChild>
           <Link href="/settings">
             <Settings /> 설정
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild>
+          <Link href="/my/characters">
+            <Sparkles /> 내 캐릭터
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href={`/creator/${user.id}`}>
+            <BookUser /> 내 제작자 페이지
+          </Link>
+        </DropdownMenuItem>
+        <DropdownMenuItem asChild>
+          <Link href="/me/earnings">
+            <Star /> 제작자 수익
           </Link>
         </DropdownMenuItem>
         {user.role === "admin" && (

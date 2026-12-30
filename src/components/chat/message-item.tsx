@@ -392,7 +392,7 @@ function MessageItemInner(props: Props) {
           editor
         ) : props.storyMode ? (
           <div className="flex flex-col gap-1 rounded-xl border-l-2 border-primary/50 bg-muted/40 px-4 py-2.5">
-            <p className="text-[11px] font-semibold text-primary">{props.userName}</p>
+            <p className="text-xs font-semibold text-primary">{props.userName}</p>
             {shortcutChip}
             {userBody && <MessageBody text={userBody} className={props.textSizeClass} />}
           </div>
@@ -411,7 +411,7 @@ function MessageItemInner(props: Props) {
   const typing = <AnswerTyping />;
 
   const metaChip = (parsed.meta.date || parsed.meta.location) && (
-    <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+    <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
       <MapPin className="size-3" />
       {[parsed.meta.date, parsed.meta.location].filter(Boolean).join(" · ")}
     </span>

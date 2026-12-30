@@ -60,12 +60,12 @@ export function CommandList({
   }, [activeIndex]);
   return (
     <div role="listbox" aria-label="단축어" className={cn("overflow-hidden rounded-xl border border-border bg-popover p-1 shadow-lg", className)}>
-      <p className="px-2.5 pb-1 pt-1.5 text-[11px] text-muted-foreground">단축어 · 한 메시지에 하나만 쓸 수 있어요</p>
+      <p className="px-2.5 pb-1 pt-1.5 text-xs text-muted-foreground">단축어 · 한 메시지에 하나만 쓸 수 있어요</p>
       <div ref={scrollRef} className="relative max-h-[clamp(4rem,calc(var(--room-height,100dvh)_-_13rem),18rem)] overflow-y-auto">
         {options.map((o, i) => (
           <div key={o.command}>
             {grouped && options[i - 1]?.group !== o.group && (
-              <p className="px-2.5 pb-0.5 pt-2 text-[11px] font-semibold text-primary">{COMMAND_GROUP_LABELS[o.group]}</p>
+              <p className="px-2.5 pb-0.5 pt-2 text-xs font-semibold text-primary">{COMMAND_GROUP_LABELS[o.group]}</p>
             )}
             <button
               type="button"
@@ -96,7 +96,7 @@ export function CommandList({
 export function CommandNotice({ command }: { command: ParsedCommand | null }) {
   if (!command) return null;
   return (
-    <div className="flex items-center gap-1.5 px-1 text-[11px] text-primary">
+    <div className="flex items-center gap-1.5 px-1 text-xs text-primary">
       <Slash className="size-3" /> {command.label} 단축어가 이번 답변에 적용돼요
     </div>
   );
@@ -105,7 +105,7 @@ export function CommandNotice({ command }: { command: ParsedCommand | null }) {
 /** 보낸 메시지의 단축어 칩 */
 export function CommandChip({ label }: { label: string }) {
   return (
-    <span className="inline-flex w-fit items-center gap-1 rounded-full bg-background/70 px-2 py-0.5 text-[11px] font-medium text-primary">
+    <span className="inline-flex w-fit items-center gap-1 rounded-full bg-background/70 px-2 py-0.5 text-xs font-medium text-primary">
       <Slash className="size-3" />
       {label}
     </span>

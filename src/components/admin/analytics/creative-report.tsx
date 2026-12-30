@@ -94,7 +94,7 @@ export function CreativeResults({ rows }: { rows: CreativeReport[] }) {
           <div className="flex gap-1" role="group" aria-label="소재 비교 기준">
             {(["전환율", "이탈률", "매출·비용"] as const).map(option => (
               <Button key={option} type="button" variant={mode === option ? "default" : "ghost"} aria-pressed={mode === option}
-                className="h-9 rounded-lg px-3 text-sm" onClick={() => setMode(option)}>{option}</Button>
+                className="h-9 px-3 text-sm" onClick={() => setMode(option)}>{option}</Button>
             ))}
           </div>
           <span className="text-xs text-muted-foreground">{sales ? "전체 광고 방문 · 계정 기준" : "체험 브라우저 수와 항목별 " + mode}</span>

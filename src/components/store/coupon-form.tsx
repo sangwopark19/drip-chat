@@ -66,7 +66,7 @@ export function CouponForm({ initialCode = "", verifyEmail, chargeHref }: { char
           className="h-10 flex-1 font-mono tracking-wider uppercase"
         />
         {!verifyEmail && (
-          <Button type="submit" disabled={pending || !couponCode(code)} className="h-10 rounded-xl px-4 font-semibold">
+          <Button type="submit" disabled={pending || !couponCode(code)} className="h-10 px-4 font-semibold">
             {pending && <Loader2 className="animate-spin" />}
             등록
           </Button>

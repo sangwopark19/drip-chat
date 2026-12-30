@@ -58,7 +58,7 @@ export function CouponCreator() {
   return (
     <Dialog open={open} onOpenChange={(v) => !pending && setOpen(v)}>
       <DialogTrigger asChild>
-        <Button className="h-9 rounded-xl px-3.5">
+        <Button className="h-9 px-3.5">
           <Plus /> 쿠폰 만들기
         </Button>
       </DialogTrigger>

@@ -41,7 +41,7 @@ export function ResultSteps({ reading, member, thread, onThread, title, onBack, 
       <TopBar title={title} onBack={onBack} />
       <ReadingView reading={reading} />
       <div className="flex flex-col gap-3">
-        <Button type="button" size="lg" className="h-12 rounded-xl text-base" onClick={() => setChatting(true)}>{name}에게 더 물어보기</Button>
+        <Button type="button" size="lg" className="h-12 text-base" onClick={() => setChatting(true)}>{name}에게 더 물어보기</Button>
         <ShareCard reading={reading} />
         {children}
       </div>

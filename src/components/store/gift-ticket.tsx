@@ -17,8 +17,8 @@ const STATUS: Record<TicketState, string> = { applied: "이번 결제에 적용"
 
 const SOLID: Record<Theme, { body: string; stub: string }> = {
   christmas: { body: "bg-[#8f1730] text-white", stub: "bg-[#1f5138] text-[#ffe2a0]" },
-  coupon: { body: "bg-brand text-white", stub: "bg-black/25 text-white" },
-  first: { body: "bg-brand text-white", stub: "bg-black/25 text-white" },
+  coupon: { body: "bg-primary text-primary-foreground", stub: "bg-primary-foreground/12 text-primary-foreground" },
+  first: { body: "bg-primary text-primary-foreground", stub: "bg-primary-foreground/12 text-primary-foreground" },
 };
 const LINE: Record<Theme, string> = {
   christmas: "border-[#8f1730]/55 dark:border-[#ff9dad]/50",
@@ -83,7 +83,7 @@ export function GiftTicket({ theme, state, title, status, children, action, clas
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <p className={cn("min-w-0 text-sm font-bold break-keep", !filled && state !== "used" && INK[theme])}>{title}</p>
           <span className={cn(
-            "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold",
+            "inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-xs font-bold",
             filled ? "bg-[#ffe2a0] text-[#4a0d1a]" : quiet ? "border border-dashed text-muted-foreground" : cn("border bg-card", LINE[theme], INK[theme]),
           )}>
             <Badge aria-hidden className="size-3" />{status ?? STATUS[state]}

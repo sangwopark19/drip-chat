@@ -21,7 +21,7 @@ export function StripBanners({ banners }: { banners: BannerData[] }) {
           <div className="absolute inset-0 bg-gradient-to-r from-black/70 via-black/60 via-70% to-black/30 sm:via-black/50 sm:via-50%" />
           <div className="relative flex min-w-0 flex-1 items-center gap-3 px-4 sm:px-6">
             {b.label && (
-              <span className="shrink-0 rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-bold text-white backdrop-blur">{b.label}</span>
+              <span className="shrink-0 rounded-md bg-white/20 px-2 py-0.5 text-xs font-bold text-white backdrop-blur">{b.label}</span>
             )}
             <div className="flex min-w-0 flex-col">
               <p className="truncate text-sm font-bold text-white sm:text-base">{b.title}</p>

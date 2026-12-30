@@ -47,7 +47,7 @@ export function BadgeGrid({ badges, representative }: { badges: BadgeItem[]; rep
             </div>
             {earned ? (
               <>
-                <p className="text-[11px] text-muted-foreground">{formatDate(b.earnedAt)} 획득</p>
+                <p className="text-xs text-muted-foreground">{formatDate(b.earnedAt)} 획득</p>
                 <Button
                   size="sm"
                   variant={selected ? "secondary" : "outline"}
@@ -60,7 +60,7 @@ export function BadgeGrid({ badges, representative }: { badges: BadgeItem[]; rep
                 </Button>
               </>
             ) : (
-              <p className="mt-auto text-[11px] font-medium text-muted-foreground">아직 받지 않았어요</p>
+              <p className="mt-auto text-xs font-medium text-muted-foreground">아직 받지 않았어요</p>
             )}
           </li>
         );

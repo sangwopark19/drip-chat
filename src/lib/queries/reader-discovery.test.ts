@@ -139,16 +139,16 @@ test("이어보기 고정은 로그인한 본인의 접근 가능한 방만 허�
   reader = owner;
 });
 
-test("공식 두 편과 온리 한 편도 설정한 필터·순서로 남고 일반 섹션은 세 편부터 나온다", async () => {
-  const shortcuts = await home.getHomeSections(reader, "all");
-  assert.deepEqual(shortcuts.map(s => [s.kind, s.filterOnly]), [["exclusive", true], ["official", true]]);
+test("공식 두 편과 온리 한 편도 설정한 순서의 줄로 남고 일반 섹션은 세 편부터 나온다", async () => {
+  const automatic = await home.getHomeSections(reader, "all");
+  assert.deepEqual(automatic.map(s => [s.kind, s.rowOnly]), [["exclusive", true]]);
   await db.insert(homeSections).values([
     { kind: "official", title: "공식 모음", sortOrder: 0 },
     { kind: "exclusive", title: "온리 모음", sortOrder: 1 },
     { kind: "gl", title: "GL 모음", sortOrder: 2 },
   ]);
   const configured = await home.getHomeSections(reader, "all");
-  assert.deepEqual(configured.map(s => [s.title, s.items.length, !!s.filterOnly]), [
+  assert.deepEqual(configured.map(s => [s.title, s.items.length, !!s.rowOnly]), [
     ["공식 모음", 2, false], ["온리 모음", 1, false],
   ]);
   assert.deepEqual((await home.getHomeSections(reader, "bl")).map(s => s.title), ["온리 모음"]);

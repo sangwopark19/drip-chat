@@ -74,7 +74,6 @@ export function ReferralCard({
             <Button
               type="button"
               size="sm"
-              className="bg-brand text-white"
               onClick={() => copy(`${window.location.origin}${invitePath}`, "초대 링크를 복사했어요")}
             >
               <Link2 /> 링크
@@ -114,7 +113,7 @@ export function ReferralCard({
                 aria-invalid={error ? true : undefined}
                 className="h-10 flex-1 font-mono tracking-wider uppercase"
               />
-              <Button type="submit" disabled={pending || !friendCode.trim()} className="h-10 rounded-xl px-4 font-semibold">
+              <Button type="submit" disabled={pending || !friendCode.trim()} className="h-10 px-4 font-semibold">
                 {pending && <Loader2 className="animate-spin" />}
                 등록
               </Button>

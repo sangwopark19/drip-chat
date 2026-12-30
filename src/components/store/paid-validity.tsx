@@ -44,7 +44,7 @@ export async function PaidValidity({ userId }: { userId: string }) {
                 <span className="font-medium tabular-nums">
                   {(live ? lot.remaining : lot.expired).toLocaleString()}
                   {POINT_NAME}
-                  {!live && <span className="ml-1.5 rounded bg-muted px-1 text-[10px] font-medium text-muted-foreground">유효기간 지남</span>}
+                  {!live && <span className="ml-1.5 rounded bg-muted px-1 text-xs font-medium text-muted-foreground">유효기간 지남</span>}
                 </span>
                 <span className="text-xs tabular-nums text-muted-foreground">
                   {lot.origin === "play" ? "Google Play" : "웹"} · {formatDay(lot.chargedAt)} 충전 {lot.amount.toLocaleString()}개

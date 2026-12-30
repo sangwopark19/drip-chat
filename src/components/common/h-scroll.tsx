@@ -45,8 +45,8 @@ export function HScroll({ children, className, heading, label, posters = false }
         return (
           <button key={dir} type="button" disabled={dir < 0 ? !edges.left : !edges.right} onClick={() => scroll(dir)}
             aria-label={`${label ?? ""} ${dir < 0 ? "이전" : "다음"}`.trim()}
-            className="grid size-9 place-items-center rounded-full border hover:bg-accent disabled:opacity-40">
-            <Icon className="size-4" />
+            className="grid size-11 place-items-center rounded-full border hover:bg-accent disabled:opacity-40">
+            <Icon className="size-5" />
           </button>
         );
       })}
@@ -55,7 +55,7 @@ export function HScroll({ children, className, heading, label, posters = false }
 
   return (
     <div className={cn("min-w-0", !heading && "flex items-center gap-3")}>
-      {heading && <div className="mb-3 flex min-h-[34px] items-center gap-3 lg:mb-4 lg:min-h-9"><div className="min-w-0 flex-1">{heading}</div>{controls}</div>}
+      {heading && <div className="mb-1 flex min-h-11 items-center gap-3 lg:mb-2"><div className="min-w-0 flex-1">{heading}</div>{controls}</div>}
       <div ref={ref} className={cn("min-w-0", posters ? "poster-shelf" : "scrollbar-none relative flex w-full snap-x gap-3 overflow-x-auto", className)}>
         {children}
       </div>

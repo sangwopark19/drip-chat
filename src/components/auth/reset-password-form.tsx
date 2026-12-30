@@ -51,7 +51,7 @@ export function ResetPasswordForm({ token, linkError }: { token: string | null; 
         title="비밀번호를 바꿨어요"
         body="보안을 위해 모든 기기에서 로그아웃했어요. 새 비밀번호로 다시 로그인해 주세요."
         action={
-          <Button asChild className="bg-brand h-11 w-full rounded-xl text-sm font-semibold text-white">
+          <Button asChild className="h-11 w-full text-sm font-semibold">
             <Link href="/login">로그인하기</Link>
           </Button>
         }
@@ -71,7 +71,7 @@ export function ResetPasswordForm({ token, linkError }: { token: string | null; 
             : authErrorMessage({ code: linkError })
         }
         action={
-          <Button asChild className="bg-brand h-11 w-full rounded-xl text-sm font-semibold text-white">
+          <Button asChild className="h-11 w-full text-sm font-semibold">
             <Link href="/forgot-password">재설정 메일 다시 받기</Link>
           </Button>
         }
@@ -112,7 +112,7 @@ export function ResetPasswordForm({ token, linkError }: { token: string | null; 
           />
           {submitted && confirmError && <p className="text-xs text-destructive">{confirmError}</p>}
         </div>
-        <Button type="submit" disabled={pending} className="bg-brand mt-1 h-11 rounded-xl text-sm font-semibold text-white">
+        <Button type="submit" disabled={pending} className="mt-1 h-11 text-sm font-semibold">
           {pending && <Loader2 className="size-4 animate-spin" />}
           비밀번호 변경
         </Button>

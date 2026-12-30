@@ -4,7 +4,7 @@ import { PAIRING_COOKIE, resolvePairingFilter } from "@/lib/pairing";
 import { randomCharacterId } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
 
-/** 노출 가능한 캐릭터 중 하나로 무작위 이동 (홈 '랜덤 캐릭터' 버튼) */
+/** 노출 가능한 캐릭터 중 하나로 무작위 이동 (푸터 '랜덤 캐릭터') */
 export async function GET(request: NextRequest) {
   const [viewer, cookieStore] = await Promise.all([getCurrentUser(), cookies()]);
   const pairing = resolvePairingFilter(cookieStore.get(PAIRING_COOKIE)?.value, viewer?.preferredPairing);

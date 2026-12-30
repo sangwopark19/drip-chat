@@ -32,9 +32,9 @@ export function DailyBarChart({
   return (
     <section className={cn("flex min-w-0 flex-col gap-3 rounded-2xl p-4 sm:p-6", CARD, className)}>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="font-serif text-base font-bold tracking-tight">{title}</h2>
+        <h2 className="text-base font-bold tracking-tight">{title}</h2>
         <p className="shrink-0 text-xs text-muted-foreground">
-          {totalLabel} <b className="font-serif text-sm tabular-nums text-foreground">{total.toLocaleString()}</b>
+          {totalLabel} <b className="text-sm tabular-nums text-foreground">{total.toLocaleString()}</b>
           {unit}
         </p>
       </div>
@@ -46,7 +46,7 @@ export function DailyBarChart({
         <div className="flex flex-col gap-1.5">
           <div className="relative h-32 border-b border-border/70 lg:h-40" role="img" aria-label={`${title}: 최대 ${max.toLocaleString()}${unit}`}>
             <div className="absolute inset-x-0 top-0 border-t border-dashed border-border/50" aria-hidden />
-            <span className="absolute -top-2 right-0 bg-card pl-1 text-[10px] tabular-nums text-muted-foreground" aria-hidden>
+            <span className="absolute -top-2 right-0 bg-card pl-1 text-xs tabular-nums text-muted-foreground" aria-hidden>
               {max.toLocaleString()}
             </span>
             <ul className="absolute inset-0 flex items-end gap-[2px] pr-6">
@@ -58,7 +58,7 @@ export function DailyBarChart({
                       className="w-full rounded-t-[4px] bg-primary/80 transition-colors group-hover:bg-primary"
                       style={{ height: `${height}%` }}
                     />
-                    <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-popover px-1.5 py-0.5 text-[10px] text-popover-foreground shadow-sm group-hover:block">
+                    <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 whitespace-nowrap rounded-md border border-border bg-popover px-1.5 py-0.5 text-xs text-popover-foreground shadow-sm group-hover:block">
                       {shortDay(p.day)} · <b className="tabular-nums">{p.value.toLocaleString()}</b>
                       {unit}
                     </span>
@@ -67,7 +67,7 @@ export function DailyBarChart({
               })}
             </ul>
           </div>
-          <div className="flex justify-between pr-6 text-[10px] tabular-nums text-muted-foreground" aria-hidden>
+          <div className="flex justify-between pr-6 text-xs tabular-nums text-muted-foreground" aria-hidden>
             <span>{shortDay(points[0].day)}</span>
             <span>{shortDay(points[Math.floor(points.length / 2)].day)}</span>
             <span>{shortDay(points[points.length - 1].day)}</span>

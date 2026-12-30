@@ -117,7 +117,7 @@ export function SignupForm({ next }: { next: string }) {
         disabled={pending}
       />
       {failure && <p role="alert" data-track-mask className="break-keep text-sm text-destructive">{failure}</p>}
-      <Button type="submit" disabled={pending} className="bg-brand h-12 rounded-xl text-sm font-semibold text-white">
+      <Button type="submit" disabled={pending} className="h-12 text-sm font-semibold">
         {pending && <Loader2 className="size-4 animate-spin" />}
         {pending ? "가입하는 중…" : "가입하기"}
       </Button>

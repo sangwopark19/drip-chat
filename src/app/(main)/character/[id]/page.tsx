@@ -43,7 +43,6 @@ import { UpdateHistory, type CharacterUpdateItem } from "@/components/character/
 import { AvatarImg } from "@/components/common/avatar-img";
 import { HideAppHeader } from "@/components/layout/hide-app-header";
 import { DonationNudge } from "@/components/donation/donation-nudge";
-import { PairingWorkView } from "@/components/discover/use-pairing-prompt";
 import { CoverRow } from "@/components/home/home-sections";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -58,7 +57,6 @@ import { cardBlurb, publicIntroText } from "@/lib/character-intro";
 import { publicUpdates } from "@/lib/character-updates";
 import { POINT_NAME } from "@/lib/config";
 import { pickPersonaForPairing } from "@/lib/chat/persona-pick";
-import { homeSerif } from "@/lib/fonts";
 import { compactNumber, formatDate } from "@/lib/format";
 import { openingLine } from "@/lib/home-quote";
 import { PAIRING_BADGE_HREF, pairingBadges } from "@/lib/pairing";
@@ -74,7 +72,6 @@ import {
 } from "@/lib/queries/social";
 import { getCurrentUser } from "@/lib/session";
 import { discoverSettings } from "@/lib/settings";
-import { cn } from "@/lib/utils";
 
 /*
  * 캐릭터 상세. 이 화면의 일은 첫 대화로 들어가게 하는 것이라, 캐릭터(표지·이름·대사 한 줄)와
@@ -238,8 +235,7 @@ async function CharacterProfile({
   );
 
   return (
-    <div className={cn(homeSerif.variable, "mx-auto w-full max-w-[1038px] px-[19px] pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-10")}>
-      {character.status === "published" && <PairingWorkView id={character.id} />}
+    <div className="mx-auto w-full max-w-[1038px] px-[19px] pb-[calc(6rem+env(safe-area-inset-bottom))] lg:pb-10">
       <HideAppHeader />
       <StartChatProvider key={JSON.stringify([character.id, viewer?.id, ids, returning, query.recommendation])}
         initialIndex={initialIndex} sceneIds={ids} roomIndexes={roomIndexes}>
@@ -268,7 +264,7 @@ async function CharacterProfile({
             </aside>
 
             <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 self-end">
-              <h1 className="min-w-0 break-words font-serif text-[25px] font-bold leading-tight tracking-tight lg:text-[35px]">{character.name}</h1>
+              <h1 className="min-w-0 break-words text-[25px] font-bold leading-tight tracking-tight lg:text-[35px]">{character.name}</h1>
               <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
                 {character.chatSettings?.game && <Badge variant="secondary">채팅 게임</Badge>}
                 {pairings.map(b => <Link key={b} className="hover:text-primary" href={PAIRING_BADGE_HREF[b]}>{b}</Link>)}

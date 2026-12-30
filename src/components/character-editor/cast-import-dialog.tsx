@@ -269,14 +269,14 @@ export function CastImportDialog({
                         <span className="truncate">{row.name.trim() || "이름 없음"}</span>
                         <span
                           className={cn(
-                            "rounded-full px-1.5 py-0.5 text-[10px] font-medium",
+                            "rounded-full px-1.5 py-0.5 text-xs font-medium",
                             row.origin === "ai" ? "bg-primary/15 text-primary" : "bg-secondary text-muted-foreground",
                           )}
                         >
                           {row.origin === "ai" ? "AI가 찾음 · " : ""}{status}
                         </span>
                         {row.exists && (
-                          <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          <span className="rounded-full bg-secondary px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                             이미 카드가 있어요
                           </span>
                         )}

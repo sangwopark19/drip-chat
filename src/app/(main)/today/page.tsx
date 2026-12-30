@@ -9,11 +9,9 @@ import { EmptyState } from "@/components/discover/section";
 import { CoverGrid, RankBoard, RankBoardSkeleton, TabHeader } from "@/components/discover/tab-board";
 import { Button } from "@/components/ui/button";
 import { TODAY_NEW_HOURS } from "@/lib/discover";
-import { homeSerif } from "@/lib/fonts";
 import { PAIRING_FILTER_OPTIONS } from "@/lib/pairing";
 import { NEW_CHARACTER_DAYS, rankCharacters } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
-import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "오늘 신작" };
 
@@ -23,7 +21,7 @@ export const metadata: Metadata = { title: "오늘 신작" };
  */
 export default function TodayNewPage(props: PageProps<"/today">) {
   return (
-    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
+    <div className="catalog-width flex flex-col gap-6 pb-6">
       <DiscoverTabs />
       <Suspense fallback={<RankBoardSkeleton />}>
         <TodayNewList searchParams={props.searchParams} />
@@ -63,7 +61,7 @@ async function TodayNewList({ searchParams }: { searchParams: PageProps<"/today"
           title={`최근 ${TODAY_NEW_HOURS}시간 안에 공개된 캐릭터가 아직 없어요`}
           description={`공개 ${NEW_CHARACTER_DAYS}일 안의 신작은 신작 랭킹에서 볼 수 있어요.`}
           action={
-            <Button asChild className="bg-brand mt-1 h-10 rounded-full px-5 text-white">
+            <Button asChild className="mt-1 h-10 rounded-full px-5">
               <Link href="/new">신작 랭킹 보기</Link>
             </Button>
           }

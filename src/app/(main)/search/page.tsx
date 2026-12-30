@@ -14,7 +14,6 @@ import { CoverGrid, CoverGridSkeleton } from "@/components/discover/tab-board";
 import { RankNumber } from "@/components/home/home-sections";
 import { Button } from "@/components/ui/button";
 import { compactNumber } from "@/lib/format";
-import { homeSerif } from "@/lib/fonts";
 import { listCharacters, popularTags, searchCreators, type CharacterSort, type CreatorSearchResult } from "@/lib/queries/characters";
 import { getCurrentUser } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -23,7 +22,7 @@ import { logSearch, normalizeQuery, POPULAR_SEARCH_DAYS, popularSearches } from 
 export const metadata: Metadata = { title: "검색" };
 
 /*
- * 검색 화면. 홈·탐색 탭과 같은 결로 제목은 명조, 인기 검색어는 랭킹처럼 명조 순위 숫자, 캐릭터 결과는 탐색 탭의 표지 격자를 쓴다.
+ * 검색 화면. 홈·탐색 탭과 같은 결로 인기 검색어는 순위 숫자, 캐릭터 결과는 탐색 탭의 표지 격자를 쓴다.
  * 데스크톱은 앱 틀 상단 검색창(components/layout/header-search.tsx) 하나로 검색하므로 화면 안 검색창은 좁은 화면에만 둔다.
  */
 
@@ -41,7 +40,7 @@ const SORT_OPTIONS = [
 
 export default function SearchPage(props: PageProps<"/search">) {
   return (
-    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 py-5 lg:py-8")}>
+    <div className="catalog-width flex flex-col gap-6 py-5 lg:py-8">
       <Suspense fallback={<SearchSkeleton />}>
         <SearchResults searchParams={props.searchParams} />
       </Suspense>
@@ -60,7 +59,7 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
     return (
       <div className="flex flex-col gap-8 pb-10 lg:gap-10">
         <SearchForm q="" autoFocus />
-        <h1 className="sr-only font-serif font-bold tracking-tight lg:not-sr-only lg:text-[28px]">검색</h1>
+        <h1 className="sr-only font-bold tracking-tight lg:not-sr-only lg:text-[28px]">검색</h1>
         <RecentSearches />
         <PopularSearches items={popular} />
         {tags.length > 0 && (
@@ -100,7 +99,7 @@ async function SearchResults({ searchParams }: { searchParams: PageProps<"/searc
       <RememberSearch query={q} />
       <SearchForm q={q} />
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between lg:gap-6">
-        <h1 className="min-w-0 break-words font-serif text-[22px] font-bold leading-snug tracking-tight lg:text-[28px]">
+        <h1 className="min-w-0 break-words text-[22px] font-bold leading-snug tracking-tight lg:text-[28px]">
           검색 결과
         </h1>
         {items.length > 1 && (
@@ -142,7 +141,7 @@ function SearchForm({ q, autoFocus }: { q: string; autoFocus?: boolean }) {
   return <SearchFieldForm key={q} initial={q} autoFocus={autoFocus} className="lg:hidden" mobile />;
 }
 
-/** 최근 7일 인기 검색어. 홈 랭킹처럼 명조 순위 숫자를 세우고, 넓은 화면에서는 두 단(1~5, 6~10)으로 나눈다 */
+/** 최근 7일 인기 검색어. 홈 순위 줄처럼 순위 숫자를 세우고, 넓은 화면에서는 두 단(1~5, 6~10)으로 나눈다 */
 function PopularSearches({ items }: { items: { query: string }[] }) {
   return (
     <SearchSection title="인기 검색어" description={`최근 ${POPULAR_SEARCH_DAYS}일`}>
@@ -162,7 +161,7 @@ function PopularSearches({ items }: { items: { query: string }[] }) {
           ))}
         </ol>
       ) : (
-        <p className="text-sm text-muted-foreground/80">아직 집계된 검색어가 없어요.</p>
+        <p className="text-sm text-subtle">아직 집계된 검색어가 없어요.</p>
       )}
     </SearchSection>
   );
@@ -186,7 +185,7 @@ function CreatorResults({ creators }: { creators: CreatorSearchResult[] }) {
                   캐릭터 {c.characterCount} · 팔로워 {compactNumber(c.followerCount)}
                 </span>
               </span>
-              <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground/60" />
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-subtle" />
             </Link>
           </li>
         ))}

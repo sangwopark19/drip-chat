@@ -52,7 +52,7 @@ export function DonationList({ items, direction }: { items: DonationItem[]; dire
                   +{d.stars.toLocaleString()}
                   {STAR_NAME}
                 </span>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   후원 {d.amount.toLocaleString()}
                   {POINT_NAME}
                 </span>

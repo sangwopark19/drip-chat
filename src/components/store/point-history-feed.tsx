@@ -32,7 +32,7 @@ export function PointHistoryFeed({ filter, initial, initialCursor }: { filter: s
     <div className="flex flex-col gap-3">
       <PointHistory items={items} />
       {cursor && (
-        <Button type="button" variant="outline" onClick={onMore} disabled={pending} className="h-10 self-center rounded-xl px-6">
+        <Button type="button" variant="outline" onClick={onMore} disabled={pending} className="h-10 self-center px-6">
           {pending && <Loader2 className="animate-spin" />}더 보기
         </Button>
       )}

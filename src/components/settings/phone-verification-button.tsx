@@ -59,7 +59,7 @@ export function PhoneVerificationButton({
       type="button"
       onClick={start}
       disabled={!available || pending || leaving}
-      className="bg-brand h-11 w-full rounded-xl font-semibold text-white"
+      className="h-11 w-full font-semibold"
     >
       {pending || leaving ? <Loader2 className="size-4 animate-spin" /> : <Smartphone className="size-4" />}
       {children}

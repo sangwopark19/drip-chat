@@ -101,7 +101,7 @@ export function ChatRoomList({ rooms, tip }: { rooms: ChatRoomItem[]; tip?: Reac
   return (
     <>
       <div className="flex items-center justify-between gap-2 px-1">
-        <h1 className="font-serif text-2xl font-bold lg:text-[30px]">채팅</h1>
+        <h1 className="text-2xl font-bold lg:text-[30px]">채팅</h1>
         {editing ? (
           <Button
             variant="ghost"
@@ -309,7 +309,7 @@ function Cover({ r, className }: { r: ChatRoomItem; className?: string }) {
     );
   }
   return (
-    <span aria-hidden className={cn("flex shrink-0 items-center justify-center bg-muted font-serif text-lg font-bold text-muted-foreground", className)}>
+    <span aria-hidden className={cn("flex shrink-0 items-center justify-center bg-muted text-lg font-bold text-muted-foreground", className)}>
       {r.adultHidden ? "19" : r.status === "ok" ? r.characterName.slice(0, 1) : <LockKeyhole className="size-5" />}
     </span>
   );
@@ -324,7 +324,7 @@ function Line({ r, className }: { r: ChatRoomItem; className?: string }) {
   return (
     <p className={cn(r.status === "ok" ? "text-foreground/80" : "text-muted-foreground", className)}>
       {r.mine && (
-        <span className="mr-1.5 inline-flex h-4 items-center rounded bg-muted px-1 align-[1px] text-[10px] font-semibold text-muted-foreground">나</span>
+        <span className="mr-1.5 inline-flex h-4 items-center rounded bg-muted px-1 align-[1px] text-xs font-semibold text-muted-foreground">나</span>
       )}
       <span className={cn(r.quoted && "font-serif tracking-tight")}>{r.quoted ? `“${r.line}”` : r.line}</span>
     </p>
@@ -334,7 +334,7 @@ function Line({ r, className }: { r: ChatRoomItem; className?: string }) {
 /** 기본이 아닌 페르소나·유저노트(방 메모)를 쓸 때만 작은 칩으로 */
 function Chips({ r }: { r: ChatRoomItem }) {
   if (!r.personaName && !r.noteLabel) return null;
-  const chip = "flex min-w-0 items-center gap-1 rounded-md bg-muted/70 px-1.5 py-0.5 text-[11px] leading-4 text-muted-foreground";
+  const chip = "flex min-w-0 items-center gap-1 rounded-md bg-muted/70 px-1.5 py-0.5 text-xs leading-4 text-muted-foreground";
   return (
     <p className="flex min-w-0 gap-1.5 pt-0.5">
       {r.personaName && (

@@ -47,7 +47,7 @@ export function SettingRow({
         <div className="flex items-center gap-2">
           <p className="text-sm font-medium">{label}</p>
           {badge && (
-            <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">{badge}</span>
+            <span className="flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-semibold text-primary">{badge}</span>
           )}
         </div>
         {hint && <p className="text-xs leading-relaxed text-muted-foreground">{hint}</p>}
@@ -201,7 +201,7 @@ export function DeviceSettingsFields({
         label={
           <span className="flex items-center gap-1.5">
             생각
-            <span className="rounded bg-muted px-1 text-[10px] font-semibold text-muted-foreground">BETA</span>
+            <span className="rounded bg-muted px-1 text-xs font-semibold text-muted-foreground">BETA</span>
           </span>
         }
         hint={thinkingHint}

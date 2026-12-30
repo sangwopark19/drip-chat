@@ -31,17 +31,16 @@ export function TabList({ pathname, pinnedTag, adult = false }: { pathname: stri
                 aria-current={current ? "page" : undefined}
                 className={cn(
                   "relative flex h-11 min-w-8 shrink-0 items-center justify-center px-1 gap-1 text-base font-semibold transition hover:text-primary lg:h-14",
-                  t.href === "/ranking" && "lg:hidden",
                   current && "text-primary after:absolute after:inset-x-0 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary",
                 )}
               >
                 {t.href === "/" ? "추천" : t.label}
                 {t.adult && (
-                  <span className="rounded bg-red-600/90 px-1 text-[9px] font-bold leading-4 text-white" aria-label="성인">
+                  <span className="rounded bg-red-600/90 px-1 text-xs font-bold leading-4 text-white" aria-label="성인">
                     19
                   </span>
                 )}
-                {t.event && <span className="rounded bg-primary/15 px-1 text-[9px] font-bold leading-4 text-primary">이벤트</span>}
+                {t.event && <span className="rounded bg-primary/15 px-1 text-xs font-bold leading-4 text-primary">이벤트</span>}
               </IntentLink>
             );
           })}

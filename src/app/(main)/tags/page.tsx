@@ -7,7 +7,6 @@ import { CoverGrid, TabHeader } from "@/components/discover/tab-board";
 import { CARD } from "@/components/home/home-sections";
 import { Skeleton } from "@/components/ui/skeleton";
 import { MAX_SELECTED_TAGS, parseSelectedTags } from "@/lib/discover";
-import { homeSerif } from "@/lib/fonts";
 import { explorerTags, listCharacters, type CharacterSort } from "@/lib/queries/characters";
 import { guestTags, guestTagWorks } from "@/lib/queries/guest-tags";
 import { getCurrentUser } from "@/lib/session";
@@ -30,7 +29,7 @@ const SORT_OPTIONS = [
 
 export default function TagsPage(props: PageProps<"/tags">) {
   return (
-    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
+    <div className="catalog-width flex flex-col gap-6 pb-6">
       <DiscoverTabs />
       <Suspense fallback={<TagsSkeleton />}>
         <TagExplorer searchParams={props.searchParams} />
@@ -103,7 +102,7 @@ async function TagExplorer({ searchParams }: { searchParams: PageProps<"/tags">[
             ))}
           </div>
         ) : (
-          <p className="text-sm text-muted-foreground/80">아직 태그가 없어요.</p>
+          <p className="text-sm text-subtle">아직 태그가 없어요.</p>
         )}
       </SearchSection>
     </FilterPanel>

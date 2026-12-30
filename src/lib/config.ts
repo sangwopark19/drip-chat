@@ -276,7 +276,7 @@ export type OutputLanguage = (typeof OUTPUT_LANGUAGES)[number]["value"];
 
 /** 말풍선 색 (채팅방 스타일). club: 아른 클럽 남작 이상 전용 말풍선 테마 (정책안 v2.8 2.5) */
 export const BUBBLE_COLORS = [
-  { value: "violet", label: "바이올렛", className: "bg-primary/15 ring-primary/25", club: false },
+  { value: "violet", label: "기본", className: "bg-primary/15 ring-primary/25", club: false },
   { value: "pink", label: "핑크", className: "bg-pink-500/15 ring-pink-500/30", club: false },
   { value: "blue", label: "블루", className: "bg-sky-500/15 ring-sky-500/30", club: false },
   { value: "green", label: "그린", className: "bg-emerald-500/15 ring-emerald-500/30", club: false },

@@ -82,7 +82,7 @@ export function FortuneChat({ kind, member, thread, onChange, onLeave, next }: {
           )}
           <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void send(text); }}>
             <Input value={text} onChange={(e) => setText(e.target.value)} maxLength={QUESTION_MAX} aria-label="질문" placeholder="궁금한 걸 물어보세요" className="h-11 flex-1 rounded-xl text-base" />
-            <Button type="submit" size="icon-lg" className="size-11 rounded-xl" aria-label="보내기" disabled={Boolean(asking) || !text.trim()}><SendHorizontal /></Button>
+            <Button type="submit" size="icon-lg" className="size-11" aria-label="보내기" disabled={Boolean(asking) || !text.trim()}><SendHorizontal /></Button>
           </form>
           <p className="text-xs text-muted-foreground">이 결과로 {left}번 더 물어볼 수 있어요. AI가 답해요.</p>
         </>

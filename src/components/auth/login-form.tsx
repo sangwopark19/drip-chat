@@ -74,7 +74,7 @@ export function LoginForm({ next }: { next: string }) {
         />
       </div>
       {failure && <p role="alert" data-track-mask className="break-keep text-sm text-destructive">{failure}</p>}
-      <Button type="submit" disabled={pending} className="bg-brand mt-1 h-11 rounded-xl text-sm font-semibold text-white">
+      <Button type="submit" disabled={pending} className="mt-1 h-11 text-sm font-semibold">
         {pending && <Loader2 className="size-4 animate-spin" />}
         {pending ? "로그인하는 중…" : "로그인"}
       </Button>

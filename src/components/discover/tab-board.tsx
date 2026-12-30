@@ -31,11 +31,11 @@ export function TabHeader({
 }
 
 /** 서버의 기간·정렬 결과를 순서 그대로 표시한다. */
-export function RankBoard({ items, metric = "chats" }: { items: CharacterCardData[]; metric?: "likes" | "chats" }) {
+export function RankBoard({ items }: { items: CharacterCardData[] }) {
   return (
     <div className="poster-grid">
       {items.map((c, i) => (
-        <CoverCard key={c.id} c={c} rank={i + 1} likes={metric === "likes" ? c.likeCount : undefined} priority={i < 2} />
+        <CoverCard key={c.id} c={c} rank={i + 1} priority={i < 2} />
       ))}
     </div>
   );
@@ -43,13 +43,13 @@ export function RankBoard({ items, metric = "chats" }: { items: CharacterCardDat
 
 /**
  * 순위 없는 목록: 표지 격자. 넓은 화면은 한 줄에 여섯 장 (홈 표지 줄과 같은 크기).
- * 제작자 프로필은 showCreator를 끄고, 관심 캐릭터 화면은 liked로 표지 위 좋아요 토글을 띄운다.
+ * 관심 캐릭터 화면은 liked로 표지 위 관심 토글을 띄운다.
  */
-export function CoverGrid({ items, showCreator, liked }: { items: CharacterCardData[]; showCreator?: boolean; liked?: boolean }) {
+export function CoverGrid({ items, liked }: { items: CharacterCardData[]; liked?: boolean }) {
   return (
     <div className="poster-grid">
       {items.map((c) => (
-        <CoverCard key={c.id} c={c} showCreator={showCreator} liked={liked} />
+        <CoverCard key={c.id} c={c} liked={liked} />
       ))}
     </div>
   );
@@ -92,7 +92,7 @@ export function CoverGridSkeleton({ header = false, count = 12 }: { header?: boo
       <div className="poster-grid">
         {Array.from({ length: count }, (_, i) => (
           <div key={i} className="flex flex-col gap-2.5">
-            <div className={cn(PULSE, "aspect-[3/4] rounded-[var(--poster-radius)]")} />
+            <div className={cn(PULSE, "aspect-[3/4] rounded-poster")} />
             <div className={cn(PULSE, "h-4 w-3/4")} />
             <div className={cn(PULSE, "h-3 w-full")} />
           </div>

@@ -273,7 +273,7 @@ export function NotificationCenter({
                         </span>
                         {n.body && <span className="line-clamp-2 text-[13px] leading-relaxed text-muted-foreground lg:text-[13px]">{n.body}</span>}
                         {/* 모바일은 본문 아래, sm 이상은 오른쪽 위에 시각을 둔다 */}
-                        <span className="text-[11px] text-muted-foreground sm:hidden" suppressHydrationWarning>
+                        <span className="text-xs text-muted-foreground sm:hidden" suppressHydrationWarning>
                           {time}
                         </span>
                       </span>
@@ -299,7 +299,7 @@ export function NotificationCenter({
           </Link>
         </Button>
       )}
-      <p className="text-center text-[11px] text-muted-foreground">읽은 알림은 90일이 지나면 자동으로 지워져요.</p>
+      <p className="text-center text-xs text-muted-foreground">읽은 알림은 90일이 지나면 자동으로 지워져요.</p>
     </div>
   );
 }

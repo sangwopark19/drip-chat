@@ -216,7 +216,7 @@ function CommentItem({
       <AvatarImg src={comment.user.image} name={comment.user.name} className="size-8" />
       <div className="min-w-0 flex-1">
         {comment.pinned && (
-          <p className="mb-0.5 flex items-center gap-1 text-[11px] font-medium text-primary">
+          <p className="mb-0.5 flex items-center gap-1 text-xs font-medium text-primary">
             <Pin className="size-3" /> 제작자가 고정한 댓글
           </p>
         )}
@@ -225,12 +225,12 @@ function CommentItem({
             {comment.user.name}
           </Link>
           <UserBadge badge={comment.user.badge} />
-          {comment.isCreator && <span className="rounded bg-primary/15 px-1.5 text-[10px] font-semibold text-primary">제작자</span>}
+          {comment.isCreator && <span className="rounded bg-primary/15 px-1.5 text-xs font-semibold text-primary">제작자</span>}
           <span className="text-muted-foreground">{relativeTime(comment.createdAt)}</span>
           {comment.editedAt && <span className="text-muted-foreground">· 수정됨</span>}
         </p>
         {comment.donationAmount > 0 && (
-          <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+          <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-semibold text-amber-300">
             <Gift className="size-3" />
             {comment.donationAmount.toLocaleString()}
             {POINT_NAME}으로 응원했어요

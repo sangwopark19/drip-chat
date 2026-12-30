@@ -67,7 +67,7 @@ export function CharacterEarnings({ items }: { items: CharacterEarning[] }) {
             ) : (
               <Link href={`/my/characters/${c.characterId}/stats`} prefetch={false} className={cn(ROW, "group transition-colors hover:bg-muted/50")}>
                 <EarningRow c={c} />
-                <ChevronRight aria-hidden className="hidden size-4 shrink-0 text-muted-foreground/60 group-hover:text-foreground sm:block" />
+                <ChevronRight aria-hidden className="hidden size-4 shrink-0 text-subtle group-hover:text-foreground sm:block" />
               </Link>
             )}
           </li>
@@ -90,8 +90,8 @@ function EarningRow({ c }: { c: CharacterEarning }) {
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className={cn("truncate font-serif text-sm font-bold tracking-tight sm:text-[15px]", c.deleted && "text-muted-foreground")}>{c.name}</span>
-          {c.isExclusive && <span className="flex h-4 shrink-0 items-center rounded bg-violet-600 px-1 text-[10px] font-bold leading-none text-white">온리</span>}
+          <span className={cn("truncate text-sm font-bold tracking-tight sm:text-[15px]", c.deleted && "text-muted-foreground")}>{c.name}</span>
+          {c.isExclusive && <span className="flex h-4 shrink-0 items-center rounded bg-violet-600 px-1 text-xs font-bold leading-none text-white">온리</span>}
         </span>
         <span className="text-xs text-muted-foreground tabular-nums">
           {c.deleted && <span className="font-medium">삭제된 캐릭터 · </span>}
@@ -99,11 +99,11 @@ function EarningRow({ c }: { c: CharacterEarning }) {
         </span>
       </span>
       <span className="flex shrink-0 flex-col items-end gap-0.5 tabular-nums">
-        <span className="whitespace-nowrap font-serif text-[15px] font-bold">
+        <span className="whitespace-nowrap text-[15px] font-bold">
           {c.total.toLocaleString()}
-          <span className="ml-0.5 font-sans text-[11px] font-normal text-muted-foreground">{STAR_NAME}</span>
+          <span className="ml-0.5 font-sans text-xs font-normal text-muted-foreground">{STAR_NAME}</span>
         </span>
-        {c.yesterday > 0 && <span className="text-[11px] font-medium text-emerald-400">어제 +{c.yesterday.toLocaleString()}</span>}
+        {c.yesterday > 0 && <span className="text-xs font-medium text-emerald-400">어제 +{c.yesterday.toLocaleString()}</span>}
       </span>
     </>
   );

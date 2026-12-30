@@ -55,7 +55,7 @@ export function AdultGate({ destination, guest, verified, expired, bonus, colors
         {guest && bonus && (
           <p className="mt-2 text-sm font-medium">신규 가입 시 {SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME} 지급 · {SIGNUP_BONUS_DAYS}일간 사용</p>
         )}
-        <Button asChild className="bg-brand mt-1 h-12 w-full rounded-xl font-semibold text-white">
+        <Button asChild className="mt-1 h-12 w-full font-semibold">
           <Link prefetch={false} href={adultEntryHref(destination, guest)}>{action}<ArrowRight /></Link>
         </Button>
         <Link href="/" className="inline-flex min-h-11 items-center justify-center text-sm text-muted-foreground hover:text-foreground">

@@ -9,7 +9,7 @@ export function ChargeGiftNotice({ gift, className, chargeHref }: { gift: Charge
   return (
     <GiftTicket theme={gift.theme} state="held" title={giftTitle(gift)} className={className}>
       <GiftTermList terms={giftTerms(gift)} className="text-muted-foreground" />
-      <Button asChild size="sm" className="mt-1 h-10 self-start rounded-lg px-4">
+      <Button asChild size="sm" className="mt-1 h-10 self-start px-4">
         <Link href={chargeHref}>충전 상품 보기</Link>
       </Button>
     </GiftTicket>

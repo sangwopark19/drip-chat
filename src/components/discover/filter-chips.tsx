@@ -97,7 +97,7 @@ export function TagChip({ name, count, primary }: { name: string; count?: number
         "aria-pressed:border-primary/60 aria-pressed:bg-primary/10 aria-pressed:text-primary aria-pressed:shadow-none",
       )}>
       #{name}
-      {count !== undefined && <span className="ml-1 text-xs text-muted-foreground/70">{count}</span>}
+      {count !== undefined && <span className="ml-1 text-xs text-subtle">{count}</span>}
     </Link>
   );
 }

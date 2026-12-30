@@ -63,7 +63,7 @@ export default function PublicPreview({ draft, selection, userName, meta, catego
                 <ProfileGallery images={galleryImages} name={name} />
               </div>
               <div className="col-start-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 self-end">
-                <h2 className="min-w-0 break-words font-serif text-[25px] font-bold leading-tight tracking-tight">{name}</h2>
+                <h2 className="min-w-0 break-words text-[25px] font-bold leading-tight tracking-tight">{name}</h2>
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[13px] text-muted-foreground">
                   {draft.chatSettings.game && <Badge variant="secondary">채팅 게임</Badge>}
                   {pairingBadges(card.pairing).filter(label => label !== category).map(label => <span key={label}>{label}</span>)}
@@ -127,7 +127,7 @@ export default function PublicPreview({ draft, selection, userName, meta, catego
                   </div>
                   <div className="mt-2 min-w-0 [overflow-wrap:anywhere] lg:mt-0">
                     <p className="line-clamp-2 text-xs font-medium text-primary">{[...pairingBadges(card.pairing), card.creatorName].filter(Boolean).join(" · ")}</p>
-                    <h4 className="mt-1 font-serif text-xl font-bold tracking-tight">{name}</h4>
+                    <h4 className="mt-1 text-xl font-bold tracking-tight">{name}</h4>
                     <WorkLead name={name} tagline={tagline} description={description} quote={quote}
                       className="mt-2 line-clamp-3 text-sm leading-relaxed lg:mt-2 lg:text-sm lg:leading-relaxed" />
                     <button type="button" onClick={() => setView(1)} className="mt-1 inline-flex min-h-10 items-center gap-1 text-sm font-bold text-primary">

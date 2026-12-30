@@ -63,7 +63,7 @@ export function PersonaManager({ personas }: { personas: PersonaItem[] }) {
           type="button"
           onClick={() => setEditing("new")}
           disabled={full}
-          className="bg-brand h-9 rounded-xl px-3.5 font-semibold text-white"
+          className="bg-primary h-9 px-3.5 font-semibold text-primary-foreground"
         >
           <Plus /> 새 페르소나
         </Button>
@@ -78,7 +78,7 @@ export function PersonaManager({ personas }: { personas: PersonaItem[] }) {
             <p className="font-semibold">아직 페르소나가 없어요</p>
             <p className="text-sm text-muted-foreground">이름과 간단한 설정만 있으면 캐릭터가 나를 더 잘 알아봐요.</p>
           </div>
-          <Button type="button" variant="outline" onClick={() => setEditing("new")} className="mt-1 rounded-xl">
+          <Button type="button" variant="outline" onClick={() => setEditing("new")} className="mt-1">
             <Plus /> 첫 페르소나 만들기
           </Button>
         </div>
@@ -135,7 +135,7 @@ function PersonaCard({ persona, onEdit }: { persona: PersonaItem; onEdit: () => 
         )}
       </div>
       {(persona.gender || persona.age) && (
-        <div className="flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap gap-1.5 text-xs text-muted-foreground">
           {persona.gender && <span className="rounded-md bg-muted px-1.5 py-0.5">{genderLabel(persona.gender)}</span>}
           {persona.age && <span className="rounded-md bg-muted px-1.5 py-0.5">{persona.age}</span>}
         </div>

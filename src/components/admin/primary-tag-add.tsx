@@ -26,7 +26,7 @@ export function PrimaryTagAdd() {
   return (
     <form onSubmit={onSubmit} className="flex w-full gap-2 sm:max-w-sm">
       <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={30} placeholder="# 없이 태그 이름" className="h-9 rounded-xl" aria-label="대표 태그 이름" />
-      <Button type="submit" disabled={pending} className="h-9 rounded-xl px-3.5">
+      <Button type="submit" disabled={pending} className="h-9 px-3.5">
         {pending ? <Loader2 className="animate-spin" /> : <Plus />}
         추가
       </Button>

@@ -20,7 +20,6 @@ import { BUBBLE_COLORS, LOREBOOK_MAX_LIMIT, ROOM_MESSAGES_LIMIT } from "@/lib/co
 import { readingKey, roomBalance } from "@/lib/chat/room-wallet";
 import { readerStatusWindow } from "@/lib/chat/reader-status-window";
 import { PaymentNotice } from "@/components/store/payment-notice";
-import { homeSerif } from "@/lib/fonts";
 import { getCharacter } from "@/lib/queries/characters";
 import {
   getRoomFeedback,
@@ -40,13 +39,10 @@ import { lorebookEntryCount } from "@/lib/worlds/prompt";
 export const metadata: Metadata = { title: "대화" };
 
 export default function ChatPage(props: PageProps<"/chat/[roomId]">) {
-  // 첫 상황을 홈과 같은 명조로 그린다 (font-serif가 이 글꼴을 쓰게 변수만 건다).
   return (
-    <div className={`${homeSerif.variable} contents`}>
-      <Suspense fallback={<ChatSkeleton />}>
-        <ChatLoader params={props.params} />
-      </Suspense>
-    </div>
+    <Suspense fallback={<ChatSkeleton />}>
+      <ChatLoader params={props.params} />
+    </Suspense>
   );
 }
 

@@ -8,12 +8,10 @@ import { FilterChips, FilterPanel } from "@/components/discover/filter-chips";
 import { EmptyState } from "@/components/discover/section";
 import { CoverGrid, CoverGridSkeleton, TabHeader } from "@/components/discover/tab-board";
 import { tagsHref } from "@/lib/discover";
-import { homeSerif } from "@/lib/fonts";
 import { PAIRING_FILTER_OPTIONS } from "@/lib/pairing";
 import { listCharacters, type CharacterSort } from "@/lib/queries/characters";
 import { PUBLIC_ORIGIN } from "@/lib/public-work";
 import { getCurrentUser } from "@/lib/session";
-import { cn } from "@/lib/utils";
 
 const SORTS: Record<string, CharacterSort> = { popular: "popular", likes: "likes", new: "new" };
 
@@ -33,7 +31,7 @@ export async function generateMetadata(props: PageProps<"/tags/[tag]">) {
 /** 태그 하나의 캐릭터. 탐색 탭과 같은 머리·정렬 묶음·표지 격자를 쓴다 */
 export default function TagPage(props: PageProps<"/tags/[tag]">) {
   return (
-    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
+    <div className="catalog-width flex flex-col gap-6 pb-6">
       <DiscoverTabs />
       <Suspense fallback={<CoverGridSkeleton header />}>
         <TagList params={props.params} searchParams={props.searchParams} />

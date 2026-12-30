@@ -114,7 +114,7 @@ export function AlbumPanel({
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={img.url} alt={img.emotion} loading="lazy" className="size-full object-cover" />
                       {img.emotion && (
-                        <span className="absolute inset-x-1 bottom-1 truncate rounded bg-black/55 px-1 py-0.5 text-[10px] text-white">{img.emotion}</span>
+                        <span className="absolute inset-x-1 bottom-1 truncate rounded bg-black/55 px-1 py-0.5 text-xs text-white">{img.emotion}</span>
                       )}
                     </button>
                   ))}
@@ -124,7 +124,7 @@ export function AlbumPanel({
                       className="flex aspect-[3/4] flex-col items-center justify-center gap-1.5 rounded-xl bg-muted/60 px-2 text-center ring-1 ring-border"
                     >
                       <Lock className="size-4 text-muted-foreground" />
-                      <span className="text-[10px] leading-tight text-muted-foreground">더 대화하면 볼 수 있어요</span>
+                      <span className="text-xs leading-tight text-muted-foreground">더 대화하면 볼 수 있어요</span>
                     </div>
                   ))}
                 </div>
@@ -171,7 +171,7 @@ export function AlbumPanel({
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={img.url} alt="맞춤 이미지" loading="lazy" className="size-full object-cover" />
                           {rating ? (
-                            <span className="absolute right-1 bottom-1 flex items-center gap-0.5 rounded bg-black/55 px-1 py-0.5 text-[10px] text-white">
+                            <span className="absolute right-1 bottom-1 flex items-center gap-0.5 rounded bg-black/55 px-1 py-0.5 text-xs text-white">
                               <Star className="size-2.5 fill-amber-400 text-amber-400" />
                               {rating}
                             </span>

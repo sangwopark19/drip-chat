@@ -79,7 +79,7 @@ export function WalletRow({
             <Coins aria-hidden className="size-4 text-primary" />
             보유 {POINT_NAME}
           </span>
-          <span className="bg-brand flex h-8 items-center rounded-full px-3.5 text-[13px] font-semibold text-white transition group-hover:brightness-110">
+          <span className="bg-primary flex h-8 items-center rounded-full px-3.5 text-[13px] font-semibold text-primary-foreground transition group-hover:bg-primary/90">
             충전
           </span>
         </span>
@@ -195,7 +195,7 @@ export function PersonaChips({ personas }: { personas: { id: string; name: strin
             )}
           >
             <span className="truncate">{p.name}</span>
-            {p.isDefault && <span className="shrink-0 rounded bg-primary px-1 text-[10px] font-bold leading-4 text-primary-foreground">기본</span>}
+            {p.isDefault && <span className="shrink-0 rounded bg-primary px-1 text-xs font-bold leading-4 text-primary-foreground">기본</span>}
           </Link>
         ))}
         <Link
@@ -250,7 +250,7 @@ function MenuRow({ href, label, icon: Icon, external, value }: MeLink) {
       {external ? (
         <ArrowUpRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       ) : (
-        <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground/70 transition group-hover:translate-x-0.5 group-hover:text-foreground" />
+        <ChevronRight aria-hidden className="size-4 shrink-0 text-subtle transition group-hover:translate-x-0.5 group-hover:text-foreground" />
       )}
     </>
   );

@@ -142,7 +142,7 @@ export function AutoRechargeForm({
               ? `잔액이 ${threshold.toLocaleString()}${POINT_NAME} 아래로 내려가면 ${card ? `등록한 카드(${card.issuer})로 ` : ""}${won(product.price)}이 결제돼요.`
               : "꺼 두면 자동으로 결제되지 않아요."}
           </p>
-          <Button type="button" onClick={onSave} disabled={!available || pending || !dirty} className="min-h-11 rounded-xl px-4 font-semibold">
+          <Button type="button" onClick={onSave} disabled={!available || pending || !dirty} className="min-h-11 px-4 font-semibold">
             {pending && <Loader2 className="animate-spin" />}
             저장
           </Button>

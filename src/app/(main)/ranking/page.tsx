@@ -4,14 +4,12 @@ import { DiscoverTabs } from "@/components/discover/discover-tabs";
 import { pickParams } from "@/lib/discover";
 import { RankingView } from "@/components/discover/ranking-view";
 import { RankBoardSkeleton } from "@/components/discover/tab-board";
-import { homeSerif } from "@/lib/fonts";
-import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "랭킹" };
 
 export default function RankingPage(props: PageProps<"/ranking">) {
   return (
-    <div className={cn(homeSerif.variable, "catalog-width flex flex-col gap-6 pb-6")}>
+    <div className="catalog-width flex flex-col gap-6 pb-6">
       <DiscoverTabs />
       <Suspense fallback={<RankBoardSkeleton />}>
         <Ranking searchParams={props.searchParams} />

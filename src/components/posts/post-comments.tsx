@@ -186,7 +186,7 @@ function PostCommentItem({
             {comment.user.name}
           </Link>
           <UserBadge badge={comment.user.badge} />
-          {comment.isAuthor && <span className="rounded bg-primary/15 px-1.5 text-[10px] font-semibold text-primary">작성자</span>}
+          {comment.isAuthor && <span className="rounded bg-primary/15 px-1.5 text-xs font-semibold text-primary">작성자</span>}
           <span className="text-muted-foreground">{relativeTime(comment.createdAt)}</span>
         </p>
         <p className="mt-0.5 whitespace-pre-wrap break-words text-sm text-foreground/90">{comment.content}</p>

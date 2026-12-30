@@ -49,7 +49,7 @@ export function NotificationPrefs({ items }: { items: NotificationPrefItem[] }) 
           <div className="flex min-w-0 flex-col gap-0.5">
             <Label htmlFor={`pref-${item.type}`} className="text-sm font-medium">
               {item.label}
-              {!item.optional && <span className="text-[11px] font-normal text-muted-foreground">(필수)</span>}
+              {!item.optional && <span className="text-xs font-normal text-muted-foreground">(필수)</span>}
               {pendingType === item.type && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
             </Label>
             <p className="text-xs leading-relaxed text-muted-foreground">{item.description}</p>
@@ -102,7 +102,7 @@ export function MarketingConsent({ initial }: { initial: Consent }) {
             {pending && <Loader2 className="size-3.5 animate-spin text-muted-foreground" />}
           </Label>
           <p className="text-xs leading-relaxed text-muted-foreground">할인, 이벤트, 새 기능 소식을 알림과 이메일로 받아요.</p>
-          <p className="text-[11px] text-muted-foreground/80">
+          <p className="text-xs text-subtle">
             {consent.changedAt
               ? `${formatDate(consent.changedAt)} ${consent.marketing ? "동의" : "수신 거부"}`
               : consent.marketing

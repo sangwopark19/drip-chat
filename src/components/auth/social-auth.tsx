@@ -227,7 +227,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
               return (
                 <div key={provider} className="grid gap-2">
                   <Button
-                    type="button" variant={provider} className="h-11 w-full gap-2 rounded-xl"
+                    type="button" variant={provider} className="h-11 w-full gap-2"
                     disabled={pending !== null} onClick={() => openBrowser(provider)}
                     aria-expanded={expanded} aria-controls={helpId}
                   >
@@ -260,7 +260,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
                 <Button
                   type="button"
                   variant={provider}
-                  className="h-11 w-full gap-2 rounded-xl"
+                  className="h-11 w-full gap-2"
                   disabled={pending !== null || linked}
                   aria-busy={pending === provider}
                   aria-describedby={webHint ? "kakao-web-help" : undefined}
@@ -309,7 +309,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
           {offerEmail && (
             <Button
               type="button"
-              className="bg-brand h-11 w-full gap-2 rounded-xl font-semibold text-white"
+              className="h-11 w-full gap-2 font-semibold"
               disabled={pending !== null}
               onClick={() => setEmailOpen(true)}
             >
@@ -377,7 +377,7 @@ function BrowserHelp({ path, provider, authOrigin, embedded, opens, menuReady, r
         {" "}열린 화면에서 <strong>{SOCIAL_PROVIDER_LABELS[provider]} 버튼</strong>을 눌러 주세요.
         {reselect && <span className="mt-1 block font-medium">외부 브라우저에서는 로그인 후 작품과 시작 설정을 다시 선택해 주세요.</span>}
       </p>
-      <Button type="button" variant="outline" className="h-10 rounded-lg text-foreground" onClick={() => void copy()}>
+      <Button type="button" variant="outline" className="h-10 text-foreground" onClick={() => void copy()}>
         <Copy /> {menuReady ? "메뉴가 없으면 주소 복사" : "로그인 주소 복사"}
       </Button>
       <div role="status" className="empty:hidden">

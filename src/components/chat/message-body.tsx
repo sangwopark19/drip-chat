@@ -77,7 +77,7 @@ function Block({ block }: { block: MdBlock }) {
       );
     case "code":
       return (
-        <pre className="whitespace-pre-wrap break-words rounded-lg bg-muted/70 px-3 py-2 font-mono text-[0.85em] leading-relaxed text-foreground/90">
+        <pre className="whitespace-pre-wrap break-words rounded-lg bg-muted/70 px-3 py-2 font-mono text-[max(0.75rem,0.85em)] leading-relaxed text-foreground/90">
           {block.text}
         </pre>
       );
@@ -145,7 +145,7 @@ function inline(node: MdInline): ReactNode {
         </strong>
       );
     case "code":
-      return <code className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em] not-italic">{node.text}</code>;
+      return <code className="rounded bg-muted px-1 py-0.5 font-mono text-[max(0.75rem,0.85em)] not-italic">{node.text}</code>;
     case "image":
       return (
         <span className="my-1 block">

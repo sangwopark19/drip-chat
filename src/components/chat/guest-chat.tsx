@@ -244,9 +244,9 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
     </div>
   );
   return (
-    <div className="fixed inset-0 z-40 bg-muted/50 backdrop-blur-xl" data-track-mask>
+    <div className="fixed inset-0 z-40 bg-muted/50 backdrop-blur-xl lg:left-[var(--sidebar-width)]" data-track-mask>
       <HideAppHeader desktop />
-      <section ref={frame} aria-label={name + " 무료 대화"} className="fixed inset-x-0 top-0 mx-auto flex h-dvh max-w-2xl flex-col bg-background [container-type:size] sm:border-x">
+      <section ref={frame} aria-label={name + " 무료 대화"} className="fixed inset-x-0 top-0 mx-auto flex h-dvh max-w-2xl lg:left-[var(--sidebar-width)] flex-col bg-background [container-type:size] sm:border-x">
         <header className="flex shrink-0 items-center gap-2 border-b px-3 pt-[env(safe-area-inset-top)]">
           <a href={"/character/" + work + (ad ? "" : "?scene=" + encodeURIComponent(scene))} aria-label="작품 상세 보기" className="grid size-11 place-items-center"><ChevronLeft /></a>
           <div className="flex-1 py-3 [@container(height<26rem)]:py-0">

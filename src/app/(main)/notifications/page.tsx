@@ -7,7 +7,6 @@ import { NotificationCenter } from "@/components/notifications/notification-cent
 import { NoticeList } from "@/components/notifications/notice-list";
 import { NOTIFICATION_FILTERS, parseNotificationFilter } from "@/components/notifications/constants";
 import { Skeleton } from "@/components/ui/skeleton";
-import { homeSerif } from "@/lib/fonts";
 import { notificationGroupOf } from "@/lib/notification-groups";
 import { hasUnreadNotice } from "@/lib/notifications";
 import { countUnreadNotifications, listNotices, listNotifications } from "@/lib/queries/notifications";
@@ -18,7 +17,7 @@ export const metadata: Metadata = { title: "알림" };
 
 /*
  * 알림 화면. 홈·마이페이지와 같은 결로 흰 카드·얇은 테두리를 쓰고, 강조색은 안 읽은 표시(점·개수)에만 쓴다.
- * '내 알림'은 서울 날짜로 오늘·어제·이번 주·이전 묶음을 나눠 보인다 (lib/notification-groups.ts). 묶음 제목은 명조.
+ * '내 알림'은 서울 날짜로 오늘·어제·이번 주·이전 묶음을 나눠 보인다 (lib/notification-groups.ts).
  */
 
 const PAGE_SIZE = 20;
@@ -36,7 +35,7 @@ type SearchParams = PageProps<"/notifications">["searchParams"];
 
 export default function NotificationsPage({ searchParams }: PageProps<"/notifications">) {
   return (
-    <div className={cn(homeSerif.variable, "mx-auto flex w-full max-w-2xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8")}>
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-[var(--catalog-gutter)] py-6 sm:py-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold tracking-tight lg:text-3xl">알림</h1>
         <Link
@@ -77,7 +76,7 @@ async function NotificationsContent({ searchParams }: { searchParams: SearchPara
         <TabLink href="/notifications" active={tab === "mine"}>
           내 알림
           {unread > 0 && (
-            <span className="rounded-full bg-primary px-1.5 text-[10px] font-bold leading-4 text-primary-foreground tabular-nums">
+            <span className="rounded-full bg-primary px-1.5 text-xs font-bold leading-4 text-primary-foreground tabular-nums">
               {unread > 99 ? "99+" : unread}
             </span>
           )}
