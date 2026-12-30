@@ -43,15 +43,18 @@ export function StoryCover({ src, className }: { src: string | null; className?:
  * 첫 화면의 그림과 첫 대사. 그림이 남는 높이를 채우고 상황과 첫 대사가 아랫단에 겹친다.
  * 글이 놓이는 자리는 바탕을 거의 불투명하게 깔아, 그림에 박힌 글자가 글 뒤로 비치지 않게 한다.
  * 높이가 모자라면 상황 글부터 접고 그림과 첫 대사를 남긴다. 1024px부터는 표지가 왼쪽에 따로 있어 글만 둔다.
+ * 여기에 다 싣지 못한 것이 있거나(more) 첫 대사가 잘렸으면 '장면 읽기'를 둔다. 상황 글이 없는 장면도 마찬가지다.
  */
-export function StoryOpening({ art, scene, line, onRead, onPoint, short, tight }: {
+export function StoryOpening({ art, scene, line, onRead, more, onPoint, short, tight }: {
   art: string | null;
   /** 상황 글 */
   scene: string;
   /** 첫 대사 말풍선 */
   line: ReactNode;
-  /** 장면 전체를 펼친다. 더 읽을 것이 없으면 넘기지 않는다 */
+  /** 장면 전체를 펼친다 */
   onRead?: () => void;
+  /** 이 화면에 다 싣지 못한 것이 있다 (상황 글의 나머지, 플레이 가이드, 둘째 말풍선) */
+  more?: boolean;
   /** 그림이나 대사를 눌렀을 때 */
   onPoint: () => void;
   short?: boolean;
@@ -60,10 +63,15 @@ export function StoryOpening({ art, scene, line, onRead, onPoint, short, tight }
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [clipped, setClipped] = useState(false);
+  /** 첫 말풍선 안에서 줄 수를 줄인 글(StoryReply의 data-clamp)이 실제로 잘렸다 */
+  const [clamped, setClamped] = useState(false);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = () => setClipped(el.scrollHeight - el.clientHeight > 4);
+    const measure = () => {
+      setClipped(el.scrollHeight - el.clientHeight > 4);
+      setClamped([...el.querySelectorAll("[data-clamp]")].some(p => p.scrollHeight - p.clientHeight > 4));
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
@@ -82,7 +90,7 @@ export function StoryOpening({ art, scene, line, onRead, onPoint, short, tight }
           ? <p className="shrink-0 font-semibold break-keep [@container(height<200px)]:hidden">{scene}</p>
           : <p className={cn(STORY_TEXT, "line-clamp-2 shrink-0 leading-[1.7] text-foreground/85 lg:text-muted-foreground", onRead && "-mb-3.5 [@container(height<380px)]:hidden", tight && "max-lg:hidden")}>{scene}</p>)}
         <div className="relative flex min-h-0 flex-col">
-          {(onRead && (scene || clipped)) && (
+          {(onRead && (more || clipped || clamped)) && (
             <button type="button" onClick={e => { e.stopPropagation(); onRead(); }}
               className={cn(STORY_LINK, "shrink-0 self-start",
                 // 상황 글을 접은 낮은 화면에서는 이름표 오른쪽에 남긴다.

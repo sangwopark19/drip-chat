@@ -253,7 +253,8 @@ export function GuestChat({ kakao, scene, stage, initial, left: available, start
             {first ? (
               <div className="h-full min-w-0 lg:h-auto lg:max-w-chat lg:flex-1">
                 <StoryOpening art={stage.art} scene={ad ? ad.situation : situation} short={short} onPoint={() => pointAt(choices.current, input.current)}
-                  onRead={more ? () => setReading(true) : undefined}
+                  // 광고 장면은 광고 글이 전부라 상황 글이 있을 때만 펼친다. 작품 장면은 첫 대사가 잘려도 펼칠 수 있다.
+                  onRead={(ad ? more : opening) ? () => setReading(true) : undefined} more={ad ? Boolean(ad.situation) : more}
                   line={<div ref={el => { firstLine.current = el; }}>
                     {ad ? <StoryReply source="opening" segments={firstMessage} character={main} />
                       : opening && <StoryReply brief="tight" source="opening" segments={opening.opening} character={opening.first} resolveSpeaker={openingSpeaker} />}

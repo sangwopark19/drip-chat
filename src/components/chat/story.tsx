@@ -122,9 +122,9 @@ export function StoryReply({ segments, character, resolveSpeaker, source = "assi
                       </Face>}
                 <div className={cn(BUBBLE, "flex flex-col gap-1.5")}>
                   {piece.parts.map((part, j) => (
-                    <p key={j} data-prose={part.type === "line" ? "speech" : "narration"}
+                    <p key={j} data-prose={part.type === "line" ? "speech" : "narration"} data-clamp={brief === "tight" && part.type === "beat" ? "" : undefined}
                       className={cn("whitespace-pre-wrap", PLAIN, part.type === "line" ? "font-semibold" : "text-muted-foreground",
-                        // 몸짓이 길어도 대사가 바로 보이게 두 줄로 줄인다. 전체는 '장면 읽기'에서 읽는다.
+                        // 몸짓이 길어도 대사가 바로 보이게 두 줄로 줄인다. 전체는 '장면 읽기'에서 읽는다 (잘렸는지는 StoryOpening이 data-clamp로 잰다).
                         brief === "tight" && part.type === "beat" && "max-lg:line-clamp-2 max-lg:[@container(height<220px)]:line-clamp-1")}>
                       <Inlines nodes={part.children} />
                     </p>

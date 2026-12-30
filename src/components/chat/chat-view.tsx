@@ -1591,7 +1591,7 @@ export function ChatView(props: ChatViewProps) {
             <div className={cn("min-h-0 lg:flex-none", offering ? "min-h-40 flex-[1_1_0%]" : "flex-[1_0_70%]")}>
               <StoryOpening art={props.stage?.art ?? null} tight={offering} scene={firstParagraph(scene).text}
                 onPoint={() => pointAt(choicesRef.current, inputRef.current)}
-                onRead={scene.length || playGuide || storyPieces(line).length > 1 ? () => setReading(true) : undefined}
+                onRead={() => setReading(true)} more={scene.length > 0 || Boolean(playGuide) || storyPieces(line).length > 1}
                 line={<StoryReply brief="tight" source="opening" segments={line} character={teller} resolveSpeaker={openingResolve} className={textSize} />} />
             </div>
           ) : (
