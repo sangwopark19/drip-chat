@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Copy, Download, Eye, ImagePlus, Loader2, MoreHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { copyMyCharacter, deleteMyCharacter } from "@/app/(main)/my/characters/actions";
-import { ConfirmAction } from "@/components/creator/confirm-action";
+import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -86,7 +86,7 @@ export function CharacterRowMenu({ id, name, assetHref }: { id: string; name: st
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <ConfirmAction
+      <ConfirmDialog
         open={deleteOpen}
         onOpenChange={(open) => {
           setDeleteOpen(open);

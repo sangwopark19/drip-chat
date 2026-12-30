@@ -168,8 +168,8 @@ function PersonaCard({ persona, onEdit }: { persona: PersonaItem; onEdit: () => 
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>취소</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={remove}>
+              <AlertDialogCancel className="h-11">취소</AlertDialogCancel>
+              <AlertDialogAction className="h-11" variant="destructive" onClick={remove}>
                 삭제
               </AlertDialogAction>
             </AlertDialogFooter>

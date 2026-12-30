@@ -307,7 +307,7 @@ function FeedbackDialog({
         </DialogHeader>
         <RadioGroup value={reason} onValueChange={(v) => setReason(v as ImageFeedbackCode)} className="gap-1">
           {IMAGE_FEEDBACK_REASONS.map((r) => (
-            <Label key={r.value} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-2 font-normal hover:bg-accent">
+            <Label key={r.value} className="-mx-1.5 flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3.5 font-normal hover:bg-accent">
               <RadioGroupItem value={r.value} />
               {r.label}
             </Label>

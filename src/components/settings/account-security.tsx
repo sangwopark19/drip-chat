@@ -247,7 +247,7 @@ function ChangePasswordForm({ onClose }: { onClose: () => void }) {
         />
         {submitted && confirmError && <p className="text-xs text-destructive">{confirmError}</p>}
       </div>
-      <label htmlFor="pw-revoke" className="flex min-h-11 cursor-pointer items-center gap-2.5 text-body">
+      <label htmlFor="pw-revoke" className="-ml-3.5 flex min-h-11 cursor-pointer items-center gap-2.5 pl-3.5 text-body">
         <Checkbox id="pw-revoke" checked={revokeOthers} onCheckedChange={(v) => setRevokeOthers(v === true)} />
         다른 기기에서 모두 로그아웃
       </label>
@@ -331,8 +331,8 @@ export function SignOutEverywhere() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>취소</AlertDialogCancel>
-            <AlertDialogAction onClick={run}>로그아웃</AlertDialogAction>
+            <AlertDialogCancel className="h-11">취소</AlertDialogCancel>
+            <AlertDialogAction className="h-11" onClick={run}>로그아웃</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

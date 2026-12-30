@@ -93,7 +93,7 @@ export function AddToCharacterDialog({
                 </SelectTrigger>
                 <SelectContent position="popper">
                   {choices.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
+                    <SelectItem key={c.id} value={c.id} className="min-h-11">
                       <span className="truncate">{c.name.trim() || "이름 없는 작품"}</span>
                       <span className="text-label text-muted-foreground">
                         {c.imageCount}/{CHARACTER_IMAGES_MAX}

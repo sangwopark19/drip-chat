@@ -48,7 +48,7 @@ export function CharacterEarnings({ items }: { items: CharacterEarning[] }) {
         </SelectTrigger>
         <SelectContent position="popper" align="end">
           {SORTS.map((s) => (
-            <SelectItem key={s.value} value={s.value}>
+            <SelectItem key={s.value} value={s.value} className="min-h-11">
               {s.label}
             </SelectItem>
           ))}

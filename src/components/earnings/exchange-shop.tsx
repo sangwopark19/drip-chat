@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { ConfirmAction } from "@/components/creator/confirm-action";
+import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { exchangeStars } from "@/lib/actions/earnings";
 import { POINT_NAME, STAR_EXCHANGE_POINT_DAYS, STAR_EXCHANGE_PRODUCTS, STAR_NAME } from "@/lib/config";
@@ -71,7 +71,7 @@ export function ExchangeShop({ stars }: { stars: number }) {
           <div className="mt-3">{products}</div>
         </details>
       )}
-      <ConfirmAction
+      <ConfirmDialog
         open={target !== null}
         onOpenChange={(open) => !open && setTarget(null)}
         title={target ? `${target.stars.toLocaleString()}${STAR_NAME}을 교환할까요?` : ""}

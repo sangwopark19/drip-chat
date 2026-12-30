@@ -177,7 +177,7 @@ export function DeleteAccount({
             </div>
           )}
 
-          <label htmlFor="withdraw-agree" className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm">
+          <label htmlFor="withdraw-agree" className="-ml-3.5 flex min-h-11 cursor-pointer items-center gap-2.5 pl-3.5 text-sm">
             <Checkbox id="withdraw-agree" checked={agreed} onCheckedChange={(v) => setAgreed(v === true)} />
             안내 내용을 모두 확인했고, 탈퇴에 동의해요.
           </label>

@@ -67,7 +67,7 @@ export function LorebookImportDialog({ remaining, existing, onImport, onClose }:
             <p className="text-xs text-muted-foreground">같은 제목은 중복으로 표시해요. 직접 고르면 기존 글을 유지하고 새 항목으로 추가해요.</p>
             <ol className="max-h-52 divide-y overflow-y-auto" data-track-mask>
               {preview.rows.map((row, i) => <li key={i}>
-                <label className="flex min-h-11 items-start gap-3 px-3 py-2.5">
+                <label className="flex min-h-11 items-start gap-3 px-3.5 py-3">
                   <Checkbox className={cn(TAP, "mt-0.5")} checked={selected(i)} disabled={!row.book}
                     onCheckedChange={v => setChoices({ ...choices, [i]: v === true })} />
                   <span className="min-w-0 break-words">

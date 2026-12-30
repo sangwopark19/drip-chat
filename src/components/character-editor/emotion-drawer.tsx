@@ -98,7 +98,7 @@ function EmotionPicker({ value, used, onDone }: { value: string; used: string[];
   return (
     <>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-2">
-        <div className="flex flex-wrap gap-x-1.5 gap-y-2.5 pt-1">
+        <div className="flex flex-wrap gap-x-1.5 gap-y-2.5 pt-2.5">
           {[...EMOTION_CHIPS, ...customs].map(chip)}
         </div>
         <div className="flex flex-col gap-1.5">

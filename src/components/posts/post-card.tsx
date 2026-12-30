@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { UserBadge, type BadgeView } from "@/components/badges/user-badge";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { ReportDialog } from "@/components/common/report-dialog";
-import { ConfirmAction } from "@/components/creator/confirm-action";
+import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { deletePost, togglePostLike, togglePostPin } from "@/lib/actions/posts";
@@ -96,7 +96,7 @@ export function PostCard({ post, author, viewer }: { post: PostView; author: Pos
                 <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-36">
+            <DropdownMenuContent align="end" className="w-36 [&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:px-3">
               {isAuthor && !post.hidden && (
                 <DropdownMenuItem onSelect={() => setEditing(true)}>
                   <Pencil /> 수정
@@ -155,7 +155,7 @@ export function PostCard({ post, author, viewer }: { post: PostView; author: Pos
         />
       )}
 
-      <ConfirmAction
+      <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title="게시글을 삭제할까요?"

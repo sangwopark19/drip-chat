@@ -338,7 +338,7 @@ export function KeywordFields({ draft, update, problems, characterId, library, s
 
                   {isEditing ? (
                     <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                      <div className="flex h-11 min-w-0 flex-1 items-center rounded-lg border border-input transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
+                      <div className="flex h-[2.875rem] min-w-0 flex-1 items-center rounded-lg border border-input transition-colors focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/50 dark:bg-input/30">
                         <input
                           ref={titleRef}
                           value={book.title}

@@ -108,7 +108,7 @@ export function SceneCard({
             type="button"
             onClick={onWrite}
             disabled={writing}
-            className={cn(CHIP, "bg-primary/15 font-semibold text-primary hover:bg-primary/25 disabled:opacity-60")}
+            className={cn(CHIP, "bg-primary/15 font-semibold text-primary hover:bg-primary/10 disabled:opacity-60")}
           >
             {writing ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
             {writeLabel}

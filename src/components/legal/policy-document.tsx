@@ -103,7 +103,7 @@ export function PolicyDocument({ policy, replacedBy }: { policy: Policy; replace
           <h2 className="font-semibold">웹 공개 표지 기준 · {effectiveDateLabel(PUBLIC_COVER_DATE)}부터 적용</h2>
           <p className="mt-2">{PUBLIC_COVER_RULE}</p>
           <p className="mt-2">작품을 고르기 전에 기본 정보를 볼 수 있도록 공개 범위를 변경했어요. 별도 사전 공지 기간 없이 적용하며, 기존 회원이 변경에 동의한 것으로 간주하지 않아요.</p>
-          <details className="mt-2"><summary className="-my-3 cursor-pointer py-3 font-semibold">변경 전 문구 보기</summary><p>{cover.before}</p></details>
+          <details className="mt-2"><summary className="relative -my-3 cursor-pointer py-3 font-semibold">변경 전 문구 보기</summary><p>{cover.before}</p></details>
         </section>
       )}
 

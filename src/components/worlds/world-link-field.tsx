@@ -116,7 +116,7 @@ export function WorldLinkField({
             <WorldPrivacyBadge />
           </span>
           {editable && (
-            <Link href="/my/worlds" target="_blank" className="text-label font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
+            <Link href="/my/worlds" target="_blank" className="inline-flex min-h-11 items-center text-label font-medium text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">
               내 세계관 관리
             </Link>
           )}
@@ -131,7 +131,7 @@ export function WorldLinkField({
           </SelectTrigger>
           <SelectContent>
             {options?.worlds.map((w) => (
-              <SelectItem key={w.id} value={w.id}>
+              <SelectItem key={w.id} value={w.id} className="min-h-11">
                 {w.name}
               </SelectItem>
             ))}
@@ -200,11 +200,11 @@ export function WorldLinkField({
           )}
           <div className="flex flex-wrap gap-2">
             {editable && world && (
-              <Button type="button" variant="outline" size="sm" onClick={() => openDialog({ mode: "edit", world })}>
+              <Button type="button" variant="outline" size="lg" className="px-4" onClick={() => openDialog({ mode: "edit", world })}>
                 <Pencil /> 세계관 수정
               </Button>
             )}
-            <Button type="button" variant="outline" size="sm" onClick={() => onChange(null)}>
+            <Button type="button" variant="outline" size="lg" className="px-4" onClick={() => onChange(null)}>
               <Unlink /> 연결 해제
             </Button>
           </div>

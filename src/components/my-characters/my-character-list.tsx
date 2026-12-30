@@ -124,7 +124,7 @@ function CharacterRow({ c }: { c: MyCharacterItem }) {
           <Link
             href={`/character/${c.id}`}
             prefetch={false}
-            className="relative min-w-0 text-body font-bold after:absolute after:top-1/2 after:left-0 after:h-11 after:w-full after:min-w-11 after:-translate-y-1/2 hover:text-primary lg:text-name"
+            className="relative min-w-0 text-body font-bold after:absolute after:inset-[min(0px,(100%-2.75rem)/2)] hover:text-primary lg:text-name"
           >
             <span className="line-clamp-2 [overflow-wrap:anywhere]">{name}</span>
           </Link>

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { UserBadge } from "@/components/badges/user-badge";
 import { AvatarImg } from "@/components/common/avatar-img";
 import { ReportDialog } from "@/components/common/report-dialog";
-import { ConfirmAction } from "@/components/creator/confirm-action";
+import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
@@ -209,7 +209,7 @@ function PostCommentItem({
               <MoreHorizontal />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-32">
+          <DropdownMenuContent align="end" className="w-32 [&_[role=menuitem]]:min-h-11 [&_[role=menuitem]]:px-3">
             {canDelete && (
               <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
                 <Trash2 /> 삭제
@@ -223,7 +223,7 @@ function PostCommentItem({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-      <ConfirmAction
+      <ConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title="댓글을 삭제할까요?"

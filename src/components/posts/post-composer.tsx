@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ImagePlus, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 import { IMAGE_ACCEPT, uploadImage } from "@/components/character-editor/upload";
-import { ConfirmAction } from "@/components/creator/confirm-action";
+import { ConfirmDialog } from "@/components/character-editor/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -182,7 +182,7 @@ export function PostComposer({
         </>
       )}
 
-      <ConfirmAction
+      <ConfirmDialog
         open={confirmCancel}
         onOpenChange={setConfirmCancel}
         title={editing ? "수정을 그만둘까요?" : "작성을 그만둘까요?"}

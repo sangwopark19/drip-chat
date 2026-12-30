@@ -747,21 +747,26 @@ export function CharacterEditor({
 
   if (view === "transfer") {
     return (
-      <div className="mx-auto w-full max-w-2xl px-4 pb-12 sm:px-6">
+      <div className="flex flex-1 flex-col">
         <HideAppHeader zeroHeight />
-        <div className="sticky top-[var(--header-height)] z-20 -mx-3 mb-6 flex h-[3.25rem] items-center gap-1 border-b bg-background sm:mx-0">
-          <Button type="button" variant="ghost" size="icon-lg" aria-label="뒤로 가기" onClick={() => importDirty ? setLeaveOpen(true) : leave()}><ArrowLeft /></Button>
-          <h1 ref={title} tabIndex={-1} className="mr-auto truncate text-base font-bold outline-none sm:text-xl">{CREATION_LABELS.transfer}</h1>
-          <CreationGuide kind="transfer" form={form} mobileOffset={GUIDE_OFFSET} />
+        {/* 머리와 본문 왼쪽 자리는 아래 편집기와 같다. 이식을 마치면 같은 자리에서 편집기로 이어진다 */}
+        <div className="sticky top-[var(--header-height)] z-30 h-[3.25rem] border-b border-border/60 bg-background/90 backdrop-blur-md lg:h-16">
+          <div className="mx-auto flex h-full w-full max-w-[79rem] items-center px-1 min-[380px]:pr-2 sm:gap-1 sm:px-4 lg:gap-2 lg:px-8">
+            <Button type="button" variant="ghost" size="icon-lg" aria-label="뒤로 가기" className="shrink-0 lg:-ml-3" onClick={() => importDirty ? setLeaveOpen(true) : leave()}><ArrowLeft /></Button>
+            <h1 ref={title} tabIndex={-1} className="mr-auto truncate text-[15px] font-bold tracking-tight outline-none min-[380px]:text-base sm:text-xl lg:text-[22px]">{CREATION_LABELS.transfer}</h1>
+            <CreationGuide kind="transfer" form={form} mobileOffset={GUIDE_OFFSET} />
+          </div>
         </div>
-        <div ref={form} className="[&_[data-guide-target]]:ring-2 [&_[data-guide-target]]:ring-primary">
-          <TransferImport draft={draft} update={update} problems={problems} onDirtyChange={setImportDirty}
-            onDone={kind => {
-              const url = new URL(window.location.href);
-              url.searchParams.set("type", kind);
-              window.history.replaceState(null, "", url);
-              changeTab("profile");
-            }} />
+        <div className="mx-auto w-full max-w-[79rem] px-4 pt-6 pb-12 lg:px-8">
+          <div ref={form} className="lg:max-w-2xl [&_[data-guide-target]]:ring-2 [&_[data-guide-target]]:ring-primary">
+            <TransferImport draft={draft} update={update} problems={problems} onDirtyChange={setImportDirty}
+              onDone={kind => {
+                const url = new URL(window.location.href);
+                url.searchParams.set("type", kind);
+                window.history.replaceState(null, "", url);
+                changeTab("profile");
+              }} />
+          </div>
         </div>
         <ConfirmDialog open={leaveOpen} onOpenChange={setLeaveOpen} title="이식을 그만할까요?"
           description="아직 적용하지 않은 원문과 변환 결과는 저장되지 않아요." confirmLabel="나가기" onConfirm={leave} />
