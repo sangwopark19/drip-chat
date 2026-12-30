@@ -63,19 +63,19 @@ export function CouponForm({ initialCode = "", verifyEmail, chargeHref }: { char
           spellCheck={false}
           aria-label="쿠폰 코드"
           aria-invalid={error ? true : undefined}
-          className="h-10 flex-1 font-mono tracking-wider uppercase"
+          className="h-11 flex-1 font-mono tracking-wider uppercase"
         />
         {!verifyEmail && (
-          <Button type="submit" disabled={pending || !couponCode(code)} className="h-10 px-4 font-semibold">
+          <Button type="submit" disabled={pending || !couponCode(code)} size="lg" variant="secondary">
             {pending && <Loader2 className="animate-spin" />}
             등록
           </Button>
         )}
       </div>
-      {error && <p role="alert" className="text-xs text-rose-400">{error}</p>}
-      {code && !couponCode(code) && <p className="text-xs text-muted-foreground">코드를 3자 이상 입력해 주세요.</p>}
+      {error && <p role="alert" className="text-sub text-destructive">{error}</p>}
+      {code && !couponCode(code) && <p className="text-label text-muted-foreground">코드를 3자 이상 입력해 주세요.</p>}
       {verifyEmail && <VerificationRequest email={verifyEmail} coupon={code} />}
-      <p className="text-xs leading-relaxed text-muted-foreground">
+      <p className="text-label text-muted-foreground">
         계정당 한 번 · 다른 사람에게 넘기거나 팔 수 없어요
       </p>
     </form>

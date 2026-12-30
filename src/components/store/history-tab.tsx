@@ -1,4 +1,5 @@
 import { ProgressLink as Link } from "@/components/layout/intent-link";
+import { CHIP_BOX, ChipPill } from "@/components/ui/chip";
 import { POINT_NAME } from "@/lib/config";
 import { getOrders, getPassHistory, HISTORY_FILTERS, listPointHistory, type HistoryFilter } from "@/lib/queries/wallet";
 import { cn } from "@/lib/utils";
@@ -22,9 +23,8 @@ export async function HistoryTab({ userId, view, filter, fromRoom }: { userId: s
   const f: HistoryFilter = (HISTORY_FILTERS as readonly string[]).includes(filter ?? "") ? (filter as HistoryFilter) : "all";
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* 내역 종류·필터는 탐색 화면(filter-chips segmented)과 같은 회색 바탕 알약 묶음이다. */}
-      <nav className="scrollbar-none flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-full bg-muted p-1" aria-label="이용 내역 종류">
+    <div className="flex flex-col gap-3">
+      <nav className="scrollbar-none -mx-[var(--catalog-gutter)] flex gap-2 overflow-x-auto px-[var(--catalog-gutter)]" aria-label="이용 내역 종류">
         {VIEWS.map((v) => (
           <Chip key={v.value} href={storeHref("history", { fromRoom, view: v.value })} active={current === v.value}>
             {v.label}
@@ -45,11 +45,13 @@ async function PointsView({ userId, filter, fromRoom }: { userId: string; filter
       title={`${POINT_NAME} 내역`}
       description={`쓸 때는 유효기간이 가까운 보너스 ${POINT_NAME}부터 차감돼요(이미지·후원은 충전 ${POINT_NAME}만). 만료된 보너스는 '만료'에서 볼 수 있어요.`}
     >
-      <div role="group" aria-label="내역 필터" className="mb-3 flex w-fit max-w-full gap-0.5 rounded-full bg-muted p-1">
+      <div role="group" aria-label="내역 필터" className="-mx-2.5 mb-1 flex">
         {HISTORY_FILTERS.map((value) => (
-          <Chip key={value} small href={storeHref("history", { fromRoom, filter: value })} active={filter === value}>
+          <Link key={value} href={storeHref("history", { fromRoom, filter: value })} scroll={false} aria-current={filter === value ? "page" : undefined}
+            className={cn("inline-flex min-h-11 min-w-11 items-center justify-center px-2.5 text-sub text-muted-foreground hover:text-foreground",
+              filter === value && "font-bold text-foreground underline decoration-2 underline-offset-8")}>
             {FILTER_LABEL[value]}
-          </Chip>
+          </Link>
         ))}
       </div>
       <PointHistoryFeed key={filter} filter={filter} initial={page.items} initialCursor={page.nextCursor} />
@@ -75,19 +77,10 @@ async function PassesView({ userId }: { userId: string }) {
   );
 }
 
-function Chip({ href, active, small, children }: { href: string; active: boolean; small?: boolean; children: React.ReactNode }) {
+function Chip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
   return (
-    <Link
-      href={href}
-      scroll={false}
-      aria-current={active ? "page" : undefined}
-      className={cn(
-        "shrink-0 rounded-full font-medium text-muted-foreground transition hover:text-foreground",
-        small ? "px-3 py-1 text-xs" : "px-3.5 py-1.5 text-[13px]",
-        active && "bg-background text-foreground shadow-sm",
-      )}
-    >
-      {children}
+    <Link href={href} scroll={false} aria-current={active ? "page" : undefined} className={CHIP_BOX}>
+      <ChipPill selected={active}>{children}</ChipPill>
     </Link>
   );
 }

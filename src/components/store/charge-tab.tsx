@@ -26,6 +26,7 @@ import { GiftAmount } from "./gift-ticket";
 import { GuestPurchaseLink } from "./guest-store";
 import { PaidValidity } from "./paid-validity";
 import { PaymentNotice } from "./payment-notice";
+import { PRODUCT_BUTTON, ProductAmount, ProductRow } from "./product-row";
 import { ProviderBanner } from "./provider-banner";
 import { PurchaseButton } from "./purchase-dialog";
 import { StoreSection } from "./section";
@@ -74,76 +75,39 @@ export async function ChargeTab({ userId }: { userId: string | null }) {
     return redeemCoupon(available.code);
   }
 
+  const banner = <ProviderBanner provider={provider} test={firstPayTestMode()} />;
   return (
     <div className="flex flex-col gap-3">
-      <ProviderBanner provider={provider} test={firstPayTestMode()} />
-      {provider === "toss" && <p className="text-xs text-muted-foreground">하루 충전 한도는 한국 시간 기준 5만 원 미만이에요. 자동 충전은 지원하지 않아요.</p>}
+      {/* 살 수 없을 때만 그 까닭을 상품보다 먼저 알린다. */}
+      {provider === "none" && banner}
 
-      <div className="grid grid-cols-[auto_auto] items-start justify-between gap-x-2 border-y">
-        <CostGuide models={models} imagePrices={imagePrices} sceneEditCost={editModels.length ? editCost : null} />
-        {userId && provider !== "toss" && (
-          <a href="#auto-recharge" className="inline-flex min-h-11 flex-wrap items-center justify-end gap-1 text-sm font-medium hover:text-primary">
-            자동 충전
-            <span className="text-primary">{autoRecharge?.enabled ? "사용 중" : "꺼짐"} ↓</span>
-          </a>
-        )}
-      </div>
-
-      {/* 상품은 한 줄에 하나: 왼쪽에 받는 크라운 총량(충전 + 보너스), 오른쪽에 결제 금액 버튼. 누르면 결제 확인 창이 뜬다. */}
-      <section aria-labelledby="charge-title" className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
-          <h2 id="charge-title" className="text-lg font-bold tracking-tight lg:text-xl">
-            {POINT_NAME} 단건 충전
-          </h2>
-        </div>
+      {/* 상품은 한 줄에 하나: 왼쪽에 몇 번 더 대화할 수 있는지와 받는 크라운, 오른쪽에 결제 금액 버튼. 누르면 결제 확인 창이 뜬다. */}
+      <section aria-labelledby="charge-title" className="flex flex-col gap-2">
+        <h2 id="charge-title" className="text-title">{POINT_NAME} 단건 충전</h2>
         <StoreProducts notice={<PaymentNotice />}>
-          <p className="text-[13px] leading-relaxed text-muted-foreground">
-            {model && <>{model.name} 기본 길이 1회 {model.cost}{POINT_NAME}, 잔액 0 기준이에요. 모델과 답변 길이에 따라 1회 값이 달라져요. </>}
-            {userId ? "금액을 누르면 결제 전 확인창이 열려요." : "로그인하면 충전할 수 있어요."}
+          <p className="break-keep text-sub text-muted-foreground">
+            {model && `${model.name} 기본 길이 1회 ${model.cost}${POINT_NAME} 기준`}
+            {!userId && `${model ? " · " : ""}로그인하면 충전할 수 있어요.`}
           </p>
           <StoreChargeOffer preview={preview} test={test} registerAction={registerStoreGift}>
-            <ul className="flex flex-col divide-y border-y">
+            <ul className="flex flex-col gap-2">
               {products.map((p) => {
                 // 받지 않은 쿠폰은 위의 안내로만 남긴다. 지급 계산은 대화방과 같다.
                 const choice = giftChoice(p, gift, stepRate, products, model?.cost ?? 0);
                 const { total, bonus, step } = chargeQuote(p, null, stepRate);
                 const count = model && repliesLeft(total, model.cost);
                 const extra = `보너스 ${bonus.toLocaleString()}${step ? ` (예상 스텝업 ${step.toLocaleString()} 포함)` : ""}`;
+                const recommended = p.id === minimum.id;
                 return (
-                  <li
-                    key={p.id}
-                    className="flex items-center gap-3 py-3 tabular-nums"
-                  >
-                    {choice ? (
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <GiftAmount base={choice.base} total={choice.use.total} extra={choice.use.extra} count={choice.use.count} when={choice.auto ? undefined : "쿠폰 쓰면"}
-                          className={choice.theme === "christmas" ? "text-[#8f1730] dark:text-[#ffb3bf]" : "text-primary"} />
-                        <p className="text-xs break-keep text-muted-foreground">
-                          {choice.auto ? "첫 충전에 자동으로 적용돼요" : `아껴두면 ${choice.keep.total.toLocaleString()}${POINT_NAME}${choice.keep.count ? ` · ${choice.keep.count}` : ""}`}
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <p className="flex flex-wrap items-baseline gap-0.5">
-                          <span className="text-xl font-bold tracking-tight tabular-nums lg:text-[22px]">
-                            {total.toLocaleString()}
-                          </span>
-                          <span className="text-sm font-medium">{POINT_NAME}</span>
-                        </p>
-                        {count != null && <p className="text-[13px] font-medium text-primary">기본 약 {count.toLocaleString()}회</p>}
-                        {bonus > 0 && (
-                          <p className="break-keep text-xs text-muted-foreground">{p.amount.toLocaleString()} + {extra}</p>
-                        )}
-                      </div>
-                    )}
-                    {!userId ? (
-                      <GuestPurchaseLink tab="charge" emphasis={p.id === minimum.id} className="min-w-[6.5rem] shrink-0">{won(p.price)} 충전</GuestPurchaseLink>
-                    ) : <PurchaseButton
+                  <ProductRow key={p.id} recommended={recommended} action={!userId ? (
+                    <GuestPurchaseLink tab="charge" emphasis={recommended} className={PRODUCT_BUTTON}>{won(p.price)} 충전</GuestPurchaseLink>
+                  ) : (
+                    <PurchaseButton
                       provider={provider}
                       storeTest={test}
                       storeRevision={storeChargeRevision(userId, provider, p, gift, stepRate, day)}
-                      emphasis={p.id === minimum.id}
-                      className="min-w-[6.5rem] shrink-0"
+                      emphasis={recommended}
+                      className={PRODUCT_BUTTON}
                       gift={choice}
                       notice={!gift && preview && <StoreCouponOffer inDialog preview={preview} test={test} registerAction={registerStoreGift} />}
                       item={{
@@ -163,19 +127,31 @@ export async function ChargeTab({ userId }: { userId: string | null }) {
                       }}
                     >
                       {won(p.price)} 충전
-                    </PurchaseButton>}
-                  </li>
+                    </PurchaseButton>
+                  )}>
+                    {choice ? <>
+                      <GiftAmount base={choice.base} total={choice.use.total} extra={choice.use.extra} count={choice.use.count} when={choice.auto ? undefined : "쿠폰 쓰면"}
+                        className={choice.theme === "christmas" ? "text-[#8f1730] dark:text-[#ffb3bf]" : "text-primary"} />
+                      <p className="text-label text-muted-foreground">
+                        {choice.auto ? "첫 충전에 자동으로 적용돼요" : `아껴두면 ${choice.keep.total.toLocaleString()}${POINT_NAME}${choice.keep.count ? ` · ${choice.keep.count}` : ""}`}
+                      </p>
+                    </> : <ProductAmount count={count} total={total} bonus={bonus} step={step} />}
+                  </ProductRow>
                 );
               })}
             </ul>
           </StoreChargeOffer>
         </StoreProducts>
         {userId && provider !== "none" && <StoreFeedback test={test} />}
-        <p className="break-keep text-xs leading-relaxed text-muted-foreground">
-          1{POINT_NAME}은 약 1원이에요. 충전한 {POINT_NAME}은 {validity.long} 쓸 수 있고(요청하면 연장), 상품 보너스는 유효기간이 없어요.
-        </p>
-        <PaymentNotice />
       </section>
+
+      <p className="break-keep text-label text-muted-foreground">
+        1{POINT_NAME}은 약 1원이에요. 충전한 {POINT_NAME}은 {validity.long} 쓸 수 있고(요청하면 연장), 상품 보너스는 유효기간이 없어요.
+      </p>
+      {provider !== "none" && banner}
+      {provider === "toss" && <p className="text-label text-muted-foreground">하루 충전 한도는 한국 시간 기준 5만 원 미만이에요. 자동 충전은 지원하지 않아요.</p>}
+      <CostGuide models={models} imagePrices={imagePrices} sceneEditCost={editModels.length ? editCost : null} />
+      <PaymentNotice />
 
       {userId && <PaidValidity userId={userId} />}
 

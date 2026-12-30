@@ -44,7 +44,7 @@ export function StoryCover({ src, className }: { src: string | null; className?:
  * 글이 놓이는 자리는 바탕을 거의 불투명하게 깔아, 그림에 박힌 글자가 글 뒤로 비치지 않게 한다.
  * 높이가 모자라면 상황 글부터 접고 그림과 첫 대사를 남긴다. 1024px부터는 표지가 왼쪽에 따로 있어 글만 둔다.
  */
-export function StoryOpening({ art, scene, line, onRead, onPoint, short }: {
+export function StoryOpening({ art, scene, line, onRead, onPoint, short, tight }: {
   art: string | null;
   /** 상황 글 */
   scene: string;
@@ -55,6 +55,8 @@ export function StoryOpening({ art, scene, line, onRead, onPoint, short }: {
   /** 그림이나 대사를 눌렀을 때 */
   onPoint: () => void;
   short?: boolean;
+  /** 아래에 충전 안내가 함께 있다. 1024px보다 좁으면 높이가 모자랄 때처럼 상황 글을 접는다 */
+  tight?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [clipped, setClipped] = useState(false);
@@ -78,13 +80,14 @@ export function StoryOpening({ art, scene, line, onRead, onPoint, short }: {
         "lg:max-h-none lg:bg-none! lg:px-0 lg:pt-7!")}>
         {scene && (short
           ? <p className="shrink-0 font-semibold break-keep [@container(height<200px)]:hidden">{scene}</p>
-          : <p className={cn(STORY_TEXT, "line-clamp-2 shrink-0 leading-[1.7] text-foreground/85 lg:text-muted-foreground", onRead && "-mb-3.5 [@container(height<380px)]:hidden")}>{scene}</p>)}
+          : <p className={cn(STORY_TEXT, "line-clamp-2 shrink-0 leading-[1.7] text-foreground/85 lg:text-muted-foreground", onRead && "-mb-3.5 [@container(height<380px)]:hidden", tight && "max-lg:hidden")}>{scene}</p>)}
         <div className="relative flex min-h-0 flex-col">
           {(onRead && (scene || clipped)) && (
             <button type="button" onClick={e => { e.stopPropagation(); onRead(); }}
               className={cn(STORY_LINK, "shrink-0 self-start",
                 // 상황 글을 접은 낮은 화면에서는 이름표 오른쪽에 남긴다.
-                "[@container(height<380px)]:absolute [@container(height<380px)]:-top-2 [@container(height<380px)]:right-0 [@container(height<380px)]:z-10 [@container(height<380px)]:pl-3")}>
+                "[@container(height<380px)]:absolute [@container(height<380px)]:-top-2 [@container(height<380px)]:right-0 [@container(height<380px)]:z-10 [@container(height<380px)]:pl-3",
+                tight && "max-lg:absolute max-lg:-top-2 max-lg:right-0 max-lg:z-10 max-lg:pl-3")}>
               장면 읽기
             </button>
           )}

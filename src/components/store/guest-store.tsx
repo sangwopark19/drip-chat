@@ -16,19 +16,21 @@ import { storeHref, type StoreTab } from "./store-href";
 
 const loginHref = (tab: StoreTab) => withNext("/login", storeHref(tab));
 
-/** 지갑 자리. 휴대폰에서 상품이 첫 화면 밖으로 밀리지 않게 한 줄과 버튼만 둔다. */
+/** 회원의 보유 크라운 자리. 처음 가입하면 받는 크라운과 로그인·가입만 둔다. */
 export async function GuestWallet({ tab }: { tab: StoreTab }) {
   const bonus = await getSetting("signupBonusEnabled");
   return (
-    <section aria-label="로그인 안내" className="flex flex-col gap-3 lg:rounded-2xl lg:border lg:bg-card lg:p-6">
+    <section aria-label="로그인 안내" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-card border bg-card p-4">
       {bonus && (
-        <p className="break-keep text-sub text-muted-foreground">
-          처음 가입하면 <span className="font-semibold text-foreground">{SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</span> · {SIGNUP_BONUS_DAYS}일간 사용
-        </p>
+        <div>
+          <p className="text-sub text-muted-foreground">처음 가입하면</p>
+          <p className="text-title tabular-nums">{SIGNUP_BONUS.toLocaleString("ko-KR")}{POINT_NAME}</p>
+          <p className="text-sub text-muted-foreground">{SIGNUP_BONUS_DAYS}일간 사용</p>
+        </div>
       )}
-      <div className="grid grid-cols-2 gap-2">
-        <Button asChild variant="outline" className="h-11 font-semibold"><Link href={loginHref(tab)} prefetch={false}>로그인</Link></Button>
-        <Button asChild className="h-11 font-semibold"><Link href={withNext("/signup", storeHref(tab))} prefetch={false}>가입하기</Link></Button>
+      <div className="flex flex-1 justify-end gap-2">
+        <Button asChild size="lg" variant="ghost" className="max-sm:px-4"><Link href={loginHref(tab)} prefetch={false}>로그인</Link></Button>
+        <Button asChild size="lg" variant="outline" className="max-sm:px-4"><Link href={withNext("/signup", storeHref(tab))} prefetch={false}>가입하기</Link></Button>
       </div>
     </section>
   );
@@ -40,7 +42,7 @@ export function GuestPurchaseLink({ tab, emphasis, className, children }: {
 }) {
   return (
     <Button asChild variant={emphasis ? "default" : "outline"}
-      className={cn("min-h-11 font-semibold tabular-nums", emphasis && "bg-primary text-primary-foreground shadow-sm shadow-primary/20 hover:bg-primary/90", className)}>
+      size="lg" className={cn("tabular-nums", className)}>
       <Link href={loginHref(tab)} prefetch={false}>{children}</Link>
     </Button>
   );
@@ -63,16 +65,16 @@ export function GuestTab({ tab }: { tab: "rewards" | "history" }) {
         <ul className="mb-5 flex flex-col gap-4">
           {REWARDS.map(({ icon: Icon, title, body }) => (
             <li key={title} className="flex items-start gap-3 break-keep">
-              <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+              <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               <div className="flex flex-col gap-0.5">
                 <p className="text-sm font-semibold">{title}</p>
-                <p className="text-[13px] leading-relaxed text-muted-foreground">{body}</p>
+                <p className="text-sub text-muted-foreground">{body}</p>
               </div>
             </li>
           ))}
         </ul>
       )}
-      <Button asChild variant="outline" className="h-11 w-full font-semibold">
+      <Button asChild size="lg" variant="outline" className="w-full">
         <Link href={loginHref(tab)} prefetch={false}><LogIn />로그인하기</Link>
       </Button>
     </StoreSection>

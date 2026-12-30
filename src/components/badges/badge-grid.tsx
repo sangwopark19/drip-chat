@@ -33,23 +33,23 @@ export function BadgeGrid({ badges, representative }: { badges: BadgeItem[]; rep
           <li
             key={b.id}
             className={cn(
-              "flex flex-col items-center gap-2 rounded-2xl border border-border/70 bg-card p-4 text-center",
+              "flex flex-col items-center gap-2 rounded-card border border-border/70 bg-card p-4 text-center",
               selected && "border-primary/60 bg-primary/10",
-              !earned && "opacity-45",
+              !earned && "border-dashed bg-transparent",
             )}
           >
-            <span aria-hidden className={cn("text-4xl", !earned && "grayscale")}>
+            <span aria-hidden className={cn("text-4xl", !earned && "opacity-60 grayscale")}>
               {b.emoji}
             </span>
             <div className="flex min-w-0 flex-col gap-0.5">
-              <p className="text-sm font-semibold">{b.name}</p>
+              <p className={cn("text-sm font-semibold", !earned && "text-muted-foreground")}>{b.name}</p>
               <p className="text-xs leading-relaxed text-muted-foreground">{b.description}</p>
             </div>
             {earned ? (
               <>
                 <p className="text-xs text-muted-foreground">{formatDate(b.earnedAt)} 획득</p>
                 <Button
-                  size="sm"
+                  size="lg"
                   variant={selected ? "secondary" : "outline"}
                   className="mt-auto w-full"
                   disabled={pending}

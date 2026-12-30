@@ -53,7 +53,7 @@ export async function PaidValidity({ userId }: { userId: string }) {
               <div className="flex flex-col items-end gap-0.5 text-right">
                 {live ? (
                   <>
-                    <span className={cn("tabular-nums", lot.inNoticeWindow && "font-semibold text-amber-500")}>{formatDay(lot.expiresAt)}까지</span>
+                    <span className={cn("tabular-nums", lot.inNoticeWindow && "font-semibold text-amber-700 dark:text-amber-300")}>{formatDay(lot.expiresAt)}까지</span>
                     {lot.inNoticeWindow && (
                       <span className="text-xs text-muted-foreground">
                         {lot.nextExpiry ? `연장하면 ${formatDay(lot.nextExpiry)}까지` : `충전한 날부터 ${PAID_POINT_CLAIM_YEARS}년이라 더 늘릴 수 없어요`}
