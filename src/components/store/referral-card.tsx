@@ -81,13 +81,12 @@ export function ReferralCard({
             </Button>
           </div>
         </div>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Users className="size-3.5" />
-          지금까지 친구 <b className="font-semibold text-foreground tabular-nums">{invited.toLocaleString()}</b>명을 초대해{" "}
-          <b className="font-semibold text-foreground tabular-nums">{earned.toLocaleString()}</b>
-          {POINT_NAME}을 받았어요.
-          {waiting > 0 && ` (첫 결제 기다리는 친구 ${waiting.toLocaleString()}명)`}
-        </p>
+        {invited > 0 && (
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Users className="size-3.5" />
+            친구 {invited.toLocaleString()}명 · 받은 {POINT_NAME} {earned.toLocaleString()}{waiting > 0 && ` · 첫 결제 전 ${waiting.toLocaleString()}명`}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col gap-2">
@@ -122,8 +121,7 @@ export function ReferralCard({
             </div>
             {error && <p className="text-xs text-rose-400">{error}</p>}
             <p className="text-xs text-muted-foreground">
-              {formatDateTime(deadline)}까지 한 번만 등록할 수 있어요.
-              {pendingCode && " 초대 링크로 들어온 코드를 미리 채워 뒀어요."}
+              {formatDateTime(deadline)}까지 한 번
             </p>
           </form>
         ) : (

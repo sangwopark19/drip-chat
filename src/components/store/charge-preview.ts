@@ -34,7 +34,7 @@ export function couponPreview(gift: GiftTerms, state: CouponState, product: Char
   const { total, present } = chargeQuote(product, gift, 0);
   if (!present) return null;
   return {
-    state, title: giftTitle(gift), theme: gift.theme, terms: giftTerms(gift), expires: gift.endsAt?.getTime(),
+    state, title: giftTitle(gift), theme: gift.theme, terms: giftTerms(gift), until: giftUntil(gift), expires: gift.endsAt?.getTime(),
     price: product.price, base: product.amount, total, present, count: count(balance + total, fixed),
   };
 }

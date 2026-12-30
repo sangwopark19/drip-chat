@@ -1,7 +1,7 @@
 "use client";
 
 import { useTransition } from "react";
-import { CalendarCheck, Check, Coins, Flame, Gift, Loader2, MessageCircle, Sparkles } from "lucide-react";
+import { CalendarCheck, Check, Flame, Gift, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { checkIn } from "@/lib/actions/rewards";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 
 type Status = Awaited<ReturnType<typeof getCheckinStatus>>;
 
-/** 출석 체크: 오늘 보상, 받은 것을 어디에 언제까지 쓰는지, 누적 출석 도장판(운영하지 않으면 최근 30일 출석판) */
+/** 출석 체크: 오늘 보상과 버튼 하나, 누적 출석 도장판(운영하지 않으면 최근 30일 출석판). 쓰는 곳·기한 같은 안내는 접어 둔다. */
 export function CheckinCard({ status }: { status: Status }) {
   const [pending, startTransition] = useTransition();
   const { preview, stamps, free } = status;
@@ -28,125 +28,58 @@ export function CheckinCard({ status }: { status: Status }) {
     });
   }
 
+  const reward = status.receivedToday?.total ?? preview.total;
   return (
     // 화면 폭이 아니라 카드 폭(@container)으로 나눈다. 상점 데스크톱은 지갑 칸 때문에 화면이 넓어도 카드가 좁을 수 있다.
     <div className="@container flex flex-col gap-4">
-      <div className="flex flex-col gap-4 rounded-2xl bg-muted/50 p-4 @md:flex-row @md:items-center @md:justify-between">
+      <div className="flex flex-col gap-3 @md:flex-row @md:items-center @md:justify-between">
         <div className="flex items-center gap-3">
-          <span className="bg-brand flex size-12 shrink-0 flex-col items-center justify-center rounded-2xl text-white shadow-lg shadow-primary/20">
+          <span className="flex size-12 shrink-0 flex-col items-center justify-center rounded-2xl bg-primary/10 text-primary">
             {stamps ? <CalendarCheck className="size-4" /> : <Flame className="size-4" />}
             <span className="text-xs font-bold tabular-nums">{stamps ? `${stamps.filled}/${ATTENDANCE_STAMPS}` : `${status.streak}일`}</span>
           </span>
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <p className="text-sm font-semibold">
-              {stamps
-                ? `출석 도장 ${stamps.filled}개를 모았어요`
-                : status.streak > 0 ? `${status.streak}일 연속 출석 중` : "오늘부터 연속 출석을 시작해 보세요"}
+          <div className="flex min-w-0 flex-col gap-0.5 break-keep">
+            <p className="font-bold tabular-nums">
+              +{reward.toLocaleString()}{POINT_NAME}
+              {free && <span className="font-medium"> · {free.name} 무료 {status.checkedToday ? (free.left > 0 ? `${free.left}회 남음` : "다 썼어요") : `${free.limit}회`}</span>}
             </p>
-            <p className="text-xs text-muted-foreground">
-              {status.checkedToday ? "오늘 받은 보상" : "오늘 받을 보상"}{" "}
-              <b className="font-semibold text-foreground tabular-nums">
-                {(status.receivedToday?.total ?? preview.total).toLocaleString()}
-                {POINT_NAME}
-              </b>
-              {/* 받은 보상은 지급 기록만 보여 준다. 내역(기본·누적·플러스)은 지금 설정으로 계산한 받을 보상에만 붙인다. */}
-              {status.receivedToday ? (
-                status.receivedToday.plus && <span> (출석 플러스 포함)</span>
-              ) : (
-                <span className="tabular-nums">
-                  {" "}
-                  = 기본 {preview.base.toLocaleString()}
-                  {preview.attendanceBonus > 0 && ` + 도장 보너스 ${preview.attendanceBonus.toLocaleString()}`}
-                  {preview.club > 0 && ` + 아른 클럽 ${preview.club.toLocaleString()}`}
-                  {preview.welcome > 0 && ` + 웰컴백 ${preview.welcome.toLocaleString()}`}
-                  {preview.plus > 0 && ` + 플러스 ${preview.plus.toLocaleString()}`}
-                </span>
-              )}
+            {/* 받을 보상에 기본보다 더 붙는 것과 다음 도장 보너스만 짧게 적는다. */}
+            <p className="text-xs text-muted-foreground tabular-nums empty:hidden">
+              {[
+                !status.receivedToday && preview.attendanceBonus > 0 && `도장 보너스 ${preview.attendanceBonus.toLocaleString()} 포함`,
+                !status.receivedToday && preview.club > 0 && `아른 클럽 ${preview.club.toLocaleString()} 포함`,
+                !status.receivedToday && preview.welcome > 0 && `웰컴백 ${preview.welcome.toLocaleString()} 포함`,
+                (status.receivedToday ? status.receivedToday.plus : preview.plus > 0) && "출석 플러스 포함",
+                status.next && `${status.next.inDays}일 더 오면 +${status.next.bonus.toLocaleString()}`,
+              ].filter(Boolean).join(" · ")}
             </p>
-            {status.byChat && !status.checkedToday && (
-              <p className="text-xs text-muted-foreground">버튼을 누르지 않아도 오늘 첫 대화를 보내면 출석돼요.</p>
-            )}
           </div>
         </div>
         {status.checkedToday ? (
-          <Button type="button" disabled variant="secondary" className="h-10 shrink-0 rounded-xl px-4 font-semibold disabled:opacity-80">
+          <Button type="button" disabled variant="secondary" className="h-12 shrink-0 rounded-xl px-5 font-semibold disabled:opacity-80">
             <Check /> 오늘 출석 완료
           </Button>
         ) : (
-          <Button type="button" onClick={onCheckIn} disabled={pending} className="bg-brand h-10 shrink-0 rounded-xl px-4 font-semibold text-white">
+          <Button type="button" onClick={onCheckIn} disabled={pending} className="bg-brand h-12 shrink-0 rounded-xl px-5 text-[15px] font-bold text-white">
             {pending ? <Loader2 className="animate-spin" /> : <CalendarCheck />}
-            출석하고 {preview.total.toLocaleString()}
-            {POINT_NAME} 받기
+            출석하기
           </Button>
         )}
       </div>
 
-      {/* 두 보상은 쓰는 곳과 기한이 달라 나란히 보여 준다. */}
-      {free && (
-        <ul aria-label="출석 보상을 쓰는 곳" className="grid gap-2 @md:grid-cols-2">
-          <Benefit icon={Coins} title={`보너스 ${POINT_NAME}`} value={`+${(status.receivedToday?.total ?? preview.total).toLocaleString()}`}>
-            모든 대화 모델에 쓸 수 있어요. 받은 날부터 {EVENT_BONUS_DAYS}일
-          </Benefit>
-          <Benefit
-            icon={MessageCircle}
-            title={`${free.name} 무료 답변`}
-            value={status.checkedToday ? (free.left > 0 ? `${free.left}회 남음` : "모두 썼어요") : `${free.limit}회`}
-          >
-            대화방에서 {free.name}를 고르면 자동으로 써요. 출석한 날 자정까지
-          </Benefit>
-        </ul>
-      )}
-
-      {status.next && (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Gift className="size-3.5 shrink-0 text-primary" />
-          <span>
-            {status.checkedToday ? "" : "오늘 출석한 뒤 "}
-            {status.next.inDays}일 더 출석하면 {status.next.day}번째 도장 보너스{" "}
-            <b className="font-semibold text-primary">+{status.next.bonus.toLocaleString()}</b>
-            {POINT_NAME}을 더 드려요.
-          </span>
-        </p>
-      )}
-
       {stamps ? <StampBoard stamps={stamps} next={status.checkedToday ? 0 : (stamps.filled % ATTENDANCE_STAMPS) + 1} /> : <RecentBoard board={status.board} />}
 
-      <ul className="flex flex-col gap-1 text-xs leading-relaxed text-muted-foreground">
-        {stamps ? (
-          <li>· 출석한 날마다 도장을 하나씩 찍어요. 하루 빠져도 도장은 그대로 이어지고, {ATTENDANCE_STAMPS}개를 다 모으면 새 판을 시작해요.</li>
-        ) : (
-          <li>· 하루라도 빠지면 연속 일수가 1일부터 다시 시작해요.</li>
-        )}
-        <li>· 출석 보상은 보너스 {POINT_NAME}으로, 받은 날부터 {EVENT_BONUS_DAYS}일 동안 쓸 수 있어요.</li>
-        {free && (
-          <li>
-            · 무료 답변은 {POINT_NAME}이 아니라 횟수라 지갑 잔액에는 보이지 않아요. 긴 답변·생각·유저노트처럼 켜 둔 옵션의 {POINT_NAME}은 그대로 차감돼요.
-          </li>
-        )}
-        {status.plus && (
-          <li className="flex flex-wrap items-center gap-1">
-            <Sparkles className="size-3 text-primary" />
-            출석 플러스 이용권으로 출석할 때마다 {CHECKIN_PLUS_BONUS.toLocaleString()}
-            {POINT_NAME}을 더 받고 있어요.
-          </li>
-        )}
-      </ul>
+      <details className="text-xs leading-relaxed text-muted-foreground">
+        <summary className="flex min-h-10 w-fit cursor-pointer items-center underline underline-offset-4">출석 안내</summary>
+        <ul className="flex flex-col gap-1">
+          <li>· 한국 시간 자정에 새로 시작해요.{status.byChat && " 그날 첫 대화를 보내도 출석돼요."}</li>
+          <li>· {stamps ? `하루 빠져도 도장은 이어지고, ${ATTENDANCE_STAMPS}개를 다 모으면 새 판을 시작해요.` : "하루라도 빠지면 연속 일수가 1일부터 다시 시작해요."}</li>
+          <li>· 보너스 {POINT_NAME}은 받은 날부터 {EVENT_BONUS_DAYS}일 동안 모든 대화 모델에 쓸 수 있어요.</li>
+          {free && <li>· 무료 답변은 {free.name}를 고르면 자동으로 쓰고 출석한 날 자정에 끝나요. 긴 답변·생각·유저노트에 드는 {POINT_NAME}은 따로 차감돼요.</li>}
+          {status.plus && <li>· 출석 플러스 이용권으로 출석할 때마다 {CHECKIN_PLUS_BONUS.toLocaleString()}{POINT_NAME}을 더 받아요.</li>}
+        </ul>
+      </details>
     </div>
-  );
-}
-
-function Benefit({ icon: Icon, title, value, children }: { icon: typeof Coins; title: string; value: string; children: React.ReactNode }) {
-  return (
-    <li className="flex items-start gap-2.5 rounded-xl border border-border/70 px-3 py-2.5">
-      <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
-      <div className="min-w-0 flex-1">
-        <p className="flex flex-wrap items-baseline justify-between gap-x-2 text-[13px] font-semibold">
-          <span>{title}</span>
-          <span className="text-primary tabular-nums">{value}</span>
-        </p>
-        <p className="text-xs leading-relaxed break-keep text-muted-foreground">{children}</p>
-      </div>
-    </li>
   );
 }
 

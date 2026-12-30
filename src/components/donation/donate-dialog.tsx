@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { rememberStoreReturn } from "@/components/store/store-return";
 import { donate, donationWallet } from "@/lib/actions/donations";
 import { DONATION_AMOUNTS, DONATION_MAX, DONATION_MESSAGE_MAX, DONATION_MIN, DONATION_STAR_RATE, DONATION_STAR_RATE_HIGH, POINT_NAME, STAR_NAME } from "@/lib/config";
 import { cn } from "@/lib/utils";
@@ -29,7 +30,8 @@ export function DonateDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [paid, setPaid] = useState<number | null>(null);
+  // null: 아직 모름, undefined: 못 읽음(서버가 후원할 때 다시 확인한다)
+  const [paid, setPaid] = useState<number | null | undefined>(null);
   const [amount, setAmount] = useState<number>(DONATION_AMOUNTS[0]);
   const [custom, setCustom] = useState("");
   const [message, setMessage] = useState("");
@@ -39,8 +41,8 @@ export function DonateDialog({
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    donationWallet().then((res) => {
-      if (alive) setPaid(res.ok ? res.data.paid : 0);
+    donationWallet().catch(() => null).then((res) => {
+      if (alive) setPaid(res ? (res.ok ? res.data.paid : 0) : undefined);
     });
     return () => {
       alive = false;
@@ -49,7 +51,7 @@ export function DonateDialog({
 
   const value = custom ? Number(custom) : amount;
   const valid = Number.isInteger(value) && value >= DONATION_MIN && value <= DONATION_MAX;
-  const enough = paid === null || value <= paid;
+  const short = typeof paid === "number" && valid && value > paid;
 
   const pick = (v: number) => {
     setAmount(v);
@@ -85,21 +87,9 @@ export function DonateDialog({
             {target.character ? `'${target.character.name}' 응원하기` : `${target.name}님 후원하기`}
           </DialogTitle>
           <DialogDescription>
-            {target.character
-              ? `${target.name}님이 만든 캐릭터를 응원해 보세요. 응원 메시지는 캐릭터 댓글로 남아요.`
-              : "제작자의 다음 작품을 응원해 보세요."}
+            충전한 {POINT_NAME} 보유 {typeof paid === "number" ? <strong className="text-foreground tabular-nums">{paid.toLocaleString()}</strong> : paid === null ? "확인 중" : "확인하지 못했어요"}
           </DialogDescription>
         </DialogHeader>
-
-        <div className="flex items-center justify-between rounded-xl bg-muted/50 px-3.5 py-2.5 text-sm">
-          <span className="text-muted-foreground">후원 가능한 충전 {POINT_NAME}</span>
-          <span className="flex items-center gap-2 font-semibold tabular-nums">
-            {paid === null ? <Loader2 className="size-4 animate-spin" /> : `${paid.toLocaleString()}${POINT_NAME}`}
-            <Link href="/points" className="text-xs font-medium text-primary">
-              충전
-            </Link>
-          </span>
-        </div>
 
         <div className="flex flex-col gap-2">
           <Label>후원 금액</Label>
@@ -139,41 +129,39 @@ export function DonateDialog({
               {POINT_NAME} 사이로 입력해 주세요
             </p>
           )}
-          {valid && !enough && <p className="text-xs text-destructive">후원 가능한 {POINT_NAME}이 부족해요</p>}
+          {short && <p className="text-xs text-destructive">{(value - paid).toLocaleString()}{POINT_NAME} 모자라요 · 보너스·앱 충전분 제외</p>}
         </div>
 
-        <div className="flex flex-col gap-2">
+        {!short && <div className="flex flex-col gap-2">
           <Label htmlFor="donation-message">응원 메시지 (선택)</Label>
           <Textarea
             id="donation-message"
             value={message}
             onChange={(e) => setMessage(e.target.value.slice(0, DONATION_MESSAGE_MAX))}
-            placeholder="제작자에게 전할 말을 남겨 주세요"
+            placeholder={target.character ? "캐릭터 댓글로 남아요" : "제작자에게 전할 말"}
             className="min-h-20"
           />
           <span className="self-end text-xs text-muted-foreground">
             {message.length} / {DONATION_MESSAGE_MAX}
           </span>
-        </div>
+        </div>}
 
-        <ul className="flex flex-col gap-1 rounded-xl border border-dashed p-3 text-xs leading-relaxed text-muted-foreground">
-          <li>· 앱에서 충전한 {POINT_NAME}과 보너스 {POINT_NAME}은 후원에 쓸 수 없어요.</li>
-          <li>
-            · 제작자에게는 후원액의 {Math.round(DONATION_STAR_RATE * 100)}%(베스트 등급 이상 {Math.round(DONATION_STAR_RATE_HIGH * 100)}%)인{" "}
-            {valid ? `${Math.floor(value * DONATION_STAR_RATE).toLocaleString()}~${Math.floor(value * DONATION_STAR_RATE_HIGH).toLocaleString()}` : "-"}
-            {STAR_NAME}이 적립돼요.
-          </li>
-          <li>· 후원한 {POINT_NAME}은 환불되지 않아요.</li>
-        </ul>
-
-        <DialogFooter>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            취소
-          </Button>
-          <Button className="bg-brand text-white" disabled={pending || !valid || !enough} onClick={submit}>
-            {pending && <Loader2 className="animate-spin" />}
-            {valid ? `${value.toLocaleString()}${POINT_NAME} 후원하기` : "후원하기"}
-          </Button>
+        <DialogFooter className="flex-col gap-2 sm:flex-col">
+          {short ? (
+            <Button asChild size="lg" className="bg-brand w-full text-white">
+              <Link href="/store" onNavigate={rememberStoreReturn}>충전하기</Link>
+            </Button>
+          ) : (
+            <Button size="lg" className="bg-brand w-full text-white" disabled={pending || !valid || paid === null} onClick={submit}>
+              {pending && <Loader2 className="animate-spin" />}
+              {valid ? `${value.toLocaleString()}${POINT_NAME} 후원하기` : "후원하기"}
+            </Button>
+          )}
+          {valid && !short && (
+            <p className="text-center text-xs text-muted-foreground">
+              환불되지 않아요 · 제작자에게 {Math.floor(value * DONATION_STAR_RATE).toLocaleString()}~{Math.floor(value * DONATION_STAR_RATE_HIGH).toLocaleString()}{STAR_NAME}
+            </p>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

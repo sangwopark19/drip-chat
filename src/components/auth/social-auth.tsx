@@ -324,7 +324,7 @@ export function SocialAuth({ mode, next, providers, authOrigin, connected = [], 
         </div>
       )}
       {children && (
-        <fieldset className="min-w-0" hidden={offerEmail && !emailOpen} disabled={pending !== null}>
+        <fieldset className="min-w-0" data-email-open={(offerEmail && emailOpen) || undefined} hidden={offerEmail && !emailOpen} disabled={pending !== null}>
           {offerEmail && (
             <div className="mb-3 flex items-center justify-between text-sm">
               <strong>이메일로 가입하기</strong>

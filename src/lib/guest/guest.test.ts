@@ -102,7 +102,7 @@ test("무료 답변 5회는 작품을 옮겨도 이어서 세고, 답변은 한 
   assert.equal((await store.guestState(token, a.id)).view?.left, 0);
   assert.equal((await store.guestState("other", a.id)).left, 5);
   // 홈에는 가장 최근 체험의 작품과 이어 갈 주소만 주고, 공개를 멈춘 작품은 건너뛴다.
-  assert.deepEqual(await store.guestResume(token), { path: trialPath(b.id, scene.id), name: "나", imageUrl: null, left: 0 });
+  assert.deepEqual(await store.guestResume(token), { path: trialPath(b.id, scene.id), save: guestPath(second.id), name: "나", imageUrl: null, left: 0 });
   await db.update(characters).set({ visibility: "private" }).where(eq(characters.id, b.id));
   assert.equal((await store.guestResume(token))?.name, "가");
   assert.equal(await store.guestResume("other"), null);

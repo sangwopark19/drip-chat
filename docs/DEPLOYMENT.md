@@ -609,7 +609,7 @@ AI 이미지의 표시 방법(파일 메타데이터, 내려받을 때 안내)�
 
 ## 앱 호스트와 운영 전환
 
-기존 웹과 같은 프로젝트에서 `m.areun.ai`를 DNS 전용 별칭으로 연결한다. 별칭을 붙이기 전에 운영에 호스트별 경로 제한을 먼저 배포한다. 앱 서버가 꺼져 있어도 웹의 차단·신고·탈퇴와 원장 기록은 동작한다. `/delete-account`는 로그인 전에도 볼 수 있다. 앱 서명 연결 파일은 다른 호스트와 서명 설정 누락 시 404다. Android는 Play 배포 인증서 지문을 콜론이 있는 대문자 SHA-256으로 `MOBILE_PLAY_SIGNING_SHA256`에 넣고 iOS는 `MOBILE_APPLE_TEAM_ID`를 사용한다.
+기존 웹과 같은 프로젝트에서 `m.areun.ai`를 DNS 전용 별칭으로 연결한다. 별칭을 붙이기 전에 운영에 호스트별 경로 제한을 먼저 배포한다. 앱 서버가 꺼져 있어도 웹의 차단·신고·탈퇴와 원장 기록은 동작한다. `/delete-account`는 로그인 전에도 볼 수 있다. 앱 서명 연결 파일은 다른 호스트와 서명 설정 누락 시 404다. Android는 Play 배포 인증서 지문을 콜론이 있는 대문자 SHA-256으로 `MOBILE_PLAY_SIGNING_SHA256`에 넣고 iOS는 `MOBILE_APPLE_TEAM_ID`를 사용한다. Play 앱 서명 키를 업그레이드하면 지금 키(기존 방식·양자 내성)와 이전 키의 지문을 공백 없이 쉼표로 이어 모두 넣는다. 하나라도 빠지면 그 키로 서명된 앱에서 로그인 뒤 `m.areun.ai/return`이 앱을 열지 못한다. Play Console의 디지털 애셋 링크 JSON 예시는 이전 키만 보여 줄 수 있으므로 앱 서명 화면의 `모든 인증서 지문 복사`를 쓰고, 반영 뒤 Google 확인 API(`assetlinks:check`)에서 지문마다 `linked`가 `true`인지 본다.
 
 1. 0042~0051 스키마를 먼저 적용한다. 기존 방·작품·메시지 판정을 일괄 승인하거나 회원 잔액을 일괄 계산하지 않는다. [일반 작품 검토](MOBILE_CONTENT.md), [세션·콜백과 심사 계정](SOCIAL_LOGIN.md), [스토어 설정과 별도 심사 DB](MOBILE_COMMERCE.md)의 공급자와 동의, 결제 조건을 확인한다. 심사 DB는 동일 스키마에 별도 표식을 둔다. 운영 사용자를 복제하지 않는다.
 2. [환경 검사](../src/lib/mobile/environment.ts)의 prod 구성과 일치하는 운영 표식을 별도 확인한다. 표식 누락 시 접근은 거부된다. `MOBILE_STORAGE_BUCKET=mobile-private`, `MOBILE_MIN_AGE`는 확정된 제한에 맞는 15 또는 19, `MOBILE_AUTH_ENABLED=true`, `ENABLE_MOCK_PAYMENTS=false`를 확인한다. 실제 표지·미디어·신고 원문은 비공개 암호화 테이블에 둔다. `MOBILE_REVIEW_USER_IDS`를 명시한다. 심사자 로그인 후 서버가 태그를 검증한 세션으로만 DB를 선택한다.

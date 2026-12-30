@@ -24,6 +24,7 @@ import {
   type ImageRatio,
 } from "@/lib/image-styles";
 import type { BatchImage, ImageBatch } from "@/lib/queries/images";
+import { rememberStoreReturn } from "@/components/store/store-return";
 import { cn } from "@/lib/utils";
 import { ImageApiError, requestImages, requestPromptSuggestion, splitGenderPrefix, splitKeywords, type SuggestBody } from "./api";
 import { IMAGE_KEYWORDS_MAX, IMAGE_PROMPT_MAX } from "./constants";
@@ -31,7 +32,6 @@ import { HistoryPanel } from "./history-panel";
 import { AddToCharacterDialog } from "./image-actions";
 import { KeywordForm } from "./keyword-form";
 import { AdultSwitch, CountStepper, GenderToggle, RatioPills, Segmented, StepHeader, StyleCards } from "./option-pickers";
-import { PaidOnlyNotice } from "./paid-only-notice";
 import { SceneCard } from "./scene-card";
 import type { ImageForm, ImageTier, WorkspaceCharacter, WorkspaceConfig } from "./types";
 import { WorkbenchResults, type ResultState } from "./workbench";
@@ -189,7 +189,10 @@ export function AiImageWorkspace({
   const openStore = useCallback(() => {
     // 제작 화면 위에서는 저장하지 않은 제작 내용을 잃지 않도록 충전 화면을 새 탭으로 연다.
     if (inEditor) window.open("/store", "_blank");
-    else router.push("/store");
+    else {
+      rememberStoreReturn();
+      router.push("/store");
+    }
   }, [inEditor, router]);
 
   function patch(p: Partial<ImageForm>) {
@@ -385,7 +388,7 @@ export function AiImageWorkspace({
   const results = <WorkbenchResults state={result} addLabel={addLabel} onAdd={addImage} onRated={updateImage} onDeleted={removeImage} />;
   const status =
     result.kind === "generating" ? `그리는 중 · ${elapsed}초` : result.kind === "result" && result.images.length ? `${result.images.length}장` : "";
-  const generateLabel = generating ? `그리는 중 · ${elapsed}초` : `${form.count}장 그리기`;
+  const generateLabel = generating ? `그리는 중 · ${elapsed}초` : short ? "충전하기" : `${form.count}장 그리기`;
   const settings = `${styleLabel} · ${genderLabel} 인물 · ${IMAGE_RATIO_LABELS[form.aspectRatio]}`;
 
   return (
@@ -443,7 +446,6 @@ export function AiImageWorkspace({
                 모의 모드에서는 예시 그림을 만들어요. {POINT_NAME}은 그대로 차감돼요.
               </p>
             )}
-            {short && wallet && <PaidOnlyNotice paid={wallet.paid} bonus={wallet.bonus} required={total} newTab={inEditor} />}
             {result.kind !== "idle" && (
               <section aria-label="작업대" className="flex flex-col gap-3 lg:hidden">
                 <div className="flex items-center justify-between">
@@ -547,7 +549,7 @@ export function AiImageWorkspace({
           </dl>
           <Button
             type="button"
-            onClick={() => void generate()}
+            onClick={() => (short ? openStore() : void generate())}
             disabled={generating !== null}
             className="h-12 rounded-xl text-base font-bold"
           >
@@ -561,7 +563,7 @@ export function AiImageWorkspace({
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="text-xs text-muted-foreground">
             <span className="hidden sm:inline">{IMAGE_RATIO_LABELS[form.aspectRatio]} · </span>
-            충전 잔액 {wallet ? wallet.paid.toLocaleString() : "-"}{short && " · 부족"}
+            충전 잔액 {wallet ? wallet.paid.toLocaleString() : "-"}{short && (wallet.bonus > 0 ? " · 보너스 제외" : " · 부족")}
           </span>
           <span className={cn("text-base font-bold tabular-nums", short && "text-destructive")}>
             이번 비용 {total.toLocaleString()}{POINT_NAME}
@@ -569,7 +571,7 @@ export function AiImageWorkspace({
         </div>
         <Button
           type="button"
-          onClick={() => void generate()}
+          onClick={() => (short ? openStore() : void generate())}
           disabled={generating !== null}
           className="h-[52px] min-w-24 flex-1 rounded-xl px-2 text-[15px] font-bold"
         >

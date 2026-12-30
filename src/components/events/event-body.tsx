@@ -38,7 +38,8 @@ export function EventBody({ event, now, reward, priority, gift }: {
         <div className="flex flex-col gap-1.5 px-5 py-5">
           <h1 className="text-xl font-bold tracking-tight">{event.title}</h1>
           <p className="text-sm text-muted-foreground">{event.periodLabel}</p>
-          <p className="pt-1 text-[15px] leading-relaxed">{event.summary}</p>
+          {/* 받기 카드가 같은 내용을 숫자로 보여 준다. */}
+          {!gift && <p className="pt-1 text-[15px] leading-relaxed">{event.summary}</p>}
         </div>
       </header>
       {update && (
